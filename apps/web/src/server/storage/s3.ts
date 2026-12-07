@@ -1,0 +1,93 @@
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+  S3ServiceException,
+} from '@aws-sdk/client-s3';
+import { assertValidKey, type ObjectHead, type ObjectStorage, type StoredObject } from './types';
+
+export interface S3StorageOptions {
+  bucket: string;
+  region: string;
+  endpoint?: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  forcePathStyle?: boolean;
+}
+
+function isNotFound(err: unknown): boolean {
+  return (
+    err instanceof S3ServiceException &&
+    (err.$metadata.httpStatusCode === 404 || err.name === 'NoSuchKey' || err.name === 'NotFound')
+  );
+}
+
+/** S3互換ストレージ（AWS S3 / Cloudflare R2 / Tigris / MinIO）。 */
+export class S3Storage implements ObjectStorage {
+  readonly driver = 's3' as const;
+  private readonly client: S3Client;
+  private readonly bucket: string;
+
+  constructor(opts: S3StorageOptions) {
+    this.bucket = opts.bucket;
+    this.client = new S3Client({
+      region: opts.region,
+      endpoint: opts.endpoint || undefined,
+      forcePathStyle: opts.forcePathStyle,
+      credentials: { accessKeyId: opts.accessKeyId, secretAccessKey: opts.secretAccessKey },
+    });
+  }
+
+  async put(key: string, body: Buffer | Uint8Array, contentType: string): Promise<void> {
+    assertValidKey(key);
+    await this.client.send(
+      new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType }),
+    );
+  }
+
+  async get(key: string): Promise<StoredObject | null> {
+    assertValidKey(key);
+    try {
+      const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      const bytes = await res.Body?.transformToByteArray();
+      const body = Buffer.from(bytes ?? []);
+      return {
+        body,
+        contentType: res.ContentType ?? 'application/octet-stream',
+        size: body.length,
+      };
+    } catch (err) {
+      if (isNotFound(err)) return null;
+      throw err;
+    }
+  }
+
+  async head(key: string): Promise<ObjectHead | null> {
+    assertValidKey(key);
+    try {
+      const res = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return {
+        contentType: res.ContentType ?? 'application/octet-stream',
+        size: res.ContentLength ?? 0,
+      };
+    } catch (err) {
+      if (isNotFound(err)) return null;
+      throw err;
+    }
+  }
+
+  async delete(key: string): Promise<void> {
+    assertValidKey(key);
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  async check(): Promise<void> {
+    const key = `system/health/${process.pid}-${Date.now()}`;
+    await this.put(key, Buffer.from('ok'), 'text/plain');
+    const got = await this.get(key);
+    await this.delete(key);
+    if (got?.body.toString() !== 'ok') throw new Error('S3の読み書き確認に失敗しました');
+  }
+}

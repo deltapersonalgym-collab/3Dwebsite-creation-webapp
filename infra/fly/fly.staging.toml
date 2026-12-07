@@ -1,0 +1,48 @@
+# ステージングの配備設定（推奨案: Fly.io 東京リージョン）。
+# 事業者の確定・アカウント作成・費用承認は製品責任者の判断（docs/DELIVERY_STATUS.md「外部依存と意思決定」D-01）。
+# 鍵は `fly secrets set` で設定し、このファイルには書かない（docs/OPERATIONS.md）。
+app = "mirai-cms-staging"
+primary_region = "nrt"
+
+[build]
+  # CI が GHCR に登録した同一イメージを配備する（--image で上書き）
+
+[deploy]
+  # 新しい版を受け付ける前にマイグレーションを適用する。失敗したら配備を中止する。
+  release_command = "node apps/web/dist/migrate.mjs"
+  strategy = "rolling"
+
+[env]
+  APP_ENV = "staging"
+  STORAGE_DRIVER = "s3"
+  S3_REGION = "auto"
+  LOG_LEVEL = "info"
+
+[processes]
+  web = "node apps/web/server.js"
+  worker = "node apps/web/dist/worker.mjs"
+
+[http_service]
+  internal_port = 3000
+  processes = ["web"]
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/api/health"
+    timeout = "5s"
+
+[[vm]]
+  processes = ["web"]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[[vm]]
+  processes = ["worker"]
+  size = "shared-cpu-1x"
+  memory = "512mb"

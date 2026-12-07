@@ -1,0 +1,70 @@
+name: Deploy staging
+
+# CI に合格したコミットのイメージを GHCR に登録し、ステージングへ配備する。
+# 有効化の条件（製品責任者が設定）:
+#   - リポジトリ変数 STAGING_DEPLOY_ENABLED=true
+#   - シークレット FLY_API_TOKEN（Fly.io の配備用トークン）
+#   - Fly 側のシークレット: DATABASE_URL, SESSION_SECRET, APP_BASE_URL, S3_*（docs/OPERATIONS.md）
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 配備するコミット（既定: main の最新）
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      vars.STAGING_DEPLOY_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.workflow_run.head_sha || github.sha }}
+      - id: meta
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/mirai-cms:${{ steps.meta.outputs.sha }}
+          build-args: APP_VERSION=${{ steps.meta.outputs.sha }}
+          cache-from: type=gha
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy (release_command runs migrations first)
+        run: >-
+          flyctl deploy --config infra/fly/fly.staging.toml
+          --image ghcr.io/${{ github.repository_owner }}/mirai-cms:${{ steps.meta.outputs.sha }}
+          --env APP_VERSION=${{ steps.meta.outputs.sha }}
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      - name: Post-deploy health check
+        run: |
+          for i in $(seq 1 20); do
+            body=$(curl -fsS "${{ vars.STAGING_BASE_URL }}/api/health") && echo "$body" | grep -q '"status":"ok"' \
+              && echo "$body" | grep -q "${{ steps.meta.outputs.sha }}" && { echo "$body"; exit 0; }
+            sleep 6
+          done
+          echo "staging health check failed" >&2; exit 1

@@ -1,0 +1,13 @@
+import type { JobHandler } from './worker';
+
+/** 稼働確認用ジョブ。ワーカーがDBから取得・完了できることを示す。 */
+export const pingHandler: JobHandler = {
+  type: 'system.ping',
+  async run({ job }) {
+    return { pong: true, echo: job.payload.echo ?? null, at: new Date().toISOString() };
+  },
+};
+
+export function allHandlers(): JobHandler[] {
+  return [pingHandler];
+}

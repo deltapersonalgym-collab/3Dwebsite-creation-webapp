@@ -1,0 +1,32 @@
+export interface StoredObject {
+  body: Buffer;
+  contentType: string;
+  size: number;
+}
+
+export interface ObjectHead {
+  contentType: string;
+  size: number;
+}
+
+/**
+ * オブジェクトストレージの共通インターフェース。
+ * キーは「org/<組織ID>/...」「published/<スナップショットID>/...」のように用途と所有者を先頭に置く。
+ */
+export interface ObjectStorage {
+  readonly driver: 'local' | 's3';
+  put(key: string, body: Buffer | Uint8Array, contentType: string): Promise<void>;
+  get(key: string): Promise<StoredObject | null>;
+  head(key: string): Promise<ObjectHead | null>;
+  delete(key: string): Promise<void>;
+  /** 稼働確認：書き込み・読み出し・削除ができること。 */
+  check(): Promise<void>;
+}
+
+const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._\-/]*$/;
+
+export function assertValidKey(key: string): void {
+  if (!KEY_PATTERN.test(key) || key.includes('..') || key.includes('//') || key.length > 900) {
+    throw new Error(`不正なストレージキーです: ${JSON.stringify(key)}`);
+  }
+}

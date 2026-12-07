@@ -1,0 +1,10 @@
+pnpm-lock.yaml
+.next
+dist
+coverage
+apps/web/drizzle/meta
+playwright-report
+test-results
+*.md
+.data
+.github
