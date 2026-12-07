@@ -31,6 +31,14 @@ if ! node -e "const pg=require('./apps/web/node_modules/pg'); const c=new pg.Cli
   fi
 fi
 
+# 組織間の分離はRLSに依存する。superuser / BYPASSRLS のロールでは分離が効かないため止める。
+if ! node -e "const pg=require('./apps/web/node_modules/pg'); const c=new pg.Client({connectionString:process.env.DATABASE_URL}); c.connect().then(()=>c.query('select rolsuper or rolbypassrls as bad from pg_roles where rolname=current_user')).then(r=>{c.end(); process.exit(r.rows[0].bad?1:0)}).catch(()=>process.exit(1))"; then
+  echo "DATABASE_URL のロールが superuser または BYPASSRLS です。組織間の分離（RLS）が働きません。" >&2
+  echo "  docker compose の場合（M01時点のボリュームを含む）: docker compose down -v && docker compose up -d --wait db" >&2
+  echo "  手元の PostgreSQL の場合: infra/db/init-app-role.sql を管理ロールで実行し、mirai ロールで接続してください。" >&2
+  exit 1
+fi
+
 pnpm db:migrate
 echo
 echo "準備完了: pnpm dev（管理画面 http://localhost:3000） / pnpm dev:worker（ジョブ処理）"

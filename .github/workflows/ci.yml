@@ -17,12 +17,11 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: mirai
-          POSTGRES_PASSWORD: mirai
-          POSTGRES_DB: mirai_dev
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U mirai -d mirai_dev"
+          --health-cmd "pg_isready -U postgres"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
       APP_ENV: test
@@ -33,6 +32,8 @@ jobs:
       STORAGE_DRIVER: local
     steps:
       - uses: actions/checkout@v4
+      - name: Create non-superuser app role (RLS must not be bypassed)
+        run: psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -f infra/db/init-app-role.sql
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

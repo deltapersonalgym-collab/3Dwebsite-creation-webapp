@@ -11,6 +11,11 @@ test('稼働確認APIが全項目 ok を返す', async ({ request }) => {
   const res = await request.get('/api/health');
   expect(res.status()).toBe(200);
   const body = await res.json();
-  expect(body.checks).toEqual({ database: 'ok', migrations: 'ok', storage: 'ok' });
+  expect(body.checks).toEqual({
+    database: 'ok',
+    migrations: 'ok',
+    storage: 'ok',
+    tenantIsolation: 'ok',
+  });
   expect(res.headers()['cache-control']).toContain('no-store');
 });

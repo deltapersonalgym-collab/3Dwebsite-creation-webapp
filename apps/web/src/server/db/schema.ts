@@ -1,16 +1,19 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { EditOp, SiteDocument } from '@mirai/site-schema';
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -32,8 +35,8 @@ export const jobs = pgTable(
   'jobs',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** 組織に属するジョブは組織IDを持つ（M02で外部キーを追加）。システムジョブはnull。 */
-    orgId: uuid('org_id'),
+    /** 組織に属するジョブは組織IDを持つ。システムジョブはnull。 */
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'cascade' }),
     type: text('type').notNull(),
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
     status: jobStatus('status').notNull().default('queued'),
@@ -63,3 +66,313 @@ export const jobs = pgTable(
 );
 
 export type Job = typeof jobs.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// アカウント（M02）
+// ---------------------------------------------------------------------------
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** 小文字に正規化して保存する */
+  email: text('email').notNull().unique(),
+  displayName: text('display_name').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+  disabledAt: timestamp('disabled_at', { withTimezone: true }),
+  ...timestamps,
+});
+export type User = typeof users.$inferSelect;
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** トークン本体は保存せず SHA-256 のみ保存する */
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+);
+
+export const authTokenKind = pgEnum('auth_token_kind', ['password_reset', 'email_verify']);
+
+export const authTokens = pgTable('auth_tokens', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  kind: authTokenKind('kind').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** ログイン試行などの回数制限（複数インスタンスで共有するためDBに置く）。 */
+export const rateLimits = pgTable('rate_limits', {
+  key: text('key').primaryKey(),
+  windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+  count: integer('count').notNull(),
+});
+
+// ---------------------------------------------------------------------------
+// 組織（M02）。以下の組織データは行レベルセキュリティ（RLS）でも分離する。
+// ---------------------------------------------------------------------------
+export const organizations = pgTable('organizations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  settings: jsonb('settings')
+    .$type<{ timezone: string; currency: string; locale: 'ja-JP' }>()
+    .notNull()
+    .default({ timezone: 'Asia/Tokyo', currency: 'JPY', locale: 'ja-JP' }),
+  ...timestamps,
+});
+export type Organization = typeof organizations.$inferSelect;
+
+export const memberRole = pgEnum('member_role', [
+  'owner',
+  'admin',
+  'editor',
+  'approver',
+  'publisher',
+  'viewer',
+]);
+export type MemberRole = (typeof memberRole.enumValues)[number];
+
+export const memberships = pgTable(
+  'memberships',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: memberRole('role').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.userId] }), index('memberships_user_idx').on(t.userId)],
+);
+
+export const invitations = pgTable(
+  'invitations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    role: memberRole('role').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    invitedBy: uuid('invited_by').references(() => users.id, { onDelete: 'set null' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('invitations_org_idx').on(t.orgId)],
+);
+
+// ---------------------------------------------------------------------------
+// サイトと版（M02）
+// ---------------------------------------------------------------------------
+export const sites = pgTable(
+  'sites',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    /** 編集中の最新版（下書きの先頭）。編集は基準版がこれと一致するときだけ受け付ける。 */
+    draftRevisionId: uuid('draft_revision_id'),
+    draftRevisionNumber: integer('draft_revision_number').notNull().default(0),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('sites_org_slug_uq').on(t.orgId, t.slug)],
+);
+export type Site = typeof sites.$inferSelect;
+
+export const revisionSource = pgEnum('revision_source', [
+  'create',
+  'manual',
+  'ai',
+  'restore',
+  'undo',
+  'import',
+  'migration',
+]);
+
+export const siteRevisions = pgTable(
+  'site_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    number: integer('number').notNull(),
+    parentRevisionId: uuid('parent_revision_id'),
+    schemaVersion: integer('schema_version').notNull(),
+    document: jsonb('document').$type<SiteDocument>().notNull(),
+    /** この版を作った操作と逆操作（取り消しに使う）。復元・作成では空。 */
+    ops: jsonb('ops').$type<EditOp[]>().notNull().default([]),
+    inverseOps: jsonb('inverse_ops').$type<EditOp[]>().notNull().default([]),
+    targets: text('targets').array().notNull().default([]),
+    source: revisionSource('source').notNull(),
+    summary: text('summary').notNull().default(''),
+    authorUserId: uuid('author_user_id').references(() => users.id, { onDelete: 'set null' }),
+    restoredFromRevisionId: uuid('restored_from_revision_id'),
+    undoOfRevisionId: uuid('undo_of_revision_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('site_revisions_site_number_uq').on(t.siteId, t.number),
+    index('site_revisions_org_idx').on(t.orgId),
+  ],
+);
+export type SiteRevision = typeof siteRevisions.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// 事業情報（M02）。各項目に出典と確認状態を持つ。
+// ---------------------------------------------------------------------------
+export const factCategory = pgEnum('fact_category', [
+  'company',
+  'contact',
+  'location',
+  'audience',
+  'offering',
+  'goal',
+  'proof',
+  'pricing',
+  'other',
+]);
+export const factSource = pgEnum('fact_source', ['user', 'document', 'website', 'ai_suggested']);
+export const factStatus = pgEnum('fact_status', ['unverified', 'verified', 'rejected']);
+
+export const businessFacts = pgTable(
+  'business_facts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    category: factCategory('category').notNull(),
+    label: text('label').notNull(),
+    value: text('value').notNull(),
+    source: factSource('source').notNull(),
+    sourceDetail: text('source_detail'),
+    status: factStatus('status').notNull().default('unverified'),
+    verifiedBy: uuid('verified_by').references(() => users.id, { onDelete: 'set null' }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    version: integer('version').notNull().default(1),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('business_facts_site_key_uq').on(t.siteId, t.key)],
+);
+export type BusinessFact = typeof businessFacts.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// 素材（M02）。出典・利用条件・版を持つ。
+// ---------------------------------------------------------------------------
+export const assetKind = pgEnum('asset_kind', ['image', 'model', 'video', 'document', 'font']);
+export const assetRights = pgEnum('asset_rights', ['owned', 'licensed', 'generic', 'unknown']);
+
+export const assets = pgTable(
+  'assets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id').references(() => sites.id, { onDelete: 'set null' }),
+    kind: assetKind('kind').notNull(),
+    name: text('name').notNull(),
+    currentVersion: integer('current_version').notNull().default(1),
+    /** owned=自社所有, licensed=許諾済み, generic=汎用素材（公開時にイメージ表示）, unknown=未確認 */
+    rights: assetRights('rights').notNull().default('unknown'),
+    source: text('source'),
+    credit: text('credit'),
+    usageTerms: text('usage_terms'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index('assets_org_idx').on(t.orgId, t.createdAt)],
+);
+export type Asset = typeof assets.$inferSelect;
+
+export const assetVersions = pgTable(
+  'asset_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    assetId: uuid('asset_id')
+      .notNull()
+      .references(() => assets.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    size: bigint('size', { mode: 'number' }).notNull(),
+    sha256: text('sha256').notNull(),
+    originalFilename: text('original_filename').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('asset_versions_asset_version_uq').on(t.assetId, t.version)],
+);
+export type AssetVersion = typeof assetVersions.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// 監査履歴・送信メール（M02）
+// ---------------------------------------------------------------------------
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id'),
+    data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('audit_events_org_idx').on(t.orgId, t.createdAt)],
+);
+
+export const emailStatus = pgEnum('email_status', ['pending', 'sent', 'failed']);
+
+export const emailOutbox = pgTable('email_outbox', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  toAddress: text('to_address').notNull(),
+  subject: text('subject').notNull(),
+  bodyText: text('body_text').notNull(),
+  kind: text('kind').notNull(),
+  status: emailStatus('status').notNull().default('pending'),
+  /** 開発・試験の模擬送信（log ドライバー）で「送信済み」になったもの */
+  simulated: boolean('simulated').notNull().default(false),
+  error: text('error'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});

@@ -42,6 +42,7 @@ describe('parseConfig', () => {
     expect(text).toContain('SESSION_SECRET');
     expect(text).toContain('https://');
     expect(text).toContain('STORAGE_DRIVER=s3');
+    expect(text).toContain('MAIL_DRIVER=smtp');
   });
 
   it('S3を設定したステージングは起動できる', () => {
@@ -54,6 +55,8 @@ describe('parseConfig', () => {
       S3_ACCESS_KEY_ID: 'k',
       S3_SECRET_ACCESS_KEY: 's',
       S3_FORCE_PATH_STYLE: 'true',
+      MAIL_DRIVER: 'smtp',
+      SMTP_URL: 'smtp://user:pass@smtp.example.com:587',
     });
     expect(c.APP_ENV).toBe('staging');
     expect(c.S3_FORCE_PATH_STYLE).toBe(true);

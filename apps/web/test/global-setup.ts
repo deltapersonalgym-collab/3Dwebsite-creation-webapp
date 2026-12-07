@@ -3,6 +3,7 @@ import pg from 'pg';
 import type { TestProject } from 'vitest/node';
 import { loadEnv } from '../src/server/env-loader';
 import { runMigrations } from '../src/server/db/migrate';
+import { dropDatabase } from './drop-database';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -33,9 +34,6 @@ export default async function setup(project: TestProject) {
 
   return async () => {
     if (process.env.TEST_KEEP_DB === '1') return;
-    const c = new pg.Client({ connectionString: adminUrl });
-    await c.connect();
-    await c.query(`drop database if exists "${dbName}" with (force)`);
-    await c.end();
+    await dropDatabase(adminUrl, dbName);
   };
 }

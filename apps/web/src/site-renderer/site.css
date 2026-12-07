@@ -1,0 +1,331 @@
+/* 公開サイトとプレビュー共通のスタイル。端末別の切り替えはコンテナ幅（@container）で行い、
+   管理画面の幅390pxプレビューと実機で同じ表示になるようにする。 */
+.site-root {
+  container: site / inline-size;
+  background: var(--site-bg);
+  color: var(--site-text);
+  font-family: var(--site-body-font);
+  font-size: var(--site-base-size);
+  line-height: 1.8;
+  font-feature-settings: 'palt';
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-break: strict;
+  min-height: 100%;
+}
+.site-root *,
+.site-root *::before,
+.site-root *::after {
+  box-sizing: border-box;
+}
+.site-root h1,
+.site-root h2,
+.site-root h3 {
+  font-family: var(--site-heading-font);
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  margin: 0 0 0.6em;
+}
+.site-root h2 {
+  font-size: 1.75em;
+}
+.site-root h3 {
+  font-size: 1.15em;
+}
+.site-root p {
+  margin: 0 0 1em;
+}
+.site-root a {
+  color: var(--site-primary);
+}
+.site-root img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+.site-skip {
+  position: absolute;
+  left: -9999px;
+}
+.site-skip:focus {
+  left: 16px;
+  top: 16px;
+  z-index: 10;
+  background: var(--site-bg);
+  padding: 8px 12px;
+}
+.site-container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid color-mix(in srgb, var(--site-text) 10%, transparent);
+  flex-wrap: wrap;
+}
+.site-brand {
+  font-family: var(--site-heading-font);
+  font-weight: 700;
+  font-size: 1.1em;
+  color: var(--site-text) !important;
+  text-decoration: none;
+}
+.site-nav {
+  list-style: none;
+  display: flex;
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0;
+  flex-wrap: wrap;
+}
+.site-nav a {
+  color: var(--site-text);
+  text-decoration: none;
+  padding: 8px 0;
+  display: inline-block;
+}
+.site-nav a[aria-current='page'] {
+  color: var(--site-primary);
+  font-weight: 700;
+}
+.site-sections {
+  display: flex;
+  flex-direction: column;
+}
+.site-section {
+  padding: calc(var(--site-section-gap) / 2) 0;
+}
+.site-section:nth-child(even) {
+  background: var(--site-surface);
+}
+.site-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 40px;
+  align-items: center;
+  padding: calc(var(--site-section-gap) / 3) 0;
+}
+.site-hero__heading {
+  font-size: clamp(1.9em, 4.5cqi, 3.2em);
+}
+.site-hero__sub {
+  color: var(--site-muted);
+  font-size: 1.15em;
+}
+.site-eyebrow {
+  color: var(--site-primary);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.site-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+.site-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 12px 24px;
+  border-radius: var(--site-radius);
+  font-weight: 700;
+  text-decoration: none;
+  border: 2px solid var(--site-primary);
+  font-size: 1em;
+  cursor: pointer;
+  font-family: inherit;
+}
+.site-btn--primary {
+  background: var(--site-primary);
+  color: #fff !important;
+}
+.site-btn--secondary {
+  background: transparent;
+  color: var(--site-primary);
+}
+.site-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 20px;
+}
+.site-card {
+  background: var(--site-bg);
+  border: 1px solid color-mix(in srgb, var(--site-text) 10%, transparent);
+  border-radius: var(--site-radius);
+  padding: 20px;
+}
+.site-table-wrap {
+  overflow-x: auto;
+}
+.site-specs {
+  width: 100%;
+  border-collapse: collapse;
+}
+.site-specs th,
+.site-specs td {
+  text-align: left;
+  padding: 12px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--site-text) 12%, transparent);
+  vertical-align: top;
+}
+.site-specs th {
+  width: 35%;
+  color: var(--site-muted);
+  font-weight: 600;
+}
+.site-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.site-figure {
+  margin: 0;
+}
+.site-figure img {
+  border-radius: var(--site-radius);
+}
+.site-illustrative {
+  display: block;
+  font-size: 0.8em;
+  color: var(--site-muted);
+  margin-top: 4px;
+}
+.site-cta {
+  text-align: center;
+}
+.site-cta .site-actions {
+  justify-content: center;
+}
+.site-form-wrap {
+  max-width: 640px;
+  margin: 0 auto;
+}
+.site-form {
+  display: grid;
+  gap: 16px;
+}
+.site-field {
+  display: grid;
+  gap: 6px;
+}
+.site-field--check {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+.site-field input,
+.site-field textarea,
+.site-field select {
+  font: inherit;
+  padding: 12px;
+  border-radius: calc(var(--site-radius) / 2);
+  border: 1px solid color-mix(in srgb, var(--site-text) 25%, transparent);
+  background: var(--site-bg);
+  color: var(--site-text);
+  width: 100%;
+  min-height: 48px;
+}
+.site-required {
+  color: var(--site-primary);
+  font-size: 0.85em;
+  margin-left: 4px;
+}
+.site-note {
+  color: var(--site-muted);
+  font-size: 0.875em;
+}
+.site-faq details {
+  border-bottom: 1px solid color-mix(in srgb, var(--site-text) 12%, transparent);
+  padding: 12px 0;
+}
+.site-faq summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 32px;
+}
+.site-scene {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-height: 70vh;
+  width: 100%;
+  background: var(--site-surface);
+  overflow: hidden;
+}
+.site-scene__fallback {
+  margin: 0;
+  height: 100%;
+}
+.site-scene__fallback img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.site-scene__placeholder {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(
+    circle at 50% 40%,
+    color-mix(in srgb, var(--site-primary) 25%, transparent),
+    transparent 60%
+  );
+}
+.site-footer {
+  padding: 32px 0;
+  color: var(--site-muted);
+  font-size: 0.875em;
+  border-top: 1px solid color-mix(in srgb, var(--site-text) 10%, transparent);
+}
+.site-hide-desktop {
+  display: none;
+}
+
+@container site (max-width: 640px) {
+  .site-container {
+    padding: 0 16px;
+  }
+  .site-section {
+    order: var(--site-mobile-order, 0);
+  }
+  .site-hero {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .site-hero__heading {
+    font-size: 1.8em;
+  }
+  .site-root h2 {
+    font-size: 1.4em;
+  }
+  .site-hide-mobile {
+    display: none;
+  }
+  .site-hide-desktop {
+    display: block;
+  }
+  .site-actions .site-btn {
+    flex: 1 1 100%;
+  }
+  .site-scene {
+    aspect-ratio: 4 / 3;
+  }
+  .site-specs th {
+    width: 40%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-root * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -1,5 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client';
+import type { Tx } from '../db/tenant';
 import { jobs, type Job } from '../db/schema';
 
 export interface EnqueueOptions {
@@ -20,7 +21,8 @@ export interface EnqueueResult {
   created: boolean;
 }
 
-export async function enqueueJob(db: Database, opts: EnqueueOptions): Promise<EnqueueResult> {
+/** 呼び出し元のトランザクション内でも積める（業務処理と同時に確定させるため）。 */
+export async function enqueueJob(db: Database | Tx, opts: EnqueueOptions): Promise<EnqueueResult> {
   const inserted = await db
     .insert(jobs)
     .values({
@@ -229,7 +231,7 @@ export async function requestJobCancel(
   return existing ? 'already_finished' : 'not_found';
 }
 
-export async function getJob(db: Database, jobId: string): Promise<Job | null> {
+export async function getJob(db: Database | Tx, jobId: string): Promise<Job | null> {
   const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId));
   return job ?? null;
 }

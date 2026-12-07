@@ -1,0 +1,414 @@
+import type { Cta, Section } from '@mirai/site-schema';
+import type { CSSProperties, ReactNode } from 'react';
+import type { RenderContext } from './types';
+
+const FONT_STACKS = {
+  gothic:
+    "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', 'Meiryo', sans-serif",
+  mincho: "'Hiragino Mincho ProN', 'Noto Serif JP', 'Yu Mincho', serif",
+  rounded: "'Hiragino Maru Gothic ProN', 'M PLUS Rounded 1c', 'Noto Sans JP', sans-serif",
+} as const;
+
+const SPACING = { compact: '40px', regular: '72px', airy: '112px' } as const;
+
+/** テーマを CSS 変数へ変換する（ブランドの色・書体・余白） */
+export function themeStyle(ctx: RenderContext): CSSProperties {
+  const t = ctx.doc.theme;
+  return {
+    '--site-primary': t.colors.primary,
+    '--site-secondary': t.colors.secondary,
+    '--site-bg': t.colors.background,
+    '--site-surface': t.colors.surface,
+    '--site-text': t.colors.text,
+    '--site-muted': t.colors.mutedText,
+    '--site-heading-font': FONT_STACKS[t.typography.headingFont],
+    '--site-body-font': FONT_STACKS[t.typography.bodyFont],
+    '--site-base-size': `${t.typography.baseSize}px`,
+    '--site-radius': `${t.radius}px`,
+    '--site-section-gap': SPACING[t.spacing],
+  } as CSSProperties;
+}
+
+function ctaHref(cta: Cta, ctx: RenderContext): string {
+  const a = cta.action;
+  switch (a.type) {
+    case 'page':
+      return ctx.pageHref(a.pageId);
+    case 'url':
+      return a.href;
+    case 'section':
+      return `#${a.sectionId}`;
+    case 'tel':
+      return `tel:${a.number.replace(/[^0-9+]/g, '')}`;
+    case 'email':
+      return `mailto:${a.address}`;
+  }
+}
+
+function CtaLink({
+  cta,
+  ctx,
+  variant,
+}: {
+  cta: Cta;
+  ctx: RenderContext;
+  variant: 'primary' | 'secondary';
+}) {
+  const external = cta.action.type === 'url';
+  return (
+    <a
+      className={`site-btn site-btn--${variant}`}
+      href={ctaHref(cta, ctx)}
+      {...(external ? { rel: 'noopener', target: '_blank' } : {})}
+    >
+      {cta.label}
+    </a>
+  );
+}
+
+function Paragraphs({ text }: { text: string }) {
+  return (
+    <>
+      {text
+        .split(/\n{2,}/)
+        .filter((p) => p.trim())
+        .map((p, i) => (
+          <p key={i}>
+            {p.split('\n').map((line, j, all) => (
+              <span key={j}>
+                {line}
+                {j < all.length - 1 && <br />}
+              </span>
+            ))}
+          </p>
+        ))}
+    </>
+  );
+}
+
+function Figure({
+  src,
+  alt,
+  illustrative,
+}: {
+  src: string | null;
+  alt: string;
+  illustrative?: boolean;
+}) {
+  if (!src) return null;
+  return (
+    <figure className="site-figure">
+      {/* 素材は組織ごとの配信URLから読むため next/image の最適化は使わない */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} loading="lazy" decoding="async" />
+      {illustrative && <figcaption className="site-illustrative">※画像はイメージです</figcaption>}
+    </figure>
+  );
+}
+
+function SectionBody({ section, ctx }: { section: Section; ctx: RenderContext }): ReactNode {
+  switch (section.type) {
+    case 'hero': {
+      const p = section.props;
+      return (
+        <div className="site-hero">
+          <div className="site-hero__text">
+            {p.eyebrow && <p className="site-eyebrow">{p.eyebrow}</p>}
+            <h1 className="site-hero__heading">{p.heading}</h1>
+            {p.subheading && <p className="site-hero__sub">{p.subheading}</p>}
+            {(p.primaryCta || p.secondaryCta) && (
+              <div className="site-actions">
+                {p.primaryCta && <CtaLink cta={p.primaryCta} ctx={ctx} variant="primary" />}
+                {p.secondaryCta && <CtaLink cta={p.secondaryCta} ctx={ctx} variant="secondary" />}
+              </div>
+            )}
+          </div>
+          {p.media && (
+            <Figure
+              src={ctx.assetUrl(p.media)}
+              alt=""
+              illustrative={ctx.isIllustrative?.(p.media)}
+            />
+          )}
+        </div>
+      );
+    }
+    case 'text':
+      return (
+        <div className="site-prose">
+          {section.props.heading && <h2>{section.props.heading}</h2>}
+          <Paragraphs text={section.props.body} />
+        </div>
+      );
+    case 'features':
+      return (
+        <>
+          {section.props.heading && <h2>{section.props.heading}</h2>}
+          <ul className="site-grid">
+            {section.props.items.map((it) => (
+              <li key={it.id} id={it.id} className="site-card">
+                <h3>{it.title}</h3>
+                {it.body && <Paragraphs text={it.body} />}
+              </li>
+            ))}
+          </ul>
+        </>
+      );
+    case 'specs':
+      return (
+        <>
+          {section.props.heading && <h2>{section.props.heading}</h2>}
+          <div className="site-table-wrap">
+            <table className="site-specs">
+              <tbody>
+                {section.props.rows.map((r) => (
+                  <tr key={r.id} id={r.id}>
+                    <th scope="row">{r.label}</th>
+                    <td>{r.value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {section.props.note && <p className="site-note">{section.props.note}</p>}
+        </>
+      );
+    case 'gallery':
+      return (
+        <>
+          {section.props.heading && <h2>{section.props.heading}</h2>}
+          <div className="site-gallery">
+            {section.props.images.map((img) => (
+              <figure key={img.id} className="site-figure">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={ctx.assetUrl(img.asset) ?? ''}
+                  alt={img.alt}
+                  loading="lazy"
+                  decoding="async"
+                />
+                {(img.caption || ctx.isIllustrative?.(img.asset)) && (
+                  <figcaption>
+                    {img.caption}
+                    {ctx.isIllustrative?.(img.asset) && (
+                      <span className="site-illustrative">※画像はイメージです</span>
+                    )}
+                  </figcaption>
+                )}
+              </figure>
+            ))}
+          </div>
+        </>
+      );
+    case 'cases':
+      return (
+        <>
+          {section.props.heading && <h2>{section.props.heading}</h2>}
+          <ul className="site-grid">
+            {section.props.items.map((it) => (
+              <li key={it.id} id={it.id} className="site-card">
+                {it.image && (
+                  <Figure
+                    src={ctx.assetUrl(it.image)}
+                    alt=""
+                    illustrative={ctx.isIllustrative?.(it.image)}
+                  />
+                )}
+                <h3>{it.pageId ? <a href={ctx.pageHref(it.pageId)}>{it.title}</a> : it.title}</h3>
+                <Paragraphs text={it.summary} />
+              </li>
+            ))}
+          </ul>
+        </>
+      );
+    case 'cta':
+      return (
+        <div className="site-cta">
+          <h2>{section.props.heading}</h2>
+          {section.props.body && <Paragraphs text={section.props.body} />}
+          <div className="site-actions">
+            <CtaLink cta={section.props.primary} ctx={ctx} variant="primary" />
+            {section.props.secondary && (
+              <CtaLink cta={section.props.secondary} ctx={ctx} variant="secondary" />
+            )}
+          </div>
+        </div>
+      );
+    case 'contact_form': {
+      const p = section.props;
+      const action = ctx.mode === 'published' ? ctx.formAction?.(section.id) : undefined;
+      return (
+        <div className="site-form-wrap">
+          <h2>{p.heading}</h2>
+          {p.body && <Paragraphs text={p.body} />}
+          <form className="site-form" method="post" action={action} data-section-id={section.id}>
+            {p.fields.map((f) => {
+              const id = `${section.id}-${f.name}`;
+              const label = (
+                <label htmlFor={id}>
+                  {f.label}
+                  {f.required && <span className="site-required">（必須）</span>}
+                </label>
+              );
+              if (f.type === 'checkbox') {
+                return (
+                  <div key={f.id} className="site-field site-field--check">
+                    <input id={id} name={f.name} type="checkbox" required={f.required} />
+                    {label}
+                  </div>
+                );
+              }
+              return (
+                <div key={f.id} className="site-field">
+                  {label}
+                  {f.type === 'textarea' ? (
+                    <textarea id={id} name={f.name} required={f.required} rows={5} />
+                  ) : f.type === 'select' ? (
+                    <select id={id} name={f.name} required={f.required} defaultValue="">
+                      <option value="" disabled>
+                        選択してください
+                      </option>
+                      {f.options?.map((o) => (
+                        <option key={o}>{o}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id={id}
+                      name={f.name}
+                      type={f.type}
+                      required={f.required}
+                      autoComplete={
+                        f.type === 'email'
+                          ? 'email'
+                          : f.type === 'tel'
+                            ? 'tel'
+                            : f.name === 'name'
+                              ? 'name'
+                              : undefined
+                      }
+                    />
+                  )}
+                </div>
+              );
+            })}
+            <button
+              type={ctx.mode === 'published' ? 'submit' : 'button'}
+              className="site-btn site-btn--primary"
+            >
+              {p.submitLabel}
+            </button>
+            {ctx.mode === 'preview' && <p className="site-note">プレビューでは送信されません</p>}
+          </form>
+        </div>
+      );
+    }
+    case 'faq':
+      return (
+        <>
+          {section.props.heading && <h2>{section.props.heading}</h2>}
+          <div className="site-faq">
+            {section.props.items.map((it) => (
+              <details key={it.id} id={it.id}>
+                <summary>{it.question}</summary>
+                <Paragraphs text={it.answer} />
+              </details>
+            ))}
+          </div>
+        </>
+      );
+  }
+}
+
+/** 端末別の並び順・非表示をクラスと CSS 変数で表す（同じ HTML をコンテナ幅で切り替える） */
+function layoutAttrs(section: Section): { className: string; style?: CSSProperties } {
+  const classes = ['site-section', `site-section--${section.type}`];
+  if (section.layout?.mobile?.hidden) classes.push('site-hide-mobile');
+  if (section.layout?.desktop?.hidden) classes.push('site-hide-desktop');
+  const order = section.layout?.mobile?.order;
+  return {
+    className: classes.join(' '),
+    style: order !== undefined ? ({ '--site-mobile-order': order } as CSSProperties) : undefined,
+  };
+}
+
+export interface SitePageProps {
+  ctx: RenderContext;
+  /** 3D演出の差し込み口（M03）。未指定なら代替画像を表示する */
+  scene?: ReactNode;
+}
+
+/** サイトの1ページを描画する。重要な文・リンク・フォームはすべて HTML として出力する。 */
+export function SitePage({ ctx, scene }: SitePageProps) {
+  const { doc, page } = ctx;
+  const fallback = page.scene?.fallbackImage ? ctx.assetUrl(page.scene.fallbackImage) : null;
+  return (
+    <div className="site-root" style={themeStyle(ctx)} data-page-id={page.id}>
+      <a className="site-skip" href="#site-main">
+        本文へ移動
+      </a>
+      <header className="site-header">
+        <a
+          className="site-brand"
+          href={ctx.pageHref(doc.pages.find((p) => p.slug === '')?.id ?? page.id)}
+        >
+          {doc.theme.logo && ctx.assetUrl(doc.theme.logo) ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={ctx.assetUrl(doc.theme.logo)!} alt={doc.meta.name} height={32} />
+          ) : (
+            doc.meta.name
+          )}
+        </a>
+        {doc.navigation.items.length > 0 && (
+          <nav aria-label="サイト内">
+            <ul className="site-nav">
+              {doc.navigation.items.map((n) => (
+                <li key={n.id}>
+                  <a
+                    href={ctx.pageHref(n.pageId)}
+                    aria-current={n.pageId === page.id ? 'page' : undefined}
+                  >
+                    {n.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+      </header>
+      <main id="site-main" className="site-main">
+        {page.scene && (
+          <div className="site-scene" data-scene-preset={page.scene.preset}>
+            {scene ?? (
+              <figure className="site-scene__fallback">
+                {fallback ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={fallback} alt={page.scene.alt} />
+                ) : (
+                  <div className="site-scene__placeholder" role="img" aria-label={page.scene.alt} />
+                )}
+              </figure>
+            )}
+          </div>
+        )}
+        <div className="site-sections">
+          {page.sections.map((section) => {
+            const attrs = layoutAttrs(section);
+            return (
+              <section key={section.id} id={section.id} {...attrs}>
+                <div className="site-container">
+                  <SectionBody section={section} ctx={ctx} />
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </main>
+      <footer className="site-footer">
+        <div className="site-container">
+          <p>© {doc.meta.name}</p>
+        </div>
+      </footer>
+    </div>
+  );
+}

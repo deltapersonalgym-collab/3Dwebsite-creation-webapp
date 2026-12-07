@@ -4,13 +4,14 @@ services:
   db:
     image: ${POSTGRES_IMAGE:-postgres:16-alpine}
     environment:
-      POSTGRES_USER: mirai
-      POSTGRES_PASSWORD: mirai
-      POSTGRES_DB: mirai_dev
+      # 管理用ロール。アプリは init-app-role.sql が作る非特権ロール mirai で接続する（RLS を迂回させないため）
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
     ports:
       - '5432:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./infra/db/init-app-role.sql:/docker-entrypoint-initdb.d/10-app-role.sql:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U mirai -d mirai_dev']
       interval: 2s

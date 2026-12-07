@@ -12,11 +12,24 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' },
+  // 端末ごとに別の利用者IP（文書用アドレス）を名乗り、回数制限を端末ごとに数える。
+  // サーバーは x-forwarded-for の右端（直前のプロキシ＝ここでは試験の値）を採用する。
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'desktop',
+      use: {
+        ...devices['Desktop Chrome'],
+        extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.10' },
+      },
+    },
     {
       name: 'mobile-390',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, isMobile: false },
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 390, height: 844 },
+        isMobile: false,
+        extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.20' },
+      },
     },
   ],
   webServer: [

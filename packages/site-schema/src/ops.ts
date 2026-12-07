@@ -1,0 +1,353 @@
+import { z } from 'zod';
+import {
+  ElementId,
+  NavItem,
+  Page,
+  Scene,
+  Section,
+  SiteDocument,
+  type SiteDocument as SiteDocumentT,
+} from './document';
+import { applyPartial, clone, isPlainObject } from './paths';
+
+const Partial = z
+  .record(z.string(), z.unknown())
+  .refine(
+    (v) => !JSON.stringify(v).match(/"(__proto__|prototype|constructor)"/),
+    '不正なキーが含まれています',
+  );
+const UnsetPaths = z
+  .array(z.string().regex(/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/))
+  .max(50)
+  .optional();
+
+/**
+ * 型付きの編集操作。要素は配列の位置ではなく安定IDで指定する。
+ * update_* は部分変更（changes）と削除するパス（unset）を持ち、配列は値として丸ごと置き換える。
+ */
+export const EditOp = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('update_meta'), changes: Partial, unset: UnsetPaths }),
+  z.object({ op: z.literal('update_theme'), changes: Partial, unset: UnsetPaths }),
+  z.object({ op: z.literal('set_navigation'), items: z.array(NavItem).max(12) }),
+  z.object({ op: z.literal('add_page'), page: Page, index: z.number().int().min(0).optional() }),
+  z.object({
+    op: z.literal('update_page'),
+    pageId: ElementId,
+    changes: Partial,
+    unset: UnsetPaths,
+  }),
+  z.object({ op: z.literal('remove_page'), pageId: ElementId }),
+  z.object({ op: z.literal('move_page'), pageId: ElementId, toIndex: z.number().int().min(0) }),
+  z.object({
+    op: z.literal('add_section'),
+    pageId: ElementId,
+    section: Section,
+    index: z.number().int().min(0).optional(),
+  }),
+  z.object({
+    op: z.literal('update_section'),
+    pageId: ElementId,
+    sectionId: ElementId,
+    changes: Partial,
+    unset: UnsetPaths,
+  }),
+  z.object({ op: z.literal('remove_section'), pageId: ElementId, sectionId: ElementId }),
+  z.object({
+    op: z.literal('move_section'),
+    pageId: ElementId,
+    sectionId: ElementId,
+    toIndex: z.number().int().min(0),
+  }),
+  z.object({
+    op: z.literal('set_section_layout'),
+    pageId: ElementId,
+    sectionId: ElementId,
+    device: z.enum(['mobile', 'desktop']),
+    layout: z
+      .object({
+        order: z.number().int().min(-100).max(100).optional(),
+        hidden: z.boolean().optional(),
+      })
+      .nullable(),
+  }),
+  z.object({ op: z.literal('set_scene'), pageId: ElementId, scene: Scene.nullable() }),
+  z.object({
+    op: z.literal('update_scene'),
+    pageId: ElementId,
+    changes: Partial,
+    unset: UnsetPaths,
+  }),
+]);
+export type EditOp = z.infer<typeof EditOp>;
+export const EditOps = z.array(EditOp).min(1).max(200);
+
+export class EditError extends Error {
+  constructor(
+    message: string,
+    public readonly code: 'not_found' | 'invalid' | 'forbidden_field',
+    public readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = 'EditError';
+  }
+}
+
+/** 変更対象の識別子。例: `section:sec_xxx#props.heading`、`page:pg_xxx#sections`、`theme#colors.primary` */
+export type Target = string;
+
+function findPage(doc: SiteDocumentT, pageId: string) {
+  const index = doc.pages.findIndex((p) => p.id === pageId);
+  if (index < 0) throw new EditError(`ページが見つかりません: ${pageId}`, 'not_found');
+  return { page: doc.pages[index]!, index };
+}
+
+function findSection(doc: SiteDocumentT, pageId: string, sectionId: string) {
+  const { page } = findPage(doc, pageId);
+  const index = page.sections.findIndex((s) => s.id === sectionId);
+  if (index < 0) throw new EditError(`セクションが見つかりません: ${sectionId}`, 'not_found');
+  return { page, section: page.sections[index]!, index };
+}
+
+/** ページの update で変更できる項目（ID・セクション・シーンは専用の操作で扱う）。 */
+const PAGE_EDITABLE = new Set(['slug', 'title', 'description', 'kind', 'seo']);
+/** セクションの update で変更できる項目。 */
+const SECTION_EDITABLE = new Set(['props', 'factKeys']);
+
+function assertEditable(paths: string[], allowed: Set<string>, what: string) {
+  for (const p of paths) {
+    const root = p.split('.')[0]!;
+    if (!allowed.has(root))
+      throw new EditError(`${what}の「${root}」はこの操作で変更できません`, 'forbidden_field');
+  }
+}
+
+function moveInArray<T>(arr: T[], from: number, to: number) {
+  const [item] = arr.splice(from, 1);
+  arr.splice(Math.min(to, arr.length), 0, item!);
+}
+
+interface ApplyOneResult {
+  inverse: EditOp[];
+  targets: Target[];
+}
+
+function applyOne(doc: SiteDocumentT, op: EditOp): ApplyOneResult {
+  switch (op.op) {
+    case 'update_meta':
+    case 'update_theme': {
+      const key = op.op === 'update_meta' ? 'meta' : 'theme';
+      const r = applyPartial(doc[key] as Record<string, unknown>, op.changes, op.unset);
+      return {
+        inverse: [{ op: op.op, changes: r.inverseChanges, unset: r.inverseUnset }],
+        targets: r.paths.map((p) => `${key}#${p}`),
+      };
+    }
+    case 'set_navigation': {
+      const before = clone(doc.navigation.items);
+      doc.navigation.items = clone(op.items);
+      return { inverse: [{ op: 'set_navigation', items: before }], targets: ['navigation'] };
+    }
+    case 'add_page': {
+      if (doc.pages.some((p) => p.id === op.page.id))
+        throw new EditError(`同じIDのページがあります: ${op.page.id}`, 'invalid');
+      const index = Math.min(op.index ?? doc.pages.length, doc.pages.length);
+      doc.pages.splice(index, 0, clone(op.page));
+      return {
+        inverse: [{ op: 'remove_page', pageId: op.page.id }],
+        targets: ['pages', `page:${op.page.id}`],
+      };
+    }
+    case 'update_page': {
+      const { page } = findPage(doc, op.pageId);
+      const r = applyPartial(page as unknown as Record<string, unknown>, op.changes, op.unset);
+      assertEditable(r.paths, PAGE_EDITABLE, 'ページ');
+      return {
+        inverse: [
+          {
+            op: 'update_page',
+            pageId: op.pageId,
+            changes: r.inverseChanges,
+            unset: r.inverseUnset,
+          },
+        ],
+        targets: r.paths.map((p) => `page:${op.pageId}#${p}`),
+      };
+    }
+    case 'remove_page': {
+      const { page, index } = findPage(doc, op.pageId);
+      doc.pages.splice(index, 1);
+      return {
+        inverse: [{ op: 'add_page', page: clone(page), index }],
+        targets: ['pages', `page:${op.pageId}`],
+      };
+    }
+    case 'move_page': {
+      const { index } = findPage(doc, op.pageId);
+      moveInArray(doc.pages, index, op.toIndex);
+      return {
+        inverse: [{ op: 'move_page', pageId: op.pageId, toIndex: index }],
+        targets: ['pages'],
+      };
+    }
+    case 'add_section': {
+      const { page } = findPage(doc, op.pageId);
+      const index = Math.min(op.index ?? page.sections.length, page.sections.length);
+      page.sections.splice(index, 0, clone(op.section));
+      return {
+        inverse: [{ op: 'remove_section', pageId: op.pageId, sectionId: op.section.id }],
+        targets: [`page:${op.pageId}#sections`, `section:${op.section.id}`],
+      };
+    }
+    case 'update_section': {
+      const { section } = findSection(doc, op.pageId, op.sectionId);
+      const r = applyPartial(section as unknown as Record<string, unknown>, op.changes, op.unset);
+      assertEditable(r.paths, SECTION_EDITABLE, 'セクション');
+      return {
+        inverse: [
+          {
+            op: 'update_section',
+            pageId: op.pageId,
+            sectionId: op.sectionId,
+            changes: r.inverseChanges,
+            unset: r.inverseUnset,
+          },
+        ],
+        targets: r.paths.map((p) => `section:${op.sectionId}#${p}`),
+      };
+    }
+    case 'remove_section': {
+      const { page, section, index } = findSection(doc, op.pageId, op.sectionId);
+      page.sections.splice(index, 1);
+      return {
+        inverse: [{ op: 'add_section', pageId: op.pageId, section: clone(section), index }],
+        targets: [`page:${op.pageId}#sections`, `section:${op.sectionId}`],
+      };
+    }
+    case 'move_section': {
+      const { page, index } = findSection(doc, op.pageId, op.sectionId);
+      moveInArray(page.sections, index, op.toIndex);
+      return {
+        inverse: [
+          { op: 'move_section', pageId: op.pageId, sectionId: op.sectionId, toIndex: index },
+        ],
+        targets: [`page:${op.pageId}#sections`],
+      };
+    }
+    case 'set_section_layout': {
+      const { section } = findSection(doc, op.pageId, op.sectionId);
+      const before = section.layout?.[op.device] ?? null;
+      const layout = { ...(section.layout ?? {}) };
+      if (op.layout === null || Object.keys(op.layout).length === 0) delete layout[op.device];
+      else layout[op.device] = clone(op.layout);
+      if (Object.keys(layout).length === 0) delete section.layout;
+      else section.layout = layout;
+      return {
+        inverse: [
+          {
+            op: 'set_section_layout',
+            pageId: op.pageId,
+            sectionId: op.sectionId,
+            device: op.device,
+            layout: clone(before),
+          },
+        ],
+        targets: [`section:${op.sectionId}#layout.${op.device}`],
+      };
+    }
+    case 'set_scene': {
+      const { page } = findPage(doc, op.pageId);
+      const before = page.scene ? clone(page.scene) : null;
+      if (op.scene) page.scene = clone(op.scene);
+      else delete page.scene;
+      return {
+        inverse: [{ op: 'set_scene', pageId: op.pageId, scene: before }],
+        targets: [`scene:${op.pageId}`],
+      };
+    }
+    case 'update_scene': {
+      const { page } = findPage(doc, op.pageId);
+      if (!page.scene) throw new EditError('このページには3D演出がありません', 'not_found');
+      const r = applyPartial(
+        page.scene as unknown as Record<string, unknown>,
+        op.changes,
+        op.unset,
+      );
+      if (r.paths.some((p) => p === 'id' || p.startsWith('id.')))
+        throw new EditError('シーンIDは変更できません', 'forbidden_field');
+      return {
+        inverse: [
+          {
+            op: 'update_scene',
+            pageId: op.pageId,
+            changes: r.inverseChanges,
+            unset: r.inverseUnset,
+          },
+        ],
+        targets: r.paths.map((p) => `scene:${op.pageId}#${p}`),
+      };
+    }
+  }
+}
+
+export interface ApplyResult {
+  document: SiteDocumentT;
+  /** 適用した順の逆操作を逆順に並べたもの。そのまま適用すると元に戻る。 */
+  inverse: EditOp[];
+  targets: Target[];
+}
+
+/**
+ * 操作を順に適用し、結果をスキーマで検証する。元の文書は変更しない。
+ * 1件でも失敗したら全体を中止する（部分適用はしない）。
+ */
+export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
+  if (hasForbiddenKey(opsInput)) throw new EditError('不正なキーが含まれています', 'invalid');
+  const parsed = EditOps.safeParse(opsInput);
+  if (!parsed.success) {
+    throw new EditError('編集操作の形式が不正です', 'invalid', parsed.error.issues);
+  }
+  const work = clone(doc);
+  const inverse: EditOp[] = [];
+  const targets = new Set<Target>();
+  for (const op of parsed.data) {
+    const r = applyOne(work, op);
+    inverse.unshift(...r.inverse);
+    r.targets.forEach((t) => targets.add(t));
+  }
+  const validated = SiteDocument.safeParse(work);
+  if (!validated.success) {
+    throw new EditError(
+      '編集後の設計データが検証に合格しませんでした',
+      'invalid',
+      validated.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    );
+  }
+  return { document: validated.data, inverse, targets: [...targets] };
+}
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+/** JSON 由来の入力に含まれるプロトタイプ汚染用のキーを検出する（検証前の生データに対して使う）。 */
+function hasForbiddenKey(v: unknown, depth = 0): boolean {
+  if (depth > 32 || typeof v !== 'object' || v === null) return false;
+  if (Array.isArray(v)) return v.some((x) => hasForbiddenKey(x, depth + 1));
+  return Object.keys(v).some(
+    (k) => FORBIDDEN_KEYS.has(k) || hasForbiddenKey((v as Record<string, unknown>)[k], depth + 1),
+  );
+}
+
+/** 2つの対象が重なるか（同一、または一方が他方の親）。 */
+export function targetsOverlap(a: Target, b: Target): boolean {
+  if (a === b) return true;
+  const [ea, pa = ''] = a.split('#');
+  const [eb, pb = ''] = b.split('#');
+  if (ea !== eb) return false;
+  if (!pa || !pb) return true;
+  return pa.startsWith(`${pb}.`) || pb.startsWith(`${pa}.`);
+}
+
+export function overlappingTargets(a: Target[], b: Target[]): Target[] {
+  return a.filter((x) => b.some((y) => targetsOverlap(x, y)));
+}
+
+export { isPlainObject };

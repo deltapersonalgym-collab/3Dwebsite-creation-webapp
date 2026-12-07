@@ -1,0 +1,592 @@
+import {
+  applyOps,
+  createStarterDocument,
+  diffDocuments,
+  EditError,
+  migrateDocument,
+  MigrationError,
+  overlappingTargets,
+  type Change,
+  type EditOp,
+  type SiteDocument,
+} from '@mirai/site-schema';
+import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
+import type { Tx } from '../db/tenant';
+import { AppError, badRequest, conflict, notFound } from '../errors';
+import { recordAudit } from './audit';
+import { inOrg, requirePermission, type OrgContext } from './context';
+
+export const SiteSlug = z
+  .string()
+  .regex(
+    /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/,
+    'サイトIDは半角英小文字・数字・ハイフン3〜40文字です',
+  );
+
+export const CreateSiteInput = z.object({
+  name: z.string().trim().min(1, 'サイト名を入力してください').max(100),
+  slug: SiteSlug.optional(),
+});
+
+const isUuid = (v: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+function randomSlug() {
+  return `site-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** 文書を現在のスキーマ版で読む（旧版は読み込み時に移行。保存は次の編集で行う）。 */
+function readDocument(rev: SiteRevision): { document: SiteDocument; migratedFrom: number | null } {
+  try {
+    const r = migrateDocument(rev.document);
+    return { document: r.document, migratedFrom: r.migrated ? r.fromVersion : null };
+  } catch (err) {
+    if (err instanceof MigrationError) {
+      throw new AppError(
+        500,
+        'document_unreadable',
+        `版 ${rev.number} の設計データを読み込めません: ${err.message}`,
+        err.issues,
+      );
+    }
+    throw err;
+  }
+}
+
+export async function createSite(ctx: OrgContext, raw: unknown) {
+  requirePermission(ctx, 'site.create');
+  const input = CreateSiteInput.parse(raw);
+  return inOrg(ctx, async (tx) => {
+    const slug = input.slug ?? randomSlug();
+    const [site] = await tx
+      .insert(sites)
+      .values({ orgId: ctx.orgId, name: input.name, slug, createdBy: ctx.userId })
+      .onConflictDoNothing({ target: [sites.orgId, sites.slug] })
+      .returning();
+    if (!site) throw conflict('slug_taken', 'このサイトIDは組織内で使用されています');
+    const document = createStarterDocument({ name: input.name });
+    const [rev] = await tx
+      .insert(siteRevisions)
+      .values({
+        siteId: site.id,
+        orgId: ctx.orgId,
+        number: 1,
+        schemaVersion: document.schemaVersion,
+        document,
+        source: 'create',
+        summary: 'サイトを作成',
+        authorUserId: ctx.userId,
+      })
+      .returning();
+    const [updated] = await tx
+      .update(sites)
+      .set({ draftRevisionId: rev!.id, draftRevisionNumber: 1 })
+      .where(eq(sites.id, site.id))
+      .returning();
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'site.create',
+      targetType: 'site',
+      targetId: site.id,
+    });
+    return { site: updated!, revision: rev! };
+  });
+}
+
+export async function listSites(ctx: OrgContext) {
+  return inOrg(ctx, (tx) =>
+    tx
+      .select()
+      .from(sites)
+      .where(and(eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
+      .orderBy(desc(sites.updatedAt)),
+  );
+}
+
+async function loadSite(tx: Tx, ctx: OrgContext, siteId: string, lock = false): Promise<Site> {
+  if (!isUuid(siteId)) throw notFound('サイト');
+  const q = tx
+    .select()
+    .from(sites)
+    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
+  const [site] = lock ? await q.for('update') : await q;
+  if (!site) throw notFound('サイト');
+  return site;
+}
+
+async function loadRevision(
+  tx: Tx,
+  ctx: OrgContext,
+  siteId: string,
+  revisionId: string,
+): Promise<SiteRevision> {
+  if (!isUuid(revisionId)) throw notFound('版');
+  const [rev] = await tx
+    .select()
+    .from(siteRevisions)
+    .where(
+      and(
+        eq(siteRevisions.id, revisionId),
+        eq(siteRevisions.siteId, siteId),
+        eq(siteRevisions.orgId, ctx.orgId),
+      ),
+    );
+  if (!rev) throw notFound('版');
+  return rev;
+}
+
+export async function getSite(ctx: OrgContext, siteId: string) {
+  return inOrg(ctx, (tx) => loadSite(tx, ctx, siteId));
+}
+
+export interface DraftView {
+  site: Site;
+  revision: Omit<SiteRevision, 'document' | 'ops' | 'inverseOps'>;
+  document: SiteDocument;
+  /** 旧スキーマから読み込み時に移行した場合の元の版 */
+  migratedFrom: number | null;
+}
+
+function revisionMeta(rev: SiteRevision) {
+  const { document: _d, ops: _o, inverseOps: _i, ...meta } = rev;
+  return meta;
+}
+
+/** 編集中の最新版（下書き）を取得する。 */
+export async function getDraft(ctx: OrgContext, siteId: string): Promise<DraftView> {
+  requirePermission(ctx, 'site.view');
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId);
+    if (!site.draftRevisionId) throw notFound('版');
+    const rev = await loadRevision(tx, ctx, siteId, site.draftRevisionId);
+    const { document, migratedFrom } = readDocument(rev);
+    return { site, revision: revisionMeta(rev), document, migratedFrom };
+  });
+}
+
+export const EditInput = z.object({
+  baseRevisionId: z.uuid(),
+  ops: z.array(z.unknown()).min(1).max(200),
+  summary: z.string().trim().max(200).optional(),
+  /** true のとき、基準版が古くても最新版へ操作を再適用する（利用者が競合を確認した後） */
+  rebase: z.boolean().optional(),
+});
+
+export interface EditResult {
+  revision: Omit<SiteRevision, 'document' | 'ops' | 'inverseOps'>;
+  document: SiteDocument;
+  changes: Change[];
+  changed: boolean;
+  rebased: boolean;
+}
+
+interface CommitInput {
+  site: Site;
+  head: SiteRevision;
+  document: SiteDocument;
+  ops: EditOp[];
+  inverseOps: EditOp[];
+  targets: string[];
+  source: SiteRevision['source'];
+  summary: string;
+  restoredFromRevisionId?: string;
+  undoOfRevisionId?: string;
+}
+
+async function commitRevision(tx: Tx, ctx: OrgContext, input: CommitInput) {
+  const number = input.site.draftRevisionNumber + 1;
+  const [rev] = await tx
+    .insert(siteRevisions)
+    .values({
+      siteId: input.site.id,
+      orgId: ctx.orgId,
+      number,
+      parentRevisionId: input.head.id,
+      schemaVersion: input.document.schemaVersion,
+      document: input.document,
+      ops: input.ops,
+      inverseOps: input.inverseOps,
+      targets: input.targets,
+      source: input.source,
+      summary: input.summary,
+      authorUserId: ctx.userId,
+      restoredFromRevisionId: input.restoredFromRevisionId ?? null,
+      undoOfRevisionId: input.undoOfRevisionId ?? null,
+    })
+    .returning();
+  // 楽観的排他：基準にした先頭版のままの場合だけ先頭を進める（行ロックと二重の防御）
+  const moved = await tx
+    .update(sites)
+    .set({ draftRevisionId: rev!.id, draftRevisionNumber: number, updatedAt: new Date() })
+    .where(and(eq(sites.id, input.site.id), eq(sites.draftRevisionId, input.head.id)))
+    .returning({ id: sites.id });
+  if (moved.length === 0)
+    throw conflict('revision_conflict', '他の編集が先に保存されました。再読込してください');
+  await recordAudit(tx, {
+    orgId: ctx.orgId,
+    actorUserId: ctx.userId,
+    action: `site.revision.${input.source}`,
+    targetType: 'site_revision',
+    targetId: rev!.id,
+    data: { siteId: input.site.id, number, targets: input.targets.slice(0, 50) },
+  });
+  return rev!;
+}
+
+/** 基準版より後に作られた版が変更した対象。 */
+async function targetsSince(
+  tx: Tx,
+  siteId: string,
+  afterNumber: number,
+): Promise<{ number: number; targets: string[]; source: string }[]> {
+  return tx
+    .select({
+      number: siteRevisions.number,
+      targets: siteRevisions.targets,
+      source: siteRevisions.source,
+    })
+    .from(siteRevisions)
+    .where(and(eq(siteRevisions.siteId, siteId), gt(siteRevisions.number, afterNumber)))
+    .orderBy(siteRevisions.number);
+}
+
+function toEditFailure(err: unknown): never {
+  if (err instanceof EditError) {
+    throw new AppError(
+      err.code === 'not_found' ? 409 : 400,
+      `edit_${err.code}`,
+      err.message,
+      err.details,
+    );
+  }
+  throw err;
+}
+
+/**
+ * 型付き差分を基準版に対して適用し、新しい版を保存する。
+ * 基準版が先頭でなければ競合（409）を返す。rebase=true なら先頭へ再適用する。
+ */
+export async function applyEdit(
+  ctx: OrgContext,
+  siteId: string,
+  raw: unknown,
+  source: 'manual' | 'ai' = 'manual',
+): Promise<EditResult> {
+  requirePermission(ctx, 'site.edit');
+  const input = EditInput.parse(raw);
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId, true);
+    const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
+    let rebased = false;
+
+    if (input.baseRevisionId !== head.id) {
+      const base = await loadRevision(tx, ctx, site.id, input.baseRevisionId).catch(() => {
+        throw badRequest('基準版が見つかりません');
+      });
+      const since = await targetsSince(tx, site.id, base.number);
+      let myTargets: string[] = [];
+      try {
+        myTargets = applyOps(readDocument(base).document, input.ops).targets;
+      } catch {
+        // 基準版にも適用できない操作は、下の再適用で検出する
+      }
+      const overlapping = overlappingTargets(
+        myTargets,
+        since.flatMap((s) => s.targets),
+      );
+      if (!input.rebase) {
+        throw conflict(
+          'revision_conflict',
+          '編集中に他の変更が保存されました。最新を読み込むか、変更を最新版に再適用してください',
+          {
+            baseRevisionId: base.id,
+            baseNumber: base.number,
+            headRevisionId: head.id,
+            headNumber: head.number,
+            overlappingTargets: overlapping,
+            laterRevisions: since.map((s) => ({ number: s.number, source: s.source })),
+          },
+        );
+      }
+      rebased = true;
+    }
+
+    const headDoc = readDocument(head).document;
+    let result;
+    try {
+      result = applyOps(headDoc, input.ops);
+    } catch (err) {
+      if (rebased && err instanceof EditError) {
+        throw conflict(
+          'rebase_failed',
+          `最新版に再適用できませんでした: ${err.message}`,
+          err.details,
+        );
+      }
+      toEditFailure(err);
+    }
+    const changes = diffDocuments(headDoc, result.document);
+    if (changes.length === 0) {
+      return { revision: revisionMeta(head), document: headDoc, changes, changed: false, rebased };
+    }
+    const rev = await commitRevision(tx, ctx, {
+      site,
+      head,
+      document: result.document,
+      ops: input.ops as EditOp[],
+      inverseOps: result.inverse,
+      targets: result.targets,
+      source,
+      summary:
+        input.summary ||
+        changes
+          .slice(0, 3)
+          .map((c) => c.label)
+          .join('、'),
+    });
+    return {
+      revision: revisionMeta(rev),
+      document: result.document,
+      changes,
+      changed: true,
+      rebased,
+    };
+  });
+}
+
+export async function listRevisions(
+  ctx: OrgContext,
+  siteId: string,
+  opts: { limit?: number; beforeNumber?: number } = {},
+) {
+  requirePermission(ctx, 'site.view');
+  const limit = Math.min(Math.max(opts.limit ?? 30, 1), 100);
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId);
+    const undone = await tx
+      .select({ id: siteRevisions.undoOfRevisionId })
+      .from(siteRevisions)
+      .where(
+        and(eq(siteRevisions.siteId, site.id), sql`${siteRevisions.undoOfRevisionId} is not null`),
+      );
+    const undoneIds = new Set(undone.map((u) => u.id));
+    const rows = await tx
+      .select({
+        id: siteRevisions.id,
+        number: siteRevisions.number,
+        source: siteRevisions.source,
+        summary: siteRevisions.summary,
+        authorUserId: siteRevisions.authorUserId,
+        createdAt: siteRevisions.createdAt,
+        parentRevisionId: siteRevisions.parentRevisionId,
+        restoredFromRevisionId: siteRevisions.restoredFromRevisionId,
+        undoOfRevisionId: siteRevisions.undoOfRevisionId,
+        schemaVersion: siteRevisions.schemaVersion,
+        undoable: sql<boolean>`jsonb_array_length(${siteRevisions.inverseOps}) > 0`,
+      })
+      .from(siteRevisions)
+      .where(
+        and(
+          eq(siteRevisions.siteId, site.id),
+          opts.beforeNumber ? lt(siteRevisions.number, opts.beforeNumber) : undefined,
+        ),
+      )
+      .orderBy(desc(siteRevisions.number))
+      .limit(limit);
+    return {
+      headRevisionId: site.draftRevisionId,
+      revisions: rows.map((r) => ({ ...r, undone: undoneIds.has(r.id) })),
+    };
+  });
+}
+
+/** 版の内容と、直前の版からの差分。 */
+export async function getRevision(ctx: OrgContext, siteId: string, revisionId: string) {
+  requirePermission(ctx, 'site.view');
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId);
+    const rev = await loadRevision(tx, ctx, site.id, revisionId);
+    const { document } = readDocument(rev);
+    let changes: Change[] = [];
+    if (rev.parentRevisionId) {
+      const parent = await loadRevision(tx, ctx, site.id, rev.parentRevisionId);
+      changes = diffDocuments(readDocument(parent).document, document);
+    }
+    return { revision: revisionMeta(rev), document, changes, ops: rev.ops };
+  });
+}
+
+/** 任意の2版の差分（公開版との比較などに使う）。 */
+export async function compareRevisions(
+  ctx: OrgContext,
+  siteId: string,
+  fromId: string,
+  toId: string,
+) {
+  requirePermission(ctx, 'site.view');
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId);
+    const from = await loadRevision(tx, ctx, site.id, fromId);
+    const to = await loadRevision(tx, ctx, site.id, toId);
+    return {
+      from: revisionMeta(from),
+      to: revisionMeta(to),
+      changes: diffDocuments(readDocument(from).document, readDocument(to).document),
+    };
+  });
+}
+
+const BaseInput = z.object({ baseRevisionId: z.uuid() });
+
+/** 過去の版の内容を新しい版として復元する（履歴は消さない）。 */
+export async function restoreRevision(
+  ctx: OrgContext,
+  siteId: string,
+  revisionId: string,
+  raw: unknown,
+) {
+  requirePermission(ctx, 'site.edit');
+  const { baseRevisionId } = BaseInput.parse(raw);
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId, true);
+    const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
+    if (head.id !== baseRevisionId) {
+      throw conflict(
+        'revision_conflict',
+        '編集中に他の変更が保存されました。最新を読み込んでから復元してください',
+        { headRevisionId: head.id, headNumber: head.number },
+      );
+    }
+    const target = await loadRevision(tx, ctx, site.id, revisionId);
+    const { document } = readDocument(target);
+    const changes = diffDocuments(readDocument(head).document, document);
+    if (changes.length === 0)
+      return { revision: revisionMeta(head), document, changes, changed: false };
+    const rev = await commitRevision(tx, ctx, {
+      site,
+      head,
+      document,
+      ops: [],
+      inverseOps: [],
+      targets: [],
+      source: 'restore',
+      summary: `版 ${target.number} を復元`,
+      restoredFromRevisionId: target.id,
+    });
+    return { revision: revisionMeta(rev), document, changes, changed: true };
+  });
+}
+
+/**
+ * 特定の版の変更だけを取り消す（後の版の変更は残す）。
+ * 後の版が同じ対象を変更していれば競合として止める。force=true で上書きして取り消す。
+ */
+export async function undoRevision(
+  ctx: OrgContext,
+  siteId: string,
+  revisionId: string,
+  raw: unknown,
+) {
+  requirePermission(ctx, 'site.edit');
+  const input = BaseInput.extend({ force: z.boolean().optional() }).parse(raw);
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId, true);
+    const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
+    if (head.id !== input.baseRevisionId) {
+      throw conflict(
+        'revision_conflict',
+        '編集中に他の変更が保存されました。最新を読み込んでから取り消してください',
+        { headRevisionId: head.id, headNumber: head.number },
+      );
+    }
+    const target = await loadRevision(tx, ctx, site.id, revisionId);
+    if (target.inverseOps.length === 0)
+      throw badRequest('この版は取り消しできません（作成・復元の版は「復元」を使ってください）');
+    const [already] = await tx
+      .select({ id: siteRevisions.id })
+      .from(siteRevisions)
+      .where(and(eq(siteRevisions.siteId, site.id), eq(siteRevisions.undoOfRevisionId, target.id)));
+    if (already) throw conflict('already_undone', 'この版はすでに取り消されています');
+
+    const later = await targetsSince(tx, site.id, target.number);
+    const overlapping = overlappingTargets(
+      target.targets,
+      later.flatMap((l) => l.targets),
+    );
+    if (overlapping.length > 0 && !input.force) {
+      throw conflict(
+        'undo_conflict',
+        '後の版が同じ箇所を変更しているため、そのままでは取り消せません',
+        {
+          overlappingTargets: overlapping,
+          laterRevisions: later.map((l) => l.number),
+        },
+      );
+    }
+    const headDoc = readDocument(head).document;
+    let result;
+    try {
+      result = applyOps(headDoc, target.inverseOps);
+    } catch (err) {
+      if (err instanceof EditError)
+        throw conflict(
+          'undo_failed',
+          `取り消しを適用できませんでした: ${err.message}`,
+          err.details,
+        );
+      throw err;
+    }
+    const changes = diffDocuments(headDoc, result.document);
+    const rev = await commitRevision(tx, ctx, {
+      site,
+      head,
+      document: result.document,
+      ops: target.inverseOps,
+      inverseOps: result.inverse,
+      targets: result.targets,
+      source: 'undo',
+      summary: `版 ${target.number} の変更を取り消し`,
+      undoOfRevisionId: target.id,
+    });
+    return {
+      revision: revisionMeta(rev),
+      document: result.document,
+      changes,
+      changed: changes.length > 0,
+    };
+  });
+}
+
+export async function updateSite(ctx: OrgContext, siteId: string, raw: unknown) {
+  requirePermission(ctx, 'site.edit');
+  const input = z
+    .object({
+      name: z.string().trim().min(1).max(100).optional(),
+      archived: z.boolean().optional(),
+    })
+    .parse(raw);
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId, true);
+    const [updated] = await tx
+      .update(sites)
+      .set({
+        ...(input.name ? { name: input.name } : {}),
+        ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(sites.id, site.id))
+      .returning();
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'site.update',
+      targetType: 'site',
+      targetId: site.id,
+      data: input,
+    });
+    return updated!;
+  });
+}

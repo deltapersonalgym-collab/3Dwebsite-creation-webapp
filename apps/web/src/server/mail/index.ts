@@ -1,0 +1,95 @@
+import { eq } from 'drizzle-orm';
+import nodemailer from 'nodemailer';
+import { getConfig } from '../config';
+import type { Database } from '../db/client';
+import { emailOutbox } from '../db/schema';
+import type { Tx } from '../db/tenant';
+import { enqueueJob } from '../jobs/queue';
+import type { JobHandler } from '../jobs/worker';
+import { log } from '../log';
+
+export interface MailMessage {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+export interface MailDriver {
+  readonly simulated: boolean;
+  send(msg: MailMessage): Promise<void>;
+}
+
+/** 送信せず記録だけ行う（開発・試験用）。本番では設定検査で拒否される。 */
+export const logDriver: MailDriver = {
+  simulated: true,
+  async send(msg) {
+    log.info('mail (log driver, not sent)', { to: msg.to, subject: msg.subject });
+    log.debug('mail body', { text: msg.text });
+  },
+};
+
+export function smtpDriver(url: string, from: string): MailDriver {
+  const transport = nodemailer.createTransport(url);
+  return {
+    simulated: false,
+    async send(msg) {
+      await transport.sendMail({ from, to: msg.to, subject: msg.subject, text: msg.text });
+    },
+  };
+}
+
+let driver: MailDriver | undefined;
+export function getMailDriver(): MailDriver {
+  if (!driver) {
+    const c = getConfig();
+    driver =
+      c.MAIL_DRIVER === 'smtp' && c.SMTP_URL ? smtpDriver(c.SMTP_URL, c.MAIL_FROM) : logDriver;
+  }
+  return driver;
+}
+
+/**
+ * 送信メールを登録し、送信ジョブを積む。呼び出し元のトランザクション内で登録するため、
+ * 処理が取り消されたときはメールも送られない。
+ */
+export async function queueEmail(
+  tx: Tx | Database,
+  msg: MailMessage & { kind: string },
+): Promise<string> {
+  const [row] = await tx
+    .insert(emailOutbox)
+    .values({ toAddress: msg.to, subject: msg.subject, bodyText: msg.text, kind: msg.kind })
+    .returning({ id: emailOutbox.id });
+  await enqueueJob(tx, {
+    type: 'email.send',
+    payload: { outboxId: row!.id },
+    idempotencyKey: `email:${row!.id}`,
+    maxAttempts: 5,
+  });
+  return row!.id;
+}
+
+export const emailSendHandler: JobHandler = {
+  type: 'email.send',
+  async run({ db, job }) {
+    const outboxId = String(job.payload.outboxId);
+    const [mail] = await db.select().from(emailOutbox).where(eq(emailOutbox.id, outboxId));
+    if (!mail) return { skipped: 'not_found' };
+    if (mail.status === 'sent') return { skipped: 'already_sent' };
+    const d = getMailDriver();
+    try {
+      await d.send({ to: mail.toAddress, subject: mail.subject, text: mail.bodyText });
+    } catch (err) {
+      await db
+        .update(emailOutbox)
+        .set({ error: err instanceof Error ? err.message : String(err) })
+        .where(eq(emailOutbox.id, outboxId));
+      throw err;
+    }
+    await db
+      .update(emailOutbox)
+      .set({ status: 'sent', simulated: d.simulated, sentAt: new Date(), error: null })
+      .where(eq(emailOutbox.id, outboxId));
+    return { sent: true, simulated: d.simulated };
+  },
+};

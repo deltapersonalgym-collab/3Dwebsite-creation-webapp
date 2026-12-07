@@ -31,6 +31,28 @@ const configSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   S3_FORCE_PATH_STYLE: booleanString.default(false),
 
+  /** log: 送信せず記録のみ（開発・試験）。smtp: 実送信 */
+  MAIL_DRIVER: z.enum(['log', 'smtp']).default('log'),
+  MAIL_FROM: z.string().default('近未来のWordPress（仮称） <no-reply@localhost>'),
+  SMTP_URL: z.string().optional(),
+
+  /**
+   * 利用者のIPを読むヘッダー（回数制限に使う）。x-forwarded-for は右端（直前のプロキシが付けた値）を採用し、
+   * 利用者が送った偽の値を使わない。Fly.io では fly-client-ip を指定する。
+   */
+  CLIENT_IP_HEADER: z
+    .string()
+    .regex(/^[a-z0-9-]+$/i)
+    .default('x-forwarded-for')
+    .transform((v) => v.toLowerCase()),
+
+  /** 素材アップロードの上限（バイト） */
+  UPLOAD_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(50 * 1024 * 1024),
+
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
   WORKER_POLL_INTERVAL_MS: z.coerce.number().int().min(50).default(1000),
   WORKER_LEASE_MS: z.coerce.number().int().min(1000).default(30000),
@@ -89,6 +111,11 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
     for (const key of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const) {
       if (!config[key]) problems.push(`${key} が未設定です`);
     }
+  }
+  if (config.MAIL_DRIVER !== 'smtp') {
+    problems.push('MAIL_DRIVER=smtp が必要です（log はメールを送信しない模擬ドライバーです）');
+  } else if (!config.SMTP_URL) {
+    problems.push('SMTP_URL が未設定です');
   }
   return problems;
 }

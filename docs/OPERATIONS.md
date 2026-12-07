@@ -22,11 +22,21 @@
 | `APP_ENV` | `staging` / `production` |
 | `APP_BASE_URL` | 管理画面の公開URL（https 必須） |
 | `APP_VERSION` | 配備したコミットSHA（CIが設定。`/api/health` で確認できる） |
-| `DATABASE_URL` | PostgreSQL 接続文字列 |
+| `DATABASE_URL` | PostgreSQL 接続文字列。接続ロールは superuser でも BYPASSRLS でもないこと（下記「DBロール」） |
 | `SESSION_SECRET` | 32文字以上の乱数。例: `openssl rand -base64 48` |
 | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ |
+| `MAIL_DRIVER=smtp`, `SMTP_URL`, `MAIL_FROM` | 招待・パスワード再設定・メール確認の送信（`log` は送信しない模擬で、ステージング・本番では起動を拒否）。送信事業者は D-03 |
+| `CLIENT_IP_HEADER` | 回数制限に使う利用者IPのヘッダー。Fly.io は `fly-client-ip`（`infra/fly/fly.staging.toml` で設定済み）。既定の `x-forwarded-for` は右端の値を使う |
 
 起動時の検査（`src/instrumentation.ts`）に不合格なら、web は終了コード1で停止し、問題点をログに列挙する。
+
+### DBロール（組織間の分離）
+
+組織のデータは PostgreSQL の行単位セキュリティ（RLS、全テナント表で FORCE）で分離する。superuser と BYPASSRLS 属性のロールは RLS を迂回するため、アプリの接続には使わない。
+
+- 作成例（管理ロールで実行）: `infra/db/init-app-role.sql`（ローカル・CIはこのファイルで `mirai` ロールを作る）。マネージドDBでは、事業者の管理ロールで `CREATE ROLE <app> LOGIN NOSUPERUSER NOBYPASSRLS` を作り、DBの所有者にする。
+- 検出: `/api/health` の `checks.tenantIsolation` が `error` になり、HTTP 503 を返す（配備の稼働確認で止まる）。`pnpm setup:local` も停止する。
+- M01時点の docker compose ボリュームは `mirai` が superuser のため、`docker compose down -v && docker compose up -d --wait db` で作り直す（ローカルの開発データは消える）。
 
 ## 3. 配備
 
@@ -57,7 +67,7 @@ fly secrets set -a <app名> DATABASE_URL=... SESSION_SECRET=... APP_BASE_URL=htt
 
 ```bash
 docker build -t mirai-cms:local --build-arg APP_VERSION=$(git rev-parse --short HEAD) .
-# staging.env に APP_ENV=staging と S3互換ストレージ（MinIO 等）・専用DBを設定
+# staging.env に APP_ENV=staging と S3互換ストレージ（MinIO 等）・専用DB（非特権ロール）・SMTP（Mailpit 等の受信箱）を設定
 docker run --rm --network host --env-file staging.env mirai-cms:local node apps/web/dist/migrate.mjs
 docker run -d --network host --env-file staging.env mirai-cms:local
 docker run -d --network host --env-file staging.env mirai-cms:local node apps/web/dist/worker.mjs

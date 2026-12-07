@@ -18,6 +18,9 @@ pnpm dev:worker       # 非同期ジョブ（生成・公開ビルド等）
 
 稼働確認: `curl localhost:3000/api/health` → `{"status":"ok", "checks": {...}}`
 
+使い始め: http://localhost:3000/signup で利用者と組織を作成 → サイトを作成 → 制作スタジオでページ・セクションを編集。
+開発環境ではメールを送らず、ワーカーのログに記録する（`MAIL_DRIVER=log`）。招待・パスワード再設定のURLを見るときは `apps/web/.env` を `LOG_LEVEL=debug` にして `pnpm dev:worker` を起動する。
+
 ## よく使うコマンド
 
 | コマンド | 内容 |
@@ -33,8 +36,12 @@ pnpm dev:worker       # 非同期ジョブ（生成・公開ビルド等）
 ## 構成
 
 ```
+packages/site-schema/     サイト設計スキーマ（要素ID・型付き編集操作・逆操作・差分・旧版の移行）
 apps/web/                 Next.js（管理画面・API・公開サイト描画）とワーカー
-  src/app/                画面とAPIルート
+  src/app/                画面とAPIルート（/api/v1、/app/[組織] 管理画面、制作スタジオ）
+  src/server/services/    業務処理（アカウント・組織・メンバー・サイトと版・事業情報・素材）。権限と組織分離をここで判定
+  src/server/db/tenant.ts 組織単位のトランザクション（PostgreSQL の行単位セキュリティで分離）
+  src/site-renderer/      公開ページとプレビュー共通の描画
   src/server/config.ts    環境変数の検証。ステージング・本番で模擬アダプターや例示鍵を拒否
   src/server/db/          スキーマ（Drizzle）・接続・マイグレーション
   src/server/jobs/        PostgreSQL のジョブキューとワーカー（冪等キー・リース・再試行・中止・時間制限）
@@ -44,6 +51,7 @@ apps/web/                 Next.js（管理画面・API・公開サイト描画�
   e2e/                    Playwright 試験
 Dockerfile                web / worker / migrate を1つのイメージで提供
 infra/fly/                ステージング配備設定（推奨案。採用は製品責任者の判断）
+infra/db/                 アプリ用の非特権DBロールの作成SQL
 docs/OPERATIONS.md        環境・鍵・配備・切り戻し・バックアップ手順
 docs/DECISIONS.md         技術判断の記録
 ```

@@ -17,6 +17,7 @@ primary_region = "nrt"
   STORAGE_DRIVER = "s3"
   S3_REGION = "auto"
   LOG_LEVEL = "info"
+  CLIENT_IP_HEADER = "fly-client-ip"
 
 [processes]
   web = "node apps/web/server.js"

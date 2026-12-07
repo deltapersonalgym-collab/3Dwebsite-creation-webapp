@@ -1,0 +1,265 @@
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { randomToken, sha256 } from '../auth/crypto';
+import { getConfig } from '../config';
+import type { Database } from '../db/client';
+import {
+  invitations,
+  memberRole,
+  memberships,
+  organizations,
+  users,
+  type MemberRole,
+} from '../db/schema';
+import { withSystem, type Tx } from '../db/tenant';
+import { badRequest, conflict, forbidden, notFound } from '../errors';
+import { queueEmail } from '../mail';
+import { recordAudit } from './audit';
+import { Email, createOrganization, OrgName } from './accounts';
+import { inOrg, requirePermission, type OrgContext } from './context';
+
+const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
+export const Role = z.enum(memberRole.enumValues);
+
+export async function createOrgForUser(db: Database, userId: string, nameRaw: unknown) {
+  const name = OrgName.parse(nameRaw);
+  return withSystem(db, (tx) => createOrganization(tx, { name, ownerUserId: userId }));
+}
+
+export async function updateOrg(ctx: OrgContext, raw: unknown) {
+  requirePermission(ctx, 'org.manage');
+  const input = z
+    .object({
+      name: OrgName.optional(),
+      slug: z
+        .string()
+        .regex(
+          /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/,
+          '組織URLは半角英小文字・数字・ハイフン3〜40文字です',
+        )
+        .optional(),
+    })
+    .parse(raw);
+  return inOrg(ctx, async (tx) => {
+    try {
+      const [org] = await tx
+        .update(organizations)
+        .set({ ...input, updatedAt: new Date() })
+        .where(eq(organizations.id, ctx.orgId))
+        .returning();
+      await recordAudit(tx, {
+        orgId: ctx.orgId,
+        actorUserId: ctx.userId,
+        action: 'org.update',
+        targetType: 'organization',
+        targetId: ctx.orgId,
+        data: input,
+      });
+      return org!;
+    } catch (err) {
+      if (
+        (err as { code?: string }).code === '23505' ||
+        (err as { cause?: { code?: string } }).cause?.code === '23505'
+      )
+        throw conflict('slug_taken', 'この組織URLは使用されています');
+      throw err;
+    }
+  });
+}
+
+export async function listMembers(ctx: OrgContext) {
+  return inOrg(ctx, async (tx) => {
+    const members = await tx
+      .select({
+        userId: users.id,
+        email: users.email,
+        displayName: users.displayName,
+        role: memberships.role,
+        joinedAt: memberships.createdAt,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(eq(memberships.orgId, ctx.orgId))
+      .orderBy(memberships.createdAt);
+    const pending = await tx
+      .select({
+        id: invitations.id,
+        email: invitations.email,
+        role: invitations.role,
+        expiresAt: invitations.expiresAt,
+        createdAt: invitations.createdAt,
+      })
+      .from(invitations)
+      .where(
+        and(
+          eq(invitations.orgId, ctx.orgId),
+          isNull(invitations.acceptedAt),
+          isNull(invitations.revokedAt),
+          gt(invitations.expiresAt, sql`now()`),
+        ),
+      );
+    return { members, invitations: pending };
+  });
+}
+
+/** 招待を作成し、招待URLをメールで送る。所有者の招待は所有者のみ可能。 */
+export async function inviteMember(ctx: OrgContext, raw: unknown) {
+  requirePermission(ctx, 'members.manage');
+  const input = z.object({ email: Email, role: Role }).parse(raw);
+  if (input.role === 'owner' && ctx.role !== 'owner')
+    throw forbidden('所有者の招待は所有者だけが行えます');
+  const token = randomToken();
+  return inOrg(ctx, async (tx) => {
+    const [org] = await tx.select().from(organizations).where(eq(organizations.id, ctx.orgId));
+    const [inv] = await tx
+      .insert(invitations)
+      .values({
+        orgId: ctx.orgId,
+        email: input.email,
+        role: input.role,
+        tokenHash: sha256(token),
+        invitedBy: ctx.userId,
+        expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+      })
+      .returning();
+    await queueEmail(tx, {
+      to: input.email,
+      kind: 'invitation',
+      subject: `「${org!.name}」への招待`,
+      text: `「${org!.name}」に招待されました。次のURLから参加してください（7日間有効）。\n${getConfig().APP_BASE_URL}/invite?token=${token}\n`,
+    });
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'member.invite',
+      targetType: 'invitation',
+      targetId: inv!.id,
+      data: { email: input.email, role: input.role },
+    });
+    return { invitation: inv!, token };
+  });
+}
+
+export async function revokeInvitation(ctx: OrgContext, invitationId: string) {
+  requirePermission(ctx, 'members.manage');
+  return inOrg(ctx, async (tx) => {
+    const [inv] = await tx
+      .update(invitations)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(invitations.id, invitationId),
+          eq(invitations.orgId, ctx.orgId),
+          isNull(invitations.acceptedAt),
+        ),
+      )
+      .returning();
+    if (!inv) throw notFound('招待');
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'member.invite_revoke',
+      targetType: 'invitation',
+      targetId: inv.id,
+    });
+  });
+}
+
+/** 招待を受諾する。招待先メールアドレスとログイン中の利用者が一致する必要がある。 */
+export async function acceptInvitation(db: Database, userId: string, token: string) {
+  return withSystem(db, async (tx) => {
+    const [inv] = await tx
+      .select()
+      .from(invitations)
+      .where(eq(invitations.tokenHash, sha256(token)));
+    if (!inv || inv.revokedAt || inv.acceptedAt || inv.expiresAt < new Date()) {
+      throw badRequest('招待URLが無効か期限切れです');
+    }
+    const [user] = await tx.select().from(users).where(eq(users.id, userId));
+    if (!user || user.email !== inv.email) {
+      throw forbidden('招待されたメールアドレスのアカウントでログインしてください');
+    }
+    await tx
+      .insert(memberships)
+      .values({ orgId: inv.orgId, userId, role: inv.role })
+      .onConflictDoUpdate({
+        target: [memberships.orgId, memberships.userId],
+        set: { role: inv.role },
+      });
+    await tx.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, inv.id));
+    await recordAudit(tx, {
+      orgId: inv.orgId,
+      actorUserId: userId,
+      action: 'member.join',
+      targetType: 'membership',
+      targetId: userId,
+      data: { role: inv.role },
+    });
+    const [org] = await tx.select().from(organizations).where(eq(organizations.id, inv.orgId));
+    return org!;
+  });
+}
+
+async function ownerCount(tx: Tx, orgId: string): Promise<number> {
+  const r = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(memberships)
+    .where(and(eq(memberships.orgId, orgId), eq(memberships.role, 'owner')));
+  return r[0]!.n;
+}
+
+export async function changeMemberRole(ctx: OrgContext, targetUserId: string, roleRaw: unknown) {
+  requirePermission(ctx, 'members.manage');
+  const role: MemberRole = Role.parse(roleRaw);
+  return inOrg(ctx, async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.orgId, ctx.orgId), eq(memberships.userId, targetUserId)));
+    if (!current) throw notFound('メンバー');
+    if ((current.role === 'owner' || role === 'owner') && ctx.role !== 'owner')
+      throw forbidden('所有者の変更は所有者だけが行えます');
+    if (current.role === 'owner' && role !== 'owner' && (await ownerCount(tx, ctx.orgId)) <= 1) {
+      throw conflict('last_owner', '最後の所有者の役割は変更できません');
+    }
+    await tx
+      .update(memberships)
+      .set({ role })
+      .where(and(eq(memberships.orgId, ctx.orgId), eq(memberships.userId, targetUserId)));
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'member.role_change',
+      targetType: 'membership',
+      targetId: targetUserId,
+      data: { from: current.role, to: role },
+    });
+  });
+}
+
+export async function removeMember(ctx: OrgContext, targetUserId: string) {
+  if (targetUserId !== ctx.userId) requirePermission(ctx, 'members.manage');
+  return inOrg(ctx, async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.orgId, ctx.orgId), eq(memberships.userId, targetUserId)));
+    if (!current) throw notFound('メンバー');
+    if (current.role === 'owner' && targetUserId !== ctx.userId && ctx.role !== 'owner')
+      throw forbidden();
+    if (current.role === 'owner' && (await ownerCount(tx, ctx.orgId)) <= 1) {
+      throw conflict('last_owner', '最後の所有者は削除できません');
+    }
+    await tx
+      .delete(memberships)
+      .where(and(eq(memberships.orgId, ctx.orgId), eq(memberships.userId, targetUserId)));
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'member.remove',
+      targetType: 'membership',
+      targetId: targetUserId,
+      data: { role: current.role },
+    });
+  });
+}

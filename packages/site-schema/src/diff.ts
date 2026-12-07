@@ -1,0 +1,277 @@
+import type { Page, Section, SiteDocument } from './document';
+import { deepEqual, isPlainObject } from './paths';
+
+export type ChangeKind = 'added' | 'removed' | 'modified' | 'moved';
+
+export interface Change {
+  kind: ChangeKind;
+  scope: 'meta' | 'theme' | 'navigation' | 'page' | 'section' | 'scene';
+  pageId?: string;
+  sectionId?: string;
+  /** 変更されたプロパティのパス（modified のとき） */
+  path?: string;
+  before?: unknown;
+  after?: unknown;
+  /** 日本語の説明（差分表示用） */
+  label: string;
+}
+
+const SECTION_LABELS: Record<Section['type'], string> = {
+  hero: 'メインビジュアル',
+  text: '本文',
+  features: '特長',
+  specs: '仕様',
+  gallery: 'ギャラリー',
+  cases: '事例',
+  cta: '行動の呼びかけ',
+  contact_form: 'フォーム',
+  faq: 'よくある質問',
+};
+
+const PATH_LABELS: Record<string, string> = {
+  'props.eyebrow': '上部の小見出し',
+  'props.heading': '見出し',
+  'props.subheading': 'サブ見出し',
+  'props.body': '本文',
+  'props.items': '項目',
+  'props.rows': '行',
+  'props.images': '画像',
+  'props.fields': '入力項目',
+  'props.note': '注記',
+  'props.primaryCta': '主ボタン',
+  'props.secondaryCta': '副ボタン',
+  'props.primary': '主ボタン',
+  'props.secondary': '副ボタン',
+  'props.submitLabel': '送信ボタンの文言',
+  'props.successMessage': '送信後のメッセージ',
+  'props.media': '画像',
+  factKeys: '参照する事業情報',
+  'layout.mobile.order': 'スマホでの並び順',
+  'layout.mobile.hidden': 'スマホでの表示',
+  'layout.desktop.order': 'PCでの並び順',
+  'layout.desktop.hidden': 'PCでの表示',
+  'layout.mobile': 'スマホ表示',
+  'layout.desktop': 'PC表示',
+  'colors.primary': '主色',
+  'colors.secondary': '補助色',
+  'colors.background': '背景色',
+  'colors.surface': '面の色',
+  'colors.text': '文字色',
+  'colors.mutedText': '補足文字色',
+  'typography.headingFont': '見出しの書体',
+  'typography.bodyFont': '本文の書体',
+  'typography.baseSize': '基本の文字サイズ',
+  logo: 'ロゴ',
+  radius: '角丸',
+  spacing: '余白',
+  'motion.rotateSpeed': '回転速度',
+  'motion.autoRotate': '自動回転',
+  'camera.distance': 'カメラ距離',
+  'lighting.preset': '照明',
+  title: 'タイトル',
+  slug: 'URL',
+  description: '説明文',
+};
+
+export function sectionLabel(s: Pick<Section, 'type' | 'props'>): string {
+  const heading = (s.props as { heading?: string }).heading;
+  return heading ? `${SECTION_LABELS[s.type]}「${heading}」` : SECTION_LABELS[s.type];
+}
+
+/** 変更箇所の日本語名。最も長く一致する既知のパスを使い、未知の項目は props. を除いて示す。 */
+function pathLabel(path: string): string {
+  for (let p = path; p; p = p.includes('.') ? p.slice(0, p.lastIndexOf('.')) : '') {
+    const label = PATH_LABELS[p];
+    if (label) return label;
+  }
+  return path.replace(/^props\./, '');
+}
+
+/** 2つの値の差を葉のパス単位で列挙する（配列は値として比較）。 */
+function diffValues(
+  a: unknown,
+  b: unknown,
+  prefix = '',
+): { path: string; before: unknown; after: unknown }[] {
+  if (deepEqual(a, b)) return [];
+  // 片方が未設定のオブジェクトも葉の単位で比べる（例: layout 未設定 → layout.mobile.order）
+  const objA = isPlainObject(a) ? a : a === undefined ? {} : null;
+  const objB = isPlainObject(b) ? b : b === undefined ? {} : null;
+  if (objA && objB && (isPlainObject(a) || isPlainObject(b))) {
+    const keys = new Set([...Object.keys(objA), ...Object.keys(objB)]);
+    return [...keys].flatMap((k) => diffValues(objA[k], objB[k], prefix ? `${prefix}.${k}` : k));
+  }
+  return [{ path: prefix, before: a, after: b }];
+}
+
+function diffSections(page: Page, before: Section[], after: Section[]): Change[] {
+  const changes: Change[] = [];
+  const beforeMap = new Map(before.map((s, i) => [s.id, { s, i }]));
+  const afterMap = new Map(after.map((s, i) => [s.id, { s, i }]));
+  for (const { s } of beforeMap.values()) {
+    if (!afterMap.has(s.id))
+      changes.push({
+        kind: 'removed',
+        scope: 'section',
+        pageId: page.id,
+        sectionId: s.id,
+        before: s,
+        label: `「${page.title}」から${sectionLabel(s)}を削除`,
+      });
+  }
+  const commonBefore = before.filter((s) => afterMap.has(s.id)).map((s) => s.id);
+  const commonAfter = after.filter((s) => beforeMap.has(s.id)).map((s) => s.id);
+  for (const { s, i } of afterMap.values()) {
+    const prev = beforeMap.get(s.id);
+    if (!prev) {
+      changes.push({
+        kind: 'added',
+        scope: 'section',
+        pageId: page.id,
+        sectionId: s.id,
+        after: s,
+        label: `「${page.title}」に${sectionLabel(s)}を追加（${i + 1}番目）`,
+      });
+      continue;
+    }
+    if (commonBefore.indexOf(s.id) !== commonAfter.indexOf(s.id)) {
+      changes.push({
+        kind: 'moved',
+        scope: 'section',
+        pageId: page.id,
+        sectionId: s.id,
+        before: prev.i,
+        after: i,
+        label: `${sectionLabel(s)}を${i + 1}番目へ移動`,
+      });
+    }
+    for (const d of diffValues(prev.s, s)) {
+      changes.push({
+        kind: 'modified',
+        scope: 'section',
+        pageId: page.id,
+        sectionId: s.id,
+        path: d.path,
+        before: d.before,
+        after: d.after,
+        label: `${sectionLabel(s)}の${pathLabel(d.path)}を変更`,
+      });
+    }
+  }
+  return changes;
+}
+
+/** 版の間の差分を、利用者が確認できる単位（ページ・セクション・シーン・テーマ）で返す。 */
+export function diffDocuments(before: SiteDocument, after: SiteDocument): Change[] {
+  const changes: Change[] = [];
+  for (const d of diffValues(before.meta, after.meta)) {
+    changes.push({
+      kind: 'modified',
+      scope: 'meta',
+      path: d.path,
+      before: d.before,
+      after: d.after,
+      label: `サイト設定の${pathLabel(d.path)}を変更`,
+    });
+  }
+  for (const d of diffValues(before.theme, after.theme)) {
+    changes.push({
+      kind: 'modified',
+      scope: 'theme',
+      path: d.path,
+      before: d.before,
+      after: d.after,
+      label: `デザインの${pathLabel(d.path)}を変更`,
+    });
+  }
+  if (!deepEqual(before.navigation, after.navigation)) {
+    changes.push({
+      kind: 'modified',
+      scope: 'navigation',
+      before: before.navigation.items,
+      after: after.navigation.items,
+      label: 'ナビゲーションを変更',
+    });
+  }
+  const beforePages = new Map(before.pages.map((p, i) => [p.id, { p, i }]));
+  const afterPages = new Map(after.pages.map((p, i) => [p.id, { p, i }]));
+  for (const { p } of beforePages.values()) {
+    if (!afterPages.has(p.id))
+      changes.push({
+        kind: 'removed',
+        scope: 'page',
+        pageId: p.id,
+        before: p,
+        label: `ページ「${p.title}」を削除`,
+      });
+  }
+  const commonBefore = before.pages.filter((p) => afterPages.has(p.id)).map((p) => p.id);
+  const commonAfter = after.pages.filter((p) => beforePages.has(p.id)).map((p) => p.id);
+  for (const { p, i } of afterPages.values()) {
+    const prev = beforePages.get(p.id);
+    if (!prev) {
+      changes.push({
+        kind: 'added',
+        scope: 'page',
+        pageId: p.id,
+        after: p,
+        label: `ページ「${p.title}」を追加`,
+      });
+      continue;
+    }
+    if (commonBefore.indexOf(p.id) !== commonAfter.indexOf(p.id)) {
+      changes.push({
+        kind: 'moved',
+        scope: 'page',
+        pageId: p.id,
+        before: prev.i,
+        after: i,
+        label: `ページ「${p.title}」を${i + 1}番目へ移動`,
+      });
+    }
+    const { sections: sb, scene: scb, ...restBefore } = prev.p;
+    const { sections: sa, scene: sca, ...restAfter } = p;
+    for (const d of diffValues(restBefore, restAfter)) {
+      changes.push({
+        kind: 'modified',
+        scope: 'page',
+        pageId: p.id,
+        path: d.path,
+        before: d.before,
+        after: d.after,
+        label: `ページ「${p.title}」の${pathLabel(d.path)}を変更`,
+      });
+    }
+    if (!scb && sca)
+      changes.push({
+        kind: 'added',
+        scope: 'scene',
+        pageId: p.id,
+        after: sca,
+        label: `「${p.title}」に3D演出を追加`,
+      });
+    else if (scb && !sca)
+      changes.push({
+        kind: 'removed',
+        scope: 'scene',
+        pageId: p.id,
+        before: scb,
+        label: `「${p.title}」の3D演出を削除`,
+      });
+    else if (scb && sca) {
+      for (const d of diffValues(scb, sca)) {
+        changes.push({
+          kind: 'modified',
+          scope: 'scene',
+          pageId: p.id,
+          path: d.path,
+          before: d.before,
+          after: d.after,
+          label: `「${p.title}」の3D演出の${pathLabel(d.path)}を変更`,
+        });
+      }
+    }
+    changes.push(...diffSections(p, sb, sa));
+  }
+  return changes;
+}

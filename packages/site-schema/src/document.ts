@@ -1,0 +1,442 @@
+import { z } from 'zod';
+import { ID_PATTERN } from './ids';
+
+/** 現在のスキーマ版。変更時は migrate.ts に旧版からの移行を追加する。 */
+export const CURRENT_SCHEMA_VERSION = 1 as const;
+
+export const ElementId = z.string().regex(ID_PATTERN, '要素IDの形式が不正です');
+export const Color = z.string().regex(/^#[0-9a-fA-F]{6}$/, '色は #RRGGBB 形式で指定します');
+export const Slug = z
+  .string()
+  .max(80)
+  .regex(
+    /^$|^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/,
+    'URLは半角英小文字・数字・ハイフンで指定します',
+  );
+
+const ShortText = z.string().max(200);
+const LongText = z.string().max(5000);
+
+/** 素材の参照。version を省略すると最新版を使う。 */
+export const AssetRef = z.object({
+  assetId: z.uuid(),
+  version: z.number().int().positive().optional(),
+});
+export type AssetRef = z.infer<typeof AssetRef>;
+
+export const CtaAction = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('page'), pageId: ElementId }),
+  z.object({ type: z.literal('url'), href: z.url({ protocol: /^https?$/ }) }),
+  z.object({ type: z.literal('section'), sectionId: ElementId }),
+  z.object({ type: z.literal('tel'), number: z.string().regex(/^[0-9+\-() ]{6,20}$/) }),
+  z.object({ type: z.literal('email'), address: z.email() }),
+]);
+export const Cta = z.object({ label: ShortText.min(1), action: CtaAction });
+export type Cta = z.infer<typeof Cta>;
+
+/** 端末別の表示設定。order はモバイルでの並び順（小さいほど先頭）。 */
+export const DeviceLayout = z.object({
+  order: z.number().int().min(-100).max(100).optional(),
+  hidden: z.boolean().optional(),
+});
+export const SectionLayout = z.object({
+  mobile: DeviceLayout.optional(),
+  desktop: DeviceLayout.optional(),
+});
+
+const sectionBase = {
+  id: ElementId,
+  layout: SectionLayout.optional(),
+  /** このセクションの内容の根拠となる事業情報のキー（SEO・自動更新の影響範囲に使う） */
+  factKeys: z.array(z.string().max(120)).max(50).optional(),
+};
+
+export const HeroSection = z.object({
+  ...sectionBase,
+  type: z.literal('hero'),
+  props: z.object({
+    eyebrow: ShortText.optional(),
+    heading: ShortText.min(1),
+    subheading: z.string().max(500).optional(),
+    primaryCta: Cta.optional(),
+    secondaryCta: Cta.optional(),
+    media: AssetRef.optional(),
+  }),
+});
+
+export const TextSection = z.object({
+  ...sectionBase,
+  type: z.literal('text'),
+  props: z.object({ heading: ShortText.optional(), body: LongText }),
+});
+
+export const FeaturesSection = z.object({
+  ...sectionBase,
+  type: z.literal('features'),
+  props: z.object({
+    heading: ShortText.optional(),
+    items: z
+      .array(z.object({ id: ElementId, title: ShortText.min(1), body: z.string().max(1000) }))
+      .max(24),
+  }),
+});
+
+export const SpecsSection = z.object({
+  ...sectionBase,
+  type: z.literal('specs'),
+  props: z.object({
+    heading: ShortText.optional(),
+    rows: z
+      .array(
+        z.object({
+          id: ElementId,
+          label: ShortText.min(1),
+          value: z.string().max(500),
+          factKey: z.string().max(120).optional(),
+        }),
+      )
+      .max(60),
+    note: z.string().max(500).optional(),
+  }),
+});
+
+export const GallerySection = z.object({
+  ...sectionBase,
+  type: z.literal('gallery'),
+  props: z.object({
+    heading: ShortText.optional(),
+    images: z
+      .array(
+        z.object({
+          id: ElementId,
+          asset: AssetRef,
+          alt: ShortText,
+          caption: ShortText.optional(),
+        }),
+      )
+      .max(40),
+  }),
+});
+
+export const CasesSection = z.object({
+  ...sectionBase,
+  type: z.literal('cases'),
+  props: z.object({
+    heading: ShortText.optional(),
+    items: z
+      .array(
+        z.object({
+          id: ElementId,
+          title: ShortText.min(1),
+          summary: z.string().max(1000),
+          pageId: ElementId.optional(),
+          image: AssetRef.optional(),
+        }),
+      )
+      .max(40),
+  }),
+});
+
+export const CtaSection = z.object({
+  ...sectionBase,
+  type: z.literal('cta'),
+  props: z.object({
+    heading: ShortText.min(1),
+    body: z.string().max(1000).optional(),
+    primary: Cta,
+    secondary: Cta.optional(),
+  }),
+});
+
+export const FormField = z.object({
+  id: ElementId,
+  name: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+  label: ShortText.min(1),
+  type: z.enum(['text', 'email', 'tel', 'textarea', 'select', 'checkbox']),
+  required: z.boolean(),
+  options: z.array(ShortText).max(30).optional(),
+});
+
+export const ContactFormSection = z.object({
+  ...sectionBase,
+  type: z.literal('contact_form'),
+  props: z.object({
+    heading: ShortText.min(1),
+    body: z.string().max(1000).optional(),
+    purpose: z.enum(['inquiry', 'document_request', 'reservation']),
+    fields: z.array(FormField).min(1).max(20),
+    submitLabel: ShortText.min(1),
+    successMessage: z.string().max(500),
+  }),
+});
+
+export const FaqSection = z.object({
+  ...sectionBase,
+  type: z.literal('faq'),
+  props: z.object({
+    heading: ShortText.optional(),
+    items: z
+      .array(z.object({ id: ElementId, question: ShortText.min(1), answer: z.string().max(2000) }))
+      .max(40),
+  }),
+});
+
+export const Section = z.discriminatedUnion('type', [
+  HeroSection,
+  TextSection,
+  FeaturesSection,
+  SpecsSection,
+  GallerySection,
+  CasesSection,
+  CtaSection,
+  ContactFormSection,
+  FaqSection,
+]);
+export type Section = z.infer<typeof Section>;
+export type SectionType = Section['type'];
+export const SECTION_TYPES = Section.options.map((o) => o.shape.type.value) as SectionType[];
+
+const Vec3 = z.tuple([
+  z.number().min(-100).max(100),
+  z.number().min(-100).max(100),
+  z.number().min(-100).max(100),
+]);
+
+export const ScenePreset = z.enum(['product_turntable', 'scroll_explainer', 'spatial_exhibit']);
+export type ScenePreset = z.infer<typeof ScenePreset>;
+
+/** 3D演出。生成コードは持たず、許可されたシーン部品（preset）とパラメーターだけを持つ。 */
+export const Scene = z.object({
+  id: ElementId,
+  preset: ScenePreset,
+  model: AssetRef.optional(),
+  /** WebGL 非対応・動きを減らす設定・読込失敗時に表示する静止画 */
+  fallbackImage: AssetRef.optional(),
+  alt: ShortText,
+  camera: z.object({
+    fov: z.number().min(15).max(90),
+    distance: z.number().min(0.3).max(50),
+    height: z.number().min(-20).max(20),
+    target: Vec3.optional(),
+  }),
+  lighting: z.object({
+    preset: z.enum(['studio', 'warm', 'cool', 'dramatic', 'daylight']),
+    intensity: z.number().min(0).max(3),
+  }),
+  motion: z.object({
+    autoRotate: z.boolean(),
+    /** 1分あたりの回転数 */
+    rotateSpeed: z.number().min(0).max(30),
+    scrollLinked: z.boolean(),
+  }),
+  background: z.object({ color: Color, transparent: z.boolean().optional() }),
+  steps: z
+    .array(
+      z.object({
+        id: ElementId,
+        sectionId: ElementId.optional(),
+        caption: ShortText,
+        camera: z.object({
+          azimuth: z.number().min(-360).max(360),
+          elevation: z.number().min(-89).max(89),
+          distance: z.number().min(0.3).max(50),
+        }),
+      }),
+    )
+    .max(20)
+    .optional(),
+  hotspots: z
+    .array(
+      z.object({
+        id: ElementId,
+        label: ShortText.min(1),
+        position: Vec3,
+        target: CtaAction.optional(),
+      }),
+    )
+    .max(30)
+    .optional(),
+  mobile: z
+    .object({
+      distance: z.number().min(0.3).max(50).optional(),
+      disableMotion: z.boolean().optional(),
+      quality: z.enum(['low', 'medium', 'high']).optional(),
+    })
+    .optional(),
+});
+export type Scene = z.infer<typeof Scene>;
+
+export const PageKind = z.enum([
+  'home',
+  'product',
+  'service',
+  'case',
+  'about',
+  'contact',
+  'custom',
+]);
+
+export const Page = z.object({
+  id: ElementId,
+  slug: Slug,
+  title: ShortText.min(1),
+  description: z.string().max(300).optional(),
+  kind: PageKind,
+  sections: z.array(Section).max(60),
+  scene: Scene.optional(),
+  seo: z
+    .object({
+      title: ShortText.optional(),
+      description: z.string().max(300).optional(),
+      noindex: z.boolean().optional(),
+    })
+    .optional(),
+});
+export type Page = z.infer<typeof Page>;
+
+export const FontFamily = z.enum(['gothic', 'mincho', 'rounded']);
+
+export const Theme = z.object({
+  colors: z.object({
+    primary: Color,
+    secondary: Color,
+    background: Color,
+    surface: Color,
+    text: Color,
+    mutedText: Color,
+  }),
+  typography: z.object({
+    headingFont: FontFamily,
+    bodyFont: FontFamily,
+    baseSize: z.number().int().min(14).max(20),
+  }),
+  logo: AssetRef.optional(),
+  radius: z.number().int().min(0).max(32),
+  spacing: z.enum(['compact', 'regular', 'airy']),
+});
+export type Theme = z.infer<typeof Theme>;
+
+export const NavItem = z.object({ id: ElementId, label: ShortText.min(1), pageId: ElementId });
+
+export const SiteMeta = z.object({
+  name: ShortText.min(1),
+  locale: z.literal('ja-JP'),
+  timezone: z.string().min(1).max(64),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+});
+
+const SiteDocumentBase = z.object({
+  schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
+  meta: SiteMeta,
+  theme: Theme,
+  navigation: z.object({ items: z.array(NavItem).max(12) }),
+  pages: z.array(Page).min(1).max(100),
+});
+
+/** 参照整合性（ID重複、URL重複、存在しないページへのリンク等）を検査する。 */
+export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
+  const ids = new Set<string>();
+  const dup = (id: string, path: (string | number)[]) => {
+    if (ids.has(id))
+      ctx.addIssue({ code: 'custom', message: `要素IDが重複しています: ${id}`, path });
+    ids.add(id);
+  };
+  const pageIds = new Set(doc.pages.map((p) => p.id));
+  const sectionIds = new Set(doc.pages.flatMap((p) => p.sections.map((s) => s.id)));
+  const slugs = new Set<string>();
+  const checkAction = (a: z.infer<typeof CtaAction> | undefined, path: (string | number)[]) => {
+    if (!a) return;
+    if (a.type === 'page' && !pageIds.has(a.pageId))
+      ctx.addIssue({
+        code: 'custom',
+        message: `存在しないページへのリンクです: ${a.pageId}`,
+        path,
+      });
+    if (a.type === 'section' && !sectionIds.has(a.sectionId))
+      ctx.addIssue({
+        code: 'custom',
+        message: `存在しないセクションへのリンクです: ${a.sectionId}`,
+        path,
+      });
+  };
+
+  if (!doc.pages.some((p) => p.slug === '')) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'トップページ（URL が空のページ）が必要です',
+      path: ['pages'],
+    });
+  }
+  doc.pages.forEach((page, pi) => {
+    dup(page.id, ['pages', pi, 'id']);
+    if (slugs.has(page.slug))
+      ctx.addIssue({
+        code: 'custom',
+        message: `URLが重複しています: /${page.slug}`,
+        path: ['pages', pi, 'slug'],
+      });
+    slugs.add(page.slug);
+    if (page.scene) dup(page.scene.id, ['pages', pi, 'scene', 'id']);
+    page.scene?.steps?.forEach((s, i) => dup(s.id, ['pages', pi, 'scene', 'steps', i, 'id']));
+    page.scene?.hotspots?.forEach((h, i) => {
+      dup(h.id, ['pages', pi, 'scene', 'hotspots', i, 'id']);
+      checkAction(h.target, ['pages', pi, 'scene', 'hotspots', i, 'target']);
+    });
+    page.sections.forEach((section, si) => {
+      const base = ['pages', pi, 'sections', si];
+      dup(section.id, [...base, 'id']);
+      const p = section.props as Record<string, unknown>;
+      for (const key of ['primaryCta', 'secondaryCta', 'primary', 'secondary'] as const) {
+        const cta = p[key] as Cta | undefined;
+        checkAction(cta?.action, [...base, 'props', key, 'action']);
+      }
+      for (const listKey of ['items', 'rows', 'images', 'fields'] as const) {
+        const list = p[listKey] as { id: string; pageId?: string }[] | undefined;
+        list?.forEach((it, ii) => {
+          dup(it.id, [...base, 'props', listKey, ii, 'id']);
+          if (it.pageId && !pageIds.has(it.pageId))
+            ctx.addIssue({
+              code: 'custom',
+              message: `存在しないページへのリンクです: ${it.pageId}`,
+              path: [...base, 'props', listKey, ii, 'pageId'],
+            });
+        });
+      }
+      if (section.type === 'contact_form') {
+        const names = new Set<string>();
+        section.props.fields.forEach((f, fi) => {
+          if (names.has(f.name))
+            ctx.addIssue({
+              code: 'custom',
+              message: `項目名が重複しています: ${f.name}`,
+              path: [...base, 'props', 'fields', fi, 'name'],
+            });
+          names.add(f.name);
+        });
+      }
+    });
+  });
+  doc.navigation.items.forEach((n, i) => {
+    dup(n.id, ['navigation', 'items', i, 'id']);
+    if (!pageIds.has(n.pageId))
+      ctx.addIssue({
+        code: 'custom',
+        message: `存在しないページへのナビゲーションです: ${n.pageId}`,
+        path: ['navigation', 'items', i, 'pageId'],
+      });
+  });
+});
+export type SiteDocument = z.infer<typeof SiteDocumentBase>;
+
+export function validateDocument(
+  doc: unknown,
+):
+  | { ok: true; document: SiteDocument }
+  | { ok: false; issues: { path: string; message: string }[] } {
+  const r = SiteDocument.safeParse(doc);
+  if (r.success) return { ok: true, document: r.data };
+  return {
+    ok: false,
+    issues: r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+  };
+}
