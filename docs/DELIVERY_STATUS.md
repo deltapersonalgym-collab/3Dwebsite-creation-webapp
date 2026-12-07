@@ -25,7 +25,7 @@
 | 工程・チケット・対象試験 | M01／M01-1 基盤一式（アプリ・DB移行・ストレージ・ジョブ・CI・コンテナ・ステージング構成）／R12の前提 |
 | 作業ブランチ・比較元・対象コミット | `ccr-46a97f8d-ofrumo`／比較元 `6a4c748`／対象 `1f1d6e7`。監査修正は対象SHAから別ブランチ（例 `audit/m01`）で行う |
 | 起動・再現手順／コマンド／環境 | `git checkout 1f1d6e7 && pnpm setup:local && pnpm verify`。Node 22.12+、pnpm 10、PostgreSQL 16、Chromium。イメージ: `docker build .`、ステージング相当の起動は docs/OPERATIONS.md 3章 |
-| 検査結果・証跡／未検証項目 | [evidence/M01-foundation.md](evidence/M01-foundation.md)：新規クローンで単体/結合25/25・E2E 4/4・移行差分なし、イメージをstaging設定で起動しhealth ok・ジョブ完了、本番の不正設定を拒否、DB退避→復元。未検証：実ステージング配備（D-01）、GitHub Actions上のCI実行 |
+| 検査結果・証跡／未検証項目 | [evidence/M01-foundation.md](evidence/M01-foundation.md)：新規クローンで単体/結合25/25・E2E 4/4・移行差分なし、イメージをstaging設定で起動しhealth ok・ジョブ完了、本番の不正設定を拒否、DB退避→復元。GitHub Actions CI 合格（run 47939391296）。未検証：実ステージング配備（D-01）。既知：deploy-staging.yml の構文誤りを M02 側コミットで修正済み |
 | Antigravityのモデル表示名・指摘・修正SHA・判定 | 未監査 |
 | 最終統合版／次にできること | 統合済みの監査合格版なし／M01監査、M02実装（先行） |
 

@@ -39,6 +39,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Workflow lint
+        run: pipx run actionlint-py==1.7.12.25 .github/workflows/*.yml
       - name: Format
         run: pnpm format:check
       - name: Lint

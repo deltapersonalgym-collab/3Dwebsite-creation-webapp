@@ -23,7 +23,8 @@
 | 6 | 本番設定に例示鍵・http・ローカル保存を与えて起動 | 起動を拒否し問題点を列挙 | 終了コード1、3件の問題を出力 | 合格 |
 | 7 | ステージング相当DBを `pg_dump` → 空DBへ `pg_restore` → migrate | 復元後に移行が冪等、データ保持 | 移行は追加適用なし、ジョブ1件を保持 | 合格 |
 | 8 | 実ステージングへの配備（`.github/workflows/deploy-staging.yml`） | 同じ版を配備し稼働確認 | 未実施：事業者と認証が未決定（D-01） | 外部入力待ち |
-| 9 | GitHub Actions 上での CI 実行 | `.github/workflows/ci.yml` が合格 | push 後に確認（結果は台帳に追記） | 未確認 |
+| 9 | GitHub Actions 上での CI 実行 | `.github/workflows/ci.yml` が合格 | run 47939391296（`718afb2`、コードは `1f1d6e7` と同一）で verify・image とも success | 合格 |
+| 10 | `deploy-staging.yml` の構文 | GitHub が読み込める | `718afb2` で YAML 構文エラー（説明文の「: 」）。後続コミットで修正し、CI に actionlint を追加 | 修正済み（M02 の対象SHAに含む） |
 
 ※ この実行環境は Docker Hub の取得制限とプロキシがあるため、ベースイメージを `mirror.gcr.io` から取得し、ビルド時のみプロキシ用CA証明書を注入した派生 Dockerfile（リポジトリ外）で検証した。リポジトリの `Dockerfile` 自体の手順は同一。
 

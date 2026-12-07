@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 step() { echo; echo "=== $* ==="; }
 step "format";     pnpm format:check
+if command -v actionlint >/dev/null 2>&1; then step "workflows"; actionlint .github/workflows/*.yml; fi
 step "lint";       pnpm lint
 step "typecheck";  pnpm typecheck
 step "migrations"; pnpm db:check
