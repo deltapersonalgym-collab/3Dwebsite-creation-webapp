@@ -18,3 +18,5 @@ async function handle(
 
 export const GET = handle;
 export const HEAD = handle;
+/** フォームの送信（/_m/f/...）だけ受け付ける。ほかのパスは 405 */
+export const POST = handle;

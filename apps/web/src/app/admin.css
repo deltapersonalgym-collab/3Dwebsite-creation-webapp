@@ -400,3 +400,47 @@
 .fact-sync p {
   margin: 0;
 }
+
+/* フォームの受信設定・受信一覧（M06） */
+.forms-admin__forms {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.forms-admin__secret {
+  display: block;
+  padding: 8px;
+  margin: 4px 0 8px;
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  word-break: break-all;
+  user-select: all;
+}
+.forms-admin__webhook {
+  flex-wrap: wrap;
+}
+.forms-admin__scroll {
+  overflow-x: auto;
+}
+.forms-admin__fields {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.forms-admin__fields dt {
+  font-size: 0.85em;
+  color: var(--color-muted, #5f6368);
+}
+.forms-admin__fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+  max-width: 420px;
+  overflow-wrap: anywhere;
+}
+.forms-admin__deliveries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}

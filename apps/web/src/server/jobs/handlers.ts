@@ -1,6 +1,7 @@
 import { emailSendHandler } from '../mail';
 import { aiRunHandler } from '../services/ai';
 import { certHandler } from '../services/domains';
+import { formDeliverHandler } from '../forms/deliver';
 import { publishHandler } from '../services/publish-build';
 import type { JobHandler } from './worker';
 
@@ -13,5 +14,12 @@ export const pingHandler: JobHandler = {
 };
 
 export function allHandlers(): JobHandler[] {
-  return [pingHandler, emailSendHandler, aiRunHandler, publishHandler, certHandler];
+  return [
+    pingHandler,
+    emailSendHandler,
+    aiRunHandler,
+    publishHandler,
+    certHandler,
+    formDeliverHandler,
+  ];
 }

@@ -214,6 +214,13 @@
 .site-cta .site-actions {
   justify-content: center;
 }
+.site-hp {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
 .site-form-wrap {
   max-width: 640px;
   margin: 0 auto;

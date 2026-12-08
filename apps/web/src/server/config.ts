@@ -21,6 +21,11 @@ const configSchema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
 
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET は32文字以上が必要です'),
+  /**
+   * 保存する秘密（CRM 連携の署名鍵・検索データの接続情報など）の暗号化と、資料のダウンロードURLの署名に使う鍵。
+   * ステージング・本番では必須（秘密管理で設定）。開発・試験では SESSION_SECRET から作る
+   */
+  DATA_ENCRYPTION_KEY: z.string().min(32, 'DATA_ENCRYPTION_KEY は32文字以上が必要です').optional(),
 
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   STORAGE_LOCAL_DIR: z.string().default('.data/storage'),
@@ -169,6 +174,14 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
     problems.push(
       'SESSION_SECRET に例示用の値が使われています。秘密管理で固有の値を設定してください',
     );
+  }
+  if (!config.DATA_ENCRYPTION_KEY) {
+    problems.push('DATA_ENCRYPTION_KEY が未設定です（保存する連携の秘密の暗号化に使います）');
+  } else if (
+    config.DATA_ENCRYPTION_KEY === config.SESSION_SECRET ||
+    KNOWN_INSECURE_SECRETS.has(config.DATA_ENCRYPTION_KEY)
+  ) {
+    problems.push('DATA_ENCRYPTION_KEY には SESSION_SECRET と別の固有の値を設定してください');
   }
   if (!config.APP_BASE_URL.startsWith('https://')) {
     problems.push('APP_BASE_URL は https:// で始まる必要があります');

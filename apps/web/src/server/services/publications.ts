@@ -17,6 +17,7 @@ import {
 } from '../db/schema';
 import { type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
+import { loadFormCheckSettings } from '../forms/settings';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import {
   hasErrors,
@@ -239,7 +240,8 @@ export async function checkDraftForPublish(
     if (!loaded) throw notFound('版');
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
     const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
-    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts);
+    const forms = await loadFormCheckSettings(tx, ctx.orgId, siteId);
+    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms);
     return {
       revision: { id: loaded.rev.id, number: loaded.rev.number },
       checks,
@@ -288,7 +290,8 @@ export async function requestPublish(
     if (!loaded) throw notFound('版');
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
     const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
-    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts);
+    const forms = await loadFormCheckSettings(tx, ctx.orgId, siteId);
+    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms);
     if (hasErrors(checks)) {
       throw new AppError(
         422,

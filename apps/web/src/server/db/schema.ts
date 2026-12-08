@@ -545,11 +545,27 @@ export interface PublicationManifest {
   notFound: PublicationFile;
   /** 旧URL（先頭の / なし） → 転送先のページID。URL を変えたページへ転送する（M06） */
   redirects?: Record<string, string>;
+  /** フォーム（セクションID → 項目の定義）。送信の検証はこの公開版の定義で行う（M06） */
+  forms?: Record<string, PublishedForm>;
   /** /_m/ 以下の配信パス → 素材・実行ファイル */
   files: Record<string, PublicationFile>;
   revisionNumber: number;
   builtAt: string;
   rendererVersion: string;
+}
+
+export interface PublishedForm {
+  pageSlug: string;
+  heading: string;
+  purpose: 'inquiry' | 'document_request' | 'reservation';
+  successMessage: string;
+  fields: {
+    name: string;
+    label: string;
+    type: 'text' | 'email' | 'tel' | 'textarea' | 'select' | 'checkbox';
+    required: boolean;
+    options?: string[];
+  }[];
 }
 
 export interface PublicationError {
@@ -793,3 +809,115 @@ export const factSyncs = pgTable(
   (t) => [index('fact_syncs_site_idx').on(t.siteId, t.createdAt)],
 );
 export type FactSync = typeof factSyncs.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// 問い合わせ・資料請求（M06）。公開ページのフォームの受信と、通知・CRM・資料送付の配送。
+// ---------------------------------------------------------------------------
+/** フォームの資料請求で送る資料（フォームのセクションID → 素材の版） */
+export type FormDocuments = Record<string, { assetId: string; version: number }>;
+
+export const siteFormSettings = pgTable('site_form_settings', {
+  siteId: uuid('site_id')
+    .primaryKey()
+    .references(() => sites.id, { onDelete: 'cascade' }),
+  orgId: uuid('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  /** 受信を知らせるメールの宛先（事業者の担当者） */
+  notifyEmails: text('notify_emails').array().notNull().default([]),
+  /** CRM などへ送る Webhook の URL（https） */
+  webhookUrl: text('webhook_url'),
+  /** Webhook の署名用の鍵（暗号化して保存。画面には作成時に一度だけ表示） */
+  webhookSecretEnc: text('webhook_secret_enc'),
+  /** 一時停止中は送らずに保留し、再開時にまとめて送る */
+  webhookPaused: boolean('webhook_paused').notNull().default(false),
+  documents: jsonb('documents').$type<FormDocuments>().notNull().default({}),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  ...timestamps,
+});
+export type SiteFormSettings = typeof siteFormSettings.$inferSelect;
+
+export interface SubmittedField {
+  name: string;
+  label: string;
+  value: string;
+}
+
+export const formSubmissions = pgTable(
+  'form_submissions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    /** 送信を受けた公開版 */
+    publicationId: uuid('publication_id'),
+    sectionId: text('section_id').notNull(),
+    pageSlug: text('page_slug').notNull(),
+    formHeading: text('form_heading').notNull(),
+    purpose: text('purpose').notNull(),
+    fields: jsonb('fields').$type<SubmittedField[]>().notNull(),
+    /** 申込者のメール（資料の送付先。メールの項目がなければ null） */
+    requesterEmail: text('requester_email'),
+    /** 同じ内容の再送（二重送信・戻る→再送）をまとめるための値（サイト・フォーム・内容のハッシュ） */
+    dedupeKey: text('dedupe_key').notNull(),
+    /** 同じ内容の再送を受けた回数（登録は1件のまま） */
+    duplicateCount: integer('duplicate_count').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('form_submissions_site_idx').on(t.siteId, t.createdAt),
+    index('form_submissions_dedupe_idx').on(t.siteId, t.dedupeKey, t.createdAt),
+  ],
+);
+export type FormSubmission = typeof formSubmissions.$inferSelect;
+
+export const formChannel = pgEnum('form_channel', ['notify_email', 'webhook', 'document_email']);
+export type FormChannel = (typeof formChannel.enumValues)[number];
+export const formDeliveryStatus = pgEnum('form_delivery_status', [
+  'pending',
+  /** 送信済み（メールは送信の依頼まで。実際の送信は email_outbox） */
+  'sent',
+  'retrying',
+  /** 再試行しても届かなかった（運営者が再送できる） */
+  'failed',
+  /** 連携の一時停止中。再開すると送る */
+  'paused',
+  /** 送る必要がなくなった（設定の削除など） */
+  'skipped',
+]);
+export type FormDeliveryStatus = (typeof formDeliveryStatus.enumValues)[number];
+
+export const formDeliveries = pgTable(
+  'form_deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    submissionId: uuid('submission_id')
+      .notNull()
+      .references(() => formSubmissions.id, { onDelete: 'cascade' }),
+    channel: formChannel('channel').notNull(),
+    /** 宛先（メールアドレス、Webhook はホスト名） */
+    target: text('target').notNull(),
+    status: formDeliveryStatus('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: jsonb('last_error').$type<{ code: string; message: string; httpStatus?: number }>(),
+    outboxId: uuid('outbox_id'),
+    jobId: uuid('job_id'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('form_deliveries_target_uq').on(t.submissionId, t.channel, t.target),
+    index('form_deliveries_site_idx').on(t.siteId, t.status),
+  ],
+);
+export type FormDelivery = typeof formDeliveries.$inferSelect;

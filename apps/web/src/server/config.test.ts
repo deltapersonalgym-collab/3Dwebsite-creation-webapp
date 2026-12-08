@@ -44,6 +44,24 @@ describe('parseConfig', () => {
     expect(text).toContain('STORAGE_DRIVER=s3');
     expect(text).toContain('MAIL_DRIVER=smtp');
     expect(text).toContain('AI_DRIVER=openai_compatible');
+    expect(text).toContain('DATA_ENCRYPTION_KEY が未設定');
+  });
+
+  it('保存する秘密の暗号鍵はセッションの鍵と別の値が必要', () => {
+    let err: ConfigError | undefined;
+    const secret = 'prod-secret-0123456789abcdef0123456789abcdef';
+    try {
+      parseConfig({
+        ...base,
+        APP_ENV: 'production',
+        APP_BASE_URL: 'https://example.com',
+        SESSION_SECRET: secret,
+        DATA_ENCRYPTION_KEY: secret,
+      });
+    } catch (e) {
+      err = e as ConfigError;
+    }
+    expect(err!.problems.join('\n')).toContain('DATA_ENCRYPTION_KEY には SESSION_SECRET と別の');
   });
 
   it('本番の推論は https・モデル・revision・鍵が必要', () => {
@@ -88,6 +106,7 @@ describe('parseConfig', () => {
       CERT_DRIVER: 'fly',
       FLY_API_TOKEN: 't',
       FLY_APP_NAME: 'mirai-staging',
+      DATA_ENCRYPTION_KEY: 'staging-data-key-0123456789abcdef0123456789',
     });
     expect(c.APP_ENV).toBe('staging');
     expect(c.S3_FORCE_PATH_STYLE).toBe(true);

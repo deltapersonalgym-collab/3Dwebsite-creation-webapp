@@ -8,6 +8,7 @@ import { log } from '../log';
 import { getStorage, type ObjectStorage } from '../storage';
 import { HEAD_MARK } from './constants';
 import { normalizeHost, subdomainOf } from './hosts';
+import { handleDocumentDownload, handleFormRequest } from '../forms/submit';
 import { ORIGIN_MARK, robotsTxt, sitemapXml } from './seo';
 
 /**
@@ -246,7 +247,8 @@ export async function serveSite(
 ): Promise<Response> {
   const host = normalizeHost(rawHost);
   if (!host) return notice(400, 'ホスト名が不正です', 'アドレスをご確認ください。');
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
+  const formPost = req.method === 'POST' && pathname.startsWith('/_m/f/');
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !formPost) {
     return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
   }
 
@@ -279,6 +281,20 @@ export async function serveSite(
     return notice(404, 'このサイトはまだ公開されていません', '公開までしばらくお待ちください。');
   }
   const manifest = pub.manifest;
+  const port = portOf(rawHost);
+  const search = new URL(req.url).search;
+  const origin = `${scheme}://${host}${port}`;
+
+  // フォームの送信・送信後の案内・資料のダウンロード（M06）
+  if (pathname.startsWith('/_m/f/') || pathname.startsWith('/_m/d/')) {
+    const site = { siteId: entry.siteId, orgId: entry.orgId, publicationId: pub.id };
+    const formDeps = { db: deps.db, storage: deps.storage };
+    const res = pathname.startsWith('/_m/f/')
+      ? await handleFormRequest(req, pathname, site, manifest.forms, origin, formDeps)
+      : await handleDocumentDownload(req, pathname, site, formDeps);
+    for (const [k, v] of Object.entries(securityHeaders(https))) res.headers.set(k, v);
+    return res;
+  }
 
   // 素材・実行ファイル（内容のハッシュを含むURL。どのホスト名でも同じ内容）
   if (pathname.startsWith('/_m/')) {
@@ -303,8 +319,6 @@ export async function serveSite(
     return withBody(req, body, { status: 200, headers });
   }
 
-  const port = portOf(rawHost);
-  const search = new URL(req.url).search;
   // 正規のホスト名へ転送する（サブドメインや主でない独自ドメインから主ドメインへ）
   if (host !== entry.canonicalHost) {
     return new Response(null, {
@@ -316,8 +330,6 @@ export async function serveSite(
       },
     });
   }
-
-  const origin = `${scheme}://${host}${port}`;
 
   // 検索エンジン向け（公開版のページから配信時に作る。正規のホスト名の URL を使う）
   if (pathname === '/robots.txt' || pathname === '/sitemap.xml') {

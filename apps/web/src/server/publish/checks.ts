@@ -27,10 +27,24 @@ export function resolveVersion(
  * 公開前検査。error があれば公開版を作らない（配信中の公開版はそのまま）。
  * warning は公開できるが、画面で確認してもらう。
  */
+/** フォームの受信設定のうち、公開前検査に使うもの */
+export interface FormCheckSettings {
+  notifyEmails: number;
+  webhook: boolean;
+  /** 資料請求フォームに設定した資料（セクションID） */
+  documentSections: string[];
+}
+export const NO_FORM_SETTINGS: FormCheckSettings = {
+  notifyEmails: 0,
+  webhook: false,
+  documentSections: [],
+};
+
 export function runPublishChecks(
   doc: SiteDocument,
   lookup: (assetId: string) => AssetLookupEntry | undefined,
   facts: CheckFact[] = [],
+  forms: FormCheckSettings = NO_FORM_SETTINGS,
 ): PublishCheck[] {
   const checks: PublishCheck[] = [];
   const parsed = SiteDocumentSchema.safeParse(doc);
@@ -91,19 +105,7 @@ export function runPublishChecks(
 
   checks.push(...seoChecks(doc), ...factChecks(doc, facts));
 
-  for (const page of doc.pages) {
-    for (const s of page.sections) {
-      if (s.type === 'contact_form') {
-        checks.push({
-          level: 'warning',
-          code: 'form_not_connected',
-          message: `「${page.title}」のフォームはまだ送信先に接続されていません。公開ページでは「送信できない」旨を表示します`,
-          pageId: page.id,
-          sectionId: s.id,
-        });
-      }
-    }
-  }
+  checks.push(...formChecks(doc, forms));
   return checks;
 }
 
@@ -283,4 +285,43 @@ export function factChecks(doc: SiteDocument, facts: CheckFact[]): PublishCheck[
 
 export function hasErrors(checks: PublishCheck[]): boolean {
   return checks.some((c) => c.level === 'error');
+}
+
+/**
+ * フォームの受信の確認。受信内容は管理画面に必ず残るので、受け取れないことはない。
+ * 担当者が気づける通知先と、資料請求で送る資料・宛先の有無を確かめる。
+ */
+export function formChecks(doc: SiteDocument, forms: FormCheckSettings): PublishCheck[] {
+  const checks: PublishCheck[] = [];
+  for (const page of doc.pages) {
+    for (const s of page.sections) {
+      if (s.type !== 'contact_form') continue;
+      const at = { pageId: page.id, sectionId: s.id };
+      if (forms.notifyEmails === 0 && !forms.webhook) {
+        checks.push({
+          level: 'warning',
+          code: 'form_no_notification',
+          message: `「${page.title}」のフォームの受信を知らせる先（通知メール・CRM連携）がありません。受信内容は「フォームの受信」画面でだけ確認できます`,
+          ...at,
+        });
+      }
+      if (s.props.purpose !== 'document_request') continue;
+      if (!forms.documentSections.includes(s.id)) {
+        checks.push({
+          level: 'warning',
+          code: 'form_document_missing',
+          message: `「${page.title}」の資料請求フォームに送る資料が設定されていません。申込は受け付けますが、資料は自動で送りません`,
+          ...at,
+        });
+      } else if (!s.props.fields.some((f) => f.type === 'email' && f.required)) {
+        checks.push({
+          level: 'warning',
+          code: 'form_email_missing',
+          message: `「${page.title}」の資料請求フォームに必須のメールアドレスの項目がありません。資料を送る宛先がわかりません`,
+          ...at,
+        });
+      }
+    }
+  }
+  return checks;
 }

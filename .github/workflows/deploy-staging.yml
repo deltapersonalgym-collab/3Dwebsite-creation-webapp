@@ -4,7 +4,7 @@ name: Deploy staging
 # 有効化の条件（製品責任者が設定）:
 #   - リポジトリ変数 STAGING_DEPLOY_ENABLED=true
 #   - シークレット FLY_API_TOKEN（Fly.io の配備用トークン）
-#   - Fly 側のシークレット: DATABASE_URL, SESSION_SECRET, APP_BASE_URL, S3_*（docs/OPERATIONS.md）
+#   - Fly 側のシークレット: DATABASE_URL, SESSION_SECRET, DATA_ENCRYPTION_KEY, APP_BASE_URL, S3_*（docs/OPERATIONS.md）
 on:
   workflow_run:
     workflows: [CI]

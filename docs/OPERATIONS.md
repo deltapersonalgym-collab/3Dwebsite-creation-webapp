@@ -24,6 +24,7 @@
 | `APP_VERSION` | 配備したコミットSHA（CIが設定。`/api/health` で確認できる） |
 | `DATABASE_URL` | PostgreSQL 接続文字列。接続ロールは superuser でも BYPASSRLS でもないこと（下記「DBロール」） |
 | `SESSION_SECRET` | 32文字以上の乱数。例: `openssl rand -base64 48` |
+| `DATA_ENCRYPTION_KEY` | 保存する連携の秘密（CRM の署名鍵など）の暗号化（AES-256-GCM）と、資料のリンクの署名に使う32文字以上の乱数。`SESSION_SECRET` と別の値にする。変えると保存済みの署名鍵を読めなくなり、送付済みの資料のリンクも無効になる（「9. フォーム」） |
 | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ |
 | `MAIL_DRIVER=smtp`, `SMTP_URL`, `MAIL_FROM` | 招待・パスワード再設定・メール確認の送信（`log` は送信しない模擬で、ステージング・本番では起動を拒否）。送信事業者は D-03 |
 | `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY` | 顧客サイト生成の推論（`simulated` は模擬で、ステージング・本番では起動を拒否）。モデル・配信方法は D-05。鍵は秘密管理に置く |
@@ -62,7 +63,7 @@
 
 ```bash
 fly apps create <app名>
-fly secrets set -a <app名> DATABASE_URL=... SESSION_SECRET=... APP_BASE_URL=https://... \
+fly secrets set -a <app名> DATABASE_URL=... SESSION_SECRET=... DATA_ENCRYPTION_KEY=... APP_BASE_URL=https://... \
   S3_BUCKET=... S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... S3_ENDPOINT=...
 ```
 
@@ -146,7 +147,7 @@ DATABASE_URL=<新DB> node apps/web/dist/migrate.mjs
 - 管理画面のホスト名（`APP_BASE_URL`・`APP_EXTRA_HOSTS`・IPアドレス直指定）以外へのリクエストは、`src/proxy.ts` が公開サイトの配信（内部パス `/site-host/<ホスト名>/…`）へ振り分ける。公開サイトのホスト名からは管理画面・API に届かず、管理画面のホスト名から内部パスは開けない（404）。
 - ホスト名は `<サブドメイン>.<SITES_BASE_DOMAIN>`（全サイトに既定で付く）と、所有確認・証明書発行を終えた独自ドメイン。`SITES_BASE_DOMAIN` は管理画面と別の登録ドメインにする（顧客のページと管理画面の Cookie を分けるため）。
 - **Web の待ち受けは `HOSTNAME=0.0.0.0`**（Dockerfile の既定）。`127.0.0.1`・`::1` では Next が書き換えを外部への中継と見なし公開サイトを配信できないため、起動時に拒否する。
-- 公開：画面・API（`POST …/sites/{siteId}/publications`、本文 `{requestId, revisionId}`）が公開前の確認（素材の欠落・種類・権利、未接続のフォーム）を行い、公開版（`site_publications`）を作ってジョブ `site.publish` を積む。ワーカーがページごとの静的HTML・404ページを描画し、素材（版を固定）と実行ファイル（3D演出・スタイル・デコーダー）をストレージへ写す。全ファイルの書き込みが終わってから、サイト行をロックしたトランザクションで配信中の公開版（`sites.published_publication_id`）を切り替える。途中で失敗・中止・停止しても配信中の公開版は変わらない。
+- 公開：画面・API（`POST …/sites/{siteId}/publications`、本文 `{requestId, revisionId}`）が公開前の確認（素材の欠落・種類・権利、フォームの通知先・資料、検索向けの情報、事業情報との食い違い）を行い、公開版（`site_publications`）を作ってジョブ `site.publish` を積む。ワーカーがページごとの静的HTML・404ページを描画し、素材（版を固定）と実行ファイル（3D演出・スタイル・デコーダー）をストレージへ写す。全ファイルの書き込みが終わってから、サイト行をロックしたトランザクションで配信中の公開版（`sites.published_publication_id`）を切り替える。途中で失敗・中止・停止しても配信中の公開版は変わらない。
 - 同じ `requestId` の再送は同じ公開版を返す（連打・通信の再試行で重複しない）。処理中の公開がある間の別の公開は 409（`publish_busy`）、下書きが変わっていれば 409（`revision_conflict`）、確認で問題があれば 422（`publish_check_failed`）。
 - ストレージのキー：ページ `published/<siteId>/<publicationId>/pages/<slug|index>.html`・`404.html`、素材 `public/<orgId>/<sha256>.<拡張子>`、実行ファイル `runtime/<ファイル名-ハッシュ>`。公開版の一覧（manifest）に載ったファイルだけを `/_m/a/…`・`/_m/r/…` で配信する。
 - 配信：ホスト名→公開版の対応を `PUBLIC_HOST_CACHE_MS`（既定2秒）覚え、DB に届かないときは古い対応で配信を続ける。HTML の正規URL（canonical・og:url）は配信時に主ドメイン（なければサブドメイン）で入れ、それ以外のホスト名は 308 で正規のホスト名へ転送する。応答ヘッダー `x-mirai-publication` に公開版の番号が出る。`GET https://<ホスト名>/_m/health` はどのサイト・公開版に届いたかを返す。
@@ -186,3 +187,43 @@ DATABASE_URL=<新DB> node apps/web/dist/migrate.mjs
 
 - 公開画面で作る共有リンク（`/share/<token>`）は、許可したメールアドレスに送る6桁の確認コード（10分有効・5回まで・1時間に5通まで）で開く。閲覧の許可は HMAC 署名の Cookie（共有の期限か発行から7日の早いほうまで）。組織のメンバーはコードなしで見られる。
 - 既定は作成時の下書きの版に固定し、後の編集は見せない。取り消し・期限切れのリンクは 404。検索エンジンに載らないよう `noindex` と `no-referrer` を付ける。
+
+## 9. フォーム（問い合わせ・資料請求、M06）
+
+### 受付
+
+- 公開ページのフォームは JavaScript なしの通常の送信（`POST https://<ホスト名>/_m/f/<セクションID>`、`application/x-www-form-urlencoded`）で送り、303 で送信後の案内 `/_m/f/<セクションID>/done` へ移る。`Accept: application/json` なら JSON（`{ok, message}`／誤りは 400 `{ok:false, errors}`）。
+- 検証は公開版の定義（`manifest.forms`）で行う。定義にない項目は捨てる。人に見えない欄 `_hp` が埋まった送信は自動送信とみなし、登録せずに同じ応答を返す。
+- 回数制限：訪問者（IP、`CLIENT_IP_HEADER`）ごとに10分で10回、サイトごとに1時間で300回。超えると 429 と `Retry-After`。
+- 二重登録の防止：同じフォームに同じ内容が24時間以内に届いたら新しく登録せず、`duplicate_count` を増やす。同時に届いた送信は勧告ロックで直列にする。
+- 受信内容（`form_submissions`）は送り先の設定・送信の失敗にかかわらず必ず残り、管理画面の「フォーム」（サイトの制作スタジオ→フォーム）で見られる。閲覧は所有者・管理者・編集者（`forms.view`）、設定・再送・削除は所有者・管理者（`forms.manage`）。
+
+### 配送（ジョブ `form.deliver`）
+
+| 種類 | 内容 | 再試行 |
+|---|---|---|
+| 通知メール | 受信設定の宛先（10件まで）へ送信内容を送る（`email_outbox` の `kind = 'form_notify'`） | メール送信のジョブ（`email.send`）が5回まで |
+| CRM（Webhook） | 受信設定の URL へ JSON を POST。`X-Mirai-Signature: t=<UNIX秒>,v1=<HMAC-SHA256(鍵, "<t>.<本文>")>`、`Idempotency-Key: <受信ID>`（再送でも同じ）、`X-Mirai-Event: form.submitted` | 5xx・408・429・接続できないときは間隔をあけて8回まで。4xx は受け手の設定の誤りとして再試行しない |
+| 資料 | 資料請求フォームに資料（文書の素材・版を固定）を設定していれば、申込者のメール宛てに7日間有効の署名付きリンク `https://<ホスト名>/_m/d/<トークン>` を送る（`kind = 'form_document'`） | メール送信のジョブが5回まで |
+
+- 配送の状態：`pending`（送信待ち）→`sent`／`retrying`（再試行待ち）→`failed`、`paused`（CRM の一時停止中に保留）、`skipped`（設定が外れた等）。メールは `sent` でも送信段階の結果（`email_outbox.status`・`simulated`）を画面に出す。`MAIL_DRIVER=log` の模擬送信は「模擬送信（届いていません）」と表示し、実績として扱わない。
+- CRM の一時停止：画面の「一時停止」で以後の受信を保留（`paused`）し、「再開して保留分を送る」で受信順に送る。CRM 側の保守・障害時に使う。
+- 失敗した配送は画面の「送り直す」で再送できる（監査ログ `forms.delivery_retry`）。
+- 署名用の鍵（`whsec_…`）は CRM 連携を初めて保存したとき・作り直したときに画面に一度だけ表示し、`DATA_ENCRYPTION_KEY` から導出した鍵で暗号化して保存する（`site_form_settings.webhook_secret_enc`）。連携を外すと鍵も消える。
+- 宛先の制限：ステージング・本番では `https://` の外部の宛先だけを許し、名前解決の結果が内部ネットワーク（ループバック・プライベート・リンクローカル・CGNAT）なら接続しない。開発・試験では模擬の CRM（`test/fake-crm.ts`）のために `http://127.0.0.1` を許す。
+- 資料のリンクは、申込のあったサイトのホスト名でだけ、申込時に設定されていた版を返す。素材を削除すると取り出せない。期限切れは 410。
+
+### 調査
+
+```sql
+-- 失敗・保留中の配送（サイトごと）
+select d.channel, d.target, d.status, d.attempts, d.last_error->>'code' as code, d.updated_at
+  from form_deliveries d where d.site_id = '<サイトID>' and d.status in ('failed','retrying','paused')
+ order by d.updated_at desc limit 50;
+-- 受信数と重複の再送数（直近7日）
+select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
+  from form_submissions where site_id = '<サイトID>' and created_at > now() - interval '7 days'
+ group by 1 order by 1;
+```
+
+受信内容・配送のログには個人情報を出さない（ログは受信ID・セクションID・配送の種類と結果だけ）。受信の削除依頼には画面の「削除」で対応する（監査ログ `forms.submission_deleted`。送信済みの通知メールは `email_outbox` に残るため、保持期間は M09 の保持方針で定める）。

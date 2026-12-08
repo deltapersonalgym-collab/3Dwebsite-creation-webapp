@@ -227,13 +227,22 @@ function SectionBody({ section, ctx }: { section: Section; ctx: RenderContext })
     case 'contact_form': {
       const p = section.props;
       const action = ctx.mode === 'published' ? ctx.formAction?.(section.id) : undefined;
-      // 公開版で送信先が未接続（M06 で接続）のときは、送れないことを明示して送信させない
+      // 公開版で送信先がないときは、送れないことを明示して送信させない
       const unavailable = ctx.mode === 'published' && !action;
       return (
         <div className="site-form-wrap">
           <h2>{p.heading}</h2>
           {p.body && <Paragraphs text={p.body} />}
           <form className="site-form" method="post" action={action} data-section-id={section.id}>
+            {action && (
+              // 自動送信の判定用（人には見えず、読み上げ・タブ移動の対象にもしない）
+              <div className="site-hp" aria-hidden="true">
+                <label>
+                  この欄は空のままにしてください
+                  <input name="_hp" type="text" tabIndex={-1} autoComplete="off" defaultValue="" />
+                </label>
+              </div>
+            )}
             {p.fields.map((f) => {
               const id = `${section.id}-${f.name}`;
               const label = (

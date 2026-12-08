@@ -17,7 +17,7 @@ export interface AssetOption {
 const cache = new Map<string, Promise<AssetOption[]>>();
 
 /** 組織の素材一覧（種類別）。同じ画面で何度も取得しない */
-export function useAssets(orgId: string, kind: 'image' | 'model'): AssetOption[] {
+export function useAssets(orgId: string, kind: 'image' | 'model' | 'document'): AssetOption[] {
   const [list, setList] = useState<AssetOption[]>([]);
   useEffect(() => {
     const key = `${orgId}:${kind}`;

@@ -15,6 +15,10 @@ export const PERMISSIONS = [
   'site.publish',
   'facts.verify',
   'asset.upload',
+  /** フォームの受信内容（個人情報を含む）を見る */
+  'forms.view',
+  /** フォームの通知先・CRM 連携・資料の設定 */
+  'forms.manage',
   'billing.manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -25,7 +29,7 @@ const VIEW: Permission[] = ['org.view', 'site.view'];
 export const ROLE_PERMISSIONS: Record<MemberRole, ReadonlySet<Permission>> = {
   owner: ALL,
   admin: new Set(PERMISSIONS.filter((p) => p !== 'billing.manage')),
-  editor: new Set<Permission>([...VIEW, 'site.create', 'site.edit', 'asset.upload']),
+  editor: new Set<Permission>([...VIEW, 'site.create', 'site.edit', 'asset.upload', 'forms.view']),
   approver: new Set<Permission>([...VIEW, 'site.approve', 'facts.verify']),
   publisher: new Set<Permission>([...VIEW, 'site.publish']),
   viewer: new Set<Permission>(VIEW),

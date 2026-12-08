@@ -35,6 +35,8 @@ import {
   type PublishedAssets,
 } from '../publish/render';
 import { loadRuntimeBundle, type RuntimeBundle } from '../publish/runtime';
+import { publishedForms } from '../forms/definition';
+import { loadFormCheckSettings } from '../forms/settings';
 import { computeRedirects, indexable } from '../publish/seo';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
@@ -212,6 +214,7 @@ async function buildFiles(input: BuildInput): Promise<{
       },
       files,
       redirects: computeRedirects([input.previous], doc.pages),
+      forms: publishedForms(doc),
       revisionNumber: input.revisionNumber,
       builtAt,
       rendererVersion: RENDERER_VERSION,
@@ -299,6 +302,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           ...l,
           lookup: await assetLookup(tx, orgId, l.document),
           facts: await loadCheckFacts(tx, orgId, pub.siteId),
+          forms: await loadFormCheckSettings(tx, orgId, pub.siteId),
           previous: await liveManifest(tx, orgId, pub.siteId),
         };
       });
@@ -309,7 +313,12 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           retryable: false,
         });
       }
-      const checks = runPublishChecks(loaded.document, (id) => loaded.lookup.get(id), loaded.facts);
+      const checks = runPublishChecks(
+        loaded.document,
+        (id) => loaded.lookup.get(id),
+        loaded.facts,
+        loaded.forms,
+      );
       await withOrg(db, orgId, (tx) =>
         tx.update(sitePublications).set({ checks }).where(eq(sitePublications.id, pub.id)),
       );
