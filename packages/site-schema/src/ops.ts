@@ -1,11 +1,15 @@
 import { z } from 'zod';
 import {
   ElementId,
+  GlossaryTerm,
   NavItem,
   Page,
   Scene,
   Section,
+  SITE_LANGS,
   SiteDocument,
+  TRANSLATION_KEY,
+  TranslationEntry,
   type SiteDocument as SiteDocumentT,
 } from './document';
 import { applyPartial, clone, isPlainObject } from './paths';
@@ -77,6 +81,14 @@ export const EditOp = z.discriminatedUnion('op', [
     changes: Partial,
     unset: UnsetPaths,
   }),
+  /** 言語別の訳を置く・消す（null）。翻訳版の手動の編集・AI の訳・確認（承認）に使う */
+  z.object({
+    op: z.literal('set_translations'),
+    lang: z.enum(SITE_LANGS),
+    entries: z.record(z.string().regex(TRANSLATION_KEY), TranslationEntry.nullable()),
+  }),
+  /** 用語の扱い（原文のまま・決めた訳）を置き換える */
+  z.object({ op: z.literal('set_glossary'), items: z.array(GlossaryTerm).max(100) }),
 ]);
 export type EditOp = z.infer<typeof EditOp>;
 export const EditOps = z.array(EditOp).min(1).max(200);
@@ -263,6 +275,28 @@ function applyOne(doc: SiteDocumentT, op: EditOp): ApplyOneResult {
         inverse: [{ op: 'set_scene', pageId: op.pageId, scene: before }],
         targets: [`scene:${op.pageId}`],
       };
+    }
+    case 'set_translations': {
+      const all = (doc.translations ??= {});
+      const map = (all[op.lang] ??= {});
+      const before: Record<string, z.infer<typeof TranslationEntry> | null> = {};
+      for (const [key, entry] of Object.entries(op.entries)) {
+        before[key] = map[key] ? clone(map[key]!) : null;
+        if (entry) map[key] = clone(entry);
+        else delete map[key];
+      }
+      if (Object.keys(map).length === 0) delete all[op.lang];
+      if (Object.keys(all).length === 0) delete doc.translations;
+      return {
+        inverse: [{ op: 'set_translations', lang: op.lang, entries: before }],
+        targets: Object.keys(op.entries).map((k) => `translation:${op.lang}#${k}`),
+      };
+    }
+    case 'set_glossary': {
+      const before = clone(doc.glossary ?? []);
+      if (op.items.length) doc.glossary = clone(op.items);
+      else delete doc.glossary;
+      return { inverse: [{ op: 'set_glossary', items: before }], targets: ['glossary'] };
     }
     case 'update_scene': {
       const { page } = findPage(doc, op.pageId);

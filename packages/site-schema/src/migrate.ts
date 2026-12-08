@@ -28,6 +28,8 @@ export const migrations: Record<number, Migration> = {
       };
     }),
   }),
+  /** v2 → v3: 多言語の項目（すべて任意）を追加。既定の言語は従来どおり日本語（ja-JP）で、内容と URL は変わらない */
+  2: (doc) => doc,
 };
 
 export class MigrationError extends Error {

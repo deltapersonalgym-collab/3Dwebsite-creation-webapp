@@ -5,7 +5,18 @@ export type ChangeKind = 'added' | 'removed' | 'modified' | 'moved';
 
 export interface Change {
   kind: ChangeKind;
-  scope: 'meta' | 'theme' | 'navigation' | 'page' | 'section' | 'scene';
+  scope:
+    | 'meta'
+    | 'theme'
+    | 'navigation'
+    | 'page'
+    | 'section'
+    | 'scene'
+    | 'translation'
+    | 'glossary';
+  /** 訳の変更（scope=translation）の言語と項目数 */
+  lang?: string;
+  count?: number;
   pageId?: string;
   sectionId?: string;
   /** 変更されたプロパティのパス（modified のとき） */
@@ -94,7 +105,8 @@ export const PATH_LABELS: Record<string, string> = {
   'camera.distance': 'カメラ距離',
   'lighting.preset': '照明',
   name: 'サイト名',
-  locale: '言語',
+  locale: '既定の言語',
+  languages: '追加の言語',
   timezone: 'タイムゾーン',
   currency: '通貨',
   title: 'タイトル',
@@ -237,6 +249,38 @@ export function diffDocuments(before: SiteDocument, after: SiteDocument): Change
       label: 'ナビゲーションを変更',
     });
   }
+  // 言語別の訳（言語ごとに1件にまとめる）と用語の扱い
+  const LANG_NAMES: Record<string, string> = { ja: '日本語', en: '英語', ko: '韓国語' };
+  for (const lang of new Set([
+    ...Object.keys(before.translations ?? {}),
+    ...Object.keys(after.translations ?? {}),
+  ])) {
+    const a =
+      (before.translations as Record<string, Record<string, unknown>> | undefined)?.[lang] ?? {};
+    const b =
+      (after.translations as Record<string, Record<string, unknown>> | undefined)?.[lang] ?? {};
+    const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
+      (k) => !deepEqual(a[k], b[k]),
+    );
+    if (keys.length)
+      changes.push({
+        kind: 'modified',
+        scope: 'translation',
+        lang,
+        count: keys.length,
+        before: Object.fromEntries(keys.map((k) => [k, a[k]])),
+        after: Object.fromEntries(keys.map((k) => [k, b[k]])),
+        label: `${LANG_NAMES[lang] ?? lang}の訳を変更（${keys.length}項目）`,
+      });
+  }
+  if (!deepEqual(before.glossary ?? [], after.glossary ?? []))
+    changes.push({
+      kind: 'modified',
+      scope: 'glossary',
+      before: before.glossary,
+      after: after.glossary,
+      label: '用語の扱いを変更',
+    });
   const beforePages = new Map(before.pages.map((p, i) => [p.id, { p, i }]));
   const afterPages = new Map(after.pages.map((p, i) => [p.id, { p, i }]));
   for (const { p } of beforePages.values()) {

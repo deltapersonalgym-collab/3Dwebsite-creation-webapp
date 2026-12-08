@@ -93,7 +93,8 @@ const PATH: Record<Exclude<LabelLocale, 'ja'>, Record<string, string>> = {
     'camera.distance': 'camera distance',
     'lighting.preset': 'lighting',
     name: 'site name',
-    locale: 'language',
+    locale: 'default language',
+    languages: 'additional languages',
     timezone: 'time zone',
     currency: 'currency',
     title: 'title',
@@ -160,7 +161,8 @@ const PATH: Record<Exclude<LabelLocale, 'ja'>, Record<string, string>> = {
     'camera.distance': '카메라 거리',
     'lighting.preset': '조명',
     name: '사이트 이름',
-    locale: '언어',
+    locale: '기본 언어',
+    languages: '추가 언어',
     timezone: '시간대',
     currency: '통화',
     title: '제목',
@@ -202,6 +204,17 @@ const q = (s: string | undefined, locale: LabelLocale) =>
  */
 export function changeLabel(c: Change, locale: LabelLocale): string {
   if (locale === 'ja') return c.label;
+  const LANG = {
+    en: { ja: 'Japanese', en: 'English', ko: 'Korean' },
+    ko: { ja: '일본어', en: '영어', ko: '한국어' },
+  } as const;
+  if (c.scope === 'translation') {
+    const name = LANG[locale][(c.lang ?? 'en') as 'ja'] ?? c.lang;
+    return locale === 'en'
+      ? `Changed the ${name} translation (${c.count} ${c.count === 1 ? 'item' : 'items'})`
+      : `${name} 번역 변경(${c.count}개 항목)`;
+  }
+  if (c.scope === 'glossary') return locale === 'en' ? 'Changed the glossary' : '용어 설정 변경';
   if (c.scope !== 'meta' && c.scope !== 'theme' && c.scope !== 'navigation' && !c.pageTitle)
     return c.label;
   const en = locale === 'en';

@@ -8,3 +8,4 @@ export { deepEqual, clone } from './paths';
 export * from './refs';
 export * from './leafpaths';
 export * from './labels';
+export * from './i18n';

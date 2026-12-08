@@ -3,7 +3,7 @@ import type { SiteDocument } from './document';
 /** 試験用の固定文書（架空の照明メーカー）。IDは固定。 */
 export function lightingMakerFixture(): SiteDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     meta: { name: 'ヒカリ照明（架空）', locale: 'ja-JP', timezone: 'Asia/Tokyo', currency: 'JPY' },
     theme: {
       colors: {

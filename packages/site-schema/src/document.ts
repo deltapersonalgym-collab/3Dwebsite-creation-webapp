@@ -2,8 +2,29 @@ import { z } from 'zod';
 import { ID_PATTERN } from './ids';
 
 /** 現在のスキーマ版。変更時は migrate.ts に旧版からの移行を追加する。 */
-/** 設計データの版。v2: 3Dモデルにアニメーション設定、シーンに端末別の配置（display）を追加 */
-export const CURRENT_SCHEMA_VERSION = 2 as const;
+/**
+ * 設計データの版。v2: 3Dモデルにアニメーション設定、シーンに端末別の配置（display）を追加。
+ * v3: 多言語（既定の言語 meta.locale を ja/en/ko から選べる、追加の言語 meta.languages、
+ *     言語別の訳 translations、用語の扱い glossary）、メインビジュアルの重ね要素（props.overlays）。
+ */
+export const CURRENT_SCHEMA_VERSION = 3 as const;
+
+/** サイトの言語（URL の接頭辞・訳のキーに使う短い形） */
+export const SITE_LANGS = ['ja', 'en', 'ko'] as const;
+export type SiteLang = (typeof SITE_LANGS)[number];
+/** HTML の lang・Intl に使う地域付きの形（既定の言語 meta.locale の値） */
+export const SITE_LOCALE_TAGS = ['ja-JP', 'en-US', 'ko-KR'] as const;
+export type SiteLocaleTag = (typeof SITE_LOCALE_TAGS)[number];
+export const LANG_OF_TAG: Record<SiteLocaleTag, SiteLang> = {
+  'ja-JP': 'ja',
+  'en-US': 'en',
+  'ko-KR': 'ko',
+};
+export const TAG_OF_LANG: Record<SiteLang, SiteLocaleTag> = {
+  ja: 'ja-JP',
+  en: 'en-US',
+  ko: 'ko-KR',
+};
 
 export const ElementId = z.string().regex(ID_PATTERN, '要素IDの形式が不正です');
 export const Color = z.string().regex(/^#[0-9a-fA-F]{6}$/, '色は #RRGGBB 形式で指定します');
@@ -52,6 +73,22 @@ const sectionBase = {
   factKeys: z.array(z.string().max(120)).max(50).optional(),
 };
 
+/** 領域の中の位置と幅（左上を 0、右下を 100 とする割合） */
+export const OverlayBox = z.object({
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+  w: z.number().min(5).max(100),
+});
+export const HeroOverlay = z.object({
+  id: ElementId,
+  text: ShortText.min(1),
+  /** 見た目の強さ：badge＝主色の札、note＝控えめな注記 */
+  tone: z.enum(['badge', 'note']),
+  box: OverlayBox,
+  mobileBox: OverlayBox.optional(),
+});
+export type HeroOverlay = z.infer<typeof HeroOverlay>;
+
 export const HeroSection = z.object({
   ...sectionBase,
   type: z.literal('hero'),
@@ -62,6 +99,8 @@ export const HeroSection = z.object({
     primaryCta: Cta.optional(),
     secondaryCta: Cta.optional(),
     media: AssetRef.optional(),
+    /** メインビジュアルの中に重ねて置く短い文字（領域に対する位置と幅の割合。スマホは mobileBox があればそれを使う） */
+    overlays: z.array(HeroOverlay).max(6).optional(),
   }),
 });
 
@@ -386,10 +425,43 @@ export const NavItem = z.object({ id: ElementId, label: ShortText.min(1), pageId
 
 export const SiteMeta = z.object({
   name: ShortText.min(1),
-  locale: z.literal('ja-JP'),
+  /** 既定の言語（原文の言語。URL の接頭辞なしで公開する） */
+  locale: z.enum(SITE_LOCALE_TAGS),
   timezone: z.string().min(1).max(64),
   currency: z.string().regex(/^[A-Z]{3}$/),
+  /** 追加の言語（翻訳版）。publish が true の言語だけを公開する（/<lang>/… の URL） */
+  languages: z
+    .array(z.object({ lang: z.enum(SITE_LANGS), publish: z.boolean() }))
+    .max(SITE_LANGS.length - 1)
+    .optional(),
 });
+
+/**
+ * 言語別の訳の1項目。v：訳（文字・選択肢の配列、3Dの設定の上書きは数値・真偽値）、
+ * s：draft（AI が作った・未確認）／approved（担当者が確認した）、h：訳したときの原文の目印（原文が変わったら「更新の候補」）。
+ */
+export const TranslationEntry = z.object({
+  v: z.union([z.string().max(5000), z.array(z.string().max(200)).max(30), z.number(), z.boolean()]),
+  s: z.enum(['draft', 'approved']),
+  h: z.string().max(16),
+});
+export type TranslationEntry = z.infer<typeof TranslationEntry>;
+/** 訳のキー：`<要素>:<ID>.<項目>`（例 section:sec_1.props.heading、scene:pg_1.motion.rotateSpeed）または meta.name */
+export const TRANSLATION_KEY =
+  /^(meta\.name|(page|section|scene|nav):[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_.[\]-]{1,120})$/;
+export const Translations = z.partialRecord(
+  z.enum(SITE_LANGS),
+  z.record(z.string().regex(TRANSLATION_KEY), TranslationEntry),
+);
+
+/** 用語の扱い：keep＝原文のまま（社名・製品名・型番・登録商標）、fixed＝決めた訳を使う */
+export const GlossaryTerm = z.object({
+  id: ElementId,
+  term: ShortText.min(1),
+  mode: z.enum(['keep', 'fixed']),
+  translations: z.partialRecord(z.enum(SITE_LANGS), ShortText).optional(),
+});
+export type GlossaryTerm = z.infer<typeof GlossaryTerm>;
 
 const SiteDocumentBase = z.object({
   schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
@@ -397,6 +469,8 @@ const SiteDocumentBase = z.object({
   theme: Theme,
   navigation: z.object({ items: z.array(NavItem).max(12) }),
   pages: z.array(Page).min(1).max(100),
+  translations: Translations.optional(),
+  glossary: z.array(GlossaryTerm).max(100).optional(),
 });
 
 /** 参照整合性（ID重複、URL重複、存在しないページへのリンク等）を検査する。 */
@@ -464,7 +538,7 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
           'link',
           'action',
         ]);
-      for (const listKey of ['items', 'rows', 'images', 'fields'] as const) {
+      for (const listKey of ['items', 'rows', 'images', 'fields', 'overlays'] as const) {
         const list = p[listKey] as { id: string; pageId?: string }[] | undefined;
         list?.forEach((it, ii) => {
           dup(it.id, [...base, 'props', listKey, ii, 'id']);
@@ -490,6 +564,27 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
       }
     });
   });
+  // 追加の言語：既定の言語と重ねない・同じ言語を2回置かない・その言語の URL の接頭辞とページの URL がぶつからない
+  const defaultLang = LANG_OF_TAG[doc.meta.locale];
+  const langs = new Set<string>();
+  doc.meta.languages?.forEach((l, i) => {
+    if (l.lang === defaultLang || langs.has(l.lang))
+      ctx.addIssue({
+        code: 'custom',
+        message: `言語が重複しています: ${l.lang}`,
+        path: ['meta', 'languages', i, 'lang'],
+      });
+    langs.add(l.lang);
+    doc.pages.forEach((p, pi) => {
+      if (p.slug === l.lang || p.slug.startsWith(`${l.lang}/`))
+        ctx.addIssue({
+          code: 'custom',
+          message: `ページの URL（/${p.slug}）が言語の URL（/${l.lang}/）とぶつかります`,
+          path: ['pages', pi, 'slug'],
+        });
+    });
+  });
+  doc.glossary?.forEach((g, i) => dup(g.id, ['glossary', i, 'id']));
   doc.navigation.items.forEach((n, i) => {
     dup(n.id, ['navigation', 'items', i, 'id']);
     if (!pageIds.has(n.pageId))
