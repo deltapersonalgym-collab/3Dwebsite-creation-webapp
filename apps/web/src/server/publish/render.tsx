@@ -1,4 +1,11 @@
-import type { AssetRef, Page, SiteDocument } from '@mirai/site-schema';
+import {
+  defaultLang,
+  langPath,
+  type AssetRef,
+  type Page,
+  type SiteDocument,
+  type SiteLang,
+} from '@mirai/site-schema';
 import { renderToString } from 'react-dom/server';
 import { scriptJson, SitePage } from '@/site-renderer/SitePage';
 import { HEAD_MARK } from './constants';
@@ -12,7 +19,7 @@ import {
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-08.4';
+export const RENDERER_VERSION = 'static-2026-12-08.5-i18n';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
@@ -27,6 +34,17 @@ export interface PageRenderInput {
   assets: PublishedAssets;
   /** 実行ファイル（/_m/r/...）のURL */
   runtime: { script: string; styles: string[]; vendorBase: string };
+  /** 描く言語（doc・page はこの言語の訳を当てたもの）。省略時は既定の言語 */
+  lang?: SiteLang;
+  /** 公開する言語の一覧（同じページの各言語版の URL・hreflang・言語の切り替えに使う） */
+  publishedLangs?: SiteLang[];
+}
+
+const OG_LOCALE: Record<SiteLang, string> = { ja: 'ja_JP', en: 'en_US', ko: 'ko_KR' };
+
+/** 公開する言語での、このページの URL（先頭の / つき） */
+function pathIn(input: PageRenderInput, lang: SiteLang, slug: string): string {
+  return pagePath(langPath(input.doc, lang, slug));
 }
 
 const escapeHtml = (s: string) =>
@@ -46,9 +64,28 @@ function head(input: PageRenderInput, extra: string[]): string {
   const imageRef = representativeImage(doc, page);
   const imagePath = imageRef ? assets.url(imageRef) : null;
   const image = imagePath ? `${ORIGIN_MARK}${imagePath}` : null;
+  const lang = input.lang ?? defaultLang(doc);
+  const langs = input.publishedLangs ?? [lang];
   const graph = page.seo?.noindex
     ? []
-    : structuredData({ doc, page, assetPath: (ref) => assets.url(ref) });
+    : structuredData({
+        doc,
+        page,
+        assetPath: (ref) => assets.url(ref),
+        lang,
+        pathOf: (slug) => pathIn(input, lang, slug),
+      });
+  // 同じページの各言語版（公開する言語だけ）。x-default は既定の言語の版
+  const alternates =
+    langs.length > 1 && !page.seo?.noindex
+      ? [
+          ...langs.map(
+            (l) =>
+              `<link rel="alternate" hreflang="${l}" href="${ORIGIN_MARK}${escapeHtml(pathIn(input, l, page.slug))}">`,
+          ),
+          `<link rel="alternate" hreflang="x-default" href="${ORIGIN_MARK}${escapeHtml(pathIn(input, defaultLang(doc), page.slug))}">`,
+        ]
+      : [];
   const tags = [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -59,7 +96,11 @@ function head(input: PageRenderInput, extra: string[]): string {
     description ? `<meta property="og:description" content="${escapeHtml(description)}">` : '',
     `<meta property="og:site_name" content="${escapeHtml(doc.meta.name)}">`,
     `<meta property="og:type" content="${page.slug === '' ? 'website' : 'article'}">`,
-    '<meta property="og:locale" content="ja_JP">',
+    `<meta property="og:locale" content="${OG_LOCALE[lang]}">`,
+    ...langs
+      .filter((l) => l !== lang)
+      .map((l) => `<meta property="og:locale:alternate" content="${OG_LOCALE[l]}">`),
+    ...alternates,
     image ? `<meta property="og:image" content="${escapeHtml(image)}">` : '',
     `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
     `<meta name="theme-color" content="${escapeHtml(doc.theme.colors.primary)}">`,
@@ -74,7 +115,7 @@ function head(input: PageRenderInput, extra: string[]): string {
 
 function documentHtml(input: PageRenderInput, body: string, extraHead: string[] = []): string {
   return (
-    `<!DOCTYPE html><html lang="ja" data-mirai-vendor="${escapeHtml(input.runtime.vendorBase)}">` +
+    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(input.doc)}" data-mirai-vendor="${escapeHtml(input.runtime.vendorBase)}">` +
     `${HEAD_MARK}${head(input, extraHead)}</head><body>${body}</body></html>`
   );
 }
@@ -85,6 +126,9 @@ function documentHtml(input: PageRenderInput, body: string, extraHead: string[] 
  */
 export function renderPublishedPage(input: PageRenderInput): string {
   const { doc, page, assets } = input;
+  const lang = input.lang ?? defaultLang(doc);
+  const isDefault = lang === defaultLang(doc);
+  const langs = input.publishedLangs ?? [lang];
   const body = renderToString(
     <SitePage
       ctx={{
@@ -92,11 +136,13 @@ export function renderPublishedPage(input: PageRenderInput): string {
         page,
         mode: 'published',
         islands: true,
+        lang,
+        languages: langs.map((l) => ({ lang: l, href: pathIn(input, l, page.slug) })),
         assetUrl: (ref) => assets.url(ref),
         assetSrcSet: (ref) => assets.srcSet?.(ref) ?? null,
         isIllustrative: (ref) => assets.illustrative(ref),
-        pageHref: (id) => pagePath(doc.pages.find((p) => p.id === id)?.slug ?? ''),
-        formAction: (sectionId) => `/_m/f/${sectionId}`,
+        pageHref: (id) => pathIn(input, lang, doc.pages.find((p) => p.id === id)?.slug ?? ''),
+        formAction: (sectionId) => `/_m/f/${sectionId}${isDefault ? '' : `?l=${lang}`}`,
       }}
     />,
   );

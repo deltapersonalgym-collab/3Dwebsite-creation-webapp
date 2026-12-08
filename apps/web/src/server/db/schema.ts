@@ -602,6 +602,8 @@ export interface PublishCheck {
   message: string;
   pageId?: string;
   sectionId?: string;
+  /** 対象（例 translation:ko、translation:ko#section:sec_1.props.heading）。多言語の検査で使う */
+  target?: string;
 }
 
 export interface PublicationFile {
@@ -625,6 +627,12 @@ export interface PublicationManifest {
       noindex?: boolean;
       /** 内容が最後に変わった公開日時（ISO）。サイトマップの lastmod */
       lastmod?: string;
+      /** ページの言語（多言語の公開版だけ。既定の言語のページは接頭辞なしの URL） */
+      lang?: 'ja' | 'en' | 'ko';
+      /** 既定の言語での URL（拡張のブロック・転送の照合に使う） */
+      baseSlug?: string;
+      /** 同じページの各言語版の URL（言語 → 先頭の / なしの URL）。公開する言語だけ */
+      alternates?: Record<string, string>;
     }
   >;
   notFound: PublicationFile;
@@ -663,6 +671,20 @@ export interface PublishedForm {
     required: boolean;
     options?: string[];
   }[];
+  /** 追加の言語の版（訳の見出し・送信後の文・項目名・選択肢・ページの URL）。多言語（v3）の公開版だけ */
+  langs?: Partial<
+    Record<
+      'ja' | 'en' | 'ko',
+      {
+        pageSlug: string;
+        heading: string;
+        successMessage: string;
+        fields: Record<string, { label: string; options?: string[] }>;
+      }
+    >
+  >;
+  /** 既定の言語（多言語の公開版だけ。省略は日本語） */
+  lang?: 'ja' | 'en' | 'ko';
 }
 
 export interface PublicationError {

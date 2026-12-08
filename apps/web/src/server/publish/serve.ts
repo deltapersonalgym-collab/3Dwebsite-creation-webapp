@@ -465,11 +465,14 @@ export async function serveSite(
   // 拡張のブロック（M07）。導入・停止・設定・署名の日が変わったら ETag も変える
   const nowMs = deps.now();
   const hasBlocks =
-    !!page && Object.values(manifest.extensionBlocks ?? {}).some((b) => b.pageSlug === slug);
+    !!page &&
+    Object.values(manifest.extensionBlocks ?? {}).some(
+      (b) => b.pageSlug === (page.baseSlug ?? slug),
+    );
   const plan = hasBlocks
     ? planExtensionBlocks({
         blocks: manifest.extensionBlocks,
-        pageSlug: slug,
+        pageSlug: page?.baseSlug ?? slug,
         extensions: entry.extensions,
         secretOf: entry.secretOf,
       })

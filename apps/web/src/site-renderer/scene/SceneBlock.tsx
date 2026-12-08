@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { SITE_STRINGS, type SceneStrings } from '../strings';
 import type { EngineInfo, EngineSettings, HotspotPosition, SceneEngine } from './engine';
 
 export interface SceneBlockProps {
@@ -23,6 +24,8 @@ export interface SceneBlockProps {
   colors: EngineSettings['colors'];
   /** 管理画面のプレビュー（読み込み失敗を編集者に知らせる） */
   preview: boolean;
+  /** サイトの言語の文言（省略時は日本語） */
+  strings?: SceneStrings;
 }
 
 type State = 'idle' | 'loading' | 'ready' | 'fallback';
@@ -49,6 +52,7 @@ function hasWebGL(): boolean {
  */
 export function SceneBlock(props: SceneBlockProps) {
   const { scene } = props;
+  const S = props.strings ?? SITE_STRINGS.ja.scene;
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const stepsRef = useRef<HTMLOListElement>(null);
@@ -235,7 +239,7 @@ export function SceneBlock(props: SceneBlockProps) {
       <ul
         className="site-scene__hotspots"
         data-overlay={overlay ? 'on' : 'off'}
-        aria-label="注目点"
+        aria-label={S.hotspots}
         onFocus={() => setHold(true)}
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHold(false);
@@ -316,16 +320,14 @@ export function SceneBlock(props: SceneBlockProps) {
               <div className="site-scene__placeholder" />
             )}
           </figure>
-          {props.illustrative && <span className="site-scene__badge">イメージ</span>}
+          {props.illustrative && <span className="site-scene__badge">{S.badge}</span>}
         </div>
         {overlay && hotspotList}
       </div>
       {!overlay && hotspotList}
       {interactive && (
         <p id={hintId} className="site-visually-hidden">
-          {steps.length
-            ? '左右の矢印キーで解説の段階を切り替えられます'
-            : '矢印キーまたはドラッグで向きを変えられます'}
+          {steps.length ? S.hintSteps : S.hintRotate}
         </p>
       )}
       {(steps.length > 0 || (interactive && hasMotion && !reduced)) && (
@@ -337,7 +339,7 @@ export function SceneBlock(props: SceneBlockProps) {
               aria-pressed={paused}
               onClick={() => setPaused((p) => !p)}
             >
-              {paused ? '動きを再開' : '動きを止める'}
+              {paused ? S.resume : S.pause}
             </button>
           )}
           {steps.length > 0 && (
@@ -348,7 +350,7 @@ export function SceneBlock(props: SceneBlockProps) {
                 disabled={step === 0}
                 onClick={() => setStep((s) => Math.max(0, s - 1))}
               >
-                前へ
+                {S.prev}
               </button>
               <span className="site-scene__step" aria-live="polite">
                 {step + 1} / {steps.length}：{steps[step]?.caption}
@@ -359,7 +361,7 @@ export function SceneBlock(props: SceneBlockProps) {
                 disabled={step >= steps.length - 1}
                 onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}
               >
-                次へ
+                {S.next}
               </button>
             </>
           )}
@@ -367,8 +369,7 @@ export function SceneBlock(props: SceneBlockProps) {
       )}
       {props.preview && modelError && (
         <p className="site-note" role="status">
-          3Dモデルを読み込めませんでした。{props.posterUrl ? '代替画像' : '仮の形'}
-          を表示しています。
+          {props.posterUrl ? S.modelErrorPoster : S.modelErrorShape}
         </p>
       )}
       {steps.length > 0 && (

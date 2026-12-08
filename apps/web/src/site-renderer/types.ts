@@ -1,4 +1,4 @@
-import type { AssetRef, Page, SiteDocument } from '@mirai/site-schema';
+import type { AssetRef, Page, SiteDocument, SiteLang } from '@mirai/site-schema';
 
 export interface RenderContext {
   doc: SiteDocument;
@@ -28,4 +28,11 @@ export interface RenderContext {
    * 制作スタジオのキャンバス。編集できる要素に目印（data-vx-*）を付ける。公開版・公開前プレビューでは付けない。
    */
   editing?: boolean;
+  /**
+   * 描く言語（doc・page はこの言語の訳を当てたもの）。省略時は既定の言語。
+   * 決まった文言（本文へ移動・必須 など）と html の lang に使う。
+   */
+  lang?: SiteLang;
+  /** 言語の切り替え（同じページの各言語版）。公開している言語だけを渡す */
+  languages?: { lang: SiteLang; href: string }[];
 }

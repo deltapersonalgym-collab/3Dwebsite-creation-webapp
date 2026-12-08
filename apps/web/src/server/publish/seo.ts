@@ -85,12 +85,22 @@ export interface StructuredDataInput {
   page: Page;
   /** 素材の配信パス（/_m/a/...）。公開されない素材は null */
   assetPath: (ref: AssetRef) => string | null;
+  /** ページの言語（省略時は ja） */
+  lang?: string;
+  /** ページの URL（言語の接頭辞つき。省略時は pagePath） */
+  pathOf?: (slug: string) => string;
 }
 
 /** 構造化データ（JSON-LD の @graph）。URL は ORIGIN_MARK からの絶対URL */
-export function structuredData({ doc, page, assetPath }: StructuredDataInput): object[] {
+export function structuredData({
+  doc,
+  page,
+  assetPath,
+  lang = 'ja',
+  pathOf = pagePath,
+}: StructuredDataInput): object[] {
   const origin = ORIGIN_MARK;
-  const url = `${origin}${pagePath(page.slug)}`;
+  const url = `${origin}${pathOf(page.slug)}`;
   const orgId = `${origin}/#organization`;
   const siteId = `${origin}/#website`;
   const abs = (ref: AssetRef | undefined) => {
@@ -112,7 +122,7 @@ export function structuredData({ doc, page, assetPath }: StructuredDataInput): o
     '@id': siteId,
     url: `${origin}/`,
     name: doc.meta.name,
-    inLanguage: 'ja',
+    inLanguage: lang,
     publisher: { '@id': orgId },
   });
 
@@ -125,7 +135,7 @@ export function structuredData({ doc, page, assetPath }: StructuredDataInput): o
     url,
     name: pageTitle(doc, page),
     ...(description ? { description } : {}),
-    inLanguage: 'ja',
+    inLanguage: lang,
     isPartOf: { '@id': siteId },
     ...(abs(representativeImage(doc, page))
       ? { primaryImageOfPage: abs(representativeImage(doc, page)) }
@@ -141,7 +151,7 @@ export function structuredData({ doc, page, assetPath }: StructuredDataInput): o
           '@type': 'ListItem',
           position: 1,
           name: home?.title ?? doc.meta.name,
-          item: `${origin}/`,
+          item: `${origin}${pathOf('')}`,
         },
         { '@type': 'ListItem', position: 2, name: page.title, item: url },
       ],
@@ -234,18 +244,30 @@ export const manifestPages = (m: Pick<PublicationManifest, 'pages'>) =>
 const xmlEscape = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** サイトマップ（公開版の検索に載せるページだけ。下書き・限定共有のURLは含めない） */
+/**
+ * サイトマップ（公開版の検索に載せるページだけ。下書き・限定共有・未公開の言語の URL は含めない）。
+ * 多言語の公開版では、各 URL に同じページの各言語版（xhtml:link hreflang）を添える。
+ */
 export function sitemapXml(manifest: PublicationManifest, origin: string): string {
   const pages = Object.entries(manifest.pages)
     .filter(([, f]) => !f.noindex)
     .sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
+  const multi = pages.some(([, f]) => f.alternates && Object.keys(f.alternates).length > 1);
   const urls = pages.map(([slug, f]) => {
     const lastmod = (f.lastmod ?? manifest.builtAt).slice(0, 10);
-    return `<url><loc>${xmlEscape(`${origin}${pagePath(slug)}`)}</loc><lastmod>${lastmod}</lastmod></url>`;
+    const alt = f.alternates
+      ? Object.entries(f.alternates)
+          .map(
+            ([l, path]) =>
+              `<xhtml:link rel="alternate" hreflang="${l}" href="${xmlEscape(`${origin}${pagePath(path)}`)}"/>`,
+          )
+          .join('')
+      : '';
+    return `<url><loc>${xmlEscape(`${origin}${pagePath(slug)}`)}</loc><lastmod>${lastmod}</lastmod>${alt}</url>`;
   });
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>\n`
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${multi ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : ''}>${urls.join('')}</urlset>\n`
   );
 }
 

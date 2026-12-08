@@ -1,8 +1,12 @@
-import type { Cta, Scene, Section } from '@mirai/site-schema';
+import { defaultLang, type Cta, type Scene, type Section, type SiteLang } from '@mirai/site-schema';
 import type { CSSProperties, ReactNode } from 'react';
 import { actionHref } from './links';
 import { SceneBlock } from './scene/SceneBlock';
+import { LANG_NAMES, SITE_STRINGS, type SiteStrings } from './strings';
 import type { RenderContext } from './types';
+
+const langOf = (ctx: RenderContext): SiteLang => ctx.lang ?? defaultLang(ctx.doc);
+const str = (ctx: RenderContext): SiteStrings => SITE_STRINGS[langOf(ctx)];
 
 const FONT_STACKS = {
   gothic:
@@ -10,12 +14,29 @@ const FONT_STACKS = {
   mincho: "'Hiragino Mincho ProN', 'Noto Serif JP', 'Yu Mincho', serif",
   rounded: "'Hiragino Maru Gothic ProN', 'M PLUS Rounded 1c', 'Noto Sans JP', sans-serif",
 } as const;
+/**
+ * 言語ごとに先に使う書体（韓国語は韓国語の字形、英語は欧文の書体を先に置く。和文の書体の韓国語・欧文の字形にしない）。
+ */
+const LANG_FONTS: Record<SiteLang, Record<keyof typeof FONT_STACKS, string>> = {
+  ja: { gothic: '', mincho: '', rounded: '' },
+  en: {
+    gothic: "system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, ",
+    mincho: "Georgia, 'Times New Roman', ",
+    rounded: "ui-rounded, 'SF Pro Rounded', system-ui, ",
+  },
+  ko: {
+    gothic: "'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', ",
+    mincho: "'AppleMyungjo', 'Noto Serif KR', 'Batang', ",
+    rounded: "'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', ",
+  },
+};
 
 const SPACING = { compact: '40px', regular: '72px', airy: '112px' } as const;
 
 /** テーマを CSS 変数へ変換する（ブランドの色・書体・余白） */
 export function themeStyle(ctx: RenderContext): CSSProperties {
   const t = ctx.doc.theme;
+  const lf = LANG_FONTS[langOf(ctx)];
   return {
     '--site-primary': t.colors.primary,
     '--site-secondary': t.colors.secondary,
@@ -23,8 +44,8 @@ export function themeStyle(ctx: RenderContext): CSSProperties {
     '--site-surface': t.colors.surface,
     '--site-text': t.colors.text,
     '--site-muted': t.colors.mutedText,
-    '--site-heading-font': FONT_STACKS[t.typography.headingFont],
-    '--site-body-font': FONT_STACKS[t.typography.bodyFont],
+    '--site-heading-font': lf[t.typography.headingFont] + FONT_STACKS[t.typography.headingFont],
+    '--site-body-font': lf[t.typography.bodyFont] + FONT_STACKS[t.typography.bodyFont],
     '--site-base-size': `${t.typography.baseSize}px`,
     '--site-radius': `${t.radius}px`,
     '--site-section-gap': SPACING[t.spacing],
@@ -110,6 +131,7 @@ function Figure({
   priority,
   alt,
   illustrative,
+  illustrativeText,
 }: {
   src: string | null;
   srcSet?: string | null;
@@ -118,6 +140,7 @@ function Figure({
   priority?: boolean;
   alt: string;
   illustrative?: boolean;
+  illustrativeText?: string;
 }) {
   if (!src) return null;
   return (
@@ -133,7 +156,7 @@ function Figure({
         fetchPriority={priority ? 'high' : undefined}
         decoding={priority ? undefined : 'async'}
       />
-      {illustrative && <figcaption className="site-illustrative">※画像はイメージです</figcaption>}
+      {illustrative && <figcaption className="site-illustrative">{illustrativeText}</figcaption>}
     </figure>
   );
 }
@@ -183,6 +206,27 @@ function SectionBody({
               </div>
             )}
           </div>
+          {p.overlays?.map((o) => (
+            <span
+              key={o.id}
+              className={`site-overlay site-overlay--${o.tone}`}
+              style={
+                {
+                  '--ox': `${o.box.x}%`,
+                  '--oy': `${o.box.y}%`,
+                  '--ow': `${o.box.w}%`,
+                  '--mx': `${(o.mobileBox ?? o.box).x}%`,
+                  '--my': `${(o.mobileBox ?? o.box).y}%`,
+                  '--mw': `${(o.mobileBox ?? o.box).w}%`,
+                } as CSSProperties
+              }
+              {...(ctx.editing
+                ? { 'data-vx-overlay': o.id, 'data-vx-path': `props.overlays[${o.id}].text` }
+                : {})}
+            >
+              {o.text}
+            </span>
+          ))}
           {p.media && (
             <Figure
               src={ctx.assetUrl(p.media)}
@@ -191,6 +235,7 @@ function SectionBody({
               priority={first}
               alt=""
               illustrative={ctx.isIllustrative?.(p.media)}
+              illustrativeText={str(ctx).illustrative}
             />
           )}
         </div>
@@ -262,7 +307,7 @@ function SectionBody({
                   <figcaption>
                     {img.caption}
                     {ctx.isIllustrative?.(img.asset) && (
-                      <span className="site-illustrative">※画像はイメージです</span>
+                      <span className="site-illustrative">{str(ctx).illustrative}</span>
                     )}
                   </figcaption>
                 )}
@@ -285,6 +330,7 @@ function SectionBody({
                     sizes={IMAGE_SIZES.third}
                     alt=""
                     illustrative={ctx.isIllustrative?.(it.image)}
+                    illustrativeText={str(ctx).illustrative}
                   />
                 )}
                 <h3 {...(it.pageId ? {} : ed(ctx, `props.items[${it.id}].title`))}>
@@ -328,7 +374,7 @@ function SectionBody({
               // 自動送信の判定用（人には見えず、読み上げ・タブ移動の対象にもしない）
               <div className="site-hp" aria-hidden="true">
                 <label>
-                  この欄は空のままにしてください
+                  {str(ctx).honeypot}
                   <input name="_hp" type="text" tabIndex={-1} autoComplete="off" defaultValue="" />
                 </label>
               </div>
@@ -338,7 +384,7 @@ function SectionBody({
               const label = (
                 <label htmlFor={id}>
                   {f.label}
-                  {f.required && <span className="site-required">（必須）</span>}
+                  {f.required && <span className="site-required">{str(ctx).required}</span>}
                 </label>
               );
               if (f.type === 'checkbox') {
@@ -357,7 +403,7 @@ function SectionBody({
                   ) : f.type === 'select' ? (
                     <select id={id} name={f.name} required={f.required} defaultValue="">
                       <option value="" disabled>
-                        選択してください
+                        {str(ctx).select}
                       </option>
                       {f.options?.map((o) => (
                         <option key={o}>{o}</option>
@@ -390,12 +436,8 @@ function SectionBody({
             >
               {p.submitLabel}
             </button>
-            {ctx.mode === 'preview' && <p className="site-note">プレビューでは送信されません</p>}
-            {unavailable && (
-              <p className="site-note">
-                現在、このフォームからは送信できません。お手数ですが、ほかの方法でお問い合わせください。
-              </p>
-            )}
+            {ctx.mode === 'preview' && <p className="site-note">{str(ctx).previewNoSubmit}</p>}
+            {unavailable && <p className="site-note">{str(ctx).formUnavailable}</p>}
           </form>
         </div>
       );
@@ -407,10 +449,7 @@ function SectionBody({
       return (
         <div className="site-ext" data-mx-ext={section.id}>
           {ctx.mode === 'preview' && (
-            <p className="site-note">
-              拡張のブロック「{p.name}
-              」：公開ページでは拡張の表示になります。拡張が使えないとき（未導入・無効・停止・読み込めない）は次の内容を表示します。
-            </p>
+            <p className="site-note">{str(ctx).extensionPreview(p.name)}</p>
           )}
           <div className="site-ext-fallback" data-mx-fallback={section.id}>
             {p.fallback.heading && <h2>{p.fallback.heading}</h2>}
@@ -473,6 +512,7 @@ function sceneProps(scene: Scene, ctx: RenderContext, split: boolean) {
     hotspotHrefs,
     colors: { primary: t.primary, surface: t.surface, text: t.text },
     preview: ctx.mode === 'preview',
+    strings: str(ctx).scene,
   };
 }
 
@@ -540,9 +580,9 @@ export function SitePage({ ctx }: SitePageProps) {
     scene.preset !== 'scroll_explainer' &&
     page.sections.length > 0;
   return (
-    <div className="site-root" style={themeStyle(ctx)} data-page-id={page.id}>
+    <div className="site-root" style={themeStyle(ctx)} data-page-id={page.id} lang={langOf(ctx)}>
       <a className="site-skip" href="#site-main">
-        本文へ移動
+        {str(ctx).skip}
       </a>
       <header className="site-header">
         <a
@@ -563,7 +603,7 @@ export function SitePage({ ctx }: SitePageProps) {
           )}
         </a>
         {doc.navigation.items.length > 0 && (
-          <nav aria-label="サイト内">
+          <nav aria-label={str(ctx).siteNav}>
             <ul className="site-nav">
               {doc.navigation.items.map((n) => (
                 <li key={n.id}>
@@ -572,6 +612,24 @@ export function SitePage({ ctx }: SitePageProps) {
                     aria-current={n.pageId === page.id ? 'page' : undefined}
                   >
                     {n.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+        {ctx.languages && ctx.languages.length > 1 && (
+          <nav className="site-langs" aria-label={str(ctx).langNav}>
+            <ul>
+              {ctx.languages.map((l) => (
+                <li key={l.lang}>
+                  <a
+                    href={l.href}
+                    hrefLang={l.lang}
+                    lang={l.lang}
+                    aria-current={l.lang === langOf(ctx) ? 'true' : undefined}
+                  >
+                    {LANG_NAMES[l.lang]}
                   </a>
                 </li>
               ))}
@@ -609,7 +667,7 @@ export function SitePage({ ctx }: SitePageProps) {
       </main>
       <footer className="site-footer">
         <div className="site-container">
-          <p>© {doc.meta.name}</p>
+          <p>{str(ctx).copyright(doc.meta.name)}</p>
         </div>
       </footer>
     </div>

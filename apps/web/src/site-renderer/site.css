@@ -521,3 +521,87 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* 言語の切り替え（公開している言語だけ） */
+.site-langs ul {
+  list-style: none;
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--site-text) 14%, transparent);
+  border-radius: 999px;
+}
+.site-langs a {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8125em;
+  color: var(--site-muted);
+  text-decoration: none;
+  line-height: 1.4;
+}
+.site-langs a[aria-current='true'] {
+  background: var(--site-text);
+  color: var(--site-bg);
+}
+
+/* 言語ごとの改行の規則：韓国語は語の途中で折り返さない、英語の長い語・ボタンは枠の中で折り返す */
+.site-root:lang(ko) {
+  word-break: keep-all;
+  line-break: auto;
+}
+.site-root:lang(en) {
+  line-break: auto;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+.site-root:lang(en) h1,
+.site-root:lang(en) h2,
+.site-root:lang(en) h3 {
+  letter-spacing: -0.005em;
+}
+.site-btn {
+  white-space: normal;
+  text-align: center;
+  max-width: 100%;
+}
+
+/* メインビジュアルの重ね要素（領域に対する割合で置く。スマホは別の位置） */
+.site-hero {
+  position: relative;
+}
+.site-overlay {
+  position: absolute;
+  left: var(--ox);
+  top: var(--oy);
+  width: var(--ow);
+  z-index: 2;
+  font-size: 0.8125em;
+  font-weight: 700;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.site-overlay--badge {
+  justify-self: start;
+  padding: 6px 12px;
+  border-radius: calc(var(--site-radius) / 2);
+  background: var(--site-primary);
+  color: var(--site-bg);
+  width: max-content;
+  max-width: var(--ow);
+}
+.site-overlay--note {
+  color: var(--site-muted);
+  font-weight: 600;
+}
+@container site (max-width: 640px) {
+  .site-overlay {
+    left: var(--mx);
+    top: var(--my);
+    width: var(--mw);
+  }
+  .site-overlay--badge {
+    max-width: var(--mw);
+  }
+}

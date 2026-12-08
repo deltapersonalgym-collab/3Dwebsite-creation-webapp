@@ -5,7 +5,14 @@
 import { queueSiteEvent } from '../extensions/events';
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { collectAssetRefs, type AssetRef, type SiteDocument } from '@mirai/site-schema';
+import {
+  collectAssetRefs,
+  langPath,
+  localizeDocument,
+  siteLangs,
+  type AssetRef,
+  type SiteDocument,
+} from '@mirai/site-schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
@@ -210,27 +217,57 @@ async function buildFiles(input: BuildInput): Promise<{
   const prefix = `published/${input.siteId}/${input.publicationId}`;
   const pages: PublicationManifest['pages'] = {};
   let index = 0;
-  for (const page of doc.pages) {
-    throwIfAborted(signal);
-    const html = Buffer.from(renderPublishedPage({ doc, page, assets: assetsCtx, runtime: rt }));
-    const key = `${prefix}/pages/${page.slug || 'index'}.html`;
-    await storage.put(key, html, 'text/html; charset=utf-8');
-    const etag = sha256(html);
-    const before = previousByPage.get(page.id);
-    pages[page.slug] = {
-      key,
-      contentType: 'text/html; charset=utf-8',
-      size: html.length,
-      etag,
-      pageId: page.id,
-      title: pageTitle(doc, page),
-      noindex: !indexable(page),
-      lastmod: before && before.etag === etag && before.lastmod ? before.lastmod : builtAt,
-    };
-    byteSize += html.length;
-    index += 1;
-    await input.afterPage?.(index);
-    if (input.delayMs > 0) await sleep(input.delayMs, undefined, { signal }).catch(() => {});
+  // 公開する言語（既定の言語＋公開に設定した追加の言語）。未公開の言語のページは作らない（URL も 404）
+  const langs = siteLangs(doc, true);
+  const multi = langs.length > 1;
+  const localized = langs.map((lang) => ({ lang, doc: localizeDocument(doc, lang) }));
+  const previousByKey = new Map(
+    Object.values(input.previous?.pages ?? {}).map(
+      (f) => [`${f.lang ?? ''}:${f.pageId}`, f] as const,
+    ),
+  );
+  for (const { lang, doc: ldoc } of localized) {
+    for (const page of ldoc.pages) {
+      throwIfAborted(signal);
+      const html = Buffer.from(
+        renderPublishedPage({
+          doc: ldoc,
+          page,
+          assets: assetsCtx,
+          runtime: rt,
+          lang,
+          publishedLangs: langs,
+        }),
+      );
+      const path = langPath(doc, lang, page.slug);
+      const key = `${prefix}/pages/${path || 'index'}.html`;
+      await storage.put(key, html, 'text/html; charset=utf-8');
+      const etag = sha256(html);
+      const before =
+        previousByKey.get(`${multi ? lang : ''}:${page.id}`) ??
+        (lang === langs[0] ? previousByPage.get(page.id) : undefined);
+      pages[path] = {
+        key,
+        contentType: 'text/html; charset=utf-8',
+        size: html.length,
+        etag,
+        pageId: page.id,
+        title: pageTitle(ldoc, page),
+        noindex: !indexable(page),
+        lastmod: before && before.etag === etag && before.lastmod ? before.lastmod : builtAt,
+        ...(multi
+          ? {
+              lang,
+              baseSlug: page.slug,
+              alternates: Object.fromEntries(langs.map((l) => [l, langPath(doc, l, page.slug)])),
+            }
+          : {}),
+      };
+      byteSize += html.length;
+      index += 1;
+      await input.afterPage?.(index);
+      if (input.delayMs > 0) await sleep(input.delayMs, undefined, { signal }).catch(() => {});
+    }
   }
   throwIfAborted(signal);
   const nf = Buffer.from(renderNotFoundPage({ doc, assets: assetsCtx, runtime: rt }));
@@ -249,13 +286,13 @@ async function buildFiles(input: BuildInput): Promise<{
       },
       files,
       redirects: computeRedirects([input.previous], doc.pages),
-      forms: publishedForms(doc),
+      forms: publishedForms(doc, localized.slice(1)),
       extensionBlocks: publishedExtensionBlocks(doc),
       revisionNumber: input.revisionNumber,
       builtAt,
       rendererVersion: RENDERER_VERSION,
     },
-    pageCount: doc.pages.length,
+    pageCount: index,
     byteSize,
   };
 }

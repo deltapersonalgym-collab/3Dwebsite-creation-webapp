@@ -1,5 +1,6 @@
 /** 公開版のフォームの定義と、送信内容の検証 */
-import type { SiteDocument } from '@mirai/site-schema';
+import { defaultLang, langPath, type SiteDocument, type SiteLang } from '@mirai/site-schema';
+import { FORM_STRINGS } from './strings';
 import type { PublishedForm, SubmittedField } from '../db/schema';
 
 export const PURPOSE_LABELS: Record<PublishedForm['purpose'], string> = {
@@ -8,13 +9,37 @@ export const PURPOSE_LABELS: Record<PublishedForm['purpose'], string> = {
   reservation: '予約・来場',
 };
 
-/** 公開ビルドで設計データからフォームの定義を取り出す */
-export function publishedForms(doc: SiteDocument): Record<string, PublishedForm> {
+/**
+ * 公開ビルドで設計データからフォームの定義を取り出す。
+ * localized：公開する追加の言語の、訳を当てた文書（項目名・選択肢・送信後の文を言語ごとに持つ）
+ */
+export function publishedForms(
+  doc: SiteDocument,
+  localized: { lang: SiteLang; doc: SiteDocument }[] = [],
+): Record<string, PublishedForm> {
   const out: Record<string, PublishedForm> = {};
   for (const page of doc.pages) {
     for (const s of page.sections) {
       if (s.type !== 'contact_form') continue;
+      const langs: NonNullable<PublishedForm['langs']> = {};
+      for (const l of localized) {
+        const lp = l.doc.pages.find((p) => p.id === page.id);
+        const ls = lp?.sections.find((x) => x.id === s.id);
+        if (!lp || !ls || ls.type !== 'contact_form') continue;
+        langs[l.lang] = {
+          pageSlug: langPath(doc, l.lang, page.slug),
+          heading: ls.props.heading,
+          successMessage: ls.props.successMessage,
+          fields: Object.fromEntries(
+            ls.props.fields.map((f) => [
+              f.name,
+              { label: f.label, ...(f.options ? { options: f.options } : {}) },
+            ]),
+          ),
+        };
+      }
       out[s.id] = {
+        ...(localized.length ? { langs, lang: defaultLang(doc) } : {}),
         pageSlug: page.slug,
         heading: s.props.heading,
         purpose: s.props.purpose,
@@ -48,30 +73,34 @@ export interface ValidatedSubmission {
 export function validateSubmission(
   form: PublishedForm,
   values: (name: string) => string | null,
+  /** 訪問者が見ていたページの言語（項目名・選択肢・誤りの文をその言語にする） */
+  lang?: SiteLang,
 ): { ok: true; value: ValidatedSubmission } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const fields: SubmittedField[] = [];
   let requesterEmail: string | null = null;
-  for (const f of form.fields) {
+  const local = lang ? form.langs?.[lang] : undefined;
+  const S = FORM_STRINGS[local ? lang! : (form.lang ?? 'ja')];
+  for (const base of form.fields) {
+    const f = { ...base, ...(local?.fields[base.name] ?? {}) };
     const raw = values(f.name);
     let value = (raw ?? '').replace(/\r\n?/g, '\n');
     value = f.type === 'textarea' ? value.trim() : value.replace(/\s+/g, ' ').trim();
-    if (f.type === 'checkbox') value = raw !== null && raw !== '' ? 'はい' : '';
+    if (f.type === 'checkbox') value = raw !== null && raw !== '' ? S.checked : '';
     if (!value) {
-      if (f.required) errors.push(`「${f.label}」を入力してください`);
+      if (f.required) errors.push(S.required(f.label));
       fields.push({ name: f.name, label: f.label, value: '' });
       continue;
     }
     const max = f.type === 'textarea' ? MAX.textarea : MAX.other;
-    if (value.length > max) errors.push(`「${f.label}」は${max}文字以内で入力してください`);
+    if (value.length > max) errors.push(S.tooLong(f.label, max));
     if (f.type === 'email') {
-      if (!EMAIL.test(value)) errors.push(`「${f.label}」のメールアドレスの形式が正しくありません`);
+      if (!EMAIL.test(value)) errors.push(S.email(f.label));
       else requesterEmail ??= value.toLowerCase();
     }
-    if (f.type === 'tel' && !TEL.test(value))
-      errors.push(`「${f.label}」の電話番号の形式が正しくありません`);
+    if (f.type === 'tel' && !TEL.test(value)) errors.push(S.tel(f.label));
     if (f.type === 'select' && f.options && !f.options.includes(value))
-      errors.push(`「${f.label}」は選択肢から選んでください`);
+      errors.push(S.choose(f.label));
     fields.push({ name: f.name, label: f.label, value: value.slice(0, max) });
   }
   return errors.length > 0

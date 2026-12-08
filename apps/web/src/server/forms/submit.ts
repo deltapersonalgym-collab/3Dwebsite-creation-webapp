@@ -1,3 +1,5 @@
+import type { SiteLang } from '@mirai/site-schema';
+import { FORM_STRINGS } from './strings';
 /**
  * 公開ページのフォーム送信の受付（JavaScript なしの通常のフォーム送信と、JSON の両方）、
  * 送信後の案内ページ、資料のダウンロード。
@@ -55,9 +57,10 @@ export function formPage(
   paragraphs: string[],
   link: { href: string; label: string } | null,
   extraHeaders: Record<string, string> = {},
+  lang: SiteLang = 'ja',
 ): Response {
   const body =
-    `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">` +
+    `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>` +
     `<style>body{font-family:system-ui,sans-serif;margin:0;padding:12vh 24px;color:#1c1f23;background:#f7f7f5;line-height:1.8}main{max-width:560px;margin:0 auto}h1{font-size:1.4rem}a{color:#0b57d0}li{margin:4px 0}</style>` +
@@ -228,18 +231,35 @@ export async function handleFormRequest(
 ): Promise<Response> {
   const m = /^\/_m\/f\/([A-Za-z0-9_-]{1,80})(\/done)?$/.exec(pathname);
   const form = m ? forms?.[m[1]!] : undefined;
+  // 訪問者が見ていたページの言語（?l=ko）。その言語の版がないフォームは既定の言語で応答する
+  const qLang = new URL(req.url).searchParams.get('l');
+  const lang: SiteLang | undefined =
+    form && (qLang === 'ja' || qLang === 'en' || qLang === 'ko') && form.langs?.[qLang]
+      ? qLang
+      : undefined;
+  const pageLang: SiteLang = lang ?? form?.lang ?? 'ja';
+  const S = FORM_STRINGS[pageLang];
+  const local = lang ? form?.langs?.[lang] : undefined;
+  const fp = (
+    status: number,
+    title: string,
+    paragraphs: string[],
+    link: { href: string; label: string } | null,
+    extra: Record<string, string> = {},
+  ) => formPage(status, title, paragraphs, link, extra, pageLang);
   if (!m || !form) {
-    return formPage(404, 'フォームが見つかりません', ['ページを読み込み直してください。'], {
-      href: '/',
-      label: 'トップページへ',
-    });
+    return fp(404, S.notFoundTitle, [S.notFoundBody], { href: '/', label: S.toTop });
   }
   const sectionId = m[1]!;
-  const back = { href: `${pagePath(form.pageSlug)}#${sectionId}`, label: 'ページに戻る' };
+  const back = {
+    href: `${pagePath(local?.pageSlug ?? form.pageSlug)}#${sectionId}`,
+    label: S.back,
+  };
+  const successMessage = local?.successMessage ?? form.successMessage;
   if (m[2]) {
     if (req.method !== 'GET' && req.method !== 'HEAD')
       return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET' } });
-    return formPage(200, '送信しました', [form.successMessage || 'ありがとうございました。'], back);
+    return fp(200, S.sentTitle, [successMessage || S.thanks], back);
   }
   if (req.method !== 'POST')
     return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
@@ -251,42 +271,42 @@ export async function handleFormRequest(
   const perSite = await consumeRateLimit(deps.db, `form-site:${site.siteId}`, 300, 3600);
   if (!perVisitor.allowed || !perSite.allowed) {
     const retry = String(Math.max(perVisitor.retryAfterSeconds, perSite.retryAfterSeconds, 60));
-    const message = '送信が集中しています。しばらくしてから、もう一度お試しください。';
+    const message = S.busy;
     return json
       ? Response.json({ ok: false, message }, { status: 429, headers: { 'retry-after': retry } })
-      : formPage(429, '送信できませんでした', [message], back, { 'retry-after': retry });
+      : fp(429, S.failedTitle, [message], back, { 'retry-after': retry });
   }
 
   const values = await readValues(req);
   if (!values) {
-    const message = '送信内容を読み取れませんでした。';
+    const message = S.unreadable;
     return json
       ? Response.json({ ok: false, message }, { status: 400 })
-      : formPage(400, '送信できませんでした', [message], back);
+      : fp(400, S.failedTitle, [message], back);
   }
   const done = () =>
     json
-      ? Response.json({ ok: true, message: form.successMessage })
+      ? Response.json({ ok: true, message: successMessage })
       : new Response(null, {
           status: 303,
-          headers: { location: `${origin}/_m/f/${sectionId}/done`, 'cache-control': 'no-store' },
+          headers: {
+            location: `${origin}/_m/f/${sectionId}/done${lang ? `?l=${lang}` : ''}`,
+            'cache-control': 'no-store',
+          },
         });
   // 人に見えない項目が埋まっていれば自動送信とみなし、登録せずに同じ応答を返す
   if (values(HONEYPOT)) {
     log.info('form.honeypot', { siteId: site.siteId, sectionId });
     return done();
   }
-  const v = validateSubmission(form, values);
+  const v = validateSubmission(form, values, lang);
   if (!v.ok) {
     return json
       ? Response.json({ ok: false, errors: v.errors }, { status: 400 })
-      : formPage(
+      : fp(
           400,
-          '入力内容を確認してください',
-          [
-            `<ul>${v.errors.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`,
-            'ブラウザの「戻る」で入力内容に戻れます。',
-          ],
+          S.checkTitle,
+          [`<ul>${v.errors.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`, S.backHint],
           back,
         );
   }
@@ -300,10 +320,10 @@ export async function handleFormRequest(
     });
   } catch (err) {
     log.error('form.record_failed', { siteId: site.siteId, sectionId, error: String(err) });
-    const message = '一時的に送信できません。しばらくしてから、もう一度お試しください。';
+    const message = S.unavailable;
     return json
       ? Response.json({ ok: false, message }, { status: 503 })
-      : formPage(503, '送信できませんでした', [message], back, { 'retry-after': '30' });
+      : fp(503, S.failedTitle, [message], back, { 'retry-after': '30' });
   }
   return done();
 }

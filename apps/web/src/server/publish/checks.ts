@@ -1,6 +1,9 @@
 import {
+  checkTranslation,
   collectAssetRefs,
+  siteLangs,
   SiteDocument as SiteDocumentSchema,
+  translationStates,
   type SiteDocument,
 } from '@mirai/site-schema';
 import type { Asset, AssetVersion, BusinessFact, PublishCheck } from '../db/schema';
@@ -109,6 +112,7 @@ export function runPublishChecks(
 
   checks.push(...formChecks(doc, forms));
   checks.push(...extensionChecks(doc, extensions));
+  checks.push(...translationChecks(doc));
   return checks;
 }
 
@@ -324,6 +328,63 @@ export function formChecks(doc: SiteDocument, forms: FormCheckSettings): Publish
           ...at,
         });
       }
+    }
+  }
+  return checks;
+}
+
+const LANG_JA: Record<string, string> = { ja: '日本語', en: '英語', ko: '韓国語' };
+
+/**
+ * 公開する追加の言語の訳の検査。訳のない項目・未確認（AI の下書き）の訳があれば公開しない（原文の言語が混ざるのを防ぐ）。
+ * 原文が後で変わった訳（更新の候補）と、数・型番・用語の扱いの食い違いは警告にする（承認済みの訳のまま公開できる）。
+ */
+export function translationChecks(doc: SiteDocument): PublishCheck[] {
+  const checks: PublishCheck[] = [];
+  for (const lang of siteLangs(doc, true).slice(1)) {
+    const states = translationStates(doc, lang);
+    const name = LANG_JA[lang] ?? lang;
+    const missing = states.filter((s) => s.state === 'missing');
+    const draft = states.filter((s) => s.state === 'draft');
+    const stale = states.filter((s) => s.state === 'stale');
+    if (missing.length)
+      checks.push({
+        level: 'error',
+        code: 'translation_missing',
+        message: `${name}版に訳のない項目が${missing.length}件あります。訳を作るか、${name}版を公開の対象から外してください`,
+        target: `translation:${lang}`,
+      });
+    if (draft.length)
+      checks.push({
+        level: 'error',
+        code: 'translation_unapproved',
+        message: `${name}版に確認していない訳（AI の下書き）が${draft.length}件あります。担当者が確認してから公開してください`,
+        target: `translation:${lang}`,
+      });
+    if (stale.length)
+      checks.push({
+        level: 'warning',
+        code: 'translation_stale',
+        message: `${name}版の${stale.length}件は、訳した後に原文が変わりました（承認済みの訳のまま公開します。更新の候補を確認してください）`,
+        target: `translation:${lang}`,
+      });
+    for (const st of states) {
+      if (!st.entry || st.state === 'missing') continue;
+      const v = st.entry.v;
+      if (typeof v !== 'string' && !Array.isArray(v)) continue;
+      for (const issue of checkTranslation(doc, lang, st.key, v).slice(0, 3))
+        checks.push({
+          level: 'warning',
+          code: `translation_${issue.kind}`,
+          message: `${name}版の訳（${st.key}）：${
+            issue.kind === 'figure_missing'
+              ? `原文の「${issue.detail}」が訳にありません`
+              : issue.kind === 'figure_added'
+                ? `原文にない「${issue.detail}」が訳にあります`
+                : `用語の扱い（${issue.detail}）に従っていません`
+          }`,
+          target: `translation:${lang}#${st.key}`,
+        });
     }
   }
   return checks;
