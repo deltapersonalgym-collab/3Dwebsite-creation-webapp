@@ -8,7 +8,7 @@
 |---|---|
 | ブランチ | `fix/voxigon-p0-integrity`（プルリクエストの宛先は `feat/voxigon-visual-editor`。`main` には入れない） |
 | 比較元（検証済みの VX の版） | `8c9418d`（VX の最終のコード `46d0b1d` ＋文書。CI run 48063635291 合格） |
-| 最後のコードの版 | `d1f8bcd`（再監査の指摘の修正を含む。以降は文書だけ：`db29766` と、その SHA を記録した次のコミット）。最初の監査の対象は `4e51b15`（PR の先頭 `dbecc00`） |
+| 最後のコードの版 | **`2d1dece`**（VX-A-003 の 2 回目の再監査の修正 `804d795`・D-13 `83a1a5b`・D-14 `2d1dece`。以降は文書だけ）。2 回目の再監査の対象は `d1f8bcd`（PR の先頭 `796141c`）。最初の監査の対象は `4e51b15`（PR の先頭 `dbecc00`） |
 | 環境 | Node 22、pnpm 10.28.0（lockfile のとおり）、PostgreSQL 16（アプリのロールは非特権・行レベルセキュリティを強制）、Chromium（Playwright）。AI は模擬（`AI_DRIVER=simulated`）。有料の推論・外部サービスは使っていない |
 
 コミット（比較元からの順）：
@@ -31,6 +31,10 @@
 | `53e34e8` | 再監査 3：ai.test.ts の AI ジョブの後片付けとワーカーを自分の組織に限る（CI run 48079841053 の失敗の原因） |
 | `ba1d5f5` | 再監査 1（VX-A-003）：以前の書き手の転送表（言語なしの ko/old → ページID）を、公開していない言語のページへ送らない |
 | `d1f8bcd` | 再監査 2（PR の指摘 4842001134）：承認の後に素材だけを差し替えたとき、同じ版で承認し直して公開できる |
+| `db29766`・`796141c` | 証跡と台帳（文書だけ） |
+| `804d795` | VX-A-003（2 回目の再監査）：以前の転送表の言語を、その転送と転送先のページに固有の証拠だけで決める |
+| `83a1a5b` | D-13（製品責任者の承認済み）：AI の受付でメールアドレスの確認と、利用者ごとの無料の枠（移行 0016） |
+| `2d1dece` | D-14（製品責任者の承認済み）：復元の承認・請求書は所有者と管理者だけ・公開の差分に関わった人は承認できない（移行 0017） |
 
 ## 指摘ごとの結果
 
@@ -60,13 +64,13 @@
 | P0-06-B 編集者が公開サイトを止める | medium | 再現した | アーカイブ（配信の停止・再開）が編集の権限だった | 公開の権限（`site.publish`）にする | 同「アーカイブ…は公開の権限が必要」 | FIXED AND SELF-VERIFIED |
 | P0-06-C 招待の受諾で役割が書き換わる | medium | 再現した（既存のメンバー（所有者を含む）を別の役割で招待→受諾で書き換え） | 受諾が役割を上書きしていた | 既存のメンバーへの招待は 409、受諾で役割を変えない | 同「すでにメンバーの人は招待できず…」 | FIXED AND SELF-VERIFIED |
 | P0-06-D 承認の後の素材の差し替え | medium | 再現した（承認は版に結びつくが、版を固定しない素材は公開時の最新版を使う） | 承認の後の差し替えを見ていなかった | 公開の受付とビルドの両方で、承認の後に差し替えられた素材があれば `approval_outdated` | 同「承認の後に素材が差し替えられたら…（受付時・ビルド時）」 | FIXED AND SELF-VERIFIED（承認し直しの流れの不足を PR の指摘 4842001134 で受け、`d1f8bcd` で修正） |
-| P0-06-E 組織の大量作成で全体の AI の枠を使い切れる | medium | コードで確認（実行での再現はしていない） | 組織の作成に回数の上限がなく、組織ごとに無料の AI の枠がある | 1人1日5回まで（429）。利用者ごとの AI の枠・メールの確認の要否は製品責任者の判断（D-13） | E2E「組織の作成の回数」 | FIXED BUT PARTIALLY VERIFIED（緩和のみ。方針は OPEN） |
+| P0-06-E 組織の大量作成で全体の AI の枠を使い切れる | medium | コードで確認（実行での再現はしていない） | 組織の作成に回数の上限がなく、組織ごとに無料の AI の枠がある | 1人1日5回まで（429）。D-13（承認済み）で、AI の前のメールの確認と利用者ごとの無料の枠（全組織で1つ）を実装（`83a1a5b`） | E2E「組織の作成の回数」、`ai-admission.test.ts`、E2E `d13-ai-admission.spec.ts` | FIXED AND SELF-VERIFIED（本番の枠の金額は P1 の後） |
 | P0-06-F 所有者が同時にお互いを外す | low | 決定的には再現しなかった（修正前も試験は合格） | 所有者の数をロックせずに数えていた | 所有者の行を `FOR UPDATE` でロックして数える | 同「2人の所有者が同時に…」 | FIXED BUT PARTIALLY VERIFIED |
 | P0-06-G 素材の情報で他組織のサイトを指定 | low | 再現した | サイトの所属を確かめていなかった（外部キーは行レベルセキュリティを通らない） | この組織のサイトだけ | 同「素材の情報の更新で…」 | FIXED AND SELF-VERIFIED |
 | P0-06-H 問い合わせの requestId の再送 | low | 再現した（他のメンバーの問い合わせが返った） | 再送の照合に見てよい範囲の条件がなかった | 見てよい問い合わせだけ、ほかは 409 | 同「問い合わせの requestId…」 | FIXED AND SELF-VERIFIED |
-| P0-06-I 過去の公開版への復元が承認・ブランドの固定を経ない | low | コードで確認 | 一度公開した内容に戻す操作のため、承認を求めていない | 方針の判断（D-14） | — | OPEN |
-| P0-06-J 請求書のリンクが閲覧のみのメンバーにも見える | low | コードで確認 | 請求の画面の権限が閲覧と同じ | 方針の判断（D-14） | — | OPEN |
-| P0-06-K 多層の防御 | low | コードで確認 | `jobs`・`email_outbox` に行レベルセキュリティがない（読み出しはサーバーが作った ID だけ）、書き出しのジョブが組織の一致を再確認しない、子の表の外部キーが `(site_id, org_id)` でない、承認者が自分の編集を承認できる | P1 以降の改善として記録（P0 の範囲では悪用の経路なし） | — | OPEN |
+| P0-06-I 過去の公開版への復元が承認・ブランドの固定を経ない | low | コードで確認 | 一度公開した内容に戻す操作のため、承認を求めていない | D-14（承認済み）：承認が必須の組織では復元にも別の承認者の承認（`2d1dece`）。ブランドの固定の扱いは D-14 の対象外（公開版のスナップショットを戻すため、当時のブランドに戻る） | `reviews-d14.test.ts`、E2E `d14-approval.spec.ts` | 承認：FIXED AND SELF-VERIFIED。ブランドの固定：OPEN |
+| P0-06-J 請求書のリンクが閲覧のみのメンバーにも見える | low | コードで確認 | 請求の画面の権限が閲覧と同じ | D-14（承認済み）：請求書の一覧・金額・リンクは所有者・管理者だけ（権限 `billing.view`、画面と API。`2d1dece`） | `reviews-d14.test.ts`、E2E `d14-approval.spec.ts` | FIXED AND SELF-VERIFIED |
+| P0-06-K 多層の防御 | low | コードで確認 | `jobs`・`email_outbox` に行レベルセキュリティがない（読み出しはサーバーが作った ID だけ）、書き出しのジョブが組織の一致を再確認しない、子の表の外部キーが `(site_id, org_id)` でない、承認者が自分の編集を承認できる | 承認者の自分の編集の承認は D-14（承認済み）で禁止（公開の差分に関わった人は承認できない。`2d1dece`）。ほかは P1 以降の改善として記録（P0 の範囲では悪用の経路なし） | `reviews-d14.test.ts` | 自分の編集の承認：FIXED AND SELF-VERIFIED。ほか：OPEN |
 | P0-09-A 3D の一時停止の列による CLS | low | 再現した（商品回転 0.011〜0.017、空間展示のスマホ 0.006） | 一時停止の列（56px）を実行ファイルの準備の後に足していた | 最初の HTML から列の高さを確保（動きを減らす設定・スマホの画像だけの設定では CSS で隠す）→ すべて 0 | 計測（[visual-cls.json](p0/visual-cls.json)） | FIXED AND SELF-VERIFIED |
 | P0-09-B 空間展示（PC）の注目点の一覧の移動 | low | 再現した（0.0066） | 注目点の一覧を最初は 3D の下に出し、準備ができると 3D の上に重ねるため、一覧の分だけ下の内容が上がる | 表示の方式（重ねる・下に出す）の判断が要るため記録のみ。目標（0.1 以下）の範囲 | 計測 | OPEN |
 
@@ -80,7 +84,78 @@
 | 2. PR の指摘 4842001134：素材の差し替えの後の承認し直し | 再現した（承認済みの版は requestReview が既存の承認を返し、decideReview は承認待ちだけ、公開の画面は依頼のボタンを隠すため、文書を編集しないと公開できなかった） | 素材の差し替えで無効になった承認を表す状態の遷移がなかった | 無効になった承認は、公開に使っていなければ `superseded` に保存（監査 `site.review.outdated`）、公開に使った承認は根拠として `approved` のまま。同じ版の新しい承認待ちを作る（重複の依頼は1件）。公開の受付は有効な承認だけを使う。公開の画面に理由と依頼のボタン | `enterprise.test.ts`「素材の差し替えで無効になった承認から、文書を変えずに同じ版で承認し直して公開できる（PR の指摘 4842001134）」（修正前に失敗）、E2E `e2e/p0-reapproval.spec.ts`（PC・390px 合格）。画面：[拒否（PC）](p0/e2e-p0-reapproval-1-blocked.png)・[拒否（390px）](p0/e2e-p0-reapproval-1-blocked-390.png)・[依頼](p0/e2e-p0-reapproval-2-requested.png)・[別の承認者の承認](p0/e2e-p0-reapproval-3-approved.png)・[公開（PC）](p0/e2e-p0-reapproval-4-published.png)・[公開（390px）](p0/e2e-p0-reapproval-4-published-390.png)。トレース（`npx playwright show-trace <zip>`）：[公開担当](p0/trace-p0-reapproval-publisher.zip)・[編集者](p0/trace-p0-reapproval-editor.zip)・[承認者](p0/trace-p0-reapproval-approver2.zip) | FIXED AND SELF-VERIFIED |
 | 3. PR の run 48079841053・job 147524581462 の失敗（`i18n-integrity.test.ts:141`、`:369` から） | 再現した（`ai.test.ts` と並行に 12 回実行して 5 回失敗。対象のジョブは `cancelled`、または他のプロセスのワーカーが `running`） | `ai.test.ts` だけが、全組織の待機中の `ai.run` を中止し、組織を絞らないワーカーで実行していた。対象のジョブは取り出しの条件から外れる（cancelled）か、別のワーカーが処理中で、組織を絞ったワーカーは何も取れなかった | `ai.test.ts` の中止・`run_at` の更新・ワーカーを自分の組織に限る（ワーカーの本体は変えない）。i18n-integrity の失敗の説明にジョブの状態を出す。「提案で手の訳を上書きしない」の検査はそのまま | 並行 12 回：修正前 5 回失敗 → 修正後 0 回。記録：[ci-race-48079841053.txt](p0/ci-race-48079841053.txt)。全体の実行：`pnpm verify`（下）と CI | FIXED AND SELF-VERIFIED |
 
+## 2 回目の再監査（VX-A-003）と、製品責任者が承認した D-13・D-14（対象 `d1f8bcd`／PR の先頭 `796141c`）
+
+作業の前の確認（2026-12-08）：リモートと PR #1 の先頭は `796141c`、宛先 `feat/voxigon-visual-editor` は `8c9418d` のまま、作業ツリーは変更なし、`796141c` の CI は push [48098625985](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48098625985)・PR [48098644162](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48098644162) とも合格。間に別のコミットはなく、比較元は `796141c`（コードは `d1f8bcd`）。独立監査で合格済みの P0-R-002（素材の差し替えの後の承認し直し、`d1f8bcd`）と P0-R-003（試験どうしの干渉、`53e34e8`）の修正はそのまま残し、回帰を再実行した（下）。
+
+### VX-A-003（2 回目の再監査）— `804d795`
+
+| 項目 | 内容 |
+|---|---|
+| 固定例 | 日本語の `/new` = ページ `p`、無関係な日本語の `/ko` = ページ `g`、韓国語は未公開、以前の書き手の `"ko/old": "p"`（韓国語の URL から作られた） |
+| 再現（`d1f8bcd`） | `redirectTarget(manifest, "ko/old", "p")` が `"new"`、`computeRedirects` が言語なしの `"p"` を引き継ぐ（`{"ko/old":"p"}`）。記録：[vx-a-003-reaudit2.txt](p0/vx-a-003-reaudit2.txt) |
+| 原因 | 読み手が、同じ公開版にある無関係な日本語のページ `/ko`（`g`）を、転送 `ko/old` と転送先 `p` の言語の根拠に使っていた |
+| 修正 | 言語なしの値で旧URLの先頭がサイトの言語のコード（既定の言語を除く）のときは、**その旧URLでそのページを配信した成功した公開版の記録**（`site_publications.manifest` の `pages[旧URL].pageId = p` の言語）だけを証拠にする（`apps/web/src/server/publish/redirect-evidence.ts`、配信は公開版ごとに記憶し DB の失敗では証拠なしとして記録を残す）。証拠がなければ言語を決めない（配信は 404、作り直し・復元では記録しない）。新しい書き手は `redirectsVersion: 2` と言語つきの値だけを書く。公開済みの版は書き換えない |
+| HTTP の結果（結合試験で観察） | 韓国語は未公開：`/ko/old` **404**、`/ko` **200**、`/new` **200**、`/old` 301 → `/new`。作り直し（`ko:p` に直る）・復元でも同じ。韓国語を再び公開：`/ko/old` **301 → `/ko/new`**、`/ko/new` 200。以前の書き手の公開版の転送表は不変 |
+| 試験 | `seo.test.ts`「VX-A-003 再監査の固定例」「以前の形式…記録で言語を確かめて…」「新しい書き手の公開版（redirectsVersion 2）…」、日本語の言語のコードで始まる URL の互換の試験（既存、合格）。`publications.test.ts`「VX-A-003 再監査の固定例…」（配信中の版・作り直し・復元・韓国語の再公開） |
+| 状態 | FIXED AND SELF-VERIFIED（独立監査の判定は未） |
+
+### D-13：AI の前のメールアドレスの確認と、利用者ごとの無料の枠 — `83a1a5b`
+
+| 方針（製品責任者の承認済み） | 実装 | 試験 |
+|---|---|---|
+| 確認していない人は AI（初稿・部分修正・翻訳）を始められない。制作スタジオを開く・見本を手で編集・保存はできる。無料の試用に支払い情報は求めない | サーバーの受付（`requestAiRun`）で 403 `email_unverified`。確認メールの再送 `POST /api/v1/auth/verify-email/resend`（1人1時間3回）。招待の受諾（招待のメールの URL）でも確認済み | `ai-admission.test.ts`「未確認の人は…」「招待の受諾…」、E2E `d13-ai-admission.spec.ts`（PC・390px） |
+| 1人1つの月の無料の枠（全組織で共通、組織を作っても・加わっても増えない） | 有料の契約のない組織（`free`）の依頼は `ai_runs.charge = 'personal'` として依頼した人の枠から引く（移行 0016）。月の区切りは Asia/Tokyo | 「無料の組織をいくつ作っても・加わっても枠は1つ…」 |
+| 有料のチームはチームの枠。個人の枠を使い切っても有料のチームでは使える | `active`・`canceling`・`past_due` は `charge = 'org'`。個人の枠は見ない | 「有料のチームの依頼はチームの枠から引く…」、E2E の有料のチーム |
+| 組織の上限・全体の上限は引き続き掛かる | 個人の枠 → 組織の上限 → 全体の上限の順に確かめる | 「組織の上限と全体の上限は…」 |
+| 上限で止めるのは AI だけ。理由と戻る日を示す。手動の編集・保存・公開中のサイトは続く | 402 `ai_free_allowance_exhausted`・`ai_budget_exceeded`、503 `ai_platform_budget` に `resetAt`。画面（ja/en/ko）に理由・戻る日・再送のボタン | 上の試験で手動の編集・公開・配信を確認。E2E で日本語・English・한국어 |
+| 金額は設定。本番の金額は P1 の計測の後。未設定で無料の上限なしにしない | `AI_FREE_ALLOWANCE_YEN`（未設定は 0：無料の AI なし、402 `ai_free_allowance_unavailable`）。試験は明示の値（結合 100 円・E2E 100 円）。`.env.example`・OPERATIONS.md に記載 | 「無料の枠の設定がなければ…」 |
+| 組織をまたぐ同時の依頼・再送で一貫させ、1つの依頼を二重に数えない | 利用者ごとの勧告ロックの中で判定し、無料の枠の依頼は1人同時に1件（2件目は 409 `ai_free_busy`）。同じ `requestId` の再送は同じ実行を返す。ジョブの再配達でも原価は二重に記録しない（既存の試験） | 「別々の組織からの同時の依頼は1件だけ受け付け、再送は…」（3組織から同時に3件：1件受付・2件 409、再送は同じ実行、原価は1回分） |
+
+画面（E2E の撮影。模擬の推論は単価 0 円のため、使い切りの状態は合成の利用の記録を DB に入れて作った）：[未確認（PC）](p0/d13-1-email-unverified.png)・[未確認（390px）](p0/d13-1-email-unverified-390.png)・[確認の後（PC）](p0/d13-2-verified.png)・[同（390px）](p0/d13-2-verified-390.png)・[使い切り：組織 A](p0/d13-3-free-exhausted-org-a.png)・[使い切り：組織 B](p0/d13-4-free-exhausted-org-b.png)・[有料のチームでは使える](p0/d13-5-paid-team-allowed.png)・[English](p0/d13-6-free-exhausted-en.png)・[한국어](p0/d13-7-free-exhausted-ko.png)・[組織の上限](p0/d13-8-org-limit.png)。
+
+### D-14：復元の承認・請求書・自分の変更の承認の禁止 — `2d1dece`
+
+| 方針（製品責任者の承認済み） | 実装 | 試験 |
+|---|---|---|
+| (a) 承認が必須の組織では、過去の公開版へ戻す前に、依頼した人とは別の承認者の新しい承認。承認は戻す先に結び付け、配信中の版・戻す先と公開日を示す | 承認の種類 `restore`（移行 0017：`kind`・戻す先・依頼の時の配信中の公開版）。依頼 `POST …/reviews/restore`（公開の権限）→ 承認（`site.approve`、依頼した人は不可）→ 実行（`restorePublication` が戻す先と今の配信中に結び付いた未使用の承認を確かめる、1回だけ） | `reviews-d14.test.ts`「承認が必須なら、依頼 → 別の承認者の承認 → 実行…」、E2E `d14-approval.spec.ts`（PC・390px） |
+| 承認待ちの間は今の版を配信。依頼の後に配信中が変わったら新しい承認 | 承認待ちは承認の時に 409 `review_outdated`（無効にする）、承認済みは実行の時に 409 `restore_approval_outdated` | 「依頼・承認の後に配信中の公開版が変わったら…」 |
+| 依頼・判断・実行を監査し、以前の公開の記録を残す | `site.restore.request`・`site.review.approve`／`reject`（`kind: restore`、戻す先・配信中の番号）・`site.publish.restore`（`reviewId`・承認者）。復元は新しい公開版を足し、以前の公開版の行は不変（試験で番号・状態・マニフェスト・承認を比較） | 同上（差し戻し・重複の依頼・自分の依頼の承認の拒否を含む） |
+| 承認が任意の組織は、公開の権限で直ちに戻せる | 従来どおり（復元の承認の依頼は 400） | 「承認が任意の組織では…」 |
+| (b) 請求書の一覧・金額・ダウンロードは所有者・管理者だけ（画面と API）。AI の利用・上限の表示は編集する役割も | 権限 `billing.view`（所有者・管理者）。他の役割は `invoices: null`・`canViewInvoices: false`、画面は制限の説明 | 「一覧・金額・リンクは所有者・管理者だけに返す…」、E2E（API で役割ごと、画面で所有者と編集者） |
+| (c) 依頼した人と、候補の公開の差分に関わった人（所有者も）は承認できない。AI の提案を適用した人・素材を差し替えた人も | `review-eligibility.ts`：候補と配信中の公開版（未公開ならサイトの作成の版）の実際の差分（項目のパス、追加された要素の中を含む）を求め、基準の後の版のうち差分の項目を変えた版の作成者、その版の AI の依頼者・提案を適用した人、候補で使う素材を基準の後に差し替え・追加した人を担当者とする。403 `self_approval_forbidden`。画面に理由と担当者の名前 | 「A が変えた版を B が依頼しても A は承認できない…」「所有者も…差分の外の過去の編集（公開済み・元に戻した変更）の人は承認できる」「AI の依頼者・AI の提案を適用した人・素材を差し替えた人は承認できない」、E2E の管理者の拒否と承認者の承認 |
+| 記録の欠けで自己承認を黙って通さない | 作成者の記録のない版・素材の版が差分に関わるときは、承認者の明示の確認がなければ 409 `approval_provenance_unknown`。確認は `site_reviews.acknowledged_unknown_provenance` と監査履歴の `unknownProvenance` に残る。**限界**：記録のない変更の本人が確認して承認することは防げない（記録が欠けるのは退会で作成者が消えた場合などで、その人は承認できない。画面と監査で明示する） | 「記録者が分からない変更は、明示の確認なしに承認できない…」 |
+| 1人の運用では承認を任意に。必須にするときは別の承認者が要ることを説明 | 組織の設定の説明（ja/en/ko）と、公開の画面の説明文 | E2E の設定の画面 |
+
+以前の方針（T-67：承認が必須でも過去の公開版へは承認なしで戻せる）は D-14 で改めた。`enterprise.test.ts` の該当の試験は新しい方針（承認なしは 409、承認の後に戻せる、方針の変更の監査履歴）に書き換えた。
+
+画面とトレース：[復元の依頼（PC）](p0/d14-1-restore-requested.png)・[同（390px）](p0/d14-1-restore-requested-390.png)・[承認（PC）](p0/d14-2-restore-approved.png)・[同（390px）](p0/d14-2-restore-approved-390.png)・[実行（PC）](p0/d14-3-restored.png)・[同（390px）](p0/d14-3-restored-390.png)・[差分に関わった管理者の承認の拒否](p0/d14-4-self-approval-blocked.png)・[請求書（所有者）](p0/d14-5-invoices-owner.png)・[請求書（編集者）](p0/d14-6-invoices-editor.png)・[組織の設定](p0/d14-7-settings-approval.png)。トレース（`npx playwright show-trace <zip>`）：[復元・公開担当](p0/trace-d14-restore-publisher.zip)・[復元・承認者](p0/trace-d14-restore-approver.zip)・[390px の公開担当](p0/trace-d14-restore-publisher-390.zip)・[390px の承認者](p0/trace-d14-restore-approver-390.zip)・[自己承認の拒否](p0/trace-d14-self-approval-admin.zip)・[承認者の承認](p0/trace-d14-self-approval-approver.zip)・[請求書・所有者](p0/trace-d14-invoices-owner.zip)・[請求書・編集者](p0/trace-d14-invoices-editor.zip)。
+
+### 独立監査で合格済みの修正の回帰（P0-R-002・P0-R-003）
+
+| 修正 | 再実行した回帰 | 結果 |
+|---|---|---|
+| P0-R-002（`d1f8bcd`、素材の差し替えの後の承認し直し） | `enterprise.test.ts`「素材の差し替えで無効になった承認から…（PR の指摘 4842001134）」、E2E `p0-reapproval.spec.ts`（PC・390px）。D-14 で承認の処理を変えたため影響あり | 合格（結合は全体の実行に含む。E2E は D-14 の対象の実行と `pnpm verify`）。証跡の画面・トレースは監査済みの版のまま残した |
+| P0-R-003（`53e34e8`、`ai.test.ts` のジョブを自分の組織に限る） | `ai.test.ts`・`i18n-integrity.test.ts` を全体の実行で。新しい試験（`ai-admission.test.ts`・`reviews-d14.test.ts`）もワーカー・`run_at` の更新を自分の組織に限った | 合格 |
+
 ## 試験の結果（自己検証）
+
+### 最後のコードの版 `2d1dece`（2 回目の再監査の VX-A-003・D-13・D-14）
+
+手元の実行は前回と同じく、git 管理外の `apps/web/.env`・`apps/web/.data/` を退避した状態で行った。
+
+| 検査 | コマンド | 結果（`2d1dece`） |
+|---|---|---|
+| まとめ | `pnpm verify` | 「すべての検査に合格しました (2d1dece)」 |
+| 整形・lint・型・移行の差分 | `pnpm format:check`・`pnpm lint`・`pnpm typecheck`・`pnpm db:check` | 合格（移行 0016・0017 を追加。`schema.ts` と一致） |
+| ワークフローの検査 | `actionlint` | 手元は未導入のため未実行（CI で実行） |
+| 単体・結合 | `pnpm test` | 合格 **425** 件（web 359・site-schema 48・extension-sdk 13・sample-extension 5）、失敗 0、skip 0。新しい試験：`ai-admission.test.ts` 7 件（3 回連続で合格）、`reviews-d14.test.ts` 8 件（2 回連続で合格）。`seo.test.ts`・`publications.test.ts` の VX-A-003 |
+| ビルド | `pnpm build` | 合格 |
+| E2E（PC 1280×720・幅 390×844） | `pnpm test:e2e` | 合格 **87**、失敗 0、skip 29（端末を限定した試験の、もう一方の端末での実行。前回の 25 件に、D-13・D-14 の PC だけの試験 4 件の幅 390 での実行が加わった） |
+| 対象を絞った E2E（撮影つき） | `E2E_SHOTS=docs/evidence/p0 … playwright test e2e/d13-ai-admission.spec.ts`、同 `e2e/d14-approval.spec.ts e2e/p0-reapproval.spec.ts e2e/enterprise.spec.ts e2e/publish.spec.ts e2e/billing.spec.ts`、`e2e/i18n.spec.ts e2e/ai.spec.ts e2e/p0-integrity.spec.ts` | d13：4 合格・2 skip。d14 と承認・公開・請求の既存：30 合格・20 skip・失敗 0。i18n・ai・p0-integrity：合格（同じ実行の d13 の 3 件の失敗は試験の側の問題で、依頼文と時間を直して上の再実行で合格） |
+| CI | GitHub Actions | `2d1dece`：push の run [48116590223](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48116590223)・プルリクエストの run [48116610851](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48116610851)（verify・image とも合格）。`83a1a5b`（D-13 まで）：PR の run [48113435213](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48113435213) 合格、push の run 48113419018 は次の push で取り消し（同じブランチの新しい実行に置き換え） |
+
+### 以前のコードの版 `d1f8bcd`
 
 対象 `d1f8bcd`（再監査の修正を含む最後のコードの版）。手元の実行は、以前の開発で残った git 管理外のファイル（`apps/web/.env`・`apps/web/.data/`）を退避して、CI と同じ状態で行った（`.env` の `APP_BASE_URL` が拡張の試験の前提と違い、`.data/` が lint の対象に入るため）。
 
@@ -141,12 +216,12 @@ M10 の計測（`e2e/perf.spec.ts`、モバイル条件・通信の制限あり�
 | R02 部分編集・CMS | 訳の書き込みの検証・原子性、取り消し（承認の状態は原文の目印から導く）、競合と再適用、部品単位の AI の提案の鮮度。E2E の編集・取り消し・保存再読込は合格 |
 | R03 AI品質と原価 | AI の出力の検証の強化（人が決める操作・禁止の名前）、失敗時の利用量の記録。品質の採点は実モデル（D-05）待ち |
 | R04 デザイン・表示 | 3系統 × PC・390px・動きを減らす・WebGL 無効の撮影と CLS（上の節）。実機とブランドのレビューは D-04 待ち |
-| R05 公開・復元 | 承認後に原文・素材が変わったときの公開の拒否、言語ごとの転送、内部の経路の非表示。既存の中断・連打・復元の試験は合格 |
+| R05 公開・復元 | 承認後に原文・素材が変わったときの公開の拒否、言語ごとの転送（以前の転送表は転送と転送先に固有の記録だけで言語を決める）、内部の経路の非表示、承認が必須の組織の復元の承認（D-14）。既存の中断・連打・復元の試験は合格 |
 | R06 SEO・LLMO | 転送の後も hreflang・正規 URL・サイトマップが新しい URL で一致することを試験 |
 | R07 問い合わせ・計測 | 変更なし（既存の E2E 合格） |
 | R08 拡張エコシステム | 変更なし（既存の試験合格） |
-| R09 契約・利用量 | アーカイブからの復帰の上限、組織の作成の回数、AI の失敗時の利用量 |
-| R10 企業運用 | 招待・所有者・承認と素材・アーカイブの権限・問い合わせの範囲。組織をまたぐ分離の確認 |
+| R09 契約・利用量 | アーカイブからの復帰の上限、組織の作成の回数、AI の失敗時の利用量、利用者ごとの無料の AI の枠とメールの確認（D-13） |
+| R10 企業運用 | 招待・所有者・承認と素材・アーカイブの権限・問い合わせの範囲。組織をまたぐ分離の確認。D-14 で追加：A の変更を B が依頼しても A は承認できない、関わっていない承認者は承認できる、差分の外の過去の編集の人は承認できる、AI の提案の適用・素材の差し替え、記録者の欠け、請求書の画面と API、復元の承認・差し戻し・重複の依頼・配信中の変更・承認が任意の組織 |
 | R11 性能・可用性 | CLS の原因の特定と修正（上の節）。配備先での再計測は D-01・D-12 待ち |
 | R12 本番運用・災害復旧 | 変更なし（移行の追加なし。空の DB・既存データの DB の移行の試験は合格） |
 
@@ -154,12 +229,12 @@ M10 の計測（`e2e/perf.spec.ts`、モバイル条件・通信の制限あり�
 
 調べた範囲：`apps/web/src/app/api/**` の全ルート（組織は URL と会員の確認で解決し、本文の組織 ID を信じない）、子の要素（版・AI の実行・公開版・承認・ドメイン・事実・フォーム・拡張の配送・共有）のサイトと組織への結びつき、AI の実行の作成・適用・破棄・中止の権限、素材と書き出し（組織の条件つき、公開の URL・署名つき URL なし）、ジョブ（ジョブの組織で読み直し、依頼者の権限を再確認）、`withSystem`（認証・共有のトークン・ホストの照合・課金の通知など、要求から届くものはすべて安全と判断）、行レベルセキュリティ（組織のデータを持つ 32 表すべてに ENABLE・FORCE と方針）。組織をまたぐ読み書きの穴は見つからなかった。見つかった組織の中の穴は上の表（P0-06-A〜K）。
 
-## 製品責任者の判断が要る点
+## 製品責任者の判断（D-13・D-14 は承認済み）
 
-| ID | 内容 | 推奨 |
+| ID | 方針 | 状態 |
 |---|---|---|
-| D-13 | 利用者ごとの AI の枠、AI を使う前のメールの確認（または支払い情報）の要否。いまは組織ごとの枠と全体の上限だけで、P0 では組織の作成の回数を制限した | メールの確認を AI の利用の条件にし、利用者ごとの月の枠を設ける |
-| D-14 | 過去の公開版への復元に承認を求めるか、請求書のリンクを閲覧のみのメンバーに見せるか、承認者が自分の編集を承認できるか | 承認が必要な組織では復元にも承認を求める。請求書は請求の担当（所有者・管理者）だけ。自分の編集の承認は不可 |
+| D-13 | AI の前のメールアドレスの確認、利用者ごとの月の無料の枠（全組織で1つ）、有料のチームはチームの枠、組織と全体の上限は継続 | **製品責任者の承認済み（2026-12-08）**。実装 `83a1a5b`、自己検証済み。**本番の枠の金額は P1 の原価・品質の計測の後に決める（未設定の間は無料の AI なし）**。独立監査の判定は未 |
+| D-14 | 承認が必須の組織の復元に別の承認者の承認、請求書は所有者・管理者だけ、公開の差分に関わった人は承認できない | **製品責任者の承認済み（2026-12-08）**。実装 `2d1dece`、自己検証済み。独立監査の判定は未 |
 
 ## 制約・未検証
 
@@ -167,7 +242,9 @@ M10 の計測（`e2e/perf.spec.ts`、モバイル条件・通信の制限あり�
 - 実機（iOS Safari・Android Chrome）とブランド担当のレビューは D-04 待ち。今回の画面の確認は Chromium の headless。
 - 性能の値はローカル（通信の制限なし）。配備先での R11 の計測は D-01・D-12 待ち。
 - 所有者の同時削除（P0-06-F）は、修正前にも試験が合格したため、ロックの効果は決定的には示せていない。
-- 独立監査（ChatGPT）は未実施。
+- D-13：本番の無料の AI の枠の金額は未設定（P1 の計測の後に製品責任者が決める。未設定は 0）。E2E の模擬の推論は単価 0 円のため、使い切りの画面は合成の利用の記録で作った（結合試験は試験用の単価で実際の模擬の実行の原価を使う）。無料の枠の依頼は1人同時に1件に制限した（組織をまたぐ同時の依頼で枠を超えないため）。
+- D-14：記録者が分からない変更（作成者の記録の欠け）は承認者の明示の確認と監査で扱い、その変更の本人の確認による承認は技術的には防げない（上の表）。ブランドの固定と復元の関係（P0-06-I）は対象外。
+- 独立監査（ChatGPT）は、2 回目の再監査（VX-A-003）・D-13・D-14 とも未実施。
 
 ## P1 への引き継ぎ（AI の構成）
 
@@ -181,7 +258,7 @@ M10 の計測（`e2e/perf.spec.ts`、モバイル条件・通信の制限あり�
 ChatGPT（監査）が同じ結果を再現する手順。秘密の値は不要（試験用の値だけを使う）。
 
 ```bash
-git fetch origin fix/voxigon-p0-integrity && git checkout d1f8bcd   # 最後のコードの版
+git fetch origin fix/voxigon-p0-integrity && git checkout 2d1dece   # 最後のコードの版
 pnpm install --frozen-lockfile
 pnpm setup:local            # PostgreSQL（非特権のアプリのロール）と .env の用意（README の手順）
 pnpm verify                 # 整形・lint・型・移行の差分・単体/結合・ビルド・E2E（PC と幅390px）
@@ -197,7 +274,10 @@ pnpm verify                 # 整形・lint・型・移行の差分・単体/結
 | P0-07-A | 本番と同じ構成で起動し `curl -sI -H 'Host: nobody.sites.localhost' http://127.0.0.1:<PORT>/x` | `8c9418d` のビルドでは `x-middleware-rewrite: /site-host/nobody.sites.localhost/x` が付く |
 | P0-09 | 見本サイトを公開して、PC 1440×900・スマホ 390×844 で `layout-shift` を記録（条件は [visual-cls.json](p0/visual-cls.json)） | `d646774` の前のビルドで商品回転のサイトの CLS 0.011〜0.017 |
 | 画面 | `pnpm --filter @mirai/web test:e2e -- e2e/p0-integrity.spec.ts` | — |
-| 再監査 1（VX-A-003） | `pnpm --filter @mirai/web exec vitest run src/server/publish/seo.test.ts src/server/services/publications.test.ts -t "再指摘\|言語のコードで始まる"` | `apps/web/src/server/publish/seo.ts` を `4e51b15` に戻すと 3 件失敗（`ko/old` が `new` へ） |
+| 2 回目の再監査（VX-A-003） | `pnpm --filter @mirai/web exec vitest run src/server/publish/seo.test.ts src/server/services/publications.test.ts -t "VX-A-003 再監査の固定例"` | `d1f8bcd` では固定例で `redirectTarget` が `new`、`computeRedirects` が `{"ko/old":"p"}`（[記録](p0/vx-a-003-reaudit2.txt)） |
+| D-13 | `pnpm --filter @mirai/web exec vitest run src/server/services/ai-admission.test.ts`、`pnpm --filter @mirai/web test:e2e -- e2e/d13-ai-admission.spec.ts` | `d1f8bcd` には受付の判定がない（未確認でも依頼でき、組織ごとの枠だけ） |
+| D-14 | `pnpm --filter @mirai/web exec vitest run src/server/services/reviews-d14.test.ts`、`pnpm --filter @mirai/web test:e2e -- e2e/d14-approval.spec.ts` | `d1f8bcd` では承認が必須でも復元に承認が要らず、請求書は全員に返り、差分に関わった人も承認できる |
+| 再監査 1（VX-A-003、`ba1d5f5`） | `804d795` で 2 回目の再監査の試験に置き換えた（上の行）。互換の試験は `-t "言語のコードで始まる"` | `ba1d5f5` の時点では `apps/web/src/server/publish/seo.ts` を `4e51b15` に戻すと 3 件失敗（`ko/old` が `new` へ） |
 | 再監査 2（4842001134） | `pnpm --filter @mirai/web exec vitest run src/server/services/enterprise.test.ts -t 4842001134` と `pnpm --filter @mirai/web test:e2e -- e2e/p0-reapproval.spec.ts` | `apps/web/src/server/services/reviews.ts` を `ba1d5f5` に戻すと結合の試験が失敗 |
 | 再監査 3（run 48079841053） | `for i in $(seq 1 12); do pnpm --filter @mirai/web exec vitest run src/server/services/ai.test.ts src/server/services/i18n-integrity.test.ts; done` | `apps/web/src/server/services/ai.test.ts` を `dbecc00` に戻すと 12 回中 5 回失敗（失敗の説明に対象のジョブの状態が出る） |
 

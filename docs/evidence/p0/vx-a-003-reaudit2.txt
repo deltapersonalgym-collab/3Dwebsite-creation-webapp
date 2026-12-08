@@ -1,0 +1,39 @@
+VX-A-003（再監査 2 回目）の再現と修正後の挙動  —  Claude Code の自己検証の記録（独立監査ではない）
+
+固定例（監査の指摘のとおり）
+  以前の書き手の公開版（redirectsVersion なし）:
+    pages: { "new": { pageId: "p", lang: "ja", baseSlug: "new" },   // 日本語の /new = ページ p
+             "ko":  { pageId: "g", lang: "ja", baseSlug: "ko"  } }  // 関係のない日本語の /ko = ページ g
+    redirects: { "ko/old": "p" }                                    // 韓国語の URL（/ko/old）から作られた言語なしの値
+  韓国語は公開していない。
+
+1) 監査の対象 d1f8bcd での再現（2026-12-08、apps/web で一時的な試験ファイルを作って実行し、実行後に削除）
+   expect({ target: redirectTarget(m, 'ko/old', 'p'), rebuilt: computeRedirects([m], m.pages) })
+   の結果:
+     target  = "new"                  // /ko/old が日本語の /new へ 301
+     rebuilt = { "ko/old": "p" }      // 作り直しでも言語なしの値を引き継ぐ
+   原因：d1f8bcd の読み手は、旧URLの先頭（ko）を「サイトに /ko/… の日本語のページがあれば日本語のパス」とみなし、
+   同じ公開版にある無関係の日本語ページ /ko（g）を、転送と転送先 p の言語の根拠に使っていた。
+
+2) 修正（804d795）
+   - 言語なしの値で、旧URLの先頭がサイトの言語のコード（既定の言語を除く）のときは、その転送と転送先のページに固有の
+     証拠だけで言語を決める：その旧URLでそのページ p を配信した成功した公開版の記録（site_publications.manifest の
+     pages[旧URL].pageId = p の項目の lang／baseSlug）。無関係のページ（g）は証拠にしない。
+   - 証拠がなければ言語を決めない（配信は 404、作り直し・復元では転送を記録しない）。
+   - 新しい書き手は redirectsVersion: 2 を記録し、言語つきの値（ko:p）だけを書く。公開済みの版の転送表は書き換えない。
+
+3) 修正後の挙動（自動試験の判定）
+   seo.test.ts「VX-A-003 再監査の固定例（/new p, /ko g）」
+     証拠なし           : redirectTarget = null、computeRedirects = {}
+     記録が韓国語（ko） : redirectTarget = null（韓国語は未公開）、作り直し = { "ko/old": "ko:p" }
+     韓国語を再び公開   : redirectTarget = "ko/new"
+     記録が日本語（""） : redirectTarget = "new"（本当に日本語の旧URLなら従来どおり）
+   publications.test.ts「VX-A-003 再監査の固定例…」（serveSite に HTTP の要求を渡して応答を確かめる）
+     公開 #1（韓国語を公開していた頃）: GET /ko/old -> 200（p の韓国語のページ）
+     公開 #2 を以前の書き手の公開版に置き換えて配信中・韓国語は未公開:
+       GET /ko/old -> 404   GET /ko -> 200   GET /new -> 200   GET /old -> 301 Location /new
+     作り直し（公開 #3。redirects["ko/old"] = "ko:p"、redirectsVersion 2）: /ko/old 404、/ko 200、/new 200
+     復元（以前の書き手の公開版を戻す）: /ko/old 404、/ko 200、/new 200、/old 301 Location /new
+     韓国語を再び公開（g は /korea へ移す）: GET /ko/old -> 301 Location /ko/new、GET /old -> 301、GET /ko/new -> 200
+     以前の書き手の公開版の転送表は変わらない（{ "ko/old": p, "old": p }）
+   既存の「日本語のページの URL が言語のコードで始まるサイト」（/ko/guide・/ko/new が日本語のページ）の互換の試験は残し、合格。
