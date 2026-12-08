@@ -328,6 +328,15 @@
   flex: 1;
   min-width: 0;
 }
+.ai-panel__progress {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.ai-panel__progress > span:last-child {
+  flex: 1;
+  min-width: 0;
+}
 .ai-panel__spinner {
   width: 14px;
   height: 14px;
@@ -336,6 +345,7 @@
   border-radius: 50%;
   animation: ai-spin 0.8s linear infinite;
   flex: none;
+  margin-top: 3px;
 }
 @keyframes ai-spin {
   to {

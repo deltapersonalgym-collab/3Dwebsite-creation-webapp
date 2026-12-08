@@ -72,11 +72,16 @@ async function ask(page: Page, text: string, kind: 'draft' | 'edit' = 'edit') {
     .getByLabel(kind === 'draft' ? '誰に、何を伝え、どんな行動をしてほしいか' : '依頼内容')
     .fill(text);
   await panel.getByRole('button', { name: 'AIに依頼' }).click();
-  const status = panel.getByTestId('ai-status');
-  // 待ち・作業中の表示を経て、結果の状態になる
-  await expect(status).toHaveText(/順番待ち|作業中|完了|失敗|確認待ち/);
-  await expect(status).not.toHaveText(/順番待ち|作業中/, { timeout: 20_000 });
+  await waitResult(panel, text);
   return panel;
+}
+
+/** 表示が今回の依頼に切り替わり（前の依頼の結果を読まない）、結果の状態になるまで待つ */
+async function waitResult(panel: ReturnType<Page['getByRole']>, text: string) {
+  await expect(panel.getByTestId('ai-instruction')).toContainText(text);
+  await expect(panel.getByTestId('ai-status')).not.toHaveText(/順番待ち|作業中/, {
+    timeout: 20_000,
+  });
 }
 
 test('文章だけで初稿を作り、製品の回転だけを半分にして、取り消せる', async ({ page }) => {
@@ -153,7 +158,8 @@ test('文章だけで初稿を作り、製品の回転だけを半分にして�
     await expect(panel.getByText('AIから確認があります')).toBeVisible();
     await panel.getByLabel('回答').fill('製品ページの回転を半分の速さにしてください');
     await panel.getByRole('button', { name: '回答して再依頼' }).click();
-    await expect(panel.getByTestId('ai-status')).toHaveText('完了', { timeout: 20_000 });
+    await waitResult(panel, '【確認への回答】製品ページの回転を半分の速さにしてください');
+    await expect(panel.getByTestId('ai-status')).toHaveText('完了');
     expect((await product()).scene!.motion.rotateSpeed).toBe(speed / 2);
   });
 

@@ -297,17 +297,21 @@ export function AiPanel(props: {
               </span>
             )}
           </div>
-          <div className="adm-muted ai-panel__instruction">「{run.instruction}」</div>
+          <div className="adm-muted ai-panel__instruction" data-testid="ai-instruction">
+            「{run.instruction}」
+          </div>
 
           {active && (
             <>
-              <div role="status" className="adm-row">
+              <div role="status" className="ai-panel__progress">
                 <span className="ai-panel__spinner" aria-hidden />
-                {run.status === 'queued'
-                  ? run.error
-                    ? `一時的なエラーのため再試行します（${run.attempts}回目まで実行）：${run.error.message}`
-                    : '順番を待っています…'
-                  : 'AIが作業中です（通常は数十秒）。この間も手動で編集できます。'}
+                <span>
+                  {run.status === 'queued'
+                    ? run.error
+                      ? `一時的なエラーのため再試行します（${run.attempts}回目まで実行）：${run.error.message}`
+                      : '順番を待っています…'
+                    : 'AIが作業中です（通常は数十秒）。この間も手動で編集できます。'}
+                </span>
               </div>
               <div>
                 <button className="adm-btn adm-btn--small" onClick={cancel}>
