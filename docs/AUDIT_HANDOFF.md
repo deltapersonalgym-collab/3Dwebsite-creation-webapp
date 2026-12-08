@@ -32,3 +32,11 @@
 
 - Antigravity と、手順に要る端末・エディタ以外のアプリは操作しない。ブラウザのログイン情報・鍵・個人情報には触れず、チャット・台帳・コミットに書かない。
 - Antigravity のアカウント・課金・共有の設定は変えない。
+
+## 追加実装 VX（voxigon）の監査を頼むとき
+
+M01〜M10 とは別のブランチ `feat/voxigon-visual-editor` にある（比較元 `4f9b602`）。M01〜M10 の監査の対象（`ccr-46a97f8d-ofrumo`）とは混ぜない。
+
+1. 手元の clone で `git fetch origin feat/voxigon-visual-editor` を実行し、`git log -1 origin/feat/voxigon-visual-editor` が [VX の証跡](evidence/VX-voxigon.md) の「試験の結果」の SHA 以降であることを確かめる。M01〜M10 の監査で作業中のフォルダ・ブランチ（`audit/m01`〜`m10`）は動かさない。別のフォルダ（`git worktree add`）で開くとよい。
+2. 上の手順 3〜5 と同じ（モデルの表示名「gemini4 carbon」を確かめて控える）。指示文の後に「対象は VX（比較元 `4f9b602` → 対象 `<SHA>`）。docs/evidence/VX-voxigon.md の『監査への引き継ぎ』の再監査の対象を含める」と1行足す。
+3. 指摘の修正は `audit/vx` で行う。M01〜M10 の監査の修正と同じ箇所（移行の番号・制作スタジオ・設計スキーマ・公開ビルド・AI・文言）は衝突しやすいので、統合の順番を台帳に書く。
