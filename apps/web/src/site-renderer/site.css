@@ -150,6 +150,14 @@
   background: transparent;
   color: var(--site-primary);
 }
+.site-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+/* 公開版の3D演出の目印（配置には影響させない） */
+.site-island {
+  display: contents;
+}
 .site-grid {
   list-style: none;
   padding: 0;

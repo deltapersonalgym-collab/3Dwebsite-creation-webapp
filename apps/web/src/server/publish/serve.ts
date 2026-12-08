@@ -1,0 +1,357 @@
+import { createHash } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import { getConfig } from '../config';
+import { getDb, type Database } from '../db/client';
+import type { PublicationFile, PublicationManifest } from '../db/schema';
+import { withSystem } from '../db/tenant';
+import { log } from '../log';
+import { getStorage, type ObjectStorage } from '../storage';
+import { HEAD_MARK } from './constants';
+import { normalizeHost, subdomainOf } from './hosts';
+
+/**
+ * 公開版の配信。ホスト名 → サイト → 配信中の公開版（不変のスナップショット）を引き、
+ * 公開版の一覧（manifest）にあるファイルだけを返す。
+ *
+ * - 対応は PUBLIC_HOST_CACHE_MS だけ覚える（公開・復元はこの時間内に反映）
+ * - DB に一時的に届かないときは、最後に引けた対応で配信を続ける（AI・DB の障害時も公開ページを出す）
+ * - ファイルは内容が変わらないため、メモリに置いて使い回す
+ */
+
+export interface SiteEntry {
+  siteId: string;
+  orgId: string;
+  subdomain: string;
+  /** 正規のホスト名（HTTPS を確認した主ドメイン、なければサブドメイン） */
+  canonicalHost: string;
+  publication: { id: string; number: number; manifest: PublicationManifest } | null;
+}
+
+interface Cached {
+  entry: SiteEntry | null;
+  at: number;
+}
+
+interface ServeState {
+  hosts: Map<string, Cached>;
+  bodies: Map<string, Buffer>;
+  bodyBytes: number;
+}
+
+const g = globalThis as unknown as { __miraiServe?: ServeState };
+function state(): ServeState {
+  g.__miraiServe ??= { hosts: new Map(), bodies: new Map(), bodyBytes: 0 };
+  return g.__miraiServe;
+}
+
+/** 試験用：覚えている対応・ファイルを消す */
+export function resetServeCacheForTests() {
+  g.__miraiServe = undefined;
+}
+
+const MAX_HOSTS = 10_000;
+const MAX_BODY_BYTES = 64 * 1024 * 1024;
+const MAX_CACHED_OBJECT = 4 * 1024 * 1024;
+
+export interface ServeDeps {
+  db: Database;
+  storage: ObjectStorage;
+  cacheMs: number;
+  sitesBaseDomain: string;
+  /** 正規URLの scheme。本番（APP_BASE_URL が https）は https */
+  httpsOnly: boolean;
+  now: () => number;
+}
+
+export function defaultServeDeps(): ServeDeps {
+  const c = getConfig();
+  return {
+    db: getDb(),
+    storage: getStorage(),
+    cacheMs: c.PUBLIC_HOST_CACHE_MS,
+    sitesBaseDomain: c.SITES_BASE_DOMAIN,
+    httpsOnly: c.APP_BASE_URL.startsWith('https://'),
+    now: Date.now,
+  };
+}
+
+async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | null> {
+  const sub = subdomainOf(host, deps.sitesBaseDomain);
+  const rows = await withSystem(deps.db, (tx) =>
+    tx.execute<{
+      id: string;
+      org_id: string;
+      subdomain: string;
+      pub_id: string | null;
+      pub_number: number | null;
+      manifest: PublicationManifest | null;
+      primary_host: string | null;
+    }>(sql`
+      with target as (
+        (select s.id, s.org_id, s.subdomain, s.published_publication_id
+           from sites s
+          where s.archived_at is null and ${sub}::text is not null and s.subdomain = ${sub})
+        union all
+        (select s.id, s.org_id, s.subdomain, s.published_publication_id
+           from site_domains d join sites s on s.id = d.site_id
+          where d.hostname = ${host} and d.status in ('verified', 'active') and s.archived_at is null)
+        limit 1
+      )
+      select t.id, t.org_id, t.subdomain,
+             p.id as pub_id, p.number as pub_number, p.manifest,
+             (select d.hostname from site_domains d
+               where d.site_id = t.id and d.status = 'active' and d.is_primary
+               order by d.updated_at desc limit 1) as primary_host
+        from target t
+        left join site_publications p
+          on p.id = t.published_publication_id and p.status = 'succeeded'
+    `),
+  );
+  const r = rows.rows[0];
+  if (!r) return null;
+  return {
+    siteId: r.id,
+    orgId: r.org_id,
+    subdomain: r.subdomain,
+    canonicalHost: r.primary_host ?? `${r.subdomain}.${deps.sitesBaseDomain}`,
+    publication:
+      r.pub_id && r.manifest
+        ? { id: r.pub_id, number: r.pub_number ?? 0, manifest: r.manifest }
+        : null,
+  };
+}
+
+/** ホスト名からサイトを引く（短時間覚える。DB 障害時は最後の結果を使う） */
+export async function resolveSite(host: string, deps: ServeDeps): Promise<SiteEntry | null> {
+  const s = state();
+  const cached = s.hosts.get(host);
+  const now = deps.now();
+  if (cached && now - cached.at < deps.cacheMs) return cached.entry;
+  try {
+    const entry = await lookupHost(deps, host);
+    s.hosts.delete(host);
+    s.hosts.set(host, { entry, at: now });
+    if (s.hosts.size > MAX_HOSTS) s.hosts.delete(s.hosts.keys().next().value!);
+    return entry;
+  } catch (err) {
+    if (cached) {
+      log.warn('serve.stale_host', { host, error: String(err) });
+      return cached.entry;
+    }
+    throw err;
+  }
+}
+
+async function readFile(deps: ServeDeps, file: PublicationFile): Promise<Buffer | null> {
+  const s = state();
+  const hit = s.bodies.get(file.key);
+  if (hit) {
+    s.bodies.delete(file.key);
+    s.bodies.set(file.key, hit);
+    return hit;
+  }
+  const obj = await deps.storage.get(file.key);
+  if (!obj) return null;
+  if (obj.body.length <= MAX_CACHED_OBJECT) {
+    s.bodies.set(file.key, obj.body);
+    s.bodyBytes += obj.body.length;
+    while (s.bodyBytes > MAX_BODY_BYTES && s.bodies.size > 0) {
+      const [k, v] = s.bodies.entries().next().value!;
+      s.bodies.delete(k);
+      s.bodyBytes -= v.length;
+    }
+  }
+  return obj.body;
+}
+
+const HTML_CSP = [
+  "default-src 'self'",
+  // three.js のデコーダー（WebAssembly）と、それを動かす Worker（blob:）
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  // テーマの色は style 属性の CSS 変数で渡す
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' data: blob:",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
+
+const ASSET_CSP = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+
+function securityHeaders(https: boolean): Record<string, string> {
+  return {
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    ...(https ? { 'strict-transport-security': 'max-age=31536000' } : {}),
+  };
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** 運営側の簡単な案内ページ（サイトが見つからない・未公開・一時障害） */
+function notice(status: number, title: string, body: string, extra: Record<string, string> = {}) {
+  const html =
+    `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>` +
+    `<style>body{font-family:system-ui,sans-serif;margin:0;padding:15vh 24px;color:#1c1f23;background:#f7f7f5;text-align:center;line-height:1.8}h1{font-size:1.4rem}</style>` +
+    `</head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p></body></html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'x-content-type-options': 'nosniff',
+      ...extra,
+    },
+  });
+}
+
+function requestScheme(req: Request, deps: ServeDeps): 'http' | 'https' {
+  if (deps.httpsOnly) return 'https';
+  const fwd = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  if (fwd === 'https' || fwd === 'http') return fwd;
+  return new URL(req.url).protocol === 'https:' ? 'https' : 'http';
+}
+
+function portOf(rawHost: string): string {
+  const m = /:(\d+)$/.exec(rawHost.trim());
+  return m ? `:${m[1]}` : '';
+}
+
+const shortHash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 10);
+
+function withBody(req: Request, body: Buffer | string | null, init: ResponseInit): Response {
+  if (req.method === 'HEAD' || body === null) return new Response(null, init);
+  return new Response(typeof body === 'string' ? body : new Uint8Array(body), init);
+}
+
+/**
+ * 公開サイトへのリクエストに応答する。
+ * @param rawHost 元の Host ヘッダー（ポートを含む）
+ * @param pathname 公開サイト上のパス（/ から始まる）
+ */
+export async function serveSite(
+  req: Request,
+  rawHost: string,
+  pathname: string,
+  deps: ServeDeps = defaultServeDeps(),
+): Promise<Response> {
+  const host = normalizeHost(rawHost);
+  if (!host) return notice(400, 'ホスト名が不正です', 'アドレスをご確認ください。');
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
+  }
+
+  let entry: SiteEntry | null;
+  try {
+    entry = await resolveSite(host, deps);
+  } catch (err) {
+    log.error('serve.lookup_failed', { host, error: String(err) });
+    return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。', {
+      'retry-after': '30',
+    });
+  }
+  if (!entry) {
+    return notice(404, 'サイトが見つかりません', 'アドレスが正しいかご確認ください。');
+  }
+
+  const scheme = requestScheme(req, deps);
+  const https = scheme === 'https';
+
+  // 稼働確認（独自ドメインの HTTPS 確認に使う。どのサイトに届いたかを返す）
+  if (pathname === '/_m/health') {
+    return Response.json(
+      { status: 'ok', host, site: entry.siteId, publication: entry.publication?.number ?? null },
+      { headers: { 'cache-control': 'no-store', ...securityHeaders(https) } },
+    );
+  }
+
+  const pub = entry.publication;
+  if (!pub) {
+    return notice(404, 'このサイトはまだ公開されていません', '公開までしばらくお待ちください。');
+  }
+  const manifest = pub.manifest;
+
+  // 素材・実行ファイル（内容のハッシュを含むURL。どのホスト名でも同じ内容）
+  if (pathname.startsWith('/_m/')) {
+    const file = manifest.files[pathname.slice('/_m/'.length)];
+    if (!file) return new Response('Not Found', { status: 404, headers: securityHeaders(https) });
+    const etag = `"${file.etag}"`;
+    const headers: Record<string, string> = {
+      'content-type': file.contentType,
+      'cache-control': 'public, max-age=31536000, immutable',
+      etag,
+      ...securityHeaders(https),
+      ...(pathname.startsWith('/_m/a/') ? { 'content-security-policy': ASSET_CSP } : {}),
+    };
+    if (req.headers.get('if-none-match') === etag)
+      return new Response(null, { status: 304, headers });
+    const body = await readFile(deps, file);
+    if (!body) {
+      log.error('serve.file_missing', { key: file.key, publication: pub.id });
+      return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。');
+    }
+    headers['content-length'] = String(body.length);
+    return withBody(req, body, { status: 200, headers });
+  }
+
+  const port = portOf(rawHost);
+  const search = new URL(req.url).search;
+  // 正規のホスト名へ転送する（サブドメインや主でない独自ドメインから主ドメインへ）
+  if (host !== entry.canonicalHost) {
+    return new Response(null, {
+      status: 308,
+      headers: {
+        location: `${scheme}://${entry.canonicalHost}${port}${pathname}${search}`,
+        'cache-control': 'public, max-age=60',
+        ...securityHeaders(https),
+      },
+    });
+  }
+
+  let slug: string;
+  try {
+    slug = decodeURIComponent(pathname).replace(/^\/+|\/+$/g, '');
+  } catch {
+    slug = '\u0000';
+  }
+  const page = manifest.pages[slug];
+  const origin = `${scheme}://${host}${port}`;
+  const file = page ?? manifest.notFound;
+  const etag = `"${file.etag.slice(0, 24)}-${shortHash(origin)}"`;
+  const headers: Record<string, string> = {
+    'content-type': 'text/html; charset=utf-8',
+    // 公開・復元をすぐ反映するため、毎回 ETag で確認してもらう（変わっていなければ 304）
+    'cache-control': 'public, max-age=0, must-revalidate',
+    etag,
+    'content-security-policy': HTML_CSP,
+    'x-mirai-publication': String(pub.number),
+    ...securityHeaders(https),
+  };
+  const status = page ? 200 : 404;
+  if (page && req.headers.get('if-none-match') === etag) {
+    return new Response(null, { status: 304, headers });
+  }
+  const body = await readFile(deps, file);
+  if (!body) {
+    log.error('serve.file_missing', { key: file.key, publication: pub.id });
+    return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。');
+  }
+  let html = body.toString('utf8');
+  if (page) {
+    const url = `${origin}${slug ? `/${slug}` : '/'}`;
+    html = html.replace(
+      HEAD_MARK,
+      `${HEAD_MARK}<link rel="canonical" href="${escapeHtml(url)}"><meta property="og:url" content="${escapeHtml(url)}">`,
+    );
+  }
+  headers['content-length'] = String(Buffer.byteLength(html));
+  return withBody(req, html, { status, headers });
+}

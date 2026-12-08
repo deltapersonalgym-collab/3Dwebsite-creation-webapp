@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   applyOps,
   createStarterDocument,
@@ -33,6 +34,14 @@ export const CreateSiteInput = z.object({
 const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
+/**
+ * 公開用サブドメインの初期値。サイトID（組織内で一意）に内部IDの先頭6文字を付けて全体で一意にする。
+ * 0005 のマイグレーションで既存サイトに付けた値と同じ規則。公開設定で変更できる。
+ */
+export function defaultSubdomain(slug: string, id: string) {
+  return `${slug}-${id.replace(/-/g, '').slice(0, 6)}`;
+}
+
 function randomSlug() {
   return `site-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -60,9 +69,17 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
   const input = CreateSiteInput.parse(raw);
   return inOrg(ctx, async (tx) => {
     const slug = input.slug ?? randomSlug();
+    const id = randomUUID();
     const [site] = await tx
       .insert(sites)
-      .values({ orgId: ctx.orgId, name: input.name, slug, createdBy: ctx.userId })
+      .values({
+        id,
+        orgId: ctx.orgId,
+        name: input.name,
+        slug,
+        subdomain: defaultSubdomain(slug, id),
+        createdBy: ctx.userId,
+      })
       .onConflictDoNothing({ target: [sites.orgId, sites.slug] })
       .returning();
     if (!site) throw conflict('slug_taken', 'このサイトIDは組織内で使用されています');

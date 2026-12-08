@@ -22,6 +22,15 @@ primary_region = "nrt"
   # 推論（D-05 の決定後に設定）。AI_BASE_URL・AI_MODEL・AI_MODEL_REVISION・単価は環境変数、
   # AI_API_KEY は `fly secrets set` で設定する。未設定のままでは web が起動しない。
   AI_DRIVER = "openai_compatible"
+  # 公開（M05）。公開用ドメインは D-01 で決める。未設定（sites.localhost）のままでは web が起動しない。
+  # SITES_BASE_DOMAIN = "<管理画面と別の登録ドメイン。例: mirai-sites.example>"
+  # 独自ドメインの証明書は Fly.io の証明書API で発行する。FLY_API_TOKEN は `fly secrets set` で設定する
+  CERT_DRIVER = "fly"
+  FLY_APP_NAME = "mirai-cms-staging"
+  PUBLIC_HOST_CACHE_MS = "2000"
+  # ドメインそのもの（www なし）向けの案内。`fly ips list` の値を設定する
+  # DOMAIN_A_RECORDS = "<IPv4>"
+  # DOMAIN_AAAA_RECORDS = "<IPv6>"
 
 [processes]
   web = "node apps/web/server.js"

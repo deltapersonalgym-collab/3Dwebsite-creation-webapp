@@ -1,4 +1,5 @@
 import { ConfigError, getConfig } from './server/config';
+import { listenHostProblem } from './server/publish/hosts';
 
 /**
  * 設定（必須サービス・本番での模擬アダプター禁止）を検査し、不備があれば起動を止める。
@@ -7,6 +8,8 @@ import { ConfigError, getConfig } from './server/config';
 if (process.env.NEXT_PHASE !== 'phase-production-build') {
   try {
     const config = getConfig();
+    const listen = listenHostProblem(process.env.HOSTNAME);
+    if (listen) throw new ConfigError([listen]);
     console.warn(
       JSON.stringify({
         level: 'info',

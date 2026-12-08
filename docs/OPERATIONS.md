@@ -27,6 +27,8 @@
 | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ |
 | `MAIL_DRIVER=smtp`, `SMTP_URL`, `MAIL_FROM` | 招待・パスワード再設定・メール確認の送信（`log` は送信しない模擬で、ステージング・本番では起動を拒否）。送信事業者は D-03 |
 | `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY` | 顧客サイト生成の推論（`simulated` は模擬で、ステージング・本番では起動を拒否）。モデル・配信方法は D-05。鍵は秘密管理に置く |
+| `SITES_BASE_DOMAIN` | 公開サイトのサブドメインの親（管理画面と別の登録ドメイン。localhost は起動を拒否）。D-01 |
+| `CERT_DRIVER=fly`（`FLY_APP_NAME`・`FLY_API_TOKEN`）または `on_demand`（`TLS_ASK_TOKEN`） | 独自ドメインの証明書（`simulated` は模擬で、ステージング・本番では起動を拒否）。「8. 公開・ドメイン・証明書」 |
 | `CLIENT_IP_HEADER` | 回数制限に使う利用者IPのヘッダー。Fly.io は `fly-client-ip`（`infra/fly/fly.staging.toml` で設定済み）。既定の `x-forwarded-for` は右端の値を使う |
 
 起動時の検査（`src/instrumentation.ts`）に不合格なら、web は終了コード1で停止し、問題点をログに列挙する。
@@ -136,3 +138,51 @@ DATABASE_URL=<新DB> node apps/web/dist/migrate.mjs
    where status = 'succeeded' and not simulated and created_at > now() - interval '7 days';
   ```
 
+
+## 8. 公開・ドメイン・証明書（M05）
+
+### 構成
+
+- 管理画面のホスト名（`APP_BASE_URL`・`APP_EXTRA_HOSTS`・IPアドレス直指定）以外へのリクエストは、`src/proxy.ts` が公開サイトの配信（内部パス `/site-host/<ホスト名>/…`）へ振り分ける。公開サイトのホスト名からは管理画面・API に届かず、管理画面のホスト名から内部パスは開けない（404）。
+- ホスト名は `<サブドメイン>.<SITES_BASE_DOMAIN>`（全サイトに既定で付く）と、所有確認・証明書発行を終えた独自ドメイン。`SITES_BASE_DOMAIN` は管理画面と別の登録ドメインにする（顧客のページと管理画面の Cookie を分けるため）。
+- **Web の待ち受けは `HOSTNAME=0.0.0.0`**（Dockerfile の既定）。`127.0.0.1`・`::1` では Next が書き換えを外部への中継と見なし公開サイトを配信できないため、起動時に拒否する。
+- 公開：画面・API（`POST …/sites/{siteId}/publications`、本文 `{requestId, revisionId}`）が公開前の確認（素材の欠落・種類・権利、未接続のフォーム）を行い、公開版（`site_publications`）を作ってジョブ `site.publish` を積む。ワーカーがページごとの静的HTML・404ページを描画し、素材（版を固定）と実行ファイル（3D演出・スタイル・デコーダー）をストレージへ写す。全ファイルの書き込みが終わってから、サイト行をロックしたトランザクションで配信中の公開版（`sites.published_publication_id`）を切り替える。途中で失敗・中止・停止しても配信中の公開版は変わらない。
+- 同じ `requestId` の再送は同じ公開版を返す（連打・通信の再試行で重複しない）。処理中の公開がある間の別の公開は 409（`publish_busy`）、下書きが変わっていれば 409（`revision_conflict`）、確認で問題があれば 422（`publish_check_failed`）。
+- ストレージのキー：ページ `published/<siteId>/<publicationId>/pages/<slug|index>.html`・`404.html`、素材 `public/<orgId>/<sha256>.<拡張子>`、実行ファイル `runtime/<ファイル名-ハッシュ>`。公開版の一覧（manifest）に載ったファイルだけを `/_m/a/…`・`/_m/r/…` で配信する。
+- 配信：ホスト名→公開版の対応を `PUBLIC_HOST_CACHE_MS`（既定2秒）覚え、DB に届かないときは古い対応で配信を続ける。HTML の正規URL（canonical・og:url）は配信時に主ドメイン（なければサブドメイン）で入れ、それ以外のホスト名は 308 で正規のホスト名へ転送する。応答ヘッダー `x-mirai-publication` に公開版の番号が出る。`GET https://<ホスト名>/_m/health` はどのサイト・公開版に届いたかを返す。
+
+### 独自ドメイン
+
+1. 利用者が公開画面で追加すると、DNS の設定案内（所有確認の TXT `_mirai-verify.<ホスト名>`、向き先の CNAME、ドメインそのものなら A/AAAA）が出る。CNAME の既定はサイトのサブドメイン（`*.SITES_BASE_DOMAIN` は配備先を向いているため）。`DOMAIN_CNAME_TARGET`・`DOMAIN_A_RECORDS`・`DOMAIN_AAAA_RECORDS` で上書きできる。
+2. 「所有を確認」で TXT を問い合わせる（`DNS_SERVERS`、未設定ならOSの設定）。確認できたら同じホスト名を登録していた他組織の行は外れる（`released_reason = 'verified_elsewhere'`）。
+3. 証明書ジョブ `domain.certificate` が発行を依頼し、5秒〜30分の間隔で最大100回確認する。発行後に HTTPS で `/_m/health` へ届くことを確かめてから「配信中（HTTPS）」にする。最初の配信ドメインは主ドメインになる。
+4. 付け替え（同じ組織の別サイト）は確認・証明書を引き継ぐ。外すとすぐに配信しなくなり、証明書の削除は後から試みる。
+
+| `CERT_DRIVER` | 用途 | 必要な設定 |
+|---|---|---|
+| `simulated` | 開発・試験。証明書を発行しない（画面に「模擬の証明書」）。ステージング・本番では起動を拒否 | なし |
+| `fly` | Fly.io の証明書API（`fly certs` と同じ）で発行・確認・削除 | `FLY_APP_NAME`（環境変数）、`FLY_API_TOKEN`（`fly secrets set`。アプリの証明書を操作できる権限） |
+| `on_demand` | 前段の TLS 終端（Caddy の on-demand TLS 等）が `GET /api/internal/tls/ask?domain=<ホスト名>`（ヘッダー `x-tls-ask-token`）に問い合わせ、200 のホスト名だけ発行する | `TLS_ASK_TOKEN`（24文字以上を秘密管理） |
+
+サブドメイン用のワイルドカード証明書（`*.<SITES_BASE_DOMAIN>`）は配備時に1回だけ用意する（Fly.io: `fly certs add "*.<SITES_BASE_DOMAIN>"` と案内された `_acme-challenge` の CNAME）。公開用ドメインの決定・DNS の設定は D-01。
+
+### 前の公開版に戻す（復元）
+
+- 画面：公開画面の「公開履歴」→「この版に戻す」、または「1つ前の公開版に戻す」。戻した操作も公開版（種類 `restore`）として履歴に残り、すぐに配信が切り替わる（作り直さない）。ファイルが欠けていれば 409 で断り、配信は変わらない。
+- 公開の失敗時：配信中の公開版はそのまま。画面の失敗理由（`error.code`）を確認し、`publish_check_failed` は下書きを直して公開し直す。`runtime_missing` は配備物に `dist/site-runtime` が含まれているか（`SITE_RUNTIME_DIR`）を確認する。`publish_build_failed`・`publish_timeout` はストレージの状態を確認してから公開し直す。ワーカーが停止して放置された公開は、次の公開・一覧の取得時に `publish_job_lost` で失敗として片付く。
+- 調査:
+  ```sql
+  -- サイトの配信中の公開版と直近の公開
+  select s.subdomain, p.number, p.kind, p.status, p.error->>'code' as code, p.revision_number, p.finished_at
+    from sites s join site_publications p on p.site_id = s.id
+   where s.id = '<サイトID>' order by p.number desc limit 20;
+  select subdomain, published_publication_id, published_at from sites where id = '<サイトID>';
+  -- 確認・証明書の発行で止まっている独自ドメイン
+  select hostname, status, cert_status, last_error->>'code' as code, last_checked_at from site_domains
+   where status in ('pending', 'verified') order by updated_at desc limit 50;
+  ```
+
+### 限定共有（公開前の確認）
+
+- 公開画面で作る共有リンク（`/share/<token>`）は、許可したメールアドレスに送る6桁の確認コード（10分有効・5回まで・1時間に5通まで）で開く。閲覧の許可は HMAC 署名の Cookie（共有の期限か発行から7日の早いほうまで）。組織のメンバーはコードなしで見られる。
+- 既定は作成時の下書きの版に固定し、後の編集は見せない。取り消し・期限切れのリンクは 404。検索エンジンに載らないよう `noindex` と `no-referrer` を付ける。

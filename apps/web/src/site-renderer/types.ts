@@ -13,4 +13,9 @@ export interface RenderContext {
   mode: 'preview' | 'published';
   /** フォームの送信先（公開版のみ。M06 で実装） */
   formAction?: (sectionId: string) => string | undefined;
+  /**
+   * 公開ビルド（静的HTML）用。3D演出の枠に目印と初期値を埋め込み、公開版の小さな実行ファイルが
+   * その部分だけを動かす（ページ全体は JavaScript なしで読める）。
+   */
+  islands?: boolean;
 }

@@ -1,0 +1,12 @@
+/* 公開版（静的HTML）だけで使う土台。管理画面の globals.css の代わりに、ページ全体の余白などを整える。 */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+}
+img {
+  max-width: 100%;
+  height: auto;
+}

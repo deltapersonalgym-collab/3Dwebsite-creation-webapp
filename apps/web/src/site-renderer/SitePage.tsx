@@ -227,6 +227,8 @@ function SectionBody({ section, ctx }: { section: Section; ctx: RenderContext })
     case 'contact_form': {
       const p = section.props;
       const action = ctx.mode === 'published' ? ctx.formAction?.(section.id) : undefined;
+      // 公開版で送信先が未接続（M06 で接続）のときは、送れないことを明示して送信させない
+      const unavailable = ctx.mode === 'published' && !action;
       return (
         <div className="site-form-wrap">
           <h2>{p.heading}</h2>
@@ -283,12 +285,18 @@ function SectionBody({ section, ctx }: { section: Section; ctx: RenderContext })
               );
             })}
             <button
-              type={ctx.mode === 'published' ? 'submit' : 'button'}
+              type={ctx.mode === 'published' && action ? 'submit' : 'button'}
               className="site-btn site-btn--primary"
+              disabled={unavailable}
             >
               {p.submitLabel}
             </button>
             {ctx.mode === 'preview' && <p className="site-note">プレビューでは送信されません</p>}
+            {unavailable && (
+              <p className="site-note">
+                現在、このフォームからは送信できません。お手数ですが、ほかの方法でお問い合わせください。
+              </p>
+            )}
           </form>
         </div>
       );
@@ -343,6 +351,34 @@ function sceneProps(scene: Scene, ctx: RenderContext) {
   };
 }
 
+/** JSON を <script> 内に安全に埋め込む（</script> などで抜け出せないようにする） */
+export function scriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+/** 3D演出の枠。公開ビルドでは目印（display: contents）と初期値を付け、実行ファイルが同じ部品で引き継ぐ */
+function SceneSlot({ scene, ctx }: { scene: Scene; ctx: RenderContext }) {
+  const props = sceneProps(scene, ctx);
+  if (!ctx.islands) return <SceneBlock {...props} />;
+  return (
+    <>
+      <div className="site-island" data-mirai-island="scene">
+        <SceneBlock {...props} />
+      </div>
+      <script
+        type="application/json"
+        data-mirai-island-props=""
+        dangerouslySetInnerHTML={{ __html: scriptJson(props) }}
+      />
+    </>
+  );
+}
+
 /** サイトの1ページを描画する。重要な文・リンク・フォームはすべて HTML として出力する。 */
 export function SitePage({ ctx }: SitePageProps) {
   const { doc, page } = ctx;
@@ -388,7 +424,7 @@ export function SitePage({ ctx }: SitePageProps) {
         )}
       </header>
       <main id="site-main" className="site-main">
-        {scene && !split && <SceneBlock {...sceneProps(scene, ctx)} />}
+        {scene && !split && <SceneSlot scene={scene} ctx={ctx} />}
         <div className="site-sections">
           {page.sections.map((section, i) => {
             const attrs = layoutAttrs(section);
@@ -403,7 +439,7 @@ export function SitePage({ ctx }: SitePageProps) {
               return (
                 <div key="split" className="site-split" style={attrs.style}>
                   {body}
-                  <SceneBlock {...sceneProps(scene, ctx)} />
+                  <SceneSlot scene={scene} ctx={ctx} />
                 </div>
               );
             return body;

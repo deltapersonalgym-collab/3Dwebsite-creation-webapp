@@ -82,7 +82,9 @@ describe('組織間分離', () => {
     expect(visible.map((r) => r.id)).toEqual([b.siteId]);
     await expect(
       withOrg(db, b.ctx.orgId, (tx) =>
-        tx.insert(sites).values({ orgId: a.ctx.orgId, name: '侵入', slug: 'intrude' }),
+        tx
+          .insert(sites)
+          .values({ orgId: a.ctx.orgId, name: '侵入', slug: 'intrude', subdomain: 'intrude-0' }),
       ),
     ).rejects.toThrow();
     const updated = await withOrg(db, b.ctx.orgId, (tx) =>

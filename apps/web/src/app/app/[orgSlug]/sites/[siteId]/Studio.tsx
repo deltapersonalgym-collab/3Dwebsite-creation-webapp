@@ -345,6 +345,12 @@ export function Studio(props: {
         >
           事業情報
         </Link>
+        <Link
+          className="adm-btn adm-btn--small"
+          href={`/app/${props.orgSlug}/sites/${props.siteId}/publish`}
+        >
+          公開
+        </Link>
         <Link className="adm-btn adm-btn--small" href={`/app/${props.orgSlug}/assets`}>
           素材
         </Link>

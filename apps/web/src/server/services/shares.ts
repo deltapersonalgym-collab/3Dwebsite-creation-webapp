@@ -1,0 +1,443 @@
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { can } from '../authz';
+import { getConfig } from '../config';
+import type { Database } from '../db/client';
+import {
+  assets,
+  assetVersions,
+  memberships,
+  previewShareCodes,
+  previewShares,
+  siteRevisions,
+  sites,
+  type PreviewShare,
+} from '../db/schema';
+import { withSystem } from '../db/tenant';
+import { badRequest, notFound } from '../errors';
+import { queueEmail } from '../mail';
+import { getStorage } from '../storage';
+import { recordAudit } from './audit';
+import { inOrg, requirePermission, type OrgContext } from './context';
+
+/**
+ * 下書きの限定共有（限定プレビュー）。
+ * リンク（推測できない識別子）に加え、許可したメールアドレスで確認コードを受け取った人、
+ * または組織のメンバーだけが閲覧できる。取り消し・期限切れ・許可の削除は次の表示から効く。
+ */
+
+const isUuid = (v: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+const Email = z.string().trim().toLowerCase().pipe(z.email('メールアドレスの形式が不正です'));
+
+export const ShareInput = z.object({
+  label: z.string().trim().min(1, '共有の名前を入力してください').max(100),
+  emails: z.array(Email).min(1, '閲覧を許可するメールアドレスを入力してください').max(20),
+  expiresInDays: z.number().int().min(1).max(90).default(14),
+  /** true: 今の下書きの版に固定。false: 最新の下書きを見せる（共有後の編集も見える） */
+  pinRevision: z.boolean().default(true),
+});
+
+export const CODE_TTL_MS = 10 * 60 * 1000;
+const MAX_CODE_ATTEMPTS = 5;
+const MAX_CODES_PER_HOUR = 5;
+const GRANT_DAYS = 7;
+
+export interface ShareView {
+  id: string;
+  label: string;
+  emails: string[];
+  revisionId: string | null;
+  revisionNumber: number | null;
+  url: string;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  lastViewedAt: Date | null;
+  active: boolean;
+  createdAt: Date;
+}
+
+function shareUrl(token: string) {
+  return `${getConfig().APP_BASE_URL.replace(/\/$/, '')}/share/${token}`;
+}
+
+function toView(s: PreviewShare, revisionNumber: number | null): ShareView {
+  return {
+    id: s.id,
+    label: s.label,
+    emails: s.allowedEmails,
+    revisionId: s.revisionId,
+    revisionNumber,
+    url: shareUrl(s.token),
+    expiresAt: s.expiresAt,
+    revokedAt: s.revokedAt,
+    lastViewedAt: s.lastViewedAt,
+    active: !s.revokedAt && s.expiresAt > new Date(),
+    createdAt: s.createdAt,
+  };
+}
+
+export async function createShare(ctx: OrgContext, siteId: string, raw: unknown) {
+  requirePermission(ctx, 'site.edit');
+  const input = ShareInput.parse(raw);
+  if (!isUuid(siteId)) throw notFound('サイト');
+  return inOrg(ctx, async (tx) => {
+    const [site] = await tx
+      .select()
+      .from(sites)
+      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)));
+    if (!site) throw notFound('サイト');
+    const emails = [...new Set(input.emails)];
+    const [share] = await tx
+      .insert(previewShares)
+      .values({
+        orgId: ctx.orgId,
+        siteId,
+        revisionId: input.pinRevision ? site.draftRevisionId : null,
+        label: input.label,
+        allowedEmails: emails,
+        token: randomBytes(24).toString('base64url'),
+        expiresAt: new Date(Date.now() + input.expiresInDays * 86_400_000),
+        createdBy: ctx.userId,
+      })
+      .returning();
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'share.create',
+      targetType: 'site',
+      targetId: siteId,
+      data: {
+        shareId: share!.id,
+        emails: emails.length,
+        revisionNumber: input.pinRevision ? site.draftRevisionNumber : null,
+        expiresAt: share!.expiresAt.toISOString(),
+      },
+    });
+    return toView(share!, input.pinRevision ? site.draftRevisionNumber : null);
+  });
+}
+
+export async function listShares(ctx: OrgContext, siteId: string): Promise<ShareView[]> {
+  requirePermission(ctx, 'site.view');
+  if (!isUuid(siteId)) throw notFound('サイト');
+  return inOrg(ctx, async (tx) => {
+    const rows = await tx
+      .select({ share: previewShares, number: siteRevisions.number })
+      .from(previewShares)
+      .leftJoin(siteRevisions, eq(siteRevisions.id, previewShares.revisionId))
+      .where(and(eq(previewShares.siteId, siteId), eq(previewShares.orgId, ctx.orgId)))
+      .orderBy(desc(previewShares.createdAt))
+      .limit(50);
+    return rows.map((r) => toView(r.share, r.number));
+  });
+}
+
+export async function revokeShare(ctx: OrgContext, siteId: string, shareId: string) {
+  requirePermission(ctx, 'site.edit');
+  if (!isUuid(shareId)) throw notFound('共有');
+  return inOrg(ctx, async (tx) => {
+    const [share] = await tx
+      .update(previewShares)
+      .set({ revokedAt: new Date(), updatedAt: new Date() })
+      .where(
+        and(
+          eq(previewShares.id, shareId),
+          eq(previewShares.siteId, siteId),
+          isNull(previewShares.revokedAt),
+        ),
+      )
+      .returning();
+    if (!share) throw notFound('共有');
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'share.revoke',
+      targetType: 'site',
+      targetId: siteId,
+      data: { shareId },
+    });
+    return toView(share, null);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 閲覧する側（ログイン不要）
+// ---------------------------------------------------------------------------
+
+/** 有効な共有（取り消し・期限切れ・サイトの保管済みは無効） */
+export async function findShare(db: Database, token: string): Promise<PreviewShare | null> {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  const [row] = await withSystem(db, (tx) =>
+    tx
+      .select({ share: previewShares })
+      .from(previewShares)
+      .innerJoin(sites, eq(sites.id, previewShares.siteId))
+      .where(
+        and(
+          eq(previewShares.token, token),
+          isNull(previewShares.revokedAt),
+          gt(previewShares.expiresAt, new Date()),
+          isNull(sites.archivedAt),
+        ),
+      ),
+  );
+  return row?.share ?? null;
+}
+
+const codeHash = (shareId: string, email: string, code: string) =>
+  createHash('sha256').update(`${shareId}:${email}:${code}`).digest('hex');
+
+/**
+ * 確認コードを送る。許可されていないメールアドレスには送らないが、応答は同じにする
+ * （誰が許可されているかを推測させない）。
+ */
+export async function requestShareCode(db: Database, token: string, raw: unknown) {
+  const { email } = z.object({ email: Email }).parse(raw);
+  const share = await findShare(db, token);
+  if (!share) throw notFound('共有');
+  if (!share.allowedEmails.includes(email)) return { sent: true };
+  await withSystem(db, async (tx) => {
+    const [recent] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(previewShareCodes)
+      .where(
+        and(
+          eq(previewShareCodes.shareId, share.id),
+          eq(previewShareCodes.email, email),
+          gt(previewShareCodes.createdAt, new Date(Date.now() - 3600_000)),
+        ),
+      );
+    if ((recent?.n ?? 0) >= MAX_CODES_PER_HOUR) return;
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    await tx.insert(previewShareCodes).values({
+      shareId: share.id,
+      orgId: share.orgId,
+      email,
+      codeHash: codeHash(share.id, email, code),
+      expiresAt: new Date(Date.now() + CODE_TTL_MS),
+    });
+    await queueEmail(tx, {
+      to: email,
+      kind: 'share_code',
+      subject: `確認コード：${share.label}`,
+      text: [
+        `「${share.label}」の限定公開プレビューを開くための確認コードです。`,
+        '',
+        `確認コード：${code}`,
+        '',
+        '有効期限は10分です。心当たりがない場合は、このメールを破棄してください。',
+      ].join('\n'),
+    });
+  });
+  return { sent: true };
+}
+
+function sign(payload: string) {
+  return createHmac('sha256', `share-view:${getConfig().SESSION_SECRET}`)
+    .update(payload)
+    .digest('base64url');
+}
+
+export function shareCookieName(shareId: string) {
+  return `mirai_share_${shareId.replace(/-/g, '').slice(0, 12)}`;
+}
+
+/** 確認コードを照合し、閲覧の許可（署名付きの値）を返す。間違いが続けばコードを無効にする */
+export async function verifyShareCode(
+  db: Database,
+  token: string,
+  raw: unknown,
+): Promise<{ cookie: { name: string; value: string; expires: Date } }> {
+  const { email, code } = z
+    .object({
+      email: Email,
+      code: z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/, '6桁の数字を入力してください'),
+    })
+    .parse(raw);
+  const share = await findShare(db, token);
+  if (!share) throw notFound('共有');
+  const ok = await withSystem(db, async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(previewShareCodes)
+      .where(
+        and(
+          eq(previewShareCodes.shareId, share.id),
+          eq(previewShareCodes.email, email),
+          isNull(previewShareCodes.consumedAt),
+          gt(previewShareCodes.expiresAt, new Date()),
+        ),
+      )
+      .orderBy(desc(previewShareCodes.createdAt))
+      .limit(1)
+      .for('update');
+    if (!row || row.attempts >= MAX_CODE_ATTEMPTS) return false;
+    const a = Buffer.from(row.codeHash, 'hex');
+    const b = Buffer.from(codeHash(share.id, email, code), 'hex');
+    const match = a.length === b.length && timingSafeEqual(a, b);
+    await tx
+      .update(previewShareCodes)
+      .set(match ? { consumedAt: new Date() } : { attempts: row.attempts + 1 })
+      .where(eq(previewShareCodes.id, row.id));
+    return match && share.allowedEmails.includes(email);
+  });
+  if (!ok) throw badRequest('確認コードが正しくないか、有効期限が切れています');
+  const expires = new Date(
+    Math.min(share.expiresAt.getTime(), Date.now() + GRANT_DAYS * 86_400_000),
+  );
+  const payload = `${share.id}.${Buffer.from(email).toString('base64url')}.${expires.getTime()}`;
+  await withSystem(db, (tx) =>
+    recordAudit(tx, {
+      orgId: share.orgId,
+      actorUserId: null,
+      action: 'share.grant',
+      targetType: 'site',
+      targetId: share.siteId,
+      data: { shareId: share.id },
+    }),
+  );
+  return {
+    cookie: { name: shareCookieName(share.id), value: `${payload}.${sign(payload)}`, expires },
+  };
+}
+
+export type ShareViewer = { kind: 'email'; email: string } | { kind: 'member'; userId: string };
+
+/** 閲覧者を判定する（署名付きの許可、または組織のメンバー）。許可がなければ null */
+export async function shareViewer(
+  db: Database,
+  share: PreviewShare,
+  cookieValue: string | undefined,
+  userId: string | null,
+): Promise<ShareViewer | null> {
+  if (cookieValue) {
+    const parts = cookieValue.split('.');
+    if (parts.length === 4) {
+      const [id, emailB64, exp, sig] = parts as [string, string, string, string];
+      const payload = `${id}.${emailB64}.${exp}`;
+      const expected = Buffer.from(sign(payload));
+      const given = Buffer.from(sig);
+      const email = Buffer.from(emailB64, 'base64url').toString();
+      if (
+        id === share.id &&
+        given.length === expected.length &&
+        timingSafeEqual(given, expected) &&
+        Number(exp) > Date.now() &&
+        share.allowedEmails.includes(email)
+      ) {
+        return { kind: 'email', email };
+      }
+    }
+  }
+  if (userId) {
+    const [m] = await withSystem(db, (tx) =>
+      tx
+        .select({ role: memberships.role })
+        .from(memberships)
+        .where(and(eq(memberships.orgId, share.orgId), eq(memberships.userId, userId))),
+    );
+    if (m && can(m.role, 'site.view')) return { kind: 'member', userId };
+  }
+  return null;
+}
+
+export interface SharedDocument {
+  document: SiteDocument;
+  revisionNumber: number;
+  illustrative: Set<string>;
+  siteName: string;
+}
+
+/** 共有された版（固定していなければ最新の下書き）を読む */
+export async function loadSharedDocument(
+  db: Database,
+  share: PreviewShare,
+): Promise<SharedDocument> {
+  return withSystem(db, async (tx) => {
+    const [site] = await tx.select().from(sites).where(eq(sites.id, share.siteId));
+    const revisionId = share.revisionId ?? site?.draftRevisionId;
+    if (!site || !revisionId) throw notFound('版');
+    const [rev] = await tx
+      .select()
+      .from(siteRevisions)
+      .where(
+        and(
+          eq(siteRevisions.id, revisionId),
+          eq(siteRevisions.siteId, share.siteId),
+          eq(siteRevisions.orgId, share.orgId),
+        ),
+      );
+    if (!rev) throw notFound('版');
+    const document = migrateDocument(rev.document).document;
+    const ids = [...new Set(collectAssetRefs(document).map((u) => u.assetId))].filter(isUuid);
+    const generic =
+      ids.length > 0
+        ? await tx
+            .select({ id: assets.id })
+            .from(assets)
+            .where(
+              and(
+                eq(assets.orgId, share.orgId),
+                inArray(assets.id, ids),
+                eq(assets.rights, 'generic'),
+              ),
+            )
+        : [];
+    // 最終閲覧（1分に1回まで更新）
+    await tx
+      .update(previewShares)
+      .set({ lastViewedAt: new Date() })
+      .where(
+        and(
+          eq(previewShares.id, share.id),
+          sql`(${previewShares.lastViewedAt} is null or ${previewShares.lastViewedAt} < now() - interval '1 minute')`,
+        ),
+      );
+    return {
+      document,
+      revisionNumber: rev.number,
+      illustrative: new Set(generic.map((g) => g.id)),
+      siteName: site.name,
+    };
+  });
+}
+
+/** 共有された版が参照している素材だけを返す */
+export async function readSharedAsset(
+  db: Database,
+  share: PreviewShare,
+  assetId: string,
+  version: number | undefined,
+) {
+  if (!isUuid(assetId)) throw notFound('素材');
+  const { document } = await loadSharedDocument(db, share);
+  const uses = collectAssetRefs(document).filter((u) => u.assetId === assetId);
+  if (uses.length === 0) throw notFound('素材');
+  const v = await withSystem(db, async (tx) => {
+    const [a] = await tx
+      .select()
+      .from(assets)
+      .where(and(eq(assets.id, assetId), eq(assets.orgId, share.orgId), isNull(assets.deletedAt)));
+    if (!a) return null;
+    // 共有された版が参照している版だけ（固定がなければ現在の版）
+    const allowed = new Set(uses.map((u) => u.version ?? a.currentVersion));
+    const wanted = version ?? a.currentVersion;
+    if (!allowed.has(wanted)) return null;
+    const [row] = await tx
+      .select()
+      .from(assetVersions)
+      .where(and(eq(assetVersions.assetId, assetId), eq(assetVersions.version, wanted)));
+    return row ?? null;
+  });
+  if (!v) throw notFound('素材');
+  const obj = await getStorage().get(v.storageKey);
+  if (!obj) throw notFound('素材');
+  return { version: v, body: obj.body };
+}

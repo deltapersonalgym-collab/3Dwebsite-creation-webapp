@@ -1,0 +1,512 @@
+import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { getConfig } from '../config';
+import {
+  assets,
+  assetVersions,
+  siteRevisions,
+  sitePublications,
+  sites,
+  type PublicationError,
+  type PublicationManifest,
+  type PublicationStatus,
+  type PublishCheck,
+  type SitePublication,
+} from '../db/schema';
+import { type Tx } from '../db/tenant';
+import { AppError, conflict, notFound } from '../errors';
+import { enqueueJob, requestJobCancel } from '../jobs/queue';
+import { hasErrors, runPublishChecks, type AssetLookupEntry } from '../publish/checks';
+import { getStorage, type ObjectStorage } from '../storage';
+import { recordAudit } from './audit';
+import { inOrg, requirePermission, type OrgContext } from './context';
+
+export const PUBLISH_JOB = 'site.publish';
+
+export const ACTIVE: PublicationStatus[] = ['queued', 'building'];
+export const TERMINAL = new Set<PublicationStatus>(['succeeded', 'failed', 'cancelled']);
+
+export const isUuid = (v: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+const RequestId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{8,100}$/, '操作の識別子が不正です（8〜100文字の英数字）');
+
+export const PublishInput = z.object({
+  requestId: RequestId,
+  /** 利用者が確認した下書きの版。下書きが更新されていれば公開しない */
+  revisionId: z.uuid(),
+});
+
+export const RestoreInput = z.object({
+  requestId: RequestId,
+  /** 戻したい公開版 */
+  publicationId: z.uuid(),
+});
+
+export interface PublicationView {
+  id: string;
+  number: number;
+  kind: 'publish' | 'restore';
+  status: PublicationStatus;
+  revisionId: string;
+  revisionNumber: number;
+  sourcePublicationId: string | null;
+  sourceNumber: number | null;
+  checks: PublishCheck[];
+  error: PublicationError | null;
+  pageCount: number | null;
+  byteSize: number | null;
+  attempts: number;
+  live: boolean;
+  createdBy: string | null;
+  createdAt: Date;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+}
+
+function toView(
+  p: SitePublication,
+  liveId: string | null,
+  numbers: Map<string, number> = new Map(),
+): PublicationView {
+  return {
+    id: p.id,
+    number: p.number,
+    kind: p.kind,
+    status: p.status,
+    revisionId: p.revisionId,
+    revisionNumber: p.revisionNumber,
+    sourcePublicationId: p.sourcePublicationId,
+    sourceNumber: p.sourcePublicationId ? (numbers.get(p.sourcePublicationId) ?? null) : null,
+    checks: p.checks ?? [],
+    error: p.error ?? null,
+    pageCount: p.pageCount,
+    byteSize: p.byteSize,
+    attempts: p.attempts,
+    live: p.id === liveId,
+    createdBy: p.createdBy,
+    createdAt: p.createdAt,
+    startedAt: p.startedAt,
+    finishedAt: p.finishedAt,
+  };
+}
+
+async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
+  if (!isUuid(siteId)) throw notFound('サイト');
+  const [site] = await tx
+    .select()
+    .from(sites)
+    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
+    .for('update');
+  if (!site) throw notFound('サイト');
+  return site;
+}
+
+/** ジョブが終わったのに公開版が進行中のまま（ワーカー停止で再試行が尽きた等）なら失敗として閉じる */
+async function reconcileStale(tx: Tx, orgId: string, siteId: string) {
+  await tx.execute(sql`
+    update site_publications p set
+      status = 'failed',
+      error = coalesce(p.error, '{}'::jsonb) || jsonb_build_object(
+        'code', 'publish_job_lost',
+        'message', '公開処理が中断されたまま終了しました。配信中の公開版は変わっていません。もう一度公開してください',
+        'retryable', true
+      ),
+      finished_at = now(),
+      updated_at = now()
+    from jobs j
+    where p.org_id = ${orgId} and p.site_id = ${siteId}
+      and p.status in ('queued', 'building')
+      and j.id = p.job_id
+      and j.status in ('succeeded', 'failed', 'cancelled')
+  `);
+}
+
+async function activePublication(tx: Tx, siteId: string) {
+  const [active] = await tx
+    .select()
+    .from(sitePublications)
+    .where(and(eq(sitePublications.siteId, siteId), inArray(sitePublications.status, ACTIVE)))
+    .limit(1);
+  return active ?? null;
+}
+
+function busy(p: SitePublication) {
+  return conflict(
+    'publish_busy',
+    `公開 #${p.number} の処理中です。完了するか中止してから、もう一度操作してください`,
+    { publicationId: p.id },
+  );
+}
+
+/** 素材の一覧（公開前検査とビルドで使う）。削除済み・別組織の素材は含まない */
+export async function assetLookup(
+  tx: Tx,
+  orgId: string,
+  doc: SiteDocument,
+): Promise<Map<string, AssetLookupEntry>> {
+  const ids = [...new Set(collectAssetRefs(doc).map((u) => u.assetId))].filter(isUuid);
+  const map = new Map<string, AssetLookupEntry>();
+  if (ids.length === 0) return map;
+  const rows = await tx
+    .select()
+    .from(assets)
+    .where(and(eq(assets.orgId, orgId), inArray(assets.id, ids)));
+  const versions = await tx
+    .select()
+    .from(assetVersions)
+    .where(and(eq(assetVersions.orgId, orgId), inArray(assetVersions.assetId, ids)));
+  for (const a of rows) map.set(a.id, { asset: a, versions: new Map() });
+  for (const v of versions) map.get(v.assetId)?.versions.set(v.version, v);
+  return map;
+}
+
+export async function loadDocument(tx: Tx, orgId: string, siteId: string, revisionId: string) {
+  const [rev] = await tx
+    .select()
+    .from(siteRevisions)
+    .where(
+      and(
+        eq(siteRevisions.id, revisionId),
+        eq(siteRevisions.siteId, siteId),
+        eq(siteRevisions.orgId, orgId),
+      ),
+    );
+  if (!rev) return null;
+  return { rev, document: migrateDocument(rev.document).document };
+}
+
+export interface DraftCheckResult {
+  revision: { id: string; number: number };
+  checks: PublishCheck[];
+  canPublish: boolean;
+}
+
+/** 現在の下書きを公開前検査する（公開画面の事前確認） */
+export async function checkDraftForPublish(
+  ctx: OrgContext,
+  siteId: string,
+): Promise<DraftCheckResult> {
+  requirePermission(ctx, 'site.view');
+  return inOrg(ctx, async (tx) => {
+    if (!isUuid(siteId)) throw notFound('サイト');
+    const [site] = await tx
+      .select()
+      .from(sites)
+      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
+    if (!site?.draftRevisionId) throw notFound('サイト');
+    const loaded = await loadDocument(tx, ctx.orgId, siteId, site.draftRevisionId);
+    if (!loaded) throw notFound('版');
+    const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
+    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id));
+    return {
+      revision: { id: loaded.rev.id, number: loaded.rev.number },
+      checks,
+      canPublish: !hasErrors(checks),
+    };
+  });
+}
+
+/**
+ * 下書きの公開を受け付け、公開ビルドのジョブに積む。配信中の公開版はビルド完了まで変わらない。
+ * 同じ requestId の再送（連打・通信の再試行）は既存の公開版を返す。処理中の公開があれば 409。
+ */
+export async function requestPublish(
+  ctx: OrgContext,
+  siteId: string,
+  raw: unknown,
+): Promise<{ publication: PublicationView; created: boolean }> {
+  requirePermission(ctx, 'site.publish');
+  const input = PublishInput.parse(raw);
+  const config = getConfig();
+  return inOrg(ctx, async (tx) => {
+    // サイト行をロックし、同じサイトの公開・復元を直列にする
+    const site = await lockSite(tx, ctx, siteId);
+    const [existing] = await tx
+      .select()
+      .from(sitePublications)
+      .where(
+        and(eq(sitePublications.siteId, siteId), eq(sitePublications.requestId, input.requestId)),
+      );
+    if (existing)
+      return { publication: toView(existing, site.publishedPublicationId), created: false };
+
+    await reconcileStale(tx, ctx.orgId, siteId);
+    const active = await activePublication(tx, siteId);
+    if (active) throw busy(active);
+
+    if (input.revisionId !== site.draftRevisionId) {
+      throw conflict(
+        'revision_conflict',
+        '下書きが更新されています。最新の内容を確認してから公開してください',
+        { headRevisionId: site.draftRevisionId, headRevisionNumber: site.draftRevisionNumber },
+      );
+    }
+    const loaded = await loadDocument(tx, ctx.orgId, siteId, input.revisionId);
+    if (!loaded) throw notFound('版');
+    const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
+    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id));
+    if (hasErrors(checks)) {
+      throw new AppError(
+        422,
+        'publish_check_failed',
+        '公開前の確認で問題が見つかりました。修正してから公開してください',
+        { checks },
+      );
+    }
+
+    const number = site.publicationCount + 1;
+    await tx
+      .update(sites)
+      .set({ publicationCount: number, updatedAt: new Date() })
+      .where(eq(sites.id, siteId));
+    const [pub] = await tx
+      .insert(sitePublications)
+      .values({
+        orgId: ctx.orgId,
+        siteId,
+        number,
+        kind: 'publish',
+        status: 'queued',
+        revisionId: loaded.rev.id,
+        revisionNumber: loaded.rev.number,
+        requestId: input.requestId,
+        checks,
+        createdBy: ctx.userId,
+      })
+      .returning();
+    const { job } = await enqueueJob(tx, {
+      type: PUBLISH_JOB,
+      orgId: ctx.orgId,
+      payload: { publicationId: pub!.id },
+      idempotencyKey: `publish:${pub!.id}`,
+      priority: 20,
+      maxAttempts: 3,
+      timeoutMs: config.PUBLISH_TIMEOUT_MS,
+    });
+    const [withJob] = await tx
+      .update(sitePublications)
+      .set({ jobId: job.id })
+      .where(eq(sitePublications.id, pub!.id))
+      .returning();
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'site.publish.request',
+      targetType: 'site',
+      targetId: siteId,
+      data: { publicationId: pub!.id, number, revisionNumber: loaded.rev.number },
+    });
+    return { publication: toView(withJob!, site.publishedPublicationId), created: true };
+  });
+}
+
+/** 処理中の公開を中止する。配信中の公開版は変わらない */
+export async function cancelPublication(
+  ctx: OrgContext,
+  siteId: string,
+  publicationId: string,
+): Promise<PublicationView> {
+  requirePermission(ctx, 'site.publish');
+  if (!isUuid(publicationId)) throw notFound('公開版');
+  return inOrg(ctx, async (tx) => {
+    const site = await lockSite(tx, ctx, siteId);
+    const [pub] = await tx
+      .select()
+      .from(sitePublications)
+      .where(and(eq(sitePublications.id, publicationId), eq(sitePublications.siteId, siteId)));
+    if (!pub) throw notFound('公開版');
+    if (!ACTIVE.includes(pub.status)) return toView(pub, site.publishedPublicationId);
+    const [updated] = await tx
+      .update(sitePublications)
+      .set({ status: 'cancelled', finishedAt: new Date(), updatedAt: new Date() })
+      .where(eq(sitePublications.id, pub.id))
+      .returning();
+    if (pub.jobId) await requestJobCancel(tx, pub.jobId);
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'site.publish.cancel',
+      targetType: 'site',
+      targetId: siteId,
+      data: { publicationId: pub.id, number: pub.number },
+    });
+    return toView(updated!, site.publishedPublicationId);
+  });
+}
+
+/**
+ * 過去の公開版へ戻す。中身（不変のスナップショット）をそのまま使う新しい公開版を作り、
+ * 配信先の参照を切り替える。再ビルドしないため、すぐに反映される。
+ */
+export async function restorePublication(
+  ctx: OrgContext,
+  siteId: string,
+  raw: unknown,
+  storage: ObjectStorage = getStorage(),
+): Promise<{ publication: PublicationView; created: boolean }> {
+  requirePermission(ctx, 'site.publish');
+  const input = RestoreInput.parse(raw);
+
+  // 戻す前に、公開版のファイルがストレージに残っていることを確かめる（ロックの外で行う）
+  const source = await inOrg(ctx, async (tx) => {
+    const [p] = await tx
+      .select()
+      .from(sitePublications)
+      .where(
+        and(eq(sitePublications.id, input.publicationId), eq(sitePublications.siteId, siteId)),
+      );
+    return p ?? null;
+  });
+  if (!source || source.status !== 'succeeded' || !source.manifest) throw notFound('公開版');
+  const missing = await missingFiles(storage, source.manifest);
+  if (missing.length > 0) {
+    throw new AppError(
+      409,
+      'publication_files_missing',
+      `公開 #${source.number} のファイルが ${missing.length} 件見つからないため戻せません。運営者に連絡してください`,
+      { missing: missing.slice(0, 5) },
+    );
+  }
+
+  return inOrg(ctx, async (tx) => {
+    const site = await lockSite(tx, ctx, siteId);
+    const [existing] = await tx
+      .select()
+      .from(sitePublications)
+      .where(
+        and(eq(sitePublications.siteId, siteId), eq(sitePublications.requestId, input.requestId)),
+      );
+    if (existing)
+      return { publication: toView(existing, site.publishedPublicationId), created: false };
+    await reconcileStale(tx, ctx.orgId, siteId);
+    const active = await activePublication(tx, siteId);
+    if (active) throw busy(active);
+    if (site.publishedPublicationId === source.id) {
+      throw conflict('already_live', `公開 #${source.number} はすでに配信中です`);
+    }
+    const number = site.publicationCount + 1;
+    const now = new Date();
+    const [pub] = await tx
+      .insert(sitePublications)
+      .values({
+        orgId: ctx.orgId,
+        siteId,
+        number,
+        kind: 'restore',
+        status: 'succeeded',
+        revisionId: source.revisionId,
+        revisionNumber: source.revisionNumber,
+        sourcePublicationId: source.id,
+        requestId: input.requestId,
+        checks: source.checks,
+        manifest: source.manifest,
+        pageCount: source.pageCount,
+        byteSize: source.byteSize,
+        createdBy: ctx.userId,
+        startedAt: now,
+        finishedAt: now,
+      })
+      .returning();
+    await tx
+      .update(sites)
+      .set({
+        publicationCount: number,
+        publishedPublicationId: pub!.id,
+        publishedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(sites.id, siteId));
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'site.publish.restore',
+      targetType: 'site',
+      targetId: siteId,
+      data: {
+        publicationId: pub!.id,
+        number,
+        sourcePublicationId: source.id,
+        sourceNumber: source.number,
+        previousPublicationId: site.publishedPublicationId,
+      },
+    });
+    return {
+      publication: toView(pub!, pub!.id, new Map([[source.id, source.number]])),
+      created: true,
+    };
+  });
+}
+
+async function missingFiles(storage: ObjectStorage, manifest: PublicationManifest) {
+  const keys = [
+    ...Object.values(manifest.pages).map((f) => f.key),
+    manifest.notFound.key,
+    ...Object.values(manifest.files).map((f) => f.key),
+  ];
+  const missing: string[] = [];
+  for (let i = 0; i < keys.length; i += 16) {
+    const batch = keys.slice(i, i + 16);
+    const heads = await Promise.all(batch.map((k) => storage.head(k)));
+    heads.forEach((h, j) => {
+      if (!h) missing.push(batch[j]!);
+    });
+  }
+  return missing;
+}
+
+export async function listPublications(
+  ctx: OrgContext,
+  siteId: string,
+  limit = 30,
+): Promise<{ publications: PublicationView[]; liveId: string | null }> {
+  requirePermission(ctx, 'site.view');
+  return inOrg(ctx, async (tx) => {
+    if (!isUuid(siteId)) throw notFound('サイト');
+    const [site] = await tx
+      .select({ id: sites.id, live: sites.publishedPublicationId })
+      .from(sites)
+      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
+    if (!site) throw notFound('サイト');
+    await reconcileStale(tx, ctx.orgId, siteId);
+    const rows = await tx
+      .select()
+      .from(sitePublications)
+      .where(eq(sitePublications.siteId, siteId))
+      .orderBy(desc(sitePublications.number))
+      .limit(Math.min(Math.max(limit, 1), 100));
+    const numbers = new Map(rows.map((r) => [r.id, r.number]));
+    const missing = rows
+      .map((r) => r.sourcePublicationId)
+      .filter((id): id is string => !!id && !numbers.has(id));
+    if (missing.length > 0) {
+      const more = await tx
+        .select({ id: sitePublications.id, number: sitePublications.number })
+        .from(sitePublications)
+        .where(inArray(sitePublications.id, missing));
+      for (const m of more) numbers.set(m.id, m.number);
+    }
+    return { publications: rows.map((r) => toView(r, site.live, numbers)), liveId: site.live };
+  });
+}
+
+export async function getPublication(
+  ctx: OrgContext,
+  siteId: string,
+  publicationId: string,
+): Promise<PublicationView> {
+  requirePermission(ctx, 'site.view');
+  if (!isUuid(publicationId)) throw notFound('公開版');
+  return inOrg(ctx, async (tx) => {
+    const [row] = await tx
+      .select({ pub: sitePublications, live: sites.publishedPublicationId })
+      .from(sitePublications)
+      .innerJoin(sites, eq(sites.id, sitePublications.siteId))
+      .where(and(eq(sitePublications.id, publicationId), eq(sitePublications.siteId, siteId)));
+    if (!row) throw notFound('公開版');
+    return toView(row.pub, row.live);
+  });
+}

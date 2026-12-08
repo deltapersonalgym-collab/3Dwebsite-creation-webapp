@@ -227,8 +227,11 @@ export function createEngine(
   const modelHolder = new THREE.Group();
   stage.add(modelHolder, shadow);
 
-  const draco = new DRACOLoader().setDecoderPath('/vendor/three/draco/');
-  const ktx2 = new KTX2Loader().setTranscoderPath('/vendor/three/basis/').detectSupport(renderer);
+  // デコーダーの置き場所。公開版はページの <html data-mirai-vendor> で、その公開版に同梱した版を指す
+  // （アプリを更新しても、公開済みのページは自分の版の three.js とデコーダーを使い続ける）
+  const vendor = document.documentElement.dataset.miraiVendor ?? '/vendor/three/';
+  const draco = new DRACOLoader().setDecoderPath(`${vendor}draco/`);
+  const ktx2 = new KTX2Loader().setTranscoderPath(`${vendor}basis/`).detectSupport(renderer);
   const loader = new GLTFLoader()
     .setDRACOLoader(draco)
     .setKTX2Loader(ktx2)

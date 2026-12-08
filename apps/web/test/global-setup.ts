@@ -1,4 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import pg from 'pg';
 import type { TestProject } from 'vitest/node';
 import { loadEnv } from '../src/server/env-loader';
@@ -8,6 +12,7 @@ import { dropDatabase } from './drop-database';
 declare module 'vitest' {
   export interface ProvidedContext {
     databaseUrl: string;
+    siteRuntimeDir: string;
   }
 }
 
@@ -32,7 +37,15 @@ export default async function setup(project: TestProject) {
   await runMigrations(databaseUrl);
   project.provide('databaseUrl', databaseUrl);
 
+  // 公開ビルドの試験用に、公開版の実行ファイルを作る（本番と同じスクリプト）
+  const runtimeDir = path.join(os.tmpdir(), `mirai-test-runtime-${dbName}`);
+  execFileSync(process.execPath, ['scripts/build-site-runtime.mjs', runtimeDir], {
+    stdio: 'pipe',
+  });
+  project.provide('siteRuntimeDir', runtimeDir);
+
   return async () => {
+    rmSync(runtimeDir, { recursive: true, force: true });
     if (process.env.TEST_KEEP_DB === '1') return;
     await dropDatabase(adminUrl, dbName);
   };

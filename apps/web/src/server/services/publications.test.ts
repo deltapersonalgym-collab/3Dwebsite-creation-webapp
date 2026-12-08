@@ -1,0 +1,512 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createOwner, PNG_1x1 } from '../../../test/factories';
+import { testDb } from '../../../test/db';
+import { editFixtureDoc } from '../ai/fixtures';
+import { assets, siteDomains, sitePublications, siteRevisions, sites } from '../db/schema';
+import { withOrg, withSystem } from '../db/tenant';
+import { claimNextJob, getJob } from '../jobs/queue';
+import { JobWorker } from '../jobs/worker';
+import { resetServeCacheForTests, serveSite, type ServeDeps } from '../publish/serve';
+import { getStorage, type ObjectStorage } from '../storage';
+import { deleteAsset, uploadAsset } from './assets';
+import type { OrgContext } from './context';
+import {
+  cancelPublication,
+  checkDraftForPublish,
+  listPublications,
+  requestPublish,
+  restorePublication,
+} from './publications';
+import { createPublishHandler, type PublishHandlerOptions } from './publish-build';
+import { applyEdit, createSite, getDraft } from './sites';
+
+const { db, close } = testDb();
+
+const BASE = 'sites.localhost';
+const worker = (opts: PublishHandlerOptions = {}) =>
+  new JobWorker({ db, handlers: [createPublishHandler(opts)], leaseMs: 600 });
+
+/** 待機中の公開ジョブを（再試行の待ち時間を飛ばして）1件実行する */
+async function runJob(opts: PublishHandlerOptions = {}) {
+  await db.execute(
+    sql`update jobs set run_at = now() where type = 'site.publish' and status = 'queued'`,
+  );
+  return worker(opts).runOnce();
+}
+
+const deps = (over: Partial<ServeDeps> = {}): ServeDeps => ({
+  db,
+  storage: getStorage(),
+  cacheMs: 0,
+  sitesBaseDomain: BASE,
+  httpsOnly: false,
+  now: Date.now,
+  ...over,
+});
+
+async function get(host: string, path = '/', init: RequestInit = {}, d = deps()) {
+  const res = await serveSite(
+    new Request(`http://${host}${path}`, init),
+    host,
+    path.split('?')[0]!,
+    d,
+  );
+  return { res, text: init.method === 'HEAD' ? '' : await res.text() };
+}
+
+const rid = () => `req_${randomUUID()}`;
+
+async function publish(ctx: OrgContext, siteId: string) {
+  const draft = await getDraft(ctx, siteId);
+  return requestPublish(ctx, siteId, { requestId: rid(), revisionId: draft.revision.id });
+}
+
+async function rename(ctx: OrgContext, siteId: string, name: string) {
+  const draft = await getDraft(ctx, siteId);
+  await applyEdit(ctx, siteId, {
+    baseRevisionId: draft.revision.id,
+    ops: [{ op: 'update_meta', changes: { name } }],
+  });
+}
+
+async function seedDoc(ctx: OrgContext, siteId: string) {
+  const doc = editFixtureDoc();
+  await withOrg(db, ctx.orgId, async (tx) => {
+    const [site] = await tx.select().from(sites).where(eq(sites.id, siteId));
+    const number = site!.draftRevisionNumber + 1;
+    const [rev] = await tx
+      .insert(siteRevisions)
+      .values({
+        siteId,
+        orgId: ctx.orgId,
+        number,
+        parentRevisionId: site!.draftRevisionId,
+        schemaVersion: doc.schemaVersion,
+        document: doc,
+        source: 'import',
+        summary: '試験用のサイト',
+      })
+      .returning();
+    await tx
+      .update(sites)
+      .set({ draftRevisionId: rev!.id, draftRevisionNumber: number })
+      .where(eq(sites.id, siteId));
+  });
+  return doc;
+}
+
+async function siteRow(siteId: string) {
+  const [s] = await withSystem(db, (tx) => tx.select().from(sites).where(eq(sites.id, siteId)));
+  return s!;
+}
+
+/** 書き込みを n 回目以降で失敗させる保存先（公開ビルドの途中停止の再現） */
+function failingStorage(failFrom: number): ObjectStorage {
+  const real = getStorage();
+  let puts = 0;
+  return {
+    driver: real.driver,
+    get: (k) => real.get(k),
+    head: (k) => real.head(k),
+    delete: (k) => real.delete(k),
+    check: () => real.check(),
+    async put(k, body, type) {
+      puts += 1;
+      if (puts >= failFrom) throw new Error('storage unavailable (simulated)');
+      return real.put(k, body, type);
+    },
+  };
+}
+
+let owner: Awaited<ReturnType<typeof createOwner>>;
+let siteId: string;
+let host: string;
+
+beforeAll(async () => {
+  owner = await createOwner(db, { orgName: '公開確認（試験）' });
+});
+afterAll(close);
+beforeEach(async () => {
+  await db.execute(
+    sql`update jobs set status = 'cancelled' where type = 'site.publish' and status in ('queued', 'running')`,
+  );
+  resetServeCacheForTests();
+  const s = await createSite(owner.ctx, { name: '公開前のサイト' });
+  siteId = s.site.id;
+  host = `${s.site.subdomain}.${BASE}`;
+});
+
+describe('公開（ビルド完了後に参照を切り替える）', () => {
+  it('公開前は未公開、公開すると静的HTMLが配信され、下書きの編集は次の公開まで出ない', async () => {
+    expect(s(await get(host))).toEqual([404, true]);
+
+    await rename(owner.ctx, siteId, '最初の公開');
+    const { publication, created } = await publish(owner.ctx, siteId);
+    expect(created).toBe(true);
+    expect(publication).toMatchObject({ number: 1, status: 'queued', live: false });
+    // ジョブ実行前は配信先が変わらない
+    expect((await siteRow(siteId)).publishedPublicationId).toBeNull();
+
+    expect(await runJob()).toBe(true);
+    const live = await siteRow(siteId);
+    expect(live.publishedPublicationId).toBe(publication.id);
+    const page = await get(host);
+    expect(page.res.status).toBe(200);
+    expect(page.res.headers.get('x-mirai-publication')).toBe('1');
+    expect(page.text).toContain('最初の公開');
+    expect(page.text).toContain(`<link rel="canonical" href="http://${host}/">`);
+    // 3D演出のないページは JavaScript を読み込まない
+    expect(page.text).not.toContain('<script type="module"');
+    expect(page.res.headers.get('content-security-policy')).toContain("default-src 'self'");
+
+    await rename(owner.ctx, siteId, '下書きの変更');
+    expect((await get(host)).text).toContain('最初の公開');
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const second = await get(host);
+    expect(second.text).toContain('下書きの変更');
+    expect(second.res.headers.get('x-mirai-publication')).toBe('2');
+  });
+
+  it('3D演出のあるページは枠の目印と実行ファイルを持ち、実行ファイル・404 も配信する', async () => {
+    const doc = await seedDoc(owner.ctx, siteId);
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const product = doc.pages.find((p) => p.kind === 'product')!;
+    const page = await get(host, `/${product.slug}`);
+    expect(page.res.status).toBe(200);
+    expect(page.text).toContain('data-mirai-island="scene"');
+    expect(page.text).toContain('data-mirai-island-props');
+    const script = /<script type="module" src="(\/_m\/r\/[^"]+)"/.exec(page.text)![1]!;
+    const css = /<link rel="stylesheet" href="(\/_m\/r\/[^"]+)"/.exec(page.text)![1]!;
+    const js = await get(host, script);
+    expect(js.res.status).toBe(200);
+    expect(js.res.headers.get('content-type')).toContain('javascript');
+    expect(js.res.headers.get('cache-control')).toContain('immutable');
+    expect((await get(host, css)).res.headers.get('content-type')).toContain('text/css');
+    expect(page.text).toMatch(/data-mirai-vendor="\/_m\/r\/vendor\/three-[^"]+\/"/);
+
+    const missing = await get(host, '/no-such-page');
+    expect(missing.res.status).toBe(404);
+    expect(missing.text).toContain('ページが見つかりません');
+    expect(missing.text).toContain('noindex');
+    // 一覧にないファイルは返さない
+    expect((await get(host, '/_m/r/../../etc/passwd')).res.status).toBe(404);
+    expect((await get(host, '/_m/a/unknown.png')).res.status).toBe(404);
+  });
+
+  it('素材は公開版に固定して写し、権利未確認は警告、削除された素材は公開前検査で止める', async () => {
+    const up = await uploadAsset(
+      owner.ctx,
+      { bytes: PNG_1x1, filename: 'hero.png' },
+      { rights: 'unknown', siteId },
+    );
+    const draft = await getDraft(owner.ctx, siteId);
+    const home = draft.document.pages[0]!;
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: draft.revision.id,
+      ops: [
+        {
+          op: 'update_section',
+          pageId: home.id,
+          sectionId: home.sections[0]!.id,
+          changes: { props: { media: { assetId: up.asset.id } } },
+        },
+      ],
+    });
+    const check = await checkDraftForPublish(owner.ctx, siteId);
+    expect(check.canPublish).toBe(true);
+    expect(check.checks.map((c) => c.code)).toContain('asset_rights_unknown');
+
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const page = await get(host);
+    const img = /<img src="(\/_m\/a\/[0-9a-f]{64}\.png)"/.exec(page.text)![1]!;
+    const asset = await get(host, img);
+    expect(asset.res.status).toBe(200);
+    expect(asset.res.headers.get('content-type')).toBe('image/png');
+    expect(asset.res.headers.get('content-security-policy')).toContain('sandbox');
+    const etag = asset.res.headers.get('etag')!;
+    expect((await get(host, img, { headers: { 'if-none-match': etag } })).res.status).toBe(304);
+
+    // 使用中の素材は管理画面からは消せない。別経路で消えた（データ不整合）場合も、
+    // 公開済みのページと素材はそのまま配信され、次の公開は公開前検査で止まる
+    expect(await deleteAsset(owner.ctx, up.asset.id).catch((e) => e.code)).toBe('asset_in_use');
+    await withSystem(db, (tx) =>
+      tx.update(assets).set({ deletedAt: new Date() }).where(eq(assets.id, up.asset.id)),
+    );
+    expect((await get(host, img)).res.status).toBe(200);
+    const after = await checkDraftForPublish(owner.ctx, siteId);
+    expect(after.canPublish).toBe(false);
+    expect(after.checks.find((c) => c.level === 'error')?.code).toBe('asset_missing');
+    const err = await publish(owner.ctx, siteId).catch((e) => e);
+    expect(err).toMatchObject({ status: 422, code: 'publish_check_failed' });
+  });
+});
+
+describe('連打・競合・中断・復元', () => {
+  it('同じ操作の再送は1件にまとめ、処理中の別の公開は 409、古い下書きの公開は拒否する', async () => {
+    const draft = await getDraft(owner.ctx, siteId);
+    const requestId = rid();
+    const body = { requestId, revisionId: draft.revision.id };
+    const results = await Promise.all([
+      requestPublish(owner.ctx, siteId, body),
+      requestPublish(owner.ctx, siteId, body),
+      requestPublish(owner.ctx, siteId, body),
+    ]);
+    expect(new Set(results.map((r) => r.publication.id)).size).toBe(1);
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+
+    const busy = await requestPublish(owner.ctx, siteId, {
+      requestId: rid(),
+      revisionId: draft.revision.id,
+    }).catch((e) => e);
+    expect(busy).toMatchObject({ status: 409, code: 'publish_busy' });
+
+    await runJob();
+    await rename(owner.ctx, siteId, '後から編集');
+    const stale = await requestPublish(owner.ctx, siteId, {
+      requestId: rid(),
+      revisionId: draft.revision.id,
+    }).catch((e) => e);
+    expect(stale).toMatchObject({ status: 409, code: 'revision_conflict' });
+    const rows = await withSystem(db, (tx) =>
+      tx.select().from(sitePublications).where(eq(sitePublications.siteId, siteId)),
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('ビルドが途中で失敗しても従来の公開版を配信し、再試行後の公開版は1つ', async () => {
+    await rename(owner.ctx, siteId, '従来の公開版');
+    await publish(owner.ctx, siteId);
+    await runJob();
+    await rename(owner.ctx, siteId, '新しい公開版');
+    const { publication } = await publish(owner.ctx, siteId);
+
+    // 実行ファイルは写し済みのため、ページの書き込みで失敗させる
+    await runJob({ storage: () => failingStorage(1) });
+    const [failed] = await withSystem(db, (tx) =>
+      tx.select().from(sitePublications).where(eq(sitePublications.id, publication.id)),
+    );
+    expect(failed).toMatchObject({ status: 'queued', error: { code: 'publish_build_failed' } });
+    expect((await get(host)).text).toContain('従来の公開版');
+    expect((await get(host)).res.headers.get('x-mirai-publication')).toBe('1');
+
+    await runJob();
+    const page = await get(host);
+    expect(page.text).toContain('新しい公開版');
+    const { publications } = await listPublications(owner.ctx, siteId);
+    expect(publications.filter((p) => p.live)).toHaveLength(1);
+    expect(publications[0]).toMatchObject({ number: 2, status: 'succeeded', live: true });
+    expect(publications[0]!.attempts).toBe(2);
+  });
+
+  it('ワーカーが停止（リース切れ）しても、再実行で1つの公開版になる。それまでは従来版', async () => {
+    await rename(owner.ctx, siteId, '停止前');
+    await publish(owner.ctx, siteId);
+    await runJob();
+    await rename(owner.ctx, siteId, '停止後');
+    const { publication } = await publish(owner.ctx, siteId);
+    // 別のワーカーが取得して途中で止まった状態（作成中・書きかけのページ）を作る
+    const claimed = await claimNextJob(db, 'crashed-worker', ['site.publish'], 1);
+    const [row] = await withSystem(db, (tx) =>
+      tx.select().from(sitePublications).where(eq(sitePublications.id, publication.id)),
+    );
+    expect(claimed?.id).toBe(row!.jobId);
+    await withSystem(db, (tx) =>
+      tx
+        .update(sitePublications)
+        .set({ status: 'building', attempts: 1 })
+        .where(eq(sitePublications.id, publication.id)),
+    );
+    await getStorage().put(
+      `published/${siteId}/${publication.id}/pages/index.html`,
+      Buffer.from('<html>書きかけ'),
+      'text/html',
+    );
+    expect((await get(host)).text).toContain('停止前');
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await worker().runOnce()).toBe(true);
+    const page = await get(host);
+    expect(page.text).toContain('停止後');
+    expect(page.text).not.toContain('書きかけ');
+    expect((await getJob(db, claimed!.id))!.attempts).toBe(2);
+    expect((await siteRow(siteId)).publishedPublicationId).toBe(publication.id);
+  });
+
+  it('ビルド中に中止すると、参照を切り替えずに従来版を配信する', async () => {
+    await seedDoc(owner.ctx, siteId);
+    await publish(owner.ctx, siteId);
+    await runJob();
+    await rename(owner.ctx, siteId, '中止される公開');
+    const { publication } = await publish(owner.ctx, siteId);
+    await runJob({
+      afterPage: async (i) => {
+        if (i !== 1) return;
+        await cancelPublication(owner.ctx, siteId, publication.id);
+        // ハートビート（リースの1/3ごと）で中止が伝わるまで待つ
+        await new Promise((r) => setTimeout(r, 500));
+      },
+    });
+    const { publications } = await listPublications(owner.ctx, siteId);
+    expect(publications[0]).toMatchObject({ id: publication.id, status: 'cancelled', live: false });
+    expect(publications[1]!.live).toBe(true);
+    expect((await get(host)).text).not.toContain('中止される公開');
+  });
+
+  it('1つ前の公開版へ戻すとすぐに配信が切り替わり、再送は1件、配信中の版へは戻せない', async () => {
+    await rename(owner.ctx, siteId, '第1版');
+    await publish(owner.ctx, siteId);
+    await runJob();
+    await rename(owner.ctx, siteId, '第2版');
+    await publish(owner.ctx, siteId);
+    await runJob();
+    expect((await get(host)).text).toContain('第2版');
+
+    const { publications } = await listPublications(owner.ctx, siteId);
+    const first = publications.find((p) => p.number === 1)!;
+    const requestId = rid();
+    const restored = await restorePublication(owner.ctx, siteId, {
+      requestId,
+      publicationId: first.id,
+    });
+    expect(restored.publication).toMatchObject({
+      number: 3,
+      kind: 'restore',
+      status: 'succeeded',
+      live: true,
+      sourceNumber: 1,
+    });
+    const page = await get(host);
+    expect(page.text).toContain('第1版');
+    expect(page.res.headers.get('x-mirai-publication')).toBe('3');
+
+    const again = await restorePublication(owner.ctx, siteId, {
+      requestId,
+      publicationId: first.id,
+    });
+    expect(again).toMatchObject({ created: false, publication: { id: restored.publication.id } });
+    const live = await restorePublication(owner.ctx, siteId, {
+      requestId: rid(),
+      publicationId: restored.publication.id,
+    }).catch((e) => e);
+    expect(live).toMatchObject({ status: 409, code: 'already_live' });
+    // さらに #2 へ戻す（戻した版からも戻せる）
+    const back = await restorePublication(owner.ctx, siteId, {
+      requestId: rid(),
+      publicationId: publications.find((p) => p.number === 2)!.id,
+    });
+    expect(back.publication).toMatchObject({ number: 4, sourceNumber: 2, live: true });
+    expect((await get(host)).text).toContain('第2版');
+    const audit = await withSystem(db, (tx) =>
+      tx.execute(
+        sql`select action from audit_events where target_id = ${siteId} and action like 'site.publish%' order by created_at`,
+      ),
+    );
+    expect(audit.rows.map((r) => r.action)).toEqual(
+      expect.arrayContaining(['site.publish.request', 'site.publish', 'site.publish.restore']),
+    );
+  });
+
+  it('ジョブが終わったまま作成中の公開版は、次の操作で失敗として閉じる', async () => {
+    const { publication } = await publish(owner.ctx, siteId);
+    await withSystem(db, (tx) =>
+      tx.execute(
+        sql`update jobs set status = 'failed' where id = (select job_id from site_publications where id = ${publication.id})`,
+      ),
+    );
+    const { publications } = await listPublications(owner.ctx, siteId);
+    expect(publications[0]).toMatchObject({
+      status: 'failed',
+      error: { code: 'publish_job_lost' },
+    });
+    // 次の公開を受け付けられる
+    expect((await publish(owner.ctx, siteId)).created).toBe(true);
+  });
+});
+
+describe('配信', () => {
+  it('ホスト名の振り分け：未知のホストは 404、主ドメインがあれば転送、HEAD・304', async () => {
+    expect((await get(`nobody.${BASE}`)).res.status).toBe(404);
+    expect((await get('unknown.example.com')).res.status).toBe(404);
+
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const head = await get(host, '/', { method: 'HEAD' });
+    expect(head.res.status).toBe(200);
+    expect(await head.res.text()).toBe('');
+    const etag = (await get(host)).res.headers.get('etag')!;
+    expect((await get(host, '/', { headers: { 'if-none-match': etag } })).res.status).toBe(304);
+    expect((await get(host, '/', { method: 'POST' })).res.status).toBe(405);
+    const health = await get(host, '/_m/health');
+    expect(JSON.parse(health.text)).toMatchObject({ status: 'ok', site: siteId, publication: 1 });
+
+    // 所有確認・HTTPS 確認済みの主ドメインがあれば、そこが正規のホスト名
+    const custom = `www-${randomUUID().slice(0, 8)}.example.com`;
+    await withSystem(db, (tx) =>
+      tx.insert(siteDomains).values({
+        orgId: owner.ctx.orgId,
+        siteId,
+        hostname: custom,
+        status: 'active',
+        verificationToken: 'x',
+        isPrimary: true,
+        certStatus: 'issued',
+      }),
+    );
+    const redirect = await get(host, '/?utm=1');
+    expect(redirect.res.status).toBe(308);
+    expect(redirect.res.headers.get('location')).toBe(`http://${custom}/?utm=1`);
+    const onCustom = await get(custom);
+    expect(onCustom.res.status).toBe(200);
+    expect(onCustom.text).toContain(`<link rel="canonical" href="http://${custom}/">`);
+    // 素材・実行ファイルはどのホスト名でも返す（転送しない）
+    const script = /href="(\/_m\/r\/[^"]+\.css)"/.exec(onCustom.text)![1]!;
+    expect((await get(host, script)).res.status).toBe(200);
+  });
+
+  it('DB に届かないときは、最後に引けた公開版で配信を続ける（初回なら 503）', async () => {
+    await rename(owner.ctx, siteId, 'DB障害中も表示');
+    await publish(owner.ctx, siteId);
+    await runJob();
+    expect((await get(host, '/', {}, deps({ cacheMs: 0 }))).res.status).toBe(200);
+    const broken = {
+      execute: () => Promise.reject(new Error('db down')),
+      transaction: () => Promise.reject(new Error('db down')),
+    } as unknown as ServeDeps['db'];
+    const stale = await get(host, '/', {}, deps({ db: broken, cacheMs: 0 }));
+    expect(stale.res.status).toBe(200);
+    expect(stale.text).toContain('DB障害中も表示');
+    resetServeCacheForTests();
+    expect((await get(host, '/', {}, deps({ db: broken }))).res.status).toBe(503);
+  });
+
+  it('他の組織の公開版は戻せず、素材の配信は公開版の一覧に限る', async () => {
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const { publications } = await listPublications(owner.ctx, siteId);
+    const other = await createOwner(db, { orgName: '別の組織' });
+    const otherSite = await createSite(other.ctx, { name: '別のサイト' });
+    const err = await restorePublication(other.ctx, otherSite.site.id, {
+      requestId: rid(),
+      publicationId: publications[0]!.id,
+    }).catch((e) => e);
+    expect(err).toMatchObject({ status: 404 });
+    const err2 = await listPublications(other.ctx, siteId).catch((e) => e);
+    expect(err2).toMatchObject({ status: 404 });
+    const rows = await withOrg(db, other.ctx.orgId, (tx) =>
+      tx
+        .select()
+        .from(sitePublications)
+        .where(and(eq(sitePublications.siteId, siteId))),
+    );
+    expect(rows).toHaveLength(0);
+  });
+});
+
+function s(r: { res: Response; text: string }): [number, boolean] {
+  return [r.res.status, r.text.includes('まだ公開されていません')];
+}

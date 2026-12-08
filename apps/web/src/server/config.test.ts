@@ -83,6 +83,11 @@ describe('parseConfig', () => {
       AI_MODEL: 'example/model',
       AI_MODEL_REVISION: 'abc123',
       AI_API_KEY: 'k',
+      SITES_BASE_DOMAIN: 'staging-sites.example.net',
+      DOMAIN_CNAME_TARGET: 'mirai-staging.fly.dev',
+      CERT_DRIVER: 'fly',
+      FLY_API_TOKEN: 't',
+      FLY_APP_NAME: 'mirai-staging',
     });
     expect(c.APP_ENV).toBe('staging');
     expect(c.S3_FORCE_PATH_STYLE).toBe(true);
@@ -97,6 +102,46 @@ describe('parseConfig', () => {
         STORAGE_DRIVER: 's3',
       }),
     ).toThrowError(/S3_BUCKET/);
+  });
+
+  it('本番の公開は別ドメイン・実際の証明書・案内用の向き先が必要（模擬・試験用の待ちは拒否）', () => {
+    const problems = (env: Record<string, string>) => {
+      try {
+        parseConfig({
+          ...base,
+          APP_ENV: 'production',
+          APP_BASE_URL: 'https://app.example.com',
+          ...env,
+        });
+        return '';
+      } catch (e) {
+        return (e as ConfigError).problems.join('\n');
+      }
+    };
+    const dflt = problems({});
+    expect(dflt).toContain('SITES_BASE_DOMAIN に公開用のドメイン');
+    expect(dflt).toContain('CERT_DRIVER=fly または on_demand');
+    // 管理画面と同じ登録ドメイン配下は Cookie を共有しうるため拒否
+    expect(problems({ SITES_BASE_DOMAIN: 'example.com' })).toContain(
+      '管理画面のホスト名と別のドメイン',
+    );
+    expect(problems({ SITES_BASE_DOMAIN: 'sites.app.example.com' })).toContain(
+      '管理画面のホスト名と別のドメイン',
+    );
+    expect(problems({ PUBLISH_STEP_DELAY_MS: '100' })).toContain('PUBLISH_STEP_DELAY_MS');
+    expect(problems({ CERT_DRIVER: 'fly' })).toContain('FLY_API_TOKEN');
+    expect(problems({ CERT_DRIVER: 'on_demand', TLS_ASK_TOKEN: 'short' })).toContain(
+      'TLS_ASK_TOKEN',
+    );
+    const ok = problems({
+      SITES_BASE_DOMAIN: 'example-sites.net',
+      DOMAIN_CNAME_TARGET: 'edge.example-sites.net',
+      CERT_DRIVER: 'on_demand',
+      TLS_ASK_TOKEN: 'x'.repeat(32),
+    });
+    expect(ok).not.toContain('SITES_BASE_DOMAIN');
+    expect(ok).not.toContain('CERT_DRIVER');
+    expect(ok).not.toContain('TLS_ASK_TOKEN');
   });
 
   it('推論の接続先は https か、内部ネットワークの http だけを認める', () => {

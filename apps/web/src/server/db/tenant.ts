@@ -28,3 +28,16 @@ export async function withSystem<T>(db: Database, fn: (tx: Tx) => Promise<T>): P
     return fn(tx);
   });
 }
+
+/**
+ * 組織スコープのトランザクションの中で、一部の処理だけ組織をまたいで行う（同じトランザクションで確定させるため）。
+ * 例：独自ドメインの所有確認で、同じホスト名を配信していた他の組織の登録を手放させる。
+ */
+export async function asSystemWithin<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
+  await tx.execute(sql`select set_config('app.bypass_rls', 'on', true)`);
+  try {
+    return await fn();
+  } finally {
+    await tx.execute(sql`select set_config('app.bypass_rls', 'off', true)`);
+  }
+}

@@ -85,6 +85,47 @@ const configSchema = z.object({
   WORKER_LEASE_MS: z.coerce.number().int().min(1000).default(30000),
   /** 設定するとワーカーが GET /health に応答する（配備先の稼働確認・E2E の起動待ち） */
   WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+
+  // --- 公開（M05） ---
+  /**
+   * 公開サイトのサブドメインの親（<サブドメイン>.<SITES_BASE_DOMAIN>）。管理画面と Cookie を共有しないよう、
+   * 本番は管理画面とは別の登録ドメインにする（例：管理画面 app.example.jp、公開 example-sites.jp）
+   */
+  SITES_BASE_DOMAIN: z
+    .string()
+    .regex(
+      /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/,
+      'ドメイン名の形式が不正です',
+    )
+    .default('sites.localhost'),
+  /** 管理画面として扱う追加のホスト名（カンマ区切り。配備先の既定ホスト名など） */
+  APP_EXTRA_HOSTS: z.string().default(''),
+  /** 公開版の実行ファイル（scripts/build-site-runtime.mjs の出力先） */
+  SITE_RUNTIME_DIR: z.string().default('dist/site-runtime'),
+  PUBLISH_TIMEOUT_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(300_000),
+  /** 試験用：公開ビルドの各ページの間で待つ（ミリ秒）。中断の試験に使う。ステージング・本番では 0 */
+  PUBLISH_STEP_DELAY_MS: z.coerce.number().int().min(0).max(60_000).default(0),
+  /** ホスト名→公開版の対応を覚えておく時間（ミリ秒）。公開・復元はこの時間内に全台へ反映される */
+  PUBLIC_HOST_CACHE_MS: z.coerce.number().int().min(0).max(60_000).default(2000),
+  /** 所有確認に使う DNS サーバー（カンマ区切りの ip または ip:port）。未設定は OS の設定 */
+  DNS_SERVERS: z.string().optional(),
+  /**
+   * 独自ドメインの設定案内に表示する向き先（CNAME）。未設定ならサイトのサブドメイン（<sub>.<SITES_BASE_DOMAIN>）を
+   * 案内する（*.SITES_BASE_DOMAIN は配信先を向いているため）。apex 用の A / AAAA はカンマ区切り
+   */
+  DOMAIN_CNAME_TARGET: z.string().optional(),
+  DOMAIN_A_RECORDS: z.string().default(''),
+  DOMAIN_AAAA_RECORDS: z.string().default(''),
+  /**
+   * 独自ドメインの証明書。simulated: 発行したものとして扱う模擬（開発・試験のみ）、
+   * fly: Fly.io の証明書API、on_demand: 前段のプロキシ（Caddy 等）がアクセス時に発行（許可確認API を使う）
+   */
+  CERT_DRIVER: z.enum(['simulated', 'fly', 'on_demand']).default('simulated'),
+  FLY_API_TOKEN: z.string().optional(),
+  FLY_APP_NAME: z.string().optional(),
+  FLY_API_URL: z.url().default('https://api.fly.io/graphql'),
+  /** on_demand の許可確認API（/api/internal/tls/ask）に必要な合言葉 */
+  TLS_ASK_TOKEN: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof configSchema>;
@@ -154,6 +195,30 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
     if (!config.AI_MODEL_REVISION)
       problems.push('AI_MODEL_REVISION が未設定です（評価と本番で同じ版を使うため）');
     if (!config.AI_API_KEY) problems.push('AI_API_KEY が未設定です');
+  }
+  const appHost = new URL(config.APP_BASE_URL).hostname;
+  const base = config.SITES_BASE_DOMAIN;
+  if (base.endsWith('.localhost') || base === 'localhost') {
+    problems.push(
+      'SITES_BASE_DOMAIN に公開用のドメインを設定してください（localhost は開発用です）',
+    );
+  } else if (appHost === base || appHost.endsWith(`.${base}`) || base.endsWith(`.${appHost}`)) {
+    problems.push(
+      'SITES_BASE_DOMAIN は管理画面のホスト名と別のドメインにしてください（公開サイトと Cookie を共有しないため）',
+    );
+  }
+  if (config.PUBLISH_STEP_DELAY_MS > 0) {
+    problems.push('PUBLISH_STEP_DELAY_MS は試験用です。ステージング・本番では 0 にしてください');
+  }
+  if (config.CERT_DRIVER === 'simulated') {
+    problems.push(
+      'CERT_DRIVER=fly または on_demand が必要です（simulated は証明書を発行しない模擬です）',
+    );
+  } else if (config.CERT_DRIVER === 'fly') {
+    if (!config.FLY_API_TOKEN) problems.push('FLY_API_TOKEN が未設定です');
+    if (!config.FLY_APP_NAME) problems.push('FLY_APP_NAME が未設定です');
+  } else if (!config.TLS_ASK_TOKEN || config.TLS_ASK_TOKEN.length < 24) {
+    problems.push('TLS_ASK_TOKEN（24文字以上）が未設定です');
   }
   if (config.MAIL_DRIVER !== 'smtp') {
     problems.push('MAIL_DRIVER=smtp が必要です（log はメールを送信しない模擬ドライバーです）');

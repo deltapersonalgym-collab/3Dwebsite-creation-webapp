@@ -36,6 +36,13 @@
       "when": 1796690029045,
       "tag": "0004_ai_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796691963597,
+      "tag": "0005_publishing",
+      "breakpoints": true
     }
   ]
 }

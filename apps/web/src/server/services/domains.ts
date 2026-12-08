@@ -1,0 +1,866 @@
+import { randomBytes } from 'node:crypto';
+import { lookup as osLookup } from 'node:dns/promises';
+import { domainToASCII } from 'node:url';
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { getConfig } from '../config';
+import type { Database } from '../db/client';
+import { siteDomains, sites, type DomainProblem, type SiteDomain } from '../db/schema';
+import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
+import { CertError, getCertProvider, type CertProvider } from '../domains/certs';
+import { DnsError, getDnsLookup, type DnsLookup } from '../domains/dns';
+import { badRequest, conflict, notFound } from '../errors';
+import { enqueueJob } from '../jobs/queue';
+import type { JobHandler } from '../jobs/worker';
+import { log } from '../log';
+import { hostRulesFromEnv, isIpLiteral } from '../publish/hosts';
+import { recordAudit } from './audit';
+import { inOrg, requirePermission, type OrgContext } from './context';
+
+export const CERT_JOB = 'domain.certificate';
+export const VERIFY_PREFIX = '_mirai-verify';
+
+const isUuid = (v: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+const RESERVED_TLDS = ['local', 'internal', 'invalid', 'test', 'example', 'onion', 'arpa'];
+
+/** 公開用サブドメインに使えない名前（運営で使う・紛らわしい） */
+export const RESERVED_SUBDOMAINS = new Set([
+  'www',
+  'app',
+  'api',
+  'admin',
+  'mail',
+  'smtp',
+  'static',
+  'cdn',
+  'assets',
+  'status',
+  'help',
+  'support',
+  'docs',
+  'preview',
+  'share',
+  'login',
+  'auth',
+  'edge',
+  'ns1',
+  'ns2',
+]);
+
+export const SubdomainInput = z.object({
+  subdomain: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(
+      /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/,
+      'サブドメインは半角英小文字・数字・ハイフンで3〜63文字です（先頭と末尾はハイフン以外）',
+    ),
+});
+
+/**
+ * 入力されたドメイン名を正規化する（小文字・punycode・末尾のドットなし）。
+ * 運営のドメイン・IPアドレス・予約済みのドメインは受け付けない。
+ */
+export function normalizeDomainInput(raw: string): string {
+  const config = getConfig();
+  let h = raw.trim().toLowerCase();
+  if (h.includes('://')) {
+    try {
+      h = new URL(h).hostname;
+    } catch {
+      throw badRequest('ドメイン名の形式が不正です');
+    }
+  }
+  h = h
+    .replace(/[/?#].*$/, '')
+    .replace(/:\d+$/, '')
+    .replace(/\.$/, '');
+  const ascii = domainToASCII(h);
+  if (!ascii || isIpLiteral(ascii))
+    throw badRequest('ドメイン名を入力してください（例：www.example.co.jp）');
+  const labels = ascii.split('.');
+  if (
+    ascii.length > 253 ||
+    labels.length < 2 ||
+    labels.some((l) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) ||
+    /^\d+$/.test(labels.at(-1)!)
+  ) {
+    throw badRequest('ドメイン名の形式が不正です（例：www.example.co.jp）');
+  }
+  const tld = labels.at(-1)!;
+  const devAllowed =
+    (config.APP_ENV === 'development' || config.APP_ENV === 'test') && tld === 'localhost';
+  if ((tld === 'localhost' && !devAllowed) || RESERVED_TLDS.includes(tld)) {
+    throw badRequest('このドメインは公開に使えません');
+  }
+  const base = config.SITES_BASE_DOMAIN;
+  const rules = hostRulesFromEnv(process.env);
+  if (ascii === base || ascii.endsWith(`.${base}`)) {
+    throw badRequest(`${base} のサブドメインは公開設定の「サブドメイン」で変更してください`);
+  }
+  for (const app of rules.appHosts) {
+    // 管理画面のホスト名とその配下（localhost は開発用のため配下を許す）
+    if (ascii === app || (app !== 'localhost' && ascii.endsWith(`.${app}`)))
+      throw badRequest('このドメインは使えません');
+  }
+  return ascii;
+}
+
+export interface DnsInstructions {
+  txt: { name: string; value: string };
+  cname: { name: string; value: string };
+  a: string[];
+  aaaa: string[];
+}
+
+export interface DomainView {
+  id: string;
+  siteId: string;
+  hostname: string;
+  status: SiteDomain['status'];
+  isPrimary: boolean;
+  verifiedAt: Date | null;
+  lastCheckedAt: Date | null;
+  lastError: DomainProblem | null;
+  certStatus: SiteDomain['certStatus'];
+  certSimulated: boolean;
+  certIssuedAt: Date | null;
+  url: string;
+  dns: DnsInstructions;
+}
+
+function csv(v: string) {
+  return v
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function instructions(d: SiteDomain, subdomain: string): DnsInstructions {
+  const c = getConfig();
+  return {
+    txt: { name: `${VERIFY_PREFIX}.${d.hostname}`, value: d.verificationToken },
+    cname: {
+      name: d.hostname,
+      value: c.DOMAIN_CNAME_TARGET ?? `${subdomain}.${c.SITES_BASE_DOMAIN}`,
+    },
+    a: csv(c.DOMAIN_A_RECORDS),
+    aaaa: csv(c.DOMAIN_AAAA_RECORDS),
+  };
+}
+
+function toView(d: SiteDomain, subdomain: string): DomainView {
+  return {
+    id: d.id,
+    siteId: d.siteId,
+    hostname: d.hostname,
+    status: d.status,
+    isPrimary: d.isPrimary,
+    verifiedAt: d.verifiedAt,
+    lastCheckedAt: d.lastCheckedAt,
+    lastError: d.lastError ?? null,
+    certStatus: d.certStatus,
+    certSimulated: d.certSimulated,
+    certIssuedAt: d.certIssuedAt,
+    url: siteUrl(d.hostname),
+    dns: instructions(d, subdomain),
+  };
+}
+
+async function loadSite(tx: Tx, ctx: OrgContext, siteId: string, lock = false) {
+  if (!isUuid(siteId)) throw notFound('サイト');
+  const q = tx
+    .select()
+    .from(sites)
+    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)));
+  const [site] = lock ? await q.for('update') : await q;
+  if (!site) throw notFound('サイト');
+  return site;
+}
+
+async function loadDomain(tx: Tx, ctx: OrgContext, siteId: string, domainId: string) {
+  if (!isUuid(domainId)) throw notFound('ドメイン');
+  const [d] = await tx
+    .select()
+    .from(siteDomains)
+    .where(
+      and(
+        eq(siteDomains.id, domainId),
+        eq(siteDomains.siteId, siteId),
+        eq(siteDomains.orgId, ctx.orgId),
+        ne(siteDomains.status, 'released'),
+      ),
+    )
+    .for('update');
+  if (!d) throw notFound('ドメイン');
+  return d;
+}
+
+export interface PublishSettings {
+  subdomain: string;
+  subdomainUrl: string;
+  sitesBaseDomain: string;
+  domains: DomainView[];
+  certDriver: string;
+  certSimulated: boolean;
+}
+
+export async function getPublishSettings(
+  ctx: OrgContext,
+  siteId: string,
+): Promise<PublishSettings> {
+  requirePermission(ctx, 'site.view');
+  const c = getConfig();
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId);
+    const rows = await tx
+      .select()
+      .from(siteDomains)
+      .where(and(eq(siteDomains.siteId, siteId), ne(siteDomains.status, 'released')))
+      .orderBy(siteDomains.createdAt);
+    return {
+      subdomain: site.subdomain,
+      subdomainUrl: siteUrl(`${site.subdomain}.${c.SITES_BASE_DOMAIN}`),
+      sitesBaseDomain: c.SITES_BASE_DOMAIN,
+      domains: rows.map((d) => toView(d, site.subdomain)),
+      certDriver: c.CERT_DRIVER,
+      certSimulated: c.CERT_DRIVER === 'simulated',
+    };
+  });
+}
+
+/**
+ * 公開サイトのURL。本番（APP_BASE_URL が https）は https・ポートなし。
+ * 開発・試験は管理画面と同じ scheme・ポートで開く（同じサーバーがホスト名で振り分ける）
+ */
+function siteUrl(hostname: string) {
+  const base = new URL(getConfig().APP_BASE_URL);
+  if (base.protocol === 'https:') return `https://${hostname}/`;
+  return `http://${hostname}${base.port ? `:${base.port}` : ''}/`;
+}
+
+/** 公開用サブドメインを変える（全組織で一意。旧サブドメインはすぐに使えなくなる） */
+export async function updateSubdomain(ctx: OrgContext, siteId: string, raw: unknown) {
+  requirePermission(ctx, 'site.publish');
+  const { subdomain } = SubdomainInput.parse(raw);
+  if (RESERVED_SUBDOMAINS.has(subdomain)) throw badRequest('このサブドメインは予約されています');
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId, true);
+    if (site.subdomain === subdomain) return { subdomain };
+    // 他の組織のサイトも含めて一意（RLS の外で確かめ、一意制約でも守る）
+    const taken = await withSystem(ctx.db, (sys) =>
+      sys.select({ id: sites.id }).from(sites).where(eq(sites.subdomain, subdomain)),
+    );
+    if (taken.length > 0) throw conflict('subdomain_taken', 'このサブドメインは使われています');
+    try {
+      await tx.update(sites).set({ subdomain, updatedAt: new Date() }).where(eq(sites.id, siteId));
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505')
+        throw conflict('subdomain_taken', 'このサブドメインは使われています');
+      throw err;
+    }
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'site.subdomain.update',
+      targetType: 'site',
+      targetId: siteId,
+      data: { from: site.subdomain, to: subdomain },
+    });
+    return { subdomain };
+  });
+}
+
+/** 独自ドメインを追加する（所有確認の TXT レコードを案内する） */
+export async function addDomain(ctx: OrgContext, siteId: string, raw: unknown) {
+  requirePermission(ctx, 'site.publish');
+  const { hostname: input } = z.object({ hostname: z.string().max(300) }).parse(raw);
+  const hostname = normalizeDomainInput(input);
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId, true);
+    const [existing] = await tx
+      .select()
+      .from(siteDomains)
+      .where(
+        and(
+          eq(siteDomains.siteId, siteId),
+          eq(siteDomains.hostname, hostname),
+          ne(siteDomains.status, 'released'),
+        ),
+      );
+    if (existing) return { domain: toView(existing, site.subdomain), created: false };
+    const count = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(siteDomains)
+      .where(and(eq(siteDomains.siteId, siteId), ne(siteDomains.status, 'released')));
+    if ((count[0]?.n ?? 0) >= 10) throw badRequest('1つのサイトに追加できるドメインは10件までです');
+    // 同じ組織で同じホスト名を使ったことがあれば、確認の値を使い回す（DNS を変えずに付け替えられる）
+    const [prior] = await tx
+      .select({ token: siteDomains.verificationToken })
+      .from(siteDomains)
+      .where(and(eq(siteDomains.orgId, ctx.orgId), eq(siteDomains.hostname, hostname)))
+      .limit(1);
+    const token = prior?.token ?? `mirai-verify-${randomBytes(16).toString('hex')}`;
+    const [row] = await tx
+      .insert(siteDomains)
+      .values({
+        orgId: ctx.orgId,
+        siteId,
+        hostname,
+        verificationToken: token,
+        createdBy: ctx.userId,
+      })
+      .returning();
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'domain.add',
+      targetType: 'site',
+      targetId: siteId,
+      data: { domainId: row!.id, hostname },
+    });
+    return { domain: toView(row!, site.subdomain), created: true };
+  });
+}
+
+export type Routing = 'ok' | 'not_pointing' | 'unknown';
+
+/** DNS の向き先が配信先になっているか（案内のための参考。所有確認には使わない） */
+async function routingOf(dns: DnsLookup, hostname: string, target: string): Promise<Routing> {
+  const c = getConfig();
+  const cnames = await dns.cname(hostname).catch(() => []);
+  if (cnames.length > 0) {
+    return cnames.some((n) => n === target || n.endsWith(`.${c.SITES_BASE_DOMAIN}`))
+      ? 'ok'
+      : 'not_pointing';
+  }
+  const want = [...csv(c.DOMAIN_A_RECORDS), ...csv(c.DOMAIN_AAAA_RECORDS)];
+  if (want.length === 0) return 'unknown';
+  const got = [
+    ...(await dns.a(hostname).catch(() => [])),
+    ...(await dns.aaaa(hostname).catch(() => [])),
+  ];
+  if (got.length === 0) return 'not_pointing';
+  return got.every((ip) => want.includes(ip)) ? 'ok' : 'not_pointing';
+}
+
+/**
+ * 所有確認。_mirai-verify.<ホスト名> の TXT に確認の値があれば確認済みにし、証明書の発行を始める。
+ * 別の組織・サイトで配信中の同じホスト名は、DNS を管理する者が確認できた時点で手放させる。
+ */
+export async function verifyDomain(
+  ctx: OrgContext,
+  siteId: string,
+  domainId: string,
+  dns: DnsLookup = getDnsLookup(),
+): Promise<{ domain: DomainView; verified: boolean; routing: Routing }> {
+  requirePermission(ctx, 'site.publish');
+  const before = await inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId);
+    const d = await loadDomain(tx, ctx, siteId, domainId);
+    return { site, d };
+  });
+  const target = instructions(before.d, before.site.subdomain).cname.value;
+  let found: string[];
+  try {
+    found = await dns.txt(`${VERIFY_PREFIX}.${before.d.hostname}`);
+  } catch (err) {
+    const problem: DomainProblem = {
+      code: 'dns_error',
+      message:
+        err instanceof DnsError
+          ? err.message
+          : 'DNS の問い合わせに失敗しました。時間をおいてお試しください',
+    };
+    const d = await recordCheck(ctx, before.d.id, problem);
+    return { domain: toView(d, before.site.subdomain), verified: false, routing: 'unknown' };
+  }
+  const routing = await routingOf(dns, before.d.hostname, target);
+  if (before.d.status !== 'pending') {
+    // 確認済み：向き先だけ報告する
+    const d = await recordCheck(ctx, before.d.id, null);
+    return { domain: toView(d, before.site.subdomain), verified: true, routing };
+  }
+  if (!found.includes(before.d.verificationToken)) {
+    const d = await recordCheck(ctx, before.d.id, {
+      code: 'txt_not_found',
+      message:
+        found.length > 0
+          ? 'TXT レコードの値が一致しません。案内の値をそのまま設定してください'
+          : 'TXT レコードが見つかりません。設定の反映には数分〜数時間かかることがあります',
+    });
+    return { domain: toView(d, before.site.subdomain), verified: false, routing };
+  }
+
+  const provider = getCertProvider();
+  const d = await inOrg(ctx, async (tx) => {
+    const d = await loadDomain(tx, ctx, siteId, domainId);
+    if (d.status !== 'pending') return d;
+    const now = new Date();
+    // 同じホスト名の配信中・確認済みの登録（他の組織・他のサイト）を、同じトランザクションで手放させる
+    const released = await asSystemWithin(tx, async () => {
+      const rows = await tx
+        .update(siteDomains)
+        .set({
+          status: 'released',
+          isPrimary: false,
+          releasedAt: now,
+          releasedReason: 'verified_elsewhere',
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(siteDomains.hostname, d.hostname),
+            inArray(siteDomains.status, ['verified', 'active']),
+            ne(siteDomains.id, d.id),
+          ),
+        )
+        .returning();
+      for (const r of rows) {
+        await recordAudit(tx, {
+          orgId: r.orgId,
+          actorUserId: null,
+          action: 'domain.released',
+          targetType: 'site',
+          targetId: r.siteId,
+          data: { domainId: r.id, hostname: r.hostname, reason: 'verified_elsewhere' },
+        });
+      }
+      return rows;
+    });
+    const [updated] = await tx
+      .update(siteDomains)
+      .set({
+        status: 'verified',
+        verifiedAt: now,
+        lastCheckedAt: now,
+        lastError: null,
+        certStatus: 'pending',
+        certDriver: provider.driver,
+        certSimulated: provider.simulated,
+        certDetail: { checks: 0 },
+        updatedAt: now,
+      })
+      .where(eq(siteDomains.id, d.id))
+      .returning();
+    await enqueueJob(tx, {
+      type: CERT_JOB,
+      orgId: ctx.orgId,
+      payload: { domainId: d.id, n: 0 },
+      idempotencyKey: `cert:${d.id}:${now.getTime()}:0`,
+      priority: 30,
+      maxAttempts: 3,
+    });
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'domain.verify',
+      targetType: 'site',
+      targetId: siteId,
+      data: { domainId: d.id, hostname: d.hostname, released: released.length },
+    });
+    return updated!;
+  });
+  return { domain: toView(d, before.site.subdomain), verified: true, routing };
+}
+
+async function recordCheck(ctx: OrgContext, domainId: string, problem: DomainProblem | null) {
+  return inOrg(ctx, async (tx) => {
+    const [d] = await tx
+      .update(siteDomains)
+      .set({ lastCheckedAt: new Date(), lastError: problem, updatedAt: new Date() })
+      .where(eq(siteDomains.id, domainId))
+      .returning();
+    return d!;
+  });
+}
+
+/** 主ドメイン（正規のホスト名）を決める。HTTPS を確認済みのドメインだけ。primary=false で解除 */
+export async function setPrimaryDomain(
+  ctx: OrgContext,
+  siteId: string,
+  domainId: string,
+  raw: unknown,
+) {
+  requirePermission(ctx, 'site.publish');
+  const { primary } = z.object({ primary: z.boolean() }).parse(raw);
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId, true);
+    const d = await loadDomain(tx, ctx, siteId, domainId);
+    if (primary && d.status !== 'active') {
+      throw conflict(
+        'domain_not_active',
+        'HTTPS で表示できることを確認したドメインだけを主にできます',
+      );
+    }
+    await tx
+      .update(siteDomains)
+      .set({ isPrimary: false, updatedAt: new Date() })
+      .where(and(eq(siteDomains.siteId, siteId), eq(siteDomains.isPrimary, true)));
+    const [updated] = await tx
+      .update(siteDomains)
+      .set({ isPrimary: primary, updatedAt: new Date() })
+      .where(eq(siteDomains.id, d.id))
+      .returning();
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'domain.primary',
+      targetType: 'site',
+      targetId: siteId,
+      data: { domainId: d.id, hostname: d.hostname, primary },
+    });
+    return toView(updated!, site.subdomain);
+  });
+}
+
+/**
+ * ドメインを同じ組織の別のサイトへ付け替える。所有確認・証明書はそのまま引き継ぎ、すぐに付け替え先を配信する。
+ */
+export async function moveDomain(ctx: OrgContext, siteId: string, domainId: string, raw: unknown) {
+  requirePermission(ctx, 'site.publish');
+  const { siteId: targetId } = z.object({ siteId: z.uuid() }).parse(raw);
+  if (targetId === siteId) throw badRequest('付け替え先のサイトを選んでください');
+  return inOrg(ctx, async (tx) => {
+    await loadSite(tx, ctx, siteId, true);
+    const target = await loadSite(tx, ctx, targetId, true);
+    const d = await loadDomain(tx, ctx, siteId, domainId);
+    // 付け替え先に同じホスト名の登録（未確認など）があれば整理する
+    await tx
+      .update(siteDomains)
+      .set({
+        status: 'released',
+        releasedAt: new Date(),
+        releasedReason: 'moved',
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(siteDomains.siteId, targetId),
+          eq(siteDomains.hostname, d.hostname),
+          ne(siteDomains.status, 'released'),
+        ),
+      );
+    const [moved] = await tx
+      .update(siteDomains)
+      .set({ siteId: targetId, isPrimary: false, updatedAt: new Date() })
+      .where(eq(siteDomains.id, d.id))
+      .returning();
+    // 付け替え先に主ドメインがなく、HTTPS 確認済みなら主にする
+    if (moved!.status === 'active') await ensurePrimary(tx, targetId, moved!.id);
+    const [final] = await tx.select().from(siteDomains).where(eq(siteDomains.id, d.id));
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'domain.move',
+      targetType: 'site',
+      targetId: targetId,
+      data: { domainId: d.id, hostname: d.hostname, fromSiteId: siteId },
+    });
+    return toView(final!, target.subdomain);
+  });
+}
+
+async function ensurePrimary(tx: Tx, siteId: string, domainId: string) {
+  const [primary] = await tx
+    .select({ id: siteDomains.id })
+    .from(siteDomains)
+    .where(
+      and(
+        eq(siteDomains.siteId, siteId),
+        eq(siteDomains.isPrimary, true),
+        ne(siteDomains.status, 'released'),
+      ),
+    );
+  if (!primary)
+    await tx.update(siteDomains).set({ isPrimary: true }).where(eq(siteDomains.id, domainId));
+}
+
+/** ドメインを外す（すぐに配信しなくなる）。証明書の削除は後から試みる */
+export async function removeDomain(ctx: OrgContext, siteId: string, domainId: string) {
+  requirePermission(ctx, 'site.publish');
+  const d = await inOrg(ctx, async (tx) => {
+    await loadSite(tx, ctx, siteId, true);
+    const d = await loadDomain(tx, ctx, siteId, domainId);
+    await tx
+      .update(siteDomains)
+      .set({
+        status: 'released',
+        isPrimary: false,
+        releasedAt: new Date(),
+        releasedReason: 'removed',
+        updatedAt: new Date(),
+      })
+      .where(eq(siteDomains.id, d.id));
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'domain.remove',
+      targetType: 'site',
+      targetId: siteId,
+      data: { domainId: d.id, hostname: d.hostname },
+    });
+    return d;
+  });
+  if (d.status !== 'pending') {
+    // 他のサイトで同じホスト名を配信していなければ、証明書も外す
+    const stillUsed = await withSystem(ctx.db, (sys) =>
+      sys
+        .select({ id: siteDomains.id })
+        .from(siteDomains)
+        .where(
+          and(
+            eq(siteDomains.hostname, d.hostname),
+            inArray(siteDomains.status, ['verified', 'active']),
+          ),
+        ),
+    );
+    if (stillUsed.length === 0) {
+      await getCertProvider()
+        .remove(d.hostname)
+        .catch((err) =>
+          log.warn('domain.cert_remove_failed', { hostname: d.hostname, error: String(err) }),
+        );
+    }
+  }
+  return { removed: true };
+}
+
+// ---------------------------------------------------------------------------
+// 証明書の発行確認（ワーカー）
+// ---------------------------------------------------------------------------
+
+/** 確認の間隔（秒）。最後の間隔を繰り返し、合計およそ48時間で打ち切る */
+const CHECK_DELAYS_S = [5, 15, 30, 60, 120, 300, 600, 1800];
+const MAX_CHECKS = 100;
+
+function isPrivateAddress(ip: string): boolean {
+  return (
+    /^(10|127)\./.test(ip) ||
+    /^192\.168\./.test(ip) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
+    /^169\.254\./.test(ip) ||
+    /^0\./.test(ip) ||
+    ip === '::1' ||
+    /^f[cd][0-9a-f]{2}:/i.test(ip) ||
+    /^fe80:/i.test(ip)
+  );
+}
+
+export type HttpsProbe = (hostname: string, siteId: string) => Promise<DomainProblem | null>;
+
+/** HTTPS で /_m/health を取得し、このサイトに届くことを確かめる（証明書の検証あり） */
+export const probeHttps: HttpsProbe = async (hostname, siteId) => {
+  const config = getConfig();
+  const deployed = config.APP_ENV === 'production' || config.APP_ENV === 'staging';
+  try {
+    const addrs = await osLookup(hostname, { all: true });
+    if (deployed && addrs.some((a) => isPrivateAddress(a.address))) {
+      return { code: 'points_to_private', message: 'ドメインが内部のアドレスを指しています' };
+    }
+  } catch {
+    return {
+      code: 'dns_not_resolving',
+      message: 'ドメインの向き先（CNAME・A）がまだ見つかりません',
+    };
+  }
+  try {
+    const res = await fetch(`https://${hostname}/_m/health`, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = (await res.json().catch(() => null)) as { site?: string } | null;
+    if (res.ok && body?.site === siteId) return null;
+    return {
+      code: 'https_wrong_target',
+      message: 'HTTPS で届きましたが、このサイトではありませんでした',
+    };
+  } catch (err) {
+    return {
+      code: 'https_unreachable',
+      message: `HTTPS で表示できません（証明書の発行待ち、または DNS の向き先の誤り）: ${String((err as Error).cause ?? err).slice(0, 200)}`,
+    };
+  }
+};
+
+export interface CertHandlerOptions {
+  provider?: () => CertProvider;
+  probe?: HttpsProbe;
+}
+
+export function createCertHandler(options: CertHandlerOptions = {}): JobHandler {
+  return {
+    type: CERT_JOB,
+    async run({ job, db }) {
+      const domainId = String(job.payload.domainId ?? '');
+      const n = Number(job.payload.n ?? 0);
+      const orgId = job.orgId;
+      if (!orgId || !isUuid(domainId)) return { skipped: 'bad_payload' };
+      const d = await withOrg(db, orgId, async (tx) => {
+        const [row] = await tx.select().from(siteDomains).where(eq(siteDomains.id, domainId));
+        return row ?? null;
+      });
+      if (!d || d.status !== 'verified') return { skipped: d?.status ?? 'not_found' };
+      const provider = (options.provider ?? getCertProvider)();
+      const probe = options.probe ?? probeHttps;
+
+      let problem: DomainProblem | null = null;
+      let issued = false;
+      let detail: Record<string, unknown> = {};
+      try {
+        const r = n === 0 ? await provider.request(d.hostname) : await provider.check(d.hostname);
+        detail = r.detail ?? {};
+        if (r.state === 'failed') {
+          return finishCert(
+            db,
+            provider,
+            d,
+            'failed',
+            { code: 'cert_failed', message: '証明書を発行できませんでした' },
+            detail,
+          );
+        }
+        issued = r.state === 'issued';
+      } catch (err) {
+        if (err instanceof CertError && !err.retryable) {
+          return finishCert(
+            db,
+            provider,
+            d,
+            'failed',
+            { code: err.code, message: err.message },
+            detail,
+          );
+        }
+        problem = { code: 'cert_api_error', message: (err as Error).message };
+      }
+      if (!problem && provider.probe && (issued || provider.driver === 'on_demand')) {
+        problem = await probe(d.hostname, d.siteId);
+        issued = problem === null;
+      } else if (!problem && !issued) {
+        problem = { code: 'cert_pending', message: '証明書の発行を待っています' };
+      }
+      if (issued && !problem) {
+        return finishCert(db, provider, d, 'issued', null, detail);
+      }
+      if (n + 1 >= MAX_CHECKS) {
+        return finishCert(
+          db,
+          provider,
+          d,
+          'failed',
+          {
+            code: 'cert_timeout',
+            message:
+              '証明書を確認できませんでした。DNS の向き先を見直してから、所有確認をやり直してください',
+          },
+          detail,
+        );
+      }
+      // 時間をおいて再確認する
+      const delay = CHECK_DELAYS_S[Math.min(n, CHECK_DELAYS_S.length - 1)]!;
+      await withOrg(db, orgId, async (tx) => {
+        await tx
+          .update(siteDomains)
+          .set({
+            lastError: problem,
+            certCheckedAt: new Date(),
+            certDetail: { ...detail, checks: n + 1 },
+            updatedAt: new Date(),
+          })
+          .where(and(eq(siteDomains.id, d.id), eq(siteDomains.status, 'verified')));
+        await enqueueJob(tx, {
+          type: CERT_JOB,
+          orgId,
+          payload: { domainId: d.id, n: n + 1 },
+          idempotencyKey: `cert:${d.id}:${d.verifiedAt?.getTime() ?? 0}:${n + 1}`,
+          priority: 30,
+          maxAttempts: 3,
+          runAt: new Date(Date.now() + delay * 1000),
+        });
+      });
+      return { domainId: d.id, state: 'pending', next: delay };
+    },
+  };
+}
+
+async function finishCert(
+  db: Database,
+  provider: CertProvider,
+  d: SiteDomain,
+  state: 'issued' | 'failed',
+  problem: DomainProblem | null,
+  detail: Record<string, unknown>,
+) {
+  const now = new Date();
+  await withOrg(db, d.orgId, async (tx) => {
+    const [updated] = await tx
+      .update(siteDomains)
+      .set(
+        state === 'issued'
+          ? {
+              status: 'active',
+              certStatus: 'issued',
+              certDriver: provider.driver,
+              certSimulated: provider.simulated,
+              certIssuedAt: now,
+              certCheckedAt: now,
+              certDetail: detail,
+              lastError: null,
+              updatedAt: now,
+            }
+          : {
+              certStatus: 'failed',
+              certCheckedAt: now,
+              certDetail: detail,
+              lastError: problem,
+              updatedAt: now,
+            },
+      )
+      .where(and(eq(siteDomains.id, d.id), eq(siteDomains.status, 'verified')))
+      .returning();
+    if (updated && state === 'issued') await ensurePrimary(tx, d.siteId, d.id);
+    if (updated)
+      await recordAudit(tx, {
+        orgId: d.orgId,
+        actorUserId: null,
+        action: state === 'issued' ? 'domain.active' : 'domain.cert_failed',
+        targetType: 'site',
+        targetId: d.siteId,
+        data: { domainId: d.id, hostname: d.hostname },
+      });
+  });
+  return { domainId: d.id, state };
+}
+
+export const certHandler = createCertHandler();
+
+/**
+ * 前段のプロキシ（on_demand）の証明書発行の可否。配信するホスト名（確認済みの独自ドメイン・
+ * 既存サイトのサブドメイン）だけを許可し、無関係なホスト名での大量発行を防ぐ。
+ */
+export async function tlsAllowed(db: Database, hostRaw: string): Promise<boolean> {
+  const c = getConfig();
+  const host = hostRaw.trim().toLowerCase().replace(/\.$/, '');
+  const suffix = `.${c.SITES_BASE_DOMAIN}`;
+  return withSystem(db, async (tx) => {
+    if (host.endsWith(suffix)) {
+      const label = host.slice(0, -suffix.length);
+      const rows = await tx
+        .select({ id: sites.id })
+        .from(sites)
+        .where(and(eq(sites.subdomain, label), isNull(sites.archivedAt)));
+      return rows.length > 0;
+    }
+    const rows = await tx
+      .select({ id: siteDomains.id })
+      .from(siteDomains)
+      .where(
+        and(eq(siteDomains.hostname, host), inArray(siteDomains.status, ['verified', 'active'])),
+      );
+    return rows.length > 0;
+  });
+}

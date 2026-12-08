@@ -196,11 +196,21 @@ export const sites = pgTable(
     /** 編集中の最新版（下書きの先頭）。編集は基準版がこれと一致するときだけ受け付ける。 */
     draftRevisionId: uuid('draft_revision_id'),
     draftRevisionNumber: integer('draft_revision_number').notNull().default(0),
+    /** 公開用のサブドメイン（<subdomain>.<SITES_BASE_DOMAIN>）。全組織で一意 */
+    subdomain: text('subdomain').notNull(),
+    /** 配信中の公開版（M05）。ビルド完了後にだけ切り替える。null は未公開 */
+    publishedPublicationId: uuid('published_publication_id'),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    /** 公開版の通し番号の最大値（サイトの行ロック下で採番する） */
+    publicationCount: integer('publication_count').notNull().default(0),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [uniqueIndex('sites_org_slug_uq').on(t.orgId, t.slug)],
+  (t) => [
+    uniqueIndex('sites_org_slug_uq').on(t.orgId, t.slug),
+    uniqueIndex('sites_subdomain_uq').on(t.subdomain),
+  ],
 );
 export type Site = typeof sites.$inferSelect;
 
@@ -471,3 +481,212 @@ export const aiRuns = pgTable(
   ],
 );
 export type AiRun = typeof aiRuns.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// 公開（M05）。検査済みの不変スナップショット（公開版）と、配信先の参照（sites.published_publication_id）を分ける。
+// ---------------------------------------------------------------------------
+export const publicationKind = pgEnum('publication_kind', ['publish', 'restore']);
+export const publicationStatus = pgEnum('publication_status', [
+  'queued',
+  'building',
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
+export type PublicationStatus = (typeof publicationStatus.enumValues)[number];
+
+/** 公開前検査の結果。error があるとビルドしない */
+export interface PublishCheck {
+  level: 'error' | 'warning';
+  code: string;
+  message: string;
+  pageId?: string;
+  sectionId?: string;
+}
+
+export interface PublicationFile {
+  /** ストレージのキー（内容のハッシュを含み、上書きしない） */
+  key: string;
+  contentType: string;
+  size: number;
+  etag: string;
+}
+
+/** 公開版の中身。配信はこの一覧にあるファイルだけを返す */
+export interface PublicationManifest {
+  version: 1;
+  /** ページのURL（先頭の / なし。トップは ''） → HTML */
+  pages: Record<string, PublicationFile & { pageId: string; title: string }>;
+  notFound: PublicationFile;
+  /** /_m/ 以下の配信パス → 素材・実行ファイル */
+  files: Record<string, PublicationFile>;
+  revisionNumber: number;
+  builtAt: string;
+  rendererVersion: string;
+}
+
+export interface PublicationError {
+  code: string;
+  message: string;
+  retryable: boolean;
+  details?: unknown;
+}
+
+export const sitePublications = pgTable(
+  'site_publications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    /** サイト内の通し番号（公開 #N） */
+    number: integer('number').notNull(),
+    kind: publicationKind('kind').notNull(),
+    status: publicationStatus('status').notNull().default('queued'),
+    /** 元にした下書きの版 */
+    revisionId: uuid('revision_id').notNull(),
+    revisionNumber: integer('revision_number').notNull(),
+    /** 復元の場合、中身を引き継いだ公開版 */
+    sourcePublicationId: uuid('source_publication_id'),
+    /** 公開操作の再送・連打を1件にまとめるキー（画面が操作ごとに発行する） */
+    requestId: text('request_id').notNull(),
+    jobId: uuid('job_id'),
+    checks: jsonb('checks').$type<PublishCheck[]>(),
+    manifest: jsonb('manifest').$type<PublicationManifest>(),
+    error: jsonb('error').$type<PublicationError>(),
+    attempts: integer('attempts').notNull().default(0),
+    pageCount: integer('page_count'),
+    byteSize: bigint('byte_size', { mode: 'number' }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('site_publications_site_request_uq').on(t.siteId, t.requestId),
+    uniqueIndex('site_publications_site_number_uq').on(t.siteId, t.number),
+    index('site_publications_site_idx').on(t.siteId, t.createdAt),
+  ],
+);
+export type SitePublication = typeof sitePublications.$inferSelect;
+
+export const domainStatus = pgEnum('domain_status', [
+  /** 所有確認（DNS の TXT レコード）待ち */
+  'pending',
+  /** 所有確認済み。証明書の発行・HTTPS の確認待ち（http では配信する） */
+  'verified',
+  /** 証明書が発行され、HTTPS で表示できることを確認済み */
+  'active',
+  /** 削除、または別の組織が所有を確認したため手放した */
+  'released',
+]);
+export type DomainStatus = (typeof domainStatus.enumValues)[number];
+export const certStatus = pgEnum('cert_status', ['none', 'pending', 'issued', 'failed']);
+
+export interface DomainProblem {
+  code: string;
+  message: string;
+}
+
+export const siteDomains = pgTable(
+  'site_domains',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    /** 小文字・末尾のドットなし・ASCII（国際化ドメインは punycode） */
+    hostname: text('hostname').notNull(),
+    status: domainStatus('status').notNull().default('pending'),
+    /** _mirai-verify.<hostname> の TXT に設定してもらう値。同じ組織・同じホスト名では使い回す */
+    verificationToken: text('verification_token').notNull(),
+    /** 公開ページの正規のホスト名（ほかのホスト名からはここへ転送する） */
+    isPrimary: boolean('is_primary').notNull().default(false),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    lastError: jsonb('last_error').$type<DomainProblem>(),
+    certStatus: certStatus('cert_status').notNull().default('none'),
+    certDriver: text('cert_driver'),
+    /** 模擬の証明書（開発・試験）。実際の HTTPS ではない */
+    certSimulated: boolean('cert_simulated').notNull().default(false),
+    certCheckedAt: timestamp('cert_checked_at', { withTimezone: true }),
+    certIssuedAt: timestamp('cert_issued_at', { withTimezone: true }),
+    certDetail: jsonb('cert_detail').$type<Record<string, unknown>>(),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+    releasedReason: text('released_reason'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [
+    // 配信に使うホスト名は全組織で1件だけ
+    uniqueIndex('site_domains_live_host_uq')
+      .on(t.hostname)
+      .where(sql`${t.status} in ('verified', 'active')`),
+    uniqueIndex('site_domains_site_host_uq')
+      .on(t.siteId, t.hostname)
+      .where(sql`${t.status} <> 'released'`),
+    index('site_domains_host_idx').on(t.hostname),
+    index('site_domains_site_idx').on(t.siteId),
+  ],
+);
+export type SiteDomain = typeof siteDomains.$inferSelect;
+
+/**
+ * 下書きの限定共有（M05）。リンクを知っているだけでは見られず、許可したメールアドレスで
+ * 確認コードを受け取った人（または組織のメンバー）だけが閲覧できる。
+ */
+export const previewShares = pgTable(
+  'preview_shares',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    /** 共有する版。null は「最新の下書き」（共有後の編集も見える） */
+    revisionId: uuid('revision_id'),
+    label: text('label').notNull(),
+    /** 閲覧を許可するメールアドレス（小文字） */
+    allowedEmails: text('allowed_emails').array().notNull(),
+    /** リンクの識別子（推測できない乱数。閲覧には別途メールの確認が必要） */
+    token: text('token').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    lastViewedAt: timestamp('last_viewed_at', { withTimezone: true }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('preview_shares_token_uq').on(t.token),
+    index('preview_shares_site_idx').on(t.siteId, t.createdAt),
+  ],
+);
+export type PreviewShare = typeof previewShares.$inferSelect;
+
+export const previewShareCodes = pgTable(
+  'preview_share_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shareId: uuid('share_id')
+      .notNull()
+      .references(() => previewShares.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('preview_share_codes_share_idx').on(t.shareId, t.email, t.createdAt)],
+);

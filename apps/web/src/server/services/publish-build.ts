@@ -1,0 +1,413 @@
+/**
+ * 公開ビルドのジョブ（ワーカーで実行）。公開ファイルを作り、完了後に配信中の公開版を切り替える。
+ * react-dom/server を使うため、Next のルートからは読み込まない（受付・履歴・復元は publications.ts）。
+ */
+import { createHash } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { collectAssetRefs, type AssetRef, type SiteDocument } from '@mirai/site-schema';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { getConfig } from '../config';
+import type { Database } from '../db/client';
+import {
+  sitePublications,
+  sites,
+  type AssetVersion,
+  type PublicationError,
+  type PublicationFile,
+  type PublicationManifest,
+  type SitePublication,
+} from '../db/schema';
+import { withOrg } from '../db/tenant';
+import { JobError, type JobHandler } from '../jobs/worker';
+import { log } from '../log';
+import {
+  hasErrors,
+  resolveVersion,
+  runPublishChecks,
+  type AssetLookupEntry,
+} from '../publish/checks';
+import {
+  pagePath,
+  pageTitle,
+  RENDERER_VERSION,
+  renderNotFoundPage,
+  renderPublishedPage,
+  type PublishedAssets,
+} from '../publish/render';
+import { loadRuntimeBundle, type RuntimeBundle } from '../publish/runtime';
+import { getStorage, type ObjectStorage } from '../storage';
+import { recordAudit } from './audit';
+import { resolveOrgContext } from './context';
+import { ACTIVE, assetLookup, isUuid, loadDocument, PUBLISH_JOB, TERMINAL } from './publications';
+
+const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+
+const EXT_BY_TYPE: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/avif': 'avif',
+  'image/svg+xml': 'svg',
+  'model/gltf-binary': 'glb',
+};
+
+function extensionFor(v: AssetVersion): string {
+  const byType = EXT_BY_TYPE[v.contentType];
+  if (byType) return byType;
+  const m = /\.([a-z0-9]{1,8})$/i.exec(v.originalFilename);
+  return m ? m[1]!.toLowerCase() : 'bin';
+}
+
+export interface PublishHandlerOptions {
+  /** 試験で保存先を差し替える（書き込み失敗の再現など） */
+  storage?: () => ObjectStorage;
+  runtime?: () => Promise<RuntimeBundle>;
+  /** 試験用：各ページを書いた後に呼ぶ */
+  afterPage?: (index: number) => Promise<void>;
+}
+
+class Cancelled extends Error {}
+
+function throwIfAborted(signal: AbortSignal) {
+  if (signal.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new JobError('中断されました', 'aborted');
+  }
+}
+
+interface BuildInput {
+  orgId: string;
+  siteId: string;
+  publicationId: string;
+  revisionNumber: number;
+  document: SiteDocument;
+  lookup: Map<string, AssetLookupEntry>;
+  storage: ObjectStorage;
+  runtime: RuntimeBundle;
+  signal: AbortSignal;
+  delayMs: number;
+  afterPage?: (index: number) => Promise<void>;
+}
+
+/**
+ * 公開版のファイルを作る。素材と実行ファイルは内容のハッシュで、ページは公開版IDの下に書く。
+ * 途中で止まっても配信中の公開版には触れない（参照の切り替えは呼び出し側が最後に行う）。
+ */
+async function buildFiles(input: BuildInput): Promise<{
+  manifest: PublicationManifest;
+  pageCount: number;
+  byteSize: number;
+}> {
+  const { storage, runtime, signal, document: doc } = input;
+  const files: Record<string, PublicationFile> = {};
+  let byteSize = 0;
+
+  // 実行ファイル（3D演出を動かす部分・スタイル・デコーダー）
+  for (const f of runtime.manifest.files) {
+    throwIfAborted(signal);
+    const key = `runtime/${f.path}`;
+    const head = await storage.head(key);
+    if (!head || head.size !== f.size) {
+      const body = await runtime.read(f.path);
+      if (sha256(body) !== f.sha256) throw new Error(`実行ファイルが一覧と一致しません: ${f.path}`);
+      await storage.put(key, body, f.contentType);
+    }
+    files[`r/${f.path}`] = { key, contentType: f.contentType, size: f.size, etag: f.sha256 };
+  }
+
+  // 素材（参照された版を固定して写す）
+  const assetPaths = new Map<string, string>();
+  const illustrative = new Set<string>();
+  for (const use of collectAssetRefs(doc)) {
+    const entry = input.lookup.get(use.assetId);
+    const v = resolveVersion(entry, use.version);
+    if (!entry || !v) throw new JobError('素材が見つかりません', 'publish_check_failed');
+    const refKey = `${use.assetId}@${use.version ?? 'latest'}`;
+    if (assetPaths.has(refKey)) continue;
+    throwIfAborted(signal);
+    const ext = extensionFor(v);
+    const name = `${v.sha256}.${ext}`;
+    const key = `public/${input.orgId}/${name}`;
+    if (!files[`a/${name}`]) {
+      const head = await storage.head(key);
+      if (!head || head.size !== v.size) {
+        const obj = await storage.get(v.storageKey);
+        if (!obj) throw new Error(`素材のファイルが見つかりません: ${entry.asset.name}`);
+        await storage.put(key, obj.body, v.contentType);
+      }
+      files[`a/${name}`] = { key, contentType: v.contentType, size: v.size, etag: v.sha256 };
+      byteSize += v.size;
+    }
+    assetPaths.set(refKey, `/_m/a/${name}`);
+    if (entry.asset.rights === 'generic') illustrative.add(use.assetId);
+  }
+  const assetsCtx: PublishedAssets = {
+    url: (ref: AssetRef) => assetPaths.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
+    illustrative: (ref: AssetRef) => illustrative.has(ref.assetId),
+  };
+  const rt = {
+    script: `/_m/r/${runtime.manifest.script}`,
+    styles: runtime.manifest.styles.map((s) => `/_m/r/${s}`),
+    vendorBase: `/_m/r/${runtime.manifest.vendorBase}`,
+  };
+
+  // ページ
+  const prefix = `published/${input.siteId}/${input.publicationId}`;
+  const pages: PublicationManifest['pages'] = {};
+  let index = 0;
+  for (const page of doc.pages) {
+    throwIfAborted(signal);
+    const html = Buffer.from(renderPublishedPage({ doc, page, assets: assetsCtx, runtime: rt }));
+    const key = `${prefix}/pages/${page.slug || 'index'}.html`;
+    await storage.put(key, html, 'text/html; charset=utf-8');
+    pages[page.slug] = {
+      key,
+      contentType: 'text/html; charset=utf-8',
+      size: html.length,
+      etag: sha256(html),
+      pageId: page.id,
+      title: pageTitle(doc, page),
+    };
+    byteSize += html.length;
+    index += 1;
+    await input.afterPage?.(index);
+    if (input.delayMs > 0) await sleep(input.delayMs, undefined, { signal }).catch(() => {});
+  }
+  throwIfAborted(signal);
+  const nf = Buffer.from(renderNotFoundPage({ doc, assets: assetsCtx, runtime: rt }));
+  const nfKey = `${prefix}/404.html`;
+  await storage.put(nfKey, nf, 'text/html; charset=utf-8');
+
+  return {
+    manifest: {
+      version: 1,
+      pages,
+      notFound: {
+        key: nfKey,
+        contentType: 'text/html; charset=utf-8',
+        size: nf.length,
+        etag: sha256(nf),
+      },
+      files,
+      revisionNumber: input.revisionNumber,
+      builtAt: new Date().toISOString(),
+      rendererVersion: RENDERER_VERSION,
+    },
+    pageCount: doc.pages.length,
+    byteSize,
+  };
+}
+
+async function markFailed(
+  db: Database,
+  pub: SitePublication,
+  error: PublicationError,
+  willRetry: boolean,
+) {
+  await withOrg(db, pub.orgId, (tx) =>
+    tx
+      .update(sitePublications)
+      .set(
+        willRetry
+          ? { status: 'queued', error, updatedAt: new Date() }
+          : { status: 'failed', error, finishedAt: new Date(), updatedAt: new Date() },
+      )
+      .where(and(eq(sitePublications.id, pub.id), inArray(sitePublications.status, ACTIVE))),
+  );
+}
+
+export function createPublishHandler(options: PublishHandlerOptions = {}): JobHandler {
+  return {
+    type: PUBLISH_JOB,
+    async run({ job, db, signal }) {
+      const publicationId = String(job.payload.publicationId ?? '');
+      const orgId = job.orgId;
+      if (!orgId || !isUuid(publicationId))
+        throw new JobError('ジョブの内容が不正です', 'bad_payload');
+      const config = getConfig();
+
+      const pub = await withOrg(db, orgId, async (tx) => {
+        const [p] = await tx
+          .select()
+          .from(sitePublications)
+          .where(eq(sitePublications.id, publicationId));
+        return p ?? null;
+      });
+      if (!pub) return { skipped: 'publication_not_found' };
+      // 少なくとも1回実行のため、確定済みの公開版は何もしない（再送で参照を動かさない）
+      if (TERMINAL.has(pub.status)) return { status: pub.status };
+
+      const fail = async (error: PublicationError): Promise<never> => {
+        const willRetry = error.retryable && job.attempts < job.maxAttempts;
+        await markFailed(db, pub, error, willRetry);
+        throw new JobError(error.message, error.code, willRetry);
+      };
+
+      // 依頼者の権限で公開する。権限を失っていれば公開しない
+      try {
+        if (!pub.createdBy) throw new Error('no user');
+        await resolveOrgContext(db, pub.createdBy, orgId, 'site.publish');
+      } catch {
+        return fail({
+          code: 'publish_forbidden',
+          message: '依頼者がこのサイトを公開できなくなったため、公開しませんでした',
+          retryable: false,
+        });
+      }
+
+      const started = await withOrg(db, orgId, (tx) =>
+        tx
+          .update(sitePublications)
+          .set({
+            status: 'building',
+            startedAt: pub.startedAt ?? new Date(),
+            attempts: sql`${sitePublications.attempts} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(sitePublications.id, pub.id), inArray(sitePublications.status, ACTIVE)))
+          .returning(),
+      );
+      if (started.length === 0) return { status: 'cancelled' };
+
+      const loaded = await withOrg(db, orgId, async (tx) => {
+        const l = await loadDocument(tx, orgId, pub.siteId, pub.revisionId);
+        if (!l) return null;
+        return { ...l, lookup: await assetLookup(tx, orgId, l.document) };
+      });
+      if (!loaded) {
+        return fail({
+          code: 'revision_missing',
+          message: '元の版が見つかりません',
+          retryable: false,
+        });
+      }
+      const checks = runPublishChecks(loaded.document, (id) => loaded.lookup.get(id));
+      await withOrg(db, orgId, (tx) =>
+        tx.update(sitePublications).set({ checks }).where(eq(sitePublications.id, pub.id)),
+      );
+      if (hasErrors(checks)) {
+        return fail({
+          code: 'publish_check_failed',
+          message: '公開前の確認で問題が見つかりました。修正してから公開してください',
+          retryable: false,
+          details: { checks },
+        });
+      }
+
+      let runtime: RuntimeBundle;
+      try {
+        runtime = await (options.runtime ?? (() => loadRuntimeBundle(config.SITE_RUNTIME_DIR)))();
+      } catch (err) {
+        log.error('publish.runtime_missing', { error: String(err) });
+        return fail({
+          code: 'runtime_missing',
+          message: '公開用の実行ファイルが配置されていません。運営者に連絡してください',
+          retryable: false,
+        });
+      }
+
+      let built: Awaited<ReturnType<typeof buildFiles>>;
+      try {
+        built = await buildFiles({
+          orgId,
+          siteId: pub.siteId,
+          publicationId: pub.id,
+          revisionNumber: pub.revisionNumber,
+          document: loaded.document,
+          lookup: loaded.lookup,
+          storage: (options.storage ?? getStorage)(),
+          runtime,
+          signal,
+          delayMs: config.PUBLISH_STEP_DELAY_MS,
+          afterPage: options.afterPage,
+        });
+      } catch (err) {
+        const reason = signal.aborted ? signal.reason : err;
+        if (reason instanceof JobError) {
+          if (reason.code === 'cancelled') {
+            // 中止は cancelPublication が記録済み
+            throw reason;
+          }
+          if (reason.code === 'timeout' || reason.code === 'lock_lost') {
+            return fail({
+              code: 'publish_timeout',
+              message: '公開ビルドが時間内に終わりませんでした。配信中の公開版は変わっていません',
+              retryable: true,
+            });
+          }
+          return fail({ code: reason.code, message: reason.message, retryable: reason.retryable });
+        }
+        log.warn('publish.build_failed', { publicationId: pub.id, error: String(reason) });
+        return fail({
+          code: 'publish_build_failed',
+          message: '公開ファイルの作成に失敗しました。配信中の公開版は変わっていません',
+          retryable: true,
+          details: { cause: reason instanceof Error ? reason.message : String(reason) },
+        });
+      }
+
+      // ビルドが終わってから、配信先の参照を切り替える（中止されていれば切り替えない）
+      try {
+        await withOrg(db, orgId, async (tx) => {
+          const [site] = await tx
+            .select()
+            .from(sites)
+            .where(eq(sites.id, pub.siteId))
+            .for('update');
+          const [current] = await tx
+            .select()
+            .from(sitePublications)
+            .where(eq(sitePublications.id, pub.id))
+            .for('update');
+          if (!site || !current || current.status !== 'building' || signal.aborted)
+            throw new Cancelled();
+          const now = new Date();
+          await tx
+            .update(sitePublications)
+            .set({
+              status: 'succeeded',
+              manifest: built.manifest,
+              pageCount: built.pageCount,
+              byteSize: built.byteSize,
+              error: null,
+              finishedAt: now,
+              updatedAt: now,
+            })
+            .where(eq(sitePublications.id, pub.id));
+          await tx
+            .update(sites)
+            .set({ publishedPublicationId: pub.id, publishedAt: now, updatedAt: now })
+            .where(eq(sites.id, pub.siteId));
+          await recordAudit(tx, {
+            orgId,
+            actorUserId: pub.createdBy,
+            action: 'site.publish',
+            targetType: 'site',
+            targetId: pub.siteId,
+            data: {
+              publicationId: pub.id,
+              number: pub.number,
+              revisionNumber: pub.revisionNumber,
+              previousPublicationId: site.publishedPublicationId,
+              pages: built.pageCount,
+            },
+          });
+        });
+      } catch (err) {
+        if (err instanceof Cancelled) return { status: 'cancelled' };
+        throw err;
+      }
+      return { publicationId: pub.id, number: pub.number, pages: built.pageCount };
+    },
+  };
+}
+
+export const publishHandler = createPublishHandler();
+
+/** 公開URL（パス）の一覧。管理画面の表示用 */
+export function publishedPaths(manifest: PublicationManifest | null): string[] {
+  if (!manifest) return [];
+  return Object.keys(manifest.pages).map(pagePath);
+}

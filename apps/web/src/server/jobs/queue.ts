@@ -204,7 +204,7 @@ export async function failJob(
  * 完了済みのジョブは変更しない。
  */
 export async function requestJobCancel(
-  db: Database,
+  db: Database | Tx,
   jobId: string,
 ): Promise<'cancelled' | 'requested' | 'already_finished' | 'not_found'> {
   const queued = await db

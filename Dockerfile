@@ -26,7 +26,8 @@ RUN pnpm --filter @mirai/web build
 FROM ${NODE_IMAGE} AS runtime
 ARG APP_VERSION=dev
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
-    APP_VERSION=${APP_VERSION} MIGRATIONS_DIR=/app/apps/web/drizzle
+    APP_VERSION=${APP_VERSION} MIGRATIONS_DIR=/app/apps/web/drizzle \
+    SITE_RUNTIME_DIR=/app/apps/web/dist/site-runtime
 WORKDIR /app
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /repo/apps/web/dist ./apps/web/dist

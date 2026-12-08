@@ -9,4 +9,5 @@ process.env.SESSION_SECRET = 'test-only-secret-0123456789abcdef0123456789';
 process.env.STORAGE_DRIVER = 'local';
 process.env.STORAGE_LOCAL_DIR = path.join(os.tmpdir(), `mirai-test-storage-${process.pid}`);
 process.env.LOG_LEVEL = 'error';
+process.env.SITE_RUNTIME_DIR = inject('siteRuntimeDir');
 resetConfigForTests();

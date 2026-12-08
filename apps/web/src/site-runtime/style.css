@@ -1,0 +1,3 @@
+/* 公開版のスタイル（プレビューと同じ site.css ＋公開版だけの土台） */
+@import '../site-renderer/site.css';
+@import '../site-renderer/published.css';
