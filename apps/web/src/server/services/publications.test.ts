@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { newId } from '@mirai/site-schema';
+import { newId, sourceHash, translatableFields } from '@mirai/site-schema';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOwner, PNG_1x1 } from '../../../test/factories';
@@ -574,6 +574,119 @@ describe('検索向けの配信（M06）', () => {
     const back = await get(host, '/products/r1');
     expect(back.res.status).toBe(301);
     expect(back.res.headers.get('location')).toBe(`http://${host}/ring-light`);
+  });
+
+  it('多言語（VX-A-003）：URL を変えると /ko/旧URL は /ko/新URL へ、公開をやめた言語の旧URLは転送しない', async () => {
+    await seedDoc(owner.ctx, siteId);
+    // 韓国語版を公開の対象に足し、すべての項目に確認済みの訳を付ける
+    let d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }],
+    });
+    d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [
+        {
+          op: 'set_translations',
+          lang: 'ko',
+          entries: Object.fromEntries(
+            translatableFields(d.document).map((f) => [
+              f.key,
+              {
+                v: Array.isArray(f.value) ? f.value.map((x) => `KO ${x}`) : `KO ${f.value}`,
+                s: 'approved' as const,
+                h: sourceHash(f.value),
+              },
+            ]),
+          ),
+        },
+      ],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    expect((await get(host, '/ko/ring-light')).res.status).toBe(200);
+
+    const moveTo = async (slug: string) => {
+      const dd = await getDraft(owner.ctx, siteId);
+      await applyEdit(owner.ctx, siteId, {
+        baseRevisionId: dd.revision.id,
+        ops: [{ op: 'update_page', pageId: 'pg_prod000001', changes: { slug } }],
+      });
+      await publish(owner.ctx, siteId);
+      await runJob();
+    };
+    await moveTo('products/r1');
+    const ko = await get(host, '/ko/ring-light?utm_source=x');
+    expect(ko.res.status).toBe(301);
+    expect(ko.res.headers.get('location')).toBe(`http://${host}/ko/products/r1?utm_source=x`);
+    const ja = await get(host, '/ring-light');
+    expect(ja.res.headers.get('location')).toBe(`http://${host}/products/r1`);
+    // 言語のトップは転送しない（今のページ）
+    expect((await get(host, '/ko')).res.status).toBe(200);
+    // 新しい URL の韓国語版：hreflang・言語の切り替え・サイトマップも新しい URL
+    const page = await get(host, '/ko/products/r1');
+    expect(page.res.status).toBe(200);
+    expect(page.text).toContain(`hreflang="ja" href="http://${host}/products/r1"`);
+    expect(page.text).toContain(`hreflang="ko" href="http://${host}/ko/products/r1"`);
+    expect(page.text).not.toContain('ring-light');
+    const sitemap = (await get(host, '/sitemap.xml')).text;
+    expect(sitemap).toContain('/ko/products/r1<');
+    expect(sitemap).not.toContain('ring-light');
+
+    // 2回目の変更：最初の URL も途中の URL も、連鎖させずに今の URL へ（同じ言語）
+    await moveTo('products/ring-r1');
+    for (const from of ['/ko/ring-light', '/ko/products/r1']) {
+      const r = await get(host, from);
+      expect([from, r.res.status, r.res.headers.get('location')]).toEqual([
+        from,
+        301,
+        `http://${host}/ko/products/ring-r1`,
+      ]);
+    }
+
+    // 韓国語版の公開をやめる：韓国語の旧URL・今の URL とも転送せず 404（日本語のページへも送らない）
+    d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: false }] } }],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    for (const from of ['/ko', '/ko/ring-light', '/ko/products/r1', '/ko/products/ring-r1']) {
+      const r = await get(host, from);
+      expect([from, r.res.status, r.res.headers.get('location')]).toEqual([from, 404, null]);
+      expect(r.text).not.toContain('KO ');
+    }
+    expect((await get(host, '/ring-light')).res.headers.get('location')).toBe(
+      `http://${host}/products/ring-r1`,
+    );
+
+    // 独自ドメイン（正規のホスト名）でも同じ言語へ転送する
+    d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const custom = `www-${randomUUID().slice(0, 8)}.example.com`;
+    await withSystem(db, (tx) =>
+      tx.insert(siteDomains).values({
+        orgId: owner.ctx.orgId,
+        siteId,
+        hostname: custom,
+        status: 'active',
+        verificationToken: 'x',
+        isPrimary: true,
+        certStatus: 'issued',
+      }),
+    );
+    resetServeCacheForTests();
+    const viaCustom = await get(custom, '/ko/ring-light');
+    expect(viaCustom.res.status).toBe(301);
+    expect(viaCustom.res.headers.get('location')).toBe(`http://${custom}/ko/products/ring-r1`);
   });
 
   it('公開前検査は本文と事業情報の不一致・却下された事実を知らせ、ページごとの検索情報を返す', async () => {

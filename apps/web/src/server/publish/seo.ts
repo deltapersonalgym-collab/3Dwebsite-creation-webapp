@@ -210,36 +210,88 @@ export const indexable = (page: Page) => !page.seo?.noindex;
 /** 旧URLの転送の上限（古いものから捨てる） */
 const MAX_REDIRECTS = 500;
 
+/** 転送の照合に使う公開版のページ（ID・URL・言語）。lang は追加の言語だけ（既定の言語は空） */
+export interface RedirectPage {
+  id: string;
+  slug: string;
+  lang?: string;
+}
+
+type ManifestPage = PublicationManifest['pages'][string];
+
+/** 公開版のページの言語（追加の言語の URL だけ。既定の言語・単一言語の公開版は空） */
+const langKeyOf = (path: string, f: Pick<ManifestPage, 'lang' | 'baseSlug'>) =>
+  f.lang && f.baseSlug !== undefined && f.baseSlug !== path ? f.lang : '';
+
 /**
- * 旧URL → ページID の転送表。以前の公開版のURLが変わったページへ転送する。
- * 今のページと同じURL・削除されたページへの転送は作らない。転送の連鎖は作らず、常に今のURLへ向ける。
+ * 転送表の値を読む。値は既定の言語なら「ページID」、追加の言語なら「言語:ページID」。
+ * 以前の公開版の値（ページIDだけ）は、その公開版にある追加の言語の接頭辞（/ko/…）から言語を読む。
+ */
+export function parseRedirect(
+  path: string,
+  value: string,
+  m: Pick<PublicationManifest, 'pages'>,
+): { lang: string; pageId: string } {
+  const i = value.indexOf(':');
+  if (i > 0) return { lang: value.slice(0, i), pageId: value.slice(i + 1) };
+  const head = path.split('/')[0]!;
+  const langs = new Set<string>(Object.entries(m.pages).map(([p, f]) => langKeyOf(p, f)));
+  return { lang: head && langs.has(head) ? head : '', pageId: value };
+}
+
+/** 転送先の URL（同じ言語の、公開版にあるページだけ。なければ null） */
+export function redirectTarget(
+  m: Pick<PublicationManifest, 'pages'>,
+  path: string,
+  value: string,
+): string | null {
+  const to = parseRedirect(path, value, m);
+  const hit = Object.entries(m.pages).find(
+    ([p, f]) => f.pageId === to.pageId && langKeyOf(p, f) === to.lang,
+  );
+  return hit && hit[0] !== path ? hit[0] : null;
+}
+
+/**
+ * 旧URL → 転送先（同じ言語のページ）の転送表。以前の公開版の URL が変わったページへ転送する。
+ * 言語ごとに照合し、別の言語のページ・削除されたページ・今のページと同じ URL への転送は作らない。
+ * 公開をやめた言語の旧URLは保留として残すが、配信では転送しない（redirectTarget が同じ言語のページだけを返す）。
+ * 転送の連鎖は作らず、常に今の URL へ向ける（転送先は公開版のページだけなので、行き先も循環もサイトの外に出ない）。
  * @param previous 以前の公開版（古い順。配信中の公開版を最後に）
- * @param current 新しい公開版のページ（ID と URL）
+ * @param current 新しい公開版のページ（ID・URL・言語）
  */
 export function computeRedirects(
   previous: (Pick<PublicationManifest, 'pages' | 'redirects'> | null)[],
-  current: { id: string; slug: string }[],
+  current: RedirectPage[],
 ): Record<string, string> {
-  const slugOf = new Map(current.map((p) => [p.id, p.slug]));
+  const pathOf = new Map(current.map((p) => [`${p.lang ?? ''}:${p.id}`, p.slug]));
   const liveSlugs = new Set(current.map((p) => p.slug));
+  const liveLangs = new Set(current.map((p) => p.lang ?? ''));
+  const liveIds = new Set(current.map((p) => p.id));
   const out = new Map<string, string>();
-  const add = (slug: string, pageId: string) => {
-    const now = slugOf.get(pageId);
-    if (now === undefined || now === slug || liveSlugs.has(slug)) return;
+  const add = (slug: string, lang: string, pageId: string) => {
+    if (liveSlugs.has(slug)) return;
+    const now = pathOf.get(`${lang}:${pageId}`);
+    // 公開をやめた言語の旧URLは保留する（配信では転送しない。その言語の公開を戻したときに使う）
+    const dormant = now === undefined && !!lang && !liveLangs.has(lang) && liveIds.has(pageId);
+    if (!dormant && (now === undefined || now === slug)) return;
     out.delete(slug); // 新しい対応を後ろに置く（上限を超えたら古いものから捨てる）
-    out.set(slug, pageId);
+    out.set(slug, lang ? `${lang}:${pageId}` : pageId);
   };
   for (const m of previous) {
     if (!m) continue;
-    for (const [slug, pageId] of Object.entries(m.redirects ?? {})) add(slug, pageId);
-    for (const [slug, f] of Object.entries(m.pages)) add(slug, f.pageId);
+    for (const [slug, value] of Object.entries(m.redirects ?? {})) {
+      const r = parseRedirect(slug, value, m);
+      add(slug, r.lang, r.pageId);
+    }
+    for (const [slug, f] of Object.entries(m.pages)) add(slug, langKeyOf(slug, f), f.pageId);
   }
   return Object.fromEntries([...out].slice(-MAX_REDIRECTS));
 }
 
-/** 公開版のページ（ID と URL） */
-export const manifestPages = (m: Pick<PublicationManifest, 'pages'>) =>
-  Object.entries(m.pages).map(([slug, f]) => ({ id: f.pageId, slug }));
+/** 公開版のページ（ID・URL・言語） */
+export const manifestPages = (m: Pick<PublicationManifest, 'pages'>): RedirectPage[] =>
+  Object.entries(m.pages).map(([slug, f]) => ({ id: f.pageId, slug, lang: langKeyOf(slug, f) }));
 
 const xmlEscape = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

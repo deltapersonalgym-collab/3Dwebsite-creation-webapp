@@ -46,7 +46,7 @@ import { loadRuntimeBundle, type RuntimeBundle } from '../publish/runtime';
 import { publishedForms } from '../forms/definition';
 import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState, publishedExtensionBlocks } from '../extensions/blocks';
-import { computeRedirects, indexable } from '../publish/seo';
+import { computeRedirects, indexable, manifestPages } from '../publish/seo';
 import { ensureImageVariants, srcSetFor } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
@@ -285,7 +285,7 @@ async function buildFiles(input: BuildInput): Promise<{
         etag: sha256(nf),
       },
       files,
-      redirects: computeRedirects([input.previous], doc.pages),
+      redirects: computeRedirects([input.previous], manifestPages({ pages })),
       forms: publishedForms(doc, localized.slice(1)),
       extensionBlocks: publishedExtensionBlocks(doc),
       revisionNumber: input.revisionNumber,

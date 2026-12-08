@@ -32,7 +32,7 @@ import { log } from '../log';
 import { getStorage, type ObjectStorage } from '../storage';
 import { HEAD_MARK } from './constants';
 import { normalizeHost, subdomainOf } from './hosts';
-import { ORIGIN_MARK, robotsTxt, sitemapXml } from './seo';
+import { ORIGIN_MARK, redirectTarget, robotsTxt, sitemapXml } from './seo';
 
 /**
  * 公開版の配信。ホスト名 → サイト → 配信中の公開版（不変のスナップショット）を引き、
@@ -444,10 +444,11 @@ export async function serveSite(
   const page = manifest.pages[slug];
 
   // URL を変えたページは、旧URLから今のURLへ恒久的に転送する
+  // 転送先は同じ言語のページだけ（/ko/旧URL → /ko/新URL。公開しない言語・別の言語のページへは転送しない）
   const movedTo = page ? undefined : manifest.redirects?.[slug];
   if (movedTo) {
-    const target = Object.entries(manifest.pages).find(([, f]) => f.pageId === movedTo)?.[0];
-    if (target !== undefined) {
+    const target = redirectTarget(manifest, slug, movedTo);
+    if (target !== null) {
       return new Response(null, {
         status: 301,
         headers: {

@@ -6,7 +6,9 @@ import { factChecks, seoChecks, type CheckFact } from './checks';
 import { renderPublishedPage } from './render';
 import {
   computeRedirects,
+  manifestPages,
   ORIGIN_MARK,
+  redirectTarget,
   pageDescription,
   robotsTxt,
   seoSummary,
@@ -155,6 +157,82 @@ describe('サイトマップ・robots.txt・旧URL', () => {
       ],
     );
     expect(r4).toEqual({ mid: 'p' });
+  });
+
+  /**
+   * 多言語の公開版（VX-A-003）：既定の言語 def と追加の言語 extra のページ（home・p）を、slug の URL で作る。
+   * 既定の言語は接頭辞なし、追加の言語は /<lang>/ の下。
+   */
+  const multi = (def: string, extra: string[], slug: string) => {
+    const pages: Record<string, { pageId: string; lang?: string; baseSlug?: string }> = {};
+    for (const lang of [def, ...extra]) {
+      const pre = lang === def ? '' : lang;
+      pages[pre] = { pageId: 'home', lang, baseSlug: '' };
+      pages[pre ? `${pre}/${slug}` : slug] = { pageId: 'p', lang, baseSlug: slug };
+    }
+    return manifest(pages as Record<string, { pageId: string }>);
+  };
+
+  it.each([
+    ['ja', ['en', 'ko']],
+    ['en', ['ja', 'ko']],
+    ['ko', ['ja', 'en']],
+  ])('多言語：既定の言語 %s・追加の言語 %j の旧URLは、同じ言語の新URLへ転送する', (def, extra) => {
+    const m1 = multi(def, extra, 'old');
+    const m2pages = multi(def, extra, 'new');
+    const r2 = computeRedirects([m1], manifestPages(m2pages));
+    const m2 = { ...m2pages, redirects: r2 };
+    expect(redirectTarget(m2, 'old', r2.old!)).toBe('new');
+    for (const l of extra) expect(redirectTarget(m2, `${l}/old`, r2[`${l}/old`]!)).toBe(`${l}/new`);
+    // 言語のトップ（/ko など）は今のページなので転送しない
+    for (const l of extra) expect(r2[l]).toBeUndefined();
+    // 2回目の変更：最初の URL・途中の URL とも、連鎖させず今の URL へ
+    const m3pages = multi(def, extra, 'third');
+    const r3 = computeRedirects([m2], manifestPages(m3pages));
+    const m3 = { ...m3pages, redirects: r3 };
+    for (const l of extra)
+      for (const from of ['old', 'new'])
+        expect(redirectTarget(m3, `${l}/${from}`, r3[`${l}/${from}`]!)).toBe(`${l}/third`);
+    expect(redirectTarget(m3, 'old', r3.old!)).toBe('third');
+    // 転送先は転送元と同じにならない（循環しない）
+    for (const [from, v] of Object.entries(r3)) expect(redirectTarget(m3, from, v)).not.toBe(from);
+  });
+
+  it('多言語：公開をやめた言語の旧URLは転送しない（別の言語のページへも送らない）', () => {
+    const m1 = multi('ja', ['ko'], 'old');
+    const jaOnly = manifest({
+      '': { pageId: 'home' },
+      new: { pageId: 'p' },
+    });
+    const r2 = computeRedirects([m1], manifestPages(jaOnly));
+    const m2 = { ...jaOnly, redirects: r2 };
+    expect(redirectTarget(m2, 'old', r2.old!)).toBe('new');
+    // 韓国語の旧URLは保留（言語つき）として残るが、配信では転送先がない
+    expect(r2['ko/old']).toBe('ko:p');
+    expect(redirectTarget(m2, 'ko/old', r2['ko/old']!)).toBeNull();
+    expect(redirectTarget(m2, 'ko', r2.ko!)).toBeNull();
+    // 韓国語の公開を戻すと、保留していた旧URLから今の韓国語のページへ転送する
+    const back = multi('ja', ['ko'], 'new');
+    const r3 = computeRedirects([m2], manifestPages(back));
+    const m3 = { ...back, redirects: r3 };
+    expect(redirectTarget(m3, 'ko/old', r3['ko/old']!)).toBe('ko/new');
+    expect(r3.ko).toBeUndefined();
+  });
+
+  it('以前の形式の転送表（値がページIDだけ）も、旧URLの言語の接頭辞で同じ言語へ転送する', () => {
+    const m = multi('ja', ['ko'], 'new');
+    // 修正前の公開版の値：/ko/old → p（言語なし）
+    expect(redirectTarget(m, 'ko/old', 'p')).toBe('ko/new');
+    expect(redirectTarget(m, 'old', 'p')).toBe('new');
+    // 次の公開で、言語つきの値に直る
+    const r = computeRedirects(
+      [{ ...m, redirects: { 'ko/old': 'p', old: 'p' } }],
+      manifestPages(m),
+    );
+    expect(r).toEqual({ 'ko/old': 'ko:p', old: 'p' });
+    // 公開版にないページ・言語へは転送しない
+    expect(redirectTarget(m, 'en/old', 'en:p')).toBeNull();
+    expect(redirectTarget(m, 'x', 'gone')).toBeNull();
   });
 });
 
