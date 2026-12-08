@@ -261,6 +261,8 @@ test('AI の提案を待つ間も手で編集でき、手の変更は消えな�
   await saved(page);
 
   const askShorter = async () => {
+    // 狭い画面では右の欄がキャンバスに重なるので閉じてから選ぶ
+    await studio.closeRight();
     await h1.click();
     await page.getByTestId('toolbar-ai').click();
     const part = page.getByTestId('part-ai');

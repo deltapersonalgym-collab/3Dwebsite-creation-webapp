@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import pg from 'pg';
 import { E2E_DATABASE_URL, E2E_ENV } from './env';
@@ -204,3 +205,37 @@ export async function snap(
 
 /** 証跡を撮るときは高精細（2倍）で描く */
 export const shotScale = () => (process.env.E2E_SHOTS ? { deviceScaleFactor: 2 } : {});
+
+/**
+ * 公開サイト（*.sites.localhost）を Node から取得する。Node は *.localhost を名前解決しないため、
+ * 127.0.0.1 に Host を付けて送る（ブラウザは *.localhost をそのまま開ける）。転送は追わない。
+ */
+export function fetchSite(
+  url: string,
+  xff = '203.0.113.99',
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; text: string }> {
+  const u = new URL(url);
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port: u.port,
+        path: `${u.pathname}${u.search}`,
+        headers: { host: u.host, 'x-forwarded-for': xff },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            text: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}

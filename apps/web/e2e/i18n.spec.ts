@@ -6,7 +6,14 @@ import {
   type Cookie,
   type Page,
 } from '@playwright/test';
-import { apiSignUp, expectNoHorizontalOverflow, PASSWORD, SiteApi, uniqueEmail } from './helpers';
+import {
+  apiSignUp,
+  expectNoHorizontalOverflow,
+  fetchSite,
+  PASSWORD,
+  SiteApi,
+  uniqueEmail,
+} from './helpers';
 import { Studio } from './studio';
 
 // 管理画面の表示言語（日本語・English・한국어）と、顧客サイトの言語（既定の言語＋翻訳版）を分けて扱う。
@@ -177,7 +184,7 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     const before = (await site.draft()).document as unknown as {
       pages: { sections: { props: Record<string, unknown> }[]; scene?: unknown }[];
     };
-    const publicBefore = await (await page.request.get(`${publicBase}/`)).text();
+    const publicBefore = (await fetchSite(`${publicBase}/`)).text;
     const studio = new Studio(page);
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
 
@@ -218,16 +225,16 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
 
     // 日本語版の本文・3D は変わらない（変わったのは韓国語の訳だけ）
     const after = (await site.draft()).document as unknown as typeof before & {
-      translations?: Record<string, Record<string, { text: string }>>;
+      translations?: Record<string, Record<string, { v: unknown; s: string }>>;
     };
     expect(after.pages.map((p) => p.sections.map((s) => s.props))).toEqual(
       before.pages.map((p) => p.sections.map((s) => s.props)),
     );
     expect(after.pages.map((p) => p.scene)).toEqual(before.pages.map((p) => p.scene));
-    const ko = Object.values(after.translations?.ko ?? {}).map((e) => e.text);
+    const ko = Object.values(after.translations?.ko ?? {}).map((e) => e.v);
     expect(ko).toContain('히카리 조명의 매장과 사무실을 위한');
     // 公開版は変わらない（公開するまで）
-    expect(await (await page.request.get(`${publicBase}/`)).text()).toBe(publicBefore);
+    expect((await fetchSite(`${publicBase}/`)).text).toBe(publicBefore);
 
     // 3D の変更の範囲は「全言語に反映／この言語のみ」を編集の前に示す
     await studio.openLeft();
@@ -247,7 +254,8 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
     await page.getByTestId('edit-lang').selectOption('ko');
     await expect(page.getByTestId('translation-banner')).toBeVisible();
-    const sub = studio.preview.locator('[data-vx-path="props.subheading"]').first();
+    // 1行の項目（見出し）：ふだんは Enter で確定するので、変換中の Enter で確定しないことを確かめられる
+    const sub = studio.preview.locator('h1[data-vx-path="props.heading"]').first();
     const original = (await sub.innerText()).trim();
     const start = (await site.draft()).revision.number;
 
@@ -309,14 +317,14 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
 
     const origin = await publish(page.request, site);
-    const ja = await page.request.get(`${origin}/`);
-    const koRes = await page.request.get(`${origin}/ko`);
-    const enRes = await page.request.get(`${origin}/en`);
-    expect(ja.status()).toBe(200);
-    expect(koRes.status()).toBe(200);
-    expect(enRes.status()).toBe(404);
-    const jaHtml = await ja.text();
-    const koHtml = await koRes.text();
+    const ja = await fetchSite(`${origin}/`);
+    const koRes = await fetchSite(`${origin}/ko`);
+    const enRes = await fetchSite(`${origin}/en`);
+    expect(ja.status).toBe(200);
+    expect(koRes.status).toBe(200);
+    expect(enRes.status).toBe(404);
+    const jaHtml = ja.text;
+    const koHtml = koRes.text;
     expect(jaHtml).toMatch(/<html[^>]* lang="ja"/);
     expect(koHtml).toMatch(/<html[^>]* lang="ko"/);
     for (const html of [jaHtml, koHtml]) {
@@ -327,7 +335,7 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
       expect(html).not.toContain(`${origin}/en`);
     }
     expect(koHtml).toContain(`rel="canonical" href="${origin}/ko"`);
-    const sitemap = await (await page.request.get(`${origin}/sitemap.xml`)).text();
+    const sitemap = (await fetchSite(`${origin}/sitemap.xml`)).text;
     expect(sitemap).toContain(`${origin}/ko`);
     expect(sitemap).not.toContain(`${origin}/en`);
 
@@ -364,14 +372,14 @@ test('管理画面を3言語で開き、辞書にないキー・ほかの言語�
   expect(created.status()).toBe(200);
   const site = { siteId: (await created.json()).site.id as string };
   const cookies = (await request.storageState()).cookies;
-  const screens = [
-    `/app/${org.slug}`,
-    `/app/${org.slug}/sites/${site.siteId}`,
-    `/app/${org.slug}/sites/${site.siteId}/publish`,
-    `/app/${org.slug}/sites/${site.siteId}/facts`,
-    `/app/${org.slug}/members`,
-    `/app/${org.slug}/settings`,
-    `/app/account`,
+  const screens: [string, string][] = [
+    ['sites', `/app/${org.slug}`],
+    ['studio', `/app/${org.slug}/sites/${site.siteId}`],
+    ['publish', `/app/${org.slug}/sites/${site.siteId}/publish`],
+    ['facts', `/app/${org.slug}/sites/${site.siteId}/facts`],
+    ['members', `/app/${org.slug}/members`],
+    ['settings', `/app/${org.slug}/settings`],
+    ['account', `/app/account`],
   ];
   for (const locale of ['ja', 'en', 'ko'] as const) {
     const { ctx, page } = await uiContext(browser, locale, cookies);
@@ -383,7 +391,7 @@ test('管理画面を3言語で開き、辞書にないキー・ほかの言語�
       },
     ]);
     try {
-      for (const path of screens) {
+      for (const [name, path] of screens) {
         await page.goto(path);
         await expect(page.locator('html')).toHaveAttribute('lang', locale);
         await page.waitForLoadState('networkidle');
@@ -398,12 +406,7 @@ test('管理画面を3言語で開き、辞書にないキー・ほかの言語�
         if (testInfo.project.name === 'mobile-390') await expectNoHorizontalOverflow(page);
         if (process.env.E2E_SHOTS)
           await page.screenshot({
-            path: `${process.env.E2E_SHOTS}/i18n-${locale}${
-              path
-                .replace(/\/app\/[^/]+/, '')
-                .replace(/\/[0-9a-f-]{36}/, '/site')
-                .replace(/\//g, '_') || '_sites'
-            }${testInfo.project.name === 'mobile-390' ? '-390' : ''}.png`,
+            path: `${process.env.E2E_SHOTS}/i18n-${locale}-${name}${testInfo.project.name === 'mobile-390' ? '-390' : ''}.png`,
           });
       }
     } finally {

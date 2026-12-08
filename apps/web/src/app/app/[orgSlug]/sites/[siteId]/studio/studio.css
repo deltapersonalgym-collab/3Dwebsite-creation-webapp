@@ -666,6 +666,10 @@
 
 /* 狭い画面：キャンバスを全面に、左右の欄は上に重ねて開く */
 @media (max-width: 900px) {
+  /* 画面幅の判定（読み込み直後）より前に左右の欄が一瞬開いて見えないようにする */
+  .vx-studio[data-narrow='false'] > .vx-panel {
+    display: none;
+  }
   .vx-studio[data-narrow][data-left][data-right] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -692,19 +696,21 @@
   .vx-topbar__site strong {
     max-width: 12ch;
   }
+  /* 左右の欄はキャンバスの上に重ねる。上部のバー（取り消し・端末・公開）は隠さない */
   .vx-panel {
-    position: fixed;
-    top: 0;
-    bottom: 0;
+    position: relative;
     z-index: 50;
     width: min(360px, 92vw);
+    min-height: 0;
     box-shadow: var(--vx-shadow-2);
   }
   .vx-panel--left {
-    left: 0;
+    grid-area: stage;
+    justify-self: start;
   }
   .vx-panel--right {
-    right: 0;
+    grid-area: stage;
+    justify-self: end;
   }
   .vx-canvas {
     padding: 12px 8px;

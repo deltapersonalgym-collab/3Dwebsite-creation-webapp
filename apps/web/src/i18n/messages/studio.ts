@@ -151,6 +151,7 @@ export const studio = defineMessages({
     },
     inline: {
       label: 'キャンバスで編集中の文字。Enterで確定、Escで取り消し',
+      labelMultiline: 'キャンバスで編集中の文章。Ctrl（⌘）＋Enterで確定、Escで取り消し',
     },
     summary: {
       text: '{section}の{field}を変更',
@@ -472,6 +473,7 @@ export const studio = defineMessages({
     },
     inline: {
       label: 'Text being edited on the canvas. Press Enter to confirm or Esc to cancel.',
+      labelMultiline: 'Text being edited on the canvas. Ctrl (⌘)+Enter to finish, Esc to cancel',
     },
     summary: {
       text: 'Changed {field} in {section}',
@@ -796,6 +798,7 @@ export const studio = defineMessages({
     },
     inline: {
       label: '캔버스에서 편집 중인 텍스트. Enter로 확정, Esc로 취소',
+      labelMultiline: '캔버스에서 편집 중인 문장. Ctrl(⌘)+Enter로 확정, Esc로 취소',
     },
     summary: {
       text: '{section}의 {field} 변경',

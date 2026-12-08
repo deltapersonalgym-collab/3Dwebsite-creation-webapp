@@ -172,12 +172,17 @@ test('3系統の演出を操作でき、文字・CTAが重ならず横にはみ�
   await expect(s).toHaveAttribute('data-animation', '');
   await page.getByRole('button', { name: '動きを再開' }).click();
   await expect(s).toHaveAttribute('data-rotate-rpm', '6');
-  // 見出しとCTAは HTML。スマホでは見出し→3D の順（PCは横並び）
+  // 見出しとCTAは HTML。PCは横並び。スマホは主役の3D→見出し→行動ボタンの順で、
+  // ページを開いた最初の画面（844px）に見出しと行動ボタンまで入る（voxigon の構図、VX）
   const heading = page.getByRole('heading', { level: 1, name: 'リングライト R1' });
   const sceneBox = (await s.boundingBox())!;
   const headingBox = (await heading.boundingBox())!;
-  if (narrow) expect(headingBox.y).toBeLessThan(sceneBox.y);
-  else expect(headingBox.x + headingBox.width).toBeLessThanOrEqual(sceneBox.x + 1);
+  if (narrow) {
+    expect(sceneBox.y).toBeLessThan(headingBox.y);
+    const top = await page.evaluate(() => window.scrollY);
+    const cta = (await page.getByRole('link', { name: '資料を請求' }).first().boundingBox())!;
+    expect(cta.y + top + cta.height).toBeLessThanOrEqual(844);
+  } else expect(headingBox.x + headingBox.width).toBeLessThanOrEqual(sceneBox.x + 1);
   await expectUsable(page, page.getByRole('link', { name: '資料を請求' }));
   await expectNoHorizontalOverflow(page);
   // 3Dの読込（代替画像→canvas）でレイアウトがずれない（R11 の初期目標 CLS 0.1 以下）

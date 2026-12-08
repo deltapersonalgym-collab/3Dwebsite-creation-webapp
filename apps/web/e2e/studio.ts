@@ -35,14 +35,23 @@ export class Studio {
   get right() {
     return this.page.getByRole('complementary', { name: '設定', exact: true });
   }
+  /** レイヤーのセクションの一覧（狭い画面で左の欄を閉じていても属性を確かめられるよう CSS で探す） */
   get sections() {
-    return this.page.getByRole('list', { name: 'セクション一覧' });
+    return this.page.locator('ol[aria-label="セクション一覧"]');
   }
   get pages() {
-    return this.page.getByRole('list', { name: 'ページ一覧' });
+    return this.page.locator('ul[aria-label="ページ一覧"]');
+  }
+  /** 画面幅に合わせた構成（狭い画面では左右の欄を閉じる）が決まるまで待つ */
+  async ready() {
+    await expect(this.page.locator('.vx-studio')).toHaveAttribute(
+      'data-narrow',
+      this.narrow ? 'true' : 'false',
+    );
   }
 
   async openLeft() {
+    await this.ready();
     if (!(await this.left.isVisible()))
       await this.page
         .getByRole('button', { name: '構成（ページ・レイヤー）の表示を切り替える' })
@@ -51,11 +60,15 @@ export class Studio {
     return this.left;
   }
   async closeLeft() {
-    if (this.narrow && (await this.left.isVisible()))
+    if (!this.narrow) return;
+    await this.ready();
+    if (await this.left.isVisible())
       await this.left.getByRole('button', { name: '閉じる' }).first().click();
+    await expect(this.left).toBeHidden();
   }
   /** 右の欄を開き、指定したタブ（設定・AI・デザイン・言語・履歴）に切り替える */
   async openRight(tab?: '設定' | 'AI' | 'デザイン' | '言語' | '履歴') {
+    await this.ready();
     if (this.narrow) await this.closeLeft();
     if (!(await this.right.isVisible()))
       await this.page.getByRole('button', { name: '設定の表示を切り替える' }).click();
@@ -68,8 +81,11 @@ export class Studio {
     return this.right;
   }
   async closeRight() {
-    if (this.narrow && (await this.right.isVisible()))
+    if (!this.narrow) return;
+    await this.ready();
+    if (await this.right.isVisible())
       await this.right.getByRole('button', { name: '閉じる' }).first().click();
+    await expect(this.right).toBeHidden();
   }
 
   /** レイヤーのセクション（n番目） */

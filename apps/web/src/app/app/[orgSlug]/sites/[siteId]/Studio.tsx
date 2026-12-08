@@ -116,6 +116,25 @@ export function Studio(props: {
 
   const page = doc.pages.find((p) => p.id === pageId) ?? doc.pages[0]!;
 
+  // 狭い画面では左右の欄は同時に開かない（後から開いた方を残す。重なって下の欄を操作できなくなるため）
+  const prevPanels = useRef({ left: leftOpen, right: rightOpen });
+  useEffect(() => {
+    const p = prevPanels.current;
+    if (narrow && leftOpen && rightOpen) {
+      if (!p.left) setRightOpen(false);
+      else setLeftOpen(false);
+    }
+    prevPanels.current = { left: leftOpen, right: rightOpen };
+  }, [leftOpen, rightOpen, narrow]);
+
+  // 狭い画面で保存が競合したら、キャンバスの上の知らせ（再適用・最新の読み込み）が隠れないよう欄を閉じる
+  useEffect(() => {
+    if (ed.conflict && narrow) {
+      setLeftOpen(false);
+      setRightOpen(false);
+    }
+  }, [ed.conflict, narrow]);
+
   // 部品を選んだら右の欄は「設定」（選んだ部品の編集）に切り替える
   useEffect(() => {
     if (selection) setRightTab('settings');

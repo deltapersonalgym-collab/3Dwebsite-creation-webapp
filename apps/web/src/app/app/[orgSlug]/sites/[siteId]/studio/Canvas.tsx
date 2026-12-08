@@ -978,7 +978,9 @@ export const Canvas = forwardRef<
               suppressContentEditableWarning
               role="textbox"
               aria-multiline={edit.multiline}
-              aria-label={t('studio.inline.label')}
+              aria-label={
+                edit.multiline ? t('studio.inline.labelMultiline') : t('studio.inline.label')
+              }
               spellCheck={false}
               lang={props.renderCtx.lang ?? props.doc.meta.locale.slice(0, 2)}
               style={{
@@ -1004,7 +1006,7 @@ export const Canvas = forwardRef<
               onInput={onEditorInput}
               onKeyDown={(e) => {
                 // 変換中（日本語・韓国語の入力）の Enter・Esc は確定・終了に使わない
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.nativeEvent.isComposing || composing.current || e.keyCode === 229) return;
                 e.stopPropagation();
                 if (e.key === 'Escape') {
                   e.preventDefault();

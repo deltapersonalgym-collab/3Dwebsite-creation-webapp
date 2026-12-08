@@ -396,7 +396,14 @@
   border-collapse: collapse;
   font-size: 13.5px;
 }
-/* 狭い画面で横に長い表は、枠の中だけで横にスクロールする（M09） */
+/*
+ * 狭い画面で横に長い表は、枠の中だけで横にスクロールする（M09）。
+ * 英語・韓国語は語が長く、日本語では収まる表もはみ出すため、表を直接入れた枠はすべて対象にする
+ */
+.adm-card:has(> .adm-table) {
+  overflow-x: auto;
+  max-width: 100%;
+}
 .adm-scroll {
   overflow-x: auto;
   max-width: 100%;

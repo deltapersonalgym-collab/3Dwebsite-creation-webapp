@@ -110,7 +110,8 @@ test('文章だけで初稿を作り、製品の回転だけを半分にして�
     await expect(
       page.getByRole('status').filter({ hasText: 'AIの変更を反映しました' }),
     ).toBeVisible();
-    const pages = page.getByRole('list', { name: 'ページ一覧' }).getByRole('listitem');
+    // 狭い画面では左の欄を閉じているので、一覧は CSS で数える
+    const pages = new Studio(page).pages.locator(':scope > li');
     expect(await pages.count()).toBeGreaterThanOrEqual(3);
     const d = await draft();
     expect(d.document.pages.length).toBeGreaterThanOrEqual(3);

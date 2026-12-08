@@ -46,7 +46,7 @@ export function MembersClient(props: {
           {message.text}
         </div>
       )}
-      <div className="adm-card">
+      <div className="adm-card adm-scroll">
         <table className="adm-table">
           <thead>
             <tr>
