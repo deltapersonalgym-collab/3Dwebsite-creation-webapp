@@ -17,6 +17,8 @@ export const RENDERER_VERSION = 'static-2026-12-08.4';
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
   illustrative(ref: AssetRef): boolean;
+  /** 写真の幅違いの版（srcset の値）。版がなければ null */
+  srcSet?(ref: AssetRef): string | null;
 }
 
 export interface PageRenderInput {
@@ -91,6 +93,7 @@ export function renderPublishedPage(input: PageRenderInput): string {
         mode: 'published',
         islands: true,
         assetUrl: (ref) => assets.url(ref),
+        assetSrcSet: (ref) => assets.srcSet?.(ref) ?? null,
         isIllustrative: (ref) => assets.illustrative(ref),
         pageHref: (id) => pagePath(doc.pages.find((p) => p.id === id)?.slug ?? ''),
         formAction: (sectionId) => `/_m/f/${sectionId}`,

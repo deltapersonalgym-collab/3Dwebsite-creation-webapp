@@ -9,3 +9,5 @@ test-results
 .data
 .github
 apps/web/public/vendor
+# 計測の出力（生成したまま残す証跡）
+docs/evidence/**/*.json

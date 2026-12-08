@@ -3,7 +3,9 @@
  * 回転アニメーション（クリップ名 spin）を付けられる。単体試験と E2E の両方で使う。
  */
 export interface TestGlbOptions {
-  shape?: 'box' | 'pyramid';
+  shape?: 'box' | 'pyramid' | 'torus';
+  /** torus の分割数（管の周・輪の周）。性能の計測で実際の製品モデルに近い頂点数・容量にする */
+  segments?: [number, number];
   /** 0〜1 の RGB */
   color?: [number, number, number];
   animation?: boolean;
@@ -96,11 +98,44 @@ function pyramidGeometry() {
   return { p, n, idx };
 }
 
+/** 輪（リング照明の形）。分割を細かくすると頂点数・容量が増える（[96, 384] で約3.7万頂点・約1.3MB） */
+function torusGeometry([tube, ring]: [number, number]) {
+  const p: number[] = [];
+  const n: number[] = [];
+  const idx: number[] = [];
+  const R = 0.8;
+  const r = 0.15;
+  for (let j = 0; j <= ring; j++) {
+    const u = (j / ring) * Math.PI * 2;
+    for (let i = 0; i <= tube; i++) {
+      const v = (i / tube) * Math.PI * 2;
+      const cx = Math.cos(u);
+      const cz = Math.sin(u);
+      n.push(Math.cos(v) * cx, Math.sin(v), Math.cos(v) * cz);
+      p.push((R + r * Math.cos(v)) * cx, r * Math.sin(v), (R + r * Math.cos(v)) * cz);
+    }
+  }
+  for (let j = 0; j < ring; j++)
+    for (let i = 0; i < tube; i++) {
+      const a = j * (tube + 1) + i;
+      const b = a + tube + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  return { p, n, idx };
+}
+
 const pad4 = (b: Buffer, fill: number) =>
   b.length % 4 === 0 ? b : Buffer.concat([b, Buffer.alloc(4 - (b.length % 4), fill)]);
 
 export function buildTestGlb(opts: TestGlbOptions = {}): Buffer {
-  const { p, n, idx } = opts.shape === 'pyramid' ? pyramidGeometry() : boxGeometry();
+  const { p, n, idx } =
+    opts.shape === 'pyramid'
+      ? pyramidGeometry()
+      : opts.shape === 'torus'
+        ? torusGeometry(opts.segments ?? [24, 64])
+        : boxGeometry();
+  // 頂点が 65,536 個以上なら 32bit の添字にする
+  const wide = p.length / 3 > 0xffff;
   const views: Buffer[] = [];
   const bufferViews: Record<string, unknown>[] = [];
   const accessors: Record<string, unknown>[] = [];
@@ -118,8 +153,12 @@ export function buildTestGlb(opts: TestGlbOptions = {}): Buffer {
     return bufferViews.length - 1;
   };
   const f32 = (a: number[]) => Buffer.from(new Float32Array(a).buffer);
-  const min = [0, 1, 2].map((k) => Math.min(...p.filter((_, i) => i % 3 === k)));
-  const max = [0, 1, 2].map((k) => Math.max(...p.filter((_, i) => i % 3 === k)));
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  p.forEach((v, i) => {
+    min[i % 3] = Math.min(min[i % 3]!, v);
+    max[i % 3] = Math.max(max[i % 3]!, v);
+  });
   accessors.push({
     bufferView: addView(f32(p), 34962),
     componentType: 5126,
@@ -135,8 +174,11 @@ export function buildTestGlb(opts: TestGlbOptions = {}): Buffer {
     type: 'VEC3',
   });
   accessors.push({
-    bufferView: addView(Buffer.from(new Uint16Array(idx).buffer), 34963),
-    componentType: 5123,
+    bufferView: addView(
+      Buffer.from((wide ? new Uint32Array(idx) : new Uint16Array(idx)).buffer),
+      34963,
+    ),
+    componentType: wide ? 5125 : 5123,
     count: idx.length,
     type: 'SCALAR',
   });

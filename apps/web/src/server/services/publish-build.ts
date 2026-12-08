@@ -40,6 +40,7 @@ import { publishedForms } from '../forms/definition';
 import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState, publishedExtensionBlocks } from '../extensions/blocks';
 import { computeRedirects, indexable } from '../publish/seo';
+import { ensureImageVariants, srcSetFor } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { resolveOrgContext } from './context';
@@ -135,6 +136,7 @@ async function buildFiles(input: BuildInput): Promise<{
 
   // 素材（参照された版を固定して写す）
   const assetPaths = new Map<string, string>();
+  const srcSets = new Map<string, string>();
   const illustrative = new Set<string>();
   for (const use of collectAssetRefs(doc)) {
     const entry = input.lookup.get(use.assetId);
@@ -146,21 +148,52 @@ async function buildFiles(input: BuildInput): Promise<{
     const ext = extensionFor(v);
     const name = `${v.sha256}.${ext}`;
     const key = `public/${input.orgId}/${name}`;
+    let original: Buffer | null = null;
+    const readOriginal = async () => {
+      if (original) return original;
+      const obj = await storage.get(v.storageKey);
+      if (!obj) throw new Error(`素材のファイルが見つかりません: ${entry.asset.name}`);
+      original = obj.body;
+      return original;
+    };
     if (!files[`a/${name}`]) {
       const head = await storage.head(key);
-      if (!head || head.size !== v.size) {
-        const obj = await storage.get(v.storageKey);
-        if (!obj) throw new Error(`素材のファイルが見つかりません: ${entry.asset.name}`);
-        await storage.put(key, obj.body, v.contentType);
-      }
+      if (!head || head.size !== v.size)
+        await storage.put(key, await readOriginal(), v.contentType);
       files[`a/${name}`] = { key, contentType: v.contentType, size: v.size, etag: v.sha256 };
       byteSize += v.size;
     }
     assetPaths.set(refKey, `/_m/a/${name}`);
+    // 写真の幅違いの版（スマホでは画面に合う大きさだけを読む）。作れなければ元の画像だけで公開する
+    const variants = await ensureImageVariants({
+      storage,
+      orgId: input.orgId,
+      sha256: v.sha256,
+      ext,
+      contentType: v.contentType,
+      size: v.size,
+      original: readOriginal,
+    }).catch((err: unknown) => {
+      log.warn('image variants failed', { assetId: use.assetId, err: String(err) });
+      return null;
+    });
+    for (const f of variants?.files ?? []) {
+      if (files[`a/${f.name}`]) continue;
+      files[`a/${f.name}`] = {
+        key: `public/${input.orgId}/${f.name}`,
+        contentType: v.contentType,
+        size: f.size,
+        etag: `${v.sha256}-w${f.width}`,
+      };
+      byteSize += f.size;
+    }
+    const srcSet = srcSetFor(variants, `/_m/a/${name}`);
+    if (srcSet) srcSets.set(refKey, srcSet);
     if (entry.asset.rights === 'generic') illustrative.add(use.assetId);
   }
   const assetsCtx: PublishedAssets = {
     url: (ref: AssetRef) => assetPaths.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
+    srcSet: (ref: AssetRef) => srcSets.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     illustrative: (ref: AssetRef) => illustrative.has(ref.assetId),
   };
   const rt = {

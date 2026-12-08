@@ -76,12 +76,27 @@ function Paragraphs({ text }: { text: string }) {
   );
 }
 
+/** 写真の表示幅の目安（srcset から端末に合う版を選ばせる）。スマホの構図（幅640px以下）では画面幅 */
+export const IMAGE_SIZES = {
+  half: '(max-width: 640px) 100vw, 50vw',
+  third: '(max-width: 640px) 100vw, 33vw',
+  full: '100vw',
+  logo: '160px',
+} as const;
+
 function Figure({
   src,
+  srcSet,
+  sizes,
+  priority,
   alt,
   illustrative,
 }: {
   src: string | null;
+  srcSet?: string | null;
+  sizes: string;
+  /** 最初の画面に入る写真（遅延読み込みにせず、先に読む） */
+  priority?: boolean;
   alt: string;
   illustrative?: boolean;
 }) {
@@ -90,13 +105,30 @@ function Figure({
     <figure className="site-figure">
       {/* 素材は組織ごとの配信URLから読むため next/image の最適化は使わない */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={alt} loading="lazy" decoding="async" />
+      <img
+        src={src}
+        srcSet={srcSet ?? undefined}
+        sizes={srcSet ? sizes : undefined}
+        alt={alt}
+        loading={priority ? undefined : 'lazy'}
+        fetchPriority={priority ? 'high' : undefined}
+        decoding={priority ? undefined : 'async'}
+      />
       {illustrative && <figcaption className="site-illustrative">※画像はイメージです</figcaption>}
     </figure>
   );
 }
 
-function SectionBody({ section, ctx }: { section: Section; ctx: RenderContext }): ReactNode {
+function SectionBody({
+  section,
+  ctx,
+  first,
+}: {
+  section: Section;
+  ctx: RenderContext;
+  /** ページの最初のセクション（写真を先に読む） */
+  first?: boolean;
+}): ReactNode {
   switch (section.type) {
     case 'hero': {
       const p = section.props;
@@ -116,6 +148,9 @@ function SectionBody({ section, ctx }: { section: Section; ctx: RenderContext })
           {p.media && (
             <Figure
               src={ctx.assetUrl(p.media)}
+              srcSet={ctx.assetSrcSet?.(p.media)}
+              sizes={IMAGE_SIZES.half}
+              priority={first}
               alt=""
               illustrative={ctx.isIllustrative?.(p.media)}
             />
@@ -173,6 +208,8 @@ function SectionBody({ section, ctx }: { section: Section; ctx: RenderContext })
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={ctx.assetUrl(img.asset) ?? ''}
+                  srcSet={ctx.assetSrcSet?.(img.asset) ?? undefined}
+                  sizes={ctx.assetSrcSet?.(img.asset) ? IMAGE_SIZES.third : undefined}
                   alt={img.alt}
                   loading="lazy"
                   decoding="async"
@@ -200,6 +237,8 @@ function SectionBody({ section, ctx }: { section: Section; ctx: RenderContext })
                 {it.image && (
                   <Figure
                     src={ctx.assetUrl(it.image)}
+                    srcSet={ctx.assetSrcSet?.(it.image)}
+                    sizes={IMAGE_SIZES.third}
                     alt=""
                     illustrative={ctx.isIllustrative?.(it.image)}
                   />
@@ -368,7 +407,7 @@ export interface SitePageProps {
 }
 
 /** 3D演出の枠へ渡す値（クライアント部品へ渡せるよう、関数ではなく解決済みの値にする） */
-function sceneProps(scene: Scene, ctx: RenderContext) {
+function sceneProps(scene: Scene, ctx: RenderContext, split: boolean) {
   const t = ctx.doc.theme.colors;
   const hotspotHrefs: Record<string, string> = {};
   for (const h of scene.hotspots ?? [])
@@ -377,6 +416,8 @@ function sceneProps(scene: Scene, ctx: RenderContext) {
     scene,
     modelUrl: scene.model ? ctx.assetUrl(scene.model.asset) : null,
     posterUrl: scene.fallbackImage ? ctx.assetUrl(scene.fallbackImage) : null,
+    posterSrcSet: scene.fallbackImage ? (ctx.assetSrcSet?.(scene.fallbackImage) ?? null) : null,
+    posterSizes: split ? IMAGE_SIZES.half : IMAGE_SIZES.full,
     illustrative: !scene.model || (ctx.isIllustrative?.(scene.model.asset) ?? false),
     hotspotHrefs,
     colors: { primary: t.primary, surface: t.surface, text: t.text },
@@ -395,8 +436,8 @@ export function scriptJson(value: unknown): string {
 }
 
 /** 3D演出の枠。公開ビルドでは目印（display: contents）と初期値を付け、実行ファイルが同じ部品で引き継ぐ */
-function SceneSlot({ scene, ctx }: { scene: Scene; ctx: RenderContext }) {
-  const props = sceneProps(scene, ctx);
+function SceneSlot({ scene, ctx, split }: { scene: Scene; ctx: RenderContext; split: boolean }) {
+  const props = sceneProps(scene, ctx, split);
   if (!ctx.islands) return <SceneBlock {...props} />;
   return (
     <>
@@ -434,7 +475,13 @@ export function SitePage({ ctx }: SitePageProps) {
         >
           {doc.theme.logo && ctx.assetUrl(doc.theme.logo) ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={ctx.assetUrl(doc.theme.logo)!} alt={doc.meta.name} height={32} />
+            <img
+              src={ctx.assetUrl(doc.theme.logo)!}
+              srcSet={ctx.assetSrcSet?.(doc.theme.logo) ?? undefined}
+              sizes={ctx.assetSrcSet?.(doc.theme.logo) ? IMAGE_SIZES.logo : undefined}
+              alt={doc.meta.name}
+              height={32}
+            />
           ) : (
             doc.meta.name
           )}
@@ -457,14 +504,14 @@ export function SitePage({ ctx }: SitePageProps) {
         )}
       </header>
       <main id="site-main" className="site-main">
-        {scene && !split && <SceneSlot scene={scene} ctx={ctx} />}
+        {scene && !split && <SceneSlot scene={scene} ctx={ctx} split={false} />}
         <div className="site-sections">
           {page.sections.map((section, i) => {
             const attrs = layoutAttrs(section);
             const body = (
               <section key={section.id} id={section.id} {...attrs}>
                 <div className="site-container">
-                  <SectionBody section={section} ctx={ctx} />
+                  <SectionBody section={section} ctx={ctx} first={i === 0} />
                 </div>
               </section>
             );
@@ -472,7 +519,7 @@ export function SitePage({ ctx }: SitePageProps) {
               return (
                 <div key="split" className="site-split" style={attrs.style}>
                   {body}
-                  <SceneSlot scene={scene} ctx={ctx} />
+                  <SceneSlot scene={scene} ctx={ctx} split />
                 </div>
               );
             return body;

@@ -12,8 +12,9 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node22',
-  // pg のネイティブ拡張は使わない
-  external: ['pg-native'],
+  // pg のネイティブ拡張は使わない。sharp（画像の幅違いの版）はネイティブのため束ねず、
+  // 実行時は apps/web/node_modules/sharp から読む（本番イメージは standalone の node_modules。prepare-standalone.mjs）
+  external: ['pg-native', 'sharp'],
   // 依存内の CommonJS が require を使えるようにする
   banner: {
     js: [

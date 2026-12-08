@@ -126,6 +126,16 @@ export const rateLimits = pgTable('rate_limits', {
   count: integer('count').notNull(),
 });
 
+/**
+ * 環境全体の状態（M10）。`encryption_key_check` は DATA_ENCRYPTION_KEY で暗号化した決まった文字列で、
+ * 稼働確認で復号できるか確かめる（別の鍵で復元・起動したことを検出する）。
+ */
+export const platformState = pgTable('platform_state', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ---------------------------------------------------------------------------
 // 組織（M02）。以下の組織データは行レベルセキュリティ（RLS）でも分離する。
 // ---------------------------------------------------------------------------

@@ -14,6 +14,9 @@ export interface SceneBlockProps {
   scene: Scene;
   modelUrl: string | null;
   posterUrl: string | null;
+  /** 代替画像の幅違いの版（公開版だけ）と表示幅の目安 */
+  posterSrcSet?: string | null;
+  posterSizes?: string;
   /** 素材なし（仮の形）または汎用素材のとき「イメージ」を表示する */
   illustrative: boolean;
   hotspotHrefs: Record<string, string>;
@@ -300,8 +303,15 @@ export function SceneBlock(props: SceneBlockProps) {
         >
           <figure className="site-scene__poster">
             {props.posterUrl ? (
+              // 最初の画面に入るため先に読む（LCP の候補）
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={props.posterUrl} alt="" />
+              <img
+                src={props.posterUrl}
+                srcSet={props.posterSrcSet ?? undefined}
+                sizes={props.posterSrcSet ? props.posterSizes : undefined}
+                alt=""
+                fetchPriority="high"
+              />
             ) : (
               <div className="site-scene__placeholder" />
             )}

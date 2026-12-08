@@ -1,6 +1,6 @@
 # 運用手順（環境・鍵・配備・切り戻し・バックアップ）
 
-この文書はリポジトリだけで再現できる手順を扱う。本番の値（鍵・接続文字列・顧客情報）は書かない。M10 で監視・通知・災害復旧演習の手順を追記する。
+この文書はリポジトリだけで再現できる手順を扱う。本番の値（鍵・接続文字列・顧客情報）は書かない。監視・通知は15章、切り戻しは4章、バックアップと復元は5章（いずれも M10 で演習済み）。
 
 ## 1. 環境の分離
 
@@ -79,25 +79,58 @@ docker run -d --network host --env-file staging.env mirai-cms:local node apps/we
 curl localhost:3000/api/health
 ```
 
-## 4. 切り戻し
+## 4. 切り戻し（配備の失敗。M10 で演習済み）
 
-- アプリの切り戻し: 直前に稼働していたイメージ（SHA タグ）を再配備する。Fly.io: `fly deploy --image ghcr.io/<owner>/mirai-cms:<直前のSHA>`、または `fly releases` で版を確認する。
-- マイグレーションは前進のみ。列の削除・型変更は「追加 → 移行 → 旧列の参照停止 → 次の版で削除」の2段階で行い、1版前のアプリが新しいスキーマで動く状態を保つ。これにより切り戻しでDBを戻す必要をなくす。
+配備の後、稼働確認（`/api/health` が 200・`status: ok`、ワーカーの `/health` が 200）が通らない、または主な画面・公開サイトが動かないときは、**原因を調べる前に直前の版へ戻す**。担当は運営者。戻した後に原因を調べ、修正した版を改めて配備する。
+
+1. 直前に稼働していた版（イメージの SHA タグ）を確かめる。Fly.io：`fly releases`（`Image` 列）。ステージング相当の手元の環境：`docker inspect --format '{{.Config.Image}}' <コンテナ>` を配備のたびに記録しておく。
+2. 直前の版を Web・ワーカーの両方へ配備する。Fly.io：`fly deploy --image ghcr.io/<owner>/mirai-cms:<直前のSHA>`（Web とワーカーが別のアプリなら両方）。手元：`docker rm -f <web> <worker>` の後、直前のタグで `docker run` し直す（環境変数は直前の版と同じもの）。
+3. 稼働確認：`curl -fsS https://<管理画面のホスト>/api/health`（`checks` がすべて ok）、`curl -fsS https://<サブドメイン>.<SITES_BASE_DOMAIN>/_m/health`、ワーカーの `/health`。ログインと公開サイトの表示を1件ずつ確かめる。
+4. 記録：失敗した版・戻した版・失敗を検出した時刻・戻した時刻を進行台帳（本番は運用の記録）に書く。
+
+- マイグレーションは前進のみ。列の削除・型変更は「追加 → 移行 → 旧列の参照停止 → 次の版で削除」の2段階で行い、1版前のアプリが新しいスキーマで動く状態を保つ。これにより切り戻しでDBを戻す必要をなくす（新しい版で追加した表・列は、戻した版からは使われないだけで害はない）。
 - ジョブは少なくとも1回実行される。旧版ワーカーが処理中だったジョブはリース切れ後に新版が再実行する。
+- 設定の誤り（必須の環境変数の不足・本番で禁止の値）で新しい版が起動を拒否した場合も、同じ手順で戻してから設定を直す。
 
-## 5. バックアップと復元（M01 時点の最小手順。M10 で RPO/RTO の演習記録を追加）
+## 5. バックアップと復元（M10 で演習済み）
 
-```bash
-# 取得
-pg_dump --format=custom --no-owner "$DATABASE_URL" > backup-$(date +%Y%m%d%H%M).dump
-# 空の環境へ復元
-createdb <新DB名>
-pg_restore --no-owner --dbname "<新DBの接続文字列>" backup-XXXX.dump
-# アプリ側の整合確認（未適用のマイグレーションがあれば適用される）
-DATABASE_URL=<新DB> node apps/web/dist/migrate.mjs
-```
+初期の復旧目標は **RPO 24時間・RTO 4時間**（R12）。復元の判断は製品責任者、作業は運営者。連絡先は D-12 で決める（決まるまでは運営者のメール＝`ops.alert` の宛先と製品責任者）。
 
-オブジェクトストレージはバケットのバージョニングと別リージョン複製を有効にする（事業者決定後に設定）。
+### 取得
+
+- **DB**：配備先のマネージドDBの自動バックアップ（毎日以上、保持は D-11）に加え、毎日1回、論理バックアップを取る。**組織のデータは FORCE RLS のため、そのままの `pg_dump` は「row-level security policy」で失敗する**。アプリと同じ全組織の読み取り（`app.bypass_rls`）を付けて取る：
+
+  ```bash
+  PGOPTIONS='-c app.bypass_rls=on' pg_dump --format=custom --no-owner --enable-row-security \
+    "$DATABASE_URL" > backup-$(date -u +%Y%m%dT%H%MZ).dump
+  ```
+
+  取ったファイルは顧客のデータを含む。アクセスを絞った別のバケット（暗号化あり・削除の保護あり）にだけ置き、リポジトリ・チャット・手元の共有フォルダには置かない。
+- **ストレージ**：バケットのバージョニングと別リージョンへの複製を有効にする（D-01 の決定後に設定）。複製がない間は、毎日 `aws s3 sync s3://<本番のバケット> s3://<バックアップのバケット>` で写す。`public/`・`runtime/`・`org/` のファイルは内容のハッシュ・版ごとのキーで上書きされないので、写すだけで公開版の一覧（manifest）と一致する。
+- **鍵**：`SESSION_SECRET`・`DATA_ENCRYPTION_KEY`・決済・SMTP などの鍵は秘密管理機能にあり、バックアップには入れない。**`DATA_ENCRYPTION_KEY` を失うと、保存した秘密（CRM・拡張・検索データの接続）は復号できない**（利用者に設定し直してもらうしかない）。秘密管理機能の側で別に保管する。
+
+### 空の環境へ復元する
+
+時刻を記録しながら進める（RTO は開始から6の確認までの時間、RPO は障害の時刻と使ったバックアップの時刻の差）。
+
+1. 新しい DB を作る（`createdb <新DB名>` か配備先の画面）。接続ロールは2章のとおり NOSUPERUSER・NOBYPASSRLS で、DB の所有者にする。
+2. DB を戻す：
+
+   ```bash
+   PGOPTIONS='-c app.bypass_rls=on' pg_restore --no-owner --exit-on-error \
+     --dbname "$NEW_DATABASE_URL" backup-XXXX.dump
+   DATABASE_URL="$NEW_DATABASE_URL" node apps/web/dist/migrate.mjs   # バックアップより新しいマイグレーションを適用
+   ```
+
+3. ストレージを戻す：新しいバケットを作り、`aws s3 sync s3://<バックアップのバケット> s3://<新しいバケット>`（複製があれば複製先をそのまま使う）。
+4. 障害の前と同じ版（イメージの SHA）で Web とワーカーを起動する。環境変数は `DATABASE_URL`・`S3_BUCKET`（と接続先）だけを新しい環境に変え、鍵は秘密管理機能の同じものを使う。
+5. 稼働確認：`/api/health` の `checks` がすべて ok（**`encryptionKey` が error なら `DATA_ENCRYPTION_KEY` が違う**。鍵を直して再起動する）、ワーカーの `/health`、公開サイトの `/_m/health`。
+6. 確認（外部の端末から）：公開サイトのトップ・写真・3D の表示、問い合わせの送信（受付の記録と通知メール）、管理画面へのログイン、公開を1回。
+7. DNS・独自ドメインを新しい環境へ向ける（D-01）。証明書は配備先で再発行されるまで数分かかる。
+8. 記録：使ったバックアップの時刻、復元の開始・終了の時刻、確かめた項目を運用の記録（演習は進行台帳と証跡）に残す。
+
+- バックアップの後に受け付けた問い合わせ・公開・契約の変更は戻らない（RPO の範囲）。決済サービスの状態は照合（13章）で取り直す。
+- 復元した DB に「送信待ち」のメールや「実行中」のジョブがあれば、ワーカーがそのまま続ける（同じメールが2回届くことがある）。
 
 ## 6. ジョブの運用
 
@@ -151,6 +184,7 @@ DATABASE_URL=<新DB> node apps/web/dist/migrate.mjs
 - 公開：画面・API（`POST …/sites/{siteId}/publications`、本文 `{requestId, revisionId}`）が公開前の確認（素材の欠落・種類・権利、フォームの通知先・資料、検索向けの情報、事業情報との食い違い）を行い、公開版（`site_publications`）を作ってジョブ `site.publish` を積む。ワーカーがページごとの静的HTML・404ページを描画し、素材（版を固定）と実行ファイル（3D演出・スタイル・デコーダー）をストレージへ写す。全ファイルの書き込みが終わってから、サイト行をロックしたトランザクションで配信中の公開版（`sites.published_publication_id`）を切り替える。途中で失敗・中止・停止しても配信中の公開版は変わらない。
 - 同じ `requestId` の再送は同じ公開版を返す（連打・通信の再試行で重複しない）。処理中の公開がある間の別の公開は 409（`publish_busy`）、下書きが変わっていれば 409（`revision_conflict`）、確認で問題があれば 422（`publish_check_failed`）。
 - ストレージのキー：ページ `published/<siteId>/<publicationId>/pages/<slug|index>.html`・`404.html`、素材 `public/<orgId>/<sha256>.<拡張子>`、実行ファイル `runtime/<ファイル名-ハッシュ>`。公開版の一覧（manifest）に載ったファイルだけを `/_m/a/…`・`/_m/r/…` で配信する。
+- 写真（JPEG・PNG・WebP）は公開のジョブが幅違いの版（480・800・1200・1600px のうち元より小さいもの。元と同じ形式、カメラの向きを反映し位置情報などのメタデータを除く）を `public/<orgId>/<sha256>-w<幅>.<拡張子>` に作り、作った版の一覧を `public/<orgId>/<sha256>.variants.json` に残す（次の公開では作り直さない）。公開ページは `srcset` で端末に合う版を読み、ページの最初の写真（3D の代替画像・最初のセクションの写真）は遅延読み込みにせず先に読む（R11 の LCP、判断 T-77）。版を作れない写真（壊れている・1億画素を超える・動く画像）は元のまま公開し、ログ `image variants failed` を残す。画像の処理は sharp（libvips）で、本番イメージでは standalone の `node_modules` にあるものを使う（`pnpm build` の `prepare-standalone.mjs` が読み込めることを確かめる）。
 - 配信：ホスト名→公開版の対応を `PUBLIC_HOST_CACHE_MS`（既定2秒）覚え、DB に届かないときは古い対応で配信を続ける。HTML の正規URL（canonical・og:url）は配信時に主ドメイン（なければサブドメイン）で入れ、それ以外のホスト名は 308 で正規のホスト名へ転送する。応答ヘッダー `x-mirai-publication` に公開版の番号が出る。`GET https://<ホスト名>/_m/health` はどのサイト・公開版に届いたかを返す。
 
 ### 独自ドメイン
@@ -513,7 +547,7 @@ rollback;
 
 | 対象 | URL | 正常 | 異常のとき |
 |---|---|---|---|
-| Web（管理画面・API・公開サイトの配信） | `GET /api/health` | 200 `status: ok`。`checks` の database・migrations・storage・tenantIsolation がすべて ok | 503 `status: degraded`。詳細（接続先など）は返さないので、ログの `health` を見る |
+| Web（管理画面・API・公開サイトの配信） | `GET /api/health` | 200 `status: ok`。`checks` の database・migrations・storage・tenantIsolation・encryptionKey がすべて ok | 503 `status: degraded`。詳細（接続先など）は返さないので、ログの `health` を見る |
 | ワーカー（ジョブ） | `GET :<WORKER_HEALTH_PORT>/health` | 200 `status: ok`・`running: true` | 503（停止処理中）か応答なし。ジョブが積まれたまま進まない |
 | 公開サイト | `GET https://<サブドメイン>.<SITES_BASE_DOMAIN>/_m/health` | 200（どのサイト・公開版に届いたか） | DB の障害中も最後に引いた公開版を配信する（8章）。ここが落ちたら Web 自体の障害 |
 

@@ -5,6 +5,8 @@ export interface RenderContext {
   page: Page;
   /** 素材参照を配信URLへ解決する（管理画面のプレビューと公開版で異なる） */
   assetUrl: (ref: AssetRef) => string | null;
+  /** 写真の幅違いの版（img の srcset）。公開版だけ。なければ null */
+  assetSrcSet?: (ref: AssetRef) => string | null;
   /** ページIDからリンク先URLを作る */
   pageHref: (pageId: string) => string;
   /** 汎用素材など「イメージ」表示が必要な素材 */

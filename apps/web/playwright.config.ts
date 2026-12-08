@@ -17,6 +17,7 @@ const FAKE_DNS_CONTROL_PORT = 5392;
 const FAKE_CRM_PORT = 4010;
 /** 公開ジョブの試験用の待ち時間（作成中の表示・中止を確かめるため。本番では 0） */
 const PUBLISH_STEP_DELAY_MS = '700';
+const PERF_SPEC = /perf\.spec\.ts$/;
 const shared = {
   ...E2E_ENV,
   DNS_SERVERS: `127.0.0.1:${FAKE_DNS_PORT}`,
@@ -34,6 +35,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
+      testIgnore: PERF_SPEC,
       use: {
         ...devices['Desktop Chrome'],
         extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.10' },
@@ -43,6 +45,7 @@ export default defineConfig({
     },
     {
       name: 'mobile-390',
+      testIgnore: PERF_SPEC,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 390, height: 844 },
@@ -51,6 +54,10 @@ export default defineConfig({
         ...(process.env.E2E_SHOTS ? { deviceScaleFactor: 2 } : {}),
       },
     },
+    // R11 の性能の計測（M10）。時間がかかるため E2E_PERF=1 のときだけ。端末の条件は spec の中で設定する
+    ...(process.env.E2E_PERF
+      ? [{ name: 'perf', testMatch: PERF_SPEC, use: { ...devices['Desktop Chrome'] } }]
+      : []),
   ],
   webServer: [
     {

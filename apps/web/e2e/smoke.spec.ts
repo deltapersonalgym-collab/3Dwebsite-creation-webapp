@@ -16,6 +16,7 @@ test('稼働確認APIが全項目 ok を返す', async ({ request }) => {
     migrations: 'ok',
     storage: 'ok',
     tenantIsolation: 'ok',
+    encryptionKey: 'ok',
   });
   expect(res.headers()['cache-control']).toContain('no-store');
 });

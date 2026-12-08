@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
+import { newId } from '@mirai/site-schema';
+import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOwner, PNG_1x1 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
@@ -254,6 +256,56 @@ describe('公開（ビルド完了後に参照を切り替える）', () => {
     expect(after.checks.find((c) => c.level === 'error')?.code).toBe('asset_missing');
     const err = await publish(owner.ctx, siteId).catch((e) => e);
     expect(err).toMatchObject({ status: 422, code: 'publish_check_failed' });
+  });
+  it('写真は幅違いの版を作って srcset で選ばせ、最初の画面の写真は先に読む（M10）', async () => {
+    const raw = Buffer.alloc(1300 * 975 * 3);
+    for (let i = 0; i < raw.length; i++) raw[i] = (i * 7919 + (i >> 5) * 31) & 0xff;
+    const jpeg = await sharp(raw, { raw: { width: 1300, height: 975, channels: 3 } })
+      .jpeg()
+      .toBuffer();
+    const up = await uploadAsset(owner.ctx, { bytes: jpeg, filename: 'photo.jpg' }, { siteId });
+    const draft = await getDraft(owner.ctx, siteId);
+    const home = draft.document.pages[0]!;
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: draft.revision.id,
+      ops: [
+        {
+          op: 'update_section',
+          pageId: home.id,
+          sectionId: home.sections[0]!.id,
+          changes: { props: { media: { assetId: up.asset.id } } },
+        },
+        {
+          op: 'add_section',
+          pageId: home.id,
+          section: {
+            id: newId('section'),
+            type: 'gallery',
+            props: { images: [{ id: newId('item'), asset: { assetId: up.asset.id }, alt: '例' }] },
+          },
+        },
+      ],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const page = await get(host);
+    // 属性名の大文字・小文字は HTML では区別しない（React は srcSet・fetchPriority と書く）
+    const imgs = [...page.text.matchAll(/<img [^>]*>/g)].map((m) => m[0].toLowerCase());
+    const sha = /\/_m\/a\/([0-9a-f]{64})\.jpg/.exec(imgs[0]!)![1]!;
+    const srcset = `/_m/a/${sha}-w480.jpg 480w, /_m/a/${sha}-w800.jpg 800w, /_m/a/${sha}-w1200.jpg 1200w, /_m/a/${sha}.jpg 1300w`;
+    // 最初のセクションの写真：先に読む。下の写真集：遅延読み込み
+    expect(imgs[0]).toContain(`srcset="${srcset}"`);
+    expect(imgs[0]).toContain('sizes="(max-width: 640px) 100vw, 50vw"');
+    expect(imgs[0]).toContain('fetchpriority="high"');
+    expect(imgs[0]).not.toContain('loading="lazy"');
+    expect(imgs[1]).toContain('loading="lazy"');
+    expect(imgs[1]).toContain('sizes="(max-width: 640px) 100vw, 33vw"');
+    const small = await get(host, `/_m/a/${sha}-w480.jpg`);
+    expect(small.res.status).toBe(200);
+    expect(small.res.headers.get('content-type')).toBe('image/jpeg');
+    expect(small.res.headers.get('cache-control')).toContain('immutable');
+    // 一覧にない幅は返さない
+    expect((await get(host, `/_m/a/${sha}-w1600.jpg`)).res.status).toBe(404);
   });
 });
 
