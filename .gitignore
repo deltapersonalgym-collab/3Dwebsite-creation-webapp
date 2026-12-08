@@ -13,3 +13,5 @@ test-results/
 .DS_Store
 next-env.d.ts
 apps/web/public/vendor/
+# Next.js の開発サーバーが生成する案内（コミットしない）
+apps/web/AGENTS.md

@@ -1,7 +1,7 @@
 {
   "name": "mirai-cms",
   "private": true,
-  "description": "日本語で3Dサイトを制作・更新・公開する商用CMS（仮称）",
+  "description": "voxigon：日本語・英語・韓国語で3Dサイトを制作・更新・公開する商用CMS",
   "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=22.12.0"

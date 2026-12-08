@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "近未来のWordPress（仮称）の拡張を作るための SDK：manifest の検証、イベントの署名の確認、ブロックの文脈の確認、API クライアント",
+  "description": "voxigon の拡張を作るための SDK：manifest の検証、イベントの署名の確認、ブロックの文脈の確認、API クライアント",
   "license": "UNLICENSED",
   "exports": {
     ".": "./src/index.ts",

@@ -38,7 +38,7 @@ const configSchema = z.object({
 
   /** log: 送信せず記録のみ（開発・試験）。smtp: 実送信 */
   MAIL_DRIVER: z.enum(['log', 'smtp']).default('log'),
-  MAIL_FROM: z.string().default('近未来のWordPress（仮称） <no-reply@localhost>'),
+  MAIL_FROM: z.string().default('voxigon <no-reply@localhost>'),
   SMTP_URL: z.string().optional(),
 
   /**
