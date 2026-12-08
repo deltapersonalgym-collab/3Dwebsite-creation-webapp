@@ -4,7 +4,7 @@ import type { FactInput } from './fact-guard';
 import type { ChatMessage } from './provider';
 
 /** プロンプトの版。文面を変えたら上げる（生成ジョブと評価結果に記録する） */
-export const PROMPT_VERSION = 'prompt-2026-12-08.2';
+export const PROMPT_VERSION = 'prompt-2026-12-08.3';
 
 const STATUS_LABEL: Record<FactInput['status'], string> = {
   verified: '確認済み',
@@ -122,12 +122,19 @@ export function outline(doc: SiteDocument): unknown {
 }
 
 /** 部分修正：指示に関係する要素だけを型付きの編集操作で変える */
+const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
+
 export function editMessages(input: {
   instruction: string;
   scope: string[] | null;
+  allowedPaths?: string[] | null;
+  responseLocale?: 'ja' | 'en' | 'ko';
+  contentLocale?: 'ja' | 'en' | 'ko';
   doc: SiteDocument;
   facts: FactInput[];
 }): ChatMessage[] {
+  const responseLocale = input.responseLocale ?? 'ja';
+  const contentLocale = input.contentLocale ?? 'ja';
   const system = `【部分修正】あなたは既存のWebサイトを、依頼された箇所だけ修正します。設計データ（JSON）と依頼を読み、編集操作（ops）を返します。
 
 規則：
@@ -136,6 +143,8 @@ ${COMMON_RULES}
 - 依頼の対象がどれか判断できない・複数の解釈があるときは status "needs_input" で質問する（最大3件）。
 - 依頼が規則に反する（未確認の価格を載せる等）ときは status "refused" で理由を返す。
 - 既存の要素は設計データの id で指す。新しい要素の id は "new:<英小文字の名前>"（同じ名前は同じ要素）。
+- 「変更してよい項目」が指定されたときは、その項目だけを変える（例：motion.rotateSpeed なら回転速度だけ。他の項目・他の部品は変えない）。
+- 説明・確認の質問は「言語」の指定に従う。サイトの文章は「サイトの文章」の言語で自然に書く（直訳調にしない）。会社名・製品名・型番・数値・単位は原文のまま。
 - type が extension_block のセクション（導入した拡張のブロック）は追加しない。extensionId・blockId・settings は変えない（fallback の文だけは変えてよい）。
 
 targets の書き方：theme ／ navigation ／ meta ／ pages（ページの追加・削除・並べ替え）／ page:<pageId> ／ section:<sectionId> ／ scene:<pageId>
@@ -165,6 +174,13 @@ ${input.instruction}
 
 ### 編集対象
 ${input.scope?.length ? input.scope.join(', ') : 'サイト全体（依頼に関係する箇所だけ）'}
+
+### 変更してよい項目
+${input.allowedPaths?.length ? input.allowedPaths.join(', ') : '編集対象の中すべて'}
+
+### 言語
+説明（summary）・確認の質問（questions）・断る理由（reason）：${LOCALE_NAME[responseLocale]}
+サイトの文章（見出し・本文・ボタンなど）：${LOCALE_NAME[contentLocale]}
 
 ### 事業情報
 ${factsBlock(input.facts)}

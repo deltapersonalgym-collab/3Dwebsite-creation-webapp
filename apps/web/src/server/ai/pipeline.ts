@@ -4,6 +4,7 @@ import {
   EditError,
   EditOp,
   newId,
+  partEditViolations,
   type Change,
   type IdKind,
   type SiteDocument,
@@ -307,14 +308,26 @@ export function assignIds(raw: { ops: unknown[]; targets: string[] }) {
   return { ops: refs(raw.ops) as unknown[], targets: raw.targets.map(replace) };
 }
 
+export interface EditOptions {
+  instruction: string;
+  scope: string[] | null;
+  /** 部品の中で変えてよい項目（部品単位の依頼。null は部品の中すべて） */
+  allowedPaths?: string[] | null;
+  /** 説明・確認の質問を書く言語（依頼した人の管理画面の言語） */
+  responseLocale?: 'ja' | 'en' | 'ko';
+  /** サイトの文章を書く言語（編集中の言語） */
+  contentLocale?: 'ja' | 'en' | 'ko';
+}
+
 /** 部分修正：依頼に関係する要素だけを型付きの編集操作で変える */
-export async function runEdit(
-  opts: PipelineOptions & { instruction: string; scope: string[] | null },
-): Promise<Outcome> {
+export async function runEdit(opts: PipelineOptions & EditOptions): Promise<Outcome> {
   const totals = emptyTotals();
   const messages = editMessages({
     instruction: opts.instruction,
     scope: opts.scope,
+    allowedPaths: opts.allowedPaths ?? null,
+    responseLocale: opts.responseLocale ?? 'ja',
+    contentLocale: opts.contentLocale ?? 'ja',
     doc: opts.doc,
     facts: opts.facts,
   });
@@ -346,7 +359,7 @@ export async function runEdit(
 
 function interpretEdit(
   text: string,
-  opts: PipelineOptions & { instruction: string; scope: string[] | null },
+  opts: PipelineOptions & EditOptions,
 ): Interpreted<{ scope?: string[] }> {
   let raw: unknown;
   try {
@@ -399,6 +412,17 @@ function interpretEdit(
       return {
         problems: [`編集対象の外を変更しています: ${outsideUser.slice(0, 8).join(', ')}`],
         scope: outsideUser,
+      };
+  }
+  // 部品単位の依頼：選んだ部品の、許可した項目だけが変わったかを文書全体で確かめる
+  if (opts.scope?.length && opts.allowedPaths?.length) {
+    const outside = partEditViolations(opts.doc, applied.document, opts.scope, opts.allowedPaths);
+    if (outside.length)
+      return {
+        problems: [
+          `変更してよい項目（${opts.allowedPaths.join(', ')}）の外を変更しています: ${outside.slice(0, 6).join(', ')}`,
+        ],
+        scope: outside,
       };
   }
   const leftover = findUnsupportedClaims(changedTexts(opts.doc, applied.document), opts.facts);

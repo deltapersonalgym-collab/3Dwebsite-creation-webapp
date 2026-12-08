@@ -394,6 +394,23 @@ const COLORS: [RegExp, string][] = [
   [/紫|パープル/, '#6d28d9'],
 ];
 
+/** 文を自然な区切りで短くする（模擬。句読点・空白・助詞の手前で切る） */
+function shorten(text: string): string {
+  const t = text.trim();
+  if (t.length <= 8) return t;
+  const target = Math.max(6, Math.round(t.length * 0.6));
+  const head = t.slice(0, target + 4);
+  const cut = Math.max(
+    head.lastIndexOf('、'),
+    head.lastIndexOf('。'),
+    head.lastIndexOf(' '),
+    head.lastIndexOf('，'),
+    head.lastIndexOf(','),
+  );
+  const out = (cut >= 4 ? head.slice(0, cut) : t.slice(0, target)).replace(/[、。,，\s]+$/u, '');
+  return out.length < t.length ? out : t.slice(0, target);
+}
+
 /** 部分修正の規則：依頼文の型（回転・見出し・ページ追加・スマホの並び・色・FAQ・照明・ボタン・削除）ごとに操作を作る */
 function simulateEdit(user: string, rawRequest: string, unrelated: boolean): unknown {
   const request = clean(rawRequest);
@@ -411,11 +428,25 @@ function simulateEdit(user: string, rawRequest: string, unrelated: boolean): unk
   }
   const scope = scopeText.startsWith('サイト全体') ? [] : scopeText.split(/,\s*/);
   const scopedPage = (() => {
-    const ref = scope.find((s) => s.startsWith('page:') || s.startsWith('section:'));
+    const ref = scope.find(
+      (s) => s.startsWith('page:') || s.startsWith('section:') || s.startsWith('scene:'),
+    );
     if (!ref) return undefined;
     if (ref.startsWith('page:')) return doc.pages.find((p) => p.id === ref.slice(5));
+    if (ref.startsWith('scene:')) return doc.pages.find((p) => p.id === ref.slice(6));
     return doc.pages.find((p) => p.sections.some((s) => s.id === ref.slice(8)));
   })();
+  // 部品を選んだ依頼（部品単位）：選んだ部品の中だけを対象にする
+  const scopedSection = (() => {
+    const ref = scope.find((s) => s.startsWith('section:'));
+    if (!ref) return undefined;
+    return doc.pages.flatMap((p) => p.sections).find((s) => s.id === ref.slice(8));
+  })();
+  const allowed = readSection(user, '変更してよい項目');
+  const allowedPaths = allowed.startsWith('編集対象の中') ? [] : allowed.split(/,\s*/);
+  const contentLang = /サイトの文章（[^）]*）：(英語|韓国語|日本語)/.exec(
+    readSection(user, '言語'),
+  )?.[1];
   const named = doc.pages.find((p) => request.includes(p.title) && p.slug !== '');
   const productLike = /製品|商品/.test(request)
     ? doc.pages.find((p) => p.kind === 'product' && p.scene)
@@ -427,6 +458,34 @@ function simulateEdit(user: string, rawRequest: string, unrelated: boolean): unk
     return { status: 'ok', summary, targets, ops };
   };
 
+  // 部品単位：選んだセクションの文章を短くする・言い換える（許可した項目だけ）
+  if (scopedSection && /短く|簡潔|縮め|shorter|shorten|짧게|줄여/i.test(request)) {
+    const textPaths = (allowedPaths.length ? allowedPaths : ['props.heading']).filter((p) =>
+      /^props\.[A-Za-z]+$/.test(p),
+    );
+    const path = textPaths.find((p) => typeof scopedSection.props[p.slice(6)] === 'string');
+    if (!path) return { status: 'needs_input', questions: ['どの文章を短くしますか？'] };
+    const key = path.slice(6);
+    const before = String(scopedSection.props[key]);
+    const after = shorten(before);
+    const pageId = doc.pages.find((p) => p.sections.some((s) => s.id === scopedSection.id))!.id;
+    return result(
+      contentLang === '韓国語'
+        ? '韓国語の見出しを短くしました'
+        : contentLang === '英語'
+          ? '英語の見出しを短くしました'
+          : '見出しを短くしました',
+      [`section:${scopedSection.id}`],
+      [
+        {
+          op: 'update_section',
+          pageId,
+          sectionId: scopedSection.id,
+          changes: { props: { [key]: after } },
+        },
+      ],
+    );
+  }
   if (/回転|回して|回る/.test(request)) {
     const target = page?.scene
       ? page

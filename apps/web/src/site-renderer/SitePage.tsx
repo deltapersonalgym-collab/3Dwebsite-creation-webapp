@@ -31,6 +31,21 @@ export function themeStyle(ctx: RenderContext): CSSProperties {
   } as CSSProperties;
 }
 
+/** 制作スタジオのキャンバスだけに付ける目印（公開版・公開前プレビューには出さない） */
+function ed(ctx: RenderContext, path: string): Record<string, string> {
+  return ctx.editing ? { 'data-vx-path': path } : {};
+}
+
+/** 複数行の文章：キャンバスでは1つの目印でまとめる */
+function Multi({ ctx, path, text }: { ctx: RenderContext; path: string; text: string }) {
+  if (!ctx.editing) return <Paragraphs text={text} />;
+  return (
+    <div data-vx-path={path} data-vx-multiline="">
+      <Paragraphs text={text} />
+    </div>
+  );
+}
+
 function ctaHref(cta: Cta, ctx: RenderContext): string {
   return actionHref(cta.action, ctx);
 }
@@ -39,10 +54,13 @@ function CtaLink({
   cta,
   ctx,
   variant,
+  path,
 }: {
   cta: Cta;
   ctx: RenderContext;
   variant: 'primary' | 'secondary';
+  /** 部品の中の項目（例 props.primaryCta）。キャンバスの選択・並べ替えに使う */
+  path?: string;
 }) {
   const external = cta.action.type === 'url';
   return (
@@ -50,6 +68,7 @@ function CtaLink({
       className={`site-btn site-btn--${variant}`}
       href={ctaHref(cta, ctx)}
       {...(external ? { rel: 'noopener', target: '_blank' } : {})}
+      {...(ctx.editing && path ? { 'data-vx-cta': path, 'data-vx-path': `${path}.label` } : {})}
     >
       {cta.label}
     </a>
@@ -135,13 +154,32 @@ function SectionBody({
       return (
         <div className="site-hero">
           <div className="site-hero__text">
-            {p.eyebrow && <p className="site-eyebrow">{p.eyebrow}</p>}
-            <h1 className="site-hero__heading">{p.heading}</h1>
-            {p.subheading && <p className="site-hero__sub">{p.subheading}</p>}
+            {p.eyebrow && (
+              <p className="site-eyebrow" {...ed(ctx, 'props.eyebrow')}>
+                {p.eyebrow}
+              </p>
+            )}
+            <h1 className="site-hero__heading" {...ed(ctx, 'props.heading')}>
+              {p.heading}
+            </h1>
+            {p.subheading && (
+              <p className="site-hero__sub" {...ed(ctx, 'props.subheading')}>
+                {p.subheading}
+              </p>
+            )}
             {(p.primaryCta || p.secondaryCta) && (
-              <div className="site-actions">
-                {p.primaryCta && <CtaLink cta={p.primaryCta} ctx={ctx} variant="primary" />}
-                {p.secondaryCta && <CtaLink cta={p.secondaryCta} ctx={ctx} variant="secondary" />}
+              <div className="site-actions" {...(ctx.editing ? { 'data-vx-actions': '' } : {})}>
+                {p.primaryCta && (
+                  <CtaLink cta={p.primaryCta} ctx={ctx} variant="primary" path="props.primaryCta" />
+                )}
+                {p.secondaryCta && (
+                  <CtaLink
+                    cta={p.secondaryCta}
+                    ctx={ctx}
+                    variant="secondary"
+                    path="props.secondaryCta"
+                  />
+                )}
               </div>
             )}
           </div>
@@ -161,19 +199,19 @@ function SectionBody({
     case 'text':
       return (
         <div className="site-prose">
-          {section.props.heading && <h2>{section.props.heading}</h2>}
-          <Paragraphs text={section.props.body} />
+          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
+          <Multi ctx={ctx} path="props.body" text={section.props.body} />
         </div>
       );
     case 'features':
       return (
         <>
-          {section.props.heading && <h2>{section.props.heading}</h2>}
+          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
           <ul className="site-grid">
             {section.props.items.map((it) => (
               <li key={it.id} id={it.id} className="site-card">
-                <h3>{it.title}</h3>
-                {it.body && <Paragraphs text={it.body} />}
+                <h3 {...ed(ctx, `props.items[${it.id}].title`)}>{it.title}</h3>
+                {it.body && <Multi ctx={ctx} path={`props.items[${it.id}].body`} text={it.body} />}
               </li>
             ))}
           </ul>
@@ -182,26 +220,32 @@ function SectionBody({
     case 'specs':
       return (
         <>
-          {section.props.heading && <h2>{section.props.heading}</h2>}
+          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
           <div className="site-table-wrap">
             <table className="site-specs">
               <tbody>
                 {section.props.rows.map((r) => (
                   <tr key={r.id} id={r.id}>
-                    <th scope="row">{r.label}</th>
-                    <td>{r.value}</td>
+                    <th scope="row" {...ed(ctx, `props.rows[${r.id}].label`)}>
+                      {r.label}
+                    </th>
+                    <td {...ed(ctx, `props.rows[${r.id}].value`)}>{r.value}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {section.props.note && <p className="site-note">{section.props.note}</p>}
+          {section.props.note && (
+            <p className="site-note" {...ed(ctx, 'props.note')}>
+              {section.props.note}
+            </p>
+          )}
         </>
       );
     case 'gallery':
       return (
         <>
-          {section.props.heading && <h2>{section.props.heading}</h2>}
+          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
           <div className="site-gallery">
             {section.props.images.map((img) => (
               <figure key={img.id} className="site-figure">
@@ -230,7 +274,7 @@ function SectionBody({
     case 'cases':
       return (
         <>
-          {section.props.heading && <h2>{section.props.heading}</h2>}
+          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
           <ul className="site-grid">
             {section.props.items.map((it) => (
               <li key={it.id} id={it.id} className="site-card">
@@ -243,8 +287,10 @@ function SectionBody({
                     illustrative={ctx.isIllustrative?.(it.image)}
                   />
                 )}
-                <h3>{it.pageId ? <a href={ctx.pageHref(it.pageId)}>{it.title}</a> : it.title}</h3>
-                <Paragraphs text={it.summary} />
+                <h3 {...(it.pageId ? {} : ed(ctx, `props.items[${it.id}].title`))}>
+                  {it.pageId ? <a href={ctx.pageHref(it.pageId)}>{it.title}</a> : it.title}
+                </h3>
+                <Multi ctx={ctx} path={`props.items[${it.id}].summary`} text={it.summary} />
               </li>
             ))}
           </ul>
@@ -253,12 +299,17 @@ function SectionBody({
     case 'cta':
       return (
         <div className="site-cta">
-          <h2>{section.props.heading}</h2>
-          {section.props.body && <Paragraphs text={section.props.body} />}
-          <div className="site-actions">
-            <CtaLink cta={section.props.primary} ctx={ctx} variant="primary" />
+          <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>
+          {section.props.body && <Multi ctx={ctx} path="props.body" text={section.props.body} />}
+          <div className="site-actions" {...(ctx.editing ? { 'data-vx-actions': '' } : {})}>
+            <CtaLink cta={section.props.primary} ctx={ctx} variant="primary" path="props.primary" />
             {section.props.secondary && (
-              <CtaLink cta={section.props.secondary} ctx={ctx} variant="secondary" />
+              <CtaLink
+                cta={section.props.secondary}
+                ctx={ctx}
+                variant="secondary"
+                path="props.secondary"
+              />
             )}
           </div>
         </div>
@@ -270,8 +321,8 @@ function SectionBody({
       const unavailable = ctx.mode === 'published' && !action;
       return (
         <div className="site-form-wrap">
-          <h2>{p.heading}</h2>
-          {p.body && <Paragraphs text={p.body} />}
+          <h2 {...ed(ctx, 'props.heading')}>{p.heading}</h2>
+          {p.body && <Multi ctx={ctx} path="props.body" text={p.body} />}
           <form className="site-form" method="post" action={action} data-section-id={section.id}>
             {action && (
               // 自動送信の判定用（人には見えず、読み上げ・タブ移動の対象にもしない）
@@ -376,12 +427,12 @@ function SectionBody({
     case 'faq':
       return (
         <>
-          {section.props.heading && <h2>{section.props.heading}</h2>}
+          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
           <div className="site-faq">
             {section.props.items.map((it) => (
-              <details key={it.id} id={it.id}>
-                <summary>{it.question}</summary>
-                <Paragraphs text={it.answer} />
+              <details key={it.id} id={it.id} {...(ctx.editing ? { open: true } : {})}>
+                <summary {...ed(ctx, `props.items[${it.id}].question`)}>{it.question}</summary>
+                <Multi ctx={ctx} path={`props.items[${it.id}].answer`} text={it.answer} />
               </details>
             ))}
           </div>
@@ -425,6 +476,30 @@ function sceneProps(scene: Scene, ctx: RenderContext, split: boolean) {
   };
 }
 
+/** 縮小表示用：3Dを読み込まず、代替画像か仮の形だけを描く（サイト一覧のカード） */
+function ScenePoster(props: ReturnType<typeof sceneProps>) {
+  return (
+    <div
+      className={`site-scene site-scene--${props.scene.preset}`}
+      data-scene-preset={props.scene.preset}
+      data-scene-state="poster"
+    >
+      <div className="site-scene__viewport">
+        <div className="site-scene__stage">
+          <figure className="site-scene__poster">
+            {props.posterUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={props.posterUrl} alt="" loading="lazy" decoding="async" />
+            ) : (
+              <div className="site-scene__placeholder" />
+            )}
+          </figure>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** JSON を <script> 内に安全に埋め込む（</script> などで抜け出せないようにする） */
 export function scriptJson(value: unknown): string {
   return JSON.stringify(value)
@@ -438,6 +513,7 @@ export function scriptJson(value: unknown): string {
 /** 3D演出の枠。公開ビルドでは目印（display: contents）と初期値を付け、実行ファイルが同じ部品で引き継ぐ */
 function SceneSlot({ scene, ctx, split }: { scene: Scene; ctx: RenderContext; split: boolean }) {
   const props = sceneProps(scene, ctx, split);
+  if (ctx.thumbnail) return <ScenePoster {...props} />;
   if (!ctx.islands) return <SceneBlock {...props} />;
   return (
     <>
@@ -509,7 +585,12 @@ export function SitePage({ ctx }: SitePageProps) {
           {page.sections.map((section, i) => {
             const attrs = layoutAttrs(section);
             const body = (
-              <section key={section.id} id={section.id} {...attrs}>
+              <section
+                key={section.id}
+                id={section.id}
+                {...attrs}
+                {...(ctx.editing ? { 'data-vx-section': section.type } : {})}
+              >
                 <div className="site-container">
                   <SectionBody section={section} ctx={ctx} first={i === 0} />
                 </div>

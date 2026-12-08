@@ -1,0 +1,680 @@
+/* 制作スタジオ：上部のバー、左の構成、中央のキャンバス、右の設定 */
+.vx-studio {
+  --vx-left: 264px;
+  --vx-right: 340px;
+  display: grid;
+  grid-template-columns: var(--vx-left) minmax(0, 1fr) var(--vx-right);
+  grid-template-rows: 52px minmax(0, 1fr);
+  grid-template-areas:
+    'bar bar bar'
+    'left stage right';
+  height: 100vh;
+  background: var(--vx-paper);
+  overflow: hidden;
+}
+.vx-studio[data-left='closed'] {
+  grid-template-columns: 0 minmax(0, 1fr) var(--vx-right);
+}
+.vx-studio[data-right='closed'] {
+  grid-template-columns: var(--vx-left) minmax(0, 1fr) 0;
+}
+.vx-studio[data-left='closed'][data-right='closed'] {
+  grid-template-columns: 0 minmax(0, 1fr) 0;
+}
+.adm--banner .vx-studio {
+  height: calc(100vh - 48px);
+}
+
+/* 上部のバー */
+.vx-topbar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  background: var(--vx-surface);
+  border-bottom: 1px solid var(--vx-line);
+  min-width: 0;
+}
+.vx-topbar__home {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: var(--vx-radius-s);
+}
+.vx-topbar__home:hover {
+  background: var(--vx-paper);
+}
+.vx-topbar__site {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vx-topbar__site strong {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 22ch;
+}
+.vx-topbar__group {
+  display: inline-flex;
+  gap: 2px;
+}
+.vx-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--vx-muted);
+  white-space: nowrap;
+}
+.vx-save[data-state='saved'] svg {
+  color: var(--vx-ok);
+}
+.vx-save[data-state='saving'] svg {
+  color: var(--vx-accent);
+  animation: ai-spin 1.2s linear infinite;
+}
+.vx-save[data-state='error'],
+.vx-save[data-state='conflict'] {
+  color: var(--vx-danger);
+}
+.vx-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  background: var(--vx-paper);
+  border: 1px solid var(--vx-line);
+  border-radius: 8px;
+}
+.vx-seg button {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vx-muted);
+  cursor: pointer;
+}
+.vx-seg button[aria-pressed='true'] {
+  background: var(--vx-surface);
+  color: var(--vx-text);
+  box-shadow: var(--vx-shadow-1);
+}
+.vx-menu {
+  position: relative;
+}
+.vx-menu > summary {
+  list-style: none;
+}
+.vx-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.vx-menu__list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 200px;
+  display: grid;
+  padding: 6px;
+  background: var(--vx-surface);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius);
+  box-shadow: var(--vx-shadow-2);
+}
+.vx-menu__list a {
+  padding: 7px 10px;
+  border-radius: var(--vx-radius-s);
+  color: var(--vx-text);
+  text-decoration: none;
+  font-size: 13.5px;
+}
+.vx-menu__list a:hover,
+.vx-menu__list a:focus-visible {
+  background: var(--vx-paper);
+}
+.vx-menu__lang {
+  border-top: 1px solid var(--vx-line);
+  margin-top: 4px;
+  padding: 8px 10px 4px;
+}
+
+/* 左右の欄 */
+.vx-panel {
+  background: var(--vx-surface);
+  overflow-y: auto;
+  min-width: 0;
+  position: relative;
+}
+.vx-panel[hidden] {
+  display: none;
+}
+.vx-panel--left {
+  grid-area: left;
+  border-right: 1px solid var(--vx-line);
+  padding: 10px 10px 24px;
+}
+.vx-panel--right {
+  grid-area: right;
+  border-left: 1px solid var(--vx-line);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.vx-panel__body {
+  overflow-y: auto;
+  padding: 14px 14px 32px;
+}
+.vx-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 4px 6px;
+  color: var(--vx-muted);
+}
+.vx-panel__head h2 {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vx-panel__section {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--vx-line);
+}
+.vx-panel__close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+}
+.vx-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.vx-tabs [role='tab'] {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  position: relative;
+  padding: 8px 10px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--vx-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.vx-tabs [role='tab'][aria-selected='true'] {
+  color: var(--vx-text);
+  border-bottom-color: var(--vx-ink);
+}
+.vx-dot {
+  position: absolute;
+  top: 6px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vx-accent);
+}
+.vx-inspector__title {
+  font-size: 15px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* レイヤー */
+.vx-layers .adm-list {
+  gap: 1px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.vx-row {
+  width: 100%;
+  font: inherit;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--vx-radius-s);
+  background: transparent;
+  color: var(--vx-text);
+  text-align: left;
+  cursor: pointer;
+  min-height: 32px;
+}
+.vx-row:hover {
+  background: var(--vx-paper);
+}
+.vx-row[aria-current='true'],
+.vx-row[aria-pressed='true'],
+.vx-row--section[data-active='true'] {
+  background: var(--vx-accent-soft);
+  color: var(--vx-accent-strong);
+}
+.vx-row__main {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vx-row--section {
+  padding: 0 4px 0 0;
+  cursor: default;
+}
+.vx-row__select {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 6px 4px;
+  cursor: pointer;
+}
+.vx-row__badges {
+  display: inline-flex;
+  gap: 4px;
+}
+.vx-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px 4px 6px 26px;
+  min-width: 0;
+}
+.vx-row__actions .adm-btn {
+  white-space: normal;
+  text-align: left;
+}
+.vx-twisty {
+  border: 0;
+  background: transparent;
+  color: var(--vx-muted);
+  padding: 4px;
+  display: inline-flex;
+  cursor: pointer;
+}
+.vx-tree__children {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0 0 0 22px;
+}
+.vx-row--field {
+  font-size: 12.5px;
+  min-height: 28px;
+  padding: 4px 8px;
+  color: var(--vx-muted);
+}
+.vx-row--field svg {
+  flex: none;
+}
+.vx-layers .studio__section {
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.vx-layers .studio__section[data-selected='true'] {
+  box-shadow: none;
+}
+.vx-addsection .adm-field,
+.vx-addpage .adm-field {
+  flex: 1;
+}
+
+/* 中央：キャンバス */
+.vx-stage {
+  grid-area: stage;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  background:
+    radial-gradient(circle, rgb(14 14 16 / 0.07) 1px, transparent 1.2px) 0 0 / 18px 18px,
+    #ecebe6;
+}
+.vx-stage__note {
+  margin: 10px 16px 0;
+}
+.vx-stage__banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 16px 0;
+  padding: 8px 12px;
+  border-radius: var(--vx-radius-s);
+  background: var(--vx-accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.vx-stage__hint {
+  margin: 0;
+  padding: 6px 16px 8px;
+  text-align: center;
+}
+.vx-canvas {
+  overflow: auto;
+  padding: 24px;
+  min-height: 0;
+}
+.vx-canvas__scaler {
+  position: relative;
+  margin: 0 auto;
+}
+.vx-canvas__page {
+  position: relative;
+  background: #fff;
+  transform-origin: top left;
+  box-shadow:
+    0 0 0 1px rgb(14 14 16 / 0.08),
+    0 12px 32px rgb(14 14 16 / 0.12);
+  cursor: default;
+}
+.vx-canvas__page [data-vx-path] {
+  cursor: text;
+}
+.vx-canvas__page .site-scene {
+  cursor: grab;
+}
+.vx-canvas[data-device='mobile'] .vx-canvas__page {
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+/* 選択の枠・ツールバー（縮小しない座標） */
+.vx-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.vx-hover,
+.vx-sel {
+  position: absolute;
+  border-radius: 2px;
+}
+.vx-hover {
+  outline: 1px solid color-mix(in srgb, var(--vx-accent) 55%, transparent);
+  outline-offset: 0;
+}
+.vx-sel {
+  outline: 2px solid var(--vx-accent);
+  outline-offset: 1px;
+}
+.vx-sel__tag {
+  position: absolute;
+  left: -3px;
+  top: -24px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px 4px 4px 0;
+  background: var(--vx-accent);
+  color: #fff;
+  white-space: nowrap;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vx-toolbar {
+  position: absolute;
+  transform: translateX(-100%);
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--vx-ink);
+  border-radius: 8px;
+  box-shadow: var(--vx-shadow-2);
+  pointer-events: auto;
+  z-index: 5;
+}
+.vx-tool {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.vx-tool:hover,
+.vx-tool:focus-visible {
+  background: rgb(255 255 255 / 0.14);
+}
+.vx-tool--ai {
+  background: var(--vx-accent);
+}
+.vx-tool--ai:hover {
+  background: var(--vx-accent-strong);
+}
+.vx-tool--drag {
+  cursor: grab;
+  touch-action: none;
+}
+.vx-tool--danger:hover {
+  background: var(--vx-danger);
+}
+.vx-insert {
+  position: absolute;
+  background: var(--vx-accent);
+  border-radius: 2px;
+  box-shadow: 0 0 0 3px rgb(75 60 240 / 0.2);
+}
+.vx-insert span {
+  position: absolute;
+  left: 8px;
+  top: -22px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--vx-accent);
+  color: #fff;
+  white-space: nowrap;
+}
+.vx-ghost {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--vx-accent);
+  border-radius: 6px;
+  background: rgb(75 60 240 / 0.08);
+  color: var(--vx-accent-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+/* キャンバスの上の書き換え：元の文字と同じ書式・位置 */
+.vx-inline-editor {
+  position: absolute;
+  z-index: 4;
+  outline: 2px solid var(--vx-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgb(75 60 240 / 0.14);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  cursor: text;
+  caret-color: var(--vx-accent);
+}
+
+/* 右：部品単位の AI */
+.vx-partai {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--vx-accent-line);
+  border-radius: var(--vx-radius);
+  background: linear-gradient(180deg, var(--vx-accent-soft), #fff 70%);
+}
+.vx-partai__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  color: var(--vx-accent-strong);
+}
+.vx-partai__head h3 {
+  font-size: 13.5px;
+  margin: 0;
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+.vx-partai__head .adm-badge {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vx-partai > .adm-muted {
+  margin: 0;
+  font-size: 12.5px;
+}
+.vx-partai__run {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--vx-accent-line);
+  padding-top: 10px;
+}
+.vx-partai__instruction {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.vx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vx-chip {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--vx-accent-line);
+  background: #fff;
+  color: var(--vx-accent-strong);
+  cursor: pointer;
+}
+.vx-chip:hover:not(:disabled) {
+  background: var(--vx-accent-soft);
+}
+.vx-chip:disabled {
+  opacity: 0.5;
+}
+.vx-diff {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.vx-diff li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  font-size: 12.5px;
+}
+.vx-diff__label {
+  grid-column: 1 / -1;
+  font-weight: 700;
+  color: var(--vx-muted);
+  font-size: 11.5px;
+}
+.vx-diff__before {
+  text-decoration: line-through;
+  color: var(--vx-muted);
+  overflow-wrap: anywhere;
+}
+.vx-diff__after {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.vx-history li {
+  border-bottom: 1px solid var(--vx-line);
+  padding: 10px 0;
+  font-size: 13px;
+}
+.vx-history__summary {
+  overflow-wrap: anywhere;
+}
+.vx-toast__changes {
+  opacity: 0.8;
+}
+
+/* 狭い画面：キャンバスを全面に、左右の欄は上に重ねて開く */
+@media (max-width: 900px) {
+  .vx-studio[data-narrow][data-left][data-right] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'bar'
+      'stage';
+    height: 100dvh;
+  }
+  .vx-topbar {
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    row-gap: 4px;
+  }
+  .vx-topbar .adm-top__spacer {
+    display: none;
+  }
+  .vx-save {
+    order: 10;
+    flex-basis: 100%;
+  }
+  .vx-hide-narrow {
+    display: none;
+  }
+  .vx-topbar__site strong {
+    max-width: 12ch;
+  }
+  .vx-panel {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    z-index: 50;
+    width: min(360px, 92vw);
+    box-shadow: var(--vx-shadow-2);
+  }
+  .vx-panel--left {
+    left: 0;
+  }
+  .vx-panel--right {
+    right: 0;
+  }
+  .vx-canvas {
+    padding: 12px 8px;
+  }
+  .vx-stage__hint {
+    display: none;
+  }
+}

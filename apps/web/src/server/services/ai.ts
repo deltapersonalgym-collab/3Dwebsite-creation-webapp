@@ -1,5 +1,13 @@
-import { migrateDocument, type EditOp, type SiteDocument } from '@mirai/site-schema';
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import {
+  ALLOWED_PATH,
+  applyOps,
+  changedLeafPaths,
+  migrateDocument,
+  overlappingTargets,
+  type EditOp,
+  type SiteDocument,
+} from '@mirai/site-schema';
+import { and, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { loadEntitlements } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
@@ -57,9 +65,23 @@ export const AiRunInput = z
     baseRevisionId: z.uuid(),
     /** 確認質問への回答・再試行の元の実行 */
     parentRunId: z.uuid().optional(),
+    /** propose：部品単位の依頼。結果を保存せず、変更前後を見て適用・破棄する */
+    mode: z.enum(['apply', 'propose']).optional(),
+    /** 部品の中で変えてよい項目（例 props.heading、motion.rotateSpeed） */
+    allowedPaths: z.array(z.string().regex(ALLOWED_PATH)).min(1).max(20).nullable().optional(),
+    /** 説明・確認の質問の言語（依頼した人の管理画面の言語） */
+    responseLocale: z.enum(['ja', 'en', 'ko']).optional(),
+    /** サイトの文章の言語（編集中の言語） */
+    contentLocale: z.enum(['ja', 'en', 'ko']).optional(),
   })
   .refine((v) => v.parentRunId || (v.kind && v.instruction), {
     message: '依頼の種類と依頼文を入力してください',
+  })
+  .refine((v) => v.mode !== 'propose' || (v.scope && v.scope.length > 0), {
+    message: '部品単位の依頼では、対象の部品を指定してください',
+  })
+  .refine((v) => !v.allowedPaths || (v.scope && v.scope.length > 0), {
+    message: '変更してよい項目は、対象の部品と一緒に指定してください',
   });
 
 /** 画面・APIへ返す形（内部の job_id などは含めない） */
@@ -84,6 +106,13 @@ function toView(run: AiRun) {
     error: run.error
       ? { code: run.error.code, message: run.error.message, retryable: run.error.retryable }
       : null,
+    mode: run.mode,
+    allowedPaths: run.allowedPaths,
+    proposal: run.proposal,
+    decision: run.decision,
+    decidedAt: run.decidedAt,
+    responseLocale: run.responseLocale,
+    contentLocale: run.contentLocale,
     model: run.model,
     modelRevision: run.modelRevision,
     simulated: run.simulated,
@@ -305,11 +334,17 @@ export async function requestAiRun(
     let kind = input.kind;
     let instruction = input.instruction ?? '';
     let scope = input.scope && input.scope.length > 0 ? input.scope : null;
+    let mode = input.mode ?? 'apply';
+    let parentAllowed: string[] | null = null;
+    let parentLocales: { response: string | null; content: string | null } | null = null;
     if (input.parentRunId) {
       const parent = await loadRun(tx, ctx.orgId, siteId, input.parentRunId);
       if (!TERMINAL.has(parent.status))
         throw conflict('ai_busy', '元の依頼がまだ実行中です', { runId: parent.id });
       kind = parent.kind;
+      mode = input.mode ?? parent.mode;
+      parentAllowed = parent.allowedPaths;
+      parentLocales = { response: parent.responseLocale, content: parent.contentLocale };
       scope = input.scope === undefined ? parent.scope : scope;
       if (parent.status === 'needs_input') {
         if (!instruction) throw badRequest('確認への回答を入力してください');
@@ -319,6 +354,8 @@ export async function requestAiRun(
       }
     }
     if (!kind || !instruction) throw badRequest('依頼の種類と依頼文を入力してください');
+    if (mode === 'propose' && (kind !== 'edit' || !scope))
+      throw badRequest('部品単位の依頼は、部品を選んだ部分修正だけで使えます');
     if (kind === 'draft' && instruction.length < 2) throw badRequest('依頼文を入力してください');
 
     const usage = await monthUsage(tx, ctx.orgId);
@@ -337,6 +374,10 @@ export async function requestAiRun(
         parentRunId: input.parentRunId ?? null,
         requestedRevisionId: base.id,
         createdBy: ctx.userId,
+        mode,
+        allowedPaths: input.allowedPaths ?? parentAllowed ?? null,
+        responseLocale: input.responseLocale ?? parentLocales?.response ?? null,
+        contentLocale: input.contentLocale ?? parentLocales?.content ?? null,
       })
       .returning();
     const { job } = await enqueueJob(tx, {
@@ -359,7 +400,7 @@ export async function requestAiRun(
       action: 'ai.run.requested',
       targetType: 'ai_run',
       targetId: run!.id,
-      data: { siteId, kind, scope, parentRunId: input.parentRunId ?? null },
+      data: { siteId, kind, scope, mode, parentRunId: input.parentRunId ?? null },
     });
     return { run: toView(withJob!), created: true };
   });
@@ -628,7 +669,14 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         outcome =
           run.kind === 'draft'
             ? await runDraft({ ...common, brief: run.instruction, currentSiteName: doc.meta.name })
-            : await runEdit({ ...common, instruction: run.instruction, scope: run.scope });
+            : await runEdit({
+                ...common,
+                instruction: run.instruction,
+                scope: run.scope,
+                allowedPaths: run.allowedPaths,
+                responseLocale: asLocale(run.responseLocale),
+                contentLocale: asLocale(run.contentLocale),
+              });
       } catch (raw) {
         // ワーカーの中断（利用者の中止・制限時間・ロック喪失）を推論の失敗と区別する
         const reason = signal.aborted ? signal.reason : undefined;
@@ -697,6 +745,24 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           }
           outcome.ops = kept.ops;
         }
+      }
+
+      // 部品単位の依頼：保存せずに提案として持つ（利用者が変更前後を見て適用・破棄する）
+      if (run.mode === 'propose') {
+        const applied = applyOps(doc, outcome.ops);
+        await finish(db, run, used, {
+          status: 'succeeded',
+          summary: outcome.summary,
+          changes: outcome.changes.map((ch) => ({ scope: ch.scope, label: ch.label })),
+          notes: outcome.notes,
+          proposal: {
+            ops: outcome.ops,
+            targets: applied.targets,
+            details: proposalDetails(doc, applied.document, run.scope ?? []),
+          },
+          finishedAt: new Date(),
+        });
+        return { status: 'proposed' };
       }
 
       // 検証済みの操作を、推論に渡した版を基準に保存する。生成中に他の編集があれば
@@ -811,4 +877,185 @@ export function withoutBrandChanges(ops: EditOp[]): { ops: EditOp[]; removed: bo
       out.push({ ...op, changes, unset: unset.length ? unset : undefined });
   }
   return { ops: out, removed };
+}
+
+// ---------------------------------------------------------------------------
+// 部品単位の AI 編集：提案の適用・破棄（M11 voxigon）
+// ---------------------------------------------------------------------------
+
+const asLocale = (v: string | null): 'ja' | 'en' | 'ko' | undefined =>
+  v === 'ja' || v === 'en' || v === 'ko' ? v : undefined;
+
+function short(v: unknown): string {
+  if (v === undefined) return '';
+  const s = typeof v === 'string' ? v : JSON.stringify(v);
+  return s.length > 300 ? `${s.slice(0, 300)}…` : s;
+}
+
+function readLeaf(root: unknown, path: string): unknown {
+  // `a.b[id].c` の形を辿る（配列は id で探す）
+  let cur: unknown = root;
+  for (const m of path.matchAll(/([A-Za-z0-9_]+)|\[([^\]]*)\]/g)) {
+    if (cur === undefined || cur === null) return undefined;
+    if (m[1] !== undefined) cur = (cur as Record<string, unknown>)[m[1]];
+    else if (m[2] === '') return cur;
+    else cur = (cur as { id: string }[]).find?.((x) => x?.id === m[2]);
+  }
+  return cur;
+}
+
+/** 提案の変更前後（選んだ部品の中の、変わった項目ごと） */
+export function proposalDetails(
+  before: SiteDocument,
+  after: SiteDocument,
+  scope: string[],
+): { target: string; label: string; before: string; after: string }[] {
+  const out: { target: string; label: string; before: string; after: string }[] = [];
+  for (const ref of scope) {
+    const [kind, id] = ref.split(':') as [string, string];
+    const pick = (d: SiteDocument): unknown => {
+      if (kind === 'scene') return d.pages.find((p) => p.id === id)?.scene;
+      if (kind === 'section') return d.pages.flatMap((p) => p.sections).find((s) => s.id === id);
+      if (kind === 'page') return d.pages.find((p) => p.id === id);
+      return undefined;
+    };
+    const a = pick(before);
+    const b = pick(after);
+    for (const path of changedLeafPaths(a, b)) {
+      out.push({
+        target: `${ref}#${path}`,
+        label: path,
+        before: short(readLeaf(a, path)),
+        after: short(readLeaf(b, path)),
+      });
+    }
+  }
+  return out.slice(0, 40);
+}
+
+class StaleProposal extends Error {}
+
+/**
+ * 提案を適用する。依頼のときに AI に渡した版を基準に、手動・AI の編集と同じ保存の経路（applyEdit）で版を作る。
+ * 依頼の後に同じ部品・項目が手動で変わっていれば適用しない（手動の変更を上書きしない）。
+ */
+export async function applyProposal(ctx: OrgContext, siteId: string, runId: string) {
+  requirePermission(ctx, 'site.edit');
+  if (!isUuid(siteId)) throw notFound('サイト');
+  const run = await inOrg(ctx, (tx) => loadRun(tx, ctx.orgId, siteId, runId));
+  if (run.mode !== 'propose' || run.status !== 'succeeded' || !run.proposal || run.decision)
+    throw conflict('ai_not_proposed', 'この提案は適用・破棄済みか、まだ準備ができていません');
+  if (!run.inputRevisionId) throw conflict('ai_not_proposed', '提案の元の版がありません');
+  const proposal = run.proposal;
+  try {
+    const result = await applyEdit(
+      ctx,
+      siteId,
+      {
+        baseRevisionId: run.inputRevisionId,
+        ops: proposal.ops,
+        summary: `AI: ${run.summary ?? ''}`.slice(0, 200),
+        rebase: true,
+      },
+      'ai',
+      {
+        within: async (tx, saved) => {
+          const [locked] = await tx
+            .select()
+            .from(aiRuns)
+            .where(eq(aiRuns.id, run.id))
+            .for('update');
+          if (!locked || locked.decision)
+            throw conflict('ai_not_proposed', 'この提案は適用・破棄済みです');
+          const [input] = await tx
+            .select({ number: siteRevisions.number })
+            .from(siteRevisions)
+            .where(eq(siteRevisions.id, run.inputRevisionId!));
+          const later = await tx
+            .select({ targets: siteRevisions.targets })
+            .from(siteRevisions)
+            .where(
+              and(
+                eq(siteRevisions.siteId, siteId),
+                gt(siteRevisions.number, input?.number ?? 0),
+                lt(siteRevisions.number, saved.revision.number),
+              ),
+            );
+          const overlap = overlappingTargets(
+            proposal.targets,
+            later.flatMap((l) => l.targets),
+          );
+          if (overlap.length > 0) throw new StaleProposal(overlap.join(','));
+          await tx
+            .update(aiRuns)
+            .set({
+              decision: 'applied',
+              decidedAt: new Date(),
+              decidedBy: ctx.userId,
+              resultRevisionId: saved.changed ? saved.revision.id : null,
+              updatedAt: new Date(),
+            })
+            .where(eq(aiRuns.id, run.id));
+          await recordAudit(tx, {
+            orgId: ctx.orgId,
+            actorUserId: ctx.userId,
+            action: 'ai.proposal.applied',
+            targetType: 'ai_run',
+            targetId: run.id,
+            data: { siteId, revision: saved.revision.number },
+          });
+        },
+      },
+    );
+    return result;
+  } catch (err) {
+    const stale =
+      err instanceof StaleProposal ||
+      (err instanceof AppError && (err.code === 'rebase_failed' || err.code === 'edit_not_found'));
+    if (!stale) throw err;
+    await inOrg(ctx, (tx) =>
+      tx
+        .update(aiRuns)
+        .set({
+          decision: 'stale',
+          decidedAt: new Date(),
+          decidedBy: ctx.userId,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(aiRuns.id, run.id), sql`${aiRuns.decision} is null`)),
+    );
+    throw conflict(
+      'ai_stale',
+      'この部品はAIへの依頼の後に変更されたため、AIの提案を適用しませんでした。もう一度依頼してください',
+      { runId: run.id },
+    );
+  }
+}
+
+/** 提案を破棄する（下書きは変えない） */
+export async function discardProposal(ctx: OrgContext, siteId: string, runId: string) {
+  requirePermission(ctx, 'site.edit');
+  return inOrg(ctx, async (tx) => {
+    const r = await loadRun(tx, ctx.orgId, siteId, runId, true);
+    if (r.mode !== 'propose' || r.decision) return toView(r);
+    const [updated] = await tx
+      .update(aiRuns)
+      .set({
+        decision: 'discarded',
+        decidedAt: new Date(),
+        decidedBy: ctx.userId,
+        updatedAt: new Date(),
+      })
+      .where(eq(aiRuns.id, r.id))
+      .returning();
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'ai.proposal.discarded',
+      targetType: 'ai_run',
+      targetId: r.id,
+      data: { siteId },
+    });
+    return toView(updated!);
+  });
 }
