@@ -263,7 +263,8 @@ export const editor = defineMessages({
       usageHint: '今月のAI利用（推論の原価）と組織の上限',
       budgetNear: '今月のAI利用が上限の{percent}%に達しています。',
       nextMonth: '来月1日',
-      freeUsage: '無料の枠 {used} / {allowance}（全組織で共通・{date}に戻ります）',
+      freeUsage:
+        '無料の枠 {used} / {allowance}（1回の依頼に最大 {reserve} を確保・全組織で共通・{date}に戻ります）',
       freeUsageHint:
         '有料の契約のない組織でのAIの利用は、あなたの無料の枠（参加しているすべての組織で1人1つ）から引きます',
       admission: {
@@ -273,7 +274,7 @@ export const editor = defineMessages({
         resent: '確認メールを送りました。リンクを開いた後、この画面を読み込み直してください。',
         alreadyVerified: '確認済みです。画面を読み込み直してください。',
         freeExhausted:
-          '今月の無料のAIの枠（{allowance}。参加しているすべての組織で1人1つ）を使い切りました。{date}に戻ります。手動の編集・保存は続けられます。有料の契約のある組織では、その組織の枠でAIを使えます。',
+          '今月の無料のAIの枠（{allowance}。参加しているすべての組織で1人1つ）の残り（{remaining}）が、1回の依頼に確保する {reserve} に足りません。{date}に戻ります（実行中の依頼が終わると、使わなかった分は戻ります）。手動の編集・保存は続けられます。有料の契約のある組織では、その組織の枠でAIを使えます。',
         freeUnavailable:
           '有料の契約のない組織では、いまAIの無料の枠を提供していません。手動の編集・保存は続けられます。',
         orgExceeded:
@@ -587,7 +588,7 @@ export const editor = defineMessages({
       budgetNear: 'AI usage this month has reached {percent}% of the limit.',
       nextMonth: 'the 1st of next month',
       freeUsage:
-        'Free allowance {used} / {allowance} (shared across all organizations; resets on {date})',
+        'Free allowance {used} / {allowance} (up to {reserve} reserved per request; shared across all organizations; resets on {date})',
       freeUsageHint:
         'AI use in organizations without a paid plan comes out of your free allowance (one per person across all your organizations)',
       admission: {
@@ -597,7 +598,7 @@ export const editor = defineMessages({
         resent: 'Confirmation email sent. After opening the link, reload this page.',
         alreadyVerified: 'Your email is already verified. Reload this page.',
         freeExhausted:
-          'You have used this month’s free AI allowance ({allowance}; one per person across all your organizations). It resets on {date}. You can keep editing and saving manually. Organizations with a paid plan can still use AI from their own allowance.',
+          'The remaining free AI allowance this month ({remaining} of {allowance}; one per person across all your organizations) is less than the {reserve} reserved for each request. It resets on {date} (unused amounts return when running requests finish). You can keep editing and saving manually. Organizations with a paid plan can still use AI from their own allowance.',
         freeUnavailable:
           'A free AI allowance is not currently offered for organizations without a paid plan. You can keep editing and saving manually.',
         orgExceeded:
@@ -908,7 +909,8 @@ export const editor = defineMessages({
       usageHint: '이번 달 AI 이용액(추론 원가)과 조직의 한도',
       budgetNear: '이번 달 AI 이용이 한도의 {percent}%에 도달했습니다.',
       nextMonth: '다음 달 1일',
-      freeUsage: '무료 한도 {used} / {allowance}(모든 조직 공통 · {date}에 초기화)',
+      freeUsage:
+        '무료 한도 {used} / {allowance}(요청 1건에 최대 {reserve} 확보 · 모든 조직 공통 · {date}에 초기화)',
       freeUsageHint:
         '유료 계약이 없는 조직에서의 AI 이용은 회원님의 무료 한도(참여한 모든 조직에서 1인 1개)에서 차감됩니다',
       admission: {
@@ -918,7 +920,7 @@ export const editor = defineMessages({
         resent: '확인 메일을 보냈습니다. 링크를 연 뒤 이 화면을 새로 고쳐 주세요.',
         alreadyVerified: '이미 확인되었습니다. 화면을 새로 고쳐 주세요.',
         freeExhausted:
-          '이번 달 무료 AI 한도({allowance}, 참여한 모든 조직에서 1인 1개)를 모두 사용했습니다. {date}에 다시 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있습니다. 유료 계약이 있는 조직에서는 그 조직의 한도로 AI를 사용할 수 있습니다.',
+          '이번 달 무료 AI 한도({allowance}, 참여한 모든 조직에서 1인 1개)의 남은 금액({remaining})이 요청 1건에 확보하는 {reserve}보다 적습니다. {date}에 다시 사용할 수 있습니다(진행 중인 요청이 끝나면 쓰지 않은 금액은 돌아옵니다). 수동 편집·저장은 계속할 수 있습니다. 유료 계약이 있는 조직에서는 그 조직의 한도로 AI를 사용할 수 있습니다.',
         freeUnavailable:
           '유료 계약이 없는 조직에는 현재 무료 AI 한도를 제공하지 않습니다. 수동 편집·저장은 계속할 수 있습니다.',
         orgExceeded:

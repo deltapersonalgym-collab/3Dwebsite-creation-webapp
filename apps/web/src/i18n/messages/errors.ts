@@ -37,11 +37,11 @@ export const errors = defineMessages({
     email_unverified:
       'AIを使うには、メールアドレスの確認が必要です。確認メールのリンクを開いてください（「AIに依頼」の欄から再送できます）。手動の編集・保存は続けられます',
     ai_free_allowance_exhausted:
-      '今月の無料のAIの枠（参加しているすべての組織で1人1つ）を使い切ったため、AIへの依頼を止めました。{date}に戻ります。有料の契約のある組織では、その組織の枠でAIを使えます。手動の編集・保存は続けられます',
+      '今月の無料のAIの枠（参加しているすべての組織で1人1つ）の残りが、1回の依頼に確保する額に足りないため、AIへの依頼を止めました。{date}に戻ります（実行中の依頼が終わると、使わなかった分は戻ります）。有料の契約のある組織では、その組織の枠でAIを使えます。手動の編集・保存は続けられます',
+    ai_run_budget:
+      '無料の枠で1回の依頼に使える上限を超えるため、AIの処理を止めました。下書きは変わっていません。対象を絞った短い依頼にして、もう一度お試しください',
     ai_free_allowance_unavailable:
       '有料の契約のない組織では、いまAIの無料の枠を提供していません。AIは有料の契約のある組織で使えます。手動の編集・保存は続けられます',
-    ai_free_busy:
-      '無料の枠のAIへの依頼は、同時に1件まで受け付けます。他のサイト・組織で作業中の依頼が終わってから、もう一度依頼してください。手動の編集・保存は続けられます',
     ai_stale: 'この部品はAIへの依頼の後に変更されたため、AIの提案を適用しませんでした',
     ai_not_proposed: 'この提案は適用・破棄済みか、まだ準備ができていません',
     approval_required: '公開には承認が必要です',
@@ -89,11 +89,11 @@ export const errors = defineMessages({
     email_unverified:
       'Verify your email address to use AI. Open the link in the confirmation email (you can resend it from “Ask AI”). You can keep editing and saving manually.',
     ai_free_allowance_exhausted:
-      'You have used this month’s free AI allowance (one per person across all your organizations), so the AI request was stopped. It resets on {date}. Organizations with a paid plan can still use AI from their own allowance. You can keep editing and saving manually.',
+      'Not enough of this month’s free AI allowance (one per person across all your organizations) remains to reserve a new request, so the AI request was stopped. It resets on {date} (unused amounts return when running requests finish). Organizations with a paid plan can still use AI from their own allowance. You can keep editing and saving manually.',
+    ai_run_budget:
+      'The AI request was stopped because it would exceed the amount one free-allowance request may use. Your draft is unchanged. Try a shorter request with a narrower target.',
     ai_free_allowance_unavailable:
       'A free AI allowance is not currently offered for organizations without a paid plan. AI is available in organizations with a paid plan. You can keep editing and saving manually.',
-    ai_free_busy:
-      'Only one AI request at a time can use the free allowance. Wait until your request on another site or organization finishes, then try again. You can keep editing and saving manually.',
     ai_stale: 'This part changed after you asked the AI, so the suggestion was not applied.',
     ai_not_proposed: 'This suggestion was already applied or discarded, or is not ready yet.',
     approval_required: 'Publishing requires approval.',
@@ -140,11 +140,11 @@ export const errors = defineMessages({
     email_unverified:
       'AI를 사용하려면 이메일 주소 확인이 필요합니다. 확인 메일의 링크를 열어 주세요(“AI에 요청”에서 다시 보낼 수 있습니다). 수동 편집·저장은 계속할 수 있습니다.',
     ai_free_allowance_exhausted:
-      '이번 달 무료 AI 한도(참여한 모든 조직에서 1인 1개)를 모두 사용해 AI 요청을 중지했습니다. {date}에 다시 사용할 수 있습니다. 유료 계약이 있는 조직에서는 그 조직의 한도로 AI를 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있습니다.',
+      '이번 달 무료 AI 한도(참여한 모든 조직에서 1인 1개)의 남은 금액이 요청 1건에 확보하는 금액보다 적어 AI 요청을 중지했습니다. {date}에 다시 사용할 수 있습니다(진행 중인 요청이 끝나면 쓰지 않은 금액은 돌아옵니다). 유료 계약이 있는 조직에서는 그 조직의 한도로 AI를 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있습니다.',
+    ai_run_budget:
+      '무료 한도에서 요청 1건이 쓸 수 있는 금액을 넘게 되어 AI 처리를 중지했습니다. 초안은 바뀌지 않았습니다. 대상을 좁힌 짧은 요청으로 다시 시도하세요.',
     ai_free_allowance_unavailable:
       '유료 계약이 없는 조직에는 현재 무료 AI 한도를 제공하지 않습니다. AI는 유료 계약이 있는 조직에서 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있습니다.',
-    ai_free_busy:
-      '무료 한도의 AI 요청은 한 번에 1건만 받습니다. 다른 사이트·조직에서 진행 중인 요청이 끝난 뒤 다시 요청해 주세요. 수동 편집·저장은 계속할 수 있습니다.',
     ai_stale: 'AI에 요청한 뒤 이 부품이 변경되어 AI 제안을 적용하지 않았습니다.',
     ai_not_proposed: '이미 적용 또는 버린 제안이거나 아직 준비되지 않았습니다.',
     approval_required: '공개하려면 승인이 필요합니다.',

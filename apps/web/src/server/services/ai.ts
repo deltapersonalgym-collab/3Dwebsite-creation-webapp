@@ -21,6 +21,7 @@ import { enforceCanGrow } from '../billing/usage';
 import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
 import { runDraft, runEdit, runTranslate, type Outcome, type Totals } from '../ai/pipeline';
+import { BudgetedProvider } from '../ai/budget';
 import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
 import { SCOPE_REF } from '../ai/scope';
 import { getConfig } from '../config';
@@ -216,27 +217,35 @@ function chargeFor(state: ContractState): 'org' | 'personal' {
 /** 無料の枠の月の区切り（全組織で共通にするため、組織のタイムゾーンではなくサービスの基準の時間帯） */
 const FREE_ALLOWANCE_TZ = 'Asia/Tokyo';
 
+/** 無料の枠の1回の依頼（再試行を含む）に確保する額（円）。枠より大きくしない */
+function freeRunReserveYen(allowanceYen: number): number {
+  const max = getConfig().AI_FREE_RUN_MAX_YEN ?? allowanceYen;
+  return Math.min(max, allowanceYen);
+}
+
 /**
  * 利用者の今月の無料の枠の利用（全組織の合計）。組織をまたいで数えるため RLS を越えて読む（同じトランザクション）。
- * inFlight：待機中・実行中の無料の枠の依頼（ジョブが終わっている取り残しは除く）
+ * 待機中・実行中の依頼（ジョブが終わっている取り残しは除く）は確保した額（と、それを超えて記録された原価の大きい方）、
+ * 終わった依頼は実際の原価で数える（精算。確保の残りは戻る。D-13、再監査の指摘 3）
  */
 async function personalUsage(tx: Tx, userId: string) {
   const allowanceYen = getConfig().AI_FREE_ALLOWANCE_YEN ?? 0;
+  const reserveYen = freeRunReserveYen(allowanceYen);
   const tz = FREE_ALLOWANCE_TZ;
+  const inFlight = sql`r.status in ('queued', 'running') and (j.id is null or j.status not in ('succeeded', 'failed', 'cancelled'))`;
   const row = await asSystemWithin(tx, async () => {
     const r = await tx.execute<{
-      used: string;
+      settled: string;
+      reserved: string;
       runs: string;
       in_flight: string;
       reset_at: Date;
     }>(sql`
       select
-        coalesce(sum(r.cost_micro_yen), 0) as used,
+        coalesce(sum(r.cost_micro_yen) filter (where not (${inFlight})), 0) as settled,
+        coalesce(sum(greatest(r.reserved_micro_yen, r.cost_micro_yen)) filter (where ${inFlight}), 0) as reserved,
         count(*) as runs,
-        count(*) filter (
-          where r.status in ('queued', 'running')
-            and (j.id is null or j.status not in ('succeeded', 'failed', 'cancelled'))
-        ) as in_flight,
+        count(*) filter (where ${inFlight}) as in_flight,
         (date_trunc('month', now() at time zone ${tz}) + interval '1 month') at time zone ${tz} as reset_at
       from ai_runs r
       left join jobs j on j.id = r.job_id
@@ -246,15 +255,26 @@ async function personalUsage(tx: Tx, userId: string) {
     `);
     return r.rows[0];
   });
-  const usedMicroYen = Number(row?.used ?? 0);
+  const settledMicroYen = Number(row?.settled ?? 0);
+  const reservedMicroYen = Number(row?.reserved ?? 0);
+  const usedMicroYen = settledMicroYen + reservedMicroYen;
+  const remainingMicroYen = Math.max(0, allowanceYen * 1_000_000 - usedMicroYen);
   return {
     allowanceYen,
+    /** 1回の依頼に確保する額（円） */
+    reserveYen,
+    /** 終わった依頼の実際の原価（マイクロ円） */
+    settledMicroYen,
+    /** 待機中・実行中の依頼の確保（マイクロ円） */
+    reservedMicroYen,
     usedMicroYen,
+    remainingMicroYen,
     runs: Number(row?.runs ?? 0),
     inFlight: Number(row?.in_flight ?? 0),
     resetAt: row?.reset_at ? new Date(row.reset_at) : null,
     timeZone: tz,
-    exhausted: usedMicroYen >= allowanceYen * 1_000_000,
+    /** 新しい依頼に1回分の額を確保できない（枠なし・残りが確保の額より少ない） */
+    exhausted: allowanceYen <= 0 || remainingMicroYen < reserveYen * 1_000_000,
   };
 }
 
@@ -276,7 +296,13 @@ const emailUnverified = () =>
   );
 
 function freeAllowanceError(p: Awaited<ReturnType<typeof personalUsage>>) {
-  const details = { allowanceYen: p.allowanceYen, resetAt: p.resetAt, timeZone: p.timeZone };
+  const details = {
+    allowanceYen: p.allowanceYen,
+    reserveYen: p.reserveYen,
+    remainingYen: p.remainingMicroYen / 1_000_000,
+    resetAt: p.resetAt,
+    timeZone: p.timeZone,
+  };
   if (p.allowanceYen <= 0)
     return new AppError(
       402,
@@ -287,35 +313,37 @@ function freeAllowanceError(p: Awaited<ReturnType<typeof personalUsage>>) {
   return new AppError(
     402,
     'ai_free_allowance_exhausted',
-    `今月の無料のAIの枠（${p.allowanceYen.toLocaleString('ja-JP')}円。参加しているすべての組織で1人1つ）を使い切ったため、AIへの依頼を止めました。${jaDate(p.resetAt, p.timeZone)}に戻ります。有料の契約のある組織では、その組織の枠でAIを使えます。手動の編集・保存は続けられます`,
+    `今月の無料のAIの枠（${p.allowanceYen.toLocaleString('ja-JP')}円。参加しているすべての組織で1人1つ）の残り（${yen(p.remainingMicroYen)}円）が、1回の依頼に確保する額（${p.reserveYen.toLocaleString('ja-JP')}円）に足りないため、AIへの依頼を止めました。${jaDate(p.resetAt, p.timeZone)}に戻ります（実行中の依頼が終わると、使わなかった分は戻ります）。有料の契約のある組織では、その組織の枠でAIを使えます。手動の編集・保存は続けられます`,
     details,
   );
 }
 
-const freeAllowanceBusy = () =>
-  conflict(
-    'ai_free_busy',
-    '無料の枠のAIへの依頼は、同時に1件まで受け付けます。他のサイト・組織で作業中の依頼が終わってから、もう一度依頼してください。手動の編集・保存は続けられます',
-  );
+/** マイクロ円を円の文言に（小数は切り捨て） */
+const yen = (microYen: number) => Math.floor(microYen / 1_000_000).toLocaleString('ja-JP');
 
 /**
  * AI の受付の判定（D-13）。課金先を決め、課金先の枠・組織の上限・全体の上限を確かめる。
- * 無料の枠は利用者ごとの勧告ロックで直列にし、同時に1件までにする（組織をまたぐ同時の依頼で枠を超えて受け付けない）。
- * 同じ依頼の再送（requestId）は呼ぶ前に既存の実行を返すため、二重に数えない。
+ * 無料の枠：作業を始める前に、1回の依頼（再試行を含む）が使える上限を枠から確保する。利用者ごとの勧告ロックの中で
+ * 判定するため、組織をまたぐ同時の依頼でも確保の合計は枠を超えない。同じ依頼の再送（requestId）は呼ぶ前に既存の
+ * 実行を返すため、二重に確保しない。返り値の reservedMicroYen は実行に記録し、ジョブが推論の前に超えないことを確かめる
  */
-async function admitAi(tx: Tx, ctx: OrgContext): Promise<'org' | 'personal'> {
+async function admitAi(
+  tx: Tx,
+  ctx: OrgContext,
+): Promise<{ charge: 'org' | 'personal'; reservedMicroYen: number }> {
   const usage = await monthUsage(tx, ctx.orgId);
+  let reservedMicroYen = 0;
   if (usage.charge === 'personal') {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`ai-free:${ctx.userId}`}, 0))`,
     );
     const personal = await personalUsage(tx, ctx.userId);
     if (personal.exhausted) throw freeAllowanceError(personal);
-    if (personal.inFlight > 0) throw freeAllowanceBusy();
+    reservedMicroYen = personal.reserveYen * 1_000_000;
   }
   if (usage.exceeded) throw budgetExceeded(usage.budgetYen, usage.resetAt, usage.timeZone);
   await enforcePlatformBudget(tx, ctx.db);
-  return usage.charge;
+  return { charge: usage.charge, reservedMicroYen };
 }
 
 /**
@@ -394,7 +422,13 @@ export async function getAiUsage(ctx: OrgContext) {
       /** 依頼する人の無料の枠（charge が personal のとき。全組織で共通） */
       personal: p && {
         allowanceYen: p.allowanceYen,
+        /** 終わった依頼の原価＋実行中の依頼の確保 */
         usedYen: p.usedMicroYen / 1_000_000,
+        /** 実行中の依頼の確保（終わると実際の原価で精算） */
+        reservedYen: p.reservedMicroYen / 1_000_000,
+        /** 1回の依頼に確保する額 */
+        reserveYen: p.reserveYen,
+        remainingYen: p.remainingMicroYen / 1_000_000,
         exhausted: p.exhausted,
         inFlight: p.inFlight,
         resetAt: p.resetAt,
@@ -538,7 +572,7 @@ export async function requestAiRun(
       throw badRequest('部品単位の依頼は、部品を選んだ部分修正だけで使えます');
     if (kind === 'draft' && instruction.length < 2) throw badRequest('依頼文を入力してください');
 
-    const charge = await admitAi(tx, ctx);
+    const { charge, reservedMicroYen } = await admitAi(tx, ctx);
 
     const [run] = await tx
       .insert(aiRuns)
@@ -553,6 +587,7 @@ export async function requestAiRun(
         requestedRevisionId: base.id,
         createdBy: ctx.userId,
         charge,
+        reservedMicroYen,
         mode,
         // 翻訳では訳し直す項目（訳のキー）を入れる
         allowedPaths:
@@ -583,7 +618,15 @@ export async function requestAiRun(
       action: 'ai.run.requested',
       targetType: 'ai_run',
       targetId: run!.id,
-      data: { siteId, kind, scope, mode, parentRunId: input.parentRunId ?? null, charge },
+      data: {
+        siteId,
+        kind,
+        scope,
+        mode,
+        parentRunId: input.parentRunId ?? null,
+        charge,
+        ...(charge === 'personal' ? { reservedYen: reservedMicroYen / 1_000_000 } : {}),
+      },
     });
     return { run: toView(withJob!), created: true };
   });
@@ -838,8 +881,18 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
 
       const doc: SiteDocument = migrateDocument(head.document).document;
       const c = getConfig();
+      // 無料の枠の依頼：受付の時に確保した額（再試行を含む1回の依頼の上限）を、推論の前に超えないことを確かめる
+      const inference =
+        run.charge === 'personal'
+          ? new BudgetedProvider(provider, {
+              limitMicroYen: run.reservedMicroYen,
+              spentBeforeMicroYen: run.costMicroYen,
+              price: aiPricing(),
+              message: `無料の枠で1回の依頼に使える上限（${(run.reservedMicroYen / 1_000_000).toLocaleString('ja-JP')}円）を超えるため、AIの処理を止めました。下書きは変わっていません。使わなかった分は枠に戻ります。対象を絞った短い依頼にして、もう一度お試しください`,
+            })
+          : provider;
       const common = {
-        provider,
+        provider: inference,
         facts,
         doc,
         signal,

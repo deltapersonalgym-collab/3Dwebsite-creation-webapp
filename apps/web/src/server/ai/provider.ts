@@ -50,6 +50,7 @@ export type AiErrorCode =
   | 'ai_out_of_scope'
   | 'ai_cancelled'
   | 'ai_budget_exceeded'
+  | 'ai_run_budget'
   | 'ai_conflict'
   | 'ai_internal';
 

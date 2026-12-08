@@ -265,7 +265,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       [
         'en-US',
         'Ask AI',
-        ['You have used this month’s free AI allowance', `It resets on ${longDate('en-US')}`],
+        ['The remaining free AI allowance this month', `It resets on ${longDate('en-US')}`],
         'd13-6-free-exhausted-en',
       ],
       [

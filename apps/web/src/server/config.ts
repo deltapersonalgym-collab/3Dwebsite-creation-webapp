@@ -182,6 +182,12 @@ const configSchema = z.object({
    * 未設定は 0（無料の AI なし。上限なしにはしない）。本番の金額は P1 の原価・品質の計測の後に製品責任者が決める
    */
   AI_FREE_ALLOWANCE_YEN: z.coerce.number().int().min(0).optional(),
+  /**
+   * 無料の枠の1回の AI の依頼が使える上限（円。再試行を含む）。受付の時にこの額を確保し、推論の前に超えないことを
+   * 確かめ、終わったら実際の原価で精算して残りを戻す（D-13、再監査の指摘 3）。未設定は AI_FREE_ALLOWANCE_YEN と同じ
+   * （1回で枠を超えない）。枠より大きい値は枠に切り詰める。本番の値は P1 の原価の計測の後に決める
+   */
+  AI_FREE_RUN_MAX_YEN: z.coerce.number().int().min(1).optional(),
 });
 
 export type AppConfig = z.infer<typeof configSchema>;

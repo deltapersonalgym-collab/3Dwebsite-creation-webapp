@@ -11,6 +11,7 @@ import {
 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
+import { AiError, type InferenceProvider } from '../ai/provider';
 import { SimulatedProvider } from '../ai/simulated';
 import { resetConfigForTests } from '../config';
 import {
@@ -35,10 +36,13 @@ import { applyEdit, createSite, getDraft } from './sites';
 
 // D-13（製品責任者の承認済みの方針）：AI の受付の境界での、メールの確認と利用者ごとの無料の枠。
 // 決済サービスを使う設定（API は呼ばない）にして、有料の契約のない組織（free）と有料のチーム（active）を区別する。
-// AI は模擬の推論（SimulatedProvider）。単価は試験用の値で、1回の依頼で無料の枠を使い切る大きさにする。
+// AI は模擬の推論（SimulatedProvider）。単価・枠・1回の確保の額は試験用の値：
+// 100万トークンあたり 1,000 円・出力は最大 1,000 トークン（模擬の部分修正の1回の推論は、最悪の見込み約 10 円・
+// 実際の原価約 4 円）、無料の枠 25 円、1回の依頼に確保する額 20 円。1回の依頼は確保の額（＜枠）を超えない。
 
 const { db, close } = testDb();
-const FREE_ALLOWANCE_YEN = 100;
+const FREE_ALLOWANCE_YEN = 25;
+const RESERVE_YEN = 20;
 const ENV = {
   BILLING_DRIVER: 'stripe',
   STRIPE_SECRET_KEY: 'sk_test_unused',
@@ -46,10 +50,27 @@ const ENV = {
   STRIPE_PRICE_STARTER: 'price_s',
   STRIPE_PRICE_BUSINESS: 'price_b',
   AI_FREE_ALLOWANCE_YEN: String(FREE_ALLOWANCE_YEN),
-  // 100万トークンあたり10万円（1トークン0.1円）。模擬の1回の依頼で数百円になる
-  AI_PRICE_INPUT_YEN_PER_MTOK: '100000',
-  AI_PRICE_OUTPUT_YEN_PER_MTOK: '100000',
+  AI_FREE_RUN_MAX_YEN: String(RESERVE_YEN),
+  AI_PRICE_INPUT_YEN_PER_MTOK: '1000',
+  AI_PRICE_OUTPUT_YEN_PER_MTOK: '1000',
+  AI_MAX_OUTPUT_TOKENS: '1000',
 };
+
+/** 試験の間だけ設定を変える */
+async function withEnv<T>(env: Record<string, string>, fn: () => Promise<T>): Promise<T> {
+  const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  resetConfigForTests();
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    resetConfigForTests();
+  }
+}
 
 beforeAll(() => {
   Object.assign(process.env, ENV);
@@ -67,24 +88,23 @@ const track = <T extends { ctx: OrgContext }>(x: T) => {
   orgIds.push(x.ctx.orgId);
   return x;
 };
-async function runJobs(type: 'ai.run' | 'site.publish') {
-  await db.execute(
-    sql`update jobs set run_at = now() where type = ${type} and status = 'queued' and org_id in (${sql.join(
-      orgIds.map((o) => sql`${o}::uuid`),
-      sql`, `,
-    )})`,
-  );
+async function runJobs(
+  type: 'ai.run' | 'site.publish',
+  provider: () => InferenceProvider = () =>
+    new SimulatedProvider({ latencyMs: 0, timeoutMs: 5000 }),
+) {
   const handlers =
-    type === 'ai.run'
-      ? [
-          createAiRunHandler({
-            provider: () => new SimulatedProvider({ latencyMs: 0, timeoutMs: 5000 }),
-          }),
-        ]
-      : [createPublishHandler()];
+    type === 'ai.run' ? [createAiRunHandler({ provider })] : [createPublishHandler()];
   const w = new JobWorker({ db, handlers, leaseMs: 5000, orgIds });
-  while (await w.runOnce()) {
-    /* 待機中がなくなるまで */
+  // 待機中がなくなるまで（再試行の待ち時間を飛ばす）
+  for (let i = 0; i < 20; i++) {
+    await db.execute(
+      sql`update jobs set run_at = now() where type = ${type} and status = 'queued' and org_id in (${sql.join(
+        orgIds.map((o) => sql`${o}::uuid`),
+        sql`, `,
+      )})`,
+    );
+    if (!(await w.runOnce())) return;
   }
 }
 
@@ -129,11 +149,16 @@ async function siteWithContent(ctx: OrgContext, name = `D-13 ${randomUUID().slic
   return site;
 }
 
-async function ask(ctx: OrgContext, siteId: string, requestId = rid()) {
+async function ask(
+  ctx: OrgContext,
+  siteId: string,
+  requestId = rid(),
+  instruction = '製品だけ半分の速さで回して',
+) {
   const draft = await getDraft(ctx, siteId);
   return requestAiRun(ctx, siteId, {
     kind: 'edit',
-    instruction: '製品だけ半分の速さで回して',
+    instruction,
     requestId,
     baseRevisionId: draft.revision.id,
   });
@@ -220,7 +245,10 @@ describe('メールアドレスの確認（D-13）', () => {
 });
 
 describe('利用者ごとの無料の AI の枠（D-13）', () => {
-  it('無料の組織をいくつ作っても・加わっても枠は1つ。使い切ったら理由と戻る日を示して止め、手動の編集・保存・公開・配信は続く', async () => {
+  const personalOf = async (ctx: OrgContext) => (await getAiUsage(ctx)).personal!;
+  const costYenOf = async (runId: string) => (await runsOf(runId))[0]!.costMicroYen / 1_000_000;
+
+  it('無料の組織をいくつ作っても・加わっても枠は1つ。作業の前に1回分を確保し、残りが足りなければ理由と戻る日を示して止める。手動の編集・保存・公開・配信は続く', async () => {
     const a = track(await createOwner(db, { orgName: '無料の組織 A' }));
     const site = await siteWithContent(a.ctx);
     // 先に公開しておく（公開中のサイトは AI の枠に関係なく配信を続ける）
@@ -246,24 +274,53 @@ describe('利用者ごとの無料の AI の枠（D-13）', () => {
 
     const usage0 = await getAiUsage(a.ctx);
     expect(usage0.charge).toBe('personal');
-    expect(usage0.personal).toMatchObject({ allowanceYen: FREE_ALLOWANCE_YEN, usedYen: 0 });
+    expect(usage0.personal).toMatchObject({
+      allowanceYen: FREE_ALLOWANCE_YEN,
+      reserveYen: RESERVE_YEN,
+      usedYen: 0,
+      exhausted: false,
+    });
 
-    // 組織 A で1回：無料の枠から引く
-    const { run } = await ask(a.ctx, site.id);
-    await runJobs('ai.run');
-    const done = await getAiRun(a.ctx, site.id, run.id);
-    expect(done.status).toBe('succeeded');
-    const [row] = await runsOf(run.id);
-    expect(row!.charge).toBe('personal');
-    const costYen = row!.costMicroYen / 1_000_000;
-    expect(costYen).toBeGreaterThan(FREE_ALLOWANCE_YEN);
-
-    // 自分で作った組織 B・招待で加わった組織 C（どちらも無料）でも、同じ1つの枠を見る
+    // 自分で作った組織 B・招待で加わった組織 C（どちらも無料）
     const b = await anotherOrg(a.user.id, '無料の組織 B');
     const siteB = await siteWithContent(b.ctx);
     const other = track(await createOwner(db, { orgName: '無料の組織 C' }));
     const cCtx = await join(other.ctx, a.user, 'editor');
     const siteC = await siteWithContent(other.ctx);
+
+    // 1) 組織 A の依頼：受付の時に 20 円を確保。作業の前の時点で、組織 B からの依頼は残り 5 円で確保できず断る
+    const r1 = await ask(a.ctx, site.id);
+    expect((await runsOf(r1.run.id))[0]).toMatchObject({
+      charge: 'personal',
+      reservedMicroYen: RESERVE_YEN * 1_000_000,
+      costMicroYen: 0,
+    });
+    expect(await personalOf(b.ctx)).toMatchObject({
+      reservedYen: RESERVE_YEN,
+      usedYen: RESERVE_YEN,
+      exhausted: true,
+    });
+    await expect(ask(b.ctx, siteB.id)).rejects.toMatchObject({
+      status: 402,
+      code: 'ai_free_allowance_exhausted',
+    });
+    // 2) 実行して精算：実際の原価（確保の額以下）だけを数え、使わなかった分は戻る
+    await runJobs('ai.run');
+    expect((await getAiRun(a.ctx, site.id, r1.run.id)).status).toBe('succeeded');
+    const cost1 = await costYenOf(r1.run.id);
+    expect(cost1).toBeGreaterThan(0);
+    expect(cost1).toBeLessThanOrEqual(RESERVE_YEN);
+    expect(await personalOf(b.ctx)).toMatchObject({ reservedYen: 0, exhausted: false });
+    expect((await personalOf(b.ctx)).usedYen).toBeCloseTo(cost1, 6);
+
+    // 3) 組織 B の依頼：残り（25 − 約4 円）が 20 円以上なので受け付ける
+    const r2 = await ask(b.ctx, siteB.id);
+    await runJobs('ai.run');
+    expect((await getAiRun(b.ctx, siteB.id, r2.run.id)).status).toBe('succeeded');
+    const cost2 = await costYenOf(r2.run.id);
+    expect(cost2).toBeLessThanOrEqual(RESERVE_YEN);
+
+    // 4) 残りが 20 円を下回った：どの無料の組織でも、理由と戻る日を示して止める
     for (const [ctx, siteId] of [
       [a.ctx, site.id],
       [b.ctx, siteB.id],
@@ -271,14 +328,25 @@ describe('利用者ごとの無料の AI の枠（D-13）', () => {
     ] as const) {
       const u = await getAiUsage(ctx);
       expect(u.charge).toBe('personal');
-      expect(u.personal!.usedYen).toBeCloseTo(costYen, 6);
+      expect(u.personal!.usedYen).toBeCloseTo(cost1 + cost2, 6);
+      expect(u.personal!.usedYen).toBeLessThanOrEqual(FREE_ALLOWANCE_YEN);
       expect(u.personal!.exhausted).toBe(true);
       expect(u.blocked).toBe('free_allowance_exhausted');
       const err = await ask(ctx, siteId).catch((e: unknown) => e);
       expect(err).toMatchObject({ status: 402, code: 'ai_free_allowance_exhausted' });
       // 理由と戻る日（来月1日 0時、Asia/Tokyo）
-      const details = (err as { details: { resetAt: Date; allowanceYen: number } }).details;
-      expect(details.allowanceYen).toBe(FREE_ALLOWANCE_YEN);
+      const details = (
+        err as {
+          details: {
+            resetAt: Date;
+            allowanceYen: number;
+            reserveYen: number;
+            remainingYen: number;
+          };
+        }
+      ).details;
+      expect(details).toMatchObject({ allowanceYen: FREE_ALLOWANCE_YEN, reserveYen: RESERVE_YEN });
+      expect(details.remainingYen).toBeCloseTo(FREE_ALLOWANCE_YEN - cost1 - cost2, 6);
       const reset = new Date(details.resetAt);
       expect(
         new Intl.DateTimeFormat('en-CA', {
@@ -292,12 +360,10 @@ describe('利用者ごとの無料の AI の枠（D-13）', () => {
       expect((err as Error).message).toContain('手動の編集・保存は続けられます');
     }
     // 断った依頼は実行の記録を作らない
-    for (const id of [siteB.id, siteC.id]) {
-      const rows = await withSystem(db, (tx) =>
-        tx.select().from(aiRuns).where(eq(aiRuns.siteId, id)),
-      );
-      expect(rows).toHaveLength(0);
-    }
+    const rows = await withSystem(db, (tx) =>
+      tx.select().from(aiRuns).where(eq(aiRuns.siteId, siteC.id)),
+    );
+    expect(rows).toHaveLength(0);
 
     // 上限の後も：手動の編集・保存、公開、公開中のサイトの配信は続く
     await rename(a.ctx, site.id, '上限の後に手で直した名前');
@@ -312,44 +378,118 @@ describe('利用者ごとの無料の AI の枠（D-13）', () => {
     await rename(b.ctx, siteB.id, '組織 B でも手で編集');
   });
 
-  it('有料のチームの依頼はチームの枠から引く。無料の枠を使い切った人も、有料のチームでは使える', async () => {
-    const u = track(await createOwner(db, { orgName: '個人（無料）' }));
-    const personalSite = await siteWithContent(u.ctx);
-    await ask(u.ctx, personalSite.id);
-    await runJobs('ai.run');
-    const personalBefore = (await getAiUsage(u.ctx)).personal!;
-    expect(personalBefore.exhausted).toBe(true);
+  it('1回の依頼は確保の額を超えない：最初の推論の見込みが超えるなら推論の前に止め、修正の推論が超えるならそこで止める（下書きは変わらず、使わなかった分は戻る）', async () => {
+    // 確保 5 円：最初の推論の見込み（約 10 円）が超えるため、推論をせずに止める
+    await withEnv({ AI_FREE_ALLOWANCE_YEN: '100', AI_FREE_RUN_MAX_YEN: '5' }, async () => {
+      const o = track(await createOwner(db, { orgName: '確保が小さい' }));
+      const site = await siteWithContent(o.ctx);
+      const before = (await getDraft(o.ctx, site.id)).revision.id;
+      const { run } = await ask(o.ctx, site.id);
+      await runJobs('ai.run');
+      const done = await getAiRun(o.ctx, site.id, run.id);
+      expect(done.status).toBe('failed');
+      expect(done.error).toMatchObject({ code: 'ai_run_budget', retryable: false });
+      expect(done.usage.calls).toBe(0);
+      expect(await costYenOf(run.id)).toBe(0);
+      expect((await getDraft(o.ctx, site.id)).revision.id).toBe(before);
+      expect(await personalOf(o.ctx)).toMatchObject({ usedYen: 0, reservedYen: 0 });
+    });
+    // 確保 12 円：壊れた出力の後の修正の推論（見込み約 10 円）で超えるため、1回目の後で止める
+    await withEnv({ AI_FREE_ALLOWANCE_YEN: '100', AI_FREE_RUN_MAX_YEN: '12' }, async () => {
+      const o = track(await createOwner(db, { orgName: '修正で超える' }));
+      const site = await siteWithContent(o.ctx);
+      const before = (await getDraft(o.ctx, site.id)).revision.id;
+      const { run } = await ask(
+        o.ctx,
+        site.id,
+        rid(),
+        '製品だけ半分の速さで回して [[sim:invalid_json]]',
+      );
+      await runJobs('ai.run');
+      const done = await getAiRun(o.ctx, site.id, run.id);
+      expect(done.status).toBe('failed');
+      expect(done.error).toMatchObject({ code: 'ai_run_budget' });
+      expect(done.usage.calls).toBe(1);
+      const cost = await costYenOf(run.id);
+      expect(cost).toBeGreaterThan(0);
+      expect(cost).toBeLessThanOrEqual(12);
+      expect((await getDraft(o.ctx, site.id)).revision.id).toBe(before);
+      expect((await personalOf(o.ctx)).usedYen).toBeCloseTo(cost, 6);
+    });
+  });
 
-    const team = track(await createOwner(db, { orgName: '有料のチーム' }));
-    await grantBusiness(team.ctx.orgId);
-    const ctx = await join(team.ctx, u.user, 'editor');
-    const teamSite = await siteWithContent(team.ctx);
-    const before = await getAiUsage(ctx);
-    expect(before.charge).toBe('org');
-    expect(before.personal).toBeNull();
-    expect(before.blocked).toBeNull();
+  it('再試行も同じ確保の中で数える：前の試行の原価と次の推論の見込みが確保を超えるなら、再試行で推論しない', async () => {
+    await withEnv({ AI_FREE_ALLOWANCE_YEN: '100', AI_FREE_RUN_MAX_YEN: '12' }, async () => {
+      const o = track(await createOwner(db, { orgName: '再試行と確保' }));
+      const site = await siteWithContent(o.ctx);
+      // 推論はするが、応答の後で接続が切れる（利用量は発生し、再試行できる失敗）
+      const flaky = (): InferenceProvider => {
+        const inner = new SimulatedProvider({ latencyMs: 0, timeoutMs: 5000 });
+        return {
+          driver: inner.driver,
+          model: inner.model,
+          revision: inner.revision,
+          simulated: true,
+          async complete(req) {
+            const r = await inner.complete(req);
+            throw new AiError('ai_unavailable', '接続が切れました（模擬）', true, undefined, {
+              ...r.usage,
+              calls: 1,
+              latencyMs: 0,
+            });
+          },
+        };
+      };
+      const { run } = await ask(o.ctx, site.id);
+      await runJobs('ai.run', flaky);
+      const done = await getAiRun(o.ctx, site.id, run.id);
+      expect(done.status).toBe('failed');
+      expect(done.error).toMatchObject({ code: 'ai_run_budget' });
+      expect(done.attempts).toBe(2);
+      expect(done.usage.calls).toBe(1);
+      const cost = await costYenOf(run.id);
+      expect(cost).toBeGreaterThan(0);
+      expect(cost).toBeLessThanOrEqual(12);
+      expect(await personalOf(o.ctx)).toMatchObject({ reservedYen: 0 });
+      expect((await personalOf(o.ctx)).usedYen).toBeCloseTo(cost, 6);
+    });
+  });
 
-    const { run } = await ask(ctx, teamSite.id);
-    await runJobs('ai.run');
-    expect((await getAiRun(ctx, teamSite.id, run.id)).status).toBe('succeeded');
-    const [row] = await runsOf(run.id);
-    expect(row!.charge).toBe('org');
-    expect(row!.createdBy).toBe(u.user.id);
-    // チームの利用が増え、個人の無料の枠は増えない
-    const after = await getAiUsage(ctx);
-    expect(after.usedYen).toBeCloseTo(before.usedYen + row!.costMicroYen / 1_000_000, 6);
-    expect((await getAiUsage(u.ctx)).personal!.usedYen).toBeCloseTo(personalBefore.usedYen, 6);
-    const [personalRows] = await withSystem(db, (tx) =>
-      tx.execute<{ n: string }>(
-        sql`select count(*) as n from ai_runs where created_by = ${u.user.id} and charge = 'personal'`,
-      ),
-    ).then((r) => r.rows);
-    expect(Number(personalRows!.n)).toBe(1);
-    // 監査の記録に課金先が残る
-    const [audit] = await withSystem(db, (tx) =>
-      tx.select().from(auditEvents).where(eq(auditEvents.targetId, run.id)),
-    );
-    expect(audit!.data).toMatchObject({ charge: 'org' });
+  it('有料のチームの依頼はチームの枠から引く（確保なし）。無料の枠の残りが足りない人も、有料のチームでは使える', async () => {
+    await withEnv({ AI_FREE_ALLOWANCE_YEN: String(RESERVE_YEN) }, async () => {
+      const u = track(await createOwner(db, { orgName: '個人（無料）' }));
+      const personalSite = await siteWithContent(u.ctx);
+      await ask(u.ctx, personalSite.id);
+      await runJobs('ai.run');
+      const personalBefore = await personalOf(u.ctx);
+      expect(personalBefore.exhausted).toBe(true);
+
+      const team = track(await createOwner(db, { orgName: '有料のチーム' }));
+      await grantBusiness(team.ctx.orgId);
+      const ctx = await join(team.ctx, u.user, 'editor');
+      const teamSite = await siteWithContent(team.ctx);
+      const before = await getAiUsage(ctx);
+      expect(before.charge).toBe('org');
+      expect(before.personal).toBeNull();
+      expect(before.blocked).toBeNull();
+
+      const { run } = await ask(ctx, teamSite.id);
+      const [queued] = await runsOf(run.id);
+      expect(queued).toMatchObject({ charge: 'org', reservedMicroYen: 0 });
+      await runJobs('ai.run');
+      expect((await getAiRun(ctx, teamSite.id, run.id)).status).toBe('succeeded');
+      const [row] = await runsOf(run.id);
+      expect(row!.createdBy).toBe(u.user.id);
+      // チームの利用が増え、個人の無料の枠は増えない
+      const after = await getAiUsage(ctx);
+      expect(after.usedYen).toBeCloseTo(before.usedYen + row!.costMicroYen / 1_000_000, 6);
+      expect((await personalOf(u.ctx)).usedYen).toBeCloseTo(personalBefore.usedYen, 6);
+      // 監査の記録に課金先が残る
+      const [audit] = await withSystem(db, (tx) =>
+        tx.select().from(auditEvents).where(eq(auditEvents.targetId, run.id)),
+      );
+      expect(audit!.data).toMatchObject({ charge: 'org' });
+    });
   });
 
   it('組織の上限と全体の上限は無料の枠の前後にかかわらず掛かる（理由と戻る日）', async () => {
@@ -377,9 +517,7 @@ describe('利用者ごとの無料の AI の枠（D-13）', () => {
     const team = track(await createOwner(db, { orgName: '上限の試験（有料）' }));
     await grantBusiness(team.ctx.orgId);
     const teamSite = await siteWithContent(team.ctx);
-    process.env.AI_PLATFORM_MONTHLY_BUDGET_YEN = '0';
-    resetConfigForTests();
-    try {
+    await withEnv({ AI_PLATFORM_MONTHLY_BUDGET_YEN: '0' }, async () => {
       for (const [ctx, siteId] of [
         [o.ctx, site.id],
         [team.ctx, teamSite.id],
@@ -388,13 +526,13 @@ describe('利用者ごとの無料の AI の枠（D-13）', () => {
         expect(err).toMatchObject({ status: 503, code: 'ai_platform_budget' });
         expect((err as { details: { resetAt: Date } }).details.resetAt).toBeTruthy();
       }
-    } finally {
-      delete process.env.AI_PLATFORM_MONTHLY_BUDGET_YEN;
-      resetConfigForTests();
-    }
+    });
+    // 断った依頼は確保を残さない
+    expect((await personalOf(o.ctx)).reservedYen).toBe(0);
   });
 
   it('無料の枠の設定がなければ無料の組織で AI を使えない（上限なしにはしない）。有料のチームは使える', async () => {
+    const before = process.env.AI_FREE_ALLOWANCE_YEN;
     delete process.env.AI_FREE_ALLOWANCE_YEN;
     resetConfigForTests();
     try {
@@ -408,66 +546,70 @@ describe('利用者ごとの無料の AI の枠（D-13）', () => {
       await grantBusiness(o.ctx.orgId);
       expect((await ask(o.ctx, site.id)).created).toBe(true);
     } finally {
-      process.env.AI_FREE_ALLOWANCE_YEN = String(FREE_ALLOWANCE_YEN);
+      process.env.AI_FREE_ALLOWANCE_YEN = before;
       resetConfigForTests();
     }
   });
 
-  it('別々の組織からの同時の依頼は1件だけ受け付け、再送は同じ依頼にまとめて二重に数えない', async () => {
-    const x = track(await createOwner(db, { orgName: '同時の依頼 X' }));
-    const y = await anotherOrg(x.user.id, '同時の依頼 Y');
-    const z = await anotherOrg(x.user.id, '同時の依頼 Z');
-    const [sx, sy, sz] = [
-      await siteWithContent(x.ctx),
-      await siteWithContent(y.ctx),
-      await siteWithContent(z.ctx),
-    ];
-    const ids = [rid(), rid(), rid()];
-    const results = await Promise.allSettled([
-      ask(x.ctx, sx.id, ids[0]),
-      ask(y.ctx, sy.id, ids[1]),
-      ask(z.ctx, sz.id, ids[2]),
-    ]);
-    const ok = results.filter((r) => r.status === 'fulfilled');
-    const busy = results.filter((r) => r.status === 'rejected');
-    expect(ok).toHaveLength(1);
-    expect(busy).toHaveLength(2);
-    for (const r of busy)
-      expect((r as PromiseRejectedResult).reason).toMatchObject({
-        status: 409,
-        code: 'ai_free_busy',
+  it('別々の組織からの同時の依頼は、確保の合計が枠を超えない分だけ受け付ける。再送は同じ依頼で二重に確保せず、終われば精算して戻る', async () => {
+    await withEnv({ AI_FREE_ALLOWANCE_YEN: '50' }, async () => {
+      const x = track(await createOwner(db, { orgName: '同時の依頼 X' }));
+      const y = await anotherOrg(x.user.id, '同時の依頼 Y');
+      const z = await anotherOrg(x.user.id, '同時の依頼 Z');
+      const targets = [
+        [x.ctx, (await siteWithContent(x.ctx)).id],
+        [y.ctx, (await siteWithContent(y.ctx)).id],
+        [z.ctx, (await siteWithContent(z.ctx)).id],
+      ] as const;
+      const ids = [rid(), rid(), rid()];
+      const results = await Promise.allSettled(
+        targets.map(([ctx, siteId], i) => ask(ctx, siteId, ids[i])),
+      );
+      const ok = results.flatMap((r, i) => (r.status === 'fulfilled' ? [i] : []));
+      const refused = results.flatMap((r, i) => (r.status === 'rejected' ? [i] : []));
+      // 枠 50 円・確保 20 円：2件だけ（40 円）。3件目は残り 10 円で確保できない
+      expect(ok).toHaveLength(2);
+      expect(refused).toHaveLength(1);
+      expect((results[refused[0]!] as PromiseRejectedResult).reason).toMatchObject({
+        status: 402,
+        code: 'ai_free_allowance_exhausted',
       });
-    const accepted = (ok[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof ask>>>).value.run;
-    const i = results.indexOf(ok[0]!);
-    const [ctx, siteId] = [
-      [x.ctx, sx.id],
-      [y.ctx, sy.id],
-      [z.ctx, sz.id],
-    ][i]!;
+      expect(await personalOf(x.ctx)).toMatchObject({ reservedYen: 40, usedYen: 40 });
 
-    // 同じ依頼の再送（通信の失敗の後など）は、実行中でも終わった後でも同じ依頼を返す
-    const again = await ask(ctx as OrgContext, siteId as string, ids[i]);
-    expect(again).toMatchObject({ created: false, run: { id: accepted.id } });
-    await runJobs('ai.run');
-    const replay = await ask(ctx as OrgContext, siteId as string, ids[i]);
-    expect(replay).toMatchObject({ created: false, run: { id: accepted.id } });
-    const [row] = await runsOf(accepted.id);
-    const usage = await getAiUsage(x.ctx);
-    expect(usage.personal!.usedYen).toBeCloseTo(row!.costMicroYen / 1_000_000, 6);
-    const [{ n }] = (
-      await withSystem(db, (tx) =>
-        tx.execute<{ n: string }>(
-          sql`select count(*) as n from ai_runs where created_by = ${x.user.id}`,
-        ),
-      )
-    ).rows as [{ n: string }];
-    expect(Number(n)).toBe(1);
-    // 使い切った後は、どの組織からも理由（使い切り）で断る
-    for (const [c, s] of [
-      [x.ctx, sx.id],
-      [y.ctx, sy.id],
-      [z.ctx, sz.id],
-    ] as const)
-      await expect(ask(c, s)).rejects.toMatchObject({ code: 'ai_free_allowance_exhausted' });
+      // 同じ依頼の再送（通信の失敗の後など）は、実行中でも同じ依頼を返し、確保を増やさない
+      const runIds: string[] = [];
+      for (const i of ok) {
+        const [ctx, siteId] = targets[i]!;
+        const first = (results[i] as PromiseFulfilledResult<Awaited<ReturnType<typeof ask>>>).value;
+        const again = await ask(ctx, siteId, ids[i]);
+        expect(again).toMatchObject({ created: false, run: { id: first.run.id } });
+        runIds.push(first.run.id);
+      }
+      expect((await personalOf(x.ctx)).reservedYen).toBe(40);
+
+      // 実行して精算：実際の原価だけを数え、確保は戻る。終わった後の再送も同じ依頼
+      await runJobs('ai.run');
+      const costs = await Promise.all(runIds.map(costYenOf));
+      for (const c of costs) expect(c).toBeLessThanOrEqual(RESERVE_YEN);
+      const settled = await personalOf(x.ctx);
+      expect(settled.reservedYen).toBe(0);
+      expect(settled.usedYen).toBeCloseTo(costs[0]! + costs[1]!, 6);
+      const [ctx0, site0] = targets[ok[0]!]!;
+      expect(await ask(ctx0, site0, ids[ok[0]!])).toMatchObject({
+        created: false,
+        run: { id: runIds[0] },
+      });
+      const [{ n }] = (
+        await withSystem(db, (tx) =>
+          tx.execute<{ n: string }>(
+            sql`select count(*) as n from ai_runs where created_by = ${x.user.id}`,
+          ),
+        )
+      ).rows as [{ n: string }];
+      expect(Number(n)).toBe(2);
+      // 戻った分で、断られた組織からも依頼できる
+      const [ctxR, siteR] = targets[refused[0]!]!;
+      expect((await ask(ctxR, siteR)).created).toBe(true);
+    });
   });
 });

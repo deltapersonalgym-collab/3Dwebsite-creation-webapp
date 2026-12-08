@@ -1,0 +1,1 @@
+ALTER TABLE "ai_runs" ADD COLUMN "reserved_micro_yen" bigint DEFAULT 0 NOT NULL;

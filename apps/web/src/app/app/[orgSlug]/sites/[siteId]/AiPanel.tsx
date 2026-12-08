@@ -35,7 +35,11 @@ interface Usage {
   emailVerified: boolean;
   personal: {
     allowanceYen: number;
+    /** 終わった依頼の原価＋実行中の依頼の確保 */
     usedYen: number;
+    /** 1回の依頼に確保する額 */
+    reserveYen: number;
+    remainingYen: number;
     exhausted: boolean;
     resetAt: string | null;
     timeZone: string;
@@ -250,6 +254,7 @@ export function AiPanel(props: {
           {t('editor.ai.freeUsage', {
             used: fmt.yen(usage.personal.usedYen),
             allowance: fmt.yen(usage.personal.allowanceYen),
+            reserve: fmt.yen(usage.personal.reserveYen),
             date: resetDate(usage.personal.resetAt, usage.personal.timeZone),
           })}
         </span>
@@ -269,6 +274,8 @@ export function AiPanel(props: {
                 : blocked === 'free_allowance_exhausted'
                   ? t('editor.ai.admission.freeExhausted', {
                       allowance: fmt.yen(usage.personal?.allowanceYen ?? 0),
+                      remaining: fmt.yen(Math.floor(usage.personal?.remainingYen ?? 0)),
+                      reserve: fmt.yen(usage.personal?.reserveYen ?? 0),
                       date: resetDate(usage.personal?.resetAt ?? null, usage.timeZone),
                     })
                   : t('editor.ai.admission.orgExceeded', {

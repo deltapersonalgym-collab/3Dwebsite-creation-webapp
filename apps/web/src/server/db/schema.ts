@@ -577,6 +577,11 @@ export const aiRuns = pgTable(
      * personal：依頼した人の無料の枠（有料の契約のない組織。全組織で1人1つ）。組織の上限・全体の上限はどちらにも掛かる
      */
     charge: text('charge').$type<'org' | 'personal'>().notNull().default('org'),
+    /**
+     * 無料の枠から受付の時に確保した額（マイクロ円。D-13、再監査の指摘 3）。1回の依頼（再試行を含む）が使える
+     * 上限で、推論の前に確かめる。待機中・実行中の間だけ枠から引き、終わったら実際の原価だけを数える（残りは戻る）
+     */
+    reservedMicroYen: bigint('reserved_micro_yen', { mode: 'number' }).notNull().default(0),
     ...timestamps,
   },
   (t) => [
