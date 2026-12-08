@@ -1,0 +1,343 @@
+import { and, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
+import { auditEvents, sites } from '../db/schema';
+import type { Tx } from '../db/tenant';
+import { AppError, badRequest } from '../errors';
+import { inOrg, requirePermission, type OrgContext } from './context';
+
+/**
+ * 監査履歴の閲覧と書き出し（M09）。組織の所有者・管理者（audit.view）だけが見られる。
+ * 記録そのものは audit.ts の recordAudit が業務処理と同じトランザクションで行う。
+ */
+
+/** 操作の表示名。ここにない操作は分類の名前と操作のコードで表示する */
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  'org.create': '組織を作成',
+  'org.update': '組織の名前・URLを変更',
+  'org.approval.require': '公開に承認を必須にした',
+  'org.approval.optional': '公開の承認を任意にした',
+  'org.export.request': 'データの書き出しを依頼',
+  'org.export.download': '書き出したデータをダウンロード',
+  'org.deletion.request': '組織の削除を申請',
+  'org.deletion.cancel': '組織の削除を取り消し',
+  'member.invite': 'メンバーを招待',
+  'member.invite_revoke': '招待を取り消し',
+  'member.join': '招待から参加',
+  'member.role_change': 'メンバーの役割を変更',
+  'member.remove': 'メンバーを外した',
+  'member.withdrawn': 'メンバーが退会',
+  'site.create': 'サイトを作成',
+  'site.update': 'サイトの設定を変更',
+  'site.subdomain.update': 'サイトのURLを変更',
+  'site.revision.manual': '下書きを編集',
+  'site.revision.ai': 'AIで下書きを編集',
+  'site.revision.restore': '下書きを前の版に戻した',
+  'site.revision.undo': '下書きの変更を取り消し',
+  'site.revision.import': '下書きを取り込み',
+  'site.revision.fact_sync': '事業情報の変更を下書きに反映',
+  'site.revision.insight': '改善案を下書きに反映',
+  'site.review.request': '公開の承認を依頼',
+  'site.review.approve': '公開を承認',
+  'site.review.reject': '公開を差し戻し',
+  'site.review.withdraw': '承認の依頼を取り下げ',
+  'site.publish.request': '公開を実行',
+  'site.publish': '公開が完了',
+  'site.publish.cancel': '公開を中止',
+  'site.publish.restore': '前の公開版に戻した',
+  'site.brand.lock': 'ブランドを固定',
+  'site.brand.unlock': 'ブランドの固定を解除',
+  'asset.upload': '素材をアップロード',
+  'asset.update': '素材の情報を変更',
+  'asset.replace': '素材を差し替え',
+  'asset.delete': '素材を削除',
+  'fact.create': '事業情報を追加',
+  'fact.update': '事業情報を変更',
+  'fact.delete': '事業情報を削除',
+  'fact.verified': '事業情報を確認済みにした',
+  'fact.rejected': '事業情報を差し戻し',
+  'fact.unverified': '事業情報を未確認に戻した',
+  'domain.add': '独自ドメインを追加',
+  'domain.verify': '独自ドメインを確認',
+  'domain.primary': '主ドメインを変更',
+  'domain.remove': '独自ドメインを削除',
+  'domain.move': '独自ドメインを別のサイトへ移動',
+  'domain.active': '証明書を発行',
+  'domain.cert_failed': '証明書の発行に失敗',
+  'share.create': '限定共有のリンクを作成',
+  'share.revoke': '限定共有のリンクを無効化',
+  'extension.install': '拡張を導入',
+  'extension.update': '拡張を更新',
+  'extension.rollback': '拡張を前の版に戻した',
+  'extension.enable': '拡張を有効化',
+  'extension.disable': '拡張を無効化',
+  'extension.uninstall': '拡張を削除',
+  'extension.settings': '拡張の設定を変更',
+  'billing.checkout_started': '契約の申し込みを開始',
+  'billing.plan_change_requested': 'プランの変更を依頼',
+  'billing.cancel_requested': '解約を申請',
+  'billing.cancel_withdrawn': '解約を取り消し',
+  'ai.run.requested': 'AIに依頼',
+  'ai.run.cancelled': 'AIの処理を中止',
+  'forms.settings': '問い合わせの設定を変更',
+  'forms.submission_deleted': '問い合わせの受信内容を削除',
+  'user.password_reset': 'パスワードを再設定',
+};
+
+/** 絞り込みの分類（操作のコードの前方一致） */
+export const AUDIT_CATEGORIES = {
+  org: { label: '組織', prefixes: ['org.'] },
+  member: { label: 'メンバー', prefixes: ['member.'] },
+  edit: {
+    label: '下書きの編集',
+    prefixes: ['site.revision.', 'site.create', 'site.update', 'site.subdomain.'],
+  },
+  review: { label: '承認', prefixes: ['site.review.'] },
+  publish: { label: '公開', prefixes: ['site.publish', 'share.'] },
+  brand: { label: 'ブランド', prefixes: ['site.brand.'] },
+  content: { label: '素材・事業情報', prefixes: ['asset.', 'fact.', 'fact_sync.'] },
+  domain: { label: 'ドメイン', prefixes: ['domain.'] },
+  extension: { label: '拡張', prefixes: ['extension.'] },
+  billing: { label: '契約・請求', prefixes: ['billing.'] },
+  ai: { label: 'AI', prefixes: ['ai.', 'insight.'] },
+  forms: { label: '問い合わせ', prefixes: ['forms.'] },
+} as const;
+export type AuditCategory = keyof typeof AUDIT_CATEGORIES;
+
+export function auditActionLabel(action: string): string {
+  const exact = AUDIT_ACTION_LABELS[action];
+  if (exact) return exact;
+  const cat = Object.values(AUDIT_CATEGORIES).find((c) =>
+    c.prefixes.some((p) => action.startsWith(p)),
+  );
+  return cat ? `${cat.label}：${action}` : action;
+}
+
+const DATE = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, '日付は YYYY-MM-DD で指定してください')
+  .optional();
+
+const AuditQuery = z.object({
+  category: z.enum(Object.keys(AUDIT_CATEGORIES) as [AuditCategory, ...AuditCategory[]]).optional(),
+  actorUserId: z.string().uuid().optional(),
+  siteId: z.string().uuid().optional(),
+  /** 日本時間の日付（その日を含む） */
+  from: DATE,
+  to: DATE,
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type AuditQueryInput = z.input<typeof AuditQuery>;
+
+export interface AuditEventView {
+  id: string;
+  createdAt: string;
+  action: string;
+  label: string;
+  actorUserId: string | null;
+  /** 記録した時点の名前。担当者がいない操作（自動処理）は null */
+  actorName: string | null;
+  actorEmail: string | null;
+  targetType: string;
+  targetId: string | null;
+  /** 対象がサイトなら、そのサイトの今の名前（削除済みなら null） */
+  siteName: string | null;
+  /** 版の番号（下書き・承認・公開の操作） */
+  revisionNumber: number | null;
+  data: Record<string, unknown>;
+}
+
+const jstStart = (d: string) => new Date(`${d}T00:00:00+09:00`);
+
+function encodeCursor(createdAt: Date, id: string) {
+  return Buffer.from(`${createdAt.toISOString()}|${id}`).toString('base64url');
+}
+function decodeCursor(cursor: string): { at: string; id: string } {
+  const [at, id] = Buffer.from(cursor, 'base64url').toString().split('|');
+  if (!at || !id || Number.isNaN(Date.parse(at)) || !/^[0-9a-f-]{36}$/.test(id))
+    throw badRequest('続きの位置が正しくありません');
+  return { at, id };
+}
+
+function conditions(ctx: OrgContext, q: z.output<typeof AuditQuery>): SQL[] {
+  const where: SQL[] = [eq(auditEvents.orgId, ctx.orgId)];
+  if (q.category) {
+    const prefixes = AUDIT_CATEGORIES[q.category].prefixes;
+    where.push(or(...prefixes.map((p) => like(auditEvents.action, `${p}%`)))!);
+  }
+  if (q.actorUserId) where.push(eq(auditEvents.actorUserId, q.actorUserId));
+  if (q.siteId)
+    where.push(
+      or(
+        and(eq(auditEvents.targetType, 'site'), eq(auditEvents.targetId, q.siteId)),
+        sql`${auditEvents.data}->>'siteId' = ${q.siteId}`,
+      )!,
+    );
+  if (q.from) where.push(sql`${auditEvents.createdAt} >= ${jstStart(q.from).toISOString()}`);
+  if (q.to) {
+    const end = jstStart(q.to);
+    end.setUTCDate(end.getUTCDate() + 1);
+    where.push(sql`${auditEvents.createdAt} < ${end.toISOString()}`);
+  }
+  if (q.from && q.to && q.from > q.to) throw badRequest('開始日は終了日より前にしてください');
+  return where;
+}
+
+type Row = typeof auditEvents.$inferSelect;
+
+async function toViews(tx: Tx, ctx: OrgContext, rows: Row[]): Promise<AuditEventView[]> {
+  const siteIds = [
+    ...new Set(
+      rows
+        .map((r) =>
+          r.targetType === 'site' ? r.targetId : (r.data as { siteId?: unknown }).siteId,
+        )
+        .filter((v): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/.test(v)),
+    ),
+  ];
+  const names = new Map(
+    siteIds.length
+      ? (
+          await tx
+            .select({ id: sites.id, name: sites.name })
+            .from(sites)
+            .where(and(eq(sites.orgId, ctx.orgId), inArray(sites.id, siteIds)))
+        ).map((s) => [s.id, s.name])
+      : [],
+  );
+  return rows.map((r) => {
+    const data = r.data ?? {};
+    const siteId =
+      r.targetType === 'site' ? r.targetId : ((data as { siteId?: string }).siteId ?? null);
+    // 下書きの保存の記録は版の番号を number に持つ（公開の記録の number は公開版の番号）
+    const rev =
+      (data as { revisionNumber?: unknown }).revisionNumber ??
+      (r.targetType === 'site_revision' ? (data as { number?: unknown }).number : undefined);
+    return {
+      id: r.id,
+      createdAt: r.createdAt.toISOString(),
+      action: r.action,
+      label: auditActionLabel(r.action),
+      actorUserId: r.actorUserId,
+      actorName: r.actorName,
+      actorEmail: r.actorEmail,
+      targetType: r.targetType,
+      targetId: r.targetId,
+      siteName: siteId ? (names.get(siteId) ?? null) : null,
+      revisionNumber: typeof rev === 'number' ? rev : null,
+      data,
+    };
+  });
+}
+
+/** 監査履歴（新しい順）。続きは nextCursor で読む */
+export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
+  requirePermission(ctx, 'audit.view');
+  const q = AuditQuery.parse(raw);
+  const where = conditions(ctx, q);
+  if (q.cursor) {
+    const c = decodeCursor(q.cursor);
+    where.push(
+      sql`(${auditEvents.createdAt}, ${auditEvents.id}) < (${c.at}::timestamptz, ${c.id}::uuid)`,
+    );
+  }
+  return inOrg(ctx, async (tx) => {
+    const rows = await tx
+      .select()
+      .from(auditEvents)
+      .where(and(...where))
+      .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
+      .limit(q.limit + 1);
+    const page = rows.slice(0, q.limit);
+    const last = page[page.length - 1];
+    // 絞り込みの選択肢：この組織の履歴に出てくる担当者（記録時点の名前）
+    const actors = await tx
+      .selectDistinctOn([auditEvents.actorUserId], {
+        userId: auditEvents.actorUserId,
+        name: auditEvents.actorName,
+        email: auditEvents.actorEmail,
+      })
+      .from(auditEvents)
+      .where(and(eq(auditEvents.orgId, ctx.orgId), sql`${auditEvents.actorUserId} is not null`))
+      .orderBy(auditEvents.actorUserId, desc(auditEvents.createdAt))
+      .limit(500);
+    return {
+      events: await toViews(tx, ctx, page),
+      nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
+      actors: actors.map((a) => ({ userId: a.userId!, name: a.name, email: a.email })),
+      categories: Object.entries(AUDIT_CATEGORIES).map(([key, c]) => ({ key, label: c.label })),
+    };
+  });
+}
+
+/** CSV に書き出せる最大の行数。超えるときは期間などで絞ってもらう */
+export const AUDIT_CSV_MAX_ROWS = 20_000;
+
+/** 表計算ソフトで式として実行されないようにする（CSV インジェクション対策） */
+function cell(value: unknown): string {
+  let s = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+const jst = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+
+/** 監査履歴の CSV（UTF-8、BOM 付き。Excel でそのまま開ける） */
+export async function auditEventsCsv(ctx: OrgContext, raw: unknown): Promise<string> {
+  requirePermission(ctx, 'audit.view');
+  const q = AuditQuery.parse({ ...(raw as object), cursor: undefined, limit: 1 });
+  const where = conditions(ctx, q);
+  const rows = await inOrg(ctx, async (tx) => {
+    const found = await tx
+      .select()
+      .from(auditEvents)
+      .where(and(...where))
+      .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
+      .limit(AUDIT_CSV_MAX_ROWS + 1);
+    if (found.length > AUDIT_CSV_MAX_ROWS)
+      throw new AppError(
+        422,
+        'too_many_rows',
+        `書き出せるのは ${AUDIT_CSV_MAX_ROWS.toLocaleString('ja-JP')} 件までです。期間や分類を絞ってください`,
+      );
+    return toViews(tx, ctx, found);
+  });
+  const header = [
+    '日時（日本時間）',
+    '担当者',
+    'メールアドレス',
+    '操作',
+    '操作コード',
+    '対象の種類',
+    '対象ID',
+    'サイト',
+    '版',
+    '詳細（JSON）',
+  ];
+  const lines = rows.map((r) =>
+    [
+      jst.format(new Date(r.createdAt)),
+      r.actorName ?? (r.actorUserId ? '' : 'システム（自動処理）'),
+      r.actorEmail,
+      r.label,
+      r.action,
+      r.targetType,
+      r.targetId,
+      r.siteName,
+      r.revisionNumber,
+      JSON.stringify(r.data),
+    ]
+      .map(cell)
+      .join(','),
+  );
+  return `\uFEFF${[header.map(cell).join(','), ...lines].join('\r\n')}\r\n`;
+}

@@ -42,6 +42,11 @@ export interface Entitlements {
   endedAt: Date | null;
   purgeAfter: Date | null;
   purged: boolean;
+  /**
+   * 組織の削除の予定日時（M09）。予定の間は契約の状態にかかわらず、管理画面を閲覧のみにし、
+   * 公開サイトを止める（所有者は削除を取り消せる）
+   */
+  deletionScheduledFor: Date | null;
 }
 
 const PAID_STATUSES = new Set(['active', 'trialing']);
@@ -55,8 +60,25 @@ export function computeEntitlements(
     defaultAiBudgetYen: number;
     /** 組織ごとの AI 上限の個別設定（運営者が設定。null はプランの値） */
     aiBudgetOverrideYen?: number | null;
+    /** 組織の削除の予定（M09） */
+    deletionScheduledFor?: Date | null;
     now?: Date;
   },
+): Entitlements {
+  const e = contractEntitlements(account, opts);
+  if (!opts.deletionScheduledFor) return e;
+  return {
+    ...e,
+    canGrow: false,
+    readOnly: true,
+    servesPublicSites: false,
+    deletionScheduledFor: opts.deletionScheduledFor,
+  };
+}
+
+function contractEntitlements(
+  account: BillingAccount | null,
+  opts: Parameters<typeof computeEntitlements>[1],
 ): Entitlements {
   const now = opts.now ?? new Date();
   const base = {
@@ -66,6 +88,7 @@ export function computeEntitlements(
     endedAt: account?.endedAt ?? null,
     purgeAfter: account?.purgeAfter ?? null,
     purged: !!account?.purgedAt,
+    deletionScheduledFor: null,
   };
   const withBudget = (limits: PlanLimits): PlanLimits =>
     opts.aiBudgetOverrideYen != null
@@ -139,7 +162,10 @@ export async function loadEntitlements(
 ): Promise<Entitlements> {
   const [account] = await tx.select().from(billingAccounts).where(eq(billingAccounts.orgId, orgId));
   const [org] = await tx
-    .select({ budget: organizations.aiMonthlyBudgetYen })
+    .select({
+      budget: organizations.aiMonthlyBudgetYen,
+      deletionScheduledFor: organizations.deletionScheduledFor,
+    })
     .from(organizations)
     .where(eq(organizations.id, orgId));
   return computeEntitlements(account ?? null, {
@@ -147,6 +173,7 @@ export async function loadEntitlements(
     graceDays: config.BILLING_GRACE_DAYS,
     defaultAiBudgetYen: config.AI_MONTHLY_BUDGET_YEN,
     aiBudgetOverrideYen: org?.budget ?? null,
+    deletionScheduledFor: org?.deletionScheduledFor ?? null,
     now,
   });
 }
@@ -163,6 +190,13 @@ export const STATE_LABELS: Record<ContractState, string> = {
 
 /** 公開・AI・追加を止めている理由（画面とAPIのエラーで同じ文言を使う） */
 export function growthBlockedError(e: Entitlements): AppError {
+  if (e.deletionScheduledFor)
+    return new AppError(
+      409,
+      'org_deletion_scheduled',
+      '組織の削除が予定されているため、この操作はできません。続けて使う場合は、所有者が「組織の設定」から削除を取り消してください',
+      { deletionScheduledFor: e.deletionScheduledFor.toISOString() },
+    );
   if (e.state === 'ended')
     return new AppError(
       402,

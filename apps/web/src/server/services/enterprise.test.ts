@@ -1,23 +1,40 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createOwner,
   lastEmailTo,
   PASSWORD,
+  PNG_1x1,
   tokenFrom,
   uniqueEmail,
 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
-import type { MemberRole } from '../db/schema';
-import { auditEvents, siteReviews, users } from '../db/schema';
+import { loadEntitlements } from '../billing/entitlements';
+import type { Job, MemberRole } from '../db/schema';
+import { auditEvents, organizations, orgExports, siteReviews, users } from '../db/schema';
 import { allowAuditPurge, withSystem } from '../db/tenant';
-import { JobWorker } from '../jobs/worker';
+import { JobWorker, type JobHandler } from '../jobs/worker';
+import { getStorage } from '../storage';
+import { uploadAsset } from './assets';
+import { auditEventsCsv, listAuditEvents } from './audit-log';
 import { signUp } from './accounts';
 import { recordAudit } from './audit';
 import { resolveOrgContext, type OrgContext } from './context';
 import { withoutBrandChanges } from './ai';
 import { acceptInvitation, inviteMember, updateOrg } from './members';
+import {
+  cancelOrgDeletion,
+  createExportExpireHandler,
+  createExportHandler,
+  createOrgDeleteHandler,
+  downloadExportPart,
+  getDeletionStatus,
+  listExports,
+  requestExport,
+  requestOrgDeletion,
+} from './org-data';
 import { listPublications, requestPublish, restorePublication } from './publications';
 import { createPublishHandler } from './publish-build';
 import {
@@ -486,5 +503,306 @@ describe('監査履歴（M09）', () => {
       tx.select().from(auditEvents).where(eq(auditEvents.id, row!.id)),
     );
     expect(left).toHaveLength(0);
+  });
+});
+
+describe('監査履歴の画面と CSV（M09）', () => {
+  it('所有者・管理者だけが、分類・サイト・担当者・期間で絞って読め、続きを読める', async () => {
+    const { site } = await createSite(owner.ctx, { name: '監査の一覧' });
+    await rename(editor, site.id, '一覧の版1');
+    await rename(editor, site.id, '一覧の版2');
+    await rename(editor2, site.id, '一覧の版3');
+
+    await expect(listAuditEvents(editor, {})).rejects.toMatchObject({ status: 403 });
+    await expect(listAuditEvents(approver, {})).rejects.toMatchObject({ status: 403 });
+
+    const bySite = await listAuditEvents(owner.ctx, { siteId: site.id, category: 'edit' });
+    expect(bySite.events.map((e) => e.label)).toEqual([
+      '下書きを編集',
+      '下書きを編集',
+      '下書きを編集',
+      'サイトを作成',
+    ]);
+    expect(bySite.events[0]).toMatchObject({
+      actorName: '編集 次郎',
+      siteName: '監査の一覧',
+      revisionNumber: 4,
+    });
+
+    const byActor = await listAuditEvents(owner.ctx, {
+      siteId: site.id,
+      actorUserId: editor.userId,
+    });
+    expect(byActor.events).toHaveLength(2);
+    expect(byActor.actors.map((a) => a.name)).toEqual(
+      expect.arrayContaining(['編集 花子', '編集 次郎', 'テスト 太郎']),
+    );
+
+    const page1 = await listAuditEvents(owner.ctx, { siteId: site.id, limit: 3 });
+    expect(page1.events).toHaveLength(3);
+    expect(page1.nextCursor).not.toBeNull();
+    const page2 = await listAuditEvents(owner.ctx, {
+      siteId: site.id,
+      limit: 3,
+      cursor: page1.nextCursor!,
+    });
+    expect(page2.events.map((e) => e.id)).not.toContain(page1.events[0]!.id);
+    expect(page2.events.length).toBeGreaterThanOrEqual(1);
+
+    const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    const future = await listAuditEvents(owner.ctx, { siteId: site.id, from: '2999-01-01' });
+    expect(future.events).toHaveLength(0);
+    const todays = await listAuditEvents(owner.ctx, { siteId: site.id, from: today, to: today });
+    expect(todays.events.length).toBe(4);
+    await expect(
+      listAuditEvents(owner.ctx, { from: '2026-02-01', to: '2026-01-01' }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('CSV は BOM 付きで、式として実行される値を無効にする', async () => {
+    const { site } = await createSite(owner.ctx, { name: '=HYPERLINK("http://x")' });
+    const csv = await auditEventsCsv(owner.ctx, { siteId: site.id });
+    expect(csv.startsWith('\uFEFF日時（日本時間）,担当者,メールアドレス,操作')).toBe(true);
+    const line = csv.split('\r\n')[1]!;
+    expect(line).toContain('サイトを作成');
+    expect(line).toContain(`"'=HYPERLINK(""http://x"")"`);
+    await expect(auditEventsCsv(editor, {})).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+/** ハンドラーをジョブ1件分として直接実行する */
+async function runHandler(handler: JobHandler, payload: Record<string, unknown>, attempts = 1) {
+  return handler.run({
+    db,
+    job: { id: randomUUID(), payload, attempts, maxAttempts: 3 } as unknown as Job,
+    signal: new AbortController().signal,
+  });
+}
+
+describe('データの書き出し（M09）', () => {
+  it('所有者・管理者が依頼し、ZIP（分割・目録付き）をログインした経路でだけ取り出せ、期限で消える', async () => {
+    const org = await createOwner(db, { orgName: '書き出し（試験）' });
+    const { site } = await createSite(org.ctx, { name: '書き出すサイト' });
+    await rename(org.ctx, site.id, '書き出す版');
+    const up = await uploadAsset(
+      org.ctx,
+      { bytes: PNG_1x1, filename: '製品/写真.png' },
+      { siteId: site.id, rights: 'owned', source: '自社撮影' },
+    );
+    const ed = await member(org.ctx, 'editor', '書き出し 編集');
+    await expect(requestExport(ed)).rejects.toMatchObject({ status: 403 });
+
+    const { export: x, created } = await requestExport(org.ctx);
+    expect(created).toBe(true);
+    expect(x.status).toBe('queued');
+    // 作成中は同じ依頼を返す
+    expect((await requestExport(org.ctx)).export.id).toBe(x.id);
+    await expect(downloadExportPart(org.ctx, x.id, '1')).rejects.toMatchObject({ status: 409 });
+
+    // 1つの ZIP を小さくして分割を確かめる
+    const r = (await runHandler(createExportHandler({ partBytes: 4096 }), {
+      exportId: x.id,
+    })) as { parts: number; sites: number; assets: number };
+    expect(r.parts).toBeGreaterThan(1);
+    expect(r).toMatchObject({ sites: 1, assets: 1 });
+    const [done] = await listExports(org.ctx);
+    expect(done).toMatchObject({ id: x.id, status: 'succeeded' });
+    expect(done!.parts).toHaveLength(r.parts);
+    const mail = await lastEmailTo(db, org.user.email);
+    expect(mail?.subject).toContain('データの書き出しが完了しました');
+
+    const files: Record<string, Uint8Array> = {};
+    for (const p of done!.parts) {
+      const f = await downloadExportPart(org.ctx, x.id, String(p.index));
+      expect(f.filename).toMatch(new RegExp(`-part-${p.index}\\.zip$`));
+      Object.assign(files, unzipSync(new Uint8Array(f.body)));
+    }
+    const manifest = JSON.parse(strFromU8(files['manifest.json']!));
+    expect(manifest).toMatchObject({
+      format: 'mirai-org-export',
+      version: 1,
+      parts: r.parts,
+      counts: { sites: 1, assets: 1 },
+    });
+    for (const f of manifest.files) expect(files[f.path], f.path).toBeDefined();
+    const assetFile = `assets/${up.asset.id}-製品_写真.png`;
+    expect(Buffer.from(files[assetFile]!).equals(PNG_1x1)).toBe(true);
+    const assetMeta = JSON.parse(strFromU8(files['assets/assets.json']!));
+    expect(assetMeta[0]).toMatchObject({ rights: 'owned', source: '自社撮影', file: assetFile });
+    const revisions = JSON.parse(strFromU8(files[`sites/${site.slug}/revisions.json`]!));
+    expect(revisions.map((v: { number: number }) => v.number)).toEqual([1, 2]);
+    const v2 = JSON.parse(strFromU8(files[`sites/${site.slug}/revisions/00002.json`]!));
+    expect(v2.meta.name).toBe('書き出す版');
+    const org1 = JSON.parse(strFromU8(files['organization.json']!));
+    expect(org1.members.map((m: { name: string }) => m.name)).toEqual(
+      expect.arrayContaining(['テスト 太郎', '書き出し 編集']),
+    );
+    expect(strFromU8(files['audit-events.jsonl']!)).toContain('"action":"org.export.request"');
+
+    // ほかの組織からは見えない・取り出せない
+    await expect(downloadExportPart(owner.ctx, x.id, '1')).rejects.toMatchObject({ status: 404 });
+    await expect(downloadExportPart(ed, x.id, '1')).rejects.toMatchObject({ status: 403 });
+
+    // 期限を過ぎるとファイルを消し、取り出せない
+    await withSystem(db, (tx) =>
+      tx
+        .update(orgExports)
+        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .where(eq(orgExports.id, x.id)),
+    );
+    await expect(downloadExportPart(org.ctx, x.id, '1')).rejects.toMatchObject({ status: 410 });
+    await runHandler(createExportExpireHandler(), { exportId: x.id });
+    const [expired] = await withSystem(db, (tx) =>
+      tx.select().from(orgExports).where(eq(orgExports.id, x.id)),
+    );
+    expect(expired!.status).toBe('expired');
+    for (const p of expired!.parts) expect(await getStorage().head(p.key)).toBeNull();
+    const actions = (await listAuditEvents(org.ctx, { category: 'org' })).events.map(
+      (e) => e.action,
+    );
+    expect(actions).toEqual(expect.arrayContaining(['org.export.request', 'org.export.download']));
+  });
+});
+
+describe('組織の削除（M09）', () => {
+  it('所有者だけが、パスワードと組織名で申請し、猶予の間は閲覧のみ・公開停止、取り消しで戻る', async () => {
+    const org = await createOwner(db, { orgName: '削除（試験）' });
+    const { site } = await createSite(org.ctx, { name: '削除されるサイト' });
+    const admin = await member(org.ctx, 'admin', '削除 管理者');
+    await expect(
+      requestOrgDeletion(admin, { password: PASSWORD, confirmName: '削除（試験）' }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      requestOrgDeletion(org.ctx, { password: 'wrong-password', confirmName: '削除（試験）' }),
+    ).rejects.toMatchObject({ status: 403, code: 'wrong_password' });
+    await expect(
+      requestOrgDeletion(org.ctx, { password: PASSWORD, confirmName: '削除' }),
+    ).rejects.toMatchObject({ status: 422, code: 'confirm_name_mismatch' });
+
+    const before = Date.now();
+    const req = await requestOrgDeletion(org.ctx, {
+      password: PASSWORD,
+      confirmName: '削除（試験）',
+    });
+    expect(req.created).toBe(true);
+    const at = Date.parse(req.scheduledFor);
+    expect(at - before).toBeGreaterThanOrEqual(7 * 86_400_000 - 5000);
+    expect((await lastEmailTo(db, emails['削除 管理者']!))?.subject).toContain(
+      '削除が申請されました',
+    );
+
+    // 猶予の間：変更は断る（理由が分かるエラー）、閲覧はできる、公開サイトは止める
+    const blocked = await resolveOrgContext(db, admin.userId, org.ctx.orgId, 'site.edit').catch(
+      (e) => e,
+    );
+    expect(blocked).toMatchObject({ status: 409, code: 'org_deletion_scheduled' });
+    const viewer = await resolveOrgContext(db, org.user.id, org.ctx.orgId, 'site.view');
+    await expect(rename(viewer, site.id, '変えられない')).rejects.toMatchObject({
+      code: 'org_deletion_scheduled',
+    });
+    const ent = await withSystem(db, (tx) => loadEntitlements(tx, org.ctx.orgId));
+    expect(ent).toMatchObject({ readOnly: true, servesPublicSites: false });
+    const status = await getDeletionStatus(viewer);
+    expect(status).toMatchObject({
+      scheduledFor: req.scheduledFor,
+      requestedByName: 'テスト 太郎',
+    });
+
+    // 管理者は取り消せない、所有者は取り消せる
+    await expect(cancelOrgDeletion(admin)).rejects.toMatchObject({ status: 403 });
+    await expect(cancelOrgDeletion(viewer)).resolves.toEqual({ cancelled: true });
+    const again = await resolveOrgContext(db, admin.userId, org.ctx.orgId, 'site.edit');
+    await rename(again, site.id, '取り消し後に編集');
+    // 取り消した予定のジョブは何もしない
+    await expect(
+      runHandler(createOrgDeleteHandler(), {
+        orgId: org.ctx.orgId,
+        scheduledFor: req.scheduledFor,
+      }),
+    ).resolves.toEqual({ skipped: 'cancelled' });
+    const actions = (await listAuditEvents(org.ctx, { category: 'org' })).events.map(
+      (e) => e.action,
+    );
+    expect(actions).toEqual(
+      expect.arrayContaining(['org.deletion.request', 'org.deletion.cancel']),
+    );
+  });
+
+  it('猶予の後に、ファイル・サイト・メンバー・監査履歴を含めて削除し、ほかの組織と利用者は残る', async () => {
+    const org = await createOwner(db, { orgName: '削除の実行（試験）' });
+    const { site } = await createSite(org.ctx, { name: '消えるサイト' });
+    const up = await uploadAsset(
+      org.ctx,
+      { bytes: PNG_1x1, filename: 'logo.png' },
+      {
+        siteId: site.id,
+      },
+    );
+    const ed = await member(org.ctx, 'editor', '削除 編集者');
+    const { export: x } = await requestExport(org.ctx);
+    await runHandler(createExportHandler(), { exportId: x.id });
+    const [exp] = await listExports(org.ctx);
+    const exportKey = (
+      await withSystem(db, (tx) => tx.select().from(orgExports).where(eq(orgExports.id, exp!.id)))
+    )[0]!.parts[0]!.key;
+    expect(await getStorage().head(exportKey)).not.toBeNull();
+
+    const req = await requestOrgDeletion(org.ctx, {
+      password: PASSWORD,
+      confirmName: '削除の実行（試験）',
+    });
+    // まだ予定の前なら何もしない
+    await expect(
+      runHandler(createOrgDeleteHandler(), {
+        orgId: org.ctx.orgId,
+        scheduledFor: req.scheduledFor,
+      }),
+    ).resolves.toEqual({ skipped: 'not_yet' });
+    // 予定の時刻を過ぎたことにする
+    const past = new Date(Date.now() - 1000);
+    await withSystem(db, (tx) =>
+      tx
+        .update(organizations)
+        .set({ deletionScheduledFor: past })
+        .where(eq(organizations.id, org.ctx.orgId)),
+    );
+    const r = await runHandler(createOrgDeleteHandler(), {
+      orgId: org.ctx.orgId,
+      scheduledFor: past.toISOString(),
+    });
+    expect(r).toMatchObject({ sites: 1, assets: 1 });
+
+    const left = await withSystem(db, async (tx) => ({
+      org: await tx.select().from(organizations).where(eq(organizations.id, org.ctx.orgId)),
+      audit: await tx.select().from(auditEvents).where(eq(auditEvents.orgId, org.ctx.orgId)),
+      deleted: await tx
+        .select()
+        .from(auditEvents)
+        .where(and(eq(auditEvents.action, 'org.deleted'), eq(auditEvents.targetId, org.ctx.orgId))),
+      users: await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(inArray(users.id, [org.user.id, ed.userId])),
+    }));
+    expect(left.org).toHaveLength(0);
+    expect(left.audit).toHaveLength(0);
+    expect(left.deleted).toHaveLength(1);
+    expect(left.deleted[0]!.orgId).toBeNull();
+    expect(left.users).toHaveLength(2);
+    expect(await getStorage().head(up.version.storageKey)).toBeNull();
+    expect(await getStorage().head(exportKey)).toBeNull();
+    expect((await lastEmailTo(db, emails['削除 編集者']!))?.subject).not.toContain(
+      '組織を削除しました',
+    );
+    expect((await lastEmailTo(db, org.user.email))?.subject).toContain('組織を削除しました');
+    // 2回目は何もしない
+    await expect(
+      runHandler(createOrgDeleteHandler(), {
+        orgId: org.ctx.orgId,
+        scheduledFor: past.toISOString(),
+      }),
+    ).resolves.toEqual({ skipped: 'already_deleted' });
+    // ほかの組織は残っている
+    await expect(listPendingReviews(approver)).resolves.toBeDefined();
   });
 });

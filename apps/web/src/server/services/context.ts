@@ -1,7 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { can, type Permission } from '../authz';
 import { growthBlockedError, loadEntitlements } from '../billing/entitlements';
-import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import { memberships, organizations, type MemberRole, type Organization } from '../db/schema';
 import { withOrg, withSystem, type Tx } from '../db/tenant';
@@ -13,8 +12,10 @@ export interface OrgContext {
   orgId: string;
   userId: string;
   role: MemberRole;
-  /** 契約の終了後で閲覧のみ（M08）。変更の権限を要する操作を断る */
+  /** 契約の終了後（M08）・組織の削除の予定中（M09）で閲覧のみ。変更の権限を要する操作を断る */
   readOnly?: boolean;
+  /** 閲覧のみの理由に合わせたエラー */
+  readOnlyError?: AppError;
 }
 
 /**
@@ -43,29 +44,39 @@ export async function resolveOrgContext(
   permission: Permission,
 ): Promise<OrgContext> {
   if (!/^[0-9a-f-]{36}$/i.test(orgId)) throw notFound('組織');
-  const managed = getConfig().BILLING_DRIVER !== 'none';
-  const { m, readOnly, blocked } = await withSystem(db, async (tx) => {
+  const { m, blocked } = await withSystem(db, async (tx) => {
     const [m] = await tx
       .select({ role: memberships.role })
       .from(memberships)
       .where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)));
-    if (!m || !managed) return { m, readOnly: false, blocked: null };
+    if (!m) return { m, blocked: null };
+    // 契約を管理しない配備でも、組織の削除の予定中は閲覧のみにする（M09）
     const e = await loadEntitlements(tx, orgId);
-    return { m, readOnly: e.readOnly, blocked: e.readOnly ? growthBlockedError(e) : null };
+    return { m, blocked: e.readOnly ? growthBlockedError(e) : null };
   });
   if (!m) throw notFound('組織');
   if (!can(m.role, permission)) throw forbidden();
   if (blocked && READ_ONLY_BLOCKED.has(permission)) throw blocked;
-  return { db, orgId, userId, role: m.role, readOnly };
+  return {
+    db,
+    orgId,
+    userId,
+    role: m.role,
+    readOnly: !!blocked,
+    readOnlyError: blocked ?? undefined,
+  };
 }
 
 export function requirePermission(ctx: OrgContext, permission: Permission): void {
   if (!can(ctx.role, permission)) throw forbidden();
   if (ctx.readOnly && READ_ONLY_BLOCKED.has(permission))
-    throw new AppError(
-      402,
-      'contract_ended',
-      '契約が終了しているため、この操作はできません。再開するには「契約・請求」からお申し込みください',
+    throw (
+      ctx.readOnlyError ??
+      new AppError(
+        402,
+        'contract_ended',
+        '契約が終了しているため、この操作はできません。再開するには「契約・請求」からお申し込みください',
+      )
     );
 }
 

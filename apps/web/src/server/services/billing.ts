@@ -320,6 +320,15 @@ export async function startCheckout(ctx: OrgContext & { userEmail?: string }, in
           'contract_purged',
           'この組織のデータは保持期間を過ぎたため削除しました。新しい組織を作成してください',
         );
+      const [deletion] = await tx
+        .select({ at: organizations.deletionScheduledFor })
+        .from(organizations)
+        .where(eq(organizations.id, ctx.orgId));
+      if (deletion?.at)
+        throw conflict(
+          'org_deletion_scheduled',
+          '組織の削除が予定されているため、申し込めません。続けて使う場合は、先に「組織の設定」から削除を取り消してください',
+        );
       const org = await orgAndSlug(tx, ctx.orgId);
 
       // 申込中の決済画面があれば使い回す（同じ組織から2つ申し込めないようにする）

@@ -166,6 +166,11 @@ const configSchema = z.object({
   BILLING_GRACE_DAYS: z.coerce.number().int().min(0).max(60).default(7),
   /** 契約が終わってからデータを削除するまでの保持期間（日） */
   BILLING_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** 組織の削除を申請してから実際に削除するまでの猶予（日。その間は所有者が取り消せる。M09） */
+  ORG_DELETION_GRACE_DAYS: z.coerce.number().int().min(0).max(90).default(7),
+  /** データの書き出しの1ファイル（ZIP）の目安の大きさ（MB）と、ダウンロードできる期間（日）（M09） */
+  ORG_EXPORT_PART_MB: z.coerce.number().int().min(1).max(1024).default(50),
+  ORG_EXPORT_RETENTION_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   /**
    * 全組織の AI 原価の月間上限（円）。超えたら新しい AI 依頼を止め、運営者に知らせる（推論費の暴走を防ぐ）。
    * 未設定は上限なし（組織ごとの上限だけ）

@@ -22,6 +22,7 @@ import {
   invitations,
   memberships,
   organizations,
+  orgExports,
   sitePublications,
   sites,
   users,
@@ -37,8 +38,8 @@ import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { BILLING_PURGE_JOB, notifyOwners } from './billing';
 
-/** 組織のファイル（素材の各版・公開版のページと素材の写し）のキー。共有の実行ファイル（runtime/）は含めない */
-async function orgObjectKeys(tx: Tx, orgId: string): Promise<string[]> {
+/** 組織のファイル（素材の各版・公開版のページと素材の写し・データの書き出し）のキー。共有の実行ファイル（runtime/）は含めない */
+export async function orgObjectKeys(tx: Tx, orgId: string): Promise<string[]> {
   const keys = new Set<string>();
   const versions = await tx
     .select({ key: assetVersions.storageKey })
@@ -49,6 +50,12 @@ async function orgObjectKeys(tx: Tx, orgId: string): Promise<string[]> {
     .select({ siteId: sitePublications.siteId, manifest: sitePublications.manifest })
     .from(sitePublications)
     .where(eq(sitePublications.orgId, orgId));
+  // データの書き出し（M09）の ZIP
+  const exports = await tx
+    .select({ parts: orgExports.parts })
+    .from(orgExports)
+    .where(eq(orgExports.orgId, orgId));
+  for (const x of exports) for (const part of x.parts ?? []) keys.add(part.key);
   for (const p of pubs) {
     const m = p.manifest as PublicationManifest | null;
     if (!m) continue;
@@ -168,6 +175,41 @@ export interface WithdrawPlan {
   blockers: { orgId: string; orgName: string; code: string; message: string }[];
 }
 
+/**
+ * 組織を削除できない理由（退会で組織ごと消すとき・組織の削除の申請で同じ判定を使う）。なければ null。
+ * - 有料・個別の契約が続いている（請求が続くため、先に解約する）
+ * - 組織が開発した拡張をほかの組織が導入している（削除で相手の導入まで消えてしまう）
+ */
+export async function orgDeletionBlocker(
+  tx: Tx,
+  orgId: string,
+  orgName: string,
+  doing: '退会' | '削除',
+): Promise<{ code: string; message: string } | null> {
+  const e = await loadEntitlements(tx, orgId);
+  if (['active', 'canceling', 'past_due', 'restricted'].includes(e.state))
+    return e.source === 'manual'
+      ? {
+          code: 'manual_contract',
+          message: `「${orgName}」は個別の契約中です。運営者に解約をお問い合わせください`,
+        }
+      : {
+          code: 'subscription_active',
+          message: `「${orgName}」の有料の契約が続いています。「契約・請求」から解約し、契約が終わってから${doing}してください`,
+        };
+  const [inUse] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(extensionInstallations)
+    .innerJoin(extensions, eq(extensions.id, extensionInstallations.extensionId))
+    .where(and(eq(extensions.orgId, orgId), ne(extensionInstallations.orgId, orgId)));
+  if ((inUse?.n ?? 0) > 0)
+    return {
+      code: 'extensions_in_use',
+      message: `「${orgName}」が開発した拡張がほかの組織で使われています。運営者に掲載の終了を依頼してから${doing}してください`,
+    };
+  return null;
+}
+
 /** 退会したときに何が起きるか（画面の確認に出す。退会の実行でも同じ判定を使う） */
 export async function planWithdrawal(db: Database, userId: string): Promise<WithdrawPlan> {
   return withSystem(db, async (tx) => {
@@ -193,32 +235,9 @@ export async function planWithdrawal(db: Database, userId: string): Promise<With
         else plan.leaveOrgs.push({ id: m.orgId, name: m.name });
         continue;
       }
-      const e = await loadEntitlements(tx, m.orgId);
-      if (['active', 'canceling', 'past_due', 'restricted'].includes(e.state)) {
-        plan.blockers.push({
-          orgId: m.orgId,
-          orgName: m.name,
-          code: e.source === 'manual' ? 'manual_contract' : 'subscription_active',
-          message:
-            e.source === 'manual'
-              ? `「${m.name}」は個別の契約中です。運営者に解約をお問い合わせください`
-              : `「${m.name}」の有料の契約が続いています。「契約・請求」から解約し、契約が終わってから退会してください`,
-        });
-        continue;
-      }
-      // 組織が開発した拡張をほかの組織が導入していれば、削除で相手の導入まで消えてしまう
-      const [inUse] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(extensionInstallations)
-        .innerJoin(extensions, eq(extensions.id, extensionInstallations.extensionId))
-        .where(and(eq(extensions.orgId, m.orgId), ne(extensionInstallations.orgId, m.orgId)));
-      if ((inUse?.n ?? 0) > 0) {
-        plan.blockers.push({
-          orgId: m.orgId,
-          orgName: m.name,
-          code: 'extensions_in_use',
-          message: `「${m.name}」が開発した拡張がほかの組織で使われています。運営者に掲載の終了を依頼してから退会してください`,
-        });
+      const blocker = await orgDeletionBlocker(tx, m.orgId, m.name, '退会');
+      if (blocker) {
+        plan.blockers.push({ orgId: m.orgId, orgName: m.name, ...blocker });
         continue;
       }
       plan.deleteOrgs.push({ id: m.orgId, name: m.name });
