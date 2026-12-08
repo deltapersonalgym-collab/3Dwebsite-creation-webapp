@@ -38,7 +38,8 @@ const worker = (opts: PublishHandlerOptions = {}) =>
 /** 待機中の公開ジョブを（再試行の待ち時間を飛ばして）1件実行する */
 async function runJob(opts: PublishHandlerOptions = {}) {
   await db.execute(
-    sql`update jobs set run_at = now() where type = 'site.publish' and status = 'queued'`,
+    // この試験の組織の行だけを更新する（他の試験の行をロックして取りこぼさせない）
+    sql`update jobs set run_at = now() where type = 'site.publish' and status = 'queued' and org_id = ${owner.ctx.orgId}::uuid`,
   );
   return worker(opts).runOnce();
 }

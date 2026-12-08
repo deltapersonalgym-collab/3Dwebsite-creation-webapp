@@ -38,10 +38,11 @@ let dns: DnsLookup;
 const BASE = 'sites.localhost';
 
 async function runAll(certOpts: CertHandlerOptions = { provider: () => simulatedCerts }) {
+  // この試験の組織のジョブだけに触れる。並行して動く他の試験の行を更新でロックすると、
+  // 相手のワーカーが skip locked で読み飛ばし、積んだジョブを実行せずに終わるため
   await db.execute(
-    sql`update jobs set run_at = now() where type in ('site.publish', 'domain.certificate') and status = 'queued'`,
+    sql`update jobs set run_at = now() where type in ('site.publish', 'domain.certificate') and status = 'queued' and org_id in (${a.ctx.orgId}::uuid, ${b.ctx.orgId}::uuid)`,
   );
-  // この試験の組織のジョブだけを処理する（並行して動く他の試験のジョブを取らない）
   const w = new JobWorker({
     db,
     handlers: [createPublishHandler(), createCertHandler(certOpts)],
