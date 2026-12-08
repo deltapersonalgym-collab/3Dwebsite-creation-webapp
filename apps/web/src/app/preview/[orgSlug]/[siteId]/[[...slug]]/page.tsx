@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { localizeDocument, siteLangs, type SiteLang } from '@mirai/site-schema';
 import { getT } from '@/i18n/server';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { listAssets } from '@/server/services/assets';
@@ -23,16 +24,22 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function DraftPreview({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string; siteId: string; slug?: string[] }>;
+  searchParams: Promise<{ lang?: string }>;
 }) {
   const { orgSlug, siteId, slug } = await params;
+  const { lang: qLang } = await searchParams;
   const path = (slug ?? []).map(decodeURIComponent).join('/');
   const base = `/preview/${orgSlug}/${siteId}`;
   const { my, ctx, user } = await pageOrg(orgSlug, `${base}/${path}`);
   const { t } = await getT(user);
   const draft = await orNotFound(getDraft(ctx, siteId));
-  const doc = draft.document;
+  // 翻訳版の下書き（?lang=ko）。サイトで使う言語だけ。未公開の言語もここ（ログインした組織のメンバー）では確かめられる
+  const langs = siteLangs(draft.document);
+  const lang = langs.find((l) => l === qLang) ?? langs[0]!;
+  const doc = localizeDocument(draft.document, lang as SiteLang);
   const page = doc.pages.find((p) => p.slug === path);
   if (!page) notFound();
   const illustrative = new Set(
@@ -50,11 +57,20 @@ export default async function DraftPreview({
           doc,
           page,
           mode: 'preview',
+          lang,
+          languages:
+            langs.length > 1
+              ? langs.map((l) => ({
+                  lang: l,
+                  href: `${base}${path ? `/${path}` : ''}${l === langs[0] ? '' : `?lang=${l}`}`,
+                }))
+              : undefined,
           assetUrl: (ref) =>
             `/api/v1/orgs/${orgId}/assets/${ref.assetId}/file${ref.version ? `?v=${ref.version}` : ''}`,
           pageHref: (id) => {
             const target = doc.pages.find((p) => p.id === id);
-            return target && target.slug ? `${base}/${target.slug}` : base;
+            const q = lang === langs[0] ? '' : `?lang=${lang}`;
+            return target && target.slug ? `${base}/${target.slug}${q}` : `${base}${q}`;
           },
           isIllustrative: (ref) => illustrative.has(ref.assetId),
         }}

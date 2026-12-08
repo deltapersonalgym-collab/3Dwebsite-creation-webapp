@@ -79,7 +79,7 @@ export function useEditor(opts: {
 
   const notify = useCallback((n: Omit<Notice, 'id'>) => {
     const id = ++noticeId.current;
-    setNotices((list) => [...list.slice(-2), { ...n, id }]);
+    setNotices((list) => [...list.slice(-1), { ...n, id }]);
     if (n.kind === 'ok')
       setTimeout(() => setNotices((list) => list.filter((x) => x.id !== id)), 6000);
   }, []);

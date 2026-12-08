@@ -696,7 +696,7 @@ export const Canvas = forwardRef<
               aria-multiline={edit.multiline}
               aria-label={t('studio.inline.label')}
               spellCheck={false}
-              lang={props.doc.meta.locale.slice(0, 2)}
+              lang={props.renderCtx.lang ?? props.doc.meta.locale.slice(0, 2)}
               style={{
                 left: edit.box.x,
                 top: edit.box.y,

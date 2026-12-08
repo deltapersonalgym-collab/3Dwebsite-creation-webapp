@@ -81,7 +81,7 @@ export const AiRunInput = z
     /** 翻訳で訳し直す項目（省略時は訳のない項目すべて）。訳のキー */
     translateKeys: z.array(z.string().regex(TRANSLATION_KEY)).max(500).optional(),
   })
-  .refine((v) => v.parentRunId || (v.kind && v.instruction), {
+  .refine((v) => v.parentRunId || (v.kind && (v.instruction || v.kind === 'translate')), {
     message: '依頼の種類と依頼文を入力してください',
   })
   .refine((v) => v.mode !== 'propose' || (v.scope && v.scope.length > 0), {
@@ -753,7 +753,15 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           outcome.document,
           'approved',
         );
-        if (outside.length || Object.keys(entries).length === 0) {
+        if (!outside.length && Object.keys(entries).length === 0) {
+          await finish(db, run, used, {
+            status: 'refused',
+            summary: '依頼の内容に合う変更はありませんでした（訳は変えていません）',
+            finishedAt: new Date(),
+          });
+          return { status: 'refused' };
+        }
+        if (outside.length) {
           await finish(db, run, used, {
             status: 'failed',
             error: {

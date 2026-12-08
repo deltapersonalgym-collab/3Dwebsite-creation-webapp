@@ -445,13 +445,12 @@
 /* 画面下の短い知らせ（保存・取り消し・エラー） */
 .vx-toasts {
   position: fixed;
-  left: 50%;
-  bottom: 20px;
-  transform: translateX(-50%);
+  left: 16px;
+  bottom: 16px;
   display: grid;
-  gap: 8px;
+  gap: 6px;
   z-index: 80;
-  width: min(520px, calc(100vw - 32px));
+  width: min(400px, calc(100vw - 32px));
   pointer-events: none;
 }
 .vx-toast {
@@ -463,7 +462,7 @@
   border-radius: var(--vx-radius);
   background: var(--vx-ink);
   color: #fff;
-  font-size: 13.5px;
+  font-size: 13px;
   box-shadow: var(--vx-shadow-2);
   animation: vx-toast-in 0.18s var(--vx-ease);
 }

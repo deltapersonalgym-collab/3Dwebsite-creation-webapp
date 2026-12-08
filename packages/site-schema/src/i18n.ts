@@ -281,6 +281,8 @@ export function translationEntriesFromEdit(
   const fieldsBefore = new Map(translatableFields(localizedBefore).map((f) => [f.key, f.value]));
   const entries: Record<string, TranslationEntry> = {};
   for (const f of translatableFields(localizedAfter)) {
+    // 新しく足した要素の文（前の文書にない項目）は訳ではなく構造の変更として扱う
+    if (!fieldsBefore.has(f.key)) continue;
     const before = fieldsBefore.get(f.key);
     if (JSON.stringify(before) === JSON.stringify(f.value)) continue;
     entries[f.key] = { v: f.value, s: status, h: sourceHash(readKey(base, f.key)) };

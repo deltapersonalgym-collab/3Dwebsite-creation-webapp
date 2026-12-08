@@ -11,6 +11,7 @@ interface Check {
   code: string;
   message: string;
   pageId?: string;
+  target?: string;
 }
 interface Publication {
   id: string;
@@ -174,6 +175,16 @@ const PUB_ERROR: Record<PubErrorCode, true> = {
   publish_build_failed: true,
   aborted: true,
 };
+/** 多言語の公開前の確認（{lang} に言語の名前を差し込む） */
+const TRANSLATION_CHECK = {
+  translation_missing: true,
+  translation_unapproved: true,
+  translation_stale: true,
+  translation_figure_missing: true,
+  translation_figure_added: true,
+  translation_glossary_keep: true,
+  translation_glossary_fixed: true,
+} as const;
 /** ドメインの確認・証明書の問題のコード（辞書 publish.domainError と同じ） */
 const DOMAIN_ERROR: Record<DomainErrorCode, true> = {
   dns_error: true,
@@ -201,6 +212,10 @@ function useServerText() {
   const ja = useLocale() === 'ja';
   return {
     check: (c: Check, page: string | undefined) => {
+      if (!ja && known(TRANSLATION_CHECK, c.code)) {
+        const lang = /^translation:(ja|en|ko)/.exec(c.target ?? '')?.[1] as 'ja' | 'en' | 'ko' | undefined;
+        return lang ? t(`publish.translation.${c.code}`, { lang: t(`publish.translation.lang.${lang}`) }) : c.message;
+      }
       if (ja || !known(CHECK_PAGE, c.code)) return c.message;
       if (CHECK_PAGE[c.code] && !page) return c.message;
       return t(`publish.check.${c.code}`, { page });

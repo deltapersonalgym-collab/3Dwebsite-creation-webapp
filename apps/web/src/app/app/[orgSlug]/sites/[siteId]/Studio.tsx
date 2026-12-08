@@ -4,6 +4,9 @@ import {
   applyOps,
   BASIC_SECTION_TYPES,
   createExtensionBlockSection,
+  defaultLang,
+  localizeDocument,
+  siteLangs,
   createPage,
   createSection,
   newId,
@@ -11,6 +14,7 @@ import {
   type EditOp,
   type Page,
   type SiteDocument,
+  type SiteLang,
 } from '@mirai/site-schema';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -37,12 +41,15 @@ import {
   type Device,
   type Selection,
 } from './studio/model';
+import { Languages } from './studio/Languages';
 import { PART_ACTIVE, PartAi, type PartRun } from './studio/PartAi';
+import { routeEdit } from './studio/translate';
 import { useEditor } from './studio/useEditor';
 import type { DraftPayload, EditResponse, StudioExtension } from './studio-types';
 import './studio/studio.css';
 
-type RightTab = 'settings' | 'ai' | 'design' | 'history';
+type RightTab = 'settings' | 'ai' | 'design' | 'history' | 'languages';
+const NATIVE: Record<SiteLang, string> = { ja: '日本語', en: 'English', ko: '한국어' };
 
 const newRequestId = () => `req_${crypto.randomUUID()}`;
 
@@ -85,8 +92,16 @@ export function Studio(props: {
       nothingToUndo: t('studio.save.nothingToUndo'),
     },
   });
-  const { doc, head } = ed;
+  const { doc: baseDoc, head } = ed;
   const readOnly = !props.canEdit;
+  // 編集中の言語（管理画面の表示言語とは別）。既定の言語なら原文、ほかは訳を当てた文書を描いて編集する
+  const defLang = defaultLang(baseDoc);
+  const [editLangState, setEditLang] = useState<SiteLang>(defLang);
+  const langs = siteLangs(baseDoc);
+  const editLang: SiteLang = langs.includes(editLangState) ? editLangState : defLang;
+  const translating = editLang !== defLang;
+  const [sceneScope, setSceneScope] = useState<'all' | 'lang'>('all');
+  const doc = useMemo(() => localizeDocument(baseDoc, editLang), [baseDoc, editLang]);
   const [pageId, setPageId] = useState(props.initial.document.pages[0]!.id);
   const [selection, setSelection] = useState<Selection>(null);
   const [device, setDevice] = useState<Device>('desktop');
@@ -155,11 +170,11 @@ export function Studio(props: {
   const previewDoc = useMemo<SiteDocument | null>(() => {
     if (!previewing || !proposal) return null;
     try {
-      return applyOps(doc, proposal.ops).document;
+      return localizeDocument(applyOps(baseDoc, proposal.ops).document, editLang);
     } catch {
       return null;
     }
-  }, [previewing, proposal, doc]);
+  }, [previewing, proposal, baseDoc, editLang]);
   useEffect(() => {
     if (!proposal) setPreviewing(false);
   }, [proposal]);
@@ -181,7 +196,7 @@ export function Studio(props: {
           requestId: newRequestId(),
           baseRevisionId: ed.head.id,
           responseLocale: uiLocale,
-          contentLocale: doc.meta.locale.slice(0, 2),
+          contentLocale: editLang,
         },
       });
       setPartRun(r.run);
@@ -240,7 +255,28 @@ export function Studio(props: {
   // ------------------------------------------------------------------
   // 操作
   // ------------------------------------------------------------------
-  const commit = ed.commit;
+  /**
+   * 編集の行き先を決めて保存する。翻訳版では文字の変更はその言語の訳、構造の変更は全言語（原文の文書）、
+   * 3Dの設定は「この言語のみ」を選んでいればその言語の上書きになる。
+   */
+  const commit = useCallback(
+    async (ops: EditOp[], summary?: string): Promise<boolean> => {
+      const r = routeEdit(baseDoc, editLang, ops, sceneScope);
+      if (r.kind === 'mixed') {
+        ed.notify({ kind: 'error', text: t('studio.lang.mixed') });
+        return false;
+      }
+      if (r.kind === 'invalid') {
+        ed.notify({ kind: 'error', text: t('studio.lang.invalid') });
+        return false;
+      }
+      const ok = await ed.commit(r.ops, summary);
+      if (ok && translating && r.kind === 'base')
+        ed.notify({ kind: 'ok', text: t('studio.lang.sharedNotice') });
+      return ok;
+    },
+    [baseDoc, editLang, sceneScope, ed, t, translating],
+  );
   const moveSection = useCallback(
     (sectionId: string, dir: -1 | 1) => {
       const i = page.sections.findIndex((s) => s.id === sectionId);
@@ -370,8 +406,10 @@ export function Studio(props: {
         `/api/v1/orgs/${props.orgId}/assets/${ref.assetId}/file${ref.version ? `?v=${ref.version}` : ''}`,
       pageHref: (id: string) => `#page:${id}`,
       isIllustrative: (ref: AssetRef) => props.illustrativeAssetIds.includes(ref.assetId),
+      // キャンバスの決まり文言（3Dの「イメージ」表示など）は編集中の言語で出す
+      lang: editLang,
     }),
-    [renderDoc, renderPage, props.orgId, props.illustrativeAssetIds],
+    [renderDoc, renderPage, props.orgId, props.illustrativeAssetIds, editLang],
   );
 
   /** 選んだものの名前（AI の対象・ツールバー） */
@@ -511,6 +549,31 @@ export function Studio(props: {
             <span>{t('studio.bar.mobile')}</span>
           </button>
         </div>
+        <label className="vx-editlang" title={t('studio.lang.editingHint')}>
+          <Icon name="globe" size={15} />
+          <span className="vx-visually-hidden">{t('studio.lang.editing')}</span>
+          <select
+            value={editLang}
+            data-testid="edit-lang"
+            aria-label={t('studio.lang.editing')}
+            onChange={(e) => {
+              if (e.target.value === '__add') {
+                setRightOpen(true);
+                setRightTab('languages');
+                return;
+              }
+              setEditLang(e.target.value as SiteLang);
+            }}
+          >
+            {langs.map((l) => (
+              <option key={l} value={l} lang={l}>
+                {NATIVE[l]}
+                {l === defLang ? ` · ${t('studio.lang.default')}` : ''}
+              </option>
+            ))}
+            {!readOnly && langs.length < 3 && <option value="__add">{t('studio.lang.addLanguage')}</option>}
+          </select>
+        </label>
         <span className="adm-top__spacer" />
         <div className="vx-topbar__group">
           <button
@@ -566,7 +629,7 @@ export function Studio(props: {
         </details>
         <a
           className="adm-btn adm-btn--small"
-          href={`/preview/${props.orgSlug}/${props.siteId}${page.slug ? `/${page.slug}` : ''}`}
+          href={`/preview/${props.orgSlug}/${props.siteId}${page.slug ? `/${page.slug}` : ''}${translating ? `?lang=${editLang}` : ''}`}
           target="_blank"
           rel="noopener"
           aria-label={t('studio.bar.preview')}
@@ -747,6 +810,12 @@ export function Studio(props: {
             </div>
           </div>
         )}
+        {translating && (
+          <div role="status" className="vx-stage__lang" data-testid="translation-banner" lang={editLang}>
+            <Icon name="globe" size={15} />
+            {t('studio.lang.translationBanner', { lang: NATIVE[editLang] })}
+          </div>
+        )}
         {previewing && (
           <div role="status" className="vx-stage__banner" data-testid="proposal-banner">
             <Icon name="spark" size={15} />
@@ -803,6 +872,7 @@ export function Studio(props: {
               ['settings', 'studio.tab.settings'],
               ['ai', 'studio.tab.ai'],
               ['design', 'studio.tab.design'],
+              ['languages', 'studio.tab.languages'],
               ['history', 'studio.tab.history'],
             ] as const
           ).map(([k, key]) => (
@@ -853,6 +923,31 @@ export function Studio(props: {
               {readOnly ? (
                 <p className="adm-muted">{t('studio.readOnly')}</p>
               ) : selection?.kind === 'scene' || (!selection && !page.scene) ? (
+                <>
+                {translating && page.scene && (
+                  <fieldset className="vx-scope" data-testid="scene-scope">
+                    <legend>{t('studio.lang.sceneScope')}</legend>
+                    <label>
+                      <input
+                        type="radio"
+                        name="scene-scope"
+                        checked={sceneScope === 'all'}
+                        onChange={() => setSceneScope('all')}
+                      />
+                      {t('studio.lang.sceneAll')}
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name="scene-scope"
+                        checked={sceneScope === 'lang'}
+                        onChange={() => setSceneScope('lang')}
+                      />
+                      {t('studio.lang.sceneThis')}（{NATIVE[editLang]}）
+                    </label>
+                    {sceneScope === 'lang' && <p className="adm-muted">{t('studio.lang.sceneThisHint')}</p>}
+                  </fieldset>
+                )}
                 <SceneEditor
                   key={`scene:${page.id}:${ed.version}:${JSON.stringify(page.scene ?? null).length}`}
                   orgId={props.orgId}
@@ -862,6 +957,7 @@ export function Studio(props: {
                   commit={commit}
                   disabled={false}
                 />
+                </>
               ) : selected ? (
                 <SectionEditor
                   key={`${selected.id}:${ed.version}:${hash(JSON.stringify(selected))}`}
@@ -937,8 +1033,8 @@ export function Studio(props: {
                 key={`theme:${ed.version}:${hash(JSON.stringify(doc.theme))}`}
                 orgId={props.orgId}
                 orgSlug={props.orgSlug}
-                doc={doc}
-                commit={commit}
+                doc={baseDoc}
+                commit={ed.commit}
                 disabled={false}
                 brandLocked={brandLocked}
                 canManageBrand={!!props.canManageBrand}
@@ -959,6 +1055,19 @@ export function Studio(props: {
                 }}
               />
             ))}
+          {rightTab === 'languages' && (
+            <Languages
+              base={base}
+              doc={baseDoc}
+              headRevisionId={head.id}
+              editLang={editLang}
+              onEditLang={setEditLang}
+              commit={ed.commit}
+              onReload={ed.reloadLatest}
+              uiLocale={uiLocale}
+              readOnly={readOnly}
+            />
+          )}
           {rightTab === 'history' && (
             <History
               base={base}
