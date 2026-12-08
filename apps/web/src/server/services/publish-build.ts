@@ -2,6 +2,7 @@
  * 公開ビルドのジョブ（ワーカーで実行）。公開ファイルを作り、完了後に配信中の公開版を切り替える。
  * react-dom/server を使うため、Next のルートからは読み込まない（受付・履歴・復元は publications.ts）。
  */
+import { queueSiteEvent } from '../extensions/events';
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { collectAssetRefs, type AssetRef, type SiteDocument } from '@mirai/site-schema';
@@ -429,6 +430,13 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
               previousPublicationId: site.publishedPublicationId,
               pages: built.pageCount,
             },
+          });
+          // 導入した拡張に知らせる（切り替えと同じトランザクション）
+          await queueSiteEvent(tx, {
+            orgId,
+            siteId: pub.siteId,
+            type: 'site.published',
+            subjectId: pub.id,
           });
         });
       } catch (err) {

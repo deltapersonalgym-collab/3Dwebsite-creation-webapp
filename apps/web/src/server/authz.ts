@@ -21,6 +21,10 @@ export const PERMISSIONS = [
   'forms.manage',
   /** 閲覧の集計の方式、検索データ（Search Console）の接続 */
   'analytics.manage',
+  /** サイトへの拡張の導入・更新・前の版へ戻す・無効化・削除（M07） */
+  'extensions.manage',
+  /** 拡張の開発者として登録・版の提出・秘密鍵の作り直し（M07） */
+  'extensions.develop',
   'billing.manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];

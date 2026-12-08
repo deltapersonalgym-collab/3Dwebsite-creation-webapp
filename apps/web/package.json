@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1186.0",
+    "@mirai/extension-sdk": "workspace:*",
     "@mirai/site-schema": "workspace:*",
     "@next/env": "16.5.1",
     "drizzle-orm": "0.45.4",

@@ -145,6 +145,9 @@ const configSchema = z.object({
   GOOGLE_OAUTH_TOKEN_URL: z.url().default('https://oauth2.googleapis.com/token'),
   GOOGLE_OAUTH_REVOKE_URL: z.url().default('https://oauth2.googleapis.com/revoke'),
   GOOGLE_SEARCH_CONSOLE_API: z.url().default('https://www.googleapis.com/webmasters/v3'),
+
+  /** 公式の拡張「HubSpot に問い合わせを登録」の送り先（M07）。試験で模擬のサーバーに向けるときだけ変える */
+  HUBSPOT_FORMS_API_URL: z.url().default('https://api.hsforms.com'),
 });
 
 export type AppConfig = z.infer<typeof configSchema>;
@@ -271,6 +274,8 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
         problems.push(`${key} は https:// で始まる必要があります`);
     }
   }
+  if (!config.HUBSPOT_FORMS_API_URL.startsWith('https://'))
+    problems.push('HUBSPOT_FORMS_API_URL は https:// で始まる必要があります');
   return problems;
 }
 

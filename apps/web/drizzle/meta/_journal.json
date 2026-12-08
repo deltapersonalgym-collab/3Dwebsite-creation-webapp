@@ -64,6 +64,13 @@
       "when": 1796697660584,
       "tag": "0008_insights",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796702017669,
+      "tag": "0009_extensions",
+      "breakpoints": true
     }
   ]
 }

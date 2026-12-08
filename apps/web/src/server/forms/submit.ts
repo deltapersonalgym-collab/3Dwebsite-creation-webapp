@@ -2,6 +2,7 @@
  * 公開ページのフォーム送信の受付（JavaScript なしの通常のフォーム送信と、JSON の両方）、
  * 送信後の案内ページ、資料のダウンロード。
  */
+import { queueSiteEvent } from '../extensions/events';
 import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { consumeRateLimit } from '../auth/rate-limit';
@@ -169,6 +170,13 @@ export async function recordSubmission(
       });
       await tx.update(formDeliveries).set({ jobId: job.id }).where(eq(formDeliveries.id, d!.id));
     }
+    // 受信を受け取る拡張（forms.read を許可したもの）に知らせる
+    await queueSiteEvent(tx, {
+      orgId: site.orgId,
+      siteId: site.siteId,
+      type: 'form.submitted',
+      subjectId: submission!.id,
+    });
     return { submission: submission!, duplicate: false };
   });
 }

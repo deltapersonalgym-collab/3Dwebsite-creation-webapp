@@ -54,7 +54,16 @@ describe('runMigrations', () => {
     await client.end();
     const names = r.rows.map((x) => x.relname);
     expect(names).toEqual(
-      expect.arrayContaining(['site_publications', 'site_domains', 'preview_shares', 'ai_runs']),
+      expect.arrayContaining([
+        'site_publications',
+        'site_domains',
+        'preview_shares',
+        'ai_runs',
+        'extensions',
+        'extension_versions',
+        'extension_installations',
+        'extension_deliveries',
+      ]),
     );
     // jobs・audit_events はシステム（組織なし）の行も持つため、別の方針（0002）で扱う
     const unprotected = r.rows

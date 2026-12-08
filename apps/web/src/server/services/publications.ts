@@ -1,3 +1,4 @@
+import { queueSiteEvent } from '../extensions/events';
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -482,6 +483,12 @@ export async function restorePublication(
         sourceNumber: source.number,
         previousPublicationId: site.publishedPublicationId,
       },
+    });
+    await queueSiteEvent(tx, {
+      orgId: ctx.orgId,
+      siteId,
+      type: 'site.published',
+      subjectId: pub!.id,
     });
     return {
       publication: toView(pub!, pub!.id, new Map([[source.id, source.number]])),

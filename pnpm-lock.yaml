@@ -17,6 +17,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: 3.1186.0
         version: 3.1186.0
+      '@mirai/extension-sdk':
+        specifier: workspace:*
+        version: link:../../packages/extension-sdk
       '@mirai/site-schema':
         specifier: workspace:*
         version: link:../../packages/site-schema
@@ -87,6 +90,34 @@ importers:
       tsx:
         specifier: 4.23.15
         version: 4.23.15
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      typescript-eslint:
+        specifier: 8.75.0
+        version: 8.75.0(eslint@9.39.5)(typescript@5.9.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15))
+
+  packages/extension-sdk:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@eslint/js':
+        specifier: 9.39.5
+        version: 9.39.5
+      '@types/node':
+        specifier: 22.20.7
+        version: 22.20.7
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      eslint:
+        specifier: 9.39.5
+        version: 9.39.5
       typescript:
         specifier: 5.9.3
         version: 5.9.3

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { lookup as osLookup } from 'node:dns/promises';
 import { domainToASCII } from 'node:url';
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
@@ -240,6 +240,29 @@ function siteUrl(hostname: string) {
   const base = new URL(getConfig().APP_BASE_URL);
   if (base.protocol === 'https:') return `https://${hostname}/`;
   return `http://${hostname}${base.port ? `:${base.port}` : ''}/`;
+}
+
+/** 公開サイトのオリジン（HTTPS を確認した主ドメイン、なければサブドメイン。末尾の / なし） */
+export async function sitePublicOrigin(tx: Tx, siteId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ subdomain: sites.subdomain })
+    .from(sites)
+    .where(eq(sites.id, siteId));
+  if (!row) return null;
+  const [primary] = await tx
+    .select({ hostname: siteDomains.hostname })
+    .from(siteDomains)
+    .where(
+      and(
+        eq(siteDomains.siteId, siteId),
+        eq(siteDomains.status, 'active'),
+        eq(siteDomains.isPrimary, true),
+      ),
+    )
+    .orderBy(desc(siteDomains.updatedAt))
+    .limit(1);
+  const host = primary?.hostname ?? `${row.subdomain}.${getConfig().SITES_BASE_DOMAIN}`;
+  return siteUrl(host).replace(/\/$/, '');
 }
 
 /** 公開用サブドメインを変える（全組織で一意。旧サブドメインはすぐに使えなくなる） */

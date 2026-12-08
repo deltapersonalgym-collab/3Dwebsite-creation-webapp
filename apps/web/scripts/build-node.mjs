@@ -6,6 +6,7 @@ await build({
   entryPoints: {
     worker: 'src/worker/main.ts',
     migrate: 'src/server/db/migrate-cli.ts',
+    admin: 'src/server/admin-cli.ts',
   },
   bundle: true,
   platform: 'node',

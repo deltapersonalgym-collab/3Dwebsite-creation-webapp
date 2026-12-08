@@ -72,6 +72,9 @@ export type Job = typeof jobs.$inferSelect;
 // ---------------------------------------------------------------------------
 // アカウント（M02）
 // ---------------------------------------------------------------------------
+/** プラットフォームの運営者（拡張の審査・停止など、組織をまたぐ操作）。付与は運用の CLI だけで行う */
+export const platformRole = pgEnum('platform_role', ['operator']);
+
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** 小文字に正規化して保存する */
@@ -80,6 +83,7 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   disabledAt: timestamp('disabled_at', { withTimezone: true }),
+  platformRole: platformRole('platform_role'),
   ...timestamps,
 });
 export type User = typeof users.$inferSelect;
@@ -308,7 +312,14 @@ export const factCategory = pgEnum('fact_category', [
   'pricing',
   'other',
 ]);
-export const factSource = pgEnum('fact_source', ['user', 'document', 'website', 'ai_suggested']);
+export const factSource = pgEnum('fact_source', [
+  'user',
+  'document',
+  'website',
+  'ai_suggested',
+  /** 拡張が API で登録した（M07） */
+  'extension',
+]);
 export const factStatus = pgEnum('fact_status', ['unverified', 'verified', 'rejected']);
 
 export const businessFacts = pgTable(
@@ -1033,3 +1044,166 @@ export const siteSearchDaily = pgTable(
     index('site_search_daily_org_idx').on(t.orgId),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// 拡張（M07）。外部の開発者が登録し、運営者が審査した版だけをカタログに出す。
+// 組織（顧客）がサイトに導入し、許可した権限の範囲だけで API・イベント・公開ページのブロックを使う。
+// ---------------------------------------------------------------------------
+export const extensionStatus = pgEnum('extension_status', ['listed', 'delisted']);
+
+export const extensions = pgTable(
+  'extensions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** manifest の id（例 acme.business-calendar）。カタログ全体で一意 */
+    slug: text('slug').notNull().unique(),
+    /** 開発した組織。公式の拡張（プラットフォームが動かす）は null */
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** 公式の拡張の処理（ga4・hubspot_forms・slack_notify）。外部の拡張は null */
+    builtin: text('builtin'),
+    /** イベントの署名とアクセスの鍵の発行に使う秘密鍵（暗号化）。公式は null */
+    secretEnc: text('secret_enc'),
+    status: extensionStatus('status').notNull().default('listed'),
+    /** 運営者がカタログから外した理由 */
+    delistedReason: text('delisted_reason'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [index('extensions_org_idx').on(t.orgId)],
+);
+export type Extension = typeof extensions.$inferSelect;
+
+export const extensionVersionStatus = pgEnum('extension_version_status', [
+  /** 審査待ち */
+  'submitted',
+  'approved',
+  'rejected',
+  /** 運営者が停止した（導入済みのサイトでもブロック・イベント・API が止まる） */
+  'suspended',
+]);
+export type ExtensionVersionStatus = (typeof extensionVersionStatus.enumValues)[number];
+
+export const extensionVersions = pgTable(
+  'extension_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    extensionId: uuid('extension_id')
+      .notNull()
+      .references(() => extensions.id, { onDelete: 'cascade' }),
+    /** 開発した組織（RLS 用に extensions から写す）。公式は null */
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    version: text('version').notNull(),
+    manifest: jsonb('manifest').$type<Record<string, unknown>>().notNull(),
+    status: extensionVersionStatus('status').notNull().default('submitted'),
+    reviewNote: text('review_note'),
+    submittedBy: uuid('submitted_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    suspendedReason: text('suspended_reason'),
+    suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('extension_versions_uq').on(t.extensionId, t.version),
+    index('extension_versions_status_idx').on(t.status, t.createdAt),
+  ],
+);
+export type ExtensionVersion = typeof extensionVersions.$inferSelect;
+
+export const installationStatus = pgEnum('extension_installation_status', ['active', 'disabled']);
+
+export const extensionInstallations = pgTable(
+  'extension_installations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** 導入した組織（顧客） */
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    extensionId: uuid('extension_id')
+      .notNull()
+      .references(() => extensions.id, { onDelete: 'cascade' }),
+    versionId: uuid('version_id')
+      .notNull()
+      .references(() => extensionVersions.id),
+    /** 直前に使っていた版（「前の版に戻す」で使う） */
+    previousVersionId: uuid('previous_version_id').references(() => extensionVersions.id, {
+      onDelete: 'set null',
+    }),
+    status: installationStatus('status').notNull().default('active'),
+    /** 利用者が同意した権限（導入・更新のときの版の manifest の権限） */
+    permissions: text('permissions')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** 導入の設定（secret の項目を除く） */
+    settings: jsonb('settings')
+      .$type<Record<string, string | number | boolean>>()
+      .notNull()
+      .default({}),
+    /** secret の項目（暗号化した JSON） */
+    secretSettingsEnc: text('secret_settings_enc'),
+    installedBy: uuid('installed_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('extension_installations_site_uq').on(t.siteId, t.extensionId),
+    index('extension_installations_ext_idx').on(t.extensionId, t.versionId),
+  ],
+);
+export type ExtensionInstallation = typeof extensionInstallations.$inferSelect;
+
+export const extensionDeliveryStatus = pgEnum('extension_delivery_status', [
+  'pending',
+  'sent',
+  'retrying',
+  'failed',
+  /** 送る必要がなくなった（無効化・停止された版・権限の取り消し・対象の削除） */
+  'skipped',
+]);
+export type ExtensionDeliveryStatus = (typeof extensionDeliveryStatus.enumValues)[number];
+
+/** 拡張へのイベントの配送。本文は送るときに作る（個人情報を保存しない） */
+export const extensionDeliveries = pgTable(
+  'extension_deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    installationId: uuid('installation_id').references(() => extensionInstallations.id, {
+      onDelete: 'set null',
+    }),
+    extensionId: uuid('extension_id')
+      .notNull()
+      .references(() => extensions.id, { onDelete: 'cascade' }),
+    /** 送ろうとしたときの版 */
+    versionId: uuid('version_id').references(() => extensionVersions.id, { onDelete: 'set null' }),
+    /** イベントの id（Idempotency-Key と同じ。再送でも変わらない） */
+    eventId: uuid('event_id').notNull().defaultRandom(),
+    eventType: text('event_type').notNull(),
+    /** イベントの対象（公開版の ID・受信の ID など） */
+    subjectId: text('subject_id'),
+    /** installation.* の内容（送る時点の状態ではなく、起きたときの状態） */
+    data: jsonb('data').$type<Record<string, unknown>>(),
+    status: extensionDeliveryStatus('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: jsonb('last_error').$type<{ code: string; message: string; httpStatus?: number }>(),
+    jobId: uuid('job_id'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index('extension_deliveries_site_idx').on(t.siteId, t.createdAt),
+    index('extension_deliveries_ext_idx').on(t.extensionId, t.status, t.createdAt),
+  ],
+);
+export type ExtensionDelivery = typeof extensionDeliveries.$inferSelect;

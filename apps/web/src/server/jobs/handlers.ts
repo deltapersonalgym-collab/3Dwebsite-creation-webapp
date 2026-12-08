@@ -1,3 +1,4 @@
+import { extensionDeliverHandler } from '../extensions/deliver';
 import { formDeliverHandler } from '../forms/deliver';
 import { emailSendHandler } from '../mail';
 import { aiRunHandler } from '../services/ai';
@@ -23,5 +24,6 @@ export function allHandlers(): JobHandler[] {
     certHandler,
     formDeliverHandler,
     searchSyncHandler,
+    extensionDeliverHandler,
   ];
 }
