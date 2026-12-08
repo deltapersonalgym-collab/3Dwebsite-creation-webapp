@@ -11,7 +11,24 @@ import { isPlainObject } from './paths';
  * 旧版の実データ（fixtures）を残し、移行後の検証と再公開を試験する。
  */
 type Migration = (doc: Record<string, unknown>) => Record<string, unknown>;
-export const migrations: Record<number, Migration> = {};
+export const migrations: Record<number, Migration> = {
+  /** v1 → v2: scene.model（素材参照）を { asset } で包み、端末別の配置 display を既定値で補う */
+  1: (doc) => ({
+    ...doc,
+    pages: (Array.isArray(doc.pages) ? doc.pages : []).map((page: unknown) => {
+      if (!isPlainObject(page) || !isPlainObject(page.scene)) return page;
+      const { model, ...scene } = page.scene;
+      return {
+        ...page,
+        scene: {
+          ...scene,
+          ...(model !== undefined ? { model: { asset: model } } : {}),
+          display: { desktop: 'banner', mobile: 'banner' },
+        },
+      };
+    }),
+  }),
+};
 
 export class MigrationError extends Error {
   constructor(

@@ -1,0 +1,14 @@
+.draft-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+  padding: 6px 16px;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 13px;
+  font-family: system-ui, sans-serif;
+}
+.draft-bar a {
+  color: #bfdbfe;
+}

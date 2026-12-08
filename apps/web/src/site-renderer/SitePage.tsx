@@ -1,5 +1,7 @@
-import type { Cta, Section } from '@mirai/site-schema';
+import type { Cta, Scene, Section } from '@mirai/site-schema';
 import type { CSSProperties, ReactNode } from 'react';
+import { actionHref } from './links';
+import { SceneBlock } from './scene/SceneBlock';
 import type { RenderContext } from './types';
 
 const FONT_STACKS = {
@@ -30,19 +32,7 @@ export function themeStyle(ctx: RenderContext): CSSProperties {
 }
 
 function ctaHref(cta: Cta, ctx: RenderContext): string {
-  const a = cta.action;
-  switch (a.type) {
-    case 'page':
-      return ctx.pageHref(a.pageId);
-    case 'url':
-      return a.href;
-    case 'section':
-      return `#${a.sectionId}`;
-    case 'tel':
-      return `tel:${a.number.replace(/[^0-9+]/g, '')}`;
-    case 'email':
-      return `mailto:${a.address}`;
-  }
+  return actionHref(cta.action, ctx);
 }
 
 function CtaLink({
@@ -334,14 +324,35 @@ function layoutAttrs(section: Section): { className: string; style?: CSSProperti
 
 export interface SitePageProps {
   ctx: RenderContext;
-  /** 3D演出の差し込み口（M03）。未指定なら代替画像を表示する */
-  scene?: ReactNode;
+}
+
+/** 3D演出の枠へ渡す値（クライアント部品へ渡せるよう、関数ではなく解決済みの値にする） */
+function sceneProps(scene: Scene, ctx: RenderContext) {
+  const t = ctx.doc.theme.colors;
+  const hotspotHrefs: Record<string, string> = {};
+  for (const h of scene.hotspots ?? [])
+    if (h.target) hotspotHrefs[h.id] = actionHref(h.target, ctx);
+  return {
+    scene,
+    modelUrl: scene.model ? ctx.assetUrl(scene.model.asset) : null,
+    posterUrl: scene.fallbackImage ? ctx.assetUrl(scene.fallbackImage) : null,
+    illustrative: !scene.model || (ctx.isIllustrative?.(scene.model.asset) ?? false),
+    hotspotHrefs,
+    colors: { primary: t.primary, surface: t.surface, text: t.text },
+    preview: ctx.mode === 'preview',
+  };
 }
 
 /** サイトの1ページを描画する。重要な文・リンク・フォームはすべて HTML として出力する。 */
-export function SitePage({ ctx, scene }: SitePageProps) {
+export function SitePage({ ctx }: SitePageProps) {
   const { doc, page } = ctx;
-  const fallback = page.scene?.fallbackImage ? ctx.assetUrl(page.scene.fallbackImage) : null;
+  const scene = page.scene;
+  // split：PCでは最初のセクションの横に3D、スマホでは最初のセクションの下に3D
+  const split =
+    !!scene &&
+    scene.display.desktop === 'split' &&
+    scene.preset !== 'scroll_explainer' &&
+    page.sections.length > 0;
   return (
     <div className="site-root" style={themeStyle(ctx)} data-page-id={page.id}>
       <a className="site-skip" href="#site-main">
@@ -377,30 +388,25 @@ export function SitePage({ ctx, scene }: SitePageProps) {
         )}
       </header>
       <main id="site-main" className="site-main">
-        {page.scene && (
-          <div className="site-scene" data-scene-preset={page.scene.preset}>
-            {scene ?? (
-              <figure className="site-scene__fallback">
-                {fallback ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={fallback} alt={page.scene.alt} />
-                ) : (
-                  <div className="site-scene__placeholder" role="img" aria-label={page.scene.alt} />
-                )}
-              </figure>
-            )}
-          </div>
-        )}
+        {scene && !split && <SceneBlock {...sceneProps(scene, ctx)} />}
         <div className="site-sections">
-          {page.sections.map((section) => {
+          {page.sections.map((section, i) => {
             const attrs = layoutAttrs(section);
-            return (
+            const body = (
               <section key={section.id} id={section.id} {...attrs}>
                 <div className="site-container">
                   <SectionBody section={section} ctx={ctx} />
                 </div>
               </section>
             );
+            if (split && i === 0 && scene)
+              return (
+                <div key="split" className="site-split" style={attrs.style}>
+                  {body}
+                  <SceneBlock {...sceneProps(scene, ctx)} />
+                </div>
+              );
+            return body;
           })}
         </div>
       </main>

@@ -252,22 +252,55 @@
   font-weight: 700;
   min-height: 32px;
 }
+/* ---- 3D演出 ---- */
 .site-scene {
+  position: relative;
+  width: 100%;
+  background: var(--site-surface);
+}
+.site-scene__viewport {
   position: relative;
   aspect-ratio: 16 / 9;
   max-height: 70vh;
   width: 100%;
-  background: var(--site-surface);
   overflow: hidden;
 }
-.site-scene__fallback {
-  margin: 0;
-  height: 100%;
+.site-scene__stage {
+  position: absolute;
+  inset: 0;
+  touch-action: pan-y;
+  cursor: grab;
+  outline-offset: -3px;
 }
-.site-scene__fallback img {
+.site-scene[data-scene-state='fallback'] .site-scene__stage,
+.site-scene[data-scene-state='idle'] .site-scene__stage {
+  cursor: default;
+}
+.site-scene__stage:focus-visible {
+  outline: 3px solid var(--site-primary);
+}
+.site-scene__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+.site-scene__poster {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+}
+.site-scene[data-scene-state='ready'] .site-scene__poster {
+  visibility: hidden;
+}
+.site-scene__poster img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+.site-scene[data-scene-state='fallback'] .site-scene__canvas {
+  display: none;
 }
 .site-scene__placeholder {
   width: 100%;
@@ -277,6 +310,121 @@
     color-mix(in srgb, var(--site-primary) 25%, transparent),
     transparent 60%
   );
+}
+.site-scene__badge {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--site-bg) 85%, transparent);
+  color: var(--site-text);
+  font-size: 0.75em;
+  pointer-events: none;
+}
+.site-scene__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.site-scene__button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--site-radius);
+  border: 1px solid color-mix(in srgb, var(--site-text) 25%, transparent);
+  background: var(--site-bg);
+  color: var(--site-text);
+  font: inherit;
+  font-size: 0.875em;
+  cursor: pointer;
+}
+.site-scene__button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.site-scene__step {
+  font-size: 0.875em;
+  color: var(--site-muted);
+}
+.site-scene__hotspots {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.site-scene__hotspots[data-overlay='on'] {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  pointer-events: none;
+}
+.site-scene__hotspots[data-overlay='on'] li {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+.site-scene__hotspot {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--site-bg);
+  color: var(--site-text);
+  border: 2px solid var(--site-primary);
+  font-size: 0.8125em;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  white-space: nowrap;
+}
+.site-scene__steps {
+  margin: 0;
+  padding: 0 24px;
+  list-style: none;
+}
+/* スクロール解説：PCは左に固定した3D、右に段階の説明 */
+.site-scene--scroll_explainer {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+}
+.site-scene--scroll_explainer .site-scene__viewport {
+  position: sticky;
+  top: 0;
+  aspect-ratio: auto;
+  height: 70vh;
+  max-height: none;
+  grid-row: 1 / span 3;
+}
+.site-scene--scroll_explainer .site-scene__steps li {
+  min-height: 50vh;
+  display: flex;
+  align-items: center;
+  font-size: 1.25em;
+  font-weight: 700;
+  color: var(--site-muted);
+}
+.site-scene--scroll_explainer .site-scene__steps li[aria-current='step'] {
+  color: var(--site-text);
+}
+/* 商品回転を最初のセクションの横に置く */
+.site-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  background: var(--site-surface);
+}
+.site-split > .site-section {
+  padding-right: 0;
+}
+.site-split .site-scene__viewport {
+  aspect-ratio: 1 / 1;
+  max-height: 80vh;
 }
 .site-footer {
   padding: 32px 0;
@@ -314,8 +462,25 @@
   .site-actions .site-btn {
     flex: 1 1 100%;
   }
-  .site-scene {
+  .site-scene__viewport,
+  .site-split .site-scene__viewport {
     aspect-ratio: 4 / 3;
+  }
+  .site-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* スクロール解説：スマホは上部に3Dを固定し、説明はその下を流れる */
+  .site-scene--scroll_explainer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .site-scene--scroll_explainer .site-scene__viewport {
+    grid-row: auto;
+    height: 42vh;
+    z-index: 1;
+  }
+  .site-scene--scroll_explainer .site-scene__steps li {
+    min-height: 40vh;
+    font-size: 1.1em;
   }
   .site-specs th {
     width: 40%;
@@ -328,4 +493,16 @@
     transition: none !important;
     animation: none !important;
   }
+}
+
+.site-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }

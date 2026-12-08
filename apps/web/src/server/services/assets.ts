@@ -11,12 +11,14 @@ import {
   sites,
   type Asset,
   type AssetVersion,
+  type AssetVersionDetails,
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
+import { inspectGlb } from './glb';
 import { detectMedia, safeFilename } from './media';
 
 export const RIGHTS_LABELS: Record<(typeof assetRights.enumValues)[number], string> = {
@@ -56,7 +58,9 @@ function inspect(file: UploadFile) {
     throw badRequest(
       '対応していない、または安全でないファイル形式です（画像・GLB・MP4・PDF・WOFF2 に対応）',
     );
-  return { media, sha256: createHash('sha256').update(file.bytes).digest('hex') };
+  const details: AssetVersionDetails | null =
+    media.kind === 'model' ? { model: inspectGlb(file.bytes) } : null;
+  return { media, details, sha256: createHash('sha256').update(file.bytes).digest('hex') };
 }
 
 async function loadAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
@@ -73,7 +77,7 @@ async function loadAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asse
 export async function uploadAsset(ctx: OrgContext, file: UploadFile, metaRaw: unknown) {
   requirePermission(ctx, 'asset.upload');
   const meta = AssetMetaInput.parse(metaRaw);
-  const { media, sha256 } = inspect(file);
+  const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
     if (meta.siteId) {
       const [s] = await tx
@@ -111,6 +115,7 @@ export async function uploadAsset(ctx: OrgContext, file: UploadFile, metaRaw: un
         originalFilename: file.filename.slice(0, 255),
         width: media.width ?? null,
         height: media.height ?? null,
+        details,
         createdBy: ctx.userId,
       })
       .returning();
@@ -129,7 +134,7 @@ export async function uploadAsset(ctx: OrgContext, file: UploadFile, metaRaw: un
 /** 差し替え：新しい版を追加し、最新版を進める。版を固定していない参照は新しい版を使う。 */
 export async function replaceAsset(ctx: OrgContext, assetId: string, file: UploadFile) {
   requirePermission(ctx, 'asset.upload');
-  const { media, sha256 } = inspect(file);
+  const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
     const [locked] = await tx.select().from(assets).where(eq(assets.id, asset.id)).for('update');
@@ -151,6 +156,7 @@ export async function replaceAsset(ctx: OrgContext, assetId: string, file: Uploa
         originalFilename: file.filename.slice(0, 255),
         width: media.width ?? null,
         height: media.height ?? null,
+        details,
         createdBy: ctx.userId,
       })
       .returning();

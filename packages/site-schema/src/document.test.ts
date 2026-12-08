@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyOps,
+  createScene,
   createStarterDocument,
   createSection,
   SECTION_TYPES,
@@ -52,4 +54,18 @@ describe('SiteDocument', () => {
     };
     expect(validateDocument(js).ok).toBe(false);
   });
+});
+
+describe('3系統の演出の既定値', () => {
+  it.each(['product_turntable', 'scroll_explainer', 'spatial_exhibit'] as const)(
+    '%s をページに設定しても検証に合格する',
+    (preset) => {
+      const doc = lightingMakerFixture();
+      const { document } = applyOps(doc, [
+        { op: 'set_scene', pageId: 'pg_home000001', scene: createScene(preset, 'リングライト') },
+      ]);
+      expect(validateDocument(document).ok).toBe(true);
+      expect(document.pages[0]!.scene!.preset).toBe(preset);
+    },
+  );
 });

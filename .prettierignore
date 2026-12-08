@@ -8,3 +8,4 @@ test-results
 *.md
 .data
 .github
+apps/web/public/vendor

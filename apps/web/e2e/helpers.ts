@@ -1,0 +1,140 @@
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import pg from 'pg';
+
+export const PASSWORD = 'correct-horse-battery-9';
+
+export function uniqueEmail(tag: string) {
+  return `e2e-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+}
+
+/** API から登録する（セッション Cookie は request に保存される） */
+export async function apiSignUp(request: APIRequestContext, orgName: string) {
+  const res = await request.post('/api/v1/auth/signup', {
+    data: { displayName: '試験 太郎', orgName, email: uniqueEmail('api'), password: PASSWORD },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  return (await res.json()) as { org: { id: string; slug: string } };
+}
+
+/** サイトの下書きを API で編集する（基準版を追跡する） */
+export class SiteApi {
+  head = '';
+  constructor(
+    private request: APIRequestContext,
+    readonly orgId: string,
+    readonly siteId: string,
+  ) {}
+
+  static async create(request: APIRequestContext, orgId: string, name: string) {
+    const res = await request.post(`/api/v1/orgs/${orgId}/sites`, { data: { name } });
+    expect(res.status()).toBe(200);
+    const { site } = await res.json();
+    const api = new SiteApi(request, orgId, site.id);
+    await api.draft();
+    return api;
+  }
+
+  async draft() {
+    const res = await this.request.get(`/api/v1/orgs/${this.orgId}/sites/${this.siteId}`);
+    const body = await res.json();
+    this.head = body.revision.id;
+    return body as {
+      document: { pages: { id: string; slug: string; sections: { id: string }[] }[] } & Record<
+        string,
+        unknown
+      >;
+      revision: { id: string; number: number };
+      migratedFrom: number | null;
+    };
+  }
+
+  async edit(ops: unknown[]) {
+    const res = await this.request.post(`/api/v1/orgs/${this.orgId}/sites/${this.siteId}/edits`, {
+      data: { baseRevisionId: this.head, ops },
+    });
+    const body = await res.json();
+    expect(res.status(), JSON.stringify(body)).toBe(200);
+    this.head = body.revision.id;
+    return body;
+  }
+}
+
+/** 素材を登録する（multipart は Origin が必要：CSRF 対策） */
+export async function uploadAsset(
+  request: APIRequestContext,
+  baseURL: string,
+  orgId: string,
+  file: { name: string; mimeType: string; buffer: Buffer },
+  rights = 'owned',
+) {
+  const res = await request.post(`/api/v1/orgs/${orgId}/assets`, {
+    headers: { origin: baseURL },
+    multipart: { file, rights },
+  });
+  const body = await res.json();
+  expect(res.status(), JSON.stringify(body)).toBe(200);
+  return body.asset as { id: string; currentVersion: number };
+}
+
+export async function replaceAsset(
+  request: APIRequestContext,
+  baseURL: string,
+  orgId: string,
+  assetId: string,
+  file: { name: string; mimeType: string; buffer: Buffer },
+) {
+  const res = await request.post(`/api/v1/orgs/${orgId}/assets/${assetId}/versions`, {
+    headers: { origin: baseURL },
+    multipart: { file },
+  });
+  const body = await res.json();
+  expect(res.status(), JSON.stringify(body)).toBe(200);
+  return body;
+}
+
+/** 横方向のはみ出しがないこと */
+export async function expectNoHorizontalOverflow(page: Page) {
+  const [scrollWidth, innerWidth] = await page.evaluate(() => [
+    document.documentElement.scrollWidth,
+    window.innerWidth,
+  ]);
+  expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
+}
+
+/** 要素が表示領域の横幅に収まり、ほかの要素に覆われずにクリックできること */
+export async function expectUsable(page: Page, locator: ReturnType<Page['locator']>) {
+  await locator.scrollIntoViewIfNeeded();
+  await expect(locator).toBeVisible();
+  const box = (await locator.boundingBox())!;
+  const vw = page.viewportSize()!.width;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vw + 0.5);
+  // 中心点の最前面の要素が自分（または子孫）であること＝重なって隠れていない
+  const onTop = await locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && (hit === el || el.contains(hit));
+  });
+  expect(onTop).toBe(true);
+}
+
+/** E2E の DB を直接書き換える（旧スキーマのデータを用意するためだけに使う） */
+export async function withE2eDb<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const c = new pg.Client({
+    connectionString:
+      process.env.E2E_DATABASE_URL ?? 'postgres://mirai:mirai@localhost:5432/mirai_e2e',
+  });
+  await c.connect();
+  try {
+    await c.query('begin');
+    await c.query(`select set_config('app.bypass_rls', 'on', true)`);
+    const r = await fn(c);
+    await c.query('commit');
+    return r;
+  } catch (e) {
+    await c.query('rollback');
+    throw e;
+  } finally {
+    await c.end();
+  }
+}

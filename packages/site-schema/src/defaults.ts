@@ -4,6 +4,8 @@ import {
   type Section,
   type SiteDocument,
   type Theme,
+  type Scene,
+  type ScenePreset,
 } from './document';
 import { newId } from './ids';
 
@@ -127,4 +129,129 @@ export function createStarterDocument(input: {
     navigation: { items: [{ id: newId('nav'), label: 'トップ', pageId: home.id }] },
     pages: [home],
   };
+}
+
+/**
+ * 3系統の演出の既定値。各系統の構図・カメラ・照明・動き・モバイル時の扱いを定める。
+ * 数値は正規化したモデル（外接球の半径1）に対する値。
+ */
+export function createScene(preset: ScenePreset, subject: string): Scene {
+  const alt = `${subject}の3D表示`;
+  switch (preset) {
+    case 'product_turntable':
+      return {
+        id: newId('scene'),
+        preset,
+        alt,
+        display: { desktop: 'split', mobile: 'banner' },
+        camera: { fov: 35, distance: 4, height: 0.6 },
+        lighting: { preset: 'studio', intensity: 1.1 },
+        motion: { autoRotate: true, rotateSpeed: 6, scrollLinked: false },
+        background: { color: '#f4f4f5' },
+        mobile: { quality: 'medium', distance: 4.2 },
+      };
+    case 'scroll_explainer':
+      return {
+        id: newId('scene'),
+        preset,
+        alt,
+        display: { desktop: 'banner', mobile: 'banner' },
+        camera: { fov: 40, distance: 3.4, height: 0.6 },
+        lighting: { preset: 'cool', intensity: 1 },
+        motion: { autoRotate: false, rotateSpeed: 0, scrollLinked: true },
+        background: { color: '#eef2f7' },
+        steps: [
+          {
+            id: newId('item'),
+            caption: '全体',
+            camera: { azimuth: 30, elevation: 15, distance: 3.4 },
+          },
+          {
+            id: newId('item'),
+            caption: '側面',
+            camera: { azimuth: 110, elevation: 5, distance: 2.6 },
+          },
+          {
+            id: newId('item'),
+            caption: '上から',
+            camera: { azimuth: 200, elevation: 55, distance: 3 },
+          },
+        ],
+        mobile: { quality: 'medium' },
+      };
+    case 'spatial_exhibit':
+      return {
+        id: newId('scene'),
+        preset,
+        alt,
+        display: { desktop: 'banner', mobile: 'banner' },
+        camera: { fov: 50, distance: 5.5, height: 1.4 },
+        lighting: { preset: 'warm', intensity: 1 },
+        motion: { autoRotate: true, rotateSpeed: 1.5, scrollLinked: false },
+        background: { color: '#ede7df' },
+        hotspots: [
+          { id: newId('item'), label: '展示の見どころ', position: [0.6, 1.1, 0.4] },
+          { id: newId('item'), label: 'お問い合わせ', position: [-0.8, 0.6, 0.2] },
+        ],
+        mobile: { quality: 'low', distance: 6.5 },
+      };
+  }
+}
+
+export const SCENE_PRESET_LABELS: Record<ScenePreset, string> = {
+  product_turntable: '商品回転',
+  scroll_explainer: 'スクロール解説',
+  spatial_exhibit: '空間展示',
+};
+
+/**
+ * 演出ごとの素材容量の目安。超えても保存はできるが、管理画面で警告する。
+ * スマホは回線と描画性能を考えて三角形数を小さくする（画質「低」はさらに半分）。
+ */
+export const SCENE_ASSET_BUDGET: Record<
+  ScenePreset,
+  { maxBytes: number; maxTriangles: number; mobileMaxTriangles: number }
+> = {
+  product_turntable: {
+    maxBytes: 8 * 1024 * 1024,
+    maxTriangles: 300_000,
+    mobileMaxTriangles: 150_000,
+  },
+  scroll_explainer: {
+    maxBytes: 10 * 1024 * 1024,
+    maxTriangles: 400_000,
+    mobileMaxTriangles: 150_000,
+  },
+  spatial_exhibit: {
+    maxBytes: 15 * 1024 * 1024,
+    maxTriangles: 600_000,
+    mobileMaxTriangles: 250_000,
+  },
+};
+
+/** 選んだ 3D モデルが演出の目安を超えていれば、利用者向けの警告文を返す */
+export function sceneBudgetWarnings(
+  scene: Pick<Scene, 'preset' | 'mobile'>,
+  model: { size: number; triangles?: number },
+): string[] {
+  const b = SCENE_ASSET_BUDGET[scene.preset];
+  const out: string[] = [];
+  const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)}MB`;
+  if (model.size > b.maxBytes)
+    out.push(
+      `ファイル容量 ${mb(model.size)} が目安（${mb(b.maxBytes)}）を超えています。表示までの時間が長くなります`,
+    );
+  if (model.triangles !== undefined) {
+    const mobileMax =
+      scene.mobile?.quality === 'low' ? b.mobileMaxTriangles / 2 : b.mobileMaxTriangles;
+    if (model.triangles > b.maxTriangles)
+      out.push(
+        `三角形 ${model.triangles.toLocaleString('ja-JP')} がPCの目安（${b.maxTriangles.toLocaleString('ja-JP')}）を超えています`,
+      );
+    else if (model.triangles > mobileMax)
+      out.push(
+        `三角形 ${model.triangles.toLocaleString('ja-JP')} がスマホの目安（${mobileMax.toLocaleString('ja-JP')}）を超えています。スマホでは代替画像の表示も検討してください`,
+      );
+  }
+  return out;
 }

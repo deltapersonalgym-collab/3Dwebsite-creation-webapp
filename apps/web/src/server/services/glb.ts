@@ -1,0 +1,94 @@
+import { badRequest } from '../errors';
+
+/** GLB の検査結果。素材の詳細として保存し、管理画面で容量・アニメーションの目安を示す。 */
+export interface GlbInfo {
+  meshes: number;
+  triangles: number;
+  animations: string[];
+  extensionsUsed: string[];
+}
+
+/** 描画側（three.js の GLTFLoader と同梱デコーダー）が扱える必須拡張 */
+const SUPPORTED_REQUIRED = new Set([
+  'KHR_draco_mesh_compression',
+  'EXT_meshopt_compression',
+  'KHR_mesh_quantization',
+  'KHR_texture_basisu',
+  'KHR_texture_transform',
+  'KHR_materials_unlit',
+  'KHR_materials_emissive_strength',
+  'KHR_materials_transmission',
+  'KHR_materials_ior',
+  'KHR_materials_specular',
+  'KHR_materials_clearcoat',
+  'KHR_materials_sheen',
+  'KHR_materials_volume',
+  'EXT_texture_webp',
+]);
+
+const JSON_CHUNK = 0x4e4f534a;
+const BIN_CHUNK = 0x004e4942;
+
+interface Gltf {
+  asset?: { version?: string };
+  buffers?: { uri?: string; byteLength?: number }[];
+  images?: { uri?: string }[];
+  meshes?: {
+    primitives?: { indices?: number; attributes?: { POSITION?: number }; mode?: number }[];
+  }[];
+  accessors?: { count?: number }[];
+  animations?: { name?: string }[];
+  extensionsUsed?: string[];
+  extensionsRequired?: string[];
+}
+
+/**
+ * GLB（glTF 2.0 バイナリ）を検査する。外部ファイル参照（別URLのテクスチャ等）は配信時に解決できず、
+ * 意図しない外部への読み込みにもなるため拒否する。対応していない必須拡張も拒否する。
+ */
+export function inspectGlb(buf: Buffer): GlbInfo {
+  const fail = (why: string) => badRequest(`GLBファイルを読み込めません：${why}`);
+  if (buf.length < 20 || buf.readUInt32LE(0) !== 0x46546c67) throw fail('GLB形式ではありません');
+  if (buf.readUInt32LE(4) !== 2) throw fail('glTF 2.0 のみ対応しています');
+  if (buf.readUInt32LE(8) !== buf.length) throw fail('ファイルが途中で切れています');
+  const jsonLength = buf.readUInt32LE(12);
+  if (buf.readUInt32LE(16) !== JSON_CHUNK || 20 + jsonLength > buf.length)
+    throw fail('構造が壊れています');
+  let gltf: Gltf;
+  try {
+    gltf = JSON.parse(buf.subarray(20, 20 + jsonLength).toString('utf8')) as Gltf;
+  } catch {
+    throw fail('構造が壊れています');
+  }
+  if (!gltf.asset?.version?.startsWith('2.')) throw fail('glTF 2.0 のみ対応しています');
+
+  const binStart = 20 + jsonLength;
+  const hasBin = binStart + 8 <= buf.length && buf.readUInt32LE(binStart + 4) === BIN_CHUNK;
+  for (const [i, b] of (gltf.buffers ?? []).entries()) {
+    if (b.uri !== undefined && !b.uri.startsWith('data:'))
+      throw fail('外部ファイルを参照しています（すべてを1つのGLBに含めてください）');
+    if (b.uri === undefined && (i !== 0 || !hasBin)) throw fail('構造が壊れています');
+  }
+  for (const img of gltf.images ?? []) {
+    if (img.uri !== undefined && !img.uri.startsWith('data:'))
+      throw fail('外部の画像を参照しています（テクスチャをGLBに含めてください）');
+  }
+  const unsupported = (gltf.extensionsRequired ?? []).filter((e) => !SUPPORTED_REQUIRED.has(e));
+  if (unsupported.length) throw fail(`対応していない拡張機能です（${unsupported.join(', ')}）`);
+
+  let triangles = 0;
+  for (const mesh of gltf.meshes ?? []) {
+    for (const prim of mesh.primitives ?? []) {
+      if ((prim.mode ?? 4) !== 4) continue;
+      const idx = prim.indices ?? prim.attributes?.POSITION;
+      const count = idx !== undefined ? (gltf.accessors?.[idx]?.count ?? 0) : 0;
+      triangles += Math.floor(count / 3);
+    }
+  }
+  return {
+    meshes: gltf.meshes?.length ?? 0,
+    triangles,
+    animations: (gltf.animations ?? []).map((a, i) => a.name || `アニメーション${i + 1}`),
+    extensionsUsed: gltf.extensionsUsed ?? [],
+  };
+}

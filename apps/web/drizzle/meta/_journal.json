@@ -22,6 +22,13 @@
       "when": 1796684692734,
       "tag": "0002_tenant_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796687227866,
+      "tag": "0003_asset_version_details",
+      "breakpoints": true
     }
   ]
 }

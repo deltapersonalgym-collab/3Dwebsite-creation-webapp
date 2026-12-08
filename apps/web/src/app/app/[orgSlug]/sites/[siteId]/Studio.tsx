@@ -17,7 +17,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { SitePage } from '@/site-renderer/SitePage';
 import type { RenderContext } from '@/site-renderer/types';
+import { SceneEditor } from './SceneEditor';
 import { SectionEditor } from './SectionEditor';
+import { ThemeEditor } from './ThemeEditor';
 import {
   SOURCE_LABELS,
   type DraftPayload,
@@ -90,7 +92,7 @@ export function Studio(props: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; changes: Change[] } | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
-  const [tab, setTab] = useState<'pages' | 'history'>('pages');
+  const [tab, setTab] = useState<'pages' | 'design' | 'history'>('pages');
   const [revisions, setRevisions] = useState<RevisionMeta[]>([]);
   const [detail, setDetail] = useState<{ id: string; changes: Change[] } | null>(null);
   const [editorKey, setEditorKey] = useState(0);
@@ -293,6 +295,14 @@ export function Studio(props: {
             スマホ
           </button>
         </div>
+        <a
+          className="adm-btn adm-btn--small"
+          href={`/preview/${props.orgSlug}/${props.siteId}${page.slug ? `/${page.slug}` : ''}`}
+          target="_blank"
+          rel="noopener"
+        >
+          全画面プレビュー
+        </a>
         <Link
           className="adm-btn adm-btn--small"
           href={`/app/${props.orgSlug}/sites/${props.siteId}/facts`}
@@ -304,7 +314,7 @@ export function Studio(props: {
         </Link>
       </div>
 
-      <aside className="studio__pane" aria-label="ページと履歴">
+      <aside className="studio__pane" aria-label="ページ・デザイン・履歴">
         <div role="tablist" className="adm-row" style={{ marginBottom: 12 }}>
           <button
             role="tab"
@@ -313,6 +323,14 @@ export function Studio(props: {
             onClick={() => setTab('pages')}
           >
             ページ
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'design'}
+            className="adm-btn adm-btn--small"
+            onClick={() => setTab('design')}
+          >
+            デザイン
           </button>
           <button
             role="tab"
@@ -415,6 +433,19 @@ export function Studio(props: {
               </form>
             )}
           </div>
+        ) : tab === 'design' ? (
+          readOnly ? (
+            <p className="adm-muted">閲覧のみの権限ではデザインを変更できません。</p>
+          ) : (
+            <ThemeEditor
+              key={`theme:${editorKey}`}
+              orgId={props.orgId}
+              orgSlug={props.orgSlug}
+              doc={doc}
+              commit={commit}
+              disabled={busy}
+            />
+          )
         ) : (
           <ol className="adm-list studio__history" aria-label="版の履歴" reversed>
             {revisions.map((r) => (
@@ -527,6 +558,17 @@ export function Studio(props: {
         <h2 className="adm-h2" style={{ margin: 0 }}>
           {page.title}
         </h2>
+        {!readOnly && (
+          <SceneEditor
+            key={`scene:${page.id}:${editorKey}`}
+            orgId={props.orgId}
+            orgSlug={props.orgSlug}
+            page={page}
+            pages={doc.pages}
+            commit={commit}
+            disabled={busy}
+          />
+        )}
         <ol className="adm-list" aria-label="セクション一覧">
           {page.sections.map((s, i) => {
             const mobileTop = s.layout?.mobile?.order !== undefined && s.layout.mobile.order < 0;
@@ -627,6 +669,8 @@ export function Studio(props: {
                   <div style={{ marginTop: 12 }}>
                     <SectionEditor
                       key={`${s.id}:${editorKey}`}
+                      orgId={props.orgId}
+                      orgSlug={props.orgSlug}
                       doc={doc}
                       page={page}
                       section={s}

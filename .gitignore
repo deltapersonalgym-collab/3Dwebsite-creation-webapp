@@ -12,3 +12,4 @@ test-results/
 *.tsbuildinfo
 .DS_Store
 next-env.d.ts
+apps/web/public/vendor/

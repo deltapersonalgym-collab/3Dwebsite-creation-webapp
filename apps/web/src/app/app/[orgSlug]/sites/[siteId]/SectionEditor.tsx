@@ -3,12 +3,14 @@
 import {
   newId,
   sectionLabel,
+  type AssetRef,
   type Cta,
   type Page,
   type Section,
   type SiteDocument,
 } from '@mirai/site-schema';
 import { useState } from 'react';
+import { AssetPicker } from './AssetPicker';
 import type { Commit } from './studio-types';
 
 type FieldDef = { key: string; label: string; multiline?: boolean; kind?: 'text' | 'checkbox' };
@@ -234,12 +236,16 @@ function propChanges(before: Record<string, unknown>, after: Record<string, unkn
 }
 
 export function SectionEditor({
+  orgId,
+  orgSlug,
   doc,
   page,
   section,
   commit,
   disabled,
 }: {
+  orgId: string;
+  orgSlug: string;
   doc: SiteDocument;
   page: Page;
   section: Section;
@@ -283,6 +289,16 @@ export function SectionEditor({
           )}
         </label>
       ))}
+      {section.type === 'hero' && (
+        <AssetPicker
+          orgId={orgId}
+          orgSlug={orgSlug}
+          kind="image"
+          label="画像（3D演出がないページで表示）"
+          value={props.media as AssetRef | undefined}
+          onChange={(ref) => set('media', ref)}
+        />
+      )}
       {CTA_KEYS[section.type]?.map((c) => (
         <CtaEditor
           key={c.key}

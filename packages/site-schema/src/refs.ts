@@ -19,7 +19,7 @@ export function collectAssetRefs(doc: SiteDocument): AssetUse[] {
   push(doc.theme.logo, { location: 'ロゴ' });
   for (const page of doc.pages) {
     const at = { pageId: page.id, pageTitle: page.title };
-    push(page.scene?.model, { ...at, location: '3Dモデル' });
+    push(page.scene?.model?.asset, { ...at, location: '3Dモデル' });
     push(page.scene?.fallbackImage, { ...at, location: '3Dの代替画像' });
     for (const s of page.sections) {
       const sec = { ...at, sectionId: s.id };

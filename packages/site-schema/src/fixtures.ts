@@ -3,7 +3,7 @@ import type { SiteDocument } from './document';
 /** 試験用の固定文書（架空の照明メーカー）。IDは固定。 */
 export function lightingMakerFixture(): SiteDocument {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     meta: { name: 'ヒカリ照明（架空）', locale: 'ja-JP', timezone: 'Asia/Tokyo', currency: 'JPY' },
     theme: {
       colors: {
@@ -74,6 +74,7 @@ export function lightingMakerFixture(): SiteDocument {
           lighting: { preset: 'studio', intensity: 1.2 },
           motion: { autoRotate: true, rotateSpeed: 6, scrollLinked: false },
           background: { color: '#f5f5f4' },
+          display: { desktop: 'split', mobile: 'banner' },
         },
         sections: [
           { id: 'sec_phero00001', type: 'hero', props: { heading: 'リングライト R1' } },

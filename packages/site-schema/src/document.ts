@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { ID_PATTERN } from './ids';
 
 /** 現在のスキーマ版。変更時は migrate.ts に旧版からの移行を追加する。 */
-export const CURRENT_SCHEMA_VERSION = 1 as const;
+/** 設計データの版。v2: 3Dモデルにアニメーション設定、シーンに端末別の配置（display）を追加 */
+export const CURRENT_SCHEMA_VERSION = 2 as const;
 
 export const ElementId = z.string().regex(ID_PATTERN, '要素IDの形式が不正です');
 export const Color = z.string().regex(/^#[0-9a-fA-F]{6}$/, '色は #RRGGBB 形式で指定します');
@@ -205,11 +206,35 @@ const Vec3 = z.tuple([
 export const ScenePreset = z.enum(['product_turntable', 'scroll_explainer', 'spatial_exhibit']);
 export type ScenePreset = z.infer<typeof ScenePreset>;
 
+/** 3Dモデル（GLB）。アニメーション付きの場合は再生するクリップを選べる。 */
+export const SceneModel = z.object({
+  asset: AssetRef,
+  animation: z
+    .object({
+      /** 再生するクリップ名。未指定なら最初のクリップ */
+      clip: z.string().min(1).max(100).optional(),
+      autoplay: z.boolean(),
+    })
+    .optional(),
+});
+export type SceneModel = z.infer<typeof SceneModel>;
+
+/**
+ * 端末別の配置。desktop: banner＝セクションの上に全幅、split＝最初のセクション（メインビジュアル）の横。
+ * mobile: banner＝セクションの上に3D、poster＝3Dを読み込まず静止画だけ（軽量表示）。
+ */
+export const SceneDisplay = z.object({
+  desktop: z.enum(['banner', 'split']),
+  mobile: z.enum(['banner', 'poster']),
+});
+export type SceneDisplay = z.infer<typeof SceneDisplay>;
+
 /** 3D演出。生成コードは持たず、許可されたシーン部品（preset）とパラメーターだけを持つ。 */
 export const Scene = z.object({
   id: ElementId,
   preset: ScenePreset,
-  model: AssetRef.optional(),
+  model: SceneModel.optional(),
+  display: SceneDisplay,
   /** WebGL 非対応・動きを減らす設定・読込失敗時に表示する静止画 */
   fallbackImage: AssetRef.optional(),
   alt: ShortText,

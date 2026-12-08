@@ -318,6 +318,10 @@ export const assets = pgTable(
 );
 export type Asset = typeof assets.$inferSelect;
 
+export interface AssetVersionDetails {
+  model?: { meshes: number; triangles: number; animations: string[]; extensionsUsed: string[] };
+}
+
 export const assetVersions = pgTable(
   'asset_versions',
   {
@@ -336,6 +340,8 @@ export const assetVersions = pgTable(
     originalFilename: text('original_filename').notNull(),
     width: integer('width'),
     height: integer('height'),
+    /** 形式別の詳細（GLB: メッシュ数・三角形数・アニメーション名・拡張機能） */
+    details: jsonb('details').$type<AssetVersionDetails>(),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
