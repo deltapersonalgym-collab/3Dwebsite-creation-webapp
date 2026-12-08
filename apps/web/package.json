@@ -7,7 +7,7 @@
     "dev": "node scripts/copy-three-decoders.mjs && next dev",
     "build": "node scripts/copy-three-decoders.mjs && next build && node scripts/prepare-standalone.mjs && pnpm worker:build && pnpm site-runtime:build",
     "start": "node .next/standalone/apps/web/server.js",
-    "worker:dev": "tsx watch src/worker/main.ts",
+    "worker:dev": "node scripts/build-site-runtime.mjs && tsx watch src/worker/main.ts",
     "worker:build": "node scripts/build-node.mjs",
     "worker:start": "node dist/worker.mjs",
     "typecheck": "tsc --noEmit",
