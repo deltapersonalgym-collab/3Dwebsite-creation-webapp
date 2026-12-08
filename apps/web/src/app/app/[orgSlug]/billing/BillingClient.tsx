@@ -127,6 +127,15 @@ function UsageRow({
   max: number;
   unit: string;
 }) {
+  if (max === 0 && used === 0) {
+    // プランの対象外（例：無料プランの独自ドメイン）。上限に達したようには見せない
+    return (
+      <tr>
+        <th scope="row">{label}</th>
+        <td className="adm-muted">このプランでは使えません</td>
+      </tr>
+    );
+  }
   const over = used >= max;
   return (
     <tr>
@@ -145,6 +154,10 @@ function UsageRow({
           min={0}
           max={Math.max(max, 1)}
           value={Math.min(used, Math.max(max, 1))}
+          // 8割を超えたら注意（黄）、上限に達したら赤。文字の色（billing__over）とそろえる
+          optimum={0}
+          low={Math.max(max, 1) * 0.8}
+          high={Math.max(max, 1) * 0.999}
           aria-label={`${label}の利用`}
         />
       </td>
@@ -371,7 +384,10 @@ export function BillingClient({
         </div>
         {o.managed && (
           <p style={{ margin: 0 }}>
-            プラン：<strong data-testid="billing-plan">{a.planName}</strong>
+            プラン：
+            <strong data-testid="billing-plan">
+              {a.state === 'ended' ? 'なし（契約終了）' : a.planName}
+            </strong>
             {manual && <span className="adm-badge"> 個別の契約</span>}
           </p>
         )}
@@ -480,7 +496,7 @@ export function BillingClient({
                   </div>
                   <p className="billing__price">
                     {!paidPlan
-                      ? '無料'
+                      ? '￥0／月'
                       : p.price
                         ? priceText(p.price)
                         : '料金を取得できませんでした（時間をおいて再読み込みしてください）'}
