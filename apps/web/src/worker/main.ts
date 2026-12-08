@@ -7,14 +7,18 @@ const { getDb, closeDb } = await import('../server/db/client');
 const { JobWorker } = await import('../server/jobs/worker');
 const { allHandlers } = await import('../server/jobs/handlers');
 const { log } = await import('../server/log');
+const { alertOnJobFailure } = await import('../server/ops/alerts');
 
 const config = getConfig();
+const db = getDb();
 const worker = new JobWorker({
-  db: getDb(),
+  db,
   handlers: allHandlers(),
   concurrency: config.WORKER_CONCURRENCY,
   pollIntervalMs: config.WORKER_POLL_INTERVAL_MS,
   leaseMs: config.WORKER_LEASE_MS,
+  // 再試行の上限まで失敗したジョブのうち、運営者が動く必要のあるものを知らせる（M10。docs/OPERATIONS.md 15章）
+  onJobFailed: (job, failure) => alertOnJobFailure(db, job, failure),
 });
 
 let stopping = false;

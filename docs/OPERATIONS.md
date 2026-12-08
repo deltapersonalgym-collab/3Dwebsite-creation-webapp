@@ -504,3 +504,47 @@ select id, status, total_bytes, jsonb_array_length(parts) as parts, error, expir
 select site_id, revision_number, status, requested_by_name, decided_by_name, decided_at, publication_id from site_reviews where org_id = '<組織ID>' order by created_at desc limit 20;
 rollback;
 ```
+
+## 15. 監視・通知（M10）
+
+技術判断は T-76。監視の受け先（配備先のログの監視・外部の死活監視）と、運営者の連絡先の決定は製品責任者（D-01・D-12）。
+
+### 稼働確認（外部の死活監視から1分ごとに見る）
+
+| 対象 | URL | 正常 | 異常のとき |
+|---|---|---|---|
+| Web（管理画面・API・公開サイトの配信） | `GET /api/health` | 200 `status: ok`。`checks` の database・migrations・storage・tenantIsolation がすべて ok | 503 `status: degraded`。詳細（接続先など）は返さないので、ログの `health` を見る |
+| ワーカー（ジョブ） | `GET :<WORKER_HEALTH_PORT>/health` | 200 `status: ok`・`running: true` | 503（停止処理中）か応答なし。ジョブが積まれたまま進まない |
+| 公開サイト | `GET https://<サブドメイン>.<SITES_BASE_DOMAIN>/_m/health` | 200（どのサイト・公開版に届いたか） | DB の障害中も最後に引いた公開版を配信する（8章）。ここが落ちたら Web 自体の障害 |
+
+### 運営者への知らせ（`ops.alert`）
+
+ワーカーは、再試行の上限まで失敗したジョブのうち、運営者が動く必要のあるものを2つの経路で知らせる（`apps/web/src/server/ops/alerts.ts`）。
+
+1. **ログ**：毎回 `{"level":"error","msg":"ops.alert","kind":…}` を出す。配備先のログの監視で、`msg = ops.alert` を運営者の連絡先（チャット・電話）へ通知する設定にする。メールが止まっていても届く経路はこちら。
+2. **メール**：運営者（`operator grant` で付けた利用者。12章）全員に「［運営・障害］…」を送る。同じ種類（とキー）は1時間に1件にまとめる。運営者が1人もいなければ `ops.alert_no_operator` をログに出す。
+
+| 種類（メールの kind は `ops.<種類>`） | 条件 | 最初に見るところ |
+|---|---|---|
+| `ai.unavailable` | `ai.run` が推論サーバーの停止・時間切れ・混雑（`ai_unavailable`・`ai_timeout`・`ai_rate_limited`）で最後まで失敗 | 7章。推論サーバーの稼働・鍵・上限。長引くなら `AI_ENABLED=false`（手動の編集・公開・公開サイト・問い合わせは影響を受けない） |
+| `publish.failed` | `site.publish` がサービス側の理由（作成の失敗・時間切れ・実行ファイルなし）で最後まで失敗 | 8章。ストレージ・公開版の実行ファイル。配信中の公開版はそのまま |
+| `cert.api` | `domain.certificate` が配備先の証明書の API の失敗で最後まで失敗 | 8章。配備先の状態と `FLY_API_TOKEN` の権限 |
+| `mail.failed` | `email.send` が最後まで失敗（知らせのメール自体の失敗はログ `ops.alert_mail_failed` だけ） | SMTP の事業者の状態と `SMTP_URL`。下の SQL で失敗したメールを確かめる |
+| `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
+
+知らせないもの（顧客の画面で状態と再送を示しているもの、利用者の操作の結果）：フォームの CRM への送信（9章）、拡張への配送（12章）、DNS の設定待ち、AI の出力の検証・上限、公開前の確認の不合格、利用者による中止。
+
+### 調査
+
+```sql
+-- 直近の知らせ（種類・まとめた件数）
+select payload->>'kind' as kind, payload->>'key' as key, payload->>'at' as at, status from jobs
+ where type = 'ops.alert' order by created_at desc limit 20;
+-- 直近24時間に最後まで失敗したジョブ（種別・エラー）
+select type, last_error->>'code' as code, count(*) from jobs
+ where status = 'failed' and finished_at > now() - interval '24 hours' group by 1, 2 order by 3 desc;
+-- 進まないジョブ（ワーカーの停止の疑い）
+select type, count(*), min(run_at) from jobs where status = 'queued' and run_at < now() - interval '10 minutes' group by 1;
+-- 送れなかったメール
+select kind, to_address, error, created_at from email_outbox where status = 'failed' order by created_at desc limit 20;
+```

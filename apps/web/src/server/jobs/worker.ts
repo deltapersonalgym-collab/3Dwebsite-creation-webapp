@@ -42,6 +42,8 @@ export interface WorkerOptions {
   leaseMs?: number;
   /** 試験用：指定した組織のジョブだけを処理する（本番では指定しない） */
   orgIds?: string[];
+  /** 再試行の上限に達して失敗したときに呼ぶ（運営者への知らせ。失敗してもジョブの記録には影響しない） */
+  onJobFailed?: (job: Job, failure: JobFailure) => Promise<unknown>;
 }
 
 function toFailure(err: unknown, signal: AbortSignal): JobFailure {
@@ -63,6 +65,7 @@ export class JobWorker {
   private readonly pollIntervalMs: number;
   private readonly leaseMs: number;
   private readonly orgIds: string[] | undefined;
+  private readonly onJobFailed: WorkerOptions['onJobFailed'];
   private running = false;
   private readonly inFlight = new Set<Promise<void>>();
   private wakeUp: (() => void) | null = null;
@@ -75,6 +78,7 @@ export class JobWorker {
     this.pollIntervalMs = opts.pollIntervalMs ?? 1000;
     this.leaseMs = opts.leaseMs ?? 30_000;
     this.orgIds = opts.orgIds;
+    this.onJobFailed = opts.onJobFailed;
   }
 
   /** 稼働状況（ワーカーの稼働確認に使う） */
@@ -198,6 +202,11 @@ export class JobWorker {
         return 'lost' as const;
       });
       log.warn('job failed', { ...fields, outcome, code: failure.code, message: failure.message });
+      if (outcome === 'failed' && this.onJobFailed) {
+        await this.onJobFailed(job, failure).catch((e) =>
+          log.error('job failure hook failed', { ...fields, err: String(e) }),
+        );
+      }
     } finally {
       clearTimeout(timeout);
       clearInterval(heartbeat);

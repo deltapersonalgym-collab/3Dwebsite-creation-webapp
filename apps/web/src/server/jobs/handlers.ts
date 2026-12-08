@@ -1,6 +1,7 @@
 import { extensionDeliverHandler } from '../extensions/deliver';
 import { formDeliverHandler } from '../forms/deliver';
 import { emailSendHandler } from '../mail';
+import { opsAlertHandler } from '../ops/alerts';
 import { aiRunHandler } from '../services/ai';
 import {
   billingEventHandler,
@@ -39,5 +40,6 @@ export function allHandlers(): JobHandler[] {
     orgExportHandler,
     orgExportExpireHandler,
     orgDeleteHandler,
+    opsAlertHandler,
   ];
 }
