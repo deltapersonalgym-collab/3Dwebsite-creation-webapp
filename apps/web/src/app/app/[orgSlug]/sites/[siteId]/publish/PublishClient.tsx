@@ -67,9 +67,16 @@ interface ReviewSummary {
   /** 承認待ちの依頼を、今の利用者が承認できるか（D-14） */
   eligibility: {
     canApprove: boolean;
-    reason: 'no_permission' | 'requester' | 'contributor' | null;
+    reason: 'no_permission' | 'requester' | 'contributor' | 'unknown_provenance' | null;
     contributors: string[];
     unknownProvenance: number;
+    /** 記録者が分からない、候補に残る変更（直し方の案内） */
+    unknownChanges: {
+      kind: 'revision' | 'asset';
+      ref: string;
+      name: string;
+      version?: number;
+    }[];
   } | null;
   /** 過去の公開版へ戻す承認（D-14） */
   restore: {
@@ -295,7 +302,6 @@ export function PublishClient({
   const [review, setReview] = useState<ReviewSummary | null>(null);
   const [reviewNote, setReviewNote] = useState('');
   const [restoreNote, setRestoreNote] = useState('');
-  const [ackUnknown, setAckUnknown] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -620,6 +626,32 @@ export function PublishClient({
               })}
             </p>
           )}
+          {current?.status === 'pending' && eligibility && eligibility.unknownProvenance > 0 && (
+            <div
+              className="adm-alert adm-alert--warn"
+              role="status"
+              data-testid="review-unknown-provenance"
+            >
+              <p style={{ margin: 0 }}>
+                {t('publish.review.unknownProvenance', {
+                  count: num(eligibility.unknownProvenance),
+                })}
+              </p>
+              <ul style={{ margin: '4px 0' }}>
+                {eligibility.unknownChanges.map((u) => (
+                  <li key={`${u.kind}:${u.ref}:${u.version ?? ''}`}>
+                    {u.kind === 'asset'
+                      ? t('publish.review.unknownAsset', {
+                          name: u.name,
+                          version: num(u.version ?? 1),
+                        })
+                      : t('publish.review.unknownRevision', { number: u.ref, summary: u.name })}
+                  </li>
+                ))}
+              </ul>
+              <p style={{ margin: 0 }}>{t('publish.review.unknownRecovery')}</p>
+            </div>
+          )}
           {current?.status === 'pending' && eligibility?.reason === 'contributor' && (
             <p className="adm-alert adm-alert--warn" role="status" data-testid="review-ineligible">
               {t('publish.review.ineligible')}
@@ -673,23 +705,6 @@ export function PublishClient({
           {current?.status === 'pending' && canApprove && current.requestedBy !== meId && (
             <div className="adm-stack">
               <p className="adm-muted">{t('publish.review.diffHint')}</p>
-              {eligibility?.canApprove && eligibility.unknownProvenance > 0 && (
-                <div className="adm-alert adm-alert--warn" data-testid="review-unknown-provenance">
-                  <p style={{ margin: 0 }}>
-                    {t('publish.review.unknownProvenance', {
-                      count: num(eligibility.unknownProvenance),
-                    })}
-                  </p>
-                  <label className="adm-row">
-                    <input
-                      type="checkbox"
-                      checked={ackUnknown}
-                      onChange={(e) => setAckUnknown(e.target.checked)}
-                    />
-                    <span>{t('publish.review.ackUnknown')}</span>
-                  </label>
-                </div>
-              )}
               <label className="adm-field">
                 <span>{t('publish.review.decisionLabel')}</span>
                 <textarea
@@ -703,25 +718,14 @@ export function PublishClient({
               <div className="adm-row">
                 <button
                   className="adm-btn adm-btn--primary"
-                  disabled={
-                    busy ||
-                    eligibility?.canApprove === false ||
-                    (!!eligibility?.unknownProvenance && !ackUnknown)
-                  }
+                  disabled={busy || eligibility?.canApprove === false}
                   onClick={() =>
                     act(
                       async () => {
                         try {
                           await apiFetch(`${base}/reviews/${current.id}/decision`, {
-                            body: {
-                              decision: 'approve',
-                              note: reviewNote || undefined,
-                              ...(eligibility?.unknownProvenance
-                                ? { acknowledgeUnknownProvenance: ackUnknown }
-                                : {}),
-                            },
+                            body: { decision: 'approve', note: reviewNote || undefined },
                           });
-                          setAckUnknown(false);
                           setReviewNote('');
                         } finally {
                           await Promise.all([loadReview(), loadCheck()]);

@@ -13,7 +13,16 @@ import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
 import { SimulatedProvider } from '../ai/simulated';
 import type { MemberRole } from '../db/schema';
-import { auditEvents, sitePublications, siteReviews, siteRevisions, sites } from '../db/schema';
+import {
+  aiRuns,
+  assets,
+  assetVersions,
+  auditEvents,
+  sitePublications,
+  siteReviews,
+  siteRevisions,
+  sites,
+} from '../db/schema';
 import { withOrg, withSystem } from '../db/tenant';
 import { JobWorker } from '../jobs/worker';
 import { signUp } from './accounts';
@@ -283,36 +292,188 @@ describe('自分の変更の承認の禁止（D-14・R10）', () => {
     ).toBe('approved');
   });
 
-  it('記録者が分からない変更は、明示の確認なしに承認できない（確認は承認と監査履歴に残る）', async () => {
+  /** 版の作成者の記録を消す（退会で消えた場合と同じ） */
+  const dropAuthor = (revisionId: string) =>
+    withSystem(db, (tx) =>
+      tx.update(siteRevisions).set({ authorUserId: null }).where(eq(siteRevisions.id, revisionId)),
+    );
+
+  it('記録者が分からない変更が候補に残る間は、承認者の確認でも承認できず公開も止まる（再監査の指摘 2）', async () => {
     const site = await seededSite('記録者の分からない変更');
     await publishApproved(site.id);
     const changed = await heading(adminA, site.id, '退会した人が変えた見出し');
-    // 作成者の記録の欠け（退会で消えた場合と同じ）
+    await dropAuthor(changed.revision.id);
+    await rename(editorB, site.id, '編集 B の名前');
+    const candidate = (await head(site.id)).id;
+    const { review } = await requestReview(editorB, site.id, { revisionId: candidate });
+    // 画面の状態：誰も承認できない理由と、記録者が分からない変更（直し方の案内に使う）
+    const forC = (await getReviewSummary(approverC, site.id)).eligibility!;
+    expect(forC).toMatchObject({
+      canApprove: false,
+      reason: 'unknown_provenance',
+      unknownProvenance: 1,
+    });
+    expect(forC.unknownChanges).toEqual([
+      expect.objectContaining({ kind: 'revision', ref: String(changed.revision.number) }),
+    ]);
+    // 承認者の確認（以前の acknowledgeUnknownProvenance）を送っても認めない。理由と直し方を返す
+    for (const body of [
+      { decision: 'approve' },
+      { decision: 'approve', acknowledgeUnknownProvenance: true },
+    ]) {
+      const err = await decideReview(approverC, site.id, review.id, body).catch((e: unknown) => e);
+      expect(err).toMatchObject({ status: 409, code: 'approval_provenance_unknown' });
+      expect((err as Error).message).toContain(`版 ${changed.revision.number}`);
+      expect((err as Error).message).toContain('編集し直すか公開中の内容に戻す');
+    }
+    expect((await getReviewSummary(approverC, site.id)).current).toMatchObject({
+      id: review.id,
+      status: 'pending',
+    });
+    await expect(
+      requestPublish(publisherP, site.id, { requestId: rid(), revisionId: candidate }),
+    ).rejects.toMatchObject({ code: 'approval_required' });
+    // 差し戻しはできる
+    const rejected = await decideReview(approverC, site.id, review.id, {
+      decision: 'reject',
+      note: '記録者の分からない変更を直してください',
+    });
+    expect(rejected.status).toBe('rejected');
+  });
+
+  it('特定できる人が該当の項目を編集し直すと解消し、別の承認者が承認して公開できる。元に戻しても解消する', async () => {
+    const site = await seededSite('記録者の分からない変更の解消');
+    await publishApproved(site.id);
+    const changed = await heading(adminA, site.id, '退会した人が変えた見出し');
+    await dropAuthor(changed.revision.id);
+    // 1) 編集者 B が見出しを編集し直す（最後の書き手が B になる）
+    await heading(editorB, site.id, '編集 B が確かめた見出し');
+    const candidate = (await head(site.id)).id;
+    const { review } = await requestReview(editorB, site.id, { revisionId: candidate });
+    expect((await getReviewSummary(approverC, site.id)).eligibility).toMatchObject({
+      canApprove: true,
+      unknownProvenance: 0,
+    });
+    await decideReview(approverC, site.id, review.id, { decision: 'approve' });
+    const { publication } = await requestPublish(publisherP, site.id, {
+      requestId: rid(),
+      revisionId: candidate,
+    });
+    await runJobs('site.publish');
+    expect(await liveId(site.id)).toBe(publication.id);
+
+    // 2) 記録者の分からない変更を、公開中の内容に戻しても解消する
+    const live = (await getDraft(owner.ctx, site.id)).document.pages[0]!.sections[0]!.props as {
+      heading: string;
+    };
+    const again = await heading(adminA, site.id, '退会した人がまた変えた見出し');
+    await dropAuthor(again.revision.id);
+    await rename(editorB, site.id, '名前だけ変える');
+    await heading(editorB, site.id, live.heading);
+    const r2 = await requestReview(editorB, site.id, { revisionId: (await head(site.id)).id });
+    expect((await getReviewSummary(approverC, site.id)).eligibility).toMatchObject({
+      canApprove: true,
+      unknownProvenance: 0,
+    });
+    expect(
+      (await decideReview(approverC, site.id, r2.review.id, { decision: 'approve' })).status,
+    ).toBe('approved');
+  });
+
+  it('版の作成者の記録がなくても、AI の実行・素材の版・監査履歴の信頼できる記録で人を特定する', async () => {
+    const site = await seededSite('信頼できる来歴');
+    const up = await uploadAsset(
+      editorB,
+      { bytes: PNG_1x1, filename: 'logo.png' },
+      { rights: 'owned', source: '自社撮影' },
+    );
+    await edit(editorB, site.id, [
+      { op: 'update_theme', changes: { logo: { assetId: up.asset.id } } },
+    ]);
+    await publishApproved(site.id);
+    // A が AI に部分修正を依頼（版の作成者の記録を消しても、AI の実行と監査履歴に A が残る）
+    const r1 = await requestAiRun(adminA, site.id, {
+      kind: 'edit',
+      instruction: '製品だけ半分の速さで回して',
+      requestId: rid(),
+      baseRevisionId: (await head(site.id)).id,
+    });
+    await runJobs('ai.run');
+    const done = await getAiRun(adminA, site.id, r1.run.id);
+    expect(done.status).toBe('succeeded');
+    await dropAuthor(done.resultRevisionId!);
+    await withSystem(db, (tx) =>
+      tx.update(aiRuns).set({ createdBy: null }).where(eq(aiRuns.id, r1.run.id)),
+    );
+    // D がロゴの画像を差し替え（素材の版の作成者の記録を消しても、監査履歴 asset.replace に D が残る）
+    await replaceAsset(adminD, up.asset.id, { bytes: PNG_2, filename: 'logo-v2.png' });
     await withSystem(db, (tx) =>
       tx
-        .update(siteRevisions)
-        .set({ authorUserId: null })
-        .where(eq(siteRevisions.id, changed.revision.id)),
+        .update(assetVersions)
+        .set({ createdBy: null })
+        .where(and(eq(assetVersions.assetId, up.asset.id), eq(assetVersions.version, 2))),
     );
-    await rename(editorB, site.id, '編集 B の名前');
     const { review } = await requestReview(editorB, site.id, {
       revisionId: (await head(site.id)).id,
     });
-    expect((await getReviewSummary(approverC, site.id)).eligibility).toMatchObject({
-      canApprove: true,
-      unknownProvenance: 1,
+    const forC = (await getReviewSummary(approverC, site.id)).eligibility!;
+    expect(forC).toMatchObject({ canApprove: true, unknownProvenance: 0 });
+    expect(forC.contributors).toEqual(expect.arrayContaining(['管理 A', '管理 D']));
+    for (const ctx of [adminA, adminD])
+      await expect(
+        decideReview(ctx, site.id, review.id, { decision: 'approve' }),
+      ).rejects.toMatchObject({ code: 'self_approval_forbidden' });
+    expect(
+      (await decideReview(approverC, site.id, review.id, { decision: 'approve' })).status,
+    ).toBe('approved');
+  });
+
+  it('素材の使う版の記録者がどこにも残っていなければ止め、特定できる人が差し替え直すと解消する', async () => {
+    const site = await seededSite('素材の記録者');
+    const up = await uploadAsset(
+      editorB,
+      { bytes: PNG_1x1, filename: 'logo.png' },
+      { rights: 'owned', source: '自社撮影' },
+    );
+    await edit(editorB, site.id, [
+      { op: 'update_theme', changes: { logo: { assetId: up.asset.id } } },
+    ]);
+    await publishApproved(site.id);
+    // 記録者のない素材の版（作成者の記録も監査履歴もない以前のデータと同じ形）を足す
+    await withSystem(db, async (tx) => {
+      const [v1] = await tx
+        .select()
+        .from(assetVersions)
+        .where(and(eq(assetVersions.assetId, up.asset.id), eq(assetVersions.version, 1)));
+      await tx
+        .insert(assetVersions)
+        .values({ ...v1!, id: undefined, version: 2, createdBy: null, createdAt: new Date() });
+      await tx.update(assets).set({ currentVersion: 2 }).where(eq(assets.id, up.asset.id));
     });
+    const { review } = await requestReview(editorB, site.id, {
+      revisionId: (await head(site.id)).id,
+    });
+    const forC = (await getReviewSummary(approverC, site.id)).eligibility!;
+    expect(forC).toMatchObject({ canApprove: false, reason: 'unknown_provenance' });
+    expect(forC.unknownChanges).toEqual([
+      expect.objectContaining({ kind: 'asset', ref: up.asset.id, version: 2 }),
+    ]);
     await expect(
       decideReview(approverC, site.id, review.id, { decision: 'approve' }),
-    ).rejects.toMatchObject({ status: 409, code: 'approval_provenance_unknown' });
-    const ok = await decideReview(approverC, site.id, review.id, {
-      decision: 'approve',
-      acknowledgeUnknownProvenance: true,
+    ).rejects.toMatchObject({ code: 'approval_provenance_unknown' });
+    // D が差し替え直す（使う版が D の版 3 になる）→ 解消。D は承認できず、C が承認する
+    await replaceAsset(adminD, up.asset.id, { bytes: PNG_2, filename: 'logo-v3.png' });
+    const r2 = await requestReview(editorB, site.id, { revisionId: (await head(site.id)).id });
+    expect((await getReviewSummary(approverC, site.id)).eligibility).toMatchObject({
+      canApprove: true,
+      unknownProvenance: 0,
     });
-    expect(ok).toMatchObject({ status: 'approved', acknowledgedUnknownProvenance: true });
-    expect((await auditOf(site.id, 'site.review.approve')).at(-1)!.data).toMatchObject({
-      unknownProvenance: 1,
-    });
+    await expect(
+      decideReview(adminD, site.id, r2.review.id, { decision: 'approve' }),
+    ).rejects.toMatchObject({ code: 'self_approval_forbidden' });
+    expect(
+      (await decideReview(approverC, site.id, r2.review.id, { decision: 'approve' })).status,
+    ).toBe('approved');
   });
 });
 

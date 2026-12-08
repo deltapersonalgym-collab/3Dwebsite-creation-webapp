@@ -76,8 +76,11 @@ export const publish = defineMessages({
         'この版の公開の差分（公開中の版との違い）に、あなたの変更（編集・AIの提案の適用・素材の差し替え）が含まれるため承認できません。差分に関わっていない承認者に依頼してください。',
       contributors: '公開中の版との差分に関わった人（承認できません）：{names}',
       unknownProvenance:
-        'この差分には、記録者が分からない変更が{count}件あります（退会した人の変更など）。承認する前に、自分の変更が含まれていないことを確かめてください。',
-      ackUnknown: '記録者の分からない変更に、自分の変更が含まれていないことを確かめました',
+        'この版には、誰が変えたか記録から確かめられない変更が{count}件残っています（退会した人の変更など）。変更した人と承認する人が別であることを確かめられないため、誰も承認できません。',
+      unknownRevision: '版 {number}「{summary}」',
+      unknownAsset: '素材「{name}」の版 {version}',
+      unknownRecovery:
+        '直し方：編集の権限を持つ人が、該当の項目を編集し直すか公開中の内容に戻してください（素材は差し替え直してください）。記録が残ると、承認を依頼し直せます。編集し直した人はこの版を承認できません。',
       outdated:
         '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました（{count}件）。この承認では公開できません。差し替えた素材を確認してもらうため、もう一度承認を依頼してください。',
       outdatedLive:
@@ -433,8 +436,11 @@ export const publish = defineMessages({
       contributors:
         'People involved in the changes since the live version (cannot approve): {names}',
       unknownProvenance:
-        'These changes include {count} change(s) whose author is not recorded (for example, by someone who has left). Before approving, make sure none of them are yours.',
-      ackUnknown: 'I checked that the changes with no recorded author do not include my own work',
+        'This version still contains {count} change(s) whose author cannot be confirmed from the records (for example, by someone who has left). Because no one can confirm that the approver is independent of the author, nobody can approve it.',
+      unknownRevision: 'version {number} “{summary}”',
+      unknownAsset: 'asset “{name}”, version {version}',
+      unknownRecovery:
+        'To fix this, someone with edit rights should edit the affected items again or set them back to the live content (replace the asset again for assets). Once the change is recorded, request approval again. The person who re-edited cannot approve this version.',
       outdated:
         '{count} asset(s) used by this version (images or 3D models) were replaced after approval, so this approval cannot be used to publish. Request approval again so the replaced assets are reviewed.',
       outdatedLive:
@@ -799,8 +805,11 @@ export const publish = defineMessages({
         '이 버전의 공개 차이(공개 중인 버전과의 차이)에 내 변경(편집·AI 제안 적용·소재 교체)이 포함되어 있어 승인할 수 없습니다. 이 변경에 관여하지 않은 승인자에게 요청하세요.',
       contributors: '공개 중인 버전과의 차이에 관여한 사람(승인 불가): {names}',
       unknownProvenance:
-        '이 차이에는 기록자를 알 수 없는 변경이 {count}건 있습니다(탈퇴한 사람의 변경 등). 승인하기 전에 내 변경이 포함되지 않았는지 확인하세요.',
-      ackUnknown: '기록자를 알 수 없는 변경에 내 변경이 포함되지 않았음을 확인했습니다',
+        '이 버전에는 누가 변경했는지 기록으로 확인할 수 없는 변경이 {count}건 남아 있습니다(탈퇴한 사람의 변경 등). 변경한 사람과 승인하는 사람이 다른지 확인할 수 없어 누구도 승인할 수 없습니다.',
+      unknownRevision: '버전 {number} “{summary}”',
+      unknownAsset: '소재 “{name}”의 버전 {version}',
+      unknownRecovery:
+        '해결 방법: 편집 권한이 있는 사람이 해당 항목을 다시 편집하거나 공개 중인 내용으로 되돌리세요(소재는 다시 교체하세요). 기록이 남으면 다시 승인을 요청할 수 있습니다. 다시 편집한 사람은 이 버전을 승인할 수 없습니다.',
       outdated:
         '승인 후 이 버전에서 사용하는 소재(이미지·3D 모델)가 교체되었습니다({count}건). 이 승인으로는 공개할 수 없습니다. 교체한 소재를 확인받도록 다시 승인을 요청하세요.',
       outdatedLive:

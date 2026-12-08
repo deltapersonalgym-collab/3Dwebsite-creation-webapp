@@ -1556,10 +1556,6 @@ export const siteReviews = pgTable(
      * （公開に使い終えた承認は、その公開の根拠として残す）
      */
     baselineRecorded: boolean('baseline_recorded').notNull().default(false),
-    /** 記録者が分からない変更が差分にあることを、承認者が確かめて承認した（D-14） */
-    acknowledgedUnknownProvenance: boolean('acknowledged_unknown_provenance')
-      .notNull()
-      .default(false),
     ...timestamps,
   },
   (t) => [

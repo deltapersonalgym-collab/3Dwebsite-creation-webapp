@@ -33,7 +33,12 @@ import { AppError, badRequest, conflict, forbidden, notFound } from '../errors';
 import { queueEmail } from '../mail';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
-import { candidateContributors, contributorNames } from './review-eligibility';
+import {
+  candidateContributors,
+  contributorNames,
+  isContributor,
+  type UnknownChange,
+} from './review-eligibility';
 
 const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -45,7 +50,6 @@ export interface ReviewView {
   targetPublicationNumber: number | null;
   livePublicationId: string | null;
   livePublicationNumber: number | null;
-  acknowledgedUnknownProvenance: boolean;
   revisionId: string;
   revisionNumber: number;
   status: SiteReview['status'];
@@ -67,7 +71,6 @@ const toView = (r: SiteReview): ReviewView => ({
   targetPublicationNumber: r.targetPublicationNumber,
   livePublicationId: r.livePublicationId,
   livePublicationNumber: r.livePublicationNumber,
-  acknowledgedUnknownProvenance: r.acknowledgedUnknownProvenance,
   revisionId: r.revisionId,
   revisionNumber: r.revisionNumber,
   status: r.status,
@@ -102,8 +105,6 @@ const DecideInput = z
   .object({
     decision: z.enum(['approve', 'reject']),
     note: z.string().trim().max(1000).default(''),
-    /** 差分に記録者が分からない変更があることを確かめた（D-14。ない時は不要） */
-    acknowledgeUnknownProvenance: z.boolean().optional(),
   })
   .refine((v) => v.decision === 'approve' || v.note.length > 0, {
     message: '差し戻す理由を入力してください',
@@ -119,6 +120,28 @@ async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
     .for('update');
   if (!site || site.archivedAt) throw notFound('サイト');
   return site;
+}
+
+async function userEmail(tx: Tx, userId: string) {
+  const [u] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId));
+  return u?.email ?? null;
+}
+
+/**
+ * 記録者が分からない変更が候補に残るときの 409（approval_provenance_unknown）。承認者の確認では解消しない。
+ * 直し方：特定できる人が該当の項目を編集し直す・公開中の内容に戻す・素材を差し替え直してから、承認を依頼し直す
+ */
+export function provenanceUnknownError(unknown: UnknownChange[]) {
+  const list = unknown
+    .slice(0, 5)
+    .map((u) => u.label)
+    .join('、');
+  return new AppError(
+    409,
+    'approval_provenance_unknown',
+    `この版には、誰が変えたか記録から確かめられない変更が残っています（${list}${unknown.length > 5 ? ` ほか ${unknown.length - 5} 件` : ''}）。変更した人と承認する人が別であることを確かめられないため、承認できません。編集の権限を持つ人が、該当の項目を編集し直すか公開中の内容に戻す（素材は差し替え直す）と、記録が残り承認を依頼し直せます`,
+    { unknown: unknown.slice(0, 20) },
+  );
 }
 
 async function userName(tx: Tx, userId: string) {
@@ -371,12 +394,17 @@ async function publishUrl(tx: Tx, orgId: string, siteId: string) {
 export interface ReviewEligibility {
   /** 今の利用者がこの依頼を承認できるか */
   canApprove: boolean;
-  /** 承認できない理由（no_permission：承認の権限がない、requester：依頼した人、contributor：差分に関わった人） */
-  reason: 'no_permission' | 'requester' | 'contributor' | null;
+  /**
+   * 承認できない理由（no_permission：承認の権限がない、requester：依頼した人、contributor：差分に関わった人、
+   * unknown_provenance：記録者が分からない変更が候補に残る。誰も承認できない）
+   */
+  reason: 'no_permission' | 'requester' | 'contributor' | 'unknown_provenance' | null;
   /** 差分に関わった人（承認できない人）の表示名 */
   contributors: string[];
-  /** 記録者が分からない、差分に関わる変更の数（承認には明示の確認が要る） */
+  /** 記録者が分からない、候補に残る変更の数 */
   unknownProvenance: number;
+  /** 記録者が分からない変更（直し方の案内に使う） */
+  unknownChanges: UnknownChange[];
   /** 比べた基準（配信中の公開版。未公開なら null） */
   baselinePublicationNumber: number | null;
 }
@@ -419,14 +447,17 @@ async function eligibilityFor(
 ): Promise<ReviewEligibility> {
   const c = await candidateContributors(tx, siteId, review.revisionId);
   const base = {
-    contributors: await contributorNames(tx, c.userIds),
+    contributors: await contributorNames(tx, c),
     unknownProvenance: c.unknown.length,
+    unknownChanges: c.unknown.slice(0, 20),
     baselinePublicationNumber: c.baseline.publicationNumber,
   };
   if (!can(ctx.role, 'site.approve'))
     return { canApprove: false, reason: 'no_permission', ...base };
   if (review.requestedBy === ctx.userId) return { canApprove: false, reason: 'requester', ...base };
-  if (c.userIds.has(ctx.userId)) return { canApprove: false, reason: 'contributor', ...base };
+  if (isContributor(c, { id: ctx.userId, email: await userEmail(tx, ctx.userId) }))
+    return { canApprove: false, reason: 'contributor', ...base };
+  if (c.unknown.length > 0) return { canApprove: false, reason: 'unknown_provenance', ...base };
   return { canApprove: true, reason: null, ...base };
 }
 
@@ -638,7 +669,6 @@ export async function decideReview(
       });
       return { outdated: true as const, review };
     }
-    let unknownProvenance = 0;
     let contributors = 0;
     /** 公開の承認：差分を評価した基準（配信中の公開版）。承認はこれに結び付く */
     let baseline: Partial<
@@ -657,22 +687,16 @@ export async function decideReview(
       if (review.kind === 'publish') {
         // 配信中の公開版との実際の差分に関わった人は承認できない（所有者も同じ。D-14）
         const c = await candidateContributors(tx, siteId, review.revisionId);
-        if (c.userIds.has(ctx.userId))
+        if (isContributor(c, { id: ctx.userId, email: await userEmail(tx, ctx.userId) }))
           throw new AppError(
             403,
             'self_approval_forbidden',
             'この版の公開の差分（配信中の公開版との違い）に、あなたの変更（編集・AIの提案の適用・素材の差し替え）が含まれるため承認できません。差分に関わっていない承認者に依頼してください',
             { reason: 'contributor' },
           );
-        // 記録者が分からない変更は、黙って通さない：承認者の明示の確認を求め、監査履歴に残す
-        if (c.unknown.length > 0 && !input.acknowledgeUnknownProvenance)
-          throw new AppError(
-            409,
-            'approval_provenance_unknown',
-            `この版の公開の差分には、記録者が分からない変更が${c.unknown.length}件あります（退会した人の変更など）。自分の変更が含まれていないことを確かめてから、確認の上で承認してください`,
-            { unknown: c.unknown.slice(0, 20) },
-          );
-        unknownProvenance = c.unknown.length;
+        // 記録者が分からない変更が候補に残るなら、誰の承認でも独立を確かめられない：承認者の確認では認めず、
+        // 直すまで止める（再監査の指摘 2）
+        if (c.unknown.length > 0) throw provenanceUnknownError(c.unknown);
         contributors = c.userIds.size;
         baseline = {
           livePublicationId: c.baseline.publicationId,
@@ -690,7 +714,6 @@ export async function decideReview(
         decidedByName: name,
         decidedAt: new Date(),
         decisionNote: input.note || null,
-        acknowledgedUnknownProvenance: unknownProvenance > 0,
         ...baseline,
         updatedAt: new Date(),
       })
@@ -712,7 +735,7 @@ export async function decideReview(
               targetPublicationNumber: review.targetPublicationNumber,
               livePublicationNumber: review.livePublicationNumber,
             }
-          : { contributors, unknownProvenance }),
+          : { contributors }),
         ...(input.note ? { note: input.note.slice(0, 200) } : {}),
       },
     });

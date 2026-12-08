@@ -1,0 +1,1 @@
+ALTER TABLE "site_reviews" DROP COLUMN "acknowledged_unknown_provenance";

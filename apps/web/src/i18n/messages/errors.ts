@@ -49,7 +49,7 @@ export const errors = defineMessages({
     self_approval_forbidden:
       '自分が依頼した、または公開の差分に自分の変更が含まれる版は承認できません。ほかの承認者に依頼してください',
     approval_provenance_unknown:
-      '差分に記録者が分からない変更があります。自分の変更が含まれていないことを確かめてから、確認の上で承認してください',
+      '誰が変えたか記録から確かめられない変更が残っているため、承認できません。編集の権限を持つ人が該当の項目を編集し直すか公開中の内容に戻してから、承認を依頼し直してください',
     review_outdated:
       '依頼の後に内容が変わったため、この依頼は無効になりました。もう一度依頼してください',
     restore_approval_outdated:
@@ -101,7 +101,7 @@ export const errors = defineMessages({
     self_approval_forbidden:
       'You cannot approve a request you made, or one whose changes include your own work. Ask another approver.',
     approval_provenance_unknown:
-      'Some changes have no recorded author. Check that none of them are yours, then confirm and approve.',
+      'This version contains changes whose author cannot be confirmed, so it cannot be approved. Have someone with edit rights edit the affected items again or set them back to the live content, then request approval again.',
     review_outdated:
       'Things changed after the request, so it is no longer valid. Please request again.',
     restore_approval_outdated:
@@ -152,7 +152,7 @@ export const errors = defineMessages({
     self_approval_forbidden:
       '내가 요청했거나 내 변경이 포함된 요청은 승인할 수 없습니다. 다른 승인자에게 요청하세요.',
     approval_provenance_unknown:
-      '기록자를 알 수 없는 변경이 있습니다. 내 변경이 포함되지 않았는지 확인한 뒤 확인하고 승인하세요.',
+      '누가 변경했는지 기록으로 확인할 수 없는 변경이 남아 있어 승인할 수 없습니다. 편집 권한이 있는 사람이 해당 항목을 다시 편집하거나 공개 중인 내용으로 되돌린 뒤 다시 승인을 요청하세요.',
     review_outdated: '요청 후 내용이 바뀌어 이 요청은 무효가 되었습니다. 다시 요청하세요.',
     restore_approval_outdated:
       '복원 승인 후 공개 중인 버전이 바뀌어 이 승인으로는 되돌릴 수 없습니다. 다시 승인을 요청하세요.',
