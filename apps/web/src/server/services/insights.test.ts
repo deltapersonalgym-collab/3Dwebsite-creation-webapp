@@ -481,6 +481,7 @@ describe('Google の Search Console（API の形を模擬のサーバーで確�
             });
           return json(200, { access_token: 'at-2' });
         }
+        if (req.url?.startsWith('/revoke')) return json(200, {});
         if (req.url === '/api/sites') {
           if (mode === 'forbidden') return json(403, { error: { message: 'denied' } });
           return json(200, {
@@ -545,7 +546,7 @@ describe('Google の Search Console（API の形を模擬のサーバーで確�
     await new Promise((r) => server.close(r));
   });
 
-  it('同意画面は読み取り専用の権限・オフラインで要求し、コードを更新用の鍵に交換する', async () => {
+  it('同意画面は読み取り専用の権限・オフラインで要求し、コードを更新用の鍵に交換し、外すときは取り消す', async () => {
     const g = googleProvider();
     const u = new URL(g.authorizeUrl('st', 'https://app.example/cb'));
     expect(Object.fromEntries(u.searchParams)).toMatchObject({
@@ -568,6 +569,9 @@ describe('Google の Search Console（API の形を模擬のサーバーで確�
       client_id: 'client-1',
       client_secret: 'secret-1',
     });
+    // 接続を外すときは、更新用の鍵で Google 側の認可も取り消す
+    await g.revoke('rt-1');
+    expect(seen.at(-1)).toMatchObject({ path: '/revoke?token=rt-1' });
   });
 
   it('許可済みプロパティだけを返し、日別のページ・検索語を取り込む（URL はパスにする）', async () => {
