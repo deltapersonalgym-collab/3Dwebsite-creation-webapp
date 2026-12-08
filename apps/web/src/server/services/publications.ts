@@ -322,9 +322,15 @@ export async function requestPublish(
       );
     }
     // 承認が必須の組織では、この版の承認が必要（承認の後に下書きが変われば先頭の版が変わり、ここで断る）
-    const review = await approvalForPublish(tx, ctx.orgId, siteId, input.revisionId);
     const loaded = await loadDocument(tx, ctx.orgId, siteId, input.revisionId);
     if (!loaded) throw notFound('版');
+    const review = await approvalForPublish(
+      tx,
+      ctx.orgId,
+      siteId,
+      input.revisionId,
+      loaded.document,
+    );
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
     const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
     const forms = await loadFormCheckSettings(tx, ctx.orgId, siteId);

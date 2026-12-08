@@ -7,11 +7,13 @@
  * - 組織が「公開に承認を必須」にしているときは、承認された版だけを公開できる（requestPublish が確かめる）。
  * - 過去の公開版へ戻す操作は、承認なしで行える（一度公開した内容に戻すため。監査履歴に残す。T-67）。
  */
-import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { collectAssetRefs, type SiteDocument } from '@mirai/site-schema';
+import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { can, ROLE_PERMISSIONS } from '../authz';
 import { getConfig } from '../config';
 import {
+  assetVersions,
   memberships,
   organizations,
   siteReviews,
@@ -140,6 +142,8 @@ export async function approvalForPublish(
   orgId: string,
   siteId: string,
   revisionId: string,
+  /** 公開する版の文書。渡すと、承認の後に差し替えられた素材がないことも確かめる */
+  doc?: SiteDocument,
 ): Promise<SiteReview | null> {
   if (!(await approvalRequired(tx, orgId))) return null;
   const rows = await tx
@@ -148,7 +152,10 @@ export async function approvalForPublish(
     .where(and(eq(siteReviews.siteId, siteId), eq(siteReviews.revisionId, revisionId)))
     .orderBy(desc(siteReviews.createdAt));
   const approved = rows.find((r) => r.status === 'approved');
-  if (approved) return approved;
+  if (approved) {
+    if (doc) await assertAssetsUnchangedSinceApproval(tx, approved, doc);
+    return approved;
+  }
   const pending = rows.find((r) => r.status === 'pending');
   throw new AppError(
     409,
@@ -158,6 +165,39 @@ export async function approvalForPublish(
       : 'この組織では、公開に承認が必要です。下書きの承認を依頼してください',
     { reviewId: pending?.id ?? null },
   );
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 承認は版（revision）に結びつくが、版を固定していない素材の参照（画像・3Dモデル）は公開のときの最新版を使う。
+ * 承認の後に素材が差し替えられていれば、承認者が見た内容と公開する内容がずれるため、承認し直しを求める（409）。
+ */
+export async function assertAssetsUnchangedSinceApproval(
+  tx: Tx,
+  approved: SiteReview,
+  doc: SiteDocument,
+): Promise<void> {
+  const since = approved.decidedAt ?? approved.updatedAt;
+  const ids = [
+    ...new Set(
+      collectAssetRefs(doc)
+        .filter((u) => u.version === undefined && UUID.test(u.assetId))
+        .map((u) => u.assetId),
+    ),
+  ];
+  if (ids.length === 0) return;
+  const rows = await tx
+    .selectDistinct({ assetId: assetVersions.assetId })
+    .from(assetVersions)
+    .where(and(inArray(assetVersions.assetId, ids), gt(assetVersions.createdAt, since)));
+  if (rows.length > 0)
+    throw new AppError(
+      409,
+      'approval_outdated',
+      '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました。もう一度承認を依頼してください',
+      { reviewId: approved.id, assets: rows.map((r) => r.assetId) },
+    );
 }
 
 /** 承認の依頼・承認・差し戻しに使う、宛先の利用者（役割で絞る。自分は除く） */

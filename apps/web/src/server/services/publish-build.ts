@@ -18,6 +18,7 @@ import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
   sitePublications,
+  siteReviews,
   sites,
   type AssetVersion,
   type PublicationError,
@@ -26,6 +27,7 @@ import {
   type SitePublication,
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
+import { AppError } from '../errors';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import {
@@ -51,6 +53,7 @@ import { ensureImageVariants, srcSetFor } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { resolveOrgContext } from './context';
+import { assertAssetsUnchangedSinceApproval } from './reviews';
 import {
   ACTIVE,
   assetLookup,
@@ -371,8 +374,23 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
       const loaded = await withOrg(db, orgId, async (tx) => {
         const l = await loadDocument(tx, orgId, pub.siteId, pub.revisionId);
         if (!l) return null;
+        // 承認つきの公開：受け付けた後（ビルドの前）に素材が差し替えられていれば、承認した内容と違うため公開しない
+        let approvalProblem: string | null = null;
+        if (pub.reviewId) {
+          const [review] = await tx
+            .select()
+            .from(siteReviews)
+            .where(eq(siteReviews.id, pub.reviewId));
+          if (!review || review.status !== 'approved') approvalProblem = '承認が取り消されました';
+          else
+            approvalProblem = await assertAssetsUnchangedSinceApproval(tx, review, l.document).then(
+              () => null,
+              (e: unknown) => (e instanceof AppError ? e.message : String(e)),
+            );
+        }
         return {
           ...l,
+          approvalProblem,
           lookup: await assetLookup(tx, orgId, l.document),
           facts: await loadCheckFacts(tx, orgId, pub.siteId),
           forms: await loadFormCheckSettings(tx, orgId, pub.siteId),
@@ -384,6 +402,13 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         return fail({
           code: 'revision_missing',
           message: '元の版が見つかりません',
+          retryable: false,
+        });
+      }
+      if (loaded.approvalProblem) {
+        return fail({
+          code: 'approval_outdated',
+          message: loaded.approvalProblem,
           retryable: false,
         });
       }
