@@ -474,7 +474,7 @@ export const emailOutbox = pgTable('email_outbox', {
 // ---------------------------------------------------------------------------
 // AI生成・編集の実行記録（M04）。入力版・モデル・プロンプト・演出カタログの版・利用量・結果を残す。
 // ---------------------------------------------------------------------------
-export const aiRunKind = pgEnum('ai_run_kind', ['draft', 'edit']);
+export const aiRunKind = pgEnum('ai_run_kind', ['draft', 'edit', 'translate']);
 export const aiRunStatus = pgEnum('ai_run_status', [
   'queued',
   'running',

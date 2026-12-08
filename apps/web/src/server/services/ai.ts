@@ -3,7 +3,11 @@ import {
   applyOps,
   changedLeafPaths,
   defaultLang,
+  diffDocuments,
+  localizeDocument,
   migrateDocument,
+  translationEntriesFromEdit,
+  TRANSLATION_KEY,
   overlappingTargets,
   type EditOp,
   type SiteDocument,
@@ -14,7 +18,7 @@ import { loadEntitlements } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
 import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
-import { runDraft, runEdit, type Outcome, type Totals } from '../ai/pipeline';
+import { runDraft, runEdit, runTranslate, type Outcome, type Totals } from '../ai/pipeline';
 import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
 import { SCOPE_REF } from '../ai/scope';
 import { getConfig } from '../config';
@@ -51,7 +55,7 @@ const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
 
 export const AiRunInput = z
   .object({
-    kind: z.enum(['draft', 'edit']).optional(),
+    kind: z.enum(['draft', 'edit', 'translate']).optional(),
     /** 依頼文。確認質問への回答では回答文、再試行では省略できる */
     instruction: z.string().trim().max(2000).optional(),
     /** 利用者が選んだ編集対象。省略・空は指定なし */
@@ -72,8 +76,10 @@ export const AiRunInput = z
     allowedPaths: z.array(z.string().regex(ALLOWED_PATH)).min(1).max(20).nullable().optional(),
     /** 説明・確認の質問の言語（依頼した人の管理画面の言語） */
     responseLocale: z.enum(['ja', 'en', 'ko']).optional(),
-    /** サイトの文章の言語（編集中の言語） */
+    /** サイトの文章の言語（編集中の言語）。翻訳（translate）では訳す先の言語 */
     contentLocale: z.enum(['ja', 'en', 'ko']).optional(),
+    /** 翻訳で訳し直す項目（省略時は訳のない項目すべて）。訳のキー */
+    translateKeys: z.array(z.string().regex(TRANSLATION_KEY)).max(500).optional(),
   })
   .refine((v) => v.parentRunId || (v.kind && v.instruction), {
     message: '依頼の種類と依頼文を入力してください',
@@ -83,6 +89,9 @@ export const AiRunInput = z
   })
   .refine((v) => !v.allowedPaths || (v.scope && v.scope.length > 0), {
     message: '変更してよい項目は、対象の部品と一緒に指定してください',
+  })
+  .refine((v) => v.kind !== 'translate' || !!v.contentLocale, {
+    message: '翻訳では訳す先の言語を指定してください',
   });
 
 /** 画面・APIへ返す形（内部の job_id などは含めない） */
@@ -354,6 +363,8 @@ export async function requestAiRun(
         instruction = instruction || parent.instruction;
       }
     }
+    // 翻訳は依頼文がなくてもよい（訳のない項目を訳す）
+    if (kind === 'translate' && !instruction) instruction = `翻訳（${input.contentLocale}）`;
     if (!kind || !instruction) throw badRequest('依頼の種類と依頼文を入力してください');
     if (mode === 'propose' && (kind !== 'edit' || !scope))
       throw badRequest('部品単位の依頼は、部品を選んだ部分修正だけで使えます');
@@ -376,7 +387,11 @@ export async function requestAiRun(
         requestedRevisionId: base.id,
         createdBy: ctx.userId,
         mode,
-        allowedPaths: input.allowedPaths ?? parentAllowed ?? null,
+        // 翻訳では訳し直す項目（訳のキー）を入れる
+        allowedPaths:
+          kind === 'translate'
+            ? (input.translateKeys ?? null)
+            : (input.allowedPaths ?? parentAllowed ?? null),
         responseLocale: input.responseLocale ?? parentLocales?.response ?? null,
         contentLocale: input.contentLocale ?? parentLocales?.content ?? null,
       })
@@ -665,25 +680,38 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         temperature: c.AI_TEMPERATURE,
       };
 
+      // 翻訳版の編集：訳を当てた文書で推論し、結果を訳（set_translations）に直す（原文・3D・構造は変えない）
+      const editLang = asLocale(run.contentLocale);
+      const translating =
+        run.kind === 'edit' && !!editLang && editLang !== defaultLang(doc) ? editLang : null;
+      const workDoc = translating ? localizeDocument(doc, translating) : doc;
+      const common2 = { ...common, doc: workDoc };
+
       let outcome: Outcome;
       try {
         outcome =
-          run.kind === 'draft'
-            ? await runDraft({
+          run.kind === 'translate'
+            ? await runTranslate({
                 ...common,
-                brief: run.instruction,
-                currentSiteName: doc.meta.name,
-                contentLocale: defaultLang(doc),
-                responseLocale: asLocale(run.responseLocale),
+                lang: editLang ?? 'en',
+                keys: run.allowedPaths,
               })
-            : await runEdit({
-                ...common,
-                instruction: run.instruction,
-                scope: run.scope,
-                allowedPaths: run.allowedPaths,
-                responseLocale: asLocale(run.responseLocale),
-                contentLocale: asLocale(run.contentLocale),
-              });
+            : run.kind === 'draft'
+              ? await runDraft({
+                  ...common,
+                  brief: run.instruction,
+                  currentSiteName: doc.meta.name,
+                  contentLocale: defaultLang(doc),
+                  responseLocale: asLocale(run.responseLocale),
+                })
+              : await runEdit({
+                  ...common2,
+                  instruction: run.instruction,
+                  scope: run.scope,
+                  allowedPaths: run.allowedPaths,
+                  responseLocale: asLocale(run.responseLocale),
+                  contentLocale: asLocale(run.contentLocale),
+                });
       } catch (raw) {
         // ワーカーの中断（利用者の中止・制限時間・ロック喪失）を推論の失敗と区別する
         const reason = signal.aborted ? signal.reason : undefined;
@@ -717,6 +745,35 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       }
 
       const used = delta(outcome.totals);
+      if (translating && outcome.status === 'applied') {
+        const { entries, outside } = translationEntriesFromEdit(
+          doc,
+          translating,
+          workDoc,
+          outcome.document,
+          'approved',
+        );
+        if (outside.length || Object.keys(entries).length === 0) {
+          await finish(db, run, used, {
+            status: 'failed',
+            error: {
+              code: 'ai_out_of_scope',
+              message: '翻訳版では文章だけを変えられます（構造・3D・リンク先は変えられません）',
+              retryable: false,
+            },
+            finishedAt: new Date(),
+          });
+          return { status: 'failed' };
+        }
+        const translatedOps: EditOp[] = [{ op: 'set_translations', lang: translating, entries }];
+        const after = applyOps(doc, translatedOps).document;
+        outcome = {
+          ...outcome,
+          ops: translatedOps,
+          document: after,
+          changes: diffDocuments(doc, after),
+        };
+      }
       if (outcome.status === 'needs_input') {
         await finish(db, run, used, {
           status: 'needs_input',
@@ -765,7 +822,14 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           proposal: {
             ops: outcome.ops,
             targets: applied.targets,
-            details: proposalDetails(doc, applied.document, run.scope ?? []),
+            // 翻訳版では訳を当てた文書どうしで変更前後を出す
+            details: translating
+              ? proposalDetails(
+                  workDoc,
+                  localizeDocument(applied.document, translating),
+                  run.scope ?? [],
+                )
+              : proposalDetails(doc, applied.document, run.scope ?? []),
           },
           finishedAt: new Date(),
         });

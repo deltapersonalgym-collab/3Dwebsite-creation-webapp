@@ -218,3 +218,44 @@ export function readSection(content: string, title: string): string {
   const m = content.match(new RegExp(`### ${title}\\n([\\s\\S]*?)(?=\\n### |$)`));
   return m ? m[1]!.trim() : '';
 }
+
+/** 翻訳：原文（既定の言語）の項目を、指定の言語の自然な文にする。数・型番・社名は変えず、事実を足さない */
+export function translateMessages(input: {
+  lang: 'ja' | 'en' | 'ko';
+  sourceLang: 'ja' | 'en' | 'ko';
+  fields: { key: string; value: string | string[]; kind: string }[];
+  glossary: { term: string; mode: 'keep' | 'fixed'; translation?: string }[];
+  facts: FactInput[];
+}): ChatMessage[] {
+  const system = `【翻訳】あなたは企業サイトの翻訳者です。${LOCALE_NAME[input.sourceLang]}のサイトの文章を、${LOCALE_NAME[input.lang]}の自然なサイトの文章にします。
+
+規則：
+- 出力は JSON だけ。{"status":"ok","translations":{"<key>":"訳", …}}。キーは入力のキーをそのまま使う。
+- kind が list の項目は、同じ数の文字列の配列で返す。multiline は改行を保つ。
+- 会社名・正式な製品名・型番・数値・単位・登録商標は原文のまま（用語の扱いの指定があればそれに従う）。
+- 原文にない事実（価格・料金・提供地域・性能・実績・数値）を足さない。分かりにくい語は自然に言い換えてよいが、意味を変えない。
+- 直訳調にしない。見出し・ボタンは短く、行動が伝わる形にする。`;
+  const user = `### 用語の扱い
+${
+  input.glossary.length
+    ? input.glossary
+        .map((g) =>
+          g.mode === 'keep' ? `- ${g.term}：原文のまま` : `- ${g.term} → ${g.translation ?? ''}`,
+        )
+        .join('\n')
+    : '（なし）'
+}
+
+### 事業情報（参考。訳に足さない）
+${factsBlock(input.facts)}
+
+### 言語
+訳す先：${LOCALE_NAME[input.lang]}
+
+### 原文
+${JSON.stringify(Object.fromEntries(input.fields.map((f) => [f.key, { kind: f.kind, text: f.value }])))}`;
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}

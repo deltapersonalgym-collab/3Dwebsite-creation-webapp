@@ -1,4 +1,5 @@
 import { readSection } from './prompts';
+import { SIM_TRANSLATIONS } from './sim-translations';
 import {
   AiError,
   type ChatMessage,
@@ -50,6 +51,8 @@ export class SimulatedProvider implements InferenceProvider {
     let text: string;
     if (marker('invalid_json') || (marker('invalid_once') && !isRepair)) {
       text = '了解しました。{"status": "ok", "pages": [';
+    } else if (system.startsWith('【翻訳】')) {
+      text = JSON.stringify(simulateTranslate(user));
     } else if (system.startsWith('【初稿】')) {
       text = JSON.stringify(simulateDraft(user, request, marker('unverified_price') && !isRepair));
     } else {
@@ -98,6 +101,31 @@ function parseFacts(user: string): SimFact[] {
 
 const clean = (s: string) => s.replace(/\[\[sim:[a-z_]+\]\]/g, '').trim();
 const quoted = (s: string) => [...s.matchAll(/「(.+?)」/g)].map((m) => m[1]!);
+
+/** 模擬の翻訳：決まった文だけを訳す（知らない文は返さない＝訳のない項目のまま） */
+function simulateTranslate(user: string) {
+  const to = /訳す先：(英語|韓国語|日本語)/.exec(readSection(user, '言語'))?.[1];
+  const lang = to === '英語' ? 'en' : to === '韓国語' ? 'ko' : null;
+  let src: Record<string, { kind: string; text: string | string[] }> = {};
+  try {
+    src = JSON.parse(readSection(user, '原文'));
+  } catch {
+    return { status: 'ok', translations: {} };
+  }
+  const translations: Record<string, string | string[]> = {};
+  if (!lang) return { status: 'ok', translations };
+  const one = (t: string) => SIM_TRANSLATIONS[t]?.[lang];
+  for (const [key, { text }] of Object.entries(src)) {
+    if (Array.isArray(text)) {
+      const arr = text.map(one);
+      if (arr.every((x): x is string => !!x)) translations[key] = arr;
+    } else {
+      const v = one(text);
+      if (v) translations[key] = v;
+    }
+  }
+  return { status: 'ok', translations };
+}
 
 /** 指示文の「言語」から、サイトの文章の言語を読む（模擬） */
 function contentLangOf(user: string): 'ja' | 'en' | 'ko' {

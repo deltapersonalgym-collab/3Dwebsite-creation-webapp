@@ -3,8 +3,14 @@ import {
   diffDocuments,
   EditError,
   EditOp,
+  checkTranslation,
+  defaultLang,
   newId,
   partEditViolations,
+  sourceHash,
+  translationStates,
+  type SiteLang,
+  type TranslationEntry,
   type Change,
   type IdKind,
   type SiteDocument,
@@ -18,7 +24,7 @@ import {
   type FactInput,
 } from './fact-guard';
 import { compilePlan, PlanError, SitePlan } from './plan';
-import { draftMessages, editMessages, repairMessage } from './prompts';
+import { draftMessages, editMessages, repairMessage, translateMessages } from './prompts';
 import {
   AiError,
   extractJson,
@@ -483,4 +489,122 @@ export function extensionBlockProblems(before: SiteDocument, after: SiteDocument
     }
   }
   return problems;
+}
+
+const TranslateOutput = z.object({
+  status: z.literal('ok'),
+  translations: z.record(z.string(), z.union([z.string().max(5000), z.array(z.string().max(200))])),
+});
+
+/** 1回の翻訳の依頼で送る項目の数（長いサイトは分けて送る） */
+const TRANSLATE_BATCH = 60;
+
+/**
+ * 翻訳：訳のない項目（keys を指定したときはその項目）を、指定の言語の下書き（未確認）の訳にする。
+ * 数・型番の欠落と追加、用語の扱い（原文のまま・決めた訳）を検査し、合わない訳は1回だけ直させ、直らなければ除く。
+ * 承認済みの訳は、keys で指定されない限り上書きしない（原文が変わった訳も「更新の候補」として残す）。
+ */
+export async function runTranslate(
+  opts: PipelineOptions & { lang: SiteLang; keys?: string[] | null },
+): Promise<Outcome> {
+  const totals = emptyTotals();
+  const states = translationStates(opts.doc, opts.lang).filter((st) =>
+    opts.keys?.length ? opts.keys.includes(st.key) : st.state === 'missing',
+  );
+  const entries: Record<string, TranslationEntry> = {};
+  const dropped: string[] = [];
+  for (let i = 0; i < states.length; i += TRANSLATE_BATCH) {
+    const batch = states.slice(i, i + TRANSLATE_BATCH);
+    const messages = translateMessages({
+      lang: opts.lang,
+      sourceLang: defaultLang(opts.doc),
+      fields: batch.map((b) => ({ key: b.key, value: b.source, kind: b.kind })),
+      glossary: (opts.doc.glossary ?? []).map((g) => ({
+        term: g.term,
+        mode: g.mode,
+        translation: g.translations?.[opts.lang],
+      })),
+      facts: opts.facts,
+    });
+    let pending = new Map(batch.map((b) => [b.key, b]));
+    for (let attempt = 0; attempt <= (opts.maxRepairs ?? 1) && pending.size; attempt++) {
+      const text = await call(opts, messages, 'site_translate', totals);
+      messages.push({ role: 'assistant', content: text });
+      let out: z.infer<typeof TranslateOutput> | null = null;
+      try {
+        const parsed = TranslateOutput.safeParse(extractJson(text));
+        out = parsed.success ? parsed.data : null;
+      } catch {
+        out = null;
+      }
+      if (!out) {
+        messages.push(
+          repairMessage(['JSON の形式（{"status":"ok","translations":{…}}）で返してください']),
+        );
+        continue;
+      }
+      const problems: string[] = [];
+      for (const [key, v] of Object.entries(out.translations)) {
+        const st = pending.get(key);
+        if (!st) continue;
+        if (Array.isArray(st.source) !== Array.isArray(v)) {
+          problems.push(
+            `${key}: 原文と同じ形（${Array.isArray(st.source) ? '配列' : '文字列'}）で返してください`,
+          );
+          continue;
+        }
+        if (Array.isArray(v) && Array.isArray(st.source) && v.length !== st.source.length) {
+          problems.push(`${key}: 選択肢の数を原文（${st.source.length}件）と同じにしてください`);
+          continue;
+        }
+        const issues = checkTranslation(opts.doc, opts.lang, key, v);
+        if (issues.length) {
+          problems.push(
+            `${key}: ${issues
+              .map((x) =>
+                x.kind === 'figure_missing'
+                  ? `原文の「${x.detail}」を残してください`
+                  : x.kind === 'figure_added'
+                    ? `原文にない「${x.detail}」を書かないでください`
+                    : `用語「${x.detail}」の扱いに従ってください`,
+              )
+              .join('、')}`,
+          );
+          continue;
+        }
+        entries[key] = { v, s: 'draft', h: sourceHash(st.source) };
+        pending.delete(key);
+      }
+      if (problems.length) messages.push(repairMessage(problems));
+      else break;
+    }
+    dropped.push(...pending.keys());
+    pending = new Map();
+  }
+  const ops: EditOp[] = Object.keys(entries).length
+    ? [{ op: 'set_translations', lang: opts.lang, entries }]
+    : [];
+  const applied = ops.length ? applyOps(opts.doc, ops) : { document: opts.doc, targets: [] };
+  const LANG_JA = { ja: '日本語', en: '英語', ko: '韓国語' } as const;
+  const notes = dropped.length
+    ? [`${dropped.length}項目は訳を作れなかったため、訳のない項目として残しました`]
+    : [];
+  if (!ops.length && states.length)
+    throw new AiError(
+      'ai_invalid_output',
+      '訳を作れませんでした（形式・数・用語の検査に合格しませんでした）',
+      false,
+      { dropped },
+      totals,
+    );
+  return {
+    status: 'applied',
+    ops,
+    document: applied.document,
+    changes: diffDocuments(opts.doc, applied.document),
+    targets: applied.targets,
+    summary: `${LANG_JA[opts.lang]}の訳（下書き）を作成：${Object.keys(entries).length}項目`,
+    notes,
+    totals,
+  };
 }
