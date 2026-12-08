@@ -33,6 +33,7 @@ import {
   type Usage,
 } from './provider';
 import { outOfScope, SCOPE_REF, withinUserScope } from './scope';
+import { AI_TEXT, asResponseLocale, localizedChanges, type ResponseLocale } from './user-text';
 
 export interface Totals extends Usage {
   calls: number;
@@ -209,7 +210,10 @@ function invalid(problems: string[], totals: Totals) {
   );
 }
 
-function interpretDraft(text: string, opts: PipelineOptions): Interpreted {
+function interpretDraft(
+  text: string,
+  opts: PipelineOptions & { responseLocale?: ResponseLocale },
+): Interpreted {
   let raw: unknown;
   try {
     raw = extractJson(text);
@@ -247,14 +251,15 @@ function interpretDraft(text: string, opts: PipelineOptions): Interpreted {
     return {
       problems: leftover.map((v) => `裏付けのない表現「${v.claim}」（${v.path}）を除いてください`),
     };
-  const notes = [...compiled.notes, ...claimNotes(stripped.removed)];
+  const loc = asResponseLocale(opts.responseLocale);
+  const notes = [...compiled.notes, ...claimNotes(stripped.removed, loc)];
   return {
     status: 'applied',
     ops: compiled.ops,
     document: applied.document,
     changes: diffDocuments(opts.doc, applied.document),
     targets: applied.targets,
-    summary: `初稿を作成しました（${plan.pages.length}ページ）`,
+    summary: AI_TEXT.draftSummary[loc](plan.pages.length),
     notes,
   };
 }
@@ -270,10 +275,10 @@ function editProblems(err: EditError): string[] {
   return [err.message, ...details];
 }
 
-function claimNotes(removed: ClaimViolation[]): string[] {
+function claimNotes(removed: ClaimViolation[], loc: ResponseLocale): string[] {
   if (removed.length === 0) return [];
   const claims = [...new Set(removed.map((v) => v.claim))].slice(0, 5);
-  return [`確認されていない価格・実績を含む文を除きました（${claims.join('、')}）`];
+  return [AI_TEXT.claimsRemoved[loc](claims.join(AI_TEXT.listSeparator[loc]))];
 }
 
 /** "new:<名前>" の仮IDと、省略された要素IDを振る */
@@ -385,6 +390,7 @@ function interpretEdit(
   const out = parsed.data;
   if (out.status === 'needs_input') return { status: 'needs_input', questions: out.questions };
   if (out.status === 'refused') return { status: 'refused', reason: out.reason };
+  const loc = asResponseLocale(opts.responseLocale);
 
   const withIds = assignIds({ ops: out.ops, targets: out.targets });
   const badRefs = withIds.targets.filter((t) => !SCOPE_REF.test(t));
@@ -450,12 +456,11 @@ function interpretEdit(
     targets: applied.targets,
     summary:
       out.summary ||
-      changes
-        .slice(0, 3)
+      localizedChanges(changes.slice(0, 3), loc)
         .map((c) => c.label)
-        .join('、') ||
-      '変更なし',
-    notes: claimNotes(stripped.removed),
+        .join(AI_TEXT.listSeparator[loc]) ||
+      AI_TEXT.noChangeSummary[loc],
+    notes: claimNotes(stripped.removed, loc),
   };
 }
 
@@ -505,7 +510,11 @@ const TRANSLATE_BATCH = 60;
  * 承認済みの訳は、keys で指定されない限り上書きしない（原文が変わった訳も「更新の候補」として残す）。
  */
 export async function runTranslate(
-  opts: PipelineOptions & { lang: SiteLang; keys?: string[] | null },
+  opts: PipelineOptions & {
+    lang: SiteLang;
+    keys?: string[] | null;
+    responseLocale?: ResponseLocale;
+  },
 ): Promise<Outcome> {
   const totals = emptyTotals();
   const states = translationStates(opts.doc, opts.lang).filter((st) =>
@@ -585,10 +594,8 @@ export async function runTranslate(
     ? [{ op: 'set_translations', lang: opts.lang, entries }]
     : [];
   const applied = ops.length ? applyOps(opts.doc, ops) : { document: opts.doc, targets: [] };
-  const LANG_JA = { ja: '日本語', en: '英語', ko: '韓国語' } as const;
-  const notes = dropped.length
-    ? [`${dropped.length}項目は訳を作れなかったため、訳のない項目として残しました`]
-    : [];
+  const loc = asResponseLocale(opts.responseLocale);
+  const notes = dropped.length ? [AI_TEXT.translationDropped[loc](dropped.length)] : [];
   if (!ops.length && states.length)
     throw new AiError(
       'ai_invalid_output',
@@ -603,7 +610,7 @@ export async function runTranslate(
     document: applied.document,
     changes: diffDocuments(opts.doc, applied.document),
     targets: applied.targets,
-    summary: `${LANG_JA[opts.lang]}の訳（下書き）を作成：${Object.keys(entries).length}項目`,
+    summary: AI_TEXT.translationSummary[loc](opts.lang, Object.keys(entries).length),
     notes,
     totals,
   };

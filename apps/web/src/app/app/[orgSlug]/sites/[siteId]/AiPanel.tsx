@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useFormat, useT } from '@/i18n/client';
+import { useFormat, useLocale, useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
@@ -57,6 +57,7 @@ export function AiPanel(props: {
 }) {
   const { base, onApplied } = props;
   const t = useT();
+  const locale = useLocale();
   const fmt = useFormat();
   const labels = useLabels();
   const statusLabel = (s: AiRun['status']) => t(`studio.ai.status.${s}`);
@@ -124,7 +125,13 @@ export function AiPanel(props: {
     setError(null);
     try {
       const r = await apiFetch<{ run: AiRun }>(`${base}/ai/runs`, {
-        body: { ...body, requestId: requestId.current, baseRevisionId: props.headRevisionId },
+        body: {
+          ...body,
+          requestId: requestId.current,
+          baseRevisionId: props.headRevisionId,
+          // 説明・変更の一覧は依頼した人の管理画面の言語で返す
+          responseLocale: locale,
+        },
       });
       requestId.current = newRequestId();
       appliedRef.current = null;

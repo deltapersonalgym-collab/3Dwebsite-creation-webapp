@@ -1,3 +1,4 @@
+import { AI_TEXT, asResponseLocale, localizedChanges } from '../ai/user-text';
 import {
   ALLOWED_PATH,
   applyOps,
@@ -682,6 +683,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
 
       // 翻訳版の編集：訳を当てた文書で推論し、結果を訳（set_translations）に直す（原文・3D・構造は変えない）
       const editLang = asLocale(run.contentLocale);
+      /** 説明・変更の一覧・注記を出す言語（依頼した人の管理画面の言語） */
+      const rloc = asResponseLocale(run.responseLocale);
       const translating =
         run.kind === 'edit' && !!editLang && editLang !== defaultLang(doc) ? editLang : null;
       const workDoc = translating ? localizeDocument(doc, translating) : doc;
@@ -695,6 +698,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 ...common,
                 lang: editLang ?? 'en',
                 keys: run.allowedPaths,
+                responseLocale: rloc,
               })
             : run.kind === 'draft'
               ? await runDraft({
@@ -756,7 +760,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         if (!outside.length && Object.keys(entries).length === 0) {
           await finish(db, run, used, {
             status: 'refused',
-            summary: '依頼の内容に合う変更はありませんでした（訳は変えていません）',
+            summary: AI_TEXT.translationNoChange[rloc],
             finishedAt: new Date(),
           });
           return { status: 'refused' };
@@ -825,7 +829,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         await finish(db, run, used, {
           status: 'succeeded',
           summary: outcome.summary,
-          changes: outcome.changes.map((ch) => ({ scope: ch.scope, label: ch.label })),
+          changes: localizedChanges(outcome.changes, rloc),
           notes: outcome.notes,
           proposal: {
             ops: outcome.ops,
@@ -866,8 +870,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 .for('update');
               if (locked?.status !== 'running') throw new RunCancelled();
               const notes = [...outcome.notes];
-              if (result.rebased) notes.push('生成中に保存された他の編集のあとに適用しました');
-              if (!result.changed) notes.push('変更はありませんでした');
+              if (result.rebased) notes.push(AI_TEXT.rebased[rloc]);
+              if (!result.changed) notes.push(AI_TEXT.noChange[rloc]);
               await finish(
                 db,
                 run,
@@ -876,7 +880,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                   status: 'succeeded',
                   resultRevisionId: result.changed ? result.revision.id : null,
                   summary: outcome.summary,
-                  changes: result.changes.map((ch) => ({ scope: ch.scope, label: ch.label })),
+                  changes: localizedChanges(result.changes, rloc),
                   notes,
                   finishedAt: new Date(),
                 },
