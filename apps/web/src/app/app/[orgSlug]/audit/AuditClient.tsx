@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { useIntlLocale, useT } from '@/i18n/client';
+import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 interface AuditEvent {
@@ -35,8 +37,8 @@ interface Filters {
 
 const EMPTY: Filters = { category: '', actorUserId: '', siteId: '', from: '', to: '' };
 
-const time = (iso: string) =>
-  new Date(iso).toLocaleString('ja-JP', {
+const time = (iso: string, intlLocale: string) =>
+  new Date(iso).toLocaleString(intlLocale, {
     timeZone: 'Asia/Tokyo',
     year: 'numeric',
     month: '2-digit',
@@ -52,17 +54,26 @@ function query(f: Filters, extra: Record<string, string> = {}) {
   return p.toString();
 }
 
+/** 辞書にあればその文言、なければ代わりの文言（サーバーから届く、辞書にないコード用） */
+function known(t: Translate, key: string, fallback: string): string {
+  const text = t(key as MessageKey);
+  return text === key ? fallback : text;
+}
+
 /** 詳細の主な値（版・公開版・役割など）を短く表示する */
-function detail(e: AuditEvent): string {
+function detail(e: AuditEvent, t: Translate): string {
   const d = e.data as Record<string, unknown>;
   const parts: string[] = [];
-  if (e.revisionNumber != null) parts.push(`版 ${e.revisionNumber}`);
-  if (e.targetType === 'site' && typeof d.number === 'number') parts.push(`公開 #${d.number}`);
-  if (typeof d.role === 'string') parts.push(`役割: ${d.role}`);
+  if (e.revisionNumber != null)
+    parts.push(t('org.audit.detail.revision', { number: String(e.revisionNumber) }));
+  if (e.targetType === 'site' && typeof d.number === 'number')
+    parts.push(t('org.audit.detail.publication', { number: String(d.number) }));
+  if (typeof d.role === 'string') parts.push(t('org.audit.detail.role', { role: d.role }));
   if (typeof d.email === 'string') parts.push(String(d.email));
-  if (typeof d.note === 'string' && d.note) parts.push(`「${d.note}」`);
-  if (typeof d.approvedBy === 'string') parts.push('承認済みの版');
-  return parts.join(' ・ ');
+  if (typeof d.note === 'string' && d.note)
+    parts.push(t('org.audit.detail.note', { note: d.note }));
+  if (typeof d.approvedBy === 'string') parts.push(t('org.audit.detail.approved'));
+  return parts.join(t('org.audit.detail.separator'));
 }
 
 export function AuditClient(props: {
@@ -70,6 +81,13 @@ export function AuditClient(props: {
   initial: Page;
   sites: { id: string; name: string }[];
 }) {
+  const t = useT();
+  const intlLocale = useIntlLocale();
+  // 操作の表示名・分類の名前はコードから引く（辞書にないものはサーバーの表示名のまま）
+  const actionLabel = (e: AuditEvent) =>
+    known(t, `org.audit.actions.${e.action.replace(/\./g, '_')}`, e.label);
+  const categoryLabel = (c: { key: string; label: string }) =>
+    known(t, `org.audit.categories.${c.key}`, c.label);
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [page, setPage] = useState<Page>(props.initial);
   const [pending, setPending] = useState(false);
@@ -83,7 +101,7 @@ export function AuditClient(props: {
       const next = await apiFetch<Page>(`${base}?${query(f, cursor ? { cursor } : {})}`);
       setPage((prev) => (cursor ? { ...next, events: [...prev.events, ...next.events] } : next));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '読み込めませんでした');
+      setError(e instanceof ApiError ? e.message : t('org.audit.loadFailed'));
     } finally {
       setPending(false);
     }
@@ -100,32 +118,32 @@ export function AuditClient(props: {
       <form
         className="adm-card adm-row"
         style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}
-        aria-label="絞り込み"
+        aria-label={t('org.audit.filters')}
         onSubmit={(e) => e.preventDefault()}
       >
         <label className="adm-field">
-          <span>分類</span>
+          <span>{t('org.audit.category')}</span>
           <select
             className="adm-input"
             value={filters.category}
             onChange={(e) => set('category', e.target.value)}
           >
-            <option value="">すべて</option>
+            <option value="">{t('org.audit.all')}</option>
             {page.categories.map((c) => (
               <option key={c.key} value={c.key}>
-                {c.label}
+                {categoryLabel(c)}
               </option>
             ))}
           </select>
         </label>
         <label className="adm-field">
-          <span>サイト</span>
+          <span>{t('org.audit.site')}</span>
           <select
             className="adm-input"
             value={filters.siteId}
             onChange={(e) => set('siteId', e.target.value)}
           >
-            <option value="">すべて</option>
+            <option value="">{t('org.audit.all')}</option>
             {props.sites.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -134,13 +152,13 @@ export function AuditClient(props: {
           </select>
         </label>
         <label className="adm-field">
-          <span>担当者</span>
+          <span>{t('org.audit.actor')}</span>
           <select
             className="adm-input"
             value={filters.actorUserId}
             onChange={(e) => set('actorUserId', e.target.value)}
           >
-            <option value="">すべて</option>
+            <option value="">{t('org.audit.all')}</option>
             {page.actors.map((a) => (
               <option key={a.userId} value={a.userId}>
                 {a.name ?? a.email ?? a.userId}
@@ -149,7 +167,7 @@ export function AuditClient(props: {
           </select>
         </label>
         <label className="adm-field">
-          <span>開始日</span>
+          <span>{t('org.audit.from')}</span>
           <input
             className="adm-input"
             type="date"
@@ -158,7 +176,7 @@ export function AuditClient(props: {
           />
         </label>
         <label className="adm-field">
-          <span>終了日</span>
+          <span>{t('org.audit.to')}</span>
           <input
             className="adm-input"
             type="date"
@@ -167,7 +185,7 @@ export function AuditClient(props: {
           />
         </label>
         <a className="adm-btn" href={`${base}/csv?${query(filters)}`} data-testid="audit-csv">
-          CSV で書き出す
+          {t('org.audit.csv')}
         </a>
       </form>
       {error && (
@@ -179,26 +197,27 @@ export function AuditClient(props: {
         <table className="adm-table" data-testid="audit-table">
           <thead>
             <tr>
-              <th>日時</th>
-              <th>担当者</th>
-              <th>操作</th>
-              <th>サイト</th>
-              <th>詳細</th>
+              <th>{t('org.audit.colTime')}</th>
+              <th>{t('org.audit.actor')}</th>
+              <th>{t('org.audit.colAction')}</th>
+              <th>{t('org.audit.site')}</th>
+              <th>{t('org.audit.colDetail')}</th>
             </tr>
           </thead>
           <tbody>
             {page.events.length === 0 && (
               <tr>
                 <td colSpan={5} className="adm-muted">
-                  該当する記録はありません
+                  {t('org.audit.empty')}
                 </td>
               </tr>
             )}
             {page.events.map((e) => (
               <tr key={e.id}>
-                <td style={{ whiteSpace: 'nowrap' }}>{time(e.createdAt)}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{time(e.createdAt, intlLocale)}</td>
                 <td>
-                  {e.actorName ?? (e.actorUserId ? '（不明）' : 'システム（自動処理）')}
+                  {e.actorName ??
+                    (e.actorUserId ? t('org.audit.unknownActor') : t('org.audit.system'))}
                   {e.actorEmail && (
                     <div className="adm-muted" style={{ fontSize: 12 }}>
                       {e.actorEmail}
@@ -206,13 +225,13 @@ export function AuditClient(props: {
                   )}
                 </td>
                 <td>
-                  {e.label}
+                  {actionLabel(e)}
                   <div className="adm-muted" style={{ fontSize: 12 }}>
                     {e.action}
                   </div>
                 </td>
                 <td>{e.siteName ?? ''}</td>
-                <td>{detail(e)}</td>
+                <td>{detail(e, t)}</td>
               </tr>
             ))}
           </tbody>
@@ -225,7 +244,7 @@ export function AuditClient(props: {
             disabled={pending}
             onClick={() => load(filters, page.nextCursor!)}
           >
-            {pending ? '読み込み中…' : 'さらに読み込む'}
+            {pending ? t('common.loading') : t('org.audit.loadMore')}
           </button>
         </div>
       )}

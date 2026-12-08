@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { AsyncForm, Field } from '@/components/Form';
+import { useFormat, useLocale, useT } from '@/i18n/client';
+import { UI_LOCALE_LABELS, UI_LOCALES } from '@/i18n/locales';
 
 type Role = 'owner' | 'admin' | 'editor' | 'approver' | 'publisher' | 'viewer';
 
@@ -11,21 +13,27 @@ export function MembersClient(props: {
   meId: string;
   canManage: boolean;
   isOwner: boolean;
-  roleLabels: Record<Role, string>;
+  /** 役割のコード（表示の順） */
+  roles: Role[];
   members: { userId: string; email: string; displayName: string; role: Role; joinedAt: string }[];
   invitations: { id: string; email: string; role: Role; expiresAt: string }[];
 }) {
+  const t = useT();
+  const fmt = useFormat();
+  const locale = useLocale();
+  const roleLabel = (r: Role) => t(`org.members.roles.${r}`);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
-  const roles = (Object.keys(props.roleLabels) as Role[]).filter(
-    (r) => r !== 'owner' || props.isOwner,
-  );
+  const roles = props.roles.filter((r) => r !== 'owner' || props.isOwner);
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
       setMessage({ kind: 'ok', text: ok });
       window.location.reload();
     } catch (e) {
-      setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : '失敗しました' });
+      setMessage({
+        kind: 'error',
+        text: e instanceof ApiError ? e.message : t('org.members.failed'),
+      });
     }
   };
   return (
@@ -42,9 +50,9 @@ export function MembersClient(props: {
         <table className="adm-table">
           <thead>
             <tr>
-              <th>名前</th>
-              <th>メール</th>
-              <th>役割</th>
+              <th>{t('org.members.name')}</th>
+              <th>{t('org.members.email')}</th>
+              <th>{t('org.members.role')}</th>
               <th />
             </tr>
           </thead>
@@ -57,7 +65,7 @@ export function MembersClient(props: {
                   {props.canManage && m.userId !== props.meId ? (
                     <select
                       className="adm-input"
-                      aria-label={`${m.displayName}の役割`}
+                      aria-label={t('org.members.roleOf', { name: m.displayName })}
                       defaultValue={m.role}
                       onChange={(e) =>
                         run(
@@ -66,18 +74,18 @@ export function MembersClient(props: {
                               method: 'PATCH',
                               body: { role: e.target.value },
                             }),
-                          '役割を変更しました',
+                          t('org.members.roleChanged'),
                         )
                       }
                     >
-                      {(Object.keys(props.roleLabels) as Role[]).map((r) => (
+                      {props.roles.map((r) => (
                         <option key={r} value={r} disabled={r === 'owner' && !props.isOwner}>
-                          {props.roleLabels[r]}
+                          {roleLabel(r)}
                         </option>
                       ))}
                     </select>
                   ) : (
-                    props.roleLabels[m.role]
+                    roleLabel(m.role)
                   )}
                 </td>
                 <td>
@@ -88,8 +96,8 @@ export function MembersClient(props: {
                         if (
                           confirm(
                             m.userId === props.meId
-                              ? 'この組織から退出しますか？'
-                              : `${m.displayName} を組織から外しますか？`,
+                              ? t('org.members.leaveConfirm')
+                              : t('org.members.removeConfirm', { name: m.displayName }),
                           )
                         )
                           run(
@@ -97,11 +105,11 @@ export function MembersClient(props: {
                               apiFetch(`/api/v1/orgs/${props.orgId}/members/${m.userId}`, {
                                 method: 'DELETE',
                               }),
-                            '削除しました',
+                            t('org.members.removed'),
                           );
                       }}
                     >
-                      {m.userId === props.meId ? '退出' : '外す'}
+                      {m.userId === props.meId ? t('org.members.leave') : t('org.members.remove')}
                     </button>
                   )}
                 </td>
@@ -112,39 +120,50 @@ export function MembersClient(props: {
       </div>
       {props.canManage && (
         <div className="adm-card adm-stack">
-          <h2 className="adm-h2">招待</h2>
+          <h2 className="adm-h2">{t('org.members.invite')}</h2>
           <AsyncForm
             className="adm-row"
-            submitLabel="招待メールを送る"
+            submitLabel={t('org.members.inviteSubmit')}
             onSubmit={async (f) => {
               await apiFetch(`/api/v1/orgs/${props.orgId}/invitations`, {
-                body: { email: f.get('email'), role: f.get('role') },
+                body: { email: f.get('email'), role: f.get('role'), locale: f.get('locale') },
               });
-              setMessage({ kind: 'ok', text: '招待メールを送信しました' });
+              setMessage({ kind: 'ok', text: t('org.members.invited') });
               window.location.reload();
             }}
           >
-            <Field label="メールアドレス">
+            <Field label={t('org.members.inviteEmail')}>
               <input name="email" type="email" required />
             </Field>
-            <Field label="役割">
+            <Field label={t('org.members.role')}>
               <select name="role" defaultValue="editor">
                 {roles.map((r) => (
                   <option key={r} value={r}>
-                    {props.roleLabels[r]}
+                    {roleLabel(r)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t('org.members.inviteLocale')}>
+              <select name="locale" defaultValue={locale}>
+                {UI_LOCALES.map((l) => (
+                  <option key={l} value={l} lang={l}>
+                    {UI_LOCALE_LABELS[l]}
                   </option>
                 ))}
               </select>
             </Field>
           </AsyncForm>
           {props.invitations.length > 0 && (
-            <ul className="adm-list" aria-label="招待中">
+            <ul className="adm-list" aria-label={t('org.members.pending')}>
               {props.invitations.map((i) => (
                 <li key={i.id} className="adm-row">
                   <span>{i.email}</span>
-                  <span className="adm-badge">{props.roleLabels[i.role]}</span>
+                  <span className="adm-badge">{roleLabel(i.role)}</span>
                   <span className="adm-muted">
-                    期限 {new Date(i.expiresAt).toLocaleDateString('ja-JP')}
+                    {t('org.members.expires', {
+                      date: fmt.dateTime(i.expiresAt, { dateOnly: true }),
+                    })}
                   </span>
                   <button
                     className="adm-btn adm-btn--small"
@@ -154,11 +173,11 @@ export function MembersClient(props: {
                           apiFetch(`/api/v1/orgs/${props.orgId}/invitations/${i.id}`, {
                             method: 'DELETE',
                           }),
-                        '招待を取り消しました',
+                        t('org.members.revoked'),
                       )
                     }
                   >
-                    取り消す
+                    {t('org.members.revoke')}
                   </button>
                 </li>
               ))}

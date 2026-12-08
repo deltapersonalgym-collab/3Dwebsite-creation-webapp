@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
+import { useFormat, useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 interface ExportView {
@@ -26,14 +28,6 @@ interface DeletionStatus {
   canRequest: boolean;
 }
 
-const dateTime = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleString('ja-JP', {
-        dateStyle: 'long',
-        timeStyle: 'short',
-        timeZone: 'Asia/Tokyo',
-      })
-    : '';
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 export function SettingsClient(props: {
@@ -45,6 +39,15 @@ export function SettingsClient(props: {
   exports: ExportView[];
   deletion: DeletionStatus;
 }) {
+  const t = useT();
+  const fmt = useFormat();
+  const dateTime = (iso: string | null) => (iso ? fmt.dateTime(iso, { style: 'long' }) : '');
+  /** 削除を止めている理由を理由コードから表示する（知らないコードはサーバーの文言のまま） */
+  const blockerText = (b: { code: string; message: string }) => {
+    const key = `org.blockers.delete.${b.code}` as MessageKey;
+    const text = t(key, { org: props.org.name });
+    return text === key ? b.message : text;
+  };
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [exports, setExports] = useState(props.exports);
   const [requireApproval, setRequireApproval] = useState(props.org.requirePublishApproval);
@@ -71,7 +74,10 @@ export function SettingsClient(props: {
       setMessage({ kind: 'ok', text: ok });
       if (reload) window.location.reload();
     } catch (e) {
-      setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : '失敗しました' });
+      setMessage({
+        kind: 'error',
+        text: e instanceof ApiError ? e.message : t('org.settings.failed'),
+      });
     }
   };
 
@@ -88,11 +94,11 @@ export function SettingsClient(props: {
 
       <section className="adm-card adm-stack" aria-labelledby="org-info">
         <h2 className="adm-h2" id="org-info">
-          組織の情報
+          {t('org.settings.info')}
         </h2>
         {props.canManage ? (
           <AsyncForm
-            submitLabel="保存する"
+            submitLabel={t('org.settings.save')}
             onSubmit={async (data) => {
               const slug = String(data.get('slug'));
               await apiFetch(base, {
@@ -102,27 +108,23 @@ export function SettingsClient(props: {
               window.location.assign(`/app/${slug}/settings`);
             }}
           >
-            <Field label="組織名">
+            <Field label={t('org.settings.name')}>
               <input className="adm-input" name="name" defaultValue={props.org.name} required />
             </Field>
-            <Field label="組織URL（/app/ の後）">
+            <Field label={t('org.settings.slug')}>
               <input className="adm-input" name="slug" defaultValue={props.org.slug} required />
             </Field>
           </AsyncForm>
         ) : (
-          <p>
-            {props.org.name}（/app/{props.org.slug}）
-          </p>
+          <p>{t('org.settings.summary', { name: props.org.name, slug: props.org.slug })}</p>
         )}
       </section>
 
       <section className="adm-card adm-stack" aria-labelledby="approval">
         <h2 className="adm-h2" id="approval">
-          公開の承認
+          {t('org.settings.approval')}
         </h2>
-        <p className="adm-muted">
-          オンにすると、下書きは承認者の承認を受けた版だけを公開できます。承認の後に下書きを変えると、もう一度承認が必要です。依頼した本人は承認できません。前の公開版へ戻す操作は、緊急時のため承認なしでできます（履歴に残ります）。
-        </p>
+        <p className="adm-muted">{t('org.settings.approvalHelp')}</p>
         <label className="adm-row">
           <input
             type="checkbox"
@@ -139,26 +141,22 @@ export function SettingsClient(props: {
                   });
                   setRequireApproval(r.org.requirePublishApproval);
                 },
-                next ? '公開に承認を必須にしました' : '公開の承認を任意にしました',
+                next ? t('org.settings.approvalOn') : t('org.settings.approvalOff'),
                 false,
               );
             }}
           />
-          <span>公開に承認を必須にする</span>
+          <span>{t('org.settings.approvalLabel')}</span>
         </label>
-        {!props.canManage && <p className="adm-muted">変更できるのは所有者・管理者です。</p>}
+        {!props.canManage && <p className="adm-muted">{t('org.settings.approvalManagersOnly')}</p>}
       </section>
 
       {props.canExport && (
         <section className="adm-card adm-stack" aria-labelledby="export">
           <h2 className="adm-h2" id="export">
-            データの書き出し
+            {t('org.settings.export')}
           </h2>
-          <p className="adm-muted">
-            サイトの各版の設計データ、事業情報、素材のファイル、問い合わせの受信内容、承認と監査の履歴を
-            ZIP にまとめます。大きい組織は複数の ZIP
-            に分けます。完了するとメールで知らせ、7日間ダウンロードできます。問い合わせの受信内容など個人情報を含むため、取り扱いに注意してください。
-          </p>
+          <p className="adm-muted">{t('org.settings.exportHelp')}</p>
           <div className="adm-row">
             <button
               className="adm-btn adm-btn--primary"
@@ -170,12 +168,12 @@ export function SettingsClient(props: {
                     const r = await apiFetch<{ exports: ExportView[] }>(`${base}/exports`);
                     setExports(r.exports);
                   },
-                  '書き出しを受け付けました。完了したらメールでお知らせします',
+                  t('org.settings.exportQueued'),
                   false,
                 )
               }
             >
-              {working ? '書き出し中…' : 'データを書き出す'}
+              {working ? t('org.settings.exporting') : t('org.settings.exportStart')}
             </button>
           </div>
           {exports.length > 0 && (
@@ -183,9 +181,9 @@ export function SettingsClient(props: {
               <table className="adm-table" data-testid="exports">
                 <thead>
                   <tr>
-                    <th>依頼</th>
-                    <th>状態</th>
-                    <th>ダウンロード</th>
+                    <th>{t('org.settings.colRequest')}</th>
+                    <th>{t('org.settings.colStatus')}</th>
+                    <th>{t('org.settings.colDownload')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -206,11 +204,13 @@ export function SettingsClient(props: {
                                 : 'adm-badge--warn'
                           }`}
                         >
-                          {x.statusLabel}
+                          {t(`org.settings.exportStatus.${x.status}`)}
                         </span>
                         {x.error && <div className="adm-muted">{x.error.message}</div>}
                         {x.status === 'succeeded' && x.expiresAt && (
-                          <div className="adm-muted">{dateTime(x.expiresAt)}まで</div>
+                          <div className="adm-muted">
+                            {t('org.settings.exportUntil', { date: dateTime(x.expiresAt) })}
+                          </div>
                         )}
                       </td>
                       <td>
@@ -222,7 +222,11 @@ export function SettingsClient(props: {
                                 download
                                 data-testid="export-part"
                               >
-                                ZIP {p.index}/{x.parts.length}（{mb(p.bytes)}）
+                                {t('org.settings.exportPart', {
+                                  index: p.index,
+                                  total: x.parts.length,
+                                  size: mb(p.bytes),
+                                })}
                               </a>
                             </div>
                           ))}
@@ -238,7 +242,7 @@ export function SettingsClient(props: {
 
       <section className="adm-card adm-stack" aria-labelledby="deletion">
         <h2 className="adm-h2" id="deletion">
-          組織の削除
+          {t('org.settings.deletion')}
         </h2>
         {props.deletion.scheduledFor ? (
           <>
@@ -247,10 +251,11 @@ export function SettingsClient(props: {
               className="adm-alert adm-alert--error"
               data-testid="deletion-scheduled"
             >
-              {dateTime(props.deletion.scheduledFor)}に、この組織のすべてのデータを削除します（
-              {props.deletion.requestedByName ?? '所有者'}さんが
-              {dateTime(props.deletion.requestedAt)}
-              に申請）。それまで管理画面は閲覧のみで、公開サイトは停止中です。
+              {t('org.settings.deletionScheduled', {
+                at: dateTime(props.deletion.scheduledFor),
+                name: props.deletion.requestedByName ?? t('org.settings.deletionOwner'),
+                requestedAt: dateTime(props.deletion.requestedAt),
+              })}
             </div>
             {props.isOwner ? (
               <div className="adm-row">
@@ -259,30 +264,29 @@ export function SettingsClient(props: {
                   onClick={() =>
                     run(
                       () => apiFetch(`${base}/deletion`, { method: 'DELETE' }),
-                      '削除を取り消しました',
+                      t('org.settings.deletionCanceled'),
                     )
                   }
                 >
-                  削除を取り消す
+                  {t('org.settings.deletionCancel')}
                 </button>
               </div>
             ) : (
-              <p className="adm-muted">取り消せるのは所有者です。</p>
+              <p className="adm-muted">{t('org.settings.deletionCancelOwnerOnly')}</p>
             )}
           </>
         ) : (
           <>
             <p className="adm-muted">
-              申請から{props.deletion.graceDays}
-              日後に、サイト・素材・問い合わせの受信内容・メンバー・監査履歴を含むすべてのデータを削除します。その間は閲覧のみになり、公開サイトは停止します。所有者は期限まで取り消せます。必要なデータは先に書き出してください。バックアップに残る分は運用の保持期間の後に消えます。
+              {t('org.settings.deletionHelp', { days: props.deletion.graceDays })}
             </p>
             {props.deletion.blocker && (
-              <div className="adm-alert adm-alert--warn">{props.deletion.blocker.message}</div>
+              <div className="adm-alert adm-alert--warn">{blockerText(props.deletion.blocker)}</div>
             )}
             {props.isOwner ? (
               props.deletion.canRequest && (
                 <AsyncForm
-                  submitLabel="組織の削除を申請する"
+                  submitLabel={t('org.settings.deletionRequest')}
                   onSubmit={async (data) => {
                     await apiFetch(`${base}/deletion`, {
                       method: 'POST',
@@ -294,10 +298,10 @@ export function SettingsClient(props: {
                     window.location.reload();
                   }}
                 >
-                  <Field label={`確認のため組織名「${props.org.name}」を入力`}>
+                  <Field label={t('org.settings.deletionConfirmName', { name: props.org.name })}>
                     <input className="adm-input" name="confirmName" autoComplete="off" required />
                   </Field>
-                  <Field label="パスワード">
+                  <Field label={t('org.settings.password')}>
                     <input
                       className="adm-input"
                       name="password"
@@ -309,7 +313,7 @@ export function SettingsClient(props: {
                 </AsyncForm>
               )
             ) : (
-              <p className="adm-muted">削除を申請できるのは所有者です。</p>
+              <p className="adm-muted">{t('org.settings.deletionRequestOwnerOnly')}</p>
             )}
           </>
         )}

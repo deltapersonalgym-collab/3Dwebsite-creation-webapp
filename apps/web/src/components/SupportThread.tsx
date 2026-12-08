@@ -1,6 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { useLocale, useT } from '@/i18n/client';
+import { formatDateTime } from '@/i18n/format';
+import type { UiLocale } from '@/i18n/locales';
+import type { MessageKey } from '@/i18n/t';
 import { ApiError } from '@/lib/api-client';
 
 export interface SupportMessage {
@@ -12,18 +16,16 @@ export interface SupportMessage {
 }
 export type SupportStatus = 'open' | 'answered' | 'closed';
 
-export const SUPPORT_STATUS: Record<SupportStatus, { label: string; cls: string }> = {
-  open: { label: '運営の対応待ち', cls: 'adm-badge--warn' },
-  answered: { label: '返信あり', cls: 'adm-badge--ok' },
-  closed: { label: '解決済み', cls: '' },
+/** 状態ごとの表示名（辞書のキー）と見た目 */
+export const SUPPORT_STATUS: Record<SupportStatus, { labelKey: MessageKey; cls: string }> = {
+  open: { labelKey: 'org.support.statuses.open', cls: 'adm-badge--warn' },
+  answered: { labelKey: 'org.support.statuses.answered', cls: 'adm-badge--ok' },
+  closed: { labelKey: 'org.support.statuses.closed', cls: '' },
 };
 
-export const supportTime = (s: string) =>
-  new Date(s).toLocaleString('ja-JP', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Tokyo',
-  });
+/** 日時（日本時間）。locale を省くと日本語で表示する */
+export const supportTime = (s: string, locale: UiLocale = 'ja') =>
+  formatDateTime(s, locale, { style: 'medium' });
 
 const newRequestId = () => `req_${crypto.randomUUID().replace(/-/g, '')}`;
 
@@ -47,21 +49,25 @@ export function SupportThread({
   onReply: (body: string, requestId: string) => Promise<void>;
   onClose: (() => Promise<void>) | null;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const [body, setBody] = useState('');
   const [requestId, setRequestId] = useState(newRequestId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="adm-stack">
-      <ol className="support__thread" aria-label="やり取り">
+      <ol className="support__thread" aria-label={t('org.support.thread')}>
         {messages.map((m) => (
           <li
             key={m.id}
             className={`adm-card support__msg-card${m.authorKind === 'operator' ? ' support__msg--operator' : ''}`}
           >
             <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-              <strong>{m.authorName}</strong>
-              <span className="adm-muted">{supportTime(m.createdAt)}</span>
+              <strong>
+                {m.authorKind === 'operator' ? t('org.support.operator') : m.authorName}
+              </strong>
+              <span className="adm-muted">{supportTime(m.createdAt, locale)}</span>
             </div>
             <p className="support__msg">{m.body}</p>
           </li>
@@ -80,9 +86,7 @@ export function SupportThread({
               setBody('');
               setRequestId(newRequestId());
             } catch (err) {
-              setError(
-                err instanceof ApiError ? err.message : '送信できませんでした。再度お試しください',
-              );
+              setError(err instanceof ApiError ? err.message : t('org.support.sendFailed'));
             } finally {
               setPending(false);
             }
@@ -104,7 +108,7 @@ export function SupportThread({
           )}
           <div className="adm-row">
             <button className="adm-btn adm-btn--primary" disabled={pending || !body.trim()}>
-              {pending ? '送信中…' : '送信する'}
+              {pending ? t('org.support.sending') : t('org.support.send')}
             </button>
             {onClose && status !== 'closed' && (
               <button
@@ -117,13 +121,13 @@ export function SupportThread({
                   try {
                     await onClose();
                   } catch (err) {
-                    setError(err instanceof ApiError ? err.message : '処理できませんでした');
+                    setError(err instanceof ApiError ? err.message : t('org.support.closeFailed'));
                   } finally {
                     setPending(false);
                   }
                 }}
               >
-                解決済みにする
+                {t('org.support.close')}
               </button>
             )}
           </div>

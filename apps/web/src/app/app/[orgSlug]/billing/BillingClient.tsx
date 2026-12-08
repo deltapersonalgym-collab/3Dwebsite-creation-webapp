@@ -1,6 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useFormat, useLocale, useT } from '@/i18n/client';
+import { formatNumber } from '@/i18n/format';
+import type { UiLocale } from '@/i18n/locales';
+import type { Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 type PlanKey = 'free' | 'starter' | 'business';
@@ -76,42 +80,72 @@ const STATE_BADGE: Record<State, string> = {
   ended: 'adm-badge--danger',
 };
 
-const INVOICE_STATUS: Record<string, { label: string; cls: string }> = {
-  paid: { label: '支払い済み', cls: 'adm-badge--ok' },
-  open: { label: '未払い', cls: 'adm-badge--warn' },
-  uncollectible: { label: '回収不能', cls: 'adm-badge--danger' },
-  void: { label: '無効', cls: '' },
-  draft: { label: '作成中', cls: '' },
-};
-
-const INTERVAL: Record<Price['interval'], string> = {
-  day: '日',
-  week: '週',
-  month: '月',
-  year: '年',
-};
+/** 請求書の状態ごとの見た目（表示名は辞書の org.billing.invoiceStatus） */
+const INVOICE_STATUS = {
+  paid: 'adm-badge--ok',
+  open: 'adm-badge--warn',
+  uncollectible: 'adm-badge--danger',
+  void: '',
+  draft: '',
+} as const;
+type InvoiceStatus = keyof typeof INVOICE_STATUS;
+const isInvoiceStatus = (s: string): s is InvoiceStatus => Object.hasOwn(INVOICE_STATUS, s);
 
 /** 日付は日本時間で表示する（サーバーの描画と画面の表示で同じ日付にする） */
-const date = (s: string | null) =>
-  s ? new Date(s).toLocaleDateString('ja-JP', { dateStyle: 'long', timeZone: 'Asia/Tokyo' }) : '—';
-
-function money(amount: number, currency: string) {
-  // 円は最小単位が1円。そのほかの通貨は決済サービスの最小単位（1/100）で届く
-  const zeroDecimal = ['jpy', 'krw', 'vnd'].includes(currency.toLowerCase());
-  return new Intl.NumberFormat('ja-JP', {
-    style: 'currency',
-    currency: currency.toUpperCase(),
-  }).format(zeroDecimal ? amount : amount / 100);
+function useDate() {
+  const fmt = useFormat();
+  return (s: string | null) => (s ? fmt.dateTime(s, { style: 'long', dateOnly: true }) : '—');
 }
 
-function priceText(p: Price) {
-  const tax =
-    p.taxBehavior === 'inclusive'
-      ? '（税込）'
-      : p.taxBehavior === 'exclusive'
-        ? '（税別。消費税は決済画面で加算）'
-        : '（税の扱いは決済画面で表示）';
-  return `${money(p.amount, p.currency)}／${INTERVAL[p.interval]}${tax}`;
+function money(amount: number, currency: string, locale: UiLocale) {
+  // 円は最小単位が1円。そのほかの通貨は決済サービスの最小単位（1/100）で届く
+  const zeroDecimal = ['jpy', 'krw', 'vnd'].includes(currency.toLowerCase());
+  return formatNumber(zeroDecimal ? amount : amount / 100, locale, {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+  });
+}
+
+function priceText(p: Price, t: Translate, locale: UiLocale) {
+  return t(`org.billing.price.${p.taxBehavior}`, {
+    amount: money(p.amount, p.currency, locale),
+    interval: t(`org.billing.interval.${p.interval}`),
+  });
+}
+
+/** 文言の中の差し込み位置で分け、そこに要素（強調・リンク）を置けるようにする（語順が言語ごとに違うため） */
+const SLOT = '\u0000';
+function withSlot(text: string, node: ReactNode) {
+  const i = text.indexOf(SLOT);
+  if (i < 0) return text;
+  return (
+    <>
+      {text.slice(0, i)}
+      {node}
+      {text.slice(i + SLOT.length)}
+    </>
+  );
+}
+
+/** 今の利用量で収まらない項目（サーバーの overLimits と同じ判定。表示を利用者の言語にするため画面で組み立てる） */
+function overLimitItems(t: Translate, l: Limits, usage: BillingOverview['usage']): string[] {
+  const over: string[] = [];
+  if (usage.sites > l.sites)
+    over.push(t('org.billing.over.sites', { used: usage.sites, max: l.sites }));
+  if (usage.customDomains > l.customDomains)
+    over.push(
+      t('org.billing.over.customDomains', { used: usage.customDomains, max: l.customDomains }),
+    );
+  if (usage.members > l.members)
+    over.push(t('org.billing.over.members', { used: usage.members, max: l.members }));
+  if (usage.storageBytes > l.storageMb * 1024 * 1024)
+    over.push(
+      t('org.billing.over.storage', {
+        used: Math.ceil(usage.storageBytes / 1024 / 1024),
+        max: l.storageMb,
+      }),
+    );
+  return over;
 }
 
 const mb = (bytes: number) => Math.ceil(bytes / 1024 / 1024);
@@ -125,30 +159,26 @@ function UsageRow({
   label: string;
   used: number;
   max: number;
-  unit: string;
+  unit: 'count' | 'people' | 'mb' | 'yen';
 }) {
+  const t = useT();
   if (max === 0 && used === 0) {
     // プランの対象外（例：無料プランの独自ドメイン）。上限に達したようには見せない
     return (
       <tr>
         <th scope="row">{label}</th>
-        <td className="adm-muted">このプランでは使えません</td>
+        <td className="adm-muted">{t('org.billing.usage.notInPlan')}</td>
       </tr>
     );
   }
   const over = used >= max;
+  const amount = (n: number) => t(`org.billing.unit.${unit}`, { n });
   return (
     <tr>
       <th scope="row">{label}</th>
       <td>
-        <span className={over ? 'billing__over' : undefined}>
-          {used.toLocaleString('ja-JP')}
-          {unit}
-        </span>{' '}
-        <span className="adm-muted">
-          ／ 上限 {max.toLocaleString('ja-JP')}
-          {unit}
-        </span>
+        <span className={over ? 'billing__over' : undefined}>{amount(used)}</span>{' '}
+        <span className="adm-muted">{t('org.billing.usage.limit', { max: amount(max) })}</span>
         <meter
           className="billing__meter"
           min={0}
@@ -158,7 +188,7 @@ function UsageRow({
           optimum={0}
           low={Math.max(max, 1) * 0.8}
           high={Math.max(max, 1) * 0.999}
-          aria-label={`${label}の利用`}
+          aria-label={t('org.billing.usage.meter', { label })}
         />
       </td>
     </tr>
@@ -167,57 +197,45 @@ function UsageRow({
 
 /** 契約の状態ごとの説明（公開サイト・管理画面がどうなっているか） */
 function StateExplanation({ o }: { o: BillingOverview }) {
+  const t = useT();
+  const date = useDate();
   const a = o.account;
   switch (a.state) {
     case 'unmanaged':
-      return (
-        <p className="adm-muted">
-          この環境では契約・請求を管理していません。機能の上限はありません。
-        </p>
-      );
+      return <p className="adm-muted">{t('org.billing.explain.unmanaged')}</p>;
     case 'free':
-      return (
-        <p>
-          無料プランです。有料のプランを申し込むと、サイト・独自ドメイン・メンバーを増やせます。
-        </p>
-      );
+      return <p>{t('org.billing.explain.free')}</p>;
     case 'active':
       return a.source === 'manual' ? (
-        <p>個別の契約です。プランの変更・解約は運営者にお問い合わせください。</p>
+        <p>{t('org.billing.explain.manual')}</p>
       ) : (
-        <p>次回の更新日は {date(a.periodEnd)} です。更新日に自動でお支払いします。</p>
+        <p>{t('org.billing.explain.active', { date: date(a.periodEnd) })}</p>
       );
     case 'canceling':
-      return (
-        <p>
-          {date(a.periodEnd)}{' '}
-          に契約が終わります。それまではこれまでどおり使えます。解約の予約はいつでも取り消せます。
-        </p>
-      );
+      return <p>{t('org.billing.explain.canceling', { date: date(a.periodEnd) })}</p>;
     case 'past_due':
       return (
         <div role="alert" className="adm-alert adm-alert--warn">
-          お支払いを確認できませんでした。{date(a.graceUntil)}{' '}
-          までに支払い方法を更新してください。期限を過ぎると、公開・AI・追加を止めます（公開中のサイトはそのまま表示されます）。
+          {t('org.billing.explain.pastDue', { date: date(a.graceUntil) })}
         </div>
       );
     case 'restricted':
       return (
         <div role="alert" className="adm-alert adm-alert--error">
-          お支払いが確認できないため、公開・AI・サイトやメンバーの追加を止めています。公開中のサイトの表示と編集は続けられます。支払い方法を更新すると、すぐに元に戻ります。
+          {t('org.billing.explain.restricted')}
         </div>
       );
     case 'ended':
       return a.purged ? (
         <div role="alert" className="adm-alert adm-alert--error">
-          契約が終了し、保持期間を過ぎたため、サイト・素材を削除しました。続けて使うには新しい組織を作成してください。
+          {t('org.billing.explain.purged')}
         </div>
       ) : (
         <div role="alert" className="adm-alert adm-alert--error">
-          {date(a.endedAt)}{' '}
-          に契約が終了しました。公開していたサイトは「このサイトは公開を終了しました」と表示しています。管理画面は閲覧のみです。
-          <strong>{date(a.purgeAfter)}</strong>{' '}
-          にサイト・素材を削除します。それまでに再び申し込めば、そのまま元に戻ります。
+          {withSlot(
+            t('org.billing.explain.ended', { endedAt: date(a.endedAt), purgeAfter: SLOT }),
+            <strong>{date(a.purgeAfter)}</strong>,
+          )}
         </div>
       );
   }
@@ -234,6 +252,10 @@ export function BillingClient({
   initial: BillingOverview;
   aiUsedYen: number;
 }) {
+  const t = useT();
+  const locale = useLocale();
+  const date = useDate();
+  const planName = (key: PlanKey) => t(`org.billing.plans.${key}.name`);
   const [o, setO] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string } | null>(
@@ -254,7 +276,7 @@ export function BillingClient({
     if (!result) return;
     window.history.replaceState(null, '', `/app/${orgSlug}/billing`);
     if (result === 'canceled') {
-      setMessage({ kind: 'warn', text: 'お申し込みを中断しました。料金は請求されていません。' });
+      setMessage({ kind: 'warn', text: t('org.billing.checkoutCanceled') });
       return;
     }
     const sessionId = q.get('session_id');
@@ -265,17 +287,17 @@ export function BillingClient({
         await reload();
         setMessage(
           r.status === 'complete'
-            ? { kind: 'ok', text: 'お申し込みが完了しました。ありがとうございます。' }
+            ? { kind: 'ok', text: t('org.billing.checkoutComplete') }
             : {
                 kind: 'warn',
-                text: 'お支払いを確認しています。反映まで少しお待ちください。',
+                text: t('org.billing.checkoutPending'),
               },
         );
       })
       .catch((e: unknown) =>
         setMessage({
           kind: 'error',
-          text: e instanceof ApiError ? e.message : '申し込みの状態を確認できませんでした',
+          text: e instanceof ApiError ? e.message : t('org.billing.checkoutCheckFailed'),
         }),
       )
       .finally(() => setBusy(null));
@@ -299,7 +321,7 @@ export function BillingClient({
     } catch (e) {
       setMessage({
         kind: 'error',
-        text: e instanceof ApiError ? e.message : '処理できませんでした。再度お試しください',
+        text: e instanceof ApiError ? e.message : t('org.billing.failed'),
       });
       if (e instanceof ApiError && e.status !== 0) await reload().catch(() => null);
     } finally {
@@ -316,18 +338,13 @@ export function BillingClient({
 
   const change = (plan: PlanKey, name: string) =>
     act(`change:${plan}`, async () => {
-      if (
-        !window.confirm(
-          `${name}プランに変更します。今の期間の残りの日数に応じて、差額をすぐに請求（または次回の請求から差し引き）します。よろしいですか？`,
-        )
-      )
-        return null;
+      if (!window.confirm(t('org.billing.changeConfirm', { plan: name }))) return null;
       setO(
         await apiFetch<BillingOverview>(`${base}/plan`, {
           body: { plan, requestId: crypto.randomUUID() },
         }),
       );
-      return `${name}プランに変更しました。`;
+      return t('org.billing.changed', { plan: name });
     });
 
   const cancel = (on: boolean) =>
@@ -335,14 +352,14 @@ export function BillingClient({
       if (
         on &&
         !window.confirm(
-          `${date(a.periodEnd)} に契約を終了します。終了後、公開中のサイトは表示を止め、${o.retentionDays}日後にデータを削除します。よろしいですか？`,
+          t('org.billing.cancelConfirm', { date: date(a.periodEnd), days: o.retentionDays }),
         )
       )
         return null;
       setO(await apiFetch<BillingOverview>(`${base}/cancel`, { body: { cancel: on } }));
       return on
-        ? `解約を予約しました。${date(a.periodEnd)} まではこれまでどおり使えます。`
-        : '解約の予約を取り消しました。';
+        ? t('org.billing.cancelScheduled', { date: date(a.periodEnd) })
+        : t('org.billing.cancelWithdrawn');
     });
 
   const portal = () =>
@@ -369,32 +386,32 @@ export function BillingClient({
       )}
       {busy === 'confirm' && (
         <div role="status" className="adm-alert adm-alert--warn">
-          お申し込みの状態を確認しています…
+          {t('org.billing.confirming')}
         </div>
       )}
 
       <section className="adm-card adm-stack" aria-labelledby="billing-current">
         <div className="adm-row" style={{ justifyContent: 'space-between' }}>
           <h2 id="billing-current" className="adm-h2" style={{ margin: 0 }}>
-            現在の契約
+            {t('org.billing.current')}
           </h2>
           <span className={`adm-badge ${STATE_BADGE[a.state]}`} data-testid="billing-state">
-            {a.stateLabel}
+            {t(`org.billing.stateLabel.${a.state}`)}
           </span>
         </div>
         {o.managed && (
           <p style={{ margin: 0 }}>
-            プラン：
-            <strong data-testid="billing-plan">
-              {a.state === 'ended' ? 'なし（契約終了）' : a.planName}
-            </strong>
-            {manual && <span className="adm-badge"> 個別の契約</span>}
+            {withSlot(
+              t('org.billing.plan', { plan: SLOT }),
+              <strong data-testid="billing-plan">
+                {a.state === 'ended' ? t('org.billing.noPlanEnded') : planName(a.plan)}
+              </strong>,
+            )}
+            {manual && <span className="adm-badge"> {t('org.billing.manualBadge')}</span>}
           </p>
         )}
         <StateExplanation o={o} />
-        {o.managed && !o.canManage && (
-          <p className="adm-muted">契約の申込・変更・解約は、組織の所有者だけが行えます。</p>
-        )}
+        {o.managed && !o.canManage && <p className="adm-muted">{t('org.billing.ownerOnly')}</p>}
         {canAct && (
           <div className="adm-row">
             {(a.state === 'past_due' || a.state === 'restricted') && (
@@ -403,7 +420,7 @@ export function BillingClient({
                 disabled={!!busy}
                 onClick={() => void portal()}
               >
-                支払い方法を更新する
+                {t('org.billing.updatePayment')}
               </button>
             )}
             {a.state === 'canceling' && (
@@ -412,12 +429,12 @@ export function BillingClient({
                 disabled={!!busy}
                 onClick={() => void cancel(false)}
               >
-                解約の予約を取り消す
+                {t('org.billing.resume')}
               </button>
             )}
             {a.hasPaymentAccount && a.state !== 'past_due' && a.state !== 'restricted' && (
               <button className="adm-btn" disabled={!!busy} onClick={() => void portal()}>
-                支払い方法・領収書を管理
+                {t('org.billing.portal')}
               </button>
             )}
             {(a.state === 'active' || a.state === 'past_due' || a.state === 'restricted') && (
@@ -426,7 +443,7 @@ export function BillingClient({
                 disabled={!!busy}
                 onClick={() => void cancel(true)}
               >
-                期間の終わりで解約する
+                {t('org.billing.cancelAtPeriodEnd')}
               </button>
             )}
           </div>
@@ -436,39 +453,44 @@ export function BillingClient({
       {o.managed && (
         <section className="adm-card" aria-labelledby="billing-usage">
           <h2 id="billing-usage" className="adm-h2">
-            利用量と上限
+            {t('org.billing.usage.heading')}
           </h2>
           <table className="adm-table billing__usage">
             <tbody>
-              <UsageRow label="サイト" used={o.usage.sites} max={limits.sites} unit="件" />
               <UsageRow
-                label="独自ドメイン"
+                label={t('org.billing.usage.sites')}
+                used={o.usage.sites}
+                max={limits.sites}
+                unit="count"
+              />
+              <UsageRow
+                label={t('org.billing.usage.customDomains')}
                 used={o.usage.customDomains}
                 max={limits.customDomains}
-                unit="件"
+                unit="count"
               />
               <UsageRow
-                label="メンバー（招待中を含む）"
+                label={t('org.billing.usage.members')}
                 used={o.usage.members}
                 max={limits.members}
-                unit="人"
+                unit="people"
               />
               <UsageRow
-                label="素材の保存容量"
+                label={t('org.billing.usage.storage')}
                 used={mb(o.usage.storageBytes)}
                 max={limits.storageMb}
-                unit="MB"
+                unit="mb"
               />
               <UsageRow
-                label="今月のAIの利用"
+                label={t('org.billing.usage.ai')}
                 used={Math.ceil(aiUsedYen)}
                 max={limits.aiMonthlyBudgetYen}
-                unit="円"
+                unit="yen"
               />
             </tbody>
           </table>
           <p className="adm-muted" style={{ marginBottom: 0 }}>
-            上限に達すると、その項目の追加・AIの依頼を受け付けません。すでにあるサイトの表示・編集は続けられます。
+            {t('org.billing.usage.note')}
           </p>
         </section>
       )}
@@ -476,12 +498,14 @@ export function BillingClient({
       {o.managed && (
         <section aria-labelledby="billing-plans" className="adm-stack">
           <h2 id="billing-plans" className="adm-h2" style={{ margin: 0 }}>
-            プラン
+            {t('org.billing.plansHeading')}
           </h2>
           <ul className="billing__plans">
             {o.plans.map((p) => {
               const current = p.key === a.plan && a.state !== 'ended';
               const paidPlan = p.key !== 'free';
+              const name = planName(p.key);
+              const over = overLimitItems(t, p.limits, o.usage);
               return (
                 <li
                   key={p.key}
@@ -490,33 +514,41 @@ export function BillingClient({
                 >
                   <div className="adm-row" style={{ justifyContent: 'space-between' }}>
                     <h3 className="adm-h2" style={{ margin: 0 }}>
-                      {p.name}
+                      {name}
                     </h3>
-                    {current && <span className="adm-badge adm-badge--ok">ご利用中</span>}
+                    {current && (
+                      <span className="adm-badge adm-badge--ok">{t('org.billing.inUse')}</span>
+                    )}
                   </div>
                   <p className="billing__price">
                     {!paidPlan
-                      ? '￥0／月'
+                      ? t('org.billing.freePrice')
                       : p.price
-                        ? priceText(p.price)
-                        : '料金を取得できませんでした（時間をおいて再読み込みしてください）'}
+                        ? priceText(p.price, t, locale)
+                        : t('org.billing.priceUnavailable')}
                   </p>
                   <p className="adm-muted" style={{ margin: 0 }}>
-                    {p.description}
+                    {t(`org.billing.plans.${p.key}.description`)}
                   </p>
                   <ul className="billing__limits">
-                    <li>サイト {p.limits.sites}件</li>
+                    <li>{t('org.billing.limits.sites', { n: p.limits.sites })}</li>
                     <li>
-                      独自ドメイン{' '}
-                      {p.limits.customDomains === 0 ? 'なし' : `${p.limits.customDomains}件`}
+                      {p.limits.customDomains === 0
+                        ? t('org.billing.limits.domainsNone')
+                        : t('org.billing.limits.domains', { n: p.limits.customDomains })}
                     </li>
-                    <li>メンバー {p.limits.members}人</li>
-                    <li>素材 {(p.limits.storageMb / 1000).toLocaleString('ja-JP')}GB</li>
-                    <li>AI 月{p.limits.aiMonthlyBudgetYen.toLocaleString('ja-JP')}円分</li>
+                    <li>{t('org.billing.limits.members', { n: p.limits.members })}</li>
+                    <li>{t('org.billing.limits.storage', { gb: p.limits.storageMb / 1000 })}</li>
+                    <li>{t('org.billing.limits.ai', { yen: p.limits.aiMonthlyBudgetYen })}</li>
                   </ul>
                   {canAct && paidPlan && !current && p.overLimits.length > 0 && paid && (
                     <p className="adm-muted" style={{ margin: 0 }}>
-                      今の利用量が上限を超えています：{p.overLimits.join('、')}
+                      {t('org.billing.overLimits', {
+                        // 画面の判定と数が合わないとき（サーバーに新しい項目が増えた等）はサーバーの文言を出す
+                        items: (over.length === p.overLimits.length ? over : p.overLimits).join(
+                          t('org.billing.listSeparator'),
+                        ),
+                      })}
                     </p>
                   )}
                   {canAct && paidPlan && !paid && (
@@ -525,7 +557,9 @@ export function BillingClient({
                       disabled={!!busy || !p.price}
                       onClick={() => void checkout(p.key)}
                     >
-                      {busy === `checkout:${p.key}` ? '決済画面を準備中…' : `${p.name}を申し込む`}
+                      {busy === `checkout:${p.key}`
+                        ? t('org.billing.preparingCheckout')
+                        : t('org.billing.subscribe', { plan: name })}
                     </button>
                   )}
                   {canAct && paidPlan && paid && !current && (
@@ -538,14 +572,16 @@ export function BillingClient({
                         a.state === 'past_due' ||
                         a.state === 'restricted'
                       }
-                      onClick={() => void change(p.key, p.name)}
+                      onClick={() => void change(p.key, name)}
                     >
-                      {busy === `change:${p.key}` ? '変更中…' : `${p.name}に変更`}
+                      {busy === `change:${p.key}`
+                        ? t('org.billing.changing')
+                        : t('org.billing.changeTo', { plan: name })}
                     </button>
                   )}
                   {canAct && !paidPlan && a.state === 'active' && (
                     <p className="adm-muted" style={{ margin: 0 }}>
-                      無料プランに戻すには、期間の終わりで解約してください。
+                      {t('org.billing.freeDowngrade')}
                     </p>
                   )}
                 </li>
@@ -554,15 +590,14 @@ export function BillingClient({
           </ul>
           {manual && (
             <p className="adm-muted">
-              個別の契約のため、プランの変更は
-              <a href={`/app/${orgSlug}/support`}>問い合わせ</a>からご連絡ください。
+              {withSlot(
+                t('org.billing.manualNote', { link: SLOT }),
+                <a href={`/app/${orgSlug}/support`}>{t('org.billing.manualNoteLink')}</a>,
+              )}
             </p>
           )}
           <p className="adm-muted" style={{ margin: 0 }}>
-            お支払いはクレジットカードで、決済サービスの画面で行います。カード番号はこのサービスに保存しません。
-            契約が終わると公開中のサイトの表示を止め、{o.retentionDays}
-            日後にサイト・素材を削除します（それまでに再び申し込めば元に戻ります）。お支払いができなかったときは
-            {o.graceDays}日の猶予の後、公開・AI・追加を止めます。
+            {t('org.billing.paymentNote', { retention: o.retentionDays, grace: o.graceDays })}
           </p>
         </section>
       )}
@@ -570,45 +605,52 @@ export function BillingClient({
       {o.managed && (
         <section className="adm-card" aria-labelledby="billing-invoices">
           <h2 id="billing-invoices" className="adm-h2">
-            請求書
+            {t('org.billing.invoices')}
           </h2>
           {o.invoices.length === 0 ? (
             <p className="adm-muted" style={{ margin: 0 }}>
-              まだ請求はありません。
+              {t('org.billing.noInvoices')}
             </p>
           ) : (
             <table className="adm-table ext-table">
               <thead>
                 <tr>
-                  <th>発行日</th>
-                  <th>番号</th>
-                  <th>金額</th>
-                  <th>状態</th>
+                  <th>{t('org.billing.colIssued')}</th>
+                  <th>{t('org.billing.colNumber')}</th>
+                  <th>{t('org.billing.colAmount')}</th>
+                  <th>{t('org.billing.colStatus')}</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
                 {o.invoices.map((i) => {
-                  const s = INVOICE_STATUS[i.status] ?? { label: i.status, cls: '' };
+                  const s = isInvoiceStatus(i.status)
+                    ? {
+                        label: t(`org.billing.invoiceStatus.${i.status}`),
+                        cls: INVOICE_STATUS[i.status],
+                      }
+                    : { label: i.status, cls: '' };
                   return (
                     <tr key={i.id}>
-                      <td data-label="発行日">{date(i.issuedAt)}</td>
-                      <td data-label="番号">{i.number ?? '—'}</td>
-                      <td data-label="金額">
-                        {money(i.total, i.currency)}
+                      <td data-label={t('org.billing.colIssued')}>{date(i.issuedAt)}</td>
+                      <td data-label={t('org.billing.colNumber')}>{i.number ?? '—'}</td>
+                      <td data-label={t('org.billing.colAmount')}>
+                        {money(i.total, i.currency, locale)}
                         {i.refundedAmount > 0 && (
                           <span className="adm-muted">
-                            （返金 {money(i.refundedAmount, i.currency)}）
+                            {t('org.billing.refunded', {
+                              amount: money(i.refundedAmount, i.currency, locale),
+                            })}
                           </span>
                         )}
                       </td>
-                      <td data-label="状態">
+                      <td data-label={t('org.billing.colStatus')}>
                         <span className={`adm-badge ${s.cls}`}>{s.label}</span>
                       </td>
                       <td>
                         {i.hostedInvoiceUrl && (
                           <a href={i.hostedInvoiceUrl} target="_blank" rel="noreferrer noopener">
-                            請求書を表示
+                            {t('org.billing.viewInvoice')}
                           </a>
                         )}
                       </td>

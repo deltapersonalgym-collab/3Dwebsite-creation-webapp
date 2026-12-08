@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 interface Plan {
@@ -12,6 +14,13 @@ interface Plan {
 
 /** 退会：何が消え、何が残るかを先に示し、パスワードで本人を確かめてから実行する */
 export function WithdrawClient({ plan }: { plan: Plan }) {
+  const t = useT();
+  /** 退会を止めている理由を理由コードから表示する（知らないコードはサーバーの文言のまま） */
+  const blockerText = (b: Plan['blockers'][number]) => {
+    const key = `org.blockers.withdraw.${b.code}` as MessageKey;
+    const text = t(key, { org: b.orgName });
+    return text === key ? b.message : text;
+  };
   const [password, setPassword] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [pending, setPending] = useState(false);
@@ -23,13 +32,11 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
     return (
       <section className="adm-card adm-stack" role="status">
         <h2 className="adm-h2" style={{ margin: 0 }}>
-          退会しました
+          {t('org.account.withdrawn')}
         </h2>
-        <p style={{ margin: 0 }}>
-          ご利用ありがとうございました。登録していたメールアドレスに完了のお知らせを送りました。
-        </p>
+        <p style={{ margin: 0 }}>{t('org.account.thanks')}</p>
         <Link className="adm-btn" style={{ justifySelf: 'start' }} href="/">
-          トップページへ
+          {t('org.account.home')}
         </Link>
       </section>
     );
@@ -37,26 +44,22 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
   return (
     <section className="adm-card adm-stack" aria-labelledby="withdraw">
       <h2 id="withdraw" className="adm-h2" style={{ margin: 0 }}>
-        退会
+        {t('org.account.withdraw')}
       </h2>
-      <p style={{ margin: 0 }}>
-        退会するとアカウントを削除し、ログインできなくなります。取り消しはできません。
-      </p>
+      <p style={{ margin: 0 }}>{t('org.account.withdrawLead')}</p>
       {plan.deleteOrgs.length > 0 && (
         <div>
-          <strong>削除する組織（あなただけが所属）</strong>
+          <strong>{t('org.account.deleteOrgs')}</strong>
           <ul>
             {plan.deleteOrgs.map((o) => (
-              <li key={o.id}>
-                {o.name}（サイト・公開中のページ・フォームの受信・素材を含めて削除します）
-              </li>
+              <li key={o.id}>{t('org.account.deleteOrg', { name: o.name })}</li>
             ))}
           </ul>
         </div>
       )}
       {plan.leaveOrgs.length > 0 && (
         <div>
-          <strong>所属を外れる組織（組織とサイトは残ります）</strong>
+          <strong>{t('org.account.leaveOrgs')}</strong>
           <ul>
             {plan.leaveOrgs.map((o) => (
               <li key={o.id}>{o.name}</li>
@@ -66,10 +69,10 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
       )}
       {blocked ? (
         <div role="alert" className="adm-alert adm-alert--warn">
-          <strong>退会の前に次の対応が必要です。</strong>
+          <strong>{t('org.account.blocked')}</strong>
           <ul style={{ margin: '8px 0 0' }}>
             {plan.blockers.map((b) => (
-              <li key={`${b.orgId}:${b.code}`}>{b.message}</li>
+              <li key={`${b.orgId}:${b.code}`}>{blockerText(b)}</li>
             ))}
           </ul>
         </div>
@@ -84,16 +87,14 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
               await apiFetch('/api/v1/auth/withdraw', { body: { password } });
               setDone(true);
             } catch (err) {
-              setError(
-                err instanceof ApiError ? err.message : '退会できませんでした。再度お試しください',
-              );
+              setError(err instanceof ApiError ? err.message : t('org.account.failed'));
             } finally {
               setPending(false);
             }
           }}
         >
           <label className="adm-field">
-            <span>パスワード（本人の確認）</span>
+            <span>{t('org.account.password')}</span>
             <input
               type="password"
               autoComplete="current-password"
@@ -104,7 +105,7 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
           </label>
           <label className="adm-row">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-            <span>上の内容を確認し、取り消せないことに同意します</span>
+            <span>{t('org.account.agree')}</span>
           </label>
           {error && (
             <div role="alert" className="adm-alert adm-alert--error">
@@ -116,7 +117,7 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
             style={{ justifySelf: 'start' }}
             disabled={pending || !agreed || !password}
           >
-            {pending ? '処理中…' : '退会する'}
+            {pending ? t('auth.submitting') : t('org.account.submit')}
           </button>
         </form>
       )}

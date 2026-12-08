@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useLocale, useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import {
   newRequestId,
@@ -35,6 +37,14 @@ export function SupportClient({
   categories: Record<string, string>;
   initial: TicketSummary[];
 }) {
+  const t = useT();
+  const locale = useLocale();
+  /** 種類の表示名をコードから引く（辞書にないものはサーバーの表示名のまま） */
+  const categoryLabel = (key: string, fallback: string) => {
+    const k = `org.support.categories.${key}` as MessageKey;
+    const text = t(k);
+    return text === k ? fallback : text;
+  };
   const base = `/api/v1/orgs/${orgId}/support/tickets`;
   const [tickets, setTickets] = useState(initial);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -65,7 +75,7 @@ export function SupportClient({
       try {
         setDetail(await apiFetch(`${base}/${id}`));
       } catch (e) {
-        setLoadError(e instanceof ApiError ? e.message : '読み込めませんでした');
+        setLoadError(e instanceof ApiError ? e.message : t('org.support.loadFailed'));
       }
     },
     [base, orgSlug],
@@ -91,7 +101,7 @@ export function SupportClient({
             style={{ justifySelf: 'start' }}
             onClick={() => void open(null)}
           >
-            ← 一覧に戻る
+            {t('org.support.back')}
           </button>
           {loadError && (
             <div role="alert" className="adm-alert adm-alert--error">
@@ -105,19 +115,22 @@ export function SupportClient({
                   {detail.ticket.subject}
                 </h2>
                 <span className={`adm-badge ${SUPPORT_STATUS[detail.ticket.status].cls}`}>
-                  {SUPPORT_STATUS[detail.ticket.status].label}
+                  {t(SUPPORT_STATUS[detail.ticket.status].labelKey)}
                 </span>
               </div>
               <p className="adm-muted" style={{ margin: 0 }}>
-                {detail.ticket.categoryLabel}・{supportTime(detail.ticket.createdAt)} に受付
+                {t('org.support.received', {
+                  category: categoryLabel(detail.ticket.category, detail.ticket.categoryLabel),
+                  date: supportTime(detail.ticket.createdAt, locale),
+                })}
               </p>
               <SupportThread
                 messages={detail.messages}
                 status={detail.ticket.status}
                 replyLabel={
                   detail.ticket.status === 'closed'
-                    ? '返信する（解決済みの問い合わせを再び開きます）'
-                    : '返信する'
+                    ? t('org.support.replyReopen')
+                    : t('org.support.reply')
                 }
                 closedNote={null}
                 onReply={async (body, rid) => {
@@ -140,7 +153,7 @@ export function SupportClient({
         <>
           <section className="adm-card" aria-labelledby="support-new">
             <h2 id="support-new" className="adm-h2">
-              運営チームに問い合わせる
+              {t('org.support.newHeading')}
             </h2>
             <form
               className="adm-stack"
@@ -154,35 +167,31 @@ export function SupportClient({
                   });
                   setForm({ category: form.category, subject: '', body: '' });
                   setRequestId(newRequestId());
-                  setNotice('問い合わせを受け付けました。返信はメールでもお知らせします。');
+                  setNotice(t('org.support.created'));
                   await reloadList();
                   await open(r.ticket.id);
                 } catch (err) {
-                  setFormError(
-                    err instanceof ApiError
-                      ? err.message
-                      : '送信できませんでした。再度お試しください',
-                  );
+                  setFormError(err instanceof ApiError ? err.message : t('org.support.sendFailed'));
                 } finally {
                   setPending(false);
                 }
               }}
             >
               <label className="adm-field">
-                <span>種類</span>
+                <span>{t('org.support.category')}</span>
                 <select
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                 >
                   {Object.entries(categories).map(([k, v]) => (
                     <option key={k} value={k}>
-                      {v}
+                      {categoryLabel(k, v)}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="adm-field">
-                <span>件名</span>
+                <span>{t('org.support.subject')}</span>
                 <input
                   value={form.subject}
                   onChange={(e) => setForm({ ...form, subject: e.target.value })}
@@ -191,7 +200,7 @@ export function SupportClient({
                 />
               </label>
               <label className="adm-field">
-                <span>内容</span>
+                <span>{t('org.support.body')}</span>
                 <textarea
                   value={form.body}
                   onChange={(e) => setForm({ ...form, body: e.target.value })}
@@ -200,7 +209,7 @@ export function SupportClient({
                 />
               </label>
               <p className="adm-muted" style={{ margin: 0 }}>
-                パスワードやカード番号は書かないでください。問い合わせは、あなたと組織の所有者・管理者が見られます。
+                {t('org.support.privacy')}
               </p>
               {formError && (
                 <div role="alert" className="adm-alert adm-alert--error">
@@ -212,52 +221,60 @@ export function SupportClient({
                 style={{ justifySelf: 'start' }}
                 disabled={pending}
               >
-                {pending ? '送信中…' : '送信する'}
+                {pending ? t('org.support.sending') : t('org.support.send')}
               </button>
             </form>
           </section>
 
           <section className="adm-card" aria-labelledby="support-list">
             <h2 id="support-list" className="adm-h2">
-              {seesAll ? '組織の問い合わせ' : 'あなたの問い合わせ'}
+              {seesAll ? t('org.support.orgTickets') : t('org.support.myTickets')}
             </h2>
             {tickets.length === 0 ? (
               <p className="adm-muted" style={{ margin: 0 }}>
-                まだ問い合わせはありません。
+                {t('org.support.empty')}
               </p>
             ) : (
               <table className="adm-table ext-table">
                 <thead>
                   <tr>
-                    <th>件名</th>
-                    <th>種類</th>
-                    {seesAll && <th>作成者</th>}
-                    <th>状態</th>
-                    <th>最終更新</th>
+                    <th>{t('org.support.subject')}</th>
+                    <th>{t('org.support.category')}</th>
+                    {seesAll && <th>{t('org.support.createdBy')}</th>}
+                    <th>{t('org.support.status')}</th>
+                    <th>{t('org.support.updated')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {tickets.map((t) => (
-                    <tr key={t.id}>
-                      <td data-label="件名">
+                  {tickets.map((ticket) => (
+                    <tr key={ticket.id}>
+                      <td data-label={t('org.support.subject')}>
                         <a
-                          href={`/app/${orgSlug}/support?ticket=${t.id}`}
+                          href={`/app/${orgSlug}/support?ticket=${ticket.id}`}
                           onClick={(e) => {
                             e.preventDefault();
-                            void open(t.id);
+                            void open(ticket.id);
                           }}
                         >
-                          {t.subject}
+                          {ticket.subject}
                         </a>
                       </td>
-                      <td data-label="種類">{t.categoryLabel}</td>
-                      {seesAll && <td data-label="作成者">{t.createdByName ?? '—'}</td>}
-                      <td data-label="状態">
-                        <span className={`adm-badge ${SUPPORT_STATUS[t.status].cls}`}>
-                          {SUPPORT_STATUS[t.status].label}
+                      <td data-label={t('org.support.category')}>
+                        {categoryLabel(ticket.category, ticket.categoryLabel)}
+                      </td>
+                      {seesAll && (
+                        <td data-label={t('org.support.createdBy')}>
+                          {ticket.createdByName ?? '—'}
+                        </td>
+                      )}
+                      <td data-label={t('org.support.status')}>
+                        <span className={`adm-badge ${SUPPORT_STATUS[ticket.status].cls}`}>
+                          {t(SUPPORT_STATUS[ticket.status].labelKey)}
                         </span>
                       </td>
-                      <td data-label="最終更新">{supportTime(t.lastMessageAt)}</td>
+                      <td data-label={t('org.support.updated')}>
+                        {supportTime(ticket.lastMessageAt, locale)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
