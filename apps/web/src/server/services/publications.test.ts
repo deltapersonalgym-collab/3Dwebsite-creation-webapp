@@ -689,6 +689,59 @@ describe('検索向けの配信（M06）', () => {
     expect(viaCustom.res.headers.get('location')).toBe(`http://${custom}/ko/products/ring-r1`);
   });
 
+  it('公開版には、公開しない言語の訳・AI の下書き・用語集・編集の目印・管理画面への参照を含めない（P0-07）', async () => {
+    await seedDoc(owner.ctx, siteId);
+    let d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [
+        { op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: false }] } },
+        {
+          op: 'set_glossary',
+          items: [{ id: 'gl_secret0001', term: '社外秘の用語ZQX', mode: 'keep' }],
+        },
+      ],
+    });
+    d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [
+        {
+          op: 'set_translations',
+          lang: 'ko',
+          entries: Object.fromEntries(
+            translatableFields(d.document).map((f, i) => [
+              f.key,
+              {
+                v: Array.isArray(f.value) ? f.value.map(() => '미공개KO') : '미공개KO',
+                s: i % 2 ? ('approved' as const) : ('draft' as const),
+                h: sourceHash(f.value),
+              },
+            ]),
+          ),
+        },
+      ],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const doc = (await getDraft(owner.ctx, siteId)).document;
+    const bodies: string[] = [];
+    for (const p of doc.pages) {
+      const r = await get(host, `/${p.slug}`);
+      expect([p.slug, r.res.status]).toEqual([p.slug, 200]);
+      bodies.push(r.text);
+    }
+    bodies.push((await get(host, '/no-such-page')).text);
+    bodies.push((await get(host, '/sitemap.xml')).text);
+    for (const html of bodies) {
+      expect(html).not.toContain('미공개KO');
+      expect(html).not.toContain('社外秘の用語ZQX');
+      expect(html).not.toMatch(/data-vx-|"translations"|"glossary"|hreflang="ko"/);
+      expect(html).not.toMatch(/(href|src|action)="\/(app|api|ops|share|preview)\//);
+    }
+    expect((await get(host, '/ko')).res.status).toBe(404);
+  });
+
   it('公開前検査は本文と事業情報の不一致・却下された事実を知らせ、ページごとの検索情報を返す', async () => {
     await seedDoc(owner.ctx, siteId);
     const fact = await createFact(owner.ctx, siteId, {
