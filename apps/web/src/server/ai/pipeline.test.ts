@@ -193,7 +193,10 @@ describe('部分修正', () => {
       '{"status":"ok","targets":["site"],"ops":[{"op":"update_theme","changes":{"__proto__":{"polluted":1}}}]}',
     ]) {
       const err = await edit('サイトを良くして', null, scripted(out)).catch((e) => e);
-      expect([out.slice(0, 60), err.code ?? err.status]).toEqual([out.slice(0, 60), 'ai_invalid_output']);
+      expect([out.slice(0, 60), err.code ?? err.status]).toEqual([
+        out.slice(0, 60),
+        'ai_invalid_output',
+      ]);
     }
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
