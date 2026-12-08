@@ -10,6 +10,7 @@ import {
   translationEntriesFromEdit,
   TRANSLATION_KEY,
   overlappingTargets,
+  staleTranslationWrites,
   type EditOp,
   type SiteDocument,
 } from '@mirai/site-schema';
@@ -869,6 +870,14 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 .where(eq(aiRuns.id, run.id))
                 .for('update');
               if (locked?.status !== 'running') throw new RunCancelled();
+              // 訳は、推論に渡した原文に対して作ったもの。作業中に原文が変わっていれば保存しない（古い原文の訳を入れない）
+              const staleKeys = staleTranslationWrites(result.document, outcome.ops);
+              if (staleKeys.length > 0)
+                throw conflict(
+                  'rebase_failed',
+                  'AIの作業中に訳の元の文章が変更されたため、訳を保存しませんでした',
+                  { staleTranslations: staleKeys.slice(0, 50) },
+                );
               const notes = [...outcome.notes];
               if (result.rebased) notes.push(AI_TEXT.rebased[rloc]);
               if (!result.changed) notes.push(AI_TEXT.noChange[rloc]);
@@ -1069,6 +1078,9 @@ export async function applyProposal(ctx: OrgContext, siteId: string, runId: stri
             later.flatMap((l) => l.targets),
           );
           if (overlap.length > 0) throw new StaleProposal(overlap.join(','));
+          // 訳の提案は、依頼の後に原文が変わっていれば適用しない（古い原文の訳を新しい訳として入れない）
+          const staleKeys = staleTranslationWrites(saved.document, proposal.ops);
+          if (staleKeys.length > 0) throw new StaleProposal(staleKeys.join(','));
           await tx
             .update(aiRuns)
             .set({
