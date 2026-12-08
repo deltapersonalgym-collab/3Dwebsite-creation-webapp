@@ -41,10 +41,12 @@ async function runAll(certOpts: CertHandlerOptions = { provider: () => simulated
   await db.execute(
     sql`update jobs set run_at = now() where type in ('site.publish', 'domain.certificate') and status = 'queued'`,
   );
+  // この試験の組織のジョブだけを処理する（並行して動く他の試験のジョブを取らない）
   const w = new JobWorker({
     db,
     handlers: [createPublishHandler(), createCertHandler(certOpts)],
-    leaseMs: 1000,
+    leaseMs: 2000,
+    orgIds: [a.ctx.orgId, b.ctx.orgId],
   });
   while (await w.runOnce()) {
     // 積まれたジョブを順に実行する
@@ -96,7 +98,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.execute(
-    sql`update jobs set status = 'cancelled' where type in ('site.publish', 'domain.certificate') and status = 'queued'`,
+    // この試験の組織のジョブだけを止める（並行して動く他の試験のジョブに触れない）
+    sql`update jobs set status = 'cancelled' where type in ('site.publish', 'domain.certificate') and status = 'queued' and org_id in (${a.ctx.orgId}::uuid, ${b.ctx.orgId}::uuid)`,
   );
 });
 

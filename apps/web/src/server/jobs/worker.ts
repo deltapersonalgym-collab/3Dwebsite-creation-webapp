@@ -40,6 +40,8 @@ export interface WorkerOptions {
   concurrency?: number;
   pollIntervalMs?: number;
   leaseMs?: number;
+  /** 試験用：指定した組織のジョブだけを処理する（本番では指定しない） */
+  orgIds?: string[];
 }
 
 function toFailure(err: unknown, signal: AbortSignal): JobFailure {
@@ -60,6 +62,7 @@ export class JobWorker {
   private readonly concurrency: number;
   private readonly pollIntervalMs: number;
   private readonly leaseMs: number;
+  private readonly orgIds: string[] | undefined;
   private running = false;
   private readonly inFlight = new Set<Promise<void>>();
   private wakeUp: (() => void) | null = null;
@@ -71,6 +74,7 @@ export class JobWorker {
     this.concurrency = opts.concurrency ?? 4;
     this.pollIntervalMs = opts.pollIntervalMs ?? 1000;
     this.leaseMs = opts.leaseMs ?? 30_000;
+    this.orgIds = opts.orgIds;
   }
 
   /** 稼働状況（ワーカーの稼働確認に使う） */
@@ -80,7 +84,13 @@ export class JobWorker {
 
   /** 1件取得して完了まで実行する。実行したジョブがなければ false。 */
   async runOnce(): Promise<boolean> {
-    const job = await claimNextJob(this.db, this.workerId, [...this.handlers.keys()], this.leaseMs);
+    const job = await claimNextJob(
+      this.db,
+      this.workerId,
+      [...this.handlers.keys()],
+      this.leaseMs,
+      this.orgIds,
+    );
     if (!job) return false;
     await this.execute(job);
     return true;
@@ -114,7 +124,13 @@ export class JobWorker {
       }
       let job: Job | null = null;
       try {
-        job = await claimNextJob(this.db, this.workerId, [...this.handlers.keys()], this.leaseMs);
+        job = await claimNextJob(
+          this.db,
+          this.workerId,
+          [...this.handlers.keys()],
+          this.leaseMs,
+          this.orgIds,
+        );
       } catch (err) {
         log.error('job claim failed', { err });
       }

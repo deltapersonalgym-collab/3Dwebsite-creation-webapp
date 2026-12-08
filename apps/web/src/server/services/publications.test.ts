@@ -25,8 +25,15 @@ import { applyEdit, createSite, getDraft } from './sites';
 const { db, close } = testDb();
 
 const BASE = 'sites.localhost';
+/**
+ * 試験のリース。ハートビート（リースの1/3ごと）で中止を伝えるため短めにするが、
+ * 並行実行の負荷で処理が止まってもリースを失わない長さにする
+ */
+const LEASE_MS = 2000;
+/** この試験の組織のジョブだけを処理する（並行して動く他の試験のジョブを取らない） */
+const orgIds: string[] = [];
 const worker = (opts: PublishHandlerOptions = {}) =>
-  new JobWorker({ db, handlers: [createPublishHandler(opts)], leaseMs: 600 });
+  new JobWorker({ db, handlers: [createPublishHandler(opts)], leaseMs: LEASE_MS, orgIds });
 
 /** 待機中の公開ジョブを（再試行の待ち時間を飛ばして）1件実行する */
 async function runJob(opts: PublishHandlerOptions = {}) {
@@ -126,11 +133,13 @@ let host: string;
 
 beforeAll(async () => {
   owner = await createOwner(db, { orgName: '公開確認（試験）' });
+  orgIds.push(owner.ctx.orgId);
 });
 afterAll(close);
 beforeEach(async () => {
   await db.execute(
-    sql`update jobs set status = 'cancelled' where type = 'site.publish' and status in ('queued', 'running')`,
+    // この試験の組織のジョブだけを止める（並行して動く他の試験のジョブに触れない）
+    sql`update jobs set status = 'cancelled' where type = 'site.publish' and status in ('queued', 'running') and org_id = ${owner.ctx.orgId}::uuid`,
   );
   resetServeCacheForTests();
   const s = await createSite(owner.ctx, { name: '公開前のサイト' });
@@ -310,7 +319,7 @@ describe('連打・競合・中断・復元', () => {
     await rename(owner.ctx, siteId, '停止後');
     const { publication } = await publish(owner.ctx, siteId);
     // 別のワーカーが取得して途中で止まった状態（作成中・書きかけのページ）を作る
-    const claimed = await claimNextJob(db, 'crashed-worker', ['site.publish'], 1);
+    const claimed = await claimNextJob(db, 'crashed-worker', ['site.publish'], 1, orgIds);
     const [row] = await withSystem(db, (tx) =>
       tx.select().from(sitePublications).where(eq(sitePublications.id, publication.id)),
     );
@@ -347,8 +356,8 @@ describe('連打・競合・中断・復元', () => {
       afterPage: async (i) => {
         if (i !== 1) return;
         await cancelPublication(owner.ctx, siteId, publication.id);
-        // ハートビート（リースの1/3ごと）で中止が伝わるまで待つ
-        await new Promise((r) => setTimeout(r, 500));
+        // ハートビート（リースの1/3ごと）で中止が伝わるまで待つ（2回分）
+        await new Promise((r) => setTimeout(r, Math.ceil((LEASE_MS / 3) * 2) + 100));
       },
     });
     const { publications } = await listPublications(owner.ctx, siteId);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
+import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { jobs } from '../db/schema';
 import {
@@ -43,6 +44,18 @@ describe('enqueueJob', () => {
 });
 
 describe('claimNextJob', () => {
+  it('組織を指定すると、その組織のジョブだけを取得する（試験の並行実行用）', async () => {
+    const type = uniqueType('scope');
+    const a = await createOwner(db, { orgName: '取得範囲A' });
+    const b = await createOwner(db, { orgName: '取得範囲B' });
+    await enqueueJob(db, { type, orgId: a.ctx.orgId, priority: 0 });
+    await enqueueJob(db, { type, orgId: b.ctx.orgId, priority: 10 });
+    const onlyB = await claimNextJob(db, 'w', [type], 30_000, [b.ctx.orgId]);
+    expect(onlyB?.orgId).toBe(b.ctx.orgId);
+    expect(await claimNextJob(db, 'w', [type], 30_000, [b.ctx.orgId])).toBeNull();
+    expect((await claimNextJob(db, 'w', [type], 30_000))?.orgId).toBe(a.ctx.orgId);
+  });
+
   it('並行して取得しても同じジョブを二重に取得しない', async () => {
     const type = uniqueType('race');
     await enqueueJob(db, { type });

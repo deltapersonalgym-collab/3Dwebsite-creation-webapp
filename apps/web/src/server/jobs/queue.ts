@@ -62,8 +62,17 @@ export async function claimNextJob(
   workerId: string,
   types: string[],
   leaseMs: number,
+  /** 試験用：指定した組織のジョブだけを取る（同じDBを並行して使う試験どうしで取り合わないため） */
+  orgIds?: string[],
 ): Promise<Job | null> {
   if (types.length === 0) return null;
+  const orgFilter =
+    orgIds && orgIds.length > 0
+      ? sql`and org_id in (${sql.join(
+          orgIds.map((o) => sql`${o}::uuid`),
+          sql`, `,
+        )})`
+      : sql``;
   const typeList = sql.join(
     types.map((t) => sql`${t}`),
     sql`, `,
@@ -79,6 +88,7 @@ export async function claimNextJob(
     where id = (
       select id from jobs
       where type in (${typeList})
+        ${orgFilter}
         and cancel_requested = false
         and (
           (status = 'queued' and run_at <= now())
