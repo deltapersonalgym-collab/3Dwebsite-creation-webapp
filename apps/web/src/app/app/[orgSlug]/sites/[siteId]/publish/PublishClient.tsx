@@ -223,7 +223,7 @@ export function PublishClient({
   const publicUrl = primary?.url ?? settings?.subdomainUrl;
 
   return (
-    <div className="adm-stack">
+    <div className="adm-stack publish-page">
       {error && (
         <div role="alert" className="adm-alert adm-alert--error">
           {error}

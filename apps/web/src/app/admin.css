@@ -357,3 +357,13 @@
     animation: none;
   }
 }
+
+/* 公開画面：カード内の段落・見出しの余白は adm-stack の間隔だけにする */
+.publish-page p,
+.publish-page .adm-h2 {
+  margin: 0;
+}
+.publish-page .adm-alert ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
