@@ -214,6 +214,13 @@ describe('公開の承認（M09）', () => {
     );
     expect(row!.publicationId).toBe(publication.id);
 
+    // 公開に使った承認は、次の編集の後も「承認」のまま残る（公開の根拠の履歴）。
+    // 新しい版の承認には使えない（summary.current は新しい版の依頼だけ。次の試験で公開を確かめる）
+    await rename(editor, site.id, '公開の後に直した版');
+    const afterEdit = await getReviewSummary(editor, site.id);
+    expect(afterEdit.current).toBeNull();
+    expect(afterEdit.history.find((r) => r.id === review.id)?.status).toBe('approved');
+
     const actions = (await auditActions(site.id)).map((a) => a.action);
     expect(actions).toEqual(
       expect.arrayContaining([

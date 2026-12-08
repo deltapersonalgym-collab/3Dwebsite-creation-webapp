@@ -25,6 +25,8 @@ export default async function StudioPage({
         orgSlug={orgSlug}
         siteId={siteId}
         canEdit={can(my.role, 'site.edit')}
+        canManageBrand={can(my.role, 'brand.manage')}
+        brandLocked={!!draft.site.brandLockedAt}
         initial={{
           site: { id: draft.site.id, name: draft.site.name },
           revision: { id: draft.revision.id, number: draft.revision.number },

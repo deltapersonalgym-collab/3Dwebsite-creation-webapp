@@ -13,7 +13,7 @@ export default async function PublishPage({
   params: Promise<{ orgSlug: string; siteId: string }>;
 }) {
   const { orgSlug, siteId } = await params;
-  const { my, ctx } = await pageOrg(orgSlug, `/app/${orgSlug}/sites/${siteId}/publish`);
+  const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/sites/${siteId}/publish`);
   const site = await orNotFound(getSite(ctx, siteId));
   return (
     <main className="adm-main adm-stack">
@@ -33,6 +33,8 @@ export default async function PublishPage({
         siteId={siteId}
         canPublish={can(my.role, 'site.publish')}
         canEdit={can(my.role, 'site.edit')}
+        canApprove={can(my.role, 'site.approve')}
+        meId={user.id}
       />
     </main>
   );

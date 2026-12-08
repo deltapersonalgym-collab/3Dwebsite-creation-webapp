@@ -189,6 +189,11 @@
   border-collapse: collapse;
   font-size: 14px;
 }
+/* 狭い画面で横に長い表は、枠の中だけで横にスクロールする（M09） */
+.adm-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
 .adm-table th,
 .adm-table td {
   text-align: left;

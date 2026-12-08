@@ -8,10 +8,16 @@ export function AdminNav({
   orgSlug,
   orgs,
   userName,
+  canViewAudit = false,
+  pendingReviews = 0,
 }: {
   orgSlug: string;
   orgs: { slug: string; name: string }[];
   userName: string;
+  /** 監査履歴を見られる（所有者・管理者） */
+  canViewAudit?: boolean;
+  /** 承認待ちの件数（M09） */
+  pendingReviews?: number;
 }) {
   const path = usePathname();
   const links = [
@@ -31,9 +37,28 @@ export function AdminNav({
       match: (p: string) => p.startsWith(`/app/${orgSlug}/extensions`),
     },
     {
+      href: `/app/${orgSlug}/reviews`,
+      label: pendingReviews > 0 ? `承認待ち（${pendingReviews}）` : '承認待ち',
+      match: (p: string) => p.startsWith(`/app/${orgSlug}/reviews`),
+    },
+    {
       href: `/app/${orgSlug}/members`,
       label: 'メンバー',
       match: (p: string) => p.startsWith(`/app/${orgSlug}/members`),
+    },
+    ...(canViewAudit
+      ? [
+          {
+            href: `/app/${orgSlug}/audit`,
+            label: '監査履歴',
+            match: (p: string) => p.startsWith(`/app/${orgSlug}/audit`),
+          },
+        ]
+      : []),
+    {
+      href: `/app/${orgSlug}/settings`,
+      label: '組織の設定',
+      match: (p: string) => p.startsWith(`/app/${orgSlug}/settings`),
     },
     {
       href: `/app/${orgSlug}/billing`,

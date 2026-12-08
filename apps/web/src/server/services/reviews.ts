@@ -7,7 +7,7 @@
  * - 組織が「公開に承認を必須」にしているときは、承認された版だけを公開できる（requestPublish が確かめる）。
  * - 過去の公開版へ戻す操作は、承認なしで行える（一度公開した内容に戻すため。監査履歴に残す。T-67）。
  */
-import { and, desc, eq, inArray, ne, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { can, ROLE_PERMISSIONS } from '../authz';
 import { getConfig } from '../config';
@@ -120,7 +120,14 @@ export async function supersedeReviews(tx: Tx, siteId: string, headRevisionId: s
       and(
         eq(siteReviews.siteId, siteId),
         ne(siteReviews.revisionId, headRevisionId),
-        or(eq(siteReviews.status, 'pending'), eq(siteReviews.status, 'approved')),
+        or(
+          eq(siteReviews.status, 'pending'),
+          // 公開に使った承認は、その公開の根拠として「承認」のまま残す（失敗・取り消しの公開は除く）
+          and(
+            eq(siteReviews.status, 'approved'),
+            sql`not exists (select 1 from site_publications p where p.review_id = ${siteReviews.id} and p.status in ('queued', 'building', 'succeeded'))`,
+          ),
+        ),
       ),
     );
 }
@@ -446,6 +453,15 @@ export async function withdrawReview(
     });
     return toView(updated!);
   });
+}
+
+/** 組織の承認待ちの件数（管理メニューの表示） */
+export async function countPendingReviews(tx: Tx, orgId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(siteReviews)
+    .where(and(eq(siteReviews.orgId, orgId), eq(siteReviews.status, 'pending')));
+  return row?.n ?? 0;
 }
 
 /** 組織の承認待ちの一覧（承認者の受け箱） */

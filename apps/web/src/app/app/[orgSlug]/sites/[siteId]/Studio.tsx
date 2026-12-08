@@ -84,6 +84,10 @@ export function Studio(props: {
   orgSlug: string;
   siteId: string;
   canEdit: boolean;
+  /** ブランドの固定・解除ができる（所有者・管理者。M09） */
+  canManageBrand?: boolean;
+  /** ブランド（色・書体・ロゴ）が固定されている（M09） */
+  brandLocked?: boolean;
   initial: DraftPayload;
   illustrativeAssetIds: string[];
   extensions: StudioExtension[];
@@ -102,6 +106,7 @@ export function Studio(props: {
   const [revisions, setRevisions] = useState<RevisionMeta[]>([]);
   const [detail, setDetail] = useState<{ id: string; changes: Change[] } | null>(null);
   const [editorKey, setEditorKey] = useState(0);
+  const [brandLocked, setBrandLocked] = useState(!!props.brandLocked);
   const readOnly = !props.canEdit;
   const [frameRef, frame] = useSize<HTMLDivElement>();
   const [canvasRef, canvas] = useSize<HTMLDivElement>();
@@ -510,6 +515,24 @@ export function Studio(props: {
               doc={doc}
               commit={commit}
               disabled={busy}
+              brandLocked={brandLocked}
+              canManageBrand={!!props.canManageBrand}
+              onBrandLock={async (locked) => {
+                setError(null);
+                try {
+                  await apiFetch(`${base}/brand-lock`, { method: 'PUT', body: { locked } });
+                  setBrandLocked(locked);
+                  setEditorKey((k) => k + 1);
+                  setNotice({
+                    text: locked
+                      ? 'ブランド（色・書体・ロゴ）を固定しました。AI や手動の編集でも変わりません'
+                      : 'ブランドの固定を解除しました',
+                    changes: [],
+                  });
+                } catch (e) {
+                  setError(e instanceof ApiError ? e.message : '変更できませんでした');
+                }
+              }}
             />
           )
         ) : (

@@ -45,12 +45,19 @@ export function ThemeEditor({
   doc,
   commit,
   disabled,
+  brandLocked = false,
+  canManageBrand = false,
+  onBrandLock,
 }: {
   orgId: string;
   orgSlug: string;
   doc: SiteDocument;
   commit: Commit;
   disabled: boolean;
+  /** 色・書体・ロゴの固定中（M09）。角丸・余白は変えられる */
+  brandLocked?: boolean;
+  canManageBrand?: boolean;
+  onBrandLock?: (locked: boolean) => Promise<void>;
 }) {
   const original = doc.theme;
   const [t, setT] = useState<Theme>(() => structuredClone(original));
@@ -83,79 +90,107 @@ export function ThemeEditor({
         await commit([{ op: 'update_theme', changes, unset }], 'デザインを変更');
       }}
     >
-      <strong>色</strong>
-      {(Object.keys(COLOR_LABELS) as (keyof Theme['colors'])[]).map((k) => (
-        <label key={k} className="adm-row" style={{ justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 13 }}>{COLOR_LABELS[k]}</span>
+      <div className="adm-stack" data-testid="brand-lock">
+        {brandLocked && (
+          <div role="status" className="adm-alert adm-alert--warn" style={{ fontSize: 13 }}>
+            ブランド（色・書体・ロゴ）は固定されています。AI の提案や手動の編集でも変わりません。
+            {canManageBrand
+              ? ''
+              : '変更が必要な場合は、所有者・管理者に固定の解除を依頼してください。'}
+          </div>
+        )}
+        {canManageBrand && onBrandLock && (
+          <label className="adm-row" style={{ fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={brandLocked}
+              disabled={disabled || dirty}
+              onChange={(e) => void onBrandLock(e.target.checked)}
+            />
+            <span>ブランド（色・書体・ロゴ）を固定する</span>
+          </label>
+        )}
+      </div>
+      <fieldset
+        disabled={brandLocked}
+        className="adm-stack"
+        style={{ border: 0, padding: 0, margin: 0 }}
+        aria-label="ブランド（色・書体・ロゴ）"
+      >
+        <strong>色</strong>
+        {(Object.keys(COLOR_LABELS) as (keyof Theme['colors'])[]).map((k) => (
+          <label key={k} className="adm-row" style={{ justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 13 }}>{COLOR_LABELS[k]}</span>
+            <input
+              type="color"
+              value={t.colors[k]}
+              onChange={(e) => set((x) => void (x.colors[k] = e.target.value))}
+              aria-label={COLOR_LABELS[k]}
+            />
+          </label>
+        ))}
+        {warnings.map((w) => (
+          <div key={w} role="status" className="adm-alert adm-alert--warn" style={{ fontSize: 13 }}>
+            {w}
+          </div>
+        ))}
+        <strong>文字</strong>
+        <label className="adm-field">
+          <span>見出しの書体</span>
+          <select
+            value={t.typography.headingFont}
+            onChange={(e) =>
+              set(
+                (x) =>
+                  void (x.typography.headingFont = e.target
+                    .value as Theme['typography']['headingFont']),
+              )
+            }
+          >
+            {Object.entries(FONT_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="adm-field">
+          <span>本文の書体</span>
+          <select
+            value={t.typography.bodyFont}
+            onChange={(e) =>
+              set(
+                (x) =>
+                  void (x.typography.bodyFont = e.target.value as Theme['typography']['bodyFont']),
+              )
+            }
+          >
+            {Object.entries(FONT_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="adm-field">
+          <span>基本の文字サイズ（px）</span>
           <input
-            type="color"
-            value={t.colors[k]}
-            onChange={(e) => set((x) => void (x.colors[k] = e.target.value))}
-            aria-label={COLOR_LABELS[k]}
+            type="number"
+            min={14}
+            max={20}
+            value={t.typography.baseSize}
+            onChange={(e) =>
+              set(
+                (x) =>
+                  void (x.typography.baseSize = Math.min(
+                    20,
+                    Math.max(14, Number(e.target.value) || 16),
+                  )),
+              )
+            }
           />
         </label>
-      ))}
-      {warnings.map((w) => (
-        <div key={w} role="status" className="adm-alert adm-alert--warn" style={{ fontSize: 13 }}>
-          {w}
-        </div>
-      ))}
-      <strong>文字</strong>
-      <label className="adm-field">
-        <span>見出しの書体</span>
-        <select
-          value={t.typography.headingFont}
-          onChange={(e) =>
-            set(
-              (x) =>
-                void (x.typography.headingFont = e.target
-                  .value as Theme['typography']['headingFont']),
-            )
-          }
-        >
-          {Object.entries(FONT_LABELS).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="adm-field">
-        <span>本文の書体</span>
-        <select
-          value={t.typography.bodyFont}
-          onChange={(e) =>
-            set(
-              (x) =>
-                void (x.typography.bodyFont = e.target.value as Theme['typography']['bodyFont']),
-            )
-          }
-        >
-          {Object.entries(FONT_LABELS).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="adm-field">
-        <span>基本の文字サイズ（px）</span>
-        <input
-          type="number"
-          min={14}
-          max={20}
-          value={t.typography.baseSize}
-          onChange={(e) =>
-            set(
-              (x) =>
-                void (x.typography.baseSize = Math.min(
-                  20,
-                  Math.max(14, Number(e.target.value) || 16),
-                )),
-            )
-          }
-        />
-      </label>
+      </fieldset>
       <strong>形と余白</strong>
       <label className="adm-field">
         <span>角丸（px）</span>
@@ -182,19 +217,21 @@ export function ThemeEditor({
           ))}
         </select>
       </label>
-      <AssetPicker
-        orgId={orgId}
-        orgSlug={orgSlug}
-        kind="image"
-        label="ロゴ"
-        value={t.logo}
-        onChange={(ref) =>
-          set((x) => {
-            if (ref) x.logo = ref;
-            else delete x.logo;
-          })
-        }
-      />
+      <fieldset disabled={brandLocked} style={{ border: 0, padding: 0, margin: 0 }}>
+        <AssetPicker
+          orgId={orgId}
+          orgSlug={orgSlug}
+          kind="image"
+          label="ロゴ"
+          value={t.logo}
+          onChange={(ref) =>
+            set((x) => {
+              if (ref) x.logo = ref;
+              else delete x.logo;
+            })
+          }
+        />
+      </fieldset>
       <div className="adm-row">
         <button type="submit" className="adm-btn adm-btn--primary" disabled={!dirty || disabled}>
           デザインを保存

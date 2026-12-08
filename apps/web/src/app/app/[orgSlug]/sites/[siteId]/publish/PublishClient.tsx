@@ -23,7 +23,43 @@ interface Publication {
   live: boolean;
   createdAt: string;
   finishedAt: string | null;
+  createdByName: string | null;
+  /** 承認を受けて公開した版の記録（M09） */
+  approval: {
+    reviewId: string;
+    requestedByName: string;
+    approvedByName: string | null;
+    approvedAt: string | null;
+  } | null;
 }
+type ReviewStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'superseded';
+interface Review {
+  id: string;
+  revisionId: string;
+  revisionNumber: number;
+  status: ReviewStatus;
+  requestNote: string;
+  requestedBy: string | null;
+  requestedByName: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  publicationId: string | null;
+  createdAt: string;
+}
+interface ReviewSummary {
+  required: boolean;
+  draft: { revisionId: string; revisionNumber: number };
+  current: Review | null;
+  history: Review[];
+}
+const REVIEW_STATUS: Record<ReviewStatus, { label: string; cls: string }> = {
+  pending: { label: '承認待ち', cls: 'adm-badge--warn' },
+  approved: { label: '承認済み', cls: 'adm-badge--ok' },
+  rejected: { label: '差し戻し', cls: 'adm-badge--danger' },
+  withdrawn: { label: '取り下げ', cls: '' },
+  superseded: { label: '無効（承認後に変更あり）', cls: '' },
+};
 interface PageSeo {
   pageId: string;
   path: string;
@@ -116,11 +152,16 @@ export function PublishClient({
   siteId,
   canPublish,
   canEdit,
+  canApprove = false,
+  meId = '',
 }: {
   orgId: string;
   siteId: string;
   canPublish: boolean;
   canEdit: boolean;
+  /** 承認・差し戻しができる（承認者・管理者・所有者。M09） */
+  canApprove?: boolean;
+  meId?: string;
 }) {
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
   const [check, setCheck] = useState<DraftCheck | null>(null);
@@ -128,6 +169,8 @@ export function PublishClient({
   const [settings, setSettings] = useState<Settings | null>(null);
   const [shares, setShares] = useState<Share[]>([]);
   const [sites, setSites] = useState<SiteSummary[]>([]);
+  const [review, setReview] = useState<ReviewSummary | null>(null);
+  const [reviewNote, setReviewNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -148,6 +191,9 @@ export function PublishClient({
   const loadShares = useCallback(async () => {
     setShares((await apiFetch<{ shares: Share[] }>(`${base}/shares`)).shares);
   }, [base]);
+  const loadReview = useCallback(async () => {
+    setReview(await apiFetch<ReviewSummary>(`${base}/reviews`));
+  }, [base]);
 
   useEffect(() => {
     Promise.all([
@@ -155,11 +201,12 @@ export function PublishClient({
       loadCheck(),
       loadSettings(),
       loadShares(),
+      loadReview(),
       apiFetch<{ sites: SiteSummary[] }>(`/api/v1/orgs/${orgId}/sites`).then((r) =>
         setSites(r.sites.filter((s) => s.id !== siteId)),
       ),
     ]).catch((e) => setError(errText(e)));
-  }, [loadPubs, loadCheck, loadSettings, loadShares, orgId, siteId]);
+  }, [loadPubs, loadCheck, loadSettings, loadShares, loadReview, orgId, siteId]);
 
   const live = pubs.find((p) => p.live) ?? null;
   const active = pubs.find((p) => ACTIVE.includes(p.status)) ?? null;
@@ -224,6 +271,11 @@ export function PublishClient({
         (e.code === 'revision_conflict' || e.code === 'publish_check_failed')
       )
         await loadCheck();
+      if (
+        e instanceof ApiError &&
+        (e.code === 'approval_required' || e.code === 'revision_conflict')
+      )
+        await loadReview();
       if (e instanceof ApiError && e.code === 'publish_busy') await loadPubs();
     } finally {
       setBusy(false);
@@ -236,6 +288,10 @@ export function PublishClient({
   const previous = live
     ? pubs.find((p) => p.status === 'succeeded' && !p.live && p.number < live.number)
     : undefined;
+  // 承認（M09）：下書きの先頭の版への依頼と、公開の条件
+  const current =
+    review && check && review.current?.revisionId === check.revision.id ? review.current : null;
+  const approvalBlocks = !!review?.required && current?.status !== 'approved';
   const primary = settings?.domains.find((d) => d.isPrimary && d.status === 'active');
   const publicUrl = primary?.url ?? settings?.subdomainUrl;
 
@@ -274,6 +330,177 @@ export function PublishClient({
           </p>
         )}
       </section>
+
+      {review && check && (
+        <section
+          className="adm-card adm-stack"
+          aria-label="承認"
+          id="review"
+          data-testid="review-panel"
+        >
+          <div className="adm-row" style={{ justifyContent: 'space-between' }}>
+            <h2 className="adm-h2" style={{ margin: 0 }}>
+              承認
+            </h2>
+            <span className="adm-muted">
+              {review.required ? 'この組織では公開に承認が必要です' : '承認は任意です'}
+            </span>
+          </div>
+          <p data-testid="review-status">
+            下書きの版 {check.revision.number}：
+            {current ? (
+              <span className={`adm-badge ${REVIEW_STATUS[current.status].cls}`}>
+                {REVIEW_STATUS[current.status].label}
+              </span>
+            ) : (
+              <span className="adm-badge">承認の依頼なし</span>
+            )}
+            {current && (
+              <span className="adm-muted">
+                {' '}
+                依頼：{current.requestedByName}（{fmt(current.createdAt)}）
+                {current.decidedByName &&
+                  `・${current.status === 'approved' ? '承認' : '判断'}：${current.decidedByName}（${fmt(current.decidedAt)}）`}
+              </span>
+            )}
+          </p>
+          {current?.requestNote && <p>依頼の内容：{current.requestNote}</p>}
+          {current?.decisionNote && (
+            <p>
+              {current.status === 'rejected' ? '差し戻しの理由' : 'コメント'}：
+              {current.decisionNote}
+            </p>
+          )}
+          {current?.status === 'pending' && canApprove && current.requestedBy === meId && (
+            <p className="adm-muted">
+              自分が依頼した版は承認できません。別の承認者に依頼してください。
+            </p>
+          )}
+          {(!current || !['pending', 'approved'].includes(current.status)) && canEdit && (
+            <div className="adm-stack">
+              <label className="adm-field">
+                <span>承認者への伝言（任意）</span>
+                <textarea
+                  className="adm-input"
+                  rows={2}
+                  maxLength={1000}
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                  placeholder="変更した内容・確認してほしい点"
+                />
+              </label>
+              <div className="adm-row">
+                <button
+                  className="adm-btn adm-btn--primary"
+                  disabled={busy}
+                  onClick={() =>
+                    act(async () => {
+                      await apiFetch(`${base}/reviews`, {
+                        body: { revisionId: check.revision.id, note: reviewNote || undefined },
+                      });
+                      setReviewNote('');
+                      await loadReview();
+                    }, `版 ${check.revision.number} の承認を依頼しました`)
+                  }
+                >
+                  この版の承認を依頼する
+                </button>
+              </div>
+            </div>
+          )}
+          {current?.status === 'pending' && canApprove && current.requestedBy !== meId && (
+            <div className="adm-stack">
+              <p className="adm-muted">
+                公開中の版との差分は、制作スタジオの「版の履歴」で確認できます。承認すると、公開担当がこの版を公開できます。
+              </p>
+              <label className="adm-field">
+                <span>コメント（差し戻しは必須）</span>
+                <textarea
+                  className="adm-input"
+                  rows={2}
+                  maxLength={1000}
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                />
+              </label>
+              <div className="adm-row">
+                <button
+                  className="adm-btn adm-btn--primary"
+                  disabled={busy}
+                  onClick={() =>
+                    act(async () => {
+                      try {
+                        await apiFetch(`${base}/reviews/${current.id}/decision`, {
+                          body: { decision: 'approve', note: reviewNote || undefined },
+                        });
+                        setReviewNote('');
+                      } finally {
+                        await Promise.all([loadReview(), loadCheck()]);
+                      }
+                    }, `版 ${current.revisionNumber} を承認しました`)
+                  }
+                >
+                  承認する
+                </button>
+                <button
+                  className="adm-btn adm-btn--danger"
+                  disabled={busy}
+                  onClick={() =>
+                    act(async () => {
+                      try {
+                        await apiFetch(`${base}/reviews/${current.id}/decision`, {
+                          body: { decision: 'reject', note: reviewNote },
+                        });
+                        setReviewNote('');
+                      } finally {
+                        await loadReview();
+                      }
+                    }, `版 ${current.revisionNumber} を差し戻しました`)
+                  }
+                >
+                  差し戻す
+                </button>
+              </div>
+            </div>
+          )}
+          {current?.status === 'pending' && (current.requestedBy === meId || canApprove) && (
+            <div className="adm-row">
+              <button
+                className="adm-btn adm-btn--small"
+                disabled={busy}
+                onClick={() =>
+                  act(async () => {
+                    await apiFetch(`${base}/reviews/${current.id}/withdraw`, { method: 'POST' });
+                    await loadReview();
+                  }, '承認の依頼を取り下げました')
+                }
+              >
+                依頼を取り下げる
+              </button>
+            </div>
+          )}
+          {review.history.length > 0 && (
+            <details>
+              <summary>承認の履歴（{review.history.length}件）</summary>
+              <ul className="adm-list" aria-label="承認の履歴">
+                {review.history.map((r) => (
+                  <li key={r.id} className="adm-row">
+                    <strong>版 {r.revisionNumber}</strong>
+                    <span className={`adm-badge ${REVIEW_STATUS[r.status].cls}`}>
+                      {REVIEW_STATUS[r.status].label}
+                    </span>
+                    <span className="adm-muted">
+                      依頼：{r.requestedByName}（{fmt(r.createdAt)}）
+                      {r.decidedByName && `・${r.decidedByName}（${fmt(r.decidedAt)}）`}
+                    </span>
+                    {r.decisionNote && <span className="adm-muted">「{r.decisionNote}」</span>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
 
       <section className="adm-card adm-stack" aria-label="公開する">
         <h2 className="adm-h2">公開する</h2>
@@ -376,12 +603,19 @@ export function PublishClient({
           <div className="adm-row">
             <button
               className="adm-btn adm-btn--primary"
-              disabled={!canPublish || busy || !check || !check.canPublish}
+              disabled={!canPublish || busy || !check || !check.canPublish || approvalBlocks}
               onClick={() => void publish()}
             >
               公開する
             </button>
             {!canPublish && <span className="adm-muted">公開する権限がありません</span>}
+            {canPublish && approvalBlocks && (
+              <span className="adm-muted" data-testid="approval-required">
+                {current?.status === 'pending'
+                  ? 'この版は承認待ちです。承認されると公開できます'
+                  : 'この版は承認されていません。承認を依頼してください'}
+              </span>
+            )}
           </div>
         )}
         {latest && !active && latest.status === 'failed' && (
@@ -441,6 +675,12 @@ export function PublishClient({
                 {p.status === 'failed' && p.error && (
                   <span className="adm-muted">（{p.error.message}）</span>
                 )}
+                {p.approval && (
+                  <span className="adm-muted" data-testid={`publication-${p.number}-approval`}>
+                    承認：{p.approval.approvedByName}（依頼：{p.approval.requestedByName}）
+                  </span>
+                )}
+                {p.createdByName && <span className="adm-muted">公開：{p.createdByName}</span>}
                 {canPublish && p.status === 'succeeded' && !p.live && (
                   <button
                     className="adm-btn adm-btn--small"
