@@ -7,6 +7,7 @@ import {
   migrateDocument,
   MigrationError,
   overlappingTargets,
+  SITE_LANGS,
   type Change,
   type EditOp,
   type SiteDocument,
@@ -30,6 +31,8 @@ export const SiteSlug = z
   );
 
 export const CreateSiteInput = z.object({
+  /** 既定の言語（原文の言語）。英語だけ・韓国語だけのサイトも作れる。省略時は日本語 */
+  lang: z.enum(SITE_LANGS).optional(),
   name: z.string().trim().min(1, 'サイト名を入力してください').max(100),
   slug: SiteSlug.optional(),
 });
@@ -87,7 +90,7 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
       .onConflictDoNothing({ target: [sites.orgId, sites.slug] })
       .returning();
     if (!site) throw conflict('slug_taken', 'このサイトIDは組織内で使用されています');
-    const document = createStarterDocument({ name: input.name });
+    const document = createStarterDocument({ name: input.name, lang: input.lang });
     const [rev] = await tx
       .insert(siteRevisions)
       .values({
@@ -97,7 +100,8 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
         schemaVersion: document.schemaVersion,
         document,
         source: 'create',
-        summary: 'サイトを作成',
+        summary:
+          input.lang && input.lang !== 'ja' ? `サイトを作成（${input.lang}）` : 'サイトを作成',
         authorUserId: ctx.userId,
       })
       .returning();

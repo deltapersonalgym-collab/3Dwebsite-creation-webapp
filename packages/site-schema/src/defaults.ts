@@ -9,6 +9,71 @@ import {
   type ScenePreset,
 } from './document';
 import { newId } from './ids';
+import { TAG_OF_LANG, type SiteLang } from './document';
+
+/** 新しい部品・ページの仮の文（サイトの既定の言語で入れる） */
+const D = {
+  ja: {
+    heading: '見出しを入力',
+    body: '本文を入力',
+    features: '特長',
+    feature1: '特長1',
+    specs: '仕様',
+    specItem: '項目',
+    cases: '事例',
+    contact: 'お問い合わせ',
+    name: 'お名前',
+    email: 'メールアドレス',
+    message: 'お問い合わせ内容',
+    submit: '送信する',
+    success: '送信しました。担当者よりご連絡します。',
+    faq: 'よくある質問',
+    home: 'トップ',
+    alt: (s: string) => `${s}の3D表示`,
+    steps: ['全体', '側面', '上から'],
+    hotspots: ['展示の見どころ', 'お問い合わせ'],
+  },
+  en: {
+    heading: 'Add a heading',
+    body: 'Add text',
+    features: 'Features',
+    feature1: 'Feature 1',
+    specs: 'Specifications',
+    specItem: 'Item',
+    cases: 'Case studies',
+    contact: 'Contact us',
+    name: 'Name',
+    email: 'Email',
+    message: 'Message',
+    submit: 'Send',
+    success: 'Thank you. We will get back to you shortly.',
+    faq: 'FAQ',
+    home: 'Home',
+    alt: (s: string) => `3D view of ${s}`,
+    steps: ['Overview', 'Side', 'From above'],
+    hotspots: ['Highlights', 'Contact us'],
+  },
+  ko: {
+    heading: '제목을 입력하세요',
+    body: '본문을 입력하세요',
+    features: '특징',
+    feature1: '특징 1',
+    specs: '사양',
+    specItem: '항목',
+    cases: '사례',
+    contact: '문의하기',
+    name: '이름',
+    email: '이메일',
+    message: '문의 내용',
+    submit: '보내기',
+    success: '전송했습니다. 담당자가 연락드리겠습니다.',
+    faq: '자주 묻는 질문',
+    home: '홈',
+    alt: (s: string) => `${s} 3D 보기`,
+    steps: ['전체', '측면', '위에서'],
+    hotspots: ['전시 포인트', '문의하기'],
+  },
+} as const;
 
 export const DEFAULT_THEME: Theme = {
   colors: {
@@ -25,37 +90,38 @@ export const DEFAULT_THEME: Theme = {
 };
 
 /** 新しいセクションの初期値（管理画面の「セクションを追加」用）。 */
-export function createSection(type: BasicSectionType): Section {
+export function createSection(type: BasicSectionType, lang: SiteLang = 'ja'): Section {
   const id = newId('section');
+  const t = D[lang];
   switch (type) {
     case 'hero':
-      return { id, type, props: { heading: '見出しを入力', subheading: '' } };
+      return { id, type, props: { heading: t.heading, subheading: '' } };
     case 'text':
-      return { id, type, props: { heading: '', body: '本文を入力' } };
+      return { id, type, props: { heading: '', body: t.body } };
     case 'features':
       return {
         id,
         type,
-        props: { heading: '特長', items: [{ id: newId('item'), title: '特長1', body: '' }] },
+        props: { heading: t.features, items: [{ id: newId('item'), title: t.feature1, body: '' }] },
       };
     case 'specs':
       return {
         id,
         type,
-        props: { heading: '仕様', rows: [{ id: newId('item'), label: '項目', value: '' }] },
+        props: { heading: t.specs, rows: [{ id: newId('item'), label: t.specItem, value: '' }] },
       };
     case 'gallery':
       return { id, type, props: { heading: '', images: [] } };
     case 'cases':
-      return { id, type, props: { heading: '事例', items: [] } };
+      return { id, type, props: { heading: t.cases, items: [] } };
     case 'cta':
       return {
         id,
         type,
         props: {
-          heading: 'お問い合わせ',
+          heading: t.contact,
           primary: {
-            label: 'お問い合わせ',
+            label: t.contact,
             action: { type: 'email', address: 'info@example.com' },
           },
         },
@@ -65,31 +131,31 @@ export function createSection(type: BasicSectionType): Section {
         id,
         type,
         props: {
-          heading: 'お問い合わせ',
+          heading: t.contact,
           purpose: 'inquiry',
           fields: [
-            { id: newId('field'), name: 'name', label: 'お名前', type: 'text', required: true },
+            { id: newId('field'), name: 'name', label: t.name, type: 'text', required: true },
             {
               id: newId('field'),
               name: 'email',
-              label: 'メールアドレス',
+              label: t.email,
               type: 'email',
               required: true,
             },
             {
               id: newId('field'),
               name: 'message',
-              label: 'お問い合わせ内容',
+              label: t.message,
               type: 'textarea',
               required: true,
             },
           ],
-          submitLabel: '送信する',
-          successMessage: '送信しました。担当者よりご連絡します。',
+          submitLabel: t.submit,
+          successMessage: t.success,
         },
       };
     case 'faq':
-      return { id, type, props: { heading: 'よくある質問', items: [] } };
+      return { id, type, props: { heading: t.faq, items: [] } };
   }
 }
 
@@ -113,13 +179,20 @@ export function createExtensionBlockSection(input: {
   };
 }
 
-export function createPage(input: { title: string; slug: string; kind: Page['kind'] }): Page {
+export function createPage(input: {
+  title: string;
+  slug: string;
+  kind: Page['kind'];
+  lang?: SiteLang;
+}): Page {
   return {
     id: newId('page'),
     slug: input.slug,
     title: input.title,
     kind: input.kind,
-    sections: [{ ...createSection('hero'), props: { heading: input.title } } as Section],
+    sections: [
+      { ...createSection('hero', input.lang), props: { heading: input.title } } as Section,
+    ],
   };
 }
 
@@ -128,11 +201,14 @@ export function createStarterDocument(input: {
   name: string;
   timezone?: string;
   currency?: string;
+  /** 既定の言語（原文の言語）。省略時は日本語 */
+  lang?: SiteLang;
 }): SiteDocument {
+  const lang = input.lang ?? 'ja';
   const home: Page = {
     id: newId('page'),
     slug: '',
-    title: 'トップ',
+    title: D[lang].home,
     kind: 'home',
     sections: [
       { id: newId('section'), type: 'hero', props: { heading: input.name, subheading: '' } },
@@ -142,12 +218,12 @@ export function createStarterDocument(input: {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     meta: {
       name: input.name,
-      locale: 'ja-JP',
+      locale: TAG_OF_LANG[lang],
       timezone: input.timezone ?? 'Asia/Tokyo',
       currency: input.currency ?? 'JPY',
     },
     theme: structuredClone(DEFAULT_THEME),
-    navigation: { items: [{ id: newId('nav'), label: 'トップ', pageId: home.id }] },
+    navigation: { items: [{ id: newId('nav'), label: D[lang].home, pageId: home.id }] },
     pages: [home],
   };
 }
@@ -156,8 +232,9 @@ export function createStarterDocument(input: {
  * 3系統の演出の既定値。各系統の構図・カメラ・照明・動き・モバイル時の扱いを定める。
  * 数値は正規化したモデル（外接球の半径1）に対する値。
  */
-export function createScene(preset: ScenePreset, subject: string): Scene {
-  const alt = `${subject}の3D表示`;
+export function createScene(preset: ScenePreset, subject: string, lang: SiteLang = 'ja'): Scene {
+  const t = D[lang];
+  const alt = t.alt(subject);
   switch (preset) {
     case 'product_turntable':
       return {
@@ -184,17 +261,17 @@ export function createScene(preset: ScenePreset, subject: string): Scene {
         steps: [
           {
             id: newId('item'),
-            caption: '全体',
+            caption: t.steps[0],
             camera: { azimuth: 30, elevation: 15, distance: 3.4 },
           },
           {
             id: newId('item'),
-            caption: '側面',
+            caption: t.steps[1],
             camera: { azimuth: 110, elevation: 5, distance: 2.6 },
           },
           {
             id: newId('item'),
-            caption: '上から',
+            caption: t.steps[2],
             camera: { azimuth: 200, elevation: 55, distance: 3 },
           },
         ],
@@ -211,8 +288,8 @@ export function createScene(preset: ScenePreset, subject: string): Scene {
         motion: { autoRotate: true, rotateSpeed: 1.5, scrollLinked: false },
         background: { color: '#ede7df' },
         hotspots: [
-          { id: newId('item'), label: '展示の見どころ', position: [0.6, 1.1, 0.4] },
-          { id: newId('item'), label: 'お問い合わせ', position: [-0.8, 0.6, 0.2] },
+          { id: newId('item'), label: t.hotspots[0], position: [0.6, 1.1, 0.4] },
+          { id: newId('item'), label: t.hotspots[1], position: [-0.8, 0.6, 0.2] },
         ],
         mobile: { quality: 'low', distance: 6.5 },
       };

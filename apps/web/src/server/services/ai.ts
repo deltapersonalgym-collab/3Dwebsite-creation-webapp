@@ -2,6 +2,7 @@ import {
   ALLOWED_PATH,
   applyOps,
   changedLeafPaths,
+  defaultLang,
   migrateDocument,
   overlappingTargets,
   type EditOp,
@@ -668,7 +669,13 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       try {
         outcome =
           run.kind === 'draft'
-            ? await runDraft({ ...common, brief: run.instruction, currentSiteName: doc.meta.name })
+            ? await runDraft({
+                ...common,
+                brief: run.instruction,
+                currentSiteName: doc.meta.name,
+                contentLocale: defaultLang(doc),
+                responseLocale: asLocale(run.responseLocale),
+              })
             : await runEdit({
                 ...common,
                 instruction: run.instruction,

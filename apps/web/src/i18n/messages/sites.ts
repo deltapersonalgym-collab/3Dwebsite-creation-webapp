@@ -9,6 +9,8 @@ export const sites = defineMessages({
       name: 'サイト名',
       placeholder: '例：ヒカリ照明 製品サイト',
       submit: 'サイトを作成',
+      lang: 'サイトの言語',
+      langHint: '原文の言語。あとから翻訳版を追加できます',
     },
     empty: 'まだサイトがありません。サイト名を入れて作成すると、制作スタジオが開きます。',
     status: {
@@ -32,6 +34,8 @@ export const sites = defineMessages({
       name: 'Site name',
       placeholder: 'e.g. Hikari Lighting product site',
       submit: 'Create site',
+      lang: 'Site language',
+      langHint: 'The original language. You can add translated versions later.',
     },
     empty: 'No sites yet. Enter a name and create one to open the studio.',
     status: {
@@ -55,6 +59,8 @@ export const sites = defineMessages({
       name: '사이트 이름',
       placeholder: '예: 히카리 조명 제품 사이트',
       submit: '사이트 만들기',
+      lang: '사이트 언어',
+      langHint: '원문 언어입니다. 나중에 번역판을 추가할 수 있습니다',
     },
     empty: '아직 사이트가 없습니다. 이름을 입력해 만들면 제작 스튜디오가 열립니다.',
     status: {

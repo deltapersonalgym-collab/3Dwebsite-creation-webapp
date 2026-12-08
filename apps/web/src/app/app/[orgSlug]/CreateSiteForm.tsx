@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import { Icon } from '@/components/Icon';
-import { useT } from '@/i18n/client';
+import { useLocale, useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 export function CreateSiteForm({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
   const t = useT();
+  const uiLocale = useLocale();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -18,8 +19,9 @@ export function CreateSiteForm({ orgId, orgSlug }: { orgId: string; orgSlug: str
         setPending(true);
         setError(null);
         try {
+          const f = new FormData(e.currentTarget);
           const r = await apiFetch<{ site: { id: string } }>(`/api/v1/orgs/${orgId}/sites`, {
-            body: { name: new FormData(e.currentTarget).get('name') },
+            body: { name: f.get('name'), lang: f.get('lang') },
           });
           window.location.assign(`/app/${orgSlug}/sites/${r.site.id}`);
         } catch (err) {
@@ -31,6 +33,20 @@ export function CreateSiteForm({ orgId, orgSlug }: { orgId: string; orgSlug: str
       <label className="adm-field">
         <span>{t('sites.create.name')}</span>
         <input name="name" required maxLength={100} placeholder={t('sites.create.placeholder')} />
+      </label>
+      <label className="adm-field" title={t('sites.create.langHint')}>
+        <span>{t('sites.create.lang')}</span>
+        <select name="lang" defaultValue={uiLocale}>
+          <option value="ja" lang="ja">
+            日本語
+          </option>
+          <option value="en" lang="en">
+            English
+          </option>
+          <option value="ko" lang="ko">
+            한국어
+          </option>
+        </select>
       </label>
       <button className="adm-btn adm-btn--primary" disabled={pending}>
         <Icon name="plus" size={16} />

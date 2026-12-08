@@ -99,9 +99,201 @@ function parseFacts(user: string): SimFact[] {
 const clean = (s: string) => s.replace(/\[\[sim:[a-z_]+\]\]/g, '').trim();
 const quoted = (s: string) => [...s.matchAll(/「(.+?)」/g)].map((m) => m[1]!);
 
+/** 指示文の「言語」から、サイトの文章の言語を読む（模擬） */
+function contentLangOf(user: string): 'ja' | 'en' | 'ko' {
+  const m = /サイトの文章[^：]*：(日本語|英語|韓国語)/.exec(readSection(user, '言語'));
+  return m?.[1] === '英語' ? 'en' : m?.[1] === '韓国語' ? 'ko' : 'ja';
+}
+
+/** 文章の文字から言語を推し量る（模擬：依頼文を本文に写してよいかの判断だけに使う） */
+function scriptLang(text: string): 'ja' | 'en' | 'ko' {
+  if (/[\uac00-\ud7a3]/.test(text)) return 'ko';
+  if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(text)) return 'ja';
+  return 'en';
+}
+
+/** 英語・韓国語のサイトの初稿（模擬）。依頼文が別の言語なら本文に写さず、決まった文で組む */
+function simulateDraftIn(lang: 'en' | 'ko', user: string, brief: string) {
+  const facts = parseFacts(user);
+  const names = [...brief.matchAll(/[「“"']([^」”"']{1,40})[」”"']/g)].map((m) => m[1]!.trim());
+  const sameLang = scriptLang(brief) === lang;
+  const company =
+    facts.find((f) => f.key === 'company.name')?.value ??
+    names[0] ??
+    readSection(user, '現在のサイト名');
+  const offering = names[1] ?? names[0] ?? company;
+  const useCase = /showroom|exhibit|gallery|museum|쇼룸|전시|갤러리|展示|ショールーム/i.test(brief)
+    ? 'exhibit'
+    : /service|consult|support|maintenance|서비스|상담|컨설팅|시공|유지보수|サービス|支援|施工/i.test(
+          brief,
+        )
+      ? 'service'
+      : 'product';
+  const goal = /brochure|catalog|document|자료|카탈로그|브로슈어|資料/i.test(brief)
+    ? 'document_request'
+    : /book|reserv|visit|예약|방문|견학|予約|来場/i.test(brief)
+      ? 'reservation'
+      : 'inquiry';
+  const T = {
+    en: {
+      cta: {
+        document_request: 'Request a brochure',
+        reservation: 'Book a visit',
+        inquiry: 'Contact us',
+      },
+      main: { product: 'Products', service: 'Services', exhibit: 'Showroom' },
+      home: 'Home',
+      lead: (o: string) => `Discover ${o} and see how it fits your space.`,
+      why: (c: string) => `Why ${c}`,
+      feats: [
+        ['Design', 'See the product from every angle before you decide.'],
+        ['Easy to start', 'Tell us what you need and we will suggest the right setup.'],
+        ['Support', 'Our team helps you after installation, too.'],
+      ],
+      talk: 'Talk to us',
+      faq: 'Frequently asked questions',
+      faqs: [
+        ['How do I get started?', 'Send us your requirements and our team will contact you.'],
+        ['Do you have documents?', 'Please request them using the form.'],
+      ],
+      contact: {
+        document_request: 'Request a brochure',
+        reservation: 'Book a visit',
+        inquiry: 'Contact us',
+      },
+      formBody: 'Please fill in the form below.',
+      steps: ['Consultation', 'Proposal', 'Installation'],
+      see: (m: string) => `See ${m.toLowerCase()}`,
+      showroom: (c: string) => `${c} showroom`,
+      explore: 'Explore the exhibit',
+    },
+    ko: {
+      cta: { document_request: '자료 요청하기', reservation: '방문 예약하기', inquiry: '문의하기' },
+      main: { product: '제품 소개', service: '서비스', exhibit: '쇼룸' },
+      home: '홈',
+      lead: (o: string) => `${o} — 직접 살펴보고 공간에 맞는지 확인해 보세요.`,
+      why: (c: string) => `왜 ${c}일까요?`,
+      feats: [
+        ['디자인', '결정하기 전에 제품을 모든 각도에서 확인할 수 있습니다.'],
+        ['간편한 시작', '필요한 내용을 알려 주시면 알맞은 구성을 제안해 드립니다.'],
+        ['사후 지원', '설치 후에도 담당 팀이 도와드립니다.'],
+      ],
+      talk: '부담 없이 상담해 보세요',
+      faq: '자주 묻는 질문',
+      faqs: [
+        ['어떻게 시작하나요?', '요청 사항을 보내 주시면 담당자가 연락드립니다.'],
+        ['자료가 있나요?', '양식으로 요청해 주세요.'],
+      ],
+      contact: { document_request: '자료 요청', reservation: '방문 예약', inquiry: '문의하기' },
+      formBody: '아래 양식을 작성해 주세요.',
+      steps: ['상담', '제안', '도입'],
+      see: (m: string) => `${m} 보기`,
+      showroom: (c: string) => `${c} 쇼룸`,
+      explore: '전시 둘러보기',
+    },
+  }[lang];
+  const ctaLabel = T.cta[goal];
+  const mainKey = { product: 'products', service: 'service', exhibit: 'showroom' }[useCase];
+  const mainTitle = T.main[useCase];
+  const lead = sameLang ? brief.split(/(?<=[.!?。])\s+|\n/)[0]!.slice(0, 160) : T.lead(offering);
+  const scene =
+    useCase === 'product'
+      ? { preset: 'product_turntable', subject: offering.slice(0, 40) }
+      : useCase === 'service'
+        ? { preset: 'scroll_explainer', subject: offering.slice(0, 40), steps: T.steps }
+        : {
+            preset: 'spatial_exhibit',
+            subject: T.showroom(company).slice(0, 40),
+            hotspots: [
+              { label: T.explore, to: `page:${mainKey}` },
+              { label: ctaLabel, to: 'page:contact' },
+            ],
+            lighting: 'warm',
+          };
+  return {
+    status: 'ok',
+    siteName: company.slice(0, 40),
+    pages: [
+      {
+        key: 'home',
+        title: T.home,
+        slug: '',
+        kind: 'home',
+        description: lead.slice(0, 150),
+        scene,
+        sections: [
+          {
+            type: 'hero',
+            props: {
+              heading: offering.slice(0, 60),
+              subheading: lead,
+              primaryCta: { label: ctaLabel, to: 'page:contact' },
+              secondaryCta: { label: T.see(mainTitle), to: `page:${mainKey}` },
+            },
+          },
+          {
+            type: 'features',
+            props: {
+              heading: T.why(company).slice(0, 60),
+              items: T.feats.map(([title, body]) => ({ title, body })),
+            },
+          },
+          {
+            type: 'cta',
+            props: { heading: T.talk, primary: { label: ctaLabel, to: 'page:contact' } },
+          },
+        ],
+      },
+      {
+        key: mainKey,
+        title: mainTitle,
+        slug: mainKey,
+        kind: useCase === 'product' ? 'product' : useCase === 'service' ? 'service' : 'custom',
+        sections: [
+          {
+            type: 'hero',
+            props: {
+              heading: offering.slice(0, 60),
+              subheading: lead,
+              primaryCta: { label: ctaLabel, to: 'page:contact' },
+            },
+          },
+          {
+            type: 'faq',
+            props: {
+              heading: T.faq,
+              items: T.faqs.map(([question, answer]) => ({ question, answer })),
+            },
+          },
+        ],
+        scene:
+          useCase === 'product'
+            ? { preset: 'product_turntable', subject: offering.slice(0, 40) }
+            : scene,
+      },
+      {
+        key: 'contact',
+        title: T.contact[goal],
+        slug: 'contact',
+        kind: 'contact',
+        sections: [
+          {
+            type: 'contact_form',
+            props: { heading: T.contact[goal], body: T.formBody, purpose: goal },
+          },
+        ],
+      },
+    ],
+    usedFacts: [],
+  };
+}
+
 /** 初稿の規則：用途（製品・サービス・展示）と目標（資料請求・予約・問い合わせ）を依頼文と事業情報から決める */
 function simulateDraft(user: string, rawBrief: string, injectPrice: boolean) {
   const brief = clean(rawBrief);
+  const lang = contentLangOf(user);
+  if (lang !== 'ja' && brief.replace(/\s/g, '').length >= 6)
+    return simulateDraftIn(lang, user, brief);
   const facts = parseFacts(user);
   if (brief.replace(/\s/g, '').length < 12)
     return {

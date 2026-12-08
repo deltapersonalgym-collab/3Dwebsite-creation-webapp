@@ -5,7 +5,7 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.vx-create .adm-field {
+.vx-create .adm-field:first-child {
   min-width: 260px;
 }
 .vx-create .adm-alert {

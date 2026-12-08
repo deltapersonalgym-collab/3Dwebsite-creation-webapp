@@ -4,7 +4,7 @@ import type { FactInput } from './fact-guard';
 import type { ChatMessage } from './provider';
 
 /** プロンプトの版。文面を変えたら上げる（生成ジョブと評価結果に記録する） */
-export const PROMPT_VERSION = 'prompt-2026-12-08.3';
+export const PROMPT_VERSION = 'prompt-2026-12-08.4-i18n';
 
 const STATUS_LABEL: Record<FactInput['status'], string> = {
   verified: '確認済み',
@@ -24,13 +24,19 @@ const COMMON_RULES = `- 出力は JSON だけ。前置き・説明・コード�
 - 価格・料金・割引・無料・導入社数・実績・受賞・シェア・No.1・満足度などは、事業情報の「確認済み」に書かれているものだけを書く。「未確認」や事業情報にないものは書かない（推測で補わない）。
 - 電話番号・メールアドレス・所在地・会社名は事業情報にあるものだけを使う。
 - 部品カタログにない部品・HTML・スクリプト・CSS・コードを書かない。
-- 日本語で、訪問者が判断に使える具体的な文章にする。誇張や断定（必ず・絶対・業界最高など）は避ける。`;
+- 訪問者が判断に使える具体的な文章にする（言語は「言語」の指定に従う）。誇張や断定（必ず・絶対・業界最高など）は避ける。`;
+
+const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
 
 /** 初稿：事業の説明から、複数ページの設計案（SitePlan）を作る */
 export function draftMessages(input: {
   brief: string;
   facts: FactInput[];
   currentSiteName: string;
+  /** サイトの文章の言語（サイトの既定の言語） */
+  contentLocale?: 'ja' | 'en' | 'ko';
+  /** 確認の質問の言語（依頼した人の管理画面の言語） */
+  responseLocale?: 'ja' | 'en' | 'ko';
 }): ChatMessage[] {
   const system = `【初稿】あなたは日本の事業者向けWebサイトの設計者です。依頼と事業情報から、複数ページのサイト設計案を作ります。
 
@@ -67,7 +73,12 @@ ${input.brief}
 ${factsBlock(input.facts)}
 
 ### 現在のサイト名
-${input.currentSiteName}`;
+${input.currentSiteName}
+
+### 言語
+説明・確認の質問（questions）：${LOCALE_NAME[input.responseLocale ?? 'ja']}
+サイトの文章（ページ名・見出し・本文・ボタン・フォーム）：${LOCALE_NAME[input.contentLocale ?? 'ja']}
+依頼文が別の言語で書かれていても、サイトの文章は指定の言語で自然に書く（直訳調にしない）。会社名・製品名・型番・数値・単位は原文のまま。`;
   return [
     { role: 'system', content: system },
     { role: 'user', content: user },
@@ -122,8 +133,6 @@ export function outline(doc: SiteDocument): unknown {
 }
 
 /** 部分修正：指示に関係する要素だけを型付きの編集操作で変える */
-const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
-
 export function editMessages(input: {
   instruction: string;
   scope: string[] | null;

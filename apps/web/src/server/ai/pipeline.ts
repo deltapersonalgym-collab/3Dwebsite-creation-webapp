@@ -159,13 +159,20 @@ const emptyTotals = (): Totals => ({ calls: 0, inputTokens: 0, outputTokens: 0, 
 
 /** 初稿：設計案を作り、現在の下書きを置き換える編集操作にする */
 export async function runDraft(
-  opts: PipelineOptions & { brief: string; currentSiteName: string },
+  opts: PipelineOptions & {
+    brief: string;
+    currentSiteName: string;
+    contentLocale?: 'ja' | 'en' | 'ko';
+    responseLocale?: 'ja' | 'en' | 'ko';
+  },
 ): Promise<Outcome> {
   const totals = emptyTotals();
   const messages = draftMessages({
     brief: opts.brief,
     facts: opts.facts,
     currentSiteName: opts.currentSiteName,
+    contentLocale: opts.contentLocale,
+    responseLocale: opts.responseLocale,
   });
   const maxRepairs = opts.maxRepairs ?? 1;
   let problems: string[] = [];

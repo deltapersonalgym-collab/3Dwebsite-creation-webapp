@@ -1,5 +1,7 @@
 import {
   createScene,
+  defaultLang,
+  type SiteLang,
   newId,
   type Cta,
   type EditOp,
@@ -174,7 +176,84 @@ export class PlanError extends Error {
   }
 }
 
-function formFields(purpose: 'inquiry' | 'document_request' | 'reservation') {
+/** フォームの項目・送信の文（サイトの既定の言語で入れる） */
+const FORM_TEXT = {
+  ja: {
+    name: 'お名前',
+    company: '会社名',
+    email: 'メールアドレス',
+    tel: '電話番号',
+    when: 'ご希望の日時',
+    question: 'ご質問・ご要望（任意）',
+    message: 'お問い合わせ内容',
+    home: 'トップ',
+    purpose: {
+      inquiry: {
+        submitLabel: '送信する',
+        successMessage: 'お問い合わせを受け付けました。担当者よりご連絡します。',
+      },
+      document_request: {
+        submitLabel: '資料を請求する',
+        successMessage: '資料請求を受け付けました。担当者よりご連絡します。',
+      },
+      reservation: {
+        submitLabel: '予約を申し込む',
+        successMessage: 'お申し込みを受け付けました。担当者より日時をご連絡します。',
+      },
+    },
+  },
+  en: {
+    name: 'Name',
+    company: 'Company',
+    email: 'Email',
+    tel: 'Phone',
+    when: 'Preferred date and time',
+    question: 'Questions or requests (optional)',
+    message: 'Message',
+    home: 'Home',
+    purpose: {
+      inquiry: {
+        submitLabel: 'Send',
+        successMessage: 'Thank you for your message. We will get back to you shortly.',
+      },
+      document_request: {
+        submitLabel: 'Request a brochure',
+        successMessage: 'Thank you for your request. We will send the materials shortly.',
+      },
+      reservation: {
+        submitLabel: 'Request a booking',
+        successMessage: 'Thank you for your request. We will confirm the date and time with you.',
+      },
+    },
+  },
+  ko: {
+    name: '이름',
+    company: '회사명',
+    email: '이메일',
+    tel: '전화번호',
+    when: '희망 일시',
+    question: '질문·요청 사항(선택)',
+    message: '문의 내용',
+    home: '홈',
+    purpose: {
+      inquiry: {
+        submitLabel: '보내기',
+        successMessage: '문의를 접수했습니다. 담당자가 연락드리겠습니다.',
+      },
+      document_request: {
+        submitLabel: '자료 요청하기',
+        successMessage: '자료 요청을 접수했습니다. 담당자가 연락드리겠습니다.',
+      },
+      reservation: {
+        submitLabel: '예약 신청하기',
+        successMessage: '신청을 접수했습니다. 담당자가 일시를 안내해 드리겠습니다.',
+      },
+    },
+  },
+} as const;
+
+function formFields(purpose: 'inquiry' | 'document_request' | 'reservation', lang: SiteLang) {
+  const T = FORM_TEXT[lang];
   const f = (
     name: string,
     label: string,
@@ -182,35 +261,15 @@ function formFields(purpose: 'inquiry' | 'document_request' | 'reservation') {
     required: boolean,
   ) => ({ id: newId('field'), name, label, type, required });
   const base = [
-    f('name', 'お名前', 'text', true),
-    f('company', '会社名', 'text', false),
-    f('email', 'メールアドレス', 'email', true),
+    f('name', T.name, 'text', true),
+    f('company', T.company, 'text', false),
+    f('email', T.email, 'email', true),
   ];
   if (purpose === 'reservation')
-    return [
-      ...base,
-      f('tel', '電話番号', 'tel', true),
-      f('message', 'ご希望の日時', 'textarea', true),
-    ];
-  if (purpose === 'document_request')
-    return [...base, f('message', 'ご質問・ご要望（任意）', 'textarea', false)];
-  return [...base, f('message', 'お問い合わせ内容', 'textarea', true)];
+    return [...base, f('tel', T.tel, 'tel', true), f('message', T.when, 'textarea', true)];
+  if (purpose === 'document_request') return [...base, f('message', T.question, 'textarea', false)];
+  return [...base, f('message', T.message, 'textarea', true)];
 }
-
-const PURPOSE_DEFAULTS = {
-  inquiry: {
-    submitLabel: '送信する',
-    successMessage: 'お問い合わせを受け付けました。担当者よりご連絡します。',
-  },
-  document_request: {
-    submitLabel: '資料を請求する',
-    successMessage: '資料請求を受け付けました。担当者よりご連絡します。',
-  },
-  reservation: {
-    submitLabel: '予約を申し込む',
-    successMessage: 'お申し込みを受け付けました。担当者より日時をご連絡します。',
-  },
-} as const;
 
 /** 設計案のCTAの行き先を、設計スキーマのリンクへ変換する。変換できなければ null（CTAを省く） */
 export function resolveCta(cta: PlanCta | undefined, pageIds: Map<string, string>): Cta | null {
@@ -232,7 +291,12 @@ export function resolveCta(cta: PlanCta | undefined, pageIds: Map<string, string
   return action ? { label: cta.label, action } : null;
 }
 
-function compileSection(s: PlanSection, pageIds: Map<string, string>, dropped: string[]): Section {
+function compileSection(
+  s: PlanSection,
+  pageIds: Map<string, string>,
+  dropped: string[],
+  lang: SiteLang = 'ja',
+): Section {
   const id = newId('section');
   const fk = s.factKeys?.length ? { factKeys: s.factKeys } : {};
   const cta = (c: PlanCta | undefined, where: string) => {
@@ -316,7 +380,7 @@ function compileSection(s: PlanSection, pageIds: Map<string, string>, dropped: s
       };
     }
     case 'contact_form': {
-      const d = PURPOSE_DEFAULTS[s.props.purpose];
+      const d = FORM_TEXT[lang].purpose[s.props.purpose];
       return {
         id,
         type: 'contact_form',
@@ -325,7 +389,7 @@ function compileSection(s: PlanSection, pageIds: Map<string, string>, dropped: s
           heading: s.props.heading,
           ...(s.props.body ? { body: s.props.body } : {}),
           purpose: s.props.purpose,
-          fields: formFields(s.props.purpose),
+          fields: formFields(s.props.purpose, lang),
           submitLabel: s.props.submitLabel || d.submitLabel,
           successMessage: s.props.successMessage || d.successMessage,
         },
@@ -348,8 +412,9 @@ function compileScene(
   p: NonNullable<PlanPage['scene']>,
   pageIds: Map<string, string>,
   dropped: string[],
+  lang: SiteLang = 'ja',
 ): Scene {
-  const scene = createScene(p.preset, p.subject);
+  const scene = createScene(p.preset, p.subject, lang);
   if (p.lighting) scene.lighting.preset = p.lighting;
   if (p.preset === 'scroll_explainer' && p.steps?.length) {
     const base = scene.steps ?? [];
@@ -401,6 +466,7 @@ export function compilePlan(
   current: SiteDocument,
 ): CompiledPlan {
   const notes: string[] = [];
+  const lang = defaultLang(current);
   const keys = new Set<string>();
   for (const p of plan.pages) {
     if (keys.has(p.key)) throw new PlanError('ページの key が重複しています', [p.key]);
@@ -451,10 +517,14 @@ export function compilePlan(
   plan.pages.forEach((p) => {
     const pageId = pageIds.get(p.key)!;
     for (const s of p.sections)
-      ops.push({ op: 'add_section', pageId, section: compileSection(s, pageIds, notes) });
+      ops.push({
+        op: 'add_section',
+        pageId,
+        section: compileSection(s, pageIds, notes, lang),
+      });
     const hadScene = p === home0 && !!currentHome.scene;
     if (p.scene)
-      ops.push({ op: 'set_scene', pageId, scene: compileScene(p.scene, pageIds, notes) });
+      ops.push({ op: 'set_scene', pageId, scene: compileScene(p.scene, pageIds, notes, lang) });
     else if (hadScene) ops.push({ op: 'set_scene', pageId, scene: null });
   });
 
@@ -477,7 +547,7 @@ export function compilePlan(
     op: 'set_navigation',
     items: [...new Set(navKeys)].slice(0, 8).map((k) => ({
       id: newId('nav'),
-      label: k === home0.key ? 'トップ' : labels.get(k)!,
+      label: k === home0.key ? FORM_TEXT[lang].home : labels.get(k)!,
       pageId: pageIds.get(k)!,
     })),
   });
