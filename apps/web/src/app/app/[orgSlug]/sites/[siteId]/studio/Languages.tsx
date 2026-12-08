@@ -56,7 +56,9 @@ export function Languages(props: {
   useEffect(() => {
     if (!run || !['queued', 'running'].includes(run.status)) return;
     const timer = setTimeout(async () => {
-      const r = await apiFetch<{ run: TranslateRun }>(`${props.base}/ai/runs/${run.id}`).catch(() => null);
+      const r = await apiFetch<{ run: TranslateRun }>(`${props.base}/ai/runs/${run.id}`).catch(
+        () => null,
+      );
       if (!r) return setRun({ ...run });
       setRun(r.run);
       if (r.run.status === 'succeeded') await props.onReload();
@@ -66,7 +68,13 @@ export function Languages(props: {
 
   const setLanguages = (next: { lang: SiteLang; publish: boolean }[], summary: string) =>
     props.commit(
-      [{ op: 'update_meta', changes: next.length ? { languages: next } : {}, unset: next.length ? undefined : ['languages'] }],
+      [
+        {
+          op: 'update_meta',
+          changes: next.length ? { languages: next } : {},
+          unset: next.length ? undefined : ['languages'],
+        },
+      ],
       summary,
     );
 
@@ -96,7 +104,9 @@ export function Languages(props: {
           op: 'set_translations',
           lang: l,
           entries: Object.fromEntries(
-            states.filter((s) => s.entry).map((s) => [s.key, { ...s.entry!, s: 'approved' as const }]),
+            states
+              .filter((s) => s.entry)
+              .map((s) => [s.key, { ...s.entry!, s: 'approved' as const }]),
           ),
         },
       ],
@@ -167,7 +177,9 @@ export function Languages(props: {
                         checked={e.publish}
                         onChange={(ev) =>
                           void setLanguages(
-                            extra.map((x) => (x.lang === e.lang ? { ...x, publish: ev.target.checked } : x)),
+                            extra.map((x) =>
+                              x.lang === e.lang ? { ...x, publish: ev.target.checked } : x,
+                            ),
                             ev.target.checked
                               ? t('studio.lang.summaryPublishOn', { lang: NATIVE[e.lang] })
                               : t('studio.lang.summaryPublishOff', { lang: NATIVE[e.lang] }),
@@ -252,9 +264,20 @@ export function Languages(props: {
           </div>
         )}
         {run && (
-          <div className="adm-alert adm-alert--ok" role="status" data-testid="translate-status" data-status={run.status}>
-            {activeRun ? t('studio.lang.translating') : run.status === 'succeeded' ? run.summary : (run.error?.message ?? run.summary)}
-            {run.simulated && <span className="adm-badge adm-badge--warn"> {t('studio.ai.simulated')}</span>}
+          <div
+            className="adm-alert adm-alert--ok"
+            role="status"
+            data-testid="translate-status"
+            data-status={run.status}
+          >
+            {activeRun
+              ? t('studio.lang.translating')
+              : run.status === 'succeeded'
+                ? run.summary
+                : (run.error?.message ?? run.summary)}
+            {run.simulated && (
+              <span className="adm-badge adm-badge--warn"> {t('studio.ai.simulated')}</span>
+            )}
             {run.notes?.map((n, i) => (
               <div key={i} className="adm-muted">
                 {n}
@@ -265,10 +288,18 @@ export function Languages(props: {
       </section>
 
       {lang !== def && states.length > 0 && (
-        <section className="adm-stack" style={{ gap: 8 }} aria-label={t('studio.lang.items', { lang: NATIVE[lang] })}>
+        <section
+          className="adm-stack"
+          style={{ gap: 8 }}
+          aria-label={t('studio.lang.items', { lang: NATIVE[lang] })}
+        >
           <div className="adm-row" style={{ justifyContent: 'space-between' }}>
             <h3 className="vx-langs__h">{t('studio.lang.items', { lang: NATIVE[lang] })}</h3>
-            <select value={filter} onChange={(e) => setFilter(e.target.value as 'attention' | 'all')} aria-label={t('studio.lang.filter')}>
+            <select
+              value={filter}
+              onChange={(e) => setFilter(e.target.value as 'attention' | 'all')}
+              aria-label={t('studio.lang.filter')}
+            >
               <option value="attention">{t('studio.lang.filterAttention')}</option>
               <option value="all">{t('studio.lang.filterAll')}</option>
             </select>
@@ -282,7 +313,13 @@ export function Languages(props: {
                 readOnly={props.readOnly}
                 onSave={(v) =>
                   props.commit(
-                    [{ op: 'set_translations', lang, entries: { [s.key]: { v, s: 'approved', h: s.entry?.h ?? '' } } }],
+                    [
+                      {
+                        op: 'set_translations',
+                        lang,
+                        entries: { [s.key]: { v, s: 'approved', h: s.entry?.h ?? '' } },
+                      },
+                    ],
                     t('studio.lang.summaryEdit', { lang: NATIVE[lang] }),
                   )
                 }
@@ -318,7 +355,9 @@ function TranslationItem(props: {
   return (
     <li className="vx-tritem" data-state={s.state} data-key={s.key}>
       <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-        <span className={`adm-badge ${s.state === 'approved' ? 'adm-badge--ok' : s.state === 'missing' ? 'adm-badge--danger' : 'adm-badge--warn'}`}>
+        <span
+          className={`adm-badge ${s.state === 'approved' ? 'adm-badge--ok' : s.state === 'missing' ? 'adm-badge--danger' : 'adm-badge--warn'}`}
+        >
           {t(`studio.lang.state.${s.state}`)}
         </span>
       </div>
@@ -338,7 +377,14 @@ function TranslationItem(props: {
               className="adm-btn adm-btn--small adm-btn--primary"
               disabled={!text.trim()}
               onClick={() =>
-                props.onSave(s.kind === 'list' ? text.split('\n').map((x) => x.trim()).filter(Boolean) : text.trim())
+                props.onSave(
+                  s.kind === 'list'
+                    ? text
+                        .split('\n')
+                        .map((x) => x.trim())
+                        .filter(Boolean)
+                    : text.trim(),
+                )
               }
             >
               {t('studio.lang.saveApprove')}
@@ -349,7 +395,11 @@ function TranslationItem(props: {
               </button>
             )}
             {(s.state === 'stale' || s.state === 'missing') && (
-              <button type="button" className="adm-btn adm-btn--small" onClick={props.onRetranslate}>
+              <button
+                type="button"
+                className="adm-btn adm-btn--small"
+                onClick={props.onRetranslate}
+              >
                 <Icon name="spark" size={14} />
                 {t('studio.lang.retranslate')}
               </button>
@@ -368,7 +418,8 @@ function Glossary(props: {
 }) {
   const t = useT();
   const items = props.doc.glossary ?? [];
-  const save = (next: GlossaryTerm[]) => props.commit([{ op: 'set_glossary', items: next }], t('studio.lang.summaryGlossary'));
+  const save = (next: GlossaryTerm[]) =>
+    props.commit([{ op: 'set_glossary', items: next }], t('studio.lang.summaryGlossary'));
   return (
     <section className="adm-stack" style={{ gap: 8 }} aria-label={t('studio.lang.glossary')}>
       <h3 className="vx-langs__h">{t('studio.lang.glossary')}</h3>
@@ -389,7 +440,11 @@ function Glossary(props: {
               </span>
             </span>
             {!props.readOnly && (
-              <button type="button" className="adm-btn adm-btn--small adm-btn--ghost" onClick={() => void save(items.filter((x) => x.id !== g.id))}>
+              <button
+                type="button"
+                className="adm-btn adm-btn--small adm-btn--ghost"
+                onClick={() => void save(items.filter((x) => x.id !== g.id))}
+              >
                 {t('common.delete')}
               </button>
             )}

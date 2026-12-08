@@ -213,8 +213,14 @@ function useServerText() {
   return {
     check: (c: Check, page: string | undefined) => {
       if (!ja && known(TRANSLATION_CHECK, c.code)) {
-        const lang = /^translation:(ja|en|ko)/.exec(c.target ?? '')?.[1] as 'ja' | 'en' | 'ko' | undefined;
-        return lang ? t(`publish.translation.${c.code}`, { lang: t(`publish.translation.lang.${lang}`) }) : c.message;
+        const lang = /^translation:(ja|en|ko)/.exec(c.target ?? '')?.[1] as
+          | 'ja'
+          | 'en'
+          | 'ko'
+          | undefined;
+        return lang
+          ? t(`publish.translation.${c.code}`, { lang: t(`publish.translation.lang.${lang}`) })
+          : c.message;
       }
       if (ja || !known(CHECK_PAGE, c.code)) return c.message;
       if (CHECK_PAGE[c.code] && !page) return c.message;

@@ -571,7 +571,9 @@ export function Studio(props: {
                 {l === defLang ? ` · ${t('studio.lang.default')}` : ''}
               </option>
             ))}
-            {!readOnly && langs.length < 3 && <option value="__add">{t('studio.lang.addLanguage')}</option>}
+            {!readOnly && langs.length < 3 && (
+              <option value="__add">{t('studio.lang.addLanguage')}</option>
+            )}
           </select>
         </label>
         <span className="adm-top__spacer" />
@@ -811,7 +813,12 @@ export function Studio(props: {
           </div>
         )}
         {translating && (
-          <div role="status" className="vx-stage__lang" data-testid="translation-banner" lang={editLang}>
+          <div
+            role="status"
+            className="vx-stage__lang"
+            data-testid="translation-banner"
+            lang={editLang}
+          >
             <Icon name="globe" size={15} />
             {t('studio.lang.translationBanner', { lang: NATIVE[editLang] })}
           </div>
@@ -924,39 +931,41 @@ export function Studio(props: {
                 <p className="adm-muted">{t('studio.readOnly')}</p>
               ) : selection?.kind === 'scene' || (!selection && !page.scene) ? (
                 <>
-                {translating && page.scene && (
-                  <fieldset className="vx-scope" data-testid="scene-scope">
-                    <legend>{t('studio.lang.sceneScope')}</legend>
-                    <label>
-                      <input
-                        type="radio"
-                        name="scene-scope"
-                        checked={sceneScope === 'all'}
-                        onChange={() => setSceneScope('all')}
-                      />
-                      {t('studio.lang.sceneAll')}
-                    </label>
-                    <label>
-                      <input
-                        type="radio"
-                        name="scene-scope"
-                        checked={sceneScope === 'lang'}
-                        onChange={() => setSceneScope('lang')}
-                      />
-                      {t('studio.lang.sceneThis')}（{NATIVE[editLang]}）
-                    </label>
-                    {sceneScope === 'lang' && <p className="adm-muted">{t('studio.lang.sceneThisHint')}</p>}
-                  </fieldset>
-                )}
-                <SceneEditor
-                  key={`scene:${page.id}:${ed.version}:${JSON.stringify(page.scene ?? null).length}`}
-                  orgId={props.orgId}
-                  orgSlug={props.orgSlug}
-                  page={page}
-                  pages={doc.pages}
-                  commit={commit}
-                  disabled={false}
-                />
+                  {translating && page.scene && (
+                    <fieldset className="vx-scope" data-testid="scene-scope">
+                      <legend>{t('studio.lang.sceneScope')}</legend>
+                      <label>
+                        <input
+                          type="radio"
+                          name="scene-scope"
+                          checked={sceneScope === 'all'}
+                          onChange={() => setSceneScope('all')}
+                        />
+                        {t('studio.lang.sceneAll')}
+                      </label>
+                      <label>
+                        <input
+                          type="radio"
+                          name="scene-scope"
+                          checked={sceneScope === 'lang'}
+                          onChange={() => setSceneScope('lang')}
+                        />
+                        {t('studio.lang.sceneThis')}（{NATIVE[editLang]}）
+                      </label>
+                      {sceneScope === 'lang' && (
+                        <p className="adm-muted">{t('studio.lang.sceneThisHint')}</p>
+                      )}
+                    </fieldset>
+                  )}
+                  <SceneEditor
+                    key={`scene:${page.id}:${ed.version}:${JSON.stringify(page.scene ?? null).length}`}
+                    orgId={props.orgId}
+                    orgSlug={props.orgSlug}
+                    page={page}
+                    pages={doc.pages}
+                    commit={commit}
+                    disabled={false}
+                  />
                 </>
               ) : selected ? (
                 <SectionEditor

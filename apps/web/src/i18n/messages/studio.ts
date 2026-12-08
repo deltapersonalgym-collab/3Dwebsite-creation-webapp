@@ -253,7 +253,8 @@ export const studio = defineMessages({
       default: '既定の言語',
       published: '公開する',
       notPublished: '公開しない',
-      summary: '確認済み {approved}／{total}・AIの下書き {draft}・更新の候補 {stale}・未訳 {missing}',
+      summary:
+        '確認済み {approved}／{total}・AIの下書き {draft}・更新の候補 {stale}・未訳 {missing}',
       publishThis: 'この言語を公開する',
       aiTranslate: 'AIで訳を作る（未訳 {count}件・下書き）',
       approveAll: '下書きをすべて確認済みにする（{count}件）',
@@ -298,7 +299,8 @@ export const studio = defineMessages({
       sceneAll: '全言語に反映',
       sceneThis: 'この言語のみ',
       sceneThisHint: '回転・照明・カメラなどの数値だけを、この言語の版で変えます',
-      translationBanner: '{lang}版を編集中：文章の変更はこの言語の訳になります。構造の変更は全言語に反映されます',
+      translationBanner:
+        '{lang}版を編集中：文章の変更はこの言語の訳になります。構造の変更は全言語に反映されます',
       addLanguage: '言語を追加…',
     },
     brand: {
@@ -567,7 +569,8 @@ export const studio = defineMessages({
       default: 'Default language',
       published: 'Published',
       notPublished: 'Not published',
-      summary: 'Reviewed {approved}/{total} · AI drafts {draft} · Needs update {stale} · Untranslated {missing}',
+      summary:
+        'Reviewed {approved}/{total} · AI drafts {draft} · Needs update {stale} · Untranslated {missing}',
       publishThis: 'Publish this language',
       aiTranslate: 'Translate with AI ({count} untranslated, as drafts)',
       approveAll: 'Mark all drafts as reviewed ({count})',
@@ -590,7 +593,8 @@ export const studio = defineMessages({
       approve: 'Mark as reviewed',
       retranslate: 'Retranslate with AI',
       glossary: 'Glossary',
-      glossaryLead: 'Company names, product names, model numbers and trademarks stay in their original form when translated.',
+      glossaryLead:
+        'Company names, product names, model numbers and trademarks stay in their original form when translated.',
       keep: 'Keep as is',
       glossaryAdd: 'Add a term',
       glossaryTerm: 'Term to keep as is',
@@ -606,13 +610,16 @@ export const studio = defineMessages({
       editing: 'Editing language',
       editingHint: 'Language you edit on the canvas (separate from the dashboard language)',
       sharedNotice: 'Structural changes (order, adding, deleting) were applied to all languages',
-      mixed: 'In a translated version, save text changes and structural changes (links, added items) separately.',
+      mixed:
+        'In a translated version, save text changes and structural changes (links, added items) separately.',
       invalid: 'This change cannot be saved in a translated version.',
       sceneScope: 'Apply 3D scene changes to',
       sceneAll: 'All languages',
       sceneThis: 'This language only',
-      sceneThisHint: 'Changes only values such as rotation, lighting and camera for this language version.',
-      translationBanner: 'Editing the {lang} version: text changes become {lang} translations. Structural changes apply to all languages.',
+      sceneThisHint:
+        'Changes only values such as rotation, lighting and camera for this language version.',
+      translationBanner:
+        'Editing the {lang} version: text changes become {lang} translations. Structural changes apply to all languages.',
       addLanguage: 'Add a language…',
     },
     brand: {
@@ -881,7 +888,8 @@ export const studio = defineMessages({
       default: '기본 언어',
       published: '공개',
       notPublished: '비공개',
-      summary: '확인 완료 {approved}/{total} · AI 초안 {draft} · 업데이트 후보 {stale} · 미번역 {missing}',
+      summary:
+        '확인 완료 {approved}/{total} · AI 초안 {draft} · 업데이트 후보 {stale} · 미번역 {missing}',
       publishThis: '이 언어를 공개',
       aiTranslate: 'AI로 번역(미번역 {count}건, 초안)',
       approveAll: '초안을 모두 확인 완료로({count}건)',
@@ -926,7 +934,8 @@ export const studio = defineMessages({
       sceneAll: '모든 언어에 반영',
       sceneThis: '이 언어만',
       sceneThisHint: '회전·조명·카메라 등의 값만 이 언어판에서 바꿉니다',
-      translationBanner: '{lang}판 편집 중: 문장 변경은 이 언어의 번역이 됩니다. 구조 변경은 모든 언어에 반영됩니다',
+      translationBanner:
+        '{lang}판 편집 중: 문장 변경은 이 언어의 번역이 됩니다. 구조 변경은 모든 언어에 반영됩니다',
       addLanguage: '언어 추가…',
     },
     brand: {

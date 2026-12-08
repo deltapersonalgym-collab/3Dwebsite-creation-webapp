@@ -49,7 +49,11 @@ export function routeEdit(
       for (const l of leaves(o.changes)) {
         if (Array.isArray(l.value) || (l.value !== null && typeof l.value === 'object'))
           return { kind: 'invalid', message: l.path };
-        if (typeof l.value !== 'string' && typeof l.value !== 'number' && typeof l.value !== 'boolean')
+        if (
+          typeof l.value !== 'string' &&
+          typeof l.value !== 'number' &&
+          typeof l.value !== 'boolean'
+        )
           return { kind: 'invalid', message: l.path };
         const key = `scene:${o.pageId}.${l.path}`;
         entries[key] = { v: l.value, s: 'approved', h: sourceHash(readKey(doc, key)) };

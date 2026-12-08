@@ -197,9 +197,12 @@ export const publish = defineMessages({
     /** 公開前の確認（コードごと。英語・韓国語の画面用。{page} はページのパス） */
     translation: {
       lang: { ja: '日本語', en: '英語', ko: '韓国語' },
-      translation_missing: '{lang}版に訳のない項目があります。訳を作るか、{lang}版を公開の対象から外してください',
-      translation_unapproved: '{lang}版に確認していない訳（AI の下書き）があります。担当者が確認してから公開してください',
-      translation_stale: '{lang}版に、訳した後に原文が変わった項目があります（承認済みの訳のまま公開します）',
+      translation_missing:
+        '{lang}版に訳のない項目があります。訳を作るか、{lang}版を公開の対象から外してください',
+      translation_unapproved:
+        '{lang}版に確認していない訳（AI の下書き）があります。担当者が確認してから公開してください',
+      translation_stale:
+        '{lang}版に、訳した後に原文が変わった項目があります（承認済みの訳のまま公開します）',
       translation_figure_missing: '{lang}版の訳に、原文の数・型番が残っていない項目があります',
       translation_figure_added: '{lang}版の訳に、原文にない数があります',
       translation_glossary_keep: '{lang}版の訳が、原文のまま残す用語に従っていません',
@@ -508,12 +511,18 @@ export const publish = defineMessages({
     },
     translation: {
       lang: { ja: 'Japanese', en: 'English', ko: 'Korean' },
-      translation_missing: 'The {lang} version has untranslated items. Translate them or stop publishing the {lang} version.',
-      translation_unapproved: 'The {lang} version has translations that nobody has reviewed (AI drafts). Review them before publishing.',
-      translation_stale: 'Some {lang} items changed in the original after translation (the approved translation will be published).',
-      translation_figure_missing: 'Some {lang} translations are missing numbers or model numbers from the original.',
-      translation_figure_added: 'Some {lang} translations contain numbers that are not in the original.',
-      translation_glossary_keep: 'A {lang} translation does not keep a term that must stay in the original form.',
+      translation_missing:
+        'The {lang} version has untranslated items. Translate them or stop publishing the {lang} version.',
+      translation_unapproved:
+        'The {lang} version has translations that nobody has reviewed (AI drafts). Review them before publishing.',
+      translation_stale:
+        'Some {lang} items changed in the original after translation (the approved translation will be published).',
+      translation_figure_missing:
+        'Some {lang} translations are missing numbers or model numbers from the original.',
+      translation_figure_added:
+        'Some {lang} translations contain numbers that are not in the original.',
+      translation_glossary_keep:
+        'A {lang} translation does not keep a term that must stay in the original form.',
       translation_glossary_fixed: 'A {lang} translation does not use the agreed term.',
     },
     check: {
@@ -820,9 +829,12 @@ export const publish = defineMessages({
     },
     translation: {
       lang: { ja: '일본어', en: '영어', ko: '한국어' },
-      translation_missing: '{lang}판에 번역되지 않은 항목이 있습니다. 번역하거나 {lang}판을 공개 대상에서 빼 주세요.',
-      translation_unapproved: '{lang}판에 확인하지 않은 번역(AI 초안)이 있습니다. 담당자가 확인한 뒤 공개해 주세요.',
-      translation_stale: '{lang}판에 번역 후 원문이 바뀐 항목이 있습니다(승인된 번역으로 공개합니다).',
+      translation_missing:
+        '{lang}판에 번역되지 않은 항목이 있습니다. 번역하거나 {lang}판을 공개 대상에서 빼 주세요.',
+      translation_unapproved:
+        '{lang}판에 확인하지 않은 번역(AI 초안)이 있습니다. 담당자가 확인한 뒤 공개해 주세요.',
+      translation_stale:
+        '{lang}판에 번역 후 원문이 바뀐 항목이 있습니다(승인된 번역으로 공개합니다).',
       translation_figure_missing: '{lang}판 번역에 원문의 숫자·모델명이 빠진 항목이 있습니다.',
       translation_figure_added: '{lang}판 번역에 원문에 없는 숫자가 있습니다.',
       translation_glossary_keep: '{lang}판 번역이 원문 그대로 두어야 하는 용어를 따르지 않습니다.',
