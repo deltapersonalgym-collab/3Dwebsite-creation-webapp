@@ -219,6 +219,52 @@ describe('サイトマップ・robots.txt・旧URL', () => {
     expect(r3.ko).toBeUndefined();
   });
 
+  it('以前の書き手の公開版（日本語のページだけ＋言語なしの ko/old → p）：韓国語を公開していなければ転送しない（VX-A-003 再指摘）', () => {
+    // 修正前の書き手は /ko/旧URL も言語なしで記録していた。韓国語の公開をやめた後の公開版にも残る
+    const legacy = {
+      ...manifest({ '': { pageId: 'home' }, new: { pageId: 'p' } }),
+      redirects: { 'ko/old': 'p', old: 'p' },
+    };
+    // 配信中の公開版をそのまま配信：韓国語の旧URLは日本語のページへ送らない。日本語の旧URLは従来どおり
+    expect(redirectTarget(legacy, 'ko/old', 'p')).toBeNull();
+    expect(redirectTarget(legacy, 'old', 'p')).toBe('new');
+    // その公開版から作り直す（韓国語は公開しない）：言語つきの保留に直り、配信では転送しない
+    const r1 = computeRedirects([legacy], manifestPages(legacy));
+    expect(r1).toEqual({ 'ko/old': 'ko:p', old: 'p' });
+    const rebuilt = { ...legacy, redirects: r1 };
+    expect(redirectTarget(rebuilt, 'ko/old', r1['ko/old']!)).toBeNull();
+    // 韓国語を公開して作り直す：同じ言語の新URLへ
+    const bilingual = multi('ja', ['ko'], 'new');
+    const r2 = computeRedirects([legacy], manifestPages(bilingual));
+    const m2 = { ...bilingual, redirects: r2 };
+    expect(redirectTarget(m2, 'ko/old', r2['ko/old']!)).toBe('ko/new');
+    expect(redirectTarget(m2, 'old', r2.old!)).toBe('new');
+    // 公開済みの版（legacy）は書き換えない
+    expect(legacy.redirects).toEqual({ 'ko/old': 'p', old: 'p' });
+  });
+
+  it('日本語のページの URL が言語のコードで始まるサイト（/ko/guide など）は、以前の形式の値もページの URL として読む', () => {
+    const literal = {
+      ...manifest({
+        '': { pageId: 'home' },
+        'ko/guide': { pageId: 'g' },
+        'ko/new': { pageId: 'p' },
+      }),
+      redirects: { 'ko/old': 'p' },
+    };
+    expect(redirectTarget(literal, 'ko/old', 'p')).toBe('ko/new');
+    expect(computeRedirects([literal], manifestPages(literal))).toEqual({ 'ko/old': 'p' });
+    // 既定の言語のコード（ja/…）は接頭辞にならない
+    const jaPrefixed = {
+      ...manifest({ '': { pageId: 'home' }, new: { pageId: 'p' } }),
+      redirects: { 'ja/old': 'p' },
+    };
+    const m = multi('ja', ['ko'], 'new');
+    const mJa = { ...m, redirects: { 'ja/old': 'p' } };
+    expect(redirectTarget(mJa, 'ja/old', 'p')).toBe('new');
+    expect(redirectTarget(jaPrefixed, 'en/old', 'p')).toBeNull();
+  });
+
   it('以前の形式の転送表（値がページIDだけ）も、旧URLの言語の接頭辞で同じ言語へ転送する', () => {
     const m = multi('ja', ['ko'], 'new');
     // 修正前の公開版の値：/ko/old → p（言語なし）

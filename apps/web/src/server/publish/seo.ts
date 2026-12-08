@@ -2,7 +2,7 @@
  * 検索エンジン・AI 向けの情報（説明文、構造化データ、サイトマップ、robots.txt、旧URLの転送）。
  * 構造化データは本文と同じ設計データからだけ作る。本文に出ていない事実を構造化データだけに載せない。
  */
-import type { AssetRef, Page, SiteDocument } from '@mirai/site-schema';
+import { SITE_LANGS, type AssetRef, type Page, type SiteDocument } from '@mirai/site-schema';
 import type { PublicationManifest } from '../db/schema';
 
 /**
@@ -224,8 +224,26 @@ const langKeyOf = (path: string, f: Pick<ManifestPage, 'lang' | 'baseSlug'>) =>
   f.lang && f.baseSlug !== undefined && f.baseSlug !== path ? f.lang : '';
 
 /**
+ * 以前の形式の値（ページIDだけ）の、旧URLの言語。修正前の書き手は、多言語の公開版の追加の言語のページ（/ko/旧URL）も
+ * 言語なしで記録していた。そのため、その言語の公開をやめた後の公開版（日本語のページだけ）にも `ko/old → p` が残っている。
+ * 旧URLの先頭がサイトの言語のコード（ja・en・ko）なら、その言語の URL として読む。ただし、既定の言語のコードの場合と、
+ * 既定の言語のページの URL が実際にその名前で始まる場合（例：/ko/guide という日本語のページ）は、ページの URL として読む。
+ */
+function legacyRedirectLang(path: string, m: Pick<PublicationManifest, 'pages'>): string {
+  const head = path.split('/')[0]!;
+  if (!(SITE_LANGS as readonly string[]).includes(head)) return '';
+  const pages = Object.entries(m.pages);
+  const defaultLang = pages.find(([p, f]) => f.lang && langKeyOf(p, f) === '')?.[1].lang;
+  if (defaultLang === head) return '';
+  const literal = pages.some(
+    ([p, f]) => langKeyOf(p, f) === '' && (p === head || p.startsWith(`${head}/`)),
+  );
+  return literal ? '' : head;
+}
+
+/**
  * 転送表の値を読む。値は既定の言語なら「ページID」、追加の言語なら「言語:ページID」。
- * 以前の公開版の値（ページIDだけ）は、その公開版にある追加の言語の接頭辞（/ko/…）から言語を読む。
+ * 以前の公開版の値（ページIDだけ）は、旧URLの言語の接頭辞から言語を読む（legacyRedirectLang）。公開済みの版は書き換えない。
  */
 export function parseRedirect(
   path: string,
@@ -234,9 +252,7 @@ export function parseRedirect(
 ): { lang: string; pageId: string } {
   const i = value.indexOf(':');
   if (i > 0) return { lang: value.slice(0, i), pageId: value.slice(i + 1) };
-  const head = path.split('/')[0]!;
-  const langs = new Set<string>(Object.entries(m.pages).map(([p, f]) => langKeyOf(p, f)));
-  return { lang: head && langs.has(head) ? head : '', pageId: value };
+  return { lang: legacyRedirectLang(path, m), pageId: value };
 }
 
 /** 転送先の URL（同じ言語の、公開版にあるページだけ。なければ null） */

@@ -576,6 +576,87 @@ describe('検索向けの配信（M06）', () => {
     expect(back.res.headers.get('location')).toBe(`http://${host}/ring-light`);
   });
 
+  it('以前の書き手の公開版（言語なしの ko/old → ページID）：配信・作り直し・復元で、韓国語を公開していなければ 404、公開していれば同じ言語へ 301（VX-A-003 再指摘）', async () => {
+    await seedDoc(owner.ctx, siteId);
+    await publish(owner.ctx, siteId);
+    await runJob();
+    // 修正前の書き手が残した転送表を、配信中の公開版に入れる（韓国語の公開をやめた後の、日本語のページだけの公開版）
+    const legacyRedirects = { 'ko/old': 'pg_prod000001', old: 'pg_prod000001' };
+    const live = (await siteRow(siteId)).publishedPublicationId!;
+    await withSystem(db, (tx) =>
+      tx.execute(
+        sql`update site_publications set manifest = jsonb_set(manifest, '{redirects}', ${JSON.stringify(legacyRedirects)}::jsonb) where id = ${live}::uuid`,
+      ),
+    );
+    const snapshot = async () =>
+      (
+        await withSystem(db, (tx) =>
+          tx.select().from(sitePublications).where(eq(sitePublications.id, live)),
+        )
+      )[0]!.manifest;
+    const before = JSON.stringify(await snapshot());
+    resetServeCacheForTests();
+    const status = async (path: string) => {
+      const r = await get(host, path);
+      return [path, r.res.status, r.res.headers.get('location')];
+    };
+    // 1) 配信中の以前の公開版をそのまま配信：韓国語は公開していないので 404。日本語の旧URLは従来どおり 301
+    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/ring-light`]);
+
+    // 2) その公開版から作り直す（韓国語は公開しない）：404 のまま（日本語のページへ送らない）
+    await publish(owner.ctx, siteId);
+    await runJob();
+    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/ring-light`]);
+
+    // 3) 韓国語を公開して作り直す：同じ言語の新URLへ 301
+    let d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }],
+    });
+    d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [
+        {
+          op: 'set_translations',
+          lang: 'ko',
+          entries: Object.fromEntries(
+            translatableFields(d.document).map((f) => [
+              f.key,
+              {
+                v: Array.isArray(f.value) ? f.value.map((x) => `KO ${x}`) : `KO ${f.value}`,
+                s: 'approved' as const,
+                h: sourceHash(f.value),
+              },
+            ]),
+          ),
+        },
+      ],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    expect(await status('/ko/old')).toEqual(['/ko/old', 301, `http://${host}/ko/ring-light`]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/ring-light`]);
+    expect((await get(host, '/ko/ring-light')).res.status).toBe(200);
+    expect((await get(host, '/ring-light')).res.status).toBe(200);
+
+    // 4) 以前の公開版へ戻す（韓国語なし）：韓国語の旧URLは 404、日本語は 301
+    const { publications } = await listPublications(owner.ctx, siteId);
+    await restorePublication(owner.ctx, siteId, {
+      requestId: rid(),
+      publicationId: publications.find((p) => p.id === live)!.id,
+    });
+    resetServeCacheForTests();
+    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/ring-light`]);
+
+    // 公開済みの版（以前の書き手の転送表）は書き換えない
+    expect(JSON.stringify(await snapshot())).toBe(before);
+  });
+
   it('多言語（VX-A-003）：URL を変えると /ko/旧URL は /ko/新URL へ、公開をやめた言語の旧URLは転送しない', async () => {
     await seedDoc(owner.ctx, siteId);
     // 韓国語版を公開の対象に足し、すべての項目に確認済みの訳を付ける
