@@ -182,6 +182,41 @@ export const FaqSection = z.object({
   }),
 });
 
+/**
+ * 拡張のブロック（M07）。公開ページでは導入済み・有効な拡張の枠（iframe）を出し、拡張が使えないとき
+ * （未導入・無効・停止・枠を読み込めない・JavaScript なし）は fallback を表示する。
+ */
+export const ExtensionBlockSettings = z.record(
+  z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/),
+  z.union([z.string().max(1000), z.number(), z.boolean()]),
+);
+export const ExtensionBlockSection = z.object({
+  ...sectionBase,
+  type: z.literal('extension_block'),
+  props: z.object({
+    /** 拡張の id（manifest の id。例 acme.business-calendar） */
+    extensionId: z
+      .string()
+      .max(64)
+      .regex(/^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)+$/, '拡張の id が正しくありません'),
+    /** manifest の blocks[].id */
+    blockId: z
+      .string()
+      .max(40)
+      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'ブロックの id が正しくありません'),
+    /** ブロックの名前（管理画面の表示用。置いたときの manifest の名前） */
+    name: ShortText.min(1),
+    /** ブロックごとの設定（manifest の blocks[].settings に従う。秘密の値は置かない） */
+    settings: ExtensionBlockSettings.optional(),
+    /** 拡張が使えないときに表示する内容 */
+    fallback: z.object({
+      heading: ShortText.optional(),
+      text: z.string().max(1000),
+      link: Cta.optional(),
+    }),
+  }),
+});
+
 export const Section = z.discriminatedUnion('type', [
   HeroSection,
   TextSection,
@@ -192,10 +227,16 @@ export const Section = z.discriminatedUnion('type', [
   CtaSection,
   ContactFormSection,
   FaqSection,
+  ExtensionBlockSection,
 ]);
 export type Section = z.infer<typeof Section>;
 export type SectionType = Section['type'];
 export const SECTION_TYPES = Section.options.map((o) => o.shape.type.value) as SectionType[];
+/** 管理画面の「セクションを追加」で作れる種類（拡張のブロックは導入済みの拡張から別に置く） */
+export type BasicSectionType = Exclude<SectionType, 'extension_block'>;
+export const BASIC_SECTION_TYPES = SECTION_TYPES.filter(
+  (t): t is BasicSectionType => t !== 'extension_block',
+);
 
 const Vec3 = z.tuple([
   z.number().min(-100).max(100),
@@ -415,6 +456,14 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
         const cta = p[key] as Cta | undefined;
         checkAction(cta?.action, [...base, 'props', key, 'action']);
       }
+      if (section.type === 'extension_block')
+        checkAction(section.props.fallback.link?.action, [
+          ...base,
+          'props',
+          'fallback',
+          'link',
+          'action',
+        ]);
       for (const listKey of ['items', 'rows', 'images', 'fields'] as const) {
         const list = p[listKey] as { id: string; pageId?: string }[] | undefined;
         list?.forEach((it, ii) => {

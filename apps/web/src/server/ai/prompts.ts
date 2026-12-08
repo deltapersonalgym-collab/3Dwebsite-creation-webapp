@@ -4,7 +4,7 @@ import type { FactInput } from './fact-guard';
 import type { ChatMessage } from './provider';
 
 /** プロンプトの版。文面を変えたら上げる（生成ジョブと評価結果に記録する） */
-export const PROMPT_VERSION = 'prompt-2026-12-08.1';
+export const PROMPT_VERSION = 'prompt-2026-12-08.2';
 
 const STATUS_LABEL: Record<FactInput['status'], string> = {
   verified: '確認済み',
@@ -136,6 +136,7 @@ ${COMMON_RULES}
 - 依頼の対象がどれか判断できない・複数の解釈があるときは status "needs_input" で質問する（最大3件）。
 - 依頼が規則に反する（未確認の価格を載せる等）ときは status "refused" で理由を返す。
 - 既存の要素は設計データの id で指す。新しい要素の id は "new:<英小文字の名前>"（同じ名前は同じ要素）。
+- type が extension_block のセクション（導入した拡張のブロック）は追加しない。extensionId・blockId・settings は変えない（fallback の文だけは変えてよい）。
 
 targets の書き方：theme ／ navigation ／ meta ／ pages（ページの追加・削除・並べ替え）／ page:<pageId> ／ section:<sectionId> ／ scene:<pageId>
 

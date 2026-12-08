@@ -4,6 +4,7 @@ import {
   type SiteDocument,
 } from '@mirai/site-schema';
 import type { Asset, AssetVersion, BusinessFact, PublishCheck } from '../db/schema';
+import { extensionChecks, type ExtensionCheckState } from '../extensions/blocks';
 import { indexable, pageDescription, pagePath, pageTitle } from './seo';
 
 /** 公開前検査に使う事業情報（本文の値と照合する） */
@@ -45,6 +46,7 @@ export function runPublishChecks(
   lookup: (assetId: string) => AssetLookupEntry | undefined,
   facts: CheckFact[] = [],
   forms: FormCheckSettings = NO_FORM_SETTINGS,
+  extensions: ExtensionCheckState = new Map(),
 ): PublishCheck[] {
   const checks: PublishCheck[] = [];
   const parsed = SiteDocumentSchema.safeParse(doc);
@@ -106,6 +108,7 @@ export function runPublishChecks(
   checks.push(...seoChecks(doc), ...factChecks(doc, facts));
 
   checks.push(...formChecks(doc, forms));
+  checks.push(...extensionChecks(doc, extensions));
   return checks;
 }
 

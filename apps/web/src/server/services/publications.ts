@@ -19,6 +19,7 @@ import {
 import { type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
 import { loadFormCheckSettings } from '../forms/settings';
+import { loadExtensionCheckState } from '../extensions/blocks';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import {
   hasErrors,
@@ -242,7 +243,8 @@ export async function checkDraftForPublish(
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
     const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
     const forms = await loadFormCheckSettings(tx, ctx.orgId, siteId);
-    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms);
+    const exts = await loadExtensionCheckState(tx, ctx.orgId, siteId);
+    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms, exts);
     return {
       revision: { id: loaded.rev.id, number: loaded.rev.number },
       checks,
@@ -292,7 +294,8 @@ export async function requestPublish(
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
     const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
     const forms = await loadFormCheckSettings(tx, ctx.orgId, siteId);
-    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms);
+    const exts = await loadExtensionCheckState(tx, ctx.orgId, siteId);
+    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms, exts);
     if (hasErrors(checks)) {
       throw new AppError(
         422,

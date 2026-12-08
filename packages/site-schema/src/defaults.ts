@@ -1,5 +1,6 @@
 import {
   CURRENT_SCHEMA_VERSION,
+  type BasicSectionType,
   type Page,
   type Section,
   type SiteDocument,
@@ -24,7 +25,7 @@ export const DEFAULT_THEME: Theme = {
 };
 
 /** 新しいセクションの初期値（管理画面の「セクションを追加」用）。 */
-export function createSection(type: Section['type']): Section {
+export function createSection(type: BasicSectionType): Section {
   const id = newId('section');
   switch (type) {
     case 'hero':
@@ -90,6 +91,26 @@ export function createSection(type: Section['type']): Section {
     case 'faq':
       return { id, type, props: { heading: 'よくある質問', items: [] } };
   }
+}
+
+/** 拡張のブロックを作る（管理画面の「拡張のブロックを追加」用。導入済みの拡張の manifest から） */
+export function createExtensionBlockSection(input: {
+  extensionId: string;
+  blockId: string;
+  name: string;
+  settings?: Record<string, string | number | boolean>;
+}): Section {
+  return {
+    id: newId('section'),
+    type: 'extension_block',
+    props: {
+      extensionId: input.extensionId,
+      blockId: input.blockId,
+      name: input.name.slice(0, 200),
+      settings: input.settings ?? {},
+      fallback: { heading: input.name.slice(0, 200), text: '' },
+    },
+  };
 }
 
 export function createPage(input: { title: string; slug: string; kind: Page['kind'] }): Page {

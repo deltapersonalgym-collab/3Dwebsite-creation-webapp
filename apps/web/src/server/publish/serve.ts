@@ -1,11 +1,26 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import {
+  GA4_CSP,
   handleCollect,
   MEASURE_SCRIPT,
   MEASURE_SCRIPT_PATH,
   measureTag,
 } from '../analytics/collect';
+import {
+  EXT_SCRIPT,
+  EXT_SCRIPT_PATH,
+  extensionStateKey,
+  extScriptTag,
+  frameOrigins,
+  ga4MeasurementId,
+  injectExtensionBlocks,
+  loadServeExtensions,
+  planExtensionBlocks,
+  secretReader,
+  signingDay,
+  type ServeExtension,
+} from '../extensions/blocks';
 import { getConfig } from '../config';
 import { getDb, type Database } from '../db/client';
 import type { AnalyticsMode, PublicationFile, PublicationManifest } from '../db/schema';
@@ -36,6 +51,10 @@ export interface SiteEntry {
   /** 閲覧の集計の方式（M06）。配信時にスクリプトを差し込む */
   analytics: AnalyticsMode;
   publication: { id: string; number: number; manifest: PublicationManifest } | null;
+  /** 公開ページで動かす拡張（有効な導入・承認済みの版。M07） */
+  extensions: ServeExtension[];
+  /** 拡張の秘密鍵（ブロックの文脈の署名用。対応を覚えている間だけ復号して使い回す） */
+  secretOf: (e: ServeExtension) => string | null;
 }
 
 interface Cached {
@@ -88,8 +107,8 @@ export function defaultServeDeps(): ServeDeps {
 
 async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | null> {
   const sub = subdomainOf(host, deps.sitesBaseDomain);
-  const rows = await withSystem(deps.db, (tx) =>
-    tx.execute<{
+  const { rows, extensions } = await withSystem(deps.db, async (tx) => {
+    const found = await tx.execute<{
       id: string;
       org_id: string;
       subdomain: string;
@@ -119,8 +138,10 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
         from target t
         left join site_publications p
           on p.id = t.published_publication_id and p.status = 'succeeded'
-    `),
-  );
+    `);
+    const id = found.rows[0]?.id;
+    return { rows: found, extensions: id ? await loadServeExtensions(tx, id) : [] };
+  });
   const r = rows.rows[0];
   if (!r) return null;
   return {
@@ -136,6 +157,8 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
       r.pub_id && r.manifest
         ? { id: r.pub_id, number: r.pub_number ?? 0, manifest: r.manifest }
         : null,
+    extensions,
+    secretOf: secretReader(),
   };
 }
 
@@ -182,21 +205,29 @@ async function readFile(deps: ServeDeps, file: PublicationFile): Promise<Buffer 
   return obj.body;
 }
 
-const HTML_CSP = [
-  "default-src 'self'",
-  // three.js のデコーダー（WebAssembly）と、それを動かす Worker（blob:）
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "worker-src 'self' blob:",
-  // テーマの色は style 属性の CSS 変数で渡す
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "connect-src 'self' data: blob:",
-  "font-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'self'",
-].join('; ');
+/**
+ * 公開ページの CSP。拡張のブロックの枠（frame-src）と GA4 の送り先は、そのページで動かすときだけ加える。
+ */
+export function htmlCsp(opts: { frameOrigins?: string[]; ga4?: boolean } = {}): string {
+  const ga = opts.ga4 ? GA4_CSP : { script: [], img: [], connect: [] };
+  const join = (xs: string[]) => (xs.length ? ` ${xs.join(' ')}` : '');
+  return [
+    "default-src 'self'",
+    // three.js のデコーダー（WebAssembly）と、それを動かす Worker（blob:）
+    `script-src 'self' 'wasm-unsafe-eval'${join(ga.script)}`,
+    "worker-src 'self' blob:",
+    // テーマの色は style 属性の CSS 変数で渡す
+    "style-src 'self' 'unsafe-inline'",
+    `img-src 'self' data: blob:${join(ga.img)}`,
+    `connect-src 'self' data: blob:${join(ga.connect)}`,
+    "font-src 'self'",
+    `frame-src 'self'${join(opts.frameOrigins ?? [])}`,
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+  ].join('; ');
+}
 
 const ASSET_CSP = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
 
@@ -325,8 +356,8 @@ export async function serveSite(
     for (const [k, v] of Object.entries(securityHeaders(https))) res.headers.set(k, v);
     return res;
   }
-  if (pathname === MEASURE_SCRIPT_PATH) {
-    return withBody(req, MEASURE_SCRIPT, {
+  if (pathname === MEASURE_SCRIPT_PATH || pathname === EXT_SCRIPT_PATH) {
+    return withBody(req, pathname === EXT_SCRIPT_PATH ? EXT_SCRIPT : MEASURE_SCRIPT, {
       status: 200,
       headers: {
         'content-type': 'text/javascript; charset=utf-8',
@@ -413,14 +444,31 @@ export async function serveSite(
   }
 
   const file = page ?? manifest.notFound;
-  const measure = page ? measureTag(entry.analytics) : '';
-  const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}`)}"`;
+  const ga4 = page ? ga4MeasurementId(entry.extensions, entry.analytics) : null;
+  const measure = page ? measureTag(entry.analytics, { ga4 }) : '';
+  // 拡張のブロック（M07）。導入・停止・設定・署名の日が変わったら ETag も変える
+  const nowMs = deps.now();
+  const hasBlocks =
+    !!page && Object.values(manifest.extensionBlocks ?? {}).some((b) => b.pageSlug === slug);
+  const plan = hasBlocks
+    ? planExtensionBlocks({
+        blocks: manifest.extensionBlocks,
+        pageSlug: slug,
+        extensions: entry.extensions,
+        secretOf: entry.secretOf,
+      })
+    : [];
+  const extKey =
+    hasBlocks || ga4
+      ? extensionStateKey(entry.extensions, hasBlocks ? signingDay(nowMs) : 0, ga4)
+      : '';
+  const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}:${extKey}`)}"`;
   const headers: Record<string, string> = {
     'content-type': 'text/html; charset=utf-8',
     // 公開・復元をすぐ反映するため、毎回 ETag で確認してもらう（変わっていなければ 304）
     'cache-control': 'public, max-age=0, must-revalidate',
     etag,
-    'content-security-policy': HTML_CSP,
+    'content-security-policy': htmlCsp({ ga4: !!ga4, frameOrigins: frameOrigins(plan) }),
     'x-mirai-publication': String(pub.number),
     ...securityHeaders(https),
   };
@@ -441,6 +489,15 @@ export async function serveSite(
       HEAD_MARK,
       `${HEAD_MARK}<link rel="canonical" href="${escapeHtml(url)}"><meta property="og:url" content="${escapeHtml(url)}">`,
     );
+    if (plan.length > 0) {
+      const injected = injectExtensionBlocks(html, plan, {
+        siteId: entry.siteId,
+        nowMs,
+        secretOf: entry.secretOf,
+      });
+      html = injected.html;
+      if (injected.live > 0) html = html.replace('</body>', `${extScriptTag()}</body>`);
+    }
     if (measure) html = html.replace('</body>', `${measure}</body>`);
   }
   headers['content-length'] = String(Buffer.byteLength(html));

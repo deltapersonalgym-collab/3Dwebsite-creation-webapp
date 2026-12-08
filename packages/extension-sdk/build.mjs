@@ -14,6 +14,12 @@ const common = {
 await build({ ...common, entryPoints: ['src/index.ts'], outfile: 'dist/index.js' });
 await build({
   ...common,
+  platform: 'browser',
+  entryPoints: ['src/browser.ts'],
+  outfile: 'dist/browser.js',
+});
+await build({
+  ...common,
   entryPoints: ['src/cli.ts'],
   outfile: 'dist/cli.js',
   banner: { js: '#!/usr/bin/env node' },

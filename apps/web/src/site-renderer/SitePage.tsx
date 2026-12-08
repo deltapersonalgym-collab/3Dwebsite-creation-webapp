@@ -310,6 +310,30 @@ function SectionBody({ section, ctx }: { section: Section; ctx: RenderContext })
         </div>
       );
     }
+    case 'extension_block': {
+      // 公開版では配信のときに、導入済み・有効な拡張の枠をこの中に差し込み、代わりの表示を隠す
+      // （目印の属性の書式は server/extensions/blocks.ts の差し込みと合わせる）
+      const p = section.props;
+      return (
+        <div className="site-ext" data-mx-ext={section.id}>
+          {ctx.mode === 'preview' && (
+            <p className="site-note">
+              拡張のブロック「{p.name}
+              」：公開ページでは拡張の表示になります。拡張が使えないとき（未導入・無効・停止・読み込めない）は次の内容を表示します。
+            </p>
+          )}
+          <div className="site-ext-fallback" data-mx-fallback={section.id}>
+            {p.fallback.heading && <h2>{p.fallback.heading}</h2>}
+            {p.fallback.text && <Paragraphs text={p.fallback.text} />}
+            {p.fallback.link && (
+              <div className="site-actions">
+                <CtaLink cta={p.fallback.link} ctx={ctx} variant="secondary" />
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
     case 'faq':
       return (
         <>

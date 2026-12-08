@@ -385,6 +385,8 @@ function interpretEdit(
     if (err instanceof EditError) return { problems: editProblems(err) };
     throw err;
   }
+  const extProblems = extensionBlockProblems(opts.doc, applied.document);
+  if (extProblems.length) return { problems: extProblems };
   const outside = outOfScope(applied.targets, withIds.targets, ops, opts.doc, applied.document);
   if (outside.length)
     return {
@@ -418,4 +420,36 @@ function interpretEdit(
       '変更なし',
     notes: claimNotes(stripped.removed),
   };
+}
+
+/**
+ * 拡張のブロックは、導入した拡張と設定を人が選んで置く（M07）。AI は追加せず、拡張・ブロック・設定を変えない
+ * （代わりの表示の文の修正と、依頼された削除・移動は許す）。
+ */
+export function extensionBlockProblems(before: SiteDocument, after: SiteDocument): string[] {
+  const blocks = (d: SiteDocument) =>
+    new Map(
+      d.pages
+        .flatMap((p) => p.sections)
+        .flatMap((s) => (s.type === 'extension_block' ? [[s.id, s.props] as const] : [])),
+    );
+  const was = blocks(before);
+  const problems: string[] = [];
+  for (const [id, p] of blocks(after)) {
+    const old = was.get(id);
+    if (!old) {
+      problems.push(
+        `拡張のブロック（${id}）は追加できません。拡張のブロックはスタジオの「拡張のブロックを追加」から置きます`,
+      );
+    } else if (
+      old.extensionId !== p.extensionId ||
+      old.blockId !== p.blockId ||
+      JSON.stringify(old.settings ?? {}) !== JSON.stringify(p.settings ?? {})
+    ) {
+      problems.push(
+        `拡張のブロック（${id}）の拡張・ブロック・設定は変えられません。fallback の文だけ変えられます`,
+      );
+    }
+  }
+  return problems;
 }

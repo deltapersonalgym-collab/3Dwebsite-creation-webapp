@@ -11,7 +11,7 @@ import {
 } from '@mirai/site-schema';
 import { useState } from 'react';
 import { AssetPicker } from './AssetPicker';
-import type { Commit } from './studio-types';
+import type { Commit, StudioExtension } from './studio-types';
 
 type FieldDef = { key: string; label: string; multiline?: boolean; kind?: 'text' | 'checkbox' };
 
@@ -43,6 +43,8 @@ const TEXT_FIELDS: Record<Section['type'], FieldDef[]> = {
     { key: 'successMessage', label: '送信後のメッセージ' },
   ],
   faq: [{ key: 'heading', label: '見出し' }],
+  // 拡張のブロックは ExtensionBlockEditor で編集する
+  extension_block: [],
 };
 
 const LISTS: Partial<
@@ -235,7 +237,217 @@ function propChanges(before: Record<string, unknown>, after: Record<string, unkn
   return { changes: Object.keys(changes).length ? { props: changes } : {}, unset };
 }
 
-export function SectionEditor({
+type BlockValue = string | number | boolean;
+
+/** 拡張のブロック：代わりの表示と、ブロックの設定（拡張の manifest の項目） */
+function ExtensionBlockEditor({
+  doc,
+  page,
+  section,
+  extensions,
+  commit,
+  disabled,
+}: {
+  doc: SiteDocument;
+  page: Page;
+  section: Extract<Section, { type: 'extension_block' }>;
+  extensions: StudioExtension[];
+  commit: Commit;
+  disabled: boolean;
+}) {
+  const original = section.props;
+  const [props, setProps] = useState(() => structuredClone(original));
+  const dirty = JSON.stringify(props) !== JSON.stringify(original);
+  const ext = extensions.find((x) => x.extensionId === original.extensionId);
+  const block = ext?.blocks.find((b) => b.id === original.blockId);
+  const settings = props.settings ?? {};
+  const setSetting = (key: string, value: BlockValue | undefined) => {
+    const next = { ...settings };
+    if (value === undefined || value === '') delete next[key];
+    else next[key] = value;
+    setProps({ ...props, settings: next });
+  };
+  return (
+    <form
+      className="adm-stack"
+      aria-label={`拡張のブロック「${original.name}」の編集`}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const { changes, unset } = propChanges(
+          original as unknown as Record<string, unknown>,
+          props as unknown as Record<string, unknown>,
+        );
+        await commit([
+          { op: 'update_section', pageId: page.id, sectionId: section.id, changes, unset },
+        ]);
+      }}
+    >
+      <p className="adm-muted" style={{ margin: 0 }}>
+        拡張「{ext?.name ?? original.extensionId}」のブロック「{original.name}」。
+        {!ext
+          ? 'この拡張はサイトに導入されていないため、公開ページでは代わりの表示になります。'
+          : ext.effective !== 'active'
+            ? `この拡張は${ext.effective === 'suspended' ? '運営者により停止されている' : '無効になっている'}ため、公開ページでは代わりの表示になります。`
+            : !block
+              ? '導入中の版にこのブロックがないため、公開ページでは代わりの表示になります。'
+              : '公開ページでは拡張の表示になります。'}
+      </p>
+      {block && block.settings.length > 0 && (
+        <fieldset className="adm-stack" style={{ border: 'none', padding: 0, margin: 0 }}>
+          <legend className="adm-h2" style={{ fontSize: 15 }}>
+            ブロックの設定
+          </legend>
+          {block.settings.map((f) => {
+            const v = settings[f.key];
+            const label = (
+              <span>
+                {f.label}
+                {f.required ? '（必須）' : ''}
+              </span>
+            );
+            if (f.type === 'boolean')
+              return (
+                <label key={f.key} className="adm-row">
+                  <input
+                    type="checkbox"
+                    checked={v === true}
+                    onChange={(e) => setSetting(f.key, e.target.checked)}
+                  />
+                  {f.label}
+                </label>
+              );
+            if (f.type === 'select')
+              return (
+                <label key={f.key} className="adm-field">
+                  {label}
+                  <select
+                    value={v === undefined ? '' : String(v)}
+                    onChange={(e) => setSetting(f.key, e.target.value)}
+                  >
+                    <option value="">選択してください</option>
+                    {f.options?.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                  {f.help && <small className="adm-muted">{f.help}</small>}
+                </label>
+              );
+            return (
+              <label key={f.key} className="adm-field">
+                {label}
+                {f.type === 'textarea' ? (
+                  <textarea
+                    value={v === undefined ? '' : String(v)}
+                    maxLength={f.maxLength}
+                    onChange={(e) => setSetting(f.key, e.target.value)}
+                  />
+                ) : (
+                  <input
+                    type={f.type === 'number' ? 'number' : f.type === 'url' ? 'url' : 'text'}
+                    value={v === undefined ? '' : String(v)}
+                    maxLength={f.maxLength}
+                    min={f.min}
+                    max={f.max}
+                    onChange={(e) =>
+                      setSetting(
+                        f.key,
+                        f.type === 'number' && e.target.value !== ''
+                          ? Number(e.target.value)
+                          : e.target.value,
+                      )
+                    }
+                  />
+                )}
+                {f.help && <small className="adm-muted">{f.help}</small>}
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+      <fieldset className="adm-stack" style={{ border: 'none', padding: 0, margin: 0 }}>
+        <legend className="adm-h2" style={{ fontSize: 15 }}>
+          拡張が使えないときの代わりの表示
+        </legend>
+        <label className="adm-field">
+          <span>見出し</span>
+          <input
+            value={props.fallback.heading ?? ''}
+            maxLength={200}
+            onChange={(e) => {
+              const { heading: _drop, ...rest } = props.fallback;
+              setProps({
+                ...props,
+                fallback: e.target.value ? { ...rest, heading: e.target.value } : rest,
+              });
+            }}
+          />
+        </label>
+        <label className="adm-field">
+          <span>本文</span>
+          <textarea
+            value={props.fallback.text}
+            maxLength={1000}
+            onChange={(e) =>
+              setProps({ ...props, fallback: { ...props.fallback, text: e.target.value } })
+            }
+          />
+        </label>
+        <CtaEditor
+          label="リンク"
+          optional
+          pages={doc.pages}
+          value={props.fallback.link}
+          onChange={(link) => {
+            const { link: _old, ...rest } = props.fallback;
+            setProps({ ...props, fallback: link ? { ...rest, link } : rest });
+          }}
+        />
+      </fieldset>
+      <div className="adm-row">
+        <button type="submit" className="adm-btn adm-btn--primary" disabled={!dirty || disabled}>
+          保存
+        </button>
+        <button
+          type="button"
+          className="adm-btn"
+          disabled={!dirty}
+          onClick={() => setProps(structuredClone(original))}
+        >
+          変更を破棄
+        </button>
+        {dirty && <span className="adm-badge adm-badge--warn">未保存の変更</span>}
+      </div>
+    </form>
+  );
+}
+
+export function SectionEditor(props: {
+  orgId: string;
+  orgSlug: string;
+  doc: SiteDocument;
+  page: Page;
+  section: Section;
+  commit: Commit;
+  disabled: boolean;
+  extensions: StudioExtension[];
+}) {
+  if (props.section.type === 'extension_block')
+    return (
+      <ExtensionBlockEditor
+        doc={props.doc}
+        page={props.page}
+        section={props.section}
+        extensions={props.extensions}
+        commit={props.commit}
+        disabled={props.disabled}
+      />
+    );
+  return <BasicSectionEditor {...props} />;
+}
+
+function BasicSectionEditor({
   orgId,
   orgSlug,
   doc,

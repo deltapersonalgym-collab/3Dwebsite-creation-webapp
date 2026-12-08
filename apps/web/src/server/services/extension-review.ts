@@ -26,7 +26,7 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors';
-import { storedManifest } from '../extensions/platform';
+import { readableManifest } from '../extensions/platform';
 import { queueEmail } from '../mail';
 import { recordAudit } from './audit';
 import { ensureOfficialExtensions, type VersionView } from './extensions';
@@ -49,6 +49,8 @@ export interface ReviewVersionView extends VersionView {
   /** 直前に承認された版から増えた権限 */
   addedPermissions: { key: string; label: string }[];
   installs: number;
+  /** 保存済みの manifest が読めない（承認できない。停止はできる） */
+  unreadable: boolean;
 }
 
 export interface ReviewExtensionView {
@@ -67,8 +69,28 @@ function reviewVersion(
   prevApproved: ExtensionVersion | undefined,
   installs: number,
 ): ReviewVersionView {
-  const m = storedManifest(v.manifest);
-  const before = prevApproved ? storedManifest(prevApproved.manifest).permissions : [];
+  // 読めない manifest（保存後の不具合）でも、運営者が一覧で見て停止できるようにする
+  const m = readableManifest(v.manifest);
+  const before = (prevApproved && readableManifest(prevApproved.manifest)?.permissions) || [];
+  if (!m)
+    return {
+      id: v.id,
+      version: v.version,
+      status: v.status,
+      reviewNote: v.reviewNote,
+      suspendedReason: v.suspendedReason,
+      submittedAt: v.createdAt.toISOString(),
+      reviewedAt: v.reviewedAt?.toISOString() ?? null,
+      engine: '',
+      compatible: false,
+      permissions: [],
+      events: [],
+      blocks: [],
+      manifest: v.manifest,
+      addedPermissions: [],
+      installs,
+      unreadable: true,
+    };
   return {
     id: v.id,
     version: v.version,
@@ -87,6 +109,7 @@ function reviewVersion(
       .filter((p) => !before.includes(p))
       .map((p) => ({ key: p, label: EXTENSION_PERMISSIONS[p as ExtensionPermission].label })),
     installs,
+    unreadable: false,
   };
 }
 
@@ -172,7 +195,10 @@ export async function reviewExtensionVersion(op: OperatorContext, versionId: str
   return withSystem(op.db, async (tx) => {
     const { v, ext } = await loadVersion(tx, versionId);
     if (v.status !== 'submitted') throw conflict('not_submitted', 'この版は審査待ちではありません');
-    const m = storedManifest(v.manifest);
+    const m = readableManifest(v.manifest) ?? {
+      name: ext.name,
+      engine: '',
+    };
     if (input.decision === 'approve' && !isCompatibleEngine(m.engine))
       throw new AppError(
         422,
@@ -252,7 +278,7 @@ export async function suspendExtensionVersion(
       targetId: v.id,
       data: { extension: ext.slug, version: v.version, reason, installations: affected.length },
     });
-    const m = storedManifest(v.manifest);
+    const m = { name: readableManifest(v.manifest)?.name ?? ext.name };
     const orgIds = [...new Set(affected.map((a) => a.orgId))];
     for (const a of await orgAdmins(tx, orgIds)) {
       const names = affected.filter((x) => x.orgId === a.orgId).map((x) => x.siteName);

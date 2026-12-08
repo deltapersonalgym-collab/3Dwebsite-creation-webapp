@@ -1,3 +1,4 @@
+import type { SettingField } from '@mirai/extension-sdk';
 import type { Change, EditOp, SiteDocument } from '@mirai/site-schema';
 
 export interface RevisionMeta {
@@ -49,3 +50,12 @@ export const SOURCE_LABELS: Record<RevisionMeta['source'], string> = {
   fact_sync: '事業情報の反映',
   insight: '改善案',
 };
+
+/** サイトに導入した拡張のブロック（スタジオの「拡張のブロックを追加」・設定の編集に使う） */
+export interface StudioExtension {
+  /** 拡張の id（manifest の id） */
+  extensionId: string;
+  name: string;
+  effective: 'active' | 'disabled' | 'suspended';
+  blocks: { id: string; name: string; settings: SettingField[]; height: number }[];
+}

@@ -1,10 +1,11 @@
 'use client';
 
 import {
+  BASIC_SECTION_TYPES,
+  createExtensionBlockSection,
   createPage,
   createSection,
   newId,
-  SECTION_TYPES,
   sectionLabel,
   type AssetRef,
   type Change,
@@ -27,6 +28,7 @@ import {
   type DraftPayload,
   type EditResponse,
   type RevisionMeta,
+  type StudioExtension,
 } from './studio-types';
 
 /** プレビューの設計幅。枠が狭い場合は縮小表示し、端末別レイアウト（コンテナ幅で判定）は設計幅で決まる。 */
@@ -58,6 +60,7 @@ const SECTION_TYPE_LABELS: Record<string, string> = {
   cta: '行動の呼びかけ',
   contact_form: 'フォーム',
   faq: 'よくある質問',
+  extension_block: '拡張のブロック',
 };
 const PAGE_KINDS: Record<Page['kind'], string> = {
   home: 'トップ',
@@ -83,6 +86,7 @@ export function Studio(props: {
   canEdit: boolean;
   initial: DraftPayload;
   illustrativeAssetIds: string[];
+  extensions: StudioExtension[];
 }) {
   const base = `/api/v1/orgs/${props.orgId}/sites/${props.siteId}`;
   const [doc, setDoc] = useState<SiteDocument>(props.initial.document);
@@ -737,6 +741,7 @@ export function Studio(props: {
                   <div style={{ marginTop: 12 }}>
                     <SectionEditor
                       key={`${s.id}:${editorKey}`}
+                      extensions={props.extensions}
                       orgId={props.orgId}
                       orgSlug={props.orgSlug}
                       doc={doc}
@@ -759,7 +764,7 @@ export function Studio(props: {
               e.preventDefault();
               const type = new FormData(e.currentTarget).get(
                 'type',
-              ) as (typeof SECTION_TYPES)[number];
+              ) as (typeof BASIC_SECTION_TYPES)[number];
               const s = createSection(type);
               if (
                 await commit(
@@ -773,11 +778,61 @@ export function Studio(props: {
             <label className="adm-field">
               <span>セクションを追加</span>
               <select name="type" defaultValue="text">
-                {SECTION_TYPES.map((t) => (
+                {BASIC_SECTION_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {SECTION_TYPE_LABELS[t]}
                   </option>
                 ))}
+              </select>
+            </label>
+            <button className="adm-btn" disabled={busy} style={{ alignSelf: 'end' }}>
+              追加
+            </button>
+          </form>
+        )}
+        {!readOnly && props.extensions.length > 0 && (
+          <form
+            className="adm-row"
+            aria-label="拡張のブロックを追加"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const [extId, blockId] = String(
+                new FormData(e.currentTarget).get('block') ?? '',
+              ).split('#');
+              const ext = props.extensions.find((x) => x.extensionId === extId);
+              const block = ext?.blocks.find((b) => b.id === blockId);
+              if (!ext || !block) return;
+              const settings: Record<string, string | number | boolean> = {};
+              for (const f of block.settings)
+                if (f.default !== undefined) settings[f.key] = f.default;
+              const s = createExtensionBlockSection({
+                extensionId: ext.extensionId,
+                blockId: block.id,
+                name: block.name,
+                settings,
+              });
+              if (
+                await commit(
+                  [{ op: 'add_section', pageId: page.id, section: s }],
+                  `拡張のブロック「${block.name}」を追加`,
+                )
+              )
+                setSectionId(s.id);
+            }}
+          >
+            <label className="adm-field">
+              <span>拡張のブロックを追加</span>
+              <select name="block">
+                {props.extensions.flatMap((x) =>
+                  x.blocks.map((b) => (
+                    <option key={`${x.extensionId}#${b.id}`} value={`${x.extensionId}#${b.id}`}>
+                      {x.name}：{b.name}
+                      {x.effective !== 'active'
+                        ? `（${x.effective === 'suspended' ? '停止中' : '無効'}）`
+                        : ''}
+                    </option>
+                  )),
+                )}
               </select>
             </label>
             <button className="adm-btn" disabled={busy} style={{ alignSelf: 'end' }}>

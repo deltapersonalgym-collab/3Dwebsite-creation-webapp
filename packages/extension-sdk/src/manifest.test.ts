@@ -62,6 +62,23 @@ describe('manifest', () => {
     expect(r.issues.find((i) => i.path === 'permissions')!.message).toContain('pages.embed');
   });
 
+  it('ブロックの設定に secret は使えない（公開ページの枠の URL に入るため）', () => {
+    const r = validateManifest({
+      ...base,
+      blocks: [
+        {
+          id: 'calendar',
+          name: '営業カレンダー',
+          url: 'https://acme.example/blocks/calendar',
+          settings: [{ key: 'token', label: '鍵', type: 'secret' }],
+        },
+      ],
+    });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.issues.map((i) => i.path)).toContain('blocks.0.settings.0.type');
+  });
+
   it('開発中の http://localhost は通し、それ以外の http・認証情報つきの URL は断る', () => {
     expect(
       validateManifest({ ...base, webhook: { url: 'http://127.0.0.1:4020/hooks', events: [] } }).ok,

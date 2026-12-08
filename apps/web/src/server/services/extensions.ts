@@ -40,6 +40,7 @@ import {
   checkSubmittedManifest,
   OFFICIAL_EXTENSIONS,
   officialByBuiltin,
+  readableManifest,
   storedManifest,
   type BuiltinKind,
 } from '../extensions/platform';
@@ -434,9 +435,10 @@ interface CatalogRow {
 function latestUsable(vers: ExtensionVersion[]): ExtensionVersion | null {
   return (
     vers
-      .filter(
-        (v) => v.status === 'approved' && isCompatibleEngine(storedManifest(v.manifest).engine),
-      )
+      .filter((v) => {
+        const m = v.status === 'approved' ? readableManifest(v.manifest) : null;
+        return !!m && isCompatibleEngine(m.engine);
+      })
       .sort(byVersionDesc)[0] ?? null
   );
 }

@@ -581,11 +581,23 @@ export interface PublicationManifest {
   redirects?: Record<string, string>;
   /** フォーム（セクションID → 項目の定義）。送信の検証はこの公開版の定義で行う（M06） */
   forms?: Record<string, PublishedForm>;
+  /**
+   * 拡張のブロック（セクションID → 置いた拡張とブロック・設定）。配信のときに導入の状態を見て枠を差し込む（M07）
+   */
+  extensionBlocks?: Record<string, PublishedExtensionBlock>;
   /** /_m/ 以下の配信パス → 素材・実行ファイル */
   files: Record<string, PublicationFile>;
   revisionNumber: number;
   builtAt: string;
   rendererVersion: string;
+}
+
+export interface PublishedExtensionBlock {
+  pageSlug: string;
+  /** 拡張の id（manifest の id） */
+  extensionId: string;
+  blockId: string;
+  settings: Record<string, string | number | boolean>;
 }
 
 export interface PublishedForm {

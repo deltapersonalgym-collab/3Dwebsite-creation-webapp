@@ -26,6 +26,7 @@ const SECTION_LABELS: Record<Section['type'], string> = {
   cta: '行動の呼びかけ',
   contact_form: 'フォーム',
   faq: 'よくある質問',
+  extension_block: '拡張のブロック',
 };
 
 const PATH_LABELS: Record<string, string> = {

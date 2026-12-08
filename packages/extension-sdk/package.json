@@ -6,7 +6,8 @@
   "description": "近未来のWordPress（仮称）の拡張を作るための SDK：manifest の検証、イベントの署名の確認、ブロックの文脈の確認、API クライアント",
   "license": "UNLICENSED",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts"
   },
   "bin": {
     "mirai-ext": "./dist/cli.js"
@@ -20,6 +21,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./browser": {
+        "types": "./dist/browser.d.ts",
+        "default": "./dist/browser.js"
       }
     }
   },

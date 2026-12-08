@@ -3,6 +3,8 @@ import {
   applyOps,
   createScene,
   createStarterDocument,
+  BASIC_SECTION_TYPES,
+  createExtensionBlockSection,
   createSection,
   SECTION_TYPES,
   SiteDocument,
@@ -17,12 +19,49 @@ describe('SiteDocument', () => {
   });
 
   it('全種類のセクション初期値がスキーマに合う', () => {
-    for (const type of SECTION_TYPES) {
+    expect(SECTION_TYPES).toEqual([...BASIC_SECTION_TYPES, 'extension_block']);
+    for (const type of BASIC_SECTION_TYPES) {
       const doc = createStarterDocument({ name: 'x' });
       doc.pages[0]!.sections.push(createSection(type));
       const r = validateDocument(doc);
       expect(r.ok, `${type}: ${JSON.stringify(!r.ok && r.issues)}`).toBe(true);
     }
+  });
+
+  it('拡張のブロックは拡張の id・ブロックの id・代わりの表示を持ち、代わりのリンク先も検査する', () => {
+    const doc = createStarterDocument({ name: 'x' });
+    const block = createExtensionBlockSection({
+      extensionId: 'acme.business-calendar',
+      blockId: 'calendar',
+      name: '営業カレンダー',
+      settings: { months: 2, showHolidays: true },
+    });
+    doc.pages[0]!.sections.push(block);
+    expect(validateDocument(doc).ok).toBe(true);
+    const bad = structuredClone(doc);
+    const s = bad.pages[0]!.sections.at(-1)!;
+    if (s.type !== 'extension_block') throw new Error('型');
+    s.props.extensionId = 'Not An Id';
+    s.props.fallback.link = { label: '詳しく', action: { type: 'page', pageId: 'pg_missing0001' } };
+    const r = validateDocument(bad);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      const paths = r.issues.map((i) => i.path);
+      expect(paths.some((p) => p.endsWith('props.extensionId'))).toBe(true);
+    }
+    const bad2 = structuredClone(doc);
+    const s2 = bad2.pages[0]!.sections.at(-1)!;
+    if (s2.type !== 'extension_block') throw new Error('型');
+    s2.props.fallback.link = {
+      label: '詳しく',
+      action: { type: 'page', pageId: 'pg_missing0001' },
+    };
+    const r2 = validateDocument(bad2);
+    expect(r2.ok).toBe(false);
+    if (!r2.ok)
+      expect(r2.issues.map((i) => i.path)).toContain(
+        `pages.0.sections.${doc.pages[0]!.sections.length - 1}.props.fallback.link.action`,
+      );
   });
 
   it('ID重複・URL重複・存在しないリンク・トップページなしを検出する', () => {

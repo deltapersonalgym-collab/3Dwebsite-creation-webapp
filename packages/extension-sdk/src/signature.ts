@@ -5,12 +5,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { ExtensionEvent } from './events';
 import type { SettingValues } from './manifest';
+import { BLOCK_CONTEXT_PARAM, DELIVERY_HEADER, EVENT_HEADER, SIGNATURE_HEADER } from './constants';
 
-export const SIGNATURE_HEADER = 'x-mirai-signature';
-export const EVENT_HEADER = 'x-mirai-event';
-export const DELIVERY_HEADER = 'x-mirai-delivery';
-/** 公開ページの枠の URL に付く、署名したブロックの文脈のクエリ名 */
-export const BLOCK_CONTEXT_PARAM = 'mx';
+export { BLOCK_CONTEXT_PARAM, DELIVERY_HEADER, EVENT_HEADER, SIGNATURE_HEADER };
 
 export class SignatureError extends Error {
   constructor(

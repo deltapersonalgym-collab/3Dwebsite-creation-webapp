@@ -197,6 +197,15 @@ export const ExtensionManifest = z
         });
       ids.add(b.id);
       checkSettings(b.settings, ['blocks', i, 'settings'], ctx);
+      for (const [j, f] of b.settings.entries()) {
+        if (f.type === 'secret')
+          ctx.addIssue({
+            code: 'custom',
+            message:
+              'ブロックの設定は公開ページの枠の URL に入るため secret は使えません（導入の設定 settings に置いてください）',
+            path: ['blocks', i, 'settings', j, 'type'],
+          });
+      }
     }
     checkSettings(m.settings, ['settings'], ctx);
   });

@@ -126,3 +126,27 @@ describe('API クライアント', () => {
     expect(err).toMatchObject({ status: 403, code: 'forbidden', message: '権限がありません' });
   });
 });
+
+describe('ブロックの中で使う関数（ブラウザー）', () => {
+  it('表示できたこと・高さを親のページに知らせ、?mx= を読む', async () => {
+    const { notifyBlockReady, resizeBlock, blockContextToken } = await import('./browser');
+    const sent: unknown[] = [];
+    const parent = { postMessage: (m: unknown, origin: string) => sent.push([m, origin]) };
+    const g = globalThis as unknown as { window?: unknown };
+    g.window = { parent };
+    try {
+      notifyBlockReady({ height: 420 });
+      resizeBlock(500);
+      notifyBlockReady();
+    } finally {
+      delete g.window;
+    }
+    expect(sent).toEqual([
+      [{ type: 'mirai:block-ready', height: 420 }, '*'],
+      [{ type: 'mirai:block-resize', height: 500 }, '*'],
+      [{ type: 'mirai:block-ready' }, '*'],
+    ]);
+    expect(blockContextToken('?a=1&mx=abc.def')).toBe('abc.def');
+    expect(blockContextToken('?a=1')).toBeNull();
+  });
+});

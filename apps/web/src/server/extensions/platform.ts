@@ -23,6 +23,12 @@ export function storedManifest(raw: unknown): ExtensionManifest {
   return ExtensionManifest.parse(raw);
 }
 
+/** 保存済みの manifest を読む。読めなければ null（カタログ・配信で、1つの拡張の不具合を全体に広げない） */
+export function readableManifest(raw: unknown): ExtensionManifest | null {
+  const r = ExtensionManifest.safeParse(raw);
+  return r.success ? r.data : null;
+}
+
 /** 公式の拡張の処理の種類 */
 export type BuiltinKind = 'ga4' | 'hubspot_forms' | 'slack_notify';
 

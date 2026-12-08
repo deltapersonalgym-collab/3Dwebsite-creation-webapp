@@ -6,6 +6,8 @@
  * - consent_required は訪問者が「同意する」を選んだあとだけ送る（選択は端末の localStorage に保存）
  * - Global Privacy Control・Do Not Track があれば、スクリプトもサーバーも数えない
  * - スクリプトは配信時に差し込む（設定の変更に再公開は要らない）
+ * - 公式の拡張「Google アナリティクス 4」が有効なら、同意した訪問者にだけ GA4 のタグを読み込む（M07）。
+ *   GA4 は Cookie を使うため、同意の文言を変え、Cookie なしの集計だけに同意した選択とは別に保存する
  */
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
@@ -23,8 +25,10 @@ export const MEASURE_SCRIPT = `(function () {
   var s = document.currentScript;
   var mode = s && s.getAttribute('data-mode');
   if (mode !== 'anonymous' && mode !== 'consent_required') return;
+  var ga4 = mode === 'consent_required' && s.getAttribute('data-ga4');
+  if (ga4 && !/^G-[A-Z0-9]{4,16}$/.test(ga4)) ga4 = '';
   var n = navigator;
-  var KEY = '${CONSENT_KEY}';
+  var KEY = '${CONSENT_KEY}' + (ga4 ? '.ga4' : '');
   function optedOut() {
     return n.globalPrivacyControl === true || n.doNotTrack === '1' || window.doNotTrack === '1';
   }
@@ -54,6 +58,18 @@ export const MEASURE_SCRIPT = `(function () {
     } catch (e) {}
     try { fetch('/_m/e', { method: 'POST', body: body, keepalive: true, headers: { 'content-type': 'text/plain' } }); } catch (e) {}
   }
+  function loadGa4() {
+    if (!ga4 || optedOut() || window.__miraiGa4) return;
+    window.__miraiGa4 = true;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    window.gtag('js', new Date());
+    window.gtag('config', ga4);
+    var g = document.createElement('script');
+    g.async = true;
+    g.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(ga4);
+    document.head.appendChild(g);
+  }
   if (mode === 'anonymous') { send(); return; }
 
   var bar = null;
@@ -67,7 +83,9 @@ export const MEASURE_SCRIPT = `(function () {
     bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;max-width:640px;margin:0 auto;padding:12px 16px;background:#fff;color:#1c1f23;border:1px solid #c9ced6;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.15);font:14px/1.7 system-ui,sans-serif';
     var p = document.createElement('p');
     p.style.margin = '0 0 8px';
-    p.textContent = 'サイトの改善のため、見たページと参照元を匿名で集計してもよいですか？ Cookie は使わず、あなたを識別する情報は保存しません。';
+    p.textContent = ga4
+      ? 'サイトの改善のため、見たページと参照元を集計してもよいですか？ 同意すると、このサイトの匿名の集計（Cookie なし）に加えて、Google アナリティクス（Google の Cookie を使います）でも計測します。'
+      : 'サイトの改善のため、見たページと参照元を匿名で集計してもよいですか？ Cookie は使わず、あなたを識別する情報は保存しません。';
     bar.appendChild(p);
     var row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
@@ -80,7 +98,7 @@ export const MEASURE_SCRIPT = `(function () {
       btn.addEventListener('click', function () {
         store(b[1]);
         close();
-        if (b[1] === 'granted') send();
+        if (b[1] === 'granted') { send(); loadGa4(); }
       });
       row.appendChild(btn);
     });
@@ -99,7 +117,7 @@ export const MEASURE_SCRIPT = `(function () {
     foot.appendChild(again);
   }
   var v = stored();
-  if (v === 'granted') send();
+  if (v === 'granted') { send(); loadGa4(); }
   else if (v !== 'denied') ask();
 })();
 `;
@@ -107,11 +125,26 @@ export const MEASURE_SCRIPT = `(function () {
 const SCRIPT_HASH = createHash('sha256').update(MEASURE_SCRIPT).digest('hex').slice(0, 12);
 export const MEASURE_SCRIPT_PATH = `/_m/m-${SCRIPT_HASH}.js`;
 
-/** 公開ページに差し込むタグ（off なら空） */
-export function measureTag(mode: AnalyticsMode): string {
+/** 公開ページに差し込むタグ（off なら空）。ga4 は同意してから読み込む方式のときだけ付ける */
+export function measureTag(mode: AnalyticsMode, opts: { ga4?: string | null } = {}): string {
   if (mode === 'off') return '';
-  return `<script src="${MEASURE_SCRIPT_PATH}" data-mode="${mode}" defer></script>`;
+  const ga4 =
+    mode === 'consent_required' && opts.ga4 && /^G-[A-Z0-9]{4,16}$/.test(opts.ga4)
+      ? ` data-ga4="${opts.ga4}"`
+      : '';
+  return `<script src="${MEASURE_SCRIPT_PATH}" data-mode="${mode}"${ga4} defer></script>`;
 }
+
+/** GA4 を読み込むページの CSP に加える送り先（Google のタグの案内に従う） */
+export const GA4_CSP = {
+  script: ['https://*.googletagmanager.com'],
+  img: ['https://*.google-analytics.com', 'https://*.googletagmanager.com'],
+  connect: [
+    'https://*.google-analytics.com',
+    'https://*.analytics.google.com',
+    'https://*.googletagmanager.com',
+  ],
+};
 
 export type SourceKind =
   | 'direct'
