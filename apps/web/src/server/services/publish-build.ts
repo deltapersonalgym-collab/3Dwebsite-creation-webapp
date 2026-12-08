@@ -26,7 +26,7 @@ import {
   type PublicationManifest,
   type SitePublication,
 } from '../db/schema';
-import { withOrg } from '../db/tenant';
+import { withOrg, type Tx } from '../db/tenant';
 import { AppError } from '../errors';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
@@ -48,7 +48,14 @@ import { loadRuntimeBundle, type RuntimeBundle } from '../publish/runtime';
 import { publishedForms } from '../forms/definition';
 import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState, publishedExtensionBlocks } from '../extensions/blocks';
-import { computeRedirects, indexable, manifestPages } from '../publish/seo';
+import { loadRedirectEvidence } from '../publish/redirect-evidence';
+import {
+  computeRedirects,
+  indexable,
+  manifestPages,
+  REDIRECTS_VERSION,
+  type RedirectEvidence,
+} from '../publish/seo';
 import { ensureImageVariants, srcSetFor } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
@@ -116,6 +123,8 @@ interface BuildInput {
   afterPage?: (index: number) => Promise<void>;
   /** 配信中の公開版（旧URLの転送と、内容が変わっていないページの更新日時を引き継ぐ） */
   previous: PublicationManifest | null;
+  /** 以前の書き手の転送表の値の言語の証拠（過去の公開版の記録） */
+  redirectEvidence?: RedirectEvidence;
 }
 
 /**
@@ -288,7 +297,12 @@ async function buildFiles(input: BuildInput): Promise<{
         etag: sha256(nf),
       },
       files,
-      redirects: computeRedirects([input.previous], manifestPages({ pages })),
+      redirects: computeRedirects(
+        [input.previous],
+        manifestPages({ pages }),
+        input.redirectEvidence,
+      ),
+      redirectsVersion: REDIRECTS_VERSION,
       forms: publishedForms(doc, localized.slice(1)),
       extensionBlocks: publishedExtensionBlocks(doc),
       revisionNumber: input.revisionNumber,
@@ -298,6 +312,12 @@ async function buildFiles(input: BuildInput): Promise<{
     pageCount: index,
     byteSize,
   };
+}
+
+/** 配信中の公開版と、その転送表の以前の書き手の値の言語の証拠 */
+async function previousWithEvidence(tx: Tx, orgId: string, siteId: string) {
+  const previous = await liveManifest(tx, orgId, siteId);
+  return { previous, redirectEvidence: await loadRedirectEvidence(tx, siteId, [previous]) };
 }
 
 async function markFailed(
@@ -395,7 +415,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           facts: await loadCheckFacts(tx, orgId, pub.siteId),
           forms: await loadFormCheckSettings(tx, orgId, pub.siteId),
           extensions: await loadExtensionCheckState(tx, orgId, pub.siteId),
-          previous: await liveManifest(tx, orgId, pub.siteId),
+          ...(await previousWithEvidence(tx, orgId, pub.siteId)),
         };
       });
       if (!loaded) {
@@ -458,6 +478,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           delayMs: config.PUBLISH_STEP_DELAY_MS,
           afterPage: options.afterPage,
           previous: loaded.previous,
+          redirectEvidence: loaded.redirectEvidence,
         });
       } catch (err) {
         const reason = signal.aborted ? signal.reason : err;

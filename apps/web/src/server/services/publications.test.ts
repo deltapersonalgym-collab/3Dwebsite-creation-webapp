@@ -576,85 +576,128 @@ describe('検索向けの配信（M06）', () => {
     expect(back.res.headers.get('location')).toBe(`http://${host}/ring-light`);
   });
 
-  it('以前の書き手の公開版（言語なしの ko/old → ページID）：配信・作り直し・復元で、韓国語を公開していなければ 404、公開していれば同じ言語へ 301（VX-A-003 再指摘）', async () => {
+  it('VX-A-003 再監査の固定例：日本語の /new（p）と無関係な日本語の /ko（g）・韓国語なし・以前の書き手の ko/old → p を、配信・作り直し・復元で 404、韓国語を戻すと /ko/new へ 301', async () => {
     await seedDoc(owner.ctx, siteId);
-    await publish(owner.ctx, siteId);
-    await runJob();
-    // 修正前の書き手が残した転送表を、配信中の公開版に入れる（韓国語の公開をやめた後の、日本語のページだけの公開版）
-    const legacyRedirects = { 'ko/old': 'pg_prod000001', old: 'pg_prod000001' };
-    const live = (await siteRow(siteId)).publishedPublicationId!;
-    await withSystem(db, (tx) =>
-      tx.execute(
-        sql`update site_publications set manifest = jsonb_set(manifest, '{redirects}', ${JSON.stringify(legacyRedirects)}::jsonb) where id = ${live}::uuid`,
-      ),
-    );
-    const snapshot = async () =>
-      (
-        await withSystem(db, (tx) =>
-          tx.select().from(sitePublications).where(eq(sitePublications.id, live)),
-        )
-      )[0]!.manifest;
-    const before = JSON.stringify(await snapshot());
-    resetServeCacheForTests();
+    const P = 'pg_prod000001';
+    const edit = async (ops: unknown[]) => {
+      const dd = await getDraft(owner.ctx, siteId);
+      await applyEdit(owner.ctx, siteId, { baseRevisionId: dd.revision.id, ops });
+    };
+    const approveAllKorean = async () => {
+      const dd = await getDraft(owner.ctx, siteId);
+      await applyEdit(owner.ctx, siteId, {
+        baseRevisionId: dd.revision.id,
+        ops: [
+          {
+            op: 'set_translations',
+            lang: 'ko',
+            entries: Object.fromEntries(
+              translatableFields(dd.document).map((f) => [
+                f.key,
+                {
+                  v: Array.isArray(f.value) ? f.value.map((x) => `KO ${x}`) : `KO ${f.value}`,
+                  s: 'approved' as const,
+                  h: sourceHash(f.value),
+                },
+              ]),
+            ),
+          },
+        ],
+      });
+    };
     const status = async (path: string) => {
       const r = await get(host, path);
       return [path, r.res.status, r.res.headers.get('location')];
     };
-    // 1) 配信中の以前の公開版をそのまま配信：韓国語は公開していないので 404。日本語の旧URLは従来どおり 301
-    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
-    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/ring-light`]);
+    const livePub = async () => (await siteRow(siteId)).publishedPublicationId!;
+    const manifestOf = async (id: string) =>
+      (
+        await withSystem(db, (tx) =>
+          tx.select().from(sitePublications).where(eq(sitePublications.id, id)),
+        )
+      )[0]!.manifest!;
 
-    // 2) その公開版から作り直す（韓国語は公開しない）：404 のまま（日本語のページへ送らない）
+    // 公開 #1（履歴）：韓国語を公開していた頃。p の韓国語のページは /ko/old
+    await edit([{ op: 'update_page', pageId: P, changes: { slug: 'old' } }]);
+    await edit([{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }]);
+    await approveAllKorean();
     await publish(owner.ctx, siteId);
     await runJob();
-    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
-    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/ring-light`]);
+    expect(await status('/ko/old')).toEqual(['/ko/old', 200, null]);
 
-    // 3) 韓国語を公開して作り直す：同じ言語の新URLへ 301
-    let d = await getDraft(owner.ctx, siteId);
-    await applyEdit(owner.ctx, siteId, {
-      baseRevisionId: d.revision.id,
-      ops: [{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }],
-    });
-    d = await getDraft(owner.ctx, siteId);
-    await applyEdit(owner.ctx, siteId, {
-      baseRevisionId: d.revision.id,
-      ops: [
-        {
-          op: 'set_translations',
-          lang: 'ko',
-          entries: Object.fromEntries(
-            translatableFields(d.document).map((f) => [
-              f.key,
-              {
-                v: Array.isArray(f.value) ? f.value.map((x) => `KO ${x}`) : `KO ${f.value}`,
-                s: 'approved' as const,
-                h: sourceHash(f.value),
-              },
-            ]),
-          ),
+    // 公開 #2：韓国語をやめ、p を /new へ、無関係な日本語のページ g を /ko に置く
+    await edit([{ op: 'update_meta', changes: { languages: [] } }]);
+    await edit([
+      { op: 'update_page', pageId: P, changes: { slug: 'new' } },
+      {
+        op: 'add_page',
+        page: {
+          id: 'pg_gkorea0001',
+          slug: 'ko',
+          title: '韓国での取り組み',
+          kind: 'custom',
+          sections: [
+            {
+              id: 'sec_gkorea001',
+              type: 'text',
+              props: { heading: '韓国', body: '日本語のページ' },
+            },
+          ],
         },
-      ],
-    });
+      },
+    ]);
     await publish(owner.ctx, siteId);
     await runJob();
-    expect(await status('/ko/old')).toEqual(['/ko/old', 301, `http://${host}/ko/ring-light`]);
-    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/ring-light`]);
-    expect((await get(host, '/ko/ring-light')).res.status).toBe(200);
-    expect((await get(host, '/ring-light')).res.status).toBe(200);
+    // 以前の書き手が残した転送表にする（言語なしの ko/old → p。版の印なし）
+    const legacyId = await livePub();
+    await withSystem(db, (tx) =>
+      tx.execute(
+        sql`update site_publications set manifest = (manifest - 'redirectsVersion') || jsonb_build_object('redirects', ${JSON.stringify({ 'ko/old': P, old: P })}::jsonb) where id = ${legacyId}::uuid`,
+      ),
+    );
+    const legacyBefore = JSON.stringify(await manifestOf(legacyId));
+    resetServeCacheForTests();
 
-    // 4) 以前の公開版へ戻す（韓国語なし）：韓国語の旧URLは 404、日本語は 301
+    // 1) 以前の版をそのまま配信：記録で ko/old は p の韓国語のページと確かめ、韓国語なしなので 404。/ko（g）と /new は 200
+    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
+    expect(await status('/ko')).toEqual(['/ko', 200, null]);
+    expect(await status('/new')).toEqual(['/new', 200, null]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/new`]);
+
+    // 2) 作り直す（韓国語なし）：言語つきの保留に直り 404
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const rebuilt = await manifestOf(await livePub());
+    expect(rebuilt.redirects?.['ko/old']).toBe(`ko:${P}`);
+    expect(rebuilt.redirectsVersion).toBe(2);
+    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
+    expect(await status('/ko')).toEqual(['/ko', 200, null]);
+    expect(await status('/new')).toEqual(['/new', 200, null]);
+
+    // 3) 以前の版へ戻す：同じく 404・200
     const { publications } = await listPublications(owner.ctx, siteId);
     await restorePublication(owner.ctx, siteId, {
       requestId: rid(),
-      publicationId: publications.find((p) => p.id === live)!.id,
+      publicationId: publications.find((p) => p.id === legacyId)!.id,
     });
     resetServeCacheForTests();
     expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
-    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/ring-light`]);
+    expect(await status('/ko')).toEqual(['/ko', 200, null]);
+    expect(await status('/new')).toEqual(['/new', 200, null]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/new`]);
+
+    // 4) 韓国語を公開し直す（g は /korea へ移す）：同じ言語の /ko/new へ 301
+    await edit([{ op: 'update_page', pageId: 'pg_gkorea0001', changes: { slug: 'korea' } }]);
+    await edit([{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }]);
+    await approveAllKorean();
+    await publish(owner.ctx, siteId);
+    await runJob();
+    expect(await status('/ko/old')).toEqual(['/ko/old', 301, `http://${host}/ko/new`]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/new`]);
+    expect(await status('/ko/new')).toEqual(['/ko/new', 200, null]);
 
     // 公開済みの版（以前の書き手の転送表）は書き換えない
-    expect(JSON.stringify(await snapshot())).toBe(before);
+    expect(JSON.stringify(await manifestOf(legacyId))).toBe(legacyBefore);
   });
 
   it('多言語（VX-A-003）：URL を変えると /ko/旧URL は /ko/新URL へ、公開をやめた言語の旧URLは転送しない', async () => {

@@ -8,7 +8,9 @@ import {
   computeRedirects,
   manifestPages,
   ORIGIN_MARK,
+  REDIRECTS_VERSION,
   redirectTarget,
+  type RedirectEvidence,
   pageDescription,
   robotsTxt,
   seoSummary,
@@ -219,28 +221,72 @@ describe('サイトマップ・robots.txt・旧URL', () => {
     expect(r3.ko).toBeUndefined();
   });
 
-  it('以前の書き手の公開版（日本語のページだけ＋言語なしの ko/old → p）：韓国語を公開していなければ転送しない（VX-A-003 再指摘）', () => {
+  /** 過去の公開版の記録（旧URL・ページID → その旧URLだったページの言語。'' は既定の言語） */
+  const history =
+    (rows: Record<string, string>): RedirectEvidence =>
+    (path, pageId) =>
+      rows[`${path}|${pageId}`];
+
+  it('以前の書き手の公開版（日本語のページだけ＋言語なしの ko/old → p）：記録で韓国語と確かめ、公開していなければ転送しない（VX-A-003 再指摘）', () => {
     // 修正前の書き手は /ko/旧URL も言語なしで記録していた。韓国語の公開をやめた後の公開版にも残る
     const legacy = {
       ...manifest({ '': { pageId: 'home' }, new: { pageId: 'p' } }),
       redirects: { 'ko/old': 'p', old: 'p' },
     };
+    const fromKorean = history({ 'ko/old|p': 'ko' });
     // 配信中の公開版をそのまま配信：韓国語の旧URLは日本語のページへ送らない。日本語の旧URLは従来どおり
+    expect(redirectTarget(legacy, 'ko/old', 'p', fromKorean)).toBeNull();
     expect(redirectTarget(legacy, 'ko/old', 'p')).toBeNull();
     expect(redirectTarget(legacy, 'old', 'p')).toBe('new');
     // その公開版から作り直す（韓国語は公開しない）：言語つきの保留に直り、配信では転送しない
-    const r1 = computeRedirects([legacy], manifestPages(legacy));
+    const r1 = computeRedirects([legacy], manifestPages(legacy), fromKorean);
     expect(r1).toEqual({ 'ko/old': 'ko:p', old: 'p' });
-    const rebuilt = { ...legacy, redirects: r1 };
+    const rebuilt = { ...legacy, redirects: r1, redirectsVersion: REDIRECTS_VERSION };
     expect(redirectTarget(rebuilt, 'ko/old', r1['ko/old']!)).toBeNull();
+    // 記録がなければ言語を確かめられないため引き継がない（別の言語のページへ送らない）
+    expect(computeRedirects([legacy], manifestPages(legacy))).toEqual({ old: 'p' });
     // 韓国語を公開して作り直す：同じ言語の新URLへ
     const bilingual = multi('ja', ['ko'], 'new');
-    const r2 = computeRedirects([legacy], manifestPages(bilingual));
-    const m2 = { ...bilingual, redirects: r2 };
+    const r2 = computeRedirects([legacy], manifestPages(bilingual), fromKorean);
+    const m2 = { ...bilingual, redirects: r2, redirectsVersion: REDIRECTS_VERSION };
     expect(redirectTarget(m2, 'ko/old', r2['ko/old']!)).toBe('ko/new');
     expect(redirectTarget(m2, 'old', r2.old!)).toBe('new');
     // 公開済みの版（legacy）は書き換えない
     expect(legacy.redirects).toEqual({ 'ko/old': 'p', old: 'p' });
+  });
+
+  it('VX-A-003 再監査の固定例：日本語の /new（p）と無関係な日本語の /ko（g）、韓国語なし、以前の書き手の ko/old → p', () => {
+    const legacy = {
+      ...manifest({ '': { pageId: 'home' }, new: { pageId: 'p' }, ko: { pageId: 'g' } }),
+      redirects: { 'ko/old': 'p' },
+    };
+    // 無関係なページ g（/ko）は、ページ p の旧URLの言語の証拠にしない
+    expect(redirectTarget(legacy, 'ko/old', 'p')).toBeNull();
+    expect(computeRedirects([legacy], manifestPages(legacy))).toEqual({});
+    // 記録（ko/old は p の韓国語のページだった）があっても、韓国語を公開していなければ転送しない
+    const fromKorean = history({ 'ko/old|p': 'ko' });
+    expect(redirectTarget(legacy, 'ko/old', 'p', fromKorean)).toBeNull();
+    const rebuilt = computeRedirects([legacy], manifestPages(legacy), fromKorean);
+    expect(rebuilt).toEqual({ 'ko/old': 'ko:p' });
+    const rebuiltManifest = { ...legacy, redirects: rebuilt, redirectsVersion: REDIRECTS_VERSION };
+    expect(redirectTarget(rebuiltManifest, 'ko/old', rebuilt['ko/old']!)).toBeNull();
+    // 韓国語を公開し直す（g は別の URL へ移す）：同じ言語の /ko/new へ
+    const back = multi('ja', ['ko'], 'new');
+    const r2 = computeRedirects([rebuiltManifest], manifestPages(back));
+    const backManifest = { ...back, redirects: r2, redirectsVersion: REDIRECTS_VERSION };
+    expect(redirectTarget(backManifest, 'ko/old', r2['ko/old']!)).toBe('ko/new');
+    // 記録が「日本語のページだった」なら、日本語の /new へ（本物の日本語の旧URL）
+    expect(redirectTarget(legacy, 'ko/old', 'p', history({ 'ko/old|p': '' }))).toBe('new');
+  });
+
+  it('新しい書き手の公開版（redirectsVersion 2）の言語なしの値は既定の言語と確定している（日本語の /ko/… の旧URL）', () => {
+    const v2 = {
+      ...manifest({ '': { pageId: 'home' }, new: { pageId: 'p' }, ko: { pageId: 'g' } }),
+      redirects: { 'ko/old': 'p' },
+      redirectsVersion: REDIRECTS_VERSION,
+    };
+    expect(redirectTarget(v2, 'ko/old', 'p')).toBe('new');
+    expect(computeRedirects([v2], manifestPages(v2))).toEqual({ 'ko/old': 'p' });
   });
 
   it('日本語のページの URL が言語のコードで始まるサイト（/ko/guide など）は、以前の形式の値もページの URL として読む', () => {
@@ -265,15 +311,18 @@ describe('サイトマップ・robots.txt・旧URL', () => {
     expect(redirectTarget(jaPrefixed, 'en/old', 'p')).toBeNull();
   });
 
-  it('以前の形式の転送表（値がページIDだけ）も、旧URLの言語の接頭辞で同じ言語へ転送する', () => {
+  it('以前の形式の転送表（値がページIDだけ）も、記録で言語を確かめて同じ言語へ転送する', () => {
     const m = multi('ja', ['ko'], 'new');
-    // 修正前の公開版の値：/ko/old → p（言語なし）
-    expect(redirectTarget(m, 'ko/old', 'p')).toBe('ko/new');
+    const fromKorean = history({ 'ko/old|p': 'ko' });
+    // 修正前の公開版の値：/ko/old → p（言語なし）。記録で韓国語と確かめれば韓国語の新URLへ、記録がなければ転送しない
+    expect(redirectTarget(m, 'ko/old', 'p', fromKorean)).toBe('ko/new');
+    expect(redirectTarget(m, 'ko/old', 'p')).toBeNull();
     expect(redirectTarget(m, 'old', 'p')).toBe('new');
     // 次の公開で、言語つきの値に直る
     const r = computeRedirects(
       [{ ...m, redirects: { 'ko/old': 'p', old: 'p' } }],
       manifestPages(m),
+      fromKorean,
     );
     expect(r).toEqual({ 'ko/old': 'ko:p', old: 'p' });
     // 公開版にないページ・言語へは転送しない

@@ -31,7 +31,14 @@ import {
   type AssetLookupEntry,
   type CheckFact,
 } from '../publish/checks';
-import { computeRedirects, manifestPages, seoSummary, type PageSeoSummary } from '../publish/seo';
+import { loadRedirectEvidence } from '../publish/redirect-evidence';
+import {
+  computeRedirects,
+  manifestPages,
+  REDIRECTS_VERSION,
+  seoSummary,
+  type PageSeoSummary,
+} from '../publish/seo';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { approvalForPublish } from './reviews';
@@ -494,7 +501,12 @@ export async function restorePublication(
     const live = await liveManifest(tx, ctx.orgId, siteId);
     const manifest: PublicationManifest = {
       ...source.manifest!,
-      redirects: computeRedirects([source.manifest, live], manifestPages(source.manifest!)),
+      redirects: computeRedirects(
+        [source.manifest, live],
+        manifestPages(source.manifest!),
+        await loadRedirectEvidence(tx, siteId, [source.manifest, live]),
+      ),
+      redirectsVersion: REDIRECTS_VERSION,
     };
     const [pub] = await tx
       .insert(sitePublications)

@@ -32,7 +32,15 @@ import { log } from '../log';
 import { getStorage, type ObjectStorage } from '../storage';
 import { HEAD_MARK } from './constants';
 import { normalizeHost, subdomainOf } from './hosts';
-import { ORIGIN_MARK, redirectTarget, robotsTxt, sitemapXml } from './seo';
+import { lookupRedirectEvidence } from './redirect-evidence';
+import {
+  needsRedirectEvidence,
+  ORIGIN_MARK,
+  redirectTarget,
+  robotsTxt,
+  sitemapXml,
+  type RedirectEvidence,
+} from './seo';
 
 /**
  * 公開版の配信。ホスト名 → サイト → 配信中の公開版（不変のスナップショット）を引き、
@@ -69,12 +77,51 @@ interface ServeState {
   hosts: Map<string, Cached>;
   bodies: Map<string, Buffer>;
   bodyBytes: number;
+  /** 以前の書き手の転送表の値の言語の証拠（公開版・旧URL・ページID → 言語。記録なしは null） */
+  redirectEvidence: Map<string, string | null>;
 }
 
 const g = globalThis as unknown as { __miraiServe?: ServeState };
 function state(): ServeState {
-  g.__miraiServe ??= { hosts: new Map(), bodies: new Map(), bodyBytes: 0 };
+  g.__miraiServe ??= {
+    hosts: new Map(),
+    bodies: new Map(),
+    bodyBytes: 0,
+    redirectEvidence: new Map(),
+  };
   return g.__miraiServe;
+}
+
+const MAX_REDIRECT_EVIDENCE = 5_000;
+
+/**
+ * 配信中の公開版の、以前の書き手の転送表の値の言語の証拠を、このサイトの過去の公開版の記録から引く（公開版ごとに覚える）。
+ * DB に届かないときは証拠なし（転送しない：別の言語のページへ送らない）。
+ */
+async function redirectEvidenceFor(
+  deps: ServeDeps,
+  entry: SiteEntry,
+  publicationId: string,
+  path: string,
+  pageId: string,
+): Promise<RedirectEvidence> {
+  const st = state();
+  const key = `${publicationId}\u0000${path}\u0000${pageId}`;
+  let lang = st.redirectEvidence.get(key);
+  if (lang === undefined) {
+    try {
+      lang =
+        (await withSystem(deps.db, (tx) =>
+          lookupRedirectEvidence(tx, entry.siteId, path, pageId),
+        )) ?? null;
+    } catch (err) {
+      log.warn('serve.redirect_evidence_failed', { site: entry.siteId, error: String(err) });
+      return () => undefined;
+    }
+    if (st.redirectEvidence.size >= MAX_REDIRECT_EVIDENCE) st.redirectEvidence.clear();
+    st.redirectEvidence.set(key, lang);
+  }
+  return (p, id) => (p === path && id === pageId && lang !== null ? lang : undefined);
 }
 
 /** 試験用：覚えている対応・ファイルを消す */
@@ -445,9 +492,13 @@ export async function serveSite(
 
   // URL を変えたページは、旧URLから今のURLへ恒久的に転送する
   // 転送先は同じ言語のページだけ（/ko/旧URL → /ko/新URL。公開しない言語・別の言語のページへは転送しない）
+  // 以前の書き手の値（言語なし・旧URLの先頭が言語のコード）は、その転送と転送先のページの記録で言語を確かめる。確かめられなければ 404
   const movedTo = page ? undefined : manifest.redirects?.[slug];
   if (movedTo) {
-    const target = redirectTarget(manifest, slug, movedTo);
+    const evidence = needsRedirectEvidence(manifest, slug, movedTo)
+      ? await redirectEvidenceFor(deps, entry, pub.id, slug, movedTo)
+      : undefined;
+    const target = redirectTarget(manifest, slug, movedTo, evidence);
     if (target !== null) {
       return new Response(null, {
         status: 301,

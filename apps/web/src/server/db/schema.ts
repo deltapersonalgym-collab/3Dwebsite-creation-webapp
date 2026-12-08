@@ -636,8 +636,13 @@ export interface PublicationManifest {
     }
   >;
   notFound: PublicationFile;
-  /** 旧URL（先頭の / なし） → 転送先のページID。URL を変えたページへ転送する（M06） */
+  /**
+   * 旧URL（先頭の / なし） → 転送先。既定の言語は「ページID」、追加の言語は「言語:ページID」（M06・P0）
+   * redirectsVersion が 2 未満（記録なし）の公開版の言語なしの値は、以前の書き手のもの（seo.ts の parseRedirect）
+   */
   redirects?: Record<string, string>;
+  /** 転送表の書き方の版（2：値の言語が確定している）。以前の公開版にはない */
+  redirectsVersion?: number;
   /** フォーム（セクションID → 項目の定義）。送信の検証はこの公開版の定義で行う（M06） */
   forms?: Record<string, PublishedForm>;
   /**
