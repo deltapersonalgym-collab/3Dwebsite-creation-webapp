@@ -516,8 +516,20 @@ export interface PublicationFile {
 export interface PublicationManifest {
   version: 1;
   /** ページのURL（先頭の / なし。トップは ''） → HTML */
-  pages: Record<string, PublicationFile & { pageId: string; title: string }>;
+  pages: Record<
+    string,
+    PublicationFile & {
+      pageId: string;
+      title: string;
+      /** 検索に載せない（サイトマップに含めない）。M06 以前の公開版にはない */
+      noindex?: boolean;
+      /** 内容が最後に変わった公開日時（ISO）。サイトマップの lastmod */
+      lastmod?: string;
+    }
+  >;
   notFound: PublicationFile;
+  /** 旧URL（先頭の / なし） → 転送先のページID。URL を変えたページへ転送する（M06） */
+  redirects?: Record<string, string>;
   /** /_m/ 以下の配信パス → 素材・実行ファイル */
   files: Record<string, PublicationFile>;
   revisionNumber: number;

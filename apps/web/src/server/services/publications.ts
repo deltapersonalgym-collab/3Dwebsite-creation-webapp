@@ -5,6 +5,7 @@ import { getConfig } from '../config';
 import {
   assets,
   assetVersions,
+  businessFacts,
   siteRevisions,
   sitePublications,
   sites,
@@ -17,7 +18,13 @@ import {
 import { type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
-import { hasErrors, runPublishChecks, type AssetLookupEntry } from '../publish/checks';
+import {
+  hasErrors,
+  runPublishChecks,
+  type AssetLookupEntry,
+  type CheckFact,
+} from '../publish/checks';
+import { computeRedirects, manifestPages, seoSummary, type PageSeoSummary } from '../publish/seo';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
@@ -164,6 +171,34 @@ export async function assetLookup(
   return map;
 }
 
+/** 公開前検査で本文と照合する事業情報 */
+export async function loadCheckFacts(tx: Tx, orgId: string, siteId: string): Promise<CheckFact[]> {
+  return tx
+    .select({
+      key: businessFacts.key,
+      label: businessFacts.label,
+      value: businessFacts.value,
+      status: businessFacts.status,
+      category: businessFacts.category,
+    })
+    .from(businessFacts)
+    .where(and(eq(businessFacts.orgId, orgId), eq(businessFacts.siteId, siteId)));
+}
+
+/** 配信中の公開版の一覧（なければ null） */
+export async function liveManifest(
+  tx: Tx,
+  orgId: string,
+  siteId: string,
+): Promise<PublicationManifest | null> {
+  const [row] = await tx
+    .select({ manifest: sitePublications.manifest })
+    .from(sites)
+    .innerJoin(sitePublications, eq(sitePublications.id, sites.publishedPublicationId))
+    .where(and(eq(sites.id, siteId), eq(sites.orgId, orgId)));
+  return row?.manifest ?? null;
+}
+
 export async function loadDocument(tx: Tx, orgId: string, siteId: string, revisionId: string) {
   const [rev] = await tx
     .select()
@@ -183,6 +218,8 @@ export interface DraftCheckResult {
   revision: { id: string; number: number };
   checks: PublishCheck[];
   canPublish: boolean;
+  /** ページごとの検索向けの情報（title・説明文・構造化データの種類） */
+  seo: PageSeoSummary[];
 }
 
 /** 現在の下書きを公開前検査する（公開画面の事前確認） */
@@ -201,11 +238,13 @@ export async function checkDraftForPublish(
     const loaded = await loadDocument(tx, ctx.orgId, siteId, site.draftRevisionId);
     if (!loaded) throw notFound('版');
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
-    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id));
+    const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
+    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts);
     return {
       revision: { id: loaded.rev.id, number: loaded.rev.number },
       checks,
       canPublish: !hasErrors(checks),
+      seo: seoSummary(loaded.document),
     };
   });
 }
@@ -248,7 +287,8 @@ export async function requestPublish(
     const loaded = await loadDocument(tx, ctx.orgId, siteId, input.revisionId);
     if (!loaded) throw notFound('版');
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
-    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id));
+    const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
+    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts);
     if (hasErrors(checks)) {
       throw new AppError(
         422,
@@ -390,6 +430,12 @@ export async function restorePublication(
     }
     const number = site.publicationCount + 1;
     const now = new Date();
+    // 戻した後も、配信中の公開版で使っていたURLから転送できるようにする
+    const live = await liveManifest(tx, ctx.orgId, siteId);
+    const manifest: PublicationManifest = {
+      ...source.manifest!,
+      redirects: computeRedirects([source.manifest, live], manifestPages(source.manifest!)),
+    };
     const [pub] = await tx
       .insert(sitePublications)
       .values({
@@ -403,7 +449,7 @@ export async function restorePublication(
         sourcePublicationId: source.id,
         requestId: input.requestId,
         checks: source.checks,
-        manifest: source.manifest,
+        manifest,
         pageCount: source.pageCount,
         byteSize: source.byteSize,
         createdBy: ctx.userId,

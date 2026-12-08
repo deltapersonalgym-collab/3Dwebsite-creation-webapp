@@ -1,10 +1,18 @@
 import type { AssetRef, Page, SiteDocument } from '@mirai/site-schema';
 import { renderToString } from 'react-dom/server';
-import { SitePage } from '@/site-renderer/SitePage';
+import { scriptJson, SitePage } from '@/site-renderer/SitePage';
 import { HEAD_MARK } from './constants';
+import {
+  ORIGIN_MARK,
+  pageDescription,
+  pagePath,
+  pageTitle,
+  representativeImage,
+  structuredData,
+} from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-08.1';
+export const RENDERER_VERSION = 'static-2026-12-08.2';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
@@ -27,19 +35,18 @@ const escapeHtml = (s: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-export function pagePath(slug: string): string {
-  return slug ? `/${slug}` : '/';
-}
-
-export function pageTitle(doc: SiteDocument, page: Page): string {
-  if (page.seo?.title) return page.seo.title;
-  return page.slug === '' ? doc.meta.name : `${page.title}｜${doc.meta.name}`;
-}
+export { pagePath, pageTitle };
 
 function head(input: PageRenderInput, extra: string[]): string {
-  const { doc, page, runtime } = input;
+  const { doc, page, runtime, assets } = input;
   const title = pageTitle(doc, page);
-  const description = page.seo?.description ?? page.description;
+  const description = pageDescription(doc, page).text;
+  const imageRef = representativeImage(doc, page);
+  const imagePath = imageRef ? assets.url(imageRef) : null;
+  const image = imagePath ? `${ORIGIN_MARK}${imagePath}` : null;
+  const graph = page.seo?.noindex
+    ? []
+    : structuredData({ doc, page, assetPath: (ref) => assets.url(ref) });
   const tags = [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -49,10 +56,15 @@ function head(input: PageRenderInput, extra: string[]): string {
     `<meta property="og:title" content="${escapeHtml(title)}">`,
     description ? `<meta property="og:description" content="${escapeHtml(description)}">` : '',
     `<meta property="og:site_name" content="${escapeHtml(doc.meta.name)}">`,
-    '<meta property="og:type" content="website">',
+    `<meta property="og:type" content="${page.slug === '' ? 'website' : 'article'}">`,
     '<meta property="og:locale" content="ja_JP">',
+    image ? `<meta property="og:image" content="${escapeHtml(image)}">` : '',
+    `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
     `<meta name="theme-color" content="${escapeHtml(doc.theme.colors.primary)}">`,
     ...runtime.styles.map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`),
+    graph.length > 0
+      ? `<script type="application/ld+json">${scriptJson({ '@context': 'https://schema.org', '@graph': graph })}</script>`
+      : '',
     ...extra,
   ];
   return tags.filter(Boolean).join('');

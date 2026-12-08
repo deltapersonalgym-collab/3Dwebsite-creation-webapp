@@ -35,10 +35,20 @@ import {
   type PublishedAssets,
 } from '../publish/render';
 import { loadRuntimeBundle, type RuntimeBundle } from '../publish/runtime';
+import { computeRedirects, indexable } from '../publish/seo';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { resolveOrgContext } from './context';
-import { ACTIVE, assetLookup, isUuid, loadDocument, PUBLISH_JOB, TERMINAL } from './publications';
+import {
+  ACTIVE,
+  assetLookup,
+  isUuid,
+  liveManifest,
+  loadCheckFacts,
+  loadDocument,
+  PUBLISH_JOB,
+  TERMINAL,
+} from './publications';
 
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
@@ -89,6 +99,8 @@ interface BuildInput {
   signal: AbortSignal;
   delayMs: number;
   afterPage?: (index: number) => Promise<void>;
+  /** 配信中の公開版（旧URLの転送と、内容が変わっていないページの更新日時を引き継ぐ） */
+  previous: PublicationManifest | null;
 }
 
 /**
@@ -154,6 +166,10 @@ async function buildFiles(input: BuildInput): Promise<{
   };
 
   // ページ
+  const builtAt = new Date().toISOString();
+  const previousByPage = new Map(
+    Object.values(input.previous?.pages ?? {}).map((f) => [f.pageId, f] as const),
+  );
   const prefix = `published/${input.siteId}/${input.publicationId}`;
   const pages: PublicationManifest['pages'] = {};
   let index = 0;
@@ -162,13 +178,17 @@ async function buildFiles(input: BuildInput): Promise<{
     const html = Buffer.from(renderPublishedPage({ doc, page, assets: assetsCtx, runtime: rt }));
     const key = `${prefix}/pages/${page.slug || 'index'}.html`;
     await storage.put(key, html, 'text/html; charset=utf-8');
+    const etag = sha256(html);
+    const before = previousByPage.get(page.id);
     pages[page.slug] = {
       key,
       contentType: 'text/html; charset=utf-8',
       size: html.length,
-      etag: sha256(html),
+      etag,
       pageId: page.id,
       title: pageTitle(doc, page),
+      noindex: !indexable(page),
+      lastmod: before && before.etag === etag && before.lastmod ? before.lastmod : builtAt,
     };
     byteSize += html.length;
     index += 1;
@@ -191,8 +211,9 @@ async function buildFiles(input: BuildInput): Promise<{
         etag: sha256(nf),
       },
       files,
+      redirects: computeRedirects([input.previous], doc.pages),
       revisionNumber: input.revisionNumber,
-      builtAt: new Date().toISOString(),
+      builtAt,
       rendererVersion: RENDERER_VERSION,
     },
     pageCount: doc.pages.length,
@@ -274,7 +295,12 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
       const loaded = await withOrg(db, orgId, async (tx) => {
         const l = await loadDocument(tx, orgId, pub.siteId, pub.revisionId);
         if (!l) return null;
-        return { ...l, lookup: await assetLookup(tx, orgId, l.document) };
+        return {
+          ...l,
+          lookup: await assetLookup(tx, orgId, l.document),
+          facts: await loadCheckFacts(tx, orgId, pub.siteId),
+          previous: await liveManifest(tx, orgId, pub.siteId),
+        };
       });
       if (!loaded) {
         return fail({
@@ -283,7 +309,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           retryable: false,
         });
       }
-      const checks = runPublishChecks(loaded.document, (id) => loaded.lookup.get(id));
+      const checks = runPublishChecks(loaded.document, (id) => loaded.lookup.get(id), loaded.facts);
       await withOrg(db, orgId, (tx) =>
         tx.update(sitePublications).set({ checks }).where(eq(sitePublications.id, pub.id)),
       );
@@ -322,6 +348,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           signal,
           delayMs: config.PUBLISH_STEP_DELAY_MS,
           afterPage: options.afterPage,
+          previous: loaded.previous,
         });
       } catch (err) {
         const reason = signal.aborted ? signal.reason : err;

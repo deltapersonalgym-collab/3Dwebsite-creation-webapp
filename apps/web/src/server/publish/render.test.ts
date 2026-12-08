@@ -21,7 +21,8 @@ describe('公開ページの静的HTML', () => {
     expect(html).toContain('<title>株式会社&lt;テスト&gt;</title>');
     expect(html).toContain('content="説明 &quot;引用&quot; &amp; 記号"');
     expect(html).toContain('<link rel="stylesheet" href="/_m/r/style.css">');
-    expect(html).not.toContain('<script');
+    // 実行するスクリプトはない（構造化データの JSON-LD だけ）
+    expect(html.match(/<script[^>]*>/g)).toEqual(['<script type="application/ld+json">']);
     expect(html).toContain('株式会社&lt;テスト&gt;');
   });
 

@@ -20,6 +20,7 @@ import {
   restorePublication,
 } from './publications';
 import { createPublishHandler, type PublishHandlerOptions } from './publish-build';
+import { createFact, reviewFact } from './facts';
 import { applyEdit, createSite, getDraft } from './sites';
 
 const { db, close } = testDb();
@@ -435,6 +436,118 @@ describe('連打・競合・中断・復元', () => {
     });
     // 次の公開を受け付けられる
     expect((await publish(owner.ctx, siteId)).created).toBe(true);
+  });
+});
+
+describe('検索向けの配信（M06）', () => {
+  it('robots.txt・サイトマップ・構造化データは配信したホスト名の URL で、下書きのページは含めない', async () => {
+    await seedDoc(owner.ctx, siteId);
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const robots = await get(host, '/robots.txt');
+    expect(robots.res.status).toBe(200);
+    expect(robots.res.headers.get('content-type')).toContain('text/plain');
+    expect(robots.text).toContain(`Sitemap: http://${host}/sitemap.xml`);
+    expect(robots.text).not.toContain('Disallow: /');
+
+    const sitemap = await get(host, '/sitemap.xml');
+    expect(sitemap.res.headers.get('content-type')).toContain('application/xml');
+    const locs = [...sitemap.text.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
+    expect(locs).toEqual([
+      `http://${host}/`,
+      `http://${host}/contact`,
+      `http://${host}/ring-light`,
+    ]);
+
+    const product = await get(host, '/ring-light');
+    expect(product.text).not.toContain('__MIRAI_ORIGIN');
+    const ld = JSON.parse(
+      /<script type="application\/ld\+json">(.*?)<\/script>/.exec(product.text)![1]!,
+    );
+    expect(ld['@graph'].find((g: { '@type': string }) => g['@type'] === 'Product')).toMatchObject({
+      url: `http://${host}/ring-light`,
+      additionalProperty: [{ name: '消費電力', value: '24W' }],
+    });
+    expect(product.text).toContain('<meta name="description" content="');
+
+    // 下書きに追加しただけのページはサイトマップに出ない
+    const draft = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: draft.revision.id,
+      ops: [
+        {
+          op: 'add_page',
+          page: {
+            id: 'pg_draft000001',
+            slug: 'draft-only',
+            title: '下書き',
+            kind: 'custom',
+            sections: [],
+          },
+        },
+      ],
+    });
+    expect((await get(host, '/sitemap.xml')).text).not.toContain('draft-only');
+    expect((await get(host, '/draft-only')).res.status).toBe(404);
+  });
+
+  it('URL を変えて公開すると旧URLから新URLへ 301、戻すと逆向きに転送する', async () => {
+    await seedDoc(owner.ctx, siteId);
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const draft = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: draft.revision.id,
+      ops: [{ op: 'update_page', pageId: 'pg_prod000001', changes: { slug: 'products/r1' } }],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+
+    const moved = await get(host, '/ring-light?utm_source=x');
+    expect(moved.res.status).toBe(301);
+    expect(moved.res.headers.get('location')).toBe(`http://${host}/products/r1?utm_source=x`);
+    expect((await get(host, '/products/r1')).res.status).toBe(200);
+    // 内部リンクも新しいURLになる
+    expect((await get(host)).text).toContain('href="/products/r1"');
+    const sitemap = (await get(host, '/sitemap.xml')).text;
+    expect(sitemap).toContain('/products/r1<');
+    expect(sitemap).not.toContain('/ring-light<');
+
+    const { publications } = await listPublications(owner.ctx, siteId);
+    await restorePublication(owner.ctx, siteId, {
+      requestId: rid(),
+      publicationId: publications.find((p) => p.number === 1)!.id,
+    });
+    expect((await get(host, '/ring-light')).res.status).toBe(200);
+    const back = await get(host, '/products/r1');
+    expect(back.res.status).toBe(301);
+    expect(back.res.headers.get('location')).toBe(`http://${host}/ring-light`);
+  });
+
+  it('公開前検査は本文と事業情報の不一致・却下された事実を知らせ、ページごとの検索情報を返す', async () => {
+    await seedDoc(owner.ctx, siteId);
+    const fact = await createFact(owner.ctx, siteId, {
+      key: 'product.r1.power',
+      category: 'offering',
+      label: '消費電力',
+      value: '18W',
+    });
+    let check = await checkDraftForPublish(owner.ctx, siteId);
+    expect(check.checks.map((c) => c.code)).toContain('fact_unverified');
+    await reviewFact(owner.ctx, siteId, fact.id, { status: 'verified' });
+    check = await checkDraftForPublish(owner.ctx, siteId);
+    expect(check.checks.find((c) => c.code === 'fact_mismatch')).toMatchObject({
+      level: 'warning',
+      pageId: 'pg_prod000001',
+    });
+    expect(check.seo.find((p) => p.path === '/ring-light')).toMatchObject({
+      indexable: true,
+      types: ['WebPage', 'BreadcrumbList', 'Product'],
+    });
+    await reviewFact(owner.ctx, siteId, fact.id, { status: 'rejected' });
+    check = await checkDraftForPublish(owner.ctx, siteId);
+    expect(check.canPublish).toBe(false);
+    expect(await publish(owner.ctx, siteId).catch((e) => e.code)).toBe('publish_check_failed');
   });
 });
 

@@ -8,6 +8,7 @@ import { log } from '../log';
 import { getStorage, type ObjectStorage } from '../storage';
 import { HEAD_MARK } from './constants';
 import { normalizeHost, subdomainOf } from './hosts';
+import { ORIGIN_MARK, robotsTxt, sitemapXml } from './seo';
 
 /**
  * 公開版の配信。ホスト名 → サイト → 配信中の公開版（不変のスナップショット）を引き、
@@ -316,6 +317,25 @@ export async function serveSite(
     });
   }
 
+  const origin = `${scheme}://${host}${port}`;
+
+  // 検索エンジン向け（公開版のページから配信時に作る。正規のホスト名の URL を使う）
+  if (pathname === '/robots.txt' || pathname === '/sitemap.xml') {
+    const robots = pathname === '/robots.txt';
+    const text = robots ? robotsTxt(origin) : sitemapXml(manifest, origin);
+    const etag = `"${shortHash(`${pub.id}:${origin}:${pathname}`)}"`;
+    const headers: Record<string, string> = {
+      'content-type': robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8',
+      'cache-control': 'public, max-age=0, must-revalidate',
+      etag,
+      'x-mirai-publication': String(pub.number),
+      ...securityHeaders(https),
+    };
+    if (req.headers.get('if-none-match') === etag)
+      return new Response(null, { status: 304, headers });
+    return withBody(req, text, { status: 200, headers });
+  }
+
   let slug: string;
   try {
     slug = decodeURIComponent(pathname).replace(/^\/+|\/+$/g, '');
@@ -323,7 +343,23 @@ export async function serveSite(
     slug = '\u0000';
   }
   const page = manifest.pages[slug];
-  const origin = `${scheme}://${host}${port}`;
+
+  // URL を変えたページは、旧URLから今のURLへ恒久的に転送する
+  const movedTo = page ? undefined : manifest.redirects?.[slug];
+  if (movedTo) {
+    const target = Object.entries(manifest.pages).find(([, f]) => f.pageId === movedTo)?.[0];
+    if (target !== undefined) {
+      return new Response(null, {
+        status: 301,
+        headers: {
+          location: `${origin}${target ? `/${target}` : '/'}${search}`,
+          'cache-control': 'public, max-age=300',
+          ...securityHeaders(https),
+        },
+      });
+    }
+  }
+
   const file = page ?? manifest.notFound;
   const etag = `"${file.etag.slice(0, 24)}-${shortHash(origin)}"`;
   const headers: Record<string, string> = {
@@ -344,7 +380,8 @@ export async function serveSite(
     log.error('serve.file_missing', { key: file.key, publication: pub.id });
     return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。');
   }
-  let html = body.toString('utf8');
+  // 構造化データ・og:image の絶対URLを、配信したホスト名にそろえる
+  let html = body.toString('utf8').split(ORIGIN_MARK).join(origin);
   if (page) {
     const url = `${origin}${slug ? `/${slug}` : '/'}`;
     html = html.replace(

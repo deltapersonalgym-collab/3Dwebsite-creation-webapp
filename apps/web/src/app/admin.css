@@ -367,3 +367,14 @@
   margin: 4px 0 0;
   padding-left: 1.2em;
 }
+.publish-seo summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.publish-seo__scroll {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+.publish-seo .adm-badge {
+  margin-left: 6px;
+}

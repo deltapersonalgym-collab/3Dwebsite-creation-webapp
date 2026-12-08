@@ -3,7 +3,11 @@ import {
   SiteDocument as SiteDocumentSchema,
   type SiteDocument,
 } from '@mirai/site-schema';
-import type { Asset, AssetVersion, PublishCheck } from '../db/schema';
+import type { Asset, AssetVersion, BusinessFact, PublishCheck } from '../db/schema';
+import { indexable, pageDescription, pagePath, pageTitle } from './seo';
+
+/** 公開前検査に使う事業情報（本文の値と照合する） */
+export type CheckFact = Pick<BusinessFact, 'key' | 'label' | 'value' | 'status' | 'category'>;
 
 export interface AssetLookupEntry {
   asset: Pick<Asset, 'id' | 'name' | 'kind' | 'rights' | 'currentVersion' | 'deletedAt'>;
@@ -26,6 +30,7 @@ export function resolveVersion(
 export function runPublishChecks(
   doc: SiteDocument,
   lookup: (assetId: string) => AssetLookupEntry | undefined,
+  facts: CheckFact[] = [],
 ): PublishCheck[] {
   const checks: PublishCheck[] = [];
   const parsed = SiteDocumentSchema.safeParse(doc);
@@ -84,6 +89,8 @@ export function runPublishChecks(
     }
   }
 
+  checks.push(...seoChecks(doc), ...factChecks(doc, facts));
+
   for (const page of doc.pages) {
     for (const s of page.sections) {
       if (s.type === 'contact_form') {
@@ -98,6 +105,180 @@ export function runPublishChecks(
     }
   }
   return checks;
+}
+
+/** ページ間のリンク（ナビゲーション・ボタン・事例・3Dの注釈）で参照されているページ */
+function linkedPages(doc: SiteDocument): Set<string> {
+  const linked = new Set<string>(doc.navigation.items.map((n) => n.pageId));
+  const visit = (a: { type: string; pageId?: string } | undefined) => {
+    if (a?.type === 'page' && a.pageId) linked.add(a.pageId);
+  };
+  for (const page of doc.pages) {
+    page.scene?.hotspots?.forEach((h) => visit(h.target));
+    for (const s of page.sections) {
+      const p = s.props as Record<string, unknown>;
+      for (const key of ['primaryCta', 'secondaryCta', 'primary', 'secondary'])
+        visit((p[key] as { action?: { type: string; pageId?: string } } | undefined)?.action);
+      if (s.type === 'cases') s.props.items.forEach((i) => i.pageId && linked.add(i.pageId));
+    }
+  }
+  return linked;
+}
+
+const TITLE_MAX = 60;
+
+/**
+ * 検索向けの検査。title・説明文の重複、誤ったクロール制限、どこからもリンクされないページ、
+ * 訪問者の判断材料（製品の仕様・サービスの内容）の不足を知らせる。
+ */
+export function seoChecks(doc: SiteDocument): PublishCheck[] {
+  const out: PublishCheck[] = [];
+  const pages = doc.pages.filter(indexable);
+  const home = doc.pages.find((p) => p.slug === '');
+  if (home && !indexable(home)) {
+    out.push({
+      level: 'warning',
+      code: 'seo_home_noindex',
+      message: 'トップページが「検索に載せない」設定です。サイト全体が検索に出にくくなります',
+      pageId: home.id,
+    });
+  }
+  const navIds = new Set(doc.navigation.items.map((n) => n.pageId));
+  for (const page of doc.pages) {
+    if (page !== home && !indexable(page) && navIds.has(page.id)) {
+      out.push({
+        level: 'warning',
+        code: 'seo_nav_noindex',
+        message: `「${page.title}」はメニューにありますが「検索に載せない」設定です。意図した設定か確認してください`,
+        pageId: page.id,
+      });
+    }
+  }
+
+  const byTitle = new Map<string, string[]>();
+  const byDescription = new Map<string, string[]>();
+  for (const page of pages) {
+    const title = pageTitle(doc, page);
+    byTitle.set(title, [...(byTitle.get(title) ?? []), page.id]);
+    const d = pageDescription(doc, page).text;
+    if (d) byDescription.set(d, [...(byDescription.get(d) ?? []), page.id]);
+    if (title.length > TITLE_MAX) {
+      out.push({
+        level: 'warning',
+        code: 'seo_title_long',
+        message: `「${page.title}」のタイトルが長すぎます（${title.length}文字）。検索結果で途中までしか表示されません`,
+        pageId: page.id,
+      });
+    }
+  }
+  for (const [title, ids] of byTitle) {
+    if (ids.length > 1)
+      out.push({
+        level: 'warning',
+        code: 'seo_title_duplicate',
+        message: `${ids.length}ページのタイトルが同じです（${title}）。ページごとに内容が分かるタイトルにしてください`,
+        pageId: ids[1],
+      });
+  }
+  for (const [, ids] of byDescription) {
+    if (ids.length > 1)
+      out.push({
+        level: 'warning',
+        code: 'seo_description_duplicate',
+        message: `${ids.length}ページの説明文が同じです。ページごとの説明文を設定してください`,
+        pageId: ids[1],
+      });
+  }
+
+  const linked = linkedPages(doc);
+  for (const page of pages) {
+    if (page === home) continue;
+    if (!linked.has(page.id)) {
+      out.push({
+        level: 'warning',
+        code: 'seo_orphan_page',
+        message: `「${page.title}」（${pagePath(page.slug)}）はどのページからもリンクされていません。メニューかボタンからつないでください`,
+        pageId: page.id,
+      });
+    }
+    const types = new Set(page.sections.map((s) => s.type));
+    if (page.kind === 'product' && !types.has('specs')) {
+      out.push({
+        level: 'warning',
+        code: 'seo_product_specs_missing',
+        message: `製品ページ「${page.title}」に仕様の表がありません。仕様・用途など比較に使う情報を本文に載せてください`,
+        pageId: page.id,
+      });
+    }
+    if (page.kind === 'service' && !types.has('features') && !types.has('cases')) {
+      out.push({
+        level: 'warning',
+        code: 'seo_service_scope_missing',
+        message: `サービスページ「${page.title}」に提供内容・事例がありません。対象や提供範囲を本文に載せてください`,
+        pageId: page.id,
+      });
+    }
+  }
+  return out;
+}
+
+const STATUS_LABEL = { unverified: '未確認', rejected: '却下', verified: '確認済み' } as const;
+
+/**
+ * 本文と事業情報の照合。本文が参照する事業情報（セクションの factKeys・仕様の行の factKey）が
+ * 確認済みか、仕様の値が確認済みの値と一致しているかを調べる。
+ */
+export function factChecks(doc: SiteDocument, facts: CheckFact[]): PublishCheck[] {
+  const out: PublishCheck[] = [];
+  const byKey = new Map(facts.map((f) => [f.key, f]));
+  const reported = new Set<string>();
+  const refCheck = (key: string, pageId: string, sectionId: string, where: string) => {
+    const id = `${key}@${sectionId}`;
+    if (reported.has(id)) return;
+    reported.add(id);
+    const fact = byKey.get(key);
+    if (!fact) {
+      out.push({
+        level: 'warning',
+        code: 'fact_missing',
+        message: `${where}が参照する事業情報（${key}）が登録されていません`,
+        pageId,
+        sectionId,
+      });
+    } else if (fact.status !== 'verified') {
+      out.push({
+        level: fact.status === 'rejected' ? 'error' : 'warning',
+        code: fact.status === 'rejected' ? 'fact_rejected' : 'fact_unverified',
+        message: `${where}に${STATUS_LABEL[fact.status]}の事業情報「${fact.label}」が使われています。${
+          fact.status === 'rejected' ? '本文から外してください' : '確認してから公開してください'
+        }`,
+        pageId,
+        sectionId,
+      });
+    }
+  };
+  for (const page of doc.pages) {
+    for (const s of page.sections) {
+      const where = `「${page.title}」`;
+      s.factKeys?.forEach((k) => refCheck(k, page.id, s.id, where));
+      if (s.type !== 'specs') continue;
+      for (const row of s.props.rows) {
+        if (!row.factKey) continue;
+        refCheck(row.factKey, page.id, s.id, `${where}の「${row.label}」`);
+        const fact = byKey.get(row.factKey);
+        if (fact?.status === 'verified' && fact.value.trim() !== row.value.trim()) {
+          out.push({
+            level: 'warning',
+            code: 'fact_mismatch',
+            message: `${where}の「${row.label}」（${row.value}）が確認済みの事業情報（${fact.value}）と一致しません。同期案を確認してください`,
+            pageId: page.id,
+            sectionId: s.id,
+          });
+        }
+      }
+    }
+  }
+  return out;
 }
 
 export function hasErrors(checks: PublishCheck[]): boolean {

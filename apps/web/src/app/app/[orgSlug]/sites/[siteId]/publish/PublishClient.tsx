@@ -24,11 +24,28 @@ interface Publication {
   createdAt: string;
   finishedAt: string | null;
 }
+interface PageSeo {
+  pageId: string;
+  path: string;
+  title: string;
+  description: string | null;
+  descriptionSource: 'seo' | 'page' | 'generated' | 'none';
+  indexable: boolean;
+  types: string[];
+}
 interface DraftCheck {
   revision: { id: string; number: number };
   checks: Check[];
   canPublish: boolean;
+  seo: PageSeo[];
 }
+
+const DESCRIPTION_SOURCE: Record<PageSeo['descriptionSource'], string> = {
+  seo: '設定済み',
+  page: 'ページの説明',
+  generated: '本文から自動作成',
+  none: 'なし',
+};
 interface Domain {
   id: string;
   hostname: string;
@@ -285,6 +302,51 @@ export function PublishClient({
               ))}
             </ul>
           </div>
+        )}
+        {check && check.seo.length > 0 && (
+          <details className="publish-seo">
+            <summary>検索エンジン向けの情報（{check.seo.length}ページ）</summary>
+            <p className="adm-muted">
+              公開時に、タイトル・説明文・正規URL・構造化データ・サイトマップを本文と同じ内容から作ります。
+              「検索に載せない」ページはサイトマップに含めません。
+            </p>
+            <div className="publish-seo__scroll">
+              <table className="adm-table" data-testid="seo-table">
+                <thead>
+                  <tr>
+                    <th scope="col">URL</th>
+                    <th scope="col">タイトル・説明文</th>
+                    <th scope="col">検索</th>
+                    <th scope="col">構造化データ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {check.seo.map((p) => (
+                    <tr key={p.pageId} data-testid={`seo-${p.path}`}>
+                      <td>{p.path}</td>
+                      <td>
+                        <div>{p.title}</div>
+                        <div className="adm-muted">
+                          {p.description ?? '（説明文なし）'}
+                          <span className="adm-badge">
+                            {DESCRIPTION_SOURCE[p.descriptionSource]}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        {p.indexable ? (
+                          <span className="adm-badge adm-badge--ok">載せる</span>
+                        ) : (
+                          <span className="adm-badge adm-badge--warn">載せない</span>
+                        )}
+                      </td>
+                      <td>{p.types.join('・') || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
         )}
         {active ? (
           <div className="adm-row" role="status" aria-live="polite">
