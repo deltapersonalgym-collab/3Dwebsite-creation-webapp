@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Cookie, type Page } from '@playwright/test';
 import { apiSignUp, expectNoHorizontalOverflow, expectUsable } from './helpers';
+import { Studio } from './studio';
 
 // M04 の実演：制作スタジオの「AIに依頼」から、文章だけで初稿を作り（R01）、
 // 「製品だけ半分の速さで回して」で対象だけを変え、取り消す（R02）。壊れた出力・確認質問でも
@@ -56,6 +57,8 @@ async function setup(page: Page, name: string) {
     data: { key: 'proof.customers', category: 'proof', label: '導入実績', value: '導入実績120社' },
   });
   await page.goto(`/app/${fx.org.slug}/sites/${siteId}`);
+  // 右の欄の「AI」タブ（狭い画面では欄を開いてから）
+  await new Studio(page).openRight('AI');
   return { siteId, draft: () => getDraft(api, siteId) };
 }
 

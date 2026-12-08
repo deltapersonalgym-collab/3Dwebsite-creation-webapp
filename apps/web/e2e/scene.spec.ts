@@ -1,7 +1,13 @@
-import { createPage, createScene, type Page as SitePageDef } from '@mirai/site-schema';
+import {
+  CURRENT_SCHEMA_VERSION,
+  createPage,
+  createScene,
+  type Page as SitePageDef,
+} from '@mirai/site-schema';
 import { expect, test, type BrowserContext, type Cookie, type Page } from '@playwright/test';
 import { buildTestGlb } from '../test/glb';
 import { PNG_1x1 } from '../test/factories';
+import { Studio } from './studio';
 import {
   apiSignUp,
   expectNoHorizontalOverflow,
@@ -342,16 +348,19 @@ test('スタジオで回転を半分にする（対象は回転速度だけ）�
   await login(context);
   const { site } = await sceneSite(page, '回転半減サイト');
   await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
-  await page.getByLabel('ページ一覧').getByRole('button', { name: 'リングライト R1 /r1' }).click();
-  const form = page.getByRole('form', { name: '3D演出の設定' });
+  const studio = new Studio(page);
+  await studio.selectPage('リングライト R1', 'r1');
+  const form = await studio.sceneForm();
   await form.getByRole('button', { name: '設定を開く' }).click();
   const speed = form.getByLabel('回転速度（回/分）');
   await expect(speed).toHaveValue('6');
   await speed.fill('3');
   await form.getByRole('button', { name: '3D演出を保存' }).click();
-  const status = page.locator('.studio [role="status"].adm-alert--ok');
+  const status = studio.ok;
   await expect(status).toContainText('「リングライト R1」の3D演出の回転速度を変更');
-  await expect(status.locator('li')).toHaveCount(1);
+  // 変更は1件だけ（知らせの変更の一覧に区切りがない）
+  await expect(status.locator('.vx-toast__changes')).toContainText('回転速度');
+  await expect(status.locator('.vx-toast__changes')).not.toContainText('、');
   await expect(await previewScene(page)).toHaveAttribute('data-rotate-rpm', '3', {
     timeout: 15_000,
   });
@@ -361,7 +370,7 @@ test('スタジオで回転を半分にする（対象は回転速度だけ）�
   expect(prod.scene!.model!.animation).toEqual({ autoplay: true });
 
   // ブランドの主色を変えるとプレビューに反映される
-  await page.getByRole('tab', { name: 'デザイン' }).click();
+  await studio.openRight('デザイン');
   await page.getByLabel('主色（ボタン・リンク）').fill('#0f766e');
   await page.getByRole('button', { name: 'デザインを保存' }).click();
   await expect(status).toContainText('デザインの主色を変更');
@@ -394,19 +403,18 @@ test('旧スキーマ（v1）のサイトを開き、編集して現行版で保
 
   await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
   await expect(page.getByText('旧形式（v1）のデータを現在の形式で読み込みました')).toBeVisible();
-  await page.getByLabel('ページ一覧').getByRole('button', { name: 'リングライト R1 /r1' }).click();
+  const studio = new Studio(page);
+  await studio.selectPage('リングライト R1', 'r1');
+  await studio.closeLeft();
   await expect(await previewScene(page)).toHaveAttribute('data-using-model', 'true', {
     timeout: 15_000,
   });
-  const hero = page.getByLabel('セクション一覧').locator('li').first();
-  await hero.getByRole('button').first().click();
-  await hero.locator('form').getByLabel('見出し', { exact: true }).fill('リングライト R1（改訂）');
-  await hero.locator('form').getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.locator('.studio [role="status"].adm-alert--ok')).toContainText('保存しました');
+  await studio.editSection(0, '見出し', 'リングライト R1（改訂）');
+  await expect(studio.ok).toContainText('保存しました');
 
   const after = await site.draft();
   expect(after.migratedFrom).toBeNull();
-  expect(after.document.schemaVersion).toBe(2);
+  expect(after.document.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
   const p = (after.document.pages as unknown as SitePageDef[]).find((x) => x.id === prod.id)!;
   // v1 にはアニメーション設定がないので、移行後は素材参照だけになる
   expect(p.scene!.model).toEqual({ asset: { assetId: fx.modelId } });

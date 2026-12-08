@@ -21,6 +21,7 @@ import {
   uniqueEmail,
   PASSWORD,
 } from './helpers';
+import { Studio } from './studio';
 
 // M07 の実演（R08）：開発者向け文書の手順どおりに、サンプル拡張（examples/sample-extension）を
 // 開発者の組織で登録 → 運営者が審査 → 別の組織のサイトで権限に同意して導入 → 制作スタジオでブロックを置いて公開 →
@@ -283,7 +284,7 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     const publicUrl = `http://${draft.site.subdomain}.sites.localhost:${port}/`;
     const extPage = `/app/${fx.customer.org.slug}/sites/${site.siteId}/extensions`;
     await shop.page.goto(`/app/${fx.customer.org.slug}/sites/${site.siteId}`);
-    await shop.page.getByRole('link', { name: '拡張', exact: true }).click();
+    await new Studio(shop.page).menu('拡張');
     await expect(shop.page).toHaveURL(extPage);
     const card = shop.page.getByTestId(`catalog-${slug}`);
     await card.getByRole('button', { name: '営業カレンダーを導入' }).click();
@@ -308,11 +309,14 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
 
     // --- 4. 制作スタジオ：ブロックを置き、代わりの表示を書いて公開 ---
     await shop.page.goto(`/app/${fx.customer.org.slug}/sites/${site.siteId}`);
+    const studio = new Studio(shop.page);
+    await studio.openLeft();
     const add = shop.page.getByRole('form', { name: '拡張のブロックを追加' });
     await add
       .getByLabel('拡張のブロックを追加')
       .selectOption({ label: '営業カレンダー：営業カレンダー' });
     await add.getByRole('button', { name: '追加' }).click();
+    await studio.openRight('設定');
     const editor = shop.page.getByRole('form', { name: '拡張のブロック「営業カレンダー」の編集' });
     await expect(editor).toContainText('公開ページでは拡張の表示になります');
     await editor.getByLabel('本文', { exact: true }).fill(FALLBACK);

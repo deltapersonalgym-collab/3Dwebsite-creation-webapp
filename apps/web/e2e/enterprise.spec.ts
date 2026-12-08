@@ -18,6 +18,7 @@ import {
   uploadAsset,
   withE2eDb,
 } from './helpers';
+import { Studio } from './studio';
 
 // M09 の実演（R10 企業運用）：2つの組織と、編集者・承認者・公開担当の実アカウントで、
 // 招待と失効、ブランドの固定、承認と承認後の再編集、監査履歴の照合、データの書き出し、組織の削除、
@@ -258,7 +259,7 @@ test.describe.serial('企業運用（R10）', () => {
 
     const { ctx, page } = await as(browser, A.owner);
     await page.goto(`/app/${A.slug}/sites/${site.siteId}`);
-    await page.getByRole('tab', { name: 'デザイン' }).click();
+    await new Studio(page).openRight('デザイン');
     // 切り替えはサーバーの応答の後に反映する（失敗したら元のまま）
     await page.getByLabel('ブランド（色・書体・ロゴ）を固定する').click();
     await expect(page.getByLabel('ブランド（色・書体・ロゴ）を固定する')).toBeChecked();
@@ -273,7 +274,7 @@ test.describe.serial('企業運用（R10）', () => {
     // 編集者の画面：固定中の案内と、操作できない色の入力
     const e = await as(browser, editor);
     await e.page.goto(`/app/${A.slug}/sites/${site.siteId}`);
-    await e.page.getByRole('tab', { name: 'デザイン' }).click();
+    await new Studio(e.page).openRight('デザイン');
     await expect(e.page.getByTestId('brand-lock')).toContainText(
       '所有者・管理者に固定の解除を依頼してください',
     );
