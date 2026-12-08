@@ -148,6 +148,29 @@ const configSchema = z.object({
 
   /** 公式の拡張「HubSpot に問い合わせを登録」の送り先（M07）。試験で模擬のサーバーに向けるときだけ変える */
   HUBSPOT_FORMS_API_URL: z.url().default('https://api.hsforms.com'),
+
+  // --- 契約・請求（M08） ---
+  /**
+   * none: 契約を管理しない（開発・試験・決済を設定しないステージング。全組織が制限なし）、
+   * stripe: 決済サービス（Stripe）で申込・請求し、プランの上限を適用する。本番は stripe が必須
+   */
+  BILLING_DRIVER: z.enum(['none', 'stripe']).default('none'),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  /** 有料プランの価格（Stripe の Price ID。金額・税の扱いは決済サービス側を正とする） */
+  STRIPE_PRICE_STARTER: z.string().optional(),
+  STRIPE_PRICE_BUSINESS: z.string().optional(),
+  /** 試験で試験用の決済サービスに向けるときだけ変える（本番は既定値のみ） */
+  STRIPE_API_BASE: z.url().default('https://api.stripe.com'),
+  /** 支払いに失敗してから、公開・AI・追加を止めるまでの猶予（日） */
+  BILLING_GRACE_DAYS: z.coerce.number().int().min(0).max(60).default(7),
+  /** 契約が終わってからデータを削除するまでの保持期間（日） */
+  BILLING_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /**
+   * 全組織の AI 原価の月間上限（円）。超えたら新しい AI 依頼を止め、運営者に知らせる（推論費の暴走を防ぐ）。
+   * 未設定は上限なし（組織ごとの上限だけ）
+   */
+  AI_PLATFORM_MONTHLY_BUDGET_YEN: z.coerce.number().int().min(0).optional(),
 });
 
 export type AppConfig = z.infer<typeof configSchema>;
@@ -276,6 +299,50 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
   }
   if (!config.HUBSPOT_FORMS_API_URL.startsWith('https://'))
     problems.push('HUBSPOT_FORMS_API_URL は https:// で始まる必要があります');
+  problems.push(...billingReadinessProblems(config));
+  return problems;
+}
+
+/**
+ * 契約・請求の設定。本番は Stripe の本番鍵、ステージングはテスト鍵だけを受け付け、
+ * 開発・ステージング・本番の請求設定を混ぜない（ステージングから実際に請求しない）。
+ */
+function billingReadinessProblems(config: AppConfig): string[] {
+  const problems: string[] = [];
+  const production = config.APP_ENV === 'production';
+  if (config.BILLING_DRIVER === 'none') {
+    if (production)
+      problems.push(
+        'BILLING_DRIVER=stripe が必要です（none は契約を管理せず、全組織を制限なしで扱います）',
+      );
+    return problems;
+  }
+  const key = config.STRIPE_SECRET_KEY ?? '';
+  const live = /^(sk|rk)_live_/.test(key);
+  const test = /^(sk|rk)_test_/.test(key);
+  if (!key) problems.push('STRIPE_SECRET_KEY が未設定です');
+  else if (production && !live)
+    problems.push('本番の STRIPE_SECRET_KEY には本番の鍵（sk_live_ / rk_live_）を設定してください');
+  else if (!production && !test)
+    problems.push(
+      'ステージングの STRIPE_SECRET_KEY にはテスト環境の鍵（sk_test_ / rk_test_）を設定してください（実際に請求しないため）',
+    );
+  if (!config.STRIPE_WEBHOOK_SECRET?.startsWith('whsec_'))
+    problems.push('STRIPE_WEBHOOK_SECRET（whsec_ で始まる値）が未設定です');
+  for (const k of ['STRIPE_PRICE_STARTER', 'STRIPE_PRICE_BUSINESS'] as const) {
+    if (!config[k]?.startsWith('price_')) problems.push(`${k}（price_ で始まる ID）が未設定です`);
+  }
+  const base = new URL(config.STRIPE_API_BASE);
+  if (production && config.STRIPE_API_BASE.replace(/\/$/, '') !== 'https://api.stripe.com') {
+    problems.push('本番の STRIPE_API_BASE は https://api.stripe.com にしてください');
+  } else if (
+    !production &&
+    base.protocol !== 'https:' &&
+    !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)
+  ) {
+    // 手元でのステージング相当の確認だけ、同じ機械の試験用の決済サービスを http で使える
+    problems.push('STRIPE_API_BASE は https:// で始まる必要があります');
+  }
   return problems;
 }
 

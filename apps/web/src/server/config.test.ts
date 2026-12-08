@@ -194,6 +194,74 @@ describe('parseConfig', () => {
     expect(ok).not.toContain('TLS_ASK_TOKEN');
   });
 
+  it('契約・請求：本番は Stripe の本番鍵、ステージングはテスト鍵だけ（請求設定を混ぜない）', () => {
+    const problems = (appEnv: 'staging' | 'production', env: Record<string, string>) => {
+      try {
+        parseConfig({
+          ...base,
+          APP_ENV: appEnv,
+          APP_BASE_URL: 'https://app.example.com',
+          ...env,
+        });
+        return '';
+      } catch (e) {
+        return (e as ConfigError).problems.join('\n');
+      }
+    };
+    const stripe = {
+      BILLING_DRIVER: 'stripe',
+      STRIPE_WEBHOOK_SECRET: 'whsec_x',
+      STRIPE_PRICE_STARTER: 'price_s',
+      STRIPE_PRICE_BUSINESS: 'price_b',
+    };
+    // 本番で契約を管理しない設定は拒否
+    expect(problems('production', {})).toContain('BILLING_DRIVER=stripe が必要です');
+    // ステージングは none（制限なし）でも起動できる
+    expect(problems('staging', {})).not.toContain('BILLING_DRIVER');
+    expect(problems('production', { ...stripe, STRIPE_SECRET_KEY: 'sk_test_x' })).toContain(
+      '本番の鍵（sk_live_',
+    );
+    expect(problems('staging', { ...stripe, STRIPE_SECRET_KEY: 'sk_live_x' })).toContain(
+      'テスト環境の鍵（sk_test_',
+    );
+    expect(problems('production', { ...stripe, STRIPE_SECRET_KEY: 'sk_live_x' })).not.toMatch(
+      /STRIPE|BILLING/,
+    );
+    expect(problems('staging', { ...stripe, STRIPE_SECRET_KEY: 'rk_test_x' })).not.toMatch(
+      /STRIPE|BILLING/,
+    );
+    expect(
+      problems('production', {
+        ...stripe,
+        STRIPE_SECRET_KEY: 'sk_live_x',
+        STRIPE_WEBHOOK_SECRET: 'abc',
+        STRIPE_PRICE_BUSINESS: '',
+      }),
+    ).toMatch(/STRIPE_WEBHOOK_SECRET[\s\S]*STRIPE_PRICE_BUSINESS/);
+    // 本番は決済サービスの本物の接続先だけ。ステージングは手元の試験用（loopback）か https
+    expect(
+      problems('production', {
+        ...stripe,
+        STRIPE_SECRET_KEY: 'sk_live_x',
+        STRIPE_API_BASE: 'https://stripe-mock.example.com',
+      }),
+    ).toContain('STRIPE_API_BASE は https://api.stripe.com');
+    expect(
+      problems('staging', {
+        ...stripe,
+        STRIPE_SECRET_KEY: 'sk_test_x',
+        STRIPE_API_BASE: 'http://127.0.0.1:12111',
+      }),
+    ).not.toContain('STRIPE_API_BASE');
+    expect(
+      problems('staging', {
+        ...stripe,
+        STRIPE_SECRET_KEY: 'sk_test_x',
+        STRIPE_API_BASE: 'http://stripe.example.com',
+      }),
+    ).toContain('STRIPE_API_BASE は https://');
+  });
+
   it('推論の接続先は https か、内部ネットワークの http だけを認める', () => {
     expect(aiBaseUrlAllowed('https://inference.example.com/v1')).toBe(true);
     expect(aiBaseUrlAllowed('http://vllm.internal:8000/v1')).toBe(true);

@@ -1219,3 +1219,190 @@ export const extensionDeliveries = pgTable(
   ],
 );
 export type ExtensionDelivery = typeof extensionDeliveries.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// 契約・請求（M08）。金額・請求の正は決済サービス。ここには反映した状態と、照合に使う写しを持つ。
+// ---------------------------------------------------------------------------
+
+/** 契約の出どころ。stripe: 決済サービスで申込、manual: 請求書払いなどで運営者が設定 */
+export const billingSource = pgEnum('billing_source', ['stripe', 'manual']);
+
+/** 組織の契約（1組織に1行。行がなければ無料プラン） */
+export const billingAccounts = pgTable(
+  'billing_accounts',
+  {
+    orgId: uuid('org_id')
+      .primaryKey()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    source: billingSource('source').notNull().default('stripe'),
+    /** 有効なプラン（free / starter / business） */
+    plan: text('plan').notNull().default('free'),
+    stripeCustomerId: text('stripe_customer_id'),
+    stripeSubscriptionId: text('stripe_subscription_id'),
+    stripePriceId: text('stripe_price_id'),
+    /** 決済サービスの契約の状態（active・past_due・canceled など、そのまま写す） */
+    subscriptionStatus: text('subscription_status'),
+    currentPeriodStart: timestamp('current_period_start', { withTimezone: true }),
+    currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
+    cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
+    /** 支払いに失敗した最初の時刻（猶予の起点。支払われたら null） */
+    pastDueSince: timestamp('past_due_since', { withTimezone: true }),
+    /** 有料の契約が終わった時刻（公開の停止・保持期間の起点） */
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    /** この時刻を過ぎたらサイト・素材を削除する（契約の終了時に決まる。再開すれば null） */
+    purgeAfter: timestamp('purge_after', { withTimezone: true }),
+    purgedAt: timestamp('purged_at', { withTimezone: true }),
+    /** 申込中の決済画面（同時に1つだけ。二重の申込を防ぐ） */
+    checkoutSessionId: text('checkout_session_id'),
+    checkoutPlan: text('checkout_plan'),
+    checkoutExpiresAt: timestamp('checkout_expires_at', { withTimezone: true }),
+    /** 手動の契約のメモ（運営者が記入。請求書の番号など） */
+    manualNote: text('manual_note'),
+    /** 決済サービスから最後に状態を取り直した時刻 */
+    syncedAt: timestamp('synced_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('billing_accounts_customer_uq').on(t.stripeCustomerId),
+    uniqueIndex('billing_accounts_subscription_uq').on(t.stripeSubscriptionId),
+    index('billing_accounts_purge_idx').on(t.purgeAfter),
+  ],
+);
+export type BillingAccount = typeof billingAccounts.$inferSelect;
+
+export const billingEventStatus = pgEnum('billing_event_status', [
+  'received',
+  'processed',
+  /** 扱わない種類・対象の組織が見つからない */
+  'ignored',
+  'failed',
+]);
+
+/** 決済サービスからの通知（Webhook）。イベントID で重複を除き、再送の回数も残す */
+export const billingEvents = pgTable(
+  'billing_events',
+  {
+    /** 決済サービスのイベントID（evt_...） */
+    id: text('id').primaryKey(),
+    type: text('type').notNull(),
+    /** 処理時に特定した組織（不明なら null） */
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'set null' }),
+    /** 対象（subscription・invoice・checkout session の ID） */
+    objectId: text('object_id'),
+    /** 対象の顧客（決済サービスの customer ID） */
+    customerId: text('customer_id'),
+    livemode: boolean('livemode').notNull().default(false),
+    /** 決済サービスでイベントが起きた時刻 */
+    eventCreatedAt: timestamp('event_created_at', { withTimezone: true }).notNull(),
+    status: billingEventStatus('status').notNull().default('received'),
+    /** 受け取った回数（2以上は重複して届いた） */
+    deliveries: integer('deliveries').notNull().default(1),
+    jobId: uuid('job_id'),
+    error: jsonb('error').$type<{ code: string; message: string }>(),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index('billing_events_org_idx').on(t.orgId, t.createdAt),
+    index('billing_events_status_idx').on(t.status, t.createdAt),
+  ],
+);
+export type BillingEvent = typeof billingEvents.$inferSelect;
+
+/** 請求書の写し（画面の表示と照合用。決済サービスの請求書ID で1件にまとめる） */
+export const billingInvoices = pgTable(
+  'billing_invoices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    stripeInvoiceId: text('stripe_invoice_id').notNull(),
+    stripeSubscriptionId: text('stripe_subscription_id'),
+    number: text('number'),
+    status: text('status'),
+    currency: text('currency').notNull(),
+    /** 金額は通貨の最小単位（円はそのまま円） */
+    total: integer('total').notNull(),
+    amountDue: integer('amount_due').notNull(),
+    amountPaid: integer('amount_paid').notNull(),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    billingReason: text('billing_reason'),
+    periodStart: timestamp('period_start', { withTimezone: true }),
+    periodEnd: timestamp('period_end', { withTimezone: true }),
+    hostedInvoiceUrl: text('hosted_invoice_url'),
+    invoicePdf: text('invoice_pdf'),
+    /** 返金した金額（重複した申込の取り消し） */
+    refundedAmount: integer('refunded_amount').notNull().default(0),
+    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('billing_invoices_stripe_uq').on(t.stripeInvoiceId),
+    index('billing_invoices_org_idx').on(t.orgId, t.issuedAt),
+  ],
+);
+export type BillingInvoice = typeof billingInvoices.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// 問い合わせ対応（M08）。顧客と運営者のやり取り。内容は組織のデータとして扱い、運営者は運営の画面からだけ読む。
+// ---------------------------------------------------------------------------
+
+export const supportCategory = pgEnum('support_category', [
+  'billing',
+  'technical',
+  'account',
+  'other',
+]);
+/** open: 運営者の返信待ち、answered: 顧客の返信待ち、closed: 解決 */
+export const supportStatus = pgEnum('support_status', ['open', 'answered', 'closed']);
+
+export const supportTickets = pgTable(
+  'support_tickets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    category: supportCategory('category').notNull(),
+    subject: text('subject').notNull(),
+    status: supportStatus('status').notNull().default('open'),
+    /** 画面から同じ内容を再送しても1件にまとめるキー */
+    requestId: text('request_id').notNull(),
+    lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('support_tickets_request_uq').on(t.orgId, t.requestId),
+    index('support_tickets_org_idx').on(t.orgId, t.lastMessageAt),
+    index('support_tickets_status_idx').on(t.status, t.lastMessageAt),
+  ],
+);
+export type SupportTicket = typeof supportTickets.$inferSelect;
+
+export const supportMessages = pgTable(
+  'support_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => supportTickets.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    authorUserId: uuid('author_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** customer: 組織のメンバー、operator: 運営者 */
+    authorKind: text('author_kind').$type<'customer' | 'operator'>().notNull(),
+    body: text('body').notNull(),
+    /** 同じ返信の再送を1件にまとめるキー */
+    requestId: text('request_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('support_messages_request_uq').on(t.ticketId, t.requestId),
+    index('support_messages_ticket_idx').on(t.ticketId, t.createdAt),
+  ],
+);
+export type SupportMessage = typeof supportMessages.$inferSelect;

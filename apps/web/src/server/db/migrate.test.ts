@@ -63,6 +63,11 @@ describe('runMigrations', () => {
         'extension_versions',
         'extension_installations',
         'extension_deliveries',
+        'billing_accounts',
+        'billing_events',
+        'billing_invoices',
+        'support_tickets',
+        'support_messages',
       ]),
     );
     // jobs・audit_events はシステム（組織なし）の行も持つため、別の方針（0002）で扱う

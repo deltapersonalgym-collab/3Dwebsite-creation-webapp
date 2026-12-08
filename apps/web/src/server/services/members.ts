@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { enforceLimit } from '../billing/usage';
 import { randomToken, sha256 } from '../auth/crypto';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
@@ -110,6 +111,7 @@ export async function inviteMember(ctx: OrgContext, raw: unknown) {
     throw forbidden('所有者の招待は所有者だけが行えます');
   const token = randomToken();
   return inOrg(ctx, async (tx) => {
+    await enforceLimit(tx, ctx.orgId, 'members');
     const [org] = await tx.select().from(organizations).where(eq(organizations.id, ctx.orgId));
     const [inv] = await tx
       .insert(invitations)

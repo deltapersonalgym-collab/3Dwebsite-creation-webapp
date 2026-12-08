@@ -2,6 +2,7 @@ import { collectAssetRefs, migrateDocument, type AssetUse } from '@mirai/site-sc
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { enforceLimit } from '../billing/usage';
 import { getConfig } from '../config';
 import {
   assetRights,
@@ -79,6 +80,7 @@ export async function uploadAsset(ctx: OrgContext, file: UploadFile, metaRaw: un
   const meta = AssetMetaInput.parse(metaRaw);
   const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
+    await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
     if (meta.siteId) {
       const [s] = await tx
         .select({ id: sites.id })
@@ -137,6 +139,7 @@ export async function replaceAsset(ctx: OrgContext, assetId: string, file: Uploa
   const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
+    await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
     const [locked] = await tx.select().from(assets).where(eq(assets.id, asset.id)).for('update');
     if (media.kind !== locked!.kind)
       throw badRequest(`同じ種類のファイルで差し替えてください（現在: ${locked!.kind}）`);

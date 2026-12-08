@@ -2,7 +2,13 @@ import { extensionDeliverHandler } from '../extensions/deliver';
 import { formDeliverHandler } from '../forms/deliver';
 import { emailSendHandler } from '../mail';
 import { aiRunHandler } from '../services/ai';
+import {
+  billingEventHandler,
+  billingNoticeHandler,
+  billingReconcileHandler,
+} from '../services/billing';
 import { certHandler } from '../services/domains';
+import { billingPurgeHandler } from '../services/lifecycle';
 import { publishHandler } from '../services/publish-build';
 import { searchSyncHandler } from '../services/search-console';
 import type { JobHandler } from './worker';
@@ -25,5 +31,9 @@ export function allHandlers(): JobHandler[] {
     formDeliverHandler,
     searchSyncHandler,
     extensionDeliverHandler,
+    billingEventHandler,
+    billingNoticeHandler,
+    billingReconcileHandler,
+    billingPurgeHandler,
   ];
 }

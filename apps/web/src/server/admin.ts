@@ -1,22 +1,100 @@
 /** 運用の管理コマンドの本体（admin-cli.ts から呼ぶ。試験から直接呼べるよう分けている） */
 import { eq } from 'drizzle-orm';
+import { isPlanKey, PLANS } from './billing/plans';
 import type { Database } from './db/client';
-import { users } from './db/schema';
+import { organizations, users } from './db/schema';
 import { withSystem } from './db/tenant';
+import { AppError } from './errors';
 import { recordAudit } from './services/audit';
+import { grantManualPlan, reconcileBilling, revokeManualPlan } from './services/billing';
 
 const USAGE = [
   '使い方:',
-  '  operator grant <メールアドレス>   運営者にする',
-  '  operator revoke <メールアドレス>  運営者から外す',
-  '  operator list                     運営者の一覧',
+  '  operator grant <メールアドレス>          運営者にする',
+  '  operator revoke <メールアドレス>         運営者から外す',
+  '  operator list                            運営者の一覧',
+  '  plan grant <組織のスラッグ> <プラン> [メモ]  個別の契約（請求書払いなど）を設定する（free / starter / business）',
+  '  plan revoke <組織のスラッグ>             個別の契約をやめる（決済サービスの契約があればその状態に戻す）',
+  '  billing reconcile [組織のスラッグ]       決済サービスの状態と照合し、差を直して報告する',
 ].join('\n');
 
-export async function runAdminCommand(
-  db: Database,
-  argv: string[],
-): Promise<{ code: number; message: string }> {
-  const [group, action, arg] = argv;
+type Result = { code: number; message: string };
+
+async function orgBySlug(db: Database, slug: string | undefined) {
+  if (!slug) return null;
+  const [org] = await withSystem(db, (tx) =>
+    tx.select().from(organizations).where(eq(organizations.slug, slug)),
+  );
+  return org ?? null;
+}
+
+async function planCommand(db: Database, action: string, args: string[]): Promise<Result> {
+  const org = await orgBySlug(db, args[0]);
+  if (!args[0]) return { code: 2, message: USAGE };
+  if (!org) return { code: 1, message: `組織 ${args[0]} が見つかりません` };
+  try {
+    if (action === 'grant') {
+      const plan = args[1];
+      if (!isPlanKey(plan)) return { code: 2, message: USAGE };
+      const note = args.slice(2).join(' ').trim() || null;
+      const r = await grantManualPlan(db, org.id, plan, note);
+      return {
+        code: 0,
+        message: r.changed
+          ? `${org.slug} を個別の契約（${PLANS[plan].name}）にしました`
+          : `${org.slug} はすでに個別の契約（${PLANS[plan].name}）です`,
+      };
+    }
+    if (action === 'revoke') {
+      const r = await revokeManualPlan(db, org.id);
+      return {
+        code: 0,
+        message: r.changed
+          ? `${org.slug} の個別の契約をやめました`
+          : `${org.slug} は個別の契約ではありません`,
+      };
+    }
+  } catch (err) {
+    if (err instanceof AppError) return { code: 1, message: err.message };
+    throw err;
+  }
+  return { code: 2, message: USAGE };
+}
+
+async function billingCommand(db: Database, action: string, args: string[]): Promise<Result> {
+  if (action !== 'reconcile') return { code: 2, message: USAGE };
+  let orgId: string | undefined;
+  if (args[0]) {
+    const org = await orgBySlug(db, args[0]);
+    if (!org) return { code: 1, message: `組織 ${args[0]} が見つかりません` };
+    orgId = org.id;
+  }
+  const r = await reconcileBilling(db, { orgId });
+  const lines = [
+    `照合した組織：${r.checked}件、差があり直した組織：${r.mismatched.length}件、失敗：${r.failed.length}件`,
+  ];
+  for (const m of r.mismatched)
+    lines.push(
+      `  差 ${m.orgId}：${m.changed.join(', ') || '—'}（${m.from} → ${m.to}）${m.duplicatesCanceled.length ? ` 重複を取り消し ${m.duplicatesCanceled.join(', ')}` : ''}`,
+    );
+  for (const f of r.failed) lines.push(`  失敗 ${f.orgId}：${f.error}`);
+  return { code: r.failed.length ? 1 : 0, message: lines.join('\n') };
+}
+
+export async function runAdminCommand(db: Database, argv: string[]): Promise<Result> {
+  const [group, action, arg, ...rest] = argv;
+  if (group === 'plan' && action)
+    return planCommand(
+      db,
+      action,
+      [arg, ...rest].filter((x): x is string => x !== undefined),
+    );
+  if (group === 'billing' && action)
+    return billingCommand(
+      db,
+      action,
+      [arg, ...rest].filter((x): x is string => x !== undefined),
+    );
   if (group !== 'operator' || !action) return { code: 2, message: USAGE };
   if (action === 'list') {
     const rows = await withSystem(db, (tx) =>

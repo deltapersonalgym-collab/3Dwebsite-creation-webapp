@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createOwner, PNG_1x1 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { sites } from '../db/schema';
-import { withOrg } from '../db/tenant';
+import { asSystemWithin, withOrg, withSystem } from '../db/tenant';
 import { uploadAsset, getAsset, readAssetFile } from './assets';
 import { resolveOrgContext, type OrgContext } from './context';
 import { createFact, listFacts } from './facts';
@@ -75,6 +75,20 @@ describe('組織間分離', () => {
   it('DB層：組織未設定のクエリは組織データを1行も返さない', async () => {
     const rows = await db.select().from(sites);
     expect(rows).toHaveLength(0);
+  });
+
+  it('DB層：一部だけ組織をまたぐ処理の後は元の範囲に戻る（system の中では system のまま）', async () => {
+    const inOrgAfter = await withOrg(db, b.ctx.orgId, async (tx) => {
+      const all = await asSystemWithin(tx, () => tx.select({ id: sites.id }).from(sites));
+      expect(all.map((r) => r.id)).toEqual(expect.arrayContaining([a.siteId, b.siteId]));
+      return tx.select({ id: sites.id }).from(sites);
+    });
+    expect(inOrgAfter.map((r) => r.id)).toEqual([b.siteId]);
+    const inSystemAfter = await withSystem(db, async (tx) => {
+      await asSystemWithin(tx, async () => null);
+      return tx.select({ id: sites.id }).from(sites);
+    });
+    expect(inSystemAfter.map((r) => r.id)).toEqual(expect.arrayContaining([a.siteId, b.siteId]));
   });
 
   it('DB層：別組織のスコープからは読めず、別組織IDでの書き込みも拒否される', async () => {

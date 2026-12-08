@@ -1,6 +1,8 @@
 import { migrateDocument, type SiteDocument } from '@mirai/site-schema';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { loadEntitlements } from '../billing/entitlements';
+import { enforceCanGrow } from '../billing/usage';
 import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
 import { runDraft, runEdit, type Outcome, type Totals } from '../ai/pipeline';
@@ -18,7 +20,7 @@ import {
   type AiRunError,
   type AiRunStatus,
 } from '../db/schema';
-import { withOrg, type Tx } from '../db/tenant';
+import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
@@ -126,7 +128,8 @@ async function monthUsage(tx: Tx, orgId: string) {
         sql`${aiRuns.createdAt} >= date_trunc('month', now() at time zone ${tz}) at time zone ${tz}`,
       ),
     );
-  const budgetYen = org?.budget ?? getConfig().AI_MONTHLY_BUDGET_YEN;
+  // 契約のプランの上限（組織ごとの個別設定があればそれ。契約を管理しない配備は AI_MONTHLY_BUDGET_YEN）
+  const budgetYen = (await loadEntitlements(tx, orgId)).limits.aiMonthlyBudgetYen;
   const usedMicroYen = Number(row?.used ?? 0);
   return {
     budgetYen,
@@ -145,6 +148,47 @@ const budgetExceeded = (budgetYen: number) =>
     `今月のAI利用の上限（${budgetYen.toLocaleString('ja-JP')}円）に達しました。編集は手動で続けられます。上限の変更は組織の管理者へ依頼してください`,
     { budgetYen },
   );
+
+/**
+ * 全組織の AI 原価の月間上限（AI_PLATFORM_MONTHLY_BUDGET_YEN）。超えたら新しい依頼を止め、運営者に月1回知らせる。
+ * 推論費の暴走（不正利用・設定の誤り）で事業の予算を超えないための最後の歯止め。
+ */
+async function enforcePlatformBudget(tx: Tx, db: Database) {
+  const limitYen = getConfig().AI_PLATFORM_MONTHLY_BUDGET_YEN;
+  if (limitYen === undefined) return;
+  const { used, month } = await asSystemWithin(tx, async () => {
+    const [r] = await tx
+      .select({
+        used: sql<string>`coalesce(sum(${aiRuns.costMicroYen}), 0)`,
+        month: sql<string>`to_char(now() at time zone 'Asia/Tokyo', 'YYYY-MM')`,
+      })
+      .from(aiRuns)
+      .where(
+        sql`${aiRuns.createdAt} >= date_trunc('month', now() at time zone 'Asia/Tokyo') at time zone 'Asia/Tokyo'`,
+      );
+    return { used: Number(r?.used ?? 0), month: r?.month ?? '' };
+  });
+  if (used < limitYen * 1_000_000) return;
+  // 依頼のトランザクションは取り消されるため、知らせは別のトランザクションで積む
+  await withSystem(db, (t) =>
+    enqueueJob(t, {
+      type: 'billing.notice',
+      payload: {
+        kind: 'ai_platform_budget',
+        month,
+        usedYen: Math.round(used / 1_000_000),
+        limitYen,
+      },
+      idempotencyKey: `ai-platform-budget:${month}`,
+      maxAttempts: 5,
+    }),
+  );
+  throw new AppError(
+    503,
+    'ai_platform_budget',
+    'AIの利用が一時的に混み合っているため、新しい依頼を受け付けていません。手動の編集・公開は続けられます。時間をおいてお試しください',
+  );
+}
 
 const AI_DISABLED_MESSAGE =
   'AIは運営者により一時停止中です。手動の編集・公開は続けられます。再開まで時間をおいてください';
@@ -235,6 +279,8 @@ export async function requestAiRun(
       .from(aiRuns)
       .where(and(eq(aiRuns.siteId, siteId), eq(aiRuns.requestId, input.requestId)));
     if (same) return { run: toView(same), created: false };
+    // 未払いで制限中・契約の終了後は AI を受け付けない（手動の編集は続けられる）
+    await enforceCanGrow(tx, ctx.orgId);
 
     await reconcileStale(tx, ctx.orgId, siteId);
     const [busy] = await tx
@@ -277,6 +323,7 @@ export async function requestAiRun(
 
     const usage = await monthUsage(tx, ctx.orgId);
     if (usage.exceeded) throw budgetExceeded(usage.budgetYen);
+    await enforcePlatformBudget(tx, ctx.db);
 
     const [run] = await tx
       .insert(aiRuns)

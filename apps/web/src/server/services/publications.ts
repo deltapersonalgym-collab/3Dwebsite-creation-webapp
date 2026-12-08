@@ -1,3 +1,4 @@
+import { enforceCanGrow } from '../billing/usage';
 import { queueSiteEvent } from '../extensions/events';
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -277,6 +278,8 @@ export async function requestPublish(
       );
     if (existing)
       return { publication: toView(existing, site.publishedPublicationId), created: false };
+    // 未払いで制限中・契約の終了後は新しく公開しない（前の版へ戻す操作は止めない）
+    await enforceCanGrow(tx, ctx.orgId);
 
     await reconcileStale(tx, ctx.orgId, siteId);
     const active = await activePublication(tx, siteId);

@@ -25,6 +25,7 @@ import { getConfig } from '../config';
 import { getDb, type Database } from '../db/client';
 import type { AnalyticsMode, PublicationFile, PublicationManifest } from '../db/schema';
 import { withSystem } from '../db/tenant';
+import { loadEntitlements } from '../billing/entitlements';
 import { handleDocumentDownload, handleFormRequest } from '../forms/submit';
 import { clientIpFrom } from '../http';
 import { log } from '../log';
@@ -55,6 +56,8 @@ export interface SiteEntry {
   extensions: ServeExtension[];
   /** 拡張の秘密鍵（ブロックの文脈の署名用。対応を覚えている間だけ復号して使い回す） */
   secretOf: (e: ServeExtension) => string | null;
+  /** 契約の終了で配信を止めている（M08。訪問者には公開の終了だけを伝える） */
+  stopped: boolean;
 }
 
 interface Cached {
@@ -107,7 +110,7 @@ export function defaultServeDeps(): ServeDeps {
 
 async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | null> {
   const sub = subdomainOf(host, deps.sitesBaseDomain);
-  const { rows, extensions } = await withSystem(deps.db, async (tx) => {
+  const { rows, extensions, stopped } = await withSystem(deps.db, async (tx) => {
     const found = await tx.execute<{
       id: string;
       org_id: string;
@@ -140,7 +143,14 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
           on p.id = t.published_publication_id and p.status = 'succeeded'
     `);
     const id = found.rows[0]?.id;
-    return { rows: found, extensions: id ? await loadServeExtensions(tx, id) : [] };
+    const orgId = found.rows[0]?.org_id;
+    // 契約は拡張より先に読む（拡張の読み込みは組織をまたぐ読み取りを途中で戻すため）
+    const stopped = orgId ? !(await loadEntitlements(tx, orgId)).servesPublicSites : false;
+    return {
+      rows: found,
+      extensions: id ? await loadServeExtensions(tx, id) : [],
+      stopped,
+    };
   });
   const r = rows.rows[0];
   if (!r) return null;
@@ -159,6 +169,7 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
         : null,
     extensions,
     secretOf: secretReader(),
+    stopped,
   };
 }
 
@@ -321,6 +332,11 @@ export async function serveSite(
       { status: 'ok', host, site: entry.siteId, publication: entry.publication?.number ?? null },
       { headers: { 'cache-control': 'no-store', ...securityHeaders(https) } },
     );
+  }
+
+  // 契約の終了：ページ・フォーム・資料の配信を止める（検索結果から外れるよう 410。契約の画面の説明と同じ扱い）
+  if (entry.stopped) {
+    return notice(410, 'このサイトは公開を終了しました', 'ご覧いただきありがとうございました。');
   }
 
   const pub = entry.publication;

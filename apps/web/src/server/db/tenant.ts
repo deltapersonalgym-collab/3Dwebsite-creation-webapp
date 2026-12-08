@@ -34,10 +34,15 @@ export async function withSystem<T>(db: Database, fn: (tx: Tx) => Promise<T>): P
  * 例：独自ドメインの所有確認で、同じホスト名を配信していた他の組織の登録を手放させる。
  */
 export async function asSystemWithin<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
+  // 呼び出し前の値に戻す（system のトランザクションの中で呼ばれても、以降の処理の読み取りを狭めない）
+  const prev = await tx.execute<{ v: string | null }>(
+    sql`select current_setting('app.bypass_rls', true) as v`,
+  );
+  const restore = prev.rows[0]?.v === 'on' ? 'on' : 'off';
   await tx.execute(sql`select set_config('app.bypass_rls', 'on', true)`);
   try {
     return await fn();
   } finally {
-    await tx.execute(sql`select set_config('app.bypass_rls', 'off', true)`);
+    await tx.execute(sql`select set_config('app.bypass_rls', ${restore}, true)`);
   }
 }

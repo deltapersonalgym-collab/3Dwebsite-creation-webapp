@@ -3,6 +3,7 @@ import { lookup as osLookup } from 'node:dns/promises';
 import { domainToASCII } from 'node:url';
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { enforceLimit } from '../billing/usage';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import { siteDomains, sites, type DomainProblem, type SiteDomain } from '../db/schema';
@@ -315,6 +316,7 @@ export async function addDomain(ctx: OrgContext, siteId: string, raw: unknown) {
         ),
       );
     if (existing) return { domain: toView(existing, site.subdomain), created: false };
+    await enforceLimit(tx, ctx.orgId, 'customDomains');
     const count = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(siteDomains)

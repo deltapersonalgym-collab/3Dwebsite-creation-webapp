@@ -249,6 +249,59 @@ describe('失敗・再試行・重複送信・上限（R03）', () => {
     expect((await getAiRun(owner.ctx, siteId, a.run.id)).status).toBe('succeeded');
   });
 
+  it('完了後にジョブが再配送されても、版・利用量を二重に計上しない（R09）', async () => {
+    await seed(owner.ctx, siteId);
+    const { run } = await ask(owner.ctx, siteId, {
+      kind: 'edit',
+      instruction: '製品だけ半分の速さで回して',
+    });
+    await runJob();
+    const done = await getAiRun(owner.ctx, siteId, run.id);
+    expect(done.status).toBe('succeeded');
+    const before = await getAiUsage(owner.ctx);
+    const [row] = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.select().from(aiRuns).where(eq(aiRuns.id, run.id)),
+    );
+    const revisionsBefore = (await getDraft(owner.ctx, siteId)).revision.number;
+    // ワーカーが完了を記録する前に止まった場合と同じく、同じジョブがもう一度届く
+    await db.execute(
+      sql`update jobs set status = 'queued', run_at = now(), locked_by = null, lease_expires_at = null where id = ${row!.jobId}`,
+    );
+    await runJob();
+    const [again] = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.select().from(aiRuns).where(eq(aiRuns.id, run.id)),
+    );
+    expect(again!.costMicroYen).toBe(row!.costMicroYen);
+    expect(again!.calls).toBe(row!.calls);
+    expect((await getDraft(owner.ctx, siteId)).revision.number).toBe(revisionsBefore);
+    const after = await getAiUsage(owner.ctx);
+    expect(after.usedYen).toBe(before.usedYen);
+    expect(after.runs).toBe(before.runs);
+  });
+
+  it('全組織の原価の上限に達したら新しい依頼を止め、運営者への知らせは月1回', async () => {
+    process.env.AI_PLATFORM_MONTHLY_BUDGET_YEN = '0';
+    resetConfigForTests();
+    try {
+      for (let i = 0; i < 2; i++)
+        await expect(
+          ask(owner.ctx, siteId, { kind: 'edit', instruction: '製品だけ半分の速さで回して' }),
+        ).rejects.toMatchObject({ status: 503, code: 'ai_platform_budget' });
+      const notices = await withSystem(db, (tx) =>
+        tx
+          .select()
+          .from(jobs)
+          .where(
+            sql`${jobs.type} = 'billing.notice' and ${jobs.payload}->>'kind' = 'ai_platform_budget'`,
+          ),
+      );
+      expect(notices).toHaveLength(1);
+    } finally {
+      delete process.env.AI_PLATFORM_MONTHLY_BUDGET_YEN;
+      resetConfigForTests();
+    }
+  });
+
   it('壊れた出力が直らなければ失敗とし、下書きは元のまま・利用量は記録する', async () => {
     const before = await getDraft(owner.ctx, siteId);
     const { run } = await ask(owner.ctx, siteId, {

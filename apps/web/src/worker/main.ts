@@ -32,6 +32,15 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 log.info('worker boot', { env: config.APP_ENV, version: config.APP_VERSION });
 worker.start();
 
+// 毎日の契約の照合（M08）。同じ日の分は1件にまとまるため、何台起動しても重複しない
+{
+  const { scheduleDailyReconcile } = await import('../server/services/billing');
+  const { withSystem } = await import('../server/db/tenant');
+  await withSystem(getDb(), (tx) => scheduleDailyReconcile(tx)).catch((err) =>
+    log.error('billing.reconcile_schedule_failed', { err: String(err) }),
+  );
+}
+
 // 稼働確認：取得ループが動いていれば 200。停止処理中は 503（配備先が再起動・切り替えの判断に使う）
 if (config.WORKER_HEALTH_PORT) {
   const { createServer } = await import('node:http');

@@ -13,6 +13,7 @@ import {
 } from '@mirai/site-schema';
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { enforceLimit } from '../billing/usage';
 import type { Permission } from '../authz';
 import { siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
 import type { Tx } from '../db/tenant';
@@ -69,6 +70,7 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
   requirePermission(ctx, 'site.create');
   const input = CreateSiteInput.parse(raw);
   return inOrg(ctx, async (tx) => {
+    await enforceLimit(tx, ctx.orgId, 'sites');
     const slug = input.slug ?? randomSlug();
     const id = randomUUID();
     const [site] = await tx
