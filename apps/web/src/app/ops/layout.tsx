@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PRODUCT_NAME } from '@/lib/brand';
+import { OpsNav } from './OpsNav';
 import '../admin.css';
 
-/** 運営者の画面（拡張の審査など）。組織の画面とは分ける */
+/** 運営者の画面（顧客管理・問い合わせ対応・拡張の審査）。組織の画面とは分ける */
 export default function OpsLayout({ children }: { children: ReactNode }) {
   return (
     <div className="adm">
@@ -11,11 +12,7 @@ export default function OpsLayout({ children }: { children: ReactNode }) {
         <Link className="adm-top__brand" href="/app">
           {PRODUCT_NAME}
         </Link>
-        <nav aria-label="運営メニュー">
-          <a href="/ops/extensions" aria-current="page">
-            拡張の審査
-          </a>
-        </nav>
+        <OpsNav />
         <span className="adm-top__spacer" />
         <span className="adm-badge adm-badge--warn">運営者</span>
       </header>

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { apiFetch } from '@/lib/api-client';
 
@@ -34,6 +35,16 @@ export function AdminNav({
       label: 'メンバー',
       match: (p: string) => p.startsWith(`/app/${orgSlug}/members`),
     },
+    {
+      href: `/app/${orgSlug}/billing`,
+      label: '契約・請求',
+      match: (p: string) => p.startsWith(`/app/${orgSlug}/billing`),
+    },
+    {
+      href: `/app/${orgSlug}/support`,
+      label: '問い合わせ',
+      match: (p: string) => p.startsWith(`/app/${orgSlug}/support`),
+    },
   ];
   return (
     <>
@@ -60,7 +71,9 @@ export function AdminNav({
         ))}
       </nav>
       <span className="adm-top__spacer" />
-      <span className="adm-muted">{userName}</span>
+      <Link className="adm-muted" href="/app/account" title="アカウント">
+        {userName}
+      </Link>
       <button
         className="adm-btn adm-btn--small"
         onClick={async () => {

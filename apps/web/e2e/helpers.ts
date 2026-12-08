@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import pg from 'pg';
+import { E2E_DATABASE_URL, E2E_ENV } from './env';
 
 export const PASSWORD = 'correct-horse-battery-9';
 
@@ -7,13 +9,37 @@ export function uniqueEmail(tag: string) {
   return `e2e-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 }
 
-/** API から登録する（セッション Cookie は request に保存される） */
-export async function apiSignUp(request: APIRequestContext, orgName: string) {
+/** 管理コマンド（本番と同じ dist/admin.mjs。OPERATIONS.md の手順）を E2E の環境で実行する */
+export function adminCli(args: string[]): string {
+  return execFileSync('node', ['dist/admin.mjs', ...args], {
+    env: { ...process.env, ...E2E_ENV },
+    encoding: 'utf8',
+  });
+}
+
+/**
+ * API から登録する（セッション Cookie は request に保存される）。
+ * E2E は決済サービスを使う設定で動くため、機能の試験に使う組織には個別の契約（ビジネス）を付けて
+ * 無料プランの上限に当たらないようにする。plan: 'free' なら登録のまま（契約の試験用）。
+ */
+export async function apiSignUp(
+  request: APIRequestContext,
+  orgName: string,
+  opts: { plan?: 'free' | 'business'; email?: string; displayName?: string } = {},
+) {
   const res = await request.post('/api/v1/auth/signup', {
-    data: { displayName: '試験 太郎', orgName, email: uniqueEmail('api'), password: PASSWORD },
+    data: {
+      displayName: opts.displayName ?? '試験 太郎',
+      orgName,
+      email: opts.email ?? uniqueEmail('api'),
+      password: PASSWORD,
+    },
   });
   expect(res.status(), await res.text()).toBe(200);
-  return (await res.json()) as { org: { id: string; slug: string } };
+  const body = (await res.json()) as { org: { id: string; slug: string } };
+  if ((opts.plan ?? 'business') === 'business')
+    adminCli(['plan', 'grant', body.org.slug, 'business', 'E2E の機能試験']);
+  return body;
 }
 
 /** サイトの下書きを API で編集する（基準版を追跡する） */
@@ -140,10 +166,7 @@ export async function expectUsable(page: Page, locator: ReturnType<Page['locator
 
 /** E2E の DB を直接書き換える（旧スキーマのデータを用意するためだけに使う） */
 export async function withE2eDb<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
-  const c = new pg.Client({
-    connectionString:
-      process.env.E2E_DATABASE_URL ?? 'postgres://mirai:mirai@localhost:5432/mirai_e2e',
-  });
+  const c = new pg.Client({ connectionString: E2E_DATABASE_URL });
   await c.connect();
   try {
     await c.query('begin');

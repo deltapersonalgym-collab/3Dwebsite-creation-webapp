@@ -30,6 +30,7 @@
 | `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY` | 顧客サイト生成の推論（`simulated` は模擬で、ステージング・本番では起動を拒否）。モデル・配信方法は D-05。鍵は秘密管理に置く |
 | `SITES_BASE_DOMAIN` | 公開サイトのサブドメインの親（管理画面と別の登録ドメイン。localhost は起動を拒否）。D-01 |
 | `CERT_DRIVER=fly`（`FLY_APP_NAME`・`FLY_API_TOKEN`）または `on_demand`（`TLS_ASK_TOKEN`） | 独自ドメインの証明書（`simulated` は模擬で、ステージング・本番では起動を拒否）。「8. 公開・ドメイン・証明書」 |
+| `BILLING_DRIVER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_BUSINESS` | 契約・請求（本番は必須。`none` は本番で起動を拒否）。本番は本番の鍵（`sk_live_`／`rk_live_`）と `STRIPE_API_BASE=https://api.stripe.com` だけ、ステージングはテストの鍵（`sk_test_`／`rk_test_`）だけを受け付ける。アカウント・価格・Webhook の登録は D-10。「13. 契約・請求」 |
 | `CLIENT_IP_HEADER` | 回数制限に使う利用者IPのヘッダー。Fly.io は `fly-client-ip`（`infra/fly/fly.staging.toml` で設定済み）。既定の `x-forwarded-for` は右端の値を使う |
 
 起動時の検査（`src/instrumentation.ts`）に不合格なら、web は終了コード1で停止し、問題点をログに列挙する。
@@ -344,3 +345,87 @@ select e.slug, v.version, v.status, count(i.id) from extension_versions v join e
 ### サンプル拡張
 
 `examples/sample-extension`（営業カレンダー）は開発者向けの手本で、プラットフォームの配備物には含めない。ステージングで動作を確かめるときは、別のホストで `MIRAI_BASE_URL=<ステージングの URL>` を付けて起動し、manifest の URL を `https://` にして登録する。
+
+## 13. 契約・請求・問い合わせ・退会（M08）
+
+技術判断は T-57〜T-66。料金・プランの上限・無料プランの範囲・利用規約と特定商取引法の表示は製品責任者の決定（D-10）で、上限の値は `apps/web/src/server/billing/plans.ts` の仮の値。
+
+### 構成
+
+| 部分 | 場所 | 内容 |
+|---|---|---|
+| 決済サービス | Stripe（`BILLING_DRIVER=stripe`） | 申込は Stripe の決済画面、支払い方法の変更・領収書は Stripe の管理画面（カスタマーポータル）。カード番号はこのサービスに届かない |
+| 料金の表示 | Stripe の Price | 画面の金額・税込／税別は Stripe の価格を10分ごとに読み直して表示する（表示と請求を一致させる。T-57） |
+| 通知（Webhook） | `POST /api/v1/billing/stripe/webhook` | 署名（`STRIPE_WEBHOOK_SECRET`、5分以内）を確かめ、イベントID で重複を除いて記録し（`billing_events`、受信回数つき）、ジョブ `billing.event` で反映する |
+| 反映 | ジョブ `billing.event` | 組織の契約の行をロックしてから Stripe の最新の契約・請求書を読み、こちらに合わせる（届く順番に依存しない。T-58） |
+| 照合 | ジョブ `billing.reconcile`（毎日 04:17 JST） | 契約のある全組織を Stripe と照合し、差を直して運営者にメールで報告する。ワーカーの起動時に次の回を登録する |
+| 期限 | ジョブ `billing.notice`・`billing.purge` | 猶予の終わりの知らせ、削除の7日前の知らせ、保持期間の後のサイト・素材の削除 |
+
+Stripe のダッシュボードで設定するもの（D-10）：
+
+1. 商品と月額の価格を2つ（スタンダード・ビジネス）作り、価格 ID を `STRIPE_PRICE_STARTER`・`STRIPE_PRICE_BUSINESS` に設定する。税の扱い（税込／税別）は価格に設定する。
+2. Webhook の宛先 `<APP_BASE_URL>/api/v1/billing/stripe/webhook` を登録し、少なくとも `checkout.session.completed`・`checkout.session.expired`・`customer.subscription.*`・`invoice.paid`・`invoice.payment_failed`・`invoice.updated`・`invoice.finalized` を選ぶ。署名の秘密を `STRIPE_WEBHOOK_SECRET` に設定する。
+3. カスタマーポータルを有効にし、支払い方法の更新・請求書の表示を許可する（プランの変更・解約はこのサービスの画面で行うため、ポータルでは許可しない）。
+4. 「支払いに失敗した契約」は「未払い（unpaid）にする」にし、再試行の回数を決める（2回目の失敗で `unpaid` になる想定。猶予は `BILLING_GRACE_DAYS`）。
+5. 鍵は制限付きの鍵（`rk_`）を推奨：Customers・Checkout Sessions・Billing Portal・Subscriptions・Invoices・Prices（読み取り）・Refunds の権限。
+
+既存の組織がある環境で `BILLING_DRIVER=stripe` に切り替えると、契約のない組織はすべて無料プランになり、上限を超えた分の追加・独自ドメインを受け付けなくなる（すでにあるサイト・公開はそのまま）。切り替えの前に、試験運用の顧客へ個別の契約（下の `plan grant`）を付けるか、申込を案内する。
+
+ステージングはテスト環境の鍵と価格だけを使う（本番の鍵は起動を拒否する）。本番の初回公開の前に、ステージングで「申込 → 支払いの失敗 → 支払い方法の更新 → プラン変更 → 解約」をテストカードで通し、証跡に残す（R09。Stripe CLI の `stripe listen --forward-to` は手元の確認だけに使う）。
+
+### 契約の状態と利用者への影響
+
+| 状態 | 画面の表示 | 公開サイト | 管理画面 | 公開・AI・追加 |
+|---|---|---|---|---|
+| 無料プラン | 無料プラン | 配信 | 使える | 無料の上限まで |
+| 契約中・解約の予約中 | 契約中／解約の予約中 | 配信 | 使える | プランの上限まで |
+| お支払いの確認待ち（`past_due`、猶予 `BILLING_GRACE_DAYS` 日） | 全画面の上部に知らせ | 配信 | 使える | プランの上限まで |
+| 利用を制限中（猶予の後・`unpaid`） | 全画面の上部に知らせ | 配信 | 使える（表示・編集） | 止める（402 `payment_required`） |
+| 契約終了 | 全画面の上部に削除の日付 | **410「このサイトは公開を終了しました」** | 閲覧のみ（402 `contract_ended`）。契約の申込・メンバーの削除はできる | 止める |
+| 削除済み（保持期間 `BILLING_RETENTION_DAYS` 日の後） | 削除済み | 410 | 閲覧のみ | 止める。新しい組織での申込を案内 |
+
+上限は「サイト（保管を除く）」「独自ドメイン（解除を除く）」「メンバー（招待中を含む）」「素材の容量」「AI の月の原価」。追加の前に組織ごとのロックを取ってから数えるため、同時に追加しても上限を超えない。下位のプランへの変更は、今の利用量が収まるときだけ受け付ける。
+
+### 運営者の操作
+
+運営者は `/ops/customers`（顧客管理）・`/ops/support`（問い合わせ対応）・`/ops/extensions`（拡張の審査）を使う（運営者の付け外しは 12章）。
+
+```bash
+# 個別の契約（請求書払い・無償提供など。Stripe を通さない）。プランは starter / business
+node apps/web/dist/admin.mjs plan grant <組織のURL名> business "年契約 2027-03 まで"
+node apps/web/dist/admin.mjs plan revoke <組織のURL名>        # 無料プランに戻す
+# 決済サービスとの照合（毎日のジョブと同じ。組織を省くと全件）。差と失敗を表示する
+node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
+```
+
+- **顧客管理**：組織の契約の状態・プラン・Stripe の顧客 ID と契約 ID・期間・猶予・削除の予定・利用量・請求書・受け取った通知（受信回数・失敗）・問い合わせ。「決済サービスと照合する」は監査履歴（`billing.operator_reconciled`）に残る。
+- **二重の契約**：同じ組織に有料の契約が2つ見つかったら、新しい方を即時に解約して返金し、所有者と運営者にメールで知らせる（監査履歴 `billing.duplicate_canceled`）。申込は組織ごとに1つの決済画面を使い回すため、通常は起きない。
+- **通知の失敗**：`billing_events` の `status = 'failed'` は顧客管理の一覧に「通知の失敗」として出る。照合で回復するので、原因（設定・Stripe の障害）を直してから照合する。
+- **AI の上限**：組織ごとの月の上限はプランの値（組織の個別設定 `organizations.ai_monthly_budget_yen` があればそれ）。全組織の上限 `AI_PLATFORM_MONTHLY_BUDGET_YEN` を超えると新しい依頼を 503（`ai_platform_budget`）で止め、運営者に月1回知らせる。
+
+### 問い合わせ
+
+- 組織のメンバーは「問い合わせ」から送る。作成者と、組織の所有者・管理者だけが読める。同じ送信（画面の識別子が同じ）は1件にまとめる。
+- 運営者への知らせのメールには件名と組織だけを載せ、本文は運営の画面で読む（メールに顧客の内容を残さない）。運営者の返信は作成者（離れていれば所有者）にメールで届き、顧客の画面では「運営チーム」と表示する。
+- 顧客が解決済みの問い合わせに返信すると、再び「対応待ち」になる。
+
+### 退会と削除
+
+- 退会（`/app/account`）はパスワードで本人を確かめる。1人だけの組織は組織ごと削除し（サイト・公開版のファイル・素材を含む）、ほかのメンバーがいる組織からは所属を外れる。
+- 次のときは退会を断り、先に必要な対応を画面に示す：ほかのメンバーがいる組織の唯一の所有者、有料の契約が続いている、個別の契約中、その組織が開発した拡張をほかの組織が導入している。
+- 契約の終了後は、`BILLING_RETENTION_DAYS` 日の後にサイト・素材（ストレージのファイルを含む）を削除する。組織・契約・請求書・監査履歴は残す（再契約・問い合わせ・会計のため）。削除の7日前と削除の後に所有者へメールで知らせる。
+- バックアップ（5章）には削除前のデータが残る。削除済みのデータをバックアップから戻すのは、顧客の依頼と製品責任者の承認があるときだけにする（保持の方針は M09・M10 で確定）。
+
+### 調査
+
+```sql
+-- 読み取り専用の接続で（RLS を迂回するため set_config を付ける）
+begin read only;
+select set_config('app.bypass_rls', 'on', true);
+select org_id, source, plan, subscription_status, cancel_at_period_end, past_due_since, ended_at, purge_after, synced_at
+  from billing_accounts where org_id = '<組織ID>';
+select id, type, status, deliveries, error, event_created_at, processed_at
+  from billing_events where org_id = '<組織ID>' order by created_at desc limit 20;
+rollback;
+```
+

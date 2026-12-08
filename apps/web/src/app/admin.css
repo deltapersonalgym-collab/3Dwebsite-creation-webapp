@@ -3,6 +3,10 @@
   display: grid;
   grid-template-rows: auto 1fr;
 }
+/* 契約の知らせ（支払いの遅れ・契約の終了）を上部に出すとき */
+.adm--banner {
+  grid-template-rows: auto auto 1fr;
+}
 .adm-top {
   display: flex;
   align-items: center;
@@ -635,5 +639,86 @@
     content: attr(data-label) '：';
     color: var(--color-muted);
     font-size: 13px;
+  }
+}
+
+/* 契約・請求（M08） */
+.billing__plans {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+.billing__plan {
+  align-content: start;
+}
+.billing__plan--current {
+  border: 2px solid var(--color-accent);
+}
+.billing__price {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.billing__limits {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 14px;
+}
+.billing__usage th {
+  width: 40%;
+  color: var(--color-text);
+}
+.billing__meter {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: 8px;
+  margin-top: 4px;
+}
+.billing__over {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+.billing-banner {
+  margin: 0;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+}
+.support__thread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.support__msg {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 4px 0 0;
+}
+.support__msg--operator {
+  border-left: 4px solid var(--color-accent);
+}
+@media (max-width: 640px) {
+  .billing__usage th,
+  .billing__usage td {
+    display: block;
+    width: auto;
+    border: 0;
+    padding: 2px 0;
+  }
+  .billing__usage tr {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--color-border);
   }
 }

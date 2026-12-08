@@ -1,4 +1,4 @@
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ExtensionApiError, ExtensionClient } from '@mirai/extension-sdk';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@playwright/test';
 import { buildManifest } from '../../../examples/sample-extension/src/manifest';
 import {
+  adminCli,
   apiSignUp,
   expectNoHorizontalOverflow,
   shotScale,
@@ -48,21 +49,8 @@ let fx: Fixture;
 const rand = () => Math.random().toString(36).slice(2, 8);
 
 /** 運営者にする（本番と同じ管理コマンドを使う。OPERATIONS.md の手順） */
-function grantOperator(email: string, baseURL: string) {
-  const out = execFileSync('node', ['dist/admin.mjs', 'operator', 'grant', email], {
-    env: {
-      ...process.env,
-      APP_ENV: 'test',
-      APP_BASE_URL: baseURL,
-      SESSION_SECRET: 'test-only-secret-0123456789abcdef0123456789',
-      DATABASE_URL:
-        process.env.E2E_DATABASE_URL ?? 'postgres://mirai:mirai@localhost:5432/mirai_e2e',
-      STORAGE_LOCAL_DIR: '/tmp/mirai-e2e-storage',
-      SITES_BASE_DOMAIN: 'sites.localhost',
-    },
-    encoding: 'utf8',
-  });
-  expect(out).toContain('運営者');
+function grantOperator(email: string) {
+  expect(adminCli(['operator', 'grant', email])).toContain('運営者');
 }
 
 test.beforeAll(async ({ playwright }, testInfo) => {
@@ -96,7 +84,7 @@ test.beforeAll(async ({ playwright }, testInfo) => {
     operator: await account(`運営（${p}）`, operatorEmail),
     xff,
   };
-  grantOperator(operatorEmail, baseURL);
+  grantOperator(operatorEmail);
 });
 
 async function as(browser: Browser, who: Account): Promise<{ ctx: BrowserContext; page: Page }> {

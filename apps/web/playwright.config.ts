@@ -1,9 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
+import {
+  E2E_BASE_URL,
+  E2E_ENV,
+  E2E_PORT,
+  E2E_STRIPE_WEBHOOK_SECRET,
+  FAKE_STRIPE_PORT,
+  FAKE_STRIPE_URL,
+} from './e2e/env';
 
-const PORT = Number(process.env.E2E_PORT ?? 3100);
-const baseURL = `http://127.0.0.1:${PORT}`;
-const databaseUrl =
-  process.env.E2E_DATABASE_URL ?? 'postgres://mirai:mirai@localhost:5432/mirai_e2e';
+const PORT = E2E_PORT;
+const baseURL = E2E_BASE_URL;
 /** 独自ドメインの所有確認に使う手元の DNS（e2e/fake-dns-server.ts） */
 const FAKE_DNS_PORT = 5391;
 const FAKE_DNS_CONTROL_PORT = 5392;
@@ -12,13 +18,7 @@ const FAKE_CRM_PORT = 4010;
 /** 公開ジョブの試験用の待ち時間（作成中の表示・中止を確かめるため。本番では 0） */
 const PUBLISH_STEP_DELAY_MS = '700';
 const shared = {
-  APP_ENV: 'test',
-  APP_BASE_URL: baseURL,
-  SESSION_SECRET: 'test-only-secret-0123456789abcdef0123456789',
-  DATABASE_URL: databaseUrl,
-  STORAGE_LOCAL_DIR: '/tmp/mirai-e2e-storage',
-  LOG_LEVEL: 'warn',
-  SITES_BASE_DOMAIN: 'sites.localhost',
+  ...E2E_ENV,
   DNS_SERVERS: `127.0.0.1:${FAKE_DNS_PORT}`,
 };
 
@@ -53,6 +53,17 @@ export default defineConfig({
     },
   ],
   webServer: [
+    {
+      // 試験用の決済サービス（M08）。決済画面・管理画面・API・署名付きの通知（Webhook）を手元で再現する
+      command: `pnpm exec tsx test/fake-stripe.ts ${FAKE_STRIPE_PORT}`,
+      url: `${FAKE_STRIPE_URL}/_control/state`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: {
+        FAKE_STRIPE_WEBHOOK_URL: `${baseURL}/api/v1/billing/stripe/webhook`,
+        FAKE_STRIPE_WEBHOOK_SECRET: E2E_STRIPE_WEBHOOK_SECRET,
+      },
+    },
     {
       // フォームの CRM 連携（Webhook）の受け手。記録は GET /_requests、応答の変更は POST /_respond
       command: `pnpm exec tsx test/fake-crm.ts ${FAKE_CRM_PORT}`,
