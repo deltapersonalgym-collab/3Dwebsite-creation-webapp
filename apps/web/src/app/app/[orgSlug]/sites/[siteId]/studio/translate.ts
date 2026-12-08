@@ -1,5 +1,6 @@
 import {
   applyOps,
+  checkTranslationWrite,
   defaultLang,
   localizeDocument,
   readKey,
@@ -56,6 +57,9 @@ export function routeEdit(
         )
           return { kind: 'invalid', message: l.path };
         const key = `scene:${o.pageId}.${l.path}`;
+        // 言語ごとに変えてよいのは照明・カメラ・動き・背景の色だけ（型・素材・配置は全言語共通）
+        if (checkTranslationWrite(doc, lang, key, l.value))
+          return { kind: 'invalid', message: l.path };
         entries[key] = { v: l.value, s: 'approved', h: sourceHash(readKey(doc, key)) };
       }
     }

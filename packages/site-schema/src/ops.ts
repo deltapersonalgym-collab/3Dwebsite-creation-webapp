@@ -13,6 +13,7 @@ import {
   TranslationEntry,
   type SiteDocument as SiteDocumentT,
 } from './document';
+import { checkTranslationWrite, localizeDocument, translationKeyIndex } from './i18n';
 import { applyPartial, clone, isPlainObject } from './paths';
 
 const Partial = z
@@ -308,6 +309,18 @@ function applyOne(doc: SiteDocumentT, op: EditOp): ApplyOneResult {
       };
     }
     case 'set_translations': {
+      // 訳として書けるのは、原文に実在する訳せる項目（または言語ごとの 3D の設定）だけ。構造の変更・存在しない要素・
+      // 型の違う値・プロトタイプの名前は、ほかの操作ごと断る（applyOps は途中まで適用した文書を返さない）
+      const index = translationKeyIndex(doc);
+      for (const [key, entry] of Object.entries(op.entries)) {
+        const problem = checkTranslationWrite(doc, op.lang, key, entry ? entry.v : null, index);
+        if (problem)
+          throw new EditError(
+            `訳として保存できない項目です（${TRANSLATION_PROBLEM[problem]}）: ${key.slice(0, 120)}`,
+            problem === 'not_found' ? 'not_found' : 'invalid',
+            { key: key.slice(0, 200), lang: op.lang, problem },
+          );
+      }
       const all = (doc.translations ??= {});
       const map = (all[op.lang] ??= {});
       const before: Record<string, z.infer<typeof TranslationEntry> | null> = {};
@@ -387,8 +400,37 @@ export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
       validated.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     );
   }
+  // 訳を書き換えた言語は、訳を当てた文書も設計データの検証に合格すること（文字数の上限・項目の形）
+  const langs = new Set(
+    parsed.data.flatMap((o) =>
+      o.op === 'set_translations' && Object.values(o.entries).some((e) => e) ? [o.lang] : [],
+    ),
+  );
+  for (const lang of langs) {
+    const localized = SiteDocument.safeParse(localizeDocument(validated.data, lang));
+    if (!localized.success)
+      throw new EditError(
+        '訳を当てた設計データが検証に合格しませんでした',
+        'invalid',
+        localized.error.issues.map((i) => ({
+          lang,
+          path: i.path.join('.'),
+          message: i.message,
+        })),
+      );
+  }
   return { document: validated.data, inverse, targets: [...targets] };
 }
+
+const TRANSLATION_PROBLEM = {
+  unsafe: '使えない名前を含みます',
+  format: 'キーの書式が正しくありません',
+  default_lang: '既定の言語には訳を持てません',
+  unknown_lang: 'サイトに追加していない言語です',
+  not_found: '原文に該当する要素がありません',
+  not_translatable: '訳せる項目ではありません（構造・リンク先・素材などは全言語共通です）',
+  type: '値の型が項目に合いません',
+} as const;
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 

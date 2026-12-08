@@ -117,6 +117,100 @@ function sectionFields(s: Section): { path: string; kind: TranslatableKind }[] {
   return out;
 }
 
+/**
+ * 「この言語のみ」で言語ごとに変えてよい 3D の設定（文字以外）。
+ * 構造・素材・リンク先・端末別の配置（preset・model・display・steps・hotspots の位置や行き先・id）は含めない。
+ */
+export const SCENE_OVERRIDE_PATHS = [
+  'motion.autoRotate',
+  'motion.rotateSpeed',
+  'motion.scrollLinked',
+  'camera.fov',
+  'camera.distance',
+  'camera.height',
+  'lighting.preset',
+  'lighting.intensity',
+  'background.color',
+] as const;
+
+/** 訳のキーの種類：文字（text・multiline・list）か、言語ごとの 3D の設定（scene） */
+export type TranslationKeyKind = TranslatableKind | 'scene';
+
+/** プロトタイプを書き換えうる名前（キーのどこにあっても受け付けない） */
+const UNSAFE_SEGMENT = /(^|[.:[\]])(__proto__|constructor|prototype)(?=$|[.[\]])/;
+/** 訳のキーの書式：meta.name、または <要素>:<要素ID>.<項目>（項目は英字の名前と [要素ID] の並び） */
+const STRICT_KEY =
+  /^(?:meta\.name|(?:page|section|scene|nav):[a-z]{2,4}_[a-z0-9]{6,24}\.[A-Za-z][A-Za-z0-9]*(?:\[[a-z]{2,4}_[a-z0-9]{6,24}\])?(?:\.[A-Za-z][A-Za-z0-9]*(?:\[[a-z]{2,4}_[a-z0-9]{6,24}\])?)*)$/;
+
+/**
+ * 文書の中で訳（または言語ごとの 3D の設定）を持てるキーと、その種類の一覧。
+ * 原文の値が空の項目も含める（訳の書き込みの検査に使う）。ここにないキーの訳は保存せず、公開・プレビューにも使わない。
+ */
+export function translationKeyIndex(doc: SiteDocument): Map<string, TranslationKeyKind> {
+  const out = new Map<string, TranslationKeyKind>();
+  out.set('meta.name', 'text');
+  for (const n of doc.navigation.items) out.set(`nav:${n.id}.label`, 'text');
+  for (const page of doc.pages) {
+    out.set(`page:${page.id}.title`, 'text');
+    if (page.description !== undefined) out.set(`page:${page.id}.description`, 'multiline');
+    if (page.seo?.title !== undefined) out.set(`page:${page.id}.seo.title`, 'text');
+    if (page.seo?.description !== undefined)
+      out.set(`page:${page.id}.seo.description`, 'multiline');
+    if (page.scene) {
+      out.set(`scene:${page.id}.alt`, 'text');
+      for (const st of page.scene.steps ?? [])
+        out.set(`scene:${page.id}.steps[${st.id}].caption`, 'text');
+      for (const h of page.scene.hotspots ?? [])
+        out.set(`scene:${page.id}.hotspots[${h.id}].label`, 'text');
+      for (const p of SCENE_OVERRIDE_PATHS) out.set(`scene:${page.id}.${p}`, 'scene');
+    }
+    for (const s of page.sections)
+      for (const f of sectionFields(s))
+        if (readAt(s, f.path) !== undefined) out.set(`section:${s.id}.${f.path}`, f.kind);
+  }
+  return out;
+}
+
+/** 訳の値がキーの種類に合うか（文字は文字列、選択肢は文字列の配列、3D の設定は原文と同じ型） */
+function valueFits(kind: TranslationKeyKind, value: unknown, source: unknown): boolean {
+  if (kind === 'text' || kind === 'multiline') return typeof value === 'string';
+  if (kind === 'list') return Array.isArray(value) && value.every((x) => typeof x === 'string');
+  return (
+    (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') &&
+    typeof value === typeof source
+  );
+}
+
+export type TranslationKeyProblem =
+  | 'unsafe'
+  | 'format'
+  | 'default_lang'
+  | 'unknown_lang'
+  | 'not_found'
+  | 'not_translatable'
+  | 'type';
+
+/**
+ * 訳の書き込み（set_translations の1項目）を検査する。手の編集・API・AI の出力・提案の適用のどれから来ても同じ判定。
+ * entry が null（訳の削除）はキーの書式だけを確かめる（原文の要素がなくなった古い訳を消せるように）。
+ */
+export function checkTranslationWrite(
+  doc: SiteDocument,
+  lang: SiteLang,
+  key: string,
+  value: unknown | null,
+  index: Map<string, TranslationKeyKind> = translationKeyIndex(doc),
+): TranslationKeyProblem | null {
+  if (key.length > 200 || UNSAFE_SEGMENT.test(key)) return 'unsafe';
+  if (!STRICT_KEY.test(key)) return 'format';
+  if (value === null) return null;
+  if (lang === defaultLang(doc)) return 'default_lang';
+  if (!(doc.meta.languages ?? []).some((l) => l.lang === lang)) return 'unknown_lang';
+  const kind = index.get(key);
+  if (!kind) return readKey(doc, key) !== undefined ? 'not_translatable' : 'not_found';
+  return valueFits(kind, value, readKey(doc, key)) ? null : 'type';
+}
+
 function tokens(path: string): string[] {
   return [...path.matchAll(/([A-Za-z0-9_]+)|\[([^\]]+)\]/g)].map((m) => m[1] ?? `[${m[2]}]`);
 }
@@ -133,21 +227,33 @@ export function readAt(root: unknown, path: string): unknown {
   return cur;
 }
 
-/** 既存の項目だけを書き換える（原文にない項目は作らない：訳だけが残った古いキーは無視する） */
+const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * 既存の項目だけを書き換える（原文にない項目は作らない：訳だけが残った古いキーは無視する）。
+ * 自分自身の項目だけをたどり、プロトタイプの名前（__proto__ など）は書き換えない。
+ */
 function writeAt(root: unknown, path: string, value: unknown): boolean {
+  if (UNSAFE_SEGMENT.test(path)) return false;
   const tk = tokens(path);
   let cur: unknown = root;
   for (let i = 0; i < tk.length - 1; i++) {
     const k = tk[i]!;
     if (cur === null || typeof cur !== 'object') return false;
-    cur = k.startsWith('[')
-      ? (cur as { id?: string }[]).find?.((x) => x?.id === k.slice(1, -1))
-      : (cur as Record<string, unknown>)[k];
+    if (k.startsWith('[')) {
+      cur = Array.isArray(cur)
+        ? cur.find((x) => (x as { id?: string })?.id === k.slice(1, -1))
+        : undefined;
+    } else {
+      if (Array.isArray(cur) || !hasOwn(cur, k)) return false;
+      cur = (cur as Record<string, unknown>)[k];
+    }
   }
   const last = tk[tk.length - 1]!;
-  if (cur === null || typeof cur !== 'object' || last.startsWith('[')) return false;
+  if (cur === null || typeof cur !== 'object' || Array.isArray(cur) || last.startsWith('['))
+    return false;
   const obj = cur as Record<string, unknown>;
-  if (!(last in obj)) return false;
+  if (!hasOwn(obj, last)) return false;
   obj[last] = clone(value);
   return true;
 }
@@ -216,13 +322,21 @@ export function sourceHash(value: unknown): string {
   return (h >>> 0).toString(36);
 }
 
-/** 言語ごとに訳を当てた文書（既定の言語なら元の文書）。訳のない項目は原文のまま */
+/**
+ * 言語ごとに訳を当てた文書（既定の言語なら元の文書）。訳のない項目は原文のまま。
+ * 訳を持てるキー（translationKeyIndex）で、値の型が合うものだけを当てる。古いデータや不正な書き込みに残った
+ * 構造の項目（リンク先・URL・素材・3D の種類など）を指すキーは、プレビュー・公開のどちらにも使わない。
+ */
 export function localizeDocument(doc: SiteDocument, lang: SiteLang): SiteDocument {
   if (lang === defaultLang(doc)) return doc;
   const entries = doc.translations?.[lang];
   if (!entries) return doc;
+  const index = translationKeyIndex(doc);
   const out = clone(doc);
   for (const [key, e] of Object.entries(entries)) {
+    const kind = index.get(key);
+    if (!kind || UNSAFE_SEGMENT.test(key)) continue;
+    if (!valueFits(kind, e.v, readKey(doc, key))) continue;
     const loc = locate(out, key);
     if (loc?.target) writeAt(loc.target, loc.path, e.v);
   }
@@ -253,6 +367,24 @@ export function translationStates(doc: SiteDocument, lang: SiteLang): Translatio
           : 'approved';
     return { key: f.key, source: f.value, kind: f.kind, pageId: f.pageId, entry, state };
   });
+}
+
+/**
+ * 訳の書き込み（set_translations）のうち、いまの原文に対して作られていないもの（原文の目印 h が一致しない）のキー。
+ * AI の訳の提案を適用する前に使う：依頼の後に原文が変わっていれば、古い原文の訳を「新しい訳」として入れない。
+ */
+export function staleTranslationWrites(doc: SiteDocument, ops: readonly unknown[]): string[] {
+  const out: string[] = [];
+  for (const raw of ops) {
+    const o = raw as { op?: unknown; lang?: unknown; entries?: unknown };
+    if (o?.op !== 'set_translations' || !o.entries || typeof o.entries !== 'object') continue;
+    for (const [key, entry] of Object.entries(
+      o.entries as Record<string, TranslationEntry | null>,
+    )) {
+      if (entry && entry.h !== sourceHash(readKey(doc, key))) out.push(`${String(o.lang)}#${key}`);
+    }
+  }
+  return out;
 }
 
 export function translationSummary(doc: SiteDocument, lang: SiteLang) {
