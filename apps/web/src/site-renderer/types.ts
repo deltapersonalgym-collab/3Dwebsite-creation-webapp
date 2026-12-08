@@ -20,4 +20,12 @@ export interface RenderContext {
    * その部分だけを動かす（ページ全体は JavaScript なしで読める）。
    */
   islands?: boolean;
+  /**
+   * 一覧の縮小表示（管理画面のサイト一覧）。3Dは読み込まず代替画像か仮の形だけを描く。
+   */
+  thumbnail?: boolean;
+  /**
+   * 制作スタジオのキャンバス。編集できる要素に目印（data-vx-*）を付ける。公開版・公開前プレビューでは付けない。
+   */
+  editing?: boolean;
 }

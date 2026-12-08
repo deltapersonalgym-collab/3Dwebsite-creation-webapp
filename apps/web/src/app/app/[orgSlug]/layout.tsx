@@ -1,6 +1,6 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { AdminNav } from '@/components/AdminNav';
+import { AdminShell } from '@/components/AdminNav';
+import { getT } from '@/i18n/server';
 import { getDb } from '@/server/db/client';
 import { loadEntitlements, type Entitlements } from '@/server/billing/entitlements';
 import { getConfig } from '@/server/config';
@@ -8,7 +8,6 @@ import { pageOrg } from '@/server/page-auth';
 import { can } from '@/server/authz';
 import { inOrg, listMyOrgs } from '@/server/services/context';
 import { countPendingReviews } from '@/server/services/reviews';
-import { PRODUCT_NAME } from '@/lib/brand';
 import '../../admin.css';
 import '../../../site-renderer/site.css';
 
@@ -26,42 +25,41 @@ export default async function OrgLayout({
     entitlements: await loadEntitlements(tx, ctx.orgId),
     pendingReviews: await countPendingReviews(tx, ctx.orgId),
   }));
+  const { t, dt } = await getT(user);
   const banner =
-    deletionBanner(entitlements, orgSlug) ??
-    (getConfig().BILLING_DRIVER === 'none' ? null : contractBanner(entitlements, orgSlug));
+    deletionBanner(entitlements, orgSlug, t, dt) ??
+    (getConfig().BILLING_DRIVER === 'none' ? null : contractBanner(entitlements, orgSlug, t, dt));
   return (
-    <div className={banner ? 'adm adm--banner' : 'adm'}>
-      <header className="adm-top">
-        <Link className="adm-top__brand" href="/app">
-          {PRODUCT_NAME}
-        </Link>
-        <AdminNav
-          orgSlug={orgSlug}
-          orgs={orgs.map((o) => ({ slug: o.org.slug, name: o.org.name }))}
-          userName={user.displayName}
-          canViewAudit={can(ctx.role, 'audit.view')}
-          pendingReviews={pendingReviews}
-        />
-      </header>
-      {banner && (
-        <div
-          role="alert"
-          className={`adm-alert adm-alert--${banner.kind} billing-banner`}
-          data-testid="contract-banner"
-        >
-          <span>{banner.text}</span>
-          <a className="adm-btn adm-btn--small" href={banner.href}>
-            {banner.linkLabel}
-          </a>
-        </div>
-      )}
+    <AdminShell
+      orgSlug={orgSlug}
+      orgs={orgs.map((o) => ({ slug: o.org.slug, name: o.org.name }))}
+      userName={user.displayName}
+      canViewAudit={can(ctx.role, 'audit.view')}
+      pendingReviews={pendingReviews}
+      banner={
+        banner && (
+          <div
+            role="alert"
+            className={`adm-alert adm-alert--${banner.kind} billing-banner`}
+            data-testid="contract-banner"
+          >
+            <span>{banner.text}</span>
+            <a className="adm-btn adm-btn--small" href={banner.href}>
+              {banner.linkLabel}
+            </a>
+          </div>
+        )
+      }
+    >
       {children}
-    </div>
+    </AdminShell>
   );
 }
 
-const day = (d: Date | null) =>
-  d ? d.toLocaleDateString('ja-JP', { dateStyle: 'long', timeZone: 'Asia/Tokyo' }) : '';
+type T = Awaited<ReturnType<typeof getT>>['t'];
+type Dt = Awaited<ReturnType<typeof getT>>['dt'];
+
+const day = (d: Date | null, dt: Dt) => (d ? dt(d, { style: 'long', dateOnly: true }) : '');
 
 interface Banner {
   text: string;
@@ -71,43 +69,28 @@ interface Banner {
 }
 
 /** 組織の削除の予定を、組織のすべての画面の上部に知らせる（M09） */
-function deletionBanner(e: Entitlements, orgSlug: string): Banner | null {
+function deletionBanner(e: Entitlements, orgSlug: string, t: T, dt: Dt): Banner | null {
   if (!e.deletionScheduledFor) return null;
-  const at = e.deletionScheduledFor.toLocaleString('ja-JP', {
-    dateStyle: 'long',
-    timeStyle: 'short',
-    timeZone: 'Asia/Tokyo',
-  });
+  const at = dt(e.deletionScheduledFor, { style: 'long' });
   return {
     kind: 'error',
-    text: `この組織は${at}に削除されます。それまで管理画面は閲覧のみで、公開サイトは停止中です。所有者は組織の設定から取り消せます。`,
+    text: t('nav.deletionBanner', { at }),
     href: `/app/${orgSlug}/settings`,
-    linkLabel: '組織の設定を開く',
+    linkLabel: t('nav.deletionLink'),
   };
 }
 
 /** 支払いの遅れ・制限・契約の終了を、組織のすべての画面の上部に知らせる（M08） */
-function contractBanner(e: Entitlements, orgSlug: string): Banner | null {
-  const billing = { href: `/app/${orgSlug}/billing`, linkLabel: '契約・請求を開く' };
+function contractBanner(e: Entitlements, orgSlug: string, t: T, dt: Dt): Banner | null {
+  const billing = { href: `/app/${orgSlug}/billing`, linkLabel: t('nav.billingLink') };
   if (e.state === 'past_due')
-    return {
-      ...billing,
-      kind: 'warn',
-      text: `お支払いを確認できませんでした。${day(e.graceUntil)}までに支払い方法を更新してください。期限を過ぎると公開・AI・追加を止めます。`,
-    };
-  if (e.state === 'restricted')
-    return {
-      ...billing,
-      kind: 'error',
-      text: 'お支払いが確認できないため、公開・AI・追加を止めています（公開中のサイトの表示と編集は続けられます）。',
-    };
+    return { ...billing, kind: 'warn', text: t('nav.pastDue', { date: day(e.graceUntil, dt) }) };
+  if (e.state === 'restricted') return { ...billing, kind: 'error', text: t('nav.restricted') };
   if (e.state === 'ended')
     return {
       ...billing,
       kind: 'error',
-      text: e.purged
-        ? '契約が終了し、保持期間を過ぎたためサイト・素材を削除しました。'
-        : `契約が終了しました。公開サイトは停止中で、管理画面は閲覧のみです。${day(e.purgeAfter)}にサイト・素材を削除します。`,
+      text: e.purged ? t('nav.endedPurged') : t('nav.ended', { date: day(e.purgeAfter, dt) }),
     };
   return null;
 }

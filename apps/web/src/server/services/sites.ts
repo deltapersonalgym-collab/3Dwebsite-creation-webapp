@@ -15,7 +15,7 @@ import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { enforceLimit } from '../billing/usage';
 import type { Permission } from '../authz';
-import { siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
+import { sitePublications, siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
 import { recordAudit } from './audit';
@@ -125,6 +125,53 @@ export async function listSites(ctx: OrgContext) {
       .where(and(eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
       .orderBy(desc(sites.updatedAt)),
   );
+}
+
+export type SiteCardStatus = 'draft' | 'published' | 'changed';
+export interface SiteCard {
+  site: Site;
+  /** 縮小表示に使う下書き（トップページだけ） */
+  document: SiteDocument | null;
+  status: SiteCardStatus;
+}
+
+/**
+ * サイト一覧のカード（下書きのトップページ・公開の状態）。状態：draft＝未公開、
+ * published＝公開中で下書きと同じ版、changed＝公開中だが下書きに未公開の変更がある。
+ */
+export async function listSiteCards(ctx: OrgContext): Promise<SiteCard[]> {
+  requirePermission(ctx, 'site.view');
+  return inOrg(ctx, async (tx) => {
+    const rows = await tx
+      .select({
+        site: sites,
+        rev: siteRevisions,
+        publishedRevisionId: sitePublications.revisionId,
+      })
+      .from(sites)
+      .leftJoin(siteRevisions, eq(siteRevisions.id, sites.draftRevisionId))
+      .leftJoin(sitePublications, eq(sitePublications.id, sites.publishedPublicationId))
+      .where(and(eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
+      .orderBy(desc(sites.updatedAt));
+    return rows.map(({ site, rev, publishedRevisionId }) => {
+      let document: SiteDocument | null = null;
+      if (rev) {
+        try {
+          const full = readDocument(rev).document;
+          const home = full.pages.find((p) => p.slug === '') ?? full.pages[0]!;
+          document = { ...full, pages: [home] };
+        } catch {
+          document = null;
+        }
+      }
+      const status: SiteCardStatus = !site.publishedPublicationId
+        ? 'draft'
+        : publishedRevisionId === site.draftRevisionId
+          ? 'published'
+          : 'changed';
+      return { site, document, status };
+    });
+  });
 }
 
 async function loadSite(tx: Tx, ctx: OrgContext, siteId: string, lock = false): Promise<Site> {

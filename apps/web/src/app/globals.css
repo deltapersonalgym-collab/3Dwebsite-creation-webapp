@@ -1,18 +1,60 @@
+/*
+ * voxigon の管理画面の基盤。色・書体・余白はここの変数だけで決める（顧客の公開サイトには読み込まない）。
+ * 黒い記号（ブランド）を主に、選択・フォーカスは紫外の青（--vx-accent）で示す。
+ */
 :root {
+  --vx-ink: #0e0e10;
+  --vx-ink-2: #2a2a2e;
+  --vx-paper: #f4f3ef;
+  --vx-surface: #ffffff;
+  --vx-surface-2: #faf9f6;
+  --vx-line: #e3e1db;
+  --vx-line-strong: #c9c6be;
+  --vx-text: #17171a;
+  --vx-muted: #5d5b56;
+  --vx-accent: #4b3cf0;
+  --vx-accent-strong: #3a2bd6;
+  --vx-accent-soft: #eceafe;
+  --vx-accent-line: #c9c3fb;
+  --vx-ok: #0f7b4a;
+  --vx-ok-soft: #e7f5ee;
+  --vx-warn: #995700;
+  --vx-warn-soft: #fff4e0;
+  --vx-danger: #c0262d;
+  --vx-danger-soft: #fdecec;
+  --vx-radius-s: 6px;
+  --vx-radius: 10px;
+  --vx-radius-l: 14px;
+  --vx-shadow-1: 0 1px 2px rgb(14 14 16 / 0.06), 0 1px 1px rgb(14 14 16 / 0.04);
+  --vx-shadow-2: 0 8px 24px rgb(14 14 16 / 0.1), 0 2px 6px rgb(14 14 16 / 0.06);
+  --vx-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --vx-font-ja:
+    'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo';
+  --vx-font-ko: 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic';
   --font-sans:
-    'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo',
-    system-ui, sans-serif;
-  --color-bg: #f7f7f5;
-  --color-surface: #ffffff;
-  --color-text: #1c1f23;
-  --color-muted: #5b6470;
-  --color-border: #dfe2e6;
-  --color-accent: #1f5eff;
+    system-ui, -apple-system, 'Segoe UI', var(--vx-font-ja), var(--vx-font-ko), sans-serif;
+
+  /* 既存の画面が使う名前（同じ値を指す） */
+  --color-bg: var(--vx-paper);
+  --color-surface: var(--vx-surface);
+  --color-text: var(--vx-text);
+  --color-muted: var(--vx-muted);
+  --color-border: var(--vx-line);
+  --color-accent: var(--vx-accent);
   --color-accent-contrast: #ffffff;
-  --color-danger: #b42318;
-  --color-success: #067647;
-  --color-warning: #b54708;
-  --radius: 10px;
+  --color-danger: var(--vx-danger);
+  --color-success: var(--vx-ok);
+  --color-warning: var(--vx-warn);
+  --radius: var(--vx-radius);
+}
+/* 言語ごとの書体の優先（日本語の画面で韓国語の字形にならないように、言語の書体を先に置く） */
+:root:lang(ja) {
+  --font-sans:
+    var(--vx-font-ja), system-ui, -apple-system, 'Segoe UI', var(--vx-font-ko), sans-serif;
+}
+:root:lang(ko) {
+  --font-sans:
+    var(--vx-font-ko), system-ui, -apple-system, 'Segoe UI', var(--vx-font-ja), sans-serif;
 }
 
 * {
@@ -29,18 +71,37 @@ body {
   font-family: var(--font-sans);
   background: var(--color-bg);
   color: var(--color-text);
-  line-height: 1.7;
+  line-height: 1.65;
+  font-size: 15px;
   -webkit-font-smoothing: antialiased;
+}
+:lang(ja) body,
+body:lang(ja) {
   font-feature-settings: 'palt';
+  line-break: strict;
+}
+:lang(ko) body,
+body:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 a {
-  color: var(--color-accent);
+  color: var(--vx-accent);
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-accent);
+  outline: 2px solid var(--vx-accent);
   outline-offset: 2px;
+}
+
+.vx-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { getDb } from '@/server/db/client';
 import { unauthorized } from '@/server/errors';
-import { api, clientIp, rateLimit, readJson, setSessionCookie } from '@/server/http';
+import { isUiLocale } from '@/i18n/locales';
+import {
+  api,
+  clientIp,
+  rateLimit,
+  readJson,
+  setSessionCookie,
+  setUiLocaleCookie,
+} from '@/server/http';
 import { authenticate, createSession } from '@/server/services/accounts';
 import { listMyOrgs } from '@/server/services/context';
 
@@ -15,6 +23,8 @@ export const POST = api(async (req) => {
   if (!user) throw unauthorized('メールアドレスまたはパスワードが正しくありません');
   const { token, expiresAt } = await createSession(getDb(), user.id, req.headers.get('user-agent'));
   await setSessionCookie(token, expiresAt);
+  // 利用者が選んだ表示言語をこの端末にも適用する
+  if (isUiLocale(user.uiLocale)) await setUiLocaleCookie(user.uiLocale);
   const orgs = await listMyOrgs(getDb(), user.id);
   return {
     user: { id: user.id, email: user.email, displayName: user.displayName },

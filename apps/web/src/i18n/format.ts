@@ -1,0 +1,72 @@
+import { INTL_LOCALE, type UiLocale } from './locales';
+
+export type Params = Record<string, string | number | null | undefined>;
+
+/**
+ * 文言の差し込み。{name} を値に置き換える。数の言い分け（英語の単数・複数）は
+ * {count, plural, one {# file} other {# files}} と書く（# は数を言語の書式で出す）。
+ */
+export function interpolate(
+  template: string,
+  params: Params | undefined,
+  locale: UiLocale,
+): string {
+  if (!params) return template;
+  const nf = new Intl.NumberFormat(INTL_LOCALE[locale]);
+  const withPlural = template.replace(
+    /\{(\w+), plural, ((?:[=\w]+ \{[^{}]*\}\s*)+)\}/g,
+    (_m, name: string, body: string) => {
+      const n = Number(params[name] ?? 0);
+      const forms = new Map<string, string>();
+      for (const m of body.matchAll(/([=\w]+) \{([^{}]*)\}/g)) forms.set(m[1]!, m[2]!);
+      const cat = new Intl.PluralRules(INTL_LOCALE[locale]).select(n);
+      const form = forms.get(`=${n}`) ?? forms.get(cat) ?? forms.get('other') ?? '';
+      return form.replace(/#/g, nf.format(n));
+    },
+  );
+  return withPlural.replace(/\{(\w+)\}/g, (m, name: string) => {
+    const v = params[name];
+    if (v === undefined || v === null) return m;
+    return typeof v === 'number' ? nf.format(v) : v;
+  });
+}
+
+/** 日時を利用者の言語・組織のタイムゾーンで表示する */
+export function formatDateTime(
+  value: Date | string | number,
+  locale: UiLocale,
+  opts: { timeZone?: string; style?: 'short' | 'medium' | 'long'; dateOnly?: boolean } = {},
+): string {
+  const d = value instanceof Date ? value : new Date(value);
+  return new Intl.DateTimeFormat(INTL_LOCALE[locale], {
+    dateStyle: opts.style ?? 'medium',
+    ...(opts.dateOnly ? {} : { timeStyle: 'short' }),
+    timeZone: opts.timeZone ?? 'Asia/Tokyo',
+  }).format(d);
+}
+
+/** 「3分前」などの相対時刻 */
+export function formatRelative(value: Date | string | number, locale: UiLocale, now = Date.now()) {
+  const d = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  const sec = Math.round((d - now) / 1000);
+  const rtf = new Intl.RelativeTimeFormat(INTL_LOCALE[locale], { numeric: 'auto' });
+  const abs = Math.abs(sec);
+  if (abs < 45) return rtf.format(0, 'second');
+  if (abs < 45 * 60) return rtf.format(Math.round(sec / 60), 'minute');
+  if (abs < 22 * 3600) return rtf.format(Math.round(sec / 3600), 'hour');
+  if (abs < 26 * 86400) return rtf.format(Math.round(sec / 86400), 'day');
+  return formatDateTime(d, locale, { dateOnly: true });
+}
+
+export function formatNumber(n: number, locale: UiLocale, opts?: Intl.NumberFormatOptions) {
+  return new Intl.NumberFormat(INTL_LOCALE[locale], opts).format(n);
+}
+
+/** 金額（円）。英語・韓国語の画面でも通貨は契約の通貨（円）のまま */
+export function formatYen(n: number, locale: UiLocale) {
+  return new Intl.NumberFormat(INTL_LOCALE[locale], {
+    style: 'currency',
+    currency: 'JPY',
+    maximumFractionDigits: n < 10 ? 2 : 0,
+  }).format(n);
+}

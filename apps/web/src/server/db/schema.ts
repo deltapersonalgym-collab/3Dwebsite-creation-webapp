@@ -84,6 +84,8 @@ export const users = pgTable('users', {
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   disabledAt: timestamp('disabled_at', { withTimezone: true }),
   platformRole: platformRole('platform_role'),
+  /** 管理画面の表示言語（ja / en / ko）。null は未選択（ブラウザの言語に従う）。既存の利用者は移行で ja */
+  uiLocale: text('ui_locale'),
   ...timestamps,
 });
 export type User = typeof users.$inferSelect;
@@ -497,6 +499,13 @@ export interface AiRunChange {
   label: string;
 }
 
+/** 部品単位の AI 編集の提案（ai_runs.proposal） */
+export interface AiProposal {
+  ops: unknown[];
+  targets: string[];
+  details: { target: string; label: string; before: string; after: string }[];
+}
+
 export const aiRuns = pgTable(
   'ai_runs',
   {
@@ -546,6 +555,23 @@ export const aiRuns = pgTable(
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
+    /**
+     * apply：検証済みの結果をそのまま版として保存する（従来）。
+     * propose：部品単位の依頼。結果を保存せず提案として持ち、利用者が変更前後を見て適用・破棄する。
+     */
+    mode: text('mode').$type<'apply' | 'propose'>().notNull().default('apply'),
+    /** 部品の中で変えてよい項目（例 props.heading・motion）。null は部品の中すべて */
+    allowedPaths: jsonb('allowed_paths').$type<string[]>(),
+    /** 提案（propose のとき）：編集操作・変わる対象・変更前後 */
+    proposal: jsonb('proposal').$type<AiProposal>(),
+    /** 提案への判断：applied（適用して版を保存）／discarded（破棄）／stale（後の手動の変更と重なり適用せず） */
+    decision: text('decision').$type<'applied' | 'discarded' | 'stale'>(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
+    /** 説明・確認の質問を書く言語（依頼した人の管理画面の言語）。ja / en / ko */
+    responseLocale: text('response_locale'),
+    /** 編集するサイトの言語（翻訳版を編集するときはその言語）。ja / en / ko */
+    contentLocale: text('content_locale'),
     ...timestamps,
   },
   (t) => [

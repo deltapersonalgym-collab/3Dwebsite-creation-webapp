@@ -3,34 +3,38 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
+import { useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 function Verify() {
+  const t = useT();
   const token = useSearchParams().get('token') ?? '';
-  const [state, setState] = useState<'pending' | 'ok' | string>('pending');
+  const [state, setState] = useState<'pending' | 'ok' | { error: string }>('pending');
   useEffect(() => {
     apiFetch('/api/v1/auth/verify-email', { body: { token } })
       .then(() => setState('ok'))
-      .catch((e) => setState(e instanceof ApiError ? e.message : '確認に失敗しました'));
+      .catch((e) => setState({ error: e instanceof ApiError ? e.message : '' }));
   }, [token]);
-  if (state === 'pending') return <p role="status">確認しています…</p>;
+  if (state === 'pending') return <p role="status">{t('auth.verify.pending')}</p>;
   if (state === 'ok')
     return (
       <p role="status" className="adm-alert adm-alert--ok">
-        メールアドレスを確認しました。<Link href="/app">管理画面へ</Link>
+        {t('auth.verify.ok')}
+        <Link href="/app">{t('auth.verify.toApp')}</Link>
       </p>
     );
   return (
     <p role="alert" className="adm-alert adm-alert--error">
-      {state}
+      {state.error || t('auth.verify.failed')}
     </p>
   );
 }
 
 export default function VerifyEmailPage() {
+  const t = useT();
   return (
     <div className="adm-card adm-stack">
-      <h1 className="adm-h1">メールアドレスの確認</h1>
+      <h1 className="adm-h1">{t('auth.verify.title')}</h1>
       <Suspense>
         <Verify />
       </Suspense>

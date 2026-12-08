@@ -92,6 +92,20 @@
       "when": 1796715536327,
       "tag": "0012_platform_state",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796722516082,
+      "tag": "0013_voxigon_ui_locale",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796722983261,
+      "tag": "0014_voxigon_part_ai",
+      "breakpoints": true
     }
   ]
 }

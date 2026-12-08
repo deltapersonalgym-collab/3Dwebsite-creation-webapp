@@ -15,6 +15,8 @@ import {
 import { withSystem, type Tx } from '../db/tenant';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { queueEmail } from '../mail';
+import { invitationMail } from '../mail/templates';
+import { UI_LOCALES } from '@/i18n/locales';
 import { recordAudit } from './audit';
 import { Email, createOrganization, OrgName } from './accounts';
 import { inOrg, requirePermission, type OrgContext } from './context';
@@ -127,7 +129,9 @@ export async function listMembers(ctx: OrgContext) {
 /** 招待を作成し、招待URLをメールで送る。所有者の招待は所有者のみ可能。 */
 export async function inviteMember(ctx: OrgContext, raw: unknown) {
   requirePermission(ctx, 'members.manage');
-  const input = z.object({ email: Email, role: Role }).parse(raw);
+  const input = z
+    .object({ email: Email, role: Role, locale: z.enum(UI_LOCALES).optional() })
+    .parse(raw);
   if (input.role === 'owner' && ctx.role !== 'owner')
     throw forbidden('所有者の招待は所有者だけが行えます');
   const token = randomToken();
@@ -148,8 +152,11 @@ export async function inviteMember(ctx: OrgContext, raw: unknown) {
     await queueEmail(tx, {
       to: input.email,
       kind: 'invitation',
-      subject: `「${org!.name}」への招待`,
-      text: `「${org!.name}」に招待されました。次のURLから参加してください（7日間有効）。\n${getConfig().APP_BASE_URL}/invite?token=${token}\n`,
+      ...invitationMail(
+        input.locale ?? 'ja',
+        org!.name,
+        `${getConfig().APP_BASE_URL}/invite?token=${token}`,
+      ),
     });
     await recordAudit(tx, {
       orgId: ctx.orgId,

@@ -1,14 +1,16 @@
 'use client';
 
-import { apiFetch } from '@/lib/api-client';
 import { AsyncForm, Field } from '@/components/Form';
+import { useT } from '@/i18n/client';
+import { apiFetch } from '@/lib/api-client';
 
 export default function SignupPage() {
+  const t = useT();
   return (
     <div className="adm-card adm-stack">
-      <h1 className="adm-h1">新規登録</h1>
+      <h1 className="adm-h1">{t('auth.signup.title')}</h1>
       <AsyncForm
-        submitLabel="登録してはじめる"
+        submitLabel={t('auth.signup.submit')}
         onSubmit={async (f) => {
           const r = await apiFetch<{ org: { slug: string } }>('/api/v1/auth/signup', {
             body: {
@@ -21,16 +23,16 @@ export default function SignupPage() {
           window.location.assign(`/app/${r.org.slug}`);
         }}
       >
-        <Field label="お名前">
+        <Field label={t('auth.signup.displayName')}>
           <input name="displayName" autoComplete="name" required maxLength={80} />
         </Field>
-        <Field label="会社・団体名">
+        <Field label={t('auth.signup.orgName')}>
           <input name="orgName" autoComplete="organization" required maxLength={100} />
         </Field>
-        <Field label="メールアドレス">
+        <Field label={t('auth.signup.email')}>
           <input name="email" type="email" autoComplete="email" required />
         </Field>
-        <Field label="パスワード（10文字以上）">
+        <Field label={t('auth.signup.password')}>
           <input
             name="password"
             type="password"
@@ -41,7 +43,7 @@ export default function SignupPage() {
         </Field>
       </AsyncForm>
       <p className="adm-muted">
-        登録済みの方は <a href="/login">ログイン</a>
+        {t('auth.signup.haveAccount')} <a href="/login">{t('auth.signup.login')}</a>
       </p>
     </div>
   );

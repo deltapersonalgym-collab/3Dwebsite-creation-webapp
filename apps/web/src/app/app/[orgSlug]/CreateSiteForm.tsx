@@ -1,26 +1,46 @@
 'use client';
 
-import { apiFetch } from '@/lib/api-client';
-import { AsyncForm, Field } from '@/components/Form';
+import { useState } from 'react';
+import { Icon } from '@/components/Icon';
+import { useT } from '@/i18n/client';
+import { apiFetch, ApiError } from '@/lib/api-client';
 
 export function CreateSiteForm({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
+  const t = useT();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   return (
-    <div className="adm-card">
-      <h2 className="adm-h2">新しいサイト</h2>
-      <AsyncForm
-        className="adm-row"
-        submitLabel="サイトを作成"
-        onSubmit={async (f) => {
+    <form
+      className="vx-create"
+      aria-label={t('sites.create.heading')}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setPending(true);
+        setError(null);
+        try {
           const r = await apiFetch<{ site: { id: string } }>(`/api/v1/orgs/${orgId}/sites`, {
-            body: { name: f.get('name') },
+            body: { name: new FormData(e.currentTarget).get('name') },
           });
           window.location.assign(`/app/${orgSlug}/sites/${r.site.id}`);
-        }}
-      >
-        <Field label="サイト名">
-          <input name="name" required maxLength={100} placeholder="例：ヒカリ照明 製品サイト" />
-        </Field>
-      </AsyncForm>
-    </div>
+        } catch (err) {
+          setError(err instanceof ApiError ? err.message : t('common.unexpectedError'));
+          setPending(false);
+        }
+      }}
+    >
+      <label className="adm-field">
+        <span>{t('sites.create.name')}</span>
+        <input name="name" required maxLength={100} placeholder={t('sites.create.placeholder')} />
+      </label>
+      <button className="adm-btn adm-btn--primary" disabled={pending}>
+        <Icon name="plus" size={16} />
+        {pending ? t('auth.submitting') : t('sites.create.submit')}
+      </button>
+      {error && (
+        <div role="alert" className="adm-alert adm-alert--error">
+          {error}
+        </div>
+      )}
+    </form>
   );
 }

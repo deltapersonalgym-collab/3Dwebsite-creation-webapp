@@ -7,6 +7,8 @@ import { authTokens, memberships, organizations, sessions, users, type User } fr
 import { withSystem, type Tx } from '../db/tenant';
 import { badRequest, conflict } from '../errors';
 import { queueEmail } from '../mail';
+import { emailVerifyMail, passwordResetMail } from '../mail/templates';
+import { isUiLocale, type UiLocale } from '@/i18n/locales';
 import { recordAudit } from './audit';
 
 export const SESSION_TTL_DAYS = 30;
@@ -80,13 +82,27 @@ async function issueAuthToken(
 }
 
 /** 新規登録：利用者・最初の組織（所有者）を作り、確認メールを送る。 */
-export async function signUp(db: Database, raw: unknown) {
+export async function signUp(
+  db: Database,
+  raw: unknown,
+  opts: {
+    /** 手動で選んだ表示言語（未選択なら null：ブラウザの言語に従う） */
+    uiLocale?: UiLocale | null;
+    /** 確認メールの言語（登録した画面の言語） */
+    mailLocale?: UiLocale;
+  } = {},
+) {
   const input = SignUpInput.parse(raw);
   const passwordHash = await hashPassword(input.password);
   return withSystem(db, async (tx) => {
     const [user] = await tx
       .insert(users)
-      .values({ email: input.email, displayName: input.displayName, passwordHash })
+      .values({
+        email: input.email,
+        displayName: input.displayName,
+        passwordHash,
+        uiLocale: opts.uiLocale ?? null,
+      })
       .onConflictDoNothing({ target: users.email })
       .returning();
     if (!user) throw conflict('email_taken', 'このメールアドレスは登録済みです');
@@ -95,8 +111,11 @@ export async function signUp(db: Database, raw: unknown) {
     await queueEmail(tx, {
       to: user.email,
       kind: 'email_verify',
-      subject: 'メールアドレスの確認',
-      text: `${user.displayName} 様\n\n次のURLを開いてメールアドレスを確認してください（7日間有効）。\n${getConfig().APP_BASE_URL}/verify-email?token=${token}\n`,
+      ...emailVerifyMail(
+        opts.uiLocale ?? opts.mailLocale ?? 'ja',
+        user.displayName,
+        `${getConfig().APP_BASE_URL}/verify-email?token=${token}`,
+      ),
     });
     return { user, org };
   });
@@ -160,7 +179,12 @@ export async function revokeSession(db: Database, token: string): Promise<void> 
 }
 
 /** 登録の有無にかかわらず同じ応答を返す（登録済みメールアドレスの列挙を防ぐ）。 */
-export async function requestPasswordReset(db: Database, emailRaw: string): Promise<void> {
+export async function requestPasswordReset(
+  db: Database,
+  emailRaw: string,
+  /** 依頼した画面の言語（利用者が表示言語を選んでいればそちらを優先） */
+  requestLocale: UiLocale = 'ja',
+): Promise<void> {
   const parsed = Email.safeParse(emailRaw);
   if (!parsed.success) return;
   await withSystem(db, async (tx) => {
@@ -170,8 +194,11 @@ export async function requestPasswordReset(db: Database, emailRaw: string): Prom
     await queueEmail(tx, {
       to: user.email,
       kind: 'password_reset',
-      subject: 'パスワードの再設定',
-      text: `${user.displayName} 様\n\n次のURLからパスワードを再設定してください（1時間有効）。心当たりがない場合はこのメールを破棄してください。\n${getConfig().APP_BASE_URL}/reset-password?token=${token}\n`,
+      ...passwordResetMail(
+        isUiLocale(user.uiLocale) ? user.uiLocale : requestLocale,
+        user.displayName,
+        `${getConfig().APP_BASE_URL}/reset-password?token=${token}`,
+      ),
     });
   });
 }

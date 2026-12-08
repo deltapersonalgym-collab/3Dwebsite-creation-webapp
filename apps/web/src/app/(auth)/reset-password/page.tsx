@@ -2,22 +2,26 @@
 
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { apiFetch } from '@/lib/api-client';
 import { AsyncForm, Field } from '@/components/Form';
+import { useT } from '@/i18n/client';
+import { apiFetch } from '@/lib/api-client';
 
 function ResetForm() {
+  const t = useT();
   const token = useSearchParams().get('token') ?? '';
   const [done, setDone] = useState(false);
   if (done) {
     return (
       <p role="status" className="adm-alert adm-alert--ok">
-        パスワードを変更しました。<a href="/login">ログイン</a>してください。
+        {t('auth.reset.done')}
+        <a href="/login">{t('auth.reset.login')}</a>
+        {t('auth.reset.doneSuffix')}
       </p>
     );
   }
   return (
     <AsyncForm
-      submitLabel="パスワードを変更"
+      submitLabel={t('auth.reset.submit')}
       onSubmit={async (f) => {
         await apiFetch('/api/v1/auth/password-reset/confirm', {
           body: { token, password: f.get('password') },
@@ -25,7 +29,7 @@ function ResetForm() {
         setDone(true);
       }}
     >
-      <Field label="新しいパスワード（10文字以上）">
+      <Field label={t('auth.reset.password')}>
         <input
           name="password"
           type="password"
@@ -39,9 +43,10 @@ function ResetForm() {
 }
 
 export default function ResetPasswordPage() {
+  const t = useT();
   return (
     <div className="adm-card adm-stack">
-      <h1 className="adm-h1">新しいパスワード</h1>
+      <h1 className="adm-h1">{t('auth.reset.title')}</h1>
       <Suspense>
         <ResetForm />
       </Suspense>

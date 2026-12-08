@@ -1,0 +1,84 @@
+/* サイト一覧：実際のトップページを縮小して並べる */
+.vx-create {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vx-create .adm-field {
+  min-width: 260px;
+}
+.vx-create .adm-alert {
+  flex-basis: 100%;
+}
+.vx-sitegrid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 18px;
+}
+.vx-sitecard {
+  background: var(--vx-surface);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius);
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  transition:
+    box-shadow 0.15s var(--vx-ease),
+    border-color 0.15s;
+}
+.vx-sitecard:hover {
+  border-color: var(--vx-line-strong);
+  box-shadow: var(--vx-shadow-2);
+}
+.vx-sitecard__thumb {
+  display: block;
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--vx-paper);
+  border-bottom: 1px solid var(--vx-line);
+}
+/* 設計幅1280pxで描いて、カードの幅に縮める（端末別の構図は設計幅で決まる） */
+.vx-sitecard__render {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  pointer-events: none;
+}
+.vx-sitecard__body {
+  padding: 14px 16px 16px;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.vx-sitecard__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vx-sitecard__title a {
+  font-weight: 700;
+  color: var(--vx-text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vx-sitecard__title a:hover {
+  text-decoration: underline;
+}
+.vx-sitecard__actions {
+  margin-top: 6px;
+}
+
+.vx-sitecard__hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}

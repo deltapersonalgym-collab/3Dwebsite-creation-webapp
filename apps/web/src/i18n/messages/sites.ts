@@ -1,0 +1,73 @@
+import { defineMessages } from './define';
+
+export const sites = defineMessages({
+  ja: {
+    title: 'サイト',
+    lead: '{org} のサイト。カードから制作を再開できます。',
+    create: {
+      heading: '新しいサイト',
+      name: 'サイト名',
+      placeholder: '例：ヒカリ照明 製品サイト',
+      submit: 'サイトを作成',
+    },
+    empty: 'まだサイトがありません。サイト名を入れて作成すると、制作スタジオが開きます。',
+    status: {
+      draft: '下書き',
+      published: '公開中',
+      changed: '公開中・未公開の変更あり',
+    },
+    updated: '最終更新 {when}',
+    revision: '版 {number}',
+    resume: '編集を再開',
+    facts: '事業情報',
+    publish: '公開',
+    thumbAlt: '{name} のトップページの縮小表示',
+    list: 'サイト一覧',
+  },
+  en: {
+    title: 'Sites',
+    lead: 'Sites in {org}. Pick a card to continue where you left off.',
+    create: {
+      heading: 'New site',
+      name: 'Site name',
+      placeholder: 'e.g. Hikari Lighting product site',
+      submit: 'Create site',
+    },
+    empty: 'No sites yet. Enter a name and create one to open the studio.',
+    status: {
+      draft: 'Draft',
+      published: 'Published',
+      changed: 'Published · unpublished changes',
+    },
+    updated: 'Updated {when}',
+    revision: 'Version {number}',
+    resume: 'Continue editing',
+    facts: 'Business info',
+    publish: 'Publish',
+    thumbAlt: 'Thumbnail of the home page of {name}',
+    list: 'Site list',
+  },
+  ko: {
+    title: '사이트',
+    lead: '{org}의 사이트입니다. 카드를 눌러 이어서 제작하세요.',
+    create: {
+      heading: '새 사이트',
+      name: '사이트 이름',
+      placeholder: '예: 히카리 조명 제품 사이트',
+      submit: '사이트 만들기',
+    },
+    empty: '아직 사이트가 없습니다. 이름을 입력해 만들면 제작 스튜디오가 열립니다.',
+    status: {
+      draft: '초안',
+      published: '공개 중',
+      changed: '공개 중 · 미공개 변경 있음',
+    },
+    updated: '최종 수정 {when}',
+    revision: '버전 {number}',
+    resume: '편집 이어서 하기',
+    facts: '사업 정보',
+    publish: '공개',
+    thumbAlt: '{name} 홈페이지 미리보기',
+    list: '사이트 목록',
+  },
+});

@@ -1,6 +1,7 @@
 import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ZodError } from 'zod';
+import { isUiLocale, negotiateUiLocale, UI_LOCALE_COOKIE, type UiLocale } from '@/i18n/locales';
 import { consumeRateLimit } from './auth/rate-limit';
 import type { Permission } from './authz';
 import { getConfig } from './config';
@@ -8,6 +9,7 @@ import { getDb } from './db/client';
 import type { User } from './db/schema';
 import { AppError, badRequest, forbidden, tooManyRequests, unauthorized } from './errors';
 import { log } from './log';
+import { localizeError } from './i18n-errors';
 import { getSessionUser, SESSION_TTL_DAYS } from './services/accounts';
 import { resolveOrgContext, type OrgContext } from './services/context';
 
@@ -21,6 +23,16 @@ export async function setSessionCookie(token: string, expiresAt: Date): Promise<
     path: '/',
     expires: expiresAt,
     maxAge: SESSION_TTL_DAYS * 24 * 3600,
+  });
+}
+
+/** 管理画面の表示言語（手動で選んだ値）。JavaScript からも読み書きするため httpOnly にしない */
+export async function setUiLocaleCookie(locale: UiLocale): Promise<void> {
+  (await cookies()).set(UI_LOCALE_COOKIE, locale, {
+    sameSite: 'lax',
+    secure: getConfig().APP_BASE_URL.startsWith('https://'),
+    path: '/',
+    maxAge: 400 * 24 * 3600,
   });
 }
 
@@ -110,10 +122,16 @@ export async function readJson(req: NextRequest): Promise<unknown> {
   }
 }
 
-export function errorResponse(err: unknown): NextResponse {
+export function errorResponse(err: unknown, locale: UiLocale = 'ja'): NextResponse {
   if (err instanceof AppError) {
     const res = NextResponse.json(
-      { error: { code: err.code, message: err.message, details: err.details ?? null } },
+      {
+        error: {
+          code: err.code,
+          message: localizeError(locale, err.code, err.message, err.details),
+          details: err.details ?? null,
+        },
+      },
       { status: err.status },
     );
     if (err.status === 429) {
@@ -127,7 +145,11 @@ export function errorResponse(err: unknown): NextResponse {
       {
         error: {
           code: 'validation',
-          message: err.issues[0]?.message ?? '入力内容を確認してください',
+          message: localizeError(
+            locale,
+            'validation',
+            err.issues[0]?.message ?? '入力内容を確認してください',
+          ),
           details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
         },
       },
@@ -139,7 +161,11 @@ export function errorResponse(err: unknown): NextResponse {
     {
       error: {
         code: 'internal',
-        message: 'サーバーでエラーが発生しました。時間をおいて再試行してください',
+        message: localizeError(
+          locale,
+          'internal',
+          'サーバーでエラーが発生しました。時間をおいて再試行してください',
+        ),
         details: null,
       },
     },
@@ -161,7 +187,13 @@ export function api<P extends Params = Params>(handler: Handler<P>) {
         headers: { 'cache-control': 'no-store' },
       });
     } catch (err) {
-      return errorResponse(err);
+      return errorResponse(err, await requestUiLocale(req));
     }
   };
+}
+
+/** API の応答の文言に使う言語（管理画面の表示言語の Cookie → ブラウザの言語） */
+export async function requestUiLocale(req: Pick<NextRequest, 'cookies' | 'headers'>) {
+  const c = req.cookies.get(UI_LOCALE_COOKIE)?.value;
+  return isUiLocale(c) ? c : negotiateUiLocale(req.headers.get('accept-language'));
 }
