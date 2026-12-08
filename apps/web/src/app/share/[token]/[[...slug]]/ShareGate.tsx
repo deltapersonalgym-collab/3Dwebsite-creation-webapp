@@ -3,10 +3,12 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Field } from '@/components/Form';
+import { useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 /** 限定共有の入口：許可されたメールアドレスに確認コードを送り、入力してもらう */
 export function ShareGate({ token }: { token: string }) {
+  const t = useT();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
@@ -20,7 +22,7 @@ export function ShareGate({ token }: { token: string }) {
     try {
       await fn();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '予期しないエラーが発生しました');
+      setError(err instanceof ApiError ? err.message : t('publish.share.gate.unexpected'));
     } finally {
       setPending(false);
     }
@@ -28,7 +30,7 @@ export function ShareGate({ token }: { token: string }) {
 
   return (
     <div className="adm-card adm-stack">
-      <h1 className="adm-h1">限定公開のプレビュー</h1>
+      <h1 className="adm-h1">{t('publish.share.title')}</h1>
       {step === 'email' ? (
         <form
           className="adm-stack"
@@ -40,10 +42,8 @@ export function ShareGate({ token }: { token: string }) {
             });
           }}
         >
-          <p className="adm-muted">
-            閲覧を許可されたメールアドレスを入力してください。確認コードをお送りします。
-          </p>
-          <Field label="メールアドレス">
+          <p className="adm-muted">{t('publish.share.gate.emailLead')}</p>
+          <Field label={t('publish.share.gate.email')}>
             <input
               type="email"
               required
@@ -58,7 +58,7 @@ export function ShareGate({ token }: { token: string }) {
             </div>
           )}
           <button type="submit" className="adm-btn adm-btn--primary" disabled={pending}>
-            {pending ? '送信中…' : '確認コードを送る'}
+            {pending ? t('publish.share.gate.sending') : t('publish.share.gate.send')}
           </button>
         </form>
       ) : (
@@ -73,9 +73,9 @@ export function ShareGate({ token }: { token: string }) {
           }}
         >
           <p role="status" className="adm-muted">
-            {email} が閲覧を許可されている場合、確認コードを送りました（有効期限10分）。
+            {t('publish.share.gate.sent', { email })}
           </p>
-          <Field label="確認コード（6桁）">
+          <Field label={t('publish.share.gate.code')}>
             <input
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -92,7 +92,7 @@ export function ShareGate({ token }: { token: string }) {
             </div>
           )}
           <button type="submit" className="adm-btn adm-btn--primary" disabled={pending}>
-            {pending ? '確認中…' : 'プレビューを開く'}
+            {pending ? t('publish.share.gate.verifying') : t('publish.share.gate.open')}
           </button>
           <button
             type="button"
@@ -103,7 +103,7 @@ export function ShareGate({ token }: { token: string }) {
               setError(null);
             }}
           >
-            メールアドレスを入力し直す
+            {t('publish.share.gate.reenter')}
           </button>
         </form>
       )}

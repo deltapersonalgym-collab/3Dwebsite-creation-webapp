@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { getT } from '@/i18n/server';
 import { getDb } from '@/server/db/client';
 import { currentUser } from '@/server/http';
 import {
@@ -16,11 +17,14 @@ import '../../../admin.css';
 import '../../../preview/[orgSlug]/[siteId]/[[...slug]]/preview.css';
 
 // 共有のリンク（識別子）を外部サイトへ Referer で渡さない・検索に載せない
-export const metadata: Metadata = {
-  title: '限定公開のプレビュー',
-  robots: { index: false, follow: false },
-  referrer: 'no-referrer',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return {
+    title: t('publish.share.title'),
+    robots: { index: false, follow: false },
+    referrer: 'no-referrer',
+  };
+}
 
 /**
  * 下書きの限定共有。許可したメールアドレスで確認コードを受け取った人（または組織のメンバー）だけが見られる。
@@ -56,15 +60,20 @@ export default async function SharedPreview({
   const page = doc.pages.find((p) => p.slug === path);
   if (!page) notFound();
   const base = `/share/${token}`;
+  const { t } = await getT(user);
   return (
     <>
       <div className="draft-bar" role="note">
         <span>
-          限定公開のプレビュー（{share.label}・版 {shared.revisionNumber}
-          ）。一般には公開されていません。
+          {t('publish.share.bar', {
+            label: share.label,
+            number: String(shared.revisionNumber),
+          })}
         </span>
         <span>
-          {viewer.kind === 'email' ? `${viewer.email} として閲覧中` : 'メンバーとして閲覧中'}
+          {viewer.kind === 'email'
+            ? t('publish.share.viewingAs', { email: viewer.email })
+            : t('publish.share.viewingAsMember')}
         </span>
       </div>
       <SitePage

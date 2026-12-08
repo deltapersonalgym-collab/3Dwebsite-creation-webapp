@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { getSite } from '@/server/services/sites';
 import { PublishClient } from './PublishClient';
 
-export const metadata: Metadata = { title: '公開' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: t('publish.page.title') };
+}
 
 export default async function PublishPage({
   params,
@@ -14,20 +18,19 @@ export default async function PublishPage({
 }) {
   const { orgSlug, siteId } = await params;
   const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/sites/${siteId}/publish`);
+  const { t } = await getT(user);
   const site = await orNotFound(getSite(ctx, siteId));
   return (
     <main className="adm-main adm-stack">
       <div className="adm-row" style={{ justifyContent: 'space-between' }}>
         <h1 className="adm-h1" style={{ margin: 0 }}>
-          公開：{site.name}
+          {t('publish.page.heading', { name: site.name })}
         </h1>
         <Link className="adm-btn" href={`/app/${orgSlug}/sites/${siteId}`}>
-          制作スタジオへ
+          {t('publish.page.toStudio')}
         </Link>
       </div>
-      <p className="adm-muted">
-        下書きを確認してから公開します。公開版は作成が終わってから切り替わり、失敗・中止しても配信中の公開版はそのままです。過去の公開版へはすぐに戻せます。
-      </p>
+      <p className="adm-muted">{t('publish.page.lead')}</p>
       <PublishClient
         orgId={my.org.id}
         siteId={siteId}

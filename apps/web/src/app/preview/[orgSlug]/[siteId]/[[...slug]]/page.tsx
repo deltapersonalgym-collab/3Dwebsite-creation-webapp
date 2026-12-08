@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { getT } from '@/i18n/server';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { listAssets } from '@/server/services/assets';
 import { getDraft } from '@/server/services/sites';
@@ -8,10 +9,13 @@ import { SitePage } from '@/site-renderer/SitePage';
 import '@/site-renderer/site.css';
 import './preview.css';
 
-export const metadata: Metadata = {
-  title: '下書きのプレビュー',
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return {
+    title: t('publish.preview.title'),
+    robots: { index: false, follow: false },
+  };
+}
 
 /**
  * 下書きを公開ページと同じ描画で全画面表示する（組織のメンバーだけ）。
@@ -25,7 +29,8 @@ export default async function DraftPreview({
   const { orgSlug, siteId, slug } = await params;
   const path = (slug ?? []).map(decodeURIComponent).join('/');
   const base = `/preview/${orgSlug}/${siteId}`;
-  const { my, ctx } = await pageOrg(orgSlug, `${base}/${path}`);
+  const { my, ctx, user } = await pageOrg(orgSlug, `${base}/${path}`);
+  const { t } = await getT(user);
   const draft = await orNotFound(getDraft(ctx, siteId));
   const doc = draft.document;
   const page = doc.pages.find((p) => p.slug === path);
@@ -37,8 +42,8 @@ export default async function DraftPreview({
   return (
     <>
       <div className="draft-bar" role="note">
-        <span>下書きのプレビュー（版 {draft.revision.number}）。公開されていません。</span>
-        <Link href={`/app/${orgSlug}/sites/${siteId}`}>制作スタジオへ戻る</Link>
+        <span>{t('publish.preview.bar', { number: String(draft.revision.number) })}</span>
+        <Link href={`/app/${orgSlug}/sites/${siteId}`}>{t('publish.preview.backToStudio')}</Link>
       </div>
       <SitePage
         ctx={{

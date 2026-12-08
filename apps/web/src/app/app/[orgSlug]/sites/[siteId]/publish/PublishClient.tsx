@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFormat, useLocale, useT } from '@/i18n/client';
+import type { Messages } from '@/i18n/messages';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 type PubStatus = 'queued' | 'building' | 'succeeded' | 'failed' | 'cancelled';
@@ -8,6 +10,7 @@ interface Check {
   level: 'error' | 'warning';
   code: string;
   message: string;
+  pageId?: string;
 }
 interface Publication {
   id: string;
@@ -53,12 +56,12 @@ interface ReviewSummary {
   current: Review | null;
   history: Review[];
 }
-const REVIEW_STATUS: Record<ReviewStatus, { label: string; cls: string }> = {
-  pending: { label: '承認待ち', cls: 'adm-badge--warn' },
-  approved: { label: '承認済み', cls: 'adm-badge--ok' },
-  rejected: { label: '差し戻し', cls: 'adm-badge--danger' },
-  withdrawn: { label: '取り下げ', cls: '' },
-  superseded: { label: '無効（承認後に変更あり）', cls: '' },
+const REVIEW_STATUS: Record<ReviewStatus, { cls: string }> = {
+  pending: { cls: 'adm-badge--warn' },
+  approved: { cls: 'adm-badge--ok' },
+  rejected: { cls: 'adm-badge--danger' },
+  withdrawn: { cls: '' },
+  superseded: { cls: '' },
 };
 interface PageSeo {
   pageId: string;
@@ -76,12 +79,6 @@ interface DraftCheck {
   seo: PageSeo[];
 }
 
-const DESCRIPTION_SOURCE: Record<PageSeo['descriptionSource'], string> = {
-  seo: '設定済み',
-  page: 'ページの説明',
-  generated: '本文から自動作成',
-  none: 'なし',
-};
 interface Domain {
   id: string;
   hostname: string;
@@ -121,31 +118,108 @@ interface SiteSummary {
   name: string;
 }
 
-const STATUS: Record<PubStatus, { label: string; cls: string }> = {
-  queued: { label: '順番待ち', cls: '' },
-  building: { label: '作成中', cls: 'adm-badge--warn' },
-  succeeded: { label: '完了', cls: 'adm-badge--ok' },
-  failed: { label: '失敗', cls: 'adm-badge--danger' },
-  cancelled: { label: '中止', cls: '' },
+const STATUS: Record<PubStatus, { cls: string }> = {
+  queued: { cls: '' },
+  building: { cls: 'adm-badge--warn' },
+  succeeded: { cls: 'adm-badge--ok' },
+  failed: { cls: 'adm-badge--danger' },
+  cancelled: { cls: '' },
 };
-const DOMAIN_STATUS: Record<Domain['status'], { label: string; cls: string }> = {
-  pending: { label: '所有の確認待ち', cls: 'adm-badge--warn' },
-  verified: { label: '証明書の発行待ち', cls: 'adm-badge--warn' },
-  active: { label: '配信中（HTTPS）', cls: 'adm-badge--ok' },
+const DOMAIN_STATUS: Record<Domain['status'], { cls: string }> = {
+  pending: { cls: 'adm-badge--warn' },
+  verified: { cls: 'adm-badge--warn' },
+  active: { cls: 'adm-badge--ok' },
 };
 const ACTIVE: PubStatus[] = ['queued', 'building'];
 
-const fmt = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleString('ja-JP', {
-        month: 'numeric',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : '';
+type CheckCode = keyof Messages['publish']['check'];
+type PubErrorCode = keyof Messages['publish']['pubError'];
+type DomainErrorCode = keyof Messages['publish']['domainError'];
+/** 公開前の確認のコード（辞書 publish.check と同じ）。true は文言にページ（{page}）を差し込むもの */
+const CHECK_PAGE: Record<CheckCode, boolean> = {
+  document_invalid: false,
+  asset_missing: true,
+  asset_version_missing: true,
+  asset_kind: true,
+  asset_rights_unknown: true,
+  seo_home_noindex: false,
+  seo_nav_noindex: true,
+  seo_title_long: true,
+  seo_title_duplicate: true,
+  seo_description_duplicate: true,
+  seo_orphan_page: true,
+  seo_product_specs_missing: true,
+  seo_service_scope_missing: true,
+  fact_missing: true,
+  fact_unverified: true,
+  fact_rejected: true,
+  fact_mismatch: true,
+  form_no_notification: true,
+  form_document_missing: true,
+  form_email_missing: true,
+  extension_fallback_empty: true,
+  extension_not_installed: true,
+  extension_inactive: true,
+  extension_permission_missing: true,
+  extension_block_missing: true,
+  extension_block_settings: true,
+};
+/** 公開の失敗のコード（辞書 publish.pubError と同じ） */
+const PUB_ERROR: Record<PubErrorCode, true> = {
+  publish_forbidden: true,
+  revision_missing: true,
+  publish_check_failed: true,
+  runtime_missing: true,
+  publish_timeout: true,
+  publish_build_failed: true,
+  aborted: true,
+};
+/** ドメインの確認・証明書の問題のコード（辞書 publish.domainError と同じ） */
+const DOMAIN_ERROR: Record<DomainErrorCode, true> = {
+  dns_error: true,
+  txt_not_found: true,
+  points_to_private: true,
+  dns_not_resolving: true,
+  https_wrong_target: true,
+  https_unreachable: true,
+  cert_failed: true,
+  cert_api_unreachable: true,
+  cert_api_error: true,
+  cert_pending: true,
+  cert_timeout: true,
+};
+const known = <K extends string>(map: Record<K, unknown>, code: string): code is K =>
+  Object.hasOwn(map, code);
+
+/**
+ * サーバーが日本語の文章で返す説明（公開前の確認・公開の失敗・ドメインの問題）を画面の言語で出す。
+ * 日本語の画面ではサーバーの詳しい文言のまま。他の言語ではコードごとの文言にし、
+ * 知らないコード（またはページが分からない確認）だけサーバーの文言を出す。
+ */
+function useServerText() {
+  const t = useT();
+  const ja = useLocale() === 'ja';
+  return {
+    check: (c: Check, page: string | undefined) => {
+      if (ja || !known(CHECK_PAGE, c.code)) return c.message;
+      if (CHECK_PAGE[c.code] && !page) return c.message;
+      return t(`publish.check.${c.code}`, { page });
+    },
+    pubError: (e: { code: string; message: string }) =>
+      ja || !known(PUB_ERROR, e.code) ? e.message : t(`publish.pubError.${e.code}`),
+    domainError: (e: { code: string; message: string }) =>
+      ja || !known(DOMAIN_ERROR, e.code) ? e.message : t(`publish.domainError.${e.code}`),
+  };
+}
+
+/** 日時を利用者の言語で出す（値がなければ空） */
+function useFmt() {
+  const f = useFormat();
+  return (iso: string | null) => (iso ? f.dateTime(iso) : '');
+}
+/** 番号（公開 #・版）は桁区切りを付けずに差し込む */
+const num = (n: number | null) => String(n);
 const newRequestId = () => `pub_${crypto.randomUUID().replace(/-/g, '')}`;
-const errText = (e: unknown) => (e instanceof ApiError ? e.message : '失敗しました');
 
 export function PublishClient({
   orgId,
@@ -163,6 +237,10 @@ export function PublishClient({
   canApprove?: boolean;
   meId?: string;
 }) {
+  const t = useT();
+  const fmt = useFmt();
+  const st = useServerText();
+  const errText = (e: unknown) => (e instanceof ApiError ? e.message : t('publish.failed'));
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
   const [check, setCheck] = useState<DraftCheck | null>(null);
   const [pubs, setPubs] = useState<Publication[]>([]);
@@ -215,19 +293,20 @@ export function PublishClient({
   // 公開の処理中は状態を確認し続ける
   useEffect(() => {
     if (!active) return;
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       loadPubs()
         .then((list) => {
           const p = list.find((x) => x.id === active.id);
           if (!p || ACTIVE.includes(p.status)) return;
           requestId.current = null;
-          if (p.status === 'succeeded') setNotice(`公開 #${p.number} を配信しました`);
+          if (p.status === 'succeeded')
+            setNotice(t('publish.status.delivered', { number: num(p.number) }));
           void loadCheck();
         })
         .catch(() => {});
     }, 1000);
-    return () => clearInterval(t);
-  }, [active, loadPubs, loadCheck]);
+    return () => clearInterval(timer);
+  }, [active, loadPubs, loadCheck, t]);
 
   // 証明書の発行待ちのドメインがあれば状態を確認し続ける
   const certPending = settings?.domains.some((d) => d.status === 'verified') ?? false;
@@ -285,6 +364,7 @@ export function PublishClient({
   const draftAhead = check && live ? check.revision.number !== live.revisionNumber : !!check;
   const errors = check?.checks.filter((c) => c.level === 'error') ?? [];
   const warnings = check?.checks.filter((c) => c.level === 'warning') ?? [];
+  const checkText = (c: Check) => st.check(c, check?.seo.find((p) => p.pageId === c.pageId)?.path);
   const previous = live
     ? pubs.find((p) => p.status === 'succeeded' && !p.live && p.number < live.number)
     : undefined;
@@ -308,16 +388,21 @@ export function PublishClient({
         </div>
       )}
 
-      <section className="adm-card adm-stack" aria-label="公開の状態">
-        <h2 className="adm-h2">公開の状態</h2>
+      <section className="adm-card adm-stack" aria-label={t('publish.status.title')}>
+        <h2 className="adm-h2">{t('publish.status.title')}</h2>
         <p data-testid="live-status">
           {live
-            ? `配信中：公開 #${live.number}（下書きの版 ${live.revisionNumber}${live.kind === 'restore' ? `・公開 #${live.sourceNumber} を復元` : ''}）${fmt(live.finishedAt)}`
-            : 'まだ公開していません'}
+            ? t(live.kind === 'restore' ? 'publish.status.liveRestored' : 'publish.status.live', {
+                number: num(live.number),
+                revision: num(live.revisionNumber),
+                source: num(live.sourceNumber),
+                when: fmt(live.finishedAt),
+              })
+            : t('publish.notPublished')}
         </p>
         {publicUrl && (
           <p className="adm-row">
-            <span className="adm-muted">公開URL</span>
+            <span className="adm-muted">{t('publish.status.publicUrl')}</span>
             <a href={publicUrl} target="_blank" rel="noopener" data-testid="public-url">
               {publicUrl}
             </a>
@@ -325,8 +410,10 @@ export function PublishClient({
         )}
         {check && live && draftAhead && (
           <p className="adm-muted">
-            下書き（版 {check.revision.number}）は公開版（版 {live.revisionNumber}
-            ）と異なります。公開するまで公開ページには反映されません。
+            {t('publish.status.draftAhead', {
+              draft: num(check.revision.number),
+              live: num(live.revisionNumber),
+            })}
           </p>
         )}
       </section>
@@ -334,59 +421,71 @@ export function PublishClient({
       {review && check && (
         <section
           className="adm-card adm-stack"
-          aria-label="承認"
+          aria-label={t('publish.review.title')}
           id="review"
           data-testid="review-panel"
         >
           <div className="adm-row" style={{ justifyContent: 'space-between' }}>
             <h2 className="adm-h2" style={{ margin: 0 }}>
-              承認
+              {t('publish.review.title')}
             </h2>
             <span className="adm-muted">
-              {review.required ? 'この組織では公開に承認が必要です' : '承認は任意です'}
+              {review.required ? t('publish.review.required') : t('publish.review.optional')}
             </span>
           </div>
           <p data-testid="review-status">
-            下書きの版 {check.revision.number}：
+            {t('publish.review.draft', { number: num(check.revision.number) })}
             {current ? (
               <span className={`adm-badge ${REVIEW_STATUS[current.status].cls}`}>
-                {REVIEW_STATUS[current.status].label}
+                {t(`publish.review.status.${current.status}`)}
               </span>
             ) : (
-              <span className="adm-badge">承認の依頼なし</span>
+              <span className="adm-badge">{t('publish.review.none')}</span>
             )}
             {current && (
               <span className="adm-muted">
                 {' '}
-                依頼：{current.requestedByName}（{fmt(current.createdAt)}）
+                {t('publish.review.requested', {
+                  name: current.requestedByName,
+                  when: fmt(current.createdAt),
+                })}
                 {current.decidedByName &&
-                  `・${current.status === 'approved' ? '承認' : '判断'}：${current.decidedByName}（${fmt(current.decidedAt)}）`}
+                  t(
+                    current.status === 'approved'
+                      ? 'publish.review.decidedApproved'
+                      : 'publish.review.decided',
+                    { name: current.decidedByName, when: fmt(current.decidedAt) },
+                  )}
               </span>
             )}
           </p>
-          {current?.requestNote && <p>依頼の内容：{current.requestNote}</p>}
+          {current?.requestNote && (
+            <p>{t('publish.review.requestNote', { note: current.requestNote })}</p>
+          )}
           {current?.decisionNote && (
             <p>
-              {current.status === 'rejected' ? '差し戻しの理由' : 'コメント'}：
-              {current.decisionNote}
+              {t(
+                current.status === 'rejected'
+                  ? 'publish.review.rejectReason'
+                  : 'publish.review.comment',
+                { note: current.decisionNote },
+              )}
             </p>
           )}
           {current?.status === 'pending' && canApprove && current.requestedBy === meId && (
-            <p className="adm-muted">
-              自分が依頼した版は承認できません。別の承認者に依頼してください。
-            </p>
+            <p className="adm-muted">{t('publish.review.selfRequested')}</p>
           )}
           {(!current || !['pending', 'approved'].includes(current.status)) && canEdit && (
             <div className="adm-stack">
               <label className="adm-field">
-                <span>承認者への伝言（任意）</span>
+                <span>{t('publish.review.noteLabel')}</span>
                 <textarea
                   className="adm-input"
                   rows={2}
                   maxLength={1000}
                   value={reviewNote}
                   onChange={(e) => setReviewNote(e.target.value)}
-                  placeholder="変更した内容・確認してほしい点"
+                  placeholder={t('publish.review.notePlaceholder')}
                 />
               </label>
               <div className="adm-row">
@@ -394,27 +493,28 @@ export function PublishClient({
                   className="adm-btn adm-btn--primary"
                   disabled={busy}
                   onClick={() =>
-                    act(async () => {
-                      await apiFetch(`${base}/reviews`, {
-                        body: { revisionId: check.revision.id, note: reviewNote || undefined },
-                      });
-                      setReviewNote('');
-                      await loadReview();
-                    }, `版 ${check.revision.number} の承認を依頼しました`)
+                    act(
+                      async () => {
+                        await apiFetch(`${base}/reviews`, {
+                          body: { revisionId: check.revision.id, note: reviewNote || undefined },
+                        });
+                        setReviewNote('');
+                        await loadReview();
+                      },
+                      t('publish.review.requestedNotice', { number: num(check.revision.number) }),
+                    )
                   }
                 >
-                  この版の承認を依頼する
+                  {t('publish.review.request')}
                 </button>
               </div>
             </div>
           )}
           {current?.status === 'pending' && canApprove && current.requestedBy !== meId && (
             <div className="adm-stack">
-              <p className="adm-muted">
-                公開中の版との差分は、制作スタジオの「版の履歴」で確認できます。承認すると、公開担当がこの版を公開できます。
-              </p>
+              <p className="adm-muted">{t('publish.review.diffHint')}</p>
               <label className="adm-field">
-                <span>コメント（差し戻しは必須）</span>
+                <span>{t('publish.review.decisionLabel')}</span>
                 <textarea
                   className="adm-input"
                   rows={2}
@@ -428,37 +528,43 @@ export function PublishClient({
                   className="adm-btn adm-btn--primary"
                   disabled={busy}
                   onClick={() =>
-                    act(async () => {
-                      try {
-                        await apiFetch(`${base}/reviews/${current.id}/decision`, {
-                          body: { decision: 'approve', note: reviewNote || undefined },
-                        });
-                        setReviewNote('');
-                      } finally {
-                        await Promise.all([loadReview(), loadCheck()]);
-                      }
-                    }, `版 ${current.revisionNumber} を承認しました`)
+                    act(
+                      async () => {
+                        try {
+                          await apiFetch(`${base}/reviews/${current.id}/decision`, {
+                            body: { decision: 'approve', note: reviewNote || undefined },
+                          });
+                          setReviewNote('');
+                        } finally {
+                          await Promise.all([loadReview(), loadCheck()]);
+                        }
+                      },
+                      t('publish.review.approvedNotice', { number: num(current.revisionNumber) }),
+                    )
                   }
                 >
-                  承認する
+                  {t('publish.review.approve')}
                 </button>
                 <button
                   className="adm-btn adm-btn--danger"
                   disabled={busy}
                   onClick={() =>
-                    act(async () => {
-                      try {
-                        await apiFetch(`${base}/reviews/${current.id}/decision`, {
-                          body: { decision: 'reject', note: reviewNote },
-                        });
-                        setReviewNote('');
-                      } finally {
-                        await loadReview();
-                      }
-                    }, `版 ${current.revisionNumber} を差し戻しました`)
+                    act(
+                      async () => {
+                        try {
+                          await apiFetch(`${base}/reviews/${current.id}/decision`, {
+                            body: { decision: 'reject', note: reviewNote },
+                          });
+                          setReviewNote('');
+                        } finally {
+                          await loadReview();
+                        }
+                      },
+                      t('publish.review.rejectedNotice', { number: num(current.revisionNumber) }),
+                    )
                   }
                 >
-                  差し戻す
+                  {t('publish.review.reject')}
                 </button>
               </div>
             </div>
@@ -472,28 +578,39 @@ export function PublishClient({
                   act(async () => {
                     await apiFetch(`${base}/reviews/${current.id}/withdraw`, { method: 'POST' });
                     await loadReview();
-                  }, '承認の依頼を取り下げました')
+                  }, t('publish.review.withdrawnNotice'))
                 }
               >
-                依頼を取り下げる
+                {t('publish.review.withdraw')}
               </button>
             </div>
           )}
           {review.history.length > 0 && (
             <details>
-              <summary>承認の履歴（{review.history.length}件）</summary>
-              <ul className="adm-list" aria-label="承認の履歴">
+              <summary>{t('publish.review.history', { count: review.history.length })}</summary>
+              <ul className="adm-list" aria-label={t('publish.review.historyList')}>
                 {review.history.map((r) => (
                   <li key={r.id} className="adm-row">
-                    <strong>版 {r.revisionNumber}</strong>
+                    <strong>{t('publish.version', { number: num(r.revisionNumber) })}</strong>
                     <span className={`adm-badge ${REVIEW_STATUS[r.status].cls}`}>
-                      {REVIEW_STATUS[r.status].label}
+                      {t(`publish.review.status.${r.status}`)}
                     </span>
                     <span className="adm-muted">
-                      依頼：{r.requestedByName}（{fmt(r.createdAt)}）
-                      {r.decidedByName && `・${r.decidedByName}（${fmt(r.decidedAt)}）`}
+                      {t('publish.review.requested', {
+                        name: r.requestedByName,
+                        when: fmt(r.createdAt),
+                      })}
+                      {r.decidedByName &&
+                        t('publish.review.decidedBy', {
+                          name: r.decidedByName,
+                          when: fmt(r.decidedAt),
+                        })}
                     </span>
-                    {r.decisionNote && <span className="adm-muted">「{r.decisionNote}」</span>}
+                    {r.decisionNote && (
+                      <span className="adm-muted">
+                        {t('publish.review.quoted', { note: r.decisionNote })}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -502,49 +619,46 @@ export function PublishClient({
         </section>
       )}
 
-      <section className="adm-card adm-stack" aria-label="公開する">
-        <h2 className="adm-h2">公開する</h2>
+      <section className="adm-card adm-stack" aria-label={t('publish.run.title')}>
+        <h2 className="adm-h2">{t('publish.run.title')}</h2>
         {check && (
           <p className="adm-muted">
-            公開する内容：下書きの版 {check.revision.number}
-            {check.checks.length === 0 && '（公開前の確認で問題はありません）'}
+            {t('publish.run.target', { number: num(check.revision.number) })}
+            {check.checks.length === 0 && t('publish.run.noIssues')}
           </p>
         )}
         {errors.length > 0 && (
           <div className="adm-alert adm-alert--error">
-            <strong>公開できません。次の点を修正してください。</strong>
-            <ul aria-label="公開前の確認（修正が必要）">
+            <strong>{t('publish.run.errorsTitle')}</strong>
+            <ul aria-label={t('publish.run.errorsList')}>
               {errors.map((c, i) => (
-                <li key={i}>{c.message}</li>
+                <li key={i}>{checkText(c)}</li>
               ))}
             </ul>
           </div>
         )}
         {warnings.length > 0 && (
           <div className="adm-alert adm-alert--warn">
-            <strong>確認してください（公開はできます）</strong>
-            <ul aria-label="公開前の確認（注意）">
+            <strong>{t('publish.run.warningsTitle')}</strong>
+            <ul aria-label={t('publish.run.warningsList')}>
               {warnings.map((c, i) => (
-                <li key={i}>{c.message}</li>
+                <li key={i}>{checkText(c)}</li>
               ))}
             </ul>
           </div>
         )}
         {check && check.seo.length > 0 && (
           <details className="publish-seo">
-            <summary>検索エンジン向けの情報（{check.seo.length}ページ）</summary>
-            <p className="adm-muted">
-              公開時に、タイトル・説明文・正規URL・構造化データ・サイトマップを本文と同じ内容から作ります。
-              「検索に載せない」ページはサイトマップに含めません。
-            </p>
+            <summary>{t('publish.seo.summary', { count: check.seo.length })}</summary>
+            <p className="adm-muted">{t('publish.seo.lead')}</p>
             <div className="publish-seo__scroll">
               <table className="adm-table" data-testid="seo-table">
                 <thead>
                   <tr>
                     <th scope="col">URL</th>
-                    <th scope="col">タイトル・説明文</th>
-                    <th scope="col">検索</th>
-                    <th scope="col">構造化データ</th>
+                    <th scope="col">{t('publish.seo.colTitle')}</th>
+                    <th scope="col">{t('publish.seo.colSearch')}</th>
+                    <th scope="col">{t('publish.seo.colTypes')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -554,20 +668,24 @@ export function PublishClient({
                       <td>
                         <div>{p.title}</div>
                         <div className="adm-muted">
-                          {p.description ?? '（説明文なし）'}
+                          {p.description ?? t('publish.seo.noDescription')}
                           <span className="adm-badge">
-                            {DESCRIPTION_SOURCE[p.descriptionSource]}
+                            {t(`publish.seo.source.${p.descriptionSource}`)}
                           </span>
                         </div>
                       </td>
                       <td>
                         {p.indexable ? (
-                          <span className="adm-badge adm-badge--ok">載せる</span>
+                          <span className="adm-badge adm-badge--ok">
+                            {t('publish.seo.indexable')}
+                          </span>
                         ) : (
-                          <span className="adm-badge adm-badge--warn">載せない</span>
+                          <span className="adm-badge adm-badge--warn">
+                            {t('publish.seo.noindex')}
+                          </span>
                         )}
                       </td>
-                      <td>{p.types.join('・') || '—'}</td>
+                      <td>{p.types.join(t('publish.seo.typeSep')) || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -579,23 +697,29 @@ export function PublishClient({
           <div className="adm-row" role="status" aria-live="polite">
             <span className="ai-panel__spinner" aria-hidden="true" />
             <span data-testid="publish-progress">
-              公開 #{active.number} を{active.status === 'queued' ? '準備中' : '作成中'}
-              です。作成が終わると公開ページが切り替わります。
-              {active.error ? `（再試行しています：${active.error.message}）` : ''}
+              {t(active.status === 'queued' ? 'publish.run.queued' : 'publish.run.building', {
+                number: num(active.number),
+              })}
+              {active.error ? t('publish.run.retrying', { reason: st.pubError(active.error) }) : ''}
             </span>
             {canPublish && (
               <button
                 className="adm-btn adm-btn--small"
                 disabled={busy}
                 onClick={() =>
-                  act(async () => {
-                    await apiFetch(`${base}/publications/${active.id}/cancel`, { method: 'POST' });
-                    requestId.current = null;
-                    await loadPubs();
-                  }, `公開 #${active.number} を中止しました。配信中の公開版は変わりません`)
+                  act(
+                    async () => {
+                      await apiFetch(`${base}/publications/${active.id}/cancel`, {
+                        method: 'POST',
+                      });
+                      requestId.current = null;
+                      await loadPubs();
+                    },
+                    t('publish.run.cancelledNotice', { number: num(active.number) }),
+                  )
                 }
               >
-                中止する
+                {t('publish.run.cancel')}
               </button>
             )}
           </div>
@@ -606,30 +730,32 @@ export function PublishClient({
               disabled={!canPublish || busy || !check || !check.canPublish || approvalBlocks}
               onClick={() => void publish()}
             >
-              公開する
+              {t('publish.run.submit')}
             </button>
-            {!canPublish && <span className="adm-muted">公開する権限がありません</span>}
+            {!canPublish && <span className="adm-muted">{t('publish.run.noPermission')}</span>}
             {canPublish && approvalBlocks && (
               <span className="adm-muted" data-testid="approval-required">
                 {current?.status === 'pending'
-                  ? 'この版は承認待ちです。承認されると公開できます'
-                  : 'この版は承認されていません。承認を依頼してください'}
+                  ? t('publish.run.awaitingApproval')
+                  : t('publish.run.needsApproval')}
               </span>
             )}
           </div>
         )}
         {latest && !active && latest.status === 'failed' && (
           <div role="alert" className="adm-alert adm-alert--error">
-            公開 #{latest.number} は失敗しました：{latest.error?.message}
-            （配信中の公開版は変わっていません）
+            {t('publish.run.failed', {
+              number: num(latest.number),
+              reason: latest.error ? st.pubError(latest.error) : '',
+            })}
           </div>
         )}
       </section>
 
-      <section className="adm-card adm-stack" aria-label="公開履歴">
+      <section className="adm-card adm-stack" aria-label={t('publish.history.title')}>
         <div className="adm-row" style={{ justifyContent: 'space-between' }}>
           <h2 className="adm-h2" style={{ margin: 0 }}>
-            公開履歴
+            {t('publish.history.title')}
           </h2>
           {canPublish && previous && (
             <button
@@ -638,64 +764,86 @@ export function PublishClient({
               onClick={() => {
                 if (
                   !confirm(
-                    `公開 #${previous.number}（版 ${previous.revisionNumber}）に戻しますか？`,
+                    t('publish.history.rollbackConfirm', {
+                      number: num(previous.number),
+                      revision: num(previous.revisionNumber),
+                    }),
                   )
                 )
                   return;
-                void act(async () => {
-                  await apiFetch(`${base}/publications/restore`, {
-                    body: { requestId: newRequestId(), publicationId: previous.id },
-                  });
-                  await loadPubs();
-                }, `公開 #${previous.number} の内容に戻しました`);
+                void act(
+                  async () => {
+                    await apiFetch(`${base}/publications/restore`, {
+                      body: { requestId: newRequestId(), publicationId: previous.id },
+                    });
+                    await loadPubs();
+                  },
+                  t('publish.history.restoredNotice', { number: num(previous.number) }),
+                );
               }}
             >
-              1つ前の公開版に戻す
+              {t('publish.history.rollback')}
             </button>
           )}
         </div>
         {pubs.length === 0 ? (
-          <p className="adm-muted">まだ公開していません</p>
+          <p className="adm-muted">{t('publish.notPublished')}</p>
         ) : (
-          <ul className="adm-list" aria-label="公開版の一覧">
+          <ul className="adm-list" aria-label={t('publish.history.list')}>
             {pubs.map((p) => (
               <li key={p.id} className="adm-row" data-testid={`publication-${p.number}`}>
-                <strong>公開 #{p.number}</strong>
+                <strong>{t('publish.number', { number: num(p.number) })}</strong>
                 <span className={`adm-badge ${STATUS[p.status].cls}`}>
-                  {STATUS[p.status].label}
+                  {t(`publish.history.status.${p.status}`)}
                 </span>
-                {p.live && <span className="adm-badge adm-badge--ok">配信中</span>}
+                {p.live && (
+                  <span className="adm-badge adm-badge--ok">{t('publish.history.live')}</span>
+                )}
                 <span className="adm-muted">
                   {p.kind === 'restore'
-                    ? `公開 #${p.sourceNumber} を復元`
-                    : `版 ${p.revisionNumber}`}
-                  ・{fmt(p.finishedAt ?? p.createdAt)}
-                  {p.pageCount ? `・${p.pageCount}ページ` : ''}
+                    ? t('publish.history.restoredFrom', { number: num(p.sourceNumber) })
+                    : t('publish.version', { number: num(p.revisionNumber) })}
+                  {t('publish.sep')}
+                  {fmt(p.finishedAt ?? p.createdAt)}
+                  {p.pageCount ? t('publish.history.pages', { count: p.pageCount }) : ''}
                 </span>
                 {p.status === 'failed' && p.error && (
-                  <span className="adm-muted">（{p.error.message}）</span>
+                  <span className="adm-muted">
+                    {t('publish.history.error', { reason: st.pubError(p.error) })}
+                  </span>
                 )}
                 {p.approval && (
                   <span className="adm-muted" data-testid={`publication-${p.number}-approval`}>
-                    承認：{p.approval.approvedByName}（依頼：{p.approval.requestedByName}）
+                    {t('publish.history.approval', {
+                      approver: p.approval.approvedByName ?? '',
+                      requester: p.approval.requestedByName,
+                    })}
                   </span>
                 )}
-                {p.createdByName && <span className="adm-muted">公開：{p.createdByName}</span>}
+                {p.createdByName && (
+                  <span className="adm-muted">
+                    {t('publish.history.publishedBy', { name: p.createdByName })}
+                  </span>
+                )}
                 {canPublish && p.status === 'succeeded' && !p.live && (
                   <button
                     className="adm-btn adm-btn--small"
                     disabled={busy || !!active}
                     onClick={() => {
-                      if (!confirm(`公開 #${p.number} の内容に戻しますか？`)) return;
-                      void act(async () => {
-                        await apiFetch(`${base}/publications/restore`, {
-                          body: { requestId: newRequestId(), publicationId: p.id },
-                        });
-                        await loadPubs();
-                      }, `公開 #${p.number} の内容に戻しました`);
+                      if (!confirm(t('publish.history.restoreConfirm', { number: num(p.number) })))
+                        return;
+                      void act(
+                        async () => {
+                          await apiFetch(`${base}/publications/restore`, {
+                            body: { requestId: newRequestId(), publicationId: p.id },
+                          });
+                          await loadPubs();
+                        },
+                        t('publish.history.restoredNotice', { number: num(p.number) }),
+                      );
                     }}
                   >
-                    この版に戻す
+                    {t('publish.history.restore')}
                   </button>
                 )}
               </li>
@@ -738,16 +886,16 @@ function DomainsSection({
   act: (fn: () => Promise<unknown>, done?: string) => Promise<void>;
   reload: () => Promise<void>;
 }) {
+  const t = useT();
+  const st = useServerText();
   const [sub, setSub] = useState(settings.subdomain);
   const [host, setHost] = useState('');
   const [moveTo, setMoveTo] = useState<Record<string, string>>({});
   return (
-    <section className="adm-card adm-stack" aria-label="公開先・ドメイン">
-      <h2 className="adm-h2">公開先・ドメイン</h2>
+    <section className="adm-card adm-stack" aria-label={t('publish.domains.title')}>
+      <h2 className="adm-h2">{t('publish.domains.title')}</h2>
       {settings.certSimulated && (
-        <p className="adm-alert adm-alert--warn">
-          この環境の証明書は模擬です（実際の HTTPS 証明書は発行されません）。
-        </p>
+        <p className="adm-alert adm-alert--warn">{t('publish.domains.simulated')}</p>
       )}
       <form
         className="adm-row"
@@ -756,65 +904,65 @@ function DomainsSection({
           void act(async () => {
             await apiFetch(`${base}/subdomain`, { method: 'PUT', body: { subdomain: sub } });
             await reload();
-          }, 'サブドメインを変更しました');
+          }, t('publish.domains.subdomainChanged'));
         }}
       >
         <label className="adm-field" style={{ flex: '1 1 240px' }}>
-          <span>サブドメイン</span>
+          <span>{t('publish.domains.subdomain')}</span>
           <span className="adm-row" style={{ flexWrap: 'nowrap', fontWeight: 400 }}>
             <input
               value={sub}
               onChange={(e) => setSub(e.target.value)}
               disabled={!canPublish}
-              aria-label="サブドメイン"
+              aria-label={t('publish.domains.subdomain')}
             />
             <span className="adm-muted">.{settings.sitesBaseDomain}</span>
           </span>
         </label>
         {canPublish && (
           <button className="adm-btn" disabled={busy || sub === settings.subdomain}>
-            変更
+            {t('publish.domains.change')}
           </button>
         )}
       </form>
 
-      <h3 className="adm-h2">独自ドメイン</h3>
-      {settings.domains.length === 0 && <p className="adm-muted">独自ドメインはありません</p>}
-      <ul className="adm-list" aria-label="独自ドメインの一覧">
+      <h3 className="adm-h2">{t('publish.domains.custom')}</h3>
+      {settings.domains.length === 0 && <p className="adm-muted">{t('publish.domains.none')}</p>}
+      <ul className="adm-list" aria-label={t('publish.domains.list')}>
         {settings.domains.map((d) => (
           <li key={d.id} className="adm-card adm-stack" data-testid={`domain-${d.hostname}`}>
             <div className="adm-row">
               <strong>{d.hostname}</strong>
               <span className={`adm-badge ${DOMAIN_STATUS[d.status].cls}`}>
-                {DOMAIN_STATUS[d.status].label}
+                {t(`publish.domains.status.${d.status}`)}
               </span>
-              {d.isPrimary && <span className="adm-badge adm-badge--ok">主ドメイン</span>}
+              {d.isPrimary && (
+                <span className="adm-badge adm-badge--ok">{t('publish.domains.primary')}</span>
+              )}
               {d.status === 'active' && d.certSimulated && (
-                <span className="adm-badge">模擬の証明書</span>
+                <span className="adm-badge">{t('publish.domains.simulatedCert')}</span>
               )}
             </div>
             {d.lastError && d.status !== 'active' && (
               <p className="adm-muted" role="note">
-                {d.lastError.message}
+                {st.domainError(d.lastError)}
               </p>
             )}
             {d.status !== 'active' && (
               <div className="adm-stack" style={{ gap: 4 }}>
-                <p className="adm-muted">
-                  DNS に次のレコードを設定してから「所有を確認」を押してください。
-                </p>
+                <p className="adm-muted">{t('publish.domains.dnsHint')}</p>
                 <div style={{ overflowX: 'auto' }}>
                   <table className="adm-table">
                     <thead>
                       <tr>
-                        <th>種類</th>
-                        <th>名前</th>
-                        <th>値</th>
+                        <th>{t('publish.domains.colType')}</th>
+                        <th>{t('publish.domains.colName')}</th>
+                        <th>{t('publish.domains.colValue')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr>
-                        <td>TXT（所有確認）</td>
+                        <td>{t('publish.domains.txt')}</td>
                         <td>
                           <code>{d.dns.txt.name}</code>
                         </td>
@@ -823,7 +971,7 @@ function DomainsSection({
                         </td>
                       </tr>
                       <tr>
-                        <td>CNAME（向き先）</td>
+                        <td>{t('publish.domains.cname')}</td>
                         <td>
                           <code>{d.dns.cname.name}</code>
                         </td>
@@ -833,7 +981,7 @@ function DomainsSection({
                       </tr>
                       {d.dns.a.map((ip) => (
                         <tr key={ip}>
-                          <td>A（ドメインそのものの場合）</td>
+                          <td>{t('publish.domains.a')}</td>
                           <td>
                             <code>{d.hostname}</code>
                           </td>
@@ -844,7 +992,7 @@ function DomainsSection({
                       ))}
                       {d.dns.aaaa.map((ip) => (
                         <tr key={ip}>
-                          <td>AAAA（ドメインそのものの場合）</td>
+                          <td>{t('publish.domains.aaaa')}</td>
                           <td>
                             <code>{d.hostname}</code>
                           </td>
@@ -875,13 +1023,13 @@ function DomainsSection({
                           throw new ApiError(
                             400,
                             'not_verified',
-                            '所有を確認できませんでした',
+                            t('publish.domains.notVerified'),
                             null,
                           );
-                      }, '所有を確認しました。証明書を発行しています')
+                      }, t('publish.domains.verifiedNotice'))
                     }
                   >
-                    所有を確認
+                    {t('publish.domains.verify')}
                   </button>
                 )}
                 {d.status === 'active' && (
@@ -897,19 +1045,21 @@ function DomainsSection({
                       })
                     }
                   >
-                    {d.isPrimary ? '主ドメインを解除' : '主ドメインにする'}
+                    {d.isPrimary
+                      ? t('publish.domains.unsetPrimary')
+                      : t('publish.domains.setPrimary')}
                   </button>
                 )}
                 {d.status !== 'pending' && sites.length > 0 && (
                   <span className="adm-row">
                     <select
-                      aria-label={`${d.hostname} の付け替え先`}
+                      aria-label={t('publish.domains.moveTarget', { host: d.hostname })}
                       value={moveTo[d.id] ?? ''}
                       onChange={(e) => setMoveTo({ ...moveTo, [d.id]: e.target.value })}
                       className="adm-input"
                       style={{ width: 'auto' }}
                     >
-                      <option value="">付け替え先のサイト</option>
+                      <option value="">{t('publish.domains.moveTargetPlaceholder')}</option>
                       {sites.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
@@ -923,18 +1073,26 @@ function DomainsSection({
                         const target = sites.find((s) => s.id === moveTo[d.id]);
                         if (
                           !target ||
-                          !confirm(`${d.hostname} を「${target.name}」へ付け替えますか？`)
+                          !confirm(
+                            t('publish.domains.moveConfirm', {
+                              host: d.hostname,
+                              site: target.name,
+                            }),
+                          )
                         )
                           return;
-                        void act(async () => {
-                          await apiFetch(`${base}/domains/${d.id}/move`, {
-                            body: { siteId: target.id },
-                          });
-                          await reload();
-                        }, `${d.hostname} を「${target.name}」へ付け替えました`);
+                        void act(
+                          async () => {
+                            await apiFetch(`${base}/domains/${d.id}/move`, {
+                              body: { siteId: target.id },
+                            });
+                            await reload();
+                          },
+                          t('publish.domains.movedNotice', { host: d.hostname, site: target.name }),
+                        );
                       }}
                     >
-                      付け替える
+                      {t('publish.domains.move')}
                     </button>
                   </span>
                 )}
@@ -942,14 +1100,17 @@ function DomainsSection({
                   className="adm-btn adm-btn--small adm-btn--danger"
                   disabled={busy}
                   onClick={() => {
-                    if (!confirm(`${d.hostname} を外しますか？すぐに配信しなくなります`)) return;
-                    void act(async () => {
-                      await apiFetch(`${base}/domains/${d.id}`, { method: 'DELETE' });
-                      await reload();
-                    }, `${d.hostname} を外しました`);
+                    if (!confirm(t('publish.domains.removeConfirm', { host: d.hostname }))) return;
+                    void act(
+                      async () => {
+                        await apiFetch(`${base}/domains/${d.id}`, { method: 'DELETE' });
+                        await reload();
+                      },
+                      t('publish.domains.removedNotice', { host: d.hostname }),
+                    );
                   }}
                 >
-                  外す
+                  {t('publish.domains.remove')}
                 </button>
               </div>
             )}
@@ -965,20 +1126,20 @@ function DomainsSection({
               await apiFetch(`${base}/domains`, { body: { hostname: host } });
               setHost('');
               await reload();
-            }, 'ドメインを追加しました。DNS の設定を案内に従って行ってください');
+            }, t('publish.domains.addedNotice'));
           }}
         >
           <label className="adm-field" style={{ flex: '1 1 240px' }}>
-            <span>追加するドメイン</span>
+            <span>{t('publish.domains.addLabel')}</span>
             <input
               value={host}
               onChange={(e) => setHost(e.target.value)}
-              placeholder="例：www.example.co.jp"
+              placeholder={t('publish.domains.addPlaceholder')}
               required
             />
           </label>
           <button className="adm-btn" disabled={busy || !host.trim()}>
-            ドメインを追加
+            {t('publish.domains.add')}
           </button>
         </form>
       )}
@@ -999,17 +1160,17 @@ function SharesSection({
   act: (fn: () => Promise<unknown>, done?: string) => Promise<void>;
   reload: () => Promise<void>;
 }) {
+  const t = useT();
+  const fmt = useFmt();
   const [label, setLabel] = useState('');
   const [emails, setEmails] = useState('');
   const [days, setDays] = useState(14);
   const [pin, setPin] = useState(true);
   const [created, setCreated] = useState<Share | null>(null);
   return (
-    <section className="adm-card adm-stack" aria-label="限定共有">
-      <h2 className="adm-h2">下書きの限定共有</h2>
-      <p className="adm-muted">
-        公開前の下書きを、許可したメールアドレスの人だけに見せます。閲覧者はメールで届く確認コードを入力します。
-      </p>
+    <section className="adm-card adm-stack" aria-label={t('publish.shares.region')}>
+      <h2 className="adm-h2">{t('publish.shares.title')}</h2>
+      <p className="adm-muted">{t('publish.shares.lead')}</p>
       {canEdit && (
         <form
           className="adm-stack"
@@ -1031,56 +1192,66 @@ function SharesSection({
               setLabel('');
               setEmails('');
               await reload();
-            }, '共有リンクを作成しました');
+            }, t('publish.shares.createdNotice'));
           }}
         >
           <div className="adm-row">
             <label className="adm-field" style={{ flex: '1 1 200px' }}>
-              <span>共有の名前</span>
+              <span>{t('publish.shares.name')}</span>
               <input
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
-                placeholder="例：A社様 確認用"
+                placeholder={t('publish.shares.namePlaceholder')}
                 required
               />
             </label>
             <label className="adm-field">
-              <span>有効期限</span>
+              <span>{t('publish.shares.expiry')}</span>
               <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-                <option value={7}>7日</option>
-                <option value={14}>14日</option>
-                <option value={30}>30日</option>
+                <option value={7}>{t('publish.shares.days', { count: 7 })}</option>
+                <option value={14}>{t('publish.shares.days', { count: 14 })}</option>
+                <option value={30}>{t('publish.shares.days', { count: 30 })}</option>
               </select>
             </label>
           </div>
           <label className="adm-field">
-            <span>閲覧を許可するメールアドレス（改行・カンマ区切り）</span>
+            <span>{t('publish.shares.emails')}</span>
             <textarea value={emails} onChange={(e) => setEmails(e.target.value)} required />
           </label>
           <label className="adm-row">
             <input type="checkbox" checked={pin} onChange={(e) => setPin(e.target.checked)} />
-            今の下書きの版に固定する（外すと、共有後の編集も見えます）
+            {t('publish.shares.pin')}
           </label>
           <div>
-            <button className="adm-btn adm-btn--primary">共有リンクを作成</button>
+            <button className="adm-btn adm-btn--primary">{t('publish.shares.create')}</button>
           </div>
         </form>
       )}
       {created && (
         <p className="adm-alert adm-alert--ok">
-          共有リンク：<code data-testid="share-url">{created.url}</code>
+          {t('publish.shares.link')}
+          <code data-testid="share-url">{created.url}</code>
         </p>
       )}
-      <ul className="adm-list" aria-label="限定共有の一覧">
+      <ul className="adm-list" aria-label={t('publish.shares.list')}>
         {shares.map((s) => (
           <li key={s.id} className="adm-row">
             <strong>{s.label}</strong>
             <span className={`adm-badge ${s.active ? 'adm-badge--ok' : ''}`}>
-              {s.active ? '有効' : s.revokedAt ? '取り消し済み' : '期限切れ'}
+              {s.active
+                ? t('publish.shares.status.active')
+                : s.revokedAt
+                  ? t('publish.shares.status.revoked')
+                  : t('publish.shares.status.expired')}
             </span>
             <span className="adm-muted">
-              {s.revisionNumber ? `版 ${s.revisionNumber}` : '最新の下書き'}・{s.emails.join('、')}
-              ・{fmt(s.expiresAt)} まで
+              {s.revisionNumber
+                ? t('publish.version', { number: num(s.revisionNumber) })
+                : t('publish.shares.latestDraft')}
+              {t('publish.sep')}
+              {s.emails.join(t('publish.shares.emailSep'))}
+              {t('publish.sep')}
+              {t('publish.shares.until', { when: fmt(s.expiresAt) })}
             </span>
             {s.active && (
               <>
@@ -1089,24 +1260,24 @@ function SharesSection({
                   onClick={() =>
                     void navigator.clipboard
                       ?.writeText(s.url)
-                      .then(() => alert('リンクをコピーしました'))
-                      .catch(() => prompt('リンク', s.url))
+                      .then(() => alert(t('publish.shares.copied')))
+                      .catch(() => prompt(t('publish.shares.linkPrompt'), s.url))
                   }
                 >
-                  リンクをコピー
+                  {t('publish.shares.copy')}
                 </button>
                 {canEdit && (
                   <button
                     className="adm-btn adm-btn--small adm-btn--danger"
                     onClick={() => {
-                      if (!confirm(`「${s.label}」の共有を取り消しますか？`)) return;
+                      if (!confirm(t('publish.shares.revokeConfirm', { name: s.label }))) return;
                       void act(async () => {
                         await apiFetch(`${base}/shares/${s.id}/revoke`, { method: 'POST' });
                         await reload();
-                      }, '共有を取り消しました');
+                      }, t('publish.shares.revokedNotice'));
                     }}
                   >
-                    取り消す
+                    {t('publish.shares.revoke')}
                   </button>
                 )}
               </>
