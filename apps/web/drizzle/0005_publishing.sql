@@ -80,8 +80,12 @@ CREATE TABLE "site_publications" (
 );
 --> statement-breakpoint
 ALTER TABLE "sites" ADD COLUMN "subdomain" text;--> statement-breakpoint
--- 既存サイトのサブドメイン：サイトID（組織内で一意）＋サイトの内部IDの先頭6文字（全体で一意）
+-- 既存サイトのサブドメイン：サイトID（組織内で一意）＋サイトの内部IDの先頭6文字（全体で一意）。
+-- sites は RLS を強制しているため、アプリの非特権ロールで移行するときは組織をまたぐ更新を明示する
+-- （移行は1つのトランザクションで実行され、is_local の設定はその中に限られる）
+SELECT set_config('app.bypass_rls', 'on', true);--> statement-breakpoint
 UPDATE "sites" SET "subdomain" = "slug" || '-' || substr(replace("id"::text, '-', ''), 1, 6) WHERE "subdomain" IS NULL;--> statement-breakpoint
+SELECT set_config('app.bypass_rls', 'off', true);--> statement-breakpoint
 ALTER TABLE "sites" ALTER COLUMN "subdomain" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "sites" ADD COLUMN "published_publication_id" uuid;--> statement-breakpoint
 ALTER TABLE "sites" ADD COLUMN "published_at" timestamp with time zone;--> statement-breakpoint

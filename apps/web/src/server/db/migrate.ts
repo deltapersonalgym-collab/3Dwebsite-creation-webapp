@@ -7,10 +7,13 @@ export function migrationsFolder(): string {
   return process.env.MIGRATIONS_DIR ?? path.resolve(process.cwd(), 'drizzle');
 }
 
-export async function runMigrations(connectionString: string): Promise<void> {
+export async function runMigrations(
+  connectionString: string,
+  folder: string = migrationsFolder(),
+): Promise<void> {
   const { db, pool } = createDb(connectionString, 1);
   try {
-    await migrate(db, { migrationsFolder: migrationsFolder() });
+    await migrate(db, { migrationsFolder: folder });
   } finally {
     await pool.end();
   }
