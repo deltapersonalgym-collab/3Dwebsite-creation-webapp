@@ -139,6 +139,12 @@ export const organizations = pgTable('organizations', {
     .default({ timezone: 'Asia/Tokyo', currency: 'JPY', locale: 'ja-JP' }),
   /** AI生成の月間上限（円）。null は配備設定の既定値（AI_MONTHLY_BUDGET_YEN）を使う。M08 で契約プランから設定する。 */
   aiMonthlyBudgetYen: integer('ai_monthly_budget_yen'),
+  /** 公開に承認を必須にする（M09）。承認された版だけを公開できる */
+  requirePublishApproval: boolean('require_publish_approval').notNull().default(false),
+  /** 組織の削除の申請（M09）。予定の時刻まで公開を止めて閲覧のみにし、その後に削除する */
+  deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
+  deletionScheduledFor: timestamp('deletion_scheduled_for', { withTimezone: true }),
+  deletionRequestedBy: uuid('deletion_requested_by'),
   ...timestamps,
 });
 export type Organization = typeof organizations.$inferSelect;
@@ -243,6 +249,9 @@ export const sites = pgTable(
       .default({ mode: 'off' }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /** ブランド（色・書体・ロゴ）の固定（M09）。固定中は手動・AI・復元のどれでも変更しない */
+    brandLockedAt: timestamp('brand_locked_at', { withTimezone: true }),
+    brandLockedBy: uuid('brand_locked_by').references(() => users.id, { onDelete: 'set null' }),
     ...timestamps,
   },
   (t) => [
@@ -419,13 +428,19 @@ export const auditEvents = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'cascade' }),
     actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** 記録した時点の担当者の名前とメールアドレス（M09。退会・改名の後も履歴で照合できるように残す） */
+    actorName: text('actor_name'),
+    actorEmail: text('actor_email'),
     action: text('action').notNull(),
     targetType: text('target_type').notNull(),
     targetId: text('target_id'),
     data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('audit_events_org_idx').on(t.orgId, t.createdAt)],
+  (t) => [
+    index('audit_events_org_idx').on(t.orgId, t.createdAt),
+    index('audit_events_org_action_idx').on(t.orgId, t.action, t.createdAt),
+  ],
 );
 
 export const emailStatus = pgEnum('email_status', ['pending', 'sent', 'failed']);
@@ -650,6 +665,8 @@ export const sitePublications = pgTable(
     pageCount: integer('page_count'),
     byteSize: bigint('byte_size', { mode: 'number' }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    /** 公開の根拠にした承認（M09。承認が必須の組織の公開で記録する） */
+    reviewId: uuid('review_id'),
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
     ...timestamps,
@@ -1406,3 +1423,95 @@ export const supportMessages = pgTable(
   ],
 );
 export type SupportMessage = typeof supportMessages.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// 企業運用（M09）：公開の承認・データの書き出し
+// ---------------------------------------------------------------------------
+export const reviewStatus = pgEnum('review_status', [
+  /** 承認待ち */
+  'pending',
+  /** 承認済み（この版だけを公開できる） */
+  'approved',
+  /** 差し戻し（理由つき） */
+  'rejected',
+  /** 依頼した人・承認者が取り下げた */
+  'withdrawn',
+  /** 依頼・承認の後に下書きが変わったため無効 */
+  'superseded',
+]);
+export type ReviewStatus = (typeof reviewStatus.enumValues)[number];
+
+/** 公開の承認。下書きの特定の版に結び付け、版が変われば無効にする */
+export const siteReviews = pgTable(
+  'site_reviews',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    revisionId: uuid('revision_id')
+      .notNull()
+      .references(() => siteRevisions.id, { onDelete: 'cascade' }),
+    revisionNumber: integer('revision_number').notNull(),
+    status: reviewStatus('status').notNull().default('pending'),
+    requestNote: text('request_note').notNull().default(''),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    requestedByName: text('requested_by_name').notNull(),
+    decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
+    decidedByName: text('decided_by_name'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decisionNote: text('decision_note'),
+    /** この承認で最後に公開した公開版 */
+    publicationId: uuid('publication_id'),
+    ...timestamps,
+  },
+  (t) => [
+    // 1つのサイトで承認待ちは1件だけ
+    uniqueIndex('site_reviews_one_pending_uq')
+      .on(t.siteId)
+      .where(sql`status = 'pending'`),
+    index('site_reviews_site_idx').on(t.siteId, t.createdAt),
+    index('site_reviews_org_status_idx').on(t.orgId, t.status),
+  ],
+);
+export type SiteReview = typeof siteReviews.$inferSelect;
+
+export const exportStatus = pgEnum('export_status', [
+  'queued',
+  'running',
+  'succeeded',
+  'failed',
+  'expired',
+]);
+
+export interface ExportPart {
+  key: string;
+  bytes: number;
+  files: number;
+}
+
+/** 組織のデータの書き出し（ZIP を分けて保存し、期限まで管理者がダウンロードできる） */
+export const orgExports = pgTable(
+  'org_exports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    status: exportStatus('status').notNull().default('queued'),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    requestedByName: text('requested_by_name').notNull(),
+    jobId: uuid('job_id'),
+    parts: jsonb('parts').$type<ExportPart[]>().notNull().default([]),
+    totalBytes: bigint('total_bytes', { mode: 'number' }).notNull().default(0),
+    error: jsonb('error').$type<{ code: string; message: string }>(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index('org_exports_org_idx').on(t.orgId, t.createdAt)],
+);
+export type OrgExport = typeof orgExports.$inferSelect;

@@ -2,7 +2,8 @@ import type { MemberRole } from './db/schema';
 
 /**
  * 権限。読み書き・検索・共有・非同期処理で同じ判定を使う。
- * M09 で承認フローを追加する際も、ここに権限を足して役割へ割り当てる。
+ * 公開の承認（M09）：編集者が承認を依頼し（site.edit）、承認者が承認・差し戻し（site.approve）、
+ * 公開担当が承認された版を公開する（site.publish）。
  */
 export const PERMISSIONS = [
   'org.view',
@@ -26,6 +27,14 @@ export const PERMISSIONS = [
   /** 拡張の開発者として登録・版の提出・秘密鍵の作り直し（M07） */
   'extensions.develop',
   'billing.manage',
+  /** サイトのブランド（色・書体・ロゴ）の固定と解除（M09） */
+  'brand.manage',
+  /** 組織の監査履歴の閲覧と書き出し（M09） */
+  'audit.view',
+  /** 組織のデータの書き出し（M09） */
+  'org.export',
+  /** 組織の削除の申請と取り消し（M09。所有者だけ） */
+  'org.delete',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -34,7 +43,7 @@ const VIEW: Permission[] = ['org.view', 'site.view'];
 
 export const ROLE_PERMISSIONS: Record<MemberRole, ReadonlySet<Permission>> = {
   owner: ALL,
-  admin: new Set(PERMISSIONS.filter((p) => p !== 'billing.manage')),
+  admin: new Set(PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'org.delete')),
   editor: new Set<Permission>([...VIEW, 'site.create', 'site.edit', 'asset.upload', 'forms.view']),
   approver: new Set<Permission>([...VIEW, 'site.approve', 'facts.verify']),
   publisher: new Set<Permission>([...VIEW, 'site.publish']),

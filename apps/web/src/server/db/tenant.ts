@@ -46,3 +46,11 @@ export async function asSystemWithin<T>(tx: Tx, fn: () => Promise<T>): Promise<T
     await tx.execute(sql`select set_config('app.bypass_rls', ${restore}, true)`);
   }
 }
+
+/**
+ * 監査履歴の削除を、このトランザクションの間だけ認める（組織の削除・退会で組織ごと消すとき）。
+ * 監査履歴は DB のトリガーで追記だけに制限している（マイグレーション 0011）。
+ */
+export async function allowAuditPurge(tx: Tx): Promise<void> {
+  await tx.execute(sql`select set_config('app.audit_purge', 'on', true)`);
+}

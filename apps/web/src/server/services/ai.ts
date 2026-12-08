@@ -1,4 +1,4 @@
-import { migrateDocument, type SiteDocument } from '@mirai/site-schema';
+import { migrateDocument, type EditOp, type SiteDocument } from '@mirai/site-schema';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { loadEntitlements } from '../billing/entitlements';
@@ -586,10 +586,10 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           })
           .where(eq(aiRuns.id, runId))
           .returning();
-        return { run: running!, head: head!, facts, usage };
+        return { run: running!, head: head!, facts, usage, brandLocked: !!site.brandLockedAt };
       });
       if (!start) return { status: 'cancelled' };
-      const { run, head, facts, usage } = start;
+      const { run, head, facts, usage, brandLocked } = start;
 
       if (!getConfig().AI_ENABLED) {
         await finish(db, run, delta(undefined), {
@@ -679,6 +679,26 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         return { status: 'refused' };
       }
 
+      // ブランドが固定されたサイトでは、色・書体・ロゴの変更を外して残りを保存する（M09）
+      if (brandLocked) {
+        const kept = withoutBrandChanges(outcome.ops);
+        if (kept.removed) {
+          outcome.notes.push(
+            'ブランド（色・書体・ロゴ）は固定されているため、その部分は変更しませんでした',
+          );
+          if (kept.ops.length === 0) {
+            await finish(db, run, used, {
+              status: 'refused',
+              summary:
+                'このサイトのブランド（色・書体・ロゴ）は固定されているため、変更しませんでした。変更するには、管理者が固定を解除してください',
+              finishedAt: new Date(),
+            });
+            return { status: 'refused' };
+          }
+          outcome.ops = kept.ops;
+        }
+      }
+
       // 検証済みの操作を、推論に渡した版を基準に保存する。生成中に他の編集があれば
       // 対象が重ならないときだけ最新版へ再適用し、重なれば保存しない（元の版は残る）
       const save = (rebase: boolean) =>
@@ -764,3 +784,31 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
 }
 
 export const aiRunHandler = createAiRunHandler();
+
+const BRAND_KEYS = ['colors', 'typography', 'logo'] as const;
+
+/** テーマの変更から、ブランド（色・書体・ロゴ）の部分を外す（ブランドの固定中の AI の結果に使う） */
+export function withoutBrandChanges(ops: EditOp[]): { ops: EditOp[]; removed: boolean } {
+  let removed = false;
+  const out: EditOp[] = [];
+  for (const op of ops) {
+    if (op.op !== 'update_theme') {
+      out.push(op);
+      continue;
+    }
+    const changes = { ...(op.changes as Record<string, unknown>) };
+    for (const k of BRAND_KEYS)
+      if (k in changes) {
+        delete changes[k];
+        removed = true;
+      }
+    const unset = (op.unset ?? []).filter((p) => {
+      const brand = BRAND_KEYS.some((k) => p === k || p.startsWith(`${k}.`));
+      if (brand) removed = true;
+      return !brand;
+    });
+    if (Object.keys(changes).length > 0 || unset.length > 0)
+      out.push({ ...op, changes, unset: unset.length ? unset : undefined });
+  }
+  return { ops: out, removed };
+}

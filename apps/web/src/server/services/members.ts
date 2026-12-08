@@ -39,23 +39,44 @@ export async function updateOrg(ctx: OrgContext, raw: unknown) {
           '組織URLは半角英小文字・数字・ハイフン3〜40文字です',
         )
         .optional(),
+      /** 公開の前に承認を必須にする（M09） */
+      requirePublishApproval: z.boolean().optional(),
     })
     .parse(raw);
   return inOrg(ctx, async (tx) => {
     try {
+      const [before] = await tx
+        .select({ requirePublishApproval: organizations.requirePublishApproval })
+        .from(organizations)
+        .where(eq(organizations.id, ctx.orgId))
+        .for('update');
       const [org] = await tx
         .update(organizations)
         .set({ ...input, updatedAt: new Date() })
         .where(eq(organizations.id, ctx.orgId))
         .returning();
-      await recordAudit(tx, {
-        orgId: ctx.orgId,
-        actorUserId: ctx.userId,
-        action: 'org.update',
-        targetType: 'organization',
-        targetId: ctx.orgId,
-        data: input,
-      });
+      const { requirePublishApproval, ...profile } = input;
+      if (Object.keys(profile).length > 0)
+        await recordAudit(tx, {
+          orgId: ctx.orgId,
+          actorUserId: ctx.userId,
+          action: 'org.update',
+          targetType: 'organization',
+          targetId: ctx.orgId,
+          data: profile,
+        });
+      if (
+        requirePublishApproval !== undefined &&
+        requirePublishApproval !== before?.requirePublishApproval
+      )
+        await recordAudit(tx, {
+          orgId: ctx.orgId,
+          actorUserId: ctx.userId,
+          action: requirePublishApproval ? 'org.approval.require' : 'org.approval.optional',
+          targetType: 'organization',
+          targetId: ctx.orgId,
+          data: { requirePublishApproval },
+        });
       return org!;
     } catch (err) {
       if (

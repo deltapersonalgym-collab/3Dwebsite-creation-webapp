@@ -10,12 +10,15 @@ import {
   businessFacts,
   siteRevisions,
   sitePublications,
+  siteReviews,
   sites,
+  users,
   type PublicationError,
   type PublicationManifest,
   type PublicationStatus,
   type PublishCheck,
   type SitePublication,
+  type SiteReview,
 } from '../db/schema';
 import { type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
@@ -31,6 +34,7 @@ import {
 import { computeRedirects, manifestPages, seoSummary, type PageSeoSummary } from '../publish/seo';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
+import { approvalForPublish } from './reviews';
 import { inOrg, requirePermission, type OrgContext } from './context';
 
 export const PUBLISH_JOB = 'site.publish';
@@ -73,16 +77,32 @@ export interface PublicationView {
   attempts: number;
   live: boolean;
   createdBy: string | null;
+  /** 公開した人の名前（M09。公開の履歴で、誰がどの版を承認・公開したかを照合する） */
+  createdByName: string | null;
+  /** 公開の根拠にした承認（承認が必須の組織の公開） */
+  approval: {
+    reviewId: string;
+    requestedByName: string;
+    approvedByName: string | null;
+    approvedAt: Date | null;
+  } | null;
   createdAt: Date;
   startedAt: Date | null;
   finishedAt: Date | null;
+}
+
+interface ViewExtras {
+  names?: Map<string, string>;
+  reviews?: Map<string, SiteReview>;
 }
 
 function toView(
   p: SitePublication,
   liveId: string | null,
   numbers: Map<string, number> = new Map(),
+  extras: ViewExtras = {},
 ): PublicationView {
+  const review = p.reviewId ? extras.reviews?.get(p.reviewId) : undefined;
   return {
     id: p.id,
     number: p.number,
@@ -99,6 +119,15 @@ function toView(
     attempts: p.attempts,
     live: p.id === liveId,
     createdBy: p.createdBy,
+    createdByName: p.createdBy ? (extras.names?.get(p.createdBy) ?? null) : null,
+    approval: review
+      ? {
+          reviewId: review.id,
+          requestedByName: review.requestedByName,
+          approvedByName: review.decidedByName,
+          approvedAt: review.decidedAt,
+        }
+      : null,
     createdAt: p.createdAt,
     startedAt: p.startedAt,
     finishedAt: p.finishedAt,
@@ -292,6 +321,8 @@ export async function requestPublish(
         { headRevisionId: site.draftRevisionId, headRevisionNumber: site.draftRevisionNumber },
       );
     }
+    // 承認が必須の組織では、この版の承認が必要（承認の後に下書きが変われば先頭の版が変わり、ここで断る）
+    const review = await approvalForPublish(tx, ctx.orgId, siteId, input.revisionId);
     const loaded = await loadDocument(tx, ctx.orgId, siteId, input.revisionId);
     if (!loaded) throw notFound('版');
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
@@ -326,8 +357,14 @@ export async function requestPublish(
         requestId: input.requestId,
         checks,
         createdBy: ctx.userId,
+        reviewId: review?.id ?? null,
       })
       .returning();
+    if (review)
+      await tx
+        .update(siteReviews)
+        .set({ publicationId: pub!.id, updatedAt: new Date() })
+        .where(eq(siteReviews.id, review.id));
     const { job } = await enqueueJob(tx, {
       type: PUBLISH_JOB,
       orgId: ctx.orgId,
@@ -348,7 +385,14 @@ export async function requestPublish(
       action: 'site.publish.request',
       targetType: 'site',
       targetId: siteId,
-      data: { publicationId: pub!.id, number, revisionNumber: loaded.rev.number },
+      data: {
+        publicationId: pub!.id,
+        number,
+        revisionNumber: loaded.rev.number,
+        ...(review
+          ? { reviewId: review.id, approvedBy: review.decidedByName, approvedAt: review.decidedAt }
+          : {}),
+      },
     });
     return { publication: toView(withJob!, site.publishedPublicationId), created: true };
   });
@@ -551,7 +595,29 @@ export async function listPublications(
         .where(inArray(sitePublications.id, missing));
       for (const m of more) numbers.set(m.id, m.number);
     }
-    return { publications: rows.map((r) => toView(r, site.live, numbers)), liveId: site.live };
+    const userIds = [...new Set(rows.map((r) => r.createdBy).filter((x): x is string => !!x))];
+    const names = new Map(
+      userIds.length
+        ? (
+            await tx
+              .select({ id: users.id, name: users.displayName })
+              .from(users)
+              .where(inArray(users.id, userIds))
+          ).map((u) => [u.id, u.name])
+        : [],
+    );
+    const reviewIds = rows.map((r) => r.reviewId).filter((x): x is string => !!x);
+    const reviews = new Map(
+      reviewIds.length
+        ? (await tx.select().from(siteReviews).where(inArray(siteReviews.id, reviewIds))).map(
+            (r) => [r.id, r],
+          )
+        : [],
+    );
+    return {
+      publications: rows.map((r) => toView(r, site.live, numbers, { names, reviews })),
+      liveId: site.live,
+    };
   });
 }
 

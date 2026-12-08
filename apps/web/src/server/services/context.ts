@@ -32,6 +32,7 @@ export const READ_ONLY_BLOCKED: ReadonlySet<Permission> = new Set<Permission>([
   'analytics.manage',
   'extensions.manage',
   'extensions.develop',
+  'brand.manage',
 ]);
 
 /** 組織への所属を確認する。所属していなければ組織の存在を明かさず 404。 */

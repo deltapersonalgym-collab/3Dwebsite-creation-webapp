@@ -28,7 +28,7 @@ import {
   type PublicationManifest,
   type User,
 } from '../db/schema';
-import { withSystem, type Tx } from '../db/tenant';
+import { allowAuditPurge, withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict } from '../errors';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
@@ -260,6 +260,7 @@ export async function withdrawAccount(
       ];
       if (n > 0)
         throw conflict('withdraw_changed', '組織のメンバーが変わりました。もう一度お試しください');
+      await allowAuditPurge(tx);
       await tx.delete(organizations).where(inArray(organizations.id, ids));
     }
     await recordAudit(tx, {

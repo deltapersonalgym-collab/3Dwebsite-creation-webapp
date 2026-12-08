@@ -20,6 +20,7 @@ import type { Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
+import { supersedeReviews } from './reviews';
 
 export const SiteSlug = z
   .string()
@@ -219,7 +220,29 @@ interface CommitInput {
   undoOfRevisionId?: string;
 }
 
+/** ブランドとして固定する項目（色・書体・ロゴ）。余白・角の丸みは固定しない */
+export function brandOf(doc: SiteDocument) {
+  return {
+    colors: doc.theme.colors,
+    typography: doc.theme.typography,
+    logo: doc.theme.logo ?? null,
+  };
+}
+
+export function brandChanged(before: SiteDocument, after: SiteDocument): boolean {
+  return JSON.stringify(brandOf(before)) !== JSON.stringify(brandOf(after));
+}
+
+export const brandLockedError = () =>
+  conflict(
+    'brand_locked',
+    'このサイトのブランド（色・書体・ロゴ）は固定されています。変更するには、管理者が固定を解除してください',
+  );
+
 async function commitRevision(tx: Tx, ctx: OrgContext, input: CommitInput) {
+  // ブランドの固定：手動の編集・AI・版の復元・取り消しのどれでも、色・書体・ロゴを変えない（M09）
+  if (input.site.brandLockedAt && brandChanged(readDocument(input.head).document, input.document))
+    throw brandLockedError();
   const number = input.site.draftRevisionNumber + 1;
   const [rev] = await tx
     .insert(siteRevisions)
@@ -248,6 +271,8 @@ async function commitRevision(tx: Tx, ctx: OrgContext, input: CommitInput) {
     .returning({ id: sites.id });
   if (moved.length === 0)
     throw conflict('revision_conflict', '他の編集が先に保存されました。再読込してください');
+  // 下書きが進んだので、前の版への承認待ち・未公開の承認は無効にする（古い承認で公開させない）
+  await supersedeReviews(tx, input.site.id, rev!.id);
   await recordAudit(tx, {
     orgId: ctx.orgId,
     actorUserId: ctx.userId,
@@ -628,6 +653,43 @@ export async function updateSite(ctx: OrgContext, siteId: string, raw: unknown) 
       targetType: 'site',
       targetId: site.id,
       data: input,
+    });
+    return updated!;
+  });
+}
+
+/**
+ * ブランド（色・書体・ロゴ）の固定と解除（M09）。固定中は誰の編集・AI・版の復元でも変更しない。
+ * 変えるときは、管理者が解除 → 変更 → 固定し直す（それぞれ監査履歴に残る）。
+ */
+export async function setBrandLock(ctx: OrgContext, siteId: string, raw: unknown) {
+  requirePermission(ctx, 'brand.manage');
+  const { locked } = z.object({ locked: z.boolean() }).parse(raw);
+  return inOrg(ctx, async (tx) => {
+    const site = await loadSite(tx, ctx, siteId, true);
+    if (!!site.brandLockedAt === locked) return site;
+    const [updated] = await tx
+      .update(sites)
+      .set({
+        brandLockedAt: locked ? new Date() : null,
+        brandLockedBy: locked ? ctx.userId : null,
+        updatedAt: new Date(),
+      })
+      .where(eq(sites.id, site.id))
+      .returning();
+    const head = site.draftRevisionId
+      ? await loadRevision(tx, ctx, site.id, site.draftRevisionId)
+      : null;
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: locked ? 'site.brand.lock' : 'site.brand.unlock',
+      targetType: 'site',
+      targetId: site.id,
+      data: {
+        revisionNumber: site.draftRevisionNumber,
+        ...(head ? { brand: brandOf(readDocument(head).document) } : {}),
+      },
     });
     return updated!;
   });
