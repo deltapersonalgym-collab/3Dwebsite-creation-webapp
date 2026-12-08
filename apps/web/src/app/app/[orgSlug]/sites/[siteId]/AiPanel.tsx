@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFormat, useT } from '@/i18n/client';
+import { useLabels } from '@/i18n/labels';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 /** サーバーの AiRunView のうち画面で使う項目 */
@@ -29,19 +31,8 @@ interface Usage {
 }
 
 const ACTIVE = new Set<AiRun['status']>(['queued', 'running']);
-const STATUS_LABELS: Record<AiRun['status'], string> = {
-  queued: '順番待ち',
-  running: '作業中',
-  needs_input: '確認待ち',
-  refused: '実行せず',
-  succeeded: '完了',
-  failed: '失敗',
-  cancelled: '中止',
-};
 
 const newRequestId = () => `req_${crypto.randomUUID()}`;
-const yen = (v: number) =>
-  `${v.toLocaleString('ja-JP', { maximumFractionDigits: v < 10 ? 2 : 0 })}円`;
 
 export interface AiTarget {
   /** ScopeRef（page:… / section:…）。null はサイト全体 */
@@ -65,6 +56,10 @@ export function AiPanel(props: {
   onUndo: (revisionId: string) => Promise<void>;
 }) {
   const { base, onApplied } = props;
+  const t = useT();
+  const fmt = useFormat();
+  const labels = useLabels();
+  const statusLabel = (s: AiRun['status']) => t(`studio.ai.status.${s}`);
   const [kind, setKind] = useState<'edit' | 'draft'>(props.suggestDraft ? 'draft' : 'edit');
   const [text, setText] = useState('');
   const [answer, setAnswer] = useState('');
@@ -145,7 +140,7 @@ export function AiPanel(props: {
         }
       }
       if (!(e instanceof ApiError && e.code === 'network')) requestId.current = newRequestId();
-      setError(e instanceof ApiError ? e.message : '依頼できませんでした');
+      setError(e instanceof ApiError ? e.message : t('editor.ai.error.send'));
       return false;
     } finally {
       setSending(false);
@@ -154,12 +149,8 @@ export function AiPanel(props: {
 
   async function submit() {
     const instruction = text.trim();
-    if (!instruction) return setError('依頼内容を入力してください');
-    if (
-      kind === 'draft' &&
-      !confirm('今の下書きをAIの初稿で置き換えます。あとで「取り消す」で元に戻せます。続けますか？')
-    )
-      return;
+    if (!instruction) return setError(t('editor.ai.error.instructionRequired'));
+    if (kind === 'draft' && !confirm(t('editor.ai.confirmDraft'))) return;
     const ok = await send({
       kind,
       instruction,
@@ -174,7 +165,7 @@ export function AiPanel(props: {
       const r = await apiFetch<{ run: AiRun }>(`${base}/ai/runs/${run.id}/cancel`, { body: {} });
       setRun(r.run);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '中止できませんでした');
+      setError(e instanceof ApiError ? e.message : t('editor.ai.error.cancel'));
     }
   }
 
@@ -186,18 +177,21 @@ export function AiPanel(props: {
 
   const busy = props.disabled || sending || active;
   // ページや選択を切り替えて選択肢から消えた対象は送らない（サイト全体に戻す）
-  const effectiveTarget = props.targets.some((t) => (t.ref ?? '') === target) ? target : '';
+  const effectiveTarget = props.targets.some((x) => (x.ref ?? '') === target) ? target : '';
   const usagePct = usage ? Math.min(100, (usage.usedYen / Math.max(usage.budgetYen, 1)) * 100) : 0;
 
   return (
-    <section className="adm-card adm-stack ai-panel" aria-label="AIに依頼">
+    <section className="adm-card adm-stack ai-panel" aria-label={t('editor.ai.ask')}>
       <div className="adm-row" style={{ justifyContent: 'space-between' }}>
         <h2 className="adm-h2" style={{ margin: 0 }}>
-          AIに依頼
+          {t('editor.ai.ask')}
         </h2>
         {usage && (
-          <span className="adm-muted" title="今月のAI利用（推論の原価）と組織の上限">
-            今月 {yen(usage.usedYen)} / 上限 {yen(usage.budgetYen)}
+          <span className="adm-muted" title={t('editor.ai.usageHint')}>
+            {t('editor.ai.usage', {
+              used: fmt.yen(usage.usedYen),
+              budget: fmt.yen(usage.budgetYen),
+            })}
           </span>
         )}
       </div>
@@ -207,12 +201,12 @@ export function AiPanel(props: {
           className={`adm-alert ${usage.exceeded ? 'adm-alert--error' : 'adm-alert--warn'}`}
         >
           {usage.exceeded
-            ? '今月のAI利用の上限に達しました。手動の編集は続けられます。'
-            : `今月のAI利用が上限の${Math.round(usagePct)}%に達しています。`}
+            ? t('editor.ai.budgetExceeded')
+            : t('editor.ai.budgetNear', { percent: Math.round(usagePct) })}
         </div>
       )}
 
-      <div role="radiogroup" aria-label="依頼の種類" className="adm-row">
+      <div role="radiogroup" aria-label={t('editor.ai.kind')} className="adm-row">
         <label className="adm-row" style={{ gap: 4 }}>
           <input
             type="radio"
@@ -220,7 +214,7 @@ export function AiPanel(props: {
             checked={kind === 'edit'}
             onChange={() => setKind('edit')}
           />
-          部分修正
+          {t('editor.ai.kindEdit')}
         </label>
         <label className="adm-row" style={{ gap: 4 }}>
           <input
@@ -229,7 +223,7 @@ export function AiPanel(props: {
             checked={kind === 'draft'}
             onChange={() => setKind('draft')}
           />
-          初稿を作る（全体を作り直す）
+          {t('editor.ai.kindDraft')}
         </label>
       </div>
 
@@ -242,18 +236,18 @@ export function AiPanel(props: {
       >
         {kind === 'edit' && (
           <label className="adm-field">
-            <span>対象</span>
+            <span>{t('editor.ai.target')}</span>
             <select value={effectiveTarget} onChange={(e) => setTarget(e.target.value)}>
-              {props.targets.map((t) => (
-                <option key={t.ref ?? ''} value={t.ref ?? ''}>
-                  {t.label}
+              {props.targets.map((x) => (
+                <option key={x.ref ?? ''} value={x.ref ?? ''}>
+                  {x.label}
                 </option>
               ))}
             </select>
           </label>
         )}
         <label className="adm-field">
-          <span>{kind === 'draft' ? '誰に、何を伝え、どんな行動をしてほしいか' : '依頼内容'}</span>
+          <span>{kind === 'draft' ? t('editor.ai.draftLabel') : t('editor.ai.instruction')}</span>
           <textarea
             name="instruction"
             rows={kind === 'draft' ? 5 : 3}
@@ -261,20 +255,18 @@ export function AiPanel(props: {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={
-              kind === 'draft'
-                ? '例：店舗・オフィス向けのLED照明「リングライト R1」を紹介し、資料請求につなげたい。設備担当者向け。'
-                : '例：製品だけ半分の速さで回して／施工事例のページを追加して／スマホでは料金表を先頭に'
+              kind === 'draft' ? t('editor.ai.draftPlaceholder') : t('editor.ai.editPlaceholder')
             }
           />
         </label>
         {kind === 'draft' && (
           <p className="adm-muted" style={{ margin: 0 }}>
-            事業情報で「確認済み」の価格・実績だけを載せます。今の下書きは置き換わりますが、取り消せます。
+            {t('editor.ai.draftNote')}
           </p>
         )}
         <div className="adm-row">
           <button className="adm-btn adm-btn--primary" disabled={busy}>
-            {sending ? '送信中…' : 'AIに依頼'}
+            {sending ? t('editor.ai.sending') : t('editor.ai.ask')}
           </button>
         </div>
       </form>
@@ -289,16 +281,16 @@ export function AiPanel(props: {
         <div className="ai-panel__run adm-stack" aria-live="polite" data-status={run.status}>
           <div className="adm-row" style={{ justifyContent: 'space-between' }}>
             <span className="adm-badge" data-testid="ai-status">
-              {STATUS_LABELS[run.status]}
+              {statusLabel(run.status)}
             </span>
             {run.simulated && (
-              <span className="adm-badge adm-badge--warn" title="規則で応答する開発用の模擬AIです">
-                模擬AI（実推論ではありません）
+              <span className="adm-badge adm-badge--warn" title={t('studio.ai.simulatedHint')}>
+                {t('studio.ai.simulated')}
               </span>
             )}
           </div>
           <div className="adm-muted ai-panel__instruction" data-testid="ai-instruction">
-            「{run.instruction}」
+            {t('editor.ai.quoted', { text: run.instruction })}
           </div>
 
           {active && (
@@ -308,14 +300,17 @@ export function AiPanel(props: {
                 <span>
                   {run.status === 'queued'
                     ? run.error
-                      ? `一時的なエラーのため再試行します（${run.attempts}回目まで実行）：${run.error.message}`
-                      : '順番を待っています…'
-                    : 'AIが作業中です（通常は数十秒）。この間も手動で編集できます。'}
+                      ? t('editor.ai.retrying', {
+                          attempts: run.attempts,
+                          message: run.error.message,
+                        })
+                      : t('editor.ai.queued')
+                    : t('editor.ai.running')}
                 </span>
               </div>
               <div>
                 <button className="adm-btn adm-btn--small" onClick={cancel}>
-                  中止
+                  {t('editor.ai.cancel')}
                 </button>
               </div>
             </>
@@ -323,16 +318,18 @@ export function AiPanel(props: {
 
           {run.status === 'succeeded' && (
             <div className="adm-stack" style={{ gap: 6 }}>
-              <strong>{run.summary ?? 'AIが変更しました'}</strong>
+              <strong>{run.summary ?? t('editor.ai.changedFallback')}</strong>
               {run.changes && run.changes.length > 0 ? (
-                <ul className="ai-panel__changes" aria-label="AIによる変更">
+                <ul className="ai-panel__changes" aria-label={t('editor.ai.changes')}>
                   {run.changes.slice(0, 8).map((c, i) => (
-                    <li key={i}>{c.label}</li>
+                    <li key={i}>{labels.change(c)}</li>
                   ))}
-                  {run.changes.length > 8 && <li>ほか {run.changes.length - 8} 件</li>}
+                  {run.changes.length > 8 && (
+                    <li>{t('editor.ai.moreChanges', { count: run.changes.length - 8 })}</li>
+                  )}
                 </ul>
               ) : (
-                <span className="adm-muted">変更はありませんでした</span>
+                <span className="adm-muted">{t('editor.ai.noChanges')}</span>
               )}
               {run.notes?.map((n, i) => (
                 <div key={i} className="adm-alert adm-alert--warn">
@@ -346,7 +343,7 @@ export function AiPanel(props: {
                     disabled={props.disabled}
                     onClick={undo}
                   >
-                    このAIの変更を取り消す
+                    {t('editor.ai.undo')}
                   </button>
                 </div>
               )}
@@ -358,23 +355,23 @@ export function AiPanel(props: {
               className="adm-stack"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!answer.trim()) return setError('回答を入力してください');
+                if (!answer.trim()) return setError(t('editor.ai.error.answerRequired'));
                 void send({ parentRunId: run.id, instruction: answer.trim() });
               }}
             >
-              <strong>AIから確認があります</strong>
+              <strong>{t('editor.ai.questions')}</strong>
               <ul className="ai-panel__changes">
                 {run.questions?.map((q, i) => (
                   <li key={i}>{q}</li>
                 ))}
               </ul>
               <label className="adm-field">
-                <span>回答</span>
+                <span>{t('editor.ai.answer')}</span>
                 <textarea rows={2} value={answer} onChange={(e) => setAnswer(e.target.value)} />
               </label>
               <div>
                 <button className="adm-btn adm-btn--primary" disabled={busy}>
-                  回答して再依頼
+                  {t('editor.ai.answerSubmit')}
                 </button>
               </div>
             </form>
@@ -388,15 +385,15 @@ export function AiPanel(props: {
 
           {run.status === 'failed' && (
             <div role="alert" className="adm-alert adm-alert--error adm-stack" style={{ gap: 6 }}>
-              <span>{run.error?.message ?? 'AIの処理に失敗しました'}</span>
-              <span>下書きは変更していません。</span>
+              <span>{run.error?.message ?? t('editor.ai.failed')}</span>
+              <span>{t('editor.ai.draftUnchanged')}</span>
               <div>
                 <button
                   className="adm-btn adm-btn--small"
                   disabled={busy}
                   onClick={() => void send({ parentRunId: run.id })}
                 >
-                  もう一度試す
+                  {t('editor.ai.retry')}
                 </button>
               </div>
             </div>
@@ -404,7 +401,7 @@ export function AiPanel(props: {
 
           {run.status === 'cancelled' && (
             <div role="status" className="adm-muted">
-              中止しました。下書きは変更していません。
+              {t('editor.ai.cancelled')}
             </div>
           )}
         </div>
@@ -412,8 +409,8 @@ export function AiPanel(props: {
 
       {history.length > 0 && (
         <details>
-          <summary>最近の依頼</summary>
-          <ul className="adm-list" style={{ marginTop: 8 }} aria-label="最近のAIへの依頼">
+          <summary>{t('editor.ai.recent')}</summary>
+          <ul className="adm-list" style={{ marginTop: 8 }} aria-label={t('editor.ai.recentList')}>
             {history.map((h) => (
               <li key={h.id} className="adm-row" style={{ justifyContent: 'space-between' }}>
                 <button
@@ -425,7 +422,7 @@ export function AiPanel(props: {
                 >
                   {h.instruction.split('\n')[0]!.slice(0, 40)}
                 </button>
-                <span className="adm-badge">{STATUS_LABELS[h.status]}</span>
+                <span className="adm-badge">{statusLabel(h.status)}</span>
               </li>
             ))}
           </ul>

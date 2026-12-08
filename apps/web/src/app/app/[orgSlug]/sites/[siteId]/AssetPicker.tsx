@@ -3,6 +3,7 @@
 import type { AssetRef } from '@mirai/site-schema';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
 
 export interface AssetOption {
@@ -57,6 +58,7 @@ export function AssetPicker({
   value: AssetRef | undefined;
   onChange: (v: AssetRef | undefined) => void;
 }) {
+  const t = useT();
   const assets = useAssets(orgId, kind);
   const selected = assets.find((a) => a.asset.id === value?.assetId);
   const model = selected?.version.details?.model;
@@ -68,13 +70,16 @@ export function AssetPicker({
           value={value?.assetId ?? ''}
           onChange={(e) => onChange(e.target.value ? { assetId: e.target.value } : undefined)}
         >
-          <option value="">（なし）</option>
+          <option value="">{t('editor.assets.none')}</option>
           {value && !selected && (
-            <option value={value.assetId}>読み込み中または削除済みの素材</option>
+            <option value={value.assetId}>{t('editor.assets.missing')}</option>
           )}
           {assets.map((a) => (
             <option key={a.asset.id} value={a.asset.id}>
-              {a.asset.name}（v{a.asset.currentVersion}）
+              {t('editor.assets.option', {
+                name: a.asset.name,
+                version: String(a.asset.currentVersion),
+              })}
             </option>
           ))}
         </select>
@@ -93,21 +98,26 @@ export function AssetPicker({
             }
           />
           {value.version !== undefined
-            ? `v${value.version} に固定（差し替えても変わらない）`
-            : '版を固定する（未固定なら差し替えると最新版を表示）'}
+            ? t('editor.assets.pinned', { version: String(value.version) })
+            : t('editor.assets.pin')}
         </label>
       )}
       {model && (
         <span className="adm-muted" style={{ fontSize: 13 }}>
-          {(selected.version.size / 1024 / 1024).toFixed(1)}MB・三角形{' '}
-          {model.triangles.toLocaleString('ja-JP')}
-          {model.animations.length > 0 && `・アニメーション：${model.animations.join('、')}`}
+          {t('editor.assets.modelInfo', {
+            size: (selected.version.size / 1024 / 1024).toFixed(1),
+            triangles: model.triangles,
+          })}
+          {model.animations.length > 0 &&
+            t('editor.assets.animations', {
+              names: model.animations.join(t('editor.assets.listSeparator')),
+            })}
         </span>
       )}
       {assets.length === 0 && (
         <span className="adm-muted" style={{ fontSize: 13 }}>
-          {kind === 'model' ? 'GLBファイル' : '画像'}がまだありません。
-          <Link href={`/app/${orgSlug}/assets`}>素材を登録</Link>
+          {kind === 'model' ? t('editor.assets.emptyModel') : t('editor.assets.emptyImage')}
+          <Link href={`/app/${orgSlug}/assets`}>{t('editor.assets.register')}</Link>
         </span>
       )}
     </div>

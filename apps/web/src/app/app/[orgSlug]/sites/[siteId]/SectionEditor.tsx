@@ -2,7 +2,6 @@
 
 import {
   newId,
-  sectionLabel,
   type AssetRef,
   type Cta,
   type Page,
@@ -10,39 +9,47 @@ import {
   type SiteDocument,
 } from '@mirai/site-schema';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
+import { useLabels } from '@/i18n/labels';
+import type { MessageKey } from '@/i18n/t';
 import { AssetPicker } from './AssetPicker';
 import type { Commit, StudioExtension } from './studio-types';
 
-type FieldDef = { key: string; label: string; multiline?: boolean; kind?: 'text' | 'checkbox' };
+type FieldDef = {
+  key: string;
+  label: MessageKey;
+  multiline?: boolean;
+  kind?: 'text' | 'checkbox';
+};
 
 const TEXT_FIELDS: Record<Section['type'], FieldDef[]> = {
   hero: [
-    { key: 'eyebrow', label: '上部の小見出し' },
-    { key: 'heading', label: '見出し' },
-    { key: 'subheading', label: 'サブ見出し', multiline: true },
+    { key: 'eyebrow', label: 'editor.section.field.eyebrow' },
+    { key: 'heading', label: 'editor.section.field.heading' },
+    { key: 'subheading', label: 'editor.section.field.subheading', multiline: true },
   ],
   text: [
-    { key: 'heading', label: '見出し' },
-    { key: 'body', label: '本文', multiline: true },
+    { key: 'heading', label: 'editor.section.field.heading' },
+    { key: 'body', label: 'editor.section.field.body', multiline: true },
   ],
-  features: [{ key: 'heading', label: '見出し' }],
+  features: [{ key: 'heading', label: 'editor.section.field.heading' }],
   specs: [
-    { key: 'heading', label: '見出し' },
-    { key: 'note', label: '注記' },
+    { key: 'heading', label: 'editor.section.field.heading' },
+    { key: 'note', label: 'editor.section.field.note' },
   ],
-  gallery: [{ key: 'heading', label: '見出し' }],
-  cases: [{ key: 'heading', label: '見出し' }],
+  gallery: [{ key: 'heading', label: 'editor.section.field.heading' }],
+  cases: [{ key: 'heading', label: 'editor.section.field.heading' }],
   cta: [
-    { key: 'heading', label: '見出し' },
-    { key: 'body', label: '本文', multiline: true },
+    { key: 'heading', label: 'editor.section.field.heading' },
+    { key: 'body', label: 'editor.section.field.body', multiline: true },
   ],
   contact_form: [
-    { key: 'heading', label: '見出し' },
-    { key: 'body', label: '説明', multiline: true },
-    { key: 'submitLabel', label: '送信ボタンの文言' },
-    { key: 'successMessage', label: '送信後のメッセージ' },
+    { key: 'heading', label: 'editor.section.field.heading' },
+    { key: 'body', label: 'editor.section.field.description', multiline: true },
+    { key: 'submitLabel', label: 'editor.section.field.submitLabel' },
+    { key: 'successMessage', label: 'editor.section.field.successMessage' },
   ],
-  faq: [{ key: 'heading', label: '見出し' }],
+  faq: [{ key: 'heading', label: 'editor.section.field.heading' }],
   // 拡張のブロックは ExtensionBlockEditor で編集する
   extension_block: [],
 };
@@ -50,90 +57,106 @@ const TEXT_FIELDS: Record<Section['type'], FieldDef[]> = {
 const LISTS: Partial<
   Record<
     Section['type'],
-    { key: string; label: string; fields: FieldDef[]; create?: () => Record<string, unknown> }
+    {
+      key: string;
+      label: MessageKey;
+      /** 「〜を追加」ボタンの文言（create があるときに使う） */
+      add?: MessageKey;
+      fields: FieldDef[];
+      create?: () => Record<string, unknown>;
+    }
   >
 > = {
   features: {
     key: 'items',
-    label: '特長',
+    label: 'editor.section.list.features',
+    add: 'editor.section.list.featuresAdd',
     fields: [
-      { key: 'title', label: '名称' },
-      { key: 'body', label: '説明', multiline: true },
+      { key: 'title', label: 'editor.section.item.name' },
+      { key: 'body', label: 'editor.section.item.description', multiline: true },
     ],
     create: () => ({ id: newId('item'), title: '新しい特長', body: '' }),
   },
   specs: {
     key: 'rows',
-    label: '仕様の行',
+    label: 'editor.section.list.specs',
+    add: 'editor.section.list.specsAdd',
     fields: [
-      { key: 'label', label: '項目' },
-      { key: 'value', label: '値' },
-      { key: 'factKey', label: '事業情報キー' },
+      { key: 'label', label: 'editor.section.item.label' },
+      { key: 'value', label: 'editor.section.item.value' },
+      { key: 'factKey', label: 'editor.section.item.factKey' },
     ],
     create: () => ({ id: newId('item'), label: '項目', value: '' }),
   },
   cases: {
     key: 'items',
-    label: '事例',
+    label: 'editor.section.list.cases',
+    add: 'editor.section.list.casesAdd',
     fields: [
-      { key: 'title', label: '名称' },
-      { key: 'summary', label: '概要', multiline: true },
+      { key: 'title', label: 'editor.section.item.name' },
+      { key: 'summary', label: 'editor.section.item.summary', multiline: true },
     ],
     create: () => ({ id: newId('item'), title: '新しい事例', summary: '' }),
   },
   faq: {
     key: 'items',
-    label: '質問',
+    label: 'editor.section.list.faq',
+    add: 'editor.section.list.faqAdd',
     fields: [
-      { key: 'question', label: '質問' },
-      { key: 'answer', label: '回答', multiline: true },
+      { key: 'question', label: 'editor.section.item.question' },
+      { key: 'answer', label: 'editor.section.item.answer', multiline: true },
     ],
     create: () => ({ id: newId('item'), question: '質問', answer: '' }),
   },
   gallery: {
     key: 'images',
-    label: '画像',
+    label: 'editor.section.list.gallery',
     fields: [
-      { key: 'alt', label: '代替テキスト' },
-      { key: 'caption', label: 'キャプション' },
+      { key: 'alt', label: 'editor.section.item.alt' },
+      { key: 'caption', label: 'editor.section.item.caption' },
     ],
   },
   contact_form: {
     key: 'fields',
-    label: '入力項目',
+    label: 'editor.section.list.contactForm',
     fields: [
-      { key: 'label', label: '項目名' },
-      { key: 'required', label: '必須', kind: 'checkbox' },
+      { key: 'label', label: 'editor.section.item.fieldLabel' },
+      { key: 'required', label: 'editor.section.item.required', kind: 'checkbox' },
     ],
   },
 };
 
+/** ボタンの種類（文言は editor.cta.<kind>.label・add・remove） */
+type CtaKind = 'primary' | 'secondary' | 'link';
+
 const CTA_KEYS: Partial<
-  Record<Section['type'], { key: string; label: string; optional: boolean }[]>
+  Record<Section['type'], { key: string; kind: CtaKind; optional: boolean }[]>
 > = {
   hero: [
-    { key: 'primaryCta', label: '主ボタン', optional: true },
-    { key: 'secondaryCta', label: '副ボタン', optional: true },
+    { key: 'primaryCta', kind: 'primary', optional: true },
+    { key: 'secondaryCta', kind: 'secondary', optional: true },
   ],
   cta: [
-    { key: 'primary', label: '主ボタン', optional: false },
-    { key: 'secondary', label: '副ボタン', optional: true },
+    { key: 'primary', kind: 'primary', optional: false },
+    { key: 'secondary', kind: 'secondary', optional: true },
   ],
 };
 
 function CtaEditor({
-  label,
+  kind,
   value,
   optional,
   pages,
   onChange,
 }: {
-  label: string;
+  kind: CtaKind;
   value: Cta | undefined;
   optional: boolean;
   pages: Page[];
   onChange: (v: Cta | undefined) => void;
 }) {
+  const t = useT();
+  const label = t(`editor.cta.${kind}.label`);
   const action = value?.action;
   const target = !action
     ? ''
@@ -146,17 +169,17 @@ function CtaEditor({
           : action.type === 'tel'
             ? action.number
             : action.sectionId;
-  const setAction = (type: string, t: string) => {
+  const setAction = (type: string, to: string) => {
     const a =
       type === 'page'
-        ? { type: 'page' as const, pageId: t || pages[0]!.id }
+        ? { type: 'page' as const, pageId: to || pages[0]!.id }
         : type === 'url'
-          ? { type: 'url' as const, href: t || 'https://' }
+          ? { type: 'url' as const, href: to || 'https://' }
           : type === 'email'
-            ? { type: 'email' as const, address: t || 'info@example.com' }
+            ? { type: 'email' as const, address: to || 'info@example.com' }
             : type === 'tel'
-              ? { type: 'tel' as const, number: t || '03-0000-0000' }
-              : { type: 'section' as const, sectionId: t };
+              ? { type: 'tel' as const, number: to || '03-0000-0000' }
+              : { type: 'section' as const, sectionId: to };
     onChange({ label: value?.label ?? 'お問い合わせ', action: a });
   };
   return (
@@ -171,12 +194,12 @@ function CtaEditor({
           className="adm-btn adm-btn--small"
           onClick={() => setAction('page', '')}
         >
-          {label}を追加
+          {t(`editor.cta.${kind}.add`)}
         </button>
       ) : (
         <>
           <label className="adm-field">
-            <span>文言</span>
+            <span>{t('editor.cta.text')}</span>
             <input
               value={value.label}
               onChange={(e) => onChange({ ...value, label: e.target.value })}
@@ -184,17 +207,17 @@ function CtaEditor({
           </label>
           <div className="adm-row">
             <label className="adm-field">
-              <span>リンク先の種類</span>
+              <span>{t('editor.cta.type')}</span>
               <select value={action!.type} onChange={(e) => setAction(e.target.value, '')}>
-                <option value="page">サイト内ページ</option>
-                <option value="url">外部URL</option>
-                <option value="email">メール</option>
-                <option value="tel">電話</option>
+                <option value="page">{t('editor.cta.typePage')}</option>
+                <option value="url">{t('editor.cta.typeUrl')}</option>
+                <option value="email">{t('editor.cta.typeEmail')}</option>
+                <option value="tel">{t('editor.cta.typeTel')}</option>
               </select>
             </label>
             {action!.type === 'page' ? (
               <label className="adm-field">
-                <span>ページ</span>
+                <span>{t('editor.cta.page')}</span>
                 <select value={target} onChange={(e) => setAction('page', e.target.value)}>
                   {pages.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -205,7 +228,7 @@ function CtaEditor({
               </label>
             ) : (
               <label className="adm-field">
-                <span>宛先</span>
+                <span>{t('editor.cta.target')}</span>
                 <input value={target} onChange={(e) => setAction(action!.type, e.target.value)} />
               </label>
             )}
@@ -216,7 +239,7 @@ function CtaEditor({
               className="adm-btn adm-btn--small adm-btn--danger"
               onClick={() => onChange(undefined)}
             >
-              {label}を外す
+              {t(`editor.cta.${kind}.remove`)}
             </button>
           )}
         </>
@@ -255,6 +278,7 @@ function ExtensionBlockEditor({
   commit: Commit;
   disabled: boolean;
 }) {
+  const t = useT();
   const original = section.props;
   const [props, setProps] = useState(() => structuredClone(original));
   const dirty = JSON.stringify(props) !== JSON.stringify(original);
@@ -267,10 +291,19 @@ function ExtensionBlockEditor({
     else next[key] = value;
     setProps({ ...props, settings: next });
   };
+  const status = !ext
+    ? t('editor.extension.status.notInstalled')
+    : ext.effective !== 'active'
+      ? ext.effective === 'suspended'
+        ? t('editor.extension.status.suspended')
+        : t('editor.extension.status.disabled')
+      : !block
+        ? t('editor.extension.status.missingBlock')
+        : t('editor.extension.status.active');
   return (
     <form
       className="adm-stack"
-      aria-label={`拡張のブロック「${original.name}」の編集`}
+      aria-label={t('editor.extension.formLabel', { name: original.name })}
       onSubmit={async (e) => {
         e.preventDefault();
         const { changes, unset } = propChanges(
@@ -283,26 +316,23 @@ function ExtensionBlockEditor({
       }}
     >
       <p className="adm-muted" style={{ margin: 0 }}>
-        拡張「{ext?.name ?? original.extensionId}」のブロック「{original.name}」。
-        {!ext
-          ? 'この拡張はサイトに導入されていないため、公開ページでは代わりの表示になります。'
-          : ext.effective !== 'active'
-            ? `この拡張は${ext.effective === 'suspended' ? '運営者により停止されている' : '無効になっている'}ため、公開ページでは代わりの表示になります。`
-            : !block
-              ? '導入中の版にこのブロックがないため、公開ページでは代わりの表示になります。'
-              : '公開ページでは拡張の表示になります。'}
+        {t('editor.extension.summary', {
+          extension: ext?.name ?? original.extensionId,
+          block: original.name,
+          status,
+        })}
       </p>
       {block && block.settings.length > 0 && (
         <fieldset className="adm-stack" style={{ border: 'none', padding: 0, margin: 0 }}>
           <legend className="adm-h2" style={{ fontSize: 15 }}>
-            ブロックの設定
+            {t('editor.extension.settings')}
           </legend>
           {block.settings.map((f) => {
             const v = settings[f.key];
             const label = (
               <span>
                 {f.label}
-                {f.required ? '（必須）' : ''}
+                {f.required ? t('editor.extension.requiredMark') : ''}
               </span>
             );
             if (f.type === 'boolean')
@@ -324,7 +354,7 @@ function ExtensionBlockEditor({
                     value={v === undefined ? '' : String(v)}
                     onChange={(e) => setSetting(f.key, e.target.value)}
                   >
-                    <option value="">選択してください</option>
+                    <option value="">{t('editor.extension.selectPlaceholder')}</option>
                     {f.options?.map((o) => (
                       <option key={o.value} value={o.value}>
                         {o.label}
@@ -368,10 +398,10 @@ function ExtensionBlockEditor({
       )}
       <fieldset className="adm-stack" style={{ border: 'none', padding: 0, margin: 0 }}>
         <legend className="adm-h2" style={{ fontSize: 15 }}>
-          拡張が使えないときの代わりの表示
+          {t('editor.extension.fallback')}
         </legend>
         <label className="adm-field">
-          <span>見出し</span>
+          <span>{t('editor.section.field.heading')}</span>
           <input
             value={props.fallback.heading ?? ''}
             maxLength={200}
@@ -385,7 +415,7 @@ function ExtensionBlockEditor({
           />
         </label>
         <label className="adm-field">
-          <span>本文</span>
+          <span>{t('editor.section.field.body')}</span>
           <textarea
             value={props.fallback.text}
             maxLength={1000}
@@ -395,7 +425,7 @@ function ExtensionBlockEditor({
           />
         </label>
         <CtaEditor
-          label="リンク"
+          kind="link"
           optional
           pages={doc.pages}
           value={props.fallback.link}
@@ -407,7 +437,7 @@ function ExtensionBlockEditor({
       </fieldset>
       <div className="adm-row">
         <button type="submit" className="adm-btn adm-btn--primary" disabled={!dirty || disabled}>
-          保存
+          {t('common.save')}
         </button>
         <button
           type="button"
@@ -415,9 +445,9 @@ function ExtensionBlockEditor({
           disabled={!dirty}
           onClick={() => setProps(structuredClone(original))}
         >
-          変更を破棄
+          {t('editor.form.discard')}
         </button>
-        {dirty && <span className="adm-badge adm-badge--warn">未保存の変更</span>}
+        {dirty && <span className="adm-badge adm-badge--warn">{t('editor.form.unsaved')}</span>}
       </div>
     </form>
   );
@@ -464,6 +494,8 @@ function BasicSectionEditor({
   commit: Commit;
   disabled: boolean;
 }) {
+  const t = useT();
+  const labels = useLabels();
   const [props, setProps] = useState<Record<string, unknown>>(
     () => structuredClone(section.props) as Record<string, unknown>,
   );
@@ -476,7 +508,7 @@ function BasicSectionEditor({
   return (
     <form
       className="adm-stack"
-      aria-label={`${sectionLabel(section)}の編集`}
+      aria-label={t('editor.section.formLabel', { name: labels.section(section) })}
       onSubmit={async (e) => {
         e.preventDefault();
         const { changes, unset } = propChanges(original, props);
@@ -487,7 +519,7 @@ function BasicSectionEditor({
     >
       {TEXT_FIELDS[section.type].map((f) => (
         <label key={f.key} className="adm-field">
-          <span>{f.label}</span>
+          <span>{t(f.label)}</span>
           {f.multiline ? (
             <textarea
               value={(props[f.key] as string) ?? ''}
@@ -506,7 +538,7 @@ function BasicSectionEditor({
           orgId={orgId}
           orgSlug={orgSlug}
           kind="image"
-          label="画像（3D演出がないページで表示）"
+          label={t('editor.section.heroImage')}
           value={props.media as AssetRef | undefined}
           onChange={(ref) => set('media', ref)}
         />
@@ -514,7 +546,7 @@ function BasicSectionEditor({
       {CTA_KEYS[section.type]?.map((c) => (
         <CtaEditor
           key={c.key}
-          label={c.label}
+          kind={c.kind}
           optional={c.optional}
           pages={doc.pages}
           value={props[c.key] as Cta | undefined}
@@ -524,7 +556,7 @@ function BasicSectionEditor({
       {list && (
         <fieldset className="adm-stack" style={{ border: 'none', padding: 0, margin: 0 }}>
           <legend className="adm-h2" style={{ fontSize: 15 }}>
-            {list.label}
+            {t(list.label)}
           </legend>
           {items.map((item, i) => (
             <div
@@ -547,12 +579,12 @@ function BasicSectionEditor({
                         )
                       }
                     />
-                    {f.label}
+                    {t(f.label)}
                   </label>
                 ) : (
                   <label key={f.key} className="adm-field">
                     <span>
-                      {f.label}（{i + 1}）
+                      {t('editor.section.item.numbered', { label: t(f.label), n: i + 1 })}
                     </span>
                     {f.multiline ? (
                       <textarea
@@ -601,7 +633,7 @@ function BasicSectionEditor({
                     )
                   }
                 >
-                  上へ
+                  {t('editor.section.moveUp')}
                 </button>
                 <button
                   type="button"
@@ -613,7 +645,7 @@ function BasicSectionEditor({
                     )
                   }
                 >
-                  削除
+                  {t('common.delete')}
                 </button>
               </div>
             </div>
@@ -624,14 +656,14 @@ function BasicSectionEditor({
               className="adm-btn adm-btn--small"
               onClick={() => set(list.key, [...items, list.create!()])}
             >
-              {list.label}を追加
+              {t(list.add!)}
             </button>
           )}
         </fieldset>
       )}
       <div className="adm-row">
         <button type="submit" className="adm-btn adm-btn--primary" disabled={!dirty || disabled}>
-          保存
+          {t('common.save')}
         </button>
         <button
           type="button"
@@ -639,9 +671,9 @@ function BasicSectionEditor({
           disabled={!dirty}
           onClick={() => setProps(structuredClone(original))}
         >
-          変更を破棄
+          {t('editor.form.discard')}
         </button>
-        {dirty && <span className="adm-badge adm-badge--warn">未保存の変更</span>}
+        {dirty && <span className="adm-badge adm-badge--warn">{t('editor.form.unsaved')}</span>}
       </div>
     </form>
   );

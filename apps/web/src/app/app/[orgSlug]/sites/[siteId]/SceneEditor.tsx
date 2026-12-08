@@ -3,29 +3,63 @@
 import {
   createScene,
   newId,
+  SCENE_ASSET_BUDGET,
   SCENE_PRESET_LABELS,
-  sceneBudgetWarnings,
   type Page,
   type Scene,
   type ScenePreset,
 } from '@mirai/site-schema';
 import { useState, type ReactNode } from 'react';
+import { useT } from '@/i18n/client';
+import type { MessageKey, Translate } from '@/i18n/t';
 import { AssetPicker, useAssets } from './AssetPicker';
 import { partialDiff } from './partial';
 import type { Commit } from './studio-types';
 
-const PRESET_HELP: Record<ScenePreset, string> = {
-  product_turntable: '商品を台の上で回転させ、ドラッグや矢印キーで向きを変えられます',
-  scroll_explainer: 'スクロールに合わせてカメラが移動し、段階ごとに説明します',
-  spatial_exhibit: '展示室の台座に置き、注目点からページへ案内します',
+const PRESET_HELP: Record<ScenePreset, MessageKey> = {
+  product_turntable: 'editor.scene.help.product_turntable',
+  scroll_explainer: 'editor.scene.help.scroll_explainer',
+  spatial_exhibit: 'editor.scene.help.spatial_exhibit',
 };
-const LIGHTING_LABELS: Record<Scene['lighting']['preset'], string> = {
-  studio: 'スタジオ（自然な白）',
-  warm: '暖かい',
-  cool: '涼しい',
-  dramatic: '陰影を強く',
-  daylight: '昼光',
+const LIGHTING_LABELS: Record<Scene['lighting']['preset'], MessageKey> = {
+  studio: 'editor.scene.lightingPreset.studio',
+  warm: 'editor.scene.lightingPreset.warm',
+  cool: 'editor.scene.lightingPreset.cool',
+  dramatic: 'editor.scene.lightingPreset.dramatic',
+  daylight: 'editor.scene.lightingPreset.daylight',
 };
+
+/**
+ * 選んだ 3D モデルが演出の目安を超えていれば、警告文を管理画面の言語で返す。
+ * 判定は site-schema の sceneBudgetWarnings と同じ（目安の値は SCENE_ASSET_BUDGET）。
+ */
+function budgetWarnings(
+  t: Translate,
+  scene: Pick<Scene, 'preset' | 'mobile'>,
+  model: { size: number; triangles?: number },
+): string[] {
+  const b = SCENE_ASSET_BUDGET[scene.preset];
+  const out: string[] = [];
+  const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)}MB`;
+  if (model.size > b.maxBytes)
+    out.push(t('editor.scene.budget.size', { size: mb(model.size), max: mb(b.maxBytes) }));
+  if (model.triangles !== undefined) {
+    const mobileMax =
+      scene.mobile?.quality === 'low' ? b.mobileMaxTriangles / 2 : b.mobileMaxTriangles;
+    if (model.triangles > b.maxTriangles)
+      out.push(
+        t('editor.scene.budget.desktopTriangles', {
+          triangles: model.triangles,
+          max: b.maxTriangles,
+        }),
+      );
+    else if (model.triangles > mobileMax)
+      out.push(
+        t('editor.scene.budget.mobileTriangles', { triangles: model.triangles, max: mobileMax }),
+      );
+  }
+  return out;
+}
 
 function Num({
   label,
@@ -88,6 +122,8 @@ export function SceneEditor({
   commit: Commit;
   disabled: boolean;
 }) {
+  const t = useT();
+  const presetLabel = (p: ScenePreset) => t(`studio.scene.preset.${p}`);
   const original = page.scene;
   const [draft, setDraft] = useState<Scene | undefined>(() =>
     original ? structuredClone(original) : undefined,
@@ -97,8 +133,12 @@ export function SceneEditor({
 
   if (!original || !draft) {
     return (
-      <div className="adm-card adm-stack" style={{ padding: 12 }} aria-label="3D演出">
-        <strong>3D演出を追加</strong>
+      <div
+        className="adm-card adm-stack"
+        style={{ padding: 12 }}
+        aria-label={t('editor.scene.label')}
+      >
+        <strong>{t('editor.scene.add')}</strong>
         <div className="adm-row" style={{ flexWrap: 'wrap' }}>
           {(Object.keys(SCENE_PRESET_LABELS) as ScenePreset[]).map((p) => (
             <button
@@ -106,20 +146,20 @@ export function SceneEditor({
               type="button"
               className="adm-btn"
               disabled={disabled}
-              title={PRESET_HELP[p]}
+              title={t(PRESET_HELP[p])}
               onClick={() =>
                 commit(
                   [{ op: 'set_scene', pageId: page.id, scene: createScene(p, page.title) }],
-                  `「${page.title}」に${SCENE_PRESET_LABELS[p]}の3D演出を追加`,
+                  t('editor.scene.summary.add', { page: page.title, preset: presetLabel(p) }),
                 )
               }
             >
-              {SCENE_PRESET_LABELS[p]}
+              {presetLabel(p)}
             </button>
           ))}
         </div>
         <span className="adm-muted" style={{ fontSize: 13 }}>
-          素材がなくても仮の形（「イメージ」表示付き）で始められます。後からGLBに差し替えられます。
+          {t('editor.scene.addHint')}
         </span>
       </div>
     );
@@ -141,7 +181,7 @@ export function SceneEditor({
   // 目安は最新版の素材で判定する（版を固定していても、差し替えの前に気づけるように）
   const budget =
     draft.model && modelOption
-      ? sceneBudgetWarnings(draft, {
+      ? budgetWarnings(t, draft, {
           size: modelOption.version.size,
           triangles: modelOption.version.details?.model?.triangles,
         })
@@ -151,31 +191,31 @@ export function SceneEditor({
     <form
       className="adm-card adm-stack"
       style={{ padding: 12 }}
-      aria-label="3D演出の設定"
+      aria-label={t('editor.scene.settings')}
       onSubmit={async (e) => {
         e.preventDefault();
         await commit([{ op: 'update_scene', pageId: page.id, changes, unset }]);
       }}
     >
       <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-        <strong>3D演出：{SCENE_PRESET_LABELS[original.preset]}</strong>
+        <strong>{t('editor.scene.heading', { preset: presetLabel(original.preset) })}</strong>
         <button
           type="button"
           className="adm-btn adm-btn--small"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
         >
-          {open ? '閉じる' : '設定を開く'}
+          {open ? t('common.close') : t('editor.scene.open')}
         </button>
       </div>
       {open && (
         <>
-          <Group title="素材">
+          <Group title={t('editor.scene.group.asset')}>
             <AssetPicker
               orgId={orgId}
               orgSlug={orgSlug}
               kind="model"
-              label="3Dモデル（GLB）"
+              label={t('editor.scene.model')}
               value={draft.model?.asset}
               onChange={(ref) =>
                 set((s) => {
@@ -201,7 +241,7 @@ export function SceneEditor({
             {draft.model && clips.length > 0 && (
               <div className="adm-row">
                 <label className="adm-field">
-                  <span>アニメーション</span>
+                  <span>{t('editor.scene.animation')}</span>
                   <select
                     value={draft.model.animation?.clip ?? ''}
                     onChange={(e) =>
@@ -213,7 +253,7 @@ export function SceneEditor({
                       })
                     }
                   >
-                    <option value="">最初のクリップ</option>
+                    <option value="">{t('editor.scene.firstClip')}</option>
                     {clips.map((c) => (
                       <option key={c}>{c}</option>
                     ))}
@@ -229,7 +269,7 @@ export function SceneEditor({
                       })
                     }
                   />
-                  自動再生
+                  {t('editor.scene.autoplay')}
                 </label>
               </div>
             )}
@@ -237,7 +277,7 @@ export function SceneEditor({
               orgId={orgId}
               orgSlug={orgSlug}
               kind="image"
-              label="代替画像（3Dを表示できない・軽量表示のとき）"
+              label={t('editor.scene.fallbackImage')}
               value={draft.fallbackImage}
               onChange={(ref) =>
                 set((s) => {
@@ -247,7 +287,7 @@ export function SceneEditor({
               }
             />
             <label className="adm-field">
-              <span>代替テキスト（読み上げ・画像が出ないとき）</span>
+              <span>{t('editor.scene.alt')}</span>
               <input
                 value={draft.alt}
                 maxLength={200}
@@ -256,7 +296,7 @@ export function SceneEditor({
             </label>
           </Group>
 
-          <Group title="動き">
+          <Group title={t('editor.scene.group.motion')}>
             {draft.preset !== 'scroll_explainer' && (
               <div className="adm-row">
                 <label className="adm-row">
@@ -265,10 +305,12 @@ export function SceneEditor({
                     checked={draft.motion.autoRotate}
                     onChange={(e) => set((s) => void (s.motion.autoRotate = e.target.checked))}
                   />
-                  {draft.preset === 'spatial_exhibit' ? 'カメラが周回' : '自動回転'}
+                  {draft.preset === 'spatial_exhibit'
+                    ? t('editor.scene.orbit')
+                    : t('editor.scene.autoRotate')}
                 </label>
                 <Num
-                  label="回転速度（回/分）"
+                  label={t('editor.scene.rotateSpeed')}
                   value={draft.motion.rotateSpeed}
                   min={0}
                   max={30}
@@ -284,18 +326,18 @@ export function SceneEditor({
                   checked={draft.motion.scrollLinked}
                   onChange={(e) => set((s) => void (s.motion.scrollLinked = e.target.checked))}
                 />
-                スクロールに合わせて段階を進める
+                {t('editor.scene.scrollLinked')}
               </label>
             )}
             <span className="adm-muted" style={{ fontSize: 13 }}>
-              閲覧者が「動きを減らす」設定にしている場合は、自動で静止表示になります。
+              {t('editor.scene.reducedMotion')}
             </span>
           </Group>
 
-          <Group title="見え方">
+          <Group title={t('editor.scene.group.look')}>
             <div className="adm-row" style={{ flexWrap: 'wrap' }}>
               <label className="adm-field">
-                <span>照明</span>
+                <span>{t('editor.scene.lighting')}</span>
                 <select
                   value={draft.lighting.preset}
                   onChange={(e) =>
@@ -307,20 +349,20 @@ export function SceneEditor({
                 >
                   {Object.entries(LIGHTING_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
-                      {v}
+                      {t(v)}
                     </option>
                   ))}
                 </select>
               </label>
               <Num
-                label="明るさ"
+                label={t('editor.scene.intensity')}
                 value={draft.lighting.intensity}
                 min={0}
                 max={3}
                 onChange={(v) => set((s) => void (s.lighting.intensity = v))}
               />
               <label className="adm-field">
-                <span>背景色</span>
+                <span>{t('editor.scene.background')}</span>
                 <input
                   type="color"
                   value={draft.background.color}
@@ -330,21 +372,21 @@ export function SceneEditor({
             </div>
             <div className="adm-row" style={{ flexWrap: 'wrap' }}>
               <Num
-                label="カメラ距離"
+                label={t('editor.scene.cameraDistance')}
                 value={draft.camera.distance}
                 min={0.3}
                 max={50}
                 onChange={(v) => set((s) => void (s.camera.distance = v))}
               />
               <Num
-                label="カメラの高さ"
+                label={t('editor.scene.cameraHeight')}
                 value={draft.camera.height}
                 min={-20}
                 max={20}
                 onChange={(v) => set((s) => void (s.camera.height = v))}
               />
               <Num
-                label="画角（度）"
+                label={t('editor.scene.fov')}
                 value={draft.camera.fov}
                 min={15}
                 max={90}
@@ -354,11 +396,11 @@ export function SceneEditor({
             </div>
           </Group>
 
-          <Group title="端末別">
+          <Group title={t('editor.scene.group.device')}>
             <div className="adm-row" style={{ flexWrap: 'wrap' }}>
               {draft.preset !== 'scroll_explainer' && (
                 <label className="adm-field">
-                  <span>PCでの配置</span>
+                  <span>{t('editor.scene.desktopDisplay')}</span>
                   <select
                     value={draft.display.desktop}
                     onChange={(e) =>
@@ -368,13 +410,13 @@ export function SceneEditor({
                       )
                     }
                   >
-                    <option value="split">最初のセクションの横</option>
-                    <option value="banner">セクションの上に全幅</option>
+                    <option value="split">{t('editor.scene.desktopSplit')}</option>
+                    <option value="banner">{t('editor.scene.desktopBanner')}</option>
                   </select>
                 </label>
               )}
               <label className="adm-field">
-                <span>スマホでの表示</span>
+                <span>{t('editor.scene.mobileDisplay')}</span>
                 <select
                   value={draft.display.mobile}
                   onChange={(e) =>
@@ -383,12 +425,12 @@ export function SceneEditor({
                     )
                   }
                 >
-                  <option value="banner">3Dを表示</option>
-                  <option value="poster">静止画だけ（軽量）</option>
+                  <option value="banner">{t('editor.scene.mobileBanner')}</option>
+                  <option value="poster">{t('editor.scene.mobilePoster')}</option>
                 </select>
               </label>
               <label className="adm-field">
-                <span>スマホの画質</span>
+                <span>{t('editor.scene.mobileQuality')}</span>
                 <select
                   value={draft.mobile?.quality ?? 'medium'}
                   onChange={(e) =>
@@ -401,9 +443,9 @@ export function SceneEditor({
                     )
                   }
                 >
-                  <option value="low">軽量</option>
-                  <option value="medium">標準</option>
-                  <option value="high">高画質</option>
+                  <option value="low">{t('editor.scene.quality.low')}</option>
+                  <option value="medium">{t('editor.scene.quality.medium')}</option>
+                  <option value="high">{t('editor.scene.quality.high')}</option>
                 </select>
               </label>
               <label className="adm-row">
@@ -414,13 +456,13 @@ export function SceneEditor({
                     set((s) => void (s.mobile = { ...s.mobile, disableMotion: e.target.checked }))
                   }
                 />
-                スマホでは動きを止める
+                {t('editor.scene.mobileDisableMotion')}
               </label>
             </div>
           </Group>
 
           {draft.preset === 'scroll_explainer' && (
-            <Group title="解説の段階">
+            <Group title={t('editor.scene.group.steps')}>
               {(draft.steps ?? []).map((st, i) => (
                 <div
                   key={st.id}
@@ -428,7 +470,7 @@ export function SceneEditor({
                   style={{ flexWrap: 'wrap', alignItems: 'end' }}
                 >
                   <label className="adm-field">
-                    <span>説明（{i + 1}）</span>
+                    <span>{t('editor.scene.stepCaption', { n: i + 1 })}</span>
                     <input
                       value={st.caption}
                       maxLength={200}
@@ -436,7 +478,7 @@ export function SceneEditor({
                     />
                   </label>
                   <Num
-                    label="水平角"
+                    label={t('editor.scene.azimuth')}
                     value={st.camera.azimuth}
                     min={-360}
                     max={360}
@@ -444,7 +486,7 @@ export function SceneEditor({
                     onChange={(v) => set((s) => void (s.steps![i]!.camera.azimuth = v))}
                   />
                   <Num
-                    label="仰角"
+                    label={t('editor.scene.elevation')}
                     value={st.camera.elevation}
                     min={-89}
                     max={89}
@@ -452,7 +494,7 @@ export function SceneEditor({
                     onChange={(v) => set((s) => void (s.steps![i]!.camera.elevation = v))}
                   />
                   <Num
-                    label="距離"
+                    label={t('editor.scene.distance')}
                     value={st.camera.distance}
                     min={0.3}
                     max={50}
@@ -463,7 +505,7 @@ export function SceneEditor({
                     className="adm-btn adm-btn--small adm-btn--danger"
                     onClick={() => set((s) => void s.steps!.splice(i, 1))}
                   >
-                    削除
+                    {t('common.delete')}
                   </button>
                 </div>
               ))}
@@ -485,17 +527,17 @@ export function SceneEditor({
                   )
                 }
               >
-                段階を追加
+                {t('editor.scene.addStep')}
               </button>
             </Group>
           )}
 
           {draft.preset === 'spatial_exhibit' && (
-            <Group title="注目点">
+            <Group title={t('editor.scene.group.hotspots')}>
               {(draft.hotspots ?? []).map((h, i) => (
                 <div key={h.id} className="adm-row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
                   <label className="adm-field">
-                    <span>名称（{i + 1}）</span>
+                    <span>{t('editor.scene.hotspotName', { n: i + 1 })}</span>
                     <input
                       value={h.label}
                       maxLength={200}
@@ -513,7 +555,7 @@ export function SceneEditor({
                     />
                   ))}
                   <label className="adm-field">
-                    <span>リンク先</span>
+                    <span>{t('editor.scene.linkTarget')}</span>
                     <select
                       value={h.target?.type === 'page' ? h.target.pageId : ''}
                       onChange={(e) =>
@@ -524,7 +566,7 @@ export function SceneEditor({
                         })
                       }
                     >
-                      <option value="">なし</option>
+                      <option value="">{t('common.none')}</option>
                       {pages.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.title}
@@ -537,7 +579,7 @@ export function SceneEditor({
                     className="adm-btn adm-btn--small adm-btn--danger"
                     onClick={() => set((s) => void s.hotspots!.splice(i, 1))}
                   >
-                    削除
+                    {t('common.delete')}
                   </button>
                 </div>
               ))}
@@ -555,7 +597,7 @@ export function SceneEditor({
                   )
                 }
               >
-                注目点を追加
+                {t('editor.scene.addHotspot')}
               </button>
             </Group>
           )}
@@ -563,7 +605,7 @@ export function SceneEditor({
       )}
       <div className="adm-row">
         <button type="submit" className="adm-btn adm-btn--primary" disabled={!dirty || disabled}>
-          3D演出を保存
+          {t('editor.scene.save')}
         </button>
         <button
           type="button"
@@ -571,14 +613,14 @@ export function SceneEditor({
           disabled={!dirty}
           onClick={() => setDraft(structuredClone(original))}
         >
-          変更を破棄
+          {t('editor.form.discard')}
         </button>
-        {dirty && <span className="adm-badge adm-badge--warn">未保存の変更</span>}
+        {dirty && <span className="adm-badge adm-badge--warn">{t('editor.form.unsaved')}</span>}
         <span className="adm-top__spacer" />
         <select
           value=""
           disabled={disabled}
-          aria-label="演出の種類を変更"
+          aria-label={t('editor.scene.changePreset')}
           onChange={(e) => {
             const p = e.target.value as ScenePreset;
             if (!p) return;
@@ -597,16 +639,16 @@ export function SceneEditor({
                   },
                 },
               ],
-              `3D演出を${SCENE_PRESET_LABELS[p]}に変更`,
+              t('editor.scene.summary.change', { preset: presetLabel(p) }),
             );
           }}
         >
-          <option value="">種類を変更…</option>
+          <option value="">{t('editor.scene.changePresetPlaceholder')}</option>
           {(Object.keys(SCENE_PRESET_LABELS) as ScenePreset[])
             .filter((p) => p !== original.preset)
             .map((p) => (
               <option key={p} value={p}>
-                {SCENE_PRESET_LABELS[p]}
+                {presetLabel(p)}
               </option>
             ))}
         </select>
@@ -615,11 +657,14 @@ export function SceneEditor({
           className="adm-btn adm-btn--small adm-btn--danger"
           disabled={disabled}
           onClick={() =>
-            confirm('このページの3D演出を削除しますか？（履歴から戻せます）') &&
-            commit([{ op: 'set_scene', pageId: page.id, scene: null }], '3D演出を削除')
+            confirm(t('editor.scene.confirmRemove')) &&
+            commit(
+              [{ op: 'set_scene', pageId: page.id, scene: null }],
+              t('editor.scene.summary.remove'),
+            )
           }
         >
-          削除
+          {t('common.delete')}
         </button>
       </div>
     </form>

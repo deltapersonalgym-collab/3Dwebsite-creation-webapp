@@ -2,27 +2,29 @@
 
 import type { SiteDocument, Theme } from '@mirai/site-schema';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/t';
 import { AssetPicker } from './AssetPicker';
 import { partialDiff } from './partial';
 import type { Commit } from './studio-types';
 
-const COLOR_LABELS: Record<keyof Theme['colors'], string> = {
-  primary: '主色（ボタン・リンク）',
-  secondary: '補助色',
-  background: '背景色',
-  surface: '面の色（交互の帯・3Dの背景）',
-  text: '文字色',
-  mutedText: '補足文字色',
+const COLOR_LABELS: Record<keyof Theme['colors'], MessageKey> = {
+  primary: 'editor.theme.color.primary',
+  secondary: 'editor.theme.color.secondary',
+  background: 'editor.theme.color.background',
+  surface: 'editor.theme.color.surface',
+  text: 'editor.theme.color.text',
+  mutedText: 'editor.theme.color.mutedText',
 };
-const FONT_LABELS: Record<Theme['typography']['headingFont'], string> = {
-  gothic: 'ゴシック',
-  mincho: '明朝',
-  rounded: '丸ゴシック',
+const FONT_LABELS: Record<Theme['typography']['headingFont'], MessageKey> = {
+  gothic: 'editor.theme.font.gothic',
+  mincho: 'editor.theme.font.mincho',
+  rounded: 'editor.theme.font.rounded',
 };
-const SPACING_LABELS: Record<Theme['spacing'], string> = {
-  compact: '詰める',
-  regular: '標準',
-  airy: 'ゆったり',
+const SPACING_LABELS: Record<Theme['spacing'], MessageKey> = {
+  compact: 'editor.theme.spacing.compact',
+  regular: 'editor.theme.spacing.regular',
+  airy: 'editor.theme.spacing.airy',
 };
 
 /** 相対輝度のコントラスト比（WCAG）。文字が読めない配色を知らせる */
@@ -59,6 +61,8 @@ export function ThemeEditor({
   canManageBrand?: boolean;
   onBrandLock?: (locked: boolean) => Promise<void>;
 }) {
+  // t は編集中のテーマなので、文言は tr で引く
+  const tr = useT();
   const original = doc.theme;
   const [t, setT] = useState<Theme>(() => structuredClone(original));
   const set = (fn: (x: Theme) => void) =>
@@ -73,30 +77,25 @@ export function ThemeEditor({
   );
   const dirty = Object.keys(changes).length > 0 || unset.length > 0;
   const warnings = [
-    contrast(t.colors.text, t.colors.background) < 4.5 &&
-      '文字色と背景色のコントラストが不足しています（4.5:1 未満）',
-    contrast('#ffffff', t.colors.primary) < 4.5 &&
-      '主色のボタンで白い文字が読みにくくなります（4.5:1 未満）',
+    contrast(t.colors.text, t.colors.background) < 4.5 && tr('editor.theme.warn.textContrast'),
+    contrast('#ffffff', t.colors.primary) < 4.5 && tr('editor.theme.warn.buttonContrast'),
     contrast(t.colors.mutedText, t.colors.background) < 4.5 &&
-      '補足文字色が読みにくくなります（4.5:1 未満）',
+      tr('editor.theme.warn.mutedContrast'),
   ].filter(Boolean) as string[];
 
   return (
     <form
       className="adm-stack"
-      aria-label="デザイン設定"
+      aria-label={tr('editor.theme.formLabel')}
       onSubmit={async (e) => {
         e.preventDefault();
-        await commit([{ op: 'update_theme', changes, unset }], 'デザインを変更');
+        await commit([{ op: 'update_theme', changes, unset }], tr('editor.theme.summary'));
       }}
     >
       <div className="adm-stack" data-testid="brand-lock">
         {brandLocked && (
           <div role="status" className="adm-alert adm-alert--warn" style={{ fontSize: 13 }}>
-            ブランド（色・書体・ロゴ）は固定されています。AI の提案や手動の編集でも変わりません。
-            {canManageBrand
-              ? ''
-              : '変更が必要な場合は、所有者・管理者に固定の解除を依頼してください。'}
+            {canManageBrand ? tr('editor.theme.brandLocked') : tr('editor.theme.brandLockedAsk')}
           </div>
         )}
         {canManageBrand && onBrandLock && (
@@ -107,7 +106,7 @@ export function ThemeEditor({
               disabled={disabled || dirty}
               onChange={(e) => void onBrandLock(e.target.checked)}
             />
-            <span>ブランド（色・書体・ロゴ）を固定する</span>
+            <span>{tr('editor.theme.brandLock')}</span>
           </label>
         )}
       </div>
@@ -115,17 +114,17 @@ export function ThemeEditor({
         disabled={brandLocked}
         className="adm-stack"
         style={{ border: 0, padding: 0, margin: 0 }}
-        aria-label="ブランド（色・書体・ロゴ）"
+        aria-label={tr('editor.theme.brand')}
       >
-        <strong>色</strong>
+        <strong>{tr('editor.theme.colors')}</strong>
         {(Object.keys(COLOR_LABELS) as (keyof Theme['colors'])[]).map((k) => (
           <label key={k} className="adm-row" style={{ justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 13 }}>{COLOR_LABELS[k]}</span>
+            <span style={{ fontSize: 13 }}>{tr(COLOR_LABELS[k])}</span>
             <input
               type="color"
               value={t.colors[k]}
               onChange={(e) => set((x) => void (x.colors[k] = e.target.value))}
-              aria-label={COLOR_LABELS[k]}
+              aria-label={tr(COLOR_LABELS[k])}
             />
           </label>
         ))}
@@ -134,9 +133,9 @@ export function ThemeEditor({
             {w}
           </div>
         ))}
-        <strong>文字</strong>
+        <strong>{tr('editor.theme.typography')}</strong>
         <label className="adm-field">
-          <span>見出しの書体</span>
+          <span>{tr('editor.theme.headingFont')}</span>
           <select
             value={t.typography.headingFont}
             onChange={(e) =>
@@ -149,13 +148,13 @@ export function ThemeEditor({
           >
             {Object.entries(FONT_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
-                {v}
+                {tr(v)}
               </option>
             ))}
           </select>
         </label>
         <label className="adm-field">
-          <span>本文の書体</span>
+          <span>{tr('editor.theme.bodyFont')}</span>
           <select
             value={t.typography.bodyFont}
             onChange={(e) =>
@@ -167,13 +166,13 @@ export function ThemeEditor({
           >
             {Object.entries(FONT_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
-                {v}
+                {tr(v)}
               </option>
             ))}
           </select>
         </label>
         <label className="adm-field">
-          <span>基本の文字サイズ（px）</span>
+          <span>{tr('editor.theme.baseSize')}</span>
           <input
             type="number"
             min={14}
@@ -191,9 +190,9 @@ export function ThemeEditor({
           />
         </label>
       </fieldset>
-      <strong>形と余白</strong>
+      <strong>{tr('editor.theme.shape')}</strong>
       <label className="adm-field">
-        <span>角丸（px）</span>
+        <span>{tr('editor.theme.radius')}</span>
         <input
           type="number"
           min={0}
@@ -205,14 +204,14 @@ export function ThemeEditor({
         />
       </label>
       <label className="adm-field">
-        <span>セクションの余白</span>
+        <span>{tr('editor.theme.sectionSpacing')}</span>
         <select
           value={t.spacing}
           onChange={(e) => set((x) => void (x.spacing = e.target.value as Theme['spacing']))}
         >
           {Object.entries(SPACING_LABELS).map(([k, v]) => (
             <option key={k} value={k}>
-              {v}
+              {tr(v)}
             </option>
           ))}
         </select>
@@ -222,7 +221,7 @@ export function ThemeEditor({
           orgId={orgId}
           orgSlug={orgSlug}
           kind="image"
-          label="ロゴ"
+          label={tr('editor.theme.logo')}
           value={t.logo}
           onChange={(ref) =>
             set((x) => {
@@ -234,7 +233,7 @@ export function ThemeEditor({
       </fieldset>
       <div className="adm-row">
         <button type="submit" className="adm-btn adm-btn--primary" disabled={!dirty || disabled}>
-          デザインを保存
+          {tr('editor.theme.save')}
         </button>
         <button
           type="button"
@@ -242,7 +241,7 @@ export function ThemeEditor({
           disabled={!dirty}
           onClick={() => setT(structuredClone(original))}
         >
-          破棄
+          {tr('common.discard')}
         </button>
       </div>
     </form>

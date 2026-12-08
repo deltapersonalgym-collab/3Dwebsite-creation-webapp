@@ -1,6 +1,7 @@
 'use client';
 
 import type { EditOp, Page } from '@mirai/site-schema';
+import { useT } from '@/i18n/client';
 
 const SLUG_PATTERN = '[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*';
 
@@ -17,6 +18,7 @@ export function PageSettings({
   disabled: boolean;
   commit: (ops: EditOp[], summary?: string) => Promise<boolean>;
 }) {
+  const t = useT();
   const isHome = page.slug === '';
 
   async function save(form: FormData) {
@@ -54,14 +56,21 @@ export function PageSettings({
     unset.push(...seoUnset);
     if (Object.keys(changes).length === 0 && unset.length === 0) return;
     const parts = [
-      changes.slug ? `URLを /${page.slug} から /${String(changes.slug)} に変更` : null,
-      changes.title ? 'タイトルを変更' : null,
-      changes.description !== undefined || unset.includes('description') ? '説明を変更' : null,
-      changes.seo || seoUnset.length > 0 ? '検索結果の表示を変更' : null,
+      changes.slug
+        ? t('editor.page.change.slug', { from: page.slug, to: String(changes.slug) })
+        : null,
+      changes.title ? t('editor.page.change.title') : null,
+      changes.description !== undefined || unset.includes('description')
+        ? t('editor.page.change.description')
+        : null,
+      changes.seo || seoUnset.length > 0 ? t('editor.page.change.seo') : null,
     ].filter(Boolean);
     await commit(
       [{ op: 'update_page', pageId: page.id, changes, ...(unset.length ? { unset } : {}) }],
-      `ページ「${page.title}」の${parts.join('・')}`,
+      t('editor.page.summary', {
+        name: page.title,
+        changes: parts.join(t('editor.page.change.separator')),
+      }),
     );
   }
 
@@ -70,15 +79,15 @@ export function PageSettings({
       key={`${page.id}:${page.slug}:${page.title}:${page.seo?.title ?? ''}:${page.seo?.description ?? ''}:${page.description ?? ''}:${page.seo?.noindex ?? false}`}
       className="adm-stack adm-card"
       style={{ padding: 12 }}
-      aria-label="ページ設定"
+      aria-label={t('editor.page.formLabel')}
       onSubmit={async (e) => {
         e.preventDefault();
         await save(new FormData(e.currentTarget));
       }}
     >
-      <strong>ページ設定：{page.title}</strong>
+      <strong>{t('editor.page.heading', { name: page.title })}</strong>
       <label className="adm-field">
-        <span>タイトル</span>
+        <span>{t('editor.page.title')}</span>
         <input
           name="title"
           required
@@ -88,7 +97,7 @@ export function PageSettings({
         />
       </label>
       <label className="adm-field">
-        <span>このページのURL</span>
+        <span>{t('editor.page.slug')}</span>
         <input
           name="slug"
           required={!isHome}
@@ -96,18 +105,16 @@ export function PageSettings({
           maxLength={80}
           defaultValue={page.slug}
           disabled={disabled || isHome}
-          placeholder={isHome ? '（トップページ）' : undefined}
+          placeholder={isHome ? t('editor.page.homePlaceholder') : undefined}
         />
         {isHome ? (
-          <small className="adm-muted">トップページのURLは変えられません。</small>
+          <small className="adm-muted">{t('editor.page.homeSlugHint')}</small>
         ) : (
-          <small className="adm-muted">
-            公開済みのページのURLを変えると、次の公開で旧URLから新しいURLへ転送します（301）。
-          </small>
+          <small className="adm-muted">{t('editor.page.slugHint')}</small>
         )}
       </label>
       <label className="adm-field">
-        <span>ページの説明（任意）</span>
+        <span>{t('editor.page.description')}</span>
         <textarea
           name="description"
           rows={2}
@@ -117,10 +124,10 @@ export function PageSettings({
         />
       </label>
       <details>
-        <summary>検索結果での表示</summary>
+        <summary>{t('editor.page.seo')}</summary>
         <div className="adm-stack" style={{ marginTop: 8 }}>
           <label className="adm-field">
-            <span>検索結果のタイトル（任意・空ならページのタイトル）</span>
+            <span>{t('editor.page.seoTitle')}</span>
             <input
               name="seoTitle"
               maxLength={120}
@@ -129,7 +136,7 @@ export function PageSettings({
             />
           </label>
           <label className="adm-field">
-            <span>検索結果の説明文（任意・空ならページの説明か本文の冒頭）</span>
+            <span>{t('editor.page.seoDescription')}</span>
             <textarea
               name="seoDescription"
               rows={3}
@@ -145,13 +152,13 @@ export function PageSettings({
               defaultChecked={page.seo?.noindex ?? false}
               disabled={disabled}
             />
-            検索結果に出さない（noindex。サイトマップからも外します）
+            {t('editor.page.noindex')}
           </label>
         </div>
       </details>
       <div>
         <button className="adm-btn" disabled={disabled}>
-          ページ設定を保存
+          {t('editor.page.save')}
         </button>
       </div>
     </form>
