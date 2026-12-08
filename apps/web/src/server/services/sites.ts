@@ -13,6 +13,7 @@ import {
 } from '@mirai/site-schema';
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { Permission } from '../authz';
 import { siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
@@ -192,6 +193,9 @@ export const EditInput = z.object({
   rebase: z.boolean().optional(),
 });
 
+/** 型付き差分で版を作る操作の出所 */
+export type EditSource = 'manual' | 'ai' | 'fact_sync';
+
 export interface EditResult {
   revision: Omit<SiteRevision, 'document' | 'ops' | 'inverseOps'>;
   document: SiteDocument;
@@ -290,13 +294,15 @@ export async function applyEdit(
   ctx: OrgContext,
   siteId: string,
   raw: unknown,
-  source: 'manual' | 'ai' = 'manual',
+  source: EditSource = 'manual',
   opts: {
     /** 同じトランザクションの最後に実行する（AI実行の完了記録など、版の保存と同時に確定させる処理） */
     within?: (tx: Tx, result: EditResult) => Promise<void>;
+    /** 必要な権限（既定は編集。事業情報の反映の承認は site.approve で行う） */
+    permission?: Permission;
   } = {},
 ): Promise<EditResult> {
-  requirePermission(ctx, 'site.edit');
+  requirePermission(ctx, opts.permission ?? 'site.edit');
   const input = EditInput.parse(raw);
   return inOrg(ctx, async (tx) => {
     const result = await applyEditIn(tx, ctx, siteId, input, source);
@@ -310,7 +316,7 @@ async function applyEditIn(
   ctx: OrgContext,
   siteId: string,
   input: z.infer<typeof EditInput>,
-  source: 'manual' | 'ai',
+  source: EditSource,
 ): Promise<EditResult> {
   const site = await loadSite(tx, ctx, siteId, true);
   const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
@@ -522,8 +528,9 @@ export async function undoRevision(
   siteId: string,
   revisionId: string,
   raw: unknown,
+  opts: { permission?: Permission } = {},
 ) {
-  requirePermission(ctx, 'site.edit');
+  requirePermission(ctx, opts.permission ?? 'site.edit');
   const input = BaseInput.extend({ force: z.boolean().optional() }).parse(raw);
   return inOrg(ctx, async (tx) => {
     const site = await loadSite(tx, ctx, siteId, true);

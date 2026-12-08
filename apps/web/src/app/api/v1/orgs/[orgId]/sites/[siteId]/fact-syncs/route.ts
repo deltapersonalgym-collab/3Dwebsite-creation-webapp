@@ -1,0 +1,8 @@
+import { api, requireOrg } from '@/server/http';
+import { listFactSyncs } from '@/server/services/fact-sync';
+
+/** 事業情報の変更案（新しい順）と自動反映の設定 */
+export const GET = api<{ orgId: string; siteId: string }>(async (_req, { orgId, siteId }) => {
+  const ctx = await requireOrg(orgId, 'site.view');
+  return listFactSyncs(ctx, siteId);
+});

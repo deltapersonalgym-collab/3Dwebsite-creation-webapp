@@ -184,6 +184,14 @@ export const invitations = pgTable(
 // ---------------------------------------------------------------------------
 // サイトと版（M02）
 // ---------------------------------------------------------------------------
+/** 事業情報の変更の自動反映。autoKeys の事実だけ、確認済みになったら承認なしで公開する */
+export interface FactSyncSettings {
+  autoKeys: string[];
+  /** 自動公開を設定した利用者（自動公開はこの利用者の権限で行う） */
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export const sites = pgTable(
   'sites',
   {
@@ -203,6 +211,11 @@ export const sites = pgTable(
     publishedAt: timestamp('published_at', { withTimezone: true }),
     /** 公開版の通し番号の最大値（サイトの行ロック下で採番する） */
     publicationCount: integer('publication_count').notNull().default(0),
+    /** 事業情報の変更を公開ページへ反映する範囲（M06）。既定は差分承認（自動公開なし） */
+    factSyncSettings: jsonb('fact_sync_settings')
+      .$type<FactSyncSettings>()
+      .notNull()
+      .default({ autoKeys: [] }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     ...timestamps,
@@ -222,6 +235,8 @@ export const revisionSource = pgEnum('revision_source', [
   'undo',
   'import',
   'migration',
+  /** 確認済みの事業情報の変更を本文へ反映した版（M06） */
+  'fact_sync',
 ]);
 
 export const siteRevisions = pgTable(
@@ -702,3 +717,79 @@ export const previewShareCodes = pgTable(
   },
   (t) => [index('preview_share_codes_share_idx').on(t.shareId, t.email, t.createdAt)],
 );
+
+// ---------------------------------------------------------------------------
+// 事業情報の変更の同期（M06）。確認済みの事実と本文の差から作る変更案。
+// ---------------------------------------------------------------------------
+export const factSyncStatus = pgEnum('fact_sync_status', [
+  /** 承認待ち */
+  'pending',
+  /** 下書きに反映済み（公開はまだ） */
+  'applied',
+  /** 反映して公開を依頼した */
+  'published',
+  /** 見送った */
+  'dismissed',
+  /** 新しい変更案に置き換わった */
+  'superseded',
+  /** 反映後に取り消した */
+  'reverted',
+  /** 自動反映できなかった（理由は error） */
+  'failed',
+]);
+export type FactSyncStatus = (typeof factSyncStatus.enumValues)[number];
+
+/** 変更案の1行（仕様の表の値を事業情報の値に合わせる） */
+export interface FactSyncChange {
+  factKey: string;
+  factLabel: string;
+  pageId: string;
+  pageTitle: string;
+  sectionId: string;
+  rowId: string;
+  label: string;
+  from: string;
+  to: string;
+}
+
+/** 自由な文章で事業情報を参照している箇所（自動では書き換えず、確認を促す） */
+export interface FactSyncReview {
+  factKey: string;
+  factLabel: string;
+  pageId: string;
+  pageTitle: string;
+  sectionId: string;
+}
+
+export const factSyncs = pgTable(
+  'fact_syncs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    status: factSyncStatus('status').notNull().default('pending'),
+    /** 自動反映の対象（設定で許可された事実だけの変更）だったか */
+    auto: boolean('auto').notNull().default(false),
+    factKeys: text('fact_keys').array().notNull(),
+    /** 変更案を作った下書きの版 */
+    baseRevisionId: uuid('base_revision_id').notNull(),
+    ops: jsonb('ops').$type<EditOp[]>().notNull(),
+    changes: jsonb('changes').$type<FactSyncChange[]>().notNull(),
+    reviews: jsonb('reviews').$type<FactSyncReview[]>().notNull().default([]),
+    appliedRevisionId: uuid('applied_revision_id'),
+    publicationId: uuid('publication_id'),
+    /** 反映前に配信していた公開版（取り消し時に戻す先） */
+    previousPublicationId: uuid('previous_publication_id'),
+    error: jsonb('error').$type<{ code: string; message: string }>(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index('fact_syncs_site_idx').on(t.siteId, t.createdAt)],
+);
+export type FactSync = typeof factSyncs.$inferSelect;

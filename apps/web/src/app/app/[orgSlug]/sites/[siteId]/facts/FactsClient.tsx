@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { AsyncForm, Field } from '@/components/Form';
+import { FactSyncPanel } from './FactSyncPanel';
 
 type Category =
   | 'company'
@@ -39,17 +40,38 @@ const STATUS = {
   rejected: { label: '却下', cls: 'adm-badge--danger' },
 } as const;
 
+interface SyncResult {
+  status: string;
+  auto: boolean;
+  publicationNumber: number | null;
+  error: { message: string } | null;
+}
+
+/** 確認した結果、公開ページへの反映がどうなったか */
+function syncNotice(label: string, sync: SyncResult | null): string {
+  if (!sync) return `「${label}」を確認済みにしました`;
+  if (sync.error) return `「${label}」を確認済みにしました。${sync.error.message}`;
+  if (sync.status === 'published')
+    return `「${label}」を確認済みにし、自動で反映して公開 #${sync.publicationNumber} を依頼しました`;
+  if (sync.status === 'applied') return `「${label}」を確認済みにし、自動で下書きに反映しました`;
+  return `「${label}」を確認済みにしました。公開ページへの変更案を作りました（承認待ち）`;
+}
+
 export function FactsClient({
   orgId,
   siteId,
   canEdit,
   canVerify,
+  canApprove,
+  canPublish,
   categoryLabels,
 }: {
   orgId: string;
   siteId: string;
   canEdit: boolean;
   canVerify: boolean;
+  canApprove: boolean;
+  canPublish: boolean;
   categoryLabels: Record<Category, string>;
 }) {
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}/facts`;
@@ -57,6 +79,8 @@ export function FactsClient({
   const [onlyUnverified, setOnlyUnverified] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [syncKey, setSyncKey] = useState(0);
 
   const load = useCallback(async () => {
     const r = await apiFetch<{ facts: Fact[] }>(base);
@@ -68,6 +92,7 @@ export function FactsClient({
 
   const act = async (fn: () => Promise<unknown>) => {
     setError(null);
+    setNotice(null);
     try {
       await fn();
       await load();
@@ -86,6 +111,19 @@ export function FactsClient({
           {error}
         </div>
       )}
+      {notice && (
+        <div role="status" className="adm-alert adm-alert--ok">
+          {notice}
+        </div>
+      )}
+      <FactSyncPanel
+        orgId={orgId}
+        siteId={siteId}
+        facts={facts ?? []}
+        reloadKey={syncKey}
+        canApprove={canApprove}
+        canPublish={canPublish}
+      />
       {canEdit && (
         <div className="adm-card">
           <h2 className="adm-h2">項目を追加</h2>
@@ -238,9 +276,14 @@ export function FactsClient({
                         <button
                           className="adm-btn adm-btn--small"
                           onClick={() =>
-                            act(() =>
-                              apiFetch(`${base}/${f.id}/review`, { body: { status: 'verified' } }),
-                            )
+                            act(async () => {
+                              const r = await apiFetch<{ sync: SyncResult | null }>(
+                                `${base}/${f.id}/review`,
+                                { body: { status: 'verified' } },
+                              );
+                              setSyncKey((k) => k + 1);
+                              setNotice(syncNotice(f.label, r.sync));
+                            })
                           }
                         >
                           確認済みにする

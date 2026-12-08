@@ -34,6 +34,8 @@ export default async function FactsPage({
         siteId={siteId}
         canEdit={can(my.role, 'site.edit')}
         canVerify={can(my.role, 'facts.verify')}
+        canApprove={can(my.role, 'site.approve')}
+        canPublish={can(my.role, 'site.publish')}
         categoryLabels={FACT_CATEGORY_LABELS}
       />
     </main>

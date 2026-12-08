@@ -378,3 +378,25 @@
 .publish-seo .adm-badge {
   margin-left: 6px;
 }
+.fact-sync__item {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.fact-sync__scroll {
+  overflow-x: auto;
+}
+.fact-sync__history {
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+}
+.fact-sync__history li {
+  margin-bottom: 6px;
+}
+.fact-sync summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.fact-sync p {
+  margin: 0;
+}
