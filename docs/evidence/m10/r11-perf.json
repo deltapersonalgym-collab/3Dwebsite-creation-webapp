@@ -1,0 +1,1033 @@
+{
+  "assets": {
+    "photo": "1200×900 JPEG 約190KB ×2",
+    "productModel": "約1.3MB（7.4万三角形・アニメーション付き）",
+    "explainerModel": "約0.6MB（3.3万三角形）"
+  },
+  "conditions": {
+    "device": {
+      "width": 412,
+      "height": 823,
+      "deviceScaleFactor": 1.75,
+      "isMobile": true,
+      "hasTouch": true
+    },
+    "network": {
+      "latencyMs": 562.5,
+      "downloadKbps": 1474.56,
+      "uploadKbps": 675
+    },
+    "cpuSlowdown": 4,
+    "cache": "毎回新しいブラウザの文脈（キャッシュ・Cookie なし）",
+    "wait": "読み込みの完了の後、通信が2秒止まるまで（最大90秒）",
+    "runs": 5,
+    "browser": "Chromium 158.0.8127.88",
+    "server": "pnpm build の本番ビルド（Next standalone・ワーカー）を手元で起動。TLS・CDN なし（遅延は上の抑制で付ける）",
+    "commit": "edc3c74",
+    "measuredAt": "2026-12-08T07:55:39.323Z"
+  },
+  "base": {
+    "product": {
+      "runs": [
+        {
+          "lcpMs": 1572,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1340,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4471,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0,
+          "waterfall": [
+            {
+              "file": "/",
+              "type": "Document",
+              "priority": "VeryHigh",
+              "startMs": 0,
+              "endMs": 585,
+              "kb": 4
+            },
+            {
+              "file": "/_m/r/…/style-ZCJVUTZ7.css",
+              "type": "Stylesheet",
+              "priority": "VeryHigh",
+              "startMs": 594,
+              "endMs": 1189,
+              "kb": 3
+            },
+            {
+              "file": "/_m/r/…/site-DRKL27GY.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 595,
+              "endMs": 1753,
+              "kb": 71
+            },
+            {
+              "file": "/_m/a/…/63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43",
+              "type": "Image",
+              "priority": "High",
+              "startMs": 596,
+              "endMs": 1555,
+              "kb": 35
+            },
+            {
+              "file": "/_m/a/…/baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5",
+              "type": "Image",
+              "priority": "Low",
+              "startMs": 1331,
+              "endMs": 2080,
+              "kb": 34
+            },
+            {
+              "file": "/_m/r/…/chunk-6DHFEWGX.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 1761,
+              "endMs": 2334,
+              "kb": 1
+            },
+            {
+              "file": "/_m/r/…/engine-F23NYJJD.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 2428,
+              "endMs": 4058,
+              "kb": 195
+            },
+            {
+              "file": "/_m/a/…/3eb957331ef8798e05e522557413629d9e1d843735735b42154e",
+              "type": "Fetch",
+              "priority": "High",
+              "startMs": 4512,
+              "endMs": 9176,
+              "kb": 755
+            }
+          ]
+        },
+        {
+          "lcpMs": 1580,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1320,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4388,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1572,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1356,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4481,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1580,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1324,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4454,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1608,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1360,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4527,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0
+        }
+      ],
+      "summary": {
+        "lcpMedianMs": 1580,
+        "clsMedian": 0,
+        "fcpMedianMs": 1340,
+        "ttfbMedianMs": 564,
+        "sceneReadyMedianMs": 4471,
+        "transferMedianKB": 1098,
+        "lcpElements": [
+          "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)"
+        ],
+        "sceneStates": [
+          "ready"
+        ]
+      }
+    },
+    "explainer": {
+      "runs": [
+        {
+          "lcpMs": 1560,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1332,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4396,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0,
+          "waterfall": [
+            {
+              "file": "/",
+              "type": "Document",
+              "priority": "VeryHigh",
+              "startMs": 0,
+              "endMs": 593,
+              "kb": 4
+            },
+            {
+              "file": "/_m/r/…/style-ZCJVUTZ7.css",
+              "type": "Stylesheet",
+              "priority": "VeryHigh",
+              "startMs": 597,
+              "endMs": 1198,
+              "kb": 3
+            },
+            {
+              "file": "/_m/r/…/site-DRKL27GY.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 598,
+              "endMs": 1754,
+              "kb": 71
+            },
+            {
+              "file": "/_m/a/…/baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5",
+              "type": "Image",
+              "priority": "High",
+              "startMs": 599,
+              "endMs": 1547,
+              "kb": 34
+            },
+            {
+              "file": "/_m/a/…/63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43",
+              "type": "Image",
+              "priority": "Low",
+              "startMs": 1322,
+              "endMs": 2080,
+              "kb": 35
+            },
+            {
+              "file": "/_m/r/…/chunk-6DHFEWGX.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 1764,
+              "endMs": 2334,
+              "kb": 1
+            },
+            {
+              "file": "/_m/r/…/engine-F23NYJJD.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 2433,
+              "endMs": 4058,
+              "kb": 195
+            },
+            {
+              "file": "/_m/a/…/c24d34e1d37653558a2e0c2966d0d82a6e078ef7aa10f585452e",
+              "type": "Fetch",
+              "priority": "High",
+              "startMs": 4420,
+              "endMs": 6736,
+              "kb": 322
+            }
+          ]
+        },
+        {
+          "lcpMs": 1556,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1352,
+          "ttfbMs": 567,
+          "sceneState": "ready",
+          "sceneReadyMs": 4611,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1552,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1348,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4394,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1576,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1348,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4525,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1580,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1396,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4561,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0
+        }
+      ],
+      "summary": {
+        "lcpMedianMs": 1560,
+        "clsMedian": 0,
+        "fcpMedianMs": 1348,
+        "ttfbMedianMs": 564,
+        "sceneReadyMedianMs": 4525,
+        "transferMedianKB": 665,
+        "lcpElements": [
+          "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)"
+        ],
+        "sceneStates": [
+          "ready"
+        ]
+      }
+    },
+    "exhibit": {
+      "runs": [
+        {
+          "lcpMs": 1592,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1356,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4567,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0,
+          "waterfall": [
+            {
+              "file": "/",
+              "type": "Document",
+              "priority": "VeryHigh",
+              "startMs": 0,
+              "endMs": 586,
+              "kb": 4
+            },
+            {
+              "file": "/_m/r/…/style-ZCJVUTZ7.css",
+              "type": "Stylesheet",
+              "priority": "VeryHigh",
+              "startMs": 616,
+              "endMs": 1214,
+              "kb": 3
+            },
+            {
+              "file": "/_m/r/…/site-DRKL27GY.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 617,
+              "endMs": 1778,
+              "kb": 71
+            },
+            {
+              "file": "/_m/a/…/63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43",
+              "type": "Image",
+              "priority": "High",
+              "startMs": 619,
+              "endMs": 1579,
+              "kb": 35
+            },
+            {
+              "file": "/_m/a/…/baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5",
+              "type": "Image",
+              "priority": "Low",
+              "startMs": 1350,
+              "endMs": 2095,
+              "kb": 34
+            },
+            {
+              "file": "/_m/r/…/chunk-6DHFEWGX.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 1785,
+              "endMs": 2358,
+              "kb": 1
+            },
+            {
+              "file": "/_m/r/…/engine-F23NYJJD.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 2545,
+              "endMs": 4170,
+              "kb": 195
+            },
+            {
+              "file": "/_m/a/…/3eb957331ef8798e05e522557413629d9e1d843735735b42154e",
+              "type": "Fetch",
+              "priority": "High",
+              "startMs": 4629,
+              "endMs": 9288,
+              "kb": 755
+            }
+          ]
+        },
+        {
+          "lcpMs": 1604,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1384,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4342,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1572,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1340,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4333,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1592,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1340,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4433,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1592,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1332,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4371,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0
+        }
+      ],
+      "summary": {
+        "lcpMedianMs": 1592,
+        "clsMedian": 0.0279,
+        "fcpMedianMs": 1340,
+        "ttfbMedianMs": 564,
+        "sceneReadyMedianMs": 4371,
+        "transferMedianKB": 1098,
+        "lcpElements": [
+          "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)"
+        ],
+        "sceneStates": [
+          "ready"
+        ]
+      }
+    }
+  },
+  "load": {
+    "visitors": {
+      "visitors": 8,
+      "pages": 21861,
+      "htmlP50Ms": 6,
+      "htmlP95Ms": 18,
+      "files": 65592,
+      "fileP95Ms": 41,
+      "errors": []
+    },
+    "ai": {
+      "editors": 2,
+      "thinkMs": 5000,
+      "runs": 54,
+      "succeeded": 54,
+      "statuses": [
+        "succeeded"
+      ],
+      "medianMs": 1240,
+      "p95Ms": 1402
+    }
+  },
+  "loadMeasure": {
+    "product": {
+      "runs": [
+        {
+          "lcpMs": 1648,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1448,
+          "ttfbMs": 567,
+          "sceneState": "ready",
+          "sceneReadyMs": 4619,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0,
+          "waterfall": [
+            {
+              "file": "/",
+              "type": "Document",
+              "priority": "VeryHigh",
+              "startMs": 0,
+              "endMs": 592,
+              "kb": 4
+            },
+            {
+              "file": "/_m/r/…/style-ZCJVUTZ7.css",
+              "type": "Stylesheet",
+              "priority": "VeryHigh",
+              "startMs": 647,
+              "endMs": 1251,
+              "kb": 3
+            },
+            {
+              "file": "/_m/r/…/site-DRKL27GY.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 656,
+              "endMs": 1815,
+              "kb": 71
+            },
+            {
+              "file": "/_m/a/…/63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43",
+              "type": "Image",
+              "priority": "High",
+              "startMs": 662,
+              "endMs": 1618,
+              "kb": 35
+            },
+            {
+              "file": "/_m/a/…/baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5",
+              "type": "Image",
+              "priority": "Low",
+              "startMs": 1438,
+              "endMs": 2181,
+              "kb": 34
+            },
+            {
+              "file": "/_m/r/…/chunk-6DHFEWGX.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 1824,
+              "endMs": 2396,
+              "kb": 1
+            },
+            {
+              "file": "/_m/r/…/engine-F23NYJJD.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 2513,
+              "endMs": 4143,
+              "kb": 195
+            },
+            {
+              "file": "/_m/a/…/3eb957331ef8798e05e522557413629d9e1d843735735b42154e",
+              "type": "Fetch",
+              "priority": "High",
+              "startMs": 4676,
+              "endMs": 9342,
+              "kb": 755
+            }
+          ]
+        },
+        {
+          "lcpMs": 1580,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1364,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4551,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1596,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1396,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4662,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1588,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1348,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4560,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1592,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1404,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4574,
+          "requests": 8,
+          "transferBytes": 1124416,
+          "failedRequests": 0
+        }
+      ],
+      "summary": {
+        "lcpMedianMs": 1592,
+        "clsMedian": 0,
+        "fcpMedianMs": 1396,
+        "ttfbMedianMs": 564,
+        "sceneReadyMedianMs": 4574,
+        "transferMedianKB": 1098,
+        "lcpElements": [
+          "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)"
+        ],
+        "sceneStates": [
+          "ready"
+        ]
+      }
+    },
+    "explainer": {
+      "runs": [
+        {
+          "lcpMs": 1572,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1348,
+          "ttfbMs": 571,
+          "sceneState": "ready",
+          "sceneReadyMs": 4533,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0,
+          "waterfall": [
+            {
+              "file": "/",
+              "type": "Document",
+              "priority": "VeryHigh",
+              "startMs": 0,
+              "endMs": 602,
+              "kb": 4
+            },
+            {
+              "file": "/_m/r/…/style-ZCJVUTZ7.css",
+              "type": "Stylesheet",
+              "priority": "VeryHigh",
+              "startMs": 617,
+              "endMs": 1216,
+              "kb": 3
+            },
+            {
+              "file": "/_m/r/…/site-DRKL27GY.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 618,
+              "endMs": 1770,
+              "kb": 71
+            },
+            {
+              "file": "/_m/a/…/baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5",
+              "type": "Image",
+              "priority": "High",
+              "startMs": 618,
+              "endMs": 1563,
+              "kb": 34
+            },
+            {
+              "file": "/_m/a/…/63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43",
+              "type": "Image",
+              "priority": "Low",
+              "startMs": 1335,
+              "endMs": 2089,
+              "kb": 35
+            },
+            {
+              "file": "/_m/r/…/chunk-6DHFEWGX.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 1779,
+              "endMs": 2350,
+              "kb": 1
+            },
+            {
+              "file": "/_m/r/…/engine-F23NYJJD.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 2437,
+              "endMs": 4066,
+              "kb": 195
+            },
+            {
+              "file": "/_m/a/…/c24d34e1d37653558a2e0c2966d0d82a6e078ef7aa10f585452e",
+              "type": "Fetch",
+              "priority": "High",
+              "startMs": 4576,
+              "endMs": 6888,
+              "kb": 322
+            }
+          ]
+        },
+        {
+          "lcpMs": 1584,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1324,
+          "ttfbMs": 566,
+          "sceneState": "ready",
+          "sceneReadyMs": 4545,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1600,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1448,
+          "ttfbMs": 567,
+          "sceneState": "ready",
+          "sceneReadyMs": 4776,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1604,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1352,
+          "ttfbMs": 565,
+          "sceneState": "ready",
+          "sceneReadyMs": 4586,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1572,
+          "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+          "cls": 0,
+          "fcpMs": 1348,
+          "ttfbMs": 565,
+          "sceneState": "ready",
+          "sceneReadyMs": 4499,
+          "requests": 8,
+          "transferBytes": 680995,
+          "failedRequests": 0
+        }
+      ],
+      "summary": {
+        "lcpMedianMs": 1584,
+        "clsMedian": 0,
+        "fcpMedianMs": 1348,
+        "ttfbMedianMs": 566,
+        "sceneReadyMedianMs": 4545,
+        "transferMedianKB": 665,
+        "lcpElements": [
+          "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)"
+        ],
+        "sceneStates": [
+          "ready"
+        ]
+      }
+    },
+    "exhibit": {
+      "runs": [
+        {
+          "lcpMs": 1608,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1420,
+          "ttfbMs": 566,
+          "sceneState": "ready",
+          "sceneReadyMs": 4455,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0,
+          "waterfall": [
+            {
+              "file": "/",
+              "type": "Document",
+              "priority": "VeryHigh",
+              "startMs": 0,
+              "endMs": 594,
+              "kb": 4
+            },
+            {
+              "file": "/_m/r/…/style-ZCJVUTZ7.css",
+              "type": "Stylesheet",
+              "priority": "VeryHigh",
+              "startMs": 618,
+              "endMs": 1221,
+              "kb": 3
+            },
+            {
+              "file": "/_m/r/…/site-DRKL27GY.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 620,
+              "endMs": 1785,
+              "kb": 71
+            },
+            {
+              "file": "/_m/a/…/63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43",
+              "type": "Image",
+              "priority": "High",
+              "startMs": 621,
+              "endMs": 1586,
+              "kb": 35
+            },
+            {
+              "file": "/_m/a/…/baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5",
+              "type": "Image",
+              "priority": "Low",
+              "startMs": 1405,
+              "endMs": 2157,
+              "kb": 34
+            },
+            {
+              "file": "/_m/r/…/chunk-6DHFEWGX.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 1792,
+              "endMs": 2365,
+              "kb": 1
+            },
+            {
+              "file": "/_m/r/…/engine-F23NYJJD.js",
+              "type": "Script",
+              "priority": "High",
+              "startMs": 2484,
+              "endMs": 4112,
+              "kb": 195
+            },
+            {
+              "file": "/_m/a/…/3eb957331ef8798e05e522557413629d9e1d843735735b42154e",
+              "type": "Fetch",
+              "priority": "High",
+              "startMs": 4513,
+              "endMs": 9183,
+              "kb": 755
+            }
+          ]
+        },
+        {
+          "lcpMs": 1600,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1404,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4446,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1604,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1308,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4469,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1604,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1428,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4501,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0
+        },
+        {
+          "lcpMs": 1608,
+          "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+          "cls": 0.0279,
+          "fcpMs": 1352,
+          "ttfbMs": 564,
+          "sceneState": "ready",
+          "sceneReadyMs": 4390,
+          "requests": 8,
+          "transferBytes": 1124572,
+          "failedRequests": 0
+        }
+      ],
+      "summary": {
+        "lcpMedianMs": 1604,
+        "clsMedian": 0.0279,
+        "fcpMedianMs": 1404,
+        "ttfbMedianMs": 564,
+        "sceneReadyMedianMs": 4455,
+        "transferMedianKB": 1098,
+        "lcpElements": [
+          "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)"
+        ],
+        "sceneStates": [
+          "ready"
+        ]
+      }
+    }
+  },
+  "aiOutage": {
+    "aiRuns": [
+      {
+        "status": "failed",
+        "code": "ai_unavailable",
+        "ms": 5518
+      },
+      {
+        "status": "failed",
+        "code": "ai_unavailable",
+        "ms": 5516
+      }
+    ],
+    "publicPages": {
+      "product": {
+        "status": 200,
+        "ms": 5
+      },
+      "explainer": {
+        "status": 200,
+        "ms": 4
+      },
+      "exhibit": {
+        "status": 200,
+        "ms": 4
+      }
+    },
+    "formStored": 1,
+    "manualEdit": "保存できた",
+    "operatorMail": {
+      "subject": "［運営・障害］推論サーバーに接続できず、AI の依頼が失敗しています",
+      "count": 1
+    }
+  },
+  "assetFailure": {
+    "product": {
+      "glbFailed": {
+        "lcpMs": 1592,
+        "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+        "cls": 0,
+        "fcpMs": 1348,
+        "ttfbMs": 571,
+        "sceneState": "fallback",
+        "sceneReadyMs": 4725,
+        "requests": 8,
+        "transferBytes": 351127,
+        "failedRequests": 1
+      },
+      "allAssetsFailed": {
+        "lcpMs": 1352,
+        "lcpElement": "p.site-hero__sub",
+        "cls": 0,
+        "fcpMs": 1352,
+        "ttfbMs": 565,
+        "sceneState": "fallback",
+        "sceneReadyMs": 4602,
+        "requests": 9,
+        "transferBytes": 280891,
+        "failedRequests": 4
+      }
+    },
+    "explainer": {
+      "glbFailed": {
+        "lcpMs": 1556,
+        "lcpElement": "img (baccf23de801bc486ef5d828a01f9b8848fb664ca9468c6696d5e436bd3faf9f-w800.jpg)",
+        "cls": 0,
+        "fcpMs": 1312,
+        "ttfbMs": 565,
+        "sceneState": "fallback",
+        "sceneReadyMs": 4720,
+        "requests": 8,
+        "transferBytes": 351374,
+        "failedRequests": 1
+      },
+      "allAssetsFailed": {
+        "lcpMs": 1336,
+        "lcpElement": "a.site-brand",
+        "cls": 0,
+        "fcpMs": 1336,
+        "ttfbMs": 565,
+        "sceneState": "fallback",
+        "sceneReadyMs": 4611,
+        "requests": 9,
+        "transferBytes": 281138,
+        "failedRequests": 4
+      }
+    },
+    "exhibit": {
+      "glbFailed": {
+        "lcpMs": 1576,
+        "lcpElement": "img (63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg)",
+        "cls": 0.0557,
+        "fcpMs": 1416,
+        "ttfbMs": 565,
+        "sceneState": "fallback",
+        "sceneReadyMs": 4528,
+        "requests": 8,
+        "transferBytes": 351283,
+        "failedRequests": 1
+      },
+      "allAssetsFailed": {
+        "lcpMs": 1332,
+        "lcpElement": "p.site-hero__sub",
+        "cls": 0.0557,
+        "fcpMs": 1332,
+        "ttfbMs": 565,
+        "sceneState": "fallback",
+        "sceneReadyMs": 4418,
+        "requests": 9,
+        "transferBytes": 281047,
+        "failedRequests": 4
+      }
+    }
+  }
+}

@@ -1,0 +1,160 @@
+{
+  "images": {
+    "prev": "mirai-cms:m09（4d75b4d）",
+    "next": "mirai-cms:m10（edc3c74）"
+  },
+  "summary": {
+    "rollback": {
+      "failedRelease": "mirai-cms:m10",
+      "restoredRelease": "mirai-cms:m09",
+      "deployedAt": "2026-12-08T08:06:43.065Z",
+      "detectedAt": "2026-12-08T08:06:44.137Z",
+      "recoveredAt": "2026-12-08T08:06:45.194Z",
+      "secondsFromDetectToRecover": 1
+    },
+    "browser": {
+      "topStatus": 200,
+      "sceneState": "ready",
+      "heroImg": {
+        "current": "63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg",
+        "complete": true
+      },
+      "doneUrl": "/_m/f/sec_2zzwx0zq80/done",
+      "doneText": "送信しました 送信しました。 ページに戻る",
+      "errors": [],
+      "relayed": [
+        "GET / 200",
+        "GET /_m/r/style-ZCJVUTZ7.css 200",
+        "GET /_m/r/site-DRKL27GY.js 200",
+        "GET /_m/a/63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg 200",
+        "GET /_m/r/chunks/chunk-6DHFEWGX.js 200",
+        "GET /_m/r/chunks/engine-F23NYJJD.js 200",
+        "GET /_m/a/d72cae15c2413cca0723c62975c5df27aa54d90589f6cefb5c7315f011af3d31.glb 200",
+        "GET /contact 200",
+        "POST /_m/f/sec_2zzwx0zq80 303",
+        "GET /_m/f/sec_2zzwx0zq80/done 200"
+      ]
+    },
+    "restore": {
+      "backupStartedAt": "2026-12-08T08:06:47.775Z",
+      "backupFinishedAt": "2026-12-08T08:06:49.367Z",
+      "disasterAt": "2026-12-08T08:06:49.389Z",
+      "restoreStartedAt": "2026-12-08T08:06:49.483Z",
+      "dbCreatedAt": "2026-12-08T08:06:49.671Z",
+      "dbRestoredAt": "2026-12-08T08:06:50.273Z",
+      "storageRestoredAt": "2026-12-08T08:06:51.802Z",
+      "verifiedAt": "2026-12-08T08:06:55.474Z",
+      "rpoSeconds": 2,
+      "rtoSeconds": 6,
+      "lastRestorableAt": "2026-12-08T08:06:47.775Z",
+      "dumpBytes": 414117,
+      "publicTables": 39,
+      "orgsSitesPublicationsAssets": {
+        "source": "40/10/16/9",
+        "restored": "40/10/17/9"
+      },
+      "s3Objects": {
+        "source": 74,
+        "restored": 77
+      }
+    }
+  },
+  "results": [
+    {
+      "n": 1,
+      "name": "前の版が稼働している（/api/health 200）",
+      "ok": true,
+      "detail": "mirai-cms:m09 200"
+    },
+    {
+      "n": 2,
+      "name": "新しい版のマイグレーションの後も、前の版はそのまま動く",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "n": 3,
+      "name": "取り違えた鍵の新しい版は稼働確認で 503（encryptionKey: error）として検出される",
+      "ok": true,
+      "detail": "503 {\"database\":\"ok\",\"migrations\":\"ok\",\"storage\":\"ok\",\"tenantIsolation\":\"ok\",\"encryptionKey\":\"error\"}"
+    },
+    {
+      "n": 4,
+      "name": "直前の版に戻すと稼働確認が通る（Web とワーカー）",
+      "ok": true,
+      "detail": "mirai-cms:m09 web 200 worker 200"
+    },
+    {
+      "n": 5,
+      "name": "正しい鍵で新しい版を配備し直すと、encryptionKey を含めて ok",
+      "ok": true,
+      "detail": "{\"database\":\"ok\",\"migrations\":\"ok\",\"storage\":\"ok\",\"tenantIsolation\":\"ok\",\"encryptionKey\":\"ok\"}"
+    },
+    {
+      "n": 6,
+      "name": "データの用意：登録・写真と 3D の素材・問い合わせのページ・通知先・公開",
+      "ok": true,
+      "detail": "signup 200 upload 200/200 edit 200 forms 200 publish succeeded"
+    },
+    {
+      "n": 7,
+      "name": "バックアップの前の問い合わせ：受付（303）と通知メール",
+      "ok": true,
+      "detail": "303 mails 1"
+    },
+    {
+      "n": 8,
+      "name": "バックアップ：DB（pg_dump）とストレージ（s3 sync）",
+      "ok": true,
+      "detail": "dump 414117 bytes"
+    },
+    {
+      "n": 9,
+      "name": "復元した環境の稼働確認：/api/health（encryptionKey を含む）・ワーカー・公開サイトの /_m/health",
+      "ok": true,
+      "detail": "200 {\"database\":\"ok\",\"migrations\":\"ok\",\"storage\":\"ok\",\"tenantIsolation\":\"ok\",\"encryptionKey\":\"ok\"} worker 200 site 200"
+    },
+    {
+      "n": 10,
+      "name": "公開サイト：トップ・写真の幅違いの版・3D のモデルを配信",
+      "ok": true,
+      "detail": "page 200 variant 200 /_m/a/63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w480.jpg glb 200 598928"
+    },
+    {
+      "n": 11,
+      "name": "問い合わせの記録：バックアップの前の1件は戻り、後の1件は戻らない（RPO の範囲）",
+      "ok": true,
+      "detail": "バックアップ前 花子"
+    },
+    {
+      "n": 12,
+      "name": "復元後の問い合わせ：受付（303）・記録・通知メール（復元した環境のワーカーから）",
+      "ok": true,
+      "detail": "303 mails 1→2 rows 2"
+    },
+    {
+      "n": 13,
+      "name": "別の端末（スマホ表示のブラウザ）：トップ・写真・3D の表示と、問い合わせの送信",
+      "ok": true,
+      "detail": "{\"top\":200,\"scene\":\"ready\",\"img\":{\"current\":\"63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg\",\"complete\":true},\"done\":\"送信しました 送信しました。 ページに戻る\",\"errors\":[]}"
+    },
+    {
+      "n": 14,
+      "name": "管理画面へのログインと公開を1回",
+      "ok": true,
+      "detail": "login 200 publish succeeded"
+    },
+    {
+      "n": 15,
+      "name": "別の鍵で起動した復元は /api/health 503（encryptionKey: error）",
+      "ok": true,
+      "detail": "503 {\"database\":\"ok\",\"migrations\":\"ok\",\"storage\":\"ok\",\"tenantIsolation\":\"ok\",\"encryptionKey\":\"error\"}"
+    },
+    {
+      "n": 16,
+      "name": "復元した DB の組織・サイト・公開版・素材の件数が元と一致（復元後の公開の1件を除く）",
+      "ok": true,
+      "detail": "{\"source\":\"40/10/16/9\",\"restored\":\"40/10/17/9\"}"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "image": "mirai-cms:m10（edc3c74）",
+  "results": [
+    {
+      "n": 1,
+      "name": "推論サーバーが止まった設定でも Web は起動し、稼働確認は ok（推論は稼働確認に含めない）",
+      "ok": true,
+      "detail": "200 edc3c74"
+    },
+    {
+      "n": 2,
+      "name": "用意：運営者の付与・顧客の登録・問い合わせのページ・公開",
+      "ok": true,
+      "detail": "op 200 signup 200 publish succeeded"
+    },
+    {
+      "n": 3,
+      "name": "AI の依頼は「AI サービスに接続できない」で失敗し、下書きは変わらない",
+      "ok": true,
+      "detail": "202 failed ai_unavailable 4s"
+    },
+    {
+      "n": 4,
+      "name": "運営者に「［運営・障害］」のメールが SMTP で届く",
+      "ok": true,
+      "detail": "1件 「［運営・障害］推論サーバーに接続できず、AI の依頼が失敗しています」"
+    },
+    {
+      "n": 5,
+      "name": "ワーカーのログに ops.alert（level: error）が出る（ログの監視の経路）",
+      "ok": true,
+      "detail": "1行 {\"time\":\"2026-12-08T08:10:09.363Z\",\"level\":\"error\",\"msg\":\"ops.alert\",\"kind\":\"ai.unavailable\",\"key\":null,\"subject\":\"推論サーバーに接続できず、AI の依頼が失敗しています\",\"jobId\":\"924f5b9"
+    },
+    {
+      "n": 6,
+      "name": "推論の停止中も公開ページ 200・問い合わせ 303 と通知メール・手動の編集 200",
+      "ok": true,
+      "detail": "page 200 form 303 notify 1 edit 200"
+    },
+    {
+      "n": 7,
+      "name": "続けて失敗しても、メールは1時間に1件（ログには毎回出る）",
+      "ok": true,
+      "detail": "run failed mails 1 logs 1→2"
+    }
+  ]
+}

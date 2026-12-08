@@ -1,0 +1,57 @@
+2026-12-08T08:06:41.558Z == 1. 配備の失敗と切り戻し（前の版 mirai-cms:m09 → 新しい版 mirai-cms:m10）
+2026-12-08T08:06:41.559Z $ docker rm -f stg-web stg-worker >/dev/null 2>&1 || true
+2026-12-08T08:06:41.654Z $ docker run -d --name stg-web --network host --env-file <作業領域>/stg/m09.env mirai-cms:m09
+2026-12-08T08:06:41.772Z $ docker run -d --name stg-worker --network host --env-file <作業領域>/stg/m09.env mirai-cms:m09 node apps/web/dist/worker.mjs
+2026-12-08T08:06:42.665Z $ docker inspect --format '{{.Config.Image}}' stg-web
+2026-12-08T08:06:42.686Z PASS D1 前の版が稼働している（/api/health 200） — mirai-cms:m09 200
+2026-12-08T08:06:42.686Z $ docker run --rm --network host --env-file <作業領域>/stg/m10.env mirai-cms:m10 node apps/web/dist/migrate.mjs
+2026-12-08T08:06:43.065Z PASS D2 新しい版のマイグレーションの後も、前の版はそのまま動く — 200
+2026-12-08T08:06:43.065Z $ docker rm -f stg-web stg-worker >/dev/null 2>&1 || true
+2026-12-08T08:06:43.167Z $ docker run -d --name stg-web --network host --env-file <作業領域>/stg/m10-badkey.env mirai-cms:m10
+2026-12-08T08:06:43.321Z $ docker run -d --name stg-worker --network host --env-file <作業領域>/stg/m10-badkey.env mirai-cms:m10 node apps/web/dist/worker.mjs
+2026-12-08T08:06:44.137Z PASS D3 取り違えた鍵の新しい版は稼働確認で 503（encryptionKey: error）として検出される — 503 {"database":"ok","migrations":"ok","storage":"ok","tenantIsolation":"ok","encryptionKey":"error"}
+2026-12-08T08:06:44.137Z 4章の手順で直前の版へ戻す
+2026-12-08T08:06:44.137Z $ docker rm -f stg-web stg-worker >/dev/null 2>&1 || true
+2026-12-08T08:06:44.218Z $ docker run -d --name stg-web --network host --env-file <作業領域>/stg/m09.env mirai-cms:m09
+2026-12-08T08:06:44.357Z $ docker run -d --name stg-worker --network host --env-file <作業領域>/stg/m09.env mirai-cms:m09 node apps/web/dist/worker.mjs
+2026-12-08T08:06:45.194Z $ docker inspect --format '{{.Config.Image}}' stg-web
+2026-12-08T08:06:45.219Z PASS D4 直前の版に戻すと稼働確認が通る（Web とワーカー） — mirai-cms:m09 web 200 worker 200
+2026-12-08T08:06:45.219Z $ docker rm -f stg-web stg-worker >/dev/null 2>&1 || true
+2026-12-08T08:06:45.309Z $ docker run -d --name stg-web --network host --env-file <作業領域>/stg/m10.env mirai-cms:m10
+2026-12-08T08:06:45.441Z $ docker run -d --name stg-worker --network host --env-file <作業領域>/stg/m10.env mirai-cms:m10 node apps/web/dist/worker.mjs
+2026-12-08T08:06:46.268Z PASS D5 正しい鍵で新しい版を配備し直すと、encryptionKey を含めて ok — {"database":"ok","migrations":"ok","storage":"ok","tenantIsolation":"ok","encryptionKey":"ok"}
+2026-12-08T08:06:46.268Z == 2. データの用意とバックアップ
+2026-12-08T08:06:47.119Z PASS D6 データの用意：登録・写真と 3D の素材・問い合わせのページ・通知先・公開 — signup 200 upload 200/200 edit 200 forms 200 publish succeeded
+2026-12-08T08:06:47.765Z PASS D7 バックアップの前の問い合わせ：受付（303）と通知メール — 303 mails 1
+2026-12-08T08:06:47.775Z $ PGOPTIONS='-c app.bypass_rls=on' pg_dump --format=custom --no-owner --enable-row-security "postgres://mirai:***@127.0.0.1:5432/mirai_staging_sim" > <作業領域>/drill/backup-20261208T0806Z.dump
+2026-12-08T08:06:47.888Z $ <作業領域>/moto-venv/bin/aws --endpoint-url http://127.0.0.1:5055 s3 rb --force s3://mirai-backup-drill >/dev/null 2>&1 || true
+2026-12-08T08:06:48.395Z $ <作業領域>/moto-venv/bin/aws --endpoint-url http://127.0.0.1:5055 s3 mb s3://mirai-backup-drill
+2026-12-08T08:06:48.712Z $ <作業領域>/moto-venv/bin/aws --endpoint-url http://127.0.0.1:5055 s3 sync s3://mirai-staging-m06 s3://mirai-backup-drill --only-show-errors
+2026-12-08T08:06:49.367Z $ stat -c %s <作業領域>/drill/backup-20261208T0806Z.dump
+2026-12-08T08:06:49.372Z PASS D8 バックアップ：DB（pg_dump）とストレージ（s3 sync） — dump 414117 bytes
+2026-12-08T08:06:49.389Z == 障害：元の環境が使えなくなった（Web・ワーカーを止め、元の DB・バケットは使わない）
+2026-12-08T08:06:49.390Z $ docker rm -f stg-web stg-worker >/dev/null 2>&1 || true
+2026-12-08T08:06:49.483Z == 3. 空の環境へ復元
+2026-12-08T08:06:49.483Z $ psql "postgres://mirai:***@127.0.0.1:5432/postgres" -c "drop database if exists mirai_restore_drill"
+2026-12-08T08:06:49.600Z $ psql "postgres://mirai:***@127.0.0.1:5432/postgres" -c "create database mirai_restore_drill"
+2026-12-08T08:06:49.671Z $ PGOPTIONS='-c app.bypass_rls=on' pg_restore --no-owner --exit-on-error --dbname "postgres://mirai:***@127.0.0.1:5432/mirai_restore_drill" <作業領域>/drill/backup-20261208T0806Z.dump
+2026-12-08T08:06:49.974Z $ docker run --rm --network host --env-file <作業領域>/stg/restore.env mirai-cms:m10 node apps/web/dist/migrate.mjs
+2026-12-08T08:06:50.273Z $ <作業領域>/moto-venv/bin/aws --endpoint-url http://127.0.0.1:5055 s3 rb --force s3://mirai-restore-drill >/dev/null 2>&1 || true
+2026-12-08T08:06:50.817Z $ <作業領域>/moto-venv/bin/aws --endpoint-url http://127.0.0.1:5055 s3 mb s3://mirai-restore-drill
+2026-12-08T08:06:51.190Z $ <作業領域>/moto-venv/bin/aws --endpoint-url http://127.0.0.1:5055 s3 sync s3://mirai-backup-drill s3://mirai-restore-drill --only-show-errors
+2026-12-08T08:06:51.802Z $ docker rm -f stg-web stg-worker >/dev/null 2>&1 || true
+2026-12-08T08:06:51.823Z $ docker run -d --name stg-web --network host --env-file <作業領域>/stg/restore.env mirai-cms:m10
+2026-12-08T08:06:51.962Z $ docker run -d --name stg-worker --network host --env-file <作業領域>/stg/restore.env mirai-cms:m10 node apps/web/dist/worker.mjs
+2026-12-08T08:06:52.926Z PASS D9 復元した環境の稼働確認：/api/health（encryptionKey を含む）・ワーカー・公開サイトの /_m/health — 200 {"database":"ok","migrations":"ok","storage":"ok","tenantIsolation":"ok","encryptionKey":"ok"} worker 200 site 200
+2026-12-08T08:06:52.982Z PASS D10 公開サイト：トップ・写真の幅違いの版・3D のモデルを配信 — page 200 variant 200 /_m/a/63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w480.jpg glb 200 598928
+2026-12-08T08:06:53.029Z PASS D11 問い合わせの記録：バックアップの前の1件は戻り、後の1件は戻らない（RPO の範囲） — バックアップ前 花子
+2026-12-08T08:06:53.759Z PASS D12 復元後の問い合わせ：受付（303）・記録・通知メール（復元した環境のワーカーから） — 303 mails 1→2 rows 2
+2026-12-08T08:06:54.806Z PASS D13 別の端末（スマホ表示のブラウザ）：トップ・写真・3D の表示と、問い合わせの送信 — {"top":200,"scene":"ready","img":{"current":"63fd6cc85db0777feaa43fbb4f7dc45a11257e951f7d73982c43efd2c48059fd-w800.jpg","complete":true},"done":"送信しました 送信しました。 ページに戻る","errors":[]}
+2026-12-08T08:06:55.475Z PASS D14 管理画面へのログインと公開を1回 — login 200 publish succeeded
+2026-12-08T08:06:55.475Z $ docker rm -f drill-wrongkey >/dev/null 2>&1 || true
+2026-12-08T08:06:55.496Z $ docker run -d --name drill-wrongkey --network host --env-file <作業領域>/stg/restore-wrongkey.env mirai-cms:m10
+2026-12-08T08:06:56.425Z $ docker rm -f drill-wrongkey >/dev/null 2>&1 || true
+2026-12-08T08:06:56.520Z PASS D15 別の鍵で起動した復元は /api/health 503（encryptionKey: error） — 503 {"database":"ok","migrations":"ok","storage":"ok","tenantIsolation":"ok","encryptionKey":"error"}
+2026-12-08T08:06:56.633Z $ <作業領域>/moto-venv/bin/aws --endpoint-url http://127.0.0.1:5055 s3 ls s3://mirai-staging-m06 --recursive | wc -l
+2026-12-08T08:06:57.014Z $ <作業領域>/moto-venv/bin/aws --endpoint-url http://127.0.0.1:5055 s3 ls s3://mirai-restore-drill --recursive | wc -l
+2026-12-08T08:06:57.429Z PASS D16 復元した DB の組織・サイト・公開版・素材の件数が元と一致（復元後の公開の1件を除く） — {"source":"40/10/16/9","restored":"40/10/17/9"}

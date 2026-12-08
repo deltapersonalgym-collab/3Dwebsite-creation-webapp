@@ -1,0 +1,17 @@
+2026-12-08T08:10:03.589Z $ docker rm -f stg-web stg-worker >/dev/null 2>&1 || true
+2026-12-08T08:10:03.631Z $ docker run -d --name stg-web --network host --env-file <作業領域>/stg/m10-aidown.env mirai-cms:m10
+2026-12-08T08:10:03.787Z $ docker run -d --name stg-worker --network host --env-file <作業領域>/stg/m10-aidown.env mirai-cms:m10 node apps/web/dist/worker.mjs
+2026-12-08T08:10:04.657Z PASS A1 推論サーバーが止まった設定でも Web は起動し、稼働確認は ok（推論は稼働確認に含めない） — 200 edc3c74
+2026-12-08T08:10:04.777Z $ docker run --rm --network host --env-file <作業領域>/stg/m10-aidown.env mirai-cms:m10 node apps/web/dist/admin.mjs operator grant ops-2a191d@example.com
+2026-12-08T08:10:05.856Z PASS A2 用意：運営者の付与・顧客の登録・問い合わせのページ・公開 — op 200 signup 200 publish succeeded
+2026-12-08T08:10:09.540Z PASS A3 AI の依頼は「AI サービスに接続できない」で失敗し、下書きは変わらない — 202 failed ai_unavailable 4s
+2026-12-08T08:10:10.138Z PASS A4 運営者に「［運営・障害］」のメールが SMTP で届く — 1件 「［運営・障害］推論サーバーに接続できず、AI の依頼が失敗しています」
+2026-12-08T08:10:10.166Z PASS A5 ワーカーのログに ops.alert（level: error）が出る（ログの監視の経路） — 1行 {"time":"2026-12-08T08:10:09.363Z","level":"error","msg":"ops.alert","kind":"ai.unavailable","key":null,"subject":"推論サーバーに接続できず、AI の依頼が失敗しています","jobId":"924f5b9
+2026-12-08T08:10:10.861Z PASS A6 推論の停止中も公開ページ 200・問い合わせ 303 と通知メール・手動の編集 200 — page 200 form 303 notify 1 edit 200
+2026-12-08T08:10:19.544Z PASS A7 続けて失敗しても、メールは1時間に1件（ログには毎回出る） — run failed mails 1 logs 1→2
+--- A8（4b24658 のイメージ、2026-12-08T08:17Z）
+$ docker run --rm --network host --env-file <ステージング相当の環境> mirai-cms:4b24658 node apps/web/dist/admin.mjs ops test-alert
+試験の知らせを出しました（ログ：ops.alert、メール：運営者 5人。メールはワーカーが送ります）
+受信箱（SMTP）：「［運営・試験］知らせの試験（運用のコマンド）」5通（運営者5人に1通ずつ）
+ワーカーのログ：{"time":"2026-12-08T08:17:39.794Z","level":"error","msg":"ops.alert","kind":"test","key":"2026-12-08T08:17:39.594Z","subject":"知らせの試験（運用のコマンド）","via":"worker"}
+PASS A8 知らせの経路の試験（何も止めずに、ログとメールの両方）
