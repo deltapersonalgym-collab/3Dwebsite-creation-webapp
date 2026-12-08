@@ -9,6 +9,7 @@ import { openSecret, sealSecret, signToken, verifyToken } from '../crypto/secret
 import {
   emailOutbox,
   formDeliveries,
+  type Job,
   formSubmissions,
   siteFormSettings,
   siteRevisions,
@@ -16,6 +17,7 @@ import {
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { JobWorker } from '../jobs/worker';
+import { emailSendHandler, setMailDriverForTests } from '../mail';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import type { OrgContext } from '../services/context';
@@ -31,6 +33,7 @@ import {
 import { deleteAsset, uploadAsset } from '../services/assets';
 import { checkDraftForPublish, requestPublish } from '../services/publications';
 import { createPublishHandler } from '../services/publish-build';
+import { getInsights } from '../services/insights';
 import { createSite, getDraft } from '../services/sites';
 import { createFormDeliverHandler, DOCUMENT_TOKEN, webhookSignature } from './deliver';
 import { isPrivateAddress, webhookUrlProblem } from './webhook';
@@ -481,6 +484,74 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     expect(d!.lastError?.code).toBe('webhook_network');
     const list = await listSubmissions(owner.ctx, siteId);
     expect(list.submissions[0]!.deliveries[0]!.lastError?.message).toBeTruthy();
+  });
+
+  it('通知・資料のメールが送れないときは上限で失敗にし、受信一覧と成果画面で失敗として数え、送り直せる', async () => {
+    const docId = await uploadPdf();
+    await configure({ emails: ['sales@example.co.jp'], document: docId });
+    await submit(visitor(41));
+    await runJobs(['form.deliver']);
+    // 配送は「メールの送信の依頼」まで済んでいる
+    const outboxIds = (await deliveries()).map((d) => d.outboxId!);
+    expect(outboxIds).toHaveLength(2);
+    const sendJob = (outboxId: string, attempts: number) =>
+      emailSendHandler.run({
+        db,
+        job: {
+          id: randomUUID(),
+          type: 'email.send',
+          payload: { outboxId },
+          attempts,
+          maxAttempts: 5,
+        } as unknown as Job,
+        signal: new AbortController().signal,
+      });
+    const outbox = (id: string) =>
+      db
+        .select()
+        .from(emailOutbox)
+        .where(eq(emailOutbox.id, id))
+        .then((r) => r[0]!);
+
+    setMailDriverForTests({
+      simulated: false,
+      async send() {
+        throw new Error('connect ECONNREFUSED 192.0.2.25:587');
+      },
+    });
+    try {
+      for (const id of outboxIds) {
+        await expect(sendJob(id, 1)).rejects.toThrow('ECONNREFUSED');
+        // 途中の失敗は理由を残して送信待ちのまま（ジョブが送り直す）
+        expect(await outbox(id)).toMatchObject({
+          status: 'pending',
+          error: expect.stringContaining('ECONNREFUSED'),
+        });
+        await expect(sendJob(id, 5)).rejects.toThrow('ECONNREFUSED');
+        expect((await outbox(id)).status).toBe('failed');
+      }
+    } finally {
+      setMailDriverForTests(null);
+    }
+
+    const list = await listSubmissions(owner.ctx, siteId);
+    const shown = list.submissions[0]!.deliveries;
+    expect(shown.map((d) => [d.channel, d.mail?.status, d.canRetry]).sort()).toEqual([
+      ['document_email', 'failed', true],
+      ['notify_email', 'failed', true],
+    ]);
+    // 成果画面の「到達」は実際の送信の結果で数える
+    let insights = await getInsights(owner.ctx, siteId, 7);
+    expect(insights.forms.deliveries).toMatchObject({ total: 2, sent: 0, failed: 2, waiting: 0 });
+
+    // 送り直すと新しいメールとして送信待ちになり、送れれば到達に数える
+    for (const d of shown) await retryDelivery(owner.ctx, siteId, d.id);
+    await runJobs(['form.deliver']);
+    insights = await getInsights(owner.ctx, siteId, 7);
+    expect(insights.forms.deliveries).toMatchObject({ total: 2, sent: 0, failed: 0, waiting: 2 });
+    for (const d of await deliveries()) await sendJob(d.outboxId!, 1);
+    insights = await getInsights(owner.ctx, siteId, 7);
+    expect(insights.forms.deliveries).toMatchObject({ total: 2, sent: 2, failed: 0, waiting: 0 });
   });
 
   it('資料が未設定・送付先がないときは資料を送らない', async () => {

@@ -39,6 +39,10 @@ export function smtpDriver(url: string, from: string): MailDriver {
 }
 
 let driver: MailDriver | undefined;
+/** 試験用：送信の方法を差し替える（null で設定に従う） */
+export function setMailDriverForTests(d: MailDriver | null) {
+  driver = d ?? undefined;
+}
 export function getMailDriver(): MailDriver {
   if (!driver) {
     const c = getConfig();
@@ -80,9 +84,14 @@ export const emailSendHandler: JobHandler = {
     try {
       await d.send({ to: mail.toAddress, subject: mail.subject, text: mail.bodyText });
     } catch (err) {
+      // 最後の試行で失敗したら「失敗」にする（送信待ちのまま残すと、届いたか分からない）
+      const final = job.attempts >= job.maxAttempts;
       await db
         .update(emailOutbox)
-        .set({ error: err instanceof Error ? err.message : String(err) })
+        .set({
+          error: err instanceof Error ? err.message : String(err),
+          ...(final ? { status: 'failed' as const } : {}),
+        })
         .where(eq(emailOutbox.id, outboxId));
       throw err;
     }

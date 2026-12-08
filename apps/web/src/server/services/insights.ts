@@ -5,6 +5,7 @@
 import { and, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  emailOutbox,
   formDeliveries,
   formSubmissions,
   siteAnalyticsDaily,
@@ -133,17 +134,23 @@ export async function getInsights(
         ),
       )
       .groupBy(formSubmissions.sectionId, formSubmissions.formHeading);
+    // メールは送信の依頼で配送が「送信済み」になるため、実際の送信の結果（email_outbox）と合わせて数える
     const deliveries = await tx
-      .select({ status: formDeliveries.status, n: sql<number>`count(*)::int` })
+      .select({
+        status: formDeliveries.status,
+        mail: emailOutbox.status,
+        n: sql<number>`count(*)::int`,
+      })
       .from(formDeliveries)
       .innerJoin(formSubmissions, eq(formSubmissions.id, formDeliveries.submissionId))
+      .leftJoin(emailOutbox, eq(emailOutbox.id, formDeliveries.outboxId))
       .where(
         and(
           eq(formDeliveries.siteId, siteId),
           sql`${jstDate} between ${period.start}::date and ${period.end}::date`,
         ),
       )
-      .groupBy(formDeliveries.status);
+      .groupBy(formDeliveries.status, emailOutbox.status);
     const conn = await loadConnection(tx, siteId);
     await ensureSearchFresh(tx, ctx.orgId, conn);
     const searchRows =
@@ -215,8 +222,8 @@ export async function getInsights(
   const del = { total: 0, sent: 0, failed: 0, waiting: 0 };
   for (const d of data.deliveries) {
     del.total += d.n;
-    if (d.status === 'sent') del.sent += d.n;
-    else if (d.status === 'failed') del.failed += d.n;
+    if (d.status === 'failed' || (d.status === 'sent' && d.mail === 'failed')) del.failed += d.n;
+    else if (d.status === 'sent' && (d.mail === null || d.mail === 'sent')) del.sent += d.n;
     else if (d.status !== 'skipped') del.waiting += d.n;
   }
   const hasForms = Object.keys(manifest?.forms ?? {}).length > 0;
