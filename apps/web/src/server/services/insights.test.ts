@@ -288,7 +288,8 @@ describe('検索データ（模擬の Search Console）', () => {
 
   it('接続 → 許可済みプロパティの選択 → 取り込みで「模擬データ」と表示し、根拠つきの改善案を出す', async () => {
     const back = await connect();
-    expect(back).toMatch(new RegExp(`/sites/${siteId}/insights\\?search=choose$`));
+    // 戻り先は組織のスラッグを含む成果画面（RLS のもとでも組織を読めること）
+    expect(back).toBe(`/app/${owner.org.slug}/sites/${siteId}/insights?search=choose`);
     let v = await getInsights(owner.ctx, siteId, 28);
     expect(v.search.state).toBe('pending_property');
     expect(v.search.dataState).toBe('not_connected');

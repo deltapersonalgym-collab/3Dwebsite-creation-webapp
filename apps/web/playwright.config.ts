@@ -7,6 +7,8 @@ const databaseUrl =
 /** 独自ドメインの所有確認に使う手元の DNS（e2e/fake-dns-server.ts） */
 const FAKE_DNS_PORT = 5391;
 const FAKE_DNS_CONTROL_PORT = 5392;
+/** 試験用の CRM（test/fake-crm.ts）。e2e/growth.spec.ts と同じ番号 */
+const FAKE_CRM_PORT = 4010;
 /** 公開ジョブの試験用の待ち時間（作成中の表示・中止を確かめるため。本番では 0） */
 const PUBLISH_STEP_DELAY_MS = '700';
 const shared = {
@@ -48,6 +50,13 @@ export default defineConfig({
     },
   ],
   webServer: [
+    {
+      // フォームの CRM 連携（Webhook）の受け手。記録は GET /_requests、応答の変更は POST /_respond
+      command: `pnpm exec tsx test/fake-crm.ts ${FAKE_CRM_PORT}`,
+      url: `http://127.0.0.1:${FAKE_CRM_PORT}/_requests`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
     {
       command: 'pnpm exec tsx e2e/fake-dns-server.ts',
       url: `http://127.0.0.1:${FAKE_DNS_CONTROL_PORT}/health`,

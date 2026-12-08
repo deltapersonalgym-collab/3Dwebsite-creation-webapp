@@ -18,6 +18,7 @@ import { apiFetch, ApiError } from '@/lib/api-client';
 import { SitePage } from '@/site-renderer/SitePage';
 import type { RenderContext } from '@/site-renderer/types';
 import { AiPanel, type AiRun, type AiTarget } from './AiPanel';
+import { PageSettings } from './PageSettings';
 import { SceneEditor } from './SceneEditor';
 import { SectionEditor } from './SectionEditor';
 import { ThemeEditor } from './ThemeEditor';
@@ -443,6 +444,7 @@ export function Studio(props: {
                 </li>
               ))}
             </ul>
+            {!readOnly && <PageSettings page={page} disabled={busy} commit={commit} />}
             {!readOnly && (
               <form
                 className="adm-stack adm-card"

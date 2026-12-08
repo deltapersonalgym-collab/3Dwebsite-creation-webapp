@@ -204,120 +204,128 @@ export function FactsClient({
         ) : shown.length === 0 ? (
           <p className="adm-muted">該当する項目はありません。</p>
         ) : (
-          <table className="adm-table">
-            <thead>
-              <tr>
-                <th>分類・項目</th>
-                <th>内容</th>
-                <th>出典</th>
-                <th>状態</th>
-                <th>参照ページ</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((f) => (
-                <tr key={f.id} data-fact-key={f.key}>
-                  <td>
-                    <div className="adm-muted">{categoryLabels[f.category]}</div>
-                    <strong>{f.label}</strong>
-                    <div className="adm-muted">
-                      <code>{f.key}</code>・v{f.version}
-                    </div>
-                  </td>
-                  <td style={{ whiteSpace: 'pre-wrap', maxWidth: 360 }}>
-                    {editing === f.id ? (
-                      <AsyncForm
-                        submitLabel="保存"
-                        onSubmit={async (form) => {
-                          await apiFetch(`${base}/${f.id}`, {
-                            method: 'PATCH',
-                            body: { value: form.get('value') },
-                          });
-                          setEditing(null);
-                          await load();
-                        }}
-                      >
-                        <textarea
-                          className="adm-input"
-                          name="value"
-                          defaultValue={f.value}
-                          aria-label={`${f.label}の内容`}
-                        />
-                      </AsyncForm>
-                    ) : (
-                      f.value
-                    )}
-                  </td>
-                  <td>
-                    {SOURCE_LABELS[f.source]}
-                    {f.sourceDetail && <div className="adm-muted">{f.sourceDetail}</div>}
-                  </td>
-                  <td>
-                    <span className={`adm-badge ${STATUS[f.status].cls}`}>
-                      {STATUS[f.status].label}
-                    </span>
-                  </td>
-                  <td>
-                    {f.usedBy.length === 0 ? (
-                      <span className="adm-muted">なし</span>
-                    ) : (
-                      f.usedBy.map((u) => u.pageTitle).join('、')
-                    )}
-                  </td>
-                  <td>
-                    <div className="adm-row">
-                      {canEdit && editing !== f.id && (
-                        <button className="adm-btn adm-btn--small" onClick={() => setEditing(f.id)}>
-                          編集
-                        </button>
-                      )}
-                      {canVerify && f.status !== 'verified' && (
-                        <button
-                          className="adm-btn adm-btn--small"
-                          onClick={() =>
-                            act(async () => {
-                              const r = await apiFetch<{ sync: SyncResult | null }>(
-                                `${base}/${f.id}/review`,
-                                { body: { status: 'verified' } },
-                              );
-                              setSyncKey((k) => k + 1);
-                              setNotice(syncNotice(f.label, r.sync));
-                            })
-                          }
-                        >
-                          確認済みにする
-                        </button>
-                      )}
-                      {canVerify && f.status !== 'rejected' && (
-                        <button
-                          className="adm-btn adm-btn--small"
-                          onClick={() =>
-                            act(() =>
-                              apiFetch(`${base}/${f.id}/review`, { body: { status: 'rejected' } }),
-                            )
-                          }
-                        >
-                          却下
-                        </button>
-                      )}
-                      {canEdit && (
-                        <button
-                          className="adm-btn adm-btn--small adm-btn--danger"
-                          onClick={() =>
-                            confirm(`「${f.label}」を削除しますか？`) &&
-                            act(() => apiFetch(`${base}/${f.id}`, { method: 'DELETE' }))
-                          }
-                        >
-                          削除
-                        </button>
-                      )}
-                    </div>
-                  </td>
+          // 幅の狭い画面では表だけを横にスクロールする（ページ全体をはみ出させない）
+          <div className="facts__scroll">
+            <table className="adm-table">
+              <thead>
+                <tr>
+                  <th>分類・項目</th>
+                  <th>内容</th>
+                  <th>出典</th>
+                  <th>状態</th>
+                  <th>参照ページ</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {shown.map((f) => (
+                  <tr key={f.id} data-fact-key={f.key}>
+                    <td>
+                      <div className="adm-muted">{categoryLabels[f.category]}</div>
+                      <strong>{f.label}</strong>
+                      <div className="adm-muted">
+                        <code>{f.key}</code>・v{f.version}
+                      </div>
+                    </td>
+                    <td style={{ whiteSpace: 'pre-wrap', maxWidth: 360 }}>
+                      {editing === f.id ? (
+                        <AsyncForm
+                          submitLabel="保存"
+                          onSubmit={async (form) => {
+                            await apiFetch(`${base}/${f.id}`, {
+                              method: 'PATCH',
+                              body: { value: form.get('value') },
+                            });
+                            setEditing(null);
+                            await load();
+                          }}
+                        >
+                          <textarea
+                            className="adm-input"
+                            name="value"
+                            defaultValue={f.value}
+                            aria-label={`${f.label}の内容`}
+                          />
+                        </AsyncForm>
+                      ) : (
+                        f.value
+                      )}
+                    </td>
+                    <td>
+                      {SOURCE_LABELS[f.source]}
+                      {f.sourceDetail && <div className="adm-muted">{f.sourceDetail}</div>}
+                    </td>
+                    <td>
+                      <span className={`adm-badge ${STATUS[f.status].cls}`}>
+                        {STATUS[f.status].label}
+                      </span>
+                    </td>
+                    <td>
+                      {f.usedBy.length === 0 ? (
+                        <span className="adm-muted">なし</span>
+                      ) : (
+                        f.usedBy.map((u) => u.pageTitle).join('、')
+                      )}
+                    </td>
+                    <td>
+                      <div className="adm-row">
+                        {canEdit && editing !== f.id && (
+                          <button
+                            className="adm-btn adm-btn--small"
+                            onClick={() => setEditing(f.id)}
+                          >
+                            編集
+                          </button>
+                        )}
+                        {canVerify && f.status !== 'verified' && (
+                          <button
+                            className="adm-btn adm-btn--small"
+                            onClick={() =>
+                              act(async () => {
+                                const r = await apiFetch<{ sync: SyncResult | null }>(
+                                  `${base}/${f.id}/review`,
+                                  { body: { status: 'verified' } },
+                                );
+                                setSyncKey((k) => k + 1);
+                                setNotice(syncNotice(f.label, r.sync));
+                              })
+                            }
+                          >
+                            確認済みにする
+                          </button>
+                        )}
+                        {canVerify && f.status !== 'rejected' && (
+                          <button
+                            className="adm-btn adm-btn--small"
+                            onClick={() =>
+                              act(() =>
+                                apiFetch(`${base}/${f.id}/review`, {
+                                  body: { status: 'rejected' },
+                                }),
+                              )
+                            }
+                          >
+                            却下
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            className="adm-btn adm-btn--small adm-btn--danger"
+                            onClick={() =>
+                              confirm(`「${f.label}」を削除しますか？`) &&
+                              act(() => apiFetch(`${base}/${f.id}`, { method: 'DELETE' }))
+                            }
+                          >
+                            削除
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

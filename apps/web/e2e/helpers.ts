@@ -94,11 +94,31 @@ export async function replaceAsset(
 
 /** 横方向のはみ出しがないこと */
 export async function expectNoHorizontalOverflow(page: Page) {
-  const [scrollWidth, innerWidth] = await page.evaluate(() => [
-    document.documentElement.scrollWidth,
-    window.innerWidth,
-  ]);
-  expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
+  const { scrollWidth, innerWidth, culprits } = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    // 要素の外枠に加え、外枠からあふれた中身（折り返せない長い文字列など）も含めた右端
+    const right = (el: Element) => {
+      // 横にスクロールされていても文書の座標で比べる
+      const r = el.getBoundingClientRect();
+      return window.scrollX + Math.max(r.right, r.left + el.scrollWidth);
+    };
+    const over = (el: Element) => right(el) > vw + 0.5;
+    // はみ出している要素のうち、子がはみ出していないもの（原因の特定用）
+    const culprits = [document.body, ...document.body.querySelectorAll('*')]
+      .filter((el) => over(el) && ![...el.children].some(over))
+      .sort((a, b) => right(b) - right(a))
+      .slice(0, 6)
+      .map((el) => {
+        const cls =
+          typeof el.className === 'string' && el.className.trim()
+            ? `.${el.className.trim().split(/\s+/).join('.')}`
+            : '';
+        const text = (el.textContent ?? '').trim().slice(0, 30);
+        return `${el.tagName.toLowerCase()}${cls}「${text}」right=${Math.round(right(el))}`;
+      });
+    return { scrollWidth: document.documentElement.scrollWidth, innerWidth: vw, culprits };
+  });
+  expect(scrollWidth, `横にはみ出す要素: ${culprits.join(' / ')}`).toBeLessThanOrEqual(innerWidth);
 }
 
 /** 要素が表示領域の横幅に収まり、ほかの要素に覆われずにクリックできること */

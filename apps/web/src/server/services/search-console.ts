@@ -191,12 +191,13 @@ export async function completeSearchConnect(
   if (st.u !== userId)
     throw new AppError(403, 'search_state_user', '接続を始めた利用者でログインしてください');
   const ctx = await resolveOrgContext(db, userId, st.o, 'analytics.manage');
-  const [org] = await db
-    .select({ slug: organizations.slug })
-    .from(organizations)
-    .where(eq(organizations.id, st.o));
+  // organizations も組織ごとの RLS の対象なので、組織の文脈で読む（文脈なしでは行が見えず URL が壊れる）
+  const [org] = await withOrg(db, st.o, (tx) =>
+    tx.select({ slug: organizations.slug }).from(organizations).where(eq(organizations.id, st.o)),
+  );
+  if (!org) throw notFound('組織');
   const back = (result: string) =>
-    `/app/${org?.slug ?? ''}/sites/${st.s}/insights?search=${encodeURIComponent(result)}`;
+    `/app/${org.slug}/sites/${st.s}/insights?search=${encodeURIComponent(result)}`;
   if (q.error || !q.code) return back(q.error === 'access_denied' ? 'denied' : 'failed');
   const provider = getSearchProvider();
   if (!provider) return back('unavailable');
