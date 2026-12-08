@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { AsyncForm, Field } from '@/components/Form';
+import { useFormat, useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/t';
 
 type Rights = 'owned' | 'licensed' | 'generic' | 'unknown';
 interface AssetRow {
@@ -26,17 +28,13 @@ interface Usage {
   followsLatest: boolean;
 }
 
-const KIND_LABELS: Record<string, string> = {
-  image: '画像',
-  model: '3Dモデル',
-  video: '動画',
-  document: '文書',
-  font: 'フォント',
+const KIND_LABELS: Record<string, MessageKey> = {
+  image: 'content.assets.kind.image',
+  model: 'content.assets.kind.model',
+  video: 'content.assets.kind.video',
+  document: 'content.assets.kind.document',
+  font: 'content.assets.kind.font',
 };
-
-function fmtSize(n: number) {
-  return n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.ceil(n / 1024)}KB`;
-}
 
 export function AssetsClient({
   orgId,
@@ -49,6 +47,17 @@ export function AssetsClient({
   rightsLabels: Record<Rights, string>;
   assets: AssetRow[];
 }) {
+  const t = useT();
+  const format = useFormat();
+  const fmtSize = (n: number) =>
+    n > 1024 * 1024
+      ? t('content.assets.list.sizeMb', {
+          size: format.number(n / 1024 / 1024, {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+          }),
+        })
+      : t('content.assets.list.sizeKb', { size: format.number(Math.ceil(n / 1024)) });
   const [selected, setSelected] = useState<string | null>(null);
   const [usage, setUsage] = useState<Usage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,19 +74,19 @@ export function AssetsClient({
     <div className="adm-stack">
       {canUpload && (
         <div className="adm-card">
-          <h2 className="adm-h2">素材を追加</h2>
+          <h2 className="adm-h2">{t('content.assets.add.heading')}</h2>
           <AsyncForm
-            submitLabel="アップロード"
+            submitLabel={t('content.assets.add.upload')}
             onSubmit={async (f) => {
               await apiFetch(`/api/v1/orgs/${orgId}/assets`, { form: f });
               window.location.reload();
             }}
           >
-            <Field label="ファイル（画像・GLB・MP4・PDF・WOFF2）">
+            <Field label={t('content.assets.add.file')}>
               <input name="file" type="file" required />
             </Field>
             <div className="adm-row">
-              <Field label="権利">
+              <Field label={t('content.assets.add.rights')}>
                 <select name="rights" defaultValue="unknown">
                   {(Object.keys(rightsLabels) as Rights[]).map((r) => (
                     <option key={r} value={r}>
@@ -86,15 +95,18 @@ export function AssetsClient({
                   ))}
                 </select>
               </Field>
-              <Field label="出典">
-                <input name="source" placeholder="例：自社撮影、○○社提供" />
+              <Field label={t('content.assets.add.source')}>
+                <input name="source" placeholder={t('content.assets.add.sourcePlaceholder')} />
               </Field>
-              <Field label="クレジット表記">
+              <Field label={t('content.assets.add.credit')}>
                 <input name="credit" />
               </Field>
             </div>
-            <Field label="利用条件">
-              <input name="usageTerms" placeholder="例：Web掲載のみ、2027年3月まで" />
+            <Field label={t('content.assets.add.usageTerms')}>
+              <input
+                name="usageTerms"
+                placeholder={t('content.assets.add.usageTermsPlaceholder')}
+              />
             </Field>
           </AsyncForm>
         </div>
@@ -106,15 +118,15 @@ export function AssetsClient({
       )}
       <div className="adm-card">
         {assets.length === 0 ? (
-          <p className="adm-muted">素材はまだありません。</p>
+          <p className="adm-muted">{t('content.assets.list.empty')}</p>
         ) : (
           <table className="adm-table">
             <thead>
               <tr>
-                <th>名前</th>
-                <th>種類</th>
-                <th>権利・出典</th>
-                <th>版</th>
+                <th>{t('content.assets.list.colName')}</th>
+                <th>{t('content.assets.list.colKind')}</th>
+                <th>{t('content.assets.list.colRights')}</th>
+                <th>{t('content.assets.list.colVersion')}</th>
                 <th />
               </tr>
             </thead>
@@ -140,10 +152,15 @@ export function AssetsClient({
                     {a.name}
                   </td>
                   <td>
-                    {KIND_LABELS[a.kind] ?? a.kind}
+                    {KIND_LABELS[a.kind] ? t(KIND_LABELS[a.kind]!) : a.kind}
                     <div className="adm-muted">
                       {fmtSize(a.size)}
-                      {a.width && a.height ? `・${a.width}×${a.height}` : ''}
+                      {a.width && a.height
+                        ? t('content.assets.list.dimensions', {
+                            width: String(a.width),
+                            height: String(a.height),
+                          })
+                        : ''}
                     </div>
                   </td>
                   <td>
@@ -152,13 +169,21 @@ export function AssetsClient({
                     >
                       {rightsLabels[a.rights]}
                     </span>
-                    {a.source && <div className="adm-muted">出典：{a.source}</div>}
-                    {a.usageTerms && <div className="adm-muted">条件：{a.usageTerms}</div>}
+                    {a.source && (
+                      <div className="adm-muted">
+                        {t('content.assets.list.source', { source: a.source })}
+                      </div>
+                    )}
+                    {a.usageTerms && (
+                      <div className="adm-muted">
+                        {t('content.assets.list.terms', { terms: a.usageTerms })}
+                      </div>
+                    )}
                   </td>
                   <td>v{a.currentVersion}</td>
                   <td>
                     <button className="adm-btn adm-btn--small" onClick={() => open(a.id)}>
-                      利用箇所・差し替え
+                      {t('content.assets.list.usage')}
                     </button>
                   </td>
                 </tr>
@@ -168,23 +193,26 @@ export function AssetsClient({
         )}
       </div>
       {current && (
-        <div className="adm-card adm-stack" aria-label="素材の詳細">
+        <div className="adm-card adm-stack" aria-label={t('content.assets.detail.label')}>
           <h2 className="adm-h2">{current.name}</h2>
           <div>
-            <strong>利用箇所</strong>
+            <strong>{t('content.assets.detail.usage')}</strong>
             {usage === null ? (
-              <p className="adm-muted">読み込み中…</p>
+              <p className="adm-muted">{t('common.loading')}</p>
             ) : usage.length === 0 ? (
-              <p className="adm-muted">どのサイトでも使われていません。</p>
+              <p className="adm-muted">{t('content.assets.detail.notUsed')}</p>
             ) : (
               <ul>
                 {usage.map((u, i) => (
                   <li key={i}>
-                    {u.siteName} / {u.pageTitle ?? 'サイト共通'} / {u.location}{' '}
+                    {u.siteName} / {u.pageTitle ?? t('content.assets.detail.siteWide')} /{' '}
+                    {u.location}{' '}
                     {u.followsLatest ? (
-                      <span className="adm-badge adm-badge--warn">差し替えで変わります</span>
+                      <span className="adm-badge adm-badge--warn">
+                        {t('content.assets.detail.followsLatest')}
+                      </span>
                     ) : (
-                      <span className="adm-badge">版を固定</span>
+                      <span className="adm-badge">{t('content.assets.detail.pinned')}</span>
                     )}
                   </li>
                 ))}
@@ -194,7 +222,7 @@ export function AssetsClient({
           {canUpload && (
             <>
               <AsyncForm
-                submitLabel="新しい版で差し替える"
+                submitLabel={t('content.assets.detail.replace')}
                 onSubmit={async (f) => {
                   await apiFetch(`/api/v1/orgs/${orgId}/assets/${current.id}/versions`, {
                     form: f,
@@ -202,7 +230,7 @@ export function AssetsClient({
                   window.location.reload();
                 }}
               >
-                <Field label="差し替えるファイル（同じ種類）">
+                <Field label={t('content.assets.detail.replaceFile')}>
                   <input name="file" type="file" required />
                 </Field>
               </AsyncForm>
@@ -215,11 +243,13 @@ export function AssetsClient({
                     });
                     window.location.reload();
                   } catch (e) {
-                    setError(e instanceof ApiError ? e.message : '削除できませんでした');
+                    setError(
+                      e instanceof ApiError ? e.message : t('content.assets.detail.deleteFailed'),
+                    );
                   }
                 }}
               >
-                削除
+                {t('common.delete')}
               </button>
             </>
           )}

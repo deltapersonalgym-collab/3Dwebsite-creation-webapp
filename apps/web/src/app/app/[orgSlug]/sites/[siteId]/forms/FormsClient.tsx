@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { useFormat, useT } from '@/i18n/client';
+import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { useAssets } from '../AssetPicker';
 
@@ -44,6 +46,7 @@ interface Delivery {
 interface Submission {
   id: string;
   formHeading: string;
+  purpose: string;
   purposeLabel: string;
   pagePath: string;
   fields: { name: string; label: string; value: string }[];
@@ -52,32 +55,39 @@ interface Submission {
   deliveries: Delivery[];
 }
 
-const CHANNEL: Record<Channel, string> = {
-  notify_email: '通知メール',
-  webhook: 'CRM',
-  document_email: '資料',
+const CHANNEL: Record<Channel, MessageKey> = {
+  notify_email: 'content.forms.channel.notify_email',
+  webhook: 'content.forms.channel.webhook',
+  document_email: 'content.forms.channel.document_email',
 };
-const STATUS: Record<DeliveryStatus, { label: string; cls: string }> = {
-  pending: { label: '送信待ち', cls: '' },
-  sent: { label: '送信済み', cls: 'adm-badge--ok' },
-  retrying: { label: '再試行待ち', cls: 'adm-badge--warn' },
-  failed: { label: '失敗', cls: 'adm-badge--danger' },
-  paused: { label: '一時停止中', cls: 'adm-badge--warn' },
-  skipped: { label: '送らず', cls: '' },
+const STATUS: Record<DeliveryStatus, { label: MessageKey; cls: string }> = {
+  pending: { label: 'content.forms.delivery.pending', cls: '' },
+  sent: { label: 'content.forms.delivery.sent', cls: 'adm-badge--ok' },
+  retrying: { label: 'content.forms.delivery.retrying', cls: 'adm-badge--warn' },
+  failed: { label: 'content.forms.delivery.failed', cls: 'adm-badge--danger' },
+  paused: { label: 'content.forms.delivery.paused', cls: 'adm-badge--warn' },
+  skipped: { label: 'content.forms.delivery.skipped', cls: '' },
+};
+const PURPOSE: Record<FormInfo['purpose'], MessageKey> = {
+  inquiry: 'content.forms.purpose.inquiry',
+  document_request: 'content.forms.purpose.document_request',
+  reservation: 'content.forms.purpose.reservation',
 };
 
-const fmt = (s: string) =>
-  new Date(s).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' });
+/** 用途の名前（未知の用途はサーバーの表示名のまま） */
+function purposeLabel(t: Translate, purpose: string, fallback: string): string {
+  return Object.hasOwn(PURPOSE, purpose) ? t(PURPOSE[purpose as FormInfo['purpose']]) : fallback;
+}
 
 /** 配送の状態（メールは送信段階の結果も見る。模擬送信は届いていないと明示する） */
-function deliveryState(d: Delivery): { label: string; cls: string } {
+function deliveryState(d: Delivery): { label: MessageKey; cls: string } {
   if (d.status === 'sent' && d.mail) {
     if (d.mail.status === 'sent' && d.mail.simulated)
-      return { label: '模擬送信（届いていません）', cls: 'adm-badge--warn' };
+      return { label: 'content.forms.delivery.mailSimulated', cls: 'adm-badge--warn' };
     if (d.mail.status !== 'sent')
       return d.mail.error
-        ? { label: 'メール送信に失敗', cls: 'adm-badge--danger' }
-        : { label: 'メール送信待ち', cls: '' };
+        ? { label: 'content.forms.delivery.mailFailed', cls: 'adm-badge--danger' }
+        : { label: 'content.forms.delivery.mailPending', cls: '' };
   }
   return STATUS[d.status];
 }
@@ -93,6 +103,9 @@ export function FormsClient({
   siteId: string;
   canManage: boolean;
 }) {
+  const t = useT();
+  const format = useFormat();
+  const fmt = (s: string) => format.dateTime(s, { style: 'short' });
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
   const [settings, setSettings] = useState<Settings | null>(null);
   const [subs, setSubs] = useState<Submission[] | null>(null);
@@ -128,7 +141,9 @@ export function FormsClient({
     await loadSubs();
   }, [base, applySettings, loadSubs]);
   useEffect(() => {
-    load().catch((e) => setError(e instanceof ApiError ? e.message : '読み込めませんでした'));
+    load().catch((e) =>
+      setError(e instanceof ApiError ? e.message : t('content.shared.loadFailed')),
+    );
   }, [load]);
 
   async function act(fn: () => Promise<string | null>) {
@@ -139,7 +154,7 @@ export function FormsClient({
       const msg = await fn();
       if (msg) setNotice(msg);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '失敗しました');
+      setError(e instanceof ApiError ? e.message : t('content.shared.failed'));
     } finally {
       setBusy(false);
     }
@@ -163,7 +178,7 @@ export function FormsClient({
       );
       applySettings(r.settings);
       setSecret(r.webhookSecret);
-      return '受信設定を保存しました';
+      return t('content.forms.notice.saved');
     });
 
   const pause = (paused: boolean) =>
@@ -173,34 +188,33 @@ export function FormsClient({
       });
       await load();
       return paused
-        ? 'CRM への送信を一時停止しました。届いた受信は保留し、再開したときに送ります'
-        : `CRM への送信を再開しました（保留していた ${r.resumed} 件を送ります）`;
+        ? t('content.forms.notice.paused')
+        : t('content.forms.notice.resumed', { count: r.resumed });
     });
 
   const rotate = () =>
     act(async () => {
-      if (!confirm('署名用の鍵を作り直しますか？ CRM 側の設定も新しい鍵に変える必要があります'))
-        return null;
+      if (!confirm(t('content.forms.notice.rotateConfirm'))) return null;
       const r = await apiFetch<{ webhookSecret: string }>(`${base}/forms/webhook-secret`, {
         method: 'POST',
       });
       setSecret(r.webhookSecret);
-      return '署名用の鍵を作り直しました';
+      return t('content.forms.notice.rotated');
     });
 
   const retry = (d: Delivery) =>
     act(async () => {
       await apiFetch(`${base}/form-deliveries/${d.id}/retry`, { method: 'POST' });
       await loadSubs();
-      return `${CHANNEL[d.channel]}を送り直します`;
+      return t('content.forms.notice.retrying', { channel: t(CHANNEL[d.channel]) });
     });
 
   const remove = (s: Submission) =>
     act(async () => {
-      if (!confirm('この受信を削除しますか？ 元に戻せません')) return null;
+      if (!confirm(t('content.forms.notice.removeConfirm'))) return null;
       await apiFetch(`${base}/form-submissions/${s.id}`, { method: 'DELETE' });
       await loadSubs();
-      return '受信を削除しました';
+      return t('content.forms.notice.removed');
     });
 
   const more = () =>
@@ -229,33 +243,34 @@ export function FormsClient({
       )}
       {secret && (
         <div className="adm-alert adm-alert--warn" data-testid="webhook-secret">
-          <strong>CRM 連携の署名用の鍵（この画面でだけ表示します）</strong>
-          <p>CRM 側で X-Mirai-Signature の検証に使います。安全な場所に保管してください。</p>
+          <strong>{t('content.forms.secret.heading')}</strong>
+          <p>{t('content.forms.secret.body')}</p>
           <code className="forms-admin__secret">{secret}</code>
           <div>
             <button className="adm-btn adm-btn--small" onClick={() => setSecret(null)}>
-              保管したので閉じる
+              {t('content.forms.secret.close')}
             </button>
           </div>
         </div>
       )}
 
-      <section className="adm-card adm-stack" aria-label="受信設定">
-        <h2 className="adm-h2">受信設定</h2>
+      <section className="adm-card adm-stack" aria-label={t('content.forms.settings.heading')}>
+        <h2 className="adm-h2">{t('content.forms.settings.heading')}</h2>
         {settings === null ? (
-          <p className="adm-muted">読み込み中…</p>
+          <p className="adm-muted">{t('common.loading')}</p>
         ) : (
           <>
             {settings.forms.length === 0 ? (
-              <p className="adm-muted">
-                下書きにフォームがありません。制作スタジオで「お問い合わせ・資料請求」のセクションを追加してください。
-              </p>
+              <p className="adm-muted">{t('content.forms.settings.noForms')}</p>
             ) : (
               <ul className="forms-admin__forms">
                 {settings.forms.map((f) => (
                   <li key={f.sectionId}>
-                    <span className="adm-badge">{f.purposeLabel}</span> {f.heading}
-                    <span className="adm-muted">（{f.pageTitle}）</span>
+                    <span className="adm-badge">{purposeLabel(t, f.purpose, f.purposeLabel)}</span>{' '}
+                    {f.heading}
+                    <span className="adm-muted">
+                      {t('content.forms.settings.formPage', { page: f.pageTitle })}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -268,7 +283,7 @@ export function FormsClient({
               }}
             >
               <label className="adm-field">
-                <span>通知メールの宛先（1行に1件、10件まで）</span>
+                <span>{t('content.forms.settings.notifyEmails')}</span>
                 <textarea
                   name="notifyEmails"
                   value={emails}
@@ -279,7 +294,7 @@ export function FormsClient({
                 />
               </label>
               <label className="adm-field">
-                <span>CRM 連携（Webhook の URL）</span>
+                <span>{t('content.forms.settings.webhookUrl')}</span>
                 <input
                   name="webhookUrl"
                   type="url"
@@ -288,25 +303,26 @@ export function FormsClient({
                   disabled={!canManage}
                   placeholder="https://crm.example.com/hooks/mirai"
                 />
-                <small className="adm-muted">
-                  受信のたびに JSON を POST します（署名 X-Mirai-Signature、再送の識別
-                  Idempotency-Key 付き）。失敗したときは間隔をあけて最大8回まで送り直します。
-                </small>
+                <small className="adm-muted">{t('content.forms.settings.webhookHint')}</small>
               </label>
               {documentForms.map((f) => {
                 const current = settings.documents.find((d) => d.sectionId === f.sectionId);
                 return (
                   <div key={f.sectionId} className="adm-field">
-                    <label htmlFor={`doc-${f.sectionId}`}>資料：{f.heading}</label>
+                    <label htmlFor={`doc-${f.sectionId}`}>
+                      {t('content.forms.settings.document', { heading: f.heading })}
+                    </label>
                     <select
                       id={`doc-${f.sectionId}`}
                       value={docs[f.sectionId] ?? ''}
                       disabled={!canManage}
                       onChange={(e) => setDocs({ ...docs, [f.sectionId]: e.target.value })}
                     >
-                      <option value="">（送らない）</option>
+                      <option value="">{t('content.forms.settings.noDocument')}</option>
                       {current && !documentsAssets.some((a) => a.asset.id === current.assetId) && (
-                        <option value={current.assetId}>{current.filename || '読み込み中'}</option>
+                        <option value={current.assetId}>
+                          {current.filename || t('content.forms.settings.loadingFile')}
+                        </option>
                       )}
                       {documentsAssets.map((a) => (
                         <option key={a.asset.id} value={a.asset.id}>
@@ -316,11 +332,16 @@ export function FormsClient({
                     </select>
                     {current && (
                       <small className="adm-muted">
-                        送付中：{current.filename}（v{current.version}）
-                        {current.missing && '・素材が削除されています。別の資料を選んでください'}
+                        {t('content.forms.settings.sending', {
+                          filename: current.filename,
+                          version: String(current.version),
+                        })}
+                        {current.missing && t('content.forms.settings.missing')}
                         {current.latestVersion !== null && canManage && (
                           <>
-                            ・新しい版 v{current.latestVersion} があります{' '}
+                            {t('content.forms.settings.newVersion', {
+                              version: String(current.latestVersion),
+                            })}{' '}
                             <button
                               type="button"
                               className="adm-btn adm-btn--small"
@@ -332,11 +353,11 @@ export function FormsClient({
                                     { method: 'POST' },
                                   );
                                   applySettings(r.settings);
-                                  return '資料を最新版に差し替えました';
+                                  return t('content.forms.notice.documentRefreshed');
                                 })
                               }
                             >
-                              最新版を送る
+                              {t('content.forms.settings.sendLatest')}
                             </button>
                           </>
                         )}
@@ -344,13 +365,16 @@ export function FormsClient({
                     )}
                     {!f.hasRequiredEmail && (
                       <small className="adm-muted">
-                        このフォームには必須のメールアドレスの項目がないため、資料を送れない場合があります。
+                        {t('content.forms.settings.noRequiredEmail')}
                       </small>
                     )}
                     {documentsAssets.length === 0 && (
                       <small className="adm-muted">
-                        文書の素材がありません。<Link href={`/app/${orgSlug}/assets`}>素材</Link>
-                        から PDF などを追加してください。
+                        {t('content.forms.settings.noDocsBefore')}
+                        <Link href={`/app/${orgSlug}/assets`}>
+                          {t('content.forms.settings.noDocsLink')}
+                        </Link>
+                        {t('content.forms.settings.noDocsAfter')}
                       </small>
                     )}
                   </div>
@@ -359,7 +383,7 @@ export function FormsClient({
               {canManage && (
                 <div>
                   <button className="adm-btn adm-btn--primary" type="submit" disabled={busy}>
-                    保存
+                    {t('common.save')}
                   </button>
                 </div>
               )}
@@ -367,13 +391,18 @@ export function FormsClient({
             {settings.webhook && (
               <div className="adm-row forms-admin__webhook" data-testid="webhook-state">
                 <span>
-                  CRM（{settings.webhook.host}）：
+                  {t('content.forms.settings.webhookState', { host: settings.webhook.host })}
                   {settings.webhook.paused ? (
-                    <span className="adm-badge adm-badge--warn">一時停止中</span>
+                    <span className="adm-badge adm-badge--warn">
+                      {t('content.forms.settings.paused')}
+                    </span>
                   ) : (
-                    <span className="adm-badge adm-badge--ok">送信中</span>
+                    <span className="adm-badge adm-badge--ok">
+                      {t('content.forms.settings.active')}
+                    </span>
                   )}
-                  {settings.pausedDeliveries > 0 && `（保留 ${settings.pausedDeliveries} 件）`}
+                  {settings.pausedDeliveries > 0 &&
+                    t('content.forms.settings.held', { count: settings.pausedDeliveries })}
                 </span>
                 {canManage && (
                   <>
@@ -382,10 +411,12 @@ export function FormsClient({
                       disabled={busy}
                       onClick={() => pause(!settings.webhook!.paused)}
                     >
-                      {settings.webhook.paused ? '再開して保留分を送る' : '一時停止'}
+                      {settings.webhook.paused
+                        ? t('content.forms.settings.resume')
+                        : t('content.forms.settings.pause')}
                     </button>
                     <button className="adm-btn adm-btn--small" disabled={busy} onClick={rotate}>
-                      署名用の鍵を作り直す
+                      {t('content.forms.settings.rotate')}
                     </button>
                   </>
                 )}
@@ -395,33 +426,33 @@ export function FormsClient({
         )}
       </section>
 
-      <section className="adm-card adm-stack" aria-label="受信一覧">
+      <section className="adm-card adm-stack" aria-label={t('content.forms.list.heading')}>
         <div className="adm-row" style={{ justifyContent: 'space-between' }}>
           <h2 className="adm-h2" style={{ margin: 0 }}>
-            受信一覧
+            {t('content.forms.list.heading')}
           </h2>
           <button
             className="adm-btn adm-btn--small"
             disabled={busy}
             onClick={() => act(async () => (await loadSubs(), null))}
           >
-            最新の状態に更新
+            {t('content.forms.list.refresh')}
           </button>
         </div>
         {subs === null ? (
-          <p className="adm-muted">読み込み中…</p>
+          <p className="adm-muted">{t('common.loading')}</p>
         ) : subs.length === 0 ? (
           <p className="adm-muted" data-testid="submissions-empty">
-            まだ受信はありません。
+            {t('content.forms.list.empty')}
           </p>
         ) : (
           <div className="forms-admin__scroll">
             <table className="adm-table">
               <thead>
                 <tr>
-                  <th scope="col">受付</th>
-                  <th scope="col">内容</th>
-                  <th scope="col">送付・連携</th>
+                  <th scope="col">{t('content.forms.list.colReceived')}</th>
+                  <th scope="col">{t('content.forms.list.colContent')}</th>
+                  <th scope="col">{t('content.forms.list.colDelivery')}</th>
                   {canManage && <th scope="col" />}
                 </tr>
               </thead>
@@ -431,14 +462,17 @@ export function FormsClient({
                     <td>
                       <div>{fmt(s.createdAt)}</div>
                       <div className="adm-muted">
-                        {s.purposeLabel}：{s.formHeading}
+                        {t('content.forms.list.form', {
+                          purpose: purposeLabel(t, s.purpose, s.purposeLabel),
+                          heading: s.formHeading,
+                        })}
                       </div>
                       <div className="adm-muted">
-                        {s.pagePath}・#{s.id.slice(0, 8)}
+                        {t('content.forms.list.pathId', { path: s.pagePath, id: s.id.slice(0, 8) })}
                       </div>
                       {s.duplicateCount > 0 && (
                         <div className="adm-muted">
-                          同じ内容の再送 {s.duplicateCount} 回（1件として記録）
+                          {t('content.forms.list.duplicate', { count: s.duplicateCount })}
                         </div>
                       )}
                     </td>
@@ -447,14 +481,20 @@ export function FormsClient({
                         {s.fields.map((f) => (
                           <div key={f.name}>
                             <dt>{f.label}</dt>
-                            <dd>{f.value || <span className="adm-muted">（未入力）</span>}</dd>
+                            <dd>
+                              {f.value || (
+                                <span className="adm-muted">
+                                  {t('content.forms.list.notEntered')}
+                                </span>
+                              )}
+                            </dd>
                           </div>
                         ))}
                       </dl>
                     </td>
                     <td>
                       {s.deliveries.length === 0 ? (
-                        <span className="adm-muted">送り先なし（この画面でだけ確認できます）</span>
+                        <span className="adm-muted">{t('content.forms.list.noDeliveries')}</span>
                       ) : (
                         <ul className="forms-admin__deliveries">
                           {s.deliveries.map((d) => {
@@ -472,10 +512,16 @@ export function FormsClient({
                                 data-channel={d.channel}
                                 data-status={d.status}
                               >
-                                {CHANNEL[d.channel]}（{d.target}）{' '}
-                                <span className={`adm-badge ${st.cls}`}>{st.label}</span>
+                                {t('content.forms.list.target', {
+                                  channel: t(CHANNEL[d.channel]),
+                                  target: d.target,
+                                })}{' '}
+                                <span className={`adm-badge ${st.cls}`}>{t(st.label)}</span>
                                 {d.attempts > 1 && (
-                                  <span className="adm-muted"> {d.attempts}回目</span>
+                                  <span className="adm-muted">
+                                    {' '}
+                                    {t('content.forms.list.attempts', { count: d.attempts })}
+                                  </span>
                                 )}
                                 {err && <div className="adm-muted">{err}</div>}
                                 {canManage && d.canRetry && (
@@ -484,7 +530,7 @@ export function FormsClient({
                                     disabled={busy}
                                     onClick={() => retry(d)}
                                   >
-                                    送り直す
+                                    {t('content.forms.list.retry')}
                                   </button>
                                 )}
                               </li>
@@ -500,7 +546,7 @@ export function FormsClient({
                           disabled={busy}
                           onClick={() => remove(s)}
                         >
-                          削除
+                          {t('common.delete')}
                         </button>
                       </td>
                     )}
@@ -513,7 +559,7 @@ export function FormsClient({
         {nextBefore && (
           <div>
             <button className="adm-btn" disabled={busy} onClick={more}>
-              さらに表示
+              {t('content.forms.list.more')}
             </button>
           </div>
         )}
