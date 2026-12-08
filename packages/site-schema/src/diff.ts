@@ -12,11 +12,16 @@ export interface Change {
   path?: string;
   before?: unknown;
   after?: unknown;
-  /** 日本語の説明（差分表示用） */
+  /** 日本語の説明（差分表示用）。英語・韓国語は changeLabel() で下の項目から作る */
   label: string;
+  /** 説明を言語ごとに作るための情報（2026-12 以降の差分に付く。古い記録にはない） */
+  pageTitle?: string;
+  section?: { type: Section['type']; heading?: string };
+  /** 追加・移動の後の位置（1始まり） */
+  position?: number;
 }
 
-const SECTION_LABELS: Record<Section['type'], string> = {
+export const SECTION_LABELS: Record<Section['type'], string> = {
   hero: 'メインビジュアル',
   text: '本文',
   features: '特長',
@@ -29,7 +34,7 @@ const SECTION_LABELS: Record<Section['type'], string> = {
   extension_block: '拡張のブロック',
 };
 
-const PATH_LABELS: Record<string, string> = {
+export const PATH_LABELS: Record<string, string> = {
   'props.eyebrow': '上部の小見出し',
   'props.heading': '見出し',
   'props.subheading': 'サブ見出し',
@@ -128,6 +133,11 @@ function diffValues(
   return [{ path: prefix, before: a, after: b }];
 }
 
+function secInfo(s: Section): Change['section'] {
+  const heading = (s.props as { heading?: string }).heading;
+  return heading ? { type: s.type, heading } : { type: s.type };
+}
+
 function diffSections(page: Page, before: Section[], after: Section[]): Change[] {
   const changes: Change[] = [];
   const beforeMap = new Map(before.map((s, i) => [s.id, { s, i }]));
@@ -140,6 +150,8 @@ function diffSections(page: Page, before: Section[], after: Section[]): Change[]
         pageId: page.id,
         sectionId: s.id,
         before: s,
+        pageTitle: page.title,
+        section: secInfo(s),
         label: `「${page.title}」から${sectionLabel(s)}を削除`,
       });
   }
@@ -154,6 +166,9 @@ function diffSections(page: Page, before: Section[], after: Section[]): Change[]
         pageId: page.id,
         sectionId: s.id,
         after: s,
+        pageTitle: page.title,
+        section: secInfo(s),
+        position: i + 1,
         label: `「${page.title}」に${sectionLabel(s)}を追加（${i + 1}番目）`,
       });
       continue;
@@ -166,6 +181,9 @@ function diffSections(page: Page, before: Section[], after: Section[]): Change[]
         sectionId: s.id,
         before: prev.i,
         after: i,
+        pageTitle: page.title,
+        section: secInfo(s),
+        position: i + 1,
         label: `${sectionLabel(s)}を${i + 1}番目へ移動`,
       });
     }
@@ -178,6 +196,8 @@ function diffSections(page: Page, before: Section[], after: Section[]): Change[]
         path: d.path,
         before: d.before,
         after: d.after,
+        pageTitle: page.title,
+        section: secInfo(s),
         label: `${sectionLabel(s)}の${pathLabel(d.path)}を変更`,
       });
     }
@@ -226,6 +246,7 @@ export function diffDocuments(before: SiteDocument, after: SiteDocument): Change
         scope: 'page',
         pageId: p.id,
         before: p,
+        pageTitle: p.title,
         label: `ページ「${p.title}」を削除`,
       });
   }
@@ -239,6 +260,7 @@ export function diffDocuments(before: SiteDocument, after: SiteDocument): Change
         scope: 'page',
         pageId: p.id,
         after: p,
+        pageTitle: p.title,
         label: `ページ「${p.title}」を追加`,
       });
       continue;
@@ -250,6 +272,8 @@ export function diffDocuments(before: SiteDocument, after: SiteDocument): Change
         pageId: p.id,
         before: prev.i,
         after: i,
+        pageTitle: p.title,
+        position: i + 1,
         label: `ページ「${p.title}」を${i + 1}番目へ移動`,
       });
     }
@@ -263,6 +287,7 @@ export function diffDocuments(before: SiteDocument, after: SiteDocument): Change
         path: d.path,
         before: d.before,
         after: d.after,
+        pageTitle: p.title,
         label: `ページ「${p.title}」の${pathLabel(d.path)}を変更`,
       });
     }
@@ -272,6 +297,7 @@ export function diffDocuments(before: SiteDocument, after: SiteDocument): Change
         scope: 'scene',
         pageId: p.id,
         after: sca,
+        pageTitle: p.title,
         label: `「${p.title}」に3D演出を追加`,
       });
     else if (scb && !sca)
@@ -280,6 +306,7 @@ export function diffDocuments(before: SiteDocument, after: SiteDocument): Change
         scope: 'scene',
         pageId: p.id,
         before: scb,
+        pageTitle: p.title,
         label: `「${p.title}」の3D演出を削除`,
       });
     else if (scb && sca) {
@@ -291,6 +318,7 @@ export function diffDocuments(before: SiteDocument, after: SiteDocument): Change
           path: d.path,
           before: d.before,
           after: d.after,
+          pageTitle: p.title,
           label: `「${p.title}」の3D演出の${pathLabel(d.path)}を変更`,
         });
       }

@@ -7,3 +7,4 @@ export * from './defaults';
 export { deepEqual, clone } from './paths';
 export * from './refs';
 export * from './leafpaths';
+export * from './labels';

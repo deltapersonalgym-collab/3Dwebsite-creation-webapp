@@ -7,7 +7,6 @@ import {
   createPage,
   createSection,
   newId,
-  sectionLabel,
   type AssetRef,
   type EditOp,
   type Page,
@@ -18,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { useFormat, useLocale, useT } from '@/i18n/client';
+import { useLabels } from '@/i18n/labels';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { PRODUCT_NAME, SYMBOL_SRC } from '@/lib/brand';
 import type { RenderContext } from '@/site-renderer/types';
@@ -66,6 +66,7 @@ export function Studio(props: {
 }) {
   const t = useT();
   const fmt = useFormat();
+  const labels = useLabels();
   const uiLocale = useLocale();
   const base = `/api/v1/orgs/${props.orgId}/sites/${props.siteId}`;
   const ed = useEditor({
@@ -254,7 +255,7 @@ export function Studio(props: {
   );
   const removeSection = (sectionId: string) => {
     const s = page.sections.find((x) => x.id === sectionId);
-    if (!s || !confirm(t('studio.confirm.removeSection', { name: sectionLabel(s) }))) return;
+    if (!s || !confirm(t('studio.confirm.removeSection', { name: labels.section(s) }))) return;
     setSelection(null);
     void commit([{ op: 'remove_section', pageId: page.id, sectionId }]);
   };
@@ -391,9 +392,9 @@ export function Studio(props: {
     selection?.kind === 'scene'
       ? t('studio.scene.label')
       : selectedField
-        ? `${selected ? sectionLabel(selected) : ''} › ${t(selectedField.label)}`
+        ? `${selected ? labels.section(selected) : ''} › ${t(selectedField.label)}`
         : selected
-          ? sectionLabel(selected)
+          ? labels.section(selected)
           : page.title;
   const allowedLabel =
     selection?.kind === 'scene'
@@ -914,7 +915,7 @@ export function Studio(props: {
                     ? [
                         {
                           ref: `section:${selected.id}`,
-                          label: t('studio.ai.targetSelected', { name: sectionLabel(selected) }),
+                          label: t('studio.ai.targetSelected', { name: labels.section(selected) }),
                         },
                       ]
                     : []),
@@ -988,7 +989,7 @@ export function Studio(props: {
                   {' — '}
                   {n.changes
                     .slice(0, 3)
-                    .map((c) => c.label)
+                    .map((c) => labels.change(c))
                     .join('、')}
                 </span>
               )}

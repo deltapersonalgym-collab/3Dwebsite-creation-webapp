@@ -1,13 +1,18 @@
 import type { UiLocale } from '../locales';
 import { auth } from './auth';
 import { common } from './common';
+import { content } from './content';
+import { editor } from './editor';
 import { errors } from './errors';
+import { extend } from './extend';
 import { nav } from './nav';
+import { org } from './org';
+import { publish } from './publish';
 import { sites } from './sites';
 import { studio } from './studio';
 
 /** 名前空間の一覧。画面を増やしたらここに足す */
-const ALL = { common, auth, nav, errors, sites, studio };
+const ALL = { common, auth, nav, errors, sites, studio, editor, publish, org, content, extend };
 
 export type Messages = { [K in keyof typeof ALL]: (typeof ALL)[K]['ja'] };
 

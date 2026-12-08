@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
+import { useLabels } from '@/i18n/labels';
 import type { MessageKey } from '@/i18n/t';
 import type { Selection } from './model';
 
@@ -60,6 +61,7 @@ export function PartAi(props: {
   onTogglePreview: () => void;
 }) {
   const t = useT();
+  const labels = useLabels();
   const [text, setText] = useState('');
   const { run } = props;
   const active = !!run && PART_ACTIVE.has(run.status);
@@ -182,7 +184,7 @@ export function PartAi(props: {
               <ul className="vx-diff" aria-label={t('studio.ai.diff')} data-testid="part-ai-diff">
                 {proposal.details.map((d) => (
                   <li key={d.target}>
-                    <span className="vx-diff__label">{d.label}</span>
+                    <span className="vx-diff__label">{labels.path(d.label)}</span>
                     <span className="vx-diff__before">
                       <span className="vx-visually-hidden">{t('studio.ai.before')}</span>
                       {d.before || '—'}

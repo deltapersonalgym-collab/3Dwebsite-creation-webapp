@@ -3,6 +3,7 @@
 import type { Change } from '@mirai/site-schema';
 import { useState } from 'react';
 import { useFormat, useT } from '@/i18n/client';
+import { useLabels } from '@/i18n/labels';
 import { apiFetch } from '@/lib/api-client';
 import type { RevisionMeta } from '../studio-types';
 
@@ -17,6 +18,7 @@ export function History(props: {
 }) {
   const t = useT();
   const f = useFormat();
+  const labels = useLabels();
   const [detail, setDetail] = useState<{ id: string; changes: Change[] } | null>(null);
   return (
     <ol
@@ -76,7 +78,7 @@ export function History(props: {
               {detail.changes.length === 0 ? (
                 <li className="adm-muted">{t('studio.history.noDiff')}</li>
               ) : (
-                detail.changes.map((c, i) => <li key={i}>{c.label}</li>)
+                detail.changes.map((c, i) => <li key={i}>{labels.change(c)}</li>)
               )}
             </ul>
           )}

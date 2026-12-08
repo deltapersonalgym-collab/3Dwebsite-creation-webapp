@@ -1,9 +1,10 @@
 'use client';
 
-import { sectionLabel, type Page, type SiteDocument } from '@mirai/site-schema';
+import type { Page, SiteDocument } from '@mirai/site-schema';
 import { useState, type KeyboardEvent } from 'react';
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
+import { useLabels } from '@/i18n/labels';
 import { textFieldsOf, type Selection } from './model';
 
 /**
@@ -26,6 +27,7 @@ export function Layers(props: {
   busy: boolean;
 }) {
   const t = useT();
+  const labels = useLabels();
   const { doc, page, selection } = props;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const selectedSectionId =
@@ -157,7 +159,7 @@ export function Layers(props: {
                     }
                   }}
                 >
-                  {sectionLabel(s)}
+                  {labels.section(s)}
                 </button>
                 <span className="vx-row__badges">
                   {mobileTop && <span className="adm-badge">{t('studio.layers.mobileTop')}</span>}
@@ -173,7 +175,7 @@ export function Layers(props: {
                     className="adm-btn adm-btn--ghost adm-btn--small"
                     disabled={i === 0 || props.busy}
                     onClick={() => props.onMoveSection(s.id, -1)}
-                    aria-label={t('studio.layers.sectionUp', { name: sectionLabel(s) })}
+                    aria-label={t('studio.layers.sectionUp', { name: labels.section(s) })}
                   >
                     ↑
                   </button>
@@ -182,7 +184,7 @@ export function Layers(props: {
                     className="adm-btn adm-btn--ghost adm-btn--small"
                     disabled={i === page.sections.length - 1 || props.busy}
                     onClick={() => props.onMoveSection(s.id, 1)}
-                    aria-label={t('studio.layers.sectionDown', { name: sectionLabel(s) })}
+                    aria-label={t('studio.layers.sectionDown', { name: labels.section(s) })}
                   >
                     ↓
                   </button>
@@ -215,7 +217,7 @@ export function Layers(props: {
               {expanded && fields.length > 0 && (
                 <ul
                   className="vx-tree__children"
-                  aria-label={t('studio.layers.fields', { name: sectionLabel(s) })}
+                  aria-label={t('studio.layers.fields', { name: labels.section(s) })}
                 >
                   {fields.map((f) => {
                     const path = f.path.replace(/\.label$/, '');
