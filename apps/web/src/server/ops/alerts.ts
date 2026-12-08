@@ -191,7 +191,23 @@ export function createOpsAlertHandler(options: OpsAlertHandlerOptions = {}): Job
   return {
     type: OPS_ALERT_JOB,
     async run({ db, job }) {
-      const p = job.payload as { kind: string; subject: string; text: string; at: string };
+      const p = job.payload as {
+        kind: string;
+        key?: string | null;
+        subject: string;
+        text: string;
+        at: string;
+      };
+      const test = p.kind === 'test';
+      // 経路の試験（ops test-alert）は、ワーカーのログにも障害と同じ形で出す。管理コマンドは一時的な
+      // 処理（ssh など）で動き、その出力は配備先のログの監視に届かないことがあるため
+      if (test)
+        log.error('ops.alert', {
+          kind: p.kind,
+          key: p.key ?? null,
+          subject: p.subject,
+          via: 'worker',
+        });
       const sent = await withSystem(db, async (tx) => {
         const ops = await tx
           .select({ email: users.email, name: users.displayName })
@@ -206,8 +222,10 @@ export function createOpsAlertHandler(options: OpsAlertHandlerOptions = {}): Job
         for (const o of ops) {
           await queueEmail(tx, {
             to: o.email,
-            subject: `［運営・障害］${p.subject}`,
-            text: `${o.name} 様\n\n${p.text}\n\n発生：${p.at}（UTC）。同じ種類の知らせは1時間に1件にまとめています。\n`,
+            subject: `${test ? '［運営・試験］' : '［運営・障害］'}${p.subject}`,
+            text: test
+              ? `${o.name} 様\n\n${p.text}\n`
+              : `${o.name} 様\n\n${p.text}\n\n発生：${p.at}（UTC）。同じ種類の知らせは1時間に1件にまとめています。\n`,
             kind: `ops.${p.kind}`,
           });
         }

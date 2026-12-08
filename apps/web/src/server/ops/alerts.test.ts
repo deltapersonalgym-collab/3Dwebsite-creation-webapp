@@ -259,9 +259,19 @@ describe('運営者への障害の知らせ（M10）', () => {
     expect((await runAdminCommand(db, ['ops', 'test-alert'])).code).toBe(0);
     const queued = await alertJobs('test');
     expect(queued).toHaveLength(before + 2);
+    errors.mockClear();
     await deliver(queued.at(-1)!);
+    // ワーカーのログにも出す（配備先のログの監視で確かめる経路）
+    expect(
+      errors.mock.calls.some(
+        (c) =>
+          c[0] === 'ops.alert' &&
+          (c[1] as { kind?: string; via?: string })?.kind === 'test' &&
+          (c[1] as { via?: string })?.via === 'worker',
+      ),
+    ).toBe(true);
     const [mail] = await opsMails('ops.test');
-    expect(mail?.subject).toContain('知らせの試験');
+    expect(mail?.subject).toBe('［運営・試験］知らせの試験（運用のコマンド）');
     const audit = await withSystem(db, (tx) =>
       tx.select().from(auditEvents).where(eq(auditEvents.action, 'platform.ops_test_alert')),
     );
