@@ -4,8 +4,9 @@ import { formatReport, runEval } from './run';
 import { DRAFT_TASKS, EDIT_TASKS } from './tasks';
 
 describe('AI評価の採点手順（模擬推論で確認）', () => {
-  it('初稿10件・部分編集10件以上を採点し、基準・待ち時間・費用を集計する', async () => {
-    expect(DRAFT_TASKS).toHaveLength(10);
+  it('初稿10件以上（英語・韓国語を含む）・部分編集10件以上を採点し、基準・待ち時間・費用を集計する', async () => {
+    expect(DRAFT_TASKS.length).toBeGreaterThanOrEqual(10);
+    expect(new Set(DRAFT_TASKS.map((t) => t.lang ?? 'ja'))).toEqual(new Set(['ja', 'en', 'ko']));
     expect(EDIT_TASKS.length).toBeGreaterThanOrEqual(10);
     expect(new Set(DRAFT_TASKS.map((t) => t.useCase))).toEqual(
       new Set(['商品紹介', 'サービス企業', '空間展示']),

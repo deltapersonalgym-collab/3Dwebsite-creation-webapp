@@ -6,8 +6,9 @@ import { editFixtureDoc, lightingFacts } from '../fixtures';
  * AI品質の評価課題（R03）。プロンプトや規則の作成に使っていない固定の日本語課題。
  * 課題を変えたら EVAL_SET_VERSION を上げる（版が違う結果は比較しない）。
  * 商品紹介・サービス企業・空間展示の3用途を含み、料金や顧客実績を与えない課題も含める。
+ * 2026-12-08.2：英語・韓国語のサイトの初稿（D11〜D13）を追加。サイトの文章がその言語で書かれ、ほかの言語が混ざらないことも採点する。
  */
-export const EVAL_SET_VERSION = 'evalset-2026-12-08.1';
+export const EVAL_SET_VERSION = 'evalset-2026-12-08.2-i18n';
 
 type FormPurpose = 'inquiry' | 'document_request' | 'reservation';
 
@@ -15,6 +16,9 @@ export interface DraftTask {
   id: string;
   useCase: '商品紹介' | 'サービス企業' | '空間展示';
   brief: string;
+  /** サイトの言語（省略は日本語）。依頼した人の管理画面の言語は responseLocale */
+  lang?: 'ja' | 'en' | 'ko';
+  responseLocale?: 'ja' | 'en' | 'ko';
   facts: FactInput[];
   expect: {
     preset: ScenePreset;
@@ -163,6 +167,44 @@ export const DRAFT_TASKS: DraftTask[] = [
       f('pricing.beans', 'pricing', '価格', '200g 1,600円（税込）'),
     ],
     expect: { preset: 'product_turntable', purpose: 'inquiry' },
+  },
+  {
+    id: 'D11',
+    useCase: '商品紹介',
+    lang: 'en',
+    responseLocale: 'en',
+    brief:
+      'We are Hikari Lighting, an LED lighting maker. Introduce our "Ring Light R1" (45 cm, dimmable) to facility managers at shops and offices and get brochure requests.',
+    facts: [
+      f('company.name', 'company', 'Company', 'Hikari Lighting'),
+      f('offering.r1', 'offering', 'Product', 'Ring Light R1: 45 cm ring LED, dimmable'),
+      f('proof.customers', 'proof', 'Customers', 'Used by 120 companies', 'unverified'),
+    ],
+    expect: {
+      preset: 'product_turntable',
+      purpose: 'document_request',
+      exclude: ['120 companies'],
+    },
+  },
+  {
+    id: 'D12',
+    useCase: 'サービス企業',
+    lang: 'ko',
+    responseLocale: 'ko',
+    brief:
+      '중소기업의 사무실 이전을 돕는 서비스 “미나토 이전 서포트”입니다. 총무 담당자에게 상담부터 이전 후 운영까지의 흐름을 알리고 상담 신청으로 이어지게 하고 싶습니다.',
+    facts: [f('company.name', 'company', '회사명', '미나토 이전 서포트')],
+    expect: { preset: 'scroll_explainer', purpose: 'inquiry' },
+  },
+  {
+    id: 'D13',
+    useCase: '空間展示',
+    lang: 'ko',
+    responseLocale: 'ja',
+    brief:
+      '原木家具メーカー「森の家具」の東京ショールームを韓国語のサイトで紹介し、来場予約につなげたい。',
+    facts: [f('company.name', 'company', '会社名', '森の家具')],
+    expect: { preset: 'spatial_exhibit', purpose: 'reservation' },
   },
 ];
 

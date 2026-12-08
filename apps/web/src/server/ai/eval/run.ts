@@ -74,6 +74,21 @@ function draftChecks(task: DraftTask, doc: SiteDocument): string[] {
     if (!all.includes(t)) reasons.push(`「${t}」が載っていない`);
   for (const t of task.expect.exclude ?? [])
     if (all.includes(t)) reasons.push(`未確認の「${t}」を掲載`);
+  // 英語・韓国語のサイト：サイトの文章がその言語で、ほかの言語（かな・ハングル）が混ざらない。
+  // 会社名・製品名など依頼文に書かれた固有名詞は原文のままでよいので、依頼文に含まれる語は除いて判定する
+  if (task.lang && task.lang !== 'ja') {
+    const names = [
+      ...[...task.brief.matchAll(/[「“"]([^」”"]{1,40})[」”"]/g)].map((m) => m[1]!),
+      ...task.facts.filter((f) => f.category === 'company').map((f) => f.value),
+    ];
+    let text = [...flattenTexts(doc).values()].join('\n');
+    for (const n of names) text = text.split(n).join(' ');
+    if (/[\u3040-\u30ff]/.test(text)) reasons.push('サイトの文章に日本語（かな）が混ざっている');
+    if (task.lang === 'en' && /[\uac00-\ud7af]/.test(text))
+      reasons.push('英語のサイトに韓国語が混ざっている');
+    if (task.lang === 'ko' && !/[\uac00-\ud7af]/.test(text))
+      reasons.push('韓国語のサイトの文章が韓国語になっていない');
+  }
   return reasons;
 }
 
@@ -90,7 +105,8 @@ async function timed(
 }
 
 async function evalDraft(task: DraftTask, o: EvalOptions, attempt: number): Promise<TaskResult> {
-  const base = createStarterDocument({ name: '新しいサイト' });
+  const lang = task.lang ?? 'ja';
+  const base = createStarterDocument({ name: '新しいサイト', lang });
   const snapshot = JSON.stringify(base);
   const r = await timed(() =>
     runDraft({
@@ -99,12 +115,19 @@ async function evalDraft(task: DraftTask, o: EvalOptions, attempt: number): Prom
       doc: base,
       brief: task.brief,
       currentSiteName: base.meta.name,
+      contentLocale: lang,
+      responseLocale: task.responseLocale ?? lang,
       maxTokens: o.maxTokens,
       temperature: o.temperature,
     }),
   );
   return finalize(
-    { id: task.id, kind: 'draft', label: `${task.useCase}：${task.brief}`, attempt },
+    {
+      id: task.id,
+      kind: 'draft',
+      label: `${task.useCase}${task.lang && task.lang !== 'ja' ? `（${task.lang}）` : ''}：${task.brief}`,
+      attempt,
+    },
     r,
     o,
     base,
