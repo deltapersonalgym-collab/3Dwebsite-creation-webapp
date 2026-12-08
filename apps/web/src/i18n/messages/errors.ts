@@ -34,6 +34,7 @@ export const errors = defineMessages({
     ai_stale: 'この部品はAIへの依頼の後に変更されたため、AIの提案を適用しませんでした',
     ai_not_proposed: 'この提案は適用・破棄済みか、まだ準備ができていません',
     approval_required: '公開には承認が必要です',
+    approval_outdated: '承認の後に素材が差し替えられました。もう一度承認を依頼してください',
     org_deletion_scheduled: 'この組織は削除の予定があるため、変更できません',
   },
   en: {
@@ -66,6 +67,7 @@ export const errors = defineMessages({
     ai_stale: 'This part changed after you asked the AI, so the suggestion was not applied.',
     ai_not_proposed: 'This suggestion was already applied or discarded, or is not ready yet.',
     approval_required: 'Publishing requires approval.',
+    approval_outdated: 'An asset was replaced after approval. Request approval again.',
     org_deletion_scheduled: 'This organization is scheduled for deletion and cannot be changed.',
   },
   ko: {
@@ -97,6 +99,7 @@ export const errors = defineMessages({
     ai_stale: 'AI에 요청한 뒤 이 부품이 변경되어 AI 제안을 적용하지 않았습니다.',
     ai_not_proposed: '이미 적용 또는 버린 제안이거나 아직 준비되지 않았습니다.',
     approval_required: '공개하려면 승인이 필요합니다.',
+    approval_outdated: '승인 후 소재가 교체되었습니다. 다시 승인을 요청하세요.',
     org_deletion_scheduled: '이 조직은 삭제 예정이라 변경할 수 없습니다.',
   },
 });

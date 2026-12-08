@@ -7,7 +7,7 @@
  * - 組織が「公開に承認を必須」にしているときは、承認された版だけを公開できる（requestPublish が確かめる）。
  * - 過去の公開版へ戻す操作は、承認なしで行える（一度公開した内容に戻すため。監査履歴に残す。T-67）。
  */
-import { collectAssetRefs, type SiteDocument } from '@mirai/site-schema';
+import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
 import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { can, ROLE_PERMISSIONS } from '../authz';
@@ -17,6 +17,7 @@ import {
   memberships,
   organizations,
   siteReviews,
+  siteRevisions,
   sites,
   users,
   type MemberRole,
@@ -151,12 +152,22 @@ export async function approvalForPublish(
     .from(siteReviews)
     .where(and(eq(siteReviews.siteId, siteId), eq(siteReviews.revisionId, revisionId)))
     .orderBy(desc(siteReviews.createdAt));
-  const approved = rows.find((r) => r.status === 'approved');
-  if (approved) {
-    if (doc) await assertAssetsUnchangedSinceApproval(tx, approved, doc);
-    return approved;
+  // 新しい順に、今も有効な承認（承認の後に素材が差し替えられていない）を探す
+  let outdated: { review: SiteReview; assets: string[] } | null = null;
+  for (const r of rows) {
+    if (r.status !== 'approved') continue;
+    const replaced = doc ? await assetsReplacedSinceApproval(tx, r, doc) : [];
+    if (replaced.length === 0) return r;
+    outdated ??= { review: r, assets: replaced };
   }
   const pending = rows.find((r) => r.status === 'pending');
+  if (outdated && !pending)
+    throw new AppError(
+      409,
+      'approval_outdated',
+      '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました。もう一度承認を依頼してください',
+      { reviewId: outdated.review.id, assets: outdated.assets },
+    );
   throw new AppError(
     409,
     'approval_required',
@@ -170,14 +181,14 @@ export async function approvalForPublish(
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * 承認は版（revision）に結びつくが、版を固定していない素材の参照（画像・3Dモデル）は公開のときの最新版を使う。
- * 承認の後に素材が差し替えられていれば、承認者が見た内容と公開する内容がずれるため、承認し直しを求める（409）。
+ * 承認の後に差し替えられた素材（版を固定していない参照）。承認は版（revision）に結びつくが、版を固定していない素材は
+ * 公開のときの最新版を使うため、承認の後に差し替えられていれば、承認者が見た内容と公開する内容がずれる。
  */
-export async function assertAssetsUnchangedSinceApproval(
+export async function assetsReplacedSinceApproval(
   tx: Tx,
   approved: SiteReview,
   doc: SiteDocument,
-): Promise<void> {
+): Promise<string[]> {
   const since = approved.decidedAt ?? approved.updatedAt;
   const ids = [
     ...new Set(
@@ -186,18 +197,37 @@ export async function assertAssetsUnchangedSinceApproval(
         .map((u) => u.assetId),
     ),
   ];
-  if (ids.length === 0) return;
+  if (ids.length === 0) return [];
   const rows = await tx
     .selectDistinct({ assetId: assetVersions.assetId })
     .from(assetVersions)
     .where(and(inArray(assetVersions.assetId, ids), gt(assetVersions.createdAt, since)));
-  if (rows.length > 0)
+  return rows.map((r) => r.assetId);
+}
+
+/** 承認の後に素材が差し替えられていれば 409（approval_outdated）。公開の受付とビルドで使う */
+export async function assertAssetsUnchangedSinceApproval(
+  tx: Tx,
+  approved: SiteReview,
+  doc: SiteDocument,
+): Promise<void> {
+  const replaced = await assetsReplacedSinceApproval(tx, approved, doc);
+  if (replaced.length > 0)
     throw new AppError(
       409,
       'approval_outdated',
       '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました。もう一度承認を依頼してください',
-      { reviewId: approved.id, assets: rows.map((r) => r.assetId) },
+      { reviewId: approved.id, assets: replaced },
     );
+}
+
+/** 版の文書（承認の確認に使う） */
+async function revisionDocument(tx: Tx, siteId: string, revisionId: string) {
+  const [rev] = await tx
+    .select({ document: siteRevisions.document })
+    .from(siteRevisions)
+    .where(and(eq(siteRevisions.id, revisionId), eq(siteRevisions.siteId, siteId)));
+  return rev ? migrateDocument(rev.document).document : null;
 }
 
 /** 承認の依頼・承認・差し戻しに使う、宛先の利用者（役割で絞る。自分は除く） */
@@ -249,6 +279,8 @@ export interface ReviewSummary {
   draft: { revisionId: string; revisionNumber: number };
   /** 下書きの先頭の版への、いちばん新しい承認の依頼（なければ null） */
   current: ReviewView | null;
+  /** current が承認済みで、承認の後に差し替えられた素材（あれば承認し直しが必要）。なければ空 */
+  assetsReplacedAfterApproval: string[];
   history: ReviewView[];
 }
 
@@ -269,10 +301,16 @@ export async function getReviewSummary(ctx: OrgContext, siteId: string): Promise
       .orderBy(desc(siteReviews.createdAt))
       .limit(30);
     const current = history.find((r) => r.revisionId === site.draftRevisionId) ?? null;
+    let assetsReplacedAfterApproval: string[] = [];
+    if (current?.status === 'approved') {
+      const doc = await revisionDocument(tx, siteId, site.draftRevisionId);
+      if (doc) assetsReplacedAfterApproval = await assetsReplacedSinceApproval(tx, current, doc);
+    }
     return {
       required: await approvalRequired(tx, ctx.orgId),
       draft: { revisionId: site.draftRevisionId, revisionNumber: site.draftRevisionNumber },
       current: current ? toView(current) : null,
+      assetsReplacedAfterApproval,
       history: history.map(toView),
     };
   });
@@ -294,7 +332,7 @@ export async function requestReview(
         '下書きが更新されています。最新の内容を確認してから承認を依頼してください',
         { headRevisionId: site.draftRevisionId, headRevisionNumber: site.draftRevisionNumber },
       );
-    const [existing] = await tx
+    const same = await tx
       .select()
       .from(siteReviews)
       .where(
@@ -303,8 +341,42 @@ export async function requestReview(
           eq(siteReviews.revisionId, input.revisionId),
           or(eq(siteReviews.status, 'pending'), eq(siteReviews.status, 'approved')),
         ),
-      );
-    if (existing) return { review: toView(existing), created: false };
+      )
+      .orderBy(desc(siteReviews.createdAt));
+    // 同じ版の承認待ちがあればそれを返す（重複の依頼・再送）
+    const pending = same.find((r) => r.status === 'pending');
+    if (pending) return { review: toView(pending), created: false };
+    const approved = same.find((r) => r.status === 'approved');
+    if (approved) {
+      const doc = await revisionDocument(tx, siteId, input.revisionId);
+      const replaced = doc ? await assetsReplacedSinceApproval(tx, approved, doc) : [];
+      // 今も有効な承認があれば、それを返す
+      if (replaced.length === 0) return { review: toView(approved), created: false };
+      // 承認の後に素材が差し替えられた：その承認では公開できないため、新しい依頼を受け付ける。
+      // 公開に使っていない承認は「置き換え済み」にする。公開に使った承認は、その公開の根拠として「承認」のまま残す
+      await tx
+        .update(siteReviews)
+        .set({ status: 'superseded', updatedAt: new Date() })
+        .where(
+          and(
+            eq(siteReviews.id, approved.id),
+            sql`not exists (select 1 from site_publications p where p.review_id = ${siteReviews.id} and p.status in ('queued', 'building', 'succeeded'))`,
+          ),
+        );
+      await recordAudit(tx, {
+        orgId: ctx.orgId,
+        actorUserId: ctx.userId,
+        action: 'site.review.outdated',
+        targetType: 'site',
+        targetId: siteId,
+        data: {
+          reviewId: approved.id,
+          revisionNumber: approved.revisionNumber,
+          reason: 'asset_replaced',
+          assets: replaced,
+        },
+      });
+    }
     // 前の版への承認待ちは、新しい依頼で置き換える
     await supersedeReviews(tx, siteId, input.revisionId);
     const name = await userName(tx, ctx.userId);

@@ -48,6 +48,8 @@ export const publish = defineMessages({
       rejectReason: '差し戻しの理由：{note}',
       comment: 'コメント：{note}',
       selfRequested: '自分が依頼した版は承認できません。別の承認者に依頼してください。',
+      outdated:
+        '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました（{count}件）。この承認では公開できません。差し替えた素材を確認してもらうため、もう一度承認を依頼してください。',
       noteLabel: '承認者への伝言（任意）',
       notePlaceholder: '変更した内容・確認してほしい点',
       request: 'この版の承認を依頼する',
@@ -82,6 +84,7 @@ export const publish = defineMessages({
       noPermission: '公開する権限がありません',
       awaitingApproval: 'この版は承認待ちです。承認されると公開できます',
       needsApproval: 'この版は承認されていません。承認を依頼してください',
+      approvalOutdated: '承認の後に素材が差し替えられました。もう一度承認を依頼してください',
       failed: '公開 #{number} は失敗しました：{reason}（配信中の公開版は変わっていません）',
     },
     seo: {
@@ -262,6 +265,8 @@ export const publish = defineMessages({
       publish_timeout: '公開ビルドが時間内に終わりませんでした。配信中の公開版は変わっていません',
       publish_build_failed: '公開ファイルの作成に失敗しました。配信中の公開版は変わっていません',
       aborted: '中断されました',
+      approval_outdated:
+        '承認の後に素材が差し替えられたため、公開しませんでした。もう一度承認を依頼してください',
     },
     /** ドメインの確認・証明書の発行の問題（コードごと。英語・韓国語の画面用） */
     domainError: {
@@ -359,6 +364,8 @@ export const publish = defineMessages({
       rejectReason: 'Requested changes: {note}',
       comment: 'Comment: {note}',
       selfRequested: 'You cannot approve a version you requested. Ask another approver.',
+      outdated:
+        '{count} asset(s) used by this version (images or 3D models) were replaced after approval, so this approval cannot be used to publish. Request approval again so the replaced assets are reviewed.',
       noteLabel: 'Message to the approver (optional)',
       notePlaceholder: 'What changed and what to check',
       request: 'Request approval for this version',
@@ -396,6 +403,7 @@ export const publish = defineMessages({
       awaitingApproval:
         'This version is awaiting approval. You can publish it once it is approved.',
       needsApproval: 'This version has not been approved. Request approval first.',
+      approvalOutdated: 'An asset was replaced after approval. Request approval again.',
       failed: 'Publish #{number} failed: {reason} (the live version is unchanged)',
     },
     seo: {
@@ -581,6 +589,8 @@ export const publish = defineMessages({
       publish_timeout: 'The publish build did not finish in time. The live version is unchanged.',
       publish_build_failed: 'Building the published files failed. The live version is unchanged.',
       aborted: 'Publishing was interrupted.',
+      approval_outdated:
+        'Not published because an asset was replaced after approval. Request approval again.',
     },
     domainError: {
       dns_error: 'The DNS lookup failed. Please try again later.',
@@ -680,6 +690,8 @@ export const publish = defineMessages({
       rejectReason: '반려 사유: {note}',
       comment: '코멘트: {note}',
       selfRequested: '내가 요청한 버전은 승인할 수 없습니다. 다른 승인자에게 요청하세요.',
+      outdated:
+        '승인 후 이 버전에서 사용하는 소재(이미지·3D 모델)가 교체되었습니다({count}건). 이 승인으로는 공개할 수 없습니다. 교체한 소재를 확인받도록 다시 승인을 요청하세요.',
       noteLabel: '승인자에게 남길 메시지(선택)',
       notePlaceholder: '변경한 내용, 확인이 필요한 점',
       request: '이 버전의 승인 요청',
@@ -714,6 +726,7 @@ export const publish = defineMessages({
       noPermission: '공개할 권한이 없습니다',
       awaitingApproval: '이 버전은 승인 대기 중입니다. 승인되면 공개할 수 있습니다',
       needsApproval: '이 버전은 승인되지 않았습니다. 승인을 요청하세요',
+      approvalOutdated: '승인 후 소재가 교체되었습니다. 다시 승인을 요청하세요',
       failed:
         '공개 #{number}이(가) 실패했습니다: {reason}(현재 공개 중인 버전은 바뀌지 않았습니다)',
     },
@@ -899,6 +912,7 @@ export const publish = defineMessages({
       publish_build_failed:
         '공개 파일 생성에 실패했습니다. 현재 공개 중인 버전은 바뀌지 않았습니다.',
       aborted: '중단되었습니다.',
+      approval_outdated: '승인 후 소재가 교체되어 공개하지 않았습니다. 다시 승인을 요청하세요.',
     },
     domainError: {
       dns_error: 'DNS 조회에 실패했습니다. 잠시 후 다시 시도하세요.',

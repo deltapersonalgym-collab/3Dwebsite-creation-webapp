@@ -55,6 +55,8 @@ interface ReviewSummary {
   required: boolean;
   draft: { revisionId: string; revisionNumber: number };
   current: Review | null;
+  /** current が承認済みで、承認の後に差し替えられた素材（あれば承認し直しが必要） */
+  assetsReplacedAfterApproval?: string[];
   history: Review[];
 }
 const REVIEW_STATUS: Record<ReviewStatus, { cls: string }> = {
@@ -174,6 +176,7 @@ const PUB_ERROR: Record<PubErrorCode, true> = {
   publish_timeout: true,
   publish_build_failed: true,
   aborted: true,
+  approval_outdated: true,
 };
 /** 多言語の公開前の確認（{lang} に言語の名前を差し込む） */
 const TRANSLATION_CHECK = {
@@ -373,7 +376,9 @@ export function PublishClient({
         await loadCheck();
       if (
         e instanceof ApiError &&
-        (e.code === 'approval_required' || e.code === 'revision_conflict')
+        (e.code === 'approval_required' ||
+          e.code === 'approval_outdated' ||
+          e.code === 'revision_conflict')
       )
         await loadReview();
       if (e instanceof ApiError && e.code === 'publish_busy') await loadPubs();
@@ -392,7 +397,11 @@ export function PublishClient({
   // 承認（M09）：下書きの先頭の版への依頼と、公開の条件
   const current =
     review && check && review.current?.revisionId === check.revision.id ? review.current : null;
-  const approvalBlocks = !!review?.required && current?.status !== 'approved';
+  // 承認の後に素材が差し替えられた承認は、公開に使えない（承認し直しを依頼する）
+  const outdatedAssets =
+    current?.status === 'approved' ? (review?.assetsReplacedAfterApproval ?? []) : [];
+  const approvalOutdated = outdatedAssets.length > 0;
+  const approvalBlocks = !!review?.required && (current?.status !== 'approved' || approvalOutdated);
   const primary = settings?.domains.find((d) => d.isPrimary && d.status === 'active');
   const publicUrl = primary?.url ?? settings?.subdomainUrl;
 
@@ -496,41 +505,47 @@ export function PublishClient({
           {current?.status === 'pending' && canApprove && current.requestedBy === meId && (
             <p className="adm-muted">{t('publish.review.selfRequested')}</p>
           )}
-          {(!current || !['pending', 'approved'].includes(current.status)) && canEdit && (
-            <div className="adm-stack">
-              <label className="adm-field">
-                <span>{t('publish.review.noteLabel')}</span>
-                <textarea
-                  className="adm-input"
-                  rows={2}
-                  maxLength={1000}
-                  value={reviewNote}
-                  onChange={(e) => setReviewNote(e.target.value)}
-                  placeholder={t('publish.review.notePlaceholder')}
-                />
-              </label>
-              <div className="adm-row">
-                <button
-                  className="adm-btn adm-btn--primary"
-                  disabled={busy}
-                  onClick={() =>
-                    act(
-                      async () => {
-                        await apiFetch(`${base}/reviews`, {
-                          body: { revisionId: check.revision.id, note: reviewNote || undefined },
-                        });
-                        setReviewNote('');
-                        await loadReview();
-                      },
-                      t('publish.review.requestedNotice', { number: num(check.revision.number) }),
-                    )
-                  }
-                >
-                  {t('publish.review.request')}
-                </button>
-              </div>
-            </div>
+          {approvalOutdated && (
+            <p className="adm-alert adm-alert--warn" role="status" data-testid="review-outdated">
+              {t('publish.review.outdated', { count: num(outdatedAssets.length) })}
+            </p>
           )}
+          {(!current || !['pending', 'approved'].includes(current.status) || approvalOutdated) &&
+            canEdit && (
+              <div className="adm-stack">
+                <label className="adm-field">
+                  <span>{t('publish.review.noteLabel')}</span>
+                  <textarea
+                    className="adm-input"
+                    rows={2}
+                    maxLength={1000}
+                    value={reviewNote}
+                    onChange={(e) => setReviewNote(e.target.value)}
+                    placeholder={t('publish.review.notePlaceholder')}
+                  />
+                </label>
+                <div className="adm-row">
+                  <button
+                    className="adm-btn adm-btn--primary"
+                    disabled={busy}
+                    onClick={() =>
+                      act(
+                        async () => {
+                          await apiFetch(`${base}/reviews`, {
+                            body: { revisionId: check.revision.id, note: reviewNote || undefined },
+                          });
+                          setReviewNote('');
+                          await loadReview();
+                        },
+                        t('publish.review.requestedNotice', { number: num(check.revision.number) }),
+                      )
+                    }
+                  >
+                    {t('publish.review.request')}
+                  </button>
+                </div>
+              </div>
+            )}
           {current?.status === 'pending' && canApprove && current.requestedBy !== meId && (
             <div className="adm-stack">
               <p className="adm-muted">{t('publish.review.diffHint')}</p>
@@ -758,7 +773,9 @@ export function PublishClient({
               <span className="adm-muted" data-testid="approval-required">
                 {current?.status === 'pending'
                   ? t('publish.run.awaitingApproval')
-                  : t('publish.run.needsApproval')}
+                  : approvalOutdated
+                    ? t('publish.run.approvalOutdated')
+                    : t('publish.run.needsApproval')}
               </span>
             )}
           </div>
