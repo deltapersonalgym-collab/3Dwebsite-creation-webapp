@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useFormat, useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 type VersionStatus = 'submitted' | 'approved' | 'rejected' | 'suspended';
@@ -40,28 +42,26 @@ interface Issue {
   message: string;
 }
 
-export const VERSION_STATUS: Record<VersionStatus, { label: string; cls: string }> = {
-  submitted: { label: '審査待ち', cls: 'adm-badge--warn' },
-  approved: { label: '承認済み', cls: 'adm-badge--ok' },
-  rejected: { label: '却下', cls: 'adm-badge--danger' },
-  suspended: { label: '停止中', cls: 'adm-badge--danger' },
+export const VERSION_STATUS: Record<VersionStatus, { label: MessageKey; cls: string }> = {
+  submitted: { label: 'extend.developer.versionStatus.submitted', cls: 'adm-badge--warn' },
+  approved: { label: 'extend.developer.versionStatus.approved', cls: 'adm-badge--ok' },
+  rejected: { label: 'extend.developer.versionStatus.rejected', cls: 'adm-badge--danger' },
+  suspended: { label: 'extend.developer.versionStatus.suspended', cls: 'adm-badge--danger' },
 };
 
-const fmt = (s: string) =>
-  new Date(s).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' });
-
-const SAMPLE = `{
+/** 入力欄の見本（名前と説明は表示言語で入れる） */
+const sampleManifest = (name: string, description: string) => `{
   "manifestVersion": 1,
   "id": "example.business-calendar",
-  "name": "営業カレンダー",
+  "name": ${JSON.stringify(name)},
   "version": "1.0.0",
-  "description": "営業日と休業日を表示します",
+  "description": ${JSON.stringify(description)},
   "publisher": { "name": "Example", "url": "https://example.com" },
   "engine": "^1.0.0",
   "permissions": ["site.read", "pages.embed"],
   "webhook": { "url": "https://example.com/hooks", "events": ["site.published"] },
   "blocks": [
-    { "id": "calendar", "name": "営業カレンダー", "url": "https://example.com/blocks/calendar" }
+    { "id": "calendar", "name": ${JSON.stringify(name)}, "url": "https://example.com/blocks/calendar" }
   ]
 }`;
 
@@ -73,12 +73,15 @@ function manifestIssues(e: unknown): Issue[] {
 }
 
 function IssueList({ issues }: { issues: Issue[] }) {
+  const t = useT();
   if (issues.length === 0) return null;
   return (
-    <ul className="ext-dev__issues" role="alert" aria-label="manifest の問題">
+    <ul className="ext-dev__issues" role="alert" aria-label={t('extend.developer.issues')}>
       {issues.map((i, n) => (
         <li key={n}>
-          <code>{i.path}</code>：{i.message}
+          <code>{i.path}</code>
+          {t('extend.developer.issueSeparator')}
+          {i.message}
         </li>
       ))}
     </ul>
@@ -96,18 +99,19 @@ function SecretNotice({
   apiBase: string;
   onClose: () => void;
 }) {
+  const t = useT();
   return (
     <div className="adm-alert adm-alert--warn" data-testid="extension-secret">
-      <strong>拡張の秘密鍵（この画面でだけ表示します）</strong>
+      <strong>{t('extend.developer.secret.title')}</strong>
       <p>
-        拡張のサーバーの秘密管理機能に保管してください。イベントの署名の検証と、API
-        のアクセスの鍵の発行（{apiBase}/token、Basic 認証のユーザー名は <code>{slug}</code>
-        ）に使います。なくした場合は作り直せます。
+        {t('extend.developer.secret.before', { apiBase })}
+        <code>{slug}</code>
+        {t('extend.developer.secret.after')}
       </p>
       <code className="ext-dev__secret">{secret}</code>
       <div>
         <button className="adm-btn adm-btn--small" onClick={onClose}>
-          保管したので閉じる
+          {t('extend.developer.secret.close')}
         </button>
       </div>
     </div>
@@ -129,13 +133,16 @@ function ExtensionCard({
   reload: () => Promise<void>;
   onSecret: (secret: string, slug: string) => void;
 }) {
+  const t = useT();
+  const format = useFormat();
+  const fmt = (s: string) => format.dateTime(s, { style: 'short' });
   const [manifest, setManifest] = useState('');
   const [issues, setIssues] = useState<Issue[]>([]);
   const [open, setOpen] = useState(false);
   return (
     <article
       className="adm-card adm-stack"
-      aria-label={`開発した拡張：${ext.name}`}
+      aria-label={t('extend.developer.card.region', { name: ext.name })}
       data-testid={`dev-${ext.slug}`}
     >
       <div className="adm-row" style={{ justifyContent: 'space-between' }}>
@@ -144,24 +151,31 @@ function ExtensionCard({
         </h2>
         <span>
           {ext.status === 'listed' ? (
-            <span className="adm-badge">カタログに掲載</span>
+            <span className="adm-badge">{t('extend.developer.card.listed')}</span>
           ) : (
-            <span className="adm-badge adm-badge--warn">カタログから外されています</span>
+            <span className="adm-badge adm-badge--warn">{t('extend.developer.card.delisted')}</span>
           )}{' '}
-          <span className="adm-muted">導入 {ext.installs} サイト</span>
+          <span className="adm-muted">
+            {t('extend.developer.card.installs', { count: ext.installs })}
+          </span>
         </span>
       </div>
       {ext.status === 'delisted' && ext.delistedReason && (
-        <p className="adm-muted">理由：{ext.delistedReason}</p>
+        <p className="adm-muted">
+          {t('extend.developer.card.reason', { reason: ext.delistedReason })}
+        </p>
       )}
-      <table className="adm-table ext-table" aria-label={`${ext.name}の版`}>
+      <table
+        className="adm-table ext-table"
+        aria-label={t('extend.developer.card.versions', { name: ext.name })}
+      >
         <thead>
           <tr>
-            <th>版</th>
-            <th>状態</th>
-            <th>提出</th>
-            <th>権限</th>
-            <th>運営者から</th>
+            <th>{t('extend.developer.card.colVersion')}</th>
+            <th>{t('extend.developer.card.colStatus')}</th>
+            <th>{t('extend.developer.card.colSubmitted')}</th>
+            <th>{t('extend.developer.card.colPermissions')}</th>
+            <th>{t('extend.developer.card.colOperator')}</th>
           </tr>
         </thead>
         <tbody>
@@ -169,23 +183,25 @@ function ExtensionCard({
             const s = VERSION_STATUS[v.status];
             return (
               <tr key={v.id} data-testid={`dev-version-${v.version}`}>
-                <td data-label="版">
+                <td data-label={t('extend.developer.card.colVersion')}>
                   {v.version}
                   {!v.compatible && (
                     <>
                       <br />
-                      <small className="adm-muted">非互換（engine {v.engine}）</small>
+                      <small className="adm-muted">
+                        {t('extend.developer.card.incompatible', { engine: v.engine })}
+                      </small>
                     </>
                   )}
                 </td>
-                <td data-label="状態">
-                  <span className={`adm-badge ${s.cls}`}>{s.label}</span>
+                <td data-label={t('extend.developer.card.colStatus')}>
+                  <span className={`adm-badge ${s.cls}`}>{t(s.label)}</span>
                 </td>
-                <td data-label="提出">{fmt(v.submittedAt)}</td>
-                <td data-label="権限">
-                  <small>{v.permissions.join(', ') || 'なし'}</small>
+                <td data-label={t('extend.developer.card.colSubmitted')}>{fmt(v.submittedAt)}</td>
+                <td data-label={t('extend.developer.card.colPermissions')}>
+                  <small>{v.permissions.join(', ') || t('common.none')}</small>
                 </td>
-                <td data-label="運営者から">
+                <td data-label={t('extend.developer.card.colOperator')}>
                   {v.suspendedReason || v.reviewNote ? (
                     <small>{v.suspendedReason ?? v.reviewNote}</small>
                   ) : null}
@@ -196,16 +212,29 @@ function ExtensionCard({
         </tbody>
       </table>
       <p className="adm-muted" style={{ margin: 0 }} data-testid="dev-deliveries">
-        直近7日のイベント配送：送信済み {ext.deliveries.sent}・失敗 {ext.deliveries.failed}
-        ・送信待ち {ext.deliveries.waiting}・送らず {ext.deliveries.skipped}
+        {t('extend.developer.card.deliveries', {
+          sent: ext.deliveries.sent,
+          failed: ext.deliveries.failed,
+          waiting: ext.deliveries.waiting,
+          skipped: ext.deliveries.skipped,
+        })}
       </p>
       {ext.deliveries.recentErrors.length > 0 && (
         <details>
-          <summary>直近の失敗（{ext.deliveries.recentErrors.length}）</summary>
+          <summary>
+            {t('extend.developer.card.recentErrors', {
+              count: ext.deliveries.recentErrors.length,
+            })}
+          </summary>
           <ul className="ext-dev__issues">
             {ext.deliveries.recentErrors.map((e, i) => (
               <li key={i}>
-                {fmt(e.at)} {e.eventType}：{e.message}（{e.code}）
+                {t('extend.developer.card.recentError', {
+                  at: fmt(e.at),
+                  event: e.eventType,
+                  message: e.message,
+                  code: e.code,
+                })}
               </li>
             ))}
           </ul>
@@ -213,34 +242,29 @@ function ExtensionCard({
       )}
       <div className="adm-row">
         <button className="adm-btn adm-btn--small" disabled={busy} onClick={() => setOpen(!open)}>
-          {open ? '新しい版の提出をやめる' : '新しい版を提出'}
+          {open ? t('extend.developer.card.cancelSubmit') : t('extend.developer.card.submitNew')}
         </button>
         <button
           className="adm-btn adm-btn--small"
           disabled={busy}
           onClick={() =>
             act(async () => {
-              if (
-                !confirm(
-                  '秘密鍵を作り直しますか？ 今の鍵はすぐに使えなくなるため、拡張のサーバーの設定も変える必要があります',
-                )
-              )
-                return null;
+              if (!confirm(t('extend.developer.card.regenerateConfirm'))) return null;
               const r = await apiFetch<{ secret: string }>(`${base}/${ext.id}/secret`, {
                 method: 'POST',
               });
               onSecret(r.secret, ext.slug);
-              return '秘密鍵を作り直しました';
+              return t('extend.developer.card.regenerated');
             })
           }
         >
-          秘密鍵を作り直す
+          {t('extend.developer.card.regenerate')}
         </button>
       </div>
       {open && (
         <form
           className="adm-stack"
-          aria-label={`${ext.name}の新しい版を提出`}
+          aria-label={t('extend.developer.card.submitForm', { name: ext.name })}
           onSubmit={(e) => {
             e.preventDefault();
             setIssues([]);
@@ -252,7 +276,7 @@ function ExtensionCard({
                 setManifest('');
                 setOpen(false);
                 await reload();
-                return `版 ${r.version.version} を審査に出しました`;
+                return t('extend.developer.card.submitted', { version: r.version.version });
               } catch (err) {
                 setIssues(manifestIssues(err));
                 throw err;
@@ -261,7 +285,7 @@ function ExtensionCard({
           }}
         >
           <label className="adm-field">
-            <span>manifest（JSON。id は {ext.slug}、version は今より新しい番号）</span>
+            <span>{t('extend.developer.card.manifestLabel', { slug: ext.slug })}</span>
             <textarea
               name="manifest"
               value={manifest}
@@ -272,7 +296,7 @@ function ExtensionCard({
           <IssueList issues={issues} />
           <div>
             <button className="adm-btn adm-btn--primary" type="submit" disabled={busy || !manifest}>
-              審査に出す
+              {t('extend.developer.card.submit')}
             </button>
           </div>
         </form>
@@ -282,6 +306,7 @@ function ExtensionCard({
 }
 
 export function DeveloperClient({ orgId, apiBase }: { orgId: string; apiBase: string }) {
+  const t = useT();
   const base = `/api/v1/orgs/${orgId}/extensions`;
   const [list, setList] = useState<DevExtension[] | null>(null);
   const [manifest, setManifest] = useState('');
@@ -296,24 +321,29 @@ export function DeveloperClient({ orgId, apiBase }: { orgId: string; apiBase: st
     setList(r.extensions);
   }, [base]);
   useEffect(() => {
-    load().catch((e) => setError(e instanceof ApiError ? e.message : '読み込めませんでした'));
-  }, [load]);
+    load().catch((e) =>
+      setError(e instanceof ApiError ? e.message : t('extend.shared.loadFailed')),
+    );
+  }, [load, t]);
 
-  const act = useCallback(async (fn: () => Promise<string | null>) => {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const msg = await fn();
-      if (msg) setNotice(msg);
-      return true;
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '失敗しました');
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const act = useCallback(
+    async (fn: () => Promise<string | null>) => {
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const msg = await fn();
+        if (msg) setNotice(msg);
+        return true;
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : t('extend.shared.failed'));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [t],
+  );
 
   return (
     <div className="adm-stack ext-dev">
@@ -336,17 +366,19 @@ export function DeveloperClient({ orgId, apiBase }: { orgId: string; apiBase: st
         />
       )}
 
-      <section className="adm-card adm-stack" aria-label="拡張の登録">
+      <section className="adm-card adm-stack" aria-label={t('extend.developer.register.region')}>
         <h2 className="adm-h2" style={{ margin: 0 }}>
-          拡張を登録して審査に出す
+          {t('extend.developer.register.heading')}
         </h2>
         <p className="adm-muted" style={{ margin: 0 }}>
-          manifest は SDK の <code>mirai-ext validate manifest.json</code>{' '}
-          で事前に確かめられます。拡張の API の受け口：<code>{apiBase}</code>
+          {t('extend.developer.register.validateBefore')}
+          <code>mirai-ext validate manifest.json</code>
+          {t('extend.developer.register.validateAfter')}
+          <code>{apiBase}</code>
         </p>
         <form
           className="adm-stack"
-          aria-label="拡張の登録"
+          aria-label={t('extend.developer.register.region')}
           onSubmit={(e) => {
             e.preventDefault();
             setIssues([]);
@@ -360,7 +392,10 @@ export function DeveloperClient({ orgId, apiBase }: { orgId: string; apiBase: st
                 setSecret({ secret: r.secret, slug: r.extension.slug });
                 setManifest('');
                 await load();
-                return `${r.extension.name}（版 ${r.version.version}）を登録し、審査に出しました`;
+                return t('extend.developer.register.registered', {
+                  name: r.extension.name,
+                  version: r.version.version,
+                });
               } catch (err) {
                 setIssues(manifestIssues(err));
                 throw err;
@@ -369,11 +404,14 @@ export function DeveloperClient({ orgId, apiBase }: { orgId: string; apiBase: st
           }}
         >
           <label className="adm-field">
-            <span>manifest（JSON）</span>
+            <span>{t('extend.developer.register.manifestLabel')}</span>
             <textarea
               name="manifest"
               value={manifest}
-              placeholder={SAMPLE}
+              placeholder={sampleManifest(
+                t('extend.developer.sampleName'),
+                t('extend.developer.sampleDescription'),
+              )}
               onChange={(e) => setManifest(e.target.value)}
               spellCheck={false}
             />
@@ -381,16 +419,16 @@ export function DeveloperClient({ orgId, apiBase }: { orgId: string; apiBase: st
           <IssueList issues={issues} />
           <div>
             <button className="adm-btn adm-btn--primary" type="submit" disabled={busy || !manifest}>
-              登録して審査に出す
+              {t('extend.developer.register.submit')}
             </button>
           </div>
         </form>
       </section>
 
       {list === null ? (
-        <p className="adm-muted">読み込み中…</p>
+        <p className="adm-muted">{t('common.loading')}</p>
       ) : list.length === 0 ? (
-        <p className="adm-muted">まだ登録した拡張はありません。</p>
+        <p className="adm-muted">{t('extend.developer.register.empty')}</p>
       ) : (
         list.map((ext) => (
           <ExtensionCard

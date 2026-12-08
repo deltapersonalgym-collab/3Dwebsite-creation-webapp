@@ -1,6 +1,9 @@
 'use client';
 
+import type { ExtensionPermission } from '@mirai/extension-sdk';
 import { useCallback, useEffect, useState } from 'react';
+import { useFormat, useT } from '@/i18n/client';
+import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import {
   ExtensionSettingsFields,
@@ -73,30 +76,67 @@ interface Installation {
   updatedAt: string;
 }
 
-const EVENT_LABEL: Record<string, string> = {
-  'site.published': '公開',
-  'form.submitted': 'フォームの受信',
-  'installation.created': '導入',
-  'installation.updated': '設定・版の変更',
-  'installation.enabled': '有効化',
-  'installation.disabled': '無効化',
-  'installation.deleted': '削除',
+const EVENT_LABEL: Record<string, MessageKey> = {
+  'site.published': 'extend.extensions.event.sitePublished',
+  'form.submitted': 'extend.extensions.event.formSubmitted',
+  'installation.created': 'extend.extensions.event.installationCreated',
+  'installation.updated': 'extend.extensions.event.installationUpdated',
+  'installation.enabled': 'extend.extensions.event.installationEnabled',
+  'installation.disabled': 'extend.extensions.event.installationDisabled',
+  'installation.deleted': 'extend.extensions.event.installationDeleted',
 };
-const DELIVERY_STATUS: Record<string, { label: string; cls: string }> = {
-  pending: { label: '送信待ち', cls: '' },
-  sent: { label: '送信済み', cls: 'adm-badge--ok' },
-  retrying: { label: '再試行待ち', cls: 'adm-badge--warn' },
-  failed: { label: '失敗', cls: 'adm-badge--danger' },
-  skipped: { label: '送らず', cls: '' },
+const DELIVERY_STATUS: Record<string, { label: MessageKey; cls: string }> = {
+  pending: { label: 'extend.extensions.deliveryStatus.pending', cls: '' },
+  sent: { label: 'extend.extensions.deliveryStatus.sent', cls: 'adm-badge--ok' },
+  retrying: { label: 'extend.extensions.deliveryStatus.retrying', cls: 'adm-badge--warn' },
+  failed: { label: 'extend.extensions.deliveryStatus.failed', cls: 'adm-badge--danger' },
+  skipped: { label: 'extend.extensions.deliveryStatus.skipped', cls: '' },
 };
-const EFFECTIVE: Record<Installation['effective'], { label: string; cls: string }> = {
-  active: { label: '有効', cls: 'adm-badge--ok' },
-  disabled: { label: '無効', cls: 'adm-badge--warn' },
-  suspended: { label: '運営者が停止', cls: 'adm-badge--danger' },
+const EFFECTIVE: Record<Installation['effective'], { label: MessageKey; cls: string }> = {
+  active: { label: 'extend.extensions.effective.active', cls: 'adm-badge--ok' },
+  disabled: { label: 'extend.extensions.effective.disabled', cls: 'adm-badge--warn' },
+  suspended: { label: 'extend.extensions.effective.suspended', cls: 'adm-badge--danger' },
 };
-
-const fmt = (s: string) =>
-  new Date(s).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' });
+/**
+ * 権限の名前と説明（導入する利用者が同意する内容）。SDK の権限が増えたら型の検査で気づけるよう、
+ * 全ての権限を並べる。知らない権限はサーバーの文言をそのまま出す。
+ */
+const PERMISSION: Record<ExtensionPermission, { label: MessageKey; description: MessageKey }> = {
+  'site.read': {
+    label: 'extend.extensions.permission.siteRead.label',
+    description: 'extend.extensions.permission.siteRead.description',
+  },
+  'facts.read': {
+    label: 'extend.extensions.permission.factsRead.label',
+    description: 'extend.extensions.permission.factsRead.description',
+  },
+  'facts.write': {
+    label: 'extend.extensions.permission.factsWrite.label',
+    description: 'extend.extensions.permission.factsWrite.description',
+  },
+  'forms.read': {
+    label: 'extend.extensions.permission.formsRead.label',
+    description: 'extend.extensions.permission.formsRead.description',
+  },
+  'analytics.read': {
+    label: 'extend.extensions.permission.analyticsRead.label',
+    description: 'extend.extensions.permission.analyticsRead.description',
+  },
+  'pages.embed': {
+    label: 'extend.extensions.permission.pagesEmbed.label',
+    description: 'extend.extensions.permission.pagesEmbed.description',
+  },
+  'pages.measure': {
+    label: 'extend.extensions.permission.pagesMeasure.label',
+    description: 'extend.extensions.permission.pagesMeasure.description',
+  },
+};
+const permissionText = (t: Translate, p: Permission) => {
+  const known = (PERMISSION as Record<string, (typeof PERMISSION)[ExtensionPermission]>)[p.key];
+  return known
+    ? { label: t(known.label), description: t(known.description) }
+    : { label: p.label, description: p.description };
+};
 
 function PermissionList({
   permissions,
@@ -105,17 +145,26 @@ function PermissionList({
   permissions: Permission[];
   added?: string[];
 }) {
-  if (permissions.length === 0) return <p className="adm-muted">求める権限はありません。</p>;
+  const t = useT();
+  if (permissions.length === 0)
+    return <p className="adm-muted">{t('extend.extensions.permissions.none')}</p>;
   return (
     <ul className="ext-admin__perms">
-      {permissions.map((p) => (
-        <li key={p.key}>
-          <strong>{p.label}</strong>
-          {added.includes(p.key) && <span className="adm-badge adm-badge--warn">新しく求める</span>}
-          <br />
-          <small className="adm-muted">{p.description}</small>
-        </li>
-      ))}
+      {permissions.map((p) => {
+        const text = permissionText(t, p);
+        return (
+          <li key={p.key}>
+            <strong>{text.label}</strong>
+            {added.includes(p.key) && (
+              <span className="adm-badge adm-badge--warn">
+                {t('extend.extensions.permissions.newlyRequested')}
+              </span>
+            )}
+            <br />
+            <small className="adm-muted">{text.description}</small>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -146,6 +195,7 @@ function ConsentPanel({
   onCancel: () => void;
   idPrefix: string;
 }) {
+  const t = useT();
   const [values, setValues] = useState(initial);
   const [agreed, setAgreed] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -166,13 +216,13 @@ function ConsentPanel({
       </h3>
       {note && <p className="adm-muted">{note}</p>}
       <div>
-        <p style={{ margin: '0 0 4px' }}>この拡張に次の権限を与えます：</p>
+        <p style={{ margin: '0 0 4px' }}>{t('extend.extensions.consent.grantIntro')}</p>
         <PermissionList permissions={permissions} added={added} />
       </div>
       {fields.length > 0 && (
         <fieldset className="adm-stack" style={{ border: 'none', padding: 0, margin: 0 }}>
           <legend className="adm-h2" style={{ fontSize: 15 }}>
-            設定
+            {t('extend.extensions.consent.settings')}
           </legend>
           <ExtensionSettingsFields
             fields={fields}
@@ -186,14 +236,14 @@ function ConsentPanel({
       )}
       <label className="adm-row">
         <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-        上の権限を確認し、この拡張に与えることに同意します
+        {t('extend.extensions.consent.agree')}
       </label>
       <div className="adm-row">
         <button className="adm-btn adm-btn--primary" type="submit" disabled={busy || !agreed}>
           {submitLabel}
         </button>
         <button className="adm-btn" type="button" onClick={onCancel} disabled={busy}>
-          やめる
+          {t('extend.extensions.consent.cancel')}
         </button>
       </div>
     </form>
@@ -215,6 +265,9 @@ function InstallationCard({
   base: string;
   reload: () => Promise<void>;
 }) {
+  const t = useT();
+  const format = useFormat();
+  const fmt = (s: string) => format.dateTime(s, { style: 'short' });
   const [values, setValues] = useState(() =>
     initialSettingValues(inst.settingFields, inst.settings),
   );
@@ -239,42 +292,52 @@ function InstallationCard({
   return (
     <article
       className="adm-card adm-stack ext-admin__inst"
-      aria-label={`導入済み：${inst.extension.name}`}
+      aria-label={t('extend.extensions.installation.region', { name: inst.extension.name })}
       data-testid={`installation-${inst.extension.slug}`}
     >
       <div className="adm-row" style={{ justifyContent: 'space-between' }}>
         <h3 className="adm-h2" style={{ margin: 0 }}>
-          {inst.extension.name} {inst.extension.official && <span className="adm-badge">公式</span>}{' '}
+          {inst.extension.name}{' '}
+          {inst.extension.official && (
+            <span className="adm-badge">{t('extend.extensions.installation.official')}</span>
+          )}{' '}
           <span className={`adm-badge ${status.cls}`} data-testid="installation-status">
-            {status.label}
+            {t(status.label)}
           </span>
         </h3>
         <span className="adm-muted">
-          版 <span data-testid="installation-version">{inst.version.version}</span>・提供：
+          {t('extend.extensions.installation.versionPrefix')}
+          <span data-testid="installation-version">{inst.version.version}</span>
+          {t('extend.extensions.installation.providedBy')}
           {inst.extension.publisher.name}
         </span>
       </div>
       {inst.effective === 'suspended' && (
         <div role="alert" className="adm-alert adm-alert--error">
-          この版は運営者により停止されています
-          {inst.version.suspendedReason ? `（理由：${inst.version.suspendedReason}）` : ''}
-          。公開ページのブロックは代わりの表示になり、イベント・API は止まっています。
-          {older.length > 0 || inst.update ? '動作する版に切り替えてください。' : ''}
+          {inst.version.suspendedReason
+            ? t('extend.extensions.installation.suspendedWithReason', {
+                reason: inst.version.suspendedReason,
+              })
+            : t('extend.extensions.installation.suspended')}
+          {older.length > 0 || inst.update
+            ? t('extend.extensions.installation.switchToWorking')
+            : ''}
         </div>
       )}
       {inst.extension.delisted && (
-        <p className="adm-muted">
-          この拡張はカタログから外されています。導入済みのサイトでは引き続き使えます。
-        </p>
+        <p className="adm-muted">{t('extend.extensions.installation.delisted')}</p>
       )}
       {inst.version.blocks.length > 0 && (
         <p className="adm-muted" style={{ margin: 0 }}>
-          ブロック：{inst.version.blocks.map((b) => b.name).join('・')}
-          （制作スタジオの「拡張のブロックを追加」からページに置けます）
+          {t('extend.extensions.installation.blocks', {
+            names: inst.version.blocks.map((b) => b.name).join(t('extend.shared.nameSeparator')),
+          })}
         </p>
       )}
       <details>
-        <summary>与えている権限（{inst.permissions.length}）</summary>
+        <summary>
+          {t('extend.extensions.installation.granted', { count: inst.permissions.length })}
+        </summary>
         <PermissionList permissions={inst.permissions} />
       </details>
 
@@ -284,28 +347,36 @@ function InstallationCard({
           style={{ justifyContent: 'space-between' }}
         >
           <span>
-            新しい版 {inst.update.version} があります
-            {inst.update.added.length > 0 && '（新しい権限を求めます）'}
+            {t('extend.extensions.installation.updateAvailable', {
+              version: inst.update.version,
+            })}
+            {inst.update.added.length > 0 &&
+              t('extend.extensions.installation.updateNeedsPermissions')}
           </span>
           <button
             className="adm-btn adm-btn--small"
             disabled={busy}
             onClick={() => setChanging(inst.update!.versionId)}
           >
-            版 {inst.update.version} を確認して更新
+            {t('extend.extensions.installation.reviewUpdate', { version: inst.update.version })}
           </button>
         </div>
       )}
 
       {target && (
         <ConsentPanel
-          title={`版 ${target.version} に切り替える`}
+          title={t('extend.extensions.installation.switchTitle', { version: target.version })}
           permissions={targetPermissions(target.permissions)}
           added={target.permissions.filter((p) => !inst.permissions.some((x) => x.key === p))}
-          note={`今の版 ${inst.version.version} から ${target.version} に切り替えます。設定は引き継ぎます。`}
+          note={t('extend.extensions.installation.switchNote', {
+            from: inst.version.version,
+            to: target.version,
+          })}
           fields={[]}
           initial={{}}
-          submitLabel={`版 ${target.version} に切り替える`}
+          submitLabel={t('extend.extensions.installation.switchTitle', {
+            version: target.version,
+          })}
           busy={busy}
           idPrefix={`ver-${inst.id}`}
           onCancel={() => setChanging(null)}
@@ -321,8 +392,12 @@ function InstallationCard({
               setPick('');
               await reload();
               return r.installation.direction === 'update'
-                ? `版 ${r.installation.version} に更新しました`
-                : `版 ${r.installation.version} に戻しました`;
+                ? t('extend.extensions.installation.updated', {
+                    version: r.installation.version,
+                  })
+                : t('extend.extensions.installation.rolledBack', {
+                    version: r.installation.version,
+                  });
             });
             return null;
           }}
@@ -332,7 +407,9 @@ function InstallationCard({
       {inst.settingFields.length > 0 && (
         <form
           className="adm-stack"
-          aria-label={`${inst.extension.name}の設定`}
+          aria-label={t('extend.extensions.installation.settingsForm', {
+            name: inst.extension.name,
+          })}
           onSubmit={(e) => {
             e.preventDefault();
             void act(async () => {
@@ -348,12 +425,14 @@ function InstallationCard({
               }
               setErrors({});
               await reload();
-              return `${inst.extension.name}の設定を保存しました`;
+              return t('extend.extensions.installation.settingsSaved', {
+                name: inst.extension.name,
+              });
             });
           }}
         >
           <h4 className="adm-h2" style={{ fontSize: 15, margin: 0 }}>
-            設定
+            {t('extend.extensions.installation.settingsHeading')}
           </h4>
           <ExtensionSettingsFields
             fields={inst.settingFields}
@@ -366,7 +445,7 @@ function InstallationCard({
           {canManage && (
             <div>
               <button className="adm-btn adm-btn--primary" type="submit" disabled={busy}>
-                設定を保存
+                {t('extend.extensions.installation.saveSettings')}
               </button>
             </div>
           )}
@@ -383,11 +462,13 @@ function InstallationCard({
                 act(async () => {
                   await apiFetch(`${url}/status`, { method: 'PUT', body: { status: 'disabled' } });
                   await reload();
-                  return `${inst.extension.name}を無効にしました。公開ページのブロックは代わりの表示になります`;
+                  return t('extend.extensions.installation.disabled', {
+                    name: inst.extension.name,
+                  });
                 })
               }
             >
-              無効にする
+              {t('extend.extensions.installation.disable')}
             </button>
           ) : (
             <button
@@ -397,29 +478,37 @@ function InstallationCard({
                 act(async () => {
                   await apiFetch(`${url}/status`, { method: 'PUT', body: { status: 'active' } });
                   await reload();
-                  return `${inst.extension.name}を有効にしました`;
+                  return t('extend.extensions.installation.enabled', {
+                    name: inst.extension.name,
+                  });
                 })
               }
             >
-              有効にする
+              {t('extend.extensions.installation.enable')}
             </button>
           )}
           {older.length > 0 && !changing && (
             <>
               <label className="adm-row" style={{ gap: 4 }}>
-                <span className="adm-muted">別の版</span>
+                <span className="adm-muted">
+                  {t('extend.extensions.installation.otherVersion')}
+                </span>
                 <select
                   className="adm-input"
                   style={{ width: 'auto', minHeight: 32 }}
                   value={pick}
-                  aria-label={`${inst.extension.name}の切り替え先の版`}
+                  aria-label={t('extend.extensions.installation.switchTarget', {
+                    name: inst.extension.name,
+                  })}
                   onChange={(e) => setPick(e.target.value)}
                 >
-                  <option value="">選択してください</option>
+                  <option value="">{t('extend.extensions.installation.choose')}</option>
                   {older.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.version}
-                      {v.id === inst.previousVersionId ? '（前に使っていた版）' : ''}
+                      {v.id === inst.previousVersionId
+                        ? t('extend.extensions.installation.previousVersion')
+                        : ''}
                     </option>
                   ))}
                 </select>
@@ -429,7 +518,7 @@ function InstallationCard({
                 disabled={busy || !pick}
                 onClick={() => setChanging(pick)}
               >
-                この版に戻す
+                {t('extend.extensions.installation.rollback')}
               </button>
             </>
           )}
@@ -440,49 +529,60 @@ function InstallationCard({
               act(async () => {
                 if (
                   !confirm(
-                    `${inst.extension.name}を削除しますか？ 設定と保存した秘密の値を消し、拡張のアクセスを止めます。ページに置いたブロックは代わりの表示になります`,
+                    t('extend.extensions.installation.deleteConfirm', {
+                      name: inst.extension.name,
+                    }),
                   )
                 )
                   return null;
                 await apiFetch(url, { method: 'DELETE' });
                 await reload();
-                return `${inst.extension.name}を削除しました`;
+                return t('extend.extensions.installation.deleted', { name: inst.extension.name });
               })
             }
           >
-            削除
+            {t('common.delete')}
           </button>
         </div>
       )}
 
       <details open={inst.deliveries.some((d) => d.status === 'failed')}>
-        <summary>イベントの配送（直近10件）</summary>
+        <summary>{t('extend.extensions.deliveries.summary')}</summary>
         {inst.deliveries.length === 0 ? (
-          <p className="adm-muted">まだ配送はありません。</p>
+          <p className="adm-muted">{t('extend.extensions.deliveries.empty')}</p>
         ) : (
-          <table className="adm-table ext-table" aria-label={`${inst.extension.name}への配送`}>
+          <table
+            className="adm-table ext-table"
+            aria-label={t('extend.extensions.deliveries.table', { name: inst.extension.name })}
+          >
             <thead>
               <tr>
-                <th>日時</th>
-                <th>イベント</th>
-                <th>状態</th>
-                <th>回数</th>
-                <th>内容</th>
+                <th>{t('extend.extensions.deliveries.colDate')}</th>
+                <th>{t('extend.extensions.deliveries.colEvent')}</th>
+                <th>{t('extend.extensions.deliveries.colStatus')}</th>
+                <th>{t('extend.extensions.deliveries.colAttempts')}</th>
+                <th>{t('extend.extensions.deliveries.colDetails')}</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {inst.deliveries.map((d) => {
-                const s = DELIVERY_STATUS[d.status] ?? { label: d.status, cls: '' };
+                const st = DELIVERY_STATUS[d.status];
+                const s = st ? { label: t(st.label), cls: st.cls } : { label: d.status, cls: '' };
+                const ev = EVENT_LABEL[d.eventType];
                 return (
                   <tr key={d.id}>
-                    <td data-label="日時">{fmt(d.createdAt)}</td>
-                    <td data-label="イベント">{EVENT_LABEL[d.eventType] ?? d.eventType}</td>
-                    <td data-label="状態">
+                    <td data-label={t('extend.extensions.deliveries.colDate')}>
+                      {fmt(d.createdAt)}
+                    </td>
+                    <td data-label={t('extend.extensions.deliveries.colEvent')}>
+                      {ev ? t(ev) : d.eventType}
+                    </td>
+                    <td data-label={t('extend.extensions.deliveries.colStatus')}>
                       <span className={`adm-badge ${s.cls}`}>{s.label}</span>
                     </td>
-                    <td data-label="回数">{d.attempts}</td>
-                    <td data-label="内容">
+                    <td data-label={t('extend.extensions.deliveries.colAttempts')}>{d.attempts}</td>
+                    <td data-label={t('extend.extensions.deliveries.colDetails')}>
                       {d.lastError?.message ? <small>{d.lastError.message}</small> : null}
                     </td>
                     <td>
@@ -496,11 +596,11 @@ function InstallationCard({
                                 method: 'POST',
                               });
                               await reload();
-                              return 'イベントを送り直します';
+                              return t('extend.extensions.deliveries.retrying');
                             })
                           }
                         >
-                          送り直す
+                          {t('extend.extensions.deliveries.retry')}
                         </button>
                       )}
                     </td>
@@ -524,6 +624,7 @@ export function ExtensionsClient({
   siteId: string;
   canManage: boolean;
 }) {
+  const t = useT();
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
   const [installations, setInstallations] = useState<Installation[] | null>(null);
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
@@ -541,24 +642,29 @@ export function ExtensionsClient({
     setCatalog(c.extensions);
   }, [base]);
   useEffect(() => {
-    load().catch((e) => setError(e instanceof ApiError ? e.message : '読み込めませんでした'));
-  }, [load]);
+    load().catch((e) =>
+      setError(e instanceof ApiError ? e.message : t('extend.shared.loadFailed')),
+    );
+  }, [load, t]);
 
-  const act = useCallback(async (fn: () => Promise<string | null>) => {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const msg = await fn();
-      if (msg) setNotice(msg);
-      return true;
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '失敗しました');
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const act = useCallback(
+    async (fn: () => Promise<string | null>) => {
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const msg = await fn();
+        if (msg) setNotice(msg);
+        return true;
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : t('extend.shared.failed'));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [t],
+  );
 
   const available = (catalog ?? []).filter((c) => !c.installationId);
   const entry = available.find((c) => c.extensionId === installing);
@@ -576,15 +682,15 @@ export function ExtensionsClient({
         </div>
       )}
 
-      <section className="adm-stack" aria-label="導入済みの拡張">
+      <section className="adm-stack" aria-label={t('extend.extensions.installed.region')}>
         <h2 className="adm-h2" style={{ margin: 0 }}>
-          導入済み
+          {t('extend.extensions.installed.heading')}
         </h2>
         {installations === null ? (
-          <p className="adm-muted">読み込み中…</p>
+          <p className="adm-muted">{t('common.loading')}</p>
         ) : installations.length === 0 ? (
           <p className="adm-muted" data-testid="installations-empty">
-            まだ拡張は導入されていません。下のカタログから選べます。
+            {t('extend.extensions.installed.empty')}
           </p>
         ) : (
           installations.map((inst) => (
@@ -601,17 +707,17 @@ export function ExtensionsClient({
         )}
       </section>
 
-      <section className="adm-stack" aria-label="拡張のカタログ">
+      <section className="adm-stack" aria-label={t('extend.extensions.catalog.region')}>
         <h2 className="adm-h2" style={{ margin: 0 }}>
-          カタログ
+          {t('extend.extensions.catalog.heading')}
         </h2>
         <p className="adm-muted" style={{ margin: 0 }}>
-          運営者の審査で承認された拡張です。導入するときに、拡張に与える権限を確認して同意します。
+          {t('extend.extensions.catalog.lead')}
         </p>
         {catalog === null ? (
-          <p className="adm-muted">読み込み中…</p>
+          <p className="adm-muted">{t('common.loading')}</p>
         ) : available.length === 0 ? (
-          <p className="adm-muted">導入できる拡張はほかにありません。</p>
+          <p className="adm-muted">{t('extend.extensions.catalog.empty')}</p>
         ) : (
           <ul className="ext-admin__catalog">
             {available.map((c) => (
@@ -622,10 +728,17 @@ export function ExtensionsClient({
               >
                 <div className="adm-row" style={{ justifyContent: 'space-between' }}>
                   <strong>
-                    {c.name} {c.official && <span className="adm-badge">公式</span>}
+                    {c.name}{' '}
+                    {c.official && (
+                      <span className="adm-badge">
+                        {t('extend.extensions.installation.official')}
+                      </span>
+                    )}
                   </strong>
                   <span className="adm-muted">
-                    版 {c.latest.version}・提供：
+                    {t('extend.extensions.installation.versionPrefix')}
+                    {c.latest.version}
+                    {t('extend.extensions.installation.providedBy')}
                     {c.publisher.url ? (
                       <a href={c.publisher.url} target="_blank" rel="noopener noreferrer">
                         {c.publisher.name}
@@ -637,20 +750,25 @@ export function ExtensionsClient({
                 </div>
                 <p style={{ margin: 0 }}>{c.description}</p>
                 <small className="adm-muted">
-                  権限：{c.permissions.map((p) => p.label).join('・') || 'なし'}
+                  {t('extend.extensions.permissions.summary', {
+                    list:
+                      c.permissions
+                        .map((p) => permissionText(t, p).label)
+                        .join(t('extend.shared.nameSeparator')) || t('common.none'),
+                  })}
                   {c.privacyPolicyUrl && (
                     <>
-                      ・
+                      {t('extend.shared.dotSeparator')}
                       <a href={c.privacyPolicyUrl} target="_blank" rel="noopener noreferrer">
-                        プライバシーポリシー
+                        {t('extend.extensions.catalog.privacyPolicy')}
                       </a>
                     </>
                   )}
                   {c.supportUrl && (
                     <>
-                      ・
+                      {t('extend.shared.dotSeparator')}
                       <a href={c.supportUrl} target="_blank" rel="noopener noreferrer">
-                        サポート
+                        {t('extend.extensions.catalog.support')}
                       </a>
                     </>
                   )}
@@ -662,17 +780,17 @@ export function ExtensionsClient({
                       disabled={busy}
                       onClick={() => setInstalling(c.extensionId)}
                     >
-                      {c.name}を導入
+                      {t('extend.extensions.catalog.install', { name: c.name })}
                     </button>
                   </div>
                 )}
                 {entry && entry.extensionId === c.extensionId && (
                   <ConsentPanel
-                    title={`${c.name}を導入する`}
+                    title={t('extend.extensions.catalog.installTitle', { name: c.name })}
                     permissions={c.permissions}
                     fields={c.settings}
                     initial={initialSettingValues(c.settings)}
-                    submitLabel="同意して導入"
+                    submitLabel={t('extend.extensions.catalog.agreeAndInstall')}
                     busy={busy}
                     idPrefix={`install-${c.slug}`}
                     onCancel={() => setInstalling(null)}
@@ -693,7 +811,10 @@ export function ExtensionsClient({
                           );
                           setInstalling(null);
                           await load();
-                          return `${c.name}（版 ${r.installation.version}）を導入しました`;
+                          return t('extend.extensions.catalog.installed', {
+                            name: c.name,
+                            version: r.installation.version,
+                          });
                         } catch (err) {
                           if (err instanceof ApiError && err.code === 'settings_invalid')
                             fieldErrors =

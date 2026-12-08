@@ -1,5 +1,7 @@
 'use client';
 
+import { useT } from '@/i18n/client';
+
 /**
  * 拡張の設定の入力欄（manifest の settings の項目から作る）。
  * secret の項目は値を表示せず、保存済みなら「変えるときだけ入力」とする。
@@ -55,7 +57,8 @@ export function ExtensionSettingsFields({
   disabled?: boolean;
   idPrefix: string;
 }) {
-  if (fields.length === 0) return <p className="adm-muted">設定する項目はありません。</p>;
+  const t = useT();
+  if (fields.length === 0) return <p className="adm-muted">{t('extend.settingsFields.empty')}</p>;
   const set = (key: string, v: ExtensionSettingValue) => onChange({ ...values, [key]: v });
   return (
     <div className="adm-stack">
@@ -99,7 +102,7 @@ export function ExtensionSettingsFields({
         const label = (
           <label htmlFor={id}>
             {f.label}
-            {f.required ? '（必須）' : ''}
+            {f.required ? t('extend.settingsFields.required') : ''}
           </label>
         );
         if (f.type === 'select')
@@ -114,7 +117,7 @@ export function ExtensionSettingsFields({
                 aria-describedby={describedBy || undefined}
                 onChange={(e) => set(f.key, e.target.value)}
               >
-                <option value="">選択してください</option>
+                <option value="">{t('extend.settingsFields.choose')}</option>
                 {f.options?.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -157,7 +160,9 @@ export function ExtensionSettingsFields({
               }
               autoComplete={f.type === 'secret' ? 'off' : undefined}
               placeholder={
-                f.type === 'secret' && f.configured ? '保存済み（変えるときだけ入力）' : undefined
+                f.type === 'secret' && f.configured
+                  ? t('extend.settingsFields.secretSaved')
+                  : undefined
               }
               value={v === null || v === undefined ? '' : String(v)}
               maxLength={f.maxLength}
