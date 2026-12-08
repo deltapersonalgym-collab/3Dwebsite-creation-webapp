@@ -57,6 +57,7 @@ export const PATH_LABELS: Record<string, string> = {
   'props.note': '注記',
   'props.primaryCta': '主ボタン',
   'props.secondaryCta': '副ボタン',
+  'props.overlays': '重ね要素',
   'props.primary': '主ボタン',
   'props.secondary': '副ボタン',
   'props.submitLabel': '送信ボタンの文言',

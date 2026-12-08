@@ -102,6 +102,7 @@ export const studio = defineMessages({
       submitLabel: '送信ボタン',
       question: '質問',
       answer: '回答',
+      overlay: '重ね要素',
     },
     scene: {
       label: '3D演出',
@@ -141,6 +142,8 @@ export const studio = defineMessages({
       up: '上へ移動',
       down: '下へ移動',
       remove: 'このセクションを削除',
+      overlayMove: '重ね要素を動かす（ドラッグ。矢印キーで1%、Shift＋矢印で5%、Alt＋左右で幅）',
+      overlayResize: '重ね要素の幅を変える',
     },
     drag: {
       here: 'ここに移動（PC・スマホ）',
@@ -153,6 +156,8 @@ export const studio = defineMessages({
       text: '{section}の{field}を変更',
       move: 'セクションを並べ替え',
       moveMobile: 'スマホでの並びを変更',
+      overlayMove: '重ね要素の位置を変更',
+      overlayMoveMobile: 'スマホでの重ね要素の位置を変更',
       swapCta: 'ボタンの順序を入れ替え',
       mobileTop: 'スマホのみ先頭へ移動',
       mobileTopUndo: 'スマホでの並びを元に戻す',
@@ -417,6 +422,7 @@ export const studio = defineMessages({
       submitLabel: 'Submit button',
       question: 'Question',
       answer: 'Answer',
+      overlay: 'Overlay',
     },
     scene: {
       label: '3D scene',
@@ -456,6 +462,9 @@ export const studio = defineMessages({
       up: 'Move up',
       down: 'Move down',
       remove: 'Delete this section',
+      overlayMove:
+        'Move the overlay (drag; arrow keys move 1%, Shift+arrow 5%, Alt+left/right change the width)',
+      overlayResize: 'Change the overlay width',
     },
     drag: {
       here: 'Move here (desktop and mobile)',
@@ -468,6 +477,8 @@ export const studio = defineMessages({
       text: 'Changed {field} in {section}',
       move: 'Reordered sections',
       moveMobile: 'Changed the mobile order',
+      overlayMove: 'Moved an overlay',
+      overlayMoveMobile: 'Moved an overlay on mobile',
       swapCta: 'Swapped the button order',
       mobileTop: 'Moved to top on mobile only',
       mobileTopUndo: 'Reset the mobile order',
@@ -736,6 +747,7 @@ export const studio = defineMessages({
       submitLabel: '전송 버튼',
       question: '질문',
       answer: '답변',
+      overlay: '겹침 요소',
     },
     scene: {
       label: '3D 연출',
@@ -775,6 +787,8 @@ export const studio = defineMessages({
       up: '위로 이동',
       down: '아래로 이동',
       remove: '이 섹션 삭제',
+      overlayMove: '겹침 요소 이동(드래그. 화살표 키 1%, Shift+화살표 5%, Alt+좌우로 너비)',
+      overlayResize: '겹침 요소 너비 변경',
     },
     drag: {
       here: '여기로 이동(PC·모바일)',
@@ -787,6 +801,8 @@ export const studio = defineMessages({
       text: '{section}의 {field} 변경',
       move: '섹션 순서 변경',
       moveMobile: '모바일 순서 변경',
+      overlayMove: '겹침 요소 위치 변경',
+      overlayMoveMobile: '모바일 겹침 요소 위치 변경',
       swapCta: '버튼 순서 바꾸기',
       mobileTop: '모바일에서만 맨 앞으로 이동',
       mobileTopUndo: '모바일 순서 되돌리기',

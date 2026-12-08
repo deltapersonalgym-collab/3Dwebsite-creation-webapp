@@ -48,6 +48,65 @@ describe('applyOps', () => {
     );
   });
 
+  it('重ね要素の位置：PC とスマホを別々に動かし、取り消しで戻る。文字は変えない', () => {
+    const OV = 'itm_overlay001';
+    const withOverlay = (ops: EditOp[]) => [
+      {
+        op: 'update_section' as const,
+        pageId: HOME,
+        sectionId: 'sec_hero000001',
+        changes: {
+          props: {
+            overlays: [{ id: OV, text: '新製品', tone: 'badge', box: { x: 4, y: 6, w: 30 } }],
+          },
+        },
+      },
+      ...ops,
+    ];
+    const r = roundTrip(
+      withOverlay([
+        {
+          op: 'set_overlay_box',
+          pageId: HOME,
+          sectionId: 'sec_hero000001',
+          overlayId: OV,
+          device: 'desktop',
+          box: { x: 60, y: 10, w: 30 },
+        },
+        {
+          op: 'set_overlay_box',
+          pageId: HOME,
+          sectionId: 'sec_hero000001',
+          overlayId: OV,
+          device: 'mobile',
+          box: { x: 5, y: 80, w: 50 },
+        },
+      ]),
+    );
+    const hero = r.document.pages[0]!.sections[0]!;
+    if (hero.type !== 'hero') throw new Error('hero');
+    expect(hero.props.overlays![0]).toEqual({
+      id: OV,
+      text: '新製品',
+      tone: 'badge',
+      box: { x: 60, y: 10, w: 30 },
+      mobileBox: { x: 5, y: 80, w: 50 },
+    });
+    // 領域の外へはみ出す位置は断る
+    expect(() =>
+      applyOps(r.document, [
+        {
+          op: 'set_overlay_box',
+          pageId: HOME,
+          sectionId: 'sec_hero000001',
+          overlayId: OV,
+          device: 'desktop',
+          box: { x: 80, y: 10, w: 30 },
+        },
+      ]),
+    ).toThrow(EditError);
+  });
+
   it('事例ページを追加し、ナビゲーションに載せる', () => {
     const page = {
       id: 'pg_case000001',

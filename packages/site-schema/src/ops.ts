@@ -3,6 +3,7 @@ import {
   ElementId,
   GlossaryTerm,
   NavItem,
+  OverlayBox,
   Page,
   Scene,
   Section,
@@ -61,6 +62,16 @@ export const EditOp = z.discriminatedUnion('op', [
     pageId: ElementId,
     sectionId: ElementId,
     toIndex: z.number().int().min(0),
+  }),
+  z.object({
+    /** メインビジュアルの重ね要素の位置と幅（文字は変えない。翻訳版から動かしても原文の文字は変わらない） */
+    op: z.literal('set_overlay_box'),
+    pageId: ElementId,
+    sectionId: ElementId,
+    overlayId: ElementId,
+    device: z.enum(['desktop', 'mobile']),
+    /** null はスマホの位置を PC と同じに戻す（device が mobile のときだけ） */
+    box: OverlayBox.nullable(),
   }),
   z.object({
     op: z.literal('set_section_layout'),
@@ -243,6 +254,26 @@ function applyOne(doc: SiteDocumentT, op: EditOp): ApplyOneResult {
           { op: 'move_section', pageId: op.pageId, sectionId: op.sectionId, toIndex: index },
         ],
         targets: [`page:${op.pageId}#sections`],
+      };
+    }
+    case 'set_overlay_box': {
+      const { section } = findSection(doc, op.pageId, op.sectionId);
+      if (section.type !== 'hero')
+        throw new EditError('重ね要素はメインビジュアルにだけ置けます', 'invalid');
+      const o = section.props.overlays?.find((x) => x.id === op.overlayId);
+      if (!o) throw new EditError(`重ね要素が見つかりません: ${op.overlayId}`, 'not_found');
+      if (op.box && op.box.x + op.box.w > 100.0001)
+        throw new EditError('重ね要素がメインビジュアルの外にはみ出します', 'invalid');
+      const before =
+        op.device === 'mobile' ? (o.mobileBox ? clone(o.mobileBox) : null) : clone(o.box);
+      if (op.device === 'desktop') {
+        if (!op.box) throw new EditError('PC の位置は省略できません', 'invalid');
+        o.box = clone(op.box);
+      } else if (op.box) o.mobileBox = clone(op.box);
+      else delete o.mobileBox;
+      return {
+        inverse: [{ ...op, box: before }],
+        targets: [`section:${op.sectionId}#props.overlays`],
       };
     }
     case 'set_section_layout': {

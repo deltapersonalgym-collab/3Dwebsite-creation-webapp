@@ -52,6 +52,7 @@ export function textFieldsOf(section: Section): TextField[] {
         ...(section.props.secondaryCta
           ? [F('props.secondaryCta.label', 'studio.field.secondaryCta', false, true)]
           : []),
+        ...list('overlays', [['text', 'studio.field.overlay', false, true]]),
       ];
     case 'text':
       return [

@@ -483,6 +483,41 @@
 .vx-tool--danger:hover {
   background: var(--vx-danger);
 }
+/* 公開サイトでは重ね要素はクリックを通すが、キャンバスでは選べるようにする */
+.vx-canvas .site-overlay[data-vx-overlay] {
+  pointer-events: auto;
+  cursor: pointer;
+}
+/* 重ね要素の移動・幅のつまみ・そろえの線 */
+.vx-ovmove {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+  border-radius: 2px;
+  touch-action: none;
+}
+.vx-ovmove:focus-visible {
+  outline: 2px dashed var(--vx-accent);
+  outline-offset: 4px;
+}
+.vx-ovresize {
+  position: absolute;
+  right: -7px;
+  top: 50%;
+  width: 10px;
+  height: 20px;
+  transform: translateY(-50%);
+  background: #fff;
+  border: 2px solid var(--vx-accent);
+  border-radius: 3px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.vx-guide {
+  position: absolute;
+  background: #e5337a;
+  pointer-events: none;
+}
 .vx-insert {
   position: absolute;
   background: var(--vx-accent);

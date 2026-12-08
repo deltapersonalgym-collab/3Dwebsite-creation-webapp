@@ -116,6 +116,11 @@ export function Studio(props: {
 
   const page = doc.pages.find((p) => p.id === pageId) ?? doc.pages[0]!;
 
+  // 部品を選んだら右の欄は「設定」（選んだ部品の編集）に切り替える
+  useEffect(() => {
+    if (selection) setRightTab('settings');
+  }, [selection]);
+
   // 狭い画面（スマホで管理画面を開いた場合）：スマホのプレビューから始め、左右の欄は必要なときだけ開く
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 900px)');
@@ -361,6 +366,8 @@ export function Studio(props: {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el.closest('input, textarea, select, [contenteditable]')) return;
+      // 重ね要素のつまみ：矢印キーは重ね要素の移動・幅に使う
+      if (el.closest('.vx-ovmove') && e.key.startsWith('Arrow')) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -929,7 +936,7 @@ export function Studio(props: {
               )}
               {readOnly ? (
                 <p className="adm-muted">{t('studio.readOnly')}</p>
-              ) : selection?.kind === 'scene' || (!selection && !page.scene) ? (
+              ) : selection?.kind === 'scene' ? (
                 <>
                   {translating && page.scene && (
                     <fieldset className="vx-scope" data-testid="scene-scope">
@@ -987,7 +994,7 @@ export function Studio(props: {
                     disabled={false}
                     commit={commit}
                   />
-                  {page.scene && (
+                  {page.scene ? (
                     <button
                       type="button"
                       className="adm-btn"
@@ -996,6 +1003,17 @@ export function Studio(props: {
                       <Icon name="cube" size={16} />
                       {t('studio.inspector.openScene')}
                     </button>
+                  ) : (
+                    // 3D演出のないページ：ページ設定の下に 3D演出の追加を出す
+                    <SceneEditor
+                      key={`scene:${page.id}:${ed.version}:none`}
+                      orgId={props.orgId}
+                      orgSlug={props.orgSlug}
+                      page={page}
+                      pages={doc.pages}
+                      commit={commit}
+                      disabled={false}
+                    />
                   )}
                 </>
               )}
@@ -1108,7 +1126,7 @@ export function Studio(props: {
                   {n.changes
                     .slice(0, 3)
                     .map((c) => labels.change(c))
-                    .join('、')}
+                    .join(uiLocale === 'ja' ? '、' : ', ')}
                 </span>
               )}
             </div>

@@ -1,6 +1,13 @@
 'use client';
 
-import type { EditOp, Page, Section, SiteDocument } from '@mirai/site-schema';
+import type {
+  EditOp,
+  HeroOverlay,
+  OverlayBox,
+  Page,
+  Section,
+  SiteDocument,
+} from '@mirai/site-schema';
 import {
   forwardRef,
   useCallback,
@@ -76,7 +83,30 @@ type Drag =
       /** 入れ替える相手のボタン（null は動かさない） */
       swapWith: string | null;
       line: Box | null;
+    }
+  | {
+      kind: 'overlay';
+      sectionId: string;
+      overlayId: string;
+      mode: 'move' | 'resize';
+      pointerId: number;
+      startX: number;
+      startY: number;
+      start: OverlayBox;
+      box: OverlayBox;
+      active: boolean;
+      /** そろえの線（領域の端・中央・ほかの重ね要素の端） */
+      guides: Box[];
+      /** 動かしている重ね要素の今の枠（縮小しない座標） */
+      rect: Box | null;
+      line: null;
     };
+
+/** 重ね要素の文字のパス（props.overlays[<id>].text） */
+const OVERLAY_PATH = /^props\.overlays\[([^\]]+)\]\.text$/;
+/** そろえに吸い付く距離（領域に対する%） */
+const SNAP = 1.5;
+const round1 = (n: number) => Math.round(n * 10) / 10;
 
 const COPY_STYLES = [
   'font-family',
@@ -422,6 +452,229 @@ export const Canvas = forwardRef<
     });
   };
 
+  // ------------------------------------------------------------------
+  // メインビジュアルの重ね要素：領域の中で動かす・幅を変える（PC とスマホは別の位置）
+  // ドラッグ中は手元の表示だけを変え、離したときに1つの版として保存する
+  // ------------------------------------------------------------------
+  const overlayVars =
+    device === 'mobile' ? (['--mx', '--my', '--mw'] as const) : (['--ox', '--oy', '--ow'] as const);
+  const overlayOf = (sectionId: string, id: string): HeroOverlay | undefined => {
+    const s = props.page.sections.find((x) => x.id === sectionId);
+    return s?.type === 'hero' ? s.props.overlays?.find((o) => o.id === id) : undefined;
+  };
+  const boxForDevice = (o: HeroOverlay): OverlayBox =>
+    device === 'mobile' ? (o.mobileBox ?? o.box) : o.box;
+  const overlayEl = (sectionId: string, id: string) =>
+    pageRef.current?.querySelector<HTMLElement>(
+      `section[id="${sectionId}"] [data-vx-overlay="${id}"]`,
+    ) ?? null;
+  const paintOverlay = (el: HTMLElement, b: OverlayBox) => {
+    el.style.setProperty(overlayVars[0], `${b.x}%`);
+    el.style.setProperty(overlayVars[1], `${b.y}%`);
+    el.style.setProperty(overlayVars[2], `${b.w}%`);
+  };
+
+  /** 領域の端・中央・ほかの重ね要素にそろえ、領域からはみ出さないようにする */
+  const fitOverlay = (
+    sectionId: string,
+    id: string,
+    b: OverlayBox,
+    mode: 'move' | 'resize',
+    /** キーボードで1%ずつ動かすときは吸い付けない（吸い付くと動かなくなる） */
+    snap = true,
+  ): { box: OverlayBox; guides: Box[] } => {
+    const el = overlayEl(sectionId, id);
+    const region = el?.closest<HTMLElement>('.site-hero');
+    if (!el || !region) return { box: b, guides: [] };
+    const rr = region.getBoundingClientRect();
+    const hPct = (el.getBoundingClientRect().height / rr.height) * 100;
+    const sec = props.page.sections.find((x) => x.id === sectionId);
+    const others =
+      sec?.type === 'hero'
+        ? (sec.props.overlays ?? []).filter((o) => o.id !== id).map(boxForDevice)
+        : [];
+    let { x, y, w } = b;
+    let gx: number | null = null;
+    let gy: number | null = null;
+    const nearest = (v: number, cands: [number, number][]) => {
+      if (!snap) return null;
+      let best: [number, number] | null = null;
+      for (const c of cands)
+        if (Math.abs(v - c[0]) <= SNAP && (!best || Math.abs(v - c[0]) < Math.abs(v - best[0])))
+          best = c;
+      return best;
+    };
+    if (mode === 'move') {
+      const cx = nearest(x, [
+        [0, 0],
+        [50 - w / 2, 50],
+        [100 - w, 100],
+        ...others.flatMap((o): [number, number][] => [
+          [o.x, o.x],
+          [o.x + o.w - w, o.x + o.w],
+          [o.x + o.w / 2 - w / 2, o.x + o.w / 2],
+        ]),
+      ]);
+      if (cx) [x, gx] = cx;
+      const cy = nearest(y, [
+        [0, 0],
+        [50 - hPct / 2, 50],
+        [100 - hPct, 100],
+        ...others.map((o): [number, number] => [o.y, o.y]),
+      ]);
+      if (cy) [y, gy] = cy;
+    } else {
+      const right = nearest(x + w, [
+        [100, 100],
+        [50, 50],
+        ...others.flatMap((o): [number, number][] => [
+          [o.x, o.x],
+          [o.x + o.w, o.x + o.w],
+        ]),
+      ]);
+      if (right) {
+        w = right[0] - x;
+        gx = right[1];
+      }
+    }
+    if (mode === 'resize') {
+      // 幅を変えるときは左端を動かさず、領域の右端で止める
+      w = Math.min(Math.max(5, w), 100 - x);
+    } else {
+      w = Math.min(Math.max(5, w), 100);
+      x = Math.min(Math.max(0, x), 100 - w);
+    }
+    y = Math.min(Math.max(0, y), Math.max(0, 100 - hPct));
+    // 領域の端で止まったときも、その端の線を出す
+    if (snap && gx === null) {
+      if (x <= 0) gx = 0;
+      else if (x + w >= 99.95) gx = 100;
+    }
+    if (snap && gy === null && mode === 'move') {
+      if (y <= 0) gy = 0;
+      else if (y + hPct >= 99.95) gy = 100;
+    }
+    const scaler = scalerRef.current!.getBoundingClientRect();
+    const guides: Box[] = [];
+    if (gx !== null)
+      guides.push({
+        x: rr.left - scaler.left + (gx / 100) * rr.width - 0.5,
+        y: rr.top - scaler.top,
+        w: 1,
+        h: rr.height,
+      });
+    if (gy !== null)
+      guides.push({
+        x: rr.left - scaler.left,
+        y: rr.top - scaler.top + (gy / 100) * rr.height - 0.5,
+        w: rr.width,
+        h: 1,
+      });
+    return { box: { x: round1(x), y: round1(y), w: round1(w) }, guides };
+  };
+
+  const startOverlayDrag = (
+    e: ReactPointerEvent,
+    sectionId: string,
+    overlayId: string,
+    mode: 'move' | 'resize',
+  ) => {
+    if (locked) return;
+    const o = overlayOf(sectionId, overlayId);
+    if (!o) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const start = boxForDevice(o);
+    setDrag({
+      kind: 'overlay',
+      sectionId,
+      overlayId,
+      mode,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      start,
+      box: start,
+      active: false,
+      guides: [],
+      rect: null,
+      line: null,
+    });
+  };
+
+  const commitOverlay = async (
+    sectionId: string,
+    overlayId: string,
+    start: OverlayBox,
+    box: OverlayBox,
+  ) => {
+    if (start.x === box.x && start.y === box.y && start.w === box.w) return;
+    const ok = await props.commit(
+      [
+        {
+          op: 'set_overlay_box',
+          pageId: props.page.id,
+          sectionId,
+          overlayId,
+          device,
+          box,
+        },
+      ],
+      device === 'mobile' ? t('studio.summary.overlayMoveMobile') : t('studio.summary.overlayMove'),
+    );
+    // 保存できなかったときは元の位置に描き直す（React の表示は変わらないため）
+    const el = overlayEl(sectionId, overlayId);
+    if (!ok && el) paintOverlay(el, start);
+  };
+
+  /** キーボードの代替：矢印で1%（Shift で5%）、Alt＋左右で幅。続けて押した分は1つの版にまとめる */
+  const kbd = useRef<{
+    sectionId: string;
+    overlayId: string;
+    start: OverlayBox;
+    box: OverlayBox;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const nudgeOverlay = (e: React.KeyboardEvent, sectionId: string, overlayId: string) => {
+    if (locked) return;
+    const dirs: Record<string, [number, number]> = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    const d = dirs[e.key];
+    if (!d) return;
+    const o = overlayOf(sectionId, overlayId);
+    if (!o) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 5 : 1;
+    const cur =
+      kbd.current && kbd.current.overlayId === overlayId ? kbd.current.box : boxForDevice(o);
+    const start =
+      kbd.current && kbd.current.overlayId === overlayId ? kbd.current.start : boxForDevice(o);
+    const raw = e.altKey
+      ? { ...cur, w: cur.w + d[0] * step }
+      : { ...cur, x: cur.x + d[0] * step, y: cur.y + d[1] * step };
+    const { box } = fitOverlay(sectionId, overlayId, raw, e.altKey ? 'resize' : 'move', false);
+    const el = overlayEl(sectionId, overlayId);
+    if (el) paintOverlay(el, box);
+    setSelBox(boxOf(el));
+    if (kbd.current) clearTimeout(kbd.current.timer);
+    kbd.current = {
+      sectionId,
+      overlayId,
+      start,
+      box,
+      timer: setTimeout(() => {
+        const k = kbd.current;
+        kbd.current = null;
+        if (k) void commitOverlay(k.sectionId, k.overlayId, k.start, k.box);
+      }, 500),
+    };
+  };
+
   const onDragMove = (e: ReactPointerEvent) => {
     if (!drag || e.pointerId !== drag.pointerId) return;
     const scaler = scalerRef.current!.getBoundingClientRect();
@@ -457,6 +710,22 @@ export const Canvas = forwardRef<
             }
           : null,
       });
+    } else if (drag.kind === 'overlay') {
+      const active =
+        drag.active || Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 3;
+      if (!active) return;
+      const el = overlayEl(drag.sectionId, drag.overlayId);
+      const region = el?.closest<HTMLElement>('.site-hero')?.getBoundingClientRect();
+      if (!el || !region) return;
+      const dx = ((e.clientX - drag.startX) / region.width) * 100;
+      const dy = ((e.clientY - drag.startY) / region.height) * 100;
+      const raw =
+        drag.mode === 'move'
+          ? { ...drag.start, x: drag.start.x + dx, y: drag.start.y + dy }
+          : { ...drag.start, w: drag.start.w + dx };
+      const { box, guides } = fitOverlay(drag.sectionId, drag.overlayId, raw, drag.mode);
+      paintOverlay(el, box);
+      setDrag({ ...drag, active: true, box, guides, rect: boxOf(el) });
     } else {
       const active =
         drag.active || Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 4;
@@ -502,6 +771,15 @@ export const Canvas = forwardRef<
     if (!drag || e.pointerId !== drag.pointerId) return;
     const d = drag;
     setDrag(null);
+    if (d.kind === 'overlay') {
+      const el = overlayEl(d.sectionId, d.overlayId);
+      if (cancel || !d.active) {
+        if (el) paintOverlay(el, d.start);
+        return;
+      }
+      await commitOverlay(d.sectionId, d.overlayId, d.start, d.box);
+      return;
+    }
     if (cancel || !d.active) return;
     if (d.kind === 'section' && d.gap !== null) {
       const ops = sectionMoveOps(d.sectionId, d.gap);
@@ -647,6 +925,12 @@ export const Canvas = forwardRef<
         )
       : undefined;
   const isCta = selection?.kind === 'element' && ACTIVE_CTA.test(selection.path);
+  const overlayMatch = selection?.kind === 'element' ? OVERLAY_PATH.exec(selection.path) : null;
+  const overlaySel =
+    selection?.kind === 'element' && overlayMatch
+      ? { sectionId: selection.sectionId, id: overlayMatch[1]!, path: selection.path }
+      : null;
+  const overlayDragging = drag?.kind === 'overlay' && drag.active;
   const tag =
     selection?.kind === 'scene'
       ? t('studio.scene.label')
@@ -744,10 +1028,46 @@ export const Canvas = forwardRef<
         <div className="vx-overlay" aria-hidden={false}>
           {hoverBox && !drag && <div className="vx-hover" style={boxStyle(hoverBox)} />}
           {selBox && !edit && (
-            <div className="vx-sel" style={boxStyle(selBox)} data-testid="selection-box">
+            <div
+              className="vx-sel"
+              style={boxStyle(overlayDragging && drag.rect ? drag.rect : selBox)}
+              data-testid="selection-box"
+            >
               <span className="vx-sel__tag">{tag}</span>
             </div>
           )}
+          {/* 重ね要素：枠の中をドラッグで移動、右端のつまみで幅、矢印キーでも動かせる */}
+          {overlaySel && selBox && !edit && !locked && (
+            <div
+              className="vx-ovmove"
+              style={boxStyle(overlayDragging && drag.rect ? drag.rect : selBox)}
+              role="button"
+              tabIndex={0}
+              aria-label={t('studio.toolbar.overlayMove')}
+              title={t('studio.toolbar.overlayMove')}
+              data-testid="overlay-move"
+              onPointerDown={(e) =>
+                startOverlayDrag(e, overlaySel.sectionId, overlaySel.id, 'move')
+              }
+              onDoubleClick={() => startEdit(overlaySel.sectionId, overlaySel.path)}
+              onKeyDown={(e) => nudgeOverlay(e, overlaySel.sectionId, overlaySel.id)}
+            >
+              <span
+                className="vx-ovresize"
+                role="button"
+                aria-label={t('studio.toolbar.overlayResize')}
+                title={t('studio.toolbar.overlayResize')}
+                data-testid="overlay-resize"
+                onPointerDown={(e) =>
+                  startOverlayDrag(e, overlaySel.sectionId, overlaySel.id, 'resize')
+                }
+              />
+            </div>
+          )}
+          {overlayDragging &&
+            drag.guides.map((g, i) => (
+              <div key={i} className="vx-guide" style={boxStyle(g)} data-testid="align-guide" />
+            ))}
           {selBox && !edit && !drag && selection && selection.kind !== 'page' && (
             <div
               className="vx-toolbar"

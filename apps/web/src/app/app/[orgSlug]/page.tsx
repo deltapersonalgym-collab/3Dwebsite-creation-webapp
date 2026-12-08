@@ -52,7 +52,7 @@ export default async function SitesPage({ params }: { params: Promise<{ orgSlug:
                 <div className="vx-sitecard__thumb">
                   {ctxR && (
                     <FitScale width={1280}>
-                      <div inert>
+                      <div inert aria-hidden="true">
                         <SitePage ctx={ctxR} />
                       </div>
                     </FitScale>

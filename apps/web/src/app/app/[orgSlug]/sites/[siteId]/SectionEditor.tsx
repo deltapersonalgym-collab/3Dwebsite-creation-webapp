@@ -20,6 +20,8 @@ type FieldDef = {
   label: MessageKey;
   multiline?: boolean;
   kind?: 'text' | 'checkbox';
+  /** checkbox で真偽以外の値を切り替えるとき：[外したときの値, 付けたときの値] */
+  values?: [unknown, unknown];
 };
 
 const TEXT_FIELDS: Record<Section['type'], FieldDef[]> = {
@@ -67,6 +69,22 @@ const LISTS: Partial<
     }
   >
 > = {
+  // メインビジュアルの重ね要素：文字と強さはここで、位置と幅はキャンバスで（ドラッグ・矢印キー）
+  hero: {
+    key: 'overlays',
+    label: 'editor.section.list.overlays',
+    add: 'editor.section.list.overlaysAdd',
+    fields: [
+      { key: 'text', label: 'editor.section.item.overlayText' },
+      {
+        key: 'tone',
+        label: 'editor.section.item.overlayNote',
+        kind: 'checkbox',
+        values: ['badge', 'note'],
+      },
+    ],
+    create: () => ({ id: newId('item'), text: 'NEW', tone: 'badge', box: { x: 64, y: 4, w: 32 } }),
+  },
   features: {
     key: 'items',
     label: 'editor.section.list.features',
@@ -569,12 +587,19 @@ function BasicSectionEditor({
                   <label key={f.key} className="adm-row">
                     <input
                       type="checkbox"
-                      checked={!!item[f.key]}
+                      checked={f.values ? item[f.key] === f.values[1] : !!item[f.key]}
                       onChange={(e) =>
                         set(
                           list.key,
                           items.map((it, j) =>
-                            j === i ? { ...it, [f.key]: e.target.checked } : it,
+                            j === i
+                              ? {
+                                  ...it,
+                                  [f.key]: f.values
+                                    ? f.values[e.target.checked ? 1 : 0]
+                                    : e.target.checked,
+                                }
+                              : it,
                           ),
                         )
                       }
@@ -654,6 +679,7 @@ function BasicSectionEditor({
             <button
               type="button"
               className="adm-btn adm-btn--small"
+              disabled={list.key === 'overlays' && items.length >= 6}
               onClick={() => set(list.key, [...items, list.create!()])}
             >
               {t(list.add!)}

@@ -79,6 +79,7 @@ export const OverlayBox = z.object({
   y: z.number().min(0).max(100),
   w: z.number().min(5).max(100),
 });
+export type OverlayBox = z.infer<typeof OverlayBox>;
 export const HeroOverlay = z.object({
   id: ElementId,
   text: ShortText.min(1),
