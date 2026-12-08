@@ -4,6 +4,7 @@ import {
   defaultLang,
   newId,
   SITE_LANGS,
+  sourceHash,
   translationStates,
   translationSummary,
   type EditOp,
@@ -106,7 +107,11 @@ export function Languages(props: {
           entries: Object.fromEntries(
             states
               .filter((s) => s.entry)
-              .map((s) => [s.key, { ...s.entry!, s: 'approved' as const }]),
+              // 確認したのは「いま表示している原文に対する訳」：承認を現在の原文の目印に結び直す
+              .map((s) => [
+                s.key,
+                { ...s.entry!, s: 'approved' as const, h: sourceHash(s.source) },
+              ]),
           ),
         },
       ],
@@ -317,7 +322,7 @@ export function Languages(props: {
                       {
                         op: 'set_translations',
                         lang,
-                        entries: { [s.key]: { v, s: 'approved', h: s.entry?.h ?? '' } },
+                        entries: { [s.key]: { v, s: 'approved', h: sourceHash(s.source) } },
                       },
                     ],
                     t('studio.lang.summaryEdit', { lang: NATIVE[lang] }),
@@ -392,6 +397,11 @@ function TranslationItem(props: {
             {s.state === 'draft' && (
               <button type="button" className="adm-btn adm-btn--small" onClick={props.onApprove}>
                 {t('studio.lang.approve')}
+              </button>
+            )}
+            {s.state === 'stale' && (
+              <button type="button" className="adm-btn adm-btn--small" onClick={props.onApprove}>
+                {t('studio.lang.keepStale')}
               </button>
             )}
             {(s.state === 'stale' || s.state === 'missing') && (

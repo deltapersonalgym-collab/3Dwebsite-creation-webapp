@@ -281,6 +281,7 @@ export const studio = defineMessages({
       translationOf: '「{source}」の訳',
       saveApprove: '保存して確認済みにする',
       approve: '確認済みにする',
+      keepStale: 'この訳のまま確認済みにする',
       retranslate: 'AIで訳し直す',
       glossary: '用語の扱い',
       glossaryLead: '会社名・正式な製品名・型番・登録商標は、翻訳しても原文のまま残します。',
@@ -604,6 +605,7 @@ export const studio = defineMessages({
       translationOf: 'Translation of “{source}”',
       saveApprove: 'Save and mark as reviewed',
       approve: 'Mark as reviewed',
+      keepStale: 'Keep this translation (reviewed)',
       retranslate: 'Retranslate with AI',
       glossary: 'Glossary',
       glossaryLead:
@@ -929,6 +931,7 @@ export const studio = defineMessages({
       translationOf: '“{source}” 번역',
       saveApprove: '저장하고 확인 완료로',
       approve: '확인 완료로',
+      keepStale: '이 번역 그대로 확인 완료로',
       retranslate: 'AI로 다시 번역',
       glossary: '용어 설정',
       glossaryLead: '회사명·정식 제품명·모델명·등록 상표는 번역해도 원문 그대로 둡니다.',
