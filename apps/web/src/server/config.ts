@@ -131,6 +131,20 @@ const configSchema = z.object({
   FLY_API_URL: z.url().default('https://api.fly.io/graphql'),
   /** on_demand の許可確認API（/api/internal/tls/ask）に必要な合言葉 */
   TLS_ASK_TOKEN: z.string().optional(),
+
+  /**
+   * 検索データ（Google Search Console）の接続（M06）。none: 接続しない、
+   * simulated: 模擬データ（開発・試験のみ。実績として表示しない）、google: Google の OAuth と API。
+   * 未設定なら開発・試験は simulated、ステージング・本番は none
+   */
+  SEARCH_CONSOLE_DRIVER: z.enum(['none', 'simulated', 'google']).optional(),
+  GOOGLE_OAUTH_CLIENT_ID: z.string().optional(),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().optional(),
+  /** 試験で模擬のサーバーに向けるときだけ変える */
+  GOOGLE_OAUTH_AUTH_URL: z.url().default('https://accounts.google.com/o/oauth2/v2/auth'),
+  GOOGLE_OAUTH_TOKEN_URL: z.url().default('https://oauth2.googleapis.com/token'),
+  GOOGLE_OAUTH_REVOKE_URL: z.url().default('https://oauth2.googleapis.com/revoke'),
+  GOOGLE_SEARCH_CONSOLE_API: z.url().default('https://www.googleapis.com/webmasters/v3'),
 });
 
 export type AppConfig = z.infer<typeof configSchema>;
@@ -238,7 +252,34 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
   } else if (!config.SMTP_URL) {
     problems.push('SMTP_URL が未設定です');
   }
+  // 検索データの接続は任意（none なら成果画面に「未接続」と出す）。模擬は使わせない
+  if (config.SEARCH_CONSOLE_DRIVER === 'simulated') {
+    problems.push(
+      'SEARCH_CONSOLE_DRIVER=simulated は使えません（模擬データです）。google または none にしてください',
+    );
+  } else if (config.SEARCH_CONSOLE_DRIVER === 'google') {
+    if (!config.GOOGLE_OAUTH_CLIENT_ID) problems.push('GOOGLE_OAUTH_CLIENT_ID が未設定です');
+    if (!config.GOOGLE_OAUTH_CLIENT_SECRET)
+      problems.push('GOOGLE_OAUTH_CLIENT_SECRET が未設定です');
+    for (const key of [
+      'GOOGLE_OAUTH_AUTH_URL',
+      'GOOGLE_OAUTH_TOKEN_URL',
+      'GOOGLE_OAUTH_REVOKE_URL',
+      'GOOGLE_SEARCH_CONSOLE_API',
+    ] as const) {
+      if (!config[key].startsWith('https://'))
+        problems.push(`${key} は https:// で始まる必要があります`);
+    }
+  }
   return problems;
+}
+
+/** 検索データの接続方式（未設定なら開発・試験は模擬、ステージング・本番は接続しない） */
+export function searchConsoleDriver(
+  config: AppConfig = getConfig(),
+): 'none' | 'simulated' | 'google' {
+  if (config.SEARCH_CONSOLE_DRIVER) return config.SEARCH_CONSOLE_DRIVER;
+  return config.APP_ENV === 'development' || config.APP_ENV === 'test' ? 'simulated' : 'none';
 }
 
 /**

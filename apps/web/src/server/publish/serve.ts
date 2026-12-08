@@ -1,14 +1,21 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
+import {
+  handleCollect,
+  MEASURE_SCRIPT,
+  MEASURE_SCRIPT_PATH,
+  measureTag,
+} from '../analytics/collect';
 import { getConfig } from '../config';
 import { getDb, type Database } from '../db/client';
-import type { PublicationFile, PublicationManifest } from '../db/schema';
+import type { AnalyticsMode, PublicationFile, PublicationManifest } from '../db/schema';
 import { withSystem } from '../db/tenant';
+import { handleDocumentDownload, handleFormRequest } from '../forms/submit';
+import { clientIpFrom } from '../http';
 import { log } from '../log';
 import { getStorage, type ObjectStorage } from '../storage';
 import { HEAD_MARK } from './constants';
 import { normalizeHost, subdomainOf } from './hosts';
-import { handleDocumentDownload, handleFormRequest } from '../forms/submit';
 import { ORIGIN_MARK, robotsTxt, sitemapXml } from './seo';
 
 /**
@@ -26,6 +33,8 @@ export interface SiteEntry {
   subdomain: string;
   /** 正規のホスト名（HTTPS を確認した主ドメイン、なければサブドメイン） */
   canonicalHost: string;
+  /** 閲覧の集計の方式（M06）。配信時にスクリプトを差し込む */
+  analytics: AnalyticsMode;
   publication: { id: string; number: number; manifest: PublicationManifest } | null;
 }
 
@@ -88,18 +97,21 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
       pub_number: number | null;
       manifest: PublicationManifest | null;
       primary_host: string | null;
+      analytics_mode: string | null;
     }>(sql`
       with target as (
-        (select s.id, s.org_id, s.subdomain, s.published_publication_id
+        (select s.id, s.org_id, s.subdomain, s.published_publication_id,
+                s.analytics_settings->>'mode' as analytics_mode
            from sites s
           where s.archived_at is null and ${sub}::text is not null and s.subdomain = ${sub})
         union all
-        (select s.id, s.org_id, s.subdomain, s.published_publication_id
+        (select s.id, s.org_id, s.subdomain, s.published_publication_id,
+                s.analytics_settings->>'mode' as analytics_mode
            from site_domains d join sites s on s.id = d.site_id
           where d.hostname = ${host} and d.status in ('verified', 'active') and s.archived_at is null)
         limit 1
       )
-      select t.id, t.org_id, t.subdomain,
+      select t.id, t.org_id, t.subdomain, t.analytics_mode,
              p.id as pub_id, p.number as pub_number, p.manifest,
              (select d.hostname from site_domains d
                where d.site_id = t.id and d.status = 'active' and d.is_primary
@@ -116,6 +128,10 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
     orgId: r.org_id,
     subdomain: r.subdomain,
     canonicalHost: r.primary_host ?? `${r.subdomain}.${deps.sitesBaseDomain}`,
+    analytics:
+      r.analytics_mode === 'anonymous' || r.analytics_mode === 'consent_required'
+        ? r.analytics_mode
+        : 'off',
     publication:
       r.pub_id && r.manifest
         ? { id: r.pub_id, number: r.pub_number ?? 0, manifest: r.manifest }
@@ -247,8 +263,8 @@ export async function serveSite(
 ): Promise<Response> {
   const host = normalizeHost(rawHost);
   if (!host) return notice(400, 'ホスト名が不正です', 'アドレスをご確認ください。');
-  const formPost = req.method === 'POST' && pathname.startsWith('/_m/f/');
-  if (req.method !== 'GET' && req.method !== 'HEAD' && !formPost) {
+  const post = req.method === 'POST' && (pathname.startsWith('/_m/f/') || pathname === '/_m/e');
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !post) {
     return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
   }
 
@@ -294,6 +310,30 @@ export async function serveSite(
       : await handleDocumentDownload(req, pathname, site, formDeps);
     for (const [k, v] of Object.entries(securityHeaders(https))) res.headers.set(k, v);
     return res;
+  }
+
+  // 閲覧の集計（M06）。Cookie・識別子は使わない
+  if (pathname === '/_m/e') {
+    const ip = clientIpFrom(req.headers, getConfig().CLIENT_IP_HEADER);
+    const res = await handleCollect(
+      req,
+      { siteId: entry.siteId, orgId: entry.orgId, mode: entry.analytics },
+      manifest,
+      deps.db,
+      ip,
+    );
+    for (const [k, v] of Object.entries(securityHeaders(https))) res.headers.set(k, v);
+    return res;
+  }
+  if (pathname === MEASURE_SCRIPT_PATH) {
+    return withBody(req, MEASURE_SCRIPT, {
+      status: 200,
+      headers: {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=31536000, immutable',
+        ...securityHeaders(https),
+      },
+    });
   }
 
   // 素材・実行ファイル（内容のハッシュを含むURL。どのホスト名でも同じ内容）
@@ -373,7 +413,8 @@ export async function serveSite(
   }
 
   const file = page ?? manifest.notFound;
-  const etag = `"${file.etag.slice(0, 24)}-${shortHash(origin)}"`;
+  const measure = page ? measureTag(entry.analytics) : '';
+  const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}`)}"`;
   const headers: Record<string, string> = {
     'content-type': 'text/html; charset=utf-8',
     // 公開・復元をすぐ反映するため、毎回 ETag で確認してもらう（変わっていなければ 304）
@@ -400,6 +441,7 @@ export async function serveSite(
       HEAD_MARK,
       `${HEAD_MARK}<link rel="canonical" href="${escapeHtml(url)}"><meta property="og:url" content="${escapeHtml(url)}">`,
     );
+    if (measure) html = html.replace('</body>', `${measure}</body>`);
   }
   headers['content-length'] = String(Buffer.byteLength(html));
   return withBody(req, html, { status, headers });

@@ -1,8 +1,9 @@
+import { formDeliverHandler } from '../forms/deliver';
 import { emailSendHandler } from '../mail';
 import { aiRunHandler } from '../services/ai';
 import { certHandler } from '../services/domains';
-import { formDeliverHandler } from '../forms/deliver';
 import { publishHandler } from '../services/publish-build';
+import { searchSyncHandler } from '../services/search-console';
 import type { JobHandler } from './worker';
 
 /** 稼働確認用ジョブ。ワーカーがDBから取得・完了できることを示す。 */
@@ -21,5 +22,6 @@ export function allHandlers(): JobHandler[] {
     publishHandler,
     certHandler,
     formDeliverHandler,
+    searchSyncHandler,
   ];
 }

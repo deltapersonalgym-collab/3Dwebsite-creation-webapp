@@ -2,6 +2,8 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -192,6 +194,20 @@ export interface FactSyncSettings {
   updatedAt?: string;
 }
 
+/**
+ * 公開サイトの閲覧の集計（M06）。Cookie・訪問者の識別子は使わない。
+ * off：計測しない／consent_required：訪問者の同意後だけ／anonymous：同意なしで匿名の集計だけ。
+ * どの方式でも、ブラウザーの Global Privacy Control・Do Not Track があれば送らない。
+ */
+export type AnalyticsMode = 'off' | 'consent_required' | 'anonymous';
+export interface AnalyticsSettings {
+  mode: AnalyticsMode;
+  /** 計測を始めた日時（これより前は「計測していない」期間として表示する） */
+  since?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export const sites = pgTable(
   'sites',
   {
@@ -216,6 +232,11 @@ export const sites = pgTable(
       .$type<FactSyncSettings>()
       .notNull()
       .default({ autoKeys: [] }),
+    /** 閲覧の集計（M06）。既定は計測しない */
+    analyticsSettings: jsonb('analytics_settings')
+      .$type<AnalyticsSettings>()
+      .notNull()
+      .default({ mode: 'off' }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     ...timestamps,
@@ -237,6 +258,8 @@ export const revisionSource = pgEnum('revision_source', [
   'migration',
   /** 確認済みの事業情報の変更を本文へ反映した版（M06） */
   'fact_sync',
+  /** 成果画面の改善案を適用した版（M06） */
+  'insight',
 ]);
 
 export const siteRevisions = pgTable(
@@ -921,3 +944,92 @@ export const formDeliveries = pgTable(
   ],
 );
 export type FormDelivery = typeof formDeliveries.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// 成果の計測（M06）。閲覧の集計は日・ページ・流入元・端末の件数だけを持ち、訪問者を識別しない。
+// ---------------------------------------------------------------------------
+export const siteAnalyticsDaily = pgTable(
+  'site_analytics_daily',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    /** 日本時間の日付 */
+    day: date('day').notNull(),
+    path: text('path').notNull(),
+    /** 流入元の分類（direct・search・social・ai・referral・campaign・internal） */
+    source: text('source').notNull(),
+    /** 参照元のホスト名（パス・検索語は持たない。直接・サイト内は空） */
+    refHost: text('ref_host').notNull().default(''),
+    device: text('device').notNull(),
+    pageviews: integer('pageviews').notNull().default(0),
+    /** サイトの外から来て最初に見たページの件数（流入） */
+    entrances: integer('entrances').notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.siteId, t.day, t.path, t.source, t.refHost, t.device] }),
+    index('site_analytics_daily_org_idx').on(t.orgId),
+  ],
+);
+
+export const searchConnectionStatus = pgEnum('search_connection_status', [
+  /** 認可は済み、プロパティ（サイト）の選択待ち */
+  'pending_property',
+  'connected',
+  /** 認可の取り消し・期限切れなど。接続し直しが必要 */
+  'error',
+]);
+
+/** 検索データ（Google Search Console）との接続。更新用の鍵は暗号化して保存する */
+export const siteSearchConnections = pgTable('site_search_connections', {
+  siteId: uuid('site_id')
+    .primaryKey()
+    .references(() => sites.id, { onDelete: 'cascade' }),
+  orgId: uuid('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  /** google（実接続）・simulated（開発・試験の模擬。実績として扱わない） */
+  provider: text('provider').notNull(),
+  status: searchConnectionStatus('status').notNull(),
+  refreshTokenEnc: text('refresh_token_enc'),
+  /** 選んだプロパティ（例 sc-domain:example.co.jp、https://www.example.co.jp/） */
+  property: text('property'),
+  lastError: jsonb('last_error').$type<{ code: string; message: string }>(),
+  lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+  /** 取り込んだデータの期間 */
+  dataFrom: date('data_from'),
+  dataTo: date('data_to'),
+  connectedBy: uuid('connected_by').references(() => users.id, { onDelete: 'set null' }),
+  ...timestamps,
+});
+export type SiteSearchConnection = typeof siteSearchConnections.$inferSelect;
+
+/** 検索データの日別の集計（ページ別・検索語別） */
+export const siteSearchDaily = pgTable(
+  'site_search_daily',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    /** page（URL のパス）・query（検索語） */
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+    clicks: integer('clicks').notNull().default(0),
+    impressions: integer('impressions').notNull().default(0),
+    /** 平均掲載順位 × 表示回数（期間で合算して表示回数で割る） */
+    positionSum: doublePrecision('position_sum').notNull().default(0),
+    /** 模擬データ（開発・試験）。実績として表示しない */
+    simulated: boolean('simulated').notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.siteId, t.day, t.kind, t.key] }),
+    index('site_search_daily_org_idx').on(t.orgId),
+  ],
+);

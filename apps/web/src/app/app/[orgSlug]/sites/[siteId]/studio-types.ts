@@ -3,7 +3,16 @@ import type { Change, EditOp, SiteDocument } from '@mirai/site-schema';
 export interface RevisionMeta {
   id: string;
   number: number;
-  source: 'create' | 'manual' | 'ai' | 'restore' | 'undo' | 'import' | 'migration';
+  source:
+    | 'create'
+    | 'manual'
+    | 'ai'
+    | 'restore'
+    | 'undo'
+    | 'import'
+    | 'migration'
+    | 'fact_sync'
+    | 'insight';
   summary: string;
   createdAt: string;
   undoable: boolean;
@@ -37,4 +46,6 @@ export const SOURCE_LABELS: Record<RevisionMeta['source'], string> = {
   undo: '取り消し',
   import: '取り込み',
   migration: '移行',
+  fact_sync: '事業情報の反映',
+  insight: '改善案',
 };

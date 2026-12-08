@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiBaseUrlAllowed, ConfigError, parseConfig } from './config';
+import { aiBaseUrlAllowed, ConfigError, parseConfig, searchConsoleDriver } from './config';
 
 const base = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
@@ -82,6 +82,37 @@ describe('parseConfig', () => {
     expect(text).toContain('AI_MODEL が未設定');
     expect(text).toContain('AI_MODEL_REVISION');
     expect(text).toContain('AI_API_KEY');
+  });
+
+  it('ステージング・本番では検索データの模擬を拒否し、Google 接続には OAuth クライアントが必要', () => {
+    const problems = (env: Record<string, string>) => {
+      try {
+        parseConfig({
+          ...base,
+          APP_ENV: 'production',
+          APP_BASE_URL: 'https://example.com',
+          ...env,
+        });
+        return '';
+      } catch (e) {
+        return (e as ConfigError).problems.join('\n');
+      }
+    };
+    expect(problems({ SEARCH_CONSOLE_DRIVER: 'simulated' })).toContain(
+      'SEARCH_CONSOLE_DRIVER=simulated は使えません',
+    );
+    const google = problems({ SEARCH_CONSOLE_DRIVER: 'google' });
+    expect(google).toContain('GOOGLE_OAUTH_CLIENT_ID が未設定');
+    expect(google).toContain('GOOGLE_OAUTH_CLIENT_SECRET が未設定');
+    expect(
+      problems({
+        SEARCH_CONSOLE_DRIVER: 'google',
+        GOOGLE_OAUTH_TOKEN_URL: 'http://127.0.0.1:9/token',
+      }),
+    ).toContain('GOOGLE_OAUTH_TOKEN_URL は https://');
+    // 未設定なら本番は接続しない（none）。開発・試験は模擬
+    expect(searchConsoleDriver({ ...parseConfig(base), APP_ENV: 'production' })).toBe('none');
+    expect(searchConsoleDriver(parseConfig(base))).toBe('simulated');
   });
 
   it('S3を設定したステージングは起動できる', () => {

@@ -227,3 +227,31 @@ select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
 ```
 
 受信内容・配送のログには個人情報を出さない（ログは受信ID・セクションID・配送の種類と結果だけ）。受信の削除依頼には画面の「削除」で対応する（監査ログ `forms.submission_deleted`。送信済みの通知メールは `email_outbox` に残るため、保持期間は M09 の保持方針で定める）。
+
+## 10. 成果・計測・検索データ（M06）
+
+### 閲覧の集計（サイト内計測）
+
+- 方式はサイトごと（成果画面の「計測の方式」、`PUT …/sites/{siteId}/analytics-settings`、権限 `analytics.manage`）：`off`（既定。計測しない）、`consent_required`（公開ページの下部で同意を確認し、同意した訪問者だけ数える。フッターに「閲覧の集計の設定」を置き選び直せる）、`anonymous`（同意の確認なしで匿名の件数だけ。プライバシーポリシーでの告知は事業者が行う）。
+- 配信時に `<script src="/_m/m-<ハッシュ>.js" data-mode="…" defer>` を `</body>` の前に差し込む（再公開は不要。`PUBLIC_HOST_CACHE_MS` 以内に反映）。スクリプトは `POST /_m/e`（`text/plain` の JSON：パス・参照元のホスト名・utm_source・画面幅・同意）を `sendBeacon` で送る。
+- 保存するのは `site_analytics_daily`（日本時間の日・パス・流入元の分類・参照元のホスト名・端末の種類ごとの閲覧数と流入数）だけ。Cookie・訪問者の識別子・IP アドレス・User-Agent は保存しない。Global Privacy Control（`Sec-GPC: 1`）・Do Not Track・ボットの UA・公開版にないパスは数えない。同じ訪問元から1分に120件を超える送信は数えない（プロセスごとの上限）。
+- 流入元の分類：`search`（検索エンジン）・`social`・`ai`（AI アシスタント）・`referral`・`campaign`（`utm_source`）・`direct`・`internal`（サイト内の移動。流入に数えない）。
+
+### 検索データ（Google Search Console）
+
+| `SEARCH_CONSOLE_DRIVER` | 用途 | 必要な設定 |
+|---|---|---|
+| `none` | 接続しない（ステージング・本番の既定）。成果画面は「未接続」 | なし |
+| `simulated` | 開発・試験の模擬。外部に接続せず決まったデータを返し、画面に「模擬データ（実績ではありません）」と出す。ステージング・本番では起動を拒否 | なし |
+| `google` | OAuth 2.0（認可コード・オフライン、権限 `webmasters.readonly`）と Search Analytics API | `GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET`（秘密管理）。Google Cloud の OAuth クライアント（ウェブアプリ）に承認済みのリダイレクト URI `<APP_BASE_URL>/api/v1/integrations/search-console/callback` を登録。外部依存 D-08 |
+
+- 接続の流れ：成果画面「接続する」→ Google の同意画面 → 戻り先で認可コードを更新用の鍵に交換（`DATA_ENCRYPTION_KEY` で暗号化して `site_search_connections` に保存）→ 接続した Google アカウントで読めるプロパティ（許可済みプロパティ。`siteUnverifiedUser` は除く）から選ぶ → ジョブ `search.sync` が取り込む。手続きの `state` は組織・サイト・利用者・期限（15分）を署名したもので、始めた利用者以外・期限切れは受け付けない。
+- 取り込み：初回は直近90日、以後は成果画面を開いたときに半日ごと、確定前の直近4日を取り直す（Search Console のデータは2〜3日遅れる）。日別のページ（URL はパスにする）・検索語ごとのクリック・表示回数・平均掲載順位を `site_search_daily` に保存し、模擬のデータは `simulated = true`。
+- 認可の取り消し・期限切れ（`invalid_grant`）・権限なし（403）は再試行せず、接続を `error` にして画面に「接続し直す」を出す。5xx・429・接続できないときは5回まで再試行する。
+- 「接続を外す」で Google 側の認可も取り消し（revoke）、取り込んだデータを消す。
+
+### 成果画面と改善案
+
+- 期間（直近7・28・90日、日本時間）ごとに、流入と閲覧（サイト内計測）、フォームの完了（受信。同意の設定に関係なく記録）と通知・連携・資料の到達、検索データを、取得元とともに表示する。状態は「実測」「データなし」（計測・接続しているが期間中の値がない）「未接続」（計測をしていない・接続していない・公開中のフォームがない）を区別し、模擬は「模擬データ（実績ではありません）」と出す。
+- 改善案は取得できたデータだけから作り、根拠（項目・値・取得元）・期間・期待する行動を示す。少ないデータでは案を出さない（`src/server/insights/proposals.ts` の `THRESHOLDS`）。下書きへ適用できる案（導線のボタンの追加、入力項目の削減、利用者が書き換えた title・説明文）は版（出所 `insight`）として残り、制作スタジオで取り消せる。公開は公開画面から行う。設定の確認の案（送信の失敗、答える見出しのない検索語）は該当の画面へのリンクだけを出す。
+- 順位・AI での引用・問い合わせ数は保証しない。

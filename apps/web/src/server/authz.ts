@@ -19,6 +19,8 @@ export const PERMISSIONS = [
   'forms.view',
   /** フォームの通知先・CRM 連携・資料の設定 */
   'forms.manage',
+  /** 閲覧の集計の方式、検索データ（Search Console）の接続 */
+  'analytics.manage',
   'billing.manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];

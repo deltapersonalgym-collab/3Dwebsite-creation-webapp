@@ -444,3 +444,62 @@
   display: grid;
   gap: 6px;
 }
+
+/* 成果（M06） */
+.insights__figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  margin: 0;
+}
+.insights__figures dt {
+  font-size: 0.85em;
+  color: var(--color-muted);
+}
+.insights__figures dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+.insights__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+.insights__grid caption,
+.insights__evidence caption,
+.insights .adm-table caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.insights__list {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.insights__modes {
+  border: 0;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.insights__mode {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.insights__proposal {
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px;
+}
+.insights__change textarea,
+.insights__change input {
+  width: 100%;
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+.insights__h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}

@@ -194,7 +194,7 @@ export const EditInput = z.object({
 });
 
 /** 型付き差分で版を作る操作の出所 */
-export type EditSource = 'manual' | 'ai' | 'fact_sync';
+export type EditSource = 'manual' | 'ai' | 'fact_sync' | 'insight';
 
 export interface EditResult {
   revision: Omit<SiteRevision, 'document' | 'ops' | 'inverseOps'>;
