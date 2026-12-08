@@ -26,6 +26,8 @@ export const PERMISSIONS = [
   'extensions.manage',
   /** 拡張の開発者として登録・版の提出・秘密鍵の作り直し（M07） */
   'extensions.develop',
+  /** 請求書の一覧・金額・ダウンロードのリンクの閲覧（D-14。所有者・管理者だけ） */
+  'billing.view',
   'billing.manage',
   /** サイトのブランド（色・書体・ロゴ）の固定と解除（M09） */
   'brand.manage',

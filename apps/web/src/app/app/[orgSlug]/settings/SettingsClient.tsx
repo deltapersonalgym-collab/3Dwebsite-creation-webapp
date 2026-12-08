@@ -148,6 +148,13 @@ export function SettingsClient(props: {
           />
           <span>{t('org.settings.approvalLabel')}</span>
         </label>
+        <p
+          className={`adm-alert ${requireApproval ? 'adm-alert--warn' : ''}`}
+          data-testid="approval-separate"
+          style={{ margin: 0 }}
+        >
+          {t('org.settings.approvalSeparate')}
+        </p>
         {!props.canManage && <p className="adm-muted">{t('org.settings.approvalManagersOnly')}</p>}
       </section>
 

@@ -46,6 +46,14 @@ export const errors = defineMessages({
     ai_not_proposed: 'この提案は適用・破棄済みか、まだ準備ができていません',
     approval_required: '公開には承認が必要です',
     approval_outdated: '承認の後に素材が差し替えられました。もう一度承認を依頼してください',
+    self_approval_forbidden:
+      '自分が依頼した、または公開の差分に自分の変更が含まれる版は承認できません。ほかの承認者に依頼してください',
+    approval_provenance_unknown:
+      '差分に記録者が分からない変更があります。自分の変更が含まれていないことを確かめてから、確認の上で承認してください',
+    review_outdated:
+      '依頼の後に内容が変わったため、この依頼は無効になりました。もう一度依頼してください',
+    restore_approval_outdated:
+      '復元の承認の後に公開中の版が変わったため、この承認では戻せません。もう一度承認を依頼してください',
     org_deletion_scheduled: 'この組織は削除の予定があるため、変更できません',
   },
   en: {
@@ -90,6 +98,14 @@ export const errors = defineMessages({
     ai_not_proposed: 'This suggestion was already applied or discarded, or is not ready yet.',
     approval_required: 'Publishing requires approval.',
     approval_outdated: 'An asset was replaced after approval. Request approval again.',
+    self_approval_forbidden:
+      'You cannot approve a request you made, or one whose changes include your own work. Ask another approver.',
+    approval_provenance_unknown:
+      'Some changes have no recorded author. Check that none of them are yours, then confirm and approve.',
+    review_outdated:
+      'Things changed after the request, so it is no longer valid. Please request again.',
+    restore_approval_outdated:
+      'The live version changed after the restore was approved, so that approval cannot be used. Request approval again.',
     org_deletion_scheduled: 'This organization is scheduled for deletion and cannot be changed.',
   },
   ko: {
@@ -133,6 +149,13 @@ export const errors = defineMessages({
     ai_not_proposed: '이미 적용 또는 버린 제안이거나 아직 준비되지 않았습니다.',
     approval_required: '공개하려면 승인이 필요합니다.',
     approval_outdated: '승인 후 소재가 교체되었습니다. 다시 승인을 요청하세요.',
+    self_approval_forbidden:
+      '내가 요청했거나 내 변경이 포함된 요청은 승인할 수 없습니다. 다른 승인자에게 요청하세요.',
+    approval_provenance_unknown:
+      '기록자를 알 수 없는 변경이 있습니다. 내 변경이 포함되지 않았는지 확인한 뒤 확인하고 승인하세요.',
+    review_outdated: '요청 후 내용이 바뀌어 이 요청은 무효가 되었습니다. 다시 요청하세요.',
+    restore_approval_outdated:
+      '복원 승인 후 공개 중인 버전이 바뀌어 이 승인으로는 되돌릴 수 없습니다. 다시 승인을 요청하세요.',
     org_deletion_scheduled: '이 조직은 삭제 예정이라 변경할 수 없습니다.',
   },
 });

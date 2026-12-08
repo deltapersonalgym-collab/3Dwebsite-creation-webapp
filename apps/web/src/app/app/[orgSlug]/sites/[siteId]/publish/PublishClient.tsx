@@ -39,6 +39,11 @@ interface Publication {
 type ReviewStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'superseded';
 interface Review {
   id: string;
+  kind: 'publish' | 'restore';
+  targetPublicationId: string | null;
+  targetPublicationNumber: number | null;
+  livePublicationId: string | null;
+  livePublicationNumber: number | null;
   revisionId: string;
   revisionNumber: number;
   status: ReviewStatus;
@@ -57,6 +62,20 @@ interface ReviewSummary {
   current: Review | null;
   /** current が承認済みで、承認の後に差し替えられた素材（あれば承認し直しが必要） */
   assetsReplacedAfterApproval?: string[];
+  /** 承認待ちの依頼を、今の利用者が承認できるか（D-14） */
+  eligibility: {
+    canApprove: boolean;
+    reason: 'no_permission' | 'requester' | 'contributor' | null;
+    contributors: string[];
+    unknownProvenance: number;
+  } | null;
+  /** 過去の公開版へ戻す承認（D-14） */
+  restore: {
+    pending: Review | null;
+    approved: Review | null;
+    approvedOutdated: boolean;
+    history: Review[];
+  };
   history: Review[];
 }
 const REVIEW_STATUS: Record<ReviewStatus, { cls: string }> = {
@@ -273,6 +292,8 @@ export function PublishClient({
   const [sites, setSites] = useState<SiteSummary[]>([]);
   const [review, setReview] = useState<ReviewSummary | null>(null);
   const [reviewNote, setReviewNote] = useState('');
+  const [restoreNote, setRestoreNote] = useState('');
+  const [ackUnknown, setAckUnknown] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -402,6 +423,88 @@ export function PublishClient({
     current?.status === 'approved' ? (review?.assetsReplacedAfterApproval ?? []) : [];
   const approvalOutdated = outdatedAssets.length > 0;
   const approvalBlocks = !!review?.required && (current?.status !== 'approved' || approvalOutdated);
+  const eligibility = review?.eligibility ?? null;
+  // 過去の公開版へ戻す承認（D-14）：承認が必須の組織では、依頼 → 別の承認者の承認 → 実行
+  const restoreRequired = !!review?.required;
+  const restoreState = review?.restore ?? null;
+  const pubById = (id: string | null) => (id ? pubs.find((x) => x.id === id) : undefined);
+  const publishedAt = (id: string | null) => {
+    const x = pubById(id);
+    return x ? fmt(x.finishedAt ?? x.createdAt) : '—';
+  };
+  const liveText = (r: Review) =>
+    r.livePublicationNumber
+      ? t('publish.restoreReview.live', {
+          number: num(r.livePublicationNumber),
+          when: publishedAt(r.livePublicationId),
+        })
+      : t('publish.restoreReview.noLive');
+  const approvedRestoreFor = (p: Publication) =>
+    !!restoreState?.approved &&
+    restoreState.approved.targetPublicationId === p.id &&
+    !restoreState.approvedOutdated;
+
+  /** 過去の公開版へ戻す。承認が必須なら承認を依頼し、承認済みなら実行する（承認が任意なら直ちに戻す） */
+  function restore(p: Publication) {
+    if (restoreRequired && !approvedRestoreFor(p)) {
+      if (!confirm(t('publish.history.requestRestoreConfirm', { number: num(p.number) }))) return;
+      void act(
+        async () => {
+          await apiFetch(`${base}/reviews/restore`, {
+            body: { publicationId: p.id, note: restoreNote || undefined },
+          });
+          setRestoreNote('');
+          await loadReview();
+        },
+        t('publish.restoreReview.requestedNotice', { number: num(p.number) }),
+      );
+      return;
+    }
+    if (
+      !confirm(
+        t(
+          restoreRequired
+            ? 'publish.restoreReview.executeConfirm'
+            : 'publish.history.restoreConfirm',
+          {
+            number: num(p.number),
+          },
+        ),
+      )
+    )
+      return;
+    void act(
+      async () => {
+        try {
+          await apiFetch(`${base}/publications/restore`, {
+            body: { requestId: newRequestId(), publicationId: p.id },
+          });
+        } finally {
+          await Promise.all([loadPubs(), loadReview()]);
+        }
+      },
+      t('publish.history.restoredNotice', { number: num(p.number) }),
+    );
+  }
+
+  /** 復元の承認・差し戻し */
+  function decideRestore(r: Review, decision: 'approve' | 'reject') {
+    void act(
+      async () => {
+        try {
+          await apiFetch(`${base}/reviews/${r.id}/decision`, {
+            body: { decision, note: restoreNote || (decision === 'reject' ? '' : undefined) },
+          });
+          setRestoreNote('');
+        } finally {
+          await loadReview();
+        }
+      },
+      decision === 'approve'
+        ? t('publish.restoreReview.approvedNotice', { number: num(r.targetPublicationNumber ?? 0) })
+        : t('publish.restoreReview.rejectedNotice'),
+    );
+  }
   const primary = settings?.domains.find((d) => d.isPrimary && d.status === 'active');
   const publicUrl = primary?.url ?? settings?.subdomainUrl;
 
@@ -505,6 +608,18 @@ export function PublishClient({
           {current?.status === 'pending' && canApprove && current.requestedBy === meId && (
             <p className="adm-muted">{t('publish.review.selfRequested')}</p>
           )}
+          {current?.status === 'pending' && eligibility && eligibility.contributors.length > 0 && (
+            <p className="adm-muted" data-testid="review-contributors">
+              {t('publish.review.contributors', {
+                names: eligibility.contributors.join(t('publish.sep')),
+              })}
+            </p>
+          )}
+          {current?.status === 'pending' && eligibility?.reason === 'contributor' && (
+            <p className="adm-alert adm-alert--warn" role="status" data-testid="review-ineligible">
+              {t('publish.review.ineligible')}
+            </p>
+          )}
           {approvalOutdated && (
             <p className="adm-alert adm-alert--warn" role="status" data-testid="review-outdated">
               {t('publish.review.outdated', { count: num(outdatedAssets.length) })}
@@ -549,6 +664,23 @@ export function PublishClient({
           {current?.status === 'pending' && canApprove && current.requestedBy !== meId && (
             <div className="adm-stack">
               <p className="adm-muted">{t('publish.review.diffHint')}</p>
+              {eligibility?.canApprove && eligibility.unknownProvenance > 0 && (
+                <div className="adm-alert adm-alert--warn" data-testid="review-unknown-provenance">
+                  <p style={{ margin: 0 }}>
+                    {t('publish.review.unknownProvenance', {
+                      count: num(eligibility.unknownProvenance),
+                    })}
+                  </p>
+                  <label className="adm-row">
+                    <input
+                      type="checkbox"
+                      checked={ackUnknown}
+                      onChange={(e) => setAckUnknown(e.target.checked)}
+                    />
+                    <span>{t('publish.review.ackUnknown')}</span>
+                  </label>
+                </div>
+              )}
               <label className="adm-field">
                 <span>{t('publish.review.decisionLabel')}</span>
                 <textarea
@@ -562,14 +694,25 @@ export function PublishClient({
               <div className="adm-row">
                 <button
                   className="adm-btn adm-btn--primary"
-                  disabled={busy}
+                  disabled={
+                    busy ||
+                    eligibility?.canApprove === false ||
+                    (!!eligibility?.unknownProvenance && !ackUnknown)
+                  }
                   onClick={() =>
                     act(
                       async () => {
                         try {
                           await apiFetch(`${base}/reviews/${current.id}/decision`, {
-                            body: { decision: 'approve', note: reviewNote || undefined },
+                            body: {
+                              decision: 'approve',
+                              note: reviewNote || undefined,
+                              ...(eligibility?.unknownProvenance
+                                ? { acknowledgeUnknownProvenance: ackUnknown }
+                                : {}),
+                            },
                           });
+                          setAckUnknown(false);
                           setReviewNote('');
                         } finally {
                           await Promise.all([loadReview(), loadCheck()]);
@@ -800,6 +943,7 @@ export function PublishClient({
               className="adm-btn"
               disabled={busy || !!active}
               onClick={() => {
+                if (restoreRequired) return restore(previous);
                 if (
                   !confirm(
                     t('publish.history.rollbackConfirm', {
@@ -824,6 +968,181 @@ export function PublishClient({
             </button>
           )}
         </div>
+        {restoreRequired && restoreState && (restoreState.pending || restoreState.approved) && (
+          <div className="adm-stack adm-alert" data-testid="restore-review">
+            <strong>{t('publish.restoreReview.title')}</strong>
+            {restoreState.pending &&
+              (() => {
+                const r = restoreState.pending;
+                return (
+                  <>
+                    <p style={{ margin: 0 }} data-testid="restore-review-pending">
+                      {t('publish.restoreReview.pending', {
+                        target: num(r.targetPublicationNumber ?? 0),
+                        published: publishedAt(r.targetPublicationId),
+                        live: liveText(r),
+                      })}
+                    </p>
+                    <p className="adm-muted" style={{ margin: 0 }}>
+                      {t('publish.restoreReview.requested', {
+                        name: r.requestedByName,
+                        when: fmt(r.createdAt),
+                      })}
+                    </p>
+                    {r.requestNote && (
+                      <p style={{ margin: 0 }}>
+                        {t('publish.review.requestNote', { note: r.requestNote })}
+                      </p>
+                    )}
+                    {canApprove && r.requestedBy === meId && (
+                      <p className="adm-muted" style={{ margin: 0 }}>
+                        {t('publish.restoreReview.selfRequested')}
+                      </p>
+                    )}
+                    {canApprove && r.requestedBy !== meId && (
+                      <>
+                        <label className="adm-field">
+                          <span>{t('publish.review.decisionLabel')}</span>
+                          <textarea
+                            className="adm-input"
+                            rows={2}
+                            maxLength={1000}
+                            value={restoreNote}
+                            onChange={(e) => setRestoreNote(e.target.value)}
+                          />
+                        </label>
+                        <div className="adm-row">
+                          <button
+                            className="adm-btn adm-btn--primary"
+                            disabled={busy}
+                            onClick={() => decideRestore(r, 'approve')}
+                          >
+                            {t('publish.restoreReview.approve')}
+                          </button>
+                          <button
+                            className="adm-btn adm-btn--danger"
+                            disabled={busy}
+                            onClick={() => decideRestore(r, 'reject')}
+                          >
+                            {t('publish.restoreReview.reject')}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                    {(r.requestedBy === meId || canApprove) && (
+                      <div className="adm-row">
+                        <button
+                          className="adm-btn adm-btn--small"
+                          disabled={busy}
+                          onClick={() =>
+                            act(async () => {
+                              await apiFetch(`${base}/reviews/${r.id}/withdraw`, {
+                                method: 'POST',
+                              });
+                              await loadReview();
+                            }, t('publish.review.withdrawnNotice'))
+                          }
+                        >
+                          {t('publish.restoreReview.withdraw')}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            {restoreState.approved &&
+              (() => {
+                const r = restoreState.approved;
+                const target = pubById(r.targetPublicationId);
+                return (
+                  <>
+                    <p style={{ margin: 0 }} data-testid="restore-review-approved">
+                      {t('publish.restoreReview.approved', {
+                        target: num(r.targetPublicationNumber ?? 0),
+                        published: publishedAt(r.targetPublicationId),
+                        name: r.decidedByName ?? '',
+                      })}
+                    </p>
+                    {restoreState.approvedOutdated ? (
+                      <>
+                        <p
+                          className="adm-alert adm-alert--warn"
+                          role="status"
+                          data-testid="restore-outdated"
+                          style={{ margin: 0 }}
+                        >
+                          {t('publish.restoreReview.outdated')}
+                        </p>
+                        {canPublish && target && (
+                          <div className="adm-row">
+                            <button
+                              className="adm-btn"
+                              disabled={busy || !!active}
+                              onClick={() => restore(target)}
+                            >
+                              {t('publish.restoreReview.requestAgain')}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      canPublish &&
+                      target && (
+                        <div className="adm-row">
+                          <button
+                            className="adm-btn adm-btn--primary"
+                            data-testid="restore-execute"
+                            disabled={busy || !!active}
+                            onClick={() => restore(target)}
+                          >
+                            {t('publish.restoreReview.execute')}
+                          </button>
+                        </div>
+                      )
+                    )}
+                  </>
+                );
+              })()}
+          </div>
+        )}
+        {restoreRequired && restoreState && restoreState.history.length > 0 && (
+          <details>
+            <summary>
+              {t('publish.restoreReview.history', { count: restoreState.history.length })}
+            </summary>
+            <ul className="adm-list" data-testid="restore-review-history">
+              {restoreState.history.map((r) => (
+                <li key={r.id} className="adm-row">
+                  <span>
+                    {t('publish.restoreReview.historyItem', {
+                      target: num(r.targetPublicationNumber ?? 0),
+                      live: liveText(r),
+                    })}
+                  </span>
+                  <span className={`adm-badge ${REVIEW_STATUS[r.status].cls}`}>
+                    {t(`publish.review.status.${r.status}`)}
+                  </span>
+                  <span className="adm-muted">
+                    {t('publish.review.requested', {
+                      name: r.requestedByName,
+                      when: fmt(r.createdAt),
+                    })}
+                    {r.decidedByName &&
+                      t('publish.review.decidedBy', {
+                        name: r.decidedByName,
+                        when: fmt(r.decidedAt),
+                      })}
+                  </span>
+                  {r.decisionNote && (
+                    <span className="adm-muted">
+                      {t('publish.review.quoted', { note: r.decisionNote })}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {pubs.length === 0 ? (
           <p className="adm-muted">{t('publish.notPublished')}</p>
         ) : (
@@ -866,22 +1185,15 @@ export function PublishClient({
                 {canPublish && p.status === 'succeeded' && !p.live && (
                   <button
                     className="adm-btn adm-btn--small"
+                    data-testid={`restore-${p.number}`}
                     disabled={busy || !!active}
-                    onClick={() => {
-                      if (!confirm(t('publish.history.restoreConfirm', { number: num(p.number) })))
-                        return;
-                      void act(
-                        async () => {
-                          await apiFetch(`${base}/publications/restore`, {
-                            body: { requestId: newRequestId(), publicationId: p.id },
-                          });
-                          await loadPubs();
-                        },
-                        t('publish.history.restoredNotice', { number: num(p.number) }),
-                      );
-                    }}
+                    onClick={() => restore(p)}
                   >
-                    {t('publish.history.restore')}
+                    {!restoreRequired
+                      ? t('publish.history.restore')
+                      : approvedRestoreFor(p)
+                        ? t('publish.restoreReview.execute')
+                        : t('publish.history.requestRestore')}
                   </button>
                 )}
               </li>

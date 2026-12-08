@@ -55,19 +55,24 @@ export interface BillingOverview {
     price: Price | null;
     overLimits: string[];
   }[];
-  invoices: {
-    id: string;
-    number: string | null;
-    status: string;
-    currency: string;
-    total: number;
-    amountPaid: number;
-    refundedAmount: number;
-    periodStart: string | null;
-    periodEnd: string | null;
-    issuedAt: string;
-    hostedInvoiceUrl: string | null;
-  }[];
+  /** 請求書を見られる（所有者・管理者。D-14） */
+  canViewInvoices: boolean;
+  /** 所有者・管理者以外には null（一覧・金額・リンクを返さない） */
+  invoices:
+    | {
+        id: string;
+        number: string | null;
+        status: string;
+        currency: string;
+        total: number;
+        amountPaid: number;
+        refundedAmount: number;
+        periodStart: string | null;
+        periodEnd: string | null;
+        issuedAt: string;
+        hostedInvoiceUrl: string | null;
+      }[]
+    | null;
 }
 
 const STATE_BADGE: Record<State, string> = {
@@ -607,7 +612,11 @@ export function BillingClient({
           <h2 id="billing-invoices" className="adm-h2">
             {t('org.billing.invoices')}
           </h2>
-          {o.invoices.length === 0 ? (
+          {!o.invoices ? (
+            <p className="adm-muted" style={{ margin: 0 }} data-testid="invoices-restricted">
+              {t('org.billing.invoicesRestricted')}
+            </p>
+          ) : o.invoices.length === 0 ? (
             <p className="adm-muted" style={{ margin: 0 }}>
               {t('org.billing.noInvoices')}
             </p>

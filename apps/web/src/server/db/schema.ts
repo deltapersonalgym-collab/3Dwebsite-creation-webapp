@@ -1535,14 +1535,29 @@ export const siteReviews = pgTable(
     decidedByName: text('decided_by_name'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     decisionNote: text('decision_note'),
-    /** この承認で最後に公開した公開版 */
+    /** この承認で最後に公開した公開版（復元では、承認で戻した公開版。1回だけ使える） */
     publicationId: uuid('publication_id'),
+    /**
+     * 承認の対象（D-14）。publish：下書きの版の公開。restore：過去の公開版へ戻す
+     * （revision_id は戻す先の公開版の中身の版）
+     */
+    kind: text('kind').$type<'publish' | 'restore'>().notNull().default('publish'),
+    /** 復元：戻す先の公開版 */
+    targetPublicationId: uuid('target_publication_id'),
+    targetPublicationNumber: integer('target_publication_number'),
+    /** 復元：依頼の時に配信中だった公開版。承認の後に変わっていたら、その承認では戻せない */
+    livePublicationId: uuid('live_publication_id'),
+    livePublicationNumber: integer('live_publication_number'),
+    /** 記録者が分からない変更が差分にあることを、承認者が確かめて承認した（D-14） */
+    acknowledgedUnknownProvenance: boolean('acknowledged_unknown_provenance')
+      .notNull()
+      .default(false),
     ...timestamps,
   },
   (t) => [
-    // 1つのサイトで承認待ちは1件だけ
+    // 1つのサイトで承認待ちは種類ごとに1件だけ（公開の承認と復元の承認は別に待てる）
     uniqueIndex('site_reviews_one_pending_uq')
-      .on(t.siteId)
+      .on(t.siteId, t.kind)
       .where(sql`status = 'pending'`),
     index('site_reviews_site_idx').on(t.siteId, t.createdAt),
     index('site_reviews_org_status_idx').on(t.orgId, t.status),

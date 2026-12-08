@@ -11,7 +11,7 @@ export const publish = defineMessages({
       title: '公開',
       heading: '公開：{name}',
       toStudio: '制作スタジオへ',
-      lead: '下書きを確認してから公開します。公開版は作成が終わってから切り替わり、失敗・中止しても配信中の公開版はそのままです。過去の公開版へはすぐに戻せます。',
+      lead: '下書きを確認してから公開します。公開版は作成が終わってから切り替わり、失敗・中止しても配信中の公開版はそのままです。過去の公開版へ戻せます（公開に承認が必須の組織では、戻す前に別の承認者の承認が要ります）。',
     },
     version: '版 {number}',
     number: '公開 #{number}',
@@ -26,6 +26,30 @@ export const publish = defineMessages({
       draftAhead:
         '下書き（版 {draft}）は公開版（版 {live}）と異なります。公開するまで公開ページには反映されません。',
       delivered: '公開 #{number} を配信しました',
+    },
+    restoreReview: {
+      title: '過去の公開版へ戻す承認',
+      pending:
+        '承認待ち：公開 #{target}（{published}に公開）へ戻す。承認されるまで、配信中の{live}をそのまま配信します。',
+      approved: '承認済み：公開 #{target}（{published}に公開）へ戻す。承認：{name}',
+      live: '公開 #{number}（{when}）',
+      noLive: '公開版（なし）',
+      requested: '依頼：{name}（{when}）',
+      outdated:
+        '承認の後に公開中の版が変わったため、この承認では戻せません。今の公開中の版を確かめて、もう一度依頼してください。',
+      selfRequested: 'あなたが依頼した復元です。ほかの承認者に承認してもらってください。',
+      approve: '復元を承認する',
+      reject: '差し戻す',
+      execute: '承認された復元を実行する',
+      executeConfirm: '承認された復元を実行し、公開 #{number} の内容に戻しますか？',
+      requestAgain: 'もう一度依頼する',
+      withdraw: '依頼を取り下げる',
+      requestedNotice:
+        '公開 #{number} へ戻す承認を依頼しました。承認されるまで今の公開版を配信します',
+      approvedNotice: '公開 #{number} へ戻す復元を承認しました',
+      rejectedNotice: '復元の依頼を差し戻しました',
+      history: '復元の承認の履歴（{count}件）',
+      historyItem: '公開 #{target} へ戻す（配信中だった版：{live}）',
     },
     review: {
       title: '承認',
@@ -48,6 +72,12 @@ export const publish = defineMessages({
       rejectReason: '差し戻しの理由：{note}',
       comment: 'コメント：{note}',
       selfRequested: '自分が依頼した版は承認できません。別の承認者に依頼してください。',
+      ineligible:
+        'この版の公開の差分（公開中の版との違い）に、あなたの変更（編集・AIの提案の適用・素材の差し替え）が含まれるため承認できません。差分に関わっていない承認者に依頼してください。',
+      contributors: '公開中の版との差分に関わった人（承認できません）：{names}',
+      unknownProvenance:
+        'この差分には、記録者が分からない変更が{count}件あります（退会した人の変更など）。承認する前に、自分の変更が含まれていないことを確かめてください。',
+      ackUnknown: '記録者の分からない変更に、自分の変更が含まれていないことを確かめました',
       outdated:
         '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました（{count}件）。この承認では公開できません。差し替えた素材を確認してもらうため、もう一度承認を依頼してください。',
       noteLabel: '承認者への伝言（任意）',
@@ -125,6 +155,9 @@ export const publish = defineMessages({
       publishedBy: '公開：{name}',
       restore: 'この版に戻す',
       restoreConfirm: '公開 #{number} の内容に戻しますか？',
+      requestRestore: 'この版へ戻す承認を依頼',
+      requestRestoreConfirm:
+        '公開 #{number} へ戻す承認を依頼しますか？承認されるまで、今の公開版を配信し続けます。',
     },
     domains: {
       title: '公開先・ドメイン',
@@ -326,7 +359,7 @@ export const publish = defineMessages({
       title: 'Publish',
       heading: 'Publish: {name}',
       toStudio: 'Open studio',
-      lead: 'Review the draft, then publish. The live site switches over only after the new version is built; if publishing fails or is canceled, the live version stays as it is. You can roll back to an earlier published version at any time.',
+      lead: 'Review the draft, then publish. The live site switches over only after the new version is built; if publishing fails or is canceled, the live version stays as it is. You can roll back to an earlier published version (in organizations that require approval, another approver must approve the rollback first).',
     },
     version: 'Version {number}',
     number: 'Publish #{number}',
@@ -342,6 +375,30 @@ export const publish = defineMessages({
       draftAhead:
         'The draft (version {draft}) differs from the published version (version {live}). Changes will not appear on the live site until you publish.',
       delivered: 'Publish #{number} is now live',
+    },
+    restoreReview: {
+      title: 'Approval to restore a previous version',
+      pending:
+        'Waiting for approval: restore publish #{target} (published {published}). Until it is approved, {live} stays live.',
+      approved: 'Approved: restore publish #{target} (published {published}). Approved by {name}',
+      live: 'publish #{number} ({when})',
+      noLive: 'no published version',
+      requested: 'Requested by {name} ({when})',
+      outdated:
+        'The live version changed after this approval, so it can no longer be used. Check the current live version and request approval again.',
+      selfRequested: 'You requested this restore. Ask another approver to approve it.',
+      approve: 'Approve restore',
+      reject: 'Send back',
+      execute: 'Run approved restore',
+      executeConfirm: 'Run the approved restore and go back to the content of publish #{number}?',
+      requestAgain: 'Request again',
+      withdraw: 'Withdraw request',
+      requestedNotice:
+        'Requested approval to restore publish #{number}. The current version stays live until it is approved',
+      approvedNotice: 'Approved the restore of publish #{number}',
+      rejectedNotice: 'Sent the restore request back',
+      history: 'Restore approval history ({count})',
+      historyItem: 'Restore publish #{target} (live at the time: {live})',
     },
     review: {
       title: 'Approval',
@@ -364,6 +421,13 @@ export const publish = defineMessages({
       rejectReason: 'Requested changes: {note}',
       comment: 'Comment: {note}',
       selfRequested: 'You cannot approve a version you requested. Ask another approver.',
+      ineligible:
+        'You cannot approve this version because the changes since the live version include your own work (edits, applied AI suggestions or replaced assets). Ask an approver who was not involved in these changes.',
+      contributors:
+        'People involved in the changes since the live version (cannot approve): {names}',
+      unknownProvenance:
+        'These changes include {count} change(s) whose author is not recorded (for example, by someone who has left). Before approving, make sure none of them are yours.',
+      ackUnknown: 'I checked that the changes with no recorded author do not include my own work',
       outdated:
         '{count} asset(s) used by this version (images or 3D models) were replaced after approval, so this approval cannot be used to publish. Request approval again so the replaced assets are reviewed.',
       noteLabel: 'Message to the approver (optional)',
@@ -444,6 +508,9 @@ export const publish = defineMessages({
       publishedBy: 'Published by {name}',
       restore: 'Restore this version',
       restoreConfirm: 'Restore the content of publish #{number}?',
+      requestRestore: 'Request approval to restore',
+      requestRestoreConfirm:
+        'Request approval to restore publish #{number}? The current version stays live until it is approved.',
     },
     domains: {
       title: 'Site address and domains',
@@ -653,7 +720,7 @@ export const publish = defineMessages({
       title: '공개',
       heading: '공개: {name}',
       toStudio: '제작 스튜디오로',
-      lead: '초안을 확인한 뒤 공개합니다. 공개 버전은 생성이 끝난 뒤에 전환되며, 실패하거나 중지해도 현재 공개 중인 버전은 그대로 유지됩니다. 이전 공개 버전으로 바로 되돌릴 수 있습니다.',
+      lead: '초안을 확인한 뒤 공개합니다. 공개 버전은 생성이 끝난 뒤에 전환되며, 실패하거나 중지해도 현재 공개 중인 버전은 그대로 유지됩니다. 이전 공개 버전으로 되돌릴 수 있습니다(공개 승인이 필수인 조직에서는 되돌리기 전에 다른 승인자의 승인이 필요합니다).',
     },
     version: '버전 {number}',
     number: '공개 #{number}',
@@ -668,6 +735,30 @@ export const publish = defineMessages({
       draftAhead:
         '초안(버전 {draft})이 공개 버전(버전 {live})과 다릅니다. 공개하기 전까지는 공개 페이지에 반영되지 않습니다.',
       delivered: '공개 #{number}을(를) 배포했습니다',
+    },
+    restoreReview: {
+      title: '이전 공개 버전으로 되돌리는 승인',
+      pending:
+        '승인 대기: 공개 #{target}({published} 공개)(으)로 되돌립니다. 승인될 때까지 {live}을(를) 계속 제공합니다.',
+      approved: '승인됨: 공개 #{target}({published} 공개)(으)로 되돌립니다. 승인: {name}',
+      live: '공개 #{number}({when})',
+      noLive: '공개 버전(없음)',
+      requested: '요청: {name}({when})',
+      outdated:
+        '승인 후 공개 중인 버전이 바뀌어 이 승인으로는 되돌릴 수 없습니다. 현재 공개 버전을 확인하고 다시 요청하세요.',
+      selfRequested: '내가 요청한 복원입니다. 다른 승인자에게 승인을 받으세요.',
+      approve: '복원 승인',
+      reject: '반려',
+      execute: '승인된 복원 실행',
+      executeConfirm: '승인된 복원을 실행해 공개 #{number}의 내용으로 되돌릴까요?',
+      requestAgain: '다시 요청',
+      withdraw: '요청 취소',
+      requestedNotice:
+        '공개 #{number}(으)로 되돌리는 승인을 요청했습니다. 승인될 때까지 현재 공개 버전을 제공합니다',
+      approvedNotice: '공개 #{number}(으)로 되돌리는 복원을 승인했습니다',
+      rejectedNotice: '복원 요청을 반려했습니다',
+      history: '복원 승인 기록({count}건)',
+      historyItem: '공개 #{target}(으)로 되돌리기(당시 공개 버전: {live})',
     },
     review: {
       title: '승인',
@@ -690,6 +781,12 @@ export const publish = defineMessages({
       rejectReason: '반려 사유: {note}',
       comment: '코멘트: {note}',
       selfRequested: '내가 요청한 버전은 승인할 수 없습니다. 다른 승인자에게 요청하세요.',
+      ineligible:
+        '이 버전의 공개 차이(공개 중인 버전과의 차이)에 내 변경(편집·AI 제안 적용·소재 교체)이 포함되어 있어 승인할 수 없습니다. 이 변경에 관여하지 않은 승인자에게 요청하세요.',
+      contributors: '공개 중인 버전과의 차이에 관여한 사람(승인 불가): {names}',
+      unknownProvenance:
+        '이 차이에는 기록자를 알 수 없는 변경이 {count}건 있습니다(탈퇴한 사람의 변경 등). 승인하기 전에 내 변경이 포함되지 않았는지 확인하세요.',
+      ackUnknown: '기록자를 알 수 없는 변경에 내 변경이 포함되지 않았음을 확인했습니다',
       outdated:
         '승인 후 이 버전에서 사용하는 소재(이미지·3D 모델)가 교체되었습니다({count}건). 이 승인으로는 공개할 수 없습니다. 교체한 소재를 확인받도록 다시 승인을 요청하세요.',
       noteLabel: '승인자에게 남길 메시지(선택)',
@@ -768,6 +865,9 @@ export const publish = defineMessages({
       publishedBy: '공개: {name}',
       restore: '이 버전으로 되돌리기',
       restoreConfirm: '공개 #{number}의 내용으로 되돌릴까요?',
+      requestRestore: '이 버전으로 되돌리는 승인 요청',
+      requestRestoreConfirm:
+        '공개 #{number}(으)로 되돌리는 승인을 요청할까요? 승인될 때까지 현재 공개 버전을 계속 제공합니다.',
     },
     domains: {
       title: '공개 주소·도메인',

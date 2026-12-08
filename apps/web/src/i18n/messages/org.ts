@@ -44,7 +44,9 @@ export const org = defineMessages({
       summary: '{name}（/app/{slug}）',
       approval: '公開の承認',
       approvalHelp:
-        'オンにすると、下書きは承認者の承認を受けた版だけを公開できます。承認の後に下書きを変えると、もう一度承認が必要です。依頼した本人は承認できません。前の公開版へ戻す操作は、緊急時のため承認なしでできます（履歴に残ります）。',
+        'オンにすると、下書きは承認者の承認を受けた版だけを公開できます。承認の後に下書きを変えると、もう一度承認が必要です。依頼した本人と、公開中の版との差分に関わった人（編集・AIの提案の適用・素材の差し替え。所有者も含む）は承認できません。前の公開版へ戻す操作にも、依頼した人とは別の承認者の承認が必要です（承認を待つ間は今の公開版を配信し続けます）。',
+      approvalSeparate:
+        '必須にすると、変更した人とは別に、承認の権限を持つ人（所有者・管理者・承認者）がもう1人必要です。1人で運用する場合はオフのままにしてください（オフなら、公開の権限で直ちに公開・復元できます）。',
       approvalOn: '公開に承認を必須にしました',
       approvalOff: '公開の承認を任意にしました',
       approvalLabel: '公開に承認を必須にする',
@@ -230,6 +232,8 @@ export const org = defineMessages({
         'お支払いはクレジットカードで、決済サービスの画面で行います。カード番号はこのサービスに保存しません。 契約が終わると公開中のサイトの表示を止め、{retention}日後にサイト・素材を削除します（それまでに再び申し込めば元に戻ります）。お支払いができなかったときは{grace}日の猶予の後、公開・AI・追加を止めます。',
       invoices: '請求書',
       noInvoices: 'まだ請求はありません。',
+      invoicesRestricted:
+        '請求書（一覧・金額・ダウンロード）は所有者・管理者だけが見られます。AIの利用と上限は制作スタジオの「AIに依頼」で確かめられます。',
       colIssued: '発行日',
       colNumber: '番号',
       colAmount: '金額',
@@ -455,7 +459,9 @@ export const org = defineMessages({
       summary: '{name} (/app/{slug})',
       approval: 'Publishing approval',
       approvalHelp:
-        'When this is on, only versions approved by an approver can be published. If the draft changes after approval, it must be approved again. People cannot approve their own requests. Rolling back to a previous published version does not need approval, so you can act quickly in an emergency (it is recorded in the history).',
+        'When this is on, only versions approved by an approver can be published. If the draft changes after approval, it must be approved again. The requester and anyone responsible for changes between the live version and the candidate (edits, applied AI suggestions, replaced assets — owners included) cannot approve. Restoring a previous published version also needs approval from someone other than the requester (the current version stays live while it waits).',
+      approvalSeparate:
+        'Requiring approval means you need at least one more person with approval rights (owner, admin or approver) besides the person who made the changes. If you work alone, leave this off (then anyone who can publish can publish and restore right away).',
       approvalOn: 'Approval is now required for publishing',
       approvalOff: 'Approval is now optional for publishing',
       approvalLabel: 'Require approval for publishing',
@@ -644,6 +650,8 @@ export const org = defineMessages({
         'Payment is made by credit card on the payment service’s page. Card numbers are not stored in this service. When your plan ends, published sites go offline and sites and assets are deleted {retention, plural, one {# day} other {# days}} later (subscribing again before then restores them). If a payment fails, publishing, AI and adding new items are paused after a {grace}-day grace period.',
       invoices: 'Invoices',
       noInvoices: 'No invoices yet.',
+      invoicesRestricted:
+        'Only owners and admins can see invoices (list, amounts and downloads). You can check AI usage and limits under “Ask AI” in the studio.',
       colIssued: 'Issued',
       colNumber: 'Number',
       colAmount: 'Amount',
@@ -868,7 +876,9 @@ export const org = defineMessages({
       summary: '{name}(/app/{slug})',
       approval: '공개 승인',
       approvalHelp:
-        '켜면 승인자의 승인을 받은 버전만 공개할 수 있습니다. 승인 후 초안을 변경하면 다시 승인을 받아야 합니다. 요청한 본인은 승인할 수 없습니다. 이전 공개 버전으로 되돌리는 작업은 긴급 상황에 대비해 승인 없이 할 수 있습니다(기록에 남습니다).',
+        '켜면 승인자의 승인을 받은 버전만 공개할 수 있습니다. 승인 후 초안을 변경하면 다시 승인을 받아야 합니다. 요청한 본인과 공개 중인 버전과의 차이에 관여한 사람(편집·AI 제안 적용·소재 교체, 소유자 포함)은 승인할 수 없습니다. 이전 공개 버전으로 되돌리는 작업에도 요청한 사람과 다른 승인자의 승인이 필요합니다(승인을 기다리는 동안 현재 공개 버전을 계속 제공합니다).',
+      approvalSeparate:
+        '필수로 하면 변경한 사람과 별도로 승인 권한이 있는 사람(소유자·관리자·승인자)이 1명 더 필요합니다. 혼자 운영한다면 끈 상태로 두세요(끄면 공개 권한으로 바로 공개·복원할 수 있습니다).',
       approvalOn: '공개 시 승인을 필수로 설정했습니다',
       approvalOff: '공개 승인을 선택 사항으로 설정했습니다',
       approvalLabel: '공개 시 승인 필수',
@@ -1053,6 +1063,8 @@ export const org = defineMessages({
         '결제는 신용카드로 결제 서비스 화면에서 진행합니다. 카드 번호는 이 서비스에 저장하지 않습니다. 계약이 종료되면 공개 중인 사이트의 표시를 중지하고 {retention}일 후에 사이트와 소재를 삭제합니다(그 전에 다시 신청하면 복원됩니다). 결제가 되지 않은 경우 {grace}일의 유예 기간 후 공개·AI·추가 기능을 중지합니다.',
       invoices: '청구서',
       noInvoices: '아직 청구 내역이 없습니다.',
+      invoicesRestricted:
+        '청구서(목록·금액·다운로드)는 소유자와 관리자만 볼 수 있습니다. AI 이용과 한도는 제작 스튜디오의 “AI에 요청”에서 확인할 수 있습니다.',
       colIssued: '발행일',
       colNumber: '번호',
       colAmount: '금액',

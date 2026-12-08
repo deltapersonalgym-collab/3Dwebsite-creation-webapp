@@ -41,6 +41,7 @@ import {
   decideReview,
   getReviewSummary,
   listPendingReviews,
+  requestRestoreReview,
   requestReview,
   withdrawReview,
 } from './reviews';
@@ -325,7 +326,9 @@ describe('公開の承認（M09）', () => {
     await updateOrg(owner.ctx, { requirePublishApproval: false });
   });
 
-  it('前の公開版へ戻すのは承認なしでできる（緊急時の切り戻し）。記録は残る', async () => {
+  // D-14（製品責任者の承認済み）：以前の方針（T-67：承認が必須でも、前の公開版へ戻すのは承認なし）を改め、
+  // 承認が必須の組織では、戻す前に別の承認者の承認を受ける。詳しい試験は reviews-d14.test.ts
+  it('承認が必須の組織では、前の公開版へ戻すにも別の承認者の承認が要る（D-14）。記録は残る', async () => {
     const { site } = await createSite(owner.ctx, { name: '切り戻し' });
     await rename(owner.ctx, site.id, '第1版');
     await requestPublish(publisher, site.id, {
@@ -344,6 +347,11 @@ describe('公開の承認（M09）', () => {
     const { publications } = await listPublications(owner.ctx, site.id);
     const first = publications.find((p) => p.number === 1)!;
     expect(first.status).toBe('succeeded');
+    await expect(
+      restorePublication(publisher, site.id, { requestId: rid(), publicationId: first.id }),
+    ).rejects.toMatchObject({ status: 409, code: 'approval_required' });
+    const { review } = await requestRestoreReview(publisher, site.id, { publicationId: first.id });
+    await decideReview(approver, site.id, review.id, { decision: 'approve' });
     const restored = await restorePublication(publisher, site.id, {
       requestId: rid(),
       publicationId: first.id,

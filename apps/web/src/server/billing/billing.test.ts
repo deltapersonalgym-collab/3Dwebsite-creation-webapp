@@ -237,7 +237,7 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
     expect(a.checkoutSessionId).toBeNull();
     const overview = await getBillingOverview(owner.ctx);
     expect(overview.invoices).toHaveLength(1);
-    expect(overview.invoices[0]).toMatchObject({ status: 'paid', total: 19800 });
+    expect(overview.invoices![0]).toMatchObject({ status: 'paid', total: 19800 });
     expect(overview.plans.find((p) => p.key === 'business')?.price).toMatchObject({
       amount: 19800,
       currency: 'jpy',

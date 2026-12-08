@@ -120,6 +120,13 @@
       "when": 1796748357255,
       "tag": "0016_voxigon_ai_free_allowance",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796749368707,
+      "tag": "0017_voxigon_review_kinds",
+      "breakpoints": true
     }
   ]
 }
