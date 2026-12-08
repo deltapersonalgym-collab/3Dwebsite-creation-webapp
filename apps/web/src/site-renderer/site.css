@@ -427,6 +427,35 @@
 .site-scene--scroll_explainer .site-scene__steps li[aria-current='step'] {
   color: var(--site-text);
 }
+/*
+ * 空間展示：入口の看板のように、短い見出しと行動ボタンを中央に置き、その下に展示空間を広く見せる。
+ * （商品回転は横並び、スクロール解説は見出しの後に固定の3Dと段階の説明）
+ */
+.site-root[data-scene-layout='spatial_exhibit']
+  .site-sections
+  > .site-section:first-child
+  .site-hero {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+  max-width: 880px;
+  margin: 0 auto;
+  padding-bottom: 0;
+}
+.site-root[data-scene-layout='spatial_exhibit']
+  .site-sections
+  > .site-section:first-child
+  .site-actions {
+  justify-content: center;
+}
+.site-root[data-scene-layout='spatial_exhibit'] .site-sections > .site-section:first-child {
+  padding-bottom: 12px;
+}
+.site-root[data-scene-layout='spatial_exhibit'] .site-scene-after .site-scene__viewport {
+  aspect-ratio: 21 / 9;
+  max-height: 72vh;
+}
 /* 商品回転を最初のセクションの横に置く */
 .site-split {
   display: grid;
@@ -483,6 +512,35 @@
   }
   .site-split {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /*
+   * スマホの最初の画面：主役のビジュアル → 短い見出し → 行動ボタンの順に、1画面（幅390px・高さ844px）に収める。
+   * PC の横並び（文章が左・ビジュアルが右）をそのまま縦に積むと、ビジュアルがボタンの下に隠れるため
+   */
+  .site-split > :not(.site-section) {
+    order: -1;
+  }
+  .site-split .site-scene__viewport {
+    aspect-ratio: 5 / 4;
+  }
+  .site-split > .site-section {
+    padding-top: 4px;
+  }
+  .site-split .site-hero {
+    gap: 14px;
+    padding-top: 0;
+  }
+  .site-split .site-hero__sub {
+    font-size: 1.02em;
+  }
+  .site-root[data-scene-layout='spatial_exhibit'] .site-scene-after .site-scene__viewport {
+    aspect-ratio: 4 / 3;
+  }
+  .site-root[data-scene-layout='spatial_exhibit']
+    .site-sections
+    > .site-section:first-child
+    .site-hero {
+    gap: 10px;
   }
   /* スクロール解説：スマホは上部に3Dを固定し、説明はその下を流れる */
   .site-scene--scroll_explainer {

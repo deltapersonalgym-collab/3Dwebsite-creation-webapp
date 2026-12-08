@@ -1,5 +1,5 @@
 import { defaultLang, type Cta, type Scene, type Section, type SiteLang } from '@mirai/site-schema';
-import type { CSSProperties, ReactNode } from 'react';
+import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { actionHref } from './links';
 import { SceneBlock } from './scene/SceneBlock';
 import { LANG_NAMES, SITE_STRINGS, type SiteStrings } from './strings';
@@ -579,8 +579,25 @@ export function SitePage({ ctx }: SitePageProps) {
     scene.display.desktop === 'split' &&
     scene.preset !== 'scroll_explainer' &&
     page.sections.length > 0;
+  /**
+   * 3D を最初のセクション（見出し・行動ボタン）の後に置く構図。
+   * スクロール解説：見出しを読んでから、3D を固定して段階の説明を流す。
+   * 空間展示：入口の看板（短い見出しとボタン）の下に展示空間を広く見せる。
+   * どちらも最初の画面に見出しと行動ボタンが入るようにする（3D を先頭に置くと画面の下に押し出される）。
+   */
+  const afterFirst =
+    !!scene &&
+    !split &&
+    (scene.preset === 'scroll_explainer' || scene.preset === 'spatial_exhibit') &&
+    page.sections.length > 0;
   return (
-    <div className="site-root" style={themeStyle(ctx)} data-page-id={page.id} lang={langOf(ctx)}>
+    <div
+      className="site-root"
+      style={themeStyle(ctx)}
+      data-page-id={page.id}
+      data-scene-layout={scene ? (split ? 'split' : afterFirst ? scene.preset : 'top') : undefined}
+      lang={langOf(ctx)}
+    >
       <a className="site-skip" href="#site-main">
         {str(ctx).skip}
       </a>
@@ -638,7 +655,7 @@ export function SitePage({ ctx }: SitePageProps) {
         )}
       </header>
       <main id="site-main" className="site-main">
-        {scene && !split && <SceneSlot scene={scene} ctx={ctx} split={false} />}
+        {scene && !split && !afterFirst && <SceneSlot scene={scene} ctx={ctx} split={false} />}
         <div className="site-sections">
           {page.sections.map((section, i) => {
             const attrs = layoutAttrs(section);
@@ -654,6 +671,15 @@ export function SitePage({ ctx }: SitePageProps) {
                 </div>
               </section>
             );
+            if (afterFirst && i === 0 && scene)
+              return (
+                <Fragment key={section.id}>
+                  {body}
+                  <div className="site-scene-after" style={attrs.style}>
+                    <SceneSlot scene={scene} ctx={ctx} split={false} />
+                  </div>
+                </Fragment>
+              );
             if (split && i === 0 && scene)
               return (
                 <div key="split" className="site-split" style={attrs.style}>
