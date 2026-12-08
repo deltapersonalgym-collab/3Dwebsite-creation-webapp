@@ -438,6 +438,26 @@
   max-width: 420px;
   overflow-wrap: anywhere;
 }
+/* 幅の狭い画面では、受信ごとに「受付・内容・送付」を縦に並べる（列を細くして1文字ずつ折り返さない） */
+@media (max-width: 640px) {
+  .forms-admin__scroll thead {
+    display: none;
+  }
+  .forms-admin__scroll table,
+  .forms-admin__scroll tbody,
+  .forms-admin__scroll tr,
+  .forms-admin__scroll td {
+    display: block;
+  }
+  .forms-admin__scroll tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .forms-admin__scroll td {
+    border: 0;
+    padding: 4px 0;
+  }
+}
 .forms-admin__deliveries {
   margin: 0;
   padding: 0;

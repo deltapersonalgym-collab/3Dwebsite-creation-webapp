@@ -37,6 +37,8 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.10' },
+        // 証跡の画面記録（E2E_SHOTS）のときは高精細で描く
+        ...(process.env.E2E_SHOTS ? { deviceScaleFactor: 2 } : {}),
       },
     },
     {
@@ -46,6 +48,7 @@ export default defineConfig({
         viewport: { width: 390, height: 844 },
         isMobile: false,
         extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.20' },
+        ...(process.env.E2E_SHOTS ? { deviceScaleFactor: 2 } : {}),
       },
     },
   ],

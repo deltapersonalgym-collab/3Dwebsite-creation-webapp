@@ -9,7 +9,15 @@ import {
   type Cookie,
   type Page,
 } from '@playwright/test';
-import { apiSignUp, expectNoHorizontalOverflow, SiteApi, uploadAsset, withE2eDb } from './helpers';
+import {
+  apiSignUp,
+  expectNoHorizontalOverflow,
+  shotScale,
+  SiteApi,
+  snap,
+  uploadAsset,
+  withE2eDb,
+} from './helpers';
 
 // M06 の実演（R06・R07）：事業情報の更新を差分承認・許可項目の自動反映で公開し、JS を無効にした閲覧者として
 // 公開ページ・構造化データ・サイトマップを確かめる。URL の変更と旧URLからの転送。
@@ -180,6 +188,7 @@ async function newVisitor(browser: Browser, opts: { javaScriptEnabled?: boolean 
   const ctx = await browser.newContext({
     extraHTTPHeaders: { 'x-forwarded-for': fx.xff },
     locale: 'ja-JP',
+    ...shotScale(),
     ...opts,
   });
   return { ctx, page: await ctx.newPage() };
@@ -258,6 +267,7 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
   await expect(pending).toContainText('リングライト R1');
   await expect(pending.locator('del')).toHaveText('24W');
   await expect(pending.locator('ins')).toHaveText('20W');
+  await snap(sync, 'facts-sync-pending', { mobile: true });
   if (isMobile()) await expectNoHorizontalOverflow(page);
 
   // 公開ページは承認するまで変わらない
@@ -286,6 +296,8 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
   await v.getByRole('link', { name: '資料請求' }).first().click();
   await expect(v.getByRole('heading', { name: 'カタログ請求' })).toBeVisible();
   expect(new URL(v.url()).pathname).toBe('/contact');
+  await v.goto(`${s.publicUrl}r1`);
+  await snap(v, 'public-r1-nojs', { fullPage: true });
 
   // 許可した項目は、確認済みになったときに承認なしで公開する
   await sync.getByText(/自動で反映する範囲/).click();
@@ -302,6 +314,7 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
   const auto = sync.getByTestId('sync-history').filter({ hasText: '18W' });
   await expect(auto).toContainText('自動');
   await expect(auto).toContainText('消費電力 20W→18W');
+  await snap(sync, 'facts-sync-history');
 
   // 自動の反映を取り消すと、公開ページも反映前に戻る
   await auto.getByRole('button', { name: '取り消す' }).click();
@@ -322,6 +335,7 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
     .fill('リングライト R1｜撮影・配信用の調光LEDライト');
   await settings.getByRole('button', { name: 'ページ設定を保存' }).click();
   await expect(page.getByLabel('ページ一覧')).toContainText('/ring-light');
+  await snap(page.getByLabel('ページ・デザイン・履歴'), 'page-settings', { mobile: true });
   if (isMobile()) await expectNoHorizontalOverflow(page);
   await page.getByRole('link', { name: '公開', exact: true }).click();
   await page.getByRole('button', { name: '公開する', exact: true }).click();
@@ -403,6 +417,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
     await v.getByRole('button', { name: '資料を請求する' }).click();
     await expect(v.getByRole('heading', { name: '送信しました' })).toBeVisible();
     await expect(v.locator('body')).toContainText('カタログをメールでお送りします。');
+    await snap(v, 'form-done');
   };
   await fill('資料 花子');
   // 戻って同じ内容をもう一度送っても、1件として記録する
@@ -485,6 +500,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
     )
     .toBe('failed');
   await expect(held).toContainText('CRM が 400 を返しました');
+  await snap(page, 'forms-failed', { mobile: true, fullPage: true });
   await held.getByRole('button', { name: '送り直す' }).click();
   await expect
     .poll(
@@ -500,6 +516,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   // 再送は同じ識別子で届き、受け手は重複を見分けられる
   expect(forHeld[0]!.headers['idempotency-key']).toBe(forHeld[1]!.headers['idempotency-key']);
   expect(forHeld[0]!.headers['idempotency-key']).not.toBe(payload.id);
+  await snap(list, 'forms-resent');
 
   // 成果画面のフォームの完了は、重複を除いた件数と到達を示す
   await page.goto(`${s.studio}/insights`);
@@ -555,6 +572,7 @@ test('計測の同意に従って実測・データなし・未接続を区別�
     .toBe(1);
   const banner = deny.page.getByRole('region', { name: '閲覧の集計について' });
   await expect(banner).toBeVisible();
+  await snap(deny.page, 'consent-banner', { mobile: true });
   await banner.getByRole('button', { name: '同意しない' }).click();
   await expect(banner).toBeHidden();
   await deny.page.goto(`${s.publicUrl}r1`);
@@ -594,6 +612,7 @@ test('計測の同意に従って実測・データなし・未接続を区別�
   const props = search.getByTestId('properties');
   await expect(props).toContainText('このサイト');
   await expect(props).toContainText('このサイトのホスト名ではありません');
+  await snap(search, 'search-properties');
   const host = new URL(s.publicUrl).hostname;
   await props.getByRole('button', { name: `sc-domain:${host}` }).click();
   await expectNotice(page, '接続しました');
@@ -609,6 +628,7 @@ test('計測の同意に従って実測・データなし・未接続を区別�
   await expect(search.locator('[data-state]')).toHaveText('模擬データ（実績ではありません）');
   await expect(search).toContainText(`sc-domain:${host}`);
   await expect(search.getByTestId('queries')).toContainText('リングライト R1');
+  await snap(page, 'insights', { mobile: true, fullPage: true });
 
   // 改善案は根拠（値・取得元）と期間を示す。書き換えた文面を下書きに適用する
   const proposal = page.locator('[data-testid="proposal"][data-kind="search_ctr"]');
@@ -619,6 +639,7 @@ test('計測の同意に従って実測・データなし・未接続を区別�
   await expect(proposal.locator('caption')).toHaveText(`根拠（${period[1]} 〜 ${period[2]}）`);
   await expect(proposal.locator('table')).toContainText('Google Search Console（模擬）');
   await expect(proposal).toContainText('期待する行動：');
+  await snap(proposal, 'insights-proposal');
   const newTitle = 'リングライト R1｜配信・撮影向けの調光LEDライト';
   await proposal.getByLabel(/ページのタイトル.*の新しい文面/).fill(newTitle);
   await proposal.getByRole('button', { name: '下書きに適用' }).click();

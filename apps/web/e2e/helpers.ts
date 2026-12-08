@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import pg from 'pg';
 
 export const PASSWORD = 'correct-horse-battery-9';
@@ -158,3 +158,24 @@ export async function withE2eDb<T>(fn: (c: pg.Client) => Promise<T>): Promise<T>
     await c.end();
   }
 }
+
+/**
+ * 証跡の画面記録。環境変数 E2E_SHOTS（保存先のディレクトリ）を指定したときだけ撮る。
+ * 既定は PC だけ。mobile: true なら幅390pxの端末でも撮る（名前に -390 を付ける）。
+ */
+export async function snap(
+  target: Page | Locator,
+  name: string,
+  opts: { mobile?: boolean; fullPage?: boolean } = {},
+) {
+  const dir = process.env.E2E_SHOTS;
+  if (!dir) return;
+  const mobile = test.info().project.name === 'mobile-390';
+  if (mobile && !opts.mobile) return;
+  const path = `${dir}/${name}${mobile ? '-390' : ''}.png`;
+  if ('goto' in target) await target.screenshot({ path, fullPage: opts.fullPage ?? false });
+  else await target.screenshot({ path });
+}
+
+/** 証跡を撮るときは高精細（2倍）で描く */
+export const shotScale = () => (process.env.E2E_SHOTS ? { deviceScaleFactor: 2 } : {});
