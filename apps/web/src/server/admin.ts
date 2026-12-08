@@ -5,6 +5,7 @@ import type { Database } from './db/client';
 import { organizations, users } from './db/schema';
 import { withSystem } from './db/tenant';
 import { AppError } from './errors';
+import { raiseOpsAlert } from './ops/alerts';
 import { recordAudit } from './services/audit';
 import { grantManualPlan, reconcileBilling, revokeManualPlan } from './services/billing';
 
@@ -16,6 +17,7 @@ const USAGE = [
   '  plan grant <組織のスラッグ> <プラン> [メモ]  個別の契約（請求書払いなど）を設定する（free / starter / business）',
   '  plan revoke <組織のスラッグ>             個別の契約をやめる（決済サービスの契約があればその状態に戻す）',
   '  billing reconcile [組織のスラッグ]       決済サービスの状態と照合し、差を直して報告する',
+  '  ops test-alert                           運営者への知らせ（ログとメール）を試験として出す',
 ].join('\n');
 
 type Result = { code: number; message: string };
@@ -81,8 +83,53 @@ async function billingCommand(db: Database, action: string, args: string[]): Pro
   return { code: r.failed.length ? 1 : 0, message: lines.join('\n') };
 }
 
+/**
+ * 運営者への知らせの経路を確かめる（本番公開の前・監視の設定の後。運用手順 15・16章）。
+ * 障害の知らせと同じ経路（ログ `ops.alert` と運営者全員へのメール）で、種類 `test` の知らせを出す。
+ * 何も止めずに確かめられる。毎回送る（実行ごとに別のキー）。
+ */
+async function opsCommand(db: Database, action: string): Promise<Result> {
+  if (action !== 'test-alert') return { code: 2, message: USAGE };
+  const operators = await withSystem(db, (tx) =>
+    tx.select({ id: users.id }).from(users).where(eq(users.platformRole, 'operator')),
+  );
+  if (operators.length === 0)
+    return { code: 1, message: '運営者がいません。先に operator grant で運営者を付けてください' };
+  const now = new Date();
+  await raiseOpsAlert(
+    db,
+    {
+      kind: 'test',
+      key: now.toISOString(),
+      subject: '知らせの試験（運用のコマンド）',
+      text: [
+        '運用のコマンド（ops test-alert）で出した試験の知らせです。障害ではありません。',
+        'このメールと、配備先のログの監視からの通知（msg: ops.alert）の両方が届くことを確かめてください。',
+        `時刻：${now.toISOString()}`,
+      ].join('\n'),
+      details: { via: 'admin-cli' },
+    },
+    now,
+  );
+  await withSystem(db, (tx) =>
+    recordAudit(tx, {
+      orgId: null,
+      actorUserId: null,
+      action: 'platform.ops_test_alert',
+      targetType: 'platform',
+      targetId: null,
+      data: { via: 'admin-cli', operators: operators.length },
+    }),
+  );
+  return {
+    code: 0,
+    message: `試験の知らせを出しました（ログ：ops.alert、メール：運営者 ${operators.length}人。メールはワーカーが送ります）`,
+  };
+}
+
 export async function runAdminCommand(db: Database, argv: string[]): Promise<Result> {
   const [group, action, arg, ...rest] = argv;
+  if (group === 'ops' && action) return opsCommand(db, action);
   if (group === 'plan' && action)
     return planCommand(
       db,

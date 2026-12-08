@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { runAdminCommand } from '../admin';
-import { emailOutbox, jobs, type Job } from '../db/schema';
+import { auditEvents, emailOutbox, jobs, type Job } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import { enqueueJob } from '../jobs/queue';
 import { JobError, JobWorker, type JobHandler } from '../jobs/worker';
@@ -242,5 +242,30 @@ describe('運営者への障害の知らせ（M10）', () => {
       notified: 0,
     });
     expect(errors.mock.calls.some((c) => c[0] === 'ops.alert_no_operator')).toBe(true);
+  });
+
+  it('運用のコマンドで試験の知らせを出せる（ログとメール。実行ごとに送る）', async () => {
+    const errors = vi.spyOn(log, 'error');
+    const before = (await alertJobs('test')).length;
+    const r1 = await runAdminCommand(db, ['ops', 'test-alert']);
+    expect(r1.code).toBe(0);
+    expect(r1.message).toContain('試験の知らせを出しました');
+    expect(
+      errors.mock.calls.some(
+        (c) => c[0] === 'ops.alert' && (c[1] as { kind?: string })?.kind === 'test',
+      ),
+    ).toBe(true);
+    // 続けて実行しても送る（1時間に1件にまとめない）
+    expect((await runAdminCommand(db, ['ops', 'test-alert'])).code).toBe(0);
+    const queued = await alertJobs('test');
+    expect(queued).toHaveLength(before + 2);
+    await deliver(queued.at(-1)!);
+    const [mail] = await opsMails('ops.test');
+    expect(mail?.subject).toContain('知らせの試験');
+    const audit = await withSystem(db, (tx) =>
+      tx.select().from(auditEvents).where(eq(auditEvents.action, 'platform.ops_test_alert')),
+    );
+    expect(audit.length).toBeGreaterThanOrEqual(2);
+    expect((await runAdminCommand(db, ['ops', 'unknown'])).code).toBe(2);
   });
 });
