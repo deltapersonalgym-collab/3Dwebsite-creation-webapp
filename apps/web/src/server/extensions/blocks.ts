@@ -219,7 +219,7 @@ export function injectExtensionBlocks(
 /**
  * 公開ページで拡張の枠を見守る小さなスクリプト。枠が notifyBlockReady() で知らせなければ
  * （拡張のサーバーの障害・読み込みの失敗）、見えるようになってから10秒で代わりの表示に戻す。
- * 高さの変更（80〜2000px）も受け付ける。
+ * 高さの変更（80〜2000px）も受け付ける。合図の取りこぼしを防ぐため、枠に mirai:block-hello を送って ready を送り直してもらう。
  */
 export const EXT_SCRIPT = `(function () {
   'use strict';
@@ -239,8 +239,13 @@ export const EXT_SCRIPT = `(function () {
     if (it.timer || it.ready) return;
     it.timer = setTimeout(function () { fail(it); }, WAIT);
   }
+  function hello(it) {
+    // 枠の合図がこのスクリプトより先に送られていた場合に備え、表示できているか問い合わせる
+    try { it.frame.contentWindow.postMessage({ type: 'mirai:block-hello' }, new URL(it.frame.src).origin); } catch (e) { /* 読み込み前 */ }
+  }
   items.forEach(function (it) {
-    it.frame.addEventListener('load', function () { watch(it); });
+    it.frame.addEventListener('load', function () { hello(it); watch(it); });
+    hello(it);
     it.frame.addEventListener('error', function () { fail(it); });
     if ('IntersectionObserver' in window) {
       var io = new IntersectionObserver(function (es) {

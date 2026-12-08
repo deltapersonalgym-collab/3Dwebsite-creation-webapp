@@ -41,6 +41,7 @@ import { withOrg, withSystem } from '../db/tenant';
 import { AppError } from '../errors';
 import { editFixtureDoc } from '../ai/fixtures';
 import { JobWorker } from '../jobs/worker';
+import { checkSubmittedManifest } from './platform';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import { createFact, reviewFact } from '../services/facts';
@@ -403,6 +404,29 @@ describe('拡張の登録と審査', () => {
       422,
       'manifest_invalid',
     );
+    // プラットフォーム自身（管理画面のオリジン・公開サイトのホスト名）は拡張の URL に使えない
+    for (const url of ['http://localhost:3000/blocks/x', 'http://shop.sites.localhost/blocks/x']) {
+      const own = await expectAppError(
+        registerExtension(dev.ctx, {
+          manifest: manifest({
+            blocks: [{ id: 'cal', name: '枠', url }],
+            permissions: ['site.read', 'facts.read', 'forms.read', 'pages.embed'],
+          }),
+        }),
+        422,
+        'manifest_invalid',
+      );
+      expect((own.details as { issues: { path: string }[] }).issues[0]!.path).toBe('blocks.0.url');
+    }
+    // 開発・試験では、同じ手元のホストでも別のポート（別のオリジン）の拡張のサーバーは使える
+    expect(
+      checkSubmittedManifest(
+        manifest({
+          blocks: [{ id: 'cal', name: '枠', url: 'http://localhost:4020/blocks/x' }],
+          permissions: ['site.read', 'facts.read', 'forms.read', 'pages.embed'],
+        }),
+      ).blocks[0]!.url,
+    ).toBe('http://localhost:4020/blocks/x');
     await expectAppError(
       registerExtension(dev.ctx, { manifest: '{"broken":' }),
       422,

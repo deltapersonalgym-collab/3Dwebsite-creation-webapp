@@ -364,6 +364,12 @@ export function Studio(props: {
         </Link>
         <Link
           className="adm-btn adm-btn--small"
+          href={`/app/${props.orgSlug}/sites/${props.siteId}/extensions`}
+        >
+          拡張
+        </Link>
+        <Link
+          className="adm-btn adm-btn--small"
           href={`/app/${props.orgSlug}/sites/${props.siteId}/publish`}
         >
           公開

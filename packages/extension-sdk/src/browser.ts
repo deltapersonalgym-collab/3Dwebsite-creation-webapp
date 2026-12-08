@@ -10,6 +10,8 @@ import { BLOCK_CONTEXT_PARAM } from './constants';
 
 export const BLOCK_READY_MESSAGE = 'mirai:block-ready';
 export const BLOCK_RESIZE_MESSAGE = 'mirai:block-resize';
+/** 公開ページから枠への問い合わせ。表示できていれば ready を送り直す（読み込みの順番で合図を取りこぼさないため） */
+export const BLOCK_HELLO_MESSAGE = 'mirai:block-hello';
 
 function post(message: { type: string; height?: number }) {
   if (typeof window === 'undefined' || window.parent === window) return;
@@ -17,13 +19,32 @@ function post(message: { type: string; height?: number }) {
   window.parent.postMessage(message, '*');
 }
 
+let ready = false;
+let lastHeight: number | undefined;
+let listening = false;
+
+function readyMessage() {
+  return { type: BLOCK_READY_MESSAGE, ...(lastHeight ? { height: lastHeight } : {}) };
+}
+
 /** 表示できたことを知らせる。height（px、80〜2000）を渡すと枠の高さも合わせる */
 export function notifyBlockReady(opts: { height?: number } = {}): void {
-  post({ type: BLOCK_READY_MESSAGE, ...(opts.height ? { height: opts.height } : {}) });
+  ready = true;
+  lastHeight = opts.height ?? lastHeight;
+  post(readyMessage());
+  if (listening || typeof window === 'undefined' || !window.addEventListener) return;
+  listening = true;
+  // 公開ページの見守りのスクリプトがこの合図より後に動いた場合に備え、問い合わせに答える
+  window.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as { type?: unknown } | null;
+    if (ready && e.source === window.parent && d && d.type === BLOCK_HELLO_MESSAGE)
+      post(readyMessage());
+  });
 }
 
 /** 枠の高さを変える（px、80〜2000） */
 export function resizeBlock(height: number): void {
+  lastHeight = height;
   post({ type: BLOCK_RESIZE_MESSAGE, height });
 }
 

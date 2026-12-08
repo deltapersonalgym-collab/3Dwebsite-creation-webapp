@@ -166,15 +166,17 @@ export async function withE2eDb<T>(fn: (c: pg.Client) => Promise<T>): Promise<T>
 export async function snap(
   target: Page | Locator,
   name: string,
-  opts: { mobile?: boolean; fullPage?: boolean } = {},
+  /** mask: 画面記録に残さない部分（秘密鍵など。塗りつぶす） */
+  opts: { mobile?: boolean; fullPage?: boolean; mask?: Locator[] } = {},
 ) {
   const dir = process.env.E2E_SHOTS;
   if (!dir) return;
   const mobile = test.info().project.name === 'mobile-390';
   if (mobile && !opts.mobile) return;
   const path = `${dir}/${name}${mobile ? '-390' : ''}.png`;
-  if ('goto' in target) await target.screenshot({ path, fullPage: opts.fullPage ?? false });
-  else await target.screenshot({ path });
+  const mask = opts.mask ?? [];
+  if ('goto' in target) await target.screenshot({ path, fullPage: opts.fullPage ?? false, mask });
+  else await target.screenshot({ path, mask });
 }
 
 /** 証跡を撮るときは高精細（2倍）で描く */

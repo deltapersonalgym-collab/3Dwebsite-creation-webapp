@@ -1,0 +1,199 @@
+'use client';
+
+/**
+ * 拡張の設定の入力欄（manifest の settings の項目から作る）。
+ * secret の項目は値を表示せず、保存済みなら「変えるときだけ入力」とする。
+ */
+export interface ExtensionSettingField {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'url' | 'secret';
+  required?: boolean;
+  help?: string;
+  default?: string | number | boolean;
+  options?: { value: string; label: string }[];
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  /** secret の項目に値が保存されているか */
+  configured?: boolean;
+}
+
+export type ExtensionSettingValue = string | number | boolean | null;
+export type ExtensionSettingValues = Record<string, ExtensionSettingValue>;
+
+/** 設定の初期値（保存済みの値、なければ既定値。secret は空） */
+export function initialSettingValues(
+  fields: ExtensionSettingField[],
+  saved: Record<string, unknown> = {},
+): ExtensionSettingValues {
+  const out: ExtensionSettingValues = {};
+  for (const f of fields) {
+    if (f.type === 'secret') {
+      out[f.key] = '';
+      continue;
+    }
+    const v = saved[f.key] ?? f.default;
+    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[f.key] = v;
+    else out[f.key] = f.type === 'boolean' ? false : '';
+  }
+  return out;
+}
+
+export function ExtensionSettingsFields({
+  fields,
+  values,
+  onChange,
+  errors = {},
+  disabled = false,
+  idPrefix,
+}: {
+  fields: ExtensionSettingField[];
+  values: ExtensionSettingValues;
+  onChange: (next: ExtensionSettingValues) => void;
+  errors?: Record<string, string>;
+  disabled?: boolean;
+  idPrefix: string;
+}) {
+  if (fields.length === 0) return <p className="adm-muted">設定する項目はありません。</p>;
+  const set = (key: string, v: ExtensionSettingValue) => onChange({ ...values, [key]: v });
+  return (
+    <div className="adm-stack">
+      {fields.map((f) => {
+        const id = `${idPrefix}-${f.key}`;
+        const v = values[f.key];
+        const err = errors[f.key];
+        const describedBy = [f.help ? `${id}-help` : '', err ? `${id}-err` : '']
+          .filter(Boolean)
+          .join(' ');
+        const extra = (
+          <>
+            {f.help && (
+              <small id={`${id}-help`} className="adm-muted">
+                {f.help}
+              </small>
+            )}
+            {err && (
+              <small id={`${id}-err`} className="ext-admin__error" role="alert">
+                {err}
+              </small>
+            )}
+          </>
+        );
+        if (f.type === 'boolean')
+          return (
+            <div key={f.key} className="adm-field">
+              <label className="adm-row" htmlFor={id}>
+                <input
+                  id={id}
+                  type="checkbox"
+                  checked={v === true}
+                  disabled={disabled}
+                  onChange={(e) => set(f.key, e.target.checked)}
+                />
+                {f.label}
+              </label>
+              {extra}
+            </div>
+          );
+        const label = (
+          <label htmlFor={id}>
+            {f.label}
+            {f.required ? '（必須）' : ''}
+          </label>
+        );
+        if (f.type === 'select')
+          return (
+            <div key={f.key} className="adm-field">
+              {label}
+              <select
+                id={id}
+                value={v === null || v === undefined ? '' : String(v)}
+                disabled={disabled}
+                aria-invalid={!!err || undefined}
+                aria-describedby={describedBy || undefined}
+                onChange={(e) => set(f.key, e.target.value)}
+              >
+                <option value="">選択してください</option>
+                {f.options?.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              {extra}
+            </div>
+          );
+        if (f.type === 'textarea')
+          return (
+            <div key={f.key} className="adm-field">
+              {label}
+              <textarea
+                id={id}
+                value={v === null || v === undefined ? '' : String(v)}
+                maxLength={f.maxLength}
+                disabled={disabled}
+                rows={4}
+                aria-invalid={!!err || undefined}
+                aria-describedby={describedBy || undefined}
+                onChange={(e) => set(f.key, e.target.value)}
+              />
+              {extra}
+            </div>
+          );
+        return (
+          <div key={f.key} className="adm-field">
+            {label}
+            <input
+              id={id}
+              type={
+                f.type === 'number'
+                  ? 'number'
+                  : f.type === 'url'
+                    ? 'url'
+                    : f.type === 'secret'
+                      ? 'password'
+                      : 'text'
+              }
+              autoComplete={f.type === 'secret' ? 'off' : undefined}
+              placeholder={
+                f.type === 'secret' && f.configured ? '保存済み（変えるときだけ入力）' : undefined
+              }
+              value={v === null || v === undefined ? '' : String(v)}
+              maxLength={f.maxLength}
+              min={f.min}
+              max={f.max}
+              disabled={disabled}
+              aria-invalid={!!err || undefined}
+              aria-describedby={describedBy || undefined}
+              onChange={(e) =>
+                set(
+                  f.key,
+                  f.type === 'number' && e.target.value !== ''
+                    ? Number(e.target.value)
+                    : e.target.value,
+                )
+              }
+            />
+            {extra}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 送る値：空の secret は送らない（今の値を保つ）、空の数値は送らない */
+export function settingsForSubmit(
+  fields: ExtensionSettingField[],
+  values: ExtensionSettingValues,
+): ExtensionSettingValues {
+  const out: ExtensionSettingValues = {};
+  for (const f of fields) {
+    const v = values[f.key];
+    if (v === undefined || v === null) continue;
+    if (v === '' && (f.type === 'secret' || f.type === 'number')) continue;
+    out[f.key] = v;
+  }
+  return out;
+}

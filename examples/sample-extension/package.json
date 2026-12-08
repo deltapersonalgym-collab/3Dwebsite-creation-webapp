@@ -1,0 +1,28 @@
+{
+  "name": "@mirai/sample-extension",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "拡張のサンプル：営業カレンダー（公開ページのブロック・公開イベント・権限付き API）",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "manifest": "tsx src/print-manifest.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mirai/extension-sdk": "workspace:*",
+    "esbuild": "0.28.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "22.20.7",
+    "eslint": "9.39.5",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "4.1.12"
+  }
+}

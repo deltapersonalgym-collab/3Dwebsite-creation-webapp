@@ -132,19 +132,32 @@ describe('ブロックの中で使う関数（ブラウザー）', () => {
     const { notifyBlockReady, resizeBlock, blockContextToken } = await import('./browser');
     const sent: unknown[] = [];
     const parent = { postMessage: (m: unknown, origin: string) => sent.push([m, origin]) };
+    const listeners: ((e: { source: unknown; data: unknown }) => void)[] = [];
     const g = globalThis as unknown as { window?: unknown };
-    g.window = { parent };
+    g.window = {
+      parent,
+      addEventListener: (_t: string, fn: (e: { source: unknown; data: unknown }) => void) =>
+        listeners.push(fn),
+    };
     try {
       notifyBlockReady({ height: 420 });
       resizeBlock(500);
       notifyBlockReady();
+      // 公開ページからの問い合わせには、最後の高さで ready を送り直す（ほかの送り元・種類は無視）
+      for (const fn of listeners) {
+        fn({ source: parent, data: { type: 'mirai:block-hello' } });
+        fn({ source: {}, data: { type: 'mirai:block-hello' } });
+        fn({ source: parent, data: { type: 'other' } });
+      }
     } finally {
       delete g.window;
     }
+    expect(listeners).toHaveLength(1);
     expect(sent).toEqual([
       [{ type: 'mirai:block-ready', height: 420 }, '*'],
       [{ type: 'mirai:block-resize', height: 500 }, '*'],
-      [{ type: 'mirai:block-ready' }, '*'],
+      [{ type: 'mirai:block-ready', height: 500 }, '*'],
+      [{ type: 'mirai:block-ready', height: 500 }, '*'],
     ]);
     expect(blockContextToken('?a=1&mx=abc.def')).toBe('abc.def');
     expect(blockContextToken('?a=1')).toBeNull();

@@ -25,6 +25,11 @@ export function AdminNav({
       match: (p: string) => p.startsWith(`/app/${orgSlug}/assets`),
     },
     {
+      href: `/app/${orgSlug}/extensions`,
+      label: '拡張の開発',
+      match: (p: string) => p.startsWith(`/app/${orgSlug}/extensions`),
+    },
+    {
       href: `/app/${orgSlug}/members`,
       label: 'メンバー',
       match: (p: string) => p.startsWith(`/app/${orgSlug}/members`),

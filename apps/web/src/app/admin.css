@@ -530,3 +530,110 @@
   margin: 0;
   font-size: 1.05rem;
 }
+
+/* 拡張の導入・開発・審査（M07） */
+.ext-admin__perms {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 4px;
+}
+.ext-admin__perms .adm-badge {
+  margin-left: 6px;
+}
+.ext-admin__consent {
+  border: 2px solid var(--color-accent);
+}
+.ext-admin__catalog {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.ext-admin__inst details > summary,
+.ext-dev details > summary,
+.ext-ops details > summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.ext-admin__inst .adm-table,
+.ext-dev .adm-table,
+.ext-ops .adm-table {
+  display: block;
+  overflow-x: auto;
+}
+.ext-admin__error {
+  color: var(--color-danger);
+}
+.ext-dev__secret {
+  display: block;
+  padding: 8px;
+  margin: 4px 0 8px;
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  word-break: break-all;
+  user-select: all;
+}
+.ext-dev__issues {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.ext-dev textarea[name='manifest'] {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  min-height: 240px;
+}
+/* 審査の manifest・拡張の id は幅の狭い画面で折り返す（グリッドの列を押し広げない） */
+.ext-ops pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  margin: 4px 0 0;
+}
+.ext-ops > *,
+.ext-ops .adm-card > *,
+.ext-dev .adm-card > *,
+.ext-admin .adm-card > * {
+  min-width: 0;
+}
+.ext-ops h2 code,
+.ext-dev h2 code {
+  overflow-wrap: anywhere;
+}
+/* 審査の画面の項目（増えた権限など長い文言のバッジ）も狭い画面では折り返す */
+.forms-admin__fields > * {
+  min-width: 0;
+}
+.ext-ops dd .adm-badge {
+  white-space: normal;
+}
+/* 幅の狭い画面では、配送・版を1件ずつ縦に並べて項目名を添える（列を細くして1文字ずつ折り返さない） */
+@media (max-width: 640px) {
+  .ext-table thead {
+    display: none;
+  }
+  .ext-table tbody,
+  .ext-table tr,
+  .ext-table td {
+    display: block;
+  }
+  .ext-table tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .ext-table td {
+    border: 0;
+    padding: 2px 0;
+    overflow-wrap: anywhere;
+  }
+  .ext-table td:empty {
+    display: none;
+  }
+  .ext-table td[data-label]::before {
+    content: attr(data-label) '：';
+    color: var(--color-muted);
+    font-size: 13px;
+  }
+}

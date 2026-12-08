@@ -276,3 +276,71 @@ select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
   select id, status, auto, fact_keys, error->>'code' as code, created_at from fact_syncs
    where site_id = '<サイトID>' order by created_at desc limit 20;
   ```
+
+## 12. 拡張（M07）
+
+開発者向けの手順・仕様は [docs/extensions](extensions/README.md)、技術判断は T-49〜T-56。
+
+### 役割と画面
+
+| 役割 | 画面 | できること |
+|---|---|---|
+| 拡張の開発者（組織の所有者・管理者、`extensions.develop`） | 組織の「拡張の開発」`/app/<組織>/extensions` | 登録（秘密鍵を一度だけ表示）・新しい版の提出・秘密鍵の作り直し・直近7日の配送の件数と失敗 |
+| サイトの管理者（所有者・管理者、`extensions.manage`） | サイトの「拡張」`/app/<組織>/sites/<サイト>/extensions` | カタログから権限に同意して導入・設定・新しい版への更新・別の版へ戻す・無効化・削除・失敗した配送の送り直し。ほかの役割は状態を見るだけ |
+| 運営者（`users.platform_role = 'operator'`） | `/ops/extensions`（運営者以外には 404） | 版の承認・却下（却下は理由が必要）・停止と解除（理由が必要）・カタログから外す／戻す（外すときは理由が必要） |
+
+### 運営者の付け外し
+
+画面からは付けられない。配備したイメージで管理コマンドを実行する（`DATABASE_URL` などは web と同じ設定を使う）。変更は監査ログ（`platform.operator_grant`・`platform.operator_revoke`）に残る。
+
+```bash
+node apps/web/dist/admin.mjs operator grant <メールアドレス>   # 先にアカウントを作っておく
+node apps/web/dist/admin.mjs operator revoke <メールアドレス>
+node apps/web/dist/admin.mjs operator list
+# 開発環境: pnpm --filter @mirai/web exec tsx src/server/admin-cli.ts operator list
+```
+
+終了コードは 0（成功・変更なし）、1（利用者が見つからない・失敗）、2（使い方の誤り）。
+
+### 公式の拡張
+
+移行（`node apps/web/dist/migrate.mjs`）の後に、公式の拡張（GA4・HubSpot フォーム・Slack 通知）をカタログに登録・更新する（承認済みの版）。公式の拡張はプラットフォームのワーカーが動かし、外部の拡張と同じ権限・同意・無効化・停止の仕組みに従う。
+
+- GA4：計測の方式が「同意した訪問者だけ」のサイトにだけ導入でき、同意の後で gtag を読み込む（T-52）。
+- HubSpot：フォームの受信を HubSpot の Forms API へ送る（ポータル ID・フォームの GUID・項目の対応）。
+- Slack：フォームの受信を Incoming Webhook（`https://hooks.slack.com/…`。URL は秘密として暗号化）へ通知する。
+- 実際のアカウントでの接続確認は外部依存 D-09（台帳）。
+
+### 停止と復旧（運営者）
+
+1. 問題の報告を受けたら `/ops/extensions` で版を確かめ、「この版を停止」に理由を書いて停止する。導入先のサイトの所有者・管理者と開発した組織の所有者・管理者にメールが送られる（`email_outbox` の `kind = 'extension_suspended'`）。
+2. 停止は即時。公開ページのブロックは次の配信から代わりの表示になる（配信の対応表は `PUBLIC_HOST_CACHE_MS`＝既定2秒だけ覚えるため、その時間内に反映。ETag に導入の状態を含むので 304 で古い枠は残らない）。拡張 API は 403 `version_suspended`、イベントは `skipped`。
+3. サイトの管理者は、サイトの「拡張」で承認済みのほかの版を選んで戻せる。開発者が直した版を提出したら審査する。
+4. 問題が解決したら「停止を解除」。新しい導入を止めたいだけなら「カタログから外す」（導入済みのサイトは動き続ける）。
+
+秘密鍵の漏えいの連絡を受けたら、開発者に「秘密鍵を作り直す」を依頼する。発行済みのアクセスの鍵は最大1時間有効なので、急ぐときは版を停止する。
+
+### 配送と調査
+
+- イベントはジョブ `extension.deliver` で送る。5xx・408・429・接続の失敗・10秒の無応答は8回まで（間隔は1秒〜上限5分の指数）、4xx は再試行しない。送れなかった配送はサイトの拡張の画面に「失敗」と出て、サイトの管理者が送り直せる（監査ログ `extension.delivery_retry`）。
+- 宛先の制限はフォームの CRM と同じ（ステージング・本番は `https://` の外部の宛先だけ。開発・試験は `http://127.0.0.1` を許す）。
+- 拡張 API の回数制限：導入ごとに1分600回、アクセスの鍵の発行は拡張ごとに1分300回（429 と `Retry-After`）。
+
+```sql
+-- 拡張ごとの直近7日の配送（状態別）
+select e.slug, d.status, count(*) from extension_deliveries d join extensions e on e.id = d.extension_id
+ where d.created_at > now() - interval '7 days' group by 1, 2 order by 1, 2;
+-- 失敗した配送の理由（サイトごと）
+select d.event_type, d.status, d.attempts, d.last_error->>'code' as code, d.updated_at
+  from extension_deliveries d where d.site_id = '<サイトID>' and d.status in ('failed','retrying')
+ order by d.updated_at desc limit 50;
+-- 版ごとの導入数
+select e.slug, v.version, v.status, count(i.id) from extension_versions v join extensions e on e.id = v.extension_id
+  left join extension_installations i on i.version_id = v.id group by 1, 2, 3 order by 1, 2;
+```
+
+（拡張の4つの表は RLS で組織ごとに分けている。運用の調査は `set_config('app.bypass_rls','on',true)` を付けた読み取り専用の接続で行う。）
+
+### サンプル拡張
+
+`examples/sample-extension`（営業カレンダー）は開発者向けの手本で、プラットフォームの配備物には含めない。ステージングで動作を確かめるときは、別のホストで `MIRAI_BASE_URL=<ステージングの URL>` を付けて起動し、manifest の URL を `https://` にして登録する。

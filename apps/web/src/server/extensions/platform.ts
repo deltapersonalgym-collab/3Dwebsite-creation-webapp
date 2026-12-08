@@ -143,12 +143,18 @@ export const officialBySlug = (slug: string) =>
 export const officialByBuiltin = (b: string | null) =>
   b ? OFFICIAL_EXTENSIONS.find((o) => o.builtin === b) : undefined;
 
-/** 公開サイト・管理画面と同じホスト名（同じオリジンの枠は拡張にページを操作させるため断る） */
-function isPlatformHost(hostname: string): boolean {
+/**
+ * 公開サイト・管理画面と同じホスト（同じオリジンの枠は拡張にページを操作させるため断る）。
+ * 本番ではホスト名で比べる。開発・試験は手元の同じホストで別のポートの拡張のサーバーを動かすため、
+ * 管理画面のホスト名はポートまで（オリジンで）比べる。
+ */
+function isPlatformUrl(u: URL): boolean {
   const c = getConfig();
-  const app = new URL(c.APP_BASE_URL).hostname;
+  const app = new URL(c.APP_BASE_URL);
   const base = c.SITES_BASE_DOMAIN;
-  return hostname === app || hostname === base || hostname.endsWith(`.${base}`);
+  if (u.hostname === base || u.hostname.endsWith(`.${base}`)) return true;
+  if (u.hostname !== app.hostname) return false;
+  return allowLocalTargets() ? u.port === app.port : true;
 }
 
 /**
@@ -173,7 +179,7 @@ export function checkSubmittedManifest(raw: unknown): ExtensionManifest {
   for (const [path, url] of urls) {
     const problem = webhookUrlProblem(url, allowLocal);
     if (problem) issues.push({ path, message: problem });
-    else if (isPlatformHost(new URL(url).hostname))
+    else if (isPlatformUrl(new URL(url)))
       issues.push({
         path,
         message:
