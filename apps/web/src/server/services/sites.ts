@@ -11,6 +11,7 @@ import {
   type Change,
   type EditOp,
   type SiteDocument,
+  hasForbiddenKey,
 } from '@mirai/site-schema';
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -381,6 +382,9 @@ export async function applyEdit(
   } = {},
 ): Promise<EditResult> {
   requirePermission(ctx, opts.permission ?? 'site.edit');
+  // 検証（zod）は own property の __proto__ を黙って捨てるため、その前に断る（AI の提案・内部の呼び出しも同じ入口）
+  if (hasForbiddenKey(raw))
+    throw badRequest('使えない名前（__proto__ など）を含む編集は保存できません');
   const input = EditInput.parse(raw);
   return inOrg(ctx, async (tx) => {
     const result = await applyEditIn(tx, ctx, siteId, input, source);

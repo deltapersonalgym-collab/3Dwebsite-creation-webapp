@@ -188,6 +188,16 @@ describe('訳の書き込みの検証（VX-A-001・API の入口）', () => {
     expect(({} as Record<string, unknown>).x).toBeUndefined();
   });
 
+  it('JSON の own property の __proto__ を含む編集は、検証で捨てずに 400 で断る', async () => {
+    const d = await getDraft(owner.ctx, siteId);
+    const raw = JSON.parse(
+      `{"baseRevisionId":"${d.revision.id}","ops":[{"op":"update_section","pageId":"${HOME}","sectionId":"${HERO}","changes":{"__proto__":{"props":{"heading":"x"}}}}]}`,
+    );
+    const err = await rejection(applyEdit(owner.ctx, siteId, raw));
+    expect(err.status).toBe(400);
+    expect((await getDraft(owner.ctx, siteId)).revision.id).toBe(d.revision.id);
+  });
+
   it('追加していない言語・既定の言語の訳は保存しない', async () => {
     for (const lang of ['en', 'ja']) {
       const err = await rejection(
@@ -391,6 +401,8 @@ describe('AI の訳の提案の鮮度（VX-A-004）', () => {
     const ko = d.document.translations!.ko![HEADING_KEY]!;
     expect(ko.v).not.toBe(LONG_KO);
     expect(LONG_KO.startsWith(String(ko.v))).toBe(true);
+    // 人が変更前後を見て適用した提案の訳は確認済み
+    expect(ko.s).toBe('approved');
     expect(JSON.stringify(d.document)).toContain('関係のない手の編集');
     expect(translationStates(d.document, 'ko').find((s) => s.key === HEADING_KEY)!.state).not.toBe(
       'stale',
@@ -431,6 +443,29 @@ describe('AI の訳の提案の鮮度（VX-A-004）', () => {
     // 他の組織からは適用・破棄できない
     expect((await rejection(applyProposal(other.ctx, siteId, b.id))).status).toBe(404);
     expect((await rejection(discardProposal(other.ctx, siteId, b.id))).status).toBe(404);
+  });
+
+  it('翻訳版の AI の編集を直接保存する依頼では、訳を下書き（未確認）にする。提案を人が適用したときだけ確認済み（P0-08）', async () => {
+    const d = await getDraft(owner.ctx, siteId);
+    const { run } = await requestAiRun(owner.ctx, siteId, {
+      kind: 'edit',
+      instruction: '韓国語版の見出しだけ短くして',
+      scope: [`section:${HERO}`],
+      contentLocale: 'ko',
+      requestId: rid(),
+      baseRevisionId: d.revision.id,
+    });
+    await runJob();
+    expect((await getAiRun(owner.ctx, siteId, run.id)).status).toBe('succeeded');
+    const after = await getDraft(owner.ctx, siteId);
+    const entry = after.document.translations!.ko![HEADING_KEY]!;
+    expect(entry.v).not.toBe(LONG_KO);
+    expect(entry.s).toBe('draft');
+    // 下書きの訳があるため、そのままでは公開できない
+    const err = await rejection(
+      requestPublish(owner.ctx, siteId, { requestId: rid(), revisionId: after.revision.id }),
+    );
+    expect(JSON.stringify(err.details)).toContain('translation_unapproved');
   });
 
   it('AI の翻訳の作業中に原文が変わったら、訳を保存せずに失敗とする（再依頼できる）', async () => {

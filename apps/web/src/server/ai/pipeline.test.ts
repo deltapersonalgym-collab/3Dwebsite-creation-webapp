@@ -142,6 +142,62 @@ describe('部分修正', () => {
     expect(err.usage.inputTokens).toBeGreaterThan(0);
   });
 
+  it('モデルの出力は信頼しない：訳の承認・用語集・公開する言語・不正な訳のキーは、範囲が site でも保存しない（P0-08）', async () => {
+    const heading = 'section:sec_hero000001.props.heading';
+    const outputs = [
+      // 自分の訳を「確認済み」にする
+      {
+        op: 'set_translations',
+        lang: 'ko',
+        entries: { [heading]: { v: '승인된 척', s: 'approved', h: 'x' } },
+      },
+      // 用語集を書き換える
+      { op: 'set_glossary', items: [{ id: 'gl_ai00000001', term: '光', mode: 'keep' }] },
+      // 言語を足して公開の対象にする
+      { op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } },
+      { op: 'update_meta', changes: { name: '名前は可' }, unset: ['languages'] },
+    ];
+    for (const op of outputs) {
+      const bad = JSON.stringify({ status: 'ok', summary: 'x', targets: ['site'], ops: [op] });
+      const provider = scripted(bad);
+      const err = await edit('サイトを良くして', null, provider).catch((e) => e);
+      expect([JSON.stringify(op).slice(0, 40), err]).toEqual([
+        JSON.stringify(op).slice(0, 40),
+        expect.objectContaining({ code: 'ai_invalid_output' }),
+      ]);
+      // 1回だけ直させ（理由を伝える）、直らなければ保存しない。利用量は数える
+      expect(provider.requests).toHaveLength(2);
+      expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toMatch(
+        /set_translations|set_glossary|meta\.languages/,
+      );
+      expect(err.usage.calls).toBe(2);
+    }
+  });
+
+  it('モデルの出力の形・型・未知の操作・プロトタイプの名前は保存しない（P0-08）', async () => {
+    for (const out of [
+      'これは JSON ではありません',
+      JSON.stringify({ status: 'ok', targets: ['site'], ops: [{ op: 'drop_database' }] }),
+      JSON.stringify({
+        status: 'ok',
+        targets: ['section:sec_hero000001'],
+        ops: [
+          {
+            op: 'update_section',
+            pageId: 'pg_home000001',
+            sectionId: 'sec_hero000001',
+            changes: { props: { heading: 42 } },
+          },
+        ],
+      }),
+      '{"status":"ok","targets":["site"],"ops":[{"op":"update_theme","changes":{"__proto__":{"polluted":1}}}]}',
+    ]) {
+      const err = await edit('サイトを良くして', null, scripted(out)).catch((e) => e);
+      expect([out.slice(0, 60), err.code ?? err.status]).toEqual([out.slice(0, 60), 'ai_invalid_output']);
+    }
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
   it('利用者が選んだ対象の外は変更しない', async () => {
     const err = await edit('製品だけ半分の速さで回して', ['section:sec_hero000001']).catch(
       (e) => e,

@@ -434,9 +434,14 @@ const TRANSLATION_PROBLEM = {
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
-/** JSON 由来の入力に含まれるプロトタイプ汚染用のキーを検出する（検証前の生データに対して使う）。 */
-function hasForbiddenKey(v: unknown, depth = 0): boolean {
-  if (depth > 32 || typeof v !== 'object' || v === null) return false;
+/**
+ * JSON 由来の入力に含まれるプロトタイプ汚染用のキーを検出する（検証前の生データに対して使う）。
+ * zod などの検証は own property の __proto__ を黙って捨てる（受け付けてしまう）ため、検証の前に呼ぶ。
+ * 深すぎる入力（64段を超える）も調べきれないため不正として扱う。
+ */
+export function hasForbiddenKey(v: unknown, depth = 0): boolean {
+  if (typeof v !== 'object' || v === null) return false;
+  if (depth > 64) return true;
   if (Array.isArray(v)) return v.some((x) => hasForbiddenKey(x, depth + 1));
   return Object.keys(v).some(
     (k) => FORBIDDEN_KEYS.has(k) || hasForbiddenKey((v as Record<string, unknown>)[k], depth + 1),

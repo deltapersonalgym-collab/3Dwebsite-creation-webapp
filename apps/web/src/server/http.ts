@@ -1,3 +1,4 @@
+import { hasForbiddenKey } from '@mirai/site-schema';
 import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ZodError } from 'zod';
@@ -115,11 +116,16 @@ export async function readJson(req: NextRequest): Promise<unknown> {
   const text = await req.text();
   if (!text) return {};
   if (text.length > 2_000_000) throw new AppError(413, 'too_large', 'リクエストが大きすぎます');
+  let value: unknown;
   try {
-    return JSON.parse(text);
+    value = JSON.parse(text);
   } catch {
     throw badRequest('JSON の形式が正しくありません');
   }
+  // プロトタイプの名前（__proto__ など）は、どの API でも受け付けない（検証で黙って捨てられ、受け付けたように見えるため）
+  if (hasForbiddenKey(value))
+    throw badRequest('使えない名前（__proto__・constructor・prototype）を含むため受け付けません');
+  return value;
 }
 
 export function errorResponse(err: unknown, locale: UiLocale = 'ja'): NextResponse {

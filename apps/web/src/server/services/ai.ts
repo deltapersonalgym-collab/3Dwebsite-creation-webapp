@@ -751,12 +751,14 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
 
       const used = delta(outcome.totals);
       if (translating && outcome.status === 'applied') {
+        // AI の訳は、人が変更前後を見て適用する提案（propose）だけを確認済みにする。直接保存する依頼では下書き（未確認）にして、
+        // 公開の前に担当者が確認する（AI が自分の訳を確認済みにしない）
         const { entries, outside } = translationEntriesFromEdit(
           doc,
           translating,
           workDoc,
           outcome.document,
-          'approved',
+          run.mode === 'propose' ? 'approved' : 'draft',
         );
         if (!outside.length && Object.keys(entries).length === 0) {
           await finish(db, run, used, {

@@ -1,3 +1,4 @@
+import { hasForbiddenKey } from '@mirai/site-schema';
 /**
  * 推論の入れ替え可能な境界。アプリは「メッセージを渡して JSON 文字列を受け取る」ことだけに依存する。
  * 実推論は OpenAI 互換の chat/completions API（vLLM・TGI・推論サービス）、試験は模擬（simulated.ts）。
@@ -179,7 +180,11 @@ export function extractJson(text: string): unknown {
   const start = body.indexOf('{');
   const end = body.lastIndexOf('}');
   if (start < 0 || end <= start) throw new SyntaxError('JSON が見つかりません');
-  return JSON.parse(body.slice(start, end + 1));
+  const value: unknown = JSON.parse(body.slice(start, end + 1));
+  // モデルの出力は信頼しない入力：プロトタイプの名前（__proto__ など）を含む出力は読まない（検証で黙って捨てられるため）
+  if (hasForbiddenKey(value))
+    throw new SyntaxError('__proto__・constructor・prototype という名前は使えません');
+  return value;
 }
 
 /** 原価（マイクロ円）。単価は100万トークンあたりの円なので、トークン数×単価がそのままマイクロ円 */

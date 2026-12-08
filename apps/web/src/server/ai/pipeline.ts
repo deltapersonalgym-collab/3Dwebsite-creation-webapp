@@ -405,6 +405,8 @@ function interpretEdit(
   const opsParsed = z.array(EditOp).safeParse(stripped.value);
   if (!opsParsed.success) return { problems: issuesOf(opsParsed.error) };
   const ops = opsParsed.data;
+  const reserved = reservedForPeople(ops);
+  if (reserved.length) return { problems: reserved };
   if (!withinUserScope(withIds.targets, opts.scope, opts.doc))
     return {
       problems: [`編集対象（${opts.scope?.join(', ')}）の外を targets に含めないでください`],
@@ -462,6 +464,32 @@ function interpretEdit(
       AI_TEXT.noChangeSummary[loc],
     notes: claimNotes(stripped.removed, loc),
   };
+}
+
+/**
+ * AI の編集の出力に含めてはいけない操作（人が決めること）。モデルの出力は信頼しない入力として扱い、範囲（targets）の宣言に
+ * 「site」とあっても通さない：
+ * - 訳（set_translations）：訳は翻訳の依頼か翻訳版の編集でサーバーが作る。モデルが「確認済み」の訳を書けば人の確認を飛ばせてしまう
+ * - 用語集（set_glossary）：訳の決まりは人が決める
+ * - 言語の追加・公開の対象（meta.languages）：どの言語を公開するかは人が決める
+ */
+export function reservedForPeople(ops: EditOp[]): string[] {
+  const out: string[] = [];
+  for (const op of ops) {
+    if (op.op === 'set_translations')
+      out.push('訳（set_translations）は出力しないでください。訳は翻訳の依頼で作ります');
+    else if (op.op === 'set_glossary')
+      out.push('用語集（set_glossary）は変更しないでください。担当者が決めます');
+    else if (
+      op.op === 'update_meta' &&
+      ('languages' in (op.changes as Record<string, unknown>) ||
+        (op.unset ?? []).some((p) => p === 'languages' || p.startsWith('languages.')))
+    )
+      out.push(
+        'サイトの言語・公開の対象（meta.languages）は変更しないでください。担当者が決めます',
+      );
+  }
+  return [...new Set(out)];
 }
 
 /**
