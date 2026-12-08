@@ -157,6 +157,8 @@ curl localhost:3000/api/health
 ### 上限・停止・障害時
 
 - 組織の月間上限（円）: 既定は `AI_MONTHLY_BUDGET_YEN`。組織ごとの変更は M08 で画面を用意するまで、管理ロールで `update organizations set ai_monthly_budget_yen = <円> where id = '<組織ID>';`（`null` で既定に戻す）。上限に達した依頼は 402（`ai_budget_exceeded`）。
+- メールアドレスの確認（D-13）: 確認していない人の AI の依頼（初稿・部分修正・翻訳）は 403（`email_unverified`）。手動の編集・保存はできる。確認メールは「AIに依頼」の欄から再送できる（`POST /api/v1/auth/verify-email/resend`、1人1時間に3回まで）。招待の受諾（招待のメールの URL）でも確認済みにする。
+- 利用者ごとの無料の枠（D-13）: 有料の契約のない組織（契約の状態 `free`）での AI の原価は、依頼した人の無料の枠から引く（`ai_runs.charge = 'personal'`）。枠は1人1つで、組織をいくつ作っても・加わっても増えない。月の区切りは Asia/Tokyo。金額は `AI_FREE_ALLOWANCE_YEN`（円）。**未設定は 0（無料の AI なし）**で、上限なしにはしない。本番の金額は P1 の原価・品質の計測の後に製品責任者が決める（台帳の D-13）。使い切ったら 402（`ai_free_allowance_exhausted`、戻る日 `resetAt` 付き）、枠が 0 なら 402（`ai_free_allowance_unavailable`）。無料の枠の依頼は1人同時に1件まで（組織をまたぐ同時の依頼で枠を超えないよう、利用者ごとの勧告ロックで判定する。2件目は 409 `ai_free_busy`）。有料の契約のチーム（`active`・`canceling`・`past_due`）の依頼はチームの枠（`charge = 'org'`）から引き、無料の枠を使い切った人もチームでは使える。契約を管理しない配備（`BILLING_DRIVER=none`。開発・自社運用、本番では起動を拒否）は組織の枠。組織の上限・全体の上限 `AI_PLATFORM_MONTHLY_BUDGET_YEN` はどちらの枠でも掛かる。同じ依頼の再送（`requestId`）は同じ実行を返し、二重に数えない。
 - 一時停止: `AI_ENABLED=false` で新しい依頼を 503（`ai_disabled`）で断り、待機中の依頼は保存せずに終える。手動の編集・公開は影響を受けない。
 - 推論の障害: 接続失敗・429・5xx・時間切れはジョブの再試行（最大3回、1秒・2秒…）。最終的に失敗した依頼は「失敗」と表示され、下書きは変わらない。
 - 調査:
@@ -435,7 +437,7 @@ node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
 - **顧客管理**：組織の契約の状態・プラン・Stripe の顧客 ID と契約 ID・期間・猶予・削除の予定・利用量・請求書・受け取った通知（受信回数・失敗）・問い合わせ。「決済サービスと照合する」は監査履歴（`billing.operator_reconciled`）に残る。
 - **二重の契約**：同じ組織に有料の契約が2つ見つかったら、新しい方を即時に解約して返金し、所有者と運営者にメールで知らせる（監査履歴 `billing.duplicate_canceled`）。申込は組織ごとに1つの決済画面を使い回すため、通常は起きない。
 - **通知の失敗**：`billing_events` の `status = 'failed'` は顧客管理の一覧に「通知の失敗」として出る。照合で回復するので、原因（設定・Stripe の障害）を直してから照合する。
-- **AI の上限**：組織ごとの月の上限はプランの値（組織の個別設定 `organizations.ai_monthly_budget_yen` があればそれ）。全組織の上限 `AI_PLATFORM_MONTHLY_BUDGET_YEN` を超えると新しい依頼を 503（`ai_platform_budget`）で止め、運営者に月1回知らせる。
+- **AI の上限**：組織ごとの月の上限はプランの値（組織の個別設定 `organizations.ai_monthly_budget_yen` があればそれ）。全組織の上限 `AI_PLATFORM_MONTHLY_BUDGET_YEN` を超えると新しい依頼を 503（`ai_platform_budget`）で止め、運営者に月1回知らせる。有料の契約のない組織の AI は、依頼した人の無料の枠 `AI_FREE_ALLOWANCE_YEN`（D-13。未設定は 0）からも引く（「上限・停止・障害時」）。
 
 ### 問い合わせ
 

@@ -113,6 +113,13 @@
       "when": 1796725123385,
       "tag": "0015_voxigon_translate",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796748357255,
+      "tag": "0016_voxigon_ai_free_allowance",
+      "breakpoints": true
     }
   ]
 }

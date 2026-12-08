@@ -572,12 +572,20 @@ export const aiRuns = pgTable(
     responseLocale: text('response_locale'),
     /** 編集するサイトの言語（翻訳版を編集するときはその言語）。ja / en / ko */
     contentLocale: text('content_locale'),
+    /**
+     * 原価をどの枠から引くか（D-13）。org：組織の枠（有料の契約のチーム・契約を管理しない配備）。
+     * personal：依頼した人の無料の枠（有料の契約のない組織。全組織で1人1つ）。組織の上限・全体の上限はどちらにも掛かる
+     */
+    charge: text('charge').$type<'org' | 'personal'>().notNull().default('org'),
     ...timestamps,
   },
   (t) => [
     uniqueIndex('ai_runs_site_request_uq').on(t.siteId, t.requestId),
     index('ai_runs_site_idx').on(t.siteId, t.createdAt),
     index('ai_runs_org_month_idx').on(t.orgId, t.createdAt),
+    index('ai_runs_personal_month_idx')
+      .on(t.createdBy, t.createdAt)
+      .where(sql`${t.charge} = 'personal'`),
   ],
 );
 export type AiRun = typeof aiRuns.$inferSelect;

@@ -220,6 +220,9 @@ export async function acceptInvitation(db: Database, userId: string, token: stri
     if (!user || user.email !== inv.email) {
       throw forbidden('招待されたメールアドレスのアカウントでログインしてください');
     }
+    // 招待の URL はこのメールアドレスに届いたもの。受諾でメールアドレスの確認とする（D-13：AI の利用の条件）
+    if (!user.emailVerifiedAt)
+      await tx.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, userId));
     // すでにメンバーなら役割を変えない（招待の受諾で所有者・管理者の役割が下がる・上がることを防ぐ）
     await tx
       .insert(memberships)

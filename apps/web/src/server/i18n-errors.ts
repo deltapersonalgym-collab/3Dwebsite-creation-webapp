@@ -1,5 +1,11 @@
 import type { UiLocale } from '@/i18n/locales';
-import { interpolate } from '@/i18n/format';
+import { formatDateTime, interpolate } from '@/i18n/format';
+
+const NEXT_MONTH: Record<UiLocale, string> = {
+  ja: '来月1日',
+  en: 'the 1st of next month',
+  ko: '다음 달 1일',
+};
 import { ALL_MESSAGES } from '@/i18n/messages';
 
 type ErrorKey = keyof (typeof ALL_MESSAGES)['errors']['ja'];
@@ -16,9 +22,20 @@ export function localizeError(
 ): string {
   if (locale === 'ja') return message;
   const dict = ALL_MESSAGES.errors[locale] as Record<ErrorKey, string>;
+  const d = details as
+    | { retryAfterSeconds?: number; resetAt?: Date | string | null; timeZone?: string }
+    | undefined;
   const params = {
     code,
-    seconds: (details as { retryAfterSeconds?: number } | undefined)?.retryAfterSeconds ?? '',
+    seconds: d?.retryAfterSeconds ?? '',
+    // AI の上限が戻る日（D-13）
+    date: d?.resetAt
+      ? formatDateTime(d.resetAt, locale, {
+          dateOnly: true,
+          style: 'long',
+          timeZone: d.timeZone ?? 'Asia/Tokyo',
+        })
+      : NEXT_MONTH[locale],
   };
   if (code in dict) return interpolate(dict[code as ErrorKey], params, locale);
   if (code === 'bad_request' || code.startsWith('edit_')) return dict.validation;

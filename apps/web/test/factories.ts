@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { Database } from '../src/server/db/client';
 import { emailOutbox } from '../src/server/db/schema';
-import { signUp } from '../src/server/services/accounts';
+import { signUp, verifyEmail } from '../src/server/services/accounts';
 import { resolveOrgContext } from '../src/server/services/context';
 
 export const PASSWORD = 'correct-horse-battery-staple';
@@ -11,8 +11,15 @@ export function uniqueEmail(prefix = 'user') {
   return `${prefix}-${randomUUID().slice(0, 8)}@example.test`;
 }
 
-/** 利用者と最初の組織（所有者）を作り、組織コンテキストを返す。 */
-export async function createOwner(db: Database, opts: { orgName?: string; email?: string } = {}) {
+/**
+ * 利用者と最初の組織（所有者）を作り、組織コンテキストを返す。
+ * 既定では確認メールのリンクを開いた状態にする（D-13：AI の利用にはメールアドレスの確認が必要）。
+ * verified: false なら登録の直後のまま（未確認）。
+ */
+export async function createOwner(
+  db: Database,
+  opts: { orgName?: string; email?: string; verified?: boolean } = {},
+) {
   const email = opts.email ?? uniqueEmail('owner');
   const { user, org } = await signUp(db, {
     email,
@@ -20,8 +27,21 @@ export async function createOwner(db: Database, opts: { orgName?: string; email?
     displayName: 'テスト 太郎',
     orgName: opts.orgName ?? 'テスト組織',
   });
+  if (opts.verified !== false) await verifyEmailOf(db, email);
   const ctx = await resolveOrgContext(db, user.id, org.id, 'org.view');
   return { user, org, ctx };
+}
+
+/** 最後に届いた確認メールのリンクを開く（通常の確認の流れ） */
+export async function verifyEmailOf(db: Database, email: string) {
+  const [mail] = await db
+    .select()
+    .from(emailOutbox)
+    .where(and(eq(emailOutbox.toAddress, email), eq(emailOutbox.kind, 'email_verify')))
+    .orderBy(desc(emailOutbox.createdAt))
+    .limit(1);
+  if (!mail) throw new Error(`確認メールがありません: ${email}`);
+  await verifyEmail(db, tokenFrom(mail.bodyText));
 }
 
 export async function lastEmailTo(db: Database, to: string) {

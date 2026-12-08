@@ -1,0 +1,2 @@
+ALTER TABLE "ai_runs" ADD COLUMN "charge" text DEFAULT 'org' NOT NULL;--> statement-breakpoint
+CREATE INDEX "ai_runs_personal_month_idx" ON "ai_runs" USING btree ("created_by","created_at") WHERE "ai_runs"."charge" = 'personal';

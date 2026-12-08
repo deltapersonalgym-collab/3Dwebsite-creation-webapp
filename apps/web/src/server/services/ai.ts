@@ -16,7 +16,7 @@ import {
 } from '@mirai/site-schema';
 import { and, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { loadEntitlements } from '../billing/entitlements';
+import { loadEntitlements, type ContractState } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
 import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
@@ -31,6 +31,7 @@ import {
   organizations,
   siteRevisions,
   sites,
+  users,
   type AiRun,
   type AiRunError,
   type AiRunStatus,
@@ -161,6 +162,7 @@ async function monthUsage(tx: Tx, orgId: string) {
       runs: sql<string>`count(*)`,
       simulatedRuns: sql<string>`count(*) filter (where ${aiRuns.simulated})`,
       monthStart: sql<Date>`date_trunc('month', now() at time zone ${tz}) at time zone ${tz}`,
+      resetAt: sql<Date>`(date_trunc('month', now() at time zone ${tz}) + interval '1 month') at time zone ${tz}`,
     })
     .from(aiRuns)
     .where(
@@ -170,7 +172,8 @@ async function monthUsage(tx: Tx, orgId: string) {
       ),
     );
   // 契約のプランの上限（組織ごとの個別設定があればそれ。契約を管理しない配備は AI_MONTHLY_BUDGET_YEN）
-  const budgetYen = (await loadEntitlements(tx, orgId)).limits.aiMonthlyBudgetYen;
+  const entitlements = await loadEntitlements(tx, orgId);
+  const budgetYen = entitlements.limits.aiMonthlyBudgetYen;
   const usedMicroYen = Number(row?.used ?? 0);
   return {
     budgetYen,
@@ -178,17 +181,142 @@ async function monthUsage(tx: Tx, orgId: string) {
     runs: Number(row?.runs ?? 0),
     simulatedRuns: Number(row?.simulatedRuns ?? 0),
     monthStart: row?.monthStart ? new Date(row.monthStart) : null,
+    resetAt: row?.resetAt ? new Date(row.resetAt) : null,
+    timeZone: tz,
     exceeded: usedMicroYen >= budgetYen * 1_000_000,
+    charge: chargeFor(entitlements.state),
   };
 }
 
-const budgetExceeded = (budgetYen: number) =>
+/** 日本語の文言の日付（例 2027年1月1日） */
+const jaDate = (d: Date | null, timeZone: string) =>
+  d ? new Intl.DateTimeFormat('ja-JP', { dateStyle: 'long', timeZone }).format(d) : '来月1日';
+
+const budgetExceeded = (budgetYen: number, resetAt: Date | null, timeZone: string) =>
   new AppError(
     402,
     'ai_budget_exceeded',
-    `今月のAI利用の上限（${budgetYen.toLocaleString('ja-JP')}円）に達しました。編集は手動で続けられます。上限の変更は組織の管理者へ依頼してください`,
-    { budgetYen },
+    `この組織の今月のAI利用の上限（${budgetYen.toLocaleString('ja-JP')}円）に達したため、AIへの依頼を止めました。${jaDate(resetAt, timeZone)}に戻ります。手動の編集・保存・公開中のサイトはそのまま続けられます。上限の変更は組織の管理者へ依頼してください`,
+    { budgetYen, resetAt, timeZone },
   );
+
+// ---------------------------------------------------------------------------
+// D-13：メールの確認と、利用者ごとの無料の AI の枠
+// ---------------------------------------------------------------------------
+
+/**
+ * 原価を引く枠。有料の契約のチーム（契約中・解約の予約中・支払いの猶予中）と、契約を管理しない配備
+ * （開発・自社運用。本番では BILLING_DRIVER=stripe が必須）は組織の枠。有料の契約のない組織は依頼した人の無料の枠。
+ * 未払いで制限中・契約の終了後は enforceCanGrow で AI を断る。
+ */
+function chargeFor(state: ContractState): 'org' | 'personal' {
+  return state === 'free' ? 'personal' : 'org';
+}
+
+/** 無料の枠の月の区切り（全組織で共通にするため、組織のタイムゾーンではなくサービスの基準の時間帯） */
+const FREE_ALLOWANCE_TZ = 'Asia/Tokyo';
+
+/**
+ * 利用者の今月の無料の枠の利用（全組織の合計）。組織をまたいで数えるため RLS を越えて読む（同じトランザクション）。
+ * inFlight：待機中・実行中の無料の枠の依頼（ジョブが終わっている取り残しは除く）
+ */
+async function personalUsage(tx: Tx, userId: string) {
+  const allowanceYen = getConfig().AI_FREE_ALLOWANCE_YEN ?? 0;
+  const tz = FREE_ALLOWANCE_TZ;
+  const row = await asSystemWithin(tx, async () => {
+    const r = await tx.execute<{
+      used: string;
+      runs: string;
+      in_flight: string;
+      reset_at: Date;
+    }>(sql`
+      select
+        coalesce(sum(r.cost_micro_yen), 0) as used,
+        count(*) as runs,
+        count(*) filter (
+          where r.status in ('queued', 'running')
+            and (j.id is null or j.status not in ('succeeded', 'failed', 'cancelled'))
+        ) as in_flight,
+        (date_trunc('month', now() at time zone ${tz}) + interval '1 month') at time zone ${tz} as reset_at
+      from ai_runs r
+      left join jobs j on j.id = r.job_id
+      where r.created_by = ${userId}
+        and r.charge = 'personal'
+        and r.created_at >= date_trunc('month', now() at time zone ${tz}) at time zone ${tz}
+    `);
+    return r.rows[0];
+  });
+  const usedMicroYen = Number(row?.used ?? 0);
+  return {
+    allowanceYen,
+    usedMicroYen,
+    runs: Number(row?.runs ?? 0),
+    inFlight: Number(row?.in_flight ?? 0),
+    resetAt: row?.reset_at ? new Date(row.reset_at) : null,
+    timeZone: tz,
+    exhausted: usedMicroYen >= allowanceYen * 1_000_000,
+  };
+}
+
+async function emailVerified(tx: Tx, userId: string): Promise<boolean> {
+  return asSystemWithin(tx, async () => {
+    const [u] = await tx
+      .select({ at: users.emailVerifiedAt })
+      .from(users)
+      .where(eq(users.id, userId));
+    return !!u?.at;
+  });
+}
+
+const emailUnverified = () =>
+  new AppError(
+    403,
+    'email_unverified',
+    'AIを使うには、メールアドレスの確認が必要です。登録時に届いた確認メールのリンクを開いてください（届いていなければ「AIに依頼」の欄から再送できます）。手動の編集・保存はこのまま続けられます',
+  );
+
+function freeAllowanceError(p: Awaited<ReturnType<typeof personalUsage>>) {
+  const details = { allowanceYen: p.allowanceYen, resetAt: p.resetAt, timeZone: p.timeZone };
+  if (p.allowanceYen <= 0)
+    return new AppError(
+      402,
+      'ai_free_allowance_unavailable',
+      '有料の契約のない組織では、いまAIの無料の枠を提供していません。AIは有料の契約のある組織で使えます。手動の編集・保存はこのまま続けられます',
+      details,
+    );
+  return new AppError(
+    402,
+    'ai_free_allowance_exhausted',
+    `今月の無料のAIの枠（${p.allowanceYen.toLocaleString('ja-JP')}円。参加しているすべての組織で1人1つ）を使い切ったため、AIへの依頼を止めました。${jaDate(p.resetAt, p.timeZone)}に戻ります。有料の契約のある組織では、その組織の枠でAIを使えます。手動の編集・保存は続けられます`,
+    details,
+  );
+}
+
+const freeAllowanceBusy = () =>
+  conflict(
+    'ai_free_busy',
+    '無料の枠のAIへの依頼は、同時に1件まで受け付けます。他のサイト・組織で作業中の依頼が終わってから、もう一度依頼してください。手動の編集・保存は続けられます',
+  );
+
+/**
+ * AI の受付の判定（D-13）。課金先を決め、課金先の枠・組織の上限・全体の上限を確かめる。
+ * 無料の枠は利用者ごとの勧告ロックで直列にし、同時に1件までにする（組織をまたぐ同時の依頼で枠を超えて受け付けない）。
+ * 同じ依頼の再送（requestId）は呼ぶ前に既存の実行を返すため、二重に数えない。
+ */
+async function admitAi(tx: Tx, ctx: OrgContext): Promise<'org' | 'personal'> {
+  const usage = await monthUsage(tx, ctx.orgId);
+  if (usage.charge === 'personal') {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`ai-free:${ctx.userId}`}, 0))`,
+    );
+    const personal = await personalUsage(tx, ctx.userId);
+    if (personal.exhausted) throw freeAllowanceError(personal);
+    if (personal.inFlight > 0) throw freeAllowanceBusy();
+  }
+  if (usage.exceeded) throw budgetExceeded(usage.budgetYen, usage.resetAt, usage.timeZone);
+  await enforcePlatformBudget(tx, ctx.db);
+  return usage.charge;
+}
 
 /**
  * 全組織の AI 原価の月間上限（AI_PLATFORM_MONTHLY_BUDGET_YEN）。超えたら新しい依頼を止め、運営者に月1回知らせる。
@@ -197,17 +325,22 @@ const budgetExceeded = (budgetYen: number) =>
 async function enforcePlatformBudget(tx: Tx, db: Database) {
   const limitYen = getConfig().AI_PLATFORM_MONTHLY_BUDGET_YEN;
   if (limitYen === undefined) return;
-  const { used, month } = await asSystemWithin(tx, async () => {
+  const { used, month, resetAt } = await asSystemWithin(tx, async () => {
     const [r] = await tx
       .select({
         used: sql<string>`coalesce(sum(${aiRuns.costMicroYen}), 0)`,
         month: sql<string>`to_char(now() at time zone 'Asia/Tokyo', 'YYYY-MM')`,
+        resetAt: sql<Date>`(date_trunc('month', now() at time zone 'Asia/Tokyo') + interval '1 month') at time zone 'Asia/Tokyo'`,
       })
       .from(aiRuns)
       .where(
         sql`${aiRuns.createdAt} >= date_trunc('month', now() at time zone 'Asia/Tokyo') at time zone 'Asia/Tokyo'`,
       );
-    return { used: Number(r?.used ?? 0), month: r?.month ?? '' };
+    return {
+      used: Number(r?.used ?? 0),
+      month: r?.month ?? '',
+      resetAt: r?.resetAt ? new Date(r.resetAt) : null,
+    };
   });
   if (used < limitYen * 1_000_000) return;
   // 依頼のトランザクションは取り消されるため、知らせは別のトランザクションで積む
@@ -227,7 +360,8 @@ async function enforcePlatformBudget(tx: Tx, db: Database) {
   throw new AppError(
     503,
     'ai_platform_budget',
-    'AIの利用が一時的に混み合っているため、新しい依頼を受け付けていません。手動の編集・公開は続けられます。時間をおいてお試しください',
+    `サービス全体の今月のAIの受付の上限に達したため、新しい依頼を受け付けていません。遅くとも${jaDate(resetAt, 'Asia/Tokyo')}に再開します（運営者が先に再開することがあります）。手動の編集・保存・公開は続けられます`,
+    { resetAt, timeZone: 'Asia/Tokyo' },
   );
 }
 
@@ -235,17 +369,47 @@ const AI_DISABLED_MESSAGE =
   'AIは運営者により一時停止中です。手動の編集・公開は続けられます。再開まで時間をおいてください';
 const aiDisabled = () => new AppError(503, 'ai_disabled', AI_DISABLED_MESSAGE);
 
+/**
+ * 組織の今月の AI の利用と上限、依頼する人の受付の状態（D-13：メールの確認・課金先・無料の枠）。
+ * 金額は推論の原価の目安で、請求書の内容ではない（編集する役割も見られる）。
+ */
 export async function getAiUsage(ctx: OrgContext) {
   requirePermission(ctx, 'org.view');
   return inOrg(ctx, async (tx) => {
     const u = await monthUsage(tx, ctx.orgId);
+    const verified = await emailVerified(tx, ctx.userId);
+    const p = u.charge === 'personal' ? await personalUsage(tx, ctx.userId) : null;
     return {
       budgetYen: u.budgetYen,
       usedYen: u.usedMicroYen / 1_000_000,
       runs: u.runs,
       simulatedRuns: u.simulatedRuns,
       monthStart: u.monthStart,
+      resetAt: u.resetAt,
+      timeZone: u.timeZone,
       exceeded: u.exceeded,
+      /** この組織での依頼の原価を引く枠 */
+      charge: u.charge,
+      emailVerified: verified,
+      /** 依頼する人の無料の枠（charge が personal のとき。全組織で共通） */
+      personal: p && {
+        allowanceYen: p.allowanceYen,
+        usedYen: p.usedMicroYen / 1_000_000,
+        exhausted: p.exhausted,
+        inFlight: p.inFlight,
+        resetAt: p.resetAt,
+        timeZone: p.timeZone,
+      },
+      /** AI への新しい依頼を止めている理由（なければ null。全体の上限は依頼の時に確かめる） */
+      blocked: !verified
+        ? ('email_unverified' as const)
+        : p && p.allowanceYen <= 0
+          ? ('free_allowance_unavailable' as const)
+          : p?.exhausted
+            ? ('free_allowance_exhausted' as const)
+            : u.exceeded
+              ? ('org_budget_exceeded' as const)
+              : null,
     };
   });
 }
@@ -320,6 +484,8 @@ export async function requestAiRun(
       .from(aiRuns)
       .where(and(eq(aiRuns.siteId, siteId), eq(aiRuns.requestId, input.requestId)));
     if (same) return { run: toView(same), created: false };
+    // メールアドレスを確認していない人の AI の依頼は受け付けない（D-13。手動の編集・保存は続けられる）
+    if (!(await emailVerified(tx, ctx.userId))) throw emailUnverified();
     // 未払いで制限中・契約の終了後は AI を受け付けない（手動の編集は続けられる）
     await enforceCanGrow(tx, ctx.orgId);
 
@@ -372,9 +538,7 @@ export async function requestAiRun(
       throw badRequest('部品単位の依頼は、部品を選んだ部分修正だけで使えます');
     if (kind === 'draft' && instruction.length < 2) throw badRequest('依頼文を入力してください');
 
-    const usage = await monthUsage(tx, ctx.orgId);
-    if (usage.exceeded) throw budgetExceeded(usage.budgetYen);
-    await enforcePlatformBudget(tx, ctx.db);
+    const charge = await admitAi(tx, ctx);
 
     const [run] = await tx
       .insert(aiRuns)
@@ -388,6 +552,7 @@ export async function requestAiRun(
         parentRunId: input.parentRunId ?? null,
         requestedRevisionId: base.id,
         createdBy: ctx.userId,
+        charge,
         mode,
         // 翻訳では訳し直す項目（訳のキー）を入れる
         allowedPaths:
@@ -418,7 +583,7 @@ export async function requestAiRun(
       action: 'ai.run.requested',
       targetType: 'ai_run',
       targetId: run!.id,
-      data: { siteId, kind, scope, mode, parentRunId: input.parentRunId ?? null },
+      data: { siteId, kind, scope, mode, parentRunId: input.parentRunId ?? null, charge },
     });
     return { run: toView(withJob!), created: true };
   });
@@ -663,7 +828,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           status: 'failed',
           error: {
             code: 'ai_budget_exceeded',
-            message: budgetExceeded(usage.budgetYen).message,
+            message: budgetExceeded(usage.budgetYen, usage.resetAt, usage.timeZone).message,
             retryable: false,
           },
           finishedAt: new Date(),

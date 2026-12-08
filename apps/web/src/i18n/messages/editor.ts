@@ -261,8 +261,24 @@ export const editor = defineMessages({
       ask: 'AIに依頼',
       usage: '今月 {used} / 上限 {budget}',
       usageHint: '今月のAI利用（推論の原価）と組織の上限',
-      budgetExceeded: '今月のAI利用の上限に達しました。手動の編集は続けられます。',
       budgetNear: '今月のAI利用が上限の{percent}%に達しています。',
+      nextMonth: '来月1日',
+      freeUsage: '無料の枠 {used} / {allowance}（全組織で共通・{date}に戻ります）',
+      freeUsageHint:
+        '有料の契約のない組織でのAIの利用は、あなたの無料の枠（参加しているすべての組織で1人1つ）から引きます',
+      admission: {
+        emailUnverified:
+          'AIを使うには、メールアドレスの確認が必要です。登録時に届いた確認メールのリンクを開いてください。手動の編集・保存はこのまま続けられます。',
+        resend: '確認メールを再送する',
+        resent: '確認メールを送りました。リンクを開いた後、この画面を読み込み直してください。',
+        alreadyVerified: '確認済みです。画面を読み込み直してください。',
+        freeExhausted:
+          '今月の無料のAIの枠（{allowance}。参加しているすべての組織で1人1つ）を使い切りました。{date}に戻ります。手動の編集・保存は続けられます。有料の契約のある組織では、その組織の枠でAIを使えます。',
+        freeUnavailable:
+          '有料の契約のない組織では、いまAIの無料の枠を提供していません。手動の編集・保存は続けられます。',
+        orgExceeded:
+          'この組織の今月のAI利用の上限（{budget}）に達しました。{date}に戻ります。手動の編集・保存・公開中のサイトはそのまま続けられます。上限の変更は組織の管理者へ依頼してください。',
+      },
       kind: '依頼の種類',
       kindEdit: '部分修正',
       kindDraft: '初稿を作る（全体を作り直す）',
@@ -568,9 +584,25 @@ export const editor = defineMessages({
       ask: 'Ask AI',
       usage: 'This month {used} / limit {budget}',
       usageHint: 'AI usage this month (inference cost) and your organization’s limit',
-      budgetExceeded:
-        'You have reached this month’s AI usage limit. You can keep editing manually.',
       budgetNear: 'AI usage this month has reached {percent}% of the limit.',
+      nextMonth: 'the 1st of next month',
+      freeUsage:
+        'Free allowance {used} / {allowance} (shared across all organizations; resets on {date})',
+      freeUsageHint:
+        'AI use in organizations without a paid plan comes out of your free allowance (one per person across all your organizations)',
+      admission: {
+        emailUnverified:
+          'Verify your email address to use AI. Open the link in the confirmation email we sent when you signed up. You can keep editing and saving manually.',
+        resend: 'Resend confirmation email',
+        resent: 'Confirmation email sent. After opening the link, reload this page.',
+        alreadyVerified: 'Your email is already verified. Reload this page.',
+        freeExhausted:
+          'You have used this month’s free AI allowance ({allowance}; one per person across all your organizations). It resets on {date}. You can keep editing and saving manually. Organizations with a paid plan can still use AI from their own allowance.',
+        freeUnavailable:
+          'A free AI allowance is not currently offered for organizations without a paid plan. You can keep editing and saving manually.',
+        orgExceeded:
+          'This organization has reached this month’s AI limit ({budget}). It resets on {date}. You can keep editing and saving manually, and published sites stay online. Ask an administrator to change the limit.',
+      },
       kind: 'Request type',
       kindEdit: 'Partial edit',
       kindDraft: 'Create a first draft (rebuild everything)',
@@ -874,8 +906,24 @@ export const editor = defineMessages({
       ask: 'AI에 요청',
       usage: '이번 달 {used} / 한도 {budget}',
       usageHint: '이번 달 AI 이용액(추론 원가)과 조직의 한도',
-      budgetExceeded: '이번 달 AI 이용 한도에 도달했습니다. 수동 편집은 계속할 수 있습니다.',
       budgetNear: '이번 달 AI 이용이 한도의 {percent}%에 도달했습니다.',
+      nextMonth: '다음 달 1일',
+      freeUsage: '무료 한도 {used} / {allowance}(모든 조직 공통 · {date}에 초기화)',
+      freeUsageHint:
+        '유료 계약이 없는 조직에서의 AI 이용은 회원님의 무료 한도(참여한 모든 조직에서 1인 1개)에서 차감됩니다',
+      admission: {
+        emailUnverified:
+          'AI를 사용하려면 이메일 주소 확인이 필요합니다. 가입할 때 받은 확인 메일의 링크를 열어 주세요. 수동 편집·저장은 계속할 수 있습니다.',
+        resend: '확인 메일 다시 보내기',
+        resent: '확인 메일을 보냈습니다. 링크를 연 뒤 이 화면을 새로 고쳐 주세요.',
+        alreadyVerified: '이미 확인되었습니다. 화면을 새로 고쳐 주세요.',
+        freeExhausted:
+          '이번 달 무료 AI 한도({allowance}, 참여한 모든 조직에서 1인 1개)를 모두 사용했습니다. {date}에 다시 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있습니다. 유료 계약이 있는 조직에서는 그 조직의 한도로 AI를 사용할 수 있습니다.',
+        freeUnavailable:
+          '유료 계약이 없는 조직에는 현재 무료 AI 한도를 제공하지 않습니다. 수동 편집·저장은 계속할 수 있습니다.',
+        orgExceeded:
+          '이 조직의 이번 달 AI 이용 한도({budget})에 도달했습니다. {date}에 다시 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있고 공개 중인 사이트는 그대로 유지됩니다. 한도 변경은 조직 관리자에게 요청하세요.',
+      },
       kind: '요청 종류',
       kindEdit: '부분 수정',
       kindDraft: '초안 만들기(전체 다시 만들기)',

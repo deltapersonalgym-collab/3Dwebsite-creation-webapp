@@ -26,21 +26,53 @@ export function adminCli(args: string[]): string {
 export async function apiSignUp(
   request: APIRequestContext,
   orgName: string,
-  opts: { plan?: 'free' | 'business'; email?: string; displayName?: string } = {},
+  opts: {
+    plan?: 'free' | 'business';
+    email?: string;
+    displayName?: string;
+    /** false なら確認メールのリンクを開かない（D-13：未確認の人は AI を使えない） */
+    verified?: boolean;
+  } = {},
 ) {
+  const email = opts.email ?? uniqueEmail('api');
   const res = await request.post('/api/v1/auth/signup', {
     data: {
       displayName: opts.displayName ?? '試験 太郎',
       orgName,
-      email: opts.email ?? uniqueEmail('api'),
+      email,
       password: PASSWORD,
     },
   });
   expect(res.status(), await res.text()).toBe(200);
   const body = (await res.json()) as { org: { id: string; slug: string } };
+  if (opts.verified !== false) await verifyEmail(request, email);
   if ((opts.plan ?? 'business') === 'business')
     adminCli(['plan', 'grant', body.org.slug, 'business', 'E2E の機能試験']);
   return body;
+}
+
+/** 最後に届いた確認メールの URL（/verify-email?token=…） */
+export async function verifyEmailUrl(email: string): Promise<string> {
+  const body = await withE2eDb(
+    async (c) =>
+      (
+        await c.query(
+          `select body_text from email_outbox where to_address = $1 and kind = 'email_verify'
+           order by created_at desc limit 1`,
+          [email],
+        )
+      ).rows[0]?.body_text as string | undefined,
+  );
+  const m = body?.match(/\/verify-email\?token=[A-Za-z0-9_-]+/);
+  if (!m) throw new Error(`確認メールがありません: ${email}`);
+  return m[0];
+}
+
+/** 確認メールのリンクを開いたのと同じ API でメールアドレスを確認する */
+export async function verifyEmail(request: APIRequestContext, email: string) {
+  const token = new URL(await verifyEmailUrl(email), 'http://x').searchParams.get('token');
+  const res = await request.post('/api/v1/auth/verify-email', { data: { token } });
+  expect(res.status(), await res.text()).toBe(200);
 }
 
 /** サイトの下書きを API で編集する（基準版を追跡する） */

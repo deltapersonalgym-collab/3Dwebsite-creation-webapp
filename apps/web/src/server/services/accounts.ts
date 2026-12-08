@@ -245,6 +245,33 @@ export async function resetPassword(
   });
 }
 
+/**
+ * 確認メールを送り直す（D-13：AI を使うにはメールアドレスの確認が必要）。確認済みなら送らない。
+ * 回数の制限は API の入口（rateLimit）で掛ける。
+ */
+export async function resendEmailVerification(
+  db: Database,
+  userId: string,
+  requestLocale: UiLocale = 'ja',
+): Promise<{ sent: boolean; alreadyVerified: boolean }> {
+  return withSystem(db, async (tx) => {
+    const [user] = await tx.select().from(users).where(eq(users.id, userId));
+    if (!user || user.disabledAt) return { sent: false, alreadyVerified: false };
+    if (user.emailVerifiedAt) return { sent: false, alreadyVerified: true };
+    const token = await issueAuthToken(tx, user.id, 'email_verify', 7 * 24 * 3600 * 1000);
+    await queueEmail(tx, {
+      to: user.email,
+      kind: 'email_verify',
+      ...emailVerifyMail(
+        isUiLocale(user.uiLocale) ? user.uiLocale : requestLocale,
+        user.displayName,
+        `${getConfig().APP_BASE_URL}/verify-email?token=${token}`,
+      ),
+    });
+    return { sent: true, alreadyVerified: false };
+  });
+}
+
 export async function verifyEmail(db: Database, token: string): Promise<void> {
   await withSystem(db, async (tx) => {
     const row = await consumeAuthToken(tx, token, 'email_verify');

@@ -176,6 +176,12 @@ const configSchema = z.object({
    * 未設定は上限なし（組織ごとの上限だけ）
    */
   AI_PLATFORM_MONTHLY_BUDGET_YEN: z.coerce.number().int().min(0).optional(),
+  /**
+   * 利用者1人あたりの月間の無料の AI の枠（円。推論の原価）。有料の契約のない組織での AI の利用は、
+   * 組織をいくつ作っても・加わっても、この1つの枠から引く（D-13）。月の区切りは Asia/Tokyo。
+   * 未設定は 0（無料の AI なし。上限なしにはしない）。本番の金額は P1 の原価・品質の計測の後に製品責任者が決める
+   */
+  AI_FREE_ALLOWANCE_YEN: z.coerce.number().int().min(0).optional(),
 });
 
 export type AppConfig = z.infer<typeof configSchema>;

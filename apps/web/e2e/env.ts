@@ -25,4 +25,7 @@ export const E2E_ENV = {
   STRIPE_PRICE_STARTER: 'price_test_starter',
   STRIPE_PRICE_BUSINESS: 'price_test_business',
   STRIPE_API_BASE: FAKE_STRIPE_URL,
+  // D-13：利用者ごとの無料の AI の枠（試験用の明示の値。本番の金額は P1 の計測の後に決める）。
+  // E2E の模擬の推論は単価 0 円のため、枠を使い切った状態の画面は e2e/d13-ai-admission.spec.ts で利用の記録を入れて作る
+  AI_FREE_ALLOWANCE_YEN: '100',
 };
