@@ -8,7 +8,7 @@
 |---|---|
 | ブランチ | `fix/voxigon-p0-integrity`（プルリクエストの宛先は `feat/voxigon-visual-editor`。`main` には入れない） |
 | 比較元（検証済みの VX の版） | `8c9418d`（VX の最終のコード `46d0b1d` ＋文書。CI run 48063635291 合格） |
-| 最後のコードの版 | `4e51b15`（以降は文書だけ。台帳の P0 の行に文書の版も記録） |
+| 最後のコードの版 | `d1f8bcd`（再監査の指摘の修正を含む。以降は文書だけ。台帳の P0 の行に文書の版も記録）。最初の監査の対象は `4e51b15`（PR の先頭 `dbecc00`） |
 | 環境 | Node 22、pnpm 10.28.0（lockfile のとおり）、PostgreSQL 16（アプリのロールは非特権・行レベルセキュリティを強制）、Chromium（Playwright）。AI は模擬（`AI_DRIVER=simulated`）。有料の推論・外部サービスは使っていない |
 
 コミット（比較元からの順）：
@@ -27,6 +27,10 @@
 | `9d7f8ab` | P0-06 組織の作成の回数の上限＋P0 の E2E |
 | `fa5d42c` | 試験の整形 |
 | `4e51b15` | E2E：プレビューと公開版の本文の比較を、両方の 3D が落ち着いてから行う（全体の実行で読み込みの時間により揺れていた。単独では合格） |
+| `dbecc00` | 証跡と台帳（文書だけ） |
+| `53e34e8` | 再監査 3：ai.test.ts の AI ジョブの後片付けとワーカーを自分の組織に限る（CI run 48079841053 の失敗の原因） |
+| `ba1d5f5` | 再監査 1（VX-A-003）：以前の書き手の転送表（言語なしの ko/old → ページID）を、公開していない言語のページへ送らない |
+| `d1f8bcd` | 再監査 2（PR の指摘 4842001134）：承認の後に素材だけを差し替えたとき、同じ版で承認し直して公開できる |
 
 ## 指摘ごとの結果
 
@@ -38,7 +42,7 @@
 |---|---|---|---|---|---|---|---|
 | VX-A-001（P0-01） | blocker | 再現した（修正前に site-schema の新しい試験 6/13、API の入口の試験 13/23 が失敗） | 訳のキーの書式が緩く（`__proto__` を通す）、`set_translations` が要素の存在・訳せる項目か・型・言語を確かめず、訳を当てる処理（`writeAt`）が構造の項目（URL・リンク先・3D の型）も書き換えた。プロトタイプの名前の検査はキーの文字列を見ていなかった | 訳を持てるキーの一覧（`translationKeyIndex`）を原文から作り、`applyOps` の `set_translations` で検査（手の編集・直接の API・AI の出力・提案の適用は同じ入口）。訳を当てた文書も設計データの検証に通す。1件でも不正なら全体を断る。既存の不正な訳は読み込めるが当てない（削除はできる）。スタジオの「この言語のみ」の 3D の上書きも許された設定に限る | `packages/site-schema/src/i18n.ts`・`ops.ts`、`studio/translate.ts` | `packages/site-schema/src/i18n.test.ts`「訳の書き込みの検証（VX-A-001）」6件、`apps/web/src/server/services/i18n-integrity.test.ts`「訳の書き込みの検証（VX-A-001・API の入口）」、`e2e/p0-integrity.spec.ts`「API の直接の呼び出し」 | FIXED AND SELF-VERIFIED |
 | VX-A-002（P0-02） | high | 再現した（日本語のサイトで韓国語を承認 → 日本語の原文を変更 → 公開が「警告」だけで通った） | 公開前の検査で「訳した後に原文が変わった訳」が警告だった。確認済みにする操作・訳の手入力が原文の目印（h）を結び直さず（未訳の手入力は空の h で、入れた直後から stale） | stale を公開の誤りにした（受付とビルドの両方）。確認済みにする・手入力は表示している原文の目印に結び直す。更新の候補に「この訳のまま確認済みにする」。状態は h と現在の原文から導くため、取り消し・復元・同時編集の後も同じ判定 | `server/publish/checks.ts`、`studio/Languages.tsx`、`i18n/messages/*.ts` | `server/publish/i18n.test.ts`「承認は原文に結びつく（VX-A-002）」、`i18n-integrity.test.ts`「承認と原文の結びつき（VX-A-002）」、E2E「日本語の原文を変えると…確認し直すまで公開できない」（PC・390px） | FIXED AND SELF-VERIFIED |
-| VX-A-003（P0-03） | high | 再現した（修正前：`/ko/ring-light` → `/products/r1`（日本語）へ 301） | 転送表が「旧URL → ページID」だけで、配信は同じページIDの最初のページ（既定の言語）へ送っていた。公開をやめた言語の旧URLも別の言語へ送っていた | 値を言語つき（`ko:ページID`）にし、配信は同じ言語の公開版のページだけへ転送。以前の値は旧URLの接頭辞から言語を読む。公開をやめた言語の旧URLは保留（配信では 404）、公開を戻すと再び転送 | `server/publish/seo.ts`・`serve.ts`、`services/publish-build.ts` | `seo.test.ts`（ja・en・ko を既定／追加にした転送、2回の変更、言語のトップ、公開をやめた言語、以前の形式）、`publications.test.ts`「多言語（VX-A-003）」（301 の行き先・hreflang・サイトマップ・独自ドメイン）、E2E の配信の試験 | FIXED AND SELF-VERIFIED |
+| VX-A-003（P0-03） | high | 再現した（修正前：`/ko/ring-light` → `/products/r1`（日本語）へ 301） | 転送表が「旧URL → ページID」だけで、配信は同じページIDの最初のページ（既定の言語）へ送っていた。公開をやめた言語の旧URLも別の言語へ送っていた | 値を言語つき（`ko:ページID`）にし、配信は同じ言語の公開版のページだけへ転送。以前の値は旧URLの接頭辞から言語を読む。公開をやめた言語の旧URLは保留（配信では 404）、公開を戻すと再び転送 | `server/publish/seo.ts`・`serve.ts`、`services/publish-build.ts` | `seo.test.ts`（ja・en・ko を既定／追加にした転送、2回の変更、言語のトップ、公開をやめた言語、以前の形式）、`publications.test.ts`「多言語（VX-A-003）」（301 の行き先・hreflang・サイトマップ・独自ドメイン）、E2E の配信の試験 | FIXED AND SELF-VERIFIED（再監査で以前の書き手の転送表の扱いを再指摘され、`ba1d5f5` で修正。[下の節](#再監査の指摘pr-1対象-4e51b15先頭-dbecc00)） |
 | VX-A-004（P0-04） | medium+ | 再現した（依頼の後に日本語の原文を変えても、古い原文の訳の提案が適用された） | 提案の適用の確認が対象（targets）の重なりだけで、訳の対象（`translation:ko#…`）と原文の変更（`section:…#props.heading`）は重ならない | 提案の適用の同じトランザクションで、訳の原文の目印が現在の原文と一致しなければ `ai_stale`（版を作らない・提案は stale で確定）。直接保存する AI 翻訳も、作業中に原文が変われば保存せず `ai_conflict`（再依頼できる） | `services/ai.ts`、`site-schema/src/i18n.ts`（`staleTranslationWrites`） | `i18n-integrity.test.ts`「AI の訳の提案の鮮度（VX-A-004）」：原文の変更・訳の手の変更・関係のない手の編集・同時に2回の適用・食い違う提案・破棄・繰り返し・他組織・翻訳中の原文の変更 | FIXED AND SELF-VERIFIED |
 | VX-A-005（P0-05） | low | 文書の不一致を確認 | 役割が Antigravity の監査・修正のままだった | CLAUDE.md・開発計画・監査の受け渡しを、Claude Code（実装・修正）／ChatGPT（独立監査・修正の確認）／製品責任者（優先順位・外部サービス・予算・リリースの承認）に更新。Antigravity の記録は履歴として残す。P0〜P4 と独自 AI の位置づけを開発計画に記録 | `CLAUDE.md`、`docs/DEVELOPMENT_PLAN.md`、`docs/AUDIT_HANDOFF.md`、`docs/DELIVERY_STATUS.md` | —（文書） | FIXED AND SELF-VERIFIED |
 
@@ -55,7 +59,7 @@
 | P0-06-A アーカイブからの復帰で上限を超える | high | 再現した（無料プラン：A を公開→アーカイブ→B を作成→A を戻す、で2サイトが公開状態） | 復帰で上限を確かめていなかった | 復帰で `enforceLimit`（ロックつき） | `enterprise.test.ts`「アーカイブから戻すときも…（P0-06）」 | FIXED AND SELF-VERIFIED |
 | P0-06-B 編集者が公開サイトを止める | medium | 再現した | アーカイブ（配信の停止・再開）が編集の権限だった | 公開の権限（`site.publish`）にする | 同「アーカイブ…は公開の権限が必要」 | FIXED AND SELF-VERIFIED |
 | P0-06-C 招待の受諾で役割が書き換わる | medium | 再現した（既存のメンバー（所有者を含む）を別の役割で招待→受諾で書き換え） | 受諾が役割を上書きしていた | 既存のメンバーへの招待は 409、受諾で役割を変えない | 同「すでにメンバーの人は招待できず…」 | FIXED AND SELF-VERIFIED |
-| P0-06-D 承認の後の素材の差し替え | medium | 再現した（承認は版に結びつくが、版を固定しない素材は公開時の最新版を使う） | 承認の後の差し替えを見ていなかった | 公開の受付とビルドの両方で、承認の後に差し替えられた素材があれば `approval_outdated` | 同「承認の後に素材が差し替えられたら…（受付時・ビルド時）」 | FIXED AND SELF-VERIFIED |
+| P0-06-D 承認の後の素材の差し替え | medium | 再現した（承認は版に結びつくが、版を固定しない素材は公開時の最新版を使う） | 承認の後の差し替えを見ていなかった | 公開の受付とビルドの両方で、承認の後に差し替えられた素材があれば `approval_outdated` | 同「承認の後に素材が差し替えられたら…（受付時・ビルド時）」 | FIXED AND SELF-VERIFIED（承認し直しの流れの不足を PR の指摘 4842001134 で受け、`d1f8bcd` で修正） |
 | P0-06-E 組織の大量作成で全体の AI の枠を使い切れる | medium | コードで確認（実行での再現はしていない） | 組織の作成に回数の上限がなく、組織ごとに無料の AI の枠がある | 1人1日5回まで（429）。利用者ごとの AI の枠・メールの確認の要否は製品責任者の判断（D-13） | E2E「組織の作成の回数」 | FIXED BUT PARTIALLY VERIFIED（緩和のみ。方針は OPEN） |
 | P0-06-F 所有者が同時にお互いを外す | low | 決定的には再現しなかった（修正前も試験は合格） | 所有者の数をロックせずに数えていた | 所有者の行を `FOR UPDATE` でロックして数える | 同「2人の所有者が同時に…」 | FIXED BUT PARTIALLY VERIFIED |
 | P0-06-G 素材の情報で他組織のサイトを指定 | low | 再現した | サイトの所属を確かめていなかった（外部キーは行レベルセキュリティを通らない） | この組織のサイトだけ | 同「素材の情報の更新で…」 | FIXED AND SELF-VERIFIED |
@@ -68,23 +72,32 @@
 
 組織をまたぐ分離（P0-06）は、全 API の組織の解決（URL の組織とメンバーの確認）、子の要素のサイト・組織への結びつき、AI の実行・提案、素材・書き出し、ジョブの所有、`withSystem` の使い方、32 表の行レベルセキュリティを調べ、穴は見つからなかった（[下の節](#p0-06-組織の分離と権限の確認)）。
 
+## 再監査の指摘（PR #1、対象 `4e51b15`／先頭 `dbecc00`）
+
+| 指摘 | 再現 | 原因 | 修正 | 回帰試験・証跡 | 状態 |
+|---|---|---|---|---|---|
+| 1. VX-A-003 の再指摘：以前の公開版の `ko/old → p`（ページIDだけ） | 再現した（日本語の `new` だけの公開版で `ko/old` が `new` へ 301、作り直しも言語なしの対応を引き継いだ） | 修正前の書き手は、多言語の公開版の追加の言語のページ（`/ko/旧URL`）も言語なしで記録していた。読み手は、その公開版に同じ言語のページがあるときだけ接頭辞を言語として読んだため、韓国語の公開をやめた後の版では既定の言語として扱った | 言語なしの値は、旧URLの先頭がサイトの言語のコードならその言語の URL として読む（既定の言語のコード、既定の言語のページが実際にその名前で始まるサイトを除く）。作り直しでは `ko:p` に直り、公開していなければ保留。公開済みの版は書き換えない | `seo.test.ts`「以前の書き手の公開版…（VX-A-003 再指摘）」「日本語のページの URL が言語のコードで始まるサイト…」、`publications.test.ts`「以前の書き手の公開版…配信・作り直し・復元で…」（配信中の版：韓国語なし 404・日本語 301、作り直し：韓国語なし 404・あり `/ko/ring-light` へ 301、復元：404・301、公開済みの版の転送表は不変）。修正前の読み手で 3 件失敗 | FIXED AND SELF-VERIFIED |
+| 2. PR の指摘 4842001134：素材の差し替えの後の承認し直し | 再現した（承認済みの版は requestReview が既存の承認を返し、decideReview は承認待ちだけ、公開の画面は依頼のボタンを隠すため、文書を編集しないと公開できなかった） | 素材の差し替えで無効になった承認を表す状態の遷移がなかった | 無効になった承認は、公開に使っていなければ `superseded` に保存（監査 `site.review.outdated`）、公開に使った承認は根拠として `approved` のまま。同じ版の新しい承認待ちを作る（重複の依頼は1件）。公開の受付は有効な承認だけを使う。公開の画面に理由と依頼のボタン | `enterprise.test.ts`「素材の差し替えで無効になった承認から、文書を変えずに同じ版で承認し直して公開できる（PR の指摘 4842001134）」（修正前に失敗）、E2E `e2e/p0-reapproval.spec.ts`（PC・390px 合格）。画面：[拒否（PC）](p0/e2e-p0-reapproval-1-blocked.png)・[拒否（390px）](p0/e2e-p0-reapproval-1-blocked-390.png)・[依頼](p0/e2e-p0-reapproval-2-requested.png)・[別の承認者の承認](p0/e2e-p0-reapproval-3-approved.png)・[公開（PC）](p0/e2e-p0-reapproval-4-published.png)・[公開（390px）](p0/e2e-p0-reapproval-4-published-390.png)。トレース（`npx playwright show-trace <zip>`）：[公開担当](p0/trace-p0-reapproval-publisher.zip)・[編集者](p0/trace-p0-reapproval-editor.zip)・[承認者](p0/trace-p0-reapproval-approver2.zip) | FIXED AND SELF-VERIFIED |
+| 3. PR の run 48079841053・job 147524581462 の失敗（`i18n-integrity.test.ts:141`、`:369` から） | 再現した（`ai.test.ts` と並行に 12 回実行して 5 回失敗。対象のジョブは `cancelled`、または他のプロセスのワーカーが `running`） | `ai.test.ts` だけが、全組織の待機中の `ai.run` を中止し、組織を絞らないワーカーで実行していた。対象のジョブは取り出しの条件から外れる（cancelled）か、別のワーカーが処理中で、組織を絞ったワーカーは何も取れなかった | `ai.test.ts` の中止・`run_at` の更新・ワーカーを自分の組織に限る（ワーカーの本体は変えない）。i18n-integrity の失敗の説明にジョブの状態を出す。「提案で手の訳を上書きしない」の検査はそのまま | 並行 12 回：修正前 5 回失敗 → 修正後 0 回。記録：[ci-race-48079841053.txt](p0/ci-race-48079841053.txt)。全体の実行：`pnpm verify`（下）と CI | FIXED AND SELF-VERIFIED |
+
 ## 試験の結果（自己検証）
 
-対象 `4e51b15`（最後のコードの版）。手元の実行は、以前の開発で残った git 管理外のファイル（`apps/web/.env`・`apps/web/.data/`）を退避して、CI と同じ状態で行った（`.env` の `APP_BASE_URL` が拡張の試験の前提と違い、`.data/` が lint の対象に入るため）。
+対象 `d1f8bcd`（再監査の修正を含む最後のコードの版）。手元の実行は、以前の開発で残った git 管理外のファイル（`apps/web/.env`・`apps/web/.data/`）を退避して、CI と同じ状態で行った（`.env` の `APP_BASE_URL` が拡張の試験の前提と違い、`.data/` が lint の対象に入るため）。
 
-| 検査 | コマンド | 結果 |
-|---|---|---|
-| 依存の導入（lockfile のとおり） | `pnpm install --frozen-lockfile` | 合格（変更なし） |
-| 整形 | `pnpm format:check` | 合格 |
-| ワークフローの検査 | `actionlint` | 手元は未導入のため未実行（CI で実行） |
-| lint | `pnpm lint` | 合格 |
-| 型 | `pnpm typecheck` | 合格 |
-| 移行・スキーマの差分 | `pnpm db:check` | 合格（移行の追加なし） |
-| 単体・結合 | `pnpm test` | 合格 404 件（web 338・site-schema 48・extension-sdk 13・sample-extension 5）、失敗 0、skip 0 |
-| ビルド | `pnpm build` | 合格 |
-| E2E（PC 1280×720・幅 390×844） | `pnpm test:e2e` | 合格 77、失敗 0、skip 25（端末を限定した試験の、もう一方の端末での実行：PC だけの流れ 23 件・スマホだけの確認 2 件。P0 の API・配信の試験は PC だけ） |
-| まとめ | `pnpm verify` | 「すべての検査に合格しました (4e51b15)」 |
-| CI | GitHub Actions | `4e51b15`：push の run [48077530978](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48077530978)（verify・image 合格）、プルリクエストの run [48077616792](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48077616792)（verify・image 合格）。その前の `fa5d42c`：run [48075622800](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48075622800) 合格。文書だけのコミットの run は台帳の P0 の行に記録 |
+| 検査 | コマンド | 結果（`d1f8bcd`） | 参考：最初の監査の対象 `4e51b15` |
+|---|---|---|---|
+| 依存の導入（lockfile のとおり） | `pnpm install --frozen-lockfile` | 合格（変更なし） | 合格 |
+| 整形 | `pnpm format:check` | 合格 | 合格 |
+| ワークフローの検査 | `actionlint` | 手元は未導入のため未実行（CI で実行） | 同じ |
+| lint | `pnpm lint` | 合格 | 合格 |
+| 型 | `pnpm typecheck` | 合格 | 合格 |
+| 移行・スキーマの差分 | `pnpm db:check` | 合格（移行の追加なし） | 合格 |
+| 単体・結合 | `pnpm test` | 合格 408 件（web 342・site-schema 48・extension-sdk 13・sample-extension 5）、失敗 0、skip 0。web の全体の実行をさらに 3 回：3 回とも 342/342 | 404 件 |
+| ビルド | `pnpm build` | 合格 | 合格 |
+| E2E（PC 1280×720・幅 390×844） | `pnpm test:e2e` | 合格 79、失敗 0、skip 25（端末を限定した試験の、もう一方の端末での実行：PC だけの流れ 23 件・スマホだけの確認 2 件。P0 の API・配信の試験は PC だけ） | 77・0・25 |
+| まとめ | `pnpm verify` | 「すべての検査に合格しました (d1f8bcd)」 | 「(4e51b15)」 |
+| 再監査の対象の試験 | 下の「監査の再現手順」 | 合格（再監査の指摘の節） | — |
+| CI | GitHub Actions | `d1f8bcd`：push の run [48092775088](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48092775088)（verify・image 合格）、プルリクエストの run [48092787800](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48092787800)（verify・image 合格） | `4e51b15`：push [48077530978](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48077530978)・PR [48077616792](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48077616792) 合格。`dbecc00`（文書だけ）：push [48079827884](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48079827884) 合格、PR [48079841053](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48079841053) は verify が失敗（再監査 3。原因は試験どうしの干渉で `53e34e8` で修正） |
 
 途中で見つけて直したこと：全体の実行で `visual-editor.spec.ts` の「プレビューと公開版の本文の一致」が1回失敗した（単独では 3/3 合格）。3D の操作の説明と一時停止のボタンは 3D の準備ができてから出るため、比較の時点で片方だけ準備ができていると本文が食い違う。両方のページで 3D が落ち着く（`data-scene-state` が ready／fallback）のを待ってから比べるようにした（`4e51b15`。比較の検査そのものは残した）。準備ができた後の本文は一致する（3/3 合格）。
 
@@ -168,7 +181,7 @@ M10 の計測（`e2e/perf.spec.ts`、モバイル条件・通信の制限あり�
 ChatGPT（監査）が同じ結果を再現する手順。秘密の値は不要（試験用の値だけを使う）。
 
 ```bash
-git fetch origin fix/voxigon-p0-integrity && git checkout 4e51b15   # 最後のコードの版
+git fetch origin fix/voxigon-p0-integrity && git checkout d1f8bcd   # 最後のコードの版
 pnpm install --frozen-lockfile
 pnpm setup:local            # PostgreSQL（非特権のアプリのロール）と .env の用意（README の手順）
 pnpm verify                 # 整形・lint・型・移行の差分・単体/結合・ビルド・E2E（PC と幅390px）
@@ -178,12 +191,15 @@ pnpm verify                 # 整形・lint・型・移行の差分・単体/結
 
 | 指摘 | 試験の実行 | 修正前の再現（修正のコードだけを外す） |
 |---|---|---|
-| VX-A-001・002・004、P0-08 | `pnpm --filter @mirai/site-schema test -- i18n` と `pnpm --filter @mirai/web exec vitest run src/server/services/i18n-integrity.test.ts src/server/publish/i18n.test.ts src/server/ai/pipeline.test.ts src/server/http.test.ts` | `git checkout 8c9418d -- packages/site-schema/src/i18n.ts packages/site-schema/src/ops.ts apps/web/src/server/services/ai.ts apps/web/src/server/publish/checks.ts` の後に同じ試験を実行すると失敗する（下の表）。確かめた後は `git checkout 4e51b15 -- .` で戻す |
+| VX-A-001・002・004、P0-08 | `pnpm --filter @mirai/site-schema test -- i18n` と `pnpm --filter @mirai/web exec vitest run src/server/services/i18n-integrity.test.ts src/server/publish/i18n.test.ts src/server/ai/pipeline.test.ts src/server/http.test.ts` | `git checkout 8c9418d -- packages/site-schema/src/i18n.ts packages/site-schema/src/ops.ts apps/web/src/server/services/ai.ts apps/web/src/server/publish/checks.ts` の後に同じ試験を実行すると失敗する（下の表）。確かめた後は `git checkout d1f8bcd -- .` で戻す |
 | VX-A-003 | `pnpm --filter @mirai/web exec vitest run src/server/publish/seo.test.ts src/server/services/publications.test.ts -t "VX-A-003"` | `seo.ts`・`serve.ts`・`publish-build.ts` を `8c9418d` に戻すと、`/ko/ring-light` の転送先が `/products/r1`（日本語）になり失敗する |
 | P0-06 | `pnpm --filter @mirai/web exec vitest run src/server/services/enterprise.test.ts -t "P0-06"` | `sites.ts`・`members.ts`・`assets.ts`・`support.ts`・`reviews.ts`・`publications.ts`・`publish-build.ts` を P0-06 の前（`fb0459a`）に戻すと 6/7 が失敗する |
 | P0-07-A | 本番と同じ構成で起動し `curl -sI -H 'Host: nobody.sites.localhost' http://127.0.0.1:<PORT>/x` | `8c9418d` のビルドでは `x-middleware-rewrite: /site-host/nobody.sites.localhost/x` が付く |
 | P0-09 | 見本サイトを公開して、PC 1440×900・スマホ 390×844 で `layout-shift` を記録（条件は [visual-cls.json](p0/visual-cls.json)） | `d646774` の前のビルドで商品回転のサイトの CLS 0.011〜0.017 |
 | 画面 | `pnpm --filter @mirai/web test:e2e -- e2e/p0-integrity.spec.ts` | — |
+| 再監査 1（VX-A-003） | `pnpm --filter @mirai/web exec vitest run src/server/publish/seo.test.ts src/server/services/publications.test.ts -t "再指摘\|言語のコードで始まる"` | `apps/web/src/server/publish/seo.ts` を `4e51b15` に戻すと 3 件失敗（`ko/old` が `new` へ） |
+| 再監査 2（4842001134） | `pnpm --filter @mirai/web exec vitest run src/server/services/enterprise.test.ts -t 4842001134` と `pnpm --filter @mirai/web test:e2e -- e2e/p0-reapproval.spec.ts` | `apps/web/src/server/services/reviews.ts` を `ba1d5f5` に戻すと結合の試験が失敗 |
+| 再監査 3（run 48079841053） | `for i in $(seq 1 12); do pnpm --filter @mirai/web exec vitest run src/server/services/ai.test.ts src/server/services/i18n-integrity.test.ts; done` | `apps/web/src/server/services/ai.test.ts` を `dbecc00` に戻すと 12 回中 5 回失敗（失敗の説明に対象のジョブの状態が出る） |
 
 修正前の実行の記録（自己検証）：
 
