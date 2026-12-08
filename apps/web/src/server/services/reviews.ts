@@ -160,8 +160,74 @@ export async function supersedeReviews(tx: Tx, siteId: string, headRevisionId: s
     );
 }
 
+export type ApprovalOutdatedReason = 'assets' | 'live_changed' | 'no_baseline';
+
+/** 公開の承認が今も使えない理由（D-14）。null なら使える */
+export interface ApprovalProblem {
+  reason: ApprovalOutdatedReason;
+  /** reason が assets のとき、承認の後に差し替えられた素材 */
+  assets: string[];
+}
+
+const OUTDATED_MESSAGES: Record<ApprovalOutdatedReason, string> = {
+  assets:
+    '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました。もう一度承認を依頼してください',
+  live_changed:
+    '承認の後に公開中の版が変わったため（別の公開・過去の版への復元）、この承認では公開できません。今の公開中の版との差分で、もう一度承認を依頼してください',
+  no_baseline:
+    'この承認には、差分の基準にした公開中の版の記録がありません（以前の形式の承認）。もう一度承認を依頼してください',
+};
+
+/** 承認が使えないときの 409（approval_outdated） */
+export function approvalOutdatedError(review: SiteReview, problem: ApprovalProblem) {
+  return new AppError(409, 'approval_outdated', OUTDATED_MESSAGES[problem.reason], {
+    reviewId: review.id,
+    reason: problem.reason,
+    assets: problem.assets,
+  });
+}
+
 /**
- * 公開の前に呼ぶ。承認が必須の組織では、その版の承認がなければ断る。承認を返す（不要なら null）。
+ * 公開の承認が、今も公開に使えるか（D-14）。承認は候補の版と、承認の時に差分の基準にした配信中の公開版に結び付く。
+ * - 基準の記録がない（移行 0018 の前の承認）→ no_baseline
+ * - 承認の後に配信中の公開版が変わった（別の公開・復元）→ live_changed
+ * - 承認の後に、版を固定していない素材が差し替えられた → assets（doc を渡したとき）
+ * 公開の受付（requestPublish）、ビルドの開始、配信の切り替えの直前（publish-build）で同じ判定を使う。
+ */
+export async function approvalProblem(
+  tx: Tx,
+  review: SiteReview,
+  site: { publishedPublicationId: string | null },
+  doc?: SiteDocument,
+): Promise<ApprovalProblem | null> {
+  // 今の配信中の公開版を作った承認（その公開の根拠）：候補は配信中の中身そのものなので、基準は満たす（素材だけ確かめる）
+  const consumedByLive =
+    !!site.publishedPublicationId &&
+    (
+      await tx
+        .select({ id: sitePublications.id })
+        .from(sitePublications)
+        .where(
+          and(
+            eq(sitePublications.id, site.publishedPublicationId),
+            eq(sitePublications.reviewId, review.id),
+          ),
+        )
+    ).length > 0;
+  if (!consumedByLive) {
+    if (!review.baselineRecorded) return { reason: 'no_baseline', assets: [] };
+    if (review.livePublicationId !== site.publishedPublicationId)
+      return { reason: 'live_changed', assets: [] };
+  }
+  if (doc) {
+    const replaced = await assetsReplacedSinceApproval(tx, review, doc);
+    if (replaced.length > 0) return { reason: 'assets', assets: replaced };
+  }
+  return null;
+}
+
+/**
+ * 公開の前に呼ぶ。承認が必須の組織では、その版の、今も使える承認がなければ断る。承認を返す（不要なら null）。
  */
 export async function approvalForPublish(
   tx: Tx,
@@ -172,6 +238,10 @@ export async function approvalForPublish(
   doc?: SiteDocument,
 ): Promise<SiteReview | null> {
   if (!(await approvalRequired(tx, orgId))) return null;
+  const [site] = await tx
+    .select({ publishedPublicationId: sites.publishedPublicationId })
+    .from(sites)
+    .where(eq(sites.id, siteId));
   const rows = await tx
     .select()
     .from(siteReviews)
@@ -183,22 +253,16 @@ export async function approvalForPublish(
       ),
     )
     .orderBy(desc(siteReviews.createdAt));
-  // 新しい順に、今も有効な承認（承認の後に素材が差し替えられていない）を探す
-  let outdated: { review: SiteReview; assets: string[] } | null = null;
+  // 新しい順に、今も使える承認（基準の配信中の公開版が同じ・素材の差し替えなし）を探す
+  let outdated: { review: SiteReview; problem: ApprovalProblem } | null = null;
   for (const r of rows) {
     if (r.status !== 'approved') continue;
-    const replaced = doc ? await assetsReplacedSinceApproval(tx, r, doc) : [];
-    if (replaced.length === 0) return r;
-    outdated ??= { review: r, assets: replaced };
+    const problem = await approvalProblem(tx, r, site ?? { publishedPublicationId: null }, doc);
+    if (!problem) return r;
+    outdated ??= { review: r, problem };
   }
   const pending = rows.find((r) => r.status === 'pending');
-  if (outdated && !pending)
-    throw new AppError(
-      409,
-      'approval_outdated',
-      '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました。もう一度承認を依頼してください',
-      { reviewId: outdated.review.id, assets: outdated.assets },
-    );
+  if (outdated && !pending) throw approvalOutdatedError(outdated.review, outdated.problem);
   throw new AppError(
     409,
     'approval_required',
@@ -236,20 +300,19 @@ export async function assetsReplacedSinceApproval(
   return rows.map((r) => r.assetId);
 }
 
-/** 承認の後に素材が差し替えられていれば 409（approval_outdated）。公開の受付とビルドで使う */
-export async function assertAssetsUnchangedSinceApproval(
-  tx: Tx,
-  approved: SiteReview,
-  doc: SiteDocument,
-): Promise<void> {
-  const replaced = await assetsReplacedSinceApproval(tx, approved, doc);
-  if (replaced.length > 0)
-    throw new AppError(
-      409,
-      'approval_outdated',
-      '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました。もう一度承認を依頼してください',
-      { reviewId: approved.id, assets: replaced },
-    );
+/** 配信中の公開版の記録（承認の基準。D-14） */
+async function liveRef(tx: Tx, liveId: string | null) {
+  const [live] = liveId
+    ? await tx
+        .select({ id: sitePublications.id, number: sitePublications.number })
+        .from(sitePublications)
+        .where(eq(sitePublications.id, liveId))
+    : [];
+  return {
+    livePublicationId: live?.id ?? null,
+    livePublicationNumber: live?.number ?? null,
+    baselineRecorded: true,
+  };
 }
 
 /** 版の文書（承認の確認に使う） */
@@ -335,6 +398,11 @@ export interface ReviewSummary {
   current: ReviewView | null;
   /** current が承認済みで、承認の後に差し替えられた素材（あれば承認し直しが必要）。なければ空 */
   assetsReplacedAfterApproval: string[];
+  /**
+   * current が承認済みだが公開に使えない理由（D-14）：assets（素材の差し替え）・live_changed（配信中の公開版が
+   * 変わった）・no_baseline（基準の記録がない以前の承認）。使えるなら null。今の配信中の公開版に使い終えた承認も null
+   */
+  approvalOutdatedReason: ApprovalOutdatedReason | null;
   /** current が承認待ちのとき、今の利用者が承認できるか（D-14） */
   eligibility: ReviewEligibility | null;
   /** 過去の公開版へ戻す承認（D-14） */
@@ -382,9 +450,12 @@ export async function getReviewSummary(ctx: OrgContext, siteId: string): Promise
     const restores = all.filter((r) => r.kind === 'restore').slice(0, 30);
     const current = history.find((r) => r.revisionId === site.draftRevisionId) ?? null;
     let assetsReplacedAfterApproval: string[] = [];
+    let approvalOutdatedReason: ApprovalOutdatedReason | null = null;
     if (current?.status === 'approved') {
       const doc = await revisionDocument(tx, siteId, site.draftRevisionId);
-      if (doc) assetsReplacedAfterApproval = await assetsReplacedSinceApproval(tx, current, doc);
+      const problem = await approvalProblem(tx, current, site, doc ?? undefined);
+      approvalOutdatedReason = problem?.reason ?? null;
+      assetsReplacedAfterApproval = problem?.assets ?? [];
     }
     const approvedRestore =
       restores.find((r) => r.status === 'approved' && !r.publicationId) ?? null;
@@ -393,6 +464,7 @@ export async function getReviewSummary(ctx: OrgContext, siteId: string): Promise
       draft: { revisionId: site.draftRevisionId, revisionNumber: site.draftRevisionNumber },
       current: current ? toView(current) : null,
       assetsReplacedAfterApproval,
+      approvalOutdatedReason,
       eligibility:
         current?.status === 'pending' ? await eligibilityFor(tx, ctx, siteId, current) : null,
       restore: {
@@ -443,11 +515,12 @@ export async function requestReview(
     const approved = same.find((r) => r.status === 'approved');
     if (approved) {
       const doc = await revisionDocument(tx, siteId, input.revisionId);
-      const replaced = doc ? await assetsReplacedSinceApproval(tx, approved, doc) : [];
-      // 今も有効な承認があれば、それを返す
-      if (replaced.length === 0) return { review: toView(approved), created: false };
-      // 承認の後に素材が差し替えられた：その承認では公開できないため、新しい依頼を受け付ける。
-      // 公開に使っていない承認は「置き換え済み」にする。公開に使った承認は、その公開の根拠として「承認」のまま残す
+      const problem = await approvalProblem(tx, approved, site, doc ?? undefined);
+      // 今も使える承認があれば、それを返す
+      if (!problem) return { review: toView(approved), created: false };
+      // 承認の後に素材が差し替えられた・配信中の公開版が変わった・基準の記録がない：その承認では公開できないため、
+      // 同じ版の新しい依頼を受け付ける。公開に使っていない承認は「置き換え済み」にする。
+      // 公開に使った承認は、その公開の根拠として「承認」のまま残す
       await tx
         .update(siteReviews)
         .set({ status: 'superseded', updatedAt: new Date() })
@@ -466,8 +539,10 @@ export async function requestReview(
         data: {
           reviewId: approved.id,
           revisionNumber: approved.revisionNumber,
-          reason: 'asset_replaced',
-          assets: replaced,
+          reason: problem.reason === 'assets' ? 'asset_replaced' : problem.reason,
+          assets: problem.assets,
+          livePublicationId: site.publishedPublicationId,
+          approvedLivePublicationId: approved.livePublicationId,
         },
       });
     }
@@ -484,6 +559,8 @@ export async function requestReview(
         requestNote: input.note,
         requestedBy: ctx.userId,
         requestedByName: name,
+        // 依頼の時の配信中の公開版（承認の時に、差分を評価した基準で記録し直す）
+        ...(await liveRef(tx, site.publishedPublicationId)),
       })
       .returning();
     await recordAudit(tx, {
@@ -563,6 +640,10 @@ export async function decideReview(
     }
     let unknownProvenance = 0;
     let contributors = 0;
+    /** 公開の承認：差分を評価した基準（配信中の公開版）。承認はこれに結び付く */
+    let baseline: Partial<
+      Pick<SiteReview, 'livePublicationId' | 'livePublicationNumber' | 'baselineRecorded'>
+    > = {};
     if (input.decision === 'approve') {
       if (review.requestedBy === ctx.userId)
         throw new AppError(
@@ -593,6 +674,11 @@ export async function decideReview(
           );
         unknownProvenance = c.unknown.length;
         contributors = c.userIds.size;
+        baseline = {
+          livePublicationId: c.baseline.publicationId,
+          livePublicationNumber: c.baseline.publicationNumber,
+          baselineRecorded: true,
+        };
       }
     }
     const name = await userName(tx, ctx.userId);
@@ -605,6 +691,7 @@ export async function decideReview(
         decidedAt: new Date(),
         decisionNote: input.note || null,
         acknowledgedUnknownProvenance: unknownProvenance > 0,
+        ...baseline,
         updatedAt: new Date(),
       })
       .where(eq(siteReviews.id, review.id))
@@ -761,6 +848,7 @@ export async function requestRestoreReview(
         targetPublicationNumber: target.number,
         livePublicationId: live?.id ?? null,
         livePublicationNumber: live?.number ?? null,
+        baselineRecorded: true,
         requestNote: input.note,
         requestedBy: ctx.userId,
         requestedByName: name,

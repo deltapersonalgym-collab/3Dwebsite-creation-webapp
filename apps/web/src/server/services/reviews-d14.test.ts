@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createOwner,
@@ -23,7 +23,7 @@ import { getBillingOverview } from './billing';
 import { resolveOrgContext, type OrgContext } from './context';
 import { acceptInvitation, inviteMember, updateOrg } from './members';
 import { listPublications, requestPublish, restorePublication } from './publications';
-import { createPublishHandler } from './publish-build';
+import { createPublishHandler, type PublishHandlerOptions } from './publish-build';
 import { decideReview, getReviewSummary, requestRestoreReview, requestReview } from './reviews';
 import { applyEdit, createSite, getDraft } from './sites';
 
@@ -63,7 +63,7 @@ async function member(ctx: OrgContext, role: MemberRole, name: string): Promise<
   return resolveOrgContext(db, user.id, ctx.orgId, 'org.view');
 }
 
-async function runJobs(type: 'ai.run' | 'site.publish') {
+async function runJobs(type: 'ai.run' | 'site.publish', publish: PublishHandlerOptions = {}) {
   const handlers =
     type === 'ai.run'
       ? [
@@ -71,7 +71,7 @@ async function runJobs(type: 'ai.run' | 'site.publish') {
             provider: () => new SimulatedProvider({ latencyMs: 0, timeoutMs: 5000 }),
           }),
         ]
-      : [createPublishHandler()];
+      : [createPublishHandler(publish)];
   const w = new JobWorker({ db, handlers, leaseMs: 5000, orgIds });
   for (let i = 0; i < 20; i++) {
     await db.execute(
@@ -313,6 +313,165 @@ describe('自分の変更の承認の禁止（D-14・R10）', () => {
     expect((await auditOf(site.id, 'site.review.approve')).at(-1)!.data).toMatchObject({
       unknownProvenance: 1,
     });
+  });
+});
+
+describe('公開の承認は候補と、差分の基準にした配信中の公開版に結び付く（D-14・R10。再監査の指摘 1）', () => {
+  /** 承認だけ受ける（公開はしない）。承認を返す */
+  async function approveHead(siteId: string) {
+    const revisionId = (await head(siteId)).id;
+    const { review } = await requestReview(editorB, siteId, { revisionId });
+    return decideReview(approverC, siteId, review.id, { decision: 'approve' });
+  }
+  const reviewRow = async (id: string) =>
+    (await withSystem(db, (tx) => tx.select().from(siteReviews).where(eq(siteReviews.id, id))))[0]!;
+
+  it('承認の後に配信中の公開版が変わったら（復元）、その承認では公開できず、同じ版の承認を依頼し直して公開できる。以前の承認の記録は残る', async () => {
+    const site = await seededSite('基準の変更（復元）');
+    const p1 = await publishApproved(site.id);
+    await rename(editorB, site.id, '公開 #2');
+    const p2 = await publishApproved(site.id);
+    await rename(editorB, site.id, '候補の名前');
+    const candidate = (await head(site.id)).id;
+    const approved = await approveHead(site.id);
+    // 承認は差分を評価した基準（配信中の #2）に結び付く
+    expect(approved).toMatchObject({ livePublicationId: p2, livePublicationNumber: 2 });
+
+    // 復元で配信中が #3（#1 を復元）に変わる
+    const rr = await requestRestoreReview(publisherP, site.id, { publicationId: p1 });
+    await decideReview(approverC, site.id, rr.review.id, { decision: 'approve' });
+    const restored = await restorePublication(publisherP, site.id, {
+      requestId: rid(),
+      publicationId: p1,
+    });
+    expect(await liveId(site.id)).toBe(restored.publication.id);
+
+    // 受付で断る（理由：配信中の公開版が変わった）。画面の状態も同じ理由
+    const err = await requestPublish(publisherP, site.id, {
+      requestId: rid(),
+      revisionId: candidate,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({
+      status: 409,
+      code: 'approval_outdated',
+      details: { reason: 'live_changed', reviewId: approved.id },
+    });
+    const summary = await getReviewSummary(editorB, site.id);
+    expect(summary).toMatchObject({
+      current: { id: approved.id, status: 'approved' },
+      approvalOutdatedReason: 'live_changed',
+    });
+
+    // 同じ版の承認を依頼し直せる（古い承認は使っていないので置き換え済み）
+    const again = await requestReview(editorB, site.id, { revisionId: candidate });
+    expect(again).toMatchObject({ created: true, review: { status: 'pending' } });
+    expect((await reviewRow(approved.id)).status).toBe('superseded');
+    expect((await auditOf(site.id, 'site.review.outdated')).at(-1)!.data).toMatchObject({
+      reviewId: approved.id,
+      reason: 'live_changed',
+    });
+    const fresh = await decideReview(approverC, site.id, again.review.id, { decision: 'approve' });
+    expect(fresh).toMatchObject({ livePublicationId: restored.publication.id });
+    const { publication } = await requestPublish(publisherP, site.id, {
+      requestId: rid(),
+      revisionId: candidate,
+    });
+    await runJobs('site.publish');
+    expect(await liveId(site.id)).toBe(publication.id);
+    // 完了した公開 #1・#2 の根拠の承認は「承認」のまま
+    const history = (await listPublications(owner.ctx, site.id)).publications;
+    for (const n of [1, 2])
+      expect(history.find((p) => p.number === n)!.approval).toMatchObject({
+        approvedByName: '承認 C',
+      });
+  });
+
+  it('受け付けた後、配信の切り替えの前に配信中の公開版が変わったら、切り替えない（ビルドの間の変更）', async () => {
+    const site = await seededSite('基準の変更（ビルドの間）');
+    const p1 = await publishApproved(site.id);
+    await rename(editorB, site.id, '公開 #2');
+    const p2 = await publishApproved(site.id);
+    await rename(editorB, site.id, '候補の名前');
+    const candidate = (await head(site.id)).id;
+    await approveHead(site.id);
+    const { publication } = await requestPublish(publisherP, site.id, {
+      requestId: rid(),
+      revisionId: candidate,
+    });
+    // ビルドの途中で、配信中の公開版が #1 に変わる（別の経路の切り替えの再現。開始の確認の後）
+    let changed = false;
+    await runJobs('site.publish', {
+      afterPage: async () => {
+        if (changed) return;
+        changed = true;
+        await withSystem(db, (tx) =>
+          tx.update(sites).set({ publishedPublicationId: p1 }).where(eq(sites.id, site.id)),
+        );
+      },
+    });
+    expect(changed).toBe(true);
+    const pub = (await listPublications(owner.ctx, site.id)).publications.find(
+      (p) => p.id === publication.id,
+    )!;
+    expect(pub).toMatchObject({
+      status: 'failed',
+      error: expect.objectContaining({ code: 'approval_outdated' }),
+    });
+    expect(pub.error!.message).toContain('公開中の版が変わった');
+    expect(await liveId(site.id)).toBe(p1);
+    expect(p2).not.toBe(p1);
+  });
+
+  it('基準の記録がない以前の承認（移行の前）は公開に使えず、同じ版の承認を依頼し直せる。公開に使い終えた承認は残る', async () => {
+    const site = await seededSite('基準の記録がない承認');
+    const p1 = await publishApproved(site.id);
+    await rename(editorB, site.id, '候補の名前');
+    const candidate = (await head(site.id)).id;
+    const approved = await approveHead(site.id);
+    // 移行 0018 の前の承認と同じ形（基準の記録なし）。公開 #1 の根拠の承認も同じにする
+    const p1Review = (await listPublications(owner.ctx, site.id)).publications.find(
+      (p) => p.id === p1,
+    )!.approval!.reviewId;
+    await withSystem(db, (tx) =>
+      tx
+        .update(siteReviews)
+        .set({ baselineRecorded: false, livePublicationId: null, livePublicationNumber: null })
+        .where(inArray(siteReviews.id, [approved.id, p1Review])),
+    );
+    await expect(
+      requestPublish(publisherP, site.id, { requestId: rid(), revisionId: candidate }),
+    ).rejects.toMatchObject({ code: 'approval_outdated', details: { reason: 'no_baseline' } });
+    expect((await getReviewSummary(editorB, site.id)).approvalOutdatedReason).toBe('no_baseline');
+    const again = await requestReview(editorB, site.id, { revisionId: candidate });
+    expect(again.created).toBe(true);
+    await decideReview(approverC, site.id, again.review.id, { decision: 'approve' });
+    await requestPublish(publisherP, site.id, { requestId: rid(), revisionId: candidate });
+    await runJobs('site.publish');
+    expect((await reviewRow(p1Review)).status).toBe('approved');
+    expect((await reviewRow(approved.id)).status).toBe('superseded');
+  });
+
+  it('配信中の公開版を作った承認は、その版のまま（差分なし）なら使えない扱いにしない。素材の差し替えでは承認し直し（P0-R-002 の流れ）', async () => {
+    const site = await seededSite('配信中を作った承認');
+    const up = await uploadAsset(
+      editorB,
+      { bytes: PNG_1x1, filename: 'logo.png' },
+      { rights: 'owned', source: '自社撮影' },
+    );
+    await edit(editorB, site.id, [
+      { op: 'update_theme', changes: { logo: { assetId: up.asset.id } } },
+    ]);
+    await publishApproved(site.id);
+    expect((await getReviewSummary(editorB, site.id)).approvalOutdatedReason).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    await replaceAsset(editorB, up.asset.id, { bytes: PNG_2, filename: 'logo-v2.png' });
+    expect((await getReviewSummary(editorB, site.id)).approvalOutdatedReason).toBe('assets');
+    await expect(
+      requestPublish(publisherP, site.id, {
+        requestId: rid(),
+        revisionId: (await head(site.id)).id,
+      }),
+    ).rejects.toMatchObject({ code: 'approval_outdated', details: { reason: 'assets' } });
   });
 });
 

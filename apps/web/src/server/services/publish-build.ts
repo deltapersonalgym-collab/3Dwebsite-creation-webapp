@@ -27,7 +27,6 @@ import {
   type SitePublication,
 } from '../db/schema';
 import { withOrg, type Tx } from '../db/tenant';
-import { AppError } from '../errors';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import {
@@ -60,7 +59,7 @@ import { ensureImageVariants, srcSetFor } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { resolveOrgContext } from './context';
-import { assertAssetsUnchangedSinceApproval } from './reviews';
+import { approvalOutdatedError, approvalProblem } from './reviews';
 import {
   ACTIVE,
   assetLookup,
@@ -394,23 +393,12 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
       const loaded = await withOrg(db, orgId, async (tx) => {
         const l = await loadDocument(tx, orgId, pub.siteId, pub.revisionId);
         if (!l) return null;
-        // 承認つきの公開：受け付けた後（ビルドの前）に素材が差し替えられていれば、承認した内容と違うため公開しない
-        let approvalProblem: string | null = null;
-        if (pub.reviewId) {
-          const [review] = await tx
-            .select()
-            .from(siteReviews)
-            .where(eq(siteReviews.id, pub.reviewId));
-          if (!review || review.status !== 'approved') approvalProblem = '承認が取り消されました';
-          else
-            approvalProblem = await assertAssetsUnchangedSinceApproval(tx, review, l.document).then(
-              () => null,
-              (e: unknown) => (e instanceof AppError ? e.message : String(e)),
-            );
-        }
+        // 承認つきの公開：受け付けた後（ビルドの前）に、承認の基準の配信中の公開版が変わった・素材が差し替えられた
+        // なら、承認した内容と違うため公開しない（D-14）
+        const approvalIssue = await approvalIssueOf(tx, pub, l.document);
         return {
           ...l,
-          approvalProblem,
+          approvalProblem: approvalIssue,
           lookup: await assetLookup(tx, orgId, l.document),
           facts: await loadCheckFacts(tx, orgId, pub.siteId),
           forms: await loadFormCheckSettings(tx, orgId, pub.siteId),
@@ -520,6 +508,10 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
             .for('update');
           if (!site || !current || current.status !== 'building' || signal.aborted)
             throw new Cancelled();
+          // 切り替えの直前（サイトの行をロックした後）にも承認を確かめる。ビルドの間に配信中の公開版が変わっていれば
+          // 切り替えない（承認の差分の基準と違うため。D-14）
+          const issue = await approvalIssueOf(tx, pub, loaded.document);
+          if (issue) throw new ApprovalOutdated(issue);
           const now = new Date();
           await tx
             .update(sitePublications)
@@ -561,6 +553,8 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         });
       } catch (err) {
         if (err instanceof Cancelled) return { status: 'cancelled' };
+        if (err instanceof ApprovalOutdated)
+          return fail({ code: 'approval_outdated', message: err.message, retryable: false });
         throw err;
       }
       return { publicationId: pub.id, number: pub.number, pages: built.pageCount };
@@ -569,6 +563,28 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
 }
 
 export const publishHandler = createPublishHandler();
+
+class ApprovalOutdated extends Error {}
+
+/**
+ * 承認つきの公開版の承認が、今も使えるか（承認が取り消された・基準の配信中の公開版が変わった・素材が差し替えられた）。
+ * 使えなければ理由の文言。サイトの行は呼び出し側で読み直す（切り替えの直前はロックの後）
+ */
+async function approvalIssueOf(
+  tx: Tx,
+  pub: SitePublication,
+  doc: SiteDocument,
+): Promise<string | null> {
+  if (!pub.reviewId) return null;
+  const [review] = await tx.select().from(siteReviews).where(eq(siteReviews.id, pub.reviewId));
+  if (!review || review.status !== 'approved') return '承認が取り消されました';
+  const [site] = await tx
+    .select({ publishedPublicationId: sites.publishedPublicationId })
+    .from(sites)
+    .where(eq(sites.id, pub.siteId));
+  const problem = await approvalProblem(tx, review, site ?? { publishedPublicationId: null }, doc);
+  return problem ? approvalOutdatedError(review, problem).message : null;
+}
 
 /** 公開URL（パス）の一覧。管理画面の表示用 */
 export function publishedPaths(manifest: PublicationManifest | null): string[] {

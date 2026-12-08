@@ -62,6 +62,8 @@ interface ReviewSummary {
   current: Review | null;
   /** current が承認済みで、承認の後に差し替えられた素材（あれば承認し直しが必要） */
   assetsReplacedAfterApproval?: string[];
+  /** current が承認済みだが公開に使えない理由（D-14） */
+  approvalOutdatedReason?: 'assets' | 'live_changed' | 'no_baseline' | null;
   /** 承認待ちの依頼を、今の利用者が承認できるか（D-14） */
   eligibility: {
     canApprove: boolean;
@@ -421,7 +423,10 @@ export function PublishClient({
   // 承認の後に素材が差し替えられた承認は、公開に使えない（承認し直しを依頼する）
   const outdatedAssets =
     current?.status === 'approved' ? (review?.assetsReplacedAfterApproval ?? []) : [];
-  const approvalOutdated = outdatedAssets.length > 0;
+  // 承認の後に素材が差し替えられた・配信中の公開版が変わった・基準の記録がない承認は、公開に使えない（D-14）
+  const outdatedReason =
+    current?.status === 'approved' ? (review?.approvalOutdatedReason ?? null) : null;
+  const approvalOutdated = !!outdatedReason || outdatedAssets.length > 0;
   const approvalBlocks = !!review?.required && (current?.status !== 'approved' || approvalOutdated);
   const eligibility = review?.eligibility ?? null;
   // 過去の公開版へ戻す承認（D-14）：承認が必須の組織では、依頼 → 別の承認者の承認 → 実行
@@ -622,7 +627,11 @@ export function PublishClient({
           )}
           {approvalOutdated && (
             <p className="adm-alert adm-alert--warn" role="status" data-testid="review-outdated">
-              {t('publish.review.outdated', { count: num(outdatedAssets.length) })}
+              {outdatedReason === 'live_changed'
+                ? t('publish.review.outdatedLive')
+                : outdatedReason === 'no_baseline'
+                  ? t('publish.review.outdatedNoBaseline')
+                  : t('publish.review.outdated', { count: num(outdatedAssets.length) })}
             </p>
           )}
           {(!current || !['pending', 'approved'].includes(current.status) || approvalOutdated) &&
@@ -917,7 +926,13 @@ export function PublishClient({
                 {current?.status === 'pending'
                   ? t('publish.run.awaitingApproval')
                   : approvalOutdated
-                    ? t('publish.run.approvalOutdated')
+                    ? t(
+                        outdatedReason === 'live_changed'
+                          ? 'publish.run.approvalOutdatedLive'
+                          : outdatedReason === 'no_baseline'
+                            ? 'publish.run.approvalOutdatedNoBaseline'
+                            : 'publish.run.approvalOutdated',
+                      )
                     : t('publish.run.needsApproval')}
               </span>
             )}

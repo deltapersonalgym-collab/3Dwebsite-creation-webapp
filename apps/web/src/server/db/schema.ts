@@ -1545,9 +1545,17 @@ export const siteReviews = pgTable(
     /** 復元：戻す先の公開版 */
     targetPublicationId: uuid('target_publication_id'),
     targetPublicationNumber: integer('target_publication_number'),
-    /** 復元：依頼の時に配信中だった公開版。承認の後に変わっていたら、その承認では戻せない */
+    /**
+     * 承認が結び付く配信中の公開版（D-14）。公開：承認の時に差分の基準にした配信中の公開版（未公開なら null）。
+     * 復元：依頼の時に配信中だった公開版。承認の後に変わっていたら、その承認では公開・復元できない
+     */
     livePublicationId: uuid('live_publication_id'),
     livePublicationNumber: integer('live_publication_number'),
+    /**
+     * live_publication_id を記録した承認か。false は基準を記録する前（移行 0018 の前）の承認で、公開には使えない
+     * （公開に使い終えた承認は、その公開の根拠として残す）
+     */
+    baselineRecorded: boolean('baseline_recorded').notNull().default(false),
     /** 記録者が分からない変更が差分にあることを、承認者が確かめて承認した（D-14） */
     acknowledgedUnknownProvenance: boolean('acknowledged_unknown_provenance')
       .notNull()

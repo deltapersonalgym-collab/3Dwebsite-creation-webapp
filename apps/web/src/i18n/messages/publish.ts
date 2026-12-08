@@ -80,6 +80,10 @@ export const publish = defineMessages({
       ackUnknown: '記録者の分からない変更に、自分の変更が含まれていないことを確かめました',
       outdated:
         '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました（{count}件）。この承認では公開できません。差し替えた素材を確認してもらうため、もう一度承認を依頼してください。',
+      outdatedLive:
+        '承認の後に公開中の版が変わりました（別の公開・過去の版への復元）。この承認は前の公開中の版との差分に対するものなので公開できません。今の公開中の版との差分で、もう一度承認を依頼してください。',
+      outdatedNoBaseline:
+        'この承認には、差分の基準にした公開中の版の記録がありません（以前の形式の承認）。この承認では公開できないため、もう一度承認を依頼してください。',
       noteLabel: '承認者への伝言（任意）',
       notePlaceholder: '変更した内容・確認してほしい点',
       request: 'この版の承認を依頼する',
@@ -115,6 +119,9 @@ export const publish = defineMessages({
       awaitingApproval: 'この版は承認待ちです。承認されると公開できます',
       needsApproval: 'この版は承認されていません。承認を依頼してください',
       approvalOutdated: '承認の後に素材が差し替えられました。もう一度承認を依頼してください',
+      approvalOutdatedLive: '承認の後に公開中の版が変わりました。もう一度承認を依頼してください',
+      approvalOutdatedNoBaseline:
+        '以前の形式の承認のため公開できません。もう一度承認を依頼してください',
       failed: '公開 #{number} は失敗しました：{reason}（配信中の公開版は変わっていません）',
     },
     seo: {
@@ -430,6 +437,10 @@ export const publish = defineMessages({
       ackUnknown: 'I checked that the changes with no recorded author do not include my own work',
       outdated:
         '{count} asset(s) used by this version (images or 3D models) were replaced after approval, so this approval cannot be used to publish. Request approval again so the replaced assets are reviewed.',
+      outdatedLive:
+        'The live version changed after this approval (another publish or a restore). The approval covered the changes against the previous live version, so it cannot be used. Request approval again for the changes against the current live version.',
+      outdatedNoBaseline:
+        'This approval does not record which live version it was compared with (an older approval). It cannot be used to publish; request approval again.',
       noteLabel: 'Message to the approver (optional)',
       notePlaceholder: 'What changed and what to check',
       request: 'Request approval for this version',
@@ -468,6 +479,9 @@ export const publish = defineMessages({
         'This version is awaiting approval. You can publish it once it is approved.',
       needsApproval: 'This version has not been approved. Request approval first.',
       approvalOutdated: 'An asset was replaced after approval. Request approval again.',
+      approvalOutdatedLive: 'The live version changed after approval. Request approval again.',
+      approvalOutdatedNoBaseline:
+        'This is an older approval and cannot be used. Request approval again.',
       failed: 'Publish #{number} failed: {reason} (the live version is unchanged)',
     },
     seo: {
@@ -789,6 +803,10 @@ export const publish = defineMessages({
       ackUnknown: '기록자를 알 수 없는 변경에 내 변경이 포함되지 않았음을 확인했습니다',
       outdated:
         '승인 후 이 버전에서 사용하는 소재(이미지·3D 모델)가 교체되었습니다({count}건). 이 승인으로는 공개할 수 없습니다. 교체한 소재를 확인받도록 다시 승인을 요청하세요.',
+      outdatedLive:
+        '승인 후 공개 중인 버전이 바뀌었습니다(다른 공개·이전 버전 복원). 이 승인은 이전 공개 버전과의 차이에 대한 것이므로 공개할 수 없습니다. 현재 공개 버전과의 차이로 다시 승인을 요청하세요.',
+      outdatedNoBaseline:
+        '이 승인에는 차이의 기준이 된 공개 버전의 기록이 없습니다(이전 형식의 승인). 이 승인으로는 공개할 수 없으니 다시 승인을 요청하세요.',
       noteLabel: '승인자에게 남길 메시지(선택)',
       notePlaceholder: '변경한 내용, 확인이 필요한 점',
       request: '이 버전의 승인 요청',
@@ -824,6 +842,8 @@ export const publish = defineMessages({
       awaitingApproval: '이 버전은 승인 대기 중입니다. 승인되면 공개할 수 있습니다',
       needsApproval: '이 버전은 승인되지 않았습니다. 승인을 요청하세요',
       approvalOutdated: '승인 후 소재가 교체되었습니다. 다시 승인을 요청하세요',
+      approvalOutdatedLive: '승인 후 공개 중인 버전이 바뀌었습니다. 다시 승인을 요청하세요',
+      approvalOutdatedNoBaseline: '이전 형식의 승인이라 공개할 수 없습니다. 다시 승인을 요청하세요',
       failed:
         '공개 #{number}이(가) 실패했습니다: {reason}(현재 공개 중인 버전은 바뀌지 않았습니다)',
     },
