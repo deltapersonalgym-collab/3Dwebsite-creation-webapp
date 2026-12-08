@@ -18,6 +18,10 @@ primary_region = "nrt"
   S3_REGION = "auto"
   LOG_LEVEL = "info"
   CLIENT_IP_HEADER = "fly-client-ip"
+  WORKER_HEALTH_PORT = "3001"
+  # 推論（D-05 の決定後に設定）。AI_BASE_URL・AI_MODEL・AI_MODEL_REVISION・単価は環境変数、
+  # AI_API_KEY は `fly secrets set` で設定する。未設定のままでは web が起動しない。
+  AI_DRIVER = "openai_compatible"
 
 [processes]
   web = "node apps/web/server.js"
@@ -37,6 +41,17 @@ primary_region = "nrt"
     method = "GET"
     path = "/api/health"
     timeout = "5s"
+
+# ワーカーの稼働確認（取得ループが止まっていれば 503）
+[checks]
+  [checks.worker_health]
+    type = "http"
+    port = 3001
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    processes = ["worker"]
 
 [[vm]]
   processes = ["web"]

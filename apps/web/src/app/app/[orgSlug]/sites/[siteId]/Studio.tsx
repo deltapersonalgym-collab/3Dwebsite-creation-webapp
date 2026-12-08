@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { SitePage } from '@/site-renderer/SitePage';
 import type { RenderContext } from '@/site-renderer/types';
+import { AiPanel, type AiRun, type AiTarget } from './AiPanel';
 import { SceneEditor } from './SceneEditor';
 import { SectionEditor } from './SectionEditor';
 import { ThemeEditor } from './ThemeEditor';
@@ -112,6 +113,7 @@ export function Studio(props: {
   const loadRevisions = useCallback(async () => {
     const r = await apiFetch<{ revisions: RevisionMeta[] }>(`${base}/revisions`);
     setRevisions(r.revisions);
+    return r.revisions;
   }, [base]);
   useEffect(() => {
     loadRevisions().catch(() => undefined);
@@ -202,6 +204,31 @@ export function Studio(props: {
     }
   }
 
+  /** AIの結果（サーバーで保存済みの新しい版）を読み込む */
+  const onAiApplied = useCallback(
+    async (run: AiRun) => {
+      const d = await apiFetch<DraftPayload>(base);
+      setDoc(d.document);
+      setHead(d.revision);
+      setConflict(null);
+      setError(null);
+      setEditorKey((k) => k + 1);
+      setNotice({
+        text: `AIの変更を反映しました（版 ${d.revision.number}）`,
+        changes: (run.changes ?? []).map((c) => ({ ...c, kind: 'modified' }) as Change),
+      });
+      if (!d.document.pages.some((p) => p.id === pageId)) setPageId(d.document.pages[0]!.id);
+      await loadRevisions();
+    },
+    [base, pageId, loadRevisions],
+  );
+
+  async function undoById(revisionId: string) {
+    const list = await loadRevisions();
+    const rev = list.find((r) => r.id === revisionId);
+    if (rev) await revisionAction(rev, 'undo');
+  }
+
   const lastUndoable = revisions.find((r) => r.undoable && !r.undone && r.source !== 'undo');
 
   const renderCtx: RenderContext = useMemo(
@@ -232,6 +259,15 @@ export function Studio(props: {
     const sec = target.closest('section[id]');
     if (sec) setSectionId(sec.id);
   }
+
+  const selected = sectionId ? page.sections.find((s) => s.id === sectionId) : undefined;
+  const aiTargets: AiTarget[] = [
+    { ref: null, label: 'サイト全体（AIが対象を判断）' },
+    { ref: `page:${page.id}`, label: `このページ「${page.title}」` },
+    ...(selected
+      ? [{ ref: `section:${selected.id}`, label: `選択中「${sectionLabel(selected)}」` }]
+      : []),
+  ];
 
   const pageOps = {
     add: async (f: FormData) => {
@@ -509,6 +545,18 @@ export function Studio(props: {
       </aside>
 
       <section className="studio__pane adm-stack" aria-label="セクションの編集">
+        {!readOnly && (
+          <AiPanel
+            orgId={props.orgId}
+            base={base}
+            headRevisionId={head.id}
+            suggestDraft={props.initial.revision.number <= 1}
+            targets={aiTargets}
+            disabled={busy}
+            onApplied={onAiApplied}
+            onUndo={undoById}
+          />
+        )}
         {props.initial.migratedFrom && (
           <div role="status" className="adm-alert adm-alert--warn">
             旧形式（v{props.initial.migratedFrom}

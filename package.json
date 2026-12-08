@@ -21,7 +21,8 @@
     "setup:local": "bash scripts/setup-local.sh",
     "verify": "bash scripts/verify.sh",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "ai:eval": "pnpm --filter @mirai/web ai:eval"
   },
   "devDependencies": {
     "prettier": "3.8.1"

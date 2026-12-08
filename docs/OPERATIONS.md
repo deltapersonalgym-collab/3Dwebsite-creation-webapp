@@ -26,6 +26,7 @@
 | `SESSION_SECRET` | 32文字以上の乱数。例: `openssl rand -base64 48` |
 | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ |
 | `MAIL_DRIVER=smtp`, `SMTP_URL`, `MAIL_FROM` | 招待・パスワード再設定・メール確認の送信（`log` は送信しない模擬で、ステージング・本番では起動を拒否）。送信事業者は D-03 |
+| `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY` | 顧客サイト生成の推論（`simulated` は模擬で、ステージング・本番では起動を拒否）。モデル・配信方法は D-05。鍵は秘密管理に置く |
 | `CLIENT_IP_HEADER` | 回数制限に使う利用者IPのヘッダー。Fly.io は `fly-client-ip`（`infra/fly/fly.staging.toml` で設定済み）。既定の `x-forwarded-for` は右端の値を使う |
 
 起動時の検査（`src/instrumentation.ts`）に不合格なら、web は終了コード1で停止し、問題点をログに列挙する。
@@ -100,3 +101,38 @@ DATABASE_URL=<新DB> node apps/web/dist/migrate.mjs
 - 失敗の再試行は指数バックオフ（1秒・2秒・4秒…上限5分）で `max_attempts` まで。
 - 停止したワーカーのジョブはリース（既定30秒）切れ後に別ワーカーが再取得する。
 - 調査: `select id, type, status, attempts, last_error from jobs where status in ('failed','running') order by updated_at desc limit 50;`
+
+## 7. AI生成の運用（M04）
+
+### 構成
+
+- 画面・API（`POST /api/v1/orgs/{orgId}/sites/{siteId}/ai/runs`）が依頼を `ai_runs` に記録し、ジョブ `ai.run` を積む。ワーカーが推論を呼び、検証済みの結果だけを新しい版（`source=ai`）として保存する。結果の版は通常の「取り消し」「この版に戻す」で戻せる。
+- 推論は OpenAI 互換の chat/completions（vLLM・推論サービス等）。`AI_RESPONSE_FORMAT` は配信側の対応に合わせる（vLLM の構造化出力は `json_schema`、JSON モードのみは `json_object`）。
+- ワーカーの稼働確認: `WORKER_HEALTH_PORT` を設定すると `GET /health` が 200（停止処理中は 503）を返す。
+
+### モデルの入れ替え（D-05 の決定後も同じ手順）
+
+1. 候補の `AI_MODEL`・`AI_MODEL_REVISION`・単価を評価用の環境変数に設定し、`pnpm ai:eval --repeat 3 --out <評価表.md> --json <結果.json>` を実行する（鍵は秘密管理から読み込む。評価表に鍵は出ない）。
+2. 評価表の判定（初稿・部分編集 9/10 以上、破損・無関係な変更・裏付けのない主張 0 件）と、待ち時間 p50/p95・成功1件当たり費用を前の版と比べる。同じ課題セット版（`evalset-…`）どうしだけを比べる。
+3. 上回った場合だけ、配備先の環境変数を更新して配備する。実行記録の `model`・`model_revision`・`prompt_version` で切り替え時点を確認できる。
+4. 模擬（`simulated`）の評価表は採点手順の確認用で、品質・費用の根拠にしない。
+
+### 上限・停止・障害時
+
+- 組織の月間上限（円）: 既定は `AI_MONTHLY_BUDGET_YEN`。組織ごとの変更は M08 で画面を用意するまで、管理ロールで `update organizations set ai_monthly_budget_yen = <円> where id = '<組織ID>';`（`null` で既定に戻す）。上限に達した依頼は 402（`ai_budget_exceeded`）。
+- 一時停止: `AI_ENABLED=false` で新しい依頼を 503（`ai_disabled`）で断り、待機中の依頼は保存せずに終える。手動の編集・公開は影響を受けない。
+- 推論の障害: 接続失敗・429・5xx・時間切れはジョブの再試行（最大3回、1秒・2秒…）。最終的に失敗した依頼は「失敗」と表示され、下書きは変わらない。
+- 調査:
+  ```sql
+  -- 直近の失敗
+  select id, site_id, status, error->>'code' as code, attempts, model, created_at from ai_runs
+   where status = 'failed' order by created_at desc limit 50;
+  -- 組織ごとの今月の原価（円）と件数・模擬の件数
+  select org_id, sum(cost_micro_yen) / 1e6 as yen, count(*), count(*) filter (where simulated)
+    from ai_runs where created_at >= date_trunc('month', now() at time zone 'Asia/Tokyo') at time zone 'Asia/Tokyo'
+   group by org_id order by yen desc;
+  -- 待ち時間（成功した依頼の推論時間の合計）の分布
+  select percentile_cont(array[0.5, 0.95]) within group (order by latency_ms) from ai_runs
+   where status = 'succeeded' and not simulated and created_at > now() - interval '7 days';
+  ```
+

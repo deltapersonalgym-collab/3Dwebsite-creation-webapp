@@ -17,7 +17,8 @@
     "test:e2e": "tsx scripts/e2e-prepare.ts && playwright test --trace off",
     "db:generate": "drizzle-kit generate",
     "db:check": "bash scripts/check-schema-drift.sh",
-    "db:migrate": "tsx src/server/db/migrate-cli.ts"
+    "db:migrate": "tsx src/server/db/migrate-cli.ts",
+    "ai:eval": "tsx scripts/ai-eval.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1186.0",

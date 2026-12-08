@@ -131,6 +131,8 @@ export const organizations = pgTable('organizations', {
     .$type<{ timezone: string; currency: string; locale: 'ja-JP' }>()
     .notNull()
     .default({ timezone: 'Asia/Tokyo', currency: 'JPY', locale: 'ja-JP' }),
+  /** AI生成の月間上限（円）。null は配備設定の既定値（AI_MONTHLY_BUDGET_YEN）を使う。M08 で契約プランから設定する。 */
+  aiMonthlyBudgetYen: integer('ai_monthly_budget_yen'),
   ...timestamps,
 });
 export type Organization = typeof organizations.$inferSelect;
@@ -382,3 +384,90 @@ export const emailOutbox = pgTable('email_outbox', {
   sentAt: timestamp('sent_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------------------
+// AI生成・編集の実行記録（M04）。入力版・モデル・プロンプト・演出カタログの版・利用量・結果を残す。
+// ---------------------------------------------------------------------------
+export const aiRunKind = pgEnum('ai_run_kind', ['draft', 'edit']);
+export const aiRunStatus = pgEnum('ai_run_status', [
+  'queued',
+  'running',
+  /** 推論が確認の質問を返した（回答して再依頼できる） */
+  'needs_input',
+  /** 規則により実行しなかった（未確認の価格の掲載など）。理由を summary に持つ */
+  'refused',
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
+export type AiRunStatus = (typeof aiRunStatus.enumValues)[number];
+
+export interface AiRunError {
+  code: string;
+  message: string;
+  retryable: boolean;
+  details?: unknown;
+}
+export interface AiRunChange {
+  scope: string;
+  label: string;
+}
+
+export const aiRuns = pgTable(
+  'ai_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    kind: aiRunKind('kind').notNull(),
+    status: aiRunStatus('status').notNull().default('queued'),
+    instruction: text('instruction').notNull(),
+    /** 利用者が選んだ編集対象（ScopeRef）。null は指定なし */
+    scope: text('scope').array(),
+    /** 依頼の再送を1件にまとめるキー（画面が送信ごとに発行する） */
+    requestId: text('request_id').notNull(),
+    /** 確認質問への回答・再試行の元になった実行 */
+    parentRunId: uuid('parent_run_id'),
+    /** 依頼時に利用者が見ていた版 */
+    requestedRevisionId: uuid('requested_revision_id').notNull(),
+    /** 推論に渡した版（実行開始時の下書き） */
+    inputRevisionId: uuid('input_revision_id'),
+    /** 保存された版（変更がなかった・失敗した場合は null） */
+    resultRevisionId: uuid('result_revision_id'),
+    jobId: uuid('job_id'),
+    questions: jsonb('questions').$type<string[]>(),
+    summary: text('summary'),
+    changes: jsonb('changes').$type<AiRunChange[]>(),
+    notes: jsonb('notes').$type<string[]>(),
+    error: jsonb('error').$type<AiRunError>(),
+    driver: text('driver'),
+    model: text('model'),
+    modelRevision: text('model_revision'),
+    /** 模擬推論での結果（実績・評価として扱わない） */
+    simulated: boolean('simulated').notNull().default(false),
+    promptVersion: text('prompt_version'),
+    catalogVersion: text('catalog_version'),
+    attempts: integer('attempts').notNull().default(0),
+    calls: integer('calls').notNull().default(0),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    /** 推論の原価（マイクロ円 = 円の100万分の1）。再試行で消費した分も含める */
+    costMicroYen: bigint('cost_micro_yen', { mode: 'number' }).notNull().default(0),
+    /** 推論の待ち時間の合計（ミリ秒） */
+    latencyMs: integer('latency_ms').notNull().default(0),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('ai_runs_site_request_uq').on(t.siteId, t.requestId),
+    index('ai_runs_site_idx').on(t.siteId, t.createdAt),
+    index('ai_runs_org_month_idx').on(t.orgId, t.createdAt),
+  ],
+);
+export type AiRun = typeof aiRuns.$inferSelect;

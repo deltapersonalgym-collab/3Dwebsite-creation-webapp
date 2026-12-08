@@ -295,3 +295,55 @@
   border-color: var(--color-accent);
   color: #fff;
 }
+
+/* 制作スタジオ：AIに依頼 */
+.ai-panel {
+  padding: 14px;
+  border-color: #c7d2fe;
+  background: #f8faff;
+}
+.ai-panel textarea {
+  resize: vertical;
+}
+.ai-panel__run {
+  border-top: 1px solid var(--color-border);
+  padding-top: 10px;
+  gap: 8px;
+}
+.ai-panel__instruction {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.ai-panel__changes {
+  margin: 0;
+  padding-left: 18px;
+}
+.ai-panel__history-item {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  justify-content: flex-start;
+  flex: 1;
+  min-width: 0;
+}
+.ai-panel__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #c7d2fe;
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: ai-spin 0.8s linear infinite;
+  flex: none;
+}
+@keyframes ai-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-panel__spinner {
+    animation: none;
+  }
+}

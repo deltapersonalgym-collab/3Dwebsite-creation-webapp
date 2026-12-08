@@ -34,6 +34,24 @@ export default defineConfig({
   ],
   webServer: [
     {
+      // AI生成・メール送信などのジョブを処理するワーカー（模擬AI。待ち時間を短くして状態表示も確かめる）
+      command: 'node dist/worker.mjs',
+      url: `http://127.0.0.1:${PORT + 1}/health`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: {
+        APP_ENV: 'test',
+        SESSION_SECRET: 'test-only-secret-0123456789abcdef0123456789',
+        DATABASE_URL: databaseUrl,
+        STORAGE_LOCAL_DIR: '/tmp/mirai-e2e-storage',
+        LOG_LEVEL: 'warn',
+        WORKER_HEALTH_PORT: String(PORT + 1),
+        WORKER_POLL_INTERVAL_MS: '200',
+        AI_DRIVER: 'simulated',
+        AI_SIM_LATENCY_MS: '800',
+      },
+    },
+    {
       command: 'node .next/standalone/apps/web/server.js',
       url: `${baseURL}/api/health`,
       reuseExistingServer: false,

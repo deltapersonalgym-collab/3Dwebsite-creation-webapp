@@ -1,0 +1,166 @@
+import { expect, test, type APIRequestContext, type Cookie, type Page } from '@playwright/test';
+import { apiSignUp, expectNoHorizontalOverflow, expectUsable } from './helpers';
+
+// M04 の実演：制作スタジオの「AIに依頼」から、文章だけで初稿を作り（R01）、
+// 「製品だけ半分の速さで回して」で対象だけを変え、取り消す（R02）。壊れた出力・確認質問でも
+// 下書きが壊れないことを確かめる（R03）。推論はワーカーの模擬AI（実推論の評価は D-05 の後）。
+
+let fx: { cookies: Cookie[]; org: { id: string; slug: string } };
+
+test.beforeAll(async ({ playwright }, testInfo) => {
+  const request = await playwright.request.newContext({
+    baseURL: testInfo.project.use.baseURL!,
+    // 登録の回数制限（IPごと）を他の試験と分ける
+    extraHTTPHeaders: {
+      'x-forwarded-for': testInfo.project.name === 'desktop' ? '203.0.113.12' : '203.0.113.22',
+    },
+  });
+  const { org } = await apiSignUp(request, `AI確認（${testInfo.project.name}）`);
+  fx = { cookies: (await request.storageState()).cookies, org };
+  await request.dispose();
+});
+
+interface Draft {
+  revision: { id: string; number: number };
+  document: {
+    pages: {
+      id: string;
+      slug: string;
+      kind: string;
+      title: string;
+      scene?: { motion: { rotateSpeed: number } };
+    }[];
+  };
+}
+
+async function setup(page: Page, name: string) {
+  await page.context().addCookies(fx.cookies);
+  const api = page.request;
+  const res = await api.post(`/api/v1/orgs/${fx.org.id}/sites`, { data: { name } });
+  expect(res.status()).toBe(200);
+  const siteId = (await res.json()).site.id as string;
+  const facts = `/api/v1/orgs/${fx.org.id}/sites/${siteId}/facts`;
+  // 確認済みの価格と、未確認の導入実績（掲載してはいけない）
+  const price = await api.post(facts, {
+    data: {
+      key: 'pricing.r1',
+      category: 'pricing',
+      label: '希望小売価格',
+      value: '39,800円（税込）',
+    },
+  });
+  await api.post(`${facts}/${(await price.json()).fact.id}/review`, {
+    data: { status: 'verified' },
+  });
+  await api.post(facts, {
+    data: { key: 'proof.customers', category: 'proof', label: '導入実績', value: '導入実績120社' },
+  });
+  await page.goto(`/app/${fx.org.slug}/sites/${siteId}`);
+  return { siteId, draft: () => getDraft(api, siteId) };
+}
+
+async function getDraft(api: APIRequestContext, siteId: string): Promise<Draft> {
+  const res = await api.get(`/api/v1/orgs/${fx.org.id}/sites/${siteId}`);
+  return (await res.json()) as Draft;
+}
+
+/** AIに依頼し、結果の状態（完了・失敗・確認待ちなど）まで待つ */
+async function ask(page: Page, text: string, kind: 'draft' | 'edit' = 'edit') {
+  const panel = page.getByRole('region', { name: 'AIに依頼' });
+  await panel.getByRole('radio', { name: kind === 'draft' ? /初稿を作る/ : '部分修正' }).check();
+  await panel
+    .getByLabel(kind === 'draft' ? '誰に、何を伝え、どんな行動をしてほしいか' : '依頼内容')
+    .fill(text);
+  await panel.getByRole('button', { name: 'AIに依頼' }).click();
+  const status = panel.getByTestId('ai-status');
+  // 待ち・作業中の表示を経て、結果の状態になる
+  await expect(status).toHaveText(/順番待ち|作業中|完了|失敗|確認待ち/);
+  await expect(status).not.toHaveText(/順番待ち|作業中/, { timeout: 20_000 });
+  return panel;
+}
+
+test('文章だけで初稿を作り、製品の回転だけを半分にして、取り消せる', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  const { draft } = await setup(page, 'AIで作るサイト');
+  const start = await draft();
+  expect(start.document.pages).toHaveLength(1);
+
+  // 新しいサイトでは初稿の依頼が選ばれている
+  const panel = page.getByRole('region', { name: 'AIに依頼' });
+  await expect(panel.getByRole('radio', { name: /初稿を作る/ })).toBeChecked();
+  await expectNoHorizontalOverflow(page);
+  await expectUsable(page, panel.getByRole('button', { name: 'AIに依頼' }));
+
+  await test.step('初稿：複数ページを作り、確認済みの価格だけを載せる', async () => {
+    await ask(
+      page,
+      '店舗やオフィス向けのリング型LED照明「リングライト R1」を紹介し、資料請求につなげたい。設備担当者向け。',
+      'draft',
+    );
+    await expect(panel.getByTestId('ai-status')).toHaveText('完了');
+    await expect(panel.getByText('模擬AI（実推論ではありません）')).toBeVisible();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'AIの変更を反映しました' }),
+    ).toBeVisible();
+    const pages = page.getByRole('list', { name: 'ページ一覧' }).getByRole('listitem');
+    expect(await pages.count()).toBeGreaterThanOrEqual(3);
+    const d = await draft();
+    expect(d.document.pages.length).toBeGreaterThanOrEqual(3);
+    const text = JSON.stringify(d.document);
+    expect(text).toContain('39,800円');
+    expect(text).not.toContain('120社');
+    await expect(page.getByTestId('preview')).toContainText('リングライト R1');
+    await expectNoHorizontalOverflow(page);
+  });
+
+  const product = async () => (await draft()).document.pages.find((p) => p.kind === 'product')!;
+  const home = async () => (await draft()).document.pages.find((p) => p.slug === '')!;
+  const speed = (await product()).scene!.motion.rotateSpeed;
+  const homeSpeed = (await home()).scene?.motion.rotateSpeed;
+
+  await test.step('部分修正：「製品だけ半分の速さで回して」は製品ページの回転だけを変える', async () => {
+    const before = await draft();
+    await ask(page, '製品だけ半分の速さで回して');
+    await expect(panel.getByTestId('ai-status')).toHaveText('完了');
+    const changes = panel.getByRole('list', { name: 'AIによる変更' }).getByRole('listitem');
+    await expect(changes).toHaveCount(1);
+    await expect(changes.first()).toContainText('回転速度');
+    expect((await product()).scene!.motion.rotateSpeed).toBe(speed / 2);
+    expect((await home()).scene?.motion.rotateSpeed).toBe(homeSpeed);
+    expect((await draft()).revision.number).toBe(before.revision.number + 1);
+  });
+
+  await test.step('取り消し：AIの変更だけを元に戻す', async () => {
+    await panel.getByRole('button', { name: 'このAIの変更を取り消す' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'の変更を取り消しました' }),
+    ).toBeVisible();
+    expect((await product()).scene!.motion.rotateSpeed).toBe(speed);
+  });
+
+  await test.step('失敗：壊れた出力は保存せず、下書きを残して再試行を示す', async () => {
+    const before = await draft();
+    await ask(page, '製品だけ半分の速さで回して [[sim:invalid_json]]');
+    await expect(panel.getByTestId('ai-status')).toHaveText('失敗');
+    await expect(panel.getByRole('alert')).toContainText('下書きは変更していません');
+    await expect(panel.getByRole('button', { name: 'もう一度試す' })).toBeVisible();
+    expect((await draft()).revision.id).toBe(before.revision.id);
+  });
+
+  await test.step('確認質問：対象が分からない依頼は質問し、回答で再依頼できる', async () => {
+    await ask(page, 'いい感じにして');
+    await expect(panel.getByTestId('ai-status')).toHaveText('確認待ち');
+    await expect(panel.getByText('AIから確認があります')).toBeVisible();
+    await panel.getByLabel('回答').fill('製品ページの回転を半分の速さにしてください');
+    await panel.getByRole('button', { name: '回答して再依頼' }).click();
+    await expect(panel.getByTestId('ai-status')).toHaveText('完了', { timeout: 20_000 });
+    expect((await product()).scene!.motion.rotateSpeed).toBe(speed / 2);
+  });
+
+  await test.step('履歴：依頼と結果を一覧できる', async () => {
+    await panel.getByText('最近の依頼').click();
+    const items = panel.getByRole('list', { name: '最近のAIへの依頼' }).getByRole('listitem');
+    expect(await items.count()).toBeGreaterThanOrEqual(5);
+    await expectNoHorizontalOverflow(page);
+  });
+});

@@ -73,6 +73,11 @@ export class JobWorker {
     this.leaseMs = opts.leaseMs ?? 30_000;
   }
 
+  /** 稼働状況（ワーカーの稼働確認に使う） */
+  status() {
+    return { workerId: this.workerId, running: this.running, inFlight: this.inFlight.size };
+  }
+
   /** 1件取得して完了まで実行する。実行したジョブがなければ false。 */
   async runOnce(): Promise<boolean> {
     const job = await claimNextJob(this.db, this.workerId, [...this.handlers.keys()], this.leaseMs);

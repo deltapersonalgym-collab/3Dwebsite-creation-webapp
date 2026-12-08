@@ -274,87 +274,103 @@ export async function applyEdit(
   siteId: string,
   raw: unknown,
   source: 'manual' | 'ai' = 'manual',
+  opts: {
+    /** 同じトランザクションの最後に実行する（AI実行の完了記録など、版の保存と同時に確定させる処理） */
+    within?: (tx: Tx, result: EditResult) => Promise<void>;
+  } = {},
 ): Promise<EditResult> {
   requirePermission(ctx, 'site.edit');
   const input = EditInput.parse(raw);
   return inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId, true);
-    const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
-    let rebased = false;
-
-    if (input.baseRevisionId !== head.id) {
-      const base = await loadRevision(tx, ctx, site.id, input.baseRevisionId).catch(() => {
-        throw badRequest('基準版が見つかりません');
-      });
-      const since = await targetsSince(tx, site.id, base.number);
-      let myTargets: string[] = [];
-      try {
-        myTargets = applyOps(readDocument(base).document, input.ops).targets;
-      } catch {
-        // 基準版にも適用できない操作は、下の再適用で検出する
-      }
-      const overlapping = overlappingTargets(
-        myTargets,
-        since.flatMap((s) => s.targets),
-      );
-      if (!input.rebase) {
-        throw conflict(
-          'revision_conflict',
-          '編集中に他の変更が保存されました。最新を読み込むか、変更を最新版に再適用してください',
-          {
-            baseRevisionId: base.id,
-            baseNumber: base.number,
-            headRevisionId: head.id,
-            headNumber: head.number,
-            overlappingTargets: overlapping,
-            laterRevisions: since.map((s) => ({ number: s.number, source: s.source })),
-          },
-        );
-      }
-      rebased = true;
-    }
-
-    const headDoc = readDocument(head).document;
-    let result;
-    try {
-      result = applyOps(headDoc, input.ops);
-    } catch (err) {
-      if (rebased && err instanceof EditError) {
-        throw conflict(
-          'rebase_failed',
-          `最新版に再適用できませんでした: ${err.message}`,
-          err.details,
-        );
-      }
-      toEditFailure(err);
-    }
-    const changes = diffDocuments(headDoc, result.document);
-    if (changes.length === 0) {
-      return { revision: revisionMeta(head), document: headDoc, changes, changed: false, rebased };
-    }
-    const rev = await commitRevision(tx, ctx, {
-      site,
-      head,
-      document: result.document,
-      ops: input.ops as EditOp[],
-      inverseOps: result.inverse,
-      targets: result.targets,
-      source,
-      summary:
-        input.summary ||
-        changes
-          .slice(0, 3)
-          .map((c) => c.label)
-          .join('、'),
-    });
-    return {
-      revision: revisionMeta(rev),
-      document: result.document,
-      changes,
-      changed: true,
-      rebased,
-    };
+    const result = await applyEditIn(tx, ctx, siteId, input, source);
+    await opts.within?.(tx, result);
+    return result;
   });
+}
+
+async function applyEditIn(
+  tx: Tx,
+  ctx: OrgContext,
+  siteId: string,
+  input: z.infer<typeof EditInput>,
+  source: 'manual' | 'ai',
+): Promise<EditResult> {
+  const site = await loadSite(tx, ctx, siteId, true);
+  const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
+  let rebased = false;
+
+  if (input.baseRevisionId !== head.id) {
+    const base = await loadRevision(tx, ctx, site.id, input.baseRevisionId).catch(() => {
+      throw badRequest('基準版が見つかりません');
+    });
+    const since = await targetsSince(tx, site.id, base.number);
+    let myTargets: string[] = [];
+    try {
+      myTargets = applyOps(readDocument(base).document, input.ops).targets;
+    } catch {
+      // 基準版にも適用できない操作は、下の再適用で検出する
+    }
+    const overlapping = overlappingTargets(
+      myTargets,
+      since.flatMap((s) => s.targets),
+    );
+    if (!input.rebase) {
+      throw conflict(
+        'revision_conflict',
+        '編集中に他の変更が保存されました。最新を読み込むか、変更を最新版に再適用してください',
+        {
+          baseRevisionId: base.id,
+          baseNumber: base.number,
+          headRevisionId: head.id,
+          headNumber: head.number,
+          overlappingTargets: overlapping,
+          laterRevisions: since.map((s) => ({ number: s.number, source: s.source })),
+        },
+      );
+    }
+    rebased = true;
+  }
+
+  const headDoc = readDocument(head).document;
+  let result;
+  try {
+    result = applyOps(headDoc, input.ops);
+  } catch (err) {
+    if (rebased && err instanceof EditError) {
+      throw conflict(
+        'rebase_failed',
+        `最新版に再適用できませんでした: ${err.message}`,
+        err.details,
+      );
+    }
+    toEditFailure(err);
+  }
+  const changes = diffDocuments(headDoc, result.document);
+  if (changes.length === 0) {
+    return { revision: revisionMeta(head), document: headDoc, changes, changed: false, rebased };
+  }
+  const rev = await commitRevision(tx, ctx, {
+    site,
+    head,
+    document: result.document,
+    ops: input.ops as EditOp[],
+    inverseOps: result.inverse,
+    targets: result.targets,
+    source,
+    summary:
+      input.summary ||
+      changes
+        .slice(0, 3)
+        .map((c) => c.label)
+        .join('、'),
+  });
+  return {
+    revision: revisionMeta(rev),
+    document: result.document,
+    changes,
+    changed: true,
+    rebased,
+  };
 }
 
 export async function listRevisions(

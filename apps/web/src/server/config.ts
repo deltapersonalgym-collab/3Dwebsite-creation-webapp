@@ -53,9 +53,38 @@ const configSchema = z.object({
     .positive()
     .default(50 * 1024 * 1024),
 
+  /**
+   * 顧客サイト生成の推論。simulated: 規則で応答する模擬（開発・試験のみ。結果は「模擬」と記録）、
+   * openai_compatible: OpenAI 互換の chat/completions API（vLLM・推論サービス等）
+   */
+  AI_DRIVER: z.enum(['simulated', 'openai_compatible']).default('simulated'),
+  AI_BASE_URL: z.string().optional(),
+  AI_API_KEY: z.string().optional(),
+  /** モデルID（例 Qwen/Qwen3-Coder-30B-A3B-Instruct）と revision（再現性のため本番は必須） */
+  AI_MODEL: z.string().optional(),
+  AI_MODEL_REVISION: z.string().optional(),
+  /** 応答形式の指定。json_schema は vLLM 等の構造化出力、json_object は JSON モード、none は指定なし */
+  AI_RESPONSE_FORMAT: z.enum(['json_schema', 'json_object', 'none']).default('json_object'),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(120_000),
+  AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_000).default(6000),
+  AI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
+  /** 原価計算の単価（100万トークンあたりの円）。自前配信は GPU 費用から換算した値 */
+  AI_PRICE_INPUT_YEN_PER_MTOK: z.coerce.number().min(0).default(0),
+  AI_PRICE_OUTPUT_YEN_PER_MTOK: z.coerce.number().min(0).default(0),
+  /** 組織ごとの月間上限（円）の既定値。組織に個別の上限があればそちらを使う */
+  AI_MONTHLY_BUDGET_YEN: z.coerce.number().int().min(0).default(3000),
+  /** false で新しいAI依頼を受け付けない（推論の障害・費用の異常時に運営者が止める）。手動の編集は続けられる */
+  AI_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  /** 模擬の応答待ち（ミリ秒）。画面で待機中の表示を確認するため */
+  AI_SIM_LATENCY_MS: z.coerce.number().int().min(0).max(60_000).default(400),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
   WORKER_POLL_INTERVAL_MS: z.coerce.number().int().min(50).default(1000),
   WORKER_LEASE_MS: z.coerce.number().int().min(1000).default(30000),
+  /** 設定するとワーカーが GET /health に応答する（配備先の稼働確認・E2E の起動待ち） */
+  WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).optional(),
 });
 
 export type AppConfig = z.infer<typeof configSchema>;
@@ -112,12 +141,51 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
       if (!config[key]) problems.push(`${key} が未設定です`);
     }
   }
+  if (config.AI_DRIVER !== 'openai_compatible') {
+    problems.push(
+      'AI_DRIVER=openai_compatible が必要です（simulated は規則で応答する模擬で、実推論ではありません）',
+    );
+  } else {
+    if (!aiBaseUrlAllowed(config.AI_BASE_URL))
+      problems.push(
+        'AI_BASE_URL は https://、または内部ネットワーク（*.internal・*.flycast・プライベートIP）の http:// にしてください',
+      );
+    if (!config.AI_MODEL) problems.push('AI_MODEL が未設定です');
+    if (!config.AI_MODEL_REVISION)
+      problems.push('AI_MODEL_REVISION が未設定です（評価と本番で同じ版を使うため）');
+    if (!config.AI_API_KEY) problems.push('AI_API_KEY が未設定です');
+  }
   if (config.MAIL_DRIVER !== 'smtp') {
     problems.push('MAIL_DRIVER=smtp が必要です（log はメールを送信しない模擬ドライバーです）');
   } else if (!config.SMTP_URL) {
     problems.push('SMTP_URL が未設定です');
   }
   return problems;
+}
+
+/**
+ * 推論の接続先。公開ネットワーク越しは https に限る。自前配信（vLLM 等）を配備先の
+ * 内部ネットワーク（暗号化された私設網）で呼ぶ場合に限り http を認める。
+ */
+export function aiBaseUrlAllowed(raw: string | undefined): boolean {
+  if (!raw) return false;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol === 'https:') return true;
+  if (url.protocol !== 'http:') return false;
+  const h = url.hostname.replace(/^\[|\]$/g, '');
+  return (
+    h.endsWith('.internal') ||
+    h.endsWith('.flycast') ||
+    /^10\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+    /^f[cd][0-9a-f]{2}:/i.test(h)
+  );
 }
 
 let cached: AppConfig | undefined;

@@ -1,0 +1,660 @@
+import { readSection } from './prompts';
+import {
+  AiError,
+  type ChatMessage,
+  type CompletionRequest,
+  type CompletionResult,
+  type InferenceProvider,
+} from './provider';
+
+/**
+ * 模擬の推論（開発・CI 専用）。プロンプトの区切りを読み、規則で設計案・編集操作を返す。
+ * 実モデルの品質を表すものではない。結果は simulated=true で記録し、ステージング・本番では起動を拒否する。
+ *
+ * 試験のため、依頼文に次の印があると失敗を再現する（実推論には影響しない）：
+ *   [[sim:invalid_json]] 毎回壊れたJSON ／ [[sim:invalid_once]] 1回目だけ壊れたJSON
+ *   [[sim:timeout]] 時間切れ ／ [[sim:unavailable_once]] 1回目だけ接続失敗 ／ [[sim:http_500]] 毎回接続失敗
+ *   [[sim:unverified_price]] 確認されていない価格を書く ／ [[sim:unrelated]] 対象外も変更する
+ */
+export class SimulatedProvider implements InferenceProvider {
+  readonly driver = 'simulated';
+  readonly model = 'simulated-rules';
+  readonly revision = 'rules-2026-12-08.1';
+  readonly simulated = true;
+  private static seen = new Set<string>();
+
+  constructor(private readonly opts: { latencyMs: number; timeoutMs: number }) {}
+
+  async complete(req: CompletionRequest): Promise<CompletionResult> {
+    const started = Date.now();
+    const system = req.messages.find((m) => m.role === 'system')?.content ?? '';
+    const user = req.messages.find((m) => m.role === 'user')?.content ?? '';
+    const request = readSection(user, '依頼');
+    const isRepair = req.messages.some(
+      (m) => m.role === 'user' && m.content.startsWith('出力に次の問題'),
+    );
+    const marker = (name: string) => request.includes(`[[sim:${name}]]`);
+
+    await sleep(this.opts.latencyMs, req.signal);
+    if (marker('timeout')) {
+      await sleep(this.opts.timeoutMs, req.signal);
+      throw new AiError('ai_timeout', 'AIの応答が時間内に返りませんでした', true);
+    }
+    if (marker('http_500'))
+      throw new AiError('ai_unavailable', 'AIサービスが応答できませんでした（500）', true);
+    if (marker('unavailable_once') && !SimulatedProvider.seen.has(request)) {
+      SimulatedProvider.seen.add(request);
+      throw new AiError('ai_unavailable', 'AIサービスに接続できませんでした（模擬）', true);
+    }
+
+    let text: string;
+    if (marker('invalid_json') || (marker('invalid_once') && !isRepair)) {
+      text = '了解しました。{"status": "ok", "pages": [';
+    } else if (system.startsWith('【初稿】')) {
+      text = JSON.stringify(simulateDraft(user, request, marker('unverified_price') && !isRepair));
+    } else {
+      text = JSON.stringify(simulateEdit(user, request, marker('unrelated')));
+    }
+    const chars = req.messages.reduce((n, m) => n + m.content.length, 0);
+    return {
+      text,
+      usage: { inputTokens: Math.ceil(chars / 1.6), outputTokens: Math.ceil(text.length / 1.6) },
+      latencyMs: Date.now() - started,
+      finishReason: 'stop',
+    };
+  }
+}
+
+function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new AiError('ai_cancelled', '生成を中止しました'));
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        reject(new AiError('ai_cancelled', '生成を中止しました'));
+      },
+      { once: true },
+    );
+  });
+}
+
+interface SimFact {
+  status: string;
+  key: string;
+  category: string;
+  label: string;
+  value: string;
+}
+
+function parseFacts(user: string): SimFact[] {
+  return readSection(user, '事業情報')
+    .split('\n')
+    .map((l) => l.match(/^- \[(.+?)\] (\S+)（(\w+)）(.+?): (.*)$/))
+    .filter((m): m is RegExpMatchArray => !!m)
+    .map((m) => ({ status: m[1]!, key: m[2]!, category: m[3]!, label: m[4]!, value: m[5]! }));
+}
+
+const clean = (s: string) => s.replace(/\[\[sim:[a-z_]+\]\]/g, '').trim();
+const quoted = (s: string) => [...s.matchAll(/「(.+?)」/g)].map((m) => m[1]!);
+
+/** 初稿の規則：用途（製品・サービス・展示）と目標（資料請求・予約・問い合わせ）を依頼文と事業情報から決める */
+function simulateDraft(user: string, rawBrief: string, injectPrice: boolean) {
+  const brief = clean(rawBrief);
+  const facts = parseFacts(user);
+  if (brief.replace(/\s/g, '').length < 12)
+    return {
+      status: 'needs_input',
+      questions: [
+        'どのような事業・商品のサイトですか？',
+        '訪問者に取ってほしい行動（資料請求・問い合わせ・来場予約など）は何ですか？',
+      ],
+    };
+  const verified = facts.filter((f) => f.status === '確認済み');
+  const factOf = (cat: string) => facts.find((f) => f.category === cat);
+  const q = quoted(brief);
+  const company =
+    facts.find((f) => f.key === 'company.name')?.value ??
+    q[0] ??
+    (readSection(user, '現在のサイト名') || '当社');
+  const offering = factOf('offering')?.value.split(/[。\n]/)[0] ?? q[1] ?? q[0] ?? '主力製品';
+  const audience =
+    factOf('audience')?.value.split(/[。\n]/)[0] ??
+    brief.match(/([^\s、。]{2,20}?)(?:向け|のための)/)?.[1];
+  const useCase = /展示|ショールーム|ギャラリー|内覧|モデルルーム|空間/.test(brief)
+    ? 'exhibit'
+    : /サービス|支援|代行|コンサル|施工|教室|クリニック|保守|運用|相談/.test(brief)
+      ? 'service'
+      : 'product';
+  const goal = /資料/.test(brief)
+    ? 'document_request'
+    : /予約|来場|見学|来店/.test(brief)
+      ? 'reservation'
+      : 'inquiry';
+  const ctaLabel = {
+    document_request: '資料を請求する',
+    reservation: '来場を予約する',
+    inquiry: '問い合わせる',
+  }[goal];
+  const tel = facts.find((f) => f.category === 'contact' && /電話|tel/i.test(`${f.key}${f.label}`));
+  const email = facts.find(
+    (f) => f.category === 'contact' && /mail|メール/i.test(`${f.key}${f.label}`),
+  );
+  const pricing = verified.filter((f) => f.category === 'pricing');
+  const proofs = verified.filter((f) => f.category === 'proof');
+  const offerFacts = facts.filter(
+    (f) => f.category === 'offering' && f.status !== '誤り（使わない）',
+  );
+
+  const mainKey = { product: 'products', service: 'service', exhibit: 'showroom' }[useCase];
+  const mainTitle = { product: '製品紹介', service: 'サービス', exhibit: 'ショールーム' }[useCase];
+  const sentences = brief
+    .split(/[。\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const lead = sentences[0]!.slice(0, 120);
+  const featureItems = offerFacts.length
+    ? offerFacts.slice(0, 3).map((f) => ({ title: f.label, body: f.value.slice(0, 200) }))
+    : sentences
+        .slice(0, 3)
+        .map((s, i) => ({ title: ['特長', '使いやすさ', 'サポート'][i]!, body: s.slice(0, 200) }));
+  while (featureItems.length < 3)
+    featureItems.push({
+      title: ['導入のご相談', 'ご提案', '導入後のサポート'][featureItems.length]!,
+      body: '内容はお問い合わせ時にご案内します。',
+    });
+
+  const scene =
+    useCase === 'product'
+      ? { preset: 'product_turntable', subject: offering.slice(0, 40) }
+      : useCase === 'service'
+        ? {
+            preset: 'scroll_explainer',
+            subject: offering.slice(0, 40),
+            steps: ['ご相談', 'ご提案', '導入・運用'],
+          }
+        : {
+            preset: 'spatial_exhibit',
+            subject: `${company}のショールーム`.slice(0, 40),
+            hotspots: [
+              { label: '展示を見る', to: `page:${mainKey}` },
+              { label: ctaLabel.replace('する', ''), to: 'page:contact' },
+            ],
+            lighting: 'warm',
+          };
+
+  const pages: unknown[] = [
+    {
+      key: 'home',
+      title: 'トップ',
+      slug: '',
+      kind: 'home',
+      description: lead.slice(0, 150),
+      scene,
+      sections: [
+        {
+          type: 'hero',
+          props: {
+            ...(audience ? { eyebrow: `${audience}向け`.slice(0, 40) } : {}),
+            heading: offering.slice(0, 60),
+            subheading:
+              `${lead}${injectPrice ? '。月額9,800円からご利用いただけます。' : ''}`.slice(0, 300),
+            primaryCta: { label: ctaLabel, to: 'page:contact' },
+            secondaryCta: { label: `${mainTitle}を見る`, to: `page:${mainKey}` },
+          },
+        },
+        {
+          type: 'features',
+          props: { heading: `${company}が選ばれる理由`.slice(0, 60), items: featureItems },
+        },
+        {
+          type: 'cta',
+          props: {
+            heading: 'まずはお気軽にご相談ください',
+            primary: { label: ctaLabel, to: 'page:contact' },
+            ...(tel ? { secondary: { label: '電話で相談する', to: `tel:${tel.value}` } } : {}),
+          },
+        },
+      ],
+    },
+    {
+      key: mainKey,
+      title: mainTitle,
+      slug: mainKey,
+      kind: useCase === 'product' ? 'product' : useCase === 'service' ? 'service' : 'custom',
+      sections: [
+        {
+          type: 'hero',
+          props: {
+            heading: offering.slice(0, 60),
+            subheading: lead,
+            primaryCta: { label: ctaLabel, to: 'page:contact' },
+          },
+        },
+        ...(offerFacts.length || pricing.length
+          ? [
+              {
+                type: 'specs',
+                factKeys: [...offerFacts, ...pricing].map((f) => f.key),
+                props: {
+                  heading: '仕様・概要',
+                  rows: [...offerFacts.filter((f) => f.status === '確認済み'), ...pricing]
+                    .slice(0, 12)
+                    .map((f) => ({ label: f.label, value: f.value.slice(0, 200), factKey: f.key })),
+                },
+              },
+            ].filter((s) => s.props.rows.length > 0)
+          : []),
+        {
+          type: 'faq',
+          props: {
+            heading: 'よくある質問',
+            items: [
+              {
+                question: '導入までの流れを教えてください。',
+                answer:
+                  'お問い合わせいただいた後、担当者がご要望を伺い、内容に合わせてご案内します。',
+              },
+              {
+                question: '資料はありますか？',
+                answer: `${ctaLabel === '資料を請求する' ? '資料請求フォーム' : 'お問い合わせフォーム'}からご依頼ください。`,
+              },
+            ],
+          },
+        },
+      ],
+      ...(useCase !== 'product'
+        ? { scene }
+        : { scene: { preset: 'product_turntable', subject: offering.slice(0, 40) } }),
+    },
+  ];
+  if (proofs.length)
+    pages.push({
+      key: 'cases',
+      title: '導入事例',
+      slug: 'cases',
+      kind: 'case',
+      sections: [
+        { type: 'hero', props: { heading: '導入事例' } },
+        {
+          type: 'cases',
+          factKeys: proofs.map((f) => f.key),
+          props: {
+            items: proofs
+              .slice(0, 6)
+              .map((f) => ({ title: f.label, summary: f.value.slice(0, 300) })),
+          },
+        },
+      ],
+    });
+  const loc = facts.find((f) => f.category === 'location');
+  if (loc || facts.some((f) => f.category === 'company'))
+    pages.push({
+      key: 'about',
+      title: '会社情報',
+      slug: 'about',
+      kind: 'about',
+      sections: [
+        {
+          type: 'specs',
+          factKeys: facts
+            .filter((f) => ['company', 'location', 'contact'].includes(f.category))
+            .map((f) => f.key),
+          props: {
+            heading: '会社概要',
+            rows: facts
+              .filter(
+                (f) =>
+                  ['company', 'location', 'contact'].includes(f.category) &&
+                  f.status !== '誤り（使わない）',
+              )
+              .slice(0, 10)
+              .map((f) => ({ label: f.label, value: f.value.slice(0, 200), factKey: f.key })),
+          },
+        },
+      ],
+    });
+  pages.push({
+    key: 'contact',
+    title: { document_request: '資料請求', reservation: 'ご予約', inquiry: 'お問い合わせ' }[goal],
+    slug: 'contact',
+    kind: 'contact',
+    sections: [
+      {
+        type: 'contact_form',
+        props: {
+          heading: {
+            document_request: '資料請求',
+            reservation: '来場のご予約',
+            inquiry: 'お問い合わせ',
+          }[goal],
+          body: email
+            ? `メール（${email.value}）でも受け付けています。`
+            : '必要事項をご入力ください。',
+          purpose: goal,
+        },
+      },
+    ],
+  });
+  const color = /環境|自然|農|緑/.test(brief)
+    ? '#2f7d4f'
+    : /医療|清潔|水|海/.test(brief)
+      ? '#1d4ed8'
+      : /高級|上質|老舗/.test(brief)
+        ? '#1f2937'
+        : /木|暖か|家具|住宅/.test(brief)
+          ? '#b45309'
+          : undefined;
+  return {
+    status: 'ok',
+    siteName: company.slice(0, 40),
+    ...(color
+      ? {
+          theme: {
+            primary: color,
+            ...(/高級|上質|老舗/.test(brief) ? { headingFont: 'mincho' } : {}),
+          },
+        }
+      : {}),
+    pages,
+    usedFacts: facts.filter((f) => f.status === '確認済み').map((f) => f.key),
+  };
+}
+
+interface OutlinePage {
+  id: string;
+  title: string;
+  slug: string;
+  kind: string;
+  scene?: {
+    id: string;
+    motion: { rotateSpeed: number; autoRotate: boolean };
+    lighting: { preset: string; intensity: number };
+  };
+  sections: { id: string; type: string; props: Record<string, unknown>; layout?: unknown }[];
+}
+
+const SECTION_WORDS: [RegExp, string][] = [
+  [/メインビジュアル|ヒーロー/, 'hero'],
+  [/本文|説明文/, 'text'],
+  [/特長|特徴/, 'features'],
+  [/仕様/, 'specs'],
+  [/事例/, 'cases'],
+  [/よくある質問|FAQ/i, 'faq'],
+  [/フォーム/, 'contact_form'],
+];
+
+const COLORS: [RegExp, string][] = [
+  [/緑|グリーン/, '#2f7d4f'],
+  [/青|ブルー|紺/, '#1d4ed8'],
+  [/赤|レッド/, '#b91c1c'],
+  [/黒|ブラック/, '#111827'],
+  [/オレンジ|橙/, '#c2410c'],
+  [/紫|パープル/, '#6d28d9'],
+];
+
+/** 部分修正の規則：依頼文の型（回転・見出し・ページ追加・スマホの並び・色・FAQ・照明・ボタン・削除）ごとに操作を作る */
+function simulateEdit(user: string, rawRequest: string, unrelated: boolean): unknown {
+  const request = clean(rawRequest);
+  const scopeText = readSection(user, '編集対象');
+  const docText = readSection(user, '現在の設計');
+  let doc: {
+    pages: OutlinePage[];
+    navigation: { id: string; label: string; pageId: string }[];
+    theme: { colors: { primary: string } };
+  };
+  try {
+    doc = JSON.parse(docText);
+  } catch {
+    return { status: 'refused', reason: '設計データを読めませんでした' };
+  }
+  const scope = scopeText.startsWith('サイト全体') ? [] : scopeText.split(/,\s*/);
+  const scopedPage = (() => {
+    const ref = scope.find((s) => s.startsWith('page:') || s.startsWith('section:'));
+    if (!ref) return undefined;
+    if (ref.startsWith('page:')) return doc.pages.find((p) => p.id === ref.slice(5));
+    return doc.pages.find((p) => p.sections.some((s) => s.id === ref.slice(8)));
+  })();
+  const named = doc.pages.find((p) => request.includes(p.title) && p.slug !== '');
+  const productLike = /製品|商品/.test(request)
+    ? doc.pages.find((p) => p.kind === 'product' && p.scene)
+    : undefined;
+  const page = named ?? productLike ?? scopedPage;
+  const home = doc.pages.find((p) => p.slug === '') ?? doc.pages[0]!;
+  const result = (summary: string, targets: string[], ops: unknown[]) => {
+    if (unrelated) ops.push({ op: 'update_theme', changes: { colors: { primary: '#ff00ff' } } });
+    return { status: 'ok', summary, targets, ops };
+  };
+
+  if (/回転|回して|回る/.test(request)) {
+    const target = page?.scene
+      ? page
+      : doc.pages.find((p) => p.scene && p.scene.motion.rotateSpeed > 0);
+    if (!target?.scene)
+      return { status: 'needs_input', questions: ['どのページの3D演出の回転を変更しますか？'] };
+    const m = target.scene.motion;
+    if (/止め|停止/.test(request))
+      return result(
+        '自動回転を止めました',
+        [`scene:${target.id}`],
+        [{ op: 'update_scene', pageId: target.id, changes: { motion: { autoRotate: false } } }],
+      );
+    const factor = /半分|半減|ゆっくり|遅く/.test(request)
+      ? 0.5
+      : /倍|速く/.test(request)
+        ? 2
+        : null;
+    if (!factor)
+      return { status: 'needs_input', questions: ['回転を速くしますか、遅くしますか？'] };
+    const next = Math.min(30, Math.round(m.rotateSpeed * factor * 10) / 10);
+    return result(
+      `「${target.title}」の回転速度を ${m.rotateSpeed} → ${next} 回/分にしました`,
+      [`scene:${target.id}`],
+      [{ op: 'update_scene', pageId: target.id, changes: { motion: { rotateSpeed: next } } }],
+    );
+  }
+  if (/照明|ライティング/.test(request)) {
+    const target = page?.scene ? page : doc.pages.find((p) => p.scene);
+    if (!target?.scene)
+      return { status: 'needs_input', questions: ['どのページの3D演出の照明を変更しますか？'] };
+    const preset = /暖か|温か/.test(request)
+      ? 'warm'
+      : /涼し|クール|寒色/.test(request)
+        ? 'cool'
+        : /陰影|ドラマ/.test(request)
+          ? 'dramatic'
+          : /昼|自然光/.test(request)
+            ? 'daylight'
+            : null;
+    const brighter = /明るく/.test(request)
+      ? Math.min(3, Math.round(target.scene.lighting.intensity * 1.3 * 10) / 10)
+      : null;
+    if (!preset && !brighter)
+      return {
+        status: 'needs_input',
+        questions: ['照明をどのように変えますか？（暖かく・涼しく・明るく など）'],
+      };
+    return result(
+      '照明を変更しました',
+      [`scene:${target.id}`],
+      [
+        {
+          op: 'update_scene',
+          pageId: target.id,
+          changes: {
+            lighting: {
+              ...(preset ? { preset } : {}),
+              ...(brighter ? { intensity: brighter } : {}),
+            },
+          },
+        },
+      ],
+    );
+  }
+  // 「〇〇のページを追加」だけをページの追加とする（「製品ページにFAQを追加」はセクションの追加）
+  if (/ページ(を|も)?(追加|作って|作成|増や)/.test(request)) {
+    const title =
+      quoted(request)[0] ??
+      (/施工事例/.test(request) ? '施工事例' : /事例/.test(request) ? '導入事例' : '新しいページ');
+    const slug = /事例/.test(title) ? 'cases' : 'page';
+    if (doc.pages.some((p) => p.slug === slug))
+      return {
+        status: 'needs_input',
+        questions: [`「/${slug}」のページは既にあります。別のURLにしますか？`],
+      };
+    return result(
+      `ページ「${title}」を追加しました`,
+      ['pages', 'navigation'],
+      [
+        {
+          op: 'add_page',
+          page: {
+            id: 'new:page',
+            slug,
+            title,
+            kind: /事例/.test(title) ? 'case' : 'custom',
+            sections: [
+              { id: 'new:hero', type: 'hero', props: { heading: title } },
+              {
+                id: 'new:body',
+                type: 'text',
+                props: {
+                  body: '掲載する事例を準備しています。公開できる事例が揃いしだい掲載します。',
+                },
+              },
+            ],
+          },
+        },
+        {
+          op: 'set_navigation',
+          items: [...doc.navigation, { id: 'new:nav', label: title, pageId: 'new:page' }],
+        },
+      ],
+    );
+  }
+  const sectionType = SECTION_WORDS.find(([re]) => re.test(request))?.[1];
+  const pageForSection = page ?? home;
+  if (/スマホ|モバイル/.test(request) && /先頭|最初|一番上|上に/.test(request)) {
+    const titled = quoted(request)[0];
+    const sec =
+      pageForSection.sections.find((s) => titled && s.props.heading === titled) ??
+      (/見出し/.test(request) && !sectionType
+        ? pageForSection.sections.find((s) => s.type !== 'hero' && s.props.heading)
+        : undefined) ??
+      pageForSection.sections.find((s) => s.type === sectionType);
+    if (!sec)
+      return { status: 'needs_input', questions: ['スマホで先頭に移すセクションはどれですか？'] };
+    return result(
+      'スマホでの並びを変更しました',
+      [`section:${sec.id}`],
+      [
+        {
+          op: 'set_section_layout',
+          pageId: pageForSection.id,
+          sectionId: sec.id,
+          device: 'mobile',
+          layout: { order: -1 },
+        },
+      ],
+    );
+  }
+  if (/見出し/.test(request) && quoted(request)[0]) {
+    const hero = pageForSection.sections.find((s) => s.type === 'hero');
+    if (!hero)
+      return { status: 'needs_input', questions: ['どのセクションの見出しを変更しますか？'] };
+    return result(
+      '見出しを変更しました',
+      [`section:${hero.id}`],
+      [
+        {
+          op: 'update_section',
+          pageId: pageForSection.id,
+          sectionId: hero.id,
+          changes: { props: { heading: quoted(request)[0] } },
+        },
+      ],
+    );
+  }
+  if (/ボタン/.test(request) && quoted(request).length) {
+    const q = quoted(request);
+    const label = q[q.length - 1]!;
+    const hero = pageForSection.sections.find((s) => s.type === 'hero' && s.props.primaryCta);
+    if (!hero) return { status: 'needs_input', questions: ['どのボタンの文言を変更しますか？'] };
+    return result(
+      'ボタンの文言を変更しました',
+      [`section:${hero.id}`],
+      [
+        {
+          op: 'update_section',
+          pageId: pageForSection.id,
+          sectionId: hero.id,
+          changes: { props: { primaryCta: { ...(hero.props.primaryCta as object), label } } },
+        },
+      ],
+    );
+  }
+  const color = COLORS.find(([re]) => re.test(request))?.[1];
+  if (/色|カラー/.test(request) && color) {
+    return result(
+      '主色を変更しました',
+      ['theme'],
+      [{ op: 'update_theme', changes: { colors: { primary: color } } }],
+    );
+  }
+  if (/(よくある質問|FAQ)/i.test(request) && /追加|加えて|足して/.test(request)) {
+    return result(
+      `「${pageForSection.title}」によくある質問を追加しました`,
+      [`page:${pageForSection.id}`],
+      [
+        {
+          op: 'add_section',
+          pageId: pageForSection.id,
+          section: {
+            id: 'new:faq',
+            type: 'faq',
+            props: {
+              heading: 'よくある質問',
+              items: [
+                {
+                  question: '相談だけでもできますか？',
+                  answer: 'はい。ご検討段階でもお気軽にお問い合わせください。',
+                },
+                {
+                  question: '対応までの流れを教えてください。',
+                  answer: 'お問い合わせ内容を確認し、担当者からご連絡します。',
+                },
+              ],
+            },
+          },
+        },
+      ],
+    );
+  }
+  if (/削除|消して|なくして/.test(request) && sectionType) {
+    const sec = pageForSection.sections.find((s) => s.type === sectionType);
+    if (!sec)
+      return {
+        status: 'needs_input',
+        questions: ['削除するセクションが見つかりません。どのセクションですか？'],
+      };
+    return result(
+      'セクションを削除しました',
+      [`section:${sec.id}`],
+      [{ op: 'remove_section', pageId: pageForSection.id, sectionId: sec.id }],
+    );
+  }
+  if (/価格|料金/.test(request) && /載せ|追加|書いて/.test(request)) {
+    return {
+      status: 'refused',
+      reason:
+        '確認済みの価格が事業情報にないため掲載できません。事業情報に価格を登録し、確認済みにしてください。',
+    };
+  }
+  return {
+    status: 'needs_input',
+    questions: ['どのページ（またはセクション）の、何を変更しますか？'],
+  };
+}
+
+export type { ChatMessage };

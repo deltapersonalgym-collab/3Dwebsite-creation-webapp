@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, parseConfig } from './config';
+import { aiBaseUrlAllowed, ConfigError, parseConfig } from './config';
 
 const base = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
@@ -43,6 +43,27 @@ describe('parseConfig', () => {
     expect(text).toContain('https://');
     expect(text).toContain('STORAGE_DRIVER=s3');
     expect(text).toContain('MAIL_DRIVER=smtp');
+    expect(text).toContain('AI_DRIVER=openai_compatible');
+  });
+
+  it('本番の推論は https・モデル・revision・鍵が必要', () => {
+    let err: ConfigError | undefined;
+    try {
+      parseConfig({
+        ...base,
+        APP_ENV: 'production',
+        APP_BASE_URL: 'https://example.com',
+        AI_DRIVER: 'openai_compatible',
+        AI_BASE_URL: 'http://inference.example.com/v1',
+      });
+    } catch (e) {
+      err = e as ConfigError;
+    }
+    const text = err!.problems.join('\n');
+    expect(text).toContain('AI_BASE_URL');
+    expect(text).toContain('AI_MODEL が未設定');
+    expect(text).toContain('AI_MODEL_REVISION');
+    expect(text).toContain('AI_API_KEY');
   });
 
   it('S3を設定したステージングは起動できる', () => {
@@ -57,6 +78,11 @@ describe('parseConfig', () => {
       S3_FORCE_PATH_STYLE: 'true',
       MAIL_DRIVER: 'smtp',
       SMTP_URL: 'smtp://user:pass@smtp.example.com:587',
+      AI_DRIVER: 'openai_compatible',
+      AI_BASE_URL: 'https://inference.example.com/v1',
+      AI_MODEL: 'example/model',
+      AI_MODEL_REVISION: 'abc123',
+      AI_API_KEY: 'k',
     });
     expect(c.APP_ENV).toBe('staging');
     expect(c.S3_FORCE_PATH_STYLE).toBe(true);
@@ -71,5 +97,18 @@ describe('parseConfig', () => {
         STORAGE_DRIVER: 's3',
       }),
     ).toThrowError(/S3_BUCKET/);
+  });
+
+  it('推論の接続先は https か、内部ネットワークの http だけを認める', () => {
+    expect(aiBaseUrlAllowed('https://inference.example.com/v1')).toBe(true);
+    expect(aiBaseUrlAllowed('http://vllm.internal:8000/v1')).toBe(true);
+    expect(aiBaseUrlAllowed('http://mirai-vllm.flycast/v1')).toBe(true);
+    expect(aiBaseUrlAllowed('http://10.0.0.5:8000/v1')).toBe(true);
+    expect(aiBaseUrlAllowed('http://[fdaa:0:1::3]:8000/v1')).toBe(true);
+    expect(aiBaseUrlAllowed('http://inference.example.com/v1')).toBe(false);
+    expect(aiBaseUrlAllowed('http://8.8.8.8/v1')).toBe(false);
+    expect(aiBaseUrlAllowed('ftp://x.internal')).toBe(false);
+    expect(aiBaseUrlAllowed('not a url')).toBe(false);
+    expect(aiBaseUrlAllowed(undefined)).toBe(false);
   });
 });

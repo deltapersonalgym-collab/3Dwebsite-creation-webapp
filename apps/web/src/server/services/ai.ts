@@ -1,0 +1,719 @@
+import { migrateDocument, type SiteDocument } from '@mirai/site-schema';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
+import type { FactInput } from '../ai/fact-guard';
+import { runDraft, runEdit, type Outcome, type Totals } from '../ai/pipeline';
+import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
+import { SCOPE_REF } from '../ai/scope';
+import { getConfig } from '../config';
+import type { Database } from '../db/client';
+import {
+  aiRuns,
+  businessFacts,
+  organizations,
+  siteRevisions,
+  sites,
+  type AiRun,
+  type AiRunError,
+  type AiRunStatus,
+} from '../db/schema';
+import { withOrg, type Tx } from '../db/tenant';
+import { AppError, badRequest, conflict, notFound } from '../errors';
+import { enqueueJob, requestJobCancel } from '../jobs/queue';
+import { JobError, type JobHandler } from '../jobs/worker';
+import { log } from '../log';
+import { recordAudit } from './audit';
+import { inOrg, requirePermission, resolveOrgContext, type OrgContext } from './context';
+import { applyEdit } from './sites';
+
+export const AI_RUN_JOB = 'ai.run';
+const ACTIVE: AiRunStatus[] = ['queued', 'running'];
+const TERMINAL = new Set<AiRunStatus>([
+  'needs_input',
+  'refused',
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
+const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
+
+export const AiRunInput = z
+  .object({
+    kind: z.enum(['draft', 'edit']).optional(),
+    /** 依頼文。確認質問への回答では回答文、再試行では省略できる */
+    instruction: z.string().trim().max(2000).optional(),
+    /** 利用者が選んだ編集対象。省略・空は指定なし */
+    scope: z
+      .array(z.string().regex(SCOPE_REF, '編集対象の指定が正しくありません'))
+      .max(20)
+      .nullable()
+      .optional(),
+    /** 送信ごとに画面が発行する識別子。同じ値の再送は1件にまとめる */
+    requestId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/, 'requestId が正しくありません'),
+    /** 依頼時に画面が表示していた版 */
+    baseRevisionId: z.uuid(),
+    /** 確認質問への回答・再試行の元の実行 */
+    parentRunId: z.uuid().optional(),
+  })
+  .refine((v) => v.parentRunId || (v.kind && v.instruction), {
+    message: '依頼の種類と依頼文を入力してください',
+  });
+
+/** 画面・APIへ返す形（内部の job_id などは含めない） */
+export type AiRunView = ReturnType<typeof toView>;
+
+function toView(run: AiRun) {
+  return {
+    id: run.id,
+    siteId: run.siteId,
+    kind: run.kind,
+    status: run.status,
+    instruction: run.instruction,
+    scope: run.scope,
+    parentRunId: run.parentRunId,
+    requestedRevisionId: run.requestedRevisionId,
+    inputRevisionId: run.inputRevisionId,
+    resultRevisionId: run.resultRevisionId,
+    questions: run.questions,
+    summary: run.summary,
+    changes: run.changes,
+    notes: run.notes,
+    error: run.error
+      ? { code: run.error.code, message: run.error.message, retryable: run.error.retryable }
+      : null,
+    model: run.model,
+    modelRevision: run.modelRevision,
+    simulated: run.simulated,
+    promptVersion: run.promptVersion,
+    catalogVersion: run.catalogVersion,
+    attempts: run.attempts,
+    usage: {
+      calls: run.calls,
+      inputTokens: run.inputTokens,
+      outputTokens: run.outputTokens,
+      costYen: run.costMicroYen / 1_000_000,
+      latencyMs: run.latencyMs,
+    },
+    createdAt: run.createdAt,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 月間の利用量と上限
+// ---------------------------------------------------------------------------
+
+/** 組織の今月（組織のタイムゾーン）の推論原価（マイクロ円）と上限 */
+async function monthUsage(tx: Tx, orgId: string) {
+  const [org] = await tx
+    .select({ budget: organizations.aiMonthlyBudgetYen, settings: organizations.settings })
+    .from(organizations)
+    .where(eq(organizations.id, orgId));
+  const tz = org?.settings.timezone ?? 'Asia/Tokyo';
+  const [row] = await tx
+    .select({
+      used: sql<string>`coalesce(sum(${aiRuns.costMicroYen}), 0)`,
+      runs: sql<string>`count(*)`,
+      simulatedRuns: sql<string>`count(*) filter (where ${aiRuns.simulated})`,
+      monthStart: sql<Date>`date_trunc('month', now() at time zone ${tz}) at time zone ${tz}`,
+    })
+    .from(aiRuns)
+    .where(
+      and(
+        eq(aiRuns.orgId, orgId),
+        sql`${aiRuns.createdAt} >= date_trunc('month', now() at time zone ${tz}) at time zone ${tz}`,
+      ),
+    );
+  const budgetYen = org?.budget ?? getConfig().AI_MONTHLY_BUDGET_YEN;
+  const usedMicroYen = Number(row?.used ?? 0);
+  return {
+    budgetYen,
+    usedMicroYen,
+    runs: Number(row?.runs ?? 0),
+    simulatedRuns: Number(row?.simulatedRuns ?? 0),
+    monthStart: row?.monthStart ? new Date(row.monthStart) : null,
+    exceeded: usedMicroYen >= budgetYen * 1_000_000,
+  };
+}
+
+const budgetExceeded = (budgetYen: number) =>
+  new AppError(
+    402,
+    'ai_budget_exceeded',
+    `今月のAI利用の上限（${budgetYen.toLocaleString('ja-JP')}円）に達しました。編集は手動で続けられます。上限の変更は組織の管理者へ依頼してください`,
+    { budgetYen },
+  );
+
+const AI_DISABLED_MESSAGE =
+  'AIは運営者により一時停止中です。手動の編集・公開は続けられます。再開まで時間をおいてください';
+const aiDisabled = () => new AppError(503, 'ai_disabled', AI_DISABLED_MESSAGE);
+
+export async function getAiUsage(ctx: OrgContext) {
+  requirePermission(ctx, 'org.view');
+  return inOrg(ctx, async (tx) => {
+    const u = await monthUsage(tx, ctx.orgId);
+    return {
+      budgetYen: u.budgetYen,
+      usedYen: u.usedMicroYen / 1_000_000,
+      runs: u.runs,
+      simulatedRuns: u.simulatedRuns,
+      monthStart: u.monthStart,
+      exceeded: u.exceeded,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 依頼・一覧・中止
+// ---------------------------------------------------------------------------
+
+async function loadRun(tx: Tx, orgId: string, siteId: string, runId: string, lock = false) {
+  if (!isUuid(runId)) throw notFound('AIの実行');
+  const q = tx
+    .select()
+    .from(aiRuns)
+    .where(and(eq(aiRuns.id, runId), eq(aiRuns.siteId, siteId), eq(aiRuns.orgId, orgId)));
+  const [run] = lock ? await q.for('update') : await q;
+  if (!run) throw notFound('AIの実行');
+  return run;
+}
+
+/**
+ * ジョブが異常終了（取得前の失敗・ワーカー障害の最終回など）して実行記録だけが
+ * 待機中・実行中に残った場合に失敗として確定する。サイトが「作業中」のまま固まらないようにする。
+ */
+async function reconcileStale(tx: Tx, orgId: string, siteId: string) {
+  await tx.execute(sql`
+    update ai_runs r set
+      status = 'failed',
+      error = jsonb_build_object(
+        'code', 'ai_job_lost',
+        'message', 'AIの処理が中断されました。もう一度依頼してください',
+        'retryable', true
+      ),
+      finished_at = now(),
+      updated_at = now()
+    from jobs j
+    where r.org_id = ${orgId} and r.site_id = ${siteId}
+      and r.status in ('queued', 'running')
+      and j.id = r.job_id
+      and j.status in ('succeeded', 'failed', 'cancelled')
+  `);
+}
+
+/** 推論ジョブの制限時間：推論の時間切れ×（初回＋修正1回）に余裕を足す */
+function jobTimeoutMs() {
+  return getConfig().AI_TIMEOUT_MS * 2 + 30_000;
+}
+
+/**
+ * AIへの依頼を受け付け、ジョブに積む。結果は版として保存され、取り消せる。
+ * 同じ requestId の再送は既存の実行を返す。同じサイトで実行中の依頼があれば 409。
+ */
+export async function requestAiRun(
+  ctx: OrgContext,
+  siteId: string,
+  raw: unknown,
+): Promise<{ run: AiRunView; created: boolean }> {
+  requirePermission(ctx, 'site.edit');
+  const input = AiRunInput.parse(raw);
+  if (!isUuid(siteId)) throw notFound('サイト');
+  if (!getConfig().AI_ENABLED) throw aiDisabled();
+  return inOrg(ctx, async (tx) => {
+    // サイト行をロックし、同じサイトへの依頼を直列にする（二重送信・同時依頼の判定を確実にする）
+    const [site] = await tx
+      .select()
+      .from(sites)
+      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
+      .for('update');
+    if (!site || site.archivedAt) throw notFound('サイト');
+
+    const [same] = await tx
+      .select()
+      .from(aiRuns)
+      .where(and(eq(aiRuns.siteId, siteId), eq(aiRuns.requestId, input.requestId)));
+    if (same) return { run: toView(same), created: false };
+
+    await reconcileStale(tx, ctx.orgId, siteId);
+    const [busy] = await tx
+      .select({ id: aiRuns.id })
+      .from(aiRuns)
+      .where(and(eq(aiRuns.siteId, siteId), inArray(aiRuns.status, ACTIVE)));
+    if (busy)
+      throw conflict(
+        'ai_busy',
+        'このサイトではAIが作業中です。完了するか中止してから依頼してください',
+        {
+          runId: busy.id,
+        },
+      );
+
+    const [base] = await tx
+      .select({ id: siteRevisions.id })
+      .from(siteRevisions)
+      .where(and(eq(siteRevisions.id, input.baseRevisionId), eq(siteRevisions.siteId, siteId)));
+    if (!base) throw badRequest('基準版が見つかりません');
+
+    let kind = input.kind;
+    let instruction = input.instruction ?? '';
+    let scope = input.scope && input.scope.length > 0 ? input.scope : null;
+    if (input.parentRunId) {
+      const parent = await loadRun(tx, ctx.orgId, siteId, input.parentRunId);
+      if (!TERMINAL.has(parent.status))
+        throw conflict('ai_busy', '元の依頼がまだ実行中です', { runId: parent.id });
+      kind = parent.kind;
+      scope = input.scope === undefined ? parent.scope : scope;
+      if (parent.status === 'needs_input') {
+        if (!instruction) throw badRequest('確認への回答を入力してください');
+        instruction = `${parent.instruction}\n\n【確認への回答】${instruction}`;
+      } else {
+        instruction = instruction || parent.instruction;
+      }
+    }
+    if (!kind || !instruction) throw badRequest('依頼の種類と依頼文を入力してください');
+    if (kind === 'draft' && instruction.length < 2) throw badRequest('依頼文を入力してください');
+
+    const usage = await monthUsage(tx, ctx.orgId);
+    if (usage.exceeded) throw budgetExceeded(usage.budgetYen);
+
+    const [run] = await tx
+      .insert(aiRuns)
+      .values({
+        orgId: ctx.orgId,
+        siteId,
+        kind,
+        instruction,
+        scope,
+        requestId: input.requestId,
+        parentRunId: input.parentRunId ?? null,
+        requestedRevisionId: base.id,
+        createdBy: ctx.userId,
+      })
+      .returning();
+    const { job } = await enqueueJob(tx, {
+      type: AI_RUN_JOB,
+      orgId: ctx.orgId,
+      payload: { runId: run!.id },
+      idempotencyKey: `ai-run:${run!.id}`,
+      priority: 50,
+      maxAttempts: 3,
+      timeoutMs: jobTimeoutMs(),
+    });
+    const [withJob] = await tx
+      .update(aiRuns)
+      .set({ jobId: job.id })
+      .where(eq(aiRuns.id, run!.id))
+      .returning();
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'ai.run.requested',
+      targetType: 'ai_run',
+      targetId: run!.id,
+      data: { siteId, kind, scope, parentRunId: input.parentRunId ?? null },
+    });
+    return { run: toView(withJob!), created: true };
+  });
+}
+
+export async function listAiRuns(ctx: OrgContext, siteId: string, limit = 20) {
+  requirePermission(ctx, 'site.view');
+  if (!isUuid(siteId)) throw notFound('サイト');
+  return inOrg(ctx, async (tx) => {
+    const [site] = await tx
+      .select({ id: sites.id })
+      .from(sites)
+      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
+    if (!site) throw notFound('サイト');
+    await reconcileStale(tx, ctx.orgId, siteId);
+    const rows = await tx
+      .select()
+      .from(aiRuns)
+      .where(and(eq(aiRuns.siteId, siteId), eq(aiRuns.orgId, ctx.orgId)))
+      .orderBy(desc(aiRuns.createdAt))
+      .limit(Math.min(Math.max(limit, 1), 100));
+    return rows.map(toView);
+  });
+}
+
+export async function getAiRun(ctx: OrgContext, siteId: string, runId: string) {
+  requirePermission(ctx, 'site.view');
+  return inOrg(ctx, async (tx) => toView(await loadRun(tx, ctx.orgId, siteId, runId)));
+}
+
+/** 待機中・実行中の依頼を中止する。保存前に止まった結果は下書きに反映しない */
+export async function cancelAiRun(ctx: OrgContext, siteId: string, runId: string) {
+  requirePermission(ctx, 'site.edit');
+  const run = await inOrg(ctx, async (tx) => {
+    const r = await loadRun(tx, ctx.orgId, siteId, runId, true);
+    if (!ACTIVE.includes(r.status)) return { run: r, changed: false };
+    const [updated] = await tx
+      .update(aiRuns)
+      .set({
+        status: 'cancelled',
+        error: { code: 'ai_cancelled', message: '利用者により中止されました', retryable: true },
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(aiRuns.id, r.id))
+      .returning();
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'ai.run.cancelled',
+      targetType: 'ai_run',
+      targetId: r.id,
+      data: { siteId },
+    });
+    return { run: updated!, changed: true };
+  });
+  if (run.changed && run.run.jobId) await requestJobCancel(ctx.db, run.run.jobId);
+  return toView(run.run);
+}
+
+// ---------------------------------------------------------------------------
+// ジョブ：推論を実行し、検証済みの結果だけを版として保存する
+// ---------------------------------------------------------------------------
+
+interface UsageDelta extends Totals {
+  costMicroYen: number;
+}
+
+function delta(totals: Totals | undefined): UsageDelta {
+  const t = totals ?? { calls: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0 };
+  return { ...t, costMicroYen: costMicroYen(t, aiPricing()) };
+}
+
+/** 利用量を加算し、状態を更新する（実行中のときだけ。中止済みなら利用量だけ加算） */
+async function finish(
+  db: Database,
+  run: AiRun,
+  usage: UsageDelta,
+  fields: Partial<typeof aiRuns.$inferInsert>,
+  tx?: Tx,
+): Promise<AiRun | null> {
+  const exec = async (t: Tx) => {
+    await t
+      .update(aiRuns)
+      .set({
+        calls: sql`${aiRuns.calls} + ${usage.calls}`,
+        inputTokens: sql`${aiRuns.inputTokens} + ${usage.inputTokens}`,
+        outputTokens: sql`${aiRuns.outputTokens} + ${usage.outputTokens}`,
+        costMicroYen: sql`${aiRuns.costMicroYen} + ${usage.costMicroYen}`,
+        latencyMs: sql`${aiRuns.latencyMs} + ${usage.latencyMs}`,
+        updatedAt: new Date(),
+      })
+      .where(eq(aiRuns.id, run.id));
+    const [updated] = await t
+      .update(aiRuns)
+      .set({ ...fields, updatedAt: new Date() })
+      .where(and(eq(aiRuns.id, run.id), eq(aiRuns.status, 'running')))
+      .returning();
+    return updated ?? null;
+  };
+  return tx ? exec(tx) : withOrg(db, run.orgId, exec);
+}
+
+async function loadFacts(tx: Tx, orgId: string, siteId: string): Promise<FactInput[]> {
+  const rows = await tx
+    .select()
+    .from(businessFacts)
+    .where(
+      and(
+        eq(businessFacts.orgId, orgId),
+        eq(businessFacts.siteId, siteId),
+        ne(businessFacts.status, 'rejected'),
+      ),
+    )
+    .orderBy(businessFacts.category, businessFacts.key);
+  return rows.map((f) => ({
+    key: f.key,
+    category: f.category,
+    label: f.label,
+    value: f.value,
+    status: f.status === 'verified' ? 'verified' : 'unverified',
+  }));
+}
+
+class RunCancelled extends Error {}
+
+/** 推論の失敗を実行記録とジョブの再試行に振り分ける */
+async function recordFailure(
+  db: Database,
+  run: AiRun,
+  err: AiError,
+  attempt: number,
+  maxAttempts: number,
+): Promise<never> {
+  const willRetry = err.retryable && attempt < maxAttempts;
+  const error: AiRunError = {
+    code: err.code,
+    message: err.message,
+    retryable: err.retryable,
+    details: err.details,
+  };
+  await finish(
+    db,
+    run,
+    delta(err.usage),
+    willRetry ? { status: 'queued', error } : { status: 'failed', error, finishedAt: new Date() },
+  );
+  throw new JobError(err.message, err.code, willRetry);
+}
+
+export interface AiRunHandlerOptions {
+  /** 試験・評価で推論の実装を差し替える */
+  provider?: () => InferenceProvider;
+}
+
+export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandler {
+  return {
+    type: AI_RUN_JOB,
+    async run({ job, db, signal }) {
+      const runId = String(job.payload.runId ?? '');
+      const orgId = job.orgId;
+      if (!orgId || !isUuid(runId)) throw new JobError('ジョブの内容が不正です', 'bad_payload');
+
+      const loaded = await withOrg(db, orgId, async (tx) => {
+        const [r] = await tx.select().from(aiRuns).where(eq(aiRuns.id, runId));
+        return r ?? null;
+      });
+      if (!loaded) return { skipped: 'run_not_found' };
+      // 少なくとも1回実行のため、確定済みの実行は何もしない（再実行で版を重複させない）
+      if (TERMINAL.has(loaded.status)) return { status: loaded.status };
+
+      // 依頼者の権限で編集する。権限を失っていれば保存しない
+      let ctx: OrgContext;
+      try {
+        if (!loaded.createdBy) throw new Error('no user');
+        ctx = await resolveOrgContext(db, loaded.createdBy, orgId, 'site.edit');
+      } catch {
+        await withOrg(db, orgId, (tx) =>
+          tx
+            .update(aiRuns)
+            .set({
+              status: 'failed',
+              error: {
+                code: 'ai_forbidden',
+                message: '依頼者がこのサイトを編集できなくなったため、実行しませんでした',
+                retryable: false,
+              },
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(and(eq(aiRuns.id, runId), inArray(aiRuns.status, ACTIVE))),
+        );
+        throw new JobError('依頼者に編集権限がありません', 'ai_forbidden');
+      }
+
+      const provider = (options.provider ?? getProvider)();
+      // 実行開始：入力版（現在の下書き）・モデル・版を記録する
+      const start = await withOrg(db, orgId, async (tx) => {
+        const [r] = await tx.select().from(aiRuns).where(eq(aiRuns.id, runId)).for('update');
+        if (!r || TERMINAL.has(r.status)) return null;
+        const usage = await monthUsage(tx, orgId);
+        const [site] = await tx.select().from(sites).where(eq(sites.id, r.siteId));
+        if (!site?.draftRevisionId) throw new JobError('サイトの下書きがありません', 'no_draft');
+        const [head] = await tx
+          .select()
+          .from(siteRevisions)
+          .where(eq(siteRevisions.id, site.draftRevisionId));
+        const facts = await loadFacts(tx, orgId, r.siteId);
+        const [running] = await tx
+          .update(aiRuns)
+          .set({
+            status: 'running',
+            attempts: job.attempts,
+            inputRevisionId: head!.id,
+            driver: provider.driver,
+            model: provider.model,
+            modelRevision: provider.revision,
+            simulated: provider.simulated,
+            promptVersion: PROMPT_VERSION,
+            catalogVersion: CATALOG_VERSION,
+            startedAt: r.startedAt ?? new Date(),
+            error: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(aiRuns.id, runId))
+          .returning();
+        return { run: running!, head: head!, facts, usage };
+      });
+      if (!start) return { status: 'cancelled' };
+      const { run, head, facts, usage } = start;
+
+      if (!getConfig().AI_ENABLED) {
+        await finish(db, run, delta(undefined), {
+          status: 'failed',
+          error: { code: 'ai_disabled', message: AI_DISABLED_MESSAGE, retryable: true },
+          finishedAt: new Date(),
+        });
+        throw new JobError('AIは一時停止中です', 'ai_disabled');
+      }
+      if (usage.exceeded) {
+        await finish(db, run, delta(undefined), {
+          status: 'failed',
+          error: {
+            code: 'ai_budget_exceeded',
+            message: budgetExceeded(usage.budgetYen).message,
+            retryable: false,
+          },
+          finishedAt: new Date(),
+        });
+        throw new JobError('月間の上限に達しました', 'ai_budget_exceeded');
+      }
+
+      const doc: SiteDocument = migrateDocument(head.document).document;
+      const c = getConfig();
+      const common = {
+        provider,
+        facts,
+        doc,
+        signal,
+        maxTokens: c.AI_MAX_OUTPUT_TOKENS,
+        temperature: c.AI_TEMPERATURE,
+      };
+
+      let outcome: Outcome;
+      try {
+        outcome =
+          run.kind === 'draft'
+            ? await runDraft({ ...common, brief: run.instruction, currentSiteName: doc.meta.name })
+            : await runEdit({ ...common, instruction: run.instruction, scope: run.scope });
+      } catch (raw) {
+        // ワーカーの中断（利用者の中止・制限時間・ロック喪失）を推論の失敗と区別する
+        const reason = signal.aborted ? signal.reason : undefined;
+        if (reason instanceof JobError && reason.code === 'lock_lost') throw reason;
+        if (reason instanceof JobError && reason.code === 'cancelled') {
+          const usageOnly = raw instanceof AiError ? delta(raw.usage) : delta(undefined);
+          await finish(db, run, usageOnly, {
+            status: 'cancelled',
+            error: { code: 'ai_cancelled', message: '利用者により中止されました', retryable: true },
+            finishedAt: new Date(),
+          });
+          throw reason;
+        }
+        const err =
+          reason instanceof JobError && reason.code === 'timeout'
+            ? new AiError(
+                'ai_timeout',
+                'AIの応答が制限時間内に終わりませんでした',
+                true,
+                undefined,
+                raw instanceof AiError ? raw.usage : undefined,
+              )
+            : raw instanceof AiError
+              ? raw
+              : new AiError('ai_internal', 'AIの処理中にエラーが発生しました', true, {
+                  message: raw instanceof Error ? raw.message : String(raw),
+                });
+        if (err.code === 'ai_internal')
+          log.error('ai run failed unexpectedly', { runId, err: raw });
+        return recordFailure(db, run, err, job.attempts, job.maxAttempts);
+      }
+
+      const used = delta(outcome.totals);
+      if (outcome.status === 'needs_input') {
+        await finish(db, run, used, {
+          status: 'needs_input',
+          questions: outcome.questions,
+          finishedAt: new Date(),
+        });
+        return { status: 'needs_input' };
+      }
+      if (outcome.status === 'refused') {
+        await finish(db, run, used, {
+          status: 'refused',
+          summary: outcome.reason,
+          finishedAt: new Date(),
+        });
+        return { status: 'refused' };
+      }
+
+      // 検証済みの操作を、推論に渡した版を基準に保存する。生成中に他の編集があれば
+      // 対象が重ならないときだけ最新版へ再適用し、重なれば保存しない（元の版は残る）
+      const save = (rebase: boolean) =>
+        applyEdit(
+          ctx,
+          run.siteId,
+          {
+            baseRevisionId: head.id,
+            ops: outcome.ops,
+            summary: `AI: ${outcome.summary}`.slice(0, 200),
+            rebase,
+          },
+          'ai',
+          {
+            within: async (tx, result) => {
+              const [locked] = await tx
+                .select({ status: aiRuns.status })
+                .from(aiRuns)
+                .where(eq(aiRuns.id, run.id))
+                .for('update');
+              if (locked?.status !== 'running') throw new RunCancelled();
+              const notes = [...outcome.notes];
+              if (result.rebased) notes.push('生成中に保存された他の編集のあとに適用しました');
+              if (!result.changed) notes.push('変更はありませんでした');
+              await finish(
+                db,
+                run,
+                used,
+                {
+                  status: 'succeeded',
+                  resultRevisionId: result.changed ? result.revision.id : null,
+                  summary: outcome.summary,
+                  changes: result.changes.map((ch) => ({ scope: ch.scope, label: ch.label })),
+                  notes,
+                  finishedAt: new Date(),
+                },
+                tx,
+              );
+            },
+          },
+        );
+      try {
+        try {
+          await save(false);
+        } catch (err) {
+          const details = (err as AppError).details as
+            | { overlappingTargets?: string[] }
+            | undefined;
+          if (
+            err instanceof AppError &&
+            err.code === 'revision_conflict' &&
+            details?.overlappingTargets?.length === 0
+          )
+            await save(true);
+          else throw err;
+        }
+      } catch (err) {
+        if (err instanceof RunCancelled) {
+          await finish(db, run, used, {}); // 中止済み：利用量だけ記録する
+          return { status: 'cancelled' };
+        }
+        const conflictErr =
+          err instanceof AppError &&
+          (err.code === 'revision_conflict' || err.code === 'rebase_failed');
+        const failure: AiRunError =
+          err instanceof AppError
+            ? {
+                code: conflictErr ? 'ai_conflict' : `ai_${err.code}`,
+                message: conflictErr
+                  ? 'AIの作業中に同じ箇所が編集されたため、保存しませんでした。最新の内容で再依頼してください'
+                  : `AIの変更を保存できませんでした: ${err.message}`,
+                retryable: conflictErr,
+                details: err.details,
+              }
+            : { code: 'ai_internal', message: 'AIの変更を保存できませんでした', retryable: true };
+        if (!(err instanceof AppError)) log.error('ai run save failed', { runId, err });
+        await finish(db, run, used, { status: 'failed', error: failure, finishedAt: new Date() });
+        throw new JobError(failure.message, failure.code, false);
+      }
+      return { status: 'succeeded' };
+    },
+  };
+}
+
+export const aiRunHandler = createAiRunHandler();
