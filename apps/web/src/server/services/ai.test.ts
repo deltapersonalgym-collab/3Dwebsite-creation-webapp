@@ -29,16 +29,27 @@ const { db, close } = testDb();
 /** 推論の差し替え：既定は待ち時間なしの模擬。試験ごとに前後の処理を挟める */
 let makeProvider: () => InferenceProvider = () =>
   new SimulatedProvider({ latencyMs: 0, timeoutMs: 2000 });
+/**
+ * この試験の組織のジョブだけを処理する。同じ DB を並行して使う他の試験ファイルの AI ジョブを取らない
+ * （以前は組織を絞らず、他のファイルの待機中のジョブを実行・中止してしまい、そちらの試験が「queued のまま」で失敗した）
+ */
+const orgIds: string[] = [];
 const worker = () =>
   new JobWorker({
     db,
     handlers: [createAiRunHandler({ provider: () => makeProvider() })],
     leaseMs: 600,
+    orgIds,
   });
 
 /** 待機中の AI ジョブを（再試行の待ち時間を飛ばして）1件実行する */
 async function runJob() {
-  await db.execute(sql`update jobs set run_at = now() where type = 'ai.run' and status = 'queued'`);
+  await db.execute(
+    sql`update jobs set run_at = now() where type = 'ai.run' and status = 'queued' and org_id in (${sql.join(
+      orgIds.map((o) => sql`${o}::uuid`),
+      sql`, `,
+    )})`,
+  );
   return worker().runOnce();
 }
 
@@ -103,6 +114,7 @@ beforeAll(async () => {
   process.env.AI_PRICE_OUTPUT_YEN_PER_MTOK = '120';
   resetConfigForTests();
   owner = await createOwner(db, { orgName: 'ヒカリ照明（試験）' });
+  orgIds.push(owner.ctx.orgId);
 });
 afterAll(async () => {
   delete process.env.AI_PRICE_INPUT_YEN_PER_MTOK;
@@ -113,7 +125,7 @@ afterAll(async () => {
 beforeEach(async () => {
   // 前の試験で積んだまま残ったジョブを実行しないよう止めておく
   await db.execute(
-    sql`update jobs set status = 'cancelled' where type = 'ai.run' and status = 'queued'`,
+    sql`update jobs set status = 'cancelled' where type = 'ai.run' and status = 'queued' and org_id = ${owner.ctx.orgId}::uuid`,
   );
   makeProvider = () => new SimulatedProvider({ latencyMs: 0, timeoutMs: 2000 });
   const s = await createSite(owner.ctx, { name: `試験サイト ${randomUUID().slice(0, 6)}` });

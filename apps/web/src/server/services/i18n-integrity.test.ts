@@ -18,8 +18,8 @@ import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
 import type { CompletionRequest, InferenceProvider } from '../ai/provider';
 import { SimulatedProvider } from '../ai/simulated';
-import { aiRuns, siteRevisions, sites } from '../db/schema';
-import { withOrg } from '../db/tenant';
+import { aiRuns, jobs, siteRevisions, sites } from '../db/schema';
+import { withOrg, withSystem } from '../db/tenant';
 import { AppError } from '../errors';
 import { JobWorker } from '../jobs/worker';
 import { applyProposal, createAiRunHandler, discardProposal, getAiRun, requestAiRun } from './ai';
@@ -138,8 +138,27 @@ async function proposeKoHeading(ctx: OrgContext, siteId: string) {
   });
   await runJob();
   const done = await getAiRun(ctx, siteId, run.id);
-  expect(done.status).toBe('succeeded');
+  // 処理されなかったときは、ジョブの状態（中止・別のワーカーの処理中など）を失敗の説明に出す
+  expect(done.status, await jobTrace(run.id)).toBe('succeeded');
   return done;
+}
+
+/** AI の実行のジョブの状態（失敗の原因を追うため） */
+async function jobTrace(runId: string): Promise<string> {
+  const rows = await withSystem(db, (tx) =>
+    tx
+      .select({
+        status: jobs.status,
+        lockedBy: jobs.lockedBy,
+        attempts: jobs.attempts,
+        runAt: jobs.runAt,
+        orgId: jobs.orgId,
+      })
+      .from(jobs)
+      .innerJoin(aiRuns, eq(aiRuns.jobId, jobs.id))
+      .where(eq(aiRuns.id, runId)),
+  );
+  return `job=${JSON.stringify(rows[0] ?? null)}`;
 }
 
 let owner: Awaited<ReturnType<typeof createOwner>>;
