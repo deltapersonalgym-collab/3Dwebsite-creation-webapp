@@ -203,6 +203,12 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
     await pv.waitForLoadState('load');
     await expect(pv.getByRole('heading', { level: 1 })).toHaveText(`${heading0}社`);
     expect(await pv.locator('[data-vx-path],[data-vx-section],[data-vx-actions]').count()).toBe(0);
+    // 3D の操作の説明・一時停止のボタンは準備ができてから出る。両方のページで 3D が落ち着いてから本文を比べる
+    await expect(pv.locator('[data-scene-state]').first()).toHaveAttribute(
+      'data-scene-state',
+      /^(ready|fallback)$/,
+      { timeout: 30_000 },
+    );
     const pvText = await pv.locator('main').innerText();
     await pv.close();
 
@@ -236,6 +242,11 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
     // 管理画面の部品（スタジオの CSS・JS・Next.js の管理画面の配信物）を公開ページに配信しない
     expect(html).not.toMatch(/vx-(studio|topbar|panel|stage|layers|partai|toast)/);
     expect(html).not.toContain('/_next/');
+    await expect(pub.locator('[data-scene-state]').first()).toHaveAttribute(
+      'data-scene-state',
+      /^(ready|fallback)$/,
+      { timeout: 30_000 },
+    );
     const pubText = await pub.locator('main').innerText();
     expect(pubText.replace(/\s+/g, '')).toBe(pvText.replace(/\s+/g, ''));
     await pub.close();
