@@ -356,8 +356,9 @@ test('スタジオで回転を半分にする（対象は回転速度だけ）�
   const studio = new Studio(page);
   await studio.selectPage('リングライト R1', 'r1');
   const form = await studio.sceneForm();
-  await form.getByRole('button', { name: '設定を開く' }).click();
+  // 3D を選んで開いたときは詳しい設定が最初から開いている
   const speed = form.getByLabel('回転速度（回/分）');
+  await expect(speed).toBeVisible();
   await expect(speed).toHaveValue('6');
   await speed.fill('3');
   await form.getByRole('button', { name: '3D演出を保存' }).click();

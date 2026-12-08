@@ -460,6 +460,12 @@
   width: min(400px, calc(100vw - 32px));
   pointer-events: none;
 }
+/* 狭い画面では最新の知らせだけを出す（キャンバスを覆わないように） */
+@media (max-width: 600px) {
+  .vx-toasts > :not(:last-child) {
+    display: none;
+  }
+}
 .vx-toast {
   pointer-events: auto;
   display: flex;

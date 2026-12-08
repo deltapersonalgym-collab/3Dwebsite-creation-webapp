@@ -991,6 +991,7 @@ export function Studio(props: {
                     pages={doc.pages}
                     commit={commit}
                     disabled={false}
+                    defaultOpen
                   />
                 </>
               ) : selected ? (

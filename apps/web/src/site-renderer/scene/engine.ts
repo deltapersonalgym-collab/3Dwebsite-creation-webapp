@@ -106,6 +106,17 @@ function placeholderModel(preset: Scene['preset'], color: string): THREE.Object3
   });
   if (preset === 'spatial_exhibit') {
     g.add(new THREE.Mesh(new THREE.TorusKnotGeometry(0.45, 0.14, 160, 24), main));
+  } else if (preset === 'scroll_explainer') {
+    // 段階の説明（サービス・手順）：特定の製品の形にせず、上がっていく3つの段と到達点で示す
+    for (let i = 0; i < 3; i++) {
+      const h = 0.16 + i * 0.2;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.46, h, 0.46), i === 2 ? main : neutral);
+      step.position.set(-0.52 + i * 0.52, -0.62 + h / 2, 0);
+      g.add(step);
+    }
+    const goal = new THREE.Mesh(new THREE.SphereGeometry(0.15, 32, 16), main);
+    goal.position.set(0.52, -0.62 + 0.56 + 0.22, 0);
+    g.add(goal);
   } else {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.09, 32, 96), main);
     ring.position.y = 0.35;

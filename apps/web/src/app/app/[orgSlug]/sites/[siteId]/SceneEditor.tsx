@@ -114,6 +114,7 @@ export function SceneEditor({
   pages,
   commit,
   disabled,
+  defaultOpen = false,
 }: {
   orgId: string;
   orgSlug: string;
@@ -121,6 +122,8 @@ export function SceneEditor({
   pages: Page[];
   commit: Commit;
   disabled: boolean;
+  /** 3D を選んで開いたときは、詳しい設定（回転・照明・カメラ）を最初から開く */
+  defaultOpen?: boolean;
 }) {
   const t = useT();
   const presetLabel = (p: ScenePreset) => t(`studio.scene.preset.${p}`);
@@ -129,7 +132,7 @@ export function SceneEditor({
     original ? structuredClone(original) : undefined,
   );
   const models = useAssets(orgId, 'model');
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
 
   if (!original || !draft) {
     return (
