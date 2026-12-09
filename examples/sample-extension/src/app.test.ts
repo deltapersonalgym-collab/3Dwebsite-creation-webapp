@@ -214,9 +214,10 @@ describe('サンプル拡張：営業カレンダー', () => {
     expect(html).toContain('12月の営業日');
     expect(html).toContain('/static/block.js');
 
-    const bad = await fetch(
-      `${base}/blocks/calendar?mx=${encodeURIComponent(mx.slice(0, -2) + '00')}`,
-    );
+    // 署名の最後の 1 文字を必ず別の文字にする（'00' で置き換えると、署名が偶然 00 で終わるとき（約 1/256）改ざんにならない）
+    const tampered = mx.slice(0, -1) + (mx.endsWith('0') ? '1' : '0');
+    expect(tampered).not.toBe(mx);
+    const bad = await fetch(`${base}/blocks/calendar?mx=${encodeURIComponent(tampered)}`);
     expect(bad.status).toBe(403);
     expect(await bad.text()).not.toContain('/static/block.js');
 
