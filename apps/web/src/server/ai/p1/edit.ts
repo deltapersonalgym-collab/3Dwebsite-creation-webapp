@@ -14,9 +14,10 @@ import {
 import { factsBlock, outline, repairMessage } from '../prompts';
 import { AiError, extractJson, type ChatMessage } from '../provider';
 import { SCOPE_REF } from '../scope';
+import { clarifyQuestion, editIntent, intentProblems } from './intent';
 
 /** P1 の部分修正のプロンプトの版 */
-export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-09.1';
+export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-09.2';
 
 const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
 
@@ -264,6 +265,8 @@ function locateMessages(input: {
       content: `【P1:対象】既存のWebサイトの修正の依頼を読み、変更する対象を決めます。出力は JSON だけ。
 - 対象の書き方：section:<sectionId> ／ scene:<pageId>（3D演出）／ page:<pageId>（ページと中の部品）／ theme（色・書体）／ navigation ／ pages（ページの追加・削除・並べ替え）／ meta（サイト名）
 - 依頼に必要な最小の対象だけを挙げる。部品の追加は、追加するページを page:<pageId> で挙げる。
+- 新しいページの追加・ページの削除・並べ替えは pages を挙げる（既存のページに部品を足すことではない）。
+- 「見出し」は部品の見出し。ページだけが示されたときは、そのページの先頭の部品（メインビジュアル）を section:<sectionId> で挙げる。
 - 対象が判断できない・複数の解釈があるときは status "needs_input" で質問する（最大 3 件。質問は「言語」の指定に従う）。
 出力形式：{"status":"ok","targets":["…"]} または {"status":"needs_input","questions":["…"]}`,
     },
@@ -310,6 +313,8 @@ function focusedMessages(input: {
 - 価格・料金・割引・無料・導入社数・実績・受賞・シェア・No.1・満足度などは、事業情報の「確認済み」にあるものだけを書く。「未確認」や事業情報にないものは書かない（推測で補わない）。
 - 電話番号・メールアドレス・所在地・会社名は事業情報にあるものだけを使う。
 - 依頼に関係しない要素は変更しない。変更する要素を targets に必ず挙げる（書き方：section:<sectionId> ／ scene:<pageId> ／ page:<pageId> ／ theme ／ navigation ／ meta ／ pages）。
+- 頼まれた対象の、頼まれた項目だけを変える。「見出し」は部品の見出し（update_section の props.heading）で、ページを選んで「見出し」と言われたら、そのページの先頭の部品（メインビジュアル）の見出し。ページのタイトル（update_page の title）はメニュー・タブの名前で、「ページ名」「ページのタイトル」「メニューの名前」と言われたときだけ変える。
+- 「ページを追加」は add_page で新しいページを作り、set_navigation で既存の項目（名前・リンク先・並び）を変えずに末尾へ加える。既存のページに部品を足すことではない。
 - 依頼の対象がどれか判断できない・複数の解釈があるときは status "needs_input" で質問する（最大 3 件）。依頼が規則に反するときは status "refused" で理由を返す。
 - 既存の要素は設計データの id で指す。新しい要素の id は "new:<英小文字の名前>"。
 - 「変更してよい項目」が指定されたときは、その項目だけを変える。
@@ -348,16 +353,21 @@ ${JSON.stringify(ctx)}`;
 }
 
 /**
- * P1 の部分修正：(1) 部品を選ばない依頼は、短い概要から対象を決める（1回の推論）→ (2) 対象の部品・演出・ページだけの
+ * P1 の部分修正：(0) 依頼の意図（ページの追加・見出し）を決定的に読み、範囲を選ばないページの追加は pages を対象にする
+ * (1) 部品を選ばない依頼は、短い概要から対象を決める（1回の推論）→ (1') 対象がはっきりしなければ確かめる（推論しない）
+ * → (2) 対象の部品・演出・ページだけの
  * 文脈と、その対象で使える操作の一覧で修正する → (3) P0 と同じ検証（範囲・部品の項目・人が決める操作・拡張の
- * ブロック・裏付けのない主張）に、使える操作の検査を足す。利用者の選んだ範囲（scope）は変えない
+ * ブロック・裏付けのない主張）に、使える操作と依頼の意図の検査を足す。利用者の選んだ範囲（scope）は変えない
  */
 export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Outcome> {
   const totals = emptyTotals();
   const maxRepairs = opts.maxRepairs ?? 1;
   const responseLocale = opts.responseLocale ?? 'ja';
   const contentLocale = opts.contentLocale ?? 'ja';
+  const intent = editIntent(opts.instruction);
   let focus = opts.scope;
+  // 範囲を選ばないページの追加は、対象の特定の推論をせずに pages を対象にする（既存のページに部品を足す取り違えを防ぐ。P1-A-004）
+  if ((!focus?.length || focus.includes('site')) && intent.addPage) focus = ['pages'];
   if (!focus?.length || focus.includes('site')) {
     const msgs = locateMessages({ instruction: opts.instruction, doc: opts.doc, responseLocale });
     const locOpts = { ...opts, maxTokens: Math.min(opts.maxTokens, 400) };
@@ -395,6 +405,15 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
     if (!located) throw invalid(problems, totals);
     focus = located;
   }
+  // 対象がはっきりしない（ページを追加できない範囲でのページの追加・見出しの候補が複数）ときは、推論せずに確かめる
+  const question = clarifyQuestion(intent, {
+    userScope: opts.scope,
+    allowedPaths: opts.allowedPaths,
+    focus,
+    doc: opts.doc,
+    responseLocale,
+  });
+  if (question) return { status: 'needs_input', questions: [question], totals };
   const rules = allowedOps(focus, opts.doc, opts.allowedPaths);
   const messages = focusedMessages({
     instruction: opts.instruction,
@@ -428,7 +447,11 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
         ),
       };
     // 利用者の選んだ範囲（opts.scope）で P0 と同じ検証をし、P1 の使える操作を足して確かめる
-    const r = interpretEditOutput(raw, opts, (ops) => opProblems(ops, rules));
+    // 依頼の意図（ページの追加・見出し）に合わない操作も直させる（P1-A-004）
+    const r = interpretEditOutput(raw, opts, (ops) => [
+      ...opProblems(ops, rules),
+      ...intentProblems(intent, ops, opts.doc),
+    ]);
     if ('problems' in r) {
       problems = r.problems;
       lastScopeIssue = r.scope ?? null;

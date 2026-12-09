@@ -44,6 +44,11 @@ const LONG_KO = '히카리 조명의 매장과 사무실을 위한 LED 조명 �
 
 /** 推論への依頼を記録する（文脈が選んだ部品だけかを確かめる） */
 const requests: CompletionRequest[] = [];
+/**
+ * 決まった応答（P1-A-004）。設定したときは模擬の推論の代わりに、順に返す（手元の実モデルの誤りを再現する）。
+ * 使い切ったら失敗にする（想定より多く推論したことを見逃さない）
+ */
+let scripted: unknown[] | null = null;
 const provider = (): InferenceProvider => {
   const sim = new SimulatedProvider({ latencyMs: 0, timeoutMs: 2000 });
   return {
@@ -53,6 +58,16 @@ const provider = (): InferenceProvider => {
     simulated: true,
     async complete(req) {
       requests.push(req);
+      if (scripted) {
+        if (!scripted.length) throw new Error(`想定より多い推論（${req.schemaName}）`);
+        return {
+          text: JSON.stringify(scripted.shift()),
+          usage: { inputTokens: 400, outputTokens: 80 },
+          usageConfirmed: true,
+          latencyMs: 0,
+          finishReason: 'stop',
+        };
+      }
       return sim.complete(req);
     },
   };
@@ -172,6 +187,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   requests.length = 0;
+  scripted = null;
   resetServeCacheForTests();
   const s = await createSite(owner.ctx, { name: `P1 ${randomUUID().slice(0, 6)}` });
   siteId = s.site.id;
@@ -308,5 +324,307 @@ describe('P1 の初稿：描画の確認と修正（AI_RENDER_REVIEW=on）', () 
         else process.env[k] = v;
       resetConfigForTests();
     }
+  });
+});
+
+/**
+ * P1-A-004（F14）：開発用の課題 E04・E13 の手元の実モデルの誤り（直接保存の依頼）を、決まった応答で再現し、通常の
+ * サービスの入口（依頼 → ジョブ → DB）で、頼まれた対象・項目だけが変わること、対象がはっきりしなければ確かめて版を
+ * 作らないことを確かめる。部品を選んだ提案の流れ（提案 → 人が適用）も確かめる
+ */
+describe('P1-A-004：依頼の意図と違う対象を変えない（直接保存・部品の提案、決まった応答）', () => {
+  const PROD = 'pg_prod000001';
+  const PHERO = 'sec_phero00001';
+  const CONTACT = 'pg_cont000001';
+  const NEW_HEADING = 'R1 のある空間';
+
+  async function edit(body: {
+    instruction: string;
+    mode?: 'apply' | 'propose';
+    scope?: string[];
+    allowedPaths?: string[];
+  }) {
+    const d = await getDraft(owner.ctx, siteId);
+    const { run } = await requestAiRun(owner.ctx, siteId, {
+      kind: 'edit',
+      mode: body.mode ?? 'apply',
+      instruction: body.instruction,
+      ...(body.scope ? { scope: body.scope } : {}),
+      ...(body.allowedPaths ? { allowedPaths: body.allowedPaths } : {}),
+      contentLocale: 'ja',
+      responseLocale: 'ja',
+      requestId: rid(),
+      baseRevisionId: d.revision.id,
+    });
+    await runJobs('ai.run');
+    return getAiRun(owner.ctx, siteId, run.id);
+  }
+  /** 直しの依頼（「出力に次の問題…」）の文 */
+  const repairOf = (req: CompletionRequest) =>
+    req.messages.find((m) => m.role === 'user' && m.content.startsWith('出力に次の問題'))
+      ?.content ?? '';
+  const revisions = async () =>
+    (
+      await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx
+          .select({ id: siteRevisions.id })
+          .from(siteRevisions)
+          .where(eq(siteRevisions.siteId, siteId)),
+      )
+    ).length;
+  const publishedId = async () =>
+    (
+      await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.select({ id: sites.publishedPublicationId }).from(sites).where(eq(sites.id, siteId)),
+      )
+    )[0]!.id;
+  const heading = (d: SiteDocument, sectionId: string) =>
+    (
+      d.pages.flatMap((p) => p.sections).find((s) => s.id === sectionId)!.props as {
+        heading: string;
+      }
+    ).heading;
+  /** 公開中の版・公開ページが変わっていない */
+  async function expectLiveUnchanged(published: string | null, ko: string, ja: string) {
+    expect(await publishedId()).toBe(published);
+    resetServeCacheForTests();
+    expect((await page('/ko/')).text).toBe(ko);
+    expect((await page('/')).text).toBe(ja);
+  }
+  async function live() {
+    return {
+      published: await publishedId(),
+      ko: (await page('/ko/')).text,
+      ja: (await page('/')).text,
+    };
+  }
+
+  /** E04 の手元の実モデルの誤り：ページの追加の依頼で、既存のページ（資料請求）に「施工事例」の部品を足した */
+  const E04_WRONG = {
+    status: 'ok',
+    summary: '施工事例のページを追加しました',
+    targets: [`page:${CONTACT}`],
+    ops: [
+      {
+        op: 'add_section',
+        pageId: CONTACT,
+        section: {
+          id: 'new:cases',
+          type: 'text',
+          props: { heading: '施工事例', body: '店舗やオフィスでの設置の例を紹介します。' },
+        },
+      },
+    ],
+  };
+  const E04_RIGHT = (nav: SiteDocument['navigation']['items']) => ({
+    status: 'ok',
+    summary: '施工事例のページを追加しました',
+    targets: ['pages', 'navigation'],
+    ops: [
+      {
+        op: 'add_page',
+        page: {
+          id: 'new:cases',
+          slug: 'cases',
+          title: '施工事例',
+          kind: 'case',
+          sections: [
+            {
+              id: 'new:casetext',
+              type: 'text',
+              props: { heading: '施工事例', body: '店舗やオフィスでの設置の例を紹介します。' },
+            },
+          ],
+        },
+      },
+      {
+        op: 'set_navigation',
+        items: [...nav, { id: 'new:navcases', label: '施工事例', pageId: 'new:cases' }],
+      },
+    ],
+  });
+  /** E13 の手元の実モデルの誤り：見出しの変更の依頼で、ページのタイトル（メニュー・タブの名前）を変えた */
+  const E13_WRONG = {
+    status: 'ok',
+    summary: `見出しを「${NEW_HEADING}」に変更しました`,
+    targets: [`page:${PROD}`],
+    ops: [{ op: 'update_page', pageId: PROD, changes: { title: NEW_HEADING } }],
+  };
+  const E13_RIGHT = {
+    status: 'ok',
+    summary: `見出しを「${NEW_HEADING}」に変更しました`,
+    targets: [`section:${PHERO}`],
+    ops: [
+      {
+        op: 'update_section',
+        pageId: PROD,
+        sectionId: PHERO,
+        changes: { props: { heading: NEW_HEADING } },
+      },
+    ],
+  };
+
+  it('E04（直接保存）：ページの追加を既存のページへの部品の追加にしたら直させ、新しいページとメニューの末尾の項目だけを足す', async () => {
+    const before = (await getDraft(owner.ctx, siteId)).document;
+    const was = await live();
+    const revs = await revisions();
+    scripted = [E04_WRONG, E04_RIGHT(before.navigation.items)];
+    const run = await edit({ instruction: '施工事例のページを追加して' });
+    expect(run.status).toBe('succeeded');
+    // 範囲を選ばないページの追加は、対象の特定の推論をしない（pages を対象に、修正 1 回 + 直し 1 回）
+    expect(requests.map((r) => r.schemaName)).toEqual(['site_edit', 'site_edit']);
+    const repair = repairOf(requests[1]!);
+    expect(repair).toMatch(/add_page/);
+    expect(repair).toMatch(new RegExp(`既存のページ（${CONTACT}）は変えない`));
+    const after = (await getDraft(owner.ctx, siteId)).document;
+    expect(await revisions()).toBe(revs + 1);
+    // 既存のページ（部品・3D・タイトル）は同じで、末尾に施工事例のページが 1 つ増えた
+    expect(after.pages.slice(0, before.pages.length)).toEqual(before.pages);
+    expect(after.pages).toHaveLength(before.pages.length + 1);
+    const added = after.pages.at(-1)!;
+    expect(added.title).toBe('施工事例');
+    expect(added.id).toMatch(/^pg_/);
+    // メニューは既存の項目（名前・リンク先・並び）を変えずに、新しいページの項目だけを末尾に足した
+    expect(after.navigation.items.slice(0, -1)).toEqual(before.navigation.items);
+    expect(after.navigation.items.at(-1)).toMatchObject({ label: '施工事例', pageId: added.id });
+    // ほかの言語（韓国語の訳）・テーマ・サイトの情報は変わらない
+    expect(after.translations).toEqual(before.translations);
+    expect(after.theme).toEqual(before.theme);
+    expect(after.meta).toEqual(before.meta);
+    await expectLiveUnchanged(was.published, was.ko, was.ja);
+  });
+
+  it('E04（直接保存）：直させても既存のページに足し続けるなら、保存せずに失敗にする（版を作らない）', async () => {
+    const before = await getDraft(owner.ctx, siteId);
+    const was = await live();
+    const revs = await revisions();
+    scripted = [E04_WRONG, E04_WRONG];
+    const run = await edit({ instruction: '施工事例のページを追加して' });
+    expect(run.status).toBe('failed');
+    expect(run.error?.code).toBe('ai_out_of_scope');
+    const [row] = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.select().from(aiRuns).where(eq(aiRuns.id, run.id)),
+    );
+    expect(JSON.stringify(row!.error)).toMatch(/新しいページの追加/);
+    expect(run.resultRevisionId).toBeFalsy();
+    expect(await revisions()).toBe(revs);
+    const now = await getDraft(owner.ctx, siteId);
+    expect(now.revision.id).toBe(before.revision.id);
+    expect(now.document).toEqual(before.document);
+    await expectLiveUnchanged(was.published, was.ko, was.ja);
+  });
+
+  it('E13（直接保存・ページを選ぶ）：見出しの依頼でページのタイトルを変えたら直させ、先頭の部品の見出しだけを変える', async () => {
+    const before = (await getDraft(owner.ctx, siteId)).document;
+    const was = await live();
+    const revs = await revisions();
+    scripted = [E13_WRONG, E13_RIGHT];
+    const run = await edit({
+      instruction: `見出しを「${NEW_HEADING}」に変えて`,
+      scope: [`page:${PROD}`],
+    });
+    expect(run.status).toBe('succeeded');
+    expect(requests.map((r) => r.schemaName)).toEqual(['site_edit', 'site_edit']);
+    expect(repairOf(requests[1]!)).toMatch(
+      new RegExp(`section:${PHERO} の props.heading「リングライト R1」`),
+    );
+    const after = (await getDraft(owner.ctx, siteId)).document;
+    expect(await revisions()).toBe(revs + 1);
+    expect(heading(after, PHERO)).toBe(NEW_HEADING);
+    // ページのタイトル・メニューの名前は変わらない
+    const prod = after.pages.find((p) => p.id === PROD)!;
+    expect(prod.title).toBe('リングライト R1');
+    expect(after.navigation).toEqual(before.navigation);
+    // 変わったのはその見出しだけ（ほかの部品・ページ・訳（韓国語の訳は前の値のまま）・3D は同じ）
+    const strip = (d: SiteDocument) => {
+      const c = structuredClone(d);
+      (
+        c.pages.find((p) => p.id === PROD)!.sections.find((s) => s.id === PHERO)!.props as {
+          heading?: string;
+        }
+      ).heading = '';
+      return c;
+    };
+    expect(strip(after)).toEqual(strip(before));
+    expect(after.translations).toEqual(before.translations);
+    await expectLiveUnchanged(was.published, was.ko, was.ja);
+  });
+
+  it('E13（部品を選んだ提案）：選んだ部品の見出しだけを提案し、人が適用するまで下書きも版も変えない', async () => {
+    const before = await getDraft(owner.ctx, siteId);
+    const was = await live();
+    const revs = await revisions();
+    scripted = [E13_WRONG, E13_RIGHT];
+    const run = await edit({
+      instruction: `見出しを「${NEW_HEADING}」に変えて`,
+      mode: 'propose',
+      scope: [`section:${PHERO}`],
+      allowedPaths: ['props.heading'],
+    });
+    expect(run.status).toBe('succeeded');
+    const [row] = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.select().from(aiRuns).where(eq(aiRuns.id, run.id)),
+    );
+    expect(row!.proposal!.ops).toEqual(E13_RIGHT.ops);
+    expect(await revisions()).toBe(revs);
+    expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
+
+    await applyProposal(owner.ctx, siteId, run.id);
+    const after = (await getDraft(owner.ctx, siteId)).document;
+    expect(await revisions()).toBe(revs + 1);
+    expect(heading(after, PHERO)).toBe(NEW_HEADING);
+    expect(after.pages.find((p) => p.id === PROD)!.title).toBe('リングライト R1');
+    expect(after.navigation).toEqual(before.document.navigation);
+    expect(after.translations).toEqual(before.document.translations);
+    await expectLiveUnchanged(was.published, was.ko, was.ja);
+  });
+
+  it('部品を選んだ提案でページの追加を頼まれたら、推論せずに確かめ、提案も版も作らない', async () => {
+    const before = await getDraft(owner.ctx, siteId);
+    const revs = await revisions();
+    scripted = [];
+    const run = await edit({
+      instruction: '施工事例のページを追加して',
+      mode: 'propose',
+      scope: [`section:${PHERO}`],
+      allowedPaths: ['props.heading'],
+    });
+    expect(run.status).toBe('needs_input');
+    expect(run.questions).toHaveLength(1);
+    expect(run.questions![0]).toMatch(/新しいページとして追加しますか/);
+    expect(requests).toHaveLength(0);
+    expect(run.usage.calls).toBe(0);
+    const [row] = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.select().from(aiRuns).where(eq(aiRuns.id, run.id)),
+    );
+    expect(row!.proposal).toBeNull();
+    expect(await revisions()).toBe(revs);
+    expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
+  });
+
+  it('範囲を選ばない見出しの依頼で、対象の候補が複数なら、候補を挙げて確かめ、版を作らない', async () => {
+    const before = await getDraft(owner.ctx, siteId);
+    const revs = await revisions();
+    scripted = [{ status: 'ok', targets: [`page:${HOME}`, `page:${PROD}`] }];
+    const run = await edit({ instruction: '見出しを「新しい光」に変えて' });
+    expect(run.status).toBe('needs_input');
+    expect(run.questions![0]).toMatch(/どの見出しを変えますか/);
+    expect(run.questions![0]).toMatch(/「トップ」の「空間を照らす、静かな光」/);
+    // 対象の特定の 1 回だけで、修正の推論はしない
+    expect(requests.map((r) => r.schemaName)).toEqual(['site_locate']);
+    expect(run.usage.calls).toBe(1);
+    expect(await revisions()).toBe(revs);
+    expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
+  });
+
+  it('対象を決められない依頼でモデルが確かめたら、その質問を返し、版を作らない', async () => {
+    const before = await getDraft(owner.ctx, siteId);
+    const revs = await revisions();
+    scripted = [{ status: 'needs_input', questions: ['どのページの、何を変えますか？'] }];
+    const run = await edit({ instruction: 'いい感じにして' });
+    expect(run.status).toBe('needs_input');
+    expect(run.questions).toEqual(['どのページの、何を変えますか？']);
+    expect(await revisions()).toBe(revs);
+    expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
   });
 });
