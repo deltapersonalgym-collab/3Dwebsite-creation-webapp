@@ -100,13 +100,14 @@
 
 ### 0.2 この回の検証（最後のコード `1422331`）と P0 の不変条件の回帰
 
-検証は証跡の先頭 `8ba7214` で行った（`git diff c81e680 8ba7214 -- apps packages` は空。間は文書・証跡だけ）。本番の既定は `AI_PIPELINE=p0`・`AI_RENDER_REVIEW=off`（`config.test.ts` 13 件で既定を確かめる）。
+最後のコード `1422331`（製品のコードは `c81e680` と同じ。`1422331` は本番の既定を固定する設定の試験だけ）で検証した。手元の `pnpm verify` は作業の木で `1422331` から始め、終わりの表示は証跡の先頭 `f976c3e`（`git diff 1422331 f976c3e -- apps packages` は空。間は文書だけ）。本番の既定は `AI_PIPELINE=p0`・`AI_RENDER_REVIEW=off`（`config.test.ts` で開発と配備先の設定の両方を確かめる）。
 
 | 試験 | 結果 |
 |---|---|
-| `pnpm verify`（形式・lint・型・移行の検査・単体/結合・ビルド・実際の Chromium の描画の確認・画面の試験。手元。actionlint は未導入で CI で実行） | **合格**。単体/結合 **610**（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 543。監査の対象 `65fbd17` の 507 から +103）。実際の Chromium の描画の確認 `browser-reviewer.test.ts` **4**（`REQUIRE_BROWSER_TESTS=1`、新しい 3 件を含む）。画面の試験（P0 の既定の手順、PC・スマホ 390）**89 合格・失敗 0・端末限定の skip 31**（`65fbd17` と同じ数） |
-| P1 の手順の画面の試験（`E2E_AI_PIPELINE=p1`：`ai.spec.ts`・`i18n.spec.ts`・`visual-editor.spec.ts`・`p1-render-review.spec.ts`、PC・スマホ 390） | **17 合格・失敗 0・端末限定の skip 5**。日本語の画面で韓国語の見出しだけを直す流れ（日本語版・3D・公開版は変わらない）、部品の直接編集、AI の提案を待つ間の手の編集と古い提案を適用しないこと（提案の鮮度）、閲覧のみの利用者は編集できない（権限）、P1 の描画の確認と修正を含む |
-| 狙いの回帰（AI・編集・請求・公開・分離。24 ファイル、PostgreSQL） | **336 合格・失敗 0**。下の表 |
+| `pnpm verify`（形式・lint・型・移行の検査・単体/結合・ビルド・実際の Chromium の描画の確認・画面の試験。手元。actionlint は未導入で CI で実行） | **合格**。単体/結合 **611**（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 544。監査の対象 `65fbd17` の 507 から +104）。実際の Chromium の描画の確認 `browser-reviewer.test.ts` **4**（`REQUIRE_BROWSER_TESTS=1`、新しい 3 件を含む）。画面の試験（P0 の既定の手順、PC・スマホ 390）**89 合格・失敗 0・端末限定の skip 31**（`65fbd17` と同じ数） |
+| P1 の手順の画面の試験（`E2E_AI_PIPELINE=p1`：`ai.spec.ts`・`i18n.spec.ts`・`visual-editor.spec.ts`・`p1-render-review.spec.ts`、PC・スマホ 390） | **17 合格・失敗 0・端末限定の skip 5**。日本語の画面で韓国語の見出しだけを直す流れ（日本語版・3D・公開版は変わらない）、部品の直接編集、AI の提案を待つ間の手の編集と古い提案を適用しないこと（提案の鮮度）、閲覧のみの利用者は編集できない（権限）、P1 の描画の確認と修正（P1 の手順でだけ動く試験）を含む |
+| 狙いの回帰（AI・編集・請求・公開・分離。24 ファイル、PostgreSQL） | **337 合格・失敗 0**。下の表 |
+| CI（証跡の先頭 `f976c3e`＝コード `1422331`） | **合格**：[push run 48330207921](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48330207921)・[プルリクエスト run 48330226382](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48330226382)。どちらも verify（actionlint、単体/結合 608 合格＝SDK 13・スキーマ 49・サンプル拡張 5・アプリ 541 と、ビルドの前に skip した実際の Chromium の 3 件、ビルドの後の段で `browser-reviewer.test.ts` 4 合格、画面の試験 89 合格・失敗 0・skip 31）と image が合格 |
 
 | 領域 | ファイル（件数） |
 |---|---|
@@ -115,15 +116,15 @@
 | 評価・採点 | `ai/eval/rubric.test.ts`（14）、`ai/eval/freeze.test.ts`（5：v1 の凍結の記録のハッシュが v1 の規則で再現）、`ai/eval/eval.test.ts`（2） |
 | 編集・多言語・公開・承認 | `services/sites.test.ts`（11）、`services/i18n-integrity.test.ts`（19）、`services/publications.test.ts`（19）、`services/reviews-d14.test.ts`（15：公開の承認と配信中の公開版の結び付き・記録者を特定できない変更） |
 | 分離・権限・ブランドの固定 | `services/isolation.test.ts`（7）、`services/members.test.ts`（4）、`services/shares.test.ts`（4）、`services/enterprise.test.ts`（22：承認・ブランドの固定・監査履歴） |
-| 設定 | `config.test.ts`（13：本番の既定・`AI_REQUEST_EXTRA`・描画の確認の期限） |
+| 設定 | `config.test.ts`（14：本番の既定 `p0`・`off`、推論の設定の検査） |
 
-- 記録：手元のログ（`pnpm verify` 10 分 16 秒、画面の試験 8.2 分、P1 の手順の画面の試験 2.6 分）。CI の結果は 10 節。
+- 同じ試験を製品のコード `c81e680`（証跡の先頭 `8ba7214`）でも流し、`pnpm verify` 合格（単体/結合 610、画面の試験 89 合格・skip 31）、P1 の手順の画面の試験 17 合格・skip 5、狙いの回帰 336 合格（設定の試験の 1 件を足す前）。
 
 ## 結論：監査に渡せる実装と、P1 の品質の受け入れの区別
 
 | 区分 | 状態 |
 |---|---|
-| **監査に渡せる実装（engineering readiness）** | 独立監査 1 回目の指摘 P1-A-001〜005 を修正し、実装者が検証した（[0 節](#0-独立監査-1-回目chatgptの指摘と修正--実装者の検証済み再監査待ち)）。**再監査待ち**（監査者の判定ではない）。P1 の手順（計画・根拠・設計の知見・部品単位の文脈・描画の確認）、評価の基盤（凍結した保留の課題・採点・P0 と同じ課題での比較・失敗を分母に入れる計測・3 種のラベル）、見本の撮影（盲検）、D-13 の照合の仕組みと計測の道具を実装し、自己検証した（下の「試験の結果」）。P0 の不変条件（組織の分離・権限・ブランドの固定・承認・公開・提案の鮮度・請求・監査履歴）は既存の試験で維持。**本番の既定は P0 のまま**（`AI_PIPELINE=p0`、`AI_RENDER_REVIEW=off`）。 |
+| **監査に渡せる実装（engineering readiness）** | 独立監査 1 回目の指摘 P1-A-001〜005 を修正し、実装者が検証した（[0 節](#0-独立監査-1-回目chatgptの指摘と修正--実装者の検証済み再監査待ち)。最後のコード `1422331`：`pnpm verify`・P1 の手順の画面の試験・狙いの回帰・CI が合格、[0.2](#02-この回の検証最後のコード-1422331と-p0-の不変条件の回帰)）。**再監査待ち**（監査者の判定ではない）。P1 の手順（計画・根拠・設計の知見・部品単位の文脈・描画の確認）、評価の基盤（凍結した保留の課題・採点・P0 と同じ課題での比較・失敗を分母に入れる計測・3 種のラベル）、見本の撮影（盲検）、D-13 の照合の仕組みと計測の道具を実装し、自己検証した（下の「試験の結果」）。P0 の不変条件（組織の分離・権限・ブランドの固定・承認・公開・提案の鮮度・請求・監査履歴）は既存の試験で維持。**本番の既定は P0 のまま**（`AI_PIPELINE=p0`、`AI_RENDER_REVIEW=off`）。 |
 | **P1 の品質の受け入れ（R03）** | **未達・保留**。R03 の基準（保留の初稿・部分編集とも 90% 以上、無関係な変更 0 件、破損 0 件）は、模擬でも手元の小さな実モデルでも満たしていない（模擬の保留：初稿 71%・部分編集 69%。手元の実モデルの保留の部分編集：P0 38%、監査 1 回目の前の P1 44〜50%、指摘の修正の後の最後の候補 `6e8148a` で 75%＝12/16）。破損は全実行で 0 件。手元の実モデルの開発用の部分編集で P1 が出した無関係な変更 2 件（F14）は P1-A-004 で直し、同じ課題の再実行（[0.1](#01-手元の実モデルでの開発用の部分編集の再実行p1-a-004)）で 4/16 → 7/16、誤った編集 2 → 0（開発用の課題での調整を含むので、改善の大きさの証拠にはしない）。**保留の課題は R03 の判定の前に作り直す**：最後の候補の保留の評価で見つけた誤検出（F22）を直したため、比較の手順のとおり `heldout-2026-12-09.1` は判定に使えない。採点の規則 v2（P1-A-003）で残した結果を採点し直しても、新たな不合格はない。実際の判定は、D-05 で選ぶ本番の候補のモデル（推論サービスの実モデル）で保留の課題を評価してから。他社との比較も未実施（D-05 の承認の後）。 |
 
 ## 1. 評価の基盤（R03）
@@ -355,7 +356,9 @@
 
 | 対象 | 試験 | 結果 |
 |---|---|---|
-| 最後の製品のコード `5cd5bae` | `pnpm verify`（形式・lint・型・移行の検査・単体/結合・ビルド・画面の試験。手元、actionlint は CI） | 合格：単体/結合 507（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 440）、画面の試験 89 合格・失敗 0・skip 31（P0 の既定の手順） |
+| **監査 1 回目の対応の最後のコード `1422331`**（製品のコードは `c81e680`） | `pnpm verify`・P1 の手順の画面の試験・狙いの回帰・CI | 合格。単体/結合 611（アプリ 544）、実際の Chromium 4、画面の試験 89 合格・失敗 0・skip 31、P1 の手順の画面の試験 17 合格・skip 5、狙いの回帰 337。CI：[push 48330207921](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48330207921)・[プルリクエスト 48330226382](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48330226382)（`f976c3e`）合格。詳細は [0.2](#02-この回の検証最後のコード-1422331と-p0-の不変条件の回帰) |
+| 監査 1 回目の対応の途中のコード | CI（push・プルリクエスト） | 合格：`ff96b61`（P1-A-001〜005 の最初の修正の後）[push 48308955876](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48308955876)・[プルリクエスト 48308966733](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48308966733)、`4017460`（コード `c81e680`）[push 48323911385](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48323911385)・[プルリクエスト 48323929553](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48323929553)、`8ba7214`（同）[push 48326822897](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48326822897)・[プルリクエスト 48326836020](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48326836020)。`5144674`（コード `6d0cef6`）・`47fb640`（コード `6e8148a`）も合格。この回の完了した CI はすべて合格（失敗 0）。`a2503d5`（`c6206b5`〜`a2503d5` を 1 回で push）・`6d0cef6`・`51454f4`〜`6e8148a`・`c81e680` の run は次の push で打ち切られた（同じブランチの実行中の CI を打ち切る設定） |
+| 監査 1 回目の前の最後の製品のコード `5cd5bae` | `pnpm verify`（形式・lint・型・移行の検査・単体/結合・ビルド・画面の試験。手元、actionlint は CI） | 合格：単体/結合 507（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 440）、画面の試験 89 合格・失敗 0・skip 31（P0 の既定の手順） |
 | `5cd5bae` | 画面の試験を P1 の手順で（`E2E_AI_PIPELINE=p1`：`ai.spec.ts`・`i18n.spec.ts`・`visual-editor.spec.ts`・`p1-render-review.spec.ts`、PC・スマホ 390） | 17 件合格・失敗 0・端末限定の skip 5（日本語の画面で韓国語の見出しだけを直す流れ、部品の直接編集・AI の提案の鮮度を含む） |
 | `0e498ff` | `pnpm verify` | 合格：単体/結合 507（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 440）、画面の試験 89 合格・失敗 0・skip 31。同じ P1 の手順の画面の試験は 2 件失敗（`ai.spec.ts:90`、PC・スマホ）→ F17・`5cd5bae` |
 | `cdd1947` | `pnpm verify` | 合格：単体/結合 506（アプリ 439）、画面の試験 89 合格・失敗 0・skip 31 |
