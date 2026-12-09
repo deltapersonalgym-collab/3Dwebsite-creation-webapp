@@ -5,6 +5,7 @@
 //   pnpm ai:eval --out ../../docs/evidence/m04/eval.md --json eval.json --strict
 // P1 の評価（docs/evaluations/p1/PROTOCOL.md）：
 //   pnpm ai:eval --suite heldout --pipeline p0|p1 [--review on] [--label local-real-model] [--docs-dir out/]
+//     --review on（= --pipeline p1+review）… P1 の初稿を描いて測れる欠陥を直す（AI_RENDER_REVIEW。Chromium が要る）
 //   pnpm ai:eval --suite dev --pipeline p1 --out p1-dev.md --json p1-dev.json
 //   pnpm ai:eval --write-freeze        … 保留の課題の凍結の記録を書く（課題・採点・決まりを変えたときだけ。版を上げる）
 // 模擬推論（AI_DRIVER=simulated）の結果は評価表の先頭に「模擬」と明記される。実モデルの評価は D-05 の決定後。
@@ -94,13 +95,14 @@ if (values.suite) {
     (values.label as 'simulated' | 'local-real-model' | 'hosted-real-model' | undefined) ??
     (provider.simulated ? 'simulated' : local ? 'local-real-model' : 'hosted-real-model');
   const docsDir = values['docs-dir'];
+  const chosen =
+    values.review === 'on' && PIPELINES[`${values.pipeline}+review`]
+      ? PIPELINES[`${values.pipeline}+review`]!
+      : pipeline;
   const summary = await runSuite({
     provider,
     label,
-    pipeline:
-      values.review === 'on' && PIPELINES[`${values.pipeline}+review`]
-        ? PIPELINES[`${values.pipeline}+review`]!
-        : pipeline,
+    pipeline: chosen,
     drafts: set.drafts,
     edits: set.edits,
     dataset: { name: values.suite, version: set.version, hash: datasetHash(set.drafts, set.edits) },
@@ -132,7 +134,10 @@ if (values.suite) {
           writeFileSync(path.join(dir, 'result.json'), JSON.stringify(r, null, 2));
         }
       : undefined,
-  });
+  }).finally(() => chosen.close?.());
+  // 見本の撮影（render-samples）が手順・モデル・コードの SHA を対応表に写せるように、文書の隣に条件を置く
+  if (docsDir)
+    writeFileSync(path.join(docsDir, 'manifest.json'), JSON.stringify(summary.manifest, null, 2));
   const report = formatSuiteReport(summary);
   if (values.out) write(values.out, report);
   else console.log(report);

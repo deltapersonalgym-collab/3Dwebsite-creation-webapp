@@ -4,10 +4,12 @@ import type { FactInput } from '../fact-guard';
 import { runDraft, runEdit, type Outcome } from '../pipeline';
 import { PROMPT_VERSION } from '../prompts';
 import type { InferenceProvider } from '../provider';
+import { BrowserRenderer } from '../p1/browser-reviewer';
 import { runDraftP1 } from '../p1/draft';
 import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../p1/edit';
 import { GUIDANCE_VERSION } from '../p1/guidance';
 import { P1_PROMPT_VERSION } from '../p1/prompts';
+import { REVIEW_VERSION, reviewAndRepair } from '../p1/render-review';
 import type { AssetInput } from './cases';
 
 /** 評価で比べる生成の手順（同じ課題・同じモデルで P0 と P1 を比べる） */
@@ -40,6 +42,8 @@ export interface EvalPipeline {
     maxTokens: number;
     temperature: number;
   }): Promise<Outcome>;
+  /** 使い終わりの片付け（描画の確認のブラウザなど） */
+  close?(): Promise<void>;
 }
 
 /** P0（監査で合格した手順）：初稿は1回の推論で設計案、部分編集はサイト全体の概要を渡す */
@@ -77,7 +81,7 @@ export const P0_PIPELINE: EvalPipeline = {
 export const P1_PIPELINE: EvalPipeline = {
   id: 'p1',
   versions: {
-    pipeline: 'p1-2026-12-09.1',
+    pipeline: 'p1-2026-12-09.2',
     prompt: P1_PROMPT_VERSION,
     editPrompt: P1_EDIT_PROMPT_VERSION,
     guidance: GUIDANCE_VERSION,
@@ -116,4 +120,51 @@ export const P1_PIPELINE: EvalPipeline = {
     }),
 };
 
-export const PIPELINES: Record<string, EvalPipeline> = { p0: P0_PIPELINE, p1: P1_PIPELINE };
+/**
+ * P1 ＋描画の確認と修正（AI_RENDER_REVIEW=on と同じ）：P1 の初稿を描いて測れる欠陥を直す。部分修正は P1 と同じ。
+ * 確認の段の時間・推論は、その課題の編集できるまでの時間・原価に含める
+ */
+export function p1WithReview(runtimeDir = 'dist/site-runtime'): EvalPipeline {
+  let reviewer: BrowserRenderer | null = null;
+  return {
+    id: 'p1+review',
+    versions: { ...P1_PIPELINE.versions, review: REVIEW_VERSION },
+    async draft(a) {
+      let p1Trace: unknown;
+      const out = await P1_PIPELINE.draft({ ...a, onTrace: (t) => (p1Trace = t) });
+      if (out.status !== 'applied') {
+        a.onTrace?.(p1Trace);
+        return out;
+      }
+      reviewer ??= new BrowserRenderer(runtimeDir);
+      const r = await reviewAndRepair({
+        before: a.doc,
+        outcome: out,
+        reviewer,
+        opts: {
+          provider: a.provider,
+          facts: a.facts,
+          doc: a.doc,
+          maxTokens: a.maxTokens,
+          temperature: a.temperature,
+        },
+        lang: a.contentLocale,
+        responseLocale: a.responseLocale,
+      });
+      // 確認の前の候補（操作）も残す：同じ初稿で確認あり・なしを採点で比べるため（scripts/ai-review-compare.ts）
+      a.onTrace?.({ ...(p1Trace as object), review: r.trace, candidateOps: out.ops });
+      return r.outcome;
+    },
+    edit: (a) => P1_PIPELINE.edit(a),
+    async close() {
+      await reviewer?.close();
+      reviewer = null;
+    },
+  };
+}
+
+export const PIPELINES: Record<string, EvalPipeline> = {
+  p0: P0_PIPELINE,
+  p1: P1_PIPELINE,
+  'p1+review': p1WithReview(),
+};

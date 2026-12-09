@@ -15,6 +15,8 @@ import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
 import { P1_EDIT_PROMPT_VERSION } from '../ai/p1/edit';
+import { P1_PROMPT_VERSION } from '../ai/p1/prompts';
+import { REVIEW_VERSION } from '../ai/p1/render-review';
 import type { CompletionRequest, InferenceProvider } from '../ai/provider';
 import { SimulatedProvider } from '../ai/simulated';
 import { resetConfigForTests } from '../config';
@@ -216,7 +218,7 @@ describe('P1：日本語の管理画面から韓国語の見出しだけを直�
     const after = (await getDraft(owner.ctx, siteId)).document;
     const ko = after.translations!.ko![HEADING_KEY]!;
     expect(ko.v).not.toBe(LONG_KO);
-    expect(ko.v.length).toBeLessThan(LONG_KO.length);
+    expect(String(ko.v).length).toBeLessThan(LONG_KO.length);
     expect(ko.v).toMatch(/[가-힣]/);
     expect(ko.s).toBe('approved');
     // 韓国語の見出しの訳のほかは、文書全体が同じ
@@ -264,5 +266,40 @@ describe('P1：日本語の管理画面から韓国語の見出しだけを直�
     expect((err as AppError).code).toBe('ai_stale');
     const now = (await getDraft(owner.ctx, siteId)).document;
     expect(now.translations!.ko![HEADING_KEY]!.v).toBe('사람이 고친 제목');
+  });
+});
+
+describe('P1 の初稿：描画の確認と修正（AI_RENDER_REVIEW=on）', () => {
+  it('描画できない環境（ブラウザ・公開用の実行部品がない）では、検証済みの初稿をそのまま保存し、確認の版を記録する', async () => {
+    const saved = { review: process.env.AI_RENDER_REVIEW, dir: process.env.SITE_RUNTIME_DIR };
+    process.env.AI_RENDER_REVIEW = 'on';
+    process.env.SITE_RUNTIME_DIR = '/nonexistent/site-runtime';
+    resetConfigForTests();
+    try {
+      const d = await getDraft(owner.ctx, siteId);
+      const { run } = await requestAiRun(owner.ctx, siteId, {
+        kind: 'draft',
+        instruction:
+          '店舗やオフィス向けのリング型LED照明「リングライト R1」を紹介し、資料請求につなげたい。',
+        requestId: rid(),
+        baseRevisionId: d.revision.id,
+      });
+      await runJobs('ai.run');
+      const done = await getAiRun(owner.ctx, siteId, run.id);
+      expect(done.status).toBe('succeeded');
+      expect(done.resultRevisionId).toBeTruthy();
+      expect(done.promptVersion).toBe(`${P1_PROMPT_VERSION}+${REVIEW_VERSION}`);
+      // 修正の推論はしない（計画 1 回 + ページの数）
+      const after = (await getDraft(owner.ctx, siteId)).document;
+      expect(done.usage.calls).toBe(1 + after.pages.length);
+    } finally {
+      for (const [k, v] of [
+        ['AI_RENDER_REVIEW', saved.review],
+        ['SITE_RUNTIME_DIR', saved.dir],
+      ] as const)
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      resetConfigForTests();
+    }
   });
 });

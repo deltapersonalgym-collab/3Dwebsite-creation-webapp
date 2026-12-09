@@ -22,7 +22,8 @@
     "verify": "bash scripts/verify.sh",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "ai:eval": "pnpm --filter @mirai/web ai:eval"
+    "ai:eval": "pnpm --filter @mirai/web ai:eval",
+    "ai:render-samples": "pnpm --filter @mirai/web ai:render-samples"
   },
   "devDependencies": {
     "prettier": "3.8.1"

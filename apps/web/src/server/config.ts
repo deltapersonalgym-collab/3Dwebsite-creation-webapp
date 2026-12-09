@@ -79,6 +79,12 @@ const configSchema = z.object({
    * ページごとの文章・対象だけの文脈と使える操作の一覧（P1）。実モデルでの改善の証跡が揃うまで既定は p0
    */
   AI_PIPELINE: z.enum(['p0', 'p1']).default('p0'),
+  /**
+   * 描画の確認と修正（P1。AI_PIPELINE=p1 の初稿だけ）。検証済みの初稿を公開ページと同じ描画で PC・スマホの
+   * 大きさに描き、見出し・ボタンの折り返しなどの測れる欠陥を部品単位で直す。ワーカーに Chromium が要る
+   * （本番のワーカーの像に入れるのは P2）。改善の証跡が揃うまで既定は off
+   */
+  AI_RENDER_REVIEW: z.enum(['off', 'on']).default('off'),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_000).default(6000),
   AI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
   /** 原価計算の単価（100万トークンあたりの円）。自前配信は GPU 費用から換算した値 */

@@ -11,6 +11,7 @@ import {
   staleTranslationWrites,
   type EditOp,
   type SiteDocument,
+  type SiteLang,
 } from '@mirai/site-schema';
 import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -18,9 +19,18 @@ import { loadEntitlements, type ContractState } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
 import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
-import { runDraft, runEdit, runTranslate, type Outcome, type Totals } from '../ai/pipeline';
+import {
+  runDraft,
+  runEdit,
+  runTranslate,
+  type Outcome,
+  type PipelineOptions,
+  type Totals,
+} from '../ai/pipeline';
 import type { AssetHint } from '../ai/p1/brief-plan';
+import { BrowserRenderer } from '../ai/p1/browser-reviewer';
 import { runDraftP1 } from '../ai/p1/draft';
+import { REVIEW_VERSION, reviewAndRepair } from '../ai/p1/render-review';
 import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../ai/p1/edit';
 import { GUIDANCE_VERSION } from '../ai/p1/guidance';
 import { P1_PROMPT_VERSION } from '../ai/p1/prompts';
@@ -760,10 +770,50 @@ async function finish(
 export function pipelineVersions(kind: string): { prompt: string; catalog: string } {
   if (getConfig().AI_PIPELINE !== 'p1' || kind === 'translate')
     return { prompt: PROMPT_VERSION, catalog: CATALOG_VERSION };
+  const review = kind === 'draft' && getConfig().AI_RENDER_REVIEW === 'on';
   return {
-    prompt: kind === 'draft' ? P1_PROMPT_VERSION : P1_EDIT_PROMPT_VERSION,
+    prompt:
+      kind === 'draft'
+        ? `${P1_PROMPT_VERSION}${review ? `+${REVIEW_VERSION}` : ''}`
+        : P1_EDIT_PROMPT_VERSION,
     catalog: `${CATALOG_VERSION}+${GUIDANCE_VERSION}`,
   };
+}
+
+/** 描画の確認に使うブラウザ（ワーカーの処理の中で 1 つを使い回す。起動できなければ確認を飛ばす） */
+let renderReviewer: BrowserRenderer | null = null;
+
+/**
+ * P1 の初稿の描画の確認と修正（AI_RENDER_REVIEW=on のときだけ）。修正の推論は同じ原価の押さえ（MeteredProvider）と
+ * 同じ中止の合図で数える。描画・修正が失敗したら、検証済みの初稿をそのまま返す（利用者の中止だけは伝える）
+ */
+async function withRenderReview(
+  runId: string,
+  opts: PipelineOptions,
+  lang: SiteLang,
+  responseLocale: SiteLang,
+  outcome: Outcome,
+): Promise<Outcome> {
+  const c = getConfig();
+  if (c.AI_RENDER_REVIEW !== 'on' || outcome.status !== 'applied') return outcome;
+  renderReviewer ??= new BrowserRenderer(c.SITE_RUNTIME_DIR);
+  const r = await reviewAndRepair({
+    before: opts.doc,
+    outcome,
+    reviewer: renderReviewer,
+    opts,
+    lang,
+    responseLocale,
+  });
+  log.info('ai.render_review', {
+    runId,
+    ms: r.trace.ms,
+    initial: r.trace.initialIssues?.length ?? null,
+    final: r.trace.finalIssues?.length ?? null,
+    rounds: r.trace.rounds.map((x) => ({ kept: x.kept, repaired: x.repaired, failed: x.failed })),
+    error: r.trace.error,
+  });
+  return r.outcome;
 }
 
 /** 初稿（P1）に渡す素材の手がかり：サイトの素材の種類・名前・権利の確認の状態だけ（中身・URL は渡さない） */
@@ -985,19 +1035,25 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
               })
             : run.kind === 'draft'
               ? c.AI_PIPELINE === 'p1'
-                ? await runDraftP1({
-                    ...common,
-                    brief: run.instruction,
-                    currentSiteName: doc.meta.name,
-                    contentLocale: defaultLang(doc),
-                    responseLocale: rloc,
-                    assets: [
-                      ...hints,
-                      ...(doc.theme.logo
-                        ? [{ kind: 'logo' as const, name: 'logo', rightsConfirmed: true }]
-                        : []),
-                    ],
-                  })
+                ? await withRenderReview(
+                    runId,
+                    common,
+                    defaultLang(doc),
+                    rloc,
+                    await runDraftP1({
+                      ...common,
+                      brief: run.instruction,
+                      currentSiteName: doc.meta.name,
+                      contentLocale: defaultLang(doc),
+                      responseLocale: rloc,
+                      assets: [
+                        ...hints,
+                        ...(doc.theme.logo
+                          ? [{ kind: 'logo' as const, name: 'logo', rightsConfirmed: true }]
+                          : []),
+                      ],
+                    }),
+                  )
                 : await runDraft({
                     ...common,
                     brief: run.instruction,

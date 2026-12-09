@@ -19,6 +19,7 @@
     "db:check": "bash scripts/check-schema-drift.sh",
     "db:migrate": "tsx src/server/db/migrate-cli.ts",
     "ai:eval": "tsx scripts/ai-eval.ts",
+    "ai:render-samples": "tsx scripts/render-samples.ts",
     "site-runtime:build": "node scripts/build-site-runtime.mjs"
   },
   "dependencies": {
