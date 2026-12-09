@@ -91,6 +91,27 @@ describe('P1：計画を事業情報・素材・設計の知見に合わせる�
     expect(g.notes.join('\n')).toMatch(/未確認の事業情報（導入実績）/);
   });
 
+  it('計画に問い合わせのページ（フォームなし）があれば、そこにフォームを置き、同じ名前のページを足さない', () => {
+    const g = groundPlan(
+      plan({
+        pages: [
+          { key: 'home', kind: 'home', sections: ['hero', 'features', 'cta'] },
+          { key: 'product', kind: 'product', sections: ['hero', 'features', 'cta'] },
+          { key: 'contact', kind: 'contact', title: '資料請求', sections: ['cta'] },
+        ],
+      }),
+      lightingFacts(),
+      [],
+      'ja',
+    );
+    expect(g.pages.map((p) => p.key)).toEqual(['home', 'product', 'contact']);
+    expect(g.formKey).toBe('contact');
+    const form = g.pages.find((p) => p.key === 'contact')!;
+    expect(form.title).toBe('資料請求');
+    expect(form.sections).toEqual(['contact_form']);
+    expect(g.pages.filter((p) => p.kind === 'contact')).toHaveLength(1);
+  });
+
   it('注記は依頼した人の言語で書き、権利が未確認の素材を示す', () => {
     const g = groundPlan(
       plan(),

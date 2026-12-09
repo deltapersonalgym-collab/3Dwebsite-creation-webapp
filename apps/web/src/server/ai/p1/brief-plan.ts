@@ -192,11 +192,21 @@ export function groundPlan(
   let form = pages.find((p) => p.sections.includes('contact_form'));
   if (!form) {
     const g = family.pages.find((p) => p.sections.includes('contact_form'))!;
-    const key = seen.has(g.key) ? `${g.key}_form` : g.key;
-    form = { key, kind: g.kind, sections: [...g.sections] };
-    pages.push(form);
-    seen.add(key);
-    adjustments.push(`フォームのページ（${key}）を足した`);
+    // 計画に問い合わせのページ（フォームなし）があれば、そこにフォームを置く。別のページを足すと、同じ名前の
+    // ページとメニューが 2 つになる（手元の実モデルの開発用の課題 D12 で見つけた）。そのページの主ボタンの段
+    // （cta）は自分自身への案内になるので外す
+    const contact = pages.find((p, i) => i > 0 && p.kind === g.kind);
+    if (contact) {
+      contact.sections = [...contact.sections.filter((s) => s !== 'cta'), 'contact_form'];
+      form = contact;
+      adjustments.push(`問い合わせのページ（${contact.key}）にフォームを置いた`);
+    } else {
+      const key = seen.has(g.key) ? `${g.key}_form` : g.key;
+      form = { key, kind: g.kind, sections: [...g.sections] };
+      pages.push(form);
+      seen.add(key);
+      adjustments.push(`フォームのページ（${key}）を足した`);
+    }
   }
   // 3 ページ以上（トップ・内容・行動）
   for (const g of family.pages) {
