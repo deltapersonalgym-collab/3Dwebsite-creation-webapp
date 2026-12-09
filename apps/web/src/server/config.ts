@@ -70,6 +70,14 @@ const configSchema = z.object({
   AI_MODEL_REVISION: z.string().optional(),
   /** 応答形式の指定。json_schema は vLLM 等の構造化出力、json_object は JSON モード、none は指定なし */
   AI_RESPONSE_FORMAT: z.enum(['json_schema', 'json_object', 'none']).default('json_object'),
+  /**
+   * 推論1回の記録の ID（ai_run_calls.id）を送る要求の見出しの名前（P1-D13-5。推論サービスの利用の記録との照合に
+   * 使う）。空にすると送らない。推論サービスが記録する見出しの名前に合わせる
+   */
+  AI_CLIENT_REQUEST_ID_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]*$/)
+    .default('X-Client-Request-Id'),
   // 1回の推論の時間切れ。Node の fetch（undici）は応答の頭を 300 秒（headersTimeout）で打ち切り「fetch failed」に
   // なるため、それより長い値は効かない（P1 の手元の実モデルの評価で見つけた）。長い生成は推論を分けるか、P2 で
   // ストリーミングに対応してから上げる

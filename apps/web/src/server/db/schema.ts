@@ -624,12 +624,17 @@ export const aiRunCalls = pgTable(
     costMicroYen: bigint('cost_micro_yen', { mode: 'number' }),
     inputTokens: integer('input_tokens'),
     outputTokens: integer('output_tokens'),
+    /** 推論サービスが付けた要求の ID（照合に使う。記録の ID は要求の見出しで送る：AI_CLIENT_REQUEST_ID_HEADER） */
+    providerRequestId: text('provider_request_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     settledAt: timestamp('settled_at', { withTimezone: true }),
+    /** 推論サービスの利用の記録との照合で精算した時刻（P1-D13-5） */
+    reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('ai_run_calls_attempt_uq').on(t.runId, t.attempt, t.seq),
     index('ai_run_calls_run_idx').on(t.runId),
+    index('ai_run_calls_provider_request_idx').on(t.providerRequestId),
   ],
 );
 export type AiRunCall = typeof aiRunCalls.$inferSelect;

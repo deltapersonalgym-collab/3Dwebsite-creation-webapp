@@ -16,6 +16,11 @@ export interface CompletionRequest {
   maxTokens: number;
   temperature: number;
   signal?: AbortSignal;
+  /**
+   * 推論1回の記録の ID（ai_run_calls.id）。推論サービスに要求の ID として送り（AI_CLIENT_REQUEST_ID_HEADER）、
+   * 後から推論サービスの利用の記録と照合する（P1-D13-5）
+   */
+  clientRequestId?: string;
 }
 
 export interface Usage {
@@ -33,6 +38,8 @@ export interface CompletionResult {
   usageConfirmed: boolean;
   latencyMs: number;
   finishReason: string | null;
+  /** 推論サービスが付けた要求の ID（応答の x-request-id、なければ本文の id）。照合に使う */
+  providerRequestId?: string | null;
 }
 
 export interface InferenceProvider {
@@ -70,6 +77,8 @@ export class AiError extends Error {
   readonly dispatched: boolean | undefined;
   /** usage が推論サービスの報告で確かめられた値か */
   readonly usageConfirmed: boolean;
+  /** 推論サービスが付けた要求の ID（誤りの応答の x-request-id。照合に使う） */
+  readonly providerRequestId: string | null;
 
   constructor(
     public readonly code: AiErrorCode,
@@ -78,12 +87,17 @@ export class AiError extends Error {
     public readonly details?: unknown,
     /** 失敗までに発生した利用量（原価の記録に使う） */
     public usage?: Usage & { calls: number; latencyMs: number },
-    meta: { dispatched?: boolean; usageConfirmed?: boolean } = {},
+    meta: {
+      dispatched?: boolean;
+      usageConfirmed?: boolean;
+      providerRequestId?: string | null;
+    } = {},
   ) {
     super(message);
     this.name = 'AiError';
     this.dispatched = meta.dispatched;
     this.usageConfirmed = meta.usageConfirmed ?? false;
+    this.providerRequestId = meta.providerRequestId ?? null;
   }
 }
 
@@ -134,7 +148,14 @@ export interface OpenAiCompatibleOptions {
   revision?: string | null;
   responseFormat: 'json_schema' | 'json_object' | 'none';
   timeoutMs: number;
+  /** 推論1回の記録の ID を送る要求の見出しの名前（空なら送らない）。照合に使う（P1-D13-5） */
+  clientRequestIdHeader?: string | null;
   fetchImpl?: typeof fetch;
+}
+
+/** 推論サービスの要求の ID（英数字と - _ . : だけ、200 文字まで。それ以外は記録しない） */
+function requestIdOf(v: unknown): string | null {
+  return typeof v === 'string' && /^[A-Za-z0-9._:-]{1,200}$/.test(v) ? v : null;
 }
 
 /** OpenAI 互換の chat/completions を呼ぶ。HTTP の失敗を再試行の可否つきの AiError に変換する */
@@ -180,6 +201,9 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
           headers: {
             'content-type': 'application/json',
             ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}),
+            ...(this.opts.clientRequestIdHeader && req.clientRequestId
+              ? { [this.opts.clientRequestIdHeader]: req.clientRequestId }
+              : {}),
           },
           body: JSON.stringify(body),
           signal,
@@ -211,6 +235,7 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
       );
     }
     const latencyMs = Date.now() - started;
+    const headerRequestId = requestIdOf(res.headers.get('x-request-id'));
     if (!res.ok) {
       // HTTP の誤りの応答が返った要求は推論サービスに届いている。状態コード（408・429・4xx・5xx）だけでは
       // 原価が発生していないとは言えないため、確かな利用量の報告があればその原価、なければ押さえたまま数える
@@ -218,7 +243,11 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
       // 状態コードで決める（従来どおり：429・5xx は再試行、ほかの 4xx は再試行しない）
       const { body: text, usage } = await errorReport(res);
       const used = usage ? { ...usage, calls: 1, latencyMs } : undefined;
-      const meta = { dispatched: true, usageConfirmed: usage !== null };
+      const meta = {
+        dispatched: true,
+        usageConfirmed: usage !== null,
+        providerRequestId: headerRequestId,
+      };
       if (res.status === 429)
         throw new AiError(
           'ai_rate_limited',
@@ -247,6 +276,7 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
       );
     }
     const json = (await res.json().catch(() => null)) as {
+      id?: unknown;
       choices?: { message?: { content?: string | null }; finish_reason?: string | null }[];
       usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
     } | null;
@@ -257,6 +287,7 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
     const output = tokenCount(json?.usage?.completion_tokens);
     const usageConfirmed = input !== null && output !== null;
     const usage = { inputTokens: input ?? 0, outputTokens: output ?? 0 };
+    const providerRequestId = headerRequestId ?? requestIdOf(json?.id);
     if (typeof text !== 'string') {
       throw new AiError(
         'ai_invalid_output',
@@ -264,10 +295,17 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
         true,
         undefined,
         { ...usage, calls: 1, latencyMs },
-        { dispatched: true, usageConfirmed },
+        { dispatched: true, usageConfirmed, providerRequestId },
       );
     }
-    return { text, usage, usageConfirmed, latencyMs, finishReason: choice?.finish_reason ?? null };
+    return {
+      text,
+      usage,
+      usageConfirmed,
+      latencyMs,
+      finishReason: choice?.finish_reason ?? null,
+      providerRequestId,
+    };
   }
 }
 

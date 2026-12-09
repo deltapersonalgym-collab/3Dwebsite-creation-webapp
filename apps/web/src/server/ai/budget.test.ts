@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MeteredProvider, worstCaseCallMicroYen, type CallLedger, type Settlement } from './budget';
-import { AiError, costMicroYen, type CompletionRequest } from './provider';
+import { AiError, costMicroYen, type CompletionRequest, type InferenceProvider } from './provider';
 import { SimulatedProvider } from './simulated';
 
 // D-13（再監査の指摘 3）：無料の枠の1回の依頼の上限を、推論の前に確かめるための見込み
@@ -185,6 +185,45 @@ describe('推論1回ごとの原価の記録（MeteredProvider）', () => {
     await expect(p.complete(r)).rejects.toMatchObject({ code: 'ai_run_budget' });
     expect(s.dispatched).toBe(1);
     expect(m.charged()).toBe(worst);
+  });
+
+  it('記録の ID を要求の ID として送り、推論サービスの要求の ID を精算に添える（照合に使う。P1-D13-5）', async () => {
+    const m = memoryLedger(null);
+    const sent: (string | undefined)[] = [];
+    const ids = ['req_ok', 'req_unknown', 'req_err'];
+    const inner: InferenceProvider = {
+      driver: 'test',
+      model: 'test',
+      revision: null,
+      simulated: true,
+      async complete(q) {
+        sent.push(q.clientRequestId);
+        const providerRequestId = ids[sent.length - 1]!;
+        if (sent.length === 3)
+          throw new AiError('ai_timeout', '時間切れ', true, undefined, undefined, {
+            dispatched: true,
+            providerRequestId,
+          });
+        return {
+          text: '{}',
+          usage,
+          usageConfirmed: sent.length === 1,
+          latencyMs: 1,
+          finishReason: 'stop',
+          providerRequestId,
+        };
+      },
+    };
+    const p = new MeteredProvider(inner, m.ledger, price);
+    await p.complete(r);
+    await p.complete(r);
+    await expect(p.complete(r)).rejects.toBeInstanceOf(AiError);
+    expect(sent).toEqual(['c1', 'c2', 'c3']);
+    expect(m.calls.map((c) => c.settled)).toEqual([
+      { kind: 'confirmed', costMicroYen: actual, ...usage, providerRequestId: 'req_ok' },
+      { kind: 'unconfirmed', providerRequestId: 'req_unknown' },
+      { kind: 'unconfirmed', providerRequestId: 'req_err' },
+    ]);
   });
 
   it('精算の記録に失敗しても、押さえた額は残る（少なく数えない）', async () => {
