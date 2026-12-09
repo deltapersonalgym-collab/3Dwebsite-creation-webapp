@@ -55,7 +55,9 @@
 | `d500de8` | 再評価の E01・E12（F20）：何も変わらない部分修正の出力を成功として扱わず、一度直させて「変更なし」と正しく伝える |
 | `6e8148a` | 再評価の E02・E13・DE14（F21）：修正の出力の対象・ページの id の取り違えを、一意に決まるときだけ直す。**開発用の再評価の最後の実行のコード** |
 | `47fb640` | 証跡：再評価の記録（途中の版） |
-| `c81e680` | 英語の「make/add … page」をページの追加と誤って読まない（F22。**保留の課題 HE03 で見つけた**。[0.1](#01-手元の実モデルでの開発用の部分編集の再実行p1-a-004)）。プロンプトの版 `.4`。**この回の最後のコード** |
+| `c81e680` | 英語の「make/add … page」をページの追加と誤って読まない（F22。**保留の課題 HE03 で見つけた**。[0.1](#01-手元の実モデルでの開発用の部分編集の再実行p1-a-004)）。プロンプトの版 `.4`。**この回の最後の製品のコード** |
+| `4017460`・`8ba7214` | 証跡：再評価の結果（開発用 16 件）、保留の部分編集の 1 回の測定（[0.1](#01-手元の実モデルでの開発用の部分編集の再実行p1-a-004)） |
+| `1422331` | 本番の既定（`AI_PIPELINE=p0`・`AI_RENDER_REVIEW=off`）を設定の試験で固定（試験だけ。製品のコードは `c81e680` と同じ）。**この回の最後のコード（再監査の対象）** |
 
 ## 0. 独立監査 1 回目（ChatGPT）の指摘と修正 — 実装者の検証済み・再監査待ち
 
@@ -66,9 +68,9 @@
 
 | 指摘 | 内容 | 修正のコミット | 試験（通常の入口） | 修正前のコードでの再現 |
 |---|---|---|---|---|
-| P1-A-001 | 照合（`ai reconcile`）が記録の並び順に依る。同じ推論の 2 つの ID（送った記録の ID と推論サービスの ID）で、試しの実行が 2 回数え、違う利用量でも精算した | `c6206b5`：判断の前にすべての ID を推論（`ai_run_calls`）に解決し、推論ごとにまとめる。同じ推論の別名で利用量が同じなら 1 回だけ精算、違えば精算せず押さえたまま衝突（`usage_mismatch`）として報告。1 つの ID が 2 つの推論に当たれば、その ID と推論を精算しない（`ambiguous_id`）。管理コマンドは衝突・単価なし・形の不正で終了コード 1。監査履歴に当たった ID を残す | `services/ai-reconcile.test.ts`（PostgreSQL、11 件）：2 つの並び × 同じ利用量・違う利用量、試しの実行と実際の合計の一致、繰り返しの取り込み（2 回目は何も変えない）、監査履歴の数（精算 1 回につき 1 件）、あいまいな ID、管理コマンド | 新しい試験 5 件が失敗（試しの実行の合計が 2 倍、違う利用量の別名を精算） |
+| P1-A-001 | 照合（`ai reconcile`）が記録の並び順に依る。同じ推論の 2 つの ID（送った記録の ID と推論サービスの ID）で、試しの実行が 2 回数え、違う利用量でも精算した | `c6206b5`：判断の前にすべての ID を推論（`ai_run_calls`）に解決し、推論ごとにまとめる。同じ推論の別名で利用量が同じなら 1 回だけ精算、違えば精算せず押さえたまま衝突（`usage_mismatch`）として報告。1 つの ID が 2 つの推論に当たれば、その ID と推論を精算しない（`ambiguous_id`）。管理コマンドは衝突・単価なし・形の不正で終了コード 1。監査履歴に当たった ID を残す | `services/ai-reconcile.test.ts`（PostgreSQL、13 件。うち P1-A-002 の 4 件）：2 つの並び × 同じ利用量・違う利用量、試しの実行と実際の合計の一致、繰り返しの取り込み（2 回目は何も変えない）、監査履歴の数（精算 1 回につき 1 件）、あいまいな ID、管理コマンド | 新しい試験 5 件が失敗（試しの実行の合計が 2 倍、違う利用量の別名を精算） |
 | P1-A-002 | 遅れて届いた利用量を、今の設定の単価（`aiPricing()`）で精算していた。明示の無料と単価の記録がないことを区別できない | `c0506ba`：推論 1 回ごとの記録に推論の時の単価を残す（移行 `0023`。`null`＝移行より前の推論、`0`＝明示の無料）。照合はその単価で精算し、単価の記録がない推論は精算せず押さえたまま理由を報告（`pricingUnknown`）。監査履歴に使った単価を残す。管理コマンドから今の単価を渡さない | `services/ai-reconcile.test.ts`：単価を変えた後に届いた有料の推論（管理コマンド）、2 つの単価にまたがる 1 回の取り込み、単価の記録がない推論、明示の 0 円。推論の記録・実行の合計（`ai_runs.cost`）・利用者の枠（`getAiUsage`）・監査履歴の額を確かめる。`ai/budget.test.ts`：押さえに単価を残す | 管理コマンドで再現：100 万トークンあたり入力・出力 1,000 円で推論し、入力 3,000・出力 6,000 円に変えた後の取り込みで、1.62 円のはずが 5.22 円。明示の 0 円で推論した記録が 1.62 円 |
-| P1-A-003 | R03 の採点（`target_only`）が、許した部品の中の無関係な値の変更を数えない（HE04：回転 3→6 と照明 studio→warm。差分は両方を出すが無関係な変更は 0） | `debebe6`：採点の規則 v2（`rubric-2026-12-09.2`）。全課題に「変えてよい値」の表（`rubric-scope.ts`、`field-scope-2026-12-09.1`）を持ち、値の単位で見る。意図した構造の変更（部品の追加・削除・並べ替え、新しいページとその項目だけのメニューの追加）は許す。v1 の凍結の記録（`heldout-freeze.json`、`5d3ebb5`）・ハッシュ・点はそのまま残し、v2 の凍結（`heldout-freeze-v2.json`）に課題と表のハッシュと前の版（`supersedes`）を記録。比較の手順は `protocol-2026-12-09.2`（7 節に改訂の記録）。保留の課題は手順の調整に使っていない | `ai/eval/rubric.test.ts`（15 件）：3D の値（回転・照明）、見出し、CTA の文と行き先、訳（言語ごと）の陽性・陰性の対照、意図した構造の変更、全課題の表の網羅。`freeze.test.ts`：v1 の記録のハッシュが v1 の規則で再現する | 対照の試験で v1 は無関係な変更 0、v2 は数える。残した結果の採点のし直し（推論なし）：[rescore](p1/rescore/README.md)。v1 の再計算は全 10 実行で記録と一致し、v2 で新たに不合格になった結果は 0 件。文書を残していない実行（手元の開発用の P0 `8afefd9`）と manifest のない実行を明記 |
+| P1-A-003 | R03 の採点（`target_only`）が、許した部品の中の無関係な値の変更を数えない（HE04：回転 3→6 と照明 studio→warm。差分は両方を出すが無関係な変更は 0） | `debebe6`：採点の規則 v2（`rubric-2026-12-09.2`）。全課題に「変えてよい値」の表（`rubric-scope.ts`、`field-scope-2026-12-09.1`）を持ち、値の単位で見る。意図した構造の変更（部品の追加・削除・並べ替え、新しいページとその項目だけのメニューの追加）は許す。v1 の凍結の記録（`heldout-freeze.json`、`5d3ebb5`）・ハッシュ・点はそのまま残し、v2 の凍結（`heldout-freeze-v2.json`）に課題と表のハッシュと前の版（`supersedes`）を記録。比較の手順は `protocol-2026-12-09.2`（7 節に改訂の記録）。保留の課題は手順の調整に使っていない | `ai/eval/rubric.test.ts`（14 件）：3D の値（回転・照明）、見出し、CTA の文と行き先、訳（言語ごと）の陽性・陰性の対照、意図した構造の変更、全課題の表の網羅。`freeze.test.ts`：v1 の記録のハッシュが v1 の規則で再現する | 対照の試験で v1 は無関係な変更 0、v2 は数える。残した結果の採点のし直し（推論なし）：[rescore](p1/rescore/README.md)。v1 の再計算は全 10 実行で記録と一致し、v2 で新たに不合格になった結果は 0 件。文書を残していない実行（手元の開発用の P0 `8afefd9`）と manifest のない実行を明記 |
 | P1-A-004 | F14：開発用の E04（ページの追加が既存のページへの部品の追加に）と E13（見出しの変更がページのタイトルの変更に）。どちらも直接保存 | `79a357e`・`a2503d5`、手元の実モデルの再評価の後の `6d0cef6`・`51454f4`・`1f94368`・`9450079`・`d500de8`・`6e8148a`・`c81e680`（[0.1](#01-手元の実モデルでの開発用の部分編集の再実行p1-a-004)）。最初の修正：依頼の意図（ページの追加・見出し・ページのタイトル。日本語・英語・韓国語）を決定的に読む（`p1/intent.ts`）。範囲を選ばないページの追加は対象の特定の推論をせずに `pages` を対象にする。意図に合わない操作（ページの追加なのに `add_page` がない・既存のページを変える・メニューの既存の項目を変える／見出しの依頼でページのタイトルやメニューを変える）は直させ、直らなければ保存しない（対象外の変更として失敗）。対象がはっきりしないとき（ページを追加できない範囲を選んでのページの追加・見出しの候補が複数）は推論せずに候補を挙げて確かめ、版・提案を作らない。再評価の後：依頼が部品の種類を 1 つ名指ししたら、ほかの種類の部品の中身を変えない（E05）。何も変わらない出力は一度直させて「変更なし」と伝える（F20）。対象・ページの id の書き方の揺れは一意に決まるときだけ直す（F19・F21・E07）。プロンプトの版 `p1-edit-2026-12-09.4`。開発用の課題で決め、英語のページの追加の誤検出（F22）だけ保留の課題で見つけた | `services/ai-p1.test.ts`（ジョブと DB、決まった応答、10 件）：E04 の直接保存（直させて新しいページとメニューの末尾だけ／直らなければ版を作らない）、E13 の直接保存（ページを選ぶ）と部品を選んだ提案（提案 → 人が適用）、部品を選んだ提案でのページの追加の確認、見出しの候補が複数の確認、モデルの確認の質問、E05（直させて特長の並びだけ／直らなければ版を作らない／部品を選んだら選択どおり）、E12（変更なしで版を作らない・直しの質問）。メニュー・ほかの項目・ほかの言語（韓国語の訳）・公開中の版と公開ページが変わらないこと、版の数を確かめる。`ai/p1/intent.test.ts`（48 件）、`ai/p1/p1.test.ts`（再評価の後の 10 件） | 新しい結合の試験のうち 5 件が `65fbd17` のコードで失敗（E04 の 2 件、E13 の直接保存、部品を選んだ状態でのページの追加、見出しの候補が複数）。残り 2 件（部品を選んだ提案の E13、モデルの確認の質問）は修正の前も通る回帰の試験。再評価の後の試験は、それぞれ直前のコードで失敗することを確かめた（[a004 の 4 節](p1/a004/README.md#4-再評価で見つけて直した点開発用の課題だけで決めた)） |
 | P1-A-005 | 描画の確認の時間の上限が修正の推論にしか効かず、最初の描画と描き直しは止まらない | `562b432`：描画の確認の段に 1 つの期限（`AI_RENDER_REVIEW_MS`、既定 90,000）を設け、最初の描画・修正の推論・描き直しを同じ合図で止める。期限の後は新しい推論を始めず、最良の検証済みの候補（少なくとも検証済みの初稿）を返す。期限が来た段を記録（`trace.expired`、ログ `ai.render_review`）。描画の部品が合図に従わなくても期限で先へ進む。利用者の中止は期限と区別してそのまま伝え、初稿と確認の推論を合わせた使用量で記録する（初稿は保存しない）。`BrowserRenderer.review` は合図で、この確認で開いた文脈（ページ）をすべて閉じ、描画の口のページを消してから失敗にする（Playwright の `newPage` は文脈を閉じても終わらないことがあるため、測定の終わりを待たない）。確認の版 `review-2026-12-09.2` | `ai/p1/render-review.test.ts`（14 件。新しい 6 件：最初の描画・修正の推論・描き直しの各段の期限、合図に従わない描画、利用者の中止（最初の描画・描き直し））、`services/ai-p1.test.ts`（ジョブと DB、2 件：期限で検証済みの初稿を保存し修正の推論をしない／描画の途中の中止で保存せず使用量を数える）、`ai/p1/browser-reviewer.test.ts`（実際の Chromium、3 件：中止で文脈・ページを片付け、ブラウザを使い回す）。実際の Chromium の試験は CI のビルドの後の段と `pnpm verify` で必ず流す（`REQUIRE_BROWSER_TESTS=1`） | 新しい試験 8 件が失敗（描画が止まらず時間切れ、合図が描画の部品に渡らない）。実際の Chromium の試験は修正の途中で、`newPage` が文脈を閉じた後も終わらないことを見つけた（上の修正に反映） |
 
@@ -92,9 +94,30 @@
 - 再評価の途中（`6d0cef6`）で、F19 によって書き方の検証を通るようになった E05 の誤った編集（「特長」の依頼でメインビジュアルの並びを変更）が保存された。部品の種類の検査（`51454f4`）で直し、最後の実行では保存しない（モデルは直しの文を写した質問を返した）。
 - 再評価で直した点：F19（`6d0cef6`・`1f94368`）、E05（`51454f4`）、E07（`9450079`）、F20（`d500de8`）、F21（`6e8148a`）。すべて開発用の課題の失敗から決め、それぞれ直前のコードで失敗する試験を足した（[a004 の 4 節](p1/a004/README.md#4-再評価で見つけて直した点開発用の課題だけで決めた)）。
 - **残る課題**：確認の質問の 4 件（E05・E08・E12・DE16）は直しの依頼の文・プロンプトの断片の写しで、利用者の役に立たない。新しい要素の id の書き方（E08 の `new_faq`）は直していない。3D の操作（E01〜E03）・新しいページの生成（E04）・翻訳版の短縮（DE14・DE16）は小さなモデルではどの実行でも成功していない。
-- 開発用の最後の実行のコード `6e8148a` とこの回の最後のコード `c81e680` の差は、英語のページの追加の意図の型だけ（F22）。開発用の課題で意図を読む課題は変わらない（`intent.test.ts` の開発用の課題の試験）。
+- 開発用の最後の実行のコード `6e8148a` とこの回の最後の製品のコード `c81e680` の差は、英語のページの追加の意図の型だけ（F22）。開発用の課題で意図を読む課題は変わらない（`intent.test.ts` の開発用の課題の試験）。
 
 **保留の部分編集（手元の実モデル、最後の候補 `6e8148a` で 1 回、測定だけ）**：**12/16（75%）**。誤った編集・無関係な変更・破損・言語の分離の違反はいずれも 0。正しい編集 9、正しい確認 1（HE14）、安全な結果 1（HE08）、分かる失敗 1（HE16）、確認の質問 2（HE02：同じ文言の書き直しの後の写した質問、HE03：F22 の誤検出）、保存しない失敗 2（HE07：3D を消す操作を範囲の外に書き `ai_out_of_scope`、HE09：FAQ の生成で時間切れ）。部分編集の p50 ／ p95 は 37.2 ／ 290.0 秒。以前の同じ課題の実行は P0 `5d3ebb5` 6/16、P1 `1b27d68` 7/16、P1 `7865d24` 8/16（[a004 の 7 節](p1/a004/README.md#7-保留の部分編集最後の候補-6e8148a-で-1-回測定だけ)、記録 [heldout-6e8148a/](p1/a004/heldout-6e8148a/local-heldout-edits-p1.md)）。**R03 の判定ではない**（小さなモデル・各 1 回。保留の課題は以前の 2 回でも結果を見ており、この測定で F22 を見つけて直したので、比較の手順により作り直す）。
+
+### 0.2 この回の検証（最後のコード `1422331`）と P0 の不変条件の回帰
+
+検証は証跡の先頭 `8ba7214` で行った（`git diff c81e680 8ba7214 -- apps packages` は空。間は文書・証跡だけ）。本番の既定は `AI_PIPELINE=p0`・`AI_RENDER_REVIEW=off`（`config.test.ts` 13 件で既定を確かめる）。
+
+| 試験 | 結果 |
+|---|---|
+| `pnpm verify`（形式・lint・型・移行の検査・単体/結合・ビルド・実際の Chromium の描画の確認・画面の試験。手元。actionlint は未導入で CI で実行） | **合格**。単体/結合 **610**（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 543。監査の対象 `65fbd17` の 507 から +103）。実際の Chromium の描画の確認 `browser-reviewer.test.ts` **4**（`REQUIRE_BROWSER_TESTS=1`、新しい 3 件を含む）。画面の試験（P0 の既定の手順、PC・スマホ 390）**89 合格・失敗 0・端末限定の skip 31**（`65fbd17` と同じ数） |
+| P1 の手順の画面の試験（`E2E_AI_PIPELINE=p1`：`ai.spec.ts`・`i18n.spec.ts`・`visual-editor.spec.ts`・`p1-render-review.spec.ts`、PC・スマホ 390） | **17 合格・失敗 0・端末限定の skip 5**。日本語の画面で韓国語の見出しだけを直す流れ（日本語版・3D・公開版は変わらない）、部品の直接編集、AI の提案を待つ間の手の編集と古い提案を適用しないこと（提案の鮮度）、閲覧のみの利用者は編集できない（権限）、P1 の描画の確認と修正を含む |
+| 狙いの回帰（AI・編集・請求・公開・分離。24 ファイル、PostgreSQL） | **336 合格・失敗 0**。下の表 |
+
+| 領域 | ファイル（件数） |
+|---|---|
+| AI の手順・部分修正 | `services/ai.test.ts`（17）、`services/ai-p1.test.ts`（15：日本語の画面で韓国語の見出しだけ・版の衝突・P1-A-004 の 10・P1-A-005 の 2・描画できない環境）、`ai/pipeline.test.ts`（16）、`ai/provider.test.ts`（15）、`ai/user-text.test.ts`（3）、`ai/p1/intent.test.ts`（48）、`ai/p1/p1.test.ts`（27）、`ai/p1/render-review.test.ts`（14） |
+| 請求（D-13） | `services/ai-usage-accounting.test.ts`（15）、`services/ai-admission.test.ts`（9）、`services/ai-reconcile.test.ts`（13）、`ai/budget.test.ts`（9） |
+| 評価・採点 | `ai/eval/rubric.test.ts`（14）、`ai/eval/freeze.test.ts`（5：v1 の凍結の記録のハッシュが v1 の規則で再現）、`ai/eval/eval.test.ts`（2） |
+| 編集・多言語・公開・承認 | `services/sites.test.ts`（11）、`services/i18n-integrity.test.ts`（19）、`services/publications.test.ts`（19）、`services/reviews-d14.test.ts`（15：公開の承認と配信中の公開版の結び付き・記録者を特定できない変更） |
+| 分離・権限・ブランドの固定 | `services/isolation.test.ts`（7）、`services/members.test.ts`（4）、`services/shares.test.ts`（4）、`services/enterprise.test.ts`（22：承認・ブランドの固定・監査履歴） |
+| 設定 | `config.test.ts`（13：本番の既定・`AI_REQUEST_EXTRA`・描画の確認の期限） |
+
+- 記録：手元のログ（`pnpm verify` 10 分 16 秒、画面の試験 8.2 分、P1 の手順の画面の試験 2.6 分）。CI の結果は 10 節。
 
 ## 結論：監査に渡せる実装と、P1 の品質の受け入れの区別
 
@@ -236,7 +259,7 @@
 ## 4. P0 の不変条件の維持
 
 - 生成・修正は下書き・提案の流れの中だけ（P1 の修正・描画の確認の修正も検証済みの候補の上で、保存は既存の経路）。出力は既存のスキーマ・方針・範囲の検査を通す（P1 でも同じ `validateDocument`・方針・範囲の検査）。
-- 組織の分離・権限・ブランドの固定・承認・公開・提案の鮮度・請求・監査履歴：P0 の結合・画面の試験を P1 のブランチで全件実行（「試験の結果」）。P1 の手順で画面の試験（AI・多言語・部分編集）も実行。
+- 組織の分離・権限・ブランドの固定・承認・公開・提案の鮮度・請求・監査履歴：P0 の結合・画面の試験を P1 のブランチで全件実行（「試験の結果」）。P1 の手順で画面の試験（AI・多言語・部分編集）も実行。監査 1 回目の対応の後の結果は [0.2](#02-この回の検証最後のコード-1422331と-p0-の不変条件の回帰)。
 
 ## 5. D-13 の残件（P1-D13-1〜6）
 
@@ -353,7 +376,7 @@
 |---|---|
 | R01 初回制作 | 利用者試験は D-06 待ち（記録のみ） |
 | R02 部分編集・CMS | 回帰を維持（P0 の手順・P1 の手順の両方で画面の試験。P1 の手順で見つけた製品のページの演出の欠け（F17）は `5cd5bae` で修正） |
-| R03 AI の品質と原価 | 評価の基盤・比較の手順・原価の計測は実装。**品質の判定は未達・保留**（本番の候補のモデルで保留の課題を評価してから） |
+| R03 AI の品質と原価 | 評価の基盤・比較の手順・原価の計測は実装。採点の規則 v2（P1-A-003）。**品質の判定は未達・保留**：保留の課題を作り直し（F22）、本番の候補のモデルで評価してから |
 | R04 表示 | 見本の自動の検査（見出し・主ボタン・はみ出し・コントラスト・3D の描画面）。人のレビュー・実機は未実施（D-04） |
 | R10 承認・公開 | 回帰を維持 |
 | R11 性能 | 公開ページの読み込みは P1 で変えていない（描画の CSS 1 か所のみ）。`5cd5bae` で M10 と同じ方法で再計測し基準内（10 の表）。AI が作ったページでの計測・配備先・実機での計測は未実施（D-01・D-04） |
@@ -367,6 +390,21 @@ pnpm --filter @mirai/web exec vitest run src/server/services/ai-reconcile.test.t
   src/server/ai/eval/rubric.test.ts src/server/ai/eval/freeze.test.ts src/server/ai/p1/intent.test.ts \
   src/server/ai/p1/render-review.test.ts src/server/services/ai-p1.test.ts
 REQUIRE_BROWSER_TESTS=1 pnpm --filter @mirai/web exec vitest run src/server/ai/p1/browser-reviewer.test.ts
+# 監査 1 回目の対応の検証（0.2）：全体・P1 の手順の画面の試験・狙いの回帰
+pnpm verify
+cd apps/web && E2E_AI_PIPELINE=p1 npx tsx scripts/e2e-prepare.ts && E2E_AI_PIPELINE=p1 npx playwright test \
+  e2e/ai.spec.ts e2e/i18n.spec.ts e2e/visual-editor.spec.ts e2e/p1-render-review.spec.ts --trace off && cd ../..
+pnpm --filter @mirai/web exec vitest run src/server/services/ai.test.ts src/server/services/ai-p1.test.ts \
+  src/server/services/ai-admission.test.ts src/server/services/ai-usage-accounting.test.ts src/server/services/ai-reconcile.test.ts \
+  src/server/ai/budget.test.ts src/server/ai/pipeline.test.ts src/server/ai/provider.test.ts src/server/ai/user-text.test.ts \
+  src/server/ai/p1/intent.test.ts src/server/ai/p1/p1.test.ts src/server/ai/p1/render-review.test.ts src/server/ai/eval/eval.test.ts \
+  src/server/ai/eval/freeze.test.ts src/server/ai/eval/rubric.test.ts src/server/services/sites.test.ts \
+  src/server/services/i18n-integrity.test.ts src/server/services/publications.test.ts src/server/services/reviews-d14.test.ts \
+  src/server/services/isolation.test.ts src/server/services/enterprise.test.ts src/server/services/members.test.ts \
+  src/server/services/shares.test.ts src/server/config.test.ts
+# P1-A-004 の再評価の分類（推論なし。残した前後の文書を使う）：docs/evidence/p1/a004/README.md の 8 節
+python3 -I docs/evidence/p1/a004/classify.py docs/evidence/p1/a004/run-6e8148a/local-dev-edits-p1.json
+python3 -I docs/evidence/p1/a004/classify.py docs/evidence/p1/a004/heldout-6e8148a/local-heldout-edits-p1.json
 # 残した結果の採点のし直し（v1・v2）：docs/evidence/p1/rescore/README.md
 # 模擬（手順・採点の確かめ）：保留の課題を P0 と P1 で
 pnpm ai:eval --suite heldout --pipeline p0 --out p0.md --json p0.json --docs-dir out-p0
@@ -388,6 +426,9 @@ pnpm ai:eval --suite heldout --pipeline p1 --only HE01,HE02,HE03,HE04,HE05,HE06,
 # 開発用の部分編集（P1-A-004 の後の再実行。--transcript で推論ごとの出力を残す）
 pnpm ai:eval --suite dev --pipeline p1 --label local-real-model --only E01,E02,E03,E04,E05,E06,E07,E08,E09,E10,E11,E12,E13,DE14,DE15,DE16 \
   --docs-dir out-local-dev-p1 --transcript local-dev-p1.transcript.jsonl
+# 保留の部分編集（測定だけ。調整に使わない。作り直しの前の heldout-2026-12-09.1）
+pnpm ai:eval --suite heldout --pipeline p1 --label local-real-model --only HE01,HE02,HE03,HE04,HE05,HE06,HE07,HE08,HE09,HE10,HE11,HE12,HE13,HE14,HE15,HE16 \
+  --docs-dir out-local-heldout-p1 --transcript local-heldout-p1.transcript.jsonl
 # 推論サービスの実モデル（OpenAI 互換の配信。鍵は秘密管理。顧客のデータを送らない。D-05 の承認の後）
 AI_DRIVER=openai_compatible AI_BASE_URL=… AI_MODEL=… AI_MODEL_REVISION=… pnpm ai:eval --suite heldout --pipeline p1 --label hosted-real-model
 # D-13
