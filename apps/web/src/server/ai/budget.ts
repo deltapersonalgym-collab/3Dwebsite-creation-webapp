@@ -51,10 +51,11 @@ const withRequestId = <T extends Settlement>(s: T, id: string | null | undefined
 /**
  * 推論1回ごとの原価の記録（D-13、再監査の指摘 4）。hold は推論の前に最悪の原価を押さえる（上限を超えるなら
  * ai_run_budget で断る。これまでの推論の確かな原価と、確かめられない・未精算の推論の押さえた額を数える）。
+ * price は押さえに使った単価で、記録に残す（後から届いた利用量をこの単価で精算する。P1-A-002）。
  * settle は推論の後の精算。
  */
 export interface CallLedger {
-  hold(worstMicroYen: number): Promise<string>;
+  hold(worstMicroYen: number, price: Pricing): Promise<string>;
   settle(id: string, outcome: Settlement): Promise<void>;
 }
 
@@ -104,7 +105,7 @@ export class MeteredProvider implements InferenceProvider {
   }
 
   async complete(req: CompletionRequest): Promise<CompletionResult> {
-    const id = await this.ledger.hold(worstCaseCallMicroYen(req, this.price));
+    const id = await this.ledger.hold(worstCaseCallMicroYen(req, this.price), this.price);
     let r: CompletionResult;
     try {
       // 記録の ID を要求の ID として送る（推論サービスの利用の記録との照合。P1-D13-5）

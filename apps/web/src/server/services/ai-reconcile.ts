@@ -8,7 +8,9 @@
  * - 判断の前に、すべての ID を推論（記録の行）に解決し、推論ごとにまとめる（P1-A-001）。同じ推論の 2 つの ID は
  *   記録の並び順に依らず 1 回だけ判断する：利用量が同じなら 1 回だけ精算、違えば精算せず衝突として報告する
  * - 精算は押さえ（pending）・確かめられない記録（unconfirmed）からの1回だけ。精算済みは変えない（何度流しても同じ。冪等）
- * - 原価は記録のトークン数×設定の単価（推論サービスの請求額とは別に、単価の設定が正しいことは請求で確かめる）
+ * - 原価は記録のトークン数×推論の時の単価（ai_run_calls に押さえと一緒に残した単価。P1-A-002）。今の設定の単価は
+ *   使わない。推論の時の単価が記録にない推論（移行 0023 より前）は原価を決められないので精算せず、押さえたまま
+ *   理由を報告する（pricingUnknown）。明示の 0 円は 0 で精算する。単価の設定が請求と合うことは請求で確かめる
  * - 精算と監査ログ（ai.usage_reconciled）は組織ごとの同じトランザクション
  * - 推論中かもしれない新しい pending（既定 1 時間以内）は触らない
  * - 同じ推論に違う利用量の記録があるもの（同じ ID・別の ID とも）、複数の推論に当たる ID とその推論は精算しない
@@ -17,7 +19,6 @@
  */
 import { and, inArray, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Pricing } from '../ai/budget';
 import { costMicroYen } from '../ai/provider';
 import type { Database } from '../db/client';
 import { aiRunCalls } from '../db/schema';
@@ -34,7 +35,6 @@ export const UsageRecord = z.object({
 export type UsageRecord = z.infer<typeof UsageRecord>;
 
 export interface ReconcileOptions {
-  pricing: Pricing;
   /** 記録の出どころ（ファイル名など。監査ログに残す） */
   source: string;
   /** true なら何も変えずに結果だけを返す */
@@ -65,6 +65,15 @@ export interface ReconcileReport {
   conflictDetails: ConflictDetail[];
   /** 推論中かもしれない pending（触らない） */
   inFlight: string[];
+  /** 推論の時の単価が記録にない推論（精算しない。押さえたまま） */
+  pricingUnknown: {
+    callId: string;
+    runId: string;
+    orgId: string;
+    requestIds: string[];
+    holdMicroYen: number;
+    explanation: string;
+  }[];
   /** 照合で戻った額（押さえ − 確かな原価） */
   releasedMicroYen: number;
   /** 照合の後も押さえたままの推論（unconfirmed と古い pending） */
@@ -77,6 +86,10 @@ export interface ConflictDetail {
   callIds: string[];
   requestIds: string[];
 }
+
+/** 推論の時の単価が記録にない推論を精算しない理由（報告・運用のコマンドに出す） */
+export const PRICING_UNKNOWN =
+  '推論の時の単価の記録がない（移行 0023 より前の推論）。今の設定の単価で精算すると、単価を変えた後では誤った原価になり、明示の 0 円とも区別できないため、精算せず押さえたまま残しました（少なく数えない）';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -130,6 +143,7 @@ export async function reconcileAiUsage(
     conflicts: [],
     conflictDetails: [],
     inFlight: [],
+    pricingUnknown: [],
     releasedMicroYen: 0,
     remaining: { calls: 0, heldMicroYen: 0 },
   };
@@ -156,6 +170,8 @@ export async function reconcileAiUsage(
             holdMicroYen: aiRunCalls.holdMicroYen,
             providerRequestId: aiRunCalls.providerRequestId,
             createdAt: aiRunCalls.createdAt,
+            priceInputYenPerMTok: aiRunCalls.priceInputYenPerMTok,
+            priceOutputYenPerMTok: aiRunCalls.priceOutputYenPerMTok,
           })
           .from(aiRunCalls)
           .where(
@@ -223,7 +239,22 @@ export async function reconcileAiUsage(
       report.inFlight.push(...requestIds);
       continue;
     }
-    const cost = costMicroYen(rec, o.pricing);
+    if (call.priceInputYenPerMTok === null || call.priceOutputYenPerMTok === null) {
+      report.pricingUnknown.push({
+        callId: call.id,
+        runId: call.runId,
+        orgId: call.orgId,
+        requestIds,
+        holdMicroYen: call.holdMicroYen,
+        explanation: PRICING_UNKNOWN,
+      });
+      continue;
+    }
+    const price = {
+      inputYenPerMTok: call.priceInputYenPerMTok,
+      outputYenPerMTok: call.priceOutputYenPerMTok,
+    };
+    const cost = costMicroYen(rec, price);
     const entry = {
       callId: call.id,
       runId: call.runId,
@@ -264,6 +295,8 @@ export async function reconcileAiUsage(
           from: call.status,
           holdYen: call.holdMicroYen / 1_000_000,
           costYen: cost / 1_000_000,
+          priceInputYenPerMTok: price.inputYenPerMTok,
+          priceOutputYenPerMTok: price.outputYenPerMTok,
           inputTokens: rec.inputTokens,
           outputTokens: rec.outputTokens,
         },

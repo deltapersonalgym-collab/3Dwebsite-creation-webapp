@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { runAdminCommand } from '../admin';
@@ -21,7 +21,8 @@ import { createSite, getDraft } from './sites';
 
 // P1-D13-5：推論サービスの利用の記録との照合。推論は OpenAI 互換のアダプター（本番と同じ）を模擬の通信でつなぎ、
 // 利用量の報告がない応答・応答の前の時間切れで「押さえたまま」の推論を作ってから、利用の記録で精算する。
-// 単価：100万トークンあたり 1,000 円（ai-usage-accounting.test.ts と同じ）。有料の推論は使わない。
+// 単価：100万トークンあたり 1,000 円（ai-usage-accounting.test.ts と同じ。推論の時の単価として記録に残り、照合はその
+// 単価で精算する）。有料の推論は使わない。
 
 const { db, close } = testDb();
 const ENV = {
@@ -38,7 +39,6 @@ const ENV = {
   AI_MAX_OUTPUT_TOKENS: '1000',
   AI_CLIENT_REQUEST_ID_HEADER: 'X-Client-Request-Id',
 };
-const pricing = { inputYenPerMTok: 1000, outputYenPerMTok: 1000 };
 beforeAll(() => {
   Object.assign(process.env, ENV);
   resetConfigForTests();
@@ -186,7 +186,7 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
     expect((await getAiUsage(o.ctx)).personal!.heldYen).toBeCloseTo(call!.holdMicroYen / 1e6, 6);
 
     const records = [{ requestId: t.sent[0]!.providerRequestId, ...usage }];
-    const r1 = await reconcileAiUsage(db, records, { pricing, source: 'usage-test.json' });
+    const r1 = await reconcileAiUsage(db, records, { source: 'usage-test.json' });
     expect(r1.settled).toEqual([
       expect.objectContaining({
         callId: call!.id,
@@ -214,7 +214,7 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
     });
 
     // 2 回目：精算済みは変えず、監査ログも増えない
-    const r2 = await reconcileAiUsage(db, records, { pricing, source: 'usage-test.json' });
+    const r2 = await reconcileAiUsage(db, records, { source: 'usage-test.json' });
     expect(r2.settled).toEqual([]);
     expect(r2.alreadySettled).toEqual([records[0]!.requestId]);
     expect(await runCost(run.id)).toBe(cost);
@@ -234,13 +234,13 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
     const records = calls.map((c) => ({ requestId: c.id, inputTokens: 900, outputTokens: 0 }));
     const before = await runCost(run.id);
 
-    const dry = await reconcileAiUsage(db, records, { pricing, source: 'x', dryRun: true });
+    const dry = await reconcileAiUsage(db, records, { source: 'x', dryRun: true });
     expect(dry.settled).toHaveLength(calls.length);
     expect(await runCost(run.id)).toBe(before);
     expect((await callsOf(run.id)).every((c) => c.status === 'unconfirmed')).toBe(true);
     expect(await auditsOf(o.ctx.orgId)).toHaveLength(0);
 
-    const real = await reconcileAiUsage(db, records, { pricing, source: 'x' });
+    const real = await reconcileAiUsage(db, records, { source: 'x' });
     expect(real.settled).toHaveLength(calls.length);
     expect(await runCost(run.id)).toBe(calls.length * 900 * 1000);
     expect(await auditsOf(o.ctx.orgId)).toHaveLength(calls.length);
@@ -254,11 +254,20 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
     const [call] = await callsOf(run.id);
     const pid = t.sent[0]!.providerRequestId;
     // 推論中の押さえ（pending）を2つ作る：新しいもの（推論中かもしれない）と、2時間前のもの（止まって残った）
+    // （推論の時の単価つき。この版の押さえと同じ）
+    const price = { priceInputYenPerMTok: 1000, priceOutputYenPerMTok: 1000 };
     const [fresh, stale] = await withOrg(db, o.ctx.orgId, (tx) =>
       tx
         .insert(aiRunCalls)
         .values([
-          { orgId: o.ctx.orgId, runId: run.id, attempt: 9, seq: 1, holdMicroYen: 5_000_000 },
+          {
+            orgId: o.ctx.orgId,
+            runId: run.id,
+            attempt: 9,
+            seq: 1,
+            holdMicroYen: 5_000_000,
+            ...price,
+          },
           {
             orgId: o.ctx.orgId,
             runId: run.id,
@@ -266,6 +275,7 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
             seq: 2,
             holdMicroYen: 5_000_000,
             createdAt: new Date(Date.now() - 2 * 3_600_000),
+            ...price,
           },
         ])
         .returning(),
@@ -279,7 +289,7 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
         { requestId: fresh!.id, ...usage },
         { requestId: stale!.id, inputTokens: 0, outputTokens: 0 },
       ],
-      { pricing, source: 'x' },
+      { source: 'x' },
     );
     expect(r.conflicts).toEqual([pid]);
     expect(r.unmatched).toEqual(['req_nowhere']);
@@ -317,7 +327,6 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
       const heldBefore = (await getAiUsage(o.ctx)).personal!.heldYen;
 
       const dry = await reconcileAiUsage(db, records, {
-        pricing,
         source: 'alias.json',
         dryRun: true,
       });
@@ -330,7 +339,7 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
       expect((await callsOf(run.id))[0]!.status).toBe('unconfirmed');
       expect(await auditsOf(o.ctx.orgId)).toHaveLength(0);
 
-      const real = await reconcileAiUsage(db, records, { pricing, source: 'alias.json' });
+      const real = await reconcileAiUsage(db, records, { source: 'alias.json' });
       expect(real.settled).toEqual(dry.settled);
       expect(real.releasedMicroYen).toBe(dry.releasedMicroYen);
       expect(real.alreadySettled).toEqual([]);
@@ -354,7 +363,7 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
       });
 
       // 同じ記録をもう一度：2 つの ID とも精算済み。原価・監査ログは変わらない
-      const again = await reconcileAiUsage(db, records, { pricing, source: 'alias.json' });
+      const again = await reconcileAiUsage(db, records, { source: 'alias.json' });
       expect(again.settled).toEqual([]);
       expect(again.alreadySettled).toEqual(ids);
       expect(again.releasedMicroYen).toBe(0);
@@ -372,7 +381,7 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
       const ids = [call.id, pid].sort();
       const before = await getAiUsage(o.ctx);
       for (const dryRun of [true, false]) {
-        const r = await reconcileAiUsage(db, records, { pricing, source: 'alias.json', dryRun });
+        const r = await reconcileAiUsage(db, records, { source: 'alias.json', dryRun });
         expect(r.settled).toEqual([]);
         expect(r.releasedMicroYen).toBe(0);
         expect(r.alreadySettled).toEqual([]);
@@ -415,7 +424,7 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
         { requestId: a.call.id, ...usage },
         { requestId: a.pid, ...usage },
       ],
-      { pricing, source: 'x' },
+      { source: 'x' },
     );
     expect(r.settled).toEqual([]);
     expect(r.conflicts).toEqual([a.call.id, a.pid].sort());
@@ -466,5 +475,150 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
     expect((await callsOf(run.id))[0]).toMatchObject({ status: 'settled', costMicroYen: cost });
     expect((await auditsOf(o.ctx.orgId))[0]!.data).toMatchObject({ source: 'usage.csv' });
     expect((await runAdminCommand(db, ['ai', 'reconcile'])).code).toBe(2);
+  });
+});
+
+// P1-A-002：遅れて届いた利用量は、推論の時の単価で精算する（今の設定の単価ではない）。推論の時の単価が記録にない
+// 推論（この版より前の推論）は、原価を決められないので押さえたまま残し、理由を報告する。明示の 0 円は 0 で精算する
+describe('推論の時の単価で精算する（P1-A-002）', () => {
+  function setPrices(input: number, output = input) {
+    process.env.AI_PRICE_INPUT_YEN_PER_MTOK = String(input);
+    process.env.AI_PRICE_OUTPUT_YEN_PER_MTOK = String(output);
+    resetConfigForTests();
+  }
+  afterEach(() => setPrices(1000));
+  const priced = (inYen: number, outYen = inYen) =>
+    usage.inputTokens * inYen + usage.outputTokens * outYen;
+
+  async function unconfirmedAt(name: string, inYen: number, outYen = inYen) {
+    setPrices(inYen, outYen);
+    const o = await freeOwner(name);
+    const t = transport('missing');
+    const { run } = await ask(o.ctx, o.siteId);
+    await runOnce(t, o.ctx.orgId);
+    const [call] = await callsOf(run.id);
+    expect(call).toMatchObject({
+      status: 'unconfirmed',
+      priceInputYenPerMTok: inYen,
+      priceOutputYenPerMTok: outYen,
+    });
+    return { o, run, call: call!, pid: t.sent[0]!.providerRequestId };
+  }
+
+  it('単価を変えた後に届いた有料の推論の利用量は、推論の時の単価で精算する（運用のコマンド）', async () => {
+    const a = await unconfirmedAt('単価：変更の後の取り込み', 1000);
+    const heldBefore = (await getAiUsage(a.o.ctx)).personal!.heldYen;
+    setPrices(3000, 6000); // 推論の後に単価を変えた
+    const dir = mkdtempSync(path.join(tmpdir(), 'reconcile-'));
+    const file = path.join(dir, 'late.csv');
+    writeFileSync(
+      file,
+      `request_id,input_tokens,output_tokens\n${a.pid},${usage.inputTokens},${usage.outputTokens}\n`,
+    );
+    const out = await runAdminCommand(db, ['ai', 'reconcile', file]);
+    expect(out.code).toBe(0);
+    const want = priced(1000);
+    expect((await callsOf(a.run.id))[0]).toMatchObject({ status: 'settled', costMicroYen: want });
+    expect(await runCost(a.run.id)).toBe(want);
+    const u = (await getAiUsage(a.o.ctx)).personal!;
+    expect(u.usedYen).toBeCloseTo(want / 1e6, 6);
+    expect(u.heldYen).toBeCloseTo(heldBefore - a.call.holdMicroYen / 1e6, 6);
+    const [audit] = await auditsOf(a.o.ctx.orgId);
+    expect(audit!.data).toMatchObject({
+      costYen: want / 1e6,
+      priceInputYenPerMTok: 1000,
+      priceOutputYenPerMTok: 1000,
+    });
+  });
+
+  it('2 つの単価にまたがる記録を 1 回で取り込むと、推論ごとにその時の単価で精算する', async () => {
+    const a = await unconfirmedAt('単価：2 つの単価・前', 1000);
+    const b = await unconfirmedAt('単価：2 つの単価・後', 2000, 3000);
+    expect(b.call.holdMicroYen).toBeGreaterThan(a.call.holdMicroYen);
+    setPrices(5000);
+    const records = [
+      { requestId: b.pid, ...usage },
+      { requestId: a.pid, ...usage },
+    ];
+    const dry = await reconcileAiUsage(db, records, { source: 'two-rates.json', dryRun: true });
+    const real = await reconcileAiUsage(db, records, { source: 'two-rates.json' });
+    expect(real.settled).toEqual(dry.settled);
+    const byCall = Object.fromEntries(real.settled.map((x) => [x.callId, x.costMicroYen]));
+    expect(byCall).toEqual({ [a.call.id]: priced(1000), [b.call.id]: priced(2000, 3000) });
+    expect(real.releasedMicroYen).toBe(
+      a.call.holdMicroYen - priced(1000) + b.call.holdMicroYen - priced(2000, 3000),
+    );
+    expect(await runCost(a.run.id)).toBe(priced(1000));
+    expect(await runCost(b.run.id)).toBe(priced(2000, 3000));
+    expect((await getAiUsage(b.o.ctx)).personal!.usedYen).toBeCloseTo(priced(2000, 3000) / 1e6, 6);
+    expect((await auditsOf(b.o.ctx.orgId))[0]!.data).toMatchObject({
+      priceInputYenPerMTok: 2000,
+      priceOutputYenPerMTok: 3000,
+      costYen: priced(2000, 3000) / 1e6,
+    });
+  });
+
+  it('推論の時の単価が記録にない推論は、今の単価で精算せず押さえたまま、理由を報告する', async () => {
+    const a = await unconfirmedAt('単価：記録なし', 1000);
+    // この版より前の推論（単価の列がない）と同じ状態にする
+    await withSystem(db, (tx) =>
+      tx
+        .update(aiRunCalls)
+        .set({ priceInputYenPerMTok: null, priceOutputYenPerMTok: null })
+        .where(eq(aiRunCalls.id, a.call.id)),
+    );
+    const before = await getAiUsage(a.o.ctx);
+    const records = [
+      { requestId: a.call.id, ...usage },
+      { requestId: a.pid, ...usage },
+    ];
+    for (const dryRun of [true, false]) {
+      const r = await reconcileAiUsage(db, records, { source: 'old.json', dryRun });
+      expect(r.settled).toEqual([]);
+      expect(r.releasedMicroYen).toBe(0);
+      expect(r.pricingUnknown).toEqual([
+        expect.objectContaining({
+          callId: a.call.id,
+          requestIds: [a.call.id, a.pid].sort(),
+          holdMicroYen: a.call.holdMicroYen,
+          explanation: expect.stringContaining('単価'),
+        }),
+      ]);
+    }
+    expect((await callsOf(a.run.id))[0]).toMatchObject({
+      status: 'unconfirmed',
+      costMicroYen: null,
+    });
+    expect(await runCost(a.run.id)).toBe(a.call.holdMicroYen);
+    expect((await getAiUsage(a.o.ctx)).personal).toEqual(before.personal);
+    expect(await auditsOf(a.o.ctx.orgId)).toHaveLength(0);
+    const dir = mkdtempSync(path.join(tmpdir(), 'reconcile-'));
+    const file = path.join(dir, 'old.json');
+    writeFileSync(file, JSON.stringify(records));
+    const cli = await runAdminCommand(db, ['ai', 'reconcile', file]);
+    expect(cli.code).toBe(1);
+    expect(cli.message).toContain('単価の記録がない');
+    expect((await callsOf(a.run.id))[0]!.status).toBe('unconfirmed');
+  });
+
+  it('明示の 0 円で動かした推論は、今の単価が有料でも 0 円で精算する（単価の記録がないものと区別する）', async () => {
+    const a = await unconfirmedAt('単価：明示の 0 円', 0);
+    expect(a.call.holdMicroYen).toBe(0);
+    setPrices(1000);
+    const r = await reconcileAiUsage(db, [{ requestId: a.pid, ...usage }], { source: 'free.json' });
+    expect(r.pricingUnknown).toEqual([]);
+    expect(r.settled).toEqual([expect.objectContaining({ callId: a.call.id, costMicroYen: 0 })]);
+    expect((await callsOf(a.run.id))[0]).toMatchObject({
+      status: 'settled',
+      costMicroYen: 0,
+      ...usage,
+    });
+    expect(await runCost(a.run.id)).toBe(0);
+    expect((await getAiUsage(a.o.ctx)).personal).toMatchObject({ usedYen: 0, heldYen: 0 });
+    expect((await auditsOf(a.o.ctx.orgId))[0]!.data).toMatchObject({
+      costYen: 0,
+      priceInputYenPerMTok: 0,
+      priceOutputYenPerMTok: 0,
+    });
   });
 });

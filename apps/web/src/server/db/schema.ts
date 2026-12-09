@@ -630,6 +630,12 @@ export const aiRunCalls = pgTable(
     settledAt: timestamp('settled_at', { withTimezone: true }),
     /** 推論サービスの利用の記録との照合で精算した時刻（P1-D13-5） */
     reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
+    /**
+     * 推論の時の単価（100万トークンあたりの円。P1-A-002）。押さえと同じ単価を残し、後から届いた利用量はこの単価で
+     * 精算する。null はこの列より前の推論（単価が分からない：照合では精算しない）。0 は明示の 0 円
+     */
+    priceInputYenPerMTok: doublePrecision('price_input_yen_per_mtok'),
+    priceOutputYenPerMTok: doublePrecision('price_output_yen_per_mtok'),
   },
   (t) => [
     uniqueIndex('ai_run_calls_attempt_uq').on(t.runId, t.attempt, t.seq),

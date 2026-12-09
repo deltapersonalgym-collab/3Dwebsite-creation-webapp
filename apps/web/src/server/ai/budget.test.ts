@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MeteredProvider, worstCaseCallMicroYen, type CallLedger, type Settlement } from './budget';
+import {
+  MeteredProvider,
+  worstCaseCallMicroYen,
+  type CallLedger,
+  type Pricing,
+  type Settlement,
+} from './budget';
 import { AiError, costMicroYen, type CompletionRequest, type InferenceProvider } from './provider';
 import { SimulatedProvider } from './simulated';
 
@@ -39,7 +45,7 @@ describe('推論1回の原価の見込み（上限）', () => {
 
 /** 試験用の記録（DB の代わり）。押さえと精算をそのまま残す */
 function memoryLedger(limit: number | null) {
-  const calls: { id: string; hold: number; settled?: Settlement }[] = [];
+  const calls: { id: string; hold: number; price: Pricing; settled?: Settlement }[] = [];
   const charged = () =>
     calls.reduce(
       (n, c) =>
@@ -52,13 +58,13 @@ function memoryLedger(limit: number | null) {
       0,
     );
   const ledger: CallLedger = {
-    async hold(worst) {
+    async hold(worst, price) {
       if (limit !== null && charged() + worst > limit)
         throw new AiError('ai_run_budget', '上限', false, undefined, undefined, {
           dispatched: false,
         });
       const id = `c${calls.length + 1}`;
-      calls.push({ id, hold: worst });
+      calls.push({ id, hold: worst, price });
       return id;
     },
     async settle(id, outcome) {
@@ -123,6 +129,8 @@ describe('推論1回ごとの原価の記録（MeteredProvider）', () => {
       { kind: 'confirmed', costMicroYen: 0, inputTokens: 0, outputTokens: 0 },
     ]);
     expect(m.charged()).toBe(actual);
+    // 押さえに使った単価を記録に渡す（後から届いた利用量をこの単価で精算する。P1-A-002）
+    expect(m.calls.map((c) => c.price)).toEqual([price, price]);
   });
 
   it('利用量が報告されない・不正なら、押さえた額（最悪の原価）のまま数える', async () => {

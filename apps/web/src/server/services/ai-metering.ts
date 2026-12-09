@@ -48,7 +48,7 @@ export function dbCallLedger(
 ): CallLedger {
   let seq = 0;
   return {
-    async hold(worstMicroYen) {
+    async hold(worstMicroYen, price) {
       return withOrg(db, run.orgId, async (tx) => {
         // 同じ実行の押さえを直列にする（ワーカーの中断の後に別のワーカーが同時に動いても、合計で上限を超えない）
         const [locked] = await tx
@@ -88,7 +88,15 @@ export function dbCallLedger(
         seq += 1;
         const [row] = await tx
           .insert(aiRunCalls)
-          .values({ orgId: run.orgId, runId: run.id, attempt, seq, holdMicroYen: worstMicroYen })
+          .values({
+            orgId: run.orgId,
+            runId: run.id,
+            attempt,
+            seq,
+            holdMicroYen: worstMicroYen,
+            priceInputYenPerMTok: price.inputYenPerMTok,
+            priceOutputYenPerMTok: price.outputYenPerMTok,
+          })
           .returning({ id: aiRunCalls.id });
         return row!.id;
       });

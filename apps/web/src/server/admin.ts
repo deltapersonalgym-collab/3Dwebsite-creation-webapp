@@ -8,7 +8,6 @@ import { organizations, users } from './db/schema';
 import { withSystem } from './db/tenant';
 import { AppError } from './errors';
 import { raiseOpsAlert } from './ops/alerts';
-import { aiPricing } from './ai';
 import { parseUsageRecords, reconcileAiUsage } from './services/ai-reconcile';
 import { recordAudit } from './services/audit';
 import { grantManualPlan, reconcileBilling, revokeManualPlan } from './services/billing';
@@ -146,14 +145,14 @@ async function aiCommand(db: Database, action: string, args: string[]): Promise<
   } catch (err) {
     return { code: 1, message: `利用の記録を読めません：${(err as Error).message}` };
   }
+  // 原価は推論ごとに記録した推論の時の単価で決める（今の設定の単価 aiPricing() は使わない。P1-A-002）
   const r = await reconcileAiUsage(db, parsed.records, {
-    pricing: aiPricing(),
     source: path.basename(file),
     dryRun,
   });
   const yen = (micro: number) => `${(micro / 1_000_000).toLocaleString('ja-JP')}円`;
   const lines = [
-    `${dryRun ? '（試し：何も変えていません）' : ''}記録 ${r.records}件（読めない行 ${parsed.invalid}件）：精算 ${r.settled.length}件・精算済み ${r.alreadySettled.length}件・該当なし ${r.unmatched.length}件・衝突 ${r.conflicts.length}件・推論中 ${r.inFlight.length}件`,
+    `${dryRun ? '（試し：何も変えていません）' : ''}記録 ${r.records}件（読めない行 ${parsed.invalid}件）：精算 ${r.settled.length}件・精算済み ${r.alreadySettled.length}件・該当なし ${r.unmatched.length}件・衝突 ${r.conflicts.length}件・推論中 ${r.inFlight.length}件・単価が不明 ${r.pricingUnknown.length}件`,
     `戻った押さえ：${yen(r.releasedMicroYen)}。照合の後も押さえたまま：${r.remaining.calls}件・${yen(r.remaining.heldMicroYen)}`,
   ];
   for (const x of r.settled)
@@ -164,7 +163,14 @@ async function aiCommand(db: Database, action: string, args: string[]): Promise<
     lines.push(
       `  衝突 ${d.requestIds.join('・')}：${d.reason === 'usage_mismatch' ? '同じ推論に違う利用量の記録' : '1 つの ID が複数の推論に当たる'}（推論 ${d.callIds.join('・')}。精算していません）`,
     );
-  return { code: r.conflicts.length || parsed.invalid ? 1 : 0, message: lines.join('\n') };
+  for (const x of r.pricingUnknown)
+    lines.push(
+      `  精算しない ${x.callId}（${x.requestIds.join('・')}、押さえ ${yen(x.holdMicroYen)}）：${x.explanation}`,
+    );
+  return {
+    code: r.conflicts.length || r.pricingUnknown.length || parsed.invalid ? 1 : 0,
+    message: lines.join('\n'),
+  };
 }
 
 export async function runAdminCommand(db: Database, argv: string[]): Promise<Result> {

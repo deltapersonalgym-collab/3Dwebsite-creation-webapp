@@ -36,7 +36,7 @@ try {
   const settle: number[] = [];
   for (let i = 0; i < n; i++) {
     const t0 = performance.now();
-    const id = await ledger.hold(10_000);
+    const id = await ledger.hold(10_000, { inputYenPerMTok: 1000, outputYenPerMTok: 1000 });
     const t1 = performance.now();
     await ledger.settle(id, {
       kind: 'confirmed',
