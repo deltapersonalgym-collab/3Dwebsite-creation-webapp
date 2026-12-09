@@ -17,7 +17,7 @@ import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { loadEntitlements, type ContractState } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
-import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
+import { CATALOG_VERSION, dispatchPricing, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
 import {
   runDraft,
@@ -33,7 +33,7 @@ import { REVIEW_VERSION, reviewAndRepair, type Reviewer } from '../ai/p1/render-
 import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../ai/p1/edit';
 import { GUIDANCE_VERSION } from '../ai/p1/guidance';
 import { P1_PROMPT_VERSION } from '../ai/p1/prompts';
-import { MeteredProvider } from '../ai/budget';
+import { MeteredProvider, type Pricing } from '../ai/budget';
 import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
 import { SCOPE_REF } from '../ai/scope';
 import { toTranslationOutcome, translatingLang, workDocument } from '../ai/localized-edit';
@@ -420,6 +420,8 @@ async function enforcePlatformBudget(tx: Tx, db: Database) {
 const AI_DISABLED_MESSAGE =
   'AIは運営者により一時停止中です。手動の編集・公開は続けられます。再開まで時間をおいてください';
 const aiDisabled = () => new AppError(503, 'ai_disabled', AI_DISABLED_MESSAGE);
+const AI_PRICING_UNKNOWN_MESSAGE =
+  'AIの原価の単価が設定されていないため、AIの処理を始めませんでした。下書きは変わっていません。運営者が設定を確かめるまでお待ちください（手動の編集・公開は続けられます）';
 
 /**
  * 組織の今月の AI の利用と上限、依頼する人の受付の状態（D-13：メールの確認・課金先・無料の枠）。
@@ -723,9 +725,13 @@ interface UsageDelta extends Totals {
   costMicroYen: number;
 }
 
-function delta(totals: Totals | undefined): UsageDelta {
+/** 推論の前に終わる失敗（一時停止・上限・単価が分からない）の利用量。推論していないので原価もない */
+const NO_COST: Pricing = { inputYenPerMTok: 0, outputYenPerMTok: 0 };
+
+/** 利用量の原価。price は推論の記録（押さえ・精算）と同じ、この実行で使う単価 */
+function delta(totals: Totals | undefined, price: Pricing): UsageDelta {
   const t = totals ?? { calls: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0 };
-  return { ...t, costMicroYen: costMicroYen(t, aiPricing()) };
+  return { ...t, costMicroYen: costMicroYen(t, price) };
 }
 
 /** 利用量を加算し、状態を更新する（実行中のときだけ。中止済みなら利用量だけ加算） */
@@ -865,6 +871,7 @@ async function recordFailure(
   err: AiError,
   attempt: number,
   maxAttempts: number,
+  price: Pricing,
 ): Promise<never> {
   const willRetry = err.retryable && attempt < maxAttempts;
   const error: AiRunError = {
@@ -876,7 +883,7 @@ async function recordFailure(
   await finish(
     db,
     run,
-    delta(err.usage),
+    delta(err.usage, price),
     willRetry ? { status: 'queued', error } : { status: 'failed', error, finishedAt: new Date() },
   );
   throw new JobError(err.message, err.code, willRetry);
@@ -980,7 +987,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       const { run, head, facts, hints, usage, brandLocked } = start;
 
       if (!getConfig().AI_ENABLED) {
-        await finish(db, run, delta(undefined), {
+        await finish(db, run, delta(undefined, NO_COST), {
           status: 'failed',
           error: { code: 'ai_disabled', message: AI_DISABLED_MESSAGE, retryable: true },
           finishedAt: new Date(),
@@ -988,7 +995,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         throw new JobError('AIは一時停止中です', 'ai_disabled');
       }
       if (usage.exceeded) {
-        await finish(db, run, delta(undefined), {
+        await finish(db, run, delta(undefined, NO_COST), {
           status: 'failed',
           error: {
             code: 'ai_budget_exceeded',
@@ -998,6 +1005,27 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           finishedAt: new Date(),
         });
         throw new JobError('月間の上限に達しました', 'ai_budget_exceeded');
+      }
+
+      // 実推論は入力・出力の単価が両方とも決まっていなければ推論を始めない。単価が分からない推論を 0 円（明示の
+      // 無料）として記録しない（P1-A-002）。推論サービスへの要求は 0 回で、押さえも作らない
+      const price = dispatchPricing(provider.simulated);
+      if (!price) {
+        log.error('ai.pricing_unknown', {
+          runId: run.id,
+          driver: provider.driver,
+          model: provider.model,
+        });
+        await finish(db, run, delta(undefined, NO_COST), {
+          status: 'failed',
+          error: {
+            code: 'ai_pricing_unknown',
+            message: AI_PRICING_UNKNOWN_MESSAGE,
+            retryable: false,
+          },
+          finishedAt: new Date(),
+        });
+        throw new JobError('AIの単価が未設定です', 'ai_pricing_unknown');
       }
 
       const doc: SiteDocument = migrateDocument(head.document).document;
@@ -1014,7 +1042,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           run.charge === 'personal' ? run.reservedMicroYen : null,
           `無料の枠で1回の依頼に使える上限（${(run.reservedMicroYen / 1_000_000).toLocaleString('ja-JP')}円）を超えるため、AIの処理を止めました。下書きは変わっていません。確かな原価だけを数え、使わなかった分は枠に戻ります。対象を絞った短い依頼にして、もう一度お試しください`,
         ),
-        aiPricing(),
+        price,
         (err) => log.warn('ai.call_settle_failed', { runId: run.id, err }),
       );
       const common = {
@@ -1089,7 +1117,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         const reason = signal.aborted ? signal.reason : undefined;
         if (reason instanceof JobError && reason.code === 'lock_lost') throw reason;
         if (reason instanceof JobError && reason.code === 'cancelled') {
-          const usageOnly = raw instanceof AiError ? delta(raw.usage) : delta(undefined);
+          const usageOnly =
+            raw instanceof AiError ? delta(raw.usage, price) : delta(undefined, price);
           await finish(db, run, usageOnly, {
             status: 'cancelled',
             error: { code: 'ai_cancelled', message: '利用者により中止されました', retryable: true },
@@ -1113,10 +1142,10 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 });
         if (err.code === 'ai_internal')
           log.error('ai run failed unexpectedly', { runId, err: raw });
-        return recordFailure(db, run, err, job.attempts, job.maxAttempts);
+        return recordFailure(db, run, err, job.attempts, job.maxAttempts, price);
       }
 
-      const used = delta(outcome.totals);
+      const used = delta(outcome.totals, price);
       if (translating && outcome.status === 'applied') {
         // AI の訳は、人が変更前後を見て適用する提案（propose）だけを確認済みにする。直接保存する依頼では下書き（未確認）にして、
         // 公開の前に担当者が確認する（AI が自分の訳を確認済みにしない）

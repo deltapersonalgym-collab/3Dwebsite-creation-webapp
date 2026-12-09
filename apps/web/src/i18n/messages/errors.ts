@@ -30,6 +30,8 @@ export const errors = defineMessages({
     edit_forbidden_field: 'この項目はこの操作では変更できません',
     ai_busy: 'このサイトではAIが作業中です。完了するか中止してから依頼してください',
     ai_disabled: '運営者がAIの受付を一時停止しています。手動の編集は続けられます',
+    ai_pricing_unknown:
+      'AIの原価の単価が設定されていないため、AIの処理を始めませんでした。下書きは変わっていません。運営者が設定を確かめるまでお待ちください。手動の編集・公開は続けられます',
     ai_budget_exceeded:
       'この組織の今月のAI利用の上限に達したため、AIへの依頼を止めました。{date}に戻ります。手動の編集・保存・公開中のサイトはそのまま続けられます',
     ai_platform_budget:
@@ -82,6 +84,8 @@ export const errors = defineMessages({
     ai_busy: 'AI is already working on this site. Wait for it to finish or cancel it first.',
     ai_disabled:
       'AI requests are temporarily paused by the operator. You can keep editing manually.',
+    ai_pricing_unknown:
+      'AI did not start because the AI cost rates are not configured. Your draft is unchanged. Please wait until the operator checks the settings. You can keep editing and publishing manually.',
     ai_budget_exceeded:
       'This organization has reached this month’s AI limit, so the AI request was stopped. It resets on {date}. You can keep editing and saving manually, and published sites stay online.',
     ai_platform_budget:
@@ -133,6 +137,8 @@ export const errors = defineMessages({
     edit_forbidden_field: '이 항목은 이 작업으로 변경할 수 없습니다.',
     ai_busy: '이 사이트에서 AI가 작업 중입니다. 끝나거나 중지한 뒤에 요청해 주세요.',
     ai_disabled: '운영자가 AI 요청을 일시 중지했습니다. 수동 편집은 계속할 수 있습니다.',
+    ai_pricing_unknown:
+      'AI 원가 단가가 설정되지 않아 AI 처리를 시작하지 않았습니다. 초안은 바뀌지 않았습니다. 운영자가 설정을 확인할 때까지 기다려 주세요. 수동 편집·공개는 계속할 수 있습니다.',
     ai_budget_exceeded:
       '이 조직의 이번 달 AI 이용 한도에 도달해 AI 요청을 중지했습니다. {date}에 다시 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있고 공개 중인 사이트는 그대로 유지됩니다.',
     ai_platform_budget:

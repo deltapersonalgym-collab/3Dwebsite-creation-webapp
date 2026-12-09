@@ -12,6 +12,15 @@ const booleanString = z
   .transform((v) => v === 'true' || v === '1');
 
 /**
+ * 推論の単価（100万トークンあたりの円）。未設定・空・空白だけの値は undefined（単価が分からない）。Number('') が
+ * 0 になるため、空の値を 0（明示の無料）と取り違えないよう先に undefined にする（P1-A-002）
+ */
+const priceYenPerMTok = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.coerce.number().min(0).optional(),
+);
+
+/**
  * AI_REQUEST_EXTRA で足せる名前。思考の制御と標本の取り方だけ（出力の量・数・形式・宛先を変える名前は入れない：
  * max_tokens・max_completion_tokens・n・stream・response_format・model・messages・tools など）
  */
@@ -158,9 +167,13 @@ const configSchema = z.object({
   AI_P1_PAGE_CONCURRENCY: z.coerce.number().int().min(1).max(6).default(3),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_000).default(6000),
   AI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
-  /** 原価計算の単価（100万トークンあたりの円）。自前配信は GPU 費用から換算した値 */
-  AI_PRICE_INPUT_YEN_PER_MTOK: z.coerce.number().min(0).default(0),
-  AI_PRICE_OUTPUT_YEN_PER_MTOK: z.coerce.number().min(0).default(0),
+  /**
+   * 原価計算の単価（100万トークンあたりの円）。自前配信は GPU 費用から換算した値。未設定・空の値は「単価が
+   * 分からない」で、0 とは扱わない（0 は明示の無料）。実推論（openai_compatible）は入力・出力の両方が決まって
+   * いなければ推論を始めない（P1-A-002）
+   */
+  AI_PRICE_INPUT_YEN_PER_MTOK: priceYenPerMTok,
+  AI_PRICE_OUTPUT_YEN_PER_MTOK: priceYenPerMTok,
   /** 組織ごとの月間上限（円）の既定値。組織に個別の上限があればそちらを使う */
   AI_MONTHLY_BUDGET_YEN: z.coerce.number().int().min(0).default(3000),
   /** false で新しいAI依頼を受け付けない（推論の障害・費用の異常時に運営者が止める）。手動の編集は続けられる */
@@ -350,6 +363,11 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
     if (!config.AI_MODEL_REVISION)
       problems.push('AI_MODEL_REVISION が未設定です（評価と本番で同じ版を使うため）');
     if (!config.AI_API_KEY) problems.push('AI_API_KEY が未設定です');
+    for (const key of ['AI_PRICE_INPUT_YEN_PER_MTOK', 'AI_PRICE_OUTPUT_YEN_PER_MTOK'] as const)
+      if (config[key] === undefined)
+        problems.push(
+          `${key} が未設定です（推論の原価を記録するため。無料の推論は 0 を明示してください）`,
+        );
   }
   const appHost = new URL(config.APP_BASE_URL).hostname;
   const base = config.SITES_BASE_DOMAIN;

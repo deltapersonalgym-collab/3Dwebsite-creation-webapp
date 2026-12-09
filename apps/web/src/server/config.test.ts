@@ -120,6 +120,85 @@ describe('parseConfig', () => {
     expect(text).toContain('AI_MODEL が未設定');
     expect(text).toContain('AI_MODEL_REVISION');
     expect(text).toContain('AI_API_KEY');
+    // 単価が未設定の実推論は起動しない（P1-A-002）
+    expect(text).toContain('AI_PRICE_INPUT_YEN_PER_MTOK が未設定');
+    expect(text).toContain('AI_PRICE_OUTPUT_YEN_PER_MTOK が未設定');
+  });
+
+  describe('推論の単価：未設定と明示の 0 を区別する（P1-A-002）', () => {
+    const price = (env: Record<string, string>) => {
+      const c = parseConfig({ ...base, ...env });
+      return [c.AI_PRICE_INPUT_YEN_PER_MTOK, c.AI_PRICE_OUTPUT_YEN_PER_MTOK];
+    };
+
+    it('未設定・空・空白だけの値は「単価が分からない」（undefined）で、0 にしない', () => {
+      expect(price({})).toEqual([undefined, undefined]);
+      expect(price({ AI_PRICE_INPUT_YEN_PER_MTOK: '30' })).toEqual([30, undefined]);
+      expect(price({ AI_PRICE_OUTPUT_YEN_PER_MTOK: '120' })).toEqual([undefined, 120]);
+      expect(
+        price({ AI_PRICE_INPUT_YEN_PER_MTOK: '', AI_PRICE_OUTPUT_YEN_PER_MTOK: '120' }),
+      ).toEqual([undefined, 120]);
+      expect(
+        price({ AI_PRICE_INPUT_YEN_PER_MTOK: '  ', AI_PRICE_OUTPUT_YEN_PER_MTOK: '' }),
+      ).toEqual([undefined, undefined]);
+    });
+
+    it('明示の 0 は 0（無料）、正の値はその単価。負の値・数でない値は拒否する', () => {
+      expect(
+        price({ AI_PRICE_INPUT_YEN_PER_MTOK: '0', AI_PRICE_OUTPUT_YEN_PER_MTOK: '0' }),
+      ).toEqual([0, 0]);
+      expect(
+        price({ AI_PRICE_INPUT_YEN_PER_MTOK: '30', AI_PRICE_OUTPUT_YEN_PER_MTOK: '120.5' }),
+      ).toEqual([30, 120.5]);
+      expect(() => price({ AI_PRICE_INPUT_YEN_PER_MTOK: '-1' })).toThrow(ConfigError);
+      expect(() => price({ AI_PRICE_OUTPUT_YEN_PER_MTOK: 'free' })).toThrow(ConfigError);
+    });
+
+    it('ステージング・本番の実推論は両方の単価が要る。片方だけ・空は拒否し、明示の 0 は受け付ける', () => {
+      const staging = {
+        ...base,
+        APP_ENV: 'staging',
+        APP_BASE_URL: 'https://staging.example.com',
+        STORAGE_DRIVER: 's3',
+        S3_BUCKET: 'b',
+        S3_ACCESS_KEY_ID: 'k',
+        S3_SECRET_ACCESS_KEY: 's',
+        MAIL_DRIVER: 'smtp',
+        SMTP_URL: 'smtp://user:pass@smtp.example.com:587',
+        AI_DRIVER: 'openai_compatible',
+        AI_BASE_URL: 'https://inference.example.com/v1',
+        AI_MODEL: 'example/model',
+        AI_MODEL_REVISION: 'abc123',
+        AI_API_KEY: 'k',
+        SITES_BASE_DOMAIN: 'staging-sites.example.net',
+        DOMAIN_CNAME_TARGET: 'mirai-staging.fly.dev',
+        CERT_DRIVER: 'fly',
+        FLY_API_TOKEN: 't',
+        FLY_APP_NAME: 'mirai-staging',
+        DATA_ENCRYPTION_KEY: 'staging-data-key-0123456789abcdef0123456789',
+      };
+      const problems = (env: Record<string, string>) => {
+        try {
+          parseConfig({ ...staging, ...env });
+          return [];
+        } catch (e) {
+          return (e as ConfigError).problems.filter((p) => p.startsWith('AI_PRICE_'));
+        }
+      };
+      expect(problems({})).toHaveLength(2);
+      expect(problems({ AI_PRICE_INPUT_YEN_PER_MTOK: '30' })).toEqual([
+        expect.stringContaining('AI_PRICE_OUTPUT_YEN_PER_MTOK が未設定'),
+      ]);
+      expect(
+        problems({ AI_PRICE_INPUT_YEN_PER_MTOK: '', AI_PRICE_OUTPUT_YEN_PER_MTOK: '120' }),
+      ).toEqual([expect.stringContaining('AI_PRICE_INPUT_YEN_PER_MTOK が未設定')]);
+      expect(
+        problems({ AI_PRICE_INPUT_YEN_PER_MTOK: '0', AI_PRICE_OUTPUT_YEN_PER_MTOK: '0' }),
+      ).toEqual([]);
+      expect(
+        problems({ AI_PRICE_INPUT_YEN_PER_MTOK: '30', AI_PRICE_OUTPUT_YEN_PER_MTOK: '120' }),
+      ).toEqual([]);
+    });
   });
 
   it('ステージング・本番では検索データの模擬を拒否し、Google 接続には OAuth クライアントが必要', () => {
@@ -170,6 +249,8 @@ describe('parseConfig', () => {
       AI_MODEL: 'example/model',
       AI_MODEL_REVISION: 'abc123',
       AI_API_KEY: 'k',
+      AI_PRICE_INPUT_YEN_PER_MTOK: '30',
+      AI_PRICE_OUTPUT_YEN_PER_MTOK: '120',
       SITES_BASE_DOMAIN: 'staging-sites.example.net',
       DOMAIN_CNAME_TARGET: 'mirai-staging.fly.dev',
       CERT_DRIVER: 'fly',

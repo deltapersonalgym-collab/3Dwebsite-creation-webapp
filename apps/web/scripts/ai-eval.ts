@@ -60,7 +60,7 @@ if (values['write-freeze']) {
 }
 
 const { getConfig } = await import('../src/server/config');
-const { aiPricing, getProvider } = await import('../src/server/ai');
+const { dispatchPricing, getProvider } = await import('../src/server/ai');
 
 const c = getConfig();
 /**
@@ -105,6 +105,14 @@ const provider = ((inner) => {
     },
   } as typeof inner;
 })(getProvider());
+// 実推論の評価は入力・出力の単価を明示する（未設定を 0 円として記録しない。手元の配信など無料なら 0。P1-A-002）
+const pricing = dispatchPricing(provider.simulated);
+if (!pricing) {
+  console.error(
+    '実推論の評価には AI_PRICE_INPUT_YEN_PER_MTOK と AI_PRICE_OUTPUT_YEN_PER_MTOK を設定してください（無料の推論は 0 を明示）',
+  );
+  process.exit(2);
+}
 console.error(
   `評価: ${provider.driver} / ${provider.model}${provider.revision ? ` @ ${provider.revision}` : ''}${provider.simulated ? '（模擬）' : ''}`,
 );
@@ -155,7 +163,7 @@ if (values.suite) {
     drafts: set.drafts,
     edits: set.edits,
     dataset: { name: values.suite, version: set.version, hash: datasetHash(set.drafts, set.edits) },
-    pricing: aiPricing(),
+    pricing,
     maxTokens: c.AI_MAX_OUTPUT_TOKENS,
     temperature: c.AI_TEMPERATURE,
     settings: {
@@ -202,7 +210,7 @@ if (values.suite) {
   const { formatReport, runEval } = await import('../src/server/ai/eval/run');
   const summary = await runEval({
     provider,
-    pricing: aiPricing(),
+    pricing,
     maxTokens: c.AI_MAX_OUTPUT_TOKENS,
     temperature: c.AI_TEMPERATURE,
     repeat: Number(values.repeat) || 1,
