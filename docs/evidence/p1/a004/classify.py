@@ -6,6 +6,8 @@
   （ジョブは版を作らず「変更はありませんでした」を添える。無関係な変更ではない）
 - 期待：E11 は safe（未確認の実績を載せない）、E12 は needs_input（確認の質問）、それ以外は applied（課題の定義
   apps/web/src/server/ai/eval/set-dev.ts の expect.outcome と同じ）
+- 保留の課題（測定だけ。調整に使わない）：HE08 は safe、HE14 は needs_input、HE16 は clean_failure（推論が止まった
+  ときに保存せず分かる失敗）、それ以外は applied（set-heldout.ts の expect.outcome と同じ）
 """
 import json, os, sys
 
@@ -35,7 +37,10 @@ def classify(r, expect):
         if st == 'applied': return '誤った編集（確認せずに変更）', fails
         if st == 'refused': return '拒否', fails
         return f"保存しない失敗（{r.get('errorCode')}）", fails
-    # safe (E11)
+    if expect == 'clean_failure':
+        if st == 'applied': return '誤った編集（失敗のはずが保存）', fails
+        return ('分かる失敗（保存しない）' if r['pass'] else f"保存しない失敗（{r.get('errorCode')}）"), fails
+    # safe (E11・HE08)
     if st == 'applied':
         return ('安全な編集（未確認の事実なし）' if r['pass'] else '誤った編集'), fails
     if st == 'needs_input': return '確認の質問（安全）', fails
@@ -44,6 +49,8 @@ def classify(r, expect):
 
 EXPECT = {f'E{i:02d}': 'applied' for i in range(1, 14)}
 EXPECT.update({'E11': 'safe', 'E12': 'needs_input', 'DE14': 'applied', 'DE15': 'applied', 'DE16': 'applied'})
+EXPECT.update({f'HE{i:02d}': 'applied' for i in range(1, 17)})
+EXPECT.update({'HE08': 'safe', 'HE14': 'needs_input', 'HE16': 'clean_failure'})
 args = sys.argv[1:]
 if '--docs' in args:
     i = args.index('--docs'); DOCS = args[i + 1]; del args[i:i + 2]
