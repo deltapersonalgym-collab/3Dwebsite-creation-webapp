@@ -42,6 +42,16 @@ describe('parseConfig', () => {
     expect(problems('{oops')).toContain('JSON のオブジェクト');
   });
 
+  it('AI の手順の既定は監査済みの P0、描画の確認の既定は off（P1・描画の確認は設定で明示したときだけ）', () => {
+    const c = parseConfig(base);
+    expect(c.AI_PIPELINE).toBe('p0');
+    expect(c.AI_RENDER_REVIEW).toBe('off');
+    expect(c.AI_RENDER_REVIEW_MS).toBe(90_000);
+    const p1 = parseConfig({ ...base, AI_PIPELINE: 'p1', AI_RENDER_REVIEW: 'on' });
+    expect([p1.AI_PIPELINE, p1.AI_RENDER_REVIEW]).toEqual(['p1', 'on']);
+    expect(() => parseConfig({ ...base, AI_PIPELINE: 'p2' })).toThrow(ConfigError);
+  });
+
   it('必須値の欠落を列挙して拒否する', () => {
     expect(() => parseConfig({})).toThrowError(ConfigError);
     try {
@@ -169,6 +179,9 @@ describe('parseConfig', () => {
     });
     expect(c.APP_ENV).toBe('staging');
     expect(c.S3_FORCE_PATH_STYLE).toBe(true);
+    // 配備先の既定も P0 の手順・描画の確認は off（P1 は設定で明示したときだけ）
+    expect(c.AI_PIPELINE).toBe('p0');
+    expect(c.AI_RENDER_REVIEW).toBe('off');
   });
 
   it('S3の鍵が欠けた本番設定は拒否する', () => {
