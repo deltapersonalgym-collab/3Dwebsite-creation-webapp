@@ -1,17 +1,57 @@
-import type { EditOp, SiteDocument } from '@mirai/site-schema';
+import { applyOps, type EditOp, type SiteDocument } from '@mirai/site-schema';
 
 /**
- * 部分修正の依頼の意図（P1-A-004）。依頼の文から、取り違えやすい 2 つの意図だけを決定的に読む：
+ * 部分修正の依頼の意図（P1-A-004）。依頼の文から、取り違えやすい意図だけを決定的に読む：
  * - ページの追加（「…のページを追加」「add a … page」「페이지를 추가」）：既存のページに部品を足すことではない
  * - 見出し（「見出し」「heading」「제목」）：部品の見出し（props.heading）で、ページのタイトル（メニュー・タブの
  *   名前）ではない。ページのタイトルは「ページ名」「ページのタイトル」「メニューの名前」と明示された時だけ
+ * - 部品の種類（「特長」「よくある質問」「사양」など）：その種類の部品を変える依頼で、ほかの種類の部品の中身は変えない
  * 開発用の課題 E04（ページの追加が既存のページへの部品の追加になった）・E13（見出しの変更がページのタイトルの変更に
- * なった）の手元の実モデルの誤りから決めた。保留の課題は見ていない。読めない依頼は意図なし（従来どおり）とする
+ * なった）・E05（「特長」のスマホの並びの依頼でメインビジュアルの並びを変えた）の手元の実モデルの誤りから決めた。
+ * 保留の課題は見ていない。読めない依頼は意図なし（従来どおり）とする。かぎかっこ・引用符の中（新しい文言）は読まない
  */
 export interface EditIntent {
   addPage: boolean;
   heading: boolean;
   pageTitle: boolean;
+  /** 依頼の文が名指しした部品の種類（重複なし）。1 種類のときだけ検査に使う */
+  sectionTypes: SectionKind[];
+}
+
+type SectionType = SiteDocument['pages'][number]['sections'][number]['type'];
+export type SectionKind = Extract<
+  SectionType,
+  'hero' | 'features' | 'faq' | 'specs' | 'cases' | 'gallery'
+>;
+// 部品の種類の言い方（日本語・英語・韓国語）。ボタン・問い合わせ・本文は部品の種類を決めない（ページや項目の名前にも使う）ので含めない
+const SECTION_WORDS: [SectionKind, Record<'ja' | 'en' | 'ko', string>, RegExp][] = [
+  [
+    'hero',
+    { ja: 'メインビジュアル', en: 'hero', ko: '메인 비주얼' },
+    /メインビジュアル|ヒーロー|\bhero\b|메인\s*비주얼|히어로/i,
+  ],
+  [
+    'features',
+    { ja: '特長', en: 'features', ko: '특징' },
+    /特長|特徴|\bfeatures\b|\bfeature\s+section\b|특징|특장점/i,
+  ],
+  [
+    'faq',
+    { ja: 'よくある質問', en: 'FAQ', ko: '자주 묻는 질문' },
+    /よくある質問|\bFAQs?\b|\bQ\s*&\s*A\b|frequently\s+asked|자주\s*묻는\s*질문/i,
+  ],
+  [
+    'specs',
+    { ja: '仕様', en: 'specs', ko: '사양' },
+    /仕様|スペック|\bspec(?:s|ifications?)\b|사양|스펙/i,
+  ],
+  ['cases', { ja: '事例', en: 'case studies', ko: '사례' }, /事例|\bcase\s+stud(?:y|ies)\b|사례/i],
+  ['gallery', { ja: 'ギャラリー', en: 'gallery', ko: '갤러리' }, /ギャラリー|\bgallery\b|갤러리/i],
+];
+
+/** かぎかっこ・二重かぎ・引用符の中（新しい文言）を除く。「見出しを「よくある質問」に」の「よくある質問」は種類ではない */
+export function withoutQuoted(s: string): string {
+  return s.replace(/「[^」]*」|『[^』]*』|"[^"]*"|“[^”]*”/g, ' ');
 }
 
 // 「ページを追加」「新しいページ」「ページの追加」。「製品ページに…を追加」（部品の追加）は含めない
@@ -38,13 +78,19 @@ const PAGE_TITLE = [
 ];
 
 export function editIntent(instruction: string): EditIntent {
-  const s = instruction.normalize('NFKC');
+  const s = withoutQuoted(instruction.normalize('NFKC'));
   const pageTitle = PAGE_TITLE.some((r) => r.test(s));
   return {
     addPage: ADD_PAGE.some((r) => r.test(s)),
     heading: HEADING.some((r) => r.test(s)) && !pageTitle,
     pageTitle,
+    sectionTypes: SECTION_WORDS.filter(([, , r]) => r.test(s)).map(([t]) => t),
   };
+}
+
+/** 依頼が 1 種類だけ名指しした部品の種類（2 種類以上・なしは null。検査しない） */
+export function namedSectionType(intent: EditIntent): SectionKind | null {
+  return intent.sectionTypes.length === 1 ? intent.sectionTypes[0]! : null;
 }
 
 /** ページの先頭の見出し（メインビジュアルの見出し）。ページを選んで「見出し」と言われたときに指すもの */
@@ -58,11 +104,19 @@ export function mainHeading(
   return null;
 }
 
-/** 範囲の中の、見出しの候補（部品はその見出し、ページは先頭の見出し、ページ・部品のない範囲はすべてのページの先頭） */
+/**
+ * 範囲の中の、見出しの候補（部品はその見出し、ページは先頭の見出し、ページ・部品のない範囲はすべてのページの先頭）。
+ * 依頼が部品の種類を名指ししていれば（「特長の見出し」）、範囲の中のその種類の部品の見出しを候補にする（なければ従来どおり）
+ */
 export function headingCandidates(
   focus: string[],
   doc: SiteDocument,
+  type?: SectionKind | null,
 ): { pageId: string; pageTitle: string; sectionId: string; heading: string }[] {
+  if (type) {
+    const typed = typedHeadingCandidates(focus, doc, type);
+    if (typed.length) return typed;
+  }
   const out = new Map<
     string,
     { pageId: string; pageTitle: string; sectionId: string; heading: string }
@@ -86,6 +140,28 @@ export function headingCandidates(
     }
   }
   return [...out.values()];
+}
+
+function typedHeadingCandidates(
+  focus: string[],
+  doc: SiteDocument,
+  type: SectionKind,
+): { pageId: string; pageTitle: string; sectionId: string; heading: string }[] {
+  const refs = focus.map((r) => r.split(':') as [string, string | undefined]);
+  const pageOrSection = refs.filter(([k, id]) => id && (k === 'page' || k === 'section'));
+  const inFocus = (pageId: string, sectionId: string) =>
+    !pageOrSection.length ||
+    pageOrSection.some(([k, id]) => (k === 'page' ? id === pageId : id === sectionId));
+  return doc.pages.flatMap((p) =>
+    p.sections
+      .filter((s) => s.type === type && inFocus(p.id, s.id))
+      .flatMap((s) => {
+        const h = (s.props as { heading?: unknown }).heading;
+        return typeof h === 'string' && h.trim()
+          ? [{ pageId: p.id, pageTitle: p.title, sectionId: s.id, heading: h }]
+          : [];
+      }),
+  );
 }
 
 type Loc = 'ja' | 'en' | 'ko';
@@ -116,7 +192,7 @@ export function clarifyQuestion(
     }[loc];
   }
   if (intent.heading && !intent.addPage) {
-    const cands = headingCandidates(focus, doc);
+    const cands = headingCandidates(focus, doc, namedSectionType(intent));
     if (cands.length > 1) {
       const list = cands
         .slice(0, 6)
@@ -206,7 +282,52 @@ export function intentProblems(intent: EditIntent, ops: EditOp[], doc: SiteDocum
         problems.push('「見出し」の変更では、メニュー（set_navigation）は変えないでください');
     }
   }
+  const type = namedSectionType(intent);
+  if (type && !intent.addPage) {
+    const p = otherSectionProblem(type, ops, doc);
+    if (p) problems.push(p);
+  }
   return [...new Set(problems)];
+}
+
+/**
+ * 依頼が名指しした種類のほかの部品の中身を変える・消す操作の問題（決定的）。操作を当てた結果で比べ、値の変わらない
+ * 操作（同じ値の書き直し）は数えない。部品の並びの変化（追加・移動に伴うもの）は見ない。当てられない操作はここでは
+ * 見ない（後の検証で再依頼になる）
+ */
+function otherSectionProblem(type: SectionKind, ops: EditOp[], doc: SiteDocument): string | null {
+  let after: SiteDocument;
+  try {
+    after = applyOps(doc, ops).document;
+  } catch {
+    return null;
+  }
+  const wrong: string[] = [];
+  for (const p of doc.pages)
+    for (const s of p.sections) {
+      if (s.type === type) continue;
+      const a = after.pages.find((x) => x.id === p.id)?.sections.find((x) => x.id === s.id);
+      if (!a || stable(a) !== stable(s)) wrong.push(`section:${s.id}（${s.type}）`);
+    }
+  if (!wrong.length) return null;
+  const label = SECTION_WORDS.find(([t]) => t === type)![1].ja;
+  const cands = doc.pages.flatMap((p) =>
+    p.sections.filter((s) => s.type === type).map((s) => `section:${s.id}（${p.title}）`),
+  );
+  return `依頼は「${label}」（${type}）の部品です。ほかの部品（${wrong.slice(0, 6).join(', ')}）は変えないでください${
+    cands.length ? `。「${label}」の部品：${cands.slice(0, 6).join('、')}` : ''
+  }`;
+}
+
+/** キーの順序に依らない JSON の文字列（値の比較用） */
+function stable(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(
+          Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : x,
+  );
 }
 
 /** 既存のメニューの項目が、名前・リンク先・並びを変えずに残っているか（新しい項目の追加だけを許す） */

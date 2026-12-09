@@ -182,3 +182,127 @@ describe('確認の質問（P1-A-004）', () => {
     ).toMatch(/^Which heading/);
   });
 });
+
+describe('部品の種類の意図（P1-A-004 の再評価・E05）', () => {
+  const e05 = editIntent('スマホではトップの特長を一番上に表示して');
+
+  it.each([
+    ['スマホではトップの特長を一番上に表示して', ['features']],
+    ['製品ページによくある質問を追加して', ['faq']],
+    ['英語版のメインビジュアルの説明文を短くして', ['hero']],
+    ['Move the features above the hero', ['hero', 'features']],
+    ['Update the specs table', ['specs']],
+    ['사양 표를 바꿔 주세요', ['specs']],
+    ['갤러리 사진을 줄여 주세요', ['gallery']],
+    // かぎかっこ・引用符の中（新しい文言）は読まない
+    ['見出しを「よくある質問」に変えて', []],
+    ['Change the button text to "See the gallery"', []],
+    // ボタン・問い合わせ・本文は部品の種類を決めない
+    ['トップのボタンの文言を「カタログを請求する」に変えて', []],
+    ['トップの「私たちについて」の本文を削除して', []],
+  ])('%s', (text, want) => {
+    expect(editIntent(text).sectionTypes).toEqual(want);
+  });
+
+  it('かぎかっこの中の言葉で見出し・ページの追加を読まない', () => {
+    expect(editIntent('本文を「見出しのない構成」に変えて')).toMatchObject({ heading: false });
+    expect(editIntent('ボタンの文言を「新しいページを見る」に')).toMatchObject({ addPage: false });
+    expect(editIntent('見出しを「R1 のある空間」に変えて')).toMatchObject({ heading: true });
+  });
+
+  it('開発用の課題で部品の種類を読むのは E04（ページの追加で検査しない）・E05・E08・DE14 だけ', () => {
+    const read = DEV_EDITS.map((c) => [c.id, editIntent(c.instruction).sectionTypes] as const)
+      .filter(([, t]) => t.length)
+      .map(([id, t]) => `${id}:${t.join('+')}`);
+    expect(read).toEqual(['E04:cases', 'E05:features', 'E08:faq', 'DE14:hero']);
+  });
+
+  it('E05 の誤り：「特長」の依頼でメインビジュアルの並びを変えると、特長の部品を示して問題にする', () => {
+    const wrong: EditOp[] = [
+      {
+        op: 'set_section_layout',
+        pageId: 'pg_home000001',
+        sectionId: 'sec_hero000001',
+        device: 'mobile',
+        layout: { order: 1 },
+      },
+    ];
+    const p = intentProblems(e05, wrong, doc);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/「特長」（features）/);
+    expect(p[0]).toMatch(/section:sec_hero000001（hero）/);
+    expect(p[0]).toMatch(/section:sec_feat000001（トップ）/);
+    const right: EditOp[] = [
+      {
+        op: 'set_section_layout',
+        pageId: 'pg_home000001',
+        sectionId: 'sec_feat000001',
+        device: 'mobile',
+        layout: { order: -1 },
+      },
+    ];
+    expect(intentProblems(e05, right, doc)).toEqual([]);
+    // ほかの部品を消すのも問題
+    expect(
+      intentProblems(
+        e05,
+        [...right, { op: 'remove_section', pageId: 'pg_home000001', sectionId: 'sec_text000001' }],
+        doc,
+      ).join('\n'),
+    ).toMatch(/section:sec_text000001（text）/);
+  });
+
+  it('値の変わらない書き直し・並びの変化は問題にしない。種類が 2 つ以上・ページの追加は検査しない', () => {
+    const hero = doc.pages[0]!.sections[0]!;
+    const noop: EditOp[] = [
+      {
+        op: 'update_section',
+        pageId: 'pg_home000001',
+        sectionId: 'sec_hero000001',
+        changes: { props: { heading: (hero.props as { heading: string }).heading } },
+      },
+      { op: 'move_section', pageId: 'pg_home000001', sectionId: 'sec_feat000001', toIndex: 0 },
+    ];
+    expect(intentProblems(e05, noop, doc)).toEqual([]);
+    const heroChange: EditOp[] = [
+      {
+        op: 'update_section',
+        pageId: 'pg_home000001',
+        sectionId: 'sec_hero000001',
+        changes: { props: { heading: '別の見出し' } },
+      },
+    ];
+    expect(intentProblems(e05, heroChange, doc)).toHaveLength(1);
+    expect(intentProblems(editIntent('特長をメインビジュアルの上に'), heroChange, doc)).toEqual([]);
+    // 当てられない操作はここでは見ない（後の検証で再依頼）
+    expect(
+      intentProblems(
+        e05,
+        [{ op: 'remove_section', pageId: 'pg_home000001', sectionId: 'sec_nothing0001' }],
+        doc,
+      ),
+    ).toEqual([]);
+  });
+
+  it('「特長の見出し」の候補は範囲の中の特長の部品の見出し（メインビジュアルではない）', () => {
+    const i = editIntent('特長の見出しを「選ばれる理由」に変えて');
+    expect(headingCandidates(['page:pg_home000001'], doc, 'features')).toEqual([
+      {
+        pageId: 'pg_home000001',
+        pageTitle: 'トップ',
+        sectionId: 'sec_feat000001',
+        heading: '特長',
+      },
+    ]);
+    // 範囲を決めない（theme）ときも、サイトに特長が 1 つなら確かめない
+    expect(
+      clarifyQuestion(i, {
+        doc,
+        responseLocale: 'ja',
+        allowedPaths: null,
+        userScope: null,
+        focus: ['theme'],
+      }),
+    ).toBeNull();
+  });
+});

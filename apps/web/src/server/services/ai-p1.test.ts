@@ -753,4 +753,90 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
     expect(await revisions()).toBe(revs);
     expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
   });
+
+  /**
+   * E05 の手元の実モデルの誤り（再評価で見つけた）：「スマホではトップの特長を一番上に」で、対象を種類なしの id で返し
+   * （F19 で補う）、メインビジュアルのスマホの並びを変えた
+   */
+  const HOME = 'pg_home000001';
+  const HERO = 'sec_hero000001';
+  const FEAT = 'sec_feat000001';
+  const layoutOp = (sectionId: string) => ({
+    status: 'ok',
+    summary: 'スマホではトップの特長を一番上に表示するように変更しました',
+    targets: [sectionId],
+    ops: [
+      {
+        op: 'set_section_layout',
+        pageId: HOME,
+        sectionId,
+        device: 'mobile',
+        layout: { order: -1 },
+      },
+    ],
+  });
+
+  it('E05（直接保存・範囲を選ばない）：「特長」の依頼でメインビジュアルの並びを変えたら直させ、特長のスマホの並びだけを変える', async () => {
+    const before = (await getDraft(owner.ctx, siteId)).document;
+    const was = await live();
+    const revs = await revisions();
+    scripted = [
+      { status: 'ok', targets: [`section:${HERO}`, `page:${HOME}`] },
+      layoutOp(HERO),
+      layoutOp(FEAT),
+    ];
+    const run = await edit({ instruction: 'スマホではトップの特長を一番上に表示して' });
+    expect(run.status).toBe('succeeded');
+    expect(requests.map((r) => r.schemaName)).toEqual(['site_locate', 'site_edit', 'site_edit']);
+    const repair = repairOf(requests[2]!);
+    expect(repair).toMatch(/「特長」（features）の部品/);
+    expect(repair).toMatch(new RegExp(`section:${HERO}（hero）`));
+    expect(repair).toMatch(new RegExp(`section:${FEAT}（トップ）`));
+    const after = (await getDraft(owner.ctx, siteId)).document;
+    expect(await revisions()).toBe(revs + 1);
+    const home = after.pages.find((p) => p.id === HOME)!;
+    const feat = home.sections.find((s) => s.id === FEAT)!;
+    expect(feat.layout?.mobile?.order).toBe(-1);
+    // 変わったのは特長のスマホの並びだけ（メインビジュアル・ほかの部品・ページ・メニュー・訳・3D は同じ）
+    const strip = (d: SiteDocument) => {
+      const c = structuredClone(d);
+      const f = c.pages.find((p) => p.id === HOME)!.sections.find((x) => x.id === FEAT)!;
+      delete f.layout;
+      return c;
+    };
+    expect(strip(after)).toEqual(strip(before));
+    expect(home.sections.find((s) => s.id === HERO)).toEqual(
+      before.pages.find((p) => p.id === HOME)!.sections.find((s) => s.id === HERO),
+    );
+    expect(after.navigation).toEqual(before.navigation);
+    expect(after.translations).toEqual(before.translations);
+    await expectLiveUnchanged(was.published, was.ko, was.ja);
+  });
+
+  it('E05：直させてもメインビジュアルを変え続けるなら保存しない。部品を選んだときは選択どおりに変える', async () => {
+    const before = await getDraft(owner.ctx, siteId);
+    const revs = await revisions();
+    scripted = [{ status: 'ok', targets: [`page:${HOME}`] }, layoutOp(HERO), layoutOp(HERO)];
+    const failed = await edit({ instruction: 'スマホではトップの特長を一番上に表示して' });
+    expect(failed.status).toBe('failed');
+    expect(failed.error?.code).toBe('ai_out_of_scope');
+    expect(await revisions()).toBe(revs);
+    expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
+
+    // 利用者がメインビジュアルを選んだら、依頼の文の「特長」で選択を否定しない（選択が対象）
+    requests.length = 0;
+    scripted = [layoutOp(HERO)];
+    const chosen = await edit({
+      instruction: 'スマホではトップの特長を一番上に表示して',
+      scope: [`section:${HERO}`],
+    });
+    expect(chosen.status).toBe('succeeded');
+    expect(requests.map((r) => r.schemaName)).toEqual(['site_edit']);
+    const after = (await getDraft(owner.ctx, siteId)).document;
+    expect(
+      after.pages.find((p) => p.id === HOME)!.sections.find((s) => s.id === HERO)!.layout?.mobile
+        ?.order,
+    ).toBe(-1);
+    expect(await revisions()).toBe(revs + 1);
+  });
 });

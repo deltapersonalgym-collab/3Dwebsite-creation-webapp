@@ -17,7 +17,7 @@ import { SCOPE_REF } from '../scope';
 import { clarifyQuestion, editIntent, intentProblems } from './intent';
 
 /** P1 の部分修正のプロンプトの版 */
-export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-09.2';
+export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-09.3';
 
 const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
 
@@ -364,7 +364,11 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
   const maxRepairs = opts.maxRepairs ?? 1;
   const responseLocale = opts.responseLocale ?? 'ja';
   const contentLocale = opts.contentLocale ?? 'ja';
-  const intent = editIntent(opts.instruction);
+  const read = editIntent(opts.instruction);
+  // 利用者が部品を選んだときは、その選択が対象（依頼の文の部品の種類で、選んだ部品を否定しない）
+  const intent = opts.scope?.some((r) => r.startsWith('section:'))
+    ? { ...read, sectionTypes: [] }
+    : read;
   let focus = opts.scope;
   // 範囲を選ばないページの追加は、対象の特定の推論をせずに pages を対象にする（既存のページに部品を足す取り違えを防ぐ。P1-A-004）
   if ((!focus?.length || focus.includes('site')) && intent.addPage) focus = ['pages'];
