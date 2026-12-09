@@ -7,7 +7,7 @@ import { SimulatedProvider } from '../simulated';
 import { factShown, groundPlan, type BriefPlanOk } from './brief-plan';
 import { conformPage, runDraftP1 } from './draft';
 import { contrastWithWhite, readablePrimary } from './guidance';
-import { allowedOps, editContext, normalizeRef, opProblems, runEditP1 } from './edit';
+import { addedIds, allowedOps, editContext, normalizeRef, opProblems, runEditP1 } from './edit';
 
 const base = { maxTokens: 4000, temperature: 0.2 };
 const sim = () => new SimulatedProvider({ latencyMs: 0, timeoutMs: 50 });
@@ -553,5 +553,65 @@ describe('P1 の部分修正', () => {
       doc.pages.filter((x) => x.id !== 'pg_home000001'),
     );
     expect(r.document.navigation).toEqual(doc.navigation);
+  });
+
+  it('同じ出力で追加する部品の id を種類なしで返しても、その部品だけを足す（F19・E08）', async () => {
+    expect(
+      normalizeRef(
+        'sec_faq000001',
+        doc,
+        addedIds([
+          { op: 'add_section', pageId: 'pg_prod000001', section: { id: 'sec_faq000001' } },
+        ]),
+      ),
+    ).toBe('section:sec_faq000001');
+    expect(normalizeRef('sec_faq000001', doc, addedIds('not ops'))).toBe('sec_faq000001');
+    const p = scripted(
+      JSON.stringify({ status: 'ok', targets: ['page:pg_prod000001'] }),
+      JSON.stringify({
+        status: 'ok',
+        summary: 'よくある質問を追加しました',
+        targets: ['sec_faq000001'],
+        ops: [
+          {
+            op: 'add_section',
+            pageId: 'pg_prod000001',
+            index: 1,
+            section: {
+              id: 'sec_faq000001',
+              type: 'faq',
+              props: {
+                heading: 'よくある質問',
+                items: [
+                  {
+                    id: 'itm_faq000001',
+                    question: '調光できますか？',
+                    answer: '調光に対応しています。',
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      }),
+    );
+    const r = await runEditP1({
+      ...base,
+      provider: p,
+      facts: [],
+      doc,
+      instruction: '製品ページによくある質問を追加して',
+      scope: null,
+    });
+    expect(r.status).toBe('applied');
+    if (r.status !== 'applied') return;
+    expect(p.requests).toHaveLength(2);
+    const prod = r.document.pages.find((x) => x.id === 'pg_prod000001')!;
+    const before = doc.pages.find((x) => x.id === 'pg_prod000001')!;
+    expect(prod.sections.map((x) => x.type)).toEqual(['hero', 'faq', 'specs']);
+    expect(prod.sections.filter((x) => x.type !== 'faq')).toEqual(before.sections);
+    expect(r.document.pages.filter((x) => x.id !== 'pg_prod000001')).toEqual(
+      doc.pages.filter((x) => x.id !== 'pg_prod000001'),
+    );
   });
 });
