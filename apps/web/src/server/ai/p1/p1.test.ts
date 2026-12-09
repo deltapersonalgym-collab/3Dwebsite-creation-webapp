@@ -112,6 +112,38 @@ describe('P1：計画を事業情報・素材・設計の知見に合わせる�
     expect(g.pages.filter((p) => p.kind === 'contact')).toHaveLength(1);
   });
 
+  it('計画の文（要点・目的・ページの名前と目的）から、未確認の実績・価格を除いてからページの推論に渡す', () => {
+    const g = groundPlan(
+      plan({
+        goal: 'リングライト R1 の資料請求を増やす。導入実績120社を伝える',
+        messages: ['導入実績120社の信頼', '調光・調色に対応した 45cm のリング型照明'],
+        pages: [
+          {
+            key: 'home',
+            kind: 'home',
+            sections: ['hero', 'features'],
+            purpose: '120社の実績を見せる',
+          },
+          {
+            key: 'product',
+            kind: 'product',
+            title: 'リングライト R1',
+            sections: ['hero', 'specs'],
+          },
+        ],
+      }),
+      lightingFacts(),
+      [],
+      'ja',
+    );
+    const text = JSON.stringify({ goal: g.plan.goal, messages: g.plan.messages, pages: g.pages });
+    expect(text).not.toMatch(/120社/);
+    expect(g.plan.messages).toEqual(['調光・調色に対応した 45cm のリング型照明']);
+    expect(g.plan.goal).toBe('リングライト R1 の資料請求を増やす。');
+    expect(g.pages.find((p) => p.key === 'product')!.title).toBe('リングライト R1');
+    expect(g.adjustments.join('\n')).toMatch(/裏付けのない主張を除いた/);
+  });
+
   it('注記は依頼した人の言語で書き、権利が未確認の素材を示す', () => {
     const g = groundPlan(
       plan(),

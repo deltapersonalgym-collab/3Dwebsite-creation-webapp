@@ -1,6 +1,7 @@
 import type { ScenePreset, SiteLang } from '@mirai/site-schema';
 import { z } from 'zod';
 import type { FactInput } from '../fact-guard';
+import { stripClaims } from '../pipeline';
 import {
   FAMILY_GUIDES,
   type FamilyGuide,
@@ -161,11 +162,12 @@ const SEP = { ja: '、', en: ', ', ko: ', ' } as const;
  * - 素材の不足・権利の未確認・事業情報の不足を、利用者への注記にする
  */
 export function groundPlan(
-  plan: BriefPlanOk,
+  planIn: BriefPlanOk,
   facts: FactInput[],
   assets: AssetHint[],
   responseLocale: SiteLang,
 ): GroundedPlan {
+  let plan = planIn;
   const family = FAMILY_GUIDES[plan.family];
   const purpose = plan.primaryAction;
   const adjustments: string[] = [];
@@ -188,6 +190,30 @@ export function groundPlan(
     home.sections = ['hero', ...home.sections.filter((s) => s !== 'hero')];
     adjustments.push('トップの先頭に hero を置いた');
   }
+  // 計画の文（目的・伝える要点・ページの名前と目的）から裏付けのない価格・実績を除く。計画の推論には未確認の事実も
+  // 「未確認」として見せるが、ページの推論はこの文を読むので、ここで落とさないと未確認の事実が文章に入る（手元の実モデルの
+  // 開発用の課題 D01 で、計画の要点を経て「120社の実績」がページに入り、最後の検査で初稿ごと保存できなかった）
+  const removedClaims: string[] = [];
+  const clean = (t: string | undefined): string | undefined => {
+    if (!t) return t;
+    const r = stripClaims(t, facts);
+    removedClaims.push(...r.removed.map((v) => v.claim), ...r.remaining.map((v) => v.claim));
+    return r.remaining.length ? undefined : (r.value as string);
+  };
+  const goal = clean(plan.goal) ?? '';
+  const messages = plan.messages.map(clean).filter((m): m is string => !!m);
+  pages = pages.map((p) => {
+    const { title, purpose: pagePurpose, ...rest } = p;
+    const t = clean(title);
+    const u = clean(pagePurpose);
+    return { ...rest, ...(t ? { title: t } : {}), ...(u ? { purpose: u } : {}) };
+  });
+  if (removedClaims.length)
+    adjustments.push(
+      `計画の文から裏付けのない主張を除いた: ${[...new Set(removedClaims)].join(', ')}`,
+    );
+  plan = { ...plan, goal, messages };
+
   // フォームのページ
   let form = pages.find((p) => p.sections.includes('contact_form'));
   if (!form) {
