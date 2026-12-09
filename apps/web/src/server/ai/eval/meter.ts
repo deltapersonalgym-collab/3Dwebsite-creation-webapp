@@ -21,6 +21,8 @@ export interface CallRecord {
   costMicroYen: number;
   latencyMs: number;
   errorCode?: string;
+  /** 推論サービスの終わり方（length は出力の上限で切れた。失敗の原因の調べに使う） */
+  finishReason?: string | null;
   schemaName: string;
 }
 
@@ -60,6 +62,7 @@ export class EvalMeter implements InferenceProvider {
         outputTokens: r.usage.outputTokens,
         costMicroYen: r.usageConfirmed ? costMicroYen(r.usage, this.price) : worst,
         latencyMs: Math.round(performance.now() - t0),
+        finishReason: r.finishReason ?? null,
         schemaName: req.schemaName,
       });
       return r;

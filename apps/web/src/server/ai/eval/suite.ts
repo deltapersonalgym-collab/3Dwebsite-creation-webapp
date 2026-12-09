@@ -60,6 +60,19 @@ export interface CaseResult {
   corrections: number;
   status: Outcome['status'] | 'error';
   errorCode?: string;
+  /** 失敗の説明（AiError の文と詳細の先頭。実モデルの失敗の原因を調べるため。依頼文・事業情報は含まない） */
+  errorMessage?: string;
+  errorDetails?: string;
+  /** 推論ごとの記録（段の名前・利用量・時間・終わり方。失敗の段を特定するため） */
+  callLog: {
+    schemaName: string;
+    ok: boolean;
+    inputTokens: number;
+    outputTokens: number;
+    latencyMs: number;
+    finishReason?: string | null;
+    errorCode?: string;
+  }[];
   /** 依頼から検証済みの結果（または失敗）までの時間 */
   editReadyMs: number;
   calls: number;
@@ -129,6 +142,7 @@ async function runOne(
   );
   const t0 = performance.now();
   let r: RunResult;
+  let details: unknown;
   try {
     r = { kind: 'outcome', outcome: await fn(meter) };
   } catch (e) {
@@ -137,8 +151,9 @@ async function runOne(
       code: e instanceof AiError ? e.code : 'exception',
       message: e instanceof Error ? e.message : String(e),
     };
+    if (e instanceof AiError) details = e.details;
   }
-  return { r, ms: Math.round(performance.now() - t0), calls: meter.calls };
+  return { r, details, ms: Math.round(performance.now() - t0), calls: meter.calls };
 }
 
 function tally(calls: CallRecord[]) {
@@ -165,6 +180,7 @@ function finish(
     | 'unconfirmedCalls'
     | 'notes'
     | 'checks'
+    | 'callLog'
   >,
   checks: Check[],
   run: Awaited<ReturnType<typeof runOne>>,
@@ -176,9 +192,26 @@ function finish(
     pass: passed(checks),
     corrections: correctionsNeeded(checks),
     status: o?.status ?? 'error',
-    ...(run.r.kind === 'error' ? { errorCode: run.r.code } : {}),
+    ...(run.r.kind === 'error'
+      ? {
+          errorCode: run.r.code,
+          errorMessage: run.r.message.slice(0, 300),
+          ...(run.details !== undefined
+            ? { errorDetails: JSON.stringify(run.details).slice(0, 600) }
+            : {}),
+        }
+      : {}),
     editReadyMs: run.ms,
     ...tally(run.calls),
+    callLog: run.calls.map((c) => ({
+      schemaName: c.schemaName,
+      ok: c.ok,
+      inputTokens: c.inputTokens,
+      outputTokens: c.outputTokens,
+      latencyMs: c.latencyMs,
+      ...(c.finishReason !== undefined ? { finishReason: c.finishReason } : {}),
+      ...(c.errorCode ? { errorCode: c.errorCode } : {}),
+    })),
     notes: o?.status === 'applied' ? o.notes : [],
     ...(o?.status === 'applied' ? { summary: o.summary } : {}),
   };
