@@ -506,4 +506,52 @@ describe('P1 の部分修正', () => {
     const lastUser = p.requests[1]!.messages.filter((m) => m.role === 'user').at(-1)!;
     expect(lastUser.content).toMatch(/サイトにありません/);
   });
+
+  it('種類のない部品・ページの id は、サイトにあるときだけ種類を補う（F19）', () => {
+    expect(normalizeRef('sec_feat000001', doc)).toBe('section:sec_feat000001');
+    expect(normalizeRef(' pg_prod000001 ', doc)).toBe('page:pg_prod000001');
+    // サイトにない文字・1 つだけの対象・文書のない呼び出しは変えない
+    expect(normalizeRef('sec_nothing0001', doc)).toBe('sec_nothing0001');
+    expect(normalizeRef('theme', doc)).toBe('theme');
+    expect(normalizeRef('sec_feat000001')).toBe('sec_feat000001');
+  });
+
+  it('対象の特定と修正の出力で種類のない部品の id を返しても、再依頼せずにその部品だけを変える（F19・E06）', async () => {
+    const p = scripted(
+      JSON.stringify({ status: 'ok', targets: ['sec_hero000001'] }),
+      JSON.stringify({
+        status: 'ok',
+        summary: '見出しを変えました',
+        targets: ['sec_hero000001'],
+        ops: [
+          {
+            op: 'update_section',
+            pageId: 'pg_home000001',
+            sectionId: 'sec_hero000001',
+            changes: { props: { heading: '光で、空間を整える。' } },
+          },
+        ],
+      }),
+    );
+    const r = await runEditP1({
+      ...base,
+      provider: p,
+      facts: [],
+      doc,
+      instruction: 'トップの見出しを「光で、空間を整える。」にして',
+      scope: null,
+    });
+    expect(r.status).toBe('applied');
+    if (r.status !== 'applied') return;
+    expect(p.requests).toHaveLength(2);
+    const home = r.document.pages.find((x) => x.id === 'pg_home000001')!;
+    const before = doc.pages.find((x) => x.id === 'pg_home000001')!;
+    expect((home.sections[0]!.props as { heading: string }).heading).toBe('光で、空間を整える。');
+    expect(home.title).toBe(before.title);
+    expect(home.sections.slice(1)).toEqual(before.sections.slice(1));
+    expect(r.document.pages.filter((x) => x.id !== 'pg_home000001')).toEqual(
+      doc.pages.filter((x) => x.id !== 'pg_home000001'),
+    );
+    expect(r.document.navigation).toEqual(doc.navigation);
+  });
 });

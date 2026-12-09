@@ -393,7 +393,7 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
         return { status: 'needs_input', questions: parsed.data.questions, totals };
       if (parsed.data.status === 'refused')
         return { status: 'refused', reason: parsed.data.reason, totals };
-      const targets = [...new Set(parsed.data.targets.map(normalizeRef))];
+      const targets = [...new Set(parsed.data.targets.map((t) => normalizeRef(t, opts.doc)))];
       const bad = targets.filter((t) => !SCOPE_REF.test(t) || !refExists(opts.doc, t));
       if (bad.length) {
         problems = bad.map((t) => `対象「${t}」はサイトにありません。概要の id を使ってください`);
@@ -443,7 +443,7 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
       raw = {
         ...raw,
         targets: (raw as { targets: unknown[] }).targets.map((t) =>
-          typeof t === 'string' ? normalizeRef(t) : t,
+          typeof t === 'string' ? normalizeRef(t, opts.doc) : t,
         ),
       };
     // 利用者の選んだ範囲（opts.scope）で P0 と同じ検証をし、P1 の使える操作を足して確かめる
@@ -475,13 +475,22 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
 const SINGLE_REFS = ['theme', 'navigation', 'meta', 'pages', 'site'];
 
 /**
- * 対象の特定の出力の書き方の揺れを直す（決定的）。小さなモデルは「theme:studio」のように id のない対象にも id を
+ * 対象の書き方の揺れを直す（決定的。対象の特定と修正の出力の両方）。小さなモデルは「theme:studio」のように id のない対象にも id を
  * 付けたり、書き方の例の「page:<pageId>」の山かっこを写したりする（P1 の開発用の課題 E01〜E04 の手元の実モデルの
  * 評価で見つけた）。対象の種類・id の文字は変えない（推測で別の対象に当てない）
  */
-export function normalizeRef(ref: string): string {
+export function normalizeRef(ref: string, doc?: SiteDocument): string {
   const [kind = '', ...rest] = ref.trim().split(':');
-  if (!rest.length) return kind;
+  // 種類のない id（「sec_hero000001」）は、サイトにある部品・ページの id のときだけ種類を補う（F19。手元の実モデルの
+  // 開発用の E06 で見つけた）。部品の id は 1 つの部品だけを指す。ページの id は page（中の部品と演出を含む）とし、
+  // 利用者の選んだ範囲・使える操作の検査はそのまま効く。サイトにない文字はそのまま返す（検証で再依頼になる）
+  if (!rest.length) {
+    if (doc && !SINGLE_REFS.includes(kind)) {
+      if (doc.pages.some((p) => p.sections.some((s) => s.id === kind))) return `section:${kind}`;
+      if (doc.pages.some((p) => p.id === kind)) return `page:${kind}`;
+    }
+    return kind;
+  }
   if (SINGLE_REFS.includes(kind)) return kind;
   return `${kind}:${rest.join(':').replace(/^[\s<"'`]+|[\s>"'`]+$/g, '')}`;
 }
