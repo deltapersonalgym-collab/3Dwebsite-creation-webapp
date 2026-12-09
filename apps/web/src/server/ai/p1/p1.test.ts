@@ -549,6 +549,84 @@ describe('P1 の部分修正', () => {
     expect(r.document.pages.slice(1)).toEqual(doc.pages.slice(1));
   });
 
+  describe('何も変わらない出力（F20・E01・E12）', () => {
+    const hero = doc.pages[0]!.sections[0]!;
+    // 今と同じ値の書き直し（手元の実モデルの E12「いい感じにして」の出力の形）
+    const rewrite = JSON.stringify({
+      status: 'ok',
+      summary: 'すべての対象を修正しました',
+      targets: ['sec_hero000001'],
+      ops: [
+        {
+          op: 'update_section',
+          pageId: 'pg_home000001',
+          sectionId: 'sec_hero000001',
+          changes: { props: { heading: (hero.props as { heading: string }).heading } },
+        },
+      ],
+    });
+    const run = (p: InferenceProvider, instruction: string) =>
+      runEditP1({
+        ...base,
+        provider: p,
+        facts: [],
+        doc,
+        instruction,
+        scope: ['section:sec_hero000001'],
+      });
+
+    it('一度だけ依頼に合う変更か質問を求め、直した変更を使う', async () => {
+      const p = scripted(
+        rewrite,
+        JSON.stringify({
+          status: 'ok',
+          summary: '見出しを変えました',
+          targets: ['section:sec_hero000001'],
+          ops: [
+            {
+              op: 'update_section',
+              pageId: 'pg_home000001',
+              sectionId: 'sec_hero000001',
+              changes: { props: { heading: '光を、もっと自由に' } },
+            },
+          ],
+        }),
+      );
+      const r = await run(p, '見出しをもっと印象的にして');
+      expect(r.status).toBe('applied');
+      if (r.status !== 'applied') return;
+      expect(p.requests).toHaveLength(2);
+      const repair = p.requests[1]!.messages.filter((m) => m.role === 'user').at(-1)!.content;
+      expect(repair).toMatch(/何も変わりません/);
+      expect(r.summary).toBe('見出しを変えました');
+      expect((r.document.pages[0]!.sections[0]!.props as { heading: string }).heading).toBe(
+        '光を、もっと自由に',
+      );
+    });
+
+    it('直しで質問を返したら、その質問を返す（E12）', async () => {
+      const p = scripted(
+        rewrite,
+        JSON.stringify({ status: 'needs_input', questions: ['どこを、どう変えますか？'] }),
+      );
+      const r = await run(p, 'いい感じにして');
+      expect(r).toMatchObject({ status: 'needs_input', questions: ['どこを、どう変えますか？'] });
+    });
+
+    it('直しても変わらなければ、要約を「変更なし」にして返す（文書は同じ。成功の要約を付けない）', async () => {
+      for (const second of [rewrite, '{"status":"ok"']) {
+        const p = scripted(rewrite, second);
+        const r = await run(p, 'いい感じにして');
+        expect(r.status).toBe('applied');
+        if (r.status !== 'applied') return;
+        expect(p.requests).toHaveLength(2);
+        expect(r.summary).toBe('変更なし');
+        expect(r.changes).toEqual([]);
+        expect(r.document).toEqual(doc);
+      }
+    });
+  });
+
   it('種類のない部品・ページの id は、サイトにあるときだけ種類を補う（F19）', () => {
     expect(normalizeRef('sec_feat000001', doc)).toBe('section:sec_feat000001');
     expect(normalizeRef(' pg_prod000001 ', doc)).toBe('page:pg_prod000001');

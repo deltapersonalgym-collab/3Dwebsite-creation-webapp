@@ -839,4 +839,49 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
     ).toBe(-1);
     expect(await revisions()).toBe(revs + 1);
   });
+
+  it('E12（直接保存）：何も変わらない出力は一度直させ、それでも変わらなければ「変更なし」として版を作らない（F20）', async () => {
+    const before = await getDraft(owner.ctx, siteId);
+    const was = await live();
+    const revs = await revisions();
+    const heroHeading = heading(before.document, HERO);
+    const rewrite = {
+      status: 'ok',
+      summary: 'すべての対象を修正しました',
+      targets: [HERO],
+      ops: [
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: HERO,
+          changes: { props: { heading: heroHeading } },
+        },
+      ],
+    };
+    scripted = [{ status: 'ok', targets: [`page:${HOME}`] }, rewrite, rewrite];
+    const run = await edit({ instruction: 'いい感じにして' });
+    expect(requests.map((r) => r.schemaName)).toEqual(['site_locate', 'site_edit', 'site_edit']);
+    expect(repairOf(requests[2]!)).toMatch(/何も変わりません/);
+    expect(run.status).toBe('succeeded');
+    expect(run.summary).toBe('変更なし');
+    expect(run.notes).toContain('変更はありませんでした');
+    expect(run.resultRevisionId).toBeNull();
+    expect(await revisions()).toBe(revs);
+    const now = await getDraft(owner.ctx, siteId);
+    expect(now.revision.id).toBe(before.revision.id);
+    expect(now.document).toEqual(before.document);
+    await expectLiveUnchanged(was.published, was.ko, was.ja);
+
+    // 直しで質問を返せば、その質問を返す（版を作らない）
+    requests.length = 0;
+    scripted = [
+      { status: 'ok', targets: [`page:${HOME}`] },
+      rewrite,
+      { status: 'needs_input', questions: ['どこを、どう変えますか？'] },
+    ];
+    const asked = await edit({ instruction: 'いい感じにして' });
+    expect(asked.status).toBe('needs_input');
+    expect(asked.questions).toEqual(['どこを、どう変えますか？']);
+    expect(await revisions()).toBe(revs);
+  });
 });

@@ -14,6 +14,7 @@ import {
 import { factsBlock, outline, repairMessage } from '../prompts';
 import { AiError, extractJson, type ChatMessage } from '../provider';
 import { SCOPE_REF } from '../scope';
+import { AI_TEXT } from '../user-text';
 import { clarifyQuestion, editIntent, intentProblems } from './intent';
 
 /** P1 の部分修正のプロンプトの版 */
@@ -436,6 +437,8 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
   });
   let problems: string[] = [];
   let lastScopeIssue: string[] | null = null;
+  // 何も変わらない出力（今と同じ値の書き直し）。成功の要約を付けずに「変更なし」として返す候補（F20）
+  let noop: Outcome | null = null;
   for (let attempt = 0; attempt <= maxRepairs; attempt++) {
     const text = await call(opts, messages, 'site_edit', totals);
     messages.push({ role: 'assistant', content: text });
@@ -469,8 +472,22 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
       messages.push(repairMessage(problems));
       continue;
     }
+    // 何も変わらない出力は成功として扱わない（F20。開発用の E01・E12 の手元の実モデル：今と同じ値を書き直して
+    // 「変更しました」と要約した）。一度だけ、依頼に合う変更か確認の質問を求める。直しの後も変わらなければ、要約を
+    // 「変更なし」にして返す（版は作らず、ジョブが「変更はありませんでした」を添える。翻訳版では従来どおり断る）
+    if (r.status === 'applied' && !r.changes.length) {
+      const first = !noop;
+      noop = { ...r, summary: AI_TEXT.noChangeSummary[responseLocale], totals } as Outcome;
+      if (first && attempt < maxRepairs) {
+        messages.push(repairMessage([NO_CHANGE_PROBLEM]));
+        continue;
+      }
+      return noop;
+    }
     return { ...r, totals } as Outcome;
   }
+  // 変更なしの後の直しが形式の誤りなどで終わったら、先の「変更なし」を返す（保存するものはない）
+  if (noop) return noop;
   if (lastScopeIssue)
     throw new AiError(
       'ai_out_of_scope',
@@ -481,6 +498,9 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
     );
   throw invalid(problems, totals);
 }
+
+const NO_CHANGE_PROBLEM =
+  '出力の操作では、サイトの内容が何も変わりません（今と同じ値の書き直しです）。依頼に合う変更を ops に書くか、何をどう変えるかはっきりしなければ status "needs_input" で質問してください';
 
 /** サイトに 1 つだけの対象（theme・navigation・meta・pages・site）に付いた余計な id を落とす */
 const SINGLE_REFS = ['theme', 'navigation', 'meta', 'pages', 'site'];
