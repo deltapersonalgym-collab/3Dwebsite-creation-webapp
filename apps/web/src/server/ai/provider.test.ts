@@ -271,6 +271,30 @@ describe('HTTP の誤りの応答の精算（D-13、再監査の指摘 5）', ()
   });
 });
 
+describe('要求に足す項目（AI_REQUEST_EXTRA、P1）', () => {
+  it('思考の制御などを要求に足し、モデル・メッセージ・出力の上限・応答形式はこちらの値が優先する', async () => {
+    await ask(
+      provider({
+        extraBody: {
+          chat_template_kwargs: { enable_thinking: false },
+          // 設定の検査を通らない名前でも、送る値は上書きされない（二重の守り）
+          max_tokens: 99_999,
+          model: 'other/model',
+          response_format: { type: 'text' },
+        },
+      }),
+      'ok',
+    );
+    const body = seen.at(-1)!.body;
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(body.max_tokens).toBe(100);
+    expect(body.model).toBe('example/model');
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    await ask(provider(), 'ok');
+    expect(seen.at(-1)!.body.chat_template_kwargs).toBeUndefined();
+  });
+});
+
 describe('推論サービスの記録との照合のための要求の ID（P1-D13-5）', () => {
   it('推論1回の記録の ID を要求の見出しで送る（設定がなければ送らない）', async () => {
     await ask(

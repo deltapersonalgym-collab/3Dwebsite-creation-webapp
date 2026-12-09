@@ -113,6 +113,7 @@ if (values.suite) {
       responseFormat: c.AI_RESPONSE_FORMAT,
       timeoutMs: c.AI_TIMEOUT_MS,
       review: values.review,
+      requestExtra: c.AI_REQUEST_EXTRA ?? null,
       p1PageConcurrency: c.AI_P1_PAGE_CONCURRENCY,
     },
     codeSha: codeSha ?? undefined,

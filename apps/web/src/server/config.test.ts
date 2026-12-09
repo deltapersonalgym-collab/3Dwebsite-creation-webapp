@@ -19,6 +19,29 @@ describe('parseConfig', () => {
     expect(() => parseConfig({ ...base, AI_TIMEOUT_MS: '600000' })).toThrowError(ConfigError);
   });
 
+  it('推論の要求に足す項目は JSON のオブジェクトで、思考の制御・標本の取り方の名前だけを受け付ける（P1）', () => {
+    expect(parseConfig(base).AI_REQUEST_EXTRA).toBeUndefined();
+    expect(
+      parseConfig({
+        ...base,
+        AI_REQUEST_EXTRA: '{"chat_template_kwargs":{"enable_thinking":false},"top_p":0.9}',
+      }).AI_REQUEST_EXTRA,
+    ).toEqual({ chat_template_kwargs: { enable_thinking: false }, top_p: 0.9 });
+    const problems = (v: string) => {
+      try {
+        parseConfig({ ...base, AI_REQUEST_EXTRA: v });
+        return '';
+      } catch (e) {
+        return (e as ConfigError).problems.join('\n');
+      }
+    };
+    // 出力の上限・数・形式・宛先を変える名前は、原価の見込みと検証を崩すので拒否する
+    expect(problems('{"max_tokens":99999}')).toContain('max_tokens');
+    expect(problems('{"n":4,"stream":true}')).toContain('n, stream');
+    expect(problems('[1]')).toContain('JSON のオブジェクト');
+    expect(problems('{oops')).toContain('JSON のオブジェクト');
+  });
+
   it('必須値の欠落を列挙して拒否する', () => {
     expect(() => parseConfig({})).toThrowError(ConfigError);
     try {

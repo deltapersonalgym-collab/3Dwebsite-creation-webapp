@@ -1,4 +1,5 @@
 import { hasForbiddenKey } from '@mirai/site-schema';
+import { AI_REQUEST_EXTRA_KEYS } from '../config';
 /**
  * 推論の入れ替え可能な境界。アプリは「メッセージを渡して JSON 文字列を受け取る」ことだけに依存する。
  * 実推論は OpenAI 互換の chat/completions API（vLLM・TGI・推論サービス）、試験は模擬（simulated.ts）。
@@ -150,6 +151,11 @@ export interface OpenAiCompatibleOptions {
   timeoutMs: number;
   /** 推論1回の記録の ID を送る要求の見出しの名前（空なら送らない）。照合に使う（P1-D13-5） */
   clientRequestIdHeader?: string | null;
+  /**
+   * 要求に足す項目（AI_REQUEST_EXTRA。思考の制御など）。名前は AI_REQUEST_EXTRA_KEYS だけを送り、それ以外
+   * （max_tokens・stream・response_format など）は捨てる（原価の見込みと検証を崩さない）
+   */
+  extraBody?: Record<string, unknown>;
   fetchImpl?: typeof fetch;
 }
 
@@ -179,7 +185,12 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
       });
     const timeout = AbortSignal.timeout(this.opts.timeoutMs);
     const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
+    // 足す項目は認めた名前だけ（設定の検査と二重の守り）。送る値（model など）はこちらが優先する
+    const extra = Object.entries(this.opts.extraBody ?? {}).filter(([k]) =>
+      (AI_REQUEST_EXTRA_KEYS as readonly string[]).includes(k),
+    );
     const body: Record<string, unknown> = {
+      ...Object.fromEntries(extra),
       model: this.opts.model,
       messages: req.messages,
       max_tokens: req.maxTokens,

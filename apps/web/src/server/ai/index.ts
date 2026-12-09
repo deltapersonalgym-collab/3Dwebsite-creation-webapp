@@ -19,6 +19,7 @@ export function getProvider(): InferenceProvider {
       responseFormat: c.AI_RESPONSE_FORMAT,
       timeoutMs: c.AI_TIMEOUT_MS,
       clientRequestIdHeader: c.AI_CLIENT_REQUEST_ID_HEADER || null,
+      extraBody: c.AI_REQUEST_EXTRA,
     });
   }
   return new SimulatedProvider({ latencyMs: c.AI_SIM_LATENCY_MS, timeoutMs: c.AI_TIMEOUT_MS });

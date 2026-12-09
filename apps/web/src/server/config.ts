@@ -11,6 +11,23 @@ const booleanString = z
   .enum(['true', 'false', '1', '0'])
   .transform((v) => v === 'true' || v === '1');
 
+/**
+ * AI_REQUEST_EXTRA で足せる名前。思考の制御と標本の取り方だけ（出力の量・数・形式・宛先を変える名前は入れない：
+ * max_tokens・max_completion_tokens・n・stream・response_format・model・messages・tools など）
+ */
+export const AI_REQUEST_EXTRA_KEYS = [
+  'chat_template_kwargs',
+  'reasoning_effort',
+  'reasoning',
+  'top_p',
+  'top_k',
+  'min_p',
+  'presence_penalty',
+  'frequency_penalty',
+  'repetition_penalty',
+  'seed',
+] as const;
+
 const configSchema = z.object({
   APP_ENV: z.enum(APP_ENVS).default('development'),
   APP_BASE_URL: z.url().default('http://localhost:3000'),
@@ -78,6 +95,45 @@ const configSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9-]*$/)
     .default('X-Client-Request-Id'),
+  /**
+   * 推論の要求に足す項目（JSON のオブジェクト。P1）。思考（thinking）を切るなど、モデル・推論サービスごとの指定に使う
+   * （例 {"chat_template_kwargs":{"enable_thinking":false}}）。原価の見込み（出力の上限）と検証を崩さないよう、
+   * 名前は AI_REQUEST_EXTRA_KEYS のものだけを認める（model・messages・max_tokens・stream などは上書きできない）
+   */
+  AI_REQUEST_EXTRA: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (!v?.trim()) return undefined;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(v);
+      } catch {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'AI_REQUEST_EXTRA は JSON のオブジェクトで書いてください',
+        });
+        return z.NEVER;
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'AI_REQUEST_EXTRA は JSON のオブジェクトで書いてください',
+        });
+        return z.NEVER;
+      }
+      const bad = Object.keys(parsed).filter(
+        (k) => !(AI_REQUEST_EXTRA_KEYS as readonly string[]).includes(k),
+      );
+      if (bad.length) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `AI_REQUEST_EXTRA に使えない名前：${bad.join(', ')}（使える名前：${AI_REQUEST_EXTRA_KEYS.join(', ')}）`,
+        });
+        return z.NEVER;
+      }
+      return parsed as Record<string, unknown>;
+    }),
   // 1回の推論の時間切れ。Node の fetch（undici）は応答の頭を 300 秒（headersTimeout）で打ち切り「fetch failed」に
   // なるため、それより長い値は効かない（P1 の手元の実モデルの評価で見つけた）。長い生成は推論を分けるか、P2 で
   // ストリーミングに対応してから上げる
