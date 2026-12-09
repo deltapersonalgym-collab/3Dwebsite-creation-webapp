@@ -17,7 +17,7 @@ import { runEditP1 } from './edit';
  * 修正の後にもう一度描き、欠陥が減った候補だけを残す（最良の検証済みの候補を保つ）。描画・修正が失敗したら前の
  * 候補のまま。推論はすべて同じ予算（原価の押さえ・時間の上限）で数える。
  */
-export const REVIEW_VERSION = 'review-2026-12-09.1';
+export const REVIEW_VERSION = 'review-2026-12-09.2';
 
 export type IssueKind =
   | 'heading_lines'
@@ -40,8 +40,11 @@ export interface RenderIssue {
 
 export interface Reviewer {
   readonly version: string;
-  /** 文書の既定の言語の全ページを描き、欠陥を返す。描けなければ例外 */
-  review(doc: SiteDocument, lang: SiteLang): Promise<RenderIssue[]>;
+  /**
+   * 文書の既定の言語の全ページを描き、欠陥を返す。描けなければ例外。signal が中止されたら、その確認のブラウザの
+   * 作業（開いたページ・文脈）を閉じて例外にする（P1-A-005）
+   */
+  review(doc: SiteDocument, lang: SiteLang, signal?: AbortSignal): Promise<RenderIssue[]>;
 }
 
 export interface ReviewBudget {
@@ -49,7 +52,10 @@ export interface ReviewBudget {
   maxRounds: number;
   /** 1回の修正で直す欠陥の数 */
   maxRepairsPerRound: number;
-  /** 描画の確認の段の時間の上限（ms） */
+  /**
+   * 描画の確認の段の時間の上限（ms）。最初の描画・修正の推論・描き直しのすべてを 1 つの期限で数える（P1-A-005）。
+   * 期限が来たら、進行中の描画・推論を中止し、新しい推論を始めず、最良の検証済みの候補を返す
+   */
   timeMs: number;
 }
 
@@ -66,6 +72,8 @@ export interface ReviewTrace {
   initialIssues: RenderIssue[] | null;
   finalIssues: RenderIssue[] | null;
   error?: string;
+  /** 期限が来た段（最初の描画・修正の推論・描き直し）。期限の前に終われば付けない */
+  expired?: 'initial_render' | 'repair' | 'rerender';
   ms: number;
 }
 
@@ -149,7 +157,16 @@ export async function reviewAndRepair(args: {
 }): Promise<{ outcome: Extract<Outcome, { status: 'applied' }>; trace: ReviewTrace }> {
   const budget = { ...DEFAULT_REVIEW_BUDGET, ...args.budget };
   const started = Date.now();
-  const deadline = started + budget.timeMs;
+  // 1 つの期限（P1-A-005）：最初の描画・修正の推論・描き直しを同じ合図で止める。利用者の中止（opts.signal）は
+  // 別に見分け、そのまま伝える（下書きを保存しない）
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () => deadline.abort(new Error(`描画の確認の時間の上限（${budget.timeMs}ms）に達しました`)),
+    budget.timeMs,
+  );
+  const signal = args.opts.signal
+    ? AbortSignal.any([args.opts.signal, deadline.signal])
+    : deadline.signal;
   const totals: Totals = { ...args.outcome.totals };
   const trace: ReviewTrace = {
     version: REVIEW_VERSION,
@@ -159,6 +176,33 @@ export async function reviewAndRepair(args: {
     finalIssues: null,
     ms: 0,
   };
+  const userAborted = () => args.opts.signal?.aborted === true;
+  /** 利用者の中止（ジョブの中止・制限時間・ロックの喪失）を、初稿と確認の推論を合わせた使用量で伝える */
+  const cancelled = (err: unknown): AiError => {
+    const e =
+      err instanceof AiError
+        ? err
+        : new AiError('ai_cancelled', '生成を中止しました', false, undefined, undefined);
+    e.usage = { ...totals };
+    return e;
+  };
+  /** 描画を期限・中止で打ち切る（描画の部品が合図に従わなくても、この段は期限で先へ進む） */
+  const render = (doc: SiteDocument) =>
+    new Promise<RenderIssue[]>((resolve, reject) => {
+      if (signal.aborted) return reject(signal.reason);
+      const onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      args.reviewer.review(doc, args.lang, signal).then(
+        (v) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(v);
+        },
+        (e: unknown) => {
+          signal.removeEventListener('abort', onAbort);
+          reject(e);
+        },
+      );
+    });
   const done = (doc: SiteDocument, ops: EditOp[], repairedCount: number) => {
     trace.ms = Date.now() - started;
     if (doc === args.outcome.document) return { outcome: { ...args.outcome, totals }, trace };
@@ -177,101 +221,123 @@ export async function reviewAndRepair(args: {
     };
   };
 
-  let best = { doc: args.outcome.document, ops: args.outcome.ops, issues: [] as RenderIssue[] };
   try {
-    best.issues = await args.reviewer.review(best.doc, args.lang);
-  } catch (err) {
-    trace.error = `描画に失敗: ${(err as Error).message}`;
-    return done(best.doc, best.ops, 0);
-  }
-  trace.initialIssues = best.issues;
-  trace.finalIssues = best.issues;
-  let repairedTotal = 0;
-
-  for (let round = 0; round < budget.maxRounds; round++) {
-    const fixable = best.issues
-      .map((i) => ({ i, req: repairRequest(i, best.doc, args.lang) }))
-      .filter((x): x is { i: RenderIssue; req: NonNullable<typeof x.req> } => !!x.req);
-    // 同じ部品・同じ項目は 1 回だけ
-    const seen = new Set<string>();
-    const todo = fixable.filter((x) => {
-      const k = `${x.req.scope[0]}|${x.req.allowedPaths[0]}`;
-      return seen.has(k) ? false : (seen.add(k), true);
-    });
-    if (!todo.length || Date.now() >= deadline) break;
-    let cand = { doc: best.doc, ops: [...best.ops] };
-    const repaired: string[] = [];
-    const failed: string[] = [];
-    for (const { i, req } of todo.slice(0, budget.maxRepairsPerRound)) {
-      const left = deadline - Date.now();
-      if (left <= 0) break;
-      const signal = args.opts.signal
-        ? AbortSignal.any([args.opts.signal, AbortSignal.timeout(left)])
-        : AbortSignal.timeout(left);
-      try {
-        const r = await runEditP1({
-          ...args.opts,
-          signal,
-          doc: cand.doc,
-          instruction: req.instruction,
-          scope: req.scope,
-          allowedPaths: req.allowedPaths,
-          contentLocale: args.lang,
-          responseLocale: args.responseLocale,
-          maxRepairs: 0,
-        });
-        addTotals(totals, r.totals);
-        if (r.status === 'applied') {
-          cand = { doc: r.document, ops: [...cand.ops, ...r.ops] };
-          repaired.push(`${i.kind}:${i.sectionId}`);
-        } else failed.push(`${i.kind}:${i.sectionId}:${r.status}`);
-      } catch (err) {
-        if (err instanceof AiError) addTotals(totals, err.usage);
-        // 利用者の中止はそのまま伝える（時間の上限での中止は前の候補を残す）
-        if (args.opts.signal?.aborted) throw err;
-        failed.push(`${i.kind}:${i.sectionId}:${err instanceof AiError ? err.code : 'error'}`);
-      }
-    }
-    if (!repaired.length) {
-      trace.rounds.push({ issues: best.issues, repaired, failed, kept: false });
-      break;
-    }
-    // 元の文書から操作を当て直して、同じ文書になり設計スキーマに合うことを確かめる
-    let replay: SiteDocument;
+    let best = { doc: args.outcome.document, ops: args.outcome.ops, issues: [] as RenderIssue[] };
     try {
-      replay = applyOps(args.before, cand.ops).document;
-    } catch {
-      trace.rounds.push({
-        issues: best.issues,
-        repaired,
-        failed: [...failed, 'replay'],
-        kept: false,
-      });
-      break;
-    }
-    if (!validateDocument(replay).ok || JSON.stringify(replay) !== JSON.stringify(cand.doc)) {
-      trace.rounds.push({
-        issues: best.issues,
-        repaired,
-        failed: [...failed, 'replay'],
-        kept: false,
-      });
-      break;
-    }
-    let issues: RenderIssue[];
-    try {
-      issues = await args.reviewer.review(cand.doc, args.lang);
+      best.issues = await render(best.doc);
     } catch (err) {
-      trace.error = `描き直しに失敗: ${(err as Error).message}`;
-      trace.rounds.push({ issues: best.issues, repaired, failed, kept: false });
-      break;
+      if (userAborted()) throw cancelled(err);
+      if (deadline.signal.aborted) {
+        trace.expired = 'initial_render';
+        trace.error = `描画の確認の時間の上限（${budget.timeMs}ms）に達した（最初の描画）`;
+      } else trace.error = `描画に失敗: ${(err as Error).message}`;
+      return done(best.doc, best.ops, 0);
     }
-    const kept = issueScore(issues) < issueScore(best.issues);
-    trace.rounds.push({ issues, repaired, failed, kept });
-    if (!kept) break;
-    best = { doc: cand.doc, ops: cand.ops, issues };
-    repairedTotal += repaired.length;
-    trace.finalIssues = issues;
+    trace.initialIssues = best.issues;
+    trace.finalIssues = best.issues;
+    let repairedTotal = 0;
+
+    for (let round = 0; round < budget.maxRounds; round++) {
+      const fixable = best.issues
+        .map((i) => ({ i, req: repairRequest(i, best.doc, args.lang) }))
+        .filter((x): x is { i: RenderIssue; req: NonNullable<typeof x.req> } => !!x.req);
+      // 同じ部品・同じ項目は 1 回だけ
+      const seen = new Set<string>();
+      const todo = fixable.filter((x) => {
+        const k = `${x.req.scope[0]}|${x.req.allowedPaths[0]}`;
+        return seen.has(k) ? false : (seen.add(k), true);
+      });
+      if (!todo.length) break;
+      if (signal.aborted) {
+        trace.expired = 'repair';
+        break;
+      }
+      let cand = { doc: best.doc, ops: [...best.ops] };
+      const repaired: string[] = [];
+      const failed: string[] = [];
+      for (const { i, req } of todo.slice(0, budget.maxRepairsPerRound)) {
+        // 期限の後は新しい推論を始めない
+        if (signal.aborted) {
+          failed.push(`${i.kind}:${i.sectionId}:deadline`);
+          continue;
+        }
+        try {
+          const r = await runEditP1({
+            ...args.opts,
+            signal,
+            doc: cand.doc,
+            instruction: req.instruction,
+            scope: req.scope,
+            allowedPaths: req.allowedPaths,
+            contentLocale: args.lang,
+            responseLocale: args.responseLocale,
+            maxRepairs: 0,
+          });
+          addTotals(totals, r.totals);
+          if (r.status === 'applied') {
+            cand = { doc: r.document, ops: [...cand.ops, ...r.ops] };
+            repaired.push(`${i.kind}:${i.sectionId}`);
+          } else failed.push(`${i.kind}:${i.sectionId}:${r.status}`);
+        } catch (err) {
+          if (err instanceof AiError) addTotals(totals, err.usage);
+          // 利用者の中止はそのまま伝える（期限での中止は前の候補を残す）
+          if (userAborted()) throw cancelled(err);
+          failed.push(`${i.kind}:${i.sectionId}:${err instanceof AiError ? err.code : 'error'}`);
+        }
+      }
+      if (deadline.signal.aborted) {
+        // 修正の途中で期限が来た：修正した候補は描いて確かめられないので採らない
+        trace.expired = 'repair';
+        trace.rounds.push({ issues: best.issues, repaired, failed, kept: false });
+        break;
+      }
+      if (!repaired.length) {
+        trace.rounds.push({ issues: best.issues, repaired, failed, kept: false });
+        break;
+      }
+      // 元の文書から操作を当て直して、同じ文書になり設計スキーマに合うことを確かめる
+      let replay: SiteDocument;
+      try {
+        replay = applyOps(args.before, cand.ops).document;
+      } catch {
+        trace.rounds.push({
+          issues: best.issues,
+          repaired,
+          failed: [...failed, 'replay'],
+          kept: false,
+        });
+        break;
+      }
+      if (!validateDocument(replay).ok || JSON.stringify(replay) !== JSON.stringify(cand.doc)) {
+        trace.rounds.push({
+          issues: best.issues,
+          repaired,
+          failed: [...failed, 'replay'],
+          kept: false,
+        });
+        break;
+      }
+      let issues: RenderIssue[];
+      try {
+        issues = await render(cand.doc);
+      } catch (err) {
+        if (userAborted()) throw cancelled(err);
+        if (deadline.signal.aborted) {
+          trace.expired = 'rerender';
+          trace.error = `描画の確認の時間の上限（${budget.timeMs}ms）に達した（描き直し）`;
+        } else trace.error = `描き直しに失敗: ${(err as Error).message}`;
+        trace.rounds.push({ issues: best.issues, repaired, failed, kept: false });
+        break;
+      }
+      const kept = issueScore(issues) < issueScore(best.issues);
+      trace.rounds.push({ issues, repaired, failed, kept });
+      if (!kept) break;
+      best = { doc: cand.doc, ops: cand.ops, issues };
+      repairedTotal += repaired.length;
+      trace.finalIssues = issues;
+    }
+    return done(best.doc, best.ops, repairedTotal);
+  } finally {
+    clearTimeout(timer);
   }
-  return done(best.doc, best.ops, repairedTotal);
 }

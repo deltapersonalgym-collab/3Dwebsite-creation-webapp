@@ -149,6 +149,11 @@ const configSchema = z.object({
    * （本番のワーカーの像に入れるのは P2）。改善の証跡が揃うまで既定は off
    */
   AI_RENDER_REVIEW: z.enum(['off', 'on']).default('off'),
+  /**
+   * 描画の確認と修正の段の時間の上限（ms）。最初の描画・修正の推論・描き直しを 1 つの期限で数え、期限が来たら
+   * 進行中の描画・推論を止めて、最良の検証済みの候補（少なくとも検証済みの初稿）を保存する（P1-A-005）
+   */
+  AI_RENDER_REVIEW_MS: z.coerce.number().int().min(100).max(600_000).default(90_000),
   /** P1 の初稿で同時に送るページの文章の推論の数（推論サービスが並行に処理できる数に合わせる） */
   AI_P1_PAGE_CONCURRENCY: z.coerce.number().int().min(1).max(6).default(3),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_000).default(6000),

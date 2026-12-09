@@ -58,6 +58,10 @@ jobs:
           APP_VERSION: ${{ github.sha }}
       - name: Install Playwright browser
         run: pnpm --filter @mirai/web exec playwright install --with-deps chromium
+      - name: Render-review browser tests (built site runtime, real Chromium)
+        run: pnpm --filter @mirai/web exec vitest run src/server/ai/p1/browser-reviewer.test.ts
+        env:
+          REQUIRE_BROWSER_TESTS: '1'
       - name: E2E
         run: pnpm test:e2e
       - uses: actions/upload-artifact@v4

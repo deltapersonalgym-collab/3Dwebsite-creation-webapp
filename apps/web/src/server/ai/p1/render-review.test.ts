@@ -80,6 +80,49 @@ function fakeReviewer(opts: { failAt?: number[]; maxChars?: number } = {}) {
   return reviewer;
 }
 
+/**
+ * 期限・中止の試験用の描画（P1-A-005）。hangAt の回は、中止の合図が来るまで終わらない（ignoreSignal なら合図にも
+ * 従わない）。合図を受けたら後片付け（cleaned）を記録する。それ以外の回は fakeReviewer と同じく欠陥を返す
+ */
+function hangingReviewer(opts: { hangAt: number[]; ignoreSignal?: boolean; ctaWrap?: boolean }) {
+  const base = fakeReviewer();
+  const reviewer: Reviewer & {
+    calls: number;
+    signals: (AbortSignal | undefined)[];
+    cleaned: number[];
+  } = {
+    version: 'hanging-1',
+    calls: 0,
+    signals: [],
+    cleaned: [],
+    async review(doc, lang, signal) {
+      reviewer.calls++;
+      const n = reviewer.calls;
+      reviewer.signals.push(signal);
+      if (opts.hangAt.includes(n))
+        return new Promise<RenderIssue[]>((_, reject) => {
+          if (opts.ignoreSignal) return;
+          signal?.addEventListener('abort', () => {
+            reviewer.cleaned.push(n);
+            reject(new Error('描画を中止しました'));
+          });
+        });
+      const issues = await base.review(doc, lang, signal);
+      if (opts.ctaWrap && n === 1)
+        issues.push({
+          kind: 'cta_wrap',
+          pageId: HOME,
+          sectionId: HERO,
+          viewport: 'mobile',
+          measured: 2,
+          limit: 1,
+        });
+      return issues;
+    },
+  };
+  return reviewer;
+}
+
 const setHeading = (heading: string): EditOp => ({
   op: 'update_section',
   pageId: HOME,
@@ -268,6 +311,147 @@ describe('P1 の描画の確認と修正（AI_RENDER_REVIEW）', () => {
     });
     setTimeout(() => ctl.abort(), 20);
     await expect(p).rejects.toBeInstanceOf(AiError);
+  });
+
+  describe('1 つの期限（P1-A-005）', () => {
+    it('最初の描画で期限が来たら、描画を中止させて検証済みの初稿を返す（推論しない）', async () => {
+      const { before, outcome } = draft();
+      const provider = scripted([repairReply('短い見出し')]);
+      const reviewer = hangingReviewer({ hangAt: [1] });
+      const t0 = Date.now();
+      const r = await reviewAndRepair({
+        before,
+        outcome,
+        reviewer,
+        opts: opts(provider, outcome.document),
+        lang: 'ja',
+        responseLocale: 'ja',
+        budget: { timeMs: 60 },
+      });
+      expect(Date.now() - t0).toBeLessThan(2_000);
+      expect(r.outcome.document).toBe(outcome.document);
+      expect(r.outcome.totals.calls).toBe(4);
+      expect(r.trace.expired).toBe('initial_render');
+      expect(r.trace.error).toMatch(/最初の描画/);
+      expect(provider.requests).toHaveLength(0);
+      // 描画の部品に期限の合図を渡し、部品は後片付けをした
+      expect(reviewer.signals[0]?.aborted).toBe(true);
+      expect(reviewer.cleaned).toEqual([1]);
+    });
+
+    it('描画の部品が合図に従わなくても、期限で先へ進み検証済みの初稿を返す', async () => {
+      const { before, outcome } = draft();
+      const provider = scripted([repairReply('短い見出し')]);
+      const t0 = Date.now();
+      const r = await reviewAndRepair({
+        before,
+        outcome,
+        reviewer: hangingReviewer({ hangAt: [1], ignoreSignal: true }),
+        opts: opts(provider, outcome.document),
+        lang: 'ja',
+        responseLocale: 'ja',
+        budget: { timeMs: 60 },
+      });
+      expect(Date.now() - t0).toBeLessThan(2_000);
+      expect(r.outcome.document).toBe(outcome.document);
+      expect(r.trace.expired).toBe('initial_render');
+      expect(provider.requests).toHaveLength(0);
+    });
+
+    it('描き直しで期限が来たら、描き直しを中止させ、修正前の最良の候補を残す（その後の推論はしない）', async () => {
+      const { before, outcome } = draft();
+      const provider = scripted([repairReply('短い見出し')]);
+      const reviewer = hangingReviewer({ hangAt: [2] });
+      const r = await reviewAndRepair({
+        before,
+        outcome,
+        reviewer,
+        opts: opts(provider, outcome.document),
+        lang: 'ja',
+        responseLocale: 'ja',
+        budget: { timeMs: 150, maxRounds: 2 },
+      });
+      expect(r.outcome.document).toBe(outcome.document);
+      expect(r.trace.expired).toBe('rerender');
+      expect(r.trace.rounds).toHaveLength(1);
+      expect(r.trace.rounds[0]).toMatchObject({ repaired: [`heading_lines:${HERO}`], kept: false });
+      // 修正の推論 1 回だけ（期限の後に推論を始めない）。使った推論は数える
+      expect(provider.requests).toHaveLength(1);
+      expect(r.outcome.totals.calls).toBe(5);
+      expect(reviewer.calls).toBe(2);
+      expect(reviewer.signals[1]?.aborted).toBe(true);
+      expect(reviewer.cleaned).toEqual([2]);
+    });
+
+    it('修正の推論の途中で期限が来たら、残りの修正の推論を始めず、描き直さずに初稿を残す', async () => {
+      const { before, outcome } = draft();
+      const provider = scripted([repairReply('短い見出し')], 5_000);
+      const reviewer = hangingReviewer({ hangAt: [], ctaWrap: true });
+      const r = await reviewAndRepair({
+        before,
+        outcome,
+        reviewer,
+        opts: opts(provider, outcome.document),
+        lang: 'ja',
+        responseLocale: 'ja',
+        budget: { timeMs: 60 },
+      });
+      expect(r.outcome.document).toBe(outcome.document);
+      expect(r.trace.expired).toBe('repair');
+      // 見出しの修正（期限で中止）だけを送り、ボタンの修正は送らない
+      expect(provider.requests).toHaveLength(1);
+      expect(provider.requests[0]!.signal?.aborted).toBe(true);
+      expect(r.trace.rounds[0]!.failed).toEqual([
+        `heading_lines:${HERO}:ai_timeout`,
+        `cta_wrap:${HERO}:deadline`,
+      ]);
+      expect(reviewer.calls).toBe(1);
+      expect(r.outcome.totals.calls).toBe(5);
+    });
+
+    it('利用者の中止は、最初の描画の途中でもそのまま伝える（初稿と確認の使用量を合わせて）', async () => {
+      const { before, outcome } = draft();
+      const ctl = new AbortController();
+      const reviewer = hangingReviewer({ hangAt: [1] });
+      const p = reviewAndRepair({
+        before,
+        outcome,
+        reviewer,
+        opts: opts(scripted([repairReply('短い見出し')]), outcome.document, ctl.signal),
+        lang: 'ja',
+        responseLocale: 'ja',
+      });
+      setTimeout(() => ctl.abort(), 20);
+      const err = await p.catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AiError);
+      expect((err as AiError).code).toBe('ai_cancelled');
+      expect((err as AiError).usage?.calls).toBe(4);
+      expect(reviewer.cleaned).toEqual([1]);
+    });
+
+    it('利用者の中止は、描き直しの途中でもそのまま伝える（修正の推論も数える）', async () => {
+      const { before, outcome } = draft();
+      const ctl = new AbortController();
+      const reviewer = hangingReviewer({ hangAt: [2] });
+      const p = reviewAndRepair({
+        before,
+        outcome,
+        reviewer,
+        opts: opts(scripted([repairReply('短い見出し')]), outcome.document, ctl.signal),
+        lang: 'ja',
+        responseLocale: 'ja',
+      });
+      const timer = setInterval(() => {
+        if (reviewer.calls >= 2) {
+          clearInterval(timer);
+          ctl.abort();
+        }
+      }, 5);
+      const err = await p.catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AiError);
+      expect((err as AiError).usage?.calls).toBe(5);
+      expect(reviewer.cleaned).toEqual([2]);
+    });
   });
 
   it('欠陥がなければ推論も描き直しもしない', async () => {

@@ -212,26 +212,76 @@ export class BrowserRenderer implements Reviewer {
     try {
       return (await page.evaluate(MEASURE_SCRIPT)) as Measured;
     } finally {
-      await page.close();
+      await page.close().catch(() => undefined);
     }
   }
 
-  async review(doc: SiteDocument, lang: SiteLang): Promise<RenderIssue[]> {
+  /** 確認のために開いているブラウザの文脈の数（試験で後片付けを確かめる） */
+  get openContexts(): number {
+    return this.browser?.contexts().length ?? 0;
+  }
+
+  /** 描画の口に置いている確認用のページの数（試験で後片付けを確かめる） */
+  get loadedPages(): number {
+    return this.pages.size;
+  }
+
+  /**
+   * 文書を描いて欠陥を測る。signal が中止されたら、この確認で開いた文脈（ページ）をすべて閉じてから、中止の理由で
+   * 失敗にする。測定の終わりは待たない（Playwright の newPage は、文脈を閉じても終わらないことがある）。描画の口に
+   * 置いたページも消す（P1-A-005。ブラウザ自体は次の確認で使い回す）
+   */
+  async review(doc: SiteDocument, lang: SiteLang, signal?: AbortSignal): Promise<RenderIssue[]> {
+    signal?.throwIfAborted();
     await this.start();
+    signal?.throwIfAborted();
     const urls = this.load(doc, lang);
+    /** この確認で作った文脈（作成中を含む） */
+    const contexts = new Set<Promise<BrowserContext>>();
     try {
-      return await this.measureAll(urls);
+      const work = this.measureAll(urls, signal, contexts);
+      if (!signal) return await work;
+      return await new Promise<RenderIssue[]>((resolve, reject) => {
+        const onAbort = () => {
+          work.catch(() => undefined);
+          void Promise.allSettled(
+            [...contexts].map((c) => c.then((ctx) => ctx.close().catch(() => undefined))),
+          ).then(() => reject(signal.reason));
+        };
+        if (signal.aborted) return onAbort();
+        signal.addEventListener('abort', onAbort, { once: true });
+        work.then(
+          (v) => {
+            signal.removeEventListener('abort', onAbort);
+            resolve(v);
+          },
+          (e: unknown) => {
+            // 中止による失敗は、文脈を閉じ終えてから onAbort が伝える
+            if (signal.aborted) return;
+            signal.removeEventListener('abort', onAbort);
+            reject(e);
+          },
+        );
+      });
     } finally {
       for (const url of urls.values()) this.pages.delete(new URL(url).pathname);
     }
   }
 
-  private async measureAll(urls: Map<string, string>): Promise<RenderIssue[]> {
+  private async measureAll(
+    urls: Map<string, string>,
+    signal: AbortSignal | undefined,
+    contexts: Set<Promise<BrowserContext>>,
+  ): Promise<RenderIssue[]> {
     const issues: RenderIssue[] = [];
     for (const viewport of ['desktop', 'mobile'] as const) {
-      const ctx = await this.context(viewport);
+      signal?.throwIfAborted();
+      const created = this.context(viewport);
+      contexts.add(created);
+      const ctx = await created;
       try {
         for (const [pageId, url] of urls) {
+          signal?.throwIfAborted();
           const m = await this.measure(ctx, url);
           if (m.overflow > 1)
             issues.push({
@@ -292,7 +342,8 @@ export class BrowserRenderer implements Reviewer {
             issues.push({ kind: 'scene_missing', pageId, viewport, measured: 0, limit: 1 });
         }
       } finally {
-        await ctx.close();
+        await ctx.close().catch(() => undefined);
+        contexts.delete(created);
       }
     }
     return issues;

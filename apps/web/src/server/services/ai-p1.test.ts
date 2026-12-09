@@ -17,7 +17,7 @@ import { editFixtureDoc } from '../ai/fixtures';
 import { BrowserRenderer } from '../ai/p1/browser-reviewer';
 import { P1_EDIT_PROMPT_VERSION } from '../ai/p1/edit';
 import { P1_PROMPT_VERSION } from '../ai/p1/prompts';
-import { REVIEW_VERSION } from '../ai/p1/render-review';
+import { REVIEW_VERSION, type RenderIssue, type Reviewer } from '../ai/p1/render-review';
 import type { CompletionRequest, InferenceProvider } from '../ai/provider';
 import { SimulatedProvider } from '../ai/simulated';
 import { getConfig, resetConfigForTests } from '../config';
@@ -27,7 +27,7 @@ import { AppError } from '../errors';
 import { JobWorker } from '../jobs/worker';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
-import { applyProposal, createAiRunHandler, getAiRun, requestAiRun } from './ai';
+import { applyProposal, cancelAiRun, createAiRunHandler, getAiRun, requestAiRun } from './ai';
 import type { OrgContext } from './context';
 import { requestPublish } from './publications';
 import { createPublishHandler } from './publish-build';
@@ -75,6 +75,9 @@ const provider = (): InferenceProvider => {
 
 const rid = () => `req_${randomUUID()}`;
 
+/** 描画の確認の部品の差し替え（P1-A-005。期限・中止の試験で、終わらない描画を使う） */
+let reviewerOverride: Reviewer | null = null;
+
 async function runJobs(type: 'ai.run' | 'site.publish') {
   await db.execute(
     sql`update jobs set run_at = now() where type = ${type} and status = 'queued' and org_id = ${owner.ctx.orgId}::uuid`,
@@ -84,7 +87,7 @@ async function runJobs(type: 'ai.run' | 'site.publish') {
     handlers: [
       createAiRunHandler({
         provider,
-        renderReviewer: () => new BrowserRenderer(getConfig().SITE_RUNTIME_DIR),
+        renderReviewer: () => reviewerOverride ?? new BrowserRenderer(getConfig().SITE_RUNTIME_DIR),
       }),
       createPublishHandler(),
     ],
@@ -188,6 +191,7 @@ afterAll(async () => {
 beforeEach(async () => {
   requests.length = 0;
   scripted = null;
+  reviewerOverride = null;
   resetServeCacheForTests();
   const s = await createSite(owner.ctx, { name: `P1 ${randomUUID().slice(0, 6)}` });
   siteId = s.site.id;
@@ -289,6 +293,128 @@ describe('P1：日本語の管理画面から韓国語の見出しだけを直�
     expect((err as AppError).code).toBe('ai_stale');
     const now = (await getDraft(owner.ctx, siteId)).document;
     expect(now.translations!.ko![HEADING_KEY]!.v).toBe('사람이 고친 제목');
+  });
+});
+
+/** 中止の合図が来るまで終わらない描画（P1-A-005）。始まったこと・受けた合図・後片付けを記録する */
+function hangingReviewer() {
+  let started!: () => void;
+  const r = {
+    version: 'hanging-job-1',
+    started: new Promise<void>((resolve) => (started = resolve)),
+    signals: [] as (AbortSignal | undefined)[],
+    cleaned: 0,
+    review(_doc: SiteDocument, _lang: string, signal?: AbortSignal) {
+      r.signals.push(signal);
+      started();
+      return new Promise<RenderIssue[]>((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          r.cleaned++;
+          reject(new Error('描画を中止しました'));
+        });
+      });
+    },
+  };
+  return r;
+}
+
+/** 描画の確認を on にし、時間の上限を短くして試す */
+async function withReview<T>(ms: number, fn: () => Promise<T>): Promise<T> {
+  const saved = { review: process.env.AI_RENDER_REVIEW, ms: process.env.AI_RENDER_REVIEW_MS };
+  process.env.AI_RENDER_REVIEW = 'on';
+  process.env.AI_RENDER_REVIEW_MS = String(ms);
+  resetConfigForTests();
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of [
+      ['AI_RENDER_REVIEW', saved.review],
+      ['AI_RENDER_REVIEW_MS', saved.ms],
+    ] as const)
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    resetConfigForTests();
+  }
+}
+
+const BRIEF =
+  '店舗やオフィス向けのリング型LED照明「リングライト R1」を紹介し、資料請求につなげたい。';
+
+describe('P1 の初稿：描画の確認の 1 つの期限と利用者の中止（P1-A-005、ジョブと DB）', () => {
+  const revisions = async () =>
+    (
+      await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx
+          .select({ id: siteRevisions.id })
+          .from(siteRevisions)
+          .where(eq(siteRevisions.siteId, siteId)),
+      )
+    ).length;
+
+  it('最初の描画で期限が来たら、描画を中止させ、検証済みの初稿を保存する（修正の推論はしない）', async () => {
+    const reviewer = hangingReviewer();
+    reviewerOverride = reviewer;
+    await withReview(300, async () => {
+      const revs = await revisions();
+      const d = await getDraft(owner.ctx, siteId);
+      const { run } = await requestAiRun(owner.ctx, siteId, {
+        kind: 'draft',
+        instruction: BRIEF,
+        requestId: rid(),
+        baseRevisionId: d.revision.id,
+      });
+      const t0 = Date.now();
+      await runJobs('ai.run');
+      expect(Date.now() - t0).toBeLessThan(10_000);
+      const done = await getAiRun(owner.ctx, siteId, run.id);
+      expect(done.status).toBe('succeeded');
+      expect(done.resultRevisionId).toBeTruthy();
+      expect(await revisions()).toBe(revs + 1);
+      // 推論は初稿の分だけ（計画 1 回 + ページの数）。期限の後に修正の推論を始めない
+      const after = (await getDraft(owner.ctx, siteId)).document;
+      expect(requests.every((r) => r.schemaName !== 'site_edit')).toBe(true);
+      expect(done.usage.calls).toBe(1 + after.pages.length);
+      expect(done.usage.calls).toBe(requests.length);
+      // 描画の部品は期限の合図を受けて後片付けをした
+      expect(reviewer.signals[0]?.aborted).toBe(true);
+      expect(reviewer.cleaned).toBe(1);
+    });
+  });
+
+  it('描画の途中で利用者が中止したら、描画を中止させ、初稿を保存せず、使った推論を数える', async () => {
+    const reviewer = hangingReviewer();
+    reviewerOverride = reviewer;
+    await withReview(60_000, async () => {
+      const before = await getDraft(owner.ctx, siteId);
+      const revs = await revisions();
+      const { run } = await requestAiRun(owner.ctx, siteId, {
+        kind: 'draft',
+        instruction: BRIEF,
+        requestId: rid(),
+        baseRevisionId: before.revision.id,
+      });
+      const working = runJobs('ai.run');
+      await reviewer.started;
+      await cancelAiRun(owner.ctx, siteId, run.id);
+      await working;
+      const done = await getAiRun(owner.ctx, siteId, run.id);
+      expect(done.status).toBe('cancelled');
+      expect(done.resultRevisionId).toBeFalsy();
+      expect(await revisions()).toBe(revs);
+      const now = await getDraft(owner.ctx, siteId);
+      expect(now.revision.id).toBe(before.revision.id);
+      expect(reviewer.signals[0]?.aborted).toBe(true);
+      expect(reviewer.cleaned).toBe(1);
+      // 中止までに使った推論（初稿の分）は数える（ワーカーは中止で先に戻り、処理の後始末が使用量を足す）
+      expect(requests.length).toBeGreaterThan(0);
+      await expect
+        .poll(async () => (await getAiRun(owner.ctx, siteId, run.id)).usage.calls, {
+          timeout: 5_000,
+        })
+        .toBe(requests.length);
+      expect((await getAiRun(owner.ctx, siteId, run.id)).status).toBe('cancelled');
+      expect(await revisions()).toBe(revs);
+    });
   });
 });
 

@@ -1,8 +1,22 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { chromium } from '@playwright/test';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { editFixtureDoc } from '../fixtures';
 import { BrowserRenderer } from './browser-reviewer';
+
+/**
+ * 実際のブラウザで確かめる試験は、Chromium と公開用の 3D 実行部品（pnpm build の dist/site-runtime）があるときだけ
+ * 動かす。CI の統合試験の段（ビルドと Chromium の導入の後）では REQUIRE_BROWSER_TESTS=1 で、ないときは失敗にする
+ */
+const RUNTIME = 'dist/site-runtime';
+const browserReady =
+  existsSync(path.join(RUNTIME, 'manifest.json')) &&
+  existsSync(process.env.PLAYWRIGHT_CHROMIUM_PATH ?? chromium.executablePath());
+if (process.env.REQUIRE_BROWSER_TESTS === '1' && !browserReady)
+  throw new Error('REQUIRE_BROWSER_TESTS=1 ですが、Chromium か dist/site-runtime がありません');
 
 describe('描画の確認のブラウザ（BrowserRenderer）', () => {
   const saved = process.env.PLAYWRIGHT_CHROMIUM_PATH;
@@ -39,3 +53,48 @@ describe('描画の確認のブラウザ（BrowserRenderer）', () => {
     }
   });
 });
+
+describe.skipIf(!browserReady)(
+  '描画の確認のブラウザの中止と後片付け（P1-A-005、実際の Chromium）',
+  () => {
+    const r = new BrowserRenderer(RUNTIME);
+    afterAll(() => r.close());
+    const doc = editFixtureDoc();
+
+    it('中止されていなければ全ページを測り、文脈とページを片付ける', async () => {
+      const issues = await r.review(doc, 'ja');
+      expect(Array.isArray(issues)).toBe(true);
+      expect(r.openContexts).toBe(0);
+      expect(r.loadedPages).toBe(0);
+    });
+
+    it('測っている途中で中止されたら、開いている文脈を閉じて失敗にし、次の確認ではブラウザを使い回す', async () => {
+      const ctl = new AbortController();
+      const p = r.review(doc, 'ja', ctl.signal);
+      // 文脈を開いた（ページの読み込み・測定の途中）ところで中止する
+      await new Promise<void>((resolve) => {
+        const t = setInterval(() => {
+          if (r.openContexts > 0) {
+            clearInterval(t);
+            resolve();
+          }
+        }, 2);
+      });
+      ctl.abort(new Error('期限'));
+      await expect(p).rejects.toThrow('期限');
+      expect(r.openContexts).toBe(0);
+      expect(r.loadedPages).toBe(0);
+      // ブラウザは閉じない（次の確認で使い回す）
+      await expect(r.review(doc, 'ja')).resolves.toBeInstanceOf(Array);
+      expect(r.openContexts).toBe(0);
+    });
+
+    it('中止済みの合図では、ページを置かず文脈も開かない', async () => {
+      const ctl = new AbortController();
+      ctl.abort(new Error('中止済み'));
+      await expect(r.review(doc, 'ja', ctl.signal)).rejects.toThrow('中止済み');
+      expect(r.openContexts).toBe(0);
+      expect(r.loadedPages).toBe(0);
+    });
+  },
+);

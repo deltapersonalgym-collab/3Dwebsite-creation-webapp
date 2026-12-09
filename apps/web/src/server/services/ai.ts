@@ -781,7 +781,8 @@ export function pipelineVersions(kind: string): { prompt: string; catalog: strin
 
 /**
  * P1 の初稿の描画の確認と修正（AI_RENDER_REVIEW=on のときだけ）。修正の推論は同じ原価の押さえ（MeteredProvider）と
- * 同じ中止の合図で数える。描画・修正が失敗したら、検証済みの初稿をそのまま返す（利用者の中止だけは伝える）
+ * 同じ中止の合図で数える。最初の描画・修正・描き直しは 1 つの期限（AI_RENDER_REVIEW_MS）で止める。描画・修正が
+ * 失敗したり期限が来たりしたら、最良の検証済みの候補（少なくとも検証済みの初稿）を返す（利用者の中止だけは伝える）
  */
 async function withRenderReview(
   reviewer: Reviewer | null,
@@ -805,10 +806,12 @@ async function withRenderReview(
     opts,
     lang,
     responseLocale,
+    budget: { timeMs: c.AI_RENDER_REVIEW_MS },
   });
   log.info('ai.render_review', {
     runId,
     ms: r.trace.ms,
+    expired: r.trace.expired,
     initial: r.trace.initialIssues?.length ?? null,
     final: r.trace.finalIssues?.length ?? null,
     rounds: r.trace.rounds.map((x) => ({ kept: x.kept, repaired: x.repaired, failed: x.failed })),
