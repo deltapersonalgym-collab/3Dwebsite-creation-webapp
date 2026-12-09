@@ -21,6 +21,7 @@ import {
   type GroundedPlan,
   type PageSkeleton,
 } from './brief-plan';
+import { readablePrimary } from './guidance';
 import { pageMessages, planMessages } from './prompts';
 
 export interface P1DraftOptions extends PipelineOptions {
@@ -325,10 +326,15 @@ export async function runDraftP1(opts: P1DraftOptions): Promise<Outcome> {
     adjustments: g.adjustments,
     pageProblems,
   });
+  // 主ボタンの白い文字が読める主色にする（同じ色味で暗くする）
+  const theme = g.plan.theme && {
+    ...g.plan.theme,
+    ...(g.plan.theme.primary ? { primary: readablePrimary(g.plan.theme.primary) } : {}),
+  };
   const sitePlan = {
     status: 'ok' as const,
     siteName: g.plan.siteName,
-    ...(g.plan.theme ? { theme: g.plan.theme } : {}),
+    ...(theme ? { theme } : {}),
     pages,
     navigation: pages.map((p) => p.key),
     usedFacts: g.pages.flatMap((p) => p.facts.map((f) => f.key)),

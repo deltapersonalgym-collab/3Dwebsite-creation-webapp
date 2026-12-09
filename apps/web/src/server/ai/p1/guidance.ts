@@ -4,7 +4,7 @@ import type { ScenePreset } from '@mirai/site-schema';
  * P1 の設計の知見（3D の演出の系統ごとの、ページの骨組み・主ボタン・3D の使い方・文章の長さ）。
  * プロンプト（計画・ページの文章）と、計画からの決定的な骨組みの生成に使う。変えたら版を上げる（評価の比較条件）。
  */
-export const GUIDANCE_VERSION = 'guidance-2026-12-09.1';
+export const GUIDANCE_VERSION = 'guidance-2026-12-09.2';
 
 /** 出所と使ってよい範囲（P1 の要件：設計の知見・固定の例の出所と許諾を記録する） */
 export const GUIDANCE_PROVENANCE = {
@@ -113,3 +113,28 @@ export const BACKGROUND_BY_LIGHTING: Record<FamilyGuide['lighting'], string> = {
   dramatic: '#1f2328',
   daylight: '#f3f6f2',
 };
+
+/** WCAG の相対輝度（#rrggbb） */
+function luminance(hex: string): number {
+  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const [r, g, b] = v.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+/** 白い文字とのコントラスト比 */
+export const contrastWithWhite = (hex: string) => 1.05 / (luminance(hex) + 0.05);
+
+/**
+ * 主ボタンの色（公開ページの主ボタンは白い文字）を、白い文字のコントラスト比が 4.5 以上になるまで同じ色味のまま暗くする
+ * （WCAG 2.2 の 1.4.3。描画の確認で測った欠陥 cta_contrast を初稿の段で防ぐ）。直さなければそのまま返す
+ */
+export function readablePrimary(hex: string): string {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex) || contrastWithWhite(hex) >= 4.5) return hex;
+  let rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  let out = hex;
+  for (let i = 0; i < 40 && contrastWithWhite(out) < 4.5; i++) {
+    rgb = rgb.map((c) => Math.floor(c * 0.92));
+    out = `#${rgb.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+  }
+  return out;
+}

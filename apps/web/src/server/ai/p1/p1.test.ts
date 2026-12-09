@@ -6,6 +6,7 @@ import { AiError, type CompletionRequest, type InferenceProvider } from '../prov
 import { SimulatedProvider } from '../simulated';
 import { factShown, groundPlan, type BriefPlanOk } from './brief-plan';
 import { conformPage, runDraftP1 } from './draft';
+import { contrastWithWhite, readablePrimary } from './guidance';
 import { allowedOps, editContext, opProblems, runEditP1 } from './edit';
 
 const base = { maxTokens: 4000, temperature: 0.2 };
@@ -207,6 +208,46 @@ describe('P1 の初稿', () => {
     expect(r.totals.calls).toBe(1 + r.document.pages.length);
     // 入力の文書は変えない
     expect(doc.pages.length).toBe(1);
+  });
+
+  it('計画の主色が淡く主ボタンの白い文字が読めなければ、同じ色味で 4.5:1 以上に暗くする', async () => {
+    expect(readablePrimary('#c2410c')).toBe('#c2410c');
+    expect(contrastWithWhite('#facc15')).toBeLessThan(2);
+    const fixed = readablePrimary('#facc15');
+    expect(contrastWithWhite(fixed)).toBeGreaterThanOrEqual(4.5);
+    // 色味（赤・緑・青の比）は保つ
+    const ch = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const [red, green] = ch(fixed);
+    expect(red! / green!).toBeCloseTo(0xfa / 0xcc, 1);
+
+    // 計画（【P1:計画】）の応答に淡い主色を足す模擬
+    const inner = sim();
+    const provider: InferenceProvider = {
+      ...inner,
+      driver: inner.driver,
+      model: inner.model,
+      revision: inner.revision,
+      simulated: true,
+      async complete(req) {
+        const res = await inner.complete(req);
+        if (!req.messages[0]!.content.startsWith('【P1:計画】')) return res;
+        const plan = JSON.parse(res.text) as Record<string, unknown>;
+        return { ...res, text: JSON.stringify({ ...plan, theme: { primary: '#facc15' } }) };
+      },
+    };
+    const r = await runDraftP1({
+      ...base,
+      provider,
+      facts: lightingFacts(),
+      doc: createStarterDocument({ name: 'New site', lang: 'ja' }),
+      brief: '店舗やオフィス向けのリング型LED照明を紹介し、資料請求につなげたい。',
+      currentSiteName: 'New site',
+      contentLocale: 'ja',
+      responseLocale: 'ja',
+    });
+    expect(r.status).toBe('applied');
+    if (r.status !== 'applied') return;
+    expect(r.document.theme.colors.primary.toLowerCase()).toBe(fixed);
   });
 
   it('計画が確認の質問なら、ページの推論をせずに質問を返す', async () => {
