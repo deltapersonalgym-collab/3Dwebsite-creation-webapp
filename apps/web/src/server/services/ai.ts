@@ -1046,6 +1046,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                       currentSiteName: doc.meta.name,
                       contentLocale: defaultLang(doc),
                       responseLocale: rloc,
+                      pageConcurrency: c.AI_P1_PAGE_CONCURRENCY,
                       assets: [
                         ...hints,
                         ...(doc.theme.logo

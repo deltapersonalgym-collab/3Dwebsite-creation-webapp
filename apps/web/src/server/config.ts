@@ -93,6 +93,8 @@ const configSchema = z.object({
    * （本番のワーカーの像に入れるのは P2）。改善の証跡が揃うまで既定は off
    */
   AI_RENDER_REVIEW: z.enum(['off', 'on']).default('off'),
+  /** P1 の初稿で同時に送るページの文章の推論の数（推論サービスが並行に処理できる数に合わせる） */
+  AI_P1_PAGE_CONCURRENCY: z.coerce.number().int().min(1).max(6).default(3),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_000).default(6000),
   AI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
   /** 原価計算の単価（100万トークンあたりの円）。自前配信は GPU 費用から換算した値 */

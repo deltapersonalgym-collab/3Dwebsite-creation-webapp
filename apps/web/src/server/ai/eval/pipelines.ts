@@ -1,4 +1,5 @@
 import type { SiteDocument, SiteLang } from '@mirai/site-schema';
+import { getConfig } from '../../config';
 import { CATALOG_VERSION } from '../catalog';
 import type { FactInput } from '../fact-guard';
 import { runDraft, runEdit, type Outcome } from '../pipeline';
@@ -103,6 +104,7 @@ export const P1_PIPELINE: EvalPipeline = {
       })),
       maxTokens: a.maxTokens,
       temperature: a.temperature,
+      pageConcurrency: getConfig().AI_P1_PAGE_CONCURRENCY,
       onTrace: a.onTrace,
     }),
   edit: (a) =>

@@ -113,6 +113,8 @@ if (values.suite) {
       responseFormat: c.AI_RESPONSE_FORMAT,
       timeoutMs: c.AI_TIMEOUT_MS,
       review: values.review,
+      pipeline: c.AI_PIPELINE,
+      p1PageConcurrency: c.AI_P1_PAGE_CONCURRENCY,
     },
     codeSha: codeSha ?? undefined,
     repeat: Number(values.repeat) || 1,
