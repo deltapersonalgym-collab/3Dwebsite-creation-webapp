@@ -118,13 +118,13 @@ export async function createTicket(ctx: OrgContext, raw: unknown) {
       .onConflictDoNothing({ target: [supportTickets.orgId, supportTickets.requestId] })
       .returning();
     if (!ticket) {
+      // 同じ requestId の再送は、見てよい問い合わせ（自分の問い合わせ・管理者）だけを返す
       const [same] = await tx
         .select()
         .from(supportTickets)
-        .where(
-          and(eq(supportTickets.orgId, ctx.orgId), eq(supportTickets.requestId, input.requestId)),
-        );
-      return { ticket: same!, created: false };
+        .where(and(eq(supportTickets.requestId, input.requestId), visibleTo(ctx)));
+      if (!same) throw conflict('request_id_conflict', 'この requestId は使われています');
+      return { ticket: same, created: false };
     }
     await tx.insert(supportMessages).values({
       ticketId: ticket.id,

@@ -30,10 +30,30 @@ export const errors = defineMessages({
     edit_forbidden_field: 'この項目はこの操作では変更できません',
     ai_busy: 'このサイトではAIが作業中です。完了するか中止してから依頼してください',
     ai_disabled: '運営者がAIの受付を一時停止しています。手動の編集は続けられます',
-    ai_budget_exceeded: '今月のAI利用の上限に達しました。手動の編集は続けられます',
+    ai_budget_exceeded:
+      'この組織の今月のAI利用の上限に達したため、AIへの依頼を止めました。{date}に戻ります。手動の編集・保存・公開中のサイトはそのまま続けられます',
+    ai_platform_budget:
+      'サービス全体の今月のAIの受付の上限に達したため、新しい依頼を受け付けていません。遅くとも{date}に再開します。手動の編集・保存・公開は続けられます',
+    email_unverified:
+      'AIを使うには、メールアドレスの確認が必要です。確認メールのリンクを開いてください（「AIに依頼」の欄から再送できます）。手動の編集・保存は続けられます',
+    ai_free_allowance_exhausted:
+      '今月の無料のAIの枠（参加しているすべての組織で1人1つ）の残りが、1回の依頼に確保する額に足りないため、AIへの依頼を止めました。{date}に戻ります（実行中の依頼が終わると、使わなかった分は戻ります）。有料の契約のある組織では、その組織の枠でAIを使えます。手動の編集・保存は続けられます',
+    ai_run_budget:
+      '無料の枠で1回の依頼に使える上限を超えるため、AIの処理を止めました。下書きは変わっていません。対象を絞った短い依頼にして、もう一度お試しください',
+    ai_free_allowance_unavailable:
+      '有料の契約のない組織では、いまAIの無料の枠を提供していません。AIは有料の契約のある組織で使えます。手動の編集・保存は続けられます',
     ai_stale: 'この部品はAIへの依頼の後に変更されたため、AIの提案を適用しませんでした',
     ai_not_proposed: 'この提案は適用・破棄済みか、まだ準備ができていません',
     approval_required: '公開には承認が必要です',
+    approval_outdated: '承認の後に素材が差し替えられました。もう一度承認を依頼してください',
+    self_approval_forbidden:
+      '自分が依頼した、または公開の差分に自分の変更が含まれる版は承認できません。ほかの承認者に依頼してください',
+    approval_provenance_unknown:
+      '誰が変えたか記録から確かめられない変更が残っているため、承認できません。編集の権限を持つ人が該当の項目を編集し直すか公開中の内容に戻してから、承認を依頼し直してください',
+    review_outdated:
+      '依頼の後に内容が変わったため、この依頼は無効になりました。もう一度依頼してください',
+    restore_approval_outdated:
+      '復元の承認の後に公開中の版が変わったため、この承認では戻せません。もう一度承認を依頼してください',
     org_deletion_scheduled: 'この組織は削除の予定があるため、変更できません',
   },
   en: {
@@ -62,10 +82,30 @@ export const errors = defineMessages({
     ai_busy: 'AI is already working on this site. Wait for it to finish or cancel it first.',
     ai_disabled:
       'AI requests are temporarily paused by the operator. You can keep editing manually.',
-    ai_budget_exceeded: 'This month’s AI limit has been reached. You can keep editing manually.',
+    ai_budget_exceeded:
+      'This organization has reached this month’s AI limit, so the AI request was stopped. It resets on {date}. You can keep editing and saving manually, and published sites stay online.',
+    ai_platform_budget:
+      'The service-wide AI limit for this month has been reached, so new AI requests are paused until {date} at the latest. You can keep editing, saving and publishing manually.',
+    email_unverified:
+      'Verify your email address to use AI. Open the link in the confirmation email (you can resend it from “Ask AI”). You can keep editing and saving manually.',
+    ai_free_allowance_exhausted:
+      'Not enough of this month’s free AI allowance (one per person across all your organizations) remains to reserve a new request, so the AI request was stopped. It resets on {date} (unused amounts return when running requests finish). Organizations with a paid plan can still use AI from their own allowance. You can keep editing and saving manually.',
+    ai_run_budget:
+      'The AI request was stopped because it would exceed the amount one free-allowance request may use. Your draft is unchanged. Try a shorter request with a narrower target.',
+    ai_free_allowance_unavailable:
+      'A free AI allowance is not currently offered for organizations without a paid plan. AI is available in organizations with a paid plan. You can keep editing and saving manually.',
     ai_stale: 'This part changed after you asked the AI, so the suggestion was not applied.',
     ai_not_proposed: 'This suggestion was already applied or discarded, or is not ready yet.',
     approval_required: 'Publishing requires approval.',
+    approval_outdated: 'An asset was replaced after approval. Request approval again.',
+    self_approval_forbidden:
+      'You cannot approve a request you made, or one whose changes include your own work. Ask another approver.',
+    approval_provenance_unknown:
+      'This version contains changes whose author cannot be confirmed, so it cannot be approved. Have someone with edit rights edit the affected items again or set them back to the live content, then request approval again.',
+    review_outdated:
+      'Things changed after the request, so it is no longer valid. Please request again.',
+    restore_approval_outdated:
+      'The live version changed after the restore was approved, so that approval cannot be used. Request approval again.',
     org_deletion_scheduled: 'This organization is scheduled for deletion and cannot be changed.',
   },
   ko: {
@@ -93,10 +133,29 @@ export const errors = defineMessages({
     edit_forbidden_field: '이 항목은 이 작업으로 변경할 수 없습니다.',
     ai_busy: '이 사이트에서 AI가 작업 중입니다. 끝나거나 중지한 뒤에 요청해 주세요.',
     ai_disabled: '운영자가 AI 요청을 일시 중지했습니다. 수동 편집은 계속할 수 있습니다.',
-    ai_budget_exceeded: '이번 달 AI 사용 한도에 도달했습니다. 수동 편집은 계속할 수 있습니다.',
+    ai_budget_exceeded:
+      '이 조직의 이번 달 AI 이용 한도에 도달해 AI 요청을 중지했습니다. {date}에 다시 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있고 공개 중인 사이트는 그대로 유지됩니다.',
+    ai_platform_budget:
+      '서비스 전체의 이번 달 AI 접수 한도에 도달해 새 요청을 받지 않습니다. 늦어도 {date}에 재개합니다. 수동 편집·저장·공개는 계속할 수 있습니다.',
+    email_unverified:
+      'AI를 사용하려면 이메일 주소 확인이 필요합니다. 확인 메일의 링크를 열어 주세요(“AI에 요청”에서 다시 보낼 수 있습니다). 수동 편집·저장은 계속할 수 있습니다.',
+    ai_free_allowance_exhausted:
+      '이번 달 무료 AI 한도(참여한 모든 조직에서 1인 1개)의 남은 금액이 요청 1건에 확보하는 금액보다 적어 AI 요청을 중지했습니다. {date}에 다시 사용할 수 있습니다(진행 중인 요청이 끝나면 쓰지 않은 금액은 돌아옵니다). 유료 계약이 있는 조직에서는 그 조직의 한도로 AI를 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있습니다.',
+    ai_run_budget:
+      '무료 한도에서 요청 1건이 쓸 수 있는 금액을 넘게 되어 AI 처리를 중지했습니다. 초안은 바뀌지 않았습니다. 대상을 좁힌 짧은 요청으로 다시 시도하세요.',
+    ai_free_allowance_unavailable:
+      '유료 계약이 없는 조직에는 현재 무료 AI 한도를 제공하지 않습니다. AI는 유료 계약이 있는 조직에서 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있습니다.',
     ai_stale: 'AI에 요청한 뒤 이 부품이 변경되어 AI 제안을 적용하지 않았습니다.',
     ai_not_proposed: '이미 적용 또는 버린 제안이거나 아직 준비되지 않았습니다.',
     approval_required: '공개하려면 승인이 필요합니다.',
+    approval_outdated: '승인 후 소재가 교체되었습니다. 다시 승인을 요청하세요.',
+    self_approval_forbidden:
+      '내가 요청했거나 내 변경이 포함된 요청은 승인할 수 없습니다. 다른 승인자에게 요청하세요.',
+    approval_provenance_unknown:
+      '누가 변경했는지 기록으로 확인할 수 없는 변경이 남아 있어 승인할 수 없습니다. 편집 권한이 있는 사람이 해당 항목을 다시 편집하거나 공개 중인 내용으로 되돌린 뒤 다시 승인을 요청하세요.',
+    review_outdated: '요청 후 내용이 바뀌어 이 요청은 무효가 되었습니다. 다시 요청하세요.',
+    restore_approval_outdated:
+      '복원 승인 후 공개 중인 버전이 바뀌어 이 승인으로는 되돌릴 수 없습니다. 다시 승인을 요청하세요.',
     org_deletion_scheduled: '이 조직은 삭제 예정이라 변경할 수 없습니다.',
   },
 });

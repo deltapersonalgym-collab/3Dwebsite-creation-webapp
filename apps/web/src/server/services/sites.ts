@@ -11,6 +11,7 @@ import {
   type Change,
   type EditOp,
   type SiteDocument,
+  hasForbiddenKey,
 } from '@mirai/site-schema';
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -381,6 +382,9 @@ export async function applyEdit(
   } = {},
 ): Promise<EditResult> {
   requirePermission(ctx, opts.permission ?? 'site.edit');
+  // 検証（zod）は own property の __proto__ を黙って捨てるため、その前に断る（AI の提案・内部の呼び出しも同じ入口）
+  if (hasForbiddenKey(raw))
+    throw badRequest('使えない名前（__proto__ など）を含む編集は保存できません');
   const input = EditInput.parse(raw);
   return inOrg(ctx, async (tx) => {
     const result = await applyEditIn(tx, ctx, siteId, input, source);
@@ -679,15 +683,20 @@ export async function undoRevision(
 }
 
 export async function updateSite(ctx: OrgContext, siteId: string, raw: unknown) {
-  requirePermission(ctx, 'site.edit');
+  requirePermission(ctx, 'site.view');
   const input = z
     .object({
       name: z.string().trim().min(1).max(100).optional(),
       archived: z.boolean().optional(),
     })
     .parse(raw);
+  // 名前の変更は編集の権限。アーカイブ（公開サイトの配信を止める・再開する）は公開と同じ権限
+  if (input.name !== undefined || input.archived === undefined) requirePermission(ctx, 'site.edit');
+  if (input.archived !== undefined) requirePermission(ctx, 'site.publish');
   return inOrg(ctx, async (tx) => {
     const site = await loadSite(tx, ctx, siteId, true);
+    // アーカイブから戻すと、サイトの数（プランの上限）に再び数える。上限を超えるなら戻さない
+    if (input.archived === false && site.archivedAt) await enforceLimit(tx, ctx.orgId, 'sites');
     const [updated] = await tx
       .update(sites)
       .set({

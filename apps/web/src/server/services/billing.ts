@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { can } from '../authz';
 import {
   computeEntitlements,
   loadEntitlements,
@@ -208,6 +209,8 @@ export type BillingAccountView = ReturnType<typeof accountView>;
 export async function getBillingOverview(ctx: OrgContext) {
   requirePermission(ctx, 'org.view');
   const config = getConfig();
+  // 請求書（一覧・金額・ダウンロードのリンク）は所有者・管理者だけ（D-14）。他の役割には返さない
+  const canViewInvoices = can(ctx.role, 'billing.view');
   const { account, entitlements, usage, invoices } = await inOrg(ctx, async (tx) => {
     const [account] = await tx
       .select()
@@ -215,12 +218,14 @@ export async function getBillingOverview(ctx: OrgContext) {
       .where(eq(billingAccounts.orgId, ctx.orgId));
     const entitlements = await loadEntitlements(tx, ctx.orgId, config);
     const usage = await usageCounts(tx, ctx.orgId);
-    const invoices = await tx
-      .select()
-      .from(billingInvoices)
-      .where(eq(billingInvoices.orgId, ctx.orgId))
-      .orderBy(desc(billingInvoices.issuedAt))
-      .limit(24);
+    const invoices = canViewInvoices
+      ? await tx
+          .select()
+          .from(billingInvoices)
+          .where(eq(billingInvoices.orgId, ctx.orgId))
+          .orderBy(desc(billingInvoices.issuedAt))
+          .limit(24)
+      : null;
     return { account: account ?? null, entitlements, usage, invoices };
   });
   const prices = await getPlanPrices(config);
@@ -240,19 +245,21 @@ export async function getBillingOverview(ctx: OrgContext) {
       /** 今の利用量で収まらない項目（下位への変更の前に減らすもの） */
       overLimits: overLimits(key, usage),
     })),
-    invoices: invoices.map((i) => ({
-      id: i.id,
-      number: i.number,
-      status: i.status,
-      currency: i.currency,
-      total: i.total,
-      amountPaid: i.amountPaid,
-      refundedAmount: i.refundedAmount,
-      periodStart: i.periodStart,
-      periodEnd: i.periodEnd,
-      issuedAt: i.issuedAt,
-      hostedInvoiceUrl: i.hostedInvoiceUrl,
-    })),
+    canViewInvoices,
+    invoices:
+      invoices?.map((i) => ({
+        id: i.id,
+        number: i.number,
+        status: i.status,
+        currency: i.currency,
+        total: i.total,
+        amountPaid: i.amountPaid,
+        refundedAmount: i.refundedAmount,
+        periodStart: i.periodStart,
+        periodEnd: i.periodEnd,
+        issuedAt: i.issuedAt,
+        hostedInvoiceUrl: i.hostedInvoiceUrl,
+      })) ?? null,
   };
 }
 

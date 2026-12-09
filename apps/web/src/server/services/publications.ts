@@ -31,10 +31,17 @@ import {
   type AssetLookupEntry,
   type CheckFact,
 } from '../publish/checks';
-import { computeRedirects, manifestPages, seoSummary, type PageSeoSummary } from '../publish/seo';
+import { loadRedirectEvidence } from '../publish/redirect-evidence';
+import {
+  computeRedirects,
+  manifestPages,
+  REDIRECTS_VERSION,
+  seoSummary,
+  type PageSeoSummary,
+} from '../publish/seo';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
-import { approvalForPublish } from './reviews';
+import { approvalForPublish, approvalForRestore } from './reviews';
 import { inOrg, requirePermission, type OrgContext } from './context';
 
 export const PUBLISH_JOB = 'site.publish';
@@ -322,9 +329,15 @@ export async function requestPublish(
       );
     }
     // 承認が必須の組織では、この版の承認が必要（承認の後に下書きが変われば先頭の版が変わり、ここで断る）
-    const review = await approvalForPublish(tx, ctx.orgId, siteId, input.revisionId);
     const loaded = await loadDocument(tx, ctx.orgId, siteId, input.revisionId);
     if (!loaded) throw notFound('版');
+    const review = await approvalForPublish(
+      tx,
+      ctx.orgId,
+      siteId,
+      input.revisionId,
+      loaded.document,
+    );
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
     const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
     const forms = await loadFormCheckSettings(tx, ctx.orgId, siteId);
@@ -435,6 +448,8 @@ export async function cancelPublication(
 /**
  * 過去の公開版へ戻す。中身（不変のスナップショット）をそのまま使う新しい公開版を作り、
  * 配信先の参照を切り替える。再ビルドしないため、すぐに反映される。
+ * 承認が必須の組織では、戻す先と今の配信中の公開版に結び付いた承認（別の承認者の、まだ使っていないもの）が要る（D-14）。
+ * 以前の公開版の記録は書き換えない（新しい公開版を足す）。
  */
 export async function restorePublication(
   ctx: OrgContext,
@@ -482,13 +497,19 @@ export async function restorePublication(
     if (site.publishedPublicationId === source.id) {
       throw conflict('already_live', `公開 #${source.number} はすでに配信中です`);
     }
+    const review = await approvalForRestore(tx, ctx.orgId, site, source.id, source.number);
     const number = site.publicationCount + 1;
     const now = new Date();
     // 戻した後も、配信中の公開版で使っていたURLから転送できるようにする
     const live = await liveManifest(tx, ctx.orgId, siteId);
     const manifest: PublicationManifest = {
       ...source.manifest!,
-      redirects: computeRedirects([source.manifest, live], manifestPages(source.manifest!)),
+      redirects: computeRedirects(
+        [source.manifest, live],
+        manifestPages(source.manifest!),
+        await loadRedirectEvidence(tx, siteId, [source.manifest, live]),
+      ),
+      redirectsVersion: REDIRECTS_VERSION,
     };
     const [pub] = await tx
       .insert(sitePublications)
@@ -502,6 +523,7 @@ export async function restorePublication(
         revisionNumber: source.revisionNumber,
         sourcePublicationId: source.id,
         requestId: input.requestId,
+        reviewId: review?.id ?? null,
         checks: source.checks,
         manifest,
         pageCount: source.pageCount,
@@ -520,6 +542,12 @@ export async function restorePublication(
         updatedAt: now,
       })
       .where(eq(sites.id, siteId));
+    // 承認は1回だけ使う（同じ承認で再び戻せない）
+    if (review)
+      await tx
+        .update(siteReviews)
+        .set({ publicationId: pub!.id, updatedAt: now })
+        .where(eq(siteReviews.id, review.id));
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -532,6 +560,8 @@ export async function restorePublication(
         sourcePublicationId: source.id,
         sourceNumber: source.number,
         previousPublicationId: site.publishedPublicationId,
+        reviewId: review?.id ?? null,
+        approvedBy: review?.decidedByName ?? null,
       },
     });
     await queueSiteEvent(tx, {

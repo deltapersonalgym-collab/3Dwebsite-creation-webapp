@@ -136,6 +136,17 @@ export async function inviteMember(ctx: OrgContext, raw: unknown) {
     throw forbidden('所有者の招待は所有者だけが行えます');
   const token = randomToken();
   return inOrg(ctx, async (tx) => {
+    // すでにメンバーの人は招待しない（役割の変更は「役割の変更」で行う。招待の受諾で役割を書き換えない）
+    const [existing] = await tx
+      .select({ userId: memberships.userId })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(memberships.orgId, ctx.orgId), eq(users.email, input.email)));
+    if (existing)
+      throw conflict(
+        'already_member',
+        'この方はすでにメンバーです。役割を変えるには、メンバーの一覧から変更してください',
+      );
     await enforceLimit(tx, ctx.orgId, 'members');
     const [org] = await tx.select().from(organizations).where(eq(organizations.id, ctx.orgId));
     const [inv] = await tx
@@ -209,13 +220,14 @@ export async function acceptInvitation(db: Database, userId: string, token: stri
     if (!user || user.email !== inv.email) {
       throw forbidden('招待されたメールアドレスのアカウントでログインしてください');
     }
+    // 招待の URL はこのメールアドレスに届いたもの。受諾でメールアドレスの確認とする（D-13：AI の利用の条件）
+    if (!user.emailVerifiedAt)
+      await tx.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, userId));
+    // すでにメンバーなら役割を変えない（招待の受諾で所有者・管理者の役割が下がる・上がることを防ぐ）
     await tx
       .insert(memberships)
       .values({ orgId: inv.orgId, userId, role: inv.role })
-      .onConflictDoUpdate({
-        target: [memberships.orgId, memberships.userId],
-        set: { role: inv.role },
-      });
+      .onConflictDoNothing({ target: [memberships.orgId, memberships.userId] });
     await tx.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, inv.id));
     await recordAudit(tx, {
       orgId: inv.orgId,
@@ -230,12 +242,16 @@ export async function acceptInvitation(db: Database, userId: string, token: stri
   });
 }
 
+/**
+ * 所有者の数。所有者の行をロックして数える（2人の所有者が同時にお互いを外して、所有者がいなくなることを防ぐ）
+ */
 async function ownerCount(tx: Tx, orgId: string): Promise<number> {
-  const r = await tx
-    .select({ n: sql<number>`count(*)::int` })
+  const rows = await tx
+    .select({ userId: memberships.userId })
     .from(memberships)
-    .where(and(eq(memberships.orgId, orgId), eq(memberships.role, 'owner')));
-  return r[0]!.n;
+    .where(and(eq(memberships.orgId, orgId), eq(memberships.role, 'owner')))
+    .for('update');
+  return rows.length;
 }
 
 export async function changeMemberRole(ctx: OrgContext, targetUserId: string, roleRaw: unknown) {

@@ -1,3 +1,4 @@
+import { hasForbiddenKey } from '@mirai/site-schema';
 /**
  * 推論の入れ替え可能な境界。アプリは「メッセージを渡して JSON 文字列を受け取る」ことだけに依存する。
  * 実推論は OpenAI 互換の chat/completions API（vLLM・TGI・推論サービス）、試験は模擬（simulated.ts）。
@@ -25,6 +26,11 @@ export interface Usage {
 export interface CompletionResult {
   text: string;
   usage: Usage;
+  /**
+   * 利用量が推論サービスの報告で確かめられたか（D-13、再監査の指摘 4）。報告がない・数が不正なら false で、
+   * usage は確かな値ではない（原価は見込みの上限で数える）。明示の 0 は確かな 0（true）
+   */
+  usageConfirmed: boolean;
   latencyMs: number;
   finishReason: string | null;
 }
@@ -49,11 +55,22 @@ export type AiErrorCode =
   | 'ai_out_of_scope'
   | 'ai_cancelled'
   | 'ai_budget_exceeded'
+  | 'ai_run_budget'
   | 'ai_conflict'
   | 'ai_internal';
 
 /** 推論・生成の失敗。retryable は時間をおいた再実行で回復し得るか */
 export class AiError extends Error {
+  /**
+   * 推論サービスに要求が届いた可能性があるか（原価が発生し得るか）。false は送る前の失敗だと分かるもの
+   * （接続できない・名前解決できない・送る前の中止）だけ。HTTP の応答が返った誤り（408・429・4xx・5xx）は
+   * 届いている（状態コードだけでは原価が発生していないとは言えない。再監査の指摘 5）。未設定は「分からない」
+   * として扱う（控えめに数える）
+   */
+  readonly dispatched: boolean | undefined;
+  /** usage が推論サービスの報告で確かめられた値か */
+  readonly usageConfirmed: boolean;
+
   constructor(
     public readonly code: AiErrorCode,
     message: string,
@@ -61,10 +78,53 @@ export class AiError extends Error {
     public readonly details?: unknown,
     /** 失敗までに発生した利用量（原価の記録に使う） */
     public usage?: Usage & { calls: number; latencyMs: number },
+    meta: { dispatched?: boolean; usageConfirmed?: boolean } = {},
   ) {
     super(message);
     this.name = 'AiError';
+    this.dispatched = meta.dispatched;
+    this.usageConfirmed = meta.usageConfirmed ?? false;
   }
+}
+
+/** トークン数として正しい値（0 以上の整数）か。正しくなければ null */
+function tokenCount(v: unknown): number | null {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+}
+
+/**
+ * HTTP の誤りの応答の本文と、そこに付いた推論サービスの利用量の報告（0 以上の整数が両方そろうときだけ確かな値。
+ * なければ null）
+ */
+async function errorReport(res: Response): Promise<{ body: string; usage: Usage | null }> {
+  const body = await res.text().catch(() => '');
+  let usage: Usage | null = null;
+  try {
+    const j = JSON.parse(body) as {
+      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+    } | null;
+    const input = tokenCount(j?.usage?.prompt_tokens);
+    const output = tokenCount(j?.usage?.completion_tokens);
+    if (input !== null && output !== null) usage = { inputTokens: input, outputTokens: output };
+  } catch {
+    // JSON でない本文には利用量の報告がない
+  }
+  return { body: body.slice(0, 300), usage };
+}
+
+/** 接続の前に失敗した（要求が送られていない）ことが分かる誤り */
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+/** 接続の誤りが、要求を送る前の失敗だと分かるか（複数の宛先を試した場合は、すべてが送る前の失敗のとき） */
+function notSent(err: unknown): boolean {
+  const e = err as {
+    code?: unknown;
+    cause?: { code?: unknown; errors?: { code?: unknown }[] };
+  } | null;
+  const nested = e?.cause?.errors;
+  if (Array.isArray(nested) && nested.length > 0)
+    return nested.every((x) => typeof x?.code === 'string' && NOT_SENT.has(x.code));
+  const c = e?.cause?.code ?? e?.code;
+  return typeof c === 'string' && NOT_SENT.has(c);
 }
 
 export interface OpenAiCompatibleOptions {
@@ -91,6 +151,11 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
 
   async complete(req: CompletionRequest): Promise<CompletionResult> {
     const started = Date.now();
+    // 送る前に中止されていれば、要求は届いていない
+    if (req.signal?.aborted)
+      throw new AiError('ai_cancelled', '生成を中止しました', false, undefined, undefined, {
+        dispatched: false,
+      });
     const timeout = AbortSignal.timeout(this.opts.timeoutMs);
     const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
     const body: Record<string, unknown> = {
@@ -121,54 +186,88 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
         },
       );
     } catch (err) {
-      if (req.signal?.aborted) throw new AiError('ai_cancelled', '生成を中止しました');
+      // 送った後の中止・時間切れは、推論サービスが処理した（原価が発生した）可能性がある。利用量は分からない
+      if (req.signal?.aborted)
+        throw new AiError('ai_cancelled', '生成を中止しました', false, undefined, undefined, {
+          dispatched: true,
+        });
       if (timeout.aborted)
-        throw new AiError('ai_timeout', 'AIの応答が時間内に返りませんでした', true);
+        throw new AiError(
+          'ai_timeout',
+          'AIの応答が時間内に返りませんでした',
+          true,
+          undefined,
+          undefined,
+          { dispatched: true },
+        );
       throw new AiError(
         'ai_unavailable',
         `AIサービスに接続できませんでした（${(err as Error).message}）`,
         true,
+        undefined,
+        undefined,
+        // 接続の前の失敗だけを「届いていない」とする。接続の途中で切れたものは分からない
+        { dispatched: !notSent(err) },
       );
     }
     const latencyMs = Date.now() - started;
-    if (res.status === 429)
-      throw new AiError('ai_rate_limited', 'AIサービスの利用が混み合っています', true);
-    if (res.status >= 500)
-      throw new AiError(
-        'ai_unavailable',
-        `AIサービスが応答できませんでした（${res.status}）`,
-        true,
-      );
     if (!res.ok) {
-      const text = (await res.text().catch(() => '')).slice(0, 300);
+      // HTTP の誤りの応答が返った要求は推論サービスに届いている。状態コード（408・429・4xx・5xx）だけでは
+      // 原価が発生していないとは言えないため、確かな利用量の報告があればその原価、なければ押さえたまま数える
+      // （推論サービスごとの「原価なし」の保証は P1 で確かめる。再監査の指摘 5）。再試行の可否は精算と別に
+      // 状態コードで決める（従来どおり：429・5xx は再試行、ほかの 4xx は再試行しない）
+      const { body: text, usage } = await errorReport(res);
+      const used = usage ? { ...usage, calls: 1, latencyMs } : undefined;
+      const meta = { dispatched: true, usageConfirmed: usage !== null };
+      if (res.status === 429)
+        throw new AiError(
+          'ai_rate_limited',
+          'AIサービスの利用が混み合っています',
+          true,
+          undefined,
+          used,
+          meta,
+        );
+      if (res.status >= 500)
+        throw new AiError(
+          'ai_unavailable',
+          `AIサービスが応答できませんでした（${res.status}）`,
+          true,
+          undefined,
+          used,
+          meta,
+        );
       throw new AiError(
         'ai_rejected',
         `AIサービスが要求を受け付けませんでした（${res.status}）`,
         false,
-        {
-          status: res.status,
-          body: text,
-        },
+        { status: res.status, body: text },
+        used,
+        meta,
       );
     }
     const json = (await res.json().catch(() => null)) as {
       choices?: { message?: { content?: string | null }; finish_reason?: string | null }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
     } | null;
     const choice = json?.choices?.[0];
     const text = choice?.message?.content;
-    const usage = {
-      inputTokens: json?.usage?.prompt_tokens ?? 0,
-      outputTokens: json?.usage?.completion_tokens ?? 0,
-    };
+    // 利用量は推論サービスの報告どおりの、正しいトークン数のときだけ確かな値とする（欠け・不正を 0 にしない）
+    const input = tokenCount(json?.usage?.prompt_tokens);
+    const output = tokenCount(json?.usage?.completion_tokens);
+    const usageConfirmed = input !== null && output !== null;
+    const usage = { inputTokens: input ?? 0, outputTokens: output ?? 0 };
     if (typeof text !== 'string') {
-      throw new AiError('ai_invalid_output', 'AIの応答に本文がありませんでした', true, undefined, {
-        ...usage,
-        calls: 1,
-        latencyMs,
-      });
+      throw new AiError(
+        'ai_invalid_output',
+        'AIの応答に本文がありませんでした',
+        true,
+        undefined,
+        { ...usage, calls: 1, latencyMs },
+        { dispatched: true, usageConfirmed },
+      );
     }
-    return { text, usage, latencyMs, finishReason: choice?.finish_reason ?? null };
+    return { text, usage, usageConfirmed, latencyMs, finishReason: choice?.finish_reason ?? null };
   }
 }
 
@@ -179,7 +278,11 @@ export function extractJson(text: string): unknown {
   const start = body.indexOf('{');
   const end = body.lastIndexOf('}');
   if (start < 0 || end <= start) throw new SyntaxError('JSON が見つかりません');
-  return JSON.parse(body.slice(start, end + 1));
+  const value: unknown = JSON.parse(body.slice(start, end + 1));
+  // モデルの出力は信頼しない入力：プロトタイプの名前（__proto__ など）を含む出力は読まない（検証で黙って捨てられるため）
+  if (hasForbiddenKey(value))
+    throw new SyntaxError('__proto__・constructor・prototype という名前は使えません');
+  return value;
 }
 
 /** 原価（マイクロ円）。単価は100万トークンあたりの円なので、トークン数×単価がそのままマイクロ円 */

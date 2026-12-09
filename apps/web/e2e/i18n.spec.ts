@@ -8,6 +8,7 @@ import {
 } from '@playwright/test';
 import {
   apiSignUp,
+  verifyEmailUrl,
   expectNoHorizontalOverflow,
   fetchSite,
   PASSWORD,
@@ -103,10 +104,16 @@ test('韓国語の管理画面で、英語だけのサイトを新規に作る�
     await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
     await page.getByLabel('이름').fill('Kim Test');
     await page.getByLabel('회사·단체명').fill('Hikari Korea');
-    await page.getByLabel('이메일').fill(uniqueEmail('ko'));
+    const email = uniqueEmail('ko');
+    await page.getByLabel('이메일').fill(email);
     await page.getByLabel('비밀번호(10자 이상)').fill(PASSWORD);
     await page.getByRole('button', { name: '가입하고 시작하기' }).click();
     await page.waitForURL(/\/app\/[^/]+$/);
+    // D-13：AI を使う前に、確認メールのリンクを開く（無料の組織の AI は本人の無料の枠から引く）
+    const appUrl = page.url();
+    await page.goto(await verifyEmailUrl(email));
+    await expect(page.locator('.adm-alert--ok')).toBeVisible();
+    await page.goto(appUrl);
     await expect(page.getByRole('heading', { name: '사이트', level: 1 })).toBeVisible();
 
     // 英語のサイトを作る（サイトの言語は管理画面の言語と別に選ぶ）

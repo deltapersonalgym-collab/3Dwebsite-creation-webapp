@@ -2,7 +2,7 @@
  * 検索エンジン・AI 向けの情報（説明文、構造化データ、サイトマップ、robots.txt、旧URLの転送）。
  * 構造化データは本文と同じ設計データからだけ作る。本文に出ていない事実を構造化データだけに載せない。
  */
-import type { AssetRef, Page, SiteDocument } from '@mirai/site-schema';
+import { SITE_LANGS, type AssetRef, type Page, type SiteDocument } from '@mirai/site-schema';
 import type { PublicationManifest } from '../db/schema';
 
 /**
@@ -210,36 +210,131 @@ export const indexable = (page: Page) => !page.seo?.noindex;
 /** 旧URLの転送の上限（古いものから捨てる） */
 const MAX_REDIRECTS = 500;
 
+/** 転送の照合に使う公開版のページ（ID・URL・言語）。lang は追加の言語だけ（既定の言語は空） */
+export interface RedirectPage {
+  id: string;
+  slug: string;
+  lang?: string;
+}
+
+type ManifestPage = PublicationManifest['pages'][string];
+
+/** 公開版のページの言語（追加の言語の URL だけ。既定の言語・単一言語の公開版は空） */
+export const langKeyOf = (path: string, f: Pick<ManifestPage, 'lang' | 'baseSlug'>) =>
+  f.lang && f.baseSlug !== undefined && f.baseSlug !== path ? f.lang : '';
+
 /**
- * 旧URL → ページID の転送表。以前の公開版のURLが変わったページへ転送する。
- * 今のページと同じURL・削除されたページへの転送は作らない。転送の連鎖は作らず、常に今のURLへ向ける。
+ * 転送表の書き方の版。2 からは、値は既定の言語なら「ページID」、追加の言語なら「言語:ページID」と確定している。
+ * 版の記録がない公開版（以前の書き手）は、追加の言語のページの旧URL（/ko/旧URL）も言語なしで記録していた。
+ */
+export const REDIRECTS_VERSION = 2;
+
+type RedirectManifest = Pick<PublicationManifest, 'pages'> & { redirectsVersion?: number };
+
+/**
+ * 以前の書き手の値の言語の証拠：過去の公開版で、その旧URLが「転送先と同じページ」の、どの言語のページだったか。
+ * '' は既定の言語のページ、'ko' などはその言語のページ、undefined は記録がない。
+ */
+export type RedirectEvidence = (path: string, pageId: string) => string | undefined;
+
+/** 多言語の公開版でわかる既定の言語（単一言語の公開版では不明） */
+const knownDefaultLang = (m: RedirectManifest) =>
+  Object.entries(m.pages).find(([p, f]) => f.lang && langKeyOf(p, f) === '')?.[1].lang;
+
+/**
+ * 以前の書き手の値（ページIDだけ）で、旧URLの先頭がサイトの言語のコード（ja・en・ko）のもの。
+ * 既定の言語の URL か、その言語の URL かを、値だけからは決められない（証拠が要る）。
+ */
+export function needsRedirectEvidence(m: RedirectManifest, path: string, value: string): boolean {
+  if ((m.redirectsVersion ?? 1) >= REDIRECTS_VERSION || value.includes(':')) return false;
+  const head = path.split('/')[0]!;
+  return (SITE_LANGS as readonly string[]).includes(head) && knownDefaultLang(m) !== head;
+}
+
+/**
+ * 転送表の値を読む。言語を確かめられないときは null（転送しない：別の言語のページへ 301 で送るおそれがあるため 404 にする）。
+ * 以前の書き手の値で旧URLの先頭が言語のコードのものは、その転送と転送先のページに固有の証拠だけで言語を決める：
+ * 1) 過去の公開版の記録（その旧URLが転送先のページの、どの言語のページだったか）
+ * 2) 転送先のページ自身が、既定の言語でその名前の下にある（例：/ko/new という日本語のページ。日本語の旧URL /ko/old と同じ並び）
+ * 同じ公開版のほかのページ（例：/ko という日本語のページ）は証拠にしない。公開済みの版は書き換えない。
+ */
+export function parseRedirect(
+  path: string,
+  value: string,
+  m: RedirectManifest,
+  evidence?: RedirectEvidence,
+): { lang: string; pageId: string } | null {
+  const i = value.indexOf(':');
+  if (i > 0) return { lang: value.slice(0, i), pageId: value.slice(i + 1) };
+  if (!needsRedirectEvidence(m, path, value)) return { lang: '', pageId: value };
+  const fromHistory = evidence?.(path, value);
+  if (fromHistory !== undefined) return { lang: fromHistory, pageId: value };
+  const head = path.split('/')[0]!;
+  const ownPathUnderHead = Object.entries(m.pages).some(
+    ([p, f]) =>
+      f.pageId === value && langKeyOf(p, f) === '' && (p === head || p.startsWith(`${head}/`)),
+  );
+  return ownPathUnderHead ? { lang: '', pageId: value } : null;
+}
+
+/** 転送先の URL（同じ言語の、公開版にあるページだけ。言語を確かめられない・ページがなければ null） */
+export function redirectTarget(
+  m: RedirectManifest,
+  path: string,
+  value: string,
+  evidence?: RedirectEvidence,
+): string | null {
+  const to = parseRedirect(path, value, m, evidence);
+  if (!to) return null;
+  const hit = Object.entries(m.pages).find(
+    ([p, f]) => f.pageId === to.pageId && langKeyOf(p, f) === to.lang,
+  );
+  return hit && hit[0] !== path ? hit[0] : null;
+}
+
+/**
+ * 旧URL → 転送先（同じ言語のページ）の転送表。以前の公開版の URL が変わったページへ転送する。
+ * 書き出す公開版には redirectsVersion: REDIRECTS_VERSION を付ける（値の言語が確定している印）。
+ * 言語ごとに照合し、別の言語のページ・削除されたページ・今のページと同じ URL への転送は作らない。
+ * 公開をやめた言語の旧URLは保留として残すが、配信では転送しない（redirectTarget が同じ言語のページだけを返す）。
+ * 転送の連鎖は作らず、常に今の URL へ向ける（転送先は公開版のページだけなので、行き先も循環もサイトの外に出ない）。
  * @param previous 以前の公開版（古い順。配信中の公開版を最後に）
- * @param current 新しい公開版のページ（ID と URL）
+ * @param current 新しい公開版のページ（ID・URL・言語）
  */
 export function computeRedirects(
-  previous: (Pick<PublicationManifest, 'pages' | 'redirects'> | null)[],
-  current: { id: string; slug: string }[],
+  previous: (Pick<PublicationManifest, 'pages' | 'redirects' | 'redirectsVersion'> | null)[],
+  current: RedirectPage[],
+  /** 以前の書き手の値の言語の証拠（過去の公開版の記録）。言語を確かめられない値は引き継がない */
+  evidence?: RedirectEvidence,
 ): Record<string, string> {
-  const slugOf = new Map(current.map((p) => [p.id, p.slug]));
+  const pathOf = new Map(current.map((p) => [`${p.lang ?? ''}:${p.id}`, p.slug]));
   const liveSlugs = new Set(current.map((p) => p.slug));
+  const liveLangs = new Set(current.map((p) => p.lang ?? ''));
+  const liveIds = new Set(current.map((p) => p.id));
   const out = new Map<string, string>();
-  const add = (slug: string, pageId: string) => {
-    const now = slugOf.get(pageId);
-    if (now === undefined || now === slug || liveSlugs.has(slug)) return;
+  const add = (slug: string, lang: string, pageId: string) => {
+    if (liveSlugs.has(slug)) return;
+    const now = pathOf.get(`${lang}:${pageId}`);
+    // 公開をやめた言語の旧URLは保留する（配信では転送しない。その言語の公開を戻したときに使う）
+    const dormant = now === undefined && !!lang && !liveLangs.has(lang) && liveIds.has(pageId);
+    if (!dormant && (now === undefined || now === slug)) return;
     out.delete(slug); // 新しい対応を後ろに置く（上限を超えたら古いものから捨てる）
-    out.set(slug, pageId);
+    out.set(slug, lang ? `${lang}:${pageId}` : pageId);
   };
   for (const m of previous) {
     if (!m) continue;
-    for (const [slug, pageId] of Object.entries(m.redirects ?? {})) add(slug, pageId);
-    for (const [slug, f] of Object.entries(m.pages)) add(slug, f.pageId);
+    for (const [slug, value] of Object.entries(m.redirects ?? {})) {
+      const r = parseRedirect(slug, value, m, evidence);
+      if (r) add(slug, r.lang, r.pageId);
+    }
+    for (const [slug, f] of Object.entries(m.pages)) add(slug, langKeyOf(slug, f), f.pageId);
   }
   return Object.fromEntries([...out].slice(-MAX_REDIRECTS));
 }
 
-/** 公開版のページ（ID と URL） */
-export const manifestPages = (m: Pick<PublicationManifest, 'pages'>) =>
-  Object.entries(m.pages).map(([slug, f]) => ({ id: f.pageId, slug }));
+/** 公開版のページ（ID・URL・言語） */
+export const manifestPages = (m: Pick<PublicationManifest, 'pages'>): RedirectPage[] =>
+  Object.entries(m.pages).map(([slug, f]) => ({ id: f.pageId, slug, lang: langKeyOf(slug, f) }));
 
 const xmlEscape = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

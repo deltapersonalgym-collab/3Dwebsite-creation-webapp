@@ -1,11 +1,14 @@
 import { ConfigError, getConfig } from './server/config';
 import { listenHostProblem } from './server/publish/hosts';
+import { stripInternalResponseHeaders } from './server/response-headers';
 
 /**
  * 設定（必須サービス・本番での模擬アダプター禁止）を検査し、不備があれば起動を止める。
  * ビルド時（静的生成）は実行環境の鍵がないため検査しない。
  */
 if (process.env.NEXT_PHASE !== 'phase-production-build') {
+  // 公開サイトの応答に内部の経路（x-middleware-rewrite）を出さない
+  stripInternalResponseHeaders();
   try {
     const config = getConfig();
     const listen = listenHostProblem(process.env.HOSTNAME);

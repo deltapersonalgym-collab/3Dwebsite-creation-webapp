@@ -336,8 +336,8 @@ export function formChecks(doc: SiteDocument, forms: FormCheckSettings): Publish
 const LANG_JA: Record<string, string> = { ja: '日本語', en: '英語', ko: '韓国語' };
 
 /**
- * 公開する追加の言語の訳の検査。訳のない項目・未確認（AI の下書き）の訳があれば公開しない（原文の言語が混ざるのを防ぐ）。
- * 原文が後で変わった訳（更新の候補）と、数・型番・用語の扱いの食い違いは警告にする（承認済みの訳のまま公開できる）。
+ * 公開する追加の言語の訳の検査。訳のない項目・未確認（AI の下書き）の訳・承認の後に原文が変わった訳（更新の候補）が
+ * あれば公開しない（原文の言語が混ざる・古い原文の訳が確認済みとして出るのを防ぐ）。数・型番・用語の扱いの食い違いは警告。
  */
 export function translationChecks(doc: SiteDocument): PublishCheck[] {
   const checks: PublishCheck[] = [];
@@ -361,11 +361,12 @@ export function translationChecks(doc: SiteDocument): PublishCheck[] {
         message: `${name}版に確認していない訳（AI の下書き）が${draft.length}件あります。担当者が確認してから公開してください`,
         target: `translation:${lang}`,
       });
+    // 承認は原文の目印（h）に結びつく。承認の後に原文が変わった訳は、承認済みとして扱わない（確認し直すまで公開しない）
     if (stale.length)
       checks.push({
-        level: 'warning',
+        level: 'error',
         code: 'translation_stale',
-        message: `${name}版の${stale.length}件は、訳した後に原文が変わりました（承認済みの訳のまま公開します。更新の候補を確認してください）`,
+        message: `${name}版の${stale.length}件は、訳した後に原文が変わりました。訳を見直して確認済みにするか、${name}版を公開の対象から外してください`,
         target: `translation:${lang}`,
       });
     for (const st of states) {

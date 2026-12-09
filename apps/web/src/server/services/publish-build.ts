@@ -18,6 +18,7 @@ import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
   sitePublications,
+  siteReviews,
   sites,
   type AssetVersion,
   type PublicationError,
@@ -25,7 +26,7 @@ import {
   type PublicationManifest,
   type SitePublication,
 } from '../db/schema';
-import { withOrg } from '../db/tenant';
+import { withOrg, type Tx } from '../db/tenant';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import {
@@ -46,11 +47,19 @@ import { loadRuntimeBundle, type RuntimeBundle } from '../publish/runtime';
 import { publishedForms } from '../forms/definition';
 import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState, publishedExtensionBlocks } from '../extensions/blocks';
-import { computeRedirects, indexable } from '../publish/seo';
+import { loadRedirectEvidence } from '../publish/redirect-evidence';
+import {
+  computeRedirects,
+  indexable,
+  manifestPages,
+  REDIRECTS_VERSION,
+  type RedirectEvidence,
+} from '../publish/seo';
 import { ensureImageVariants, srcSetFor } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { resolveOrgContext } from './context';
+import { approvalOutdatedError, approvalProblem } from './reviews';
 import {
   ACTIVE,
   assetLookup,
@@ -113,6 +122,8 @@ interface BuildInput {
   afterPage?: (index: number) => Promise<void>;
   /** 配信中の公開版（旧URLの転送と、内容が変わっていないページの更新日時を引き継ぐ） */
   previous: PublicationManifest | null;
+  /** 以前の書き手の転送表の値の言語の証拠（過去の公開版の記録） */
+  redirectEvidence?: RedirectEvidence;
 }
 
 /**
@@ -285,7 +296,12 @@ async function buildFiles(input: BuildInput): Promise<{
         etag: sha256(nf),
       },
       files,
-      redirects: computeRedirects([input.previous], doc.pages),
+      redirects: computeRedirects(
+        [input.previous],
+        manifestPages({ pages }),
+        input.redirectEvidence,
+      ),
+      redirectsVersion: REDIRECTS_VERSION,
       forms: publishedForms(doc, localized.slice(1)),
       extensionBlocks: publishedExtensionBlocks(doc),
       revisionNumber: input.revisionNumber,
@@ -295,6 +311,12 @@ async function buildFiles(input: BuildInput): Promise<{
     pageCount: index,
     byteSize,
   };
+}
+
+/** 配信中の公開版と、その転送表の以前の書き手の値の言語の証拠 */
+async function previousWithEvidence(tx: Tx, orgId: string, siteId: string) {
+  const previous = await liveManifest(tx, orgId, siteId);
+  return { previous, redirectEvidence: await loadRedirectEvidence(tx, siteId, [previous]) };
 }
 
 async function markFailed(
@@ -371,19 +393,30 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
       const loaded = await withOrg(db, orgId, async (tx) => {
         const l = await loadDocument(tx, orgId, pub.siteId, pub.revisionId);
         if (!l) return null;
+        // 承認つきの公開：受け付けた後（ビルドの前）に、承認の基準の配信中の公開版が変わった・素材が差し替えられた
+        // なら、承認した内容と違うため公開しない（D-14）
+        const approvalIssue = await approvalIssueOf(tx, pub, l.document);
         return {
           ...l,
+          approvalProblem: approvalIssue,
           lookup: await assetLookup(tx, orgId, l.document),
           facts: await loadCheckFacts(tx, orgId, pub.siteId),
           forms: await loadFormCheckSettings(tx, orgId, pub.siteId),
           extensions: await loadExtensionCheckState(tx, orgId, pub.siteId),
-          previous: await liveManifest(tx, orgId, pub.siteId),
+          ...(await previousWithEvidence(tx, orgId, pub.siteId)),
         };
       });
       if (!loaded) {
         return fail({
           code: 'revision_missing',
           message: '元の版が見つかりません',
+          retryable: false,
+        });
+      }
+      if (loaded.approvalProblem) {
+        return fail({
+          code: 'approval_outdated',
+          message: loaded.approvalProblem,
           retryable: false,
         });
       }
@@ -433,6 +466,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           delayMs: config.PUBLISH_STEP_DELAY_MS,
           afterPage: options.afterPage,
           previous: loaded.previous,
+          redirectEvidence: loaded.redirectEvidence,
         });
       } catch (err) {
         const reason = signal.aborted ? signal.reason : err;
@@ -474,6 +508,10 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
             .for('update');
           if (!site || !current || current.status !== 'building' || signal.aborted)
             throw new Cancelled();
+          // 切り替えの直前（サイトの行をロックした後）にも承認を確かめる。ビルドの間に配信中の公開版が変わっていれば
+          // 切り替えない（承認の差分の基準と違うため。D-14）
+          const issue = await approvalIssueOf(tx, pub, loaded.document);
+          if (issue) throw new ApprovalOutdated(issue);
           const now = new Date();
           await tx
             .update(sitePublications)
@@ -515,6 +553,8 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         });
       } catch (err) {
         if (err instanceof Cancelled) return { status: 'cancelled' };
+        if (err instanceof ApprovalOutdated)
+          return fail({ code: 'approval_outdated', message: err.message, retryable: false });
         throw err;
       }
       return { publicationId: pub.id, number: pub.number, pages: built.pageCount };
@@ -523,6 +563,28 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
 }
 
 export const publishHandler = createPublishHandler();
+
+class ApprovalOutdated extends Error {}
+
+/**
+ * 承認つきの公開版の承認が、今も使えるか（承認が取り消された・基準の配信中の公開版が変わった・素材が差し替えられた）。
+ * 使えなければ理由の文言。サイトの行は呼び出し側で読み直す（切り替えの直前はロックの後）
+ */
+async function approvalIssueOf(
+  tx: Tx,
+  pub: SitePublication,
+  doc: SiteDocument,
+): Promise<string | null> {
+  if (!pub.reviewId) return null;
+  const [review] = await tx.select().from(siteReviews).where(eq(siteReviews.id, pub.reviewId));
+  if (!review || review.status !== 'approved') return '承認が取り消されました';
+  const [site] = await tx
+    .select({ publishedPublicationId: sites.publishedPublicationId })
+    .from(sites)
+    .where(eq(sites.id, pub.siteId));
+  const problem = await approvalProblem(tx, review, site ?? { publishedPublicationId: null }, doc);
+  return problem ? approvalOutdatedError(review, problem).message : null;
+}
 
 /** 公開URL（パス）の一覧。管理画面の表示用 */
 export function publishedPaths(manifest: PublicationManifest | null): string[] {

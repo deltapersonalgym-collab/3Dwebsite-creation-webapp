@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { newId } from '@mirai/site-schema';
+import { newId, sourceHash, translatableFields } from '@mirai/site-schema';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOwner, PNG_1x1 } from '../../../test/factories';
@@ -574,6 +574,296 @@ describe('検索向けの配信（M06）', () => {
     const back = await get(host, '/products/r1');
     expect(back.res.status).toBe(301);
     expect(back.res.headers.get('location')).toBe(`http://${host}/ring-light`);
+  });
+
+  it('VX-A-003 再監査の固定例：日本語の /new（p）と無関係な日本語の /ko（g）・韓国語なし・以前の書き手の ko/old → p を、配信・作り直し・復元で 404、韓国語を戻すと /ko/new へ 301', async () => {
+    await seedDoc(owner.ctx, siteId);
+    const P = 'pg_prod000001';
+    const edit = async (ops: unknown[]) => {
+      const dd = await getDraft(owner.ctx, siteId);
+      await applyEdit(owner.ctx, siteId, { baseRevisionId: dd.revision.id, ops });
+    };
+    const approveAllKorean = async () => {
+      const dd = await getDraft(owner.ctx, siteId);
+      await applyEdit(owner.ctx, siteId, {
+        baseRevisionId: dd.revision.id,
+        ops: [
+          {
+            op: 'set_translations',
+            lang: 'ko',
+            entries: Object.fromEntries(
+              translatableFields(dd.document).map((f) => [
+                f.key,
+                {
+                  v: Array.isArray(f.value) ? f.value.map((x) => `KO ${x}`) : `KO ${f.value}`,
+                  s: 'approved' as const,
+                  h: sourceHash(f.value),
+                },
+              ]),
+            ),
+          },
+        ],
+      });
+    };
+    const status = async (path: string) => {
+      const r = await get(host, path);
+      return [path, r.res.status, r.res.headers.get('location')];
+    };
+    const livePub = async () => (await siteRow(siteId)).publishedPublicationId!;
+    const manifestOf = async (id: string) =>
+      (
+        await withSystem(db, (tx) =>
+          tx.select().from(sitePublications).where(eq(sitePublications.id, id)),
+        )
+      )[0]!.manifest!;
+
+    // 公開 #1（履歴）：韓国語を公開していた頃。p の韓国語のページは /ko/old
+    await edit([{ op: 'update_page', pageId: P, changes: { slug: 'old' } }]);
+    await edit([{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }]);
+    await approveAllKorean();
+    await publish(owner.ctx, siteId);
+    await runJob();
+    expect(await status('/ko/old')).toEqual(['/ko/old', 200, null]);
+
+    // 公開 #2：韓国語をやめ、p を /new へ、無関係な日本語のページ g を /ko に置く
+    await edit([{ op: 'update_meta', changes: { languages: [] } }]);
+    await edit([
+      { op: 'update_page', pageId: P, changes: { slug: 'new' } },
+      {
+        op: 'add_page',
+        page: {
+          id: 'pg_gkorea0001',
+          slug: 'ko',
+          title: '韓国での取り組み',
+          kind: 'custom',
+          sections: [
+            {
+              id: 'sec_gkorea001',
+              type: 'text',
+              props: { heading: '韓国', body: '日本語のページ' },
+            },
+          ],
+        },
+      },
+    ]);
+    await publish(owner.ctx, siteId);
+    await runJob();
+    // 以前の書き手が残した転送表にする（言語なしの ko/old → p。版の印なし）
+    const legacyId = await livePub();
+    await withSystem(db, (tx) =>
+      tx.execute(
+        sql`update site_publications set manifest = (manifest - 'redirectsVersion') || jsonb_build_object('redirects', ${JSON.stringify({ 'ko/old': P, old: P })}::jsonb) where id = ${legacyId}::uuid`,
+      ),
+    );
+    const legacyBefore = JSON.stringify(await manifestOf(legacyId));
+    resetServeCacheForTests();
+
+    // 1) 以前の版をそのまま配信：記録で ko/old は p の韓国語のページと確かめ、韓国語なしなので 404。/ko（g）と /new は 200
+    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
+    expect(await status('/ko')).toEqual(['/ko', 200, null]);
+    expect(await status('/new')).toEqual(['/new', 200, null]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/new`]);
+
+    // 2) 作り直す（韓国語なし）：言語つきの保留に直り 404
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const rebuilt = await manifestOf(await livePub());
+    expect(rebuilt.redirects?.['ko/old']).toBe(`ko:${P}`);
+    expect(rebuilt.redirectsVersion).toBe(2);
+    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
+    expect(await status('/ko')).toEqual(['/ko', 200, null]);
+    expect(await status('/new')).toEqual(['/new', 200, null]);
+
+    // 3) 以前の版へ戻す：同じく 404・200
+    const { publications } = await listPublications(owner.ctx, siteId);
+    await restorePublication(owner.ctx, siteId, {
+      requestId: rid(),
+      publicationId: publications.find((p) => p.id === legacyId)!.id,
+    });
+    resetServeCacheForTests();
+    expect(await status('/ko/old')).toEqual(['/ko/old', 404, null]);
+    expect(await status('/ko')).toEqual(['/ko', 200, null]);
+    expect(await status('/new')).toEqual(['/new', 200, null]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/new`]);
+
+    // 4) 韓国語を公開し直す（g は /korea へ移す）：同じ言語の /ko/new へ 301
+    await edit([{ op: 'update_page', pageId: 'pg_gkorea0001', changes: { slug: 'korea' } }]);
+    await edit([{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }]);
+    await approveAllKorean();
+    await publish(owner.ctx, siteId);
+    await runJob();
+    expect(await status('/ko/old')).toEqual(['/ko/old', 301, `http://${host}/ko/new`]);
+    expect(await status('/old')).toEqual(['/old', 301, `http://${host}/new`]);
+    expect(await status('/ko/new')).toEqual(['/ko/new', 200, null]);
+
+    // 公開済みの版（以前の書き手の転送表）は書き換えない
+    expect(JSON.stringify(await manifestOf(legacyId))).toBe(legacyBefore);
+  });
+
+  it('多言語（VX-A-003）：URL を変えると /ko/旧URL は /ko/新URL へ、公開をやめた言語の旧URLは転送しない', async () => {
+    await seedDoc(owner.ctx, siteId);
+    // 韓国語版を公開の対象に足し、すべての項目に確認済みの訳を付ける
+    let d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }],
+    });
+    d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [
+        {
+          op: 'set_translations',
+          lang: 'ko',
+          entries: Object.fromEntries(
+            translatableFields(d.document).map((f) => [
+              f.key,
+              {
+                v: Array.isArray(f.value) ? f.value.map((x) => `KO ${x}`) : `KO ${f.value}`,
+                s: 'approved' as const,
+                h: sourceHash(f.value),
+              },
+            ]),
+          ),
+        },
+      ],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    expect((await get(host, '/ko/ring-light')).res.status).toBe(200);
+
+    const moveTo = async (slug: string) => {
+      const dd = await getDraft(owner.ctx, siteId);
+      await applyEdit(owner.ctx, siteId, {
+        baseRevisionId: dd.revision.id,
+        ops: [{ op: 'update_page', pageId: 'pg_prod000001', changes: { slug } }],
+      });
+      await publish(owner.ctx, siteId);
+      await runJob();
+    };
+    await moveTo('products/r1');
+    const ko = await get(host, '/ko/ring-light?utm_source=x');
+    expect(ko.res.status).toBe(301);
+    expect(ko.res.headers.get('location')).toBe(`http://${host}/ko/products/r1?utm_source=x`);
+    const ja = await get(host, '/ring-light');
+    expect(ja.res.headers.get('location')).toBe(`http://${host}/products/r1`);
+    // 言語のトップは転送しない（今のページ）
+    expect((await get(host, '/ko')).res.status).toBe(200);
+    // 新しい URL の韓国語版：hreflang・言語の切り替え・サイトマップも新しい URL
+    const page = await get(host, '/ko/products/r1');
+    expect(page.res.status).toBe(200);
+    expect(page.text).toContain(`hreflang="ja" href="http://${host}/products/r1"`);
+    expect(page.text).toContain(`hreflang="ko" href="http://${host}/ko/products/r1"`);
+    expect(page.text).not.toContain('ring-light');
+    const sitemap = (await get(host, '/sitemap.xml')).text;
+    expect(sitemap).toContain('/ko/products/r1<');
+    expect(sitemap).not.toContain('ring-light');
+
+    // 2回目の変更：最初の URL も途中の URL も、連鎖させずに今の URL へ（同じ言語）
+    await moveTo('products/ring-r1');
+    for (const from of ['/ko/ring-light', '/ko/products/r1']) {
+      const r = await get(host, from);
+      expect([from, r.res.status, r.res.headers.get('location')]).toEqual([
+        from,
+        301,
+        `http://${host}/ko/products/ring-r1`,
+      ]);
+    }
+
+    // 韓国語版の公開をやめる：韓国語の旧URL・今の URL とも転送せず 404（日本語のページへも送らない）
+    d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: false }] } }],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    for (const from of ['/ko', '/ko/ring-light', '/ko/products/r1', '/ko/products/ring-r1']) {
+      const r = await get(host, from);
+      expect([from, r.res.status, r.res.headers.get('location')]).toEqual([from, 404, null]);
+      expect(r.text).not.toContain('KO ');
+    }
+    expect((await get(host, '/ring-light')).res.headers.get('location')).toBe(
+      `http://${host}/products/ring-r1`,
+    );
+
+    // 独自ドメイン（正規のホスト名）でも同じ言語へ転送する
+    d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [{ op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } }],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const custom = `www-${randomUUID().slice(0, 8)}.example.com`;
+    await withSystem(db, (tx) =>
+      tx.insert(siteDomains).values({
+        orgId: owner.ctx.orgId,
+        siteId,
+        hostname: custom,
+        status: 'active',
+        verificationToken: 'x',
+        isPrimary: true,
+        certStatus: 'issued',
+      }),
+    );
+    resetServeCacheForTests();
+    const viaCustom = await get(custom, '/ko/ring-light');
+    expect(viaCustom.res.status).toBe(301);
+    expect(viaCustom.res.headers.get('location')).toBe(`http://${custom}/ko/products/ring-r1`);
+  });
+
+  it('公開版には、公開しない言語の訳・AI の下書き・用語集・編集の目印・管理画面への参照を含めない（P0-07）', async () => {
+    await seedDoc(owner.ctx, siteId);
+    let d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [
+        { op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: false }] } },
+        {
+          op: 'set_glossary',
+          items: [{ id: 'gl_secret0001', term: '社外秘の用語ZQX', mode: 'keep' }],
+        },
+      ],
+    });
+    d = await getDraft(owner.ctx, siteId);
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: d.revision.id,
+      ops: [
+        {
+          op: 'set_translations',
+          lang: 'ko',
+          entries: Object.fromEntries(
+            translatableFields(d.document).map((f, i) => [
+              f.key,
+              {
+                v: Array.isArray(f.value) ? f.value.map(() => '미공개KO') : '미공개KO',
+                s: i % 2 ? ('approved' as const) : ('draft' as const),
+                h: sourceHash(f.value),
+              },
+            ]),
+          ),
+        },
+      ],
+    });
+    await publish(owner.ctx, siteId);
+    await runJob();
+    const doc = (await getDraft(owner.ctx, siteId)).document;
+    const bodies: string[] = [];
+    for (const p of doc.pages) {
+      const r = await get(host, `/${p.slug}`);
+      expect([p.slug, r.res.status]).toEqual([p.slug, 200]);
+      bodies.push(r.text);
+    }
+    bodies.push((await get(host, '/no-such-page')).text);
+    bodies.push((await get(host, '/sitemap.xml')).text);
+    for (const html of bodies) {
+      expect(html).not.toContain('미공개KO');
+      expect(html).not.toContain('社外秘の用語ZQX');
+      expect(html).not.toMatch(/data-vx-|"translations"|"glossary"|hreflang="ko"/);
+      expect(html).not.toMatch(/(href|src|action)="\/(app|api|ops|share|preview)\//);
+    }
+    expect((await get(host, '/ko')).res.status).toBe(404);
   });
 
   it('公開前検査は本文と事業情報の不一致・却下された事実を知らせ、ページごとの検索情報を返す', async () => {

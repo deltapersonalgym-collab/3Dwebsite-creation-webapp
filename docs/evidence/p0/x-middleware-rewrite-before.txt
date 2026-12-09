@@ -1,0 +1,13 @@
+HTTP/1.1 503 Service Unavailable
+x-middleware-rewrite: /site-host/nobody.sites.localhost/some/path?x=1
+Vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding
+cache-control: no-store
+content-security-policy: default-src 'none'; style-src 'unsafe-inline'
+content-type: text/html; charset=utf-8
+retry-after: 30
+x-content-type-options: nosniff
+Date: Tue, 08 Dec 2026 13:32:21 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+

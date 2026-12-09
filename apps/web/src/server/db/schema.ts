@@ -572,15 +572,67 @@ export const aiRuns = pgTable(
     responseLocale: text('response_locale'),
     /** 編集するサイトの言語（翻訳版を編集するときはその言語）。ja / en / ko */
     contentLocale: text('content_locale'),
+    /**
+     * 原価をどの枠から引くか（D-13）。org：組織の枠（有料の契約のチーム・契約を管理しない配備）。
+     * personal：依頼した人の無料の枠（有料の契約のない組織。全組織で1人1つ）。組織の上限・全体の上限はどちらにも掛かる
+     */
+    charge: text('charge').$type<'org' | 'personal'>().notNull().default('org'),
+    /**
+     * 無料の枠から受付の時に確保した額（マイクロ円。D-13、再監査の指摘 3）。1回の依頼（再試行を含む）が使える
+     * 上限で、推論の前に確かめる。待機中・実行中の間だけ枠から引き、終わったら実際の原価だけを数える（残りは戻る）
+     */
+    reservedMicroYen: bigint('reserved_micro_yen', { mode: 'number' }).notNull().default(0),
     ...timestamps,
   },
   (t) => [
     uniqueIndex('ai_runs_site_request_uq').on(t.siteId, t.requestId),
     index('ai_runs_site_idx').on(t.siteId, t.createdAt),
     index('ai_runs_org_month_idx').on(t.orgId, t.createdAt),
+    index('ai_runs_personal_month_idx')
+      .on(t.createdBy, t.createdAt)
+      .where(sql`${t.charge} = 'personal'`),
   ],
 );
 export type AiRun = typeof aiRuns.$inferSelect;
+
+/**
+ * 推論1回ごとの原価の記録（D-13、再監査の指摘 4）。推論の前に最悪の原価を押さえ（pending）、推論の後に
+ * 推論サービスの確かな利用量で精算する（settled）。利用量が報告されない・不正・時間切れなどで確かめられなければ、
+ * 押さえた額のまま残す（unconfirmed）。ワーカーが推論の途中で止まった場合も pending のまま残り、押さえた額で数える。
+ * 実行の原価・無料の枠・組織の上限は、この記録から数える（再試行・ワーカーの中断で二重に数えず、少なくも数えない）
+ */
+export const aiRunCalls = pgTable(
+  'ai_run_calls',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => aiRuns.id, { onDelete: 'cascade' }),
+    /** ジョブの試行の番号と、試行の中の推論の番号 */
+    attempt: integer('attempt').notNull(),
+    seq: integer('seq').notNull(),
+    status: text('status')
+      .$type<'pending' | 'settled' | 'unconfirmed'>()
+      .notNull()
+      .default('pending'),
+    /** 推論の前に押さえた最悪の原価（マイクロ円） */
+    holdMicroYen: bigint('hold_micro_yen', { mode: 'number' }).notNull(),
+    /** 確かな利用量による原価（settled のとき） */
+    costMicroYen: bigint('cost_micro_yen', { mode: 'number' }),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('ai_run_calls_attempt_uq').on(t.runId, t.attempt, t.seq),
+    index('ai_run_calls_run_idx').on(t.runId),
+  ],
+);
+export type AiRunCall = typeof aiRunCalls.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // 公開（M05）。検査済みの不変スナップショット（公開版）と、配信先の参照（sites.published_publication_id）を分ける。
@@ -636,8 +688,13 @@ export interface PublicationManifest {
     }
   >;
   notFound: PublicationFile;
-  /** 旧URL（先頭の / なし） → 転送先のページID。URL を変えたページへ転送する（M06） */
+  /**
+   * 旧URL（先頭の / なし） → 転送先。既定の言語は「ページID」、追加の言語は「言語:ページID」（M06・P0）
+   * redirectsVersion が 2 未満（記録なし）の公開版の言語なしの値は、以前の書き手のもの（seo.ts の parseRedirect）
+   */
   redirects?: Record<string, string>;
+  /** 転送表の書き方の版（2：値の言語が確定している）。以前の公開版にはない */
+  redirectsVersion?: number;
   /** フォーム（セクションID → 項目の定義）。送信の検証はこの公開版の定義で行う（M06） */
   forms?: Record<string, PublishedForm>;
   /**
@@ -1522,14 +1579,33 @@ export const siteReviews = pgTable(
     decidedByName: text('decided_by_name'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     decisionNote: text('decision_note'),
-    /** この承認で最後に公開した公開版 */
+    /** この承認で最後に公開した公開版（復元では、承認で戻した公開版。1回だけ使える） */
     publicationId: uuid('publication_id'),
+    /**
+     * 承認の対象（D-14）。publish：下書きの版の公開。restore：過去の公開版へ戻す
+     * （revision_id は戻す先の公開版の中身の版）
+     */
+    kind: text('kind').$type<'publish' | 'restore'>().notNull().default('publish'),
+    /** 復元：戻す先の公開版 */
+    targetPublicationId: uuid('target_publication_id'),
+    targetPublicationNumber: integer('target_publication_number'),
+    /**
+     * 承認が結び付く配信中の公開版（D-14）。公開：承認の時に差分の基準にした配信中の公開版（未公開なら null）。
+     * 復元：依頼の時に配信中だった公開版。承認の後に変わっていたら、その承認では公開・復元できない
+     */
+    livePublicationId: uuid('live_publication_id'),
+    livePublicationNumber: integer('live_publication_number'),
+    /**
+     * live_publication_id を記録した承認か。false は基準を記録する前（移行 0018 の前）の承認で、公開には使えない
+     * （公開に使い終えた承認は、その公開の根拠として残す）
+     */
+    baselineRecorded: boolean('baseline_recorded').notNull().default(false),
     ...timestamps,
   },
   (t) => [
-    // 1つのサイトで承認待ちは1件だけ
+    // 1つのサイトで承認待ちは種類ごとに1件だけ（公開の承認と復元の承認は別に待てる）
     uniqueIndex('site_reviews_one_pending_uq')
-      .on(t.siteId)
+      .on(t.siteId, t.kind)
       .where(sql`status = 'pending'`),
     index('site_reviews_site_idx').on(t.siteId, t.createdAt),
     index('site_reviews_org_status_idx').on(t.orgId, t.status),

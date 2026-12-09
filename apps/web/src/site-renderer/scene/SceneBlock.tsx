@@ -330,18 +330,35 @@ export function SceneBlock(props: SceneBlockProps) {
           {steps.length ? S.hintSteps : S.hintRotate}
         </p>
       )}
-      {(steps.length > 0 || (interactive && hasMotion && !reduced)) && (
-        <div className="site-scene__controls">
-          {interactive && hasMotion && !reduced && (
-            <button
-              type="button"
-              className="site-scene__button"
-              aria-pressed={paused}
-              onClick={() => setPaused((p) => !p)}
-            >
-              {paused ? S.resume : S.pause}
-            </button>
-          )}
+      {/*
+        操作の列（一時停止・手順）。動きのある 3D では、実行ファイルが準備できる前（サーバーの HTML）から列の高さを確保し、
+        準備ができて一時停止のボタンが出たときに下の内容がずれない（CLS）ようにする。動きを減らす設定・スマホで画像だけを
+        出す設定では、CSS で列ごと隠す（実行ファイルも同じ条件でボタンを出さない）。
+      */}
+      {(steps.length > 0 || hasMotion) && (
+        <div
+          className="site-scene__controls"
+          data-motion-only={steps.length === 0 ? '' : undefined}
+          data-mobile-display={scene.display.mobile}
+        >
+          {hasMotion &&
+            (interactive && !reduced ? (
+              <button
+                type="button"
+                className="site-scene__button"
+                aria-pressed={paused}
+                onClick={() => setPaused((p) => !p)}
+              >
+                {paused ? S.resume : S.pause}
+              </button>
+            ) : (
+              steps.length === 0 && (
+                <span
+                  className="site-scene__button site-scene__button--reserve"
+                  aria-hidden="true"
+                />
+              )
+            ))}
           {steps.length > 0 && (
             <>
               <button

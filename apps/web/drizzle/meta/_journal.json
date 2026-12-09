@@ -113,6 +113,48 @@
       "when": 1796725123385,
       "tag": "0015_voxigon_translate",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796748357255,
+      "tag": "0016_voxigon_ai_free_allowance",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796749368707,
+      "tag": "0017_voxigon_review_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796772016228,
+      "tag": "0018_voxigon_review_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796772492583,
+      "tag": "0019_voxigon_review_no_ack",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796772722383,
+      "tag": "0020_voxigon_ai_reservation",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796781287161,
+      "tag": "0021_voxigon_ai_run_calls",
+      "breakpoints": true
     }
   ]
 }

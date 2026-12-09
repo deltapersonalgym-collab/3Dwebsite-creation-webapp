@@ -185,6 +185,14 @@ export async function updateAssetMeta(ctx: OrgContext, assetId: string, raw: unk
   const meta = AssetMetaInput.parse(raw);
   return inOrg(ctx, async (tx) => {
     await loadAsset(tx, ctx, assetId);
+    // サイトの指定は、この組織のサイトだけ（外部キーは行レベルセキュリティを通らないため、ここで確かめる）
+    if (meta.siteId) {
+      const [s] = await tx
+        .select({ id: sites.id })
+        .from(sites)
+        .where(and(eq(sites.id, meta.siteId), eq(sites.orgId, ctx.orgId)));
+      if (!s) throw notFound('サイト');
+    }
     const [updated] = await tx
       .update(assets)
       .set({ ...meta, updatedAt: new Date() })

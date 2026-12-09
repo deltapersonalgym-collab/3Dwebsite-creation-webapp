@@ -1,0 +1,10 @@
+CI run 48079841053 / job 147524581462（dbecc00）：i18n-integrity.test.ts:141（:369 から）expected 'queued' to be 'succeeded'
+再現（ai.test.ts と i18n-integrity.test.ts を並行に 12 回）：
+- 修正前の ai.test.ts：12 回中 5 回失敗。対象のジョブ：
+  job={"status":"cancelled","lockedBy":null,"attempts":0,...}  ← ai.test.ts の beforeEach（組織を絞らない中止）
+  job={"status":"running","lockedBy":"vm:<pid>","attempts":1,...} ← ai.test.ts の組織を絞らないワーカーが処理中
+  （ai.test.ts 側も「待機中の依頼を中止すると…」「推論中に中止すると…」が失敗）
+- 修正後：12 回中 0 回失敗
+決定的な再現（調査用の一時的な試験。コミットしない）：
+[1] ai.test beforeEach cancelled rows (all orgs): 1 / scoped runOnce claimed? false / job status cancelled / run status queued
+[2] unscoped runOnce claimed? true / target job (別の組織) status succeeded

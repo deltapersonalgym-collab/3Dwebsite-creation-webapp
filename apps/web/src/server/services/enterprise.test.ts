@@ -17,13 +17,13 @@ import { auditEvents, organizations, orgExports, siteReviews, users } from '../d
 import { allowAuditPurge, withSystem } from '../db/tenant';
 import { JobWorker, type JobHandler } from '../jobs/worker';
 import { getStorage } from '../storage';
-import { uploadAsset } from './assets';
+import { replaceAsset, updateAssetMeta, uploadAsset } from './assets';
 import { auditEventsCsv, listAuditEvents } from './audit-log';
 import { signUp } from './accounts';
 import { recordAudit } from './audit';
 import { resolveOrgContext, type OrgContext } from './context';
 import { withoutBrandChanges } from './ai';
-import { acceptInvitation, inviteMember, updateOrg } from './members';
+import { acceptInvitation, inviteMember, removeMember, updateOrg } from './members';
 import {
   cancelOrgDeletion,
   createExportExpireHandler,
@@ -41,6 +41,7 @@ import {
   decideReview,
   getReviewSummary,
   listPendingReviews,
+  requestRestoreReview,
   requestReview,
   withdrawReview,
 } from './reviews';
@@ -51,7 +52,11 @@ import {
   restoreRevision,
   setBrandLock,
   undoRevision,
+  updateSite,
 } from './sites';
+import { createTicket } from './support';
+import { memberships } from '../db/schema';
+import { resetConfigForTests } from '../config';
 
 const { db, close } = testDb();
 const orgIds: string[] = [];
@@ -321,7 +326,9 @@ describe('公開の承認（M09）', () => {
     await updateOrg(owner.ctx, { requirePublishApproval: false });
   });
 
-  it('前の公開版へ戻すのは承認なしでできる（緊急時の切り戻し）。記録は残る', async () => {
+  // D-14（製品責任者の承認済み）：以前の方針（T-67：承認が必須でも、前の公開版へ戻すのは承認なし）を改め、
+  // 承認が必須の組織では、戻す前に別の承認者の承認を受ける。詳しい試験は reviews-d14.test.ts
+  it('承認が必須の組織では、前の公開版へ戻すにも別の承認者の承認が要る（D-14）。記録は残る', async () => {
     const { site } = await createSite(owner.ctx, { name: '切り戻し' });
     await rename(owner.ctx, site.id, '第1版');
     await requestPublish(publisher, site.id, {
@@ -340,6 +347,11 @@ describe('公開の承認（M09）', () => {
     const { publications } = await listPublications(owner.ctx, site.id);
     const first = publications.find((p) => p.number === 1)!;
     expect(first.status).toBe('succeeded');
+    await expect(
+      restorePublication(publisher, site.id, { requestId: rid(), publicationId: first.id }),
+    ).rejects.toMatchObject({ status: 409, code: 'approval_required' });
+    const { review } = await requestRestoreReview(publisher, site.id, { publicationId: first.id });
+    await decideReview(approver, site.id, review.id, { decision: 'approve' });
     const restored = await restorePublication(publisher, site.id, {
       requestId: rid(),
       publicationId: first.id,
@@ -811,5 +823,284 @@ describe('組織の削除（M09）', () => {
     ).resolves.toEqual({ skipped: 'already_deleted' });
     // ほかの組織は残っている
     await expect(listPendingReviews(approver)).resolves.toBeDefined();
+  });
+});
+
+describe('組織の中の権限・承認・上限（P0-06）', () => {
+  it('アーカイブ（公開サイトの配信を止める・再開する）は公開の権限が必要。名前の変更は編集の権限', async () => {
+    const { site } = await createSite(owner.ctx, { name: 'アーカイブの権限' });
+    await expect(updateSite(editor, site.id, { archived: true })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      updateSite(publisher, site.id, { name: '公開担当は名前を変えない' }),
+    ).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      updateSite(editor, site.id, { name: '編集者は名前を変えられる' }),
+    ).resolves.toBeDefined();
+    await expect(updateSite(owner.ctx, site.id, { archived: true })).resolves.toMatchObject({
+      archivedAt: expect.any(Date),
+    });
+  });
+
+  it('アーカイブから戻すときもサイトの数の上限を確かめる（無料プランで2つ目を公開状態にできない）', async () => {
+    Object.assign(process.env, {
+      BILLING_DRIVER: 'stripe',
+      STRIPE_SECRET_KEY: 'sk_test_p0_only',
+      STRIPE_WEBHOOK_SECRET: 'whsec_p0_only_0123456789abcdef',
+      STRIPE_PRICE_STARTER: 'price_p0_starter',
+      STRIPE_PRICE_BUSINESS: 'price_p0_business',
+    });
+    resetConfigForTests();
+    try {
+      const org = await createOwner(db, { orgName: '無料プランの上限（試験）' });
+      const a = await createSite(org.ctx, { name: 'A' });
+      await expect(createSite(org.ctx, { name: 'B' })).rejects.toMatchObject({ status: 402 });
+      await updateSite(org.ctx, a.site.id, { archived: true });
+      await createSite(org.ctx, { name: 'B' });
+      const err = await updateSite(org.ctx, a.site.id, { archived: false }).catch((e) => e);
+      expect(err).toMatchObject({ status: 402 });
+      const sitesNow = await withSystem(db, (tx) =>
+        tx.execute(
+          sql`select count(*)::int as n from sites where org_id = ${org.ctx.orgId}::uuid and archived_at is null`,
+        ),
+      );
+      expect((sitesNow.rows[0] as { n: number }).n).toBe(1);
+    } finally {
+      for (const k of [
+        'BILLING_DRIVER',
+        'STRIPE_SECRET_KEY',
+        'STRIPE_WEBHOOK_SECRET',
+        'STRIPE_PRICE_STARTER',
+        'STRIPE_PRICE_BUSINESS',
+      ])
+        delete process.env[k];
+      resetConfigForTests();
+    }
+  });
+
+  it('すでにメンバーの人は招待できず、招待の受諾で役割は書き換わらない（所有者が下がらない）', async () => {
+    const org = await createOwner(db, { orgName: '招待の役割（試験）' });
+    const admin = await member(org.ctx, 'admin', '管理 四郎');
+    // 管理者が所有者を「閲覧のみ」で招待しようとしても断る
+    await expect(
+      inviteMember(admin, { email: org.user.email, role: 'viewer' }),
+    ).rejects.toMatchObject({ status: 409, code: 'already_member' });
+    // 招待の後にメンバーになっていた場合も、受諾で役割を変えない
+    const email = uniqueEmail('later');
+    await inviteMember(admin, { email, role: 'viewer' });
+    const token = tokenFrom((await lastEmailTo(db, email))!.bodyText);
+    const { user } = await signUp(db, {
+      email,
+      password: PASSWORD,
+      displayName: '後から 所有者',
+      orgName: '後からの組織',
+    });
+    await withSystem(db, (tx) =>
+      tx.insert(memberships).values({ orgId: org.ctx.orgId, userId: user.id, role: 'owner' }),
+    );
+    await acceptInvitation(db, user.id, token);
+    const [row] = await withSystem(db, (tx) =>
+      tx
+        .select()
+        .from(memberships)
+        .where(and(eq(memberships.orgId, org.ctx.orgId), eq(memberships.userId, user.id))),
+    );
+    expect(row!.role).toBe('owner');
+  });
+
+  it('2人の所有者が同時にお互いを外しても、所有者は1人残る', async () => {
+    const org = await createOwner(db, { orgName: '所有者の同時削除（試験）' });
+    const second = await member(org.ctx, 'owner', '所有 五郎');
+    const results = await Promise.allSettled([
+      removeMember(org.ctx, second.userId),
+      removeMember(second, org.ctx.userId),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const owners = await withSystem(db, (tx) =>
+      tx
+        .select()
+        .from(memberships)
+        .where(and(eq(memberships.orgId, org.ctx.orgId), eq(memberships.role, 'owner'))),
+    );
+    expect(owners).toHaveLength(1);
+  });
+
+  it('素材の情報の更新で、他の組織のサイトを指定できない', async () => {
+    const other = await createOwner(db, { orgName: '別組織のサイト（試験）' });
+    const foreign = await createSite(other.ctx, { name: '他組織' });
+    const up = await uploadAsset(
+      owner.ctx,
+      { bytes: PNG_1x1, filename: 'p0.png' },
+      { rights: 'owned', source: '自社撮影' },
+    );
+    await expect(
+      updateAssetMeta(owner.ctx, up.asset.id, { siteId: foreign.site.id, rights: 'owned' }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('問い合わせの requestId を他のメンバーが再送しても、他人の問い合わせは返さない', async () => {
+    const requestId = rid();
+    const mine = await createTicket(editor, {
+      category: 'other',
+      subject: '編集者の問い合わせ',
+      body: '本文です',
+      requestId,
+    });
+    expect(mine.created).toBe(true);
+    await expect(
+      createTicket(editor2, { category: 'other', subject: 'x', body: 'y', requestId }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('承認の後に素材が差し替えられたら、その承認では公開しない（受付時・ビルド時）', async () => {
+    await updateOrg(owner.ctx, { requirePublishApproval: true });
+    try {
+      const { site } = await createSite(owner.ctx, { name: '承認後の素材の差し替え' });
+      const up = await uploadAsset(
+        owner.ctx,
+        { bytes: PNG_1x1, filename: 'logo.png' },
+        { siteId: site.id, rights: 'owned', source: '自社撮影' },
+      );
+      const d = await getDraft(editor, site.id);
+      await applyEdit(editor, site.id, {
+        baseRevisionId: d.revision.id,
+        ops: [{ op: 'update_theme', changes: { logo: { assetId: up.asset.id } } }],
+      });
+      const rev = await head(site.id);
+      const { review } = await requestReview(editor, site.id, { revisionId: rev.id });
+      await decideReview(approver, site.id, review.id, { decision: 'approve' });
+      // 承認の後に、版を固定していないロゴの画像を差し替える
+      await new Promise((r) => setTimeout(r, 20));
+      await replaceAsset(editor, up.asset.id, { bytes: PNG_1x1, filename: 'logo-v2.png' });
+      const err = await requestPublish(publisher, site.id, {
+        requestId: rid(),
+        revisionId: rev.id,
+      }).catch((e) => e);
+      expect(err).toMatchObject({ status: 409, code: 'approval_outdated' });
+
+      // 承認し直して公開を受け付けた後、ビルドの前に差し替えても、ビルドで止める（配信は変えない）
+      await rename(editor, site.id, '承認し直す版');
+      const rev2 = await head(site.id);
+      const second = await requestReview(editor, site.id, { revisionId: rev2.id });
+      await decideReview(approver, site.id, second.review.id, { decision: 'approve' });
+      const { publication } = await requestPublish(publisher, site.id, {
+        requestId: rid(),
+        revisionId: rev2.id,
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      await replaceAsset(editor, up.asset.id, { bytes: PNG_1x1, filename: 'logo-v3.png' });
+      await runPublishJobs();
+      const { publications } = await listPublications(owner.ctx, site.id);
+      expect(publications.find((p) => p.id === publication.id)).toMatchObject({
+        status: 'failed',
+        error: expect.objectContaining({ code: 'approval_outdated' }),
+      });
+    } finally {
+      await updateOrg(owner.ctx, { requirePublishApproval: false });
+    }
+  });
+
+  it('素材の差し替えで無効になった承認から、文書を変えずに同じ版で承認し直して公開できる（PR の指摘 4842001134）', async () => {
+    await updateOrg(owner.ctx, { requirePublishApproval: true });
+    try {
+      const approver2 = await member(owner.ctx, 'approver', '承認 二郎');
+      const { site } = await createSite(owner.ctx, { name: '素材の承認し直し' });
+      const up = await uploadAsset(
+        owner.ctx,
+        { bytes: PNG_1x1, filename: 'logo.png' },
+        { siteId: site.id, rights: 'owned', source: '自社撮影' },
+      );
+      const d = await getDraft(editor, site.id);
+      await applyEdit(editor, site.id, {
+        baseRevisionId: d.revision.id,
+        ops: [{ op: 'update_theme', changes: { logo: { assetId: up.asset.id } } }],
+      });
+      const rev = await head(site.id);
+      const tick = () => new Promise((r) => setTimeout(r, 20));
+
+      // 1) 承認 → 公開（公開 #1 の根拠の承認 r1）
+      const r1 = (await requestReview(editor, site.id, { revisionId: rev.id })).review;
+      await decideReview(approver, site.id, r1.id, { decision: 'approve' });
+      const p1 = (
+        await requestPublish(publisher, site.id, { requestId: rid(), revisionId: rev.id })
+      ).publication;
+      await runPublishJobs();
+
+      // 2) 文書を変えずにロゴの画像だけ差し替える → 同じ版の公開は断る
+      await tick();
+      await replaceAsset(editor, up.asset.id, { bytes: PNG_1x1, filename: 'logo-v2.png' });
+      expect((await head(site.id)).id).toBe(rev.id);
+      await expect(
+        requestPublish(publisher, site.id, { requestId: rid(), revisionId: rev.id }),
+      ).rejects.toMatchObject({ status: 409, code: 'approval_outdated' });
+      const summary = await getReviewSummary(editor, site.id);
+      expect(summary.current).toMatchObject({ id: r1.id, status: 'approved' });
+      expect(summary.assetsReplacedAfterApproval).toEqual([up.asset.id]);
+
+      // 3) 同じ版で承認し直しを依頼する（同時の重複の依頼は1件にまとめる）
+      const [a, b] = await Promise.all([
+        requestReview(editor, site.id, { revisionId: rev.id, note: '差し替えたロゴの確認' }),
+        requestReview(editor, site.id, { revisionId: rev.id, note: '差し替えたロゴの確認' }),
+      ]);
+      expect(a.review.id).toBe(b.review.id);
+      expect([a.created, b.created].sort()).toEqual([false, true]);
+      const r2 = a.review;
+      expect(r2).toMatchObject({ status: 'pending', revisionId: rev.id });
+      expect((await requestReview(editor, site.id, { revisionId: rev.id })).created).toBe(false);
+      // 承認待ちの間は公開できない（理由は承認待ち）
+      await expect(
+        requestPublish(publisher, site.id, { requestId: rid(), revisionId: rev.id }),
+      ).rejects.toMatchObject({ status: 409, code: 'approval_required' });
+      // 公開 #1 の根拠の承認 r1 は「承認」のまま残る
+      const rows = async () =>
+        withSystem(db, (tx) =>
+          tx.select().from(siteReviews).where(eq(siteReviews.siteId, site.id)),
+        );
+      expect((await rows()).find((r) => r.id === r1.id)!.status).toBe('approved');
+
+      // 4) 別の承認者が差し替えを承認 → 公開できる
+      await decideReview(approver2, site.id, r2.id, { decision: 'approve', note: 'ロゴを確認' });
+      const p2 = (
+        await requestPublish(publisher, site.id, { requestId: rid(), revisionId: rev.id })
+      ).publication;
+      // 5) ビルドの前にもう一度差し替える → ビルドで止め、配信は公開 #1 のまま
+      await tick();
+      await replaceAsset(editor, up.asset.id, { bytes: PNG_1x1, filename: 'logo-v3.png' });
+      await runPublishJobs();
+      let pubs = (await listPublications(owner.ctx, site.id)).publications;
+      expect(pubs.find((p) => p.id === p2.id)).toMatchObject({
+        status: 'failed',
+        error: expect.objectContaining({ code: 'approval_outdated' }),
+      });
+      expect(pubs.find((p) => p.live)!.id).toBe(p1.id);
+
+      // 6) もう一度承認し直して公開（失敗した公開の承認 r2 は根拠にならないため置き換え済み）
+      const r3 = (await requestReview(editor, site.id, { revisionId: rev.id })).review;
+      expect(r3.id).not.toBe(r2.id);
+      expect((await rows()).find((r) => r.id === r2.id)!.status).toBe('superseded');
+      await decideReview(approver2, site.id, r3.id, { decision: 'approve' });
+      const p3 = (
+        await requestPublish(publisher, site.id, { requestId: rid(), revisionId: rev.id })
+      ).publication;
+      await runPublishJobs();
+      pubs = (await listPublications(owner.ctx, site.id)).publications;
+      expect(pubs.find((p) => p.id === p3.id)).toMatchObject({
+        status: 'succeeded',
+        live: true,
+        approval: expect.objectContaining({ reviewId: r3.id, approvedByName: '承認 二郎' }),
+      });
+      // 以前の公開の承認の記録は変わらない
+      expect(pubs.find((p) => p.id === p1.id)).toMatchObject({
+        approval: expect.objectContaining({ reviewId: r1.id, approvedByName: '承認 一郎' }),
+      });
+      expect((await rows()).find((r) => r.id === r1.id)!.status).toBe('approved');
+      const actions = (await auditActions(site.id)).map((x) => x.action);
+      expect(actions.filter((x) => x === 'site.review.outdated')).toHaveLength(2);
+    } finally {
+      await updateOrg(owner.ctx, { requirePublishApproval: false });
+    }
   });
 });

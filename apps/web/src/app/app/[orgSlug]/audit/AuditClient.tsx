@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useIntlLocale, useT } from '@/i18n/client';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
@@ -94,16 +94,22 @@ export function AuditClient(props: {
   const [error, setError] = useState<string | null>(null);
   const base = `/api/v1/orgs/${props.orgId}/audit-events`;
 
+  // 最後の読み込みだけを表示に使う（条件を続けて変えたとき、遅れて届いた前の条件の結果で上書きしない）
+  const latest = useRef(0);
+
   const load = async (f: Filters, cursor?: string) => {
+    const seq = ++latest.current;
     setPending(true);
     setError(null);
     try {
       const next = await apiFetch<Page>(`${base}?${query(f, cursor ? { cursor } : {})}`);
+      if (seq !== latest.current) return;
       setPage((prev) => (cursor ? { ...next, events: [...prev.events, ...next.events] } : next));
     } catch (e) {
+      if (seq !== latest.current) return;
       setError(e instanceof ApiError ? e.message : t('org.audit.loadFailed'));
     } finally {
-      setPending(false);
+      if (seq === latest.current) setPending(false);
     }
   };
 

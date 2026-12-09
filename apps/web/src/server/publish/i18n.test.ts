@@ -3,6 +3,7 @@ import {
   localizeDocument,
   sourceHash,
   translatableFields,
+  translationStates,
   type SiteDocument,
 } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
@@ -83,7 +84,7 @@ describe('多言語の公開', () => {
     expect(xml).toContain('hreflang="ja" href="https://example.com/"');
   });
 
-  it('公開前の検査：訳のない項目・未確認の訳は公開しない、原文が変わった訳は警告', () => {
+  it('公開前の検査：訳のない項目・未確認の訳は公開しない', () => {
     const doc = lightingMakerFixture();
     doc.meta.languages = [{ lang: 'ko', publish: true }];
     expect(translationChecks(doc).map((c) => [c.level, c.code])).toEqual([
@@ -93,6 +94,60 @@ describe('多言語の公開', () => {
     expect(translationChecks(full).filter((c) => c.level === 'error')).toEqual([]);
     // 未公開の言語は検査しない
     expect(translationChecks(withKorean(false))).toEqual([]);
+  });
+
+  it('承認は原文に結びつく（VX-A-002）：承認後に原文を変えると公開できず、確認し直すか元に戻すと公開できる', () => {
+    // 日本語のサイトに韓国語版を足し、すべて承認済み
+    const approved = withKorean(true);
+    expect(translationChecks(approved).filter((c) => c.level === 'error')).toEqual([]);
+    // 日本語の原文（見出し）を変える
+    const hero = approved.pages[0]!.sections[0]!;
+    const original = (hero.props as { heading: string }).heading;
+    const key = `section:${hero.id}.props.heading`;
+    const changed = applyOps(approved, [
+      {
+        op: 'update_section',
+        pageId: approved.pages[0]!.id,
+        sectionId: hero.id,
+        changes: { props: { heading: '新しい見出し' } },
+      },
+    ]);
+    const errors = translationChecks(changed.document).filter((c) => c.level === 'error');
+    expect(errors.map((c) => c.code)).toEqual(['translation_stale']);
+    // 古い訳の承認は残っているが、承認済みとしては数えない
+    expect(changed.document.translations!.ko![key]!.s).toBe('approved');
+    expect(translationStates(changed.document, 'ko').find((x) => x.key === key)!.state).toBe(
+      'stale',
+    );
+    // 下書きのまま原文が変わった訳も同じく公開しない
+    const draftThenChanged = structuredClone(changed.document);
+    draftThenChanged.translations!.ko![key]!.s = 'draft';
+    expect(
+      translationChecks(draftThenChanged)
+        .filter((c) => c.level === 'error')
+        .map((c) => c.code),
+    ).toEqual(['translation_stale']);
+    // 元に戻す（取り消し）と、原文の目印が一致して承認済みに戻る
+    const undone = applyOps(changed.document, changed.inverse).document;
+    expect(translationChecks(undone).filter((c) => c.level === 'error')).toEqual([]);
+    // 新しい原文に対して確認し直す（目印を結び直す）と公開できる
+    const reviewed = applyOps(changed.document, [
+      {
+        op: 'set_translations',
+        lang: 'ko',
+        entries: { [key]: { v: '새 제목', s: 'approved', h: sourceHash('新しい見出し') } },
+      },
+    ]).document;
+    expect(translationChecks(reviewed).filter((c) => c.level === 'error')).toEqual([]);
+    // 古い目印のまま「承認済み」と送っても承認済みにはならない（直接の API でも同じ）
+    const forged = applyOps(changed.document, [
+      {
+        op: 'set_translations',
+        lang: 'ko',
+        entries: { [key]: { v: '새 제목', s: 'approved', h: sourceHash(original) } },
+      },
+    ]).document;
+    expect(translationChecks(forged).map((c) => c.code)).toContain('translation_stale');
   });
 
   it('フォーム：訳の項目名・選択肢・送信後の文と、その言語の誤りの文', () => {

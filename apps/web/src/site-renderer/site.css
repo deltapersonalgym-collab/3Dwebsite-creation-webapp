@@ -355,6 +355,25 @@
   font-size: 0.875em;
   cursor: pointer;
 }
+/* 一時停止のボタンが出るまでの場所の確保（見えない・押せない） */
+.site-scene__button--reserve {
+  display: inline-block;
+  visibility: hidden;
+  width: 0;
+  padding: 0;
+  border-width: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-scene__controls[data-motion-only] {
+    display: none;
+  }
+}
+/* スマホで画像だけを出す設定（SceneBlock の NARROW_MAX と同じ幅）では 3D を動かさないため、列も出さない */
+@media (max-width: 640px) {
+  .site-scene__controls[data-motion-only][data-mobile-display='poster'] {
+    display: none;
+  }
+}
 .site-scene__button:disabled {
   opacity: 0.45;
   cursor: default;

@@ -28,6 +28,29 @@ interface Usage {
   budgetYen: number;
   usedYen: number;
   exceeded: boolean;
+  resetAt: string | null;
+  timeZone: string;
+  /** この組織での依頼の原価を引く枠（D-13） */
+  charge: 'org' | 'personal';
+  emailVerified: boolean;
+  personal: {
+    allowanceYen: number;
+    /** 終わった依頼の原価＋実行中の依頼の確保 */
+    usedYen: number;
+    /** 1回の依頼に確保する額 */
+    reserveYen: number;
+    remainingYen: number;
+    exhausted: boolean;
+    resetAt: string | null;
+    timeZone: string;
+  } | null;
+  /** AI への新しい依頼を止めている理由 */
+  blocked:
+    | 'email_unverified'
+    | 'free_allowance_unavailable'
+    | 'free_allowance_exhausted'
+    | 'org_budget_exceeded'
+    | null;
 }
 
 const ACTIVE = new Set<AiRun['status']>(['queued', 'running']);
@@ -70,6 +93,7 @@ export function AiPanel(props: {
   const [usage, setUsage] = useState<Usage | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resend, setResend] = useState<'idle' | 'sending' | 'sent' | 'verified' | 'failed'>('idle');
   // 通信が途切れた依頼を再送しても1件にまとめるため、同じ依頼には同じ requestId を使う
   const requestId = useRef<string>(newRequestId());
   const appliedRef = useRef<string | null>(null);
@@ -166,6 +190,21 @@ export function AiPanel(props: {
     if (ok) setText('');
   }
 
+  /** 確認メールの再送（D-13） */
+  async function resendVerification() {
+    setResend('sending');
+    try {
+      const r = await apiFetch<{ alreadyVerified: boolean }>('/api/v1/auth/verify-email/resend', {
+        body: {},
+      });
+      setResend(r.alreadyVerified ? 'verified' : 'sent');
+      if (r.alreadyVerified) void loadUsage().catch(() => undefined);
+    } catch (e) {
+      setResend('failed');
+      setError(e instanceof ApiError ? e.message : t('editor.ai.error.send'));
+    }
+  }
+
   async function cancel() {
     if (!run) return;
     try {
@@ -182,10 +221,14 @@ export function AiPanel(props: {
     await loadHistory().catch(() => undefined);
   }
 
-  const busy = props.disabled || sending || active;
+  const blocked = usage?.blocked ?? null;
+  const busy = props.disabled || sending || active || !!blocked;
   // ページや選択を切り替えて選択肢から消えた対象は送らない（サイト全体に戻す）
   const effectiveTarget = props.targets.some((x) => (x.ref ?? '') === target) ? target : '';
   const usagePct = usage ? Math.min(100, (usage.usedYen / Math.max(usage.budgetYen, 1)) * 100) : 0;
+  /** 上限が戻る日（利用者の言語） */
+  const resetDate = (at: string | null, timeZone: string) =>
+    at ? fmt.dateTime(at, { dateOnly: true, style: 'long', timeZone }) : t('editor.ai.nextMonth');
 
   return (
     <section className="adm-card adm-stack ai-panel" aria-label={t('editor.ai.ask')}>
@@ -202,14 +245,65 @@ export function AiPanel(props: {
           </span>
         )}
       </div>
-      {usage && usagePct >= 80 && (
-        <div
-          role="status"
-          className={`adm-alert ${usage.exceeded ? 'adm-alert--error' : 'adm-alert--warn'}`}
+      {usage?.charge === 'personal' && usage.personal && (
+        <span
+          className="adm-muted"
+          data-testid="ai-free-usage"
+          title={t('editor.ai.freeUsageHint')}
         >
-          {usage.exceeded
-            ? t('editor.ai.budgetExceeded')
-            : t('editor.ai.budgetNear', { percent: Math.round(usagePct) })}
+          {t('editor.ai.freeUsage', {
+            used: fmt.yen(usage.personal.usedYen),
+            allowance: fmt.yen(usage.personal.allowanceYen),
+            reserve: fmt.yen(usage.personal.reserveYen),
+            date: resetDate(usage.personal.resetAt, usage.personal.timeZone),
+          })}
+        </span>
+      )}
+      {usage && blocked && (
+        <div
+          role="alert"
+          className={`adm-alert ${blocked === 'email_unverified' ? 'adm-alert--warn' : 'adm-alert--error'}`}
+          data-testid="ai-admission"
+          data-state={blocked}
+        >
+          <p style={{ margin: 0 }}>
+            {blocked === 'email_unverified'
+              ? t('editor.ai.admission.emailUnverified')
+              : blocked === 'free_allowance_unavailable'
+                ? t('editor.ai.admission.freeUnavailable')
+                : blocked === 'free_allowance_exhausted'
+                  ? t('editor.ai.admission.freeExhausted', {
+                      allowance: fmt.yen(usage.personal?.allowanceYen ?? 0),
+                      remaining: fmt.yen(Math.floor(usage.personal?.remainingYen ?? 0)),
+                      reserve: fmt.yen(usage.personal?.reserveYen ?? 0),
+                      date: resetDate(usage.personal?.resetAt ?? null, usage.timeZone),
+                    })
+                  : t('editor.ai.admission.orgExceeded', {
+                      budget: fmt.yen(usage.budgetYen),
+                      date: resetDate(usage.resetAt, usage.timeZone),
+                    })}
+          </p>
+          {blocked === 'email_unverified' && (
+            <div className="adm-row" style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                className="adm-btn"
+                disabled={resend === 'sending' || resend === 'sent'}
+                onClick={() => void resendVerification()}
+              >
+                {t('editor.ai.admission.resend')}
+              </button>
+              {resend === 'sent' && <span role="status">{t('editor.ai.admission.resent')}</span>}
+              {resend === 'verified' && (
+                <span role="status">{t('editor.ai.admission.alreadyVerified')}</span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {usage && !blocked && usagePct >= 80 && (
+        <div role="status" className="adm-alert adm-alert--warn">
+          {t('editor.ai.budgetNear', { percent: Math.round(usagePct) })}
         </div>
       )}
 
