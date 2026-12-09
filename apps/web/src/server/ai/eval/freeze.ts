@@ -3,15 +3,22 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { FIXTURES } from './fixtures-i18n';
 import { RUBRIC_VERSION } from './rubric';
+import { FIELD_SCOPE_VERSION } from './rubric-scope';
 import { HELDOUT_DRAFTS, HELDOUT_EDITS, HELDOUT_VERSION } from './set-heldout';
 import { datasetHash } from './suite';
 
 /** リポジトリの根（apps/web の2つ上） */
 export const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../../..');
-export const FREEZE_FILE = path.join(REPO_ROOT, 'docs/evaluations/p1/heldout-freeze.json');
+/**
+ * 今の凍結の記録（採点の規則 v2：rubric-2026-12-09.2。P1-A-003）。前の記録（v1、`5d3ebb5`）は
+ * FREEZE_V1_FILE にそのまま残す（課題・事業情報・固定のサイトは同じ。freeze.test.ts が確かめる）
+ */
+export const FREEZE_FILE = path.join(REPO_ROOT, 'docs/evaluations/p1/heldout-freeze-v2.json');
+export const FREEZE_V1_FILE = path.join(REPO_ROOT, 'docs/evaluations/p1/heldout-freeze.json');
 const PROTOCOL_FILE = path.join(REPO_ROOT, 'docs/evaluations/p1/PROTOCOL.md');
 const VISUAL_FILE = path.join(REPO_ROOT, 'docs/evaluations/p1/visual-review.md');
 const RUBRIC_FILE = path.join(import.meta.dirname, 'rubric.ts');
+const SCOPE_FILE = path.join(import.meta.dirname, 'rubric-scope.ts');
 
 const sha256 = (b: string | Buffer) => createHash('sha256').update(b).digest('hex');
 
@@ -26,6 +33,11 @@ export interface FreezeRecord {
   rubricSourceSha256: string;
   /** 部分編集に使う固定のサイト（文書と事業情報） */
   fixturesSha256: string;
+  /** v2：課題だけのハッシュ（採点の版を含めない。版を上げても課題が同じことを示す） */
+  casesSha256?: string;
+  /** v2：変えてよい値の表（rubric-scope.ts）の版とソース */
+  fieldScopeVersion?: string;
+  fieldScopeSha256?: string;
   counts: { drafts: number; edits: number };
   coverage: Record<string, number>;
 }
@@ -51,6 +63,9 @@ export function currentFreeze(): FreezeRecord {
     protocolSha256: sha256(readFileSync(PROTOCOL_FILE)),
     visualSha256: sha256(readFileSync(VISUAL_FILE)),
     rubricSourceSha256: sha256(readFileSync(RUBRIC_FILE)),
+    casesSha256: sha256(JSON.stringify({ drafts: HELDOUT_DRAFTS, edits: HELDOUT_EDITS })),
+    fieldScopeVersion: FIELD_SCOPE_VERSION,
+    fieldScopeSha256: sha256(readFileSync(SCOPE_FILE)),
     fixturesSha256: sha256(
       JSON.stringify(
         Object.entries(FIXTURES)
@@ -63,6 +78,15 @@ export function currentFreeze(): FreezeRecord {
   };
 }
 
-export function recordedFreeze(): FreezeRecord & { frozenAt: string; note: string } {
+export function recordedFreeze(): FreezeRecord & {
+  frozenAt: string;
+  note: string;
+  supersedes: { file: string; rubricVersion: string; frozenAtCommit: string };
+} {
   return JSON.parse(readFileSync(FREEZE_FILE, 'utf8'));
+}
+
+/** 前の凍結の記録（v1。変えない） */
+export function recordedFreezeV1(): FreezeRecord & { frozenAt: string; note: string } {
+  return JSON.parse(readFileSync(FREEZE_V1_FILE, 'utf8'));
 }

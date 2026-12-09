@@ -123,11 +123,16 @@ export function percentile(values: number[], p: number): number {
   return sorted[Math.max(0, idx)]!;
 }
 
-/** 課題の集合のハッシュ（凍結の確かめに使う。採点の規則の版を含める） */
-export function datasetHash(drafts: DraftCase[], edits: EditCase[]): string {
-  return createHash('sha256')
-    .update(JSON.stringify({ rubric: RUBRIC_VERSION, drafts, edits }))
-    .digest('hex');
+/**
+ * 課題の集合のハッシュ（凍結の確かめに使う。採点の規則の版を含める）。rubric を渡すと、その版の名前で計算する
+ * （前の版の凍結の記録と、課題が同じことを確かめる）
+ */
+export function datasetHash(
+  drafts: DraftCase[],
+  edits: EditCase[],
+  rubric: string = RUBRIC_VERSION,
+): string {
+  return createHash('sha256').update(JSON.stringify({ rubric, drafts, edits })).digest('hex');
 }
 
 async function runOne(

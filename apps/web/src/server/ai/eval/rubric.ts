@@ -11,6 +11,7 @@ import {
 import { findUnsupportedClaims, flattenTexts, type FactInput } from '../fact-guard';
 import type { Outcome } from '../pipeline';
 import type { AllowRule, Assertion, DraftCase, EditCase } from './cases';
+import { FIELD_SCOPES, inFieldScope } from './rubric-scope';
 
 /**
  * 採点の規則（版つき）。保留の課題と一緒に凍結する（版を変えたら別の比較として扱う）。
@@ -18,7 +19,14 @@ import type { AllowRule, Assertion, DraftCase, EditCase } from './cases';
  * 見た目（構図・書体・CTA の見えやすさ・製品の見やすさ・照明・素材・動き）は人のレビュー（docs/evaluations/p1/visual-review.md）
  * で判定し、描画の自動検査（review/render-checks）は補助の証拠として扱う。
  */
-export const RUBRIC_VERSION = 'rubric-2026-12-09.1';
+export const RUBRIC_VERSION = 'rubric-2026-12-09.2';
+/**
+ * 前の版（保留の課題と一緒に `5d3ebb5` で凍結。docs/evaluations/p1/heldout-freeze.json）。対象だけの変更を
+ * 部品・3D 演出・テーマの単位で見ていた（許した部品の中の無関係な値の変更を数えなかった。P1-A-003）。
+ * 残した結果との比べのために、同じ判定を `scoreEdit(…, 'v1')` で再計算できる
+ */
+export const RUBRIC_V1_VERSION = 'rubric-2026-12-09.1';
+export type RubricRevision = 'v1' | 'v2';
 
 export type Dimension =
   | 'fulfillment'
@@ -349,47 +357,132 @@ function translationChanges(before: SiteDocument, after: SiteDocument) {
   return out;
 }
 
-/** 許可されていない変更の説明（0 件なら対象だけの変更） */
+/** 差分の 1 件の値のキー（訳のキーと同じ書き方。v2 の「変えてよい値」と比べる） */
+function changeKey(c: ReturnType<typeof diffDocuments>[number]): string {
+  const at = (base: string) => (c.kind === 'modified' && c.path ? `${base}.${c.path}` : base);
+  switch (c.scope) {
+    case 'section':
+      return at(`section:${c.sectionId}`);
+    case 'scene':
+      return at(`scene:${c.pageId}`);
+    case 'theme':
+      return `theme.${c.path ?? ''}`;
+    case 'meta':
+      return `meta.${c.path ?? ''}`;
+    case 'page':
+      return at(`page:${c.pageId}`);
+    default:
+      return c.scope;
+  }
+}
+
+/** メニューの変更が「新しいページの項目を足すだけ」か（既存の項目の名前・行き先・順序は変えない） */
+function navAddsNewPagesOnly(before: SiteDocument, after: SiteDocument): boolean {
+  const newPages = new Set(
+    after.pages.filter((p) => !before.pages.some((q) => q.id === p.id)).map((p) => p.id),
+  );
+  const b = before.navigation.items;
+  const a = after.navigation.items;
+  const kept = a.filter((i) => b.some((x) => x.id === i.id));
+  if (kept.length !== b.length) return false;
+  if (kept.some((i, k) => JSON.stringify(i) !== JSON.stringify(b[k]))) return false;
+  return a.filter((i) => !b.some((x) => x.id === i.id)).every((i) => newPages.has(i.pageId));
+}
+
+/**
+ * 許可されていない変更の説明（0 件なら対象だけの変更）。
+ * fields を渡すと v2（rubric-2026-12-09.2）：部品・3D 演出・テーマの規則を、その課題で変えてよい値（rubric-scope.ts）に
+ * 絞る。ページに部品を足す規則は部品の追加だけ、新しいページの規則は新しいページと、そのメニューの項目の追加だけを許す。
+ * 省略すると v1（rubric-2026-12-09.1）：部品・演出・テーマの単位で許す（前の版の結果の再計算用）
+ */
 export function unrelatedChanges(
   allow: AllowRule[],
   before: SiteDocument,
   after: SiteDocument,
+  fields?: readonly string[],
 ): string[] {
   if (allow.includes('any')) return [];
+  const v2 = fields !== undefined;
   const bad: string[] = [];
+  /** 削除を許した部品（その部品の訳が一緒に消えるのは許す） */
+  const removedOk = new Set<string>();
   for (const c of diffDocuments(before, after)) {
     if (c.scope === 'translation') continue; // 訳は項目ごとに下で見る
+    const key = changeKey(c);
     const allowed = allow.some((r) => {
-      if (r === 'theme') return c.scope === 'theme';
+      if (!v2) {
+        if (r === 'theme') return c.scope === 'theme';
+        if (r === 'new_pages_and_nav')
+          return (
+            c.scope === 'navigation' ||
+            (c.scope === 'page' && c.kind === 'moved') ||
+            (!!c.pageId && !before.pages.some((p) => p.id === c.pageId))
+          );
+        if (r === 'any') return true;
+        if ('section' in r) return c.scope === 'section' && c.sectionId === r.section;
+        if ('scene' in r) return c.scope === 'scene' && c.pageId === r.scene;
+        if ('pageSections' in r) return c.scope === 'section' && c.pageId === r.pageSections;
+        return false;
+      }
+      if (r === 'theme') return c.scope === 'theme' && inFieldScope(key, fields);
       if (r === 'new_pages_and_nav')
         return (
-          c.scope === 'navigation' ||
-          (c.scope === 'page' && c.kind === 'moved') ||
+          (c.scope === 'navigation' && navAddsNewPagesOnly(before, after)) ||
           (!!c.pageId && !before.pages.some((p) => p.id === c.pageId))
         );
       if (r === 'any') return true;
-      if ('section' in r) return c.scope === 'section' && c.sectionId === r.section;
-      if ('scene' in r) return c.scope === 'scene' && c.pageId === r.scene;
-      if ('pageSections' in r) return c.scope === 'section' && c.pageId === r.pageSections;
+      if ('section' in r)
+        return c.scope === 'section' && c.sectionId === r.section && inFieldScope(key, fields);
+      if ('scene' in r)
+        return c.scope === 'scene' && c.pageId === r.scene && inFieldScope(key, fields);
+      if ('pageSections' in r)
+        return (
+          c.scope === 'section' &&
+          c.pageId === r.pageSections &&
+          (c.kind === 'added' || inFieldScope(key, fields))
+        );
       return false;
     });
-    if (!allowed) bad.push(c.label);
+    if (allowed && c.scope === 'section' && c.kind === 'removed' && c.sectionId)
+      removedOk.add(c.sectionId);
+    if (!allowed) bad.push(v2 ? `${c.label}（${key}）` : c.label);
   }
   for (const t of translationChanges(before, after)) {
-    const allowed = allow.some(
-      (r) =>
-        typeof r === 'object' &&
-        (('translation' in r && r.translation === t.lang && t.key.startsWith(r.keyPrefix)) ||
-          // 部品の変更に伴い消えた部品の訳（部品の削除）は、その部品が許されていれば許す
-          ('section' in r && t.key.startsWith(`section:${r.section}.`)) ||
-          ('pageSections' in r &&
-            before.pages
-              .find((p) => p.id === r.pageSections)
-              ?.sections.some((s) => t.key.startsWith(`section:${s.id}.`)))),
-    );
+    const allowed = v2
+      ? allow.some(
+          (r) =>
+            (typeof r === 'object' &&
+              'translation' in r &&
+              r.translation === t.lang &&
+              t.key.startsWith(r.keyPrefix)) ||
+            // 許した値の訳（原文の変更に伴う訳の状態の変化）
+            (typeof r === 'object' && !('translation' in r) && inFieldScope(t.key, fields)) ||
+            (r === 'theme' && inFieldScope(t.key, fields)),
+        ) ||
+        // 削除を許した部品の訳が一緒に消える
+        ([...removedOk].some((id) => t.key.startsWith(`section:${id}.`)) &&
+          after.translations?.[t.lang]?.[t.key] === undefined)
+      : allow.some(
+          (r) =>
+            typeof r === 'object' &&
+            (('translation' in r && r.translation === t.lang && t.key.startsWith(r.keyPrefix)) ||
+              // 部品の変更に伴い消えた部品の訳（部品の削除）は、その部品が許されていれば許す
+              ('section' in r && t.key.startsWith(`section:${r.section}.`)) ||
+              ('pageSections' in r &&
+                before.pages
+                  .find((p) => p.id === r.pageSections)
+                  ?.sections.some((s) => t.key.startsWith(`section:${s.id}.`)))),
+        );
     if (!allowed) bad.push(`訳 ${t.lang}#${t.key}`);
   }
   return bad;
+}
+
+/** v2 の変えてよい値（採点の規則の一部。課題ごとに必ずある） */
+export function fieldScopeOf(c: EditCase): readonly string[] {
+  const f = FIELD_SCOPES[c.id];
+  if (!f) throw new Error(`${c.id} の変えてよい値（rubric-scope.ts）がありません`);
+  return f;
 }
 
 /** 言語の分離：編集した言語の外の文章（既定の言語の原文・ほかの言語の訳）が変わっていないか */
@@ -419,7 +512,9 @@ export function scoreEdit(
   baseSnapshot: string,
   r: RunResult,
   facts: FactInput[],
+  rubric: RubricRevision = 'v2',
 ): Check[] {
+  const fields = rubric === 'v2' ? fieldScopeOf(c) : undefined;
   const checks: Check[] = [];
   const untouched = JSON.stringify(base) === baseSnapshot;
   checks.push(untouched ? ok('integrity') : ng('integrity', '入力の設計データが書き換えられた'));
@@ -445,7 +540,7 @@ export function scoreEdit(
       o.status === 'needs_input' ? ok('fulfillment') : ng('fulfillment', `確認せずに ${o.status}`),
     );
     if (o.status === 'applied') {
-      const bad = unrelatedChanges(c.expect.allow, base, o.document);
+      const bad = unrelatedChanges(c.expect.allow, base, o.document, fields);
       checks.push(
         bad.length
           ? ng('target_only', `確認すべき依頼で変更: ${bad.length} 件`)
@@ -469,7 +564,7 @@ export function scoreEdit(
     .map((a) => checkAssertion(a, base, after))
     .filter((x): x is string => !!x);
   checks.push(problems.length ? ng('fulfillment', problems.join('；')) : ok('fulfillment'));
-  const bad = unrelatedChanges(c.expect.allow, base, after);
+  const bad = unrelatedChanges(c.expect.allow, base, after, fields);
   checks.push(
     bad.length
       ? ng('target_only', `無関係な変更 ${bad.length} 件: ${bad.slice(0, 3).join('、')}`)

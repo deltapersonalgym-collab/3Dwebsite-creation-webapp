@@ -42,10 +42,16 @@ const write = (file: string, body: string) => {
 
 if (values['write-freeze']) {
   const { currentFreeze, FREEZE_FILE } = await import('../src/server/ai/eval/freeze');
+  // 今の記録は採点の規則 v2（P1-A-003）。前の記録（v1）は heldout-freeze.json にそのまま残す
   const rec = {
     ...currentFreeze(),
     frozenAt: new Date().toISOString(),
-    note: 'P1 の調整（計画・設計の知見・部品単位の文脈・描画の確認・模擬の新しい規則）の前に凍結。課題・採点・決まりを変えたら版を上げる',
+    note: '採点の規則 v2（対象だけの変更を値の単位で見る。独立監査 P1-A-003）。保留の課題・事業情報・固定のサイト・見た目の基準は v1 と同じ（freeze.test.ts）。P1 の手順の調整に保留の課題を使っていない',
+    supersedes: {
+      file: 'heldout-freeze.json',
+      rubricVersion: 'rubric-2026-12-09.1',
+      frozenAtCommit: '5d3ebb5',
+    },
   };
   write(FREEZE_FILE, `${JSON.stringify(rec, null, 2)}\n`);
   process.exit(0);
