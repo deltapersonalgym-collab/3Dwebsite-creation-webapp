@@ -8,10 +8,11 @@
 //     --review on（= --pipeline p1+review）… P1 の初稿を描いて測れる欠陥を直す（AI_RENDER_REVIEW。Chromium が要る）
 //   pnpm ai:eval --suite dev --pipeline p1 --out p1-dev.md --json p1-dev.json
 //   pnpm ai:eval --write-freeze        … 保留の課題の凍結の記録を書く（課題・採点・決まりを変えたときだけ。版を上げる）
+//   --transcript out.jsonl              … 推論ごとの依頼・直しの依頼・モデルの出力を書く（誤りの分類の証跡）
 // 模擬推論（AI_DRIVER=simulated）の結果は評価表の先頭に「模擬」と明記される。実モデルの評価は D-05 の決定後。
 // pnpm は `pnpm ai:eval -- --out …` の `--` もそのまま渡すため、`--` は読み飛ばす。
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadEnv } from '../src/server/env-loader';
@@ -31,6 +32,7 @@ const { values } = parseArgs({
     label: { type: 'string' },
     'docs-dir': { type: 'string' },
     'write-freeze': { type: 'boolean', default: false },
+    transcript: { type: 'string' },
   },
 });
 
@@ -61,7 +63,48 @@ const { getConfig } = await import('../src/server/config');
 const { aiPricing, getProvider } = await import('../src/server/ai');
 
 const c = getConfig();
-const provider = getProvider();
+/**
+ * --transcript file.jsonl：推論ごとに、依頼（「### 依頼」の文）・直しの依頼・モデルの出力の文を 1 行ずつ書く
+ * （誤りの分類の証跡。評価の課題は架空のものだけなので、顧客の情報は入らない）
+ */
+const provider = ((inner) => {
+  const file = values.transcript;
+  if (!file) return inner;
+  mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  const sectionOf = (text: string, name: string) =>
+    text.split(`### ${name}\n`)[1]?.split('\n### ')[0]?.trim() ?? null;
+  const record = (req: Parameters<typeof inner.complete>[0], out: Record<string, unknown>) => {
+    const users = req.messages.filter((m) => m.role === 'user');
+    const last = users.at(-1)?.content ?? '';
+    appendFileSync(
+      file,
+      `${JSON.stringify({
+        at: new Date().toISOString(),
+        schemaName: req.schemaName,
+        instruction: sectionOf(users[0]?.content ?? '', '依頼'),
+        scope: sectionOf(users[0]?.content ?? '', '編集対象'),
+        repair: last.startsWith('出力に次の問題') ? last : null,
+        ...out,
+      })}\n`,
+    );
+  };
+  return {
+    driver: inner.driver,
+    model: inner.model,
+    revision: inner.revision,
+    simulated: inner.simulated,
+    async complete(req: Parameters<typeof inner.complete>[0]) {
+      try {
+        const r = await inner.complete(req);
+        record(req, { text: r.text, usage: r.usage, finishReason: r.finishReason });
+        return r;
+      } catch (err) {
+        record(req, { error: (err as { code?: string }).code ?? String(err) });
+        throw err;
+      }
+    },
+  } as typeof inner;
+})(getProvider());
 console.error(
   `評価: ${provider.driver} / ${provider.model}${provider.revision ? ` @ ${provider.revision}` : ''}${provider.simulated ? '（模擬）' : ''}`,
 );
