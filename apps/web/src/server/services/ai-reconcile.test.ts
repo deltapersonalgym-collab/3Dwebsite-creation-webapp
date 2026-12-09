@@ -295,6 +295,141 @@ describe('推論サービスの利用の記録との照合（P1-D13-5）', () =>
     });
   });
 
+  // P1-A-001：同じ推論の 2 つの ID（送った記録の ID と推論サービスの ID）。並び順に依らず、推論ごとに 1 回だけ判断する
+  async function unconfirmedCall(name: string) {
+    const o = await freeOwner(name);
+    const t = transport('missing');
+    const { run } = await ask(o.ctx, o.siteId);
+    await runOnce(t, o.ctx.orgId);
+    const [call] = await callsOf(run.id);
+    expect(call).toMatchObject({ status: 'unconfirmed' });
+    return { o, run, call: call!, pid: t.sent[0]!.providerRequestId };
+  }
+  for (const order of ['記録の ID が先', '推論サービスの ID が先'] as const) {
+    it(`同じ推論の 2 つの ID に同じ利用量：1 回だけ精算する（${order}）。試しと実際の合計が同じ、2 回目は何も変えない`, async () => {
+      const { o, run, call, pid } = await unconfirmedCall(`照合：別名・同じ（${order}）`);
+      const aliases = [
+        { requestId: call.id, ...usage },
+        { requestId: pid, ...usage },
+      ];
+      const records = order === '記録の ID が先' ? aliases : [...aliases].reverse();
+      const ids = [call.id, pid].sort();
+      const heldBefore = (await getAiUsage(o.ctx)).personal!.heldYen;
+
+      const dry = await reconcileAiUsage(db, records, {
+        pricing,
+        source: 'alias.json',
+        dryRun: true,
+      });
+      expect(dry.settled).toEqual([
+        expect.objectContaining({ callId: call.id, requestIds: ids, costMicroYen: cost }),
+      ]);
+      expect(dry.releasedMicroYen).toBe(call.holdMicroYen - cost);
+      expect(dry.conflicts).toEqual([]);
+      expect(dry.alreadySettled).toEqual([]);
+      expect((await callsOf(run.id))[0]!.status).toBe('unconfirmed');
+      expect(await auditsOf(o.ctx.orgId)).toHaveLength(0);
+
+      const real = await reconcileAiUsage(db, records, { pricing, source: 'alias.json' });
+      expect(real.settled).toEqual(dry.settled);
+      expect(real.releasedMicroYen).toBe(dry.releasedMicroYen);
+      expect(real.alreadySettled).toEqual([]);
+      expect(real.conflicts).toEqual([]);
+      expect((await callsOf(run.id))[0]).toMatchObject({
+        status: 'settled',
+        costMicroYen: cost,
+        providerRequestId: pid,
+        ...usage,
+      });
+      expect(await runCost(run.id)).toBe(cost);
+      const p = await getAiUsage(o.ctx);
+      expect(p.personal!.heldYen).toBeCloseTo(heldBefore - call.holdMicroYen / 1e6, 6);
+      expect(p.personal!.usedYen).toBeCloseTo(cost / 1e6, 6);
+      const audits = await auditsOf(o.ctx.orgId);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.data).toMatchObject({
+        callId: call.id,
+        requestIds: ids,
+        costYen: cost / 1e6,
+      });
+
+      // 同じ記録をもう一度：2 つの ID とも精算済み。原価・監査ログは変わらない
+      const again = await reconcileAiUsage(db, records, { pricing, source: 'alias.json' });
+      expect(again.settled).toEqual([]);
+      expect(again.alreadySettled).toEqual(ids);
+      expect(again.releasedMicroYen).toBe(0);
+      expect(await runCost(run.id)).toBe(cost);
+      expect(await auditsOf(o.ctx.orgId)).toHaveLength(1);
+    });
+
+    it(`同じ推論の 2 つの ID に違う利用量：精算せず押さえたまま、衝突として報告する（${order}）`, async () => {
+      const { o, run, call, pid } = await unconfirmedCall(`照合：別名・違う（${order}）`);
+      const aliases = [
+        { requestId: call.id, ...usage },
+        { requestId: pid, inputTokens: usage.inputTokens + 1, outputTokens: usage.outputTokens },
+      ];
+      const records = order === '記録の ID が先' ? aliases : [...aliases].reverse();
+      const ids = [call.id, pid].sort();
+      const before = await getAiUsage(o.ctx);
+      for (const dryRun of [true, false]) {
+        const r = await reconcileAiUsage(db, records, { pricing, source: 'alias.json', dryRun });
+        expect(r.settled).toEqual([]);
+        expect(r.releasedMicroYen).toBe(0);
+        expect(r.alreadySettled).toEqual([]);
+        expect(r.conflicts).toEqual(ids);
+        expect(r.conflictDetails).toEqual([
+          { reason: 'usage_mismatch', callIds: [call.id], requestIds: ids },
+        ]);
+      }
+      expect((await callsOf(run.id))[0]).toMatchObject({
+        status: 'unconfirmed',
+        costMicroYen: null,
+      });
+      expect(await runCost(run.id)).toBe(call.holdMicroYen);
+      expect((await getAiUsage(o.ctx)).personal).toEqual(before.personal);
+      expect(await auditsOf(o.ctx.orgId)).toHaveLength(0);
+      // 運用のコマンドも衝突を失敗（1）で返す
+      const dir = mkdtempSync(path.join(tmpdir(), 'reconcile-'));
+      const file = path.join(dir, 'alias.json');
+      writeFileSync(file, JSON.stringify(records));
+      const cli = await runAdminCommand(db, ['ai', 'reconcile', file]);
+      expect(cli.code).toBe(1);
+      expect(cli.message).toContain('衝突');
+      expect((await callsOf(run.id))[0]!.status).toBe('unconfirmed');
+    });
+  }
+
+  it('1 つの ID が 2 つの推論に当たるときは、どちらも精算しない（ほかの ID で当たっても）', async () => {
+    const a = await unconfirmedCall('照合：あいまいな ID・A');
+    const b = await unconfirmedCall('照合：あいまいな ID・B');
+    // B の推論サービスの ID を A の記録の ID と同じにする（推論サービスが ID を使い回した場合）
+    await withSystem(db, (tx) =>
+      tx
+        .update(aiRunCalls)
+        .set({ providerRequestId: a.call.id })
+        .where(eq(aiRunCalls.id, b.call.id)),
+    );
+    const r = await reconcileAiUsage(
+      db,
+      [
+        { requestId: a.call.id, ...usage },
+        { requestId: a.pid, ...usage },
+      ],
+      { pricing, source: 'x' },
+    );
+    expect(r.settled).toEqual([]);
+    expect(r.conflicts).toEqual([a.call.id, a.pid].sort());
+    expect(r.conflictDetails).toEqual([
+      {
+        reason: 'ambiguous_id',
+        callIds: [a.call.id, b.call.id].sort(),
+        requestIds: [a.call.id, a.pid].sort(),
+      },
+    ]);
+    expect((await callsOf(a.run.id))[0]!.status).toBe('unconfirmed');
+    expect((await callsOf(b.run.id))[0]!.status).toBe('unconfirmed');
+  });
+
   it('記録のファイル（JSON・CSV）を読み、運用のコマンドで照合する（形の不正な行は数えて失敗を返す）', async () => {
     expect(
       parseUsageRecords(

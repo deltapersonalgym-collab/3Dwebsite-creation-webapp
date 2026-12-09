@@ -5,11 +5,14 @@
  *
  * - 突き合わせは要求の ID だけで行う：推論1回の記録の ID（ai_run_calls.id。要求の見出し AI_CLIENT_REQUEST_ID_HEADER で
  *   送っている）か、推論サービスが付けた ID（provider_request_id。応答の x-request-id・本文の id）
+ * - 判断の前に、すべての ID を推論（記録の行）に解決し、推論ごとにまとめる（P1-A-001）。同じ推論の 2 つの ID は
+ *   記録の並び順に依らず 1 回だけ判断する：利用量が同じなら 1 回だけ精算、違えば精算せず衝突として報告する
  * - 精算は押さえ（pending）・確かめられない記録（unconfirmed）からの1回だけ。精算済みは変えない（何度流しても同じ。冪等）
  * - 原価は記録のトークン数×設定の単価（推論サービスの請求額とは別に、単価の設定が正しいことは請求で確かめる）
  * - 精算と監査ログ（ai.usage_reconciled）は組織ごとの同じトランザクション
  * - 推論中かもしれない新しい pending（既定 1 時間以内）は触らない
- * - 同じ要求の ID に違う利用量の記録が複数あるもの・複数の推論に当たるものは精算しない（衝突として報告）
+ * - 同じ推論に違う利用量の記録があるもの（同じ ID・別の ID とも）、複数の推論に当たる ID とその推論は精算しない
+ *   （衝突として報告）
  * - 記録のない押さえは押さえたまま（少なく数えない）
  */
 import { and, inArray, lt, or, sql } from 'drizzle-orm';
@@ -43,26 +46,36 @@ export interface ReconcileOptions {
 
 export interface ReconcileReport {
   records: number;
+  /** 精算した推論（推論の ID の順）。requestIds はその推論に当たった記録の ID（並べ替え済み） */
   settled: {
     callId: string;
     runId: string;
     orgId: string;
-    requestId: string;
+    requestIds: string[];
     holdMicroYen: number;
     costMicroYen: number;
   }[];
-  /** 当たった推論がすでに精算済み（変えない） */
+  /** 当たった推論がすでに精算済み（変えない）。記録の ID */
   alreadySettled: string[];
-  /** 当たる推論がない */
+  /** 当たる推論がない。記録の ID */
   unmatched: string[];
-  /** 同じ ID に違う利用量の記録がある・複数の推論に当たる（精算しない） */
+  /** 精算しなかった衝突の記録の ID（同じ推論に違う利用量・複数の推論に当たる ID） */
   conflicts: string[];
+  /** 衝突の内訳 */
+  conflictDetails: ConflictDetail[];
   /** 推論中かもしれない pending（触らない） */
   inFlight: string[];
   /** 照合で戻った額（押さえ − 確かな原価） */
   releasedMicroYen: number;
   /** 照合の後も押さえたままの推論（unconfirmed と古い pending） */
   remaining: { calls: number; heldMicroYen: number };
+}
+
+export interface ConflictDetail {
+  /** usage_mismatch：同じ推論に違う利用量の記録。ambiguous_id：1 つの ID が複数の推論に当たる */
+  reason: 'usage_mismatch' | 'ambiguous_id';
+  callIds: string[];
+  requestIds: string[];
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -115,21 +128,21 @@ export async function reconcileAiUsage(
     alreadySettled: [],
     unmatched: [],
     conflicts: [],
+    conflictDetails: [],
     inFlight: [],
     releasedMicroYen: 0,
     remaining: { calls: 0, heldMicroYen: 0 },
   };
 
-  // 同じ ID の記録：同じ利用量なら 1 件として扱い、違えば衝突
-  const byId = new Map<string, UsageRecord>();
-  const conflicted = new Set<string>();
+  // 記録の ID ごとの利用量（同じ利用量の重複は 1 つ）
+  const usageOf = (r: UsageRecord) => `${r.inputTokens}/${r.outputTokens}`;
+  const byId = new Map<string, Map<string, UsageRecord>>();
   for (const r of input.map((x) => UsageRecord.parse(x))) {
-    const prev = byId.get(r.requestId);
-    if (prev && (prev.inputTokens !== r.inputTokens || prev.outputTokens !== r.outputTokens))
-      conflicted.add(r.requestId);
-    byId.set(r.requestId, r);
+    const m = byId.get(r.requestId) ?? new Map<string, UsageRecord>();
+    m.set(usageOf(r), r);
+    byId.set(r.requestId, m);
   }
-  const ids = [...byId.keys()];
+  const ids = [...byId.keys()].sort();
   const callIds = ids.filter((x) => UUID.test(x));
   // 組織をまたいで ID で探す（読むだけ。精算は組織ごとのトランザクション）
   const found = ids.length
@@ -153,36 +166,74 @@ export async function reconcileAiUsage(
           ),
       )
     : [];
+  type Call = (typeof found)[number];
 
-  for (const [requestId, rec] of byId) {
-    const hits = found.filter((c) => c.id === requestId || c.providerRequestId === requestId);
-    if (conflicted.has(requestId) || new Set(hits.map((h) => h.id)).size > 1) {
-      report.conflicts.push(requestId);
+  // 1. すべての ID を推論に解決する（判断の前。記録の並び順に依らない）
+  const groups = new Map<string, { call: Call; ids: string[] }>();
+  /** 複数の推論に当たる ID に関わった推論（どれの記録か分からないので精算しない） */
+  const ambiguousCalls = new Set<string>();
+  for (const id of ids) {
+    const hits = [
+      ...new Map(
+        found.filter((c) => c.id === id || c.providerRequestId === id).map((c) => [c.id, c]),
+      ).values(),
+    ];
+    if (!hits.length) {
+      report.unmatched.push(id);
       continue;
     }
-    const call = hits[0];
-    if (!call) {
-      report.unmatched.push(requestId);
+    if (hits.length > 1) {
+      for (const h of hits) ambiguousCalls.add(h.id);
+      report.conflictDetails.push({
+        reason: 'ambiguous_id',
+        callIds: hits.map((h) => h.id).sort(),
+        requestIds: [id],
+      });
       continue;
     }
+    const g = groups.get(hits[0]!.id) ?? { call: hits[0]!, ids: [] };
+    g.ids.push(id);
+    groups.set(g.call.id, g);
+  }
+  // あいまいな ID に関わった推論の、ほかの ID も同じ衝突に入れる
+  for (const d of report.conflictDetails)
+    for (const callId of d.callIds) {
+      const g = groups.get(callId);
+      if (g) d.requestIds = [...new Set([...d.requestIds, ...g.ids])].sort();
+    }
+
+  // 2. 推論ごとに 1 回だけ判断する（推論の ID の順）
+  for (const [callId, { call, ids: aliases }] of [...groups].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )) {
+    const requestIds = [...aliases].sort();
+    if (ambiguousCalls.has(callId)) continue;
+    const usages = new Map<string, UsageRecord>();
+    for (const id of requestIds) for (const [k, u] of byId.get(id)!) usages.set(k, u);
+    if (usages.size > 1) {
+      report.conflictDetails.push({ reason: 'usage_mismatch', callIds: [callId], requestIds });
+      continue;
+    }
+    const rec = [...usages.values()][0]!;
     if (call.status === 'settled') {
-      report.alreadySettled.push(requestId);
+      report.alreadySettled.push(...requestIds);
       continue;
     }
     if (call.status === 'pending' && call.createdAt >= pendingBefore) {
-      report.inFlight.push(requestId);
+      report.inFlight.push(...requestIds);
       continue;
     }
     const cost = costMicroYen(rec, o.pricing);
+    const entry = {
+      callId: call.id,
+      runId: call.runId,
+      orgId: call.orgId,
+      requestIds,
+      holdMicroYen: call.holdMicroYen,
+      costMicroYen: cost,
+    };
     if (o.dryRun) {
-      report.settled.push({
-        callId: call.id,
-        runId: call.runId,
-        orgId: call.orgId,
-        requestId,
-        holdMicroYen: call.holdMicroYen,
-        costMicroYen: cost,
-      });
+      report.settled.push(entry);
       report.releasedMicroYen += Math.max(0, call.holdMicroYen - cost);
       continue;
     }
@@ -195,7 +246,6 @@ export async function reconcileAiUsage(
           costMicroYen: cost,
           inputTokens: rec.inputTokens,
           outputTokens: rec.outputTokens,
-          ...(requestId !== call.id ? { providerRequestId: requestId } : {}),
         },
         { reconciledAt: now },
       );
@@ -210,7 +260,7 @@ export async function reconcileAiUsage(
           via: 'admin-cli',
           source: o.source,
           callId: call.id,
-          requestId,
+          requestIds,
           from: call.status,
           holdYen: call.holdMicroYen / 1_000_000,
           costYen: cost / 1_000_000,
@@ -222,19 +272,18 @@ export async function reconcileAiUsage(
     });
     if (!changed) {
       // 照合の間に別の精算が済んだ
-      report.alreadySettled.push(requestId);
+      report.alreadySettled.push(...requestIds);
       continue;
     }
-    report.settled.push({
-      callId: call.id,
-      runId: call.runId,
-      orgId: call.orgId,
-      requestId,
-      holdMicroYen: call.holdMicroYen,
-      costMicroYen: cost,
-    });
+    report.settled.push(entry);
     report.releasedMicroYen += Math.max(0, call.holdMicroYen - cost);
   }
+  report.conflictDetails.sort((a, b) =>
+    a.requestIds[0]! < b.requestIds[0]! ? -1 : a.requestIds[0]! > b.requestIds[0]! ? 1 : 0,
+  );
+  report.conflicts = [...new Set(report.conflictDetails.flatMap((d) => d.requestIds))].sort();
+  report.alreadySettled.sort();
+  report.inFlight.sort();
 
   // 照合の後も押さえたままの推論（記録が届いていないもの）
   const [rest] = await withSystem(db, (tx) =>

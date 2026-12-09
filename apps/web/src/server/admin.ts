@@ -157,8 +157,13 @@ async function aiCommand(db: Database, action: string, args: string[]): Promise<
     `戻った押さえ：${yen(r.releasedMicroYen)}。照合の後も押さえたまま：${r.remaining.calls}件・${yen(r.remaining.heldMicroYen)}`,
   ];
   for (const x of r.settled)
-    lines.push(`  精算 ${x.requestId}：${yen(x.holdMicroYen)} → ${yen(x.costMicroYen)}`);
-  for (const x of r.conflicts) lines.push(`  衝突 ${x}（精算していません）`);
+    lines.push(
+      `  精算 ${x.callId}（${x.requestIds.join('・')}）：${yen(x.holdMicroYen)} → ${yen(x.costMicroYen)}`,
+    );
+  for (const d of r.conflictDetails)
+    lines.push(
+      `  衝突 ${d.requestIds.join('・')}：${d.reason === 'usage_mismatch' ? '同じ推論に違う利用量の記録' : '1 つの ID が複数の推論に当たる'}（推論 ${d.callIds.join('・')}。精算していません）`,
+    );
   return { code: r.conflicts.length || parsed.invalid ? 1 : 0, message: lines.join('\n') };
 }
 
