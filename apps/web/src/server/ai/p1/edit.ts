@@ -1,0 +1,447 @@
+import type { EditOp, SiteDocument } from '@mirai/site-schema';
+import { z } from 'zod';
+import { SECTION_CATALOG } from '../catalog';
+import {
+  call,
+  emptyTotals,
+  interpretEditOutput,
+  invalid,
+  issuesOf,
+  type EditOptions,
+  type Outcome,
+  type PipelineOptions,
+} from '../pipeline';
+import { factsBlock, outline, repairMessage } from '../prompts';
+import { AiError, extractJson, type ChatMessage } from '../provider';
+import { SCOPE_REF } from '../scope';
+
+/** P1 の部分修正のプロンプトの版 */
+export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-09.1';
+
+const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
+
+type OpName = EditOp['op'];
+
+/** 操作の説明（許可した操作だけをプロンプトに入れる） */
+const OP_DOCS: Partial<Record<OpName, string>> = {
+  update_section:
+    '{"op":"update_section","pageId":"…","sectionId":"…","changes":{"props":{"heading":"…"}}}（部分変更。配列は丸ごと置き換え）',
+  add_section:
+    '{"op":"add_section","pageId":"…","section":{"id":"new:faq","type":"faq","props":{…}},"index":1}',
+  remove_section: '{"op":"remove_section","pageId":"…","sectionId":"…"}',
+  move_section: '{"op":"move_section","pageId":"…","sectionId":"…","toIndex":0}',
+  set_section_layout:
+    '{"op":"set_section_layout","pageId":"…","sectionId":"…","device":"mobile","layout":{"order":-1}}（スマホだけ先頭へ。hidden:true で非表示）',
+  update_scene:
+    '{"op":"update_scene","pageId":"…","changes":{"motion":{"rotateSpeed":3}}}（回転速度は 回/分、lighting.preset は studio|warm|cool|dramatic|daylight）',
+  set_scene: '{"op":"set_scene","pageId":"…","scene":null}（3D演出の削除）',
+  add_page:
+    '{"op":"add_page","page":{"id":"new:cases","slug":"cases","title":"…","kind":"case","sections":[…]}}',
+  update_page: '{"op":"update_page","pageId":"…","changes":{"title":"…"}}',
+  remove_page: '{"op":"remove_page","pageId":"…"}',
+  move_page: '{"op":"move_page","pageId":"…","toIndex":1}',
+  update_theme: '{"op":"update_theme","changes":{"colors":{"primary":"#RRGGBB"}}}',
+  set_navigation: '{"op":"set_navigation","items":[{"id":"…","label":"…","pageId":"…"}]}',
+  update_meta: '{"op":"update_meta","changes":{"name":"…"}}',
+};
+
+interface OpRule {
+  op: OpName;
+  pageId?: string;
+  sectionId?: string;
+}
+
+/**
+ * 選んだ部品で使える操作の集合（P1）。スタジオで部品を選んだときにできること：
+ * - 部品（section）：その部品の変更・並び・スマホの表示・削除と、同じページへの部品の追加
+ * - 3D の演出（scene）：そのページの演出の変更・削除
+ * - ページ（page）：そのページと中の部品・演出
+ * - theme ／ navigation ／ meta ／ pages：それぞれの操作。site・指定なしはすべて
+ * 変えてよい項目（allowedPaths）があるときは、項目の変更（update_section／update_scene／set_section_layout）だけ
+ */
+export function allowedOps(
+  scope: string[] | null,
+  doc: SiteDocument,
+  allowedPaths: string[] | null | undefined,
+): OpRule[] | null {
+  if (!scope?.length || scope.includes('site')) return null;
+  const secPage = new Map(doc.pages.flatMap((p) => p.sections.map((s) => [s.id, p.id] as const)));
+  const rules: OpRule[] = [];
+  for (const ref of scope) {
+    const [kind, id] = ref.split(':') as [string, string | undefined];
+    if (kind === 'section' && id) {
+      const pageId = secPage.get(id);
+      if (!pageId) continue;
+      for (const op of [
+        'update_section',
+        'set_section_layout',
+        'remove_section',
+        'move_section',
+      ] as const)
+        rules.push({ op, pageId, sectionId: id });
+      rules.push({ op: 'add_section', pageId });
+    } else if (kind === 'scene' && id) {
+      rules.push({ op: 'update_scene', pageId: id }, { op: 'set_scene', pageId: id });
+    } else if (kind === 'page' && id) {
+      for (const op of [
+        'update_page',
+        'add_section',
+        'remove_section',
+        'move_section',
+        'update_section',
+        'set_section_layout',
+        'update_scene',
+        'set_scene',
+      ] as const)
+        rules.push({ op, pageId: id });
+    } else if (kind === 'theme') rules.push({ op: 'update_theme' });
+    else if (kind === 'navigation') rules.push({ op: 'set_navigation' });
+    else if (kind === 'meta') rules.push({ op: 'update_meta' });
+    else if (kind === 'pages')
+      for (const op of [
+        'add_page',
+        'remove_page',
+        'move_page',
+        'update_page',
+        'set_navigation',
+      ] as const)
+        rules.push({ op });
+  }
+  if (allowedPaths?.length)
+    return rules.filter((r) =>
+      ['update_section', 'update_scene', 'set_section_layout'].includes(r.op),
+    );
+  return rules;
+}
+
+/** 操作が許可した集合に入っているか。入らない操作の問題（再依頼に使う） */
+export function opProblems(ops: EditOp[], rules: OpRule[] | null): string[] {
+  if (!rules) return [];
+  const problems: string[] = [];
+  for (const op of ops) {
+    const o = op as { op: OpName; pageId?: string; sectionId?: string };
+    const ok = rules.some(
+      (r) =>
+        r.op === o.op &&
+        (!r.pageId || r.pageId === o.pageId) &&
+        (!r.sectionId || r.sectionId === o.sectionId),
+    );
+    if (!ok)
+      problems.push(
+        `操作 ${o.op}${o.sectionId ? `（${o.sectionId}）` : o.pageId ? `（${o.pageId}）` : ''} は選んだ対象では使えません。使える操作：${[...new Set(rules.map((r) => r.op))].join(', ')}`,
+      );
+  }
+  return [...new Set(problems)];
+}
+
+/** 部品・演出の値（長い本文も省略しない。対象の部品だけなので小さい） */
+function sectionView(s: SiteDocument['pages'][number]['sections'][number]) {
+  return { id: s.id, type: s.type, ...(s.layout ? { layout: s.layout } : {}), props: s.props };
+}
+
+function sceneView(p: SiteDocument['pages'][number]) {
+  if (!p.scene) return undefined;
+  const sc = p.scene;
+  return {
+    id: sc.id,
+    preset: sc.preset,
+    alt: sc.alt,
+    display: sc.display,
+    lighting: sc.lighting,
+    motion: sc.motion,
+    background: sc.background,
+    camera: sc.camera,
+    mobile: sc.mobile,
+    steps: sc.steps?.map((s) => ({ id: s.id, caption: s.caption })),
+    hotspots: sc.hotspots?.map((h) => ({ id: h.id, label: h.label, target: h.target })),
+    model: sc.model ? '（3Dモデル素材あり）' : undefined,
+  };
+}
+
+/**
+ * 依頼に必要な最小の文脈（P1）。選んだ部品・演出・ページだけを省略なしで渡し、同じページのほかの部品は ID と種類
+ * だけ（位置の判断に使う）。site・指定なしは P0 と同じ概要
+ */
+export function editContext(doc: SiteDocument, scope: string[] | null): unknown {
+  if (!scope?.length || scope.includes('site')) return outline(doc);
+  const pages = new Map<string, Record<string, unknown>>();
+  const pageEntry = (p: SiteDocument['pages'][number]) => {
+    let e = pages.get(p.id);
+    if (!e) {
+      e = {
+        id: p.id,
+        title: p.title,
+        slug: p.slug,
+        kind: p.kind,
+        sections: [] as unknown[],
+        otherSections: p.sections.map((s, i) => ({ id: s.id, type: s.type, index: i })),
+      };
+      pages.set(p.id, e);
+    }
+    return e;
+  };
+  const out: Record<string, unknown> = { meta: { name: doc.meta.name } };
+  for (const ref of scope) {
+    const [kind, id] = ref.split(':') as [string, string | undefined];
+    if (kind === 'section' && id) {
+      const p = doc.pages.find((x) => x.sections.some((s) => s.id === id));
+      if (!p) continue;
+      const e = pageEntry(p);
+      const s = p.sections.find((x) => x.id === id)!;
+      (e.sections as unknown[]).push({ ...sectionView(s), index: p.sections.indexOf(s) });
+    } else if ((kind === 'scene' || kind === 'page') && id) {
+      const p = doc.pages.find((x) => x.id === id);
+      if (!p) continue;
+      const e = pageEntry(p);
+      if (p.scene) e.scene = sceneView(p);
+      if (kind === 'page') {
+        e.sections = p.sections.map((s, i) => ({ ...sectionView(s), index: i }));
+        delete e.otherSections;
+        e.description = p.description;
+      }
+    } else if (kind === 'theme') out.theme = doc.theme;
+    else if (kind === 'navigation' || kind === 'pages') {
+      out.navigation = doc.navigation.items;
+      out.pageList = doc.pages.map((p) => ({
+        id: p.id,
+        title: p.title,
+        slug: p.slug,
+        kind: p.kind,
+      }));
+    }
+  }
+  for (const e of pages.values())
+    if (Array.isArray(e.otherSections)) {
+      const shown = new Set((e.sections as { id: string }[]).map((s) => s.id));
+      e.otherSections = (e.otherSections as { id: string }[]).filter((s) => !shown.has(s.id));
+    }
+  out.pages = [...pages.values()];
+  out.navigation ??= doc.navigation.items;
+  return out;
+}
+
+/** 部品を選ばない依頼で、対象を探すための短い概要（ID・種類・見出し・ボタンの文だけ） */
+export function compactOutline(doc: SiteDocument): unknown {
+  const short = (v: unknown) =>
+    typeof v === 'string' ? (v.length > 60 ? `${v.slice(0, 60)}…` : v) : undefined;
+  return {
+    pages: doc.pages.map((p) => ({
+      id: p.id,
+      title: p.title,
+      kind: p.kind,
+      ...(p.scene ? { scene: { preset: p.scene.preset, lighting: p.scene.lighting.preset } } : {}),
+      sections: p.sections.map((s) => {
+        const pr = s.props as Record<string, unknown>;
+        const cta = (pr.primaryCta ?? pr.primary) as { label?: string } | undefined;
+        return {
+          id: s.id,
+          type: s.type,
+          ...(short(pr.heading) ? { heading: short(pr.heading) } : {}),
+          ...(cta?.label ? { cta: cta.label } : {}),
+        };
+      }),
+    })),
+  };
+}
+
+const LocateOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('ok'), targets: z.array(z.string().max(100)).min(1).max(8) }),
+  z.object({
+    status: z.literal('needs_input'),
+    questions: z.array(z.string().trim().min(1).max(200)).min(1).max(3),
+  }),
+  z.object({ status: z.literal('refused'), reason: z.string().trim().min(1).max(300) }),
+]);
+
+function locateMessages(input: {
+  instruction: string;
+  doc: SiteDocument;
+  responseLocale: 'ja' | 'en' | 'ko';
+}): ChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: `【P1:対象】既存のWebサイトの修正の依頼を読み、変更する対象を決めます。出力は JSON だけ。
+- 対象の書き方：section:<sectionId> ／ scene:<pageId>（3D演出）／ page:<pageId>（ページと中の部品）／ theme（色・書体）／ navigation ／ pages（ページの追加・削除・並べ替え）／ meta（サイト名）
+- 依頼に必要な最小の対象だけを挙げる。部品の追加は、追加するページを page:<pageId> で挙げる。
+- 対象が判断できない・複数の解釈があるときは status "needs_input" で質問する（最大 3 件。質問は「言語」の指定に従う）。
+出力形式：{"status":"ok","targets":["…"]} または {"status":"needs_input","questions":["…"]}`,
+    },
+    {
+      role: 'user',
+      content: `### 依頼
+${input.instruction}
+
+### 言語
+質問（questions）：${LOCALE_NAME[input.responseLocale]}
+
+### サイトの概要
+${JSON.stringify(compactOutline(input.doc))}`,
+    },
+  ];
+}
+
+function focusedMessages(input: {
+  instruction: string;
+  scope: string[] | null;
+  allowedPaths: string[] | null;
+  rules: OpRule[] | null;
+  responseLocale: 'ja' | 'en' | 'ko';
+  contentLocale: 'ja' | 'en' | 'ko';
+  doc: SiteDocument;
+  facts: PipelineOptions['facts'];
+}): ChatMessage[] {
+  const ops = input.rules
+    ? [...new Set(input.rules.map((r) => r.op))]
+    : (Object.keys(OP_DOCS) as OpName[]);
+  const types = new Set<string>();
+  const ctx = editContext(input.doc, input.scope) as {
+    pages?: { sections?: { type: string }[] }[];
+  };
+  for (const p of ctx.pages ?? []) for (const s of p.sections ?? []) types.add(s.type);
+  // 追加できるときは部品カタログをすべて、そうでなければ対象の部品の種類だけ
+  const catalog = Object.entries(SECTION_CATALOG).filter(
+    ([k]) => ops.includes('add_section') || ops.includes('add_page') || types.has(k),
+  );
+  const system = `【部分修正】あなたは既存のWebサイトを、依頼された箇所だけ修正します。対象の部品の設計データ（JSON）と依頼を読み、編集操作（ops）を返します。
+
+規則：
+- 出力は JSON だけ。前置き・説明・コードブロックは付けない。
+- 価格・料金・割引・無料・導入社数・実績・受賞・シェア・No.1・満足度などは、事業情報の「確認済み」にあるものだけを書く。「未確認」や事業情報にないものは書かない（推測で補わない）。
+- 電話番号・メールアドレス・所在地・会社名は事業情報にあるものだけを使う。
+- 依頼に関係しない要素は変更しない。変更する要素を targets に必ず挙げる（書き方：section:<sectionId> ／ scene:<pageId> ／ page:<pageId> ／ theme ／ navigation ／ meta ／ pages）。
+- 依頼の対象がどれか判断できない・複数の解釈があるときは status "needs_input" で質問する（最大 3 件）。依頼が規則に反するときは status "refused" で理由を返す。
+- 既存の要素は設計データの id で指す。新しい要素の id は "new:<英小文字の名前>"。
+- 「変更してよい項目」が指定されたときは、その項目だけを変える。
+- 説明・確認の質問は「言語」の指定に従う。サイトの文章は「サイトの文章」の言語で自然に書く（直訳調にしない）。会社名・製品名・型番・数値・単位は原文のまま。
+- 使える操作は下の一覧だけ。
+
+使える操作（ops）：
+${ops.map((o) => `- ${OP_DOCS[o] ?? o}`).join('\n')}
+${catalog.length ? `部品の props：\n${catalog.map(([k, v]) => `- ${k}: ${v}`).join('\n')}\nCTA は {"label":"…","action":{"type":"page","pageId":"…"}}（type は page|url|tel|email|section）。` : ''}
+
+出力形式：
+{"status":"ok","summary":"変更の要約（1文）","targets":["…"],"ops":[…]}
+または {"status":"needs_input","questions":["…"]} または {"status":"refused","reason":"…"}`;
+  const user = `### 依頼
+${input.instruction}
+
+### 編集対象
+${input.scope?.length ? input.scope.join(', ') : 'サイト全体（依頼に関係する箇所だけ）'}
+
+### 変更してよい項目
+${input.allowedPaths?.length ? input.allowedPaths.join(', ') : '編集対象の中すべて'}
+
+### 言語
+説明（summary）・確認の質問（questions）・断る理由（reason）：${LOCALE_NAME[input.responseLocale]}
+サイトの文章（見出し・本文・ボタンなど）：${LOCALE_NAME[input.contentLocale]}
+
+### 事業情報
+${factsBlock(input.facts)}
+
+### 現在の設計
+${JSON.stringify(ctx)}`;
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+/**
+ * P1 の部分修正：(1) 部品を選ばない依頼は、短い概要から対象を決める（1回の推論）→ (2) 対象の部品・演出・ページだけの
+ * 文脈と、その対象で使える操作の一覧で修正する → (3) P0 と同じ検証（範囲・部品の項目・人が決める操作・拡張の
+ * ブロック・裏付けのない主張）に、使える操作の検査を足す。利用者の選んだ範囲（scope）は変えない
+ */
+export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Outcome> {
+  const totals = emptyTotals();
+  const maxRepairs = opts.maxRepairs ?? 1;
+  const responseLocale = opts.responseLocale ?? 'ja';
+  const contentLocale = opts.contentLocale ?? 'ja';
+  let focus = opts.scope;
+  if (!focus?.length || focus.includes('site')) {
+    const msgs = locateMessages({ instruction: opts.instruction, doc: opts.doc, responseLocale });
+    const locOpts = { ...opts, maxTokens: Math.min(opts.maxTokens, 400) };
+    let located: string[] | null = null;
+    let problems: string[] = [];
+    for (let attempt = 0; attempt <= maxRepairs && !located; attempt++) {
+      const text = await call(locOpts, msgs, 'site_locate', totals);
+      msgs.push({ role: 'assistant', content: text });
+      let parsed;
+      try {
+        parsed = LocateOutput.safeParse(extractJson(text));
+      } catch {
+        problems = ['JSON として読めません'];
+        msgs.push(repairMessage(problems));
+        continue;
+      }
+      if (!parsed.success) {
+        problems = issuesOf(parsed.error);
+        msgs.push(repairMessage(problems));
+        continue;
+      }
+      if (parsed.data.status === 'needs_input')
+        return { status: 'needs_input', questions: parsed.data.questions, totals };
+      if (parsed.data.status === 'refused')
+        return { status: 'refused', reason: parsed.data.reason, totals };
+      const bad = parsed.data.targets.filter((t) => !SCOPE_REF.test(t) || !refExists(opts.doc, t));
+      if (bad.length) {
+        problems = bad.map((t) => `対象「${t}」はサイトにありません。概要の id を使ってください`);
+        msgs.push(repairMessage(problems));
+        continue;
+      }
+      located = parsed.data.targets;
+    }
+    if (!located) throw invalid(problems, totals);
+    focus = located;
+  }
+  const rules = allowedOps(focus, opts.doc, opts.allowedPaths);
+  const messages = focusedMessages({
+    instruction: opts.instruction,
+    scope: focus,
+    allowedPaths: opts.allowedPaths ?? null,
+    rules,
+    responseLocale,
+    contentLocale,
+    doc: opts.doc,
+    facts: opts.facts,
+  });
+  let problems: string[] = [];
+  let lastScopeIssue: string[] | null = null;
+  for (let attempt = 0; attempt <= maxRepairs; attempt++) {
+    const text = await call(opts, messages, 'site_edit', totals);
+    messages.push({ role: 'assistant', content: text });
+    let raw: unknown;
+    try {
+      raw = extractJson(text);
+    } catch {
+      problems = ['JSON として読めません'];
+      messages.push(repairMessage(problems));
+      continue;
+    }
+    // 利用者の選んだ範囲（opts.scope）で P0 と同じ検証をし、P1 の使える操作を足して確かめる
+    const r = interpretEditOutput(raw, opts, (ops) => opProblems(ops, rules));
+    if ('problems' in r) {
+      problems = r.problems;
+      lastScopeIssue = r.scope ?? null;
+      messages.push(repairMessage(problems));
+      continue;
+    }
+    return { ...r, totals } as Outcome;
+  }
+  if (lastScopeIssue)
+    throw new AiError(
+      'ai_out_of_scope',
+      '依頼の対象外の箇所まで変更しようとしたため、変更を保存しませんでした',
+      false,
+      { problems, outOfScope: lastScopeIssue },
+      totals,
+    );
+  throw invalid(problems, totals);
+}
+
+function refExists(doc: SiteDocument, ref: string): boolean {
+  const [kind, id] = ref.split(':') as [string, string | undefined];
+  if (!id) return ['theme', 'navigation', 'meta', 'pages', 'site'].includes(kind);
+  if (kind === 'section') return doc.pages.some((p) => p.sections.some((s) => s.id === id));
+  return doc.pages.some((p) => p.id === id);
+}

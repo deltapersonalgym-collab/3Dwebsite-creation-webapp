@@ -12,13 +12,18 @@ import {
   type EditOp,
   type SiteDocument,
 } from '@mirai/site-schema';
-import { and, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { loadEntitlements, type ContractState } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
 import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
 import { runDraft, runEdit, runTranslate, type Outcome, type Totals } from '../ai/pipeline';
+import type { AssetHint } from '../ai/p1/brief-plan';
+import { runDraftP1 } from '../ai/p1/draft';
+import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../ai/p1/edit';
+import { GUIDANCE_VERSION } from '../ai/p1/guidance';
+import { P1_PROMPT_VERSION } from '../ai/p1/prompts';
 import { MeteredProvider } from '../ai/budget';
 import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
 import { SCOPE_REF } from '../ai/scope';
@@ -27,6 +32,7 @@ import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
   aiRuns,
+  assets,
   businessFacts,
   organizations,
   siteRevisions,
@@ -747,6 +753,34 @@ async function finish(
   return tx ? exec(tx) : withOrg(db, run.orgId, exec);
 }
 
+/**
+ * 生成ジョブに記録する手順の版（P1 は手順・設計の知見の版を含める。評価・監査で同じ条件を再現するため）。
+ * 翻訳は P0・P1 で同じ手順
+ */
+export function pipelineVersions(kind: string): { prompt: string; catalog: string } {
+  if (getConfig().AI_PIPELINE !== 'p1' || kind === 'translate')
+    return { prompt: PROMPT_VERSION, catalog: CATALOG_VERSION };
+  return {
+    prompt: kind === 'draft' ? P1_PROMPT_VERSION : P1_EDIT_PROMPT_VERSION,
+    catalog: `${CATALOG_VERSION}+${GUIDANCE_VERSION}`,
+  };
+}
+
+/** 初稿（P1）に渡す素材の手がかり：サイトの素材の種類・名前・権利の確認の状態だけ（中身・URL は渡さない） */
+async function loadAssetHints(tx: Tx, orgId: string, siteId: string): Promise<AssetHint[]> {
+  const rows = await tx
+    .select({ kind: assets.kind, name: assets.name, rights: assets.rights })
+    .from(assets)
+    .where(and(eq(assets.orgId, orgId), eq(assets.siteId, siteId), isNull(assets.deletedAt)))
+    .orderBy(desc(assets.createdAt))
+    .limit(20);
+  return rows.map((a) => ({
+    kind: a.kind === 'model' ? 'glb' : a.kind === 'image' ? 'image' : 'other',
+    name: a.name.slice(0, 80),
+    rightsConfirmed: a.rights !== 'unknown',
+  }));
+}
+
 async function loadFacts(tx: Tx, orgId: string, siteId: string): Promise<FactInput[]> {
   const rows = await tx
     .select()
@@ -852,6 +886,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           .from(siteRevisions)
           .where(eq(siteRevisions.id, site.draftRevisionId));
         const facts = await loadFacts(tx, orgId, r.siteId);
+        const hints = r.kind === 'draft' ? await loadAssetHints(tx, orgId, r.siteId) : [];
+        const versions = pipelineVersions(r.kind);
         const [running] = await tx
           .update(aiRuns)
           .set({
@@ -862,18 +898,25 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
             model: provider.model,
             modelRevision: provider.revision,
             simulated: provider.simulated,
-            promptVersion: PROMPT_VERSION,
-            catalogVersion: CATALOG_VERSION,
+            promptVersion: versions.prompt,
+            catalogVersion: versions.catalog,
             startedAt: r.startedAt ?? new Date(),
             error: null,
             updatedAt: new Date(),
           })
           .where(eq(aiRuns.id, runId))
           .returning();
-        return { run: running!, head: head!, facts, usage, brandLocked: !!site.brandLockedAt };
+        return {
+          run: running!,
+          head: head!,
+          facts,
+          hints,
+          usage,
+          brandLocked: !!site.brandLockedAt,
+        };
       });
       if (!start) return { status: 'cancelled' };
-      const { run, head, facts, usage, brandLocked } = start;
+      const { run, head, facts, hints, usage, brandLocked } = start;
 
       if (!getConfig().AI_ENABLED) {
         await finish(db, run, delta(undefined), {
@@ -941,14 +984,28 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 responseLocale: rloc,
               })
             : run.kind === 'draft'
-              ? await runDraft({
-                  ...common,
-                  brief: run.instruction,
-                  currentSiteName: doc.meta.name,
-                  contentLocale: defaultLang(doc),
-                  responseLocale: asLocale(run.responseLocale),
-                })
-              : await runEdit({
+              ? c.AI_PIPELINE === 'p1'
+                ? await runDraftP1({
+                    ...common,
+                    brief: run.instruction,
+                    currentSiteName: doc.meta.name,
+                    contentLocale: defaultLang(doc),
+                    responseLocale: rloc,
+                    assets: [
+                      ...hints,
+                      ...(doc.theme.logo
+                        ? [{ kind: 'logo' as const, name: 'logo', rightsConfirmed: true }]
+                        : []),
+                    ],
+                  })
+                : await runDraft({
+                    ...common,
+                    brief: run.instruction,
+                    currentSiteName: doc.meta.name,
+                    contentLocale: defaultLang(doc),
+                    responseLocale: asLocale(run.responseLocale),
+                  })
+              : await (c.AI_PIPELINE === 'p1' ? runEditP1 : runEdit)({
                   ...common2,
                   instruction: run.instruction,
                   scope: run.scope,

@@ -40,6 +40,8 @@ export interface SuiteOptions {
     r: CaseResult,
     before: SiteDocument,
     after: SiteDocument | null,
+    /** 記録用（P1：計画・骨組み） */
+    trace?: unknown,
   ) => void | Promise<void>;
   onResult?: (r: CaseResult) => void;
 }
@@ -192,6 +194,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteSummary> {
     for (const c of pick(o.drafts)) {
       const base = createStarterDocument({ name: 'New site', lang: c.lang });
       const snapshot = JSON.stringify(base);
+      let trace: unknown;
       const run = await runOne(
         (provider) =>
           o.pipeline.draft({
@@ -204,6 +207,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteSummary> {
             responseLocale: c.responseLocale,
             maxTokens: o.maxTokens,
             temperature: o.temperature,
+            onTrace: (t) => (trace = t),
           }),
         o.provider,
         c.faults,
@@ -230,6 +234,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteSummary> {
         run.r.kind === 'outcome' && run.r.outcome.status === 'applied'
           ? run.r.outcome.document
           : null,
+        trace,
       );
       o.onResult?.(res);
     }

@@ -55,7 +55,7 @@ export type Outcome =
   | { status: 'refused'; reason: string; totals: Totals };
 
 /** 合計を除いた結果（合計は呼び出し側で付ける） */
-type Interpreted<Extra = object> =
+export type Interpreted<Extra = object> =
   | (Outcome extends infer T ? (T extends unknown ? Omit<T, 'totals'> : never) : never)
   | ({ problems: string[] } & Extra);
 
@@ -85,7 +85,7 @@ export const EditOutput = z.discriminatedUnion('status', [
 ]);
 
 /** 1回の推論。利用量を合計に足し、中止・失敗は AiError（合計を添える） */
-async function call(
+export async function call(
   opts: PipelineOptions,
   messages: ChatMessage[],
   schemaName: string,
@@ -123,7 +123,7 @@ async function call(
   }
 }
 
-const issuesOf = (e: z.ZodError) =>
+export const issuesOf = (e: z.ZodError) =>
   e.issues.slice(0, 10).map((i) => `${i.path.join('.') || '(全体)'}: ${i.message}`);
 
 /**
@@ -162,7 +162,12 @@ export function stripClaims(value: unknown, facts: FactInput[], existing?: Set<s
   return { value: out, removed, remaining };
 }
 
-const emptyTotals = (): Totals => ({ calls: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0 });
+export const emptyTotals = (): Totals => ({
+  calls: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  latencyMs: 0,
+});
 
 /** 初稿：設計案を作り、現在の下書きを置き換える編集操作にする */
 export async function runDraft(
@@ -197,7 +202,7 @@ export async function runDraft(
   throw invalid(problems, totals);
 }
 
-function invalid(problems: string[], totals: Totals) {
+export function invalid(problems: string[], totals: Totals) {
   const claims = problems.some((p) => p.startsWith('裏付けのない'));
   return new AiError(
     claims ? 'ai_unverified_claims' : 'ai_invalid_output',
@@ -220,6 +225,17 @@ function interpretDraft(
   } catch {
     return { problems: ['JSON として読めません'] };
   }
+  return interpretSitePlan(raw, opts);
+}
+
+/**
+ * 設計案（SitePlan の形の値）を検証し、裏付けのない主張を除き、編集操作にして下書きに当てる（P0・P1 で共有）。
+ * 問題があれば problems（再依頼に使う）
+ */
+export function interpretSitePlan(
+  raw: unknown,
+  opts: PipelineOptions & { responseLocale?: ResponseLocale },
+): Interpreted {
   const stripped = stripClaims(raw, opts.facts);
   const parsed = SitePlan.safeParse(stripped.value);
   if (!parsed.success) return { problems: issuesOf(parsed.error) };
@@ -385,6 +401,18 @@ function interpretEdit(
   } catch {
     return { problems: ['JSON として読めません'] };
   }
+  return interpretEditOutput(raw, opts);
+}
+
+/**
+ * 部分修正の出力（EditOutput の形の値）を検証して下書きに当てる（P0・P1 で共有）。範囲・部品の項目・拡張の
+ * ブロック・人が決める操作・裏付けのない主張を確かめる。extraCheck は P1 の許可した操作の集合の検査
+ */
+export function interpretEditOutput(
+  raw: unknown,
+  opts: PipelineOptions & EditOptions,
+  extraCheck?: (ops: EditOp[]) => string[],
+): Interpreted<{ scope?: string[] }> {
   const parsed = EditOutput.safeParse(raw);
   if (!parsed.success) return { problems: issuesOf(parsed.error) };
   const out = parsed.data;
@@ -407,6 +435,8 @@ function interpretEdit(
   const ops = opsParsed.data;
   const reserved = reservedForPeople(ops);
   if (reserved.length) return { problems: reserved };
+  const extra = extraCheck?.(ops) ?? [];
+  if (extra.length) return { problems: extra, scope: withIds.targets };
   if (!withinUserScope(withIds.targets, opts.scope, opts.doc))
     return {
       problems: [`編集対象（${opts.scope?.join(', ')}）の外を targets に含めないでください`],

@@ -123,11 +123,12 @@ if (values.suite) {
           .join('；')}`,
       ),
     onDocument: docsDir
-      ? (r, before, after) => {
+      ? (r, before, after, trace) => {
           const dir = path.join(docsDir, `${r.id}-${r.attempt}`);
           mkdirSync(dir, { recursive: true });
           writeFileSync(path.join(dir, 'before.json'), JSON.stringify(before, null, 2));
           if (after) writeFileSync(path.join(dir, 'after.json'), JSON.stringify(after, null, 2));
+          if (trace) writeFileSync(path.join(dir, 'trace.json'), JSON.stringify(trace, null, 2));
           writeFileSync(path.join(dir, 'result.json'), JSON.stringify(r, null, 2));
         }
       : undefined,

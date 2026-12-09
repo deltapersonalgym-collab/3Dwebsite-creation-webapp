@@ -74,6 +74,11 @@ const configSchema = z.object({
   // なるため、それより長い値は効かない（P1 の手元の実モデルの評価で見つけた）。長い生成は推論を分けるか、P2 で
   // ストリーミングに対応してから上げる
   AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(290_000).default(120_000),
+  /**
+   * 生成の手順。p0＝監査済みの手順（1回の推論で設計案・サイト全体の概要で部分修正）、p1＝構造化した計画と
+   * ページごとの文章・対象だけの文脈と使える操作の一覧（P1）。実モデルでの改善の証跡が揃うまで既定は p0
+   */
+  AI_PIPELINE: z.enum(['p0', 'p1']).default('p0'),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_000).default(6000),
   AI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
   /** 原価計算の単価（100万トークンあたりの円）。自前配信は GPU 費用から換算した値 */
