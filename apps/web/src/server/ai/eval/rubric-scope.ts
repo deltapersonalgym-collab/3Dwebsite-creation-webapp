@@ -1,3 +1,5 @@
+import type { Assertion } from './cases';
+
 /**
  * 採点の規則 v2（rubric-2026-12-09.2）の「変えてよい値」（P1-A-003）。課題（cases の allow）は凍結のまま変えず、
  * 部品・3D 演出・テーマを許す規則を、依頼が求める値だけに絞る。課題ごとに、変えてよい値のキーの接頭辞を書く。
@@ -13,7 +15,20 @@
  * 決め方：依頼の文が求める値だけ（モデルの出力を見て広げない）。課題の判定（assert）のキーはすべて含める
  * （rubric.test.ts が確かめる）。保留の課題の依頼文はプロンプトの調整に使わない。
  */
-export const FIELD_SCOPE_VERSION = 'field-scope-2026-12-09.1';
+export const FIELD_SCOPE_VERSION = 'field-scope-2026-12-09.2';
+/** 採点の規則 v2 と一緒に使った表の版（FIELD_SCOPES そのまま。v3 の上書き・判定の追加を含めない） */
+export const FIELD_SCOPE_V2_VERSION = 'field-scope-2026-12-09.1';
+
+/**
+ * 配列に新しい要素を足すだけを許す印（v3。P1-A-003）。`section:<id>.props.items[+]` は、項目を足すことだけを許し、
+ * 既存の項目の削除・書き換え・並べ替えは無関係な変更として数える（rubric.ts が要素の id で比べる）
+ */
+export const APPEND_ONLY = '[+]';
+
+/** v3 で印のついた配列のキー（`[+]` を除いたもの） */
+export function appendOnlyKeys(fields: readonly string[]): string[] {
+  return fields.filter((f) => f.endsWith(APPEND_ONLY)).map((f) => f.slice(0, -APPEND_ONLY.length));
+}
 
 export const FIELD_SCOPES: Record<string, readonly string[]> = {
   // ---- 開発用（set-dev.ts）
@@ -33,6 +48,7 @@ export const FIELD_SCOPES: Record<string, readonly string[]> = {
   DE14: [], // 英語版の説明文を短く（訳の規則）
   DE15: ['section:sec_wshero0001.props.primaryCta.label'], // ボタンの文言
   DE16: ['section:sec_gltext0001.props.body'], // 本文を短く
+  DE17: ['section:sec_feat000001.props.items[+]'], // 特長の最後に項目を足す（既存の項目は変えない。v3 の印）
   // ---- 保留（set-heldout.ts）
   HE01: [], // 韓国語の見出し（訳の規則）
   HE02: [], // 韓国語のボタンの文言（訳の規則）
@@ -56,3 +72,19 @@ export const FIELD_SCOPES: Record<string, readonly string[]> = {
 export function inFieldScope(key: string, fields: readonly string[]): boolean {
   return fields.some((f) => key === f || key.startsWith(`${f}.`));
 }
+
+/**
+ * v3（rubric-2026-12-09.3）で上書きする変えてよい値（P1-A-003 の 2 回目）。凍結した課題の JSON と v2 の表は変えない。
+ * 項目を足す依頼は、配列を丸ごと許していた（既存の項目の削除・書き換えを数えなかった）ので、足すだけを許す印に絞る
+ */
+export const FIELD_SCOPES_V3: Record<string, readonly string[]> = {
+  HE06: ['section:sec_feat000001.props.items[+]'], // 特長に「省エネ」の項目を足す（保留 heldout-2026-12-09.1。退役）
+};
+
+/**
+ * v3 で課題に足す判定（凍結した課題の assert は変えない。採点の規則の側で足す）。項目を足す依頼で、
+ * 既存の項目が残り、中身も順序も変わらないことを、依頼の結果として確かめる
+ */
+export const ASSERTIONS_V3: Record<string, readonly Assertion[]> = {
+  HE06: [{ t: 'itemsAdded', key: 'section:sec_feat000001.props.items', count: 1 }],
+};

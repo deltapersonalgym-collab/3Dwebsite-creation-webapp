@@ -220,11 +220,11 @@ describe('部品の種類の意図（P1-A-004 の再評価・E05）', () => {
     expect(editIntent('見出しを「R1 のある空間」に変えて')).toMatchObject({ heading: true });
   });
 
-  it('開発用の課題で部品の種類を読むのは E04（ページの追加で検査しない）・E05・E08・DE14 だけ', () => {
+  it('開発用の課題で部品の種類を読むのは E04（ページの追加で検査しない）・E05・E08・DE14・DE17 だけ', () => {
     const read = DEV_EDITS.map((c) => [c.id, editIntent(c.instruction).sectionTypes] as const)
       .filter(([, t]) => t.length)
       .map(([id, t]) => `${id}:${t.join('+')}`);
-    expect(read).toEqual(['E04:cases', 'E05:features', 'E08:faq', 'DE14:hero']);
+    expect(read).toEqual(['E04:cases', 'E05:features', 'E08:faq', 'DE14:hero', 'DE17:features']);
   });
 
   it('E05 の誤り：「特長」の依頼でメインビジュアルの並びを変えると、特長の部品を示して問題にする', () => {

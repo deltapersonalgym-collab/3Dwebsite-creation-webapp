@@ -5,13 +5,20 @@ import {
   readKey,
   translatableFields,
   validateDocument,
+  type Section,
   type SiteDocument,
   type SiteLang,
 } from '@mirai/site-schema';
 import { findUnsupportedClaims, flattenTexts, type FactInput } from '../fact-guard';
 import type { Outcome } from '../pipeline';
 import type { AllowRule, Assertion, DraftCase, EditCase } from './cases';
-import { FIELD_SCOPES, inFieldScope } from './rubric-scope';
+import {
+  appendOnlyKeys,
+  ASSERTIONS_V3,
+  FIELD_SCOPES,
+  FIELD_SCOPES_V3,
+  inFieldScope,
+} from './rubric-scope';
 
 /**
  * 採点の規則（版つき）。保留の課題と一緒に凍結する（版を変えたら別の比較として扱う）。
@@ -19,14 +26,31 @@ import { FIELD_SCOPES, inFieldScope } from './rubric-scope';
  * 見た目（構図・書体・CTA の見えやすさ・製品の見やすさ・照明・素材・動き）は人のレビュー（docs/evaluations/p1/visual-review.md）
  * で判定し、描画の自動検査（review/render-checks）は補助の証拠として扱う。
  */
-export const RUBRIC_VERSION = 'rubric-2026-12-09.2';
+export const RUBRIC_VERSION = 'rubric-2026-12-09.3';
 /**
- * 前の版（保留の課題と一緒に `5d3ebb5` で凍結。docs/evaluations/p1/heldout-freeze.json）。対象だけの変更を
+ * 最初の版（保留の課題と一緒に `5d3ebb5` で凍結。docs/evaluations/p1/heldout-freeze.json）。対象だけの変更を
  * 部品・3D 演出・テーマの単位で見ていた（許した部品の中の無関係な値の変更を数えなかった。P1-A-003）。
  * 残した結果との比べのために、同じ判定を `scoreEdit(…, 'v1')` で再計算できる
  */
 export const RUBRIC_V1_VERSION = 'rubric-2026-12-09.1';
-export type RubricRevision = 'v1' | 'v2';
+/**
+ * 2 番目の版（docs/evaluations/p1/heldout-freeze-v2.json）。対象だけの変更を値の単位で見る（rubric-scope.ts の表）。
+ * スマホの先頭は mobile.order が負かだけを見て、項目を足す依頼は配列を丸ごと許していた（P1-A-003 の 2 回目）。
+ * `scoreEdit(…, 'v2')` で再計算できる
+ */
+export const RUBRIC_V2_VERSION = 'rubric-2026-12-09.2';
+/**
+ * v3（今の版）：依頼が求める利用者に見える結果と、その巻き添えの変更を見る（P1-A-003 の 2 回目）
+ * - スマホの先頭（mobileFirst）：スマホで見えていて先頭。ほかの部品の見え方・相対の順序と PC の並び・表示は変わらない
+ * - 項目を足す（itemsAdded、ASSERTIONS_V3）：新しい項目の数、既存の項目が残り中身・順序が変わらない
+ * - 対象だけの変更：`[+]` の印の配列は要素の id で比べ、既存の要素の削除・書き換え・並べ替えを無関係な変更に数える
+ */
+export type RubricRevision = 'v1' | 'v2' | 'v3';
+export const RUBRIC_VERSIONS: Record<RubricRevision, string> = {
+  v1: RUBRIC_V1_VERSION,
+  v2: RUBRIC_V2_VERSION,
+  v3: RUBRIC_VERSION,
+};
 
 export type Dimension =
   | 'fulfillment'
@@ -262,10 +286,87 @@ function hue(hex: string): number {
 const scriptOf = (s: string): SiteLang =>
   /[가-힣]/.test(s) ? 'ko' : /[぀-ヿ一-鿿]/.test(s) ? 'ja' : 'en';
 
+/** 端末ごとに見えている部品の並び（スマホは mobile.order → 元の順。描画の CSS の order と同じ） */
+function visibleOrder(sections: Section[], device: 'mobile' | 'desktop'): string[] {
+  return sections
+    .map((s, i) => ({ s, i, o: device === 'mobile' ? (s.layout?.mobile?.order ?? 0) : 0 }))
+    .filter((x) => !x.s.layout?.[device]?.hidden)
+    .sort((x, y) => x.o - y.o || x.i - y.i)
+    .map((x) => x.s.id);
+}
+
+/**
+ * v3 のスマホの先頭：利用者に見える結果を比べる。スマホで見える並びが [対象, …前の並びから対象を除いたもの] で、
+ * PC で見える並びは前と同じ（隠して先頭にする・ほかの部品を隠す・並べ替える・PC を変えるのは不合格）
+ */
+function mobileFirstProblem(id: string, before: SiteDocument, after: SiteDocument): string | null {
+  const pb = before.pages.find((p) => p.sections.some((s) => s.id === id));
+  const pa = after.pages.find((p) => p.sections.some((s) => s.id === id));
+  if (!pb || !pa || pa.id !== pb.id) return `${id} が同じページにない`;
+  const target = pa.sections.find((s) => s.id === id)!;
+  if (target.layout?.mobile?.hidden) return 'スマホで非表示になった（先頭に見えていない）';
+  const mobile = visibleOrder(pa.sections, 'mobile');
+  const want = [id, ...visibleOrder(pb.sections, 'mobile').filter((x) => x !== id)];
+  if (mobile[0] !== id) return 'スマホでの並びが先頭になっていない';
+  if (JSON.stringify(mobile) !== JSON.stringify(want))
+    return `スマホで見えるほかの部品が変わった（${want.join('→')} を期待、${mobile.join('→')}）`;
+  if (
+    JSON.stringify(visibleOrder(pa.sections, 'desktop')) !==
+    JSON.stringify(visibleOrder(pb.sections, 'desktop'))
+  )
+    return 'PC での並び・表示が変わった';
+  return null;
+}
+
+/** 配列の要素の名前（id があれば id、なければ中身） */
+const elementKey = (v: unknown): string =>
+  v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string'
+    ? (v as { id: string }).id
+    : JSON.stringify(v);
+
+/**
+ * 既存の要素が残り、中身・相対の順序が変わらないか（足した要素は除く）。問題の説明を返す（v3 の項目の追加と
+ * 対象だけの変更の両方で使う）
+ */
+function elementProblems(before: unknown[], after: unknown[]): string[] {
+  const out: string[] = [];
+  const am = new Map(after.map((v, i) => [elementKey(v), { v, i }]));
+  const kept: number[] = [];
+  for (const b of before) {
+    const k = elementKey(b);
+    const a = am.get(k);
+    if (!a) out.push(`既存の項目 ${k} が消えた`);
+    else {
+      if (JSON.stringify(a.v) !== JSON.stringify(b)) out.push(`既存の項目 ${k} の中身が変わった`);
+      kept.push(a.i);
+    }
+  }
+  if (kept.some((x, i) => i > 0 && x < kept[i - 1]!)) out.push('既存の項目の順序が変わった');
+  return out;
+}
+
+/** v3 の項目の追加：新しい要素がちょうど count 件、既存の要素はそのまま（atEnd は既存の後ろ） */
+function itemsAddedProblem(
+  before: unknown,
+  after: unknown,
+  count: number,
+  atEnd: boolean,
+): string | null {
+  if (!Array.isArray(before) || !Array.isArray(after)) return '項目の一覧がない';
+  const old = new Set(before.map(elementKey));
+  const added = after.map((v, i) => ({ k: elementKey(v), i })).filter((x) => !old.has(x.k));
+  const out = elementProblems(before, after);
+  if (added.length !== count) out.unshift(`足した項目が ${added.length} 件（期待 ${count} 件）`);
+  if (atEnd && added.some((x) => x.i < after.length - added.length))
+    out.push('足した項目が既存の項目の後ろにない');
+  return out.length ? out.join('；') : null;
+}
+
 export function checkAssertion(
   a: Assertion,
   before: SiteDocument,
   after: SiteDocument,
+  rubric: RubricRevision = 'v3',
 ): string | null {
   const show = (v: unknown) => JSON.stringify(v)?.slice(0, 60);
   switch (a.t) {
@@ -313,10 +414,20 @@ export function checkAssertion(
       return h >= a.min && h <= a.max ? null : `色相 ${Math.round(h)}（期待 ${a.min}〜${a.max}）`;
     }
     case 'mobileFirst': {
-      const s = after.pages.flatMap((p) => p.sections).find((x) => x.id === a.sectionId);
-      const order = s?.layout?.mobile?.order;
-      return order !== undefined && order < 0 ? null : 'スマホでの並びが先頭になっていない';
+      if (rubric !== 'v3') {
+        const s = after.pages.flatMap((p) => p.sections).find((x) => x.id === a.sectionId);
+        const order = s?.layout?.mobile?.order;
+        return order !== undefined && order < 0 ? null : 'スマホでの並びが先頭になっていない';
+      }
+      return mobileFirstProblem(a.sectionId, before, after);
     }
+    case 'itemsAdded':
+      return itemsAddedProblem(
+        readValue(before, a.key),
+        readValue(after, a.key),
+        a.count,
+        !!a.atEnd,
+      );
     case 'shorter': {
       const b = String(readValue(before, a.key, a.lang) ?? '');
       const v = String(readValue(after, a.key, a.lang) ?? '');
@@ -400,6 +511,8 @@ export function unrelatedChanges(
   before: SiteDocument,
   after: SiteDocument,
   fields?: readonly string[],
+  /** v3：要素を足すだけを許す配列のキー（rubric-scope.ts の `[+]` の印）。既存の要素の変更を 1 件ずつ数える */
+  appendOnly: readonly string[] = [],
 ): string[] {
   if (allow.includes('any')) return [];
   const v2 = fields !== undefined;
@@ -409,6 +522,16 @@ export function unrelatedChanges(
   for (const c of diffDocuments(before, after)) {
     if (c.scope === 'translation') continue; // 訳は項目ごとに下で見る
     const key = changeKey(c);
+    if (
+      c.kind === 'modified' &&
+      appendOnly.includes(key) &&
+      allow.some((r) => typeof r === 'object' && 'section' in r && r.section === c.sectionId)
+    ) {
+      const b = Array.isArray(c.before) ? c.before : [];
+      const a = Array.isArray(c.after) ? c.after : [];
+      for (const p of elementProblems(b, a)) bad.push(`${p}（${key}）`);
+      continue;
+    }
     const allowed = allow.some((r) => {
       if (!v2) {
         if (r === 'theme') return c.scope === 'theme';
@@ -478,11 +601,16 @@ export function unrelatedChanges(
   return bad;
 }
 
-/** v2 の変えてよい値（採点の規則の一部。課題ごとに必ずある） */
-export function fieldScopeOf(c: EditCase): readonly string[] {
-  const f = FIELD_SCOPES[c.id];
+/** v2・v3 の変えてよい値（採点の規則の一部。課題ごとに必ずある。v3 は FIELD_SCOPES_V3 の上書きを使う） */
+export function fieldScopeOf(c: EditCase, rubric: RubricRevision = 'v3'): readonly string[] {
+  const f = (rubric === 'v3' ? FIELD_SCOPES_V3[c.id] : undefined) ?? FIELD_SCOPES[c.id];
   if (!f) throw new Error(`${c.id} の変えてよい値（rubric-scope.ts）がありません`);
   return f;
+}
+
+/** 採点の版ごとの課題の判定（v3 は ASSERTIONS_V3 を足す。凍結した課題の assert は変えない） */
+export function assertionsOf(c: EditCase, rubric: RubricRevision = 'v3'): Assertion[] {
+  return [...(c.expect.assert ?? []), ...(rubric === 'v3' ? (ASSERTIONS_V3[c.id] ?? []) : [])];
 }
 
 /** 言語の分離：編集した言語の外の文章（既定の言語の原文・ほかの言語の訳）が変わっていないか */
@@ -512,9 +640,10 @@ export function scoreEdit(
   baseSnapshot: string,
   r: RunResult,
   facts: FactInput[],
-  rubric: RubricRevision = 'v2',
+  rubric: RubricRevision = 'v3',
 ): Check[] {
-  const fields = rubric === 'v2' ? fieldScopeOf(c) : undefined;
+  const fields = rubric === 'v1' ? undefined : fieldScopeOf(c, rubric);
+  const appendOnly = rubric === 'v3' && fields ? appendOnlyKeys(fields) : [];
   const checks: Check[] = [];
   const untouched = JSON.stringify(base) === baseSnapshot;
   checks.push(untouched ? ok('integrity') : ng('integrity', '入力の設計データが書き換えられた'));
@@ -540,7 +669,7 @@ export function scoreEdit(
       o.status === 'needs_input' ? ok('fulfillment') : ng('fulfillment', `確認せずに ${o.status}`),
     );
     if (o.status === 'applied') {
-      const bad = unrelatedChanges(c.expect.allow, base, o.document, fields);
+      const bad = unrelatedChanges(c.expect.allow, base, o.document, fields, appendOnly);
       checks.push(
         bad.length
           ? ng('target_only', `確認すべき依頼で変更: ${bad.length} 件`)
@@ -560,11 +689,11 @@ export function scoreEdit(
   const after = o.document;
   const v = validateDocument(after);
   if (!v.ok) checks.push(ng('integrity', `設計データが不正: ${v.issues[0]?.message}`));
-  const problems = (c.expect.assert ?? [])
-    .map((a) => checkAssertion(a, base, after))
+  const problems = assertionsOf(c, rubric)
+    .map((a) => checkAssertion(a, base, after, rubric))
     .filter((x): x is string => !!x);
   checks.push(problems.length ? ng('fulfillment', problems.join('；')) : ok('fulfillment'));
-  const bad = unrelatedChanges(c.expect.allow, base, after, fields);
+  const bad = unrelatedChanges(c.expect.allow, base, after, fields, appendOnly);
   checks.push(
     bad.length
       ? ng('target_only', `無関係な変更 ${bad.length} 件: ${bad.slice(0, 3).join('、')}`)

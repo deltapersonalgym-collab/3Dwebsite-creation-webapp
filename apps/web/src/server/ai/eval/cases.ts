@@ -67,7 +67,16 @@ export type Assertion =
   | { t: 'noSection'; sectionId: string }
   | { t: 'newPage'; titlePattern: string; inNav: boolean }
   | { t: 'hue'; key: ValueKey; min: number; max: number }
+  /**
+   * スマホで部品を先頭に出す。v1・v2 は mobile.order が負かだけを見る。v3（rubric-2026-12-09.3）は利用者に見える結果を見る：
+   * スマホで見えていて先頭、ほかの部品の見え方と相対の順序はそのまま、PC の並び・表示は変わらない
+   */
   | { t: 'mobileFirst'; sectionId: string }
+  /**
+   * 配列（特長の項目など）に要素を足す（v3 で追加。P1-A-003）。新しい要素がちょうど count 件、既存の要素はすべて残り、
+   * 中身も相対の順序も変わらない。atEnd は新しい要素が既存の要素の後ろにあること（「最後に足して」）
+   */
+  | { t: 'itemsAdded'; key: ValueKey; count: number; atEnd?: boolean }
   | { t: 'shorter'; key: ValueKey; lang?: SiteLang; maxLen?: number }
   | { t: 'script'; key: ValueKey; lang: SiteLang; script: SiteLang }
   | { t: 'contains'; key: ValueKey; lang?: SiteLang; text: string }

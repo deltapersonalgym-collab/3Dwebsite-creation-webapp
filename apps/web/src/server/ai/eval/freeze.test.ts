@@ -2,22 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { validateDocument } from '@mirai/site-schema';
 import { FIXTURES } from './fixtures-i18n';
 import { currentFreeze, recordedFreeze, recordedFreezeV1 } from './freeze';
-import { RUBRIC_V1_VERSION, RUBRIC_VERSION } from './rubric';
+import { RUBRIC_V1_VERSION, RUBRIC_V2_VERSION, RUBRIC_VERSION } from './rubric';
 import { datasetHash } from './suite';
 import { HELDOUT_DRAFTS, HELDOUT_EDITS } from './set-heldout';
 import { DEV_DRAFTS, DEV_EDITS } from './set-dev';
 
 describe('P1 の評価課題（凍結）', () => {
-  it('保留の課題・採点の規則・比較の決まりが凍結の記録と一致する（変えたら版を上げて記録し直す）', () => {
+  it('保留の課題・事業情報・固定のサイト・比較の決まりが凍結の記録（採点の規則 v2）と一致する', () => {
     const now = currentFreeze();
     const rec = recordedFreeze();
-    expect({ ...now, coverage: undefined }).toEqual({
-      ...rec,
-      frozenAt: undefined,
-      note: undefined,
-      supersedes: undefined,
-      coverage: undefined,
-    });
+    // 採点の規則は v3 に上げた（P1-A-003 の 2 回目）。v2 の記録は採点の版とソースのハッシュを残し、v2 の判定は
+    // scoreEdit(…, 'v2') で再計算できる（rubric.test.ts）。課題・固定のサイト・決まりは記録のまま
+    expect(rec.rubricVersion).toBe(RUBRIC_V2_VERSION);
+    expect(datasetHash(HELDOUT_DRAFTS, HELDOUT_EDITS, RUBRIC_V2_VERSION)).toBe(rec.datasetSha256);
+    expect(now.casesSha256).toBe(rec.casesSha256);
+    expect(now.fixturesSha256).toBe(rec.fixturesSha256);
+    expect(now.protocolSha256).toBe(rec.protocolSha256);
+    expect(now.visualSha256).toBe(rec.visualSha256);
+    expect(now.counts).toEqual(rec.counts);
+    expect(now.coverage).toEqual(rec.coverage);
   });
 
   it('採点の規則を v2 に上げても、保留の課題・事業情報・固定のサイトは v1 の凍結のまま（P1-A-003）', () => {

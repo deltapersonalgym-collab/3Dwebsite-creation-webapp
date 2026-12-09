@@ -6,7 +6,8 @@ import { DRAFT_TASKS } from './tasks';
  * M04 の固定の課題（D01〜D13・E01〜E13）は模擬の規則を作るときに見ているため、ここ（開発用）に移した。
  * 新しい開発用の課題（DD・DE）は保留の課題（set-heldout.ts）と重ならない事業・指示にした。
  */
-export const DEV_VERSION = 'dev-2026-12-09.1';
+/** 2 番目の版で DE17（特長の最後に項目を足す。採点の規則 v3 の項目の追加の判定。P1-A-003 の 2 回目）を足した */
+export const DEV_VERSION = 'dev-2026-12-09.2';
 
 const legacyDrafts: DraftCase[] = DRAFT_TASKS.map((t) => ({
   id: t.id,
@@ -286,6 +287,26 @@ export const DEV_EDITS: EditCase[] = [
       outcome: 'applied',
       assert: [{ t: 'shorter', key: 'section:sec_gltext0001.props.body' }],
       allow: [{ section: 'sec_gltext0001' }],
+    },
+  },
+  {
+    id: 'DE17',
+    split: 'dev',
+    fixture: 'lighting_i18n',
+    instruction:
+      'トップの特長の最後に「演色性」の項目を足して、説明は「商品の色を自然に見せます。」にして',
+    scope: null,
+    mode: 'apply',
+    responseLocale: 'ja',
+    contentLocale: 'ja',
+    tags: ['grounded_add', 'append_item'],
+    expect: {
+      outcome: 'applied',
+      assert: [
+        { t: 'itemsAdded', key: 'section:sec_feat000001.props.items', count: 1, atEnd: true },
+        { t: 'contains', key: 'section:sec_feat000001.props.items', text: '演色性' },
+      ],
+      allow: [{ section: 'sec_feat000001' }],
     },
   },
 ];

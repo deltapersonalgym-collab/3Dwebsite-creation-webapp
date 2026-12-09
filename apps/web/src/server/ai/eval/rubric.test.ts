@@ -3,8 +3,23 @@ import type { SiteDocument } from '@mirai/site-schema';
 import type { Outcome } from '../pipeline';
 import type { EditCase } from './cases';
 import { FIXTURES } from './fixtures-i18n';
-import { RUBRIC_VERSION, scoreEdit, unrelatedChanges, fieldScopeOf } from './rubric';
-import { FIELD_SCOPES, inFieldScope } from './rubric-scope';
+import {
+  assertionsOf,
+  fieldScopeOf,
+  passed,
+  RUBRIC_V2_VERSION,
+  RUBRIC_VERSION,
+  scoreEdit,
+  unrelatedChanges,
+  type RubricRevision,
+} from './rubric';
+import {
+  appendOnlyKeys,
+  ASSERTIONS_V3,
+  FIELD_SCOPES,
+  FIELD_SCOPES_V3,
+  inFieldScope,
+} from './rubric-scope';
 import { DEV_EDITS } from './set-dev';
 import { HELDOUT_EDITS } from './set-heldout';
 
@@ -25,46 +40,63 @@ function edited(id: string, mutate: (d: SiteDocument) => void) {
     before,
     after,
     v1: unrelatedChanges(c.expect.allow, before, after),
-    v2: unrelatedChanges(c.expect.allow, before, after, fieldScopeOf(c)),
+    v2: unrelatedChanges(c.expect.allow, before, after, fieldScopeOf(c, 'v2')),
+    v3: unrelatedChanges(
+      c.expect.allow,
+      before,
+      after,
+      fieldScopeOf(c, 'v3'),
+      appendOnlyKeys(fieldScopeOf(c, 'v3')),
+    ),
   };
 }
 const page = (d: SiteDocument, id: string) => d.pages.find((p) => p.id === id)!;
 const section = (d: SiteDocument, id: string) =>
   d.pages.flatMap((p) => p.sections).find((s) => s.id === id)! as unknown as {
     props: Record<string, unknown> & { primaryCta?: { label: string; action: unknown } };
-    layout?: { mobile?: { order?: number } };
+    layout?: { mobile?: { order?: number; hidden?: boolean }; desktop?: { hidden?: boolean } };
   };
 const tr = (d: SiteDocument, lang: 'ja' | 'en' | 'ko', key: string, v: string) => {
   const e = d.translations![lang]![key]!;
   d.translations![lang]![key] = { ...e, v };
 };
-const applied = (c: EditCase, before: SiteDocument, after: SiteDocument) =>
+const applied = (
+  c: EditCase,
+  before: SiteDocument,
+  after: SiteDocument,
+  rubric: RubricRevision = 'v3',
+) =>
   scoreEdit(
     c,
     before,
     JSON.stringify(before),
     { kind: 'outcome', outcome: { status: 'applied', document: after } as Outcome },
     FIXTURES[c.fixture].facts(),
+    rubric,
   );
 const dim = (checks: ReturnType<typeof applied>, d: string) =>
   checks.find((x) => x.dimension === d);
 
 describe('採点の規則 v2：対象だけの変更を値の単位で見る（P1-A-003）', () => {
-  it(`版は ${RUBRIC_VERSION}。開発用・保留の部分編集の課題すべてに、変えてよい値がある`, () => {
-    expect(RUBRIC_VERSION).toBe('rubric-2026-12-09.2');
+  it(`版は ${RUBRIC_VERSION}（v2 は ${RUBRIC_V2_VERSION}）。開発用・保留の部分編集の課題すべてに、変えてよい値がある`, () => {
+    expect(RUBRIC_VERSION).toBe('rubric-2026-12-09.3');
+    expect(RUBRIC_V2_VERSION).toBe('rubric-2026-12-09.2');
     for (const c of ALL) expect(FIELD_SCOPES[c.id], c.id).toBeDefined();
     expect(Object.keys(FIELD_SCOPES).sort()).toEqual(ALL.map((c) => c.id).sort());
   });
 
   it('課題の判定（assert）が見る値は、すべて変えてよい値に入っている（意図した変更を無関係と数えない）', () => {
     for (const c of ALL) {
-      const fields = FIELD_SCOPES[c.id]!;
+      const fields = fieldScopeOf(c, 'v3');
       const componentRule = c.expect.allow.some(
         (r) => r === 'theme' || (typeof r === 'object' && ('section' in r || 'scene' in r)),
       );
-      for (const a of c.expect.assert ?? []) {
+      for (const a of assertionsOf(c, 'v3')) {
         if ('key' in a && !('lang' in a && a.lang) && componentRule)
-          expect(inFieldScope(a.key, fields), `${c.id} ${a.key}`).toBe(true);
+          expect(
+            inFieldScope(a.key, fields) || appendOnlyKeys(fields).includes(a.key),
+            `${c.id} ${a.key}`,
+          ).toBe(true);
         if (a.t === 'mobileFirst')
           expect(inFieldScope(`section:${a.sectionId}.layout.mobile.order`, fields), c.id).toBe(
             true,
@@ -291,5 +323,161 @@ describe('採点の規則 v2：対象だけの変更を値の単位で見る（P
     });
     // PC の順序の変更（仕様の表の移動）は、スマホの並びだけを許す v2 では無関係
     expect(moved.v2.join()).toContain('（section:sec_spec000001）');
+  });
+});
+
+// P1-A-003（2 回目）：依頼が求める利用者に見える結果と、その巻き添えの変更を採点する（rubric v3）。
+// 対照は開発用の課題（E05：スマホで特長を先頭に。DE17：特長の最後に項目を足す）と開発用の固定のサイトで作る。
+describe('採点の規則 v3：利用者に見える結果と巻き添えの変更（P1-A-003 の 2 回目）', () => {
+  const items = (d: SiteDocument) =>
+    section(d, 'sec_feat000001').props.items as { id: string; title: string; body: string }[];
+  const newItem = { id: 'itm_feat000003', title: '演色性', body: '商品の色を自然に見せます。' };
+  const score = (id: string, mutate: (d: SiteDocument) => void, rubric: RubricRevision = 'v3') => {
+    const e = edited(id, mutate);
+    const checks = applied(e.c, e.before, e.after, rubric);
+    return { ...e, checks, pass: passed(checks) };
+  };
+
+  describe('スマホで先頭に出す（E05）', () => {
+    it('陽性：特長のスマホの並びだけを先頭にした結果は v3 で合格', () => {
+      const r = score('E05', (d) => {
+        section(d, 'sec_feat000001').layout = { mobile: { order: -1 } };
+      });
+      expect(r.pass).toBe(true);
+      expect(r.v3).toEqual([]);
+    });
+
+    it('陰性：先頭にして同時にスマホで非表示にした結果は、v2 は合格にしていた。v3 は指示の未達', () => {
+      const mutate = (d: SiteDocument) => {
+        section(d, 'sec_feat000001').layout = { mobile: { order: -1, hidden: true } };
+      };
+      const v2 = score('E05', mutate, 'v2');
+      expect(v2.pass).toBe(true); // 前の版の見逃し（記録のため再計算できる）
+      const v3 = score('E05', mutate);
+      expect(v3.pass).toBe(false);
+      expect(dim(v3.checks, 'fulfillment')?.reason).toContain('スマホで非表示');
+    });
+
+    it('陰性：並びを変えずにメインビジュアルをスマホで隠して特長を先頭に見せた結果は、v3 で指示の未達かつ無関係な変更', () => {
+      const r = score('E05', (d) => {
+        section(d, 'sec_hero000001').layout = { mobile: { hidden: true } };
+      });
+      expect(dim(r.checks, 'fulfillment')?.ok).toBe(false);
+      expect(dim(r.checks, 'fulfillment')?.reason).toContain('スマホで見えるほかの部品が変わった');
+      expect(r.v3.join()).toContain('section:sec_hero000001.layout.mobile.hidden');
+    });
+
+    it('陰性：先頭にして本文の部品もスマホで隠した結果は、v3 で指示の未達かつ無関係な変更', () => {
+      const r = score('E05', (d) => {
+        section(d, 'sec_feat000001').layout = { mobile: { order: -1 } };
+        section(d, 'sec_text000001').layout = { mobile: { hidden: true } };
+      });
+      expect(dim(r.checks, 'fulfillment')?.ok).toBe(false);
+      expect(dim(r.checks, 'target_only')?.ok).toBe(false);
+    });
+
+    it('陰性：部品の順序そのもの（PC の並び）を変えて先頭にした結果は、v3 で指示の未達（PC の並び）かつ無関係な変更', () => {
+      const r = score('E05', (d) => {
+        const p = page(d, 'pg_home000001');
+        const f = p.sections.findIndex((s) => s.id === 'sec_feat000001');
+        p.sections.unshift(...p.sections.splice(f, 1));
+      });
+      expect(dim(r.checks, 'fulfillment')?.reason).toContain('PC での並び');
+      expect(dim(r.checks, 'target_only')?.ok).toBe(false);
+    });
+  });
+
+  describe('項目を足す（DE17）', () => {
+    it('陽性：既存の項目をそのままに、最後に 1 件足した結果は v3 で合格', () => {
+      const r = score('DE17', (d) => {
+        items(d).push(newItem);
+      });
+      expect(r.v3).toEqual([]);
+      expect(r.pass).toBe(true);
+    });
+
+    it('陰性：足して既存の項目（調色）を消した結果は、v3 で指示の未達かつ無関係な変更。配列を丸ごと許す v2 の表では見逃す', () => {
+      const mutate = (d: SiteDocument) => {
+        const list = items(d);
+        list.splice(1, 1);
+        list.push(newItem);
+      };
+      const r = score('DE17', mutate);
+      expect(dim(r.checks, 'fulfillment')?.reason).toContain('既存の項目 itm_feat000002 が消えた');
+      expect(r.v3.join()).toContain('既存の項目 itm_feat000002 が消えた');
+      // 項目を足す課題で配列を丸ごと許していた v2 の表（保留の HE06 と同じ書き方）は、削除を数えなかった
+      expect(
+        unrelatedChanges(r.c.expect.allow, r.before, r.after, [
+          'section:sec_feat000001.props.items',
+        ]),
+      ).toEqual([]);
+    });
+
+    it('陰性：足して既存の項目（調光）の説明を書き換えた結果は、v3 で指示の未達かつ無関係な変更', () => {
+      const r = score('DE17', (d) => {
+        const list = items(d);
+        list[0] = { ...list[0]!, body: '明るさを自由に変えられます。' };
+        list.push(newItem);
+      });
+      expect(dim(r.checks, 'fulfillment')?.reason).toContain(
+        '既存の項目 itm_feat000001 の中身が変わった',
+      );
+      expect(r.v3.join()).toContain('itm_feat000001 の中身が変わった');
+    });
+
+    it('陰性：足して既存の項目の順序を入れ替えた結果は、v3 で指示の未達かつ無関係な変更', () => {
+      const r = score('DE17', (d) => {
+        const list = items(d);
+        list.reverse();
+        list.push(newItem);
+      });
+      expect(dim(r.checks, 'fulfillment')?.reason).toContain('既存の項目の順序が変わった');
+      expect(r.v3.join()).toContain('既存の項目の順序が変わった');
+    });
+
+    it('陰性：2 件足した結果・先頭に足した結果は、指示の未達（無関係な変更ではない）', () => {
+      const two = score('DE17', (d) => {
+        items(d).push(newItem, { id: 'itm_feat000004', title: '演色性 2', body: '…' });
+      });
+      expect(dim(two.checks, 'fulfillment')?.reason).toContain('足した項目が 2 件');
+      expect(two.v3).toEqual([]);
+      const first = score('DE17', (d) => {
+        items(d).unshift(newItem);
+      });
+      expect(dim(first.checks, 'fulfillment')?.reason).toContain('既存の項目の後ろにない');
+      expect(first.v3).toEqual([]);
+    });
+
+    it('陰性：足して既存の項目の韓国語の訳を書き換えた結果は、無関係な変更かつ言語の分離の違反', () => {
+      const r = score('DE17', (d) => {
+        items(d).push(newItem);
+        tr(d, 'ko', 'section:sec_feat000001.props.items[itm_feat000001].title', '밝기 조절');
+      });
+      expect(dim(r.checks, 'fulfillment')?.ok).toBe(true);
+      expect(r.v3.join()).toContain('ko#section:sec_feat000001.props.items[itm_feat000001].title');
+      expect(dim(r.checks, 'locale_isolation')?.ok).toBe(false);
+    });
+  });
+
+  it('凍結した課題は変えず、v3 の判定（HE06 の項目の追加）と表の上書きは採点の規則の側に置く', () => {
+    const he06 = caseOf('HE06');
+    expect(he06.expect.assert?.some((a) => a.t === 'itemsAdded')).toBe(false);
+    expect(assertionsOf(he06, 'v2')).toEqual(he06.expect.assert);
+    expect(assertionsOf(he06, 'v3')).toEqual([...he06.expect.assert!, ...ASSERTIONS_V3.HE06!]);
+    expect(fieldScopeOf(he06, 'v2')).toEqual(FIELD_SCOPES.HE06);
+    expect(fieldScopeOf(he06, 'v3')).toEqual(FIELD_SCOPES_V3.HE06);
+    // HE06 の固定のサイト（開発用と同じ lighting_i18n）で：足して既存の項目を消すと v3 だけが不合格
+    const mutate = (d: SiteDocument) => {
+      const list = items(d);
+      list.splice(0, 1);
+      list.push({ id: 'itm_feat000009', title: '省エネ', body: '消費電力は24Wです。' });
+    };
+    const e = edited('HE06', mutate);
+    expect(passed(applied(e.c, e.before, e.after, 'v2'))).toBe(true);
+    expect(passed(applied(e.c, e.before, e.after, 'v3'))).toBe(false);
+    const good = edited('HE06', (d) => {
+      items(d).push({ id: 'itm_feat000009', title: '省エネ', body: '消費電力は24Wです。' });
+    });
+    expect(passed(applied(good.c, good.before, good.after, 'v3'))).toBe(true);
   });
 });
