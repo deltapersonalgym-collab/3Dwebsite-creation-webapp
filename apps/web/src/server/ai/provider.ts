@@ -62,8 +62,10 @@ export type AiErrorCode =
 /** 推論・生成の失敗。retryable は時間をおいた再実行で回復し得るか */
 export class AiError extends Error {
   /**
-   * 推論サービスに要求が届いた可能性があるか（原価が発生し得るか）。false は確実に届いていない
-   * （接続できない・混雑で断られた・要求の誤り）。未設定は「分からない」として扱う（控えめに数える）
+   * 推論サービスに要求が届いた可能性があるか（原価が発生し得るか）。false は送る前の失敗だと分かるもの
+   * （接続できない・名前解決できない・送る前の中止）だけ。HTTP の応答が返った誤り（408・429・4xx・5xx）は
+   * 届いている（状態コードだけでは原価が発生していないとは言えない。再監査の指摘 5）。未設定は「分からない」
+   * として扱う（控えめに数える）
    */
   readonly dispatched: boolean | undefined;
   /** usage が推論サービスの報告で確かめられた値か */
@@ -88,6 +90,26 @@ export class AiError extends Error {
 /** トークン数として正しい値（0 以上の整数）か。正しくなければ null */
 function tokenCount(v: unknown): number | null {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+}
+
+/**
+ * HTTP の誤りの応答の本文と、そこに付いた推論サービスの利用量の報告（0 以上の整数が両方そろうときだけ確かな値。
+ * なければ null）
+ */
+async function errorReport(res: Response): Promise<{ body: string; usage: Usage | null }> {
+  const body = await res.text().catch(() => '');
+  let usage: Usage | null = null;
+  try {
+    const j = JSON.parse(body) as {
+      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+    } | null;
+    const input = tokenCount(j?.usage?.prompt_tokens);
+    const output = tokenCount(j?.usage?.completion_tokens);
+    if (input !== null && output !== null) usage = { inputTokens: input, outputTokens: output };
+  } catch {
+    // JSON でない本文には利用量の報告がない
+  }
+  return { body: body.slice(0, 300), usage };
 }
 
 /** 接続の前に失敗した（要求が送られていない）ことが分かる誤り */
@@ -189,39 +211,39 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
       );
     }
     const latencyMs = Date.now() - started;
-    // 混雑で断られた要求は処理されていない
-    if (res.status === 429)
-      throw new AiError(
-        'ai_rate_limited',
-        'AIサービスの利用が混み合っています',
-        true,
-        undefined,
-        undefined,
-        { dispatched: false },
-      );
-    // サービス側の障害は、処理の途中で失敗した（原価が発生した）可能性がある
-    if (res.status >= 500)
-      throw new AiError(
-        'ai_unavailable',
-        `AIサービスが応答できませんでした（${res.status}）`,
-        true,
-        undefined,
-        undefined,
-        { dispatched: true },
-      );
     if (!res.ok) {
-      const text = (await res.text().catch(() => '')).slice(0, 300);
+      // HTTP の誤りの応答が返った要求は推論サービスに届いている。状態コード（408・429・4xx・5xx）だけでは
+      // 原価が発生していないとは言えないため、確かな利用量の報告があればその原価、なければ押さえたまま数える
+      // （推論サービスごとの「原価なし」の保証は P1 で確かめる。再監査の指摘 5）。再試行の可否は精算と別に
+      // 状態コードで決める（従来どおり：429・5xx は再試行、ほかの 4xx は再試行しない）
+      const { body: text, usage } = await errorReport(res);
+      const used = usage ? { ...usage, calls: 1, latencyMs } : undefined;
+      const meta = { dispatched: true, usageConfirmed: usage !== null };
+      if (res.status === 429)
+        throw new AiError(
+          'ai_rate_limited',
+          'AIサービスの利用が混み合っています',
+          true,
+          undefined,
+          used,
+          meta,
+        );
+      if (res.status >= 500)
+        throw new AiError(
+          'ai_unavailable',
+          `AIサービスが応答できませんでした（${res.status}）`,
+          true,
+          undefined,
+          used,
+          meta,
+        );
       throw new AiError(
         'ai_rejected',
         `AIサービスが要求を受け付けませんでした（${res.status}）`,
         false,
-        {
-          status: res.status,
-          body: text,
-        },
-        undefined,
-        // 要求の誤り（4xx）は処理されていない
-        { dispatched: false },
+        { status: res.status, body: text },
+        used,
+        meta,
       );
     }
     const json = (await res.json().catch(() => null)) as {

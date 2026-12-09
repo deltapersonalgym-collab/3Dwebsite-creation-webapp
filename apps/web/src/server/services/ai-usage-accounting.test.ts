@@ -56,7 +56,16 @@ async function withEnv<T>(env: Record<string, string>, fn: () => Promise<T>): Pr
   }
 }
 
-type Mode = 'valid' | 'zero' | 'missing' | 'invalid' | 'timeout';
+type Mode =
+  | 'valid'
+  | 'zero'
+  | 'missing'
+  | 'invalid'
+  | 'timeout'
+  | 'http408'
+  | 'http429'
+  | 'http429zero'
+  | 'refused';
 
 /** 模擬の通信：呼ばれるたびに modes を順に使う。送った回数を数える */
 function transport(modes: Mode[]) {
@@ -69,6 +78,25 @@ function transport(modes: Mode[]) {
       messages: { role: 'system' | 'user'; content: string }[];
       max_tokens: number;
     };
+    if (mode === 'refused')
+      // 接続を拒まれた：要求を送る前の失敗（Node の fetch と同じ形の誤り）
+      throw new TypeError('fetch failed', {
+        cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:443'), {
+          code: 'ECONNREFUSED',
+        }),
+      });
+    if (mode === 'http408' || mode === 'http429' || mode === 'http429zero')
+      // HTTP の誤りの応答（要求は届いている）。http429zero は確かな 0 の利用量の報告つき
+      return new Response(
+        JSON.stringify({
+          error: { message: mode === 'http408' ? 'request timeout' : 'rate limited' },
+          ...(mode === 'http429zero' ? { usage: { prompt_tokens: 0, completion_tokens: 0 } } : {}),
+        }),
+        {
+          status: mode === 'http408' ? 408 : 429,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
     if (mode === 'timeout')
       // 要求は届いたが、応答が返る前に時間切れになる
       return new Promise<Response>((_, reject) =>
@@ -445,5 +473,125 @@ describe('送った後の時間切れと再試行（D-13、再監査の指摘 4�
     expect(await callsOf(run.id)).toHaveLength(before.length);
     expect((await personal(o.ctx)).usedYen).toBe(used);
     expect(t.sent).toEqual(['valid']);
+  });
+});
+
+describe('HTTP の誤りの応答と、送る前の失敗（D-13、再監査の指摘 5）', () => {
+  it('408 の応答は押さえたまま数え、失敗で終わっても枠に戻さず、次の依頼の確保にも使えない', async () => {
+    // 枠 20 円・確保 15 円：押さえ（約 10 円）が残る間は残りが 15 円に足りない
+    await withEnv({ AI_FREE_ALLOWANCE_YEN: '20', AI_FREE_RUN_MAX_YEN: '15' }, async () => {
+      const o = await freeOwner('408 の応答');
+      const t = transport(['http408']);
+      const { run } = await ask(o.ctx, o.siteId);
+      await runOnce(t, o.ctx.orgId);
+      expect(await getAiRun(o.ctx, o.siteId, run.id)).toMatchObject({
+        status: 'failed',
+        error: { code: 'ai_rejected' },
+      });
+      const calls = await callsOf(run.id);
+      expect(calls.map((c) => [c.status, c.costMicroYen])).toEqual([['unconfirmed', null]]);
+      expect((await runRow(run.id)).costMicroYen).toBe(calls[0]!.holdMicroYen);
+      const p = await personal(o.ctx);
+      expect(p.reservedYen).toBe(0);
+      expect(p.usedYen).toBeCloseTo(yen(calls[0]!.holdMicroYen), 6);
+      expect(p.heldYen).toBeCloseTo(yen(calls[0]!.holdMicroYen), 6);
+      await expect(ask(o.ctx, o.siteId)).rejects.toMatchObject({
+        status: 402,
+        code: 'ai_free_allowance_exhausted',
+      });
+      expect(t.sent).toEqual(['http408']);
+    });
+  });
+
+  it('429 の押さえは再試行に使えない：押さえ＋次の推論の見込みが確保を超えるなら、再試行で推論しない', async () => {
+    await withEnv({ AI_FREE_RUN_MAX_YEN: '15' }, async () => {
+      const o = await freeOwner('429 と小さい確保');
+      const t = transport(['http429', 'valid']);
+      const { run } = await ask(o.ctx, o.siteId);
+      await runOnce(t, o.ctx.orgId);
+      // 再試行を待つ間：押さえは残り、確保（15 円）のまま
+      expect(await getAiRun(o.ctx, o.siteId, run.id)).toMatchObject({
+        status: 'queued',
+        error: { code: 'ai_rate_limited' },
+      });
+      const [first] = await callsOf(run.id);
+      expect(first).toMatchObject({ attempt: 1, status: 'unconfirmed' });
+      expect((await personal(o.ctx)).reservedYen).toBe(15);
+      await runOnce(t, o.ctx.orgId);
+      expect(await getAiRun(o.ctx, o.siteId, run.id)).toMatchObject({
+        status: 'failed',
+        error: { code: 'ai_run_budget' },
+      });
+      expect(t.sent).toEqual(['http429']);
+      expect(await callsOf(run.id)).toHaveLength(1);
+      const p = await personal(o.ctx);
+      expect(p.reservedYen).toBe(0);
+      expect(p.usedYen).toBeCloseTo(yen(first!.holdMicroYen), 6);
+      expect(p.heldYen).toBeCloseTo(yen(first!.holdMicroYen), 6);
+    });
+  });
+
+  it('429 の後の再試行は、押さえを数えたうえで推論し、押さえと実際の原価の合計で数える', async () => {
+    await withEnv({ AI_FREE_RUN_MAX_YEN: '25' }, async () => {
+      const o = await freeOwner('429 の後の再試行');
+      const t = transport(['http429', 'valid']);
+      const { run } = await ask(o.ctx, o.siteId);
+      await runOnce(t, o.ctx.orgId);
+      await runOnce(t, o.ctx.orgId);
+      expect((await getAiRun(o.ctx, o.siteId, run.id)).status).toBe('succeeded');
+      const calls = await callsOf(run.id);
+      expect(calls.map((c) => [c.attempt, c.status])).toEqual([
+        [1, 'unconfirmed'],
+        [2, 'settled'],
+      ]);
+      const charged = calls[0]!.holdMicroYen + calls[1]!.costMicroYen!;
+      expect((await runRow(run.id)).costMicroYen).toBe(charged);
+      expect((await personal(o.ctx)).usedYen).toBeCloseTo(yen(charged), 6);
+      expect(t.sent).toEqual(['http429', 'valid']);
+    });
+  });
+
+  it('確かな 0 の利用量が付いた 429 は 0 で精算し、押さえを外して再試行できる', async () => {
+    // 押さえが残れば（約 10 円＋見込み約 10 円 > 15 円）再試行できない確保で確かめる
+    await withEnv({ AI_FREE_RUN_MAX_YEN: '15' }, async () => {
+      const o = await freeOwner('確かな 0 の 429');
+      const t = transport(['http429zero', 'valid']);
+      const { run } = await ask(o.ctx, o.siteId);
+      await runOnce(t, o.ctx.orgId);
+      await runOnce(t, o.ctx.orgId);
+      expect((await getAiRun(o.ctx, o.siteId, run.id)).status).toBe('succeeded');
+      const calls = await callsOf(run.id);
+      expect(calls.map((c) => [c.attempt, c.status, c.costMicroYen === 0])).toEqual([
+        [1, 'settled', true],
+        [2, 'settled', false],
+      ]);
+      expect((await runRow(run.id)).costMicroYen).toBe(calls[1]!.costMicroYen);
+      const p = await personal(o.ctx);
+      expect(p).toMatchObject({ reservedYen: 0, heldYen: 0 });
+      expect(p.usedYen).toBeCloseTo(yen(calls[1]!.costMicroYen!), 6);
+    });
+  });
+
+  it('送る前の失敗だと分かるもの（接続を拒まれた）は 0 で精算し、押さえを外して再試行できる', async () => {
+    await withEnv({ AI_FREE_RUN_MAX_YEN: '15' }, async () => {
+      const o = await freeOwner('接続の拒否');
+      const t = transport(['refused', 'valid']);
+      const { run } = await ask(o.ctx, o.siteId);
+      await runOnce(t, o.ctx.orgId);
+      expect(await getAiRun(o.ctx, o.siteId, run.id)).toMatchObject({
+        status: 'queued',
+        error: { code: 'ai_unavailable' },
+      });
+      expect((await callsOf(run.id))[0]).toMatchObject({ status: 'settled', costMicroYen: 0 });
+      await runOnce(t, o.ctx.orgId);
+      expect((await getAiRun(o.ctx, o.siteId, run.id)).status).toBe('succeeded');
+      const calls = await callsOf(run.id);
+      expect(calls.map((c) => [c.attempt, c.status])).toEqual([
+        [1, 'settled'],
+        [2, 'settled'],
+      ]);
+      expect((await runRow(run.id)).costMicroYen).toBe(calls[1]!.costMicroYen);
+      expect(await personal(o.ctx)).toMatchObject({ reservedYen: 0, heldYen: 0 });
+    });
   });
 });

@@ -23,6 +23,20 @@ beforeAll(async () => {
     if (mode === '429') return res.writeHead(429).end('{}');
     if (mode === '500') return res.writeHead(500).end('{}');
     if (mode === '400') return res.writeHead(400).end('{"error":"bad model"}');
+    if (mode === '408') return res.writeHead(408).end('{"error":{"message":"request timeout"}}');
+    // 誤りの応答に利用量の報告が付く形（再監査の指摘 5）
+    if (mode === '429zero')
+      return res
+        .writeHead(429, { 'content-type': 'application/json' })
+        .end('{"error":"slow down","usage":{"prompt_tokens":0,"completion_tokens":0}}');
+    if (mode === '503usage')
+      return res
+        .writeHead(503, { 'content-type': 'application/json' })
+        .end('{"error":"overloaded","usage":{"prompt_tokens":1200,"completion_tokens":50}}');
+    if (mode === '400partial')
+      return res
+        .writeHead(400, { 'content-type': 'application/json' })
+        .end('{"error":"bad","usage":{"prompt_tokens":1200}}');
     if (mode === 'empty') return res.writeHead(200).end('{"choices":[]}');
     if (mode === 'notjson') return res.writeHead(200).end('<html>proxy</html>');
     // 利用量の報告の形（D-13、再監査の指摘 4）
@@ -164,7 +178,7 @@ describe('利用量の報告と、要求が届いたか（D-13、再監査の指
     ]);
   });
 
-  it('接続できない・混雑で断られた・要求の誤り・送る前の中止は「届いていない」', async () => {
+  it('「届いていない」は送る前の失敗だと分かるもの（接続を拒まれた・送る前の中止）だけ', async () => {
     // 閉じたポート（接続を拒まれる）
     const closed = await new Promise<number>((resolve) => {
       const s = createServer();
@@ -175,14 +189,57 @@ describe('利用量の報告と、要求が届いたか（D-13、再監査の指
     });
     const refused = await fail(ask(provider({ baseUrl: `http://127.0.0.1:${closed}/v1` }), 'ok'));
     expect([refused.code, refused.dispatched]).toEqual(['ai_unavailable', false]);
-    const e429 = await fail(ask(provider(), '429'));
-    expect(e429.dispatched).toBe(false);
-    const e400 = await fail(ask(provider(), '400'));
-    expect(e400.dispatched).toBe(false);
     const ac = new AbortController();
     ac.abort();
     const before = await fail(ask(provider(), 'ok', ac.signal));
     expect([before.code, before.dispatched]).toEqual(['ai_cancelled', false]);
+  });
+});
+
+describe('HTTP の誤りの応答の精算（D-13、再監査の指摘 5）', () => {
+  it('408・429・400・500 の応答は「届いている」。利用量の報告がなければ確かめられない（再試行の可否は従来どおり）', async () => {
+    const cases = [
+      ['408', 'ai_rejected', false],
+      ['429', 'ai_rate_limited', true],
+      ['400', 'ai_rejected', false],
+      ['500', 'ai_unavailable', true],
+    ] as const;
+    for (const [mode, code, retryable] of cases) {
+      const e = await fail(ask(provider(), mode));
+      expect([mode, e.code, e.retryable, e.dispatched, e.usageConfirmed, e.usage]).toEqual([
+        mode,
+        code,
+        retryable,
+        true,
+        false,
+        undefined,
+      ]);
+    }
+    // 片方だけの利用量は確かな値ではない
+    const partial = await fail(ask(provider(), '400partial'));
+    expect([partial.dispatched, partial.usageConfirmed, partial.usage]).toEqual([
+      true,
+      false,
+      undefined,
+    ]);
+  });
+
+  it('誤りの応答に確かな利用量の報告（明示の 0 を含む）があれば、その値を確かな利用量とする', async () => {
+    const zero = await fail(ask(provider(), '429zero'));
+    expect([zero.code, zero.retryable, zero.dispatched, zero.usageConfirmed]).toEqual([
+      'ai_rate_limited',
+      true,
+      true,
+      true,
+    ]);
+    expect(zero.usage).toMatchObject({ inputTokens: 0, outputTokens: 0, calls: 1 });
+    const used = await fail(ask(provider(), '503usage'));
+    expect([used.code, used.dispatched, used.usageConfirmed]).toEqual([
+      'ai_unavailable',
+      true,
+      true,
+    ]);
+    expect(used.usage).toMatchObject({ inputTokens: 1200, outputTokens: 50, calls: 1 });
   });
 });
 

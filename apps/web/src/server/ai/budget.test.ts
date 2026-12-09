@@ -149,6 +149,31 @@ describe('推論1回ごとの原価の記録（MeteredProvider）', () => {
     expect(m.charged()).toBe(worst);
   });
 
+  it('HTTP の誤りの応答（届いている）は、確かな利用量があればその原価、なければ押さえたまま（再監査の指摘 5）', async () => {
+    const m = memoryLedger(null);
+    const e429 = new AiError('ai_rate_limited', '混雑', true, undefined, undefined, {
+      dispatched: true,
+      usageConfirmed: false,
+    });
+    const zero = new AiError(
+      'ai_rate_limited',
+      '混雑',
+      true,
+      undefined,
+      { inputTokens: 0, outputTokens: 0, calls: 1, latencyMs: 1 },
+      { dispatched: true, usageConfirmed: true },
+    );
+    const s = scripted([e429, zero]);
+    const p = new MeteredProvider(s.provider, m.ledger, price);
+    await expect(p.complete(r)).rejects.toBe(e429);
+    await expect(p.complete(r)).rejects.toBe(zero);
+    expect(m.calls.map((c) => c.settled)).toEqual([
+      { kind: 'unconfirmed' },
+      { kind: 'confirmed', costMicroYen: 0, inputTokens: 0, outputTokens: 0 },
+    ]);
+    expect(m.charged()).toBe(worst);
+  });
+
   it('確かめられない前の推論の押さえを数え、上限を超えるなら次の推論をしない', async () => {
     const m = memoryLedger(worst + worst - 1);
     const s = scripted([
