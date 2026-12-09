@@ -2,7 +2,9 @@ import { extensionDeliverHandler } from '../extensions/deliver';
 import { formDeliverHandler } from '../forms/deliver';
 import { emailSendHandler } from '../mail';
 import { opsAlertHandler } from '../ops/alerts';
-import { aiRunHandler } from '../services/ai';
+import { BrowserRenderer } from '../ai/p1/browser-reviewer';
+import { getConfig } from '../config';
+import { createAiRunHandler } from '../services/ai';
 import {
   billingEventHandler,
   billingNoticeHandler,
@@ -22,6 +24,14 @@ export const pingHandler: JobHandler = {
     return { pong: true, echo: job.payload.echo ?? null, at: new Date().toISOString() };
   },
 };
+
+/**
+ * AI の依頼の処理。描画の確認（AI_RENDER_REVIEW=on）の部品はここ（ワーカーの側）で渡す。公開ページの描画
+ * （react-dom/server）を Next の画面の側に入れないため
+ */
+export const aiRunHandler = createAiRunHandler({
+  renderReviewer: () => new BrowserRenderer(getConfig().SITE_RUNTIME_DIR),
+});
 
 export function allHandlers(): JobHandler[] {
   return [

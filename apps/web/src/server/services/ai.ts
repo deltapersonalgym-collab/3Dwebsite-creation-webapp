@@ -28,9 +28,8 @@ import {
   type Totals,
 } from '../ai/pipeline';
 import type { AssetHint } from '../ai/p1/brief-plan';
-import { BrowserRenderer } from '../ai/p1/browser-reviewer';
 import { runDraftP1 } from '../ai/p1/draft';
-import { REVIEW_VERSION, reviewAndRepair } from '../ai/p1/render-review';
+import { REVIEW_VERSION, reviewAndRepair, type Reviewer } from '../ai/p1/render-review';
 import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../ai/p1/edit';
 import { GUIDANCE_VERSION } from '../ai/p1/guidance';
 import { P1_PROMPT_VERSION } from '../ai/p1/prompts';
@@ -780,14 +779,12 @@ export function pipelineVersions(kind: string): { prompt: string; catalog: strin
   };
 }
 
-/** 描画の確認に使うブラウザ（ワーカーの処理の中で 1 つを使い回す。起動できなければ確認を飛ばす） */
-let renderReviewer: BrowserRenderer | null = null;
-
 /**
  * P1 の初稿の描画の確認と修正（AI_RENDER_REVIEW=on のときだけ）。修正の推論は同じ原価の押さえ（MeteredProvider）と
  * 同じ中止の合図で数える。描画・修正が失敗したら、検証済みの初稿をそのまま返す（利用者の中止だけは伝える）
  */
 async function withRenderReview(
+  reviewer: Reviewer | null,
   runId: string,
   opts: PipelineOptions,
   lang: SiteLang,
@@ -796,11 +793,15 @@ async function withRenderReview(
 ): Promise<Outcome> {
   const c = getConfig();
   if (c.AI_RENDER_REVIEW !== 'on' || outcome.status !== 'applied') return outcome;
-  renderReviewer ??= new BrowserRenderer(c.SITE_RUNTIME_DIR);
+  if (!reviewer) {
+    // 描画の部品を渡されていない処理（ワーカー以外）では確認を飛ばし、検証済みの初稿を返す
+    log.warn('ai.render_review_unavailable', { runId });
+    return outcome;
+  }
   const r = await reviewAndRepair({
     before: opts.doc,
     outcome,
-    reviewer: renderReviewer,
+    reviewer,
     opts,
     lang,
     responseLocale,
@@ -881,9 +882,16 @@ async function recordFailure(
 export interface AiRunHandlerOptions {
   /** 試験・評価で推論の実装を差し替える */
   provider?: () => InferenceProvider;
+  /**
+   * 描画の確認（AI_RENDER_REVIEW=on）に使う描画の部品。公開ページの描画（react-dom/server）とブラウザを使うので、
+   * Next の画面の側には入れず、ワーカーの処理の一覧（jobs/handlers.ts）で渡す。なければ確認を飛ばす
+   */
+  renderReviewer?: () => Reviewer;
 }
 
 export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandler {
+  /** 描画の確認の部品（処理の中で 1 つを使い回す。起動できなければ確認を飛ばす） */
+  let reviewer: Reviewer | null = null;
   return {
     type: AI_RUN_JOB,
     async run({ job, db, signal }) {
@@ -1036,6 +1044,9 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
             : run.kind === 'draft'
               ? c.AI_PIPELINE === 'p1'
                 ? await withRenderReview(
+                    c.AI_RENDER_REVIEW === 'on' && options.renderReviewer
+                      ? (reviewer ??= options.renderReviewer())
+                      : null,
                     runId,
                     common,
                     defaultLang(doc),
@@ -1288,8 +1299,6 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
     },
   };
 }
-
-export const aiRunHandler = createAiRunHandler();
 
 const BRAND_KEYS = ['colors', 'typography', 'logo'] as const;
 

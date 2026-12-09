@@ -14,12 +14,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
+import { BrowserRenderer } from '../ai/p1/browser-reviewer';
 import { P1_EDIT_PROMPT_VERSION } from '../ai/p1/edit';
 import { P1_PROMPT_VERSION } from '../ai/p1/prompts';
 import { REVIEW_VERSION } from '../ai/p1/render-review';
 import type { CompletionRequest, InferenceProvider } from '../ai/provider';
 import { SimulatedProvider } from '../ai/simulated';
-import { resetConfigForTests } from '../config';
+import { getConfig, resetConfigForTests } from '../config';
 import { aiRuns, siteRevisions, sites } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { AppError } from '../errors';
@@ -65,7 +66,13 @@ async function runJobs(type: 'ai.run' | 'site.publish') {
   );
   return new JobWorker({
     db,
-    handlers: [createAiRunHandler({ provider }), createPublishHandler()],
+    handlers: [
+      createAiRunHandler({
+        provider,
+        renderReviewer: () => new BrowserRenderer(getConfig().SITE_RUNTIME_DIR),
+      }),
+      createPublishHandler(),
+    ],
     leaseMs: 2000,
     orgIds,
   }).runOnce();
