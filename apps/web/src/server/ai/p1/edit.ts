@@ -18,7 +18,7 @@ import { AI_TEXT } from '../user-text';
 import { clarifyQuestion, editIntent, intentProblems } from './intent';
 
 /** P1 の部分修正のプロンプトの版 */
-export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-09.3';
+export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-09.4';
 
 const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
 

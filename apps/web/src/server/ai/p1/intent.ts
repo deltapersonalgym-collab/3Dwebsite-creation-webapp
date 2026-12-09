@@ -59,8 +59,10 @@ const ADD_PAGE = [
   /(ページ|頁)を?\s*(1つ|ひとつ|一つ)?\s*(新しく|新規に?)?\s*(追加|作成|作って|つくって|増やして|足して)/,
   /新しい(ページ|頁)/,
   /(ページ|頁)の(追加|新規作成|作成)/,
-  /\b(add|create|make|build)\s+(a|an|one|another)?\s*(new\s+)?(?:(?!to\b|on\b|in\b|into\b|onto\b|for\b|of\b)[\w'-]+\s+){0,3}page\b/i,
-  /\bnew\s+(?:[\w'-]+\s+){0,2}page\b/i,
+  // 英語は冠詞（a・an・one・another）か new を要し、「page」の後に項目の名前（heading・title など）が続くもの
+  // （「the services page heading」のようにページが修飾語のもの）は除く（P1-A-004 の再評価で見つけた誤検出）
+  /\b(add|create|make|build)\s+(?:(?:a|an|one|another)\s+(?:new\s+)?|new\s+)(?:(?!to\b|on\b|in\b|into\b|onto\b|for\b|of\b)[\w'-]+\s+){0,3}page\b(?!\s+(?:heading|headline|title|name|header|hero|layout|section|text|content|copy|body|button|cta|image|photo|background|colou?r|design|url|link|slug|order|menu|navigation|nav)\b)/i,
+  /(?<!\b(?:the|this|that|on|in|of|to)\s+)\bnew\s+(?:[\w'-]+\s+){0,2}page\b(?!\s+(?:heading|headline|title|name|header|hero|layout|section|text|content|copy|body|button|cta|image|photo|background|colou?r|design|url|link|slug|order|menu|navigation|nav)\b)/i,
   /페이지(를|을)?\s*(새로\s*)?(추가|만들|생성)/,
   /새\s*(로운\s*)?페이지/,
 ];

@@ -25,6 +25,16 @@ describe('依頼の意図（P1-A-004）', () => {
     ['Rename the page title to R1', { addPage: false, heading: false, pageTitle: true }],
     ['페이지 제목을 바꿔 주세요', { addPage: false, heading: false, pageTitle: true }],
     ['トップのボタンの文言を変えて', { addPage: false, heading: false }],
+    // 英語の「make/add … page」は、冠詞か new があり、page が項目の名前の修飾語でないときだけページの追加
+    // （P1-A-004 の再評価で見つけた誤検出。保留の課題の文ではなく、同じ形の別の文で試す）
+    ['Build an events page', { addPage: true, heading: false }],
+    ['Make a new page for our team', { addPage: true, heading: false }],
+    ['Add new page called Pricing', { addPage: true, heading: false }],
+    ['Make the services page headline punchier', { addPage: false, heading: true }],
+    ['Make the home page text larger', { addPage: false }],
+    ['Create the about page title in bold', { addPage: false }],
+    ['Add a page heading to the hero', { addPage: false, heading: true }],
+    ['Shorten the heading on the new page', { addPage: false, heading: true }],
     // 小見出し・副題は見出しではない
     ['小見出しを短くして', { addPage: false, heading: false }],
     ['Shorten the subheading', { addPage: false, heading: false }],
