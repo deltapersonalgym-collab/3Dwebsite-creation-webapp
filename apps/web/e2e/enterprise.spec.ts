@@ -501,6 +501,37 @@ test.describe.serial('企業運用（R10）', () => {
     await e.ctx.close();
   });
 
+  test('監査履歴：条件を続けて変えても、遅れて届いた前の条件の結果で表示を上書きしない', async ({
+    browser,
+  }) => {
+    const { ctx, page } = await as(browser, A.owner);
+    await page.goto(`/app/${A.slug}/audit`);
+    const table = page.getByTestId('audit-table');
+    await expect(table).toContainText('招待から参加');
+    // サイトで絞った読み込みだけを遅らせる（先に選んだ条件の応答が、後の条件の応答より遅れて届く）
+    let delayed = 0;
+    await page.route('**/audit-events?**', async (route) => {
+      if (new URL(route.request().url()).searchParams.get('siteId')) {
+        delayed += 1;
+        await new Promise((r) => setTimeout(r, 1_500));
+      }
+      await route.continue();
+    });
+    const slow = page.waitForResponse(
+      (r) => r.url().includes('/audit-events?') && new URL(r.url()).searchParams.has('siteId'),
+    );
+    await page.getByLabel('サイト').selectOption({ label: '企業Aの製品サイト' });
+    await page.getByLabel('サイト').selectOption({ label: 'すべて' });
+    await expect(table).toContainText('招待から参加');
+    await slow;
+    expect(delayed).toBe(1);
+    // 遅れた応答が届いた後も、最後に選んだ条件（すべてのサイト）の結果のまま
+    await page.waitForTimeout(300);
+    await expect(table).toContainText('招待から参加');
+    await expect(page.getByLabel('サイト')).toHaveValue('');
+    await ctx.close();
+  });
+
   test('データの書き出し：所有者が依頼し、完了のメールの後に ZIP を取り出せる。他組織からは取り出せない', async ({
     browser,
     playwright,
