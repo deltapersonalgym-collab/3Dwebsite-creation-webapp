@@ -116,6 +116,8 @@ export class BrowserRenderer implements Reviewer {
   }
 
   private async launch(): Promise<void> {
+    // ブラウザの部品（開発用の依存）を先に読む。本番のワーカーの像では読めず、ここで失敗する（確認を飛ばす）
+    const { chromium } = await import('@playwright/test');
     this.runtime = await loadRuntimeBundle(this.runtimeDir);
     const rt = this.runtime;
     this.server = createServer(async (req, res) => {
@@ -134,12 +136,18 @@ export class BrowserRenderer implements Reviewer {
     });
     await new Promise<void>((r) => this.server!.listen(0, '127.0.0.1', r));
     this.base = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
-    const { chromium } = await import('@playwright/test');
-    this.browser = await chromium.launch(
-      process.env.PLAYWRIGHT_CHROMIUM_PATH
-        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH }
-        : {},
-    );
+    try {
+      this.browser = await chromium.launch(
+        process.env.PLAYWRIGHT_CHROMIUM_PATH
+          ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH }
+          : {},
+      );
+    } catch (err) {
+      // 起動に失敗したら描画の口を閉じる（やり直すたびに口が残らないように）
+      await new Promise<void>((r) => this.server!.close(() => r()));
+      this.server = null;
+      throw err;
+    }
   }
 
   async close(): Promise<void> {
