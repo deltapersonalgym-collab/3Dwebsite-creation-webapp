@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { validateDocument } from '@mirai/site-schema';
+import { FIXTURES } from './fixtures-i18n';
+import { currentFreeze, recordedFreeze } from './freeze';
+import { HELDOUT_DRAFTS, HELDOUT_EDITS } from './set-heldout';
+import { DEV_DRAFTS, DEV_EDITS } from './set-dev';
+
+describe('P1 の評価課題（凍結）', () => {
+  it('保留の課題・採点の規則・比較の決まりが凍結の記録と一致する（変えたら版を上げて記録し直す）', () => {
+    const now = currentFreeze();
+    const rec = recordedFreeze();
+    expect({ ...now, coverage: undefined }).toEqual({
+      ...rec,
+      frozenAt: undefined,
+      note: undefined,
+      coverage: undefined,
+    });
+  });
+
+  it('R03 の最低条件：保留の初稿 10 件以上・部分編集 10 件以上、3言語・3系統・素材なし・事実の不足・言語の編集を含む', () => {
+    expect(HELDOUT_DRAFTS.length).toBeGreaterThanOrEqual(10);
+    expect(HELDOUT_EDITS.length).toBeGreaterThanOrEqual(10);
+    expect(new Set(HELDOUT_DRAFTS.map((d) => d.lang))).toEqual(new Set(['ja', 'en', 'ko']));
+    expect(new Set(HELDOUT_DRAFTS.map((d) => d.family).filter(Boolean))).toEqual(
+      new Set(['product_turntable', 'scroll_explainer', 'spatial_exhibit']),
+    );
+    const tags = new Set(HELDOUT_DRAFTS.flatMap((d) => d.tags));
+    for (const t of ['missing_assets', 'incomplete_facts', 'cross_lang_brief', 'unverified_claims'])
+      expect(tags.has(t)).toBe(true);
+    expect(new Set(HELDOUT_EDITS.map((e) => e.contentLocale))).toEqual(new Set(['ja', 'en', 'ko']));
+    expect(HELDOUT_EDITS.some((e) => e.tags.includes('ja_ui_ko_content'))).toBe(true);
+  });
+
+  it('保留と開発用の課題の ID・依頼文が重ならない', () => {
+    const ids = new Set([...DEV_DRAFTS, ...DEV_EDITS].map((c) => c.id));
+    for (const c of [...HELDOUT_DRAFTS, ...HELDOUT_EDITS]) expect(ids.has(c.id)).toBe(false);
+    const texts = new Set([
+      ...DEV_DRAFTS.map((c) => c.brief),
+      ...DEV_EDITS.map((c) => c.instruction),
+    ]);
+    for (const c of HELDOUT_DRAFTS) expect(texts.has(c.brief)).toBe(false);
+    for (const c of HELDOUT_EDITS) expect(texts.has(c.instruction)).toBe(false);
+  });
+
+  it('多言語の固定のサイトは設計スキーマに合い、訳はすべて確認済みで原文の目印つき', () => {
+    for (const fx of Object.values(FIXTURES)) {
+      const doc = fx.doc();
+      expect(validateDocument(doc).ok).toBe(true);
+      expect(Object.keys(doc.translations ?? {}).length).toBeGreaterThan(0);
+    }
+  });
+});

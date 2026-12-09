@@ -4,10 +4,8 @@ import {
   applyOps,
   changedLeafPaths,
   defaultLang,
-  diffDocuments,
   localizeDocument,
   migrateDocument,
-  translationEntriesFromEdit,
   TRANSLATION_KEY,
   overlappingTargets,
   staleTranslationWrites,
@@ -24,6 +22,7 @@ import { runDraft, runEdit, runTranslate, type Outcome, type Totals } from '../a
 import { MeteredProvider } from '../ai/budget';
 import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
 import { SCOPE_REF } from '../ai/scope';
+import { toTranslationOutcome, translatingLang, workDocument } from '../ai/localized-edit';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -927,9 +926,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       const editLang = asLocale(run.contentLocale);
       /** 説明・変更の一覧・注記を出す言語（依頼した人の管理画面の言語） */
       const rloc = asResponseLocale(run.responseLocale);
-      const translating =
-        run.kind === 'edit' && !!editLang && editLang !== defaultLang(doc) ? editLang : null;
-      const workDoc = translating ? localizeDocument(doc, translating) : doc;
+      const translating = translatingLang(run.kind, editLang, doc);
+      const workDoc = workDocument(doc, translating);
       const common2 = { ...common, doc: workDoc };
 
       let outcome: Outcome;
@@ -994,14 +992,14 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       if (translating && outcome.status === 'applied') {
         // AI の訳は、人が変更前後を見て適用する提案（propose）だけを確認済みにする。直接保存する依頼では下書き（未確認）にして、
         // 公開の前に担当者が確認する（AI が自分の訳を確認済みにしない）
-        const { entries, outside } = translationEntriesFromEdit(
+        const localized = toTranslationOutcome(
           doc,
           translating,
           workDoc,
-          outcome.document,
+          outcome,
           run.mode === 'propose' ? 'approved' : 'draft',
         );
-        if (!outside.length && Object.keys(entries).length === 0) {
+        if (localized.kind === 'no_change') {
           await finish(db, run, used, {
             status: 'refused',
             summary: AI_TEXT.translationNoChange[rloc],
@@ -1009,7 +1007,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           });
           return { status: 'refused' };
         }
-        if (outside.length) {
+        if (localized.kind === 'out_of_scope') {
           await finish(db, run, used, {
             status: 'failed',
             error: {
@@ -1021,14 +1019,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           });
           return { status: 'failed' };
         }
-        const translatedOps: EditOp[] = [{ op: 'set_translations', lang: translating, entries }];
-        const after = applyOps(doc, translatedOps).document;
-        outcome = {
-          ...outcome,
-          ops: translatedOps,
-          document: after,
-          changes: diffDocuments(doc, after),
-        };
+        outcome = localized.outcome;
       }
       if (outcome.status === 'needs_input') {
         await finish(db, run, used, {
