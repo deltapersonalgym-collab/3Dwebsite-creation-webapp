@@ -450,16 +450,9 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
       messages.push(repairMessage(problems));
       continue;
     }
-    // 対象の書き方の揺れ（theme:… ・山かっこ）は対象の特定と同じく直してから検証する（P0 の検証は変えない）
-    if (raw && typeof raw === 'object' && Array.isArray((raw as { targets?: unknown }).targets))
-      raw = {
-        ...raw,
-        targets: (raw as { targets: unknown[] }).targets.map((t) =>
-          typeof t === 'string'
-            ? normalizeRef(t, opts.doc, addedIds((raw as { ops?: unknown }).ops))
-            : t,
-        ),
-      };
+    // 対象・操作の書き方の揺れ（theme:… ・山かっこ・種類のない id・ページの id の取り違え）は、決定的に直せるものだけを
+    // 直してから検証する（P0 と共有する検証は変えない）
+    raw = normalizeEditOutput(raw, opts.doc);
     // 利用者の選んだ範囲（opts.scope）で P0 と同じ検証をし、P1 の使える操作を足して確かめる
     // 依頼の意図（ページの追加・見出し）に合わない操作も直させる（P1-A-004）
     const r = interpretEditOutput(raw, opts, (ops) => [
@@ -526,6 +519,46 @@ export function normalizeRef(ref: string, doc?: SiteDocument, added?: AddedIds):
   }
   if (SINGLE_REFS.includes(kind)) return kind;
   return `${kind}:${rest.join(':').replace(/^[\s<"'`]+|[\s>"'`]+$/g, '')}`;
+}
+
+/**
+ * 修正の出力（未検証）の書き方の揺れを決定的に直す（F12・F19・F21）。推測で別の対象に当てない：
+ * - targets：normalizeRef で直し、書き方の正しい対象が 1 つでもあれば、正しくないもの（「scene」だけなど）を落とす
+ *   （宣言した対象を狭めるだけで、変えてよい範囲は広がらない。変えた箇所が宣言・利用者の範囲の外なら従来どおり再依頼）
+ * - ops の pageId：サイトにないページの id（部品の id・3D の id を書いた取り違え。E02・DE14）のときだけ、同じ操作の
+ *   部品の id、または 3D の id から一意に決まるページに直す。サイトにあるページの id はそのまま（違えば検証で再依頼）
+ */
+export function normalizeEditOutput(raw: unknown, doc: SiteDocument): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const out = { ...(raw as Record<string, unknown>) };
+  const added = addedIds(out.ops);
+  if (Array.isArray(out.targets)) {
+    const targets = out.targets.map((t) =>
+      typeof t === 'string' ? normalizeRef(t, doc, added) : t,
+    );
+    const valid = targets.filter((t) => typeof t === 'string' && SCOPE_REF.test(t));
+    out.targets = valid.length ? valid : targets;
+  }
+  if (Array.isArray(out.ops)) {
+    const pages = new Set([...doc.pages.map((p) => p.id), ...added.pages]);
+    const pageOfSection = new Map(
+      doc.pages.flatMap((p) => p.sections.map((x) => [x.id, p.id] as const)),
+    );
+    const pageOfScene = new Map(
+      doc.pages.flatMap((p) => (p.scene ? [[p.scene.id, p.id] as const] : [])),
+    );
+    out.ops = out.ops.map((o: unknown) => {
+      if (!o || typeof o !== 'object') return o;
+      const op = o as { pageId?: unknown; sectionId?: unknown };
+      if (typeof op.pageId !== 'string' || pages.has(op.pageId)) return o;
+      const fixed =
+        (typeof op.sectionId === 'string' && pageOfSection.get(op.sectionId)) ||
+        pageOfSection.get(op.pageId) ||
+        pageOfScene.get(op.pageId);
+      return fixed ? { ...op, pageId: fixed } : o;
+    });
+  }
+  return out;
 }
 
 export interface AddedIds {

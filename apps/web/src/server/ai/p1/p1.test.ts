@@ -7,7 +7,15 @@ import { SimulatedProvider } from '../simulated';
 import { factShown, groundPlan, type BriefPlanOk } from './brief-plan';
 import { conformPage, runDraftP1 } from './draft';
 import { contrastWithWhite, readablePrimary } from './guidance';
-import { addedIds, allowedOps, editContext, normalizeRef, opProblems, runEditP1 } from './edit';
+import {
+  addedIds,
+  allowedOps,
+  editContext,
+  normalizeEditOutput,
+  normalizeRef,
+  opProblems,
+  runEditP1,
+} from './edit';
 
 const base = { maxTokens: 4000, temperature: 0.2 };
 const sim = () => new SimulatedProvider({ latencyMs: 0, timeoutMs: 50 });
@@ -624,6 +632,125 @@ describe('P1 の部分修正', () => {
         expect(r.changes).toEqual([]);
         expect(r.document).toEqual(doc);
       }
+    });
+  });
+
+  describe('修正の出力の書き方の揺れ（F21・E02・E13・DE14）', () => {
+    it('書き方の正しい対象が残るときだけ、正しくない対象を落とす。ページの id の取り違えは一意に決まるときだけ直す', () => {
+      const out = normalizeEditOutput(
+        {
+          status: 'ok',
+          targets: ['sec_phero00001', 'scene', 'navigation'],
+          ops: [
+            // DE14：部品の id を pageId に書いた
+            {
+              op: 'update_section',
+              pageId: 'sec_hero000001',
+              sectionId: 'sec_hero000001',
+              changes: {},
+            },
+            // E02：3D の id を pageId に書いた
+            { op: 'set_scene', pageId: 'scn_prod000001', scene: null },
+            // サイトにあるページの id は、部品と合わなくても直さない（検証で再依頼）
+            { op: 'remove_section', pageId: 'pg_cont000001', sectionId: 'sec_hero000001' },
+            // 何からも決まらない id はそのまま
+            { op: 'remove_section', pageId: 'pg_nothing0001', sectionId: 'sec_nothing0001' },
+          ],
+        },
+        doc,
+      ) as { targets: string[]; ops: { pageId: string }[] };
+      expect(out.targets).toEqual(['section:sec_phero00001', 'navigation']);
+      expect(out.ops.map((o) => o.pageId)).toEqual([
+        'pg_home000001',
+        'pg_prod000001',
+        'pg_cont000001',
+        'pg_nothing0001',
+      ]);
+      // 正しい対象が 1 つもなければそのまま（検証で再依頼）
+      expect(
+        (
+          normalizeEditOutput({ status: 'ok', targets: ['scene'], ops: [] }, doc) as {
+            targets: string[];
+          }
+        ).targets,
+      ).toEqual(['scene']);
+      expect(normalizeEditOutput('not json object', doc)).toBe('not json object');
+    });
+
+    it('E13：見出しの依頼でページのタイトルを書き、対象に「scene」を混ぜても、意図の直しの依頼に進み、見出しだけを変える', async () => {
+      const p = scripted(
+        JSON.stringify({
+          status: 'ok',
+          summary: '見出しを「R1 のある空間」に変更しました',
+          targets: ['sec_phero00001', 'sec_spec000001', 'scene', 'navigation', 'meta', 'pages'],
+          ops: [
+            { op: 'update_page', pageId: 'pg_prod000001', changes: { title: 'リングライト R1' } },
+          ],
+        }),
+        JSON.stringify({
+          status: 'ok',
+          summary: '見出しを「R1 のある空間」に変更しました',
+          targets: ['sec_phero00001'],
+          ops: [
+            {
+              op: 'update_section',
+              pageId: 'pg_prod000001',
+              sectionId: 'sec_phero00001',
+              changes: { props: { heading: 'R1 のある空間' } },
+            },
+          ],
+        }),
+      );
+      const r = await runEditP1({
+        ...base,
+        provider: p,
+        facts: [],
+        doc,
+        instruction: '見出しを「R1 のある空間」に変えて',
+        scope: ['page:pg_prod000001'],
+      });
+      expect(r.status).toBe('applied');
+      if (r.status !== 'applied') return;
+      const repair = p.requests[1]!.messages.filter((m) => m.role === 'user').at(-1)!.content;
+      expect(repair).toMatch(/section:sec_phero00001 の props.heading/);
+      expect(repair).not.toMatch(/targets の書き方が不正/);
+      const prod = r.document.pages.find((x) => x.id === 'pg_prod000001')!;
+      expect((prod.sections[0]!.props as { heading: string }).heading).toBe('R1 のある空間');
+      expect(prod.title).toBe('リングライト R1');
+    });
+
+    it('DE14：pageId に部品の id を書いても、再依頼せずにその部品だけを変える', async () => {
+      const p = scripted(
+        JSON.stringify({
+          status: 'ok',
+          summary: '説明文を短くしました',
+          targets: ['sec_hero000001'],
+          ops: [
+            {
+              op: 'update_section',
+              pageId: 'sec_hero000001',
+              sectionId: 'sec_hero000001',
+              changes: { props: { subheading: 'LED照明をつくっています。' } },
+            },
+          ],
+        }),
+      );
+      const r = await runEditP1({
+        ...base,
+        provider: p,
+        facts: [],
+        doc,
+        instruction: 'メインビジュアルの説明文を短くして',
+        scope: ['section:sec_hero000001'],
+        allowedPaths: ['props.subheading'],
+      });
+      expect(r.status).toBe('applied');
+      if (r.status !== 'applied') return;
+      expect(p.requests).toHaveLength(1);
+      expect((r.document.pages[0]!.sections[0]!.props as { subheading: string }).subheading).toBe(
+        'LED照明をつくっています。',
+      );
+      expect(r.document.pages.slice(1)).toEqual(doc.pages.slice(1));
     });
   });
 
