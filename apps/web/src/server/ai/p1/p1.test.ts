@@ -507,6 +507,48 @@ describe('P1 の部分修正', () => {
     expect(lastUser.content).toMatch(/サイトにありません/);
   });
 
+  it('対象の特定でサイトにない対象と、ある対象が混ざっていたら、あるものだけを使う（E07）', async () => {
+    const p = scripted(
+      JSON.stringify({ status: 'ok', targets: ['cta', 'sec_hero000001'] }),
+      JSON.stringify({
+        status: 'ok',
+        summary: 'ボタンの文言を変えました',
+        targets: ['section:sec_hero000001'],
+        ops: [
+          {
+            op: 'update_section',
+            pageId: 'pg_home000001',
+            sectionId: 'sec_hero000001',
+            changes: {
+              props: {
+                primaryCta: {
+                  label: 'カタログを請求する',
+                  action: { type: 'page', pageId: 'pg_cont000001' },
+                },
+              },
+            },
+          },
+        ],
+      }),
+    );
+    const r = await runEditP1({
+      ...base,
+      provider: p,
+      facts: [],
+      doc,
+      instruction: 'トップのボタンの文言を「カタログを請求する」に変えて',
+      scope: null,
+    });
+    expect(r.status).toBe('applied');
+    if (r.status !== 'applied') return;
+    // 再依頼なし。修正の文脈はメインビジュアル（と同じページの部品の ID・種類）だけで、ほかのページの部品を送らない
+    expect(p.requests).toHaveLength(2);
+    expect(p.requests[1]!.messages[1]!.content).not.toContain('sec_spec000001');
+    const hero = r.document.pages[0]!.sections[0]!.props as { primaryCta: { label: string } };
+    expect(hero.primaryCta.label).toBe('カタログを請求する');
+    expect(r.document.pages.slice(1)).toEqual(doc.pages.slice(1));
+  });
+
   it('種類のない部品・ページの id は、サイトにあるときだけ種類を補う（F19）', () => {
     expect(normalizeRef('sec_feat000001', doc)).toBe('section:sec_feat000001');
     expect(normalizeRef(' pg_prod000001 ', doc)).toBe('page:pg_prod000001');

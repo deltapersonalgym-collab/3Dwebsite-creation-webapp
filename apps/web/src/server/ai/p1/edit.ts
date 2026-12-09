@@ -398,13 +398,18 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
       if (parsed.data.status === 'refused')
         return { status: 'refused', reason: parsed.data.reason, totals };
       const targets = [...new Set(parsed.data.targets.map((t) => normalizeRef(t, opts.doc)))];
-      const bad = targets.filter((t) => !SCOPE_REF.test(t) || !refExists(opts.doc, t));
-      if (bad.length) {
-        problems = bad.map((t) => `対象「${t}」はサイトにありません。概要の id を使ってください`);
+      const ok = (t: string) => SCOPE_REF.test(t) && refExists(opts.doc, t);
+      const good = targets.filter(ok);
+      // サイトにある対象が 1 つでもあれば、それだけを使う（ないもの（「cta」など）は落とす。E07）。対象は修正の文脈と
+      // 使える操作を絞るだけなので、落としても変えてよい範囲は広がらない。すべてないときだけ再依頼する
+      if (!good.length) {
+        problems = targets.map(
+          (t) => `対象「${t}」はサイトにありません。概要の id を使ってください`,
+        );
         msgs.push(repairMessage(problems));
         continue;
       }
-      located = targets;
+      located = good;
     }
     if (!located) throw invalid(problems, totals);
     focus = located;
