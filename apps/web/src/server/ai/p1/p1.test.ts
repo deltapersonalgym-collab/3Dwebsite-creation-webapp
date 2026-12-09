@@ -110,6 +110,12 @@ describe('P1：計画を事業情報・素材・設計の知見に合わせる�
     expect(form.title).toBe('資料請求');
     expect(form.sections).toEqual(['contact_form']);
     expect(g.pages.filter((p) => p.kind === 'contact')).toHaveLength(1);
+    // 3D の演出はトップと製品のページ（P0 と同じ。ページごとに回転を変えられる）
+    expect(g.pages.map((p) => p.scene?.preset ?? null)).toEqual([
+      'product_turntable',
+      'product_turntable',
+      null,
+    ]);
   });
 
   it('計画の文（要点・目的・ページの名前と目的）から、未確認の実績・価格を除いてからページの推論に渡す', () => {

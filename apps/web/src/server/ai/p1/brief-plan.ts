@@ -288,6 +288,11 @@ export function groundPlan(
   if (plan.missingInfo?.length)
     notes.push(NOTE.missingInfo[responseLocale](plan.missingInfo.join(SEP[responseLocale])));
 
+  // 3D の演出はトップと、扱う商品・サービスの最初のページに置く（P0 と同じ。製品のページで製品を見せ、
+  // 「製品だけ回転を半分に」のようなページごとの部分編集（R02）の対象になる）
+  const offering = pages.findIndex(
+    (p, i) => i > 0 && (p.kind === 'product' || p.kind === 'service'),
+  );
   const skeletons: PageSkeleton[] = pages.map((p, i) => ({
     key: p.key,
     kind: p.kind,
@@ -296,7 +301,7 @@ export function groundPlan(
     sections: p.sections,
     facts: assigned.get(p.key) ?? [],
     home: i === 0,
-    ...(i === 0
+    ...(i === 0 || i === offering
       ? {
           scene: {
             preset: family.preset,
