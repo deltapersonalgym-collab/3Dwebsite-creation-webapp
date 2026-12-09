@@ -26,6 +26,11 @@ export interface Usage {
 export interface CompletionResult {
   text: string;
   usage: Usage;
+  /**
+   * 利用量が推論サービスの報告で確かめられたか（D-13、再監査の指摘 4）。報告がない・数が不正なら false で、
+   * usage は確かな値ではない（原価は見込みの上限で数える）。明示の 0 は確かな 0（true）
+   */
+  usageConfirmed: boolean;
   latencyMs: number;
   finishReason: string | null;
 }
@@ -56,6 +61,14 @@ export type AiErrorCode =
 
 /** 推論・生成の失敗。retryable は時間をおいた再実行で回復し得るか */
 export class AiError extends Error {
+  /**
+   * 推論サービスに要求が届いた可能性があるか（原価が発生し得るか）。false は確実に届いていない
+   * （接続できない・混雑で断られた・要求の誤り）。未設定は「分からない」として扱う（控えめに数える）
+   */
+  readonly dispatched: boolean | undefined;
+  /** usage が推論サービスの報告で確かめられた値か */
+  readonly usageConfirmed: boolean;
+
   constructor(
     public readonly code: AiErrorCode,
     message: string,
@@ -63,10 +76,33 @@ export class AiError extends Error {
     public readonly details?: unknown,
     /** 失敗までに発生した利用量（原価の記録に使う） */
     public usage?: Usage & { calls: number; latencyMs: number },
+    meta: { dispatched?: boolean; usageConfirmed?: boolean } = {},
   ) {
     super(message);
     this.name = 'AiError';
+    this.dispatched = meta.dispatched;
+    this.usageConfirmed = meta.usageConfirmed ?? false;
   }
+}
+
+/** トークン数として正しい値（0 以上の整数）か。正しくなければ null */
+function tokenCount(v: unknown): number | null {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+}
+
+/** 接続の前に失敗した（要求が送られていない）ことが分かる誤り */
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+/** 接続の誤りが、要求を送る前の失敗だと分かるか（複数の宛先を試した場合は、すべてが送る前の失敗のとき） */
+function notSent(err: unknown): boolean {
+  const e = err as {
+    code?: unknown;
+    cause?: { code?: unknown; errors?: { code?: unknown }[] };
+  } | null;
+  const nested = e?.cause?.errors;
+  if (Array.isArray(nested) && nested.length > 0)
+    return nested.every((x) => typeof x?.code === 'string' && NOT_SENT.has(x.code));
+  const c = e?.cause?.code ?? e?.code;
+  return typeof c === 'string' && NOT_SENT.has(c);
 }
 
 export interface OpenAiCompatibleOptions {
@@ -93,6 +129,11 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
 
   async complete(req: CompletionRequest): Promise<CompletionResult> {
     const started = Date.now();
+    // 送る前に中止されていれば、要求は届いていない
+    if (req.signal?.aborted)
+      throw new AiError('ai_cancelled', '生成を中止しました', false, undefined, undefined, {
+        dispatched: false,
+      });
     const timeout = AbortSignal.timeout(this.opts.timeoutMs);
     const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
     const body: Record<string, unknown> = {
@@ -123,23 +164,50 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
         },
       );
     } catch (err) {
-      if (req.signal?.aborted) throw new AiError('ai_cancelled', '生成を中止しました');
+      // 送った後の中止・時間切れは、推論サービスが処理した（原価が発生した）可能性がある。利用量は分からない
+      if (req.signal?.aborted)
+        throw new AiError('ai_cancelled', '生成を中止しました', false, undefined, undefined, {
+          dispatched: true,
+        });
       if (timeout.aborted)
-        throw new AiError('ai_timeout', 'AIの応答が時間内に返りませんでした', true);
+        throw new AiError(
+          'ai_timeout',
+          'AIの応答が時間内に返りませんでした',
+          true,
+          undefined,
+          undefined,
+          { dispatched: true },
+        );
       throw new AiError(
         'ai_unavailable',
         `AIサービスに接続できませんでした（${(err as Error).message}）`,
         true,
+        undefined,
+        undefined,
+        // 接続の前の失敗だけを「届いていない」とする。接続の途中で切れたものは分からない
+        { dispatched: !notSent(err) },
       );
     }
     const latencyMs = Date.now() - started;
+    // 混雑で断られた要求は処理されていない
     if (res.status === 429)
-      throw new AiError('ai_rate_limited', 'AIサービスの利用が混み合っています', true);
+      throw new AiError(
+        'ai_rate_limited',
+        'AIサービスの利用が混み合っています',
+        true,
+        undefined,
+        undefined,
+        { dispatched: false },
+      );
+    // サービス側の障害は、処理の途中で失敗した（原価が発生した）可能性がある
     if (res.status >= 500)
       throw new AiError(
         'ai_unavailable',
         `AIサービスが応答できませんでした（${res.status}）`,
         true,
+        undefined,
+        undefined,
+        { dispatched: true },
       );
     if (!res.ok) {
       const text = (await res.text().catch(() => '')).slice(0, 300);
@@ -151,26 +219,33 @@ export class OpenAiCompatibleProvider implements InferenceProvider {
           status: res.status,
           body: text,
         },
+        undefined,
+        // 要求の誤り（4xx）は処理されていない
+        { dispatched: false },
       );
     }
     const json = (await res.json().catch(() => null)) as {
       choices?: { message?: { content?: string | null }; finish_reason?: string | null }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
     } | null;
     const choice = json?.choices?.[0];
     const text = choice?.message?.content;
-    const usage = {
-      inputTokens: json?.usage?.prompt_tokens ?? 0,
-      outputTokens: json?.usage?.completion_tokens ?? 0,
-    };
+    // 利用量は推論サービスの報告どおりの、正しいトークン数のときだけ確かな値とする（欠け・不正を 0 にしない）
+    const input = tokenCount(json?.usage?.prompt_tokens);
+    const output = tokenCount(json?.usage?.completion_tokens);
+    const usageConfirmed = input !== null && output !== null;
+    const usage = { inputTokens: input ?? 0, outputTokens: output ?? 0 };
     if (typeof text !== 'string') {
-      throw new AiError('ai_invalid_output', 'AIの応答に本文がありませんでした', true, undefined, {
-        ...usage,
-        calls: 1,
-        latencyMs,
-      });
+      throw new AiError(
+        'ai_invalid_output',
+        'AIの応答に本文がありませんでした',
+        true,
+        undefined,
+        { ...usage, calls: 1, latencyMs },
+        { dispatched: true, usageConfirmed },
+      );
     }
-    return { text, usage, latencyMs, finishReason: choice?.finish_reason ?? null };
+    return { text, usage, usageConfirmed, latencyMs, finishReason: choice?.finish_reason ?? null };
   }
 }
 

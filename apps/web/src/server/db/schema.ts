@@ -595,6 +595,45 @@ export const aiRuns = pgTable(
 );
 export type AiRun = typeof aiRuns.$inferSelect;
 
+/**
+ * 推論1回ごとの原価の記録（D-13、再監査の指摘 4）。推論の前に最悪の原価を押さえ（pending）、推論の後に
+ * 推論サービスの確かな利用量で精算する（settled）。利用量が報告されない・不正・時間切れなどで確かめられなければ、
+ * 押さえた額のまま残す（unconfirmed）。ワーカーが推論の途中で止まった場合も pending のまま残り、押さえた額で数える。
+ * 実行の原価・無料の枠・組織の上限は、この記録から数える（再試行・ワーカーの中断で二重に数えず、少なくも数えない）
+ */
+export const aiRunCalls = pgTable(
+  'ai_run_calls',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => aiRuns.id, { onDelete: 'cascade' }),
+    /** ジョブの試行の番号と、試行の中の推論の番号 */
+    attempt: integer('attempt').notNull(),
+    seq: integer('seq').notNull(),
+    status: text('status')
+      .$type<'pending' | 'settled' | 'unconfirmed'>()
+      .notNull()
+      .default('pending'),
+    /** 推論の前に押さえた最悪の原価（マイクロ円） */
+    holdMicroYen: bigint('hold_micro_yen', { mode: 'number' }).notNull(),
+    /** 確かな利用量による原価（settled のとき） */
+    costMicroYen: bigint('cost_micro_yen', { mode: 'number' }),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('ai_run_calls_attempt_uq').on(t.runId, t.attempt, t.seq),
+    index('ai_run_calls_run_idx').on(t.runId),
+  ],
+);
+export type AiRunCall = typeof aiRunCalls.$inferSelect;
+
 // ---------------------------------------------------------------------------
 // 公開（M05）。検査済みの不変スナップショット（公開版）と、配信先の参照（sites.published_publication_id）を分ける。
 // ---------------------------------------------------------------------------

@@ -24,6 +24,7 @@ function scripted(...texts: string[]): InferenceProvider & { requests: Completio
       return {
         text,
         usage: { inputTokens: 100, outputTokens: 50 },
+        usageConfirmed: true,
         latencyMs: 5,
         finishReason: 'stop',
       };

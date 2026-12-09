@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BudgetedProvider, worstCaseCallMicroYen } from './budget';
+import { MeteredProvider, worstCaseCallMicroYen, type CallLedger, type Settlement } from './budget';
 import { AiError, costMicroYen, type CompletionRequest } from './provider';
 import { SimulatedProvider } from './simulated';
 
@@ -37,42 +37,144 @@ describe('推論1回の原価の見込み（上限）', () => {
   });
 });
 
-describe('1回の依頼の上限を守る推論', () => {
-  it('これまでの原価と次の推論の見込みが上限を超えるなら、推論をせずに止める（再試行しない）', async () => {
-    let calls = 0;
-    const inner = new SimulatedProvider({ latencyMs: 0, timeoutMs: 1000 });
-    const counting = {
-      driver: inner.driver,
-      model: inner.model,
-      revision: inner.revision,
+/** 試験用の記録（DB の代わり）。押さえと精算をそのまま残す */
+function memoryLedger(limit: number | null) {
+  const calls: { id: string; hold: number; settled?: Settlement }[] = [];
+  const charged = () =>
+    calls.reduce(
+      (n, c) =>
+        n +
+        (c.settled?.kind === 'confirmed'
+          ? c.settled.costMicroYen
+          : c.settled?.kind === 'not_dispatched'
+            ? 0
+            : c.hold),
+      0,
+    );
+  const ledger: CallLedger = {
+    async hold(worst) {
+      if (limit !== null && charged() + worst > limit)
+        throw new AiError('ai_run_budget', '上限', false, undefined, undefined, {
+          dispatched: false,
+        });
+      const id = `c${calls.length + 1}`;
+      calls.push({ id, hold: worst });
+      return id;
+    },
+    async settle(id, outcome) {
+      const c = calls.find((x) => x.id === id)!;
+      if (!c.settled) c.settled = outcome;
+    },
+  };
+  return { ledger, calls, charged };
+}
+
+/** 応答を選べる推論（利用量の報告の有無・失敗） */
+function scripted(
+  results: (
+    | { usage: { inputTokens: number; outputTokens: number }; confirmed: boolean }
+    | AiError
+  )[],
+) {
+  let i = 0;
+  let dispatched = 0;
+  return {
+    get dispatched() {
+      return dispatched;
+    },
+    provider: {
+      driver: 'test',
+      model: 'test',
+      revision: null,
       simulated: true,
-      complete: (r: CompletionRequest) => {
-        calls += 1;
-        return inner.complete(r);
+      async complete() {
+        dispatched += 1;
+        const r = results[Math.min(i++, results.length - 1)]!;
+        if (r instanceof AiError) throw r;
+        return {
+          text: '{}',
+          usage: r.usage,
+          usageConfirmed: r.confirmed,
+          latencyMs: 1,
+          finishReason: 'stop',
+        };
+      },
+    },
+  };
+}
+
+describe('推論1回ごとの原価の記録（MeteredProvider）', () => {
+  const r = req('【依頼】\n見出しを短く');
+  const worst = worstCaseCallMicroYen(r, price);
+  const usage = { inputTokens: 100, outputTokens: 20 };
+  const actual = costMicroYen(usage, price);
+
+  it('確かな利用量は実際の原価で精算し、明示の 0 は 0 で精算する', async () => {
+    const m = memoryLedger(null);
+    const s = scripted([
+      { usage, confirmed: true },
+      { usage: { inputTokens: 0, outputTokens: 0 }, confirmed: true },
+    ]);
+    const p = new MeteredProvider(s.provider, m.ledger, price);
+    await p.complete(r);
+    await p.complete(r);
+    expect(m.calls.map((c) => c.settled)).toEqual([
+      { kind: 'confirmed', costMicroYen: actual, ...usage },
+      { kind: 'confirmed', costMicroYen: 0, inputTokens: 0, outputTokens: 0 },
+    ]);
+    expect(m.charged()).toBe(actual);
+  });
+
+  it('利用量が報告されない・不正なら、押さえた額（最悪の原価）のまま数える', async () => {
+    const m = memoryLedger(null);
+    const s = scripted([{ usage: { inputTokens: 0, outputTokens: 0 }, confirmed: false }]);
+    await new MeteredProvider(s.provider, m.ledger, price).complete(r);
+    expect(m.calls[0]!.settled).toEqual({ kind: 'unconfirmed' });
+    expect(m.charged()).toBe(worst);
+  });
+
+  it('送った後の時間切れは押さえたまま、届いていない失敗は原価なし', async () => {
+    const m = memoryLedger(null);
+    const timeout = new AiError('ai_timeout', '時間切れ', true, undefined, undefined, {
+      dispatched: true,
+    });
+    const refused = new AiError('ai_unavailable', '接続できない', true, undefined, undefined, {
+      dispatched: false,
+    });
+    const s = scripted([timeout, refused]);
+    const p = new MeteredProvider(s.provider, m.ledger, price);
+    await expect(p.complete(r)).rejects.toBe(timeout);
+    await expect(p.complete(r)).rejects.toBe(refused);
+    expect(m.calls.map((c) => c.settled?.kind)).toEqual(['unconfirmed', 'not_dispatched']);
+    expect(m.charged()).toBe(worst);
+  });
+
+  it('確かめられない前の推論の押さえを数え、上限を超えるなら次の推論をしない', async () => {
+    const m = memoryLedger(worst + worst - 1);
+    const s = scripted([
+      new AiError('ai_timeout', '時間切れ', true, undefined, undefined, { dispatched: true }),
+      { usage, confirmed: true },
+    ]);
+    const p = new MeteredProvider(s.provider, m.ledger, price);
+    await expect(p.complete(r)).rejects.toMatchObject({ code: 'ai_timeout' });
+    await expect(p.complete(r)).rejects.toMatchObject({ code: 'ai_run_budget' });
+    expect(s.dispatched).toBe(1);
+    expect(m.charged()).toBe(worst);
+  });
+
+  it('精算の記録に失敗しても、押さえた額は残る（少なく数えない）', async () => {
+    const m = memoryLedger(null);
+    const errors: unknown[] = [];
+    const broken: CallLedger = {
+      hold: m.ledger.hold,
+      settle: async () => {
+        throw new Error('DB に書けない');
       },
     };
-    const r = req('【依頼】\n見出しを短く');
-    const worst = worstCaseCallMicroYen(r, price);
-    const ok = new BudgetedProvider(counting, {
-      limitMicroYen: worst,
-      spentBeforeMicroYen: 0,
-      price,
-      message: '上限',
-    });
-    await ok.complete(r);
-    expect(calls).toBe(1);
-    // 2回目は1回目の原価の分だけ足りない
-    await expect(ok.complete(r)).rejects.toMatchObject({ code: 'ai_run_budget', retryable: false });
-    expect(calls).toBe(1);
-    // 前の試行の原価も数える
-    const next = new BudgetedProvider(counting, {
-      limitMicroYen: worst,
-      spentBeforeMicroYen: 1,
-      price,
-      message: '上限',
-    });
-    const err = await next.complete(r).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(AiError);
-    expect(calls).toBe(1);
+    const s = scripted([{ usage, confirmed: true }]);
+    await new MeteredProvider(s.provider, broken, price, (e) => errors.push(e)).complete(r);
+    expect(errors).toHaveLength(1);
+    expect(m.calls[0]!.settled).toBeUndefined();
+    expect(m.charged()).toBe(worst);
   });
 });

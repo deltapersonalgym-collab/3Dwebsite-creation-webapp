@@ -29,26 +29,51 @@ export function worstCaseCallMicroYen(req: CompletionRequest, price: Pricing): n
   return costMicroYen({ inputTokens, outputTokens: req.maxTokens }, price);
 }
 
-/**
- * 1回の AI の依頼（再試行を含む）が使える上限を守る推論。推論の前に、これまでの原価（前の試行の分を含む）と
- * この推論の最悪の原価の合計が上限を超えるなら、推論をせずに止める（ai_run_budget、再試行しない）。
- * 無料の枠の依頼で、受付の時に確保した額を超えて使わないために使う。
- */
-export class BudgetedProvider implements InferenceProvider {
-  /** この試行で使った原価（マイクロ円） */
-  private spent = 0;
+/** 推論1回の精算の結果 */
+export type Settlement =
+  /** 推論サービスの確かな利用量による原価 */
+  | { kind: 'confirmed'; costMicroYen: number; inputTokens: number; outputTokens: number }
+  /** 要求が届いていない（原価なし） */
+  | { kind: 'not_dispatched' }
+  /** 届いた可能性があり、利用量を確かめられない（押さえた額のまま残す） */
+  | { kind: 'unconfirmed' };
 
+/**
+ * 推論1回ごとの原価の記録（D-13、再監査の指摘 4）。hold は推論の前に最悪の原価を押さえる（上限を超えるなら
+ * ai_run_budget で断る。これまでの推論の確かな原価と、確かめられない・未精算の推論の押さえた額を数える）。
+ * settle は推論の後の精算。
+ */
+export interface CallLedger {
+  hold(worstMicroYen: number): Promise<string>;
+  settle(id: string, outcome: Settlement): Promise<void>;
+}
+
+/** 推論の失敗から精算の結果を決める（届いていないと分かるものだけ原価なし。分からなければ押さえたまま） */
+export function settlementOfError(err: unknown, price: Pricing): Settlement {
+  if (err instanceof AiError) {
+    if (err.dispatched === false) return { kind: 'not_dispatched' };
+    if (err.usageConfirmed && err.usage)
+      return {
+        kind: 'confirmed',
+        costMicroYen: costMicroYen(err.usage, price),
+        inputTokens: err.usage.inputTokens,
+        outputTokens: err.usage.outputTokens,
+      };
+  }
+  return { kind: 'unconfirmed' };
+}
+
+/**
+ * 原価を記録しながら推論する。推論の前に最悪の原価を押さえ（CallLedger.hold。上限を超えるなら推論しない）、
+ * 推論の後に、確かな利用量なら実際の原価で精算し、利用量が報告されない・不正・時間切れなどで確かめられなければ
+ * 押さえた額のまま残す。精算の記録に失敗しても押さえた額が残る（少なく数えない）。
+ */
+export class MeteredProvider implements InferenceProvider {
   constructor(
     private readonly inner: InferenceProvider,
-    private readonly opts: {
-      /** 上限（マイクロ円） */
-      limitMicroYen: number;
-      /** 前の試行までに記録された原価（マイクロ円） */
-      spentBeforeMicroYen: number;
-      price: Pricing;
-      /** 上限に達したときの説明（利用者に示す） */
-      message: string;
-    },
+    private readonly ledger: CallLedger,
+    private readonly price: Pricing,
+    private readonly onSettleError: (err: unknown) => void = () => undefined,
   ) {}
 
   get driver() {
@@ -65,22 +90,34 @@ export class BudgetedProvider implements InferenceProvider {
   }
 
   async complete(req: CompletionRequest): Promise<CompletionResult> {
-    const worst = worstCaseCallMicroYen(req, this.opts.price);
-    const spent = this.opts.spentBeforeMicroYen + this.spent;
-    if (spent + worst > this.opts.limitMicroYen)
-      throw new AiError('ai_run_budget', this.opts.message, false, {
-        limitYen: this.opts.limitMicroYen / 1_000_000,
-        spentYen: spent / 1_000_000,
-        nextCallMaxYen: worst / 1_000_000,
-      });
+    const id = await this.ledger.hold(worstCaseCallMicroYen(req, this.price));
+    let r: CompletionResult;
     try {
-      const r = await this.inner.complete(req);
-      this.spent += costMicroYen(r.usage, this.opts.price);
-      return r;
+      r = await this.inner.complete(req);
     } catch (err) {
-      if (err instanceof AiError && err.usage)
-        this.spent += costMicroYen(err.usage, this.opts.price);
+      await this.settle(id, settlementOfError(err, this.price));
       throw err;
+    }
+    await this.settle(
+      id,
+      r.usageConfirmed
+        ? {
+            kind: 'confirmed',
+            costMicroYen: costMicroYen(r.usage, this.price),
+            inputTokens: r.usage.inputTokens,
+            outputTokens: r.usage.outputTokens,
+          }
+        : { kind: 'unconfirmed' },
+    );
+    return r;
+  }
+
+  private async settle(id: string, outcome: Settlement) {
+    try {
+      await this.ledger.settle(id, outcome);
+    } catch (err) {
+      // 押さえた額（pending）のまま残る。少なく数えることはない
+      this.onSettleError(err);
     }
   }
 }

@@ -39,13 +39,42 @@ export class SimulatedProvider implements InferenceProvider {
     await sleep(this.opts.latencyMs, req.signal);
     if (marker('timeout')) {
       await sleep(this.opts.timeoutMs, req.signal);
-      throw new AiError('ai_timeout', 'AIの応答が時間内に返りませんでした', true);
+      // 送った後の時間切れ（模擬）：利用量は分からない
+      throw new AiError(
+        'ai_timeout',
+        'AIの応答が時間内に返りませんでした',
+        true,
+        undefined,
+        undefined,
+        {
+          dispatched: true,
+        },
+      );
     }
     if (marker('http_500'))
-      throw new AiError('ai_unavailable', 'AIサービスが応答できませんでした（500）', true);
+      throw new AiError(
+        'ai_unavailable',
+        'AIサービスが応答できませんでした（500）',
+        true,
+        undefined,
+        undefined,
+        {
+          dispatched: true,
+        },
+      );
     if (marker('unavailable_once') && !SimulatedProvider.seen.has(request)) {
       SimulatedProvider.seen.add(request);
-      throw new AiError('ai_unavailable', 'AIサービスに接続できませんでした（模擬）', true);
+      // 接続できない（模擬）：要求は届いていない
+      throw new AiError(
+        'ai_unavailable',
+        'AIサービスに接続できませんでした（模擬）',
+        true,
+        undefined,
+        undefined,
+        {
+          dispatched: false,
+        },
+      );
     }
 
     let text: string;
@@ -62,6 +91,7 @@ export class SimulatedProvider implements InferenceProvider {
     return {
       text,
       usage: { inputTokens: Math.ceil(chars / 1.6), outputTokens: Math.ceil(text.length / 1.6) },
+      usageConfirmed: true,
       latencyMs: Date.now() - started,
       finishReason: 'stop',
     };

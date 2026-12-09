@@ -21,7 +21,7 @@ import { enforceCanGrow } from '../billing/usage';
 import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
 import { runDraft, runEdit, runTranslate, type Outcome, type Totals } from '../ai/pipeline';
-import { BudgetedProvider } from '../ai/budget';
+import { MeteredProvider } from '../ai/budget';
 import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
 import { SCOPE_REF } from '../ai/scope';
 import { getConfig } from '../config';
@@ -45,6 +45,7 @@ import { log } from '../log';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, resolveOrgContext, type OrgContext } from './context';
 import { applyEdit } from './sites';
+import { dbCallLedger, ledgerChargedSql, recordedCostSql } from './ai-metering';
 
 export const AI_RUN_JOB = 'ai.run';
 const ACTIVE: AiRunStatus[] = ['queued', 'running'];
@@ -159,7 +160,7 @@ async function monthUsage(tx: Tx, orgId: string) {
   const tz = org?.settings.timezone ?? 'Asia/Tokyo';
   const [row] = await tx
     .select({
-      used: sql<string>`coalesce(sum(${aiRuns.costMicroYen}), 0)`,
+      used: sql<string>`coalesce(sum(greatest(${aiRuns.costMicroYen}, ${ledgerChargedSql(sql`ai_runs.id`)})), 0)`,
       runs: sql<string>`count(*)`,
       simulatedRuns: sql<string>`count(*) filter (where ${aiRuns.simulated})`,
       monthStart: sql<Date>`date_trunc('month', now() at time zone ${tz}) at time zone ${tz}`,
@@ -233,17 +234,23 @@ async function personalUsage(tx: Tx, userId: string) {
   const reserveYen = freeRunReserveYen(allowanceYen);
   const tz = FREE_ALLOWANCE_TZ;
   const inFlight = sql`r.status in ('queued', 'running') and (j.id is null or j.status not in ('succeeded', 'failed', 'cancelled'))`;
+  // 実行の原価：推論1回ごとの記録（精算済みは確かな原価、未精算・確かめられないものは押さえた額）。記録のない以前の
+  // 実行は実行の行の原価。終わった実行でも、確かめられない推論の押さえは戻さない（再監査の指摘 4）
+  const charged = sql`greatest(r.cost_micro_yen, ${ledgerChargedSql(sql`r.id`)})`;
+  const held = sql`(select coalesce(sum(c.hold_micro_yen), 0) from ai_run_calls c where c.run_id = r.id and c.status <> 'settled')`;
   const row = await asSystemWithin(tx, async () => {
     const r = await tx.execute<{
       settled: string;
       reserved: string;
+      held: string;
       runs: string;
       in_flight: string;
       reset_at: Date;
     }>(sql`
       select
-        coalesce(sum(r.cost_micro_yen) filter (where not (${inFlight})), 0) as settled,
-        coalesce(sum(greatest(r.reserved_micro_yen, r.cost_micro_yen)) filter (where ${inFlight}), 0) as reserved,
+        coalesce(sum(${charged}) filter (where not (${inFlight})), 0) as settled,
+        coalesce(sum(greatest(r.reserved_micro_yen, ${charged})) filter (where ${inFlight}), 0) as reserved,
+        coalesce(sum(${held}) filter (where not (${inFlight})), 0) as held,
         count(*) as runs,
         count(*) filter (where ${inFlight}) as in_flight,
         (date_trunc('month', now() at time zone ${tz}) + interval '1 month') at time zone ${tz} as reset_at
@@ -257,6 +264,8 @@ async function personalUsage(tx: Tx, userId: string) {
   });
   const settledMicroYen = Number(row?.settled ?? 0);
   const reservedMicroYen = Number(row?.reserved ?? 0);
+  /** 終わった実行のうち、利用量を確かめられない推論の押さえ（settledMicroYen に含む） */
+  const heldMicroYen = Number(row?.held ?? 0);
   const usedMicroYen = settledMicroYen + reservedMicroYen;
   const remainingMicroYen = Math.max(0, allowanceYen * 1_000_000 - usedMicroYen);
   return {
@@ -267,6 +276,7 @@ async function personalUsage(tx: Tx, userId: string) {
     settledMicroYen,
     /** 待機中・実行中の依頼の確保（マイクロ円） */
     reservedMicroYen,
+    heldMicroYen,
     usedMicroYen,
     remainingMicroYen,
     runs: Number(row?.runs ?? 0),
@@ -356,7 +366,7 @@ async function enforcePlatformBudget(tx: Tx, db: Database) {
   const { used, month, resetAt } = await asSystemWithin(tx, async () => {
     const [r] = await tx
       .select({
-        used: sql<string>`coalesce(sum(${aiRuns.costMicroYen}), 0)`,
+        used: sql<string>`coalesce(sum(greatest(${aiRuns.costMicroYen}, ${ledgerChargedSql(sql`ai_runs.id`)})), 0)`,
         month: sql<string>`to_char(now() at time zone 'Asia/Tokyo', 'YYYY-MM')`,
         resetAt: sql<Date>`(date_trunc('month', now() at time zone 'Asia/Tokyo') + interval '1 month') at time zone 'Asia/Tokyo'`,
       })
@@ -426,6 +436,8 @@ export async function getAiUsage(ctx: OrgContext) {
         usedYen: p.usedMicroYen / 1_000_000,
         /** 実行中の依頼の確保（終わると実際の原価で精算） */
         reservedYen: p.reservedMicroYen / 1_000_000,
+        /** 利用量を確かめられない推論の押さえ（見込みの上限で数えている分。usedYen に含む） */
+        heldYen: p.heldMicroYen / 1_000_000,
         /** 1回の依頼に確保する額 */
         reserveYen: p.reserveYen,
         remainingYen: p.remainingMicroYen / 1_000_000,
@@ -477,7 +489,9 @@ async function reconcileStale(tx: Tx, orgId: string, siteId: string) {
         'retryable', true
       ),
       finished_at = now(),
-      updated_at = now()
+      updated_at = now(),
+      -- 中断した推論の押さえ（未精算）も原価に数える
+      cost_micro_yen = ${recordedCostSql(sql`r.id`, sql`r.cost_micro_yen`)}
     from jobs j
     where r.org_id = ${orgId} and r.site_id = ${siteId}
       and r.status in ('queued', 'running')
@@ -715,7 +729,11 @@ async function finish(
         calls: sql`${aiRuns.calls} + ${usage.calls}`,
         inputTokens: sql`${aiRuns.inputTokens} + ${usage.inputTokens}`,
         outputTokens: sql`${aiRuns.outputTokens} + ${usage.outputTokens}`,
-        costMicroYen: sql`${aiRuns.costMicroYen} + ${usage.costMicroYen}`,
+        // 原価は推論1回ごとの記録から（確かめられない推論は押さえた額。再試行・中断で二重にも少なくも数えない）
+        costMicroYen: recordedCostSql(
+          sql`ai_runs.id`,
+          sql`${aiRuns.costMicroYen} + ${usage.costMicroYen}`,
+        ),
         latencyMs: sql`${aiRuns.latencyMs} + ${usage.latencyMs}`,
         updatedAt: new Date(),
       })
@@ -881,16 +899,21 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
 
       const doc: SiteDocument = migrateDocument(head.document).document;
       const c = getConfig();
-      // 無料の枠の依頼：受付の時に確保した額（再試行を含む1回の依頼の上限）を、推論の前に超えないことを確かめる
-      const inference =
-        run.charge === 'personal'
-          ? new BudgetedProvider(provider, {
-              limitMicroYen: run.reservedMicroYen,
-              spentBeforeMicroYen: run.costMicroYen,
-              price: aiPricing(),
-              message: `無料の枠で1回の依頼に使える上限（${(run.reservedMicroYen / 1_000_000).toLocaleString('ja-JP')}円）を超えるため、AIの処理を止めました。下書きは変わっていません。使わなかった分は枠に戻ります。対象を絞った短い依頼にして、もう一度お試しください`,
-            })
-          : provider;
+      // 推論1回ごとに原価を記録する（推論の前に最悪の原価を押さえ、確かな利用量なら実際の原価で精算し、
+      // 確かめられなければ押さえた額のまま残す）。無料の枠の依頼は、受付の時に確保した額（再試行を含む1回の
+      // 依頼の上限）を、前の試行・中断した推論の押さえも含めて超えないことを推論の前に確かめる
+      const inference = new MeteredProvider(
+        provider,
+        dbCallLedger(
+          db,
+          run,
+          job.attempts,
+          run.charge === 'personal' ? run.reservedMicroYen : null,
+          `無料の枠で1回の依頼に使える上限（${(run.reservedMicroYen / 1_000_000).toLocaleString('ja-JP')}円）を超えるため、AIの処理を止めました。下書きは変わっていません。確かな原価だけを数え、使わなかった分は枠に戻ります。対象を絞った短い依頼にして、もう一度お試しください`,
+        ),
+        aiPricing(),
+        (err) => log.warn('ai.call_settle_failed', { runId: run.id, err }),
+      );
       const common = {
         provider: inference,
         facts,
