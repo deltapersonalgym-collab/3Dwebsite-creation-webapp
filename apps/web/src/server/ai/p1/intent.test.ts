@@ -25,6 +25,10 @@ describe('依頼の意図（P1-A-004）', () => {
     ['Rename the page title to R1', { addPage: false, heading: false, pageTitle: true }],
     ['페이지 제목을 바꿔 주세요', { addPage: false, heading: false, pageTitle: true }],
     ['トップのボタンの文言を変えて', { addPage: false, heading: false }],
+    // 小見出し・副題は見出しではない
+    ['小見出しを短くして', { addPage: false, heading: false }],
+    ['Shorten the subheading', { addPage: false, heading: false }],
+    ['부제목을 짧게 해 주세요', { addPage: false, heading: false }],
   ])('%s', (text, want) => {
     expect(editIntent(text)).toMatchObject(want);
   });
