@@ -14,6 +14,11 @@ describe('parseConfig', () => {
     expect(c.WORKER_CONCURRENCY).toBe(4);
   });
 
+  it('AI の時間切れは fetch の応答の頭の打ち切り（300 秒）より短い値だけを受け付ける（P1 の評価で見つけた）', () => {
+    expect(parseConfig({ ...base, AI_TIMEOUT_MS: '290000' }).AI_TIMEOUT_MS).toBe(290_000);
+    expect(() => parseConfig({ ...base, AI_TIMEOUT_MS: '600000' })).toThrowError(ConfigError);
+  });
+
   it('必須値の欠落を列挙して拒否する', () => {
     expect(() => parseConfig({})).toThrowError(ConfigError);
     try {

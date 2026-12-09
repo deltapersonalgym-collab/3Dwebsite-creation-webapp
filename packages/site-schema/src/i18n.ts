@@ -6,7 +6,7 @@ import {
   type SiteLang,
   type TranslationEntry,
 } from './document';
-import { clone } from './paths';
+import { clone, deepEqual } from './paths';
 
 /**
  * 多言語（v3）。原文（既定の言語）は従来どおり各要素に持ち、追加の言語の訳は translations[lang][key] に持つ。
@@ -427,9 +427,10 @@ export function translationEntriesFromEdit(
       if (loc?.target) writeAt(loc.target, loc.path, f.value);
     }
     delete (c as { translations?: unknown }).translations;
-    return JSON.stringify(c);
+    return c;
   };
-  const outside = strip(localizedBefore) === strip(localizedAfter) ? [] : ['structure'];
+  // キーの順序に依らずに比べる（手で作った文書・保存の形式の違いで「構造の変更」と誤らない）
+  const outside = deepEqual(strip(localizedBefore), strip(localizedAfter)) ? [] : ['structure'];
   return { entries, outside };
 }
 

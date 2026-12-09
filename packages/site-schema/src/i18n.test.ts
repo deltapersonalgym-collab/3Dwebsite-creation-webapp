@@ -275,4 +275,28 @@ describe('訳の書き込みの検証（VX-A-001）', () => {
     ]).document;
     expect(cleaned.translations!.ko!['page:pg_prod000001.slug']).toBeUndefined();
   });
+  it('翻訳版の編集の構造の比較はキーの順序に依らない（P1 の評価で見つけた。手で作った文書でも文章だけの変更を構造の変更としない）', () => {
+    const doc = withKo();
+    // ページの項目の順序を入れ替えた文書（保存の形式や手で作った文書で起こる）
+    const reordered = {
+      ...doc,
+      pages: doc.pages.map((p) => {
+        const { sections, ...rest } = p;
+        return { sections, ...rest };
+      }),
+    } as SiteDocument;
+    const before = localizeDocument(reordered, 'ko');
+    const hero = doc.pages[0]!.sections[0]!;
+    const after = applyOps(before, [
+      {
+        op: 'update_section',
+        pageId: doc.pages[0]!.id,
+        sectionId: hero.id,
+        changes: { props: { heading: '새 제목' } },
+      },
+    ]).document;
+    const r = translationEntriesFromEdit(reordered, 'ko', before, after, 'approved');
+    expect(r.outside).toEqual([]);
+    expect(r.entries[`section:${hero.id}.props.heading`]?.v).toBe('새 제목');
+  });
 });
