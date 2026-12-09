@@ -7,7 +7,7 @@ import { SimulatedProvider } from '../simulated';
 import { factShown, groundPlan, type BriefPlanOk } from './brief-plan';
 import { conformPage, runDraftP1 } from './draft';
 import { contrastWithWhite, readablePrimary } from './guidance';
-import { allowedOps, editContext, opProblems, runEditP1 } from './edit';
+import { allowedOps, editContext, normalizeRef, opProblems, runEditP1 } from './edit';
 
 const base = { maxTokens: 4000, temperature: 0.2 };
 const sim = () => new SimulatedProvider({ latencyMs: 0, timeoutMs: 50 });
@@ -394,6 +394,40 @@ describe('P1 の部分修正', () => {
     const ctx = p.requests[1]!.messages[1]!.content;
     expect(ctx).not.toContain('sec_feat000001');
     expect(p.requests[0]!.messages[0]!.content.startsWith('【P1:対象】')).toBe(true);
+  });
+
+  it('対象の特定で、サイトに 1 つだけの対象に付いた余計な id（theme:studio など）は落として使う', async () => {
+    expect(normalizeRef('theme:studio')).toBe('theme');
+    expect(normalizeRef(' navigation:pg_home000001 ')).toBe('navigation');
+    expect(normalizeRef('scene:pg_prod000001')).toBe('scene:pg_prod000001');
+    expect(normalizeRef('section:sec_feat000001')).toBe('section:sec_feat000001');
+    expect(normalizeRef('page:<pg_cont000001>')).toBe('page:pg_cont000001');
+    expect(normalizeRef('section:"sec_feat000001"')).toBe('section:sec_feat000001');
+    // 推測で別の対象に当てない（id でないものはそのまま返し、検証で再依頼になる）
+    expect(normalizeRef('scene:presets/lighting/studio')).toBe('scene:presets/lighting/studio');
+    const p = scripted(
+      JSON.stringify({ status: 'ok', targets: ['theme:pg_prod000001'] }),
+      JSON.stringify({
+        status: 'ok',
+        summary: '主色を深い緑にしました',
+        targets: ['theme:studio'],
+        ops: [{ op: 'update_theme', changes: { colors: { primary: '#14532d' } } }],
+      }),
+    );
+    const r = await runEditP1({
+      ...base,
+      provider: p,
+      facts: [],
+      doc,
+      instruction: 'ブランドの色を深い緑にして',
+      scope: null,
+    });
+    expect(r.status).toBe('applied');
+    if (r.status !== 'applied') return;
+    expect(r.document.theme.colors.primary).toBe('#14532d');
+    expect(r.document.pages).toEqual(doc.pages);
+    // 対象の特定の再依頼をせず、2 回の推論で終わる
+    expect(p.requests).toHaveLength(2);
   });
 
   it('対象の特定でサイトにない ID を返したら再依頼する', async () => {

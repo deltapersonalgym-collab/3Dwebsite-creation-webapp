@@ -383,13 +383,14 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
         return { status: 'needs_input', questions: parsed.data.questions, totals };
       if (parsed.data.status === 'refused')
         return { status: 'refused', reason: parsed.data.reason, totals };
-      const bad = parsed.data.targets.filter((t) => !SCOPE_REF.test(t) || !refExists(opts.doc, t));
+      const targets = [...new Set(parsed.data.targets.map(normalizeRef))];
+      const bad = targets.filter((t) => !SCOPE_REF.test(t) || !refExists(opts.doc, t));
       if (bad.length) {
         problems = bad.map((t) => `対象「${t}」はサイトにありません。概要の id を使ってください`);
         msgs.push(repairMessage(problems));
         continue;
       }
-      located = parsed.data.targets;
+      located = targets;
     }
     if (!located) throw invalid(problems, totals);
     focus = located;
@@ -418,6 +419,14 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
       messages.push(repairMessage(problems));
       continue;
     }
+    // 対象の書き方の揺れ（theme:… ・山かっこ）は対象の特定と同じく直してから検証する（P0 の検証は変えない）
+    if (raw && typeof raw === 'object' && Array.isArray((raw as { targets?: unknown }).targets))
+      raw = {
+        ...raw,
+        targets: (raw as { targets: unknown[] }).targets.map((t) =>
+          typeof t === 'string' ? normalizeRef(t) : t,
+        ),
+      };
     // 利用者の選んだ範囲（opts.scope）で P0 と同じ検証をし、P1 の使える操作を足して確かめる
     const r = interpretEditOutput(raw, opts, (ops) => opProblems(ops, rules));
     if ('problems' in r) {
@@ -439,9 +448,24 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
   throw invalid(problems, totals);
 }
 
+/** サイトに 1 つだけの対象（theme・navigation・meta・pages・site）に付いた余計な id を落とす */
+const SINGLE_REFS = ['theme', 'navigation', 'meta', 'pages', 'site'];
+
+/**
+ * 対象の特定の出力の書き方の揺れを直す（決定的）。小さなモデルは「theme:studio」のように id のない対象にも id を
+ * 付けたり、書き方の例の「page:<pageId>」の山かっこを写したりする（P1 の開発用の課題 E01〜E04 の手元の実モデルの
+ * 評価で見つけた）。対象の種類・id の文字は変えない（推測で別の対象に当てない）
+ */
+export function normalizeRef(ref: string): string {
+  const [kind = '', ...rest] = ref.trim().split(':');
+  if (!rest.length) return kind;
+  if (SINGLE_REFS.includes(kind)) return kind;
+  return `${kind}:${rest.join(':').replace(/^[\s<"'`]+|[\s>"'`]+$/g, '')}`;
+}
+
 function refExists(doc: SiteDocument, ref: string): boolean {
   const [kind, id] = ref.split(':') as [string, string | undefined];
-  if (!id) return ['theme', 'navigation', 'meta', 'pages', 'site'].includes(kind);
+  if (!id) return SINGLE_REFS.includes(kind);
   if (kind === 'section') return doc.pages.some((p) => p.sections.some((s) => s.id === id));
   return doc.pages.some((p) => p.id === id);
 }
