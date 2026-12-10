@@ -1,10 +1,12 @@
-import { applyOps, partEditViolations, type EditOp, type SiteDocument } from '@mirai/site-schema';
+import { applyOps, type EditOp, type SiteDocument } from '@mirai/site-schema';
 import {
   FIELD_LABEL,
   parseEditRequest,
   SECTION_WORDS,
   type FieldKind,
+  type Literal,
   type SectionKind,
+  type Structure,
 } from './edit-request';
 
 export type { FieldKind, SectionKind } from './edit-request';
@@ -17,9 +19,11 @@ export type { FieldKind, SectionKind } from './edit-request';
  * - 部品の種類（「特長」「よくある質問」「사양」など）：その種類の部品を変える依頼で、ほかの種類の部品の中身は変えない
  * - 変える項目・変えない項目・新しい文言（P1-A-004 の 3 回目。edit-request.ts）：「見出しを「新しい光」に変えて。
  *   ボタンは変更しないで」の「ボタン」は変えない項目で、「Change the heading to New Light」の Light は新しい文言
+ * - 4 回目から：読めない項目・限定（だけ・only）・変えない部品・対象を指す今の文言・新しい文言と入れる項目も持ち、
+ *   contract.ts の「編集の契約」に使う（読めない項目は変えてよい根拠にしない）
  * 開発用の課題 E04（ページの追加が既存のページへの部品の追加になった）・E13（見出しの変更がページのタイトルの変更に
  * なった）・E05（「特長」のスマホの並びの依頼でメインビジュアルの並びを変えた）の手元の実モデルの誤りと、監査で示された
- * 文から決めた。判定の集合の課題は見ていない。読めない依頼は意図なし（従来どおり）とする
+ * 文から決めた。判定の集合の課題は見ていない
  */
 export interface EditIntent {
   addPage: boolean;
@@ -44,6 +48,25 @@ export interface EditIntent {
   structural: boolean;
   /** 「全体」「ほか」など、範囲の広い変更 */
   broad: boolean;
+  /** 名指ししたが、変えるのか変えないのか読めなかった項目（変えてよい根拠にしない） */
+  unresolved: FieldKind[];
+  /** 限定（だけ・only）した項目・部品の種類 */
+  exclusive: FieldKind[];
+  exclusiveSections: SectionKind[];
+  /** 「ほかは変えないで」「everything else unchanged」 */
+  protectRest: boolean;
+  /** 変えないように頼まれた部品の種類 */
+  keepSections: SectionKind[];
+  /** 対象を指す今の文言（「私たちについて」の本文） */
+  references: string[];
+  /** 新しい文言と、入れる項目 */
+  literals: Literal[];
+  /** 追加・削除・移動・非表示の種類 */
+  structure: Structure[];
+  /** 「変える」の節の文 */
+  changeText: string;
+  inferredLiterals: string[];
+  hasQuoted: boolean;
 }
 
 // 「ページを追加」「新しいページ」「ページの追加」。「製品ページに…を追加」（部品の追加）は含めない
@@ -83,6 +106,17 @@ export function editIntent(instruction: string): EditIntent {
     replacements: req.replacements,
     structural: req.structural,
     broad: req.broad,
+    unresolved: req.unresolved,
+    exclusive: req.exclusive,
+    exclusiveSections: req.exclusiveSections,
+    protectRest: req.protectRest,
+    keepSections: req.keepSections,
+    references: req.references,
+    literals: req.literals,
+    structure: req.structure,
+    changeText: req.changeText,
+    inferredLiterals: req.inferredLiterals,
+    hasQuoted: req.hasQuoted,
   };
 }
 
@@ -223,8 +257,9 @@ const CTA_KEYS = ['primaryCta', 'secondaryCta', 'primary', 'secondary'] as const
 type Section = SiteDocument['pages'][number]['sections'][number];
 
 /**
- * 部品の中で、項目に当たる props のパス（変えてよい項目にする）。部品にない項目・文言でない項目は空（範囲を
- * 狭めない）。本文はメインビジュアルでは小見出し（説明の文）、ボタンは部品にあるボタン（主・副）の文言・リンク先
+ * 部品の中で、項目に当たる props のパス（変えてよい項目にする）。部品にない項目・文言でない項目は空（契約では
+ * 「部品にない項目」として確かめる）。本文はメインビジュアルでは小見出し（説明の文）、ボタンは部品にあるボタン
+ * （主・副）の文言・リンク先、フォームの送信ボタンの文言（submitLabel）
  */
 export function fieldPaths(field: FieldKind, section: Section): string[] {
   const props = section.props as Record<string, unknown>;
@@ -241,7 +276,9 @@ export function fieldPaths(field: FieldKind, section: Section): string[] {
           ? ['props.body']
           : [];
     case 'ctaLabel':
-      return ctas.map((k) => `props.${k}.label`);
+      return section.type === 'contact_form'
+        ? ['props.submitLabel']
+        : ctas.map((k) => `props.${k}.label`);
     case 'ctaAction':
       return ctas.map((k) => `props.${k}.action`);
     default:
@@ -267,6 +304,7 @@ export function fieldsOfPath(path: string): FieldKind[] {
         : tail.startsWith('.action')
           ? ['ctaAction']
           : ['ctaLabel', 'ctaAction'];
+    if (key === 'submitLabel') return ['ctaLabel'];
     if (key === 'items' || key === 'rows') return ['items'];
     if (/image|media|photo|picture|logo|icon|video|background/i.test(key)) return ['image'];
     return [];
@@ -278,7 +316,7 @@ export function fieldsOfPath(path: string): FieldKind[] {
   return [];
 }
 
-function valueAt(section: Section, path: string): unknown {
+function valueIn(section: Section, path: string): unknown {
   return path
     .split('.')
     .reduce<unknown>(
@@ -287,58 +325,8 @@ function valueAt(section: Section, path: string): unknown {
     );
 }
 
-/** 検証済みの編集の範囲：変えてよい部品 1 つと、その中の項目（props のパス） */
-export interface FieldScope {
-  pageId: string;
-  sectionId: string;
-  /** 変えてよい項目（部品の中のパス） */
-  paths: string[];
-  /** 項目の今の値（直しの依頼に示す） */
-  current: Record<string, string>;
-  /** 変えるように頼まれた項目 */
-  fields: FieldKind[];
-  /** 変えないように頼まれた項目 */
-  keep: FieldKind[];
-}
-
-/**
- * 検証済みの編集の範囲を決める。依頼が見出しを変えるように頼み、変える
- * 項目がすべてその部品の文言（見出し・小見出し・本文・ボタンの文言・リンク先）で、追加・削除・移動・全体の変更・
- * 「変える」と「変えない」の食い違いがなく、範囲（ページ・部品・対象の特定の結果）の中の見出しの候補がちょうど 1 つの
- * ときだけ決める（P1-A-004 の 2・3 回目）。変えてよい項目（allowedPaths）を利用者が指定したときは、その指定で確かめる
- * ので決めない。決まらないときは null（従来どおりの範囲で検証する。変えない項目は keepProblems で確かめる）
- */
-export function resolveFieldScope(
-  intent: EditIntent,
-  focus: string[],
-  doc: SiteDocument,
-  allowedPaths: string[] | null | undefined,
-): FieldScope | null {
-  if (allowedPaths?.length) return null;
-  if (!intent.heading || intent.addPage || intent.structural || intent.broad) return null;
-  if (intent.conflicts.length) return null;
-  const cands = headingCandidates(focus, doc, namedSectionType(intent));
-  if (cands.length !== 1) return null;
-  const { pageId, sectionId } = cands[0]!;
-  const section = doc.pages.find((p) => p.id === pageId)?.sections.find((x) => x.id === sectionId);
-  if (!section) return null;
-  const paths: string[] = [];
-  for (const f of intent.modify) {
-    const p = fieldPaths(f, section);
-    if (!p.length) return null;
-    paths.push(...p);
-  }
-  const unique = [...new Set(paths)];
-  const current: Record<string, string> = {};
-  for (const p of unique) {
-    const v = valueAt(section, p);
-    if (typeof v === 'string') current[p] = v;
-  }
-  return { pageId, sectionId, paths: unique, current, fields: intent.modify, keep: intent.keep };
-}
-
 /** 文書全体のパスを、直しの依頼の書き方（section:<id>.props.x ／ page:<id>.x）にする */
-function shortPath(p: string): string {
+export function shortPath(p: string): string {
   return p
     .replace(/^pages\[[^\]]+\]\.sections\[([^\]]+)\]\.?/, 'section:$1.')
     .replace(/^pages\[([^\]]+)\]\.?/, 'page:$1.')
@@ -347,58 +335,6 @@ function shortPath(p: string): string {
 
 const labels = (fields: FieldKind[], loc: Loc = 'ja') =>
   fields.map((f) => FIELD_LABEL[f][loc]).join(loc === 'ja' ? '・' : ', ');
-
-/**
- * 編集の範囲の外の変更（決定的。partEditViolations で、範囲の部品の決まった項目のほかが変わっていないか）。小見出し・
- * ボタン・ほかの部品・ページ・メニュー・3D の変更は問題にして直させ、直らなければ保存しない（対象外の変更として失敗）。
- * 当てられない操作はここでは見ない（後の検証で再依頼になる）
- */
-export function fieldScopeProblems(scope: FieldScope, ops: EditOp[], doc: SiteDocument): string[] {
-  let after: SiteDocument;
-  try {
-    after = applyOps(doc, ops).document;
-  } catch {
-    return [];
-  }
-  const outside = partEditViolations(doc, after, [`section:${scope.sectionId}`], scope.paths).map(
-    shortPath,
-  );
-  if (!outside.length) return [];
-  const allowed = scope.paths
-    .map((p) => (p in scope.current ? `${p}（今は「${scope.current[p]}」）` : p))
-    .join('・');
-  const lead =
-    scope.fields.length === 1 && scope.fields[0] === 'heading'
-      ? '依頼は見出しだけの変更です。'
-      : `依頼で変える項目は${labels(scope.fields)}です。`;
-  const keep = scope.keep.length ? `${labels(scope.keep)}は変えないように頼まれています。` : '';
-  return [
-    `${lead}変えてよいのは section:${scope.sectionId} の ${allowed}だけです。${keep}ほかの項目・部品（${[...new Set(outside)].slice(0, 6).join(', ')}）は変えないでください`,
-  ];
-}
-
-/**
- * 変えないように頼まれた項目が変わっていないか（決定的。編集の範囲が決まらないときに使う）。「ボタンは変更しないで」
- * 「leave the CTA unchanged」「버튼은 그대로」の項目の変更を、文書全体の変わったパス（partEditViolations）から探す
- */
-export function keepProblems(intent: EditIntent, ops: EditOp[], doc: SiteDocument): string[] {
-  if (!intent.keep.length) return [];
-  let after: SiteDocument;
-  try {
-    after = applyOps(doc, ops).document;
-  } catch {
-    return [];
-  }
-  const hit = new Map<FieldKind, string[]>();
-  for (const p of partEditViolations(doc, after, [], null))
-    for (const f of fieldsOfPath(p))
-      if (intent.keep.includes(f)) hit.set(f, [...(hit.get(f) ?? []), shortPath(p)]);
-  if (!hit.size) return [];
-  const paths = [...new Set([...hit.values()].flat())].slice(0, 6).join(', ');
-  return [
-    `依頼で変えないように頼まれた項目（${labels([...hit.keys()])}）が変わっています（${paths}）。その項目は今の値のまま残し、頼まれた項目だけを変えてください`,
-  ];
-}
 
 /**
  * 「変える」と「変えない」の両方を頼まれた項目があるときの、確認の質問（推論しない・版を作らない）。範囲の中の部品が
@@ -419,7 +355,7 @@ export function conflictQuestion(
       : undefined;
   const now = section
     ? intent.conflicts
-        .flatMap((f) => fieldPaths(f, section).map((p) => valueAt(section, p)))
+        .flatMap((f) => fieldPaths(f, section).map((p) => valueIn(section, p)))
         .filter((v): v is string => typeof v === 'string')
     : [];
   const names = labels(intent.conflicts, loc);

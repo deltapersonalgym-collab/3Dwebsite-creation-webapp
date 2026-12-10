@@ -15,23 +15,29 @@ import { factsBlock, outline, repairMessage } from '../prompts';
 import { AiError, extractJson, type ChatMessage } from '../provider';
 import { SCOPE_REF } from '../scope';
 import { AI_TEXT } from '../user-text';
+import {
+  contractProblems,
+  contractRepair,
+  contractViolations,
+  resolveEditContract,
+  type EditContract,
+} from './contract';
 import { FIELD_LABEL } from './edit-request';
 import {
   clarifyQuestion,
   conflictQuestion,
   editIntent,
-  fieldScopeProblems,
   intentProblems,
-  keepProblems,
-  resolveFieldScope,
+  shortPath,
   type FieldKind,
 } from './intent';
 
 /**
- * P1 の部分修正のプロンプトの版（.6：依頼の文を変える項目・変えない項目・新しい文言に分け、決まった部品の頼まれた
- * 項目だけを変えてよい項目にする。変えないように頼まれた項目をプロンプトに示す。P1-A-004 の 3 回目）
+ * P1 の部分修正のプロンプトの版（.7：推論の前に「編集の契約」（変えてよいパス・変えない項目・新しい文言）を決め、
+ * 変えてよい項目と新しい文言をプロンプトに示す。契約が決まらない限定した依頼は推論せずに確かめる。P1-A-004 の 4 回目。
+ * .6：依頼の文を変える項目・変えない項目・新しい文言に分けた。3 回目）
  */
-export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-10.6';
+export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-10.7';
 
 const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
 
@@ -304,6 +310,8 @@ function focusedMessages(input: {
   allowedPaths: string[] | null;
   /** 依頼で変えないように頼まれた項目 */
   keep?: FieldKind[];
+  /** 依頼の新しい文言（契約で決まったもの） */
+  literals?: EditContract['literals'];
   rules: OpRule[] | null;
   responseLocale: 'ja' | 'en' | 'ko';
   contentLocale: 'ja' | 'en' | 'ko';
@@ -352,7 +360,7 @@ ${input.scope?.length ? input.scope.join(', ') : 'サイト全体（依頼に関
 
 ### 変更してよい項目
 ${input.allowedPaths?.length ? input.allowedPaths.join(', ') : '編集対象の中すべて'}
-${input.keep?.length ? `\n### 変えないように頼まれた項目\n${input.keep.map((f) => FIELD_LABEL[f].ja).join('、')}（今の値のまま残す）\n` : ''}
+${input.keep?.length ? `\n### 変えないように頼まれた項目\n${input.keep.map((f) => FIELD_LABEL[f].ja).join('、')}（今の値のまま残す）\n` : ''}${input.literals?.length ? `\n### 新しい文言（そのまま使う）\n${input.literals.map((l) => `${shortPath(l.path)}：「${l.values[0]}」${l.values.length > 1 ? `（または「${l.values.slice(1).join('」「')}」）` : ''}`).join('\n')}\n` : ''}
 ### 言語
 説明（summary）・確認の質問（questions）・断る理由（reason）：${LOCALE_NAME[input.responseLocale]}
 サイトの文章（見出し・本文・ボタンなど）：${LOCALE_NAME[input.contentLocale]}
@@ -446,25 +454,31 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
     responseLocale,
   });
   if (question) return { status: 'needs_input', questions: [question], totals };
-  // 見出しを変える依頼で、変える部品が 1 つに決まり、変える項目がその部品の文言だけなら、その部品の頼まれた項目だけを
-  // 文脈・使える操作・検証の対象にする（変えてよい項目の指定がない直接保存でも。P1-A-004 の 2・3 回目）。変えない
-  // 項目・新しい文言の中の言葉は、変えてよい項目にしない。利用者の選んだ範囲（opts.scope）の検証は従来どおり
-  const fieldScope = resolveFieldScope(intent, focus, opts.doc, opts.allowedPaths);
-  if (fieldScope) focus = [`section:${fieldScope.sectionId}`];
-  const rules = fieldScope
-    ? [
-        {
-          op: 'update_section' as const,
-          pageId: fieldScope.pageId,
-          sectionId: fieldScope.sectionId,
-        },
-      ]
+  // 編集の契約（P1-A-004 の 4 回目）：変えてよいパス・変えない項目・新しい文言を、推論の前に依頼の文・利用者の範囲・
+  // 変えてよい項目・文書から決める。限定した依頼で決まらなければ、推論せずに確かめる（版を作らない）。契約はモデルの
+  // 出力・直しで広げない。部品が 1 つに決まれば、その部品の項目だけを文脈・使える操作にする
+  const resolved = resolveEditContract(intent, {
+    userScope: opts.scope,
+    allowedPaths: opts.allowedPaths,
+    focus,
+    doc: opts.doc,
+    responseLocale,
+    contentLocale,
+  });
+  if ('question' in resolved)
+    return { status: 'needs_input', questions: [resolved.question], totals };
+  const contract = resolved.contract;
+  const single = contract.kind === 'fields' ? contract.target : null;
+  if (single) focus = [`section:${single.sectionId}`];
+  const rules = single
+    ? [{ op: 'update_section' as const, pageId: single.pageId, sectionId: single.sectionId }]
     : allowedOps(focus, opts.doc, opts.allowedPaths);
   const messages = focusedMessages({
     instruction: opts.instruction,
     scope: focus,
-    allowedPaths: fieldScope ? fieldScope.paths : (opts.allowedPaths ?? null),
+    allowedPaths: permitText(contract) ?? opts.allowedPaths ?? null,
     keep: intent.keep,
+    literals: contract.literals,
     rules,
     responseLocale,
     contentLocale,
@@ -489,21 +503,29 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
     // 対象・操作の書き方の揺れ（theme:… ・山かっこ・種類のない id・ページの id の取り違え）は、決定的に直せるものだけを
     // 直してから検証する（P0 と共有する検証は変えない）
     raw = normalizeEditOutput(raw, opts.doc);
-    // 利用者の選んだ範囲（opts.scope）で P0 と同じ検証をし、P1 の使える操作を足して確かめる
-    // 依頼の意図（ページの追加・見出し）に合わない操作も直させる（P1-A-004）。編集の範囲が決まれば、その項目の外の
-    // 変更を、決まらなければ変えないように頼まれた項目の変更を直させる（P1-A-004 の 3 回目）
+    // 利用者の選んだ範囲（opts.scope）で P0 と同じ検証をし、P1 の使える操作・依頼の意図（ページの追加・見出し）・
+    // 編集の契約を足して確かめる（P1-A-004）
     const r = interpretEditOutput(raw, opts, (ops) => [
       ...opProblems(ops, rules),
       ...intentProblems(intent, ops, opts.doc),
-      ...(fieldScope
-        ? fieldScopeProblems(fieldScope, ops, opts.doc)
-        : keepProblems(intent, ops, opts.doc)),
+      ...contractProblems(contract, ops, opts.doc),
     ]);
     if ('problems' in r) {
       problems = r.problems;
       lastScopeIssue = r.scope ?? null;
       messages.push(repairMessage(problems));
       continue;
+    }
+    // 保存・提案の前の最後の確かめ：操作を当てた実際の文書の変化を、契約と照らす（モデルの宣言した対象・直しの出力で
+    // 契約は広がらない）。外れていれば直させ、直らなければ保存しない（対象外の変更として失敗）
+    if (r.status === 'applied') {
+      const issues = contractViolations(contract, opts.doc, r.document);
+      if (issues.length) {
+        problems = contractRepair(contract, issues);
+        lastScopeIssue = issues.map((i) => shortPath(i.path));
+        messages.push(repairMessage(problems));
+        continue;
+      }
     }
     // 何も変わらない出力は成功として扱わない（F20。開発用の E01・E12 の手元の実モデル：今と同じ値を書き直して
     // 「変更しました」と要約した）。一度だけ、依頼に合う変更か確認の質問を求める。直しの後も変わらなければ、要約を
@@ -530,6 +552,23 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
       totals,
     );
   throw invalid(problems, totals);
+}
+
+/**
+ * プロンプトの「変更してよい項目」：部品が 1 つに決まれば部品の中のパス（props.heading）、そうでなければ文書の中の
+ * 場所（section:…・page:….scene・theme）と、追加・削除・並べ替えの向き。範囲を狭めない契約は null
+ */
+function permitText(contract: EditContract): string[] | null {
+  if (contract.permit === null) return null;
+  if (contract.kind === 'fields')
+    return contract.permit.map((p) => p.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, ''));
+  const mode = { add: '追加だけ', remove: '削除だけ', reorder: '並べ替えだけ' } as const;
+  return [
+    ...contract.permit.map(shortPath),
+    ...contract.membership.map(
+      (m) => `${shortPath(m.path)}（${mode[m.mode]}${m.ids ? `：${m.ids.join(', ')}` : ''}）`,
+    ),
+  ];
 }
 
 const NO_CHANGE_PROBLEM =

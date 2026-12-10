@@ -958,7 +958,7 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
       expect(repair).toContain(shown);
       expect(repair).toMatch(
         new RegExp(
-          `section:${HERO} の props\\.heading（今は「${ORIGINAL_HEADING}」）だけ|update_section`,
+          `section:${HERO}\\.props\\.heading（今は「${ORIGINAL_HEADING}」）だけ|update_section`,
         ),
       );
       expect(await revisions()).toBe(revs + 1);
@@ -1039,7 +1039,12 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
         allowedPaths: ['props.heading'],
       });
       expect(run.status).toBe('succeeded');
-      expect(repairOf(requests[1]!)).toMatch(/変更してよい項目（props\.heading）の外/);
+      // 4 回目から：変えてよい項目の指定は編集の契約との重なりになり、契約の検査が先に直させる（P0 の検査も後で働く）
+      const repair = repairOf(requests[1]!);
+      expect(repair).toMatch(
+        /変えてよいのは section:sec_hero000001\.props\.heading（今は「[^」]+」）だけ/,
+      );
+      expect(repair).toContain(`section:${HERO}.props.primaryCta.label`);
       const [row] = await withOrg(db, owner.ctx.orgId, (tx) =>
         tx.select().from(aiRuns).where(eq(aiRuns.id, run.id)),
       );
@@ -1418,7 +1423,21 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
       await expectLiveUnchanged(was.published, was.ko, was.ja);
     });
 
-    it('範囲が決まらない依頼（見出しと画像）でも、変えないように頼まれたボタンの変更は直させる', async () => {
+    // 4 回目で変えた期待：3 回目は範囲が決まらないまま推論して、変えない項目だけを確かめた。4 回目は、範囲にない項目
+    // （このページに画像はない）を含む限定した依頼（ボタンはそのまま）を、推論せずに確かめる（ページ全体に広げない）
+    it('範囲にない項目（画像）を含む限定した依頼は、推論せずに確かめ、版を作らない（4 回目で変更）', async () => {
+      const before = (await getDraft(owner.ctx, siteId)).document;
+      const revs = await revisions();
+      scripted = [];
+      const run = await ask('見出しを新しい光に変えて、画像も明るくして。ボタンはそのままで', 'ja');
+      expect(run.status).toBe('needs_input');
+      expect(run.questions![0]).toMatch(/画像が見つかりません/);
+      expect(requests).toHaveLength(0);
+      expect(await revisions()).toBe(revs);
+      expect((await getDraft(owner.ctx, siteId)).document).toEqual(before);
+    });
+
+    it('範囲を狭めない広い依頼でも、変えないように頼まれたボタンの変更は直させる', async () => {
       const before = (await getDraft(owner.ctx, siteId)).document;
       const revs = await revisions();
       scripted = [
@@ -1428,7 +1447,7 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
         }),
         out({ heading: '新しい光' }),
       ];
-      const run = await ask('見出しを新しい光に変えて、画像も明るくして。ボタンはそのままで', 'ja');
+      const run = await ask('全体的にもっと明るい雰囲気にして。ボタンはそのままで', 'ja');
       expect(run.status).toBe('succeeded');
       const repair = repairOf(requests[1]!);
       expect(repair).toMatch(/変えないように頼まれた項目（ボタンの文言）が変わっています/);
