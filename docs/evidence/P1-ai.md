@@ -76,7 +76,7 @@
 | `a094c33`・`2afeb38` | 証跡（[00000 節](#00000-独立監査-5-回目chatgpt-の再監査の判定とp1-a-004-の修正守る値限定した依頼--実装者の検証済み再監査待ち)・[p1/a004/r5](p1/a004/r5/README.md)）・台帳・`a094c33` の CI。コードは `7c18811` と同じ（`2afeb38` は独立監査 6 回目の対象の証跡の先頭） |
 | `aad0bda` | 独立監査 6 回目の P1-A-004：編集の契約の許可を「対象 × 葉 × 端末 × 操作の向き × 並び × 守る値 × 新しい文言」の組で持つ。スマホだけ・PC だけの依頼はその端末の葉だけ（共通の並び・追加・削除は確かめる）。対象を決めた移動は動かす部品の id を持ち、ほかの部品の相対の順を守る。ボタンの項目の変更・削除・追加を分け、削除・追加は有無だけを許す（必須の文言・リンク先だけの削除は確かめる）。限定と「ほかもすべて」の食い違い・範囲にない名指しの部品は確かめる。契約を凍結する。手順の版 `p1-2026-12-10.13`（[000000 節](#000000-独立監査-6-回目chatgpt-の再監査の判定とp1-a-004-の修正許可の組--実装者の検証済み再監査待ち)） |
 | `f353ca7` | 英語の「on my phone」「for the computer」を端末として読む（「phone number」と区別するため前置詞の付いた形だけ）。手順の版 `p1-2026-12-10.14`。**この回の最後のコード（再監査待ち）** |
-| この記録 | 証跡（[000000 節](#000000-独立監査-6-回目chatgpt-の再監査の判定とp1-a-004-の修正許可の組--実装者の検証済み再監査待ち)・[p1/a004/r6](p1/a004/r6/README.md)）・台帳。コードは `f353ca7` と同じ |
+| `52543cf`・この記録 | 証跡（[000000 節](#000000-独立監査-6-回目chatgpt-の再監査の判定とp1-a-004-の修正許可の組--実装者の検証済み再監査待ち)・[p1/a004/r6](p1/a004/r6/README.md)）・台帳・`52543cf` の CI。コードは `f353ca7` と同じ（この記録のコミットが再監査に渡す証跡の先頭） |
 
 ## 000000. 独立監査 6 回目（ChatGPT の再監査）の判定と、P1-A-004 の修正（許可の組） — 実装者の検証済み・再監査待ち
 
@@ -121,7 +121,7 @@
 | この回の新しい試験の前後（`-t "6 回目"`） | `7c18811` で 82 件中 **66 失敗**・16 合格、`f353ca7` で 83 件すべて合格（[compare.txt](p1/a004/r6/compare.txt)） |
 | CI（`f353ca7`） | **合格**：[push run 48551440843](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48551440843)・[プルリクエスト run 48551456919](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48551456919)。どちらも verify：actionlint、単体/結合（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 1343 合格＋ビルドの前に skip した実際の Chromium 3 件）、ビルドの後の段で `browser-reviewer.test.ts` 4 合格、画面の試験 89 合格・失敗 0・skip 31。image も合格 |
 | CI（途中のコード `aad0bda`） | 合格：[push run 48549314015](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48549314015)・[プルリクエスト run 48549320322](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48549320322) |
-| CI（証跡のコミット） | この記録のコミットの push の後に確かめる（台帳と次の記録に書く） |
+| CI（証跡のコミット `52543cf`） | **合格**：[push run 48554713687](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48554713687)・[プルリクエスト run 48554724339](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48554724339)。どちらも verify（単体/結合：SDK 13・スキーマ 49・サンプル拡張 5・アプリ 1343 合格＋skip 3、実際の Chromium 4 合格、画面の試験 89 合格・失敗 0・skip 31）と image が合格。CI を記録したこのコミットの run は、push の後に確かめる |
 
 | 領域 | ファイル（件数） |
 |---|---|
