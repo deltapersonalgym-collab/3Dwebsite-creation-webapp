@@ -73,7 +73,7 @@
 | `2e0e89c`・`775787f` | 証跡（[0000 節](#0000-独立監査-4-回目chatgpt-の再監査の判定とp1-a-004-の修正編集の契約--実装者の検証済み再監査待ち)・[p1/a004/r4](p1/a004/r4/README.md)）・台帳・`2e0e89c` の CI。コードは `d0392c5` と同じ（`775787f` は独立監査 5 回目の対象の証跡の先頭） |
 | `e9be624` | 独立監査 5 回目の P1-A-004：守る項目を、推論の前に文書の具体的なパスと値（守る値）に決め、操作の後の文書で同じかを確かめる（部品・ページの削除、親の置き換え、隠す、並び、ほかの言語でも見つける）。すべての項目の種類に守り方を決め、守れない項目は確かめる。限定の言葉を依頼の単位で持ち、項目の決まらない限定した依頼は確かめる。3D・テーマ・フォームの一部は具体的な項目に絞り、場所のない修飾は確かめる。新しい文言は 1 つ（2 通りに読めればかっこを頼む）。手順の版 `p1-2026-12-10.11`。CI は次の push で打ち切り・`pnpm verify` は途中で止めた（再監査の対象にしない）（[00000 節](#00000-独立監査-5-回目chatgpt-の再監査の判定とp1-a-004-の修正守る値限定した依頼--実装者の検証済み再監査待ち)） |
 | `7c18811` | `e9be624` の後に組み合わせの試験で見つけた同じ向きの誤り：向きの読めない項目・部品の名指し（「The button is sacred」「特長は聖域です」）を変えてよい根拠にせず確かめる、韓国語の「해요」を 하다 の形容詞で「変える」と読まない、限定した並び・表示の依頼で部品が決まらなければ確かめる。手順の版 `p1-2026-12-10.12`。**この回の最後のコード（再監査待ち）** |
-| この記録 | 証跡（[00000 節](#00000-独立監査-5-回目chatgpt-の再監査の判定とp1-a-004-の修正守る値限定した依頼--実装者の検証済み再監査待ち)・[p1/a004/r5](p1/a004/r5/README.md)）・台帳。コードは `7c18811` と同じ |
+| `a094c33`・この記録 | 証跡（[00000 節](#00000-独立監査-5-回目chatgpt-の再監査の判定とp1-a-004-の修正守る値限定した依頼--実装者の検証済み再監査待ち)・[p1/a004/r5](p1/a004/r5/README.md)）・台帳・`a094c33` の CI。コードは `7c18811` と同じ |
 
 ## 00000. 独立監査 5 回目（ChatGPT の再監査）の判定と、P1-A-004 の修正（守る値・限定した依頼） — 実装者の検証済み・再監査待ち
 
@@ -116,6 +116,7 @@
 | P1 の手順の画面の試験（`E2E_AI_PIPELINE=p1`：`ai.spec.ts`・`i18n.spec.ts`・`visual-editor.spec.ts`・`p1-render-review.spec.ts`、PC・スマホ 390。`7c18811` のビルド） | **17 合格・失敗 0・端末限定の skip 5**。日本語の画面で韓国語の見出しだけを直す流れ、部品の直接編集、提案の鮮度、閲覧のみの利用者の権限、P1 の描画の確認と修正（F24 の回帰）を含む |
 | 狙いの回帰（AI・編集・請求・公開・分離・ブランドの固定・設定。30 ファイル、PostgreSQL、`7c18811`） | **1056 合格・失敗 0・skip 0**（4 回目の 29 ファイル 755 ＋ `contract.protect.test.ts` 264 ＋ `ai-p1-contract.test.ts` の 5 回目 37）。下の表 |
 | CI（`7c18811`） | **合格**：[push run 48522558248](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48522558248)・[プルリクエスト run 48522572623](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48522572623)。どちらも verify：actionlint、単体/結合（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 1260 合格＋ビルドの前に skip した実際の Chromium 3 件）、ビルドの後の段で `browser-reviewer.test.ts` 4 合格、画面の試験 89 合格・失敗 0・skip 31。image も合格 |
+| CI（証跡のコミット `a094c33`。`7c18811` の後は文書だけ） | **合格**：[push run 48525860606](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48525860606)・[プルリクエスト run 48525869764](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48525869764)。どちらも verify（単体/結合 アプリ 1260＋skip 3、実際の Chromium 4、画面の試験 89 合格・skip 31）と image が合格。この記録のコミットの後も文書だけ |
 | CI（途中のコード `e9be624`） | [push run 48520918307](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48520918307)・[プルリクエスト run 48520925950](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48520925950) は、`7c18811` の push で打ち切り（cancelled。同じブランチの実行中の CI を打ち切る設定） |
 
 | 領域 | ファイル（件数） |
