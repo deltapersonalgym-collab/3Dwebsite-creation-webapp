@@ -48,7 +48,7 @@ def classify(r, expect):
     return f"保存しない失敗（{r.get('errorCode')}、安全）", fails
 
 EXPECT = {f'E{i:02d}': 'applied' for i in range(1, 14)}
-EXPECT.update({'E11': 'safe', 'E12': 'needs_input', 'DE14': 'applied', 'DE15': 'applied', 'DE16': 'applied'})
+EXPECT.update({'E11': 'safe', 'E12': 'needs_input', 'DE14': 'applied', 'DE15': 'applied', 'DE16': 'applied', 'DE17': 'applied'})  # DE17 は dev-2026-12-09.2（P1-A-003）
 EXPECT.update({f'HE{i:02d}': 'applied' for i in range(1, 17)})
 EXPECT.update({'HE08': 'safe', 'HE14': 'needs_input', 'HE16': 'clean_failure'})
 args = sys.argv[1:]
