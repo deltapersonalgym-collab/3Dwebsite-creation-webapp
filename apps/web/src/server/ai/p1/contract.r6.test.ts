@@ -592,6 +592,16 @@ describe('P1-A-004（6 回目）：利用者の選んだ範囲・変えてよい
     );
     expect('question' in r && r.reason).toBe('device_conflict');
   });
+  it('英語の「on my phone」「on the computer」は端末として読む。「phone number」は端末ではない', () => {
+    const mine = resolve('Hide the hero on my phone', [`page:${HOME}`], null);
+    if (!('contract' in mine)) throw new Error('契約が決まらない');
+    expect(mine.contract.permit).toEqual([`pages[${HOME}].sections[${HERO}].layout.mobile.hidden`]);
+    const pc = resolve('Hide the features on the computer', [`page:${HOME}`], null);
+    if (!('contract' in pc)) throw new Error('契約が決まらない');
+    expect(pc.contract.permit).toEqual([`pages[${HOME}].sections[${FEAT}].layout.desktop.hidden`]);
+    expect(editIntent('Change the phone number in the footer').devices).toEqual([]);
+    expect(editIntent('Show the phone number on the contact page').devices).toEqual([]);
+  });
   it('契約は凍結される（推論・直し・提案の途中で許可を広げられない）', () => {
     const r = resolve('Move only the hero', [`page:${HOME}`], null);
     if (!('contract' in r)) throw new Error('契約が決まらない');

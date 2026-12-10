@@ -474,17 +474,18 @@ export type Structure = 'add' | 'remove' | 'move' | 'hide';
 /**
  * 端末（P1-A-004 の 6 回目）。依頼が端末を名指ししたら、その端末だけの変更として読む（スマホの並び・表示、3D のスマホの
  * 設定）。端末ごとに分けられない項目（文言・色・部品の追加や削除）に端末を付けた依頼は、契約で確かめる。かっこの中・
- * 新しい文言の中は読まない。「電話番号」の phone は端末ではないので含めない
+ * 新しい文言の中は読まない。phone・computer は「phone number」と区別するため、「on my phone」「for the computer」の
+ * ように前置詞の付いた形だけを端末として読む
  */
 export type Device = 'mobile' | 'desktop';
 const DEVICE_WORDS: [Device, RegExp][] = [
   [
     'mobile',
-    /スマホ|スマートフォン|モバイル|携帯(?:電話)?(?!番号)|(?<![A-Za-z])(?:mobile|smartphones?|cell\s*phones?|small\s+screens?)(?![A-Za-z])|모바일|스마트폰|휴대폰|핸드폰/gi,
+    /スマホ|スマートフォン|モバイル|携帯(?:電話)?(?!番号)|(?<![A-Za-z])(?:mobile|smartphones?|cell\s*phones?|small\s+screens?|(?:on|for)\s+(?:(?:my|a|the|your|their|our)\s+)?phones?)(?![A-Za-z])|모바일|스마트폰|휴대폰|핸드폰/gi,
   ],
   [
     'desktop',
-    /パソコン|デスクトップ|(?<![A-Za-z])(?:PC|PCs|desktops?|laptops?|large\s+screens?|wide\s+screens?)(?![A-Za-z])|데스크톱|데스크탑|컴퓨터|노트북/gi,
+    /パソコン|デスクトップ|(?<![A-Za-z])(?:PC|PCs|desktops?|laptops?|large\s+screens?|wide\s+screens?|(?:on|for)\s+(?:(?:my|a|the|your|their|our)\s+)?computers?)(?![A-Za-z])|데스크톱|데스크탑|컴퓨터|노트북/gi,
   ],
 ];
 /** 端末の言い方と、続く助詞（「スマホでの」「모바일에서」）。日本語・韓国語の節の区切りでは、助詞と同じに読む */
