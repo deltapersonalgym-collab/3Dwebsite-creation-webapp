@@ -2,7 +2,14 @@ import type { EditOp } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
 import { DEV_EDITS } from '../eval/set-dev';
 import { editFixtureDoc } from '../fixtures';
-import { clarifyQuestion, editIntent, headingCandidates, intentProblems } from './intent';
+import {
+  clarifyQuestion,
+  editIntent,
+  headingCandidates,
+  headingFieldProblems,
+  intentProblems,
+  resolveHeadingTarget,
+} from './intent';
 
 const doc = editFixtureDoc();
 
@@ -312,6 +319,113 @@ describe('部品の種類の意図（P1-A-004 の再評価・E05）', () => {
         allowedPaths: null,
         userScope: null,
         focus: ['theme'],
+      }),
+    ).toBeNull();
+  });
+});
+
+// P1-A-004（2 回目）：見出しだけの依頼で、決まった見出しの文言（props.heading）のほかを変えない。
+// 開発用の固定のサイト（M04 の照明の会社）と、保留の課題ではない文で試す
+describe('見出しだけの依頼の対象と項目（P1-A-004 の 2 回目）', () => {
+  const HOME = 'pg_home000001';
+  const HERO = 'sec_hero000001';
+  const FEAT = 'sec_feat000001';
+  const upd = (sectionId: string, props: Record<string, unknown>): EditOp =>
+    ({ op: 'update_section', pageId: HOME, sectionId, changes: { props } }) as EditOp;
+  const cta = (label: string) => ({
+    label,
+    action: { type: 'page', pageId: 'pg_cont000001' },
+  });
+
+  it.each([
+    ['見出しを「やわらかな光の店」に変えて', true],
+    ['見出しを短くして', true],
+    ['Change the heading to "Calm light"', true],
+    ['Change the heading text to "Calm light"', true],
+    ['제목을 "부드러운 빛"으로 바꿔 주세요', true],
+    ['特長の見出しを「選ばれる理由」に', true],
+    // 複数の項目・ほかの言葉を名指しした依頼は見出しだけではない（両方を変えてよい）
+    ['見出しを「やわらかな光の店」に、ボタンの文言を「カタログを見る」に変えて', false],
+    ['見出しと小見出しを短くして', false],
+    ['Change the heading and the button label', false],
+    ['Shorten the heading and the description', false],
+    ['제목과 버튼 문구를 바꿔 주세요', false],
+    ['見出しを変えて、背景の色も明るく', false],
+    ['ボタンの文言を変えて', false],
+    ['ページのタイトルを「R1」に変えて', false],
+  ])('%s → 見出しだけ=%s', (text, want) => {
+    expect(editIntent(text).headingOnly).toBe(want);
+  });
+
+  it('ページを選んだ見出しだけの依頼は、そのページの先頭の見出しに決まる。変えてよい項目の指定・複数の項目の依頼では決めない', () => {
+    const intent = editIntent('見出しを「やわらかな光の店」に変えて');
+    expect(resolveHeadingTarget(intent, [`page:${HOME}`], doc, undefined)).toEqual({
+      pageId: HOME,
+      sectionId: HERO,
+      heading: '空間を照らす、静かな光',
+    });
+    // 部品の種類を名指ししたら、その種類の部品の見出し
+    expect(
+      resolveHeadingTarget(
+        editIntent('特長の見出しを「選ばれる理由」に'),
+        [`page:${HOME}`],
+        doc,
+        null,
+      )?.sectionId,
+    ).toBe(FEAT);
+    // 変えてよい項目を利用者が指定したら、その指定で確かめる（ここでは決めない）
+    expect(resolveHeadingTarget(intent, [`section:${HERO}`], doc, ['props.heading'])).toBeNull();
+    // 候補が複数（ページを 2 つ選んだ）なら決めない（確認の質問）
+    expect(
+      resolveHeadingTarget(intent, [`page:${HOME}`, 'page:pg_prod000001'], doc, null),
+    ).toBeNull();
+    const multi = editIntent('見出しを「A」に、ボタンの文言を「B」に変えて');
+    expect(resolveHeadingTarget(multi, [`page:${HOME}`], doc, null)).toBeNull();
+  });
+
+  it('見出しの文言だけの変更は問題なし。小見出しだけ・ほかの部品・見出しとボタンの変更は、決まった見出しを示して問題にする', () => {
+    const target = { pageId: HOME, sectionId: HERO, heading: '空間を照らす、静かな光' };
+    expect(headingFieldProblems(target, [upd(HERO, { heading: 'やわらかな光の店' })], doc)).toEqual(
+      [],
+    );
+    const sub = headingFieldProblems(target, [upd(HERO, { subheading: 'やわらかな光の店' })], doc);
+    expect(sub.join()).toMatch(
+      /section:sec_hero000001 の props\.heading（今は「空間を照らす、静かな光」）だけ/,
+    );
+    expect(sub.join()).toContain(`section:${HERO}.props.subheading`);
+    const other = headingFieldProblems(target, [upd(FEAT, { heading: 'やわらかな光の店' })], doc);
+    expect(other.join()).toContain(`section:${FEAT}.props.heading`);
+    const both = headingFieldProblems(
+      target,
+      [upd(HERO, { heading: 'やわらかな光の店', primaryCta: cta('カタログを見る') })],
+      doc,
+    );
+    expect(both.join()).toContain(`section:${HERO}.props.primaryCta.label`);
+    // 当てられない操作はここでは見ない（後の検証で再依頼）
+    expect(headingFieldProblems(target, [upd('sec_none', { heading: 'x' })], doc)).toEqual([]);
+  });
+
+  it('見出しだけの依頼で、選んだ範囲に見出しがなければ、サイトの見出しを候補に挙げて確かめる', () => {
+    const noHeading = structuredClone(doc);
+    const hero = noHeading.pages[0]!.sections[0]!.props as Record<string, unknown>;
+    delete hero.heading;
+    const q = clarifyQuestion(editIntent('見出しを「やわらかな光の店」に変えて'), {
+      userScope: [`section:${HERO}`],
+      allowedPaths: null,
+      focus: [`section:${HERO}`],
+      doc: noHeading,
+      responseLocale: 'ja',
+    });
+    expect(q).toMatch(/見出しが見つかりません/);
+    expect(q).toMatch(/「トップ」の「特長」/);
+    // 変えてよい項目を利用者が指定したときは確かめない（その指定で検証する）
+    expect(
+      clarifyQuestion(editIntent('見出しを「やわらかな光の店」に変えて'), {
+        userScope: [`section:${HERO}`],
+        allowedPaths: ['props.heading'],
+        focus: [`section:${HERO}`],
+        doc: noHeading,
+        responseLocale: 'ja',
       }),
     ).toBeNull();
   });

@@ -469,6 +469,7 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
     mode?: 'apply' | 'propose';
     scope?: string[];
     allowedPaths?: string[];
+    contentLocale?: 'ja' | 'ko';
   }) {
     const d = await getDraft(owner.ctx, siteId);
     const { run } = await requestAiRun(owner.ctx, siteId, {
@@ -477,7 +478,7 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
       instruction: body.instruction,
       ...(body.scope ? { scope: body.scope } : {}),
       ...(body.allowedPaths ? { allowedPaths: body.allowedPaths } : {}),
-      contentLocale: 'ja',
+      contentLocale: body.contentLocale ?? 'ja',
       responseLocale: 'ja',
       requestId: rid(),
       baseRevisionId: d.revision.id,
@@ -883,5 +884,207 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
     expect(asked.status).toBe('needs_input');
     expect(asked.questions).toEqual(['どこを、どう変えますか？']);
     expect(await revisions()).toBe(revs);
+  });
+  describe('P1-A-004（2 回目）：ページを選んだ見出しだけの依頼は、決まった見出しの文言だけを変える（変えてよい項目の指定なし）', () => {
+    const NEW = 'やわらかな光の店';
+    const CONTACT_ACTION = { type: 'page', pageId: CONTACT };
+    const out = (sectionId: string, props: Record<string, unknown>) => ({
+      status: 'ok',
+      summary: `見出しを「${NEW}」に変更しました`,
+      targets: [`section:${sectionId}`],
+      ops: [{ op: 'update_section', pageId: HOME, sectionId, changes: { props } }],
+    });
+    const RIGHT = out(HERO, { heading: NEW });
+    /** 誤り：見出しではなく小見出しだけを変えた */
+    const SUB_ONLY = out(HERO, { subheading: NEW });
+    /** 誤り：同じページのほかの部品（特長）の見出しを変えた */
+    const OTHER_SECTION = out('sec_feat000001', { heading: NEW });
+    /** 誤り：見出しと一緒にボタン（CTA）の文言も変えた */
+    const WITH_CTA = out(HERO, {
+      heading: NEW,
+      primaryCta: { label: 'カタログを見る', action: CONTACT_ACTION },
+    });
+    const ask = () => edit({ instruction: `見出しを「${NEW}」に変えて`, scope: [`page:${HOME}`] });
+    /** 変わったのがトップのメインビジュアルの見出し（原文）だけ */
+    function expectOnlyHeroHeading(before: SiteDocument, after: SiteDocument) {
+      expect(heading(after, HERO)).toBe(NEW);
+      const strip = (d: SiteDocument) => {
+        const c = structuredClone(d);
+        (
+          c.pages.find((p) => p.id === HOME)!.sections.find((x) => x.id === HERO)!.props as {
+            heading?: string;
+          }
+        ).heading = '';
+        return c;
+      };
+      expect(strip(after)).toEqual(strip(before));
+      // メニュー・ページのタイトル・ほかの言語（韓国語の訳）は変わらない
+      expect(after.navigation).toEqual(before.navigation);
+      expect(after.pages.map((p) => p.title)).toEqual(before.pages.map((p) => p.title));
+      expect(after.translations).toEqual(before.translations);
+    }
+
+    it('正しい見出しだけの出力は、推論 1 回で版を 1 つ作り、その見出しだけを変える', async () => {
+      const before = (await getDraft(owner.ctx, siteId)).document;
+      const was = await live();
+      const revs = await revisions();
+      scripted = [RIGHT];
+      const run = await ask();
+      expect(run.status).toBe('succeeded');
+      expect(requests.map((r) => r.schemaName)).toEqual(['site_edit']);
+      // 文脈と使える操作は決まった見出しだけ（同じページのほかの部品の文章を送らない）
+      const sent = requests[0]!.messages.map((m) => m.content).join('\n');
+      expect(sent).toContain(HERO);
+      expect(sent).toContain('props.heading');
+      expect(sent).not.toContain('調光');
+      expect(await revisions()).toBe(revs + 1);
+      expectOnlyHeroHeading(before, (await getDraft(owner.ctx, siteId)).document);
+      await expectLiveUnchanged(was.published, was.ko, was.ja);
+    });
+
+    it.each([
+      ['小見出しだけを変えた', SUB_ONLY, `section:${HERO}.props.subheading`],
+      ['ほかの部品の見出しを変えた', OTHER_SECTION, 'update_section（sec_feat000001）'],
+      ['見出しと一緒にボタンの文言を変えた', WITH_CTA, `section:${HERO}.props.primaryCta.label`],
+    ])('%s出力は直させ、直しの後の正しい出力で版を 1 つだけ作る', async (_name, wrong, shown) => {
+      const before = (await getDraft(owner.ctx, siteId)).document;
+      const was = await live();
+      const revs = await revisions();
+      scripted = [wrong, RIGHT];
+      const run = await ask();
+      expect(run.status).toBe('succeeded');
+      expect(requests.map((r) => r.schemaName)).toEqual(['site_edit', 'site_edit']);
+      const repair = repairOf(requests[1]!);
+      expect(repair).toContain(shown);
+      expect(repair).toMatch(
+        new RegExp(
+          `section:${HERO} の props\\.heading（今は「${ORIGINAL_HEADING}」）だけ|update_section`,
+        ),
+      );
+      expect(await revisions()).toBe(revs + 1);
+      expectOnlyHeroHeading(before, (await getDraft(owner.ctx, siteId)).document);
+      await expectLiveUnchanged(was.published, was.ko, was.ja);
+    });
+
+    it.each([
+      ['小見出しだけを変えた', SUB_ONLY],
+      ['ほかの部品の見出しを変えた', OTHER_SECTION],
+      ['見出しと一緒にボタンの文言を変えた', WITH_CTA],
+    ])('直させても%sままなら、保存せずに失敗にする（版を作らない）', async (_name, wrong) => {
+      const before = await getDraft(owner.ctx, siteId);
+      const was = await live();
+      const revs = await revisions();
+      scripted = [wrong, wrong];
+      const run = await ask();
+      expect(run.status).toBe('failed');
+      expect(run.error?.code).toBe('ai_out_of_scope');
+      expect(run.error?.retryable).toBe(false);
+      expect(requests).toHaveLength(2);
+      expect(run.resultRevisionId).toBeFalsy();
+      expect(await revisions()).toBe(revs);
+      const now = await getDraft(owner.ctx, siteId);
+      expect(now.revision.id).toBe(before.revision.id);
+      expect(now.document).toEqual(before.document);
+      await expectLiveUnchanged(was.published, was.ko, was.ja);
+    });
+
+    it('見出しとボタンの文言を名指しした依頼は、両方を変えてよい（行き先は変えない）', async () => {
+      const before = (await getDraft(owner.ctx, siteId)).document;
+      const revs = await revisions();
+      scripted = [WITH_CTA];
+      const run = await edit({
+        instruction: `見出しを「${NEW}」に、ボタンの文言を「カタログを見る」に変えて`,
+        scope: [`page:${HOME}`],
+      });
+      expect(run.status).toBe('succeeded');
+      expect(requests).toHaveLength(1);
+      expect(await revisions()).toBe(revs + 1);
+      const after = (await getDraft(owner.ctx, siteId)).document;
+      const hero = after.pages[0]!.sections.find((x) => x.id === HERO)!.props as {
+        heading: string;
+        primaryCta: { label: string; action: unknown };
+      };
+      expect(hero.heading).toBe(NEW);
+      expect(hero.primaryCta).toEqual({ label: 'カタログを見る', action: CONTACT_ACTION });
+      expect(after.navigation).toEqual(before.navigation);
+      expect(after.translations).toEqual(before.translations);
+    });
+
+    it('ページを 2 つ選んだ見出しだけの依頼は、推論せずに候補を挙げて確かめ、版を作らない', async () => {
+      const before = await getDraft(owner.ctx, siteId);
+      const revs = await revisions();
+      scripted = [];
+      const run = await edit({
+        instruction: `見出しを「${NEW}」に変えて`,
+        scope: [`page:${HOME}`, `page:${PROD}`],
+      });
+      expect(run.status).toBe('needs_input');
+      expect(run.questions![0]).toMatch(/どの見出しを変えますか/);
+      expect(run.questions![0]).toContain(`「トップ」の「${ORIGINAL_HEADING}」`);
+      expect(run.questions![0]).toContain('「リングライト R1」の「リングライト R1」');
+      expect(requests).toHaveLength(0);
+      expect(await revisions()).toBe(revs);
+      expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
+    });
+
+    it('部品を選んだ提案（変えてよい項目 props.heading）は従来どおり：ボタンも変えた出力は直させ、見出しだけを提案する', async () => {
+      const before = await getDraft(owner.ctx, siteId);
+      const was = await live();
+      const revs = await revisions();
+      scripted = [WITH_CTA, RIGHT];
+      const run = await edit({
+        instruction: `見出しを「${NEW}」に変えて`,
+        mode: 'propose',
+        scope: [`section:${HERO}`],
+        allowedPaths: ['props.heading'],
+      });
+      expect(run.status).toBe('succeeded');
+      expect(repairOf(requests[1]!)).toMatch(/変更してよい項目（props\.heading）の外/);
+      const [row] = await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.select().from(aiRuns).where(eq(aiRuns.id, run.id)),
+      );
+      expect(row!.proposal!.ops).toEqual(RIGHT.ops);
+      expect(await revisions()).toBe(revs);
+      expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
+      await applyProposal(owner.ctx, siteId, run.id);
+      expect(await revisions()).toBe(revs + 1);
+      expectOnlyHeroHeading(before.document, (await getDraft(owner.ctx, siteId)).document);
+      await expectLiveUnchanged(was.published, was.ko, was.ja);
+    });
+
+    it('韓国語版の見出しだけの依頼（ページを選ぶ・直接保存）：ボタンの訳も変えた出力は直させ、韓国語の見出しの訳だけを変える', async () => {
+      const before = (await getDraft(owner.ctx, siteId)).document;
+      const was = await live();
+      const revs = await revisions();
+      const KO = '부드러운 빛의 매장';
+      const koOut = (props: Record<string, unknown>) => ({
+        status: 'ok',
+        summary: '韓国語の見出しを変更しました',
+        targets: [`section:${HERO}`],
+        ops: [{ op: 'update_section', pageId: HOME, sectionId: HERO, changes: { props } }],
+      });
+      scripted = [
+        koOut({ heading: KO, primaryCta: { label: '카탈로그 보기', action: CONTACT_ACTION } }),
+        koOut({ heading: KO }),
+      ];
+      const run = await edit({
+        instruction: `韓国語版の見出しを「${KO}」に変えて`,
+        scope: [`page:${HOME}`],
+        contentLocale: 'ko',
+      });
+      expect(run.status).toBe('succeeded');
+      expect(repairOf(requests[1]!)).toContain(`section:${HERO}.props.primaryCta.label`);
+      expect(await revisions()).toBe(revs + 1);
+      const after = (await getDraft(owner.ctx, siteId)).document;
+      expect(after.translations!.ko![HEADING_KEY]!.v).toBe(KO);
+      // 韓国語の見出しの訳のほかは、日本語の原文・ボタンの訳・メニューを含めて同じ
+      const strip = (d: SiteDocument) => {
+        const c = structuredClone(d);
+        delete c.translations!.ko![HEADING_KEY];
+        return c;
+      };
+      expect(strip(after)).toEqual(strip(before));
+      await expectLiveUnchanged(was.published, was.ko, was.ja);
+    });
   });
 });

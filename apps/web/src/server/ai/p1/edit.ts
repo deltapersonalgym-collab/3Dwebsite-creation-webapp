@@ -15,10 +15,16 @@ import { factsBlock, outline, repairMessage } from '../prompts';
 import { AiError, extractJson, type ChatMessage } from '../provider';
 import { SCOPE_REF } from '../scope';
 import { AI_TEXT } from '../user-text';
-import { clarifyQuestion, editIntent, intentProblems } from './intent';
+import {
+  clarifyQuestion,
+  editIntent,
+  headingFieldProblems,
+  intentProblems,
+  resolveHeadingTarget,
+} from './intent';
 
-/** P1 の部分修正のプロンプトの版 */
-export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-09.4';
+/** P1 の部分修正のプロンプトの版（.5：見出しだけの依頼は、決まった見出しの文言だけを文脈・使える操作にする。P1-A-004 の 2 回目） */
+export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-10.5';
 
 const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
 
@@ -424,11 +430,23 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
     responseLocale,
   });
   if (question) return { status: 'needs_input', questions: [question], totals };
-  const rules = allowedOps(focus, opts.doc, opts.allowedPaths);
+  // 見出しだけの依頼で、変える見出しが 1 つに決まるときは、その部品の見出しの文言だけを文脈・使える操作・検証の対象に
+  // する（変えてよい項目の指定がない直接保存でも。P1-A-004 の 2 回目）。利用者の選んだ範囲（opts.scope）の検証は従来どおり
+  const headingTarget = resolveHeadingTarget(intent, focus, opts.doc, opts.allowedPaths);
+  if (headingTarget) focus = [`section:${headingTarget.sectionId}`];
+  const rules = headingTarget
+    ? [
+        {
+          op: 'update_section' as const,
+          pageId: headingTarget.pageId,
+          sectionId: headingTarget.sectionId,
+        },
+      ]
+    : allowedOps(focus, opts.doc, opts.allowedPaths);
   const messages = focusedMessages({
     instruction: opts.instruction,
     scope: focus,
-    allowedPaths: opts.allowedPaths ?? null,
+    allowedPaths: headingTarget ? ['props.heading'] : (opts.allowedPaths ?? null),
     rules,
     responseLocale,
     contentLocale,
@@ -458,6 +476,7 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
     const r = interpretEditOutput(raw, opts, (ops) => [
       ...opProblems(ops, rules),
       ...intentProblems(intent, ops, opts.doc),
+      ...(headingTarget ? headingFieldProblems(headingTarget, ops, opts.doc) : []),
     ]);
     if ('problems' in r) {
       problems = r.problems;

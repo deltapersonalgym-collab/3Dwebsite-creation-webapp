@@ -1,4 +1,4 @@
-import { applyOps, type EditOp, type SiteDocument } from '@mirai/site-schema';
+import { applyOps, partEditViolations, type EditOp, type SiteDocument } from '@mirai/site-schema';
 
 /**
  * 部分修正の依頼の意図（P1-A-004）。依頼の文から、取り違えやすい意図だけを決定的に読む：
@@ -13,6 +13,11 @@ import { applyOps, type EditOp, type SiteDocument } from '@mirai/site-schema';
 export interface EditIntent {
   addPage: boolean;
   heading: boolean;
+  /**
+   * 見出しだけの依頼（見出しのほかの項目・部品・演出の言葉がない）。対象の見出しが 1 つに決まれば、その見出しの
+   * 文言（props.heading）だけを変えてよい（P1-A-004 の 2 回目）。複数の項目を名指しした依頼は従来どおり
+   */
+  headingOnly: boolean;
   pageTitle: boolean;
   /** 依頼の文が名指しした部品の種類（重複なし）。1 種類のときだけ検査に使う */
   sectionTypes: SectionKind[];
@@ -79,12 +84,25 @@ const PAGE_TITLE = [
   /페이지\s*(의\s*)?(이름|제목|명)|메뉴\s*(의\s*)?(이름|명|항목)|탭\s*(의\s*)?(이름|제목)/,
 ];
 
+/**
+ * 見出しのほかの項目・部品・演出・構造を名指しする言葉（日本語・英語・韓国語）。1 つでもあれば見出しだけの依頼ではない
+ * （「見出しとボタンの文言を変えて」は両方を変えてよい）。言葉が漏れたときは従来どおり（制限しない）になる
+ */
+const OTHER_FIELDS = [
+  /小見出し|サブ(見出し|タイトル)|副題|説明|本文|文章|テキスト|ボタン|CTA|リンク|画像|写真|背景|色|カラー|並び|順番|順序|位置|レイアウト|項目|回転|照明|ライト|明るさ|カメラ|3D|演出|フォーム|価格|料金|余白|フォント|書体|サイズ|表示|削除|消し|全体|ほかの|他の|一緒に|あわせて|併せて|それから|あと/i,
+  /\b(sub-?heading|sub-?title|tagline|description|body|paragraph|button|cta|link|image|photo|picture|background|colou?r|order|position|layout|items?|rotat\w*|lighting|light|camera|3d|scene|animation|form|price|font|size|hide|show|remove|delete|also|as well|everything|whole|rest)\b|(?<!\b(?:heading|headline)\s)\b(?:text|copy)\b/i,
+  /부제목|부제|설명|본문|텍스트|버튼|링크|이미지|사진|배경|색|컬러|순서|위치|레이아웃|항목|회전|조명|카메라|3D|연출|양식|폼|가격|글꼴|폰트|크기|숨기|삭제|전체|다른|함께|그리고|또/,
+];
+
 export function editIntent(instruction: string): EditIntent {
   const s = withoutQuoted(instruction.normalize('NFKC'));
   const pageTitle = PAGE_TITLE.some((r) => r.test(s));
+  const addPage = ADD_PAGE.some((r) => r.test(s));
+  const heading = HEADING.some((r) => r.test(s)) && !pageTitle;
   return {
-    addPage: ADD_PAGE.some((r) => r.test(s)),
-    heading: HEADING.some((r) => r.test(s)) && !pageTitle,
+    addPage,
+    heading,
+    headingOnly: heading && !addPage && !OTHER_FIELDS.some((r) => r.test(s)),
     pageTitle,
     sectionTypes: SECTION_WORDS.filter(([, , r]) => r.test(s)).map(([t]) => t),
   };
@@ -206,8 +224,72 @@ export function clarifyQuestion(
         ko: `어느 제목을 바꿀까요? 후보: ${list}. 페이지나 섹션을 선택하고 다시 요청해 주세요.`,
       }[loc];
     }
+    // 見出しだけの依頼で、範囲の中に見出しがない（部品・演出を選んだなど）：サイトの見出しを候補に挙げて確かめる
+    if (intent.headingOnly && !cands.length && !allowedPaths?.length) {
+      const all = headingCandidates([], doc)
+        .slice(0, 6)
+        .map((c) => `「${c.pageTitle}」の「${c.heading}」`)
+        .join(loc === 'ja' ? '、' : ', ');
+      const where = describeScope(focus, doc);
+      return {
+        ja: `選んだ範囲（${where}）に見出しが見つかりません。どの見出しを変えますか？${all ? ` 候補：${all}。` : ''}見出しのある部品かページを選んで、もう一度依頼してください。`,
+        en: `No heading was found in the selected area (${where}). Which heading should change?${all ? ` Candidates: ${all}.` : ''} Select the section or page with that heading and ask again.`,
+        ko: `선택한 범위(${where})에서 제목을 찾지 못했습니다. 어느 제목을 바꿀까요?${all ? ` 후보: ${all}.` : ''} 제목이 있는 섹션이나 페이지를 선택하고 다시 요청해 주세요.`,
+      }[loc];
+    }
   }
   return null;
+}
+
+/**
+ * 見出しだけの依頼で、変える見出しが 1 つに決まるときの対象（P1-A-004 の 2 回目）。範囲（ページ・部品・対象の特定の
+ * 結果）の中の候補がちょうど 1 つのときだけ返す（複数・なしは clarifyQuestion が確かめる）。変えてよい項目
+ * （allowedPaths）を利用者が指定したときは、その指定で確かめるので返さない
+ */
+export function resolveHeadingTarget(
+  intent: EditIntent,
+  focus: string[],
+  doc: SiteDocument,
+  allowedPaths: string[] | null | undefined,
+): { pageId: string; sectionId: string; heading: string } | null {
+  if (!intent.headingOnly || allowedPaths?.length) return null;
+  const cands = headingCandidates(focus, doc, namedSectionType(intent));
+  if (cands.length !== 1) return null;
+  const { pageId, sectionId, heading } = cands[0]!;
+  return { pageId, sectionId, heading };
+}
+
+/**
+ * 見出しだけの依頼の出力が、決まった見出しの文言（props.heading）のほかを変えていないか（決定的）。小見出し・
+ * ボタン・ほかの部品・ページ・メニュー・3D の変更は問題にして直させ、直らなければ保存しない（対象外の変更として失敗）。
+ * 当てられない操作はここでは見ない（後の検証で再依頼になる）
+ */
+export function headingFieldProblems(
+  target: { pageId: string; sectionId: string; heading: string },
+  ops: EditOp[],
+  doc: SiteDocument,
+): string[] {
+  let after: SiteDocument;
+  try {
+    after = applyOps(doc, ops).document;
+  } catch {
+    return [];
+  }
+  const outside = partEditViolations(
+    doc,
+    after,
+    [`section:${target.sectionId}`],
+    ['props.heading'],
+  ).map((p) =>
+    p
+      .replace(/^pages\[[^\]]+\]\.sections\[([^\]]+)\]\.?/, 'section:$1.')
+      .replace(/^pages\[([^\]]+)\]\.?/, 'page:$1.')
+      .replace(/\.$/, ''),
+  );
+  if (!outside.length) return [];
+  return [
+    `依頼は見出しだけの変更です。変えてよいのは section:${target.sectionId} の props.heading（今は「${target.heading}」）だけです。ほかの項目・部品（${[...new Set(outside)].slice(0, 6).join(', ')}）は変えないでください`,
+  ];
 }
 
 function describeScope(scope: string[], doc: SiteDocument): string {
