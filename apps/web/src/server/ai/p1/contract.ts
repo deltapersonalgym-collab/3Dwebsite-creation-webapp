@@ -331,7 +331,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       kind: target && single && !membership.length ? 'fields' : 'paths',
       permit,
       membership,
-      literals: literalChecks(intent.literals, permit, input.contentLocale),
+      literals: literalChecks(intent.literals, permit, input.contentLocale, doc),
       target: single ? target : null,
       current,
     },
@@ -372,6 +372,9 @@ function focusPages(focus: string[] | null | undefined, doc: SiteDocument): Page
   return doc.pages.filter((p) => ids.has(p.id));
 }
 
+/** 置き換えの形でなく、作り変える言葉のある節のかっこ（今の文言を指していることがある） */
+const currentReference = (l: Literal) => l.quoted && l.placed === false && l.verbal === true;
+
 /** 名指しした部品の種類・今の文言で絞る（合う部品がなければ絞らない） */
 function narrow(comps: Comp[], intent: EditIntent): { list: Comp[]; narrowed: boolean } {
   let list = comps;
@@ -384,8 +387,12 @@ function narrow(comps: Comp[], intent: EditIntent): { list: Comp[]; narrowed: bo
       narrowed = true;
     }
   }
-  if (intent.references.length) {
-    const refs = intent.references.map(norm);
+  // 今の文言：対象を指す文言と、今の文言を指していることがあるかっこ（同じ文言の部品があるときだけ絞る）
+  const refs = [
+    ...intent.references,
+    ...intent.literals.filter(currentReference).flatMap((l) => l.values),
+  ].map(norm);
+  if (refs.length) {
     const hit = list.filter((c) => textsOf(c.section.props).some((t) => refs.includes(norm(t))));
     if (hit.length) {
       list = hit;
@@ -580,7 +587,12 @@ function structurePaths(
  * かっこのない値。「something warmer」「もっと柔らかい表現」のような説明は文言として扱わない）。サイトの文章の言語に
  * 合わない文字（日本語の版に韓国語の文言など）は、訳す依頼のこともあるので検査しない
  */
-function literalChecks(literals: Literal[], permit: string[], locale: Loc): LiteralCheck[] {
+function literalChecks(
+  literals: Literal[],
+  permit: string[],
+  locale: Loc,
+  doc: SiteDocument,
+): LiteralCheck[] {
   const out: LiteralCheck[] = [];
   const byField = new Map<FieldKind, Literal[]>();
   for (const l of literals) if (l.field) byField.set(l.field, [...(byField.get(l.field) ?? []), l]);
@@ -591,6 +603,11 @@ function literalChecks(literals: Literal[], permit: string[], locale: Loc): Lite
     if (paths.length !== 1) continue;
     if (!l.values.every((v) => fitsLocale(v, locale))) continue;
     if (!l.quoted && !l.values.every(looksLikeWording)) continue;
+    // 今の文言を指すかっこ（置き換えの形でなく、節に作り変える言葉があり、値が今の文言と同じ）：「ボタンの文言「資料を
+    // 請求」を短くして」は今の文言を示しているので、新しい文言として検査しない（今の値に「変える」依頼は変更にならない）。
+    // 置き換えの形・作り変える言葉のない節・今と違う値は、新しい文言のまま（違う値を成功にしない）
+    if (currentReference(l) && l.values.some((v) => norm(v) === norm(valueAt(doc, paths[0]!))))
+      continue;
     out.push({ path: paths[0]!, field, values: l.values });
   }
   return out;

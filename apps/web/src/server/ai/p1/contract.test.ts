@@ -356,3 +356,148 @@ describe('ほかの単一の項目・複数の項目・部品の単位の変更�
     ]);
   });
 });
+
+// 4 回目の修正の後の回帰（描画の確認の修正で見つけたもの。利用者の依頼でも同じ言い方をする）：
+// (a) 今の文言を示すかっこ（置き換えの形でなく、作り変える言葉のある節で、値が今の文言と同じ）は、新しい文言として検査
+//     しない（対象を指す今の文言）。置き換えの形・作り変える言葉のない節・今と違う値は、新しい文言のまま
+// (b) 「…を保ったまま」「…を変えずに」「…는 유지하면서」は、その目的語だけを変えない。前の述語のない節は、後ろの主な述語の
+//     向きを引き継ぐ。主な述語がなければ、従属の節の向き（変えない）のまま
+describe('今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰）', () => {
+  const withHero = (lang: 'ja' | 'en' | 'ko', props: Partial<Hero>) => {
+    const d = structuredClone(doc);
+    Object.assign(heroOf(d), props);
+    return { d, lang };
+  };
+  const resolveOn = (
+    text: string,
+    { d, lang }: { d: SiteDocument; lang: 'ja' | 'en' | 'ko' },
+    scope = `page:${HOME}`,
+  ) =>
+    resolveEditContract(editIntent(text), {
+      userScope: [scope],
+      allowedPaths: null,
+      focus: [scope],
+      doc: d,
+      responseLocale: lang,
+      contentLocale: lang,
+    });
+  const ok = (r: ReturnType<typeof resolveOn>) => {
+    if (!('contract' in r)) throw new Error(`契約が決まらない：${r.question}`);
+    return r.contract;
+  };
+  const relabel = (d: SiteDocument, edits: Partial<Hero> & { action?: boolean }) => {
+    const x = structuredClone(d);
+    const h = heroOf(x);
+    if (edits.heading !== undefined) h.heading = edits.heading;
+    if (edits.subheading !== undefined) h.subheading = edits.subheading;
+    if (edits.primaryCta) h.primaryCta = edits.primaryCta;
+    if (edits.action) h.primaryCta.action = { type: 'page', pageId: 'pg_prod000001' };
+    return x;
+  };
+
+  it.each([
+    ['ja', '資料を請求', 'ボタンの文言「資料を請求」を短くしてください', '資料'],
+    ['ja', '資料を請求', '主ボタンの文「資料を請求」を、行動が伝わるように書き換えて', '相談する'],
+    [
+      'en',
+      'Request a catalog',
+      'Shorten the button text "Request a catalog" so it fits on one line.',
+      'Get catalog',
+    ],
+    ['ko', '자료 요청하기', '버튼 문구 "자료 요청하기"를 짧게 줄여 주세요', '자료 요청'],
+  ] as const)(
+    '%s：今の文言（%s）を示したかっこは新しい文言にしない：短くした文言を通し、ほかの項目の変更は通さない',
+    (lang, current, text, shorter) => {
+      const at = withHero(lang, {
+        primaryCta: { label: current, action: { type: 'page', pageId: 'pg_cont000001' } },
+      });
+      const k = ok(resolveOn(text, at));
+      expect(k.permit).toEqual([PATH.ctaLabel]);
+      expect(k.literals).toEqual([]);
+      const label = (l: string) => ({
+        label: l,
+        action: { type: 'page', pageId: 'pg_cont000001' },
+      });
+      expect(contractViolations(k, at.d, relabel(at.d, { primaryCta: label(shorter) }))).toEqual(
+        [],
+      );
+      expect(
+        contractViolations(k, at.d, relabel(at.d, { primaryCta: label(shorter), heading: 'Z' })),
+      ).not.toEqual([]);
+      expect(
+        contractViolations(k, at.d, relabel(at.d, { primaryCta: label(shorter), action: true })),
+      ).not.toEqual([]);
+    },
+  );
+
+  it.each([
+    // 置き換えの形（に・to・로）：今と同じ値でも新しい文言（変えない依頼と同じ。違う値は通さない）
+    ['ja', '資料を請求', 'ボタンの文言を「資料を請求」に変えて'],
+    ['en', 'Request a catalog', 'Change the button text to "Request a catalog"'],
+    ['ko', '자료 요청하기', '버튼 문구를 "자료 요청하기"로 바꿔 주세요'],
+    // 作り変える言葉のない節・値を入れる言葉の節：今と同じ値でも新しい文言
+    ['ja', '資料を請求', 'ボタンの文言「資料を請求」でお願いします'],
+    ['en', 'Request a catalog', 'Set the button text "Request a catalog"'],
+  ] as const)(
+    '%s：置き換えの形・作り変える言葉のない節のかっこは、今と同じ値でも新しい文言のまま（%s 以外を通さない）',
+    (lang, current, text) => {
+      const at = withHero(lang, {
+        primaryCta: { label: current, action: { type: 'page', pageId: 'pg_cont000001' } },
+      });
+      const k = ok(resolveOn(text, at));
+      expect(k.permit).toEqual([PATH.ctaLabel]);
+      expect(k.literals).toEqual([{ path: PATH.ctaLabel, field: 'ctaLabel', values: [current] }]);
+      const changedLabel = relabel(at.d, {
+        primaryCta: { label: 'Z', action: { type: 'page', pageId: 'pg_cont000001' } },
+      });
+      expect(contractViolations(k, at.d, changedLabel).map((i) => i.kind)).toContain('literal');
+    },
+  );
+
+  it('作り変える言葉の節でも、今と違う値のかっこは新しい文言（違う値を通さない）', () => {
+    const at = withHero('ja', {});
+    const k = ok(resolveOn('ボタンの文言「お問い合わせ」を短くして', at));
+    expect(k.literals).toEqual([
+      { path: PATH.ctaLabel, field: 'ctaLabel', values: ['お問い合わせ'] },
+    ]);
+  });
+
+  it('ページを選び、ほかの部品の今の見出しを示したかっこは、その部品の見出しを対象にする', () => {
+    const at = withHero('ja', {});
+    const k = ok(resolveOn('見出し「私たちについて」を、もっと親しみやすく書き換えて', at));
+    expect(k.permit).toEqual([`pages[${HOME}].sections[sec_text000001].props.heading`]);
+    expect(k.literals).toEqual([]);
+  });
+
+  it.each([
+    ['ja', '説明文を、事実を保ったまま半分の長さに短くしてください'],
+    ['ja', '説明文を事実を変えずに短くしてください'],
+    ['ko', '설명을, 사실은 유지하면서 절반으로 줄여 주세요'],
+  ] as const)(
+    '%s：「…を保ったまま」の目的語だけを変えない。前の項目は後ろの主な述語の向き（変える）',
+    (lang, text) => {
+      const k = ok(resolveOn(text, withHero(lang, {}), `section:${HERO}`));
+      expect(k.permit).toEqual([PATH.subheading]);
+      expect(k.protect).not.toContain('body');
+    },
+  );
+
+  it('見出しは変える、ボタンは「そのままで」の従属の節（日本語）：見出しだけ、ボタンは守る', () => {
+    const r = editIntent('見出しを、ボタンはそのままで、もっと短くして');
+    expect(r.modify).toEqual(['heading']);
+    expect(r.keep).toEqual(expect.arrayContaining(['ctaLabel', 'ctaAction']));
+  });
+
+  it.each([
+    // 主な述語がない：従属の節の向き（変えない）のまま
+    ['見出しは、そのままで。', 'heading'],
+    // 「そのままにして」「変えずにおいて」は述語（変えない）
+    ['ボタンを、そのままにして', 'ctaLabel'],
+    ['ボタンを、変えずにおいて', 'ctaLabel'],
+    ['見出しを変えずに短くして', 'heading'],
+  ] as const)('陰性の対照：「%s」の %s は変えない（変える項目にならない）', (text, field) => {
+    const r = editIntent(text);
+    expect(r.keep).toContain(field);
+    expect(r.modify).not.toContain(field);
+  });
+});

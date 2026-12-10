@@ -464,6 +464,35 @@ describe('P1-A-004（4 回目）：ほかの単一の項目・提案・複数の
     await expectLiveUnchanged(was);
   });
 
+  // 4 回目の修正の後の回帰：今の文言を示したかっこ（「ボタンの文言「資料を請求」を短くして」）は新しい文言として検査せず、
+  // 短くした文言を保存する。ほかの項目も変えた出力は直させ、直らなければ保存しない
+  it('今の文言を示したかっこ：短くした文言だけを保存する（見出しも変えた出力は直させる）', async () => {
+    const was = await snapshot();
+    const CONTACT = { type: 'page', pageId: 'pg_cont000001' };
+    scripted = [
+      heroOut({ heading: '新しい光', primaryCta: { label: '資料', action: CONTACT } }),
+      heroOut({ primaryCta: { label: '資料', action: CONTACT } }),
+    ];
+    const run = await edit({ instruction: `ボタンの文言「${ORIGINAL_LABEL}」を短くしてください` });
+    expect({ status: run.status, saved: await savedDelta(was) }).toEqual({
+      status: 'succeeded',
+      saved: [P('props.primaryCta.label')],
+    });
+    expect(requests).toHaveLength(2);
+    await expectLiveUnchanged(was);
+  });
+
+  it('今の文言を示したかっこ：直しても見出しを変えたままなら保存しない', async () => {
+    const was = await snapshot();
+    const CONTACT = { type: 'page', pageId: 'pg_cont000001' };
+    const wrong = heroOut({ heading: '新しい光', primaryCta: { label: '資料', action: CONTACT } });
+    scripted = [wrong, wrong];
+    const run = await edit({ instruction: `ボタンの文言「${ORIGINAL_LABEL}」を短くしてください` });
+    expect(run.status).toBe('failed');
+    expect(run.error?.code).toBe('ai_out_of_scope');
+    await expectNothingSaved(was, run.id);
+  });
+
   const SUB = '照明で、店はもっと良くなる。';
   const NARROW = `小見出しだけ「${SUB}」に変えて。見出しとボタンはそのまま。`;
   const WIDE_PATHS = ['props.heading', 'props.subheading', 'props.primaryCta'];

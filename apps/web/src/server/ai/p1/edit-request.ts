@@ -389,6 +389,33 @@ const KO_CHANGE = new RegExp(
     '해\\s*주|해줘|주세요|줘|하세요|해요|바랍니다|부탁|합시다|하자|해$',
   ].join('|'),
 );
+// 今ある文言を作り変える言葉（変えて・直して・短く・shorten・rewrite・줄여 など）。値を入れる言葉（set・make・use・
+// 設定・と書いて・라고 해）は含めない。「ボタンの文言「資料を請求」を短くして」のかっこが今の文言を指すかの手がかり
+// （置き換えの形でないかっこだけ。contract.ts で今の文言と同じときだけ、新しい文言として検査しない）
+const TRANSFORM: Record<Lang, RegExp> = {
+  en: new RegExp(
+    `\\b(?:${EN_VERBS.filter((v) => !/^(?:set|make|use|put|call|name|rename|title|label|write|say|read|give|keep|leave)$/.test(v)).join('|')})(?:s|d|ed|es|ing|n)?\\b`,
+    'i',
+  ),
+  ja: /変え|変更|書き換え|書きかえ|直し|直す|修正|差し替え|置き換え|入れ替え|取り替え|更新|編集|調整|改善|整え|翻訳|訳し|短く|長く|大きく|小さく|強く|弱く/,
+  ko: /바꿔|바꾸|바꿉|변경|수정|고쳐|고치|교체|업데이트|줄여|늘려|짧게|길게|크게|작게|번역/,
+};
+const ASSIGN: Record<Lang, RegExp> = {
+  en: /\b(?:set|make|use|put|call|name|rename|title|label|write|say|read)s?\b/i,
+  ja: /設定|と書|として|という(?:文言|表記|名前)に/,
+  ko: /설정|라고\s*(?:해|써|적)/,
+};
+// 「…を保ったまま」「…を変えずに」「…는 유지하면서」「…지 않고」：従属の節の終わり（「そのままにして」「変えずにおいて」は
+// 述語なので含めない：後ろに、今ある文言を作り変える言葉が続くときだけ従属の節として分ける）
+const SUB_END: Record<'ja' | 'ko', RegExp> = {
+  ja: /(?:まま(?:で)?|ずに)(?![にでしすさ])/g,
+  ko: /(?:면서|채로?|않고|두고)(?=\s|$|[,，、])/g,
+};
+const SUB_OBJECT: Record<'ja' | 'ko', RegExp> = {
+  ja: /(?:を|は|も)(?=\s*[^をはも\s])/g,
+  ko: /(?:을|를|은|는|도)(?=\s)/g,
+};
+
 // 「…以外」「except …」「… 말고」（「바꾸지 말고」の 말고 は否定）。빼고・제외하고・외에 は「ほかの全体」を含める
 const SOV_EXCEPT = /以外|(?<!지\s*)말고|빼고|제외하고|이외에는|이외에|외에는|외에/;
 const NOT_REST = /^말고$/;
@@ -437,6 +464,14 @@ export interface Literal {
   values: string[];
   /** かぎかっこ・引用符の中（区切りがはっきりしている） */
   quoted: boolean;
+  /**
+   * 置き換えの形（「見出しを「…」に」「to "…"」「"…"로」・項目の後のコロン）で入れる項目が決まった文言。false は、
+   * 節の変える項目が 1 つなので、その項目の文言とみなしたもの（「ボタンの文言「資料を請求」を短くして」の「資料を
+   * 請求」は、今の文言を指していることがある）
+   */
+  placed?: boolean;
+  /** 節に、文言のほかに変える言葉（変えて・短く・shorten・줄여 など）がある */
+  verbal?: boolean;
 }
 
 export interface EditRequest {
@@ -493,6 +528,19 @@ type Pol = 'keep' | 'change' | null;
 interface Unit {
   text: string;
   pol: Pol;
+  lang?: Lang;
+  /**
+   * 「…を保ったまま」「…を変えずに」「…는 유지하면서」のような従属の節（日本語・韓国語）。この節の項目は節の向き
+   * （変えない）だが、前の述語のない節には、後ろに主な述語の節があればそちらの向きを引き継がせる
+   */
+  sub?: boolean;
+  /** 向きを引き継いだ節の文（述語の言葉を読む） */
+  predText?: string;
+  /**
+   * 「変える」の手がかりがかっこの文言だけで、後ろに述語のない節（「主ボタンの文「…」を、」）。後ろの主な述語の節が
+   * 項目を名指ししない述語だけ（「書き換えて」「変えないで」）なら、その向きと述語を引き継ぐ
+   */
+  weak?: boolean;
   /** 述語がなく、前（英語）・次（日本語・韓国語）の節の向きを引き継ぐ */
   inherit?: boolean;
   /** 限定の手がかり（only・だけ・のみ・만）がある */
@@ -628,7 +676,7 @@ export function parseEditRequest(instruction: string): EditRequest {
       ...resolveUnits(
         lang === 'en' ? englishUnits(sentence, cueSource) : sovUnits(sentence, lang, cueSource),
         lang,
-      ),
+      ).map((u) => ({ ...u, lang })),
     );
   }
 
@@ -690,10 +738,20 @@ export function parseEditRequest(instruction: string): EditRequest {
       // 新しい文言：入れる項目が置き換えの形で決まったもの。決まらなければ、節の変える項目が 1 つのときはその項目
       const unitFields = new Set<FieldKind>();
       for (const t of terms) add(unitFields, t, 'change');
+      // 文言のほかに、今ある文言を作り変える言葉があるか（文言・項目の印を除いて読む。値を入れる言葉があれば数えない）
+      const plainText = `${u.text} ${u.predText ?? ''}`.replace(MARK, ' ');
+      const lang = u.lang ?? 'ja';
+      const verbal = TRANSFORM[lang].test(plainText) && !ASSIGN[lang].test(plainText);
       for (const m of all.filter((x) => x[1] === 'R')) {
         const p = pieces[Number(m[2])]!;
         const field = p.field ?? (unitFields.size === 1 ? [...unitFields][0]! : null);
-        literals.push({ field, values: p.values ?? [p.text], quoted: !!p.quoted });
+        literals.push({
+          field,
+          values: p.values ?? [p.text],
+          quoted: !!p.quoted,
+          placed: !!p.field,
+          verbal,
+        });
       }
     }
   }
@@ -800,7 +858,7 @@ function sovUnits(sentence: string, lang: 'ja' | 'ko', expand: (x: string) => st
       } else cur += part;
     }
     if (cur) units.push(cur);
-    for (const text of units) {
+    const evalUnit = (text: string): Unit => {
       const first = text.search(new RegExp(NOUN));
       const lastEnd = text.lastIndexOf('\uE001') + 1;
       // 述語：最初の項目の言葉より後（「すみませんが」のような前置きは読まない）
@@ -825,18 +883,71 @@ function sovUnits(sentence: string, lang: 'ja' | 'ko', expand: (x: string) => st
       }
       // 比べる相手の節（「…と同じに」）：項目は数えないが、述語の向きは前の節が引き継ぐ
       const cmp = SOV_COMPARE.test(pred);
-      out.push({
+      const bare = SOV_PARTICLES.test(pred.replace(MARK, ' '));
+      return {
         text,
         pol,
-        inherit: pol === null && !except && SOV_PARTICLES.test(pred.replace(MARK, ' ')),
+        weak:
+          pol === 'change' &&
+          !except &&
+          bare &&
+          !change.test(marked.replace(new RegExp(R, 'g'), ' ')),
+        inherit: pol === null && !except && bare,
         only: SOV_ONLY.test(text),
         except,
         rest,
         ...(cmp ? { compareFrom: 0 } : {}),
-      });
+      };
+    };
+    for (const text of units) {
+      // 「事実を保ったまま半分に短くして」：従属の節（変えない・その目的語だけ）と、主な述語の節に分ける
+      const split = splitSub(text, lang, neg, expand);
+      if (split) {
+        out.push({ ...evalUnit(split.sub), sub: true }, evalUnit(split.main));
+        continue;
+      }
+      const u = evalUnit(text);
+      // 「ボタンはそのままで、」「제목은 그대로 두고,」：従属の節で終わる
+      if (SUB_TAIL[lang].test(text.replace(MARK, ' '))) u.sub = true;
+      out.push(u);
     }
   }
   return out;
+}
+
+const SUB_TAIL: Record<'ja' | 'ko', RegExp> = {
+  ja: /(?:まま(?:で)?|ずに)\s*$/,
+  ko: /(?:면서|채로?|않고|두고)\s*$/,
+};
+
+/**
+ * 節の中の従属の節（「…を保ったまま」「…を変えずに」「…는 유지하면서」）の後に、今ある文言を作り変える主な述語が続く
+ * とき（否定・保持の手がかりなし）、従属の節（手がかりの前の最後の目的語の句から終わりまで）と、主な述語の節（それより
+ * 前の目的語と、後ろの述語）に分ける。従属の節の項目だけが「変えない」（「説明文を事実を保ったまま短く」の説明文は変える）
+ */
+function splitSub(
+  text: string,
+  lang: 'ja' | 'ko',
+  neg: RegExp,
+  expand: (x: string) => string,
+): { sub: string; main: string } | null {
+  for (const m of text.matchAll(SUB_END[lang])) {
+    const end = m.index! + m[0].length;
+    const tail = text.slice(end);
+    const tailPlain = tail.replace(MARK, ' ');
+    if (!TRANSFORM[lang].test(tailPlain) || neg.test(neutral(expand(tail).replace(MARK, ' '))))
+      continue;
+    const pre = text.slice(0, end);
+    const blank = pre.replace(MARK, (x) => ' '.repeat(x.length));
+    const cueAt = neg.exec(neutral(blank))?.index;
+    if (cueAt === undefined) continue;
+    const objects = [...blank.slice(0, cueAt).matchAll(SUB_OBJECT[lang])].map(
+      (x) => x.index! + x[0].length,
+    );
+    const start = objects.length >= 2 ? objects[objects.length - 2]! : 0;
+    return { sub: pre.slice(start), main: pre.slice(0, start) + tail };
+  }
+  return null;
 }
 
 /**
@@ -859,16 +970,26 @@ function resolveUnits(units: Unit[], lang: Lang): Unit[] {
       if (u.inherit && prev?.pol) {
         u.pol = prev.pol;
         u.only = u.only || !!prev.only;
+        u.predText = prev.predText ?? prev.text;
       }
       if (u.pol) prev = u;
     }
     return out;
   }
+  // 述語のない節は、後ろの主な述語の節（従属の節「…を保ったまま」を飛ばす）の向きを引き継ぐ。主な述語の節がなければ、
+  // 後ろの従属の節の向き（「見出しは、そのままで。」の見出しは変えない）
   let next = null as Unit | null;
+  let nextAny = null as Unit | null;
   for (let i = out.length - 1; i >= 0; i--) {
     const u = out[i]!;
+    const from = next ?? nextAny;
+    if (u.weak && next?.pol && !/\uE000[FSB]\d+\uE001/.test(next.text)) {
+      u.pol = next.pol;
+      u.only = u.only || !!next.only;
+      u.predText = next.predText ?? next.text;
+    }
     if (u.except) {
-      const pol: Pol = u.pol ?? next?.pol ?? null;
+      const pol: Pol = u.pol ?? from?.pol ?? null;
       // 項目は逆の向き、ほかの全体は述語の向き
       u.pol = pol === 'keep' ? 'change' : pol === 'change' ? 'keep' : null;
       if (u.rest && pol) {
@@ -876,14 +997,18 @@ function resolveUnits(units: Unit[], lang: Lang): Unit[] {
         if (pol === 'keep') u.only = true;
       }
       u.rest = false;
-      if (pol) next = { text: '', pol };
+      if (pol) next = nextAny = { text: '', pol };
       continue;
     }
-    if (u.inherit && next?.pol) {
-      u.pol = next.pol;
-      u.only = u.only || !!next.only;
+    if (u.inherit && from?.pol) {
+      u.pol = from.pol;
+      u.only = u.only || !!from.only;
+      u.predText = from.predText ?? from.text;
     }
-    if (u.pol) next = u;
+    if (u.pol) {
+      nextAny = u;
+      if (!u.sub) next = u;
+    }
   }
   return out;
 }
