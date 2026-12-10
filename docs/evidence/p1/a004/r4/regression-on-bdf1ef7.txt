@@ -1,0 +1,136 @@
+# 回帰（F24）の新しい試験を、修正前のコード bdf1ef7 で流した記録。
+# apps/web/src/server/ai/p1/{render-review,edit,intent,edit-request,contract}.ts と ai/eval/pipelines.ts だけを bdf1ef7 に戻し、試験は d0392c5 のもの（流した後に git checkout HEAD で元に戻した）。
+# 結果：11 失敗・118 合格（129）。失敗はすべて正しい修正・正しい読み取りを確かめる陽性の試験。陰性の対照（範囲の外の出力・違う値・述語の「そのままにして」など）は bdf1ef7 でも合格（もともと保存しない側）。
+# 最後のコード d0392c5 では 129/129 合格（render-review 18・contract 48・ai-p1-contract 63）。
+
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 欠陥の部品だけを項目の指定つきで直し、描き直して欠陥が減った候補を残す。推論は同じ合計に数える 69ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 描画に失敗したら、初稿をそのまま返し（推論しない）、理由を記録する 2ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 修正しても欠陥が減らなければ初稿を残す。使った推論は数える 15ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 修正の出力が範囲外（ほかの部品の変更）なら採らず、初稿を残す 4ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 描き直しに失敗したら、修正前の候補を残す 8ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 時間の上限で修正の推論を打ち切り、初稿を残す（打ち切った推論も数える） 52ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 利用者の中止はそのまま伝える 23ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 1 つの期限（P1-A-005） > 最初の描画で期限が来たら、描画を中止させて検証済みの初稿を返す（推論しない） 62ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 1 つの期限（P1-A-005） > 描画の部品が合図に従わなくても、期限で先へ進み検証済みの初稿を返す 64ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 1 つの期限（P1-A-005） > 描き直しで期限が来たら、描き直しを中止させ、修正前の最良の候補を残す（その後の推論はしない） 153ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 1 つの期限（P1-A-005） > 修正の推論の途中で期限が来たら、残りの修正の推論を始めず、描き直さずに初稿を残す 63ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 1 つの期限（P1-A-005） > 利用者の中止は、最初の描画の途中でもそのまま伝える（初稿と確認の使用量を合わせて） 22ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 1 つの期限（P1-A-005） > 利用者の中止は、描き直しの途中でもそのまま伝える（修正の推論も数える） 9ms
+ × src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 3 種類の修正の依頼（見出し・主ボタンの文・小見出し）と、範囲の外の出力 > どの依頼も、その項目だけを直した出力を採り、欠陥がなくなる（今の文言のかっこ・「事実を保ったまま」で失敗しない） 25ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 3 種類の修正の依頼（見出し・主ボタンの文・小見出し）と、範囲の外の出力 > heading の依頼で、指定の外の項目（{"subheading":"別の文"}）も変えた出力は採らない（契約の外として失敗にする） 6ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 3 種類の修正の依頼（見出し・主ボタンの文・小見出し）と、範囲の外の出力 > cta の依頼で、指定の外の項目（{"primaryCta":{"label":"資料を請求","action":{"type":"page","pageId":"pg_prod000001"}}}）も変えた出力は採らない（契約の外として失敗にする） 7ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 3 種類の修正の依頼（見出し・主ボタンの文・小見出し）と、範囲の外の出力 > sub の依頼で、指定の外の項目（{"heading":"別の見出し"}）も変えた出力は採らない（契約の外として失敗にする） 7ms
+ ✓ src/server/ai/p1/render-review.test.ts > P1 の描画の確認と修正（AI_RENDER_REVIEW） > 欠陥がなければ推論も描き直しもしない 1ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 1（英語・only と must not be changed）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 370ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 2（日本語・だけ と 変更禁止）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 240ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 3（韓国語・만 と 수정 금지）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 222ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 4（英語・新しい文言の中の Color）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 223ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 5（英語・ボタンの文言だけ）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 210ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 1（英語・only と must not be changed）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 213ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 2（日本語・だけ と 変更禁止）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 180ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 3（韓国語・만 と 수정 금지）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 201ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 4（英語・新しい文言の中の Color）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 176ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 5（英語・ボタンの文言だけ）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 184ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 見本は 3 言語 × 3 項目 × かっこの有無の 18 件 86ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the headline to "Design and Color". The tagline must not be changed. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 197ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the headline to New Light. Changing the tagline is prohibited. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 197ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the tagline to "Design and Color". Nothing else should change. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 195ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the tagline to New Light. Don't touch the heading. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 187ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the button text to "Design and Color". Leave the headline as it is. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 193ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the button text to New Light. Do not change the headline. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 173ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > キャッチコピーを「光と色のデザイン」に変えて。 サブタイトルは変更されないようにしてください。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 199ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 見出しを新しい光に変えて。 小見出しは変更禁止。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 192ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > サブタイトルを「光と色のデザイン」に変えて。 ほかは変えないでください。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 198ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 小見出しを新しい光に変えて。 キャッチコピーには触れないでください。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 191ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > ボタンのテキストを「光と色のデザイン」に変えて。 キャッチコピーはそのままにしてください。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 192ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > ボタンの文言を新しい光に変えて。 見出しは変更しないで。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 203ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 제목을 "빛과 색의 디자인"로 바꿔 주세요. 부제목은 변경되지 않아야 합니다. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 193ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 헤드라인을 새로운 빛으로 바꿔 주세요. 소제목은 수정 금지입니다. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 195ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 부제목을 "빛과 색의 디자인"로 바꿔 주세요. 나머지는 바꾸지 마세요. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 183ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 소제목을 새로운 빛으로 바꿔 주세요. 제목은 건드리지 마세요. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 167ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 버튼 문구를 "빛과 색의 디자인"로 바꿔 주세요. 제목은 그대로 두세요. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 165ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 버튼 텍스트를 새로운 빛으로 바꿔 주세요. 헤드라인은 바꾸지 마세요. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 139ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the headline to "Design and Color". The tagline must not be changed. → 直しても頼まれていない項目を変えたままなら、保存しない 159ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the headline to New Light. Changing the tagline is prohibited. → 直しても頼まれていない項目を変えたままなら、保存しない 171ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the tagline to "Design and Color". Nothing else should change. → 直しても頼まれていない項目を変えたままなら、保存しない 148ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the tagline to New Light. Don't touch the heading. → 直しても頼まれていない項目を変えたままなら、保存しない 146ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the button text to "Design and Color". Leave the headline as it is. → 直しても頼まれていない項目を変えたままなら、保存しない 148ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the button text to New Light. Do not change the headline. → 直しても頼まれていない項目を変えたままなら、保存しない 163ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > キャッチコピーを「光と色のデザイン」に変えて。 サブタイトルは変更されないようにしてください。 → 直しても頼まれていない項目を変えたままなら、保存しない 138ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 見出しを新しい光に変えて。 小見出しは変更禁止。 → 直しても頼まれていない項目を変えたままなら、保存しない 161ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > サブタイトルを「光と色のデザイン」に変えて。 ほかは変えないでください。 → 直しても頼まれていない項目を変えたままなら、保存しない 187ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 小見出しを新しい光に変えて。 キャッチコピーには触れないでください。 → 直しても頼まれていない項目を変えたままなら、保存しない 198ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > ボタンのテキストを「光と色のデザイン」に変えて。 キャッチコピーはそのままにしてください。 → 直しても頼まれていない項目を変えたままなら、保存しない 159ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > ボタンの文言を新しい光に変えて。 見出しは変更しないで。 → 直しても頼まれていない項目を変えたままなら、保存しない 241ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 제목을 "빛과 색의 디자인"로 바꿔 주세요. 부제목은 변경되지 않아야 합니다. → 直しても頼まれていない項目を変えたままなら、保存しない 182ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 헤드라인을 새로운 빛으로 바꿔 주세요. 소제목은 수정 금지입니다. → 直しても頼まれていない項目を変えたままなら、保存しない 172ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 부제목을 "빛과 색의 디자인"로 바꿔 주세요. 나머지는 바꾸지 마세요. → 直しても頼まれていない項目を変えたままなら、保存しない 165ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 소제목을 새로운 빛으로 바꿔 주세요. 제목은 건드리지 마세요. → 直しても頼まれていない項目を変えたままなら、保存しない 165ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 버튼 문구를 "빛과 색의 디자인"로 바꿔 주세요. 제목은 그대로 두세요. → 直しても頼まれていない項目を変えたままなら、保存しない 145ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 버튼 텍스트를 새로운 빛으로 바꿔 주세요. 헤드라인은 바꾸지 마세요. → 直しても頼まれていない項目を変えたままなら、保存しない 145ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > ボタンのリンク先だけ（文言は変えない）：文言も変えた出力は直させ、リンク先だけを保存する 160ms
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > 今の文言を示したかっこ：短くした文言だけを保存する（見出しも変えた出力は直させる） 120ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > 今の文言を示したかっこ：直しても見出しを変えたままなら保存しない 162ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > 変えてよい項目の指定（見出し・小見出し・ボタン）より狭い依頼の提案：見出しも変えた出力は直させ、小見出しだけを提案する。適用まで版を作らない 188ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > 同じ提案で、直しても見出しを変えたままなら、提案を作らない 157ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > 本当に複数の項目を頼んだ依頼（見出しとボタンの文言）は、両方を 1 回で保存する 176ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > 部品の削除は名指しした部品だけ：ほかの部品を消した出力は直させ、名指しした部品の削除だけを保存する 181ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：新しい文言と、モデルの宣言した対象 > かっこの新しい文言と違う値は直させ、文言どおりになれば保存する。直らなければ保存しない 259ms
+ ✓ src/server/ai/p1/contract.test.ts > 編集の契約の安全の性質（言い方の組み合わせ、P1-A-004 の 4 回目） > 組み合わせの数（日本語・英語・韓国語、限定した依頼を含む） 3ms
+ ✓ src/server/ai/p1/contract.test.ts > 編集の契約の安全の性質（言い方の組み合わせ、P1-A-004 の 4 回目） > すべての文で、安全の性質が破れない（確かめるか、頼んだ項目だけを変えてよい契約） 11171ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：新しい文言と、モデルの宣言した対象 > モデルがページ全体を対象と宣言しても、契約の外（特長の見出し）の変更は保存しない 159ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 対象が決まらない本文：「本文を短くして」→ 確かめの質問だけ 147ms
+ ✓ src/server/ai/p1/contract.test.ts > 編集の契約の安全の性質（言い方の組み合わせ、P1-A-004 の 4 回目） > 限定した依頼は、範囲を狭めない契約にならず、「全体を変える」とも読まない 365ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 範囲にない項目（価格）：「Change only the price to "¥12,000"」→ 確かめの質問だけ 136ms
+ ✓ src/server/ai/p1/contract.test.ts > 編集の契約の安全の性質（言い方の組み合わせ、P1-A-004 の 4 回目） > かっこで値を示した依頼は、値（接続詞・句読点・項目の言葉・否定の言葉を含む）によらず確かめずに契約が決まる 2ms
+ ✓ src/server/ai/p1/contract.test.ts > 編集の契約の安全の性質（言い方の組み合わせ、P1-A-004 の 4 回目） > かっこのない値は、普通の文言なら確かめずに決まる。紛らわしい値で決まらなければ、かっこで囲むように頼む 4ms
+ ✓ src/server/ai/p1/contract.test.ts > 変えてよい項目の指定と、依頼の文の限定（P1-A-004 の 4 回目） > ja：指定（見出し・ボタン）より狭い依頼は、見出しだけ。ボタンは指定の中でも変えない 3ms
+ ✓ src/server/ai/p1/contract.test.ts > 変えてよい項目の指定と、依頼の文の限定（P1-A-004 の 4 回目） > en：指定（見出し・ボタン）より狭い依頼は、見出しだけ。ボタンは指定の中でも変えない 1ms
+ ✓ src/server/ai/p1/contract.test.ts > 変えてよい項目の指定と、依頼の文の限定（P1-A-004 の 4 回目） > ko：指定（見出し・ボタン）より狭い依頼は、見出しだけ。ボタンは指定の中でも変えない 1ms
+ ✓ src/server/ai/p1/contract.test.ts > 変えてよい項目の指定と、依頼の文の限定（P1-A-004 の 4 回目） > 指定の外の項目だけを頼んだら確かめる。指定がボタン全体で、依頼がボタンの文言なら文言だけ 2ms
+ ✓ src/server/ai/p1/contract.test.ts > 変えてよい項目の指定と、依頼の文の限定（P1-A-004 の 4 回目） > 依頼の文から決まらない言い方でも、指定があれば指定の中だけ（変えない指示は指定の中でも守る） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ja：ボタンのリンク先だけ（文言は変えない） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > en：ボタンのリンク先だけ（文言は変えない） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ko：ボタンのリンク先だけ（文言は変えない） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ja：今の文言で部品を示した本文だけの依頼は、その部品の本文だけ 1ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > en：今の文言で部品を示した本文だけの依頼は、その部品の本文だけ 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ja：複数の項目の依頼は、頼んだ項目だけ（見出しを「新しい光」に、ボタンの文言を「カタログを見る」に変えて） 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > en：複数の項目の依頼は、頼んだ項目だけ（Change the heading to "New Light" and the subheading to "Calm and bright"） 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ko：複数の項目の依頼は、頼んだ項目だけ（제목은 "새로운 빛"으로, 부제목은 "차분한 밝기"로 바꿔 주세요） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ja：複数の項目の依頼は、頼んだ項目だけ（見出しを「新しい光」に変えて、ボタンの文言とリンク先も「製品を見る」と製品ページに） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > 部品の単位の変更：ページの追加はページとメニューの追加だけ。部品の削除は名指しした部品だけ 2ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ja「本文を短くして」→ 推論せずに確かめる（ambiguous_target） 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > en「Change only the price to "¥12,000"」→ 推論せずに確かめる（field_not_found） 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ja「見出しだけ変えて、ボタンの文言も「見る」にして」→ 推論せずに確かめる（exclusive_conflict） 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ko「버튼은 바꾸지 마세요.」→ 推論せずに確かめる（protect_only） 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > en「The heading, only.」→ 推論せずに確かめる（unresolved） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > en：かっこのない新しい文言の中の否定で決まらなければ、文言の区切りが読めなかったと伝え、かっこで囲むように頼む 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ja：かっこのない新しい文言の中の否定で決まらなければ、文言の区切りが読めなかったと伝え、かっこで囲むように頼む 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > ko：かっこのない新しい文言の中の否定で決まらなければ、文言の区切りが読めなかったと伝え、かっこで囲むように頼む 0ms
+ ✓ src/server/ai/p1/contract.test.ts > ほかの単一の項目・複数の項目・部品の単位の変更・確かめ（P1-A-004 の 4 回目） > 「変える」と「変えない」の両方を頼まれた項目は、契約より前に確かめる（conflictQuestion） 0ms
+ × src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ja：今の文言（資料を請求）を示したかっこは新しい文言にしない：短くした文言を通し、ほかの項目の変更は通さない 8ms
+ × src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ja：今の文言（資料を請求）を示したかっこは新しい文言にしない：短くした文言を通し、ほかの項目の変更は通さない 1ms
+ × src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > en：今の文言（Request a catalog）を示したかっこは新しい文言にしない：短くした文言を通し、ほかの項目の変更は通さない 1ms
+ × src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ko：今の文言（자료 요청하기）を示したかっこは新しい文言にしない：短くした文言を通し、ほかの項目の変更は通さない 1ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ja：置き換えの形・作り変える言葉のない節のかっこは、今と同じ値でも新しい文言のまま（資料を請求 以外を通さない） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > en：置き換えの形・作り変える言葉のない節のかっこは、今と同じ値でも新しい文言のまま（Request a catalog 以外を通さない） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ko：置き換えの形・作り変える言葉のない節のかっこは、今と同じ値でも新しい文言のまま（자료 요청하기 以外を通さない） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ja：置き換えの形・作り変える言葉のない節のかっこは、今と同じ値でも新しい文言のまま（資料を請求 以外を通さない） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > en：置き換えの形・作り変える言葉のない節のかっこは、今と同じ値でも新しい文言のまま（Request a catalog 以外を通さない） 1ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > 作り変える言葉の節でも、今と違う値のかっこは新しい文言（違う値を通さない） 0ms
+ × src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ページを選び、ほかの部品の今の見出しを示したかっこは、その部品の見出しを対象にする 1ms
+ × src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ja：「…を保ったまま」の目的語だけを変えない。前の項目は後ろの主な述語の向き（変える） 1ms
+ × src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ja：「…を保ったまま」の目的語だけを変えない。前の項目は後ろの主な述語の向き（変える） 0ms
+ × src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > ko：「…を保ったまま」の目的語だけを変えない。前の項目は後ろの主な述語の向き（変える） 0ms
+ × src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > 見出しは変える、ボタンは「そのままで」の従属の節（日本語）：見出しだけ、ボタンは守る 1ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > 陰性の対照：「見出しは、そのままで。」の heading は変えない（変える項目にならない） 0ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > 陰性の対照：「ボタンを、そのままにして」の ctaLabel は変えない（変える項目にならない） 0ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > 陰性の対照：「ボタンを、変えずにおいて」の ctaLabel は変えない（変える項目にならない） 0ms
+ ✓ src/server/ai/p1/contract.test.ts > 今の文言を示すかっこと、「…を保ったまま」（4 回目の修正の後の回帰） > 陰性の対照：「見出しを変えずに短くして」の heading は変えない（変える項目にならない） 0ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 「だけ」と、その外の項目の変更：「見出しだけ変えて、ボタンの文言も「見る」にして」→ 確かめの質問だけ 152ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 「変える」と「変えない」の両方：「ボタンの文言を変えて。ボタンは変えないで」→ 確かめの質問だけ 109ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 変えない指示だけ：「버튼은 바꾸지 마세요.」→ 確かめの質問だけ 157ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 向きの読めない限定した依頼：「The heading, only.」→ 確かめの質問だけ 143ms
+ ✓ src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 閲覧だけの権限では依頼できない（推論も版もない） 93ms
+ Test Files  3 failed (3)
+      Tests  11 failed | 118 passed (129)
