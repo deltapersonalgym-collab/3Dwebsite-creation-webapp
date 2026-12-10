@@ -461,7 +461,7 @@ const STRUCTURE: [Structure, RegExp][] = [
   ],
   [
     'move',
-    /移動(?!先)|並べ替え|順番を|一番上|一番下|先頭|最後尾|\b(?:move\w*|reorder\w*|rearrange\w*)\b|옮겨|순서|맨\s*위|맨\s*아래/i,
+    /移動(?!先)|並べ替え|順番を|一番上|一番下|先頭|最後尾|\b(?:move\w*|reorder\w*|rearrange\w*)\b|\b(?:to|at)\s+the\s+(?:very\s+)?(?:top|bottom)\b|\bfirst(?=\s*(?:(?:on|in|for)\s+(?:mobile|smartphones|cell phones|small screens|desktops?|laptops|large screens|wide screens)\b|[.!?]?\s*$))|옮겨|순서|맨\s*위|맨\s*아래/i,
   ],
   ['hide', /非表示|隠し|見せない|\b(?:hide|hides|hidden|unhide\w*)\b|숨기|숨겨/i],
 ];
@@ -470,6 +470,46 @@ const ACTION_CUE =
   /リンク|つなげ|繋げ|飛ば|遷移|行き先|飛び先|\b(?:link\w*|point\w*|go|goes|lead\w*|direct\w*|send\w*|route\w*|redirect\w*|navigat\w*)\b|연결|링크|이동하/i;
 
 export type Structure = 'add' | 'remove' | 'move' | 'hide';
+
+/**
+ * 端末（P1-A-004 の 6 回目）。依頼が端末を名指ししたら、その端末だけの変更として読む（スマホの並び・表示、3D のスマホの
+ * 設定）。端末ごとに分けられない項目（文言・色・部品の追加や削除）に端末を付けた依頼は、契約で確かめる。かっこの中・
+ * 新しい文言の中は読まない。「電話番号」の phone は端末ではないので含めない
+ */
+export type Device = 'mobile' | 'desktop';
+const DEVICE_WORDS: [Device, RegExp][] = [
+  [
+    'mobile',
+    /スマホ|スマートフォン|モバイル|携帯(?:電話)?(?!番号)|(?<![A-Za-z])(?:mobile|smartphones?|cell\s*phones?|small\s+screens?)(?![A-Za-z])|모바일|스마트폰|휴대폰|핸드폰/gi,
+  ],
+  [
+    'desktop',
+    /パソコン|デスクトップ|(?<![A-Za-z])(?:PC|PCs|desktops?|laptops?|large\s+screens?|wide\s+screens?)(?![A-Za-z])|데스크톱|데스크탑|컴퓨터|노트북/gi,
+  ],
+];
+/** 端末の言い方と、続く助詞（「スマホでの」「모바일에서」）。日本語・韓国語の節の区切りでは、助詞と同じに読む */
+const DEVICE_JOIN = new RegExp(
+  `(?:${DEVICE_WORDS.map(([, re]) => re.source).join('|')})(?:\\s*(?:版|向け|の?表示|の?画面|용|화면))?(?:\\s*(?:で|では|での|にて|에서|에서는|에서의))?`,
+  'gi',
+);
+export function devicesIn(text: string): Device[] {
+  return DEVICE_WORDS.filter(([, re]) => new RegExp(re.source, re.flags).test(text)).map(
+    ([d]) => d,
+  );
+}
+/** 並び・表示（layout）のどの面か：順番（order）・表示（hidden）。配置・レイアウトだけの言い方は両方 */
+export type LayoutAspect = 'order' | 'hidden';
+const LAYOUT_ORDER =
+  /並び|順番|順序|位置|先頭|一番上|一番下|最初|最後|\b(?:order|orders|ordering|position|positions|arrangement|sequence|top|bottom|first|last|above|below|before|after)\b|순서|위치|맨\s*위|맨\s*아래|처음|마지막|위로|아래로/i;
+const LAYOUT_HIDE =
+  /非表示|隠|見せない|表示しない|\b(?:hide|hides|hidden|unhide\w*|visible|visibility|invisible)\b|숨기|숨겨|안\s*보이|보이지\s*않/i;
+const LAYOUT_GENERIC = /配置|レイアウト|\blayout\b|배치|레이아웃/i;
+/**
+ * ほかの項目すべて（「ほかの項目も」「all other fields」「나머지 항목」）。限定（だけ・only）と一緒に「変える」の節に
+ * あれば、依頼は食い違う（P1-A-004 の 6 回目）。全体の広さ（ページ全体・すべての見出し）は含めない
+ */
+const OTHERS =
+  /ほか|他の|他は|他も|その他|それ以外|残り|\beverything\b|\banything\b|\bthe\s+rest\b|\bother\s+(?:parts?|fields?|sections?|elements?|content|text|things?)\b|다른|나머지|그\s*외/i;
 
 /** 新しい文言（置き換えの値）。候補が 2 つ以上のときは、区切りが決まらない（どれでもよい） */
 export interface Literal {
@@ -534,6 +574,20 @@ export interface EditRequest {
   inferredLiterals: string[];
   /** かっこで示した文言がある */
   hasQuoted: boolean;
+  /** 変える（または向きの読めない）節で名指しした端末（P1-A-004 の 6 回目） */
+  devices: Device[];
+  /** 変えないように頼まれた端末（「PC はそのまま」） */
+  keepDevices: Device[];
+  /** 並び・表示の変更の面（順番・表示）。並び・表示の言葉がなければ空 */
+  layoutAspects: LayoutAspect[];
+  /**
+   * 「変える」の節で名指しした項目ごとの、追加・削除・移動・非表示の言葉（同じ節のもの）。cta はボタンだけの言い方
+   * （ボタンそのもの）で、ctaLabel・ctaAction はボタンの文言・リンク先の言い方（P1-A-004 の 6 回目：項目の削除と
+   * ボタンそのものの削除を分ける）
+   */
+  fieldOps: Partial<Record<FieldKind | 'cta', Structure[]>>;
+  /** 「変える」の節の、ほかの項目すべて（「ほかの項目も」「all other fields」） */
+  broadOther: boolean;
 }
 
 interface Piece {
@@ -719,8 +773,17 @@ export function parseEditRequest(instruction: string): EditRequest {
   const structure = new Set<Structure>();
   let broad = false;
   let protectRest = false;
+  let broadOther = false;
   const changeText: string[] = [];
+  const devices = new Set<Device>();
+  const keepDevices = new Set<Device>();
+  const fieldOps: Partial<Record<FieldKind | 'cta', Set<Structure>>> = {};
   for (const u of units) {
+    // 端末：新しい文言・対象を指す今の文言の中は読まない（項目の言葉は元に戻して読む）
+    const plain = u.text.replace(MARK, (_m, k: string, i: string) =>
+      k === 'R' || k === 'T' ? ' ' : restore(pieces[Number(i)]!.text),
+    );
+    for (const d of devicesIn(plain)) (u.pol === 'keep' ? keepDevices : devices).add(d);
     const all = [...u.text.matchAll(MARK)];
     for (const m of all) {
       const p = pieces[Number(m[2])]!;
@@ -735,7 +798,7 @@ export function parseEditRequest(instruction: string): EditRequest {
       else if (pol === 'keep') set.add('ctaLabel').add('ctaAction');
       else set.add(action ? 'ctaAction' : 'ctaLabel');
     };
-    if (u.rest && u.pol === 'change') broad = true;
+    if (u.rest && u.pol === 'change') broad = broadOther = true;
     if (u.rest && u.pol === 'keep') protectRest = true;
     for (const t of terms) {
       if (u.pol === 'change') {
@@ -746,7 +809,11 @@ export function parseEditRequest(instruction: string): EditRequest {
           changeSections.add(t.type);
           if (u.only) exclusiveSections.add(t.type);
         }
-        if (t.k === 'B') broad = true;
+        if (t.k === 'B') {
+          broad = true;
+          if (all.some((m) => m[1] === 'B' && OTHERS.test(restore(pieces[Number(m[2])]!.text))))
+            broadOther = true;
+        }
       } else if (u.pol === 'keep') {
         add(keep, t, 'keep');
         if (t.k === 'S') keepSections.add(t.type);
@@ -764,7 +831,13 @@ export function parseEditRequest(instruction: string): EditRequest {
         k === 'R' ? ' ' : restore(pieces[Number(i)]!.text),
       );
       changeText.push(text);
-      for (const [kind, re] of STRUCTURE) if (re.test(text)) structure.add(kind);
+      const kinds = STRUCTURE.filter(([, re]) => re.test(text)).map(([kind]) => kind);
+      for (const kind of kinds) structure.add(kind);
+      for (const t of terms)
+        if (t.k === 'F') {
+          const set = (fieldOps[t.field] ??= new Set<Structure>());
+          for (const kind of kinds) set.add(kind);
+        }
       // 新しい文言：入れる項目が置き換えの形で決まったもの。決まらなければ、節の変える項目が 1 つのときはその項目
       const unitFields = new Set<FieldKind>();
       for (const t of terms) add(unitFields, t, 'change');
@@ -785,6 +858,19 @@ export function parseEditRequest(instruction: string): EditRequest {
       }
     }
   }
+  // ほかの項目すべて：「変える」の節の広い言葉に加えて、読めない節の「다른 것도」「the other parts too」も数える（広い
+  // 変更を頼んだ依頼だけ。変えない節の「ほかはそのまま」は数えない）
+  if (
+    broad &&
+    units.some(
+      (u) =>
+        u.pol !== 'keep' &&
+        [...u.text.matchAll(MARK)].some(
+          (m) => m[1] === 'B' && OTHERS.test(restore(pieces[Number(m[2])]!.text)),
+        ),
+    )
+  )
+    broadOther = true;
   for (const f of [...modify, ...keep]) unresolved.delete(f);
   for (const t of [...changeSections, ...keepSections]) unresolvedSections.delete(t);
   // 依頼の単位の限定：かっこの中を除いた文（項目の言葉・かっこのない文言は元の文字に戻す）で読む
@@ -816,7 +902,21 @@ export function parseEditRequest(instruction: string): EditRequest {
     changeText: changeText.join('\n'),
     inferredLiterals: pieces.filter((p, i) => !p.quoted && isR(s, i)).map((p) => p.text),
     hasQuoted: pieces.some((p) => p.quoted),
+    devices: [...devices],
+    keepDevices: [...keepDevices],
+    layoutAspects: layoutAspects(changeText.join('\n'), structure),
+    fieldOps: Object.fromEntries(Object.entries(fieldOps).map(([k, v]) => [k, [...v]])),
+    broadOther,
   };
+}
+
+/** 並び・表示の変更の面（順番・表示）。配置・レイアウトの言葉は両方、移動は順番、非表示は表示 */
+function layoutAspects(text: string, structure: Set<Structure>): LayoutAspect[] {
+  if (LAYOUT_GENERIC.test(text)) return ['order', 'hidden'];
+  const out = new Set<LayoutAspect>();
+  if (structure.has('move') || LAYOUT_ORDER.test(text)) out.add('order');
+  if (structure.has('hide') || LAYOUT_HIDE.test(text)) out.add('hidden');
+  return [...out];
 }
 
 /**
@@ -882,7 +982,10 @@ function sovUnits(sentence: string, lang: 'ja' | 'ko', expand: (x: string) => st
       if (!part) continue;
       if (nounRe.test(part)) {
         // 前の項目の後に述語（助詞・接続の言葉でない文字）があれば、そこで節を切る
-        const pred = afterMark ? cur.slice(cur.lastIndexOf('\uE001') + 1) : '';
+        // 端末の言い方（「メインビジュアルのスマホでの配置」の「スマホでの」）は助詞と同じに読む（P1-A-004 の 6 回目）
+        const pred = afterMark
+          ? cur.slice(cur.lastIndexOf('\uE001') + 1).replace(DEVICE_JOIN, '')
+          : '';
         if (
           afterMark &&
           !/^(?:\s|と|や|・|及び|および|ならびに|の|も|와|과|랑|이랑|하고|및|그리고|의|도)*$/.test(
@@ -922,7 +1025,7 @@ function sovUnits(sentence: string, lang: 'ja' | 'ko', expand: (x: string) => st
       }
       // 比べる相手の節（「…と同じに」）：項目は数えないが、述語の向きは前の節が引き継ぐ
       const cmp = SOV_COMPARE.test(pred);
-      const bare = SOV_PARTICLES.test(pred.replace(MARK, ' '));
+      const bare = SOV_PARTICLES.test(pred.replace(MARK, ' ').replace(DEVICE_JOIN, ''));
       return {
         text,
         pol,

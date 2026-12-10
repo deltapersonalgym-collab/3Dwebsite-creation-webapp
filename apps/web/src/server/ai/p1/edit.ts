@@ -491,8 +491,20 @@ export async function runEditP1(
   const contract = resolved.contract;
   const single = contract.kind === 'fields' ? contract.target : null;
   if (single) focus = [`section:${single.sectionId}`];
+  // 部品が 1 つに決まれば、その部品の書き換え（並び・表示の葉を許した契約では、その部品の端末ごとの並び・表示も）だけ
   const rules = single
-    ? [{ op: 'update_section' as const, pageId: single.pageId, sectionId: single.sectionId }]
+    ? [
+        { op: 'update_section' as const, pageId: single.pageId, sectionId: single.sectionId },
+        ...((contract.permit ?? []).some((p) => /\.layout(?:\.|$)/.test(p))
+          ? [
+              {
+                op: 'set_section_layout' as const,
+                pageId: single.pageId,
+                sectionId: single.sectionId,
+              },
+            ]
+          : []),
+      ]
     : allowedOps(focus, opts.doc, opts.allowedPaths);
   const messages = focusedMessages({
     instruction: opts.instruction,
@@ -581,14 +593,23 @@ export async function runEditP1(
  */
 function permitText(contract: EditContract): string[] | null {
   if (contract.permit === null) return null;
+  const presence = contract.presence.map(
+    (r) =>
+      `${contract.kind === 'fields' ? r.path.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, '') : shortPath(r.path)}（${r.mode === 'remove' ? '削除だけ（unset で消す。残すなら元のまま）' : '追加だけ（今はない。今あるものは変えない）'}）`,
+  );
   if (contract.kind === 'fields')
-    return contract.permit.map((p) => p.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, ''));
+    return [
+      ...contract.permit.map((p) => p.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, '')),
+      ...presence,
+    ];
   const mode = { add: '追加だけ', remove: '削除だけ', reorder: '並べ替えだけ' } as const;
   return [
     ...contract.permit.map(shortPath),
     ...contract.membership.map(
-      (m) => `${shortPath(m.path)}（${mode[m.mode]}${m.ids ? `：${m.ids.join(', ')}` : ''}）`,
+      (m) =>
+        `${shortPath(m.path)}（${mode[m.mode]}${m.ids ? `：${m.mode === 'reorder' ? '動かせるのは ' : ''}${m.ids.join(', ')}${m.mode === 'reorder' ? '。ほかの部品の相対の順は変えない' : ''}` : ''}）`,
     ),
+    ...presence,
   ];
 }
 

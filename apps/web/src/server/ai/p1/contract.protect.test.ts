@@ -950,7 +950,16 @@ describe('P1-A-004（5 回目）：限定した並び・表示の依頼は、名
   it('名指しした部品の並び・表示だけ（ほかの部品の表示は外）', () => {
     const r = resolve('Change only the layout of the features section', `page:${HOME}`, 'en');
     if (!('contract' in r)) throw new Error('契約が決まらない');
-    expect(r.contract.permit).toEqual([`pages[${HOME}].sections[${FEAT}].layout`]);
+    // 6 回目：部品の並び・表示の葉（両方の端末）と、その部品だけを動かす並べ替え（ほかの部品の相対の順は守る）
+    expect(r.contract.permit).toEqual([
+      `pages[${HOME}].sections[${FEAT}].layout.mobile.order`,
+      `pages[${HOME}].sections[${FEAT}].layout.mobile.hidden`,
+      `pages[${HOME}].sections[${FEAT}].layout.desktop.order`,
+      `pages[${HOME}].sections[${FEAT}].layout.desktop.hidden`,
+    ]);
+    expect(r.contract.membership).toEqual([
+      { path: `pages[${HOME}].sections[]`, mode: 'reorder', ids: [FEAT] },
+    ]);
     const other = applyOps(doc, [
       {
         op: 'set_section_layout',
@@ -964,10 +973,15 @@ describe('P1-A-004（5 回目）：限定した並び・表示の依頼は、名
   });
   it('限定しない並びの依頼は、選んだページの部品の並び・表示（構造の変更の対照）', () => {
     const r = resolve('並びを変えて', `page:${HOME}`, 'ja');
-    expect('contract' in r && r.contract.permit).toEqual([
-      `pages[${HOME}].sections[${HERO}].layout`,
-      `pages[${HOME}].sections[${FEAT}].layout`,
-      `pages[${HOME}].sections[${TEXT}].layout`,
+    // 6 回目：順番の葉（両方の端末）と、対象を決めない並べ替え（限定しない依頼なので、どの部品も動かせる）
+    expect('contract' in r && r.contract.permit).toEqual(
+      [HERO, FEAT, TEXT].flatMap((id) => [
+        `pages[${HOME}].sections[${id}].layout.mobile.order`,
+        `pages[${HOME}].sections[${id}].layout.desktop.order`,
+      ]),
+    );
+    expect('contract' in r && r.contract.membership).toEqual([
+      { path: `pages[${HOME}].sections[]`, mode: 'reorder' },
     ]);
   });
 });

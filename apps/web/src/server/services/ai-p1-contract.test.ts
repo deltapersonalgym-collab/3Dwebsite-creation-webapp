@@ -9,6 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  applyOps,
   changedLeafPaths,
   sourceHash,
   translatableFields,
@@ -80,9 +81,8 @@ async function runJobs(type: 'ai.run' | 'site.publish') {
   }).runOnce();
 }
 
-/** 開発用の固定のサイトに、韓国語の訳（確認済み）を付ける */
-function koreanSite(): SiteDocument {
-  const doc = editFixtureDoc();
+/** 開発用の固定のサイト（または、それを変えた文書）に、韓国語の訳（確認済み）を付ける */
+function koreanSite(doc: SiteDocument = editFixtureDoc()): SiteDocument {
   doc.meta.languages = [{ lang: 'ko', publish: true }];
   doc.translations = {
     ko: Object.fromEntries(
@@ -207,6 +207,12 @@ async function publishedId() {
       tx.select({ id: sites.publishedPublicationId }).from(sites).where(eq(sites.id, siteId)),
     )
   )[0]!.id;
+}
+async function proposalDelta(runId: string) {
+  const p = (await proposalOf(runId)) as { ops?: unknown } | null;
+  if (!p?.ops) return null;
+  const doc = (await getDraft(owner.ctx, siteId)).document;
+  return changedLeafPaths(doc, applyOps(doc, p.ops).document);
 }
 async function proposalOf(runId: string) {
   const [row] = await withOrg(db, owner.ctx.orgId, (tx) =>
@@ -697,6 +703,8 @@ async function record(
     revisionsAdded: (await revisionIds()).length - was.revisions.length,
     savedDelta: await savedDelta(was),
     proposal: (await proposalOf(run.id)) ? 'created' : null,
+    // 提案の操作を、その時の下書きに当てたときの変化（提案を作らなければ null）
+    proposalDelta: await proposalDelta(run.id),
   };
   appendFileSync(out, JSON.stringify(row) + '\n');
 }
@@ -1153,6 +1161,417 @@ describe('P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を
     expect(run.status).toBe('succeeded');
     expect(await savedDelta(was)).toContain(`pages[${HOME}].sections[]`);
     expect(requests).toHaveLength(1);
+    await expectLiveUnchanged(was);
+  });
+});
+
+/**
+ * 監査 6 回目で示された 3 件と食い違いの再現（実際のジョブと PostgreSQL。推論は決まった応答）：
+ *
+ * - 指摘 1：端末を限定した配置の依頼（スマホだけ）で、PC の表示・共通の並びを変える
+ * - 指摘 2：対象を決めた移動の依頼（メインビジュアルだけ）で、ほかの部品の相対の順を変える
+ * - 指摘 3：ボタンの文言の削除の依頼で、ボタンのリンク先を変える（項目の削除が、隣の項目の変更の許可になる）
+ * - 食い違い：「見出しだけ … ほかの項目もすべて」
+ *
+ * トップに、メインビジュアル・特長・本文・ボタンの部品（CTA）を並べた文書で確かめる（監査の文書と同じ並びの形）。
+ * 直しても外れたままなら版も提案も作らず、直しの出力が契約に合えば、その変化だけを保存・提案する。依頼が表せない・
+ * 食い違うときは、推論せずに確かめる
+ */
+const CTA_SEC = 'sec_ctas000001';
+function withCtaSection(): SiteDocument {
+  const doc = editFixtureDoc();
+  doc.pages
+    .find((p) => p.id === HOME)!
+    .sections.push({
+      id: CTA_SEC,
+      type: 'cta',
+      props: {
+        heading: 'まずはご相談ください',
+        primary: { label: '相談する', action: { type: 'page', pageId: CONTACT } },
+      },
+    } as SiteDocument['pages'][number]['sections'][number]);
+  return doc;
+}
+const homeOut = (ops: unknown[], summary = '変更しました') => ({
+  status: 'ok',
+  summary,
+  targets: [`page:${HOME}`],
+  ops,
+});
+const layoutOp = (sectionId: string, device: 'mobile' | 'desktop', layout: unknown) => ({
+  op: 'set_section_layout',
+  pageId: HOME,
+  sectionId,
+  device,
+  layout,
+});
+const moveOp = (sectionId: string, toIndex: number) => ({
+  op: 'move_section',
+  pageId: HOME,
+  sectionId,
+  toIndex,
+});
+const S = (id: string, path: string) => `pages[${HOME}].sections[${id}].${path}`;
+
+describe('P1-A-004（6 回目）：監査で示された 3 件と食い違いの再現（実際のジョブと PostgreSQL）', () => {
+  beforeEach(async () => {
+    await seed(owner.ctx, siteId, koreanSite(withCtaSection()));
+  });
+
+  type R6 = {
+    name: string;
+    body: EditBody;
+    wrong: unknown;
+    right: unknown;
+    rightDelta: string[];
+  };
+  const mobileOrder = layoutOp(HERO, 'mobile', { order: 3 });
+  const desktopHidden = layoutOp(HERO, 'desktop', { hidden: true });
+  // CTA をボタンの部品を本文の前へ（メインビジュアルは動かさない）
+  const ctaBeforeText = homeOut([moveOp(CTA_SEC, 2)]);
+  // メインビジュアルだけを末尾へ（特長・本文・CTA の相対の順は同じ）
+  const heroLast = homeOut([moveOp(HERO, 3)]);
+  const REPAIR: R6[] = [
+    {
+      name: '指摘 1：スマホの配置だけの依頼で、スマホの並びと PC の非表示（英語・直接保存）',
+      body: { instruction: "Change only the hero's mobile layout", responseLocale: 'en' },
+      wrong: homeOut([mobileOrder, desktopHidden]),
+      right: homeOut([mobileOrder]),
+      rightDelta: [S(HERO, 'layout')],
+    },
+    {
+      name: '指摘 1：同じ依頼で、スマホを変えずに PC だけ非表示（英語・直接保存）',
+      body: { instruction: "Change only the hero's mobile layout", responseLocale: 'en' },
+      wrong: homeOut([desktopHidden]),
+      right: homeOut([mobileOrder]),
+      rightDelta: [S(HERO, 'layout')],
+    },
+    {
+      name: '指摘 1：同じ依頼の提案',
+      body: {
+        instruction: "Change only the hero's mobile layout",
+        responseLocale: 'en',
+        mode: 'propose',
+      },
+      wrong: homeOut([mobileOrder, desktopHidden]),
+      right: homeOut([mobileOrder]),
+      rightDelta: [],
+    },
+    {
+      name: '指摘 1：日本語（メインビジュアルのスマホの配置だけ）',
+      body: { instruction: 'メインビジュアルのスマホでの配置だけを変えてください' },
+      wrong: homeOut([mobileOrder, desktopHidden]),
+      right: homeOut([mobileOrder]),
+      rightDelta: [S(HERO, 'layout')],
+    },
+    {
+      name: '指摘 1：韓国語（메인 비주얼의 모바일 배치만）',
+      body: { instruction: '메인 비주얼의 모바일 배치만 바꿔 주세요', responseLocale: 'ko' },
+      wrong: homeOut([desktopHidden]),
+      right: homeOut([mobileOrder]),
+      rightDelta: [S(HERO, 'layout')],
+    },
+    {
+      name: '指摘 1 の逆：PC だけの非表示の依頼で、スマホも非表示（英語）',
+      body: { instruction: 'Hide the hero on desktop only', responseLocale: 'en' },
+      wrong: homeOut([desktopHidden, layoutOp(HERO, 'mobile', { hidden: true })]),
+      right: homeOut([desktopHidden]),
+      rightDelta: [S(HERO, 'layout')],
+    },
+    {
+      name: '指摘 2：Move only the hero で、CTA を本文の前へ（メインビジュアルは動かさない）',
+      body: { instruction: 'Move only the hero', responseLocale: 'en' },
+      wrong: ctaBeforeText,
+      right: heroLast,
+      rightDelta: [`pages[${HOME}].sections[]`],
+    },
+    {
+      name: '指摘 2：Change only the order of the hero で、CTA を本文の前へ',
+      body: { instruction: 'Change only the order of the hero', responseLocale: 'en' },
+      wrong: ctaBeforeText,
+      right: heroLast,
+      rightDelta: [`pages[${HOME}].sections[]`],
+    },
+    {
+      name: '指摘 2：同じ依頼の提案',
+      body: { instruction: 'Move only the hero', responseLocale: 'en', mode: 'propose' },
+      wrong: ctaBeforeText,
+      right: heroLast,
+      rightDelta: [],
+    },
+    {
+      name: '指摘 2：日本語（メインビジュアルだけ移動）で、メインビジュアルと一緒に CTA も動かす',
+      body: { instruction: 'メインビジュアルだけを一番下に移動してください' },
+      wrong: homeOut([moveOp(HERO, 3), moveOp(CTA_SEC, 1)]),
+      right: heroLast,
+      rightDelta: [`pages[${HOME}].sections[]`],
+    },
+    {
+      name: '指摘 2：韓国語（메인 비주얼만 옮겨）で、CTA を本文の前へ',
+      body: { instruction: '메인 비주얼만 맨 아래로 옮겨 주세요', responseLocale: 'ko' },
+      wrong: ctaBeforeText,
+      right: heroLast,
+      rightDelta: [`pages[${HOME}].sections[]`],
+    },
+    {
+      name: '指摘 3 の隣：ボタンの削除の依頼で、ボタンを残してリンク先を変える（英語）',
+      body: { instruction: 'Remove the button from the hero', responseLocale: 'en' },
+      wrong: heroOut({
+        primaryCta: { label: ORIGINAL_LABEL, action: { type: 'page', pageId: HOME } },
+      }),
+      right: {
+        status: 'ok',
+        summary: 'ボタンを削除しました',
+        targets: [`section:${HERO}`],
+        ops: [
+          {
+            op: 'update_section',
+            pageId: HOME,
+            sectionId: HERO,
+            changes: {},
+            unset: ['props.primaryCta'],
+          },
+        ],
+      },
+      rightDelta: [P('props.primaryCta')],
+    },
+    {
+      name: '指摘 3 の隣：ボタンのリンク先だけの依頼で、文言も変える（日本語）',
+      body: { instruction: 'メインビジュアルのボタンのリンク先だけを製品ページに変えてください' },
+      wrong: heroOut({
+        primaryCta: { label: '製品を見る', action: { type: 'page', pageId: PROD } },
+      }),
+      right: heroOut({
+        primaryCta: { label: ORIGINAL_LABEL, action: { type: 'page', pageId: PROD } },
+      }),
+      rightDelta: [P('props.primaryCta.action.pageId')],
+    },
+    {
+      name: '指摘 3 の隣：ボタンの追加の依頼で、今のボタンのリンク先を変える（韓国語）',
+      body: {
+        instruction: '메인 비주얼에 제품 페이지로 연결되는 버튼을 하나 추가해 주세요',
+        responseLocale: 'ko',
+      },
+      wrong: heroOut({
+        primaryCta: { label: ORIGINAL_LABEL, action: { type: 'page', pageId: PROD } },
+      }),
+      right: heroOut({
+        secondaryCta: { label: '제품 보기', action: { type: 'page', pageId: PROD } },
+      }),
+      rightDelta: [P('props.secondaryCta')],
+    },
+  ];
+
+  it.each(REPAIR)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
+    const was = await snapshot();
+    scripted = [c.wrong, c.wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was) }).toEqual({
+      status: 'failed',
+      saved: [],
+    });
+    expect(run.error?.code).toBe('ai_out_of_scope');
+    expect(requests).toHaveLength(2);
+    await expectNothingSaved(was, run.id);
+  });
+
+  it.each(REPAIR)('$name：直しの出力が契約に合えば、それだけを保存・提案する', async (c) => {
+    const was = await snapshot();
+    scripted = [c.wrong, c.right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,right', run, was);
+    expect(requests).toHaveLength(2);
+    expect({ status: run.status, saved: await savedDelta(was) }).toEqual({
+      status: 'succeeded',
+      saved: c.rightDelta,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      const proposed = await proposalDelta(run.id);
+      await applyProposal(owner.ctx, siteId, run.id);
+      expect(await savedDelta(was)).toEqual(proposed);
+      expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    } else expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  type Ask = { name: string; body: EditBody; wrong: unknown; question: RegExp };
+  const ASK: Ask[] = [
+    {
+      name: '指摘 3：ボタンの文言だけの削除（英語）',
+      body: { instruction: 'Remove only the button label', responseLocale: 'en' },
+      wrong: heroOut({
+        primaryCta: { label: ORIGINAL_LABEL, action: { type: 'page', pageId: HOME } },
+      }),
+      question: /label/i,
+    },
+    {
+      name: '指摘 3：日本語（ボタンの文言だけ削除）',
+      body: { instruction: 'ボタンの文言だけを削除してください' },
+      wrong: heroOut({
+        primaryCta: { label: ORIGINAL_LABEL, action: { type: 'page', pageId: HOME } },
+      }),
+      question: /ボタンの文言/,
+    },
+    {
+      name: '指摘 3：韓国語（버튼 문구만 삭제）',
+      body: { instruction: '버튼 문구만 삭제해 주세요', responseLocale: 'ko' },
+      wrong: heroOut({
+        primaryCta: { label: ORIGINAL_LABEL, action: { type: 'page', pageId: HOME } },
+      }),
+      question: /버튼 문구/,
+    },
+    {
+      name: '食い違い：見出しだけ … ほかの項目もすべて（英語）',
+      body: {
+        instruction: "Change only the heading to 'New Light' and all other fields",
+        responseLocale: 'en',
+      },
+      wrong: heroOut({
+        heading: 'Other words',
+        primaryCta: { label: 'Go', action: CONTACT_ACTION },
+      }),
+      question: /only/i,
+    },
+    {
+      name: '食い違い：日本語（見出しだけ … ほかもすべて）',
+      body: { instruction: '見出しだけを「新しい光」に変えて、ほかの項目もすべて変えてください' },
+      wrong: heroOut({
+        heading: '別の言葉',
+        primaryCta: { label: '行く', action: CONTACT_ACTION },
+      }),
+      question: /だけ/,
+    },
+    {
+      name: '食い違い：韓国語（제목만 … 나머지 항목도 모두）',
+      body: {
+        instruction: "제목만 '새로운 빛'으로 바꾸고 나머지 항목도 모두 바꿔 주세요",
+        responseLocale: 'ko',
+      },
+      wrong: heroOut({ heading: '다른 말', primaryCta: { label: '가기', action: CONTACT_ACTION } }),
+      question: /만/,
+    },
+  ];
+
+  it.each(ASK)('$name：推論せずに確かめる（版も提案も作らない）', async (c) => {
+    const was = await snapshot();
+    scripted = [c.wrong, c.wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was), calls: requests.length }).toEqual({
+      status: 'needs_input',
+      saved: [],
+      calls: 0,
+    });
+    expect(run.questions![0]).toMatch(c.question);
+    await expectNothingSaved(was, run.id);
+  });
+});
+
+/**
+ * 正しい編集の対照（P1-A-004 の 6 回目）：精密にした契約で、R02 のスマホの並び・PC だけの非表示・限定しない並べ替え・
+ * 範囲と変えてよい項目を選んだ提案・ボタンの文言の変更が、1 回の推論でそのまま保存・提案できる（確かめ・直しにしない）。
+ * 公開中の版と公開ページは変わらない
+ */
+describe('P1-A-004（6 回目）：正しい編集の対照（実際のジョブと PostgreSQL）', () => {
+  beforeEach(async () => {
+    await seed(owner.ctx, siteId, koreanSite(withCtaSection()));
+  });
+  const FEAT = 'sec_feat000001';
+  const TEXT = 'sec_text000001';
+  const featMobileFirst = homeOut([layoutOp(FEAT, 'mobile', { order: -1 })]);
+  type Pos = {
+    name: string;
+    body: EditBody;
+    out: unknown;
+    /** 保存された変化の道の頭（すべてこの下にある） */
+    under: string[];
+    check?: (doc: SiteDocument) => void;
+  };
+  const featLayout = (doc: SiteDocument) =>
+    doc.pages.find((p) => p.id === HOME)!.sections.find((s) => s.id === FEAT)!.layout;
+  const homeOrder = (doc: SiteDocument) =>
+    doc.pages.find((p) => p.id === HOME)!.sections.map((s) => s.id);
+  const POS: Pos[] = [
+    ...(
+      [
+        ['日本語', 'スマホではトップの特長を一番上に表示して', 'ja'],
+        ['英語', 'On mobile, show the features section first', 'en'],
+        ['韓国語', '모바일에서는 특징을 맨 위에 보여 주세요', 'ko'],
+      ] as const
+    ).map(
+      ([lang, instruction, loc]): Pos => ({
+        name: `R02：スマホで特長を先頭に（${lang}）`,
+        body: { instruction, responseLocale: loc },
+        out: featMobileFirst,
+        under: [S(FEAT, 'layout')],
+        check: (doc) => expect(featLayout(doc)).toEqual({ mobile: { order: -1 } }),
+      }),
+    ),
+    {
+      name: 'PC だけの非表示（英語）',
+      body: { instruction: 'Hide the features on desktop only', responseLocale: 'en' },
+      out: homeOut([layoutOp(FEAT, 'desktop', { hidden: true })]),
+      under: [S(FEAT, 'layout')],
+      check: (doc) => expect(featLayout(doc)).toEqual({ desktop: { hidden: true } }),
+    },
+    ...(
+      [
+        ['英語', 'Rearrange the sections on this page', 'en'],
+        ['日本語', 'このページの部品の並びを変えて', 'ja'],
+        ['韓国語', '이 페이지의 섹션 순서를 바꿔 주세요', 'ko'],
+      ] as const
+    ).map(
+      ([lang, instruction, loc]): Pos => ({
+        name: `限定しない並べ替え：CTA を本文の前へ（${lang}）`,
+        body: { instruction, responseLocale: loc },
+        out: homeOut([moveOp(CTA_SEC, 2)]),
+        under: [`pages[${HOME}].sections[]`],
+        check: (doc) => expect(homeOrder(doc)).toEqual([HERO, FEAT, CTA_SEC, TEXT]),
+      }),
+    ),
+    {
+      name: '部品と「並び・表示」を選んだ提案で、依頼をスマホだけに絞る（英語）',
+      body: {
+        instruction: "Change only the hero's mobile layout",
+        responseLocale: 'en',
+        mode: 'propose',
+        scope: [`section:${HERO}`],
+        allowedPaths: ['layout'],
+      },
+      out: { ...homeOut([layoutOp(HERO, 'mobile', { order: 3 })]), targets: [`section:${HERO}`] },
+      under: [P('layout')],
+    },
+    {
+      name: 'ボタンの文言だけ（かっこの新しい文言。英語）',
+      body: {
+        instruction: 'Change only the hero button label to "Contact us"',
+        responseLocale: 'en',
+      },
+      out: heroOut({ primaryCta: { label: 'Contact us', action: CONTACT_ACTION } }),
+      under: [P('props.primaryCta.label')],
+    },
+  ];
+
+  it.each(POS)('$name：1 回の推論で、その変化だけを保存・提案する', async (c) => {
+    const was = await snapshot();
+    scripted = [c.out];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'right', run, was);
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: 1,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    const saved = await savedDelta(was);
+    expect(saved.length).toBeGreaterThan(0);
+    for (const p of saved) expect(c.under.some((u) => p === u || p.startsWith(`${u}.`))).toBe(true);
+    c.check?.((await getDraft(owner.ctx, siteId)).document);
     await expectLiveUnchanged(was);
   });
 });

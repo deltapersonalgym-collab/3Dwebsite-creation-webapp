@@ -582,11 +582,11 @@ describe('依頼の文から決める編集の範囲（P1-A-004 の 3 回目）'
     expect(ask('特長の見出しを「選ばれる理由」に、ボタンの文言を「見る」に変えて')).toMatchObject({
       reason: 'field_not_found',
     });
-    // ボタンを消す依頼：メインビジュアルのボタン（の物）と見出しだけ
-    expect(contract('ボタンを消して、見出しを変えて').permit).toEqual([
-      `${B(HERO)}.props.primaryCta`,
-      `${B(HERO)}.props.heading`,
-    ]);
+    // ボタンを消す依頼：メインビジュアルの見出しの書き換えと、ボタンの削除だけ（6 回目：ボタンの物を書き換えの許可に
+    // しない。消すことだけを許す）
+    const both = contract('ボタンを消して、見出しを変えて');
+    expect(both.permit).toEqual([`${B(HERO)}.props.heading`]);
+    expect(both.presence).toEqual([{ path: `${B(HERO)}.props.primaryCta`, mode: 'remove' }]);
     // 「見出し以外を変えて」：広い依頼（範囲を狭めない）。見出しは変えない
     expect(contract('見出し以外を変えて')).toMatchObject({
       kind: 'open',

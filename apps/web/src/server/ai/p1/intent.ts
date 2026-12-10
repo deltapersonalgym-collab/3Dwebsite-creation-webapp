@@ -3,7 +3,9 @@ import {
   FIELD_LABEL,
   parseEditRequest,
   SECTION_WORDS,
+  type Device,
   type FieldKind,
+  type LayoutAspect,
   type Literal,
   type SectionKind,
   type Structure,
@@ -73,6 +75,16 @@ export interface EditIntent {
   changeText: string;
   inferredLiterals: string[];
   hasQuoted: boolean;
+  /** 変える節で名指しした端末（P1-A-004 の 6 回目。端末ごとに分けられない変更は確かめる） */
+  devices: Device[];
+  /** 変えないように頼まれた端末 */
+  keepDevices: Device[];
+  /** 並び・表示の変更の面（順番・表示） */
+  layoutAspects: LayoutAspect[];
+  /** 項目ごとの追加・削除・移動・非表示（cta はボタンそのもの） */
+  fieldOps: Partial<Record<FieldKind | 'cta', Structure[]>>;
+  /** 限定と食い違う「ほかの項目すべて」 */
+  broadOther: boolean;
 }
 
 // 「ページを追加」「新しいページ」「ページの追加」。「製品ページに…を追加」（部品の追加）は含めない
@@ -125,6 +137,11 @@ export function editIntent(instruction: string): EditIntent {
     changeText: req.changeText,
     inferredLiterals: req.inferredLiterals,
     hasQuoted: req.hasQuoted,
+    devices: req.devices,
+    keepDevices: req.keepDevices,
+    layoutAspects: req.layoutAspects,
+    fieldOps: req.fieldOps,
+    broadOther: req.broadOther,
   };
 }
 
@@ -160,6 +177,11 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     changeText: '',
     inferredLiterals: [],
     hasQuoted: false,
+    devices: [],
+    keepDevices: [],
+    layoutAspects: [],
+    fieldOps: {},
+    broadOther: false,
   };
 }
 

@@ -10,8 +10,10 @@ import {
   familyDetail,
   FIELD_LABEL,
   SECTION_WORDS,
+  type Device,
   type FamilyWithDetail,
   type FieldKind,
+  type LayoutAspect,
   type Literal,
 } from './edit-request';
 import { fieldPaths, fieldsOfPath, mainHeading, shortPath, type EditIntent } from './intent';
@@ -27,6 +29,17 @@ import { fieldPaths, fieldsOfPath, mainHeading, shortPath, type EditIntent } fro
  * - protect：変えないように頼まれた項目（permit・allowedPaths に入っていても変えさせない）
  * - literals：かっこ・置き換えで決まった新しい文言（違う値・違う項目への変更を成功にしない）
  *
+ * 6 回目から、許可は「対象（部品の id）× 項目の葉のパス × 端末 × 操作の向き（書き換え・追加だけ・削除だけ・並べ替え）×
+ * 並びの制約（動かせる部品）× 守る値 × 新しい文言」の組み合わせで表す：
+ *
+ * - 端末を名指しした依頼（スマホだけ・desktop only）は、その端末の葉（`…layout.mobile.order`・`…scene.mobile`）だけ。
+ *   端末ごとに分けられない変更（文言・色・部品の追加や削除・共通の並び）は、推論の前に確かめる
+ * - 対象を決めた移動（メインビジュアルだけ動かす）は、並べ替えに動かせる部品の id を付け、ほかの部品の相対の順を守る
+ * - 項目の削除・追加（ボタンの文言を消す）と、ボタンそのものの削除・追加を分ける。削除は「消えた」ことだけ、追加は「なかった
+ *   ものを足した」ことだけを許し（presence）、親の項目全体の書き換えで代えない。部品の型で表せない削除（ボタンの文言は
+ *   必須）は確かめる
+ * - 限定（だけ・only）と「ほかの項目すべて」を同時に頼んだ依頼は、推論の前に確かめる
+ *
  * 限定した依頼（だけ・only・変えない指示・ほかは変えない・変えてよい項目の指定）で、項目・対象・文言の区切りが決まらない
  * とき（読めない節・部品にない項目・候補が複数・範囲の外）は、契約を作らずに確かめの質問を返す（推論しない・版を作らない）。
  * 契約はモデルの出力・宣言した対象・直しで広げない。保存・提案の前に、操作を当てた実際の文書の変化（changedLeafPaths）を
@@ -38,6 +51,8 @@ type Page = SiteDocument['pages'][number];
 type Section = Page['sections'][number];
 
 const TEXT_FIELDS: FieldKind[] = ['heading', 'subheading', 'body', 'ctaLabel', 'ctaAction'];
+const isCta = (f: FieldKind) => f === 'ctaLabel' || f === 'ctaAction';
+const BOTH_DEVICES: Device[] = ['mobile', 'desktop'];
 const CTA_KEYS = ['primaryCta', 'secondaryCta', 'primary', 'secondary'] as const;
 const IMAGE_KEY = /image|media|photo|picture|logo|icon|video|background/i;
 
@@ -54,6 +69,20 @@ export interface LiteralCheck {
   field: FieldKind;
   /** どれかと同じなら合う（区切りの決まらない置き換えは候補が 2 つ） */
   values: string[];
+  /**
+   * 同じ文言を入れてよいほかのパス（広い依頼で、同じ項目が複数の部品にあるとき。P1-A-004 の 6 回目）。path と合わせた
+   * どれか 1 つが新しい文言になっていること（文言を落とした出力を成功にしない）
+   */
+  others?: string[];
+}
+
+/**
+ * 項目・ボタンそのものの付け外し（P1-A-004 の 6 回目）。remove：あった値を消すことだけ（消した後は値がない・空の文字。
+ * 残すなら元のまま。部品ごと消えた値も消えたとみなす）。add：なかった値を足すことだけ（今ある値は変えない）
+ */
+export interface Presence {
+  path: string;
+  mode: 'add' | 'remove';
 }
 
 /**
@@ -90,6 +119,10 @@ export interface EditContract {
   restricted: boolean;
   permit: string[] | null;
   membership: Membership[];
+  /** 項目・ボタンそのものの付け外し（permit の外の、追加だけ・削除だけの許可） */
+  presence: Presence[];
+  /** 依頼が名指しした端末（空は端末を限定しない）。permit はこの端末の葉だけ */
+  devices: Device[];
   /** 変えないように頼まれた項目（文書全体） */
   protect: FieldKind[];
   /** 変えないように頼まれた部品（「特長はそのまま」） */
@@ -186,8 +219,24 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       en: `The request says to keep the ${labels(guarded.unsupported, 'en')} unchanged, but there's no ${labels(guarded.unsupported, 'en')} field on this site to protect. Name what to keep by section or current wording, or remove that part, and ask again.`,
       ko: `요청에는 ${labels(guarded.unsupported, 'ko')}을(를) 바꾸지 말라고 되어 있지만, 이 사이트에서는 ${labels(guarded.unsupported, 'ko')}의 위치를 정할 수 없어 지킬 수 없습니다. 그대로 둘 것을 섹션 이름이나 현재 문구로 적거나 그 지시를 빼고 다시 요청해 주세요.`,
     });
+  // 端末（P1-A-004 の 6 回目）：変える節の端末。「PC はそのまま」だけなら、もう一方の端末だけを変える依頼。食い違う
+  // （同じ端末を変える・変えない）・両方を変えない依頼は確かめる
+  const keepDev = intent.keepDevices;
+  if (intent.devices.some((d) => keepDev.includes(d)) || keepDev.length === 2)
+    return ask('device_conflict', {
+      ja: 'スマホ・PC のどちらの表示を変えるのか、読み取れませんでした（同じ端末を変える・変えないの両方が書かれています）。変える端末を書いて、もう一度依頼してください。',
+      en: "It isn't clear whether the mobile or the desktop view should change (the request both changes and keeps the same device). Say which device to change and ask again.",
+      ko: '모바일과 PC 중 어느 화면을 바꿀지 알 수 없습니다(같은 기기를 바꾸라는 지시와 그대로 두라는 지시가 함께 있습니다). 바꿀 기기를 적어서 다시 요청해 주세요.',
+    });
+  const devices: Device[] = intent.devices.length
+    ? BOTH_DEVICES.filter((d) => intent.devices.includes(d))
+    : keepDev.length
+      ? BOTH_DEVICES.filter((d) => !keepDev.includes(d))
+      : [];
+  const oneDevice = devices.length === 1 ? devices[0]! : null;
   const base = {
     restricted,
+    devices,
     protect: intent.keep,
     protectSections,
     guards: guarded.guards,
@@ -207,6 +256,17 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       en: `The request says to change only the ${labels(intent.exclusive, 'en')}, but it also asks to change the ${labels(outside, 'en')}. Should only the ${labels(intent.exclusive, 'en')} change? List every field to change and ask again.`,
       ko: `요청에는 ${labels(intent.exclusive, 'ko')}만 바꾸라고 되어 있지만 ${labels(outside, 'ko')} 변경도 포함되어 있습니다. ${labels(intent.exclusive, 'ko')}만 바꿀까요? 바꿀 항목을 모두 적어서 다시 요청해 주세요.`,
     });
+
+  // 1b. 限定（だけ・only）と「ほかの項目すべて」を同時に頼んだ依頼（「見出しだけ … ほかの項目もすべて」）：どちらの範囲で
+  //     変えるか決まらない。広い契約（ほかの項目も変えてよい）にも、限定の契約にもせずに確かめる（P1-A-004 の 6 回目）
+  if (exclusiveRequest && intent.broadOther) {
+    const only = intent.exclusive.length ? intent.exclusive : null;
+    return ask('exclusive_broad_conflict', {
+      ja: `依頼では${only ? `${labels(only, 'ja')}だけ` : '一部だけ'}を変えるように書かれていますが、ほかの項目もすべて変えるようにも書かれています。${only ? labels(only, 'ja') : '名指しした箇所'}だけを変えますか、それとも全体を変えますか？ どちらかに決めて、もう一度依頼してください。`,
+      en: `The request says to change only ${only ? `the ${labels(only, 'en')}` : 'part of the page'}, but also to change all other fields. Should only ${only ? `the ${labels(only, 'en')}` : 'the named part'} change, or everything? Choose one and ask again.`,
+      ko: `요청에는 ${only ? `${labels(only, 'ko')}만` : '일부만'} 바꾸라고 되어 있지만 나머지 항목도 모두 바꾸라고 되어 있습니다. ${only ? labels(only, 'ko') : '지정한 부분'}만 바꿀까요, 전체를 바꿀까요? 하나를 정해서 다시 요청해 주세요.`,
+    });
+  }
 
   // 2. 変える項目のない依頼
   const nothingNamed =
@@ -248,9 +308,11 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   const userBases = scopeBases(input.userScope, doc);
   let permit: string[] = [];
   const membership: Membership[] = [];
+  let presence: Presence[] = [];
   let target: EditContract['target'] = null;
 
   // 3. ページの追加：新しいページとメニューの末尾の項目だけ（既存のページ・メニューの項目は変えない）
+  if (intent.addPage && oneDevice) return ask('device_unrepresentable', deviceQuestion(oneDevice));
   if (intent.addPage) {
     if (allowed)
       return ask('add_page_allowed_paths', {
@@ -259,7 +321,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
         ko: '바꿀 항목을 지정한 요청에서는 새 페이지를 추가할 수 없습니다. 항목 지정을 해제하고 다시 요청해 주세요.',
       });
     return {
-      contract: {
+      contract: deepFreeze({
         ...base,
         kind: 'paths',
         permit: [],
@@ -267,14 +329,25 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
           { path: 'pages[]', mode: 'add' },
           { path: 'navigation.items[]', mode: 'add' },
         ],
+        presence: [],
         literals: [],
         target: null,
         current: {},
-      },
+      }),
     };
   }
 
-  // 4. 名指しした部品（部品の種類・今の文言）で、範囲の中の部品を絞る
+  // 4. 名指しした部品（部品の種類・今の文言）で、範囲の中の部品を絞る。変える節で名指しした部品の種類が選んだ範囲に
+  //    なければ、ほかの部品で代えずに確かめる（「メインビジュアルだけ動かして」で問い合わせのページのフォームを動かさない。
+  //    P1-A-004 の 6 回目）
+  const namedTypes = intent.sectionTypes.filter((t) => !intent.unresolvedSections.includes(t));
+  // （部品を足すだけの依頼の部品の種類は、これから足す部品なので数えない。足す・動かすなどを併せた依頼は確かめる）
+  const addOnly = intent.structure.length > 0 && intent.structure.every((s) => s === 'add');
+  const missingTypes = addOnly
+    ? []
+    : namedTypes.filter((t) => !comps.some((c) => c.section.type === t));
+  if (missingTypes.length && comps.length)
+    return ask('section_not_found', missingSectionQuestion(missingTypes, input.focus ?? [], doc));
   const named = narrow(comps, intent);
 
   // 5. 文言の項目（見出し・小見出し・本文・ボタン）：決まった 1 つの部品の項目だけ
@@ -287,15 +360,61 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   if (text.length) {
     const subsumed = (f: FieldKind, c: Comp) =>
       itemsComp.length === 1 && itemsComp[0]!.section.id === c.section.id && !pathsOf(f, c).length;
-    const structuralCta = intent.structure.some((x) => x === 'add' || x === 'remove');
-    const pathsFor = (f: FieldKind, c: Comp) =>
-      (f === 'ctaLabel' || f === 'ctaAction') && structuralCta
-        ? ctaObjects(c.section).map((k) => `props.${k}`)
-        : pathsOf(f, c);
+    // 項目の操作の向き（P1-A-004 の 6 回目）：書き換え・削除・追加を分ける。ボタンは、ボタンだけの言い方（ボタンそのもの）
+    // と、文言・リンク先の言い方（項目）を分ける。ボタンの追加と削除を両方頼んだ依頼は、どちらか決まらないので確かめる
+    const ctaKinds = new Set(
+      [
+        ...(intent.fieldOps.cta ?? []),
+        ...(intent.fieldOps.ctaLabel ?? []),
+        ...(intent.fieldOps.ctaAction ?? []),
+      ].filter((k) => k === 'add' || k === 'remove'),
+    );
+    if (text.some(isCta) && ctaKinds.size > 1)
+      return ask('cta_conflict', {
+        ja: 'ボタンを追加するのか削除するのか、読み取れませんでした。どちらかを書いて、もう一度依頼してください（今のボタンの文言やリンク先を変えるなら「ボタンの文言を「…」に変えて」のように書いてください）。',
+        en: 'It isn\'t clear whether a button should be added or removed. Say which, and ask again (to change the current button, say for example: Change the button label to "…").',
+        ko: '버튼을 추가할지 삭제할지 알 수 없습니다. 하나를 적어서 다시 요청해 주세요(지금 버튼의 문구나 링크를 바꾸려면 예를 들어 버튼 문구를 "…"로 바꿔 주세요라고 적어 주세요).',
+      });
+    const ctaKind = ctaKinds.has('remove') ? 'remove' : ctaKinds.has('add') ? 'add' : 'update';
+    // ボタンそのもの：削除は、ボタンだけの言い方で文言・リンク先の言い方がないとき（「ボタンのリンクを消して」は項目の
+    // 削除）。追加は、ボタンだけの言い方を追加の節で使ったとき（「製品ページへリンクするボタンを追加」のリンクは、足す
+    // ボタンの説明。今あるボタンの書き換えにしない）
+    const ctaWhole =
+      ctaKind === 'add'
+        ? (intent.fieldOps.cta ?? []).includes('add')
+        : 'cta' in intent.fieldOps &&
+          !('ctaLabel' in intent.fieldOps) &&
+          !('ctaAction' in intent.fieldOps);
+    const removing = (f: FieldKind) =>
+      isCta(f) ? ctaKind === 'remove' : (intent.fieldOps[f] ?? []).includes('remove');
+    /** 項目 f の、部品 c の中の許可（書き換えのパスと、付け外しのパス。どちらも props からの相対） */
+    const grantOf = (f: FieldKind, c: Comp): { paths: string[]; presence: Presence[] } => {
+      const existing = ctaObjectsPresent(c.section);
+      if (isCta(f) && ctaKind === 'remove' && ctaWhole)
+        return {
+          paths: [],
+          presence: existing.map((k) => ({ path: `props.${k}`, mode: 'remove' })),
+        };
+      if (isCta(f) && ctaKind === 'add' && (ctaWhole || !existing.length))
+        return {
+          paths: [],
+          presence: ctaAddable(input.doc, c).map((k) => ({ path: `props.${k}`, mode: 'add' })),
+        };
+      if (removing(f))
+        return {
+          paths: [],
+          presence: pathsOf(f, c).map((p) => ({ path: p, mode: 'remove' })),
+        };
+      return { paths: pathsOf(f, c), presence: [] };
+    };
+    const granted = (f: FieldKind, c: Comp) => {
+      const g = grantOf(f, c);
+      return g.paths.length + g.presence.length > 0;
+    };
     let chosen: Comp[];
-    if (intent.broad) chosen = named.list.filter((c) => text.some((f) => pathsFor(f, c).length));
+    if (intent.broad) chosen = named.list.filter((c) => text.some((f) => granted(f, c)));
     else {
-      const has = (c: Comp) => text.every((f) => pathsFor(f, c).length || subsumed(f, c));
+      const has = (c: Comp) => text.every((f) => granted(f, c) || subsumed(f, c));
       // ページを選んで「見出し」「ボタン」と言われたら、ページの主な部品（先頭の見出しのある部品）を指す。「本文」は
       // 主な部品に決めない（メインビジュアルの説明文と本文の部品のどちらか分からないので、候補が 1 つでなければ確かめる）
       const main =
@@ -308,24 +427,38 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
           ? ask('ambiguous_target', whichQuestion(text, cands))
           : ask('field_not_found', notFoundQuestion(text, input.focus ?? [], doc));
       chosen = cands;
-      // ボタンが 2 つ（主・副）ある部品では、どちらか確かめる（変えてよい項目でボタンを指定したときは、その指定で決まる）
-      for (const f of text.filter((x) => x === 'ctaLabel' || x === 'ctaAction'))
-        if (!structuralCta && !allowed && pathsOf(f, cands[0]!).length > 1)
+      // ボタンが 2 つ（主・副）ある部品では、どちらか確かめる（変えてよい項目でボタンを指定したときは、その指定で決まる。
+      // 追加は、ない方のボタンを足すだけなので確かめない）
+      for (const f of text.filter(isCta)) {
+        const g = grantOf(f, cands[0]!);
+        const several = ctaKind === 'add' ? 0 : g.paths.length + g.presence.length;
+        if (!allowed && several > 1)
           return ask('ambiguous_cta', whichButtonQuestion(cands[0]!.section));
+      }
       target = { pageId: cands[0]!.page.id, sectionId: cands[0]!.section.id };
     }
-    for (const c of chosen)
-      for (const f of text) for (const p of pathsFor(f, c)) permit.push(`${sectionBase(c)}.${p}`);
     // 本文の部品の本文を消す依頼（「「私たちについて」の本文を削除して」）：その部品（本文の部品）を消してもよい。
     // ボタン・見出しを消す依頼では部品を消させない
     const chosenSection = chosen.length === 1 ? chosen[0]!.section : null;
-    if (
+    const removesTextSection =
       intent.structure.includes('remove') &&
-      target &&
+      !!target &&
       chosenSection?.type === 'text' &&
       text.includes('body') &&
-      text.every((f) => f === 'body' || f === 'heading')
-    )
+      text.every((f) => f === 'body' || f === 'heading');
+    for (const c of chosen)
+      for (const f of text) {
+        const g = grantOf(f, c);
+        for (const p of g.paths) permit.push(`${sectionBase(c)}.${p}`);
+        for (const r of g.presence) {
+          // 削除：部品の型で表せない削除（必須の項目：ボタンの文言・リンク先、メインビジュアルの見出し、CTA の部品の
+          // 主ボタン）は確かめる（ほかの項目・親の項目全体の書き換えで代えない）。本文の部品の本文は、部品ごとの削除で表せる
+          if (r.mode === 'remove' && !removable(input.doc, c, r.path) && !removesTextSection)
+            return ask('field_required', requiredQuestion(f, ctaWhole && isCta(f)));
+          presence.push({ path: `${sectionBase(c)}.${r.path}`, mode: r.mode });
+        }
+      }
+    if (removesTextSection && target)
       membership.push({
         path: `pages[${target.pageId}].sections[]`,
         mode: 'remove',
@@ -335,7 +468,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
 
   // 6. 文言でない項目（3D・色・並び・項目・画像・フォーム・ページのタイトル・メニュー）
   for (const f of families) {
-    const got = familyPaths(f, intent, named, pages, doc, itemsComp, restricted);
+    const got = familyPaths(f, intent, named, pages, doc, itemsComp, restricted, devices);
     if ('question' in got) return ask(got.reason, got.question);
     permit.push(...got.permit);
     membership.push(...got.membership);
@@ -343,7 +476,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
 
   // 7. 項目を名指ししない、追加・削除・移動・非表示（部品の単位）
   if (!intent.modify.length && intent.structural && !intent.broad) {
-    const got = structurePaths(intent, named, pages);
+    const got = structurePaths(intent, named, pages, devices);
     if (got) {
       permit.push(...got.permit);
       membership.push(...got.membership);
@@ -358,7 +491,18 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     permit.push(...list.map(sectionBase));
   }
 
-  const resolved = permit.length > 0 || membership.length > 0;
+  // 8b. 端末を名指しした依頼（P1-A-004 の 6 回目）：許可をその端末の葉に絞る。端末ごとに分けられない変更（文言・色・
+  //     項目・部品の追加や削除・共通の並び・ボタンの付け外し）が残れば、推論せずに確かめる（もう一方の端末も変わるため）
+  if (oneDevice && (permit.length || membership.length || presence.length)) {
+    if (membership.length || presence.length)
+      return ask('device_unrepresentable', deviceQuestion(oneDevice));
+    const narrowed = narrowToDevice(permit, oneDevice);
+    if ('lost' in narrowed)
+      return ask('device_unrepresentable', deviceQuestion(oneDevice, narrowed.lost));
+    permit = narrowed.permit;
+  }
+
+  const resolved = permit.length > 0 || membership.length > 0 || presence.length > 0;
   // 9. 範囲を狭めない依頼：項目も部品の単位の変更も名指ししない、または本当に広い依頼（限定しない・ほかは変えないと
   //    言わない）。限定した依頼で決まらなければ確かめる
   if (!resolved) {
@@ -378,17 +522,23 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     // しない。広い依頼でも、範囲を狭めない契約（その項目も変えてよい）にはせず確かめる
     else if (intent.unresolved.length || unclearSections.length)
       return ask('unresolved_field', unresolvedQuestion(intent.unresolved, unclearSections));
-    else
+    else if (oneDevice) {
+      // 端末だけを名指しした広い依頼（「スマホで見やすくして」）：選んだ範囲の、その端末の葉（並び・表示・3D のスマホの
+      // 設定）だけ。範囲を狭めない契約にはしない（もう一方の端末を変えさせない。P1-A-004 の 6 回目）
+      permit = deviceScopePaths(doc, userBases, oneDevice);
+      if (!permit.length) return ask('device_unrepresentable', deviceQuestion(oneDevice));
+    } else
       return {
-        contract: {
+        contract: deepFreeze({
           ...base,
           kind: 'open',
           permit: null,
           membership: [],
+          presence: [],
           literals: [],
           target: null,
           current: {},
-        },
+        }),
       };
   }
 
@@ -398,15 +548,25 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       (p) => !pathAllowed(p, userBases) && !userBases.some((b) => pathAllowed(b, [p])),
     );
     const outMember = membership.filter((m) => !memberInScope(m.path, userBases));
-    if (out.length || outMember.length)
-      return ask('outside_user_scope', outsideQuestion([...out, ...outMember.map((m) => m.path)]));
+    const outPresence = presence.filter((r) => !pathAllowed(r.path, userBases));
+    if (out.length || outMember.length || outPresence.length)
+      return ask(
+        'outside_user_scope',
+        outsideQuestion([
+          ...out,
+          ...outMember.map((m) => m.path),
+          ...outPresence.map((r) => r.path),
+        ]),
+      );
   }
 
   // 11. 変えてよい項目（allowedPaths）を指定したときは、その中だけ（重なりがなければ確かめる）
   if (allowed) {
     const abs = (userBases ?? []).flatMap((b) => allowed.map((a) => `${b}.${a}`));
     const inter = resolved ? intersect(permit, abs) : abs;
-    if (!inter.length)
+    // 付け外しは、項目の指定の中のものだけ（指定が付け外しのパスより狭ければ、付け外しはできない）
+    presence = presence.filter((r) => pathAllowed(r.path, abs));
+    if (!inter.length && !presence.length)
       return ask('allowed_paths_mismatch', {
         ja: `依頼の${labels(intent.modify, 'ja')}は、変えてよい項目（${allowed.join(', ')}）に含まれていません。変えてよい項目を選び直すか、依頼を書き直してください。`,
         en: `The ${labels(intent.modify, 'en')} in the request isn't among the fields allowed to change (${allowed.join(', ')}). Select the field again or rephrase the request.`,
@@ -427,7 +587,19 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       m.mode === 'remove' &&
       (m.ids ?? []).some((id) => guarded.visible.some((v) => v.endsWith(`.sections[${id}]`))),
   );
-  if ((before > 0 && !permit.length && !membership.length) || removesGuarded)
+  // 守る値を含む付け外し（「ボタンを消して、ボタンの文言は変えないで」）も確かめる
+  const presenceGuarded = presence.some(
+    (r) =>
+      guardedPaths.some((g) => pathAllowed(g, [r.path]) || pathAllowed(r.path, [g])) &&
+      guarded.guards.some(
+        (g) => (pathAllowed(g.path, [r.path]) || pathAllowed(r.path, [g.path])) && g.value !== null,
+      ),
+  );
+  if (
+    (before > 0 && !permit.length && !membership.length && !presence.length) ||
+    removesGuarded ||
+    presenceGuarded
+  )
     return ask('protect_conflict', {
       ja: `依頼で変える箇所は、変えないように頼まれた${labels(intent.keep, 'ja') || '部品'}に含まれています。変える項目と変えない項目を書き分けて、もう一度依頼してください。`,
       en: `What the request changes is part of the ${labels(intent.keep, 'en') || 'section'} that should stay unchanged. Say separately what to change and what to keep, and ask again.`,
@@ -442,7 +614,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       protectGuards(doc, [], unclearSections),
     ].flatMap((g) => ('unsupported' in g ? [] : [g]));
     const unclearPaths = unclear.flatMap((g) => g.guards.map((x) => x.path));
-    const overlaps = permit.some(
+    const overlaps = [...permit, ...presence.map((r) => r.path)].some(
       (p) => pathAllowed(p, unclearPaths) || unclearPaths.some((u) => pathAllowed(u, [p])),
     );
     const removesUnclear = membership.some(
@@ -462,19 +634,30 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     const v = valueAt(doc, p);
     if (typeof v === 'string') current[p] = v;
   }
-  const single = singleComponent(permit);
+  const single = singleComponent([...permit, ...presence.map((r) => r.path)]);
   if (!target && single) target = single;
+  // 契約は推論・直し・最後の確かめ・提案で同じもの（作った後は変えられない）
   return {
-    contract: {
+    contract: deepFreeze({
       ...base,
       kind: target && single && !membership.length ? 'fields' : 'paths',
       permit,
       membership,
+      presence,
       literals: literalChecks(literals, permit, input.contentLocale, doc),
       target: single ? target : null,
       current,
-    },
+    }),
   };
+}
+
+/** 契約を凍結する（推論の出力・直し・提案の途中で、許可を広げる書き換えができないように） */
+function deepFreeze<T>(o: T): T {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    Object.freeze(o);
+    for (const v of Object.values(o as object)) deepFreeze(v);
+  }
+  return o;
 }
 
 // ---- 対象の部品 ----
@@ -548,15 +731,113 @@ function mainComp(page: Page, list: Comp[]): Comp | null {
 }
 
 const pathsOf = (f: FieldKind, c: Comp) => fieldPaths(f, c.section);
-const ctaObjects = (s: Section) => {
-  const props = s.props as Record<string, unknown>;
-  const has = CTA_KEYS.filter((k) => props[k] && typeof props[k] === 'object');
-  return has.length ? has : ['primaryCta', 'secondaryCta'];
-};
 const hasItems = (s: Section) => {
   const props = s.props as Record<string, unknown>;
   return Array.isArray(props.items) || Array.isArray(props.rows);
 };
+/** 部品に今あるボタン（props のキー） */
+const ctaObjectsPresent = (s: Section) => {
+  const props = s.props as Record<string, unknown>;
+  return CTA_KEYS.filter((k) => props[k] && typeof props[k] === 'object');
+};
+
+/** 部品に 1 つの変更を当てた文書（部品の型に合わなければ null。型にないキーは検証で落ちるので、値が残るかも見る） */
+function tryUpdate(
+  doc: SiteDocument,
+  c: Comp,
+  op: { changes?: Record<string, unknown>; unset?: string[] },
+): SiteDocument | null {
+  try {
+    return applyOps(doc, [
+      {
+        op: 'update_section',
+        pageId: c.page.id,
+        sectionId: c.section.id,
+        changes: op.changes ?? {},
+        unset: op.unset ?? [],
+      },
+    ]).document;
+  } catch {
+    return null;
+  }
+}
+
+/** 部品の型で、その項目（props からの相対）を消せるか：値をなくす、または空の文字にできる */
+function removable(doc: SiteDocument, c: Comp, rel: string): boolean {
+  if (tryUpdate(doc, c, { unset: [rel] })) return true;
+  const parts = rel.split('.');
+  const blank = parts.reduceRight<unknown>((acc, k) => ({ [k]: acc }), '');
+  return typeof valueAt(doc, `${sectionBase(c)}.${rel}`) === 'string'
+    ? !!tryUpdate(doc, c, { changes: blank as Record<string, unknown> })
+    : false;
+}
+
+/** 部品に足せるボタン（今ない、部品の型が持てるボタンのキー） */
+function ctaAddable(doc: SiteDocument, c: Comp): string[] {
+  const present = ctaObjectsPresent(c.section);
+  return CTA_KEYS.filter((k) => {
+    if (present.includes(k)) return false;
+    const out = tryUpdate(doc, c, {
+      changes: { props: { [k]: { label: 'x', action: { type: 'page', pageId: c.page.id } } } },
+    });
+    return !!out && valueAt(out, `${sectionBase(c)}.props.${k}`) !== undefined;
+  });
+}
+
+// ---- 端末 ----
+
+/** パスがどの端末だけのものか（`…layout.mobile`・`…scene.mobile`・`…scene.display.desktop`）。共通なら null */
+function deviceOfPath(p: string): Device | null {
+  const m =
+    /\.layout\.(mobile|desktop)(?:\.|$)/.exec(p) ??
+    /^pages\[[^\]]+\]\.scene\.(?:display\.)?(mobile|desktop)(?:\.|$)/.exec(p);
+  if (!m) return null;
+  return m[1] === 'desktop' && !/\.display\.|\.layout\./.test(p) ? null : (m[1] as Device);
+}
+
+/** 許可のパスの中の、その端末だけの葉（なければ空：端末ごとに分けられない） */
+function deviceSubpaths(p: string, d: Device): string[] {
+  const own = deviceOfPath(p);
+  if (own) return own === d ? [p] : [];
+  if (/^pages\[[^\]]+\]\.sections\[[^\]]+\](?:\.layout)?$/.test(p))
+    return [`${p.replace(/\.layout$/, '')}.layout.${d}`];
+  const scene = /^(pages\[[^\]]+\]\.scene)(?:\.display)?$/.exec(p)?.[1];
+  if (scene)
+    return d === 'mobile' && !p.endsWith('.display')
+      ? [`${scene}.mobile`, `${scene}.display.mobile`]
+      : [`${scene}.display.${d}`];
+  return [];
+}
+
+/**
+ * 許可をその端末の葉に絞る。項目（見出し・3D など）ごとに、絞った後に何も残らない項目があれば、その項目は端末ごとに
+ * 分けられない（lost）。3D のカメラの距離のように、共通の葉とスマホの葉の両方があれば、スマホの葉だけを残す
+ */
+function narrowToDevice(permit: string[], d: Device): { permit: string[] } | { lost: FieldKind[] } {
+  const out: string[] = [];
+  const kept = new Map<string, number>();
+  for (const p of permit) {
+    const key = fieldsOfPath(p)[0] ?? p;
+    const subs = deviceSubpaths(p, d);
+    kept.set(key, (kept.get(key) ?? 0) + subs.length);
+    out.push(...subs);
+  }
+  const lost = [...kept].filter(([, n]) => n === 0).map(([k]) => k as FieldKind);
+  return lost.length ? { lost } : { permit: [...new Set(out)] };
+}
+
+/** 選んだ範囲（null はサイト全体）の、その端末だけの葉（部品の並び・表示と、3D のその端末の設定） */
+function deviceScopePaths(doc: SiteDocument, bases: string[] | null, d: Device): string[] {
+  const out: string[] = [];
+  for (const page of doc.pages) {
+    const candidates = [
+      ...page.sections.map((s) => `pages[${page.id}].sections[${s.id}].layout.${d}`),
+      ...(page.scene ? deviceSubpaths(`pages[${page.id}].scene`, d) : []),
+    ];
+    out.push(...candidates.filter((c) => !bases || pathAllowed(c, bases)));
+  }
+  return out;
+}
 
 // ---- 文言でない項目 ----
 
@@ -598,6 +879,7 @@ function familyPaths(
   doc: SiteDocument,
   itemsComp: Comp[],
   restricted: boolean,
+  devices: Device[],
 ): Got {
   const one = <T>(xs: T[]) => (intent.broad ? xs : xs.length === 1 ? xs : null);
   // 項目の中の具体的な項目（3D の回転の速さ・見出しのフォント・送信後の文）。名指ししていればそれだけ。読めない具体的な
@@ -719,14 +1001,13 @@ function familyPaths(
       // 限定した依頼で、並び・表示を変える部品が名指しで 1 つに決まらなければ確かめる（選んだ範囲のすべての部品の表示・
       // 並びで代えない。P1-A-004 の 5 回目）
       if (restricted && !named.narrowed && named.list.length > 1) return many(named.list);
-      const byPage = new Set(named.list.map((c) => c.page.id));
-      return {
-        permit: named.list.map((c) => `${sectionBase(c)}.layout`),
-        membership: [...byPage].map((id) => ({
-          path: `pages[${id}].sections[]`,
-          mode: 'reorder' as const,
-        })),
-      };
+      // 部品を名指し（または 1 つ）したときは、その部品だけを動かせる（ほかの部品の相対の順は変えない。6 回目）
+      return layoutGrant(
+        named.list,
+        intent.layoutAspects,
+        devices,
+        named.narrowed || named.list.length === 1,
+      );
     }
     default:
       // 価格など、項目の場所が決まらない言葉
@@ -739,9 +1020,22 @@ function structurePaths(
   intent: EditIntent,
   named: { list: Comp[]; narrowed: boolean },
   pages: Page[],
+  devices: Device[],
 ): { permit: string[]; membership: Membership[] } | null {
   const out = { permit: [] as string[], membership: [] as Membership[] };
   const targets = named.narrowed ? named.list : named.list.length === 1 ? named.list : [];
+  // 移動・非表示：対象の部品の、その端末の並び・表示の葉と、対象だけを動かす並べ替え（P1-A-004 の 6 回目）
+  const moving = intent.structure.filter((k) => k === 'move' || k === 'hide');
+  if (moving.length) {
+    if (!targets.length) return null;
+    const aspects: LayoutAspect[] = [
+      ...(moving.includes('move') ? (['order'] as const) : []),
+      ...(moving.includes('hide') ? (['hidden'] as const) : []),
+    ];
+    const g = layoutGrant(targets, aspects, devices, true);
+    out.permit.push(...g.permit);
+    out.membership.push(...g.membership);
+  }
   for (const kind of intent.structure) {
     if (kind === 'add') {
       if (pages.length !== 1) return null;
@@ -754,16 +1048,38 @@ function structurePaths(
         mode: 'remove',
         ids: [t.section.id],
       });
-    } else {
-      // 移動・非表示：対象の部品の表示（layout）と、ページの中の並べ替え
-      if (!targets.length) return null;
-      for (const t of targets) out.permit.push(`${sectionBase(t)}.layout`);
-      if (kind === 'move')
-        for (const id of new Set(targets.map((t) => t.page.id)))
-          out.membership.push({ path: `pages[${id}].sections[]`, mode: 'reorder' });
     }
   }
   return out.permit.length || out.membership.length ? out : null;
+}
+
+/**
+ * 並び・表示の許可（P1-A-004 の 6 回目）：対象の部品 × 端末 × 面（順番・表示）の葉（`…layout.mobile.order`）。端末を
+ * 名指ししなければ両方の端末と、ページの部品の並べ替え（共通の並び。順番を変えるときだけ）。対象が決まっていれば、並べ替えで
+ * 動かせるのは対象の部品だけ（ほかの部品の相対の順を守る）。端末を名指ししたときは、共通の並びを変えさせない
+ */
+function layoutGrant(
+  targets: Comp[],
+  aspects: LayoutAspect[],
+  devices: Device[],
+  targeted: boolean,
+): { permit: string[]; membership: Membership[] } {
+  const asp: LayoutAspect[] = aspects.length ? aspects : ['order', 'hidden'];
+  const devs = devices.length ? devices : BOTH_DEVICES;
+  const permit = targets.flatMap((t) =>
+    devs.flatMap((d) => asp.map((a) => `${sectionBase(t)}.layout.${d}.${a}`)),
+  );
+  const membership: Membership[] = [];
+  if (devs.length === 2 && asp.includes('order'))
+    for (const pageId of new Set(targets.map((t) => t.page.id)))
+      membership.push({
+        path: `pages[${pageId}].sections[]`,
+        mode: 'reorder',
+        ...(targeted
+          ? { ids: targets.filter((t) => t.page.id === pageId).map((t) => t.section.id) }
+          : {}),
+      });
+  return { permit, membership };
 }
 
 // ---- 新しい文言 ----
@@ -794,15 +1110,24 @@ function literalChecks(
         isLeafText(p, field) &&
         (textual || (FREE_TEXT_LEAF.test(p) && typeof valueAt(doc, p) === 'string')),
     );
-    if (paths.length !== 1) continue;
+    // 同じ項目が複数の部品にある広い依頼では、かっこで示した文言だけを検査する（どれか 1 つが新しい文言。6 回目）
+    if (!paths.length || (paths.length > 1 && !l.quoted)) continue;
     if (!l.values.every((v) => fitsLocale(v, locale))) continue;
     if (!l.quoted && !l.values.every(looksLikeWording)) continue;
     // 今の文言を指すかっこ（置き換えの形でなく、節に作り変える言葉があり、値が今の文言と同じ）：「ボタンの文言「資料を
     // 請求」を短くして」は今の文言を示しているので、新しい文言として検査しない（今の値に「変える」依頼は変更にならない）。
     // 置き換えの形・作り変える言葉のない節・今と違う値は、新しい文言のまま（違う値を成功にしない）
-    if (currentReference(l) && l.values.some((v) => norm(v) === norm(valueAt(doc, paths[0]!))))
+    if (
+      currentReference(l) &&
+      paths.some((p) => l.values.some((v) => norm(v) === norm(valueAt(doc, p))))
+    )
       continue;
-    out.push({ path: paths[0]!, field, values: l.values });
+    out.push({
+      path: paths[0]!,
+      field,
+      values: l.values,
+      ...(paths.length > 1 ? { others: paths.slice(1) } : {}),
+    });
   }
   return out;
 }
@@ -1087,7 +1412,7 @@ export function contractViolations(
   after: SiteDocument,
 ): ContractIssue[] {
   const issues: ContractIssue[] = [];
-  const changed = changedLeafPaths(before, after);
+  const changed = changedPaths(before, after);
   for (const p of changed) {
     if (p.endsWith('[]')) {
       if (contract.permit !== null && !pathAllowed(p, contract.permit)) {
@@ -1095,8 +1420,11 @@ export function contractViolations(
         if (!rule || !membershipOk(rule, before, after))
           issues.push({ path: p, kind: 'membership' });
       }
-    } else if (contract.permit !== null && !pathAllowed(p, contract.permit))
-      issues.push({ path: p, kind: 'outside' });
+    } else if (contract.permit !== null && !pathAllowed(p, contract.permit)) {
+      // 付け外しの許可：消すだけ・足すだけ（残したボタンのリンク先の書き換えなどは外れ）
+      const rule = contract.presence.find((r) => pathAllowed(p, [r.path]));
+      if (!rule || !presenceOk(rule, before, after)) issues.push({ path: p, kind: 'outside' });
+    }
     if (fieldsOfPath(p).some((f) => contract.protect.includes(f)))
       issues.push({ path: p, kind: 'protected' });
     else if (contract.protectSections.some((id) => p.includes(`.sections[${id}]`)))
@@ -1136,10 +1464,68 @@ export function contractViolations(
   }
   if (changed.length)
     for (const l of contract.literals) {
-      const v = norm(valueAt(after, l.path));
-      if (!l.values.some((x) => norm(x) === v)) issues.push({ path: l.path, kind: 'literal' });
+      const group = [l.path, ...(l.others ?? [])];
+      if (!group.some((p) => l.values.some((x) => norm(x) === norm(valueAt(after, p)))))
+        issues.push({ path: l.path, kind: 'literal' });
     }
   return dedupe(issues);
+}
+
+/**
+ * 変わったパス（契約の検査用）。並び・表示の既定値（hidden: false・order: 0・空の端末）は、値がないのと同じに読む
+ * （見え方が変わらない書き方の違いで外れにしない）。なかった親の項目（`layout`・`mobile`）が足されたとき・あった親の項目が
+ * 消えたときは、中の葉のパスに分ける（`…layout.mobile.order`。親のパスのままでは端末・項目の葉の許可と比べられない）
+ */
+function changedPaths(before: SiteDocument, after: SiteDocument): string[] {
+  const b = layoutDefaults(before);
+  const a = layoutDefaults(after);
+  return changedLeafPaths(b, a).flatMap((p) => {
+    if (p.endsWith('[]') || p === '(root)') return [p];
+    const vb = valueAt(b, p);
+    const va = valueAt(a, p);
+    if (vb === undefined && isObj(va)) return leavesOf(va, p);
+    if (va === undefined && isObj(vb)) return leavesOf(vb, p);
+    return [p];
+  });
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+
+function leavesOf(v: Record<string, unknown>, prefix: string): string[] {
+  const out: string[] = [];
+  for (const [k, x] of Object.entries(v))
+    out.push(
+      ...(isObj(x) && Object.keys(x).length ? leavesOf(x, `${prefix}.${k}`) : [`${prefix}.${k}`]),
+    );
+  return out.length ? out : [prefix];
+}
+
+function layoutDefaults(doc: SiteDocument): SiteDocument {
+  const copy = structuredClone(doc);
+  for (const page of copy.pages)
+    for (const s of page.sections) {
+      const layout = s.layout as Record<string, Record<string, unknown> | undefined> | undefined;
+      if (!layout) continue;
+      for (const d of BOTH_DEVICES) {
+        const x = layout[d];
+        if (!x) continue;
+        if (x.hidden === false) delete x.hidden;
+        if (x.order === 0) delete x.order;
+        if (!Object.keys(x).length) delete layout[d];
+      }
+      if (!Object.keys(layout).length) delete (s as { layout?: unknown }).layout;
+    }
+  return copy;
+}
+
+/** 付け外しの許可に合うか：remove はあった値がなくなった（空の文字・部品ごとの削除を含む）、add はなかった値を足した */
+function presenceOk(rule: Presence, before: SiteDocument, after: SiteDocument): boolean {
+  const was = valueAt(before, rule.path);
+  const now = valueAt(after, rule.path);
+  return rule.mode === 'remove'
+    ? was !== undefined && (now === undefined || now === '')
+    : was === undefined;
 }
 
 /** 操作を当ててから契約と照らす（推論の出力の検査に使う。当てられない操作はここでは見ない：後の検証で再依頼） */
@@ -1185,11 +1571,18 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
           ? `変えてよいのは ${allowed}だけです。`
           : '既存の項目は変えないでください。';
     const member = contract.membership.length
-      ? `追加・削除・並べ替えは ${contract.membership.map((m) => `${shortPath(m.path)}（${MODE_LABEL[m.mode]}${m.ids ? `：${m.ids.join(', ')}` : ''}）`).join('・')}だけです。`
+      ? `追加・削除・並べ替えは ${contract.membership.map((m) => `${shortPath(m.path)}（${MODE_LABEL[m.mode]}${m.ids ? `：${m.mode === 'reorder' ? '動かせるのは ' : ''}${m.ids.join(', ')}${m.mode === 'reorder' ? '。ほかの部品の順は変えない' : ''}` : ''}）`).join('・')}だけです。`
       : '';
+    const pres = contract.presence.length
+      ? `付け外しは ${contract.presence.map((r) => `${shortPath(r.path)}（${r.mode === 'remove' ? '削除だけ。残すなら元のまま' : '追加だけ。今あるものは変えない'}）`).join('・')}だけです。`
+      : '';
+    const dev =
+      contract.devices.length === 1
+        ? `依頼は${contract.devices[0] === 'mobile' ? 'スマホ' : 'PC'}だけの変更です（もう一方の端末の表示・共通の並びは変えない）。`
+        : '';
     const protectedHit = issues.filter((i) => i.kind === 'protected');
     out.push(
-      `${lead}${where}${member}${keep}${
+      `${lead}${dev}${where}${member}${pres}${keep}${
         protectedHit.length
           ? `依頼で変えないように頼まれた項目（${
               labels(
@@ -1234,7 +1627,12 @@ function membershipOk(rule: Membership, before: SiteDocument, after: SiteDocumen
       inOrder(a, b)
     );
   }
-  return a.length === b.length && a.every((x) => b.includes(x));
+  // 並べ替え：顔ぶれが同じ。動かせる部品（ids）が決まっていれば、それ以外の部品の相対の順は前と同じ（P1-A-004 の
+  // 6 回目：対象を決めた移動で、ほかの部品を並べ替えさせない）
+  if (a.length !== b.length || !a.every((x) => b.includes(x))) return false;
+  if (!rule.ids) return true;
+  const rest = (xs: string[]) => xs.filter((x) => !rule.ids!.includes(x)).join('\n');
+  return rest(a) === rest(b);
 }
 
 /** 文書全体の表記のパス（`pages[P].sections[S].props.heading`・`navigation.items[N].label`）の値 */
@@ -1348,6 +1746,60 @@ function outsideQuestion(paths: string[]): Record<Loc, string> {
     ja: `依頼で変える箇所（${list}）は、選んだ範囲の外です。範囲を選び直して、もう一度依頼してください。`,
     en: `What the request changes (${list}) is outside the selected area. Select it and ask again.`,
     ko: `요청으로 바꿀 부분(${list})이 선택한 범위 밖에 있습니다. 범위를 다시 선택하고 요청해 주세요.`,
+  };
+}
+
+/** 名指しした部品の種類が選んだ範囲にない */
+function missingSectionQuestion(
+  types: string[],
+  focus: string[],
+  doc: SiteDocument,
+): Record<Loc, string> {
+  const name = (l: Loc) =>
+    types
+      .map((t) => SECTION_WORDS.find(([k]) => k === t)?.[1][l] ?? t)
+      .join(l === 'ja' ? '・' : ', ');
+  const where = notFoundQuestion([], focus, doc);
+  const area = /（(.*)）/.exec(where.ja)?.[1] ?? '';
+  return {
+    ja: `選んだ範囲（${area}）に${name('ja')}がありません。${name('ja')}のあるページか部品を選んで、もう一度依頼してください。`,
+    en: `There is no ${name('en')} in the selected area (${area}). Select the page or section that has it and ask again.`,
+    ko: `선택한 범위(${area})에 ${name('ko')}이(가) 없습니다. 해당 섹션이 있는 페이지나 섹션을 선택하고 다시 요청해 주세요.`,
+  };
+}
+
+/** 端末ごとに分けられない変更（P1-A-004 の 6 回目） */
+function deviceQuestion(d: Device, fields: FieldKind[] = []): Record<Loc, string> {
+  const dev = {
+    mobile: { ja: 'スマホ', en: 'mobile', ko: '모바일' },
+    desktop: { ja: 'PC', en: 'desktop', ko: 'PC' },
+  }[d];
+  const what = fields.length;
+  return {
+    ja: `依頼は${dev.ja}だけの変更ですが、${what ? labels(fields, 'ja') : '部品の追加・削除・共通の並び・ボタンの付け外し'}は PC とスマホで共通なので、${dev.ja}だけを変えることはできません。${dev.ja}だけで変えられるのは、部品の並び・表示（隠す）と 3D の${dev.ja}の表示です。両方の端末で変えてよければ端末の指定を外し、${dev.ja}だけなら並び・表示の変更として、もう一度依頼してください。`,
+    en: `The request is for ${dev.en} only, but ${what ? `the ${labels(fields, 'en')}` : 'adding or removing sections or buttons and the shared section order'} is shared by desktop and mobile, so it can't change on ${dev.en} alone. On ${dev.en} only, you can change the section order, hide sections, and the ${dev.en} 3D display. To change both, ask again without the device; for ${dev.en} only, ask for an order or visibility change.`,
+    ko: `요청은 ${dev.ko}만 바꾸는 것이지만 ${what ? labels(fields, 'ko') : '섹션·버튼의 추가와 삭제, 공통 순서'}은(는) PC와 모바일에서 공통이라 ${dev.ko}만 바꿀 수 없습니다. ${dev.ko}만 바꿀 수 있는 것은 섹션의 순서·표시(숨기기)와 3D의 ${dev.ko} 표시입니다. 두 기기 모두 바꿔도 되면 기기 지정을 빼고, ${dev.ko}만이라면 순서·표시 변경으로 다시 요청해 주세요.`,
+  };
+}
+
+/** 部品の型で消せない項目の削除（ボタンの文言・リンク先、メインビジュアルの見出し、CTA の部品の主ボタン） */
+function requiredQuestion(f: FieldKind, whole: boolean): Record<Loc, string> {
+  if (whole)
+    return {
+      ja: 'このボタンは部品に必須なので、ボタンだけを消すことはできません。部品ごと削除するか、ボタンの文言・リンク先を変える依頼として、もう一度依頼してください。',
+      en: "This button is required by the section, so it can't be removed on its own. Remove the whole section, or ask to change the button label or link instead.",
+      ko: '이 버튼은 섹션에 꼭 필요해서 버튼만 삭제할 수 없습니다. 섹션째 삭제하거나, 버튼 문구·링크를 바꾸는 요청으로 다시 요청해 주세요.',
+    };
+  if (isCta(f))
+    return {
+      ja: `ボタンには${labels([f], 'ja')}が必要なので、${labels([f], 'ja')}だけを消すことはできません。ボタンごと削除しますか？ ボタンごと消すなら「ボタンを削除して」、別の${labels([f], 'ja')}にするなら新しい内容を書いて、もう一度依頼してください。`,
+      en: `A button needs a ${labels([f], 'en')}, so the ${labels([f], 'en')} can't be removed on its own. To remove the whole button, ask "Remove the button"; to change it, give the new ${labels([f], 'en')} and ask again.`,
+      ko: `버튼에는 ${labels([f], 'ko')}이(가) 필요해서 ${labels([f], 'ko')}만 삭제할 수 없습니다. 버튼째 삭제하려면 "버튼을 삭제해 주세요", 바꾸려면 새 내용을 적어서 다시 요청해 주세요.`,
+    };
+  return {
+    ja: `この部品には${labels([f], 'ja')}が必要なので、消すことはできません。新しい${labels([f], 'ja')}を書くか、部品ごと削除する依頼として、もう一度依頼してください。`,
+    en: `This section needs a ${labels([f], 'en')}, so it can't be removed. Give the new ${labels([f], 'en')}, or ask to remove the whole section.`,
+    ko: `이 섹션에는 ${labels([f], 'ko')}이(가) 필요해서 삭제할 수 없습니다. 새 ${labels([f], 'ko')}을(를) 적거나 섹션째 삭제하는 요청으로 다시 요청해 주세요.`,
   };
 }
 

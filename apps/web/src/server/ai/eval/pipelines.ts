@@ -82,7 +82,7 @@ export const P0_PIPELINE: EvalPipeline = {
 export const P1_PIPELINE: EvalPipeline = {
   id: 'p1',
   versions: {
-    pipeline: 'p1-2026-12-10.12',
+    pipeline: 'p1-2026-12-10.13',
     prompt: P1_PROMPT_VERSION,
     editPrompt: P1_EDIT_PROMPT_VERSION,
     guidance: GUIDANCE_VERSION,
