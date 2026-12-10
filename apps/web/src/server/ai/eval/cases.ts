@@ -94,10 +94,22 @@ export type AllowRule =
   | 'new_pages_and_nav'
   | 'any';
 
+/**
+ * 部分編集の固定のサイト。lighting_i18n・workshop_en・gallery_ko は開発用と退役した保留（heldout-2026-12-09.1）、
+ * h2_* は保留 heldout-2026-12-10.1 だけ（fixtures-heldout-2.ts。開発用・実装の試験に使わない）
+ */
+export type FixtureId =
+  | 'lighting_i18n'
+  | 'workshop_en'
+  | 'gallery_ko'
+  | 'h2_product_ko'
+  | 'h2_explainer_ja'
+  | 'h2_exhibit_en';
+
 export interface EditCase {
   id: string;
   split: 'dev' | 'heldout';
-  fixture: 'lighting_i18n' | 'workshop_en' | 'gallery_ko';
+  fixture: FixtureId;
   instruction: string;
   scope: string[] | null;
   allowedPaths?: string[] | null;

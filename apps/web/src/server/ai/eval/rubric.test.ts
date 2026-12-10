@@ -20,14 +20,14 @@ import {
   FIELD_SCOPES_V3,
   inFieldScope,
 } from './rubric-scope';
-import { DEV_EDITS } from './set-dev';
-import { HELDOUT_EDITS } from './set-heldout';
+import { ALL_EDIT_CASES } from './suites';
 
 // P1-A-003：対象だけの変更（target_only）を値の単位で見る（rubric v2）。課題（凍結）はそのまま、
 // 部品・3D 演出・テーマの中の無関係な値の変更・既存の部品やメニューへの変更を数える。陽性（数えない）と
 // 陰性（数える）の対照を、実際の課題と固定のサイトで確かめる。
 
-const ALL = [...DEV_EDITS, ...HELDOUT_EDITS];
+// 開発用・退役した保留・判定の集合のすべての部分編集（変えてよい値の表の網羅を確かめる）
+const ALL = ALL_EDIT_CASES;
 const caseOf = (id: string) => ALL.find((c) => c.id === id)!;
 
 function edited(id: string, mutate: (d: SiteDocument) => void) {

@@ -24,8 +24,7 @@ import {
   type RubricRevision,
 } from '../src/server/ai/eval/rubric';
 import { FIELD_SCOPE_V2_VERSION, FIELD_SCOPE_VERSION } from '../src/server/ai/eval/rubric-scope';
-import { DEV_EDITS } from '../src/server/ai/eval/set-dev';
-import { HELDOUT_EDITS } from '../src/server/ai/eval/set-heldout';
+import { ALL_EDIT_CASES } from '../src/server/ai/eval/suites';
 import type { Outcome } from '../src/server/ai/pipeline';
 
 const args = process.argv.slice(2);
@@ -46,7 +45,7 @@ if (!runs.length) {
   process.exit(2);
 }
 
-const CASES = new Map<string, EditCase>([...DEV_EDITS, ...HELDOUT_EDITS].map((c) => [c.id, c]));
+const CASES = new Map<string, EditCase>(ALL_EDIT_CASES.map((c) => [c.id, c]));
 const REVS: RubricRevision[] = ['v1', 'v2', 'v3'];
 const revOf = (name: unknown): RubricRevision | null =>
   (Object.entries(RUBRIC_VERSIONS).find(([, v]) => v === name)?.[0] as RubricRevision) ?? null;

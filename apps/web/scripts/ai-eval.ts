@@ -5,9 +5,11 @@
 //   pnpm ai:eval --out ../../docs/evidence/m04/eval.md --json eval.json --strict
 // P1 の評価（docs/evaluations/p1/PROTOCOL.md）：
 //   pnpm ai:eval --suite heldout --pipeline p0|p1 [--review on] [--label local-real-model] [--docs-dir out/]
+//     heldout は R03 の判定の集合（suites.ts の ACCEPTANCE_SUITE）。退役した集合は版の名前で指定する
+//     （--suite heldout-2026-12-09.1。診断だけ。評価表と manifest に「R03 の判定に使えない」と書く）
 //     --review on（= --pipeline p1+review）… P1 の初稿を描いて測れる欠陥を直す（AI_RENDER_REVIEW。Chromium が要る）
 //   pnpm ai:eval --suite dev --pipeline p1 --out p1-dev.md --json p1-dev.json
-//   pnpm ai:eval --write-freeze        … 保留の課題の凍結の記録を書く（課題・採点・決まりを変えたときだけ。版を上げる）
+//   pnpm ai:eval --write-freeze        … R03 の判定の集合の凍結の記録を書く（候補の評価の前に 1 回だけ。既にあれば書かない）
 //   --transcript out.jsonl              … 推論ごとの依頼・直しの依頼・モデルの出力を書く（誤りの分類の証跡）
 // 模擬推論（AI_DRIVER=simulated）の結果は評価表の先頭に「模擬」と明記される。実モデルの評価は D-05 の決定後。
 // pnpm は `pnpm ai:eval -- --out …` の `--` もそのまま渡すため、`--` は読み飛ばす。
@@ -43,19 +45,30 @@ const write = (file: string, body: string) => {
 };
 
 if (values['write-freeze']) {
-  const { currentFreeze, FREEZE_FILE } = await import('../src/server/ai/eval/freeze');
-  // 今の記録は採点の規則 v2（P1-A-003）。前の記録（v1）は heldout-freeze.json にそのまま残す
+  const { existsSync } = await import('node:fs');
+  const { currentFreeze, freezeFileOf } = await import('../src/server/ai/eval/freeze');
+  const { ACCEPTANCE_SUITE, HELDOUT_SUITES } = await import('../src/server/ai/eval/suites');
+  const { SET_PROVENANCE } = await import('../src/server/ai/eval/cases');
+  const file = freezeFileOf(ACCEPTANCE_SUITE);
+  // 凍結は 1 回だけ（候補の評価の前）。課題・採点・決まりを変えたら版を上げて新しいファイルにする
+  if (existsSync(file)) {
+    console.error(`${file} はすでにある（凍結し直さない。変えるなら版を上げる）`);
+    process.exit(2);
+  }
+  const retired = HELDOUT_SUITES.filter((s) => s.status === 'retired');
   const rec = {
-    ...currentFreeze(),
+    ...currentFreeze(ACCEPTANCE_SUITE),
     frozenAt: new Date().toISOString(),
-    note: '採点の規則 v2（対象だけの変更を値の単位で見る。独立監査 P1-A-003）。保留の課題・事業情報・固定のサイト・見た目の基準は v1 と同じ（freeze.test.ts）。P1 の手順の調整に保留の課題を使っていない',
+    frozenBeforeCandidateEvaluation: true,
+    note: ACCEPTANCE_SUITE.note,
+    provenance: SET_PROVENANCE,
     supersedes: {
-      file: 'heldout-freeze.json',
-      rubricVersion: 'rubric-2026-12-09.1',
-      frozenAtCommit: '5d3ebb5',
+      heldoutVersion: retired.map((s) => s.version).join(','),
+      files: retired.flatMap((s) => s.freezeFiles),
+      reason: retired.map((s) => s.note).join(' '),
     },
   };
-  write(FREEZE_FILE, `${JSON.stringify(rec, null, 2)}\n`);
+  write(file, `${JSON.stringify(rec, null, 2)}\n`);
   process.exit(0);
 }
 
@@ -132,18 +145,11 @@ const codeSha = (() => {
 if (values.suite) {
   const { runSuite, formatSuiteReport, datasetHash } = await import('../src/server/ai/eval/suite');
   const { PIPELINES } = await import('../src/server/ai/eval/pipelines');
-  const heldout = await import('../src/server/ai/eval/set-heldout');
-  const dev = await import('../src/server/ai/eval/set-dev');
-  const sets = {
-    heldout: {
-      drafts: heldout.HELDOUT_DRAFTS,
-      edits: heldout.HELDOUT_EDITS,
-      version: heldout.HELDOUT_VERSION,
-    },
-    dev: { drafts: dev.DEV_DRAFTS, edits: dev.DEV_EDITS, version: dev.DEV_VERSION },
-  } as const;
-  const set = sets[values.suite as keyof typeof sets];
-  if (!set) throw new Error(`--suite は ${Object.keys(sets).join('|')}`);
+  const { resolveSet } = await import('../src/server/ai/eval/suites');
+  // heldout は R03 の判定の集合。退役した集合は版の名前で（診断だけ。評価表に「判定に使えない」と書く）
+  const set = resolveSet(values.suite);
+  if (!set.eligibleForR03)
+    console.error(`注意：${set.version} は R03 の判定に使えない（${set.note}）`);
   const pipeline = PIPELINES[values.pipeline!];
   if (!pipeline) throw new Error(`--pipeline は ${Object.keys(PIPELINES).join('|')}`);
   const local =
@@ -162,7 +168,13 @@ if (values.suite) {
     pipeline: chosen,
     drafts: set.drafts,
     edits: set.edits,
-    dataset: { name: values.suite, version: set.version, hash: datasetHash(set.drafts, set.edits) },
+    dataset: {
+      name: set.name,
+      version: set.version,
+      hash: datasetHash(set.drafts, set.edits),
+      eligibleForR03: set.eligibleForR03,
+      ...(set.note ? { note: set.note } : {}),
+    },
     pricing,
     maxTokens: c.AI_MAX_OUTPUT_TOKENS,
     temperature: c.AI_TEMPERATURE,

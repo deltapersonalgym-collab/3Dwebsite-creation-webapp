@@ -27,7 +27,8 @@ export interface SuiteOptions {
   pipeline: EvalPipeline;
   drafts: DraftCase[];
   edits: EditCase[];
-  dataset: { name: string; version: string; hash: string };
+  /** eligibleForR03 が false の集合（開発用・退役した保留）は、評価表に「R03 の判定に使えない」と書く */
+  dataset: { name: string; version: string; hash: string; eligibleForR03?: boolean; note?: string };
   pricing: Pricing;
   maxTokens: number;
   temperature: number;
@@ -467,7 +468,13 @@ export function formatSuiteReport(s: SuiteSummary): string {
   const m = s.manifest as {
     startedAt: string;
     codeSha: string | null;
-    dataset: { name: string; version: string; hash: string };
+    dataset: {
+      name: string;
+      version: string;
+      hash: string;
+      eligibleForR03?: boolean;
+      note?: string;
+    };
     rubric: string;
     pipeline: Record<string, string>;
     model: { driver: string; model: string; revision: string | null; simulated: boolean };
@@ -477,6 +484,11 @@ export function formatSuiteReport(s: SuiteSummary): string {
   };
   const lines: string[] = [];
   lines.push(`# AI評価表（${m.dataset.name}／${m.pipeline.id}）`, '', LABEL_TEXT[m.label], '');
+  if (m.dataset.eligibleForR03 === false)
+    lines.push(
+      `> **R03 の判定に使えない課題の集合です**（${m.dataset.version}）。${m.dataset.note ?? ''}`,
+      '',
+    );
   lines.push(
     '| 項目 | 値 |',
     '|---|---|',
@@ -498,7 +510,15 @@ export function formatSuiteReport(s: SuiteSummary): string {
     `| 入力トークン（1件の平均） 初稿 ／ 部分編集 | ${s.tokens.perDraftInput} ／ ${s.tokens.perEditInput} |`,
     `| 人が直す箇所の目安 合計 ／ 1件平均 | ${s.corrections.total} ／ ${s.corrections.mean.toFixed(2)} |`,
   );
-  lines.push('', '## 判定（R03 の初期基準）', '', '| 基準 | 結果 | 値 |', '|---|---|---|');
+  lines.push(
+    '',
+    m.dataset.eligibleForR03 === false
+      ? '## 判定（R03 の初期基準。参考：この集合は R03 の判定に使えない）'
+      : '## 判定（R03 の初期基準）',
+    '',
+    '| 基準 | 結果 | 値 |',
+    '|---|---|---|',
+  );
   for (const c of s.criteria) lines.push(`| ${c.name} | ${c.ok ? '達成' : '未達'} | ${c.detail} |`);
   lines.push('', '## 観点ごと', '', '| 観点 | 合格 |', '|---|---|');
   for (const [k, v] of Object.entries(s.dimensions)) lines.push(`| ${k} | ${pct(v)} |`);

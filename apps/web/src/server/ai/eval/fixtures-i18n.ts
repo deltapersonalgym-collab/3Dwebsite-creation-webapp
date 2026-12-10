@@ -1,16 +1,8 @@
-import {
-  createScene,
-  CURRENT_SCHEMA_VERSION,
-  sourceHash,
-  translatableFields,
-  validateDocument,
-  type Scene,
-  type SiteDocument,
-  type SiteLang,
-  type TranslationEntry,
-} from '@mirai/site-schema';
+import { createScene, CURRENT_SCHEMA_VERSION, type SiteDocument } from '@mirai/site-schema';
 import type { FactInput } from '../fact-guard';
 import { editFixtureDoc, lightingFacts } from '../fixtures';
+import { HELDOUT2_FIXTURES } from './fixtures-heldout-2';
+import { fixedScene, withTranslations, type Dict } from './fixture-tools';
 
 /**
  * P1 の部分編集の評価に使う多言語の固定のサイト（架空）。ID は固定。
@@ -18,47 +10,6 @@ import { editFixtureDoc, lightingFacts } from '../fixtures';
  * - workshop_en：英語が既定、日本語・韓国語の訳つき。スクロール解説（金属部品の試作サービス）
  * - gallery_ko：韓国語が既定、日本語の訳つき。空間展示（陶芸のギャラリー）
  */
-
-type Dict = Record<string, Partial<Record<SiteLang, string>>>;
-
-/** 原文の文字列ごとの訳（と、キーごとの上書き）から translations を作る。訳のない項目は訳なし（原文のまま表示） */
-function withTranslations(
-  doc: SiteDocument,
-  langs: SiteLang[],
-  dict: Dict,
-  overrides: Record<string, Partial<Record<SiteLang, string>>> = {},
-): SiteDocument {
-  const translations: NonNullable<SiteDocument['translations']> = {};
-  for (const lang of langs) {
-    const entries: Record<string, TranslationEntry> = {};
-    for (const f of translatableFields(doc)) {
-      if (typeof f.value !== 'string') continue;
-      const v = overrides[f.key]?.[lang] ?? dict[f.value]?.[lang];
-      if (v !== undefined) entries[f.key] = { v, s: 'approved', h: sourceHash(f.value) };
-    }
-    translations[lang] = entries;
-  }
-  const out: SiteDocument = {
-    ...doc,
-    meta: { ...doc.meta, languages: langs.map((lang) => ({ lang, publish: true })) },
-    translations,
-  };
-  const v = validateDocument(out);
-  if (!v.ok) throw new Error(`固定のサイトが不正: ${v.issues[0]?.message}`);
-  return out;
-}
-
-/** 3D 演出の段階・注目点の ID を固定にする */
-function fixedScene(scene: Scene, id: string, stepIds: string[] = [], hotspotIds: string[] = []) {
-  return {
-    ...scene,
-    id,
-    ...(scene.steps ? { steps: scene.steps.map((s, i) => ({ ...s, id: stepIds[i]! })) } : {}),
-    ...(scene.hotspots
-      ? { hotspots: scene.hotspots.map((h, i) => ({ ...h, id: hotspotIds[i]! })) }
-      : {}),
-  };
-}
 
 const LIGHTING_DICT: Dict = {
   'ヒカリ照明（架空）': { en: 'Hikari Lighting (fictional)', ko: '히카리 조명(가상)' },
@@ -394,6 +345,7 @@ export function galleryKoDoc(): SiteDocument {
   });
 }
 
+/** 部分編集の固定のサイト（開発用・退役した保留・保留 heldout-2026-12-10.1） */
 export const FIXTURES = {
   lighting_i18n: { doc: lightingI18nDoc, facts: lightingFacts },
   workshop_en: {
@@ -441,4 +393,6 @@ export const FIXTURES = {
       },
     ],
   },
+  // 保留 heldout-2026-12-10.1 だけの固定のサイト（開発用・実装の試験に使わない）
+  ...HELDOUT2_FIXTURES,
 } as const;

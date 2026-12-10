@@ -66,6 +66,23 @@ export const FIELD_SCOPES: Record<string, readonly string[]> = {
   HE14: [], // make it pop（質問）
   HE15: ['section:sec_hero000001.props.heading'], // 見出しを変える
   HE16: [], // 失敗の差し込み
+  // ---- 保留（set-heldout-2.ts、heldout-2026-12-10.1）
+  H2E01: [], // 韓国語の訳の項目の説明（訳の規則）
+  H2E02: [], // 韓国語の FAQ の答えを短く（訳の規則）
+  H2E03: ['section:sec_h2ehero001.props.heading'], // ページの見出し
+  H2E04: ['section:sec_h2xextx001.props.heading'], // 選んだ部品の見出し
+  H2E05: ['section:sec_h2phero001.props.primaryCta.label'], // ボタンの文言（行き先は変えない）
+  H2E06: ['scene:pg_h2pprod001.motion.autoRotate', 'scene:pg_h2pprod001.motion.rotateSpeed'], // 回転を止める
+  H2E07: ['scene:pg_h2phome001.lighting.intensity'], // 照明の明るさ
+  H2E08: ['section:sec_h2eprc0001.layout.mobile'], // スマホの並び
+  H2E09: ['section:sec_h2pfeat001.props.items[+]'], // 特長の最後に項目を足す（v3 の印）
+  H2E10: [], // 部品の追加だけ
+  H2E11: ['section:sec_h2xnote001'], // 部品の削除
+  H2E12: [], // 新しいページとメニューへの追加だけ
+  H2E13: ['theme.colors.primary'], // メインの色
+  H2E14: [], // 質問
+  H2E15: ['section:sec_h2ehero001.props.subheading'], // 未確認の主張（載せない）
+  H2E16: [], // 失敗の差し込み
 };
 
 /** キーが変えてよい値の中か（接頭辞は「.」の区切りで比べる） */
