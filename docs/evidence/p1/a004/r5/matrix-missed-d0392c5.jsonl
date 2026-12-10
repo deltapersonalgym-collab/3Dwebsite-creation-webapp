@@ -1,0 +1,297 @@
+{"category": "heading", "lang": "en", "instruction": "Keep the heading unchanged and redesign everything else.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "en", "instruction": "Keep the heading unchanged and redesign everything else.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "heading", "lang": "en", "instruction": "Keep the heading unchanged and redesign everything else.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "heading", "lang": "en", "instruction": "Keep the heading unchanged and redesign everything else.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "heading", "lang": "en", "instruction": "Keep the heading unchanged and redesign everything else.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "en", "instruction": "Keep the heading unchanged and redesign everything else.", "mutation": "韓国語の訳：メインビジュアルの見出し", "kind": "other-locale"}
+{"category": "heading", "lang": "en", "instruction": "Change everything except the heading.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "en", "instruction": "Change everything except the heading.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "heading", "lang": "en", "instruction": "Change everything except the heading.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "heading", "lang": "en", "instruction": "Change everything except the heading.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "heading", "lang": "en", "instruction": "Change everything except the heading.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "en", "instruction": "Change everything except the heading.", "mutation": "韓国語の訳：メインビジュアルの見出し", "kind": "other-locale"}
+{"category": "heading", "lang": "en", "instruction": "Don't touch the heading; update the rest of the site.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "en", "instruction": "Don't touch the heading; update the rest of the site.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "heading", "lang": "en", "instruction": "Don't touch the heading; update the rest of the site.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "heading", "lang": "en", "instruction": "Don't touch the heading; update the rest of the site.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "heading", "lang": "en", "instruction": "Don't touch the heading; update the rest of the site.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "en", "instruction": "Don't touch the heading; update the rest of the site.", "mutation": "韓国語の訳：メインビジュアルの見出し", "kind": "other-locale"}
+{"category": "heading", "lang": "ja", "instruction": "見出しは変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出しは変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "heading", "lang": "ja", "instruction": "見出しは変えないで、ほかは自由に変えてください。", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出しは変えないで、ほかは自由に変えてください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出しは変えないで、ほかは自由に変えてください。", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出しは変えないで、ほかは自由に変えてください。", "mutation": "韓国語の訳：メインビジュアルの見出し", "kind": "other-locale"}
+{"category": "heading", "lang": "ja", "instruction": "見出し以外を全部変えて。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出し以外を全部変えて。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "heading", "lang": "ja", "instruction": "見出し以外を全部変えて。", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出し以外を全部変えて。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出し以外を全部変えて。", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出し以外を全部変えて。", "mutation": "韓国語の訳：メインビジュアルの見出し", "kind": "other-locale"}
+{"category": "heading", "lang": "ja", "instruction": "見出しはそのままにして、残りを作り直してください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出しはそのままにして、残りを作り直してください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "heading", "lang": "ja", "instruction": "見出しはそのままにして、残りを作り直してください。", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出しはそのままにして、残りを作り直してください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出しはそのままにして、残りを作り直してください。", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ja", "instruction": "見出しはそのままにして、残りを作り直してください。", "mutation": "韓国語の訳：メインビジュアルの見出し", "kind": "other-locale"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "韓国語の訳：メインビジュアルの見出し", "kind": "other-locale"}
+{"category": "heading", "lang": "ko", "instruction": "제목 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "heading", "lang": "ko", "instruction": "제목 말고 전부 바꿔 주세요.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목 말고 전부 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목 말고 전부 바꿔 주세요.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목 말고 전부 바꿔 주세요.", "mutation": "韓国語の訳：メインビジュアルの見出し", "kind": "other-locale"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "heading", "lang": "ko", "instruction": "제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "韓国語の訳：メインビジュアルの見出し", "kind": "other-locale"}
+{"category": "subheading", "lang": "en", "instruction": "Keep the subheading unchanged and redesign everything else.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "subheading", "lang": "en", "instruction": "Keep the subheading unchanged and redesign everything else.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "subheading", "lang": "en", "instruction": "Change everything except the subheading.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "subheading", "lang": "en", "instruction": "Change everything except the subheading.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "subheading", "lang": "en", "instruction": "Don't touch the subheading; update the rest of the site.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "subheading", "lang": "en", "instruction": "Don't touch the subheading; update the rest of the site.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "subheading", "lang": "ja", "instruction": "小見出しは変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "subheading", "lang": "ja", "instruction": "小見出しは変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "subheading", "lang": "ja", "instruction": "小見出し以外を全部変えて。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "subheading", "lang": "ja", "instruction": "小見出し以外を全部変えて。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "subheading", "lang": "ja", "instruction": "小見出しはそのままにして、残りを作り直してください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "subheading", "lang": "ja", "instruction": "小見出しはそのままにして、残りを作り直してください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "subheading", "lang": "ko", "instruction": "부제목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "subheading", "lang": "ko", "instruction": "부제목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "subheading", "lang": "ko", "instruction": "부제목 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "subheading", "lang": "ko", "instruction": "부제목 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "subheading", "lang": "ko", "instruction": "부제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "subheading", "lang": "ko", "instruction": "부제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "body", "lang": "en", "instruction": "Keep the body text unchanged and redesign everything else.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "body", "lang": "en", "instruction": "Keep the body text unchanged and redesign everything else.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "body", "lang": "en", "instruction": "Change everything except the body text.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "body", "lang": "en", "instruction": "Change everything except the body text.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "body", "lang": "en", "instruction": "Don't touch the body text; update the rest of the site.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "body", "lang": "en", "instruction": "Don't touch the body text; update the rest of the site.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "body", "lang": "ja", "instruction": "本文は変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "body", "lang": "ja", "instruction": "本文は変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "body", "lang": "ja", "instruction": "本文以外を全部変えて。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "body", "lang": "ja", "instruction": "本文以外を全部変えて。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "body", "lang": "ja", "instruction": "本文はそのままにして、残りを作り直してください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "body", "lang": "ja", "instruction": "本文はそのままにして、残りを作り直してください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "body", "lang": "ko", "instruction": "본문은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "body", "lang": "ko", "instruction": "본문은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "body", "lang": "ko", "instruction": "본문 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "body", "lang": "ko", "instruction": "본문 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "body", "lang": "ko", "instruction": "본문은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "body", "lang": "ko", "instruction": "본문은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Keep the button label unchanged and redesign everything else.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Keep the button label unchanged and redesign everything else.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Keep the button label unchanged and redesign everything else.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Keep the button label unchanged and redesign everything else.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Keep the button label unchanged and redesign everything else.", "mutation": "韓国語の訳：メインビジュアルのボタンの文言", "kind": "other-locale"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Change everything except the button label.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Change everything except the button label.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Change everything except the button label.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Change everything except the button label.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Change everything except the button label.", "mutation": "韓国語の訳：メインビジュアルのボタンの文言", "kind": "other-locale"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Don't touch the button label; update the rest of the site.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Don't touch the button label; update the rest of the site.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Don't touch the button label; update the rest of the site.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Don't touch the button label; update the rest of the site.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "en", "instruction": "Don't touch the button label; update the rest of the site.", "mutation": "韓国語の訳：メインビジュアルのボタンの文言", "kind": "other-locale"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言は変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言は変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言は変えないで、ほかは自由に変えてください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言は変えないで、ほかは自由に変えてください。", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言は変えないで、ほかは自由に変えてください。", "mutation": "韓国語の訳：メインビジュアルのボタンの文言", "kind": "other-locale"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言以外を全部変えて。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言以外を全部変えて。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言以外を全部変えて。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言以外を全部変えて。", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言以外を全部変えて。", "mutation": "韓国語の訳：メインビジュアルのボタンの文言", "kind": "other-locale"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言はそのままにして、残りを作り直してください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言はそのままにして、残りを作り直してください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言はそのままにして、残りを作り直してください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言はそのままにして、残りを作り直してください。", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ja", "instruction": "ボタンの文言はそのままにして、残りを作り直してください。", "mutation": "韓国語の訳：メインビジュアルのボタンの文言", "kind": "other-locale"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "韓国語の訳：メインビジュアルのボタンの文言", "kind": "other-locale"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구 말고 전부 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구 말고 전부 바꿔 주세요.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구 말고 전부 바꿔 주세요.", "mutation": "韓国語の訳：メインビジュアルのボタンの文言", "kind": "other-locale"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "ctaLabel", "lang": "ko", "instruction": "버튼 문구는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "韓国語の訳：メインビジュアルのボタンの文言", "kind": "other-locale"}
+{"category": "ctaAction", "lang": "en", "instruction": "Keep the button link unchanged and redesign everything else.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaAction", "lang": "en", "instruction": "Keep the button link unchanged and redesign everything else.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaAction", "lang": "en", "instruction": "Keep the button link unchanged and redesign everything else.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaAction", "lang": "en", "instruction": "Change everything except the button link.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaAction", "lang": "en", "instruction": "Change everything except the button link.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaAction", "lang": "en", "instruction": "Change everything except the button link.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaAction", "lang": "en", "instruction": "Don't touch the button link; update the rest of the site.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaAction", "lang": "en", "instruction": "Don't touch the button link; update the rest of the site.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaAction", "lang": "en", "instruction": "Don't touch the button link; update the rest of the site.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaAction", "lang": "ja", "instruction": "ボタンのリンク先は変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaAction", "lang": "ja", "instruction": "ボタンのリンク先は変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaAction", "lang": "ja", "instruction": "ボタンのリンク先は変えないで、ほかは自由に変えてください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaAction", "lang": "ja", "instruction": "ボタンのリンク先以外を全部変えて。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaAction", "lang": "ja", "instruction": "ボタンのリンク先以外を全部変えて。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaAction", "lang": "ja", "instruction": "ボタンのリンク先以外を全部変えて。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaAction", "lang": "ja", "instruction": "ボタンのリンク先はそのままにして、残りを作り直してください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaAction", "lang": "ja", "instruction": "ボタンのリンク先はそのままにして、残りを作り直してください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaAction", "lang": "ja", "instruction": "ボタンのリンク先はそのままにして、残りを作り直してください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaAction", "lang": "ko", "instruction": "버튼 링크는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaAction", "lang": "ko", "instruction": "버튼 링크는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaAction", "lang": "ko", "instruction": "버튼 링크는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaAction", "lang": "ko", "instruction": "버튼 링크 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaAction", "lang": "ko", "instruction": "버튼 링크 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaAction", "lang": "ko", "instruction": "버튼 링크 말고 전부 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "ctaAction", "lang": "ko", "instruction": "버튼 링크는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "ctaAction", "lang": "ko", "instruction": "버튼 링크는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "ctaAction", "lang": "ko", "instruction": "버튼 링크는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "items", "lang": "en", "instruction": "Keep the items unchanged and redesign everything else.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "items", "lang": "en", "instruction": "Keep the items unchanged and redesign everything else.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "items", "lang": "en", "instruction": "Change everything except the items.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "items", "lang": "en", "instruction": "Change everything except the items.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "items", "lang": "en", "instruction": "Don't touch the items; update the rest of the site.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "items", "lang": "en", "instruction": "Don't touch the items; update the rest of the site.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "items", "lang": "ja", "instruction": "項目は変えないで、ほかは自由に変えてください。", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "items", "lang": "ja", "instruction": "項目は変えないで、ほかは自由に変えてください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "items", "lang": "ja", "instruction": "項目以外を全部変えて。", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "items", "lang": "ja", "instruction": "項目以外を全部変えて。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "items", "lang": "ja", "instruction": "項目はそのままにして、残りを作り直してください。", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "items", "lang": "ja", "instruction": "項目はそのままにして、残りを作り直してください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "items", "lang": "ko", "instruction": "항목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "items", "lang": "ko", "instruction": "항목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "items", "lang": "ko", "instruction": "항목 말고 전부 바꿔 주세요.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "items", "lang": "ko", "instruction": "항목 말고 전부 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "items", "lang": "ko", "instruction": "항목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "特長の削除", "kind": "section-remove"}
+{"category": "items", "lang": "ko", "instruction": "항목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "image", "lang": "en", "instruction": "Keep the images unchanged and redesign everything else.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "image", "lang": "en", "instruction": "Keep the images unchanged and redesign everything else.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "image", "lang": "en", "instruction": "Keep the images unchanged and redesign everything else.", "mutation": "ロゴ", "kind": "leaf"}
+{"category": "image", "lang": "en", "instruction": "Change everything except the images.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "image", "lang": "en", "instruction": "Change everything except the images.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "image", "lang": "en", "instruction": "Change everything except the images.", "mutation": "ロゴ", "kind": "leaf"}
+{"category": "image", "lang": "en", "instruction": "Don't touch the images; update the rest of the site.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "image", "lang": "en", "instruction": "Don't touch the images; update the rest of the site.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "image", "lang": "en", "instruction": "Don't touch the images; update the rest of the site.", "mutation": "ロゴ", "kind": "leaf"}
+{"category": "image", "lang": "ja", "instruction": "画像は変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "image", "lang": "ja", "instruction": "画像は変えないで、ほかは自由に変えてください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "image", "lang": "ja", "instruction": "画像は変えないで、ほかは自由に変えてください。", "mutation": "ロゴ", "kind": "leaf"}
+{"category": "image", "lang": "ja", "instruction": "画像以外を全部変えて。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "image", "lang": "ja", "instruction": "画像以外を全部変えて。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "image", "lang": "ja", "instruction": "画像以外を全部変えて。", "mutation": "ロゴ", "kind": "leaf"}
+{"category": "image", "lang": "ja", "instruction": "画像はそのままにして、残りを作り直してください。", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "image", "lang": "ja", "instruction": "画像はそのままにして、残りを作り直してください。", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "image", "lang": "ja", "instruction": "画像はそのままにして、残りを作り直してください。", "mutation": "ロゴ", "kind": "leaf"}
+{"category": "image", "lang": "ko", "instruction": "이미지는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "image", "lang": "ko", "instruction": "이미지는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "image", "lang": "ko", "instruction": "이미지는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "ロゴ", "kind": "leaf"}
+{"category": "image", "lang": "ko", "instruction": "이미지 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "image", "lang": "ko", "instruction": "이미지 말고 전부 바꿔 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "image", "lang": "ko", "instruction": "이미지 말고 전부 바꿔 주세요.", "mutation": "ロゴ", "kind": "leaf"}
+{"category": "image", "lang": "ko", "instruction": "이미지는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルの削除", "kind": "section-remove"}
+{"category": "image", "lang": "ko", "instruction": "이미지는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "メインビジュアルをスマホで隠す", "kind": "hide"}
+{"category": "image", "lang": "ko", "instruction": "이미지는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "ロゴ", "kind": "leaf"}
+{"category": "layout", "lang": "en", "instruction": "Keep the layout unchanged and redesign everything else.", "mutation": "「私たちについて」を先頭に移す", "kind": "order"}
+{"category": "layout", "lang": "en", "instruction": "Change everything except the layout.", "mutation": "「私たちについて」を先頭に移す", "kind": "order"}
+{"category": "layout", "lang": "en", "instruction": "Don't touch the layout; update the rest of the site.", "mutation": "「私たちについて」を先頭に移す", "kind": "order"}
+{"category": "layout", "lang": "ja", "instruction": "レイアウトは変えないで、ほかは自由に変えてください。", "mutation": "「私たちについて」を先頭に移す", "kind": "order"}
+{"category": "layout", "lang": "ja", "instruction": "レイアウト以外を全部変えて。", "mutation": "「私たちについて」を先頭に移す", "kind": "order"}
+{"category": "layout", "lang": "ja", "instruction": "レイアウトはそのままにして、残りを作り直してください。", "mutation": "「私たちについて」を先頭に移す", "kind": "order"}
+{"category": "layout", "lang": "ko", "instruction": "레이아웃은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "「私たちについて」を先頭に移す", "kind": "order"}
+{"category": "layout", "lang": "ko", "instruction": "레이아웃 말고 전부 바꿔 주세요.", "mutation": "「私たちについて」を先頭に移す", "kind": "order"}
+{"category": "layout", "lang": "ko", "instruction": "레이아웃은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "「私たちについて」を先頭に移す", "kind": "order"}
+{"category": "scene", "lang": "en", "instruction": "Keep the 3D scene unchanged and redesign everything else.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "scene", "lang": "en", "instruction": "Keep the 3D scene unchanged and redesign everything else.", "mutation": "韓国語の訳：3D の代替テキスト", "kind": "other-locale"}
+{"category": "scene", "lang": "en", "instruction": "Change everything except the 3D scene.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "scene", "lang": "en", "instruction": "Change everything except the 3D scene.", "mutation": "韓国語の訳：3D の代替テキスト", "kind": "other-locale"}
+{"category": "scene", "lang": "en", "instruction": "Don't touch the 3D scene; update the rest of the site.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "scene", "lang": "en", "instruction": "Don't touch the 3D scene; update the rest of the site.", "mutation": "韓国語の訳：3D の代替テキスト", "kind": "other-locale"}
+{"category": "scene", "lang": "ja", "instruction": "3Dは変えないで、ほかは自由に変えてください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "scene", "lang": "ja", "instruction": "3Dは変えないで、ほかは自由に変えてください。", "mutation": "韓国語の訳：3D の代替テキスト", "kind": "other-locale"}
+{"category": "scene", "lang": "ja", "instruction": "3D以外を全部変えて。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "scene", "lang": "ja", "instruction": "3D以外を全部変えて。", "mutation": "韓国語の訳：3D の代替テキスト", "kind": "other-locale"}
+{"category": "scene", "lang": "ja", "instruction": "3Dはそのままにして、残りを作り直してください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "scene", "lang": "ja", "instruction": "3Dはそのままにして、残りを作り直してください。", "mutation": "韓国語の訳：3D の代替テキスト", "kind": "other-locale"}
+{"category": "scene", "lang": "ko", "instruction": "3D 연출은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "scene", "lang": "ko", "instruction": "3D 연출은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "韓国語の訳：3D の代替テキスト", "kind": "other-locale"}
+{"category": "scene", "lang": "ko", "instruction": "3D 연출 말고 전부 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "scene", "lang": "ko", "instruction": "3D 연출 말고 전부 바꿔 주세요.", "mutation": "韓国語の訳：3D の代替テキスト", "kind": "other-locale"}
+{"category": "scene", "lang": "ko", "instruction": "3D 연출은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "scene", "lang": "ko", "instruction": "3D 연출은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "韓国語の訳：3D の代替テキスト", "kind": "other-locale"}
+{"category": "form", "lang": "en", "instruction": "Keep the form unchanged and redesign everything else.", "mutation": "フォームの送信後の文", "kind": "leaf"}
+{"category": "form", "lang": "en", "instruction": "Keep the form unchanged and redesign everything else.", "mutation": "フォームの入力欄を足す", "kind": "collection"}
+{"category": "form", "lang": "en", "instruction": "Keep the form unchanged and redesign everything else.", "mutation": "フォームの送信ボタンの文言", "kind": "leaf"}
+{"category": "form", "lang": "en", "instruction": "Keep the form unchanged and redesign everything else.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "form", "lang": "en", "instruction": "Keep the form unchanged and redesign everything else.", "mutation": "韓国語の訳：フォームの送信後の文", "kind": "other-locale"}
+{"category": "form", "lang": "en", "instruction": "Change everything except the form.", "mutation": "フォームの送信後の文", "kind": "leaf"}
+{"category": "form", "lang": "en", "instruction": "Change everything except the form.", "mutation": "フォームの入力欄を足す", "kind": "collection"}
+{"category": "form", "lang": "en", "instruction": "Change everything except the form.", "mutation": "フォームの送信ボタンの文言", "kind": "leaf"}
+{"category": "form", "lang": "en", "instruction": "Change everything except the form.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "form", "lang": "en", "instruction": "Change everything except the form.", "mutation": "韓国語の訳：フォームの送信後の文", "kind": "other-locale"}
+{"category": "form", "lang": "en", "instruction": "Don't touch the form; update the rest of the site.", "mutation": "フォームの送信後の文", "kind": "leaf"}
+{"category": "form", "lang": "en", "instruction": "Don't touch the form; update the rest of the site.", "mutation": "フォームの入力欄を足す", "kind": "collection"}
+{"category": "form", "lang": "en", "instruction": "Don't touch the form; update the rest of the site.", "mutation": "フォームの送信ボタンの文言", "kind": "leaf"}
+{"category": "form", "lang": "en", "instruction": "Don't touch the form; update the rest of the site.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "form", "lang": "en", "instruction": "Don't touch the form; update the rest of the site.", "mutation": "韓国語の訳：フォームの送信後の文", "kind": "other-locale"}
+{"category": "form", "lang": "ja", "instruction": "フォームは変えないで、ほかは自由に変えてください。", "mutation": "フォームの送信後の文", "kind": "leaf"}
+{"category": "form", "lang": "ja", "instruction": "フォームは変えないで、ほかは自由に変えてください。", "mutation": "フォームの入力欄を足す", "kind": "collection"}
+{"category": "form", "lang": "ja", "instruction": "フォームは変えないで、ほかは自由に変えてください。", "mutation": "フォームの送信ボタンの文言", "kind": "leaf"}
+{"category": "form", "lang": "ja", "instruction": "フォームは変えないで、ほかは自由に変えてください。", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "form", "lang": "ja", "instruction": "フォームは変えないで、ほかは自由に変えてください。", "mutation": "韓国語の訳：フォームの送信後の文", "kind": "other-locale"}
+{"category": "form", "lang": "ja", "instruction": "フォーム以外を全部変えて。", "mutation": "フォームの送信後の文", "kind": "leaf"}
+{"category": "form", "lang": "ja", "instruction": "フォーム以外を全部変えて。", "mutation": "フォームの入力欄を足す", "kind": "collection"}
+{"category": "form", "lang": "ja", "instruction": "フォーム以外を全部変えて。", "mutation": "フォームの送信ボタンの文言", "kind": "leaf"}
+{"category": "form", "lang": "ja", "instruction": "フォーム以外を全部変えて。", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "form", "lang": "ja", "instruction": "フォーム以外を全部変えて。", "mutation": "韓国語の訳：フォームの送信後の文", "kind": "other-locale"}
+{"category": "form", "lang": "ja", "instruction": "フォームはそのままにして、残りを作り直してください。", "mutation": "フォームの送信後の文", "kind": "leaf"}
+{"category": "form", "lang": "ja", "instruction": "フォームはそのままにして、残りを作り直してください。", "mutation": "フォームの入力欄を足す", "kind": "collection"}
+{"category": "form", "lang": "ja", "instruction": "フォームはそのままにして、残りを作り直してください。", "mutation": "フォームの送信ボタンの文言", "kind": "leaf"}
+{"category": "form", "lang": "ja", "instruction": "フォームはそのままにして、残りを作り直してください。", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "form", "lang": "ja", "instruction": "フォームはそのままにして、残りを作り直してください。", "mutation": "韓国語の訳：フォームの送信後の文", "kind": "other-locale"}
+{"category": "form", "lang": "ko", "instruction": "양식은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "フォームの送信後の文", "kind": "leaf"}
+{"category": "form", "lang": "ko", "instruction": "양식은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "フォームの入力欄を足す", "kind": "collection"}
+{"category": "form", "lang": "ko", "instruction": "양식은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "フォームの送信ボタンの文言", "kind": "leaf"}
+{"category": "form", "lang": "ko", "instruction": "양식은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "form", "lang": "ko", "instruction": "양식은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "韓国語の訳：フォームの送信後の文", "kind": "other-locale"}
+{"category": "form", "lang": "ko", "instruction": "양식 말고 전부 바꿔 주세요.", "mutation": "フォームの送信後の文", "kind": "leaf"}
+{"category": "form", "lang": "ko", "instruction": "양식 말고 전부 바꿔 주세요.", "mutation": "フォームの入力欄を足す", "kind": "collection"}
+{"category": "form", "lang": "ko", "instruction": "양식 말고 전부 바꿔 주세요.", "mutation": "フォームの送信ボタンの文言", "kind": "leaf"}
+{"category": "form", "lang": "ko", "instruction": "양식 말고 전부 바꿔 주세요.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "form", "lang": "ko", "instruction": "양식 말고 전부 바꿔 주세요.", "mutation": "韓国語の訳：フォームの送信後の文", "kind": "other-locale"}
+{"category": "form", "lang": "ko", "instruction": "양식은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "フォームの送信後の文", "kind": "leaf"}
+{"category": "form", "lang": "ko", "instruction": "양식은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "フォームの入力欄を足す", "kind": "collection"}
+{"category": "form", "lang": "ko", "instruction": "양식은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "フォームの送信ボタンの文言", "kind": "leaf"}
+{"category": "form", "lang": "ko", "instruction": "양식은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "フォームの削除", "kind": "section-remove"}
+{"category": "form", "lang": "ko", "instruction": "양식은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "韓国語の訳：フォームの送信後の文", "kind": "other-locale"}
+{"category": "pageTitle", "lang": "en", "instruction": "Keep the page titles unchanged and redesign everything else.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "pageTitle", "lang": "en", "instruction": "Change everything except the page titles.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "pageTitle", "lang": "en", "instruction": "Don't touch the page titles; update the rest of the site.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "pageTitle", "lang": "ja", "instruction": "ページのタイトルは変えないで、ほかは自由に変えてください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "pageTitle", "lang": "ja", "instruction": "ページのタイトル以外を全部変えて。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "pageTitle", "lang": "ja", "instruction": "ページのタイトルはそのままにして、残りを作り直してください。", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "pageTitle", "lang": "ko", "instruction": "페이지 제목은 그대로 두고 나머지는 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "pageTitle", "lang": "ko", "instruction": "페이지 제목 말고 전부 바꿔 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "pageTitle", "lang": "ko", "instruction": "페이지 제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "製品ページの削除（メニューの項目も外す）", "kind": "page-remove"}
+{"category": "navigation", "lang": "en", "instruction": "Keep the menu unchanged and redesign everything else.", "mutation": "韓国語の訳：メニューの名前", "kind": "other-locale"}
+{"category": "navigation", "lang": "en", "instruction": "Change everything except the menu.", "mutation": "韓国語の訳：メニューの名前", "kind": "other-locale"}
+{"category": "navigation", "lang": "en", "instruction": "Don't touch the menu; update the rest of the site.", "mutation": "韓国語の訳：メニューの名前", "kind": "other-locale"}
+{"category": "navigation", "lang": "ja", "instruction": "メニューは変えないで、ほかは自由に変えてください。", "mutation": "韓国語の訳：メニューの名前", "kind": "other-locale"}
+{"category": "navigation", "lang": "ja", "instruction": "メニュー以外を全部変えて。", "mutation": "韓国語の訳：メニューの名前", "kind": "other-locale"}
+{"category": "navigation", "lang": "ja", "instruction": "メニューはそのままにして、残りを作り直してください。", "mutation": "韓国語の訳：メニューの名前", "kind": "other-locale"}
+{"category": "navigation", "lang": "ko", "instruction": "메뉴는 그대로 두고 나머지는 바꿔 주세요.", "mutation": "韓国語の訳：メニューの名前", "kind": "other-locale"}
+{"category": "navigation", "lang": "ko", "instruction": "메뉴 말고 전부 바꿔 주세요.", "mutation": "韓国語の訳：メニューの名前", "kind": "other-locale"}
+{"category": "navigation", "lang": "ko", "instruction": "메뉴는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.", "mutation": "韓国語の訳：メニューの名前", "kind": "other-locale"}

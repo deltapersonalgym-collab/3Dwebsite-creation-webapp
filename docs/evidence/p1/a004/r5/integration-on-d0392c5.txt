@@ -1,0 +1,369 @@
+
+ RUN  v4.1.12 <repo>/apps/web
+
+ ❯ src/server/services/ai-p1-contract.test.ts (100 tests | 26 failed | 63 skipped) 6502ms
+     × '指摘 1：見出し以外を変える依頼で、見出しを含む部品を削除（直接保存）'：直しても外れたままなら、版も提案も作らない 391ms
+     × '指摘 1：同じ依頼の提案'：直しても外れたままなら、版も提案も作らない 214ms
+     × '指摘 2：フォームを変えない依頼で、送信後の文を変える（フォームのページ）'：直しても外れたままなら、版も提案も作らない 210ms
+     × '指摘 3B：3D の回転の速さだけの依頼で、カメラの距離も変える'：直しても外れたままなら、版も提案も作らない 194ms
+     × '指摘 4：かっこのない文言「Design and Color」の一部（De…'：直しても外れたままなら、版も提案も作らない 195ms
+     × '指摘 1：見出し以外を変える依頼で、見出しを含む部品を削除（直接保存）'：直しの出力が契約に合えば、それだけを保存・提案する 168ms
+     × '指摘 1：同じ依頼の提案'：直しの出力が契約に合えば、それだけを保存・提案する 166ms
+     × '指摘 2：フォームを変えない依頼で、送信後の文を変える（フォームのページ）'：直しの出力が契約に合えば、それだけを保存・提案する 181ms
+     × '指摘 3B：3D の回転の速さだけの依頼で、カメラの距離も変える'：直しの出力が契約に合えば、それだけを保存・提案する 188ms
+     × '指摘 4：かっこのない文言「Design and Color」の一部（De…'：直しの出力が契約に合えば、それだけを保存・提案する 187ms
+     × 指摘 3A：読めない限定（Only make it brighter）は、推論せずに確かめる（版を作らない） 176ms
+     × '見出しを守る依頼で、見出しのある部品をスマホで隠す'：直しても外れたままなら、版も提案も作らない 171ms
+     × '同じ依頼の提案'：直しても外れたままなら、版も提案も作らない 148ms
+     × '送信後の文だけ（かっこの文言）：送信ボタンの文言も変え、文言も違う'：直しても外れたままなら、版も提案も作らない 154ms
+     × '見出しを守る依頼で、見出しのある部品をスマホで隠す'：直しの出力が守る値を壊さなければ、それだけを保存・提案する 140ms
+     × '同じ依頼の提案'：直しの出力が守る値を壊さなければ、それだけを保存・提案する 126ms
+     × '送信後の文だけ（かっこの文言）：送信ボタンの文言も変え、文言も違う'：直しの出力が守る値を壊さなければ、それだけを保存・提案する 155ms
+     × 読めない具体的な項目：「Change only the 3D glow」→ 推論せずに確かめる（版を作らない） 141ms
+     × 区切りが 2 通りに読める文言：「Change the heading to Design and Color」→ 推論せずに確かめる（版を作らない） 129ms
+     × 守れない項目（価格）：「価格は変えないで、見出しを「新しい光」にして」→ 推論せずに確かめる（版を作らない） 147ms
+     × 限定だけで項目のない依頼（韓国語）：「밝게만 해 주세요」→ 推論せずに確かめる（版を作らない） 133ms
+     × 変えるとも変えないとも読めない名指し（広い依頼）：「Redesign everything. The button is sacred.」→ 推論せずに確かめる（版を作らない） 153ms
+     × 変えるとも変えないとも読めない名指し（韓国語）：「전부 바꿔 주세요. 제목은 중요해요.」→ 推論せずに確かめる（版を作らない） 142ms
+     × 変えるとも変えないとも読めない部品の名指し：「全体を作り直して。特長は聖域です。」→ 推論せずに確かめる（版を作らない） 130ms
+     × 本当に広い依頼（限定しない）は、複数の部品の変更を 1 回で保存する（守る値のない依頼の対照） 112ms
+     × 部品の追加（構造の変更の対照）：既存の部品を残した追加を 1 回で保存する 145ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 26 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 1：見出し以外を変える依頼で、見出しを含む部品を削除（直接保存）'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', …(1) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_home000001].sections[]",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:807:66
+    805|     const run = await edit(c.body);
+    806|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    807|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    808|       status: 'failed',
+    809|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 1：同じ依頼の提案'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', saved: [] } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+    "saved": [],
+-   "status": "failed",
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:807:66
+    805|     const run = await edit(c.body);
+    806|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    807|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    808|       status: 'failed',
+    809|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 2：フォームを変えない依頼で、送信後の文を変える（フォームのページ）'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', …(1) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_cont000001].sections[sec_form000001].props.successMessage",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:807:66
+    805|     const run = await edit(c.body);
+    806|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    807|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    808|       status: 'failed',
+    809|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 3B：3D の回転の速さだけの依頼で、カメラの距離も変える'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_prod000001].scene.camera.distance",
++     "pages[pg_prod000001].scene.motion.rotateSpeed",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:807:66
+    805|     const run = await edit(c.body);
+    806|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    807|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    808|       status: 'failed',
+    809|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 4：かっこのない文言「Design and Color」の一部（De…'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', …(1) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.heading",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:807:66
+    805|     const run = await edit(c.body);
+    806|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    807|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    808|       status: 'failed',
+    809|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 1：見出し以外を変える依頼で、見出しを含む部品を削除（直接保存）'：直しの出力が契約に合えば、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 1：同じ依頼の提案'：直しの出力が契約に合えば、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 2：フォームを変えない依頼で、送信後の文を変える（フォームのページ）'：直しの出力が契約に合えば、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 3B：3D の回転の速さだけの依頼で、カメラの距離も変える'：直しの出力が契約に合えば、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > '指摘 4：かっこのない文言「Design and Color」の一部（De…'：直しの出力が契約に合えば、それだけを保存・提案する
+AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ src/server/services/ai-p1-contract.test.ts:821:22
+    819|     const run = await edit(c.body);
+    820|     await record(c.name, c.body, 'wrong,right', run, was);
+    821|     expect(requests).toHaveLength(2);
+       |                      ^
+    822|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+    823|       status: 'succeeded',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL） > 指摘 3A：読めない限定（Only make it brighter）は、推論せずに確かめる（版を作らない）
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'needs_input', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "needs_input",
++   "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.heading",
++     "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.label",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:844:66
+    842|     const run = await edit(body);
+    843|     await record('指摘 3A', body, 'wrong', run, was);
+    844|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    845|       status: 'needs_input',
+    846|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > '見出しを守る依頼で、見出しのある部品をスマホで隠す'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', …(1) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].layout",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:1026:66
+    1024|     const run = await edit(c.body);
+    1025|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    1026|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    1027|       status: 'failed',
+    1028|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > '同じ依頼の提案'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', saved: [] } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+    "saved": [],
+-   "status": "failed",
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:1026:66
+    1024|     const run = await edit(c.body);
+    1025|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    1026|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    1027|       status: 'failed',
+    1028|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > '送信後の文だけ（かっこの文言）：送信ボタンの文言も変え、文言も違う'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_cont000001].sections[sec_form000001].props.submitLabel",
++     "pages[pg_cont000001].sections[sec_form000001].props.successMessage",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:1026:66
+    1024|     const run = await edit(c.body);
+    1025|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    1026|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    1027|       status: 'failed',
+    1028|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > '見出しを守る依頼で、見出しのある部品をスマホで隠す'：直しの出力が守る値を壊さなければ、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > '同じ依頼の提案'：直しの出力が守る値を壊さなければ、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > '送信後の文だけ（かっこの文言）：送信ボタンの文言も変え、文言も違う'：直しの出力が守る値を壊さなければ、それだけを保存・提案する
+AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ src/server/services/ai-p1-contract.test.ts:1040:22
+    1038|     const run = await edit(c.body);
+    1039|     await record(c.name, c.body, 'wrong,right', run, was);
+    1040|     expect(requests).toHaveLength(2);
+       |                      ^
+    1041|     expect({ status: run.status, saved: (await savedDelta(was)).sort()…
+    1042|       status: 'succeeded',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > 読めない具体的な項目：「Change only the 3D glow」→ 推論せずに確かめる（版を作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > 区切りが 2 通りに読める文言：「Change the heading to Design and Color」→ 推論せずに確かめる（版を作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > 守れない項目（価格）：「価格は変えないで、見出しを「新しい光」にして」→ 推論せずに確かめる（版を作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > 限定だけで項目のない依頼（韓国語）：「밝게만 해 주세요」→ 推論せずに確かめる（版を作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > 変えるとも変えないとも読めない名指し（広い依頼）：「Redesign everything. The button is sacred.」→ 推論せずに確かめる（版を作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > 変えるとも変えないとも読めない名指し（韓国語）：「전부 바꿔 주세요. 제목은 중요해요.」→ 推論せずに確かめる（版を作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > 変えるとも変えないとも読めない部品の名指し：「全体を作り直して。特長は聖域です。」→ 推論せずに確かめる（版を作らない）
+AssertionError: expected 'queued' to be 'needs_input' // Object.is equality
+
+Expected: "needs_input"
+Received: "queued"
+
+ ❯ src/server/services/ai-p1-contract.test.ts:1100:26
+    1098|       const run = await edit(body);
+    1099|       await record(instruction, body, 'none', run, was);
+    1100|       expect(run.status).toBe('needs_input');
+       |                          ^
+    1101|       expect(run.questions![0]).toMatch(q);
+    1102|       expect(requests).toHaveLength(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > 本当に広い依頼（限定しない）は、複数の部品の変更を 1 回で保存する（守る値のない依頼の対照）
+AssertionError: expected { status: 'queued', saved: [] } to deeply equal { Object (status, saved) }
+
+- Expected
++ Received
+
+  {
+-   "saved": [
+-     "pages[pg_home000001].sections[sec_feat000001].props.heading",
+-     "pages[pg_home000001].sections[sec_hero000001].props.subheading",
+-   ],
+-   "status": "succeeded",
++   "saved": [],
++   "status": "queued",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:1126:75
+    1124|     ];
+    1125|     const run = await edit({ instruction: 'いい感じにして' });
+    1126|     expect({ status: run.status, saved: (await savedDelta(was)).sort()…
+       |                                                                           ^
+    1127|       status: 'succeeded',
+    1128|       saved: [
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/26]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL） > 部品の追加（構造の変更の対照）：既存の部品を残した追加を 1 回で保存する
+AssertionError: expected 'queued' to be 'succeeded' // Object.is equality
+
+Expected: "succeeded"
+Received: "queued"
+
+ ❯ src/server/services/ai-p1-contract.test.ts:1153:24
+    1151|     ];
+    1152|     const run = await edit({ instruction: 'トップにショールームの案内の部品を追加して' });
+    1153|     expect(run.status).toBe('succeeded');
+       |                        ^
+    1154|     expect(await savedDelta(was)).toContain(`pages[${HOME}].sections[]…
+    1155|     expect(requests).toHaveLength(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/26]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  26 failed | 11 passed | 63 skipped (100)
+   Start at  10:27:22
+   Duration  10.23s (transform 1.22s, setup 101ms, import 2.09s, tests 6.50s, environment 0ms)
+
