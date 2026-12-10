@@ -61,6 +61,8 @@ export interface EditIntent {
   exclusiveCue: boolean;
   /** 変えないように頼まれた部品の種類 */
   keepSections: SectionKind[];
+  /** 変えるとも変えないとも読めない節で名指しした部品の種類（変えてよい根拠にも守る根拠にもしない） */
+  unresolvedSections: SectionKind[];
   /** 対象を指す今の文言（「私たちについて」の本文） */
   references: string[];
   /** 新しい文言と、入れる項目 */
@@ -116,6 +118,7 @@ export function editIntent(instruction: string): EditIntent {
     protectRest: req.protectRest,
     exclusiveCue: req.exclusiveCue,
     keepSections: req.keepSections,
+    unresolvedSections: req.unresolvedSections,
     references: req.references,
     literals: req.literals,
     structure: req.structure,
@@ -150,6 +153,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     protectRest: false,
     exclusiveCue: false,
     keepSections: [],
+    unresolvedSections: [],
     references: [],
     literals: [],
     structure: [],

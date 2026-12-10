@@ -389,7 +389,8 @@ const KO_CHANGE = new RegExp(
   [
     R,
     '바꿔|바꾸|바꿉|변경|수정|고쳐|고치|교체|업데이트|줄여|늘려|짧게|길게|크게|작게|밝게|어둡게|추가|삭제|없애|지워|숨겨|숨기|이동|옮겨|넣어|번역|설정|연결|멈춰',
-    '해\\s*주|해줘|주세요|줘|하세요|해요|바랍니다|부탁|합시다|하자|해$',
+    // 「해요」「해」は、単独・「…게/도록 해요」だけ（「중요해요」「필요해요」など、하다 の形容詞は変える言葉にしない）
+    '해\\s*주|해줘|주세요|줘|하세요|(?:(?<![가-힣])|게\\s*|도록\\s*)해요|바랍니다|부탁|합시다|하자|(?:(?<![가-힣])|게\\s*|도록\\s*)해$',
   ].join('|'),
 );
 // 今ある文言を作り変える言葉（変えて・直して・短く・shorten・rewrite・줄여 など）。値を入れる言葉（set・make・use・
@@ -511,6 +512,11 @@ export interface EditRequest {
   sections: SectionKind[];
   /** 変えないように頼まれた部品の種類（「特長はそのまま」） */
   keepSections: SectionKind[];
+  /**
+   * 変えるとも変えないとも読めない節で名指しした部品の種類（「The features section is sacred」）。変えてよい根拠にも
+   * 守る根拠にもしない（契約で、その部品を変えてよい範囲に含めるなら確かめる。P1-A-004 の 5 回目）
+   */
+  unresolvedSections: SectionKind[];
   /** 対象を指す今の文言（「私たちについて」の本文の「私たちについて」） */
   references: string[];
   /** 新しい文言（かっこの中と、かっこのない置き換え。後方互換のため値だけ） */
@@ -706,6 +712,8 @@ export function parseEditRequest(instruction: string): EditRequest {
   const exclusiveSections = new Set<SectionKind>();
   const sections = new Set<SectionKind>();
   const keepSections = new Set<SectionKind>();
+  const changeSections = new Set<SectionKind>();
+  const unresolvedSections = new Set<SectionKind>();
   const references: string[] = [];
   const literals: Literal[] = [];
   const structure = new Set<Structure>();
@@ -735,6 +743,7 @@ export function parseEditRequest(instruction: string): EditRequest {
         if (u.only) add(exclusive, t, 'change');
         if (t.k === 'S') {
           sections.add(t.type);
+          changeSections.add(t.type);
           if (u.only) exclusiveSections.add(t.type);
         }
         if (t.k === 'B') broad = true;
@@ -744,7 +753,10 @@ export function parseEditRequest(instruction: string): EditRequest {
         if (t.k === 'B') protectRest = true;
       } else {
         add(unresolved, t, null);
-        if (t.k === 'S') sections.add(t.type);
+        if (t.k === 'S') {
+          sections.add(t.type);
+          unresolvedSections.add(t.type);
+        }
       }
     }
     if (u.pol === 'change') {
@@ -774,6 +786,7 @@ export function parseEditRequest(instruction: string): EditRequest {
     }
   }
   for (const f of [...modify, ...keep]) unresolved.delete(f);
+  for (const t of [...changeSections, ...keepSections]) unresolvedSections.delete(t);
   // 依頼の単位の限定：かっこの中を除いた文（項目の言葉・かっこのない文言は元の文字に戻す）で読む
   const cueText = s.replace(MARK, (_m, _k: string, i: string) => {
     const p = pieces[Number(i)]!;
@@ -791,6 +804,7 @@ export function parseEditRequest(instruction: string): EditRequest {
     exclusiveCue,
     sections: SECTION_WORDS.map(([t]) => t).filter((t) => sections.has(t)),
     keepSections: SECTION_WORDS.map(([t]) => t).filter((t) => keepSections.has(t)),
+    unresolvedSections: SECTION_WORDS.map(([t]) => t).filter((t) => unresolvedSections.has(t)),
     references,
     replacements: [...s.matchAll(MARK)]
       .filter((m) => m[1] === 'R')

@@ -652,6 +652,95 @@ describe('P1-A-004（5 回目）：守る値（構造と項目の組み合わせ
   );
 });
 
+// 変えるとも変えないとも読めない名指し（聖域・大事など、否定でも変える言葉でもない述語）
+const UNCLEAR: Record<Loc, ((w: string) => string)[]> = {
+  en: [
+    (w) => `Redesign everything. The ${w} is sacred.`,
+    (w) => `Refresh the whole site; the ${w} matters a lot to us.`,
+  ],
+  ja: [(w) => `全体を作り直して。${w}は聖域です。`, (w) => `全部いい感じにして。${w}は大事です。`],
+  ko: [
+    (w) => `전체를 새로 만들어 주세요. ${koTopic(w)} 성역입니다.`,
+    (w) => `전부 바꿔 주세요. ${koTopic(w)} 중요해요.`,
+  ],
+};
+
+describe('P1-A-004（5 回目）：向きの読めない名指しは、その項目を変えてよい根拠にしない', () => {
+  const cases = CATEGORIES.flatMap((c) =>
+    (['en', 'ja', 'ko'] as const).flatMap((loc) =>
+      UNCLEAR[loc].map((t) => ({ c, loc, text: t(c.words[loc]) })),
+    ),
+  );
+  it.each(cases.map((x) => [x.c.field, x.loc, x.text, x] as const))(
+    '%s（%s）「%s」：確かめる、または、その項目の値を変える変異をすべて違反にする契約',
+    (_f, _loc, _t, x) => {
+      const r = resolveEditContract(editIntent(x.text), {
+        userScope: null,
+        allowedPaths: null,
+        focus: ['site'],
+        doc,
+        responseLocale: x.loc,
+        contentLocale: 'ja',
+      });
+      if ('question' in r) {
+        expect(r.question.length).toBeGreaterThan(0);
+        rows.push({
+          category: x.c.field,
+          lang: x.loc,
+          instruction: x.text,
+          unclear: 'ask',
+          reason: r.reason,
+        });
+        return;
+      }
+      const accepted = MUTATIONS.filter((m) => {
+        const a = after(m);
+        return valueChanged(x.c, doc, a) && contractViolations(r.contract, doc, a).length === 0;
+      }).map((m) => m.name);
+      rows.push({
+        category: x.c.field,
+        lang: x.loc,
+        instruction: x.text,
+        unclear: 'contract',
+        accepted,
+      });
+      expect(accepted).toEqual([]);
+    },
+  );
+
+  it('名指しした項目の外を変える依頼は、その依頼の項目だけ（読めない名指しの項目は変えてよい範囲に入らない）', () => {
+    const r = resolveEditContract(
+      editIntent('Change the heading to "New Light". The button is sacred.'),
+      {
+        userScope: [`page:${HOME}`],
+        allowedPaths: null,
+        focus: [`page:${HOME}`],
+        doc,
+        responseLocale: 'en',
+        contentLocale: 'ja',
+      },
+    );
+    expect('contract' in r && r.contract.permit).toEqual([
+      `pages[${HOME}].sections[${HERO}].props.heading`,
+    ]);
+  });
+
+  it('読めない名指しの項目が、変えてよい部品の中にあれば確かめる', () => {
+    const r = resolveEditContract(
+      editIntent('Make the hero section brighter. The button is sacred.'),
+      {
+        userScope: [`section:${HERO}`],
+        allowedPaths: null,
+        focus: [`section:${HERO}`],
+        doc,
+        responseLocale: 'en',
+        contentLocale: 'ja',
+      },
+    );
+    expect('question' in r && r.reason).toMatch(/^unresolved/);
+  });
+});
+
 describe('P1-A-004（5 回目）：限定した依頼で、変える項目が決まらなければ確かめる（範囲を狭めない契約にしない）', () => {
   const ASK: [string, Loc, string][] = [
     ['Only make it brighter', 'en', 'unresolved_exclusive'],
@@ -837,6 +926,49 @@ describe('P1-A-004（5 回目）：項目の中の具体的な項目（3D・色�
       contentLocale: 'ja',
     });
     expect('contract' in r && r.contract.permit).toEqual([`pages[${PROD}].scene`]);
+  });
+});
+
+describe('P1-A-004（5 回目）：限定した並び・表示の依頼は、名指しした部品だけ（範囲のすべての部品の表示で代えない）', () => {
+  const resolve = (text: string, scope: string, loc: Loc) =>
+    resolveEditContract(editIntent(text), {
+      userScope: scope === 'site' ? null : [scope],
+      allowedPaths: null,
+      focus: [scope],
+      doc,
+      responseLocale: loc,
+      contentLocale: 'ja',
+    });
+  it.each([
+    ['Change only the order of the feature items', `page:${HOME}`, 'en'],
+    ['メニューの並びだけ変えて', 'site', 'ja'],
+    ['배치만 바꿔 주세요', `page:${HOME}`, 'ko'],
+  ] as const)('「%s」（%s）：部品が 1 つに決まらなければ確かめる', (text, scope, loc) => {
+    const r = resolve(text, scope, loc);
+    expect('question' in r && r.reason).toBe('ambiguous_target');
+  });
+  it('名指しした部品の並び・表示だけ（ほかの部品の表示は外）', () => {
+    const r = resolve('Change only the layout of the features section', `page:${HOME}`, 'en');
+    if (!('contract' in r)) throw new Error('契約が決まらない');
+    expect(r.contract.permit).toEqual([`pages[${HOME}].sections[${FEAT}].layout`]);
+    const other = applyOps(doc, [
+      {
+        op: 'set_section_layout',
+        pageId: HOME,
+        sectionId: HERO,
+        device: 'mobile',
+        layout: { hidden: true },
+      },
+    ] as EditOp[]).document;
+    expect(contractViolations(r.contract, doc, other).map((v) => v.kind)).toContain('outside');
+  });
+  it('限定しない並びの依頼は、選んだページの部品の並び・表示（構造の変更の対照）', () => {
+    const r = resolve('並びを変えて', `page:${HOME}`, 'ja');
+    expect('contract' in r && r.contract.permit).toEqual([
+      `pages[${HOME}].sections[${HERO}].layout`,
+      `pages[${HOME}].sections[${FEAT}].layout`,
+      `pages[${HOME}].sections[${TEXT}].layout`,
+    ]);
   });
 });
 

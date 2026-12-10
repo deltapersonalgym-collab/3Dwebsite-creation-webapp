@@ -173,6 +173,10 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   const protectSections = doc.pages.flatMap((p) =>
     p.sections.filter((s) => intent.keepSections.includes(s.type as never)).map((s) => s.id),
   );
+  // 変えるとも変えないとも読めない節で名指しした部品（変えてよい範囲に入るなら確かめる）
+  const unclearSections = doc.pages.flatMap((p) =>
+    p.sections.filter((s) => intent.unresolvedSections.includes(s.type as never)).map((s) => s.id),
+  );
   // 守る値：変えないように頼まれた項目・部品を、推論の前に文書の具体的なパスと値に決める。決められない項目（価格など、
   // 文書に場所のない項目）は確かめる（守れない約束で推論しない）
   const guarded = protectGuards(doc, intent.keep, protectSections);
@@ -370,6 +374,10 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       });
     else if (restricted && (!intent.broad || exclusiveRequest))
       return ask('unresolved_restricted', unresolvedQuestion(intent.unresolved));
+    // 向きの読めない項目の名指し（「the button is sacred」「見出しは聖域です」）は、変えてよい根拠にも、変えない根拠にも
+    // しない。広い依頼でも、範囲を狭めない契約（その項目も変えてよい）にはせず確かめる
+    else if (intent.unresolved.length || unclearSections.length)
+      return ask('unresolved_field', unresolvedQuestion(intent.unresolved, unclearSections));
     else
       return {
         contract: {
@@ -425,6 +433,28 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       en: `What the request changes is part of the ${labels(intent.keep, 'en') || 'section'} that should stay unchanged. Say separately what to change and what to keep, and ask again.`,
       ko: `요청으로 바꿀 부분이 바꾸지 말라고 한 ${labels(intent.keep, 'ko') || '섹션'}에 포함되어 있습니다. 바꿀 항목과 그대로 둘 항목을 나누어 적어서 다시 요청해 주세요.`,
     });
+
+  // 13. 向きの読めない項目（unresolved）の値が、変えてよいパスの中・削除する部品の中にあるときは確かめる（読めない節で
+  //     変えてよい範囲を広げない。変えてよいパスの外なら、契約の検査がその値の変更を止める）
+  if (intent.unresolved.length || unclearSections.length) {
+    const unclear = [
+      ...intent.unresolved.map((f) => protectGuards(doc, [f], [])),
+      protectGuards(doc, [], unclearSections),
+    ].flatMap((g) => ('unsupported' in g ? [] : [g]));
+    const unclearPaths = unclear.flatMap((g) => g.guards.map((x) => x.path));
+    const overlaps = permit.some(
+      (p) => pathAllowed(p, unclearPaths) || unclearPaths.some((u) => pathAllowed(u, [p])),
+    );
+    const removesUnclear = membership.some(
+      (m) =>
+        m.mode === 'remove' &&
+        (m.ids ?? []).some((id) =>
+          unclear.some((g) => g.visible.some((v) => v.endsWith(`.sections[${id}]`))),
+        ),
+    );
+    if (overlaps || removesUnclear)
+      return ask('unresolved_field', unresolvedQuestion(intent.unresolved, unclearSections));
+  }
 
   permit = [...new Set(permit)];
   const current: Record<string, string> = {};
@@ -686,6 +716,9 @@ function familyPaths(
       };
     }
     case 'layout': {
+      // 限定した依頼で、並び・表示を変える部品が名指しで 1 つに決まらなければ確かめる（選んだ範囲のすべての部品の表示・
+      // 並びで代えない。P1-A-004 の 5 回目）
+      if (restricted && !named.narrowed && named.list.length > 1) return many(named.list);
       const byPage = new Set(named.list.map((c) => c.page.id));
       return {
         permit: named.list.map((c) => `${sectionBase(c)}.layout`),
@@ -1234,7 +1267,13 @@ function dedupe(issues: ContractIssue[]): ContractIssue[] {
 
 // ---- 確かめの質問 ----
 
-function unresolvedQuestion(fields: FieldKind[]): Record<Loc, string> {
+function unresolvedQuestion(fields: FieldKind[], sectionIds: string[] = []): Record<Loc, string> {
+  if (!fields.length && sectionIds.length)
+    return {
+      ja: '依頼で名指しした部品を変えるのか変えないのか、読み取れませんでした。変える項目と新しい内容（変えない部品があればそれも）を書いて、もう一度依頼してください。',
+      en: "It isn't clear whether the section named in the request should change. Name what to change and the new content (and anything to keep), and ask again.",
+      ko: '요청에서 언급한 섹션을 바꾸는지 그대로 두는지 알 수 없습니다. 바꿀 항목과 새 내용(그대로 둘 섹션이 있으면 그것도)을 적어서 다시 요청해 주세요.',
+    };
   const named = fields.length;
   return {
     ja: named
