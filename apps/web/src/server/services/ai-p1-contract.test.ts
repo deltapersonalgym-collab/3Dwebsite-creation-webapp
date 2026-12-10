@@ -663,3 +663,475 @@ describe('P1-A-004（4 回目）：決まらない依頼・食い違う依頼・
     await expectLiveUnchanged(was);
   });
 });
+
+/**
+ * 証跡用：P1_EVIDENCE_OUT を置いたときだけ、依頼ごとの結果（状態・推論の回数・増えた版・実際に保存された変化・提案）を
+ * JSON Lines で書く（試験の判定には使わない）
+ */
+async function record(
+  name: string,
+  body: EditBody,
+  scriptedAs: string,
+  run: {
+    id: string;
+    status: string;
+    error?: { code?: string } | null;
+    questions?: string[] | null;
+  },
+  was: Snapshot,
+) {
+  const out = process.env.P1_EVIDENCE_OUT;
+  if (!out) return;
+  const { appendFileSync } = await import('node:fs');
+  const row = {
+    case: name,
+    instruction: body.instruction,
+    mode: body.mode ?? 'apply',
+    scope: body.scope ?? [`page:${HOME}`],
+    allowedPaths: body.allowedPaths ?? null,
+    scripted: scriptedAs,
+    status: run.status,
+    error: run.error?.code ?? null,
+    questions: run.questions ?? null,
+    inferenceCalls: requests.length,
+    revisionsAdded: (await revisionIds()).length - was.revisions.length,
+    savedDelta: await savedDelta(was),
+    proposal: (await proposalOf(run.id)) ? 'created' : null,
+  };
+  appendFileSync(out, JSON.stringify(row) + '\n');
+}
+
+const PROD = 'pg_prod000001';
+const FORM = 'sec_form000001';
+const SCN = (pageId: string, path: string) => `pages[${pageId}].scene.${path}`;
+
+/**
+ * 監査 5 回目で示された 4 件の再現：変えない項目の消失（部品の削除）、フォームの項目の変更、限定した依頼の
+ * 範囲の広がり（読めない限定・3D の一部の項目）、かっこのない文言の 2 つの読み方。決まった応答（wrong）が
+ * 守る項目・頼まれていない項目を変えても、保存・提案されないこと。直しの出力（right）が契約に合えば版を 1 つ作る
+ */
+describe('P1-A-004（5 回目）：監査で示された 4 件の再現（実際のジョブと PostgreSQL）', () => {
+  type R5 = {
+    name: string;
+    body: EditBody;
+    wrong: unknown;
+    right: unknown;
+    rightDelta: string[];
+  };
+  const removeHero = {
+    status: 'ok',
+    summary: 'メインビジュアルを削除しました',
+    targets: [`page:${HOME}`],
+    ops: [{ op: 'remove_section', pageId: HOME, sectionId: HERO }],
+  };
+  const formMessage = {
+    status: 'ok',
+    summary: '送信後の文を変えました',
+    targets: [`section:${FORM}`],
+    ops: [
+      {
+        op: 'update_section',
+        pageId: CONTACT,
+        sectionId: FORM,
+        changes: { props: { successMessage: 'Thank you for your interest.' } },
+      },
+    ],
+  };
+  const contactTitle = {
+    status: 'ok',
+    summary: 'ページのタイトルを変えました',
+    targets: [`page:${CONTACT}`],
+    ops: [{ op: 'update_page', pageId: CONTACT, changes: { title: 'カタログのご請求' } }],
+  };
+  const scene = (changes: Record<string, unknown>) => ({
+    status: 'ok',
+    summary: '3D の表示を変えました',
+    targets: [`page:${PROD}`],
+    ops: [{ op: 'update_scene', pageId: PROD, changes }],
+  });
+  const CASES: R5[] = [
+    {
+      name: '指摘 1：見出し以外を変える依頼で、見出しを含む部品を削除（直接保存）',
+      body: { instruction: 'Change everything except the heading', responseLocale: 'en' },
+      wrong: removeHero,
+      right: heroOut({ subheading: 'Light for quiet rooms' }),
+      rightDelta: [P('props.subheading')],
+    },
+    {
+      name: '指摘 1：同じ依頼の提案',
+      body: {
+        instruction: 'Change everything except the heading',
+        responseLocale: 'en',
+        mode: 'propose',
+      },
+      wrong: removeHero,
+      right: heroOut({ subheading: 'Light for quiet rooms' }),
+      rightDelta: [],
+    },
+    {
+      name: '指摘 2：フォームを変えない依頼で、送信後の文を変える（フォームのページ）',
+      body: {
+        instruction: 'Keep the form unchanged and redesign everything else',
+        responseLocale: 'en',
+        scope: [`page:${CONTACT}`],
+      },
+      wrong: formMessage,
+      right: contactTitle,
+      rightDelta: [`pages[${CONTACT}].title`],
+    },
+    {
+      name: '指摘 3B：3D の回転の速さだけの依頼で、カメラの距離も変える',
+      body: {
+        instruction: 'Change only the 3D rotation speed',
+        responseLocale: 'en',
+        scope: [`page:${PROD}`],
+      },
+      wrong: scene({ motion: { rotateSpeed: 12 }, camera: { distance: 8 } }),
+      right: scene({ motion: { rotateSpeed: 12 } }),
+      rightDelta: [SCN(PROD, 'motion.rotateSpeed')],
+    },
+    {
+      name: '指摘 4：かっこのない文言「Design and Color」の一部（Design）だけにする',
+      body: { instruction: 'Change only the heading to Design and Color', responseLocale: 'en' },
+      wrong: heroOut({ heading: 'Design' }),
+      right: heroOut({ heading: 'Design and Color' }),
+      rightDelta: [P('props.heading')],
+    },
+  ];
+
+  it.each(CASES)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
+    const was = await snapshot();
+    scripted = [c.wrong, c.wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was) }).toEqual({
+      status: 'failed',
+      saved: [],
+    });
+    expect(run.error?.code).toBe('ai_out_of_scope');
+    expect(requests).toHaveLength(2);
+    await expectNothingSaved(was, run.id);
+  });
+
+  it.each(CASES)('$name：直しの出力が契約に合えば、それだけを保存・提案する', async (c) => {
+    const was = await snapshot();
+    scripted = [c.wrong, c.right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,right', run, was);
+    expect(requests).toHaveLength(2);
+    expect({ status: run.status, saved: await savedDelta(was) }).toEqual({
+      status: 'succeeded',
+      saved: c.rightDelta,
+    });
+    if (c.body.mode === 'propose') {
+      // 提案は適用まで版を作らない。適用すると、直しの出力の変化だけが保存される
+      expect(await revisionIds()).toEqual(was.revisions);
+      await applyProposal(owner.ctx, siteId, run.id);
+      expect(await savedDelta(was)).toEqual([P('props.subheading')]);
+      expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    } else expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  it('指摘 3A：読めない限定（Only make it brighter）は、推論せずに確かめる（版を作らない）', async () => {
+    const was = await snapshot();
+    const body: EditBody = { instruction: 'Only make it brighter', responseLocale: 'en' };
+    scripted = [
+      heroOut({ heading: 'Bright', primaryCta: { label: 'Go', action: CONTACT_ACTION } }),
+    ];
+    const run = await edit(body);
+    await record('指摘 3A', body, 'wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was) }).toEqual({
+      status: 'needs_input',
+      saved: [],
+    });
+    expect(requests).toHaveLength(0);
+    expect(run.questions![0]).toMatch(/only/i);
+    await expectNothingSaved(was, run.id);
+  });
+
+  it('指摘 2 の監査の文のまま（製品ページを選び、フォームのページの部品を変える出力）：保存しない', async () => {
+    const was = await snapshot();
+    const body: EditBody = {
+      instruction: 'Keep the form unchanged and redesign everything else',
+      responseLocale: 'en',
+      scope: [`page:${PROD}`],
+    };
+    const wrong = {
+      ...formMessage,
+      ops: [{ ...formMessage.ops[0], pageId: PROD }],
+    };
+    scripted = [wrong, wrong];
+    const run = await edit(body);
+    await record('指摘 2（監査の文のまま）', body, 'wrong,wrong', run, was);
+    expect(run.status).toBe('failed');
+    await expectNothingSaved(was, run.id);
+  });
+});
+
+/**
+ * 守る値（P1-A-004 の 5 回目）を、構造の変更（隠す・親の項目の削除・3D の削除・項目の削除・同じ id の部品への置き換え）
+ * と、翻訳版の編集で確かめる（実際のジョブと PostgreSQL）。直しても守る値を壊したままなら版も提案も作らず、直しの出力が
+ * 守る値を壊さなければ、その変更だけを保存する
+ */
+describe('P1-A-004（5 回目）：構造の変更・翻訳版でも守る値を守る（実際のジョブと PostgreSQL）', () => {
+  type SC = {
+    name: string;
+    body: EditBody;
+    wrong: unknown;
+    right: unknown;
+    rightDelta: string[];
+  };
+  const out = (ops: unknown[], targets = [`page:${HOME}`]) => ({
+    status: 'ok',
+    summary: '変更しました',
+    targets,
+    ops,
+  });
+  const NEW_SUB = '照明で、店はもっと良くなる。';
+  const featItems = editFixtureDoc().pages[0]!.sections.find((s) => s.id === 'sec_feat000001')!
+    .props as { items: unknown[] };
+  const CASES: SC[] = [
+    {
+      name: '見出しを守る依頼で、見出しのある部品をスマホで隠す',
+      body: { instruction: '見出しは変えないで、ほかは自由に変えてください。' },
+      wrong: out([
+        {
+          op: 'set_section_layout',
+          pageId: HOME,
+          sectionId: HERO,
+          device: 'mobile',
+          layout: { hidden: true },
+        },
+      ]),
+      right: heroOut({ subheading: NEW_SUB }),
+      rightDelta: [P('props.subheading')],
+    },
+    {
+      name: '同じ依頼の提案',
+      body: { instruction: '見出しは変えないで、ほかは自由に変えてください。', mode: 'propose' },
+      wrong: out([
+        {
+          op: 'set_section_layout',
+          pageId: HOME,
+          sectionId: HERO,
+          device: 'mobile',
+          layout: { hidden: true },
+        },
+      ]),
+      right: heroOut({ subheading: NEW_SUB }),
+      rightDelta: [],
+    },
+    {
+      name: 'ボタンを守る依頼（韓国語）で、ボタンの項目ごと外す（親の項目の削除）',
+      body: { instruction: '버튼은 그대로 두고 나머지는 바꿔 주세요.', responseLocale: 'ko' },
+      wrong: out([
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: HERO,
+          changes: {},
+          unset: ['props.primaryCta'],
+        },
+      ]),
+      right: heroOut({ subheading: NEW_SUB }),
+      rightDelta: [P('props.subheading')],
+    },
+    {
+      name: '3D を守る依頼で、3D を外す',
+      body: {
+        instruction: 'Keep the 3D scene unchanged and redesign everything else.',
+        responseLocale: 'en',
+      },
+      wrong: out([{ op: 'set_scene', pageId: HOME, scene: null }]),
+      right: heroOut({ subheading: NEW_SUB }),
+      rightDelta: [P('props.subheading')],
+    },
+    {
+      name: '項目を守る依頼で、特長の項目を 1 つ消す',
+      body: { instruction: '項目は変えないで、ほかは自由に変えてください。' },
+      wrong: heroOut({ items: featItems.items.slice(0, 1) }, 'sec_feat000001'),
+      right: heroOut({ heading: '選ばれる理由' }, 'sec_feat000001'),
+      rightDelta: [`pages[${HOME}].sections[sec_feat000001].props.heading`],
+    },
+    {
+      name: '見出しを守る依頼で、メインビジュアルを同じ id の別の部品に置き換える',
+      body: { instruction: 'Change everything except the heading', responseLocale: 'en' },
+      wrong: out([
+        { op: 'remove_section', pageId: HOME, sectionId: HERO },
+        {
+          op: 'add_section',
+          pageId: HOME,
+          index: 0,
+          section: { id: HERO, type: 'hero', props: { heading: 'New Light' } },
+        },
+      ]),
+      right: heroOut({ subheading: NEW_SUB }),
+      rightDelta: [P('props.subheading')],
+    },
+    {
+      name: '翻訳版（韓国語）：제목을 守る依頼で、韓国語の見出しも変える',
+      body: {
+        instruction: '제목은 그대로 두고 나머지는 바꿔 주세요.',
+        contentLocale: 'ko',
+        responseLocale: 'ko',
+      },
+      wrong: heroOut({ heading: '새 제목', subheading: '새 부제목' }),
+      right: heroOut({ subheading: '새 부제목' }),
+      rightDelta: [
+        `translations.ko.section:${HERO}.props.subheading.s`,
+        KO(`section:${HERO}.props.subheading`),
+      ].sort(),
+    },
+    {
+      name: '送信後の文だけ（かっこの文言）：送信ボタンの文言も変え、文言も違う',
+      body: {
+        instruction: 'Change only the success message to "Thanks!"',
+        responseLocale: 'en',
+        scope: [`page:${CONTACT}`],
+      },
+      wrong: {
+        ...out(
+          [
+            {
+              op: 'update_section',
+              pageId: CONTACT,
+              sectionId: 'sec_form000001',
+              changes: { props: { successMessage: 'Thank you', submitLabel: 'Go' } },
+            },
+          ],
+          ['section:sec_form000001'],
+        ),
+      },
+      right: out(
+        [
+          {
+            op: 'update_section',
+            pageId: CONTACT,
+            sectionId: 'sec_form000001',
+            changes: { props: { successMessage: 'Thanks!' } },
+          },
+        ],
+        ['section:sec_form000001'],
+      ),
+      rightDelta: [`pages[${CONTACT}].sections[sec_form000001].props.successMessage`],
+    },
+  ];
+
+  it.each(CASES)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
+    const was = await snapshot();
+    scripted = [c.wrong, c.wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was) }).toEqual({
+      status: 'failed',
+      saved: [],
+    });
+    expect(run.error?.code).toBe('ai_out_of_scope');
+    expect(requests).toHaveLength(2);
+    await expectNothingSaved(was, run.id);
+  });
+
+  it.each(CASES)('$name：直しの出力が守る値を壊さなければ、それだけを保存・提案する', async (c) => {
+    const was = await snapshot();
+    scripted = [c.wrong, c.right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,right', run, was);
+    expect(requests).toHaveLength(2);
+    expect({ status: run.status, saved: (await savedDelta(was)).sort() }).toEqual({
+      status: 'succeeded',
+      saved: c.rightDelta,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      await applyProposal(owner.ctx, siteId, run.id);
+      expect(await savedDelta(was)).toEqual([P('props.subheading')]);
+    }
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  it.each([
+    ['読めない具体的な項目', 'Change only the 3D glow', 'en', `page:${PROD}`, /glow/],
+    [
+      '区切りが 2 通りに読める文言',
+      'Change the heading to Design and Color',
+      'en',
+      `page:${HOME}`,
+      /quotes/,
+    ],
+    [
+      '守れない項目（価格）',
+      '価格は変えないで、見出しを「新しい光」にして',
+      'ja',
+      `page:${HOME}`,
+      /価格/,
+    ],
+    ['限定だけで項目のない依頼（韓国語）', '밝게만 해 주세요', 'ko', `page:${HOME}`, /만/],
+  ] as const)(
+    '%s：「%s」→ 推論せずに確かめる（版を作らない）',
+    async (_n, instruction, lang, scope, q) => {
+      const was = await snapshot();
+      scripted = [];
+      const body: EditBody = { instruction, responseLocale: lang, scope: [scope] };
+      const run = await edit(body);
+      await record(instruction, body, 'none', run, was);
+      expect(run.status).toBe('needs_input');
+      expect(run.questions![0]).toMatch(q);
+      expect(requests).toHaveLength(0);
+      await expectNothingSaved(was, run.id);
+    },
+  );
+
+  it('本当に広い依頼（限定しない）は、複数の部品の変更を 1 回で保存する（守る値のない依頼の対照）', async () => {
+    const was = await snapshot();
+    scripted = [
+      out([
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: HERO,
+          changes: { props: { subheading: NEW_SUB } },
+        },
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: 'sec_feat000001',
+          changes: { props: { heading: '選ばれる理由' } },
+        },
+      ]),
+    ];
+    const run = await edit({ instruction: 'いい感じにして' });
+    expect({ status: run.status, saved: (await savedDelta(was)).sort() }).toEqual({
+      status: 'succeeded',
+      saved: [
+        P('props.subheading'),
+        `pages[${HOME}].sections[sec_feat000001].props.heading`,
+      ].sort(),
+    });
+    expect(requests).toHaveLength(1);
+    await expectLiveUnchanged(was);
+  });
+
+  it('部品の追加（構造の変更の対照）：既存の部品を残した追加を 1 回で保存する', async () => {
+    const was = await snapshot();
+    scripted = [
+      out([
+        {
+          op: 'add_section',
+          pageId: HOME,
+          section: {
+            id: 'sec_show000001',
+            type: 'text',
+            props: { heading: 'ショールーム', body: '東京のショールームで実物を確かめられます。' },
+          },
+        },
+      ]),
+    ];
+    const run = await edit({ instruction: 'トップにショールームの案内の部品を追加して' });
+    expect(run.status).toBe('succeeded');
+    expect(await savedDelta(was)).toContain(`pages[${HOME}].sections[]`);
+    expect(requests).toHaveLength(1);
+    await expectLiveUnchanged(was);
+  });
+});

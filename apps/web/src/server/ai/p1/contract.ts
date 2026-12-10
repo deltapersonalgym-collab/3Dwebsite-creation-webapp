@@ -2,10 +2,18 @@ import {
   applyOps,
   changedLeafPaths,
   pathAllowed,
+  translatableFields,
   type EditOp,
   type SiteDocument,
 } from '@mirai/site-schema';
-import { FIELD_LABEL, SECTION_WORDS, type FieldKind, type Literal } from './edit-request';
+import {
+  familyDetail,
+  FIELD_LABEL,
+  SECTION_WORDS,
+  type FamilyWithDetail,
+  type FieldKind,
+  type Literal,
+} from './edit-request';
 import { fieldPaths, fieldsOfPath, mainHeading, shortPath, type EditIntent } from './intent';
 
 /**
@@ -48,6 +56,33 @@ export interface LiteralCheck {
   values: string[];
 }
 
+/**
+ * 守る値（P1-A-004 の 5 回目）。推論の前に、変えないように頼まれた項目・部品を、文書の具体的なパス（部分木）と元の値に
+ * 決める。保存・提案の前に、操作を当てた後の文書で同じパスの値が同じかを確かめる（変わった葉のパスの分類だけに頼らない：
+ * 部品・ページの削除、親の置き換え、並びの変更で消えた値も見つける）
+ */
+export interface Guard {
+  /** 文書全体の表記のパス（値か部分木） */
+  path: string;
+  /** 守る項目（部品の単位で守るときは section） */
+  field: FieldKind | 'section';
+  /** 元の値（キーの順によらない JSON。値がなければ null） */
+  value: string | null;
+}
+
+/** 守る値の訳（言語別の訳の項目。守る項目の訳も変えさせない） */
+export interface TranslationGuard {
+  lang: string;
+  key: string;
+  value: string | null;
+}
+
+/** 並びを守る（残った要素の相対の順が同じ） */
+export interface OrderGuard {
+  path: string;
+  ids: string[];
+}
+
 export interface EditContract {
   /** fields：決まった 1 つの部品の項目だけ／paths：決まったパス（複数の部品・3D・色など）／open：範囲を狭めない */
   kind: 'fields' | 'paths' | 'open';
@@ -59,6 +94,14 @@ export interface EditContract {
   protect: FieldKind[];
   /** 変えないように頼まれた部品（「特長はそのまま」） */
   protectSections: string[];
+  /** 守る値（変えないように頼まれた項目・部品の、文書の具体的なパスと元の値） */
+  guards: Guard[];
+  /** 守る並び（「並びは変えない」） */
+  orderGuards: OrderGuard[];
+  /** 守る項目の、ほかの言語の訳 */
+  translationGuards: TranslationGuard[];
+  /** 守る値のある部品：消さない・隠さない（文書全体の表記の部品のパス） */
+  visible: string[];
   literals: LiteralCheck[];
   /** 変える部品が 1 つに決まったとき */
   target: { pageId: string; sectionId: string } | null;
@@ -122,14 +165,31 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     intent.protectRest ||
     intent.keep.length > 0 ||
     intent.keepSections.length > 0 ||
+    intent.exclusiveCue ||
     !!allowed;
+  // 限定の言葉（だけ・only・만）のある依頼：変える項目が決まらなければ、全体の変更でも確かめる
+  const exclusiveRequest =
+    intent.exclusive.length > 0 || intent.exclusiveSections.length > 0 || intent.exclusiveCue;
   const protectSections = doc.pages.flatMap((p) =>
     p.sections.filter((s) => intent.keepSections.includes(s.type as never)).map((s) => s.id),
   );
+  // 守る値：変えないように頼まれた項目・部品を、推論の前に文書の具体的なパスと値に決める。決められない項目（価格など、
+  // 文書に場所のない項目）は確かめる（守れない約束で推論しない）
+  const guarded = protectGuards(doc, intent.keep, protectSections);
+  if ('unsupported' in guarded)
+    return ask('protect_unsupported', {
+      ja: `依頼では${labels(guarded.unsupported, 'ja')}を変えないように書かれていますが、このサイトでは${labels(guarded.unsupported, 'ja')}の場所が決まらないため、変えないことを確かめられません。変えない項目を部品の名前・今の文言で書くか、その指示を外して、もう一度依頼してください。`,
+      en: `The request says to keep the ${labels(guarded.unsupported, 'en')} unchanged, but there's no ${labels(guarded.unsupported, 'en')} field on this site to protect. Name what to keep by section or current wording, or remove that part, and ask again.`,
+      ko: `요청에는 ${labels(guarded.unsupported, 'ko')}을(를) 바꾸지 말라고 되어 있지만, 이 사이트에서는 ${labels(guarded.unsupported, 'ko')}의 위치를 정할 수 없어 지킬 수 없습니다. 그대로 둘 것을 섹션 이름이나 현재 문구로 적거나 그 지시를 빼고 다시 요청해 주세요.`,
+    });
   const base = {
     restricted,
     protect: intent.keep,
     protectSections,
+    guards: guarded.guards,
+    orderGuards: guarded.order,
+    translationGuards: guarded.translations,
+    visible: guarded.visible,
     fields: intent.modify,
   };
 
@@ -155,6 +215,29 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       en: 'The request only says what to keep. What should change? Name the field and the new content, and ask again.',
       ko: '요청에는 바꾸지 않을 것만 적혀 있습니다. 무엇을 어떻게 바꿀까요? 바꿀 항목과 새 내용을 적어서 다시 요청해 주세요.',
     });
+
+  // 新しい文言の区切りが 2 通りに読めるとき（「to Design and Color」）：限定（only・ほかは変えない）で 2 つ目の読み方
+  // （Color を別に変える）が依頼と食い違い、後ろの言葉が冠詞のない言葉なら、文言は全体（1 つ）に決まる。それ以外は
+  // 確かめる（違う文言を成功にしない。P1-A-004 の 5 回目）
+  const literals: Literal[] = [];
+  for (const l of intent.literals) {
+    if (l.values.length < 2) {
+      literals.push(l);
+      continue;
+    }
+    const [full, short] = [l.values[0]!, l.values[l.values.length - 1]!];
+    const tail = full.slice(short.length);
+    const single =
+      ((l.field && intent.exclusive.includes(l.field)) || intent.protectRest) &&
+      !/\b(?:the|its|our|their|this|a|an)\b/i.test(tail);
+    if (!single)
+      return ask('ambiguous_literal', {
+        ja: `新しい文言が「${full}」なのか、「${short}」にして「${tail.replace(/^\s*(?:and|&|plus)\s+/i, '')}」も別に変えるのか、読み取れませんでした。`,
+        en: `It isn't clear whether the new wording is "${full}", or "${short}" with the ${tail.replace(/^\s*(?:and|&|plus)\s+/i, '')} changed separately.`,
+        ko: `새 문구가 "${full}"인지, "${short}"로 하고 "${tail.replace(/^\s*(?:and|&|plus)\s+/i, '')}"도 따로 바꾸는지 알 수 없습니다.`,
+      });
+    literals.push({ ...l, values: [full] });
+  }
 
   const comps = focusComponents(input.focus, doc);
   const pages = focusPages(input.focus, doc);
@@ -248,7 +331,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
 
   // 6. 文言でない項目（3D・色・並び・項目・画像・フォーム・ページのタイトル・メニュー）
   for (const f of families) {
-    const got = familyPaths(f, intent, named, pages, doc, itemsComp);
+    const got = familyPaths(f, intent, named, pages, doc, itemsComp, restricted);
     if ('question' in got) return ask(got.reason, got.question);
     permit.push(...got.permit);
     membership.push(...got.membership);
@@ -277,7 +360,15 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   if (!resolved) {
     if (allowed) {
       permit = [];
-    } else if (restricted && !intent.broad)
+    } else if (exclusiveRequest && !intent.unresolved.length)
+      // 限定の言葉はあるが、変える項目が読めない（「Only make it brighter」）。全体の変更の言葉があっても、範囲を狭めない
+      // 契約にはしない（P1-A-004 の 5 回目）
+      return ask('unresolved_exclusive', {
+        ja: '依頼は「だけ」と限定していますが、何を変えるのか（項目）が読み取れませんでした。変える項目（例：3D の照明の明るさ、背景色、見出し）と新しい内容を書いて、もう一度依頼してください。',
+        en: 'The request says "only", but it isn\'t clear which field should change. Name the field (for example, the 3D lighting brightness, the background color or the heading) and the new content, and ask again.',
+        ko: '요청에 "만"으로 범위를 한정했지만 무엇을 바꿀지(항목) 알 수 없습니다. 바꿀 항목(예: 3D 조명 밝기, 배경색, 제목)과 새 내용을 적어서 다시 요청해 주세요.',
+      });
+    else if (restricted && (!intent.broad || exclusiveRequest))
       return ask('unresolved_restricted', unresolvedQuestion(intent.unresolved));
     else
       return {
@@ -317,6 +408,24 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     membership.length = 0;
   }
 
+  // 12. 守る値は、変えてよいパス・項目の指定（allowedPaths）より強い：守る値の中のパスは変えてよいパスから外す。外して
+  //     何も残らない、または名指しして削除する部品に守る値があるときは、推論せずに確かめる（守れない約束で推論しない）
+  // （守る値のある部品の「消さない・隠さない」は、部品の中の別の項目の変更を妨げない）
+  const guardedPaths = guarded.guards.map((g) => g.path);
+  const before = permit.length;
+  permit = permit.filter((p) => !pathAllowed(p, guardedPaths));
+  const removesGuarded = membership.some(
+    (m) =>
+      m.mode === 'remove' &&
+      (m.ids ?? []).some((id) => guarded.visible.some((v) => v.endsWith(`.sections[${id}]`))),
+  );
+  if ((before > 0 && !permit.length && !membership.length) || removesGuarded)
+    return ask('protect_conflict', {
+      ja: `依頼で変える箇所は、変えないように頼まれた${labels(intent.keep, 'ja') || '部品'}に含まれています。変える項目と変えない項目を書き分けて、もう一度依頼してください。`,
+      en: `What the request changes is part of the ${labels(intent.keep, 'en') || 'section'} that should stay unchanged. Say separately what to change and what to keep, and ask again.`,
+      ko: `요청으로 바꿀 부분이 바꾸지 말라고 한 ${labels(intent.keep, 'ko') || '섹션'}에 포함되어 있습니다. 바꿀 항목과 그대로 둘 항목을 나누어 적어서 다시 요청해 주세요.`,
+    });
+
   permit = [...new Set(permit)];
   const current: Record<string, string> = {};
   for (const p of permit) {
@@ -331,7 +440,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       kind: target && single && !membership.length ? 'fields' : 'paths',
       permit,
       membership,
-      literals: literalChecks(intent.literals, permit, input.contentLocale, doc),
+      literals: literalChecks(literals, permit, input.contentLocale, doc),
       target: single ? target : null,
       current,
     },
@@ -421,6 +530,32 @@ const hasItems = (s: Section) => {
 
 // ---- 文言でない項目 ----
 
+/** 具体的な項目を読む項目（familyDetail） */
+const DETAILED = ['scene', 'theme', 'form', 'items', 'image'] as const;
+const SUBFIELD_EXAMPLE: Record<FamilyWithDetail, Record<Loc, string>> = {
+  scene: {
+    ja: '3D の回転の速さ・カメラの距離・照明の明るさ',
+    en: 'the 3D rotation speed, camera distance or lighting brightness',
+    ko: '3D 회전 속도, 카메라 거리, 조명 밝기',
+  },
+  theme: {
+    ja: '背景色・メインカラー・見出しのフォント',
+    en: 'the background color, primary color or heading font',
+    ko: '배경색, 메인 컬러, 제목 글꼴',
+  },
+  form: {
+    ja: '送信後の文・入力欄',
+    en: 'the success message or the input fields',
+    ko: '완료 메시지, 입력란',
+  },
+  items: {
+    ja: '特長の項目すべて',
+    en: 'all items of the features section',
+    ko: '특징 섹션의 모든 항목',
+  },
+  image: { ja: 'メインビジュアルの画像', en: 'the hero image', ko: '메인 비주얼 이미지' },
+};
+
 type Got =
   | { permit: string[]; membership: Membership[] }
   | { reason: string; question: Record<Loc, string> };
@@ -432,8 +567,25 @@ function familyPaths(
   pages: Page[],
   doc: SiteDocument,
   itemsComp: Comp[],
+  restricted: boolean,
 ): Got {
   const one = <T>(xs: T[]) => (intent.broad ? xs : xs.length === 1 ? xs : null);
+  // 項目の中の具体的な項目（3D の回転の速さ・見出しのフォント・送信後の文）。名指ししていればそれだけ。読めない具体的な
+  // 項目の言葉が付いた限定した依頼は確かめる（親の項目全体で代えない。P1-A-004 の 5 回目）
+  const detail = (DETAILED as readonly string[]).includes(f)
+    ? familyDetail(f as FamilyWithDetail, intent.changeText)
+    : { parts: [], unmapped: [] };
+  if (!detail.parts.length && detail.unmapped.length && restricted)
+    return {
+      reason: 'subfield_unresolved',
+      question: {
+        ja: `依頼の${labels([f], 'ja')}の中の「${detail.unmapped.join('」「')}」が、どの項目か決められませんでした。変える項目（例：${SUBFIELD_EXAMPLE[f as FamilyWithDetail]?.ja ?? labels([f], 'ja')}）を書いて、もう一度依頼してください。`,
+        en: `It isn't clear which part of the ${labels([f], 'en')} "${detail.unmapped.join('", "')}" refers to. Name the setting to change (for example, ${SUBFIELD_EXAMPLE[f as FamilyWithDetail]?.en ?? labels([f], 'en')}) and ask again.`,
+        ko: `요청한 ${labels([f], 'ko')}의 "${detail.unmapped.join('", "')}"이(가) 어느 항목인지 정하지 못했습니다. 바꿀 항목(예: ${SUBFIELD_EXAMPLE[f as FamilyWithDetail]?.ko ?? labels([f], 'ko')})을 적어서 다시 요청해 주세요.`,
+      },
+    };
+  const within = (bases: string[]) =>
+    detail.parts.length ? bases.flatMap((b) => detail.parts.map((x) => `${b}.${x}`)) : bases;
   const notFound = (): Got => ({
     reason: 'field_not_found',
     question: notFoundQuestion(
@@ -460,10 +612,10 @@ function familyPaths(
             ko: `어느 페이지의 3D 연출을 바꿀까요? 후보: ${withScene.map((p) => `"${p.title}"`).join(', ')}. 페이지를 선택하고 다시 요청해 주세요.`,
           },
         };
-      return { permit: picked.map((p) => `pages[${p.id}].scene`), membership: [] };
+      return { permit: within(picked.map((p) => `pages[${p.id}].scene`)), membership: [] };
     }
     case 'theme':
-      return { permit: ['theme'], membership: [] };
+      return { permit: within(['theme']), membership: [] };
     case 'navigation':
       return { permit: ['navigation'], membership: [] };
     case 'pageTitle': {
@@ -525,9 +677,10 @@ function familyPaths(
       if (!picked) return many(cands);
       return {
         permit: picked.flatMap((c) =>
-          ['fields', 'purpose', 'submitLabel', 'successMessage'].map(
-            (k) => `${sectionBase(c)}.props.${k}`,
-          ),
+          (detail.parts.length
+            ? detail.parts
+            : ['fields', 'purpose', 'submitLabel', 'successMessage']
+          ).map((k) => `${sectionBase(c)}.props.${k}`),
         ),
         membership: [],
       };
@@ -597,9 +750,17 @@ function literalChecks(
   const byField = new Map<FieldKind, Literal[]>();
   for (const l of literals) if (l.field) byField.set(l.field, [...(byField.get(l.field) ?? []), l]);
   for (const [field, ls] of byField) {
-    if (!['heading', 'subheading', 'body', 'ctaLabel'].includes(field) || ls.length !== 1) continue;
+    if (ls.length !== 1) continue;
     const l = ls[0]!;
-    const paths = permit.filter((p) => fieldsOfPath(p).includes(field) && isLeafText(p, field));
+    // 文言の項目（見出し・小見出し・本文・ボタン）と、今の値が文字の 1 つの項目（送信後の文・ページのタイトル・3D の
+    // 代替テキストなど。P1-A-004 の 5 回目）
+    const textual = ['heading', 'subheading', 'body', 'ctaLabel'].includes(field);
+    const paths = permit.filter(
+      (p) =>
+        fieldsOfPath(p).includes(field) &&
+        isLeafText(p, field) &&
+        (textual || (FREE_TEXT_LEAF.test(p) && typeof valueAt(doc, p) === 'string')),
+    );
     if (paths.length !== 1) continue;
     if (!l.values.every((v) => fitsLocale(v, locale))) continue;
     if (!l.quoted && !l.values.every(looksLikeWording)) continue;
@@ -612,6 +773,12 @@ function literalChecks(
   }
   return out;
 }
+
+/**
+ * 文言の項目でない項目のうち、利用者の文言をそのまま入れる項目（送信後の文・送信ボタン・ページのタイトル・3D の代替
+ * テキスト・ラベル）。色・フォント・数値の項目は、依頼の言葉（「落ち着いた青」）が値の書き方と違うので検査しない
+ */
+const FREE_TEXT_LEAF = /\.(?:successMessage|submitLabel|title|alt|label)$/;
 
 const isLeafText = (p: string, f: FieldKind) =>
   f === 'ctaLabel' ? /\.(?:label|submitLabel)$/.test(p) : !/\]$/.test(p);
@@ -642,6 +809,178 @@ const norm = (v: unknown) =>
     .replace(/\s+/g, ' ')
     .replace(/^[\s「『"“'‘]+|[\s」』"”'’]+$/g, '')
     .trim();
+
+// ---- 守る値 ----
+
+/** 部品の中の、項目に当たる守るパス（props からの相対）。fieldsOfPath の分類と同じ項目 */
+function sectionGuardPaths(f: FieldKind, s: Section): string[] {
+  const props = s.props as Record<string, unknown>;
+  const ctas = CTA_KEYS.filter((k) => props[k] && typeof props[k] === 'object');
+  switch (f) {
+    case 'heading':
+      return ['props.heading'];
+    case 'subheading':
+      return ['props.subheading'];
+    case 'body':
+      // 本文：本文と、メインビジュアルの説明の文（小見出し）。fieldsOfPath は小見出しを本文にも数える
+      return ['props.body', 'props.subheading'];
+    case 'ctaLabel':
+      return [...ctas.map((k) => `props.${k}.label`), 'props.submitLabel'];
+    case 'ctaAction':
+      return ctas.map((k) => `props.${k}.action`);
+    case 'items':
+      return ['props.items', 'props.rows'];
+    case 'image':
+      // 部品の画像と、項目（事例のカードなど）の中の画像
+      return [
+        ...Object.keys(props)
+          .filter((k) => IMAGE_KEY.test(k))
+          .map((k) => `props.${k}`),
+        ...['items', 'rows'].flatMap((list) =>
+          (Array.isArray(props[list]) ? (props[list] as Record<string, unknown>[]) : []).flatMap(
+            (x) =>
+              typeof x?.id === 'string'
+                ? Object.keys(x)
+                    .filter((k) => IMAGE_KEY.test(k))
+                    .map((k) => `props.${list}[${x.id as string}].${k}`)
+                : [],
+          ),
+        ),
+      ];
+    case 'form':
+      return s.type === 'contact_form'
+        ? ['props.fields', 'props.purpose', 'props.submitLabel', 'props.successMessage']
+        : [];
+    case 'layout':
+      return ['layout'];
+    default:
+      return [];
+  }
+}
+
+/**
+ * 変えないように頼まれた項目・部品から、守る値（文書の具体的なパスと元の値）を決める。項目はサイト全体の同じ項目
+ * すべて（どの部品の項目か決めない：多く守る向きにしか働かない）。文書に場所のない項目（価格）は unsupported
+ */
+function protectGuards(
+  doc: SiteDocument,
+  protect: FieldKind[],
+  protectSections: string[],
+):
+  | { guards: Guard[]; order: OrderGuard[]; translations: TranslationGuard[]; visible: string[] }
+  | { unsupported: FieldKind[] } {
+  const paths = new Map<string, FieldKind | 'section'>();
+  const order: OrderGuard[] = [];
+  const unsupported: FieldKind[] = [];
+  const add = (p: string, f: FieldKind | 'section') => {
+    if (!paths.has(p)) paths.set(p, f);
+  };
+  for (const f of new Set(protect)) {
+    switch (f) {
+      case 'heading':
+      case 'subheading':
+      case 'body':
+      case 'ctaLabel':
+      case 'ctaAction':
+      case 'items':
+      case 'image':
+      case 'form':
+      case 'layout':
+        for (const page of doc.pages)
+          for (const section of page.sections)
+            for (const rel of sectionGuardPaths(f, section))
+              add(`pages[${page.id}].sections[${section.id}].${rel}`, f);
+        if (f === 'image') {
+          add('theme.logo', f);
+          for (const page of doc.pages) add(`pages[${page.id}].scene.fallbackImage`, f);
+        }
+        if (f === 'layout')
+          for (const page of doc.pages)
+            order.push({
+              path: `pages[${page.id}].sections[]`,
+              ids: page.sections.map((x) => x.id),
+            });
+        break;
+      case 'scene':
+        for (const page of doc.pages) add(`pages[${page.id}].scene`, f);
+        break;
+      case 'pageTitle':
+        for (const page of doc.pages) add(`pages[${page.id}].title`, f);
+        break;
+      case 'theme':
+        add('theme', f);
+        break;
+      case 'navigation':
+        add('navigation', f);
+        break;
+      case 'price':
+        unsupported.push(f);
+        break;
+      default: {
+        const unknown: never = f;
+        throw new Error(`守る値の決め方がない項目: ${String(unknown)}`);
+      }
+    }
+  }
+  if (unsupported.length) return { unsupported };
+  for (const page of doc.pages)
+    for (const section of page.sections)
+      if (protectSections.includes(section.id))
+        add(`pages[${page.id}].sections[${section.id}]`, 'section');
+  const guards: Guard[] = [...paths].map(([path, field]) => ({
+    path,
+    field,
+    value: stableJson(valueAt(doc, path)),
+  }));
+  // 守る値のある部品（値が今ある部品）は、消さない・隠さない
+  const visible = new Set<string>();
+  for (const g of guards) {
+    const m = /^pages\[[^\]]+\]\.sections\[[^\]]+\]/.exec(g.path);
+    if (m && g.value !== null) visible.add(m[0]);
+  }
+  // 守る項目の訳：言語別の訳の項目のうち、守るパスの中の項目（見出しを守れば、どの言語の見出しも変えさせない）
+  const translations: TranslationGuard[] = [];
+  const guardPaths = guards.map((g) => g.path);
+  const table = (doc as { translations?: Record<string, Record<string, unknown>> }).translations;
+  if (table && guardPaths.length)
+    for (const f of translatableFields(doc)) {
+      const at = docPathOfKey(f.key, doc);
+      if (!at || !pathAllowed(at, guardPaths)) continue;
+      for (const lang of Object.keys(table))
+        translations.push({ lang, key: f.key, value: stableJson(table[lang]?.[f.key]) });
+    }
+  return { guards, order, translations, visible: [...visible] };
+}
+
+/** 訳の項目のキー（`section:S.props.heading`・`page:P.title`・`scene:P.alt`・`nav:N.label`）の、文書全体の表記のパス */
+function docPathOfKey(key: string, doc: SiteDocument): string | null {
+  const m = /^(section|page|scene|nav):([^.]+)\.(.+)$/.exec(key);
+  if (!m) return key.startsWith('meta.') ? key : null;
+  const [, kind, id, rest] = m as unknown as [string, string, string, string];
+  if (kind === 'section') {
+    const page = doc.pages.find((p) => p.sections.some((x) => x.id === id));
+    return page ? `pages[${page.id}].sections[${id}].${rest}` : null;
+  }
+  if (kind === 'page') return `pages[${id}].${rest}`;
+  if (kind === 'scene') return `pages[${id}].scene.${rest}`;
+  return `navigation.items[${id}].${rest}`;
+}
+
+/** キーの順によらない JSON（値がなければ null） */
+function stableJson(v: unknown): string | null {
+  if (v === undefined) return null;
+  const sort = (x: unknown): unknown =>
+    Array.isArray(x)
+      ? x.map(sort)
+      : x && typeof x === 'object'
+        ? Object.fromEntries(
+            Object.keys(x as object)
+              .sort()
+              .map((k) => [k, sort((x as Record<string, unknown>)[k])]),
+          )
+        : x;
+  return JSON.stringify(sort(v));
+}
 
 // ---- 範囲 ----
 
@@ -734,6 +1073,34 @@ export function contractViolations(
   for (const id of contract.protectSections)
     if (!after.pages.some((pg) => pg.sections.some((s) => s.id === id)))
       issues.push({ path: `section:${id}`, kind: 'protected' });
+  // 守る値：操作を当てた後の文書で、同じパスの値が元のままか（部品・ページの削除、親の置き換え、項目の付け外しで消えた・
+  // 変わった値も見つける。変わった葉のパスの分類だけに頼らない。P1-A-004 の 5 回目）
+  for (const g of contract.guards)
+    if (stableJson(valueAt(after, g.path)) !== g.value)
+      issues.push({ path: g.path, kind: 'protected' });
+  const table = (after as { translations?: Record<string, Record<string, unknown>> }).translations;
+  for (const t of contract.translationGuards)
+    if (stableJson(table?.[t.lang]?.[t.key]) !== t.value)
+      issues.push({ path: `translations.${t.lang}.${t.key}`, kind: 'protected' });
+  for (const o of contract.orderGuards) {
+    const now = valueAt(after, o.path.slice(0, -2));
+    const ids = Array.isArray(now) ? now.map((x) => String((x as { id?: unknown }).id)) : [];
+    const kept = ids.filter((id) => o.ids.includes(id));
+    if (kept.join('\n') !== o.ids.filter((id) => ids.includes(id)).join('\n'))
+      issues.push({ path: o.path, kind: 'protected' });
+  }
+  for (const v of contract.visible) {
+    if (valueAt(after, v) === undefined) {
+      issues.push({ path: v, kind: 'protected' });
+      continue;
+    }
+    for (const device of ['desktop', 'mobile'])
+      if (
+        !!valueAt(before, `${v}.layout.${device}.hidden`) !==
+        !!valueAt(after, `${v}.layout.${device}.hidden`)
+      )
+        issues.push({ path: `${v}.layout.${device}.hidden`, kind: 'protected' });
+  }
   if (changed.length)
     for (const l of contract.literals) {
       const v = norm(valueAt(after, l.path));

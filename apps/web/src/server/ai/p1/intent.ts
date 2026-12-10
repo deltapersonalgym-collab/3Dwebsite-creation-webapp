@@ -55,6 +55,10 @@ export interface EditIntent {
   exclusiveSections: SectionKind[];
   /** 「ほかは変えないで」「everything else unchanged」 */
   protectRest: boolean;
+  /**
+   * 依頼の単位の限定（only・だけ・만。項目の言葉に付かなくても）。変える項目が決まらなければ確かめる（P1-A-004 の 5 回目）
+   */
+  exclusiveCue: boolean;
   /** 変えないように頼まれた部品の種類 */
   keepSections: SectionKind[];
   /** 対象を指す今の文言（「私たちについて」の本文） */
@@ -110,6 +114,7 @@ export function editIntent(instruction: string): EditIntent {
     exclusive: req.exclusive,
     exclusiveSections: req.exclusiveSections,
     protectRest: req.protectRest,
+    exclusiveCue: req.exclusiveCue,
     keepSections: req.keepSections,
     references: req.references,
     literals: req.literals,
@@ -143,6 +148,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     exclusive: [...modify],
     exclusiveSections: [],
     protectRest: false,
+    exclusiveCue: false,
     keepSections: [],
     references: [],
     literals: [],
@@ -337,11 +343,19 @@ export function fieldsOfPath(path: string): FieldKind[] {
         : tail.startsWith('.action')
           ? ['ctaAction']
           : ['ctaLabel', 'ctaAction'];
-    if (key === 'submitLabel') return ['ctaLabel'];
-    if (key === 'items' || key === 'rows') return ['items'];
+    // フォーム（contact_form）の項目：送信ボタンの文言はボタンの文言でもある（P1-A-004 の 5 回目：「フォームは変えない」で
+    // 送信後の文・入力欄・目的の変更を見逃さない）
+    if (key === 'submitLabel') return ['ctaLabel', 'form'];
+    if (key === 'successMessage' || key === 'purpose' || key === 'fields') return ['form'];
+    // 項目の中の画像（事例のカードの画像）は、項目でもあり画像でもある
+    if (key === 'items' || key === 'rows')
+      return /^\[[^\]]+\]\.(?:image|media|photo|picture|icon)/i.test(tail)
+        ? ['items', 'image']
+        : ['items'];
     if (/image|media|photo|picture|logo|icon|video|background/i.test(key)) return ['image'];
     return [];
   }
+  if (/^pages\[[^\]]+\]\.scene\.fallbackImage/.test(path)) return ['scene', 'image'];
   if (/^pages\[[^\]]+\]\.scene/.test(path)) return ['scene'];
   if (/^pages\[[^\]]+\]\.title$/.test(path)) return ['pageTitle'];
   if (path.startsWith('navigation')) return ['navigation'];

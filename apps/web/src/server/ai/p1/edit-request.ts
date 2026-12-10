@@ -149,7 +149,10 @@ const VOCAB: [Term, RegExp][] = [
     { k: 'F', field: 'scene' },
     /3D|立体|回転|回(?=し|さ|す|せ|そ|っ)|速さ|速度|スピード|照明|ライティング|カメラ|演出|アニメーション|モーション|속도|\b3d\b|\bscenes?\b|\brotat\w*|\bspin\w*|\blighting\b|\bcamera\b|\banimations?\b|\bmotion\b|회전|조명|라이팅|카메라|연출|애니메이션|모션/gi,
   ],
-  [{ k: 'F', field: 'form' }, /フォーム|入力欄|\bforms?\b|\binput\s+fields?\b|양식|입력란|폼/gi],
+  [
+    { k: 'F', field: 'form' },
+    /フォーム|入力欄|送信後の?\s*(?:文|メッセージ|表示)|完了(?:の)?\s*(?:メッセージ|文)|\bforms?\b|\binput\s+fields?\b|\b(?:success|thank[\s-]you|confirmation)\s+message\b|양식|입력란|폼|완료\s*메시지|감사\s*메시지/gi,
+  ],
   [{ k: 'F', field: 'price' }, /価格|料金|値段|金額|\bprices?\b|\bpricing\b|가격|요금/gi],
   [
     { k: 'F', field: 'navigation' },
@@ -420,6 +423,16 @@ const SUB_OBJECT: Record<'ja' | 'ko', RegExp> = {
 const SOV_EXCEPT = /以外|(?<!지\s*)말고|빼고|제외하고|이외에는|이외에|외에는|외에/;
 const NOT_REST = /^말고$/;
 const SOV_ONLY = new RegExp(`${NOUN}\\s*(?:の\\s*)?(?:だけ|のみ|만|뿐)`);
+/**
+ * 依頼の単位の限定の手がかり（P1-A-004 の 5 回目）：項目の言葉に付かなくても、限定の言葉（only・just・だけ・のみ・만・
+ * 뿐）があれば、依頼は限定した依頼（変える項目が決まらなければ確かめる。範囲を狭めない契約にしない）。かっこの中は読まない。
+ * 「not only」「できるだけ」「だけど」「だけでなく」「하지만」「뿐만 아니라」は限定でない
+ */
+const ONLY_CUE: RegExp[] = [
+  /(?<!\bnot\s+)\b(?:only|just|solely|exclusively|merely)\b(?!\s+(?:like|as)\b)/i,
+  /(?<!できる|出来る)(?:だけ|のみ)(?!ど|れど|でなく|じゃなく|ではなく|ならず)/,
+  /(?<=[가-힯])(?<!지)만(?=$|[\s.,!?、。]|을|를|은|는|이|으로|요|해|하|바꿔|바꾸|변경|수정|고쳐|조정|좀|더)|뿐(?!\s*만\s*아니라)/,
+];
 const SOV_COMPARE =
   /^\s*(?:と同じ|のよう|みたい|に合わせ|と揃え|に揃え|と同様|처럼|같이|와\s*같|과\s*같|에\s*맞춰|에\s*맞게|와\s*동일|과\s*동일)/;
 // 助詞・接続の言葉だけ（述語がない）：次の節の述語を引き継ぐ（「見出しと、ボタンを変えて」の「見出しと」）
@@ -489,6 +502,11 @@ export interface EditRequest {
   exclusiveSections: SectionKind[];
   /** 「ほかは変えないで」「everything else unchanged」「以外は変えないで」 */
   protectRest: boolean;
+  /**
+   * 依頼の単位の限定（only・だけ・만 が、項目の言葉に付かなくても。「Only make it brighter」）。変える項目が決まらなければ
+   * 確かめる（P1-A-004 の 5 回目）
+   */
+  exclusiveCue: boolean;
   /** 「変える」の節で名指しした部品の種類（場所の指定） */
   sections: SectionKind[];
   /** 変えないように頼まれた部品の種類（「特長はそのまま」） */
@@ -756,6 +774,12 @@ export function parseEditRequest(instruction: string): EditRequest {
     }
   }
   for (const f of [...modify, ...keep]) unresolved.delete(f);
+  // 依頼の単位の限定：かっこの中を除いた文（項目の言葉・かっこのない文言は元の文字に戻す）で読む
+  const cueText = s.replace(MARK, (_m, _k: string, i: string) => {
+    const p = pieces[Number(i)]!;
+    return p.quoted ? ' ' : restore(p.text);
+  });
+  const exclusiveCue = units.some((u) => u.only) || ONLY_CUE.some((re) => re.test(cueText));
   return {
     modify: [...modify],
     keep: [...keep],
@@ -764,6 +788,7 @@ export function parseEditRequest(instruction: string): EditRequest {
     exclusive: [...exclusive],
     exclusiveSections: [...exclusiveSections],
     protectRest,
+    exclusiveCue,
     sections: SECTION_WORDS.map(([t]) => t).filter((t) => sections.has(t)),
     keepSections: SECTION_WORDS.map(([t]) => t).filter((t) => keepSections.has(t)),
     references,
@@ -1011,4 +1036,185 @@ function resolveUnits(units: Unit[], lang: Lang): Unit[] {
     }
   }
   return out;
+}
+
+// ---- 文言でない項目の中の、具体的な項目（P1-A-004 の 5 回目） ----
+
+/** 項目の中の具体的な項目（基点からの相対のパス） */
+export type FamilyWithDetail = 'scene' | 'theme' | 'form' | 'items' | 'image';
+
+/**
+ * 項目の中の具体的な項目の言い方と、そのパス（3D は `pages[P].scene` から、色・フォントは `theme` から、フォームは
+ * `…props` から）。上から順に読み、読んだ所は消す（「回転の速さ」は速さだけで、回転のオン・オフは含めない）。
+ * 開発用の固定のサイトの 3D・テーマ・フォームの項目（document.ts の Scene・Theme・contact_form）から決めた
+ */
+const FAMILY_PARTS: Record<'scene' | 'theme' | 'form', [RegExp, string[], 'general'?][]> = {
+  scene: [
+    [
+      /(?:回転|回し|回る)(?:の|する)?\s*(?:速さ|速度|スピード)|\b(?:rotation|rotating|spin(?:ning)?|turning)\s+speed\b|\bspeed\s+of\s+(?:the\s+)?(?:rotation|spin)\b|회전\s*(?:의\s*)?속도/gi,
+      ['motion.rotateSpeed'],
+    ],
+    [
+      /速さ|速度|スピード|速く|遅く|ゆっくり|\bspeed\b|\bfaster\b|\bslower\b|\bslowly\b|\bquickly\b|속도|빠르게|느리게|천천히/gi,
+      ['motion.rotateSpeed'],
+    ],
+    [/スクロール|\bscroll\w*|스크롤/gi, ['motion.scrollLinked', 'steps']],
+    [
+      /回転|回(?=し|さ|す|せ|そ|っ)|\brotat\w*|\bspin\w*|\bturntable\b|회전/gi,
+      ['motion.autoRotate', 'motion.rotateSpeed'],
+      'general',
+    ],
+    [/(?:カメラ|視点)の?\s*高さ|\bcamera\s+height\b|카메라\s*(?:의\s*)?높이/gi, ['camera.height']],
+    [
+      /ズーム|距離|寄せ|寄って|近づけ|遠ざけ|引いて|\bzoom\w*|\bdistance\b|\bcloser\b|\bfarther\b|\bfurther\s+away\b|줌|거리|가깝게|멀리/gi,
+      ['camera.distance', 'mobile.distance'],
+    ],
+    [/画角|視野|\bfov\b|\bfield\s+of\s+view\b|화각|시야/gi, ['camera.fov']],
+    [
+      /カメラ|アングル|角度|\bcamera\b|\bangle\b|카메라|각도/gi,
+      ['camera', 'mobile.distance'],
+      'general',
+    ],
+    [
+      /明るさ|明るく|暗く|\bbright\w*|\bdark\w*|\bdimmer\b|\bintensity\b|밝기|밝게|어둡/gi,
+      ['lighting.intensity'],
+    ],
+    [/照明|ライティング|\blighting\b|조명|라이팅/gi, ['lighting'], 'general'],
+    [
+      /背景(?!画像)|\bbackground\b(?!\s+(?:image|photo|picture))|배경(?!\s*이미지)/gi,
+      ['background'],
+    ],
+    [
+      /アニメーション|モーション|動き|\banimations?\b|\bmotion\b|\bmovement\b|애니메이션|모션|움직임/gi,
+      ['motion', 'model.animation'],
+      'general',
+    ],
+    [/代替画像|代わりの画像|\bfallback\b|대체\s*이미지/gi, ['fallbackImage']],
+    [/ホットスポット|注釈|\bhotspots?\b|\bannotations?\b|핫스팟/gi, ['hotspots']],
+    [/モデル|\bmodel\b|모델/gi, ['model']],
+  ],
+  theme: [
+    [
+      /見出し(?:の)?\s*(?:フォント|書体)|\bheading\s+(?:font|typeface)s?\b|제목\s*(?:의\s*)?(?:글꼴|폰트)/gi,
+      ['typography.headingFont'],
+    ],
+    [
+      /本文(?:の)?\s*(?:フォント|書体)|\bbody\s+(?:font|typeface)s?\b|본문\s*(?:의\s*)?(?:글꼴|폰트)/gi,
+      ['typography.bodyFont'],
+    ],
+    [
+      /文字(?:の)?\s*(?:サイズ|大きさ)|フォントサイズ|\b(?:font|text)\s+size\b|글자\s*(?:의\s*)?크기|폰트\s*크기/gi,
+      ['typography.baseSize'],
+    ],
+    [
+      /フォント|書体|\bfonts?\b|\btypefaces?\b|\btypography\b|글꼴|폰트/gi,
+      ['typography.headingFont', 'typography.bodyFont'],
+      'general',
+    ],
+    [/背景色|背景の色|\bbackground\s+colou?r\b|배경\s*색상?/gi, ['colors.background']],
+    [
+      /メインカラー|メインの色|ブランドカラー|アクセントカラー|\b(?:primary|main|brand|accent)\s+colou?r\b|메인\s*(?:컬러|색상?)|기본\s*색상?|브랜드\s*(?:컬러|색상?)/gi,
+      ['colors.primary'],
+    ],
+    [/サブカラー|\bsecondary\s+colou?r\b|보조\s*(?:컬러|색상?)/gi, ['colors.secondary']],
+    [/文字色|文字の色|\btext\s+colou?r\b|글자\s*색상?/gi, ['colors.text', 'colors.mutedText']],
+    [/配色|色|カラー|\bcolou?rs?\b|\bpalette\b|색상?|컬러/gi, ['colors'], 'general'],
+    [
+      /背景(?!画像)|\bbackground\b(?!\s+(?:image|photo|picture))|배경(?!\s*이미지)/gi,
+      ['colors.background'],
+    ],
+    [/余白|間隔|\bspacing\b|\bpadding\b|\bmargins?\b|\bwhitespace\b|여백|간격/gi, ['spacing']],
+    [/角丸|角の丸み|\bradius\b|\brounded\b|\bcorners?\b|모서리/gi, ['radius']],
+  ],
+  form: [
+    [
+      /送信後の?\s*(?:文|メッセージ|表示)|完了(?:の)?\s*(?:メッセージ|文)|お礼の?\s*(?:文|メッセージ)|\b(?:success|thank[\s-]you|confirmation)\s+message\b|완료\s*메시지|감사\s*메시지/gi,
+      ['successMessage'],
+    ],
+    [/送信ボタン|\bsubmit\s+(?:button|label)\b|(?:제출|전송)\s*버튼/gi, ['submitLabel']],
+    [/入力欄|入力項目|\binput\s+fields?\b|\bfields?\b|입력란|입력\s*항목|필드/gi, ['fields']],
+    [/目的|\bpurpose\b|목적/gi, ['purpose']],
+  ],
+};
+
+/** 項目そのもの（具体的な項目を名指ししない言い方。「3D」「演出」「デザイン」「フォーム」） */
+const FAMILY_HEADS: Record<FamilyWithDetail, RegExp> = {
+  scene: /3D|立体|演出|シーン|\b3d\b|\bscenes?\b|연출|장면|입체/gi,
+  theme: /デザイン|スタイル|テーマ|\bdesign\b|\bstyle\b|\btheme\b|디자인|스타일|테마/gi,
+  form: /フォーム|\bforms?\b|양식|폼/gi,
+  items:
+    /項目|箇条書き|リスト|\bitems?\b|\bbullets?(?:\s+points?)?\b|\blist\b|\bentries\b|\bcards?\b|항목|목록|리스트/gi,
+  image:
+    /背景画像|画像|写真|イメージ|アイコン|動画|ロゴ|\bbackground\s+(?:image|photo|picture)s?\b|\bimages?\b|\bphotos?\b|\bpictures?\b|\bicons?\b|\blogos?\b|\bvideos?\b|배경\s*이미지|이미지|사진|아이콘|로고|동영상/gi,
+};
+
+/** 具体的な項目でない、項目の後の言葉（英語）。これ以外の言葉が続けば、読めない具体的な項目（「the 3D glow」） */
+const EN_PLAIN_AFTER = new Set(
+  (
+    'to so and or but only just please more less much a an the bit slightly little now into with for on in at of ' +
+    'look looks feel be is are was should must will would can could it its this that as than too very way again back ' +
+    'section sections part parts area here there page site settings setting scene scenes view display presentation ' +
+    'effect effects experience appearance overall whole entire completely entirely fully all everything nothing ' +
+    'unchanged untouched same different new while without except instead then also both either'
+  ).split(' '),
+);
+const JA_PLAIN_AFTER =
+  /^(?:演出|表示|シーン|全体|部分|部品|見た目|雰囲気|印象|感じ|設定|デザイン|スタイル|テーマ|フォーム|項目|画像|写真)$/;
+const KO_PLAIN_AFTER =
+  /^(?:연출|표시|장면|전체|부분|섹션|느낌|분위기|설정|디자인|스타일|테마|양식|폼|항목|이미지|사진)$/;
+
+export interface FamilyDetail {
+  /** 名指しした具体的な項目（基点からの相対のパス）。空なら項目そのもの */
+  parts: string[];
+  /** 項目の言葉に付いた、読めない具体的な項目の言葉（「the 3D glow」の glow） */
+  unmapped: string[];
+}
+
+/**
+ * 依頼の「変える」の節の文から、文言でない項目（3D・色・フォーム・項目・画像）の中の具体的な項目を読む。具体的な項目が
+ * あれば、契約はその項目だけにする（「3D の回転の速さだけ」は回転の速さだけで、3D 全体ではない）。項目の言葉に読めない
+ * 言葉が付いていれば（「3D の光り方だけ」）、限定した依頼では確かめる（親の項目全体で代えない）
+ */
+export function familyDetail(field: FamilyWithDetail, changeText: string): FamilyDetail {
+  let text = changeText.normalize('NFKC');
+  const parts: string[] = [];
+  const group = (p: string) => p.split('.')[0]!;
+  for (const [re, paths, general] of field in FAMILY_PARTS
+    ? FAMILY_PARTS[field as keyof typeof FAMILY_PARTS]
+    : []) {
+    re.lastIndex = 0;
+    if (!re.test(text)) continue;
+    re.lastIndex = 0;
+    text = text.replace(re, (m) => ' '.repeat(m.length));
+    // 総称の言葉（回転・カメラ・照明・フォント・色）は、同じまとまりの具体的な項目（回転の速さ・距離・明るさ）を
+    // 名指ししていれば、それに含める（「回転を遅く」は速さだけ、「カメラの距離」は距離だけ）
+    if (general && paths.some((p) => parts.some((x) => group(x) === group(p)))) continue;
+    for (const p of paths) if (!parts.includes(p)) parts.push(p);
+  }
+  const unmapped: string[] = [];
+  const head = FAMILY_HEADS[field];
+  head.lastIndex = 0;
+  for (const m of text.matchAll(head)) {
+    const after = text.slice(m.index! + m[0].length);
+    const before = text.slice(0, m.index!);
+    // 英語：項目の言葉の後の語（「3D glow」）・前の「X of the」（「the glow of the 3D」）
+    const en = /^\s+([a-z][a-z'-]{2,})\b/i.exec(after)?.[1]?.toLowerCase();
+    if (en && !EN_PLAIN_AFTER.has(en)) unmapped.push(en);
+    const enBefore = /\b([a-z][a-z'-]{2,})\s+(?:of|for|on|in)\s+(?:the\s+|this\s+|our\s+|its\s+)?$/i
+      .exec(before)?.[1]
+      ?.toLowerCase();
+    if (enBefore && !EN_PLAIN_AFTER.has(enBefore)) unmapped.push(enBefore);
+    // 日本語：「3Dの光り方」（の の後、助詞・だけ・のみまで）
+    const ja = /^\s*の\s*([^\s、。,.!?！？]+)/
+      .exec(after)?.[1]
+      ?.split(/を|は|が|も|に|で|と|へ|だけ|のみ|や/)[0];
+    if (ja && !JA_PLAIN_AFTER.test(ja) && !JA_CHANGE.test(ja)) unmapped.push(ja);
+    // 韓国語：「3D 빛만」「3D의 빛」（助詞を除いた語）
+    const ko = /^\s*(?:의\s*)?([가-힯]+)/
+      .exec(after)?.[1]
+      ?.replace(/(?:만을|만은|만|을|를|은|는|이|가|도|의|에|으로|로)$/, '');
+    if (ko && !KO_PLAIN_AFTER.test(ko) && !KO_CHANGE.test(ko) && !KO_NEG.test(ko))
+      unmapped.push(ko);
+  }
+  return { parts, unmapped: [...new Set(unmapped)] };
 }
