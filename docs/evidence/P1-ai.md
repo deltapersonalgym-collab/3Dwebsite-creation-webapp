@@ -70,7 +70,7 @@
 | `bdf1ef7` | 独立監査 4 回目の P1-A-004：限定した部分修正を、推論の前に決める**編集の契約**（`p1/contract.ts`、新規）で閉じる。依頼の文の読み取りを書き直し（`p1/edit-request.ts`：否定を先に読む・読めない節は変える根拠にしない・限定と保持を境として持つ）、契約（変えてよいパス・追加と削除の向き・変えない項目・新しい文言・対象の部品）を文言の項目・ボタンの文言とリンク先・文言でない項目・部品の単位の変更に広げ、決まらない限定した依頼は推論せずに確かめる。保存・提案の前に実際の変化を契約と照らす（プロンプトの版 `p1-edit-2026-12-10.7`、手順の版 `p1-2026-12-10.9`）。**`pnpm verify`・CI は失敗**（描画の確認の修正の依頼を契約が読み違えた回帰、F24。再監査の対象にしない）（[0000 節](#0000-独立監査-4-回目chatgpt-の再監査の判定とp1-a-004-の修正編集の契約--実装者の検証済み再監査待ち)） |
 | `ea30ab7` | `bdf1ef7` の回帰（F24）の修正 1：描画の確認の修正の依頼は、依頼の文を読まず、変える項目と守る項目の型（`structured`）と項目の指定で契約を決める。利用者の依頼の入口からは渡さない（確認の版 `review-2026-12-10.1`） |
 | `d0392c5` | `bdf1ef7` の回帰（F24）の修正 2：今の文言を示すかっこ（「ボタンの文言「資料を請求」を短くして」）と「…を保ったまま」を、変えてよい範囲を広げずに読む。言い方の組み合わせ 12,792 文の契約は `bdf1ef7` とすべて同じ（手順の版 `p1-2026-12-10.10`）。**この回の最後のコード（再監査待ち）** |
-| この記録 | 証跡（[0000 節](#0000-独立監査-4-回目chatgpt-の再監査の判定とp1-a-004-の修正編集の契約--実装者の検証済み再監査待ち)・[p1/a004/r4](p1/a004/r4/README.md)）・台帳。コードは `d0392c5` と同じ |
+| `2e0e89c`・この記録 | 証跡（[0000 節](#0000-独立監査-4-回目chatgpt-の再監査の判定とp1-a-004-の修正編集の契約--実装者の検証済み再監査待ち)・[p1/a004/r4](p1/a004/r4/README.md)）・台帳・`2e0e89c` の CI。コードは `d0392c5` と同じ |
 
 ## 0000. 独立監査 4 回目（ChatGPT の再監査）の判定と、P1-A-004 の修正（編集の契約） — 実装者の検証済み・再監査待ち
 
@@ -184,7 +184,7 @@
 | 狙いの回帰（AI・編集・請求・公開・分離・ブランドの固定・設定。29 ファイル、PostgreSQL） | **755 合格・失敗 0・skip 0**。下の表 |
 | CI（`d0392c5`） | **合格**：[push run 48505501752](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48505501752)・[プルリクエスト run 48505511439](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48505511439)。どちらも verify：actionlint、単体/結合 1026 合格＋ビルドの前に skip した実際の Chromium 3 件（アプリ 959＋3）、ビルドの後の段で `browser-reviewer.test.ts` 4 合格、画面の試験 89 合格・失敗 0・skip 31。image も合格 |
 | CI（途中のコード `bdf1ef7`） | **失敗**：[push run 48501071803](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48501071803)・[プルリクエスト run 48501081288](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48501081288)。どちらも verify の画面の試験で `p1-render-review.spec.ts:14` が失敗（再試行も失敗。F24）。image は合格 |
-| CI（この記録のコミット。`d0392c5` の後は文書だけ） | push の後に確かめ、次の記録のコミットで追記する |
+| CI（証跡のコミット `2e0e89c`。`d0392c5` の後は文書だけ） | **合格**：[push run 48508368709](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48508368709)・[プルリクエスト run 48508383914](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48508383914)。どちらも verify（単体/結合 アプリ 959＋skip 3、実際の Chromium 4、画面の試験 89 合格・skip 31）と image が合格。この記録のコミットの後も文書だけ |
 
 | 領域 | ファイル（件数） |
 |---|---|
