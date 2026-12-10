@@ -15,16 +15,23 @@ import { factsBlock, outline, repairMessage } from '../prompts';
 import { AiError, extractJson, type ChatMessage } from '../provider';
 import { SCOPE_REF } from '../scope';
 import { AI_TEXT } from '../user-text';
+import { FIELD_LABEL } from './edit-request';
 import {
   clarifyQuestion,
+  conflictQuestion,
   editIntent,
-  headingFieldProblems,
+  fieldScopeProblems,
   intentProblems,
-  resolveHeadingTarget,
+  keepProblems,
+  resolveFieldScope,
+  type FieldKind,
 } from './intent';
 
-/** P1 の部分修正のプロンプトの版（.5：見出しだけの依頼は、決まった見出しの文言だけを文脈・使える操作にする。P1-A-004 の 2 回目） */
-export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-10.5';
+/**
+ * P1 の部分修正のプロンプトの版（.6：依頼の文を変える項目・変えない項目・新しい文言に分け、決まった部品の頼まれた
+ * 項目だけを変えてよい項目にする。変えないように頼まれた項目をプロンプトに示す。P1-A-004 の 3 回目）
+ */
+export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-10.6';
 
 const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
 
@@ -295,6 +302,8 @@ function focusedMessages(input: {
   instruction: string;
   scope: string[] | null;
   allowedPaths: string[] | null;
+  /** 依頼で変えないように頼まれた項目 */
+  keep?: FieldKind[];
   rules: OpRule[] | null;
   responseLocale: 'ja' | 'en' | 'ko';
   contentLocale: 'ja' | 'en' | 'ko';
@@ -343,7 +352,7 @@ ${input.scope?.length ? input.scope.join(', ') : 'サイト全体（依頼に関
 
 ### 変更してよい項目
 ${input.allowedPaths?.length ? input.allowedPaths.join(', ') : '編集対象の中すべて'}
-
+${input.keep?.length ? `\n### 変えないように頼まれた項目\n${input.keep.map((f) => FIELD_LABEL[f].ja).join('、')}（今の値のまま残す）\n` : ''}
 ### 言語
 説明（summary）・確認の質問（questions）・断る理由（reason）：${LOCALE_NAME[input.responseLocale]}
 サイトの文章（見出し・本文・ボタンなど）：${LOCALE_NAME[input.contentLocale]}
@@ -377,6 +386,13 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
     ? { ...read, sectionTypes: [] }
     : read;
   let focus = opts.scope;
+  // 「変える」と「変えない」の両方を頼まれた項目があれば、対象の特定の推論もせずに確かめる（P1-A-004 の 3 回目）
+  const conflict = conflictQuestion(intent, {
+    focus: opts.scope ?? [],
+    doc: opts.doc,
+    responseLocale,
+  });
+  if (conflict) return { status: 'needs_input', questions: [conflict], totals };
   // 範囲を選ばないページの追加は、対象の特定の推論をせずに pages を対象にする（既存のページに部品を足す取り違えを防ぐ。P1-A-004）
   if ((!focus?.length || focus.includes('site')) && intent.addPage) focus = ['pages'];
   if (!focus?.length || focus.includes('site')) {
@@ -430,23 +446,25 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
     responseLocale,
   });
   if (question) return { status: 'needs_input', questions: [question], totals };
-  // 見出しだけの依頼で、変える見出しが 1 つに決まるときは、その部品の見出しの文言だけを文脈・使える操作・検証の対象に
-  // する（変えてよい項目の指定がない直接保存でも。P1-A-004 の 2 回目）。利用者の選んだ範囲（opts.scope）の検証は従来どおり
-  const headingTarget = resolveHeadingTarget(intent, focus, opts.doc, opts.allowedPaths);
-  if (headingTarget) focus = [`section:${headingTarget.sectionId}`];
-  const rules = headingTarget
+  // 見出しを変える依頼で、変える部品が 1 つに決まり、変える項目がその部品の文言だけなら、その部品の頼まれた項目だけを
+  // 文脈・使える操作・検証の対象にする（変えてよい項目の指定がない直接保存でも。P1-A-004 の 2・3 回目）。変えない
+  // 項目・新しい文言の中の言葉は、変えてよい項目にしない。利用者の選んだ範囲（opts.scope）の検証は従来どおり
+  const fieldScope = resolveFieldScope(intent, focus, opts.doc, opts.allowedPaths);
+  if (fieldScope) focus = [`section:${fieldScope.sectionId}`];
+  const rules = fieldScope
     ? [
         {
           op: 'update_section' as const,
-          pageId: headingTarget.pageId,
-          sectionId: headingTarget.sectionId,
+          pageId: fieldScope.pageId,
+          sectionId: fieldScope.sectionId,
         },
       ]
     : allowedOps(focus, opts.doc, opts.allowedPaths);
   const messages = focusedMessages({
     instruction: opts.instruction,
     scope: focus,
-    allowedPaths: headingTarget ? ['props.heading'] : (opts.allowedPaths ?? null),
+    allowedPaths: fieldScope ? fieldScope.paths : (opts.allowedPaths ?? null),
+    keep: intent.keep,
     rules,
     responseLocale,
     contentLocale,
@@ -472,11 +490,14 @@ export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Ou
     // 直してから検証する（P0 と共有する検証は変えない）
     raw = normalizeEditOutput(raw, opts.doc);
     // 利用者の選んだ範囲（opts.scope）で P0 と同じ検証をし、P1 の使える操作を足して確かめる
-    // 依頼の意図（ページの追加・見出し）に合わない操作も直させる（P1-A-004）
+    // 依頼の意図（ページの追加・見出し）に合わない操作も直させる（P1-A-004）。編集の範囲が決まれば、その項目の外の
+    // 変更を、決まらなければ変えないように頼まれた項目の変更を直させる（P1-A-004 の 3 回目）
     const r = interpretEditOutput(raw, opts, (ops) => [
       ...opProblems(ops, rules),
       ...intentProblems(intent, ops, opts.doc),
-      ...(headingTarget ? headingFieldProblems(headingTarget, ops, opts.doc) : []),
+      ...(fieldScope
+        ? fieldScopeProblems(fieldScope, ops, opts.doc)
+        : keepProblems(intent, ops, opts.doc)),
     ]);
     if ('problems' in r) {
       problems = r.problems;

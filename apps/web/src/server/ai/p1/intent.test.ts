@@ -4,11 +4,13 @@ import { DEV_EDITS } from '../eval/set-dev';
 import { editFixtureDoc } from '../fixtures';
 import {
   clarifyQuestion,
+  conflictQuestion,
   editIntent,
+  fieldScopeProblems,
   headingCandidates,
-  headingFieldProblems,
   intentProblems,
-  resolveHeadingTarget,
+  keepProblems,
+  resolveFieldScope,
 } from './intent';
 
 const doc = editFixtureDoc();
@@ -357,52 +359,58 @@ describe('見出しだけの依頼の対象と項目（P1-A-004 の 2 回目）'
     expect(editIntent(text).headingOnly).toBe(want);
   });
 
-  it('ページを選んだ見出しだけの依頼は、そのページの先頭の見出しに決まる。変えてよい項目の指定・複数の項目の依頼では決めない', () => {
+  it('ページを選んだ見出しだけの依頼は、そのページの先頭の見出しに決まる。変えてよい項目の指定・候補が複数では決めない', () => {
     const intent = editIntent('見出しを「やわらかな光の店」に変えて');
-    expect(resolveHeadingTarget(intent, [`page:${HOME}`], doc, undefined)).toEqual({
+    expect(resolveFieldScope(intent, [`page:${HOME}`], doc, undefined)).toEqual({
       pageId: HOME,
       sectionId: HERO,
-      heading: '空間を照らす、静かな光',
+      paths: ['props.heading'],
+      current: { 'props.heading': '空間を照らす、静かな光' },
+      fields: ['heading'],
+      keep: [],
     });
     // 部品の種類を名指ししたら、その種類の部品の見出し
     expect(
-      resolveHeadingTarget(
-        editIntent('特長の見出しを「選ばれる理由」に'),
-        [`page:${HOME}`],
-        doc,
-        null,
-      )?.sectionId,
+      resolveFieldScope(editIntent('特長の見出しを「選ばれる理由」に'), [`page:${HOME}`], doc, null)
+        ?.sectionId,
     ).toBe(FEAT);
     // 変えてよい項目を利用者が指定したら、その指定で確かめる（ここでは決めない）
-    expect(resolveHeadingTarget(intent, [`section:${HERO}`], doc, ['props.heading'])).toBeNull();
+    expect(resolveFieldScope(intent, [`section:${HERO}`], doc, ['props.heading'])).toBeNull();
     // 候補が複数（ページを 2 つ選んだ）なら決めない（確認の質問）
-    expect(
-      resolveHeadingTarget(intent, [`page:${HOME}`, 'page:pg_prod000001'], doc, null),
-    ).toBeNull();
+    expect(resolveFieldScope(intent, [`page:${HOME}`, 'page:pg_prod000001'], doc, null)).toBeNull();
+    // 見出しとボタンの文言を名指しした依頼は、その 2 つの項目（3 回目から。2 回目は範囲を決めなかった）
     const multi = editIntent('見出しを「A」に、ボタンの文言を「B」に変えて');
-    expect(resolveHeadingTarget(multi, [`page:${HOME}`], doc, null)).toBeNull();
+    expect(resolveFieldScope(multi, [`page:${HOME}`], doc, null)?.paths).toEqual([
+      'props.heading',
+      'props.primaryCta.label',
+    ]);
   });
 
   it('見出しの文言だけの変更は問題なし。小見出しだけ・ほかの部品・見出しとボタンの変更は、決まった見出しを示して問題にする', () => {
-    const target = { pageId: HOME, sectionId: HERO, heading: '空間を照らす、静かな光' };
-    expect(headingFieldProblems(target, [upd(HERO, { heading: 'やわらかな光の店' })], doc)).toEqual(
+    const target = resolveFieldScope(
+      editIntent('見出しを「やわらかな光の店」に変えて'),
+      [`page:${HOME}`],
+      doc,
+      null,
+    )!;
+    expect(fieldScopeProblems(target, [upd(HERO, { heading: 'やわらかな光の店' })], doc)).toEqual(
       [],
     );
-    const sub = headingFieldProblems(target, [upd(HERO, { subheading: 'やわらかな光の店' })], doc);
+    const sub = fieldScopeProblems(target, [upd(HERO, { subheading: 'やわらかな光の店' })], doc);
     expect(sub.join()).toMatch(
       /section:sec_hero000001 の props\.heading（今は「空間を照らす、静かな光」）だけ/,
     );
     expect(sub.join()).toContain(`section:${HERO}.props.subheading`);
-    const other = headingFieldProblems(target, [upd(FEAT, { heading: 'やわらかな光の店' })], doc);
+    const other = fieldScopeProblems(target, [upd(FEAT, { heading: 'やわらかな光の店' })], doc);
     expect(other.join()).toContain(`section:${FEAT}.props.heading`);
-    const both = headingFieldProblems(
+    const both = fieldScopeProblems(
       target,
       [upd(HERO, { heading: 'やわらかな光の店', primaryCta: cta('カタログを見る') })],
       doc,
     );
     expect(both.join()).toContain(`section:${HERO}.props.primaryCta.label`);
     // 当てられない操作はここでは見ない（後の検証で再依頼）
-    expect(headingFieldProblems(target, [upd('sec_none', { heading: 'x' })], doc)).toEqual([]);
+    expect(fieldScopeProblems(target, [upd('sec_none', { heading: 'x' })], doc)).toEqual([]);
   });
 
   it('見出しだけの依頼で、選んだ範囲に見出しがなければ、サイトの見出しを候補に挙げて確かめる', () => {
@@ -427,6 +435,146 @@ describe('見出しだけの依頼の対象と項目（P1-A-004 の 2 回目）'
         doc: noHeading,
         responseLocale: 'ja',
       }),
+    ).toBeNull();
+  });
+});
+
+// P1-A-004（3 回目）：変えない項目・新しい文言の中の言葉は、変えてよい項目にしない。範囲は依頼が変えるように頼んだ
+// 項目だけ。開発用の固定のサイト（M04 の照明の会社）と、ここで作った文で試す（判定の集合の課題は使わない）
+describe('依頼の文から決める編集の範囲（P1-A-004 の 3 回目）', () => {
+  const HOME = 'pg_home000001';
+  const HERO = 'sec_hero000001';
+  const upd = (sectionId: string, props: Record<string, unknown>): EditOp =>
+    ({ op: 'update_section', pageId: HOME, sectionId, changes: { props } }) as EditOp;
+  const cta = (label: string, pageId = 'pg_cont000001') => ({
+    label,
+    action: { type: 'page', pageId },
+  });
+
+  it.each([
+    'Change the heading to New Light',
+    '見出しを「新しい光」に変えて。ボタンは変更しないで。',
+    'Change the heading to "New Light" and leave the CTA unchanged.',
+    '見出しを新しい光に変えて、ボタンはそのままにして',
+    '제목을 새로운 빛으로 바꾸고 버튼은 그대로 두세요',
+  ])('%s → ページを選んだ直接保存の範囲は、メインビジュアルの見出しだけ', (text) => {
+    const scope = resolveFieldScope(editIntent(text), [`page:${HOME}`], doc, null)!;
+    expect(scope).toMatchObject({ pageId: HOME, sectionId: HERO, paths: ['props.heading'] });
+    // 見出しとボタンを変えた出力は、範囲の外（ボタンの文言）として直させる
+    const both = fieldScopeProblems(
+      scope,
+      [upd(HERO, { heading: 'New Light', primaryCta: cta('カタログを見る') })],
+      doc,
+    );
+    expect(both.join()).toContain(`section:${HERO}.props.primaryCta.label`);
+    expect(fieldScopeProblems(scope, [upd(HERO, { heading: 'New Light' })], doc)).toEqual([]);
+  });
+
+  it('変えないように頼まれた項目は、直しの依頼に示す', () => {
+    const scope = resolveFieldScope(
+      editIntent('見出しを「新しい光」に変えて。ボタンは変更しないで。'),
+      [`page:${HOME}`],
+      doc,
+      null,
+    )!;
+    const p = fieldScopeProblems(scope, [upd(HERO, { subheading: '新しい光' })], doc).join();
+    expect(p).toMatch(/依頼は見出しだけの変更です/);
+    expect(p).toMatch(/ボタンの文言・ボタンのリンク先は変えないように頼まれています/);
+  });
+
+  it('見出しとボタンの文言の依頼は、その 2 つの項目。リンク先・小見出しは範囲の外', () => {
+    for (const text of [
+      'Change the heading to New Light and the button to Shop now',
+      '見出しを新しい光に、ボタンの文言をカタログを見るに変えて',
+      '제목은 새로운 빛으로, 버튼은 카탈로그 보기로 바꿔 주세요',
+    ]) {
+      const scope = resolveFieldScope(editIntent(text), [`page:${HOME}`], doc, null)!;
+      expect(scope.paths).toEqual(['props.heading', 'props.primaryCta.label']);
+      expect(
+        fieldScopeProblems(scope, [upd(HERO, { heading: 'A', primaryCta: cta('B') })], doc),
+      ).toEqual([]);
+      const moved = fieldScopeProblems(
+        scope,
+        [upd(HERO, { heading: 'A', primaryCta: cta('B', 'pg_prod000001') })],
+        doc,
+      ).join();
+      expect(moved).toContain(`section:${HERO}.props.primaryCta.action.pageId`);
+      expect(moved).toMatch(/依頼で変える項目は見出し・ボタンの文言です/);
+      const sub = fieldScopeProblems(scope, [upd(HERO, { heading: 'A', subheading: 'C' })], doc);
+      expect(sub.join()).toContain(`section:${HERO}.props.subheading`);
+    }
+    // リンク先を名指ししたら、リンク先も範囲に入る
+    expect(
+      resolveFieldScope(
+        editIntent('見出しを「新しい光」に、ボタンのリンク先を製品ページに変えて'),
+        [`page:${HOME}`],
+        doc,
+        null,
+      )?.paths,
+    ).toEqual(['props.heading', 'props.primaryCta.action']);
+  });
+
+  it('範囲を狭めない依頼：部品にない項目・文言でない項目・追加や削除・全体（従来どおり、変えない項目だけ確かめる）', () => {
+    for (const text of [
+      '見出しを変えて、背景の色も明るく',
+      'ボタンを消して、見出しを変えて',
+      'Change the heading and swap the image',
+      '見出し以外を変えて',
+    ])
+      expect(resolveFieldScope(editIntent(text), [`page:${HOME}`], doc, null)).toBeNull();
+    // 特長の部品にはボタンがない（ボタンの文言の範囲を作れない）
+    expect(
+      resolveFieldScope(
+        editIntent('特長の見出しを「選ばれる理由」に、ボタンの文言を「見る」に変えて'),
+        [`page:${HOME}`],
+        doc,
+        null,
+      ),
+    ).toBeNull();
+  });
+
+  it('範囲が決まらないときも、変えないように頼まれた項目の変更は直させる', () => {
+    const intent = editIntent('見出しを変えて、背景の色も明るく。ボタンはそのままで');
+    expect(intent.keep).toEqual(['ctaLabel', 'ctaAction']);
+    expect(resolveFieldScope(intent, [`page:${HOME}`], doc, null)).toBeNull();
+    const p = keepProblems(
+      intent,
+      [upd(HERO, { heading: 'A', primaryCta: cta('B', 'pg_prod000001') })],
+      doc,
+    ).join();
+    expect(p).toMatch(/変えないように頼まれた項目（ボタンの文言・ボタンのリンク先）/);
+    expect(p).toContain(`section:${HERO}.props.primaryCta.label`);
+    expect(keepProblems(intent, [upd(HERO, { heading: 'A' })], doc)).toEqual([]);
+    // 変えない項目のない依頼では何も見ない
+    expect(
+      keepProblems(editIntent('見出しを変えて'), [upd(HERO, { primaryCta: cta('B') })], doc),
+    ).toEqual([]);
+  });
+
+  it('「変える」と「変えない」の両方を頼まれた項目は、今の値を示して確かめる（日本語・英語・韓国語）', () => {
+    const ja = conflictQuestion(editIntent('ボタンの文言を変えて。ボタンは変えないで'), {
+      focus: [`page:${HOME}`],
+      doc,
+      responseLocale: 'ja',
+    });
+    expect(ja).toMatch(
+      /ボタンの文言（今は「資料を請求」）を「変える」指示と「変えない」指示の両方/,
+    );
+    expect(ja).toMatch(/変える場合は新しい内容を/);
+    const en = conflictQuestion(editIntent('Change the button text but keep the button'), {
+      focus: [`page:${HOME}`],
+      doc,
+      responseLocale: 'en',
+    });
+    expect(en).toMatch(/both asks to change and to keep the button label \(now "資料を請求"\)/);
+    const ko = conflictQuestion(editIntent('버튼 문구를 바꾸되 버튼은 그대로 두세요'), {
+      focus: [],
+      doc,
+      responseLocale: 'ko',
+    });
+    expect(ko).toMatch(/버튼 문구을\(를\) 바꾸라는 지시와 바꾸지 말라는 지시/);
+    expect(
+      conflictQuestion(editIntent('見出しを変えて'), { focus: [], doc, responseLocale: 'ja' }),
     ).toBeNull();
   });
 });
