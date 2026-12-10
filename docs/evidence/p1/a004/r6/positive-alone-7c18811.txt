@@ -1,0 +1,26 @@
+=== PC だけの非表示（英語）
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+AssertionError: expected { status: 'queued', calls: 2 } to deeply equal { status: 'succeeded', calls: 1 }
+-   "calls": 1,
+-   "status": "succeeded",
++   "calls": 2,
++   "status": "queued",
+      Tests  1 failed | 142 skipped (143)
+=== 限定しない並べ替え：CTA を本文の前へ（英語）
+      Tests  1 passed | 142 skipped (143)
+=== 限定しない並べ替え：CTA を本文の前へ（日本語）
+      Tests  1 passed | 142 skipped (143)
+=== 限定しない並べ替え：CTA を本文の前へ（韓国語）
+      Tests  1 passed | 142 skipped (143)
+=== 部品と「並び・表示」を選んだ提案で
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+AssertionError: expected { status: 'queued', calls: 2 } to deeply equal { status: 'succeeded', calls: 1 }
+-   "calls": 1,
+-   "status": "succeeded",
++   "calls": 2,
++   "status": "queued",
+      Tests  1 failed | 142 skipped (143)
+=== ボタンの文言だけ（かっこの新しい文言。英語）
+      Tests  1 passed | 142 skipped (143)
+=== R02：スマホで特長を先頭に（英語）
+      Tests  1 passed | 142 skipped (143)

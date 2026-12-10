@@ -9,7 +9,7 @@
 | ブランチ | `claude/gallant-knuth-l4wfbn`（P1。P0 のプルリクエスト #1 に積む下書きのプルリクエスト [#2](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/pull/2)。P0 のブランチには載せない） |
 | 比較元（基準） | `03bb296`（P0 のブランチ `fix/voxigon-p0-integrity` の先頭＝PR #1 の先頭。コードは独立監査で合格した `09b7ee2` と同じ：`git diff 09b7ee2 03bb296 -- apps packages` は空。`8898130`＝P0 の証跡の先頭はその祖先） |
 | P0 の状態 | PR #1（`fix/voxigon-p0-integrity` → `feat/voxigon-visual-editor`）は開いたまま、未マージ。P1 はその上に積んだ（マージの後に比較元を付け替える） |
-| 独立監査（ChatGPT） | 1 回目：対象 `65fbd17`／証跡の先頭 `67b90cb`、engineering は差し戻し（P1-A-001〜005）。2 回目（再監査）：対象 `1422331`／証跡の先頭 `007bf47`、P1-A-001・P1-A-005 は合格、P1-A-002・P1-A-003・P1-A-004 は差し戻し、R03 は保留。3 回目（再監査）：対象 `616f16d`／証跡の先頭 `97061bf`、P1-A-001・P1-A-002・P1-A-003・P1-A-005 は合格、P1-A-004 は差し戻し、R03 は保留。4 回目（再監査）：対象 `eb22a9a`／証跡の先頭 `b7f4f30`、P1-A-001・P1-A-002・P1-A-003・P1-A-005 は合格のまま、P1-A-004 は差し戻し（重大度 高）、R03 は未達・保留（NOT MET / BLOCKED）。4 回目の対応の最後のコードは `d0392c5`（`bdf1ef7` と、その回帰の修正 `ea30ab7`・`d0392c5`）。5 回目（再監査）：対象 `d0392c5`／証跡の先頭 `775787f`、P1-A-001・P1-A-002・P1-A-003・P1-A-005 は合格のまま、P1-A-004 は修正が必要（重大度 高 3・中 1）、R03 は未達・保留（NOT MET / BLOCKED）。**この回の修正の最後のコードは `7c18811`（`e9be624` と、その後に見つけた同じ向きの誤りの修正 `7c18811`）、再監査待ち**（[00000 節](#00000-独立監査-5-回目chatgpt-の再監査の判定とp1-a-004-の修正守る値限定した依頼--実装者の検証済み再監査待ち)） |
+| 独立監査（ChatGPT） | 1 回目：対象 `65fbd17`／証跡の先頭 `67b90cb`、engineering は差し戻し（P1-A-001〜005）。2 回目（再監査）：対象 `1422331`／証跡の先頭 `007bf47`、P1-A-001・P1-A-005 は合格、P1-A-002・P1-A-003・P1-A-004 は差し戻し、R03 は保留。3 回目（再監査）：対象 `616f16d`／証跡の先頭 `97061bf`、P1-A-001・P1-A-002・P1-A-003・P1-A-005 は合格、P1-A-004 は差し戻し、R03 は保留。4 回目（再監査）：対象 `eb22a9a`／証跡の先頭 `b7f4f30`、P1-A-001・P1-A-002・P1-A-003・P1-A-005 は合格のまま、P1-A-004 は差し戻し（重大度 高）、R03 は未達・保留（NOT MET / BLOCKED）。4 回目の対応の最後のコードは `d0392c5`（`bdf1ef7` と、その回帰の修正 `ea30ab7`・`d0392c5`）。5 回目（再監査）：対象 `d0392c5`／証跡の先頭 `775787f`、P1-A-001・P1-A-002・P1-A-003・P1-A-005 は合格のまま、P1-A-004 は修正が必要（重大度 高 3・中 1）、R03 は未達・保留（NOT MET / BLOCKED）。5 回目の対応の最後のコードは `7c18811`（`e9be624` と `7c18811`）（[00000 節](#00000-独立監査-5-回目chatgpt-の再監査の判定とp1-a-004-の修正守る値限定した依頼--実装者の検証済み再監査待ち)）。6 回目（再監査）：対象 `7c18811`／証跡の先頭 `2afeb38`、P1-A-001・P1-A-002・P1-A-003・P1-A-005 は合格のまま、P1-A-004 は差し戻し（高 3 と食い違い 1）、R03 は未達・保留（NOT MET / BLOCKED）。**この回の修正の最後のコードは `f353ca7`（`aad0bda` と `f353ca7`）、再監査待ち**（[000000 節](#000000-独立監査-6-回目chatgpt-の再監査の判定とp1-a-004-の修正許可の組--実装者の検証済み再監査待ち)） |
 | P1 のコミット | 下の「コミット」。最後のコードの版は「試験の結果」 |
 | 受け入れ試験 | R03（AI の品質と原価）を基準。R02・R10 の回帰を維持。R04・R11 は見本で一部。R01 は D-06 待ち |
 | 開発計画 | [P1 の優先度と独自 AI](../DEVELOPMENT_PLAN.md#優先順位p0p4と独自aiの位置づけ)、[P0 から引き継いだ D-13](../DEVELOPMENT_PLAN.md#p0-から-p1-に引き継いだ残件d-13) |
@@ -73,7 +73,78 @@
 | `2e0e89c`・`775787f` | 証跡（[0000 節](#0000-独立監査-4-回目chatgpt-の再監査の判定とp1-a-004-の修正編集の契約--実装者の検証済み再監査待ち)・[p1/a004/r4](p1/a004/r4/README.md)）・台帳・`2e0e89c` の CI。コードは `d0392c5` と同じ（`775787f` は独立監査 5 回目の対象の証跡の先頭） |
 | `e9be624` | 独立監査 5 回目の P1-A-004：守る項目を、推論の前に文書の具体的なパスと値（守る値）に決め、操作の後の文書で同じかを確かめる（部品・ページの削除、親の置き換え、隠す、並び、ほかの言語でも見つける）。すべての項目の種類に守り方を決め、守れない項目は確かめる。限定の言葉を依頼の単位で持ち、項目の決まらない限定した依頼は確かめる。3D・テーマ・フォームの一部は具体的な項目に絞り、場所のない修飾は確かめる。新しい文言は 1 つ（2 通りに読めればかっこを頼む）。手順の版 `p1-2026-12-10.11`。CI は次の push で打ち切り・`pnpm verify` は途中で止めた（再監査の対象にしない）（[00000 節](#00000-独立監査-5-回目chatgpt-の再監査の判定とp1-a-004-の修正守る値限定した依頼--実装者の検証済み再監査待ち)） |
 | `7c18811` | `e9be624` の後に組み合わせの試験で見つけた同じ向きの誤り：向きの読めない項目・部品の名指し（「The button is sacred」「特長は聖域です」）を変えてよい根拠にせず確かめる、韓国語の「해요」を 하다 の形容詞で「変える」と読まない、限定した並び・表示の依頼で部品が決まらなければ確かめる。手順の版 `p1-2026-12-10.12`。**この回の最後のコード（再監査待ち）** |
-| `a094c33`・この記録 | 証跡（[00000 節](#00000-独立監査-5-回目chatgpt-の再監査の判定とp1-a-004-の修正守る値限定した依頼--実装者の検証済み再監査待ち)・[p1/a004/r5](p1/a004/r5/README.md)）・台帳・`a094c33` の CI。コードは `7c18811` と同じ |
+| `a094c33`・`2afeb38` | 証跡（[00000 節](#00000-独立監査-5-回目chatgpt-の再監査の判定とp1-a-004-の修正守る値限定した依頼--実装者の検証済み再監査待ち)・[p1/a004/r5](p1/a004/r5/README.md)）・台帳・`a094c33` の CI。コードは `7c18811` と同じ（`2afeb38` は独立監査 6 回目の対象の証跡の先頭） |
+| `aad0bda` | 独立監査 6 回目の P1-A-004：編集の契約の許可を「対象 × 葉 × 端末 × 操作の向き × 並び × 守る値 × 新しい文言」の組で持つ。スマホだけ・PC だけの依頼はその端末の葉だけ（共通の並び・追加・削除は確かめる）。対象を決めた移動は動かす部品の id を持ち、ほかの部品の相対の順を守る。ボタンの項目の変更・削除・追加を分け、削除・追加は有無だけを許す（必須の文言・リンク先だけの削除は確かめる）。限定と「ほかもすべて」の食い違い・範囲にない名指しの部品は確かめる。契約を凍結する。手順の版 `p1-2026-12-10.13`（[000000 節](#000000-独立監査-6-回目chatgpt-の再監査の判定とp1-a-004-の修正許可の組--実装者の検証済み再監査待ち)） |
+| `f353ca7` | 英語の「on my phone」「for the computer」を端末として読む（「phone number」と区別するため前置詞の付いた形だけ）。手順の版 `p1-2026-12-10.14`。**この回の最後のコード（再監査待ち）** |
+| この記録 | 証跡（[000000 節](#000000-独立監査-6-回目chatgpt-の再監査の判定とp1-a-004-の修正許可の組--実装者の検証済み再監査待ち)・[p1/a004/r6](p1/a004/r6/README.md)）・台帳。コードは `f353ca7` と同じ |
+
+## 000000. 独立監査 6 回目（ChatGPT の再監査）の判定と、P1-A-004 の修正（許可の組） — 実装者の検証済み・再監査待ち
+
+- **再監査の対象**：コード `7c18811a33d904343dcb99c24d1bc5aa5d45919a`、証跡の先頭 `2afeb388d01d5d412b2449dddd8c1dcde176b05e`、P0 の基準 `03bb296`。
+- **判定（監査者）**：
+  - **P1-A-001**・**P1-A-002**・**P1-A-003**・**P1-A-005** は**合格のまま**。
+  - **P1-A-004** は**差し戻し（FAIL）**。前の監査の代表的な例は正しく扱われるようになり、具体的な値の検査は保つように求められた。ただし、契約が頼まれた操作より広い権限を与える決定的な欠陥 3 件（いずれも高）と食い違い 1 件が独立に再現した。
+    1. **端末の依頼が分かれていない**：`Change only the hero's mobile layout` で、部品の `layout` 全体とページの並べ替えを許す（スマホの並び＋PC で隠す、PC で隠すだけ、が通る）。
+    2. **対象を決めた移動が、ほかの部品の並べ替えを許す**：`Move only the hero`・`Change only the order of the hero` で、メインビジュアルを動かさず CTA を本文の前へ動かす出力が通る（`membershipOk` の reorder が集合だけを見る）。
+    3. **ボタンの項目の削除が、隣の項目の変更を許す**：`Remove only the button label` でボタン全体を許し、リンク先を製品のページからトップに変える出力が通る。
+    - 食い違い：`Change only the heading to 'New Light' and all other fields` が広い見出しの契約になり、新しい文言を確かめない。
+  - **R03** は**未達・保留（NOT MET / BLOCKED）**。
+- **この回の修正**（詳細と前後の比較は [p1/a004/r6](p1/a004/r6/README.md)）：
+  - 作業の前に、先頭＝origin＝`2afeb38`、`7c18811..2afeb38` は文書だけ、PR #2 の基底 `03bb296`（PR #1 は開いたまま・未マージ）を確かめた。
+  - **修正の前の再現**：3 件と食い違いを通常の入口（`requestAiRun` → `JobWorker` → `runEditP1` → 保存・提案）と PostgreSQL で流す試験を書き、`7c18811` で **29 件が失敗・5 件が合格**（[repro-7c18811.txt](p1/a004/r6/repro-7c18811.txt)）。契約の外の変化が直しの依頼なしに 1 回の推論で保存（提案は作成）された。
+  - **`aad0bda`**：許可を**対象 × 葉 × 端末 × 操作の向き × 並び × 守る値 × 新しい文言**の組で持つ。
+    - **端末**：依頼の文から変える端末・変えない端末を読み、端末の依頼は対象の部品 × 端末 × 並び／表示の葉だけを許す。共通の並び・部品の追加・削除、端末を持たない項目（文言・テーマ）と端末の組み合わせは表せないので確かめる（`device_unrepresentable`）。端末の食い違いも確かめる（`device_conflict`）。
+    - **並び**：対象を決めた移動は動かす部品の id を契約に持ち、検査は**それ以外の部品の相対の順**が同じことを見る。限定しない並べ替えだけが自由。名指しした部品の種類が選んだ範囲になければ、ほかの部品で代えずに確かめる（部品を足すだけの依頼は除く）。
+    - **ボタン**：項目の変更（その葉だけ）・削除（`presence: remove`、有無だけ）・追加（`presence: add`、今ないボタンだけ）を分ける。隣の項目の変更は別に許可が要る。スキーマで必須の文言・リンク先だけの削除は確かめる（`field_required`）。追加と削除の併用は確かめる。
+    - **食い違い**：限定と「ほかの項目もすべて」の併用は推論せずに確かめる（`exclusive_broad_conflict`）。
+    - **1 つの凍結した契約**：推論の前に 1 回だけ決めて `deepFreeze` し、初めの推論・直し（`contractProblems`）・保存の直前（`contractViolations`）・提案で同じものを使う。
+    - 英語の「… first」「to the top」を移動として読む（R02 のスマホで先頭に）。手順の版 `p1-2026-12-10.13`。
+  - **`f353ca7`**：英語の「on my phone」「for the computer」を端末として読む（「phone number」と区別するため前置詞の付いた形だけ）。`aad0bda` の後、残る限界を確かめていて見つけた（`Hide the hero on my phone` が両方の端末の表示を許していた）。手順の版 `p1-2026-12-10.14`。
+  - 変えていないもの：5 回目の守る値・限定・具体的な項目・新しい文言の検査、利用者の選んだ範囲と `allowedPaths` の重なり、本当に広い依頼・構造の変更・複数の項目の依頼、利用者の言語での確かめ、描画の確認の型の付いた修正の依頼（F24 の修正）、P0 と共有の検査、プロンプトの版、本番の既定（`AI_PIPELINE=p0`・`AI_RENDER_REVIEW=off`）。前の広い形を確かめていた試験 3 件は、精密な形に合わせた（検査は弱めていない）。
+- **前後の比較**：
+  - 通常の入口と PostgreSQL：2 回とも誤った出力を返す 20 件のうち、`7c18811` では **13 件が 1 回の推論で保存（提案を作成）**された。`f353ca7` では **0 件**：直しの後も外れた出力は `ai_out_of_scope`・版 0・提案なし、指摘 3 の 3 言語と食い違いの 3 言語は推論 0 回の確かめ。直しの出力が契約に合えば、その変化だけを 1 つの版（提案）にする。
+  - 操作の種類 × 契約の行列（依頼の種類 15 × 文書 2 × 3 言語 × 2 つの言い方 × 対象 × 19 の変化と、許される変化と許されない変化の組）：許されない変化が通った組は `7c18811` で **1,152**、`f353ca7` で **0**。許される変化を止めた組は `7c18811` で 12、`f353ca7` で 0。
+  - 正しい編集の対照 9 件（R02 のスマホで先頭に 3 言語・PC だけの非表示・限定しない並べ替え 3 言語・部品と `allowedPaths` を選んだ提案・ボタンの文言）：`f353ca7` ですべて 1 回の推論で保存・提案。`7c18811` は 1 件ずつ流すと 2 件（PC だけの非表示・選んだ提案）で正しい出力を直させた。
+  - この回の新しい試験（`-t "6 回目"`、82 件）を `7c18811` で流すと **66 件が失敗**・16 件が合格、`f353ca7` で **すべて合格**（[compare.txt](p1/a004/r6/compare.txt)）。
+- **なぜ範囲が広がらないか**（[README の 6 節](p1/a004/r6/README.md#6-なぜ範囲が広がらないか言い方の表に頼らない部分)）：許可は頼まれた操作の組でしか作らず、親の項目やページの並べ替えを子の項目・1 つの部品の代わりに許さない。表せない組は確かめる。検査は操作の後の文書の変化を許可の組と照らし、削除・追加は有無の変化だけ、並べ替えは動かしてよい部品以外の相対の順を比べる。契約は推論の前に決めて凍結し、モデルの出力・直しでは変わらない。
+
+### 000000.1 この回の検証（最後のコード `f353ca7`）と P0 の不変条件の回帰
+
+- この回の推論はすべて模擬の推論の口。手元の実モデル・推論サービスでは流していない。判定の集合は開いていないし、流していない（`heldout-2.test.ts` は判定の形の試験で、件数だけを見た）。
+
+| 試験 | 結果 |
+|---|---|
+| `pnpm verify`（手元、`f353ca7`。形式・lint・型・移行の検査・単体/結合・ビルド・実際の Chromium の描画の確認・画面の試験。actionlint は未導入で CI で実行） | **合格**。単体/結合 **1413**（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 1346。`7c18811` の 1263 から +83＝`p1/contract.r6.test.ts` 40・`services/ai-p1-contract.test.ts` +43）。実際の Chromium の描画の確認 `browser-reviewer.test.ts` **4**（`REQUIRE_BROWSER_TESTS=1`）。画面の試験（P0 の既定の手順、PC・スマホ 390）**89 合格・失敗 0・端末限定の skip 31** |
+| `pnpm verify`（手元、途中のコード `aad0bda`） | 合格。アプリ 1345、実際の Chromium 4、画面の試験 89 合格・失敗 0・skip 31（`f353ca7` の前。記録だけ） |
+| P1 の手順の画面の試験（`E2E_AI_PIPELINE=p1`：`ai.spec.ts`・`i18n.spec.ts`・`visual-editor.spec.ts`・`p1-render-review.spec.ts`、PC・スマホ 390。`f353ca7` のビルド） | **17 合格・失敗 0・端末限定の skip 5**。日本語の画面で韓国語の見出しだけを直す流れ、部品の直接編集、CTA の並べ替え、提案の鮮度、閲覧のみの利用者の権限、P1 の描画の確認と修正（F24 の回帰）を含む |
+| 狙いの回帰（AI・編集・請求・公開・分離・ブランドの固定・設定。31 ファイル、PostgreSQL、`f353ca7`） | **1139 合格・失敗 0・skip 0**（5 回目の 30 ファイル 1056 ＋ `contract.r6.test.ts` 40 ＋ `ai-p1-contract.test.ts` の 6 回目 43）。下の表 |
+| この回の新しい試験の前後（`-t "6 回目"`） | `7c18811` で 82 件中 **66 失敗**・16 合格、`f353ca7` で 83 件すべて合格（[compare.txt](p1/a004/r6/compare.txt)） |
+| CI（`f353ca7`） | **合格**：[push run 48551440843](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48551440843)・[プルリクエスト run 48551456919](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48551456919)。どちらも verify：actionlint、単体/結合（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 1343 合格＋ビルドの前に skip した実際の Chromium 3 件）、ビルドの後の段で `browser-reviewer.test.ts` 4 合格、画面の試験 89 合格・失敗 0・skip 31。image も合格 |
+| CI（途中のコード `aad0bda`） | 合格：[push run 48549314015](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48549314015)・[プルリクエスト run 48549320322](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48549320322) |
+| CI（証跡のコミット） | この記録のコミットの push の後に確かめる（台帳と次の記録に書く） |
+
+| 領域 | ファイル（件数） |
+|---|---|
+| AI の手順・部分修正 | `services/ai.test.ts`（17）、`services/ai-p1.test.ts`（49）、**`services/ai-p1-contract.test.ts`（143：5 回目までの 100 ＋ 6 回目の 43＝監査の 3 件と食い違いの再現 34・正しい編集の対照 9）**、`ai/pipeline.test.ts`（16）、`ai/provider.test.ts`（15）、`ai/user-text.test.ts`（3）、`ai/p1/edit-request.test.ts`（72）、`ai/p1/intent.test.ts`（75）、`ai/p1/contract.test.ts`（48：12,792 文の組み合わせを含む）、`ai/p1/contract.protect.test.ts`（264）、**`ai/p1/contract.r6.test.ts`（40：操作の種類 × 契約の行列 30（7,776 の組）・範囲と `allowedPaths`・端末の食い違い・英語の phone・凍結 10）**、`ai/p1/p1.test.ts`（27）、`ai/p1/render-review.test.ts`（18） |
+| 請求（D-13）・単価 | `services/ai-usage-accounting.test.ts`（22）、`services/ai-admission.test.ts`（9）、`services/ai-reconcile.test.ts`（13）、`ai/budget.test.ts`（9）、`ai/pricing.test.ts`（7） |
+| 評価・採点 | `ai/eval/rubric.test.ts`（26）、`ai/eval/freeze.test.ts`（8）、`ai/eval/heldout-2.test.ts`（138：判定の形。件数だけを見た）、`ai/eval/eval.test.ts`（2） |
+| 編集・多言語・公開・承認 | `services/sites.test.ts`（11）、`services/i18n-integrity.test.ts`（19）、`services/publications.test.ts`（19）、`services/reviews-d14.test.ts`（15） |
+| 分離・権限・ブランドの固定 | `services/isolation.test.ts`（7）、`services/members.test.ts`（4）、`services/shares.test.ts`（4）、`services/enterprise.test.ts`（22） |
+| 設定 | `config.test.ts`（17：本番の既定 `p0`・`off`、単価の読み込み） |
+
+- 開発用の部分編集（模擬、`pnpm ai:eval --suite dev --pipeline p1`、手順の版 `p1-2026-12-10.14`）：初稿 14/14・部分編集 15/17・破損 0・無関係な変更 0・言語の分離の違反 0。`7c18811` と同じ（不合格は前からの DE15・DE17 の確認の質問）（[dev-eval-f353ca7.txt](p1/a004/r6/dev-eval-f353ca7.txt)）。
+
+### 000000.2 まだ確かめていないこと・残る限界
+
+- **R03**：未達・保留（NOT MET / BLOCKED）。判定の集合 `heldout-2026-12-10.1` では、まだどの候補も評価していない。判定は D-05 で承認された推論サービスの実モデルで行う。試行の準備は [D05-PILOT.md](../evaluations/p1/D05-PILOT.md)（未実施）。
+- **手元の実モデル**：この回も流し直していない。確かめに変わる依頼がさらに増えたので、本番の候補のモデルと人で、確かめの割合と質問の分かりやすさを測る必要がある（D-05・D-06）。
+- **残る限界と、そのときの振る舞い**（[README の 7 節](p1/a004/r6/README.md#7-残る限界とそのときの安全な振る舞い)）：
+  - 端末と、文言・テーマ・部品の追加削除などを併せた依頼（「スマホだけ見出しを短く」）は確かめる。
+  - ほかの部品を基準にした移動（「特長をメインビジュアルの下へ」）は、名指しした 2 つの部品を動かしてよい（ほかの部品の相対の順は守る）。基準の部品を項目の言葉で呼んだ移動（「特長を本文の後ろへ」）は確かめる（質問は分かりにくい）。
+  - 端末だけを言う限定しない依頼（「スマホの見た目を整えて」）は、選んだ範囲のその端末の葉だけを許す。
+  - 英語の phone・computer は前置詞の付いた形だけを端末として読む。
+  - 依頼の文の読み取りは規則による。表にない言い方は許可の組を作らず、確かめるか、5 回目までの検査（守る値・利用者の範囲）が働く。
+- **人の確認**：見本の人によるレビュー（D-04）・利用者試験（D-06）は未実施。
 
 ## 00000. 独立監査 5 回目（ChatGPT の再監査）の判定と、P1-A-004 の修正（守る値・限定した依頼） — 実装者の検証済み・再監査待ち
 
@@ -820,7 +891,8 @@
 
 | 対象 | 試験 | 結果 |
 |---|---|---|
-| **独立監査 5 回目の対応の最後のコード `7c18811`** | `pnpm verify`・P1 の手順の画面の試験・狙いの回帰・CI | **合格**。単体/結合 1330（アプリ 1263）、実際の Chromium 4、画面の試験 89 合格・失敗 0・skip 31、P1 の手順の画面の試験 17 合格・失敗 0・skip 5、狙いの回帰 30 ファイル 1056。CI：[push 48522558248](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48522558248)・[プルリクエスト 48522572623](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48522572623) 合格。詳細は [00000.1](#000001-この回の検証最後のコード-7c18811と-p0-の不変条件の回帰) |
+| **独立監査 6 回目の対応の最後のコード `f353ca7`** | `pnpm verify`・P1 の手順の画面の試験・狙いの回帰・CI | **合格**。単体/結合 1413（アプリ 1346）、実際の Chromium 4、画面の試験 89 合格・失敗 0・skip 31、P1 の手順の画面の試験 17 合格・失敗 0・skip 5、狙いの回帰 31 ファイル 1139。CI：[push 48551440843](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48551440843)・[プルリクエスト 48551456919](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48551456919) |
+| 独立監査 5 回目の対応の最後のコード `7c18811` | `pnpm verify`・P1 の手順の画面の試験・狙いの回帰・CI | **合格**。単体/結合 1330（アプリ 1263）、実際の Chromium 4、画面の試験 89 合格・失敗 0・skip 31、P1 の手順の画面の試験 17 合格・失敗 0・skip 5、狙いの回帰 30 ファイル 1056。CI：[push 48522558248](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48522558248)・[プルリクエスト 48522572623](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48522572623) 合格。詳細は [00000.1](#000001-この回の検証最後のコード-7c18811と-p0-の不変条件の回帰) |
 | 独立監査 4 回目の対応の最後のコード `d0392c5` | `pnpm verify`・P1 の手順の画面の試験・狙いの回帰・CI | 合格。単体/結合 1029（アプリ 962）、実際の Chromium 4、画面の試験 89 合格・失敗 0・skip 31、P1 の手順の画面の試験 17 合格・失敗 0・skip 5、狙いの回帰 29 ファイル 755。CI：[push 48505501752](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48505501752)・[プルリクエスト 48505511439](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48505511439) 合格 |
 | 独立監査 4 回目の対応の途中のコード `bdf1ef7` | `pnpm verify`・CI | **失敗**（F24）。単体/結合 1004 合格・実際の Chromium 4 合格、画面の試験 88 合格・**1 失敗**（`p1-render-review.spec.ts:14`、PC。最後に `cta_wrap` が残る）・skip 31（[verify-bdf1ef7-failure.txt](p1/a004/r4/verify-bdf1ef7-failure.txt)）。CI：[push 48501071803](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48501071803)・[プルリクエスト 48501081288](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48501081288) とも同じ試験で失敗（再試行も失敗） |
 | 独立監査 3 回目の対応の最後のコード `eb22a9a` | `pnpm verify`・P1 の手順の画面の試験・狙いの回帰・CI | 合格。単体/結合 913（アプリ 846）、実際の Chromium 4、画面の試験 89 合格・失敗 0・skip 31、P1 の手順の画面の試験 17 合格・skip 5、狙いの回帰 27 ファイル 639。CI：[push 48481687170](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48481687170)・[プルリクエスト 48481693218](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48481693218) 合格。詳細は [000.1](#0001-この回の検証最後のコード-eb22a9aと-p0-の不変条件の回帰) |
@@ -857,6 +929,12 @@
 
 ```bash
 pnpm install && pnpm --filter @mirai/web db:migrate
+# 独立監査 6 回目の指摘の試験：P1-A-004（端末・対象を決めた移動・ボタンの変更と削除と追加・食い違い）
+pnpm --filter @mirai/web exec vitest run src/server/ai/p1/contract.r6.test.ts       # 操作の種類 × 契約の行列（40）
+pnpm --filter @mirai/web exec vitest run src/server/services/ai-p1-contract.test.ts -t "6 回目"   # PostgreSQL（43）
+#   P1_EVIDENCE_OUT=<file> を置くと、組の結果・保存された変化・提案の変化を JSON Lines で書く（docs/evidence/p1/a004/r6）
+# 修正前のコードでの再現：apps/web/src/server/ai/p1/{contract,edit-request,intent,edit}.ts と ai/eval/pipelines.ts を
+#   `git show 7c18811:<path>` で戻して上の 2 つを流し（記録 docs/evidence/p1/a004/r6/compare.txt）、git checkout で戻す
 # 独立監査 5 回目の指摘の試験：P1-A-004（守る値・限定した依頼・具体的な項目・新しい文言・向きの読めない名指し）
 pnpm --filter @mirai/web exec vitest run src/server/ai/p1/contract.protect.test.ts      # 構造と項目の組み合わせ（264）
 pnpm --filter @mirai/web exec vitest run src/server/services/ai-p1-contract.test.ts -t "5 回目|構造の変更"   # PostgreSQL（37）
