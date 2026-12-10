@@ -29,6 +29,7 @@ import {
   editIntent,
   intentProblems,
   shortPath,
+  structuredIntent,
   type FieldKind,
 } from './intent';
 
@@ -383,12 +384,32 @@ ${JSON.stringify(ctx)}`;
  * 文脈と、その対象で使える操作の一覧で修正する → (3) P0 と同じ検証（範囲・部品の項目・人が決める操作・拡張の
  * ブロック・裏付けのない主張）に、使える操作と依頼の意図の検査を足す。利用者の選んだ範囲（scope）は変えない
  */
-export async function runEditP1(opts: PipelineOptions & EditOptions): Promise<Outcome> {
+export interface StructuredEdit {
+  /** 変える項目（allowedPaths の中） */
+  modify: FieldKind[];
+  /** 守る項目 */
+  keep: FieldKind[];
+}
+
+export async function runEditP1(
+  opts: PipelineOptions &
+    EditOptions & {
+      /**
+       * 仕組みが作る部分修正（描画の確認の修正）の項目。依頼の文を読まずに、この項目と allowedPaths で編集の契約を決める
+       * （文の言い方で契約が変わらない）。利用者の依頼（services/ai.ts）からは渡さない。範囲と項目の指定が必須
+       */
+      structured?: StructuredEdit;
+    },
+): Promise<Outcome> {
   const totals = emptyTotals();
   const maxRepairs = opts.maxRepairs ?? 1;
   const responseLocale = opts.responseLocale ?? 'ja';
   const contentLocale = opts.contentLocale ?? 'ja';
-  const read = editIntent(opts.instruction);
+  if (opts.structured && !(opts.scope?.length && opts.allowedPaths?.length))
+    throw new Error('仕組みの部分修正には、範囲（scope）と項目の指定（allowedPaths）が必要です');
+  const read = opts.structured
+    ? structuredIntent(opts.structured.modify, opts.structured.keep)
+    : editIntent(opts.instruction);
   // 利用者が部品を選んだときは、その選択が対象（依頼の文の部品の種類で、選んだ部品を否定しない）
   const intent = opts.scope?.some((r) => r.startsWith('section:'))
     ? { ...read, sectionTypes: [] }

@@ -8,7 +8,7 @@ import {
 } from '@mirai/site-schema';
 import type { Outcome, PipelineOptions, Totals } from '../pipeline';
 import { AiError } from '../provider';
-import { runEditP1 } from './edit';
+import { runEditP1, type StructuredEdit } from './edit';
 
 /**
  * 描画の確認と修正（P1。既定では使わない：AI_RENDER_REVIEW）。検証済みの初稿を公開ページと同じ描画で PC・スマホの
@@ -16,8 +16,11 @@ import { runEditP1 } from './edit';
  * 横のはみ出し・3D の描画面がない）を見つけ、直せるものを部品単位の修正（P1 の部分修正と同じ検証）で直す。
  * 修正の後にもう一度描き、欠陥が減った候補だけを残す（最良の検証済みの候補を保つ）。描画・修正が失敗したら前の
  * 候補のまま。推論はすべて同じ予算（原価の押さえ・時間の上限）で数える。
+ * 確認の版（.1：修正の依頼は、項目の指定と守る項目（structured）で編集の契約を決め、依頼の文を読まない。P1-A-004 の
+ * 4 回目の契約が、仕組みの書いた文（今の文言のかっこ・「事実を保ったまま」）を利用者の依頼として読み、正しい修正を
+ * 範囲の外にしていた回帰の修正）
  */
-export const REVIEW_VERSION = 'review-2026-12-09.2';
+export const REVIEW_VERSION = 'review-2026-12-10.1';
 
 export type IssueKind =
   | 'heading_lines'
@@ -93,7 +96,12 @@ function repairRequest(
   issue: RenderIssue,
   doc: SiteDocument,
   lang: SiteLang,
-): { scope: string[]; allowedPaths: string[]; instruction: string } | null {
+): {
+  scope: string[];
+  allowedPaths: string[];
+  instruction: string;
+  structured: StructuredEdit;
+} | null {
   if (!issue.sectionId) return null;
   const sec = doc.pages
     .find((p) => p.id === issue.pageId)
@@ -107,6 +115,7 @@ function repairRequest(
     return {
       scope: [`section:${sec.id}`],
       allowedPaths: ['props.heading'],
+      structured: { modify: ['heading'], keep: [] },
       instruction: `${where}で見出しが ${issue.measured} 行に折り返しています（${issue.limit} 行以内にしたい）。意味と事実（名前・数値）を保ったまま、見出しを ${target} ${unit}程度に短くしてください。`,
     };
   }
@@ -114,6 +123,7 @@ function repairRequest(
     return {
       scope: [`section:${sec.id}`],
       allowedPaths: ['props.primaryCta.label'],
+      structured: { modify: ['ctaLabel'], keep: ['ctaAction'] },
       instruction: `${where}で主ボタンの文「${p.primaryCta.label}」が ${issue.measured} 行に折り返しています。行動が伝わる短い文（1 行）にしてください。行き先は変えないでください。`,
     };
   }
@@ -121,6 +131,7 @@ function repairRequest(
     return {
       scope: [`section:${sec.id}`],
       allowedPaths: ['props.subheading'],
+      structured: { modify: ['subheading'], keep: [] },
       instruction: `${where}の最初の画面に主ボタンが入りません。見出しの下の説明文を、事実を保ったまま半分ほどの長さに短くしてください。`,
     };
   }
@@ -269,6 +280,7 @@ export async function reviewAndRepair(args: {
             instruction: req.instruction,
             scope: req.scope,
             allowedPaths: req.allowedPaths,
+            structured: req.structured,
             contentLocale: args.lang,
             responseLocale: args.responseLocale,
             maxRepairs: 0,

@@ -120,6 +120,39 @@ export function editIntent(instruction: string): EditIntent {
   };
 }
 
+/**
+ * 仕組みが作る部分修正（描画の確認の修正など。利用者の文ではない）の意図。変える項目と守る項目を型で受け取り、依頼の文は
+ * 読まない（文の言い方で契約が変わらないように）。変える項目だけに限定し（exclusive）、契約は項目の指定（allowedPaths）
+ * との重なりになる。利用者の依頼には使わない（runEditP1 の structured は仕組みの中からだけ渡す）
+ */
+export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIntent {
+  const heading = modify.includes('heading');
+  return {
+    addPage: false,
+    heading,
+    headingOnly: heading && modify.every((f) => f === 'heading'),
+    pageTitle: false,
+    sectionTypes: [],
+    modify: [...modify],
+    keep: keep.filter((f) => !modify.includes(f)),
+    conflicts: [],
+    replacements: [],
+    structural: false,
+    broad: false,
+    unresolved: [],
+    exclusive: [...modify],
+    exclusiveSections: [],
+    protectRest: false,
+    keepSections: [],
+    references: [],
+    literals: [],
+    structure: [],
+    changeText: '',
+    inferredLiterals: [],
+    hasQuoted: false,
+  };
+}
+
 /** 依頼が 1 種類だけ名指しした部品の種類（2 種類以上・なしは null。検査しない） */
 export function namedSectionType(intent: EditIntent): SectionKind | null {
   return intent.sectionTypes.length === 1 ? intent.sectionTypes[0]! : null;

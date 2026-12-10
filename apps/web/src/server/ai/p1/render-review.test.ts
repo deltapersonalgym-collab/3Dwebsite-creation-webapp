@@ -1,4 +1,10 @@
-import { applyOps, diffDocuments, type EditOp, type SiteDocument } from '@mirai/site-schema';
+import {
+  applyOps,
+  changedLeafPaths,
+  diffDocuments,
+  type EditOp,
+  type SiteDocument,
+} from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
 import { editFixtureDoc } from '../fixtures';
 import type { Outcome } from '../pipeline';
@@ -452,6 +458,158 @@ describe('P1 の描画の確認と修正（AI_RENDER_REVIEW）', () => {
       expect((err as AiError).usage?.calls).toBe(5);
       expect(reviewer.cleaned).toEqual([2]);
     });
+  });
+
+  // 4 回目の修正（編集の契約）の後の回帰：描画の確認の修正の依頼は仕組みが作るもの（利用者の文ではない）。項目の指定と
+  // 守る項目で契約を決め、依頼の文の読み方（今の文言のかっこ・「…を保ったまま」）に左右されない。モデルの出力は同じ
+  // 契約で検査する
+  describe('3 種類の修正の依頼（見出し・主ボタンの文・小見出し）と、範囲の外の出力', () => {
+    const LONG_CTA = '今すぐ無料で資料をダウンロードしてご検討ください';
+    const LONG_SUB =
+      '店舗・オフィス・ホテル・美術館のための、まぶしさを抑えた LED 照明を、設計から施工・保守まで一貫してつくっています。';
+    const set = (props: Record<string, unknown>): EditOp => ({
+      op: 'update_section',
+      pageId: HOME,
+      sectionId: HERO,
+      changes: { props },
+    });
+    const ACTION = { type: 'page', pageId: 'pg_cont000001' };
+    function longDraft() {
+      const before = editFixtureDoc();
+      const ops = [
+        set({
+          heading: LONG,
+          subheading: LONG_SUB,
+          primaryCta: { label: LONG_CTA, action: ACTION },
+        }),
+      ];
+      const document = applyOps(before, ops).document;
+      const outcome: Extract<Outcome, { status: 'applied' }> = {
+        status: 'applied',
+        ops,
+        document,
+        changes: diffDocuments(before, document),
+        targets: [`section:${HERO}`],
+        summary: '初稿',
+        notes: [],
+        totals: { calls: 4, inputTokens: 4000, outputTokens: 2000, latencyMs: 100 },
+      };
+      return { before, outcome };
+    }
+    /** 見出し・主ボタンの文・小見出しの長さで、3 種類の欠陥を返す偽の描画 */
+    const reviewer: Reviewer = {
+      version: 'fake-3',
+      async review(doc) {
+        const p = doc.pages[0]!.sections.find((s) => s.id === HERO)!.props as {
+          heading: string;
+          subheading: string;
+          primaryCta: { label: string };
+        };
+        const at = { pageId: HOME, sectionId: HERO, viewport: 'mobile' as const };
+        return [
+          ...(p.heading.length > 20
+            ? [{ kind: 'heading_lines' as const, ...at, measured: 5, limit: 3 }]
+            : []),
+          ...(p.primaryCta.label.length > 10
+            ? [{ kind: 'cta_wrap' as const, ...at, measured: 2, limit: 1 }]
+            : []),
+          ...(p.subheading.length > 40
+            ? [{ kind: 'cta_below_fold' as const, ...at, measured: 1, limit: 0 }]
+            : []),
+        ];
+      },
+    };
+    /** 依頼の「変更してよい項目」に合わせて答える推論。extra は範囲の外の変更を足す */
+    function answering(
+      extra: Partial<Record<'heading' | 'cta' | 'sub', Record<string, unknown>>> = {},
+    ) {
+      const requests: string[] = [];
+      const provider: InferenceProvider = {
+        driver: 'scripted',
+        model: 'scripted',
+        revision: null,
+        simulated: true,
+        async complete(req) {
+          const user = req.messages.filter((m) => m.role === 'user').at(-1)!.content;
+          const which = user.includes('props.primaryCta.label')
+            ? 'cta'
+            : user.includes('props.subheading')
+              ? 'sub'
+              : 'heading';
+          requests.push(which);
+          const props = {
+            heading: { heading: '暮らしに寄り添う照明' },
+            cta: { primaryCta: { label: '資料を請求', action: ACTION } },
+            sub: { subheading: 'まぶしさを抑えた LED 照明をつくっています。' },
+          }[which];
+          return {
+            text: JSON.stringify({
+              status: 'ok',
+              summary: '',
+              targets: [`section:${HERO}`],
+              ops: [set({ ...props, ...extra[which] })],
+            }),
+            usage: { inputTokens: 100, outputTokens: 40 },
+            usageConfirmed: true,
+            latencyMs: 1,
+            finishReason: 'stop',
+          };
+        },
+      };
+      return { provider, requests };
+    }
+
+    it('どの依頼も、その項目だけを直した出力を採り、欠陥がなくなる（今の文言のかっこ・「事実を保ったまま」で失敗しない）', async () => {
+      const { before, outcome } = longDraft();
+      const { provider, requests } = answering();
+      const r = await reviewAndRepair({
+        before,
+        outcome,
+        reviewer,
+        opts: opts(provider, outcome.document),
+        lang: 'ja',
+        responseLocale: 'ja',
+      });
+      expect([...requests].sort()).toEqual(['cta', 'heading', 'sub']);
+      expect(r.trace.rounds[0]).toMatchObject({ kept: true, failed: [] });
+      expect([...r.trace.rounds[0]!.repaired].sort()).toEqual(
+        [`cta_below_fold:${HERO}`, `cta_wrap:${HERO}`, `heading_lines:${HERO}`].sort(),
+      );
+      expect(r.trace.finalIssues).toEqual([]);
+      // 初稿からの変更は、見出し・主ボタンの文・小見出しだけ（ボタンの行き先・ほかの部品は変えない）
+      expect(changedLeafPaths(outcome.document, r.outcome.document).sort()).toEqual(
+        ['props.heading', 'props.primaryCta.label', 'props.subheading'].map(
+          (x) => `pages[${HOME}].sections[${HERO}].${x}`,
+        ),
+      );
+      expect(applyOps(before, r.outcome.ops).document).toEqual(r.outcome.document);
+    });
+
+    it.each([
+      ['heading', { subheading: '別の文' }, 'heading_lines'],
+      [
+        'cta',
+        { primaryCta: { label: '資料を請求', action: { type: 'page', pageId: 'pg_prod000001' } } },
+        'cta_wrap',
+      ],
+      ['sub', { heading: '別の見出し' }, 'cta_below_fold'],
+    ] as const)(
+      '%s の依頼で、指定の外の項目（%j）も変えた出力は採らない（契約の外として失敗にする）',
+      async (which, extra, kind) => {
+        const { before, outcome } = longDraft();
+        const { provider } = answering({ [which]: extra });
+        const r = await reviewAndRepair({
+          before,
+          outcome,
+          reviewer,
+          opts: opts(provider, outcome.document),
+          lang: 'ja',
+          responseLocale: 'ja',
+        });
+        expect(r.trace.rounds[0]!.failed).toContain(`${kind}:${HERO}:ai_out_of_scope`);
+        expect(r.trace.rounds[0]!.repaired).not.toContain(`${kind}:${HERO}`);
+      },
+    );
   });
 
   it('欠陥がなければ推論も描き直しもしない', async () => {
