@@ -66,7 +66,7 @@
 | `616f16d` | 再監査の P1-A-004：ページを選んだ直接保存でも、見出しだけの依頼は解決した部品の `props.heading` だけを変えさせる（プロンプトの版 `p1-edit-2026-12-10.5`、手順の版 `p1-2026-12-10.7`）。**再監査 2 回目の対応の最後のコード（独立監査 3 回目の対象）** |
 | `b7606c3`・`97061bf` | 証跡：再監査 2 回目の対応の検証（`97061bf` は独立監査 3 回目の対象の証跡の先頭） |
 | `eb22a9a` | 独立監査 3 回目の P1-A-004：依頼の文を「変える項目」「変えない項目」「新しい文言」に分け（`p1/edit-request.ts`）、頼まれた項目だけを編集の範囲にする。変えないと頼まれた項目の変更は直させ、食い違いは推論せずに確認する（プロンプトの版 `p1-edit-2026-12-10.6`、手順の版 `p1-2026-12-10.8`）。**この回の最後のコード（再監査待ち）**（[000 節](#000-独立監査-3-回目chatgpt-の再監査の判定とp1-a-004-の修正--実装者の検証済み再監査待ち)） |
-| この回の証跡のコミット | 証跡（[000 節](#000-独立監査-3-回目chatgpt-の再監査の判定とp1-a-004-の修正--実装者の検証済み再監査待ち)・[p1/a004/r3](p1/a004/r3/README.md)）・台帳・D-05 の試行の承認の依頼 [D05-PILOT.md](../evaluations/p1/D05-PILOT.md)。コードは `eb22a9a` と同じ |
+| `52a3854`・`c138b4b`・この記録 | 証跡（[000 節](#000-独立監査-3-回目chatgpt-の再監査の判定とp1-a-004-の修正--実装者の検証済み再監査待ち)・[p1/a004/r3](p1/a004/r3/README.md)）・台帳・D-05 の試行の承認の依頼 [D05-PILOT.md](../evaluations/p1/D05-PILOT.md)。コードは `eb22a9a` と同じ |
 
 ## 000. 独立監査 3 回目（ChatGPT の再監査）の判定と、P1-A-004 の修正 — 実装者の検証済み・再監査待ち
 
@@ -162,7 +162,7 @@
 | P1 の手順の画面の試験（`E2E_AI_PIPELINE=p1`：`ai.spec.ts`・`i18n.spec.ts`・`visual-editor.spec.ts`・`p1-render-review.spec.ts`、PC・スマホ 390。`eb22a9a` のビルド） | **17 合格・失敗 0・端末限定の skip 5**。日本語の画面で韓国語の見出しだけを直す流れ、部品の直接編集、提案の鮮度、閲覧のみの利用者の権限、P1 の描画の確認と修正を含む |
 | 狙いの回帰（AI・編集・請求・公開・分離・ブランドの固定・設定。27 ファイル、PostgreSQL） | **639 合格・失敗 0**。下の表 |
 | CI（`eb22a9a`） | **合格**：[push run 48481687170](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48481687170)・[プルリクエスト run 48481693218](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48481693218)。どちらも verify：actionlint、単体/結合 910 合格＋ビルドの前に skip した実際の Chromium 3 件（アプリ 843＋3）、ビルドの後の段で `browser-reviewer.test.ts` 4 合格、画面の試験 89 合格・失敗 0・skip 31。image も合格 |
-| CI（証跡の先頭） | この回の証跡のコミットの CI は、次の文書だけのコミットで記録する |
+| CI（証跡のコミット `c138b4b`。`eb22a9a` の後は文書だけ） | **合格**：[push run 48487684658](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48487684658)・[プルリクエスト run 48487691013](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48487691013)。どちらも verify（単体/結合 アプリ 843＋skip 3、実際の Chromium 4、画面の試験 89 合格・skip 31）と image が合格。この記録のコミットの後も文書だけ |
 
 | 領域 | ファイル（件数） |
 |---|---|
