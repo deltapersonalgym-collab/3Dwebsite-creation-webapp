@@ -2833,3 +2833,316 @@ describe('P1-A-004（7 回目）：部品の AI の述語のない依頼（F25�
     await expectLiveUnchanged(was);
   });
 });
+
+/**
+ * P1-A-004（8 回目）：契約の合成・絞り込みで、節ごとの明示の決まりを落とさない（実際のジョブと PostgreSQL。推論は
+ * 決まった応答）。監査 8 回目の 3 件：
+ *
+ * 1. 別のページの 2 つの節（トップの見出し・製品ページの小見出し）を、対象の推論がトップだけを指すとき、両方をトップに
+ *    当てる出力を通していた（ページと節の結び付けが落ちる）。
+ * 2. 「よくある質問を足して、部品を足して」で、種類の決まりが合成で落ち、本文の部品 2 つを通していた。
+ * 3. 「回転だけ半分に」で、回転の速さ 3 と一緒に自動回転を止める出力を通していた。
+ *
+ * あわせて、合成した依頼の一部の節だけを当てた出力（頼まれた追加をしない）と、決まりを弱めずに確かめる合成、正しい編集の
+ * 対照を確かめる。開発用の固定のサイトと、この試験のために作った文だけを使う
+ */
+describe('P1-A-004（8 回目）：契約の合成・絞り込み（実際のジョブと PostgreSQL）', () => {
+  const PROD_HERO = 'sec_phero00001';
+  const FEAT = 'sec_feat000001';
+  async function prepare(prep?: (doc: SiteDocument) => void) {
+    await clearLeftoverJobs();
+    const doc = editFixtureDoc();
+    for (const id of [HOME, PROD]) {
+      const m = doc.pages.find((p) => p.id === id)!.scene!.motion;
+      m.rotateSpeed = 6;
+      m.autoRotate = true;
+    }
+    prep?.(doc);
+    await seed(owner.ctx, siteId, koreanSite(doc));
+  }
+  const locate = (targets: string[]) => ({ status: 'ok', targets });
+  const out = (ops: { op: string; pageId?: string; [k: string]: unknown }[]) => ({
+    status: 'ok',
+    summary: '変更しました',
+    targets: [...new Set(ops.map((o) => `page:${o.pageId}`))],
+    ops,
+  });
+  const upd = (pageId: string, sectionId: string, props: Record<string, unknown>) => ({
+    op: 'update_section',
+    pageId,
+    sectionId,
+    changes: { props },
+  });
+  const faq = (id = 'sec_faqs000001') => ({
+    op: 'add_section',
+    pageId: HOME,
+    section: {
+      id,
+      type: 'faq',
+      props: {
+        heading: 'よくある質問',
+        items: [{ id: `itm_${id.slice(-8)}q1`, question: 'Q', answer: 'A' }],
+      },
+    },
+  });
+  const text = (id = 'sec_newt000001') => ({
+    op: 'add_section',
+    pageId: HOME,
+    section: { id, type: 'text', props: { heading: '新しい見出し', body: '本文' } },
+  });
+  const scene = (motion: Record<string, unknown>) => ({
+    status: 'ok',
+    summary: '変更しました',
+    targets: [`scene:${PROD}`],
+    ops: [{ op: 'update_scene', pageId: PROD, changes: { motion } }],
+  });
+
+  type Case = {
+    name: string;
+    body: EditBody;
+    lead?: unknown[];
+    wrong: unknown;
+    right: { ops: unknown[] };
+  };
+  const CROSS_EN =
+    'Change the homepage hero heading to "New Light" and change the product page hero subheading to "New Description"';
+  const CROSS_JA =
+    'トップのメインビジュアルの見出しを「新しい光」に変えて、製品ページのメインビジュアルの小見出しを「新しい説明」に変えて';
+  const crossRight = (h: string, s: string) =>
+    out([upd(HOME, HERO, { heading: h }), upd(PROD, PROD_HERO, { subheading: s })]);
+  const REPAIR: Case[] = [
+    {
+      name: '指摘 1：別のページの 2 つの節を、推論がトップだけを指すとき両方トップに当てる',
+      body: { instruction: CROSS_EN, responseLocale: 'en', scope: null },
+      lead: [locate([`page:${HOME}`])],
+      wrong: out([upd(HOME, HERO, { heading: 'New Light', subheading: 'New Description' })]),
+      right: crossRight('New Light', 'New Description'),
+    },
+    {
+      name: '指摘 1：同じ依頼で、推論が製品ページだけを指すとき、2 つの文言をページ違いに当てる',
+      body: { instruction: CROSS_EN, responseLocale: 'en', scope: null },
+      lead: [locate([`page:${PROD}`])],
+      wrong: out([
+        upd(PROD, PROD_HERO, { heading: 'New Light' }),
+        upd(HOME, HERO, { subheading: 'New Description' }),
+      ]),
+      right: crossRight('New Light', 'New Description'),
+    },
+    {
+      name: '指摘 1：日本語（提案。画面で 2 つのページを選ぶ）',
+      body: { instruction: CROSS_JA, scope: [`page:${HOME}`, `page:${PROD}`], mode: 'propose' },
+      wrong: out([upd(HOME, HERO, { heading: '新しい光', subheading: '新しい説明' })]),
+      right: crossRight('新しい光', '新しい説明'),
+    },
+    {
+      name: '指摘 2：よくある質問と部品を 1 つずつ足す依頼で、本文の部品を 2 つ足す',
+      body: { instruction: 'Add a FAQ section and add a section', responseLocale: 'en' },
+      wrong: out([text(), text('sec_newt000002')]),
+      right: out([faq(), text()]),
+    },
+    {
+      name: '指摘 2：日本語（提案）で、よくある質問だけを 1 つ足す（数が足りない）',
+      body: { instruction: 'よくある質問の部品を追加して、部品を1つ追加して', mode: 'propose' },
+      wrong: out([faq()]),
+      right: out([faq(), faq('sec_faqs000002')]),
+    },
+    {
+      name: '指摘 3：回転だけ半分に（3D を選んだ範囲）で、自動回転も止める',
+      body: { instruction: '回転だけ半分に', scope: [`scene:${PROD}`] },
+      wrong: scene({ rotateSpeed: 3, autoRotate: false }),
+      right: scene({ rotateSpeed: 3 }),
+    },
+    {
+      name: '指摘 3：回転を 3 に（提案）で、自動回転も止める',
+      body: { instruction: '回転を3にして', scope: [`scene:${PROD}`], mode: 'propose' },
+      wrong: scene({ rotateSpeed: 3, autoRotate: false }),
+      right: scene({ rotateSpeed: 3 }),
+    },
+    {
+      name: '一部の節だけ：よくある質問を足して見出しを変える依頼で、見出しだけを変える',
+      body: {
+        instruction: 'Add one FAQ section and change the hero heading to "New Light"',
+        responseLocale: 'en',
+      },
+      wrong: heroOut({ heading: 'New Light' }),
+      right: out([faq(), upd(HOME, HERO, { heading: 'New Light' })]),
+    },
+  ];
+
+  it.each(REPAIR)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    scripted = [...(c.lead ?? []), c.wrong, c.wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({
+      status: run.status,
+      code: run.error?.code,
+      saved: await savedDelta(was),
+      calls: requests.length,
+    }).toEqual({
+      status: 'failed',
+      code: 'ai_out_of_scope',
+      saved: [],
+      calls: (c.lead?.length ?? 0) + 2,
+    });
+    await expectNothingSaved(was, run.id);
+  });
+
+  it.each(REPAIR)('$name：直しの出力が契約に合えば、それだけを保存・提案する', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    scripted = [...(c.lead ?? []), c.wrong, c.right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, c.right.ops as never).document,
+    );
+    expect(expected.length).toBeGreaterThan(0);
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: (c.lead?.length ?? 0) + 2,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      expect(await proposalDelta(run.id)).toEqual(expected);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  /** 正しい編集の対照：1 回目の出力をそのまま保存・提案する（契約が正しい編集を止めない） */
+  const RIGHT: Omit<Case, 'wrong'>[] = [
+    {
+      name: '対照：別のページの 2 つの節（推論はトップだけ）',
+      body: { instruction: CROSS_EN, responseLocale: 'en', scope: null },
+      lead: [locate([`page:${HOME}`])],
+      right: crossRight('New Light', 'New Description'),
+    },
+    {
+      name: '対照：名指しのない節は直前の節の対象を引き継ぐ（トップのメインビジュアルの見出しと小見出し）',
+      body: {
+        instruction:
+          'Change the homepage hero heading to "New Light" and the subheading to "New Description"',
+        responseLocale: 'en',
+        scope: null,
+      },
+      lead: [locate([`page:${HOME}`])],
+      right: heroOut({ heading: 'New Light', subheading: 'New Description' }),
+    },
+    {
+      name: '対照：同じページの 2 つの部品の見出し',
+      body: {
+        instruction:
+          'Change the hero heading to "New Light" and change the features heading to "Why us"',
+        responseLocale: 'en',
+      },
+      right: out([
+        upd(HOME, HERO, { heading: 'New Light' }),
+        upd(HOME, FEAT, { heading: 'Why us' }),
+      ]),
+    },
+    {
+      name: '対照：よくある質問と部品を 1 つずつ（よくある質問を 2 つでもよい）',
+      body: { instruction: 'Add a FAQ section and add a section', responseLocale: 'en' },
+      right: out([faq(), faq('sec_faqs000002')]),
+    },
+    {
+      name: '対照：回転を止めて（自動回転を変える依頼は自動回転を許す）',
+      body: { instruction: '回転を止めて', scope: [`scene:${PROD}`] },
+      right: scene({ autoRotate: false }),
+    },
+    {
+      name: '対照：回転だけ半分に（提案）',
+      body: { instruction: '回転だけ半分に', scope: [`scene:${PROD}`], mode: 'propose' },
+      right: scene({ rotateSpeed: 3 }),
+    },
+  ];
+
+  it.each(RIGHT)('$name', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    scripted = [...(c.lead ?? []), c.right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, c.right.ops as never).document,
+    );
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: (c.lead?.length ?? 0) + 1,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      expect(await proposalDelta(run.id)).toEqual(expected);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  /** 決まりを弱めずに確かめる合成：推論しない（対象の特定の推論だけ）・版も提案も作らない */
+  const ASK: (Omit<Case, 'right'> & { question: RegExp })[] = [
+    {
+      name: '同じ回転の速さへの倍率と数値',
+      body: {
+        instruction:
+          'Halve the 3D rotation speed on the product page and set the 3D rotation speed on the product page to 2',
+        responseLocale: 'en',
+        scope: [`page:${PROD}`],
+      },
+      wrong: scene({ rotateSpeed: 3 }),
+      question: /value|values/i,
+    },
+    {
+      name: '位置を決めた追加と、ほかの追加',
+      body: {
+        instruction: 'Add a FAQ section below the features and add a section',
+        responseLocale: 'en',
+      },
+      wrong: out([faq(), text()]),
+      question: /addition/i,
+    },
+    {
+      name: '2 つ目の節が引き継いだページ（製品ページ）に特長がない',
+      body: {
+        instruction:
+          'Change the product page hero heading to "New Light" and change the features heading to "Why us"',
+        responseLocale: 'en',
+        scope: null,
+      },
+      lead: [locate([`page:${HOME}`])],
+      wrong: out([
+        upd(PROD, PROD_HERO, { heading: 'New Light' }),
+        upd(HOME, FEAT, { heading: 'Why us' }),
+      ]),
+      question: /feature|page/i,
+    },
+    {
+      name: '画面で選んだページ（トップ）と、2 つ目の節のページ（製品ページ）が食い違う',
+      body: { instruction: CROSS_EN, responseLocale: 'en' },
+      wrong: out([upd(HOME, HERO, { heading: 'New Light', subheading: 'New Description' })]),
+      question: /page/i,
+    },
+  ];
+
+  it.each(ASK)('$name：推論せずに確かめる（版も提案も作らない）', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    scripted = [...(c.lead ?? []), c.wrong, c.wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was), calls: requests.length }).toEqual({
+      status: 'needs_input',
+      saved: [],
+      calls: c.lead?.length ?? 0,
+    });
+    expect(run.questions![0]).toMatch(c.question);
+    await expectNothingSaved(was, run.id);
+  });
+});
