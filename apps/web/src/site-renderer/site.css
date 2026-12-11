@@ -489,6 +489,10 @@
   aspect-ratio: 1 / 1;
   max-height: 80vh;
 }
+/* 3D が横の列にあるので、見出しの列は左の列の幅を全部使う（2 列のままだと PC で見出しが約 6 文字ずつ折り返す） */
+.site-split .site-hero {
+  grid-template-columns: minmax(0, 1fr);
+}
 .site-footer {
   padding: 32px 0;
   color: var(--site-muted);

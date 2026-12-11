@@ -1,0 +1,95 @@
+
+=== A3 nav destinations: Add a navigation item linking to the homepage and add a navigation item linking to the product page  scope=null
+ permit [] 
+ membership [{"path":"navigation.items[]","mode":"add","create":{"count":{"min":2,"max":2},"appendOnly":true,"navTargets":["pg_home000001","pg_prod000001"]}}] 
+ presence [] 
+ values [] 
+ positions [] 
+ literals []
+  ACCEPT correct
+  ACCEPT both to homepage (wrong)
+  REJECT only one (wrong) membership@navigation.items[]
+
+=== B1 trends: Make the product page 3D rotation faster and make the product page 3D lighting brighter  scope=null
+ permit ["pages[pg_prod000001].scene.motion.rotateSpeed","pages[pg_prod000001].scene.lighting.intensity"] 
+ membership [] 
+ presence [] 
+ values [{"path":"pages[pg_prod000001].scene","expect":{"kind":"present"}},{"path":"pages[pg_prod000001].scene.motion.rotateSpeed","expect":{"kind":"gt","value":6},"required":true},{"path":"pages[pg_prod000001].scene.lighting.intensity","expect":{"kind":"gt","value":1.1},"required":true}] 
+ positions [] 
+ literals []
+  ACCEPT both (correct)
+  ACCEPT rotation only (wrong)
+  ACCEPT lighting only (wrong)
+
+=== B1 ja: 製品ページの3Dの回転を速くして、製品ページの3Dの照明を明るくして  scope=null
+ permit ["pages[pg_prod000001].scene.motion.rotateSpeed","pages[pg_prod000001].scene.lighting.intensity"] 
+ membership [] 
+ presence [] 
+ values [{"path":"pages[pg_prod000001].scene","expect":{"kind":"present"}},{"path":"pages[pg_prod000001].scene.motion.rotateSpeed","expect":{"kind":"gt","value":6},"required":true},{"path":"pages[pg_prod000001].scene.lighting.intensity","expect":{"kind":"gt","value":1.1},"required":true}] 
+ positions [] 
+ literals []
+  ACCEPT both (correct)
+  ACCEPT rotation only (wrong)
+
+=== B2 position + heading: Move the hero below the text section and change the hero heading to "New Light"  scope=page:pg_home000001
+ permit ["pages[pg_home000001].sections[sec_hero000001].layout.mobile.order","pages[pg_home000001].sections[sec_hero000001].layout.desktop.order","pages[pg_home000001].sections[sec_hero000001].props.heading"] 
+ membership [{"path":"pages[pg_home000001].sections[]","mode":"reorder","ids":["sec_hero000001"]}] 
+ presence [] 
+ values [] 
+ positions [{"page":"pg_home000001","ids":["sec_hero000001"],"ref":"sec_text000001","relation":"after","device":null}] 
+ literals [{"path":"pages[pg_home000001].sections[sec_hero000001].props.heading","field":"heading","values":["New Light"]}]
+  ACCEPT both (correct)
+  ACCEPT heading only (wrong)
+  REJECT move only (wrong) literal@pages[pg_home000001].sections[sec_hero000001].props.heading
+
+=== B2 position already holds + heading: Move the hero below the text section and change the hero heading to "New Light"  scope=page:pg_home000001
+ ASK already_in_state | That section is already in the requested position. If you meant another position or section, say so and ask again.
+
+=== B3 remove image + heading: Remove the hero image and change the hero heading to "New Light"  scope=page:pg_home000001
+ permit ["pages[pg_home000001].sections[sec_hero000001].props.heading"] 
+ membership [] 
+ presence [{"path":"pages[pg_home000001].sections[sec_hero000001].props.media","mode":"remove"}] 
+ values [] 
+ positions [] 
+ literals [{"path":"pages[pg_home000001].sections[sec_hero000001].props.heading","field":"heading","values":["New Light"]}]
+  ACCEPT both (correct)
+  ACCEPT heading only (wrong)
+
+=== B3 add image + heading: Add a hero image and change the hero heading to "New Light"  scope=page:pg_home000001
+ permit ["pages[pg_home000001].sections[sec_hero000001].props.heading"] 
+ membership [] 
+ presence [{"path":"pages[pg_home000001].sections[sec_hero000001].props.media","mode":"add"}] 
+ values [] 
+ positions [] 
+ literals [{"path":"pages[pg_home000001].sections[sec_hero000001].props.heading","field":"heading","values":["New Light"]}]
+  ACCEPT both (correct)
+  ACCEPT heading only (wrong)
+
+=== B4 remove section + heading: Remove the text section and change the hero heading to "New Light"  scope=page:pg_home000001
+ permit ["pages[pg_home000001].sections[sec_hero000001].props.heading"] 
+ membership [{"path":"pages[pg_home000001].sections[]","mode":"remove","ids":["sec_text000001"]}] 
+ presence [] 
+ values [] 
+ positions [] 
+ literals [{"path":"pages[pg_home000001].sections[sec_hero000001].props.heading","field":"heading","values":["New Light"]}]
+  ACCEPT both (correct)
+  ACCEPT heading only (wrong)
+
+=== B4 two removals: Remove the homepage text section and remove the homepage CTA section  scope=page:pg_home000001
+ permit [] 
+ membership [{"path":"pages[pg_home000001].sections[]","mode":"remove","ids":["sec_text000001","sec_ctas000001"]}] 
+ presence [] 
+ values [] 
+ positions [] 
+ literals []
+  ACCEPT both (correct)
+  ACCEPT text only (wrong)
+
+=== C allowedPaths drops subheading: Change the hero heading to "New Light" and change the hero subheading to "New Description"  allowedPaths=props.heading  scope=section:sec_hero000001
+ permit ["pages[pg_home000001].sections[sec_hero000001].props.heading"] 
+ membership [] 
+ presence [] 
+ values [] 
+ positions [] 
+ literals [{"path":"pages[pg_home000001].sections[sec_hero000001].props.heading","field":"heading","values":["New Light"]}]
+  ACCEPT heading only (wrong)

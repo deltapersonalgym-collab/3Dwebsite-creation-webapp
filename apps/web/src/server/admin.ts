@@ -1,4 +1,6 @@
 /** 運用の管理コマンドの本体（admin-cli.ts から呼ぶ。試験から直接呼べるよう分けている） */
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { isPlanKey, PLANS } from './billing/plans';
 import type { Database } from './db/client';
@@ -6,6 +8,7 @@ import { organizations, users } from './db/schema';
 import { withSystem } from './db/tenant';
 import { AppError } from './errors';
 import { raiseOpsAlert } from './ops/alerts';
+import { parseUsageRecords, reconcileAiUsage } from './services/ai-reconcile';
 import { recordAudit } from './services/audit';
 import { grantManualPlan, reconcileBilling, revokeManualPlan } from './services/billing';
 
@@ -18,6 +21,7 @@ const USAGE = [
   '  plan revoke <組織のスラッグ>             個別の契約をやめる（決済サービスの契約があればその状態に戻す）',
   '  billing reconcile [組織のスラッグ]       決済サービスの状態と照合し、差を直して報告する',
   '  ops test-alert                           運営者への知らせ（ログとメール）を試験として出す',
+  '  ai reconcile <利用の記録の JSON／CSV> [--dry-run]  推論サービスの利用の記録と照合し、押さえたままの推論を確かな原価で精算する',
 ].join('\n');
 
 type Result = { code: number; message: string };
@@ -127,8 +131,56 @@ async function opsCommand(db: Database, action: string): Promise<Result> {
   };
 }
 
+/**
+ * 推論サービスの利用の記録との照合（P1-D13-5）。記録のファイル（JSON の配列か CSV：要求の ID・入力・出力のトークン数）
+ * を読み、押さえたままの推論（unconfirmed・古い pending）を確かな原価で精算する。--dry-run は何も変えない
+ */
+async function aiCommand(db: Database, action: string, args: string[]): Promise<Result> {
+  const file = args.find((a) => !a.startsWith('--'));
+  if (action !== 'reconcile' || !file) return { code: 2, message: USAGE };
+  const dryRun = args.includes('--dry-run');
+  let parsed: ReturnType<typeof parseUsageRecords>;
+  try {
+    parsed = parseUsageRecords(await readFile(file, 'utf8'));
+  } catch (err) {
+    return { code: 1, message: `利用の記録を読めません：${(err as Error).message}` };
+  }
+  // 原価は推論ごとに記録した推論の時の単価で決める（今の設定の単価 aiPricing() は使わない。P1-A-002）
+  const r = await reconcileAiUsage(db, parsed.records, {
+    source: path.basename(file),
+    dryRun,
+  });
+  const yen = (micro: number) => `${(micro / 1_000_000).toLocaleString('ja-JP')}円`;
+  const lines = [
+    `${dryRun ? '（試し：何も変えていません）' : ''}記録 ${r.records}件（読めない行 ${parsed.invalid}件）：精算 ${r.settled.length}件・精算済み ${r.alreadySettled.length}件・該当なし ${r.unmatched.length}件・衝突 ${r.conflicts.length}件・推論中 ${r.inFlight.length}件・単価が不明 ${r.pricingUnknown.length}件`,
+    `戻った押さえ：${yen(r.releasedMicroYen)}。照合の後も押さえたまま：${r.remaining.calls}件・${yen(r.remaining.heldMicroYen)}`,
+  ];
+  for (const x of r.settled)
+    lines.push(
+      `  精算 ${x.callId}（${x.requestIds.join('・')}）：${yen(x.holdMicroYen)} → ${yen(x.costMicroYen)}`,
+    );
+  for (const d of r.conflictDetails)
+    lines.push(
+      `  衝突 ${d.requestIds.join('・')}：${d.reason === 'usage_mismatch' ? '同じ推論に違う利用量の記録' : '1 つの ID が複数の推論に当たる'}（推論 ${d.callIds.join('・')}。精算していません）`,
+    );
+  for (const x of r.pricingUnknown)
+    lines.push(
+      `  精算しない ${x.callId}（${x.requestIds.join('・')}、押さえ ${yen(x.holdMicroYen)}）：${x.explanation}`,
+    );
+  return {
+    code: r.conflicts.length || r.pricingUnknown.length || parsed.invalid ? 1 : 0,
+    message: lines.join('\n'),
+  };
+}
+
 export async function runAdminCommand(db: Database, argv: string[]): Promise<Result> {
   const [group, action, arg, ...rest] = argv;
+  if (group === 'ai' && action)
+    return aiCommand(
+      db,
+      action,
+      [arg, ...rest].filter((x): x is string => x !== undefined),
+    );
   if (group === 'ops' && action) return opsCommand(db, action);
   if (group === 'plan' && action)
     return planCommand(

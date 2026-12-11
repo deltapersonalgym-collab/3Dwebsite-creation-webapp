@@ -1,0 +1,148 @@
+
+ RUN  v4.1.12 /home/user/3Dwebsite-creation-webapp/apps/web
+
+ ❯ src/server/services/ai-p1-contract.test.ts (263 tests | 8 failed | 248 skipped) 2661ms
+     × '行列：見出しのない本文の部品に「Our story」を足す依頼で、違う見出…'：直しても外れたままなら、版も提案も作らない 182ms
+     × '行列：「Contact us」ボタンを足す依頼（日本語）で、違う文言のボタ…'：直しても外れたままなら、版も提案も作らない 161ms
+     × '行列：特長に「Warranty」という項目を足す依頼（英語）で、違う項目を…'：直しても外れたままなら、版も提案も作らない 141ms
+     × '行列：見出しのない本文の部品に「Our story」を足す依頼で、違う見出…'：直しの出力が契約に合えば、それだけを保存する 154ms
+     × '行列：「Contact us」ボタンを足す依頼（日本語）で、違う文言のボタ…'：直しの出力が契約に合えば、それだけを保存する 149ms
+     × '行列：特長に「Warranty」という項目を足す依頼（英語）で、違う項目を…'：直しの出力が契約に合えば、それだけを保存する 141ms
+     × '行列：今の文言で名指ししたボタン（「お見積もり」）が範囲にない'：推論せずに確かめる（版も提案も作らない） 119ms
+     × '行列：今の文言で名指ししたボタン（英語。範囲にない）'：推論せずに確かめる（版も提案も作らない） 136ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと PostgreSQL > '行列：見出しのない本文の部品に「Our story」を足す依頼で、違う見出…'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', …(1) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_home000001].sections[sec_text000001].props.heading",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:2580:66
+    2578|     const run = await edit(c.body);
+    2579|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    2580|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    2581|       status: 'failed',
+    2582|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと PostgreSQL > '行列：「Contact us」ボタンを足す依頼（日本語）で、違う文言のボタ…'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', …(1) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.secondaryCta",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:2580:66
+    2578|     const run = await edit(c.body);
+    2579|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    2580|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    2581|       status: 'failed',
+    2582|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと PostgreSQL > '行列：特長に「Warranty」という項目を足す依頼（英語）で、違う項目を…'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', …(1) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_home000001].sections[sec_feat000001].props.items[]",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:2580:66
+    2578|     const run = await edit(c.body);
+    2579|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    2580|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    2581|       status: 'failed',
+    2582|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと PostgreSQL > '行列：見出しのない本文の部品に「Our story」を足す依頼で、違う見出…'：直しの出力が契約に合えば、それだけを保存する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと PostgreSQL > '行列：「Contact us」ボタンを足す依頼（日本語）で、違う文言のボタ…'：直しの出力が契約に合えば、それだけを保存する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと PostgreSQL > '行列：特長に「Warranty」という項目を足す依頼（英語）で、違う項目を…'：直しの出力が契約に合えば、それだけを保存する
+AssertionError: expected { status: 'succeeded', calls: 1 } to deeply equal { status: 'succeeded', calls: 2 }
+
+- Expected
++ Received
+
+  {
+-   "calls": 2,
++   "calls": 1,
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:2598:60
+    2596|       applyOps(was.draft.document, c.right.ops as never).document,
+    2597|     );
+    2598|     expect({ status: run.status, calls: requests.length }).toEqual({
+       |                                                            ^
+    2599|       status: 'succeeded',
+    2600|       calls: (c.lead?.length ?? 0) + 2,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/8]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと PostgreSQL > '行列：今の文言で名指ししたボタン（「お見積もり」）が範囲にない'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと PostgreSQL > '行列：今の文言で名指ししたボタン（英語。範囲にない）'：推論せずに確かめる（版も提案も作らない）
+AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'needs_input', …(2) }
+
+- Expected
++ Received
+
+  {
+-   "calls": 0,
+-   "saved": [],
+-   "status": "needs_input",
++   "calls": 1,
++   "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.label",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:2695:90
+    2693|     const run = await edit(c.body);
+    2694|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    2695|     expect({ status: run.status, saved: await savedDelta(was), calls: …
+       |                                                                                          ^
+    2696|       status: 'needs_input',
+    2697|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/8]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  8 failed | 7 passed | 248 skipped (263)
+   Start at  08:01:13
+   Duration  5.70s (transform 1.04s, setup 73ms, import 1.81s, tests 2.66s, environment 0ms)
+

@@ -1,0 +1,2035 @@
+import type { SiteDocument } from '@mirai/site-schema';
+
+/**
+ * 部分修正の依頼の文を、決定的に「変える項目」「変えない項目」「読めない項目」「新しい文言」「対象を指す今の文言」
+ * 「限定（だけ・only）」に分ける（P1-A-004 の 4 回目）。
+ *
+ * 3 回目までは、節の向きを決める手がかりがなければ「変える」とし（前・次の節の向きを引き継ぎ、文の最後は「変える」）、
+ * 否定は動詞ごとの言い方（変更しないで・don't change など）を並べて読んでいた。そのため、並べていない言い方（「変更禁止」
+ * 「must not be changed」「수정 금지」）や、区切りの決まらない置き換え（「to Design and Color」の Color）が、ほかの
+ * 項目を変えてよい根拠になっていた（変えてよい範囲が広がる向きの誤り）。4 回目は向きを次の順で決める：
+ *
+ * 1. 新しい文言（かっこの中・かっこのない置き換え）を先に取り出す。中の言葉は項目・否定として読まない。区切りの決まらない
+ *    置き換え（文言の後の「and + 項目の言葉」だけ）は、文言の候補を 2 つ持ち、後ろの項目は「読めない」にする
+ * 2. 節に否定・保持・禁止の手がかり（not・never・no・without・keep・leave・prohibited、ない・ず・禁止・まま・維持、
+ *    -지 마/않・금지・그대로・유지 など。動詞によらない形）があれば「変えない」。否定が優先する
+ * 3. なければ、変える動詞・新しい文言があれば「変える」
+ * 4. 項目の言葉と接続の言葉だけの節（「… and the button」「見出しと、」）は、隣の節の向きを引き継ぐ
+ * 5. それ以外は「読めない」。読めない項目は、変える項目にも変えない項目にもしない（変えてよい根拠にしない）
+ *
+ * 結果は intent.ts・contract.ts の「編集の契約」（変えてよいパス・変えない項目・新しい文言）に使い、契約は推論の前に
+ * 決めて、モデルの出力・直しで広げない。読み違えても、変える項目を狭める（確かめの質問・失敗になる）向きにしか
+ * 働かない。開発用の固定のサイトと、ここで作った文だけで決めた（判定の集合の課題は開いていない）
+ */
+
+export type FieldKind =
+  | 'heading'
+  | 'subheading'
+  | 'body'
+  | 'ctaLabel'
+  | 'ctaAction'
+  | 'items'
+  | 'image'
+  | 'theme'
+  | 'layout'
+  | 'scene'
+  | 'form'
+  | 'price'
+  | 'pageTitle'
+  | 'navigation'
+  | 'slug'
+  | 'seo';
+
+type SectionType = SiteDocument['pages'][number]['sections'][number]['type'];
+export type SectionKind = Extract<
+  SectionType,
+  'hero' | 'features' | 'faq' | 'specs' | 'cases' | 'gallery' | 'text' | 'cta' | 'contact_form'
+>;
+type Lang = 'ja' | 'en' | 'ko';
+
+// 部品の種類の言い方（日本語・英語・韓国語）。ボタン・問い合わせ・本文は部品の種類を決めない（ページや項目の名前にも使う）ので含めない
+export const SECTION_WORDS: [SectionKind, Record<Lang, string>, RegExp][] = [
+  [
+    'hero',
+    { ja: 'メインビジュアル', en: 'hero', ko: '메인 비주얼' },
+    /メインビジュアル|ヒーロー|\bhero\b|메인\s*비주얼|히어로/i,
+  ],
+  [
+    'features',
+    { ja: '特長', en: 'features', ko: '특징' },
+    /特長|特徴|\bfeatures\b|\bfeature\s+section\b|특징|특장점/i,
+  ],
+  [
+    'faq',
+    { ja: 'よくある質問', en: 'FAQ', ko: '자주 묻는 질문' },
+    /よくある質問|\bFAQs?\b|\bQ\s*&\s*A\b|frequently\s+asked|자주\s*묻는\s*질문/i,
+  ],
+  [
+    'specs',
+    { ja: '仕様', en: 'specs', ko: '사양' },
+    /仕様|スペック|\bspec(?:s|ifications?)\b|사양|스펙/i,
+  ],
+  ['cases', { ja: '事例', en: 'case studies', ko: '사례' }, /事例|\bcase\s+stud(?:y|ies)\b|사례/i],
+  ['gallery', { ja: 'ギャラリー', en: 'gallery', ko: '갤러리' }, /ギャラリー|\bgallery\b|갤러리/i],
+  // 部品の言葉の付いた言い方だけ（「本文の部品」「text section」「CTA 섹션」）。「本文」「ボタン」「フォーム」だけは項目の
+  // 名前なので、部品の種類にしない（P1-A-004 の 7 回目：位置の基準・追加する部品の種類に使う）
+  [
+    'text',
+    { ja: '本文の部品', en: 'text section', ko: '본문 섹션' },
+    /(?:本文|テキスト)\s*の?\s*(?:部品|セクション|ブロック)|\btext\s+(?:sections?|blocks?)\b|(?:본문|텍스트)\s*섹션/i,
+  ],
+  [
+    'cta',
+    { ja: 'CTA の部品', en: 'CTA section', ko: 'CTA 섹션' },
+    /(?:CTA|行動喚起)\s*の?\s*(?:部品|セクション|ブロック)|\b(?:cta|call[\s-]to[\s-]action)\s+(?:sections?|blocks?|banners?)\b|CTA\s*섹션/i,
+  ],
+  [
+    'contact_form',
+    { ja: 'フォームの部品', en: 'form section', ko: '양식 섹션' },
+    /(?:お?問い合わせ)?フォーム\s*の?\s*(?:部品|セクション|ブロック)|\b(?:contact\s+)?form\s+(?:sections?|blocks?)\b|(?:문의\s*)?(?:양식|폼)\s*섹션/i,
+  ],
+];
+/** 部品の言葉の付いた言い方の部品の種類（項目の言葉より先に読む） */
+const COMPOUND_SECTIONS: SectionKind[] = ['text', 'cta', 'contact_form'];
+
+/** 項目の名前（確認の質問・直しの依頼に使う） */
+export const FIELD_LABEL: Record<FieldKind, Record<Lang, string>> = {
+  heading: { ja: '見出し', en: 'heading', ko: '제목' },
+  subheading: { ja: '小見出し', en: 'subheading', ko: '부제목' },
+  body: { ja: '本文・説明', en: 'body text', ko: '본문' },
+  ctaLabel: { ja: 'ボタンの文言', en: 'button label', ko: '버튼 문구' },
+  ctaAction: { ja: 'ボタンのリンク先', en: 'button link', ko: '버튼 링크' },
+  items: { ja: '項目', en: 'items', ko: '항목' },
+  image: { ja: '画像', en: 'image', ko: '이미지' },
+  theme: { ja: '色・フォント', en: 'colors and fonts', ko: '색상·글꼴' },
+  layout: { ja: '並び・配置', en: 'layout', ko: '배치' },
+  scene: { ja: '3D の演出', en: '3D scene', ko: '3D 연출' },
+  form: { ja: 'フォーム', en: 'form', ko: '양식' },
+  price: { ja: '価格', en: 'price', ko: '가격' },
+  pageTitle: { ja: 'ページのタイトル', en: 'page title', ko: '페이지 제목' },
+  navigation: { ja: 'メニュー', en: 'navigation', ko: '메뉴' },
+  slug: { ja: 'ページの URL', en: 'page URL', ko: '페이지 주소' },
+  seo: { ja: 'SEO（検索の表示）', en: 'SEO settings', ko: 'SEO(검색 표시)' },
+};
+
+/**
+ * 印の種類。cta は「ボタン」「button」「버튼」だけの言い方（文言かリンク先か言っていない）：変えるときは文言（ボタンの
+ * 文言の書き換え）、変えないときは文言とリンク先の両方（ボタン全体）として数える
+ */
+type Term =
+  | { k: 'F'; field: FieldKind | 'cta' | 'url' }
+  | { k: 'S'; type: SectionKind }
+  | { k: 'B' };
+
+/**
+ * 項目・部品の種類・「全体」の言い方（日本語・英語・韓国語）。上から順に読み、読んだ所は印に置き換えるので、
+ * 長い言い方（小見出し・ページのタイトル・ボタンのリンク先）を短い言い方（見出し・ボタン）より先に置く。
+ * 「light」「ライト」だけは照明の会社の文言に多く、3D の照明の指示とは限らないので含めない（lighting・照明は含める）
+ */
+const VOCAB: [Term, RegExp][] = [
+  ...SECTION_WORDS.filter(([type]) => COMPOUND_SECTIONS.includes(type)).map(
+    ([type, , re]) => [{ k: 'S', type }, new RegExp(re.source, 'gi')] as [Term, RegExp],
+  ),
+  [
+    { k: 'F', field: 'slug' },
+    /\bslugs?\b|\bpermalinks?\b|\bpage\s+(?:urls?|address(?:es)?|paths?)\b|(?:ページ|頁)の?\s*(?:URL|アドレス|パス)|スラッグ|페이지\s*(?:의\s*)?(?:주소|URL|경로)|슬러그/gi,
+  ],
+  [
+    { k: 'F', field: 'seo' },
+    /\bSEO\b|\bmeta\s+(?:descriptions?|titles?|tags?)\b|\bsearch\s+(?:engine\s+)?(?:titles?|descriptions?|snippets?|results?)\b|\bnoindex\b|検索(?:エンジン|結果)?(?:用)?の?\s*(?:タイトル|説明)|メタ(?:ディスクリプション|タグ|情報|説明)|ディスクリプション|검색\s*(?:엔진\s*)?(?:결과\s*)?(?:제목|설명)|메타\s*(?:설명|태그|정보)/gi,
+  ],
+  // メニューの項目（メニューの中の 1 つ 1 つ）：メニューの言葉として読む（ページのタイトル・一覧の項目にしない。
+  // P1-A-004 の 7 回目の行列で見つけた読み違い）
+  [
+    { k: 'F', field: 'navigation' },
+    /メニュー(?:の|に)?\s*(?:項目|リンク)|\b(?:menu|nav(?:igation)?)\s+(?:items?|entr(?:y|ies)|links?)\b|메뉴\s*(?:의\s*)?(?:항목|링크)/gi,
+  ],
+  [
+    { k: 'F', field: 'pageTitle' },
+    /(?:ページ|頁)(?:の|に)?\s*(?:名前|名|タイトル|題名)|\b(?:title|name)s?(?=\s+(?:to|for|of|on)\s+(?:the\s+|this\s+|our\s+|its\s+)?(?:[\w-]+\s+){0,2}?pages?\b)|(?:タブ|メニュー)の?\s*(?:名前|名|表示名|タイトル)|\bpage\s+(?:title|name)s?\b|\b(?:tab|menu|navigation|nav)\s+(?:title|name|label)s?\b|페이지\s*(?:의\s*|에\s*)?(?:이름|제목|명)|메뉴\s*(?:의\s*)?(?:이름|명)|탭\s*(?:의\s*)?(?:이름|제목)/gi,
+  ],
+  [
+    { k: 'F', field: 'ctaAction' },
+    /\b(?:link|point|direct|send|route|redirect)\s+(?:the\s+|this\s+|our\s+|that\s+)?(?:primary\s+|main\s+|secondary\s+)?(?:buttons?|ctas?)\b|\b(?:buttons?|ctas?)\s+(?:should\s+)?(?:go|goes|link|links|point|points|lead|leads|navigate|navigates)\s+to\b|(?:ボタン|CTA)の?\s*(?:リンク先|リンク|行き先|遷移先|飛び先|URL)|リンク先|行き先|遷移先|\b(?:button|cta)(?:'s)?\s+(?:link|destination|target|url|href)s?\b|\blink\s+(?:target|destination)\b|\bdestination\b|\blinks?\b|(?:버튼|CTA)\s*(?:의\s*)?(?:링크|이동\s*(?:할\s*)?(?:곳|페이지|위치)|연결\s*(?:페이지|대상)|URL)|링크|이동하는\s*곳|연결\s*페이지/gi,
+  ],
+  [
+    { k: 'F', field: 'ctaLabel' },
+    // 「ボタンに文言を追加」「Add a label to the button」：足す先のボタンと、足す文言（P1-A-004 の 7 回目の行列）
+    /(?:ボタン|CTA)(?:の|に)?\s*(?:文言|文字|テキスト|ラベル|表記|名前)|\b(?:primary\s+|secondary\s+|main\s+)?(?:buttons?|ctas?|call[\s-]to[\s-]actions?)(?:'s)?\s+(?:labels?|text|copy|wording|captions?)\b|\b(?:labels?|captions?|wording)(?=\s+(?:to|on|for)\s+(?:the\s+|this\s+|our\s+|its\s+)?(?:[\w-]+\s+){0,2}?(?:buttons?|ctas?)\b)|(?:버튼|CTA)\s*(?:의\s*|에\s*)?(?:문구|텍스트|글자|라벨|이름)/gi,
+  ],
+  // URL だけの言い方：ページの URL か、ボタンのリンク先か決まらない（変えない指示では両方を守り、変える指示では確かめる）
+  [
+    { k: 'F', field: 'url' },
+    /\bURLs?\b|\bhrefs?\b|\bweb\s+address(?:es)?\b|(?<!メール)アドレス|(?<!이메일\s?)주소/gi,
+  ],
+  [
+    { k: 'F', field: 'cta' },
+    /ボタン|CTA|行動喚起|\b(?:primary\s+|secondary\s+|main\s+)?(?:buttons?|ctas?|call[\s-]to[\s-]actions?)\b|버튼/gi,
+  ],
+  [
+    { k: 'F', field: 'subheading' },
+    /小見出し|サブ見出し|サブタイトル|副題|サブコピー|リード文|\bsub-?(?:headings?|headlines?|titles?)\b|\btaglines?\b|\bstraplines?\b|부제목|부제|소제목|서브\s*타이틀/gi,
+  ],
+  [
+    { k: 'F', field: 'heading' },
+    /見出し(?:の?\s*(?:文言|文字|テキスト|表記|言葉|コピー))?|ヘッドライン|キャッチコピー|\b(?:headings?|headlines?)(?:\s+(?:text|copy|wording))?\b|제목(?:\s*(?:의\s*)?(?:문구|텍스트|글자))?|헤드라인|표제/gi,
+  ],
+  [
+    { k: 'F', field: 'body' },
+    /本文|説明文?|文章|テキスト|コピー|\bbody(?:\s+(?:text|copy))?\b|\bdescriptions?\b|\bparagraphs?\b|\bblurbs?\b|\btext\b|\bcopy\b|본문|설명(?:\s*문구)?|텍스트|문구/gi,
+  ],
+  [
+    { k: 'F', field: 'items' },
+    /項目|箇条書き|リスト|\bitems?\b|\bbullets?(?:\s+points?)?\b|\blist\b|\bentries\b|\bcards?\b|항목|목록|리스트/gi,
+  ],
+  [
+    { k: 'F', field: 'image' },
+    /背景画像|画像|写真|イメージ|アイコン|動画|ロゴ|\bbackground\s+(?:image|photo|picture)s?\b|\bimages?\b|\bphotos?\b|\bpictures?\b|\bicons?\b|\blogos?\b|\bvideos?\b|배경\s*이미지|이미지|사진|아이콘|로고|동영상/gi,
+  ],
+  [
+    { k: 'F', field: 'theme' },
+    /配色|テーマ|背景色?|色|カラー|フォント|書体|文字サイズ|サイズ|太字|余白|デザイン|\bbackground(?:\s+colou?r)?\b|\bcolou?rs?\b|\bfonts?\b|\btypefaces?\b|\btypography\b|\bsize\b|\bbold\b|\bspacing\b|\bpadding\b|\bmargins?\b|\bstyle\b|\btheme\b|\bdesign\b|배경색?|색상?|컬러|글꼴|폰트|크기|굵게|여백|디자인|스타일|테마/gi,
+  ],
+  [
+    { k: 'F', field: 'layout' },
+    /並び|順番|順序|位置|配置|レイアウト|\border\b|\bpositions?\b|\blayout\b|\barrangement\b|순서|위치|배치|레이아웃/gi,
+  ],
+  [
+    { k: 'F', field: 'scene' },
+    /3D|立体|回転|回(?=し|さ|す|せ|そ|っ)|速さ|速度|スピード|照明|ライティング|カメラ|演出|アニメーション|モーション|속도|\b3d\b|\bscenes?\b|\brotat\w*|\bspin\w*|\blighting\b|\bcamera\b|\banimations?\b|\bmotion\b|회전|조명|라이팅|카메라|연출|애니메이션|모션/gi,
+  ],
+  [
+    { k: 'F', field: 'form' },
+    /フォーム|入力欄|送信後の?\s*(?:文|メッセージ|表示)|完了(?:の)?\s*(?:メッセージ|文)|\bforms?\b|\binput\s+fields?\b|\b(?:success|thank[\s-]you|confirmation)\s+message\b|양식|입력란|폼|완료\s*메시지|감사\s*메시지/gi,
+  ],
+  [{ k: 'F', field: 'price' }, /価格|料金|値段|金額|\bprices?\b|\bpricing\b|가격|요금/gi],
+  [
+    { k: 'F', field: 'navigation' },
+    /メニュー|ナビゲーション|ナビ|\bmenu\b|\bnavigation\b|\bnav\b|메뉴|내비게이션/gi,
+  ],
+  [
+    { k: 'B' },
+    /全体|全部|すべて|全て|ほか|他の|他は|他も|その他|それ以外|残り|\beverything(?:\s+else)?\b|\bnothing\s+else\b|\banything(?:\s+else)?\b|\bthe\s+rest\b|\b(?:all\s+(?:the\s+)?)?other\s+(?:parts?|fields?|sections?|elements?|content|text|things?)\b|\bwhole\s+(?:page|section|site)\b|전체|전부|모두|다른|나머지|그\s*외/gi,
+  ],
+  ...SECTION_WORDS.filter(([type]) => !COMPOUND_SECTIONS.includes(type)).map(
+    ([type, , re]) => [{ k: 'S', type }, new RegExp(re.source, 'gi')] as [Term, RegExp],
+  ),
+];
+// 印：\uE000 + 種類 + 番号 + \uE001。F 項目・S 部品の種類・B 全体・R 新しい文言・T 対象を指す今の文言
+// （「私たちについて」の本文・the "Shop now" button の、かっこの中）
+const MARK = /\uE000([FSBRTP])(\d+)\uE001/g;
+const FS = '\uE000[FS]\\d+\uE001';
+// 置き換えの文言は項目の言葉に付くものだけを読む（部品の種類「特長をメインビジュアルの上に」は置き換えではない）
+const F = '\uE000F\\d+\uE001';
+const R = '\uE000R\\d+\uE001';
+const NOUN = '\uE000[FSBT]\\d+\uE001';
+const mark = (k: string, i: number) => `\uE000${k}${i}\uE001`;
+
+// かぎかっこ・二重かぎ・引用符の中（新しい文言）。単引用符は英語の語の中のアポストロフィ（don't）を除く（韓国語・日本語の
+// 助詞は閉じの後に続いてよい：'새로운 빛'으로）
+const QUOTED =
+  /「([^」]*)」|『([^』]*)』|"([^"]*)"|“([^”]*)”|《([^》]*)》|〈([^〉]*)〉|‘([^’]*)’|(?<![A-Za-z0-9])'([^'\n]+?)'(?![A-Za-z0-9])/gu;
+
+// ---- かっこのない置き換え ----
+// 英語：置き換えの終わりは、句読点、または次の節の始まり（but・while・leaving など。and は後に指示・項目が続くときだけ）
+const EN_STOP = `\\s+[—–]\\s*|\\s+-\\s+|\\s*[()（）]|\\s+(?:but|while|whereas|without|except|leaving|keeping|then|so\\s+that|because|please)\\b|\\s+and\\s+(?=(?:the|its|our|this|that|a|an|leave|keep|don'?t|do|never|make|change|set|update|also|please|move|add|remove|delete|then|use|put|replace|rename|${FS}))`;
+const EN_REPLACE = new RegExp(
+  `(${F}(?:\\s+(?:text|copy|wording|label|line))?\\s*(?:\\bto\\b|\\binto\\b|\\bas\\b|\\bwith\\b|:|=|→|->|\\bshould\\s+(?:be|say|read)\\b|\\b(?:to\\s+)?(?:say|read)s?\\b)\\s*)((?:(?!${EN_STOP})[^.;!?\\n,])+?)(?=${EN_STOP}|\\s*[.;!?\\n,]|\\s*$)`,
+  'gi',
+);
+// 追加の動詞（節の始まりから項目の言葉まで）。「Add an image to …」の to の後ろは足す先
+const ADD_VERB_LEAD = /\b(?:add|insert|attach|append|place|put)\b/i;
+const EN_REPLACE_BEFORE = new RegExp(
+  `(\\b(?:use|put)\\s+)([^.;!?\\n,]+?)(\\s+(?:as|for|in|into)\\s+(?:the\\s+|our\\s+|a\\s+)?(?:new\\s+)?${F})`,
+  'gi',
+);
+// 「as is」「the same」のように、置き換えではなく「変えない」の言い方
+const EN_NOT_REPLACEMENT =
+  /^(?:is|it\s+is|it\s+was|they\s+are|before|the\s+same(?:\s+as\s+before)?|unchanged|untouched|intact|well|usual)\b/i;
+// 置き換えの文言の後の「and + 項目の言葉」だけ（動詞・新しい文言が続かない）：文言の一部か別の項目か決まらない
+// （「Change only the heading to Design and Color」）。文言の候補を 2 つ持ち、後ろの項目は変える項目にしない
+const DET = '(?:(?:the|its|our|their|this|a|an)\\s+)?';
+const AMBIGUOUS_TAIL = new RegExp(
+  `(${R})(\\s+(?:and|&|plus)\\s+${DET}${FS}(?:\\s*(?:,|and|&|or)\\s*${DET}${FS})*)(?=\\s*(?:$|[.;!?\\n])|\\s+(?:and|&)\\s+\uE000B\\d+\uE001)`,
+  'gi',
+);
+// 日本語・韓国語：「見出しを新しい光に変えて」「제목을 새로운 빛으로 바꿔」。新しい文言は、項目＋助詞（を・は・
+// 을・는 など）をまたがない（「見出しを短くして、ボタンを…」の「ボタン」を文言にしない）。だけ・のみ・만 も項目に付く
+const JA_PARTICLE = '(?:を|は|が|も|だけ(?:を|は)?|のみ(?:を|は)?)';
+const KO_PARTICLE = '(?:을|를|은|는|이|가|도|만(?:을|를|은)?)';
+// 新しい文言がまたがない、項目に付く助詞（目的・題目）。主語の助詞（が・이・가）は文言の中にもある（「照明が映える店」）
+const JA_OBJECT = '(?:を|は|も)';
+const KO_OBJECT = '(?:을|를|은|는|도)';
+const SOV_REPLACE: Record<'ja' | 'ko', RegExp> = {
+  ja: new RegExp(
+    `(${F}(?:の?\\s*(?:文言|文字|テキスト|表記|言葉|ラベル))?\\s*${JA_PARTICLE}\\s*)((?:(?!${FS}\\s*${JA_OBJECT})[^。！？!?\\n、，,])+?)(\\s*(?:に|へ|と|で))(?=\\s*(?:変え|変更|書き換え|書きかえ|直し|直して|修正|差し替え|置き換え|して|する|します|お願い|なる|設定|[、，,。]|$))`,
+    'g',
+  ),
+  ko: new RegExp(
+    `(${F}(?:\\s*의)?(?:\\s*(?:문구|텍스트|글자|라벨))?\\s*${KO_PARTICLE}\\s*)((?:(?!${FS}\\s*${KO_OBJECT})[^.!?\\n,，、])+?)(\\s*(?:으로|로|라고))(?=\\s*(?:바꿔|바꾸|바뀌|변경|수정|고쳐|고치|교체|해|하|설정|[,，、.]|$))`,
+    'g',
+  ),
+};
+const SOV_COLON = new RegExp(`(${F}\\s*[:：]\\s*)([^、，,。.;\\n]+?)(?=[、，,。.;\\n]|$)`, 'g');
+// 「そのまま」「그대로」のような「変えない」の言い方は、置き換えの文言ではない
+const SOV_NOT_REPLACEMENT =
+  /^(?:そのまま|今のまま|現状のまま|元のまま|もとのまま|このまま|現状|元通り|今まで通り|同じ|なし|そのままの状態|그대|이대|현재대|지금대|원래대|기존대|그대로|이대로|현재대로|지금대로|원래대로|기존대로)$/;
+// 状態・操作・倍率の言い方（「見出しを非表示にして」「回転を半分にして」）は、置き換えの文言ではない（操作・倍率として
+// 読む。P1-A-004 の 7 回目の行列で見つけた読み違い：「非表示」を新しい見出しの文言にしていた）
+const STATE_VALUE =
+  /^(?:非表示|表示|再表示|見えない状態|隠した状態|半分|半減|倍|二倍|三倍|\d+(?:\.\d+)?\s*倍|숨김|표시|절반|반|두\s*배|세\s*배|\d+(?:\.\d+)?\s*배)$/;
+// 数だけの値：3D・並び・テーマの項目では数値として読む（「回転の速さを3にして」）。文言の項目（見出しを「2026」に）は文言
+const NUMERIC_VALUE = /^-?\d+(?:\.\d+)?$/;
+const NUMERIC_FIELDS: readonly string[] = ['scene', 'layout', 'theme'];
+// ボタンのリンク先の値：URL・メール・電話のときだけ文言として持つ。ページの名前（「製品のページに」）は、行き先のページの
+// 名指しとして読む（文言にすると、行き先の検査ができない）
+const ACTION_VALUE = /https?:\/\/|^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$|^\+?[\d\s()-]{6,}$/;
+/** 英語の命令の文頭のリンクの動詞（「Link …」「Point …」） */
+const LINK_VERB =
+  /^\s*(?:(?:please|now|also|and|then)\s+)*(?:link|point|direct|send|route|redirect)\b/i;
+// 否定の述語で終わる値（「ボタンは変更しないで」の「変更しない」）は、置き換えの文言ではない。「変わらない光」のように
+// 名詞で終わる文言は文言のまま
+const NEGATED_PREDICATE =
+  /(?:[ぁ-ん](?:ない|なく|ず|ません)|禁止|不要|不可|厳禁|NG|ダメ|だめ|まま|維持|固定|지\s*(?:마|말|않)\S*|않\S*|금지|불가|그대로|유지)$/;
+// 新しい文言ではなく、対象を指す今の文言（「私たちについて」の本文・the "Shop now" button・'회사 소개' 섹션）
+const REFERENCE = new RegExp(
+  `(${R})(?=\\s*(?:の|'s|의)?\\s*${FS}|\\s*(?:の\\s*)?(?:部品|セクション|ブロック|部分|欄|カード)|\\s+(?:section|block|part|area|card)s?\\b|\\s*(?:의\\s*)?(?:섹션|블록|부분|영역))`,
+  'g',
+);
+// 英語の「the body of "私たちについて"」「the heading in "Our story"」：項目の言葉の後の of・in の後のかっこは対象を指す
+const REFERENCE_AFTER = new RegExp(
+  `(${FS}\\s+(?:of|in|on|under|from)\\s+(?:the\\s+)?)(${R})`,
+  'gi',
+);
+// 「「資料請求」の名前を「Request」に」「"資料請求" to "Request"」：今の文言から新しい文言への書き換えの、前のかっこは対象を
+// 指す今の文言（新しい文言を 2 つにしない。間に項目の言葉・並べる言葉があれば読まない。P1-A-004 の 7 回目の行列）
+const REFERENCE_PAIR = new RegExp(
+  `(${R})(?=[^\uE000、,，と]{0,12}?${R}\\s*(?:に|へ|로|으로)|\\s+(?:to|into|with)\\s+${R})`,
+  'g',
+);
+
+// ---- 節の向き：否定・保持の手がかりを先に読む（どの動詞の否定かによらない） ----
+// 「変えない」の手がかりがあれば、節の項目は変えない（変えてよい根拠にしない）。英語：not・n't・never・no・without・
+// unchanged・keep・leave・preserve・must not・prohibited・forbidden など
+const EN_NEG =
+  /\b(?:not|never|no|none|nothing|neither|nor|without|cannot)\b|n['’]t\b|\b(?:unchanged|untouched|intact|unaltered|unmodified|as[\s-]is|as\s+(?:it|they)\s+(?:is|are|was|were)|the\s+same|as\s+before|in\s+place|off[\s-]limits|hands[\s-]off)\b|\b(?:keep|keeps|keeping|kept|leave|leaves|leaving|preserve[sd]?|preserving|retain(?:s|ed|ing)?|maintain(?:s|ed|ing)?|stays?|stayed|staying|remains?|remained|remaining|lock(?:s|ed)?|freeze|frozen|prohibit\w*|forbid\w*|disallow\w*|avoid\w*|refrain\w*|exclud\w*|protect\w*)\b/i;
+// 「keep it short」「keep the heading under 20 characters」は、短くする（変える）指示
+const EN_KEEP_AS_CHANGE =
+  /\bkeep(?:s|ing)?\s+(?:it|them|this|that|(?:the\s+)?\S+)\s+(?:short|shorter|brief|concise|simple|clear|tight|under|below|within)\b/i;
+const EN_VERBS = [
+  'change',
+  'set',
+  'update',
+  'rename',
+  'replace',
+  'make',
+  'made',
+  'edit',
+  'modify',
+  'modified',
+  'rewrite',
+  'rewrote',
+  'reword',
+  'rephrase',
+  'shorten',
+  'lengthen',
+  'translate',
+  'fix',
+  'correct',
+  'adjust',
+  'switch',
+  'swap',
+  'turn',
+  'use',
+  'tweak',
+  'revise',
+  'improve',
+  'add',
+  'insert',
+  'append',
+  'remove',
+  'delete',
+  'drop',
+  'hide',
+  'unhide',
+  'show',
+  'reveal',
+  'halve',
+  'double',
+  'triple',
+  'move',
+  'put',
+  'write',
+  'refresh',
+  'polish',
+  'simplify',
+  'simplified',
+  'expand',
+  'condense',
+  'retitle',
+  'say',
+  'read',
+  'point',
+  'link',
+  'direct',
+  'send',
+  'route',
+  'redirect',
+  'tighten',
+  'soften',
+  'brighten',
+  'darken',
+  'lighten',
+  'stop',
+  'pause',
+  'slow',
+  'speed',
+  'raise',
+  'lower',
+  'increase',
+  'decrease',
+  'reduce',
+  'enlarge',
+  'trim',
+  'cut',
+  'reorder',
+  'rearrange',
+  'capitalize',
+  'become',
+  'create',
+  'build',
+  'built',
+  'include',
+  'introduce',
+  'mention',
+  'highlight',
+  'emphasize',
+  'emphasise',
+  'redesign',
+  'restyle',
+  'recolor',
+  'recolour',
+  'rotate',
+  'spin',
+  'animate',
+  'align',
+  'center',
+  'centre',
+  'resize',
+  'clean',
+  'give',
+];
+const EN_CHANGE = new RegExp(
+  // 値・倍率への変更（「rotation speed to 3」「rotation in half」）。述語を省いた依頼でも変える言葉として読む
+  `\\b(?:${EN_VERBS.join('|')})(?:s|d|ed|es|ing|n)?\\b|\\bshould\\s+(?:be|say|read)\\b|\\bneeds?\\s+to\\s+be\\b|\\bplease\\b|${R}|\\b(?:in|by)\\s+half\\b|\\btwice\\b|\\b(?:to|into)\\s+-?\\d+(?:\\.\\d+)?\\b`,
+  'i',
+);
+// 限定（only・だけ・のみ・만・뿐）：この依頼で変えるのは名指しした項目・部品だけ
+const EN_ONLY = /\b(?:only|just|solely|exclusively)\b/i;
+const EN_EXCEPT = /^\s*(?:except(?:\s+for)?|apart\s+from|other\s+than|but\s+not)\b/i;
+const EN_SPLIT =
+  /\s*[,，()（）]\s*|\s+[—–]\s*|\s+-\s+|\s+(?=(?:and|but|while|whereas|however|though|although|without|except|apart\s+from|other\s+than|leaving|keeping|then|so\s+(?:that|it|they|the)|because|since|which)\b)|\s+(?=&\s)/i;
+// 比べる相手（「…と同じに」「make the heading match the subheading」「… 처럼」）の項目は、変える項目ではない
+const EN_COMPARE =
+  /\b(?:like|than|match(?:es|ing)?|same\s+as|similar\s+to|consistent\s+with|in\s+line\s+with)\b/i;
+// 英語の、項目の言葉と接続の言葉だけの節（「… and the button」）：前の節の向きを引き継ぐ
+const EN_COORD = new RegExp(
+  `^(?:\\s|,|/|&|\\b(?:and|or|plus|also|the|its|our|their|this|that|these|those|both|all|either|too|as\\s+well(?:\\s+as)?)\\b|${NOUN})*$`,
+  'i',
+);
+
+// 日本語：動詞の否定（ない・ず・ません）と、禁止・保持の言葉。「少ない」「なくして（消す）」「まず」は含めない
+const JA_NEG = new RegExp(
+  [
+    '(?<=[ぁ-ん])(?:ない|なかっ|ません)',
+    '(?<=[ぁ-ん])なく(?![しす])',
+    '(?<=[かがさざただなばまらわえけげせぜてでねべめれ])ず(?![つっ])',
+    '禁止|不可|不要|厳禁|無用|ダメ|だめ|駄目|NG',
+    'まま|維持|保持|固定|据え置|キープ|残し|残す|保っ|保つ|現状|元通り',
+  ].join('|'),
+);
+const JA_CHANGE = new RegExp(
+  [
+    R,
+    '変え|変更|書き換え|書きかえ|直し|直す|修正|差し替え|置き換え|入れ替え|取り替え|更新|編集|設定|調整|改善|整え',
+    '翻訳|訳し|追加|足し|足す|加え|載せ|入れ|削除|消し|消す|なくし|無くし|外し|非表示|隠し|移動|並べ替え|表示|止め',
+    '短く|長く|大きく|小さく|明るく|暗く|強く|弱く|速く|遅く|にして|くして|して|する|します|しよう|しましょう',
+    // 値・倍率・状態への変更（「回転だけ半分に」「回転の速さを3に」「照明を暖かく」）。部品の AI の提案のように述語を
+    // 省いた依頼でも、変える言葉として読む（置き換えの文言にはしない。STATE_VALUE・NUMERIC_VALUE）
+    '半分|半減|二倍|三倍|\\d+(?:\\.\\d+)?\\s*倍|\\d+(?:\\.\\d+)?\\s*[にへ]$|暖かく|温かく|あたたかく|涼しく|冷たく|柔らかく|やわらかく',
+    'お願い|ください|下さい|したい|ほしい|欲しい|たい$|て(?:ね|よ)?$|んで$',
+  ].join('|'),
+);
+// 韓国語：-지 마/말/않・안・못・금지・그대로・유지 など
+const KO_NEG =
+  /지\s*(?:마|말|않)|않[는아았을고게다]|(?:^|\s)안\s+|(?:^|\s)못\s+|못\s*하|금지|불가|불필요|필요\s*없|그대로|이대로|현재대로|지금대로|원래대로|기존대로|유지|보존|고정|두세요|둬|두고|둡니다|놔두|놔둬|남겨|남기|없이/;
+const KO_CHANGE = new RegExp(
+  [
+    R,
+    '바꿔|바꾸|바꿉|변경|수정|고쳐|고치|교체|업데이트|줄여|늘려|짧게|길게|크게|작게|밝게|어둡게|추가|삭제|없애|지워|숨겨|숨기|이동|옮겨|넣어|번역|설정|연결|멈춰',
+    // 値・倍率・状態への変更（「회전만 절반으로」「회전 속도를 3으로」「조명을 따뜻하게」）。述語を省いた依頼でも変える言葉
+    '절반|반으로|두\\s*배|세\\s*배|\\d+(?:\\.\\d+)?\\s*배|\\d+(?:\\.\\d+)?\\s*(?:으로|로)$|따뜻하게|차갑게|부드럽게',
+    // 「해요」「해」は、単独・「…게/도록 해요」だけ（「중요해요」「필요해요」など、하다 の形容詞は変える言葉にしない）
+    '해\\s*주|해줘|주세요|줘|하세요|(?:(?<![가-힣])|게\\s*|도록\\s*)해요|바랍니다|부탁|합시다|하자|(?:(?<![가-힣])|게\\s*|도록\\s*)해$',
+  ].join('|'),
+);
+// 今ある文言を作り変える言葉（変えて・直して・短く・shorten・rewrite・줄여 など）。値を入れる言葉（set・make・use・
+// 設定・と書いて・라고 해）は含めない。「ボタンの文言「資料を請求」を短くして」のかっこが今の文言を指すかの手がかり
+// （置き換えの形でないかっこだけ。contract.ts で今の文言と同じときだけ、新しい文言として検査しない）
+const TRANSFORM: Record<Lang, RegExp> = {
+  en: new RegExp(
+    `\\b(?:${EN_VERBS.filter((v) => !/^(?:set|make|use|put|call|name|rename|title|label|write|say|read|give|keep|leave)$/.test(v)).join('|')})(?:s|d|ed|es|ing|n)?\\b`,
+    'i',
+  ),
+  ja: /変え|変更|書き換え|書きかえ|直し|直す|修正|差し替え|置き換え|入れ替え|取り替え|更新|編集|調整|改善|整え|翻訳|訳し|短く|長く|大きく|小さく|強く|弱く/,
+  ko: /바꿔|바꾸|바꿉|변경|수정|고쳐|고치|교체|업데이트|줄여|늘려|짧게|길게|크게|작게|번역/,
+};
+const ASSIGN: Record<Lang, RegExp> = {
+  en: /\b(?:set|make|use|put|call|name|rename|title|label|write|say|read)s?\b/i,
+  ja: /設定|と書|として|という(?:文言|表記|名前)に/,
+  ko: /설정|라고\s*(?:해|써|적)/,
+};
+// 「…を保ったまま」「…を変えずに」「…는 유지하면서」「…지 않고」：従属の節の終わり（「そのままにして」「変えずにおいて」は
+// 述語なので含めない：後ろに、今ある文言を作り変える言葉が続くときだけ従属の節として分ける）
+const SUB_END: Record<'ja' | 'ko', RegExp> = {
+  ja: /(?:まま(?:で)?|ずに)(?![にでしすさ])/g,
+  ko: /(?:면서|채로?|않고|두고)(?=\s|$|[,，、])/g,
+};
+const SUB_OBJECT: Record<'ja' | 'ko', RegExp> = {
+  ja: /(?:を|は|も)(?=\s*[^をはも\s])/g,
+  ko: /(?:을|를|은|는|도)(?=\s)/g,
+};
+
+// 「…以外」「except …」「… 말고」（「바꾸지 말고」の 말고 は否定）。빼고・제외하고・외에 は「ほかの全体」を含める
+const SOV_EXCEPT = /以外|(?<!지\s*)말고|빼고|제외하고|이외에는|이외에|외에는|외에/;
+const NOT_REST = /^말고$/;
+// 「特長の部品だけ」「특장점 섹션만」：部品の言葉を挟んだ限定も、名指しした部品の限定（P1-A-004 の 7 回目の行列）
+const SOV_ONLY = new RegExp(
+  `${NOUN}\\s*(?:の\\s*)?(?:(?:部品|セクション|ブロック|部分|섹션|블록|부분|영역)\\s*)?(?:の\\s*)?(?:だけ|のみ|만|뿐)`,
+);
+/**
+ * 依頼の単位の限定の手がかり（P1-A-004 の 5 回目）：項目の言葉に付かなくても、限定の言葉（only・just・だけ・のみ・만・
+ * 뿐）があれば、依頼は限定した依頼（変える項目が決まらなければ確かめる。範囲を狭めない契約にしない）。かっこの中は読まない。
+ * 「not only」「できるだけ」「だけど」「だけでなく」「하지만」「뿐만 아니라」は限定でない
+ */
+const ONLY_CUE: RegExp[] = [
+  /(?<!\bnot\s+)\b(?:only|just|solely|exclusively|merely)\b(?!\s+(?:like|as)\b)/i,
+  /(?<!できる|出来る)(?:だけ|のみ)(?!ど|れど|でなく|じゃなく|ではなく|ならず)/,
+  /(?<=[가-힯])(?<!지)만(?=$|[\s.,!?、。]|을|를|은|는|이|으로|요|해|하|바꿔|바꾸|변경|수정|고쳐|조정|좀|더)|뿐(?!\s*만\s*아니라)/,
+];
+const SOV_COMPARE =
+  /^\s*(?:と同じ|のよう|みたい|に合わせ|と揃え|に揃え|と同様|처럼|같이|와\s*같|과\s*같|에\s*맞춰|에\s*맞게|와\s*동일|과\s*동일)/;
+// 助詞・接続の言葉だけ（述語がない）：次の節の述語を引き継ぐ（「見出しと、ボタンを変えて」の「見出しと」）
+const SOV_PARTICLES =
+  /^(?:\s|を|は|が|も|に|へ|で|と|や|の|・|及び|および|ならびに|だけ|のみ|와|과|랑|이랑|하고|및|그리고|을|를|은|는|이|가|도|에|로|으로|의|만|뿐)*$/;
+// 「なくても」「まず」のように否定の形でも否定でない言葉、「don't forget to」：手がかりにしない
+const NEUTRAL = [
+  /\b(?:don'?t|do\s+not|never)\s+forget\s+to\b/gi,
+  /\bnot\s+only\b/gi,
+  /\bno\s+matter\b/gi,
+  /\bwhether\s+or\s+not\b/gi,
+  /忘れずに|まず|必ず|少しずつ|いずれ|ずっと/g,
+  /잊지\s*말고/g,
+];
+
+// 文言の書き換えでない変更（追加・削除・移動・非表示）
+const STRUCTURE: [Structure, RegExp][] = [
+  [
+    'add',
+    /追加|足し|足す|加え|載せ|\b(?:add|adds|added|adding|insert\w*|append\w*)\b|추가|넣어|넣고|더해/i,
+  ],
+  [
+    'remove',
+    /削除|消し|消す|なくし|無くし|外し|取り除|\b(?:remov\w*|delet\w*|drop\w*)\b|삭제|없애|지워|지우/i,
+  ],
+  [
+    'move',
+    /移動(?!先)|並べ替え|順番を|一番上|一番下|先頭|最後尾|\b(?:mov(?:e|es|ed|ing)|reorder\w*|rearrang\w*)\b|\b(?:to|at)\s+the\s+(?:very\s+)?(?:top|bottom)\b|\bfirst(?=\s*(?:(?:on|in|for)\s+(?:mobile|smartphones|cell phones|small screens|desktops?|laptops|large screens|wide screens)\b|[.!?]?\s*$))|옮겨|순서|맨\s*위|맨\s*아래/i,
+  ],
+  [
+    'hide',
+    /非表示|隠し|隠す|見せない|表示しない|\b(?:hide|hides|hiding|hidden)\b|숨기|숨겨|안\s*보이게/i,
+  ],
+  // 表示に戻す（P1-A-004 の 7 回目：隠すと向きを分ける）。「一番上に表示して」の表示は移動の言い方なので、同じ節に移動の
+  // 言葉があれば数えない（下の節ごとのまとめで外す）
+  [
+    'show',
+    /再表示|表示に戻|表示される(?:よう|ように)|見えるよう|(?<!非)表示(?:して(?!ない)|する(?!な)|させ)|見せて|\b(?:show|shows|showing|shown|unhid\w*|reveal\w*)\b|\bmake\s+(?:\S+\s+){0,3}visible\b|\bvisible\s+again\b|다시\s*(?:보이|표시)|보이게|표시해|표시되게/i,
+  ],
+];
+// ボタンの行き先の動詞（「ボタンを製品ページにつなげて」「point the button to …」）：ボタンだけの言い方を行き先として読む
+const ACTION_CUE =
+  /リンク|つなげ|繋げ|つなが|繋が|飛ば|遷移|行き先|飛び先|\b(?:link\w*|point\w*|go|goes|lead\w*|direct\w*|send\w*|route\w*|redirect\w*|navigat\w*)\b|연결|링크|이동하/i;
+
+export type Structure = 'add' | 'remove' | 'move' | 'hide' | 'show';
+
+/**
+ * 端末（P1-A-004 の 6 回目）。依頼が端末を名指ししたら、その端末だけの変更として読む（スマホの並び・表示、3D のスマホの
+ * 設定）。端末ごとに分けられない項目（文言・色・部品の追加や削除）に端末を付けた依頼は、契約で確かめる。かっこの中・
+ * 新しい文言の中は読まない。phone・computer は「phone number」と区別するため、「on my phone」「for the computer」の
+ * ように前置詞の付いた形だけを端末として読む
+ */
+export type Device = 'mobile' | 'desktop';
+const DEVICE_WORDS: [Device, RegExp][] = [
+  [
+    'mobile',
+    /スマホ|スマートフォン|モバイル|携帯(?:電話)?(?!番号)|(?<![A-Za-z])(?:mobile|smartphones?|cell\s*phones?|small\s+screens?|(?:on|for)\s+(?:(?:my|a|the|your|their|our)\s+)?phones?)(?![A-Za-z])|모바일|스마트폰|휴대폰|핸드폰/gi,
+  ],
+  [
+    'desktop',
+    /パソコン|デスクトップ|(?<![A-Za-z])(?:PC|PCs|desktops?|laptops?|large\s+screens?|wide\s+screens?|(?:on|for)\s+(?:(?:my|a|the|your|their|our)\s+)?computers?)(?![A-Za-z])|데스크톱|데스크탑|컴퓨터|노트북/gi,
+  ],
+];
+/** 端末の言い方と、続く助詞（「スマホでの」「모바일에서」）。日本語・韓国語の節の区切りでは、助詞と同じに読む */
+const DEVICE_JOIN = new RegExp(
+  `(?:${DEVICE_WORDS.map(([, re]) => re.source).join('|')})(?:\\s*(?:版|向け|の?表示|の?画面|용|화면))?(?:\\s*(?:で|では|での|にて|에서|에서는|에서의))?`,
+  'gi',
+);
+export function devicesIn(text: string): Device[] {
+  return DEVICE_WORDS.filter(([, re]) => new RegExp(re.source, re.flags).test(text)).map(
+    ([d]) => d,
+  );
+}
+/** 並び・表示（layout）のどの面か：順番（order）・表示（hidden）。配置・レイアウトだけの言い方は両方 */
+export type LayoutAspect = 'order' | 'hidden';
+const LAYOUT_ORDER =
+  /並び|順番|順序|位置|先頭|一番上|一番下|最初|最後|\b(?:order|orders|ordering|position|positions|arrangement|sequence|top|bottom|first|last|above|below|before|after)\b|순서|위치|맨\s*위|맨\s*아래|처음|마지막|위로|아래로/i;
+const LAYOUT_HIDE =
+  /非表示|隠|見せない|表示しない|\b(?:hide|hides|hidden|unhide\w*|visible|visibility|invisible)\b|숨기|숨겨|안\s*보이|보이지\s*않/i;
+const LAYOUT_GENERIC = /配置|レイアウト|\blayout\b|배치|레이아웃/i;
+/**
+ * ほかの項目すべて（「ほかの項目も」「all other fields」「나머지 항목」）。限定（だけ・only）と一緒に「変える」の節に
+ * あれば、依頼は食い違う（P1-A-004 の 6 回目）。全体の広さ（ページ全体・すべての見出し）は含めない
+ */
+const OTHERS =
+  /ほか|他の|他は|他も|その他|それ以外|残り|\beverything\b|\banything\b|\bthe\s+rest\b|\bother\s+(?:parts?|fields?|sections?|elements?|content|text|things?)\b|다른|나머지|그\s*외/i;
+
+/** 新しい文言（置き換えの値）。候補が 2 つ以上のときは、区切りが決まらない（どれでもよい） */
+export interface Literal {
+  /** 文言を入れる項目（決まらないときは null） */
+  field: FieldKind | null;
+  values: string[];
+  /** かぎかっこ・引用符の中（区切りがはっきりしている） */
+  quoted: boolean;
+  /**
+   * 置き換えの形（「見出しを「…」に」「to "…"」「"…"로」・項目の後のコロン）で入れる項目が決まった文言。false は、
+   * 節の変える項目が 1 つなので、その項目の文言とみなしたもの（「ボタンの文言「資料を請求」を短くして」の「資料を
+   * 請求」は、今の文言を指していることがある）
+   */
+  placed?: boolean;
+  /** 節に、文言のほかに変える言葉（変えて・短く・shorten・줄여 など）がある */
+  verbal?: boolean;
+}
+
+export interface EditRequest {
+  /** 変えるように頼まれた項目（「変える」の手がかりがある節の項目だけ） */
+  modify: FieldKind[];
+  /** 変えないように頼まれた項目（否定・保持・禁止の手がかりがある節の項目） */
+  keep: FieldKind[];
+  /** 名指ししたが、変えるのか変えないのか読めなかった項目（変えてよい根拠にしない） */
+  unresolved: FieldKind[];
+  /** 「変える」と「変えない」の両方を頼まれた項目（確かめる） */
+  conflicts: FieldKind[];
+  /** 限定（only・だけ・のみ・만）した項目（「…以外は変えないで」の項目を含む） */
+  exclusive: FieldKind[];
+  /** 限定した部品の種類（「特長だけ」） */
+  exclusiveSections: SectionKind[];
+  /** 「ほかは変えないで」「everything else unchanged」「以外は変えないで」 */
+  protectRest: boolean;
+  /**
+   * 依頼の単位の限定（only・だけ・만 が、項目の言葉に付かなくても。「Only make it brighter」）。変える項目が決まらなければ
+   * 確かめる（P1-A-004 の 5 回目）
+   */
+  exclusiveCue: boolean;
+  /** 「変える」の節で名指しした部品の種類（場所の指定） */
+  sections: SectionKind[];
+  /** 変えないように頼まれた部品の種類（「特長はそのまま」） */
+  keepSections: SectionKind[];
+  /**
+   * 変えるとも変えないとも読めない節で名指しした部品の種類（「The features section is sacred」）。変えてよい根拠にも
+   * 守る根拠にもしない（契約で、その部品を変えてよい範囲に含めるなら確かめる。P1-A-004 の 5 回目）
+   */
+  unresolvedSections: SectionKind[];
+  /** 対象を指す今の文言（「私たちについて」の本文の「私たちについて」） */
+  references: string[];
+  /** 新しい文言（かっこの中と、かっこのない置き換え。後方互換のため値だけ） */
+  replacements: string[];
+  /** 「変える」の節の新しい文言と、入れる項目 */
+  literals: Literal[];
+  /** 「全体」「ほか」「everything」など、範囲の広い変更 */
+  broad: boolean;
+  /** 追加・削除・移動・非表示など、項目の文言の書き換えでない変更 */
+  structural: boolean;
+  structure: Structure[];
+  /** 「変える」の節の文（新しい文言を除く。ページの追加などの読み取りに使う） */
+  changeText: string;
+  /** かっこのない新しい文言（区切りを推し量ったもの）。確かめの質問で、かっこで囲むように頼む */
+  inferredLiterals: string[];
+  /** かっこで示した文言がある */
+  hasQuoted: boolean;
+  /** 変える（または向きの読めない）節で名指しした端末（P1-A-004 の 6 回目） */
+  devices: Device[];
+  /** 変えないように頼まれた端末（「PC はそのまま」） */
+  keepDevices: Device[];
+  /** 並び・表示の変更の面（順番・表示）。並び・表示の言葉がなければ空 */
+  layoutAspects: LayoutAspect[];
+  /**
+   * 「変える」の節で名指しした項目ごとの、追加・削除・移動・非表示の言葉（同じ節のもの）。cta はボタンだけの言い方
+   * （ボタンそのもの）で、ctaLabel・ctaAction はボタンの文言・リンク先の言い方（P1-A-004 の 6 回目：項目の削除と
+   * ボタンそのものの削除を分ける）
+   */
+  fieldOps: Partial<Record<FieldKind | 'cta', Structure[]>>;
+  /** 「変える」の節の、ほかの項目すべて（「ほかの項目も」「all other fields」） */
+  broadOther: boolean;
+  /**
+   * ほかの部品を基準にした位置（P1-A-004 の 7 回目：「CTA の下へ」の CTA は動かす対象・変える項目ではなく、位置の基準）
+   */
+  positions: PositionRef[];
+  /** 移動先（先頭・末尾。「一番上へ」「to the bottom」「맨 위로」） */
+  destination: Destination | null;
+  /** 変える節の数値（「回転の速さを 3 に」「to 3」「3으로」。かっこの文言の中は読まない） */
+  numbers: number[];
+  /** 倍率（半分・2 倍・halve・double・절반） */
+  factor: number | null;
+  /** 数値の向き（速く・遅く・明るく・暗く・近づけ・遠ざけ） */
+  trends: Trend[];
+  /** 追加する数（「1 つ」「a」「one」「하나」。数のない複数形は上限なし。書いていなければ 1） */
+  quantity: Quantity;
+  /** 明示した禁止（「URL は変えない」「部品を足さない・消さない」「見出しを足さない」） */
+  prohibit: Prohibition[];
+  /** 変えないように頼まれたが、項目として読めなかったもの（範囲を狭めない契約にはせず確かめる） */
+  keepUnknown: string[];
+  /** 名指ししたページ（「トップの」「product page」「제품 페이지」）と、その役割 */
+  pageRefs: PageRef[];
+  /** 「URL を変えて」：ページの URL かボタンのリンク先か決まらない（確かめる） */
+  urlAmbiguous: boolean;
+  /**
+   * 節ごとの依頼（P1-A-004 の 7 回目：対象・項目・端末・操作を節ごとに結び付ける）。変える節が 2 つ以上で、端末・操作・
+   * 位置・同じ項目の繰り返しがあるときだけ。節ごとの依頼の clauses は空
+   */
+  clauses: EditRequest[];
+}
+
+/** 位置の基準との関係（後ろ＝下、前＝上、横＝決まらない） */
+export type Relation = 'after' | 'before' | 'adjacent';
+export interface PositionRef {
+  relation: Relation;
+  /** 基準：部品の種類・項目の言葉・今の文言（かっこ） */
+  ref: { type?: SectionKind; field?: FieldKind | 'cta' | 'url'; text?: string };
+  /** 基準の言葉（確かめの質問に使う） */
+  raw: string;
+}
+export type Destination = 'first' | 'last';
+export type Trend = 'faster' | 'slower' | 'brighter' | 'darker' | 'closer' | 'farther';
+export interface Quantity {
+  /** 数（null は上限なし） */
+  max: number | null;
+  min: number;
+  /** 数を書いた（a・one・1 つ・하나を含む） */
+  explicit: boolean;
+}
+/** 禁止の対象：項目・部品の種類・部品（種類なし）・ページ */
+export type ProhibitTarget =
+  | { k: 'field'; field: FieldKind }
+  | { k: 'type'; type: SectionKind }
+  | { k: 'sections' }
+  | { k: 'pages' };
+export interface Prohibition {
+  target: ProhibitTarget;
+  ops: Structure[];
+}
+/** ページの名指しの役割：場所（そのページの中を変える）・行き先（リンク先）・作るページ・変えないページ */
+export type PageRole = 'locator' | 'destination' | 'created' | 'keep';
+export type PageKindWord = 'home' | 'product' | 'service' | 'case' | 'about' | 'contact';
+export interface PageRef {
+  text: string;
+  kind: PageKindWord | null;
+  role: PageRole;
+}
+
+interface Piece {
+  term?: Term;
+  text: string;
+  /** 新しい文言を入れる項目（置き換えの形から決まったもの） */
+  field?: FieldKind;
+  /** 区切りの決まらない文言の候補（「Design and Color」と「Design」） */
+  values?: string[];
+  /** 区切りの決まらない文言に含めた、後ろの項目の言葉 */
+  absorbed?: FieldKind[];
+  quoted?: boolean;
+  /**
+   * リンク先を名指しする言葉（「to the product page」「製品のページに」）：節を「変える」にするが、文言ではない（入れる
+   * 値はページの名指しから決める。P1-A-004 の 7 回目）
+   */
+  destination?: boolean;
+  /** 位置の基準（P 印）にした言葉の、基準との関係 */
+  relation?: Relation;
+}
+
+type Pol = 'keep' | 'change' | null;
+interface Unit {
+  text: string;
+  pol: Pol;
+  lang?: Lang;
+  /**
+   * 「…を保ったまま」「…を変えずに」「…는 유지하면서」のような従属の節（日本語・韓国語）。この節の項目は節の向き
+   * （変えない）だが、前の述語のない節には、後ろに主な述語の節があればそちらの向きを引き継がせる
+   */
+  sub?: boolean;
+  /** 向きを引き継いだ節の文（述語の言葉を読む） */
+  predText?: string;
+  /**
+   * 「変える」の手がかりがかっこの文言だけで、後ろに述語のない節（「主ボタンの文「…」を、」）。後ろの主な述語の節が
+   * 項目を名指ししない述語だけ（「書き換えて」「変えないで」）なら、その向きと述語を引き継ぐ
+   */
+  weak?: boolean;
+  /** 述語がなく、前（英語）・次（日本語・韓国語）の節の向きを引き継ぐ */
+  inherit?: boolean;
+  /** 限定の手がかり（only・だけ・のみ・만）がある */
+  only?: boolean;
+  /** 「…以外」「except …」：項目は逆の向き。rest は「ほかの全体」を含める */
+  except?: boolean;
+  rest?: boolean;
+  /** 比べる相手の項目（変える項目ではない）の印 */
+  compareFrom?: number;
+}
+
+// ---- 位置・移動先・数・倍率・向き・ページ（P1-A-004 の 7 回目） ----
+
+// ほかの部品を基準にした位置（「CTA の下へ」「below the text section」「본문 섹션 아래로」）。基準の言葉（F・S・T 印）は
+// 位置の基準（P 印）にして、変える項目・動かす対象として数えない
+const POS_MARK = '([FST]\\d+)';
+const POS_EN = new RegExp(
+  `\\b((?:right|directly|immediately|just)\\s+(?:below|under|after|above|before)|below|under(?:neath)?|beneath|after|following|above|over|before|ahead\\s+of|in\\s+front\\s+of|next\\s+to|beside|alongside|near)\\s+(?:(?:the|our|this|that|its)\\s+)?${POS_MARK}`,
+  'gi',
+);
+const POS_JA = new RegExp(
+  `${POS_MARK}\\s*(?:の\\s*)?(?:(?:部品|セクション|ブロック|部分)\\s*)?(?:の|より)\\s*(真下|すぐ下|下|真上|すぐ上|上|後ろ|後|あと|前|次|手前|横|隣|そば)(?!さい|げ|が|手|記|位|幅|回|半|述|ほど)`,
+  'g',
+);
+const POS_KO = new RegExp(
+  `${POS_MARK}\\s*(?:섹션\\s*)?(?:의|보다)?\\s*(?:바로\\s*)?(아래|밑|위(?!치)|뒤|앞|다음|옆)`,
+  'g',
+);
+function relationOf(word: string): Relation {
+  if (/below|under|beneath|after|following|下|後|あと|次|아래|밑|뒤|다음/i.test(word))
+    return 'after';
+  if (/above|over|before|ahead|front|上|前|手前|위|앞/i.test(word)) return 'before';
+  return 'adjacent';
+}
+// 移動先（先頭・末尾）。「トップ」はページの名前にも使うので含めない
+const DEST_FIRST =
+  /\b(?:to|at|on)\s+(?:the\s+)?(?:very\s+)?(?:top|beginning|start|front)\b|\bfirst\b|一番上|いちばん上|最上部|先頭|最初|맨\s*위|맨\s*앞|처음|첫\s*번째/i;
+const DEST_LAST =
+  /\b(?:to|at|on)\s+(?:the\s+)?(?:very\s+)?(?:bottom|end)\b|\blast\b|一番下|いちばん下|最下部|最後|末尾|맨\s*아래|맨\s*뒤|마지막|끝으로/i;
+// 数値（「to 3」「3 に」「3으로」）。数・個数・倍率・単位の付いた数は除く
+const NUMBER: RegExp[] = [
+  /\b(?:to|at|into|=)\s*(-?\d+(?:\.\d+)?)(?![\dA-Za-z_]|\.\d)(?!\s*(?:%|px|em|rem|x\b|times\b|倍|items?\b|sections?\b|pages?\b|fields?\b))/gi,
+  // 述語を省いた依頼（「回転の速さを3に」「회전 속도를 3으로」）も、節・文の終わりなら数値として読む（変える言葉として読むのと
+  // 同じ形。値を読まずに変えてよい範囲だけを作らない）
+  /(-?\d+(?:\.\d+)?)\s*(?:に|へ)(?=\s*(?:変え|変更|設定|して|する|上げ|下げ|直し|調整|そろえ|揃え|[、，,。.!！?？]|$))/g,
+  /(-?\d+(?:\.\d+)?)\s*(?:으로|로)(?=\s*(?:바꿔|바꾸|변경|설정|해|하|올려|내려|맞춰|조정|[、，,。.!！?？]|$))/g,
+];
+// 倍率
+const FACTOR: [RegExp, number | null][] = [
+  [/\bhalve[sd]?\b|\bhalving\b|\bin\s+half\b|\bby\s+half\b|\bhalf\b|半分|半減|절반|반으로/i, 0.5],
+  [/\bdouble[sd]?\b|\bdoubling\b|\btwice\b|二倍|두\s*배/i, 2],
+  [/\btriple[sd]?\b|\btripling\b|三倍|세\s*배/i, 3],
+  [/\b(\d+(?:\.\d+)?)\s*(?:x|times)\b|(\d+(?:\.\d+)?)\s*倍|(\d+(?:\.\d+)?)\s*배/i, null],
+];
+// 数値の向き
+const TRENDS: [Trend, RegExp][] = [
+  ['faster', /\bfaster\b|\bquicker\b|\bspeed\s+up\b|速く|早く|빠르게/i],
+  ['slower', /\bslower\b|\bslow\s+down\b|遅く|ゆっくり|느리게|천천히/i],
+  ['brighter', /\bbrighter\b|\bbrighten\w*|明るく|밝게/i],
+  ['darker', /\bdarker\b|\bdarken\w*|\bdimmer\b|暗く|어둡게/i],
+  ['closer', /\bcloser\b|\bzoom\s+in\b|近づけ|寄せ|寄って|ズームイン|가깝게|확대/i],
+  [
+    'farther',
+    /\bfarther\b|\bfurther\s+away\b|\bzoom\s+out\b|遠ざけ|引いて|離して|ズームアウト|멀리|축소/i,
+  ],
+];
+// 追加する数
+const QTY_WORDS: [RegExp, number][] = [
+  [
+    /\b(?:a|an|one|single|another)\b|1\s*つ|一つ|ひとつ|1\s*件|一件|1\s*個|一個|하나|한\s*개|1\s*개/i,
+    1,
+  ],
+  [/\btwo\b|\bpair\s+of\b|2\s*つ|二つ|ふたつ|2\s*件|2\s*個|두\s*개|2\s*개/i, 2],
+  [/\bthree\b|3\s*つ|三つ|みっつ|3\s*件|3\s*個|세\s*개|3\s*개/i, 3],
+];
+const QTY_DIGIT =
+  /\b(\d{1,2})\s+(?:new\s+)?(?:[a-z]+\s+){0,2}(?:sections?|pages?|items?|fields?|buttons?|questions?|entries|cards?|rows?|images?|photos?)\b|(\d{1,2})\s*(?:つ|件|個|ページ|개|페이지)/i;
+const QTY_MANY =
+  /\b(?:some|several|multiple|few|many|more)\b|\b(?:sections|pages|items|fields|buttons|questions|entries|cards|rows|images|photos)\b|いくつか|複数|数件|여러|몇\s*개/i;
+// 部品・ページそのものの言葉（禁止の対象）
+const SECTION_NOUN = /\bsections?\b|\bblocks?\b|部品|セクション|ブロック|섹션|블록/i;
+const PAGE_NOUN = /\bpages?\b|ページ|頁|페이지/i;
+
+// ページの名指し
+const PAGE_KIND_WORDS: [PageKindWord, RegExp][] = [
+  ['home', /^(?:home|top|front|main|index|トップ|ホーム|홈|메인|첫)$/i],
+  ['product', /^(?:products?|製品|商品|プロダクト|제품|상품)$/i],
+  ['service', /^(?:services?|サービス|서비스)$/i],
+  ['case', /^(?:cases?|case\s+stud(?:y|ies)|事例|導入事例|施工事例|実績|사례|도입\s*사례)$/i],
+  ['about', /^(?:about(?:\s+us)?|company|会社概要|会社案内|私たちについて|회사\s*소개|소개)$/i],
+  ['contact', /^(?:contact(?:\s+us)?|inquiry|問い合わせ|お問い合わせ|資料請求|문의|연락처?)$/i],
+];
+const PAGE_REF_RE: RegExp[] = [
+  /\b((?:home|top|front|main|index)\s*page)\b/gi,
+  // 「the product page title」「the product page URL」も、そのページの名指し（項目の言葉は名前に入れない）
+  /\b((?:[a-z][\w'-]*\s+){0,2}[a-z][\w'-]*)\s+page\b/gi,
+  // 並べた名指し（「トップと製品ページの…」）も読む（8 回目：並べたページの片方を落として、もう片方だけの契約にしない）
+  /(トップ|ホーム)(?:ページ)?(?=\s*(?:の|で|に|を|は|へ|から|も|と|や|・|、))/g,
+  /([一-龯ァ-ヶーA-Za-z0-9]{1,12})の?\s*(?:ページ|頁)/g,
+  /(홈\s*페이지|홈페이지|메인\s*페이지|첫\s*페이지)/g,
+  /([가-힣A-Za-z0-9]+)\s*페이지/g,
+];
+const PAGE_STOP =
+  /^(?:the|this|that|a|an|one|new|another|whole|entire|same|each|every|current|selected|single|other|my|our|your|their|its|any|all|full|separate|landing\s+page|この|その|あの|同じ|全|各|新しい|新規|新|別|次|前|全体|どの|すべての|全ての|이|그|저|같은|모든|각|새|새로운|다른|전체|어느|해당)$/i;
+// ページの名前にならない英語の語（動詞・副詞・前置詞・限定の言葉）
+const PAGE_NOT_NAME =
+  /^(?:only|just|solely|change|update|edit|modify|redesign|rewrite|make|move|add|create|build|remove|delete|hide|show|replace|set|put|keep|leave|do|don't|not|never|to|of|on|in|into|onto|for|from|at|by|with|and|or|but|without|please|its|it|is|are|be)$/i;
+function pageKind(word: string): PageKindWord | null {
+  const w = word.replace(/\s*(?:page|ページ|頁|페이지)$/i, '').trim();
+  return PAGE_KIND_WORDS.find(([, re]) => re.test(w))?.[0] ?? null;
+}
+/** 依頼の文の中のページの名指し（ページの言葉の前の語。「the product page」→ product） */
+export function pageRefsIn(
+  text: string,
+): { text: string; kind: PageKindWord | null; at: number; end: number }[] {
+  const out: { text: string; kind: PageKindWord | null; at: number; end: number }[] = [];
+  for (const re of PAGE_REF_RE) {
+    re.lastIndex = 0;
+    for (const m of text.matchAll(re)) {
+      // ページの言葉の直前の、名前らしい語だけ（後ろから、冠詞・指示の語・動詞・副詞の前まで。最大 3 語。
+      // 「Change only the product page」→ product、「Redesign the whole page」→ なし）
+      const parts = m[1]!.trim().split(/\s+/);
+      const name: string[] = [];
+      for (let k = parts.length - 1; k >= 0 && name.length < 3; k--) {
+        if (PAGE_STOP.test(parts[k]!) || PAGE_NOT_NAME.test(parts[k]!)) break;
+        name.unshift(parts[k]!);
+      }
+      const word = name.join(' ');
+      if (!word || PAGE_STOP.test(word)) continue;
+      // 名指しの位置は名前の始まり（「link to the product page」の to ではなく product。前の語で行き先を読む）
+      const at = m.index! + Math.max(0, m[0].lastIndexOf(name[0]!, m[1]!.length));
+      if (out.some((o) => at < o.end && o.at < at + m[0].length)) continue;
+      out.push({ text: word, kind: pageKind(word), at, end: at + m[0].length });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+// URL・メールアドレス（かっこのない値も、利用者の示した値として扱う）
+const BARE_VALUE =
+  /https?:\/\/[^\s"'」』）)<>、。]+[^\s"'」』）)<>、。.,!?]|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+
+/** 文の中に残った新しい文言の印か（置き換えて捨てた印は数えない） */
+const isR = (s: string, i: number) => s.includes(mark('R', i));
+
+const neutral = (text: string) => NEUTRAL.reduce((t, re) => t.replace(re, ' '), text);
+
+const fieldOf = (t: Term | undefined): FieldKind | undefined =>
+  t?.k === 'F'
+    ? t.field === 'cta'
+      ? 'ctaLabel'
+      : t.field === 'url'
+        ? undefined
+        : t.field
+    : undefined;
+
+export function parseEditRequest(instruction: string): EditRequest {
+  const pieces: Piece[] = [];
+  const push = (k: string, p: Piece) => {
+    pieces.push(p);
+    return mark(k, pieces.length - 1);
+  };
+  const restore = (x: string): string =>
+    x.replace(MARK, (_m, _k: string, i: string) => restore(pieces[Number(i)]!.text));
+  // 1. かっこの中（新しい文言、または対象を指す今の文言）。かっこのない URL・メールアドレスも、利用者の示した値として
+  //    かっこと同じに扱う（中の「.」「/」で文・節を分けない。P1-A-004 の 7 回目）
+  let s = instruction
+    .normalize('NFKC')
+    .replace(QUOTED, (_m, ...g: unknown[]) =>
+      push('R', {
+        text: String(g.slice(0, 8).find((x) => x !== undefined) ?? ''),
+        quoted: true,
+      }),
+    )
+    .replace(BARE_VALUE, (m) => push('R', { text: m, quoted: true }));
+  // 2. 項目・部品の種類・全体の言葉
+  for (const [term, re] of VOCAB) {
+    re.lastIndex = 0;
+    s = s.replace(re, (m) => push(term.k, { term, text: m }));
+  }
+  // 3. 対象を指す今の文言（「私たちについて」の本文）は、新しい文言ではない
+  s = s
+    .replace(REFERENCE_PAIR, (_m, r: string) => r.replace('\uE000R', '\uE000T'))
+    .replace(REFERENCE, (_m, r: string) => r.replace('\uE000R', '\uE000T'))
+    .replace(
+      REFERENCE_AFTER,
+      (_m, head: string, r: string) => head + r.replace('\uE000R', '\uE000T'),
+    );
+  // 3b. 位置の基準（「CTA の下へ」の CTA・「below the text section」の text section）：変える項目・動かす対象ではない
+  //     （P1-A-004 の 7 回目）。印を P にし、基準との関係を記録する
+  const toP = (m: string, rel: string) => {
+    const [, k, i] = /\uE000([FST])(\d+)\uE001/.exec(m)!;
+    const p = pieces[Number(i)]!;
+    if (k === 'T') p.term = undefined;
+    p.relation = relationOf(rel);
+    return m.replace(`\uE000${k}`, '\uE000P');
+  };
+  s = s
+    .replace(POS_EN, (m, rel: string, mk: string) => m.replace(mk, toP(mk, rel)))
+    .replace(POS_JA, (m, mk: string, rel: string) => m.replace(mk, toP(mk, rel)))
+    .replace(POS_KO, (m, mk: string, rel: string) => m.replace(mk, toP(mk, rel)));
+  // 4. かっこのない置き換え（項目の言葉の後・前の新しい文言）。中の項目の言葉は読まない
+  // 最後の項目の言葉が、文言かリンク先かを決めないボタンの言葉（button・ボタン・버튼）か
+  const genericCta = (head: string): boolean => {
+    const ms = [...head.matchAll(MARK)].filter((m) => m[1] === 'F');
+    const t = ms.length ? pieces[Number(ms.at(-1)![2])]!.term : undefined;
+    return t?.k === 'F' && t.field === 'cta';
+  };
+  const lastField = (head: string): FieldKind | undefined => {
+    const ms = [...head.matchAll(MARK)].filter((m) => m[1] === 'F');
+    return ms.length ? fieldOf(pieces[Number(ms.at(-1)![2])]!.term) : undefined;
+  };
+  const replaceWith =
+    (bad: RegExp, fieldHead: 'head' | 'tail') =>
+    (m: string, head: string, body: string, tail?: string, lead = ''): string => {
+      const value = body.replace(/^[\s:：=→-]+/, '').trim();
+      let field = lastField(fieldHead === 'head' ? head : (tail ?? ''));
+      // かっこの中の文言で始まる値：区切りは利用者の示したかっこ。入れる項目だけを記録し、かっこの後ろ（「and nothing
+      // else」など）は文言に含めず、節の読み取りに残す（P1-A-004 の 4 回目）
+      const only = new RegExp(`^${R}`).exec(value);
+      if (only && pieces[Number(/\d+/.exec(only[0])![0])]!.quoted) {
+        // かっこの中の文言：入れる項目だけを記録する
+        const p = pieces[Number(/\d+/.exec(only[0])![0])]!;
+        if (field && !p.field) p.field = field;
+        return m;
+      }
+      if (!value || bad.test(value)) return m;
+      if (STATE_VALUE.test(value)) return m;
+      if (field && NUMERIC_FIELDS.includes(field) && NUMERIC_VALUE.test(value)) return m;
+      // リンクの動詞で始まる置き換え（「Link the hero button to the product page」）：ボタン（文言かリンク先か決めない
+      // 言葉）の置き換えの値は、リンク先（P1-A-004 の 8 回目の受け入れの表：行き先をボタンの文言の候補にして、リンク先
+      // の決まりを落とし、文言を変える許可を残していた）
+      if (field === 'ctaLabel' && genericCta(head) && LINK_VERB.test(restore(lead)))
+        field = 'ctaAction';
+      const destination = field === 'ctaAction' && !ACTION_VALUE.test(restore(value));
+      return `${head}${push('R', { text: restore(value), field, ...(destination ? { destination } : {}) })}${typeof tail === 'string' ? tail : ''}`;
+    };
+  s = s
+    .replace(EN_REPLACE_BEFORE, (m, head: string, body: string, tail: string) =>
+      replaceWith(EN_NOT_REPLACEMENT, 'tail')(m, head, body, tail),
+    )
+    .replace(EN_REPLACE, (m, head: string, body: string, at: number, whole: string) => {
+      // 置き換えの節の始まり（文・節の区切りの後）から項目の言葉までの文（リンクの動詞を読む）
+      const before = whole.slice(0, at);
+      const lead = before.slice(
+        Math.max(
+          0,
+          ...[...before.matchAll(/[.;!?\n,]|\band\b|\bthen\b/gi)].map(
+            (x) => x.index! + x[0].length,
+          ),
+        ),
+      );
+      // 「to New Light and nothing else」：否定の全体の言葉（nothing else・no other …）の前で文言を切る（切った後ろは
+      // 「ほかは変えない」の節。限定が増えるだけで、変えてよい範囲は広がらない）。否定でない全体の言葉（and everything
+      // else）では切らない（切ると「全体を変える」になり、区切りの推し量りで範囲が広がる）
+      // 追加の動詞の節の「<項目> to <部品>」（「Add an image to the homepage hero」）は、置き場所（足す先）で、新しい文言
+      // ではない（P1-A-004 の 9 回目の表：名指ししたページを文言として読み捨て、対象の特定の推論の結果の別のページの部品に
+      // 結び付けていた）。置き換えにせず、ページ・部品の名指しとして読む
+      if (ADD_VERB_LEAD.test(restore(lead)) && /\b(?:to|into|onto)\s*$/i.test(head)) return m;
+      const cut = new RegExp(`^(.*?)(\\s+(?:and|&)\\s+\uE000B(\\d+)\uE001.*)$`).exec(body);
+      if (cut && EN_NEG.test(restore(pieces[Number(cut[3])]!.text))) {
+        const kept = cut[1]!;
+        return (
+          replaceWith(EN_NOT_REPLACEMENT, 'head')(head + kept, head, kept, undefined, lead) +
+          cut[2]!
+        );
+      }
+      return replaceWith(EN_NOT_REPLACEMENT, 'head')(m, head, body, undefined, lead);
+    });
+  for (const re of [SOV_REPLACE.ja, SOV_REPLACE.ko])
+    s = s.replace(re, (m, head: string, body: string, tail: string) => {
+      const value = body.trim();
+      if (
+        SOV_NOT_REPLACEMENT.test(value) ||
+        SOV_NOT_REPLACEMENT.test(value + tail.trim()) ||
+        NEGATED_PREDICATE.test(value)
+      )
+        return m;
+      return replaceWith(/^$/, 'head')(m, head, body, tail);
+    });
+  s = s.replace(SOV_COLON, (m, head: string, body: string) =>
+    replaceWith(/^$/, 'head')(m, head, body),
+  );
+  // 5. 区切りの決まらない置き換え（「to Design and Color」）：文言の候補を 2 つにし、後ろの項目の言葉は変える項目にしない
+  s = s.replace(AMBIGUOUS_TAIL, (m, r: string, tail: string, at: number, all: string) => {
+    const p = pieces[Number(/\d+/.exec(r)![0])]!;
+    if (p.quoted) return m;
+    // 後ろに全体の言葉が続くのは、否定（「and nothing else」）のときだけ（否定でなければ従来どおり読む）
+    const next = /^\s+(?:and|&)\s+\uE000B(\d+)\uE001/.exec(all.slice(at + m.length));
+    if (next && !EN_NEG.test(restore(pieces[Number(next[1])]!.text))) return m;
+    const absorbed = [...tail.matchAll(MARK)]
+      .map((x) => fieldOf(pieces[Number(x[2])]!.term))
+      .filter((f): f is FieldKind => !!f);
+    return push('R', {
+      text: `${p.text}${restore(tail)}`,
+      values: [`${p.text}${restore(tail)}`, p.text],
+      field: p.field,
+      absorbed,
+    });
+  });
+
+  // 6. 「nothing but X」は限定（新しい文言を取り出した後なので、文言は変えない）
+  s = s.replace(/\bnothing\s+(?:but|except|other\s+than|else\s+but)\b/gi, ' only ');
+  // 7. 文・節に分けて、節ごとに「変える」「変えない」「読めない」を決める。否定・保持の手がかりは、印にした言葉の中も
+  //    読む（P1-A-004 の 4 回目）：かっこのない新しい文言は区切りを推し量って取り出したもの（「サブタイトルは変更されない
+  //    ようにして」の「変更されないよう」）、全体の言葉は数量の言葉を含む（「nothing else」）。手がかりを隠すのは、
+  //    利用者が区切りを示したかっこの中だけ
+  const cueSource = (x: string): string =>
+    x.replace(MARK, (m, k: string, i: string) => {
+      const p = pieces[Number(i)]!;
+      return (k === 'R' && !p.quoted) || k === 'B' ? ` ${restore(p.text)} ` : m;
+    });
+  const units: Unit[] = [];
+  for (const sentence of s.split(/[。．！？!?;；\n]+|\.(?=\s|$)/)) {
+    if (!sentence.trim()) continue;
+    const plain = sentence.replace(MARK, ' ');
+    const lang: Lang = /[가-힯ᄀ-ᇿ]/.test(plain) ? 'ko' : /[぀-ヿ㐀-鿿]/.test(plain) ? 'ja' : 'en';
+    units.push(
+      ...resolveUnits(
+        lang === 'en' ? englishUnits(sentence, cueSource) : sovUnits(sentence, lang, cueSource),
+        lang,
+      ).map((u) => ({ ...u, lang })),
+    );
+  }
+
+  // 8. 項目ごとにまとめる。変える節が 2 つ以上で、端末・操作・位置・同じ項目の繰り返しがあるときは、節ごとにもまとめる
+  //    （P1-A-004 の 7 回目：対象・項目・端末・操作を節ごとに結び付け、節をまたいだ掛け合わせで許可を広げない）
+  const ctx: Ctx = { pieces, restore, s };
+  const whole = aggregate(units, ctx);
+  // 節の対象（名指ししたページと部品の種類）。同じ述語を引き継ぐ節でも、別の対象を名指しすれば別の節にする（「Change the
+  // homepage hero heading to … and the product page hero subheading to …」。P1-A-004 の 8 回目：ページ・部品と項目・値の
+  // 結び付けを節ごとに保ち、名指ししたページを、対象の特定の推論の結果で置き換えない）
+  const targetOf = (u: Unit): string => {
+    const a = aggregate([u], ctx);
+    const pages = a.pageRefs
+      .filter((r) => r.role === 'locator')
+      .map((r) => r.kind ?? r.text.toLowerCase())
+      .sort();
+    return pages.length || a.sections.length
+      ? `${pages.join(',')}|${[...a.sections].sort().join(',')}`
+      : '';
+  };
+  const groups = new Map<string, Unit[]>();
+  const latest = new Map<string, { key: string; target: string }>();
+  for (const u of units) {
+    if (u.pol !== 'change') continue;
+    const base = u.predText ?? u.text;
+    const target = targetOf(u);
+    let cur = latest.get(base);
+    if (!cur) cur = { key: base, target };
+    else if (target && cur.target && target !== cur.target)
+      cur = { key: `${base}\u0000${groups.size}`, target };
+    else if (target && !cur.target) cur = { ...cur, target };
+    latest.set(base, cur);
+    groups.set(cur.key, [...(groups.get(cur.key) ?? []), u]);
+  }
+  let clauses: EditRequest[] = [];
+  // 変える項目も操作もない節（「제품 페이지로 연결되는」のような修飾の節・部品の名指しだけの節）は、節として数えず、
+  // 後ろ（なければ前）の、変える項目か操作のある節に付ける
+  const active = (g: Unit[]) => {
+    const a = aggregate(g, ctx);
+    return a.modify.length > 0 || a.structure.length > 0 || a.broad;
+  };
+  const merged: Unit[][] = [];
+  let pending: Unit[] = [];
+  for (const g of groups.values()) {
+    if (!active(g)) {
+      pending.push(...g);
+      continue;
+    }
+    merged.push([...pending, ...g]);
+    pending = [];
+  }
+  if (pending.length && merged.length) merged[merged.length - 1]!.push(...pending);
+  if (merged.length >= 2) {
+    const subs = merged.map((g) => aggregate(g, ctx));
+    const seen = new Map<FieldKind, number>();
+    for (const c of subs) for (const f of new Set(c.modify)) seen.set(f, (seen.get(f) ?? 0) + 1);
+    const repeated = [...seen.values()].some((n) => n > 1);
+    const dims = subs.some(
+      (c) => c.devices.length || c.structure.length || c.positions.length || c.destination,
+    );
+    // 節ごとに別の対象（ページ・部品）を名指ししていれば、節に分ける（項目・値を、名指しした対象に結び付ける。8 回目）
+    const named = merged.map((g) => g.map(targetOf).find(Boolean) ?? '').filter(Boolean);
+    const targets = new Set(named).size >= 2;
+    if (repeated || dims || targets) clauses = subs.map((c) => ({ ...c, clauses: [] }));
+  }
+  return { ...whole, clauses };
+}
+
+interface Ctx {
+  pieces: Piece[];
+  restore: (x: string) => string;
+  s: string;
+}
+
+/** 依頼の単位（または 1 つの節）の節をまとめる */
+function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
+  const { pieces, restore, s } = ctx;
+  const modify = new Set<FieldKind>();
+  const keep = new Set<FieldKind>();
+  const unresolved = new Set<FieldKind>();
+  const exclusive = new Set<FieldKind>();
+  const exclusiveSections = new Set<SectionKind>();
+  const sections = new Set<SectionKind>();
+  const keepSections = new Set<SectionKind>();
+  const changeSections = new Set<SectionKind>();
+  const unresolvedSections = new Set<SectionKind>();
+  const references: string[] = [];
+  const literals: Literal[] = [];
+  const structure = new Set<Structure>();
+  let broad = false;
+  let protectRest = false;
+  let broadOther = false;
+  const changeText: string[] = [];
+  const devices = new Set<Device>();
+  const keepDevices = new Set<Device>();
+  const fieldOps: Partial<Record<FieldKind | 'cta', Set<Structure>>> = {};
+  const positions: PositionRef[] = [];
+  let destination: Destination | null = null;
+  const numbers: number[] = [];
+  let factor: number | null = null;
+  const trends = new Set<Trend>();
+  let quantity: Quantity = { min: 1, max: 1, explicit: false };
+  const prohibit: Prohibition[] = [];
+  const keepUnknown: string[] = [];
+  const pageRefs: PageRef[] = [];
+  let urlAmbiguous = false;
+  for (const u of units) {
+    // 端末：新しい文言・対象を指す今の文言の中は読まない（項目の言葉は元に戻して読む）。リンク先の名指し（destination）
+    // は文言ではないので戻す（ページの名指しとして読む）
+    const blank = (k: string, i: string) =>
+      (k === 'R' && !pieces[Number(i)]!.destination) || k === 'T';
+    const plain = u.text.replace(MARK, (_m, k: string, i: string) =>
+      blank(k, i) ? ' ' : restore(pieces[Number(i)]!.text),
+    );
+    for (const d of devicesIn(plain)) (u.pol === 'keep' ? keepDevices : devices).add(d);
+    const all = [...u.text.matchAll(MARK)];
+    for (const m of all) {
+      const p = pieces[Number(m[2])]!;
+      if (m[1] === 'T') references.push(p.text);
+      if (m[1] === 'R' && p.absorbed) for (const f of p.absorbed) unresolved.add(f);
+    }
+    const reorder = new Set<FieldKind>();
+    const terms = termsIn(u.text, pieces, u.compareFrom, reorder);
+    // リンクの言葉（項目の言葉として読んだ文頭のリンクの動詞「Link the hero button to …」も含める。8 回目）
+    const action = ACTION_CUE.test(u.text.replace(MARK, ' ')) || LINK_VERB.test(restore(u.text));
+    // 追加・削除・移動・非表示・表示の言葉（述語を引き継いだ節は、述語の節の言葉も読む）。移動の節の「表示」は移動の言い方
+    const predPlain = u.predText
+      ? u.predText.replace(MARK, (_m, k: string, i: string) =>
+          k === 'R' || k === 'T' ? ' ' : restore(pieces[Number(i)]!.text),
+        )
+      : '';
+    let kinds = STRUCTURE.filter(([, re]) => re.test(`${plain} ${predPlain}`)).map(([k]) => k);
+    // 「項目の順番を入れ替えて」「입력란 순서만 바꿔」：持ち主の中の並べ替え
+    if (reorder.size && !kinds.includes('move')) kinds.push('move');
+    if (kinds.includes('move')) kinds = kinds.filter((k) => k !== 'show');
+    // 足す先のボタン（「ボタンに文言を追加」「Add a link to the hero button」）：同じ節に足すもの（ボタンの文言・
+    // リンク先など）の言葉があれば、ボタンそのものは足すものではない（ボタンを足す依頼にしない。P1-A-004 の 7 回目の行列）
+    // 足すものの言葉は、この節か、述語を引き継いだ節（「버튼에 / 링크를 추가해서」）にある
+    const objectTerm = (t: Term | undefined) =>
+      t?.k === 'F' && t.field !== 'cta' && t.field !== 'url';
+    const ctaIsTarget =
+      kinds.includes('add') &&
+      (terms.some(objectTerm) ||
+        [...(u.predText ?? '').matchAll(MARK)].some(
+          (m) => m[1] === 'F' && objectTerm(pieces[Number(m[2])]!.term),
+        )) &&
+      [...u.text.matchAll(MARK)].some((m) => {
+        const t = pieces[Number(m[2])]!.term;
+        if (m[1] !== 'F' || t?.k !== 'F' || t.field !== 'cta') return false;
+        const after = u.text.slice(m.index! + m[0].length);
+        const before = u.text.slice(0, m.index!);
+        return (
+          /^\s*(?:に|へ|에|에게)/.test(after) ||
+          /\b(?:to|on|onto|into)\s+(?:the\s+|this\s+|our\s+|its\s+)?(?:\S+\s+){0,2}$/i.test(before)
+        );
+      });
+    const add = (set: Set<FieldKind>, t: Term, pol: Pol) => {
+      if (t.k !== 'F') return;
+      if (t.field === 'url') {
+        // URL だけの言い方：変えない指示ではページの URL とボタンのリンク先の両方を守る。変える指示は決まらない
+        if (pol === 'keep') set.add('slug').add('ctaAction');
+        else if (pol === 'change') urlAmbiguous = true;
+        else set.add('slug').add('ctaAction');
+        return;
+      }
+      if (t.field !== 'cta') set.add(t.field);
+      else if (pol === 'keep') set.add('ctaLabel').add('ctaAction');
+      else set.add(action ? 'ctaAction' : 'ctaLabel');
+    };
+    // ページの名指しと、その役割
+    for (const r of pageRefsIn(plain)) {
+      const before = plain.slice(0, r.at);
+      const after = plain.slice(r.end);
+      const created =
+        kinds.includes('add') &&
+        (/\b(?:add|create|make|build|insert)\w*\s+(?:(?:a|an|one|another|new|two|three|\d+|only|just)\s+)*$/i.test(
+          before,
+        ) ||
+          /新しい\s*$|새\s*(?:로운\s*)?$/.test(before) ||
+          /^\s*(?:を|를|을)?\s*(?:だけ|のみ|만)?\s*(?:を|를|을)?\s*(?:\d+\s*つ|ひとつ|一つ|하나)?\s*(?:新しく|新規に?|새로)?\s*(?:追加|作成|作って|つくって|増やして|足して|추가|만들|생성)/.test(
+            after,
+          ));
+      const destination =
+        (terms.some((t) => t.k === 'F' && t.field === 'ctaAction') || action) &&
+        (/\b(?:to|towards?|into)\s+(?:the\s+|our\s+)?$/i.test(before) ||
+          /^\s*(?:へ|に|の?\s*リンク)/.test(after) ||
+          /^\s*(?:으로|로|(?:의\s*)?링크)/.test(after));
+      pageRefs.push({
+        text: r.text,
+        kind: r.kind,
+        role:
+          u.pol === 'keep' ? 'keep' : created ? 'created' : destination ? 'destination' : 'locator',
+      });
+    }
+    if (u.rest && u.pol === 'change') broad = broadOther = true;
+    if (u.rest && u.pol === 'keep') protectRest = true;
+    if (u.pol === 'keep' && kinds.length) {
+      // 明示した禁止（P1-A-004 の 7 回目）：「見出しを足さない」は新しい見出しを作らせない（今ある見出しは守る対象に
+      // しない）。消さない・動かさない・隠さないは、今ある値も守る
+      const preserve = kinds.some((k) => k !== 'add');
+      let named = false;
+      for (const t of terms) {
+        if (t.k === 'F') {
+          named = true;
+          const fs = new Set<FieldKind>();
+          add(fs, t, 'keep');
+          for (const f of fs) {
+            prohibit.push({ target: { k: 'field', field: f }, ops: kinds });
+            if (preserve) keep.add(f);
+          }
+        } else if (t.k === 'S') {
+          named = true;
+          prohibit.push({ target: { k: 'type', type: t.type }, ops: kinds });
+          if (preserve) keepSections.add(t.type);
+        } else if (t.k === 'B') {
+          named = true;
+          protectRest = true;
+        }
+      }
+      const bare = plain.replace(/\s+/g, ' ');
+      if (!named) {
+        if (SECTION_NOUN.test(bare)) prohibit.push({ target: { k: 'sections' }, ops: kinds });
+        else if (PAGE_NOUN.test(bare) && !pageRefsIn(plain).length)
+          prohibit.push({ target: { k: 'pages' }, ops: kinds });
+        else keepUnknown.push(bare.trim());
+      }
+      continue;
+    }
+    if (u.pol === 'keep' && !terms.length) {
+      const what = protectedNoun(plain, u.lang ?? 'en');
+      if (what && !pageRefsIn(plain).length) keepUnknown.push(what);
+    }
+    for (const t of terms) {
+      // 足す先のボタンは、変える項目にしない（足すものの項目だけ）
+      if (ctaIsTarget && t.k === 'F' && t.field === 'cta') continue;
+      if (u.pol === 'change') {
+        add(modify, t, 'change');
+        if (u.only) add(exclusive, t, 'change');
+        if (t.k === 'S') {
+          sections.add(t.type);
+          changeSections.add(t.type);
+          if (u.only) exclusiveSections.add(t.type);
+        }
+        if (t.k === 'B') {
+          broad = true;
+          if (all.some((m) => m[1] === 'B' && OTHERS.test(restore(pieces[Number(m[2])]!.text))))
+            broadOther = true;
+        }
+      } else if (u.pol === 'keep') {
+        add(keep, t, 'keep');
+        if (t.k === 'S') keepSections.add(t.type);
+        if (t.k === 'B') protectRest = true;
+      } else {
+        add(unresolved, t, null);
+        if (t.k === 'S') {
+          sections.add(t.type);
+          unresolvedSections.add(t.type);
+        }
+      }
+    }
+    if (u.pol === 'change') {
+      const text = u.text.replace(MARK, (_m, k: string, i: string) =>
+        k === 'R' && !pieces[Number(i)]!.destination ? ' ' : restore(pieces[Number(i)]!.text),
+      );
+      changeText.push(text);
+      for (const kind of kinds) structure.add(kind);
+      for (const t of terms)
+        if (t.k === 'F' && t.field !== 'url' && !(ctaIsTarget && t.field === 'cta')) {
+          const set = (fieldOps[t.field] ??= new Set<Structure>());
+          for (const kind of kinds) set.add(kind);
+        }
+      // 位置の基準（P 印）
+      for (const m of all.filter((x) => x[1] === 'P')) {
+        const p = pieces[Number(m[2])]!;
+        const t = p.term;
+        positions.push({
+          relation: p.relation ?? 'adjacent',
+          ref:
+            t?.k === 'S' ? { type: t.type } : t?.k === 'F' ? { field: t.field } : { text: p.text },
+          raw: p.text,
+        });
+      }
+      // 移動先・数値・倍率・向き・数（かっこの中・対象を指す今の文言は読まない）
+      if (kinds.includes('move')) {
+        const strong = (re: RegExp) => re.test(plain);
+        const first = strong(DEST_FIRST);
+        const last = strong(DEST_LAST);
+        if (first !== last) destination = first ? 'first' : 'last';
+      }
+      for (const re of NUMBER) {
+        re.lastIndex = 0;
+        for (const m of plain.matchAll(re)) numbers.push(Number(m[1]));
+      }
+      for (const [re, n] of FACTOR) {
+        const m = re.exec(plain);
+        if (!m) continue;
+        factor = n ?? Number(m[1] ?? m[2] ?? m[3]);
+        break;
+      }
+      for (const [trend, re] of TRENDS) if (re.test(plain)) trends.add(trend);
+      if (kinds.includes('add')) quantity = quantityOf(plain);
+      // 新しい文言：入れる項目が置き換えの形で決まったもの。決まらなければ、節の変える項目が 1 つのときはその項目
+      const unitFields = new Set<FieldKind>();
+      for (const t of terms) add(unitFields, t, 'change');
+      // 文言のほかに、今ある文言を作り変える言葉があるか（文言・項目の印を除いて読む。値を入れる言葉があれば数えない）
+      const plainText = `${u.text} ${u.predText ?? ''}`.replace(MARK, ' ');
+      const lang = u.lang ?? 'ja';
+      const verbal = TRANSFORM[lang].test(plainText) && !ASSIGN[lang].test(plainText);
+      for (const m of all.filter((x) => x[1] === 'R')) {
+        const p = pieces[Number(m[2])]!;
+        if (p.destination) continue;
+        const field = p.field ?? (unitFields.size === 1 ? [...unitFields][0]! : null);
+        literals.push({
+          field,
+          values: p.values ?? [p.text],
+          quoted: !!p.quoted,
+          placed: !!p.field,
+          verbal,
+        });
+      }
+    }
+  }
+  // ほかの項目すべて：「変える」の節の広い言葉に加えて、読めない節の「다른 것도」「the other parts too」も数える（広い
+  // 変更を頼んだ依頼だけ。変えない節の「ほかはそのまま」は数えない）
+  if (
+    broad &&
+    units.some(
+      (u) =>
+        u.pol !== 'keep' &&
+        [...u.text.matchAll(MARK)].some(
+          (m) => m[1] === 'B' && OTHERS.test(restore(pieces[Number(m[2])]!.text)),
+        ),
+    )
+  )
+    broadOther = true;
+  // 足し先の項目（「メニューに製品のページの項目を追加」「양식에 항목을 추가」）：足す節の一般の「項目」は、前の節で
+  // 名指しした持ち主（メニュー・フォーム）の項目（一覧を持つ部品の項目にしない。P1-A-004 の 7 回目の行列）
+  if (modify.has('items') && structure.has('add') && !sections.size) {
+    const owner = (['navigation', 'form'] as const).find((f) => unresolved.has(f) || modify.has(f));
+    if (owner) {
+      modify.delete('items');
+      modify.add(owner);
+      if (exclusive.delete('items')) exclusive.add(owner);
+      const ops = fieldOps.items ?? new Set<Structure>();
+      delete fieldOps.items;
+      const set = (fieldOps[owner] ??= new Set<Structure>());
+      for (const k of ops) set.add(k);
+    }
+  }
+  for (const f of [...modify, ...keep]) unresolved.delete(f);
+  for (const t of [...changeSections, ...keepSections]) unresolvedSections.delete(t);
+  // 依頼の単位の限定：かっこの中を除いた文（項目の言葉・かっこのない文言は元の文字に戻す）で読む
+  const unitMarks = new Set(units.flatMap((u) => [...u.text.matchAll(MARK)].map((m) => m[0])));
+  const cueText = units
+    .map((u) => u.text)
+    .join(' ')
+    .replace(MARK, (m, _k: string, i: string) => {
+      const p = pieces[Number(i)]!;
+      return p.quoted || !unitMarks.has(m) ? ' ' : restore(p.text);
+    });
+  const exclusiveCue = units.some((u) => u.only) || ONLY_CUE.some((re) => re.test(cueText));
+  const inUnits = (i: number) => units.some((u) => u.text.includes(mark('R', i)));
+  return {
+    modify: [...modify],
+    keep: [...keep],
+    unresolved: [...unresolved],
+    conflicts: [...modify].filter((f) => keep.has(f)),
+    exclusive: [...exclusive],
+    exclusiveSections: [...exclusiveSections],
+    protectRest,
+    exclusiveCue,
+    sections: SECTION_WORDS.map(([t]) => t).filter((t) => sections.has(t)),
+    keepSections: SECTION_WORDS.map(([t]) => t).filter((t) => keepSections.has(t)),
+    unresolvedSections: SECTION_WORDS.map(([t]) => t).filter((t) => unresolvedSections.has(t)),
+    references,
+    replacements: [...s.matchAll(MARK)]
+      .filter((m) => m[1] === 'R' && !pieces[Number(m[2])]!.destination)
+      .map((m) => restore(pieces[Number(m[2])]!.text)),
+    literals,
+    broad,
+    structural: structure.size > 0,
+    structure: [...structure],
+    changeText: changeText.join('\n'),
+    inferredLiterals: pieces
+      .filter((p, i) => !p.quoted && !p.destination && isR(s, i) && inUnits(i))
+      .map((p) => p.text),
+    hasQuoted: pieces.some((p) => p.quoted),
+    devices: [...devices],
+    keepDevices: [...keepDevices],
+    layoutAspects: layoutAspects(changeText.join('\n'), structure),
+    fieldOps: Object.fromEntries(Object.entries(fieldOps).map(([k, v]) => [k, [...v]])),
+    broadOther,
+    positions,
+    destination,
+    numbers: [...new Set(numbers)],
+    factor,
+    trends: [...trends],
+    quantity,
+    prohibit,
+    keepUnknown,
+    pageRefs,
+    urlAmbiguous,
+  };
+}
+
+/** 追加する数（「a」「one」「1 つ」「하나」→ 1、数のない複数・「いくつか」→ 上限なし。書いていなければ 1） */
+function quantityOf(text: string): Quantity {
+  const d = QTY_DIGIT.exec(text);
+  if (d) {
+    const n = Number(d[1] ?? d[2]);
+    return { min: n, max: n, explicit: true };
+  }
+  if (/\b(?:some|several|multiple|few|many)\b|いくつか|複数|数件|여러|몇\s*개/i.test(text))
+    return { min: 1, max: null, explicit: false };
+  for (const [re, n] of QTY_WORDS) if (re.test(text)) return { min: n, max: n, explicit: true };
+  if (QTY_MANY.test(text)) return { min: 1, max: null, explicit: false };
+  return { min: 1, max: 1, explicit: false };
+}
+
+const EN_PROTECT_OBJECT =
+  /\b(?:keep|keeping|leave|leaving|preserve|preserving|retain|retaining|maintain|maintaining|protect|protecting|change|changing|touch|touching|modify|modifying|alter|altering|edit|editing|rename|renaming|replace|replacing|update|updating)\s+(?:(?:the|our|any|its|their|my|your|all|of)\s+)*([a-z][\w-]*)/gi;
+const EN_SUBJECT = /^\s*(?:and\s+|but\s+|while\s+)?(?:the|our|its|their|my|your)\s+([a-z][\w-]*)/i;
+const EN_PRONOUN =
+  /^(?:it|its|them|they|this|that|these|those|anything|everything|nothing|something|too|so|as|same|unchanged|untouched|intact|the|a|an|much|more|less|other|others|rest|else|in|on|at|to|for|with|short|shorter|brief|simple|clear|concise|under|below|within|way|tone|style|feel|look|vibe|voice|mood|atmosphere|quality|meaning|facts?|information|content|details?)$/i;
+const JA_PROTECT_NOUN = /([一-龯ァ-ヶーA-Za-z0-9]{2,})(?:は|を|も)/g;
+const JA_PRONOUN =
+  /^(?:これ|それ|あれ|ここ|そこ|ほか|他|残り|全体|すべて|全て|全部|内容|事実|意味|雰囲気|印象|トーン|口調|感じ|情報|詳細)$/;
+const KO_PROTECT_NOUN = /([가-힣A-Za-z0-9]{2,})(?:은|는|을|를|도)(?=\s|$)/g;
+const KO_PRONOUN =
+  /^(?:이것|그것|저것|나머지|전체|전부|모두|다른|내용|사실|의미|분위기|느낌|톤|정보)$/;
+
+/**
+ * 変えないように頼まれた節で、項目として読めなかった名詞（「do not change the brand slogan」の slogan）。項目・部品・
+ * ページの言葉がなく、守る対象の名詞があるときだけ。内容・事実・雰囲気・口調のような、決定的に確かめられない品質の
+ * 求めは数えない（契約で守れないが、範囲を広げる根拠にもしない）
+ */
+function protectedNoun(plain: string, lang: Lang): string | null {
+  const text = plain.replace(/\s+/g, ' ');
+  if (lang === 'en') {
+    for (const m of text.matchAll(EN_PROTECT_OBJECT)) if (!EN_PRONOUN.test(m[1]!)) return m[1]!;
+    const subj = EN_SUBJECT.exec(text)?.[1];
+    return subj && !EN_PRONOUN.test(subj) ? subj : null;
+  }
+  const re = lang === 'ja' ? JA_PROTECT_NOUN : KO_PROTECT_NOUN;
+  const pron = lang === 'ja' ? JA_PRONOUN : KO_PRONOUN;
+  const verb = lang === 'ja' ? JA_CHANGE : KO_CHANGE;
+  const neg = lang === 'ja' ? JA_NEG : KO_NEG;
+  re.lastIndex = 0;
+  for (const m of text.matchAll(re)) {
+    const w = m[1]!;
+    if (pron.test(w) || verb.test(w) || neg.test(w) || /[지게고서]$/.test(w)) continue;
+    return w;
+  }
+  return null;
+}
+
+/** 並び・表示の変更の面（順番・表示）。配置・レイアウトの言葉は両方、移動は順番、非表示は表示 */
+function layoutAspects(text: string, structure: Set<Structure>): LayoutAspect[] {
+  if (LAYOUT_GENERIC.test(text)) return ['order', 'hidden'];
+  const out = new Set<LayoutAspect>();
+  if (structure.has('move') || LAYOUT_ORDER.test(text)) out.add('order');
+  if (structure.has('hide') || structure.has('show') || LAYOUT_HIDE.test(text)) out.add('hidden');
+  return [...out];
+}
+
+/**
+ * 節の中の項目・部品の種類・全体の印。「ボタンの色」「button color」「제목 색상」のように、項目の言葉の直後に別の
+ * 項目の言葉が続くときは、前の言葉は場所の指定（変えるのは後の項目）として数えない。比べる相手（compareFrom の後）は
+ * 数えない
+ */
+/**
+ * 並んだ 2 つの項目の言葉（「項目の順番」「SEO の説明」「メニューの項目」）の合わせ方。持ち主の項目が決まるものだけ
+ * 持ち主を残す（P1-A-004 の 7 回目の行列：前の言葉を説明の語として捨て、「項目の順番」を部品の並びにしていた）。
+ * reorder は、持ち主の中の並べ替え（一覧の項目・入力欄・メニュー）
+ */
+const COMPOSE: { owner: string[]; attr: string[]; keep: 'owner'; reorder?: boolean }[] = [
+  { owner: ['items', 'form', 'navigation'], attr: ['layout'], keep: 'owner', reorder: true },
+  { owner: ['seo'], attr: ['body', 'heading', 'pageTitle'], keep: 'owner' },
+  { owner: ['navigation'], attr: ['items'], keep: 'owner' },
+  { owner: ['form'], attr: ['items'], keep: 'owner' },
+];
+function termsIn(
+  text: string,
+  pieces: Piece[],
+  compareFrom?: number,
+  reorder?: Set<FieldKind>,
+): Term[] {
+  const found = [...text.matchAll(MARK)].filter(
+    (m) =>
+      m[1] !== 'R' &&
+      m[1] !== 'T' &&
+      m[1] !== 'P' &&
+      (compareFrom === undefined || m.index! < compareFrom),
+  );
+  const fieldAt = (m: RegExpMatchArray) => {
+    const t = pieces[Number(m[2])]!.term;
+    return t?.k === 'F' ? t.field : undefined;
+  };
+  const drop = new Set<number>();
+  found.forEach((m, i) => {
+    const next = found[i + 1];
+    if (!next || m[1] !== 'F' || next[1] !== 'F') return;
+    const between = text.slice(m.index! + m[0].length, next.index!);
+    if (!/^\s*(?:'s|の|의)?\s*$/.test(between)) return;
+    const [a, b] = [fieldAt(m), fieldAt(next)];
+    const rule = COMPOSE.find((r) => r.owner.includes(a ?? '') && r.attr.includes(b ?? ''));
+    if (rule) {
+      drop.add(i + 1);
+      if (rule.reorder) reorder?.add(a as FieldKind);
+    } else drop.add(i);
+  });
+  const terms = found.filter((_m, i) => !drop.has(i)).map((m) => pieces[Number(m[2])]!.term!);
+  // 同じ節にメニューと一覧の項目の言葉があり、一覧を持つ部品を名指ししていない（「メニューに製品のページの項目を追加」）：
+  // 項目はメニューの項目（一覧の項目にしない）
+  const has = (f: string) => terms.some((t) => t.k === 'F' && t.field === f);
+  if (has('navigation') && has('items') && !terms.some((t) => t.k === 'S'))
+    return terms.filter((t) => !(t.k === 'F' && t.field === 'items'));
+  return terms;
+}
+
+/**
+ * 英語：節（読点・and・but・without・except など）に分ける。否定・保持の手がかりがあれば「変えない」、なければ変える
+ * 動詞・新しい文言があれば「変える」、項目の言葉と接続の言葉だけの節は前の節を引き継ぎ、それ以外は「読めない」
+ */
+function englishUnits(sentence: string, expand: (x: string) => string): Unit[] {
+  const out: Unit[] = [];
+  for (const text of sentence.split(EN_SPLIT)) {
+    if (!text?.trim()) continue;
+    const cue = neutral(expand(text).replace(MARK, (_m, k: string) => (k === 'R' ? ' ' : ' x ')));
+    const except = EN_EXCEPT.test(text);
+    const neg = EN_NEG.test(cue) && !EN_KEEP_AS_CHANGE.test(cue);
+    const pol: Pol = except ? null : neg ? 'keep' : EN_CHANGE.test(text) ? 'change' : null;
+    const cmp = EN_COMPARE.exec(text);
+    out.push({
+      text,
+      pol,
+      inherit: !except && pol === null && EN_COORD.test(text),
+      only: EN_ONLY.test(cue),
+      except,
+      rest: false,
+      ...(cmp ? { compareFrom: cmp.index } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * 日本語・韓国語：項目の言葉（と接続の言葉）の後の述語までを 1 つの節にする。述語に否定・保持の手がかりがあれば
+ * 「変えない」、変える言葉・新しい文言があれば「変える」、助詞だけなら次の節の述語を引き継ぎ、それ以外は「読めない」。
+ * 「…以外」「… 말고」の節は、その項目を述語の逆の向きにする（「見出し以外は変えないで」→ 見出しは変える・ほかは変えない）
+ */
+function sovUnits(sentence: string, lang: 'ja' | 'ko', expand: (x: string) => string): Unit[] {
+  const neg = lang === 'ja' ? JA_NEG : KO_NEG;
+  const change = lang === 'ja' ? JA_CHANGE : KO_CHANGE;
+  const out: Unit[] = [];
+  const nounRe = new RegExp(`^${NOUN}$`);
+  for (const chunk of sentence.split(/[、，,()（）]/)) {
+    let cur = '';
+    let afterMark = false;
+    const units: string[] = [];
+    for (const part of chunk.split(new RegExp(`(${NOUN})`))) {
+      if (!part) continue;
+      if (nounRe.test(part)) {
+        // 前の項目の後に述語（助詞・接続の言葉でない文字）があれば、そこで節を切る
+        // 端末の言い方（「メインビジュアルのスマホでの配置」の「スマホでの」）は助詞と同じに読む（P1-A-004 の 6 回目）
+        const pred = afterMark
+          ? cur.slice(cur.lastIndexOf('\uE001') + 1).replace(DEVICE_JOIN, '')
+          : '';
+        if (
+          afterMark &&
+          !/^(?:\s|と|や|・|及び|および|ならびに|の|も|와|과|랑|이랑|하고|및|그리고|의|도)*$/.test(
+            pred,
+          )
+        ) {
+          units.push(cur);
+          cur = '';
+        }
+        cur += part;
+        afterMark = true;
+      } else cur += part;
+    }
+    if (cur) units.push(cur);
+    const evalUnit = (text: string): Unit => {
+      const first = text.search(new RegExp(NOUN));
+      const lastEnd = text.lastIndexOf('\uE001') + 1;
+      // 述語：最初の項目の言葉より後（「すみませんが」のような前置きは読まない）
+      const body = first >= 0 ? text.slice(first) : text;
+      const cue = neutral(expand(body).replace(MARK, ' '));
+      const pred = text.slice(lastEnd);
+      const exceptAt = SOV_EXCEPT.exec(body.replace(MARK, (m) => ' '.repeat(m.length)));
+      const marked = body.replace(new RegExp(NOUN, 'g'), ' ');
+      let pol: Pol = neg.test(cue) ? 'keep' : change.test(marked) ? 'change' : null;
+      let except = false;
+      let rest = false;
+      if (exceptAt && !(lang === 'ko' && /지\s*말고/.test(cue))) {
+        except = true;
+        rest = !NOT_REST.test(exceptAt[0]);
+        // 以外の後ろの述語の向き（なければ次の節の向き）
+        const after = body.slice(exceptAt.index + exceptAt[0].length);
+        pol = neg.test(neutral(expand(after).replace(MARK, ' ')))
+          ? 'keep'
+          : change.test(after.replace(new RegExp(NOUN, 'g'), ' '))
+            ? 'change'
+            : null;
+      }
+      // 比べる相手の節（「…と同じに」）：項目は数えないが、述語の向きは前の節が引き継ぐ
+      const cmp = SOV_COMPARE.test(pred);
+      const bare = SOV_PARTICLES.test(pred.replace(MARK, ' ').replace(DEVICE_JOIN, ''));
+      return {
+        text,
+        pol,
+        weak:
+          pol === 'change' &&
+          !except &&
+          bare &&
+          !change.test(marked.replace(new RegExp(R, 'g'), ' ')),
+        inherit: pol === null && !except && bare,
+        only: SOV_ONLY.test(text),
+        except,
+        rest,
+        ...(cmp ? { compareFrom: 0 } : {}),
+      };
+    };
+    for (const text of units) {
+      // 「事実を保ったまま半分に短くして」：従属の節（変えない・その目的語だけ）と、主な述語の節に分ける
+      const split = splitSub(text, lang, neg, expand);
+      if (split) {
+        out.push({ ...evalUnit(split.sub), sub: true }, evalUnit(split.main));
+        continue;
+      }
+      const u = evalUnit(text);
+      // 「ボタンはそのままで、」「제목은 그대로 두고,」：従属の節で終わる
+      if (SUB_TAIL[lang].test(text.replace(MARK, ' '))) u.sub = true;
+      out.push(u);
+    }
+  }
+  return out;
+}
+
+const SUB_TAIL: Record<'ja' | 'ko', RegExp> = {
+  ja: /(?:まま(?:で)?|ずに)\s*$/,
+  ko: /(?:면서|채로?|않고|두고)\s*$/,
+};
+
+/**
+ * 節の中の従属の節（「…を保ったまま」「…を変えずに」「…는 유지하면서」）の後に、今ある文言を作り変える主な述語が続く
+ * とき（否定・保持の手がかりなし）、従属の節（手がかりの前の最後の目的語の句から終わりまで）と、主な述語の節（それより
+ * 前の目的語と、後ろの述語）に分ける。従属の節の項目だけが「変えない」（「説明文を事実を保ったまま短く」の説明文は変える）
+ */
+function splitSub(
+  text: string,
+  lang: 'ja' | 'ko',
+  neg: RegExp,
+  expand: (x: string) => string,
+): { sub: string; main: string } | null {
+  for (const m of text.matchAll(SUB_END[lang])) {
+    const end = m.index! + m[0].length;
+    const tail = text.slice(end);
+    const tailPlain = tail.replace(MARK, ' ');
+    if (!TRANSFORM[lang].test(tailPlain) || neg.test(neutral(expand(tail).replace(MARK, ' '))))
+      continue;
+    const pre = text.slice(0, end);
+    const blank = pre.replace(MARK, (x) => ' '.repeat(x.length));
+    const cueAt = neg.exec(neutral(blank))?.index;
+    if (cueAt === undefined) continue;
+    const objects = [...blank.slice(0, cueAt).matchAll(SUB_OBJECT[lang])].map(
+      (x) => x.index! + x[0].length,
+    );
+    const start = objects.length >= 2 ? objects[objects.length - 2]! : 0;
+    return { sub: pre.slice(start), main: pre.slice(0, start) + tail };
+  }
+  return null;
+}
+
+/**
+ * 節の向きを決める。英語は前の節、日本語・韓国語は次の節の向きを引き継ぐ（述語のない節だけ）。「以外」の節は、項目を
+ * 逆の向き（except）にし、ほかの全体（rest）を述語の向きにする。引き継げない節は「読めない」のまま
+ */
+function resolveUnits(units: Unit[], lang: Lang): Unit[] {
+  const out = units.map((u) => ({ ...u }));
+  if (lang === 'en') {
+    let prev = null as Unit | null;
+    for (const u of out) {
+      if (u.except) {
+        // 「except …」：前の節の逆の向き。前の節の「ほか」が変えないなら、この項目は変える（限定）
+        if (prev?.pol) {
+          u.pol = prev.pol === 'keep' ? 'change' : 'keep';
+          u.only = prev.pol === 'keep';
+        }
+        continue;
+      }
+      if (u.inherit && prev?.pol) {
+        u.pol = prev.pol;
+        u.only = u.only || !!prev.only;
+        u.predText = prev.predText ?? prev.text;
+      }
+      if (u.pol) prev = u;
+    }
+    return out;
+  }
+  // 述語のない節は、後ろの主な述語の節（従属の節「…を保ったまま」を飛ばす）の向きを引き継ぐ。主な述語の節がなければ、
+  // 後ろの従属の節の向き（「見出しは、そのままで。」の見出しは変えない）
+  let next = null as Unit | null;
+  let nextAny = null as Unit | null;
+  for (let i = out.length - 1; i >= 0; i--) {
+    const u = out[i]!;
+    const from = next ?? nextAny;
+    if (u.weak && next?.pol && !/\uE000[FSB]\d+\uE001/.test(next.text)) {
+      u.pol = next.pol;
+      u.only = u.only || !!next.only;
+      u.predText = next.predText ?? next.text;
+    }
+    if (u.except) {
+      const pol: Pol = u.pol ?? from?.pol ?? null;
+      // 項目は逆の向き、ほかの全体は述語の向き
+      u.pol = pol === 'keep' ? 'change' : pol === 'change' ? 'keep' : null;
+      if (u.rest && pol) {
+        out.splice(i + 1, 0, { text: '', pol, rest: true });
+        if (pol === 'keep') u.only = true;
+      }
+      u.rest = false;
+      if (pol) next = nextAny = { text: '', pol };
+      continue;
+    }
+    if (u.inherit && from?.pol) {
+      u.pol = from.pol;
+      u.only = u.only || !!from.only;
+      u.predText = from.predText ?? from.text;
+    }
+    if (u.pol) {
+      nextAny = u;
+      if (!u.sub) next = u;
+    }
+  }
+  return out;
+}
+
+// ---- 文言でない項目の中の、具体的な項目（P1-A-004 の 5 回目） ----
+
+/** 項目の中の具体的な項目（基点からの相対のパス） */
+export type FamilyWithDetail = 'scene' | 'theme' | 'form' | 'items' | 'image';
+
+/**
+ * 項目の中の具体的な項目の言い方と、そのパス（3D は `pages[P].scene` から、色・フォントは `theme` から、フォームは
+ * `…props` から）。上から順に読み、読んだ所は消す（「回転の速さ」は速さだけで、回転のオン・オフは含めない）。
+ * 開発用の固定のサイトの 3D・テーマ・フォームの項目（document.ts の Scene・Theme・contact_form）から決めた
+ */
+const FAMILY_PARTS: Record<'scene' | 'theme' | 'form', [RegExp, string[], 'general'?][]> = {
+  scene: [
+    [
+      /(?:回転|回し|回る)(?:の|する)?\s*(?:速さ|速度|スピード)|\b(?:rotation|rotating|spin(?:ning)?|turning)\s+speed\b|\bspeed\s+of\s+(?:the\s+)?(?:rotation|spin)\b|회전\s*(?:의\s*)?속도/gi,
+      ['motion.rotateSpeed'],
+    ],
+    [
+      /速さ|速度|スピード|速く|遅く|ゆっくり|\bspeed\b|\bfaster\b|\bslower\b|\bslowly\b|\bquickly\b|속도|빠르게|느리게|천천히/gi,
+      ['motion.rotateSpeed'],
+    ],
+    [/スクロール|\bscroll\w*|스크롤/gi, ['motion.scrollLinked', 'steps']],
+    [
+      /回転|回(?=し|さ|す|せ|そ|っ)|\brotat\w*|\bspin\w*|\bturntable\b|회전/gi,
+      ['motion.autoRotate', 'motion.rotateSpeed'],
+      'general',
+    ],
+    [/(?:カメラ|視点)の?\s*高さ|\bcamera\s+height\b|카메라\s*(?:의\s*)?높이/gi, ['camera.height']],
+    [
+      /ズーム|距離|寄せ|寄って|近づけ|遠ざけ|引いて|\bzoom\w*|\bdistance\b|\bcloser\b|\bfarther\b|\bfurther\s+away\b|줌|거리|가깝게|멀리/gi,
+      ['camera.distance', 'mobile.distance'],
+    ],
+    [/画角|視野|\bfov\b|\bfield\s+of\s+view\b|화각|시야/gi, ['camera.fov']],
+    [
+      /カメラ|アングル|角度|\bcamera\b|\bangle\b|카메라|각도/gi,
+      ['camera', 'mobile.distance'],
+      'general',
+    ],
+    [
+      /明るさ|明るく|暗く|\bbright\w*|\bdark\w*|\bdimmer\b|\bintensity\b|밝기|밝게|어둡/gi,
+      ['lighting.intensity'],
+    ],
+    [/照明|ライティング|\blighting\b|조명|라이팅/gi, ['lighting'], 'general'],
+    [
+      /背景(?!画像)|\bbackground\b(?!\s+(?:image|photo|picture))|배경(?!\s*이미지)/gi,
+      ['background'],
+    ],
+    [
+      /アニメーション|モーション|動き|\banimations?\b|\bmotion\b|\bmovement\b|애니메이션|모션|움직임/gi,
+      ['motion', 'model.animation'],
+      'general',
+    ],
+    [/代替画像|代わりの画像|\bfallback\b|대체\s*이미지/gi, ['fallbackImage']],
+    [/ホットスポット|注釈|\bhotspots?\b|\bannotations?\b|핫스팟/gi, ['hotspots']],
+    [/モデル|\bmodel\b|모델/gi, ['model']],
+  ],
+  theme: [
+    [
+      /見出し(?:の)?\s*(?:フォント|書体)|\bheading\s+(?:font|typeface)s?\b|제목\s*(?:의\s*)?(?:글꼴|폰트)/gi,
+      ['typography.headingFont'],
+    ],
+    [
+      /本文(?:の)?\s*(?:フォント|書体)|\bbody\s+(?:font|typeface)s?\b|본문\s*(?:의\s*)?(?:글꼴|폰트)/gi,
+      ['typography.bodyFont'],
+    ],
+    [
+      /文字(?:の)?\s*(?:サイズ|大きさ)|フォントサイズ|\b(?:font|text)\s+size\b|글자\s*(?:의\s*)?크기|폰트\s*크기/gi,
+      ['typography.baseSize'],
+    ],
+    [
+      /フォント|書体|\bfonts?\b|\btypefaces?\b|\btypography\b|글꼴|폰트/gi,
+      ['typography.headingFont', 'typography.bodyFont'],
+      'general',
+    ],
+    [/背景色|背景の色|\bbackground\s+colou?r\b|배경\s*색상?/gi, ['colors.background']],
+    [
+      /メインカラー|メインの色|ブランドカラー|アクセントカラー|\b(?:primary|main|brand|accent)\s+colou?r\b|메인\s*(?:컬러|색상?)|기본\s*색상?|브랜드\s*(?:컬러|색상?)/gi,
+      ['colors.primary'],
+    ],
+    [/サブカラー|\bsecondary\s+colou?r\b|보조\s*(?:컬러|색상?)/gi, ['colors.secondary']],
+    [/文字色|文字の色|\btext\s+colou?r\b|글자\s*색상?/gi, ['colors.text', 'colors.mutedText']],
+    [/配色|色|カラー|\bcolou?rs?\b|\bpalette\b|색상?|컬러/gi, ['colors'], 'general'],
+    [
+      /背景(?!画像)|\bbackground\b(?!\s+(?:image|photo|picture))|배경(?!\s*이미지)/gi,
+      ['colors.background'],
+    ],
+    [/余白|間隔|\bspacing\b|\bpadding\b|\bmargins?\b|\bwhitespace\b|여백|간격/gi, ['spacing']],
+    [/角丸|角の丸み|\bradius\b|\brounded\b|\bcorners?\b|모서리/gi, ['radius']],
+  ],
+  form: [
+    [
+      /送信後の?\s*(?:文|メッセージ|表示)|完了(?:の)?\s*(?:メッセージ|文)|お礼の?\s*(?:文|メッセージ)|\b(?:success|thank[\s-]you|confirmation)\s+message\b|완료\s*메시지|감사\s*메시지/gi,
+      ['successMessage'],
+    ],
+    [/送信ボタン|\bsubmit\s+(?:button|label)\b|(?:제출|전송)\s*버튼/gi, ['submitLabel']],
+    [/入力欄|入力項目|\binput\s+fields?\b|\bfields?\b|입력란|입력\s*항목|필드/gi, ['fields']],
+    [/目的|\bpurpose\b|목적/gi, ['purpose']],
+  ],
+};
+
+/** 項目そのもの（具体的な項目を名指ししない言い方。「3D」「演出」「デザイン」「フォーム」） */
+const FAMILY_HEADS: Record<FamilyWithDetail, RegExp> = {
+  scene: /3D|立体|演出|シーン|\b3d\b|\bscenes?\b|연출|장면|입체/gi,
+  theme: /デザイン|スタイル|テーマ|\bdesign\b|\bstyle\b|\btheme\b|디자인|스타일|테마/gi,
+  form: /フォーム|\bforms?\b|양식|폼/gi,
+  items:
+    /項目|箇条書き|リスト|\bitems?\b|\bbullets?(?:\s+points?)?\b|\blist\b|\bentries\b|\bcards?\b|항목|목록|리스트/gi,
+  image:
+    /背景画像|画像|写真|イメージ|アイコン|動画|ロゴ|\bbackground\s+(?:image|photo|picture)s?\b|\bimages?\b|\bphotos?\b|\bpictures?\b|\bicons?\b|\blogos?\b|\bvideos?\b|배경\s*이미지|이미지|사진|아이콘|로고|동영상/gi,
+};
+
+/** 具体的な項目でない、項目の後の言葉（英語）。これ以外の言葉が続けば、読めない具体的な項目（「the 3D glow」） */
+const EN_PLAIN_AFTER = new Set(
+  (
+    'to so and or but only just please more less much a an the bit slightly little now into with for on in at of ' +
+    'look looks feel be is are was should must will would can could it its this that as than too very way again back ' +
+    'section sections part parts area here there page site settings setting scene scenes view display presentation ' +
+    'effect effects experience appearance overall whole entire completely entirely fully all everything nothing ' +
+    'unchanged untouched same different new while without except instead then also both either ' +
+    'from by about after before below above under over onto inside within across through up down out off order ordering'
+  ).split(' '),
+);
+const JA_PLAIN_AFTER =
+  /^(?:演出|表示|シーン|全体|部分|部品|見た目|雰囲気|印象|感じ|設定|デザイン|スタイル|テーマ|フォーム|項目|画像|写真|順番|順序|並び|並び順)$/;
+const KO_PLAIN_AFTER =
+  /^(?:연출|표시|장면|전체|부분|섹션|느낌|분위기|설정|디자인|스타일|테마|양식|폼|항목|이미지|사진|순서|배치)$/;
+
+export interface FamilyDetail {
+  /** 名指しした具体的な項目（基点からの相対のパス）。空なら項目そのもの */
+  parts: string[];
+  /** 項目の言葉に付いた、読めない具体的な項目の言葉（「the 3D glow」の glow） */
+  unmapped: string[];
+  /**
+   * 総称の言葉（回転・カメラ・照明）だけから読んだ項目（「回転」の自動回転と回転の速さ）。数値・倍率の依頼（「回転を半分に」
+   * 「回転を 3 に」）では、契約がこの中の数値の項目だけに絞る（P1-A-004 の 8 回目）
+   */
+  general: string[];
+}
+
+/**
+ * 依頼の「変える」の節の文から、文言でない項目（3D・色・フォーム・項目・画像）の中の具体的な項目を読む。具体的な項目が
+ * あれば、契約はその項目だけにする（「3D の回転の速さだけ」は回転の速さだけで、3D 全体ではない）。項目の言葉に読めない
+ * 言葉が付いていれば（「3D の光り方だけ」）、限定した依頼では確かめる（親の項目全体で代えない）
+ */
+export function familyDetail(field: FamilyWithDetail, changeText: string): FamilyDetail {
+  let text = changeText.normalize('NFKC');
+  const parts: string[] = [];
+  const generalParts: string[] = [];
+  const group = (p: string) => p.split('.')[0]!;
+  for (const [re, paths, general] of field in FAMILY_PARTS
+    ? FAMILY_PARTS[field as keyof typeof FAMILY_PARTS]
+    : []) {
+    re.lastIndex = 0;
+    if (!re.test(text)) continue;
+    re.lastIndex = 0;
+    text = text.replace(re, (m) => ' '.repeat(m.length));
+    // 総称の言葉（回転・カメラ・照明・フォント・色）は、同じまとまりの具体的な項目（回転の速さ・距離・明るさ）を
+    // 名指ししていれば、それに含める（「回転を遅く」は速さだけ、「カメラの距離」は距離だけ）
+    if (general && paths.some((p) => parts.some((x) => group(x) === group(p)))) continue;
+    for (const p of paths)
+      if (!parts.includes(p)) {
+        parts.push(p);
+        if (general) generalParts.push(p);
+      }
+  }
+  const unmapped: string[] = [];
+  const head = FAMILY_HEADS[field];
+  head.lastIndex = 0;
+  for (const m of text.matchAll(head)) {
+    const after = text.slice(m.index! + m[0].length);
+    const before = text.slice(0, m.index!);
+    // 英語：項目の言葉の後の語（「3D glow」）・前の「X of the」（「the glow of the 3D」）
+    const en = /^\s+([a-z][a-z'-]{2,})\b/i.exec(after)?.[1]?.toLowerCase();
+    if (en && !EN_PLAIN_AFTER.has(en)) unmapped.push(en);
+    const enBefore = /\b([a-z][a-z'-]{2,})\s+(?:of|for|on|in)\s+(?:the\s+|this\s+|our\s+|its\s+)?$/i
+      .exec(before)?.[1]
+      ?.toLowerCase();
+    if (enBefore && !EN_PLAIN_AFTER.has(enBefore)) unmapped.push(enBefore);
+    // 日本語：「3Dの光り方」（の の後、助詞・だけ・のみまで）
+    const ja = /^\s*の\s*([^\s、。,.!?！？]+)/
+      .exec(after)?.[1]
+      ?.split(/を|は|が|も|に|で|と|へ|だけ|のみ|や/)[0];
+    if (ja && !JA_PLAIN_AFTER.test(ja) && !JA_CHANGE.test(ja)) unmapped.push(ja);
+    // 韓国語：「3D 빛만」「3D의 빛」（助詞を除いた語）
+    const ko = /^\s*(?:의\s*)?([가-힯]+)/
+      .exec(after)?.[1]
+      ?.replace(/(?:만을|만은|만|을|를|은|는|이|가|도|의|에|으로|로)$/, '');
+    if (ko && !KO_PLAIN_AFTER.test(ko) && !KO_CHANGE.test(ko) && !KO_NEG.test(ko))
+      unmapped.push(ko);
+  }
+  return { parts, unmapped: [...new Set(unmapped)], general: generalParts };
+}

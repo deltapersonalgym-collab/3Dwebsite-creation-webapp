@@ -1,0 +1,29 @@
+# P1 の手順の画面の試験（コード ac87eb5 のビルド）
+# cd apps/web && E2E_AI_PIPELINE=p1 npx tsx scripts/e2e-prepare.ts && E2E_AI_PIPELINE=p1 npx playwright test \
+#   e2e/ai.spec.ts e2e/i18n.spec.ts e2e/visual-editor.spec.ts e2e/p1-render-review.spec.ts --trace off
+# 行の末尾は端末の幅で切れている。失敗の内容は visual-editor.spec.ts:85 の「回転だけ半分に」の提案が作られず、確かめの質問が出た（F25）。
+  ✓   1 [desktop] › e2e/ai.spec.ts:90:1 › 文章だけで初稿を作り、製品の回転だけを半分にして、取り消せる (13.6s)
+  ✓   2 [desktop] › e2e/i18n.spec.ts:96:1 › 韓国語の管理画面で、英語だけのサイトを新規に作る（説明は韓国語、サイトは
+  ✓   3 [desktop] › e2e/i18n.spec.ts:185:3 › 既存の日本語サイトに韓国語版・英語版を足す › 韓国語版を追加し、日本語の
+  ✓   4 [desktop] › e2e/i18n.spec.ts:255:3 › 既存の日本語サイトに韓国語版・英語版を足す › 韓国語の入力（IME）：変換中
+  ✓   5 [desktop] › e2e/i18n.spec.ts:299:3 › 既存の日本語サイトに韓国語版・英語版を足す › 日本語・韓国語だけ公開し、
+  ✓   6 [desktop] › e2e/i18n.spec.ts:362:1 › 管理画面を3言語で開き、辞書にないキー・ほかの言語の混入・はみ出しがない (1
+  ✓   7 [desktop] › e2e/p1-render-review.spec.ts:14:1 › 長い見出し・折り返す主ボタンを見つけ、その項目だけを直して欠陥を
+  ✘   8 [desktop] › e2e/visual-editor.spec.ts:85:1 › 既存サイトで、見出しの直接編集 → CTA の並べ替え → 3D の回転だけ AI で
+  ✓   9 [desktop] › e2e/visual-editor.spec.ts:256:1 › AI の提案を待つ間も手で編集でき、手の変更は消えない。後で手を入れた
+  ✓  10 [desktop] › e2e/visual-editor.spec.ts:324:1 › メインビジュアルの重ね要素：領域の中でドラッグ・キーボードで動かす
+  ✓  11 [desktop] › e2e/visual-editor.spec.ts:399:1 › 閲覧のみの利用者はキャンバスでも API でも編集できない (585ms)
+  ✓  12 [mobile-390] › e2e/ai.spec.ts:90:1 › 文章だけで初稿を作り、製品の回転だけを半分にして、取り消せる (12.5s)
+  ✓  13 [mobile-390] › e2e/i18n.spec.ts:96:1 › 韓国語の管理画面で、英語だけのサイトを新規に作る（説明は韓国語、サイト
+  -  14 [mobile-390] › e2e/i18n.spec.ts:185:3 › 既存の日本語サイトに韓国語版・英語版を足す › 韓国語版を追加し、日本語の
+  -  15 [mobile-390] › e2e/i18n.spec.ts:255:3 › 既存の日本語サイトに韓国語版・英語版を足す › 韓国語の入力（IME）：変換中
+  -  16 [mobile-390] › e2e/i18n.spec.ts:299:3 › 既存の日本語サイトに韓国語版・英語版を足す › 日本語・韓国語だけ公開し、
+  ✓  17 [mobile-390] › e2e/i18n.spec.ts:362:1 › 管理画面を3言語で開き、辞書にないキー・ほかの言語の混入・はみ出しがない
+  -  18 [mobile-390] › e2e/p1-render-review.spec.ts:14:1 › 長い見出し・折り返す主ボタンを見つけ、その項目だけを直して欠陥を
+  ✘  19 [mobile-390] › e2e/visual-editor.spec.ts:85:1 › 既存サイトで、見出しの直接編集 → CTA の並べ替え → 3D の回転だけ AI
+  ✓  20 [mobile-390] › e2e/visual-editor.spec.ts:256:1 › AI の提案を待つ間も手で編集でき、手の変更は消えない。後で手を入れ
+  ✓  21 [mobile-390] › e2e/visual-editor.spec.ts:324:1 › メインビジュアルの重ね要素：領域の中でドラッグ・キーボードで動か
+  -  22 [mobile-390] › e2e/visual-editor.spec.ts:399:1 › 閲覧のみの利用者はキャンバスでも API でも編集できない
+  2 failed
+  5 skipped
+  15 passed (3.3m)

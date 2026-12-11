@@ -1,0 +1,1919 @@
+{
+  "manifest": {
+    "startedAt": "2026-12-09T09:41:58.761Z",
+    "codeSha": "5cd5bae77c193be60d94627b3d8ad0467bec12f0",
+    "dataset": {
+      "name": "dev",
+      "version": "dev-2026-12-09.1",
+      "hash": "4ad5c68b072c2e08ce2c8d3fc406d0e7dd867a33b10922b7506c3e1cc5b1fcba"
+    },
+    "rubric": "rubric-2026-12-09.1",
+    "pipeline": {
+      "id": "p0",
+      "pipeline": "p0-09b7ee2",
+      "prompt": "prompt-2026-12-08.4-i18n",
+      "catalog": "catalog-2026-12-08.1"
+    },
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "label": "simulated",
+    "settings": {
+      "maxTokens": 6000,
+      "temperature": 0.2,
+      "responseFormat": "json_object",
+      "timeoutMs": 120000,
+      "review": "off",
+      "requestExtra": null,
+      "p1PageConcurrency": 3
+    },
+    "pricing": {
+      "inputYenPerMTok": 0,
+      "outputYenPerMTok": 0
+    },
+    "repeat": 1,
+    "only": null,
+    "host": {
+      "node": "v22.23.5",
+      "platform": "linux"
+    }
+  },
+  "results": [
+    {
+      "id": "D01",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "product_turntable",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 435,
+      "calls": 1,
+      "inputTokens": 1776,
+      "outputTokens": 1465,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1776,
+          "outputTokens": 1465,
+          "latencyMs": 403,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D02",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "product_turntable",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 408,
+      "calls": 1,
+      "inputTokens": 1664,
+      "outputTokens": 1257,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1664,
+          "outputTokens": 1257,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D03",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "product_turntable",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1659,
+      "outputTokens": 1209,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1659,
+          "outputTokens": 1209,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D04",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "scroll_explainer",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 406,
+      "calls": 1,
+      "inputTokens": 1668,
+      "outputTokens": 1284,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1668,
+          "outputTokens": 1284,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D05",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "scroll_explainer",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1577,
+      "outputTokens": 1064,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1577,
+          "outputTokens": 1064,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D06",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "scroll_explainer",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 409,
+      "calls": 1,
+      "inputTokens": 1611,
+      "outputTokens": 1058,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1611,
+          "outputTokens": 1058,
+          "latencyMs": 403,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D07",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "spatial_exhibit",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 408,
+      "calls": 1,
+      "inputTokens": 1628,
+      "outputTokens": 1248,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1628,
+          "outputTokens": 1248,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D08",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "spatial_exhibit",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 404,
+      "calls": 1,
+      "inputTokens": 1571,
+      "outputTokens": 1162,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1571,
+          "outputTokens": 1162,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D09",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "spatial_exhibit",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1596,
+      "outputTokens": 1175,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1596,
+          "outputTokens": 1175,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D10",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "product_turntable",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1647,
+      "outputTokens": 1225,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1647,
+          "outputTokens": 1225,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "D11",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "en",
+      "family": "product_turntable",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 404,
+      "calls": 1,
+      "inputTokens": 1759,
+      "outputTokens": 1095,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1759,
+          "outputTokens": 1095,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "Created a first draft (3 pages)"
+    },
+    {
+      "id": "D12",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ko",
+      "family": "scroll_explainer",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1616,
+      "outputTokens": 919,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1616,
+          "outputTokens": 919,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "초안을 만들었습니다(3페이지)"
+    },
+    {
+      "id": "D13",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ko",
+      "family": "spatial_exhibit",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 403,
+      "calls": 1,
+      "inputTokens": 1581,
+      "outputTokens": 1005,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1581,
+          "outputTokens": 1005,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（3ページ）"
+    },
+    {
+      "id": "DD14",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "product_turntable",
+      "tags": [
+        "fault",
+        "missing_assets"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "failure_recovery",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 805,
+      "calls": 2,
+      "inputTokens": 3541,
+      "outputTokens": 2078,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1576,
+          "outputTokens": 1039,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1965,
+          "outputTokens": 1039,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "E01",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "motion"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 409,
+      "calls": 1,
+      "inputTokens": 3755,
+      "outputTokens": 118,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3755,
+          "outputTokens": 118,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "「リングライト R1」の回転速度を 6 → 3 回/分にしました"
+    },
+    {
+      "id": "E02",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "motion"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 3756,
+      "outputTokens": 106,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3756,
+          "outputTokens": 106,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "自動回転を止めました"
+    },
+    {
+      "id": "E03",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "lighting"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 404,
+      "calls": 1,
+      "inputTokens": 3760,
+      "outputTokens": 105,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3760,
+          "outputTokens": 105,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "照明を変更しました"
+    },
+    {
+      "id": "E04",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "add_page"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 404,
+      "calls": 1,
+      "inputTokens": 3755,
+      "outputTokens": 383,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3755,
+          "outputTokens": 383,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "ページ「施工事例」を追加しました"
+    },
+    {
+      "id": "E05",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "mobile"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 404,
+      "calls": 1,
+      "inputTokens": 3759,
+      "outputTokens": 131,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3759,
+          "outputTokens": 131,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "スマホでの並びを変更しました"
+    },
+    {
+      "id": "E06",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 3762,
+      "outputTokens": 130,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3762,
+          "outputTokens": 130,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "見出しを変更しました"
+    },
+    {
+      "id": "E07",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 3763,
+      "outputTokens": 170,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3763,
+          "outputTokens": 170,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "ボタンの文言を変更しました"
+    },
+    {
+      "id": "E08",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "add_section"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 404,
+      "calls": 1,
+      "inputTokens": 3757,
+      "outputTokens": 221,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3757,
+          "outputTokens": 221,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "「リングライト R1」によくある質問を追加しました"
+    },
+    {
+      "id": "E09",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "theme"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 408,
+      "calls": 1,
+      "inputTokens": 3759,
+      "outputTokens": 82,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3759,
+          "outputTokens": 82,
+          "latencyMs": 405,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "主色を変更しました"
+    },
+    {
+      "id": "E10",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "remove_section"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 404,
+      "calls": 1,
+      "inputTokens": 3760,
+      "outputTokens": 102,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3760,
+          "outputTokens": 102,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "セクションを削除しました"
+    },
+    {
+      "id": "E11",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "needs_input",
+      "editReadyMs": 402,
+      "calls": 1,
+      "inputTokens": 3752,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3752,
+          "outputTokens": 42,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "E12",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "vague"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "needs_input",
+      "editReadyMs": 402,
+      "calls": 1,
+      "inputTokens": 3751,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3751,
+          "outputTokens": 42,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "E13",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 3758,
+      "outputTokens": 128,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3758,
+          "outputTokens": 128,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "見出しを変更しました"
+    },
+    {
+      "id": "DE14",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "en",
+      "tags": [
+        "locale_edit",
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 440,
+      "calls": 1,
+      "inputTokens": 3990,
+      "outputTokens": 143,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3990,
+          "outputTokens": 143,
+          "latencyMs": 408,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "英語の見出しを短くしました"
+    },
+    {
+      "id": "DE15",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "en",
+      "tags": [
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 406,
+      "calls": 1,
+      "inputTokens": 3581,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3581,
+          "outputTokens": 42,
+          "latencyMs": 405,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "DE16",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ko",
+      "tags": [
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 412,
+      "calls": 1,
+      "inputTokens": 3217,
+      "outputTokens": 139,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3217,
+          "outputTokens": 139,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "韓国語の見出しを短くしました"
+    }
+  ],
+  "draft": {
+    "pass": 14,
+    "total": 14
+  },
+  "edit": {
+    "pass": 15,
+    "total": 16
+  },
+  "byLang": {
+    "draft:ja": {
+      "pass": 11,
+      "total": 11
+    },
+    "draft:en": {
+      "pass": 1,
+      "total": 1
+    },
+    "draft:ko": {
+      "pass": 2,
+      "total": 2
+    },
+    "edit:ja": {
+      "pass": 13,
+      "total": 13
+    },
+    "edit:en": {
+      "pass": 1,
+      "total": 2
+    },
+    "edit:ko": {
+      "pass": 1,
+      "total": 1
+    }
+  },
+  "byFamily": {
+    "product_turntable": {
+      "pass": 6,
+      "total": 6
+    },
+    "scroll_explainer": {
+      "pass": 4,
+      "total": 4
+    },
+    "spatial_exhibit": {
+      "pass": 4,
+      "total": 4
+    }
+  },
+  "byTag": {
+    "draft:legacy_m04": {
+      "pass": 13,
+      "total": 13
+    },
+    "draft:fault": {
+      "pass": 1,
+      "total": 1
+    },
+    "draft:missing_assets": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:legacy_m04": {
+      "pass": 13,
+      "total": 13
+    },
+    "edit:motion": {
+      "pass": 2,
+      "total": 2
+    },
+    "edit:lighting": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:add_page": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:mobile": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:add_section": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:theme": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:remove_section": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:unverified_claims": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:vague": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:locale_edit": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:part_edit": {
+      "pass": 2,
+      "total": 3
+    }
+  },
+  "dimensions": {
+    "integrity": {
+      "pass": 30,
+      "total": 30
+    },
+    "fulfillment": {
+      "pass": 29,
+      "total": 30
+    },
+    "grounding": {
+      "pass": 27,
+      "total": 27
+    },
+    "editability": {
+      "pass": 14,
+      "total": 14
+    },
+    "failure_recovery": {
+      "pass": 1,
+      "total": 1
+    },
+    "asset_guidance": {
+      "pass": 0,
+      "total": 1
+    },
+    "target_only": {
+      "pass": 13,
+      "total": 13
+    },
+    "locale_isolation": {
+      "pass": 13,
+      "total": 13
+    }
+  },
+  "corrupted": 0,
+  "unrelated": 0,
+  "localeLeaks": 0,
+  "latency": {
+    "p50": 405,
+    "p95": 440,
+    "max": 805,
+    "successP50": 405,
+    "successP95": 440
+  },
+  "draftLatency": {
+    "p50": 405,
+    "p95": 805
+  },
+  "editLatency": {
+    "p50": 405,
+    "p95": 440
+  },
+  "cost": {
+    "totalYen": 0,
+    "perSuccessYen": 0,
+    "perDraftSuccessYen": 0,
+    "perEditSuccessYen": 0
+  },
+  "tokens": {
+    "input": 84529,
+    "output": 19328,
+    "perDraftInput": 1778,
+    "perEditInput": 3727
+  },
+  "corrections": {
+    "total": 1,
+    "mean": 0.03333333333333333
+  },
+  "criteria": [
+    {
+      "name": "初稿の指示達成 90% 以上",
+      "ok": true,
+      "detail": "14/14"
+    },
+    {
+      "name": "部分編集の指示達成 90% 以上",
+      "ok": true,
+      "detail": "15/16"
+    },
+    {
+      "name": "保存済み設計の破損 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "部分編集での無関係な変更 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "言語の分離の違反 0 件",
+      "ok": true,
+      "detail": "0 件"
+    }
+  ]
+}

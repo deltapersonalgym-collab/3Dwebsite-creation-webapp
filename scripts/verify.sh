@@ -17,5 +17,7 @@ step "typecheck";  pnpm typecheck
 step "migrations"; pnpm db:check
 step "unit/integration tests"; pnpm test
 step "build";      pnpm build
+step "render-review browser tests"
+REQUIRE_BROWSER_TESTS=1 pnpm --filter @mirai/web exec vitest run src/server/ai/p1/browser-reviewer.test.ts
 step "e2e";        pnpm test:e2e
 echo; echo "すべての検査に合格しました ($(git rev-parse --short HEAD))"

@@ -1,0 +1,15 @@
+worst ('p0', 'draft') n 28 input bound avg 4984 max 5339 | output cap avg 6000 max 6000
+worst ('p0', 'edit') n 32 input bound avg 8487 max 8833 | output cap avg 6000 max 6000
+worst ('p1', 'draft') n 28 input bound avg 21292 max 29175 | output cap avg 10786 max 14000
+worst ('p1', 'edit') n 32 input bound avg 4671 max 7685 | output cap avg 5425 max 6400
+
+| モデル@推論サービス | 見込み 初稿＋部分修正（出力 1,500＋250） | 見込み（出力 3,000＋250） | 最悪の押さえ 平均の課題 | 最悪の押さえ 最大の課題 | 最悪の押さえ×2（全推論を1回再試行） |
+|---|---|---|---|---|---|
+| gemma-4-31B-it@DeepInfra | 0.31 円 | 0.41 円 | 1.88 円 | 2.50 円 | 4.99 円 |
+| Qwen3.8-27B@DeepInfra(list) | 0.90 円 | 1.51 円 | 7.35 円 | 9.38 円 | 18.76 円 |
+| gpt-oss-120b@DeepInfra | 0.08 円 | 0.13 円 | 0.60 円 | 0.78 円 | 1.55 円 |
+| Mistral-Small-4@Mistral | 0.32 円 | 0.46 円 | 2.19 円 | 2.85 円 | 5.71 円 |
+| DeepSeek-V4.1-Flash@DeepSeek(peak) | 0.64 円 | 0.93 円 | 4.38 円 | 5.71 円 | 11.42 円 |
+| gpt-6.2-sol@OpenAI(ref) | 4.82 円 | 7.23 円 | 34.39 円 | 44.62 円 | 89.24 円 |
+
+worst draft max [29175, 14000, 6] edit max [7685, 6400, 2]

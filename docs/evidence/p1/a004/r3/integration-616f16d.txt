@@ -1,0 +1,68 @@
+# 新しい結合の試験（services/ai-p1.test.ts の「P1-A-004（3 回目）」22 件）を、p1/intent.ts・p1/edit.ts だけ 616f16d に戻して 1 件ずつ流した結果
+# 各試験の名前・件数・最初の失敗の理由（試験は eb22a9a のもの。PostgreSQL・決まった応答）
+監査 1（英語・かっこのない新しい文言）：見出しとボタンを変えた出力は直させ、見出しだけの出力で版を 1 つ作る
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected [ 'site_edit' ] to deeply equal [ 'site_edit', 'site_edit' ]
+監査 2（日本語・ボタンは変更しない）：見出しとボタンを変えた出力は直させ、見出しだけの出力で版を 1 つ作る
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected [ 'site_edit' ] to deeply equal [ 'site_edit', 'site_edit' ]
+監査 3（英語・CTA はそのまま）：見出しとボタンを変えた出力は直させ、見出しだけの出力で版を 1 つ作る
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected [ 'site_edit' ] to deeply equal [ 'site_edit', 'site_edit' ]
+日本語の言い換え（かっこなし・小見出しとボタンはそのまま）：見出しとボタンを変えた出力は直させ、見出しだけの出力で版を 1 つ作る
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected [ 'site_edit' ] to deeply equal [ 'site_edit', 'site_edit' ]
+韓国語版（かっこなし・버튼은 그대로）：見出しとボタンを変えた出力は直させ、見出しだけの出力で版を 1 つ作る
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected [ 'site_edit' ] to deeply equal [ 'site_edit', 'site_edit' ]
+監査 1（英語・かっこのない新しい文言）：直させても見出しとボタンを変えたままなら、保存せずに失敗にする（版を作らない）
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected 'succeeded' to be 'failed' // Object.is equality
+監査 2（日本語・ボタンは変更しない）：直させても見出しとボタンを変えたままなら、保存せずに失敗にする（版を作らない）
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected 'succeeded' to be 'failed' // Object.is equality
+監査 3（英語・CTA はそのまま）：直させても見出しとボタンを変えたままなら、保存せずに失敗にする（版を作らない）
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected 'succeeded' to be 'failed' // Object.is equality
+日本語の言い換え（かっこなし・小見出しとボタンはそのまま）：直させても見出しとボタンを変えたままなら、保存せずに失敗にする（版を作らない）
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected 'succeeded' to be 'failed' // Object.is equality
+韓国語版（かっこなし・버튼은 그대로）：直させても見出しとボタンを変えたままなら、保存せずに失敗にする（版を作らない）
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected 'succeeded' to be 'failed' // Object.is equality
+変えないように頼まれた項目をプロンプトに示し、正しい出力は推論 1 回で版を 1 つ作る
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected '【部分修正】あなたは既存のWebサイトを、依頼された箇所だけ修正します。対…' to match /### 変えないように頼まれた項目\nボタン
+見出しと小見出しを変えた出力も直させる（直しの後の見出しだけの出力で版を 1 つ）
+Tests  1 failed | 47 skipped (48)
+  TypeError: Cannot read properties of undefined (reading 'messages')
+本当に複数の項目の依頼（日本語）：見出しとボタンの文言を変え、リンク先・小見出しは変えない
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected '【部分修正】あなたは既存のWebサイトを、依頼された箇所だけ修正します。対…' to match /### 変更してよい項目\nprops\.heading, props\.�
+本当に複数の項目の依頼（英語）：見出しとボタンの文言を変え、リンク先・小見出しは変えない
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected '【部分修正】あなたは既存のWebサイトを、依頼された箇所だけ修正します。対…' to match /### 変更してよい項目\nprops\.heading, props\.�
+本当に複数の項目の依頼（韓国語版）：見出しとボタンの文言を変え、リンク先・小見出しは変えない
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected '【部分修正】あなたは既存のWebサイトを、依頼された箇所だけ修正します。対…' to match /### 変更してよい項目\nprops\.heading, props\.�
+本当に複数の項目の依頼でも、頼まれていないリンク先の変更は直させ、直らなければ保存しない
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected 'succeeded' to be 'failed' // Object.is equality
+「変える」と「変えない」が食い違う依頼（日本語）：推論せずに今の値を示して確かめ、版を作らない
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected 'queued' to be 'needs_input' // Object.is equality
+「変える」と「変えない」が食い違う依頼（英語）：推論せずに今の値を示して確かめ、版を作らない
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected 'queued' to be 'needs_input' // Object.is equality
+「変える」と「変えない」が食い違う依頼（韓国語）：推論せずに今の値を示して確かめ、版を作らない
+Tests  1 failed | 47 skipped (48)
+  AssertionError: expected 'queued' to be 'needs_input' // Object.is equality
+対象の見出しがはっきりしない（ページを 2 つ選んだ）依頼は、変えない指示があっても推論せずに候補を挙げて確かめる
+  Tests  1 passed | 47 skipped (48)
+  
+部品を選んだ提案（変えてよい項目の指定なし）：範囲は選んだ部品の見出しだけで、ボタンも変えた出力は直させて提案する
+Tests  1 failed | 47 skipped (48)
+  TypeError: Cannot read properties of undefined (reading 'messages')
+範囲が決まらない依頼（見出しと画像）でも、変えないように頼まれたボタンの変更は直させる
+Tests  1 failed | 47 skipped (48)
+  TypeError: Cannot read properties of undefined (reading 'messages')

@@ -1,0 +1,60 @@
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（6 回目）：監査で示された 3 件と食い違いの再現（実際のジョブと PostgreSQL） > '指摘 3：ボタンの文言だけの削除（英語）'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（6 回目）：監査で示された 3 件と食い違いの再現（実際のジョブと PostgreSQL） > '指摘 3：日本語（ボタンの文言だけ削除）'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（6 回目）：監査で示された 3 件と食い違いの再現（実際のジョブと PostgreSQL） > '指摘 3：韓国語（버튼 문구만 삭제）'：推論せずに確かめる（版も提案も作らない）
+AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'needs_input', …(2) }
+
+- Expected
++ Received
+
+  {
+-   "calls": 0,
+-   "saved": [],
+-   "status": "needs_input",
++   "calls": 1,
++   "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.action.pageId",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:1459:90
+    1457|     const run = await edit(c.body);
+    1458|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    1459|     expect({ status: run.status, saved: await savedDelta(was), calls: …
+       |                                                                                          ^
+    1460|       status: 'needs_input',
+    1461|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/29]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（6 回目）：監査で示された 3 件と食い違いの再現（実際のジョブと PostgreSQL） > '食い違い：見出しだけ … ほかの項目もすべて（英語）'：推論せずに確かめる（版も提案も作らない）
+AssertionError: expected { status: 'failed', saved: [], …(1) } to deeply equal { status: 'needs_input', …(2) }
+
+- Expected
++ Received
+
+  {
+-   "calls": 0,
++   "calls": 2,
+    "saved": [],
+-   "status": "needs_input",
++   "status": "failed",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:1459:90
+    1457|     const run = await edit(c.body);
+    1458|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    1459|     expect({ status: run.status, saved: await savedDelta(was), calls: …
+       |                                                                                          ^
+    1460|       status: 'needs_input',
+    1461|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/29]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  29 failed | 5 passed | 100 skipped (134)
+   Start at  12:25:02
+   Duration  13.46s (transform 1.28s, setup 84ms, import 2.88s, tests 6.00s, environment 0ms)
+

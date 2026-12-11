@@ -4,30 +4,44 @@ import {
   applyOps,
   changedLeafPaths,
   defaultLang,
-  diffDocuments,
   localizeDocument,
   migrateDocument,
-  translationEntriesFromEdit,
   TRANSLATION_KEY,
   overlappingTargets,
   staleTranslationWrites,
   type EditOp,
   type SiteDocument,
+  type SiteLang,
 } from '@mirai/site-schema';
-import { and, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { loadEntitlements, type ContractState } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
-import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
+import { CATALOG_VERSION, dispatchPricing, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
-import { runDraft, runEdit, runTranslate, type Outcome, type Totals } from '../ai/pipeline';
-import { MeteredProvider } from '../ai/budget';
+import {
+  runDraft,
+  runEdit,
+  runTranslate,
+  type Outcome,
+  type PipelineOptions,
+  type Totals,
+} from '../ai/pipeline';
+import type { AssetHint } from '../ai/p1/brief-plan';
+import { runDraftP1 } from '../ai/p1/draft';
+import { REVIEW_VERSION, reviewAndRepair, type Reviewer } from '../ai/p1/render-review';
+import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../ai/p1/edit';
+import { GUIDANCE_VERSION } from '../ai/p1/guidance';
+import { P1_PROMPT_VERSION } from '../ai/p1/prompts';
+import { MeteredProvider, type Pricing } from '../ai/budget';
 import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
 import { SCOPE_REF } from '../ai/scope';
+import { toTranslationOutcome, translatingLang, workDocument } from '../ai/localized-edit';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
   aiRuns,
+  assets,
   businessFacts,
   organizations,
   siteRevisions,
@@ -406,6 +420,8 @@ async function enforcePlatformBudget(tx: Tx, db: Database) {
 const AI_DISABLED_MESSAGE =
   'AIは運営者により一時停止中です。手動の編集・公開は続けられます。再開まで時間をおいてください';
 const aiDisabled = () => new AppError(503, 'ai_disabled', AI_DISABLED_MESSAGE);
+const AI_PRICING_UNKNOWN_MESSAGE =
+  'AIの原価の単価が設定されていないため、AIの処理を始めませんでした。下書きは変わっていません。運営者が設定を確かめるまでお待ちください（手動の編集・公開は続けられます）';
 
 /**
  * 組織の今月の AI の利用と上限、依頼する人の受付の状態（D-13：メールの確認・課金先・無料の枠）。
@@ -709,9 +725,13 @@ interface UsageDelta extends Totals {
   costMicroYen: number;
 }
 
-function delta(totals: Totals | undefined): UsageDelta {
+/** 推論の前に終わる失敗（一時停止・上限・単価が分からない）の利用量。推論していないので原価もない */
+const NO_COST: Pricing = { inputYenPerMTok: 0, outputYenPerMTok: 0 };
+
+/** 利用量の原価。price は推論の記録（押さえ・精算）と同じ、この実行で使う単価 */
+function delta(totals: Totals | undefined, price: Pricing): UsageDelta {
   const t = totals ?? { calls: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0 };
-  return { ...t, costMicroYen: costMicroYen(t, aiPricing()) };
+  return { ...t, costMicroYen: costMicroYen(t, price) };
 }
 
 /** 利用量を加算し、状態を更新する（実行中のときだけ。中止済みなら利用量だけ加算） */
@@ -748,6 +768,79 @@ async function finish(
   return tx ? exec(tx) : withOrg(db, run.orgId, exec);
 }
 
+/**
+ * 生成ジョブに記録する手順の版（P1 は手順・設計の知見の版を含める。評価・監査で同じ条件を再現するため）。
+ * 翻訳は P0・P1 で同じ手順
+ */
+export function pipelineVersions(kind: string): { prompt: string; catalog: string } {
+  if (getConfig().AI_PIPELINE !== 'p1' || kind === 'translate')
+    return { prompt: PROMPT_VERSION, catalog: CATALOG_VERSION };
+  const review = kind === 'draft' && getConfig().AI_RENDER_REVIEW === 'on';
+  return {
+    prompt:
+      kind === 'draft'
+        ? `${P1_PROMPT_VERSION}${review ? `+${REVIEW_VERSION}` : ''}`
+        : P1_EDIT_PROMPT_VERSION,
+    catalog: `${CATALOG_VERSION}+${GUIDANCE_VERSION}`,
+  };
+}
+
+/**
+ * P1 の初稿の描画の確認と修正（AI_RENDER_REVIEW=on のときだけ）。修正の推論は同じ原価の押さえ（MeteredProvider）と
+ * 同じ中止の合図で数える。最初の描画・修正・描き直しは 1 つの期限（AI_RENDER_REVIEW_MS）で止める。描画・修正が
+ * 失敗したり期限が来たりしたら、最良の検証済みの候補（少なくとも検証済みの初稿）を返す（利用者の中止だけは伝える）
+ */
+async function withRenderReview(
+  reviewer: Reviewer | null,
+  runId: string,
+  opts: PipelineOptions,
+  lang: SiteLang,
+  responseLocale: SiteLang,
+  outcome: Outcome,
+): Promise<Outcome> {
+  const c = getConfig();
+  if (c.AI_RENDER_REVIEW !== 'on' || outcome.status !== 'applied') return outcome;
+  if (!reviewer) {
+    // 描画の部品を渡されていない処理（ワーカー以外）では確認を飛ばし、検証済みの初稿を返す
+    log.warn('ai.render_review_unavailable', { runId });
+    return outcome;
+  }
+  const r = await reviewAndRepair({
+    before: opts.doc,
+    outcome,
+    reviewer,
+    opts,
+    lang,
+    responseLocale,
+    budget: { timeMs: c.AI_RENDER_REVIEW_MS },
+  });
+  log.info('ai.render_review', {
+    runId,
+    ms: r.trace.ms,
+    expired: r.trace.expired,
+    initial: r.trace.initialIssues?.length ?? null,
+    final: r.trace.finalIssues?.length ?? null,
+    rounds: r.trace.rounds.map((x) => ({ kept: x.kept, repaired: x.repaired, failed: x.failed })),
+    error: r.trace.error,
+  });
+  return r.outcome;
+}
+
+/** 初稿（P1）に渡す素材の手がかり：サイトの素材の種類・名前・権利の確認の状態だけ（中身・URL は渡さない） */
+async function loadAssetHints(tx: Tx, orgId: string, siteId: string): Promise<AssetHint[]> {
+  const rows = await tx
+    .select({ kind: assets.kind, name: assets.name, rights: assets.rights })
+    .from(assets)
+    .where(and(eq(assets.orgId, orgId), eq(assets.siteId, siteId), isNull(assets.deletedAt)))
+    .orderBy(desc(assets.createdAt))
+    .limit(20);
+  return rows.map((a) => ({
+    kind: a.kind === 'model' ? 'glb' : a.kind === 'image' ? 'image' : 'other',
+    name: a.name.slice(0, 80),
+    rightsConfirmed: a.rights !== 'unknown',
+  }));
+}
+
 async function loadFacts(tx: Tx, orgId: string, siteId: string): Promise<FactInput[]> {
   const rows = await tx
     .select()
@@ -778,6 +871,7 @@ async function recordFailure(
   err: AiError,
   attempt: number,
   maxAttempts: number,
+  price: Pricing,
 ): Promise<never> {
   const willRetry = err.retryable && attempt < maxAttempts;
   const error: AiRunError = {
@@ -789,7 +883,7 @@ async function recordFailure(
   await finish(
     db,
     run,
-    delta(err.usage),
+    delta(err.usage, price),
     willRetry ? { status: 'queued', error } : { status: 'failed', error, finishedAt: new Date() },
   );
   throw new JobError(err.message, err.code, willRetry);
@@ -798,9 +892,16 @@ async function recordFailure(
 export interface AiRunHandlerOptions {
   /** 試験・評価で推論の実装を差し替える */
   provider?: () => InferenceProvider;
+  /**
+   * 描画の確認（AI_RENDER_REVIEW=on）に使う描画の部品。公開ページの描画（react-dom/server）とブラウザを使うので、
+   * Next の画面の側には入れず、ワーカーの処理の一覧（jobs/handlers.ts）で渡す。なければ確認を飛ばす
+   */
+  renderReviewer?: () => Reviewer;
 }
 
 export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandler {
+  /** 描画の確認の部品（処理の中で 1 つを使い回す。起動できなければ確認を飛ばす） */
+  let reviewer: Reviewer | null = null;
   return {
     type: AI_RUN_JOB,
     async run({ job, db, signal }) {
@@ -853,6 +954,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           .from(siteRevisions)
           .where(eq(siteRevisions.id, site.draftRevisionId));
         const facts = await loadFacts(tx, orgId, r.siteId);
+        const hints = r.kind === 'draft' ? await loadAssetHints(tx, orgId, r.siteId) : [];
+        const versions = pipelineVersions(r.kind);
         const [running] = await tx
           .update(aiRuns)
           .set({
@@ -863,21 +966,28 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
             model: provider.model,
             modelRevision: provider.revision,
             simulated: provider.simulated,
-            promptVersion: PROMPT_VERSION,
-            catalogVersion: CATALOG_VERSION,
+            promptVersion: versions.prompt,
+            catalogVersion: versions.catalog,
             startedAt: r.startedAt ?? new Date(),
             error: null,
             updatedAt: new Date(),
           })
           .where(eq(aiRuns.id, runId))
           .returning();
-        return { run: running!, head: head!, facts, usage, brandLocked: !!site.brandLockedAt };
+        return {
+          run: running!,
+          head: head!,
+          facts,
+          hints,
+          usage,
+          brandLocked: !!site.brandLockedAt,
+        };
       });
       if (!start) return { status: 'cancelled' };
-      const { run, head, facts, usage, brandLocked } = start;
+      const { run, head, facts, hints, usage, brandLocked } = start;
 
       if (!getConfig().AI_ENABLED) {
-        await finish(db, run, delta(undefined), {
+        await finish(db, run, delta(undefined, NO_COST), {
           status: 'failed',
           error: { code: 'ai_disabled', message: AI_DISABLED_MESSAGE, retryable: true },
           finishedAt: new Date(),
@@ -885,7 +995,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         throw new JobError('AIは一時停止中です', 'ai_disabled');
       }
       if (usage.exceeded) {
-        await finish(db, run, delta(undefined), {
+        await finish(db, run, delta(undefined, NO_COST), {
           status: 'failed',
           error: {
             code: 'ai_budget_exceeded',
@@ -895,6 +1005,27 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           finishedAt: new Date(),
         });
         throw new JobError('月間の上限に達しました', 'ai_budget_exceeded');
+      }
+
+      // 実推論は入力・出力の単価が両方とも決まっていなければ推論を始めない。単価が分からない推論を 0 円（明示の
+      // 無料）として記録しない（P1-A-002）。推論サービスへの要求は 0 回で、押さえも作らない
+      const price = dispatchPricing(provider.simulated);
+      if (!price) {
+        log.error('ai.pricing_unknown', {
+          runId: run.id,
+          driver: provider.driver,
+          model: provider.model,
+        });
+        await finish(db, run, delta(undefined, NO_COST), {
+          status: 'failed',
+          error: {
+            code: 'ai_pricing_unknown',
+            message: AI_PRICING_UNKNOWN_MESSAGE,
+            retryable: false,
+          },
+          finishedAt: new Date(),
+        });
+        throw new JobError('AIの単価が未設定です', 'ai_pricing_unknown');
       }
 
       const doc: SiteDocument = migrateDocument(head.document).document;
@@ -911,7 +1042,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           run.charge === 'personal' ? run.reservedMicroYen : null,
           `無料の枠で1回の依頼に使える上限（${(run.reservedMicroYen / 1_000_000).toLocaleString('ja-JP')}円）を超えるため、AIの処理を止めました。下書きは変わっていません。確かな原価だけを数え、使わなかった分は枠に戻ります。対象を絞った短い依頼にして、もう一度お試しください`,
         ),
-        aiPricing(),
+        price,
         (err) => log.warn('ai.call_settle_failed', { runId: run.id, err }),
       );
       const common = {
@@ -927,9 +1058,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       const editLang = asLocale(run.contentLocale);
       /** 説明・変更の一覧・注記を出す言語（依頼した人の管理画面の言語） */
       const rloc = asResponseLocale(run.responseLocale);
-      const translating =
-        run.kind === 'edit' && !!editLang && editLang !== defaultLang(doc) ? editLang : null;
-      const workDoc = translating ? localizeDocument(doc, translating) : doc;
+      const translating = translatingLang(run.kind, editLang, doc);
+      const workDoc = workDocument(doc, translating);
       const common2 = { ...common, doc: workDoc };
 
       let outcome: Outcome;
@@ -943,14 +1073,38 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 responseLocale: rloc,
               })
             : run.kind === 'draft'
-              ? await runDraft({
-                  ...common,
-                  brief: run.instruction,
-                  currentSiteName: doc.meta.name,
-                  contentLocale: defaultLang(doc),
-                  responseLocale: asLocale(run.responseLocale),
-                })
-              : await runEdit({
+              ? c.AI_PIPELINE === 'p1'
+                ? await withRenderReview(
+                    c.AI_RENDER_REVIEW === 'on' && options.renderReviewer
+                      ? (reviewer ??= options.renderReviewer())
+                      : null,
+                    runId,
+                    common,
+                    defaultLang(doc),
+                    rloc,
+                    await runDraftP1({
+                      ...common,
+                      brief: run.instruction,
+                      currentSiteName: doc.meta.name,
+                      contentLocale: defaultLang(doc),
+                      responseLocale: rloc,
+                      pageConcurrency: c.AI_P1_PAGE_CONCURRENCY,
+                      assets: [
+                        ...hints,
+                        ...(doc.theme.logo
+                          ? [{ kind: 'logo' as const, name: 'logo', rightsConfirmed: true }]
+                          : []),
+                      ],
+                    }),
+                  )
+                : await runDraft({
+                    ...common,
+                    brief: run.instruction,
+                    currentSiteName: doc.meta.name,
+                    contentLocale: defaultLang(doc),
+                    responseLocale: asLocale(run.responseLocale),
+                  })
+              : await (c.AI_PIPELINE === 'p1' ? runEditP1 : runEdit)({
                   ...common2,
                   instruction: run.instruction,
                   scope: run.scope,
@@ -963,7 +1117,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         const reason = signal.aborted ? signal.reason : undefined;
         if (reason instanceof JobError && reason.code === 'lock_lost') throw reason;
         if (reason instanceof JobError && reason.code === 'cancelled') {
-          const usageOnly = raw instanceof AiError ? delta(raw.usage) : delta(undefined);
+          const usageOnly =
+            raw instanceof AiError ? delta(raw.usage, price) : delta(undefined, price);
           await finish(db, run, usageOnly, {
             status: 'cancelled',
             error: { code: 'ai_cancelled', message: '利用者により中止されました', retryable: true },
@@ -987,21 +1142,21 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 });
         if (err.code === 'ai_internal')
           log.error('ai run failed unexpectedly', { runId, err: raw });
-        return recordFailure(db, run, err, job.attempts, job.maxAttempts);
+        return recordFailure(db, run, err, job.attempts, job.maxAttempts, price);
       }
 
-      const used = delta(outcome.totals);
+      const used = delta(outcome.totals, price);
       if (translating && outcome.status === 'applied') {
         // AI の訳は、人が変更前後を見て適用する提案（propose）だけを確認済みにする。直接保存する依頼では下書き（未確認）にして、
         // 公開の前に担当者が確認する（AI が自分の訳を確認済みにしない）
-        const { entries, outside } = translationEntriesFromEdit(
+        const localized = toTranslationOutcome(
           doc,
           translating,
           workDoc,
-          outcome.document,
+          outcome,
           run.mode === 'propose' ? 'approved' : 'draft',
         );
-        if (!outside.length && Object.keys(entries).length === 0) {
+        if (localized.kind === 'no_change') {
           await finish(db, run, used, {
             status: 'refused',
             summary: AI_TEXT.translationNoChange[rloc],
@@ -1009,7 +1164,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           });
           return { status: 'refused' };
         }
-        if (outside.length) {
+        if (localized.kind === 'out_of_scope') {
           await finish(db, run, used, {
             status: 'failed',
             error: {
@@ -1021,14 +1176,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           });
           return { status: 'failed' };
         }
-        const translatedOps: EditOp[] = [{ op: 'set_translations', lang: translating, entries }];
-        const after = applyOps(doc, translatedOps).document;
-        outcome = {
-          ...outcome,
-          ops: translatedOps,
-          document: after,
-          changes: diffDocuments(doc, after),
-        };
+        outcome = localized.outcome;
       }
       if (outcome.status === 'needs_input') {
         await finish(db, run, used, {
@@ -1183,8 +1331,6 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
     },
   };
 }
-
-export const aiRunHandler = createAiRunHandler();
 
 const BRAND_KEYS = ['colors', 'typography', 'logo'] as const;
 

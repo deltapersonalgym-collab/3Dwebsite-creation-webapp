@@ -595,3 +595,116 @@ describe('HTTP の誤りの応答と、送る前の失敗（D-13、再監査の�
     });
   });
 });
+
+describe('単価が分からない実推論は推論を始めない（P1-A-002、設定の読み込み → ワーカー）', () => {
+  const PRICE_KEYS = ['AI_PRICE_INPUT_YEN_PER_MTOK', 'AI_PRICE_OUTPUT_YEN_PER_MTOK'] as const;
+  /** 単価を設定・削除して読み直し、終わったら試験の既定（1,000 円）に戻す */
+  async function withPrices<T>(
+    input: string | undefined,
+    output: string | undefined,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    for (const [k, v] of [
+      [PRICE_KEYS[0], input],
+      [PRICE_KEYS[1], output],
+    ] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    resetConfigForTests();
+    try {
+      return await fn();
+    } finally {
+      for (const k of PRICE_KEYS) process.env[k] = ENV[k];
+      resetConfigForTests();
+    }
+  }
+  const jobOf = async (runId: string) =>
+    (
+      await withSystem(db, (tx) =>
+        tx
+          .select()
+          .from(jobs)
+          .where(sql`${jobs.payload}->>'runId' = ${runId}`),
+      )
+    )[0]!;
+
+  it.each([
+    ['両方とも未設定', undefined, undefined],
+    ['入力だけ未設定', undefined, '1000'],
+    ['出力だけ未設定', '1000', undefined],
+    ['入力が空', '', '1000'],
+    ['入力が空白だけ', '  ', '1000'],
+  ])(
+    '%s：推論サービスに 0 回、押さえなし、版なしで失敗し、確保を戻す（再試行しない）',
+    async (name, input, output) => {
+      await withPrices(input, output, async () => {
+        const o = await freeOwner(`単価なし ${name}`);
+        const before = await getDraft(o.ctx, o.siteId);
+        const t = transport(['valid']);
+        const { run } = await ask(o.ctx, o.siteId);
+        await runOnce(t, o.ctx.orgId);
+
+        expect(t.sent).toEqual([]);
+        expect(await getAiRun(o.ctx, o.siteId, run.id)).toMatchObject({
+          status: 'failed',
+          error: { code: 'ai_pricing_unknown', retryable: false },
+        });
+        expect(await callsOf(run.id)).toEqual([]);
+        expect((await runRow(run.id)).costMicroYen).toBe(0);
+        const after = await getDraft(o.ctx, o.siteId);
+        expect(after.revision.id).toBe(before.revision.id);
+        expect(await personal(o.ctx)).toMatchObject({ reservedYen: 0, heldYen: 0, usedYen: 0 });
+        const job = await jobOf(run.id);
+        expect(job.status).toBe('failed');
+        expect(job.lastError).toMatchObject({ code: 'ai_pricing_unknown', retryable: false });
+        // 再試行の待ちを飛ばしても推論しない
+        await runOnce(t, o.ctx.orgId);
+        expect(t.sent).toEqual([]);
+      });
+    },
+  );
+
+  it('明示の 0 は推論し、推論ごとの記録に 0 円の単価（未設定の null ではない）を残して 0 で精算する', async () => {
+    await withPrices('0', '0', async () => {
+      const o = await freeOwner('明示の無料の単価');
+      const t = transport(['valid']);
+      const { run } = await ask(o.ctx, o.siteId);
+      await runOnce(t, o.ctx.orgId);
+      expect(t.sent.length).toBeGreaterThan(0);
+      expect((await getAiRun(o.ctx, o.siteId, run.id)).status).toBe('succeeded');
+      const calls = await callsOf(run.id);
+      expect(calls.length).toBe(t.sent.length);
+      for (const c of calls)
+        expect(c).toMatchObject({
+          status: 'settled',
+          priceInputYenPerMTok: 0,
+          priceOutputYenPerMTok: 0,
+          holdMicroYen: 0,
+          costMicroYen: 0,
+        });
+      expect((await runRow(run.id)).costMicroYen).toBe(0);
+      expect((await personal(o.ctx)).usedYen).toBe(0);
+    });
+  });
+
+  it('有料の単価は入力・出力の別に推論ごとの記録に残し、その単価で精算する', async () => {
+    await withPrices('300', '1200', async () => {
+      const o = await freeOwner('有料の単価');
+      const t = transport(['valid']);
+      const { run } = await ask(o.ctx, o.siteId);
+      await runOnce(t, o.ctx.orgId);
+      expect((await getAiRun(o.ctx, o.siteId, run.id)).status).toBe('succeeded');
+      const [call] = await callsOf(run.id);
+      expect(call).toMatchObject({
+        status: 'settled',
+        priceInputYenPerMTok: 300,
+        priceOutputYenPerMTok: 1200,
+      });
+      expect(call!.costMicroYen).toBe(
+        Math.round(call!.inputTokens! * 300 + call!.outputTokens! * 1200),
+      );
+      expect((await runRow(run.id)).costMicroYen).toBe(call!.costMicroYen);
+    });
+  });
+});

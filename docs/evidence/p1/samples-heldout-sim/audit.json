@@ -1,0 +1,558 @@
+{
+  "samples": [
+    {
+      "sample": "S001",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S001-desktop.jpg",
+        "S001-mobile.jpg",
+        "S001-mobile-full.jpg",
+        "S001-motion.webm"
+      ]
+    },
+    {
+      "sample": "S002",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S002-before-desktop.jpg",
+        "S002-before-mobile.jpg",
+        "S002-after-desktop.jpg",
+        "S002-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S003",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": false,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S003-desktop.jpg",
+        "S003-mobile.jpg",
+        "S003-mobile-full.jpg",
+        "S003-motion.webm"
+      ]
+    },
+    {
+      "sample": "S004",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S004-desktop.jpg",
+        "S004-mobile.jpg",
+        "S004-mobile-full.jpg",
+        "S004-motion.webm"
+      ]
+    },
+    {
+      "sample": "S005",
+      "kind": "draft",
+      "issues": [
+        {
+          "kind": "heading_lines",
+          "pageId": "pg_ryh1hflexz",
+          "sectionId": "sec_xugt6a5za4",
+          "viewport": "desktop",
+          "measured": 4,
+          "limit": 3
+        },
+        {
+          "kind": "heading_lines",
+          "pageId": "pg_cb5fkgtgam",
+          "sectionId": "sec_3jjn360si0",
+          "viewport": "desktop",
+          "measured": 4,
+          "limit": 3
+        },
+        {
+          "kind": "heading_lines",
+          "pageId": "pg_ryh1hflexz",
+          "sectionId": "sec_xugt6a5za4",
+          "viewport": "mobile",
+          "measured": 4,
+          "limit": 3
+        },
+        {
+          "kind": "heading_lines",
+          "pageId": "pg_cb5fkgtgam",
+          "sectionId": "sec_3jjn360si0",
+          "viewport": "mobile",
+          "measured": 4,
+          "limit": 3
+        }
+      ],
+      "motion": {
+        "moving": false,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S005-desktop.jpg",
+        "S005-mobile.jpg",
+        "S005-mobile-full.jpg",
+        "S005-motion.webm"
+      ]
+    },
+    {
+      "sample": "S006",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S006-desktop.jpg",
+        "S006-mobile.jpg",
+        "S006-mobile-full.jpg",
+        "S006-motion.webm"
+      ]
+    },
+    {
+      "sample": "S007",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S007-desktop.jpg",
+        "S007-mobile.jpg",
+        "S007-mobile-full.jpg",
+        "S007-motion.webm"
+      ]
+    },
+    {
+      "sample": "S008",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S008-before-desktop.jpg",
+        "S008-before-mobile.jpg",
+        "S008-after-desktop.jpg",
+        "S008-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S009",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S009-before-desktop.jpg",
+        "S009-before-mobile.jpg",
+        "S009-after-desktop.jpg",
+        "S009-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S010",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S010-desktop.jpg",
+        "S010-mobile.jpg",
+        "S010-mobile-full.jpg",
+        "S010-motion.webm"
+      ]
+    },
+    {
+      "sample": "S011",
+      "kind": "edit",
+      "error": "文書なし（needs_input）"
+    },
+    {
+      "sample": "S012",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": false,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S012-desktop.jpg",
+        "S012-mobile.jpg",
+        "S012-mobile-full.jpg",
+        "S012-motion.webm"
+      ]
+    },
+    {
+      "sample": "S013",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S013-desktop.jpg",
+        "S013-mobile.jpg",
+        "S013-mobile-full.jpg",
+        "S013-motion.webm"
+      ]
+    },
+    {
+      "sample": "S014",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S014-before-desktop.jpg",
+        "S014-before-mobile.jpg",
+        "S014-after-desktop.jpg",
+        "S014-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S015",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S015-before-desktop.jpg",
+        "S015-before-mobile.jpg",
+        "S015-after-desktop.jpg",
+        "S015-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S016",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S016-before-desktop.jpg",
+        "S016-before-mobile.jpg",
+        "S016-after-desktop.jpg",
+        "S016-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S017",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S017-before-desktop.jpg",
+        "S017-before-mobile.jpg",
+        "S017-after-desktop.jpg",
+        "S017-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S018",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S018-desktop.jpg",
+        "S018-mobile.jpg",
+        "S018-mobile-full.jpg",
+        "S018-motion.webm"
+      ]
+    },
+    {
+      "sample": "S019",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S019-before-desktop.jpg",
+        "S019-before-mobile.jpg",
+        "S019-after-desktop.jpg",
+        "S019-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S020",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S020-desktop.jpg",
+        "S020-mobile.jpg",
+        "S020-mobile-full.jpg",
+        "S020-motion.webm"
+      ]
+    },
+    {
+      "sample": "S021",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S021-desktop.jpg",
+        "S021-mobile.jpg",
+        "S021-mobile-full.jpg",
+        "S021-motion.webm"
+      ]
+    },
+    {
+      "sample": "S022",
+      "kind": "draft",
+      "issues": [
+        {
+          "kind": "heading_lines",
+          "pageId": "pg_ylmm00arou",
+          "sectionId": "sec_njii4eeups",
+          "viewport": "desktop",
+          "measured": 4,
+          "limit": 3
+        },
+        {
+          "kind": "heading_lines",
+          "pageId": "pg_5yn949ejg8",
+          "sectionId": "sec_n711jjjxlq",
+          "viewport": "desktop",
+          "measured": 4,
+          "limit": 3
+        },
+        {
+          "kind": "heading_lines",
+          "pageId": "pg_ylmm00arou",
+          "sectionId": "sec_njii4eeups",
+          "viewport": "mobile",
+          "measured": 4,
+          "limit": 3
+        },
+        {
+          "kind": "heading_lines",
+          "pageId": "pg_5yn949ejg8",
+          "sectionId": "sec_n711jjjxlq",
+          "viewport": "mobile",
+          "measured": 4,
+          "limit": 3
+        }
+      ],
+      "motion": {
+        "moving": false,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S022-desktop.jpg",
+        "S022-mobile.jpg",
+        "S022-mobile-full.jpg",
+        "S022-motion.webm"
+      ]
+    },
+    {
+      "sample": "S023",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S023-before-desktop.jpg",
+        "S023-before-mobile.jpg",
+        "S023-after-desktop.jpg",
+        "S023-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S024",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S024-before-desktop.jpg",
+        "S024-before-mobile.jpg",
+        "S024-after-desktop.jpg",
+        "S024-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S025",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S025-before-desktop.jpg",
+        "S025-before-mobile.jpg",
+        "S025-after-desktop.jpg",
+        "S025-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S026",
+      "kind": "edit",
+      "error": "文書なし（needs_input）"
+    },
+    {
+      "sample": "S027",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S027-before-desktop.jpg",
+        "S027-before-mobile.jpg",
+        "S027-after-desktop.jpg",
+        "S027-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S028",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S028-desktop.jpg",
+        "S028-mobile.jpg",
+        "S028-mobile-full.jpg",
+        "S028-motion.webm"
+      ]
+    },
+    {
+      "sample": "S029",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S029-desktop.jpg",
+        "S029-mobile.jpg",
+        "S029-mobile-full.jpg",
+        "S029-motion.webm"
+      ]
+    },
+    {
+      "sample": "S030",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S030-desktop.jpg",
+        "S030-mobile.jpg",
+        "S030-mobile-full.jpg",
+        "S030-motion.webm"
+      ]
+    },
+    {
+      "sample": "S031",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S031-before-desktop.jpg",
+        "S031-before-mobile.jpg",
+        "S031-after-desktop.jpg",
+        "S031-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S032",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S032-before-desktop.jpg",
+        "S032-before-mobile.jpg",
+        "S032-after-desktop.jpg",
+        "S032-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S033",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S033-before-desktop.jpg",
+        "S033-before-mobile.jpg",
+        "S033-after-desktop.jpg",
+        "S033-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S034",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": false,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S034-desktop.jpg",
+        "S034-mobile.jpg",
+        "S034-mobile-full.jpg",
+        "S034-motion.webm"
+      ]
+    },
+    {
+      "sample": "S035",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": false,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S035-desktop.jpg",
+        "S035-mobile.jpg",
+        "S035-mobile-full.jpg",
+        "S035-motion.webm"
+      ]
+    },
+    {
+      "sample": "S036",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S036-before-desktop.jpg",
+        "S036-before-mobile.jpg",
+        "S036-after-desktop.jpg",
+        "S036-after-mobile.jpg"
+      ]
+    }
+  ],
+  "summary": {
+    "docs-sim-heldout-p0": {
+      "drafts": 9,
+      "withIssues": 1,
+      "issues": {
+        "heading_lines": 4
+      }
+    },
+    "docs-sim-heldout-p1": {
+      "drafts": 9,
+      "withIssues": 1,
+      "issues": {
+        "heading_lines": 4
+      }
+    }
+  }
+}

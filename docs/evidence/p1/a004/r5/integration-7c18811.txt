@@ -1,0 +1,9 @@
+
+ RUN  v4.1.12 <repo>/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  37 passed | 63 skipped (100)
+   Start at  10:26:59
+   Duration  9.89s (transform 1.08s, setup 98ms, import 1.92s, tests 6.52s, environment 0ms)
+

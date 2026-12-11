@@ -11,6 +11,32 @@ const booleanString = z
   .enum(['true', 'false', '1', '0'])
   .transform((v) => v === 'true' || v === '1');
 
+/**
+ * 推論の単価（100万トークンあたりの円）。未設定・空・空白だけの値は undefined（単価が分からない）。Number('') が
+ * 0 になるため、空の値を 0（明示の無料）と取り違えないよう先に undefined にする（P1-A-002）
+ */
+const priceYenPerMTok = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.coerce.number().min(0).optional(),
+);
+
+/**
+ * AI_REQUEST_EXTRA で足せる名前。思考の制御と標本の取り方だけ（出力の量・数・形式・宛先を変える名前は入れない：
+ * max_tokens・max_completion_tokens・n・stream・response_format・model・messages・tools など）
+ */
+export const AI_REQUEST_EXTRA_KEYS = [
+  'chat_template_kwargs',
+  'reasoning_effort',
+  'reasoning',
+  'top_p',
+  'top_k',
+  'min_p',
+  'presence_penalty',
+  'frequency_penalty',
+  'repetition_penalty',
+  'seed',
+] as const;
+
 const configSchema = z.object({
   APP_ENV: z.enum(APP_ENVS).default('development'),
   APP_BASE_URL: z.url().default('http://localhost:3000'),
@@ -70,12 +96,84 @@ const configSchema = z.object({
   AI_MODEL_REVISION: z.string().optional(),
   /** 応答形式の指定。json_schema は vLLM 等の構造化出力、json_object は JSON モード、none は指定なし */
   AI_RESPONSE_FORMAT: z.enum(['json_schema', 'json_object', 'none']).default('json_object'),
-  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(120_000),
+  /**
+   * 推論1回の記録の ID（ai_run_calls.id）を送る要求の見出しの名前（P1-D13-5。推論サービスの利用の記録との照合に
+   * 使う）。空にすると送らない。推論サービスが記録する見出しの名前に合わせる
+   */
+  AI_CLIENT_REQUEST_ID_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]*$/)
+    .default('X-Client-Request-Id'),
+  /**
+   * 推論の要求に足す項目（JSON のオブジェクト。P1）。思考（thinking）を切るなど、モデル・推論サービスごとの指定に使う
+   * （例 {"chat_template_kwargs":{"enable_thinking":false}}）。原価の見込み（出力の上限）と検証を崩さないよう、
+   * 名前は AI_REQUEST_EXTRA_KEYS のものだけを認める（model・messages・max_tokens・stream などは上書きできない）
+   */
+  AI_REQUEST_EXTRA: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (!v?.trim()) return undefined;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(v);
+      } catch {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'AI_REQUEST_EXTRA は JSON のオブジェクトで書いてください',
+        });
+        return z.NEVER;
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'AI_REQUEST_EXTRA は JSON のオブジェクトで書いてください',
+        });
+        return z.NEVER;
+      }
+      const bad = Object.keys(parsed).filter(
+        (k) => !(AI_REQUEST_EXTRA_KEYS as readonly string[]).includes(k),
+      );
+      if (bad.length) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `AI_REQUEST_EXTRA に使えない名前：${bad.join(', ')}（使える名前：${AI_REQUEST_EXTRA_KEYS.join(', ')}）`,
+        });
+        return z.NEVER;
+      }
+      return parsed as Record<string, unknown>;
+    }),
+  // 1回の推論の時間切れ。Node の fetch（undici）は応答の頭を 300 秒（headersTimeout）で打ち切り「fetch failed」に
+  // なるため、それより長い値は効かない（P1 の手元の実モデルの評価で見つけた）。長い生成は推論を分けるか、P2 で
+  // ストリーミングに対応してから上げる
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(290_000).default(120_000),
+  /**
+   * 生成の手順。p0＝監査済みの手順（1回の推論で設計案・サイト全体の概要で部分修正）、p1＝構造化した計画と
+   * ページごとの文章・対象だけの文脈と使える操作の一覧（P1）。実モデルでの改善の証跡が揃うまで既定は p0
+   */
+  AI_PIPELINE: z.enum(['p0', 'p1']).default('p0'),
+  /**
+   * 描画の確認と修正（P1。AI_PIPELINE=p1 の初稿だけ）。検証済みの初稿を公開ページと同じ描画で PC・スマホの
+   * 大きさに描き、見出し・ボタンの折り返しなどの測れる欠陥を部品単位で直す。ワーカーに Chromium が要る
+   * （本番のワーカーの像に入れるのは P2）。改善の証跡が揃うまで既定は off
+   */
+  AI_RENDER_REVIEW: z.enum(['off', 'on']).default('off'),
+  /**
+   * 描画の確認と修正の段の時間の上限（ms）。最初の描画・修正の推論・描き直しを 1 つの期限で数え、期限が来たら
+   * 進行中の描画・推論を止めて、最良の検証済みの候補（少なくとも検証済みの初稿）を保存する（P1-A-005）
+   */
+  AI_RENDER_REVIEW_MS: z.coerce.number().int().min(100).max(600_000).default(90_000),
+  /** P1 の初稿で同時に送るページの文章の推論の数（推論サービスが並行に処理できる数に合わせる） */
+  AI_P1_PAGE_CONCURRENCY: z.coerce.number().int().min(1).max(6).default(3),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_000).default(6000),
   AI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
-  /** 原価計算の単価（100万トークンあたりの円）。自前配信は GPU 費用から換算した値 */
-  AI_PRICE_INPUT_YEN_PER_MTOK: z.coerce.number().min(0).default(0),
-  AI_PRICE_OUTPUT_YEN_PER_MTOK: z.coerce.number().min(0).default(0),
+  /**
+   * 原価計算の単価（100万トークンあたりの円）。自前配信は GPU 費用から換算した値。未設定・空の値は「単価が
+   * 分からない」で、0 とは扱わない（0 は明示の無料）。実推論（openai_compatible）は入力・出力の両方が決まって
+   * いなければ推論を始めない（P1-A-002）
+   */
+  AI_PRICE_INPUT_YEN_PER_MTOK: priceYenPerMTok,
+  AI_PRICE_OUTPUT_YEN_PER_MTOK: priceYenPerMTok,
   /** 組織ごとの月間上限（円）の既定値。組織に個別の上限があればそちらを使う */
   AI_MONTHLY_BUDGET_YEN: z.coerce.number().int().min(0).default(3000),
   /** false で新しいAI依頼を受け付けない（推論の障害・費用の異常時に運営者が止める）。手動の編集は続けられる */
@@ -265,6 +363,11 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
     if (!config.AI_MODEL_REVISION)
       problems.push('AI_MODEL_REVISION が未設定です（評価と本番で同じ版を使うため）');
     if (!config.AI_API_KEY) problems.push('AI_API_KEY が未設定です');
+    for (const key of ['AI_PRICE_INPUT_YEN_PER_MTOK', 'AI_PRICE_OUTPUT_YEN_PER_MTOK'] as const)
+      if (config[key] === undefined)
+        problems.push(
+          `${key} が未設定です（推論の原価を記録するため。無料の推論は 0 を明示してください）`,
+        );
   }
   const appHost = new URL(config.APP_BASE_URL).hostname;
   const base = config.SITES_BASE_DOMAIN;
