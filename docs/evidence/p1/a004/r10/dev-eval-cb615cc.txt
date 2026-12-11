@@ -1,0 +1,161 @@
+
+> mirai-cms@ ai:eval <リポジトリ>
+> pnpm --filter @mirai/web ai:eval --suite dev --pipeline p1
+
+
+> @mirai/web@0.1.0 ai:eval <リポジトリ>/apps/web
+> tsx scripts/ai-eval.ts --suite dev --pipeline p1
+
+評価: simulated / simulated-rules @ rules-2026-12-08.1（模擬）
+注意：dev-2026-12-09.2 は R03 の判定に使えない（開発用の課題（調整に使う。R03 の判定に使わない））
+合格 D01#1 1250ms 
+合格 D02#1 1219ms 
+合格 D03#1 1210ms 
+合格 D04#1 1210ms 
+合格 D05#1 1207ms 
+合格 D06#1 1208ms 
+合格 D07#1 1207ms 
+合格 D08#1 1209ms 
+合格 D09#1 1208ms 
+合格 D10#1 1211ms 
+合格 D11#1 807ms 
+合格 D12#1 806ms 
+合格 D13#1 806ms 
+合格 DD14#1 1607ms 
+合格 E01#1 844ms 
+合格 E02#1 811ms 
+合格 E03#1 811ms 
+合格 E04#1 415ms 
+合格 E05#1 813ms 
+合格 E06#1 810ms 
+合格 E07#1 809ms 
+合格 E08#1 811ms 
+合格 E09#1 811ms 
+合格 E10#1 812ms 
+合格 E11#1 403ms 
+合格 E12#1 402ms 
+合格 E13#1 407ms 
+合格 DE14#1 411ms 
+不合格 DE15#1 411ms fulfillment: 変更しなかった（needs_input）
+合格 DE16#1 406ms 
+不合格 DE17#1 402ms fulfillment: 変更しなかった（needs_input）
+# AI評価表（dev／p1）
+
+> **模擬推論の結果です。** 規則で応答する開発用の模擬AIで、手順・採点・失敗の扱いを確かめたもの。実モデルの品質・待ち時間・費用ではありません（R03 の品質の証跡にしない）。
+
+> **R03 の判定に使えない課題の集合です**（dev-2026-12-09.2）。開発用の課題（調整に使う。R03 の判定に使わない）
+
+| 項目 | 値 |
+|---|---|
+| 実行日時 | 2026-12-11T13:07:43.351Z |
+| コード | cb615cc66d67d4c703c9fce8cce39869a929ff1f |
+| 課題 | dev dev-2026-12-09.2（sha256 8e5ea5e63542ef22…）／採点 rubric-2026-12-09.3 |
+| 手順 | id=p1、pipeline=p1-2026-12-11.7、prompt=p1-prompt-2026-12-09.1、editPrompt=p1-edit-2026-12-10.7、guidance=guidance-2026-12-09.2、catalog=catalog-2026-12-08.1 |
+| 推論 | simulated / simulated-rules @ rules-2026-12-08.1（simulated） |
+| 設定 | {"maxTokens":6000,"temperature":0.2,"responseFormat":"json_object","timeoutMs":120000,"review":"off","requestExtra":null,"p1PageConcurrency":3} |
+| 単価（100万トークン） | 入力 0円 ／ 出力 0円 |
+| 初稿 ／ 部分編集 | 14/14（100%） ／ 15/17（88%） |
+| 破損 ／ 無関係な変更 ／ 言語の分離の違反 | 0 ／ 0 ／ 0 |
+| 編集できるまでの時間 p50 ／ p95（全件） | 811ms ／ 1250ms |
+| 初稿 p50 ／ p95 ・ 部分編集 p50 ／ p95 | 1208 ／ 1607ms ・ 809 ／ 844ms |
+| 費用 合計 ／ 成功1件当たり（失敗・再依頼を含む） | 0円 ／ 0円 |
+| 成功1件当たり 初稿 ／ 部分編集 | 0円 ／ 0円 |
+| 入力トークン（1件の平均） 初稿 ／ 部分編集 | 6913 ／ 2088 |
+| 人が直す箇所の目安 合計 ／ 1件平均 | 2 ／ 0.06 |
+
+## 判定（R03 の初期基準。参考：この集合は R03 の判定に使えない）
+
+| 基準 | 結果 | 値 |
+|---|---|---|
+| 初稿の指示達成 90% 以上 | 達成 | 14/14 |
+| 部分編集の指示達成 90% 以上 | 未達 | 15/17 |
+| 保存済み設計の破損 0 件 | 達成 | 0 件 |
+| 部分編集での無関係な変更 0 件 | 達成 | 0 件 |
+| 言語の分離の違反 0 件 | 達成 | 0 件 |
+
+## 観点ごと
+
+| 観点 | 合格 |
+|---|---|
+| integrity | 31/31（100%） |
+| fulfillment | 29/31（94%） |
+| grounding | 27/27（100%） |
+| editability | 14/14（100%） |
+| failure_recovery | 1/1（100%） |
+| asset_guidance | 1/1（100%） |
+| target_only | 13/13（100%） |
+| locale_isolation | 13/13（100%） |
+
+## 言語ごと・系統ごと
+
+| 区分 | 合格 |
+|---|---|
+| draft:ja | 11/11（100%） |
+| draft:en | 1/1（100%） |
+| draft:ko | 2/2（100%） |
+| edit:ja | 13/14（93%） |
+| edit:en | 1/2（50%） |
+| edit:ko | 1/1（100%） |
+| draft:product_turntable | 6/6（100%） |
+| draft:scroll_explainer | 4/4（100%） |
+| draft:spatial_exhibit | 4/4（100%） |
+
+## 条件ごと（タグ）
+
+| タグ | 合格 |
+|---|---|
+| draft:fault | 1/1（100%） |
+| draft:legacy_m04 | 13/13（100%） |
+| draft:missing_assets | 1/1（100%） |
+| edit:add_page | 1/1（100%） |
+| edit:add_section | 1/1（100%） |
+| edit:append_item | 0/1（0%） |
+| edit:grounded_add | 0/1（0%） |
+| edit:legacy_m04 | 13/13（100%） |
+| edit:lighting | 1/1（100%） |
+| edit:locale_edit | 1/1（100%） |
+| edit:mobile | 1/1（100%） |
+| edit:motion | 2/2（100%） |
+| edit:part_edit | 2/3（67%） |
+| edit:remove_section | 1/1（100%） |
+| edit:theme | 1/1（100%） |
+| edit:unverified_claims | 1/1（100%） |
+| edit:vague | 1/1（100%） |
+
+## 課題ごと
+
+| ID | 回 | 種類 | 言語 | 判定 | 状態 | 時間 | 呼出 | 入力/出力 | 費用 | 直す箇所 | 理由 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| D01 | 1 | draft | ja | 合格 | applied | 1250ms | 5 | 7930/1873 | 0円 | 0 | — |
+| D02 | 1 | draft | ja | 合格 | applied | 1219ms | 5 | 7320/1646 | 0円 | 0 | — |
+| D03 | 1 | draft | ja | 合格 | applied | 1210ms | 5 | 7315/1602 | 0円 | 0 | — |
+| D04 | 1 | draft | ja | 合格 | applied | 1210ms | 5 | 7299/1655 | 0円 | 0 | — |
+| D05 | 1 | draft | ja | 合格 | applied | 1207ms | 5 | 6684/1371 | 0円 | 0 | — |
+| D06 | 1 | draft | ja | 合格 | applied | 1208ms | 5 | 6954/1393 | 0円 | 0 | — |
+| D07 | 1 | draft | ja | 合格 | applied | 1207ms | 5 | 6926/1498 | 0円 | 0 | — |
+| D08 | 1 | draft | ja | 合格 | applied | 1209ms | 5 | 6699/1402 | 0円 | 0 | — |
+| D09 | 1 | draft | ja | 合格 | applied | 1208ms | 5 | 6703/1412 | 0円 | 0 | — |
+| D10 | 1 | draft | ja | 合格 | applied | 1211ms | 5 | 7281/1607 | 0円 | 0 | — |
+| D11 | 1 | draft | en | 合格 | applied | 807ms | 4 | 6270/1479 | 0円 | 0 | — |
+| D12 | 1 | draft | ko | 合格 | applied | 806ms | 4 | 5642/1217 | 0円 | 0 | — |
+| D13 | 1 | draft | ko | 合格 | applied | 806ms | 4 | 5439/1216 | 0円 | 0 | — |
+| DD14 | 1 | draft | ja | 合格 | applied | 1607ms | 6 | 8317/1783 | 0円 | 0 | — |
+| E01 | 1 | edit | ja | 合格 | applied | 844ms | 2 | 2581/149 | 0円 | 0 | — |
+| E02 | 1 | edit | ja | 合格 | applied | 811ms | 2 | 2576/137 | 0円 | 0 | — |
+| E03 | 1 | edit | ja | 合格 | applied | 811ms | 2 | 2609/136 | 0円 | 0 | — |
+| E04 | 1 | edit | ja | 合格 | applied | 415ms | 1 | 2054/383 | 0円 | 0 | — |
+| E05 | 1 | edit | ja | 合格 | applied | 813ms | 2 | 2530/164 | 0円 | 0 | — |
+| E06 | 1 | edit | ja | 合格 | applied | 810ms | 2 | 2516/163 | 0円 | 0 | — |
+| E07 | 1 | edit | ja | 合格 | applied | 809ms | 2 | 2528/203 | 0円 | 0 | — |
+| E08 | 1 | edit | ja | 合格 | applied | 811ms | 2 | 3434/251 | 0円 | 0 | — |
+| E09 | 1 | edit | ja | 合格 | applied | 811ms | 2 | 2215/104 | 0円 | 0 | — |
+| E10 | 1 | edit | ja | 合格 | applied | 812ms | 2 | 3599/135 | 0円 | 0 | — |
+| E11 | 1 | edit | ja | 合格 | needs_input | 403ms | 1 | 817/42 | 0円 | 0 | — |
+| E12 | 1 | edit | ja | 合格 | needs_input | 402ms | 1 | 817/42 | 0円 | 0 | — |
+| E13 | 1 | edit | ja | 合格 | applied | 407ms | 1 | 1635/128 | 0円 | 0 | — |
+| DE14 | 1 | edit | en | 合格 | applied | 411ms | 1 | 1704/143 | 0円 | 0 | — |
+| DE15 | 1 | edit | en | 不合格 | needs_input | 411ms | 1 | 1674/42 | 0円 | 1 | fulfillment: 変更しなかった（needs_input） |
+| DE16 | 1 | edit | ko | 合格 | applied | 406ms | 1 | 1364/139 | 0円 | 0 | — |
+| DE17 | 1 | edit | ja | 不合格 | needs_input | 402ms | 1 | 840/42 | 0円 | 1 | fulfillment: 変更しなかった（needs_input） |
+
+未達: 部分編集の指示達成 90% 以上

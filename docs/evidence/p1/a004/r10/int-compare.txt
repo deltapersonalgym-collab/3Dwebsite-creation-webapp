@@ -1,0 +1,82 @@
+34d19d5 (before) vs cb615cc (after): integration records (requestAiRun -> JobWorker -> runEditP1 -> PostgreSQL)
+- [apply] 項目の文言（見出し）の 1 つの追加で、文言を質問に置く（英語） (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  failed/ai_out_of_scope calls=2 rev+=0 saved=0 prop=n
+- [propose] 項目の文言（見出し）の 1 つの追加で、文言なし（日本語・提案） (wrong,wrong)
+    before: failed/ai_out_of_scope calls=2 rev+=0 saved=0 prop=n
+    after:  failed/ai_out_of_scope calls=2 rev+=0 saved=0 prop=n
+- [apply] 名前の 1 つの追加で、違う文言（韓国語） (wrong,wrong)
+    before: failed/ai_out_of_scope calls=2 rev+=0 saved=0 prop=n
+    after:  failed/ai_out_of_scope calls=2 rev+=0 saved=0 prop=n
+- [apply] 見出しの文言の追加と、文言のない同じ種類の追加で、どちらの見出しにも文言がない（英語） (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  failed/ai_out_of_scope calls=2 rev+=0 saved=0 prop=n
+- [apply] 項目の文言（見出し）の 1 つの追加で、文言を質問に置く（英語） (wrong,right)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  succeeded calls=2 rev+=1 saved=1 prop=n
+- [propose] 項目の文言（見出し）の 1 つの追加で、文言なし（日本語・提案） (wrong,right)
+    before: succeeded calls=2 rev+=0 saved=0 prop=y
+    after:  succeeded calls=2 rev+=0 saved=0 prop=y
+- [apply] 名前の 1 つの追加で、違う文言（韓国語） (wrong,right)
+    before: succeeded calls=2 rev+=1 saved=1 prop=n
+    after:  succeeded calls=2 rev+=1 saved=1 prop=n
+- [apply] 見出しの文言の追加と、文言のない同じ種類の追加で、どちらの見出しにも文言がない（英語） (wrong,right)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  succeeded calls=2 rev+=1 saved=1 prop=n
+- [apply] 対照：文言のない、同じ種類の 2 つの追加（1 つの述語・英語） (right)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  succeeded calls=1 rev+=1 saved=1 prop=n
+- [propose] 対照：文言のない、同じ種類の 2 つの追加（2 つの節・日本語・提案） (right)
+    before: succeeded calls=1 rev+=0 saved=0 prop=y
+    after:  succeeded calls=1 rev+=0 saved=0 prop=y
+- [apply] 対照：文言のない、種類の違う 2 つの追加（2 つの節・韓国語） (right)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  succeeded calls=1 rev+=1 saved=1 prop=n
+- [apply] 対照：名前の 1 つの追加と、文言のない同じ種類の追加（英語） (right)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  succeeded calls=1 rev+=1 saved=1 prop=n
+- [apply] 対照：見出しの文言の 1 つの追加（英語） (right)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  succeeded calls=1 rev+=1 saved=1 prop=n
+- [apply] 指摘 1：同じ文言の 2 つの名前付きの追加（英語） (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [propose] 指摘 1：日本語（提案） (wrong,wrong)
+    before: succeeded calls=1 rev+=0 saved=0 prop=y
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 指摘 1：韓国語 (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 指摘 2：2 つ足す述語の名前（英語） (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [propose] 指摘 2：日本語（提案） (wrong,wrong)
+    before: succeeded calls=1 rev+=0 saved=0 prop=y
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 指摘 2：韓国語 (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 指摘 3：種類の違う 2 つの、見出しの文言の追加（英語） (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [propose] 指摘 3：日本語（提案） (wrong,wrong)
+    before: needs_input calls=0 rev+=0 saved=0 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 指摘 3：韓国語 (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 同じ見出しの文言の 2 つの追加（英語） (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 2 つ足す述語の見出しの文言（英語） (wrong,wrong)
+    before: succeeded calls=1 rev+=1 saved=1 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 名前と見出しの文言の混在（英語） (wrong,wrong)
+    before: needs_input calls=0 rev+=0 saved=0 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 韓国語の項目の文言の 1 つの追加（述語のない節：今ある見出しの変更にしない） (wrong,wrong)
+    before: failed/ai_out_of_scope calls=2 rev+=0 saved=0 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
+- [apply] 名前付きの 2 つの一覧の項目の追加（1 つの述語） (wrong,wrong)
+    before: failed/ai_out_of_scope calls=2 rev+=0 saved=0 prop=n
+    after:  needs_input calls=0 rev+=0 saved=0 prop=n
