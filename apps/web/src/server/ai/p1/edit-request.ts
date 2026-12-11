@@ -282,6 +282,9 @@ const NUMERIC_FIELDS: readonly string[] = ['scene', 'layout', 'theme'];
 // ボタンのリンク先の値：URL・メール・電話のときだけ文言として持つ。ページの名前（「製品のページに」）は、行き先のページの
 // 名指しとして読む（文言にすると、行き先の検査ができない）
 const ACTION_VALUE = /https?:\/\/|^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$|^\+?[\d\s()-]{6,}$/;
+/** 英語の命令の文頭のリンクの動詞（「Link …」「Point …」） */
+const LINK_VERB =
+  /^\s*(?:(?:please|now|also|and|then)\s+)*(?:link|point|direct|send|route|redirect)\b/i;
 // 否定の述語で終わる値（「ボタンは変更しないで」の「変更しない」）は、置き換えの文言ではない。「変わらない光」のように
 // 名詞で終わる文言は文言のまま
 const NEGATED_PREDICATE =
@@ -980,15 +983,21 @@ export function parseEditRequest(instruction: string): EditRequest {
     .replace(POS_JA, (m, mk: string, rel: string) => m.replace(mk, toP(mk, rel)))
     .replace(POS_KO, (m, mk: string, rel: string) => m.replace(mk, toP(mk, rel)));
   // 4. かっこのない置き換え（項目の言葉の後・前の新しい文言）。中の項目の言葉は読まない
+  // 最後の項目の言葉が、文言かリンク先かを決めないボタンの言葉（button・ボタン・버튼）か
+  const genericCta = (head: string): boolean => {
+    const ms = [...head.matchAll(MARK)].filter((m) => m[1] === 'F');
+    const t = ms.length ? pieces[Number(ms.at(-1)![2])]!.term : undefined;
+    return t?.k === 'F' && t.field === 'cta';
+  };
   const lastField = (head: string): FieldKind | undefined => {
     const ms = [...head.matchAll(MARK)].filter((m) => m[1] === 'F');
     return ms.length ? fieldOf(pieces[Number(ms.at(-1)![2])]!.term) : undefined;
   };
   const replaceWith =
     (bad: RegExp, fieldHead: 'head' | 'tail') =>
-    (m: string, head: string, body: string, tail?: string): string => {
+    (m: string, head: string, body: string, tail?: string, lead = ''): string => {
       const value = body.replace(/^[\s:：=→-]+/, '').trim();
-      const field = lastField(fieldHead === 'head' ? head : (tail ?? ''));
+      let field = lastField(fieldHead === 'head' ? head : (tail ?? ''));
       // かっこの中の文言で始まる値：区切りは利用者の示したかっこ。入れる項目だけを記録し、かっこの後ろ（「and nothing
       // else」など）は文言に含めず、節の読み取りに残す（P1-A-004 の 4 回目）
       const only = new RegExp(`^${R}`).exec(value);
@@ -1001,6 +1010,11 @@ export function parseEditRequest(instruction: string): EditRequest {
       if (!value || bad.test(value)) return m;
       if (STATE_VALUE.test(value)) return m;
       if (field && NUMERIC_FIELDS.includes(field) && NUMERIC_VALUE.test(value)) return m;
+      // リンクの動詞で始まる置き換え（「Link the hero button to the product page」）：ボタン（文言かリンク先か決めない
+      // 言葉）の置き換えの値は、リンク先（P1-A-004 の 8 回目の受け入れの表：行き先をボタンの文言の候補にして、リンク先
+      // の決まりを落とし、文言を変える許可を残していた）
+      if (field === 'ctaLabel' && genericCta(head) && LINK_VERB.test(restore(lead)))
+        field = 'ctaAction';
       const destination = field === 'ctaAction' && !ACTION_VALUE.test(restore(value));
       return `${head}${push('R', { text: restore(value), field, ...(destination ? { destination } : {}) })}${typeof tail === 'string' ? tail : ''}`;
     };
@@ -1008,16 +1022,29 @@ export function parseEditRequest(instruction: string): EditRequest {
     .replace(EN_REPLACE_BEFORE, (m, head: string, body: string, tail: string) =>
       replaceWith(EN_NOT_REPLACEMENT, 'tail')(m, head, body, tail),
     )
-    .replace(EN_REPLACE, (m, head: string, body: string) => {
+    .replace(EN_REPLACE, (m, head: string, body: string, at: number, whole: string) => {
+      // 置き換えの節の始まり（文・節の区切りの後）から項目の言葉までの文（リンクの動詞を読む）
+      const before = whole.slice(0, at);
+      const lead = before.slice(
+        Math.max(
+          0,
+          ...[...before.matchAll(/[.;!?\n,]|\band\b|\bthen\b/gi)].map(
+            (x) => x.index! + x[0].length,
+          ),
+        ),
+      );
       // 「to New Light and nothing else」：否定の全体の言葉（nothing else・no other …）の前で文言を切る（切った後ろは
       // 「ほかは変えない」の節。限定が増えるだけで、変えてよい範囲は広がらない）。否定でない全体の言葉（and everything
       // else）では切らない（切ると「全体を変える」になり、区切りの推し量りで範囲が広がる）
       const cut = new RegExp(`^(.*?)(\\s+(?:and|&)\\s+\uE000B(\\d+)\uE001.*)$`).exec(body);
       if (cut && EN_NEG.test(restore(pieces[Number(cut[3])]!.text))) {
         const kept = cut[1]!;
-        return replaceWith(EN_NOT_REPLACEMENT, 'head')(head + kept, head, kept) + cut[2]!;
+        return (
+          replaceWith(EN_NOT_REPLACEMENT, 'head')(head + kept, head, kept, undefined, lead) +
+          cut[2]!
+        );
       }
-      return replaceWith(EN_NOT_REPLACEMENT, 'head')(m, head, body);
+      return replaceWith(EN_NOT_REPLACEMENT, 'head')(m, head, body, undefined, lead);
     });
   for (const re of [SOV_REPLACE.ja, SOV_REPLACE.ko])
     s = s.replace(re, (m, head: string, body: string, tail: string) => {
@@ -1195,7 +1222,8 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     }
     const reorder = new Set<FieldKind>();
     const terms = termsIn(u.text, pieces, u.compareFrom, reorder);
-    const action = ACTION_CUE.test(u.text.replace(MARK, ' '));
+    // リンクの言葉（項目の言葉として読んだ文頭のリンクの動詞「Link the hero button to …」も含める。8 回目）
+    const action = ACTION_CUE.test(u.text.replace(MARK, ' ')) || LINK_VERB.test(restore(u.text));
     // 追加・削除・移動・非表示・表示の言葉（述語を引き継いだ節は、述語の節の言葉も読む）。移動の節の「表示」は移動の言い方
     const predPlain = u.predText
       ? u.predText.replace(MARK, (_m, k: string, i: string) =>

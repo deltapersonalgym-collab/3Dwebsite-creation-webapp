@@ -1506,7 +1506,7 @@ function valueRules(
     for (const t of intent.trends) {
       const [re, kind] = TREND_LEAF[t];
       for (const p of numeric.filter((x) => re.test(x)))
-        out.push({ path: p, expect: { kind, value: valueAt(doc, p) as number } });
+        out.push({ path: p, expect: { kind, value: valueAt(doc, p) as number }, required: true });
     }
   // ボタンのリンク先：URL・メール・電話・ページ（名前か行き先の名指し）。1 つのリンク先に決まるときだけ
   const actions = permit.filter((p) =>
@@ -1535,7 +1535,7 @@ function valueRules(
         },
       };
     if (uniq.length === 1)
-      out.push({ path: actions[0]!, expect: { kind: 'equals', value: uniq[0]! } });
+      out.push({ path: actions[0]!, expect: { kind: 'equals', value: uniq[0]! }, required: true });
   }
   // ページの URL（スラッグ）：かっこの中の値
   const slugs = permit.filter((p) => /^pages\[[^\]]+\]\.slug$/.test(p));
@@ -1544,6 +1544,7 @@ function valueRules(
     out.push({
       path: slugs[0]!,
       expect: { kind: 'equals', value: JSON.stringify(slugVals[0]!.replace(/^\/+|\/+$/g, '')) },
+      required: true,
     });
   // ページのタイトルの新しい文言：一緒に変えてよいメニューの名前も、変えるならその文言（別の名前にしない。7 回目の行列）
   const titleVals = literals
@@ -2037,7 +2038,11 @@ function visibilityGrant(targets: Comp[], show: boolean, devices: Device[], f: F
     return alreadyQuestion(f, want ? 'hidden' : 'shown', devices.length ? devs : []);
   return grant({
     permit: pairs.map((x) => x.path),
-    values: pairs.map((x) => ({ path: x.path, expect: { kind: 'bool', value: want } })),
+    values: pairs.map((x) => ({
+      path: x.path,
+      expect: { kind: 'bool', value: want },
+      required: true as const,
+    })),
   });
 }
 
@@ -3198,6 +3203,39 @@ export function contractViolations(
   for (const v of contract.values)
     if (!valueOk(v.expect, valueAt(before, v.path), valueAt(after, v.path)))
       issues.push({ path: v.path, kind: 'value' });
+  // 頼まれた変更の実行（P1-A-004 の 8 回目）：出力が何かを変えたら、頼まれた値・表示・追加がすべてそうなっていること
+  // （合成した依頼の一部の節だけを当てた出力を成功にしない。文言の決まりと同じ）。増減（速く・明るく）は、同じ依頼の
+  // 増減の決まりのどれか 1 つが変わっていること
+  if (changed.length) {
+    const trends: ValueRule[] = [];
+    for (const v of contract.values) {
+      if (!v.required) continue;
+      const now = valueAt(after, v.path);
+      if (v.expect.kind === 'gt' || v.expect.kind === 'lt') trends.push(v);
+      else if (v.expect.kind === 'equals' && !matches(JSON.parse(v.expect.value) as unknown, now))
+        issues.push({ path: v.path, kind: 'value' });
+      else if (v.expect.kind === 'bool' && !!now !== v.expect.value)
+        issues.push({ path: v.path, kind: 'value' });
+    }
+    if (
+      trends.length &&
+      !trends.some(
+        (v) =>
+          stableJson(valueAt(before, v.path)) !== stableJson(valueAt(after, v.path)) &&
+          valueOk(v.expect, valueAt(before, v.path), valueAt(after, v.path)),
+      )
+    )
+      issues.push({ path: trends[0]!.path, kind: 'value' });
+    // 足すように頼まれた部品・ページ・項目：並びが変わっていなくても、足す数の下限を満たすこと
+    for (const m of contract.membership)
+      if (
+        m.mode === 'add' &&
+        m.create &&
+        !changed.includes(m.path) &&
+        !membershipOk(m, before, after)
+      )
+        issues.push({ path: m.path, kind: 'membership' });
+  }
   // 位置の決まり（並びが変わったときに、基準の直後・直前・先頭・末尾か）
   for (const r of contract.positions) {
     const devs: Device[] = r.device ? [r.device] : BOTH_DEVICES;
