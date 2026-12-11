@@ -17,7 +17,7 @@ import {
 } from '@mirai/site-schema';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createOwner } from '../../../test/factories';
+import { createOwner, PNG_1x1 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
 import { matrixCases, type MatrixCase } from '../ai/p1/contract.matrix';
@@ -30,6 +30,7 @@ import { JobWorker } from '../jobs/worker';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import { applyProposal, createAiRunHandler, getAiRun, requestAiRun } from './ai';
+import { uploadAsset } from './assets';
 import type { OrgContext } from './context';
 import { requestPublish } from './publications';
 import { createPublishHandler } from './publish-build';
@@ -698,6 +699,7 @@ async function record(
     scripted: scriptedAs,
     status: run.status,
     error: run.error?.code ?? null,
+    errorMessage: (run.error as { message?: string } | null | undefined)?.message ?? null,
     questions: run.questions ?? null,
     inferenceCalls: requests.length,
     revisionsAdded: (await revisionIds()).length - was.revisions.length,
@@ -1573,5 +1575,962 @@ describe('P1-A-004（6 回目）：正しい編集の対照（実際のジョブ
     for (const p of saved) expect(c.under.some((u) => p === u || p.startsWith(`${u}.`))).toBe(true);
     c.check?.((await getDraft(owner.ctx, siteId)).document);
     await expectLiveUnchanged(was);
+  });
+});
+
+/**
+ * 監査 7 回目で示された 2 件の再現（実際のジョブと PostgreSQL。推論は決まった応答。画像はこの試験でアップロードした素材）：
+ *
+ * - 指摘 1：操作の向き（削除・追加・書き換え・隠す・見せる）が、ボタンと文言の項目のほかの項目（画像・フォームの入力欄・
+ *   3D の演出・部品の表示）で守られていない（削除の依頼で別の画像への差し替え、入力欄の削除の依頼で残った入力欄の書き換え、
+ *   3D の削除の依頼でカメラの距離の変更、スマホで既に隠れている部品を「隠して」で表示に戻す、が通る）
+ * - 指摘 2：ほかの部品を基準にした移動（「CTA の下へ」「本文の部品の下へ」）で、基準の部品の言葉（CTA・本文）を変える項目と
+ *   読み、メインビジュアルのボタンの文言・小見出しの変更を許す（移動は許さない）
+ *
+ * 直しても外れたままなら版も提案も作らず、直しの出力が契約に合えば、その変化だけを保存・提案する。表せない・決まらない
+ * 依頼は推論せずに確かめる。保存した変化は、直しの出力をその時の下書きに当てた変化と同じこと（ほかの部品・訳・メニュー・
+ * 公開中の版は変わらない）
+ */
+const CONT_FORM = 'sec_form000001';
+const R7_FEAT = 'sec_feat000001';
+const R7_TEXT = 'sec_text000001';
+type Assets = { a: string; b: string };
+function heroProps(doc: SiteDocument) {
+  return doc.pages.find((p) => p.id === HOME)!.sections.find((s) => s.id === HERO)!.props as Record<
+    string,
+    unknown
+  >;
+}
+const unsetHero = (paths: string[]) =>
+  homeOut([{ op: 'update_section', pageId: HOME, sectionId: HERO, changes: {}, unset: paths }]);
+const formOut = (fields: unknown[]) => ({
+  status: 'ok',
+  summary: '変更しました',
+  targets: [`section:${CONT_FORM}`],
+  ops: [
+    {
+      op: 'update_section',
+      pageId: CONTACT,
+      sectionId: CONT_FORM,
+      changes: { props: { fields } },
+    },
+  ],
+});
+const NAME_FIELD = {
+  id: 'fld_name000001',
+  name: 'name',
+  label: 'お名前',
+  type: 'text',
+  required: true,
+};
+const prodOut = (ops: unknown[]) => ({
+  status: 'ok',
+  summary: '変更しました',
+  targets: [`scene:${PROD}`],
+  ops,
+});
+type R7Prep = (doc: SiteDocument, assets: Assets) => void;
+/**
+ * 前の試験で残った AI の作業（決まった応答を使い切って、もう一度待ちになったもの）を止める。残すと後の試験の
+ * 決まった応答を使ってしまい、後の試験の結果が前の試験に左右される（6 回目の記録で見た一括の汚れ）
+ */
+async function clearLeftoverJobs() {
+  await db.execute(
+    sql`update jobs set status = 'failed' where type = 'ai.run' and status in ('queued', 'running') and org_id = ${owner.ctx.orgId}::uuid`,
+  );
+}
+const heroHiddenOnMobile: R7Prep = (doc) => {
+  doc.pages.find((p) => p.id === HOME)!.sections.find((s) => s.id === HERO)!.layout = {
+    mobile: { hidden: true },
+  };
+};
+const noHeroMedia: R7Prep = (doc) => {
+  delete heroProps(doc).media;
+};
+
+describe('P1-A-004（7 回目）：監査で示された 2 件の再現（実際のジョブと PostgreSQL）', () => {
+  let assets: Assets;
+  async function prepare(prep?: R7Prep) {
+    await clearLeftoverJobs();
+    assets = {
+      a: (
+        await uploadAsset(
+          owner.ctx,
+          { bytes: PNG_1x1, filename: 'hero-a.png' },
+          { siteId, rights: 'owned' },
+        )
+      ).asset.id,
+      b: (
+        await uploadAsset(
+          owner.ctx,
+          { bytes: PNG_1x1, filename: 'hero-b.png' },
+          { siteId, rights: 'owned' },
+        )
+      ).asset.id,
+    };
+    const doc = withCtaSection();
+    heroProps(doc).media = { assetId: assets.a };
+    prep?.(doc, assets);
+    await seed(owner.ctx, siteId, koreanSite(doc));
+  }
+  /** 直しの出力をその時の下書きに当てた変化（保存してよい変化のすべて） */
+  const deltaOf = (doc: SiteDocument, out: { ops: unknown[] }) =>
+    changedLeafPaths(doc, applyOps(doc, out.ops as never).document);
+
+  type R7 = {
+    name: string;
+    body: EditBody;
+    prep?: R7Prep;
+    wrong: (x: Assets) => unknown;
+    right: (x: Assets) => { ops: unknown[] };
+  };
+  const removeMedia = () => unsetHero(['props.media']);
+  const replaceMedia = (x: Assets) => heroOut({ media: { assetId: x.b } });
+  const heroAfterCta = () => homeOut([moveOp(HERO, 3)]);
+  const heroAfterText = () => homeOut([moveOp(HERO, 2)]);
+  const heroLabel = () => heroOut({ primaryCta: { label: 'Shop now', action: CONTACT_ACTION } });
+  const heroSub = () => heroOut({ subheading: '明るさと色を、部屋ごとに。' });
+  const REPAIR: R7[] = [
+    {
+      name: '指摘 1：画像だけの削除で、別の素材に差し替える（英語・直接保存）',
+      body: { instruction: 'Remove only the hero image', responseLocale: 'en' },
+      wrong: replaceMedia,
+      right: removeMedia,
+    },
+    {
+      name: '指摘 1：日本語（メインビジュアルの画像だけ削除）',
+      body: { instruction: 'メインビジュアルの画像だけ削除して' },
+      wrong: replaceMedia,
+      right: removeMedia,
+    },
+    {
+      name: '指摘 1：韓国語（히어로 이미지만 삭제）',
+      body: { instruction: '히어로 이미지만 삭제해 주세요', responseLocale: 'ko' },
+      wrong: replaceMedia,
+      right: removeMedia,
+    },
+    {
+      name: '指摘 1：画像だけの削除の提案（英語）',
+      body: { instruction: 'Remove only the hero image', responseLocale: 'en', mode: 'propose' },
+      wrong: replaceMedia,
+      right: removeMedia,
+    },
+    {
+      name: '指摘 1：入力欄 1 つの削除で、残った入力欄の文言と必須を変える（日本語）',
+      body: {
+        instruction: 'フォームの「メール」の入力欄だけ削除してください',
+        scope: [`page:${CONTACT}`],
+      },
+      wrong: () => formOut([{ ...NAME_FIELD, label: '氏名', required: false }]),
+      right: () => formOut([NAME_FIELD]),
+    },
+    {
+      name: '指摘 1：同じ（英語）',
+      body: {
+        instruction: 'Remove only the "メール" field from the form',
+        scope: [`page:${CONTACT}`],
+        responseLocale: 'en',
+      },
+      wrong: () => formOut([{ ...NAME_FIELD, label: 'Full name', required: false }]),
+      right: () => formOut([NAME_FIELD]),
+    },
+    {
+      name: '指摘 1：3D の演出だけの削除で、カメラの距離を変える（英語）',
+      body: {
+        instruction: 'Remove only the 3D scene',
+        scope: [`page:${PROD}`],
+        responseLocale: 'en',
+      },
+      wrong: () =>
+        prodOut([{ op: 'update_scene', pageId: PROD, changes: { camera: { distance: 9 } } }]),
+      right: () => prodOut([{ op: 'set_scene', pageId: PROD, scene: null }]),
+    },
+    {
+      name: '指摘 1：同じ（日本語）',
+      body: { instruction: '製品ページの3D演出だけを削除してください', scope: [`page:${PROD}`] },
+      wrong: () =>
+        prodOut([{ op: 'update_scene', pageId: PROD, changes: { camera: { distance: 9 } } }]),
+      right: () => prodOut([{ op: 'set_scene', pageId: PROD, scene: null }]),
+    },
+    {
+      name: '指摘 1：同じ（韓国語）',
+      body: {
+        instruction: '3D 연출만 삭제해 주세요',
+        scope: [`page:${PROD}`],
+        responseLocale: 'ko',
+      },
+      wrong: () =>
+        prodOut([{ op: 'update_scene', pageId: PROD, changes: { camera: { distance: 9 } } }]),
+      right: () => prodOut([{ op: 'set_scene', pageId: PROD, scene: null }]),
+    },
+    {
+      name: '指摘 1：スマホで隠れている部品を両方の端末で隠す依頼で、スマホの表示に戻す（英語）',
+      body: { instruction: 'Hide only the hero', responseLocale: 'en' },
+      prep: heroHiddenOnMobile,
+      wrong: () =>
+        homeOut([
+          layoutOp(HERO, 'mobile', { hidden: false }),
+          layoutOp(HERO, 'desktop', { hidden: true }),
+        ]),
+      right: () =>
+        homeOut([
+          layoutOp(HERO, 'mobile', { hidden: true }),
+          layoutOp(HERO, 'desktop', { hidden: true }),
+        ]),
+    },
+    {
+      name: '指摘 2：Move only the hero below the CTA で、メインビジュアルのボタンの文言を変える',
+      body: { instruction: 'Move only the hero below the CTA', responseLocale: 'en' },
+      wrong: heroLabel,
+      right: heroAfterCta,
+    },
+    {
+      name: '指摘 2：Move only the hero below the text section で、小見出しを変える',
+      body: { instruction: 'Move only the hero below the text section', responseLocale: 'en' },
+      wrong: heroSub,
+      right: heroAfterText,
+    },
+    {
+      name: '指摘 2：同じ依頼の提案（CTA の下へ）',
+      body: {
+        instruction: 'Move only the hero below the CTA',
+        responseLocale: 'en',
+        mode: 'propose',
+      },
+      wrong: heroLabel,
+      right: heroAfterCta,
+    },
+    {
+      name: '指摘 2：CTA の下へ移動する依頼で、基準の CTA をメインビジュアルの上へ動かす（英語）',
+      body: { instruction: 'Move only the hero below the CTA', responseLocale: 'en' },
+      wrong: () => homeOut([moveOp(CTA_SEC, 0)]),
+      right: heroAfterCta,
+    },
+    {
+      name: '指摘 2：日本語（メインビジュアルだけを CTA の下へ）',
+      body: { instruction: 'メインビジュアルだけをCTAの下に移動してください' },
+      wrong: heroLabel,
+      right: heroAfterCta,
+    },
+    {
+      name: '指摘 2：日本語（メインビジュアルだけを本文の部品の下へ）',
+      body: { instruction: 'メインビジュアルだけを本文の部品の下へ移動して' },
+      wrong: heroSub,
+      right: heroAfterText,
+    },
+    {
+      name: '指摘 2：韓国語（메인 비주얼만 CTA 아래로）',
+      body: { instruction: '메인 비주얼만 CTA 아래로 옮겨 주세요', responseLocale: 'ko' },
+      wrong: heroLabel,
+      right: heroAfterCta,
+    },
+    {
+      name: '指摘 2：韓国語（메인 비주얼만 본문 섹션 아래로）',
+      body: { instruction: '메인 비주얼만 본문 섹션 아래로 옮겨 주세요', responseLocale: 'ko' },
+      wrong: heroSub,
+      right: heroAfterText,
+    },
+  ];
+
+  it.each(REPAIR)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    const wrong = c.wrong(assets);
+    scripted = [wrong, wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was), calls: requests.length }).toEqual({
+      status: 'failed',
+      saved: [],
+      calls: 2,
+    });
+    expect(run.error?.code).toBe('ai_out_of_scope');
+    await expectNothingSaved(was, run.id);
+  });
+
+  it.each(REPAIR)('$name：直しの出力が契約に合えば、それだけを保存・提案する', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    const right = c.right(assets);
+    scripted = [c.wrong(assets), right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,right', run, was);
+    const expected = deltaOf(was.draft.document, right);
+    expect(expected.length).toBeGreaterThan(0);
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: 2,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      expect(await proposalDelta(run.id)).toEqual(expected);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  type Ask = {
+    name: string;
+    body: EditBody;
+    prep?: R7Prep;
+    wrong: (x: Assets) => unknown;
+    question: RegExp;
+  };
+  const ASK: Ask[] = [
+    ...(
+      [
+        ['英語', 'Remove only the form fields', 'en', /field/i],
+        ['日本語', 'フォームの入力欄だけ削除してください', 'ja', /入力欄/],
+        ['韓国語', '양식의 입력란만 삭제해 주세요', 'ko', /입력란/],
+      ] as const
+    ).map(
+      ([lang, instruction, loc, question]): Ask => ({
+        name: `指摘 1：入力欄をすべて消す依頼（フォームには入力欄が 1 つ以上必要。${lang}）`,
+        body: { instruction, scope: [`page:${CONTACT}`], responseLocale: loc },
+        wrong: () => formOut([{ ...NAME_FIELD, label: 'X', required: false }]),
+        question,
+      }),
+    ),
+    ...(
+      [
+        ['英語', 'Hide only the hero on mobile', 'en', /mobile/i],
+        ['日本語', 'スマホではメインビジュアルだけを非表示にしてください', 'ja', /スマホ/],
+        ['韓国語', '모바일에서 메인 비주얼만 숨겨 주세요', 'ko', /모바일/],
+      ] as const
+    ).map(
+      ([lang, instruction, loc, question]): Ask => ({
+        name: `指摘 1：スマホで既に隠れている部品を隠す依頼（${lang}）`,
+        body: { instruction, responseLocale: loc },
+        prep: heroHiddenOnMobile,
+        wrong: () => homeOut([layoutOp(HERO, 'mobile', { hidden: false })]),
+        question,
+      }),
+    ),
+    {
+      name: '指摘 1：画像のあるメインビジュアルに画像を足す（1 つしか持てない：差し替えか確かめる）',
+      body: { instruction: 'Add an image to the hero', responseLocale: 'en' },
+      wrong: (x) => heroOut({ media: { assetId: x.b } }),
+      question: /image/i,
+    },
+    {
+      name: '指摘 2：基準の向きが決まらない移動（next to）',
+      body: { instruction: 'Move only the hero next to the CTA', responseLocale: 'en' },
+      wrong: heroLabel,
+      question: /below|above|before|after/i,
+    },
+    {
+      name: '指摘 2：基準の部品がページにない移動（価格表の下へ）',
+      body: { instruction: 'Move only the hero below the pricing table', responseLocale: 'en' },
+      wrong: heroLabel,
+      question: /price|pricing/i,
+    },
+    {
+      name: '指摘 2：部品の中の項目の移動（見出しをボタンの下へ。項目には並びがない）',
+      body: { instruction: 'メインビジュアルの見出しだけをボタンの下に移動して' },
+      wrong: heroLabel,
+      question: /見出し/,
+    },
+  ];
+
+  it.each(ASK)('$name：推論せずに確かめる（版も提案も作らない）', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    const wrong = c.wrong(assets);
+    scripted = [wrong, wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was), calls: requests.length }).toEqual({
+      status: 'needs_input',
+      saved: [],
+      calls: 0,
+    });
+    expect(run.questions![0]).toMatch(c.question);
+    await expectNothingSaved(was, run.id);
+  });
+});
+
+/**
+ * 正しい編集の対照（P1-A-004 の 7 回目）：向きを守った契約で、画像の差し替え・削除・追加、3D の削除、入力欄・項目の追加、
+ * 隠す・表示に戻す、ほかの部品を基準にした移動（3 言語）、3D の回転の速さが、1 回の推論でそのまま保存・提案できる。
+ * 保存した変化は出力をその時の下書きに当てた変化と同じで、公開中の版と公開ページは変わらない
+ */
+describe('P1-A-004（7 回目）：正しい編集の対照（実際のジョブと PostgreSQL）', () => {
+  let assets: Assets;
+  async function prepare(prep?: R7Prep) {
+    await clearLeftoverJobs();
+    assets = {
+      a: (
+        await uploadAsset(
+          owner.ctx,
+          { bytes: PNG_1x1, filename: 'hero-a.png' },
+          { siteId, rights: 'owned' },
+        )
+      ).asset.id,
+      b: (
+        await uploadAsset(
+          owner.ctx,
+          { bytes: PNG_1x1, filename: 'hero-b.png' },
+          { siteId, rights: 'owned' },
+        )
+      ).asset.id,
+    };
+    const doc = withCtaSection();
+    heroProps(doc).media = { assetId: assets.a };
+    prep?.(doc, assets);
+    await seed(owner.ctx, siteId, koreanSite(doc));
+  }
+  type Pos = {
+    name: string;
+    body: EditBody;
+    prep?: R7Prep;
+    out: (x: Assets) => { ops: unknown[] };
+  };
+  const featAfterText = () => homeOut([moveOp(R7_FEAT, 2)]);
+  const POS: Pos[] = [
+    {
+      name: '画像の差し替え（英語）',
+      body: { instruction: 'Replace the hero image with the new photo', responseLocale: 'en' },
+      out: (x) => heroOut({ media: { assetId: x.b } }),
+    },
+    {
+      name: '画像の削除（限定しない。日本語）',
+      body: { instruction: 'メインビジュアルの画像を削除してください' },
+      out: () => unsetHero(['props.media']),
+    },
+    {
+      name: '画像のないメインビジュアルに画像を足す（韓国語）',
+      body: { instruction: '메인 비주얼에 이미지를 추가해 주세요', responseLocale: 'ko' },
+      prep: noHeroMedia,
+      out: (x) => heroOut({ media: { assetId: x.b } }),
+    },
+    {
+      name: '3D の演出の削除（日本語）',
+      body: { instruction: 'このページの3D演出を削除してください', scope: [`page:${PROD}`] },
+      out: () => prodOut([{ op: 'set_scene', pageId: PROD, scene: null }]),
+    },
+    {
+      name: '3D の回転の速さだけ（英語。今は 6）',
+      body: {
+        instruction: 'Change only the 3D rotation speed to 4',
+        scope: [`page:${PROD}`],
+        responseLocale: 'en',
+      },
+      out: () =>
+        prodOut([{ op: 'update_scene', pageId: PROD, changes: { motion: { rotateSpeed: 4 } } }]),
+    },
+    {
+      name: '入力欄の追加（既存の入力欄は変えない。日本語）',
+      body: {
+        instruction: 'フォームに電話番号の入力欄を追加してください',
+        scope: [`page:${CONTACT}`],
+      },
+      out: () =>
+        formOut([
+          NAME_FIELD,
+          { id: 'fld_mail000001', name: 'email', label: 'メール', type: 'email', required: true },
+          { id: 'fld_tel0000001', name: 'tel', label: '電話番号', type: 'tel', required: false },
+        ]),
+    },
+    {
+      name: '特長の項目の追加（既存の項目は変えない。英語）',
+      body: {
+        instruction: 'Add one item to the features section about warranty',
+        responseLocale: 'en',
+      },
+      out: () =>
+        homeOut([
+          {
+            op: 'update_section',
+            pageId: HOME,
+            sectionId: R7_FEAT,
+            changes: {
+              props: {
+                items: [
+                  { id: 'itm_feat000001', title: '調光', body: '0〜100%で明るさを調整できます。' },
+                  { id: 'itm_feat000002', title: '調色', body: '色温度を切り替えられます。' },
+                  { id: 'itm_feat000003', title: '保証', body: '5年間の保証が付きます。' },
+                ],
+              },
+            },
+          },
+        ]),
+    },
+    {
+      name: 'スマホで特長を隠す（英語）',
+      body: { instruction: 'Hide the features on mobile', responseLocale: 'en' },
+      out: () => homeOut([layoutOp(R7_FEAT, 'mobile', { hidden: true })]),
+    },
+    {
+      name: 'スマホで隠れたメインビジュアルを表示に戻す（英語）',
+      body: { instruction: 'Show the hero on mobile again', responseLocale: 'en' },
+      prep: heroHiddenOnMobile,
+      out: () => homeOut([layoutOp(HERO, 'mobile', { hidden: false })]),
+    },
+    {
+      name: '同じ（日本語：再表示）',
+      body: { instruction: 'スマホでメインビジュアルを再表示してください' },
+      prep: heroHiddenOnMobile,
+      out: () => homeOut([layoutOp(HERO, 'mobile', null)]),
+    },
+    {
+      name: 'ほかの部品を基準にした移動：特長を本文の部品の下へ（英語）',
+      body: { instruction: 'Move the features below the text section', responseLocale: 'en' },
+      out: featAfterText,
+    },
+    {
+      name: '同じ（日本語）',
+      body: { instruction: '特長を「私たちについて」の部品の下に移動してください' },
+      out: featAfterText,
+    },
+    {
+      name: '同じ（韓国語）',
+      body: { instruction: '특징을 본문 섹션 아래로 옮겨 주세요', responseLocale: 'ko' },
+      out: featAfterText,
+    },
+    {
+      name: 'ほかの部品を基準にした移動の提案：メインビジュアルを CTA の下へ（英語）',
+      body: { instruction: 'Move the hero below the CTA', responseLocale: 'en', mode: 'propose' },
+      out: () => homeOut([moveOp(HERO, 3)]),
+    },
+  ];
+
+  it.each(POS)('$name：1 回の推論で、その変化だけを保存・提案する', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    const out = c.out(assets);
+    scripted = [out];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, out.ops as never).document,
+    );
+    expect(expected.length).toBeGreaterThan(0);
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: 1,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+});
+
+/**
+ * P1-A-004（7 回目・追加の監査 A〜E）：節をまたいだ許可の掛け合わせ（A）、追加の種類・数・入れ物とページのメニュー（B）、
+ * 明示した禁止（URL・SEO・部品の追加と削除・新しい見出し。C）、対象の特定（ページの名前・同じ種類の部品が 2 つ。D）、
+ * 決定的な値（URL・数値・倍率・移動先・食い違う文言。E）。実際のジョブ（requestAiRun → JobWorker → runEditP1）と
+ * PostgreSQL で、外れた出力が直らなければ版も提案も作らず、直した出力はその変化だけを保存する
+ */
+describe('P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと PostgreSQL', () => {
+  async function prepare(prep?: (doc: SiteDocument) => void) {
+    await clearLeftoverJobs();
+    const doc = withCtaSection();
+    prep?.(doc);
+    await seed(owner.ctx, siteId, koreanSite(doc));
+  }
+  const locate = (targets: string[]) => ({ status: 'ok', targets });
+  const PROD_HERO = 'sec_phero00001';
+  const faqSection = (id = 'sec_faqs000001') => ({
+    id,
+    type: 'faq',
+    props: {
+      heading: 'よくある質問',
+      items: [{ id: 'itm_faqq000001', question: 'Q', answer: 'A' }],
+    },
+  });
+  const textSection = (id = 'sec_newt000001', heading = '新しい見出し') => ({
+    id,
+    type: 'text',
+    props: { heading, body: '本文' },
+  });
+  const addSection = (section: unknown, pageId = HOME) => ({ op: 'add_section', pageId, section });
+  const NAV = [
+    { id: 'nav_home000001', label: 'トップ', pageId: HOME },
+    { id: 'nav_prod000001', label: 'リングライト R1', pageId: PROD },
+    { id: 'nav_cont000001', label: '資料請求', pageId: CONTACT },
+  ];
+  const casePage = (id = 'pg_case000001', kind = 'case', slug = 'cases') => ({
+    op: 'add_page',
+    page: {
+      id,
+      slug,
+      title: '導入事例',
+      kind,
+      sections: [textSection(`sec_${id.slice(3, 11)}tx01`)],
+    },
+  });
+  /** 操作から宣言する対象（ページの追加・メニュー・色・ページの設定）を決める */
+  const pagesOut = (ops: { op: string; pageId?: string; [k: string]: unknown }[]) => ({
+    status: 'ok',
+    summary: '変更しました',
+    targets: [
+      ...new Set(
+        ops.flatMap((o) =>
+          o.op === 'add_page'
+            ? ['pages']
+            : o.op === 'set_navigation'
+              ? ['navigation']
+              : o.op === 'update_theme'
+                ? ['theme']
+                : [`page:${o.pageId}`],
+        ),
+      ),
+    ],
+    ops,
+  });
+  const prodHeroOut = (props: Record<string, unknown>) => heroOut(props, PROD_HERO, PROD);
+  const twoHeroes = (doc: SiteDocument) => {
+    doc.pages
+      .find((p) => p.id === HOME)!
+      .sections.push({
+        id: 'sec_hero000002',
+        type: 'hero',
+        props: { heading: '二つ目のメインビジュアル' },
+      } as SiteDocument['pages'][number]['sections'][number]);
+  };
+  const heroThird = (doc: SiteDocument) => {
+    const secs = doc.pages.find((p) => p.id === HOME)!.sections;
+    const [hero] = secs.splice(0, 1);
+    secs.splice(2, 0, hero!);
+  };
+  const speed = (v: number) => (doc: SiteDocument) => {
+    doc.pages.find((p) => p.id === PROD)!.scene!.motion.rotateSpeed = v;
+  };
+  const sceneSpeed = (v: number) =>
+    prodOut([{ op: 'update_scene', pageId: PROD, changes: { motion: { rotateSpeed: v } } }]);
+
+  type Case = {
+    name: string;
+    body: EditBody;
+    prep?: (doc: SiteDocument) => void;
+    /** 対象の特定の推論（範囲を選ばないとき）の応答 */
+    lead?: unknown[];
+    wrong: unknown;
+    right: { ops: unknown[] };
+  };
+  const REPAIR: Case[] = [
+    {
+      name: 'A：スマホで特長を動かし、PC でメインビジュアルを隠す依頼で、メインビジュアルをスマホで隠す',
+      body: {
+        instruction: 'Move the features on mobile and hide the hero on desktop',
+        responseLocale: 'en',
+      },
+      wrong: homeOut([
+        layoutOp(R7_FEAT, 'mobile', { order: -1 }),
+        layoutOp(HERO, 'mobile', { hidden: true }),
+      ]),
+      right: homeOut([
+        layoutOp(R7_FEAT, 'mobile', { order: -1 }),
+        layoutOp(HERO, 'desktop', { hidden: true }),
+      ]),
+    },
+    {
+      name: 'A：同じ依頼で、特長の PC の並びを変える',
+      body: {
+        instruction: 'Move the features on mobile and hide the hero on desktop',
+        responseLocale: 'en',
+      },
+      wrong: homeOut([
+        layoutOp(R7_FEAT, 'desktop', { order: 2 }),
+        layoutOp(HERO, 'desktop', { hidden: true }),
+      ]),
+      right: homeOut([
+        layoutOp(R7_FEAT, 'mobile', { order: -1 }),
+        layoutOp(HERO, 'desktop', { hidden: true }),
+      ]),
+    },
+    {
+      name: 'A：スマホでメインビジュアルを動かし、PC で隠す依頼で、共通の並びを変える',
+      body: {
+        instruction: 'Move the hero on mobile and hide the hero on desktop',
+        responseLocale: 'en',
+      },
+      wrong: homeOut([moveOp(HERO, 2), layoutOp(HERO, 'desktop', { hidden: true })]),
+      right: homeOut([
+        layoutOp(HERO, 'mobile', { order: 5 }),
+        layoutOp(HERO, 'desktop', { hidden: true }),
+      ]),
+    },
+    {
+      name: 'B：よくある質問だけを足す依頼で、本文の部品を足す（英語）',
+      body: { instruction: 'Add only a FAQ section', responseLocale: 'en' },
+      wrong: homeOut([addSection(textSection())]),
+      right: homeOut([addSection(faqSection())]),
+    },
+    {
+      name: 'B：同じ依頼で、よくある質問と本文の部品を両方足す（英語）',
+      body: { instruction: 'Add only a FAQ section', responseLocale: 'en' },
+      wrong: homeOut([addSection(faqSection()), addSection(textSection())]),
+      right: homeOut([addSection(faqSection())]),
+    },
+    {
+      name: 'B：日本語（よくある質問の部品だけを追加）',
+      body: { instruction: 'よくある質問の部品だけを追加してください' },
+      wrong: homeOut([addSection(faqSection()), addSection(textSection())]),
+      right: homeOut([addSection(faqSection())]),
+    },
+    {
+      name: 'B：韓国語（자주 묻는 질문 섹션만 추가）',
+      body: { instruction: '자주 묻는 질문 섹션만 추가해 주세요', responseLocale: 'ko' },
+      wrong: homeOut([addSection(textSection())]),
+      right: homeOut([addSection(faqSection())]),
+    },
+    {
+      name: 'B：事例のページを 1 つ足す依頼で、会社概要のページも足す（範囲なし）',
+      body: { instruction: 'Add one case study page', responseLocale: 'en', scope: null },
+      wrong: pagesOut([
+        casePage(),
+        casePage('pg_abou000001', 'about', 'about'),
+        {
+          op: 'set_navigation',
+          items: [
+            ...NAV,
+            { id: 'nav_case000001', label: '導入事例', pageId: 'pg_case000001' },
+            { id: 'nav_abou000001', label: '会社概要', pageId: 'pg_abou000001' },
+          ],
+        },
+      ]),
+      right: pagesOut([
+        casePage(),
+        {
+          op: 'set_navigation',
+          items: [...NAV, { id: 'nav_case000001', label: '導入事例', pageId: 'pg_case000001' }],
+        },
+      ]),
+    },
+    {
+      name: 'B：同じ依頼で、メニューの項目を足さない',
+      body: { instruction: 'Add one case study page', responseLocale: 'en', scope: null },
+      wrong: pagesOut([casePage()]),
+      right: pagesOut([
+        casePage(),
+        {
+          op: 'set_navigation',
+          items: [...NAV, { id: 'nav_case000001', label: '導入事例', pageId: 'pg_case000001' }],
+        },
+      ]),
+    },
+    {
+      name: 'B：同じ依頼で、メニューの項目を先頭に足す',
+      body: { instruction: 'Add one case study page', responseLocale: 'en', scope: null },
+      wrong: pagesOut([
+        casePage(),
+        {
+          op: 'set_navigation',
+          items: [{ id: 'nav_case000001', label: '導入事例', pageId: 'pg_case000001' }, ...NAV],
+        },
+      ]),
+      right: pagesOut([
+        casePage(),
+        {
+          op: 'set_navigation',
+          items: [...NAV, { id: 'nav_case000001', label: '導入事例', pageId: 'pg_case000001' }],
+        },
+      ]),
+    },
+    {
+      name: 'C：URL を変えないサイト全体の作り直しで、ページの URL を変える',
+      body: {
+        instruction: 'Redesign the whole site but do not change URLs',
+        responseLocale: 'en',
+        scope: ['site'],
+      },
+      lead: [locate(['theme', `page:${HOME}`, `page:${PROD}`])],
+      wrong: pagesOut([
+        { op: 'update_theme', changes: { colors: { primary: '#1d4ed8' } } },
+        { op: 'update_page', pageId: PROD, changes: { slug: 'r1' } },
+      ]),
+      right: pagesOut([{ op: 'update_theme', changes: { colors: { primary: '#1d4ed8' } } }]),
+    },
+    {
+      name: 'C：SEO を変えないサイト全体の作り直しで、SEO の説明を足す',
+      body: {
+        instruction: 'Redesign the whole site but do not change SEO',
+        responseLocale: 'en',
+        scope: ['site'],
+      },
+      lead: [locate(['theme', `page:${HOME}`, `page:${PROD}`])],
+      wrong: pagesOut([
+        { op: 'update_theme', changes: { colors: { primary: '#1d4ed8' } } },
+        { op: 'update_page', pageId: HOME, changes: { seo: { description: '新しい説明' } } },
+      ]),
+      right: pagesOut([{ op: 'update_theme', changes: { colors: { primary: '#1d4ed8' } } }]),
+    },
+    {
+      name: 'C：部品を足さず消さないページの作り直しで、部品を足す',
+      body: {
+        instruction: 'Redesign the whole page without adding or removing sections',
+        responseLocale: 'en',
+      },
+      wrong: homeOut([addSection(textSection())]),
+      right: heroOut({ subheading: '新しい小見出し' }),
+    },
+    {
+      name: 'C：同じ依頼で、部品を消す',
+      body: {
+        instruction: 'Redesign the whole page without adding or removing sections',
+        responseLocale: 'en',
+      },
+      wrong: homeOut([{ op: 'remove_section', pageId: HOME, sectionId: R7_TEXT }]),
+      right: heroOut({ subheading: '新しい小見出し' }),
+    },
+    {
+      name: 'C：見出しを足さない全体の作り直しで、見出しのある部品を足す',
+      body: {
+        instruction: 'Redesign everything but do not add any headings',
+        responseLocale: 'en',
+      },
+      wrong: homeOut([addSection(textSection())]),
+      right: heroOut({ subheading: '新しい小見出し' }),
+    },
+    {
+      name: 'D：トップのメインビジュアルの見出しだけを変える依頼で、対象の推論が製品ページを指す',
+      body: {
+        instruction: 'Change only the homepage hero heading to "New Light"',
+        responseLocale: 'en',
+        scope: null,
+      },
+      lead: [locate([`section:${PROD_HERO}`])],
+      wrong: prodHeroOut({ heading: 'New Light' }),
+      right: heroOut({ heading: 'New Light' }),
+    },
+    {
+      name: 'D：逆（製品ページの見出しだけを変える依頼で、対象の推論がトップを指す）',
+      body: {
+        instruction: 'Change only the product page hero heading to "New Light"',
+        responseLocale: 'en',
+        scope: null,
+      },
+      lead: [locate([`section:${HERO}`])],
+      wrong: heroOut({ heading: 'New Light' }),
+      right: prodHeroOut({ heading: 'New Light' }),
+    },
+    {
+      name: 'E：ボタンのリンク先だけを URL に変える依頼で、トップへのリンクにする',
+      body: {
+        instruction: 'Change only the hero button link to "https://example.com/contact"',
+        responseLocale: 'en',
+      },
+      wrong: heroOut({
+        primaryCta: { label: ORIGINAL_LABEL, action: { type: 'page', pageId: HOME } },
+      }),
+      right: heroOut({
+        primaryCta: {
+          label: ORIGINAL_LABEL,
+          action: { type: 'url', href: 'https://example.com/contact' },
+        },
+      }),
+    },
+    {
+      name: 'E：3D の回転の速さだけを 3 にする依頼で、9 にする',
+      body: {
+        instruction: 'Change only the 3D rotation speed to 3',
+        responseLocale: 'en',
+        scope: [`page:${PROD}`],
+      },
+      wrong: sceneSpeed(9),
+      right: sceneSpeed(3),
+    },
+    {
+      name: 'E：3D の回転の速さだけを半分にする依頼で、6 から 9 にする',
+      body: {
+        instruction: 'Halve only the 3D rotation speed',
+        responseLocale: 'en',
+        scope: [`page:${PROD}`],
+      },
+      prep: speed(6),
+      wrong: sceneSpeed(9),
+      right: sceneSpeed(3),
+    },
+    {
+      name: 'E：スマホでメインビジュアルだけを先頭へ動かす依頼で、末尾へ動かす',
+      body: { instruction: 'Move only the hero to the top on mobile', responseLocale: 'en' },
+      prep: heroThird,
+      wrong: homeOut([layoutOp(HERO, 'mobile', { order: 5 })]),
+      right: homeOut([layoutOp(HERO, 'mobile', { order: -1 })]),
+    },
+  ];
+
+  it.each(REPAIR)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    scripted = [...(c.lead ?? []), c.wrong, c.wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was) }).toEqual({
+      status: 'failed',
+      saved: [],
+    });
+    expect(run.error?.code).toBe('ai_out_of_scope');
+    await expectNothingSaved(was, run.id);
+  });
+
+  it.each(REPAIR)('$name：直しの出力が契約に合えば、それだけを保存する', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    scripted = [...(c.lead ?? []), c.wrong, c.right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, c.right.ops as never).document,
+    );
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: (c.lead?.length ?? 0) + 2,
+    });
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  const ASK: (Omit<Case, 'right'> & { question: RegExp })[] = [
+    {
+      name: 'D：画面で選んだページ（トップ）と、依頼の文のページ（製品ページ）が食い違う',
+      body: {
+        instruction: 'Change only the product page hero heading to "New Light"',
+        responseLocale: 'en',
+      },
+      wrong: heroOut({ heading: 'New Light' }),
+      question: /page/i,
+    },
+    {
+      name: 'D：メインビジュアルが 2 つあるページで、メインビジュアルだけを動かす',
+      body: { instruction: 'Move only the hero', responseLocale: 'en' },
+      prep: twoHeroes,
+      wrong: homeOut([moveOp('sec_hero000002', 0)]),
+      question: /hero|which/i,
+    },
+    {
+      name: 'E：同じ見出しに食い違う 2 つの文言',
+      body: {
+        instruction: 'Change the heading to "Alpha" and change the heading to "Beta"',
+        responseLocale: 'en',
+      },
+      wrong: heroOut({ heading: 'Gamma' }),
+      question: /Alpha|Beta/,
+    },
+  ];
+
+  it.each(ASK)('$name：推論せずに確かめる（版も提案も作らない）', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    scripted = [...(c.lead ?? []), c.wrong, c.wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was), calls: requests.length }).toEqual({
+      status: 'needs_input',
+      saved: [],
+      calls: c.lead?.length ?? 0,
+    });
+    expect(run.questions![0]).toMatch(c.question);
+    await expectNothingSaved(was, run.id);
   });
 });

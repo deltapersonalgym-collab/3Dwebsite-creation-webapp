@@ -207,7 +207,8 @@ describe('部品の種類の意図（P1-A-004 の再評価・E05）', () => {
     ['スマホではトップの特長を一番上に表示して', ['features']],
     ['製品ページによくある質問を追加して', ['faq']],
     ['英語版のメインビジュアルの説明文を短くして', ['hero']],
-    ['Move the features above the hero', ['hero', 'features']],
+    // 位置の基準（above the hero）の部品は、動かす部品ではない（P1-A-004 の 7 回目）
+    ['Move the features above the hero', ['features']],
     ['Update the specs table', ['specs']],
     ['사양 표를 바꿔 주세요', ['specs']],
     ['갤러리 사진을 줄여 주세요', ['gallery']],
@@ -290,7 +291,10 @@ describe('部品の種類の意図（P1-A-004 の再評価・E05）', () => {
       },
     ];
     expect(intentProblems(e05, heroChange, doc)).toHaveLength(1);
-    expect(intentProblems(editIntent('特長をメインビジュアルの上に'), heroChange, doc)).toEqual([]);
+    // 位置の基準（メインビジュアルの上）は変える部品ではない：メインビジュアルの見出しの変更は依頼の外（P1-A-004 の 7 回目）
+    expect(
+      intentProblems(editIntent('特長をメインビジュアルの上に'), heroChange, doc),
+    ).toHaveLength(1);
     // 当てられない操作はここでは見ない（後の検証で再依頼）
     expect(
       intentProblems(

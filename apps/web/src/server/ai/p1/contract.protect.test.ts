@@ -941,11 +941,36 @@ describe('P1-A-004（5 回目）：限定した並び・表示の依頼は、名
     });
   it.each([
     ['Change only the order of the feature items', `page:${HOME}`, 'en'],
-    ['メニューの並びだけ変えて', 'site', 'ja'],
+    ['並びだけ変えて', 'site', 'ja'],
     ['배치만 바꿔 주세요', `page:${HOME}`, 'ko'],
   ] as const)('「%s」（%s）：部品が 1 つに決まらなければ確かめる', (text, scope, loc) => {
     const r = resolve(text, scope, loc);
     expect('question' in r && r.reason).toBe('ambiguous_target');
+  });
+  it('「メニューの並びだけ変えて」（site）：メニューの項目の並べ替えだけ（7 回目：メニューの並びはメニューの持ち物と読む）', () => {
+    const r = resolve('メニューの並びだけ変えて', 'site', 'ja');
+    if (!('contract' in r)) throw new Error('契約が決まらない');
+    expect(r.contract.permit).toEqual([]);
+    expect(r.contract.membership).toEqual([{ path: 'navigation.items[]', mode: 'reorder' }]);
+    const swapped = structuredClone(doc);
+    swapped.navigation.items.reverse();
+    expect(contractViolations(r.contract, doc, swapped)).toEqual([]);
+    const renamed = structuredClone(swapped);
+    renamed.navigation.items[0]!.label = '別の名前';
+    expect(contractViolations(r.contract, doc, renamed)).not.toEqual([]);
+    const dropped = structuredClone(doc);
+    dropped.navigation.items.pop();
+    expect(contractViolations(r.contract, doc, dropped)).not.toEqual([]);
+    const sectionMoved = applyOps(doc, [
+      {
+        op: 'set_section_layout',
+        pageId: HOME,
+        sectionId: HERO,
+        device: 'mobile',
+        layout: { order: 3 },
+      },
+    ] as EditOp[]).document;
+    expect(contractViolations(r.contract, doc, sectionMoved)).not.toEqual([]);
   });
   it('名指しした部品の並び・表示だけ（ほかの部品の表示は外）', () => {
     const r = resolve('Change only the layout of the features section', `page:${HOME}`, 'en');

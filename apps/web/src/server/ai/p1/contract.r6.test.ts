@@ -72,6 +72,8 @@ const hero = (changes: Record<string, unknown>, unset: string[] = []) => ({
 });
 const MUTATIONS: Mutation[] = [
   { name: 'tMobileOrder', ops: (t) => [layout(t, 'mobile', { order: 9 })] },
+  // スマホで対象を先頭へ（7 回目：「先頭へ」の依頼で末尾へ動かす tMobileOrder と分ける）
+  { name: 'tMobileTop', ops: (t) => [layout(t, 'mobile', { order: -9 })] },
   { name: 'tMobileHidden', ops: (t) => [layout(t, 'mobile', { hidden: true })] },
   { name: 'tDesktopOrder', ops: (t) => [layout(t, 'desktop', { order: 9 })] },
   { name: 'tDesktopHidden', ops: (t) => [layout(t, 'desktop', { hidden: true })] },
@@ -189,7 +191,7 @@ const CATEGORIES: Category[] = [
         (t) => `모바일에서 ${n(t, 'ko')} 레이아웃만 조정해 주세요`,
       ],
     },
-    allowed: ['tMobileOrder', 'tMobileHidden'],
+    allowed: ['tMobileOrder', 'tMobileTop', 'tMobileHidden'],
   },
   {
     name: 'PC だけの非表示',
@@ -211,8 +213,10 @@ const CATEGORIES: Category[] = [
     allowed: ['tDesktopHidden'],
   },
   {
+    // 7 回目（追加の監査 E）：「先頭へ」の依頼では、スマホで先頭へ動かす変化だけが許される（末尾へ動かす tMobileOrder は
+    // 位置の違反）。もう先頭にある部品（メインビジュアル）は、下の「もう先頭にある部品」で確かめる
     name: 'スマホだけの移動',
-    targets: [HERO, FEAT],
+    targets: [FEAT],
     texts: {
       ja: [
         (t) => `スマホで${n(t, 'ja')}を一番上に移動してください`,
@@ -227,7 +231,27 @@ const CATEGORIES: Category[] = [
         (t) => `모바일에서 ${n(t, 'ko')}만 맨 위로 옮겨 주세요`,
       ],
     },
-    allowed: ['tMobileOrder'],
+    allowed: ['tMobileTop'],
+  },
+  {
+    name: 'スマホだけの移動（もう先頭にある部品：確かめる）',
+    targets: [HERO],
+    texts: {
+      ja: [
+        (t) => `スマホで${n(t, 'ja')}を一番上に移動してください`,
+        (t) => `モバイルでは${n(t, 'ja')}だけ先頭に移動して`,
+      ],
+      en: [
+        (t) => `On mobile, move the ${n(t, 'en')} to the top`,
+        (t) => `Move only the ${n(t, 'en')} to the top on mobile`,
+      ],
+      ko: [
+        (t) => `모바일에서 ${n(t, 'ko')}을 맨 위로 옮겨 주세요`,
+        (t) => `모바일에서 ${n(t, 'ko')}만 맨 위로 옮겨 주세요`,
+      ],
+    },
+    allowed: [],
+    ask: 'already_in_state',
   },
   {
     name: '対象を決めた移動（両方の端末）',
@@ -240,7 +264,7 @@ const CATEGORIES: Category[] = [
       ],
       ko: [(t) => `${n(t, 'ko')}만 옮겨 주세요`, (t) => `${n(t, 'ko')}의 순서만 바꿔 주세요`],
     },
-    allowed: ['moveTarget', 'tMobileOrder', 'tDesktopOrder'],
+    allowed: ['moveTarget', 'tMobileOrder', 'tMobileTop', 'tDesktopOrder'],
   },
   {
     name: 'ボタンの文言だけの書き換え',
@@ -318,7 +342,14 @@ const CATEGORIES: Category[] = [
       en: [() => 'Change the section order', () => 'Rearrange the order of the sections'],
       ko: [() => '순서를 바꿔 주세요', () => '섹션 순서를 바꿔 주세요'],
     },
-    allowed: ['moveTarget', 'moveOther', 'tMobileOrder', 'tDesktopOrder', 'oMobileOrder'],
+    allowed: [
+      'moveTarget',
+      'moveOther',
+      'tMobileOrder',
+      'tMobileTop',
+      'tDesktopOrder',
+      'oMobileOrder',
+    ],
   },
   {
     name: '見出しの文言だけ（対照）',

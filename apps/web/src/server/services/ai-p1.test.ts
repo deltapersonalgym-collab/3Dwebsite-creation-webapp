@@ -814,7 +814,7 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
     await expectLiveUnchanged(was.published, was.ko, was.ja);
   });
 
-  it('E05：直させてもメインビジュアルを変え続けるなら保存しない。部品を選んだときは選択どおりに変える', async () => {
+  it('E05：直させてもメインビジュアルを変え続けるなら保存しない。部品を選んだときは、選択と文が合えば選択どおり、食い違えば確かめる', async () => {
     const before = await getDraft(owner.ctx, siteId);
     const revs = await revisions();
     scripted = [{ status: 'ok', targets: [`page:${HOME}`] }, layoutOp(HERO), layoutOp(HERO)];
@@ -824,18 +824,31 @@ describe('P1-A-004：依頼の意図と違う対象を変えない（直接保�
     expect(await revisions()).toBe(revs);
     expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
 
-    // 利用者がメインビジュアルを選んだら、依頼の文の「特長」で選択を否定しない（選択が対象）
+    // 利用者がメインビジュアルを選び、依頼の文は「特長」：どちらを変えるか決まらないので、推論せずに確かめる
+    // （P1-A-004 の 7 回目・追加の監査 D。以前は選択で文を黙って上書きしていた）
     requests.length = 0;
     scripted = [layoutOp(HERO)];
-    const chosen = await edit({
+    const mismatch = await edit({
       instruction: 'スマホではトップの特長を一番上に表示して',
       scope: [`section:${HERO}`],
+    });
+    expect(mismatch.status).toBe('needs_input');
+    expect(mismatch.questions![0]).toMatch(/特長/);
+    expect(requests).toHaveLength(0);
+    expect(await revisions()).toBe(revs);
+
+    // 選択と文が合う（特長を選んで「特長を一番上に」）ときは、選択どおりに変える
+    requests.length = 0;
+    scripted = [layoutOp(FEAT)];
+    const chosen = await edit({
+      instruction: 'スマホではトップの特長を一番上に表示して',
+      scope: [`section:${FEAT}`],
     });
     expect(chosen.status).toBe('succeeded');
     expect(requests.map((r) => r.schemaName)).toEqual(['site_edit']);
     const after = (await getDraft(owner.ctx, siteId)).document;
     expect(
-      after.pages.find((p) => p.id === HOME)!.sections.find((s) => s.id === HERO)!.layout?.mobile
+      after.pages.find((p) => p.id === HOME)!.sections.find((s) => s.id === FEAT)!.layout?.mobile
         ?.order,
     ).toBe(-1);
     expect(await revisions()).toBe(revs + 1);
