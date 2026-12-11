@@ -80,6 +80,11 @@ export interface CreateSpec {
   navForAdded?: boolean;
   /** navigation.items[]：足した項目の行き先は、依頼で名指ししたページだけ（「製品のページの項目を追加」） */
   navTargets?: string[];
+  /**
+   * 足した要素の中に、それぞれ入る文言（依頼で名指しした、文書にまだない新しい文言。「「保証」という特長を足して」。
+   * 違う文言の要素を足して成功にしない。P1-A-004 の 7 回目の行列）
+   */
+  texts?: string[];
 }
 
 /**
@@ -541,6 +546,9 @@ function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): Crea
     ...(a?.appendOnly || b?.appendOnly ? { appendOnly: true } : {}),
     ...(a?.nav || b?.nav ? { nav: true } : {}),
     ...(a?.navForAdded || b?.navForAdded ? { navForAdded: true } : {}),
+    ...(a?.texts || b?.texts
+      ? { texts: [...new Set([...(a?.texts ?? []), ...(b?.texts ?? [])])] }
+      : {}),
   };
 }
 
@@ -760,6 +768,10 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
       min: q.min * Math.max(1, kinds.length),
       max: q.max === null ? null : q.max * Math.max(1, kinds.length),
     };
+    // 名指しした新しいページの名前（「「施工事例」というページを追加」）は、足したページの中にある
+    const names = unboundWording(intent, literals, new Set(siteWording(doc).map(norm)), [
+      'pageTitle',
+    ]);
     return {
       contract: deepFreeze({
         ...base,
@@ -773,6 +785,7 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
               ...(kinds.length ? { byType: Object.fromEntries(kinds.map((k) => [k, q])) } : {}),
               count,
               nav: true,
+              ...(names.length ? { texts: names } : {}),
             },
           },
           {
@@ -1124,6 +1137,38 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
       ko: `요청으로 바꿀 부분이 바꾸지 말라고 한 ${labels(intent.keep, 'ko') || '섹션'}에 포함되어 있습니다. 바꿀 항목과 그대로 둘 항목을 나누어 적어서 다시 요청해 주세요.`,
     });
 
+  // 12.5 今の文言の名指し（「「資料請求」のボタン」。追加の監査 D）：範囲の中の部品・ページ・メニューにない文言は、ほかの
+  //      対象で代えずに確かめる。足すだけの依頼の、文書にない文言（「「Contact us」ボタンを追加」）は、これから足すものの
+  //      新しい文言：付け足す文言の葉が 1 つならその文言の検査に、足す要素（部品・項目・ページ）にはその中にあることの検査に
+  //      する。どちらにも当てられなければ確かめる（違う文言を成功にしない。P1-A-004 の 7 回目の行列）
+  {
+    const domain = new Set(
+      [
+        ...comps.flatMap((c) => textsOf(c.section.props)),
+        ...pages.flatMap((p) => [p.title, p.slug, ...textsOf(p.seo), ...textsOf(p.scene)]),
+        ...siteWording(doc),
+      ].map(norm),
+    );
+    const kinds = [...Object.values(intent.fieldOps).flat(), ...intent.structure];
+    const addingOnly = kinds.length > 0 && kinds.every((k) => k === 'add');
+    const missed = intent.references.filter((r) => !domain.has(norm(r)));
+    if (missed.length && !addingOnly) return ask('reference_not_found', referenceQuestion(missed));
+    const fresh = addingOnly
+      ? unboundWording(intent, literals, domain, ['items', 'navigation', 'form'])
+      : [];
+    if (fresh.length) {
+      const leaves = addedLeaves(presence);
+      const adds = membership.filter((m) => m.mode === 'add');
+      const field = leaves.length === 1 ? leafField(leaves[0]!) : null;
+      if (field && fresh.length === 1 && !adds.length) {
+        if (!literals.some((l) => l.field === field))
+          literals.push({ field, values: fresh, quoted: true, placed: true });
+      } else if (adds.length && !leaves.length) {
+        for (const m of adds) m.create = { ...(m.create ?? {}), texts: fresh };
+      } else return ask('reference_not_found', referenceQuestion(fresh));
+    }
+  }
+
   // 13. 向きの読めない項目（unresolved）の値が、変えてよいパスの中・削除する部品の中にあるときは確かめる（読めない節で
   //     変えてよい範囲を広げない。変えてよいパスの外なら、契約の検査がその値の変更を止める）
   if (intent.unresolved.length || unclearSections.length) {
@@ -1168,12 +1213,70 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
       permit,
       membership,
       presence,
-      literals: literalChecks(literals, permit, input.contentLocale, doc),
+      // 新しい文言は、書き換えの葉にも、付け足す葉（今ない見出し・足すボタンの文言）にも当てる（付け足しを違う文言で
+      // 成功にしない。P1-A-004 の 7 回目の行列）
+      literals: literalChecks(
+        literals,
+        [...permit, ...addedLeaves(presence)],
+        input.contentLocale,
+        doc,
+      ),
       target: single ? target : null,
       current,
       values: uniqueRules(values),
       positions,
     }),
+  };
+}
+
+/** 付け足しの許可で、新しい文言が入る葉（足すボタンはその文言の葉） */
+function addedLeaves(presence: Presence[]): string[] {
+  return presence
+    .filter((r) => r.mode === 'add')
+    .map((r) =>
+      /\.(?:primaryCta|secondaryCta|primary|secondary)$/.test(r.path) ? `${r.path}.label` : r.path,
+    );
+}
+
+/** 付け足す文言の葉の項目（ボタンの文言・見出し・小見出し・本文） */
+function leafField(p: string): FieldKind | null {
+  if (/\.(?:label|submitLabel)$/.test(p)) return 'ctaLabel';
+  const f = fieldsOfPath(p).find((x) => TEXT_FIELDS.includes(x));
+  return f ?? null;
+}
+
+/** サイト全体の名前の文言（メニューの項目・ページのタイトル） */
+function siteWording(doc: SiteDocument): string[] {
+  return [...doc.navigation.items.map((n) => n.label), ...doc.pages.map((p) => p.title)];
+}
+
+/**
+ * 依頼の中の、文書にまだない新しい文言で、どの項目にも結び付いていないもの（今の文言の名指しとして読んだかっこ・
+ * 項目の決まらないかっこ）
+ */
+function unboundWording(
+  intent: EditIntent,
+  literals: Literal[],
+  domain: Set<string>,
+  members: FieldKind[],
+): string[] {
+  // 一覧の項目（特長の項目・メニュー・フォームの入力欄）・ページのタイトルに結び付いたかっこは、足す要素の名前
+  const out = [
+    ...intent.references,
+    ...literals
+      .filter((l) => l.quoted && (!l.field || members.includes(l.field)))
+      .flatMap((l) => l.values),
+  ].filter((v) => !domain.has(norm(v)));
+  return [...new Set(out)];
+}
+
+function referenceQuestion(refs: string[]): Record<Loc, string> {
+  const ja = refs.map((r) => `「${r}」`).join('、');
+  const en = refs.map((r) => `"${r}"`).join(', ');
+  return {
+    ja: `依頼の${ja}という文言が、選んだ範囲に見つかりませんでした。今の文言をそのまま書くか、変える部品を選んで、もう一度依頼してください（新しく足すものの文言なら、足すものと一緒に「…というボタンを追加」のように書いてください）。`,
+    en: `The wording ${en} in the request wasn't found in the selected area. Quote the current wording exactly, or select the section to change, and ask again (for the wording of something new, say what to add, for example: Add a button labeled "…").`,
+    ko: `요청의 ${en} 문구를 선택한 범위에서 찾지 못했습니다. 지금 문구를 그대로 적거나 바꿀 섹션을 선택해서 다시 요청해 주세요(새로 추가할 것의 문구라면 "…" 버튼을 추가해 주세요처럼 추가할 것과 함께 적어 주세요).`,
   };
 }
 
@@ -3322,6 +3425,21 @@ function createOk(
     return false;
   if (c.navForAdded && !newNav.every((n) => addedPages.includes(n.pageId))) return false;
   if (c.navTargets && !newNav.every((n) => c.navTargets!.includes(n.pageId))) return false;
+  if (c.texts) {
+    const arr = rule.path.slice(0, -2);
+    // ページはタイトル（ページの名前）で、ほかの要素は中の文言で確かめる
+    const got = new Set(
+      added
+        .flatMap((id) => {
+          const x = valueAt(after, `${arr}[${id}]`);
+          return rule.path === 'pages[]'
+            ? [(x as { title?: string } | undefined)?.title ?? '']
+            : textsOf(x);
+        })
+        .map(norm),
+    );
+    if (!c.texts.every((t) => got.has(norm(t)))) return false;
+  }
   return true;
 }
 
