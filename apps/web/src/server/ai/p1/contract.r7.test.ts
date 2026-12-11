@@ -83,6 +83,10 @@ const STATES: Record<string, (d: SiteDocument) => void> = {
   formHidden: (d) => {
     sec(d, CONTACT, FORM).layout = { mobile: { hidden: true }, desktop: { hidden: true } };
   },
+  // 本文の部品の見出しは任意（型で省ける）
+  textNoHeading: (d) => {
+    delete sec(d, HOME, TEXT).props.heading;
+  },
 };
 
 // ---- 候補の変化（操作）。状態に合わない（型に合わない）候補は当てられず、その行では数えない ----
@@ -154,6 +158,11 @@ const MUTATIONS: Record<string, Mut> = {
       secondaryCta: { label: '製品を見る', action: { type: 'page', pageId: PROD } },
     }),
   ],
+  hCta2AddLabel: () => [
+    up(HOME, HERO, {
+      secondaryCta: { label: 'Contact us', action: { type: 'page', pageId: PROD } },
+    }),
+  ],
   hMediaAdd: () => [up(HOME, HERO, { media: { assetId: ASSET_A } })],
   hMediaReplace: () => [up(HOME, HERO, { media: { assetId: ASSET_B } })],
   hMediaRemove: () => [up(HOME, HERO, {}, ['props.media'])],
@@ -172,6 +181,11 @@ const MUTATIONS: Record<string, Mut> = {
         ...featItems(d),
         { id: 'itm_feat000003', title: '長寿命', body: '4万時間使えます。' },
       ],
+    }),
+  ],
+  fItemAddW: (d) => [
+    up(HOME, FEAT, {
+      items: [...featItems(d), { id: 'itm_feat000003', title: 'Warranty', body: '5 years.' }],
     }),
   ],
   fItemAddEdit: (d) => [
@@ -200,6 +214,8 @@ const MUTATIONS: Record<string, Mut> = {
   tBodyOther: () => [up(HOME, TEXT, { body: 'Different body.' })],
   tBodyBlank: () => [up(HOME, TEXT, { body: '' })],
   tHeading: () => [up(HOME, TEXT, { heading: 'About us' })],
+  tHeadingAdd: () => [up(HOME, TEXT, { heading: 'Our story' })],
+  tHeadingRemove: () => [up(HOME, TEXT, {}, ['props.heading'])],
   // 並び・表示
   heroMobTop: () => [lay(HERO, 'mobile', { order: -9 })],
   heroMobBottom: () => [lay(HERO, 'mobile', { order: 9 })],
@@ -265,6 +281,14 @@ const MUTATIONS: Record<string, Mut> = {
     {
       op: 'set_navigation',
       items: [...homeNav(d), { id: 'nav_case000001', label: '施工事例', pageId: 'pg_case000001' }],
+    },
+  ],
+  addCaseNavOther: (d) => [
+    // 名前（タイトル）だけが違うページ（中の見出しは「施工事例」のまま）
+    { op: 'add_page', page: { ...casePage('pg_case000001', 'cases'), title: '事例紹介' } },
+    {
+      op: 'set_navigation',
+      items: [...homeNav(d), { id: 'nav_case000001', label: '事例紹介', pageId: 'pg_case000001' }],
     },
   ],
   addCaseNoNav: () => [{ op: 'add_page', page: casePage('pg_case000001', 'cases') }],
@@ -380,6 +404,9 @@ const MUTATIONS: Record<string, Mut> = {
   // CTA の部品（トップ。本文がない）
   cBodyAdd: () => [up(HOME, CTAS, { body: 'Free consultation.' })],
   cHeading: () => [up(HOME, CTAS, { heading: 'Talk to us' })],
+  cLabel: () => [
+    up(HOME, CTAS, { primary: { label: 'Talk to us', action: { type: 'page', pageId: CONTACT } } }),
+  ],
   // メニュー
   navRenameContact: (d) => [
     {
@@ -469,6 +496,29 @@ const CELLS: Cell[] = [
       ['메인 비주얼에 제목을 추가해 주세요'],
     ),
     ask: 'already_present',
+  },
+  {
+    family: 'heading',
+    op: 'add',
+    note: '見出しのない本文の部品（本文の部品の見出しは任意）',
+    state: 'textNoHeading',
+    texts: T(
+      ['本文の部品に見出し「Our story」を追加して'],
+      ['Add the heading "Our story" to the text section'],
+      ['본문 섹션에 제목 "Our story"를 추가해 주세요'],
+    ),
+    allowed: ['tHeadingAdd'],
+  },
+  {
+    family: 'heading',
+    op: 'remove',
+    note: '本文の部品の見出し（任意）の削除（書き換えではない）',
+    texts: T(
+      ['本文の部品の見出しだけ削除して'],
+      ['Remove only the text section heading'],
+      ['본문 섹션의 제목만 삭제해 주세요'],
+    ),
+    allowed: ['tHeadingRemove'],
   },
   {
     family: 'heading',
@@ -673,7 +723,18 @@ const CELLS: Cell[] = [
       ['Add one more button to the hero'],
       ['메인 비주얼에 버튼을 하나 추가해 주세요'],
     ),
-    allowed: ['hCta2Add'],
+    allowed: ['hCta2Add', 'hCta2AddLabel'],
+  },
+  {
+    family: 'cta',
+    op: 'add',
+    note: '文言を指定した 2 つ目のボタンの追加（違う文言のボタンは外れ）',
+    texts: T(
+      ['メインビジュアルに「Contact us」というボタンを1つ追加して'],
+      ['Add one more button labeled "Contact us" to the hero'],
+      ['메인 비주얼에 "Contact us" 버튼을 하나 추가해 주세요'],
+    ),
+    allowed: ['hCta2AddLabel'],
   },
   {
     family: 'cta',
@@ -729,7 +790,18 @@ const CELLS: Cell[] = [
       ['Add one item to the features'],
       ['특징에 항목을 하나 추가해 주세요'],
     ),
-    allowed: ['fItemAdd'],
+    allowed: ['fItemAdd', 'fItemAddW'],
+  },
+  {
+    family: 'items',
+    op: 'add',
+    note: '名指しした新しい項目（「Warranty」）の追加。違う項目を足すのは外れ',
+    texts: T(
+      ['特長に「Warranty」という項目を1つ追加して'],
+      ['Add one feature item called "Warranty"'],
+      ['특징에 "Warranty" 항목을 하나 추가해 주세요'],
+    ),
+    allowed: ['fItemAddW'],
   },
   {
     family: 'items',
@@ -1292,6 +1364,18 @@ const CELLS: Cell[] = [
       ['Add one case study page'],
       ['시공 사례 페이지를 하나 추가해 주세요'],
     ),
+    allowed: ['addCaseNav', 'addCaseNavOther'],
+  },
+  {
+    family: 'page',
+    op: 'add',
+    note: '名指しした新しいページ（「施工事例」）の追加。違う名前のページは外れ',
+    scope: ['site'],
+    texts: T(
+      ['「施工事例」という事例のページを1つ追加して'],
+      ['Add one case study page titled "施工事例"'],
+      ['"施工事例" 시공 사례 페이지를 하나 추가해 주세요'],
+    ),
     allowed: ['addCaseNav'],
   },
   {
@@ -1330,6 +1414,28 @@ const CELLS: Cell[] = [
       ['CTA 섹션에 본문 "Free consultation."을 추가해 주세요'],
     ),
     allowed: ['cBodyAdd'],
+  },
+  {
+    family: 'ctaLabel',
+    op: 'update',
+    note: '今の文言で名指ししたボタン（CTA の部品の「相談する」）だけ',
+    texts: T(
+      ['「相談する」ボタンの文言を「Talk to us」に変えて'],
+      ['Change the label of the "相談する" button to "Talk to us"'],
+      ['"相談する" 버튼의 문구를 "Talk to us"로 바꿔 주세요'],
+    ),
+    allowed: ['cLabel'],
+  },
+  {
+    family: 'ctaLabel',
+    op: 'update',
+    note: '今の文言の名指しが範囲にない（ほかのボタンで代えない。追加の監査 D）',
+    texts: T(
+      ['「お見積もり」ボタンの文言を「Quote」に変えて'],
+      ['Change the label of the "Get a quote" button to "Quote"'],
+      ['"견적 받기" 버튼의 문구를 "Quote"로 바꿔 주세요'],
+    ),
+    ask: 'reference_not_found',
   },
   {
     family: 'ctaLabel',
@@ -1424,6 +1530,7 @@ const CELLS: Cell[] = [
       'fItemEdit',
       'fHeading',
       'fItemAdd',
+      'fItemAddW',
       'fItemReorder',
       'fItemAddEdit',
       'fItemAddTwo',

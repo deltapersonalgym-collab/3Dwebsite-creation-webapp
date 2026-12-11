@@ -2495,6 +2495,80 @@ describe('P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと
         },
       ]),
     },
+    // 7 回目の行列（付け足しの文言）：付け足す見出し・ボタン・一覧の項目の、名指しした新しい文言を確かめる
+    {
+      name: '行列：見出しのない本文の部品に「Our story」を足す依頼で、違う見出しを足す',
+      body: {
+        instruction: 'Add the heading "Our story" to the text section',
+        responseLocale: 'en',
+      },
+      prep: (doc) => {
+        const t = doc.pages[0]!.sections.find((x) => x.id === R7_TEXT)!;
+        delete (t.props as { heading?: string }).heading;
+      },
+      wrong: homeOut([
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: R7_TEXT,
+          changes: { props: { heading: 'About us' } },
+        },
+      ]),
+      right: homeOut([
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: R7_TEXT,
+          changes: { props: { heading: 'Our story' } },
+        },
+      ]),
+    },
+    {
+      name: '行列：「Contact us」ボタンを足す依頼（日本語）で、違う文言のボタンを足す',
+      body: { instruction: 'メインビジュアルに「Contact us」ボタンを追加して' },
+      wrong: heroOut({
+        secondaryCta: { label: '製品を見る', action: { type: 'page', pageId: PROD } },
+      }),
+      right: heroOut({
+        secondaryCta: { label: 'Contact us', action: { type: 'page', pageId: CONTACT } },
+      }),
+    },
+    {
+      name: '行列：特長に「Warranty」という項目を足す依頼（英語）で、違う項目を足す',
+      body: { instruction: 'Add one feature item called "Warranty"', responseLocale: 'en' },
+      wrong: homeOut([
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: R7_FEAT,
+          changes: {
+            props: {
+              items: [
+                { id: 'itm_feat000001', title: '調光', body: '0〜100%で明るさを調整できます。' },
+                { id: 'itm_feat000002', title: '調色', body: '色温度を切り替えられます。' },
+                { id: 'itm_feat000003', title: '長寿命', body: '4万時間使えます。' },
+              ],
+            },
+          },
+        },
+      ]),
+      right: homeOut([
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: R7_FEAT,
+          changes: {
+            props: {
+              items: [
+                { id: 'itm_feat000001', title: '調光', body: '0〜100%で明るさを調整できます。' },
+                { id: 'itm_feat000002', title: '調色', body: '色温度を切り替えられます。' },
+                { id: 'itm_feat000003', title: 'Warranty', body: '5 years.' },
+              ],
+            },
+          },
+        },
+      ]),
+    },
   ];
 
   it.each(REPAIR)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
@@ -2594,6 +2668,21 @@ describe('P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと
         secondaryCta: { label: '製品を見る', action: { type: 'page', pageId: PROD } },
       }),
       question: /label/i,
+    },
+    {
+      name: '行列：今の文言で名指ししたボタン（「お見積もり」）が範囲にない',
+      body: { instruction: '「お見積もり」ボタンの文言を「Quote」に変えて' },
+      wrong: heroOut({ primaryCta: { label: 'Quote', action: { type: 'page', pageId: CONTACT } } }),
+      question: /お見積もり/,
+    },
+    {
+      name: '行列：今の文言で名指ししたボタン（英語。範囲にない）',
+      body: {
+        instruction: 'Change the label of the "Get a quote" button to "Quote"',
+        responseLocale: 'en',
+      },
+      wrong: heroOut({ primaryCta: { label: 'Quote', action: { type: 'page', pageId: CONTACT } } }),
+      question: /Get a quote/,
     },
   ];
 
