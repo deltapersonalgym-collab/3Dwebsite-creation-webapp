@@ -3620,3 +3620,414 @@ describe('P1-A-004（9 回目）：追加の結び付けと、別々の操作の
     expect(FEAT).toBe('sec_feat000001');
   });
 });
+
+describe('P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL）', () => {
+  async function prepare() {
+    await clearLeftoverJobs();
+    await seed(owner.ctx, siteId, koreanSite(withCtaSection()));
+  }
+  type Op = { op: string; pageId?: string; [k: string]: unknown };
+  const out = (ops: Op[]) => ({
+    status: 'ok',
+    summary: '変更しました',
+    targets: [...new Set(ops.map((o) => `page:${o.pageId}`))],
+    ops,
+  });
+  /** 製品ページ（よくある質問・特長のない）に足す部品。question は 1 つ目の質問の文言 */
+  const faq = (heading: string, id = 'sec_r10faq0001', question = 'Q', pageId = PROD): Op => ({
+    op: 'add_section',
+    pageId,
+    section: {
+      id,
+      type: 'faq',
+      props: {
+        heading,
+        items: [{ id: `itm_${id.slice(-8)}q1`, question, answer: 'A' }],
+      },
+    },
+  });
+  const features = (heading: string, id = 'sec_r10fea0001'): Op => ({
+    op: 'add_section',
+    pageId: PROD,
+    section: {
+      id,
+      type: 'features',
+      props: { heading, items: [{ id: `itm_${id.slice(-8)}f1`, title: 'T', body: 'B' }] },
+    },
+  });
+  const ON_PROD = { scope: [`page:${PROD}`] };
+
+  type Case = {
+    name: string;
+    body: EditBody;
+    wrong: () => { ops: unknown[] };
+    right: () => { ops: unknown[] };
+  };
+  /** 契約を作る依頼：外れた出力を直させ、直らなければ版も提案も作らない。直れば頼んだ変化だけ */
+  const REPAIR: Case[] = [
+    {
+      name: '項目の文言（見出し）の 1 つの追加で、文言を質問に置く（英語）',
+      body: {
+        instruction: 'Add a FAQ section with heading "Alpha"',
+        responseLocale: 'en',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('FAQ', 'sec_r10faq0001', 'Alpha')]),
+      right: () => out([faq('Alpha')]),
+    },
+    {
+      name: '項目の文言（見出し）の 1 つの追加で、文言なし（日本語・提案）',
+      body: {
+        instruction: '見出しが「アルファ」のよくある質問の部品を追加して',
+        mode: 'propose',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('よくある質問')]),
+      right: () => out([faq('アルファ')]),
+    },
+    {
+      name: '名前の 1 つの追加で、違う文言（韓国語）',
+      body: {
+        instruction: '"알파"라는 자주 묻는 질문 섹션을 추가해 주세요',
+        responseLocale: 'ko',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('베타')]),
+      right: () => out([faq('알파')]),
+    },
+    {
+      name: '見出しの文言の追加と、文言のない同じ種類の追加で、どちらの見出しにも文言がない（英語）',
+      body: {
+        instruction: 'Add a FAQ section with heading "Alpha" and add a FAQ section',
+        responseLocale: 'en',
+        ...ON_PROD,
+      },
+      wrong: () =>
+        out([faq('FAQ', 'sec_r10faq0001', 'Alpha'), faq('FAQ 2', 'sec_r10faq0002', 'Alpha')]),
+      right: () => out([faq('Alpha'), faq('FAQ 2', 'sec_r10faq0002')]),
+    },
+  ];
+
+  it.each(REPAIR)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    scripted = [c.wrong(), c.wrong()];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({
+      status: run.status,
+      code: run.error?.code,
+      saved: await savedDelta(was),
+      calls: requests.length,
+    }).toEqual({ status: 'failed', code: 'ai_out_of_scope', saved: [], calls: 2 });
+    await expectNothingSaved(was, run.id);
+  });
+
+  it.each(REPAIR)('$name：直しの出力が契約に合えば、それだけを保存・提案する', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    const right = c.right();
+    scripted = [c.wrong(), right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, right.ops as never).document,
+    );
+    expect(expected.length).toBeGreaterThan(0);
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: 2,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      expect(await proposalDelta(run.id)).toEqual(expected);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  /** 正しい編集の対照（文言のない複数の追加・1 つの名前付きの追加）：1 回目の出力をそのまま保存・提案する */
+  const RIGHT: Omit<Case, 'wrong'>[] = [
+    {
+      name: '対照：文言のない、同じ種類の 2 つの追加（1 つの述語・英語）',
+      body: { instruction: 'Add two FAQ sections', responseLocale: 'en', ...ON_PROD },
+      right: () => out([faq('FAQ 1'), faq('FAQ 2', 'sec_r10faq0002')]),
+    },
+    {
+      name: '対照：文言のない、同じ種類の 2 つの追加（2 つの節・日本語・提案）',
+      body: {
+        instruction: 'よくある質問の部品を追加して。よくある質問の部品を追加して。',
+        mode: 'propose',
+        ...ON_PROD,
+      },
+      right: () => out([faq('質問 1'), faq('質問 2', 'sec_r10faq0002')]),
+    },
+    {
+      name: '対照：文言のない、種類の違う 2 つの追加（2 つの節・韓国語）',
+      body: {
+        instruction: '자주 묻는 질문 섹션을 추가해 주세요. 특징 섹션을 추가해 주세요.',
+        responseLocale: 'ko',
+        ...ON_PROD,
+      },
+      right: () => out([faq('질문'), features('특징')]),
+    },
+    {
+      name: '対照：名前の 1 つの追加と、文言のない同じ種類の追加（英語）',
+      body: {
+        instruction: 'Add a FAQ section named "Alpha" and add a FAQ section',
+        responseLocale: 'en',
+        ...ON_PROD,
+      },
+      right: () => out([faq('Alpha'), faq('FAQ', 'sec_r10faq0002')]),
+    },
+    {
+      name: '対照：見出しの文言の 1 つの追加（英語）',
+      body: {
+        instruction: 'Add a FAQ section with heading "Alpha"',
+        responseLocale: 'en',
+        ...ON_PROD,
+      },
+      right: () => out([faq('Alpha')]),
+    },
+  ];
+
+  it.each(RIGHT)('$name', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    const right = c.right();
+    scripted = [right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, right.ops as never).document,
+    );
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: 1,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      expect(await proposalDelta(run.id)).toEqual(expected);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  /**
+   * 文言の義務を持つ要素が 2 つ以上・付けられない文言：推論せずに確かめる（版も提案も作らない）。wrong は、修正前の契約が
+   * 通してしまう出力（修正後は推論しないので使われない）
+   */
+  const ASK: (Omit<Case, 'right'> & { question: RegExp })[] = [
+    {
+      name: '指摘 1：同じ文言の 2 つの名前付きの追加（英語）',
+      body: {
+        instruction: 'Add a FAQ section named "Alpha" and add a FAQ section named "Alpha"',
+        responseLocale: 'en',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('Alpha'), faq('Other', 'sec_r10faq0002')]),
+      question: /wording/i,
+    },
+    {
+      name: '指摘 1：日本語（提案）',
+      body: {
+        instruction:
+          '「アルファ」というよくある質問の部品を追加して。「アルファ」というよくある質問の部品を追加して。',
+        mode: 'propose',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('アルファ'), faq('ほか', 'sec_r10faq0002')]),
+      question: /文言/,
+    },
+    {
+      name: '指摘 1：韓国語',
+      body: {
+        instruction:
+          '"알파"라는 자주 묻는 질문 섹션을 추가해 주세요. "알파"라는 자주 묻는 질문 섹션을 추가해 주세요.',
+        responseLocale: 'ko',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('알파'), faq('기타', 'sec_r10faq0002')]),
+      question: /문구/,
+    },
+    {
+      name: '指摘 2：2 つ足す述語の名前（英語）',
+      body: { instruction: 'Add two FAQ sections named "Alpha"', responseLocale: 'en', ...ON_PROD },
+      wrong: () => out([faq('Alpha'), faq('Other', 'sec_r10faq0002')]),
+      question: /wording/i,
+    },
+    {
+      name: '指摘 2：日本語（提案）',
+      body: {
+        instruction: '「アルファ」というよくある質問の部品を 2 つ追加して。',
+        mode: 'propose',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('アルファ'), faq('ほか', 'sec_r10faq0002')]),
+      question: /文言/,
+    },
+    {
+      name: '指摘 2：韓国語',
+      body: {
+        instruction: '"알파"라는 자주 묻는 질문 섹션을 2개 추가해 주세요.',
+        responseLocale: 'ko',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('알파'), faq('기타', 'sec_r10faq0002')]),
+      question: /문구/,
+    },
+    {
+      name: '指摘 3：種類の違う 2 つの、見出しの文言の追加（英語）',
+      body: {
+        instruction:
+          'Add a FAQ section with heading "Alpha" and add a features section with heading "Beta"',
+        responseLocale: 'en',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('Beta'), features('Alpha')]),
+      question: /wording/i,
+    },
+    {
+      name: '指摘 3：日本語（提案）',
+      body: {
+        instruction:
+          '見出しが「アルファ」のよくある質問の部品を追加して。見出しが「ベータ」の特長の部品を追加して。',
+        mode: 'propose',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('ベータ'), features('アルファ')]),
+      question: /文言/,
+    },
+    {
+      name: '指摘 3：韓国語',
+      body: {
+        instruction:
+          '제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 특징 섹션을 추가해 주세요.',
+        responseLocale: 'ko',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('베타'), features('알파')]),
+      question: /문구/,
+    },
+    {
+      name: '同じ見出しの文言の 2 つの追加（英語）',
+      body: {
+        instruction:
+          'Add a FAQ section with heading "Alpha" and add a FAQ section with heading "Alpha"',
+        responseLocale: 'en',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('Alpha'), faq('Other', 'sec_r10faq0002')]),
+      question: /wording/i,
+    },
+    {
+      name: '2 つ足す述語の見出しの文言（英語）',
+      body: {
+        instruction: 'Add two FAQ sections with heading "Alpha"',
+        responseLocale: 'en',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('Alpha'), faq('Other', 'sec_r10faq0002')]),
+      question: /wording/i,
+    },
+    {
+      name: '名前と見出しの文言の混在（英語）',
+      body: {
+        instruction:
+          'Add a FAQ section named "Alpha" and add a features section with heading "Beta"',
+        responseLocale: 'en',
+        ...ON_PROD,
+      },
+      wrong: () => out([faq('Beta'), features('Alpha')]),
+      question: /wording/i,
+    },
+    {
+      name: '韓国語の項目の文言の 1 つの追加（述語のない節：今ある見出しの変更にしない）',
+      body: {
+        instruction: '제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요',
+        responseLocale: 'ko',
+        ...ON_PROD,
+      },
+      wrong: () =>
+        out([
+          faq('기타'),
+          {
+            op: 'update_section',
+            pageId: PROD,
+            sectionId: 'sec_phero00001',
+            changes: { props: { heading: '알파' } },
+          },
+        ]),
+      question: /문구/,
+    },
+    {
+      name: '名前付きの 2 つの一覧の項目の追加（1 つの述語）',
+      body: {
+        instruction: 'Add two feature items called "Warranty"',
+        responseLocale: 'en',
+        scope: [`section:${R7_FEAT}`],
+      },
+      wrong: () =>
+        out([
+          {
+            op: 'update_section',
+            pageId: HOME,
+            sectionId: R7_FEAT,
+            changes: {
+              props: {
+                items: [
+                  ...(
+                    editFixtureDoc()
+                      .pages.find((p) => p.id === HOME)!
+                      .sections.find((s) => s.id === R7_FEAT)!.props as { items: unknown[] }
+                  ).items,
+                  { id: 'itm_r10w000001', title: 'Warranty', body: '5 years.' },
+                  { id: 'itm_r10w000002', title: 'Support', body: 'Always.' },
+                ],
+              },
+            },
+          },
+        ]),
+      question: /wording/i,
+    },
+  ];
+
+  it.each(ASK)('$name：推論せずに確かめる（版も提案も作らない）', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    scripted = [c.wrong(), c.wrong()];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was), calls: requests.length }).toEqual({
+      status: 'needs_input',
+      saved: [],
+      calls: 0,
+    });
+    expect(run.questions![0]).toMatch(c.question);
+    await expectNothingSaved(was, run.id);
+  });
+
+  it('使った決まった応答の部品・項目は、開発用の固定のサイトにない新しい ID', () => {
+    const doc = editFixtureDoc();
+    const ids = new Set(
+      doc.pages.flatMap((p) =>
+        p.sections.flatMap((s) => [
+          s.id,
+          ...((s.props as { items?: { id: string }[] }).items ?? []).map((i) => i.id),
+        ]),
+      ),
+    );
+    for (const id of ['sec_r10faq0001', 'sec_r10faq0002', 'sec_r10fea0001', 'itm_r10w000001'])
+      expect(ids.has(id)).toBe(false);
+    expect(doc.pages.find((p) => p.id === PROD)!.sections.map((s) => s.type)).toEqual([
+      'hero',
+      'specs',
+    ]);
+  });
+});
