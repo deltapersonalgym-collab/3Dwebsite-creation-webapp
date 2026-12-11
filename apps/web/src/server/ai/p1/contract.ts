@@ -263,14 +263,14 @@ export const OPERATION_INVENTORY: Record<FamilyKey, Record<OpKind, string>> = {
   },
   ctaLabel: {
     ...TEXT_OPS('always (a button needs a label)'),
-    add: 'presence add of a missing button object (count 1)',
+    add: 'presence add of a missing button object (count 1); clarify:already_present when the button exists (a button always has a label)',
     update: 'permit: the resolved button label leaf; literal: exact wording when quoted',
   },
   ctaAction: {
     ...TEXT_OPS('always (a button needs a destination)'),
     update:
       'permit: the resolved button action; value: exact action for a URL, e-mail, phone or named page',
-    add: 'presence add of a missing button object (count 1)',
+    add: 'presence add of a missing button object (count 1); an existing button with a named destination: update of its action to that destination (value rule); clarify:already_present otherwise',
   },
   cta: {
     update: 'permit: the resolved button label leaf',
@@ -336,8 +336,9 @@ export const OPERATION_INVENTORY: Record<FamilyKey, Record<OpKind, string>> = {
   slug: UPDATE_ONLY('permit: pages[P].slug of one page'),
   seo: UPDATE_ONLY('permit: pages[P].seo and pages[P].description of one page'),
   section: {
-    update: 'permit: the named section subtree (exclusive section request)',
-    add: 'membership add on pages[P].sections[] restricted by type and count',
+    update:
+      'permit: the props subtree of the named section (exclusive section request; layout excluded)',
+    add: 'membership add on pages[P].sections[] restricted by type and count; an untyped add needs a section word, else clarify:structure_target',
     remove: 'membership remove of the one named section',
     move: 'permit: order leaves; membership reorder of the named section; position rule',
     hide: 'permit: hidden leaves; value: hidden=true; clarify:already_in_state',
@@ -354,6 +355,8 @@ export const OPERATION_INVENTORY: Record<FamilyKey, Record<OpKind, string>> = {
 };
 
 const PAGE_WORD = /\bpages?\b|ページ|頁|페이지/i;
+const SECTION_WORD =
+  /\b(?:sections?|blocks?|components?)\b|部品|セクション|ブロック|섹션|블록|구성\s*요소/i;
 
 /** 一覧で、確かめる組み合わせか */
 export function opClarifies(f: FamilyKey, op: OpKind): boolean {
@@ -910,6 +913,21 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
           ? ask('ambiguous_target', whichQuestion(text, cands))
           : ask('field_not_found', notFoundQuestion(text, input.focus ?? [], doc));
       chosen = cands;
+      // ボタンの文言・リンク先の「追加」（ボタンそのものの追加ではない）：今あるボタンには文言・リンク先がいつもある。
+      // リンク先は、行き先（ページの名指し・URL・メール・電話）が書かれていれば、その値への書き換えとして読む（値を確かめる）。
+      // 文言の追加・行き先のないリンクの追加は、今の値を黙って書き換えないように確かめる（P1-A-004 の 7 回目の行列）
+      if (ctaKind === 'add' && !ctaWhole && ctaObjectsPresent(cands[0]!.section).length) {
+        const hasDestination =
+          intent.pageRefs.some((r) => r.role === 'destination') ||
+          intent.literals.some(
+            (l) => l.field === 'ctaAction' && l.values.some((v) => !!actionOf(v, input.doc)),
+          );
+        const part = text.find((f) => f === 'ctaLabel' || (f === 'ctaAction' && !hasDestination));
+        if (part) {
+          const q = alreadyQuestion(part, 'present');
+          return ask(q.reason, q.question);
+        }
+      }
       // ボタンが 2 つ（主・副）ある部品では、どちらか確かめる（変えてよい項目でボタンを指定したときは、その指定で決まる。
       // 追加は、ない方のボタンを足すだけなので確かめない）
       for (const f of text.filter(isCta)) {
@@ -984,7 +1002,9 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
   if (!intent.modify.length && !intent.structural && intent.exclusiveSections.length) {
     const list = named.narrowed ? named.list : [];
     if (!list.length) return ask('section_not_found', notFoundQuestion([], input.focus ?? [], doc));
-    permit.push(...list.map(sectionBase));
+    // 部品の中身（props）だけ。並び・表示（layout）は部品の位置で、項目を名指ししない依頼では変えない（P1-A-004 の
+    // 7 回目の行列：並び・表示は layout の依頼で、端末・向きを決めて許す）
+    permit.push(...list.map((c) => `${sectionBase(c)}.props`));
   }
 
   // 8b. 端末を名指しした依頼（P1-A-004 の 6 回目）：許可をその端末の葉に絞る。端末ごとに分けられない変更（文言・色・
@@ -2233,6 +2253,10 @@ function structurePaths(
     // 足す部品の種類と数（「よくある質問だけを 1 つ」）。種類を名指ししなければ数だけ
     const q = { min: intent.quantity.min, max: intent.quantity.max };
     const types = intent.sectionTypes.filter((t) => !intent.unresolvedSections.includes(t));
+    // 種類を名指ししない追加は、部品を足す言葉（部品・セクション・section・섹션 など）があるときだけ。足すものが読めない
+    // 追加（「Add a title to the product page」）を、どの種類の部品でも 1 つ足してよい許可にしない（確かめる。P1-A-004 の
+    // 7 回目の行列）
+    if (!types.length && !SECTION_WORD.test(intent.changeText)) return null;
     const count = {
       min: q.min * Math.max(1, types.length),
       max: q.max === null ? null : q.max * Math.max(1, types.length),
