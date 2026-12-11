@@ -96,7 +96,8 @@
 | `2e42728`・`ad47433`・`22bbf17` | 8 回目の証跡（[00000000 節](#00000000-独立監査-8-回目chatgpt-の再監査の判定とp1-a-004-の修正契約の合成絞り込み--実装者の検証済み再監査待ち)・[p1/a004/r8](p1/a004/r8/README.md)）・台帳。コードは `2f38ac3` と同じ（`22bbf17` が 9 回目の監査の証跡の先頭） |
 | `08cc900` | 独立監査 9 回目と追加の監査 A〜D の P1-A-004（1 つの修正にまとめた）：追加の決まりの合成で要素ごとの種類・文言・行き先の結び付けが保てなければ確かめる（`create_binding_unresolved`）。メニューの項目は行き先ごとに数える。別々の操作の実行の義務（節ごとの増減の組、位置、付け外し、部品の削除の `mustRemove`）を最後の文書で照らす。絞り込みで頼まれた操作を捨てずに確かめる。守る値などの決まりを合成で和にし、許可より先に付け外し・顔ぶれを照らし、義務と禁止の食い違いを確かめる。手順の版 `p1-2026-12-11.6`（[000000000 節](#000000000-独立監査-9-回目chatgpt-の再監査と追加の監査-ad-の判定とp1-a-004-の修正追加の結び付け実行の義務--実装者の検証済み再監査待ち)） |
 | `34d19d5` | 9 回目の試験：構造の受け入れの表に 9 回目の行（原子 10・合成 9・確かめ 12）、契約の項目の有限の表（`p1/contract.r9.test.ts`、53 件）、通常の入口と PostgreSQL の 9 回目の試験（37 件）。**この回の最後のコード（再監査待ち）** |
-| この記録 | 証跡（[000000000 節](#000000000-独立監査-9-回目chatgpt-の再監査と追加の監査-ad-の判定とp1-a-004-の修正追加の結び付け実行の義務--実装者の検証済み再監査待ち)・[p1/a004/r9](p1/a004/r9/README.md)）・台帳。コードは `34d19d5` と同じ（この記録のコミットが再監査に渡す証跡の先頭） |
+| `99295a0` | 証跡（[000000000 節](#000000000-独立監査-9-回目chatgpt-の再監査と追加の監査-ad-の判定とp1-a-004-の修正追加の結び付け実行の義務--実装者の検証済み再監査待ち)・[p1/a004/r9](p1/a004/r9/README.md)）・台帳。コードは `34d19d5` と同じ。CI は `format:check` で失敗（下の記録で整形） |
+| この記録 | `p1/a004/r9/probe.mts`・`probe2.mts` の整形（Prettier）と、この表と CI の行。コードは `34d19d5` と同じ（この記録のコミットが再監査に渡す証跡の先頭） |
 
 ## 000000000. 独立監査 9 回目（ChatGPT の再監査）と追加の監査 A〜D の判定と、P1-A-004 の修正（追加の結び付け・実行の義務） — 実装者の検証済み・再監査待ち
 
@@ -145,6 +146,7 @@
 | 項目の種類 × 操作の種類の行列（`contract.r7.test.ts`、`34d19d5`） | **141 件合格**、40,748 行：許されない変化が通った行 0・許される変化を止めた行 0・確かめるはずが契約を作った依頼 0・誤りが出た組 **0 / 114**。`2f38ac3` と比べて分類が変わった行 0、確かめの理由が変わった行 0（[matrix-34d19d5-summary.json](p1/a004/r9/matrix-34d19d5-summary.json)） |
 | 開発用の部分編集（模擬、`pnpm ai:eval --suite dev --pipeline p1`、手順の版 `p1-2026-12-11.6`） | 初稿 14/14・部分編集 15/17・破損 0・無関係な変更 0・言語の分離の違反 0。課題ごとの合否・状態は `2f38ac3` と同じ（不合格は前からの DE15・DE17 の確認の質問）（[dev-eval-34d19d5.txt](p1/a004/r9/dev-eval-34d19d5.txt)） |
 | CI（`34d19d5`） | **合格**：[push run 48776187920](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48776187920)・[プルリクエスト run 48776197251](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48776197251)。どちらも verify：actionlint、単体/結合（SDK 13・スキーマ 49・サンプル拡張 5・アプリ 2041 合格＋ビルドの前に skip した実際の Chromium 3 件）、ビルドの後の段で `browser-reviewer.test.ts` 4 合格、画面の試験 89 合格・失敗 0・skip 31。image も合格 |
+| CI（証跡のコミット `99295a0`。`34d19d5` の後は文書だけ） | **失敗**：[push run 48778963039](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48778963039)・[プルリクエスト run 48778971524](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48778971524)。verify の `pnpm format:check` で、証跡の比較のスクリプト `p1/a004/r9/probe.mts`・`probe2.mts` が Prettier の整形に合わず止まった（試験の段には進んでいない）。image は合格。この記録のコミットで 2 つを整形し、手元の `pnpm format:check` は合格。整形の後も 2 つの出力は記録の `probe-after-34d19d5.txt`・`probe2-after-34d19d5.txt` と 1 バイトも違わない。コードは変えていない |
 | CI（8 回目の証跡の先頭 `22bbf17`、文書だけ） | 合格：[push run 48757730940](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48757730940)・[プルリクエスト run 48757739439](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/48757739439) |
 
 - 前の回の試験で変えたのは、削除の契約の形の試験 1 件（`contract.test.ts`）に消す義務 `mustRemove` を足したことだけ（検査を強めた側の変更）。ほかは足しただけで、検査・閾値は外していない。
