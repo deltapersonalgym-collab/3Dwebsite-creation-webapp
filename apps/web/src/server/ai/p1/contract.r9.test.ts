@@ -166,9 +166,20 @@ const CREATE_FIELDS: Record<keyof CreateSpec, Rule> = {
     validate: 'added items point to the named pages only',
   },
   texts: {
-    merge: 'union; binding to a specific element is lost when 2+ elements may be added → clarify',
+    merge:
+      'listed per clause (round 10: not deduplicated); binding to a specific element is lost when 2+ elements may be added → clarify',
     refine: 'kept',
     validate: 'each text present in an added element',
+  },
+  fields: {
+    merge: 'listed per clause (round 10); counted with texts as wording obligations',
+    refine: 'attached from a descriptor field literal; not attachable → clarify',
+    validate: 'an added element has a leaf of that field with that wording',
+  },
+  named: {
+    merge: 'summed (round 10: elements that carry wording, identical wording counted twice)',
+    refine: '1 for a clause adding exactly one element, else 2+ (each vs one unknown)',
+    validate: '2+ worded elements when 2+ elements may be added → clarify before inference',
   },
 };
 
@@ -268,8 +279,8 @@ describe('P1-A-004（9 回目）：契約の項目の有限の表', () => {
     }
   });
 
-  it('追加の決まり・顔ぶれの決まりの表は、7 つと 5 つの項目', () => {
-    expect(Object.keys(CREATE_FIELDS)).toHaveLength(7);
+  it('追加の決まり・顔ぶれの決まりの表は、9 つ（10 回目に文言の項目と義務の数を足した）と 5 つの項目', () => {
+    expect(Object.keys(CREATE_FIELDS)).toHaveLength(9);
     expect(Object.keys(MEMBERSHIP_FIELDS)).toHaveLength(5);
   });
 });

@@ -55,6 +55,8 @@ type Page = SiteDocument['pages'][number];
 type Section = Page['sections'][number];
 
 const TEXT_FIELDS: FieldKind[] = ['heading', 'subheading', 'body', 'ctaLabel', 'ctaAction'];
+/** 足す要素の名前として読む、一覧の項目の文言（特長の項目・メニュー・フォームの入力欄） */
+const MEMBER_WORDS: FieldKind[] = ['items', 'navigation', 'form'];
 const isCta = (f: FieldKind) => f === 'ctaLabel' || f === 'ctaAction';
 const BOTH_DEVICES: Device[] = ['mobile', 'desktop'];
 const CTA_KEYS = ['primaryCta', 'secondaryCta', 'primary', 'secondary'] as const;
@@ -93,9 +95,23 @@ export interface CreateSpec {
   navTargets?: string[];
   /**
    * 足した要素の中に、それぞれ入る文言（依頼で名指しした、文書にまだない新しい文言。「「保証」という特長を足して」。
-   * 違う文言の要素を足して成功にしない。P1-A-004 の 7 回目の行列）
+   * 違う文言の要素を足して成功にしない。P1-A-004 の 7 回目の行列）。合成では重ねない（同じ文言でも、節ごとの義務として
+   * 残す。10 回目）
    */
   texts?: string[];
+  /**
+   * 足した要素の項目の文言（「見出しが「Alpha」のよくある質問」の見出し。P1-A-004 の 10 回目）：足した要素の中に、その
+   * 項目の葉で、この文言のものがある（ほかの項目に置いた同じ文言では満たさない）。依頼が読んだ項目の文言を、足す要素の
+   * 決まりから落とさない
+   */
+  fields?: { field: FieldKind; value: string }[];
+  /**
+   * 文言の義務（texts・fields）を持つ足した要素の数（P1-A-004 の 10 回目）。節ごとに数え、合成では足す（同じ文言の 2 つの
+   * 節は 2）。数を 1 つに決めた追加の節は 1、2 つ以上ありうる追加の節（「「Alpha」という FAQ を 2 つ」）は、文言がそれぞれの
+   * 要素のものか 1 つの要素のものか読めないので 2（2 つ以上）。2 以上で、足す要素も 2 つ以上ありうれば、文言の和では
+   * 要素ごとの義務もその数も表せないので確かめる（createBindingLost）
+   */
+  named?: number;
 }
 
 /**
@@ -445,6 +461,14 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'create_binding_unresolved',
       question: createBindingQuestion()[input.responseLocale],
     };
+  // 足す依頼の新しい文言を捨てない（P1-A-004 の 10 回目）：要素を足す契約で、依頼が読んだ新しい文言（文書にないかっこの
+  // 文言・名前）が、契約のどの決まり（文言の検査・足す要素の文言・値の決まり）にも残っていなければ、推論の前に確かめる
+  // （読めた文言を、足す要素にも今ある項目にも当てずに落とさない。特定の言い方ではなく、契約の結果で確かめる）
+  if (droppedWording(intent, r.contract, input.doc).length)
+    return {
+      reason: 'create_binding_unresolved',
+      question: createBindingQuestion()[input.responseLocale],
+    };
   // 頼まれた操作の義務と、明示の禁止・守る値が両立しない（「本文を消して、部品は消さないで」）：どの出力も契約に合わない
   // ので、推論の前に確かめる（9 回目の不変条件 6）
   if (obligationConflict(r.contract))
@@ -512,6 +536,13 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
         }[loc],
       };
   }
+  // 足す節のある依頼の、操作のない文言の節（P1-A-004 の 10 回目）：「제목이 "알파"인 자주 묻는 질문 섹션」を節に分けると、
+  // 修飾の句の文言が、足す要素の説明か今ある要素の変更か決まらない。どちらにも当てずに確かめる
+  if (
+    intent.clauses.some((c) => c.structure.includes('add') || c.addPage) &&
+    intent.clauses.some((c) => verblessWording(c).length)
+  )
+    return { reason: 'create_binding_unresolved', question: createBindingQuestion()[loc] };
   const parts: EditContract[] = [];
   // 節ごとの対象（P1-A-004 の 8 回目）：節が名指ししたページ・部品の種類は、その節だけに結び付ける（ほかの節の名指し・
   // 対象の推定で置き換えない）。名指しのない節は、直前の名指しのある節の対象を引き継ぐ（「トップのメインビジュアルの
@@ -779,7 +810,8 @@ function createCount(c: CreateSpec | undefined): Range {
 /**
  * 2 つの節の追加の決まりを合わせる（P1-A-004 の 8 回目）。種類を決めた節の種類と数は、種類を決めない節と合わせても
  * 落とさない：種類を決めない節の分は「どの種類でも」の枠（ANY_TYPE）にする（「よくある質問を足して、部品を 1 つ足して」
- * は、合わせて 2 つ、そのうちよくある質問が 1 つ以上）。文言・メニュー・末尾の決まりは両方を残す。行き先を決めたメニューの
+ * は、合わせて 2 つ、そのうちよくある質問が 1 つ以上）。文言・メニュー・末尾の決まりは両方を残す（文言は節ごとの義務と
+ * して並べ、義務を持つ要素の数を足す。10 回目）。行き先を決めたメニューの
  * 項目と決めない項目を合わせると、どの項目がどの行き先か表せないので null（確かめる）
  */
 function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): CreateSpec | null {
@@ -791,6 +823,7 @@ function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): Crea
     byType[k] = byType[k] ? sumRange(byType[k], v) : v;
   const typed = Object.keys(byType).some((k) => k !== ANY_TYPE);
   const count = sumRange(createCount(a), createCount(b));
+  const named = wordedEntities(a) + wordedEntities(b);
   return {
     ...(typed ? { byType } : {}),
     ...(count.min > 0 || count.max !== null ? { count } : {}),
@@ -800,10 +833,39 @@ function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): Crea
     ...(a?.navTargets && b?.navTargets
       ? { navTargets: [...new Set([...a.navTargets, ...b.navTargets])] }
       : {}),
-    ...(a?.texts || b?.texts
-      ? { texts: [...new Set([...(a?.texts ?? []), ...(b?.texts ?? [])])] }
-      : {}),
+    // 文言の義務は重ねずに並べ、義務を持つ要素の数を足す（10 回目：同じ文言の 2 つの義務を 1 つの和にしない）
+    ...(a?.texts || b?.texts ? { texts: [...(a?.texts ?? []), ...(b?.texts ?? [])] } : {}),
+    ...(a?.fields || b?.fields ? { fields: [...(a?.fields ?? []), ...(b?.fields ?? [])] } : {}),
+    ...(named ? { named } : {}),
   };
+}
+
+/** 文言の義務（texts・fields）の数（同じ文言も数える） */
+function createWords(c: CreateSpec | undefined): number {
+  return (c?.texts?.length ?? 0) + (c?.fields?.length ?? 0);
+}
+
+/**
+ * 1 つの節の追加で、文言の義務を持つ要素の数（P1-A-004 の 10 回目）。数を 1 つに決めた追加なら 1。2 つ以上ありうる追加
+ * の文言は、それぞれの要素のものか 1 つの要素のものか読めないので 2（2 つ以上）。文言がなければ 0
+ */
+function wordedEntities(c: CreateSpec | undefined): number {
+  if (!createWords(c)) return 0;
+  return c?.named ?? (createCount(c).max === 1 ? 1 : 2);
+}
+
+/** 足す要素に文言の義務を付ける（義務を持つ要素の数も決める。10 回目） */
+function withWords(
+  c: CreateSpec | undefined,
+  words: { texts?: string[]; fields?: CreateSpec['fields'] },
+): CreateSpec {
+  const next: CreateSpec = {
+    ...(c ?? {}),
+    ...(words.texts?.length ? { texts: [...(c?.texts ?? []), ...words.texts] } : {}),
+    ...(words.fields?.length ? { fields: [...(c?.fields ?? []), ...words.fields] } : {}),
+  };
+  delete next.named;
+  return createWords(next) ? { ...next, named: createCount(next).max === 1 ? 1 : 2 } : next;
 }
 
 /**
@@ -812,15 +874,21 @@ function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): Crea
  * 種類でもの枠を含む）が 2 つ以上あると、和を満たしても要素ごとの結び付けは満たさない（「「Alpha」のよくある質問と「Beta」の
  * 特長」の入れ替え、「「Alpha」のよくある質問と部品 1 つ」の文言を別の部品に置く、1 つの要素に 2 つの名前を入れる）。
  * 種類が 1 つで文言が 1 つなら、和と同じ（「「Alpha」のよくある質問と、よくある質問をもう 1 つ」）。行き先（メニューの
- * 項目）は行き先ごとの数（byType）で保つ
+ * 項目）は行き先ごとの数（byType）で保つ。
+ *
+ * 10 回目：文言の義務は、違う文言の数・種類の数だけでは数えない。文言の義務を持つ要素が 2 つ以上なら（同じ文言の 2 つの
+ * 節「「Alpha」という FAQ と「Alpha」という FAQ」、2 つ以上を足す節の名前「「Alpha」という FAQ を 2 つ」）、和を満たす
+ * 1 つの要素で、ほかの要素の義務まで満たしたことにしてしまうので確かめる。項目の文言（fields）も同じに数える。足す要素が
+ * 1 つだけなら、すべての義務はその要素のものなので和と同じ
  */
 export function createBindingLost(c: CreateSpec): boolean {
-  const texts = new Set((c.texts ?? []).map(norm)).size;
-  if (!texts) return false;
+  const words = createWords(c);
+  if (!words) return false;
   const most = createCount(c).max;
   if (most !== null && most <= 1) return false;
+  if (wordedEntities(c) >= 2) return true;
   const kinds = Object.keys(c.byType ?? {}).length;
-  return texts >= 2 || kinds >= 2;
+  return words >= 2 || kinds >= 2;
 }
 
 /**
@@ -883,11 +951,56 @@ function prohibitionConflictQuestion(): Record<Loc, string> {
   };
 }
 
+/**
+ * 要素を足す契約で、依頼の新しい文言（文書のどこにもない、かっこの文言の最初の読み・名前）のうち、契約の決まりに残って
+ * いないもの（P1-A-004 の 10 回目）。要素を足さない契約は対象にしない（空の配列）
+ */
+export function droppedWording(intent: EditIntent, c: EditContract, doc: SiteDocument): string[] {
+  if (!c.membership.some((m) => m.mode === 'add' && m.create)) return [];
+  const kept = new Set(
+    [
+      ...c.literals.flatMap((l) => l.values),
+      ...c.membership.flatMap((m) => [
+        ...(m.create?.texts ?? []),
+        ...(m.create?.fields ?? []).map((f) => f.value),
+      ]),
+    ].map(norm),
+  );
+  const values = JSON.stringify(c.values);
+  const existing = new Set(allStrings(doc).map(norm));
+  const wanted = [
+    ...intent.literals.filter((l) => l.quoted && l.values.length).map((l) => l.values[0]!),
+    ...intent.references,
+  ];
+  return [...new Set(wanted)].filter(
+    (v) =>
+      !existing.has(norm(v)) &&
+      !kept.has(norm(v)) &&
+      !values.includes(JSON.stringify(v).slice(1, -1)),
+  );
+}
+
+/** 文書の中のすべての文字列 */
+function allStrings(v: unknown, depth = 0): string[] {
+  if (typeof v === 'string') return [v];
+  if (depth > 12 || !v || typeof v !== 'object') return [];
+  return Object.values(v as Record<string, unknown>).flatMap((x) => allStrings(x, depth + 1));
+}
+
+/**
+ * 述語のない文言の句（「제목이 "알파"인」。10 回目）：操作（足す・消す・並べ替え）も、作り変える言葉も、置き換えの形
+ * （「…を「…」に」「to "…"」）もない節の、項目を推し量った文言
+ */
+function verblessWording(i: EditIntent): Literal[] {
+  if (i.structure.length) return [];
+  return i.literals.filter((l) => l.field && l.placed === false && l.verbal === false);
+}
+
 function createBindingQuestion(): Record<Loc, string> {
   return {
-    ja: '依頼の中で、いくつかの追加の決まり（足すものの種類・場所・行き先）を、どの追加に当てるか決まりません。追加を分けて、1 つずつ依頼してください。',
-    en: "The request has several additions, and it isn't clear which kind, place or destination belongs to which one. Split the additions and ask one at a time.",
-    ko: '요청에 여러 추가가 있어, 어떤 종류·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요.',
+    ja: '依頼の中で、いくつかの追加の決まり（足すものの種類・文言・場所・行き先）を、どの追加に当てるか決まりません。追加を分けて、1 つずつ依頼してください（文言は「「…」という見出しのよくある質問を 1 つ追加」のように、足すもの 1 つごとに書いてください）。',
+    en: 'The request has several additions, and it isn\'t clear which kind, wording, place or destination belongs to which one. Split the additions and ask one at a time (give the wording for one new item per request, for example: Add one FAQ section with the heading "…").',
+    ko: '요청에 여러 추가가 있어, 어떤 종류·문구·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요(문구는 "…" 제목의 자주 묻는 질문 섹션을 하나 추가해 주세요처럼 추가할 것 하나마다 적어 주세요).',
   };
 }
 
@@ -1124,7 +1237,7 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
               ...(kinds.length ? { byType: Object.fromEntries(kinds.map((k) => [k, q])) } : {}),
               count,
               nav: true,
-              ...(names.length ? { texts: names } : {}),
+              ...(names.length ? { texts: names, named: count.max === 1 ? 1 : 2 } : {}),
             },
           },
           {
@@ -1540,9 +1653,19 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     const addingOnly = kinds.length > 0 && kinds.every((k) => k === 'add');
     const missed = intent.references.filter((r) => !domain.has(norm(r)));
     if (missed.length && !addingOnly) return ask('reference_not_found', referenceQuestion(missed));
-    const fresh = addingOnly
-      ? unboundWording(intent, literals, domain, ['items', 'navigation', 'form'])
-      : [];
+    const fresh = addingOnly ? unboundWording(intent, literals, domain, MEMBER_WORDS) : [];
+    // 足す部品の説明の項目（dropDescriptors で今ある項目の変更から外した項目。10 回目）
+    const described = read.modify.filter((f) => !intent.modify.includes(f));
+    const descLits = literals.filter(
+      (l) => l.field && described.includes(l.field) && !MEMBER_WORDS.includes(l.field),
+    );
+    // 項目の決まらない新しい文言が 1 つで、足す部品の説明の文言の項目が 1 つなら、その項目の文言（「見出しが「…」の
+    // よくある質問」。依頼の文の、置き換えの形のない文言を節の変える項目 1 つに当てるのと同じ。10 回目）
+    const describedText = described.filter((f) => TEXT_FIELDS.includes(f) && f !== 'ctaAction');
+    if (fresh.length === 1 && !descLits.length && describedText.length === 1) {
+      descLits.push({ field: describedText[0]!, values: [...fresh], quoted: true, placed: false });
+      fresh.splice(0);
+    }
     if (fresh.length) {
       const leaves = addedLeaves(presence);
       const adds = membership.filter((m) => m.mode === 'add');
@@ -1551,11 +1674,25 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
         if (!literals.some((l) => l.field === field))
           literals.push({ field, values: fresh, quoted: true, placed: true });
       } else if (adds.length === 1 && !leaves.length) {
-        adds[0]!.create = { ...(adds[0]!.create ?? {}), texts: fresh };
+        adds[0]!.create = withWords(adds[0]!.create, { texts: fresh });
       } else if (adds.length > 1 && !leaves.length)
         // 2 つ以上の並びに足す依頼の新しい文言は、どの並びの要素の文言か結び付けられないので確かめる（9 回目）
         return ask('create_binding_unresolved', createBindingQuestion());
       else return ask('reference_not_found', referenceQuestion(fresh));
+    }
+    // 足す部品の説明の項目の文言（「見出しが「Alpha」のよくある質問を足して」の見出し。P1-A-004 の 10 回目）：今ある項目の
+    // 変更から外した（dropDescriptors）項目の文言は、足す部品の、その項目の文言の義務にする（読んだ文言を捨てない）。足す
+    // 並びが 1 つで、項目が文言の項目（見出し・小見出し・本文・ボタンの文言）なら付ける。付けられなければ確かめる
+    if (descLits.length) {
+      const adds = membership.filter((m) => m.mode === 'add');
+      if (
+        adds.length !== 1 ||
+        descLits.some((l) => !TEXT_FIELDS.includes(l.field!) || l.field === 'ctaAction')
+      )
+        return ask('create_binding_unresolved', createBindingQuestion());
+      adds[0]!.create = withWords(adds[0]!.create, {
+        fields: descLits.flatMap((l) => l.values.map((value) => ({ field: l.field!, value }))),
+      });
     }
   }
 
@@ -4035,6 +4172,19 @@ function createOk(
     );
     if (!c.texts.every((t) => got.has(norm(t)))) return false;
   }
+  // 足した要素の項目の文言（10 回目）：足した要素の中に、その項目の葉で、その文言のものがある（ほかの項目に置いた同じ文言・
+  // 違う文言では満たさない）
+  if (c.fields) {
+    const arr = rule.path.slice(0, -2);
+    const leaves = added.flatMap((id) =>
+      elementLeaves(valueAt(after, `${arr}[${id}]`), `${arr}[${id}]`),
+    );
+    for (const f of c.fields)
+      if (
+        !leaves.some((p) => leafField(p) === f.field && norm(valueAt(after, p)) === norm(f.value))
+      )
+        return false;
+  }
   return true;
 }
 
@@ -4048,6 +4198,18 @@ export function valueAt(doc: unknown, path: string): unknown {
     else return undefined;
   }
   return cur;
+}
+
+/** 足した要素の葉のパス（文書全体の表記。ID のある配列は `[id]`。ID のない配列は数えない） */
+function elementLeaves(v: unknown, prefix: string, depth = 0): string[] {
+  if (depth > 6) return [];
+  if (Array.isArray(v))
+    return v.flatMap((x) =>
+      isObj(x) && typeof x.id === 'string' ? elementLeaves(x, `${prefix}[${x.id}]`, depth + 1) : [],
+    );
+  if (isObj(v))
+    return Object.entries(v).flatMap(([k, x]) => elementLeaves(x, `${prefix}.${k}`, depth + 1));
+  return [prefix];
 }
 
 function textsOf(v: unknown, depth = 0): string[] {
