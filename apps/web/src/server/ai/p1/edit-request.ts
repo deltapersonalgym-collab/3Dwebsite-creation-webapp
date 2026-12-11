@@ -874,7 +874,8 @@ const PAGE_REF_RE: RegExp[] = [
   /\b((?:home|top|front|main|index)\s*page)\b/gi,
   // 「the product page title」「the product page URL」も、そのページの名指し（項目の言葉は名前に入れない）
   /\b((?:[a-z][\w'-]*\s+){0,2}[a-z][\w'-]*)\s+page\b/gi,
-  /(トップ|ホーム)(?:ページ)?(?=\s*(?:の|で|に|を|は|へ|から|も))/g,
+  // 並べた名指し（「トップと製品ページの…」）も読む（8 回目：並べたページの片方を落として、もう片方だけの契約にしない）
+  /(トップ|ホーム)(?:ページ)?(?=\s*(?:の|で|に|を|は|へ|から|も|と|や|・|、))/g,
   /([一-龯ァ-ヶーA-Za-z0-9]{1,12})の?\s*(?:ページ|頁)/g,
   /(홈\s*페이지|홈페이지|메인\s*페이지|첫\s*페이지)/g,
   /([가-힣A-Za-z0-9]+)\s*페이지/g,
@@ -1078,11 +1079,32 @@ export function parseEditRequest(instruction: string): EditRequest {
   //    （P1-A-004 の 7 回目：対象・項目・端末・操作を節ごとに結び付け、節をまたいだ掛け合わせで許可を広げない）
   const ctx: Ctx = { pieces, restore, s };
   const whole = aggregate(units, ctx);
+  // 節の対象（名指ししたページと部品の種類）。同じ述語を引き継ぐ節でも、別の対象を名指しすれば別の節にする（「Change the
+  // homepage hero heading to … and the product page hero subheading to …」。P1-A-004 の 8 回目：ページ・部品と項目・値の
+  // 結び付けを節ごとに保ち、名指ししたページを、対象の特定の推論の結果で置き換えない）
+  const targetOf = (u: Unit): string => {
+    const a = aggregate([u], ctx);
+    const pages = a.pageRefs
+      .filter((r) => r.role === 'locator')
+      .map((r) => r.kind ?? r.text.toLowerCase())
+      .sort();
+    return pages.length || a.sections.length
+      ? `${pages.join(',')}|${[...a.sections].sort().join(',')}`
+      : '';
+  };
   const groups = new Map<string, Unit[]>();
+  const latest = new Map<string, { key: string; target: string }>();
   for (const u of units) {
     if (u.pol !== 'change') continue;
-    const key = u.predText ?? u.text;
-    groups.set(key, [...(groups.get(key) ?? []), u]);
+    const base = u.predText ?? u.text;
+    const target = targetOf(u);
+    let cur = latest.get(base);
+    if (!cur) cur = { key: base, target };
+    else if (target && cur.target && target !== cur.target)
+      cur = { key: `${base}\u0000${groups.size}`, target };
+    else if (target && !cur.target) cur = { ...cur, target };
+    latest.set(base, cur);
+    groups.set(cur.key, [...(groups.get(cur.key) ?? []), u]);
   }
   let clauses: EditRequest[] = [];
   // 変える項目も操作もない節（「제품 페이지로 연결되는」のような修飾の節・部品の名指しだけの節）は、節として数えず、
@@ -1110,7 +1132,10 @@ export function parseEditRequest(instruction: string): EditRequest {
     const dims = subs.some(
       (c) => c.devices.length || c.structure.length || c.positions.length || c.destination,
     );
-    if (repeated || dims) clauses = subs.map((c) => ({ ...c, clauses: [] }));
+    // 節ごとに別の対象（ページ・部品）を名指ししていれば、節に分ける（項目・値を、名指しした対象に結び付ける。8 回目）
+    const named = merged.map((g) => g.map(targetOf).find(Boolean) ?? '').filter(Boolean);
+    const targets = new Set(named).size >= 2;
+    if (repeated || dims || targets) clauses = subs.map((c) => ({ ...c, clauses: [] }));
   }
   return { ...whole, clauses };
 }

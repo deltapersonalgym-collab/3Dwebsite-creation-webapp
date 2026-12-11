@@ -475,7 +475,9 @@ export async function runEditP1(
     focus = located;
   }
   // 依頼の文で名指ししたページ（P1-A-004 の 7 回目）：対象の特定の推論の結果は候補で、許可ではない。名指ししたページの
-  // 外を指していれば、名指ししたページに置き換える。名指しが決まらない・画面で選んだ範囲と食い違うときは確かめる
+  // 外を指していれば、名指ししたページに置き換える。名指しが決まらない・画面で選んだ範囲と食い違うときは確かめる。
+  // 節ごとの依頼では、節ごとに名指ししたページで絞り直すので、絞る前の対象を契約に渡す（8 回目）
+  const unnarrowed = focus;
   const pageFocus = resolvePageFocus(intent, {
     userScope: opts.scope,
     focus,
@@ -501,6 +503,7 @@ export async function runEditP1(
     userScope: opts.scope,
     allowedPaths: opts.allowedPaths,
     focus,
+    located: unnarrowed,
     doc: opts.doc,
     responseLocale,
     contentLocale,

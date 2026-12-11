@@ -343,7 +343,9 @@ export function clarifyQuestion(
       ko: `선택한 범위(${where}) 안에는 새 페이지를 추가할 수 없습니다. 새 페이지로 추가할까요(선택을 해제하고 다시 요청해 주세요)? 아니면 선택한 페이지에 섹션으로 추가할까요?`,
     }[loc];
   }
-  if (intent.heading && !intent.addPage) {
+  // 節に分けた依頼（「トップの見出しを…、製品ページの小見出しを…」）は、節ごとに名指しした対象で、契約が見出しの候補を
+  // 決める（決まらなければ契約が確かめる）。依頼全体の範囲の見出しの候補で確かめない（P1-A-004 の 8 回目）
+  if (intent.heading && !intent.addPage && !intent.clauses.length) {
     const cands = headingCandidates(focus, doc, namedSectionType(intent));
     if (cands.length > 1) {
       const list = cands

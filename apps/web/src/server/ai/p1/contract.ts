@@ -15,7 +15,9 @@ import {
   type FieldKind,
   type LayoutAspect,
   type Literal,
+  type PageRef,
   type Prohibition,
+  type SectionKind,
   type Trend,
 } from './edit-request';
 import { fieldPaths, fieldsOfPath, mainHeading, shortPath, type EditIntent } from './intent';
@@ -217,6 +219,11 @@ export interface ContractInput {
   userScope: string[] | null | undefined;
   allowedPaths: string[] | null | undefined;
   focus: string[] | null | undefined;
+  /**
+   * 依頼の文のページの名指しで絞る前の対象（画面の範囲か、対象の特定の推論の結果）。節ごとの依頼では、節ごとに名指しした
+   * ページでこれを絞る（P1-A-004 の 8 回目）。渡さなければ focus
+   */
+  located?: string[] | null;
   doc: SiteDocument;
   responseLocale: Loc;
   contentLocale: Loc;
@@ -377,6 +384,22 @@ const labels = (fields: FieldKind[], loc: Loc) =>
  * 許可を広げない。P1-A-004 の 7 回目）
  */
 export function resolveEditContract(intent: EditIntent, input: ContractInput): ContractResult {
+  // 節に分けられなかった依頼で、2 つ以上のページを名指しし、違う項目・値・操作を頼んでいれば、どのページにどの変更かを
+  // 結び付けられないので確かめる（P1-A-004 の 8 回目：ページの掛け合わせで許可を広げない）。同じ項目を同じ値にするだけ
+  // （「トップと製品ページのメインビジュアルの見出しを「…」に」）は、どのページでも同じ決まりなので結び付けは要らない
+  if (intent.clauses.length < 2) {
+    const named = new Set<string>();
+    for (const r of intent.pageRefs.filter((x) => x.role === 'locator'))
+      for (const p of pagesFor(r, input.doc)) named.add(p.id);
+    const values = new Set(intent.literals.flatMap((l) => l.values).map(norm));
+    const broadcast =
+      new Set(intent.modify).size <= 1 && values.size <= 1 && !intent.structure.length;
+    if (named.size >= 2 && !broadcast)
+      return {
+        reason: 'page_binding_unresolved',
+        question: pageBindingQuestion()[input.responseLocale],
+      };
+  }
   const r =
     intent.clauses.length >= 2 ? resolveCompound(intent, input) : resolveContract(intent, input);
   if ('question' in r) return r;
@@ -417,9 +440,36 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       }[loc],
     };
   const parts: EditContract[] = [];
+  // 節ごとの対象（P1-A-004 の 8 回目）：節が名指ししたページ・部品の種類は、その節だけに結び付ける（ほかの節の名指し・
+  // 対象の推定で置き換えない）。名指しのない節は、直前の名指しのある節の対象を引き継ぐ（「トップのメインビジュアルの
+  // 見出しを…、小見出しを…」）。ほかの節はページを名指ししているのに、引き継げる名指しがない節は確かめる
+  const locator = (r: PageRef) => r.role === 'locator';
+  const anyPage = intent.clauses.some((c) => c.pageRefs.some(locator));
+  const located = input.located ?? input.focus;
+  let lastPages: PageRef[] = [];
+  let lastSections: SectionKind[] = [];
   for (const c of intent.clauses) {
+    const ownPages = c.pageRefs.filter(locator);
+    const pageRefs = ownPages.length ? ownPages : lastPages;
+    // 部品を足す節（項目のない追加）の部品の種類は、足す部品の種類で、対象の名指しではない。ほかの節から引き継がず、
+    // ほかの節に引き継がせない（「よくある質問を足して、部品を 1 つ足して」の 2 つ目を、よくある質問の追加にしない）
+    const creating = c.structure.includes('add') && !c.modify.length;
+    const sectionTypes = c.sectionTypes.length
+      ? c.sectionTypes
+      : ownPages.length || creating
+        ? []
+        : lastSections;
+    if (ownPages.length) lastPages = pageRefs;
+    if (ownPages.length || (c.sectionTypes.length && !creating))
+      lastSections = creating ? [] : sectionTypes;
+    if (anyPage && !pageRefs.length)
+      return {
+        reason: 'page_binding_unresolved',
+        question: pageBindingQuestion()[loc],
+      };
     const sub: EditIntent = {
       ...c,
+      sectionTypes,
       keep: intent.keep,
       keepSections: intent.keepSections,
       keepDevices: intent.keepDevices,
@@ -429,15 +479,39 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       unresolvedSections: intent.unresolvedSections,
       prohibit: intent.prohibit,
       keepUnknown: [],
-      pageRefs: intent.pageRefs,
+      // 節の名指し（行き先・作るページを含む）と、依頼全体の「変えない」ページ
+      pageRefs: [
+        ...pageRefs,
+        ...c.pageRefs.filter((r) => !locator(r)),
+        ...intent.pageRefs.filter((r) => r.role === 'keep'),
+      ],
       conflicts: intent.conflicts,
       clauses: [],
     };
-    const r = resolveContract(sub, input);
+    let focus = input.focus;
+    if (pageRefs.length) {
+      const pf = resolvePageFocus(sub, {
+        userScope: input.userScope,
+        focus: located,
+        doc: input.doc,
+        responseLocale: loc,
+      });
+      if ('question' in pf) return pf;
+      focus = pf.focus;
+    }
+    const r = resolveContract(sub, { ...input, focus });
     if ('question' in r) return r;
     parts.push(r.contract);
   }
   return mergeContracts(parts, loc);
+}
+
+function pageBindingQuestion(): Record<Loc, string> {
+  return {
+    ja: '依頼のいくつかの変更のうち、どのページのものか決まらない変更があります。変更ごとにページ（例：トップの、製品ページの）を書いて、もう一度依頼してください。',
+    en: "Part of the request doesn't say which page it applies to. Name the page for each change (for example, on the homepage, on the product page) and ask again.",
+    ko: '요청의 여러 변경 중 어느 페이지의 것인지 정할 수 없는 변경이 있습니다. 변경마다 페이지(예: 홈의, 제품 페이지의)를 적어서 다시 요청해 주세요.',
+  };
 }
 
 /**
@@ -2870,7 +2944,11 @@ export function resolvePageFocus(
     const p = pageOf(ref);
     return p !== null && explicit.has(p);
   });
-  return { focus: kept.length ? kept : [...explicit].map((id) => `page:${id}`) };
+  // 名指ししたページは、推定が指していなくても落とさない（推定の結果は候補で、名指しを捨てる根拠にしない。P1-A-004 の
+  // 8 回目：「トップの…と製品ページの…」で、推定がトップだけを指すと製品ページの変更がトップに移っていた）
+  const covered = new Set(kept.map(pageOf));
+  const missing = [...explicit].filter((id) => !covered.has(id)).map((id) => `page:${id}`);
+  return { focus: [...kept, ...missing] };
 }
 
 /**
