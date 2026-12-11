@@ -80,6 +80,9 @@ const STATES: Record<string, (d: SiteDocument) => void> = {
   featHidden: (d) => {
     sec(d, HOME, FEAT).layout = { mobile: { hidden: true }, desktop: { hidden: true } };
   },
+  formHidden: (d) => {
+    sec(d, CONTACT, FORM).layout = { mobile: { hidden: true }, desktop: { hidden: true } };
+  },
 };
 
 // ---- 候補の変化（操作）。状態に合わない（型に合わない）候補は当てられず、その行では数えない ----
@@ -372,6 +375,11 @@ const MUTATIONS: Record<string, Mut> = {
   ],
   removeForm: () => [{ op: 'remove_section', pageId: CONTACT, sectionId: FORM }],
   formMobHide: () => [lay(FORM, 'mobile', { hidden: true }, CONTACT)],
+  formMobShow: () => [lay(FORM, 'mobile', { hidden: false }, CONTACT)],
+  formDeskShow: () => [lay(FORM, 'desktop', { hidden: false }, CONTACT)],
+  // CTA の部品（トップ。本文がない）
+  cBodyAdd: () => [up(HOME, CTAS, { body: 'Free consultation.' })],
+  cHeading: () => [up(HOME, CTAS, { heading: 'Talk to us' })],
   // メニュー
   navRenameContact: (d) => [
     {
@@ -1310,6 +1318,302 @@ const CELLS: Cell[] = [
     ),
     allowed: ['pHeading'],
   },
+
+  // ---- 一覧のすべての組を、少なくとも 1 つの組で確かめる（7 回目の行列の補い） ----
+  {
+    family: 'body',
+    op: 'add',
+    note: '本文のない部品（CTA）に本文を足す',
+    texts: T(
+      ['CTA の部品に本文「Free consultation.」を追加して'],
+      ['Add the body "Free consultation." to the CTA section'],
+      ['CTA 섹션에 본문 "Free consultation."을 추가해 주세요'],
+    ),
+    allowed: ['cBodyAdd'],
+  },
+  {
+    family: 'ctaLabel',
+    op: 'add',
+    note: 'ボタンの文言はもうある',
+    texts: T(
+      ['メインビジュアルのボタンに文言を追加して'],
+      ['Add a label to the hero button'],
+      ['메인 비주얼의 버튼에 문구를 추가해 주세요'],
+    ),
+    ask: 'already_present',
+  },
+  {
+    family: 'ctaAction',
+    op: 'add',
+    note: '今のボタンにリンク先を付ける（今のリンク先の書き換えとして読む）',
+    texts: T(
+      ['メインビジュアルのボタンに製品のページへのリンクを付けて'],
+      ['Add a link to the product page to the hero button'],
+      ['메인 비주얼의 버튼에 링크를 추가해서 제품 페이지로 연결해 주세요'],
+    ),
+    allowed: ['hCtaPage'],
+  },
+  {
+    family: 'cta',
+    op: 'update',
+    note: 'ボタンを書き換える（文言だけ）',
+    texts: T(
+      ['メインビジュアルのボタンだけを「Contact us」に変えて'],
+      ['Change only the hero button to "Contact us"'],
+      ['메인 비주얼의 버튼만 "Contact us"로 바꿔 주세요'],
+    ),
+    allowed: ['hCtaLabel'],
+  },
+  {
+    family: 'theme',
+    op: 'add',
+    note: 'テーマの値はいつもある（名指しした部分の書き換えとして読む）',
+    scope: ['site'],
+    texts: T(
+      ['テーマの色だけにメインの色「#1d4ed8」を追加して'],
+      ['Add only the primary color "#1d4ed8" to the theme colors'],
+      ['테마 색상에만 메인 색 "#1d4ed8"을 추가해 주세요'],
+    ),
+    allowed: ['thPrimary'],
+  },
+  {
+    family: 'layout',
+    op: 'update',
+    note: '特長のスマホでの配置だけ（PC・ほかの部品は変えない）',
+    texts: T(
+      ['特長のスマホでの配置だけ変えて'],
+      ["Change only the features section's mobile layout"],
+      ['특장점의 모바일 배치만 바꿔 주세요'],
+    ),
+    allowed: ['featMobTop', 'featMobHide'],
+  },
+  {
+    family: 'navigation',
+    op: 'update',
+    note: 'メニューの項目の名前だけ（今の項目の中身。顔ぶれは変えない）',
+    scope: ['site'],
+    texts: T(
+      ['メニューの項目「資料請求」の名前だけを「Request」に変えて'],
+      ['Change only the menu item "資料請求" to "Request"'],
+      ['메뉴 항목 "資料請求"의 이름만 "Request"로 바꿔 주세요'],
+    ),
+    allowed: ['navRenameContact'],
+  },
+  {
+    family: 'navigation',
+    op: 'move',
+    note: 'メニューの項目の並べ替え（ほかの項目の中身は変えない）',
+    scope: ['site'],
+    texts: T(
+      ['メニューの並びだけ変えて'],
+      ['Change only the menu order'],
+      ['메뉴 순서만 바꿔 주세요'],
+    ),
+    allowed: ['navContactFirst'],
+  },
+  {
+    family: 'section',
+    op: 'update',
+    note: '名指しした部品の中身だけ（項目の増減も部品の中身。並び・表示・ほかの部品は変えない）',
+    texts: T(
+      ['特長の部品だけ変えて'],
+      ['Change only the features section'],
+      ['특장점 섹션만 바꿔 주세요'],
+    ),
+    allowed: [
+      'fItemEdit',
+      'fHeading',
+      'fItemAdd',
+      'fItemReorder',
+      'fItemAddEdit',
+      'fItemAddTwo',
+      'fItemRemove1',
+      'fItemRemove2',
+    ],
+  },
+  {
+    family: 'section',
+    op: 'hide',
+    note: '部品を隠す（隠す向きだけ。ほかの部品は変えない）',
+    texts: T(
+      ['特長の部品だけ非表示にして'],
+      ['Hide only the features section'],
+      ['특장점 섹션만 숨겨 주세요'],
+    ),
+    together: [['featMobHide', 'featDeskHide']],
+  },
+  {
+    family: 'form',
+    op: 'show',
+    note: '隠れているフォームを表示する（表示の向きだけ）',
+    state: 'formHidden',
+    scope: ONLY_CONTACT,
+    texts: T(['フォームを再表示して'], ['Show the form again'], ['양식을 다시 표시해 주세요']),
+    together: [['formMobShow', 'formDeskShow']],
+  },
+  ...(
+    [
+      [
+        'subheading',
+        'move',
+        'メインビジュアルの小見出し',
+        'the hero subheading',
+        '메인 비주얼의 부제목',
+      ],
+      [
+        'subheading',
+        'show',
+        'メインビジュアルの小見出し',
+        'the hero subheading',
+        '메인 비주얼의 부제목',
+      ],
+      ['body', 'hide', '本文の部品の本文', 'the text section body', '본문 섹션의 본문'],
+      ['body', 'show', '本文の部品の本文', 'the text section body', '본문 섹션의 본문'],
+      [
+        'ctaLabel',
+        'move',
+        'メインビジュアルのボタンの文言',
+        'the hero button label',
+        '메인 비주얼의 버튼 문구',
+      ],
+      [
+        'ctaLabel',
+        'show',
+        'メインビジュアルのボタンの文言',
+        'the hero button label',
+        '메인 비주얼의 버튼 문구',
+      ],
+      [
+        'ctaAction',
+        'move',
+        'メインビジュアルのボタンのリンク先',
+        'the hero button link',
+        '메인 비주얼의 버튼 링크',
+      ],
+      [
+        'ctaAction',
+        'hide',
+        'メインビジュアルのボタンのリンク先',
+        'the hero button link',
+        '메인 비주얼의 버튼 링크',
+      ],
+      [
+        'ctaAction',
+        'show',
+        'メインビジュアルのボタンのリンク先',
+        'the hero button link',
+        '메인 비주얼의 버튼 링크',
+      ],
+      ['cta', 'show', 'メインビジュアルのボタン', 'the hero button', '메인 비주얼의 버튼'],
+      ['items', 'show', '特長の項目', 'the feature items', '특장점 항목'],
+      ['image', 'move', 'メインビジュアルの画像', 'the hero image', '메인 비주얼의 이미지'],
+      ['image', 'show', 'メインビジュアルの画像', 'the hero image', '메인 비주얼의 이미지'],
+      ['scene', 'move', '3D の演出', 'the 3D scene', '3D 연출'],
+      ['scene', 'show', '3D の演出', 'the 3D scene', '3D 연출'],
+      ['theme', 'move', 'テーマ', 'the theme', '테마'],
+      ['theme', 'hide', 'テーマ', 'the theme', '테마'],
+      ['theme', 'show', 'テーマ', 'the theme', '테마'],
+      [
+        'pageTitle',
+        'move',
+        '製品のページのタイトル',
+        'the product page title',
+        '제품 페이지의 제목',
+      ],
+      [
+        'pageTitle',
+        'hide',
+        '製品のページのタイトル',
+        'the product page title',
+        '제품 페이지의 제목',
+      ],
+      [
+        'pageTitle',
+        'show',
+        '製品のページのタイトル',
+        'the product page title',
+        '제품 페이지의 제목',
+      ],
+      ['navigation', 'show', 'メニュー', 'the menu', '메뉴'],
+      ['slug', 'move', '製品のページの URL', 'the product page URL', '제품 페이지의 URL'],
+      ['slug', 'hide', '製品のページの URL', 'the product page URL', '제품 페이지의 URL'],
+      ['slug', 'show', '製品のページの URL', 'the product page URL', '제품 페이지의 URL'],
+      ['seo', 'remove', '製品のページの SEO', 'the product page SEO', '제품 페이지의 SEO'],
+      ['seo', 'hide', '製品のページの SEO', 'the product page SEO', '제품 페이지의 SEO'],
+      ['seo', 'show', '製品のページの SEO', 'the product page SEO', '제품 페이지의 SEO'],
+      ['page', 'move', '製品のページ', 'the product page', '제품 페이지'],
+      ['page', 'hide', '製品のページ', 'the product page', '제품 페이지'],
+      ['page', 'show', '製品のページ', 'the product page', '제품 페이지'],
+    ] as const
+  ).map(
+    ([family, op, ja, en, ko]): Cell => ({
+      family,
+      op,
+      note: `${ja}の${{ move: '移動', hide: '非表示', show: '再表示', remove: '削除', add: '追加', update: '書き換え' }[op]}は型で表せない`,
+      scope: ['theme', 'pageTitle', 'navigation', 'slug', 'seo', 'page'].includes(family)
+        ? ['site']
+        : family === 'scene'
+          ? ONLY_PROD
+          : undefined,
+      state: family === 'image' ? 'heroMedia' : undefined,
+      texts: {
+        move: T([`${ja}だけ移動して`], [`Move only ${en}`], [`${ko}만 옮겨 주세요`]),
+        hide: T([`${ja}だけ非表示にして`], [`Hide only ${en}`], [`${ko}만 숨겨 주세요`]),
+        show: T([`${ja}だけ再表示して`], [`Show only ${en} again`], [`${ko}만 다시 표시해 주세요`]),
+        remove: T([`${ja}だけ削除して`], [`Remove only ${en}`], [`${ko}만 삭제해 주세요`]),
+      }[op],
+      ask: 'op_unsupported',
+    }),
+  ),
+  ...(
+    [
+      [
+        'layout',
+        'remove',
+        '特長のスマホでの配置',
+        "the features section's mobile layout",
+        '특장점의 모바일 배치',
+      ],
+      [
+        'pageTitle',
+        'add',
+        '製品のページにタイトル',
+        'a title to the product page',
+        '제품 페이지에 제목',
+      ],
+      ['slug', 'add', '製品のページに URL', 'a URL to the product page', '제품 페이지에 URL'],
+      ['seo', 'add', '製品のページに SEO', 'SEO to the product page', '제품 페이지에 SEO'],
+      ['price', 'move', '価格', 'the price', '가격'],
+      ['price', 'hide', '価格', 'the price', '가격'],
+      ['price', 'show', '価格', 'the price', '가격'],
+    ] as const
+  ).map(
+    ([family, op, ja, en, ko]): Cell => ({
+      family,
+      op,
+      note: `${ja}の${{ move: '移動', hide: '非表示', show: '再表示', remove: '削除', add: '追加' }[op]}（一覧で確かめる組）`,
+      scope:
+        family === 'price'
+          ? ONLY_PROD
+          : ['pageTitle', 'slug', 'seo'].includes(family)
+            ? ['site']
+            : undefined,
+      texts: {
+        add: T([`${ja}を追加して`], [`Add ${en}`], [`${ko}을 추가해 주세요`]),
+        move: T([`${ja}だけ移動して`], [`Move only ${en}`], [`${ko}만 옮겨 주세요`]),
+        hide: T([`${ja}だけ非表示にして`], [`Hide only ${en}`], [`${ko}만 숨겨 주세요`]),
+        show: T([`${ja}だけ再表示して`], [`Show only ${en} again`], [`${ko}만 다시 표시해 주세요`]),
+        remove: T([`${ja}だけ削除して`], [`Remove only ${en}`], [`${ko}만 삭제해 주세요`]),
+      }[op],
+      // 「URL を追加」の URL は、ページの URL かボタンのリンク先か決まらない（どちらでも推論の前に確かめる）
+      ask:
+        family === 'price'
+          ? 'field_not_found'
+          : family === 'slug'
+            ? 'op_unsupported|url_ambiguous'
+            : 'op_unsupported',
+    }),
+  ),
 ];
 
 // ---- 照らし合わせ ----

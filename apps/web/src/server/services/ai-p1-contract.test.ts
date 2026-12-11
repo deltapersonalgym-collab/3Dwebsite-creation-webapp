@@ -2456,6 +2456,45 @@ describe('P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと
       wrong: homeOut([layoutOp(HERO, 'mobile', { order: 5 })]),
       right: homeOut([layoutOp(HERO, 'mobile', { order: -1 })]),
     },
+    // 7 回目の行列（一覧の 114 の組）で見つけた読み違い：部品の名前の書き方・部品だけの依頼の中身
+    {
+      name: '行列：「CTA の部品」（空白つき）にボタンを足す依頼で、メインビジュアルにボタンを足す',
+      body: { instruction: 'CTA の部品にボタンを追加して' },
+      wrong: heroOut({
+        secondaryCta: { label: '製品を見る', action: { type: 'page', pageId: PROD } },
+      }),
+      right: homeOut([
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: CTA_SEC,
+          changes: {
+            props: { secondary: { label: '製品を見る', action: { type: 'page', pageId: PROD } } },
+          },
+        },
+      ]),
+    },
+    {
+      name: '行列：特長の部品だけを変える依頼で、見出しと一緒にスマホの並びを変える',
+      body: { instruction: 'Change only the features section', responseLocale: 'en' },
+      wrong: homeOut([
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: R7_FEAT,
+          changes: { props: { heading: '選ばれる理由' } },
+        },
+        layoutOp(R7_FEAT, 'mobile', { order: -1 }),
+      ]),
+      right: homeOut([
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: R7_FEAT,
+          changes: { props: { heading: '選ばれる理由' } },
+        },
+      ]),
+    },
   ];
 
   it.each(REPAIR)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
@@ -2516,6 +2555,45 @@ describe('P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと
       },
       wrong: heroOut({ heading: 'Gamma' }),
       question: /Alpha|Beta/,
+    },
+    // 7 回目の行列で見つけた読み違い：足すものが読めない追加・今あるボタンへの文言の「追加」
+    {
+      name: '行列：製品のページに読めないものを足す依頼で、本文の部品を足す（種類も部品の言葉もない追加）',
+      body: {
+        instruction: 'Add a testimonial to the product page',
+        responseLocale: 'en',
+        scope: [`page:${PROD}`],
+      },
+      wrong: {
+        status: 'ok',
+        summary: '変更しました',
+        targets: [`page:${PROD}`],
+        ops: [addSection(textSection('sec_newt000002'), PROD)],
+      },
+      question: /add|section/i,
+    },
+    {
+      name: '行列：製品のページにタイトルを足す依頼（ページのタイトルの追加は型で表せない）で、本文の部品を足す',
+      body: {
+        instruction: 'Add a title to the product page',
+        responseLocale: 'en',
+        scope: [`page:${PROD}`],
+      },
+      wrong: {
+        status: 'ok',
+        summary: '変更しました',
+        targets: [`page:${PROD}`],
+        ops: [addSection(textSection('sec_newt000002'), PROD)],
+      },
+      question: /title/i,
+    },
+    {
+      name: '行列：今あるボタンに文言を「追加」する依頼で、副ボタンを足す',
+      body: { instruction: 'Add a label to the hero button', responseLocale: 'en' },
+      wrong: heroOut({
+        secondaryCta: { label: '製品を見る', action: { type: 'page', pageId: PROD } },
+      }),
+      question: /label/i,
     },
   ];
 
