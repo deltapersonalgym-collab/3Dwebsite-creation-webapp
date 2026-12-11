@@ -1,0 +1,105 @@
+
+ RUN  v4.1.12 /home/user/3Dwebsite-creation-webapp/apps/web
+
+ ❯ src/server/services/ai-p1-contract.test.ts (278 tests | 12 failed | 263 skipped) 2414ms
+     × '「回転だけ半分に」（日本語・提案。今は 6）で、2 倍にする'：正しい出力は 1 回の推論で、その変化だけを保存・提案する 271ms
+     × '「회전만 절반으로」（韓国語・直接保存）で、半分にしてカメラも変える'：正しい出力は 1 回の推論で、その変化だけを保存・提案する 157ms
+     × '「回転の速さを3に」（日本語・直接保存）で、9 にする'：正しい出力は 1 回の推論で、その変化だけを保存・提案する 162ms
+     × '「照明を暖かく」（日本語・提案）で、照明と一緒に回転を変える'：正しい出力は 1 回の推論で、その変化だけを保存・提案する 139ms
+     × '「回転だけ半分に」（日本語・提案。今は 6）で、2 倍にする'：直しても外れたままなら、版も提案も作らない 133ms
+     × '「회전만 절반으로」（韓国語・直接保存）で、半分にしてカメラも変える'：直しても外れたままなら、版も提案も作らない 130ms
+     × '「回転の速さを3に」（日本語・直接保存）で、9 にする'：直しても外れたままなら、版も提案も作らない 131ms
+     × '「照明を暖かく」（日本語・提案）で、照明と一緒に回転を変える'：直しても外れたままなら、版も提案も作らない 123ms
+     × '「回転だけ半分に」（日本語・提案。今は 6）で、2 倍にする'：直しの出力が契約に合えば、それだけを保存・提案する 123ms
+     × '「회전만 절반으로」（韓国語・直接保存）で、半分にしてカメラも変える'：直しの出力が契約に合えば、それだけを保存・提案する 110ms
+     × '「回転の速さを3に」（日本語・直接保存）で、9 にする'：直しの出力が契約に合えば、それだけを保存・提案する 129ms
+     × '「照明を暖かく」（日本語・提案）で、照明と一緒に回転を変える'：直しの出力が契約に合えば、それだけを保存・提案する 103ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 12 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「回転だけ半分に」（日本語・提案。今は 6）で、2 倍にする'：正しい出力は 1 回の推論で、その変化だけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「회전만 절반으로」（韓国語・直接保存）で、半分にしてカメラも変える'：正しい出力は 1 回の推論で、その変化だけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「回転の速さを3に」（日本語・直接保存）で、9 にする'：正しい出力は 1 回の推論で、その変化だけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「照明を暖かく」（日本語・提案）で、照明と一緒に回転を変える'：正しい出力は 1 回の推論で、その変化だけを保存・提案する
+AssertionError: expected { status: 'needs_input', calls: +0 } to deeply equal { status: 'succeeded', calls: 1 }
+
+- Expected
++ Received
+
+  {
+-   "calls": 1,
+-   "status": "succeeded",
++   "calls": 0,
++   "status": "needs_input",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:2785:60
+    2783|       applyOps(was.draft.document, c.right.ops as never).document,
+    2784|     );
+    2785|     expect({ status: run.status, calls: requests.length }).toEqual({
+       |                                                            ^
+    2786|       status: 'succeeded',
+    2787|       calls: 1,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/12]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「回転だけ半分に」（日本語・提案。今は 6）で、2 倍にする'：直しても外れたままなら、版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「회전만 절반으로」（韓国語・直接保存）で、半分にしてカメラも変える'：直しても外れたままなら、版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「回転の速さを3に」（日本語・直接保存）で、9 にする'：直しても外れたままなら、版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「照明を暖かく」（日本語・提案）で、照明と一緒に回転を変える'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'needs_input', …(2) } to deeply equal { status: 'failed', …(2) }
+
+- Expected
++ Received
+
+  {
+-   "calls": 2,
+-   "code": "ai_out_of_scope",
+-   "status": "failed",
++   "calls": 0,
++   "code": undefined,
++   "status": "needs_input",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:2805:83
+    2803|     const run = await edit(c.body);
+    2804|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    2805|     expect({ status: run.status, code: run.error?.code, calls: request…
+       |                                                                                   ^
+    2806|       status: 'failed',
+    2807|       code: 'ai_out_of_scope',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/12]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「回転だけ半分に」（日本語・提案。今は 6）で、2 倍にする'：直しの出力が契約に合えば、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「회전만 절반으로」（韓国語・直接保存）で、半分にしてカメラも変える'：直しの出力が契約に合えば、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「回転の速さを3に」（日本語・直接保存）で、9 にする'：直しの出力が契約に合えば、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL） > '「照明を暖かく」（日本語・提案）で、照明と一緒に回転を変える'：直しの出力が契約に合えば、それだけを保存・提案する
+AssertionError: expected { status: 'needs_input', calls: +0 } to deeply equal { status: 'succeeded', calls: 2 }
+
+- Expected
++ Received
+
+  {
+-   "calls": 2,
+-   "status": "succeeded",
++   "calls": 0,
++   "status": "needs_input",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:2823:60
+    2821|       applyOps(was.draft.document, c.right.ops as never).document,
+    2822|     );
+    2823|     expect({ status: run.status, calls: requests.length }).toEqual({
+       |                                                            ^
+    2824|       status: 'succeeded',
+    2825|       calls: 2,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/12]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  12 failed | 3 passed | 263 skipped (278)
+   Start at  08:19:44
+   Duration  5.44s (transform 1.01s, setup 75ms, import 1.79s, tests 2.41s, environment 0ms)
+
