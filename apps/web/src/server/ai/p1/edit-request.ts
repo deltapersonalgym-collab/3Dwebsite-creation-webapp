@@ -1939,6 +1939,11 @@ export interface FamilyDetail {
   parts: string[];
   /** 項目の言葉に付いた、読めない具体的な項目の言葉（「the 3D glow」の glow） */
   unmapped: string[];
+  /**
+   * 総称の言葉（回転・カメラ・照明）だけから読んだ項目（「回転」の自動回転と回転の速さ）。数値・倍率の依頼（「回転を半分に」
+   * 「回転を 3 に」）では、契約がこの中の数値の項目だけに絞る（P1-A-004 の 8 回目）
+   */
+  general: string[];
 }
 
 /**
@@ -1949,6 +1954,7 @@ export interface FamilyDetail {
 export function familyDetail(field: FamilyWithDetail, changeText: string): FamilyDetail {
   let text = changeText.normalize('NFKC');
   const parts: string[] = [];
+  const generalParts: string[] = [];
   const group = (p: string) => p.split('.')[0]!;
   for (const [re, paths, general] of field in FAMILY_PARTS
     ? FAMILY_PARTS[field as keyof typeof FAMILY_PARTS]
@@ -1960,7 +1966,11 @@ export function familyDetail(field: FamilyWithDetail, changeText: string): Famil
     // 総称の言葉（回転・カメラ・照明・フォント・色）は、同じまとまりの具体的な項目（回転の速さ・距離・明るさ）を
     // 名指ししていれば、それに含める（「回転を遅く」は速さだけ、「カメラの距離」は距離だけ）
     if (general && paths.some((p) => parts.some((x) => group(x) === group(p)))) continue;
-    for (const p of paths) if (!parts.includes(p)) parts.push(p);
+    for (const p of paths)
+      if (!parts.includes(p)) {
+        parts.push(p);
+        if (general) generalParts.push(p);
+      }
   }
   const unmapped: string[] = [];
   const head = FAMILY_HEADS[field];
@@ -1987,5 +1997,5 @@ export function familyDetail(field: FamilyWithDetail, changeText: string): Famil
     if (ko && !KO_PLAIN_AFTER.test(ko) && !KO_CHANGE.test(ko) && !KO_NEG.test(ko))
       unmapped.push(ko);
   }
-  return { parts, unmapped: [...new Set(unmapped)] };
+  return { parts, unmapped: [...new Set(unmapped)], general: generalParts };
 }

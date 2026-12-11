@@ -102,6 +102,12 @@ export type ValueExpect =
 export interface ValueRule {
   path: string;
   expect: ValueExpect;
+  /**
+   * 頼まれた変更そのもの（数値・倍率・リンク先・URL・表示の向き・増減）。出力が何かを変えたら、この値になっていること
+   * （合成した依頼の一部の節だけを当てた出力を成功にしない。文言の決まりと同じ。P1-A-004 の 8 回目）。付けなければ、
+   * 変えるならこの値（変えなくてもよい）
+   */
+  required?: true;
 }
 
 /**
@@ -1442,6 +1448,15 @@ const TREND_LEAF: Record<Trend, [RegExp, 'gt' | 'lt']> = {
 };
 
 /** 依頼の決定的な値の決まり（数値・倍率・向き・リンク先・ページの URL） */
+/** 値の中の数値の葉（数値ならその値。オブジェクトなら中の数値の葉。配列の中は数えない） */
+function numericLeaves(v: unknown, path: string): string[] {
+  if (typeof v === 'number') return [path];
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return [];
+  return Object.entries(v as Record<string, unknown>).flatMap(([k, x]) =>
+    numericLeaves(x, `${path}.${k}`),
+  );
+}
+
 function valueRules(
   intent: EditIntent,
   permit: string[],
@@ -1463,8 +1478,14 @@ function valueRules(
   if (intent.numbers.length) {
     const nums = [...new Set(intent.numbers)];
     if (numeric.length === 1 && nums.length === 1)
-      out.push({ path: numeric[0]!, expect: { kind: 'equals', value: JSON.stringify(nums[0]) } });
-    else if (restricted && numeric.length)
+      out.push({
+        path: numeric[0]!,
+        expect: { kind: 'equals', value: JSON.stringify(nums[0]) },
+        required: true,
+      });
+    // 数値をどの項目に当てるか決まらない：限定した依頼か、広くない依頼で数値の項目が 2 つ以上なら確かめる（数値を
+    // 決まりにしないまま、数値の項目を自由に変える許可にしない。8 回目）
+    else if ((restricted || (!intent.broad && numeric.length > 1)) && numeric.length)
       return unresolvedValue({ ja: '数値', en: 'number', ko: '숫자' });
   }
   if (intent.factor !== null) {
@@ -1476,8 +1497,10 @@ function valueRules(
           kind: 'equals',
           value: JSON.stringify(Math.round(now * intent.factor * 1e6) / 1e6),
         },
+        required: true,
       });
-    } else if (restricted) return unresolvedValue({ ja: '倍率', en: 'multiplier', ko: '배율' });
+    } else if (restricted || (!intent.broad && numeric.length > 1))
+      return unresolvedValue({ ja: '倍率', en: 'multiplier', ko: '배율' });
   }
   if (!intent.numbers.length && intent.factor === null)
     for (const t of intent.trends) {
@@ -2040,7 +2063,7 @@ function familyPaths(
   // 項目の言葉が付いた限定した依頼は確かめる（親の項目全体で代えない。P1-A-004 の 5 回目）
   const detail = (DETAILED as readonly string[]).includes(f)
     ? familyDetail(f as FamilyWithDetail, intent.changeText)
-    : { parts: [], unmapped: [] };
+    : { parts: [], unmapped: [], general: [] };
   if (!detail.parts.length && detail.unmapped.length && restricted)
     return {
       reason: 'subfield_unresolved',
@@ -2050,8 +2073,24 @@ function familyPaths(
         ko: `요청한 ${labels([f], 'ko')}의 "${detail.unmapped.join('", "')}"이(가) 어느 항목인지 정하지 못했습니다. 바꿀 항목(예: ${SUBFIELD_EXAMPLE[f as FamilyWithDetail]?.ko ?? labels([f], 'ko')})을 적어서 다시 요청해 주세요.`,
       },
     };
+  // 数値・倍率の依頼（「回転だけ半分に」「回転を 3 に」）では、総称の言葉から読んだ項目を、その中の数値の項目だけに絞る
+  // （回転の速さだけ。自動回転のオン・オフは、別に頼まれなければ許さない。P1-A-004 の 8 回目）。数値の項目がなければ、
+  // 絞らない（値の決まりが当てる項目を決められなければ、値の決まりの側で確かめる）
+  const numericRefinement = intent.numbers.length > 0 || intent.factor !== null;
   const within = (bases: string[]) =>
-    detail.parts.length ? bases.flatMap((b) => detail.parts.map((x) => `${b}.${x}`)) : bases;
+    detail.parts.length
+      ? bases.flatMap((b) => {
+          const exact = detail.parts
+            .filter((x) => !detail.general.includes(x))
+            .map((x) => `${b}.${x}`);
+          const general = detail.parts
+            .filter((x) => detail.general.includes(x))
+            .map((x) => `${b}.${x}`);
+          if (!numericRefinement || !general.length) return [...exact, ...general];
+          const numeric = general.flatMap((p) => numericLeaves(valueAt(doc, p), p));
+          return [...exact, ...(numeric.length ? numeric : general)];
+        })
+      : bases;
   const notFound = (): Got => ({
     reason: 'field_not_found',
     question: notFoundQuestion(
