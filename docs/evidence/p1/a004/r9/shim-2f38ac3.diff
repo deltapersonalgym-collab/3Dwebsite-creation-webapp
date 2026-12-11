@@ -1,0 +1,13 @@
+527c527
+< function mergeContracts(parts: EditContract[], loc: Loc): ContractResult {
+---
+> export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult {
+3843a3844,3851
+> }
+> 
+> /* ---- 修正前の再現のための差し込み（2f38ac3 には無い関数。常に「検査なし」を返す） ---- */
+> export function createBindingLost(_c: unknown): boolean {
+>   return false;
+> }
+> export function obligationConflict(_c: unknown): boolean {
+>   return false;
