@@ -20,6 +20,11 @@ import {
   contractRepair,
   contractViolations,
   resolveEditContract,
+  resolvePageFocus,
+  selectionConflict,
+  createText,
+  expectText,
+  positionText,
   type EditContract,
 } from './contract';
 import { FIELD_LABEL } from './edit-request';
@@ -410,6 +415,9 @@ export async function runEditP1(
   const read = opts.structured
     ? structuredIntent(opts.structured.modify, opts.structured.keep)
     : editIntent(opts.instruction);
+  // 画面で選んだ部品と依頼の文の部品の種類が食い違えば、推論せずに確かめる（P1-A-004 の 7 回目）
+  const mismatch = selectionConflict(read, opts.scope, opts.doc, responseLocale);
+  if (mismatch) return { status: 'needs_input', questions: [mismatch.question], totals };
   // 利用者が部品を選んだときは、その選択が対象（依頼の文の部品の種類で、選んだ部品を否定しない）
   const intent = opts.scope?.some((r) => r.startsWith('section:'))
     ? { ...read, sectionTypes: [] }
@@ -466,6 +474,17 @@ export async function runEditP1(
     if (!located) throw invalid(problems, totals);
     focus = located;
   }
+  // 依頼の文で名指ししたページ（P1-A-004 の 7 回目）：対象の特定の推論の結果は候補で、許可ではない。名指ししたページの
+  // 外を指していれば、名指ししたページに置き換える。名指しが決まらない・画面で選んだ範囲と食い違うときは確かめる
+  const pageFocus = resolvePageFocus(intent, {
+    userScope: opts.scope,
+    focus,
+    doc: opts.doc,
+    responseLocale,
+  });
+  if ('question' in pageFocus)
+    return { status: 'needs_input', questions: [pageFocus.question], totals };
+  focus = pageFocus.focus ?? focus;
   // 対象がはっきりしない（ページを追加できない範囲でのページの追加・見出しの候補が複数）ときは、推論せずに確かめる
   const question = clarifyQuestion(intent, {
     userScope: opts.scope,
@@ -597,19 +616,28 @@ function permitText(contract: EditContract): string[] | null {
     (r) =>
       `${contract.kind === 'fields' ? r.path.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, '') : shortPath(r.path)}（${r.mode === 'remove' ? '削除だけ（unset で消す。残すなら元のまま）' : '追加だけ（今はない。今あるものは変えない）'}）`,
   );
+  // 値・位置の決まり（P1-A-004 の 7 回目）：決まった値・向き・位置を、変えてよい項目と一緒に示す
+  const values = contract.values.map(
+    (v) =>
+      `${contract.kind === 'fields' ? v.path.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, '') : shortPath(v.path)} は${expectText(v.expect)}`,
+  );
+  const positions = contract.positions.map(positionText);
   if (contract.kind === 'fields')
     return [
       ...contract.permit.map((p) => p.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, '')),
       ...presence,
+      ...values,
     ];
   const mode = { add: '追加だけ', remove: '削除だけ', reorder: '並べ替えだけ' } as const;
   return [
     ...contract.permit.map(shortPath),
     ...contract.membership.map(
       (m) =>
-        `${shortPath(m.path)}（${mode[m.mode]}${m.ids ? `：${m.mode === 'reorder' ? '動かせるのは ' : ''}${m.ids.join(', ')}${m.mode === 'reorder' ? '。ほかの部品の相対の順は変えない' : ''}` : ''}）`,
+        `${shortPath(m.path)}（${mode[m.mode]}${m.ids ? `：${m.mode === 'reorder' ? '動かせるのは ' : ''}${m.ids.join(', ')}${m.mode === 'reorder' ? '。ほかの部品の相対の順は変えない' : ''}` : ''}${m.create ? `。${createText(m.create)}` : ''}）`,
     ),
     ...presence,
+    ...values,
+    ...positions,
   ];
 }
 

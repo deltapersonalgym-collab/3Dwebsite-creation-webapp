@@ -15,6 +15,8 @@ import {
   type FieldKind,
   type LayoutAspect,
   type Literal,
+  type Prohibition,
+  type Trend,
 } from './edit-request';
 import { fieldPaths, fieldsOfPath, mainHeading, shortPath, type EditIntent } from './intent';
 
@@ -62,6 +64,56 @@ export interface Membership {
   /** add：既存を残して追加だけ／remove：ids の要素の削除だけ／reorder：顔ぶれを変えない並べ替え */
   mode: 'add' | 'remove' | 'reorder';
   ids?: string[];
+  /** 追加の決まり（種類・数・末尾だけ・ページのメニュー。P1-A-004 の 7 回目） */
+  create?: CreateSpec;
+}
+
+/** 追加の決まり：足す要素の種類（部品の種類・ページの種類）ごとの数、全体の数、末尾だけ、ページのメニュー */
+export interface CreateSpec {
+  byType?: Record<string, { min: number; max: number | null }>;
+  count?: { min: number; max: number | null };
+  /** 既存の要素の後ろにだけ足す（メニューの項目） */
+  appendOnly?: boolean;
+  /** pages[]：足したページごとに、メニューの末尾に足した項目がちょうど 1 つ */
+  nav?: boolean;
+  /** navigation.items[]：足した項目は、足したページへのものだけ */
+  navForAdded?: boolean;
+  /** navigation.items[]：足した項目の行き先は、依頼で名指ししたページだけ（「製品のページの項目を追加」） */
+  navTargets?: string[];
+}
+
+/**
+ * 値の決まり（P1-A-004 の 7 回目）：操作の向きと決定的な値。present：値が残る（差し替え・書き換えで消さない）、bool：
+ * 隠す・表示に戻す（hidden の真偽）、equals：決まった値（数値・リンク先。キーの順によらない JSON）、gt・lt：今の値より
+ * 大きい・小さい（速く・明るく・近づける）
+ */
+export type ValueExpect =
+  | { kind: 'present' }
+  | { kind: 'bool'; value: boolean }
+  | { kind: 'equals'; value: string }
+  | { kind: 'gt' | 'lt'; value: number };
+export interface ValueRule {
+  path: string;
+  expect: ValueExpect;
+}
+
+/**
+ * 位置の決まり（P1-A-004 の 7 回目）：動かす部品（ids。null は足した部品）が、基準の部品（ref）の直後・直前、または
+ * 先頭・末尾にあること。device が mobile ならスマホの並び（order と元の順）、null なら共通の並び
+ */
+export interface PositionRule {
+  page: string;
+  ids: string[] | null;
+  ref: string | null;
+  relation: 'after' | 'before' | 'first' | 'last';
+  device: Device | null;
+}
+
+/** 明示した禁止：顔ぶれ（部品・ページ）の追加・削除をさせない。types があれば、その種類の追加・削除だけ */
+export interface MembershipGuard {
+  path: string;
+  forbid: ('add' | 'remove')[];
+  types?: string[];
 }
 
 export interface LiteralCheck {
@@ -142,6 +194,16 @@ export interface EditContract {
   fields: FieldKind[];
   /** 変えてよい項目の今の値（直しの依頼に示す） */
   current: Record<string, string>;
+  /** 値の決まり（操作の向き・決定的な値） */
+  values: ValueRule[];
+  /** 位置の決まり（基準の部品・先頭・末尾） */
+  positions: PositionRule[];
+  /** 明示した禁止（部品・ページの追加・削除） */
+  membershipGuards: MembershipGuard[];
+  /** 新しく作らせない項目（「見出しを足さない」：足した部品の中の見出しも数える） */
+  prohibitNew: FieldKind[];
+  /** 消させない項目（「画像を消さない」：今ある値が残る） */
+  prohibitRemoved: FieldKind[];
 }
 
 export type ContractResult = { contract: EditContract } | { question: string; reason: string };
@@ -155,12 +217,343 @@ export interface ContractInput {
   contentLocale: Loc;
 }
 
+// ---- 操作の一覧（P1-A-004 の 7 回目） ----
+
+export type OpKind = 'update' | 'add' | 'remove' | 'move' | 'hide' | 'show';
+export type FamilyKey = FieldKind | 'cta' | 'section' | 'page';
+export const OP_KINDS: OpKind[] = ['update', 'add', 'remove', 'move', 'hide', 'show'];
+
+const TEXT_OPS = (required: string): Record<OpKind, string> => ({
+  update: 'permit: the resolved component leaf; literal: exact wording when quoted',
+  add: 'presence add (only when the leaf is absent); clarify:already_present otherwise',
+  remove: `presence remove (unset or blank only); clarify:field_required when ${required}`,
+  move: 'clarify:op_unsupported (a text field has no position; move the section instead)',
+  hide: 'clarify:op_unsupported (hide the section instead)',
+  show: 'clarify:op_unsupported',
+});
+const COLLECTION_OPS = (what: string): Record<OpKind, string> => ({
+  update: `permit: existing ${what} subtrees only (no membership change)`,
+  add: `membership add on ${what}[] with count; retained members unchanged`,
+  remove: `membership remove of the named ${what} (quoted label); clarify:member_unresolved / collection_min`,
+  move: `membership reorder of the named ${what} (others keep their relative order)`,
+  hide: 'clarify:op_unsupported',
+  show: 'clarify:op_unsupported',
+});
+const UPDATE_ONLY = (update: string): Record<OpKind, string> => ({
+  update,
+  add: 'clarify:op_unsupported',
+  remove: 'clarify:op_unsupported',
+  move: 'clarify:op_unsupported',
+  hide: 'clarify:op_unsupported',
+  show: 'clarify:op_unsupported',
+});
+
+/**
+ * 項目の種類 × 操作の種類の、契約の決め方（文書の型 document.ts と操作 ops.ts の 17 種類から決めた有限の一覧）。
+ * 'clarify:…' の組み合わせは、型で表せない・向きの決まらない依頼で、推論の前に確かめる（resolveEditContract は
+ * この一覧で、確かめるかを決める）。それ以外は、決まった許可（葉のパス・付け外し・顔ぶれ・値・位置）にする
+ */
+export const OPERATION_INVENTORY: Record<FamilyKey, Record<OpKind, string>> = {
+  heading: TEXT_OPS('the section type requires a heading (hero, cta, contact_form)'),
+  subheading: TEXT_OPS('never (optional)'),
+  body: {
+    ...TEXT_OPS('the section type requires a body (text)'),
+    remove:
+      'presence remove (unset, or blank where the schema allows an empty body); unrestricted request on a text section also permits removing that one section (membership remove, legacy E10); restricted ("only the body") = the blank only',
+  },
+  ctaLabel: {
+    ...TEXT_OPS('always (a button needs a label)'),
+    add: 'presence add of a missing button object (count 1)',
+    update: 'permit: the resolved button label leaf; literal: exact wording when quoted',
+  },
+  ctaAction: {
+    ...TEXT_OPS('always (a button needs a destination)'),
+    update:
+      'permit: the resolved button action; value: exact action for a URL, e-mail, phone or named page',
+    add: 'presence add of a missing button object (count 1)',
+  },
+  cta: {
+    update: 'permit: the resolved button label leaf',
+    add: 'presence add of a missing button object (count 1)',
+    remove:
+      'presence remove of the button object; clarify:field_required when the section requires it',
+    move: 'clarify:op_unsupported',
+    hide: 'clarify:op_unsupported',
+    show: 'clarify:op_unsupported',
+  },
+  items: COLLECTION_OPS('props.items / props.rows'),
+  form: {
+    update:
+      'permit: the named form part (fields member subtrees, purpose, submitLabel, successMessage)',
+    add: 'fields: membership add on props.fields[] with count; no part: add one contact_form section',
+    remove:
+      'fields: membership remove of the named fields (min 1); no part: remove the contact_form section; scalar part: presence remove if allowed',
+    move: 'fields: reorder of the named fields; no part: move the contact_form section',
+    hide: 'no part: hide the contact_form section (hidden=true); part: clarify:op_unsupported',
+    show: 'no part: show the contact_form section (hidden=false); part: clarify:op_unsupported',
+  },
+  image: {
+    update:
+      'permit: the existing image slot; value: present (a replacement must not delete it); clarify:field_not_found when the slot is empty (use add)',
+    add: 'presence add to an empty image slot; clarify:already_present when the slot is filled',
+    remove: 'presence remove of the existing image slot; clarify:already_absent when empty',
+    move: 'clarify:op_unsupported',
+    hide: 'clarify:op_unsupported',
+    show: 'clarify:op_unsupported',
+  },
+  scene: {
+    update:
+      'permit: the named scene parts (or the scene); value: present; trend/number/factor: value rule on the one numeric leaf',
+    add: 'presence add of pages[P].scene when the page has none; clarify:already_present',
+    remove:
+      'presence remove of pages[P].scene; clarify:already_absent; parts: clarify:op_unsupported',
+    move: 'clarify:op_unsupported (a camera or light "move" with a named part or trend is read as update)',
+    hide: 'clarify:op_unsupported',
+    show: 'clarify:op_unsupported',
+  },
+  theme: {
+    ...UPDATE_ONLY('permit: the named theme parts (or theme); logo is the image family'),
+    add: 'read as update of the named theme parts (theme values always exist)',
+  },
+  layout: {
+    update: 'permit: device leaves (order, hidden) of the named sections',
+    add: 'clarify:op_unsupported',
+    remove: 'clarify:op_unsupported',
+    move: 'permit: order leaves; membership reorder of the named sections; position rule for a reference or top/bottom',
+    hide: 'permit: hidden leaves; value: hidden=true; clarify:already_in_state',
+    show: 'permit: hidden leaves; value: hidden=false; clarify:already_in_state',
+  },
+  price: {
+    update: 'clarify:field_not_found (no price field in the schema)',
+    add: 'clarify:field_not_found',
+    remove: 'clarify:field_not_found',
+    move: 'clarify:field_not_found',
+    hide: 'clarify:field_not_found',
+    show: 'clarify:field_not_found',
+  },
+  pageTitle: UPDATE_ONLY('permit: pages[P].title and the menu label of that page'),
+  navigation: COLLECTION_OPS('navigation.items'),
+  slug: UPDATE_ONLY('permit: pages[P].slug of one page'),
+  seo: UPDATE_ONLY('permit: pages[P].seo and pages[P].description of one page'),
+  section: {
+    update: 'permit: the named section subtree (exclusive section request)',
+    add: 'membership add on pages[P].sections[] restricted by type and count',
+    remove: 'membership remove of the one named section',
+    move: 'permit: order leaves; membership reorder of the named section; position rule',
+    hide: 'permit: hidden leaves; value: hidden=true; clarify:already_in_state',
+    show: 'permit: hidden leaves; value: hidden=false; clarify:already_in_state',
+  },
+  page: {
+    update: 'locator only (the page named by kind or title scopes the edit)',
+    add: 'membership add on pages[] restricted by kind and count + one appended menu item per added page',
+    remove: 'clarify:op_unsupported (page removal is not delegated to AI edits)',
+    move: 'clarify:op_unsupported',
+    hide: 'clarify:op_unsupported',
+    show: 'clarify:op_unsupported',
+  },
+};
+
+const PAGE_WORD = /\bpages?\b|ページ|頁|페이지/i;
+
+/** 一覧で、確かめる組み合わせか */
+export function opClarifies(f: FamilyKey, op: OpKind): boolean {
+  return OPERATION_INVENTORY[f][op].startsWith('clarify');
+}
+
 const labels = (fields: FieldKind[], loc: Loc) =>
   [...new Set(fields)].map((f) => FIELD_LABEL[f][loc]).join(loc === 'ja' ? '・' : ', ');
 
-/** 依頼から編集の契約を決める。決まらなければ確かめの質問 */
+/**
+ * 依頼から編集の契約を決める。決まらなければ確かめの質問。変える節が 2 つ以上で、端末・操作・位置・同じ項目の繰り返しが
+ * あるときは、節ごとに契約を決めて合わせる（対象・項目・端末・操作を節ごとに結び付ける。節をまたいだ掛け合わせで
+ * 許可を広げない。P1-A-004 の 7 回目）
+ */
 export function resolveEditContract(intent: EditIntent, input: ContractInput): ContractResult {
+  const r =
+    intent.clauses.length >= 2 ? resolveCompound(intent, input) : resolveContract(intent, input);
+  if ('question' in r) return r;
+  // 変えないように頼まれたが、項目として読めなかったもの（「brand slogan は変えないで」）：範囲を狭めない契約・広い依頼では
+  // 守れないまま推論しない（読めない禁止で契約を開かない）
+  if (intent.keepUnknown.length && (r.contract.permit === null || intent.broad)) {
+    const what = intent.keepUnknown.map((w) => `「${w}」`).join('、');
+    const en = intent.keepUnknown.map((w) => `"${w}"`).join(', ');
+    return {
+      reason: 'protect_unrecognized',
+      question: {
+        ja: `依頼では${what}を変えないように書かれていますが、サイトのどの項目か決められないため、変えないことを確かめられません。変えない項目を、見出し・ボタン・画像・ページの URL などの項目の名前か、部品の今の文言で書いて、もう一度依頼してください。`,
+        en: `The request says to keep ${en} unchanged, but it isn't clear which field on the site that is, so it can't be protected. Name it as a field (heading, button, image, page URL, …) or by its current wording, and ask again.`,
+        ko: `요청에는 ${en}을(를) 바꾸지 말라고 되어 있지만 사이트의 어느 항목인지 정할 수 없어 지킬 수 없습니다. 그대로 둘 것을 항목 이름(제목, 버튼, 이미지, 페이지 주소 등)이나 현재 문구로 적어서 다시 요청해 주세요.`,
+      }[input.responseLocale],
+    };
+  }
+  return r;
+}
+
+/** 節ごとの契約を決めて合わせる */
+function resolveCompound(intent: EditIntent, input: ContractInput): ContractResult {
+  const loc = input.responseLocale;
+  // 端末を名指しした節と、名指ししない並び・表示の節が混ざると、端末がどの節に掛かるか決まらない
+  const layoutOps = (c: EditIntent) =>
+    c.structure.some((k) => k === 'move' || k === 'hide' || k === 'show') ||
+    c.modify.includes('layout');
+  if (
+    intent.clauses.some((c) => c.devices.length) &&
+    intent.clauses.some((c) => !c.devices.length && layoutOps(c))
+  )
+    return {
+      reason: 'device_scope_ambiguous',
+      question: {
+        ja: '依頼の一部だけに端末（スマホ・PC）が書かれていて、ほかの並び・表示の変更がどの端末のものか決まりません。変更ごとに端末（スマホ・PC・両方）を書いて、もう一度依頼してください。',
+        en: "Only part of the request names a device (mobile or desktop), so it isn't clear which device the other order or visibility change applies to. Name the device (mobile, desktop or both) for each change and ask again.",
+        ko: '요청의 일부에만 기기(모바일·PC)가 적혀 있어, 다른 순서·표시 변경이 어느 기기에 해당하는지 알 수 없습니다. 변경마다 기기(모바일·PC·둘 다)를 적어서 다시 요청해 주세요.',
+      }[loc],
+    };
+  const parts: EditContract[] = [];
+  for (const c of intent.clauses) {
+    const sub: EditIntent = {
+      ...c,
+      keep: intent.keep,
+      keepSections: intent.keepSections,
+      keepDevices: intent.keepDevices,
+      protectRest: intent.protectRest,
+      exclusiveCue: intent.exclusiveCue || c.exclusiveCue,
+      unresolved: intent.unresolved,
+      unresolvedSections: intent.unresolvedSections,
+      prohibit: intent.prohibit,
+      keepUnknown: [],
+      pageRefs: intent.pageRefs,
+      conflicts: intent.conflicts,
+      clauses: [],
+    };
+    const r = resolveContract(sub, input);
+    if ('question' in r) return r;
+    parts.push(r.contract);
+  }
+  return mergeContracts(parts, loc);
+}
+
+/**
+ * 節ごとの契約を合わせる。範囲を狭めない節があれば確かめる（ほかの節の限定を開かない）。同じパスに違う文言・値、同じ
+ * 並びに違う向きの追加・削除があれば、食い違いとして確かめる
+ */
+function mergeContracts(parts: EditContract[], loc: Loc): ContractResult {
+  const ask = (reason: string, q: Record<Loc, string>): ContractResult => ({
+    reason,
+    question: q[loc],
+  });
+  if (parts.some((p) => p.permit === null))
+    return ask('clause_unresolved', {
+      ja: '依頼のいくつかの変更のうち、何をどう変えるか読み取れない部分があります。変更ごとに、対象の部品・項目と新しい内容を書いて、もう一度依頼してください。',
+      en: "Part of the request doesn't say clearly what to change. For each change, name the section or field and the new content, and ask again.",
+      ko: '요청의 여러 변경 중 무엇을 어떻게 바꿀지 알 수 없는 부분이 있습니다. 변경마다 대상 섹션·항목과 새 내용을 적어서 다시 요청해 주세요.',
+    });
+  const literals = new Map<string, LiteralCheck>();
+  for (const l of parts.flatMap((p) => p.literals)) {
+    const was = literals.get(l.path);
+    if (was && was.values.map(norm).join('\n') !== l.values.map(norm).join('\n'))
+      return ask('literal_conflict', literalConflictQuestion([was.values[0]!, l.values[0]!]));
+    literals.set(l.path, l);
+  }
+  const values = new Map<string, ValueRule>();
+  for (const v of parts.flatMap((p) => p.values)) {
+    const was = values.get(v.path);
+    if (was && stableJson(was.expect) !== stableJson(v.expect))
+      return ask('value_conflict', {
+        ja: '依頼の中で、同じ項目に違う値が頼まれています。どちらの値にするか決めて、もう一度依頼してください。',
+        en: 'The request asks for different values for the same field. Choose one and ask again.',
+        ko: '요청에서 같은 항목에 서로 다른 값을 요청했습니다. 하나를 정해서 다시 요청해 주세요.',
+      });
+    values.set(v.path, v);
+  }
+  const membership = new Map<string, Membership>();
+  for (const m of parts.flatMap((p) => p.membership)) {
+    const was = membership.get(m.path);
+    if (!was) {
+      membership.set(m.path, { ...m, ...(m.ids ? { ids: [...m.ids] } : {}) });
+      continue;
+    }
+    if (was.mode !== m.mode)
+      return ask('membership_conflict', {
+        ja: '依頼の中で、同じ並びに追加・削除・並べ替えの違う変更が頼まれています。変更を分けて、1 つずつ依頼してください。',
+        en: 'The request asks for different kinds of change (add, remove, reorder) to the same list. Split the changes and ask one at a time.',
+        ko: '요청에서 같은 목록에 추가·삭제·순서 변경을 함께 요청했습니다. 변경을 나누어 하나씩 요청해 주세요.',
+      });
+    membership.set(m.path, {
+      ...was,
+      ...(was.ids && m.ids ? { ids: [...new Set([...was.ids, ...m.ids])] } : { ids: undefined }),
+      ...(was.create || m.create ? { create: mergeCreate(was.create, m.create) } : {}),
+    });
+  }
+  const targets = new Set(
+    parts.map((p) => (p.target ? `${p.target.pageId}/${p.target.sectionId}` : '')),
+  );
+  const same = targets.size === 1 && !targets.has('') ? parts[0]!.target : null;
+  const first = parts[0]!;
+  const uniq = <T>(xs: T[]) => {
+    const seen = new Set<string>();
+    return xs.filter((x) => {
+      const k = stableJson(x)!;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
+  const permit = [...new Set(parts.flatMap((p) => p.permit ?? []))];
+  const ms = [...membership.values()].map((m) => (m.ids === undefined ? omitIds(m) : m));
+  return {
+    contract: deepFreeze({
+      ...first,
+      kind: same && !ms.length && parts.every((p) => p.kind === 'fields') ? 'fields' : 'paths',
+      permit,
+      membership: ms,
+      presence: uniq(parts.flatMap((p) => p.presence)),
+      devices: [...new Set(parts.flatMap((p) => p.devices))],
+      literals: [...literals.values()],
+      values: [...values.values()],
+      positions: uniq(parts.flatMap((p) => p.positions)),
+      target: same,
+      fields: [...new Set(parts.flatMap((p) => p.fields))],
+      current: Object.assign({}, ...parts.map((p) => p.current)) as Record<string, string>,
+    }),
+  };
+}
+
+function omitIds(m: Membership): Membership {
+  const { ids: _ids, ...rest } = m;
+  return rest;
+}
+
+function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): CreateSpec {
+  const add = (x?: { min: number; max: number | null }, y?: { min: number; max: number | null }) =>
+    x && y
+      ? { min: x.min + y.min, max: x.max === null || y.max === null ? null : x.max + y.max }
+      : (x ?? y);
+  const byType: Record<string, { min: number; max: number | null }> = { ...(a?.byType ?? {}) };
+  for (const [k, v] of Object.entries(b?.byType ?? {})) byType[k] = add(byType[k], v)!;
+  // 種類を決めた追加と決めない追加を合わせたら、種類は決めない（数だけ）
+  const typed = !!a?.byType && !!b?.byType;
+  return {
+    ...(typed ? { byType } : {}),
+    ...(a?.count || b?.count ? { count: add(a?.count, b?.count) } : {}),
+    ...(a?.appendOnly || b?.appendOnly ? { appendOnly: true } : {}),
+    ...(a?.nav || b?.nav ? { nav: true } : {}),
+    ...(a?.navForAdded || b?.navForAdded ? { navForAdded: true } : {}),
+  };
+}
+
+function literalConflictQuestion(values: string[]): Record<Loc, string> {
+  return {
+    ja: `依頼では、同じ項目に違う新しい文言（${values.map((v) => `「${v}」`).join('と')}）が書かれています。どちらにするか決めて、もう一度依頼してください。`,
+    en: `The request gives different new wording for the same field (${values.map((v) => `"${v}"`).join(' and ')}). Choose one and ask again.`,
+    ko: `요청에 같은 항목에 서로 다른 새 문구(${values.map((v) => `"${v}"`).join(', ')})가 적혀 있습니다. 하나를 정해서 다시 요청해 주세요.`,
+  };
+}
+
+/** 1 つの節（または節に分けない依頼）の契約 */
+function resolveContract(read: EditIntent, input: ContractInput): ContractResult {
   const { doc, responseLocale: loc } = input;
+  // 足す部品の説明の項目（「見出しが「…」のよくある質問を足して」の見出し）は、今ある項目の変更にしない（P1-A-004 の 7 回目）
+  const intent = dropDescriptors(read, focusComponents(input.focus, doc));
   // かっこのない新しい文言があるか、文言の項目を名指ししてかっこを使っていなければ、かっこで囲むように頼む（区切りが
   // 決まらないことが、確かめる理由のことが多い）
   const quoteHint: Record<Loc, string> = {
@@ -212,7 +605,17 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   );
   // 守る値：変えないように頼まれた項目・部品を、推論の前に文書の具体的なパスと値に決める。決められない項目（価格など、
   // 文書に場所のない項目）は確かめる（守れない約束で推論しない）
-  const guarded = protectGuards(doc, intent.keep, protectSections);
+  // 変えないように頼まれたページ：名前・種類で 1 つに決まらなければ確かめる（守れない約束で推論しない。7 回目）
+  const keepPages: string[] = [];
+  for (const r of intent.pageRefs.filter((x) => x.role === 'keep')) {
+    const ps = pagesFor(r, doc);
+    if (ps.length !== 1) {
+      const q = pageRefQuestion(r.text, ps);
+      return ask(q.reason, q.question);
+    }
+    keepPages.push(ps[0]!.id);
+  }
+  const guarded = protectGuards(doc, intent.keep, protectSections, keepPages);
   if ('unsupported' in guarded)
     return ask('protect_unsupported', {
       ja: `依頼では${labels(guarded.unsupported, 'ja')}を変えないように書かれていますが、このサイトでは${labels(guarded.unsupported, 'ja')}の場所が決まらないため、変えないことを確かめられません。変えない項目を部品の名前・今の文言で書くか、その指示を外して、もう一度依頼してください。`,
@@ -234,17 +637,40 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       ? BOTH_DEVICES.filter((d) => !keepDev.includes(d))
       : [];
   const oneDevice = devices.length === 1 ? devices[0]! : null;
+  // 「URL を変えて」：ページの URL かボタンのリンク先か決まらない（P1-A-004 の 7 回目）
+  if (intent.urlAmbiguous)
+    return ask('url_ambiguous', {
+      ja: '依頼の「URL」が、ページの URL（アドレス）のことか、ボタンのリンク先のことか決まりません。「ページの URL を…に」「ボタンのリンク先を…に」のように書いて、もう一度依頼してください。',
+      en: 'It isn\'t clear whether "URL" means the page URL (its address) or a button link. Say "the page URL" or "the button link" and ask again.',
+      ko: '요청의 "URL"이 페이지 주소인지 버튼 링크인지 알 수 없습니다. "페이지 주소를 …로" 또는 "버튼 링크를 …로"처럼 적어서 다시 요청해 주세요.',
+    });
+  // 明示した禁止（足さない・消さない・動かさない・隠さない。P1-A-004 の 7 回目）
+  const banned = prohibitRules(doc, intent.prohibit);
   const base = {
-    restricted,
+    restricted: restricted || intent.prohibit.length > 0,
     devices,
     protect: intent.keep,
     protectSections,
     guards: guarded.guards,
-    orderGuards: guarded.order,
+    orderGuards: [...guarded.order, ...banned.order],
     translationGuards: guarded.translations,
-    visible: guarded.visible,
+    visible: [...new Set([...guarded.visible, ...banned.visible])],
     fields: intent.modify,
+    membershipGuards: banned.membershipGuards,
+    prohibitNew: banned.prohibitNew,
+    prohibitRemoved: banned.prohibitRemoved,
   };
+  // 同じ項目に違う新しい文言（「見出しを「Alpha」に … 「Beta」に」）：どちらか確かめる（文言の検査を外さない）
+  for (const f of new Set(intent.literals.map((l) => l.field).filter((x): x is FieldKind => !!x))) {
+    const ls = intent.literals.filter((l) => l.field === f);
+    const placed = ls.filter((l) => l.placed);
+    const vals = [...new Set((placed.length ? placed : ls).map((l) => norm(l.values[0])))];
+    if (vals.length > 1)
+      return ask(
+        'literal_conflict',
+        literalConflictQuestion((placed.length ? placed : ls).map((l) => l.values[0]!)),
+      );
+  }
 
   // 1. 限定した項目の外も変える依頼（「見出しだけ変えて、色も変えて」）
   const outside = intent.exclusive.length
@@ -309,6 +735,8 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   let permit: string[] = [];
   const membership: Membership[] = [];
   let presence: Presence[] = [];
+  const values: ValueRule[] = [];
+  const positions: PositionRule[] = [];
   let target: EditContract['target'] = null;
 
   // 3. ページの追加：新しいページとメニューの末尾の項目だけ（既存のページ・メニューの項目は変えない）
@@ -320,19 +748,42 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
         en: "A new page can't be added when the fields to change are specified. Clear the field selection and ask again.",
         ko: '바꿀 항목을 지정한 요청에서는 새 페이지를 추가할 수 없습니다. 항목 지정을 해제하고 다시 요청해 주세요.',
       });
+    // 足すページの種類と数（「事例のページを 1 つ」）と、足したページごとのメニューの末尾の項目（P1-A-004 の 7 回目）
+    const q = { min: intent.quantity.min, max: intent.quantity.max };
+    const kinds = [
+      ...new Set(intent.pageRefs.filter((r) => r.role === 'created' && r.kind).map((r) => r.kind!)),
+    ];
+    const count = {
+      min: q.min * Math.max(1, kinds.length),
+      max: q.max === null ? null : q.max * Math.max(1, kinds.length),
+    };
     return {
       contract: deepFreeze({
         ...base,
         kind: 'paths',
         permit: [],
         membership: [
-          { path: 'pages[]', mode: 'add' },
-          { path: 'navigation.items[]', mode: 'add' },
+          {
+            path: 'pages[]',
+            mode: 'add',
+            create: {
+              ...(kinds.length ? { byType: Object.fromEntries(kinds.map((k) => [k, q])) } : {}),
+              count,
+              nav: true,
+            },
+          },
+          {
+            path: 'navigation.items[]',
+            mode: 'add',
+            create: { count, appendOnly: true, navForAdded: true },
+          },
         ],
         presence: [],
         literals: [],
         target: null,
         current: {},
+        values: [],
+        positions: [],
       }),
     };
   }
@@ -357,6 +808,18 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     families.includes('items') && !intent.broad
       ? named.list.filter((c) => hasItems(c.section))
       : [];
+  // 文言の項目の操作の向き（P1-A-004 の 7 回目）：移動・非表示・再表示は文言の項目にはない（部品ごとの操作で表す）
+  for (const f of [...text, ...(text.some(isCta) ? (['cta'] as const) : [])]) {
+    const bad = (intent.fieldOps[f] ?? []).find(
+      (k) => k === 'move' || k === 'hide' || k === 'show',
+    );
+    if (bad) {
+      const q = opUnsupported(f === 'cta' ? 'cta' : f, bad);
+      return ask(q.reason, q.question);
+    }
+  }
+  // 文言の項目の追加（ボタンを除く）：ない項目を足すだけ。今ある項目への「追加」は確かめる（書き換えにしない）
+  const addingText = text.filter((f) => !isCta(f) && (intent.fieldOps[f] ?? []).includes('add'));
   if (text.length) {
     const subsumed = (f: FieldKind, c: Comp) =>
       itemsComp.length === 1 && itemsComp[0]!.section.id === c.section.id && !pathsOf(f, c).length;
@@ -405,6 +868,13 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
           paths: [],
           presence: pathsOf(f, c).map((p) => ({ path: p, mode: 'remove' })),
         };
+      if (addingText.includes(f))
+        return {
+          paths: [],
+          presence: pathsOf(f, c)
+            .filter((p) => valueAt(c.section, p) === undefined)
+            .map((p) => ({ path: p, mode: 'add' })),
+        };
       return { paths: pathsOf(f, c), presence: [] };
     };
     const granted = (f: FieldKind, c: Comp) => {
@@ -422,6 +892,19 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
           ? mainComp(pages[0]!, named.list)
           : null;
       const cands = main && has(main) ? [main] : named.list.filter(has);
+      if (!cands.length && addingText.length) {
+        const filled = named.list.filter((c) =>
+          addingText.every(
+            (f) =>
+              pathsOf(f, c).length &&
+              pathsOf(f, c).every((p) => valueAt(c.section, p) !== undefined),
+          ),
+        );
+        if (filled.length) {
+          const q = alreadyQuestion(addingText[0]!, 'present');
+          return ask(q.reason, q.question);
+        }
+      }
       if (cands.length !== 1)
         return cands.length > 1
           ? ask('ambiguous_target', whichQuestion(text, cands))
@@ -440,7 +923,9 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     // 本文の部品の本文を消す依頼（「「私たちについて」の本文を削除して」）：その部品（本文の部品）を消してもよい。
     // ボタン・見出しを消す依頼では部品を消させない
     const chosenSection = chosen.length === 1 ? chosen[0]!.section : null;
+    // 限定した依頼（「本文だけ削除」）では、部品ごとの削除で代えない（見出しも消えるため。確かめる。P1-A-004 の 7 回目）
     const removesTextSection =
+      !restricted &&
       intent.structure.includes('remove') &&
       !!target &&
       chosenSection?.type === 'text' &&
@@ -469,18 +954,29 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   // 6. 文言でない項目（3D・色・並び・項目・画像・フォーム・ページのタイトル・メニュー）
   for (const f of families) {
     const got = familyPaths(f, intent, named, pages, doc, itemsComp, restricted, devices);
-    if ('question' in got) return ask(got.reason, got.question);
+    if (isAsked(got)) return ask(got.reason, got.question);
     permit.push(...got.permit);
     membership.push(...got.membership);
+    presence.push(...got.presence);
+    values.push(...got.values);
+    positions.push(...got.positions);
   }
 
   // 7. 項目を名指ししない、追加・削除・移動・非表示（部品の単位）
   if (!intent.modify.length && intent.structural && !intent.broad) {
-    const got = structurePaths(intent, named, pages, devices);
+    const got = structurePaths(intent, named, pages, devices, doc);
+    if (isAsked(got)) return ask(got.reason, got.question);
     if (got) {
       permit.push(...got.permit);
       membership.push(...got.membership);
-    } else if (restricted && !allowed)
+      values.push(...got.values);
+      positions.push(...got.positions);
+    } else if (
+      (restricted || intent.structure.some((k) => k === 'add' || k === 'remove')) &&
+      !allowed
+    )
+      // 追加・削除は、限定しない依頼でも、対象（足す種類・数・場所、消す部品）が決まらなければ確かめる（範囲を狭めない
+      // 契約にしない。P1-A-004 の 7 回目の追加の監査 B）
       return ask('structure_target', structureQuestion(intent.structure));
   }
 
@@ -538,6 +1034,8 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
           literals: [],
           target: null,
           current: {},
+          values: [],
+          positions: [],
         }),
       };
   }
@@ -628,6 +1126,12 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       return ask('unresolved_field', unresolvedQuestion(intent.unresolved, unclearSections));
   }
 
+  // 14. 決定的な値（P1-A-004 の 7 回目）：数値・倍率・向き（速く・明るく・近づける）・ボタンのリンク先・ページの URL。
+  //     書けるものは決まった値の検査にする（違う値を成功にしない）。限定した依頼で、値を当てる項目が決まらなければ確かめる
+  const decided = valueRules(intent, permit, presence, doc, restricted, literals);
+  if (isAsked(decided)) return ask(decided.reason, decided.question);
+  values.push(...decided);
+
   permit = [...new Set(permit)];
   const current: Record<string, string> = {};
   for (const p of permit) {
@@ -647,8 +1151,163 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       literals: literalChecks(literals, permit, input.contentLocale, doc),
       target: single ? target : null,
       current,
+      values: uniqueRules(values),
+      positions,
     }),
   };
+}
+
+function uniqueRules(xs: ValueRule[]): ValueRule[] {
+  const seen = new Set<string>();
+  return xs.filter((x) => {
+    const k = stableJson(x)!;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/**
+ * 足す部品の説明の項目：部品の追加の節で、まだない種類の部品を名指しし、項目の操作が追加だけなら、その項目は足す部品の
+ * 中身（今ある部品の項目の変更ではない）
+ */
+function dropDescriptors(intent: EditIntent, comps: Comp[]): EditIntent {
+  if (!intent.structure.includes('add')) return intent;
+  const creating = intent.sectionTypes.filter((t) => !comps.some((c) => c.section.type === t));
+  if (!creating.length) return intent;
+  const desc = intent.modify.filter((f) => {
+    const ks = intent.fieldOps[f] ?? [];
+    return ks.length > 0 && ks.every((k) => k === 'add');
+  });
+  if (!desc.length) return intent;
+  return {
+    ...intent,
+    modify: intent.modify.filter((f) => !desc.includes(f)),
+    exclusive: intent.exclusive.filter((f) => !desc.includes(f)),
+  };
+}
+
+const TREND_LEAF: Record<Trend, [RegExp, 'gt' | 'lt']> = {
+  faster: [/\.motion\.rotateSpeed$/, 'gt'],
+  slower: [/\.motion\.rotateSpeed$/, 'lt'],
+  brighter: [/\.lighting\.intensity$/, 'gt'],
+  darker: [/\.lighting\.intensity$/, 'lt'],
+  closer: [/\.(?:camera|mobile)\.distance$/, 'lt'],
+  farther: [/\.(?:camera|mobile)\.distance$/, 'gt'],
+};
+
+/** 依頼の決定的な値の決まり（数値・倍率・向き・リンク先・ページの URL） */
+function valueRules(
+  intent: EditIntent,
+  permit: string[],
+  presence: Presence[],
+  doc: SiteDocument,
+  restricted: boolean,
+  literals: Literal[],
+): ValueRule[] | Asked {
+  const out: ValueRule[] = [];
+  const numeric = [...new Set(permit)].filter((p) => typeof valueAt(doc, p) === 'number');
+  const unresolvedValue = (what: Record<Loc, string>): Asked => ({
+    reason: 'value_unresolved',
+    question: {
+      ja: `依頼の${what.ja}を、どの項目に当てるか決められませんでした。変える項目（例：3D の回転の速さ）を 1 つ書いて、もう一度依頼してください。`,
+      en: `It isn't clear which setting the ${what.en} applies to. Name one setting (for example, the 3D rotation speed) and ask again.`,
+      ko: `요청의 ${what.ko}을(를) 어느 항목에 적용할지 정하지 못했습니다. 바꿀 항목(예: 3D 회전 속도)을 하나 적어서 다시 요청해 주세요.`,
+    },
+  });
+  if (intent.numbers.length) {
+    const nums = [...new Set(intent.numbers)];
+    if (numeric.length === 1 && nums.length === 1)
+      out.push({ path: numeric[0]!, expect: { kind: 'equals', value: JSON.stringify(nums[0]) } });
+    else if (restricted && numeric.length)
+      return unresolvedValue({ ja: '数値', en: 'number', ko: '숫자' });
+  }
+  if (intent.factor !== null) {
+    if (numeric.length === 1) {
+      const now = valueAt(doc, numeric[0]!) as number;
+      out.push({
+        path: numeric[0]!,
+        expect: {
+          kind: 'equals',
+          value: JSON.stringify(Math.round(now * intent.factor * 1e6) / 1e6),
+        },
+      });
+    } else if (restricted) return unresolvedValue({ ja: '倍率', en: 'multiplier', ko: '배율' });
+  }
+  if (!intent.numbers.length && intent.factor === null)
+    for (const t of intent.trends) {
+      const [re, kind] = TREND_LEAF[t];
+      for (const p of numeric.filter((x) => re.test(x)))
+        out.push({ path: p, expect: { kind, value: valueAt(doc, p) as number } });
+    }
+  // ボタンのリンク先：URL・メール・電話・ページ（名前か行き先の名指し）。1 つのリンク先に決まるときだけ
+  const actions = permit.filter((p) =>
+    /\.(?:primaryCta|secondaryCta|primary|secondary)\.action$/.test(p),
+  );
+  if (actions.length === 1) {
+    const vals = literals.filter((l) => l.field === 'ctaAction').flatMap((l) => l.values);
+    const dests = intent.pageRefs.filter((r) => r.role === 'destination');
+    const wanted: unknown[] = [];
+    for (const v of vals) {
+      const a = actionOf(v, doc);
+      if (a) wanted.push(a);
+    }
+    for (const r of dests) {
+      const pages = pagesFor(r, doc);
+      if (pages.length === 1) wanted.push({ type: 'page', pageId: pages[0]!.id });
+    }
+    const uniq = [...new Set(wanted.map((w) => stableJson(w)!))];
+    if (uniq.length > 1)
+      return {
+        reason: 'value_conflict',
+        question: {
+          ja: '依頼の中で、ボタンのリンク先が 2 つ以上書かれています。リンク先を 1 つに決めて、もう一度依頼してください。',
+          en: 'The request gives more than one destination for the button. Choose one and ask again.',
+          ko: '요청에 버튼 링크가 두 개 이상 적혀 있습니다. 하나로 정해서 다시 요청해 주세요.',
+        },
+      };
+    if (uniq.length === 1)
+      out.push({ path: actions[0]!, expect: { kind: 'equals', value: uniq[0]! } });
+  }
+  // ページの URL（スラッグ）：かっこの中の値
+  const slugs = permit.filter((p) => /^pages\[[^\]]+\]\.slug$/.test(p));
+  const slugVals = literals.filter((l) => l.field === 'slug' && l.quoted).flatMap((l) => l.values);
+  if (slugs.length === 1 && slugVals.length === 1)
+    out.push({
+      path: slugs[0]!,
+      expect: { kind: 'equals', value: JSON.stringify(slugVals[0]!.replace(/^\/+|\/+$/g, '')) },
+    });
+  // ページのタイトルの新しい文言：一緒に変えてよいメニューの名前も、変えるならその文言（別の名前にしない。7 回目の行列）
+  const titleVals = literals
+    .filter((l) => l.field === 'pageTitle' && l.quoted)
+    .flatMap((l) => l.values);
+  if (titleVals.length === 1 && permit.some((p) => /^pages\[[^\]]+\]\.title$/.test(p)))
+    for (const p of permit.filter((x) => /^navigation\.items\[[^\]]+\]\.label$/.test(x)))
+      // equals は変えない値も通す（変えるならこの文言）
+      out.push({ path: p, expect: { kind: 'equals', value: JSON.stringify(titleVals[0]!) } });
+  void presence;
+  return out;
+}
+
+/** 依頼の値から、ボタンのリンク先を作る（URL・メール・電話・ページの名前） */
+function actionOf(v: string, doc: SiteDocument): Record<string, string> | null {
+  const t = v.trim();
+  if (/^https?:\/\//i.test(t)) return { type: 'url', href: t };
+  if (/^mailto:/i.test(t)) return { type: 'email', address: t.slice(7) };
+  if (/^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/.test(t)) return { type: 'email', address: t };
+  if (/^tel:/i.test(t)) return { type: 'tel', number: t.slice(4) };
+  if (/^\+?[\d\s()-]{6,}$/.test(t)) return { type: 'tel', number: t };
+  const page = doc.pages.filter((p) => norm(p.title) === norm(t) || norm(p.slug) === norm(t));
+  return page.length === 1 ? { type: 'page', pageId: page[0]!.id } : null;
+}
+
+/** 依頼の文のページの名指しに当たるページ（種類か、タイトル・URL） */
+export function pagesFor(ref: { text: string; kind: string | null }, doc: SiteDocument): Page[] {
+  if (ref.kind) return doc.pages.filter((p) => p.kind === ref.kind);
+  const t = norm(ref.text).toLowerCase();
+  return doc.pages.filter(
+    (p) => norm(p.title).toLowerCase() === t || norm(p.slug).toLowerCase() === t,
+  );
 }
 
 /** 契約を凍結する（推論の出力・直し・提案の途中で、許可を広げる書き換えができないように） */
@@ -867,9 +1526,259 @@ const SUBFIELD_EXAMPLE: Record<FamilyWithDetail, Record<Loc, string>> = {
   image: { ja: 'メインビジュアルの画像', en: 'the hero image', ko: '메인 비주얼 이미지' },
 };
 
-type Got =
-  | { permit: string[]; membership: Membership[] }
-  | { reason: string; question: Record<Loc, string> };
+/** 許可の組（P1-A-004 の 7 回目）：書き換えのパス・顔ぶれ・付け外し・値・位置 */
+interface Grant {
+  permit: string[];
+  membership: Membership[];
+  presence: Presence[];
+  values: ValueRule[];
+  positions: PositionRule[];
+}
+type Asked = { reason: string; question: Record<Loc, string> };
+type Got = Grant | Asked;
+const grant = (g: Partial<Grant>): Grant => ({
+  permit: [],
+  membership: [],
+  presence: [],
+  values: [],
+  positions: [],
+  ...g,
+});
+const isAsked = (g: unknown): g is Asked => !!g && typeof g === 'object' && 'question' in g;
+
+/**
+ * 項目の操作の向き（依頼の言葉から。なければ書き換え）。違う向きが 2 つ以上なら 'mixed'（確かめる。画像の「消して足す」は
+ * 差し替え＝書き換え）
+ */
+function opOf(intent: EditIntent, f: FieldKind | 'cta'): OpKind | 'mixed' {
+  const ks = [...new Set(intent.fieldOps[f] ?? [])];
+  if (!ks.length) return 'update';
+  if (ks.length === 1) return ks[0]!;
+  if (f === 'image' && ks.every((k) => k === 'add' || k === 'remove')) return 'update';
+  return 'mixed';
+}
+
+const OP_WORD: Record<OpKind, Record<Loc, string>> = {
+  update: { ja: '変更', en: 'change', ko: '변경' },
+  add: { ja: '追加', en: 'add', ko: '추가' },
+  remove: { ja: '削除', en: 'remove', ko: '삭제' },
+  move: { ja: '移動', en: 'move', ko: '이동' },
+  hide: { ja: '非表示', en: 'hide', ko: '숨기기' },
+  show: { ja: '再表示', en: 'show', ko: '다시 표시' },
+};
+const DEVICE_WORD: Record<Device, Record<Loc, string>> = {
+  mobile: { ja: 'スマホ', en: 'mobile', ko: '모바일' },
+  desktop: { ja: 'PC', en: 'desktop', ko: 'PC' },
+};
+function familyLabel(f: FamilyKey, loc: Loc): string {
+  if (f === 'cta') return { ja: 'ボタン', en: 'button', ko: '버튼' }[loc];
+  if (f === 'section') return { ja: '部品', en: 'section', ko: '섹션' }[loc];
+  if (f === 'page') return { ja: 'ページ', en: 'page', ko: '페이지' }[loc];
+  return FIELD_LABEL[f][loc];
+}
+
+/** 型で表せない操作（見出しの移動・3D の非表示・テーマの削除など） */
+function opUnsupported(f: FamilyKey, op: OpKind): Asked {
+  const q = (loc: Loc) => familyLabel(f, loc);
+  return {
+    reason: 'op_unsupported',
+    question: {
+      ja: `${q('ja')}の${OP_WORD[op].ja}は、このサイトの部品の型では表せないため、そのままでは行えません。${op === 'move' || op === 'hide' || op === 'show' ? `${q('ja')}だけの移動・非表示はできないので、部品ごとの移動・非表示として` : '変える内容を書き直して'}、もう一度依頼してください。`,
+      en: `The ${q('en')} can't ${OP_WORD[op].en === 'change' ? 'be changed that way' : `be ${op === 'add' ? 'added' : op === 'remove' ? 'removed' : op === 'move' ? 'moved' : op === 'hide' ? 'hidden' : 'shown'} on its own`} with this site's section types. ${op === 'move' || op === 'hide' || op === 'show' ? 'Move or hide the whole section instead' : 'Rephrase what should change'}, and ask again.`,
+      ko: `${q('ko')}의 ${OP_WORD[op].ko}은(는) 이 사이트의 섹션 형식으로 나타낼 수 없어 그대로는 할 수 없습니다. ${op === 'move' || op === 'hide' || op === 'show' ? '섹션째 이동·숨기기로' : '바꿀 내용을 고쳐서'} 다시 요청해 주세요.`,
+    },
+  };
+}
+
+function mixedOps(f: FamilyKey): Asked {
+  const q = (loc: Loc) => familyLabel(f, loc);
+  return {
+    reason: 'op_conflict',
+    question: {
+      ja: `${q('ja')}を追加・削除・移動などのどれにするのか、読み取れませんでした（違う操作が一緒に書かれています）。操作を 1 つに決めて、もう一度依頼してください。`,
+      en: `It isn't clear which change the ${q('en')} needs (the request mixes adding, removing, moving or hiding). Choose one and ask again.`,
+      ko: `${q('ko')}을(를) 추가·삭제·이동 중 무엇으로 할지 알 수 없습니다(서로 다른 작업이 함께 적혀 있습니다). 하나로 정해서 다시 요청해 주세요.`,
+    },
+  };
+}
+
+/** 求めた状態がもう文書にある（画像がある所への追加・ない画像の削除・既に隠れた部品を隠す） */
+function alreadyQuestion(
+  f: FamilyKey,
+  state: 'present' | 'absent' | 'hidden' | 'shown',
+  devices: Device[] = [],
+): Asked {
+  const q = (loc: Loc) => familyLabel(f, loc);
+  const dev = (loc: Loc) =>
+    devices.length ? devices.map((d) => DEVICE_WORD[d][loc]).join(loc === 'ja' ? '・' : ', ') : '';
+  const text: Record<Loc, string> =
+    state === 'present'
+      ? {
+          ja: `${q('ja')}はもうあります（この部品の${q('ja')}は 1 つだけです）。今の${q('ja')}を差し替えますか？ 差し替えるなら「${q('ja')}を…に変えて」と書いて、もう一度依頼してください。`,
+          en: `There is already an ${q('en')} here (the section holds only one ${q('en')}). Should the current ${q('en')} be replaced? If so, ask to replace the ${q('en')}.`,
+          ko: `${q('ko')}이(가) 이미 있습니다(이 섹션의 ${q('ko')}은(는) 하나뿐입니다). 지금 ${q('ko')}을(를) 바꿀까요? 바꾸려면 "${q('ko')}을(를) …로 바꿔 주세요"라고 다시 요청해 주세요.`,
+        }
+      : state === 'absent'
+        ? {
+            ja: `${q('ja')}はもうありません。削除するものがないため、変更しませんでした。別の対象を書いて、もう一度依頼してください。`,
+            en: `There is no ${q('en')} to remove. Name another target and ask again.`,
+            ko: `삭제할 ${q('ko')}이(가) 없습니다. 다른 대상을 적어서 다시 요청해 주세요.`,
+          }
+        : {
+            ja: `${q('ja')}は${dev('ja') ? `${dev('ja')}で` : ''}既に${state === 'hidden' ? '非表示' : '表示'}になっています。${state === 'hidden' ? '表示に戻しますか、それとも別の端末で隠しますか' : '別の部品・端末のことですか'}？ 端末（スマホ・PC）と、隠すか表示するかを書いて、もう一度依頼してください。`,
+            en: `The ${q('en')} is already ${state === 'hidden' ? 'hidden' : 'shown'}${dev('en') ? ` on ${dev('en')}` : ''}. Did you mean to ${state === 'hidden' ? 'show it again, or hide it on another device' : 'change another section or device'}? Name the device (mobile or desktop) and whether to hide or show, and ask again.`,
+            ko: `${q('ko')}은(는) ${dev('ko') ? `${dev('ko')}에서 ` : ''}이미 ${state === 'hidden' ? '숨겨져' : '표시되어'} 있습니다. 기기(모바일·PC)와 숨길지 표시할지를 적어서 다시 요청해 주세요.`,
+          };
+  return {
+    reason: state === 'hidden' || state === 'shown' ? 'already_in_state' : `already_${state}`,
+    question: text,
+  };
+}
+
+/** 一覧の項目の呼び方（確かめの質問用） */
+const COLLECTION_WORD: Record<string, Record<Loc, string>> = {
+  fields: { ja: '入力欄', en: 'field', ko: '입력란' },
+  items: { ja: '項目', en: 'item', ko: '항목' },
+  rows: { ja: '行', en: 'row', ko: '행' },
+  images: { ja: '画像', en: 'image', ko: '이미지' },
+  navigation: { ja: 'メニューの項目', en: 'menu item', ko: '메뉴 항목' },
+};
+const memberTexts = (m: Record<string, unknown>) =>
+  ['label', 'title', 'question', 'name', 'alt', 'caption', 'summary']
+    .map((k) => m[k])
+    .filter((v): v is string => typeof v === 'string');
+const ALL_WORD = /\ball\b|\bevery\b|\beach\b|すべて|全て|全部|모든|전부|다\s/i;
+
+/**
+ * 一覧（メニューの項目・フォームの入力欄・特長などの項目・ギャラリーの画像）の操作。書き換え：今ある項目の中身だけ（名指し
+ * した項目があればそれだけ。顔ぶれは変えない）。追加：顔ぶれの追加だけ（数を決める。今ある項目は変えない）。削除：名指しした
+ * 項目だけ（今の文言で。決まらなければ確かめる。下限を割る削除も確かめる）。移動：名指しした項目の並べ替え（ほかの相対の順は
+ * 守る）。隠す・表示：一覧の項目にはないので確かめる
+ */
+function collectionGrant(
+  fam: FamilyKey,
+  word: keyof typeof COLLECTION_WORD,
+  base: string,
+  members: Record<string, unknown>[],
+  op: OpKind,
+  intent: EditIntent,
+  opts: { min?: number; appendOnly?: boolean; navTargets?: string[] } = {},
+): Got {
+  const names = [
+    ...intent.references,
+    ...intent.literals.filter((l) => l.quoted).flatMap((l) => l.values),
+  ].map(norm);
+  const ids = members.map((m) => String(m.id));
+  const named = members
+    .filter((m) => memberTexts(m).some((t) => names.includes(norm(t))))
+    .map((m) => String(m.id));
+  const w = COLLECTION_WORD[word]!;
+  const list = members
+    .slice(0, 8)
+    .map((m) => `「${memberTexts(m)[0] ?? String(m.id)}」`)
+    .join('、');
+  switch (op) {
+    case 'update':
+      return grant({ permit: (named.length ? named : ids).map((id) => `${base}[${id}]`) });
+    case 'add':
+      return grant({
+        membership: [
+          {
+            path: `${base}[]`,
+            mode: 'add',
+            create: {
+              count: { min: intent.quantity.min, max: intent.quantity.max },
+              ...(opts.appendOnly ? { appendOnly: true } : {}),
+              ...(opts.navTargets ? { navTargets: opts.navTargets } : {}),
+            },
+          },
+        ],
+      });
+    case 'remove': {
+      const all = !named.length && ALL_WORD.test(intent.changeText);
+      const removed = all ? ids : named;
+      if (!removed.length)
+        return {
+          reason: 'member_unresolved',
+          question: {
+            ja: `どの${w.ja}を削除しますか？ 候補：${list}。削除する${w.ja}の今の名前を「」で囲んで書いて、もう一度依頼してください。`,
+            en: `Which ${w.en} should be removed? Candidates: ${list}. Put the current name of the ${w.en} in quotes and ask again.`,
+            ko: `어느 ${w.ko}을(를) 삭제할까요? 후보: ${list}. 삭제할 ${w.ko}의 현재 이름을 따옴표로 감싸서 다시 요청해 주세요.`,
+          },
+        };
+      if (ids.length - removed.length < (opts.min ?? 0))
+        return {
+          reason: 'collection_min',
+          question: {
+            ja: `${familyLabel(fam, 'ja')}には${w.ja}が ${opts.min} つ以上必要なので、すべては削除できません。残す${w.ja}を決めて、削除する${w.ja}の今の名前（候補：${list}）を書いて、もう一度依頼してください。`,
+            en: `The ${familyLabel(fam, 'en')} needs at least ${opts.min} ${w.en}, so not every ${w.en} can be removed. Name the ${w.en} to remove (candidates: ${list}) and ask again.`,
+            ko: `${familyLabel(fam, 'ko')}에는 ${w.ko}이(가) ${opts.min}개 이상 필요해서 모두 삭제할 수 없습니다. 삭제할 ${w.ko}의 현재 이름(후보: ${list})을 적어서 다시 요청해 주세요.`,
+          },
+        };
+      return grant({ membership: [{ path: `${base}[]`, mode: 'remove', ids: removed }] });
+    }
+    case 'move':
+      return grant({
+        membership: [
+          { path: `${base}[]`, mode: 'reorder', ...(named.length ? { ids: named } : {}) },
+        ],
+      });
+    default:
+      return opUnsupported(fam, op);
+  }
+}
+
+/** 1 つだけの値の場所（メインビジュアルの画像・ロゴ）の操作 */
+function slotGrant(
+  f: FamilyKey,
+  path: string,
+  op: OpKind,
+  doc: SiteDocument,
+  notFound: () => Got,
+): Got {
+  const present = valueAt(doc, path) !== undefined;
+  switch (op) {
+    case 'update':
+      // 差し替え・書き換えは今ある値だけ（ない画像の「差し替え」は、見つからないとして確かめる。追加は add）
+      return present
+        ? grant({ permit: [path], values: [{ path, expect: { kind: 'present' } }] })
+        : notFound();
+    case 'remove':
+      return present
+        ? grant({ presence: [{ path, mode: 'remove' }] })
+        : alreadyQuestion(f, 'absent');
+    case 'add':
+      return present ? alreadyQuestion(f, 'present') : grant({ presence: [{ path, mode: 'add' }] });
+    default:
+      return opUnsupported(f, op);
+  }
+}
+
+/** 部品の表示・非表示：その端末の hidden の葉と、向きの値（今と同じ状態しか頼んでいなければ確かめる） */
+function visibilityGrant(targets: Comp[], show: boolean, devices: Device[], f: FamilyKey): Got {
+  const devs = devices.length ? devices : BOTH_DEVICES;
+  const want = !show;
+  const pairs = targets.flatMap((t) =>
+    devs.map((d) => ({
+      now: !!(t.section.layout as Record<string, { hidden?: boolean } | undefined> | undefined)?.[d]
+        ?.hidden,
+      path: `${sectionBase(t)}.layout.${d}.hidden`,
+    })),
+  );
+  if (pairs.every((x) => x.now === want))
+    return alreadyQuestion(f, want ? 'hidden' : 'shown', devices.length ? devs : []);
+  return grant({
+    permit: pairs.map((x) => x.path),
+    values: pairs.map((x) => ({ path: x.path, expect: { kind: 'bool', value: want } })),
+  });
+}
+
+/** 部品の種類ごとの画像の場所 */
+const IMAGE_SLOT: Partial<Record<string, 'media' | 'images' | 'items'>> = {
+  hero: 'media',
+  gallery: 'images',
+  cases: 'items',
+};
 
 function familyPaths(
   f: FieldKind,
@@ -910,103 +1819,264 @@ function familyPaths(
     reason: 'ambiguous_target',
     question: whichQuestion([f], cands),
   });
+  const whichPage = (list: Page[]): Got => ({
+    reason: 'ambiguous_target',
+    question: {
+      ja: `どのページの${labels([f], 'ja')}を変えますか？ 候補：${list.map((p) => `「${p.title}」`).join('、')}。ページを選んで、もう一度依頼してください。`,
+      en: `Which page's ${labels([f], 'en')} should change? Candidates: ${list.map((p) => `"${p.title}"`).join(', ')}. Select the page and ask again.`,
+      ko: `어느 페이지의 ${labels([f], 'ko')}을(를) 바꿀까요? 후보: ${list.map((p) => `"${p.title}"`).join(', ')}. 페이지를 선택하고 다시 요청해 주세요.`,
+    },
+  });
+  const read = opOf(intent, f);
+  if (read === 'mixed') return mixedOps(f);
+  // 3D のカメラ・照明を「動かす」（カメラを近づける・ライトを動かす）は、部分の値の変更（部品の移動ではない）
+  const op: OpKind =
+    read === 'move' && f === 'scene' && (detail.parts.length > 0 || intent.trends.length > 0)
+      ? 'update'
+      : read;
+  // 操作の一覧で「確かめる」と決めた組み合わせは、項目ごとの処理より前に確かめる（一覧を唯一の境界にする。項目ごとの
+  // 処理が後から許可を足しても、表せない操作に許可を与えない。P1-A-004 の 7 回目）
+  if (opClarifies(f, op))
+    return OPERATION_INVENTORY[f][op].startsWith('clarify:field_not_found')
+      ? notFound()
+      : opUnsupported(f, op);
   switch (f) {
     case 'scene': {
+      if (op === 'move' || op === 'hide' || op === 'show') return opUnsupported('scene', op);
+      if (op === 'add') {
+        // 3D の演出のないページに足すだけ（今ある 3D の書き換えにしない）。部分の追加は表せない
+        if (detail.parts.length) return opUnsupported('scene', op);
+        const without = pages.filter((p) => !p.scene);
+        if (!without.length) return alreadyQuestion('scene', 'present');
+        const picked = one(without);
+        if (!picked) return whichPage(without);
+        return grant({
+          presence: picked.map((p) => ({ path: `pages[${p.id}].scene`, mode: 'add' })),
+        });
+      }
       const withScene = pages.filter((p) => p.scene);
-      if (!withScene.length) return notFound();
+      if (!withScene.length)
+        return op === 'remove' ? alreadyQuestion('scene', 'absent') : notFound();
       const picked = one(withScene);
-      if (!picked)
-        return {
-          reason: 'ambiguous_target',
-          question: {
-            ja: `どのページの 3D の演出を変えますか？ 候補：${withScene.map((p) => `「${p.title}」`).join('、')}。ページを選んで、もう一度依頼してください。`,
-            en: `Which page's 3D scene should change? Candidates: ${withScene.map((p) => `"${p.title}"`).join(', ')}. Select the page and ask again.`,
-            ko: `어느 페이지의 3D 연출을 바꿀까요? 후보: ${withScene.map((p) => `"${p.title}"`).join(', ')}. 페이지를 선택하고 다시 요청해 주세요.`,
-          },
-        };
-      return { permit: within(picked.map((p) => `pages[${p.id}].scene`)), membership: [] };
+      if (!picked) return whichPage(withScene);
+      if (op === 'remove') {
+        // 3D の演出ごとの削除。部分は、型で消せるもの（モデル・代替画像・注釈・手順・スマホの設定）だけ
+        if (!detail.parts.length)
+          return grant({
+            presence: picked.map((p) => ({ path: `pages[${p.id}].scene`, mode: 'remove' })),
+          });
+        const optional = ['model', 'fallbackImage', 'hotspots', 'steps', 'mobile'];
+        if (!detail.parts.every((x) => optional.includes(x))) return opUnsupported('scene', op);
+        const pres = picked.flatMap((p) =>
+          detail.parts
+            .filter((x) => valueAt(doc, `pages[${p.id}].scene.${x}`) !== undefined)
+            .map((x): Presence => ({ path: `pages[${p.id}].scene.${x}`, mode: 'remove' })),
+        );
+        return pres.length ? grant({ presence: pres }) : alreadyQuestion('scene', 'absent');
+      }
+      // 書き換え：名指しした部分だけ（3D の演出は残す）
+      return grant({
+        permit: within(picked.map((p) => `pages[${p.id}].scene`)),
+        values: picked.map((p) => ({ path: `pages[${p.id}].scene`, expect: { kind: 'present' } })),
+      });
     }
     case 'theme':
-      return { permit: within(['theme']), membership: [] };
-    case 'navigation':
-      return { permit: ['navigation'], membership: [] };
+      // 色・フォント・余白・角丸はいつも値がある（「色を足す」は書き換え）。削除・移動・非表示は表せない
+      return op === 'update' || op === 'add'
+        ? grant({ permit: within(['theme']) })
+        : opUnsupported('theme', op);
+    case 'navigation': {
+      // 足すメニューの項目の行き先：名指ししたページ（1 つに決まらなければ確かめる。P1-A-004 の 7 回目の行列）
+      const refs =
+        op === 'add'
+          ? intent.pageRefs.filter((r) => r.role !== 'keep' && r.role !== 'created')
+          : [];
+      const navTargets: string[] = [];
+      for (const r of refs) {
+        const found = pagesFor(r, doc);
+        if (found.length !== 1) return pageRefQuestion(r.text, found);
+        navTargets.push(found[0]!.id);
+      }
+      return collectionGrant(
+        'navigation',
+        'navigation',
+        'navigation.items',
+        doc.navigation.items,
+        op,
+        intent,
+        {
+          appendOnly: true,
+          ...(navTargets.length ? { navTargets } : {}),
+        },
+      );
+    }
     case 'pageTitle': {
+      if (op !== 'update') return opUnsupported('pageTitle', op);
       const picked = one(pages);
-      if (!picked)
-        return {
-          reason: 'ambiguous_target',
-          question: {
-            ja: `どのページのタイトルを変えますか？ 候補：${pages.map((p) => `「${p.title}」`).join('、')}。ページを選んで、もう一度依頼してください。`,
-            en: `Which page title should change? Candidates: ${pages.map((p) => `"${p.title}"`).join(', ')}. Select the page and ask again.`,
-            ko: `어느 페이지 제목을 바꿀까요? 후보: ${pages.map((p) => `"${p.title}"`).join(', ')}. 페이지를 선택하고 다시 요청해 주세요.`,
-          },
-        };
+      if (!picked) return whichPage(pages);
       const ids = new Set(picked.map((p) => p.id));
-      return {
+      return grant({
         permit: [
           ...picked.map((p) => `pages[${p.id}].title`),
           ...doc.navigation.items
             .filter((n) => ids.has(n.pageId))
             .map((n) => `navigation.items[${n.id}].label`),
         ],
-        membership: [],
-      };
+      });
+    }
+    case 'slug':
+    case 'seo': {
+      if (op !== 'update') return opUnsupported(f, op);
+      const picked = one(pages);
+      if (!picked) return whichPage(pages);
+      return grant({
+        permit: picked.flatMap((p) =>
+          f === 'slug'
+            ? [`pages[${p.id}].slug`]
+            : [`pages[${p.id}].seo`, `pages[${p.id}].description`],
+        ),
+      });
     }
     case 'items': {
       const cands = intent.broad ? named.list.filter((c) => hasItems(c.section)) : itemsComp;
       if (!cands.length) return notFound();
       if (!intent.broad && cands.length > 1) return many(cands);
-      return {
-        permit: cands.flatMap((c) => {
-          const props = c.section.props as Record<string, unknown>;
-          return ['items', 'rows']
-            .filter((k) => Array.isArray(props[k]))
-            .map((k) => `${sectionBase(c)}.props.${k}`);
-        }),
-        membership: [],
-      };
+      if (cands.length > 1 && op !== 'update') return many(cands);
+      const out = grant({});
+      for (const c of cands) {
+        const props = c.section.props as Record<string, unknown>;
+        const key = Array.isArray(props.items) ? 'items' : 'rows';
+        const g = collectionGrant(
+          'items',
+          key,
+          `${sectionBase(c)}.props.${key}`,
+          props[key] as Record<string, unknown>[],
+          op,
+          intent,
+        );
+        if (isAsked(g)) return g;
+        out.permit.push(...g.permit);
+        out.membership.push(...g.membership);
+      }
+      return out;
     }
     case 'image': {
-      const cands = named.list.filter((c) =>
-        Object.keys(c.section.props as object).some((k) => IMAGE_KEY.test(k)),
-      );
+      // ロゴ（テーマ）
+      if (/\blogo\b|ロゴ|로고/i.test(intent.changeText))
+        return slotGrant('image', 'theme.logo', op, doc, notFound);
+      const cands = named.list.filter((c) => IMAGE_SLOT[c.section.type]);
       if (!cands.length) return notFound();
       const picked = one(cands);
       if (!picked) return many(cands);
-      return {
-        permit: picked.flatMap((c) =>
-          Object.keys(c.section.props as object)
-            .filter((k) => IMAGE_KEY.test(k))
-            .map((k) => `${sectionBase(c)}.props.${k}`),
-        ),
-        membership: [],
-      };
+      if (picked.length > 1 && op !== 'update') return many(cands);
+      const out = grant({});
+      for (const c of picked) {
+        const props = c.section.props as Record<string, unknown>;
+        const slot = IMAGE_SLOT[c.section.type]!;
+        // 広い依頼の書き換えは、画像のある部品だけ
+        if (picked.length > 1 && slot === 'media' && props.media === undefined) continue;
+        let g: Got;
+        if (slot === 'media')
+          g = slotGrant('image', `${sectionBase(c)}.props.media`, op, doc, notFound);
+        else if (slot === 'images')
+          g = collectionGrant(
+            'image',
+            'images',
+            `${sectionBase(c)}.props.images`,
+            props.images as Record<string, unknown>[],
+            op,
+            intent,
+          );
+        else {
+          // 事例の項目ごとの画像：書き換えは今ある画像だけ（消さない）。追加・削除はどの項目か決まらないので確かめる
+          if (op !== 'update') return opUnsupported('image', op);
+          const items = (props.items as { id: string; image?: unknown }[]).filter((i) => i.image);
+          const paths = items.map((i) => `${sectionBase(c)}.props.items[${i.id}].image`);
+          g = grant({
+            permit: paths,
+            values: paths.map((path) => ({ path, expect: { kind: 'present' } })),
+          });
+        }
+        if (isAsked(g)) return g;
+        out.permit.push(...g.permit);
+        out.membership.push(...g.membership);
+        out.presence.push(...g.presence);
+        out.values.push(...g.values);
+      }
+      return out.permit.length + out.membership.length + out.presence.length ? out : notFound();
     }
     case 'form': {
       const cands = named.list.filter((c) => c.section.type === 'contact_form');
-      if (!cands.length) return notFound();
+      if (!cands.length) return op === 'add' && !detail.parts.length ? notFound() : notFound();
       const picked = one(cands);
       if (!picked) return many(cands);
-      return {
-        permit: picked.flatMap((c) =>
-          (detail.parts.length
-            ? detail.parts
-            : ['fields', 'purpose', 'submitLabel', 'successMessage']
-          ).map((k) => `${sectionBase(c)}.props.${k}`),
-        ),
-        membership: [],
-      };
+      if (picked.length > 1 && op !== 'update') return many(cands);
+      const out = grant({});
+      for (const c of picked) {
+        const base = `${sectionBase(c)}.props`;
+        const fields = (c.section.props as { fields: Record<string, unknown>[] }).fields;
+        const parts = detail.parts;
+        let g: Got;
+        if (!parts.length) {
+          // 部分を名指ししないフォーム：書き換えは今の入力欄の中身と文言（顔ぶれは変えない）。削除・移動・非表示は部品ごと
+          if (op === 'update')
+            g = grant({
+              permit: [
+                ...fields.map((x) => `${base}.fields[${String(x.id)}]`),
+                `${base}.purpose`,
+                `${base}.submitLabel`,
+                `${base}.successMessage`,
+              ],
+            });
+          else if (op === 'remove')
+            g = grant({
+              membership: [
+                { path: `pages[${c.page.id}].sections[]`, mode: 'remove', ids: [c.section.id] },
+              ],
+            });
+          else if (op === 'add') g = alreadyQuestion('form', 'present');
+          else if (op === 'hide' || op === 'show')
+            g = visibilityGrant([c], op === 'show', devices, 'form');
+          else g = grant(layoutGrant([c], ['order'], devices, true));
+        } else if (parts.includes('fields')) {
+          if (parts.length > 1 && op !== 'update') g = mixedOps('form');
+          else
+            g =
+              op === 'update' && parts.length > 1
+                ? grant({
+                    permit: [
+                      ...fields.map((x) => `${base}.fields[${String(x.id)}]`),
+                      ...parts.filter((x) => x !== 'fields').map((x) => `${base}.${x}`),
+                    ],
+                  })
+                : collectionGrant('form', 'fields', `${base}.fields`, fields, op, intent, {
+                    min: 1,
+                  });
+        } else if (op === 'update') g = grant({ permit: parts.map((x) => `${base}.${x}`) });
+        else g = opUnsupported('form', op);
+        if (isAsked(g)) return g;
+        out.permit.push(...g.permit);
+        out.membership.push(...g.membership);
+        out.values.push(...g.values);
+      }
+      return out;
     }
     case 'layout': {
       // 限定した依頼で、並び・表示を変える部品が名指しで 1 つに決まらなければ確かめる（選んだ範囲のすべての部品の表示・
       // 並びで代えない。P1-A-004 の 5 回目）
       if (restricted && !named.narrowed && named.list.length > 1) return many(named.list);
+      const hide = intent.structure.includes('hide');
+      const show = intent.structure.includes('show');
+      if (hide && show) return mixedOps('layout');
+      if (hide || show) return visibilityGrant(named.list, show, devices, 'layout');
       // 部品を名指し（または 1 つ）したときは、その部品だけを動かせる（ほかの部品の相対の順は変えない。6 回目）
-      return layoutGrant(
-        named.list,
-        intent.layoutAspects,
-        devices,
-        named.narrowed || named.list.length === 1,
+      return grant(
+        layoutGrant(
+          named.list,
+          intent.layoutAspects,
+          devices,
+          named.narrowed || named.list.length === 1,
+        ),
       );
     }
     default:
@@ -1015,42 +2085,191 @@ function familyPaths(
   }
 }
 
-/** 項目を名指ししない部品の単位の変更（追加・削除・移動・非表示）の範囲。決まらなければ null */
+/** 同じページに同じ種類の部品が 2 つ以上ある名指し（「メインビジュアルだけを動かして」で 2 つ目も動かさない） */
+function duplicateTypeQuestion(cands: Comp[]): Asked | null {
+  for (const c of cands) {
+    const same = cands.filter((x) => x.page.id === c.page.id && x.section.type === c.section.type);
+    if (same.length > 1) {
+      const list = same.slice(0, 6).map(compLabel);
+      return {
+        reason: 'ambiguous_target',
+        question: {
+          ja: `このページには同じ種類の部品が複数あります。どの部品ですか？ 候補：${list.join('、')}。部品を選ぶか、部品の今の見出しを「」で囲んで書いて、もう一度依頼してください。`,
+          en: `This page has more than one ${c.section.type} section. Which one? Candidates: ${list.join(', ')}. Select the section or quote its current heading, and ask again.`,
+          ko: `이 페이지에는 같은 종류의 섹션이 여러 개 있습니다. 어느 섹션인가요? 후보: ${list.join(', ')}. 섹션을 선택하거나 현재 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
+        },
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * ほかの部品を基準にした移動（「CTA の下へ」）と先頭・末尾の位置の決まり。基準は、動かす部品を除いたページの部品から、
+ * 種類・項目の言葉（CTA・本文・フォーム）・今の文言で 1 つに決める。基準の言葉は変える項目にしない。決まらない・向きの
+ * 決まらない（next to）・もう満たしている移動は確かめる
+ */
+function positionRules(
+  targets: Comp[],
+  intent: EditIntent,
+  devices: Device[],
+  doc: SiteDocument,
+  ids: string[] | null,
+): PositionRule[] | Asked {
+  const out: PositionRule[] = [];
+  if (!intent.positions.length && !intent.destination) return out;
+  const pageIds = [...new Set(targets.map((t) => t.page.id))];
+  const page = doc.pages.find((p) => p.id === pageIds[0]);
+  if (pageIds.length !== 1 || !page)
+    return {
+      reason: 'position_target',
+      question: structureQuestion(['move']),
+    };
+  const moving = ids ?? [];
+  const device = devices.length === 1 ? devices[0]! : null;
+  for (const pos of intent.positions) {
+    if (pos.relation === 'adjacent')
+      return {
+        reason: 'relation_unclear',
+        question: {
+          ja: `「${pos.raw}」の上（前）と下（後）のどちらへ動かしますか？ 「…の上へ」「…の下へ」のように書いて、もう一度依頼してください。`,
+          en: `Should it go above (before) or below (after) "${pos.raw}"? Say "above …" or "below …" and ask again.`,
+          ko: `"${pos.raw}"의 위(앞)와 아래(뒤) 중 어디로 옮길까요? "…위로" 또는 "…아래로"처럼 적어서 다시 요청해 주세요.`,
+        },
+      };
+    const rest = page.sections.filter((s) => !moving.includes(s.id));
+    const FIELD_TYPE: Record<string, string> = {
+      cta: 'cta',
+      ctaLabel: 'cta',
+      body: 'text',
+      form: 'contact_form',
+    };
+    const refs = pos.ref.type
+      ? rest.filter((s) => s.type === pos.ref.type)
+      : pos.ref.field
+        ? rest.filter((s) => s.type === FIELD_TYPE[pos.ref.field!])
+        : rest.filter((s) => textsOf(s.props).some((t) => norm(t) === norm(pos.ref.text)));
+    if (refs.length !== 1)
+      return {
+        reason: refs.length ? 'ref_ambiguous' : 'ref_not_found',
+        question: refs.length
+          ? {
+              ja: `基準の「${pos.raw}」に当たる部品が複数あります。どの部品の上・下か、部品の今の見出しを「」で囲んで書いて、もう一度依頼してください。`,
+              en: `More than one section matches "${pos.raw}". Quote the current heading of the section to place it before or after, and ask again.`,
+              ko: `기준 "${pos.raw}"에 해당하는 섹션이 여러 개 있습니다. 위·아래의 기준이 될 섹션의 현재 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
+            }
+          : {
+              ja: `基準の「${pos.raw}」に当たる部品が、このページにありません。基準にする部品の名前か今の見出しを書いて、もう一度依頼してください。`,
+              en: `No section matching "${pos.raw}" was found on this page. Name the section to place it before or after (or quote its heading), and ask again.`,
+              ko: `기준 "${pos.raw}"에 해당하는 섹션이 이 페이지에 없습니다. 기준이 될 섹션의 이름이나 현재 제목을 적어서 다시 요청해 주세요.`,
+            },
+      };
+    out.push({ page: page.id, ids, ref: refs[0]!.id, relation: pos.relation, device });
+  }
+  if (intent.destination)
+    out.push({ page: page.id, ids, ref: null, relation: intent.destination, device });
+  // もう満たしている移動（先頭の部品を先頭へ）は確かめる（逆向きの移動を成功にしない）
+  if (ids && out.every((r) => positionHolds(r, doc, doc)))
+    return {
+      reason: 'already_in_state',
+      question: {
+        ja: 'その部品は、もう依頼の位置にあります。別の位置・別の部品のことなら、それを書いて、もう一度依頼してください。',
+        en: 'That section is already in the requested position. If you meant another position or section, say so and ask again.',
+        ko: '그 섹션은 이미 요청한 위치에 있습니다. 다른 위치나 섹션이라면 적어서 다시 요청해 주세요.',
+      },
+    };
+  return out;
+}
+
+/** 項目を名指ししない部品の単位の変更（追加・削除・移動・非表示・再表示）の範囲。決まらなければ null */
 function structurePaths(
   intent: EditIntent,
   named: { list: Comp[]; narrowed: boolean },
   pages: Page[],
   devices: Device[],
-): { permit: string[]; membership: Membership[] } | null {
-  const out = { permit: [] as string[], membership: [] as Membership[] };
+  doc: SiteDocument,
+): Got | null {
+  const out = grant({});
   const targets = named.narrowed ? named.list : named.list.length === 1 ? named.list : [];
-  // 移動・非表示：対象の部品の、その端末の並び・表示の葉と、対象だけを動かす並べ替え（P1-A-004 の 6 回目）
-  const moving = intent.structure.filter((k) => k === 'move' || k === 'hide');
-  if (moving.length) {
+  const kinds = new Set(intent.structure);
+  // ページそのものの削除・移動・非表示（部品を名指しせず、ページを名指しした）：AI の編集に任せない（一覧の page の組）
+  const pageOnly =
+    !intent.sectionTypes.length &&
+    !intent.addPage &&
+    intent.pageRefs.some((r) => r.role === 'locator') &&
+    PAGE_WORD.test(intent.changeText);
+  const pageOp = (['remove', 'move', 'hide', 'show'] as const).find((k) => kinds.has(k));
+  if (pageOnly && pageOp && opClarifies('page', pageOp)) return opUnsupported('page', pageOp);
+  if (kinds.has('hide') && kinds.has('show')) return mixedOps('section');
+  // 移動・非表示・再表示・削除：対象の部品は 1 つの種類ごとに 1 つ（同じ種類が 2 つあれば確かめる）
+  if (targets.length && [...kinds].some((k) => k !== 'add')) {
+    const dup = duplicateTypeQuestion(targets);
+    if (dup) return dup;
+  }
+  if (kinds.has('move')) {
     if (!targets.length) return null;
-    const aspects: LayoutAspect[] = [
-      ...(moving.includes('move') ? (['order'] as const) : []),
-      ...(moving.includes('hide') ? (['hidden'] as const) : []),
-    ];
-    const g = layoutGrant(targets, aspects, devices, true);
+    const g = layoutGrant(targets, ['order'], devices, true);
+    const pos = positionRules(
+      targets,
+      intent,
+      devices,
+      doc,
+      targets.map((t) => t.section.id),
+    );
+    if (isAsked(pos)) return pos;
     out.permit.push(...g.permit);
     out.membership.push(...g.membership);
+    out.positions.push(...pos);
   }
-  for (const kind of intent.structure) {
-    if (kind === 'add') {
-      if (pages.length !== 1) return null;
-      out.membership.push({ path: `pages[${pages[0]!.id}].sections[]`, mode: 'add' });
-    } else if (kind === 'remove') {
-      if (!targets.length || targets.length > 1) return null;
-      const t = targets[0]!;
-      out.membership.push({
-        path: `pages[${t.page.id}].sections[]`,
-        mode: 'remove',
-        ids: [t.section.id],
-      });
-    }
+  if (kinds.has('hide') || kinds.has('show')) {
+    if (!targets.length) return null;
+    const g = visibilityGrant(targets, kinds.has('show'), devices, 'section');
+    if (isAsked(g)) return g;
+    out.permit.push(...g.permit);
+    out.values.push(...g.values);
   }
-  return out.permit.length || out.membership.length ? out : null;
+  if (kinds.has('add')) {
+    if (pages.length !== 1) return null;
+    // 足す部品の種類と数（「よくある質問だけを 1 つ」）。種類を名指ししなければ数だけ
+    const q = { min: intent.quantity.min, max: intent.quantity.max };
+    const types = intent.sectionTypes.filter((t) => !intent.unresolvedSections.includes(t));
+    const count = {
+      min: q.min * Math.max(1, types.length),
+      max: q.max === null ? null : q.max * Math.max(1, types.length),
+    };
+    out.membership.push({
+      path: `pages[${pages[0]!.id}].sections[]`,
+      mode: 'add',
+      create: {
+        ...(types.length ? { byType: Object.fromEntries(types.map((t) => [t, q])) } : {}),
+        count,
+      },
+    });
+    // 位置を決めた追加（「特長の下によくある質問を足して」）
+    const page = pages[0]!;
+    const pos = positionRules(
+      [{ page, section: page.sections[0] ?? ({ id: '' } as Section) }],
+      { ...intent, destination: intent.destination },
+      devices,
+      doc,
+      null,
+    );
+    if (isAsked(pos)) return pos;
+    out.positions.push(...pos);
+  }
+  if (kinds.has('remove')) {
+    if (targets.length !== 1)
+      return targets.length
+        ? { reason: 'ambiguous_target', question: whichQuestion([], targets) }
+        : null;
+    const t = targets[0]!;
+    out.membership.push({
+      path: `pages[${t.page.id}].sections[]`,
+      mode: 'remove',
+      ids: [t.section.id],
+    });
+  }
+  return out.permit.length || out.membership.length || out.values.length ? out : null;
 }
 
 /**
@@ -1080,6 +2299,59 @@ function layoutGrant(
           : {}),
       });
   return { permit, membership };
+}
+
+/** ページの部品の、端末ごとの見え方の順（スマホ・PC の order が小さい順、同じなら共通の並びの順） */
+/** 並びのデータ（部品の順と、端末ごとの order の値）。見た目の順が同じでも、並びを書き換えたかを見る */
+function orderData(doc: SiteDocument, pageId: string, device: Device): string {
+  const page = doc.pages.find((p) => p.id === pageId);
+  if (!page) return '';
+  return page.sections
+    .map(
+      (s) =>
+        `${s.id}:${(s.layout as Record<string, { order?: number } | undefined> | undefined)?.[device]?.order ?? 0}`,
+    )
+    .join('\n');
+}
+
+function effectiveOrder(doc: SiteDocument, pageId: string, device: Device): string[] {
+  const page = doc.pages.find((p) => p.id === pageId);
+  if (!page) return [];
+  return page.sections
+    .map((s, i) => ({
+      id: s.id,
+      i,
+      o:
+        (s.layout as Record<string, { order?: number } | undefined> | undefined)?.[device]?.order ??
+        0,
+    }))
+    .sort((a, b) => a.o - b.o || a.i - b.i)
+    .map((x) => x.id);
+}
+
+/** 位置の決まりを満たすか（動かす部品が基準の直後・直前、または先頭・末尾にまとまってある） */
+function positionHolds(rule: PositionRule, before: SiteDocument, after: SiteDocument): boolean {
+  const added = () => {
+    const was = new Set(before.pages.find((p) => p.id === rule.page)?.sections.map((s) => s.id));
+    return (after.pages.find((p) => p.id === rule.page)?.sections ?? [])
+      .map((s) => s.id)
+      .filter((id) => !was.has(id));
+  };
+  const ids = rule.ids ?? added();
+  if (!ids.length) return true;
+  const devs: Device[] = rule.device ? [rule.device] : BOTH_DEVICES;
+  return devs.every((d) => {
+    const order = effectiveOrder(after, rule.page, d);
+    const idx = ids.map((id) => order.indexOf(id)).sort((a, b) => a - b);
+    if (idx.some((i) => i < 0)) return false;
+    const contiguous = idx.every((v, k) => k === 0 || v === idx[k - 1]! + 1);
+    if (!contiguous) return false;
+    if (rule.relation === 'first') return idx[0] === 0;
+    if (rule.relation === 'last') return idx[idx.length - 1] === order.length - 1;
+    const r = order.indexOf(rule.ref!);
+    if (r < 0) return false;
+    return rule.relation === 'after' ? idx[0] === r + 1 : idx[idx.length - 1] === r - 1;
+  });
 }
 
 // ---- 新しい文言 ----
@@ -1224,6 +2496,7 @@ function protectGuards(
   doc: SiteDocument,
   protect: FieldKind[],
   protectSections: string[],
+  protectPages: string[] = [],
 ):
   | { guards: Guard[]; order: OrderGuard[]; translations: TranslationGuard[]; visible: string[] }
   | { unsupported: FieldKind[] } {
@@ -1271,6 +2544,16 @@ function protectGuards(
       case 'navigation':
         add('navigation', f);
         break;
+      case 'slug':
+        // ページの URL（値がなくても、ないことを守る）
+        for (const page of doc.pages) add(`pages[${page.id}].slug`, f);
+        break;
+      case 'seo':
+        for (const page of doc.pages) {
+          add(`pages[${page.id}].seo`, f);
+          add(`pages[${page.id}].description`, f);
+        }
+        break;
       case 'price':
         unsupported.push(f);
         break;
@@ -1285,6 +2568,8 @@ function protectGuards(
     for (const section of page.sections)
       if (protectSections.includes(section.id))
         add(`pages[${page.id}].sections[${section.id}]`, 'section');
+  // 変えないように頼まれたページ（「お問い合わせのページは変えないで」）：ページ全体の値
+  for (const id of protectPages) add(`pages[${id}]`, 'section');
   const guards: Guard[] = [...paths].map(([path, field]) => ({
     path,
     field,
@@ -1338,6 +2623,161 @@ function stableJson(v: unknown): string | null {
           )
         : x;
   return JSON.stringify(sort(v));
+}
+
+// ---- 明示した禁止・ページの名指し（P1-A-004 の 7 回目） ----
+
+/** 明示した禁止を、顔ぶれ・並び・表示・新しく作らせない項目・消させない項目の決まりにする */
+function prohibitRules(doc: SiteDocument, prohibit: Prohibition[]) {
+  const membershipGuards: MembershipGuard[] = [];
+  const order: OrderGuard[] = [];
+  const visible = new Set<string>();
+  const prohibitNew = new Set<FieldKind>();
+  const prohibitRemoved = new Set<FieldKind>();
+  for (const { target, ops } of prohibit) {
+    const forbid = ops.filter((o): o is 'add' | 'remove' => o === 'add' || o === 'remove');
+    if (target.k === 'field') {
+      if (ops.includes('add')) prohibitNew.add(target.field);
+      if (ops.includes('remove')) prohibitRemoved.add(target.field);
+      continue;
+    }
+    if (target.k === 'pages') {
+      if (forbid.length) membershipGuards.push({ path: 'pages[]', forbid });
+      if (ops.includes('move')) order.push({ path: 'pages[]', ids: doc.pages.map((p) => p.id) });
+      continue;
+    }
+    const types = target.k === 'type' ? [target.type as string] : null;
+    for (const page of doc.pages) {
+      if (forbid.length)
+        membershipGuards.push({
+          path: `pages[${page.id}].sections[]`,
+          forbid,
+          ...(types ? { types } : {}),
+        });
+      if (ops.includes('move') && (!types || page.sections.some((s) => types.includes(s.type))))
+        order.push({ path: `pages[${page.id}].sections[]`, ids: page.sections.map((s) => s.id) });
+      if (ops.includes('hide'))
+        for (const s of page.sections)
+          if (!types || types.includes(s.type)) visible.add(`pages[${page.id}].sections[${s.id}]`);
+    }
+  }
+  return {
+    membershipGuards,
+    order,
+    visible: [...visible],
+    prohibitNew: [...prohibitNew],
+    prohibitRemoved: [...prohibitRemoved],
+  };
+}
+
+function pageRefQuestion(text: string, found: Page[]): Asked {
+  return found.length
+    ? {
+        reason: 'page_ambiguous',
+        question: {
+          ja: `「${text}」に当たるページが複数あります（${found.map((p) => `「${p.title}」`).join('、')}）。ページを選んで、もう一度依頼してください。`,
+          en: `More than one page matches "${text}" (${found.map((p) => `"${p.title}"`).join(', ')}). Select the page and ask again.`,
+          ko: `"${text}"에 해당하는 페이지가 여러 개 있습니다(${found.map((p) => `"${p.title}"`).join(', ')}). 페이지를 선택하고 다시 요청해 주세요.`,
+        },
+      }
+    : {
+        reason: 'page_not_found',
+        question: {
+          ja: `依頼の「${text}」に当たるページが、このサイトにありません。ページを選ぶか、ページのタイトルを書いて、もう一度依頼してください。`,
+          en: `No page on this site matches "${text}" in the request. Select the page or use its title, and ask again.`,
+          ko: `요청의 "${text}"에 해당하는 페이지가 이 사이트에 없습니다. 페이지를 선택하거나 페이지 제목을 적어서 다시 요청해 주세요.`,
+        },
+      };
+}
+
+/**
+ * 依頼の文で名指ししたページ（「トップのメインビジュアル」「the product page」）で、対象を決める（P1-A-004 の 7 回目）。
+ * 対象の特定の推論（locate）の結果は候補で、許可ではない：名指ししたページの外を指していれば、名指ししたページに置き換える。
+ * 名指しが 1 つのページに決まらなければ確かめる（別のページで代えない）。画面で選んだ範囲の外のページを名指ししたら、
+ * どちらか確かめる
+ */
+export function resolvePageFocus(
+  intent: EditIntent,
+  input: {
+    userScope: string[] | null | undefined;
+    focus: string[] | null | undefined;
+    doc: SiteDocument;
+    responseLocale: Loc;
+  },
+): { focus: string[] | null | undefined } | { question: string; reason: string } {
+  const loc = input.responseLocale;
+  const refs = intent.pageRefs.filter((r) => r.role === 'locator');
+  if (!refs.length) return { focus: input.focus };
+  const explicit = new Set<string>();
+  for (const r of refs) {
+    const ps = pagesFor(r, input.doc);
+    if (ps.length !== 1) {
+      const q = pageRefQuestion(r.text, ps);
+      return { reason: q.reason, question: q.question[loc] };
+    }
+    explicit.add(ps[0]!.id);
+  }
+  const bases = scopeBases(input.userScope, input.doc);
+  if (bases) {
+    const inScope = (id: string) =>
+      bases.some((b) => b === `pages[${id}]` || b.startsWith(`pages[${id}].`));
+    const outside = input.doc.pages.filter((p) => explicit.has(p.id) && !inScope(p.id));
+    if (outside.length)
+      return {
+        reason: 'scope_conflict',
+        question: {
+          ja: `依頼の文では${outside.map((p) => `「${p.title}」`).join('、')}のページを名指ししていますが、画面で選んだ範囲はそのページの外です。どちらのページを変えますか？ ページを選び直すか、依頼の文を直して、もう一度依頼してください。`,
+          en: `The request names the page ${outside.map((p) => `"${p.title}"`).join(', ')}, but the area selected on screen is on another page. Which page should change? Select that page or rephrase the request, and ask again.`,
+          ko: `요청에서는 ${outside.map((p) => `"${p.title}"`).join(', ')} 페이지를 지정했지만 화면에서 선택한 범위는 다른 페이지입니다. 어느 페이지를 바꿀까요? 페이지를 다시 선택하거나 요청을 고쳐서 다시 요청해 주세요.`,
+        }[loc],
+      };
+  }
+  const pageOf = (ref: string): string | null => {
+    const [k, id] = ref.split(':');
+    if ((k === 'page' || k === 'scene') && id) return id;
+    if (k === 'section' && id)
+      return input.doc.pages.find((p) => p.sections.some((s) => s.id === id))?.id ?? null;
+    return null;
+  };
+  const kept = (input.focus ?? []).filter((ref) => {
+    const p = pageOf(ref);
+    return p !== null && explicit.has(p);
+  });
+  return { focus: kept.length ? kept : [...explicit].map((id) => `page:${id}`) };
+}
+
+/**
+ * 画面で選んだ部品と、依頼の文で名指しした部品の種類が食い違うか（P1-A-004 の 7 回目）。選んだ部品の種類が名指しに
+ * 含まれなければ、どちらを変えるか決まらないので確かめる（選択で文を黙って上書きしない・文で選択を広げない）
+ */
+export function selectionConflict(
+  intent: EditIntent,
+  scope: string[] | null | undefined,
+  doc: SiteDocument,
+  loc: Loc,
+): { question: string; reason: string } | null {
+  const ids = (scope ?? []).filter((r) => r.startsWith('section:')).map((r) => r.slice(8));
+  if (!ids.length || !intent.sectionTypes.length) return null;
+  // 追加の依頼で名指しした部品の種類は、これから作る部品で、選択と比べる対象ではない（ページの追加は別の質問で確かめる）
+  if (intent.addPage || intent.structure.includes('add')) return null;
+  const chosen = doc.pages.flatMap((page) =>
+    page.sections.filter((s) => ids.includes(s.id)).map((section) => ({ page, section })),
+  );
+  if (!chosen.length || chosen.some((c) => intent.sectionTypes.includes(c.section.type as never)))
+    return null;
+  const named = (l: Loc) =>
+    intent.sectionTypes
+      .map((t) => SECTION_WORDS.find(([k]) => k === t)?.[1][l] ?? t)
+      .join(l === 'ja' ? '・' : ', ');
+  const sel = chosen.map(compLabel).join('、');
+  return {
+    reason: 'selection_conflict',
+    question: {
+      ja: `画面で選んだ部品（${sel}）と、依頼の文の部品（${named('ja')}）が違います。どちらを変えますか？ 部品を選び直すか、依頼の文を直して、もう一度依頼してください。`,
+      en: `The section selected on screen (${sel}) differs from the section named in the request (${named('en')}). Which should change? Select the section again or rephrase the request, and ask again.`,
+      ko: `화면에서 선택한 섹션(${sel})과 요청의 섹션(${named('ko')})이 다릅니다. 어느 쪽을 바꿀까요? 섹션을 다시 선택하거나 요청을 고쳐서 다시 요청해 주세요.`,
+    }[loc],
+  };
 }
 
 // ---- 範囲 ----
@@ -1399,7 +2839,7 @@ function singleComponent(permit: string[]): { pageId: string; sectionId: string 
 
 export interface ContractIssue {
   path: string;
-  kind: 'outside' | 'protected' | 'membership' | 'literal';
+  kind: 'outside' | 'protected' | 'membership' | 'literal' | 'value' | 'position';
 }
 
 /**
@@ -1462,6 +2902,62 @@ export function contractViolations(
       )
         issues.push({ path: `${v}.layout.${device}.hidden`, kind: 'protected' });
   }
+  // 値の決まり（操作の向き・決まった値。P1-A-004 の 7 回目）
+  for (const v of contract.values)
+    if (!valueOk(v.expect, valueAt(before, v.path), valueAt(after, v.path)))
+      issues.push({ path: v.path, kind: 'value' });
+  // 位置の決まり（並びが変わったときに、基準の直後・直前・先頭・末尾か）
+  for (const r of contract.positions) {
+    const devs: Device[] = r.device ? [r.device] : BOTH_DEVICES;
+    // 並びを書き換えたら（見た目の順が変わらない書き換え＝もう先頭にある部品を先頭へ、も含む）、位置の決まりを満たすか
+    // 確かめる（P1-A-004 の 7 回目の行列：「CTA の下へ」の依頼で、先頭へ動かす書き換えを見た目の順が同じだからと通して
+    // いた）
+    const moved =
+      devs.some(
+        (d) =>
+          effectiveOrder(before, r.page, d).join('\n') !==
+            effectiveOrder(after, r.page, d).join('\n') ||
+          orderData(before, r.page, d) !== orderData(after, r.page, d),
+      ) || r.ids === null;
+    if (moved && !positionHolds(r, before, after))
+      issues.push({ path: `pages[${r.page}].sections[]`, kind: 'position' });
+  }
+  // 明示した禁止：顔ぶれの追加・削除（種類を名指ししたときはその種類だけ）
+  for (const g of contract.membershipGuards) {
+    const arr = g.path.slice(0, -2);
+    const ids = (d: SiteDocument) => {
+      const v = valueAt(d, arr);
+      return Array.isArray(v) ? v.map((x) => String((x as { id?: unknown }).id)) : [];
+    };
+    const kindOf = (d: SiteDocument, id: string) => {
+      const x = valueAt(d, `${arr}[${id}]`) as { type?: string; kind?: string } | undefined;
+      return x?.type ?? x?.kind ?? '';
+    };
+    const a = ids(before);
+    const b = ids(after);
+    const added = b.filter(
+      (x) => !a.includes(x) && (!g.types || g.types.includes(kindOf(after, x))),
+    );
+    const removed = a.filter(
+      (x) => !b.includes(x) && (!g.types || g.types.includes(kindOf(before, x))),
+    );
+    if (
+      (g.forbid.includes('add') && added.length) ||
+      (g.forbid.includes('remove') && removed.length)
+    )
+      issues.push({ path: g.path, kind: 'membership' });
+  }
+  // 新しく作らせない項目（足した部品の中の値も数える）・消させない項目
+  for (const f of contract.prohibitNew) {
+    const was = new Set(fieldInstances(before, f));
+    for (const p of fieldInstances(after, f))
+      if (!was.has(p)) issues.push({ path: p, kind: 'protected' });
+  }
+  for (const f of contract.prohibitRemoved) {
+    const now = new Set(fieldInstances(after, f));
+    for (const p of fieldInstances(before, f))
+      if (!now.has(p)) issues.push({ path: p, kind: 'protected' });
+  }
   if (changed.length)
     for (const l of contract.literals) {
       const group = [l.path, ...(l.others ?? [])];
@@ -1483,6 +2979,8 @@ function changedPaths(before: SiteDocument, after: SiteDocument): string[] {
     if (p.endsWith('[]') || p === '(root)') return [p];
     const vb = valueAt(b, p);
     const va = valueAt(a, p);
+    // id の付いた一覧の顔ぶれの変化（空の一覧との間の変化を含む）は、顔ぶれのパスで読む
+    if (idArray(vb) && idArray(va)) return [`${p}[]`];
     if (vb === undefined && isObj(va)) return leavesOf(va, p);
     if (va === undefined && isObj(vb)) return leavesOf(vb, p);
     return [p];
@@ -1491,6 +2989,55 @@ function changedPaths(before: SiteDocument, after: SiteDocument): string[] {
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
+const idArray = (v: unknown): v is { id: string }[] =>
+  Array.isArray(v) && v.every((x) => isObj(x) && typeof x.id === 'string');
+
+/** 値の決まりに合うか（変わらなければ合う。present は、あった値が残ること） */
+function valueOk(e: ValueExpect, was: unknown, now: unknown): boolean {
+  const same = stableJson(was) === stableJson(now);
+  switch (e.kind) {
+    case 'present':
+      return was === undefined || (now !== undefined && now !== null && now !== '');
+    case 'bool':
+      return !!was === !!now || !!now === e.value;
+    case 'equals':
+      return same || matches(JSON.parse(e.value) as unknown, now);
+    case 'gt':
+    case 'lt':
+      return same || (typeof now === 'number' && (e.kind === 'gt' ? now > e.value : now < e.value));
+  }
+}
+
+/** 決まった値と同じか（数は小さな誤差を許す。オブジェクトは決まったキーだけ比べる） */
+function matches(want: unknown, got: unknown): boolean {
+  if (typeof want === 'number' && typeof got === 'number') return Math.abs(want - got) < 1e-6;
+  if (isObj(want)) return isObj(got) && Object.entries(want).every(([k, v]) => matches(v, got[k]));
+  return stableJson(want) === stableJson(got);
+}
+
+/** 項目の値がある場所（文書全体の表記。一覧は項目ごと）。新しく作らせない・消させない項目の検査に使う */
+function fieldInstances(doc: SiteDocument, f: FieldKind): string[] {
+  const out: string[] = [];
+  for (const page of doc.pages) {
+    for (const section of page.sections)
+      for (const rel of sectionGuardPaths(f, section))
+        out.push(`pages[${page.id}].sections[${section.id}].${rel}`);
+    if (f === 'scene') out.push(`pages[${page.id}].scene`);
+    if (f === 'pageTitle') out.push(`pages[${page.id}].title`);
+    if (f === 'slug') out.push(`pages[${page.id}].slug`);
+    if (f === 'seo') out.push(`pages[${page.id}].seo`, `pages[${page.id}].description`);
+    if (f === 'image') out.push(`pages[${page.id}].scene.fallbackImage`);
+  }
+  if (f === 'theme') out.push('theme');
+  if (f === 'image') out.push('theme.logo');
+  if (f === 'navigation') out.push('navigation.items');
+  return out.flatMap((p) => {
+    const v = valueAt(doc, p);
+    if (v === undefined || v === null || v === '') return [];
+    if (idArray(v)) return v.map((x) => `${p}[${x.id}]`);
+    return [p];
+  });
+}
 
 function leavesOf(v: Record<string, unknown>, prefix: string): string[] {
   const out: string[] = [];
@@ -1562,7 +3109,9 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
   const keep = contract.protect.length
     ? `${labels(contract.protect, 'ja')}は変えないように頼まれています。`
     : '';
-  const outside = issues.filter((i) => i.kind !== 'literal').map((i) => shortPath(i.path));
+  const outside = issues
+    .filter((i) => i.kind !== 'literal' && i.kind !== 'value' && i.kind !== 'position')
+    .map((i) => shortPath(i.path));
   if (outside.length) {
     const where =
       contract.permit === null
@@ -1571,7 +3120,7 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
           ? `変えてよいのは ${allowed}だけです。`
           : '既存の項目は変えないでください。';
     const member = contract.membership.length
-      ? `追加・削除・並べ替えは ${contract.membership.map((m) => `${shortPath(m.path)}（${MODE_LABEL[m.mode]}${m.ids ? `：${m.mode === 'reorder' ? '動かせるのは ' : ''}${m.ids.join(', ')}${m.mode === 'reorder' ? '。ほかの部品の順は変えない' : ''}` : ''}）`).join('・')}だけです。`
+      ? `追加・削除・並べ替えは ${contract.membership.map((m) => `${shortPath(m.path)}（${MODE_LABEL[m.mode]}${m.ids ? `：${m.mode === 'reorder' ? '動かせるのは ' : ''}${m.ids.join(', ')}${m.mode === 'reorder' ? '。ほかの部品の順は変えない' : ''}` : ''}${m.create ? `。${createText(m.create)}` : ''}）`).join('・')}だけです。`
       : '';
     const pres = contract.presence.length
       ? `付け外しは ${contract.presence.map((r) => `${shortPath(r.path)}（${r.mode === 'remove' ? '削除だけ。残すなら元のまま' : '追加だけ。今あるものは変えない'}）`).join('・')}だけです。`
@@ -1581,8 +3130,17 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
         ? `依頼は${contract.devices[0] === 'mobile' ? 'スマホ' : 'PC'}だけの変更です（もう一方の端末の表示・共通の並びは変えない）。`
         : '';
     const protectedHit = issues.filter((i) => i.kind === 'protected');
+    const banned = [
+      ...contract.membershipGuards.map(
+        (g) =>
+          `${shortPath(g.path)} の${g.forbid.map((x) => (x === 'add' ? '追加' : '削除')).join('・')}${g.types ? `（${g.types.join(', ')}）` : ''}`,
+      ),
+      ...contract.prohibitNew.map((f) => `新しい${labels([f], 'ja')}の追加`),
+      ...contract.prohibitRemoved.map((f) => `${labels([f], 'ja')}の削除`),
+    ];
+    const bannedText = banned.length ? `依頼で禁止されているのは ${banned.join('・')} です。` : '';
     out.push(
-      `${lead}${dev}${where}${member}${pres}${keep}${
+      `${lead}${dev}${where}${member}${pres}${keep}${bannedText}${
         protectedHit.length
           ? `依頼で変えないように頼まれた項目（${
               labels(
@@ -1596,6 +3154,16 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
       }ほかの項目・部品（${[...new Set(outside)].slice(0, 6).join(', ')}）は変えないでください`,
     );
   }
+  for (const i of issues.filter((x) => x.kind === 'value')) {
+    const v = contract.values.find((x) => x.path === i.path);
+    if (v)
+      out.push(
+        `${shortPath(i.path)} は${expectText(v.expect)}にしてください（依頼の向き・値と違う変更はしない）`,
+      );
+  }
+  for (const r of contract.positions)
+    if (issues.some((i) => i.kind === 'position' && i.path === `pages[${r.page}].sections[]`))
+      out.push(positionText(r));
   for (const i of issues.filter((x) => x.kind === 'literal')) {
     const l = contract.literals.find((x) => x.path === i.path)!;
     out.push(
@@ -1606,6 +3174,61 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
 }
 
 const MODE_LABEL = { add: '追加だけ', remove: '削除だけ', reorder: '並べ替えだけ' } as const;
+
+/** 値の決まりの説明（モデル向け。日本語） */
+export function expectText(e: ValueExpect): string {
+  switch (e.kind) {
+    case 'present':
+      return '残したまま（消さない・空にしない）';
+    case 'bool':
+      return e.value ? ' true（隠す）' : ' false（表示する）';
+    case 'equals':
+      return ` ${e.value}（この値ちょうど）`;
+    case 'gt':
+      return `今（${e.value}）より大きい値`;
+    case 'lt':
+      return `今（${e.value}）より小さい値`;
+  }
+}
+
+/** 位置の決まりの説明（モデル向け。日本語） */
+export function positionText(r: PositionRule): string {
+  const who = r.ids ? r.ids.join(', ') : '追加する部品';
+  const where =
+    r.relation === 'first'
+      ? '先頭'
+      : r.relation === 'last'
+        ? '末尾'
+        : `${r.ref} の${r.relation === 'after' ? '直後（すぐ下）' : '直前（すぐ上）'}`;
+  const dev =
+    r.device === 'mobile'
+      ? 'スマホの並び（layout.mobile.order）で'
+      : r.device === 'desktop'
+        ? 'PC の並び（layout.desktop.order）で'
+        : '共通の並びで';
+  return `${who} を、${dev}${where}に置いてください（ほかの部品の相対の順は変えない）`;
+}
+
+/** 追加の決まりの説明（モデル向け。日本語） */
+export function createText(c: CreateSpec | undefined): string {
+  if (!c) return '';
+  const range = (r: { min: number; max: number | null }) =>
+    r.max === null ? `${r.min} 個以上` : r.min === r.max ? `${r.min} 個` : `${r.min}〜${r.max} 個`;
+  return [
+    c.byType
+      ? `種類は ${Object.entries(c.byType)
+          .map(([t, r]) => `${t} を${range(r)}`)
+          .join('・')}だけ`
+      : '',
+    c.count ? `足すのは${range(c.count)}` : '',
+    c.appendOnly ? '末尾に足す' : '',
+    c.nav ? '足したページごとにメニューの末尾に項目を 1 つ' : '',
+    c.navForAdded ? '足すメニューの項目は足したページへのものだけ' : '',
+    c.navTargets ? `足すメニューの項目の行き先は ${c.navTargets.join('・')} だけ` : '',
+  ]
+    .filter(Boolean)
+    .join('。');
+}
 
 function membershipOk(rule: Membership, before: SiteDocument, after: SiteDocument): boolean {
   const arr = (d: SiteDocument) => {
@@ -1618,7 +3241,10 @@ function membershipOk(rule: Membership, before: SiteDocument, after: SiteDocumen
     const kept = ys.filter((y) => xs.includes(y));
     return kept.join('\n') === xs.filter((x) => ys.includes(x)).join('\n');
   };
-  if (rule.mode === 'add') return a.every((x) => b.includes(x)) && inOrder(a, b);
+  if (rule.mode === 'add') {
+    if (!(a.every((x) => b.includes(x)) && inOrder(a, b))) return false;
+    return createOk(rule, a, b, before, after);
+  }
   if (rule.mode === 'remove') {
     const removed = a.filter((x) => !b.includes(x));
     return (
@@ -1633,6 +3259,46 @@ function membershipOk(rule: Membership, before: SiteDocument, after: SiteDocumen
   if (!rule.ids) return true;
   const rest = (xs: string[]) => xs.filter((x) => !rule.ids!.includes(x)).join('\n');
   return rest(a) === rest(b);
+}
+
+/**
+ * 追加の決まり（P1-A-004 の 7 回目）：足した要素の数・種類（部品の種類・ページの種類）、末尾だけ、足したページごとの
+ * メニューの項目（ちょうど 1 つ）、足したメニューの項目は足したページへのものだけ
+ */
+function createOk(
+  rule: Membership,
+  a: string[],
+  b: string[],
+  before: SiteDocument,
+  after: SiteDocument,
+): boolean {
+  const c = rule.create;
+  if (!c) return true;
+  const added = b.filter((x) => !a.includes(x));
+  const within = (n: number, r?: { min: number; max: number | null }) =>
+    !r || (n >= r.min && (r.max === null || n <= r.max));
+  if (!within(added.length, c.count)) return false;
+  if (c.byType) {
+    const arr = rule.path.slice(0, -2);
+    const counts: Record<string, number> = {};
+    for (const id of added) {
+      const x = valueAt(after, `${arr}[${id}]`) as { type?: string; kind?: string } | undefined;
+      const t = x?.type ?? x?.kind ?? '';
+      if (!(t in c.byType)) return false;
+      counts[t] = (counts[t] ?? 0) + 1;
+    }
+    for (const [t, r] of Object.entries(c.byType)) if (!within(counts[t] ?? 0, r)) return false;
+  }
+  if (c.appendOnly && b.slice(0, a.length).join('\n') !== a.join('\n')) return false;
+  const navBefore = new Set(before.navigation.items.map((n) => n.id));
+  const newNav = after.navigation.items.filter((n) => !navBefore.has(n.id));
+  const pagesBefore = new Set(before.pages.map((p) => p.id));
+  const addedPages = after.pages.filter((p) => !pagesBefore.has(p.id)).map((p) => p.id);
+  if (c.nav && !added.every((id) => newNav.filter((n) => n.pageId === id).length === 1))
+    return false;
+  if (c.navForAdded && !newNav.every((n) => addedPages.includes(n.pageId))) return false;
+  if (c.navTargets && !newNav.every((n) => c.navTargets!.includes(n.pageId))) return false;
+  return true;
 }
 
 /** 文書全体の表記のパス（`pages[P].sections[S].props.heading`・`navigation.items[N].label`）の値 */
