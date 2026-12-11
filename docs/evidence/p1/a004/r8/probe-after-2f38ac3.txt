@@ -1,0 +1,90 @@
+# 契約の確かめ（コード 2f38ac3）：同じ文書・同じ候補で resolveEditContract の契約と contractViolations の結果を並べた。ACCEPT＝契約に合う（保存・提案できる）、REJECT＝外れ（理由の種類）、ASK＝推論の前に確かめる
+
+=== F1: Change the homepage hero heading to "New Light" and change the product page hero subheading to "New Description"
+ clauses=2 pageRefs=[{"text":"homepage","kind":"home","role":"locator"},{"text":"product","kind":"product","role":"locator"}] focus=["page:pg_home000001","page:pg_prod000001"]
+ permit ["pages[pg_home000001].sections[sec_hero000001].props.heading","pages[pg_prod000001].sections[sec_phero00001].props.subheading"] 
+ membership [] 
+ values [] 
+ literals [{"path":"pages[pg_home000001].sections[sec_hero000001].props.heading","field":"heading","values":["New Light"]},{"path":"pages[pg_prod000001].sections[sec_phero00001].props.subheading","field":"subheading","values":["New Description"]}]
+  REJECT both on home (wrong) outside,literal
+  ACCEPT correct
+  REJECT swapped pages (wrong) outside,outside,literal
+
+=== F2: Add a FAQ section and add a section
+ clauses=2 pageRefs=[] focus=["page:pg_home000001"]
+ permit [] 
+ membership [{"path":"pages[pg_home000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":1,"max":1},"*":{"min":1,"max":1}},"count":{"min":2,"max":2}}}] 
+ values [] 
+ literals []
+  REJECT two text (wrong) membership
+  ACCEPT faq + text (right)
+  REJECT faq only (wrong count) membership
+
+=== F3: 回転だけ半分に
+ clauses=0 pageRefs=[] focus=["scene:pg_prod000001"]
+ permit ["pages[pg_prod000001].scene.motion.rotateSpeed"] 
+ membership [] 
+ values [{"path":"pages[pg_prod000001].scene","expect":{"kind":"present"}},{"path":"pages[pg_prod000001].scene.motion.rotateSpeed","expect":{"kind":"equals","value":"3"},"required":true}] 
+ literals []
+  ACCEPT speed 3 (right)
+  REJECT speed 9 (wrong) value
+  REJECT speed 3 + autoRotate false (wrong) outside
+
+=== V1 one predicate cross-page: Change the homepage hero heading to "New Light" and the product page hero subheading to "New Description"
+ clauses=2 pageRefs=[{"text":"homepage","kind":"home","role":"locator"},{"text":"product","kind":"product","role":"locator"}] focus=["page:pg_home000001","page:pg_prod000001"]
+ permit ["pages[pg_home000001].sections[sec_hero000001].props.heading","pages[pg_prod000001].sections[sec_phero00001].props.subheading"] 
+ membership [] 
+ values [] 
+ literals [{"path":"pages[pg_home000001].sections[sec_hero000001].props.heading","field":"heading","values":["New Light"]},{"path":"pages[pg_prod000001].sections[sec_phero00001].props.subheading","field":"subheading","values":["New Description"]}]
+  REJECT both on home (wrong) outside,literal
+  ACCEPT correct
+
+=== V2 same page two sections: Change the hero heading to "New Light" and change the features heading to "Why us"
+ clauses=2 pageRefs=[] focus=["page:pg_home000001"]
+ permit ["pages[pg_home000001].sections[sec_hero000001].props.heading","pages[pg_home000001].sections[sec_feat000001].props.heading"] 
+ membership [] 
+ values [] 
+ literals [{"path":"pages[pg_home000001].sections[sec_hero000001].props.heading","field":"heading","values":["New Light"]},{"path":"pages[pg_home000001].sections[sec_feat000001].props.heading","field":"heading","values":["Why us"]}]
+  REJECT swapped (wrong) literal,literal
+  ACCEPT correct
+
+=== V3 same page two sections different fields: Change the hero heading to "New Light" and change the features subheading to "Why us"
+ clauses=2 pageRefs=[] focus=["page:pg_home000001"]
+ ASK field_not_found
+
+=== V4 ja cross-page: トップのメインビジュアルの見出しを「新しい光」に変えて、製品ページのメインビジュアルの小見出しを「新しい説明」に変えて
+ clauses=2 pageRefs=[{"text":"トップ","kind":"home","role":"locator"},{"text":"製品","kind":"product","role":"locator"}] focus=["page:pg_home000001","page:pg_prod000001"]
+ permit ["pages[pg_home000001].sections[sec_hero000001].props.heading","pages[pg_prod000001].sections[sec_phero00001].props.subheading"] 
+ membership [] 
+ values [] 
+ literals [{"path":"pages[pg_home000001].sections[sec_hero000001].props.heading","field":"heading","values":["新しい光"]},{"path":"pages[pg_prod000001].sections[sec_phero00001].props.subheading","field":"subheading","values":["新しい説明"]}]
+  REJECT both on home (wrong) outside,literal
+  ACCEPT correct
+
+=== V5 broadcast: Change the hero heading on the homepage and the product page to "New Light"
+ clauses=0 pageRefs=[{"text":"homepage","kind":"home","role":"locator"},{"text":"product","kind":"product","role":"locator"}] focus=["page:pg_home000001","page:pg_prod000001"]
+ ASK ambiguous_target
+
+=== V6 add typed+untyped ja: よくある質問の部品を追加して、部品を1つ追加して
+ clauses=2 pageRefs=[] focus=["page:pg_home000001"]
+ permit [] 
+ membership [{"path":"pages[pg_home000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":1,"max":1},"*":{"min":1,"max":1}},"count":{"min":2,"max":2}}}] 
+ values [] 
+ literals []
+  REJECT two text (wrong) membership
+
+=== V7 rotation to 3: 回転を3にして
+ clauses=0 pageRefs=[] focus=["scene:pg_prod000001"]
+ permit ["pages[pg_prod000001].scene.motion.rotateSpeed"] 
+ membership [] 
+ values [{"path":"pages[pg_prod000001].scene","expect":{"kind":"present"}},{"path":"pages[pg_prod000001].scene.motion.rotateSpeed","expect":{"kind":"equals","value":"3"},"required":true}] 
+ literals []
+  REJECT speed 3 + autoRotate false (wrong) outside
+
+=== V8 stop rotation: 回転を止めて
+ clauses=0 pageRefs=[] focus=["scene:pg_prod000001"]
+ permit ["pages[pg_prod000001].scene.motion.autoRotate","pages[pg_prod000001].scene.motion.rotateSpeed"] 
+ membership [] 
+ values [{"path":"pages[pg_prod000001].scene","expect":{"kind":"present"}}] 
+ literals []
+  ACCEPT autoRotate false

@@ -1,0 +1,163 @@
+# 構造の受け入れの表 apps/web/src/server/ai/p1/contract.r8.test.ts を 2f38ac3 で流した結果。行は gate-after-2f38ac3.jsonl
+
+ RUN  v4.1.12 <リポジトリ>/apps/web
+
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeHeading・ja・推論の結果 page:pg_home000001 47ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeHeading・ja・推論の結果 page:pg_prod000001 7ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeHeading・en・推論の結果 page:pg_home000001 13ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeHeading・en・推論の結果 page:pg_prod000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeHeading・ko・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeHeading・ko・推論の結果 page:pg_prod000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSubheading・ja・推論の結果 page:pg_home000001 7ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSubheading・ja・推論の結果 page:pg_prod000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSubheading・en・推論の結果 page:pg_home000001 13ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSubheading・en・推論の結果 page:pg_prod000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSubheading・ko・推論の結果 page:pg_home000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSubheading・ko・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeFeatures・ja・推論の結果 page:pg_home000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeFeatures・ja・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeFeatures・en・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeFeatures・en・推論の結果 page:pg_prod000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeFeatures・ko・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeFeatures・ko・推論の結果 page:pg_prod000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・ja・推論の結果 page:pg_home000001 8ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・ja・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・en・推論の結果 page:pg_home000001 9ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・en・推論の結果 page:pg_prod000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・ko・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・ko・推論の結果 page:pg_prod000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSpeed2・ja・推論の結果 page:pg_home000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSpeed2・ja・推論の結果 page:pg_prod000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSpeed2・en・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSpeed2・en・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSpeed2・ko・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodSpeed2・ko・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addFaq・ja・推論の結果 page:pg_home000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addFaq・ja・推論の結果 page:pg_prod000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addFaq・en・推論の結果 page:pg_home000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addFaq・en・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addFaq・ko・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addFaq・ko・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addAny・ja・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addAny・ja・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addAny・en・推論の結果 page:pg_home000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addAny・en・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addAny・ko・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > addAny・ko・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > hideFeatMobile・ja・推論の結果 page:pg_home000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > hideFeatMobile・ja・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > hideFeatMobile・en・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > hideFeatMobile・en・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > hideFeatMobile・ko・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > hideFeatMobile・ko・推論の結果 page:pg_prod000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeCtaToProd・ja・推論の結果 page:pg_home000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeCtaToProd・ja・推論の結果 page:pg_prod000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeCtaToProd・en・推論の結果 page:pg_home000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeCtaToProd・en・推論の結果 page:pg_prod000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeCtaToProd・ko・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeCtaToProd・ko・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・ja・推論の結果 page:pg_home000001 7ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・ja・推論の結果 page:pg_prod000001 7ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・en・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・en・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・ko・推論の結果 page:pg_home000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・ko・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・同じ項目・ja・推論の結果 page:pg_home000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・同じ項目・ja・推論の結果 page:pg_prod000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・同じ項目・en・推論の結果 page:pg_home000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・同じ項目・en・推論の結果 page:pg_prod000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・同じ項目・ko・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・同じ項目・ko・推論の結果 page:pg_prod000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・ja・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・ja・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・en・推論の結果 page:pg_home000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・en・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・ko・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・ko・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・ja・推論の結果 page:pg_home000001 7ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・ja・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・en・推論の結果 page:pg_home000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・en・推論の結果 page:pg_prod000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・ko・推論の結果 page:pg_home000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・ko・推論の結果 page:pg_prod000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・ja・推論の結果 page:pg_home000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・ja・推論の結果 page:pg_prod000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・en・推論の結果 page:pg_home000001 3ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・en・推論の結果 page:pg_prod000001 4ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・ko・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・ko・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・ja・推論の結果 page:pg_home000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・ja・推論の結果 page:pg_prod000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・en・推論の結果 page:pg_home000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・en・推論の結果 page:pg_prod000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・ko・推論の結果 page:pg_home000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・ko・推論の結果 page:pg_prod000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・ja・推論の結果 page:pg_home000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・ja・推論の結果 page:pg_prod000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・en・推論の結果 page:pg_home000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・en・推論の結果 page:pg_prod000001 7ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・ko・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・ko・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 文言と禁止・ja・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 文言と禁止・ja・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 文言と禁止・en・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 文言と禁止・en・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 文言と禁止・ko・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 文言と禁止・ko・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・ja・推論の結果 page:pg_home000001 7ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・ja・推論の結果 page:pg_prod000001 7ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・en・推論の結果 page:pg_home000001 6ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・en・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・ko・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・ko・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・ja・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・ja・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・en・推論の結果 page:pg_home000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・en・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・ko・推論の結果 page:pg_home000001 8ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・ko・推論の結果 page:pg_prod000001 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ数値の項目への倍率と数値・ja・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ数値の項目への倍率と数値・ja・推論の結果 page:pg_prod000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ数値の項目への倍率と数値・en・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ数値の項目への倍率と数値・en・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ数値の項目への倍率と数値・ko・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ数値の項目への倍率と数値・ko・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ項目への食い違う文言・ja・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ項目への食い違う文言・ja・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ項目への食い違う文言・en・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ項目への食い違う文言・en・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ項目への食い違う文言・ko・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 同じ項目への食い違う文言・ko・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・ja・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・ja・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・en・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・en・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・ko・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・ko・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 名指ししたページにない部品（引き継いだページで決まらない）・ja・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 名指ししたページにない部品（引き継いだページで決まらない）・ja・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 名指ししたページにない部品（引き継いだページで決まらない）・en・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 名指ししたページにない部品（引き継いだページで決まらない）・en・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 名指ししたページにない部品（引き継いだページで決まらない）・ko・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 名指ししたページにない部品（引き継いだページで決まらない）・ko・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 端末を一部の操作だけに書いた並び・表示の合成・ja・推論の結果 page:pg_home000001 2ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 端末を一部の操作だけに書いた並び・表示の合成・ja・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 端末を一部の操作だけに書いた並び・表示の合成・en・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 端末を一部の操作だけに書いた並び・表示の合成・en・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 端末を一部の操作だけに書いた並び・表示の合成・ko・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 端末を一部の操作だけに書いた並び・表示の合成・ko・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ja・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ja・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・en・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・en・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ko・推論の結果 page:pg_home000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ko・推論の結果 page:pg_prod000001 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 表は 10 の観点をすべて含む 1ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：追加の決まりの合成の形 > 「よくある質問を足して、部品を 1 つ足して」は合わせて 2 つ、そのうちよくある質問が 1 つ以上 5ms
+ ✓ src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：追加の決まりの合成の形 > 数値の絞り込み：「回転だけ半分に」は回転の速さだけ（自動回転は変えさせない）・「回転を止めて」は自動回転を許す 2ms
+
+ Test Files  1 passed (1)
+      Tests  153 passed (153)
+   Start at  09:37:20
+   Duration  1.33s (transform 397ms, setup 0ms, import 567ms, tests 624ms, environment 0ms)
+
