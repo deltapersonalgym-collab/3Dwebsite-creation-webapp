@@ -2701,3 +2701,135 @@ describe('P1-A-004（7 回目・追加の監査 A〜E）：実際のジョブと
     await expectNothingSaved(was, run.id);
   });
 });
+
+/**
+ * P1-A-004（7 回目）の回帰 F25：部品の AI の提案ボタン（3D を選んだときの「回転だけ半分に」「照明を暖かく」）は、述語を
+ * 省いた依頼を、画面の範囲（scene:）と変えてよい項目（studio/model.ts の allowedPathsFor）で送る。`1f20dc6` で状態・
+ * 倍率・数の値を新しい文言にしないようにしたとき、変える言葉まで落ち、確かめに倒れていた（P1 の手順の画面の試験で
+ * 見つけた）。述語のない依頼も、決まった値（半分・3）と項目（回転の速さ・照明）の契約で、実際のジョブと PostgreSQL を通す
+ */
+describe('P1-A-004（7 回目）：部品の AI の述語のない依頼（F25、実際のジョブと PostgreSQL）', () => {
+  const SCENE_PART = [
+    'motion',
+    'lighting',
+    'camera',
+    'background',
+    'mobile',
+    'steps',
+    'hotspots',
+    'alt',
+  ];
+  const part = (instruction: string, loc: Loc, mode: 'apply' | 'propose' = 'apply'): EditBody => ({
+    instruction,
+    scope: [`scene:${PROD}`],
+    allowedPaths: SCENE_PART,
+    responseLocale: loc,
+    mode,
+  });
+  const speed = (v: number, extra: Record<string, unknown> = {}) =>
+    prodOut([
+      { op: 'update_scene', pageId: PROD, changes: { motion: { rotateSpeed: v }, ...extra } },
+    ]);
+  const warm = (extra: Record<string, unknown> = {}) =>
+    prodOut([
+      { op: 'update_scene', pageId: PROD, changes: { lighting: { preset: 'warm' }, ...extra } },
+    ]);
+  async function prepare() {
+    await clearLeftoverJobs();
+    await seed(owner.ctx, siteId, koreanSite(withCtaSection()));
+  }
+  type F25 = { name: string; body: EditBody; wrong: { ops: unknown[] }; right: { ops: unknown[] } };
+  const CASES: F25[] = [
+    {
+      name: '「回転だけ半分に」（日本語・提案。今は 6）で、2 倍にする',
+      body: part('回転だけ半分に', 'ja', 'propose'),
+      wrong: speed(12),
+      right: speed(3),
+    },
+    {
+      name: '「회전만 절반으로」（韓国語・直接保存）で、半分にしてカメラも変える',
+      body: part('회전만 절반으로', 'ko'),
+      wrong: speed(3, { camera: { distance: 2 } }),
+      right: speed(3),
+    },
+    {
+      name: '「Rotation speed to 3」（英語・直接保存）で、9 にする',
+      body: part('Rotation speed to 3', 'en'),
+      wrong: speed(9),
+      right: speed(3),
+    },
+    {
+      name: '「回転の速さを3に」（日本語・直接保存）で、9 にする',
+      body: part('回転の速さを3に', 'ja'),
+      wrong: speed(9),
+      right: speed(3),
+    },
+    {
+      name: '「照明を暖かく」（日本語・提案）で、照明と一緒に回転を変える',
+      body: part('照明を暖かく', 'ja', 'propose'),
+      wrong: warm({ motion: { rotateSpeed: 3 } }),
+      right: warm(),
+    },
+  ];
+
+  it.each(CASES)('$name：正しい出力は 1 回の推論で、その変化だけを保存・提案する', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    scripted = [c.right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, c.right.ops as never).document,
+    );
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: 1,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      expect(await proposalDelta(run.id)).toEqual(expected);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  it.each(CASES)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    scripted = [c.wrong, c.wrong];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, code: run.error?.code, calls: requests.length }).toEqual({
+      status: 'failed',
+      code: 'ai_out_of_scope',
+      calls: 2,
+    });
+    await expectNothingSaved(was, run.id);
+  });
+
+  it.each(CASES)('$name：直しの出力が契約に合えば、それだけを保存・提案する', async (c) => {
+    await prepare();
+    const was = await snapshot();
+    scripted = [c.wrong, c.right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, c.right.ops as never).document,
+    );
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: 2,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+});

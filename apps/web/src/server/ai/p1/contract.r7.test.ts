@@ -459,6 +459,8 @@ interface Cell {
   state?: keyof typeof STATES;
   /** 利用者の選んだ範囲（既定はトップのページ） */
   scope?: string[];
+  /** 画面が渡す変えてよい項目（部品の AI。既定はなし） */
+  allowedPaths?: string[];
   texts: Record<Loc, string[]>;
   /** 確かめる理由（| で複数）。あれば契約を作らない */
   ask?: string;
@@ -472,6 +474,17 @@ const T = (ja: string[], en: string[], ko: string[]) => ({ ja, en, ko });
 const ONLY_HOME = [`page:${HOME}`];
 const ONLY_PROD = [`page:${PROD}`];
 const ONLY_CONTACT = [`page:${CONTACT}`];
+/** 3D を選んだ部品の AI が渡す、変えてよい項目（studio/model.ts の allowedPathsFor と同じ） */
+const SCENE_PART = [
+  'motion',
+  'lighting',
+  'camera',
+  'background',
+  'mobile',
+  'steps',
+  'hotspots',
+  'alt',
+];
 
 const CELLS: Cell[] = [
   // ---- 見出し ----
@@ -953,6 +966,47 @@ const CELLS: Cell[] = [
       ['3D 회전 속도만 절반으로 줄여 주세요'],
     ),
     allowed: ['scSpeed3'],
+  },
+  // 部品の AI の提案ボタン（3D を選んだときの「回転だけ半分に」「照明を暖かく」）と同じ形：述語のない依頼・画面の範囲
+  // （scene:）と変えてよい項目（studio/model.ts の allowedPathsFor）。P1 の手順の画面の試験で見つけた回帰（F25）
+  {
+    family: 'scene',
+    op: 'update',
+    note: '部品の AI の提案：述語のない「回転だけ半分に」（F25）',
+    scope: [`scene:${PROD}`],
+    allowedPaths: SCENE_PART,
+    texts: T(
+      ['回転だけ半分に', '回転を半分に'],
+      ['Only the rotation in half', 'Rotation speed in half'],
+      ['회전만 절반으로', '회전을 절반으로'],
+    ),
+    allowed: ['scSpeed3'],
+  },
+  {
+    family: 'scene',
+    op: 'update',
+    note: '部品の AI：述語のない決まった値（F25）',
+    scope: [`scene:${PROD}`],
+    allowedPaths: SCENE_PART,
+    texts: T(
+      ['回転の速さを3に', '回転の速さだけ3に。'],
+      ['Rotation speed to 3'],
+      ['회전 속도를 3으로'],
+    ),
+    allowed: ['scSpeed3'],
+  },
+  {
+    family: 'scene',
+    op: 'update',
+    note: '部品の AI の提案：述語のない「照明を暖かく」（F25）',
+    scope: [`scene:${PROD}`],
+    allowedPaths: SCENE_PART,
+    texts: T(
+      ['照明を暖かく', '照明だけ暖かく'],
+      ['Only make the lighting warmer'],
+      ['조명을 따뜻하게', '조명만 따뜻하게'],
+    ),
+    allowed: ['scLight'],
   },
   {
     family: 'scene',
@@ -1792,7 +1846,7 @@ function runCell(c: Cell): string[] {
           ? pf
           : resolveEditContract(intent, {
               userScope: scope,
-              allowedPaths: null,
+              allowedPaths: c.allowedPaths ?? null,
               focus: pf.focus,
               doc,
               responseLocale: lang,
