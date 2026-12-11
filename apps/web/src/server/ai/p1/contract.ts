@@ -548,10 +548,13 @@ function mergeContracts(parts: EditContract[], loc: Loc): ContractResult {
     values.set(v.path, v);
   }
   const membership = new Map<string, Membership>();
+  // 並びごとの、足す節の数
+  const adders = new Map<string, number>();
   for (const m of parts.flatMap((p) => p.membership)) {
     const was = membership.get(m.path);
     if (!was) {
       membership.set(m.path, { ...m, ...(m.ids ? { ids: [...m.ids] } : {}) });
+      if (m.mode === 'add') adders.set(m.path, 1);
       continue;
     }
     if (was.mode !== m.mode)
@@ -560,11 +563,25 @@ function mergeContracts(parts: EditContract[], loc: Loc): ContractResult {
         en: 'The request asks for different kinds of change (add, remove, reorder) to the same list. Split the changes and ask one at a time.',
         ko: '요청에서 같은 목록에 추가·삭제·순서 변경을 함께 요청했습니다. 변경을 나누어 하나씩 요청해 주세요.',
       });
+    const create = was.create || m.create ? mergeCreate(was.create, m.create) : undefined;
+    if (create === null) return ask('create_binding_unresolved', createBindingQuestion());
     membership.set(m.path, {
       ...was,
       ...(was.ids && m.ids ? { ids: [...new Set([...was.ids, ...m.ids])] } : { ids: undefined }),
-      ...(was.create || m.create ? { create: mergeCreate(was.create, m.create) } : {}),
+      ...(create ? { create } : {}),
     });
+    adders.set(m.path, (adders.get(m.path) ?? 0) + 1);
+  }
+  // 2 つ以上の節が同じ並びに足し、どれかの節が足す要素の位置（「特長の下に」「末尾に」）を決めていれば、どの足した要素が
+  // どの位置かを結び付けられないので確かめる（位置の決まりを、ほかの節の足した要素に当てない・外さない。8 回目）
+  for (const [path, n] of adders) {
+    const pageId = /^pages\[([^\]]+)\]\.sections\[\]$/.exec(path)?.[1];
+    if (
+      n >= 2 &&
+      pageId &&
+      parts.some((p) => p.positions.some((r) => r.page === pageId && r.ids === null))
+    )
+      return ask('create_binding_unresolved', createBindingQuestion());
   }
   const targets = new Set(
     parts.map((p) => (p.target ? `${p.target.pageId}/${p.target.sectionId}` : '')),
@@ -605,24 +622,55 @@ function omitIds(m: Membership): Membership {
   return rest;
 }
 
-function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): CreateSpec {
-  const add = (x?: { min: number; max: number | null }, y?: { min: number; max: number | null }) =>
-    x && y
-      ? { min: x.min + y.min, max: x.max === null || y.max === null ? null : x.max + y.max }
-      : (x ?? y);
-  const byType: Record<string, { min: number; max: number | null }> = { ...(a?.byType ?? {}) };
-  for (const [k, v] of Object.entries(b?.byType ?? {})) byType[k] = add(byType[k], v)!;
-  // 種類を決めた追加と決めない追加を合わせたら、種類は決めない（数だけ）
-  const typed = !!a?.byType && !!b?.byType;
+/** 種類を決めない追加の枠（足す要素の種類を決めない節の分） */
+export const ANY_TYPE = '*';
+type Range = { min: number; max: number | null };
+const sumRange = (x: Range, y: Range): Range => ({
+  min: x.min + y.min,
+  max: x.max === null || y.max === null ? null : x.max + y.max,
+});
+/** 追加の決まりの全体の数（決めていなければ、種類ごとの数の和。どちらもなければ上限なし） */
+function createCount(c: CreateSpec | undefined): Range {
+  if (c?.count) return c.count;
+  if (c?.byType) return Object.values(c.byType).reduce(sumRange, { min: 0, max: 0 });
+  return { min: 0, max: null };
+}
+
+/**
+ * 2 つの節の追加の決まりを合わせる（P1-A-004 の 8 回目）。種類を決めた節の種類と数は、種類を決めない節と合わせても
+ * 落とさない：種類を決めない節の分は「どの種類でも」の枠（ANY_TYPE）にする（「よくある質問を足して、部品を 1 つ足して」
+ * は、合わせて 2 つ、そのうちよくある質問が 1 つ以上）。文言・メニュー・末尾の決まりは両方を残す。行き先を決めたメニューの
+ * 項目と決めない項目を合わせると、どの項目がどの行き先か表せないので null（確かめる）
+ */
+function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): CreateSpec | null {
+  if (!!a?.navTargets !== !!b?.navTargets) return null;
+  const buckets = (c: CreateSpec | undefined): Record<string, Range> =>
+    c?.byType ? { ...c.byType } : { [ANY_TYPE]: createCount(c) };
+  const byType = buckets(a);
+  for (const [k, v] of Object.entries(buckets(b)))
+    byType[k] = byType[k] ? sumRange(byType[k], v) : v;
+  const typed = Object.keys(byType).some((k) => k !== ANY_TYPE);
+  const count = sumRange(createCount(a), createCount(b));
   return {
     ...(typed ? { byType } : {}),
-    ...(a?.count || b?.count ? { count: add(a?.count, b?.count) } : {}),
+    ...(count.min > 0 || count.max !== null ? { count } : {}),
     ...(a?.appendOnly || b?.appendOnly ? { appendOnly: true } : {}),
     ...(a?.nav || b?.nav ? { nav: true } : {}),
     ...(a?.navForAdded || b?.navForAdded ? { navForAdded: true } : {}),
+    ...(a?.navTargets && b?.navTargets
+      ? { navTargets: [...new Set([...a.navTargets, ...b.navTargets])] }
+      : {}),
     ...(a?.texts || b?.texts
       ? { texts: [...new Set([...(a?.texts ?? []), ...(b?.texts ?? [])])] }
       : {}),
+  };
+}
+
+function createBindingQuestion(): Record<Loc, string> {
+  return {
+    ja: '依頼の中で、いくつかの追加の決まり（足すものの種類・場所・行き先）を、どの追加に当てるか決まりません。追加を分けて、1 つずつ依頼してください。',
+    en: "The request has several additions, and it isn't clear which kind, place or destination belongs to which one. Split the additions and ask one at a time.",
+    ko: '요청에 여러 추가가 있어, 어떤 종류·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요.',
   };
 }
 
@@ -3422,8 +3470,8 @@ export function createText(c: CreateSpec | undefined): string {
   return [
     c.byType
       ? `種類は ${Object.entries(c.byType)
-          .map(([t, r]) => `${t} を${range(r)}`)
-          .join('・')}だけ`
+          .map(([t, r]) => `${t === ANY_TYPE ? 'どの種類でも' : t} を${range(r)}`)
+          .join('・')}${ANY_TYPE in c.byType ? '' : 'だけ'}`
       : '',
     c.count ? `足すのは${range(c.count)}` : '',
     c.appendOnly ? '末尾に足す' : '',
@@ -3489,10 +3537,30 @@ function createOk(
     for (const id of added) {
       const x = valueAt(after, `${arr}[${id}]`) as { type?: string; kind?: string } | undefined;
       const t = x?.type ?? x?.kind ?? '';
-      if (!(t in c.byType)) return false;
       counts[t] = (counts[t] ?? 0) + 1;
     }
-    for (const [t, r] of Object.entries(c.byType)) if (!within(counts[t] ?? 0, r)) return false;
+    // 名指しした種類の枠と「どの種類でも」の枠（8 回目）：名指しした種類は下限を満たし、上限を超えた分と名指ししない種類は
+    // 「どの種類でも」の枠に入る。その枠の数が、枠の範囲に収まる割り当てがあること（枠がなければ、名指しした種類だけ）
+    const any = c.byType[ANY_TYPE];
+    let wMin = 0;
+    let wMax = 0;
+    for (const [t, n] of Object.entries(counts)) {
+      const r = t === ANY_TYPE ? undefined : c.byType[t];
+      if (!r) {
+        if (!any) return false;
+        wMin += n;
+        wMax += n;
+        continue;
+      }
+      if (n < r.min) return false;
+      const most = r.max === null ? n : Math.min(r.max, n);
+      if (!any && most < n) return false;
+      wMin += n - most;
+      wMax += n - r.min;
+    }
+    for (const [t, r] of Object.entries(c.byType))
+      if (t !== ANY_TYPE && !(t in counts) && r.min > 0) return false;
+    if (any && (wMax < any.min || (any.max !== null && wMin > any.max))) return false;
   }
   if (c.appendOnly && b.slice(0, a.length).join('\n') !== a.join('\n')) return false;
   const navBefore = new Set(before.navigation.items.map((n) => n.id));
