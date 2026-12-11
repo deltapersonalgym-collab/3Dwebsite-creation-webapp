@@ -124,6 +124,8 @@ interface Atom {
   wrongs: Record<string, (l: Loc) => Mut>;
   /** 正しい変化をしないと、決まりを満たさない（文言・値・追加・表示）。禁止の節は false */
   required: boolean;
+  /** 依頼の前の文書の準備（9 回目：消す画像・消す CTA の部品を置く） */
+  prep?: Mut;
 }
 
 const L = {
@@ -378,6 +380,8 @@ const ASK: { note: string; dims: number[]; text: Record<Loc, string> }[] = [
 const LOCATED: string[][] = [[`page:${HOME}`], [`page:${PROD}`]];
 
 interface Row {
+  /** 9 回目に足した行（8 回目の 804 行と分けて数える） */
+  round?: 9;
   kind: 'atom' | 'pair' | 'ask';
   note: string;
   dims: number[];
@@ -425,11 +429,21 @@ function judge(
   text: string,
   lang: Loc,
   located: string[],
+  round?: 9,
 ): string[] {
   const misses: string[] = [];
   const doc = baseDoc();
+  for (const a of atoms) a.prep?.(doc);
   const r = resolve(text, lang, located, doc);
-  const base = { kind, note, dims, lang, located: located.join(','), text };
+  const base = {
+    ...(round ? { round } : {}),
+    kind,
+    note,
+    dims,
+    lang,
+    located: located.join(','),
+    text,
+  };
   if ('question' in r) {
     rows.push({ ...base, candidate: '-', expected: 'pass', got: `ask:${r.reason}` });
     return [`${text}（${located}）：契約が決まらない（${r.reason}：${r.question.slice(0, 80)}）`];
@@ -598,5 +612,452 @@ describe('P1-A-004（8 回目）：追加の決まりの合成の形', () => {
     expect('contract' in stop && stop.contract.permit).toContain(
       `pages[${PROD}].scene.motion.autoRotate`,
     );
+  });
+});
+
+/**
+ * P1-A-004（9 回目）：同じ表に、追加の結び付け（種類・文言・行き先）と、別々に頼まれた操作の実行の義務（増減・位置・付け
+ * 外し・削除）の合成を足す。8 回目の 804 行はそのまま（行の round で分けて数える）
+ */
+const A9 = {
+  alpha: { ja: 'アルファ', en: 'Alpha', ko: '알파' },
+  other: { ja: 'ガンマ', en: 'Gamma', ko: '감마' },
+};
+const CTAS = 'sec_ctas000001';
+const NAMFAQ = 'sec_namfaq0001';
+const ASSET_A = 'ast_000000000001';
+const ASSET_B = 'ast_000000000002';
+const addNamed =
+  (pid: string, id: string, type: string, heading: string): Mut =>
+  (d) => {
+    const items =
+      type === 'faq'
+        ? [{ id: `itm_${id.slice(4, 14)}`, question: 'Q', answer: 'A' }]
+        : [{ id: `itm_${id.slice(4, 14)}`, title: 'T', body: 'B' }];
+    page(d, pid).sections.push({ id, type, props: { heading, items } } as unknown as Section);
+  };
+const navTo =
+  (id: string, pageId: string, first = false): Mut =>
+  (d) => {
+    const item = { id, label: 'Item', pageId };
+    if (first) d.navigation.items.unshift(item);
+    else d.navigation.items.push(item);
+  };
+const lighting = (d: Doc, pid: string) =>
+  (page(d, pid).scene as unknown as { lighting: { intensity: number } }).lighting;
+const intensity =
+  (pid: string, v: number): Mut =>
+  (d) => {
+    lighting(d, pid).intensity = v;
+  };
+/** 部品を、基準の部品の直後へ動かす */
+const moveAfter =
+  (pid: string, id: string, ref: string): Mut =>
+  (d) => {
+    const s = page(d, pid).sections;
+    const [x] = s.splice(
+      s.findIndex((y) => y.id === id),
+      1,
+    );
+    s.splice(s.findIndex((y) => y.id === ref) + 1, 0, x!);
+  };
+const removeSection =
+  (pid: string, id: string): Mut =>
+  (d) => {
+    const s = page(d, pid).sections;
+    s.splice(
+      s.findIndex((y) => y.id === id),
+      1,
+    );
+  };
+const media =
+  (pid: string, sid: string, assetId: string | null): Mut =>
+  (d) => {
+    if (assetId === null) delete sec(d, pid, sid).props.media;
+    else sec(d, pid, sid).props.media = { assetId, alt: 'x' };
+  };
+const withMedia: Mut = (d) => {
+  media(HOME, HERO, ASSET_A)(d);
+  media(PROD, PHERO, ASSET_A)(d);
+};
+const withCtaSection: Mut = (d) => {
+  if (page(d, HOME).sections.some((x) => x.id === CTAS)) return;
+  page(d, HOME).sections.push({
+    id: CTAS,
+    type: 'cta',
+    props: {
+      heading: 'お問い合わせ',
+      primaryCta: { label: '資料を請求', action: { type: 'page', pageId: 'pg_cont000001' } },
+    },
+  } as unknown as Section);
+};
+
+const ATOMS9: Record<string, Atom> = {
+  // A：種類と文言の結び付け（1 つの追加）
+  namedFaq: {
+    dims: [1, 6, 7, 8],
+    text: {
+      ja: 'トップに「アルファ」というよくある質問の部品を追加して',
+      en: 'Add a FAQ section named "Alpha" to the homepage',
+      ko: '홈페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요',
+    },
+    correct: (l) => addNamed(HOME, NAMFAQ, 'faq', A9.alpha[l]),
+    misbind: (l) => addNamed(PROD, NAMFAQ, 'faq', A9.alpha[l]),
+    wrongs: {
+      // 名前を別の種類の部品に付ける（よくある質問は名前なし）
+      nameOnOtherType: (l) => (d) => {
+        sec(d, HOME, NAMFAQ).props.heading = 'FAQ';
+        addNamed(HOME, 'sec_namtxt0001', 'features', A9.alpha[l])(d);
+      },
+      otherName: (l) => (d) => {
+        sec(d, HOME, NAMFAQ).props.heading = A9.other[l];
+      },
+      extra: () => addSection(HOME, 'sec_newext0003', 'text'),
+    },
+    required: true,
+  },
+  // A3：メニューの項目の行き先（1 つの追加）
+  navHome: {
+    dims: [6, 7],
+    text: {
+      ja: 'メニューにトップへの項目を追加して',
+      en: 'Add a navigation item linking to the homepage',
+      ko: '메뉴에 홈페이지로 가는 항목을 추가해 주세요',
+    },
+    correct: () => navTo('nav_newhome001', HOME),
+    misbind: () => navTo('nav_newhome001', PROD),
+    wrongs: {
+      extra: () => navTo('nav_newextr001', HOME),
+    },
+    required: true,
+  },
+  navProd: {
+    dims: [6, 7],
+    text: {
+      ja: 'メニューに製品ページへの項目を追加して',
+      en: 'Add a navigation item linking to the product page',
+      ko: '메뉴에 제품 페이지로 가는 항목을 추가해 주세요',
+    },
+    correct: () => navTo('nav_newprod001', PROD),
+    misbind: () => navTo('nav_newprod001', HOME),
+    wrongs: {
+      first: () => (d) => {
+        const items = d.navigation.items;
+        const i = items.findIndex((x) => x.id === 'nav_newprod001');
+        const [x] = items.splice(i, 1);
+        items.unshift(x!);
+      },
+    },
+    required: true,
+  },
+  // B1：別々に頼まれた増減
+  prodFaster: {
+    dims: [1, 3, 5, 8],
+    text: {
+      ja: '製品ページの3Dの回転を速くして',
+      en: 'Make the product page 3D rotation faster',
+      ko: '제품 페이지의 3D 회전을 더 빠르게 해 주세요',
+    },
+    correct: () => speed(PROD, 9),
+    misbind: () => speed(HOME, 9),
+    wrongs: {
+      slower: () => speed(PROD, 3),
+      autoRotate: () => autoRotate(PROD, false),
+    },
+    required: true,
+  },
+  prodBrighter: {
+    dims: [1, 3, 5, 8],
+    text: {
+      ja: '製品ページの3Dの照明を明るくして',
+      en: 'Make the product page 3D lighting brighter',
+      ko: '제품 페이지의 3D 조명을 더 밝게 해 주세요',
+    },
+    correct: () => intensity(PROD, 1.6),
+    misbind: () => intensity(HOME, 1.6),
+    wrongs: {
+      darker: () => intensity(PROD, 0.6),
+    },
+    required: true,
+  },
+  // B2：位置の決まり
+  moveHeroBelowText: {
+    dims: [1, 2, 5],
+    text: {
+      ja: 'トップのメインビジュアルを本文の部品の下に移動して',
+      en: 'Move the homepage hero below the text section',
+      ko: '홈페이지 히어로를 본문 섹션 아래로 옮겨 주세요',
+    },
+    correct: () => moveAfter(HOME, HERO, TEXT),
+    misbind: () => moveAfter(HOME, FEAT, TEXT),
+    wrongs: {
+      // 本文と特長を入れ替える（動かしてよいのはメインビジュアルだけ。直後でもなくなる）
+      moveOther: () => moveAfter(HOME, TEXT, HERO),
+    },
+    required: true,
+  },
+  // B3：付け外しの義務
+  removeHeroImage: {
+    dims: [1, 2, 3, 5],
+    text: {
+      ja: 'トップのメインビジュアルの画像を削除して',
+      en: 'Remove the homepage hero image',
+      ko: '홈페이지 히어로 이미지를 삭제해 주세요',
+    },
+    correct: () => media(HOME, HERO, null),
+    misbind: () => media(PROD, PHERO, null),
+    wrongs: {
+      // 消さずに差し替える
+      replace: () => media(HOME, HERO, ASSET_B),
+    },
+    required: true,
+    prep: withMedia,
+  },
+  addHeroImage: {
+    dims: [1, 2, 3, 5],
+    text: {
+      ja: 'トップのメインビジュアルに画像を追加して',
+      en: 'Add an image to the homepage hero',
+      ko: '홈페이지 히어로에 이미지를 추가해 주세요',
+    },
+    correct: () => media(HOME, HERO, ASSET_A),
+    misbind: () => media(PROD, PHERO, ASSET_A),
+    wrongs: {
+      otherSection: () => (d) => {
+        sec(d, HOME, FEAT).props.media = { assetId: ASSET_A, alt: 'x' };
+      },
+    },
+    required: true,
+  },
+  // B4：頼まれた削除
+  removeText: {
+    dims: [1, 2, 6],
+    text: {
+      ja: 'トップの本文の部品を削除して',
+      en: 'Remove the homepage text section',
+      ko: '홈페이지 본문 섹션을 삭제해 주세요',
+    },
+    correct: () => removeSection(HOME, TEXT),
+    misbind: () => removeSection(HOME, FEAT),
+    wrongs: {
+      extra: () => removeSection(HOME, FEAT),
+    },
+    required: true,
+    prep: withCtaSection,
+  },
+  removeCta: {
+    dims: [1, 2, 6],
+    text: {
+      ja: 'トップのCTAの部品を削除して',
+      en: 'Remove the homepage CTA section',
+      ko: '홈페이지 CTA 섹션을 삭제해 주세요',
+    },
+    correct: () => removeSection(HOME, CTAS),
+    misbind: () => removeSection(HOME, FEAT),
+    wrongs: {
+      extra: () => removeSection(HOME, FEAT),
+    },
+    required: true,
+    prep: withCtaSection,
+  },
+};
+const ATOM_ALL: Record<string, Atom> = { ...ATOMS, ...ATOMS9 };
+
+/**
+ * 合成：別々に頼まれた操作の義務は、どれも満たすこと（「かつ」）。足す要素ごとの決まりは、その要素に結び付く。4 つ目は、
+ * その言語の言い方では契約を作らずに確かめる（理由まで決める。保守的な確かめで、残る限界として記録する）
+ */
+const PAIRS9: [string, string, string, Partial<Record<Loc, string>>?][] = [
+  ['A：名前付きの型のある追加と、別の部品の文言', 'namedFaq', 'homeHeading'],
+  ['A：名前付きの追加と、同じ種類の名前のない追加', 'namedFaq', 'addFaq'],
+  // 日本語・韓国語の「メニューに…への項目を追加して」を 2 つ並べると、節に分けたときに「メニューに」が節に結び付かない
+  [
+    'A3：メニューの 2 つの行き先',
+    'navHome',
+    'navProd',
+    { ja: 'clause_binding_unresolved', ko: 'clause_binding_unresolved' },
+  ],
+  ['B1：別々の増減（回転と照明）', 'prodFaster', 'prodBrighter'],
+  ['B2：位置と文言', 'moveHeroBelowText', 'homeHeading'],
+  ['B3：画像の削除と文言', 'removeHeroImage', 'homeHeading'],
+  ['B3：画像の追加と文言', 'addHeroImage', 'homeHeading'],
+  ['B4：部品の削除と文言', 'removeText', 'homeHeading'],
+  ['B4：2 つの部品の削除', 'removeText', 'removeCta'],
+];
+
+/** 確かめる合成（理由まで決める）。言語は、その言い方を読む言語だけ */
+const ASK9: {
+  note: string;
+  dims: number[];
+  reason: string;
+  text: Partial<Record<Loc, string>>;
+}[] = [
+  {
+    note: 'A：種類の違う 2 つの名前付きの追加（指摘の文）',
+    dims: [6, 8, 10],
+    reason: 'create_binding_unresolved',
+    text: {
+      ja: compose([ATOMS9.namedFaq!.text.ja, 'トップに「ベータ」という特長の部品を追加して'], 'ja'),
+      en: 'Add a FAQ section named "Alpha" and add a features section named "Beta"',
+      ko: compose(
+        [ATOMS9.namedFaq!.text.ko, '홈페이지에 "베타"라는 특징 섹션을 추가해 주세요'],
+        'ko',
+      ),
+    },
+  },
+  {
+    note: 'A：1 つの述語の、種類の違う 2 つの名前付きの追加',
+    dims: [6, 8, 10],
+    reason: 'create_binding_unresolved',
+    text: { en: 'Add a FAQ section named "Alpha" and a features section named "Beta"' },
+  },
+  {
+    note: 'A：名前付きの型のある追加と、型のない追加',
+    dims: [6, 8, 10],
+    reason: 'create_binding_unresolved',
+    text: {
+      ja: compose([ATOMS9.namedFaq!.text.ja, ATOMS.addAny!.text.ja], 'ja'),
+      en: 'Add a FAQ section named "Alpha" and add a section',
+      ko: compose([ATOMS9.namedFaq!.text.ko, ATOMS.addAny!.text.ko], 'ko'),
+    },
+  },
+  {
+    note: 'A：同じ種類の 2 つの名前付きの追加',
+    dims: [6, 8, 10],
+    reason: 'create_binding_unresolved',
+    text: { en: 'Add a FAQ section named "Alpha" and add a FAQ section named "Beta"' },
+  },
+  {
+    note: 'A：1 つの述語の、種類の違う 2 つの追加（どちらかを落とさない）',
+    dims: [6, 10],
+    reason: 'create_binding_unresolved',
+    text: { en: 'Add a FAQ section and a features section' },
+  },
+  {
+    note: 'A：2 つの名前付きのページの追加',
+    dims: [6, 8, 10],
+    reason: 'create_binding_unresolved',
+    text: { en: 'Add a case study page named "Alpha" and add an about page named "Beta"' },
+  },
+  {
+    note: 'A3：名前と行き先の付いた 2 つのメニューの項目',
+    dims: [7, 8, 10],
+    reason: 'create_binding_unresolved',
+    text: {
+      en: 'Add a menu item named "Alpha" for the product page and add a menu item named "Beta" for the contact page',
+    },
+  },
+  {
+    note: '節に分けると、名指ししたページが節に結び付かない',
+    dims: [1, 7, 10],
+    reason: 'clause_binding_unresolved',
+    text: {
+      ja: 'メニューに製品のページの項目を追加して。メニューに資料請求のページの項目を追加して。',
+    },
+  },
+  {
+    note: '1 つの項目への、言い換えの文言（「A」か「B」）',
+    dims: [8, 10],
+    reason: 'literal_conflict',
+    text: { en: 'Change the homepage hero heading to "Alpha" or "Beta"' },
+  },
+  {
+    note: '頼まれた削除と、削除の禁止',
+    dims: [6, 9, 10],
+    reason: 'prohibition_conflict',
+    text: {
+      ja: 'トップの本文の部品を削除して。部品は削除しないで。',
+      en: 'Remove the homepage text section and do not remove any sections',
+      ko: '홈페이지 본문 섹션을 삭제해 주세요. 섹션은 삭제하지 마세요.',
+    },
+  },
+  {
+    note: '頼まれた追加と、追加の禁止',
+    dims: [6, 9, 10],
+    reason: 'prohibition_conflict',
+    text: { en: 'Add a FAQ section to the homepage and do not add any sections' },
+  },
+  {
+    note: '頼まれた移動と、守る並び',
+    dims: [2, 9, 10],
+    reason: 'prohibition_conflict',
+    text: { en: 'Move the homepage hero below the text section and do not change the order' },
+  },
+];
+
+describe('P1-A-004（9 回目）：追加の結び付けと、別々の操作の義務（同じ有限の表に足す）', () => {
+  describe('原子の節', () => {
+    for (const [name, a] of Object.entries(ATOMS9))
+      for (const lang of LANGS)
+        for (const located of LOCATED)
+          it(`${name}・${lang}・推論の結果 ${located[0]}`, () => {
+            expect(
+              judge('atom', name, a.dims, [a], a.text[lang], lang, located, 9).join('\n'),
+            ).toBe('');
+          });
+  });
+
+  describe('合成（どの節の義務も満たすこと）', () => {
+    for (const [note, x, y, asks] of PAIRS9) {
+      const atoms = [ATOM_ALL[x]!, ATOM_ALL[y]!];
+      const dims = [...new Set(atoms.flatMap((a) => a.dims))].sort((a, b) => a - b);
+      for (const lang of LANGS)
+        for (const located of LOCATED)
+          it(`${note}・${lang}・推論の結果 ${located[0]}`, () => {
+            const text = compose(
+              atoms.map((a) => a.text[lang]),
+              lang,
+            );
+            const reason = asks?.[lang];
+            if (!reason) {
+              expect(judge('pair', note, dims, atoms, text, lang, located, 9).join('\n')).toBe('');
+              return;
+            }
+            const doc = baseDoc();
+            for (const a of atoms) a.prep?.(doc);
+            const r = resolve(text, lang, located, doc);
+            const got = 'question' in r ? `ask:${r.reason}` : 'contract';
+            rows.push({
+              round: 9,
+              kind: 'ask',
+              note: `${note}（この言い方は確かめる）`,
+              dims: [...dims, 10],
+              lang,
+              located: located.join(','),
+              text,
+              candidate: '-',
+              expected: 'ask',
+              got,
+            });
+            expect(got, text).toBe(`ask:${reason}`);
+          });
+    }
+  });
+
+  describe('確かめる合成（理由まで決める）', () => {
+    for (const c of ASK9)
+      for (const lang of LANGS) {
+        const text = c.text[lang];
+        if (!text) continue;
+        for (const located of LOCATED)
+          it(`${c.note}・${lang}・推論の結果 ${located[0]}`, () => {
+            const doc = baseDoc();
+            const r = resolve(text, lang, located, doc);
+            const got = 'question' in r ? `ask:${r.reason}` : 'contract';
+            rows.push({
+              round: 9,
+              kind: 'ask',
+              note: c.note,
+              dims: c.dims,
+              lang,
+              located: located.join(','),
+              text,
+              candidate: '-',
+              expected: 'ask',
+              got,
+            });
+            expect(got, text).toBe(`ask:${c.reason}`);
+          });
+      }
   });
 });

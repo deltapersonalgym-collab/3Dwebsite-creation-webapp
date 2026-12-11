@@ -3146,3 +3146,477 @@ describe('P1-A-004（8 回目）：契約の合成・絞り込み（実際のジ
     await expectNothingSaved(was, run.id);
   });
 });
+
+describe('P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL）', () => {
+  const PROD_HERO = 'sec_phero00001';
+  const FEAT = 'sec_feat000001';
+  const TEXT = 'sec_text000001';
+  let assets: Assets;
+  async function prepare(prep?: (doc: SiteDocument, a: Assets) => void) {
+    await clearLeftoverJobs();
+    assets = {
+      a: (
+        await uploadAsset(
+          owner.ctx,
+          { bytes: PNG_1x1, filename: 'hero-a.png' },
+          { siteId, rights: 'owned' },
+        )
+      ).asset.id,
+      b: (
+        await uploadAsset(
+          owner.ctx,
+          { bytes: PNG_1x1, filename: 'hero-b.png' },
+          { siteId, rights: 'owned' },
+        )
+      ).asset.id,
+    };
+    const doc = withCtaSection();
+    for (const id of [HOME, PROD]) {
+      const m = doc.pages.find((p) => p.id === id)!.scene!.motion;
+      m.rotateSpeed = 6;
+      m.autoRotate = true;
+    }
+    prep?.(doc, assets);
+    await seed(owner.ctx, siteId, koreanSite(doc));
+  }
+  const locate = (targets: string[]) => ({ status: 'ok', targets });
+  type Op = { op: string; pageId?: string; [k: string]: unknown };
+  const out = (ops: Op[]) => ({
+    status: 'ok',
+    summary: '変更しました',
+    targets: [
+      ...new Set(
+        ops.map((o) =>
+          o.op === 'set_navigation'
+            ? 'navigation'
+            : o.op === 'update_scene'
+              ? `scene:${o.pageId}`
+              : `page:${o.pageId}`,
+        ),
+      ),
+    ],
+    ops,
+  });
+  const upd = (pageId: string, sectionId: string, props: Record<string, unknown>): Op => ({
+    op: 'update_section',
+    pageId,
+    sectionId,
+    changes: { props },
+  });
+  const unset = (pageId: string, sectionId: string, paths: string[]): Op => ({
+    op: 'update_section',
+    pageId,
+    sectionId,
+    changes: {},
+    unset: paths,
+  });
+  const faq = (heading: string, id = 'sec_faqs000001'): Op => ({
+    op: 'add_section',
+    pageId: HOME,
+    section: {
+      id,
+      type: 'faq',
+      props: { heading, items: [{ id: `itm_${id.slice(-8)}q1`, question: 'Q', answer: 'A' }] },
+    },
+  });
+  const features = (heading: string, id = 'sec_feats00001'): Op => ({
+    op: 'add_section',
+    pageId: HOME,
+    section: {
+      id,
+      type: 'features',
+      props: { heading, items: [{ id: `itm_${id.slice(-8)}f1`, title: 'T', body: 'B' }] },
+    },
+  });
+  const remove = (sectionId: string): Op => ({ op: 'remove_section', pageId: HOME, sectionId });
+  const NAV = [
+    { id: 'nav_home000001', label: 'トップ', pageId: HOME },
+    { id: 'nav_prod000001', label: 'リングライト R1', pageId: PROD },
+    { id: 'nav_cont000001', label: '資料請求', pageId: CONTACT },
+  ];
+  const nav = (...added: { id: string; label: string; pageId: string }[]): Op => ({
+    op: 'set_navigation',
+    items: [...NAV, ...added],
+  });
+  const motion = (m: Record<string, unknown>, lighting?: Record<string, unknown>): Op => ({
+    op: 'update_scene',
+    pageId: PROD,
+    changes: { motion: m, ...(lighting ? { lighting } : {}) },
+  });
+  const heading = (h: string) => upd(HOME, HERO, { heading: h });
+  const withHeroMedia = (doc: SiteDocument, a: Assets) => {
+    heroProps(doc).media = { assetId: a.a };
+  };
+  const noMedia = (doc: SiteDocument) => {
+    delete heroProps(doc).media;
+  };
+
+  type Case = {
+    name: string;
+    body: EditBody;
+    lead?: unknown[];
+    prep?: (doc: SiteDocument, a: Assets) => void;
+    wrong: (a: Assets) => unknown;
+    right: (a: Assets) => { ops: unknown[] };
+  };
+  const B1_EN =
+    'Make the product page 3D rotation faster and make the product page 3D lighting brighter';
+  const REPAIR: Case[] = [
+    {
+      name: 'A3：トップへの項目と製品ページへの項目を足す依頼で、2 つともトップへの項目にする',
+      body: {
+        instruction:
+          'Add a navigation item linking to the homepage and add a navigation item linking to the product page',
+        responseLocale: 'en',
+        scope: null,
+      },
+      lead: [locate([`page:${HOME}`])],
+      wrong: () =>
+        out([
+          nav(
+            { id: 'nav_new0000001', label: 'Home', pageId: HOME },
+            { id: 'nav_new0000002', label: 'Home 2', pageId: HOME },
+          ),
+        ]),
+      right: () =>
+        out([
+          nav(
+            { id: 'nav_new0000001', label: 'Home', pageId: HOME },
+            { id: 'nav_new0000002', label: 'Product', pageId: PROD },
+          ),
+        ]),
+    },
+    {
+      name: 'B1：回転を速く・照明を明るくする依頼で、回転だけを速くする',
+      body: { instruction: B1_EN, responseLocale: 'en', scope: null },
+      lead: [locate([`page:${HOME}`])],
+      wrong: () => out([motion({ rotateSpeed: 9 })]),
+      right: () => out([motion({ rotateSpeed: 9 }, { intensity: 1.6 })]),
+    },
+    {
+      name: 'B1：日本語（提案）で、照明だけを明るくする',
+      body: {
+        instruction: '製品ページの3Dの回転を速くして、製品ページの3Dの照明を明るくして',
+        scope: [`scene:${PROD}`],
+        mode: 'propose',
+      },
+      wrong: () =>
+        out([{ op: 'update_scene', pageId: PROD, changes: { lighting: { intensity: 1.6 } } }]),
+      right: () => out([motion({ rotateSpeed: 9 }, { intensity: 1.6 })]),
+    },
+    {
+      name: 'B2：メインビジュアルを本文の下へ動かし見出しを変える依頼で、見出しだけを変える',
+      body: {
+        instruction:
+          'Move the hero below the text section and change the hero heading to "New Light"',
+        responseLocale: 'en',
+      },
+      wrong: () => out([heading('New Light')]),
+      right: () => out([moveOp(HERO, 2) as Op, heading('New Light')]),
+    },
+    {
+      name: 'B3：画像を消して見出しを変える依頼で、見出しだけを変える',
+      body: {
+        instruction: 'Remove the hero image and change the hero heading to "New Light"',
+        responseLocale: 'en',
+      },
+      prep: withHeroMedia,
+      wrong: () => out([heading('New Light')]),
+      right: () => out([unset(HOME, HERO, ['props.media']), heading('New Light')]),
+    },
+    {
+      name: 'B3：画像を消す依頼で、消さずに別の画像に差し替える（見出しも変える）',
+      body: {
+        instruction: 'Remove the hero image and change the hero heading to "New Light"',
+        responseLocale: 'en',
+      },
+      prep: withHeroMedia,
+      wrong: (a) => out([upd(HOME, HERO, { heading: 'New Light', media: { assetId: a.b } })]),
+      right: () => out([unset(HOME, HERO, ['props.media']), heading('New Light')]),
+    },
+    {
+      name: 'B3：画像を足して見出しを変える依頼で、見出しだけを変える',
+      body: {
+        instruction: 'Add a hero image and change the hero heading to "New Light"',
+        responseLocale: 'en',
+      },
+      prep: noMedia,
+      wrong: () => out([heading('New Light')]),
+      right: (a) => out([upd(HOME, HERO, { heading: 'New Light', media: { assetId: a.a } })]),
+    },
+    {
+      name: 'B4：本文の部品を消して見出しを変える依頼で、見出しだけを変える',
+      body: {
+        instruction: 'Remove the text section and change the hero heading to "New Light"',
+        responseLocale: 'en',
+      },
+      wrong: () => out([heading('New Light')]),
+      right: () => out([remove(TEXT), heading('New Light')]),
+    },
+    {
+      name: 'B4：本文と CTA の部品を消す依頼（提案）で、本文だけを消す',
+      body: {
+        instruction: 'Remove the homepage text section and remove the homepage CTA section',
+        responseLocale: 'en',
+        mode: 'propose',
+      },
+      wrong: () => out([remove(TEXT)]),
+      right: () => out([remove(TEXT), remove(CTA_SEC)]),
+    },
+    {
+      name: 'A：「Alpha」という FAQ を足す依頼で、違う名前の FAQ を足す',
+      body: { instruction: 'Add a FAQ section named "Alpha"', responseLocale: 'en' },
+      wrong: () => out([faq('Beta')]),
+      right: () => out([faq('Alpha')]),
+    },
+    {
+      name: 'A：「Alpha」という FAQ と FAQ をもう 1 つ足す依頼で、名前を FAQ でない部品に付ける',
+      body: {
+        instruction: 'Add a FAQ section named "Alpha" and add a FAQ section',
+        responseLocale: 'en',
+      },
+      wrong: () => out([faq('FAQ'), faq('FAQ 2', 'sec_faqs000002'), features('Alpha')]),
+      right: () => out([faq('Alpha'), faq('FAQ', 'sec_faqs000002')]),
+    },
+  ];
+
+  it.each(REPAIR)('$name：直しても外れたままなら、版も提案も作らない', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    scripted = [...(c.lead ?? []), c.wrong(assets), c.wrong(assets)];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({
+      status: run.status,
+      code: run.error?.code,
+      saved: await savedDelta(was),
+      calls: requests.length,
+    }).toEqual({
+      status: 'failed',
+      code: 'ai_out_of_scope',
+      saved: [],
+      calls: (c.lead?.length ?? 0) + 2,
+    });
+    await expectNothingSaved(was, run.id);
+  });
+
+  it.each(REPAIR)('$name：直しの出力が契約に合えば、それだけを保存・提案する', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    const right = c.right(assets);
+    scripted = [...(c.lead ?? []), c.wrong(assets), right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, right.ops as never).document,
+    );
+    expect(expected.length).toBeGreaterThan(0);
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: (c.lead?.length ?? 0) + 2,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      expect(await proposalDelta(run.id)).toEqual(expected);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  /** 正しい編集の対照：1 回目の出力をそのまま保存・提案する */
+  const RIGHT: Omit<Case, 'wrong'>[] = [
+    {
+      name: '対照：「Alpha」という FAQ を 1 つ（英語）',
+      body: { instruction: 'Add a FAQ section named "Alpha"', responseLocale: 'en' },
+      right: () => out([faq('Alpha')]),
+    },
+    {
+      name: '対照：「アルファ」というよくある質問を 1 つ（日本語・提案）',
+      body: {
+        instruction: 'トップに「アルファ」というよくある質問の部品を追加して',
+        mode: 'propose',
+      },
+      right: () => out([faq('アルファ')]),
+    },
+    {
+      name: '対照：「알파」라는 FAQ（韓国語）',
+      body: {
+        instruction: '홈페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요',
+        responseLocale: 'ko',
+      },
+      right: () => out([faq('알파')]),
+    },
+    {
+      name: '対照：文言のない型のある追加と、型のない追加（よくある質問と本文）',
+      body: { instruction: 'Add a FAQ section and add a section', responseLocale: 'en' },
+      right: () =>
+        out([
+          faq('FAQ'),
+          {
+            op: 'add_section',
+            pageId: HOME,
+            section: { id: 'sec_newt000001', type: 'text', props: { heading: 'T', body: 'B' } },
+          },
+        ]),
+    },
+    {
+      name: '対照：もう本文の下にあるメインビジュアルの移動と見出し（動かさずに見出しだけ）',
+      body: {
+        instruction:
+          'Move the hero below the text section and change the hero heading to "New Light"',
+        responseLocale: 'en',
+      },
+      prep: (doc) => {
+        const s = doc.pages.find((p) => p.id === HOME)!.sections;
+        const [hero] = s.splice(0, 1);
+        s.splice(s.findIndex((x) => x.id === TEXT) + 1, 0, hero!);
+      },
+      right: () => out([heading('New Light')]),
+    },
+  ];
+
+  it.each(RIGHT)('$name', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    const right = c.right(assets);
+    scripted = [...(c.lead ?? []), right];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'right', run, was);
+    const expected = changedLeafPaths(
+      was.draft.document,
+      applyOps(was.draft.document, right.ops as never).document,
+    );
+    expect({ status: run.status, calls: requests.length }).toEqual({
+      status: 'succeeded',
+      calls: (c.lead?.length ?? 0) + 1,
+    });
+    if (c.body.mode === 'propose') {
+      expect(await revisionIds()).toEqual(was.revisions);
+      expect(await proposalDelta(run.id)).toEqual(expected);
+      await applyProposal(owner.ctx, siteId, run.id);
+    }
+    expect(await savedDelta(was)).toEqual(expected);
+    expect(await revisionIds()).toHaveLength(was.revisions.length + 1);
+    await expectLiveUnchanged(was);
+  });
+
+  /** 保てない結び付け・食い違い・絞り込みで落ちる操作：推論せずに確かめる（版も提案も作らない） */
+  const ASK: (Omit<Case, 'right'> & { question: RegExp })[] = [
+    {
+      name: '指摘：種類の違う 2 つの名前付きの追加（英語）',
+      body: {
+        instruction: 'Add a FAQ section named "Alpha" and add a features section named "Beta"',
+        responseLocale: 'en',
+      },
+      wrong: () => out([faq('Beta'), features('Alpha')]),
+      question: /addition/i,
+    },
+    {
+      name: '指摘：日本語（提案）',
+      body: {
+        instruction:
+          'トップに「アルファ」というよくある質問の部品を追加して。トップに「ベータ」という特長の部品を追加して。',
+        mode: 'propose',
+      },
+      wrong: () => out([faq('ベータ'), features('アルファ')]),
+      question: /追加/,
+    },
+    {
+      name: '指摘：韓国語',
+      body: {
+        instruction:
+          '홈페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 홈페이지에 "베타"라는 특징 섹션을 추가해 주세요.',
+        responseLocale: 'ko',
+      },
+      wrong: () => out([faq('베타'), features('알파')]),
+      question: /추가/,
+    },
+    {
+      name: 'A：名前付きの FAQ と、型のない追加',
+      body: {
+        instruction: 'Add a FAQ section named "Alpha" and add a section',
+        responseLocale: 'en',
+      },
+      wrong: () => out([faq('FAQ'), features('Alpha')]),
+      question: /addition/i,
+    },
+    {
+      name: 'A：1 つの述語の、種類の違う 2 つの追加',
+      body: { instruction: 'Add a FAQ section and a features section', responseLocale: 'en' },
+      wrong: () => out([faq('FAQ')]),
+      question: /addition|added/i,
+    },
+    {
+      name: 'A3：名前と行き先の付いた 2 つのメニューの項目',
+      body: {
+        instruction:
+          'Add a menu item named "Alpha" for the product page and add a menu item named "Beta" for the contact page',
+        responseLocale: 'en',
+        scope: null,
+      },
+      lead: [locate([`page:${HOME}`])],
+      wrong: () =>
+        out([
+          nav(
+            { id: 'nav_new0000001', label: 'Beta', pageId: PROD },
+            { id: 'nav_new0000002', label: 'Alpha', pageId: CONTACT },
+          ),
+        ]),
+      question: /addition/i,
+    },
+    {
+      name: 'C：見出しだけの指定で、見出しと小見出しを頼む',
+      body: {
+        instruction:
+          'Change the hero heading to "New Light" and change the hero subheading to "New Description"',
+        responseLocale: 'en',
+        scope: [`section:${HERO}`],
+        allowedPaths: ['props.heading'],
+      },
+      wrong: () => out([heading('New Light')]),
+      question: /subheading/i,
+    },
+    {
+      name: '1 つの項目への言い換えの文言（「Alpha」か「Beta」）',
+      body: { instruction: 'Change the hero heading to "Alpha" or "Beta"', responseLocale: 'en' },
+      wrong: () => out([heading('Gamma')]),
+      question: /wording/i,
+    },
+    {
+      name: '頼まれた削除と、削除の禁止',
+      body: {
+        instruction: 'Remove the homepage text section and do not remove any sections',
+        responseLocale: 'en',
+      },
+      wrong: () => out([remove(TEXT)]),
+      question: /forbids/i,
+    },
+  ];
+
+  it.each(ASK)('$name：推論せずに確かめる（版も提案も作らない）', async (c) => {
+    await prepare(c.prep);
+    const was = await snapshot();
+    scripted = [...(c.lead ?? []), c.wrong(assets), c.wrong(assets)];
+    const run = await edit(c.body);
+    await record(c.name, c.body, 'wrong,wrong', run, was);
+    expect({ status: run.status, saved: await savedDelta(was), calls: requests.length }).toEqual({
+      status: 'needs_input',
+      saved: [],
+      calls: c.lead?.length ?? 0,
+    });
+    expect(run.questions![0]).toMatch(c.question);
+    await expectNothingSaved(was, run.id);
+  });
+
+  it('使った決まった応答の部品は、開発用の固定のサイトにない新しい ID（既存の部品を書き換えない）', () => {
+    const doc = editFixtureDoc();
+    const ids = new Set(doc.pages.flatMap((p) => p.sections.map((s) => s.id)));
+    for (const id of ['sec_faqs000001', 'sec_faqs000002', 'sec_feats00001', 'sec_newt000001'])
+      expect(ids.has(id)).toBe(false);
+    expect(PROD_HERO).toBe('sec_phero00001');
+    expect(FEAT).toBe('sec_feat000001');
+  });
+});
