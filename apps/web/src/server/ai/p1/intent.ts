@@ -3,12 +3,19 @@ import {
   FIELD_LABEL,
   parseEditRequest,
   SECTION_WORDS,
+  type Destination,
   type Device,
+  type EditRequest,
   type FieldKind,
   type LayoutAspect,
   type Literal,
+  type PageRef,
+  type PositionRef,
+  type Prohibition,
+  type Quantity,
   type SectionKind,
   type Structure,
+  type Trend,
 } from './edit-request';
 
 export type { FieldKind, SectionKind } from './edit-request';
@@ -85,6 +92,26 @@ export interface EditIntent {
   fieldOps: Partial<Record<FieldKind | 'cta', Structure[]>>;
   /** 限定と食い違う「ほかの項目すべて」 */
   broadOther: boolean;
+  /** ほかの部品を基準にした位置（基準は変える項目ではない。P1-A-004 の 7 回目） */
+  positions: PositionRef[];
+  /** 移動先（先頭・末尾） */
+  destination: Destination | null;
+  /** 変える節の数値・倍率・向き */
+  numbers: number[];
+  factor: number | null;
+  trends: Trend[];
+  /** 追加する数 */
+  quantity: Quantity;
+  /** 明示した禁止（足さない・消さない・動かさない・隠さない） */
+  prohibit: Prohibition[];
+  /** 変えないように頼まれたが、項目として読めなかったもの */
+  keepUnknown: string[];
+  /** 名指ししたページと役割 */
+  pageRefs: PageRef[];
+  /** 「URL を変えて」（ページの URL かボタンのリンク先か決まらない） */
+  urlAmbiguous: boolean;
+  /** 節ごとの意図（対象・項目・端末・操作を節ごとに結び付ける。節ごとの意図の clauses は空） */
+  clauses: EditIntent[];
 }
 
 // 「ページを追加」「新しいページ」「ページの追加」。「製品ページに…を追加」（部品の追加）は含めない
@@ -96,14 +123,20 @@ const ADD_PAGE = [
   // （「the services page heading」のようにページが修飾語のもの）は除く（P1-A-004 の再評価で見つけた誤検出）
   /\b(add|create|make|build)\s+(?:(?:a|an|one|another)\s+(?:new\s+)?|new\s+)(?:(?!to\b|on\b|in\b|into\b|onto\b|for\b|of\b)[\w'-]+\s+){0,3}page\b(?!\s+(?:heading|headline|title|name|header|hero|layout|section|text|content|copy|body|button|cta|image|photo|background|colou?r|design|url|link|slug|order|menu|navigation|nav)\b)/i,
   /(?<!\b(?:the|this|that|on|in|of|to)\s+)\bnew\s+(?:[\w'-]+\s+){0,2}page\b(?!\s+(?:heading|headline|title|name|header|hero|layout|section|text|content|copy|body|button|cta|image|photo|background|colou?r|design|url|link|slug|order|menu|navigation|nav)\b)/i,
-  /페이지(를|을)?\s*(새로\s*)?(추가|만들|생성)/,
+  /페이지(를|을)?\s*(?:하나|한\s*개|\d+\s*개)?\s*(새로\s*)?(추가|만들|생성)/,
   /새\s*(로운\s*)?페이지/,
 ];
 
 export function editIntent(instruction: string): EditIntent {
-  const req = parseEditRequest(instruction);
+  return intentOf(parseEditRequest(instruction));
+}
+
+function intentOf(req: EditRequest): EditIntent {
   // ページの追加は「変える」の節（新しい文言・「変えない」の節を除く）で読む
-  const addPage = ADD_PAGE.some((r) => r.test(req.changeText));
+  // 作るページの名指し（「Add one case study page」「시공 사례 페이지를 하나 추가」）もページの追加（P1-A-004 の 7 回目の行列：
+  // 韓国語の数の付いた言い方を読めず、範囲を狭めない契約になっていた）
+  const addPage =
+    ADD_PAGE.some((r) => r.test(req.changeText)) || req.pageRefs.some((r) => r.role === 'created');
   const pageTitle = req.modify.includes('pageTitle');
   const heading = req.modify.includes('heading') && !pageTitle;
   return {
@@ -142,6 +175,17 @@ export function editIntent(instruction: string): EditIntent {
     layoutAspects: req.layoutAspects,
     fieldOps: req.fieldOps,
     broadOther: req.broadOther,
+    positions: req.positions,
+    destination: req.destination,
+    numbers: req.numbers,
+    factor: req.factor,
+    trends: req.trends,
+    quantity: req.quantity,
+    prohibit: req.prohibit,
+    keepUnknown: req.keepUnknown,
+    pageRefs: req.pageRefs,
+    urlAmbiguous: req.urlAmbiguous,
+    clauses: req.clauses.map(intentOf),
   };
 }
 
@@ -182,6 +226,17 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     layoutAspects: [],
     fieldOps: {},
     broadOther: false,
+    positions: [],
+    destination: null,
+    numbers: [],
+    factor: null,
+    trends: [],
+    quantity: { min: 1, max: 1, explicit: false },
+    prohibit: [],
+    keepUnknown: [],
+    pageRefs: [],
+    urlAmbiguous: false,
+    clauses: [],
   };
 }
 
@@ -384,6 +439,8 @@ export function fieldsOfPath(path: string): FieldKind[] {
   if (/^pages\[[^\]]+\]\.scene\.fallbackImage/.test(path)) return ['scene', 'image'];
   if (/^pages\[[^\]]+\]\.scene/.test(path)) return ['scene'];
   if (/^pages\[[^\]]+\]\.title$/.test(path)) return ['pageTitle'];
+  if (/^pages\[[^\]]+\]\.slug$/.test(path)) return ['slug'];
+  if (/^pages\[[^\]]+\]\.(?:seo|description)(?:\.|$)/.test(path)) return ['seo'];
   if (path.startsWith('navigation')) return ['navigation'];
   if (path.startsWith('theme')) return ['theme'];
   return [];

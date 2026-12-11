@@ -36,12 +36,14 @@ export type FieldKind =
   | 'form'
   | 'price'
   | 'pageTitle'
-  | 'navigation';
+  | 'navigation'
+  | 'slug'
+  | 'seo';
 
 type SectionType = SiteDocument['pages'][number]['sections'][number]['type'];
 export type SectionKind = Extract<
   SectionType,
-  'hero' | 'features' | 'faq' | 'specs' | 'cases' | 'gallery'
+  'hero' | 'features' | 'faq' | 'specs' | 'cases' | 'gallery' | 'text' | 'cta' | 'contact_form'
 >;
 type Lang = 'ja' | 'en' | 'ko';
 
@@ -69,7 +71,26 @@ export const SECTION_WORDS: [SectionKind, Record<Lang, string>, RegExp][] = [
   ],
   ['cases', { ja: '事例', en: 'case studies', ko: '사례' }, /事例|\bcase\s+stud(?:y|ies)\b|사례/i],
   ['gallery', { ja: 'ギャラリー', en: 'gallery', ko: '갤러리' }, /ギャラリー|\bgallery\b|갤러리/i],
+  // 部品の言葉の付いた言い方だけ（「本文の部品」「text section」「CTA 섹션」）。「本文」「ボタン」「フォーム」だけは項目の
+  // 名前なので、部品の種類にしない（P1-A-004 の 7 回目：位置の基準・追加する部品の種類に使う）
+  [
+    'text',
+    { ja: '本文の部品', en: 'text section', ko: '본문 섹션' },
+    /(?:本文|テキスト)の?\s*(?:部品|セクション|ブロック)|\btext\s+(?:sections?|blocks?)\b|(?:본문|텍스트)\s*섹션/i,
+  ],
+  [
+    'cta',
+    { ja: 'CTA の部品', en: 'CTA section', ko: 'CTA 섹션' },
+    /(?:CTA|行動喚起)の?\s*(?:部品|セクション|ブロック)|\b(?:cta|call[\s-]to[\s-]action)\s+(?:sections?|blocks?|banners?)\b|CTA\s*섹션/i,
+  ],
+  [
+    'contact_form',
+    { ja: 'フォームの部品', en: 'form section', ko: '양식 섹션' },
+    /(?:お?問い合わせ)?フォームの?\s*(?:部品|セクション|ブロック)|\b(?:contact\s+)?form\s+(?:sections?|blocks?)\b|(?:문의\s*)?(?:양식|폼)\s*섹션/i,
+  ],
 ];
+/** 部品の言葉の付いた言い方の部品の種類（項目の言葉より先に読む） */
+const COMPOUND_SECTIONS: SectionKind[] = ['text', 'cta', 'contact_form'];
 
 /** 項目の名前（確認の質問・直しの依頼に使う） */
 export const FIELD_LABEL: Record<FieldKind, Record<Lang, string>> = {
@@ -87,13 +108,18 @@ export const FIELD_LABEL: Record<FieldKind, Record<Lang, string>> = {
   price: { ja: '価格', en: 'price', ko: '가격' },
   pageTitle: { ja: 'ページのタイトル', en: 'page title', ko: '페이지 제목' },
   navigation: { ja: 'メニュー', en: 'navigation', ko: '메뉴' },
+  slug: { ja: 'ページの URL', en: 'page URL', ko: '페이지 주소' },
+  seo: { ja: 'SEO（検索の表示）', en: 'SEO settings', ko: 'SEO(검색 표시)' },
 };
 
 /**
  * 印の種類。cta は「ボタン」「button」「버튼」だけの言い方（文言かリンク先か言っていない）：変えるときは文言（ボタンの
  * 文言の書き換え）、変えないときは文言とリンク先の両方（ボタン全体）として数える
  */
-type Term = { k: 'F'; field: FieldKind | 'cta' } | { k: 'S'; type: SectionKind } | { k: 'B' };
+type Term =
+  | { k: 'F'; field: FieldKind | 'cta' | 'url' }
+  | { k: 'S'; type: SectionKind }
+  | { k: 'B' };
 
 /**
  * 項目・部品の種類・「全体」の言い方（日本語・英語・韓国語）。上から順に読み、読んだ所は印に置き換えるので、
@@ -101,17 +127,39 @@ type Term = { k: 'F'; field: FieldKind | 'cta' } | { k: 'S'; type: SectionKind }
  * 「light」「ライト」だけは照明の会社の文言に多く、3D の照明の指示とは限らないので含めない（lighting・照明は含める）
  */
 const VOCAB: [Term, RegExp][] = [
+  ...SECTION_WORDS.filter(([type]) => COMPOUND_SECTIONS.includes(type)).map(
+    ([type, , re]) => [{ k: 'S', type }, new RegExp(re.source, 'gi')] as [Term, RegExp],
+  ),
+  [
+    { k: 'F', field: 'slug' },
+    /\bslugs?\b|\bpermalinks?\b|\bpage\s+(?:urls?|address(?:es)?|paths?)\b|(?:ページ|頁)の?\s*(?:URL|アドレス|パス)|スラッグ|페이지\s*(?:의\s*)?(?:주소|URL|경로)|슬러그/gi,
+  ],
+  [
+    { k: 'F', field: 'seo' },
+    /\bSEO\b|\bmeta\s+(?:descriptions?|titles?|tags?)\b|\bsearch\s+(?:engine\s+)?(?:titles?|descriptions?|snippets?|results?)\b|\bnoindex\b|検索(?:エンジン|結果)?(?:用)?の?\s*(?:タイトル|説明)|メタ(?:ディスクリプション|タグ|情報|説明)|ディスクリプション|검색\s*(?:엔진\s*)?(?:결과\s*)?(?:제목|설명)|메타\s*(?:설명|태그|정보)/gi,
+  ],
+  // メニューの項目（メニューの中の 1 つ 1 つ）：メニューの言葉として読む（ページのタイトル・一覧の項目にしない。
+  // P1-A-004 の 7 回目の行列で見つけた読み違い）
+  [
+    { k: 'F', field: 'navigation' },
+    /メニュー(?:の|に)?\s*(?:項目|リンク)|\b(?:menu|nav(?:igation)?)\s+(?:items?|entr(?:y|ies)|links?)\b|메뉴\s*(?:의\s*)?(?:항목|링크)/gi,
+  ],
   [
     { k: 'F', field: 'pageTitle' },
-    /(?:ページ|頁)の?\s*(?:名前|名|タイトル|題名)|(?:タブ|メニュー)の?\s*(?:名前|名|表示名|タイトル|項目)|\bpage\s+(?:title|name)s?\b|\b(?:tab|menu|navigation|nav)\s+(?:title|name|label|item)s?\b|페이지\s*(?:의\s*)?(?:이름|제목|명)|메뉴\s*(?:의\s*)?(?:이름|명|항목)|탭\s*(?:의\s*)?(?:이름|제목)/gi,
+    /(?:ページ|頁)の?\s*(?:名前|名|タイトル|題名)|(?:タブ|メニュー)の?\s*(?:名前|名|表示名|タイトル)|\bpage\s+(?:title|name)s?\b|\b(?:tab|menu|navigation|nav)\s+(?:title|name|label)s?\b|페이지\s*(?:의\s*)?(?:이름|제목|명)|메뉴\s*(?:의\s*)?(?:이름|명)|탭\s*(?:의\s*)?(?:이름|제목)/gi,
   ],
   [
     { k: 'F', field: 'ctaAction' },
-    /\b(?:link|point|direct|send|route|redirect)\s+(?:the\s+|this\s+|our\s+|that\s+)?(?:primary\s+|main\s+|secondary\s+)?(?:buttons?|ctas?)\b|\b(?:buttons?|ctas?)\s+(?:should\s+)?(?:go|goes|link|links|point|points|lead|leads|navigate|navigates)\s+to\b|(?:ボタン|CTA)の?\s*(?:リンク先|リンク|行き先|遷移先|飛び先|URL)|リンク先|行き先|遷移先|\b(?:button|cta)(?:'s)?\s+(?:link|destination|target|url|href)s?\b|\blink\s+(?:target|destination)\b|\bdestination\b|\burl\b|\bhref\b|\blinks?\b|(?:버튼|CTA)\s*(?:의\s*)?(?:링크|이동\s*(?:할\s*)?(?:곳|페이지|위치)|연결\s*(?:페이지|대상)|URL)|링크|이동하는\s*곳|연결\s*페이지/gi,
+    /\b(?:link|point|direct|send|route|redirect)\s+(?:the\s+|this\s+|our\s+|that\s+)?(?:primary\s+|main\s+|secondary\s+)?(?:buttons?|ctas?)\b|\b(?:buttons?|ctas?)\s+(?:should\s+)?(?:go|goes|link|links|point|points|lead|leads|navigate|navigates)\s+to\b|(?:ボタン|CTA)の?\s*(?:リンク先|リンク|行き先|遷移先|飛び先|URL)|リンク先|行き先|遷移先|\b(?:button|cta)(?:'s)?\s+(?:link|destination|target|url|href)s?\b|\blink\s+(?:target|destination)\b|\bdestination\b|\blinks?\b|(?:버튼|CTA)\s*(?:의\s*)?(?:링크|이동\s*(?:할\s*)?(?:곳|페이지|위치)|연결\s*(?:페이지|대상)|URL)|링크|이동하는\s*곳|연결\s*페이지/gi,
   ],
   [
     { k: 'F', field: 'ctaLabel' },
     /(?:ボタン|CTA)の?\s*(?:文言|文字|テキスト|ラベル|表記|名前)|\b(?:primary\s+|secondary\s+|main\s+)?(?:buttons?|ctas?|call[\s-]to[\s-]actions?)(?:'s)?\s+(?:labels?|text|copy|wording|captions?)\b|(?:버튼|CTA)\s*(?:의\s*)?(?:문구|텍스트|글자|라벨|이름)/gi,
+  ],
+  // URL だけの言い方：ページの URL か、ボタンのリンク先か決まらない（変えない指示では両方を守り、変える指示では確かめる）
+  [
+    { k: 'F', field: 'url' },
+    /\bURLs?\b|\bhrefs?\b|\bweb\s+address(?:es)?\b|(?<!メール)アドレス|(?<!이메일\s?)주소/gi,
   ],
   [
     { k: 'F', field: 'cta' },
@@ -162,13 +210,13 @@ const VOCAB: [Term, RegExp][] = [
     { k: 'B' },
     /全体|全部|すべて|全て|ほか|他の|他は|他も|その他|それ以外|残り|\beverything(?:\s+else)?\b|\bnothing\s+else\b|\banything(?:\s+else)?\b|\bthe\s+rest\b|\b(?:all\s+(?:the\s+)?)?other\s+(?:parts?|fields?|sections?|elements?|content|text|things?)\b|\bwhole\s+(?:page|section|site)\b|전체|전부|모두|다른|나머지|그\s*외/gi,
   ],
-  ...SECTION_WORDS.map(
+  ...SECTION_WORDS.filter(([type]) => !COMPOUND_SECTIONS.includes(type)).map(
     ([type, , re]) => [{ k: 'S', type }, new RegExp(re.source, 'gi')] as [Term, RegExp],
   ),
 ];
 // 印：\uE000 + 種類 + 番号 + \uE001。F 項目・S 部品の種類・B 全体・R 新しい文言・T 対象を指す今の文言
 // （「私たちについて」の本文・the "Shop now" button の、かっこの中）
-const MARK = /\uE000([FSBRT])(\d+)\uE001/g;
+const MARK = /\uE000([FSBRTP])(\d+)\uE001/g;
 const FS = '\uE000[FS]\\d+\uE001';
 // 置き換えの文言は項目の言葉に付くものだけを読む（部品の種類「特長をメインビジュアルの上に」は置き換えではない）
 const F = '\uE000F\\d+\uE001';
@@ -223,6 +271,16 @@ const SOV_COLON = new RegExp(`(${F}\\s*[:：]\\s*)([^、，,。.;\\n]+?)(?=[、�
 // 「そのまま」「그대로」のような「変えない」の言い方は、置き換えの文言ではない
 const SOV_NOT_REPLACEMENT =
   /^(?:そのまま|今のまま|現状のまま|元のまま|もとのまま|このまま|現状|元通り|今まで通り|同じ|なし|そのままの状態|그대|이대|현재대|지금대|원래대|기존대|그대로|이대로|현재대로|지금대로|원래대로|기존대로)$/;
+// 状態・操作・倍率の言い方（「見出しを非表示にして」「回転を半分にして」）は、置き換えの文言ではない（操作・倍率として
+// 読む。P1-A-004 の 7 回目の行列で見つけた読み違い：「非表示」を新しい見出しの文言にしていた）
+const STATE_VALUE =
+  /^(?:非表示|表示|再表示|見えない状態|隠した状態|半分|半減|倍|二倍|三倍|\d+(?:\.\d+)?\s*倍|숨김|표시|절반|반|두\s*배|세\s*배|\d+(?:\.\d+)?\s*배)$/;
+// 数だけの値：3D・並び・テーマの項目では数値として読む（「回転の速さを3にして」）。文言の項目（見出しを「2026」に）は文言
+const NUMERIC_VALUE = /^-?\d+(?:\.\d+)?$/;
+const NUMERIC_FIELDS: readonly string[] = ['scene', 'layout', 'theme'];
+// ボタンのリンク先の値：URL・メール・電話のときだけ文言として持つ。ページの名前（「製品のページに」）は、行き先のページの
+// 名指しとして読む（文言にすると、行き先の検査ができない）
+const ACTION_VALUE = /https?:\/\/|^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$|^\+?[\d\s()-]{6,}$/;
 // 否定の述語で終わる値（「ボタンは変更しないで」の「変更しない」）は、置き換えの文言ではない。「変わらない光」のように
 // 名詞で終わる文言は文言のまま
 const NEGATED_PREDICATE =
@@ -283,6 +341,10 @@ const EN_VERBS = [
   'hide',
   'unhide',
   'show',
+  'reveal',
+  'halve',
+  'double',
+  'triple',
   'move',
   'put',
   'write',
@@ -457,19 +519,28 @@ const STRUCTURE: [Structure, RegExp][] = [
   ],
   [
     'remove',
-    /削除|消し|消す|なくし|無くし|外し|取り除|\b(?:remove\w*|delete\w*|drop\w*)\b|삭제|없애|지워|지우/i,
+    /削除|消し|消す|なくし|無くし|外し|取り除|\b(?:remov\w*|delet\w*|drop\w*)\b|삭제|없애|지워|지우/i,
   ],
   [
     'move',
-    /移動(?!先)|並べ替え|順番を|一番上|一番下|先頭|最後尾|\b(?:move\w*|reorder\w*|rearrange\w*)\b|\b(?:to|at)\s+the\s+(?:very\s+)?(?:top|bottom)\b|\bfirst(?=\s*(?:(?:on|in|for)\s+(?:mobile|smartphones|cell phones|small screens|desktops?|laptops|large screens|wide screens)\b|[.!?]?\s*$))|옮겨|순서|맨\s*위|맨\s*아래/i,
+    /移動(?!先)|並べ替え|順番を|一番上|一番下|先頭|最後尾|\b(?:mov(?:e|es|ed|ing)|reorder\w*|rearrang\w*)\b|\b(?:to|at)\s+the\s+(?:very\s+)?(?:top|bottom)\b|\bfirst(?=\s*(?:(?:on|in|for)\s+(?:mobile|smartphones|cell phones|small screens|desktops?|laptops|large screens|wide screens)\b|[.!?]?\s*$))|옮겨|순서|맨\s*위|맨\s*아래/i,
   ],
-  ['hide', /非表示|隠し|見せない|\b(?:hide|hides|hidden|unhide\w*)\b|숨기|숨겨/i],
+  [
+    'hide',
+    /非表示|隠し|隠す|見せない|表示しない|\b(?:hide|hides|hiding|hidden)\b|숨기|숨겨|안\s*보이게/i,
+  ],
+  // 表示に戻す（P1-A-004 の 7 回目：隠すと向きを分ける）。「一番上に表示して」の表示は移動の言い方なので、同じ節に移動の
+  // 言葉があれば数えない（下の節ごとのまとめで外す）
+  [
+    'show',
+    /再表示|表示に戻|表示される(?:よう|ように)|見えるよう|(?<!非)表示(?:して(?!ない)|する(?!な)|させ)|見せて|\b(?:show|shows|showing|shown|unhid\w*|reveal\w*)\b|\bmake\s+(?:\S+\s+){0,3}visible\b|\bvisible\s+again\b|다시\s*(?:보이|표시)|보이게|표시해|표시되게/i,
+  ],
 ];
 // ボタンの行き先の動詞（「ボタンを製品ページにつなげて」「point the button to …」）：ボタンだけの言い方を行き先として読む
 const ACTION_CUE =
   /リンク|つなげ|繋げ|飛ば|遷移|行き先|飛び先|\b(?:link\w*|point\w*|go|goes|lead\w*|direct\w*|send\w*|route\w*|redirect\w*|navigat\w*)\b|연결|링크|이동하/i;
 
-export type Structure = 'add' | 'remove' | 'move' | 'hide';
+export type Structure = 'add' | 'remove' | 'move' | 'hide' | 'show';
 
 /**
  * 端末（P1-A-004 の 6 回目）。依頼が端末を名指ししたら、その端末だけの変更として読む（スマホの並び・表示、3D のスマホの
@@ -589,6 +660,70 @@ export interface EditRequest {
   fieldOps: Partial<Record<FieldKind | 'cta', Structure[]>>;
   /** 「変える」の節の、ほかの項目すべて（「ほかの項目も」「all other fields」） */
   broadOther: boolean;
+  /**
+   * ほかの部品を基準にした位置（P1-A-004 の 7 回目：「CTA の下へ」の CTA は動かす対象・変える項目ではなく、位置の基準）
+   */
+  positions: PositionRef[];
+  /** 移動先（先頭・末尾。「一番上へ」「to the bottom」「맨 위로」） */
+  destination: Destination | null;
+  /** 変える節の数値（「回転の速さを 3 に」「to 3」「3으로」。かっこの文言の中は読まない） */
+  numbers: number[];
+  /** 倍率（半分・2 倍・halve・double・절반） */
+  factor: number | null;
+  /** 数値の向き（速く・遅く・明るく・暗く・近づけ・遠ざけ） */
+  trends: Trend[];
+  /** 追加する数（「1 つ」「a」「one」「하나」。数のない複数形は上限なし。書いていなければ 1） */
+  quantity: Quantity;
+  /** 明示した禁止（「URL は変えない」「部品を足さない・消さない」「見出しを足さない」） */
+  prohibit: Prohibition[];
+  /** 変えないように頼まれたが、項目として読めなかったもの（範囲を狭めない契約にはせず確かめる） */
+  keepUnknown: string[];
+  /** 名指ししたページ（「トップの」「product page」「제품 페이지」）と、その役割 */
+  pageRefs: PageRef[];
+  /** 「URL を変えて」：ページの URL かボタンのリンク先か決まらない（確かめる） */
+  urlAmbiguous: boolean;
+  /**
+   * 節ごとの依頼（P1-A-004 の 7 回目：対象・項目・端末・操作を節ごとに結び付ける）。変える節が 2 つ以上で、端末・操作・
+   * 位置・同じ項目の繰り返しがあるときだけ。節ごとの依頼の clauses は空
+   */
+  clauses: EditRequest[];
+}
+
+/** 位置の基準との関係（後ろ＝下、前＝上、横＝決まらない） */
+export type Relation = 'after' | 'before' | 'adjacent';
+export interface PositionRef {
+  relation: Relation;
+  /** 基準：部品の種類・項目の言葉・今の文言（かっこ） */
+  ref: { type?: SectionKind; field?: FieldKind | 'cta' | 'url'; text?: string };
+  /** 基準の言葉（確かめの質問に使う） */
+  raw: string;
+}
+export type Destination = 'first' | 'last';
+export type Trend = 'faster' | 'slower' | 'brighter' | 'darker' | 'closer' | 'farther';
+export interface Quantity {
+  /** 数（null は上限なし） */
+  max: number | null;
+  min: number;
+  /** 数を書いた（a・one・1 つ・하나を含む） */
+  explicit: boolean;
+}
+/** 禁止の対象：項目・部品の種類・部品（種類なし）・ページ */
+export type ProhibitTarget =
+  | { k: 'field'; field: FieldKind }
+  | { k: 'type'; type: SectionKind }
+  | { k: 'sections' }
+  | { k: 'pages' };
+export interface Prohibition {
+  target: ProhibitTarget;
+  ops: Structure[];
+}
+/** ページの名指しの役割：場所（そのページの中を変える）・行き先（リンク先）・作るページ・変えないページ */
+export type PageRole = 'locator' | 'destination' | 'created' | 'keep';
+export type PageKindWord = 'home' | 'product' | 'service' | 'case' | 'about' | 'contact';
+export interface PageRef {
+  text: string;
+  kind: PageKindWord | null;
+  role: PageRole;
 }
 
 interface Piece {
@@ -601,6 +736,13 @@ interface Piece {
   /** 区切りの決まらない文言に含めた、後ろの項目の言葉 */
   absorbed?: FieldKind[];
   quoted?: boolean;
+  /**
+   * リンク先を名指しする言葉（「to the product page」「製品のページに」）：節を「変える」にするが、文言ではない（入れる
+   * 値はページの名指しから決める。P1-A-004 の 7 回目）
+   */
+  destination?: boolean;
+  /** 位置の基準（P 印）にした言葉の、基準との関係 */
+  relation?: Relation;
 }
 
 type Pol = 'keep' | 'change' | null;
@@ -631,13 +773,147 @@ interface Unit {
   compareFrom?: number;
 }
 
+// ---- 位置・移動先・数・倍率・向き・ページ（P1-A-004 の 7 回目） ----
+
+// ほかの部品を基準にした位置（「CTA の下へ」「below the text section」「본문 섹션 아래로」）。基準の言葉（F・S・T 印）は
+// 位置の基準（P 印）にして、変える項目・動かす対象として数えない
+const POS_MARK = '([FST]\\d+)';
+const POS_EN = new RegExp(
+  `\\b((?:right|directly|immediately|just)\\s+(?:below|under|after|above|before)|below|under(?:neath)?|beneath|after|following|above|over|before|ahead\\s+of|in\\s+front\\s+of|next\\s+to|beside|alongside|near)\\s+(?:(?:the|our|this|that|its)\\s+)?${POS_MARK}`,
+  'gi',
+);
+const POS_JA = new RegExp(
+  `${POS_MARK}\\s*(?:の\\s*)?(?:(?:部品|セクション|ブロック|部分)\\s*)?(?:の|より)\\s*(真下|すぐ下|下|真上|すぐ上|上|後ろ|後|あと|前|次|手前|横|隣|そば)(?!さい|げ|が|手|記|位|幅|回|半|述|ほど)`,
+  'g',
+);
+const POS_KO = new RegExp(
+  `${POS_MARK}\\s*(?:섹션\\s*)?(?:의|보다)?\\s*(?:바로\\s*)?(아래|밑|위(?!치)|뒤|앞|다음|옆)`,
+  'g',
+);
+function relationOf(word: string): Relation {
+  if (/below|under|beneath|after|following|下|後|あと|次|아래|밑|뒤|다음/i.test(word))
+    return 'after';
+  if (/above|over|before|ahead|front|上|前|手前|위|앞/i.test(word)) return 'before';
+  return 'adjacent';
+}
+// 移動先（先頭・末尾）。「トップ」はページの名前にも使うので含めない
+const DEST_FIRST =
+  /\b(?:to|at|on)\s+(?:the\s+)?(?:very\s+)?(?:top|beginning|start|front)\b|\bfirst\b|一番上|いちばん上|最上部|先頭|最初|맨\s*위|맨\s*앞|처음|첫\s*번째/i;
+const DEST_LAST =
+  /\b(?:to|at|on)\s+(?:the\s+)?(?:very\s+)?(?:bottom|end)\b|\blast\b|一番下|いちばん下|最下部|最後|末尾|맨\s*아래|맨\s*뒤|마지막|끝으로/i;
+// 数値（「to 3」「3 に」「3으로」）。数・個数・倍率・単位の付いた数は除く
+const NUMBER: RegExp[] = [
+  /\b(?:to|at|into|=)\s*(-?\d+(?:\.\d+)?)(?![\dA-Za-z_]|\.\d)(?!\s*(?:%|px|em|rem|x\b|times\b|倍|items?\b|sections?\b|pages?\b|fields?\b))/gi,
+  /(-?\d+(?:\.\d+)?)\s*(?:に|へ)(?=\s*(?:変え|変更|設定|して|する|上げ|下げ|直し|調整|そろえ|揃え))/g,
+  /(-?\d+(?:\.\d+)?)\s*(?:으로|로)(?=\s*(?:바꿔|바꾸|변경|설정|해|하|올려|내려|맞춰|조정))/g,
+];
+// 倍率
+const FACTOR: [RegExp, number | null][] = [
+  [/\bhalve[sd]?\b|\bhalving\b|\bin\s+half\b|\bby\s+half\b|\bhalf\b|半分|半減|절반|반으로/i, 0.5],
+  [/\bdouble[sd]?\b|\bdoubling\b|\btwice\b|二倍|두\s*배/i, 2],
+  [/\btriple[sd]?\b|\btripling\b|三倍|세\s*배/i, 3],
+  [/\b(\d+(?:\.\d+)?)\s*(?:x|times)\b|(\d+(?:\.\d+)?)\s*倍|(\d+(?:\.\d+)?)\s*배/i, null],
+];
+// 数値の向き
+const TRENDS: [Trend, RegExp][] = [
+  ['faster', /\bfaster\b|\bquicker\b|\bspeed\s+up\b|速く|早く|빠르게/i],
+  ['slower', /\bslower\b|\bslow\s+down\b|遅く|ゆっくり|느리게|천천히/i],
+  ['brighter', /\bbrighter\b|\bbrighten\w*|明るく|밝게/i],
+  ['darker', /\bdarker\b|\bdarken\w*|\bdimmer\b|暗く|어둡게/i],
+  ['closer', /\bcloser\b|\bzoom\s+in\b|近づけ|寄せ|寄って|ズームイン|가깝게|확대/i],
+  [
+    'farther',
+    /\bfarther\b|\bfurther\s+away\b|\bzoom\s+out\b|遠ざけ|引いて|離して|ズームアウト|멀리|축소/i,
+  ],
+];
+// 追加する数
+const QTY_WORDS: [RegExp, number][] = [
+  [
+    /\b(?:a|an|one|single|another)\b|1\s*つ|一つ|ひとつ|1\s*件|一件|1\s*個|一個|하나|한\s*개|1\s*개/i,
+    1,
+  ],
+  [/\btwo\b|\bpair\s+of\b|2\s*つ|二つ|ふたつ|2\s*件|2\s*個|두\s*개|2\s*개/i, 2],
+  [/\bthree\b|3\s*つ|三つ|みっつ|3\s*件|3\s*個|세\s*개|3\s*개/i, 3],
+];
+const QTY_DIGIT =
+  /\b(\d{1,2})\s+(?:new\s+)?(?:[a-z]+\s+){0,2}(?:sections?|pages?|items?|fields?|buttons?|questions?|entries|cards?|rows?|images?|photos?)\b|(\d{1,2})\s*(?:つ|件|個|ページ|개|페이지)/i;
+const QTY_MANY =
+  /\b(?:some|several|multiple|few|many|more)\b|\b(?:sections|pages|items|fields|buttons|questions|entries|cards|rows|images|photos)\b|いくつか|複数|数件|여러|몇\s*개/i;
+// 部品・ページそのものの言葉（禁止の対象）
+const SECTION_NOUN = /\bsections?\b|\bblocks?\b|部品|セクション|ブロック|섹션|블록/i;
+const PAGE_NOUN = /\bpages?\b|ページ|頁|페이지/i;
+
+// ページの名指し
+const PAGE_KIND_WORDS: [PageKindWord, RegExp][] = [
+  ['home', /^(?:home|top|front|main|index|トップ|ホーム|홈|메인|첫)$/i],
+  ['product', /^(?:products?|製品|商品|プロダクト|제품|상품)$/i],
+  ['service', /^(?:services?|サービス|서비스)$/i],
+  ['case', /^(?:cases?|case\s+stud(?:y|ies)|事例|導入事例|施工事例|実績|사례|도입\s*사례)$/i],
+  ['about', /^(?:about(?:\s+us)?|company|会社概要|会社案内|私たちについて|회사\s*소개|소개)$/i],
+  ['contact', /^(?:contact(?:\s+us)?|inquiry|問い合わせ|お問い合わせ|資料請求|문의|연락처?)$/i],
+];
+const PAGE_REF_RE: RegExp[] = [
+  /\b((?:home|top|front|main|index)\s*page)\b/gi,
+  // 「the product page title」「the product page URL」も、そのページの名指し（項目の言葉は名前に入れない）
+  /\b((?:[a-z][\w'-]*\s+){0,2}[a-z][\w'-]*)\s+page\b/gi,
+  /(トップ|ホーム)(?:ページ)?(?=\s*(?:の|で|に|を|は|へ|から|も))/g,
+  /([一-龯ァ-ヶーA-Za-z0-9]{1,12})の?\s*(?:ページ|頁)/g,
+  /(홈\s*페이지|홈페이지|메인\s*페이지|첫\s*페이지)/g,
+  /([가-힣A-Za-z0-9]+)\s*페이지/g,
+];
+const PAGE_STOP =
+  /^(?:the|this|that|a|an|one|new|another|whole|entire|same|each|every|current|selected|single|other|my|our|your|their|its|any|all|full|separate|landing\s+page|この|その|あの|同じ|全|各|新しい|新規|新|別|次|前|全体|どの|すべての|全ての|이|그|저|같은|모든|각|새|새로운|다른|전체|어느|해당)$/i;
+// ページの名前にならない英語の語（動詞・副詞・前置詞・限定の言葉）
+const PAGE_NOT_NAME =
+  /^(?:only|just|solely|change|update|edit|modify|redesign|rewrite|make|move|add|create|build|remove|delete|hide|show|replace|set|put|keep|leave|do|don't|not|never|to|of|on|in|into|onto|for|from|at|by|with|and|or|but|without|please|its|it|is|are|be)$/i;
+function pageKind(word: string): PageKindWord | null {
+  const w = word.replace(/\s*(?:page|ページ|頁|페이지)$/i, '').trim();
+  return PAGE_KIND_WORDS.find(([, re]) => re.test(w))?.[0] ?? null;
+}
+/** 依頼の文の中のページの名指し（ページの言葉の前の語。「the product page」→ product） */
+export function pageRefsIn(
+  text: string,
+): { text: string; kind: PageKindWord | null; at: number; end: number }[] {
+  const out: { text: string; kind: PageKindWord | null; at: number; end: number }[] = [];
+  for (const re of PAGE_REF_RE) {
+    re.lastIndex = 0;
+    for (const m of text.matchAll(re)) {
+      // ページの言葉の直前の、名前らしい語だけ（後ろから、冠詞・指示の語・動詞・副詞の前まで。最大 3 語。
+      // 「Change only the product page」→ product、「Redesign the whole page」→ なし）
+      const parts = m[1]!.trim().split(/\s+/);
+      const name: string[] = [];
+      for (let k = parts.length - 1; k >= 0 && name.length < 3; k--) {
+        if (PAGE_STOP.test(parts[k]!) || PAGE_NOT_NAME.test(parts[k]!)) break;
+        name.unshift(parts[k]!);
+      }
+      const word = name.join(' ');
+      if (!word || PAGE_STOP.test(word)) continue;
+      // 名指しの位置は名前の始まり（「link to the product page」の to ではなく product。前の語で行き先を読む）
+      const at = m.index! + Math.max(0, m[0].lastIndexOf(name[0]!, m[1]!.length));
+      if (out.some((o) => at < o.end && o.at < at + m[0].length)) continue;
+      out.push({ text: word, kind: pageKind(word), at, end: at + m[0].length });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+// URL・メールアドレス（かっこのない値も、利用者の示した値として扱う）
+const BARE_VALUE =
+  /https?:\/\/[^\s"'」』）)<>、。]+[^\s"'」』）)<>、。.,!?]|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+
 /** 文の中に残った新しい文言の印か（置き換えて捨てた印は数えない） */
 const isR = (s: string, i: number) => s.includes(mark('R', i));
 
 const neutral = (text: string) => NEUTRAL.reduce((t, re) => t.replace(re, ' '), text);
 
 const fieldOf = (t: Term | undefined): FieldKind | undefined =>
-  t?.k === 'F' ? (t.field === 'cta' ? 'ctaLabel' : t.field) : undefined;
+  t?.k === 'F'
+    ? t.field === 'cta'
+      ? 'ctaLabel'
+      : t.field === 'url'
+        ? undefined
+        : t.field
+    : undefined;
 
 export function parseEditRequest(instruction: string): EditRequest {
   const pieces: Piece[] = [];
@@ -647,13 +923,17 @@ export function parseEditRequest(instruction: string): EditRequest {
   };
   const restore = (x: string): string =>
     x.replace(MARK, (_m, _k: string, i: string) => restore(pieces[Number(i)]!.text));
-  // 1. かっこの中（新しい文言、または対象を指す今の文言）
-  let s = instruction.normalize('NFKC').replace(QUOTED, (_m, ...g: unknown[]) =>
-    push('R', {
-      text: String(g.slice(0, 8).find((x) => x !== undefined) ?? ''),
-      quoted: true,
-    }),
-  );
+  // 1. かっこの中（新しい文言、または対象を指す今の文言）。かっこのない URL・メールアドレスも、利用者の示した値として
+  //    かっこと同じに扱う（中の「.」「/」で文・節を分けない。P1-A-004 の 7 回目）
+  let s = instruction
+    .normalize('NFKC')
+    .replace(QUOTED, (_m, ...g: unknown[]) =>
+      push('R', {
+        text: String(g.slice(0, 8).find((x) => x !== undefined) ?? ''),
+        quoted: true,
+      }),
+    )
+    .replace(BARE_VALUE, (m) => push('R', { text: m, quoted: true }));
   // 2. 項目・部品の種類・全体の言葉
   for (const [term, re] of VOCAB) {
     re.lastIndex = 0;
@@ -666,6 +946,19 @@ export function parseEditRequest(instruction: string): EditRequest {
       REFERENCE_AFTER,
       (_m, head: string, r: string) => head + r.replace('\uE000R', '\uE000T'),
     );
+  // 3b. 位置の基準（「CTA の下へ」の CTA・「below the text section」の text section）：変える項目・動かす対象ではない
+  //     （P1-A-004 の 7 回目）。印を P にし、基準との関係を記録する
+  const toP = (m: string, rel: string) => {
+    const [, k, i] = /\uE000([FST])(\d+)\uE001/.exec(m)!;
+    const p = pieces[Number(i)]!;
+    if (k === 'T') p.term = undefined;
+    p.relation = relationOf(rel);
+    return m.replace(`\uE000${k}`, '\uE000P');
+  };
+  s = s
+    .replace(POS_EN, (m, rel: string, mk: string) => m.replace(mk, toP(mk, rel)))
+    .replace(POS_JA, (m, mk: string, rel: string) => m.replace(mk, toP(mk, rel)))
+    .replace(POS_KO, (m, mk: string, rel: string) => m.replace(mk, toP(mk, rel)));
   // 4. かっこのない置き換え（項目の言葉の後・前の新しい文言）。中の項目の言葉は読まない
   const lastField = (head: string): FieldKind | undefined => {
     const ms = [...head.matchAll(MARK)].filter((m) => m[1] === 'F');
@@ -686,7 +979,10 @@ export function parseEditRequest(instruction: string): EditRequest {
         return m;
       }
       if (!value || bad.test(value)) return m;
-      return `${head}${push('R', { text: restore(value), field })}${typeof tail === 'string' ? tail : ''}`;
+      if (STATE_VALUE.test(value)) return m;
+      if (field && NUMERIC_FIELDS.includes(field) && NUMERIC_VALUE.test(value)) return m;
+      const destination = field === 'ctaAction' && !ACTION_VALUE.test(restore(value));
+      return `${head}${push('R', { text: restore(value), field, ...(destination ? { destination } : {}) })}${typeof tail === 'string' ? tail : ''}`;
     };
   s = s
     .replace(EN_REPLACE_BEFORE, (m, head: string, body: string, tail: string) =>
@@ -759,7 +1055,56 @@ export function parseEditRequest(instruction: string): EditRequest {
     );
   }
 
-  // 8. 項目ごとにまとめる
+  // 8. 項目ごとにまとめる。変える節が 2 つ以上で、端末・操作・位置・同じ項目の繰り返しがあるときは、節ごとにもまとめる
+  //    （P1-A-004 の 7 回目：対象・項目・端末・操作を節ごとに結び付け、節をまたいだ掛け合わせで許可を広げない）
+  const ctx: Ctx = { pieces, restore, s };
+  const whole = aggregate(units, ctx);
+  const groups = new Map<string, Unit[]>();
+  for (const u of units) {
+    if (u.pol !== 'change') continue;
+    const key = u.predText ?? u.text;
+    groups.set(key, [...(groups.get(key) ?? []), u]);
+  }
+  let clauses: EditRequest[] = [];
+  // 変える項目も操作もない節（「제품 페이지로 연결되는」のような修飾の節・部品の名指しだけの節）は、節として数えず、
+  // 後ろ（なければ前）の、変える項目か操作のある節に付ける
+  const active = (g: Unit[]) => {
+    const a = aggregate(g, ctx);
+    return a.modify.length > 0 || a.structure.length > 0 || a.broad;
+  };
+  const merged: Unit[][] = [];
+  let pending: Unit[] = [];
+  for (const g of groups.values()) {
+    if (!active(g)) {
+      pending.push(...g);
+      continue;
+    }
+    merged.push([...pending, ...g]);
+    pending = [];
+  }
+  if (pending.length && merged.length) merged[merged.length - 1]!.push(...pending);
+  if (merged.length >= 2) {
+    const subs = merged.map((g) => aggregate(g, ctx));
+    const seen = new Map<FieldKind, number>();
+    for (const c of subs) for (const f of new Set(c.modify)) seen.set(f, (seen.get(f) ?? 0) + 1);
+    const repeated = [...seen.values()].some((n) => n > 1);
+    const dims = subs.some(
+      (c) => c.devices.length || c.structure.length || c.positions.length || c.destination,
+    );
+    if (repeated || dims) clauses = subs.map((c) => ({ ...c, clauses: [] }));
+  }
+  return { ...whole, clauses };
+}
+
+interface Ctx {
+  pieces: Piece[];
+  restore: (x: string) => string;
+  s: string;
+}
+
+/** 依頼の単位（または 1 つの節）の節をまとめる */
+function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
+  const { pieces, restore, s } = ctx;
   const modify = new Set<FieldKind>();
   const keep = new Set<FieldKind>();
   const unresolved = new Set<FieldKind>();
@@ -779,10 +1124,23 @@ export function parseEditRequest(instruction: string): EditRequest {
   const devices = new Set<Device>();
   const keepDevices = new Set<Device>();
   const fieldOps: Partial<Record<FieldKind | 'cta', Set<Structure>>> = {};
+  const positions: PositionRef[] = [];
+  let destination: Destination | null = null;
+  const numbers: number[] = [];
+  let factor: number | null = null;
+  const trends = new Set<Trend>();
+  let quantity: Quantity = { min: 1, max: 1, explicit: false };
+  const prohibit: Prohibition[] = [];
+  const keepUnknown: string[] = [];
+  const pageRefs: PageRef[] = [];
+  let urlAmbiguous = false;
   for (const u of units) {
-    // 端末：新しい文言・対象を指す今の文言の中は読まない（項目の言葉は元に戻して読む）
+    // 端末：新しい文言・対象を指す今の文言の中は読まない（項目の言葉は元に戻して読む）。リンク先の名指し（destination）
+    // は文言ではないので戻す（ページの名指しとして読む）
+    const blank = (k: string, i: string) =>
+      (k === 'R' && !pieces[Number(i)]!.destination) || k === 'T';
     const plain = u.text.replace(MARK, (_m, k: string, i: string) =>
-      k === 'R' || k === 'T' ? ' ' : restore(pieces[Number(i)]!.text),
+      blank(k, i) ? ' ' : restore(pieces[Number(i)]!.text),
     );
     for (const d of devicesIn(plain)) (u.pol === 'keep' ? keepDevices : devices).add(d);
     const all = [...u.text.matchAll(MARK)];
@@ -791,16 +1149,95 @@ export function parseEditRequest(instruction: string): EditRequest {
       if (m[1] === 'T') references.push(p.text);
       if (m[1] === 'R' && p.absorbed) for (const f of p.absorbed) unresolved.add(f);
     }
-    const terms = termsIn(u.text, pieces, u.compareFrom);
+    const reorder = new Set<FieldKind>();
+    const terms = termsIn(u.text, pieces, u.compareFrom, reorder);
     const action = ACTION_CUE.test(u.text.replace(MARK, ' '));
+    // 追加・削除・移動・非表示・表示の言葉（述語を引き継いだ節は、述語の節の言葉も読む）。移動の節の「表示」は移動の言い方
+    const predPlain = u.predText
+      ? u.predText.replace(MARK, (_m, k: string, i: string) =>
+          k === 'R' || k === 'T' ? ' ' : restore(pieces[Number(i)]!.text),
+        )
+      : '';
+    let kinds = STRUCTURE.filter(([, re]) => re.test(`${plain} ${predPlain}`)).map(([k]) => k);
+    // 「項目の順番を入れ替えて」「입력란 순서만 바꿔」：持ち主の中の並べ替え
+    if (reorder.size && !kinds.includes('move')) kinds.push('move');
+    if (kinds.includes('move')) kinds = kinds.filter((k) => k !== 'show');
     const add = (set: Set<FieldKind>, t: Term, pol: Pol) => {
       if (t.k !== 'F') return;
+      if (t.field === 'url') {
+        // URL だけの言い方：変えない指示ではページの URL とボタンのリンク先の両方を守る。変える指示は決まらない
+        if (pol === 'keep') set.add('slug').add('ctaAction');
+        else if (pol === 'change') urlAmbiguous = true;
+        else set.add('slug').add('ctaAction');
+        return;
+      }
       if (t.field !== 'cta') set.add(t.field);
       else if (pol === 'keep') set.add('ctaLabel').add('ctaAction');
       else set.add(action ? 'ctaAction' : 'ctaLabel');
     };
+    // ページの名指しと、その役割
+    for (const r of pageRefsIn(plain)) {
+      const before = plain.slice(0, r.at);
+      const after = plain.slice(r.end);
+      const created =
+        kinds.includes('add') &&
+        (/\b(?:add|create|make|build|insert)\w*\s+(?:(?:a|an|one|another|new|two|three|\d+|only|just)\s+)*$/i.test(
+          before,
+        ) ||
+          /新しい\s*$|새\s*(?:로운\s*)?$/.test(before) ||
+          /^\s*(?:を|를|을)?\s*(?:だけ|のみ|만)?\s*(?:を|를|을)?\s*(?:\d+\s*つ|ひとつ|一つ|하나)?\s*(?:新しく|新規に?|새로)?\s*(?:追加|作成|作って|つくって|増やして|足して|추가|만들|생성)/.test(
+            after,
+          ));
+      const destination =
+        (terms.some((t) => t.k === 'F' && t.field === 'ctaAction') || action) &&
+        (/\b(?:to|towards?|into)\s+(?:the\s+|our\s+)?$/i.test(before) ||
+          /^\s*(?:へ|に)/.test(after) ||
+          /^\s*(?:으로|로)/.test(after));
+      pageRefs.push({
+        text: r.text,
+        kind: r.kind,
+        role:
+          u.pol === 'keep' ? 'keep' : created ? 'created' : destination ? 'destination' : 'locator',
+      });
+    }
     if (u.rest && u.pol === 'change') broad = broadOther = true;
     if (u.rest && u.pol === 'keep') protectRest = true;
+    if (u.pol === 'keep' && kinds.length) {
+      // 明示した禁止（P1-A-004 の 7 回目）：「見出しを足さない」は新しい見出しを作らせない（今ある見出しは守る対象に
+      // しない）。消さない・動かさない・隠さないは、今ある値も守る
+      const preserve = kinds.some((k) => k !== 'add');
+      let named = false;
+      for (const t of terms) {
+        if (t.k === 'F') {
+          named = true;
+          const fs = new Set<FieldKind>();
+          add(fs, t, 'keep');
+          for (const f of fs) {
+            prohibit.push({ target: { k: 'field', field: f }, ops: kinds });
+            if (preserve) keep.add(f);
+          }
+        } else if (t.k === 'S') {
+          named = true;
+          prohibit.push({ target: { k: 'type', type: t.type }, ops: kinds });
+          if (preserve) keepSections.add(t.type);
+        } else if (t.k === 'B') {
+          named = true;
+          protectRest = true;
+        }
+      }
+      const bare = plain.replace(/\s+/g, ' ');
+      if (!named) {
+        if (SECTION_NOUN.test(bare)) prohibit.push({ target: { k: 'sections' }, ops: kinds });
+        else if (PAGE_NOUN.test(bare) && !pageRefsIn(plain).length)
+          prohibit.push({ target: { k: 'pages' }, ops: kinds });
+        else keepUnknown.push(bare.trim());
+      }
+      continue;
+    }
+    if (u.pol === 'keep' && !terms.length) {
+      const what = protectedNoun(plain, u.lang ?? 'en');
+      if (what && !pageRefsIn(plain).length) keepUnknown.push(what);
+    }
     for (const t of terms) {
       if (u.pol === 'change') {
         add(modify, t, 'change');
@@ -829,16 +1266,45 @@ export function parseEditRequest(instruction: string): EditRequest {
     }
     if (u.pol === 'change') {
       const text = u.text.replace(MARK, (_m, k: string, i: string) =>
-        k === 'R' ? ' ' : restore(pieces[Number(i)]!.text),
+        k === 'R' && !pieces[Number(i)]!.destination ? ' ' : restore(pieces[Number(i)]!.text),
       );
       changeText.push(text);
-      const kinds = STRUCTURE.filter(([, re]) => re.test(text)).map(([kind]) => kind);
       for (const kind of kinds) structure.add(kind);
       for (const t of terms)
-        if (t.k === 'F') {
+        if (t.k === 'F' && t.field !== 'url') {
           const set = (fieldOps[t.field] ??= new Set<Structure>());
           for (const kind of kinds) set.add(kind);
         }
+      // 位置の基準（P 印）
+      for (const m of all.filter((x) => x[1] === 'P')) {
+        const p = pieces[Number(m[2])]!;
+        const t = p.term;
+        positions.push({
+          relation: p.relation ?? 'adjacent',
+          ref:
+            t?.k === 'S' ? { type: t.type } : t?.k === 'F' ? { field: t.field } : { text: p.text },
+          raw: p.text,
+        });
+      }
+      // 移動先・数値・倍率・向き・数（かっこの中・対象を指す今の文言は読まない）
+      if (kinds.includes('move')) {
+        const strong = (re: RegExp) => re.test(plain);
+        const first = strong(DEST_FIRST);
+        const last = strong(DEST_LAST);
+        if (first !== last) destination = first ? 'first' : 'last';
+      }
+      for (const re of NUMBER) {
+        re.lastIndex = 0;
+        for (const m of plain.matchAll(re)) numbers.push(Number(m[1]));
+      }
+      for (const [re, n] of FACTOR) {
+        const m = re.exec(plain);
+        if (!m) continue;
+        factor = n ?? Number(m[1] ?? m[2] ?? m[3]);
+        break;
+      }
+      for (const [trend, re] of TRENDS) if (re.test(plain)) trends.add(trend);
+      if (kinds.includes('add')) quantity = quantityOf(plain);
       // 新しい文言：入れる項目が置き換えの形で決まったもの。決まらなければ、節の変える項目が 1 つのときはその項目
       const unitFields = new Set<FieldKind>();
       for (const t of terms) add(unitFields, t, 'change');
@@ -848,6 +1314,7 @@ export function parseEditRequest(instruction: string): EditRequest {
       const verbal = TRANSFORM[lang].test(plainText) && !ASSIGN[lang].test(plainText);
       for (const m of all.filter((x) => x[1] === 'R')) {
         const p = pieces[Number(m[2])]!;
+        if (p.destination) continue;
         const field = p.field ?? (unitFields.size === 1 ? [...unitFields][0]! : null);
         literals.push({
           field,
@@ -872,14 +1339,33 @@ export function parseEditRequest(instruction: string): EditRequest {
     )
   )
     broadOther = true;
+  // 足し先の項目（「メニューに製品のページの項目を追加」「양식에 항목을 추가」）：足す節の一般の「項目」は、前の節で
+  // 名指しした持ち主（メニュー・フォーム）の項目（一覧を持つ部品の項目にしない。P1-A-004 の 7 回目の行列）
+  if (modify.has('items') && structure.has('add') && !sections.size) {
+    const owner = (['navigation', 'form'] as const).find((f) => unresolved.has(f) || modify.has(f));
+    if (owner) {
+      modify.delete('items');
+      modify.add(owner);
+      if (exclusive.delete('items')) exclusive.add(owner);
+      const ops = fieldOps.items ?? new Set<Structure>();
+      delete fieldOps.items;
+      const set = (fieldOps[owner] ??= new Set<Structure>());
+      for (const k of ops) set.add(k);
+    }
+  }
   for (const f of [...modify, ...keep]) unresolved.delete(f);
   for (const t of [...changeSections, ...keepSections]) unresolvedSections.delete(t);
   // 依頼の単位の限定：かっこの中を除いた文（項目の言葉・かっこのない文言は元の文字に戻す）で読む
-  const cueText = s.replace(MARK, (_m, _k: string, i: string) => {
-    const p = pieces[Number(i)]!;
-    return p.quoted ? ' ' : restore(p.text);
-  });
+  const unitMarks = new Set(units.flatMap((u) => [...u.text.matchAll(MARK)].map((m) => m[0])));
+  const cueText = units
+    .map((u) => u.text)
+    .join(' ')
+    .replace(MARK, (m, _k: string, i: string) => {
+      const p = pieces[Number(i)]!;
+      return p.quoted || !unitMarks.has(m) ? ' ' : restore(p.text);
+    });
   const exclusiveCue = units.some((u) => u.only) || ONLY_CUE.some((re) => re.test(cueText));
+  const inUnits = (i: number) => units.some((u) => u.text.includes(mark('R', i)));
   return {
     modify: [...modify],
     keep: [...keep],
@@ -894,21 +1380,84 @@ export function parseEditRequest(instruction: string): EditRequest {
     unresolvedSections: SECTION_WORDS.map(([t]) => t).filter((t) => unresolvedSections.has(t)),
     references,
     replacements: [...s.matchAll(MARK)]
-      .filter((m) => m[1] === 'R')
+      .filter((m) => m[1] === 'R' && !pieces[Number(m[2])]!.destination)
       .map((m) => restore(pieces[Number(m[2])]!.text)),
     literals,
     broad,
     structural: structure.size > 0,
     structure: [...structure],
     changeText: changeText.join('\n'),
-    inferredLiterals: pieces.filter((p, i) => !p.quoted && isR(s, i)).map((p) => p.text),
+    inferredLiterals: pieces
+      .filter((p, i) => !p.quoted && !p.destination && isR(s, i) && inUnits(i))
+      .map((p) => p.text),
     hasQuoted: pieces.some((p) => p.quoted),
     devices: [...devices],
     keepDevices: [...keepDevices],
     layoutAspects: layoutAspects(changeText.join('\n'), structure),
     fieldOps: Object.fromEntries(Object.entries(fieldOps).map(([k, v]) => [k, [...v]])),
     broadOther,
+    positions,
+    destination,
+    numbers: [...new Set(numbers)],
+    factor,
+    trends: [...trends],
+    quantity,
+    prohibit,
+    keepUnknown,
+    pageRefs,
+    urlAmbiguous,
   };
+}
+
+/** 追加する数（「a」「one」「1 つ」「하나」→ 1、数のない複数・「いくつか」→ 上限なし。書いていなければ 1） */
+function quantityOf(text: string): Quantity {
+  const d = QTY_DIGIT.exec(text);
+  if (d) {
+    const n = Number(d[1] ?? d[2]);
+    return { min: n, max: n, explicit: true };
+  }
+  if (/\b(?:some|several|multiple|few|many)\b|いくつか|複数|数件|여러|몇\s*개/i.test(text))
+    return { min: 1, max: null, explicit: false };
+  for (const [re, n] of QTY_WORDS) if (re.test(text)) return { min: n, max: n, explicit: true };
+  if (QTY_MANY.test(text)) return { min: 1, max: null, explicit: false };
+  return { min: 1, max: 1, explicit: false };
+}
+
+const EN_PROTECT_OBJECT =
+  /\b(?:keep|keeping|leave|leaving|preserve|preserving|retain|retaining|maintain|maintaining|protect|protecting|change|changing|touch|touching|modify|modifying|alter|altering|edit|editing|rename|renaming|replace|replacing|update|updating)\s+(?:(?:the|our|any|its|their|my|your|all|of)\s+)*([a-z][\w-]*)/gi;
+const EN_SUBJECT = /^\s*(?:and\s+|but\s+|while\s+)?(?:the|our|its|their|my|your)\s+([a-z][\w-]*)/i;
+const EN_PRONOUN =
+  /^(?:it|its|them|they|this|that|these|those|anything|everything|nothing|something|too|so|as|same|unchanged|untouched|intact|the|a|an|much|more|less|other|others|rest|else|in|on|at|to|for|with|short|shorter|brief|simple|clear|concise|under|below|within|way|tone|style|feel|look|vibe|voice|mood|atmosphere|quality|meaning|facts?|information|content|details?)$/i;
+const JA_PROTECT_NOUN = /([一-龯ァ-ヶーA-Za-z0-9]{2,})(?:は|を|も)/g;
+const JA_PRONOUN =
+  /^(?:これ|それ|あれ|ここ|そこ|ほか|他|残り|全体|すべて|全て|全部|内容|事実|意味|雰囲気|印象|トーン|口調|感じ|情報|詳細)$/;
+const KO_PROTECT_NOUN = /([가-힣A-Za-z0-9]{2,})(?:은|는|을|를|도)(?=\s|$)/g;
+const KO_PRONOUN =
+  /^(?:이것|그것|저것|나머지|전체|전부|모두|다른|내용|사실|의미|분위기|느낌|톤|정보)$/;
+
+/**
+ * 変えないように頼まれた節で、項目として読めなかった名詞（「do not change the brand slogan」の slogan）。項目・部品・
+ * ページの言葉がなく、守る対象の名詞があるときだけ。内容・事実・雰囲気・口調のような、決定的に確かめられない品質の
+ * 求めは数えない（契約で守れないが、範囲を広げる根拠にもしない）
+ */
+function protectedNoun(plain: string, lang: Lang): string | null {
+  const text = plain.replace(/\s+/g, ' ');
+  if (lang === 'en') {
+    for (const m of text.matchAll(EN_PROTECT_OBJECT)) if (!EN_PRONOUN.test(m[1]!)) return m[1]!;
+    const subj = EN_SUBJECT.exec(text)?.[1];
+    return subj && !EN_PRONOUN.test(subj) ? subj : null;
+  }
+  const re = lang === 'ja' ? JA_PROTECT_NOUN : KO_PROTECT_NOUN;
+  const pron = lang === 'ja' ? JA_PRONOUN : KO_PRONOUN;
+  const verb = lang === 'ja' ? JA_CHANGE : KO_CHANGE;
+  const neg = lang === 'ja' ? JA_NEG : KO_NEG;
+  re.lastIndex = 0;
+  for (const m of text.matchAll(re)) {
+    const w = m[1]!;
+    if (pron.test(w) || verb.test(w) || neg.test(w) || /[지게고서]$/.test(w)) continue;
+    return w;
+  }
+  return null;
 }
 
 /** 並び・表示の変更の面（順番・表示）。配置・レイアウトの言葉は両方、移動は順番、非表示は表示 */
@@ -916,7 +1465,7 @@ function layoutAspects(text: string, structure: Set<Structure>): LayoutAspect[] 
   if (LAYOUT_GENERIC.test(text)) return ['order', 'hidden'];
   const out = new Set<LayoutAspect>();
   if (structure.has('move') || LAYOUT_ORDER.test(text)) out.add('order');
-  if (structure.has('hide') || LAYOUT_HIDE.test(text)) out.add('hidden');
+  if (structure.has('hide') || structure.has('show') || LAYOUT_HIDE.test(text)) out.add('hidden');
   return [...out];
 }
 
@@ -925,18 +1474,54 @@ function layoutAspects(text: string, structure: Set<Structure>): LayoutAspect[] 
  * 項目の言葉が続くときは、前の言葉は場所の指定（変えるのは後の項目）として数えない。比べる相手（compareFrom の後）は
  * 数えない
  */
-function termsIn(text: string, pieces: Piece[], compareFrom?: number): Term[] {
+/**
+ * 並んだ 2 つの項目の言葉（「項目の順番」「SEO の説明」「メニューの項目」）の合わせ方。持ち主の項目が決まるものだけ
+ * 持ち主を残す（P1-A-004 の 7 回目の行列：前の言葉を説明の語として捨て、「項目の順番」を部品の並びにしていた）。
+ * reorder は、持ち主の中の並べ替え（一覧の項目・入力欄・メニュー）
+ */
+const COMPOSE: { owner: string[]; attr: string[]; keep: 'owner'; reorder?: boolean }[] = [
+  { owner: ['items', 'form', 'navigation'], attr: ['layout'], keep: 'owner', reorder: true },
+  { owner: ['seo'], attr: ['body', 'heading', 'pageTitle'], keep: 'owner' },
+  { owner: ['navigation'], attr: ['items'], keep: 'owner' },
+  { owner: ['form'], attr: ['items'], keep: 'owner' },
+];
+function termsIn(
+  text: string,
+  pieces: Piece[],
+  compareFrom?: number,
+  reorder?: Set<FieldKind>,
+): Term[] {
   const found = [...text.matchAll(MARK)].filter(
-    (m) => m[1] !== 'R' && m[1] !== 'T' && (compareFrom === undefined || m.index! < compareFrom),
+    (m) =>
+      m[1] !== 'R' &&
+      m[1] !== 'T' &&
+      m[1] !== 'P' &&
+      (compareFrom === undefined || m.index! < compareFrom),
   );
-  return found
-    .filter((m, i) => {
-      const next = found[i + 1];
-      if (!next || m[1] !== 'F' || next[1] !== 'F') return true;
-      const between = text.slice(m.index! + m[0].length, next.index!);
-      return !/^\s*(?:'s|の|의)?\s*$/.test(between);
-    })
-    .map((m) => pieces[Number(m[2])]!.term!);
+  const fieldAt = (m: RegExpMatchArray) => {
+    const t = pieces[Number(m[2])]!.term;
+    return t?.k === 'F' ? t.field : undefined;
+  };
+  const drop = new Set<number>();
+  found.forEach((m, i) => {
+    const next = found[i + 1];
+    if (!next || m[1] !== 'F' || next[1] !== 'F') return;
+    const between = text.slice(m.index! + m[0].length, next.index!);
+    if (!/^\s*(?:'s|の|의)?\s*$/.test(between)) return;
+    const [a, b] = [fieldAt(m), fieldAt(next)];
+    const rule = COMPOSE.find((r) => r.owner.includes(a ?? '') && r.attr.includes(b ?? ''));
+    if (rule) {
+      drop.add(i + 1);
+      if (rule.reorder) reorder?.add(a as FieldKind);
+    } else drop.add(i);
+  });
+  const terms = found.filter((_m, i) => !drop.has(i)).map((m) => pieces[Number(m[2])]!.term!);
+  // 同じ節にメニューと一覧の項目の言葉があり、一覧を持つ部品を名指ししていない（「メニューに製品のページの項目を追加」）：
+  // 項目はメニューの項目（一覧の項目にしない）
+  const has = (f: string) => terms.some((t) => t.k === 'F' && t.field === f);
+  if (has('navigation') && has('items') && !terms.some((t) => t.k === 'S'))
+    return terms.filter((t) => !(t.k === 'F' && t.field === 'items'));
+  return terms;
 }
 
 /**
@@ -1273,13 +1858,14 @@ const EN_PLAIN_AFTER = new Set(
     'look looks feel be is are was should must will would can could it its this that as than too very way again back ' +
     'section sections part parts area here there page site settings setting scene scenes view display presentation ' +
     'effect effects experience appearance overall whole entire completely entirely fully all everything nothing ' +
-    'unchanged untouched same different new while without except instead then also both either'
+    'unchanged untouched same different new while without except instead then also both either ' +
+    'from by about after before below above under over onto inside within across through up down out off order ordering'
   ).split(' '),
 );
 const JA_PLAIN_AFTER =
-  /^(?:演出|表示|シーン|全体|部分|部品|見た目|雰囲気|印象|感じ|設定|デザイン|スタイル|テーマ|フォーム|項目|画像|写真)$/;
+  /^(?:演出|表示|シーン|全体|部分|部品|見た目|雰囲気|印象|感じ|設定|デザイン|スタイル|テーマ|フォーム|項目|画像|写真|順番|順序|並び|並び順)$/;
 const KO_PLAIN_AFTER =
-  /^(?:연출|표시|장면|전체|부분|섹션|느낌|분위기|설정|디자인|스타일|테마|양식|폼|항목|이미지|사진)$/;
+  /^(?:연출|표시|장면|전체|부분|섹션|느낌|분위기|설정|디자인|스타일|테마|양식|폼|항목|이미지|사진|순서|배치)$/;
 
 export interface FamilyDetail {
   /** 名指しした具体的な項目（基点からの相対のパス）。空なら項目そのもの */
