@@ -289,8 +289,14 @@ describe('ほかの単一の項目・複数の項目・部品の単位の変更�
       'navigation.items[]:add',
     ]);
     const del = contractOf('「私たちについて」の部品を削除して');
+    // 名指しした部品の削除は、消してよい許可（ids）と、消すように頼まれた義務（mustRemove。9 回目）
     expect(del.membership).toEqual([
-      { path: `pages[${HOME}].sections[]`, mode: 'remove', ids: ['sec_text000001'] },
+      {
+        path: `pages[${HOME}].sections[]`,
+        mode: 'remove',
+        ids: ['sec_text000001'],
+        mustRemove: ['sec_text000001'],
+      },
     ]);
     const after = structuredClone(doc);
     after.pages[0]!.sections = after.pages[0]!.sections.filter((s) => s.id !== 'sec_text000001');

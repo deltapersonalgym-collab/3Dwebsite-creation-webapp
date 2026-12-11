@@ -78,6 +78,26 @@ interface OpRule {
   sectionId?: string;
 }
 
+/** 契約が許すパス（変えてよい・顔ぶれ・付け外し）の対象（範囲の書き方）。範囲を狭めない契約は空 */
+export function contractScopeRefs(c: EditContract): string[] {
+  const refs = new Set<string>();
+  for (const p of [
+    ...(c.permit ?? []),
+    ...c.membership.map((m) => m.path),
+    ...c.presence.map((r) => r.path),
+  ]) {
+    if (p === 'navigation' || p.startsWith('navigation.')) refs.add('navigation');
+    else if (p === 'pages[]') refs.add('pages');
+    else if (p === 'theme' || p.startsWith('theme.')) refs.add('theme');
+    else if (p === 'meta' || p.startsWith('meta.')) refs.add('meta');
+    else {
+      const m = /^pages\[([^\]]+)\](\.scene)?/.exec(p);
+      if (m) refs.add(m[2] ? `scene:${m[1]}` : `page:${m[1]}`);
+    }
+  }
+  return [...refs];
+}
+
 /**
  * 選んだ部品で使える操作の集合（P1）。スタジオで部品を選んだときにできること：
  * - 部品（section）：その部品の変更・並び・スマホの表示・削除と、同じページへの部品の追加
@@ -513,6 +533,14 @@ export async function runEditP1(
   const contract = resolved.contract;
   const single = contract.kind === 'fields' ? contract.target : null;
   if (single) focus = [`section:${single.sectionId}`];
+  // 利用者が範囲を選ばなかったときの対象の特定の推論の結果は候補（P1-A-004 の 7 回目）。依頼の文から決めた契約が、
+  // 候補の外（「トップへの項目と製品ページへの項目をメニューに足して」のメニュー）を許していれば、その対象の操作も使える
+  // ようにする（9 回目：候補がトップを指すと、契約が許したメニューの追加を、使えない操作として止めていた）。変えてよい範囲は
+  // 契約のまま（操作を当てた後の文書を契約と照らす）で、広がらない
+  else if (!opts.scope?.length && focus?.length) {
+    const extra = contractScopeRefs(contract).filter((r) => !focus!.includes(r));
+    if (extra.length) focus = [...focus, ...extra];
+  }
   // 部品が 1 つに決まれば、その部品の書き換え（並び・表示の葉を許した契約では、その部品の端末ごとの並び・表示も）だけ
   const rules = single
     ? [

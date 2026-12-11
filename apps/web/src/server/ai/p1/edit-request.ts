@@ -237,6 +237,8 @@ const EN_REPLACE = new RegExp(
   `(${F}(?:\\s+(?:text|copy|wording|label|line))?\\s*(?:\\bto\\b|\\binto\\b|\\bas\\b|\\bwith\\b|:|=|→|->|\\bshould\\s+(?:be|say|read)\\b|\\b(?:to\\s+)?(?:say|read)s?\\b)\\s*)((?:(?!${EN_STOP})[^.;!?\\n,])+?)(?=${EN_STOP}|\\s*[.;!?\\n,]|\\s*$)`,
   'gi',
 );
+// 追加の動詞（節の始まりから項目の言葉まで）。「Add an image to …」の to の後ろは足す先
+const ADD_VERB_LEAD = /\b(?:add|insert|attach|append|place|put)\b/i;
 const EN_REPLACE_BEFORE = new RegExp(
   `(\\b(?:use|put)\\s+)([^.;!?\\n,]+?)(\\s+(?:as|for|in|into)\\s+(?:the\\s+|our\\s+|a\\s+)?(?:new\\s+)?${F})`,
   'gi',
@@ -1036,6 +1038,10 @@ export function parseEditRequest(instruction: string): EditRequest {
       // 「to New Light and nothing else」：否定の全体の言葉（nothing else・no other …）の前で文言を切る（切った後ろは
       // 「ほかは変えない」の節。限定が増えるだけで、変えてよい範囲は広がらない）。否定でない全体の言葉（and everything
       // else）では切らない（切ると「全体を変える」になり、区切りの推し量りで範囲が広がる）
+      // 追加の動詞の節の「<項目> to <部品>」（「Add an image to the homepage hero」）は、置き場所（足す先）で、新しい文言
+      // ではない（P1-A-004 の 9 回目の表：名指ししたページを文言として読み捨て、対象の特定の推論の結果の別のページの部品に
+      // 結び付けていた）。置き換えにせず、ページ・部品の名指しとして読む
+      if (ADD_VERB_LEAD.test(restore(lead)) && /\b(?:to|into|onto)\s*$/i.test(head)) return m;
       const cut = new RegExp(`^(.*?)(\\s+(?:and|&)\\s+\uE000B(\\d+)\uE001.*)$`).exec(body);
       if (cut && EN_NEG.test(restore(pieces[Number(cut[3])]!.text))) {
         const kept = cut[1]!;
