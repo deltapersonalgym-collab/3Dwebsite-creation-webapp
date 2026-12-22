@@ -87,10 +87,14 @@ function settled(): Promise<void> {
   });
 }
 
-/** Nearest ancestor that scrolls (the studio's canvas), or null when the window does. */
+/**
+ * Nearest ancestor that scrolls (the studio's canvas), or null when the window does. The canvas says
+ * so itself: inside another page it does not scroll all the time.
+ */
 function scroller(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p && p !== document.body; p = p.parentElement)
-    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
+    if (p.hasAttribute('data-scroller') || /(auto|scroll)/.test(getComputedStyle(p).overflowY))
+      return p;
   return null;
 }
 

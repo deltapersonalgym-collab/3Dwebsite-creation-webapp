@@ -6,6 +6,7 @@ import {
   siteLangs,
   type EditOp,
   type Page,
+  type Scene,
   type SiteDocument,
   type SiteLang,
 } from '@mirai/site-schema';
@@ -26,6 +27,7 @@ import {
 import { useT } from '@/i18n/client';
 import { ApiError } from '@/lib/api-client';
 import type { SceneEngine } from '@/site-renderer/scene/engine';
+import type { Stills } from '@/site-renderer/scene/stills';
 import type { DraftPayload, StudioExtension } from '../studio-types';
 import type { StudioBackend } from './backend';
 import { useAttention, useOwnWidth, type Attention, type Embedding } from './embed';
@@ -45,6 +47,11 @@ export interface StudioProps {
   initial: DraftPayload;
   illustrativeAssetIds: string[];
   extensions: StudioExtension[];
+  /** Language and panel to start with. Left out, the document decides. */
+  startLang?: SiteLang;
+  startPanel?: PanelKey;
+  /** Picture of a scene, shown on the canvas until its 3D runs. */
+  stills?: (scene: Scene) => Stills | null;
   /** Set while the studio is a part of another page. */
   embed?: Embedding;
 }
@@ -106,6 +113,7 @@ export interface StudioValue {
   setBrandLocked: Dispatch<SetStateAction<boolean>>;
   extensions: StudioExtension[];
   illustrative: ReadonlySet<string>;
+  stills?: (scene: Scene) => Stills | null;
   store: EditorStore;
 
   /* ---- editing: every change goes through one of these ---- */
@@ -210,8 +218,6 @@ export function useDoc(): DocValue {
 const NARROW = '(max-width: 900px)';
 /** With both sides open in less than this, the page would be too small to work on. */
 const ROOMY = 1200;
-/** How long a notice stays. One with an action needs time to be read and used. */
-const NOTICE_TIME = { plain: 5000, action: 9000, error: 9000 };
 
 export function StudioProvider({ children, ...props }: StudioProps & { children: ReactNode }) {
   const t = useT();
@@ -228,20 +234,11 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     (id: number) => setNotices((list) => list.filter((n) => n.id !== id)),
     [],
   );
-  const say = useCallback(
-    (n: Omit<Notice, 'id'>) => {
-      const id = nextNotice.current++;
-      // The same message twice would only look like a stutter
-      setNotices((list) => [...list.filter((x) => x.text !== n.text).slice(-2), { ...n, id }]);
-      const time = n.action
-        ? NOTICE_TIME.action
-        : n.tone === 'error'
-          ? NOTICE_TIME.error
-          : NOTICE_TIME.plain;
-      setTimeout(() => dismiss(id), time);
-    },
-    [dismiss],
-  );
+  const say = useCallback((n: Omit<Notice, 'id'>) => {
+    const id = nextNotice.current++;
+    // The same message twice would only look like a stutter
+    setNotices((list) => [...list.filter((x) => x.text !== n.text).slice(-2), { ...n, id }]);
+  }, []);
 
   const [planChanges, setPlanChanges] = useState(0);
   const planChanged = useCallback(() => setPlanChanges((n) => n + 1), []);
@@ -304,14 +301,15 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     return () => store.dispose();
   }, [store]);
   // Waiting changes go out as soon as there is a connection again, and are not lost by closing the tab
-  const atOnce = !!backend.atOnce;
+  const here = !!backend.keeping;
   useEffect(() => {
     const again = () => {
       if (document.visibilityState === 'visible' && store.get().save === 'offline') store.retry();
     };
     const leave = (e: BeforeUnloadEvent) => {
       store.finish();
-      if (store.waiting && !atOnce) e.preventDefault();
+      // In this browser it is written before anybody could read the question
+      if (store.waiting && !here) e.preventDefault();
     };
     window.addEventListener('online', again);
     document.addEventListener('visibilitychange', again);
@@ -321,12 +319,12 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       document.removeEventListener('visibilitychange', again);
       window.removeEventListener('beforeunload', leave);
     };
-  }, [store, atOnce]);
+  }, [store, here]);
 
   /* ---- what is shown ---- */
   const source = state.doc;
   const fallbackLang = defaultLang(source);
-  const [wantedLang, setWantedLang] = useState<SiteLang>(fallbackLang);
+  const [wantedLang, setWantedLang] = useState<SiteLang>(props.startLang ?? fallbackLang);
   const lang = siteLangs(source).includes(wantedLang) ? wantedLang : fallbackLang;
   const translating = lang !== fallbackLang;
   const [sceneScope, setSceneScope] = useState<'all' | 'lang'>('all');
@@ -339,12 +337,14 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
   const [playing, setPlayingState] = useState(false);
   const [narrow, setNarrow] = useState(false);
   // Someone who started from an empty page wants a first draft; a template is already one
-  const [panel, setPanel] = useState<PanelKey | null>(() =>
-    canEdit &&
-    initial.revision.number <= 1 &&
-    initial.document.pages.every((p) => !p.scene?.objects?.length && !p.scene?.model)
-      ? 'ai'
-      : 'layers',
+  const [panel, setPanel] = useState<PanelKey | null>(
+    () =>
+      props.startPanel ??
+      (canEdit &&
+      initial.revision.number <= 1 &&
+      initial.document.pages.every((p) => !p.scene?.objects?.length && !p.scene?.model)
+        ? 'ai'
+        : 'layers'),
   );
   const [insertAt, setInsertAt] = useState<number | null>(null);
   const [inspector, setInspectorState] = useState(true);
@@ -500,7 +500,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     () => new Set(props.illustrativeAssetIds),
     [props.illustrativeAssetIds],
   );
-  const { extensions } = props;
+  const { extensions, stills } = props;
   const canManageBrand = !!props.canManageBrand;
   const pageId = page.id;
 
@@ -513,6 +513,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       setBrandLocked,
       extensions,
       illustrative,
+      stills,
       store,
       commit,
       commitSource,
@@ -568,6 +569,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       brandLocked,
       extensions,
       illustrative,
+      stills,
       store,
       commit,
       commitSource,

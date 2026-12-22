@@ -29,14 +29,15 @@
   padding: 0;
   overflow: hidden;
 }
-.vx-studio :is(button, input, select, textarea) {
+/* Not the page on the canvas: it looks as it will for visitors */
+.vx-studio :is(button, input, select, textarea):where(:not(.site-root *)) {
   font: inherit;
   letter-spacing: inherit;
 }
-.vx-studio :is(h2, h3, h4, p, ul, ol, dl, dd, figure) {
+.vx-studio :is(h2, h3, h4, p, ul, ol, dl, dd, figure):where(:not(.site-root *)) {
   margin: 0;
 }
-.vx-studio :is(ul, ol) {
+.vx-studio :is(ul, ol):where(:not(.site-root *)) {
   padding: 0;
   list-style: none;
 }
@@ -2675,4 +2676,32 @@ html.vx-dragging * {
 .vx-studio[data-narrow] :is(.vx-text, .vx-input, .vx-textarea, .vx-prompt textarea, .vx-num input) {
   /* Smaller text makes phones zoom into the field */
   font-size: 16px;
+}
+
+/* ---- as a part of another page (embed.ts) ---- */
+.vx-studio[data-embedded] {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  /* Fixed elements inside count from here, wherever the page around moves it (components/fixed.ts) */
+  contain: layout;
+}
+.vx-studio[data-embedded] .vx-pop {
+  max-height: calc(100% - 16px);
+}
+/* While the page around only shows it, nothing lies over the site */
+.vx-studio[data-embedded][inert] :is(.vx-pop, .vx-toasts) {
+  display: none;
+}
+/* The wheel scrolls the page around until somebody has pressed something in here, and once more when
+   they have reached the end */
+.vx-studio[data-embedded]:not([data-wheel])
+  :is(.vx-view, .vx-scroll, .vx-panel__body, .vx-partai, .vx-diff) {
+  overflow: hidden;
+}
+.vx-studio[data-embedded] :is(.vx-view, .vx-scroll, .vx-panel__body) {
+  overscroll-behavior: auto;
+}
+.vx-studio[data-embedded] .vx-panel__body {
+  scrollbar-gutter: stable;
 }

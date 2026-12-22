@@ -27,6 +27,7 @@ const letterOf = (e: KeyboardEvent) =>
 /** The keyboard for the whole studio. The list for people is in KeysPanel. */
 export function useShortcuts() {
   const s = useStudio();
+  const { attention } = s;
   const act = useActions();
   const { page } = useDoc();
   const name = useSelectionName();
@@ -180,9 +181,9 @@ export function useShortcuts() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || dialogOpen()) return;
-      if (latest.current(e)) e.preventDefault();
+      if (attention.keys() && latest.current(e)) e.preventDefault();
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
-  }, []);
+  }, [attention]);
 }

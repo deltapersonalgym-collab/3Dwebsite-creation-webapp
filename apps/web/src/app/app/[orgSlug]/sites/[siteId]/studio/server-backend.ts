@@ -27,6 +27,7 @@ class ServerFiles implements FileLibrary {
     return `/api/v1/orgs/${this.orgId}/assets`;
   }
   readonly get = () => this.state;
+  /** The first subscriber loads the list. */
   readonly subscribe = (l: () => void) => {
     this.listeners.add(l);
     if (!this.asked) void this.load();

@@ -50,15 +50,25 @@ export function useAttention(
       pressed.current = false;
       return take(false);
     }
-    const press = (e: PointerEvent) => take((pressed.current = el.contains(e.target as Node)));
-    // A finger leaves with every tap
-    const leave = (e: PointerEvent) => e.pointerType !== 'touch' && take(false);
-    const escape = (e: KeyboardEvent) => e.key === 'Escape' && take(false);
+    const press = (e: PointerEvent) => {
+      const inside = (pressed.current = el.contains(e.target as Node));
+      // A finger that goes down may only want to scroll past. Its tap comes as a click
+      if (e.pointerType !== 'touch' || !inside) take(inside);
+    };
+    const tap = () => take(true);
+    const leave = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') take(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') take(false);
+    };
     document.addEventListener('pointerdown', press, true);
+    el.addEventListener('click', tap, true);
     el.addEventListener('pointerleave', leave);
     window.addEventListener('keydown', escape, true);
     return () => {
       document.removeEventListener('pointerdown', press, true);
+      el.removeEventListener('click', tap, true);
       el.removeEventListener('pointerleave', leave);
       window.removeEventListener('keydown', escape, true);
     };
@@ -110,14 +120,4 @@ export function useOwnWidth(
     watch.observe(el);
     return () => watch.disconnect();
   }, [root, embedded]);
-}
-
-/**
- * Point of the window in the pixels that `position: fixed` counts in. An embedded studio is a window
- * of its own for what lies inside of it (studio.css), because the page around it may be scaled.
- */
-export function fixedAt(root: Element | null, p: { x: number; y: number }) {
-  if (!root?.hasAttribute('data-embedded')) return p;
-  const r = root.getBoundingClientRect();
-  return { x: p.x - r.left, y: p.y - r.top };
 }

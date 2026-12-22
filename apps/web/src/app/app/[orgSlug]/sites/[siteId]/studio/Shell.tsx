@@ -44,6 +44,7 @@ function Layout() {
       data-narrow={s.narrow || undefined}
       data-playing={s.playing || undefined}
       data-embedded={s.embed ? '' : undefined}
+      data-window={s.embed ? '' : undefined}
       onDragOver={stay}
       onDrop={stay}
     >

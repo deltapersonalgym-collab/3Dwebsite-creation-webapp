@@ -25,15 +25,17 @@ export interface LibraryState {
 }
 
 /** The files a site can use. Every place that shows them reads this one list. */
-export interface FileLibrary {
-  get(): LibraryState;
-  /** The first subscriber loads the list. */
-  subscribe(listener: () => void): () => void;
+export interface FileLibrary extends Watched<LibraryState> {
   load(): Promise<void>;
   /** Adds a file. Fails with the reason in words. */
   upload(file: File): Promise<LibraryAsset>;
   /** Address to load a file from. `thumb` is the small version of an image. */
   url(ref: AssetRef, thumb?: boolean): string | null;
+}
+
+export interface Watched<T> {
+  get(): T;
+  subscribe(listener: () => void): () => void;
 }
 
 /** Pages around the studio that belong to the site or its organization. */
@@ -71,8 +73,8 @@ export interface StudioBackend {
   home: { href: string; /** Loads a new document (DocumentLink). */ document?: boolean } | null;
   /** Changes the language of the interface. Left out: with the account. Null: the page around does. */
   setLocale?: ((locale: UiLocale) => void) | null;
-  /** Changes are safe the moment they are made, so nobody is asked before the page closes. */
-  atOnce?: boolean;
+  /** Set if the work is kept in this browser: whether it is by now, or cannot be. */
+  keeping?: Watched<'idle' | 'kept' | 'failed'>;
 }
 
 /** What somebody without an account wanted to use. */
