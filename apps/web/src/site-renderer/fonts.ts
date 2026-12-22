@@ -271,13 +271,15 @@ export const letterWidth = (font: FontFamily): number =>
 export const setsKanaWide = (font: FontFamily): boolean =>
   isWebFont(font) && setOf(font).wideKana === true;
 
-/** Stylesheets that make the typefaces of a page available inside the app. */
-export function fontSheets(doc: SiteDocument, lang: SiteLang): string[] {
-  const { headingFont, bodyFont } = doc.theme.typography;
-  return [...new Set([headingFont, bodyFont])]
-    .filter(isWebFont)
-    .map((font) => fontSheet(font, pageLang(doc, lang)));
+/** The sets a site uses. */
+export function webFontsOf({ theme }: SiteDocument): WebFont[] {
+  const { headingFont, bodyFont } = theme.typography;
+  return [...new Set([headingFont, bodyFont])].filter(isWebFont);
 }
+
+/** Stylesheets that make the typefaces of a page available inside the app. */
+export const fontSheets = (doc: SiteDocument, lang: SiteLang): string[] =>
+  webFontsOf(doc).map((font) => fontSheet(font, pageLang(doc, lang)));
 export const fontSheet = (font: WebFont, page: PageLang): string =>
   `/fonts/${FONTS_VERSION}/${SETS[font].code}.${pageLangCode(page)}.css`;
 /** The samples of all sets: regular for text, bold for headings. */

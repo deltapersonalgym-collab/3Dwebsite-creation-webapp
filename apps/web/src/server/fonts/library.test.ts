@@ -6,6 +6,7 @@ import type { SiteLang } from '@mirai/site-schema';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   FONTS_VERSION,
+  fontStack,
   letterWidth,
   nearestWeight,
   PAGE_LANGS,
@@ -18,6 +19,7 @@ import {
   type WebFont,
 } from '@/site-renderer/fonts';
 import { unbrokenWidth } from '@/site-renderer/measure';
+import { fontReader } from '../../../test/font-reader';
 import { cutFor, fontSheetText, weightSpans, type FaceFacts } from './css';
 import { FACE_IDS, FAMILIES, familyOf, fileOf, type FaceId } from './families';
 import { fileName, fontLibrary, type FontLibrary } from './library';
@@ -54,41 +56,16 @@ const textOf = async (name: string) => {
   return file && (await unpack(file.brotli)).toString();
 };
 
-/** Which file a browser takes for a letter: the last rule with it in the first family that has it. */
-function reader(css: string, weight: number) {
-  const rules = [...css.matchAll(/@font-face\{(.*?)\}/g)]
-    .map(([, body]) => {
-      const value = (name: string) => new RegExp(`(?:^|;)${name}:([^;]*)`).exec(body!)![1]!;
-      const [light, heavy] = value('font-weight').split(' ').map(Number) as [number, number];
-      const file = /url\((.*?)\)/.exec(body!)?.[1];
-      return {
-        family: value('font-family'),
-        file,
-        glyphs: glyphs.get(file?.slice(0, file.lastIndexOf('-')) as FaceId),
-        applies: weight >= light && weight <= heavy,
-        ranges: value('unicode-range')
-          .split(',')
-          .map((r) => {
-            const [from, to] = r.slice(2).split('-');
-            return [parseInt(from!, 16), parseInt(to ?? from!, 16)] as const;
-          }),
-      };
-    })
-    .filter((r) => r.applies && r.file);
-  const families = [...new Set(rules.map((r) => r.family))].sort();
-  return (letter: string | number) => {
-    const c = typeof letter === 'number' ? letter : code(letter);
-    for (const family of families) {
-      const last = rules.findLast(
-        (r) => r.family === family && r.ranges.some(([from, to]) => c >= from && c <= to),
-      );
-      if (last?.glyphs?.has(c)) return last.file;
-    }
-    return undefined;
-  };
-}
 const sheet = (font: WebFont, page: PageLang) =>
   fontSheetText(font, page, (face) => facts.get(face)!, fileName);
+/** Which slice a browser asks for, by letter. */
+const reader = (font: WebFont, page: PageLang, weight: number) =>
+  fontReader(
+    sheet(font, page),
+    fontStack(font, page),
+    weight,
+    (file) => glyphs.get(file.slice(0, file.lastIndexOf('-')) as FaceId)!,
+  );
 
 describe('files of the typefaces', () => {
   it('come with copyright and licence, and without the names their authors reserved', () => {
@@ -174,7 +151,7 @@ describe('slices', () => {
       ['noto', 'plain-ja'],
       ['biz', 'legible-ja'],
     ] as const) {
-      const find = reader(sheet(font, alone('ja')), 400);
+      const find = reader(font, alone('ja'), 400);
       const letters = [...glyphs.get(`${family}-400`)!.keys()].filter((c) => c > 0x2fff);
       expect(letters.length).toBeGreaterThan(7000);
       expect(letters.filter((c) => find(c) !== `${family}-400-${sliceOf(family, c)}.ttf`)).toEqual(
@@ -184,7 +161,7 @@ describe('slices', () => {
   });
 
   it('take each character from the family it belongs to', () => {
-    const japanese = reader(sheet('zen-kaku', alone('ja')), 700);
+    const japanese = reader('zen-kaku', alone('ja'), 700);
     expect(japanese('A')).toBe('calm-la-700-latin.ttf');
     expect(japanese(' ')).toBe('calm-la-700-latin.ttf');
     expect(japanese('の')).toBe('calm-ja-700-f0.ttf');
@@ -192,24 +169,24 @@ describe('slices', () => {
     expect(japanese('…')).toBe('calm-ja-700-signs.ttf');
     expect(japanese('—')).toBe('calm-ja-700-signs.ttf');
 
-    const korean = reader(sheet('zen-kaku', alone('ko')), 400);
+    const korean = reader('zen-kaku', alone('ko'), 400);
     expect(korean('A')).toBe('calm-la-400-latin.ttf');
     expect(korean('의')).toBe('clear-ko-400-f0.ttf');
     expect(korean(' ')).toBe('clear-ko-400-signs.ttf');
     expect(korean('·')).toBe('clear-ko-400-signs.ttf');
 
-    const english = reader(sheet('zen-kaku', { lang: 'en', own: 'ja' }), 400);
+    const english = reader('zen-kaku', { lang: 'en', own: 'ja' }, 400);
     expect(english('…')).toBe('calm-la-400-latin.ttf');
     expect(english('灯')).toMatch(/^calm-ja-400-/);
 
     // Pretendard has kana, but the name of a Japanese company is written in one typeface
-    const both = reader(sheet('zen-kaku', { lang: 'ko', own: 'ja' }), 400);
+    const both = reader('zen-kaku', { lang: 'ko', own: 'ja' }, 400);
     for (const letter of '灯台デザインの') expect(both(letter)).toMatch(/^calm-ja-400-/);
     expect(both('등')).toMatch(/^clear-ko-400-/);
   });
 
   it('fall back where a Korean display typeface lacks a syllable', () => {
-    const heavy = reader(sheet('dela', alone('ko')), 700);
+    const heavy = reader('dela', alone('ko'), 700);
     expect(heavy('한')).toMatch(/^heavy-ko-900-/);
     expect(heavy('펲')).toMatch(/^clear-ko-900-/);
     expect(heavy('→')).toMatch(/^clear-ko-900-/);

@@ -17,7 +17,7 @@ export interface PageFeatures {
   scene: boolean;
   form: boolean;
   /**
-   * Hashes of the `<style>` elements. The renderer writes none, but the server may add one while it serves the page.
+   * Hashes of the `<style>` elements: the typefaces of the page, and what the server adds while it serves the page.
    * Only these elements apply then, and not one that is put into the page later in the browser
    */
   styles: string[];

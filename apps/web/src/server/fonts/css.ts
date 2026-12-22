@@ -34,6 +34,8 @@ export interface FaceFacts {
   latin: number[];
   /** Average width of Latin text, in em. */
   width: number;
+  /** Who made it, in the words of the file. */
+  copyright: string;
 }
 
 /**

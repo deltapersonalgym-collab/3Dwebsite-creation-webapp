@@ -4,7 +4,7 @@ import type { FaceFacts } from './css';
 import { FACE_IDS, familyOf, fileOf, type FaceId } from './families';
 import { loadHarfbuzz, type Cut } from './harfbuzz';
 import type { FontSource } from './library';
-import { OPEN_FONT_LICENCE, renameFont } from './rename';
+import { fontNames, OPEN_FONT_LICENCE, renameFont } from './rename';
 import { glyphsOf, latinWidth } from './sfnt';
 import { charactersOf, LATIN_SLICES, slicesFor } from './slices';
 
@@ -42,6 +42,7 @@ export function factsOf(face: FaceId, font: Buffer): FaceFacts {
     slices: slicesFor(family, glyphs.keys()),
     latin: LATIN_SLICES.flatMap((s) => charactersOf(family, s)).filter((c) => glyphs.has(c)),
     width: +latinWidth(font, glyphs).toFixed(4),
+    copyright: fontNames(font).get(0) ?? '',
   };
 }
 

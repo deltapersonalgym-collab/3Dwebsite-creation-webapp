@@ -1,5 +1,5 @@
 import { getConfig } from '../config';
-import { fontLibrary, packedFonts, type FontLibrary, type FontSource } from './library';
+import { fontLibrary, once, packedFonts, type FontSource } from './library';
 
 async function source(): Promise<FontSource> {
   const directory = getConfig().FONTS_DIR;
@@ -9,6 +9,5 @@ async function source(): Promise<FontSource> {
   return packageFonts();
 }
 
-let library: Promise<FontLibrary> | undefined;
-/** The typefaces of the sites on this server. */
-export const siteFonts = (): Promise<FontLibrary> => (library ??= source().then(fontLibrary));
+/** The typefaces of the sites on this server. Fails if they were not deployed with the app. */
+export const siteFonts = once(async () => fontLibrary(await source()));

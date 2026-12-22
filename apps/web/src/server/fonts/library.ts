@@ -42,7 +42,7 @@ const packed = (data: Buffer) =>
   });
 
 /** Does something once. After a failure the next one tries again. */
-function once<T>(work: () => Promise<T>): () => Promise<T> {
+export function once<T>(work: () => Promise<T>): () => Promise<T> {
   let result: Promise<T> | undefined;
   return () =>
     (result ??= work().catch((err: unknown) => {
@@ -52,18 +52,15 @@ function once<T>(work: () => Promise<T>): () => Promise<T> {
 }
 
 /** What scripts/build-site-fonts.ts has written. */
-export function packedFonts(directory: string): FontSource {
+export async function packedFonts(directory: string): Promise<FontSource> {
   const read = (name: string) =>
     readFile(path.resolve(/*turbopackIgnore: true*/ process.cwd(), directory, name));
-  const manifest = once(async () => {
-    const { version, faces } = JSON.parse((await read('manifest.json')).toString()) as FontManifest;
-    if (version !== FONTS_VERSION) throw new Error(`${directory} is from another version`);
-    return faces;
-  });
+  const { version, faces } = JSON.parse((await read('manifest.json')).toString()) as FontManifest;
+  if (version !== FONTS_VERSION) throw new Error(`${directory} is from another version`);
   return {
     harfbuzz: () => read('harfbuzz.wasm'),
     async facts(face) {
-      const facts = (await manifest())[face];
+      const facts = faces[face];
       if (!facts) throw new Error(`${directory} has no ${face}`);
       return facts;
     },
