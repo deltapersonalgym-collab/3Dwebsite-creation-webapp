@@ -47,3 +47,8 @@
   top: 16px;
   right: 16px;
 }
+@media (pointer: coarse) {
+  .vx-account {
+    --control: 44px;
+  }
+}
