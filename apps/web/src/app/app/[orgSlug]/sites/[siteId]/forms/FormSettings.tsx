@@ -6,10 +6,10 @@ import { useConfirm } from '@/components/Dialog';
 import { SecretDialog } from '@/components/SecretDialog';
 import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { useAction } from '@/components/useAction';
+import { useData, Waiting } from '@/components/useData';
 import { useT } from '@/i18n/client';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch } from '@/lib/api-client';
-import { useDocuments } from './use-documents';
 
 interface FormInfo {
   sectionId: string;
@@ -26,6 +26,9 @@ interface SentDocument {
   filename: string;
   latestVersion: number | null;
   missing: boolean;
+}
+interface DocumentAsset {
+  asset: { id: string; name: string };
 }
 export interface Settings {
   notifyEmails: string[];
@@ -76,7 +79,7 @@ export function FormSettings({
   reload: () => Promise<unknown>;
 }) {
   const t = useT();
-  const files = useDocuments(orgId);
+  const files = useData<{ assets: DocumentAsset[] }>(`/api/v1/orgs/${orgId}/assets?kind=document`);
   const [draft, setDraft] = useState(() => saved(settings));
   const [secret, setSecret] = useState<string | null>(null);
   const save = useAction({ reload });
@@ -336,7 +339,7 @@ function DocumentField({
 }: {
   form: FormInfo;
   current: SentDocument | undefined;
-  files: ReturnType<typeof useDocuments>;
+  files: ReturnType<typeof useData<{ assets: DocumentAsset[] }>>;
   assetsHref: string;
   value: string;
   onChange: (assetId: string) => void;
@@ -345,17 +348,18 @@ function DocumentField({
 }) {
   const t = useT();
   const id = `doc-${f.sectionId}`;
+  const documents = files.data?.assets ?? [];
   return (
     <div className="adm-field">
       <label htmlFor={id}>{t('content.forms.settings.document', { heading: f.heading })}</label>
       <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">{t('content.forms.settings.noDocument')}</option>
-        {current && !files.some((a) => a.asset.id === current.assetId) && (
+        {current && !documents.some((a) => a.asset.id === current.assetId) && (
           <option value={current.assetId}>
             {current.filename || t('content.forms.settings.loadingFile')}
           </option>
         )}
-        {files.map((a) => (
+        {documents.map((a) => (
           <option key={a.asset.id} value={a.asset.id}>
             {a.asset.name}
           </option>
@@ -383,7 +387,8 @@ function DocumentField({
       {!f.hasRequiredEmail && (
         <span className="adm-sub">{t('content.forms.settings.noRequiredEmail')}</span>
       )}
-      {files.length === 0 && (
+      {files.failed !== null && <Waiting on={[files]} />}
+      {files.data?.assets.length === 0 && (
         <span className="adm-sub">
           {t('content.forms.settings.noDocsBefore')}
           <Link href={assetsHref}>{t('content.forms.settings.noDocsLink')}</Link>
