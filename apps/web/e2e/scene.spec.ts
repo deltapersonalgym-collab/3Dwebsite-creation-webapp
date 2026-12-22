@@ -281,6 +281,75 @@ test('WebGL が使えない環境では代替画像・説明・CTAで閲覧で�
   await expectNoHorizontalOverflow(page);
 });
 
+/** Counts frames in which the 3D canvas was emptied and shown before it was drawn again. */
+function watchEmptiedCanvas() {
+  const counts = { shown: 0, frames: 0, resized: 0 };
+  (window as unknown as { __canvas: typeof counts }).__canvas = counts;
+  let empty = false;
+  for (const key of ['width', 'height'] as const) {
+    const size = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, key)!;
+    Object.defineProperty(HTMLCanvasElement.prototype, key, {
+      ...size,
+      // Setting the size of a canvas clears it, even when the size stays the same
+      set(this: HTMLCanvasElement, value: number) {
+        size.set!.call(this, value);
+        if (!this.classList.contains('site-scene__canvas')) return;
+        empty = true;
+        counts.resized++;
+      },
+    });
+  }
+  const gl = WebGL2RenderingContext.prototype as unknown as Record<
+    string,
+    (...args: unknown[]) => unknown
+  >;
+  for (const key of [
+    'drawArrays',
+    'drawElements',
+    'drawArraysInstanced',
+    'drawElementsInstanced',
+  ]) {
+    const draw = gl[key]!;
+    gl[key] = function (this: unknown, ...args: unknown[]) {
+      empty = false;
+      return draw.apply(this, args);
+    };
+  }
+  // A message sent from an animation frame arrives after that frame has been painted
+  const painted = new MessageChannel();
+  painted.port1.onmessage = () => {
+    if (!document.querySelector('[data-scene-state="ready"]')) return;
+    counts.frames++;
+    if (empty) counts.shown++;
+  };
+  const tick = () => {
+    painted.port2.postMessage(0);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+test('the 3D canvas is never shown empty while its size changes', async ({ page, context }) => {
+  await login(context);
+  const { base } = await sceneSite(page, 'Canvas size');
+  await page.addInitScript(watchEmptiedCanvas);
+  await page.goto(`${base}/r1`);
+  await ready(page);
+  const { width, height } = page.viewportSize()!;
+  for (let i = 1; i <= 6; i++) {
+    await page.setViewportSize({ width: width - i * 10, height: height - i * 6 });
+    await page.waitForTimeout(250);
+  }
+  const counts = await page.evaluate(
+    () =>
+      (window as unknown as { __canvas: { shown: number; frames: number; resized: number } })
+        .__canvas,
+  );
+  expect(counts.resized).toBeGreaterThan(0);
+  expect(counts.frames).toBeGreaterThan(6);
+  expect(counts.shown).toBe(0);
+});
+
 test('GLB を差し替えると最新版に追従し、版を固定したページは変わらない。読込失敗は代替画像', async ({
   page,
   context,

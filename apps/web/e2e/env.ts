@@ -18,8 +18,8 @@ export const E2E_DATABASE_URL =
 export const FAKE_STRIPE_PORT = 12111 + E2E_SLOT * 10;
 export const FAKE_STRIPE_URL = `http://127.0.0.1:${FAKE_STRIPE_PORT}`;
 /** 独自ドメインの所有確認に使う手元の DNS（e2e/fake-dns-server.ts） */
-export const FAKE_DNS_PORT = 5391 + E2E_SLOT * 10;
-export const FAKE_DNS_CONTROL_PORT = 5392 + E2E_SLOT * 10;
+export const FAKE_DNS_PORT = 5391 + E2E_SLOT * 100; // steps of 10 would land on PostgreSQL's 5432
+export const FAKE_DNS_CONTROL_PORT = FAKE_DNS_PORT + 1;
 /** 試験用の CRM（test/fake-crm.ts） */
 export const FAKE_CRM_PORT = 4010 + E2E_SLOT * 100;
 /** サンプル拡張（examples/sample-extension）。e2e/extensions.spec.ts が起動する */

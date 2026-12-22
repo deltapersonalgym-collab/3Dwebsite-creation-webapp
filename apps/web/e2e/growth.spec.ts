@@ -63,6 +63,12 @@ const isMobile = () => test.info().project.name === 'mobile-390';
 const expectNotice = (page: Page, text: string | RegExp) =>
   expect(page.locator('.adm-alert--ok[role="status"]').filter({ hasText: text })).toBeVisible();
 
+/** Follows a link of the site's menu. On a phone the menu opens first, which needs no script */
+async function followMenu(v: Page, name: string) {
+  if (isMobile()) await v.getByRole('button', { name: 'メニューを開く' }).click();
+  await v.getByRole('navigation', { name: 'サイト内' }).getByRole('link', { name }).click();
+}
+
 /**
  * 公開サイトへ Node から要求する。*.localhost を手元に向けるのは Chromium だけなので、
  * 接続先を 127.0.0.1 にして Host を付ける（転送は追わない）
@@ -295,7 +301,7 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
     value: '20W',
   });
   // 内部リンク（ナビゲーション）は公開URLの相対パスで、JS なしでもたどれる
-  await v.getByRole('link', { name: '資料請求' }).first().click();
+  await followMenu(v, '資料請求');
   await expect(v.getByRole('heading', { name: 'カタログ請求' })).toBeVisible();
   expect(new URL(v.url()).pathname).toBe('/contact');
   await v.goto(`${s.publicUrl}r1`);
@@ -592,7 +598,7 @@ test('計測の同意に従って実測・データなし・未接続を区別�
     .click();
   await collected;
   const second = ok.page.waitForRequest((r) => r.url().endsWith('/_m/e'));
-  await ok.page.getByRole('link', { name: '製品' }).first().click();
+  await followMenu(ok.page, '製品');
   await second;
   await ok.ctx.close();
 
