@@ -9,6 +9,7 @@ export function AsyncForm({
   onSubmit,
   onError,
   submitLabel,
+  secondary,
   children,
   className,
 }: {
@@ -16,6 +17,8 @@ export function AsyncForm({
   /** Returns true if it has shown the error itself, like the upgrade prompt. Otherwise the form shows it */
   onError?: (error: unknown) => boolean;
   submitLabel: string;
+  /** The page has a more important action than this one */
+  secondary?: boolean;
   children: ReactNode;
   className?: string;
 }) {
@@ -43,7 +46,11 @@ export function AsyncForm({
           {error}
         </div>
       )}
-      <button type="submit" className="adm-btn adm-btn--primary" disabled={pending}>
+      <button
+        type="submit"
+        className={secondary ? 'adm-btn' : 'adm-btn adm-btn--primary'}
+        disabled={pending}
+      >
         {pending ? t('auth.submitting') : submitLabel}
       </button>
     </form>

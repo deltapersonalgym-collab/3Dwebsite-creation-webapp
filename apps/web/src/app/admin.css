@@ -3,6 +3,7 @@
 /*
  * Shared parts of the admin screens: the shell, buttons, fields, notices and tables.
  * Lines and spacing group things; a box is only drawn around something that can be opened or chosen.
+ * The styles of single pages come first: one that replaces a rule of this file names the shared class too.
  */
 
 /* ---- Shell: navigation on the left, the work on the right ---- */
@@ -398,6 +399,224 @@ input[type='radio'] {
   resize: vertical;
 }
 
+/* A checkbox or a radio button and its words */
+.adm-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.adm-check input,
+.adm-choice input {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  background: transparent;
+  border: 1px solid var(--vx-text-3);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: border-color 0.12s var(--vx-ease);
+}
+.adm-check input[type='radio'],
+.adm-choice input {
+  border-radius: 50%;
+}
+.adm-check:hover input:enabled,
+.adm-choice:hover input:enabled {
+  border-color: var(--vx-text);
+}
+.adm-check input:checked,
+.adm-choice input:checked {
+  background: var(--vx-text);
+  border-color: var(--vx-text);
+}
+.adm-check input:checked::before {
+  content: '';
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--vx-bg);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(42deg);
+}
+.adm-check input[type='radio']:checked::before,
+.adm-choice input:checked::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0;
+  background: var(--vx-bg);
+  border: 0;
+  border-radius: 50%;
+}
+.adm-check:has(:disabled),
+.adm-choice:has(:disabled) {
+  color: var(--vx-text-3);
+  cursor: not-allowed;
+}
+.adm-check input:disabled,
+.adm-choice input:disabled {
+  border-color: var(--vx-line-strong);
+  cursor: not-allowed;
+}
+/* One of a few ways to go on, each with its consequences */
+.adm-choice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius-s);
+  cursor: pointer;
+  transition: border-color 0.12s var(--vx-ease);
+}
+.adm-choice:hover:not(:has(:disabled)) {
+  border-color: var(--vx-line-strong);
+}
+.adm-choice:has(:checked) {
+  border-color: var(--vx-text);
+}
+.adm-choice:has(:focus-visible) {
+  outline: 2px solid var(--vx-select);
+  outline-offset: 2px;
+}
+.adm-choice :focus-visible {
+  outline: none;
+}
+.adm-choice small {
+  grid-column: 2;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+.adm-choice:has(:disabled) small {
+  color: inherit;
+}
+.adm-choices {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.adm-choices > legend {
+  padding: 0 0 8px;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+/* On or off, at once */
+.adm-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  cursor: pointer;
+}
+.adm-toggle:has(:disabled) {
+  cursor: not-allowed;
+}
+.adm-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  margin: 0;
+  background: var(--vx-line-strong);
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.12s var(--vx-ease);
+}
+.adm-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  background: var(--vx-text);
+  border-radius: 50%;
+  transition: transform 0.12s var(--vx-ease);
+}
+.adm-switch:checked {
+  background: var(--vx-text);
+}
+.adm-switch:checked::after {
+  background: var(--vx-bg);
+  transform: translateX(12px);
+}
+.adm-switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+/* Two or three options, all visible. The radio buttons lie over their labels */
+.adm-seg {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  justify-self: start;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  background: var(--vx-field);
+  border: 0;
+  border-radius: var(--vx-radius-s);
+}
+.adm-seg label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  color: var(--vx-text-2);
+  border-radius: 4px;
+  white-space: nowrap;
+  transition:
+    color 0.12s var(--vx-ease),
+    background 0.12s var(--vx-ease);
+}
+.adm-seg label:hover {
+  color: var(--vx-text);
+}
+.adm-seg label:has(:checked) {
+  color: var(--vx-text);
+  background: #2c2c2c;
+}
+.adm-seg label:has(:focus-visible) {
+  outline: 2px solid var(--vx-select);
+}
+.adm-seg input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.adm-seg:disabled label {
+  color: var(--vx-text-3);
+}
+.adm-seg:disabled input {
+  cursor: not-allowed;
+}
+@media (pointer: coarse) {
+  .adm-seg label {
+    min-height: 40px;
+  }
+  .adm-check {
+    padding: 11px 0;
+  }
+  .adm-input,
+  .adm-field :is(input:not([type='checkbox'], [type='radio'], [type='color']), select) {
+    min-height: 44px;
+  }
+}
+
 /* ---- Buttons ---- */
 .adm-btn {
   display: inline-flex;
@@ -484,6 +703,33 @@ input[type='radio'] {
   }
 }
 
+/* The end of a form or a dialog: the action first, then the way out */
+.adm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* Looks like the words around it, acts like a button */
+.adm-link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--vx-text-3);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.adm-link:hover {
+  text-decoration-color: currentColor;
+}
+.adm-link:disabled {
+  color: var(--vx-text-3);
+  cursor: not-allowed;
+}
+
 /* ---- Notices and states ---- */
 .adm-alert {
   padding: 10px 14px;
@@ -502,6 +748,15 @@ input[type='radio'] {
 .adm-alert--ok {
   background: var(--vx-ok-soft);
   border-color: var(--vx-ok-line);
+}
+/* How an action went. It scrolls into view, below the bar of a phone */
+.adm-notice {
+  scroll-margin: 72px 0 24px;
+  margin-bottom: 24px;
+}
+.adm-stack > .adm-notice,
+.adm-setting__body > .adm-notice {
+  margin-bottom: 0;
 }
 /* A state is a dot and a word */
 .adm-badge {
@@ -546,6 +801,226 @@ input[type='radio'] {
   border-top: 1px solid var(--vx-line);
 }
 
+/* ---- Settings: what it is about on the left, its controls on the right ---- */
+.adm-setting {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  align-items: first baseline;
+  gap: 16px 40px;
+  padding: 32px 0;
+  border-top: 1px solid var(--vx-line);
+}
+.adm-setting__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.adm-setting__head .adm-h2 {
+  margin: 0;
+}
+.adm-setting__head p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--vx-text-2);
+}
+.adm-setting__body {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+.adm-setting__body > p {
+  max-width: 60ch;
+  margin: 0;
+}
+.adm-setting__body > .adm-btn {
+  justify-self: start;
+}
+.adm-setting__body .adm-field {
+  max-width: 400px;
+}
+.adm-setting__body .adm-field:has(textarea) {
+  max-width: 560px;
+}
+@media (max-width: 900px) {
+  .adm-setting {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 24px 0;
+  }
+}
+
+/* Names on the left, values on the right */
+.adm-rows {
+  margin: 0;
+}
+.adm-rows > div {
+  display: grid;
+  grid-template-columns: minmax(96px, 200px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 24px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-rows > div:first-child {
+  padding-top: 0;
+}
+.adm-rows > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.adm-rows dt {
+  color: var(--vx-text-2);
+}
+.adm-rows dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.adm-rows--amounts > div {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.adm-rows--amounts dd {
+  text-align: right;
+}
+
+/* How much of a limit is used: the line below a row, drawn over up to the share */
+.adm-meter {
+  height: 2px;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-meter::before {
+  content: '';
+  display: block;
+  width: var(--share);
+  height: 2px;
+  background: var(--vx-text);
+}
+.adm-meter[data-state='near']::before {
+  background: var(--vx-warn);
+}
+.adm-meter[data-state='over']::before {
+  background: var(--vx-danger);
+}
+
+/* Holds the place of a list that is on its way. A quick answer comes before it shows */
+.adm-skeleton {
+  display: grid;
+  opacity: 0;
+  animation: adm-appear 0.16s 0.3s var(--vx-ease) forwards;
+}
+.adm-skeleton > [aria-hidden] {
+  height: 41px;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-skeleton--tall > [aria-hidden] {
+  height: 61px;
+}
+.adm-skeleton > [aria-hidden]::before {
+  content: '';
+  display: block;
+  width: min(280px, 64%);
+  height: 12px;
+  margin-top: 14px;
+  background: var(--vx-raised);
+  border-radius: 4px;
+  animation: adm-wait 1.4s ease-in-out infinite;
+}
+.adm-skeleton > [aria-hidden]:nth-child(odd)::before {
+  width: min(200px, 48%);
+}
+.adm-skeleton--tall > [aria-hidden]::before {
+  margin-top: 24px;
+}
+@keyframes adm-appear {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes adm-wait {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* ---- Dialog: floats above everything, so its greys are one step lighter ---- */
+.adm-dialog {
+  --vx-field: #222222;
+  --vx-raised: #2a2a2a;
+  --vx-line: #303030;
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  color: var(--vx-text);
+  background: #161616;
+  border: 1px solid var(--vx-line-strong);
+  border-radius: var(--vx-radius-l);
+  box-shadow: var(--vx-float);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: adm-dialog-in 0.16s var(--vx-ease);
+}
+.adm-dialog::backdrop {
+  background: rgb(0 0 0 / 0.64);
+  animation: adm-backdrop-in 0.16s var(--vx-ease);
+}
+.adm-dialog > .adm-h2 {
+  margin: 0 0 8px;
+}
+.adm-dialog__text {
+  color: var(--vx-text-2);
+  overflow-wrap: anywhere;
+}
+.adm-dialog__text > :is(p, ul) {
+  margin: 0;
+}
+.adm-dialog__text > * + * {
+  margin-top: 8px;
+}
+.adm-dialog :is(.adm-actions, .adm-row:last-child:has(> .adm-btn)) {
+  margin-top: 8px;
+}
+/* What cannot be taken back is red only here, where it is confirmed */
+.adm-dialog .adm-btn--danger {
+  color: var(--vx-on-action);
+  background: var(--vx-danger);
+  border-color: var(--vx-danger);
+}
+.adm-dialog .adm-btn--danger:hover {
+  background: #ff857c;
+  border-color: #ff857c;
+}
+.adm-dialog .adm-btn--danger:disabled {
+  color: var(--vx-text-3);
+  background: var(--vx-raised);
+  border-color: var(--vx-raised);
+}
+@keyframes adm-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+@keyframes adm-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (max-width: 480px) {
+  .adm-dialog {
+    padding: 20px;
+  }
+  .adm-dialog
+    :is(.adm-actions, .adm-row:last-child:has(> .adm-btn))
+    > .adm-btn:not(.adm-btn--ghost) {
+    flex: 1 0 100%;
+  }
+  /* It starts a row of its own there, so its word goes to the edge of the text */
+  .adm-dialog .adm-actions > .adm-btn--ghost {
+    margin-left: -15px;
+  }
+}
+
 /* ---- Tables and lists ---- */
 .adm-table {
   width: 100%;
@@ -572,8 +1047,81 @@ input[type='radio'] {
   font-weight: 400;
   color: var(--vx-text-3);
 }
-.adm-table tbody tr:last-child td {
+.adm-table tbody tr:last-child > * {
   border-bottom: 0;
+}
+.adm-table :is(th, td):last-child {
+  padding-right: 0;
+}
+/* Rows with controls or pictures */
+.adm-table--middle td {
+  vertical-align: middle;
+}
+.adm-table .adm-num {
+  text-align: right;
+}
+.adm-table .adm-table__actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.adm-table__actions .adm-btn + .adm-btn {
+  margin-left: 4px;
+}
+/* The second line of a cell */
+.adm-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--vx-text-2);
+  overflow-wrap: anywhere;
+}
+/* On a phone every row becomes a block: names on the left, values on the right */
+@media (max-width: 640px) {
+  .adm-table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .adm-table--stack,
+  .adm-table--stack :is(tbody, tr, td) {
+    display: block;
+  }
+  .adm-table--stack tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--vx-line);
+  }
+  .adm-table--stack tr:first-child {
+    padding-top: 0;
+  }
+  .adm-table--stack tr:last-child {
+    border-bottom: 0;
+  }
+  .adm-table--stack td {
+    padding: 2px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .adm-table--stack td[data-label] {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0 12px;
+  }
+  .adm-table--stack td[data-label]::before {
+    content: attr(data-label);
+    font-size: 12px;
+    color: var(--vx-text-3);
+  }
+  .adm-table--stack td:empty {
+    display: none;
+  }
+  .adm-table--stack :is(.adm-table__actions, .adm-num) {
+    text-align: left;
+  }
+  .adm-table--stack .adm-table__actions {
+    padding-top: 8px;
+  }
 }
 .adm-list {
   list-style: none;
