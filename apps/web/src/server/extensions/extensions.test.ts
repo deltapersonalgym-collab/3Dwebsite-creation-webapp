@@ -74,6 +74,7 @@ import {
   unsuspendExtensionVersion,
 } from '../services/extension-review';
 import { ACCESS_TOKEN_TTL_MS } from './api';
+import { WebhookNetworkError, type WebhookSender } from '../forms/webhook';
 import { createExtensionDeliverHandler } from './deliver';
 
 const { db, close } = testDb();
@@ -199,13 +200,13 @@ async function deliveries(installationId?: string) {
   );
 }
 
-async function runJobs(types: string[]) {
+async function runJobs(types: string[], send?: WebhookSender) {
   await db.execute(
     sql`update jobs set run_at = now() where status = 'queued' and org_id = ${cust.ctx.orgId}::uuid and type = any(${`{${types.join(',')}}`}::text[])`,
   );
   const w = new JobWorker({
     db,
-    handlers: [createPublishHandler(), createExtensionDeliverHandler()].filter((h) =>
+    handlers: [createPublishHandler(), createExtensionDeliverHandler({ send })].filter((h) =>
       types.includes(h.type),
     ),
     leaseMs: 5000,
@@ -217,11 +218,11 @@ async function runJobs(types: string[]) {
 }
 
 /** 再試行の待ちを飛ばして配送のジョブを流す */
-async function runDeliveries() {
+async function runDeliveries(send?: WebhookSender) {
   await db.execute(
     sql`update jobs set run_at = now() where status = 'queued' and org_id = ${cust.ctx.orgId}::uuid and type = 'extension.deliver'`,
   );
-  await runJobs(['extension.deliver']);
+  await runJobs(['extension.deliver'], send);
 }
 
 async function seedDocAndPublish() {
@@ -1107,6 +1108,30 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
     });
     // 公式の拡張には Webhook がないので導入の通知は積まない
     expect(await deliveries(instId)).toEqual([]);
+  });
+
+  it('does not try again when the address leads into the internal network', async () => {
+    await seedDocAndPublish();
+    await updateFormSettings(cust.ctx, siteId, {
+      notifyEmails: [],
+      webhookUrl: null,
+      documents: {},
+    });
+    const hs = await official('mirai.hubspot-forms');
+    const instId = await install(hs.extensionId, ['forms.read'], {
+      portalId: '123456',
+      formGuid: '1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f',
+    });
+    await submitForm({ name: '鈴木 次郎', email: 'jiro@example.com' });
+    let calls = 0;
+    const refused: WebhookSender = async () => {
+      calls++;
+      throw new WebhookNetworkError('internal address', 'webhook_private');
+    };
+    await runDeliveries(refused);
+    await runDeliveries(refused);
+    expect(calls).toBe(1);
+    expect((await deliveries(instId))[0]).toMatchObject({ status: 'failed', attempts: 1 });
   });
 
   it('HubSpot にはフォームの送信を項目の対応に従って送り、5xx は送り直す', async () => {

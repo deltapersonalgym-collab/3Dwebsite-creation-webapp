@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { lookup as osLookup } from 'node:dns/promises';
 import { domainToASCII } from 'node:url';
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -14,6 +13,7 @@ import { badRequest, conflict, notFound } from '../errors';
 import { enqueueJob } from '../jobs/queue';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
+import { requestPublic } from '../net/public-request';
 import { hostRulesFromEnv, isIpLiteral } from '../publish/hosts';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
@@ -662,19 +662,6 @@ export async function removeDomain(ctx: OrgContext, siteId: string, domainId: st
 const CHECK_DELAYS_S = [5, 15, 30, 60, 120, 300, 600, 1800];
 const MAX_CHECKS = 100;
 
-function isPrivateAddress(ip: string): boolean {
-  return (
-    /^(10|127)\./.test(ip) ||
-    /^192\.168\./.test(ip) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
-    /^169\.254\./.test(ip) ||
-    /^0\./.test(ip) ||
-    ip === '::1' ||
-    /^f[cd][0-9a-f]{2}:/i.test(ip) ||
-    /^fe80:/i.test(ip)
-  );
-}
-
 export type HttpsProbe = (hostname: string, siteId: string) => Promise<DomainProblem | null>;
 
 /** HTTPS で /_m/health を取得し、このサイトに届くことを確かめる（証明書の検証あり） */
@@ -682,34 +669,42 @@ export const probeHttps: HttpsProbe = async (hostname, siteId) => {
   const config = getConfig();
   const deployed = config.APP_ENV === 'production' || config.APP_ENV === 'staging';
   try {
-    const addrs = await osLookup(hostname, { all: true });
-    if (deployed && addrs.some((a) => isPrivateAddress(a.address))) {
-      return { code: 'points_to_private', message: 'ドメインが内部のアドレスを指しています' };
-    }
-  } catch {
-    return {
-      code: 'dns_not_resolving',
-      message: 'ドメインの向き先（CNAME・A）がまだ見つかりません',
-    };
-  }
-  try {
-    const res = await fetch(`https://${hostname}/_m/health`, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(10_000),
+    const res = await requestPublic(new URL(`https://${hostname}/_m/health`), {
+      method: 'GET',
+      allowLocal: !deployed,
+      timeoutMs: 10_000,
+      maxBytes: 4096,
     });
-    const body = (await res.json().catch(() => null)) as { site?: string } | null;
-    if (res.ok && body?.site === siteId) return null;
+    if (res.status === 200 && healthSite(res.body) === siteId) return null;
     return {
       code: 'https_wrong_target',
       message: 'HTTPS で届きましたが、このサイトではありませんでした',
     };
   } catch (err) {
+    const { code, message } = err as NodeJS.ErrnoException;
+    if (code === 'EPRIVATE')
+      return { code: 'points_to_private', message: 'ドメインが内部のアドレスを指しています' };
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENODATA')
+      return {
+        code: 'dns_not_resolving',
+        message: 'ドメインの向き先（CNAME・A）がまだ見つかりません',
+      };
     return {
       code: 'https_unreachable',
-      message: `HTTPS で表示できません（証明書の発行待ち、または DNS の向き先の誤り）: ${String((err as Error).cause ?? err).slice(0, 200)}`,
+      message: `HTTPS で表示できません（証明書の発行待ち、または DNS の向き先の誤り）: ${(message || code || '').slice(0, 200)}`,
     };
   }
 };
+
+/** The site id in the answer of /_m/health. The other side can be anybody, so anything else is no answer */
+function healthSite(body: Buffer): string | null {
+  try {
+    const site = (JSON.parse(body.toString('utf8')) as { site?: unknown } | null)?.site;
+    return typeof site === 'string' ? site : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface CertHandlerOptions {
   provider?: () => CertProvider;
