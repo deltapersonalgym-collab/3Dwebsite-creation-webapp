@@ -23,9 +23,9 @@ export function InquiryForm({
 
   if (sentTo)
     return (
-      <div role="status" className="adm-alert adm-alert--ok">
+      <div role="status">
         <h2 className="adm-h2">{t('sales.enterprise.sent')}</h2>
-        <p>{t('sales.enterprise.sentText', { email: sentTo })}</p>
+        <p className="adm-muted">{t('sales.enterprise.sentText', { email: sentTo })}</p>
       </div>
     );
   return (
@@ -60,12 +60,9 @@ export function InquiryForm({
           required
           maxLength={4000}
           rows={6}
-          aria-describedby="inquiry-hint"
+          placeholder={t('sales.enterprise.messageHint')}
         />
       </Field>
-      <p id="inquiry-hint" className="adm-muted">
-        {t('sales.enterprise.messageHint')}
-      </p>
       {/* Nobody can see or reach this field. A program that fills in everything gives itself away */}
       <div className="vx-visually-hidden" aria-hidden="true">
         <input name="_hp" type="text" tabIndex={-1} autoComplete="off" defaultValue="" />

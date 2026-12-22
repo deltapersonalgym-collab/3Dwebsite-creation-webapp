@@ -1,0 +1,38 @@
+'use client';
+
+import { usePathname } from 'next/navigation';
+import { useEffect, useRef } from 'react';
+import { DocumentLink } from './DocumentLink';
+
+/** The pages of one thing. On a phone the row scrolls: it starts where the current page is */
+export function PageTabs({
+  label,
+  links,
+  className = '',
+}: {
+  /** What the pages have in common, for screen readers */
+  label: string;
+  links: readonly { href: string; label: string }[];
+  className?: string;
+}) {
+  const path = usePathname();
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const row = ref.current;
+    const current = row?.querySelector<HTMLElement>('[aria-current]');
+    if (row && current) row.scrollLeft = current.offsetLeft - row.offsetLeft - 16;
+  }, [path]);
+  return (
+    <nav ref={ref} className={`adm-tabs ${className}`.trim()} aria-label={label}>
+      {links.map((l) => (
+        <DocumentLink
+          key={l.href}
+          href={l.href}
+          aria-current={path.startsWith(l.href) ? 'page' : undefined}
+        >
+          {l.label}
+        </DocumentLink>
+      ))}
+    </nav>
+  );
+}

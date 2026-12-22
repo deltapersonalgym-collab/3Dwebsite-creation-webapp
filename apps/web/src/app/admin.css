@@ -801,6 +801,78 @@ input[type='radio'] {
   border-top: 1px solid var(--vx-line);
 }
 
+/* Facts about a thing, small and kept apart by space */
+.adm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+/* A title with its state */
+.adm-titlerow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+.adm-titlerow > :is(.adm-h1, .adm-h2) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* The way back to the list, above the title of one thing */
+.adm-back {
+  display: block;
+  width: fit-content;
+  margin-bottom: 12px;
+}
+/* The views of one list, or the pages of one thing */
+.adm-tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.adm-tabs > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--vx-text-2);
+  background: none;
+  border: 0;
+  border-radius: var(--vx-radius-s);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.adm-tabs > :is(a, button):hover {
+  color: var(--vx-text);
+}
+.adm-tabs > :is(a, button):focus-visible {
+  outline-offset: -2px;
+}
+.adm-tabs > :is([aria-current='page'], [aria-pressed='true']) {
+  color: var(--vx-text);
+  background: var(--vx-raised);
+}
+.adm-tabs__count {
+  color: var(--vx-text-3);
+}
+.adm-pagehead + .adm-tabs {
+  margin-bottom: 16px;
+}
+@media (pointer: coarse) {
+  .adm-tabs > :is(a, button) {
+    min-height: 44px;
+  }
+}
+
 /* ---- Settings: what it is about on the left, its controls on the right ---- */
 .adm-setting {
   display: grid;
@@ -871,16 +943,60 @@ input[type='radio'] {
 }
 .adm-rows dt {
   color: var(--vx-text-2);
+  overflow-wrap: anywhere;
 }
 .adm-rows dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.adm-rows dd > svg {
+  margin-inline: -3px;
+  vertical-align: -3px;
 }
 .adm-rows--amounts > div {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 .adm-rows--amounts dd {
   text-align: right;
+}
+
+@media (max-width: 640px) {
+  .adm-rows:not(.adm-rows--amounts) > div {
+    grid-template-columns: minmax(96px, 34%) minmax(0, 1fr);
+    column-gap: 16px;
+  }
+}
+
+/* More of the same, closed at first */
+.adm-main summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  padding: 4px 0;
+  color: var(--vx-text-2);
+  list-style: none;
+  cursor: pointer;
+}
+.adm-main summary::-webkit-details-marker {
+  display: none;
+}
+.adm-main summary::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 1px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.12s var(--vx-ease);
+}
+.adm-main details[open] > summary::before {
+  transform: rotate(45deg);
+}
+.adm-main summary:hover {
+  color: var(--vx-text);
 }
 
 /* How much of a limit is used: the line below a row, drawn over up to the share */
@@ -1060,6 +1176,9 @@ input[type='radio'] {
 .adm-table .adm-num {
   text-align: right;
 }
+.adm-table .adm-num + :not(.adm-num) {
+  padding-left: 32px;
+}
 .adm-table .adm-table__actions {
   white-space: nowrap;
   text-align: right;
@@ -1107,6 +1226,9 @@ input[type='radio'] {
     grid-template-columns: 96px minmax(0, 1fr);
     align-items: baseline;
     gap: 0 12px;
+  }
+  .adm-table--stack td[data-label] > .adm-sub {
+    grid-column: 2;
   }
   .adm-table--stack td[data-label]::before {
     content: attr(data-label);

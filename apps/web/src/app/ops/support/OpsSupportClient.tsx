@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import { Notice } from '@/components/Notice';
+import { Skeleton } from '@/components/Skeleton';
 import {
   SUPPORT_STATUS,
   SupportThread,
@@ -74,35 +76,31 @@ export function OpsSupportClient() {
 
   if (selected)
     return (
-      <section className="adm-card adm-stack" aria-labelledby="ops-ticket">
+      <>
         <button
-          className="adm-btn adm-btn--small"
-          style={{ justifySelf: 'start' }}
+          className="adm-link adm-back"
           onClick={() => {
             void open(null);
             void loadList(filter);
           }}
         >
-          ← 一覧に戻る
+          一覧に戻る
         </button>
-        {error && (
-          <div role="alert" className="adm-alert adm-alert--error">
-            {error}
-          </div>
-        )}
+        {error && <Notice kind="error">{error}</Notice>}
+        {!detail && <h1 className="adm-h1">問い合わせ対応</h1>}
+        {!detail && !error && <Skeleton label="読み込み中" tall />}
         {detail && (
           <>
-            <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-              <h2 id="ops-ticket" className="adm-h2" style={{ margin: 0 }}>
-                {detail.ticket.subject}
-              </h2>
+            <div className="adm-titlerow">
+              <h1 className="adm-h1">{detail.ticket.subject}</h1>
               <span className={`adm-badge ${SUPPORT_STATUS[detail.ticket.status].cls}`}>
                 {OPS_STATUS[detail.ticket.status]}
               </span>
             </div>
-            <p className="adm-muted" style={{ margin: 0 }}>
-              <a href={`/ops/customers?org=${detail.ticket.org.id}`}>{detail.ticket.org.name}</a>・
-              {detail.ticket.categoryLabel}・{supportTime(detail.ticket.createdAt)} に受付
+            <p className="adm-meta">
+              <a href={`/ops/customers?org=${detail.ticket.org.id}`}>{detail.ticket.org.name}</a>
+              <span>{detail.ticket.categoryLabel}</span>
+              <span>{supportTime(detail.ticket.createdAt)}に受付</span>
             </p>
             <SupportThread
               messages={detail.messages}
@@ -126,75 +124,68 @@ export function OpsSupportClient() {
             />
           </>
         )}
-      </section>
+      </>
     );
 
   return (
-    <div className="adm-stack">
-      <div className="adm-row" role="group" aria-label="状態で絞り込む">
+    <>
+      <div className="adm-pagehead">
+        <div>
+          <h1 className="adm-h1">問い合わせ対応</h1>
+          <p className="adm-muted">顧客の画面では、返信した人を「運営チーム」と表示します。</p>
+        </div>
+      </div>
+      <div className="adm-tabs" role="group" aria-label="状態で絞り込む">
         {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            className={`adm-btn adm-btn--small${filter === f.key ? ' adm-btn--primary' : ''}`}
-            aria-pressed={filter === f.key}
-            onClick={() => setFilter(f.key)}
-          >
+          <button key={f.key} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
             {f.label}
-            {f.key !== 'all' && list ? `（${list.counts[f.key] ?? 0}）` : ''}
+            {f.key !== 'all' && list && (
+              <span className="adm-tabs__count">{list.counts[f.key] ?? 0}</span>
+            )}
           </button>
         ))}
       </div>
-      {error && (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {error}
-        </div>
+      {error && <Notice kind="error">{error}</Notice>}
+      {!list && !error && <Skeleton label="読み込み中" rows={5} />}
+      {list?.tickets.length === 0 && <p className="adm-empty">該当する問い合わせはありません</p>}
+      {!!list?.tickets.length && (
+        <table className="adm-table adm-table--stack">
+          <thead>
+            <tr>
+              <th>件名</th>
+              <th>組織</th>
+              <th>種類</th>
+              <th>状態</th>
+              <th>最終更新</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.tickets.map((t) => (
+              <tr key={t.id}>
+                <td>
+                  <a
+                    href={`/ops/support?ticket=${t.id}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void open(t.id);
+                    }}
+                  >
+                    {t.subject}
+                  </a>
+                </td>
+                <td data-label="組織">{t.org.name}</td>
+                <td data-label="種類">{t.categoryLabel}</td>
+                <td data-label="状態">
+                  <span className={`adm-badge ${SUPPORT_STATUS[t.status].cls}`}>
+                    {OPS_STATUS[t.status]}
+                  </span>
+                </td>
+                <td data-label="最終更新">{supportTime(t.lastMessageAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
-      {list && (
-        <div className="adm-card">
-          {list.tickets.length === 0 ? (
-            <p className="adm-muted" style={{ margin: 0 }}>
-              該当する問い合わせはありません
-            </p>
-          ) : (
-            <table className="adm-table ext-table">
-              <thead>
-                <tr>
-                  <th>件名</th>
-                  <th>組織</th>
-                  <th>種類</th>
-                  <th>状態</th>
-                  <th>最終更新</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.tickets.map((t) => (
-                  <tr key={t.id}>
-                    <td data-label="件名">
-                      <a
-                        href={`/ops/support?ticket=${t.id}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          void open(t.id);
-                        }}
-                      >
-                        {t.subject}
-                      </a>
-                    </td>
-                    <td data-label="組織">{t.org.name}</td>
-                    <td data-label="種類">{t.categoryLabel}</td>
-                    <td data-label="状態">
-                      <span className={`adm-badge ${SUPPORT_STATUS[t.status].cls}`}>
-                        {OPS_STATUS[t.status]}
-                      </span>
-                    </td>
-                    <td data-label="最終更新">{supportTime(t.lastMessageAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
-    </div>
+    </>
   );
 }

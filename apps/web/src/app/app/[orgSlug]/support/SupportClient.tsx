@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import { Notice } from '@/components/Notice';
+import { SettingsSection } from '@/components/Settings';
+import { Skeleton } from '@/components/Skeleton';
 import {
   newRequestId,
   SUPPORT_STATUS,
@@ -69,6 +72,7 @@ export function SupportClient({
       setOpenId(id);
       setDetail(null);
       setLoadError(null);
+      setNotice(null);
       const url = id ? `/app/${orgSlug}/support?ticket=${id}` : `/app/${orgSlug}/support`;
       window.history.replaceState(null, '', url);
       if (!id) return;
@@ -87,202 +91,174 @@ export function SupportClient({
     if (id) void open(id);
   }, [open]);
 
+  if (openId)
+    return (
+      <>
+        <button className="adm-link adm-back" onClick={() => void open(null)}>
+          {t('org.support.back')}
+        </button>
+        {notice && <Notice kind="ok">{notice}</Notice>}
+        {loadError && <Notice kind="error">{loadError}</Notice>}
+        {!detail && <h1 className="adm-h1">{t('org.support.title')}</h1>}
+        {!detail && !loadError && <Skeleton label={t('common.loading')} tall />}
+        {detail && (
+          <>
+            <div className="adm-titlerow">
+              <h1 className="adm-h1">{detail.ticket.subject}</h1>
+              <span className={`adm-badge ${SUPPORT_STATUS[detail.ticket.status].cls}`}>
+                {t(SUPPORT_STATUS[detail.ticket.status].labelKey)}
+              </span>
+            </div>
+            <p className="adm-meta">
+              <span>{categoryLabel(detail.ticket.category, detail.ticket.categoryLabel)}</span>
+              <span>
+                {t('org.support.received', { date: supportTime(detail.ticket.createdAt, locale) })}
+              </span>
+            </p>
+            <SupportThread
+              messages={detail.messages}
+              status={detail.ticket.status}
+              replyLabel={
+                detail.ticket.status === 'closed'
+                  ? t('org.support.replyReopen')
+                  : t('org.support.reply')
+              }
+              closedNote={null}
+              onReply={async (body, rid) => {
+                setDetail(
+                  await apiFetch(`${base}/${detail.ticket.id}/messages`, {
+                    body: { body, requestId: rid },
+                  }),
+                );
+                await reloadList();
+              }}
+              onClose={async () => {
+                setDetail(await apiFetch(`${base}/${detail.ticket.id}/close`, { body: {} }));
+                await reloadList();
+              }}
+            />
+          </>
+        )}
+      </>
+    );
+
   return (
-    <div className="adm-stack">
-      {notice && (
-        <div role="status" className="adm-alert adm-alert--ok">
-          {notice}
-        </div>
-      )}
-      {openId ? (
-        <section className="adm-card adm-stack" aria-labelledby="support-ticket">
-          <button
-            className="adm-btn adm-btn--small"
-            style={{ justifySelf: 'start' }}
-            onClick={() => void open(null)}
-          >
-            {t('org.support.back')}
-          </button>
-          {loadError && (
+    <>
+      <h1 className="adm-h1">{t('org.support.title')}</h1>
+      <SettingsSection title={t('org.support.newHeading')} help={t('org.support.privacy')}>
+        <form
+          className="adm-stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setPending(true);
+            setFormError(null);
+            try {
+              const r = await apiFetch<{ ticket: TicketSummary }>(base, {
+                body: { ...form, requestId },
+              });
+              setForm({ category: form.category, subject: '', body: '' });
+              setRequestId(newRequestId());
+              await reloadList();
+              await open(r.ticket.id);
+              setNotice(t('org.support.created'));
+            } catch (err) {
+              setFormError(err instanceof ApiError ? err.message : t('org.support.sendFailed'));
+            } finally {
+              setPending(false);
+            }
+          }}
+        >
+          <label className="adm-field">
+            <span>{t('org.support.category')}</span>
+            <select
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}
+            >
+              {Object.entries(categories).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {categoryLabel(k, v)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="adm-field">
+            <span>{t('org.support.subject')}</span>
+            <input
+              value={form.subject}
+              onChange={(e) => setForm({ ...form, subject: e.target.value })}
+              required
+              maxLength={120}
+            />
+          </label>
+          <label className="adm-field">
+            <span>{t('org.support.body')}</span>
+            <textarea
+              value={form.body}
+              onChange={(e) => setForm({ ...form, body: e.target.value })}
+              required
+              maxLength={10000}
+              rows={6}
+            />
+          </label>
+          {formError && (
             <div role="alert" className="adm-alert adm-alert--error">
-              {loadError}
+              {formError}
             </div>
           )}
-          {detail && (
-            <>
-              <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-                <h2 id="support-ticket" className="adm-h2" style={{ margin: 0 }}>
-                  {detail.ticket.subject}
-                </h2>
-                <span className={`adm-badge ${SUPPORT_STATUS[detail.ticket.status].cls}`}>
-                  {t(SUPPORT_STATUS[detail.ticket.status].labelKey)}
-                </span>
-              </div>
-              <p className="adm-muted" style={{ margin: 0 }}>
-                {t('org.support.received', {
-                  category: categoryLabel(detail.ticket.category, detail.ticket.categoryLabel),
-                  date: supportTime(detail.ticket.createdAt, locale),
-                })}
-              </p>
-              <SupportThread
-                messages={detail.messages}
-                status={detail.ticket.status}
-                replyLabel={
-                  detail.ticket.status === 'closed'
-                    ? t('org.support.replyReopen')
-                    : t('org.support.reply')
-                }
-                closedNote={null}
-                onReply={async (body, rid) => {
-                  setDetail(
-                    await apiFetch(`${base}/${detail.ticket.id}/messages`, {
-                      body: { body, requestId: rid },
-                    }),
-                  );
-                  await reloadList();
-                }}
-                onClose={async () => {
-                  setDetail(await apiFetch(`${base}/${detail.ticket.id}/close`, { body: {} }));
-                  await reloadList();
-                }}
-              />
-            </>
-          )}
-        </section>
-      ) : (
-        <>
-          <section className="adm-card" aria-labelledby="support-new">
-            <h2 id="support-new" className="adm-h2">
-              {t('org.support.newHeading')}
-            </h2>
-            <form
-              className="adm-stack"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setPending(true);
-                setFormError(null);
-                try {
-                  const r = await apiFetch<{ ticket: TicketSummary }>(base, {
-                    body: { ...form, requestId },
-                  });
-                  setForm({ category: form.category, subject: '', body: '' });
-                  setRequestId(newRequestId());
-                  setNotice(t('org.support.created'));
-                  await reloadList();
-                  await open(r.ticket.id);
-                } catch (err) {
-                  setFormError(err instanceof ApiError ? err.message : t('org.support.sendFailed'));
-                } finally {
-                  setPending(false);
-                }
-              }}
-            >
-              <label className="adm-field">
-                <span>{t('org.support.category')}</span>
-                <select
-                  value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
-                >
-                  {Object.entries(categories).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {categoryLabel(k, v)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="adm-field">
-                <span>{t('org.support.subject')}</span>
-                <input
-                  value={form.subject}
-                  onChange={(e) => setForm({ ...form, subject: e.target.value })}
-                  required
-                  maxLength={120}
-                />
-              </label>
-              <label className="adm-field">
-                <span>{t('org.support.body')}</span>
-                <textarea
-                  value={form.body}
-                  onChange={(e) => setForm({ ...form, body: e.target.value })}
-                  required
-                  maxLength={10000}
-                />
-              </label>
-              <p className="adm-muted" style={{ margin: 0 }}>
-                {t('org.support.privacy')}
-              </p>
-              {formError && (
-                <div role="alert" className="adm-alert adm-alert--error">
-                  {formError}
-                </div>
-              )}
-              <button
-                className="adm-btn adm-btn--primary"
-                style={{ justifySelf: 'start' }}
-                disabled={pending}
-              >
-                {pending ? t('org.support.sending') : t('org.support.send')}
-              </button>
-            </form>
-          </section>
+          <button className="adm-btn adm-btn--primary" disabled={pending}>
+            {pending ? t('org.support.sending') : t('org.support.send')}
+          </button>
+        </form>
+      </SettingsSection>
 
-          <section className="adm-card" aria-labelledby="support-list">
-            <h2 id="support-list" className="adm-h2">
-              {seesAll ? t('org.support.orgTickets') : t('org.support.myTickets')}
-            </h2>
-            {tickets.length === 0 ? (
-              <p className="adm-muted" style={{ margin: 0 }}>
-                {t('org.support.empty')}
-              </p>
-            ) : (
-              <table className="adm-table ext-table">
-                <thead>
-                  <tr>
-                    <th>{t('org.support.subject')}</th>
-                    <th>{t('org.support.category')}</th>
-                    {seesAll && <th>{t('org.support.createdBy')}</th>}
-                    <th>{t('org.support.status')}</th>
-                    <th>{t('org.support.updated')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tickets.map((ticket) => (
-                    <tr key={ticket.id}>
-                      <td data-label={t('org.support.subject')}>
-                        <a
-                          href={`/app/${orgSlug}/support?ticket=${ticket.id}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            void open(ticket.id);
-                          }}
-                        >
-                          {ticket.subject}
-                        </a>
-                      </td>
-                      <td data-label={t('org.support.category')}>
-                        {categoryLabel(ticket.category, ticket.categoryLabel)}
-                      </td>
-                      {seesAll && (
-                        <td data-label={t('org.support.createdBy')}>
-                          {ticket.createdByName ?? '—'}
-                        </td>
-                      )}
-                      <td data-label={t('org.support.status')}>
-                        <span className={`adm-badge ${SUPPORT_STATUS[ticket.status].cls}`}>
-                          {t(SUPPORT_STATUS[ticket.status].labelKey)}
-                        </span>
-                      </td>
-                      <td data-label={t('org.support.updated')}>
-                        {supportTime(ticket.lastMessageAt, locale)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-        </>
-      )}
-    </div>
+      <SettingsSection title={seesAll ? t('org.support.orgTickets') : t('org.support.myTickets')}>
+        {tickets.length === 0 ? (
+          <p className="adm-muted">{t('org.support.empty')}</p>
+        ) : (
+          <table className="adm-table adm-table--stack">
+            <thead>
+              <tr>
+                <th>{t('org.support.subject')}</th>
+                <th>{t('org.support.category')}</th>
+                {seesAll && <th>{t('org.support.createdBy')}</th>}
+                <th>{t('org.support.status')}</th>
+                <th>{t('org.support.updated')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tickets.map((ticket) => (
+                <tr key={ticket.id}>
+                  <td>
+                    <a
+                      href={`/app/${orgSlug}/support?ticket=${ticket.id}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        void open(ticket.id);
+                      }}
+                    >
+                      {ticket.subject}
+                    </a>
+                  </td>
+                  <td data-label={t('org.support.category')}>
+                    {categoryLabel(ticket.category, ticket.categoryLabel)}
+                  </td>
+                  {seesAll && (
+                    <td data-label={t('org.support.createdBy')}>{ticket.createdByName ?? '—'}</td>
+                  )}
+                  <td data-label={t('org.support.status')}>
+                    <span className={`adm-badge ${SUPPORT_STATUS[ticket.status].cls}`}>
+                      {t(SUPPORT_STATUS[ticket.status].labelKey)}
+                    </span>
+                  </td>
+                  <td data-label={t('org.support.updated')}>
+                    {supportTime(ticket.lastMessageAt, locale)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </SettingsSection>
+    </>
   );
 }

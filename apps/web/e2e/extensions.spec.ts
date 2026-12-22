@@ -421,8 +421,11 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     await stop
       .getByLabel('停止する理由（導入先と開発者に伝わります）')
       .fill('予約の受付時間が誤って表示される不具合のため');
-    op.page.once('dialog', (d) => void d.accept());
     await stop.getByRole('button', { name: 'この版を停止' }).click();
+    await op.page
+      .getByRole('dialog', { name: '営業カレンダー 版 1.1.0を停止しますか？' })
+      .getByRole('button', { name: '停止する' })
+      .click();
     await expectNotice(op.page, /版 1\.1\.0を停止しました（導入先 1 サイト/);
     await expectPublicBlock(browser, publicUrl, 'fallback');
     const suspended = await client.getSite().catch((e: unknown) => e);
