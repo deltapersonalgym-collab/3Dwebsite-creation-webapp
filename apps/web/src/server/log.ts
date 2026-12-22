@@ -1,4 +1,6 @@
+import { DrizzleQueryError } from 'drizzle-orm';
 import { getConfig } from './config';
+import { hideQueryValues } from './db/query-error';
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
 const ORDER: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
@@ -13,7 +15,9 @@ function threshold(): number {
 
 function serializeError(err: unknown): unknown {
   if (err instanceof Error) {
-    return { name: err.name, message: err.message, stack: err.stack };
+    hideQueryValues(err);
+    const { name, message, stack } = err;
+    return { name, message, stack, ...(err instanceof DrizzleQueryError && { query: err.query }) };
   }
   return err;
 }

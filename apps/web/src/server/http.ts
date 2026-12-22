@@ -9,6 +9,7 @@ import type { Permission } from './authz';
 import { readTextLimited } from './body-limit';
 import { getConfig } from './config';
 import { getDb } from './db/client';
+import { isWrongValue } from './db/query-error';
 import { AppError, badRequest, forbidden, notFound, tooManyRequests, unauthorized } from './errors';
 import { log } from './log';
 import { localizeError } from './i18n-errors';
@@ -244,6 +245,13 @@ function errorBody(err: unknown, locale: UiLocale): NextResponse {
         },
       },
       { status: 400 },
+    );
+  }
+  if (isWrongValue(err)) {
+    log.warn('value refused by the database', { err });
+    return errorBody(
+      badRequest('保存できない文字が含まれているか、IDや数値の形式が正しくありません'),
+      locale,
     );
   }
   log.error('unhandled api error', { err });
