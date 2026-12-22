@@ -350,6 +350,64 @@ test('the 3D canvas is never shown empty while its size changes', async ({ page,
   expect(counts.shown).toBe(0);
 });
 
+test('the light follows the pointer, and rests when motion is reduced', async ({
+  page,
+  context,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'Without a pointer the light moves with the page');
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, 'Light');
+  const { document } = await site.draft();
+  await site.edit([
+    {
+      op: 'set_scene',
+      pageId: document.pages[0]!.id,
+      scene: {
+        ...createScene('product_turntable', 'Light'),
+        motion: { autoRotate: false, rotateSpeed: 0, scrollLinked: false },
+        lighting: { preset: 'noir', intensity: 1, follow: true },
+        objects: [
+          {
+            id: 'obj_ball000001',
+            source: { kind: 'catalog', key: 'sphere' },
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            material: { kind: 'gloss', color: '#101010' },
+          },
+        ],
+      },
+    },
+  ]);
+  await page.goto(`/preview/${fx.org.slug}/${site.siteId}`);
+  await ready(page);
+  const canvas = sceneEl(page).locator('canvas');
+  /** The picture once two in a row are the same. */
+  const picture = async () => {
+    let last = await canvas.screenshot();
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(250);
+      const next = await canvas.screenshot();
+      if (next.equals(last)) return next;
+      last = next;
+    }
+    throw new Error('The picture never came to rest');
+  };
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width * 0.1, height * 0.1);
+  const left = await picture();
+  await page.mouse.move(width * 0.9, height * 0.7);
+  await expect.poll(async () => (await picture()).equals(left)).toBe(false);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(sceneEl(page)).toHaveAttribute('data-motion', 'off');
+  const resting = await picture();
+  await page.mouse.move(width * 0.1, height * 0.1);
+  await page.waitForTimeout(400);
+  expect((await picture()).equals(resting)).toBe(true);
+});
+
 test('GLB を差し替えると最新版に追従し、版を固定したページは変わらない。読込失敗は代替画像', async ({
   page,
   context,

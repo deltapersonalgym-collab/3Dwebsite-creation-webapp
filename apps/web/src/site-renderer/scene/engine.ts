@@ -326,6 +326,9 @@ export function createEngine(
   let halting = false;
   let held: string | null = null;
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
+  /** Whether what follows the pointer is still on its way. */
+  const trailing = () =>
+    Math.abs(pointer.tx - pointer.x) + Math.abs(pointer.ty - pointer.y) > 0.0005;
 
   const steps = () =>
     settings.scene.preset === 'scroll_explainer' ? (settings.scene.steps ?? []) : [];
@@ -488,7 +491,7 @@ export function createEngine(
       case 'follow':
         g.rotation.y = pointer.x * 0.42 * amount;
         g.rotation.x = -pointer.y * 0.28 * amount;
-        return Math.abs(pointer.tx - pointer.x) + Math.abs(pointer.ty - pointer.y) > 0.0005;
+        return trailing();
     }
     return true;
   }
@@ -607,8 +610,13 @@ export function createEngine(
       if (node && animate(node, o.motion, clock)) turned = true;
     }
     const led = settings.motion && s.lighting.follow;
-    if (lighting.lean(scene3, led ? pointer.x * LEAN.right : 0, led ? pointer.y * LEAN.up : 0))
-      moving = true;
+    const leant = lighting.lean(
+      scene3,
+      led ? pointer.x * LEAN.right : 0,
+      led ? pointer.y * LEAN.up : 0,
+    );
+    // The first frame after a pointer event passes no time, so nothing has changed yet
+    if (leant || (led && trailing())) moving = true;
     for (const node of [main, ...objects.values()])
       if (node.mixer && node.action) {
         node.mixer.update(dt);

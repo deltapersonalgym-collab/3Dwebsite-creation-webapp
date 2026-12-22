@@ -1056,7 +1056,12 @@ export function Canvas() {
           <div
             ref={frameEl}
             className="vx-frame"
-            style={{ width: frame.width * scale, height: frame.height * scale }}
+            style={{
+              width: frame.width * scale,
+              height: frame.height * scale,
+              // Seen below a page that is shorter than the frame, as in a browser
+              background: ctx.doc.theme.colors.background,
+            }}
           >
             <div
               className="vx-scaler"
