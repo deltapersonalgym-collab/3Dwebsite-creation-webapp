@@ -123,6 +123,8 @@ export interface EditIntent {
   positions: PositionRef[];
   /** 移動先（先頭・末尾）。In a request that adds something: where the new element goes (P1-C-006) */
   destination: Destination | null;
+  /** The place counted from the top of the page, from 2 */
+  ordinal: number | null;
   /** The words of a place for what is added that can't be read as one place */
   unclearPlace: string | null;
   /** 変える節の数値・倍率・向き */
@@ -224,6 +226,7 @@ function intentOf(req: EditRequest): EditIntent {
     broadOther: req.broadOther,
     positions: req.positions,
     destination: req.destination,
+    ordinal: req.ordinal,
     unclearPlace: req.unclearPlace,
     numbers: req.numbers,
     factor: req.factor,
@@ -288,6 +291,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     broadOther: false,
     positions: [],
     destination: null,
+    ordinal: null,
     unclearPlace: null,
     numbers: [],
     factor: null,

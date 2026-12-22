@@ -1510,7 +1510,7 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
         ko: '바꿀 항목을 지정한 요청에서는 새 페이지를 추가할 수 없습니다. 항목 지정을 해제하고 다시 요청해 주세요.',
       });
     // A new page and its menu item go to the end. Another place can't be kept
-    if (intent.destination === 'first' || intent.positions.length)
+    if (intent.destination === 'first' || intent.ordinal || intent.positions.length)
       return ask('place_unsupported', placeUnsupportedQuestion('page', intent));
     // 足すページの種類と数（「事例のページを 1 つ」）と、足したページごとのメニューの末尾の項目（P1-A-004 の 7 回目）
     const q = { min: intent.quantity.min, max: intent.quantity.max };
@@ -2495,7 +2495,7 @@ function placeKept(
   intent: EditIntent,
   got: { membership: Membership[]; presence: Presence[]; positions: PositionRule[] },
 ): boolean {
-  if (!intent.destination && !intent.positions.length) return true;
+  if (!intent.destination && !intent.ordinal && !intent.positions.length) return true;
   const lists = got.membership.filter((m) => m.mode === 'add');
   if (lists.length) {
     if (got.positions.some((r) => r.ids === null)) return true;
@@ -2505,7 +2505,8 @@ function placeKept(
       lists.every((m) => m.create?.appendOnly)
     );
   }
-  if (intent.destination || !got.presence.some((r) => r.mode === 'add')) return false;
+  if (intent.destination || intent.ordinal || !got.presence.some((r) => r.mode === 'add'))
+    return false;
   const parts = addedFields(intent).map(partOrder);
   return intent.positions.every((p) => {
     const ref = partOrder(p.ref.field);
@@ -2529,6 +2530,15 @@ function placeQuestion(intent: EditIntent): Record<Loc, string> {
     ja: `足すものを置く場所（${at}）が、1 つに決まりませんでした。部品なら「一番上に」「一番下に」か、「特長の下に」のように基準の部品を 1 つ書いて、もう一度依頼してください（例：よくある質問の部品を一番下に追加して）。`,
     en: `It isn't clear where the new element goes ("${at}"). For a section, say "at the top", "at the bottom", or name one section ("below the features section"), and ask again. For example: Add a FAQ section at the bottom.`,
     ko: `추가할 것을 놓을 위치(${at})를 하나로 정할 수 없습니다. 섹션이라면 "맨 위에", "맨 아래에" 또는 "특징 섹션 아래에"처럼 기준이 되는 섹션을 하나 적어서 다시 요청해 주세요(예: 자주 묻는 질문 섹션을 맨 아래에 추가해 주세요).`,
+  };
+}
+
+/** The page has too few sections for a place counted from the top */
+function ordinalQuestion(n: number): Record<Loc, string> {
+  return {
+    ja: `このページは部品が少ないため、${n}番目には置けません。「一番下に」か、「特長の下に」のように基準の部品を 1 つ書いて、もう一度依頼してください。`,
+    en: `The page has too few sections for position ${n}. Say "at the bottom", or name one section ("below the features section"), and ask again.`,
+    ko: `이 페이지에는 섹션이 적어서 ${n}번째에 놓을 수 없습니다. "맨 아래에" 또는 "특징 섹션 아래에"처럼 기준이 되는 섹션을 하나 적어서 다시 요청해 주세요.`,
   };
 }
 
@@ -3694,7 +3704,7 @@ function positionRules(
   ids: string[] | null,
 ): PositionRule[] | Asked {
   const out: PositionRule[] = [];
-  if (!intent.positions.length && !intent.destination) return out;
+  if (!intent.positions.length && !intent.destination && !intent.ordinal) return out;
   const pageIds = [...new Set(targets.map((t) => t.page.id))];
   const page = doc.pages.find((p) => p.id === pageIds[0]);
   if (pageIds.length !== 1 || !page)
@@ -3750,6 +3760,12 @@ function positionRules(
   }
   if (intent.destination)
     out.push({ page: page.id, ids, ref: null, relation: intent.destination, device });
+  if (intent.ordinal) {
+    // Counted from the top: directly after the section before that place
+    const before = page.sections.filter((s) => !moving.includes(s.id))[intent.ordinal - 2];
+    if (!before) return { reason: 'place_unclear', question: ordinalQuestion(intent.ordinal) };
+    out.push({ page: page.id, ids, ref: before.id, relation: 'after', device });
+  }
   // もう満たしている移動（先頭の部品を先頭へ）は確かめる（逆向きの移動を成功にしない）。合成した依頼のほかの節に変更が
   // あるときは、確かめずに位置の決まりとして残す（resolveCompound）
   if (ids && !positionSatisfiedOk && out.every((r) => positionHolds(r, doc, doc)))
