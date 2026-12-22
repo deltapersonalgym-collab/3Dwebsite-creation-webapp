@@ -429,6 +429,42 @@ export class EditorStore {
     return r;
   }
 
+  /**
+   * Takes in a revision that an AI run of this person has saved while they went on editing. What they
+   * changed meanwhile goes on top. Returns false when the result cannot be read now.
+   */
+  async pull(revisionId: string): Promise<boolean> {
+    if (this.paused) await this.settled();
+    this.paused = true;
+    this.publish();
+    try {
+      while (this.running) await new Promise<void>((ok) => this.waiters.push(ok));
+      const latest = await this.api.draft();
+      if (latest.revision.id === this.confirmed.head.id) return true;
+      const alone =
+        latest.revision.id === revisionId &&
+        latest.revision.number === this.confirmed.head.number + 1;
+      this.confirmed = { doc: latest.document, head: latest.revision };
+      if (!alone) this.keepOnlyWaiting();
+      const complete = this.replay();
+      if (alone) this.remember({ kind: 'remote', revision: latest.revision });
+      // The AI's revision is the only thing the waiting changes could have collided with
+      if (this.halted === 'conflict') this.halted = null;
+      this.publish({ conflict: null, savedAt: Date.now() });
+      if (!complete) this.emit({ type: 'mergedPartly' });
+      return true;
+    } catch (e) {
+      this.emit({ type: 'refused', message: textOf(e) });
+      return false;
+    } finally {
+      this.paused = false;
+      this.publish();
+      this.wake();
+      if (!this.queue.length) void this.loadRevisions();
+      void this.drain();
+    }
+  }
+
   private remember(step: Step) {
     // Changes made while the server was at work come after it
     const waiting = new Set<Step>(this.queue.map((j) => j.step));
@@ -641,6 +677,13 @@ export class EditorStore {
 
   /* ---- conflicts ---- */
 
+  /** Older steps may lie under somebody else's change now. The server checks that when undoing them. */
+  private keepOnlyWaiting() {
+    const mine = new Set(this.queue.map((j) => j.step));
+    this.past = this.past.filter((s) => s.kind === 'local' && mine.has(s));
+    this.future = this.future.filter((s) => s.kind === 'local' && mine.has(s));
+  }
+
   /** Puts the waiting changes on top of what the others saved. */
   async merge(): Promise<void> {
     if (this.halted !== 'conflict') return;
@@ -652,10 +695,7 @@ export class EditorStore {
       return;
     }
     this.confirmed = { doc: latest.document, head: latest.revision };
-    // Older steps may lie under somebody else's change now. The server checks that when undoing them.
-    const mine = new Set(this.queue.map((j) => j.step));
-    this.past = this.past.filter((s) => s.kind === 'local' && mine.has(s));
-    this.future = this.future.filter((s) => s.kind === 'local' && mine.has(s));
+    this.keepOnlyWaiting();
     const complete = this.replay();
     this.halted = null;
     this.publish({ conflict: null });

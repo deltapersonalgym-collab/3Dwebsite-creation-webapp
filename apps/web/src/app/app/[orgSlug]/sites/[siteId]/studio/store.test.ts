@@ -491,6 +491,66 @@ describe('revisions made by the server', () => {
     expect(heading(server.head.document)).toBe(heading(doc0));
   });
 
+  it('takes in the result of an AI run, and undo takes it back', async () => {
+    const { server, store, events } = open();
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    const ai = server.other(op({ heading: 'AI' }), 'ai');
+    expect(await store.pull(ai.id)).toBe(true);
+    expect(heading(store.get().doc)).toBe('AI');
+    expect(store.get().head.id).toBe(ai.id);
+    await store.undo();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+    expect(sub(server.head.document)).toBe('mine');
+    void store.undo();
+    await settle();
+    expect(sub(server.head.document)).toBe(sub(doc0));
+    expect(events.map((e) => e.type)).toEqual(['undone']);
+  });
+
+  it('keeps what was changed while the AI was saving its result', async () => {
+    const { server, store, types } = open();
+    const ai = server.other(op({ heading: 'AI' }), 'ai');
+    // The screen does not know about it yet, so this change starts from the revision before
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    expect(store.get().save).toBe('conflict');
+    await store.pull(ai.id);
+    await settle();
+    expect(store.get()).toMatchObject({ save: 'saved', conflict: null });
+    expect(heading(server.head.document)).toBe('AI');
+    expect(sub(server.head.document)).toBe('mine');
+    expect(types()).toEqual([]);
+    void store.undo();
+    await settle();
+    expect(sub(server.head.document)).toBe(sub(doc0));
+    await store.undo();
+    expect(server.head.document).toEqual(doc0);
+  });
+
+  it('does not undo below what others saved after the AI', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    const ai = server.other(op({ heading: 'AI' }), 'ai');
+    server.other(op({ heading: 'someone else' }));
+    await store.pull(ai.id);
+    expect(heading(store.get().doc)).toBe('someone else');
+    // The next undo goes by the list of revisions, newest first, and asks the server
+    await store.undo();
+    expect(heading(server.head.document)).toBe('AI');
+  });
+
+  it('takes in a result only once', async () => {
+    const { server, store } = open();
+    const ai = server.other(op({ heading: 'AI' }), 'ai');
+    await store.pull(ai.id);
+    await store.pull(ai.id);
+    await store.undo();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+    expect(server.revs).toHaveLength(3);
+  });
+
   it('restores an old revision, and undo returns to the one before', async () => {
     const { server, store } = open();
     store.commit(op({ heading: 'A' }));
