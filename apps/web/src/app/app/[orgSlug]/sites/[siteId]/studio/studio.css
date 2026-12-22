@@ -1443,6 +1443,99 @@ span.vx-twisty {
     0 0 0 2px var(--vx-panel),
     0 0 0 4px var(--vx-select);
 }
+/* Typefaces. Each is shown in itself, large enough to be judged */
+.vx-face {
+  overflow: hidden;
+  color: var(--vx-text);
+  font-size: 20px;
+  line-height: 28px;
+  white-space: nowrap;
+}
+.vx-fontfield {
+  display: grid;
+  height: auto;
+  padding: 6px 24px 6px 8px;
+  color: var(--vx-text-2);
+  line-height: 16px;
+  text-align: left;
+}
+.vx-pop--fonts {
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  height: 600px;
+  /* Of the window, or of the page around an embedded studio */
+  max-height: calc(100% - 16px);
+  padding: 0;
+  overflow: hidden;
+}
+.vx-fonts {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--vx-line-strong) transparent;
+}
+.vx-fonts [role='group'] + [role='group'] {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--vx-line);
+}
+.vx-fonts__group {
+  display: block;
+  padding: 6px 8px 4px;
+  color: var(--vx-text-3);
+  font-size: 11px;
+}
+.vx-fonts__row {
+  display: grid;
+  width: 100%;
+  padding: 4px 8px 6px;
+  color: var(--vx-text-2);
+  background: none;
+  border: 0;
+  border-radius: var(--vx-radius-s);
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+.vx-fonts__row:hover {
+  background: #2a2a2a;
+}
+.vx-fonts__row[aria-selected='true'] {
+  background: var(--vx-select-soft);
+}
+.vx-fonts__row:focus-visible {
+  outline: 2px solid var(--vx-select);
+  outline-offset: -2px;
+}
+.vx-fonts__about {
+  display: grid;
+  flex: none;
+  gap: 4px;
+  max-height: 50%;
+  padding: 8px 12px 10px;
+  overflow: auto;
+  color: var(--vx-text-3);
+  border-top: 1px solid var(--vx-line);
+  font-size: 11px;
+  line-height: 16px;
+}
+.vx-fonts__about summary {
+  cursor: pointer;
+}
+.vx-fonts__about summary:hover {
+  color: var(--vx-text-2);
+}
+.vx-fonts__about li {
+  margin-top: 4px;
+}
+.vx-fonts__about a {
+  display: inline-block;
+  margin-top: 4px;
+}
 .vx-lock {
   display: grid;
   gap: 6px;
