@@ -220,7 +220,7 @@ function Method({
   return firstTime ? (
     <div className="insights__method">{choices}</div>
   ) : (
-    <details className="insights__method">
+    <details className="adm-fold insights__method">
       <summary>{t('extend.insights.analytics.modeSummary', { mode: label(current) })}</summary>
       {choices}
     </details>

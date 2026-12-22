@@ -207,7 +207,7 @@ export function History({
         </button>
       )}
       {required && restore.history.length > 0 && (
-        <details className="publish-history__restores">
+        <details className="adm-fold publish-history__restores">
           <summary>{t('publish.restoreReview.history', { count: restore.history.length })}</summary>
           <PastReviews
             reviews={restore.history}

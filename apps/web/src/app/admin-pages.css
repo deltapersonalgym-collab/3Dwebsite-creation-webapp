@@ -778,7 +778,7 @@ details.insights__method > summary + * {
 .extension-permissions .adm-badge {
   margin-left: 12px;
 }
-.adm-main details > .extension-permissions {
+.adm-fold > .extension-permissions {
   padding: 4px 0 4px 17px;
 }
 /* A sentence, and what can be done about it */

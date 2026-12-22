@@ -154,7 +154,7 @@ function Checks({
 function SearchInfo({ pages }: { pages: PageSeo[] }) {
   const t = useT();
   return (
-    <details className="publish-seo">
+    <details className="adm-fold publish-seo">
       <summary>{t('publish.seo.summary', { count: pages.length })}</summary>
       <p className="adm-muted">{t('publish.seo.lead')}</p>
       <table className="adm-table adm-table--stack" data-testid="seo-table">

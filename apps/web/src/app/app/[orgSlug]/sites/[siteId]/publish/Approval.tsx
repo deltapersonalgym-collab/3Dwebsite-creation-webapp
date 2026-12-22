@@ -187,7 +187,7 @@ export function Approval({
         (summary.required || current ? (
           request
         ) : (
-          <details className="publish-review__optional">
+          <details className="adm-fold publish-review__optional">
             <summary>{t('publish.review.ask')}</summary>
             {request}
           </details>
@@ -246,7 +246,7 @@ export function Approval({
       )}
       {acts.messageAt('review')}
       {summary.history.length > 0 && (
-        <details>
+        <details className="adm-fold">
           <summary>{t('publish.review.history', { count: summary.history.length })}</summary>
           <PastReviews reviews={summary.history} label={t('publish.review.historyList')}>
             {(r) => t('publish.version', { number: num(r.revisionNumber) })}

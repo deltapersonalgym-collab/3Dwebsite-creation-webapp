@@ -129,7 +129,7 @@ function VersionRow({
           )}
         </Rows>
       )}
-      <details>
+      <details className="adm-fold">
         <summary>manifest を見る</summary>
         <pre className="ops-manifest">{JSON.stringify(v.manifest, null, 2)}</pre>
       </details>

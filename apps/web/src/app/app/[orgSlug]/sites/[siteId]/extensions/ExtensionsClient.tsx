@@ -425,13 +425,13 @@ function InstallationSection({
         />
       )}
 
-      <details>
+      <details className="adm-fold">
         <summary>
           {t('extend.extensions.installation.granted', { count: inst.permissions.length })}
         </summary>
         <PermissionList permissions={inst.permissions} />
       </details>
-      <details open={inst.deliveries.some((d) => d.status === 'failed')}>
+      <details className="adm-fold" open={inst.deliveries.some((d) => d.status === 'failed')}>
         <summary>{t('extend.extensions.deliveries.summary')}</summary>
         {inst.deliveries.length === 0 ? (
           <p className="adm-muted">{t('extend.extensions.deliveries.empty')}</p>

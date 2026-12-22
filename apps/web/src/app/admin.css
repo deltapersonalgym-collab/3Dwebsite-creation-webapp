@@ -263,20 +263,30 @@
 }
 
 /* ---- Page ---- */
-/* Japanese breaks between phrases, and a text does not end with a single character on its own line */
-:where(.adm-main, .adm-auth, .adm-dialog, .enterprise)
-  :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub),
+/* Japanese breaks between phrases, and a text does not end with a single character on its own line.
+   Neither in the studio, which has its own rules, nor in customers' pages shown inside ours: they
+   break their lines as on the published site. */
+:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog, .enterprise)
+  :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub):not(
+    :where(.site-root *)
+  ),
 .billing-banner {
   text-wrap: pretty;
   word-break: auto-phrase;
 }
-:where(.adm-main, .adm-auth, .adm-dialog, .enterprise) :where(h1, h2) {
+:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog, .enterprise)
+  :where(h1, h2):not(:where(.site-root *)) {
   text-wrap: balance;
 }
-:where(.adm-main, .adm-auth, .adm-dialog, .enterprise):lang(ko)
-  :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub),
+:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog, .enterprise):lang(ko)
+  :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub):not(
+    :where(.site-root *)
+  ),
 .billing-banner:lang(ko) {
   word-break: keep-all;
+}
+:where(.site-root) {
+  text-wrap: wrap;
 }
 .adm-main {
   width: 100%;
@@ -1202,7 +1212,7 @@ input[type='radio'] {
 }
 
 /* More of the same, closed at first */
-.adm-main summary {
+.adm-fold > summary {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1212,10 +1222,10 @@ input[type='radio'] {
   list-style: none;
   cursor: pointer;
 }
-.adm-main summary::-webkit-details-marker {
+.adm-fold > summary::-webkit-details-marker {
   display: none;
 }
-.adm-main summary::before {
+.adm-fold > summary::before {
   content: '';
   flex: none;
   width: 6px;
@@ -1226,10 +1236,10 @@ input[type='radio'] {
   transform: rotate(-45deg);
   transition: transform 0.12s var(--vx-ease);
 }
-.adm-main details[open] > summary::before {
+.adm-fold[open] > summary::before {
   transform: rotate(45deg);
 }
-.adm-main summary:hover {
+.adm-fold > summary:hover {
   color: var(--vx-text);
 }
 

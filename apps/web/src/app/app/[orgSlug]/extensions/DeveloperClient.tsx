@@ -242,7 +242,7 @@ function ExtensionSection({
             <span>{t('extend.developer.card.delivered.skipped', { count: skipped })}</span>
           </p>
           {recentErrors.length > 0 && (
-            <details>
+            <details className="adm-fold">
               <summary>
                 {t('extend.developer.card.recentErrors', { count: recentErrors.length })}
               </summary>

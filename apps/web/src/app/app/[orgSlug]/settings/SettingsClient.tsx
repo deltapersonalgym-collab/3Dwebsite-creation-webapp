@@ -161,7 +161,7 @@ function Approval({
           {t('org.settings.approvalKept', { plan: PLANS[missing.requiredPlan].name })}
         </p>
       )}
-      <details>
+      <details className="adm-fold">
         <summary>{t('org.settings.approvalRules')}</summary>
         <ul className="settings__rules">
           <li>{t('org.settings.approvalRule.changed')}</li>

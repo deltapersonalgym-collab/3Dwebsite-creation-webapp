@@ -203,7 +203,7 @@ export function FactSyncPanel({
           />
         )}
         {done.length > 0 && (
-          <details>
+          <details className="adm-fold">
             <summary>{t('content.factSync.historySummary', { count: done.length })}</summary>
             <ul className="adm-items fact-sync__history">
               {done.map((s) => (
@@ -277,7 +277,7 @@ function AutoScope({
   const [draft, setDraft] = useState<string[] | null>(null);
   const keys = draft ?? saved;
   return (
-    <details>
+    <details className="adm-fold">
       <summary>{t('content.factSync.autoSummary', { count: saved.length })}</summary>
       <form
         className="adm-stack fact-sync__auto"
