@@ -22,7 +22,8 @@ import { useMemo } from 'react';
 import { useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
 import type { SceneDraft } from '@/templates/scenes';
-import { stepsWithCopy, stepsWithoutObject } from './scene-ops';
+import { pictureOf, placeInView, roomOf, roomsAt } from './scene/place';
+import { stepIndex, stepsWithCopy, stepsWithoutObject } from './scene-ops';
 import { useStudio } from './context';
 import {
   ctaKeys,
@@ -259,6 +260,16 @@ export function useActions() {
         rotation: [0, 0, 0],
         scale: [size, size, size],
       };
+      const engine = s.engine.current;
+      if (had && !alone && engine) {
+        const step = stepIndex(had, s.step);
+        const { at, half } = roomOf(object);
+        const picture = pictureOf(engine, had, s.device, step);
+        const place = placeInView(picture, roomsAt(had, step), half, at);
+        const scale = round2(size * place.size);
+        object.position = [round2(place.at[0]), object.position[1], round2(place.at[2])];
+        object.scale = [scale, scale, scale];
+      }
       const ok = had
         ? setObjects(had, [...others, object])
         : commitSource([
