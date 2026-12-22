@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startBilling, type BillingFixture } from '../../../test/billing-fixture';
@@ -58,6 +58,29 @@ async function published(o: Owner) {
 }
 const count = (html: string) => html.split(TEXT).length - 1;
 
+/**
+ * What a browser decides about a `<style>` element: only the most specific directive counts, and a hash or a nonce in
+ * it switches 'unsafe-inline' off
+ */
+function allowsStyle(policy: string, css: string): boolean {
+  const directives = new Map(
+    policy.split(';').map((d) => {
+      const [name = '', ...sources] = d.trim().split(/\s+/);
+      return [name, sources] as const;
+    }),
+  );
+  const sources =
+    directives.get('style-src-elem') ??
+    directives.get('style-src') ??
+    directives.get('default-src') ??
+    [];
+  const hash = `'sha256-${createHash('sha256').update(css).digest('base64')}'`;
+  return (
+    sources.includes(hash) ||
+    (sources.includes("'unsafe-inline'") && !sources.some((s) => /^'(?:sha\d|nonce-)/.test(s)))
+  );
+}
+
 describe('Made with voxigon', () => {
   it('is on every page of a Free site, as plain HTML that links to us', async () => {
     const o = await createOwner(db, { orgName: '無料のサイト' });
@@ -68,11 +91,11 @@ describe('Made with voxigon', () => {
     expect(page.text).toMatch(
       /<a class="vx-made" lang="en" href="http:\/\/127\.0\.0\.1:3999" target="_blank" rel="noopener nofollow">Made with voxigon<\/a><\/body>/,
     );
-    // Styled without a script or another request, as the policy of public pages allows
-    expect(page.text).toMatch(/<style>a\.vx-made\.vx-made\{[^<]*<\/style><\/head>/);
-    expect(page.res.headers.get('content-security-policy')).toMatch(
-      /style-src 'self' 'unsafe-inline'/,
-    );
+    // Styled without a script or another request, and the policy of the page lets the style apply
+    const styleOf = (html: string) =>
+      /<style>(a\.vx-made\.vx-made\{[^<]*)<\/style><\/head>/.exec(html)![1]!;
+    const policyOf = (res: Response) => res.headers.get('content-security-policy')!;
+    expect(allowsStyle(policyOf(page.res), styleOf(page.text))).toBe(true);
     expect(Number(page.res.headers.get('content-length'))).toBe(Buffer.byteLength(page.text));
     const head = await visit('/', { method: 'HEAD' });
     expect(head.res.headers.get('content-length')).toBe(page.res.headers.get('content-length'));
@@ -80,6 +103,7 @@ describe('Made with voxigon', () => {
     const missing = await visit('/no-such-page');
     expect(missing.res.status).toBe(404);
     expect(count(missing.text)).toBe(1);
+    expect(allowsStyle(policyOf(missing.res), styleOf(missing.text))).toBe(true);
     // Files for machines stay as they are
     for (const path of ['/robots.txt', '/sitemap.xml'])
       expect(count((await visit(path)).text)).toBe(0);
