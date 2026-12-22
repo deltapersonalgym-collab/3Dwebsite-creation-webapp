@@ -1,11 +1,8 @@
 'use client';
 
 import type { ExtensionPermission } from '@mirai/extension-sdk';
-import { useCallback, useEffect, useState } from 'react';
-import { useUpgradePrompt } from '@/components/UpgradePrompt';
-import { useFormat, useT } from '@/i18n/client';
-import type { MessageKey, Translate } from '@/i18n/t';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { useId, useState } from 'react';
+import { Dialog, useConfirm } from '@/components/Dialog';
 import {
   ExtensionSettingsFields,
   initialSettingValues,
@@ -13,6 +10,14 @@ import {
   type ExtensionSettingField,
   type ExtensionSettingValues,
 } from '@/components/ExtensionSettingsFields';
+import { AsyncForm } from '@/components/Form';
+import { SettingsSection } from '@/components/Settings';
+import { useUpgradePrompt } from '@/components/UpgradePrompt';
+import { useAction } from '@/components/useAction';
+import { useData, Waiting } from '@/components/useData';
+import { useFormat, useT } from '@/i18n/client';
+import type { MessageKey, Translate } from '@/i18n/t';
+import { apiFetch, ApiError } from '@/lib/api-client';
 import type { PlanFeatureDetails } from '@/server/billing/entitlements';
 import { PLANS } from '@/server/billing/plans';
 
@@ -141,6 +146,12 @@ const permissionText = (t: Translate, p: Permission) => {
     : { label: p.label, description: p.description };
 };
 
+/** What the settings lack, by field */
+const fieldErrors = (e: unknown): Record<string, string> =>
+  e instanceof ApiError && e.code === 'settings_invalid'
+    ? ((e.details as { fields?: Record<string, string> } | null)?.fields ?? {})
+    : {};
+
 function PermissionList({
   permissions,
   added = [],
@@ -152,19 +163,18 @@ function PermissionList({
   if (permissions.length === 0)
     return <p className="adm-muted">{t('extend.extensions.permissions.none')}</p>;
   return (
-    <ul className="ext-admin__perms">
+    <ul className="extension-permissions">
       {permissions.map((p) => {
         const text = permissionText(t, p);
         return (
           <li key={p.key}>
-            <strong>{text.label}</strong>
+            {text.label}
             {added.includes(p.key) && (
               <span className="adm-badge adm-badge--warn">
                 {t('extend.extensions.permissions.newlyRequested')}
               </span>
             )}
-            <br />
-            <small className="adm-muted">{text.description}</small>
+            <span className="adm-sub">{text.description}</span>
           </li>
         );
       })}
@@ -172,118 +182,163 @@ function PermissionList({
   );
 }
 
-/** 権限への同意つきで操作する枠（導入・版の変更で共通） */
-function ConsentPanel({
+/** Who made it. "Official" comes from the platform: a publisher can write anything into its name */
+function Maker({ publisher, official }: { publisher: Publisher; official: boolean }) {
+  const t = useT();
+  if (official) return <span>{t('extend.extensions.installation.official')}</span>;
+  if (!publisher.url) return <span>{publisher.name}</span>;
+  return (
+    <a href={publisher.url} target="_blank" rel="noopener noreferrer">
+      {publisher.name}
+    </a>
+  );
+}
+
+/** Installing or changing the version: only after the person has agreed to the permissions */
+function ConsentDialog({
   title,
   permissions,
   added,
   note,
-  fields,
-  initial,
+  fields = [],
   submitLabel,
-  busy,
   onSubmit,
-  onCancel,
-  idPrefix,
+  onError,
+  onClose,
 }: {
   title: string;
   permissions: Permission[];
   added?: string[];
   note?: string;
-  fields: ExtensionSettingField[];
-  initial: ExtensionSettingValues;
+  fields?: ExtensionSettingField[];
   submitLabel: string;
-  busy: boolean;
-  onSubmit: (settings: ExtensionSettingValues) => Promise<Record<string, string> | null>;
-  onCancel: () => void;
-  idPrefix: string;
+  onSubmit: (settings: ExtensionSettingValues) => Promise<void>;
+  onError: (e: unknown) => boolean;
+  onClose: () => void;
 }) {
   const t = useT();
-  const [values, setValues] = useState(initial);
-  const [agreed, setAgreed] = useState(false);
+  const id = useId();
+  const [values, setValues] = useState(() => initialSettingValues(fields));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [agreed, setAgreed] = useState(false);
   return (
-    <form
-      role="dialog"
-      aria-modal="false"
-      aria-label={title}
-      className="adm-card adm-stack ext-admin__consent"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const errs = await onSubmit(settingsForSubmit(fields, values));
-        setErrors(errs ?? {});
-      }}
-    >
-      <h3 className="adm-h2" style={{ margin: 0 }}>
-        {title}
-      </h3>
-      {note && <p className="adm-muted">{note}</p>}
-      <div>
-        <p style={{ margin: '0 0 4px' }}>{t('extend.extensions.consent.grantIntro')}</p>
-        <PermissionList permissions={permissions} added={added} />
-      </div>
-      {fields.length > 0 && (
-        <fieldset className="adm-stack" style={{ border: 'none', padding: 0, margin: 0 }}>
-          <legend className="adm-h2" style={{ fontSize: 15 }}>
-            {t('extend.extensions.consent.settings')}
-          </legend>
+    <Dialog title={title} onClose={onClose}>
+      <AsyncForm
+        submitLabel={submitLabel}
+        disabled={!agreed}
+        onCancel={onClose}
+        onError={onError}
+        onSubmit={async () => {
+          setErrors({});
+          try {
+            await onSubmit(settingsForSubmit(fields, values));
+          } catch (e) {
+            setErrors(fieldErrors(e));
+            throw e;
+          }
+        }}
+      >
+        {note && <p className="adm-muted">{note}</p>}
+        <div>
+          <h3 className="adm-h3">{t('extend.extensions.consent.grantIntro')}</h3>
+          <PermissionList permissions={permissions} added={added} />
+        </div>
+        {fields.length > 0 && (
           <ExtensionSettingsFields
             fields={fields}
             values={values}
             onChange={setValues}
             errors={errors}
-            disabled={busy}
-            idPrefix={idPrefix}
+            idPrefix={id}
           />
-        </fieldset>
-      )}
-      <label className="adm-row">
-        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-        {t('extend.extensions.consent.agree')}
-      </label>
-      <div className="adm-row">
-        <button className="adm-btn adm-btn--primary" type="submit" disabled={busy || !agreed}>
-          {submitLabel}
-        </button>
-        <button className="adm-btn" type="button" onClick={onCancel} disabled={busy}>
-          {t('extend.extensions.consent.cancel')}
-        </button>
-      </div>
-    </form>
+        )}
+        <label className="adm-check">
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+          <span>{t('extend.extensions.consent.agree')}</span>
+        </label>
+      </AsyncForm>
+    </Dialog>
   );
 }
 
-function InstallationCard({
+function InstallationSettings({
   inst,
   canManage,
-  busy,
-  act,
-  onUpdate,
-  base,
-  reload,
+  url,
+  onSaved,
 }: {
   inst: Installation;
   canManage: boolean;
-  busy: boolean;
-  act: (fn: () => Promise<string | null>) => Promise<boolean>;
-  /** Before the consent to a new version: `start` opens it, unless the plan does not include updates */
-  onUpdate: (start: () => void) => void;
-  base: string;
-  reload: () => Promise<void>;
+  url: string;
+  onSaved: () => void;
 }) {
   const t = useT();
-  const format = useFormat();
-  const fmt = (s: string) => format.dateTime(s, { style: 'short' });
+  const id = useId();
   const [values, setValues] = useState(() =>
     initialSettingValues(inst.settingFields, inst.settings),
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const fields = (
+    <ExtensionSettingsFields
+      fields={inst.settingFields}
+      values={values}
+      onChange={setValues}
+      errors={errors}
+      disabled={!canManage}
+      idPrefix={id}
+    />
+  );
+  if (!canManage) return fields;
+  return (
+    <AsyncForm
+      secondary
+      submitLabel={t('extend.extensions.installation.saveSettings')}
+      onSubmit={async () => {
+        setErrors({});
+        try {
+          await apiFetch(`${url}/settings`, {
+            method: 'PUT',
+            body: { settings: settingsForSubmit(inst.settingFields, values) },
+          });
+        } catch (e) {
+          setErrors(fieldErrors(e));
+          throw e;
+        }
+        onSaved();
+      }}
+    >
+      {fields}
+    </AsyncForm>
+  );
+}
+
+function InstallationSection({
+  orgId,
+  inst,
+  canManage,
+  base,
+  missing,
+  reload,
+  onDeleted,
+}: {
+  orgId: string;
+  inst: Installation;
+  canManage: boolean;
+  base: string;
+  /** The plan does not include updates: said before the consent to a new version */
+  missing: PlanFeatureDetails | null;
+  reload: () => Promise<void>;
+  onDeleted: () => void;
+}) {
+  const t = useT();
+  const fmt = useFormat();
+  const upgrade = useUpgradePrompt(orgId);
+  const confirm = useConfirm();
+  const { run, pending, message } = useAction({ reload, onError: upgrade.show });
   const [changing, setChanging] = useState<string | null>(null);
   const [pick, setPick] = useState('');
-  useEffect(() => {
-    setValues(initialSettingValues(inst.settingFields, inst.settings));
-  }, [inst.settingFields, inst.settings]);
 
+  const { name } = inst.extension;
   const url = `${base}/extensions/${inst.id}`;
   const target = changing ? inst.versions.find((v) => v.id === changing) : null;
   const targetPermissions = (keys: string[]): Permission[] =>
@@ -294,30 +349,34 @@ function InstallationCard({
     );
   const older = inst.versions.filter((v) => !v.current && v.id !== inst.update?.versionId);
   const status = EFFECTIVE[inst.effective];
+  const setStatus = (to: Installation['status'], done: string) =>
+    run(async () => {
+      await apiFetch(`${url}/status`, { method: 'PUT', body: { status: to } });
+      return done;
+    });
 
   return (
-    <article
-      className="adm-card adm-stack ext-admin__inst"
-      aria-label={t('extend.extensions.installation.region', { name: inst.extension.name })}
-      data-testid={`installation-${inst.extension.slug}`}
-    >
-      <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-        <h3 className="adm-h2" style={{ margin: 0 }}>
-          {inst.extension.name}{' '}
-          {inst.extension.official && (
-            <span className="adm-badge">{t('extend.extensions.installation.official')}</span>
-          )}{' '}
-          <span className={`adm-badge ${status.cls}`} data-testid="installation-status">
-            {t(status.label)}
-          </span>
-        </h3>
-        <span className="adm-muted">
-          {t('extend.extensions.installation.versionPrefix')}
-          <span data-testid="installation-version">{inst.version.version}</span>
-          {t('extend.extensions.installation.providedBy')}
-          {inst.extension.publisher.name}
+    <SettingsSection
+      title={name}
+      testId={`installation-${inst.extension.slug}`}
+      aside={
+        <span className={`adm-badge ${status.cls}`} data-testid="installation-status">
+          {t(status.label)}
         </span>
-      </div>
+      }
+      help={
+        <p className="adm-meta">
+          <span>
+            {t('extend.extensions.installation.versionPrefix')}
+            <span data-testid="installation-version">{inst.version.version}</span>
+          </span>
+          <Maker publisher={inst.extension.publisher} official={inst.extension.official} />
+        </p>
+      }
+    >
+      {upgrade.element}
+      {confirm.element}
+      {message}
       {inst.effective === 'suspended' && (
         <div role="alert" className="adm-alert adm-alert--error">
           {inst.version.suspendedReason
@@ -325,283 +384,108 @@ function InstallationCard({
                 reason: inst.version.suspendedReason,
               })
             : t('extend.extensions.installation.suspended')}
-          {older.length > 0 || inst.update
-            ? t('extend.extensions.installation.switchToWorking')
-            : ''}
+          {(older.length > 0 || inst.update) && t('extend.extensions.installation.switchToWorking')}
         </div>
       )}
       {inst.extension.delisted && (
         <p className="adm-muted">{t('extend.extensions.installation.delisted')}</p>
       )}
+      {inst.update && canManage && (
+        <div className="adm-alert extension-update">
+          <span>
+            {t('extend.extensions.installation.updateAvailable', { version: inst.update.version })}
+            {inst.update.added.length > 0 &&
+              t('extend.extensions.installation.updateNeedsPermissions')}
+          </span>
+          <button
+            type="button"
+            className="adm-btn adm-btn--small"
+            onClick={() => {
+              if (!upgrade.show(missing)) setChanging(inst.update!.versionId);
+            }}
+          >
+            {t('extend.extensions.installation.reviewUpdate', { version: inst.update.version })}
+          </button>
+        </div>
+      )}
       {inst.version.blocks.length > 0 && (
-        <p className="adm-muted" style={{ margin: 0 }}>
+        <p className="adm-muted">
           {t('extend.extensions.installation.blocks', {
             names: inst.version.blocks.map((b) => b.name).join(t('extend.shared.nameSeparator')),
           })}
         </p>
       )}
+      {inst.settingFields.length > 0 && (
+        <InstallationSettings
+          // What is half typed stays until other settings have been saved
+          key={JSON.stringify(inst.settings)}
+          inst={inst}
+          canManage={canManage}
+          url={url}
+          onSaved={() =>
+            run(async () => t('extend.extensions.installation.settingsSaved', { name }))
+          }
+        />
+      )}
+
       <details>
         <summary>
           {t('extend.extensions.installation.granted', { count: inst.permissions.length })}
         </summary>
         <PermissionList permissions={inst.permissions} />
       </details>
-
-      {inst.update && canManage && !changing && (
-        <div
-          className="adm-alert adm-alert--warn adm-row"
-          style={{ justifyContent: 'space-between' }}
-        >
-          <span>
-            {t('extend.extensions.installation.updateAvailable', {
-              version: inst.update.version,
-            })}
-            {inst.update.added.length > 0 &&
-              t('extend.extensions.installation.updateNeedsPermissions')}
-          </span>
-          <button
-            className="adm-btn adm-btn--small"
-            disabled={busy}
-            onClick={() => onUpdate(() => setChanging(inst.update!.versionId))}
-          >
-            {t('extend.extensions.installation.reviewUpdate', { version: inst.update.version })}
-          </button>
-        </div>
-      )}
-
-      {target && (
-        <ConsentPanel
-          title={t('extend.extensions.installation.switchTitle', { version: target.version })}
-          permissions={targetPermissions(target.permissions)}
-          added={target.permissions.filter((p) => !inst.permissions.some((x) => x.key === p))}
-          note={t('extend.extensions.installation.switchNote', {
-            from: inst.version.version,
-            to: target.version,
-          })}
-          fields={[]}
-          initial={{}}
-          submitLabel={t('extend.extensions.installation.switchTitle', {
-            version: target.version,
-          })}
-          busy={busy}
-          idPrefix={`ver-${inst.id}`}
-          onCancel={() => setChanging(null)}
-          onSubmit={async () => {
-            await act(async () => {
-              const r = await apiFetch<{
-                installation: { version: string; direction: 'update' | 'rollback' };
-              }>(`${url}/version`, {
-                method: 'PUT',
-                body: { versionId: target.id, acceptedPermissions: target.permissions },
-              });
-              setChanging(null);
-              setPick('');
-              await reload();
-              return r.installation.direction === 'update'
-                ? t('extend.extensions.installation.updated', {
-                    version: r.installation.version,
-                  })
-                : t('extend.extensions.installation.rolledBack', {
-                    version: r.installation.version,
-                  });
-            });
-            return null;
-          }}
-        />
-      )}
-
-      {inst.settingFields.length > 0 && (
-        <form
-          className="adm-stack"
-          aria-label={t('extend.extensions.installation.settingsForm', {
-            name: inst.extension.name,
-          })}
-          onSubmit={(e) => {
-            e.preventDefault();
-            void act(async () => {
-              try {
-                await apiFetch(`${url}/settings`, {
-                  method: 'PUT',
-                  body: { settings: settingsForSubmit(inst.settingFields, values) },
-                });
-              } catch (err) {
-                if (err instanceof ApiError && err.code === 'settings_invalid')
-                  setErrors((err.details as { fields?: Record<string, string> })?.fields ?? {});
-                throw err;
-              }
-              setErrors({});
-              await reload();
-              return t('extend.extensions.installation.settingsSaved', {
-                name: inst.extension.name,
-              });
-            });
-          }}
-        >
-          <h4 className="adm-h2" style={{ fontSize: 15, margin: 0 }}>
-            {t('extend.extensions.installation.settingsHeading')}
-          </h4>
-          <ExtensionSettingsFields
-            fields={inst.settingFields}
-            values={values}
-            onChange={setValues}
-            errors={errors}
-            disabled={!canManage || busy}
-            idPrefix={`set-${inst.id}`}
-          />
-          {canManage && (
-            <div>
-              <button className="adm-btn adm-btn--primary" type="submit" disabled={busy}>
-                {t('extend.extensions.installation.saveSettings')}
-              </button>
-            </div>
-          )}
-        </form>
-      )}
-
-      {canManage && (
-        <div className="adm-row">
-          {inst.status === 'active' ? (
-            <button
-              className="adm-btn"
-              disabled={busy}
-              onClick={() =>
-                act(async () => {
-                  await apiFetch(`${url}/status`, { method: 'PUT', body: { status: 'disabled' } });
-                  await reload();
-                  return t('extend.extensions.installation.disabled', {
-                    name: inst.extension.name,
-                  });
-                })
-              }
-            >
-              {t('extend.extensions.installation.disable')}
-            </button>
-          ) : (
-            <button
-              className="adm-btn"
-              disabled={busy}
-              onClick={() =>
-                act(async () => {
-                  await apiFetch(`${url}/status`, { method: 'PUT', body: { status: 'active' } });
-                  await reload();
-                  return t('extend.extensions.installation.enabled', {
-                    name: inst.extension.name,
-                  });
-                })
-              }
-            >
-              {t('extend.extensions.installation.enable')}
-            </button>
-          )}
-          {older.length > 0 && !changing && (
-            <>
-              <label className="adm-row" style={{ gap: 4 }}>
-                <span className="adm-muted">
-                  {t('extend.extensions.installation.otherVersion')}
-                </span>
-                <select
-                  className="adm-input"
-                  style={{ width: 'auto', minHeight: 32 }}
-                  value={pick}
-                  aria-label={t('extend.extensions.installation.switchTarget', {
-                    name: inst.extension.name,
-                  })}
-                  onChange={(e) => setPick(e.target.value)}
-                >
-                  <option value="">{t('extend.extensions.installation.choose')}</option>
-                  {older.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.version}
-                      {v.id === inst.previousVersionId
-                        ? t('extend.extensions.installation.previousVersion')
-                        : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="adm-btn"
-                disabled={busy || !pick}
-                onClick={() => setChanging(pick)}
-              >
-                {t('extend.extensions.installation.rollback')}
-              </button>
-            </>
-          )}
-          <button
-            className="adm-btn adm-btn--danger"
-            disabled={busy}
-            onClick={() =>
-              act(async () => {
-                if (
-                  !confirm(
-                    t('extend.extensions.installation.deleteConfirm', {
-                      name: inst.extension.name,
-                    }),
-                  )
-                )
-                  return null;
-                await apiFetch(url, { method: 'DELETE' });
-                await reload();
-                return t('extend.extensions.installation.deleted', { name: inst.extension.name });
-              })
-            }
-          >
-            {t('common.delete')}
-          </button>
-        </div>
-      )}
-
       <details open={inst.deliveries.some((d) => d.status === 'failed')}>
         <summary>{t('extend.extensions.deliveries.summary')}</summary>
         {inst.deliveries.length === 0 ? (
           <p className="adm-muted">{t('extend.extensions.deliveries.empty')}</p>
         ) : (
           <table
-            className="adm-table ext-table"
-            aria-label={t('extend.extensions.deliveries.table', { name: inst.extension.name })}
+            className="adm-table adm-table--stack"
+            aria-label={t('extend.extensions.deliveries.table', { name })}
           >
             <thead>
               <tr>
-                <th>{t('extend.extensions.deliveries.colDate')}</th>
                 <th>{t('extend.extensions.deliveries.colEvent')}</th>
                 <th>{t('extend.extensions.deliveries.colStatus')}</th>
-                <th>{t('extend.extensions.deliveries.colAttempts')}</th>
-                <th>{t('extend.extensions.deliveries.colDetails')}</th>
-                <th />
+                <th>
+                  <span className="vx-visually-hidden">
+                    {t('extend.extensions.deliveries.colAction')}
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {inst.deliveries.map((d) => {
                 const st = DELIVERY_STATUS[d.status];
-                const s = st ? { label: t(st.label), cls: st.cls } : { label: d.status, cls: '' };
                 const ev = EVENT_LABEL[d.eventType];
                 return (
                   <tr key={d.id}>
-                    <td data-label={t('extend.extensions.deliveries.colDate')}>
-                      {fmt(d.createdAt)}
-                    </td>
-                    <td data-label={t('extend.extensions.deliveries.colEvent')}>
+                    <td className="adm-nowrap">
                       {ev ? t(ev) : d.eventType}
-                    </td>
-                    <td data-label={t('extend.extensions.deliveries.colStatus')}>
-                      <span className={`adm-badge ${s.cls}`}>{s.label}</span>
-                    </td>
-                    <td data-label={t('extend.extensions.deliveries.colAttempts')}>{d.attempts}</td>
-                    <td data-label={t('extend.extensions.deliveries.colDetails')}>
-                      {d.lastError?.message ? <small>{d.lastError.message}</small> : null}
+                      <span className="adm-sub">{fmt.dateTime(d.createdAt)}</span>
                     </td>
                     <td>
+                      <span className={`adm-badge ${st?.cls ?? ''}`}>
+                        {st ? t(st.label) : d.status}
+                      </span>
+                      {d.attempts > 1 && (
+                        <span className="adm-muted extension-attempts">
+                          {t('extend.extensions.deliveries.attempts', { count: d.attempts })}
+                        </span>
+                      )}
+                      {d.lastError && <span className="adm-sub">{d.lastError.message}</span>}
+                    </td>
+                    <td className="adm-table__actions">
                       {d.canRetry && canManage && (
                         <button
+                          type="button"
                           className="adm-btn adm-btn--small"
-                          disabled={busy}
+                          disabled={pending}
                           onClick={() =>
-                            act(async () => {
+                            run(async () => {
                               await apiFetch(`${base}/extension-deliveries/${d.id}/retry`, {
                                 method: 'POST',
                               });
-                              await reload();
                               return t('extend.extensions.deliveries.retrying');
                             })
                           }
@@ -617,7 +501,115 @@ function InstallationCard({
           </table>
         )}
       </details>
-    </article>
+
+      {canManage && (
+        <div className="adm-actions">
+          {inst.status === 'active' ? (
+            <button
+              type="button"
+              className="adm-btn"
+              disabled={pending}
+              onClick={() =>
+                setStatus('disabled', t('extend.extensions.installation.disabled', { name }))
+              }
+            >
+              {t('extend.extensions.installation.disable')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="adm-btn"
+              disabled={pending}
+              onClick={() =>
+                setStatus('active', t('extend.extensions.installation.enabled', { name }))
+              }
+            >
+              {t('extend.extensions.installation.enable')}
+            </button>
+          )}
+          {older.length > 0 && (
+            <span className="extension-versions">
+              <select
+                className="adm-input"
+                value={pick}
+                aria-label={t('extend.extensions.installation.switchTarget', { name })}
+                onChange={(e) => setPick(e.target.value)}
+              >
+                <option value="">{t('extend.extensions.installation.otherVersion')}</option>
+                {older.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.version}
+                    {v.id === inst.previousVersionId
+                      ? t('extend.extensions.installation.previousVersion')
+                      : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="adm-btn"
+                disabled={!pick}
+                onClick={() => setChanging(pick)}
+              >
+                {t('extend.extensions.installation.rollback')}
+              </button>
+            </span>
+          )}
+          <button
+            type="button"
+            className="adm-btn adm-btn--ghost adm-btn--danger"
+            onClick={() =>
+              void confirm
+                .ask({
+                  title: t('extend.extensions.installation.deleteConfirm', { name }),
+                  text: t('extend.extensions.installation.deleteText'),
+                  action: t('common.delete'),
+                  danger: true,
+                  run: () => apiFetch(url, { method: 'DELETE' }),
+                })
+                .then((yes) => {
+                  if (yes) onDeleted();
+                })
+            }
+          >
+            {t('common.delete')}
+          </button>
+        </div>
+      )}
+
+      {target && (
+        <ConsentDialog
+          title={t('extend.extensions.installation.switchTitle', { version: target.version })}
+          permissions={targetPermissions(target.permissions)}
+          added={target.permissions.filter((p) => !inst.permissions.some((x) => x.key === p))}
+          note={t('extend.extensions.installation.switchNote', {
+            from: inst.version.version,
+            to: target.version,
+          })}
+          submitLabel={t('extend.extensions.installation.switchTitle', {
+            version: target.version,
+          })}
+          onClose={() => setChanging(null)}
+          onError={upgrade.show}
+          onSubmit={async () => {
+            const r = await apiFetch<{
+              installation: { version: string; direction: 'update' | 'rollback' };
+            }>(`${url}/version`, {
+              method: 'PUT',
+              body: { versionId: target.id, acceptedPermissions: target.permissions },
+            });
+            setChanging(null);
+            setPick('');
+            const { version, direction } = r.installation;
+            run(async () =>
+              direction === 'update'
+                ? t('extend.extensions.installation.updated', { version })
+                : t('extend.extensions.installation.rolledBack', { version }),
+            );
+          }}
+        />
+      )}
+    </SettingsSection>
   );
 }
 
@@ -636,232 +628,143 @@ export function ExtensionsClient({
   const t = useT();
   const upgrade = useUpgradePrompt(orgId);
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
-  const [installations, setInstallations] = useState<Installation[] | null>(null);
-  const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
+  const installed = useData<{ installations: Installation[] }>(`${base}/extensions`);
+  const catalog = useData<{ extensions: CatalogEntry[] }>(`${base}/extensions/catalog`);
+  const reload = async () => {
+    await Promise.all([installed.reload(), catalog.reload()]);
+  };
+  const { run, message } = useAction({ reload });
   const [installing, setInstalling] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    const [i, c] = await Promise.all([
-      apiFetch<{ installations: Installation[] }>(`${base}/extensions`),
-      apiFetch<{ extensions: CatalogEntry[] }>(`${base}/extensions/catalog`),
-    ]);
-    setInstallations(i.installations);
-    setCatalog(c.extensions);
-  }, [base]);
-  useEffect(() => {
-    load().catch((e) =>
-      setError(e instanceof ApiError ? e.message : t('extend.shared.loadFailed')),
-    );
-  }, [load, t]);
-
-  const act = useCallback(
-    async (fn: () => Promise<string | null>) => {
-      setBusy(true);
-      setError(null);
-      setNotice(null);
-      try {
-        const msg = await fn();
-        if (msg) setNotice(msg);
-        return true;
-      } catch (e) {
-        if (!upgrade.show(e))
-          setError(e instanceof ApiError ? e.message : t('extend.shared.failed'));
-        return false;
-      } finally {
-        setBusy(false);
-      }
-    },
-    [t, upgrade.show],
-  );
-
-  const available = (catalog ?? []).filter((c) => !c.installationId);
+  if (!installed.data || !catalog.data) return <Waiting on={[installed, catalog]} rows={4} tall />;
+  const { installations } = installed.data;
+  const available = catalog.data.extensions.filter((c) => !c.installationId);
   const entry = available.find((c) => c.extensionId === installing);
 
   return (
-    <div className="adm-stack ext-admin">
+    <>
       {upgrade.element}
-      {error && (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="adm-alert adm-alert--ok">
-          {notice}
-        </div>
-      )}
-
-      <section className="adm-stack" aria-label={t('extend.extensions.installed.region')}>
-        <h2 className="adm-h2" style={{ margin: 0 }}>
-          {t('extend.extensions.installed.heading')}
-        </h2>
-        {installations === null ? (
-          <p className="adm-muted">{t('common.loading')}</p>
-        ) : installations.length === 0 ? (
-          <p className="adm-muted" data-testid="installations-empty">
-            {t('extend.extensions.installed.empty')}
-          </p>
+      {message}
+      <div role="region" aria-label={t('extend.extensions.installed.region')}>
+        {installations.length === 0 ? (
+          <p data-testid="installations-empty">{t('extend.extensions.installed.empty')}</p>
         ) : (
           installations.map((inst) => (
-            <InstallationCard
+            <InstallationSection
               key={inst.id}
+              orgId={orgId}
               inst={inst}
               canManage={canManage}
-              busy={busy}
-              act={act}
-              onUpdate={(start) => {
-                if (!upgrade.show(missing)) start();
-              }}
               base={base}
-              reload={load}
+              missing={missing}
+              reload={reload}
+              onDeleted={() =>
+                run(async () =>
+                  t('extend.extensions.installation.deleted', { name: inst.extension.name }),
+                )
+              }
             />
           ))
         )}
-      </section>
+      </div>
 
-      <section className="adm-stack" aria-label={t('extend.extensions.catalog.region')}>
-        <h2 className="adm-h2" style={{ margin: 0 }}>
-          {t('extend.extensions.catalog.heading')}
-        </h2>
-        <p className="adm-muted" style={{ margin: 0 }}>
-          {t('extend.extensions.catalog.lead')}
-        </p>
+      <section className="extension-catalog" aria-label={t('extend.extensions.catalog.region')}>
+        <h2 className="adm-h2">{t('extend.extensions.catalog.heading')}</h2>
+        <p className="adm-muted">{t('extend.extensions.catalog.lead')}</p>
         {missing && (
-          <div className="adm-row">
+          <div className="adm-alert extension-update">
             <span>
               {t('extend.extensions.planNote', { plan: PLANS[missing.requiredPlan].name })}
             </span>
             <button
               type="button"
-              className="adm-btn vx-upgrade__open"
+              className="adm-btn adm-btn--small"
               onClick={() => upgrade.show(missing)}
             >
               {t('upgrade.see')}
             </button>
           </div>
         )}
-        {catalog === null ? (
-          <p className="adm-muted">{t('common.loading')}</p>
-        ) : available.length === 0 ? (
-          <p className="adm-muted">{t('extend.extensions.catalog.empty')}</p>
+        {available.length === 0 ? (
+          <p className="adm-empty">{t('extend.extensions.catalog.empty')}</p>
         ) : (
-          <ul className="ext-admin__catalog">
+          <ul className="adm-items">
             {available.map((c) => (
-              <li
-                key={c.extensionId}
-                className="adm-card adm-stack"
-                data-testid={`catalog-${c.slug}`}
-              >
-                <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-                  <strong>
-                    {c.name}{' '}
-                    {c.official && (
-                      <span className="adm-badge">
-                        {t('extend.extensions.installation.official')}
-                      </span>
-                    )}
-                  </strong>
-                  <span className="adm-muted">
-                    {t('extend.extensions.installation.versionPrefix')}
-                    {c.latest.version}
-                    {t('extend.extensions.installation.providedBy')}
-                    {c.publisher.url ? (
-                      <a href={c.publisher.url} target="_blank" rel="noopener noreferrer">
-                        {c.publisher.name}
-                      </a>
-                    ) : (
-                      c.publisher.name
-                    )}
-                  </span>
-                </div>
-                <p style={{ margin: 0 }}>{c.description}</p>
-                <small className="adm-muted">
-                  {t('extend.extensions.permissions.summary', {
-                    list:
-                      c.permissions
-                        .map((p) => permissionText(t, p).label)
-                        .join(t('extend.shared.nameSeparator')) || t('common.none'),
-                  })}
-                  {c.privacyPolicyUrl && (
-                    <>
-                      {t('extend.shared.dotSeparator')}
+              <li key={c.extensionId} data-testid={`catalog-${c.slug}`}>
+                <div>
+                  <strong>{c.name}</strong>
+                  <p>{c.description}</p>
+                  <p className="adm-meta">
+                    <Maker publisher={c.publisher} official={c.official} />
+                    <span>
+                      {t('extend.extensions.installation.versionPrefix')}
+                      {c.latest.version}
+                    </span>
+                    {c.privacyPolicyUrl && (
                       <a href={c.privacyPolicyUrl} target="_blank" rel="noopener noreferrer">
                         {t('extend.extensions.catalog.privacyPolicy')}
                       </a>
-                    </>
-                  )}
-                  {c.supportUrl && (
-                    <>
-                      {t('extend.shared.dotSeparator')}
+                    )}
+                    {c.supportUrl && (
                       <a href={c.supportUrl} target="_blank" rel="noopener noreferrer">
                         {t('extend.extensions.catalog.support')}
                       </a>
-                    </>
-                  )}
-                </small>
-                {canManage && installing !== c.extensionId && (
-                  <div>
-                    <button
-                      className="adm-btn adm-btn--small"
-                      disabled={busy}
-                      onClick={() => {
-                        if (!upgrade.show(missing)) setInstalling(c.extensionId);
-                      }}
-                    >
-                      {t('extend.extensions.catalog.install', { name: c.name })}
-                    </button>
-                  </div>
-                )}
-                {entry && entry.extensionId === c.extensionId && (
-                  <ConsentPanel
-                    title={t('extend.extensions.catalog.installTitle', { name: c.name })}
-                    permissions={c.permissions}
-                    fields={c.settings}
-                    initial={initialSettingValues(c.settings)}
-                    submitLabel={t('extend.extensions.catalog.agreeAndInstall')}
-                    busy={busy}
-                    idPrefix={`install-${c.slug}`}
-                    onCancel={() => setInstalling(null)}
-                    onSubmit={async (settings) => {
-                      let fieldErrors: Record<string, string> | null = null;
-                      await act(async () => {
-                        try {
-                          const r = await apiFetch<{ installation: { version: string } }>(
-                            `${base}/extensions`,
-                            {
-                              body: {
-                                extensionId: c.extensionId,
-                                versionId: c.latest.id,
-                                acceptedPermissions: c.permissions.map((p) => p.key),
-                                settings,
-                              },
-                            },
-                          );
-                          setInstalling(null);
-                          await load();
-                          return t('extend.extensions.catalog.installed', {
-                            name: c.name,
-                            version: r.installation.version,
-                          });
-                        } catch (err) {
-                          if (err instanceof ApiError && err.code === 'settings_invalid')
-                            fieldErrors =
-                              (err.details as { fields?: Record<string, string> })?.fields ?? null;
-                          throw err;
-                        }
-                      });
-                      return fieldErrors;
+                    )}
+                  </p>
+                  <p className="adm-meta">
+                    {t('extend.extensions.permissions.summary', {
+                      list:
+                        c.permissions
+                          .map((p) => permissionText(t, p).label)
+                          .join(t('extend.shared.nameSeparator')) || t('common.none'),
+                    })}
+                  </p>
+                </div>
+                {canManage && (
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn--small"
+                    aria-label={t('extend.extensions.catalog.installName', { name: c.name })}
+                    onClick={() => {
+                      if (!upgrade.show(missing)) setInstalling(c.extensionId);
                     }}
-                  />
+                  >
+                    {t('extend.extensions.catalog.install')}
+                  </button>
                 )}
               </li>
             ))}
           </ul>
         )}
       </section>
-    </div>
+
+      {entry && (
+        <ConsentDialog
+          title={t('extend.extensions.catalog.installTitle', { name: entry.name })}
+          permissions={entry.permissions}
+          fields={entry.settings}
+          submitLabel={t('extend.extensions.catalog.agreeAndInstall')}
+          onClose={() => setInstalling(null)}
+          onError={upgrade.show}
+          onSubmit={async (settings) => {
+            const r = await apiFetch<{ installation: { version: string } }>(`${base}/extensions`, {
+              body: {
+                extensionId: entry.extensionId,
+                versionId: entry.latest.id,
+                acceptedPermissions: entry.permissions.map((p) => p.key),
+                settings,
+              },
+            });
+            setInstalling(null);
+            run(async () =>
+              t('extend.extensions.catalog.installed', {
+                name: entry.name,
+                version: r.installation.version,
+              }),
+            );
+          }}
+        />
+      )}
+    </>
   );
 }

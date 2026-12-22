@@ -11,6 +11,7 @@ export function SettingsSection({
   help,
   aside,
   takesFocus,
+  testId,
   children,
 }: {
   title: string;
@@ -22,6 +23,7 @@ export function SettingsSection({
    * people who use a keyboard or a screen reader would start over at the top of the page.
    */
   takesFocus?: boolean;
+  testId?: string;
   children: ReactNode;
 }) {
   const id = useId();
@@ -30,7 +32,7 @@ export function SettingsSection({
     if (takesFocus) heading.current?.focus();
   }, [takesFocus]);
   return (
-    <section className="adm-setting" aria-labelledby={id}>
+    <section className="adm-setting" aria-labelledby={id} data-testid={testId}>
       <div className="adm-setting__head">
         <h2 id={id} ref={heading} tabIndex={takesFocus ? -1 : undefined} className="adm-h2">
           {title}

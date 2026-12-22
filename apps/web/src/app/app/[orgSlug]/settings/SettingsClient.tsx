@@ -128,7 +128,7 @@ function Approval({
 }) {
   const t = useT();
   const upgrade = useUpgradePrompt(org.id);
-  const { run, message } = useAction(upgrade.show);
+  const { run, message } = useAction({ onError: upgrade.show });
   const [required, show] = useOptimistic(org.requirePublishApproval);
   return (
     <SettingsSection title={t('org.settings.approval')} help={t('org.settings.approvalHelp')}>

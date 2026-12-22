@@ -72,29 +72,29 @@ export function ExtensionSettingsFields({
         const extra = (
           <>
             {f.help && (
-              <small id={`${id}-help`} className="adm-muted">
+              <span id={`${id}-help`} className="adm-sub">
                 {f.help}
-              </small>
+              </span>
             )}
             {err && (
-              <small id={`${id}-err`} className="ext-admin__error" role="alert">
+              <span id={`${id}-err`} className="adm-field__error" role="alert">
                 {err}
-              </small>
+              </span>
             )}
           </>
         );
         if (f.type === 'boolean')
           return (
-            <div key={f.key} className="adm-field">
-              <label className="adm-row" htmlFor={id}>
+            <div key={f.key}>
+              <label className="adm-check">
                 <input
-                  id={id}
                   type="checkbox"
                   checked={v === true}
                   disabled={disabled}
+                  aria-describedby={describedBy || undefined}
                   onChange={(e) => set(f.key, e.target.checked)}
                 />
-                {f.label}
+                <span>{f.label}</span>
               </label>
               {extra}
             </div>

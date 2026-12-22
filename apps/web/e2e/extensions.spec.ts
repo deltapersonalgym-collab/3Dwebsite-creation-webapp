@@ -252,10 +252,10 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     await register.getByRole('button', { name: '登録して審査に出す' }).click();
     await expectNotice(dev.page, '（版 1.0.0）を登録し、審査に出しました');
     const secretBox = dev.page.getByTestId('extension-secret');
-    const secret = (await secretBox.locator('code.ext-dev__secret').textContent())!.trim();
+    const secret = (await secretBox.locator('code.adm-secret').textContent())!.trim();
     expect(secret).toMatch(/^mxs_/);
     await snap(dev.page, 'ext-dev-registered', {
-      mask: [secretBox.locator('code.ext-dev__secret')],
+      mask: [secretBox.locator('code.adm-secret')],
     });
     await secretBox.getByRole('button', { name: '保管したので閉じる' }).click();
     await expect(secretBox).toHaveCount(0);
@@ -288,7 +288,7 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     await expect(shop.page).toHaveURL(extPage);
     const card = shop.page.getByTestId(`catalog-${slug}`);
     await card.getByRole('button', { name: '営業カレンダーを導入' }).click();
-    const consent = shop.page.getByRole('dialog', { name: '営業カレンダーを導入する' });
+    const consent = shop.page.getByRole('dialog', { name: '「営業カレンダー」を導入する' });
     await expect(consent).toContainText('サイトの基本情報を読む');
     await expect(consent).toContainText('公開ページにブロックを表示する');
     await consent.getByLabel('定休日').selectOption('sun');
@@ -299,7 +299,7 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     await consent.getByLabel('上の権限を確認し、この拡張に与えることに同意します').check();
     await snap(shop.page, 'ext-install-consent');
     await install.click();
-    await expectNotice(shop.page, '営業カレンダー（版 1.0.0）を導入しました');
+    await expectNotice(shop.page, '「営業カレンダー」（版 1.0.0）を導入しました');
     const inst = shop.page.getByTestId(`installation-${slug}`);
     await expect(inst.getByTestId('installation-status')).toHaveText('有効');
     await expect(inst.getByTestId('installation-version')).toHaveText('1.0.0');
@@ -464,7 +464,7 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     // --- 10. 無効化・削除：枠は出ず、拡張のアクセスも止まる ---
     await shop.page.reload();
     await inst.getByRole('button', { name: '無効にする' }).click();
-    await expectNotice(shop.page, '営業カレンダーを無効にしました');
+    await expectNotice(shop.page, '「営業カレンダー」を無効にしました');
     await expect(inst.getByTestId('installation-status')).toHaveText('無効');
     await expectPublicBlock(browser, publicUrl, 'fallback');
     const disabled = await new ExtensionClient({
@@ -476,9 +476,12 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
       .getSite()
       .catch((e: unknown) => e);
     expect((disabled as ExtensionApiError).code).toBe('installation_disabled');
-    shop.page.once('dialog', (d) => void d.accept());
     await inst.getByRole('button', { name: '削除' }).click();
-    await expectNotice(shop.page, '営業カレンダーを削除しました');
+    await shop.page
+      .getByRole('dialog', { name: '「営業カレンダー」を削除しますか？' })
+      .getByRole('button', { name: '削除' })
+      .click();
+    await expectNotice(shop.page, '「営業カレンダー」を削除しました');
     await expect(inst).toHaveCount(0);
     await expect(shop.page.getByTestId(`catalog-${slug}`)).toBeVisible();
   } finally {

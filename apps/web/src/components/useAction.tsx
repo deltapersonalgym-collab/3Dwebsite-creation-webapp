@@ -9,13 +9,18 @@ import { Notice } from './Notice';
 type Said = { kind: 'ok' | 'error'; text: string };
 
 /**
- * Something a person does on a page. `run` makes the request and loads the data of the page again, without losing what
+ * Something a person does on a page. `run` makes the request and reads the data of the page again, without losing what
  * is open or half typed. What `fn` returns is said afterwards. Put `message` next to the control, where it is seen.
  */
-export function useAction(
+export function useAction({
+  reload,
+  onError,
+}: {
+  /** Reads the data that the page has fetched itself. Without it, the server renders the page again */
+  reload?: () => Promise<unknown>;
   /** Deals with an error in another way, such as the offer of a plan. True: nothing more is said */
-  onError?: (e: unknown) => boolean,
-): {
+  onError?: (e: unknown) => boolean;
+} = {}): {
   run: (fn: () => Promise<string | null | void>) => void;
   pending: boolean;
   message: ReactNode;
@@ -29,7 +34,8 @@ export function useAction(
     start(async () => {
       try {
         const done = await fn();
-        router.refresh();
+        if (reload) await reload();
+        else router.refresh();
         if (done) setSaid({ kind: 'ok', text: done });
       } catch (e) {
         if (onError?.(e)) return;

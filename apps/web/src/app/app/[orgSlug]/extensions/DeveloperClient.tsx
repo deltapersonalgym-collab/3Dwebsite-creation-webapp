@@ -1,6 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useConfirm } from '@/components/Dialog';
+import { AsyncForm, Field } from '@/components/Form';
+import { SecretDialog } from '@/components/SecretDialog';
+import { Row, Rows, SettingsSection } from '@/components/Settings';
+import { useAction } from '@/components/useAction';
+import { useData, Waiting } from '@/components/useData';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
@@ -42,8 +48,8 @@ interface Issue {
   message: string;
 }
 
-export const VERSION_STATUS: Record<VersionStatus, { label: MessageKey; cls: string }> = {
-  submitted: { label: 'extend.developer.versionStatus.submitted', cls: 'adm-badge--warn' },
+const VERSION_STATUS: Record<VersionStatus, { label: MessageKey; cls: string }> = {
+  submitted: { label: 'extend.developer.versionStatus.submitted', cls: '' },
   approved: { label: 'extend.developer.versionStatus.approved', cls: 'adm-badge--ok' },
   rejected: { label: 'extend.developer.versionStatus.rejected', cls: 'adm-badge--danger' },
   suspended: { label: 'extend.developer.versionStatus.suspended', cls: 'adm-badge--danger' },
@@ -72,376 +78,310 @@ function manifestIssues(e: unknown): Issue[] {
   return [];
 }
 
-function IssueList({ issues }: { issues: Issue[] }) {
-  const t = useT();
-  if (issues.length === 0) return null;
-  return (
-    <ul className="ext-dev__issues" role="alert" aria-label={t('extend.developer.issues')}>
-      {issues.map((i, n) => (
-        <li key={n}>
-          <code>{i.path}</code>
-          {t('extend.developer.issueSeparator')}
-          {i.message}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function SecretNotice({
-  secret,
-  slug,
-  apiBase,
-  onClose,
+/** The manifest of a new extension or a new version. What is wrong with it is listed by place */
+function ManifestForm({
+  name,
+  label,
+  help,
+  placeholder,
+  submitLabel,
+  secondary,
+  onCancel,
+  onSubmit,
 }: {
-  secret: string;
-  slug: string;
-  apiBase: string;
-  onClose: () => void;
+  name: string;
+  label: string;
+  help?: string;
+  placeholder?: string;
+  submitLabel: string;
+  secondary?: boolean;
+  onCancel?: () => void;
+  onSubmit: (manifest: string) => Promise<void>;
 }) {
   const t = useT();
+  const [manifest, setManifest] = useState('');
+  const [issues, setIssues] = useState<Issue[]>([]);
   return (
-    <div className="adm-alert adm-alert--warn" data-testid="extension-secret">
-      <strong>{t('extend.developer.secret.title')}</strong>
-      <p>
-        {t('extend.developer.secret.before', { apiBase })}
-        <code>{slug}</code>
-        {t('extend.developer.secret.after')}
-      </p>
-      <code className="ext-dev__secret">{secret}</code>
-      <div>
-        <button className="adm-btn adm-btn--small" onClick={onClose}>
-          {t('extend.developer.secret.close')}
-        </button>
-      </div>
-    </div>
+    <AsyncForm
+      label={name}
+      secondary={secondary}
+      submitLabel={submitLabel}
+      disabled={!manifest}
+      onCancel={onCancel}
+      onSubmit={async () => {
+        setIssues([]);
+        try {
+          await onSubmit(manifest);
+          setManifest('');
+        } catch (e) {
+          setIssues(manifestIssues(e));
+          throw e;
+        }
+      }}
+    >
+      <Field label={label}>
+        <textarea
+          className="extension-manifest"
+          name="manifest"
+          value={manifest}
+          placeholder={placeholder}
+          onChange={(e) => setManifest(e.target.value)}
+          spellCheck={false}
+        />
+        {help && <span className="adm-sub">{help}</span>}
+      </Field>
+      {issues.length > 0 && (
+        <ul className="extension-issues" role="alert" aria-label={t('extend.developer.issues')}>
+          {issues.map((i, n) => (
+            <li key={n}>
+              <code>{i.path}</code>
+              <span>{i.message}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </AsyncForm>
   );
 }
 
-function ExtensionCard({
+function ExtensionSection({
   ext,
-  busy,
-  act,
   base,
   reload,
   onSecret,
 }: {
   ext: DevExtension;
-  busy: boolean;
-  act: (fn: () => Promise<string | null>) => Promise<boolean>;
   base: string;
   reload: () => Promise<void>;
-  onSecret: (secret: string, slug: string) => void;
+  onSecret: (secret: string) => void;
 }) {
   const t = useT();
-  const format = useFormat();
-  const fmt = (s: string) => format.dateTime(s, { style: 'short' });
-  const [manifest, setManifest] = useState('');
-  const [issues, setIssues] = useState<Issue[]>([]);
+  const fmt = useFormat();
+  const confirm = useConfirm();
+  const { run, message } = useAction({ reload });
   const [open, setOpen] = useState(false);
+  const { sent, failed, waiting, skipped, recentErrors } = ext.deliveries;
   return (
-    <article
-      className="adm-card adm-stack"
-      aria-label={t('extend.developer.card.region', { name: ext.name })}
-      data-testid={`dev-${ext.slug}`}
-    >
-      <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-        <h2 className="adm-h2" style={{ margin: 0 }}>
-          {ext.name} <code className="adm-muted">{ext.slug}</code>
-        </h2>
-        <span>
-          {ext.status === 'listed' ? (
+    <SettingsSection
+      title={ext.name}
+      testId={`dev-${ext.slug}`}
+      aside={
+        ext.status === 'delisted' ? (
+          <span className="adm-badge adm-badge--warn">{t('extend.developer.card.delisted')}</span>
+        ) : (
+          // The catalog shows an extension from its first approved version on
+          ext.versions.some((v) => v.status === 'approved') && (
             <span className="adm-badge">{t('extend.developer.card.listed')}</span>
-          ) : (
-            <span className="adm-badge adm-badge--warn">{t('extend.developer.card.delisted')}</span>
-          )}{' '}
-          <span className="adm-muted">
-            {t('extend.developer.card.installs', { count: ext.installs })}
-          </span>
-        </span>
-      </div>
+          )
+        )
+      }
+      help={
+        <>
+          <p>
+            <code className="extension-id">{ext.slug}</code>
+          </p>
+          <p>{t('extend.developer.card.installs', { count: ext.installs })}</p>
+        </>
+      }
+    >
+      {confirm.element}
+      {message}
       {ext.status === 'delisted' && ext.delistedReason && (
-        <p className="adm-muted">
-          {t('extend.developer.card.reason', { reason: ext.delistedReason })}
-        </p>
+        <p>{t('extend.developer.card.reason', { reason: ext.delistedReason })}</p>
       )}
       <table
-        className="adm-table ext-table"
+        className="adm-table adm-table--stack extension-versions-table"
         aria-label={t('extend.developer.card.versions', { name: ext.name })}
       >
         <thead>
           <tr>
             <th>{t('extend.developer.card.colVersion')}</th>
             <th>{t('extend.developer.card.colStatus')}</th>
-            <th>{t('extend.developer.card.colSubmitted')}</th>
             <th>{t('extend.developer.card.colPermissions')}</th>
-            <th>{t('extend.developer.card.colOperator')}</th>
           </tr>
         </thead>
         <tbody>
           {ext.versions.map((v) => {
             const s = VERSION_STATUS[v.status];
+            const note = v.suspendedReason ?? v.reviewNote;
             return (
               <tr key={v.id} data-testid={`dev-version-${v.version}`}>
-                <td data-label={t('extend.developer.card.colVersion')}>
+                <td>
                   {v.version}
+                  <span className="adm-sub">
+                    {t('extend.developer.card.submittedAt', { at: fmt.dateTime(v.submittedAt) })}
+                  </span>
+                </td>
+                <td>
+                  <span className={`adm-badge ${s.cls}`}>{t(s.label)}</span>
+                  {note && <span className="adm-sub">{note}</span>}
                   {!v.compatible && (
-                    <>
-                      <br />
-                      <small className="adm-muted">
-                        {t('extend.developer.card.incompatible', { engine: v.engine })}
-                      </small>
-                    </>
+                    <span className="adm-sub">
+                      {t('extend.developer.card.incompatible', { engine: v.engine })}
+                    </span>
                   )}
                 </td>
-                <td data-label={t('extend.developer.card.colStatus')}>
-                  <span className={`adm-badge ${s.cls}`}>{t(s.label)}</span>
-                </td>
-                <td data-label={t('extend.developer.card.colSubmitted')}>{fmt(v.submittedAt)}</td>
                 <td data-label={t('extend.developer.card.colPermissions')}>
-                  <small>{v.permissions.join(', ') || t('common.none')}</small>
-                </td>
-                <td data-label={t('extend.developer.card.colOperator')}>
-                  {v.suspendedReason || v.reviewNote ? (
-                    <small>{v.suspendedReason ?? v.reviewNote}</small>
-                  ) : null}
+                  <code className="extension-id">
+                    {v.permissions.join(', ') || t('common.none')}
+                  </code>
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      <p className="adm-muted" style={{ margin: 0 }} data-testid="dev-deliveries">
-        {t('extend.developer.card.deliveries', {
-          sent: ext.deliveries.sent,
-          failed: ext.deliveries.failed,
-          waiting: ext.deliveries.waiting,
-          skipped: ext.deliveries.skipped,
-        })}
-      </p>
-      {ext.deliveries.recentErrors.length > 0 && (
-        <details>
-          <summary>
-            {t('extend.developer.card.recentErrors', {
-              count: ext.deliveries.recentErrors.length,
-            })}
-          </summary>
-          <ul className="ext-dev__issues">
-            {ext.deliveries.recentErrors.map((e, i) => (
-              <li key={i}>
-                {t('extend.developer.card.recentError', {
-                  at: fmt(e.at),
-                  event: e.eventType,
-                  message: e.message,
-                  code: e.code,
-                })}
-              </li>
-            ))}
-          </ul>
-        </details>
+      {sent + failed + waiting + skipped > 0 && (
+        <div>
+          <h3 className="adm-h3">{t('extend.developer.card.deliveries')}</h3>
+          <p className="adm-meta" data-testid="dev-deliveries">
+            <span>{t('extend.developer.card.delivered.sent', { count: sent })}</span>
+            <span>{t('extend.developer.card.delivered.failed', { count: failed })}</span>
+            <span>{t('extend.developer.card.delivered.waiting', { count: waiting })}</span>
+            <span>{t('extend.developer.card.delivered.skipped', { count: skipped })}</span>
+          </p>
+          {recentErrors.length > 0 && (
+            <details>
+              <summary>
+                {t('extend.developer.card.recentErrors', { count: recentErrors.length })}
+              </summary>
+              <ul className="adm-plain extension-errors">
+                {recentErrors.map((e, i) => (
+                  <li key={i}>
+                    {e.message}
+                    <span className="adm-meta">
+                      <span>{fmt.dateTime(e.at)}</span>
+                      <code>{e.eventType}</code>
+                      <code>{e.code}</code>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
       )}
-      <div className="adm-row">
-        <button className="adm-btn adm-btn--small" disabled={busy} onClick={() => setOpen(!open)}>
-          {open ? t('extend.developer.card.cancelSubmit') : t('extend.developer.card.submitNew')}
-        </button>
-        <button
-          className="adm-btn adm-btn--small"
-          disabled={busy}
-          onClick={() =>
-            act(async () => {
-              if (!confirm(t('extend.developer.card.regenerateConfirm'))) return null;
-              const r = await apiFetch<{ secret: string }>(`${base}/${ext.id}/secret`, {
-                method: 'POST',
-              });
-              onSecret(r.secret, ext.slug);
-              return t('extend.developer.card.regenerated');
-            })
-          }
-        >
-          {t('extend.developer.card.regenerate')}
-        </button>
-      </div>
-      {open && (
-        <form
-          className="adm-stack"
-          aria-label={t('extend.developer.card.submitForm', { name: ext.name })}
-          onSubmit={(e) => {
-            e.preventDefault();
-            setIssues([]);
-            void act(async () => {
-              try {
-                const r = await apiFetch<{ version: Version }>(`${base}/${ext.id}/versions`, {
-                  body: { manifest },
-                });
-                setManifest('');
-                setOpen(false);
-                await reload();
-                return t('extend.developer.card.submitted', { version: r.version.version });
-              } catch (err) {
-                setIssues(manifestIssues(err));
-                throw err;
-              }
+      {open ? (
+        <ManifestForm
+          secondary
+          name={t('extend.developer.card.submitForm', { name: ext.name })}
+          label={t('extend.developer.card.manifestLabel')}
+          help={t('extend.developer.card.manifestHelp', { slug: ext.slug })}
+          submitLabel={t('extend.developer.card.submit')}
+          onCancel={() => setOpen(false)}
+          onSubmit={async (manifest) => {
+            const r = await apiFetch<{ version: Version }>(`${base}/${ext.id}/versions`, {
+              body: { manifest },
             });
+            setOpen(false);
+            run(async () => t('extend.developer.card.submitted', { version: r.version.version }));
           }}
-        >
-          <label className="adm-field">
-            <span>{t('extend.developer.card.manifestLabel', { slug: ext.slug })}</span>
-            <textarea
-              name="manifest"
-              value={manifest}
-              onChange={(e) => setManifest(e.target.value)}
-              spellCheck={false}
-            />
-          </label>
-          <IssueList issues={issues} />
-          <div>
-            <button className="adm-btn adm-btn--primary" type="submit" disabled={busy || !manifest}>
-              {t('extend.developer.card.submit')}
-            </button>
-          </div>
-        </form>
+        />
+      ) : (
+        <div className="adm-actions">
+          <button type="button" className="adm-btn" onClick={() => setOpen(true)}>
+            {t('extend.developer.card.submitNew')}
+          </button>
+          <button
+            type="button"
+            className="adm-btn adm-btn--ghost"
+            onClick={() =>
+              void confirm.ask({
+                title: t('extend.developer.card.regenerateConfirm'),
+                text: t('extend.developer.card.regenerateText'),
+                action: t('extend.developer.card.regenerate'),
+                danger: true,
+                run: async () => {
+                  const r = await apiFetch<{ secret: string }>(`${base}/${ext.id}/secret`, {
+                    method: 'POST',
+                  });
+                  onSecret(r.secret);
+                },
+              })
+            }
+          >
+            {t('extend.developer.card.regenerate')}
+          </button>
+        </div>
       )}
-    </article>
+    </SettingsSection>
   );
 }
 
 export function DeveloperClient({ orgId, apiBase }: { orgId: string; apiBase: string }) {
   const t = useT();
   const base = `/api/v1/orgs/${orgId}/extensions`;
-  const [list, setList] = useState<DevExtension[] | null>(null);
-  const [manifest, setManifest] = useState('');
-  const [issues, setIssues] = useState<Issue[]>([]);
+  const list = useData<{ extensions: DevExtension[] }>(base);
+  const { run, message } = useAction({ reload: list.reload });
   const [secret, setSecret] = useState<{ secret: string; slug: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    const r = await apiFetch<{ extensions: DevExtension[] }>(base);
-    setList(r.extensions);
-  }, [base]);
-  useEffect(() => {
-    load().catch((e) =>
-      setError(e instanceof ApiError ? e.message : t('extend.shared.loadFailed')),
-    );
-  }, [load, t]);
-
-  const act = useCallback(
-    async (fn: () => Promise<string | null>) => {
-      setBusy(true);
-      setError(null);
-      setNotice(null);
-      try {
-        const msg = await fn();
-        if (msg) setNotice(msg);
-        return true;
-      } catch (e) {
-        setError(e instanceof ApiError ? e.message : t('extend.shared.failed'));
-        return false;
-      } finally {
-        setBusy(false);
-      }
-    },
-    [t],
-  );
-
+  if (!list.data) return <Waiting on={[list]} rows={4} tall />;
   return (
-    <div className="adm-stack ext-dev">
-      {error && (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="adm-alert adm-alert--ok">
-          {notice}
-        </div>
-      )}
+    <>
+      {message}
       {secret && (
-        <SecretNotice
+        <SecretDialog
+          title={t('extend.developer.secret.title')}
           secret={secret.secret}
-          slug={secret.slug}
-          apiBase={apiBase}
+          testId="extension-secret"
           onClose={() => setSecret(null)}
-        />
-      )}
-
-      <section className="adm-card adm-stack" aria-label={t('extend.developer.register.region')}>
-        <h2 className="adm-h2" style={{ margin: 0 }}>
-          {t('extend.developer.register.heading')}
-        </h2>
-        <p className="adm-muted" style={{ margin: 0 }}>
-          {t('extend.developer.register.validateBefore')}
-          <code>mirai-ext validate manifest.json</code>
-          {t('extend.developer.register.validateAfter')}
-          <code>{apiBase}</code>
-        </p>
-        <form
-          className="adm-stack"
-          aria-label={t('extend.developer.register.region')}
-          onSubmit={(e) => {
-            e.preventDefault();
-            setIssues([]);
-            void act(async () => {
-              try {
-                const r = await apiFetch<{
-                  extension: { id: string; slug: string; name: string };
-                  version: Version;
-                  secret: string;
-                }>(base, { body: { manifest } });
-                setSecret({ secret: r.secret, slug: r.extension.slug });
-                setManifest('');
-                await load();
-                return t('extend.developer.register.registered', {
-                  name: r.extension.name,
-                  version: r.version.version,
-                });
-              } catch (err) {
-                setIssues(manifestIssues(err));
-                throw err;
-              }
-            });
-          }}
         >
-          <label className="adm-field">
-            <span>{t('extend.developer.register.manifestLabel')}</span>
-            <textarea
-              name="manifest"
-              value={manifest}
-              placeholder={sampleManifest(
-                t('extend.developer.sampleName'),
-                t('extend.developer.sampleDescription'),
-              )}
-              onChange={(e) => setManifest(e.target.value)}
-              spellCheck={false}
-            />
-          </label>
-          <IssueList issues={issues} />
-          <div>
-            <button className="adm-btn adm-btn--primary" type="submit" disabled={busy || !manifest}>
-              {t('extend.developer.register.submit')}
-            </button>
-          </div>
-        </form>
-      </section>
-
-      {list === null ? (
-        <p className="adm-muted">{t('common.loading')}</p>
-      ) : list.length === 0 ? (
-        <p className="adm-muted">{t('extend.developer.register.empty')}</p>
-      ) : (
-        list.map((ext) => (
-          <ExtensionCard
-            key={ext.id}
-            ext={ext}
-            busy={busy}
-            act={act}
-            base={base}
-            reload={load}
-            onSecret={(s, slug) => setSecret({ secret: s, slug })}
-          />
-        ))
+          {t('extend.developer.secret.use')}
+          <span className="extension-token">
+            <code>{apiBase}/token</code>
+            <span>
+              {t('extend.developer.secret.user')} <code>{secret.slug}</code>
+            </span>
+          </span>
+        </SecretDialog>
       )}
-    </div>
+      {list.data.extensions.map((ext) => (
+        <ExtensionSection
+          key={ext.id}
+          ext={ext}
+          base={base}
+          reload={list.reload}
+          onSecret={(s) => setSecret({ secret: s, slug: ext.slug })}
+        />
+      ))}
+      <SettingsSection
+        title={t('extend.developer.register.heading')}
+        help={
+          <p>
+            {t('extend.developer.register.validateBefore')}
+            <code>mirai-ext validate manifest.json</code>
+            {t('extend.developer.register.validateAfter')}
+          </p>
+        }
+      >
+        <ManifestForm
+          name={t('extend.developer.register.region')}
+          label={t('extend.developer.register.manifestLabel')}
+          placeholder={sampleManifest(
+            t('extend.developer.sampleName'),
+            t('extend.developer.sampleDescription'),
+          )}
+          submitLabel={t('extend.developer.register.submit')}
+          onSubmit={async (manifest) => {
+            const r = await apiFetch<{
+              extension: { id: string; slug: string; name: string };
+              version: Version;
+              secret: string;
+            }>(base, { body: { manifest } });
+            setSecret({ secret: r.secret, slug: r.extension.slug });
+            run(async () =>
+              t('extend.developer.register.registered', {
+                name: r.extension.name,
+                version: r.version.version,
+              }),
+            );
+          }}
+        />
+        <Rows>
+          <Row label={t('extend.developer.register.api')}>
+            <code className="extension-id">{apiBase}</code>
+          </Row>
+        </Rows>
+      </SettingsSection>
+    </>
   );
 }

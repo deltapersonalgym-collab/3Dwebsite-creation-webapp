@@ -1,5 +1,25 @@
 /* Styles of single admin pages. Shared parts live in admin.css. */
 
+/* ---- The pages around one site ---- */
+/* The name stands where the other pages have their heading, the button is centred on it */
+.adm-pagehead:has(+ .site-tabs) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+.adm-pagehead:has(+ .site-tabs) > .adm-btn {
+  flex: none;
+  margin: -5px 0;
+}
+.adm-pagehead + .site-tabs {
+  margin-bottom: 24px;
+}
+.site-lead {
+  max-width: 80ch;
+  margin: 0 0 24px;
+  color: var(--vx-text-2);
+}
+
 /* ---- Publishing ---- */
 .publish-page p,
 .publish-page .adm-h2 {
@@ -181,101 +201,112 @@
   font-weight: 600;
 }
 
-/* ---- Extensions: installing, developing, reviewing ---- */
-.ext-admin__perms {
-  margin: 0;
-  padding-left: 1.2em;
+/* ---- Extensions: installing and developing ---- */
+.extension-permissions {
   display: grid;
-  gap: 4px;
-}
-.ext-admin__perms .adm-badge {
-  margin-left: 8px;
-}
-.ext-admin__consent {
-  padding: 20px;
-  border: 1px solid var(--vx-line-strong);
-  border-radius: var(--vx-radius);
-}
-.ext-admin__catalog {
-  list-style: none;
+  gap: 8px;
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+.extension-permissions .adm-badge {
+  margin-left: 12px;
+}
+.adm-main details > .extension-permissions {
+  padding: 4px 0 4px 17px;
+}
+/* A sentence, and what can be done about it */
+.adm-alert.extension-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.extension-versions {
+  display: inline-flex;
+  gap: 8px;
+}
+.extension-versions select {
+  width: auto;
+  min-width: 160px;
+}
+.extension-catalog {
+  padding: 32px 0;
+  border-top: 1px solid var(--vx-line);
+}
+.extension-catalog > .adm-h2 {
+  margin: 0 0 4px;
+}
+.extension-catalog > p {
+  margin: 0 0 24px;
+}
+.extension-catalog > .adm-alert {
+  margin-bottom: 24px;
+}
+.extension-catalog .adm-items > li {
+  align-items: start;
+}
+.extension-catalog .adm-items p {
+  max-width: 80ch;
+  margin: 0;
+}
+.extension-catalog .adm-items p + p {
+  margin-top: 4px;
+}
+.extension-id {
+  font-size: 12px;
+  color: var(--vx-text-2);
+  overflow-wrap: anywhere;
+}
+.adm-field textarea.extension-manifest {
+  min-height: 320px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.adm-setting__body .adm-field:has(.extension-manifest),
+.adm-setting__body form:has(.extension-manifest) > .adm-alert {
+  max-width: none;
+}
+.extension-issues {
   display: grid;
-  gap: 12px;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.ext-admin__inst details > summary,
-.ext-dev details > summary,
-.ext-ops details > summary {
-  cursor: pointer;
-  padding: 4px 0;
+.extension-issues > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
 }
-.ext-admin__inst .adm-table,
-.ext-dev .adm-table,
-.ext-ops .adm-table {
-  display: block;
-  overflow-x: auto;
-}
-.ext-admin__error {
+.extension-issues code {
   color: var(--vx-danger);
 }
-.ext-dev__issues {
-  margin: 0;
-  padding-left: 1.2em;
+@media (min-width: 641px) {
+  .extension-versions-table {
+    table-layout: fixed;
+  }
+  .extension-versions-table th:is(:first-child, :last-child) {
+    width: 200px;
+  }
 }
-.ext-dev textarea[name='manifest'] {
-  min-height: 240px;
-  font-family: var(--font-mono);
+.extension-errors {
+  padding: 4px 0 4px 17px;
+}
+.extension-errors > li + li {
+  margin-top: 8px;
+}
+.extension-attempts {
+  margin-left: 12px;
   font-size: 12px;
 }
-/* Long identifiers wrap instead of widening the page */
-.ext-ops pre {
-  max-width: 100%;
-  margin: 4px 0 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.ext-ops > *,
-.ext-ops .adm-card > *,
-.ext-dev .adm-card > *,
-.ext-admin .adm-card > * {
-  min-width: 0;
-}
-.ext-ops h2 code,
-.ext-dev h2 code {
-  overflow-wrap: anywhere;
-}
-.ext-ops dd .adm-badge {
-  white-space: normal;
-}
-@media (max-width: 640px) {
-  .ext-table thead {
-    display: none;
-  }
-  .ext-table tbody,
-  .ext-table tr,
-  .ext-table td {
-    display: block;
-  }
-  .ext-table tr {
-    padding: 12px 0;
-    border-bottom: 1px solid var(--vx-line);
-  }
-  .ext-table td {
-    border: 0;
-    padding: 2px 0;
-    overflow-wrap: anywhere;
-  }
-  .ext-table td:empty {
-    display: none;
-  }
-  .ext-table td[data-label]::before {
-    content: attr(data-label) ' ';
-    margin-right: 8px;
-    font-size: 12px;
-    color: var(--vx-text-3);
-  }
+.extension-token {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
 }
 
 /* ---- Plan and billing ---- */
@@ -914,6 +945,9 @@ p.billing__price:not(:has(strong)) {
 }
 
 /* ---- Operator screens ---- */
+.ext-ops dd .adm-badge {
+  white-space: normal;
+}
 .ops-nav {
   flex: 1;
 }

@@ -9,16 +9,20 @@ export function AsyncForm({
   onSubmit,
   onError,
   submitLabel,
+  disabled,
   secondary,
   danger,
   onCancel,
   children,
   className,
+  label,
 }: {
   onSubmit: (data: FormData) => Promise<void>;
   /** Returns true if it has shown the error itself, like the upgrade prompt. Otherwise the form shows it */
   onError?: (error: unknown) => boolean;
   submitLabel: string;
+  /** Something is still missing before it can be sent */
+  disabled?: boolean;
   /** The page has a more important action than this one */
   secondary?: boolean;
   /** What it does cannot be taken back */
@@ -27,6 +31,8 @@ export function AsyncForm({
   onCancel?: () => void;
   children: ReactNode;
   className?: string;
+  /** Name of the form, where the page has several */
+  label?: string;
 }) {
   const t = useT();
   const [pending, setPending] = useState(false);
@@ -46,12 +52,17 @@ export function AsyncForm({
   }
   const kind = danger ? 'adm-btn--danger' : secondary ? '' : 'adm-btn--primary';
   const submit = (
-    <button type="submit" className={`adm-btn ${kind}`.trim()} disabled={pending}>
+    <button type="submit" className={`adm-btn ${kind}`.trim()} disabled={pending || disabled}>
       {pending ? t('auth.submitting') : submitLabel}
     </button>
   );
   return (
-    <form onSubmit={handle} className={className ?? 'adm-stack'} noValidate={false}>
+    <form
+      onSubmit={handle}
+      className={className ?? 'adm-stack'}
+      noValidate={false}
+      aria-label={label}
+    >
       {children}
       {error && (
         <div role="alert" className="adm-alert adm-alert--error">
