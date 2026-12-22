@@ -1,0 +1,19 @@
+/* Written by `pnpm fonts:build`. Do not edit. */
+@font-face {
+  font-family: 'Voxigon Headline ja';
+  src: url('/fonts/headline-ja-b068358d5e.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Voxigon Headline en';
+  src: url('/fonts/headline-en-2b1e83fc31.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Voxigon Headline ko';
+  src: url('/fonts/headline-ko-5b28d03eb9.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}

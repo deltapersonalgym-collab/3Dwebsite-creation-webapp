@@ -42,7 +42,7 @@ const PAGE_CHECKS: [RegExp, RegExp][] = [
   [/^\//, /\bpage(?:User|Login)\(/],
 ];
 const PUBLIC_PAGES: Record<string, string> = {
-  '/': 'only sends the visitor to the log-in page or the dashboard',
+  '/': 'the front page of the product; asks only whether there is a login cookie',
   '/login': 'before the login',
   '/signup': 'before the login',
   '/forgot-password': 'before the login',

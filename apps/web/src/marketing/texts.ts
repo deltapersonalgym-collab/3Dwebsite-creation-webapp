@@ -41,6 +41,29 @@ export const TEXTS = defineMessages({
       openEditor: 'エディターを試す',
       loading: 'エディターを用意しています',
     },
+    site: {
+      home: 'トップ',
+      signup: '申し込み',
+      heading: 'このページで試せること',
+      items: {
+        words: {
+          heading: '見出しを打ち替える',
+          body: '見出しをダブルクリックすると、その場で入力できます。',
+        },
+        object: {
+          heading: '立体を動かす',
+          body: '黒い立体をつかんで動かします。向きと大きさは、立体の上の帯で切り替えます。',
+        },
+        material: {
+          heading: '材質と光を替える',
+          body: '立体を選ぶと、右の欄に材質が{materials}種類並びます。光は3Dの設定から選びます。',
+        },
+      },
+      name: 'お名前',
+      email: 'メールアドレス',
+      send: '申し込む',
+      sent: '申し込みを受け付けました。',
+    },
     templates: {
       heading: '完成したページを選んで、\n中身を入れ替える。',
       text: '3Dの場面、文章の並び、問い合わせのページまでできています。',
@@ -293,8 +316,31 @@ export const TEXTS = defineMessages({
       openEditor: 'Try the editor',
       loading: 'Getting the editor ready',
     },
+    site: {
+      home: 'Home',
+      signup: 'Sign up',
+      heading: 'Things to try on this page',
+      items: {
+        words: {
+          heading: 'Retype the headline',
+          body: 'Double-click it and type where it stands.',
+        },
+        object: {
+          heading: 'Move the shape',
+          body: 'Take hold of the black shape and drag it. The bar above it switches to turning and sizing.',
+        },
+        material: {
+          heading: 'Change material and light',
+          body: 'Select the shape, and {materials} materials appear on the right. The light is in the settings of the 3D scene.',
+        },
+      },
+      name: 'Name',
+      email: 'Email',
+      send: 'Sign up',
+      sent: 'You are signed up.',
+    },
     templates: {
-      heading: 'Pick a finished page.\nMake it say your thing.',
+      heading: 'Pick a finished page.\nMake it yours.',
       text: 'The 3D scene, the order of the text and the contact page are already there.',
       open: 'Open this template',
       view: 'First screen of {name}',
@@ -544,6 +590,29 @@ export const TEXTS = defineMessages({
       skipEditor: '에디터 건너뛰기',
       openEditor: '에디터 써 보기',
       loading: '에디터를 준비하고 있습니다',
+    },
+    site: {
+      home: '홈',
+      signup: '가입',
+      heading: '이 페이지에서 해 볼 수 있는 것',
+      items: {
+        words: {
+          heading: '제목 고쳐 쓰기',
+          body: '제목을 더블클릭하면 그 자리에서 입력할 수 있습니다.',
+        },
+        object: {
+          heading: '입체 움직이기',
+          body: '검은 입체를 잡아서 끌어 보세요. 방향과 크기는 입체 위의 막대에서 바꿉니다.',
+        },
+        material: {
+          heading: '재질과 빛 바꾸기',
+          body: '입체를 선택하면 오른쪽에 재질 {materials}종이 나옵니다. 빛은 3D 설정에서 고릅니다.',
+        },
+      },
+      name: '이름',
+      email: '이메일',
+      send: '가입하기',
+      sent: '가입 신청을 받았습니다.',
     },
     templates: {
       heading: '완성된 페이지를 골라\n내용만 바꾸세요.',

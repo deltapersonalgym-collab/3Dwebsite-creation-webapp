@@ -2,6 +2,7 @@
 
 import type { Scene } from '@mirai/site-schema';
 import {
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -14,6 +15,7 @@ import type { Shifts } from './compose';
 import type { EngineInfo, EngineSettings, HotspotPosition, SceneEngine } from './engine';
 import { Poster } from './Poster';
 import { stillSpots, type Stills } from './stills';
+import { SceneWatchContext } from './watch';
 
 /**
  * How the 3D sits on the page.
@@ -119,7 +121,11 @@ function progressOf(marks: Element[], view: { top: number; height: number }): nu
  * 画面に入ってから three.js を読み込む。WebGL がない・スマホで静止画指定・読込失敗のときは代替画像のまま。
  */
 export function SceneBlock(props: SceneBlockProps) {
-  const { scene, layout = 'block', still = false } = props;
+  const { layout = 'block', still = false } = props;
+  const watch = useContext(SceneWatchContext);
+  const scene = watch?.scene ? { ...props.scene, ...watch.scene } : props.scene;
+  const assets = watch?.assets ? { ...props.assets, ...watch.assets } : props.assets;
+  const held = !!watch?.hold;
   const S = props.strings ?? SITE_STRINGS.ja.scene;
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -168,14 +174,15 @@ export function SceneBlock(props: SceneBlockProps) {
     motion,
     colors: props.colors,
     modelUrl: props.modelUrl,
-    assets: props.assets,
+    assets,
     shifts: props.shifts,
     still,
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const onEngineRef = useRef(props.onEngine);
-  onEngineRef.current = props.onEngine;
+  const onEngine = props.onEngine ?? watch?.onEngine;
+  const onEngineRef = useRef(onEngine);
+  onEngineRef.current = onEngine;
   const goToRef = useRef<(step: number) => void>(() => {});
 
   // 端末の構図（コンテナ幅）と、動きを減らす設定
@@ -220,7 +227,7 @@ export function SceneBlock(props: SceneBlockProps) {
 
   // エンジンの生成と破棄
   useEffect(() => {
-    if (!near) return;
+    if (!near || held) return;
     if (posterOnly) {
       setState('fallback');
       setReason('poster');
@@ -260,7 +267,7 @@ export function SceneBlock(props: SceneBlockProps) {
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, [near, posterOnly]);
+  }, [near, posterOnly, held]);
 
   // 設定の反映（編集中のプレビューでも作り直さない）
   const settingsKey = JSON.stringify([
@@ -269,7 +276,7 @@ export function SceneBlock(props: SceneBlockProps) {
     motion,
     props.colors,
     props.modelUrl,
-    props.assets,
+    assets,
     still,
   ]);
   const applied = useRef(settingsKey);
@@ -294,7 +301,7 @@ export function SceneBlock(props: SceneBlockProps) {
   goToRef.current = goTo;
   const stepRef = useRef(step);
   stepRef.current = step;
-  const { onStep } = props;
+  const onStep = props.onStep ?? watch?.onStep;
   useEffect(() => onStep?.(step), [step, onStep]);
   useEffect(() => {
     if (state === 'ready') engineRef.current?.setStep(stepRef.current);

@@ -120,6 +120,7 @@ const HEADLINES: Record<UiLocale, { font: string; licence: string; axes?: Axes }
   },
 };
 const lines: string[] = [];
+const faces: string[] = [];
 for (const locale of UI_LOCALES) {
   const { font, licence, axes } = HEADLINES[locale];
   const letters = headlineLetters(locale);
@@ -129,6 +130,13 @@ for (const locale of UI_LOCALES) {
   writeFileSync(join(site, file), data);
   copyFileSync(licence, join(site, `headline-${locale}.LICENSE.txt`));
   lines.push(`  ${locale}: { url: '/fonts/${file}', letters: ${JSON.stringify(letters)} },`);
+  // One weight for all: without the range browsers would thicken it for bold text
+  faces.push(`@font-face {
+  font-family: 'Voxigon Headline ${locale}';
+  src: url('/fonts/${file}') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}`);
   report(file, data);
 }
 const list = here('../src/marketing/headline-fonts.ts');
@@ -142,5 +150,9 @@ export const HEADLINE_FONTS: Record<UiLocale, { url: string; letters: string }> 
 ${lines.join('\n')}
 };
 `,
+);
+writeFileSync(
+  here('../src/marketing/headline-fonts.css'),
+  `/* Written by \`pnpm fonts:build\`. Do not edit. */\n${faces.join('\n')}\n`,
 );
 execFileSync('pnpm', ['exec', 'prettier', '--write', list]);

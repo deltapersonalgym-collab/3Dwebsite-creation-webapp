@@ -40,6 +40,8 @@ export interface RenderContext {
   still?: boolean;
   /** The page is drawn inside another one, so nothing of it may open above that page. */
   framed?: boolean;
+  /** Only the sections, at their own size: the page around them brings the header and the footer. */
+  bare?: boolean;
   /**
    * 描く言語（doc・page はこの言語の訳を当てたもの）。省略時は既定の言語。
    * 決まった文言（本文へ移動・必須 など）と html の lang に使う。

@@ -80,6 +80,8 @@ describe('response headers of the app host', () => {
     ['/_next/static/chunks/a.js', 'static'],
     ['/vendor/three/draco/draco_decoder.wasm', 'static'],
     ['/brand/voxigon-logo.svg', 'static'],
+    ['/fonts/headline-ja-0123456789.woff2', 'static'],
+    ['/studio/texts/ja', 'static'],
     ['/icon.svg', 'static'],
     ['/robots.txt', 'static'],
     ['/sitemap.xml', 'static'],
@@ -138,6 +140,17 @@ describe('response headers of the app host', () => {
         "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       'cache-control': 'no-store',
     });
+  });
+
+  it('files named after their content are kept for good', () => {
+    const kept = { ...COMMON, 'cache-control': 'public, max-age=31536000, immutable' };
+    for (const file of [
+      '/fonts/headline-ja-0123456789.woff2',
+      '/stills/home/wide-0123456789ab.webp',
+    ])
+      expect(headersOf(file).response, file).toEqual(kept);
+    for (const file of ['/fonts/headline-ja.LICENSE.txt', '/stills/solid.webp'])
+      expect(headersOf(file).response, file).toEqual(COMMON);
   });
 
   it('static files keep the caching of Next', () => {
