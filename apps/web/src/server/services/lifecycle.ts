@@ -105,14 +105,6 @@ export async function purgeOrgContent(
   });
 }
 
-const dateJa = (d: Date) =>
-  d.toLocaleDateString('ja-JP', {
-    timeZone: 'Asia/Tokyo',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
-
 /** 保持期間を過ぎた契約終了の組織のデータを削除する（予定の時刻に1回。再契約していれば何もしない） */
 export function createPurgeHandler(opts: { storage?: () => ObjectStorage } = {}): JobHandler {
   return {
@@ -142,13 +134,12 @@ export function createPurgeHandler(opts: { storage?: () => ObjectStorage } = {})
           targetId: orgId,
           data: { ...r, endedAt: a.endedAt?.toISOString() ?? null },
         });
-        await notifyOwners(tx, orgId, 'billing.purged', 'データを削除しました', (org) =>
-          [
-            `「${org.name}」は契約の終了から保持期間（${getConfig().BILLING_RETENTION_DAYS}日）が過ぎたため、${dateJa(new Date())}にサイト・フォームの受信・素材を削除しました。`,
-            `削除したもの：サイト ${r.sites}件、素材 ${r.assets}件`,
-            '請求書と契約の記録は「契約・請求」から引き続き確認できます。',
-          ].join('\n'),
-        );
+        await notifyOwners(tx, orgId, 'billing.purged', () => ({
+          days: getConfig().BILLING_RETENTION_DAYS,
+          sites: r.sites,
+          assets: r.assets,
+          at: new Date(),
+        }));
       });
       log.info('billing.purged', { orgId, ...r });
       return r;

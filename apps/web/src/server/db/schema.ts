@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   date,
   doublePrecision,
   index,
@@ -16,11 +17,24 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { EditOp, SiteDocument } from '@mirai/site-schema';
+import type { UiLocale } from '../../i18n/locales';
+import {
+  BILLING_INTERVALS,
+  PAID_PLAN_KEYS,
+  PLAN_KEYS,
+  type BillingInterval,
+  type LimitOverrides,
+  type PaidPlanKey,
+  type PlanKey,
+} from '../billing/plans';
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 };
+
+/** Literals for a CHECK constraint (`'free', 'personal'`). For constants of this code base only, never for input */
+const sqlList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(', '));
 
 // ---------------------------------------------------------------------------
 // 非同期ジョブ（M01）。生成・公開ビルド等の記録を兼ねる。
@@ -1378,8 +1392,10 @@ export const billingAccounts = pgTable(
       .primaryKey()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     source: billingSource('source').notNull().default('stripe'),
-    /** 有効なプラン（free / starter / business） */
-    plan: text('plan').notNull().default('free'),
+    /** The plan in force. The database refuses any other key (T-81) */
+    plan: text('plan').$type<PlanKey>().notNull().default('free'),
+    /** Billing interval of the running subscription. null: Free or a manual contract */
+    billingInterval: text('billing_interval').$type<BillingInterval>(),
     stripeCustomerId: text('stripe_customer_id'),
     stripeSubscriptionId: text('stripe_subscription_id'),
     stripePriceId: text('stripe_price_id'),
@@ -1397,8 +1413,29 @@ export const billingAccounts = pgTable(
     purgedAt: timestamp('purged_at', { withTimezone: true }),
     /** 申込中の決済画面（同時に1つだけ。二重の申込を防ぐ） */
     checkoutSessionId: text('checkout_session_id'),
-    checkoutPlan: text('checkout_plan'),
+    checkoutPlan: text('checkout_plan').$type<PaidPlanKey>(),
+    checkoutInterval: text('checkout_interval').$type<BillingInterval>(),
     checkoutExpiresAt: timestamp('checkout_expires_at', { withTimezone: true }),
+    /**
+     * A change that takes effect when the current period ends (a lower plan, or yearly → monthly). Stripe holds it in
+     * a subscription schedule; these columns are our copy of it for the screen.
+     */
+    scheduledPlan: text('scheduled_plan').$type<PaidPlanKey>(),
+    scheduledInterval: text('scheduled_interval').$type<BillingInterval>(),
+    scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    stripeScheduleId: text('stripe_schedule_id'),
+    /**
+     * The owner chose to stay on Free when the paid contract ends. Without it the contract ends the usual way: public
+     * sites stop, the admin screens become read-only and the data is deleted after the retention period.
+     */
+    freeAfterEnd: boolean('free_after_end').notNull().default(false),
+    /** Audit log entries up to this time stay readable after a change to a plan without the audit log */
+    auditLogUntil: timestamp('audit_log_until', { withTimezone: true }),
+    /**
+     * Limits agreed with an Enterprise customer, set by an operator. Missing keys keep the value of the plan.
+     * The AI budget of an organization is `organizations.ai_monthly_budget_yen`.
+     */
+    limitOverrides: jsonb('limit_overrides').$type<LimitOverrides>(),
     /** 手動の契約のメモ（運営者が記入。請求書の番号など） */
     manualNote: text('manual_note'),
     /** 決済サービスから最後に状態を取り直した時刻 */
@@ -1409,6 +1446,19 @@ export const billingAccounts = pgTable(
     uniqueIndex('billing_accounts_customer_uq').on(t.stripeCustomerId),
     uniqueIndex('billing_accounts_subscription_uq').on(t.stripeSubscriptionId),
     index('billing_accounts_purge_idx').on(t.purgeAfter),
+    check('billing_accounts_plan_ck', sql`${t.plan} in (${sqlList(PLAN_KEYS)})`),
+    check(
+      'billing_accounts_interval_ck',
+      sql`${t.billingInterval} in (${sqlList(BILLING_INTERVALS)})`,
+    ),
+    check(
+      'billing_accounts_checkout_ck',
+      sql`${t.checkoutPlan} in (${sqlList(PAID_PLAN_KEYS)}) and ${t.checkoutInterval} in (${sqlList(BILLING_INTERVALS)})`,
+    ),
+    check(
+      'billing_accounts_scheduled_ck',
+      sql`${t.scheduledPlan} in (${sqlList(PAID_PLAN_KEYS)}) and ${t.scheduledInterval} in (${sqlList(BILLING_INTERVALS)})`,
+    ),
   ],
 );
 export type BillingAccount = typeof billingAccounts.$inferSelect;
@@ -1549,6 +1599,40 @@ export const supportMessages = pgTable(
   ],
 );
 export type SupportMessage = typeof supportMessages.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Sales inquiries for Enterprise (T-88). The sender has no organization and often no account, so the table belongs to
+// no tenant: only system-level code (withSystem) reads or writes it, and the row-level policy refuses everything else.
+// ---------------------------------------------------------------------------
+
+/** new: nobody has replied yet, contacted: an operator is in contact, closed: finished */
+export const salesInquiryStatus = pgEnum('sales_inquiry_status', ['new', 'contacted', 'closed']);
+
+export const salesInquiries = pgTable(
+  'sales_inquiries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** One row per form submission, also when the browser sends it twice */
+    requestId: text('request_id').notNull(),
+    company: text('company').notNull(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    message: text('message').notNull(),
+    /** Language of the form, so that the reply can use it */
+    locale: text('locale').$type<UiLocale>().notNull(),
+    status: salesInquiryStatus('status').notNull().default('new'),
+    handledBy: uuid('handled_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The row is deleted after this time, whatever its status (personal data of people without an account) */
+    purgeAfter: timestamp('purge_after', { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('sales_inquiries_request_uq').on(t.requestId),
+    index('sales_inquiries_status_idx').on(t.status, t.createdAt),
+    index('sales_inquiries_purge_idx').on(t.purgeAfter),
+  ],
+);
+export type SalesInquiry = typeof salesInquiries.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // 企業運用（M09）：公開の承認・データの書き出し

@@ -255,15 +255,26 @@ const configSchema = z.object({
   BILLING_DRIVER: z.enum(['none', 'stripe']).default('none'),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
-  /** 有料プランの価格（Stripe の Price ID。金額・税の扱いは決済サービス側を正とする） */
-  STRIPE_PRICE_STARTER: z.string().optional(),
-  STRIPE_PRICE_BUSINESS: z.string().optional(),
+  /**
+   * 有料プランの価格（Stripe の Price ID。金額・税の扱いは決済サービス側を正とする）。`billing setup` prints them.
+   * Yearly prices are optional: a plan without one is offered monthly only.
+   */
+  STRIPE_PRICE_PERSONAL_MONTHLY: z.string().optional(),
+  STRIPE_PRICE_PERSONAL_YEARLY: z.string().optional(),
+  STRIPE_PRICE_TEAM_MONTHLY: z.string().optional(),
+  STRIPE_PRICE_TEAM_YEARLY: z.string().optional(),
+  /** Customer portal settings (bpc_). Unset: the default settings saved in the Stripe Dashboard */
+  STRIPE_PORTAL_CONFIGURATION: z.string().optional(),
+  /** Inclusive tax rate (txr_) for new subscriptions, so that invoices show the consumption tax. Unset: none */
+  STRIPE_TAX_RATE_ID: z.string().optional(),
   /** 試験で試験用の決済サービスに向けるときだけ変える（本番は既定値のみ） */
   STRIPE_API_BASE: z.url().default('https://api.stripe.com'),
   /** 支払いに失敗してから、公開・AI・追加を止めるまでの猶予（日） */
   BILLING_GRACE_DAYS: z.coerce.number().int().min(0).max(60).default(7),
   /** 契約が終わってからデータを削除するまでの保持期間（日） */
   BILLING_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** Days until an Enterprise inquiry is deleted, whatever became of it */
+  SALES_INQUIRY_RETENTION_DAYS: z.coerce.number().int().min(30).max(1095).default(365),
   /** 組織の削除を申請してから実際に削除するまでの猶予（日。その間は所有者が取り消せる。M09） */
   ORG_DELETION_GRACE_DAYS: z.coerce.number().int().min(0).max(90).default(7),
   /** データの書き出しの1ファイル（ZIP）の目安の大きさ（MB）と、ダウンロードできる期間（日）（M09） */
@@ -449,9 +460,27 @@ function billingReadinessProblems(config: AppConfig): string[] {
     );
   if (!config.STRIPE_WEBHOOK_SECRET?.startsWith('whsec_'))
     problems.push('STRIPE_WEBHOOK_SECRET（whsec_ で始まる値）が未設定です');
-  for (const k of ['STRIPE_PRICE_STARTER', 'STRIPE_PRICE_BUSINESS'] as const) {
+  for (const k of ['STRIPE_PRICE_PERSONAL_MONTHLY', 'STRIPE_PRICE_TEAM_MONTHLY'] as const) {
     if (!config[k]?.startsWith('price_')) problems.push(`${k}（price_ で始まる ID）が未設定です`);
   }
+  for (const [k, prefix] of [
+    ['STRIPE_PRICE_PERSONAL_YEARLY', 'price_'],
+    ['STRIPE_PRICE_TEAM_YEARLY', 'price_'],
+    ['STRIPE_PORTAL_CONFIGURATION', 'bpc_'],
+    ['STRIPE_TAX_RATE_ID', 'txr_'],
+  ] as const) {
+    if (config[k] && !config[k].startsWith(prefix))
+      problems.push(`${k} は ${prefix} で始まる ID にしてください（使わないときは空にします）`);
+  }
+  // The same ID twice would sell one plan or interval at the price of another
+  const ids = [
+    config.STRIPE_PRICE_PERSONAL_MONTHLY,
+    config.STRIPE_PRICE_PERSONAL_YEARLY,
+    config.STRIPE_PRICE_TEAM_MONTHLY,
+    config.STRIPE_PRICE_TEAM_YEARLY,
+  ].filter(Boolean);
+  if (new Set(ids).size !== ids.length)
+    problems.push('STRIPE_PRICE_… には、プランと期間ごとに別の価格の ID を設定してください');
   const base = new URL(config.STRIPE_API_BASE);
   if (production && config.STRIPE_API_BASE.replace(/\/$/, '') !== 'https://api.stripe.com') {
     problems.push('本番の STRIPE_API_BASE は https://api.stripe.com にしてください');

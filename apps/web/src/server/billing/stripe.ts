@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 /**
  * 決済サービス（Stripe）の REST API。SDK を使わず fetch で呼ぶ（依存を増やさず、試験用の決済サービスに向けられるため）。
@@ -11,6 +11,8 @@ export interface StripeOptions {
   secretKey: string;
   apiBase: string;
   timeoutMs?: number;
+  /** 1: never repeat a failed request (used where waiting is worse than failing, like the prices on a page) */
+  maxAttempts?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -28,7 +30,7 @@ export class StripeApiError extends Error {
 }
 
 type FormValue = string | number | boolean | null | undefined | FormObject | FormValue[];
-interface FormObject {
+export interface FormObject {
   [key: string]: FormValue;
 }
 
@@ -49,7 +51,7 @@ export function encodeForm(obj: FormObject): string {
   return out.join('&');
 }
 
-// --- 使う項目だけの型（Stripe の API 2024 以降の形） ---
+// --- The fields we use, in the shape of STRIPE_API_VERSION ---
 
 export interface StripePrice {
   id: string;
@@ -60,11 +62,16 @@ export interface StripePrice {
   tax_behavior?: 'inclusive' | 'exclusive' | 'unspecified' | null;
   recurring: { interval: 'day' | 'week' | 'month' | 'year'; interval_count: number } | null;
   livemode: boolean;
+  product?: string;
+  lookup_key?: string | null;
+  nickname?: string | null;
+  metadata?: Record<string, string>;
 }
 
 export interface StripeSubscriptionItem {
   id: string;
   price: StripePrice;
+  quantity?: number;
   current_period_start?: number;
   current_period_end?: number;
 }
@@ -82,6 +89,11 @@ export interface StripeSubscription {
     | 'unpaid'
     | 'paused';
   cancel_at_period_end: boolean;
+  /**
+   * The date the subscription ends. With flexible billing the customer portal and the Dashboard set only this field and
+   * leave `cancel_at_period_end` at false.
+   */
+  cancel_at?: number | null;
   canceled_at: number | null;
   ended_at: number | null;
   /** 旧 API では subscription に、新しい API では item に期間がある */
@@ -89,9 +101,37 @@ export interface StripeSubscription {
   current_period_end?: number;
   items: { data: StripeSubscriptionItem[] };
   metadata: Record<string, string>;
-  latest_invoice: string | { id: string } | null;
+  latest_invoice: string | StripeInvoice | null;
+  /** A change that waits for its payment. It is not in force */
+  pending_update?: { expires_at: number } | null;
+  /** The schedule that manages the subscription: an ID, or the object when expanded */
+  schedule?: string | StripeSchedule | null;
   created: number;
   livemode: boolean;
+}
+
+export interface StripeSchedulePhase {
+  start_date: number;
+  end_date: number;
+  items: { price: string; quantity?: number }[];
+  metadata?: Record<string, string> | null;
+  discounts?: { discount?: string | null; coupon?: string | null }[] | null;
+  default_tax_rates?: (string | { id: string })[] | null;
+}
+
+export interface StripeSchedule {
+  id: string;
+  status: 'not_started' | 'active' | 'completed' | 'released' | 'canceled';
+  current_phase: { start_date: number; end_date: number } | null;
+  phases: StripeSchedulePhase[];
+  subscription: string | null;
+  metadata?: Record<string, string> | null;
+}
+
+export interface StripeInvoiceLine {
+  amount: number;
+  period: { start: number; end: number };
+  parent?: { subscription_item_details?: { proration?: boolean } | null } | null;
 }
 
 export interface StripeInvoice {
@@ -113,9 +153,16 @@ export interface StripeInvoice {
   hosted_invoice_url: string | null;
   invoice_pdf: string | null;
   created: number;
-  /** 支払いの ID（返金に使う。新しい API では payments 経由） */
-  payment_intent?: string | null;
-  charge?: string | null;
+  lines?: { data: StripeInvoiceLine[] };
+}
+
+/** One payment of an invoice. Refunds need it because an invoice no longer names its payment itself */
+export interface StripeInvoicePayment {
+  id: string;
+  amount_paid: number | null;
+  invoice: string;
+  status: string;
+  payment: { type: string; payment_intent?: string | null; charge?: string | null };
 }
 
 export interface StripeCheckoutSession {
@@ -126,6 +173,7 @@ export interface StripeCheckoutSession {
   subscription: string | null;
   client_reference_id: string | null;
   expires_at: number;
+  success_url?: string | null;
   metadata: Record<string, string>;
 }
 
@@ -143,6 +191,17 @@ export interface StripeEvent {
   data: { object: { id?: string; object?: string } & Record<string, unknown> };
 }
 
+/** A change of price on a running subscription */
+export interface PriceChange {
+  price: string;
+  plan: string;
+  interval: string;
+  /** Start a new billing period now. Needed when the interval changes */
+  restartPeriod: boolean;
+  /** The moment Stripe prorates from. The same value gives the preview and the change the same amounts */
+  prorationDate: number;
+}
+
 interface StripeList<T> {
   data: T[];
   has_more: boolean;
@@ -154,13 +213,15 @@ export class StripeClient {
     this.fetchImpl = opts.fetchImpl ?? fetch;
   }
 
-  private async request<T>(
+  /** Low-level call. `body` becomes the query string of a GET and the form body of everything else */
+  async request<T>(
     method: 'GET' | 'POST' | 'DELETE',
     path: string,
     body?: FormObject,
     idempotencyKey?: string,
   ): Promise<T> {
-    const url = `${this.opts.apiBase.replace(/\/$/, '')}${path}`;
+    const query = method === 'GET' && body ? encodeForm(body) : '';
+    const url = `${this.opts.apiBase.replace(/\/$/, '')}${path}${query ? `?${query}` : ''}`;
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.opts.secretKey}`,
       'stripe-version': STRIPE_API_VERSION,
@@ -172,8 +233,9 @@ export class StripeClient {
     }
     if (idempotencyKey) headers['idempotency-key'] = idempotencyKey;
 
-    // 冪等な要求（GET・キー付きの変更）は通信の失敗・5xx を1回だけ再送する
-    const canRetry = method === 'GET' || !!idempotencyKey;
+    // 冪等な要求（GET・DELETE・キー付きの変更）は通信の失敗・5xx を1回だけ再送する
+    const canRetry = method !== 'POST' || !!idempotencyKey;
+    const attempts = Math.min(2, this.opts.maxAttempts ?? 2);
     for (let attempt = 1; ; attempt++) {
       let res: Response;
       try {
@@ -184,7 +246,7 @@ export class StripeClient {
           signal: AbortSignal.timeout(this.opts.timeoutMs ?? 20_000),
         });
       } catch (err) {
-        if (canRetry && attempt < 2) continue;
+        if (canRetry && attempt < attempts) continue;
         throw new StripeApiError(
           `決済サービスに接続できませんでした（${err instanceof Error ? err.name : 'error'}）`,
           0,
@@ -201,7 +263,7 @@ export class StripeClient {
       }
       if (res.ok) return json as T;
       const retryable = res.status === 429 || res.status >= 500;
-      if (retryable && canRetry && attempt < 2) continue;
+      if (retryable && canRetry && attempt < attempts) continue;
       const e = (json as { error?: { message?: string; code?: string; type?: string } } | null)
         ?.error;
       throw new StripeApiError(
@@ -213,8 +275,26 @@ export class StripeClient {
     }
   }
 
+  /** All objects of a list, page by page */
+  async listAll<T extends { id: string }>(path: string, params: FormObject = {}): Promise<T[]> {
+    const out: T[] = [];
+    let after: string | undefined;
+    // 10 pages of 100: far more than one account of ours has, and a bound on a misbehaving server
+    for (let page = 0; page < 10; page++) {
+      const r = await this.request<StripeList<T>>('GET', path, {
+        ...params,
+        limit: 100,
+        starting_after: after,
+      });
+      out.push(...r.data);
+      if (!r.has_more || !r.data.length) break;
+      after = r.data.at(-1)!.id;
+    }
+    return out;
+  }
+
   createCustomer(
-    params: { name: string; email?: string; orgId: string },
+    params: { name: string; email?: string; orgId: string; locale: string },
     idempotencyKey: string,
   ): Promise<StripeCustomer> {
     return this.request(
@@ -223,7 +303,8 @@ export class StripeClient {
       {
         name: params.name,
         email: params.email,
-        preferred_locales: ['ja'],
+        // The language of the invoices and e-mails that Stripe sends
+        preferred_locales: [params.locale],
         metadata: { org_id: params.orgId },
       },
       idempotencyKey,
@@ -240,11 +321,17 @@ export class StripeClient {
       price: string;
       orgId: string;
       plan: string;
+      interval: string;
       successUrl: string;
       cancelUrl: string;
+      locale: string;
+      /** Shown next to the pay button: renewal and cancellation terms */
+      submitNote: string;
+      taxRateId?: string;
     },
     idempotencyKey: string,
   ): Promise<StripeCheckoutSession> {
+    const metadata = { org_id: params.orgId, plan: params.plan, interval: params.interval };
     return this.request(
       'POST',
       '/v1/checkout/sessions',
@@ -255,9 +342,15 @@ export class StripeClient {
         line_items: [{ price: params.price, quantity: 1 }],
         success_url: params.successUrl,
         cancel_url: params.cancelUrl,
-        locale: 'ja',
-        metadata: { org_id: params.orgId, plan: params.plan },
-        subscription_data: { metadata: { org_id: params.orgId, plan: params.plan } },
+        locale: params.locale,
+        custom_text: { submit: { message: params.submitNote } },
+        metadata,
+        subscription_data: {
+          metadata,
+          // The default of the pinned API version, written down because changePrice relies on it
+          billing_mode: { type: 'flexible' },
+          default_tax_rates: params.taxRateId ? [params.taxRateId] : undefined,
+        },
       },
       idempotencyKey,
     );
@@ -271,44 +364,143 @@ export class StripeClient {
     return this.request('POST', `/v1/checkout/sessions/${encodeURIComponent(id)}/expire`, {});
   }
 
-  createPortalSession(params: { customer: string; returnUrl: string }): Promise<{ url: string }> {
+  createPortalSession(params: {
+    customer: string;
+    returnUrl: string;
+    locale: string;
+    configuration?: string;
+  }): Promise<{ url: string }> {
     return this.request('POST', '/v1/billing_portal/sessions', {
       customer: params.customer,
       return_url: params.returnUrl,
-      locale: 'ja',
+      locale: params.locale,
+      configuration: params.configuration,
     });
   }
 
   retrieveSubscription(id: string): Promise<StripeSubscription> {
-    return this.request('GET', `/v1/subscriptions/${encodeURIComponent(id)}`);
+    return this.request('GET', `/v1/subscriptions/${encodeURIComponent(id)}`, {
+      expand: ['schedule'],
+    });
   }
 
   async listSubscriptions(customer: string): Promise<StripeSubscription[]> {
-    const r = await this.request<StripeList<StripeSubscription>>(
-      'GET',
-      `/v1/subscriptions?customer=${encodeURIComponent(customer)}&status=all&limit=20`,
-    );
+    const r = await this.request<StripeList<StripeSubscription>>('GET', '/v1/subscriptions', {
+      customer,
+      status: 'all',
+      limit: 20,
+      expand: ['data.schedule'],
+    });
     return r.data;
   }
 
-  /** プランの変更（日割りで差額を請求・充当する） */
-  changeSubscriptionPrice(
+  /**
+   * What the change would cost now. Stripe calculates it like the real change: the credit for the unused time, the new
+   * price and the customer's balance. Nothing is changed or charged.
+   */
+  previewPriceChange(sub: StripeSubscription, change: PriceChange): Promise<StripeInvoice> {
+    return this.request(
+      'POST',
+      '/v1/invoices/create_preview',
+      {
+        subscription: sub.id,
+        subscription_details: {
+          items: [{ id: firstItem(sub).id, price: change.price }],
+          proration_behavior: 'always_invoice',
+          proration_date: change.prorationDate,
+          billing_cycle_anchor: change.restartPeriod ? { type: 'now' } : undefined,
+        },
+      },
+      // Nothing is created, so repeating the request once after a network failure is safe
+      `preview:${randomUUID()}`,
+    );
+  }
+
+  /**
+   * Change the price now: the unused time is credited and the difference is charged at once. If the charge does not go
+   * through, Stripe keeps the old price and holds the change in `pending_update`.
+   *
+   * `billing_cycle_anchor` is explicit because with flexible billing a new interval alone does not start a new period.
+   */
+  changePrice(
     sub: StripeSubscription,
-    price: string,
-    plan: string,
+    change: PriceChange,
     idempotencyKey: string,
   ): Promise<StripeSubscription> {
-    const item = sub.items.data[0];
-    if (!item) throw new StripeApiError('契約の明細がありません', 0, 'no_item', false);
     return this.request(
       'POST',
       `/v1/subscriptions/${encodeURIComponent(sub.id)}`,
       {
-        items: [{ id: item.id, price }],
+        items: [{ id: firstItem(sub).id, price: change.price }],
         proration_behavior: 'always_invoice',
+        proration_date: change.prorationDate,
+        billing_cycle_anchor: change.restartPeriod ? { type: 'now' } : undefined,
         payment_behavior: 'pending_if_incomplete',
-        metadata: { plan },
+        metadata: { plan: change.plan, interval: change.interval },
+        expand: ['latest_invoice', 'schedule'],
       },
+      idempotencyKey,
+    );
+  }
+
+  /**
+   * Change the price when the current period ends. Stripe does this with a subscription schedule of two phases: the
+   * current period as it is, then the new price. After the second phase the schedule lets go of the subscription, which
+   * then simply continues.
+   *
+   * Two calls, because a schedule made from a subscription accepts no phases at creation. The keys make a repeated
+   * attempt continue where the first one stopped.
+   */
+  async schedulePriceChange(
+    sub: StripeSubscription,
+    change: { price: string; plan: string; interval: string },
+    idempotencyKey: string,
+  ): Promise<StripeSchedule> {
+    const attached = typeof sub.schedule === 'string' ? sub.schedule : sub.schedule?.id;
+    const schedule = attached
+      ? await this.request<StripeSchedule>(
+          'GET',
+          `/v1/subscription_schedules/${encodeURIComponent(attached)}`,
+        )
+      : await this.request<StripeSchedule>(
+          'POST',
+          '/v1/subscription_schedules',
+          { from_subscription: sub.id },
+          `${idempotencyKey}:create`,
+        );
+    const current =
+      schedule.phases.find((p) => p.start_date === schedule.current_phase?.start_date) ??
+      schedule.phases[0];
+    if (!current) throw new StripeApiError('契約の予定に期間がありません', 0, 'no_phase', false);
+    return this.request(
+      'POST',
+      `/v1/subscription_schedules/${encodeURIComponent(schedule.id)}`,
+      {
+        end_behavior: 'release',
+        // The running period keeps its price, so there is nothing to prorate
+        proration_behavior: 'none',
+        phases: [
+          { ...phaseParams(current), end_date: current.end_date },
+          {
+            ...phaseParams(current),
+            start_date: undefined,
+            items: [{ price: change.price, quantity: 1 }],
+            duration: { interval: change.interval, interval_count: 1 },
+            proration_behavior: 'none',
+            metadata: { ...current.metadata, plan: change.plan, interval: change.interval },
+          },
+        ],
+      },
+      `${idempotencyKey}:phases`,
+    );
+  }
+
+  /** Let go of the subscription: it continues with what it has now, and the scheduled change is gone */
+  releaseSchedule(id: string, idempotencyKey: string): Promise<StripeSchedule> {
+    return this.request(
+      'POST',
+      `/v1/subscription_schedules/${encodeURIComponent(id)}/release`,
+      {},
       idempotencyKey,
     );
   }
@@ -326,14 +518,19 @@ export class StripeClient {
     );
   }
 
-  /** すぐに解約する（重複した申込の取り消しに使う） */
-  cancelSubscriptionNow(id: string, idempotencyKey: string): Promise<StripeSubscription> {
+  /** Remove an end date that was set without `cancel_at_period_end` (customer portal, Dashboard) */
+  clearCancelAt(id: string, idempotencyKey: string): Promise<StripeSubscription> {
     return this.request(
-      'DELETE',
+      'POST',
       `/v1/subscriptions/${encodeURIComponent(id)}`,
-      undefined,
+      { cancel_at: '' },
       idempotencyKey,
     );
+  }
+
+  /** すぐに解約する（重複した申込の取り消しに使う） */
+  cancelSubscriptionNow(id: string): Promise<StripeSubscription> {
+    return this.request('DELETE', `/v1/subscriptions/${encodeURIComponent(id)}`);
   }
 
   retrieveInvoice(id: string): Promise<StripeInvoice> {
@@ -341,32 +538,76 @@ export class StripeClient {
   }
 
   async listInvoices(customer: string, limit = 24): Promise<StripeInvoice[]> {
-    const r = await this.request<StripeList<StripeInvoice>>(
-      'GET',
-      `/v1/invoices?customer=${encodeURIComponent(customer)}&limit=${limit}`,
-    );
+    const r = await this.request<StripeList<StripeInvoice>>('GET', '/v1/invoices', {
+      customer,
+      limit,
+    });
     return r.data;
   }
 
-  /** 請求の返金（重複した申込の取り消し） */
-  refundInvoice(
-    invoice: StripeInvoice,
-    idempotencyKey: string,
-  ): Promise<{ id: string; amount: number; status: string }> {
-    const body: FormObject = invoice.payment_intent
-      ? { payment_intent: invoice.payment_intent }
-      : { charge: invoice.charge ?? undefined };
-    return this.request(
-      'POST',
-      '/v1/refunds',
-      { ...body, metadata: { invoice: invoice.id } },
-      idempotencyKey,
-    );
+  /**
+   * 請求の返金（重複した申込の取り消し）。An invoice names its payments in a separate list, so read that first and
+   * refund each payment. A payment that was refunded before counts as refunded: a repeated attempt has to end the same.
+   */
+  async refundInvoice(invoice: StripeInvoice, idempotencyKey: string): Promise<{ amount: number }> {
+    const payments = await this.listAll<StripeInvoicePayment>('/v1/invoice_payments', {
+      invoice: invoice.id,
+      status: 'paid',
+    });
+    let amount = 0;
+    for (const p of payments) {
+      const target: FormObject | null = p.payment.payment_intent
+        ? { payment_intent: p.payment.payment_intent }
+        : p.payment.charge
+          ? { charge: p.payment.charge }
+          : null;
+      if (!target) continue;
+      try {
+        const r = await this.request<{ amount: number }>(
+          'POST',
+          '/v1/refunds',
+          { ...target, metadata: { invoice: invoice.id } },
+          `${idempotencyKey}:${p.id}`,
+        );
+        amount += r.amount;
+      } catch (err) {
+        if (!(err instanceof StripeApiError && err.code === 'charge_already_refunded')) throw err;
+        amount += p.amount_paid ?? 0;
+      }
+    }
+    return { amount };
   }
 }
 
-/** 呼び出す API の版を固定する（応答の形が予告なく変わらないように） */
-export const STRIPE_API_VERSION = '2024-06-20';
+function firstItem(sub: StripeSubscription): StripeSubscriptionItem {
+  const item = sub.items.data[0];
+  if (!item) throw new StripeApiError('契約の明細がありません', 0, 'no_item', false);
+  return item;
+}
+
+/**
+ * A phase of a schedule as update parameters. Stripe resets whatever a phase leaves out, so everything the subscription
+ * already has (discounts given by an operator, tax rates, metadata) is sent back.
+ */
+function phaseParams(p: StripeSchedulePhase): FormObject {
+  const taxRates = (p.default_tax_rates ?? []).map((t) => (typeof t === 'string' ? t : t.id));
+  const discounts = (p.discounts ?? []).map((d) =>
+    d.discount ? { discount: d.discount } : { coupon: d.coupon ?? undefined },
+  );
+  return {
+    start_date: p.start_date,
+    items: p.items.map((i) => ({ price: i.price, quantity: i.quantity ?? 1 })),
+    default_tax_rates: taxRates.length ? taxRates : undefined,
+    discounts: discounts.length ? discounts : undefined,
+    metadata: p.metadata ?? undefined,
+  };
+}
+
+/**
+ * 呼び出す API の版を固定する（応答の形が予告なく変わらないように）. `billing setup` creates the webhook endpoint with the
+ * same version. Before changing it, read the changelog between the two versions and update test/fake-stripe.ts.
+ */
+export const STRIPE_API_VERSION = '2026-12-16.endive';
 
 /** 契約の期間（新旧どちらの API の形でも読む） */
 export function subscriptionPeriod(sub: StripeSubscription): {
@@ -374,12 +615,35 @@ export function subscriptionPeriod(sub: StripeSubscription): {
   end: Date | null;
 } {
   const item = sub.items.data[0];
-  const start = sub.current_period_start ?? item?.current_period_start;
-  const end = sub.current_period_end ?? item?.current_period_end;
+  const start = item?.current_period_start ?? sub.current_period_start;
+  const end = item?.current_period_end ?? sub.current_period_end;
   return {
     start: start ? new Date(start * 1000) : null,
     end: end ? new Date(end * 1000) : null,
   };
+}
+
+/** The date a running subscription is set to end, whichever of the two fields says so. null: it renews */
+export function subscriptionEndsAt(sub: StripeSubscription): Date | null {
+  if (sub.cancel_at_period_end) return subscriptionPeriod(sub).end;
+  return sub.cancel_at ? new Date(sub.cancel_at * 1000) : null;
+}
+
+/** The ID of the schedule that manages the subscription */
+export function subscriptionScheduleId(sub: StripeSubscription): string | null {
+  return (typeof sub.schedule === 'string' ? sub.schedule : sub.schedule?.id) ?? null;
+}
+
+/** The price that replaces the current one when the period ends, if a schedule holds such a change */
+export function scheduledPrice(sub: StripeSubscription): { price: string; at: Date } | null {
+  const s = typeof sub.schedule === 'object' ? sub.schedule : null;
+  if (!s || s.status !== 'active' || !s.current_phase) return null;
+  const next = s.phases
+    .filter((p) => p.start_date >= s.current_phase!.end_date)
+    .sort((a, b) => a.start_date - b.start_date)[0];
+  const price = next?.items[0]?.price;
+  if (!next || !price || price === sub.items.data[0]?.price.id) return null;
+  return { price, at: new Date(next.start_date * 1000) };
 }
 
 export function invoiceSubscriptionId(inv: StripeInvoice): string | null {

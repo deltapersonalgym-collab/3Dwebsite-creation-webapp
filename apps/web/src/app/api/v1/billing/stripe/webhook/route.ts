@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { billingManaged } from '@/server/billing/connection';
 import { verifyStripeSignature } from '@/server/billing/stripe';
 import { getConfig } from '@/server/config';
 import { getDb } from '@/server/db/client';
 import { log } from '@/server/log';
-import { billingManaged, receiveStripeEvent, type IncomingEvent } from '@/server/services/billing';
+import { receiveStripeEvent, type IncomingEvent } from '@/server/services/billing';
 
 /**
  * 決済サービスからの通知（Webhook）。署名を検証して記録し、処理はジョブで行う（すぐに 200 を返す）。
