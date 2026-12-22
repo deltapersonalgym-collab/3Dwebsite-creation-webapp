@@ -319,6 +319,99 @@ describe('P1 の描画の確認と修正（AI_RENDER_REVIEW）', () => {
     await expect(p).rejects.toBeInstanceOf(AiError);
   });
 
+  describe('利用者の中止・ジョブの中断は、段のどの区切りで届いても候補を返さない（P1-C-003）', () => {
+    /** 中止が届く区切り：最初の描画・修正の推論・描き直しが「返るのと同時」（どれも中止の例外にはならない） */
+    const AT = [
+      {
+        name: '最初の描画が欠陥なしで返るとき',
+        at: 'render1',
+        heading: '短い',
+        reply: '',
+        renders: 1,
+        calls: 0,
+      },
+      {
+        name: '最初の描画が欠陥ありで返るとき',
+        at: 'render1',
+        heading: LONG,
+        reply: '短い見出し',
+        renders: 1,
+        calls: 0,
+      },
+      {
+        name: '修正の推論が返るとき',
+        at: 'reply',
+        heading: LONG,
+        reply: '短い見出し',
+        renders: 1,
+        calls: 1,
+      },
+      {
+        name: '修正の推論が確かめる返事で返るとき',
+        at: 'reply',
+        heading: LONG,
+        reply: null,
+        renders: 1,
+        calls: 1,
+      },
+      {
+        name: '描き直しが返るとき',
+        at: 'render2',
+        heading: LONG,
+        reply: '短い見出し',
+        renders: 2,
+        calls: 1,
+      },
+    ] as const;
+    for (const c of AT)
+      it(c.name, async () => {
+        const before = editFixtureDoc();
+        const ops = [setHeading(c.heading)];
+        const document = applyOps(before, ops).document;
+        const { outcome } = draft();
+        const ctl = new AbortController();
+        const inner = scripted([
+          c.reply === null
+            ? JSON.stringify({ status: 'needs_input', questions: ['どの見出しですか'] })
+            : repairReply(c.reply),
+        ]);
+        const provider: InferenceProvider = {
+          ...inner,
+          async complete(req) {
+            const r = await inner.complete(req);
+            if (c.at === 'reply') ctl.abort(new Error('中止'));
+            return r;
+          },
+        };
+        const base = fakeReviewer();
+        let renders = 0;
+        const reviewer: Reviewer = {
+          version: 'abort-1',
+          async review(doc, lang, signal) {
+            const issues = await base.review(doc, lang, signal);
+            if (c.at === `render${++renders}`) ctl.abort(new Error('中止'));
+            return issues;
+          },
+        };
+        await expect(
+          reviewAndRepair({
+            before,
+            outcome: { ...outcome, ops, document, changes: diffDocuments(before, document) },
+            reviewer,
+            opts: { ...opts(provider, document), signal: ctl.signal },
+            lang: 'ja',
+            responseLocale: 'ja',
+          }),
+        ).rejects.toMatchObject({
+          code: 'ai_cancelled',
+          // 初稿の推論（4 回）と、確認の段で使った推論を合わせて伝える
+          usage: { calls: 4 + c.calls },
+        });
+        expect(renders).toBe(c.renders);
+        expect(inner.requests).toHaveLength(c.calls);
+      });
+  });
+
   describe('1 つの期限（P1-A-005）', () => {
     it('最初の描画で期限が来たら、描画を中止させて検証済みの初稿を返す（推論しない）', async () => {
       const { before, outcome } = draft();
