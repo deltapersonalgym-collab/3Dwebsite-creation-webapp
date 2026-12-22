@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Logo } from '@/components/Brand';
 import { DocumentLink } from '@/components/DocumentLink';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { ClientTexts } from '@/i18n/ClientTexts';
 import { getT } from '@/i18n/server';
 import '../admin.css';
 
@@ -9,19 +10,21 @@ import '../admin.css';
 export default async function AuthLayout({ children }: { children: ReactNode }) {
   const { t } = await getT();
   return (
-    <div className="adm-auth">
-      <header className="adm-auth__top">
-        <DocumentLink href="/">
-          <Logo height={20} />
-        </DocumentLink>
-        <LanguageSwitcher />
-      </header>
-      <main className="adm-auth__body">{children}</main>
-      <p className="adm-auth__tagline">{t('auth.tagline')}</p>
-      <div className="adm-auth__stage" aria-hidden="true">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/stills/solid.webp" alt="" width={1600} height={1600} />
+    <ClientTexts>
+      <div className="adm-auth">
+        <header className="adm-auth__top">
+          <DocumentLink href="/">
+            <Logo height={20} />
+          </DocumentLink>
+          <LanguageSwitcher />
+        </header>
+        <main className="adm-auth__body">{children}</main>
+        <p className="adm-auth__tagline">{t('auth.tagline')}</p>
+        <div className="adm-auth__stage" aria-hidden="true">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/stills/solid.webp" alt="" width={1600} height={1600} />
+        </div>
       </div>
-    </div>
+    </ClientTexts>
   );
 }

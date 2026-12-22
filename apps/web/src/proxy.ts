@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { UI_LOCALE_COOKIE } from './i18n/locales';
+import { languageAddress, PAGE_LOCALE_HEADER } from './lib/public-pages';
 import {
   hostRulesFromEnv,
   isAppHost,
@@ -46,9 +48,11 @@ function isDecodable(pathname: string): boolean {
 export function proxy(request: NextRequest) {
   const host = normalizeHost(request.headers.get('host'));
   const { pathname, search } = request.nextUrl;
+  const onApp = isAppHost(host, rules);
+  const inLanguage = onApp ? languageAddress(pathname) : null;
   // Only for the app host: its HSTS may cover all subdomains, which nobody may decide for a customer's domain
-  const forApp = isAppHost(host, rules)
-    ? appSecurityHeaders(pathname, security, {
+  const forApp = onApp
+    ? appSecurityHeaders(inLanguage?.pathname ?? pathname, security, {
         forwardedProto: request.headers.get('x-forwarded-proto'),
       })
     : null;
@@ -66,12 +70,31 @@ export function proxy(request: NextRequest) {
     if (isClosed(pathname)) {
       return new NextResponse('Not Found', { status: 404, headers: forApp.response });
     }
+    if (inLanguage?.kind === 'entry') {
+      const res = NextResponse.redirect(
+        new URL(`${inLanguage.pathname}${search}`, process.env.APP_BASE_URL ?? request.url),
+        { status: 307, headers: forApp.response },
+      );
+      res.cookies.set(UI_LOCALE_COOKIE, inLanguage.locale, {
+        sameSite: 'lax',
+        secure: security.https,
+        path: '/',
+        maxAge: 400 * 24 * 3600,
+      });
+      return res;
+    }
     // Next reads the nonce for its own scripts from the policy in the request. A value sent by the client is dropped
     const headers = new Headers(request.headers);
     headers.delete('content-security-policy');
     headers.delete('content-security-policy-report-only');
+    headers.delete(PAGE_LOCALE_HEADER);
     for (const [k, v] of Object.entries(forApp.request)) headers.set(k, v);
-    const res = NextResponse.next({ request: { headers } });
+    if (inLanguage) headers.set(PAGE_LOCALE_HEADER, inLanguage.locale);
+    const res = inLanguage
+      ? NextResponse.rewrite(new URL(`${inLanguage.pathname}${search}`, request.url), {
+          request: { headers },
+        })
+      : NextResponse.next({ request: { headers } });
     for (const [k, v] of Object.entries(forApp.response)) res.headers.set(k, v);
     return res;
   }

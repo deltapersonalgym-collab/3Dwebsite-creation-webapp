@@ -57,7 +57,9 @@ describe('response headers of the app host', () => {
   it.each([
     ['/login', 'page'],
     ['/signup', 'page'],
-    ['/', 'page'],
+    ['/pricing', 'page'],
+    ['/', 'scene'],
+    ['/templates/launch', 'scene'],
     ['/ops/customers', 'page'],
     ['/app/account', 'page'],
     ['/app/account/two-factor', 'page'],
@@ -79,6 +81,8 @@ describe('response headers of the app host', () => {
     ['/vendor/three/draco/draco_decoder.wasm', 'static'],
     ['/brand/voxigon-logo.svg', 'static'],
     ['/icon.svg', 'static'],
+    ['/robots.txt', 'static'],
+    ['/sitemap.xml', 'static'],
     ['/%61pp/acme', 'scene'],
     ['/api/v1/orgs/o/assets/a/%66ile', 'file'],
   ])('%s is a "%s" route', (pathname, cls) => {

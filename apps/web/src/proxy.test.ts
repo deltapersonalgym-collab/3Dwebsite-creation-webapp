@@ -69,6 +69,44 @@ describe('proxy', () => {
     expect(res.headers.get('content-security-policy')).toBeNull();
   });
 
+  it('answers a public page in the language of its address', () => {
+    const res = call('/en/pricing?plan=team');
+    expect(res.headers.get('x-middleware-rewrite')).toBe(
+      'https://app.example.jp/pricing?plan=team',
+    );
+    expect(res.headers.get('x-middleware-request-x-vx-locale')).toBe('en');
+    expect(call('/ko').headers.get('x-middleware-rewrite')).toBe('https://app.example.jp/');
+    // The start page draws 3D in every language
+    expect(call('/ko').headers.get('content-security-policy')).toContain("'wasm-unsafe-eval'");
+    expect(call('/en/pricing').headers.get('content-security-policy')).not.toContain('wasm');
+    // Nobody else decides the language of a page
+    const forged = call('/pricing', { 'x-vx-locale': 'ko' });
+    expect(forged.headers.get('x-middleware-request-x-vx-locale')).toBeNull();
+    expect(forged.headers.get('x-middleware-rewrite')).toBeNull();
+    // Only the pages of voxigon itself have such addresses
+    for (const path of ['/en/app/acme', '/en/api/health', '/fr/pricing', '/en/ja/pricing'])
+      expect(call(path).headers.get('x-middleware-rewrite'), path).toBeNull();
+    const site = mod.proxy(
+      new NextRequest('https://shop.example.com/en/pricing', {
+        headers: { host: 'shop.example.com' },
+      }),
+    );
+    expect(site.headers.get('x-middleware-rewrite')).toContain('/site-host/shop.example.com/en/');
+  });
+
+  it('takes the language along into the app, and never leads to another host', () => {
+    const res = call('/en/signup?plan=team');
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('https://app.example.jp/signup?plan=team');
+    expect(res.headers.get('set-cookie')).toMatch(/^vx_ui_locale=en; Path=\/;.*Secure/);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    for (const path of ['/en//evil.example', '/en/\\evil.example', '/en/login/x', '/en/logins']) {
+      const other = call(path);
+      expect(other.headers.get('location'), path).toBeNull();
+      expect(other.headers.get('x-middleware-rewrite'), path).toBeNull();
+    }
+  });
+
   it('refuses a path with a broken escape on both kinds of hosts', async () => {
     await load({ HSTS_PRELOAD: 'true' });
     const onApp = call('/%zz');

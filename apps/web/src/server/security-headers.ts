@@ -10,8 +10,8 @@
  */
 
 /**
- * - `page`     HTML that never draws a 3D scene (log in, account, operator screens, 404)
- * - `scene`    HTML that can draw a 3D scene (dashboard thumbnails, studio, draft preview, shared preview)
+ * - `page`     HTML that never draws a 3D scene (log in, account, prices, operator screens, 404)
+ * - `scene`    HTML that can draw a 3D scene (start page, templates, dashboard thumbnails, studio, previews)
  * - `api`      JSON and downloads
  * - `file`     uploaded files shown inside the app; the route decides about caching
  * - `callback` the small HTML answer of the Google consent callback
@@ -28,7 +28,7 @@ const FILE_ROUTES = [
 ];
 const CALLBACK_ROUTE = '/api/v1/integrations/search-console/callback';
 const STATIC_ROUTES =
-  /^\/(?:_next|vendor|brand|stills|studio)\/|^\/(?:favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt)$/;
+  /^\/(?:_next|vendor|brand|stills|studio)\/|^\/(?:favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt|sitemap\.xml)$/;
 /** Pages whose URL carries a one-time or sharing token. The address must not reach another site as the referrer */
 const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email)(?:\/|$)/;
 
@@ -38,7 +38,7 @@ const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email)(?:\/|$)/;
  * a new document (plain `<a>`), otherwise the 3D scene would run under a policy that forbids it
  * (security-headers.test.ts checks this).
  */
-const SCENE_ROUTES = /^\/(?:app|preview|share)(?:\/|$)/;
+const SCENE_ROUTES = /^\/$|^\/(?:app|preview|share|templates)(?:\/|$)/;
 const NO_SCENE_ROUTES = /^\/app\/account(?:\/|$)/;
 
 function decoded(pathname: string): string {
