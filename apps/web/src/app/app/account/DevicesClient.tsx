@@ -56,49 +56,40 @@ export function DevicesClient({ devices }: { devices: Device[] }) {
           {message.text}
         </div>
       )}
-      <div className="adm-scroll">
-        <table className="adm-table" data-testid="devices">
-          <thead>
-            <tr>
-              <th scope="col">{t('security.devices.device')}</th>
-              <th scope="col">{t('security.devices.lastSeen')}</th>
-              <th scope="col">{t('security.devices.since')}</th>
-              <th scope="col">{t('security.devices.action')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {devices.map((d) => (
-              <tr key={d.id}>
-                <th scope="row">{nameOf(d)}</th>
-                <td>{fmt.dateTime(d.lastSeenAt)}</td>
-                <td>{loggedInOn(d)}</td>
-                <td>
-                  {d.current ? (
-                    <span className="adm-badge adm-badge--ok">{t('security.devices.current')}</span>
-                  ) : (
-                    <button
-                      className="adm-btn adm-btn--small"
-                      disabled={pending}
-                      aria-label={t('security.devices.endOf', {
-                        device: nameOf(d),
-                        date: loggedInOn(d),
-                      })}
-                      onClick={() =>
-                        run(async () => {
-                          await apiFetch(`/api/v1/auth/sessions/${d.id}`, { method: 'DELETE' });
-                          return t('security.devices.ended');
-                        })
-                      }
-                    >
-                      {t('security.devices.end')}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="adm-list" aria-labelledby="devices" data-testid="devices">
+        {devices.map((d) => (
+          <li key={d.id} className="adm-row">
+            <strong>{nameOf(d)}</strong>
+            {d.current && (
+              <span className="adm-badge adm-badge--ok">{t('security.devices.current')}</span>
+            )}
+            <span className="adm-muted">
+              {t('security.devices.used', {
+                lastSeen: fmt.dateTime(d.lastSeenAt),
+                since: loggedInOn(d),
+              })}
+            </span>
+            {!d.current && (
+              <button
+                className="adm-btn adm-btn--small"
+                disabled={pending}
+                aria-label={t('security.devices.endOf', {
+                  device: nameOf(d),
+                  date: loggedInOn(d),
+                })}
+                onClick={() =>
+                  run(async () => {
+                    await apiFetch(`/api/v1/auth/sessions/${d.id}`, { method: 'DELETE' });
+                    return t('security.devices.ended');
+                  })
+                }
+              >
+                {t('security.devices.end')}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
       {others.length === 0 ? (
         <p className="adm-muted" style={{ margin: 0 }}>
           {t('security.devices.onlyThis')}

@@ -607,7 +607,7 @@ test.describe('devices that are logged in', () => {
     const laptop = await otherDevice(playwright, user.email, 6);
 
     await page.goto('/app/account');
-    const rows = page.getByTestId('devices').locator('tbody tr');
+    const rows = page.getByTestId('devices').getByRole('listitem');
     await expect(rows).toHaveCount(3);
     await expect(rows.filter({ hasText: 'この端末' })).toHaveCount(1);
     const phoneRow = rows.filter({ hasText: 'Safari · iPhone' });
