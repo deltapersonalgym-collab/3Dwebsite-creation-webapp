@@ -795,6 +795,167 @@ describe('Round 13, P1-C-001: adding to the section that is named as the owner',
   });
 });
 
+describe('Round 13, P1-C-001: the owner is named by another word than a section type', () => {
+  const VOICE = 'sec_voic000001';
+  const SERVICE = 'sec_serv000001';
+  const HEADINGS = {
+    ja: ['お客様の声', 'サービス内容'],
+    en: ['Testimonials', 'Our services'],
+    ko: ['고객 후기', '서비스 안내'],
+  } as const;
+  /** The home page with two more lists of cards, so that the type alone doesn't say which one is meant */
+  const lists = (l: Loc) => () => {
+    const d = editFixtureDoc();
+    const home = d.pages[0]!;
+    const like = home.sections.find((x) => x.id === FEAT)!;
+    [VOICE, SERVICE].forEach((id, i) => {
+      const copy = structuredClone(like);
+      copy.id = id;
+      Object.assign(copy.props, {
+        heading: HEADINGS[l][i],
+        items: [{ id: `itm_${id.slice(4)}`, title: '既存の項目', body: '説明' }],
+      });
+      home.sections.push(copy);
+    });
+    return d;
+  };
+  const newItem = { id: 'itm_new0000001', title: '新しい項目', body: '説明' };
+  const into = (l: Loc, id: string) =>
+    update(id, { items: [...(props(lists(l)(), id).items as unknown[]), newItem] });
+  const ADD = [
+    ['ja', 'お客様の声に項目を追加して'],
+    ['en', 'Add an item to the testimonials'],
+    ['ko', '고객 후기 섹션에 항목을 추가해 주세요'],
+  ] as const;
+  const FIVE = ['hero', 'features', 'text', 'features', 'features'];
+  /** The whole site: the API takes a proposal only with a scope */
+  const WHOLE: Pick<Body, 'mode' | 'scope'>[] = [
+    { mode: 'apply' },
+    { mode: 'apply', scope: ['site'] },
+    { mode: 'propose', scope: ['site'] },
+  ];
+  cases([
+    ...ADD.map(
+      ([l, instruction]): Case => ({
+        name: `${l}: the item in another list of the page`,
+        doc: lists(l),
+        body: { instruction, scope: [`page:${HOME}`] },
+        wrong: out([into(l, FEAT)], `page:${HOME}`),
+        right: out([into(l, VOICE)], `page:${HOME}`),
+        delta: [P(VOICE, 'props.items[]')],
+        check: (d) => expect(types(d)).toEqual(FIVE),
+      }),
+    ),
+    ...(
+      [
+        ['ja', 'サービスに項目を追加して、お客様の声の見出しを「A」に変えて'],
+        ['en', 'Add an item to our services and change the heading of the testimonials to "A"'],
+        ['ko', '서비스에 항목을 추가하고 고객 후기의 제목을 "A"로 바꿔 주세요'],
+      ] as const
+    ).map(
+      ([l, instruction]): Case => ({
+        name: `${l}: the second change in the section of the first one`,
+        doc: lists(l),
+        body: { instruction, scope: [`page:${HOME}`] },
+        wrong: out([into(l, SERVICE), update(SERVICE, { heading: 'A' })], `page:${HOME}`),
+        right: out([into(l, SERVICE), update(VOICE, { heading: 'A' })], `page:${HOME}`),
+        delta: [P(SERVICE, 'props.items[]'), P(VOICE, 'props.heading')],
+      }),
+    ),
+    ...(
+      [
+        ['ja', 'ファーストビューにボタンを追加して'],
+        ['en', 'Add a button to the banner'],
+        ['ko', '배너에 버튼을 추가해 주세요'],
+      ] as const
+    ).map(
+      ([l, instruction]): Case => ({
+        name: `${l}: a new section instead of a button in the main visual`,
+        body: { instruction, scope: [`page:${HOME}`] },
+        wrong: out([addText()], `page:${HOME}`),
+        right: out([update(HERO, { secondaryCta: cta('相談する') })], `page:${HOME}`),
+        delta: [P(HERO, 'props.secondaryCta')],
+        check: (d) => expect(types(d)).toEqual(['hero', 'features', 'text']),
+      }),
+    ),
+  ]);
+
+  it('nothing is selected and the search returns another section: only the named one can get the item', async () => {
+    for (const [l, instruction] of ADD)
+      for (const whole of WHOLE)
+        for (const repaired of [true, false]) {
+          await site(lists(l)());
+          const was = await snapshot();
+          requests.length = 0;
+          const wrong = out([into(l, FEAT)], `section:${FEAT}`);
+          scripted = [
+            { status: 'ok', targets: [`section:${FEAT}`] },
+            wrong,
+            repaired ? out([into(l, VOICE)], `section:${VOICE}`) : wrong,
+          ];
+          const run = await edit({ instruction, ...whole });
+          expect(requests, instruction).toHaveLength(3);
+          if (repaired)
+            expect((await result(was, run.id, whole.mode!)).delta).toEqual([
+              P(VOICE, 'props.items[]'),
+            ]);
+          else {
+            expect(run.error?.code).toBe('ai_out_of_scope');
+            await expectNothingSaved(was, run.id);
+          }
+        }
+  });
+
+  it('no section has the name, or it is not in the selection: asks without inference', async () => {
+    for (const [l, instruction] of ADD) {
+      for (const scope of [`page:${HOME}`, `section:${FEAT}`, `section:${HERO}`, `page:${CONT}`])
+        await expectAsks({ instruction, scope: [scope] });
+      for (const scope of [`section:${FEAT}`, `section:${HERO}`, `page:${CONT}`])
+        await expectAsks({ instruction, scope: [scope] }, lists(l)());
+    }
+    // The known word "pricing" is no section type
+    for (const instruction of [
+      '料金の部品の項目を追加して',
+      "Add the pricing section's item",
+      '가격 섹션의 항목을 추가해 주세요',
+      'フッターにボタンを追加して',
+      'Add a button to the footer',
+      '푸터에 버튼을 추가해 주세요',
+    ])
+      for (const scope of [`page:${HOME}`, `section:${HERO}`])
+        await expectAsks({ instruction, scope: [scope] });
+  });
+
+  it('nothing is selected and no section has the name: asks after the search, without an edit inference', async () => {
+    for (const [, instruction] of ADD)
+      for (const whole of WHOLE) {
+        await site();
+        const was = await snapshot();
+        requests.length = 0;
+        scripted = [{ status: 'ok', targets: [`section:${FEAT}`] }];
+        const run = await edit({ instruction, ...whole });
+        expect({ status: run.status, calls: requests.map((r) => r.schemaName) }).toEqual({
+          status: 'needs_input',
+          calls: ['site_locate'],
+        });
+        await expectNothingSaved(was, run.id);
+      }
+  });
+
+  it('something is added to an item, or a new section to a named one: asks without inference', async () => {
+    for (const instruction of [
+      '各項目に説明を追加して',
+      'Add a description to each item',
+      '각 항목에 설명을 추가해 주세요',
+      'フッターに部品を1つ追加して',
+      'Add a FAQ section to the footer',
+      '푸터에 자주 묻는 질문 섹션을 추가해 주세요',
+    ])
+      for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+        await expectAsks({ instruction, scope: [scope] });
+  });
+});
+
 describe('Round 13, P1-C-006: a section added at a place', () => {
   const EXISTING = [
     ['ja', '特長の部品を一番上に追加して'],
@@ -805,6 +966,16 @@ describe('Round 13, P1-C-006: a section added at a place', () => {
     ['ja', 'よくある質問の部品を一番上に追加して'],
     ['en', 'Add a FAQ section at the top'],
     ['ko', '자주 묻는 질문 섹션을 맨 위에 추가해 주세요'],
+  ] as const;
+  const COUNTED = [
+    ['ja', 'よくある質問の部品を2番目に追加して'],
+    ['en', 'Add a FAQ section as the second section'],
+    ['ko', '자주 묻는 질문 섹션을 두 번째에 추가해 주세요'],
+  ] as const;
+  const COUNTED_MOVE = [
+    ['ja', '特長の部品を3番目に移動して'],
+    ['en', 'Move the features section to third place'],
+    ['ko', '특징 섹션을 세 번째로 옮겨 주세요'],
   ] as const;
   cases([
     ...EXISTING.flatMap(([l, instruction]) =>
@@ -832,7 +1003,40 @@ describe('Round 13, P1-C-006: a section added at a place', () => {
         check: (d) => expect(types(d)).toEqual(['faq', 'hero', 'features', 'text']),
       }),
     ),
+    // A place that is counted from the top
+    ...COUNTED.map(
+      ([l, instruction]): Case => ({
+        name: `${l}: the second place, added at the end`,
+        body: { instruction, scope: [`page:${HOME}`] },
+        wrong: out([addFaq()], `page:${HOME}`),
+        right: out([{ ...addFaq(), index: 1 }], `page:${HOME}`),
+        delta: [SECTIONS],
+        check: (d) => expect(types(d)).toEqual(['hero', 'faq', 'features', 'text']),
+      }),
+    ),
+    ...COUNTED_MOVE.map(
+      ([l, instruction]): Case => ({
+        name: `${l}: an existing section moved to another place than the third`,
+        body: { instruction, scope: [`page:${HOME}`] },
+        wrong: out([moveSection(FEAT, 0)], `page:${HOME}`),
+        right: out([moveSection(FEAT, 2)], `page:${HOME}`),
+        delta: [SECTIONS],
+        check: (d) => expect(types(d)).toEqual(['hero', 'text', 'features']),
+      }),
+    ),
   ]);
+
+  it('a place that the page does not have, or for an item: asks without inference', async () => {
+    for (const instruction of [
+      'よくある質問の部品を9番目に追加して',
+      'Add a FAQ section second from the bottom',
+      '자주 묻는 질문 섹션을 두 번째와 세 번째에 추가해 주세요',
+      '項目を2番目に追加して',
+      'Add an item as the first item',
+      '항목을 두 번째에 추가해 주세요',
+    ])
+      await expectAsks({ instruction, scope: [`page:${HOME}`] });
+  });
 });
 
 describe('Round 13, feedback 2 and 3: compound requests and added buttons', () => {

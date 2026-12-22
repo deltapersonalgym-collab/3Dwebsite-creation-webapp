@@ -660,6 +660,269 @@ describe('P1-C-006: the place of a section that is added', () => {
   });
 });
 
+describe('P1-C-006: a place that is counted from the top', () => {
+  // The home page has three sections (main visual, features, text), the contact page has one
+  const SECOND: Record<'features' | 'faq' | 'any', Record<Loc, string[]>> = {
+    features: {
+      ja: ['特長の部品を2番目に追加して', '上から2番目に特長の部品を追加して'],
+      en: ['Add another features section as the second section'],
+      ko: ['특징 섹션을 두 번째에 추가해 주세요'],
+    },
+    faq: {
+      ja: [
+        'よくある質問の部品を2番目に追加して',
+        'よくある質問の部品を2つ目に追加して',
+        '二番目に、よくある質問の部品を追加して',
+        'よくある質問の部品を2番目のセクションとして追加して',
+        '2番目の位置によくある質問の部品を追加して',
+      ],
+      en: [
+        'Add a FAQ section as the second section',
+        'Add a FAQ section in second place',
+        'Add a FAQ section at position 2',
+        'As the 2nd section, add a FAQ section',
+      ],
+      ko: [
+        '자주 묻는 질문 섹션을 두 번째로 추가해 주세요',
+        '자주 묻는 질문 섹션을 두 번째 섹션으로 추가해 주세요',
+        '2번째 위치에 자주 묻는 질문 섹션을 추가해 주세요',
+      ],
+    },
+    any: {
+      ja: ['部品を2番目に追加して'],
+      en: ['Add a section in the second position'],
+      ko: ['섹션을 두 번째에 추가해 주세요'],
+    },
+  };
+  for (const kind of ['features', 'faq', 'any'] as const)
+    for (const l of LANGS)
+      for (const t of SECOND[kind][l].map(seen)) {
+        const type: NewType = kind === 'any' ? 'faq' : kind;
+        const second = add('text', { index: 1, id: 'sec_newother01' });
+        const right = [add(type, { index: 1 })];
+        for (const [name, scope] of [
+          ['page', `page:${HOME}`],
+          ['features selected', `section:${FEAT}`],
+          ['hero selected', `section:${HERO}`],
+        ] as const) {
+          it(`${kind} ${l} ${name}: "${t}" accepts the new section at that place`, () =>
+            accepts(fixture, t, { scope }, right, l));
+          it(`${kind} ${l} ${name}: "${t}" rejects another place, a move, another type or number`, () =>
+            rejects(
+              fixture,
+              t,
+              { scope },
+              [
+                ['at the top', [add(type, { index: 0 })]],
+                ['one place too far', [add(type, { index: 2 })]],
+                ['at the end', [add(type)]],
+                ['only a move to that place', [move(TEXT, 1)]],
+                ['the new section and a move', [...right, move(TEXT, 0)]],
+                ['two new sections', [...right, second]],
+                ['a rewritten existing section', [update(FEAT, { heading: 'NEW' })]],
+                ...(kind === 'any' ? [] : ([['a section of another type', [second]]] as Output[])),
+              ],
+              l,
+            ));
+        }
+        it(`${kind} ${l} page without that section: "${t}" is after its only section`, async () => {
+          const sel = { scope: `page:${CONT}` };
+          await accepts(fixture, t, sel, [add(type, { pageId: CONT, index: 1 })], l);
+          await rejects(
+            fixture,
+            t,
+            sel,
+            [['at the top', [add(type, { pageId: CONT, index: 0 })]]],
+            l,
+          );
+        });
+        it(`${kind} ${l} allowedPaths: "${t}" asks (a section cannot be added)`, () =>
+          asks(
+            fixture,
+            t,
+            { scope: `section:${FEAT}`, allowedPaths: ['props.heading'] },
+            [right, [move(TEXT, 1)]],
+            l,
+          ));
+      }
+
+  it('the first, the third and the fourth place', async () => {
+    for (const [l, t, index, wrong] of [
+      ['ja', 'よくある質問の部品を1番目に追加して', 0, 1],
+      ['en', 'Add a FAQ section in first place', 0, 1],
+      ['ko', '자주 묻는 질문 섹션을 첫 번째로 추가해 주세요', 0, 1],
+      ['ja', 'よくある質問の部品を3番目に追加して', 2, 1],
+      ['en', 'Add a FAQ section as the third section', 2, 3],
+      ['ko', '자주 묻는 질문 섹션을 세 번째에 추가해 주세요', 2, 1],
+      ['ja', 'よくある質問の部品を4番目に追加して', 3, 2],
+      ['en', 'Add a FAQ section as the fourth section', 3, 2],
+      ['ko', '자주 묻는 질문 섹션을 네 번째로 추가해 주세요', 3, 2],
+    ] as const) {
+      const sel = { scope: `page:${HOME}` };
+      await accepts(fixture, seen(t), sel, [add('faq', { index })], l);
+      await rejects(fixture, t, sel, [['next to it', [add('faq', { index: wrong })]]], l);
+    }
+  });
+
+  it('a place that the page does not have, or that is counted from the bottom, is asked about', async () => {
+    for (const [l, t] of [
+      ['ja', 'よくある質問の部品を9番目に追加して'],
+      ['en', 'Add a FAQ section in the ninth position'],
+      ['ko', '자주 묻는 질문 섹션을 아홉 번째에 추가해 주세요'],
+      ['ja', 'よくある質問の部品を下から2番目に追加して'],
+      ['en', 'Add a FAQ section second from the bottom'],
+      ['ko', '자주 묻는 질문 섹션을 아래에서 두 번째에 추가해 주세요'],
+      ['ja', 'よくある質問の部品を2番目と3番目に追加して'],
+      ['en', 'Add a FAQ section at the top and in third place'],
+      ['en', 'Add a FAQ section in second or third place'],
+      ['ko', '자주 묻는 질문 섹션을 두 번째와 세 번째에 추가해 주세요'],
+    ] as const) {
+      const r = resolve(seen(t), `page:${HOME}`, l);
+      expect('question' in r && r.reason, t).toBe('place_unclear');
+      await asks(
+        fixture,
+        t,
+        { scope: `page:${HOME}` },
+        [[add('faq')], [add('faq', { index: 1 })], [add('faq', { index: 0 })]],
+        l,
+      );
+    }
+  });
+
+  it('a counted place for an item or a button cannot be kept, so it is asked about', async () => {
+    for (const [l, t, scope] of [
+      ['ja', '項目を2番目に追加して', FEAT],
+      ['ja', '3つ目に項目を追加して', FEAT],
+      ['ja', '項目を最初の項目として追加して', FEAT],
+      ['en', 'Add an item as the second item', FEAT],
+      ['en', 'Add "Warranty" as the first item', FEAT],
+      ['en', 'Add an item in the second position', FEAT],
+      ['ko', '항목을 두 번째에 추가해 주세요', FEAT],
+      ['ko', '항목을 첫 번째 항목으로 추가해 주세요', FEAT],
+      ['en', 'Add a button in first place', HERO],
+    ] as const) {
+      const r = resolve(seen(t), `section:${scope}`, l);
+      expect('question' in r && r.reason, t).toBe('place_unsupported');
+      await asks(
+        fixture,
+        t,
+        { scope: `section:${scope}` },
+        [
+          [withItems(fixture(), item())],
+          [withItems(fixture(), item('A'), item('B', 2), item('C', 3))],
+          [update(HERO, { secondaryCta: cta('NEW') })],
+        ],
+        l,
+      );
+    }
+  });
+
+  it('the last item is added behind the others', async () => {
+    const first = () => {
+      const d = fixture();
+      return update(FEAT, { items: [item('保証'), ...(props(d, FEAT).items as unknown[])] });
+    };
+    for (const [l, t] of [
+      ['ja', '「保証」を最後の項目として追加して'],
+      ['en', 'Add "保証" as the last item'],
+      ['ko', '"保証"을 마지막 항목으로 추가해 주세요'],
+    ] as const) {
+      const sel = { scope: `section:${FEAT}` };
+      await accepts(fixture, seen(t), sel, [withItems(fixture(), item('保証'))], l);
+      await rejects(
+        fixture,
+        t,
+        sel,
+        [
+          ['before the others', [first()]],
+          ['other wording', [withItems(fixture(), item('NEW'))]],
+        ],
+        l,
+      );
+    }
+  });
+
+  it('a counted noun is the next one of its kind, not a number of them', async () => {
+    for (const [l, t] of [
+      ['ja', '3つ目の項目を追加して'],
+      ['en', 'Add a third item'],
+      ['ko', '세 번째 항목을 추가해 주세요'],
+    ] as const) {
+      const sel = { scope: `section:${FEAT}` };
+      const three = [item('A'), item('B', 2), item('C', 3)];
+      await accepts(fixture, seen(t), sel, [withItems(fixture(), item())], l);
+      await rejects(fixture, t, sel, [['three items', [withItems(fixture(), ...three)]]], l);
+    }
+    for (const [l, t] of [
+      ['ja', '2つ目のボタンを追加して'],
+      ['en', 'Add a second button'],
+      ['ko', '두 번째 버튼을 추가해 주세요'],
+    ] as const) {
+      const sel = { scope: `section:${HERO}` };
+      await accepts(fixture, seen(t), sel, [update(HERO, { secondaryCta: cta('NEW') })], l);
+      await rejects(
+        fixture,
+        t,
+        sel,
+        [['the first button changed', [update(HERO, { primaryCta: cta('NEW') })]]],
+        l,
+      );
+    }
+    // Controls: a number of sections
+    for (const [l, t] of [
+      ['ja', 'よくある質問の部品を2つ追加して'],
+      ['en', 'Add two FAQ sections'],
+    ] as const) {
+      const sel = { scope: `page:${HOME}` };
+      const two = [add('faq'), add('faq', { id: 'sec_newfaq0002' })];
+      await accepts(fixture, seen(t), sel, two, l);
+      await rejects(fixture, t, sel, [['one section', [add('faq', { index: 1 })]]], l);
+    }
+  });
+
+  it('an existing section is moved to a counted place', async () => {
+    for (const [l, t, there] of [
+      ['ja', '特長の部品を3番目に移動して', '特長の部品を2番目に移動して'],
+      ['ja', '特長の部品を3番目の位置に移動して', '特長の部品を2番目の位置に移動して'],
+      ['en', 'Move the features section to third place', 'Move the features section to position 2'],
+      ['ko', '특징 섹션을 세 번째로 옮겨 주세요', '특징 섹션을 두 번째로 옮겨 주세요'],
+    ] as const)
+      for (const scope of [`page:${HOME}`, `section:${FEAT}`]) {
+        await accepts(fixture, seen(t), { scope }, [move(FEAT, 2)], l);
+        await rejects(
+          fixture,
+          t,
+          { scope },
+          [
+            ['to the top', [move(FEAT, 0)]],
+            ['another section', [move(HERO, 2)]],
+            ['a new section', [add('features', { index: 2 })]],
+          ],
+          l,
+        );
+        // It is there already
+        const r = resolve(seen(there), scope, l);
+        expect('question' in r && r.reason, there).toBe('already_in_state');
+        await asks(fixture, there, { scope }, [[move(FEAT, 0)], [move(FEAT, 1)]], l);
+      }
+  });
+
+  it('numbers that count the steps of the request are no places', async () => {
+    for (const [l, t] of [
+      ['ja', '1つ目に見出しを「光」に変えて、2つ目によくある質問の部品を追加して'],
+      ['ja', '1つ目に見出しを「光」に変えて。2つ目によくある質問の部品を追加して。'],
+      ['en', 'First, change the heading to "光". Second, add a FAQ section'],
+      ['ko', '첫 번째로 제목을 "光"으로 바꾸고, 두 번째로 자주 묻는 질문 섹션을 추가해 주세요'],
+    ] as const) {
+      const sel = { scope: `page:${HOME}` };
+      const change = update(HERO, { heading: '光' });
+      for (const o of [{}, { index: 0 }, { index: 1 }])
+        await accepts(fixture, seen(t), sel, [change, add('faq', o)], l);
+      await rejects(fixture, t, sel, [['only the heading', [change]]], l);
+    }
+  });
+});
+
 describe('Membership rules on one path hold together', () => {
   const PATH = `pages[${HOME}].sections[]`;
   const RULES: Record<Membership['mode'], Membership> = {
@@ -1953,6 +2216,903 @@ describe('Round 13, pages named in Japanese with kana, or by their title', () =>
   });
 });
 
+describe('P1-C-001: an owner named by another word than a section type', () => {
+  // The name was ignored, and the part went to another section of the page. The sections of the site decide: the one with
+  // this name receives the part, and without one the request asks
+  const VOICE = 'sec_voic000001';
+  const SERVICE = 'sec_serv000001';
+  const HEADINGS: Record<Loc, Record<'feat' | 'voice' | 'service' | 'about', string>> = {
+    ja: { feat: '特長', voice: 'お客様の声', service: 'サービス内容', about: '私たちについて' },
+    en: { feat: 'Features', voice: 'Testimonials', service: 'Our services', about: 'About us' },
+    ko: { feat: '특징', voice: '고객 후기', service: '서비스 안내', about: '회사 소개' },
+  };
+  /** Three lists of cards on one page: a section type alone doesn't say which one is meant */
+  const rich = (l: Loc) => () => {
+    const d = fixture();
+    const home = d.pages.find((p) => p.id === HOME)!;
+    const like = home.sections.find((s) => s.id === FEAT)!;
+    props(d, FEAT).heading = HEADINGS[l].feat;
+    props(d, TEXT).heading = HEADINGS[l].about;
+    for (const [id, heading] of [
+      [VOICE, HEADINGS[l].voice],
+      [SERVICE, HEADINGS[l].service],
+    ] as const)
+      home.sections.push(
+        Section.parse({
+          ...structuredClone(like),
+          id,
+          props: {
+            ...structuredClone(like.props),
+            heading,
+            items: [{ id: `itm_${id.slice(4)}`, title: 'OLD', body: 'OLD' }],
+          },
+        }),
+      );
+    return d;
+  };
+  const into = (d: Doc, id: string, ...items: unknown[]) =>
+    update(id, { items: [...(props(d, id).items as unknown[]), ...items] });
+  const button = update(HERO, { secondaryCta: cta('NEW') });
+  /** The question of a request on this site, or null for a contract */
+  const reasonOn = (doc: Doc, t: string, scope: string, l: Loc) => {
+    const read = editIntent(t, doc);
+    const r = resolveEditContract(
+      scope.startsWith('section:') ? { ...read, sectionTypes: typesUnderSelection(read) } : read,
+      {
+        userScope: [scope],
+        allowedPaths: null,
+        focus: [scope],
+        doc,
+        responseLocale: l,
+        contentLocale: l,
+      },
+    );
+    return 'question' in r ? r : null;
+  };
+
+  describe('no section has the name', () => {
+    const MISSING: Record<
+      'item' | 'button or image',
+      Record<Loc, [text: string, name: string][]>
+    > = {
+      item: {
+        ja: [
+          ['お客様の声に項目を追加して', 'お客様の声'],
+          ['お客様の声の部品に項目を追加して', 'お客様の声'],
+          ['お客様の声の部品の項目を追加して', 'お客様の声'],
+          ['「お客様の声」に項目を追加して', 'お客様の声'],
+          ['「お客様の声」の部品に項目を追加して', 'お客様の声'],
+          ['お客様の声の一覧に項目を1つ追加して', 'お客様の声'],
+          ['お客様の声の最後に項目を追加して', 'お客様の声'],
+          ['お客様の声に「山田様」という項目を追加して', 'お客様の声'],
+          ['お客様の声の部品に「山田様」を追加して', 'お客様の声'],
+          ['項目を1つお客様の声に追加して', 'お客様の声'],
+          ['サービスに設置工事の項目を追加して', 'サービス'],
+          ['料金に項目を追加して', '料金'],
+          ['料金の部品に項目を追加して', '料金'],
+          ['料金の部品の項目を追加して', '料金'],
+          ['特長とサービスに項目を追加して', 'サービス'],
+        ],
+        en: [
+          ['Add an item to the testimonials', 'testimonials'],
+          ['Add an item to the testimonials section', 'testimonials'],
+          ['Add a testimonials section item', 'testimonials'],
+          ["Add the testimonials section's item", 'testimonials'],
+          ['Add an item to "Testimonials"', 'Testimonials'],
+          ['Add an item to the "Testimonials" section', 'Testimonials'],
+          ['Add another item to testimonials', 'testimonials'],
+          ['Add an item to the list of testimonials', 'testimonials'],
+          ['Add an item to the end of the testimonials', 'testimonials'],
+          ['Add an item called "Ms. Lee" to the testimonials', 'testimonials'],
+          ['Add "Ms. Lee" to the testimonials section', 'testimonials'],
+          ['Add an item about delivery to the testimonials section', 'testimonials'],
+          ['In the testimonials, add an item', 'testimonials'],
+          ['Testimonials section: add an item', 'Testimonials'],
+          ['Add an item to our services', 'services'],
+          ['Add an item to the pricing section', 'pricing'],
+          ["Add the pricing section's item", 'pricing'],
+          ['Add an item to the features and the testimonials', 'testimonials'],
+        ],
+        ko: [
+          ['고객 후기에 항목을 추가해 주세요', '고객 후기'],
+          ['고객 후기 섹션에 항목을 추가해 주세요', '고객 후기'],
+          ['고객 후기 섹션의 항목을 추가해 주세요', '고객 후기'],
+          ['"고객 후기"에 항목을 추가해 주세요', '고객 후기'],
+          ['"고객 후기" 섹션에 항목을 추가해 주세요', '고객 후기'],
+          ['후기 목록에 항목을 하나 추가해 주세요', '후기'],
+          ['고객 후기의 마지막에 항목을 추가해 주세요', '고객 후기'],
+          ['고객 후기에 "김 씨"라는 항목을 추가해 주세요', '고객 후기'],
+          ['고객 후기 섹션에 "김 씨"를 추가해 주세요', '고객 후기'],
+          ['항목을 하나 후기에 추가해 주세요', '후기'],
+          ['서비스에 설치 공사 항목을 추가해 주세요', '서비스'],
+          ['가격에 항목을 추가해 주세요', '가격'],
+          ['가격 섹션의 항목을 추가해 주세요', '가격'],
+          ['특징과 서비스에 항목을 추가해 주세요', '서비스'],
+        ],
+      },
+      'button or image': {
+        ja: [
+          ['フッターにボタンを追加して', 'フッター'],
+          ['チームの部品にボタンを追加して', 'チーム'],
+          ['チームの部品のボタンを追加して', 'チーム'],
+          ['サービスに画像を追加して', 'サービス'],
+        ],
+        en: [
+          ['Add a button to the footer', 'footer'],
+          ['In the footer, add a button', 'footer'],
+          ['Add a button to the team section', 'team'],
+          ["Add the team section's button", 'team'],
+          ['Add an image to our services', 'services'],
+        ],
+        ko: [
+          ['푸터에 버튼을 추가해 주세요', '푸터'],
+          ['팀 섹션에 버튼을 추가해 주세요', '팀'],
+          ['팀 섹션의 버튼을 추가해 주세요', '팀'],
+          ['서비스에 이미지를 추가해 주세요', '서비스'],
+        ],
+      },
+    };
+    const old: Record<keyof typeof MISSING, unknown[][]> = {
+      item: [[withItems(fixture(), item())], [add('features')]],
+      'button or image': [[button], [add('hero')]],
+    };
+    for (const part of ['item', 'button or image'] as const)
+      for (const l of LANGS)
+        for (const [text, name] of MISSING[part][l])
+          for (const scope of [
+            `page:${HOME}`,
+            `section:${FEAT}`,
+            `section:${HERO}`,
+            `page:${CONT}`,
+          ]) {
+            const t = seen(text);
+            // "特長とサービスに…": with the main visual selected, the section type conflicts with the selection first
+            const typed = editIntent(t).sectionTypes.length > 0 && scope === `section:${HERO}`;
+            it(`${part} ${l} ${scope}: "${t}" asks for the section, and no other one gets it`, async () => {
+              await asks(fixture, t, { scope }, old[part], l);
+              if (typed) return;
+              const q = reasonOn(fixture(), t, scope, l);
+              expect(q?.reason, t).toBe('section_not_found');
+              expect(q?.question, t).toContain(name);
+            });
+          }
+  });
+
+  describe('a section has the name as its heading', () => {
+    const NAMED: Record<Loc, string[]> = {
+      ja: [
+        'お客様の声に項目を追加して',
+        'お客様の声の部品に項目を追加して',
+        'お客様の声の部品の項目を追加して',
+        '「お客様の声」に項目を追加して',
+        '「お客様の声」の部品に項目を追加して',
+        'お客様の声の一覧に項目を1つ追加して',
+        'お客様の声の最後に項目を追加して',
+        '項目を1つお客様の声に追加して',
+        'お客様の声に山田様の項目を追加して',
+        '声の部品に項目を追加して',
+      ],
+      en: [
+        'Add an item to the testimonials',
+        'Add an item to the testimonials section',
+        'Add a testimonials section item',
+        "Add the testimonials section's item",
+        'Add an item to "Testimonials"',
+        'Add an item to the "Testimonials" section',
+        'Add another item to testimonials',
+        'Add an item to the list of testimonials',
+        'Add an item at the end of the testimonials',
+        'Add an item for the testimonials',
+        'Add an item about delivery to the testimonials',
+        'Add to the testimonials an item about delivery',
+        'In the testimonials, add an item',
+        'Add an item to the testimonials on the home page',
+      ],
+      ko: [
+        '고객 후기에 항목을 추가해 주세요',
+        '고객 후기 섹션에 항목을 추가해 주세요',
+        '고객 후기 섹션의 항목을 추가해 주세요',
+        '"고객 후기"에 항목을 추가해 주세요',
+        '"고객 후기" 섹션에 항목을 추가해 주세요',
+        '고객 후기 목록에 항목을 하나 추가해 주세요',
+        '고객 후기의 마지막에 항목을 추가해 주세요',
+        '항목을 하나 고객 후기에 추가해 주세요',
+        '후기에 항목을 추가해 주세요',
+        '고객 후기에 배송 항목을 추가해 주세요',
+      ],
+    };
+    for (const l of LANGS) {
+      const doc = rich(l);
+      const right = [into(doc(), VOICE, item())];
+      const wrong: Output[] = [
+        ['an item in another list', [into(doc(), FEAT, item())]],
+        ['an item in the third list', [into(doc(), SERVICE, item())]],
+        ['an item in two lists', [into(doc(), VOICE, item()), into(doc(), FEAT, item('NEW', 2))]],
+        ['two items', [into(doc(), VOICE, item(), item('OTHER', 2))]],
+        ['a new section', [add('features')]],
+        ['a rewritten heading', [update(VOICE, { heading: 'NEW' })]],
+      ];
+      for (const t of NAMED[l].map(seen)) {
+        for (const scope of [`page:${HOME}`, `section:${VOICE}`])
+          it(`${l} ${scope}: "${t}" adds the item to that section only`, async () => {
+            await accepts(doc, t, { scope }, right, l);
+            await rejects(doc, t, { scope }, wrong, l);
+          });
+        for (const scope of [`section:${FEAT}`, `section:${HERO}`, `page:${CONT}`])
+          it(`${l} ${scope}: "${t}" asks (the section is not in the selection)`, () =>
+            asks(doc, t, { scope }, [right, wrong[0]![1]], l));
+      }
+    }
+
+    it('nothing is selected: the section is found although the search returned another one', async () => {
+      for (const l of LANGS) {
+        const t = NAMED[l][0]!;
+        const d = rich(l)();
+        // The search returns a section that the request doesn't name. Then the edit declares what it changes
+        const site = (scope: string[] | null, id: string, ops: unknown[]) => {
+          const answers = [
+            { status: 'ok', targets: [`section:${FEAT}`] },
+            { status: 'ok', summary: 'ok', targets: [`section:${id}`], ops },
+          ];
+          let calls = 0;
+          return runEditP1({
+            provider: {
+              driver: 'scripted' as const,
+              model: 'scripted',
+              revision: null,
+              simulated: true,
+              complete: async () => ({
+                text: JSON.stringify(answers[Math.min(calls++, 1)]),
+                usage: { inputTokens: 1, outputTokens: 1 },
+                usageConfirmed: true,
+                latencyMs: 0,
+                finishReason: 'stop',
+              }),
+            } as unknown as InferenceProvider,
+            facts: [],
+            doc: d,
+            instruction: t,
+            scope,
+            contentLocale: l,
+            responseLocale: l,
+            maxTokens: 1000,
+            temperature: 0,
+          });
+        };
+        for (const scope of [null, ['site']]) {
+          expect(await site(scope, VOICE, [into(d, VOICE, item())]), t).toMatchObject({
+            status: 'applied',
+          });
+          await expect(site(scope, FEAT, [into(d, FEAT, item())]), t).rejects.toMatchObject({
+            code: 'ai_out_of_scope',
+          });
+        }
+      }
+    });
+
+    it('the wording of the new item is checked in that section', async () => {
+      for (const [l, t, title] of [
+        ['ja', 'お客様の声に「山田様」という項目を追加して', '山田様'],
+        ['en', 'Add an item called "Ms. Lee" to the testimonials', 'Ms. Lee'],
+        ['ko', '고객 후기에 "김 씨"라는 항목을 추가해 주세요', '김 씨'],
+      ] as const) {
+        const doc = rich(l);
+        const at = { scope: `page:${HOME}` };
+        await accepts(doc, seen(t), at, [into(doc(), VOICE, item(title))], l);
+        await rejects(
+          doc,
+          t,
+          at,
+          [
+            ['no such wording', [into(doc(), VOICE, item())]],
+            ['the wording in another section', [into(doc(), FEAT, item(title))]],
+            ['the wording as the heading', [update(VOICE, { heading: title })]],
+          ],
+          l,
+        );
+      }
+    });
+
+    it('a section that cannot hold the part asks: no other section gets it', async () => {
+      for (const [l, texts] of [
+        [
+          'ja',
+          [
+            '私たちについてにボタンを追加して',
+            '私たちについての部品にボタンを追加して',
+            '「私たちについて」にボタンを追加して',
+            'お客様の声にボタンを追加して',
+          ],
+        ],
+        [
+          'en',
+          [
+            'Add a button to About us',
+            'Add a button to the about us section',
+            'Add a button to the "About us" section',
+            'Add a button to the testimonials',
+          ],
+        ],
+        [
+          'ko',
+          [
+            '회사 소개에 버튼을 추가해 주세요',
+            '회사 소개 섹션에 버튼을 추가해 주세요',
+            '"회사 소개" 섹션에 버튼을 추가해 주세요',
+            '고객 후기에 버튼을 추가해 주세요',
+          ],
+        ],
+      ] as const)
+        for (const t of texts.map(seen)) {
+          for (const scope of [`page:${HOME}`, `section:${HERO}`])
+            await asks(rich(l), t, { scope }, [[button], [add('text')]], l);
+          expect(reasonOn(rich(l)(), t, `page:${HOME}`, l)?.reason, t).toBe('field_not_found');
+          expect(reasonOn(rich(l)(), t, `section:${HERO}`, l)?.reason, t).toBe('section_not_found');
+        }
+    });
+
+    it('one of two sections with the name: it asks which', async () => {
+      const doc = () => {
+        const d = rich('en')();
+        props(d, SERVICE).heading = 'Customer testimonials';
+        return d;
+      };
+      const t = seen('Add an item to the customers section');
+      // The complete heading wins over a part of another one
+      await accepts(
+        doc,
+        'Add an item to the testimonials',
+        { scope: `page:${HOME}` },
+        [into(doc(), VOICE, item())],
+        'en',
+      );
+      const twice = () => {
+        const d = doc();
+        props(d, VOICE).heading = 'Testimonials of our customers';
+        return d;
+      };
+      await asks(twice, t, { scope: `page:${HOME}` }, [[into(twice(), VOICE, item())]], 'en');
+      expect(reasonOn(twice(), t, `page:${HOME}`, 'en')?.reason).toBe('ambiguous_target');
+    });
+
+    it('a word that is only a part of another word is not the name', () => {
+      const d = rich('ja')();
+      props(d, SERVICE).heading = '新サービス';
+      expect(reasonOn(d, seen('新製品に項目を追加して'), `page:${HOME}`, 'ja')?.reason).toBe(
+        'section_not_found',
+      );
+      const en = rich('en')();
+      props(en, SERVICE).heading = 'Restart plans';
+      expect(
+        reasonOn(en, seen('Add an item to the start section'), `page:${HOME}`, 'en'),
+      ).not.toBeNull();
+      expect(
+        reasonOn(en, seen('Add an item to the art section'), `page:${HOME}`, 'en')?.reason,
+      ).toBe('section_not_found');
+    });
+  });
+
+  describe('the other clauses of the request', () => {
+    /** One request with two changes: the right output has both, each in the section that its clause names */
+    interface Both {
+      texts: Record<Loc, string[]>;
+      right: (d: Doc) => unknown[];
+      wrong: (d: Doc) => Output[];
+      /** Selections that have both sections */
+      scopes?: string[];
+    }
+    const add1 = (d: Doc) => into(d, SERVICE, item());
+    const headed = (id: string) => update(id, { heading: 'A' });
+    const BOTH: [what: string, Both][] = [
+      [
+        'the heading of another section with a name',
+        {
+          texts: {
+            ja: [
+              'サービスに項目を追加して、お客様の声の見出しを「A」に変えて',
+              'サービスに項目を追加し、お客様の声の部品の見出しを「A」に変更して',
+              'お客様の声の見出しを「A」に変えて、サービスに項目を追加して',
+              'お客様の声の見出しを「A」に変えてサービスに項目を追加して',
+            ],
+            en: [
+              'Add an item to our services and change the heading of the testimonials to "A"',
+              'Add an item to our services and change the testimonials heading to "A"',
+              'Change the heading of the testimonials section to "A" and add an item to our services',
+            ],
+            ko: [
+              '서비스에 항목을 추가하고 고객 후기의 제목을 "A"로 바꿔 주세요',
+              '서비스에 항목을 추가하고 고객 후기 제목을 "A"로 바꿔 주세요',
+              '고객 후기의 제목을 "A"로 바꾸고 서비스에 항목을 추가해 주세요',
+            ],
+          },
+          right: (d) => [add1(d), headed(VOICE)],
+          wrong: (d) => [
+            ['the heading of the section with the new item', [add1(d), headed(SERVICE)]],
+            ['the main heading', [add1(d), headed(HERO)]],
+            ['the item in the other section', [into(d, VOICE, item()), headed(VOICE)]],
+            ['only the item', [add1(d)]],
+            ['only the heading', [headed(VOICE)]],
+          ],
+        },
+      ],
+      [
+        'the heading, without a name: of the same section',
+        {
+          texts: {
+            ja: [
+              'サービスに項目を追加して、見出しを「A」に変えて',
+              'サービスに項目を追加して、その見出しを「A」に変えて',
+              'サービスに項目を追加して、同じ部品の見出しを「A」に変えて',
+            ],
+            en: [
+              'Add an item to our services and change the heading to "A"',
+              'Add an item to our services and change its heading to "A"',
+            ],
+            ko: [
+              '서비스에 항목을 추가하고 제목을 "A"로 바꿔 주세요',
+              '서비스에 항목을 추가하고 이 섹션의 제목을 "A"로 바꿔 주세요',
+            ],
+          },
+          right: (d) => [add1(d), headed(SERVICE)],
+          wrong: (d) => [
+            ['the main heading', [add1(d), headed(HERO)]],
+            ['the heading of another list', [add1(d), headed(VOICE)]],
+          ],
+          scopes: [`page:${HOME}`, `section:${SERVICE}`],
+        },
+      ],
+      [
+        'the main heading of the page',
+        {
+          texts: {
+            ja: ['サービスに項目を追加して、メインの見出しを「A」に変えて'],
+            en: ['Add an item to our services and change the main heading to "A"'],
+            ko: ['서비스에 항목을 추가하고 메인 제목을 "A"로 바꿔 주세요'],
+          },
+          right: (d) => [add1(d), headed(HERO)],
+          wrong: (d) => [['the heading of the section', [add1(d), headed(SERVICE)]]],
+        },
+      ],
+      [
+        'another section is removed',
+        {
+          texts: {
+            ja: [
+              'サービスに項目を追加して、お客様の声の部品を削除して',
+              'サービスに項目を追加して、お客様の声を削除して',
+            ],
+            en: [
+              'Add an item to our services and delete the testimonials section',
+              'Add an item to our services and delete the testimonials',
+            ],
+            ko: ['서비스에 항목을 추가하고, 고객 후기 섹션을 삭제해 주세요'],
+          },
+          right: (d) => [add1(d), { op: 'remove_section', pageId: HOME, sectionId: VOICE }],
+          wrong: (d) => [
+            [
+              'the section with the new item is removed',
+              [{ op: 'remove_section', pageId: HOME, sectionId: SERVICE }],
+            ],
+            [
+              'a third section is removed',
+              [add1(d), { op: 'remove_section', pageId: HOME, sectionId: FEAT }],
+            ],
+            ['nothing is removed', [add1(d)]],
+          ],
+        },
+      ],
+      [
+        'one more item for another section',
+        {
+          texts: {
+            ja: ['サービスに項目を追加して、お客様の声にも項目を追加して'],
+            en: [],
+            ko: [],
+          },
+          right: (d) => [add1(d), into(d, VOICE, item('NEW', 2))],
+          wrong: (d) => [
+            ['only one of them', [add1(d)]],
+            ['one in a third section', [add1(d), into(d, FEAT, item('NEW', 2))]],
+          ],
+        },
+      ],
+      [
+        'a change of a section named by its type',
+        {
+          texts: {
+            ja: [
+              'メインビジュアルの見出しを「A」に変えて、サービスに項目を追加して',
+              'サービスに項目を追加して、メインビジュアルの見出しを「A」に変えて',
+            ],
+            en: ['Change the hero heading to "A" and add an item to our services'],
+            ko: ['서비스에 항목을 추가하고 메인 비주얼의 제목을 "A"로 바꿔 주세요'],
+          },
+          right: (d) => [add1(d), headed(HERO)],
+          wrong: (d) => [
+            ['the item in another list', [into(d, FEAT, item()), headed(HERO)]],
+            ['the heading of the section with the item', [add1(d), headed(SERVICE)]],
+          ],
+        },
+      ],
+    ];
+    for (const [what, c] of BOTH)
+      for (const l of LANGS)
+        for (const t of c.texts[l].map(seen))
+          it(`${what} ${l}: "${t}"`, async () => {
+            const doc = rich(l);
+            for (const scope of c.scopes ?? [`page:${HOME}`]) {
+              await accepts(doc, t, { scope }, c.right(doc()), l);
+              await rejects(doc, t, { scope }, c.wrong(doc()), l);
+            }
+            await asks(doc, t, { scope: `section:${FEAT}` }, [c.right(doc())], l);
+          });
+
+    it('a clause that names no section of the site, or none at all for a move, asks', async () => {
+      for (const [l, texts] of [
+        [
+          'ja',
+          [
+            'サービスに項目を追加して、チームの見出しを「A」に変えて',
+            'サービスに項目を追加して、チームの部品を削除して',
+            'サービスに項目を追加して、2番目の部品の見出しを「A」に変えて',
+            'サービスに項目を追加して、2番目の部品を削除して',
+            'サービスに項目を追加して、一番下に移動して',
+            'サービスとお客様の声に項目を追加して',
+          ],
+        ],
+        [
+          'en',
+          [
+            'Add an item to our services and change the heading of the team to "A"',
+            'Add an item to our services and delete the team section',
+            'Add an item to our services and change the heading of the second section to "A"',
+            'Add an item to our services and delete the second section',
+            'Add an item to our services and move it to the bottom',
+            'Add an item to our services and remove one from the testimonials',
+            'Add an item to the testimonials and services',
+          ],
+        ],
+        [
+          'ko',
+          [
+            '서비스에 항목을 추가하고 팀의 제목을 "A"로 바꿔 주세요',
+            '서비스에 항목을 추가하고, 팀 섹션을 삭제해 주세요',
+            '서비스에 항목을 추가하고 두 번째 섹션의 제목을 "A"로 바꿔 주세요',
+            '서비스와 고객 후기에 항목을 추가해 주세요',
+          ],
+        ],
+      ] as const)
+        for (const t of texts.map(seen)) {
+          const d = rich(l)();
+          await asks(
+            rich(l),
+            t,
+            { scope: `page:${HOME}` },
+            [
+              [add1(d)],
+              [add1(d), headed(SERVICE)],
+              [add1(d), { op: 'remove_section', pageId: HOME, sectionId: FEAT }],
+            ],
+            l,
+          );
+        }
+    });
+  });
+
+  it('another usual word for the type of a section on the page', async () => {
+    for (const [l, texts] of [
+      ['ja', ['ファーストビューにボタンを追加して', 'メインバナーにボタンを追加して']],
+      ['en', ['Add a button to the banner', 'Add a button to the main visual']],
+      ['ko', ['배너에 버튼을 추가해 주세요', '메인 배너에 버튼을 추가해 주세요']],
+    ] as const)
+      for (const t of texts.map(seen)) {
+        for (const scope of [`page:${HOME}`, `section:${HERO}`]) {
+          await accepts(fixture, t, { scope }, [button], l);
+          await rejects(
+            fixture,
+            t,
+            { scope },
+            [
+              ['a new section', [add('hero')]],
+              ['the existing button', [update(HERO, { primaryCta: cta('NEW') })]],
+            ],
+            l,
+          );
+        }
+        await asks(fixture, t, { scope: `section:${FEAT}` }, [[button]], l);
+        await asks(fixture, t, { scope: `page:${CONT}` }, [[button]], l);
+      }
+    for (const [l, t] of [
+      ['ja', '強みに項目を追加して'],
+      ['en', 'Add an item to the benefits'],
+      ['ko', '장점에 항목을 추가해 주세요'],
+    ] as const)
+      await accepts(fixture, seen(t), { scope: `page:${HOME}` }, [withItems(fixture(), item())], l);
+  });
+
+  describe('something is added to an item that is already there', () => {
+    const IN_ITEM: Record<Loc, string[]> = {
+      ja: [
+        '各項目に説明を追加して',
+        '項目に説明を追加して',
+        '特長の項目に説明を追加して',
+        '特長の各項目に画像を追加して',
+        '「調光」の項目に説明を追加して',
+        '「調光」の項目に「2年保証」を追加して',
+        '1つ目の項目にボタンを追加して',
+      ],
+      en: [
+        'Add a description to each item',
+        'Add a description to the items',
+        'Add an image to each item in the features section',
+        'Add a description to the features items',
+        'Add a description to the "調光" item',
+        'Add "2-year warranty" to the "調光" item',
+        'Add a button to the first item',
+      ],
+      ko: [
+        '각 항목에 설명을 추가해 주세요',
+        '항목에 설명을 추가해 주세요',
+        '항목마다 설명을 추가해 주세요',
+        '특징의 항목에 설명을 추가해 주세요',
+        '특징의 각 항목에 이미지를 추가해 주세요',
+        '"調光" 항목에 "2년 보증"을 추가해 주세요',
+      ],
+    };
+    for (const l of LANGS)
+      for (const t of IN_ITEM[l].map(seen))
+        it(`${l}: "${t}" is no new item, and asks`, async () => {
+          const items = props(fixture(), FEAT).items as Props[];
+          const longer = update(FEAT, {
+            items: items.map((x) => ({ ...x, body: `${String(x.body)} NEW` })),
+          });
+          for (const scope of [`page:${HOME}`, `section:${FEAT}`]) {
+            await asks(fixture, t, { scope }, [[withItems(fixture(), item())], [longer]], l);
+            expect(reasonOn(fixture(), t, scope, l)?.reason, t).toBe('part_in_item');
+          }
+          await asks(fixture, t, { scope: `section:${HERO}` }, [[button]], l);
+        });
+
+    it('controls: new items that are described, and items added to a list', async () => {
+      for (const [l, texts] of [
+        ['ja', ['リストに項目を追加して', '説明のある項目を追加して', '項目を1つ追加して']],
+        ['en', ['Add an item to the list', 'Add an item with a description', 'Add one item']],
+        ['ko', ['목록에 항목을 추가해 주세요', '설명이 있는 항목을 추가해 주세요']],
+      ] as const)
+        for (const t of texts.map(seen))
+          await accepts(fixture, t, { scope: `page:${HOME}` }, [withItems(fixture(), item())], l);
+      const three = seen('Add three items with a description for each item');
+      await accepts(
+        fixture,
+        three,
+        { scope: `page:${HOME}` },
+        [withItems(fixture(), item(), item('B', 2), item('C', 3))],
+        'en',
+      );
+      await rejects(
+        fixture,
+        three,
+        { scope: `page:${HOME}` },
+        [['one item', [withItems(fixture(), item())]]],
+        'en',
+      );
+    });
+  });
+
+  it('a new section is not made in a section with a name, and not anywhere else', async () => {
+    for (const [l, texts] of [
+      [
+        'ja',
+        [
+          'フッターに部品を1つ追加して',
+          'お客様の声の部品によくある質問の部品を追加して',
+          '「お客様の声」によくある質問を追加して',
+          'チームの部品によくある質問を追加して',
+        ],
+      ],
+      [
+        'en',
+        [
+          'Add a FAQ section to the footer',
+          'Add a FAQ section to our services',
+          'Add a FAQ section to the team section',
+          'Add a FAQ to "Testimonials"',
+          'In the footer, add a FAQ section',
+          'Add a section to the footer',
+        ],
+      ],
+      [
+        'ko',
+        [
+          '푸터에 자주 묻는 질문 섹션을 추가해 주세요',
+          '팀 섹션에 자주 묻는 질문 섹션을 추가해 주세요',
+          '후기에 자주 묻는 질문을 추가해 주세요',
+        ],
+      ],
+    ] as const)
+      for (const t of texts.map(seen))
+        for (const scope of [`page:${HOME}`, `section:${FEAT}`]) {
+          await asks(fixture, t, { scope }, [[add('faq')], [add('text')]], l);
+          expect(reasonOn(fixture(), t, scope, l)?.reason, t).toBe('section_in_section');
+        }
+  });
+
+  describe('controls: words before "に", "to" and "에" that name no section', () => {
+    // Places, times, manners, readers, pages, lists: the part goes where it goes without these words
+    const PLAIN: Record<'item' | 'button', Record<Loc, string[]>> = {
+      item: {
+        ja: [
+          '最後に項目を追加して',
+          '新たに項目を追加して',
+          '同時に項目も追加して',
+          '適当に項目を追加して',
+          'いい感じに項目を追加して',
+          'ここに項目を1つ追加して',
+          'このページに項目を追加して',
+          'このサイトに項目を追加して',
+          '一覧に項目を追加して',
+          'リストに項目を追加して',
+          '項目一覧に項目を追加して',
+          '特長一覧に項目を追加して',
+          'お客様にわかりやすい項目を追加して',
+          'お客様向けに項目を追加して',
+          '法人向けに項目を追加して',
+          '項目を最後に追加して',
+          '項目を1つ最後に追加して',
+          '項目をリストに追加して',
+          '項目をページに追加して',
+          '保証の項目を追加して',
+          'サービスの項目を追加して',
+          'トップページの特長に項目を追加して',
+          '空いているところに項目を追加して',
+          '見やすくして最後に項目を追加して',
+          'お客様に説明しやすい項目を追加して',
+          '初心者にもわかるように項目を追加して',
+          'お客様に選ばれる理由の項目を追加して',
+          '環境に配慮した項目を追加して',
+          '新商品の発売に合わせて項目を追加して',
+          '資料に書いてある項目を追加して',
+          'すぐに使えるという項目を追加して',
+        ],
+        en: [
+          'Add an item to the page',
+          'Add an item to the site',
+          'Add an item to the list',
+          'Add an item to the end',
+          'Add an item to the end of the list',
+          'Add an item to the features list',
+          'Add an item to the product features',
+          'Add an item to the key features',
+          'Add an item to the left column',
+          'Add an item to this section',
+          'Add an item to the current section',
+          'Add an item to explain our services',
+          'Add an item about our team',
+          'Add an item about safety in the workplace',
+          'Add an item for beginners',
+          'In addition, add an item',
+          'In the meantime, add an item',
+          'Add one more item to the features, thanks',
+          'Add an item to the features on the home page',
+          'Add an item on the environment',
+          'Add an item on the topic of safety',
+          'Add an item at your discretion',
+          'Add an item as soon as possible',
+          'Add an item to help customers choose',
+          'Add an item to match our branding',
+          'Add an item in line with the brand',
+          'Add an item with a focus on the environment',
+        ],
+        ko: [
+          '마지막에 항목을 추가해 주세요',
+          '꼭 마지막에 항목을 추가해 주세요',
+          '항목을 하나 맨 끝에 추가해 주세요',
+          '나중에 항목을 추가해 주세요',
+          '여기에 항목을 추가해 주세요',
+          '이 페이지에 항목을 추가해 주세요',
+          '사이트에 항목을 추가해 주세요',
+          '목록에 항목을 추가해 주세요',
+          '특징 목록에 항목을 추가해 주세요',
+          '생활에 필요한 항목을 추가해 주세요',
+          '고객을 위해 항목을 추가해 주세요',
+          '항목을 새로 추가해 주세요',
+          '보증에 관해 설명하는 항목을 추가해 주세요',
+          '신제품 출시에 맞춰 항목을 추가해 주세요',
+          '안내서에 나온 항목을 추가해 주세요',
+          '사실에 근거해 항목을 추가해 주세요',
+          '환경에 좋은 항목을 추가해 주세요',
+          '상황에 따라 항목을 추가해 주세요',
+          '고객에게 설명하는 항목을 추가해 주세요',
+        ],
+      },
+      button: {
+        ja: [
+          '新たにボタンを追加して',
+          '目立つようにボタンを追加して',
+          'いい感じにボタンを追加して',
+          'トップページにボタンを追加して',
+          'ホームページにボタンを追加して',
+          'LPにボタンを追加して',
+          '見出しの下にボタンを追加して',
+          '法人のお客様向けにボタンを追加して',
+          '空いているところにボタンを追加して',
+          'わかりやすい場所にボタンを追加して',
+          'すぐに問い合わせできるようにボタンを追加して',
+        ],
+        en: [
+          'Add a button to the page',
+          'Add a button to the home page',
+          'Add a button to the right',
+          'Add a button to book a demo',
+          'Add a button to contact us',
+          'Add a button to see products',
+          'Add a button to view all products',
+          'Add a button to learn more',
+          'Add a button to make it easier to contact us',
+          'Add a button for more information',
+          'Add a button on the left',
+        ],
+        ko: [
+          '홈페이지에 버튼을 추가해 주세요',
+          '사이트에 버튼을 추가해 주세요',
+          '이 페이지에 버튼을 추가해 주세요',
+          '눈에 띄게 버튼을 추가해 주세요',
+          '눈에 잘 띄는 버튼을 추가해 주세요',
+          '잘 보이는 곳에 버튼을 추가해 주세요',
+        ],
+      },
+    };
+    for (const l of LANGS) {
+      for (const t of PLAIN.item[l].map(seen))
+        it(`item ${l}: "${t}"`, async () => {
+          for (const scope of [`page:${HOME}`, `section:${FEAT}`]) {
+            await accepts(fixture, t, { scope }, [withItems(fixture(), item())], l);
+            await rejects(fixture, t, { scope }, [['a new section', [add('features')]]], l);
+          }
+        });
+      for (const t of PLAIN.button[l].map(seen))
+        it(`button ${l}: "${t}"`, async () => {
+          for (const scope of [`page:${HOME}`, `section:${HERO}`])
+            await accepts(fixture, t, { scope }, [button], l);
+        });
+    }
+  });
+
+  it('the questions: every example works', async () => {
+    const inQuotes = (q: string, l: Loc) =>
+      [...q.matchAll(l === 'ja' ? /「([^」]+)」のように|「([^」]+)」、/g : /"([^"…]+)"/g)].map(
+        (m) => m[1] ?? m[2]!,
+      );
+    for (const [l, t] of [
+      ['ja', '各項目に説明を追加して'],
+      ['en', 'Add a description to each item'],
+      ['ko', '각 항목에 설명을 추가해 주세요'],
+    ] as const) {
+      const again = inQuotes(reasonOn(fixture(), t, `page:${HOME}`, l)!.question, l);
+      expect(again.length, l).toBe(2);
+      for (const x of again)
+        expect(reasonOn(fixture(), seen(x), `page:${HOME}`, l)?.question ?? 'a contract', x).toBe(
+          'a contract',
+        );
+    }
+    // The heading in the example is one of a section that can receive the part
+    for (const [l, t, heading, again] of [
+      ['ja', 'お客様の声に項目を追加して', '特長', '「特長」に項目を追加して'],
+      ['en', 'Add an item to the testimonials', '特長', 'Add an item to "特長"'],
+      ['ko', '후기에 항목을 추가해 주세요', '特長', '"特長"에 항목을 추가해 주세요'],
+      [
+        'en',
+        'Add a button to the footer',
+        '空間を照らす、静かな光',
+        'Add a button to "空間を照らす、静かな光"',
+      ],
+    ] as const) {
+      expect(reasonOn(fixture(), t, `page:${HOME}`, l)?.question, t).toContain(heading);
+      expect(reasonOn(fixture(), seen(again), `page:${HOME}`, l), again).toBeNull();
+    }
+  });
+});
+
 describe('Round 13, the questions', () => {
   // One request for every question that is new in this round
   const ASKED: [text: string, scope: string, reason: string][] = [
@@ -2056,6 +3216,11 @@ describe('Round 13, long requests', () => {
     '이랑',
     '가 이랑 ',
     '이 섹션 아래에 ',
+    '2番目と',
+    '과 특징',
+    // Quoted wording and addresses leave a long gap between the words around them
+    '「あ」 ',
+    'http://a.b/c ',
   ];
   it('are read in bounded time', { timeout: 120_000 }, () => {
     const g = globalThis as unknown as { __read?: typeof parseEditRequest; __text?: string };
@@ -2070,6 +3235,9 @@ describe('Round 13, long requests', () => {
           ['ボタンのリンク先を', 'に変えて'],
           ['Change the button link to ', '!'],
           ['Add a button linking to ', ''],
+          ['製品ページ ', '一番上 や'],
+          ['ボタン ', 'を追加して'],
+          ['제품 페이지 ', '을 추가해 주세요'],
         ] as const) {
           const room = LIMIT - start.length - end.length;
           g.__text = start + unit.repeat(Math.floor(room / unit.length)) + end;
