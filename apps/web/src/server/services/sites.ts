@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
   applyOps,
+  collectAssetRefs,
   createStarterDocument,
+  defaultLang,
   diffDocuments,
   EditError,
   migrateDocument,
@@ -17,14 +19,16 @@ import { and, desc, eq, gt, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Stills } from '@/site-renderer/scene/stills';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
-import { assertWithinLimit, loadEntitlements } from '../billing/entitlements';
+import { assertWithinLimit, loadEntitlements, type Entitlements } from '../billing/entitlements';
 import { enforceLimit, limitReached } from '../billing/usage';
 import type { Permission } from '../authz';
 import { sitePublications, siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
+import { resolveVersion } from '../publish/checks';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
+import { assetLookup } from './publications';
 import { supersedeReviews } from './reviews';
 import { cardStills, takeTemplateStills } from './stills';
 
@@ -42,6 +46,11 @@ export const CreateSiteInput = z.object({
   slug: SiteSlug.optional(),
   /** Layout to start from. Left out, the site starts with one plain page */
   template: z.enum(TEMPLATE_KEYS).optional(),
+  /**
+   * The site itself, made without an account (`/try`). Its files belong to the organization by now. It has its own
+   * language, and `template` only says what it began from
+   */
+  document: z.unknown().optional(),
 });
 
 const isUuid = (v: string) =>
@@ -80,11 +89,52 @@ function readDocument(rev: Pick<SiteRevision, 'number' | 'document'>): {
   }
 }
 
+/**
+ * A document that comes from a browser as a whole. It has to pass what the edits of a site pass, and it can use the
+ * files of this organization only.
+ */
+async function checkedDocument(
+  tx: Tx,
+  ctx: OrgContext,
+  raw: unknown,
+  plan: Entitlements,
+): Promise<SiteDocument> {
+  // zod drops an own property __proto__ without a word, so it is refused before
+  if (hasForbiddenKey(raw))
+    throw badRequest('使えない名前（__proto__ など）を含む設計データは受け付けません');
+  let document: SiteDocument;
+  try {
+    ({ document } = migrateDocument(raw));
+  } catch (err) {
+    if (!(err instanceof MigrationError)) throw err;
+    throw new AppError(
+      400,
+      'document_invalid',
+      'サイトのデータに読み取れない部分があるため、作成できませんでした',
+      err.issues ?? err.message,
+    );
+  }
+  const added = languageCount(document) - 1;
+  if (added > 0) assertWithinLimit(plan, 'languages', 1, added);
+  const files = await assetLookup(tx, ctx.orgId, document);
+  const missing = collectAssetRefs(document)
+    .filter((use) => !resolveVersion(files.get(use.assetId), use.version))
+    .map((use) => use.assetId);
+  if (missing.length > 0)
+    throw new AppError(
+      400,
+      'asset_missing',
+      'サイトで使っている素材の一部が見つからないため、作成できませんでした。もう一度お試しください',
+      { assetIds: [...new Set(missing)] },
+    );
+  return document;
+}
+
 export async function createSite(ctx: OrgContext, raw: unknown) {
   requirePermission(ctx, 'site.create');
   const input = CreateSiteInput.parse(raw);
   const created = await inOrg(ctx, async (tx) => {
-    await enforceLimit(tx, ctx.orgId, 'sites');
+    const plan = await enforceLimit(tx, ctx.orgId, 'sites');
     const slug = input.slug ?? randomSlug();
     const id = randomUUID();
     const [site] = await tx
@@ -100,10 +150,15 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
       .onConflictDoNothing({ target: [sites.orgId, sites.slug] })
       .returning();
     if (!site) throw conflict('slug_taken', 'このサイトIDは組織内で使用されています');
-    const { name, lang, template } = input;
-    const document = template
-      ? buildTemplate(template, { name, lang })
-      : createStarterDocument({ name, lang });
+    const { name, template } = input;
+    const given = input.document !== undefined;
+    const document = given
+      ? await checkedDocument(tx, ctx, input.document, plan)
+      : template
+        ? buildTemplate(template, { name, lang: input.lang })
+        : createStarterDocument({ name, lang: input.lang });
+    document.meta.name = name;
+    const lang = defaultLang(document);
     const [rev] = await tx
       .insert(siteRevisions)
       .values({
@@ -113,8 +168,7 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
         schemaVersion: document.schemaVersion,
         document,
         source: 'create',
-        summary:
-          input.lang && input.lang !== 'ja' ? `サイトを作成（${input.lang}）` : 'サイトを作成',
+        summary: lang === 'ja' ? 'サイトを作成' : `サイトを作成（${lang}）`,
         authorUserId: ctx.userId,
       })
       .returning();
@@ -129,7 +183,7 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
       action: 'site.create',
       targetType: 'site',
       targetId: site.id,
-      ...(template ? { data: { template } } : {}),
+      data: { ...(template ? { template } : {}), ...(given ? { from: 'document' } : {}) },
     });
     return { site: updated!, revision: rev!, document };
   });
@@ -159,6 +213,11 @@ export async function newSiteState(ctx: OrgContext) {
       .limit(1);
     return { first: !any, full: await limitReached(tx, ctx.orgId, 'sites') };
   });
+}
+
+/** How many languages a site of this organization can have */
+export async function languageLimit(ctx: OrgContext): Promise<number> {
+  return inOrg(ctx, async (tx) => (await loadEntitlements(tx, ctx.orgId)).limits.languages);
 }
 
 /** Archived sites: offline, not counted by the plan, and kept until someone restores them */
