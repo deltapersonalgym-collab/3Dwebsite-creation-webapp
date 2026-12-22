@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import {
-  GA4_CSP,
   handleCollect,
   MEASURE_SCRIPT,
   MEASURE_SCRIPT_PATH,
@@ -29,8 +28,18 @@ import { loadEntitlements } from '../billing/entitlements';
 import { handleDocumentDownload, handleFormRequest } from '../forms/submit';
 import { clientIpFrom } from '../http';
 import { log } from '../log';
+import { own } from '../own';
 import { getStorage, type ObjectStorage } from '../storage';
 import { HEAD_MARK } from './constants';
+import {
+  NOTICE_CSP,
+  pageFeatures,
+  POLICY_VERSION,
+  PUBLISHED_ASSET_CSP,
+  publishedPageCsp,
+  SITE_PERMISSIONS_POLICY,
+  type PageFeatures,
+} from './csp';
 import { normalizeHost, subdomainOf } from './hosts';
 import { lookupRedirectEvidence } from './redirect-evidence';
 import {
@@ -79,6 +88,8 @@ interface ServeState {
   bodyBytes: number;
   /** 以前の書き手の転送表の値の言語の証拠（公開版・旧URL・ページID → 言語。記録なしは null） */
   redirectEvidence: Map<string, string | null>;
+  /** What the HTML files contain (decides the Content-Security-Policy). Key: storage key, whose content never changes */
+  features: Map<string, PageFeatures>;
 }
 
 const g = globalThis as unknown as { __miraiServe?: ServeState };
@@ -88,6 +99,7 @@ function state(): ServeState {
     bodies: new Map(),
     bodyBytes: 0,
     redirectEvidence: new Map(),
+    features: new Map(),
   };
   return g.__miraiServe;
 }
@@ -132,6 +144,7 @@ export function resetServeCacheForTests() {
 const MAX_HOSTS = 10_000;
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_CACHED_OBJECT = 4 * 1024 * 1024;
+const MAX_FEATURES = 20_000;
 
 export interface ServeDeps {
   db: Database;
@@ -140,6 +153,8 @@ export interface ServeDeps {
   sitesBaseDomain: string;
   /** 正規URLの scheme。本番（APP_BASE_URL が https）は https */
   httpsOnly: boolean;
+  /** Port in the public address (APP_BASE_URL), '' for the default port. Another port in the Host header is ignored */
+  publicPort?: string;
   now: () => number;
 }
 
@@ -151,6 +166,7 @@ export function defaultServeDeps(): ServeDeps {
     cacheMs: c.PUBLIC_HOST_CACHE_MS,
     sitesBaseDomain: c.SITES_BASE_DOMAIN,
     httpsOnly: c.APP_BASE_URL.startsWith('https://'),
+    publicPort: new URL(c.APP_BASE_URL).port,
     now: Date.now,
   };
 }
@@ -249,7 +265,11 @@ async function readFile(deps: ServeDeps, file: PublicationFile): Promise<Buffer 
     s.bodies.set(file.key, hit);
     return hit;
   }
-  const obj = await deps.storage.get(file.key);
+  const obj = await deps.storage.get(file.key).catch((err: unknown) => {
+    // 保存先の障害は「ファイルがない」と同じ案内（503）にする
+    log.error('serve.storage_failed', { key: file.key, error: String(err) });
+    return null;
+  });
   if (!obj) return null;
   if (obj.body.length <= MAX_CACHED_OBJECT) {
     s.bodies.set(file.key, obj.body);
@@ -263,31 +283,18 @@ async function readFile(deps: ServeDeps, file: PublicationFile): Promise<Buffer 
   return obj.body;
 }
 
-/**
- * 公開ページの CSP。拡張のブロックの枠（frame-src）と GA4 の送り先は、そのページで動かすときだけ加える。
- */
-export function htmlCsp(opts: { frameOrigins?: string[]; ga4?: boolean } = {}): string {
-  const ga = opts.ga4 ? GA4_CSP : { script: [], img: [], connect: [] };
-  const join = (xs: string[]) => (xs.length ? ` ${xs.join(' ')}` : '');
-  return [
-    "default-src 'self'",
-    // three.js のデコーダー（WebAssembly）と、それを動かす Worker（blob:）
-    `script-src 'self' 'wasm-unsafe-eval'${join(ga.script)}`,
-    "worker-src 'self' blob:",
-    // テーマの色は style 属性の CSS 変数で渡す
-    "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob:${join(ga.img)}`,
-    `connect-src 'self' data: blob:${join(ga.connect)}`,
-    "font-src 'self'",
-    `frame-src 'self'${join(opts.frameOrigins ?? [])}`,
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'self'",
-  ].join('; ');
+/** What a page contains. null: the file cannot be read right now */
+async function featuresOf(deps: ServeDeps, file: PublicationFile): Promise<PageFeatures | null> {
+  const s = state();
+  const hit = s.features.get(file.key);
+  if (hit) return hit;
+  const body = await readFile(deps, file);
+  if (!body) return null;
+  const features = pageFeatures(body.toString('utf8'));
+  if (s.features.size >= MAX_FEATURES) s.features.clear();
+  s.features.set(file.key, features);
+  return features;
 }
-
-const ASSET_CSP = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
 
 function securityHeaders(https: boolean): Record<string, string> {
   return {
@@ -313,7 +320,7 @@ function notice(status: number, title: string, body: string, extra: Record<strin
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'content-security-policy': NOTICE_CSP,
       'x-content-type-options': 'nosniff',
       ...extra,
     },
@@ -327,9 +334,13 @@ function requestScheme(req: Request, deps: ServeDeps): 'http' | 'https' {
   return new URL(req.url).protocol === 'https:' ? 'https' : 'http';
 }
 
-function portOf(rawHost: string): string {
-  const m = /:(\d+)$/.exec(rawHost.trim());
-  return m ? `:${m[1]}` : '';
+/**
+ * Port for the absolute URLs of the site (canonical, sitemap, redirects, download links in mails). The Host header is
+ * written by the client and these answers may be stored by a cache in front of us, so only our own port is repeated.
+ */
+function portOf(rawHost: string, deps: ServeDeps): string {
+  const port = /:(\d+)$/.exec(rawHost.trim())?.[1];
+  return port && port === deps.publicPort ? `:${port}` : '';
 }
 
 const shortHash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 10);
@@ -391,7 +402,7 @@ export async function serveSite(
     return notice(404, 'このサイトはまだ公開されていません', '公開までしばらくお待ちください。');
   }
   const manifest = pub.manifest;
-  const port = portOf(rawHost);
+  const port = portOf(rawHost, deps);
   const search = new URL(req.url).search;
   const origin = `${scheme}://${host}${port}`;
 
@@ -432,7 +443,7 @@ export async function serveSite(
 
   // 素材・実行ファイル（内容のハッシュを含むURL。どのホスト名でも同じ内容）
   if (pathname.startsWith('/_m/')) {
-    const file = manifest.files[pathname.slice('/_m/'.length)];
+    const file = own(manifest.files, pathname.slice('/_m/'.length));
     if (!file) return new Response('Not Found', { status: 404, headers: securityHeaders(https) });
     const etag = `"${file.etag}"`;
     const headers: Record<string, string> = {
@@ -440,7 +451,7 @@ export async function serveSite(
       'cache-control': 'public, max-age=31536000, immutable',
       etag,
       ...securityHeaders(https),
-      ...(pathname.startsWith('/_m/a/') ? { 'content-security-policy': ASSET_CSP } : {}),
+      ...(pathname.startsWith('/_m/a/') ? { 'content-security-policy': PUBLISHED_ASSET_CSP } : {}),
     };
     if (req.headers.get('if-none-match') === etag)
       return new Response(null, { status: 304, headers });
@@ -488,12 +499,12 @@ export async function serveSite(
   } catch {
     slug = '\u0000';
   }
-  const page = manifest.pages[slug];
+  const page = own(manifest.pages, slug);
 
   // URL を変えたページは、旧URLから今のURLへ恒久的に転送する
   // 転送先は同じ言語のページだけ（/ko/旧URL → /ko/新URL。公開しない言語・別の言語のページへは転送しない）
   // 以前の書き手の値（言語なし・旧URLの先頭が言語のコード）は、その転送と転送先のページの記録で言語を確かめる。確かめられなければ 404
-  const movedTo = page ? undefined : manifest.redirects?.[slug];
+  const movedTo = page ? undefined : own(manifest.redirects, slug);
   if (movedTo) {
     const evidence = needsRedirectEvidence(manifest, slug, movedTo)
       ? await redirectEvidenceFor(deps, entry, pub.id, slug, movedTo)
@@ -533,13 +544,25 @@ export async function serveSite(
     hasBlocks || ga4
       ? extensionStateKey(entry.extensions, hasBlocks ? signingDay(nowMs) : 0, ga4)
       : '';
-  const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}:${extKey}`)}"`;
+  const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}:${extKey}:${POLICY_VERSION}`)}"`;
+  const features = await featuresOf(deps, file);
   const headers: Record<string, string> = {
     'content-type': 'text/html; charset=utf-8',
     // 公開・復元をすぐ反映するため、毎回 ETag で確認してもらう（変わっていなければ 304）
     'cache-control': 'public, max-age=0, must-revalidate',
     etag,
-    'content-security-policy': htmlCsp({ ga4: !!ga4, frameOrigins: frameOrigins(plan) }),
+    // Without the file the answer is a notice or a 304. A browser that gets the 304 keeps the policy it has stored,
+    // which is the current one: the ETag covers everything the policy depends on
+    ...(features
+      ? {
+          'content-security-policy': publishedPageCsp(features, {
+            script: !!measure || plan.length > 0,
+            ga4: !!ga4,
+            frameOrigins: frameOrigins(plan),
+          }),
+        }
+      : {}),
+    'permissions-policy': SITE_PERMISSIONS_POLICY,
     'x-mirai-publication': String(pub.number),
     ...securityHeaders(https),
   };

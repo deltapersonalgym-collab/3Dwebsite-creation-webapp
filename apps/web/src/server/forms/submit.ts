@@ -24,6 +24,8 @@ import { withOrg } from '../db/tenant';
 import { clientIpFrom } from '../http';
 import { enqueueJob } from '../jobs/queue';
 import { log } from '../log';
+import { own } from '../own';
+import { NOTICE_CSP } from '../publish/csp';
 import type { ObjectStorage } from '../storage';
 import { pagePath } from '../publish/seo';
 import { verifyToken } from '../crypto/secrets';
@@ -73,8 +75,7 @@ export function formPage(
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'content-security-policy':
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'",
+      'content-security-policy': NOTICE_CSP,
       'x-content-type-options': 'nosniff',
       'x-robots-tag': 'noindex',
       ...extraHeaders,
@@ -200,7 +201,7 @@ async function readValues(req: Request): Promise<((name: string) => string | nul
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
     const obj = data as Record<string, unknown>;
     return (name) => {
-      const v = obj[name];
+      const v = own(obj, name);
       if (v === undefined || v === null || v === false) return null;
       return v === true ? 'on' : String(v);
     };
@@ -230,7 +231,7 @@ export async function handleFormRequest(
   deps: FormRequestDeps,
 ): Promise<Response> {
   const m = /^\/_m\/f\/([A-Za-z0-9_-]{1,80})(\/done)?$/.exec(pathname);
-  const form = m ? forms?.[m[1]!] : undefined;
+  const form = m ? own(forms, m[1]!) : undefined;
   // 訪問者が見ていたページの言語（?l=ko）。その言語の版がないフォームは既定の言語で応答する
   const qLang = new URL(req.url).searchParams.get('l');
   const lang: SiteLang | undefined =

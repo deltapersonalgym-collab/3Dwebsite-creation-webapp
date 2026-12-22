@@ -15,6 +15,7 @@ import type { Database } from '../db/client';
 import type { AnalyticsMode, PublicationManifest } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { log } from '../log';
+import { own } from '../own';
 
 /** 端末に保存する同意の選択のキー */
 export const CONSENT_KEY = 'mirai-measure-consent';
@@ -295,7 +296,7 @@ export async function handleCollect(
     return NO_CONTENT();
   }
   // 公開版にあるページだけを数える（任意の文字列を記録しない）
-  if (!manifest.pages[slug]) return NO_CONTENT();
+  if (!own(manifest.pages, slug)) return NO_CONTENT();
   const ipKey = createHash('sha256')
     .update(`${site.siteId}:${clientIp}`)
     .digest('hex')
