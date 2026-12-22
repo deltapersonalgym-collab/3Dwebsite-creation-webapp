@@ -62,6 +62,17 @@ export function formatNumber(n: number, locale: UiLocale, opts?: Intl.NumberForm
   return new Intl.NumberFormat(INTL_LOCALE[locale], opts).format(n);
 }
 
+/** The size of a file, in the unit that suits it: 48 KB, 2.4 MB, 312 MB */
+export function formatBytes(bytes: number, locale: UiLocale) {
+  const kb = bytes / 1024;
+  const mb = kb / 1024;
+  return new Intl.NumberFormat(INTL_LOCALE[locale], {
+    style: 'unit',
+    unit: mb < 1 ? 'kilobyte' : 'megabyte',
+    maximumFractionDigits: mb < 1 || mb >= 10 ? 0 : 1,
+  }).format(mb < 1 ? Math.ceil(kb) : mb);
+}
+
 /** 金額（円）。英語・韓国語の画面でも通貨は契約の通貨（円）のまま */
 export function formatYen(n: number, locale: UiLocale) {
   return new Intl.NumberFormat(INTL_LOCALE[locale], {

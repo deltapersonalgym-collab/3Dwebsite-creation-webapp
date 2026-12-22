@@ -628,6 +628,175 @@ p.billing__price:not(:has(strong)) {
   }
 }
 
+/* ---- Members ---- */
+.members__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px 160px auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.members__form > .adm-alert {
+  grid-column: 1 / -1;
+  order: 1;
+}
+.members__me {
+  margin-left: 8px;
+}
+.members__table {
+  table-layout: fixed;
+}
+.members__table td {
+  overflow-wrap: anywhere;
+}
+.members__table th:nth-child(1) {
+  width: 26%;
+}
+.members__table th:nth-child(3) {
+  width: 176px;
+}
+.members__table th:nth-child(4) {
+  width: 88px;
+}
+.members__table select {
+  width: 148px;
+}
+.members__pending {
+  margin-top: 40px;
+}
+/* The roles stand below the roles of the table */
+.members__pending .adm-items > li {
+  grid-template-columns: minmax(0, 1fr) 176px 72px;
+  gap: 4px 16px;
+}
+.members__pending li > .adm-btn {
+  justify-self: end;
+  margin-right: -11px;
+}
+@media (max-width: 900px) {
+  .members__form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .members__form > :is(:first-child, .adm-btn) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 640px) {
+  .adm-table.members__table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .members__table td:nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
+  .adm-table.members__table .adm-table__actions {
+    padding-top: 2px;
+  }
+  .members__pending .adm-items > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .members__pending li > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---- Audit log ---- */
+.audit__filters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+}
+.adm-alert.audit__limited {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.audit__table td {
+  overflow-wrap: anywhere;
+}
+.audit__table td:first-child {
+  white-space: nowrap;
+}
+.audit__details > span {
+  display: block;
+}
+@media (min-width: 641px) {
+  .audit__table {
+    table-layout: fixed;
+  }
+  .audit__table th:nth-child(1) {
+    width: 164px;
+  }
+  .audit__table th:nth-child(2) {
+    width: 22%;
+  }
+}
+@media (max-width: 1100px) {
+  .audit__filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .audit__filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* What happened and when in the first line, then who and the rest */
+  .adm-table.audit__table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 2px 12px;
+  }
+  .audit__table td {
+    grid-column: 1 / -1;
+  }
+  .audit__table td:nth-child(1) {
+    grid-area: 1 / 2;
+    font-size: 12px;
+  }
+  .audit__table td:nth-child(3) {
+    grid-area: 1 / 1;
+  }
+  .audit__details:not(:empty) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+}
+
+/* ---- Organization settings ---- */
+/* Below the words of the checkbox */
+.settings__under-check {
+  max-width: 454px;
+  margin: 4px 0 0 26px;
+}
+.settings__rules {
+  display: grid;
+  gap: 8px;
+  max-width: 480px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--vx-text-2);
+}
+.settings__part {
+  display: block;
+  width: fit-content;
+}
+.settings__missing {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  gap: 8px 24px;
+}
+.settings__missing > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
 /* ---- Two-step login ---- */
 .two-factor__lead {
   display: grid;

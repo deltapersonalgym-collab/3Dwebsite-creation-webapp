@@ -1,13 +1,22 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useOptimistic, useState, type ReactNode } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
+import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
+import { useAction } from '@/components/useAction';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { apiFetch } from '@/lib/api-client';
 import type { PlanFeatureDetails } from '@/server/billing/entitlements';
 import { PLANS } from '@/server/billing/plans';
+
+interface Org {
+  id: string;
+  name: string;
+  slug: string;
+  requirePublishApproval: boolean;
+}
 
 interface ExportView {
   id: string;
@@ -31,10 +40,8 @@ interface DeletionStatus {
   canRequest: boolean;
 }
 
-const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-
 export function SettingsClient(props: {
-  org: { id: string; name: string; slug: string; requirePublishApproval: boolean };
+  org: Org;
   canManage: boolean;
   canExport: boolean;
   isOwner: boolean;
@@ -46,20 +53,132 @@ export function SettingsClient(props: {
   /** Further settings, shown between the approval setting and the data export */
   children?: ReactNode;
 }) {
+  const { org } = props;
+  const base = `/api/v1/orgs/${org.id}`;
+  return (
+    <>
+      <Details org={org} base={base} canManage={props.canManage} />
+      <Approval
+        org={org}
+        base={base}
+        canManage={props.canManage}
+        readOnly={props.readOnly}
+        missing={props.approvalsMissing}
+      />
+      {props.children}
+      {props.canExport && <Exports base={base} initial={props.exports} />}
+      <Deletion org={org} base={base} isOwner={props.isOwner} deletion={props.deletion} />
+    </>
+  );
+}
+
+function Details({ org, base, canManage }: { org: Org; base: string; canManage: boolean }) {
+  const t = useT();
+  const { run, message } = useAction();
+  return (
+    <SettingsSection title={t('org.settings.info')} help={t('org.settings.infoHelp')}>
+      {message}
+      {canManage ? (
+        <AsyncForm
+          secondary
+          submitLabel={t('org.settings.save')}
+          onSubmit={async (data) => {
+            const slug = String(data.get('slug'));
+            const r = await apiFetch<{ org: { slug: string } }>(base, {
+              method: 'PATCH',
+              body: { name: String(data.get('name')), slug },
+            });
+            // The address of this page has changed
+            if (r.org.slug !== org.slug) window.location.assign(`/app/${r.org.slug}/settings`);
+            else run(async () => t('org.settings.saved'));
+          }}
+        >
+          <Field label={t('org.settings.name')}>
+            <input name="name" defaultValue={org.name} required />
+          </Field>
+          <Field label={t('org.settings.slug')}>
+            <span className="adm-affix">
+              <span>/app/</span>
+              <input name="slug" defaultValue={org.slug} required autoCapitalize="none" />
+            </span>
+          </Field>
+        </AsyncForm>
+      ) : (
+        <Rows>
+          <Row label={t('org.settings.name')}>{org.name}</Row>
+          <Row label={t('org.settings.slug')}>/app/{org.slug}</Row>
+        </Rows>
+      )}
+    </SettingsSection>
+  );
+}
+
+function Approval({
+  org,
+  base,
+  canManage,
+  readOnly,
+  missing,
+}: {
+  org: Org;
+  base: string;
+  canManage: boolean;
+  readOnly: boolean;
+  missing: PlanFeatureDetails | null;
+}) {
+  const t = useT();
+  const upgrade = useUpgradePrompt(org.id);
+  const { run, message } = useAction(upgrade.show);
+  const [required, show] = useOptimistic(org.requirePublishApproval);
+  return (
+    <SettingsSection title={t('org.settings.approval')} help={t('org.settings.approvalHelp')}>
+      {upgrade.element}
+      {message}
+      <div>
+        <label className="adm-check">
+          <input
+            type="checkbox"
+            data-testid="require-approval"
+            checked={required}
+            disabled={!canManage || readOnly}
+            onChange={(e) => {
+              const next = e.target.checked;
+              run(async () => {
+                show(next);
+                await apiFetch(base, { method: 'PATCH', body: { requirePublishApproval: next } });
+                return next ? t('org.settings.approvalOn') : t('org.settings.approvalOff');
+              });
+            }}
+          />
+          <span>{t('org.settings.approvalLabel')}</span>
+        </label>
+        <p className="adm-muted settings__under-check" data-testid="approval-separate">
+          {t('org.settings.approvalSeparate')}
+        </p>
+      </div>
+      {required && missing && (
+        <p className="adm-muted">
+          {t('org.settings.approvalKept', { plan: PLANS[missing.requiredPlan].name })}
+        </p>
+      )}
+      <details>
+        <summary>{t('org.settings.approvalRules')}</summary>
+        <ul className="settings__rules">
+          <li>{t('org.settings.approvalRule.changed')}</li>
+          <li>{t('org.settings.approvalRule.people')}</li>
+          <li>{t('org.settings.approvalRule.restore')}</li>
+        </ul>
+      </details>
+      {!canManage && <p className="adm-muted">{t('org.settings.approvalManagersOnly')}</p>}
+    </SettingsSection>
+  );
+}
+
+function Exports({ base, initial }: { base: string; initial: ExportView[] }) {
   const t = useT();
   const fmt = useFormat();
-  const dateTime = (iso: string | null) => (iso ? fmt.dateTime(iso, { style: 'long' }) : '');
-  /** 削除を止めている理由を理由コードから表示する（知らないコードはサーバーの文言のまま） */
-  const blockerText = (b: { code: string; message: string }) => {
-    const key = `org.blockers.delete.${b.code}` as MessageKey;
-    const text = t(key, { org: props.org.name });
-    return text === key ? b.message : text;
-  };
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
-  const [exports, setExports] = useState(props.exports);
-  const [requireApproval, setRequireApproval] = useState(props.org.requirePublishApproval);
-  const upgrade = useUpgradePrompt(props.org.id);
-  const base = `/api/v1/orgs/${props.org.id}`;
+  const { run, pending, message } = useAction();
+  const [exports, setExports] = useState(initial);
   const working = exports.some((x) => x.status === 'queued' || x.status === 'running');
 
   // 作成中の書き出しは、終わるまで数秒ごとに状態を読み直す
@@ -76,274 +195,178 @@ export function SettingsClient(props: {
     return () => clearInterval(t);
   }, [working, base]);
 
-  const run = async (fn: () => Promise<unknown>, ok: string, reload = true) => {
-    try {
-      await fn();
-      setMessage({ kind: 'ok', text: ok });
-      if (reload) window.location.reload();
-    } catch (e) {
-      if (upgrade.show(e)) return;
-      setMessage({
-        kind: 'error',
-        text: e instanceof ApiError ? e.message : t('org.settings.failed'),
-      });
-    }
-  };
-
   return (
-    <div className="adm-stack">
-      {upgrade.element}
-      {message && (
-        <div
-          role={message.kind === 'error' ? 'alert' : 'status'}
-          className={`adm-alert adm-alert--${message.kind}`}
+    <SettingsSection title={t('org.settings.export')} help={t('org.settings.exportHelp')}>
+      {message}
+      <p className="adm-muted">{t('org.settings.exportContents')}</p>
+      <div>
+        <button
+          type="button"
+          className="adm-btn"
+          disabled={working || pending}
+          onClick={() =>
+            run(async () => {
+              await apiFetch(`${base}/exports`, { method: 'POST', body: {} });
+              const r = await apiFetch<{ exports: ExportView[] }>(`${base}/exports`);
+              setExports(r.exports);
+              return t('org.settings.exportQueued');
+            })
+          }
         >
-          {message.text}
-        </div>
+          {working ? t('org.settings.exporting') : t('org.settings.exportStart')}
+        </button>
+      </div>
+      {exports.length > 0 && (
+        <table className="adm-table adm-table--stack" data-testid="exports">
+          <thead>
+            <tr>
+              <th>{t('org.settings.colRequest')}</th>
+              <th>{t('org.settings.colStatus')}</th>
+              <th>{t('org.settings.colDownload')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {exports.map((x) => (
+              <tr key={x.id}>
+                <td>
+                  {fmt.dateTime(x.createdAt)}
+                  <span className="adm-sub">{x.requestedByName}</span>
+                </td>
+                <td>
+                  <span
+                    className={`adm-badge ${
+                      x.status === 'succeeded'
+                        ? 'adm-badge--ok'
+                        : x.status === 'failed'
+                          ? 'adm-badge--danger'
+                          : ''
+                    }`}
+                  >
+                    {t(`org.settings.exportStatus.${x.status}`)}
+                  </span>
+                  {x.error && <span className="adm-sub">{x.error.message}</span>}
+                  {x.status === 'succeeded' && x.expiresAt && (
+                    <span className="adm-sub">
+                      {t('org.settings.exportUntil', { date: fmt.dateTime(x.expiresAt) })}
+                    </span>
+                  )}
+                </td>
+                <td>
+                  {x.status === 'succeeded' &&
+                    x.parts.map((p) => (
+                      <a
+                        key={p.index}
+                        className="adm-link settings__part"
+                        href={`${base}/exports/${x.id}/parts/${p.index}`}
+                        download
+                        data-testid="export-part"
+                      >
+                        {t('org.settings.exportPart', {
+                          index: p.index,
+                          total: x.parts.length,
+                          size: fmt.bytes(p.bytes),
+                        })}
+                      </a>
+                    ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
+    </SettingsSection>
+  );
+}
 
-      <section className="adm-card adm-stack" aria-labelledby="org-info">
-        <h2 className="adm-h2" id="org-info">
-          {t('org.settings.info')}
-        </h2>
-        {props.canManage ? (
-          <AsyncForm
-            submitLabel={t('org.settings.save')}
-            onSubmit={async (data) => {
-              const slug = String(data.get('slug'));
-              await apiFetch(base, {
-                method: 'PATCH',
-                body: { name: String(data.get('name')), slug },
-              });
-              window.location.assign(`/app/${slug}/settings`);
-            }}
-          >
-            <Field label={t('org.settings.name')}>
-              <input className="adm-input" name="name" defaultValue={props.org.name} required />
-            </Field>
-            <Field label={t('org.settings.slug')}>
-              <input className="adm-input" name="slug" defaultValue={props.org.slug} required />
-            </Field>
-          </AsyncForm>
-        ) : (
-          <p>{t('org.settings.summary', { name: props.org.name, slug: props.org.slug })}</p>
-        )}
-      </section>
-
-      <section className="adm-card adm-stack" aria-labelledby="approval">
-        <h2 className="adm-h2" id="approval">
-          {t('org.settings.approval')}
-        </h2>
-        <p className="adm-muted">{t('org.settings.approvalHelp')}</p>
-        <label className="adm-row">
-          <input
-            type="checkbox"
-            data-testid="require-approval"
-            checked={requireApproval}
-            disabled={!props.canManage || props.readOnly}
-            onChange={(e) => {
-              const next = e.target.checked;
-              void run(
-                async () => {
-                  const r = await apiFetch<{ org: { requirePublishApproval: boolean } }>(base, {
-                    method: 'PATCH',
-                    body: { requirePublishApproval: next },
-                  });
-                  setRequireApproval(r.org.requirePublishApproval);
-                },
-                next ? t('org.settings.approvalOn') : t('org.settings.approvalOff'),
-                false,
-              );
-            }}
-          />
-          <span>{t('org.settings.approvalLabel')}</span>
-        </label>
-        <p
-          className={`adm-alert ${requireApproval ? 'adm-alert--warn' : ''}`}
-          data-testid="approval-separate"
-          style={{ margin: 0 }}
-        >
-          {t('org.settings.approvalSeparate')}
-        </p>
-        {requireApproval && props.approvalsMissing && (
-          <p className="adm-muted">
-            {t('org.settings.approvalKept', {
-              plan: PLANS[props.approvalsMissing.requiredPlan].name,
-            })}
-          </p>
-        )}
-        {!props.canManage && <p className="adm-muted">{t('org.settings.approvalManagersOnly')}</p>}
-      </section>
-
-      {props.children}
-
-      {props.canExport && (
-        <section className="adm-card adm-stack" aria-labelledby="export">
-          <h2 className="adm-h2" id="export">
-            {t('org.settings.export')}
-          </h2>
-          <p className="adm-muted">{t('org.settings.exportHelp')}</p>
-          <div className="adm-row">
+function Deletion({
+  org,
+  base,
+  isOwner,
+  deletion,
+}: {
+  org: Org;
+  base: string;
+  isOwner: boolean;
+  deletion: DeletionStatus;
+}) {
+  const t = useT();
+  const fmt = useFormat();
+  const { run, pending, message } = useAction();
+  const dateTime = (iso: string | null) => (iso ? fmt.dateTime(iso, { style: 'long' }) : '');
+  /** 削除を止めている理由を理由コードから表示する（知らないコードはサーバーの文言のまま） */
+  const blockerText = (b: { code: string; message: string }) => {
+    const key = `org.blockers.delete.${b.code}` as MessageKey;
+    const text = t(key, { org: org.name });
+    return text === key ? b.message : text;
+  };
+  if (deletion.scheduledFor)
+    return (
+      <SettingsSection title={t('org.settings.deletion')}>
+        {message}
+        <div role="alert" className="adm-alert adm-alert--error" data-testid="deletion-scheduled">
+          {t('org.settings.deletionScheduled', {
+            at: dateTime(deletion.scheduledFor),
+            name: deletion.requestedByName ?? t('org.settings.deletionOwner'),
+            requestedAt: dateTime(deletion.requestedAt),
+          })}
+        </div>
+        {isOwner ? (
+          <div>
             <button
-              className="adm-btn adm-btn--primary"
-              disabled={working}
+              type="button"
+              className="adm-btn"
+              disabled={pending}
               onClick={() =>
-                run(
-                  async () => {
-                    await apiFetch(`${base}/exports`, { method: 'POST', body: {} });
-                    const r = await apiFetch<{ exports: ExportView[] }>(`${base}/exports`);
-                    setExports(r.exports);
-                  },
-                  t('org.settings.exportQueued'),
-                  false,
-                )
+                run(async () => {
+                  await apiFetch(`${base}/deletion`, { method: 'DELETE' });
+                  return t('org.settings.deletionCanceled');
+                })
               }
             >
-              {working ? t('org.settings.exporting') : t('org.settings.exportStart')}
+              {t('org.settings.deletionCancel')}
             </button>
           </div>
-          {exports.length > 0 && (
-            <div className="adm-scroll">
-              <table className="adm-table" data-testid="exports">
-                <thead>
-                  <tr>
-                    <th>{t('org.settings.colRequest')}</th>
-                    <th>{t('org.settings.colStatus')}</th>
-                    <th>{t('org.settings.colDownload')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {exports.map((x) => (
-                    <tr key={x.id}>
-                      <td>
-                        {dateTime(x.createdAt)}
-                        <br />
-                        <span className="adm-muted">{x.requestedByName}</span>
-                      </td>
-                      <td>
-                        <span
-                          className={`adm-badge ${
-                            x.status === 'succeeded'
-                              ? 'adm-badge--ok'
-                              : x.status === 'failed'
-                                ? 'adm-badge--danger'
-                                : 'adm-badge--warn'
-                          }`}
-                        >
-                          {t(`org.settings.exportStatus.${x.status}`)}
-                        </span>
-                        {x.error && <div className="adm-muted">{x.error.message}</div>}
-                        {x.status === 'succeeded' && x.expiresAt && (
-                          <div className="adm-muted">
-                            {t('org.settings.exportUntil', { date: dateTime(x.expiresAt) })}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        {x.status === 'succeeded' &&
-                          x.parts.map((p) => (
-                            <div key={p.index}>
-                              <a
-                                href={`${base}/exports/${x.id}/parts/${p.index}`}
-                                download
-                                data-testid="export-part"
-                              >
-                                {t('org.settings.exportPart', {
-                                  index: p.index,
-                                  total: x.parts.length,
-                                  size: mb(p.bytes),
-                                })}
-                              </a>
-                            </div>
-                          ))}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
-
-      <section className="adm-card adm-stack" aria-labelledby="deletion">
-        <h2 className="adm-h2" id="deletion">
-          {t('org.settings.deletion')}
-        </h2>
-        {props.deletion.scheduledFor ? (
-          <>
-            <div
-              role="alert"
-              className="adm-alert adm-alert--error"
-              data-testid="deletion-scheduled"
-            >
-              {t('org.settings.deletionScheduled', {
-                at: dateTime(props.deletion.scheduledFor),
-                name: props.deletion.requestedByName ?? t('org.settings.deletionOwner'),
-                requestedAt: dateTime(props.deletion.requestedAt),
-              })}
-            </div>
-            {props.isOwner ? (
-              <div className="adm-row">
-                <button
-                  className="adm-btn adm-btn--primary"
-                  onClick={() =>
-                    run(
-                      () => apiFetch(`${base}/deletion`, { method: 'DELETE' }),
-                      t('org.settings.deletionCanceled'),
-                    )
-                  }
-                >
-                  {t('org.settings.deletionCancel')}
-                </button>
-              </div>
-            ) : (
-              <p className="adm-muted">{t('org.settings.deletionCancelOwnerOnly')}</p>
-            )}
-          </>
         ) : (
-          <>
-            <p className="adm-muted">
-              {t('org.settings.deletionHelp', { days: props.deletion.graceDays })}
-            </p>
-            {props.deletion.blocker && (
-              <div className="adm-alert adm-alert--warn">{blockerText(props.deletion.blocker)}</div>
-            )}
-            {props.isOwner ? (
-              props.deletion.canRequest && (
-                <AsyncForm
-                  submitLabel={t('org.settings.deletionRequest')}
-                  onSubmit={async (data) => {
-                    await apiFetch(`${base}/deletion`, {
-                      method: 'POST',
-                      body: {
-                        password: String(data.get('password')),
-                        confirmName: String(data.get('confirmName')),
-                      },
-                    });
-                    window.location.reload();
-                  }}
-                >
-                  <Field label={t('org.settings.deletionConfirmName', { name: props.org.name })}>
-                    <input className="adm-input" name="confirmName" autoComplete="off" required />
-                  </Field>
-                  <Field label={t('org.settings.password')}>
-                    <input
-                      className="adm-input"
-                      name="password"
-                      type="password"
-                      autoComplete="current-password"
-                      required
-                    />
-                  </Field>
-                </AsyncForm>
-              )
-            ) : (
-              <p className="adm-muted">{t('org.settings.deletionRequestOwnerOnly')}</p>
-            )}
-          </>
+          <p className="adm-muted">{t('org.settings.deletionCancelOwnerOnly')}</p>
         )}
-      </section>
-    </div>
+      </SettingsSection>
+    );
+  return (
+    <SettingsSection
+      title={t('org.settings.deletion')}
+      help={t('org.settings.deletionHelp', { days: deletion.graceDays })}
+    >
+      {message}
+      {deletion.blocker ? (
+        <p>{blockerText(deletion.blocker)}</p>
+      ) : (
+        <p className="adm-muted">{t('org.settings.deletionEffects')}</p>
+      )}
+      {!isOwner && <p className="adm-muted">{t('org.settings.deletionRequestOwnerOnly')}</p>}
+      {isOwner && deletion.canRequest && (
+        <AsyncForm
+          danger
+          submitLabel={t('org.settings.deletionRequest')}
+          onSubmit={async (data) => {
+            await apiFetch(`${base}/deletion`, {
+              method: 'POST',
+              body: {
+                password: String(data.get('password')),
+                confirmName: String(data.get('confirmName')),
+              },
+            });
+            // The section says then when it happens
+            run(async () => null);
+          }}
+        >
+          <Field label={t('org.settings.deletionConfirmName', { name: org.name })}>
+            <input name="confirmName" autoComplete="off" required />
+          </Field>
+          <Field label={t('org.settings.password')}>
+            <input name="password" type="password" autoComplete="current-password" required />
+          </Field>
+        </AsyncForm>
+      )}
+    </SettingsSection>
   );
 }

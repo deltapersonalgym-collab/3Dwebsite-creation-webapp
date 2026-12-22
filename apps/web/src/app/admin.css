@@ -376,7 +376,7 @@ li.adm-card {
 .adm-field textarea {
   width: 100%;
   min-height: 36px;
-  padding: 7px 10px;
+  padding: 0 10px;
   font: inherit;
   color: var(--vx-text);
   background: var(--vx-field);
@@ -444,7 +444,43 @@ input[type='radio'] {
 }
 .adm-field textarea {
   min-height: 84px;
+  padding: 7px 10px;
   resize: vertical;
+}
+
+/* A field with a fixed beginning. The frame goes around both */
+.adm-field > .adm-affix {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  padding-left: 10px;
+  font-size: inherit;
+  color: var(--vx-text-3);
+  background: var(--vx-field);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius-s);
+  transition: border-color 0.12s var(--vx-ease);
+}
+.adm-field > .adm-affix:hover {
+  border-color: var(--vx-line-strong);
+}
+.adm-field > .adm-affix:focus-within {
+  border-color: var(--vx-select);
+}
+.adm-field .adm-affix input {
+  min-height: 34px;
+  padding-left: 1px;
+  background: none;
+  border: 0;
+}
+
+/* A choice inside a row: its frame only shows when it is used */
+.adm-input--quiet {
+  margin-left: -11px;
+}
+.adm-input--quiet:not(:hover, :focus) {
+  background-color: transparent;
+  border-color: transparent;
 }
 
 /* A checkbox or a radio button and its words */
@@ -1276,8 +1312,16 @@ input[type='radio'] {
 .adm-table :is(th, td):last-child {
   padding-right: 0;
 }
-/* Rows with controls or pictures */
+/* New rows are on their way */
+.adm-table[aria-busy='true'] tbody {
+  opacity: 0.5;
+  transition: opacity 0.12s 0.3s;
+}
+/* Rows with controls or pictures: as high as a control with some air, whatever is in them */
 .adm-table--middle td {
+  height: 48px;
+  padding-top: 6px;
+  padding-bottom: 6px;
   vertical-align: middle;
 }
 .adm-table .adm-num {
@@ -1292,6 +1336,10 @@ input[type='radio'] {
 }
 .adm-table__actions .adm-btn + .adm-btn {
   margin-left: 4px;
+}
+/* The word ends where the row ends */
+.adm-table__actions .adm-btn--ghost:last-child {
+  margin-right: -11px;
 }
 /* The second line of a cell */
 .adm-sub {
@@ -1324,6 +1372,7 @@ input[type='radio'] {
     border-bottom: 0;
   }
   .adm-table--stack td {
+    height: auto;
     padding: 2px 0;
     border: 0;
     overflow-wrap: anywhere;
@@ -1350,6 +1399,9 @@ input[type='radio'] {
   }
   .adm-table--stack .adm-table__actions {
     padding-top: 8px;
+  }
+  .adm-table--stack .adm-table__actions .adm-btn--ghost:first-child {
+    margin-left: -11px;
   }
 }
 .adm-list {

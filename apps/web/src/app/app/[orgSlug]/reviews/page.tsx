@@ -18,41 +18,49 @@ export default async function ReviewsPage({ params }: { params: Promise<{ orgSlu
   const { required, reviews } = await listPendingReviews(ctx);
   const approver = can(my.role, 'site.approve');
   return (
-    <main className="adm-main adm-stack">
-      <h1 className="adm-h1">{t('publish.reviews.title')}</h1>
-      <p className="adm-muted">
-        {required ? t('publish.reviews.required') : t('publish.reviews.optional')}
-        {approver ? t('publish.reviews.approver') : t('publish.reviews.viewer')}
-      </p>
-      <div className="adm-card adm-scroll">
-        <table className="adm-table" data-testid="pending-reviews">
+    <main className="adm-main">
+      <div className="adm-pagehead">
+        <div>
+          <h1 className="adm-h1">{t('publish.reviews.title')}</h1>
+          <p className="adm-muted">
+            {required ? t('publish.reviews.required') : t('publish.reviews.optional')}
+            {approver ? t('publish.reviews.approver') : t('publish.reviews.viewer')}
+          </p>
+        </div>
+      </div>
+      {reviews.length === 0 ? (
+        <p className="adm-empty" data-testid="pending-reviews">
+          {t('publish.reviews.empty')}
+        </p>
+      ) : (
+        <table
+          className="adm-table adm-table--middle adm-table--stack"
+          data-testid="pending-reviews"
+        >
           <thead>
             <tr>
               <th>{t('publish.reviews.colSite')}</th>
               <th>{t('publish.reviews.colVersion')}</th>
               <th>{t('publish.reviews.colRequest')}</th>
               <th>{t('publish.reviews.colNote')}</th>
-              <th />
+              <th>
+                <span className="vx-visually-hidden">{t('publish.reviews.colAction')}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
-            {reviews.length === 0 && (
-              <tr>
-                <td colSpan={5} className="adm-muted">
-                  {t('publish.reviews.empty')}
-                </td>
-              </tr>
-            )}
             {reviews.map((r) => (
               <tr key={r.id}>
                 <td>{r.siteName}</td>
                 <td>{t('publish.version', { number: String(r.revisionNumber) })}</td>
-                <td>
+                <td data-label={t('publish.reviews.colRequest')}>
                   {r.requestedByName}
-                  <div className="adm-muted">{dt(r.createdAt)}</div>
+                  <span className="adm-sub">{dt(r.createdAt)}</span>
                 </td>
-                <td>{r.requestNote ?? ''}</td>
-                <td>
+                <td data-label={r.requestNote ? t('publish.reviews.colNote') : undefined}>
+                  {r.requestNote}
+                </td>
+                <td className="adm-table__actions">
                   <Link
                     className="adm-btn adm-btn--small"
                     href={`/app/${orgSlug}/sites/${r.siteId}/publish#review`}
@@ -64,7 +72,7 @@ export default async function ReviewsPage({ params }: { params: Promise<{ orgSlu
             ))}
           </tbody>
         </table>
-      </div>
+      )}
     </main>
   );
 }

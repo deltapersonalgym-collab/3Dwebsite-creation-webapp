@@ -96,7 +96,8 @@ export const security = defineMessages({
     },
     org: {
       title: 'メンバーの2段階認証',
-      lead: '必須にすると、2段階認証を設定したメンバーだけがこの組織を開けます。未設定のメンバーは、期限まではこれまでどおり使えて、期限を過ぎると設定の画面に進みます。',
+      help: '必須にすると、2段階認証を設定したメンバーだけがこの組織を開けます。',
+      lead: '未設定のメンバーは、期限まではこれまでどおり使えます。期限を過ぎると、先に設定の画面に進みます。',
       optional: '任意です。',
       requiredNow: '必須です（{date}から）。',
       requiredFrom: '{date}から必須になります。',
@@ -209,7 +210,8 @@ export const security = defineMessages({
     },
     org: {
       title: 'Two-factor authentication for members',
-      lead: 'When it is required, only members who have set up two-factor authentication can open this organization. Members without it can carry on until the deadline; after that they are taken to the setup page first.',
+      help: 'When it is required, only members who have set it up can open this organization.',
+      lead: 'Members without it can carry on until the deadline. After that they are taken to the setup page first.',
       optional: 'Optional.',
       requiredNow: 'Required (since {date}).',
       requiredFrom: 'Required from {date}.',
@@ -321,7 +323,8 @@ export const security = defineMessages({
     },
     org: {
       title: '멤버의 2단계 인증',
-      lead: '필수로 하면 2단계 인증을 설정한 멤버만 이 조직을 열 수 있습니다. 설정하지 않은 멤버는 기한까지는 그대로 사용할 수 있고, 기한이 지나면 설정 화면으로 이동합니다.',
+      help: '필수로 하면 2단계 인증을 설정한 멤버만 이 조직을 열 수 있습니다.',
+      lead: '설정하지 않은 멤버는 기한까지는 그대로 사용할 수 있고, 기한이 지나면 먼저 설정 화면으로 이동합니다.',
       optional: '선택 사항입니다.',
       requiredNow: '필수입니다({date}부터).',
       requiredFrom: '{date}부터 필수입니다.',

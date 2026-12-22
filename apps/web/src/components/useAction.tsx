@@ -1,0 +1,44 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useState, useTransition, type ReactNode } from 'react';
+import { useT } from '@/i18n/client';
+import { ApiError } from '@/lib/api-client';
+import { Notice } from './Notice';
+
+type Said = { kind: 'ok' | 'error'; text: string };
+
+/**
+ * Something a person does on a page. `run` makes the request and loads the data of the page again, without losing what
+ * is open or half typed. What `fn` returns is said afterwards. Put `message` next to the control, where it is seen.
+ */
+export function useAction(
+  /** Deals with an error in another way, such as the offer of a plan. True: nothing more is said */
+  onError?: (e: unknown) => boolean,
+): {
+  run: (fn: () => Promise<string | null | void>) => void;
+  pending: boolean;
+  message: ReactNode;
+} {
+  const t = useT();
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [said, setSaid] = useState<Said | null>(null);
+  const run = (fn: () => Promise<string | null | void>) => {
+    setSaid(null);
+    start(async () => {
+      try {
+        const done = await fn();
+        router.refresh();
+        if (done) setSaid({ kind: 'ok', text: done });
+      } catch (e) {
+        if (onError?.(e)) return;
+        setSaid({
+          kind: 'error',
+          text: e instanceof ApiError ? e.message : t('common.unexpectedError'),
+        });
+      }
+    });
+  };
+  return { run, pending, message: said && <Notice kind={said.kind}>{said.text}</Notice> };
+}
