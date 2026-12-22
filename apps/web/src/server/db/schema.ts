@@ -1384,7 +1384,7 @@ export type ExtensionDelivery = typeof extensionDeliveries.$inferSelect;
 /** 契約の出どころ。stripe: 決済サービスで申込、manual: 請求書払いなどで運営者が設定 */
 export const billingSource = pgEnum('billing_source', ['stripe', 'manual']);
 
-/** 組織の契約（1組織に1行。行がなければ無料プラン） */
+/** 組織の契約（1組織に1行。行がなければ Free プラン） */
 export const billingAccounts = pgTable(
   'billing_accounts',
   {

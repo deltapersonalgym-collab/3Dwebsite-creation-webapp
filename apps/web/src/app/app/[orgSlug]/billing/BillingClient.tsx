@@ -75,7 +75,7 @@ function UsageRow({
 }) {
   const t = useT();
   if (max === 0 && used === 0) {
-    // プランの対象外（例：無料プランの独自ドメイン）。上限に達したようには見せない
+    // プランの対象外（例：Free プランの独自ドメイン）。上限に達したようには見せない
     return (
       <tr>
         <th scope="row">{label}</th>
