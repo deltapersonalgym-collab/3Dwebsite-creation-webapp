@@ -3,7 +3,7 @@
 import type { SiteLang } from '@mirai/site-schema';
 import { defaultLang, siteLangs } from '@mirai/site-schema';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { BrandSymbol } from '@/components/Brand';
 import { DocumentLink } from '@/components/DocumentLink';
 import { Icon } from '@/components/Icon';
@@ -271,10 +271,15 @@ function LanguagePicker() {
   );
 }
 
+const NOTHING = () => () => {};
+
 function SaveStatus() {
   const t = useT();
   const format = useFormat();
   const { state } = useDoc();
+  const { keeping } = useStudio().backend;
+  const read = () => keeping?.get() ?? null;
+  const here = useSyncExternalStore(keeping?.subscribe ?? NOTHING, read, read);
   // Saving usually takes a moment. Saying so each time would only flicker
   const [slow, setSlow] = useState(false);
   const saving = state.save === 'saving';
@@ -285,7 +290,7 @@ function SaveStatus() {
   }, [saving]);
   const text =
     state.save === 'saved' || (saving && !slow)
-      ? t('canvas.save.saved')
+      ? t(here ? `demo.save.${here}` : 'canvas.save.saved')
       : t(`canvas.save.state.${state.save as 'saving' | 'offline' | 'signedOut' | 'conflict'}`);
   return (
     <span
