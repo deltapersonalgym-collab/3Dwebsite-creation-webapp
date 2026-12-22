@@ -30,6 +30,7 @@ import { handleDocumentDownload, handleFormRequest } from '../forms/submit';
 import { clientIpFrom } from '../http';
 import { log } from '../log';
 import { getStorage, type ObjectStorage } from '../storage';
+import { addBadge, madeWithBadge } from './badge';
 import { HEAD_MARK } from './constants';
 import { normalizeHost, subdomainOf } from './hosts';
 import { lookupRedirectEvidence } from './redirect-evidence';
@@ -66,6 +67,8 @@ export interface SiteEntry {
   secretOf: (e: ServeExtension) => string | null;
   /** 契約の終了で配信を止めている（M08。訪問者には公開の終了だけを伝える） */
   stopped: boolean;
+  /** The plan puts "Made with voxigon" on the pages (T-87) */
+  badge: boolean;
 }
 
 interface Cached {
@@ -157,7 +160,7 @@ export function defaultServeDeps(): ServeDeps {
 
 async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | null> {
   const sub = subdomainOf(host, deps.sitesBaseDomain);
-  const { rows, extensions, stopped } = await withSystem(deps.db, async (tx) => {
+  const { rows, extensions, stopped, badge } = await withSystem(deps.db, async (tx) => {
     const found = await tx.execute<{
       id: string;
       org_id: string;
@@ -192,11 +195,12 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
     const id = found.rows[0]?.id;
     const orgId = found.rows[0]?.org_id;
     // 契約は拡張より先に読む（拡張の読み込みは組織をまたぐ読み取りを途中で戻すため）
-    const stopped = orgId ? !(await loadEntitlements(tx, orgId)).servesPublicSites : false;
+    const entitlements = orgId ? await loadEntitlements(tx, orgId) : null;
     return {
       rows: found,
       extensions: id ? await loadServeExtensions(tx, id) : [],
-      stopped,
+      stopped: entitlements ? !entitlements.servesPublicSites : false,
+      badge: entitlements ? !entitlements.features.removeBadge : false,
     };
   });
   const r = rows.rows[0];
@@ -217,6 +221,7 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
     extensions,
     secretOf: secretReader(),
     stopped,
+    badge,
   };
 }
 
@@ -533,7 +538,10 @@ export async function serveSite(
     hasBlocks || ga4
       ? extensionStateKey(entry.extensions, hasBlocks ? signingDay(nowMs) : 0, ga4)
       : '';
-  const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}:${extKey}`)}"`;
+  // The badge comes and goes with the plan, so it is part of the ETag too
+  const badge = entry.badge ? madeWithBadge(getConfig().APP_BASE_URL) : null;
+  const badgeKey = badge ? `:${badge.style}${badge.link}` : '';
+  const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}:${extKey}${badgeKey}`)}"`;
   const headers: Record<string, string> = {
     'content-type': 'text/html; charset=utf-8',
     // 公開・復元をすぐ反映するため、毎回 ETag で確認してもらう（変わっていなければ 304）
@@ -571,6 +579,7 @@ export async function serveSite(
     }
     if (measure) html = html.replace('</body>', `${measure}</body>`);
   }
+  if (badge) html = addBadge(html, badge);
   headers['content-length'] = String(Buffer.byteLength(html));
   return withBody(req, html, { status, headers });
 }
