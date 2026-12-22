@@ -569,7 +569,7 @@
   opacity: 0.5;
   transition: opacity 0.12s 0.3s;
 }
-.insights .adm-part > p {
+.insights .adm-part > p:not(.adm-part__lead) {
   max-width: 60ch;
 }
 .adm-meta.insights__source {
@@ -985,6 +985,11 @@ p.billing__price:not(:has(strong)) {
   padding: 32px 0;
   border-top: 1px solid var(--vx-line);
 }
+@media (max-width: 900px) {
+  .billing__compare {
+    padding: 24px 0;
+  }
+}
 .billing__compare-head {
   display: grid;
   align-content: start;
@@ -996,7 +1001,7 @@ p.billing__price:not(:has(strong)) {
 }
 .billing__plans {
   list-style: none;
-  margin: 0;
+  margin: 0 0 -24px;
   padding: 0;
 }
 .billing__plan > :is(h3, p) {
@@ -1371,6 +1376,11 @@ p.billing__price:not(:has(strong)) {
 .settings__under-check {
   max-width: 454px;
   margin: 4px 0 0 26px;
+}
+@media (pointer: coarse) {
+  .settings__under-check {
+    margin-top: -7px;
+  }
 }
 .settings__rules {
   display: grid;

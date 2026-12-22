@@ -145,7 +145,7 @@ export const extend = defineMessages({
       },
       proposals: {
         heading: '改善案',
-        lead: 'この期間のデータから見つけた改善点です。順位や問い合わせの数を保証するものではありません。',
+        lead: 'この期間のデータから見つけた改善点です。順位や問い合わせの数は保証しません。',
         empty: 'この期間のデータから出せる改善案はありません（少ないデータでは案を出しません）。',
         simulated: '模擬データに基づく案',
         evidence: '根拠（{start} 〜 {end}）',

@@ -265,7 +265,7 @@
 /* ---- Page ---- */
 /* Japanese breaks between phrases, and a text does not end with a single character on its own line */
 :where(.adm-main, .adm-auth, .adm-dialog, .enterprise)
-  :where(h1, h2, p, li, dt, dd, .adm-alert, .adm-check, .adm-sub),
+  :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub),
 .billing-banner {
   text-wrap: pretty;
   word-break: auto-phrase;
@@ -274,7 +274,7 @@
   text-wrap: balance;
 }
 :where(.adm-main, .adm-auth, .adm-dialog, .enterprise):lang(ko)
-  :where(h1, h2, p, li, dt, dd, .adm-alert, .adm-check, .adm-sub),
+  :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub),
 .billing-banner:lang(ko) {
   word-break: keep-all;
 }
@@ -1123,6 +1123,11 @@ input[type='radio'] {
 .adm-part {
   padding: 32px 0;
   border-top: 1px solid var(--vx-line);
+}
+@media (max-width: 900px) {
+  .adm-part {
+    padding: 24px 0;
+  }
 }
 .adm-part__head {
   display: flex;
