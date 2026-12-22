@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { DocumentLink } from '@/components/DocumentLink';
 
 const LINKS = [
   { href: '/ops/customers', label: '顧客管理' },
@@ -14,13 +14,13 @@ export function OpsNav() {
   return (
     <nav className="ops-nav" aria-label="運営メニュー">
       {LINKS.map((l) => (
-        <Link
+        <DocumentLink
           key={l.href}
           href={l.href}
           aria-current={path.startsWith(l.href) ? 'page' : undefined}
         >
           {l.label}
-        </Link>
+        </DocumentLink>
       ))}
     </nav>
   );

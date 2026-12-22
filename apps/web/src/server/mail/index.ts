@@ -28,8 +28,16 @@ export const logDriver: MailDriver = {
   },
 };
 
-export function smtpDriver(url: string, from: string): MailDriver {
-  const transport = nodemailer.createTransport(url);
+export function smtpDriver(url: string, from: string, requireTLS = false): MailDriver {
+  const transport = nodemailer.createTransport({
+    url,
+    // Links for a new password and the password of the mail account must not travel in the clear because somebody on
+    // the way hides STARTTLS. What the URL says wins: `?requireTLS=false` is for a relay inside the own network.
+    requireTLS,
+    // The mails are plain text written here: nothing in them may name a file or an address to load
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  });
   return {
     simulated: false,
     async send(msg) {
@@ -47,7 +55,9 @@ export function getMailDriver(): MailDriver {
   if (!driver) {
     const c = getConfig();
     driver =
-      c.MAIL_DRIVER === 'smtp' && c.SMTP_URL ? smtpDriver(c.SMTP_URL, c.MAIL_FROM) : logDriver;
+      c.MAIL_DRIVER === 'smtp' && c.SMTP_URL
+        ? smtpDriver(c.SMTP_URL, c.MAIL_FROM, c.APP_ENV === 'production')
+        : logDriver;
   }
   return driver;
 }

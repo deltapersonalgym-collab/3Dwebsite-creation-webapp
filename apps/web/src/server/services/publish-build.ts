@@ -484,12 +484,12 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           }
           return fail({ code: reason.code, message: reason.message, retryable: reason.retryable });
         }
+        // 原因（保存先のアドレスやパスを含む）はログだけに残す。公開の記録は組織の利用者が読める
         log.warn('publish.build_failed', { publicationId: pub.id, error: String(reason) });
         return fail({
           code: 'publish_build_failed',
           message: '公開ファイルの作成に失敗しました。配信中の公開版は変わっていません',
           retryable: true,
-          details: { cause: reason instanceof Error ? reason.message : String(reason) },
         });
       }
 

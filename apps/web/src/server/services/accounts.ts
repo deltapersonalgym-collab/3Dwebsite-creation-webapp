@@ -1,18 +1,26 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { hashPassword, randomToken, sha256, verifyPassword } from '../auth/crypto';
+import { limitFailures } from '../auth/rate-limit';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
-import { authTokens, memberships, organizations, sessions, users, type User } from '../db/schema';
+import {
+  authTokens,
+  loginChallenges,
+  memberships,
+  organizations,
+  sessions,
+  users,
+  type User,
+} from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
-import { badRequest, conflict } from '../errors';
+import { AppError, badRequest, conflict, unauthorized } from '../errors';
 import { queueEmail } from '../mail';
 import { emailVerifyMail, passwordResetMail } from '../mail/templates';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
 import { recordAudit } from './audit';
-
-export const SESSION_TTL_DAYS = 30;
-const SESSION_REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
+import { endOtherSessions, rotateSession, type NewSession } from './sessions';
+import { clearWrongCodes, notifySecurity, type Actor } from './two-factor';
 
 export const Email = z
   .email('メールアドレスの形式が正しくありません')
@@ -22,8 +30,20 @@ export const Password = z
   .string()
   .min(10, 'パスワードは10文字以上にしてください')
   .max(200, 'パスワードが長すぎます');
-export const DisplayName = z.string().trim().min(1, '名前を入力してください').max(80);
-export const OrgName = z.string().trim().min(1, '組織名を入力してください').max(100);
+/**
+ * Names of people and organizations are written into mails, also to people who do not know the sender (invitations).
+ * Line breaks and links would let anybody write a message of their own there, in our name.
+ */
+const nameText = (max: number, missing: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, missing)
+    .max(max)
+    .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, '名前に改行や制御文字は使えません')
+    .refine((v) => !v.includes('://'), '名前に URL は使えません');
+export const DisplayName = nameText(80, '名前を入力してください');
+export const OrgName = nameText(100, '組織名を入力してください');
 
 export const SignUpInput = z.object({
   email: Email,
@@ -113,7 +133,6 @@ export async function signUp(
       kind: 'email_verify',
       ...emailVerifyMail(
         opts.uiLocale ?? opts.mailLocale ?? 'ja',
-        user.displayName,
         `${getConfig().APP_BASE_URL}/verify-email?token=${token}`,
       ),
     });
@@ -140,42 +159,14 @@ export async function authenticate(
   return (await verifyPassword(password, user.passwordHash)) ? user : null;
 }
 
-export async function createSession(db: Database, userId: string, userAgent?: string | null) {
-  const token = randomToken();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 3600 * 1000);
-  await db.insert(sessions).values({
-    userId,
-    tokenHash: sha256(token),
-    expiresAt,
-    userAgent: userAgent?.slice(0, 300) ?? null,
-  });
-  return { token, expiresAt };
-}
-
-/** セッションを検証し、1日以上経っていれば有効期限を延長する。 */
-export async function getSessionUser(db: Database, token: string | undefined | null) {
-  if (!token || token.length > 200) return null;
-  const rows = await db
-    .select({ session: sessions, user: users })
-    .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, sql`now()`)));
-  const row = rows[0];
-  if (!row || row.user.disabledAt) return null;
-  if (Date.now() - row.session.lastSeenAt.getTime() > SESSION_REFRESH_AFTER_MS) {
-    await db
-      .update(sessions)
-      .set({
-        lastSeenAt: new Date(),
-        expiresAt: new Date(Date.now() + SESSION_TTL_DAYS * 24 * 3600 * 1000),
-      })
-      .where(eq(sessions.id, row.session.id));
-  }
-  return { user: row.user, sessionId: row.session.id };
-}
-
-export async function revokeSession(db: Database, token: string): Promise<void> {
-  await db.delete(sessions).where(eq(sessions.tokenHash, sha256(token)));
+/** Asks a logged-in user for the password again, before something that a borrowed or stolen login must not do */
+export async function confirmPassword(db: Database, user: User, password: string): Promise<void> {
+  const right = await limitFailures(
+    db,
+    [{ key: `password-check:${user.id}`, limit: 10, windowSeconds: 900 }],
+    async () => ((await verifyPassword(password, user.passwordHash)) ? true : null),
+  );
+  if (!right) throw new AppError(403, 'wrong_password', 'パスワードが違います');
 }
 
 /** 登録の有無にかかわらず同じ応答を返す（登録済みメールアドレスの列挙を防ぐ）。 */
@@ -196,27 +187,49 @@ export async function requestPasswordReset(
       kind: 'password_reset',
       ...passwordResetMail(
         isUiLocale(user.uiLocale) ? user.uiLocale : requestLocale,
-        user.displayName,
+        user.emailVerifiedAt ? user.displayName : null,
         `${getConfig().APP_BASE_URL}/reset-password?token=${token}`,
       ),
     });
   });
 }
 
+const openToken = (token: string, kind: 'password_reset' | 'email_verify') =>
+  and(
+    eq(authTokens.tokenHash, sha256(token)),
+    eq(authTokens.kind, kind),
+    isNull(authTokens.usedAt),
+    gt(authTokens.expiresAt, sql`now()`),
+  );
+
 async function consumeAuthToken(tx: Tx, token: string, kind: 'password_reset' | 'email_verify') {
   const [row] = await tx
     .update(authTokens)
     .set({ usedAt: new Date() })
-    .where(
-      and(
-        eq(authTokens.tokenHash, sha256(token)),
-        eq(authTokens.kind, kind),
-        isNull(authTokens.usedAt),
-        gt(authTokens.expiresAt, sql`now()`),
-      ),
-    )
+    .where(openToken(token, kind))
     .returning();
   return row ?? null;
+}
+
+/** Stores a new password. Reset links that were sent before, and logins that are half done, stop working */
+async function storePassword(tx: Tx, userId: string, passwordHash: string): Promise<User> {
+  const [user] = await tx
+    .update(users)
+    .set({ passwordHash, updatedAt: new Date() })
+    .where(eq(users.id, userId))
+    .returning();
+  await tx
+    .update(authTokens)
+    .set({ usedAt: new Date() })
+    .where(
+      and(
+        eq(authTokens.userId, userId),
+        eq(authTokens.kind, 'password_reset'),
+        isNull(authTokens.usedAt),
+      ),
+    );
+  await tx.delete(loginChallenges).where(eq(loginChallenges.userId, userId));
+  return user!;
 }
 
 /** パスワードを再設定し、既存のセッションをすべて無効にする。 */
@@ -224,16 +237,17 @@ export async function resetPassword(
   db: Database,
   token: string,
   newPassword: string,
-): Promise<void> {
+  locale: UiLocale = 'ja',
+): Promise<User> {
   const password = Password.parse(newPassword);
+  const invalid = () => badRequest('URLが無効か期限切れです。もう一度再設定を申請してください');
+  // Hashing is slow on purpose. Without a valid link, nobody gets to make the server do it
+  if ((await db.$count(authTokens, openToken(token, 'password_reset'))) === 0) throw invalid();
   const passwordHash = await hashPassword(password);
-  await withSystem(db, async (tx) => {
+  const user = await withSystem(db, async (tx) => {
     const row = await consumeAuthToken(tx, token, 'password_reset');
-    if (!row) throw badRequest('URLが無効か期限切れです。もう一度再設定を申請してください');
-    await tx
-      .update(users)
-      .set({ passwordHash, updatedAt: new Date() })
-      .where(eq(users.id, row.userId));
+    if (!row) throw invalid();
+    const user = await storePassword(tx, row.userId, passwordHash);
     await tx.delete(sessions).where(eq(sessions.userId, row.userId));
     await recordAudit(tx, {
       orgId: null,
@@ -242,6 +256,36 @@ export async function resetPassword(
       targetType: 'user',
       targetId: row.userId,
     });
+    await notifySecurity(tx, { user, locale }, 'password_changed');
+    return user;
+  });
+  await clearWrongCodes(db, user.id);
+  return user;
+}
+
+/** Changes the password of a logged-in user, who has just entered the current one. The other logins end */
+export async function changePassword(
+  db: Database,
+  actor: Actor,
+  sessionId: string,
+  newPassword: string,
+): Promise<NewSession> {
+  const passwordHash = await hashPassword(Password.parse(newPassword));
+  const userId = actor.user.id;
+  return withSystem(db, async (tx) => {
+    await storePassword(tx, userId, passwordHash);
+    await endOtherSessions(tx, userId, sessionId);
+    const session = await rotateSession(tx, sessionId);
+    if (!session) throw unauthorized();
+    await recordAudit(tx, {
+      orgId: null,
+      actorUserId: userId,
+      action: 'user.password_change',
+      targetType: 'user',
+      targetId: userId,
+    });
+    await notifySecurity(tx, actor, 'password_changed');
+    return session;
   });
 }
 
@@ -264,7 +308,6 @@ export async function resendEmailVerification(
       kind: 'email_verify',
       ...emailVerifyMail(
         isUiLocale(user.uiLocale) ? user.uiLocale : requestLocale,
-        user.displayName,
         `${getConfig().APP_BASE_URL}/verify-email?token=${token}`,
       ),
     });

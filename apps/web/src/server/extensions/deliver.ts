@@ -289,7 +289,7 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
         return fail(
           e?.code ?? 'network',
           `${target}に接続できませんでした：${e?.message ?? String(err)}`,
-          e?.code !== 'webhook_url_invalid',
+          e?.code !== 'webhook_url_invalid' && e?.code !== 'webhook_private',
         );
       }
       if (res.status >= 200 && res.status < 300) {

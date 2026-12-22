@@ -1,14 +1,8 @@
 import { getDb } from '@/server/db/client';
 import { isUiLocale, UI_LOCALE_COOKIE } from '@/i18n/locales';
-import {
-  api,
-  clientIp,
-  rateLimit,
-  readJson,
-  requestUiLocale,
-  setSessionCookie,
-} from '@/server/http';
-import { createSession, signUp } from '@/server/services/accounts';
+import { api, clientIp, rateLimit, readJson, requestUiLocale, startLogin } from '@/server/http';
+import { signUp } from '@/server/services/accounts';
+import { createSession } from '@/server/services/sessions';
 
 export const POST = api(async (req) => {
   await rateLimit(`signup:${await clientIp()}`, 10, 3600);
@@ -18,8 +12,8 @@ export const POST = api(async (req) => {
     uiLocale: isUiLocale(chosen) ? chosen : null,
     mailLocale: await requestUiLocale(req),
   });
-  const { token, expiresAt } = await createSession(getDb(), user.id, req.headers.get('user-agent'));
-  await setSessionCookie(token, expiresAt);
+  const session = await createSession(getDb(), user.id, req.headers.get('user-agent'));
+  await startLogin(session, user.email);
   return {
     user: { id: user.id, email: user.email, displayName: user.displayName },
     org: { id: org.id, slug: org.slug, name: org.name },

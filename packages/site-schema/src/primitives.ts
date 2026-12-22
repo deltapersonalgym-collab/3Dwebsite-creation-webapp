@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from './zod';
 import { ID_PATTERN } from './ids';
 
 export const ElementId = z.string().regex(ID_PATTERN, '要素IDの形式が不正です');

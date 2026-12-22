@@ -45,6 +45,14 @@ worker.start();
   );
 }
 
+// Daily removal of expired logins, links and counters
+{
+  const { scheduleAuthCleanup } = await import('../server/services/auth-cleanup');
+  await scheduleAuthCleanup(db).catch((err) =>
+    log.error('auth.cleanup_schedule_failed', { err: String(err) }),
+  );
+}
+
 // 稼働確認：取得ループが動いていれば 200。停止処理中は 503（配備先が再起動・切り替えの判断に使う）
 if (config.WORKER_HEALTH_PORT) {
   const { createServer } = await import('node:http');

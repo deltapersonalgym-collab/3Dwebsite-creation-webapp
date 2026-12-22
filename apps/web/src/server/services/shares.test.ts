@@ -1,10 +1,12 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createOwner, PNG_1x1 } from '../../../test/factories';
+import { createOwner, lastEmailTo, PNG_1x1, tokenFrom } from '../../../test/factories';
 import { testDb } from '../../../test/db';
+import { enableTwoFactor } from '../../../test/two-factor';
 import { emailOutbox, previewShares } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import { uploadAsset } from './assets';
+import { acceptInvitation, inviteMember } from './members';
 import {
   createShare,
   findShare,
@@ -17,6 +19,7 @@ import {
   verifyShareCode,
 } from './shares';
 import { applyEdit, createSite, getDraft } from './sites';
+import { setTwoFactorPolicy } from './two-factor-policy';
 
 const { db, close } = testDb();
 
@@ -118,6 +121,30 @@ describe('限定共有', () => {
       active: false,
     });
     expect(await revokeShare(outsider.ctx, s.site.id, other.id).catch((e) => e.status)).toBe(404);
+  });
+
+  it('2段階認証を必須にした組織では、未設定のメンバーにも確認コードを求める', async () => {
+    const o = await createOwner(db, { orgName: '2段階認証が必須の組織' });
+    const s = await createSite(o.ctx, { name: '社内の確認用' });
+    const share = await createShare(o.ctx, s.site.id, { label: '社内', emails: ['m@example.com'] });
+    const row = (await findShare(db, tokenOf(share.url)))!;
+    const member = await createOwner(db);
+    await inviteMember(o.ctx, { email: member.user.email, role: 'viewer' });
+    const mail = await lastEmailTo(db, member.user.email);
+    await acceptInvitation(db, member.user.id, tokenFrom(mail!.bodyText));
+    const asMember = { kind: 'member', userId: member.user.id };
+    expect(await shareViewer(db, row, undefined, member.user.id)).toEqual(asMember);
+
+    await enableTwoFactor(db, o.user);
+    await setTwoFactorPolicy(o.ctx, { required: true, graceDays: 0 });
+    expect(await shareViewer(db, row, undefined, member.user.id)).toBeNull();
+    // 確認コードで得た許可は、そのまま使える
+    const { cookie } = await grant(tokenOf(share.url), 'm@example.com');
+    expect(await shareViewer(db, row, cookie.value, member.user.id)).toMatchObject({
+      kind: 'email',
+    });
+    await enableTwoFactor(db, member.user);
+    expect(await shareViewer(db, row, undefined, member.user.id)).toEqual(asMember);
   });
 
   it('版を固定した共有は後の編集を見せず、固定しない共有は最新の下書きを見せる。期限切れは無効', async () => {

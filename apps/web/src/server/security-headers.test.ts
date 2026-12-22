@@ -1,0 +1,255 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  appSecurityHeaders,
+  DEFAULT_HSTS_MAX_AGE,
+  newNonce,
+  routeClass,
+  securityOptionsFromEnv,
+  type SecurityHeaderOptions,
+} from './security-headers';
+
+const NONCE = 'dGVzdC1ub25jZS0xMjM0NQ==';
+const production: SecurityHeaderOptions = {
+  https: true,
+  cspMode: 'enforce',
+  hstsMaxAge: DEFAULT_HSTS_MAX_AGE,
+  hstsPreload: false,
+  dev: false,
+};
+const headersOf = (pathname: string, over: Partial<SecurityHeaderOptions> = {}, proto = 'https') =>
+  appSecurityHeaders(pathname, { ...production, ...over }, { nonce: NONCE, forwardedProto: proto });
+
+const PERMISSIONS =
+  'accelerometer=(), autoplay=(), browsing-topics=(), camera=(), display-capture=(), encrypted-media=(), ' +
+  'geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), ' +
+  'publickey-credentials-create=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), ' +
+  'xr-spatial-tracking=()';
+const NO_STORE = 'private, no-cache, no-store, max-age=0, must-revalidate';
+const COMMON = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'cross-origin-resource-policy': 'same-origin',
+  'strict-transport-security': 'max-age=31536000',
+};
+const PAGE_CSP =
+  `default-src 'self'; script-src 'self' 'nonce-${NONCE}' 'strict-dynamic'; ` +
+  `style-src 'self' 'unsafe-inline'; style-src-elem 'self' 'nonce-${NONCE}'; style-src-attr 'unsafe-inline'; ` +
+  "img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; " +
+  "base-uri 'self'; form-action 'self'; frame-ancestors 'none'; report-uri /api/csp-report";
+const SCENE_CSP =
+  `default-src 'self'; script-src 'self' 'nonce-${NONCE}' 'strict-dynamic' 'wasm-unsafe-eval'; ` +
+  `style-src 'self' 'unsafe-inline'; style-src-elem 'self' 'nonce-${NONCE}'; style-src-attr 'unsafe-inline'; ` +
+  "img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data:; worker-src blob:; " +
+  "frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; " +
+  'report-uri /api/csp-report';
+const htmlHeaders = (csp: string) => ({
+  ...COMMON,
+  'content-security-policy': csp,
+  'permissions-policy': PERMISSIONS,
+  'cross-origin-opener-policy': 'same-origin',
+  'x-frame-options': 'DENY',
+  'cache-control': NO_STORE,
+});
+
+describe('response headers of the app host', () => {
+  it.each([
+    ['/login', 'page'],
+    ['/signup', 'page'],
+    ['/', 'page'],
+    ['/ops/customers', 'page'],
+    ['/app/account', 'page'],
+    ['/app/account/two-factor', 'page'],
+    ['/no-such-page', 'page'],
+    ['/app', 'scene'],
+    ['/app/acme', 'scene'],
+    ['/app/acme/sites/x/publish', 'scene'],
+    ['/preview/x', 'scene'],
+    ['/share/token', 'scene'],
+    ['/app/accounting-firm', 'scene'],
+    ['/api/v1/auth/me', 'api'],
+    ['/api/health', 'api'],
+    ['/api/v1/orgs/o/assets', 'api'],
+    ['/api/v1/orgs/o/assets/a/versions', 'api'],
+    ['/api/v1/orgs/o/assets/a/file', 'file'],
+    ['/api/v1/share/t/assets/a', 'file'],
+    ['/api/v1/integrations/search-console/callback', 'callback'],
+    ['/_next/static/chunks/a.js', 'static'],
+    ['/vendor/three/draco/draco_decoder.wasm', 'static'],
+    ['/brand/voxigon-logo.svg', 'static'],
+    ['/icon.svg', 'static'],
+    ['/%61pp/acme', 'scene'],
+    ['/api/v1/orgs/o/assets/a/%66ile', 'file'],
+  ])('%s is a "%s" route', (pathname, cls) => {
+    expect(routeClass(pathname)).toBe(cls);
+  });
+
+  it('page: no 3D, scripts only with the nonce, never stored, never framed', () => {
+    const h = headersOf('/login');
+    expect(h.response).toEqual(htmlHeaders(PAGE_CSP));
+    expect(h.request).toEqual({ 'content-security-policy': PAGE_CSP });
+  });
+
+  it('scene: adds WebAssembly, blob: workers and textures, and nothing else', () => {
+    const h = headersOf('/app/acme/sites/s1');
+    expect(h.response).toEqual(htmlHeaders(SCENE_CSP));
+    expect(h.request).toEqual({ 'content-security-policy': SCENE_CSP });
+  });
+
+  it('scripts can never be inline or built from text in production', () => {
+    for (const p of ['/login', '/app/acme/sites/s1']) {
+      const csp = headersOf(p).response['content-security-policy']!;
+      const script = csp.split('; ').find((d) => d.startsWith('script-src '))!;
+      expect(script).not.toContain("'unsafe-inline'");
+      expect(script).not.toContain("'unsafe-eval'");
+      expect(script).not.toMatch(/https?:|\*/);
+    }
+  });
+
+  it('api: a minimal policy and no storing', () => {
+    const h = headersOf('/api/v1/auth/me');
+    expect(h.response).toEqual({
+      ...COMMON,
+      'content-security-policy':
+        "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'cache-control': 'no-store',
+    });
+    expect(h.request).toEqual({});
+  });
+
+  it('file: uploaded files are sandboxed; the route decides about caching', () => {
+    expect(headersOf('/api/v1/orgs/o/assets/a/file').response).toEqual({
+      ...COMMON,
+      'content-security-policy':
+        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; " +
+        "form-action 'none'; frame-ancestors 'none'; sandbox",
+    });
+  });
+
+  it('callback: the short HTML answer may use style attributes only', () => {
+    expect(headersOf('/api/v1/integrations/search-console/callback').response).toEqual({
+      ...COMMON,
+      'content-security-policy':
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'cache-control': 'no-store',
+    });
+  });
+
+  it('static files keep the caching of Next', () => {
+    expect(headersOf('/_next/static/chunks/a.js').response).toEqual(COMMON);
+  });
+
+  it('pages whose address carries a token send no referrer', () => {
+    for (const p of ['/share/tok', '/invite', '/reset-password', '/verify-email'])
+      expect(headersOf(p).response['referrer-policy']).toBe('no-referrer');
+  });
+
+  it('report-only mode reports for pages and still forbids framing', () => {
+    const h = headersOf('/login', { cspMode: 'report-only' });
+    expect(h.response).toEqual({
+      ...COMMON,
+      'content-security-policy-report-only': PAGE_CSP,
+      'permissions-policy': PERMISSIONS,
+      'cross-origin-opener-policy': 'same-origin',
+      'x-frame-options': 'DENY',
+      'cache-control': NO_STORE,
+    });
+    // Next also reads the nonce from this header
+    expect(h.request).toEqual({ 'content-security-policy-report-only': PAGE_CSP });
+    // The API has nothing to try out
+    expect(
+      headersOf('/api/v1/auth/me', { cspMode: 'report-only' }).response['content-security-policy'],
+    ).toContain("default-src 'none'");
+  });
+
+  it('HSTS only over HTTPS; preload adds the subdomains and at least one year', () => {
+    const hsts = 'strict-transport-security';
+    expect(headersOf('/login', { https: false }).response[hsts]).toBeUndefined();
+    // A proxy says that this request came in without TLS
+    expect(headersOf('/login', {}, 'http').response[hsts]).toBeUndefined();
+    expect(headersOf('/login', { hstsPreload: true, hstsMaxAge: 60 }).response[hsts]).toBe(
+      'max-age=31536000; includeSubDomains; preload',
+    );
+    expect(headersOf('/login', { hstsMaxAge: 0 }).response[hsts]).toBe('max-age=0');
+  });
+
+  it('reads the options from the environment and falls back to the strict values', () => {
+    expect(
+      securityOptionsFromEnv({ APP_BASE_URL: 'https://app.example.jp', NODE_ENV: 'production' }),
+    ).toEqual(production);
+    expect(
+      securityOptionsFromEnv({
+        APP_BASE_URL: 'http://localhost:3000',
+        CSP_MODE: 'off',
+        HSTS_MAX_AGE: 'soon',
+        HSTS_PRELOAD: 'yes',
+        NODE_ENV: 'development',
+      }),
+    ).toEqual({ ...production, https: false, dev: true });
+    expect(securityOptionsFromEnv({ CSP_MODE: 'report-only' }).cspMode).toBe('report-only');
+  });
+
+  it('the nonce is new for every response and has 128 bits', () => {
+    const seen = new Set(Array.from({ length: 200 }, newNonce));
+    expect(seen.size).toBe(200);
+    for (const n of seen) expect(Buffer.from(n, 'base64')).toHaveLength(16);
+    const [a, b] = [1, 2].map(
+      () => appSecurityHeaders('/login', production).response['content-security-policy'],
+    );
+    expect(a).not.toBe(b);
+  });
+});
+
+describe('the routes that exist', () => {
+  const src = path.resolve(import.meta.dirname, '..');
+  const app = path.join(src, 'app');
+  const filesIn = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true, recursive: true })
+      .filter((e) => e.isFile())
+      .map((e) => path.join(e.parentPath, e.name));
+
+  it('files of /public keep the caching of static files', () => {
+    const dir = path.resolve(src, '../public');
+    const files = filesIn(dir).filter((f) => !path.basename(f).startsWith('.'));
+    expect(files.length).toBeGreaterThan(4);
+    for (const f of files) {
+      const address = `/${path.relative(dir, f).split(path.sep).join('/')}`;
+      expect(routeClass(address), address).toBe('static');
+    }
+  });
+
+  it('pages without the 3D policy never navigate on the client (the next page would keep their policy)', () => {
+    // The address of a file: route groups like "(auth)" are not part of it
+    const routeOf = (file: string) =>
+      `/${path
+        .relative(app, path.dirname(file))
+        .split(path.sep)
+        .filter((s) => !s.startsWith('('))
+        .join('/')}`;
+    const local = (from: string, name: string) => {
+      const base = name.startsWith('@/')
+        ? path.join(src, name.slice(2))
+        : path.resolve(path.dirname(from), name);
+      return ['.tsx', '.ts', '/index.tsx', '/index.ts'].map((e) => base + e).find(existsSync);
+    };
+    const pages = filesIn(app).filter(
+      (f) => f.endsWith('.tsx') && routeClass(routeOf(f)) === 'page',
+    );
+    expect(pages.length).toBeGreaterThan(20);
+    // Together with the components they use
+    const seen = new Set(pages);
+    const wrong: string[] = [];
+    for (const file of seen) {
+      const text = readFileSync(file, 'utf8');
+      if (/ from 'next\/link'|\brouter\.(?:push|replace)\(/.test(text))
+        wrong.push(path.relative(src, file));
+      for (const [, imported] of text.matchAll(/ from '((?:@\/|\.{1,2}\/)[^']+)'/g)) {
+        const found = local(file, imported!);
+        if (found?.endsWith('.tsx')) seen.add(found);
+      }
+    }
+    expect(wrong, 'use DocumentLink or window.location here').toEqual([]);
+    expect(seen.size).toBeGreaterThan(pages.length);
+  });
+});

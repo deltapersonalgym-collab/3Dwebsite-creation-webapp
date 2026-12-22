@@ -37,6 +37,8 @@ export const PERMISSIONS = [
   'org.export',
   /** 組織の削除の申請と取り消し（M09。所有者だけ） */
   'org.delete',
+  /** Whether members need two-factor login (owners only) */
+  'org.security',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -45,7 +47,9 @@ const VIEW: Permission[] = ['org.view', 'site.view'];
 
 export const ROLE_PERMISSIONS: Record<MemberRole, ReadonlySet<Permission>> = {
   owner: ALL,
-  admin: new Set(PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'org.delete')),
+  admin: new Set(
+    PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'org.delete' && p !== 'org.security'),
+  ),
   editor: new Set<Permission>([...VIEW, 'site.create', 'site.edit', 'asset.upload', 'forms.view']),
   approver: new Set<Permission>([...VIEW, 'site.approve', 'facts.verify']),
   publisher: new Set<Permission>([...VIEW, 'site.publish']),

@@ -3,24 +3,31 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { isPlanKey, PLANS } from './billing/plans';
+import { getConfig, operatorsNeedTwoFactor } from './config';
+import { resealAll } from './crypto/reseal';
 import type { Database } from './db/client';
-import { organizations, users } from './db/schema';
+import { organizations, sessions, users, userTwoFactor } from './db/schema';
 import { withSystem } from './db/tenant';
 import { AppError } from './errors';
+import { DOCUMENT_LINK_DAYS } from './forms/deliver';
 import { raiseOpsAlert } from './ops/alerts';
 import { parseUsageRecords, reconcileAiUsage } from './services/ai-reconcile';
 import { recordAudit } from './services/audit';
 import { grantManualPlan, reconcileBilling, revokeManualPlan } from './services/billing';
+import { resetTwoFactor, twoFactorStatus } from './services/two-factor';
 
 const USAGE = [
   '使い方:',
   '  operator grant <メールアドレス>          運営者にする',
   '  operator revoke <メールアドレス>         運営者から外す',
-  '  operator list                            運営者の一覧',
+  '  operator list                            運営者の一覧（2段階認証の有無を含む）',
+  '  two-factor status <メールアドレス>       2段階認証が有効か、リカバリーコードの残りの数',
+  '  two-factor reset <メールアドレス> <理由>  2段階認証を解除する（本人を確かめてから。すべての端末をログアウトさせ、本人にメールで知らせる）',
   '  plan grant <組織のスラッグ> <プラン> [メモ]  個別の契約（請求書払いなど）を設定する（free / starter / business）',
   '  plan revoke <組織のスラッグ>             個別の契約をやめる（決済サービスの契約があればその状態に戻す）',
   '  billing reconcile [組織のスラッグ]       決済サービスの状態と照合し、差を直して報告する',
   '  ops test-alert                           運営者への知らせ（ログとメール）を試験として出す',
+  '  ops reencrypt                            保存した秘密を今の DATA_ENCRYPTION_KEY で暗号化し直す（鍵の入れ替えの途中で実行する）',
   '  ai reconcile <利用の記録の JSON／CSV> [--dry-run]  推論サービスの利用の記録と照合し、押さえたままの推論を確かな原価で精算する',
 ].join('\n');
 
@@ -87,12 +94,38 @@ async function billingCommand(db: Database, action: string, args: string[]): Pro
   return { code: r.failed.length ? 1 : 0, message: lines.join('\n') };
 }
 
+async function reencryptCommand(db: Database): Promise<Result> {
+  const r = await resealAll(db);
+  await withSystem(db, (tx) =>
+    recordAudit(tx, {
+      orgId: null,
+      actorUserId: null,
+      action: 'platform.reencrypt',
+      targetType: 'platform',
+      targetId: null,
+      data: { via: 'admin-cli', ...r },
+    }),
+  );
+  const done = `暗号化し直した値：${r.resealed}件、すでに今の鍵の値：${r.current}件`;
+  if (r.unreadable.length === 0)
+    return {
+      code: 0,
+      message: `${done}。保存した値はすべて今の鍵で読めます。送付済みの資料のリンク（${DOCUMENT_LINK_DAYS}日間有効）が切れてから、DATA_ENCRYPTION_KEY_PREVIOUS を外してください`,
+    };
+  const rows = r.unreadable.map((u) => `${u.table} ${u.rows}件`).join('、');
+  return {
+    code: 1,
+    message: `${done}。どちらの鍵でも読めない値があります（${rows}）。原因が分かるまで DATA_ENCRYPTION_KEY_PREVIOUS を外さないでください`,
+  };
+}
+
 /**
  * 運営者への知らせの経路を確かめる（本番公開の前・監視の設定の後。運用手順 15・16章）。
  * 障害の知らせと同じ経路（ログ `ops.alert` と運営者全員へのメール）で、種類 `test` の知らせを出す。
  * 何も止めずに確かめられる。毎回送る（実行ごとに別のキー）。
  */
 async function opsCommand(db: Database, action: string): Promise<Result> {
+  if (action === 'reencrypt') return reencryptCommand(db);
   if (action !== 'test-alert') return { code: 2, message: USAGE };
   const operators = await withSystem(db, (tx) =>
     tx.select({ id: users.id }).from(users).where(eq(users.platformRole, 'operator')),
@@ -173,6 +206,31 @@ async function aiCommand(db: Database, action: string, args: string[]): Promise<
   };
 }
 
+/** For users who have lost both their phone and their recovery codes. The reason goes into the audit history */
+async function twoFactorCommand(db: Database, action: string, args: string[]): Promise<Result> {
+  const email = args[0]?.trim().toLowerCase();
+  const reason = args.slice(1).join(' ').trim();
+  if (!email || (action !== 'status' && !(action === 'reset' && reason)))
+    return { code: 2, message: USAGE };
+  const [user] = await db.select().from(users).where(eq(users.email, email));
+  if (!user) return { code: 1, message: `${email} の利用者が見つかりません` };
+  if (action === 'status') {
+    const s = await twoFactorStatus(db, user.id);
+    return {
+      code: 0,
+      message: s.enabledAt
+        ? `${email} の2段階認証は有効です（${s.enabledAt.toISOString()} から。リカバリーコードの残り ${s.recoveryCodesLeft}個）`
+        : `${email} の2段階認証は有効ではありません`,
+    };
+  }
+  return (await resetTwoFactor(db, user.id, reason))
+    ? {
+        code: 0,
+        message: `${email} の2段階認証を解除し、すべての端末をログアウトさせました。本人にメールで知らせます。パスワードでログインし、設定し直すよう案内してください`,
+      }
+    : { code: 1, message: `${email} の2段階認証は有効ではありません（何も変えていません）` };
+}
+
 export async function runAdminCommand(db: Database, argv: string[]): Promise<Result> {
   const [group, action, arg, ...rest] = argv;
   if (group === 'ai' && action)
@@ -182,6 +240,12 @@ export async function runAdminCommand(db: Database, argv: string[]): Promise<Res
       [arg, ...rest].filter((x): x is string => x !== undefined),
     );
   if (group === 'ops' && action) return opsCommand(db, action);
+  if (group === 'two-factor' && action)
+    return twoFactorCommand(
+      db,
+      action,
+      [arg, ...rest].filter((x): x is string => x !== undefined),
+    );
   if (group === 'plan' && action)
     return planCommand(
       db,
@@ -198,15 +262,22 @@ export async function runAdminCommand(db: Database, argv: string[]): Promise<Res
   if (action === 'list') {
     const rows = await withSystem(db, (tx) =>
       tx
-        .select({ email: users.email, name: users.displayName })
+        .select({
+          email: users.email,
+          name: users.displayName,
+          twoFactorSince: userTwoFactor.confirmedAt,
+        })
         .from(users)
+        .leftJoin(userTwoFactor, eq(userTwoFactor.userId, users.id))
         .where(eq(users.platformRole, 'operator'))
         .orderBy(users.email),
     );
     return {
       code: 0,
       message: rows.length
-        ? rows.map((r) => `${r.email}\t${r.name}`).join('\n')
+        ? rows
+            .map((r) => `${r.email}\t${r.name}\t2段階認証：${r.twoFactorSince ? '有効' : '未設定'}`)
+            .join('\n')
         : '運営者はいません',
     };
   }
@@ -237,9 +308,14 @@ export async function runAdminCommand(db: Database, argv: string[]): Promise<Res
       targetId: user.id,
       data: { via: 'admin-cli' },
     });
+    if (!role) return { code: 0, message: `${email} を運営者から外しました` };
+    if (!operatorsNeedTwoFactor(getConfig()))
+      return { code: 0, message: `${email} を運営者にしました` };
+    // The logins this account has now were not made for an operator: somebody else may hold one of them
+    await tx.delete(sessions).where(eq(sessions.userId, user.id));
     return {
       code: 0,
-      message: role ? `${email} を運営者にしました` : `${email} を運営者から外しました`,
+      message: `${email} を運営者にしました。運営者の画面には2段階認証が必要です。ログインし直して /ops/customers を開くと、設定の画面に進みます`,
     };
   });
 }

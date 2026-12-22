@@ -58,7 +58,8 @@ export function publishedForms(
 }
 
 const MAX = { textarea: 5000, other: 300 } as const;
-export const EMAIL = /^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/;
+/** The parts of the domain do not contain the dot, so there is only one way to read an address (linear time) */
+export const EMAIL = /^[^\s@<>()]+@[^\s@<>().]+(?:\.[^\s@<>().]+)+$/;
 const TEL = /^[0-9+\-() ０-９－（）]{6,24}$/;
 
 export interface ValidatedSubmission {
@@ -93,7 +94,10 @@ export function validateSubmission(
       continue;
     }
     const max = f.type === 'textarea' ? MAX.textarea : MAX.other;
-    if (value.length > max) errors.push(S.tooLong(f.label, max));
+    if (value.length > max) {
+      errors.push(S.tooLong(f.label, max));
+      continue;
+    }
     if (f.type === 'email') {
       if (!EMAIL.test(value)) errors.push(S.email(f.label));
       else requesterEmail ??= value.toLowerCase();
@@ -101,7 +105,7 @@ export function validateSubmission(
     if (f.type === 'tel' && !TEL.test(value)) errors.push(S.tel(f.label));
     if (f.type === 'select' && f.options && !f.options.includes(value))
       errors.push(S.choose(f.label));
-    fields.push({ name: f.name, label: f.label, value: value.slice(0, max) });
+    fields.push({ name: f.name, label: f.label, value });
   }
   return errors.length > 0
     ? { ok: false, errors }

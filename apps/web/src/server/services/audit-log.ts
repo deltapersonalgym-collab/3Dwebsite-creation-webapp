@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
+import { csvCell } from '../csv';
 import { auditEvents, sites } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest } from '../errors';
@@ -16,6 +17,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'org.update': '組織の名前・URLを変更',
   'org.approval.require': '公開に承認を必須にした',
   'org.approval.optional': '公開の承認を任意にした',
+  'org.two_factor.require': '2段階認証を必須にした',
+  'org.two_factor.optional': '2段階認証を任意にした',
   'org.export.request': 'データの書き出しを依頼',
   'org.export.download': '書き出したデータをダウンロード',
   'org.deletion.request': '組織の削除を申請',
@@ -273,13 +276,6 @@ export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
 /** CSV に書き出せる最大の行数。超えるときは期間などで絞ってもらう */
 export const AUDIT_CSV_MAX_ROWS = 20_000;
 
-/** 表計算ソフトで式として実行されないようにする（CSV インジェクション対策） */
-function cell(value: unknown): string {
-  let s = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
 const jst = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo',
   year: 'numeric',
@@ -336,8 +332,8 @@ export async function auditEventsCsv(ctx: OrgContext, raw: unknown): Promise<str
       r.revisionNumber,
       JSON.stringify(r.data),
     ]
-      .map(cell)
+      .map(csvCell)
       .join(','),
   );
-  return `\uFEFF${[header.map(cell).join(','), ...lines].join('\r\n')}\r\n`;
+  return `\uFEFF${[header.map(csvCell).join(','), ...lines].join('\r\n')}\r\n`;
 }

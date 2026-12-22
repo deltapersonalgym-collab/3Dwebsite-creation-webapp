@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { getDb } from '@/server/db/client';
 import { api, currentUser } from '@/server/http';
 import { notFound } from '@/server/errors';
+import { UPLOADED_FILE_CSP } from '@/server/security-headers';
 import { findShare, readSharedAsset, shareCookieName, shareViewer } from '@/server/services/shares';
 
 /** 限定共有の閲覧者に、共有された版が参照する素材だけを返す */
@@ -26,8 +27,7 @@ export const GET = api<{ token: string; assetId: string }>(async (req, { token, 
       'content-length': String(body.length),
       'cache-control': 'private, no-cache',
       'x-content-type-options': 'nosniff',
-      'content-security-policy':
-        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+      'content-security-policy': UPLOADED_FILE_CSP,
       etag: `"${version.sha256}"`,
     },
   });

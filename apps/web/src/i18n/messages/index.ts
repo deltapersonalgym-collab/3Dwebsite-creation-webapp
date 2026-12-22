@@ -12,6 +12,7 @@ import { nav } from './nav';
 import { org } from './org';
 import { panels } from './panels';
 import { publish } from './publish';
+import { security } from './security';
 import { sites } from './sites';
 import { studio } from './studio';
 
@@ -19,6 +20,7 @@ import { studio } from './studio';
 const ALL = {
   common,
   auth,
+  security,
   nav,
   errors,
   errorPage,

@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
+import { DocumentLink } from '@/components/DocumentLink';
 import { useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
@@ -20,7 +20,7 @@ function Verify() {
     return (
       <p role="status" className="adm-alert adm-alert--ok">
         {t('auth.verify.ok')}
-        <Link href="/app">{t('auth.verify.toApp')}</Link>
+        <DocumentLink href="/app">{t('auth.verify.toApp')}</DocumentLink>
       </p>
     );
   return (

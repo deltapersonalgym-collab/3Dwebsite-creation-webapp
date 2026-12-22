@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from './zod';
 import { AssetRef, Color, ElementId, Vec3 } from './primitives';
 
 /**

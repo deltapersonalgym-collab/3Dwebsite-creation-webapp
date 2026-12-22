@@ -91,14 +91,15 @@ export async function issueAccessToken(db: Database, authorization: string | nul
   const secret = i > 0 ? decoded.slice(i + 1) : '';
   if (!slug || !secret)
     throw unauthorized('invalid_client', 'Authorization: Basic <拡張の id:秘密鍵> が必要です');
-  const limit = await consumeRateLimit(db, `ext-token:${slug}`, 300, 60);
-  if (!limit.allowed) throw tooManyRequests(limit.retryAfterSeconds);
   const { installationId } = z.object({ installationId: z.string() }).parse(raw);
   const [ext] = await withSystem(db, (tx) =>
     tx.select().from(extensions).where(eq(extensions.slug, slug)),
   );
   if (!ext?.secretEnc || !safeEqual(openSecret(ext.secretEnc), secret))
     throw unauthorized('invalid_client', '拡張の id か秘密鍵が正しくありません');
+  // 鍵が正しい要求だけを数える（id は公開なので、先に数えると他人が拡張を止められる）
+  const limit = await consumeRateLimit(db, `ext-token:${slug}`, 300, 60);
+  if (!limit.allowed) throw tooManyRequests(limit.retryAfterSeconds);
   const row = await loadInstallation(db, installationId);
   if (!row || row.extension.id !== ext.id) throw notFound('導入');
   assertUsable(row);

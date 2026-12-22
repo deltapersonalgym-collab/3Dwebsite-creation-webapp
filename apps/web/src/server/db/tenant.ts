@@ -1,7 +1,18 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from './client';
+import { hideQueryValues } from './query-error';
 
 export type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+/** 失敗した問い合わせのエラーから値を除く（ログ・画面・メールに、個人情報やハッシュを出さない） */
+async function transaction<T>(db: Database, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  try {
+    return await db.transaction(fn);
+  } catch (err) {
+    hideQueryValues(err);
+    throw err;
+  }
+}
 
 /**
  * 組織スコープのトランザクション。RLS により、この組織の行だけが見える・書ける。
@@ -12,7 +23,7 @@ export async function withOrg<T>(
   orgId: string,
   fn: (tx: Tx) => Promise<T>,
 ): Promise<T> {
-  return db.transaction(async (tx) => {
+  return transaction(db, async (tx) => {
     await tx.execute(sql`select set_config('app.org_id', ${orgId}, true)`);
     return fn(tx);
   });
@@ -23,7 +34,7 @@ export async function withOrg<T>(
  * 呼び出し側で対象を必ず絞り込むこと。
  */
 export async function withSystem<T>(db: Database, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
+  return transaction(db, async (tx) => {
     await tx.execute(sql`select set_config('app.bypass_rls', 'on', true)`);
     return fn(tx);
   });

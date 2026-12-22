@@ -36,6 +36,7 @@ import { createPublishHandler } from '../services/publish-build';
 import { getInsights } from '../services/insights';
 import { createSite, getDraft } from '../services/sites';
 import { createFormDeliverHandler, DOCUMENT_TOKEN, webhookSignature } from './deliver';
+import { formPage } from './submit';
 import { isPrivateAddress, webhookUrlProblem } from './webhook';
 
 const { db, close } = testDb();
@@ -257,6 +258,31 @@ describe('公開ページのフォームの受付', () => {
     expect(row!.fields.map((f) => f.name)).toEqual(['name', 'email']);
   });
 
+  it('DB に保存できない文字（NUL）は除いて受け付け、大きすぎる送信は読み切らずに断る', async () => {
+    const res = await submit({ ...visitor(5), name: '山田\u0000 5' });
+    expect(res.status).toBe(303);
+    expect((await submissions())[0]!.fields[0]).toMatchObject({ name: 'name', value: '山田 5' });
+
+    let sent = 0;
+    const path = `/_m/f/${FORM}`;
+    const endless = new Request(`http://${host}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      // content-length がない（分割して送る）
+      body: new ReadableStream({
+        pull(c) {
+          sent += 1;
+          if (sent > 200) c.close();
+          else c.enqueue(new Uint8Array(16 * 1024).fill(97));
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+    expect((await serveSite(endless, host, path, deps())).status).toBe(400);
+    expect(sent).toBeLessThan(20);
+    expect(await submissions()).toHaveLength(1);
+  });
+
   it('人に見えない確認欄が埋まった送信（自動送信）は登録せず、同じ応答を返す', async () => {
     const res = await submit({ ...visitor(4), _hp: 'http://spam.example' });
     expect(res.status).toBe(303);
@@ -381,6 +407,7 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     });
     expect((await get(`/_m/d/${expired}`)).status).toBe(410);
     expect((await get(`/_m/d/${valid.slice(0, -2)}xx`)).status).toBe(404);
+    expect((await get('/_m/d/%zz')).status).toBe(404);
     const otherPurpose = signToken('share', { s: sub!.id, a: docId, v: 1, e: 9e9 });
     expect((await get(`/_m/d/${otherPurpose}`)).status).toBe(404);
 
@@ -716,5 +743,17 @@ describe('Webhook の宛先の検査と秘密の暗号化', () => {
     const forged = Buffer.from(JSON.stringify({ x: 2 })).toString('base64url');
     expect(verifyToken('a', `${forged}.${mac}`)).toBeNull();
     expect(verifyToken('a', `${body}`)).toBeNull();
+  });
+});
+
+describe('送信の案内のページ', () => {
+  it('サイトの担当者が決めた文は、すべて文字として出す（HTML として扱うのは箇条書きの枠だけ）', async () => {
+    const text = '<ul><img src=x onerror=alert(1)></ul>';
+    const html = await formPage(200, text, [text, [text]], null).text();
+    expect(html).not.toContain('<img');
+    expect(html.match(/<ul>/g)).toHaveLength(1);
+    expect(html).toContain(
+      '<ul><li>&lt;ul&gt;&lt;img src=x onerror=alert(1)&gt;&lt;/ul&gt;</li></ul>',
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from './zod';
 import { AssetRef, Color, ElementId, ShortText, Vec3 } from './primitives';
 import {
   MAX_SCENE_OBJECTS,

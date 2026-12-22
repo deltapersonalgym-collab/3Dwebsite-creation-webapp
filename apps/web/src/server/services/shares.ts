@@ -2,13 +2,11 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { can } from '../authz';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
   assets,
   assetVersions,
-  memberships,
   previewShareCodes,
   previewShares,
   siteRevisions,
@@ -16,11 +14,11 @@ import {
   type PreviewShare,
 } from '../db/schema';
 import { withSystem } from '../db/tenant';
-import { badRequest, notFound } from '../errors';
+import { AppError, badRequest, notFound } from '../errors';
 import { queueEmail } from '../mail';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, openOrg, requirePermission, type OrgContext } from './context';
 
 /**
  * 下書きの限定共有（限定プレビュー）。
@@ -337,13 +335,12 @@ export async function shareViewer(
     }
   }
   if (userId) {
-    const [m] = await withSystem(db, (tx) =>
-      tx
-        .select({ role: memberships.role })
-        .from(memberships)
-        .where(and(eq(memberships.orgId, share.orgId), eq(memberships.userId, userId))),
-    );
-    if (m && can(m.role, 'site.view')) return { kind: 'member', userId };
+    // 2段階認証を必須にした組織では、未設定のメンバーは組織を開けない。ここでも、ほかの閲覧者と同じく確認コードを求める
+    const member = await openOrg(db, userId, share.orgId, 'site.view').catch((err: unknown) => {
+      if (err instanceof AppError) return null;
+      throw err;
+    });
+    if (member) return { kind: 'member', userId };
   }
   return null;
 }

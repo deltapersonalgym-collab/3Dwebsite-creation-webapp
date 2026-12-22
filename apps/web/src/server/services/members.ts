@@ -2,6 +2,7 @@ import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { enforceLimit } from '../billing/usage';
 import { randomToken, sha256 } from '../auth/crypto';
+import { consumeRateLimit } from '../auth/rate-limit';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -13,7 +14,7 @@ import {
   type MemberRole,
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
-import { badRequest, conflict, forbidden, notFound } from '../errors';
+import { badRequest, conflict, forbidden, notFound, tooManyRequests } from '../errors';
 import { queueEmail } from '../mail';
 import { invitationMail } from '../mail/templates';
 import { UI_LOCALES } from '@/i18n/locales';
@@ -22,6 +23,8 @@ import { Email, createOrganization, OrgName } from './accounts';
 import { inOrg, requirePermission, type OrgContext } from './context';
 
 const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
+/** 1つの組織が1日に送れる招待の数 */
+export const INVITES_PER_DAY = 100;
 export const Role = z.enum(memberRole.enumValues);
 
 export async function createOrgForUser(db: Database, userId: string, nameRaw: unknown) {
@@ -134,6 +137,9 @@ export async function inviteMember(ctx: OrgContext, raw: unknown) {
     .parse(raw);
   if (input.role === 'owner' && ctx.role !== 'owner')
     throw forbidden('所有者の招待は所有者だけが行えます');
+  // 招待のメールは、頼んでいない人にも届く。取り消して送り直せば人数の上限にかからないので、数も制限する
+  const limit = await consumeRateLimit(ctx.db, `invite:${ctx.orgId}`, INVITES_PER_DAY, 86_400);
+  if (!limit.allowed) throw tooManyRequests(limit.retryAfterSeconds);
   const token = randomToken();
   return inOrg(ctx, async (tx) => {
     // すでにメンバーの人は招待しない（役割の変更は「役割の変更」で行う。招待の受諾で役割を書き換えない）

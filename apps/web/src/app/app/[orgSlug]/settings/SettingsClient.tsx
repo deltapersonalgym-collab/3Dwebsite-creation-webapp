@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
@@ -38,6 +38,8 @@ export function SettingsClient(props: {
   readOnly: boolean;
   exports: ExportView[];
   deletion: DeletionStatus;
+  /** Further settings, shown between the approval setting and the data export */
+  children?: ReactNode;
 }) {
   const t = useT();
   const fmt = useFormat();
@@ -157,6 +159,8 @@ export function SettingsClient(props: {
         </p>
         {!props.canManage && <p className="adm-muted">{t('org.settings.approvalManagersOnly')}</p>}
       </section>
+
+      {props.children}
 
       {props.canExport && (
         <section className="adm-card adm-stack" aria-labelledby="export">

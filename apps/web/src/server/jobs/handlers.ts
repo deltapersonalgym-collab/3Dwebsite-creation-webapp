@@ -5,6 +5,7 @@ import { opsAlertHandler } from '../ops/alerts';
 import { BrowserRenderer } from '../ai/p1/browser-reviewer';
 import { getConfig } from '../config';
 import { createAiRunHandler } from '../services/ai';
+import { authCleanupHandler } from '../services/auth-cleanup';
 import {
   billingEventHandler,
   billingNoticeHandler,
@@ -51,5 +52,6 @@ export function allHandlers(): JobHandler[] {
     orgExportExpireHandler,
     orgDeleteHandler,
     opsAlertHandler,
+    authCleanupHandler,
   ];
 }

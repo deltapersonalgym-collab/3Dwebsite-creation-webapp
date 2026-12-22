@@ -36,6 +36,7 @@ import {
   siteRevisions,
   sites,
   users,
+  rateLimits,
 } from '../db/schema';
 import { withOrg, withSystem } from '../db/tenant';
 import { AppError } from '../errors';
@@ -74,6 +75,7 @@ import {
   unsuspendExtensionVersion,
 } from '../services/extension-review';
 import { ACCESS_TOKEN_TTL_MS } from './api';
+import { WebhookNetworkError, type WebhookSender } from '../forms/webhook';
 import { createExtensionDeliverHandler } from './deliver';
 
 const { db, close } = testDb();
@@ -199,13 +201,13 @@ async function deliveries(installationId?: string) {
   );
 }
 
-async function runJobs(types: string[]) {
+async function runJobs(types: string[], send?: WebhookSender) {
   await db.execute(
     sql`update jobs set run_at = now() where status = 'queued' and org_id = ${cust.ctx.orgId}::uuid and type = any(${`{${types.join(',')}}`}::text[])`,
   );
   const w = new JobWorker({
     db,
-    handlers: [createPublishHandler(), createExtensionDeliverHandler()].filter((h) =>
+    handlers: [createPublishHandler(), createExtensionDeliverHandler({ send })].filter((h) =>
       types.includes(h.type),
     ),
     leaseMs: 5000,
@@ -217,11 +219,11 @@ async function runJobs(types: string[]) {
 }
 
 /** 再試行の待ちを飛ばして配送のジョブを流す */
-async function runDeliveries() {
+async function runDeliveries(send?: WebhookSender) {
   await db.execute(
     sql`update jobs set run_at = now() where status = 'queued' and org_id = ${cust.ctx.orgId}::uuid and type = 'extension.deliver'`,
   );
-  await runJobs(['extension.deliver']);
+  await runJobs(['extension.deliver'], send);
 }
 
 async function seedDocAndPublish() {
@@ -704,6 +706,13 @@ describe('拡張 API', () => {
 
     let err = await apiError(client(e.manifest.id, 'mxs_wrong', instId).getSite());
     expect([err.status, err.code]).toEqual([401, 'invalid_client']);
+    // 間違った鍵は、拡張の回数に数えない（id は公開なので、数えると他人が拡張を止められる）
+    const counted = () =>
+      db
+        .select()
+        .from(rateLimits)
+        .where(eq(rateLimits.key, `ext-token:${e.manifest.id}`));
+    expect(await counted()).toHaveLength(0);
     // 他の拡張の導入の鍵は発行しない
     err = await apiError(client(e.manifest.id, e.secret, instF).getSite());
     expect(err.status).toBe(404);
@@ -712,6 +721,7 @@ describe('拡張 API', () => {
     err = await apiError(client(e.manifest.id, e.secret, instId).getSite());
     expect(err.code).toBe('invalid_client');
     expect((await client(e.manifest.id, rotated.secret, instId).getSite()).id).toBe(siteId);
+    expect((await counted())[0]?.count).toBe(2);
 
     // Bearer なし・偽の鍵・期限切れ
     const call = (auth?: string) =>
@@ -1107,6 +1117,30 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
     });
     // 公式の拡張には Webhook がないので導入の通知は積まない
     expect(await deliveries(instId)).toEqual([]);
+  });
+
+  it('does not try again when the address leads into the internal network', async () => {
+    await seedDocAndPublish();
+    await updateFormSettings(cust.ctx, siteId, {
+      notifyEmails: [],
+      webhookUrl: null,
+      documents: {},
+    });
+    const hs = await official('mirai.hubspot-forms');
+    const instId = await install(hs.extensionId, ['forms.read'], {
+      portalId: '123456',
+      formGuid: '1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f',
+    });
+    await submitForm({ name: '鈴木 次郎', email: 'jiro@example.com' });
+    let calls = 0;
+    const refused: WebhookSender = async () => {
+      calls++;
+      throw new WebhookNetworkError('internal address', 'webhook_private');
+    };
+    await runDeliveries(refused);
+    await runDeliveries(refused);
+    expect(calls).toBe(1);
+    expect((await deliveries(instId))[0]).toMatchObject({ status: 'failed', attempts: 1 });
   });
 
   it('HubSpot にはフォームの送信を項目の対応に従って送り、5xx は送り直す', async () => {

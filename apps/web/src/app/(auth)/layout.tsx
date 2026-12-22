@@ -1,6 +1,6 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Logo } from '@/components/Brand';
+import { DocumentLink } from '@/components/DocumentLink';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { getT } from '@/i18n/server';
 import '../admin.css';
@@ -11,9 +11,9 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
   return (
     <div className="adm-auth">
       <header className="adm-auth__top">
-        <Link href="/">
+        <DocumentLink href="/">
           <Logo height={20} />
-        </Link>
+        </DocumentLink>
         <LanguageSwitcher />
       </header>
       <main className="adm-auth__body">{children}</main>

@@ -32,7 +32,7 @@ import {
   type SearchProperty,
 } from '../search/provider';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, resolveOrgContext, type OrgContext } from './context';
+import { inOrg, openOrg, requirePermission, type OrgContext } from './context';
 import { isUuid, liveManifest } from './publications';
 
 export const SEARCH_SYNC_JOB = 'search.sync';
@@ -190,7 +190,7 @@ export async function completeSearchConnect(
   // 同じ利用者が始めた手続きだけを受け付ける（他人の同意画面の結果を結び付けない）
   if (st.u !== userId)
     throw new AppError(403, 'search_state_user', '接続を始めた利用者でログインしてください');
-  const ctx = await resolveOrgContext(db, userId, st.o, 'analytics.manage');
+  const ctx = await openOrg(db, userId, st.o, 'analytics.manage');
   // organizations も組織ごとの RLS の対象なので、組織の文脈で読む（文脈なしでは行が見えず URL が壊れる）
   const [org] = await withOrg(db, st.o, (tx) =>
     tx.select({ slug: organizations.slug }).from(organizations).where(eq(organizations.id, st.o)),

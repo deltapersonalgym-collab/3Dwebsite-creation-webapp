@@ -11,10 +11,12 @@
  */
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
+import { readTextLimited } from '../body-limit';
 import type { Database } from '../db/client';
 import type { AnalyticsMode, PublicationManifest } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { log } from '../log';
+import { own } from '../own';
 
 /** 端末に保存する同意の選択のキー */
 export const CONSENT_KEY = 'mirai-measure-consent';
@@ -275,12 +277,9 @@ export async function handleCollect(
   if (site.mode === 'off') return NO_CONTENT();
   if (req.headers.get('sec-gpc') === '1' || req.headers.get('dnt') === '1') return NO_CONTENT();
   if (BOT_UA.test(req.headers.get('user-agent') ?? '')) return NO_CONTENT();
-  if (Number(req.headers.get('content-length') ?? '0') > MAX_BODY) return NO_CONTENT();
-  const text = await req.text();
-  if (text.length > MAX_BODY) return NO_CONTENT();
   let data: { p?: unknown; r?: unknown; u?: unknown; w?: unknown; c?: unknown };
   try {
-    data = JSON.parse(text) as typeof data;
+    data = JSON.parse(await readTextLimited(req, MAX_BODY)) as typeof data;
   } catch {
     return NO_CONTENT();
   }
@@ -295,7 +294,7 @@ export async function handleCollect(
     return NO_CONTENT();
   }
   // 公開版にあるページだけを数える（任意の文字列を記録しない）
-  if (!manifest.pages[slug]) return NO_CONTENT();
+  if (!own(manifest.pages, slug)) return NO_CONTENT();
   const ipKey = createHash('sha256')
     .update(`${site.siteId}:${clientIp}`)
     .digest('hex')

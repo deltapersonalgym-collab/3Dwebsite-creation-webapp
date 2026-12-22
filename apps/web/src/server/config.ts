@@ -52,6 +52,28 @@ const configSchema = z.object({
    * ステージング・本番では必須（秘密管理で設定）。開発・試験では SESSION_SECRET から作る
    */
   DATA_ENCRYPTION_KEY: z.string().min(32, 'DATA_ENCRYPTION_KEY は32文字以上が必要です').optional(),
+  /** The key that DATA_ENCRYPTION_KEY replaced. Set only while the key is being changed (docs/OPERATIONS.md) */
+  DATA_ENCRYPTION_KEY_PREVIOUS: z
+    .string()
+    .min(32, 'DATA_ENCRYPTION_KEY_PREVIOUS は32文字以上が必要です')
+    .optional(),
+
+  /** A login ends after this many hours without use (default 14 days) … */
+  SESSION_IDLE_HOURS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 90)
+    .default(24 * 14),
+  /** … and after this many hours in any case (default 30 days). Both also apply to logins that already exist */
+  SESSION_MAX_HOURS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 365)
+    .default(24 * 30),
+  /** Operators need two-factor login for /ops. Default: on in production (operatorsNeedTwoFactor()) */
+  OPS_REQUIRE_TWO_FACTOR: booleanString.optional(),
 
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   STORAGE_LOCAL_DIR: z.string().default('.data/storage'),
@@ -76,6 +98,16 @@ const configSchema = z.object({
     .regex(/^[a-z0-9-]+$/i)
     .default('x-forwarded-for')
     .transform((v) => v.toLowerCase()),
+
+  /**
+   * 管理画面の Content-Security-Policy。enforce: 反する読み込みを止める。report-only: 止めずに記録だけする
+   * （初回の配備で確かめるため）。値は proxy.ts が環境変数から直接読む（server/security-headers.ts）
+   */
+  CSP_MODE: z.enum(['enforce', 'report-only']).default('enforce'),
+  /** ブラウザに HTTPS だけで開かせる期間（秒）。APP_BASE_URL が https のときだけ送る。0 は取り消し */
+  HSTS_MAX_AGE: z.coerce.number().int().min(0).max(63_072_000).default(31_536_000),
+  /** 管理画面のドメインとその全サブドメインを HTTPS に限り、ブラウザの一覧（preload）への登録に同意する */
+  HSTS_PRELOAD: booleanString.default(false),
 
   /** 素材アップロードの上限（バイト） */
   UPLOAD_MAX_BYTES: z.coerce
@@ -290,6 +322,10 @@ const configSchema = z.object({
 
 export type AppConfig = z.infer<typeof configSchema>;
 
+export const operatorsNeedTwoFactor = (
+  c: Pick<AppConfig, 'OPS_REQUIRE_TWO_FACTOR' | 'APP_ENV'>,
+): boolean => c.OPS_REQUIRE_TWO_FACTOR ?? c.APP_ENV === 'production';
+
 /** 例示用・開発用の値。本番・ステージングで使われていないことを起動時に検査する。 */
 const KNOWN_INSECURE_SECRETS = new Set([
   'dev-only-change-me-0123456789abcdef0123456789',
@@ -338,6 +374,13 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
   ) {
     problems.push('DATA_ENCRYPTION_KEY には SESSION_SECRET と別の固有の値を設定してください');
   }
+  if (
+    config.DATA_ENCRYPTION_KEY_PREVIOUS &&
+    config.DATA_ENCRYPTION_KEY_PREVIOUS === config.DATA_ENCRYPTION_KEY
+  )
+    problems.push(
+      'DATA_ENCRYPTION_KEY_PREVIOUS には入れ替える前の鍵を設定してください（今の鍵と同じ値です）',
+    );
   if (!config.APP_BASE_URL.startsWith('https://')) {
     problems.push('APP_BASE_URL は https:// で始まる必要があります');
   }

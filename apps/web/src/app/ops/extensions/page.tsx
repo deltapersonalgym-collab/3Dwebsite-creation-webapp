@@ -1,14 +1,12 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
-import { pageUser } from '@/server/page-auth';
+import { pageOperator } from '@/server/page-auth';
 import { OpsExtensionsClient } from './OpsExtensionsClient';
 
 export const metadata: Metadata = { title: '拡張の審査' };
 
 /** 運営者だけが開ける（運営者でなければ存在を知らせないため 404） */
 export default async function OpsExtensionsPage() {
-  const user = await pageUser('/ops/extensions');
-  if (user.platformRole !== 'operator' || user.disabledAt) notFound();
+  await pageOperator('/ops/extensions');
   return (
     <main className="adm-main adm-stack">
       <h1 className="adm-h1" style={{ margin: 0 }}>
