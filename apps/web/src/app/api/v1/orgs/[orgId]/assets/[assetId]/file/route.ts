@@ -1,4 +1,5 @@
 import { api, requireOrg } from '@/server/http';
+import { UPLOADED_FILE_CSP } from '@/server/security-headers';
 import { readAssetFile } from '@/server/services/assets';
 
 /** 管理画面用の素材ファイル配信（メンバーのみ）。SVG は sandbox で隔離する。 */
@@ -12,8 +13,7 @@ export const GET = api<{ orgId: string; assetId: string }>(async (req, { orgId, 
       'content-length': String(body.length),
       'cache-control': v ? 'private, max-age=31536000, immutable' : 'private, no-cache',
       'x-content-type-options': 'nosniff',
-      'content-security-policy':
-        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+      'content-security-policy': UPLOADED_FILE_CSP,
       'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(version.originalFilename)}`,
       etag: `"${version.sha256}"`,
     },

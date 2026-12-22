@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { DocumentLink } from '@/components/DocumentLink';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { getT } from '@/i18n/server';
 import { getDb } from '@/server/db/client';
@@ -27,9 +27,9 @@ export default async function AccountPage() {
   return (
     <div className="adm">
       <header className="adm-top">
-        <Link className="adm-top__brand" href="/app">
+        <DocumentLink className="adm-top__brand" href="/app">
           {PRODUCT_NAME}
-        </Link>
+        </DocumentLink>
         <nav aria-label={t('nav.mainMenu')}>
           <a href={back}>{t('org.account.back')}</a>
         </nav>

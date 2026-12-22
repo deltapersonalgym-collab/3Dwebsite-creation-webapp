@@ -77,6 +77,16 @@ const configSchema = z.object({
     .default('x-forwarded-for')
     .transform((v) => v.toLowerCase()),
 
+  /**
+   * 管理画面の Content-Security-Policy。enforce: 反する読み込みを止める。report-only: 止めずに記録だけする
+   * （初回の配備で確かめるため）。値は proxy.ts が環境変数から直接読む（server/security-headers.ts）
+   */
+  CSP_MODE: z.enum(['enforce', 'report-only']).default('enforce'),
+  /** ブラウザに HTTPS だけで開かせる期間（秒）。APP_BASE_URL が https のときだけ送る。0 は取り消し */
+  HSTS_MAX_AGE: z.coerce.number().int().min(0).max(63_072_000).default(31_536_000),
+  /** 管理画面のドメインとその全サブドメインを HTTPS に限り、ブラウザの一覧（preload）への登録に同意する */
+  HSTS_PRELOAD: booleanString.default(false),
+
   /** 素材アップロードの上限（バイト） */
   UPLOAD_MAX_BYTES: z.coerce
     .number()

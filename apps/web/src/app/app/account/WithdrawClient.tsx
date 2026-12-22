@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
+import { DocumentLink } from '@/components/DocumentLink';
 import { useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
@@ -35,9 +35,9 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
           {t('org.account.withdrawn')}
         </h2>
         <p style={{ margin: 0 }}>{t('org.account.thanks')}</p>
-        <Link className="adm-btn" style={{ justifySelf: 'start' }} href="/">
+        <DocumentLink className="adm-btn" style={{ justifySelf: 'start' }} href="/">
           {t('org.account.home')}
-        </Link>
+        </DocumentLink>
       </section>
     );
 

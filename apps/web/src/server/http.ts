@@ -5,12 +5,15 @@ import { ZodError } from 'zod';
 import { isUiLocale, negotiateUiLocale, UI_LOCALE_COOKIE, type UiLocale } from '@/i18n/locales';
 import { consumeRateLimit } from './auth/rate-limit';
 import type { Permission } from './authz';
+import { readTextLimited } from './body-limit';
 import { getConfig } from './config';
 import { getDb } from './db/client';
 import type { User } from './db/schema';
-import { AppError, badRequest, forbidden, tooManyRequests, unauthorized } from './errors';
+import { AppError, badRequest, forbidden, notFound, tooManyRequests, unauthorized } from './errors';
 import { log } from './log';
 import { localizeError } from './i18n-errors';
+import { hostRulesFromEnv, isAppHost, normalizeHost } from './publish/hosts';
+import { appSecurityHeaders, securityOptionsFromEnv } from './security-headers';
 import { getSessionUser, SESSION_TTL_DAYS } from './services/accounts';
 import { resolveOrgContext, type OrgContext } from './services/context';
 
@@ -112,10 +115,14 @@ export function checkOrigin(req: NextRequest): void {
   if (!allowed.has(origin)) throw forbidden('別のサイトからのリクエストは受け付けません');
 }
 
+const MAX_JSON_CHARS = 2_000_000;
+
 export async function readJson(req: NextRequest): Promise<unknown> {
-  const text = await req.text();
+  // A UTF-16 unit takes at most three bytes in UTF-8, so this never refuses what the next check would allow
+  const text = await readTextLimited(req, MAX_JSON_CHARS * 3);
   if (!text) return {};
-  if (text.length > 2_000_000) throw new AppError(413, 'too_large', 'リクエストが大きすぎます');
+  if (text.length > MAX_JSON_CHARS)
+    throw new AppError(413, 'too_large', 'リクエストが大きすぎます');
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -128,7 +135,14 @@ export async function readJson(req: NextRequest): Promise<unknown> {
   return value;
 }
 
+/** Error answers depend on who asks, so they are never stored either */
 export function errorResponse(err: unknown, locale: UiLocale = 'ja'): NextResponse {
+  const res = errorBody(err, locale);
+  res.headers.set('cache-control', 'no-store');
+  return res;
+}
+
+function errorBody(err: unknown, locale: UiLocale): NextResponse {
   if (err instanceof AppError) {
     const res = NextResponse.json(
       {
@@ -182,18 +196,40 @@ export function errorResponse(err: unknown, locale: UiLocale = 'ja'): NextRespon
 type Params = Record<string, string>;
 type Handler<P extends Params> = (req: NextRequest, params: P) => Promise<unknown>;
 
-/** API ルートの共通処理（CSRF 検査・エラー変換・JSON 応答・キャッシュ無効化）。 */
+/**
+ * proxy.ts sets the same headers and keeps the published sites away from the API, but it does not see the upload
+ * routes (`config.matcher` there). Repeating both here also keeps a route safe if the matcher ever changes.
+ */
+function withSecurityHeaders<R extends Response>(req: NextRequest, res: R): R {
+  const { response } = appSecurityHeaders(
+    new URL(req.url).pathname,
+    securityOptionsFromEnv(process.env),
+    { forwardedProto: req.headers.get('x-forwarded-proto') },
+  );
+  for (const [k, v] of Object.entries(response)) if (!res.headers.has(k)) res.headers.set(k, v);
+  return res;
+}
+
+function assertAppHost(req: NextRequest): void {
+  const host = normalizeHost(req.headers.get('host'));
+  if (!isAppHost(host, hostRulesFromEnv(process.env))) throw notFound('ページ');
+}
+
+/** API ルートの共通処理（ホスト名・CSRF の検査・エラー変換・JSON 応答・キャッシュ無効化・安全のためのヘッダー）。 */
 export function api<P extends Params = Params>(handler: Handler<P>) {
   return async (req: NextRequest, ctx: { params: Promise<P> }) => {
     try {
+      assertAppHost(req);
       checkOrigin(req);
       const result = await handler(req, ctx?.params ? await ctx.params : ({} as P));
-      if (result instanceof Response) return result;
-      return NextResponse.json(result ?? { ok: true }, {
-        headers: { 'cache-control': 'no-store' },
-      });
+      return withSecurityHeaders(
+        req,
+        result instanceof Response
+          ? result
+          : NextResponse.json(result ?? { ok: true }, { headers: { 'cache-control': 'no-store' } }),
+      );
     } catch (err) {
-      return errorResponse(err, await requestUiLocale(req));
+      return withSecurityHeaders(req, errorResponse(err, await requestUiLocale(req)));
     }
   };
 }

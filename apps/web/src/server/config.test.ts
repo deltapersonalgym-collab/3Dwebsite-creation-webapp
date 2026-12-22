@@ -14,6 +14,15 @@ describe('parseConfig', () => {
     expect(c.WORKER_CONCURRENCY).toBe(4);
   });
 
+  it('response headers: strict by default, and a typo stops the start instead of weakening them', () => {
+    const c = parseConfig(base);
+    expect([c.CSP_MODE, c.HSTS_MAX_AGE, c.HSTS_PRELOAD]).toEqual(['enforce', 31_536_000, false]);
+    expect(parseConfig({ ...base, CSP_MODE: 'report-only' }).CSP_MODE).toBe('report-only');
+    expect(parseConfig({ ...base, HSTS_MAX_AGE: '0' }).HSTS_MAX_AGE).toBe(0);
+    for (const wrong of [{ CSP_MODE: 'off' }, { HSTS_MAX_AGE: '-1' }, { HSTS_PRELOAD: 'yes' }])
+      expect(() => parseConfig({ ...base, ...wrong })).toThrowError(ConfigError);
+  });
+
   it('AI の時間切れは fetch の応答の頭の打ち切り（300 秒）より短い値だけを受け付ける（P1 の評価で見つけた）', () => {
     expect(parseConfig({ ...base, AI_TIMEOUT_MS: '290000' }).AI_TIMEOUT_MS).toBe(290_000);
     expect(() => parseConfig({ ...base, AI_TIMEOUT_MS: '600000' })).toThrowError(ConfigError);
