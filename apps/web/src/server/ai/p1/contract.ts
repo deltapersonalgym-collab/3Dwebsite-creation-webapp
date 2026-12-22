@@ -416,8 +416,6 @@ export const OPERATION_INVENTORY: Record<FamilyKey, Record<OpKind, string>> = {
 };
 
 const PAGE_WORD = /\bpages?\b|ページ|頁|페이지/i;
-const SECTION_WORD =
-  /\b(?:sections?|blocks?|components?)\b|部品|セクション|ブロック|섹션|블록|구성\s*요소/i;
 
 /** 部品の種類の言葉（確かめの質問用） */
 const sectionWord = (t: SectionKind, l: Loc) => SECTION_WORDS.find(([k]) => k === t)?.[1][l] ?? t;
@@ -550,6 +548,19 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     intent.clauses.some((c) => verblessWording(c).length)
   )
     return { reason: 'create_binding_unresolved', question: createBindingQuestion()[loc] };
+  // "特長によくある質問の部品を追加して" is read as two clauses (the owner, and the section to add): ask about both together
+  {
+    const owner = intent.clauses.find((c) => !c.modify.length && !addsSection(c) && hasOwner(c));
+    const made = intent.clauses.find(addsSection);
+    if (owner && made) {
+      const q = sectionInSectionQuestion({
+        ...made,
+        ownerTypes: owner.ownerTypes,
+        plainSection: owner.plainSection,
+      });
+      return { reason: q.reason, question: q.question[loc] };
+    }
+  }
   const parts: EditContract[] = [];
   // 節ごとの対象（P1-A-004 の 8 回目）：節が名指ししたページ・部品の種類は、その節だけに結び付ける（ほかの節の名指し・
   // 対象の推定で置き換えない）。名指しのない節は、直前の名指しのある節の対象を引き継ぐ（「トップのメインビジュアルの
@@ -1311,6 +1322,13 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     };
   }
 
+  // 3b. A section to add and an existing section that should receive it ("Add a FAQ section to the features section"): a
+  //     section can't hold another one, so ask for the place, or for the part to add (P1-C-001)
+  if (hasOwner(read) && addsSection(read)) {
+    const q = sectionInSectionQuestion(read);
+    return ask(q.reason, q.question);
+  }
+
   // 4. 名指しした部品（部品の種類・今の文言）で、範囲の中の部品を絞る。変える節で名指しした部品の種類が選んだ範囲に
   //    なければ、ほかの部品で代えずに確かめる（「メインビジュアルだけ動かして」で問い合わせのページのフォームを動かさない。
   //    P1-A-004 の 6 回目）
@@ -1895,13 +1913,125 @@ function uniqueRules(xs: ValueRule[]): ValueRule[] {
   });
 }
 
+/** The request names an existing section that should receive what it adds */
+const hasOwner = (i: EditIntent) => i.ownerTypes.length > 0 || i.plainSection === 'owner';
+/** The request adds a section (named by type or not) */
+const addsSection = (i: EditIntent) =>
+  i.structure.includes('add') && (i.createdTypes.length > 0 || i.plainSection === 'created');
+
+/** A section in a sentence of the clarifying questions ("特長の部品", "the features section", "특징 섹션") */
+const sectionPhrase = (t: SectionKind | null, l: Loc): string => {
+  if (!t) return { ja: 'この部品', en: 'this section', ko: '이 섹션' }[l];
+  const w = sectionWord(t, l);
+  return l === 'ja'
+    ? /部品$/.test(w)
+      ? w
+      : `${w}の部品`
+    : l === 'en'
+      ? `the ${/section$/.test(w) ? w : `${w} section`}`
+      : /섹션$/.test(w)
+        ? w
+        : `${w} 섹션`;
+};
+
+/** A request that adds one part to an existing section, as an example in the clarifying questions */
+function addPartExample(t: SectionKind | null, owner: SectionKind | null, word: string | null) {
+  const to = {
+    ja:
+      owner && !/部品$/.test(sectionWord(owner, 'ja'))
+        ? sectionWord(owner, 'ja')
+        : sectionPhrase(owner, 'ja'),
+    en: sectionPhrase(owner, 'en'),
+    ko: sectionPhrase(owner, 'ko'),
+  };
+  const said = (ja: string, en: string, ko: string, article = 'an'): Record<Loc, string> => ({
+    ja: word ? `${to.ja}に「${word}」という${ja}を追加して` : `${to.ja}に${ja}を追加して`,
+    en: word ? `Add ${article} ${en} "${word}" to ${to.en}` : `Add ${article} ${en} to ${to.en}`,
+    ko: word ? `${to.ko}에 "${word}" ${ko}을 추가해 주세요` : `${to.ko}에 ${ko}을 추가해 주세요`,
+  });
+  switch (t) {
+    case 'hero':
+    case 'cta':
+      return said('ボタン', 'button', '버튼', 'a');
+    case 'contact_form':
+      return said('入力欄', 'input field', '입력란');
+    case 'gallery':
+      return {
+        ja: `${to.ja}に画像を追加して`,
+        en: `Add an image to ${to.en}`,
+        ko: `${to.ko}에 이미지를 추가해 주세요`,
+      };
+    case 'text':
+      return said('見出し', 'heading', '제목', 'a');
+    default:
+      return said('項目', 'item', '항목');
+  }
+}
+
+/**
+ * The request adds something to an existing section but doesn't say what ("特長に「保証あり」を追加して"): ask for the part, and
+ * show how to write both readings (a part of that section, or a new section)
+ */
+function partUnresolvedQuestion(intent: EditIntent, named: { list: Comp[] }): Asked {
+  const owner = intent.ownerTypes.length === 1 ? intent.ownerTypes[0]! : null;
+  const target = named.list.length === 1 ? (named.list[0]!.section.type as SectionKind) : null;
+  const word = intent.literals.find((l) => l.quoted)?.values[0] ?? null;
+  const part = addPartExample(owner ?? target, owner, word);
+  const fresh = owner && {
+    ja: word
+      ? `見出しが「${word}」の${sectionPhrase(owner, 'ja')}を追加して`
+      : `${sectionPhrase(owner, 'ja')}を追加して`,
+    en: `Add a new ${sectionPhrase(owner, 'en').slice(4)}${word ? ` with the heading "${word}"` : ''}`,
+    ko: word
+      ? `"${word}"이라는 ${sectionPhrase(owner, 'ko')}을 추가해 주세요`
+      : `${sectionPhrase(owner, 'ko')}을 추가해 주세요`,
+  };
+  const where = (l: Loc) => sectionPhrase(owner, l);
+  return {
+    reason: 'part_unresolved',
+    question: {
+      ja: `${word ? `「${word}」を${where('ja')}の何として追加するか` : `${where('ja')}に何を追加するか`}、決められませんでした。足すもの（項目・見出し・ボタンなど）を書いて、もう一度依頼してください（例：${part.ja}）。${fresh ? `新しい部品として足すなら、「${fresh.ja}」と書いてください。` : ''}`,
+      en: `It isn't clear what ${word ? `"${word}" should be in ${where('en')}` : `should be added to ${where('en')}`}. Say what to add (an item, a heading, a button, …) and ask again, for example: ${part.en}.${fresh ? ` To add a new section instead: ${fresh.en}.` : ''}`,
+      ko: `${word ? `"${word}"을(를) ${where('ko')}에 무엇으로 추가할지` : `${where('ko')}에 무엇을 추가할지`} 정할 수 없습니다. 추가할 것(항목, 제목, 버튼 등)을 적어서 다시 요청해 주세요(예: ${part.ko}).${fresh ? ` 새 섹션으로 추가하려면 "${fresh.ko}"라고 적어 주세요.` : ''}`,
+    },
+  };
+}
+
+/** The request adds a section to an existing section: ask for the place of the new section, or for the part to add */
+function sectionInSectionQuestion(intent: EditIntent): Asked {
+  const owner = intent.ownerTypes[0] ?? null;
+  const made = intent.createdTypes[0] ?? null;
+  const part = addPartExample(owner, owner, null);
+  const add: Record<Loc, string> = {
+    ja: made ? `${sectionPhrase(made, 'ja')}を追加して` : '部品を1つ追加して',
+    en: made ? `Add a new ${sectionPhrase(made, 'en').slice(4)}` : 'Add one section',
+    ko: made ? `${sectionPhrase(made, 'ko')}을 추가해 주세요` : '섹션을 하나 추가해 주세요',
+  };
+  const below: Record<Loc, string> = owner
+    ? {
+        ja: `${sectionWord(owner, 'ja')}の下に${add.ja}`,
+        en: `${add.en} below ${sectionPhrase(owner, 'en')}`,
+        ko: `${sectionPhrase(owner, 'ko')} 아래에 ${add.ko}`,
+      }
+    : add;
+  return {
+    reason: 'section_in_section',
+    question: {
+      ja: `部品の中に、別の部品は追加できません。新しい部品として足すなら置く場所を、${sectionPhrase(owner, 'ja')}の中に足すなら足すもの（項目・見出し・ボタンなど）を書いて、もう一度依頼してください（例：${below.ja}／${part.ja}）。`,
+      en: `A section can't be added inside another section. Say where the new section goes, or name the part to add to ${sectionPhrase(owner, 'en')} (an item, a heading, a button, …), and ask again. For example: ${below.en}. Or: ${part.en}.`,
+      ko: `섹션 안에 다른 섹션은 추가할 수 없습니다. 새 섹션으로 추가하려면 놓을 위치를, ${sectionPhrase(owner, 'ko')} 안에 추가하려면 추가할 것(항목, 제목, 버튼 등)을 적어서 다시 요청해 주세요(예: ${below.ko} / ${part.ko}).`,
+    },
+  };
+}
+
 /**
  * 足す部品の説明の項目：部品の追加の節で、足す部品の種類を名指しし、項目の操作が追加だけなら、その項目は足す部品の中身
  * （今ある部品の項目の変更ではない）。足す部品か、項目の足し先かは依頼の文で決める（同じ種類の部品が今あるか・画面で何を
  * 選んだかでは変わらない。P1-C-001）
  */
 function dropDescriptors(intent: EditIntent): EditIntent {
-  if (!intent.structure.includes('add') || !intent.createdTypes.length) return intent;
+  if (!intent.structure.includes('add') || !intent.createdTypes.length || hasOwner(intent))
+    return intent;
   const desc = intent.modify.filter((f) => {
     const ks = intent.fieldOps[f] ?? [];
     return ks.length > 0 && ks.every((k) => k === 'add');
@@ -3041,7 +3171,9 @@ function structurePaths(
     if (pages.length !== 1) return null;
     // 足す部品の種類と数（「よくある質問だけを 1 つ」）。種類を名指ししなければ数だけ
     const q = { min: intent.quantity.min, max: intent.quantity.max };
-    const types = intent.sectionTypes.filter((t) => !intent.unresolvedSections.includes(t));
+    // Only the types read as the thing to add. An owner ("to the features section") is never created: without a part to add
+    // the request is asked about, not turned into a new section (P1-C-001)
+    const types = intent.createdTypes.filter((t) => !intent.unresolvedSections.includes(t));
     // 名指しした部品の種類のうち、向きの読めないもの（「よくある質問の部品と特長の部品を追加」の片方）は、足す部品か
     // 決まらない。黙って追加の決まりから外さず（外すと、片方だけを足す出力を成功にする）確かめる（P1-A-004 の 9 回目）
     const unclear = intent.sectionTypes.filter((t) => intent.unresolvedSections.includes(t));
@@ -3057,7 +3189,8 @@ function structurePaths(
     // 種類を名指ししない追加は、部品を足す言葉（部品・セクション・section・섹션 など）があるときだけ。足すものが読めない
     // 追加（「Add a title to the product page」）を、どの種類の部品でも 1 つ足してよい許可にしない（確かめる。P1-A-004 の
     // 7 回目の行列）
-    if (!types.length && !SECTION_WORD.test(intent.changeText)) return null;
+    if (hasOwner(intent)) return partUnresolvedQuestion(intent, named);
+    if (!types.length && intent.plainSection !== 'created') return null;
     const count = {
       min: q.min * Math.max(1, types.length),
       max: q.max === null ? null : q.max * Math.max(1, types.length),
@@ -3632,7 +3765,16 @@ export function selectionConflict(
   const chosen = doc.pages.flatMap((page) =>
     page.sections.filter((s) => ids.includes(s.id)).map((section) => ({ page, section })),
   );
-  if (!chosen.length || chosen.some((c) => types.includes(c.section.type as never))) return null;
+  // An add clause with several owners ("Add an item to the features and the FAQ"): the selection must hold all of them, or a
+  // part of the request would be dropped without a word (P1-C-001)
+  const outside = (intent.clauses.length ? [] : intent.ownerTypes).filter(
+    (t) => !chosen.some((c) => c.section.type === t),
+  );
+  if (
+    !chosen.length ||
+    (!outside.length && chosen.some((c) => types.includes(c.section.type as never)))
+  )
+    return null;
   const named = (l: Loc) =>
     types
       .map((t) => SECTION_WORDS.find(([k]) => k === t)?.[1][l] ?? t)

@@ -14,6 +14,7 @@ import {
   type Prohibition,
   type Quantity,
   type SectionKind,
+  type SectionRole,
   type Structure,
   type Trend,
 } from './edit-request';
@@ -47,6 +48,10 @@ export interface EditIntent {
   sectionTypes: SectionKind[];
   /** 名指しした種類のうち、足す部品の種類（項目の足し先・持ち主の種類は含めない。P1-C-001） */
   createdTypes: SectionKind[];
+  /** Named types that receive what the request adds (never sections to create) */
+  ownerTypes: SectionKind[];
+  /** A section named without its type in an "add" clause: the thing to add, or its owner */
+  plainSection: SectionRole | null;
   /** 変えるように頼まれた項目 */
   modify: FieldKind[];
   /** 変えないように頼まれた項目（変わっていたら直させる） */
@@ -154,6 +159,8 @@ function intentOf(req: EditRequest): EditIntent {
     pageTitle,
     sectionTypes: req.sections,
     createdTypes: req.createdSections,
+    ownerTypes: req.ownerSections,
+    plainSection: req.plainSection,
     modify: req.modify,
     keep: req.keep,
     conflicts: req.conflicts,
@@ -206,6 +213,8 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     pageTitle: false,
     sectionTypes: [],
     createdTypes: [],
+    ownerTypes: [],
+    plainSection: null,
     modify: [...modify],
     keep: keep.filter((f) => !modify.includes(f)),
     conflicts: [],
