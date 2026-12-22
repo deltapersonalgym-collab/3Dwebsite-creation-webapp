@@ -90,6 +90,7 @@ export const canvas = defineMessages({
       turn: '回転',
       size: '大きさ',
       sceneHint: 'ドラッグで向き、Shiftを押すと位置、{mod}を押しながらスクロールで距離',
+      sceneHintTouch: '1本の指で向き、2本の指で位置と距離が変わります',
       objectHint: {
         move: 'つかんで動かします。何もない所をドラッグすると、見る向きだけ変わります。',
         turn: '輪をつかんで回します。何もない所をドラッグすると、見る向きだけ変わります。',
@@ -209,6 +210,7 @@ export const canvas = defineMessages({
       size: 'Scale',
       sceneHint:
         'Drag to turn, hold Shift to shift the picture, hold {mod} and scroll for distance',
+      sceneHintTouch: 'One finger turns the view, two fingers move it and bring it closer',
       objectHint: {
         move: 'Drag the object to move it. Dragging empty space only changes your view.',
         turn: 'Drag a ring to turn the object. Dragging empty space only changes your view.',
@@ -329,6 +331,7 @@ export const canvas = defineMessages({
       turn: '회전',
       size: '크기',
       sceneHint: '드래그하면 방향, Shift를 누르면 위치, {mod}를 누르고 스크롤하면 거리',
+      sceneHintTouch: '한 손가락으로 방향, 두 손가락으로 위치와 거리를 바꿉니다',
       objectHint: {
         move: '잡아서 움직입니다. 빈 곳을 드래그하면 보는 방향만 바뀝니다.',
         turn: '고리를 잡고 돌립니다. 빈 곳을 드래그하면 보는 방향만 바뀝니다.',

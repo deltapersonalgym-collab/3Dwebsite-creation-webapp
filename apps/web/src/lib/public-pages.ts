@@ -23,6 +23,11 @@ export const PUBLIC_PAGES = [
 ] as const;
 /** A template, open and in motion. The keys are checked by the page itself. */
 const TEMPLATE_PAGE = /^\/templates\/[a-z]+$/;
+const isPublicPage = (pathname: string) =>
+  (PUBLIC_PAGES as readonly string[]).includes(pathname) || TEMPLATE_PAGE.test(pathname);
+/** These say the same to everybody. The form for an enterprise contract is filled in for people with an account. */
+export const isImpersonal = (pathname: string) =>
+  isPublicPage(pathname) && pathname !== '/enterprise';
 /** Screens of the app that the public pages lead to. They take the language over and keep their address. */
 const ENTRIES: readonly string[] = ['/login', '/signup', '/try'];
 
@@ -38,8 +43,7 @@ export type LanguageAddress = {
 export function languageAddress(pathname: string): LanguageAddress | null {
   const [, locale, rest = '/'] = /^\/([a-z]{2})(\/.+)?$/.exec(pathname) ?? [];
   if (!isUiLocale(locale)) return null;
-  if ((PUBLIC_PAGES as readonly string[]).includes(rest) || TEMPLATE_PAGE.test(rest))
-    return { locale, pathname: rest, kind: 'page' };
+  if (isPublicPage(rest)) return { locale, pathname: rest, kind: 'page' };
   return ENTRIES.includes(rest) ? { locale, pathname: rest, kind: 'entry' } : null;
 }
 

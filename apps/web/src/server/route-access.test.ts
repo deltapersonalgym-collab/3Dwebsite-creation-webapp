@@ -52,6 +52,11 @@ const PAGE_CHECKS: [RegExp, RegExp][] = [
 ];
 const PUBLIC_PAGES: Record<string, string> = {
   '/': 'the front page of the product; asks only whether there is a login cookie',
+  '/pricing': 'prices and limits of the plans, the same for everybody',
+  '/templates/[key]': 'a built-in template with example texts',
+  '/terms': 'the terms of service',
+  '/privacy': 'the privacy policy',
+  '/legal': 'who sells the product',
   '/login': 'before the login',
   '/signup': 'before the login',
   '/forgot-password': 'before the login',

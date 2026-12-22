@@ -632,6 +632,114 @@ test('3Dモデルがなくても、内蔵の部品を足し、つかんで動か
   }
 });
 
+test('fingers on the selected 3D move the 3D, not the page: one an object, two the camera', async ({
+  browser,
+  baseURL,
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'desktop', 'The gestures of a touch screen');
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    locale: 'ja-JP',
+  });
+  await login(context);
+  const page = await context.newPage();
+  const site = await SiteApi.create(page.request, fx.org.id, '指で動かす3D');
+  const { document } = await site.draft();
+  const scene = createScene('product_turntable', '箱');
+  await site.edit([
+    {
+      op: 'set_scene',
+      pageId: document.pages[0]!.id,
+      scene: {
+        ...scene,
+        objects: [
+          {
+            id: 'obj_box0000001',
+            source: { kind: 'catalog', key: 'box' },
+            position: [0, 0.5, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          },
+        ],
+      },
+    },
+  ]);
+  const saved = async () => {
+    const d = await site.draft();
+    const { scene } = (d.document.pages as unknown as SitePageDef[])[0]!;
+    return { number: d.revision.number, scene: scene! };
+  };
+  const { number: start, scene: before } = await saved();
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  await studio.ready();
+  const preview = await previewScene(page);
+  await expect(preview).toHaveAttribute('data-scene-state', 'ready', { timeout: 15_000 });
+  const area = (await preview.locator('.site-scene__canvas').boundingBox())!;
+  const middle: [number, number] = [area.x + area.width / 2, area.y + area.height / 2];
+  const cdp = await context.newCDPSession(page);
+  type Point = [x: number, y: number];
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: Point[]) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+  /** Every finger goes from its first to its second place. */
+  const gesture = async (...fingers: [from: Point, to: Point][]) => {
+    for (let n = 1; n <= fingers.length; n++)
+      await touch('touchStart', ...fingers.slice(0, n).map(([from]) => from));
+    for (let i = 1; i <= 8; i++)
+      await touch(
+        'touchMove',
+        ...fingers.map(
+          ([a, b]): Point => [a[0] + ((b[0] - a[0]) * i) / 8, a[1] + ((b[1] - a[1]) * i) / 8],
+        ),
+      );
+    await touch('touchEnd');
+  };
+  const scrolled = () =>
+    page.locator('.vx-scroll').evaluate((pane) => pane.scrollTop + window.scrollY);
+  const at = await scrolled();
+
+  await page.touchscreen.tap(middle[0] + 14, middle[1] + 14);
+  await expect(page.getByRole('toolbar', { name: '箱の操作' })).toBeVisible();
+  await gesture([
+    [middle[0] + 14, middle[1] + 14],
+    [middle[0] + 14, middle[1] + 74],
+  ]);
+  await studio.revision(start + 1);
+  const { scene: moved } = await saved();
+  expect(moved.objects![0]!.position).not.toEqual(before.objects![0]!.position);
+  expect({ ...moved, objects: null, stage: null }).toEqual({
+    ...before,
+    objects: null,
+    stage: null,
+  });
+  expect(await scrolled()).toBe(at);
+
+  // Two fingers that part bring the camera closer, whatever is selected
+  await gesture(
+    [
+      [middle[0] - 30, middle[1]],
+      [middle[0] - 60, middle[1]],
+    ],
+    [
+      [middle[0] + 30, middle[1]],
+      [middle[0] + 60, middle[1]],
+    ],
+  );
+  await studio.revision(start + 2);
+  const { scene: closer } = await saved();
+  const distance = (s: typeof closer) => s.mobile?.distance ?? s.camera.distance;
+  expect(distance(closer) / distance(moved)).toBeCloseTo(0.5, 1);
+  expect(closer.objects).toEqual(moved.objects);
+  expect(await scrolled()).toBe(at);
+  await context.close();
+});
+
 test('旧スキーマ（v1）のサイトを開き、編集して現行版で保存できる', async ({ page, context }) => {
   await login(context);
   const { site, prod } = await sceneSite(page, '旧形式サイト');

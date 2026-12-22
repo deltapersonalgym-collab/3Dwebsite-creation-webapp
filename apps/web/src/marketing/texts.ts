@@ -180,6 +180,7 @@ export const TEXTS = defineMessages({
       interval: '支払い方',
       month: '月払い',
       year: '年払い',
+      yearly: '年払いなら、{perMonth}',
       included: 'どのプランでも使えるもの',
       includedItems: {
         editor: 'エディターのすべての機能',
@@ -206,7 +207,6 @@ export const TEXTS = defineMessages({
       },
       yes: 'あり',
       no: 'なし',
-      none: '−',
       from: '{n}から',
     },
     pricingPage: {
@@ -271,6 +271,24 @@ export const TEXTS = defineMessages({
       bar: 'テンプレート「{name}」',
       use: 'このテンプレートで始める',
       back: 'テンプレートの一覧へ戻る',
+    },
+    legal: {
+      terms: {
+        heading: '利用規約',
+        description: 'voxigonを利用する条件。',
+        article: '第{n}条　{title}',
+      },
+      privacy: {
+        heading: 'プライバシーポリシー',
+        description: 'voxigonで扱う個人情報の内容、目的、委託先、保存する期間。',
+        article: '{n}. {title}',
+      },
+      disclosure: {
+        heading: '特定商取引法に基づく表記',
+        description: 'voxigonの販売業者、料金、支払い、解約についての表記。',
+        article: '{title}',
+      },
+      since: '{date} 制定',
     },
     footer: {
       enterprise: '法人契約の相談',
@@ -451,6 +469,7 @@ export const TEXTS = defineMessages({
       interval: 'Payment',
       month: 'Monthly',
       year: 'Yearly',
+      yearly: '{perMonth} when paid yearly',
       included: 'In every plan',
       includedItems: {
         editor: 'Everything in the editor',
@@ -477,7 +496,6 @@ export const TEXTS = defineMessages({
       },
       yes: 'Yes',
       no: 'No',
-      none: '−',
       from: 'from {n}',
     },
     pricingPage: {
@@ -542,6 +560,25 @@ export const TEXTS = defineMessages({
       bar: 'Template “{name}”',
       use: 'Start with this template',
       back: 'Back to all templates',
+    },
+    legal: {
+      terms: {
+        heading: 'Terms of service',
+        description: 'The conditions for using voxigon.',
+        article: '{n}. {title}',
+      },
+      privacy: {
+        heading: 'Privacy policy',
+        description:
+          'Which personal data voxigon handles, what for, who processes it and how long it is kept.',
+        article: '{n}. {title}',
+      },
+      disclosure: {
+        heading: 'Legal notice',
+        description: 'Who sells voxigon, and how prices, payment and cancellation work.',
+        article: '{title}',
+      },
+      since: 'In force since {date}',
     },
     footer: {
       enterprise: 'Enterprise',
@@ -717,11 +754,12 @@ export const TEXTS = defineMessages({
         enterprise: '한도나 계약 조건을 따로 정하고 싶을 때.',
       },
       start: '무료로 시작하기',
-      choose: '{plan}으로 시작하기',
+      choose: '{plan} 시작하기',
       contact: '상담하기',
       interval: '결제 방식',
       month: '월 결제',
       year: '연 결제',
+      yearly: '연 결제라면 {perMonth}',
       included: '모든 요금제에 포함',
       includedItems: {
         editor: '에디터의 모든 기능',
@@ -748,7 +786,6 @@ export const TEXTS = defineMessages({
       },
       yes: '있음',
       no: '없음',
-      none: '−',
       from: '{n}부터',
     },
     pricingPage: {
@@ -813,6 +850,24 @@ export const TEXTS = defineMessages({
       bar: '템플릿 ‘{name}’',
       use: '이 템플릿으로 시작하기',
       back: '템플릿 목록으로 돌아가기',
+    },
+    legal: {
+      terms: {
+        heading: '이용약관',
+        description: 'voxigon을 이용하는 조건.',
+        article: '제{n}조 {title}',
+      },
+      privacy: {
+        heading: '개인정보 처리방침',
+        description: 'voxigon이 다루는 개인정보의 내용, 목적, 위탁 사업자, 보관 기간.',
+        article: '{n}. {title}',
+      },
+      disclosure: {
+        heading: '사업자 정보',
+        description: 'voxigon의 판매 사업자, 요금, 결제, 해지에 대한 안내.',
+        article: '{title}',
+      },
+      since: '{date} 제정',
     },
     footer: {
       enterprise: '기업 계약 상담',

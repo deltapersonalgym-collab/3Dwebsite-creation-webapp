@@ -310,7 +310,14 @@ export function SceneBar({
     <>
       {hands && s.canEdit && !known && (
         <p className="vx-hint">
-          {object ? t(`canvas.tool.objectHint.${mode}`) : t('canvas.tool.sceneHint', { mod })}
+          {object ? (
+            t(`canvas.tool.objectHint.${mode}`)
+          ) : (
+            <>
+              <span className="vx-hint__mouse">{t('canvas.tool.sceneHint', { mod })}</span>
+              <span className="vx-hint__touch">{t('canvas.tool.sceneHintTouch')}</span>
+            </>
+          )}
         </p>
       )}
       <Bar name={name.label}>
