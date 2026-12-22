@@ -665,8 +665,11 @@ test('計測の同意に従って実測・データなし・未接続を区別�
 
   // 接続を外すと未接続に戻り、取り込んだデータも消える
   await page.goto(`${s.studio}/insights`);
-  page.once('dialog', (d) => void d.accept());
   await search.getByRole('button', { name: '接続を外す' }).click();
+  await page
+    .getByRole('dialog', { name: '検索データの接続を外しますか？' })
+    .getByRole('button', { name: '接続を外す' })
+    .click();
   await expectNotice(page, '検索データの接続を外しました');
   await expect(search.locator('[data-state]')).toHaveAttribute('data-state', 'not_connected');
 });
