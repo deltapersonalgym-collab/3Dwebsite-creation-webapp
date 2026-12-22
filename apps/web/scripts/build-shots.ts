@@ -48,6 +48,8 @@ async function open(
     locale: INTL_LOCALE[locale],
     deviceScaleFactor: 2,
     reducedMotion: 'reduce',
+    // A production build refuses the style below, and its bars would stay in the picture
+    bypassCSP: true,
     ...options,
   });
   const page = await context.newPage();
