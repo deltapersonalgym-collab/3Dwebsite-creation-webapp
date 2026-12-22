@@ -1,0 +1,237 @@
+/**
+ * Runs in the browser that `scripts/build-stills.ts` opens. Draws the pictures the studio shows for
+ * objects, materials, light and finished sets, with the materials, light and engine of the sites.
+ */
+import {
+  createScene,
+  MATERIAL_KEYS,
+  OBJECT_CATALOG,
+  OBJECT_KEYS,
+  type MaterialKey,
+  type ObjectKey,
+  type Scene,
+} from '@mirai/site-schema';
+import * as THREE from 'three';
+import { buildObject } from '@/site-renderer/scene/catalog';
+import { createEngine } from '@/site-renderer/scene/engine';
+import { Lighting } from '@/site-renderer/scene/environment';
+import { accentOf, catalogMaterial, createMaterial } from '@/site-renderer/scene/materials';
+import * as sets from '@/templates/scenes';
+
+export type StillKind = 'objects' | 'materials' | 'lights' | 'sets';
+
+const LIGHTS = ['studio', 'daylight', 'warm', 'cool', 'dramatic', 'noir'] as const;
+const say = sets.sayIn('en');
+const SETS = {
+  speaker: () => sets.speaker(say),
+  app: () => sets.app(say),
+  shop: () => sets.shop(say),
+  exploded: () => sets.exploded(say, [], ['', '', '', '']),
+  room: () => sets.room(say, []),
+  architecture: () => sets.architecture(say),
+  sculpture: () => sets.sculpture(say),
+  festival: () => sets.festival(),
+};
+/** One step lighter than the panels of the studio, so that dark objects keep their outline. */
+const GROUND = '#242424';
+
+/** Stands in for the customer's picture: a page made of plain blocks. */
+function sample(aspect: number): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = Math.round(512 / aspect);
+  const g = c.getContext('2d')!;
+  const u = Math.min(c.width, c.height) / 12;
+  const block = (x: number, y: number, w: number, h: number, fill: string) => {
+    g.fillStyle = fill;
+    g.fillRect(x, y, w, h);
+  };
+  block(0, 0, c.width, c.height, '#f3f3f1');
+  block(u, u, c.width - 2 * u, c.height * 0.46, '#c9ccd1');
+  block(u, c.height * 0.46 + 2 * u, c.width * 0.62, u, '#1d1d1f');
+  block(u, c.height * 0.46 + 3.6 * u, c.width * 0.44, u * 0.5, '#8d8d92');
+  block(u, c.height * 0.46 + 4.7 * u, c.width * 0.5, u * 0.5, '#8d8d92');
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+let shared: { renderer: THREE.WebGLRenderer; lighting: Lighting } | null = null;
+function studio(size: number) {
+  if (!shared) {
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    shared = { renderer, lighting: new Lighting(renderer) };
+  }
+  shared.renderer.setSize(size, size);
+  return shared;
+}
+
+interface Shot {
+  key: ObjectKey;
+  material?: { kind: MaterialKey; color?: string };
+  light?: (typeof LIGHTS)[number];
+  /** Degrees around and above the object. */
+  from: [number, number];
+  room: number;
+  size: number;
+}
+
+function draw({ key, material, light = 'studio', from, room, size }: Shot): string {
+  const { renderer, lighting } = studio(size);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(GROUND);
+  lighting.apply(scene, light, 1.1, 0);
+  scene.add(lighting.key);
+  const built = buildObject(key);
+  const spec = material ?? catalogMaterial(key);
+  const body = createMaterial(spec, 'high');
+  const accent = createMaterial(accentOf(spec), 'high');
+  const picture = sample(built.pictureAspect ?? 1);
+  const print = new THREE.MeshStandardMaterial({ map: picture, roughness: 0.5 });
+  const lit = new THREE.MeshBasicMaterial({ map: picture, toneMapped: false });
+  built.root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const { role } = mesh.userData;
+    if (role === 'body') mesh.material = body;
+    else if (role === 'accent') mesh.material = accent;
+    else if (role === 'picture') [mesh.material, mesh.visible] = [print, true];
+    else if (role === 'screen') [mesh.material, mesh.visible] = [lit, true];
+  });
+  scene.add(built.root);
+  const ball = new THREE.Box3().setFromObject(built.root).getBoundingSphere(new THREE.Sphere());
+  const [az, el] = from.map((d) => (d * Math.PI) / 180) as [number, number];
+  const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 80);
+  const away = (ball.radius * room) / Math.sin((12 * Math.PI) / 180);
+  camera.position
+    .set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
+    .multiplyScalar(away)
+    .add(ball.center);
+  camera.lookAt(ball.center);
+  if (material && ['glass', 'frosted'].includes(material.kind)) {
+    // Something to see through it
+    for (const [i, x] of [-1.1, -0.35, 0.4, 1.15].entries()) {
+      const bar = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.34, 5),
+        new THREE.MeshBasicMaterial({ color: i % 2 ? '#e9e9e9' : '#7d7d7d' }),
+      );
+      bar.position.set(x, 0, -2.2);
+      bar.quaternion.copy(camera.quaternion);
+      scene.add(bar);
+    }
+  }
+  renderer.render(scene, camera);
+  scene.remove(lighting.key);
+  return renderer.domElement.toDataURL('image/png');
+}
+
+/** Where an object is seen from its best side. Everything else is seen a little from the left. */
+const SIDE: Partial<Record<ObjectKey, [number, number]>> = {
+  arch: [-32, 12],
+  stairs: [-38, 22],
+  wave: [-24, 26],
+  ring: [-34, 14],
+  torus: [-24, 28],
+  disc: [-42, 10],
+  laptop: [-24, 16],
+  curtain: [-12, 6],
+  plinth: [-24, 18],
+  plinth_box: [-34, 20],
+  steps_round: [-24, 24],
+  panel: [-32, 10],
+  card: [-26, 14],
+};
+/** Wide and flat objects reach the edge of the ball they are measured by. */
+const WIDE: readonly ObjectKey[] = ['plinth_box', 'wave', 'stairs', 'laptop', 'curtain'];
+
+async function drawSet(key: keyof typeof SETS): Promise<string> {
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;inset:0;width:640px;height:400px';
+  document.body.append(host);
+  const draft = SETS[key]();
+  const base = createScene(draft.preset, 'x', 'en');
+  // The page puts the subject beside its text. A picture of the set alone wants it in the middle
+  const scene: Scene = {
+    ...draft,
+    id: base.id,
+    alt: 'x',
+    camera: { ...draft.camera, shift: [0, 0] },
+    ...(draft.steps ? { steps: draft.steps.map(({ sectionId: _, ...s }) => s) } : {}),
+    ...(draft.hotspots ? { hotspots: [] } : {}),
+  };
+  const engine = await new Promise<ReturnType<typeof createEngine>>((ok, fail) => {
+    const it = createEngine(
+      host,
+      {
+        scene,
+        narrow: false,
+        motion: false,
+        still: true,
+        colors: { primary: '#1d1d1f', surface: '#f3f3f1', text: '#1d1d1f' },
+        modelUrl: null,
+      },
+      { onReady: () => ok(it), onLost: () => fail(new Error('context lost')) },
+    );
+  });
+  // A story opens its object only in the second step, which shows best what the set is about
+  if (key === 'exploded') engine.setStep(1);
+  await new Promise((r) => setTimeout(r, 300));
+  const blob = await engine.capture(640, 400);
+  engine.dispose();
+  host.remove();
+  return new Promise((ok) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result as string);
+    r.readAsDataURL(blob!);
+  });
+}
+
+const NEUTRAL: Partial<Record<MaterialKey, string>> = {
+  matte: '#cfcfcf',
+  satin: '#cfcfcf',
+  gloss: '#cfcfcf',
+  ceramic: '#f2f2f0',
+  fabric: '#b9b3a9',
+  rubber: '#6d6d70',
+  glow: '#ffffff',
+};
+
+const keys: Record<StillKind, readonly string[]> = {
+  objects: OBJECT_KEYS,
+  materials: MATERIAL_KEYS,
+  lights: LIGHTS,
+  sets: Object.keys(SETS),
+};
+const render = async (kind: StillKind, key: string): Promise<string> => {
+  switch (kind) {
+    case 'objects': {
+      const k = key as ObjectKey;
+      const flat = OBJECT_CATALOG[k].category === 'mockup';
+      return draw({
+        key: k,
+        from: SIDE[k] ?? (flat ? [-24, 8] : [-28, 16]),
+        room: WIDE.includes(k) ? 1.12 : 0.98,
+        size: 480,
+      });
+    }
+    case 'materials': {
+      const k = key as MaterialKey;
+      const material = { kind: k, ...(NEUTRAL[k] ? { color: NEUTRAL[k] } : {}) };
+      return draw({ key: 'sphere', material, from: [-20, 14], room: 0.68, size: 384 });
+    }
+    case 'lights':
+      return draw({
+        key: 'voxigon',
+        material: { kind: 'satin', color: '#cfcfcf' },
+        light: key as (typeof LIGHTS)[number],
+        from: [-26, 16],
+        room: 0.68,
+        size: 384,
+      });
+    case 'sets':
+      return drawSet(key as keyof typeof SETS);
+  }
+};
+Object.assign(window, { stills: { keys, render } });
