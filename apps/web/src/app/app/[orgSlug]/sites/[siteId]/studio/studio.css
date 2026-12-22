@@ -2396,8 +2396,22 @@ span.vx-twisty {
   bottom: 12px;
   left: 8px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 8px;
+}
+/* The canvas of a phone is narrower than a long name and all of its actions */
+.vx-scenebar .vx-actionbar {
+  max-width: 100%;
+}
+.vx-actionbar > :not(.vx-actionbar__name) {
+  flex: none;
+}
+.vx-actionbar__name {
+  min-width: 0;
+}
+.vx-studio[data-narrow] .vx-actionbar__spare {
+  display: none;
 }
 .vx-hint {
   max-width: min(440px, 100%);
