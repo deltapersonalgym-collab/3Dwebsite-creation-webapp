@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
+import { expectAccessible } from './axe';
 import {
   adminCli,
   apiSignUp,
@@ -41,7 +42,10 @@ const account = (page: Page) => page.getByRole('dialog', { name: '公開には�
 /** Errors in the page from now on, among them everything that its own policy blocks. */
 function errorsOf(page: Page) {
   const all: string[] = [];
-  page.on('console', (m) => void (m.type() === 'error' && all.push(m.text())));
+  page.on('console', (m) => {
+    // A software renderer complains about its own speed
+    if (m.type() === 'error' && !/GL Driver Message|GPU stall/.test(m.text())) all.push(m.text());
+  });
   page.on('pageerror', (e) => void all.push(e.message));
   return all;
 }
@@ -84,6 +88,7 @@ test('without an account: edit a site with an own picture, go on after a reload,
   await expect(headline(page)).toContainText('予約も連絡も');
   await expect(studio.saveState).toHaveText('このブラウザに保存されます');
   await expectNoHorizontalOverflow(page);
+  await expectAccessible(page);
   await snap(page, 'try', { mobile: true });
 
   // A text, taken back and brought again
@@ -139,6 +144,7 @@ test('without an account: edit a site with an own picture, go on after a reload,
   await publish.click();
   await expect(account(page)).toContainText('今のサイトは、画像も含めて引き継がれます。');
   await expectNoHorizontalOverflow(page);
+  await expectAccessible(page);
   await snap(page, 'try-account', { mobile: true });
   await page.keyboard.press('Escape');
   await expect(account(page)).toHaveCount(0);
@@ -167,6 +173,7 @@ test('without an account: edit a site with an own picture, go on after a reload,
   await expect(card.locator('.site-header')).toContainText('ヒカリ照明');
   await expect.poll(() => pinkIn(card), { timeout: 30_000 }).toBeGreaterThan(0.01);
   await expectNoHorizontalOverflow(page);
+  await expectAccessible(page);
   await snap(page, 'try-kept', { mobile: true });
   await card.getByLabel('サイト名').fill('ヒカリのアプリ');
   const create = card.getByRole('button', { name: 'このサイトを作成' });
@@ -210,7 +217,7 @@ test('several templates: each one goes on by itself, and beginning again can be 
   await page.goto('/try');
   await studio.ready();
   await expect(page).toHaveURL(/\/try\?template=launch$/);
-  await expect(headline(page)).toContainText('音を、部屋の');
+  await expect(headline(page)).toContainText('部屋の真ん中に');
   await studio.editSection(0, '見出し', 'ケーブルのいらない明かり');
   await studio.revision(2);
   await studio.saved();
@@ -230,7 +237,7 @@ test('several templates: each one goes on by itself, and beginning again can be 
   const notice = page.getByTestId('studio-notice');
   await expect(notice).toContainText('前回の続きを開きました');
   await notice.getByRole('button', { name: '最初からやり直す' }).click();
-  await expect(headline(page)).toContainText('音を、部屋の');
+  await expect(headline(page)).toContainText('部屋の真ん中に');
   await expect(notice).toContainText('最初の状態に戻しました');
   await notice.getByRole('button', { name: '取り消す' }).click();
   await expect(headline(page)).toHaveText('ケーブルのいらない明かり');
@@ -258,6 +265,7 @@ test('with an account: the site waits until the plan has room, in the languages 
   await page.getByRole('button', { name: '言語を追加' }).click();
   await page.getByRole('menuitem', { name: 'English' }).click();
   await studio.revision(3);
+  await expectAccessible(page);
   await studio.editSection(0, '見出し', 'An evening of light');
   await studio.revision(4);
   await studio.saved();
