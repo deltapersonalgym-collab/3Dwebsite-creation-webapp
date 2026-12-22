@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
-import { useAssets } from '../AssetPicker';
+import { useDocuments } from './use-documents';
 
 type Channel = 'notify_email' | 'webhook' | 'document_email';
 type DeliveryStatus = 'pending' | 'sent' | 'retrying' | 'failed' | 'paused' | 'skipped';
@@ -114,7 +114,7 @@ export function FormsClient({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const documentsAssets = useAssets(orgId, 'document');
+  const documentsAssets = useDocuments(orgId);
 
   // 編集中の値
   const [emails, setEmails] = useState('');

@@ -1,0 +1,575 @@
+'use client';
+
+import {
+  defaultLang,
+  localizeDocument,
+  siteLangs,
+  type EditOp,
+  type Page,
+  type SiteDocument,
+  type SiteLang,
+} from '@mirai/site-schema';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Dispatch,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
+import { useT } from '@/i18n/client';
+import { apiFetch } from '@/lib/api-client';
+import type { SceneEngine } from '@/site-renderer/scene/engine';
+import type { DraftPayload, EditResponse, RevisionMeta, StudioExtension } from '../studio-types';
+import { stillThere, type Device, type Selection } from './model';
+import type { ToolMode } from './scene/SceneTool';
+import { share } from './share';
+import { EditorStore, type EditorApi, type EditorEvent, type EditorState } from './store';
+import { routeEdit } from './translate';
+
+export interface StudioProps {
+  orgId: string;
+  orgSlug: string;
+  siteId: string;
+  canEdit: boolean;
+  /** Owners and admins can lock colors, fonts and the logo (M09). */
+  canManageBrand?: boolean;
+  brandLocked?: boolean;
+  initial: DraftPayload;
+  illustrativeAssetIds: string[];
+  extensions: StudioExtension[];
+}
+
+export type PanelKey =
+  | 'add'
+  | 'layers'
+  | 'assets'
+  | 'ai'
+  | 'design'
+  | 'languages'
+  | 'history'
+  | 'keys';
+
+export interface Notice {
+  id: number;
+  tone: 'ok' | 'error' | 'info';
+  text: string;
+  /** What changed, one line per change. */
+  changes?: string[];
+  action?: { label: string; run: () => void };
+  /** The document the action belongs to. The notice goes away with the next change. */
+  until?: SiteDocument;
+}
+
+/** What the canvas offers to the rest of the studio. */
+export interface CanvasApi {
+  /** Starts editing the selected text in place. */
+  editText(): void;
+  /** Brings a section or the scene into view. */
+  reveal(target: { sectionId: string } | 'scene' | { step: number }): void;
+  /** Moves a section one place, in the order of the device on screen. */
+  shift(sectionId: string, dir: -1 | 1): void;
+  /** Goes to the next round zoom. */
+  zoomBy(dir: -1 | 1): void;
+  zoomTo(zoom: Zoom): void;
+  /** What dragging an object of the 3D does. */
+  setMode(mode: ToolMode): void;
+  /**
+   * Moves the selected object or placed text the way the arrow keys point, or changes its width.
+   * False when there is nothing to move.
+   */
+  nudge(dx: number, dy: number, how: { far: boolean; size: boolean }): boolean;
+  /**
+   * Shows where a section dragged in from outside would land. Returns its index, or null when the
+   * pointer is not over the page. Call it without a point to take the line away.
+   */
+  place(point?: { x: number; y: number }): number | null;
+}
+
+/** Zoom of the canvas: fitted to the space, or a fixed factor. */
+export type Zoom = 'fit' | number;
+
+export interface StudioValue {
+  orgId: string;
+  orgSlug: string;
+  siteId: string;
+  /** `/api/v1/orgs/…/sites/…` */
+  api: string;
+  /** `/app/…/sites/…` */
+  home: string;
+  canEdit: boolean;
+  canManageBrand: boolean;
+  brandLocked: boolean;
+  setBrandLocked: Dispatch<SetStateAction<boolean>>;
+  extensions: StudioExtension[];
+  illustrative: ReadonlySet<string>;
+  store: EditorStore;
+
+  /* ---- editing: every change goes through one of these ---- */
+  /** One finished action, saved as one revision. */
+  commit(ops: EditOp[], summary?: string): boolean;
+  /** Same, for edits built from the source document that carry their translations along. */
+  commitSource(ops: EditOp[], summary?: string): boolean;
+  /** Shows a change while a pointer is down. Null takes it away. */
+  preview(ops: EditOp[] | null): boolean;
+  /** Typing, arrow keys and sliders: shown at once, saved after a pause or when `done`. */
+  type(key: string, ops: EditOp[], options?: { summary?: string; done?: boolean }): boolean;
+
+  /* ---- what is shown ---- */
+  pageId: string;
+  openPage(id: string): void;
+  selection: Selection;
+  select(next: Selection): void;
+  device: Device;
+  setDevice(d: Device): void;
+  /** The language on the canvas. The language of the workspace is a separate setting. */
+  lang: SiteLang;
+  setLang(l: SiteLang): void;
+  translating: boolean;
+  sceneScope: 'all' | 'lang';
+  setSceneScope(s: 'all' | 'lang'): void;
+  zoom: Zoom;
+  setZoom(z: Zoom): void;
+  /** The factor the canvas is drawn at. */
+  scale: number;
+  setScale(s: number): void;
+  /** Step of a scroll story that is on screen. */
+  step: number;
+  setStep(n: number): void;
+  playing: boolean;
+  setPlaying(on: boolean): void;
+
+  /* ---- panels ---- */
+  narrow: boolean;
+  panel: PanelKey | null;
+  openPanel(key: PanelKey | null): void;
+  /** Where the add panel puts the next section. Null: after the selected one. */
+  insertAt: number | null;
+  setInsertAt(i: number | null): void;
+  inspector: boolean;
+  setInspector(open: boolean): void;
+
+  /** AI suggestion shown on the canvas instead of the document. */
+  suggestion: EditOp[] | null;
+  setSuggestion(ops: EditOp[] | null): void;
+
+  notices: Notice[];
+  say(notice: Omit<Notice, 'id'>): void;
+  dismiss(id: number): void;
+
+  engine: RefObject<SceneEngine | null>;
+  canvas: RefObject<CanvasApi | null>;
+}
+
+export interface DocValue {
+  state: EditorState;
+  /** The source document. */
+  source: SiteDocument;
+  /** The document in the language on the canvas. */
+  doc: SiteDocument;
+  page: Page;
+}
+
+const Ctx = createContext<StudioValue | null>(null);
+const Doc = createContext<DocValue | null>(null);
+
+export function useStudio(): StudioValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('StudioProvider is missing');
+  return v;
+}
+/** The document. A component that uses it draws again with every edit. */
+export function useDoc(): DocValue {
+  const v = useContext(Doc);
+  if (!v) throw new Error('StudioProvider is missing');
+  return v;
+}
+
+function editorApi(api: string): EditorApi {
+  return {
+    edit: (body) => apiFetch<EditResponse>(`${api}/edits`, { body }),
+    undo: (id, body) => apiFetch<EditResponse>(`${api}/revisions/${id}/undo`, { body }),
+    restore: (id, body) => apiFetch<EditResponse>(`${api}/revisions/${id}/restore`, { body }),
+    draft: () => apiFetch<DraftPayload>(api),
+    revisions: async () =>
+      (await apiFetch<{ revisions: RevisionMeta[] }>(`${api}/revisions`)).revisions,
+  };
+}
+
+const NARROW = '(max-width: 900px)';
+/** How long a notice stays. One with an action needs time to be read and used. */
+const NOTICE_TIME = { plain: 5000, action: 9000, error: 9000 };
+
+export function StudioProvider({ children, ...props }: StudioProps & { children: ReactNode }) {
+  const t = useT();
+  const { orgId, orgSlug, siteId, canEdit, initial } = props;
+  const api = `/api/v1/orgs/${orgId}/sites/${siteId}`;
+
+  /* ---- notices ---- */
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const nextNotice = useRef(1);
+  const dismiss = useCallback(
+    (id: number) => setNotices((list) => list.filter((n) => n.id !== id)),
+    [],
+  );
+  const say = useCallback(
+    (n: Omit<Notice, 'id'>) => {
+      const id = nextNotice.current++;
+      // The same message twice would only look like a stutter
+      setNotices((list) => [...list.filter((x) => x.text !== n.text).slice(-2), { ...n, id }]);
+      const time = n.action
+        ? NOTICE_TIME.action
+        : n.tone === 'error'
+          ? NOTICE_TIME.error
+          : NOTICE_TIME.plain;
+      setTimeout(() => dismiss(id), time);
+    },
+    [dismiss],
+  );
+
+  /* ---- the document ---- */
+  const onEvent = useRef<(e: EditorEvent) => void>(() => {});
+  const [store] = useState(
+    () => new EditorStore(editorApi(api), initial, (e) => onEvent.current(e)),
+  );
+  const state = useSyncExternalStore(store.subscribe, store.get, store.get);
+  useEffect(() => {
+    onEvent.current = (e) => {
+      switch (e.type) {
+        case 'invalid':
+          return say({ tone: 'error', text: t('canvas.save.invalid') });
+        case 'refused':
+          return say({ tone: 'error', text: t('canvas.save.refused', { reason: e.message }) });
+        case 'merged':
+          return say({ tone: 'ok', text: t('canvas.save.merged') });
+        case 'mergedPartly':
+          return say({ tone: 'error', text: t('canvas.save.mergedPartly') });
+        case 'reloaded':
+          return say({ tone: 'ok', text: t('canvas.save.reloaded', { number: e.number }) });
+        case 'undone':
+          return say({ tone: 'ok', text: t('canvas.save.undone', { number: e.number }) });
+        case 'restored':
+          return say({ tone: 'ok', text: t('canvas.save.restored', { number: e.number }) });
+        case 'nothingToUndo':
+          return say({ tone: 'info', text: t('canvas.save.nothingToUndo') });
+        case 'unsaved':
+          return say({ tone: 'error', text: t('canvas.save.unsaved') });
+        case 'undoOverlap':
+          return say({
+            tone: 'error',
+            text: t('canvas.save.undoOverlap'),
+            action: { label: t('canvas.save.undoAnyway'), run: e.force },
+          });
+      }
+    };
+  }, [say, t]);
+  const told = useRef(false);
+  useEffect(() => {
+    if (initial.migratedFrom === null || told.current) return;
+    told.current = true;
+    say({ tone: 'info', text: t('canvas.save.migrated') });
+  }, [initial, say, t]);
+  useEffect(() => {
+    void store.loadRevisions();
+    return () => store.dispose();
+  }, [store]);
+  // Waiting changes go out as soon as there is a connection again, and are not lost by closing the tab
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === 'visible' && store.get().save === 'offline') store.retry();
+    };
+    const leave = (e: BeforeUnloadEvent) => {
+      store.finish();
+      if (store.waiting) e.preventDefault();
+    };
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('beforeunload', leave);
+    return () => {
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+      window.removeEventListener('beforeunload', leave);
+    };
+  }, [store]);
+
+  /* ---- what is shown ---- */
+  const source = state.doc;
+  const fallbackLang = defaultLang(source);
+  const [wantedLang, setWantedLang] = useState<SiteLang>(fallbackLang);
+  const lang = siteLangs(source).includes(wantedLang) ? wantedLang : fallbackLang;
+  const translating = lang !== fallbackLang;
+  const [sceneScope, setSceneScope] = useState<'all' | 'lang'>('all');
+  const [wantedPage, setWantedPage] = useState(initial.document.pages[0]!.id);
+  const [picked, setPicked] = useState<Selection>(null);
+  const [device, setDeviceState] = useState<Device>('desktop');
+  const [zoom, setZoom] = useState<Zoom>('fit');
+  const [scale, setScale] = useState(1);
+  const [step, setStep] = useState(0);
+  const [playing, setPlayingState] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  // Someone who started from an empty page wants a first draft; a template is already one
+  const [panel, setPanel] = useState<PanelKey | null>(() =>
+    canEdit &&
+    initial.revision.number <= 1 &&
+    initial.document.pages.every((p) => !p.scene?.objects?.length && !p.scene?.model)
+      ? 'ai'
+      : 'layers',
+  );
+  const [insertAt, setInsertAt] = useState<number | null>(null);
+  const [inspector, setInspectorState] = useState(true);
+  const [suggestion, setSuggestion] = useState<EditOp[] | null>(null);
+  const [brandLocked, setBrandLocked] = useState(!!props.brandLocked);
+  const engine = useRef<SceneEngine | null>(null);
+  const canvas = useRef<CanvasApi | null>(null);
+
+  // Keeping what did not change identical spares the canvas and the layers from drawing it again
+  const lastDoc = useRef<SiteDocument | null>(null);
+  const doc = useMemo(() => {
+    const next = localizeDocument(source, lang);
+    return (lastDoc.current =
+      next === source || !lastDoc.current ? next : share(lastDoc.current, next));
+  }, [source, lang]);
+  const page = doc.pages.find((p) => p.id === wantedPage) ?? doc.pages[0]!;
+  // Nothing is selected while the page is tried out. Coming back leads to where the work was
+  const selection = !playing && stillThere(picked, page) ? picked : null;
+
+  const select = useCallback(
+    (next: Selection) => {
+      store.finish();
+      setPicked(next);
+    },
+    [store],
+  );
+  const openPage = useCallback(
+    (id: string) => {
+      store.finish();
+      setWantedPage(id);
+      setPicked(null);
+      setStep(0);
+      setInsertAt(null);
+    },
+    [store],
+  );
+  const setLang = useCallback(
+    (l: SiteLang) => {
+      store.finish();
+      setWantedLang(l);
+    },
+    [store],
+  );
+  const setDevice = useCallback(
+    (d: Device) => {
+      store.finish();
+      setDeviceState(d);
+    },
+    [store],
+  );
+  const setPlaying = useCallback(
+    (on: boolean) => {
+      store.finish();
+      setPlayingState(on);
+    },
+    [store],
+  );
+
+  /* ---- panels: on a narrow screen one at a time ---- */
+  const openPanel = useCallback(
+    (key: PanelKey | null) => {
+      setPanel(key);
+      if (key !== 'add') setInsertAt(null);
+      if (key && narrow) setInspectorState(false);
+    },
+    [narrow],
+  );
+  const setInspector = useCallback(
+    (open: boolean) => {
+      setInspectorState(open);
+      if (open && narrow) setPanel(null);
+    },
+    [narrow],
+  );
+  useEffect(() => {
+    const mq = window.matchMedia(NARROW);
+    const apply = () => {
+      setNarrow(mq.matches);
+      setInspectorState(!mq.matches);
+      if (mq.matches) {
+        setPanel(null);
+        setDeviceState('mobile');
+      }
+    };
+    if (mq.matches) apply();
+    // With both sides open, the page would be too small to work on
+    else if (window.innerWidth < 1200) setPanel(null);
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
+  const conflict = !!state.conflict;
+  useEffect(() => {
+    // The question of what to do about a conflict must not be hidden behind a sheet
+    if (conflict && narrow) {
+      setPanel(null);
+      setInspectorState(false);
+    }
+  }, [conflict, narrow]);
+
+  /* ---- editing ---- */
+  const route = useCallback(
+    (ops: EditOp[]) => routeEdit(store.get().settled, lang, ops, sceneScope),
+    [store, lang, sceneScope],
+  );
+  const commit = useCallback(
+    (ops: EditOp[], summary?: string) => {
+      if (!canEdit) return false;
+      store.finish();
+      const r = route(ops);
+      if (r.kind === 'invalid') {
+        say({ tone: 'error', text: t('canvas.save.invalidHere') });
+        return false;
+      }
+      const ok = store.commit(r.ops, summary);
+      if (ok && translating && r.kind === 'base')
+        say({ tone: 'info', text: t('canvas.save.shared') });
+      return ok;
+    },
+    [canEdit, store, route, say, t, translating],
+  );
+  const commitSource = useCallback(
+    (ops: EditOp[], summary?: string) => canEdit && store.commit(ops, summary),
+    [canEdit, store],
+  );
+  const preview = useCallback(
+    (ops: EditOp[] | null) => {
+      if (!canEdit) return false;
+      if (!ops) return store.preview(null);
+      const r = route(ops);
+      return r.kind !== 'invalid' && store.preview(r.ops);
+    },
+    [canEdit, store, route],
+  );
+  const type = useCallback(
+    (key: string, ops: EditOp[], o: { summary?: string; done?: boolean } = {}) => {
+      if (!canEdit) return false;
+      const r = route(ops);
+      const ok = r.kind !== 'invalid' && store.type(key, r.ops, o.summary);
+      if (o.done) store.finish();
+      return ok;
+    },
+    [canEdit, store, route],
+  );
+
+  const illustrative = useMemo(
+    () => new Set(props.illustrativeAssetIds),
+    [props.illustrativeAssetIds],
+  );
+  const { extensions } = props;
+  const canManageBrand = !!props.canManageBrand;
+  const pageId = page.id;
+
+  const value = useMemo<StudioValue>(
+    () => ({
+      orgId,
+      orgSlug,
+      siteId,
+      api,
+      home: `/app/${orgSlug}/sites/${siteId}`,
+      canEdit,
+      canManageBrand,
+      brandLocked,
+      setBrandLocked,
+      extensions,
+      illustrative,
+      store,
+      commit,
+      commitSource,
+      preview,
+      type,
+      pageId,
+      openPage,
+      selection,
+      select,
+      device,
+      setDevice,
+      lang,
+      setLang,
+      translating,
+      sceneScope,
+      setSceneScope,
+      zoom,
+      setZoom,
+      scale,
+      setScale,
+      step,
+      setStep,
+      playing,
+      setPlaying,
+      narrow,
+      panel,
+      openPanel,
+      insertAt,
+      setInsertAt,
+      inspector,
+      setInspector,
+      suggestion,
+      setSuggestion,
+      notices,
+      say,
+      dismiss,
+      engine,
+      canvas,
+    }),
+    [
+      orgId,
+      orgSlug,
+      siteId,
+      api,
+      canEdit,
+      canManageBrand,
+      brandLocked,
+      extensions,
+      illustrative,
+      store,
+      commit,
+      commitSource,
+      preview,
+      type,
+      pageId,
+      openPage,
+      selection,
+      select,
+      device,
+      setDevice,
+      lang,
+      setLang,
+      translating,
+      sceneScope,
+      zoom,
+      scale,
+      step,
+      playing,
+      setPlaying,
+      narrow,
+      panel,
+      openPanel,
+      insertAt,
+      inspector,
+      setInspector,
+      suggestion,
+      notices,
+      say,
+      dismiss,
+    ],
+  );
+  const docValue = useMemo(() => ({ state, source, doc, page }), [state, source, doc, page]);
+  return (
+    <Ctx.Provider value={value}>
+      <Doc.Provider value={docValue}>{children}</Doc.Provider>
+    </Ctx.Provider>
+  );
+}

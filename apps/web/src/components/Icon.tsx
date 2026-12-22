@@ -1,10 +1,10 @@
 import type { SVGProps } from 'react';
 
 /**
- * voxigon の管理画面のアイコン（20px の格子、線幅1.6、角は面取り）。外部のアイコン集は使わない。
- * 意味は隣の文言か aria-label で伝え、アイコン自体は読み上げない（aria-hidden）。
+ * voxigon's own icons: a 20 px grid, one line weight, no fills. The words next to an icon or an
+ * aria-label carry the meaning, so the icon itself is hidden from screen readers.
  */
-const P: Record<string, string> = {
+const P = {
   sites: 'M3 4.5h14v11H3zM3 8h14M6 6.2h.01M8 6.2h.01',
   assets: 'M3.5 4h13v12h-13zM3.5 13l4-4 3.5 3.5 2-2 3.5 3.5M12.5 7.5h.01',
   reviews: 'M4 10.5l3.5 3.5L16 5.5',
@@ -46,7 +46,7 @@ const P: Record<string, string> = {
   section: 'M3 3.5h14M3 16.5h14M3 7h14v6H3z',
   panelLeft: 'M3 3.5h14v13H3zM7.5 3.5v13',
   panelRight: 'M3 3.5h14v13H3zM12.5 3.5v13',
-  more: 'M5 10h.01M10 10h.01M15 10h.01',
+  more: 'M4.5 10h.6M9.7 10h.6M14.9 10h.6',
   external: 'M11 3.5h5.5V9M16.5 3.5L9 11M14 11.5v5H3.5V6h5',
   move: 'M10 2.5v15M2.5 10h15M7.5 5L10 2.5 12.5 5M7.5 15l2.5 2.5 2.5-2.5M5 7.5L2.5 10 5 12.5M15 7.5l2.5 2.5-2.5 2.5',
   rotate: 'M15.5 10a5.5 5.5 0 11-1.6-3.9M15.5 3.5v3h-3',
@@ -54,6 +54,40 @@ const P: Record<string, string> = {
   language:
     'M3 4.5h8M7 3v1.5M5 4.5c0 3 2 5.5 5 6.5M9 4.5c-.5 3-2.5 5.5-6 6.5M10.5 17l3-7.5 3 7.5M11.5 14.5h4',
   logout: 'M8 4H4v12h4M12 6.5L15.5 10 12 13.5M15.5 10H8',
+  reset: 'M4.5 8.5a5.75 5.75 0 111 4.8M4 4.5v4h4',
+  dropper:
+    'M12 4.8l3.2 3.2M13.2 3.6a1.7 1.7 0 012.4 0l.8.8a1.7 1.7 0 010 2.4l-1.9 1.9-3.2-3.2zM11 6.5l-6.6 6.6-.9 3.4 3.4-.9L13.5 9',
+  play: 'M6.5 4.2v11.6L15.8 10z',
+  palette:
+    'M10 2.8a7.2 7.2 0 100 14.4c1.3 0 1.7-.9 1.3-1.8-.5-1.2.3-2.4 1.6-2.4h2.2c1.2 0 2.1-1 2.1-2.3 0-4.4-3.2-7.9-7.2-7.9zM6.3 10h.01M8 6.6h.01M12 6.6h.01',
+  textLeft: 'M3.5 5h13M3.5 10h8M3.5 15h11',
+  textCenter: 'M3.5 5h13M6 10h8M4.5 15h11',
+  boxLeft: 'M3.5 3.5v13M6.5 6.5h10v2.5h-10zM6.5 11.5h6V14h-6z',
+  boxCenter: 'M10 3.5v3M10 9v2.5M10 14v2.5M5 6.5h10V9H5zM7 11.5h6V14H7z',
+  boxRight: 'M16.5 3.5v13M3.5 6.5h10v2.5h-10zM7.5 11.5h6V14h-6z',
+  boxTop: 'M3.5 3.5h13M6 6.5h2.5v10H6zM11.5 6.5H14v6h-2.5z',
+  boxMiddle: 'M3.5 10H6M8.5 10h3M14 10h2.5M6 5h2.5v10H6zM11.5 7H14v6h-2.5z',
+  boxBottom: 'M3.5 16.5h13M6 3.5h2.5v10H6zM11.5 7.5H14v6h-2.5z',
+  copy: 'M7 7h9.5v9.5H7zM13 7V3.5H3.5V13H7',
+  eyeOff:
+    'M3.5 3.5l13 13M8 4.8c.6-.2 1.3-.3 2-.3 5.2 0 8.2 5.5 8.2 5.5s-.9 1.6-2.5 3.1M12.8 14.8c-.9.4-1.8.7-2.8.7-5.2 0-8.2-5.5-8.2-5.5s1.2-2.2 3.4-3.8',
+  link: 'M8.3 11.7l3.4-3.4M9 6.3l2-2a3.3 3.3 0 014.7 4.7l-2 2M11 13.7l-2 2A3.3 3.3 0 014.3 11l2-2',
+  keyboard:
+    'M2.5 5h15v10h-15zM5.5 8h.01M8.5 8h.01M11.5 8h.01M14.5 8h.01M5.5 12h.01M8 12h4M14.5 12h.01',
+  search: 'M9 14.5a5.5 5.5 0 100-11 5.5 5.5 0 000 11zM13 13l3.5 3.5',
+  scale: 'M3.5 11v5.5H9M11 3.5h5.5V9M3.5 16.5l5-5M16.5 3.5l-5 5',
+  pointer: 'M5 3.2l10.6 6.2-4.8 1.3-2.4 4.4z',
+  sun: 'M10 13.3a3.3 3.3 0 100-6.6 3.3 3.3 0 000 6.6zM10 2v1.6M10 16.4V18M2 10h1.6M16.4 10H18M4.3 4.3l1.2 1.2M14.5 14.5l1.2 1.2M4.3 15.7l1.2-1.2M14.5 5.5l1.2-1.2',
+  focus:
+    'M3.5 7V3.5H7M13 3.5h3.5V7M16.5 13v3.5H13M7 16.5H3.5V13M10 12.2a2.2 2.2 0 100-4.4 2.2 2.2 0 000 4.4z',
+  arrowUp: 'M10 16V4M5.5 8.5L10 4l4.5 4.5',
+  arrowDown: 'M10 4v12M5.5 11.5L10 16l4.5-4.5',
+  toTop: 'M4 3.5h12M10 16.5V7.5M6.2 11.2L10 7.5l3.8 3.7',
+  unlock: 'M5 9h10v8H5zM7 9V6.3a3 3 0 015.7-1.2',
+  form: 'M3.5 3.5h13V7h-13zM3.5 9.5h13V13h-13zM3.5 16h5',
+  edit: 'M4 16h3L16 7l-3-3-9 9zM11.2 5.8l3 3',
+  swap: 'M4 7h12M13 4l3 3-3 3M16 13H4M7 10l-3 3 3 3',
+  stop: 'M5.5 5.5h9v9h-9z',
 };
 export type IconName = keyof typeof P;
 

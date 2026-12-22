@@ -1,0 +1,302 @@
+'use client';
+
+import type { SiteLang } from '@mirai/site-schema';
+import { defaultLang, siteLangs } from '@mirai/site-schema';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { BrandSymbol } from '@/components/Brand';
+import { Icon } from '@/components/Icon';
+import { useFormat, useLocale, useSetLocale, useT } from '@/i18n/client';
+import { UI_LOCALE_LABELS, UI_LOCALES } from '@/i18n/locales';
+import { useDoc, useStudio } from './context';
+import { Segmented } from './controls';
+import { useShortcutText } from './panels/KeysPanel';
+import { MenuButton, type MenuItem } from './popover';
+
+/** Languages are always written in themselves. */
+export const NATIVE: Record<SiteLang, string> = { ja: '日本語', en: 'English', ko: '한국어' };
+
+/** The bar above the canvas: where you are, what the canvas shows, and what happens to the site. */
+export function TopBar() {
+  const t = useT();
+  const keys = useShortcutText();
+  const s = useStudio();
+  const { state } = useDoc();
+  return (
+    <header className="vx-bar">
+      <div className="vx-bar__side">
+        <Link
+          href={`/app/${s.orgSlug}`}
+          className="vx-iconbtn vx-bar__home"
+          aria-label={t('canvas.bar.back')}
+          title={t('canvas.bar.back')}
+        >
+          <BrandSymbol size={20} />
+        </Link>
+        <SiteMenu />
+        <PageMenu />
+      </div>
+      <div className="vx-bar__middle">
+        <Segmented
+          bare
+          label={t('canvas.bar.device')}
+          value={s.device}
+          options={[
+            { value: 'desktop', label: t('canvas.bar.desktop'), icon: 'desktop' },
+            { value: 'mobile', label: t('canvas.bar.phone'), icon: 'mobile' },
+          ]}
+          onChange={s.setDevice}
+        />
+        <ZoomMenu />
+        <LanguagePicker />
+      </div>
+      <div className="vx-bar__side vx-bar__side--end">
+        <SaveStatus />
+        {s.canEdit && (
+          <div className="vx-bar__pair" role="group" aria-label={t('canvas.bar.steps')}>
+            <button
+              type="button"
+              className="vx-iconbtn"
+              disabled={!state.canUndo}
+              aria-label={t('canvas.bar.undo')}
+              title={`${t('canvas.bar.undo')} (${keys('mod Z')})`}
+              onClick={() => void s.store.undo()}
+            >
+              <Icon name="undo" />
+            </button>
+            <button
+              type="button"
+              className="vx-iconbtn"
+              disabled={!state.canRedo}
+              aria-label={t('canvas.bar.redo')}
+              title={`${t('canvas.bar.redo')} (${keys('mod Shift Z')})`}
+              onClick={() => void s.store.redo()}
+            >
+              <Icon name="redo" />
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          className="vx-iconbtn"
+          aria-pressed={s.playing}
+          aria-label={t('canvas.bar.play')}
+          title={`${t('canvas.bar.play')} (P)`}
+          onClick={() => s.setPlaying(!s.playing)}
+        >
+          <Icon name="play" />
+        </button>
+        <PreviewLink />
+        <Link className="vx-btn vx-btn--main" href={`${s.home}/publish`}>
+          {t('canvas.bar.publish')}
+        </Link>
+      </div>
+    </header>
+  );
+}
+
+function SiteMenu() {
+  const t = useT();
+  const s = useStudio();
+  const { source, doc, page } = useDoc();
+  const locale = useLocale();
+  const setLocale = useSetLocale();
+  const preview = usePreviewUrl();
+  const items: MenuItem[] = [
+    // What the bar has no room for on a phone
+    ...(s.narrow
+      ? [
+          ...(doc.pages.length > 1
+            ? doc.pages.map(
+                (p): MenuItem => ({
+                  label: p.title,
+                  hint: `/${p.slug}`,
+                  checked: p.id === page.id,
+                  run: () => s.openPage(p.id),
+                }),
+              )
+            : []),
+          ...(doc.pages.length > 1 ? ['line' as const] : []),
+          { label: t('canvas.bar.preview'), href: preview, blank: true },
+          'line' as const,
+        ]
+      : []),
+    ...(
+      [
+        ['facts', 'canvas.menu.facts'],
+        ['forms', 'canvas.menu.forms'],
+        ['insights', 'canvas.menu.insights'],
+        ['extensions', 'canvas.menu.extensions'],
+      ] as const
+    ).map(([path, key]): MenuItem => ({ label: t(key), href: `${s.home}/${path}` })),
+    { label: t('canvas.menu.assets'), href: `/app/${s.orgSlug}/assets` },
+    'line',
+    ...UI_LOCALES.map(
+      (l): MenuItem => ({
+        label: UI_LOCALE_LABELS[l],
+        checked: l === locale,
+        run: () => void setLocale(l),
+      }),
+    ),
+    'line',
+    { label: t('canvas.menu.keys'), hint: '?', run: () => s.openPanel('keys') },
+  ];
+  return (
+    <MenuButton label={t('canvas.bar.site')} items={items} className="vx-bar__menu">
+      <span className="vx-bar__name" data-user-content="">
+        {source.meta.name}
+      </span>
+      <Icon name="chevronDown" size={14} />
+    </MenuButton>
+  );
+}
+
+function PageMenu() {
+  const t = useT();
+  const s = useStudio();
+  const { doc, page } = useDoc();
+  if (doc.pages.length < 2) return null;
+  return (
+    <>
+      <span className="vx-bar__slash" aria-hidden="true">
+        /
+      </span>
+      <MenuButton
+        label={t('canvas.bar.page')}
+        className="vx-bar__menu vx-bar__menu--page"
+        items={doc.pages.map((p) => ({
+          label: p.title,
+          hint: `/${p.slug}`,
+          checked: p.id === page.id,
+          run: () => s.openPage(p.id),
+        }))}
+      >
+        <span className="vx-bar__name" data-user-content="">
+          {page.title}
+        </span>
+        <Icon name="chevronDown" size={14} />
+      </MenuButton>
+    </>
+  );
+}
+
+export const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2] as const;
+
+function ZoomMenu() {
+  const t = useT();
+  const keys = useShortcutText();
+  const { zoom, setZoom, scale } = useStudio();
+  return (
+    <MenuButton
+      label={t('canvas.bar.zoom')}
+      className="vx-bar__menu vx-bar__zoom"
+      items={[
+        {
+          label: t('canvas.bar.fit'),
+          hint: keys('mod 0'),
+          checked: zoom === 'fit',
+          run: () => setZoom('fit'),
+        },
+        'line',
+        ...ZOOM_STEPS.map(
+          (z): MenuItem => ({
+            label: `${z * 100}%`,
+            hint: z === 1 ? keys('mod 1') : undefined,
+            checked: zoom === z,
+            run: () => setZoom(z),
+          }),
+        ),
+      ]}
+    >
+      <span>{Math.round(scale * 100)}%</span>
+    </MenuButton>
+  );
+}
+
+/** The language on the canvas. It only takes room once the site has more than one. */
+function LanguagePicker() {
+  const t = useT();
+  const s = useStudio();
+  const { source } = useDoc();
+  const langs = siteLangs(source);
+  if (langs.length < 2) return null;
+  const first = defaultLang(source);
+  return (
+    <span className="vx-bar__lang" title={t('canvas.bar.languageHint')}>
+      <Icon name="globe" size={16} />
+      <select
+        value={s.lang}
+        data-testid="edit-lang"
+        aria-label={t('canvas.bar.language')}
+        onChange={(e) => s.setLang(e.target.value as SiteLang)}
+      >
+        {langs.map((l) => (
+          <option key={l} value={l} lang={l}>
+            {l === first ? t('canvas.bar.sourceLanguage', { lang: NATIVE[l] }) : NATIVE[l]}
+          </option>
+        ))}
+      </select>
+      <Icon name="chevronDown" size={12} />
+    </span>
+  );
+}
+
+function SaveStatus() {
+  const t = useT();
+  const format = useFormat();
+  const { state } = useDoc();
+  // Saving usually takes a moment. Saying so each time would only flicker
+  const [slow, setSlow] = useState(false);
+  const saving = state.save === 'saving';
+  useEffect(() => {
+    if (!saving) return setSlow(false);
+    const timer = setTimeout(() => setSlow(true), 600);
+    return () => clearTimeout(timer);
+  }, [saving]);
+  const text =
+    state.save === 'saved' || (saving && !slow)
+      ? t('canvas.save.saved')
+      : t(`canvas.save.state.${state.save as 'saving' | 'offline' | 'signedOut' | 'conflict'}`);
+  return (
+    <span
+      className="vx-save"
+      role="status"
+      data-testid="save-state"
+      data-state={state.save}
+      data-revision={state.head.number}
+      title={
+        state.savedAt
+          ? t('canvas.save.at', {
+              when: format.relative(state.savedAt),
+              number: state.head.number,
+            })
+          : t('canvas.save.version', { number: state.head.number })
+      }
+    >
+      {text}
+    </span>
+  );
+}
+
+function usePreviewUrl() {
+  const s = useStudio();
+  const { page } = useDoc();
+  const lang = s.translating ? `?lang=${s.lang}` : '';
+  return `/preview/${s.orgSlug}/${s.siteId}${page.slug ? `/${page.slug}` : ''}${lang}`;
+}
+
+function PreviewLink() {
+  const t = useT();
+  return (
+    <a
+      className="vx-iconbtn vx-bar__external"
+      href={usePreviewUrl()}
+      target="_blank"
+      rel="noopener"
+      aria-label={t('canvas.bar.preview')}
+      title={t('canvas.bar.preview')}
+    >
+      <Icon name="external" />
+    </a>
+  );
+}

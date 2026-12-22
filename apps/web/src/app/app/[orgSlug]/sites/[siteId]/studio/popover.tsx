@@ -1,0 +1,258 @@
+'use client';
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { Icon, type IconName } from '@/components/Icon';
+
+export type Side = 'below' | 'left' | 'right' | 'above';
+
+const GAP = 6;
+const EDGE = 8;
+
+/** Keeps a box next to its anchor and inside the window. */
+function place(anchor: DOMRect, box: { w: number; h: number }, side: Side) {
+  const vw = document.documentElement.clientWidth;
+  const vh = window.innerHeight;
+  let x: number;
+  let y: number;
+  if (side === 'below' || side === 'above') {
+    x = anchor.left;
+    y = side === 'below' ? anchor.bottom + GAP : anchor.top - GAP - box.h;
+    if (side === 'below' && y + box.h > vh - EDGE && anchor.top - GAP - box.h > EDGE)
+      y = anchor.top - GAP - box.h;
+    // Aligned with the far edge where the near one has no room
+    if (x + box.w > vw - EDGE) x = anchor.right - box.w;
+  } else {
+    y = anchor.top;
+    x = side === 'right' ? anchor.right + GAP : anchor.left - GAP - box.w;
+    if (side === 'left' && x < EDGE) x = anchor.right + GAP;
+    if (side === 'right' && x + box.w > vw - EDGE) x = anchor.left - GAP - box.w;
+  }
+  return {
+    x: Math.round(Math.max(EDGE, Math.min(x, vw - box.w - EDGE))),
+    y: Math.round(Math.max(EDGE, Math.min(y, vh - box.h - EDGE))),
+  };
+}
+
+/** The studio itself, so that a popover keeps its look and stays inside its landmarks. */
+const root = () => document.querySelector('.vx-studio') ?? document.body;
+
+/**
+ * A small window beside the control that opened it. Closes on Escape and on a press outside, and
+ * gives the focus back.
+ */
+export function Popover({
+  anchor,
+  onClose,
+  side = 'below',
+  label,
+  role = 'dialog',
+  className = '',
+  children,
+}: {
+  anchor: RefObject<HTMLElement | null>;
+  onClose: () => void;
+  side?: Side;
+  label: string;
+  role?: 'dialog' | 'menu';
+  className?: string;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+
+  useLayoutEffect(() => {
+    const move = () => {
+      const a = anchor.current?.getBoundingClientRect();
+      const b = box.current;
+      if (a && b) setAt(place(a, { w: b.offsetWidth, h: b.offsetHeight }, side));
+    };
+    move();
+    const grown = new ResizeObserver(move);
+    grown.observe(box.current!);
+    window.addEventListener('resize', move);
+    return () => {
+      grown.disconnect();
+      window.removeEventListener('resize', move);
+    };
+  }, [anchor, side]);
+
+  useEffect(() => {
+    const opener = anchor.current;
+    const first = box.current?.querySelector<HTMLElement>(
+      '[data-autofocus], [role^="menuitem"]:not(:disabled), input, textarea, select, button',
+    );
+    first?.focus({ preventScroll: true });
+    const outside = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (box.current?.contains(target) || opener?.contains(target)) return;
+      // A popover opened from inside this one is not outside
+      if ((target as Element).closest?.('.vx-pop')?.getAttribute('data-from') === 'pop') return;
+      close.current();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      // Only when the focus would otherwise be lost
+      if (!document.activeElement || document.activeElement === document.body)
+        opener?.focus({ preventScroll: true });
+    };
+  }, [anchor]);
+
+  const keys = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      onClose();
+      anchor.current?.focus({ preventScroll: true });
+    }
+    if (role !== 'menu' || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const items = [
+      ...box.current!.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)'),
+    ];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const to =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? items.length - 1
+          : (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[to]?.focus();
+  };
+
+  return createPortal(
+    <div
+      ref={box}
+      className={`vx-pop ${className}`}
+      role={role}
+      aria-label={label}
+      data-from={anchor.current?.closest('.vx-pop') ? 'pop' : undefined}
+      style={at ? { left: at.x, top: at.y } : { left: 0, top: 0, visibility: 'hidden' }}
+      onKeyDown={keys}
+    >
+      {children}
+    </div>,
+    root(),
+  );
+}
+
+export type MenuItem =
+  | {
+      label: string;
+      icon?: IconName;
+      /** Shown at the end of the row. */
+      hint?: string;
+      disabled?: boolean;
+      danger?: boolean;
+      /** Shows a check mark. */
+      checked?: boolean;
+      href?: string;
+      /** Opens the link in a new tab. */
+      blank?: boolean;
+      run?: () => void;
+    }
+  | 'line';
+
+/** A button that opens a list of actions. */
+export function MenuButton({
+  label,
+  items,
+  children,
+  className = 'vx-iconbtn',
+  side = 'below',
+  title,
+}: {
+  label: string;
+  items: MenuItem[];
+  children: ReactNode;
+  className?: string;
+  side?: Side;
+  title?: string;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className={className}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={title ?? label}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {children}
+      </button>
+      {open && (
+        <Popover anchor={button} onClose={close} label={label} role="menu" side={side}>
+          <MenuList items={items} onDone={close} />
+        </Popover>
+      )}
+    </>
+  );
+}
+
+export function MenuList({ items, onDone }: { items: MenuItem[]; onDone: () => void }) {
+  const marks = items.some((i) => i !== 'line' && i.checked !== undefined);
+  return (
+    <div className="vx-menulist">
+      {items.map((it, i) => {
+        if (it === 'line') return <hr key={i} />;
+        const body = (
+          <>
+            {marks && (
+              <span className="vx-menulist__mark">
+                {it.checked && <Icon name="check" size={14} />}
+              </span>
+            )}
+            {it.icon && <Icon name={it.icon} size={16} />}
+            <span className="vx-menulist__label">{it.label}</span>
+            {it.hint && <kbd>{it.hint}</kbd>}
+          </>
+        );
+        return it.href ? (
+          <a
+            key={i}
+            role="menuitem"
+            href={it.href}
+            onClick={onDone}
+            {...(it.blank ? { target: '_blank', rel: 'noopener' } : {})}
+          >
+            {body}
+          </a>
+        ) : (
+          <button
+            key={i}
+            type="button"
+            role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={it.checked}
+            disabled={it.disabled}
+            data-danger={it.danger || undefined}
+            onClick={() => {
+              onDone();
+              it.run?.();
+            }}
+          >
+            {body}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
