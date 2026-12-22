@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { Logo } from '@/components/Brand';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { getT } from '@/i18n/server';
-import { PRODUCT_NAME } from '@/lib/brand';
 import '../admin.css';
 
 /** The screens before the workspace: the form on the left, a still of the voxigon solid on the right. */
@@ -12,8 +11,8 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
   return (
     <div className="adm-auth">
       <header className="adm-auth__top">
-        <Link href="/" aria-label={PRODUCT_NAME}>
-          <Logo height={20} aria-hidden="true" />
+        <Link href="/">
+          <Logo height={20} />
         </Link>
         <LanguageSwitcher />
       </header>
