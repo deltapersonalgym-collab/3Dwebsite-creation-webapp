@@ -31,6 +31,7 @@ import {
   BILLING_INTERVALS,
   isBillingInterval,
   isPaidPlanKey,
+  offeredLimits,
   parseLimitOverrides,
   PLAN_KEYS,
   planChangeTiming,
@@ -121,7 +122,7 @@ function overLimitsError(plan: PlanKey, over: OverLimit[]): AppError {
 // 契約の表示
 // ---------------------------------------------------------------------------
 
-function accountView(a: BillingAccount | null, e: Entitlements) {
+function accountView(a: BillingAccount | null, e: Entitlements, freeAllowanceYen: number) {
   return {
     state: e.state,
     stateLabel: STATE_LABELS[e.state],
@@ -129,7 +130,11 @@ function accountView(a: BillingAccount | null, e: Entitlements) {
     planName: PLANS[e.plan].name,
     interval: e.interval,
     source: e.source,
-    limits: e.limits,
+    // AI in a Free organization needs the allowance of the person who asks (D-13)
+    limits:
+      e.state === 'free' && freeAllowanceYen === 0
+        ? { ...e.limits, aiMonthlyBudgetYen: 0 }
+        : e.limits,
     features: e.features,
     canGrow: e.canGrow,
     readOnly: e.readOnly,
@@ -184,20 +189,25 @@ export async function getBillingOverview(ctx: OrgContext) {
     return { account: account ?? null, entitlements, usage, owners, invoices };
   });
   const prices = await getPlanPrices(config);
+  const freeAllowanceYen = config.AI_FREE_ALLOWANCE_YEN ?? 0;
   return {
     managed: billingManaged(config),
     canManage: can(ctx.role, 'billing.manage'),
     /** Whom a member without that permission can ask */
     owners: owners.map((o) => o.name),
-    account: accountView(account, entitlements),
+    account: accountView(account, entitlements, freeAllowanceYen),
     usage,
     retentionDays: config.BILLING_RETENTION_DAYS,
     graceDays: config.BILLING_GRACE_DAYS,
     plans: PLAN_KEYS.map((key) => ({
       key,
       name: PLANS[key].name,
-      // An Enterprise customer sees the limits agreed with them
-      limits: key === entitlements.plan ? entitlements.limits : PLANS[key].limits,
+      // A customer sees the limits agreed with them. Free is shown as it is offered: after the end of a contract the
+      // organization counts as Free too, but without AI
+      limits:
+        key === entitlements.plan && key !== 'free'
+          ? entitlements.limits
+          : offeredLimits(key, freeAllowanceYen),
       features: PLANS[key].features,
       /** null: no list price (Free costs nothing, Enterprise is an individual contract) */
       prices: pricesOf(key, prices),

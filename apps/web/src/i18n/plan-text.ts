@@ -114,7 +114,13 @@ export function planContents(
     { key: 'members', text: t('org.billing.limits.members', { n: l.members }) },
     { key: 'storageMb', text: t('org.billing.limits.storage', { gb: l.storageMb / 1000 }) },
     { key: 'languages', text: t('org.billing.limits.languages', { n: l.languages }) },
-    { key: 'aiMonthlyBudgetYen', text: t('org.billing.limits.ai', { yen: l.aiMonthlyBudgetYen }) },
+    {
+      key: 'aiMonthlyBudgetYen',
+      text:
+        l.aiMonthlyBudgetYen === 0
+          ? t('org.billing.limits.aiNone')
+          : t('org.billing.limits.ai', { yen: l.aiMonthlyBudgetYen }),
+    },
     ...(p.features.removeBadge
       ? []
       : [{ key: 'badge' as const, text: t('org.billing.features.badge') }]),

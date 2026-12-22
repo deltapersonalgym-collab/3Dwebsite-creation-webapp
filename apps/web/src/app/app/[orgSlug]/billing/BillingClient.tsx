@@ -598,9 +598,12 @@ export function BillingClient({
               />
             </tbody>
           </table>
-          <p className="adm-muted" style={{ marginBottom: 0 }}>
-            {t('org.billing.usage.note')}
-          </p>
+          {/* It says that editing goes on, which is not so after the end of a contract */}
+          {!a.readOnly && (
+            <p className="adm-muted" style={{ marginBottom: 0 }}>
+              {t('org.billing.usage.note')}
+            </p>
+          )}
         </section>
       )}
 

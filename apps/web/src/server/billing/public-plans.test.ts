@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { UI_LOCALES } from '@/i18n/locales';
+import { UI_LOCALES, type UiLocale } from '@/i18n/locales';
 import { FAKE_PRICES, FakeStripe } from '../../../test/fake-stripe';
 import { resetConfigForTests } from '../config';
 import { closeDb } from '../db/client';
@@ -32,6 +32,7 @@ beforeAll(async () => {
     STRIPE_PRICE_TEAM_MONTHLY: FAKE_PRICES.team.month,
     STRIPE_PRICE_TEAM_YEARLY: FAKE_PRICES.team.year,
     STRIPE_API_BASE: await fake.start(),
+    AI_FREE_ALLOWANCE_YEN: String(PLANS.free.limits.aiMonthlyBudgetYen),
   };
   for (const k of Object.keys(settings)) before[k] = process.env[k];
   await closeDb();
@@ -114,6 +115,25 @@ describe('the plans of the pricing page', () => {
       'AI up to ¥500/month',
       'No “Made with voxigon” badge',
     ]);
+  });
+
+  it('promise only the AI that a person on Free can really use', async () => {
+    const ai = async (allowance: string | undefined, locale: UiLocale = 'ja') => {
+      configure({ AI_FREE_ALLOWANCE_YEN: allowance });
+      const { free, personal } = byKey(await getPublicPlans(locale));
+      // The allowance belongs to Free alone
+      expect(personal.limits.aiMonthlyBudgetYen).toBe(500);
+      const row = free.contents.find((c) => c.key === 'aiMonthlyBudgetYen')!;
+      return [free.limits.aiMonthlyBudgetYen, row.text];
+    };
+    expect(await ai('100')).toEqual([100, 'AI 月100円分']);
+    expect(await ai('50')).toEqual([50, 'AI 月50円分']);
+    // The limit of the organization stays the ceiling
+    expect(await ai('300')).toEqual([100, 'AI 月100円分']);
+    // Unset means no AI on Free (D-13)
+    expect(await ai(undefined)).toEqual([0, 'AI なし']);
+    expect(await ai('0', 'en')).toEqual([0, 'No AI']);
+    expect(await ai(undefined, 'ko')).toEqual([0, 'AI 없음']);
   });
 
   it('cost Stripe one request per price, however many people look', async () => {

@@ -275,6 +275,7 @@ export const org = defineMessages({
         members: 'メンバー {n}人',
         storage: '素材 {gb}GB',
         languages: '1サイトの言語 {n}つまで',
+        aiNone: 'AI なし',
         ai: 'AI 月{yen}円分',
       },
       features: {
@@ -782,6 +783,7 @@ export const org = defineMessages({
         members: '{n, plural, one {# member} other {# members}}',
         storage: '{gb} GB of assets',
         languages: '{n, plural, one {# language} other {Up to # languages}} per site',
+        aiNone: 'No AI',
         ai: 'AI up to ¥{yen}/month',
       },
       features: {
@@ -1283,6 +1285,7 @@ export const org = defineMessages({
         members: '멤버 {n}명',
         storage: '소재 {gb}GB',
         languages: '사이트당 언어 {n}개까지',
+        aiNone: 'AI 없음',
         ai: 'AI 월 {yen}엔분',
       },
       features: {

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startBilling, type BillingFixture } from '../../../test/billing-fixture';
 import { createOwner } from '../../../test/factories';
 import { FAKE_PRICES } from '../../../test/fake-stripe';
+import { PLANS } from './plans';
 import type { Database } from '../db/client';
 import { auditEvents, billingAccounts, billingInvoices, jobs, users } from '../db/schema';
 import { withSystem } from '../db/tenant';
@@ -559,6 +560,34 @@ describe('cancellation', () => {
     expect(b.fake.apiCalls.filter((c) => c.method === 'POST')).toHaveLength(calls);
     expect(await auditOf(o, 'billing.after_end_changed')).toHaveLength(1);
     expect(await b.mails(o.user.email, 'billing.cancel_scheduled')).toHaveLength(1);
+  });
+
+  it('shows Free as it is offered, also to an organization whose contract has ended', async () => {
+    const o = await owner('Free の表示');
+    const freeCard = (v: Awaited<ReturnType<typeof getBillingOverview>>) =>
+      v.plans.find((p) => p.key === 'free')!.limits;
+    // Nobody has an allowance here (D-13), so there is no AI to promise and none to use
+    const none = await getBillingOverview(o.ctx);
+    expect(none.account.limits.aiMonthlyBudgetYen).toBe(0);
+    expect(freeCard(none)).toEqual({ ...PLANS.free.limits, aiMonthlyBudgetYen: 0 });
+    b.configure({ AI_FREE_ALLOWANCE_YEN: '100' });
+    try {
+      const free = await getBillingOverview(o.ctx);
+      expect(free.account.limits).toEqual(PLANS.free.limits);
+      expect(freeCard(free)).toEqual(PLANS.free.limits);
+      // A running contract: its own row for the organization, the Free card unchanged
+      await b.subscribe(o, 'personal');
+      const paid = await getBillingOverview(o.ctx);
+      expect(paid.account.limits).toEqual(PLANS.personal.limits);
+      expect(freeCard(paid)).toEqual(PLANS.free.limits);
+      // Ended: the organization can use no AI, but Free still includes it
+      await setAccount(o, { subscriptionStatus: 'canceled', endedAt: new Date() });
+      const ended = await getBillingOverview(o.ctx);
+      expect(ended.account).toMatchObject({ state: 'ended', limits: { aiMonthlyBudgetYen: 0 } });
+      expect(freeCard(ended)).toEqual(PLANS.free.limits);
+    } finally {
+      b.configure({ AI_FREE_ALLOWANCE_YEN: undefined });
+    }
   });
 
   it('lets an ended contract continue on Free until its data is deleted', async () => {

@@ -8,7 +8,14 @@ import { messagesFor } from '@/i18n/messages';
 import { money, perMonthText, planContents, priceText } from '@/i18n/plan-text';
 import { createTranslator, type Translate } from '@/i18n/t';
 import { getConfig, type AppConfig } from '../config';
-import { PLAN_KEYS, PLANS, type PlanFeature, type PlanKey, type PlanLimits } from './plans';
+import {
+  offeredLimits,
+  PLAN_KEYS,
+  PLANS,
+  type PlanFeature,
+  type PlanKey,
+  type PlanLimits,
+} from './plans';
 import { getPlanPrices, pricesOf, type PlanPrice, type PriceState } from './prices';
 
 export type PublicPrice =
@@ -52,7 +59,8 @@ export async function getPublicPlans(
   const t = createTranslator(messagesFor(locale), locale);
   const prices = await getPlanPrices(config);
   return PLAN_KEYS.map((key) => {
-    const { name, limits, features } = PLANS[key];
+    const { name, features } = PLANS[key];
+    const limits = offeredLimits(key, config.AI_FREE_ALLOWANCE_YEN ?? 0);
     const listed = pricesOf(key, prices);
     return {
       key,

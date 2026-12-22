@@ -197,6 +197,18 @@ export function limitsFor(plan: PlanKey, overrides?: unknown): PlanLimits {
 }
 
 /**
+ * What a plan offers on this deployment, for plan cards and the pricing page. AI on Free is charged to the allowance of
+ * the person who asks (D-13), so one person gets the smaller of the allowance and the limit of the plan. Without an
+ * allowance (`AI_FREE_ALLOWANCE_YEN` unset) Free has no AI, and no page may promise any.
+ */
+export function offeredLimits(plan: PlanKey, freeAllowanceYen: number): PlanLimits {
+  const { limits } = PLANS[plan];
+  return plan === 'free'
+    ? { ...limits, aiMonthlyBudgetYen: Math.min(limits.aiMonthlyBudgetYen, freeAllowanceYen) }
+    : limits;
+}
+
+/**
  * When a change of plan or interval takes effect.
  *
  * - `immediate`: the same or a higher plan, without going from yearly to monthly. Stripe credits the unused time,
