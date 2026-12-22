@@ -482,6 +482,12 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'create_binding_unresolved',
       question: createBindingQuestion()[input.responseLocale],
     };
+  // An open contract checks nothing: when something is to be added and it isn't known what, ask
+  if (intent.unreadAdd && r.contract.permit === null)
+    return {
+      reason: 'create_binding_unresolved',
+      question: createBindingQuestion()[input.responseLocale],
+    };
   // Everything the request lists as added is in the contract, or is asked about: a part is never dropped from the list
   if (intent.additions.length && !additionsKept(intent, r.contract))
     return {
@@ -1705,7 +1711,9 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
       values.push(...got.values);
       positions.push(...got.positions);
     } else if (
-      (restricted || intent.structure.some((k) => k === 'add' || k === 'remove')) &&
+      (restricted ||
+        intent.addedBefore ||
+        intent.structure.some((k) => k === 'add' || k === 'remove')) &&
       !allowed
     )
       // 追加・削除は、限定しない依頼でも、対象（足す種類・数・場所、消す部品）が決まらなければ確かめる（範囲を狭めない
@@ -1908,13 +1916,12 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     const fresh = addingOnly ? unboundWording(intent, literals, domain, MEMBER_WORDS) : [];
     // 足す部品の説明の項目（dropDescriptors で今ある項目の変更から外した項目。10 回目）
     const described = read.modify.filter((f) => !intent.modify.includes(f));
-    // (The link of its button is handled below)
+    // (The link of its button is handled below. A button that is named through its link has its label here)
+    const describes = (x: FieldKind) =>
+      x !== 'ctaAction' &&
+      (described.includes(x) || (x === 'ctaLabel' && described.includes('ctaAction')));
     const descLits = literals.filter(
-      (l) =>
-        l.field &&
-        l.field !== 'ctaAction' &&
-        described.includes(l.field) &&
-        !MEMBER_WORDS.includes(l.field),
+      (l) => l.field && describes(l.field) && !MEMBER_WORDS.includes(l.field),
     );
     // 項目の決まらない新しい文言が 1 つで、足す部品の説明の文言の項目が 1 つなら、その項目の文言（「見出しが「…」の
     // よくある質問」。依頼の文の、置き換えの形のない文言を節の変える項目 1 つに当てるのと同じ。10 回目）

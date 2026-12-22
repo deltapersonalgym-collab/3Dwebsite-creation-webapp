@@ -57,6 +57,10 @@ export interface EditIntent {
   linkTypes: SectionKind[];
   /** The objects of an add verb that has two or more. Each one has to be in the contract */
   additions: Addition[];
+  /** Something is to be added, but it wasn't read what */
+  unreadAdd: boolean;
+  /** A part is pointed to by saying that it was added before */
+  addedBefore: boolean;
   /** A part named right after a new section: of that section, or of an existing one? */
   unclearOwner: EditRequest['unclearOwner'];
   /** 変えるように頼まれた項目 */
@@ -172,6 +176,8 @@ function intentOf(req: EditRequest): EditIntent {
     plainSection: req.plainSection,
     linkTypes: req.linkSections,
     additions: req.additions,
+    unreadAdd: req.unreadAdd,
+    addedBefore: req.addedBefore,
     unclearOwner: req.unclearOwner,
     modify: req.modify,
     keep: req.keep,
@@ -230,6 +236,8 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     plainSection: null,
     linkTypes: [],
     additions: [],
+    unreadAdd: false,
+    addedBefore: false,
     unclearOwner: null,
     modify: [...modify],
     keep: keep.filter((f) => !modify.includes(f)),
