@@ -14,6 +14,7 @@ import {
 import type { UiLocale } from '@/i18n/locales';
 import type { Messages } from '@/i18n/messages';
 import type { SceneEngine } from '@/site-renderer/scene/engine';
+import { startsByItself } from '@/site-renderer/scene/graphics';
 import type { Stills } from '@/site-renderer/scene/stills';
 import { SceneWatchContext } from '@/site-renderer/scene/watch';
 import type * as Studio from './Editor';
@@ -69,8 +70,8 @@ const free = (on: Element) => !!on.closest('.site-scene__stage');
 
 /**
  * The first view of the front page. On computers it is the page on the canvas of the studio: scrolling
- * steps back from it until the whole studio stands around it, ready to be used. Everywhere else it is
- * the view alone, with its 3D.
+ * steps back from it until the whole studio stands around it, ready to be used. Everywhere else, also
+ * on computers without a graphics chip, it is the view alone.
  */
 export function Stage(props: StageProps) {
   const { lang, document: site, stills, object, words, texts, children } = props;
@@ -93,8 +94,7 @@ export function Stage(props: StageProps) {
 
   useEffect(() => {
     const room = window.matchMedia(ROOMY);
-    const saves = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-    const decide = () => setMode(room.matches && !saves ? 'studio' : 'view');
+    const decide = () => setMode(room.matches && startsByItself() ? 'studio' : 'view');
     decide();
     room.addEventListener('change', decide);
     return () => room.removeEventListener('change', decide);

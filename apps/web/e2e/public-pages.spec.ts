@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { UI_LOCALES } from '../src/i18n/locales';
 import { fill, textsOf } from '../src/marketing/texts';
+import { SITE_STRINGS } from '../src/site-renderer/strings';
 import { TEMPLATE_KEYS } from '../src/templates';
 import { expectAccessible } from './axe';
-import { expectNoHorizontalOverflow } from './helpers';
+import { ask3d, expectNoHorizontalOverflow } from './helpers';
 import { Studio } from './studio';
 
 // The pages that anyone can open: what they say, where they lead, and that nobody is kept out
@@ -115,9 +116,13 @@ test('a template opens as a whole site, and from there in the editor', async ({ 
     .getByRole('link', { name: ja.templates.names.shop, exact: true })
     .click();
   await expect(page).toHaveURL(/\/ja\/templates\/shop$/);
-  await expect(page.locator('.site-scene').first()).toHaveAttribute('data-scene-state', 'ready', {
-    timeout: 15_000,
-  });
+  // This browser has no graphics chip: the picture stays until somebody asks for the 3D
+  const scene = page.locator('.site-scene').first();
+  await expect(scene).toHaveAttribute('data-scene-reason', 'on-request');
+  await expect(scene.locator('img').first()).toBeVisible();
+  await scene.getByRole('button', { name: SITE_STRINGS.ja.scene.start }).click();
+  await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 15_000 });
+  await expect(scene.locator('.site-scene__stage')).toBeFocused();
   await page.getByRole('link', { name: ja.demo.use }).click();
   await expect(page).toHaveURL(/\/try\?template=shop$/);
   const studio = new Studio(page);
@@ -130,6 +135,7 @@ test('scrolling steps back from the first view into the editor, and what is made
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'Phones see a picture of the editor');
+  await ask3d(page);
   const errors = errorsOf(page);
   await page.goto('/ja');
   const stage = page.locator('.home-stage');

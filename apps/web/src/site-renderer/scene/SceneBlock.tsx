@@ -13,6 +13,7 @@ import {
 import { SITE_STRINGS, type SceneStrings } from '../strings';
 import type { Shifts } from './compose';
 import type { EngineInfo, EngineSettings, HotspotPosition, SceneEngine } from './engine';
+import { askFor3d, graphics, startsByItself } from './graphics';
 import { Poster } from './Poster';
 import { stillSpots, type Stills } from './stills';
 import { SceneWatchContext } from './watch';
@@ -67,14 +68,6 @@ type State = 'idle' | 'loading' | 'ready' | 'fallback';
  * 3D枠自身の幅では判定しない（PCの横並び配置で枠が狭くても、PCの構図のままにする）。
  */
 const NARROW_MAX = 640;
-
-function hasWebGL(): boolean {
-  try {
-    return !!document.createElement('canvas').getContext('webgl2');
-  } catch {
-    return false;
-  }
-}
 
 /**
  * The page has loaded and the browser has a moment. With a picture in place there is no hurry: text
@@ -138,6 +131,9 @@ export function SceneBlock(props: SceneBlockProps) {
   const [narrow, setNarrow] = useState(false);
   const [reduced, setReduced] = useState(false);
   const [paused, setPaused] = useState(false);
+  /** The picture stays until somebody asks for the 3D, on devices that are slow with it. */
+  const [waiting, setWaiting] = useState(false);
+  const [asked, setAsked] = useState(false);
   /** 注目点にポインターまたはフォーカスがある間は周回を止める（動く的を追わずに選べるように） */
   const [hold, setHold] = useState(false);
   const [near, setNear] = useState(false);
@@ -151,7 +147,10 @@ export function SceneBlock(props: SceneBlockProps) {
     null,
   );
 
-  const pictured = !!props.posterUrl || !!props.stills;
+  // With files of the reader's own in the scene no picture shows it any more
+  const pictured = (!!props.posterUrl || !!props.stills) && !watch?.assets;
+  /** Where people work on the 3D, or have nothing else to look at, it starts at once. */
+  const urgent = !!props.onEngine || !pictured;
   const posterOnly = narrow && scene.display.mobile === 'poster';
   const motion = !still && !reduced && !paused && !hold && !(narrow && scene.mobile?.disableMotion);
   const objects = (scene.objects ?? []).filter((o) => !o.hidden);
@@ -186,6 +185,11 @@ export function SceneBlock(props: SceneBlockProps) {
   const onEngineRef = useRef(onEngine);
   onEngineRef.current = onEngine;
   const goToRef = useRef<(step: number) => void>(() => {});
+  const urgentRef = useRef(urgent);
+  urgentRef.current = urgent;
+  useEffect(() => {
+    if (urgent) setWaiting(false);
+  }, [urgent]);
 
   // 端末の構図（コンテナ幅）と、動きを減らす設定
   useEffect(() => {
@@ -238,9 +242,9 @@ export function SceneBlock(props: SceneBlockProps) {
       setReason('poster');
       return;
     }
-    if (!hasWebGL()) {
+    if (waiting) {
       setState('fallback');
-      setReason('no-webgl');
+      setReason('on-request');
       return;
     }
     let cancelled = false;
@@ -251,28 +255,39 @@ export function SceneBlock(props: SceneBlockProps) {
     };
     setState('loading');
     setReason(null);
-    (props.preview || !pictured ? Promise.resolve() : settled())
-      .then(() => import('./engine'))
-      .then(({ createEngine }) => {
-        if (cancelled || !stageRef.current) return;
-        const engine = createEngine(stageRef.current, settingsRef.current, {
-          onInfo: setInfo,
-          onHotspots: setHotspots,
-          onModelError: () => setModelError(true),
-          onReady: () => !cancelled && setState('ready'),
-          onLost: () => fail('context-lost'),
-        });
-        engineRef.current = engine;
-        onEngineRef.current?.(engine, (i) => goToRef.current(i));
-      })
-      .catch(() => fail('error'));
+    const start = async () => {
+      if (!urgentRef.current) await settled();
+      if (cancelled) return;
+      if (graphics() === 'none') return fail('no-webgl');
+      if (!urgentRef.current && !startsByItself()) return setWaiting(true);
+      const { createEngine, breath } = await import('./engine');
+      await breath();
+      if (cancelled || !stageRef.current) return;
+      const engine = createEngine(stageRef.current, settingsRef.current, {
+        onInfo: setInfo,
+        onHotspots: setHotspots,
+        onModelError: () => setModelError(true),
+        onReady: () => !cancelled && setState('ready'),
+        onLost: () => fail('context-lost'),
+      });
+      engineRef.current = engine;
+      onEngineRef.current?.(engine, (i) => goToRef.current(i));
+    };
+    start().catch(() => fail('error'));
     return () => {
       cancelled = true;
       if (engineRef.current) onEngineRef.current?.(null, () => {});
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, [near, posterOnly, held]);
+  }, [near, posterOnly, held, waiting]);
+
+  // The button that asked for the 3D is gone once it is there. The keyboard goes on with the 3D
+  useEffect(() => {
+    if (!asked || state !== 'ready') return;
+    stageRef.current?.focus({ preventScroll: true });
+    setAsked(false);
+  }, [asked, state]);
 
   // 設定の反映（編集中のプレビューでも作り直さない）
   const settingsKey = JSON.stringify([
@@ -514,6 +529,23 @@ export function SceneBlock(props: SceneBlockProps) {
       </button>
     ) : null;
 
+  // Where other parts of the page lead the scene, they start it as well
+  const startButton =
+    !watch && (waiting || (asked && state === 'loading')) ? (
+      <button
+        type="button"
+        className="site-scene__button site-scene__button--start"
+        disabled={!waiting}
+        onClick={() => {
+          askFor3d();
+          setAsked(true);
+          setWaiting(false);
+        }}
+      >
+        {S.start}
+      </button>
+    ) : null;
+
   return (
     <div
       ref={rootRef}
@@ -564,6 +596,7 @@ export function SceneBlock(props: SceneBlockProps) {
         </div>
         {overlay && hotspotList}
         {layout !== 'block' && pauseButton}
+        {startButton}
       </div>
       {!overlay && hotspotList}
       {interactive && (

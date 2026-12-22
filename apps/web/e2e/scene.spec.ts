@@ -10,6 +10,7 @@ import { PNG_1x1 } from '../test/factories';
 import { Studio, write } from './studio';
 import {
   apiSignUp,
+  ask3d,
   expectNoHorizontalOverflow,
   expectUsable,
   replaceAsset,
@@ -60,6 +61,7 @@ test.beforeAll(async ({ playwright }, testInfo) => {
 
 async function login(context: BrowserContext) {
   await context.addCookies(fx.cookies);
+  await ask3d(context);
 }
 
 /** 3系統のページを持つサイトを作る */

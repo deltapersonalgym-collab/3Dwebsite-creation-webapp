@@ -66,7 +66,11 @@ export default async function TemplateDemo({ params, searchParams }: Props) {
         <a className="demo-bar__home" href={href('/')} aria-label={header.home}>
           <Logo height={16} aria-hidden />
         </a>
-        <p>{fill(demo.bar, { name: templates.names[key] })}</p>
+        <p>
+          <span>{fill(demo.bar, { name: templates.names[key] })}</span>
+          {/* Phones have no room for more than the name */}
+          <span aria-hidden="true">{templates.names[key]}</span>
+        </p>
         <a className="demo-bar__back" href={`${href('/')}#templates`}>
           <Icon name="close" size={20} />
           <span>{demo.back}</span>

@@ -20,7 +20,15 @@ import {
   type CDPSession,
 } from '@playwright/test';
 import { buildTestGlb } from '../test/glb';
-import { adminCli, apiSignUp, SiteApi, uniqueEmail, uploadAsset, withE2eDb } from './helpers';
+import {
+  adminCli,
+  apiSignUp,
+  ask3d,
+  SiteApi,
+  uniqueEmail,
+  uploadAsset,
+  withE2eDb,
+} from './helpers';
 
 /**
  * R11 性能・可用性（M10）。E2E_PERF=1 のときだけ動く（`--project perf`）。
@@ -450,7 +458,7 @@ const COLLECTOR = () => {
 
 async function mobileContext(browser: Browser) {
   const version = browser.version().split('.')[0];
-  return browser.newContext({
+  const context = await browser.newContext({
     viewport: { width: CONDITIONS.device.width, height: CONDITIONS.device.height },
     deviceScaleFactor: CONDITIONS.device.deviceScaleFactor,
     isMobile: true,
@@ -459,6 +467,9 @@ async function mobileContext(browser: Browser) {
     locale: 'ja-JP',
     timezoneId: 'Asia/Tokyo',
   });
+  // The 3D is a part of what is measured, also where the processor has to draw it
+  await ask3d(context);
+  return context;
 }
 
 /** 通信と CPU を抑えて開き、通信が止まるまで待って値を読む */

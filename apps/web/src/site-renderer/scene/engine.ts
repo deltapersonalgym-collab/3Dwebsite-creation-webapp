@@ -33,6 +33,7 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  WebGLRenderTarget,
   type AnimationAction,
   type AnimationClip,
   type Material,
@@ -261,6 +262,9 @@ class Node {
   }
 }
 
+/** Lets the browser answer the reader before the next piece of work. */
+export const breath = () => new Promise<void>((ok) => setTimeout(ok));
+
 export function createEngine(
   host: HTMLElement,
   initial: EngineSettings,
@@ -277,6 +281,8 @@ export function createEngine(
   renderer.toneMapping = NeutralToneMapping;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.type = PCFShadowMap;
+  // Asking for errors waits for the compiler
+  if (process.env.NODE_ENV === 'production') renderer.debug.checkShaderErrors = false;
   const canvas = renderer.domElement;
   canvas.className = 'site-scene__canvas';
   canvas.setAttribute('aria-hidden', 'true');
@@ -656,7 +662,8 @@ export function createEngine(
   let restore = 1;
 
   function kick() {
-    if (!raf && visible && !disposed) {
+    // Until everything is there the page keeps its picture, and nothing is drawn
+    if (!raf && ready && visible && !disposed) {
       if (restore < 1) {
         nextResolution = restore;
         restore = 1;
@@ -680,17 +687,48 @@ export function createEngine(
     refit();
     emitInfo();
     kick();
-    if (pending === 0 && !ready) {
+    if (pending === 0 && !ready) void prepare();
+  }
+
+  let preparing = false;
+  /** Shows the canvas, once a finished frame exists. */
+  async function prepare() {
+    if (preparing) return;
+    preparing = true;
+    await compile();
+    preparing = false;
+    // What has been added meanwhile brings us back here
+    if (disposed || pending > 0) return;
+    requestAnimationFrame(() => {
+      if (disposed || ready) return;
       ready = true;
-      // Shaders compile on the first draw. Show the canvas only once a finished frame exists.
-      requestAnimationFrame(() => {
-        if (!disposed) {
-          dirty = true;
-          draw();
-          callbacks.onReady?.();
-        }
-      });
+      goal = viewAt(position);
+      view = { ...goal };
+      settle(1);
+      draw();
+      callbacks.onReady?.();
+      dirty = true;
+      kick();
+    });
+  }
+
+  /** Has the browser compile the shaders on the side. A first draw would hold up the page for them. */
+  async function compile() {
+    const materials = new Set<Material>();
+    scene3.traverse((o) => {
+      if (o instanceof Mesh) [o.material].flat().forEach((m: Material) => materials.add(m));
+    });
+    const glass = [...materials].some((m) => m instanceof MeshPhysicalMaterial && m.transmission);
+    // What stands behind glass is drawn into a texture first, by shaders of its own
+    const behind = glass ? new WebGLRenderTarget(1, 1) : null;
+    for (const target of behind ? [behind, null] : [null]) {
+      renderer.setRenderTarget(target);
+      const compiled = renderer.compileAsync(scene3, camera);
+      renderer.setRenderTarget(null);
+      await compiled;
+      if (disposed) break;
     }
+    behind?.dispose();
   }
 
   function dress(node: Node, spec: SceneMaterial, key: string) {
@@ -875,7 +913,12 @@ export function createEngine(
   async function syncObject(o: SceneObject) {
     begin();
     try {
-      await placeObject(o);
+      if (ready) await placeObject(o);
+      else {
+        await breath();
+        const latest = settings.scene.objects?.find((x) => x.id === o.id);
+        if (latest && !disposed) await placeObject(latest);
+      }
     } finally {
       done();
     }
@@ -1117,9 +1160,12 @@ export function createEngine(
   canvas.addEventListener('webglcontextrestored', onContextRestored);
 
   resize();
-  applySettings();
-  view = { ...goal };
-  kick();
+  // A new context and the light of the studio are enough work for a task each
+  begin();
+  void breath().then(() => {
+    if (!disposed) applySettings();
+    done();
+  });
 
   const ray = new Raycaster();
   return {

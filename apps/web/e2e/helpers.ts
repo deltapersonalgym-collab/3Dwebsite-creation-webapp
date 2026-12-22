@@ -1,6 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import pg from 'pg';
 import { E2E_DATABASE_URL, E2E_ENV } from './env';
 
@@ -74,6 +81,19 @@ export async function verifyEmail(request: APIRequestContext, email: string) {
   const res = await request.post('/api/v1/auth/verify-email', { data: { token } });
   expect(res.status(), await res.text()).toBe(200);
 }
+
+/**
+ * As if the visitor had asked for the 3D before. The browsers of the tests have no graphics chip, and
+ * there a scene with a picture shows only the picture until then.
+ */
+export const ask3d = (on: Page | BrowserContext) =>
+  on.addInitScript(() => {
+    try {
+      sessionStorage.setItem('voxigon-3d', 'on');
+    } catch {
+      // Pages without an origin have no storage
+    }
+  });
 
 /** サイトの下書きを API で編集する（基準版を追跡する） */
 export class SiteApi {
