@@ -55,6 +55,9 @@ function limitsFor(a: LoginAttempt) {
   };
 }
 
+const invalidCredentials = () =>
+  new AppError(401, 'invalid_credentials', 'メールアドレスまたはパスワードが正しくありません');
+
 export async function logIn(db: Database, a: LoginAttempt): Promise<LoginStep> {
   const limits = limitsFor(a);
   const all = await consumeRateLimit(db, limits.all, 50, WINDOW);
@@ -68,18 +71,25 @@ export async function logIn(db: Database, a: LoginAttempt): Promise<LoginStep> {
         { retryAfterSeconds },
       ),
   });
-  if (!user)
-    throw new AppError(
-      401,
-      'invalid_credentials',
-      'メールアドレスまたはパスワードが正しくありません',
-    );
-  if (!(await twoFactorStatus(db, user.id)).enabledAt)
-    return { user, session: await createSession(db, user.id, a.userAgent) };
-  const token = randomToken();
-  const expiresAt = new Date(Date.now() + CHALLENGE_MS);
-  await db.insert(loginChallenges).values({ tokenHash: sha256(token), userId: user.id, expiresAt });
-  return { user, challenge: { token, expiresAt } };
+  if (!user) throw invalidCredentials();
+  const needsCode = !!(await twoFactorStatus(db, user.id)).enabledAt;
+  return db.transaction(async (tx) => {
+    // Checking a password takes a while. If it was changed in the meantime, the logins made with the old one have
+    // been ended already, and this one must not be added after them. The lock makes a change that starts now wait
+    const [now] = await tx
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .for('share');
+    if (now?.passwordHash !== user.passwordHash) throw invalidCredentials();
+    if (!needsCode) return { user, session: await createSession(tx, user.id, a.userAgent) };
+    const token = randomToken();
+    const expiresAt = new Date(Date.now() + CHALLENGE_MS);
+    await tx
+      .insert(loginChallenges)
+      .values({ tokenHash: sha256(token), userId: user.id, expiresAt });
+    return { user, challenge: { token, expiresAt } };
+  });
 }
 
 const expired = () =>

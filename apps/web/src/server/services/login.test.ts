@@ -6,7 +6,7 @@ import { createOwner, lastEmailTo, PASSWORD, tokenFrom } from '../../../test/fac
 import { actor, appCode, enableTwoFactor } from '../../../test/two-factor';
 import { sha256 } from '../auth/crypto';
 import { knownDevice, rememberDevice } from '../auth/known-device';
-import { auditEvents, authTokens, loginChallenges, sessions, type User } from '../db/schema';
+import { auditEvents, authTokens, loginChallenges, sessions, users, type User } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import { changePassword, confirmPassword, requestPasswordReset, resetPassword } from './accounts';
 import { cleanUpAuth } from './auth-cleanup';
@@ -61,6 +61,30 @@ describe('login with the password alone', () => {
     expect(await answer(attempt(user, { email: 'nobody@example.test' }))).toEqual(known);
     expect(await answer(attempt(user, { email: 'not an address' }))).toEqual(known);
   });
+});
+
+describe('a password that is changed while it is being checked', () => {
+  it('gives no login that would outlive the change', async () => {
+    const { user } = await createOwner(db);
+    const result = await withSystem(db, async (tx) => {
+      // What a change of the password does, not yet committed: the login still finds the old one and accepts it
+      await tx.update(users).set({ passwordHash: 'another' }).where(eq(users.id, user.id));
+      await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      const login = code(attempt(user));
+      const waiting = async () =>
+        Number(
+          (
+            await db.execute<{ n: string }>(
+              sql`select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+            )
+          ).rows[0]!.n,
+        );
+      await expect.poll(waiting, { timeout: 10_000 }).toBeGreaterThan(0);
+      return { login };
+    });
+    expect(await result.login).toBe('invalid_credentials');
+    expect(await db.$count(sessions, eq(sessions.userId, user.id))).toBe(0);
+  }, 20_000);
 });
 
 describe('wrong passwords', () => {
