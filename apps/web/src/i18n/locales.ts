@@ -15,6 +15,10 @@ export const UI_LOCALE_LABELS: Record<UiLocale, string> = {
 /** Intl（日時・数値）に渡す地域付きの言語タグ */
 export const INTL_LOCALE: Record<UiLocale, string> = { ja: 'ja-JP', en: 'en-US', ko: 'ko-KR' };
 
+/** For `document.cookie`: the server draws the next page in this language. */
+export const uiLocaleCookie = (locale: UiLocale) =>
+  `${UI_LOCALE_COOKIE}=${locale}; path=/; max-age=${400 * 24 * 3600}; samesite=lax`;
+
 export function isUiLocale(v: unknown): v is UiLocale {
   return typeof v === 'string' && (UI_LOCALES as readonly string[]).includes(v);
 }

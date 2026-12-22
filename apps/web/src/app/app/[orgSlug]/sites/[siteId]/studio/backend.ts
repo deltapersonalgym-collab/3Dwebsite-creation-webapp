@@ -1,7 +1,7 @@
 import type { AssetRef, Change, SiteLang } from '@mirai/site-schema';
 import type { UiLocale } from '@/i18n/locales';
 import type { apiFetch } from '@/lib/api-client';
-import type { EditorApi } from './store';
+import type { EditorApi, EditorStore } from './store';
 
 export type AssetKind = 'image' | 'model' | 'video' | 'document' | 'font';
 
@@ -70,11 +70,20 @@ export interface StudioBackend {
   /** Address of a page around the studio, or null where nobody is signed in. */
   href(to: Place, page?: { slug: string; lang: SiteLang | null }): string | null;
   /** Where the symbol in the corner leads. Null: nowhere, the studio is a part of the page. */
-  home: { href: string; /** Loads a new document (DocumentLink). */ document?: boolean } | null;
+  home: { href: string; /** Out of the studio, by loading a new document. */ out?: boolean } | null;
   /** Changes the language of the interface. Left out: with the account. Null: the page around does. */
   setLocale?: ((locale: UiLocale) => void) | null;
   /** Set if the work is kept in this browser: whether it is by now, or cannot be. */
   keeping?: Watched<'idle' | 'kept' | 'failed'>;
+  /** Sites to begin with, where somebody only tries the studio out. */
+  starts?: {
+    current: string | null;
+    templates: { key: string; name: Record<UiLocale, string> }[];
+    /** Address of the studio with a template. */
+    href(key: string): string;
+    /** Begins the current one again. */
+    again(store: EditorStore): Promise<void>;
+  };
 }
 
 /** What somebody without an account wanted to use. */

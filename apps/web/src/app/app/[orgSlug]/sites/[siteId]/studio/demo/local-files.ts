@@ -14,6 +14,7 @@ export interface LocalFile {
   width: number | null;
   height: number | null;
   details: LibraryAsset['version']['details'];
+  addedAt: number;
 }
 
 const listed = (f: LocalFile): LibraryAsset => ({
@@ -52,6 +53,12 @@ export class LocalFiles implements FileLibrary {
     return () => void this.listeners.delete(listener);
   };
   readonly load = async () => {};
+  /** Adds files that have passed the checks already. */
+  take(files: LocalFile[]) {
+    if (!files.length) return;
+    this.files.unshift(...files);
+    this.set({ assets: [...files.map(listed), ...this.state.assets] });
+  }
   private set(patch: Partial<LibraryState>) {
     this.state = { ...this.state, ...patch };
     this.listeners.forEach((l) => l());
@@ -61,11 +68,9 @@ export class LocalFiles implements FileLibrary {
     this.set({ uploading: this.state.uploading + 1 });
     try {
       const added = await this.read(file);
-      this.files.unshift(added);
+      this.take([added]);
       await this.o.keep?.(added);
-      const item = listed(added);
-      this.set({ assets: [item, ...this.state.assets] });
-      return item;
+      return listed(added);
     } catch (e) {
       throw e instanceof FileRefused
         ? new ApiError(e.status, e.code, this.o.problem(e), e.params)
@@ -90,6 +95,7 @@ export class LocalFiles implements FileLibrary {
       width: media.width ?? null,
       height: media.height ?? null,
       details,
+      addedAt: Date.now(),
     };
   }
 

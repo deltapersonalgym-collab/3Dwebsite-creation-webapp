@@ -1,22 +1,23 @@
-import type { UiLocale } from '@/i18n/locales';
-import { NeedsAccount, type AccountNeed, type StudioBackend, type Watched } from '../backend';
+import { NeedsAccount, type AccountNeed, type StudioBackend } from '../backend';
+import type { Keeper } from './keeper';
 import type { LocalEditor } from './local-editor';
 import type { LocalFiles } from './local-files';
 
 /** The site of somebody without an account. Nothing here talks to a server. */
 export class DemoBackend implements StudioBackend {
-  readonly editor: LocalEditor;
-  readonly files: LocalFiles;
-  readonly keeping: Watched<'idle' | 'kept' | 'failed'>;
   readonly home: StudioBackend['home'];
-  readonly setLocale: ((locale: UiLocale) => void) | null;
+  readonly setLocale: StudioBackend['setLocale'];
+  readonly starts: StudioBackend['starts'];
 
-  constructor(o: Pick<DemoBackend, 'editor' | 'files' | 'keeping' | 'home' | 'setLocale'>) {
-    this.editor = o.editor;
-    this.files = o.files;
-    this.keeping = o.keeping;
-    this.home = o.home;
-    this.setLocale = o.setLocale;
+  constructor(
+    readonly editor: LocalEditor,
+    readonly files: LocalFiles,
+    readonly keeping: Keeper,
+    around: Pick<StudioBackend, 'home' | 'setLocale' | 'starts'>,
+  ) {
+    this.home = around.home;
+    this.setLocale = around.setLocale;
+    this.starts = around.starts;
   }
 
   readonly changesOf = (id: string) => this.editor.changesOf(id);

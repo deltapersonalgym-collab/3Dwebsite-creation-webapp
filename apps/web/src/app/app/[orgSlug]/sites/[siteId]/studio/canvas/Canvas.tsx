@@ -191,7 +191,7 @@ export function Canvas() {
     const watch = new ResizeObserver(read);
     watch.observe(el);
     return () => watch.disconnect();
-  }, []);
+  }, [s.round]);
   const whole = page.scene?.display.desktop === 'story';
   const screenW = s.embed?.screen?.width;
   const screenH = s.embed?.screen?.height;
@@ -875,6 +875,10 @@ export function Canvas() {
 
   // A page just opened starts at its top
   useEffect(() => void pane.current?.scrollTo({ top: 0 }), [ownPage.id]);
+  useLayoutEffect(() => {
+    for (const box of [pane.current, view.current])
+      box?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [s.round]);
   useEffect(() => {
     if (!playing) root.current?.querySelector('#site-menu')?.removeAttribute('data-open');
   }, [playing]);
