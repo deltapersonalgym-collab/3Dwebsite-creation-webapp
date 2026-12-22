@@ -211,7 +211,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       ),
       home: {
         scene: scene(
-          sets.speaker(),
+          sets.speaker(k.t),
           alt([
             '布で包まれた円筒形のスピーカー。上部に細い光の線がある',
             'A cylindrical speaker wrapped in cloth, with a thin line of light under its lid',
@@ -344,7 +344,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       theme: theme({ background: '#f4f5f5', surface: '#e8eaea', primary: '#141414' }),
       home: {
         scene: scene(
-          sets.exploded(ids, captions.map(k.t)),
+          sets.exploded(k.t, ids, captions.map(k.t)),
           alt([
             '重なった円盤状の部品。スクロールすると上下に分かれる',
             'A stack of round parts that comes apart while the page scrolls',
@@ -447,7 +447,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       }),
       home: {
         scene: scene(
-          sets.app(),
+          sets.app(k.t),
           alt([
             '2台のスマートフォンとカードが浮かんでいる',
             'Two phones and a card, floating',
@@ -556,7 +556,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       ),
       home: {
         scene: scene(
-          sets.shop(),
+          sets.shop(k.t),
           alt([
             '丸い台に、お茶の袋と缶が並んでいる',
             'A bag and a tin of tea on a round stand',
@@ -650,7 +650,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       theme: theme({}, { typography: { ...BASE_THEME.typography, headingScale: 1.2 } }),
       home: {
         scene: scene(
-          sets.sculpture(),
+          sets.sculpture(k.t),
           alt([
             '黒い結び目の立体と、それを囲む金属の輪',
             'A black knot inside a metal ring',
@@ -806,7 +806,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       }),
       home: {
         scene: scene(
-          sets.architecture(),
+          sets.architecture(k.t),
           alt([
             'アーチと階段、柱でできた建物の模型',
             'A model of a building with arches, stairs and a column',
@@ -920,7 +920,11 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       }),
       home: {
         scene: scene(
-          sets.room(pieces.map((p, i) => ({ label: k.t(p), sectionId: ids[i]! }))),
+          sets.room(
+            k.t,
+            pieces.map((p, i) => ({ label: k.t(p), sectionId: ids[i]! })),
+            pieces.map(k.t),
+          ),
           alt([
             '3つの台に、赤い球、金属の輪、黒い結び目が置かれた展示室',
             'A room with a red sphere, a metal ring and a black knot on three plinths',
