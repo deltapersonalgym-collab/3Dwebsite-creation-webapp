@@ -211,7 +211,10 @@ export function SupportClient({
         </form>
       </SettingsSection>
 
-      <SettingsSection title={seesAll ? t('org.support.orgTickets') : t('org.support.myTickets')}>
+      <SettingsSection
+        title={seesAll ? t('org.support.orgTickets') : t('org.support.myTickets')}
+        list
+      >
         {tickets.length === 0 ? (
           <p className="adm-muted">{t('org.support.empty')}</p>
         ) : (

@@ -337,12 +337,13 @@ function Deletion({
       help={t('org.settings.deletionHelp', { days: deletion.graceDays })}
     >
       {message}
-      {deletion.blocker ? (
+      {!isOwner ? (
+        <p className="adm-muted">{t('org.settings.deletionRequestOwnerOnly')}</p>
+      ) : deletion.blocker ? (
         <p>{blockerText(deletion.blocker)}</p>
       ) : (
         <p className="adm-muted">{t('org.settings.deletionEffects')}</p>
       )}
-      {!isOwner && <p className="adm-muted">{t('org.settings.deletionRequestOwnerOnly')}</p>}
       {isOwner && deletion.canRequest && (
         <AsyncForm
           danger

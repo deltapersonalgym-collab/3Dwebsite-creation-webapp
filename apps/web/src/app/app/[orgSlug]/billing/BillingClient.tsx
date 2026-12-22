@@ -46,7 +46,8 @@ const isInvoiceStatus = (s: string | null): s is InvoiceStatus =>
 /** 日付は日本時間で表示する（サーバーの描画と画面の表示で同じ日付にする） */
 function useDate() {
   const fmt = useFormat();
-  return (s: string | null) => (s ? fmt.dateTime(s, { style: 'long', dateOnly: true }) : '—');
+  return (s: string | null, style: 'medium' | 'long' = 'long') =>
+    s ? fmt.dateTime(s, { style, dateOnly: true }) : '—';
 }
 
 /** 文言の中の差し込み位置で分け、そこに要素（強調・リンク）を置けるようにする（語順が言語ごとに違うため） */
@@ -720,7 +721,7 @@ export function BillingClient({
       )}
 
       {o.managed && (
-        <SettingsSection title={t('org.billing.invoices')}>
+        <SettingsSection title={t('org.billing.invoices')} list>
           {!o.invoices ? (
             <p className="adm-muted" data-testid="invoices-restricted">
               {t('org.billing.invoicesRestricted')}
@@ -735,7 +736,9 @@ export function BillingClient({
                   <th>{t('org.billing.colNumber')}</th>
                   <th>{t('org.billing.colStatus')}</th>
                   <th className="adm-num">{t('org.billing.colAmount')}</th>
-                  <th />
+                  <th>
+                    <span className="vx-visually-hidden">{t('org.billing.colDocument')}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -748,7 +751,9 @@ export function BillingClient({
                     : { label: i.status, cls: '' };
                   return (
                     <tr key={i.id}>
-                      <td data-label={t('org.billing.colIssued')}>{date(i.issuedAt)}</td>
+                      <td className="adm-nowrap" data-label={t('org.billing.colIssued')}>
+                        {date(i.issuedAt, 'medium')}
+                      </td>
                       <td data-label={t('org.billing.colNumber')}>{i.number ?? '—'}</td>
                       <td data-label={t('org.billing.colStatus')}>
                         <span className={`adm-badge ${s.cls}`}>{s.label}</span>

@@ -1,19 +1,16 @@
 /* Styles of single admin pages. Shared parts live in admin.css. */
 
 /* ---- The pages around one site ---- */
-/* The name stands where the other pages have their heading, the button is centred on it */
 .adm-pagehead:has(+ .site-tabs) {
   flex-wrap: nowrap;
-  align-items: flex-start;
   margin-bottom: 12px;
 }
 .adm-pagehead:has(+ .site-tabs) > .adm-btn {
   flex: none;
-  margin: -5px 0;
 }
 @media (pointer: coarse) {
-  .adm-pagehead:has(+ .site-tabs) > .adm-btn {
-    margin: -9px 0;
+  .adm-pagehead:has(+ .site-tabs) {
+    margin-bottom: 20px;
   }
 }
 .adm-pagehead + .site-tabs {
@@ -274,6 +271,8 @@
   }
   .publish-history td:is(:nth-child(3), :nth-child(4)) {
     margin-top: 4px;
+    font-size: 12px;
+    color: var(--vx-text-2);
   }
   .adm-table.publish-history .adm-table__actions {
     grid-column: 1 / -1;
@@ -1015,6 +1014,7 @@ p.billing__price:not(:has(strong)) {
   color: var(--vx-text-2);
 }
 .billing__action > .adm-badge:only-child {
+  align-items: center;
   min-height: 36px;
 }
 .billing__plan {
@@ -1514,6 +1514,11 @@ p.billing__price:not(:has(strong)) {
 /* ---- Operator screens ---- */
 .ext-ops dd .adm-badge {
   white-space: normal;
+}
+/* The dot belongs to the first line */
+.ext-ops dd .adm-badge::before {
+  align-self: flex-start;
+  margin-top: 7px;
 }
 .ops-nav {
   flex: 1;

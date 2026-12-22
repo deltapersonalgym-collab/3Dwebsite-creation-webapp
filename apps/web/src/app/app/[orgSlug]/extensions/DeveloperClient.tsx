@@ -163,6 +163,7 @@ function ExtensionSection({
   const { sent, failed, waiting, skipped, recentErrors } = ext.deliveries;
   return (
     <SettingsSection
+      list
       title={ext.name}
       testId={`dev-${ext.slug}`}
       aside={

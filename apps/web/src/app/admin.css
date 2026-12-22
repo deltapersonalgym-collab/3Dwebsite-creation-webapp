@@ -264,16 +264,18 @@
 
 /* ---- Page ---- */
 /* Japanese breaks between phrases, and a text does not end with a single character on its own line */
-:where(.adm-main, .adm-auth, .adm-dialog)
-  :where(h1, h2, p, li, dd, .adm-alert, .adm-check, .adm-sub) {
+:where(.adm-main, .adm-auth, .adm-dialog, .enterprise)
+  :where(h1, h2, p, li, dd, .adm-alert, .adm-check, .adm-sub),
+.billing-banner {
   text-wrap: pretty;
   word-break: auto-phrase;
 }
-:where(.adm-main, .adm-auth, .adm-dialog) :where(h1, h2) {
+:where(.adm-main, .adm-auth, .adm-dialog, .enterprise) :where(h1, h2) {
   text-wrap: balance;
 }
-:where(.adm-main, .adm-auth, .adm-dialog):lang(ko)
-  :where(h1, h2, p, li, dd, .adm-alert, .adm-check, .adm-sub) {
+:where(.adm-main, .adm-auth, .adm-dialog, .enterprise):lang(ko)
+  :where(h1, h2, p, li, dd, .adm-alert, .adm-check, .adm-sub),
+.billing-banner:lang(ko) {
   word-break: keep-all;
 }
 .adm-main {
@@ -998,6 +1000,10 @@ input[type='radio'] {
   display: block;
   width: fit-content;
   margin-bottom: 12px;
+  color: var(--vx-text-2);
+}
+.adm-back:hover {
+  color: var(--vx-text);
 }
 /* The views of one list, or the pages of one thing */
 .adm-tabs {
@@ -1034,6 +1040,9 @@ input[type='radio'] {
 }
 .adm-tabs__count {
   color: var(--vx-text-3);
+}
+.adm-tabs > :is([aria-current='page'], [aria-pressed='true']) > .adm-tabs__count {
+  color: var(--vx-text-2);
 }
 .adm-pagehead + .adm-tabs {
   margin-bottom: 16px;
@@ -1097,6 +1106,11 @@ input[type='radio'] {
 .adm-setting__body > .adm-alert,
 .adm-setting__body form:has(textarea) > .adm-alert {
   max-width: 560px;
+}
+@media (max-width: 1100px) {
+  .adm-setting--list {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 @media (max-width: 900px) {
   .adm-setting {
@@ -1471,6 +1485,14 @@ input[type='radio'] {
   .adm-table:not(.adm-table--middle) .adm-table__actions .adm-btn {
     margin-top: -12px;
     margin-bottom: -12px;
+  }
+}
+/* On a line of their own, words bring their space along, frames do not */
+@media (max-width: 640px) {
+  .adm-table:not(.adm-table--middle)
+    .adm-table__actions:has(.adm-btn:not(.adm-btn--ghost))
+    > .adm-btn {
+    margin-block: 0;
   }
 }
 /* The second line of a cell */

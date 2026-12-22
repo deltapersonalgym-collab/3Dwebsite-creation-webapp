@@ -183,7 +183,7 @@ export const publish = defineMessages({
       change: '変更',
       custom: '独自ドメイン',
       customHelp: 'お持ちのドメインで公開します。',
-      none: '独自ドメインはありません',
+      none: '独自ドメインはありません。',
       list: '独自ドメインの一覧',
       status: {
         pending: '所有の確認待ち',
@@ -348,7 +348,7 @@ export const publish = defineMessages({
       colRequest: '依頼',
       colNote: '伝言',
       colAction: '操作',
-      empty: '承認待ちはありません',
+      empty: '承認待ちはありません。',
       review: '確認する',
     },
     share: {
@@ -560,7 +560,7 @@ export const publish = defineMessages({
       change: 'Change',
       custom: 'Custom domains',
       customHelp: 'Publish under a domain you own.',
-      none: 'No custom domains',
+      none: 'No custom domains.',
       list: 'Custom domains',
       status: {
         pending: 'Awaiting ownership verification',
@@ -730,7 +730,7 @@ export const publish = defineMessages({
       colRequest: 'Requested by',
       colNote: 'Message',
       colAction: 'Action',
-      empty: 'No pending approvals',
+      empty: 'No approvals are pending.',
       review: 'Review',
     },
     share: {
@@ -936,7 +936,7 @@ export const publish = defineMessages({
       change: '변경',
       custom: '사용자 지정 도메인',
       customHelp: '보유한 도메인으로 공개합니다.',
-      none: '사용자 지정 도메인이 없습니다',
+      none: '사용자 지정 도메인이 없습니다.',
       list: '사용자 지정 도메인 목록',
       status: {
         pending: '소유권 확인 대기',
@@ -1105,7 +1105,7 @@ export const publish = defineMessages({
       colRequest: '요청',
       colNote: '전달 사항',
       colAction: '작업',
-      empty: '승인 대기 중인 항목이 없습니다',
+      empty: '승인 대기 중인 항목이 없습니다.',
       review: '확인하기',
     },
     share: {

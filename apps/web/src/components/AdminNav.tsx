@@ -132,7 +132,7 @@ export function AdminShell({
     ));
   return (
     <div className="adm" data-mode={studio ? 'studio' : 'page'}>
-      <div className="adm-mobilebar">
+      <header className="adm-mobilebar">
         <button
           type="button"
           className="adm-btn adm-btn--ghost adm-btn--icon"
@@ -146,7 +146,7 @@ export function AdminShell({
         <Link href="/app" aria-label={PRODUCT_NAME}>
           <Logo height={18} aria-hidden="true" />
         </Link>
-      </div>
+      </header>
       {open && <div className="adm-scrim" onClick={() => setOpen(false)} />}
       <aside className="adm-side" id="adm-side" data-open={open}>
         <Link className="adm-side__brand" href="/app" aria-label={PRODUCT_NAME}>

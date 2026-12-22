@@ -12,6 +12,7 @@ export function SettingsSection({
   help,
   aside,
   takesFocus,
+  list,
   testId,
   children,
 }: {
@@ -26,6 +27,8 @@ export function SettingsSection({
    * people who use a keyboard or a screen reader would start over at the top of the page.
    */
   takesFocus?: boolean;
+  /** A table with several columns, which needs the whole width sooner than fields do */
+  list?: boolean;
   testId?: string;
   children: ReactNode;
 }) {
@@ -35,7 +38,12 @@ export function SettingsSection({
     if (takesFocus) heading.current?.focus();
   }, [takesFocus]);
   return (
-    <section id={id} className="adm-setting" aria-labelledby={headingId} data-testid={testId}>
+    <section
+      id={id}
+      className={list ? 'adm-setting adm-setting--list' : 'adm-setting'}
+      aria-labelledby={headingId}
+      data-testid={testId}
+    >
       <div className="adm-setting__head">
         <h2 id={headingId} ref={heading} tabIndex={takesFocus ? -1 : undefined} className="adm-h2">
           {title}

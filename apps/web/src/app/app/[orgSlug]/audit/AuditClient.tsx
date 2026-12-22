@@ -7,7 +7,7 @@ import { useFormat, useIntlLocale, useT } from '@/i18n/client';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import type { PlanFeatureDetails } from '@/server/billing/entitlements';
-import { PLANS } from '@/server/billing/plans';
+import { isPlanKey, PLANS } from '@/server/billing/plans';
 
 interface AuditEvent {
   id: string;
@@ -73,15 +73,25 @@ function details(e: AuditEvent, t: Translate, people: Record<string, string>): s
   const parts: string[] = [];
   if (e.targetType === 'membership' && e.targetId && people[e.targetId])
     parts.push(people[e.targetId]!);
+  // Which fact, domain, extension or search property it was about
+  for (const name of [d.key, d.hostname, d.extension, d.slug, d.property])
+    if (typeof name === 'string') parts.push(name);
+  if (typeof d.version === 'string' || typeof d.version === 'number')
+    parts.push(t('org.audit.detail.revision', { number: String(d.version) }));
   if (e.revisionNumber != null)
     parts.push(t('org.audit.detail.revision', { number: String(e.revisionNumber) }));
   if (e.targetType === 'site' && typeof d.number === 'number')
     parts.push(t('org.audit.detail.publication', { number: String(d.number) }));
   if (typeof d.role === 'string') parts.push(t('org.audit.detail.role', { role: role(d.role) }));
-  if (e.action === 'member.role_change')
-    parts.push(
-      t('org.audit.detail.roleChange', { from: role(String(d.from)), to: role(String(d.to)) }),
-    );
+  const change = (name: (code: string) => string) =>
+    t('org.audit.detail.change', { from: name(String(d.from)), to: name(String(d.to)) });
+  const plan = (code: string) => (isPlanKey(code) ? PLANS[code].name : code);
+  if (e.action === 'member.role_change') parts.push(change(role));
+  if (e.action === 'site.subdomain.update') parts.push(change(String));
+  // The same plan twice: only monthly or yearly payment was changed
+  if (e.action === 'billing.plan_change_requested')
+    parts.push(d.from === d.to ? plan(String(d.to)) : change(plan));
+  if (typeof d.plan === 'string') parts.push(plan(d.plan));
   if (typeof d.email === 'string') parts.push(d.email);
   if (typeof d.note === 'string' && d.note)
     parts.push(t('org.audit.detail.note', { note: d.note }));
