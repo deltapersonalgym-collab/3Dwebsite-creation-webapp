@@ -26,25 +26,293 @@
 }
 
 /* ---- Publishing ---- */
-.publish-page p,
-.publish-page .adm-h2 {
-  margin: 0;
+/* A name and what is known about it, on one line as long as there is room */
+.publish-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
 }
-.publish-page .adm-alert ul {
-  margin: 4px 0 0;
-  padding-left: 1.2em;
+.publish-live::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 8px 2px 0;
+  border-radius: 50%;
+  background: var(--vx-ok);
 }
-.publish-seo summary,
-.fact-sync summary {
-  cursor: pointer;
+.publish-checks__title {
+  margin: 0 0 8px;
+  font-size: 13px;
   font-weight: 500;
 }
-.publish-seo__scroll {
-  overflow-x: auto;
-  margin-top: 8px;
+.publish-checks {
+  display: grid;
+  gap: 6px;
+  max-width: 72ch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.publish-seo .adm-badge {
+.publish-checks li {
+  position: relative;
+  padding-left: 16px;
+}
+.publish-checks li::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vx-warn);
+}
+.publish-checks li[data-level='error']::before {
+  background: var(--vx-danger);
+}
+.publish-run,
+.publish-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 36px;
+}
+.publish-progress {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.publish-progress .adm-btn {
+  flex: none;
+}
+.publish-progress__spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--vx-line-strong);
+  border-top-color: var(--vx-text);
+  border-radius: 50%;
+  animation: publish-turn 0.8s linear infinite;
+}
+@keyframes publish-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .publish-progress__spinner {
+    animation: none;
+  }
+}
+.publish-seo > p {
+  max-width: 72ch;
+  margin: 8px 0 12px;
+}
+.publish-seo__path {
   margin-left: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--vx-text-3);
+}
+.publish-seo__source {
+  color: var(--vx-text-3);
+}
+.publish-review__optional[open] {
+  display: grid;
+  gap: 16px;
+}
+.publish-log {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.publish-log > li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.publish-log > li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.publish-restore {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 20px 0 24px;
+  border-block: 1px solid var(--vx-line);
+}
+.publish-restore__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.publish-restore > p {
+  max-width: 80ch;
+  margin: 0;
+}
+.publish-restore > .adm-field {
+  width: min(560px, 100%);
+}
+.publish-history {
+  table-layout: fixed;
+}
+.publish-history strong {
+  font-weight: 500;
+}
+.publish-history th:nth-child(1) {
+  width: 168px;
+}
+.publish-history th:nth-child(2) {
+  width: 208px;
+}
+.publish-history th:nth-child(4) {
+  width: 160px;
+}
+.publish-history th:nth-child(5) {
+  width: 208px;
+}
+.publish-history__more {
+  margin-top: 16px;
+}
+.publish-history__restores {
+  margin-top: 20px;
+}
+.publish-domains__actions,
+.publish-shares__actions {
+  display: flex;
+  gap: 4px;
+  margin-right: -11px;
+}
+.publish-domains > li > :is(.publish-dns, .adm-alert) {
+  grid-column: 1 / -1;
+}
+.publish-dns {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.publish-dns > p {
+  margin: 0;
+}
+.publish-dns__records {
+  table-layout: fixed;
+}
+.publish-dns__records th:nth-child(1) {
+  width: 116px;
+}
+.publish-dns__records th:nth-child(2) {
+  width: 30%;
+}
+.publish-dns__records th:nth-child(4) {
+  width: 56px;
+}
+.adm-table.publish-dns__records td:nth-child(3) {
+  padding-right: 0;
+}
+.publish-dns code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.publish-domains ~ form {
+  padding-top: 20px;
+  border-top: 1px solid var(--vx-line);
+}
+@media (max-width: 1100px) {
+  .publish-history th:nth-child(1) {
+    width: 124px;
+  }
+  .publish-history th:nth-child(2) {
+    width: 128px;
+  }
+  .publish-history th:nth-child(4) {
+    width: 140px;
+  }
+  .publish-history th:nth-child(5) {
+    width: 176px;
+  }
+}
+/* On a phone: the version and its state, who and when, and the way back below */
+@media (max-width: 640px) {
+  .publish-history,
+  .publish-history tbody {
+    display: block;
+  }
+  .publish-history thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .publish-history tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--vx-line);
+  }
+  .publish-history tr:first-child {
+    padding-top: 0;
+  }
+  .publish-history tr:last-child {
+    border-bottom: 0;
+  }
+  .adm-table.publish-history td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .adm-table.publish-history td:nth-child(2) {
+    display: contents;
+  }
+  .publish-history td:nth-child(2) > .adm-badge {
+    place-self: start end;
+  }
+  .publish-history td:nth-child(2) > .adm-sub {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+  }
+  .publish-history td:is(:nth-child(3), :nth-child(4)) {
+    margin-top: 4px;
+  }
+  .adm-table.publish-history .adm-table__actions {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .adm-table.publish-history tr .adm-table__actions .adm-btn {
+    margin: 0 0 -8px -11px;
+  }
+  .adm-items.publish-domains > li,
+  .adm-items.publish-shares > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .publish-domains__actions,
+  .publish-shares__actions {
+    flex-wrap: wrap;
+    margin: 0 0 -8px -11px;
+  }
+  /* A domain that is not in use yet can only be removed: that stays next to its name */
+  .adm-items.publish-domains > li:has(.publish-dns) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  li:has(.publish-dns) > .publish-domains__actions {
+    margin: -8px -11px -8px 0;
+  }
+  .adm-table.publish-dns__records tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .adm-table.publish-dns__records td[data-label] {
+    grid-column: 1 / -1;
+  }
+  .adm-table.publish-dns__records tr .adm-table__actions {
+    grid-area: 1 / 2;
+    padding: 0;
+  }
+  .adm-table.publish-dns__records tr .adm-table__actions .adm-btn {
+    margin: -10px -11px 0 0;
+  }
 }
 
 /* ---- Business facts ---- */

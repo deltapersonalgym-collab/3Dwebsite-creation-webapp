@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useImperativeHandle, useRef, type ReactNode, type Ref } from 'react';
 import { useT } from '@/i18n/client';
 import { Icon } from './Icon';
 
@@ -10,16 +10,19 @@ import { Icon } from './Icon';
  * Errors are read out at once, everything else when the person pauses.
  */
 export function Notice({
+  ref: outer,
   kind,
   onClose,
   children,
 }: {
+  ref?: Ref<HTMLDivElement>;
   kind: 'ok' | 'warn' | 'error';
   onClose?: () => void;
   children: ReactNode;
 }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
+  useImperativeHandle(outer, () => ref.current!, []);
   const floating = !!onClose;
   useEffect(() => {
     if (!floating) ref.current?.scrollIntoView({ block: 'nearest' });
@@ -27,6 +30,7 @@ export function Notice({
   return (
     <div
       ref={ref}
+      tabIndex={-1}
       role={kind === 'error' ? 'alert' : 'status'}
       className={`adm-alert adm-alert--${kind} adm-notice ${floating ? 'adm-notice--floating' : ''}`.trim()}
     >

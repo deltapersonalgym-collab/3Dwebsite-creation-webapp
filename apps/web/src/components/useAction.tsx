@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import { useT } from '@/i18n/client';
 import { ApiError } from '@/lib/api-client';
 import { Notice } from './Notice';
@@ -32,7 +32,20 @@ export function useAction({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [said, setSaid] = useState<Said | null>(null);
+  const pressed = useRef<Element | null>(null);
+  const notice = useRef<HTMLDivElement>(null);
+  // A button loses the focus while it is disabled, and some disappear with what they did. People who use a keyboard go
+  // on from the button, or else from what was said
+  useEffect(() => {
+    if (pending) return;
+    for (const next of [pressed.current, notice.current]) {
+      if (document.activeElement !== document.body) break;
+      if (next instanceof HTMLElement) next.focus({ preventScroll: true });
+    }
+    pressed.current = null;
+  }, [pending]);
   const run = (fn: () => Promise<ReactNode | void>) => {
+    pressed.current = document.activeElement;
     setSaid(null);
     start(async () => {
       try {
@@ -53,7 +66,7 @@ export function useAction({
     run,
     pending,
     message: said && (
-      <Notice kind={said.kind} onClose={floating ? () => setSaid(null) : undefined}>
+      <Notice ref={notice} kind={said.kind} onClose={floating ? () => setSaid(null) : undefined}>
         {said.text}
       </Notice>
     ),

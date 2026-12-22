@@ -313,7 +313,8 @@
   font-weight: 600;
   line-height: 1.5;
 }
-.adm-h2:focus {
+.adm-h2:focus,
+.adm-notice:focus {
   outline: none;
 }
 /* A short heading inside a section */
@@ -473,11 +474,18 @@ input[type='radio'] {
 .adm-field > .adm-affix:focus-within {
   border-color: var(--vx-select);
 }
+.adm-field > .adm-affix--after {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0 10px 0 0;
+}
 .adm-field .adm-affix input {
   min-height: 34px;
   padding-left: 1px;
   background: none;
   border: 0;
+}
+.adm-field .adm-affix--after input {
+  padding-left: 10px;
 }
 
 /* A key that is shown once. One click selects all of it */
@@ -934,10 +942,13 @@ input[type='radio'] {
   margin: 4px 0 0;
   padding-left: 1.2em;
 }
+.adm-alert > ul + p {
+  margin-top: 8px;
+}
 /* A state is a dot and a word */
 .adm-badge {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   font-size: 12px;
   line-height: 1.6;
@@ -951,6 +962,7 @@ input[type='radio'] {
 .adm-badge--accent::before {
   content: '';
   flex: none;
+  align-self: center;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -1099,6 +1111,7 @@ input[type='radio'] {
 .adm-setting__body form > .adm-alert {
   max-width: 400px;
 }
+.adm-setting__body > .adm-alert,
 .adm-setting__body form:has(textarea) > .adm-alert {
   max-width: 560px;
 }

@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
  * other.
  */
 export function SettingsSection({
+  id,
   title,
   help,
   aside,
@@ -14,6 +15,8 @@ export function SettingsSection({
   testId,
   children,
 }: {
+  /** Where links to this part lead */
+  id?: string;
   title: string;
   help?: ReactNode;
   /** A state next to the heading */
@@ -26,15 +29,15 @@ export function SettingsSection({
   testId?: string;
   children: ReactNode;
 }) {
-  const id = useId();
+  const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (takesFocus) heading.current?.focus();
   }, [takesFocus]);
   return (
-    <section className="adm-setting" aria-labelledby={id} data-testid={testId}>
+    <section id={id} className="adm-setting" aria-labelledby={headingId} data-testid={testId}>
       <div className="adm-setting__head">
-        <h2 id={id} ref={heading} tabIndex={takesFocus ? -1 : undefined} className="adm-h2">
+        <h2 id={headingId} ref={heading} tabIndex={takesFocus ? -1 : undefined} className="adm-h2">
           {title}
         </h2>
         {aside}
