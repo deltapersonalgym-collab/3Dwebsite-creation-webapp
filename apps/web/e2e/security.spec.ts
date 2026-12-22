@@ -432,6 +432,15 @@ test.describe('two-factor login', () => {
       mobile: true,
       mask: [page.getByTestId('recovery-codes')],
     });
+    // The file is made in the browser, which the policy of the page must not stop
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      button(page, 'テキストファイルで保存する').click(),
+    ]);
+    expect(file.suggestedFilename()).toBe('voxigon-recovery-codes.txt');
+    const saved = readFileSync(await file.path(), 'utf8');
+    expect(saved).toContain(user.email);
+    expect(saved.split('\n').filter((line) => recoveryCodes.includes(line))).toHaveLength(10);
     // The other device has to log in again, this one stays
     expect(await me(elsewhere)).toBe(401);
     expect(await me(page.request)).toBe(200);
