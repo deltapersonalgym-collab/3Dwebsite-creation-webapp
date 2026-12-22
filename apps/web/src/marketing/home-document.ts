@@ -2,25 +2,52 @@
  * The first view of the landing page, as a site made with voxigon.
  *
  * The page draws it with the renderer of the published sites, the editor on the page opens it, and
- * `pnpm stills:build home` draws its pictures. So the visitor edits exactly what they just saw.
+ * `pnpm stills:build home` draws its pictures. So the visitor edits exactly what they just saw. What
+ * comes below the first view is only seen in the editor, and says what can be tried there.
  */
 import {
   createSection,
   createStarterDocument,
+  MATERIAL_KEYS,
   type Page,
   type Section,
   type SiteDocument,
 } from '@mirai/site-schema';
 import type { UiLocale } from '@/i18n/locales';
-import { inLanguage } from '@/lib/public-pages';
-import { TEXTS } from './texts';
+import { fill, TEXTS } from './texts';
 
 /** The solid that is selected when the page opens. */
 export const HOME_OBJECT = 'obj_voxigon0001';
 export const HOME_SECTION = 'sec_hero000001';
+const HOME_TIPS = 'sec_tips000001';
+/** Where the buttons of the first view lead. The landing page has real addresses for both. */
+export const HOME_SIGNUP = 'pg_signup00001';
+export const HOME_TRY = 'pg_try00000001';
+
+/** The look of voxigon's own pages. */
+export const homeTheme = (base: SiteDocument['theme']): SiteDocument['theme'] => ({
+  ...base,
+  colors: {
+    primary: '#ffffff',
+    secondary: '#ffffff',
+    background: '#000000',
+    surface: '#0c0c0c',
+    text: '#ffffff',
+    mutedText: '#a8a8a8',
+  },
+  typography: {
+    headingFont: 'gothic',
+    bodyFont: 'gothic',
+    baseSize: 17,
+    headingWeight: 700,
+    headingTracking: -0.02,
+    headingScale: 1.5,
+  },
+  radius: 10,
+});
 
 export function homeDocument(lang: UiLocale): SiteDocument {
-  const { stage, header } = TEXTS[lang];
+  const { stage, header, site } = TEXTS[lang];
   const doc = createStarterDocument({ name: 'voxigon', lang });
   const scene: Page['scene'] = {
     id: 'scn_voxigon0001',
@@ -50,9 +77,9 @@ export function homeDocument(lang: UiLocale): SiteDocument {
     id: HOME_SECTION,
     style: {
       valign: 'end',
-      align: 'start',
       minHeight: 100,
-      width: 1600,
+      // Up to very wide windows the text starts at the same edge as the logo
+      width: 1920,
       padBottom: 72,
       mobile: { valign: 'end', minHeight: 100 },
     },
@@ -61,33 +88,61 @@ export function homeDocument(lang: UiLocale): SiteDocument {
       subheading: stage.sub,
       primaryCta: {
         label: header.start,
-        action: { type: 'url', href: `https://voxigon.example${inLanguage(lang, '/signup')}` },
+        action: { type: 'page', pageId: HOME_SIGNUP },
       },
+      secondaryCta: {
+        label: stage.openEditor,
+        action: { type: 'section', sectionId: HOME_TIPS },
+      },
+    },
+  };
+  const tips: Section = {
+    ...(createSection('features', lang) as Extract<Section, { type: 'features' }>),
+    id: HOME_TIPS,
+    style: { width: 1920, variant: 'columns', padTop: 96, padBottom: 128 },
+    props: {
+      heading: site.heading,
+      items: Object.values(site.items).map((item, i) => ({
+        id: `itm_tip${String(i + 1).padStart(6, '0')}`,
+        title: item.heading,
+        body: fill(item.body, { materials: MATERIAL_KEYS.length }),
+      })),
+    },
+  };
+  const form: Section = {
+    ...(createSection('contact_form', lang) as Extract<Section, { type: 'contact_form' }>),
+    id: 'sec_form000001',
+    props: {
+      heading: site.signup,
+      purpose: 'inquiry',
+      fields: [
+        { id: 'fld_name000001', name: 'name', label: site.name, type: 'text', required: true },
+        { id: 'fld_email00001', name: 'email', label: site.email, type: 'email', required: true },
+      ],
+      submitLabel: site.send,
+      successMessage: site.sent,
     },
   };
   return {
     ...doc,
-    theme: {
-      ...doc.theme,
-      colors: {
-        primary: '#ffffff',
-        secondary: '#ffffff',
-        background: '#000000',
-        surface: '#0c0c0c',
-        text: '#ffffff',
-        mutedText: '#a8a8a8',
-      },
-      typography: {
-        headingFont: 'gothic',
-        bodyFont: 'gothic',
-        baseSize: 17,
-        headingWeight: 700,
-        headingTracking: -0.02,
-        headingScale: 1.5,
-      },
-      radius: 32,
-    },
+    theme: homeTheme(doc.theme),
     navigation: { items: [] },
-    pages: [{ ...doc.pages[0]!, title: 'voxigon', sections: [hero], scene }],
+    pages: [
+      { ...doc.pages[0]!, id: 'pg_home000001', title: site.home, sections: [hero, tips], scene },
+      { id: HOME_SIGNUP, kind: 'contact', slug: 'signup', title: site.signup, sections: [form] },
+    ],
   };
+}
+
+/** The document with nothing but the first view of its first page, as the landing page shows it. */
+export function firstView(doc: SiteDocument): SiteDocument {
+  const [home] = doc.pages as [Page];
+  const sections = home.sections.slice(0, 1).map((section): Section => {
+    const second = section.type === 'hero' && section.props.secondaryCta;
+    if (!second || second.action.type !== 'section') return section;
+    // What the button leads to lies in the part that is left out here
+    const secondaryCta = { ...second, action: { type: 'page' as const, pageId: HOME_TRY } };
+    return { ...section, props: { ...section.props, secondaryCta } };
+  });
+  return { ...doc, pages: [{ ...home, sections }] };
 }

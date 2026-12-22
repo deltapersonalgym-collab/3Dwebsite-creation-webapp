@@ -28,6 +28,14 @@ describe('headline typefaces', () => {
     expect(files.length).toBe(UI_LOCALES.length);
   });
 
+  it('are the files that the style sheet loads', () => {
+    const css = readFileSync('src/marketing/headline-fonts.css', 'utf8');
+    for (const locale of UI_LOCALES)
+      expect(css, outdated).toContain(
+        `font-family: 'Voxigon Headline ${locale}';\n  src: url('${HEADLINE_FONTS[locale].url}')`,
+      );
+  });
+
   it('come with their licence and without the names their authors reserved', async () => {
     const files = [
       ...UI_LOCALES.map((l) => `public${HEADLINE_FONTS[l].url}`),

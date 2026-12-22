@@ -12,9 +12,13 @@ import {
   type Scene,
 } from '@mirai/site-schema';
 import * as THREE from 'three';
+import { closingDocument } from '@/marketing/closing-document';
 import { HOME_OBJECT, homeDocument } from '@/marketing/home-document';
+import { PICTURE } from '@/marketing/picture';
+import { picturesDocument } from '@/marketing/pictures-document';
 import { turnMarks } from '@/marketing/turn-marks';
 import { buildObject } from '@/site-renderer/scene/catalog';
+import { assetKey } from '@/site-renderer/scene/assets';
 import { createEngine } from '@/site-renderer/scene/engine';
 import { drawStill } from '@/site-renderer/scene/draw-still';
 import { Lighting } from '@/site-renderer/scene/environment';
@@ -22,6 +26,7 @@ import { accentOf, catalogMaterial, createMaterial } from '@/site-renderer/scene
 import { stillFrames, stillScene, stillSource, type StillKind } from '@/site-renderer/scene/stills';
 import { buildTemplate, TEMPLATE_KEYS, type TemplateKey } from '@/templates';
 import * as sets from '@/templates/scenes';
+import { SAMPLE } from './sample';
 
 export type PictureKind = 'objects' | 'materials' | 'lights' | 'sets';
 
@@ -253,6 +258,53 @@ async function home(kind: StillKind) {
   };
 }
 
+/** The picture that stands in for the visitor's on the front page. */
+async function samplePicture(size: number) {
+  const colors = { primary: '#1d1d1f', surface: '#ffffff', text: '#1d1d1f' };
+  const frame = { width: size, height: size, unit: size, rise: 0.5, aspect: 1 };
+  const blob = await drawStill({ scene: SAMPLE, kind: 'wide', frame, colors, modelUrl: null });
+  if (!blob) throw new Error('the sample picture could not be drawn');
+  return { source: JSON.stringify([SAMPLE, size]), size: [size, size], url: await dataUrl(blob) };
+}
+
+/** The first of the objects that carry that picture. `picture` is its address and what it was made from. */
+async function pictures(kind: StillKind, picture: { url: string; source: string }) {
+  const doc = picturesDocument('en');
+  const { sections, scene } = doc.pages[0]!;
+  const { colors } = doc.theme;
+  const key = assetKey(PICTURE);
+  const frame = stillFrames({ scene: scene!, sections })[kind];
+  const blob = await drawStill({
+    scene: scene!,
+    kind,
+    frame,
+    colors,
+    modelUrl: null,
+    assets: { [key]: picture.url },
+  });
+  if (!blob) throw new Error('the objects with pictures could not be drawn');
+  return {
+    source: stillSource({ scene: scene!, sections }, colors, { [key]: picture.source }, kind),
+    size: [frame.width, frame.height],
+    url: await dataUrl(blob),
+  };
+}
+
+/** The solid at the end of the page, before it closes. */
+async function closing(kind: StillKind) {
+  const doc = closingDocument('en');
+  const { sections, scene } = doc.pages[0]!;
+  const { colors } = doc.theme;
+  const frame = stillFrames({ scene: scene!, sections })[kind];
+  const blob = await drawStill({ scene: scene!, kind, frame, colors, modelUrl: null });
+  if (!blob) throw new Error('the last view could not be drawn');
+  return {
+    source: stillSource({ scene: scene!, sections }, colors, {}, kind),
+    size: [frame.width, frame.height],
+    url: await dataUrl(blob),
+  };
+}
+
 const NEUTRAL: Partial<Record<MaterialKey, string>> = {
   matte: '#cfcfcf',
   satin: '#cfcfcf',
@@ -300,4 +352,15 @@ const render = async (kind: PictureKind, key: string): Promise<string> => {
   }
 };
 document.documentElement.dataset.voxigonQuality = 'high';
-Object.assign(window, { stills: { keys, render, templates: TEMPLATE_KEYS, template, home } });
+Object.assign(window, {
+  stills: {
+    keys,
+    render,
+    templates: TEMPLATE_KEYS,
+    template,
+    home,
+    sample: samplePicture,
+    pictures,
+    closing,
+  },
+});

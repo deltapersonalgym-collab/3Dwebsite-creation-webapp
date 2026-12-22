@@ -181,6 +181,11 @@
 .vx-bar__menu--page {
   color: var(--vx-text-2);
 }
+.vx-bar__menu--start {
+  margin-left: 8px;
+  color: var(--vx-text-2);
+  white-space: nowrap;
+}
 .vx-bar__name {
   overflow: hidden;
   max-width: 220px;
@@ -2486,8 +2491,9 @@ span.vx-twisty {
 .vx-hint {
   max-width: min(440px, 100%);
   padding: 3px 9px;
-  color: #ffffff;
-  background: rgb(0 0 0 / 0.72);
+  color: var(--vx-text);
+  background: #161616;
+  border: 1px solid var(--vx-line-strong);
   border-radius: var(--vx-radius-s);
   font-size: 11px;
   text-align: center;

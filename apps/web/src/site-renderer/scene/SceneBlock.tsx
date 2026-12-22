@@ -2,6 +2,7 @@
 
 import type { Scene } from '@mirai/site-schema';
 import {
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -14,6 +15,7 @@ import type { Shifts } from './compose';
 import type { EngineInfo, EngineSettings, HotspotPosition, SceneEngine } from './engine';
 import { Poster } from './Poster';
 import { stillSpots, type Stills } from './stills';
+import { SceneWatchContext } from './watch';
 
 /**
  * How the 3D sits on the page.
@@ -36,6 +38,8 @@ export interface SceneBlockProps {
   stills?: Stills | null;
   /** The page is drawn at another width than the browser window has (studio). */
   scaled?: boolean;
+  /** The picture can wait until it comes near the window. */
+  lazy?: boolean;
   /** 素材なし（仮の形）または汎用素材のとき「イメージ」を表示する */
   illustrative: boolean;
   hotspotHrefs: Record<string, string>;
@@ -119,7 +123,11 @@ function progressOf(marks: Element[], view: { top: number; height: number }): nu
  * 画面に入ってから three.js を読み込む。WebGL がない・スマホで静止画指定・読込失敗のときは代替画像のまま。
  */
 export function SceneBlock(props: SceneBlockProps) {
-  const { scene, layout = 'block', still = false } = props;
+  const { layout = 'block', still = false } = props;
+  const watch = useContext(SceneWatchContext);
+  const scene = watch?.scene ? { ...props.scene, ...watch.scene } : props.scene;
+  const assets = watch?.assets ? { ...props.assets, ...watch.assets } : props.assets;
+  const held = !!watch?.hold;
   const S = props.strings ?? SITE_STRINGS.ja.scene;
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -168,14 +176,15 @@ export function SceneBlock(props: SceneBlockProps) {
     motion,
     colors: props.colors,
     modelUrl: props.modelUrl,
-    assets: props.assets,
+    assets,
     shifts: props.shifts,
     still,
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const onEngineRef = useRef(props.onEngine);
-  onEngineRef.current = props.onEngine;
+  const onEngine = props.onEngine ?? watch?.onEngine;
+  const onEngineRef = useRef(onEngine);
+  onEngineRef.current = onEngine;
   const goToRef = useRef<(step: number) => void>(() => {});
 
   // 端末の構図（コンテナ幅）と、動きを減らす設定
@@ -220,7 +229,10 @@ export function SceneBlock(props: SceneBlockProps) {
 
   // エンジンの生成と破棄
   useEffect(() => {
-    if (!near) return;
+    if (!near || held) {
+      setState('idle');
+      return;
+    }
     if (posterOnly) {
       setState('fallback');
       setReason('poster');
@@ -260,7 +272,7 @@ export function SceneBlock(props: SceneBlockProps) {
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, [near, posterOnly]);
+  }, [near, posterOnly, held]);
 
   // 設定の反映（編集中のプレビューでも作り直さない）
   const settingsKey = JSON.stringify([
@@ -269,7 +281,7 @@ export function SceneBlock(props: SceneBlockProps) {
     motion,
     props.colors,
     props.modelUrl,
-    props.assets,
+    assets,
     still,
   ]);
   const applied = useRef(settingsKey);
@@ -294,19 +306,22 @@ export function SceneBlock(props: SceneBlockProps) {
   goToRef.current = goTo;
   const stepRef = useRef(step);
   stepRef.current = step;
-  const { onStep } = props;
+  const onStep = props.onStep ?? watch?.onStep;
   useEffect(() => onStep?.(step), [step, onStep]);
   useEffect(() => {
     if (state === 'ready') engineRef.current?.setStep(stepRef.current);
   }, [state]);
 
   const marksKey = steps.map((s) => s.sectionId ?? '').join('|');
+  const led = watch?.progress;
   useEffect(() => {
     const root = rootRef.current;
     if (!root || steps.length === 0) return;
     if (layout === 'block' && !scene.motion.scrollLinked) return;
-    let marks: Element[];
-    if (layout === 'block') marks = [...(stepsRef.current?.querySelectorAll('[data-step]') ?? [])];
+    let marks: Element[] = [];
+    if (led) marks = [root];
+    else if (layout === 'block')
+      marks = [...(stepsRef.current?.querySelectorAll('[data-step]') ?? [])];
     else {
       const story = root.closest('.site-story');
       const sections = [...(story?.querySelectorAll('.site-section') ?? [])];
@@ -319,6 +334,7 @@ export function SceneBlock(props: SceneBlockProps) {
     const pane = scroller(root);
     let frame = 0;
     const progress = () => {
+      if (led) return led();
       const r = pane?.getBoundingClientRect();
       return progressOf(
         marks,
@@ -348,7 +364,7 @@ export function SceneBlock(props: SceneBlockProps) {
       on.removeEventListener('scroll', onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [layout, scene.motion.scrollLinked, steps.length, marksKey, state]);
+  }, [layout, scene.motion.scrollLinked, steps.length, marksKey, state, led]);
 
   // What follows the pointer does so even while it is over the text in front of the scene
   useEffect(() => {
@@ -540,6 +556,7 @@ export function SceneBlock(props: SceneBlockProps) {
             stills={props.stills}
             at={stillSpots(scene, props.shifts)}
             narrow={props.scaled ? narrow : undefined}
+            lazy={props.lazy}
           />
           {/* The part of a phone that the text leaves free. The engine measures it */}
           {roomy && <div ref={roomRef} className="site-scene__room" />}

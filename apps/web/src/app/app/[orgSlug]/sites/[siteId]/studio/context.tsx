@@ -149,6 +149,10 @@ export interface StudioValue {
   setStep(n: number): void;
   playing: boolean;
   setPlaying(on: boolean): void;
+  /** Puts all of the view back to how it began. The work stays. */
+  settle(): void;
+  /** Counts how often that happened. What was open or half done in the view belongs to one round. */
+  round: number;
 
   /* ---- panels ---- */
   narrow: boolean;
@@ -301,15 +305,15 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     return () => store.dispose();
   }, [store]);
   // Waiting changes go out as soon as there is a connection again, and are not lost by closing the tab
-  const here = !!backend.keeping;
+  const embedded = !!embed;
   useEffect(() => {
     const again = () => {
       if (document.visibilityState === 'visible' && store.get().save === 'offline') store.retry();
     };
     const leave = (e: BeforeUnloadEvent) => {
       store.finish();
-      // In this browser it is written before anybody could read the question
-      if (store.waiting && !here) e.preventDefault();
+      const lost = store.waiting || backend.keeping?.get() === 'failed';
+      if (lost && !embedded) e.preventDefault();
     };
     window.addEventListener('online', again);
     document.addEventListener('visibilitychange', again);
@@ -319,7 +323,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       document.removeEventListener('visibilitychange', again);
       window.removeEventListener('beforeunload', leave);
     };
-  }, [store, here]);
+  }, [store, backend, embedded]);
 
   /* ---- what is shown ---- */
   const source = state.doc;
@@ -427,7 +431,6 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       setDeviceState('mobile');
     }
   }, []);
-  const embedded = !!embed;
   useEffect(() => {
     if (embedded) return;
     const mq = window.matchMedia(NARROW);
@@ -442,6 +445,25 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     else if (width < ROOMY) setPanel(null);
     if (!small && !first) setDeviceState('desktop');
   });
+  const [round, setRound] = useState(0);
+  const { startLang, startPanel } = props;
+  const settle = useCallback(() => {
+    const at = document.activeElement;
+    // What is being typed counts as done
+    if (at instanceof HTMLElement && root.current?.contains(at)) at.blur();
+    const site = store.get().doc;
+    openPage(site.pages[0]!.id);
+    setWantedLang(startLang ?? defaultLang(site));
+    setSceneScope('all');
+    setZoom('fit');
+    setPlayingState(false);
+    setSuggestion(null);
+    setNotices([]);
+    setDeviceState(narrow ? 'mobile' : 'desktop');
+    setPanel(narrow || root.current!.clientWidth < ROOMY ? null : (startPanel ?? 'layers'));
+    setInspectorState(!narrow);
+    setRound((n) => n + 1);
+  }, [store, openPage, narrow, startLang, startPanel]);
   const conflict = !!state.conflict;
   useEffect(() => {
     // The question of what to do about a conflict must not be hidden behind a sheet
@@ -538,6 +560,8 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       setStep,
       playing,
       setPlaying,
+      settle,
+      round,
       narrow,
       panel,
       openPanel,
@@ -590,6 +614,8 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       step,
       playing,
       setPlaying,
+      settle,
+      round,
       narrow,
       panel,
       openPanel,

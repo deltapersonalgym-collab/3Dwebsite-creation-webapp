@@ -41,6 +41,7 @@ const PUBLIC_FILES: Record<string, string> = {
     'typefaces of the sites: a fixed list of files, the same for everybody',
   '/site-host/[host]/[[...path]]':
     'published sites for everybody; closed on the host of the app (proxy.ts)',
+  '/studio/texts/[locale]': 'the words of the interface, the same for everybody',
 };
 
 const PAGE_CHECKS: [RegExp, RegExp][] = [
@@ -50,13 +51,14 @@ const PAGE_CHECKS: [RegExp, RegExp][] = [
   [/^\//, /\bpage(?:User|Login)\(/],
 ];
 const PUBLIC_PAGES: Record<string, string> = {
-  '/': 'only sends the visitor to the log-in page or the dashboard',
+  '/': 'the front page of the product; asks only whether there is a login cookie',
   '/login': 'before the login',
   '/signup': 'before the login',
   '/forgot-password': 'before the login',
   '/reset-password': 'needs the token from the mail',
   '/verify-email': 'needs the token from the mail',
   '/invite': 'needs the token from the mail',
+  '/try': 'the studio without an account; the site stays in the browser of the visitor',
   '/enterprise':
     'what the plan includes and the form for an inquiry; fills in the own name with a login',
 };

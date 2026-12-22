@@ -30,6 +30,7 @@ export function TopBar() {
         <Home />
         <SiteMenu />
         <PageMenu />
+        <StartMenu />
       </div>
       <div className="vx-bar__middle">
         <Segmented
@@ -106,14 +107,10 @@ function Home() {
         <BrandSymbol size={20} />
       </span>
     );
-  const To = home.document ? DocumentLink : Link;
+  const To = home.out ? DocumentLink : Link;
+  const label = t(home.out ? 'demo.home' : 'canvas.bar.back');
   return (
-    <To
-      href={home.href}
-      className="vx-iconbtn vx-bar__home"
-      aria-label={t('canvas.bar.back')}
-      title={t('canvas.bar.back')}
-    >
+    <To href={home.href} className="vx-iconbtn vx-bar__home" aria-label={label} title={label}>
       <BrandSymbol size={20} />
     </To>
   );
@@ -128,6 +125,7 @@ function SiteMenu() {
   const { setLocale = withAccount } = s.backend;
   const place = usePlaces();
   const shown = usePageShown();
+  const starts = useStarts();
   const items: MenuItem[] = [
     // What the bar has no room for on a phone
     ...(s.narrow
@@ -144,6 +142,7 @@ function SiteMenu() {
             : []),
           ...(doc.pages.length > 1 ? ['line' as const] : []),
           { label: t('canvas.bar.preview'), ...place('preview', shown), blank: true },
+          ...(starts.length ? [{ label: t('demo.starts.label'), items: starts }] : []),
           'line' as const,
         ]
       : []),
@@ -176,6 +175,45 @@ function SiteMenu() {
       <span className="vx-bar__name" data-user-content="">
         {source.meta.name}
       </span>
+      <Icon name="chevronDown" size={14} />
+    </MenuButton>
+  );
+}
+
+/** Other sites to begin with, while somebody only tries the studio out. */
+function useStarts(): MenuItem[] {
+  const t = useT();
+  const locale = useLocale();
+  const { store, backend } = useStudio();
+  const { state } = useDoc();
+  const { starts } = backend;
+  if (!starts) return [];
+  return [
+    ...starts.templates.map(({ key, name }): MenuItem => {
+      const checked = key === starts.current;
+      return { label: name[locale], checked, ...(!checked && { href: starts.href(key) }) };
+    }),
+    'line',
+    {
+      label: t('demo.starts.again'),
+      disabled: state.head.number === 1 && state.save === 'saved',
+      run: () => void starts.again(store),
+    },
+  ];
+}
+
+function StartMenu() {
+  const t = useT();
+  const { narrow } = useStudio();
+  const items = useStarts();
+  if (narrow || !items.length) return null;
+  return (
+    <MenuButton
+      label={t('demo.starts.label')}
+      className="vx-bar__menu vx-bar__menu--start"
+      items={items}
+    >
+      <span>{t('demo.starts.label')}</span>
       <Icon name="chevronDown" size={14} />
     </MenuButton>
   );

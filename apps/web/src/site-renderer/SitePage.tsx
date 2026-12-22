@@ -677,7 +677,7 @@ function sceneProps(
     posterSrcSet: scene.fallbackImage ? (ctx.assetSrcSet?.(scene.fallbackImage) ?? null) : null,
     posterSizes: split ? IMAGE_SIZES.half : IMAGE_SIZES.full,
     ...(scene.fallbackImage ? {} : { stills: ctx.stills?.(scene.id) ?? null }),
-    ...(ctx.framed || ctx.editing ? { scaled: true } : {}),
+    ...(ctx.sample ? { lazy: true } : ctx.framed || ctx.editing ? { scaled: true } : {}),
     illustrative: !own,
     hotspotHrefs,
     colors: { primary: t.primary, surface: t.surface, text: t.text },
@@ -868,7 +868,7 @@ export function SitePage({ ctx }: SitePageProps) {
         )
       : undefined;
 
-  const title = titleSection(page.sections);
+  const title = ctx.part ? null : titleSection(page.sections);
   const render = (section: Section, i: number) => (
     <section
       key={section.id}
@@ -936,7 +936,7 @@ export function SitePage({ ctx }: SitePageProps) {
     );
 
   // Inside another page (studio, template, thumbnail) that page has the landmark and the way to it
-  const inside = ctx.editing || ctx.framed || ctx.thumbnail;
+  const inside = ctx.editing || ctx.framed || ctx.thumbnail || ctx.bare;
   const Main = inside ? 'div' : 'main';
   const root = (
     <div
@@ -952,22 +952,26 @@ export function SitePage({ ctx }: SitePageProps) {
           {str(ctx).skip}
         </a>
       )}
-      <div className="site-top" style={over as CSSProperties | undefined}>
-        <SiteHeader ctx={ctx} />
-      </div>
+      {!ctx.bare && (
+        <div className="site-top" style={over as CSSProperties | undefined}>
+          <SiteHeader ctx={ctx} />
+        </div>
+      )}
       <Main id={inside ? undefined : 'site-main'} className="site-main">
-        {!title && <h1 className="site-visually-hidden">{page.title}</h1>}
+        {!title && !ctx.part && <h1 className="site-visually-hidden">{page.title}</h1>}
         {scene && place === 'top' && <SceneSlot scene={scene} ctx={ctx} />}
         <div className="site-sections">
           {head}
           {rest.map((s, i) => render(s, i + lead))}
         </div>
       </Main>
-      <footer className="site-footer">
-        <div className="site-container">
-          <p>{str(ctx).copyright(doc.meta.name)}</p>
-        </div>
-      </footer>
+      {!ctx.bare && (
+        <footer className="site-footer">
+          <div className="site-container">
+            <p>{str(ctx).copyright(doc.meta.name)}</p>
+          </div>
+        </footer>
+      )}
     </div>
   );
   // A published page has its typefaces in the head, cut to its letters (server/publish/fonts.ts)

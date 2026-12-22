@@ -28,7 +28,9 @@ const FILE_ROUTES = [
 ];
 const CALLBACK_ROUTE = '/api/v1/integrations/search-console/callback';
 const STATIC_ROUTES =
-  /^\/(?:_next|vendor|brand|stills|studio|fonts)\/|^\/(?:favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt|sitemap\.xml)$/;
+  /^\/(?:_next|vendor|brand|fonts|stills|studio)\/|^\/(?:favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt|sitemap\.xml)$/;
+/** Files of /public that get another name when their content changes. Next would let browsers ask for them each time */
+const HASHED_FILE = /^\/(?:fonts|stills)\/.+-[0-9a-f]{10,}\.(?:woff2|webp)$/;
 /** Pages whose URL carries a one-time or sharing token. The address must not reach another site as the referrer */
 const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email)(?:\/|$)/;
 
@@ -38,7 +40,7 @@ const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email)(?:\/|$)/;
  * a new document (plain `<a>`), otherwise the 3D scene would run under a policy that forbids it
  * (security-headers.test.ts checks this).
  */
-const SCENE_ROUTES = /^\/$|^\/(?:app|preview|share|templates)(?:\/|$)/;
+const SCENE_ROUTES = /^\/$|^\/(?:app|preview|share|templates|try)(?:\/|$)/;
 const NO_SCENE_ROUTES = /^\/app\/account(?:\/|$)/;
 
 function decoded(pathname: string): string {
@@ -244,6 +246,8 @@ export function appSecurityHeaders(
       response['content-security-policy'] = UPLOADED_FILE_CSP;
       break;
     case 'static':
+      if (HASHED_FILE.test(pathname))
+        response['cache-control'] = 'public, max-age=31536000, immutable';
       break;
   }
   return { request, response };

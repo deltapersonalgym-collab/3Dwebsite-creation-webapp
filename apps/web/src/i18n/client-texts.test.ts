@@ -17,9 +17,11 @@ function asks(file: string, seen = new Set<string>()): boolean {
   seen.add(file);
   const text = readFileSync(file, 'utf8');
   if (/\buse(?:T|Locale|SetLocale|IntlLocale|Format|Labels)\(/.test(text)) return true;
+  // What it draws gets the texts from it
+  if (text.includes('<I18nProvider')) return false;
   return [...text.matchAll(/ from '((?:@\/|\.{1,2}\/)[^']+)'/g)].some(([, name]) => {
     const found = local(file, name!);
-    return !!found?.endsWith('.tsx') && !found.endsWith('ClientTexts.tsx') && asks(found, seen);
+    return !!found?.endsWith('.tsx') && asks(found, seen);
   });
 }
 const layouts = (page: string): string[] => {

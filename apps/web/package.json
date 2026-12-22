@@ -23,6 +23,7 @@
     "ai:render-samples": "tsx scripts/render-samples.ts",
     "fonts:build": "tsx scripts/build-fonts.ts",
     "stills:build": "tsx scripts/build-stills.ts",
+    "measure:published": "tsx scripts/measure-published.ts",
     "site-runtime:build": "node scripts/build-site-runtime.mjs",
     "site-fonts:build": "tsx scripts/build-site-fonts.ts"
   },

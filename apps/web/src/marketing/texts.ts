@@ -41,10 +41,34 @@ export const TEXTS = defineMessages({
       openEditor: 'エディターを試す',
       loading: 'エディターを用意しています',
     },
+    site: {
+      home: 'トップ',
+      signup: '申し込み',
+      heading: 'このページで試せること',
+      items: {
+        words: {
+          heading: '見出しを打ち替える',
+          body: '見出しをダブルクリックすると、その場で入力できます。',
+        },
+        object: {
+          heading: '立体を動かす',
+          body: '黒い立体をつかんで動かします。向きと大きさは、下の帯で切り替えます。',
+        },
+        material: {
+          heading: '材質と光を替える',
+          body: '立体を選ぶと、右の欄に材質が{materials}種類並びます。光は3Dの設定から選びます。',
+        },
+      },
+      name: 'お名前',
+      email: 'メールアドレス',
+      send: '申し込む',
+      sent: '申し込みを受け付けました。',
+    },
     templates: {
       heading: '完成したページを選んで、\n中身を入れ替える。',
       text: '3Dの場面、文章の並び、問い合わせのページまでできています。',
       open: 'このテンプレートを開く',
+      company: 'あなたの会社',
       view: '{name}の最初の画面',
       names: {
         launch: '製品の発表',
@@ -69,40 +93,35 @@ export const TEXTS = defineMessages({
     },
     pictures: {
       heading: '手元の画像を、\n3Dの中へ。',
-      text: '1枚選ぶと、スマートフォン、ノートPC、ポスター、カードに貼られます。画像はこの端末から出ません。',
+      text: '1枚選ぶと、スマートフォン、ノートPC、額、缶に入ります。画像はこの端末から出ません。',
       choose: '画像を選ぶ',
       again: '別の画像にする',
       failed: 'この画像は開けませんでした。PNG、JPEG、WebPのどれかを選んでください。',
-      alt: 'スマートフォン、ノートPC、ポスター、カードの立体',
+      alt: '同じ画像が入ったスマートフォン、ノートPC、額、缶の立体',
       steps: {
-        phone: {
-          title: 'スマートフォン',
-          text: 'アプリの画面を映します。傾きも高さも、つかんで決められます。',
-        },
         laptop: {
-          title: 'ノートPC',
-          text: 'サービスの画面を映します。ふたは、スクロールに合わせて開きます。',
+          heading: 'ふたは、スクロールで開く。',
+          text: '立体の場所、向き、開き具合を、文章の段ごとに決められます。その間の動きは自動でつながります。',
         },
-        poster: {
-          title: 'ポスター',
-          text: '写真や作品を掛けます。額に入れることもできます。',
+        frame: {
+          heading: '額に入れて、掛ける。',
+          text: '写真は額へ、告知はポスターへ。大きさと傾きは、画面の上でつかんで決めます。',
         },
-        card: {
-          title: 'カード',
-          text: '会員証や名刺を、厚みのある1枚にします。角度を変えると光が走ります。',
+        can: {
+          heading: '材質で、光り方が変わる。',
+          text: 'クロムは鋭く、布は柔らかく光ります。材質は{materials}種類、画像を貼れる立体は{printable}種類あります。',
         },
       },
-      count: '画像を貼れる立体は{printable}種類、内蔵の立体は全部で{objects}種類あります。',
     },
     publishing: {
       heading: '文字が先に出て、\n3Dは後から動く。',
       text: '公開したページは、文章と静止画だけで読み始められます。3Dは裏で読み込み、用意ができたら静止画と入れ替わります。動かせない端末には、静止画のまま届きます。',
-      frame: '{seconds}秒後',
-      frameAlt: '読み込み開始から{seconds}秒後の画面',
-      words: '文字と静止画が出る',
-      live: '3Dが動き出す',
-      weight: '3Dより先に届くデータ',
-      seconds: '{n}秒',
+      still: '{seconds}秒後',
+      stillText: '文字と静止画がそろう',
+      live: 'その後',
+      liveText: '静止画が3Dに替わり、動き出す',
+      before: '3Dより先に届くデータ',
+      after: '後から届く3Dの部品',
       kilobytes: '{n}KB',
       conditions:
         'テンプレート「{template}」を公開して測定。スマートフォンの画面幅、下り{down}Mbps・往復{rtt}ミリ秒の回線、処理速度を{cpu}分の1に制限したChrome。{date}、{runs}回の中央値。',
@@ -293,10 +312,34 @@ export const TEXTS = defineMessages({
       openEditor: 'Try the editor',
       loading: 'Getting the editor ready',
     },
+    site: {
+      home: 'Home',
+      signup: 'Sign up',
+      heading: 'Things to try on this page',
+      items: {
+        words: {
+          heading: 'Retype the headline',
+          body: 'Double-click it and type where it stands.',
+        },
+        object: {
+          heading: 'Move the shape',
+          body: 'Take hold of the black shape and drag it. The bar below it switches to turning and sizing.',
+        },
+        material: {
+          heading: 'Change material and light',
+          body: 'Select the shape, and {materials} materials appear on the right. The light is in the settings of the 3D scene.',
+        },
+      },
+      name: 'Name',
+      email: 'Email',
+      send: 'Sign up',
+      sent: 'You are signed up.',
+    },
     templates: {
-      heading: 'Pick a finished page.\nMake it say your thing.',
+      heading: 'Pick a finished page.\nMake it yours.',
       text: 'The 3D scene, the order of the text and the contact page are already there.',
       open: 'Open this template',
+      company: 'Your company',
       view: 'First screen of {name}',
       names: {
         launch: 'Product launch',
@@ -321,40 +364,35 @@ export const TEXTS = defineMessages({
     },
     pictures: {
       heading: 'Your pictures,\ninside the 3D.',
-      text: 'Choose one and see it on a phone, a laptop, a poster and a card. It stays on your device.',
+      text: 'Choose one and see it on a phone, a laptop, in a frame and around a can. It stays on your device.',
       choose: 'Choose a picture',
       again: 'Use another picture',
       failed: 'This picture could not be opened. Choose a PNG, JPEG or WebP file.',
-      alt: 'A phone, a laptop, a poster and a card in 3D',
+      alt: 'A phone, a laptop, a picture frame and a can in 3D, all with the same picture on them',
       steps: {
-        phone: {
-          title: 'Phone',
-          text: 'Shows your app. Take hold of it to set its tilt and height.',
-        },
         laptop: {
-          title: 'Laptop',
-          text: 'Shows your service. The lid opens as people scroll.',
+          heading: 'The lid opens as you scroll.',
+          text: 'For each section, set where an object stands, how it is turned and how far it is open. The movement in between is filled in for you.',
         },
-        poster: {
-          title: 'Poster',
-          text: 'Hangs a photo or a piece of work. It can have a frame, too.',
+        frame: {
+          heading: 'Framed and hung.',
+          text: 'Photos go into a frame, announcements onto a poster. Take hold of them on the canvas to set their size and tilt.',
         },
-        card: {
-          title: 'Card',
-          text: 'Turns a membership or business card into something with an edge that catches the light.',
+        can: {
+          heading: 'The finish decides how it shines.',
+          text: 'Chrome catches the light sharply, fabric softly. There are {materials} finishes, and {printable} of the built-in shapes take a picture.',
         },
       },
-      count: '{printable} of the {objects} built-in shapes can carry a picture.',
     },
     publishing: {
       heading: 'Words first.\nThen the 3D moves.',
       text: 'Visitors can start reading with the text and a still picture. The 3D loads behind it and takes over when it is ready. Devices that can’t run it keep the still.',
-      frame: 'After {seconds} s',
-      frameAlt: 'The screen {seconds} seconds after loading began',
-      words: 'Text and still picture appear',
-      live: '3D starts moving',
-      weight: 'Data that arrives before the 3D',
-      seconds: '{n} s',
+      still: 'After {seconds} seconds',
+      stillText: 'the words and a still picture are there',
+      live: 'Then',
+      liveText: 'the 3D takes over and starts to move',
+      before: 'Arrives before the 3D',
+      after: 'Follows for the 3D',
       kilobytes: '{n} KB',
       conditions:
         'Measured on the published template “{template}” in Chrome at phone width, on a connection with {down} Mbps down and {rtt} ms round trip, with the processor slowed down {cpu} times. Median of {runs} runs, {date}.',
@@ -545,10 +583,34 @@ export const TEXTS = defineMessages({
       openEditor: '에디터 써 보기',
       loading: '에디터를 준비하고 있습니다',
     },
+    site: {
+      home: '홈',
+      signup: '가입',
+      heading: '이 페이지에서 해 볼 수 있는 것',
+      items: {
+        words: {
+          heading: '제목 고쳐 쓰기',
+          body: '제목을 더블클릭하면 그 자리에서 입력할 수 있습니다.',
+        },
+        object: {
+          heading: '입체 움직이기',
+          body: '검은 입체를 잡아서 끌어 보세요. 방향과 크기는 아래 막대에서 바꿉니다.',
+        },
+        material: {
+          heading: '재질과 빛 바꾸기',
+          body: '입체를 선택하면 오른쪽에 재질 {materials}종이 나옵니다. 빛은 3D 설정에서 고릅니다.',
+        },
+      },
+      name: '이름',
+      email: '이메일',
+      send: '가입하기',
+      sent: '가입 신청을 받았습니다.',
+    },
     templates: {
       heading: '완성된 페이지를 골라\n내용만 바꾸세요.',
       text: '3D 장면과 글의 순서, 문의 페이지까지 갖춰져 있습니다.',
       open: '이 템플릿 열기',
+      company: '우리 회사',
       view: '{name} 템플릿의 첫 화면',
       names: {
         launch: '제품 출시',
@@ -573,43 +635,38 @@ export const TEXTS = defineMessages({
     },
     pictures: {
       heading: '가지고 있는 이미지를\n3D 속으로.',
-      text: '한 장을 고르면 스마트폰, 노트북, 포스터, 카드에 들어갑니다. 이미지는 이 기기를 벗어나지 않습니다.',
+      text: '한 장을 고르면 스마트폰, 노트북, 액자, 캔에 들어갑니다. 이미지는 이 기기를 벗어나지 않습니다.',
       choose: '이미지 선택',
       again: '다른 이미지로 바꾸기',
       failed: '이 이미지를 열 수 없습니다. PNG, JPEG, WebP 파일을 선택해 주세요.',
-      alt: '스마트폰, 노트북, 포스터, 카드의 입체',
+      alt: '같은 이미지를 넣은 스마트폰, 노트북, 액자, 캔의 입체',
       steps: {
-        phone: {
-          title: '스마트폰',
-          text: '앱 화면을 띄웁니다. 기울기와 높이는 잡아서 정합니다.',
-        },
         laptop: {
-          title: '노트북',
-          text: '서비스 화면을 띄웁니다. 덮개는 스크롤에 맞춰 열립니다.',
+          heading: '덮개는 스크롤로 열립니다.',
+          text: '단락마다 입체의 위치와 방향, 열린 정도를 정합니다. 그 사이의 움직임은 자동으로 이어집니다.',
         },
-        poster: {
-          title: '포스터',
-          text: '사진이나 작품을 겁니다. 액자에 넣을 수도 있습니다.',
+        frame: {
+          heading: '액자에 넣어 겁니다.',
+          text: '사진은 액자에, 공지는 포스터에. 크기와 기울기는 화면에서 직접 잡아 정합니다.',
         },
-        card: {
-          title: '카드',
-          text: '회원증이나 명함을 두께가 있는 한 장으로 만듭니다. 각도를 바꾸면 빛이 스칩니다.',
+        can: {
+          heading: '재질에 따라 빛이 달라집니다.',
+          text: '크롬은 날카롭게, 천은 부드럽게 빛납니다. 재질은 {materials}종, 이미지를 넣을 수 있는 입체는 {printable}종입니다.',
         },
       },
-      count: '이미지를 넣을 수 있는 입체는 {printable}종, 내장 입체는 모두 {objects}종입니다.',
     },
     publishing: {
       heading: '글자가 먼저,\n3D는 그다음.',
       text: '방문자는 글과 정지 이미지로 바로 읽기 시작합니다. 3D는 뒤에서 불러와 준비되면 이미지와 바뀝니다. 3D를 실행할 수 없는 기기에는 이미지가 그대로 남습니다.',
-      frame: '{seconds}초 후',
-      frameAlt: '불러오기 시작 {seconds}초 후의 화면',
-      words: '글과 정지 이미지가 보임',
-      live: '3D가 움직이기 시작',
-      weight: '3D보다 먼저 도착하는 데이터',
-      seconds: '{n}초',
+      still: '{seconds}초 후',
+      stillText: '글과 정지 이미지가 모두 보임',
+      live: '그다음',
+      liveText: '정지 이미지가 3D로 바뀌어 움직임',
+      before: '3D보다 먼저 오는 데이터',
+      after: '나중에 오는 3D 구성 요소',
       kilobytes: '{n}KB',
       conditions:
-        '템플릿 ‘{template}’을(를) 공개해 측정. 스마트폰 화면 너비, 다운로드 {down}Mbps·왕복 {rtt}ms 회선, 처리 속도를 {cpu}분의 1로 제한한 Chrome. {date}, {runs}회의 중앙값.',
+        '공개한 템플릿: {template}. 측정 조건: 스마트폰 화면 너비, 다운로드 {down}Mbps·왕복 {rtt}ms 회선, 처리 속도를 {cpu}분의 1로 제한한 Chrome. {date}, {runs}회의 중앙값.',
     },
     operations: {
       heading: '공개한 뒤의 일까지,\n한곳에서.',

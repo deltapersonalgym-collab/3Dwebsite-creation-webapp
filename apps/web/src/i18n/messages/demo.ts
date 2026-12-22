@@ -3,10 +3,22 @@ import { defineMessages } from './define';
 /** The studio without an account (`/try`, the landing page), and its way into an account. */
 export const demo = defineMessages({
   ja: {
+    title: '制作スタジオを試す',
+    /** Stands in the site until the visitor gives it a name */
+    siteName: 'サイト名',
+    home: 'voxigonのトップページ',
     save: {
       idle: 'このブラウザに保存されます',
       kept: 'このブラウザに保存済み',
       failed: 'このブラウザには保存できません',
+      lost: 'このブラウザには変更を保存できません。ページを閉じると失われます。',
+    },
+    starts: {
+      label: 'テンプレート',
+      again: '最初からやり直す',
+      begun: '最初の状態に戻しました',
+      undo: '取り消す',
+      continued: '前回の続きを開きました',
     },
     revision: {
       created: 'はじめの状態',
@@ -17,7 +29,10 @@ export const demo = defineMessages({
       notUndoable: 'この版は取り消せません。戻したい版を選んでください。',
     },
     account: {
+      /** Two sentences in a row */
+      text: '{why}{goesAlong}',
       goesAlong: '今のサイトは、画像も含めて引き継がれます。',
+      staysBehind: 'ただし、このブラウザには保存できないため、今のサイトは引き継げません。',
       signUp: '新規登録',
       logIn: 'ログイン',
       close: '編集に戻る',
@@ -64,10 +79,21 @@ export const demo = defineMessages({
     },
   },
   en: {
+    title: 'Try the studio',
+    siteName: 'Your site',
+    home: 'voxigon home page',
     save: {
       idle: 'Saves in this browser',
       kept: 'Saved in this browser',
       failed: 'This browser cannot save it',
+      lost: 'This browser cannot store your changes. They are lost when you close the page.',
+    },
+    starts: {
+      label: 'Templates',
+      again: 'Start over',
+      begun: 'Back to how it started',
+      undo: 'Undo',
+      continued: 'Opened where you left off',
     },
     revision: {
       created: 'As it started',
@@ -77,7 +103,9 @@ export const demo = defineMessages({
       notUndoable: 'This version cannot be undone. Restore an earlier one instead.',
     },
     account: {
+      text: '{why} {goesAlong}',
       goesAlong: 'Your site comes with you, pictures included.',
+      staysBehind: 'This browser cannot store your site, though, so it will not come with you.',
       signUp: 'Create an account',
       logIn: 'Log in',
       close: 'Keep editing',
@@ -124,10 +152,21 @@ export const demo = defineMessages({
     },
   },
   ko: {
+    title: '스튜디오 사용해 보기',
+    siteName: '사이트 이름',
+    home: 'voxigon 홈페이지',
     save: {
       idle: '이 브라우저에 저장됩니다',
       kept: '이 브라우저에 저장됨',
       failed: '이 브라우저에는 저장할 수 없습니다',
+      lost: '이 브라우저에는 변경 사항을 저장할 수 없습니다. 페이지를 닫으면 사라집니다.',
+    },
+    starts: {
+      label: '템플릿',
+      again: '처음부터 다시 시작',
+      begun: '처음 상태로 되돌렸습니다',
+      undo: '취소',
+      continued: '지난번에 하던 작업을 열었습니다',
     },
     revision: {
       created: '처음 상태',
@@ -137,7 +176,9 @@ export const demo = defineMessages({
       notUndoable: '이 버전은 취소할 수 없습니다. 되돌릴 버전을 선택하세요.',
     },
     account: {
+      text: '{why} {goesAlong}',
       goesAlong: '지금 만든 사이트는 이미지까지 그대로 이어집니다.',
+      staysBehind: '다만 이 브라우저에는 저장할 수 없어서 지금 만든 사이트는 이어지지 않습니다.',
       signUp: '회원가입',
       logIn: '로그인',
       close: '편집으로 돌아가기',

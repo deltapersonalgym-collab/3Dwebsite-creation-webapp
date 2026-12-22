@@ -56,7 +56,10 @@ export function frameFor(
   if (screen) {
     // Browsers start to paint something scaled on a whole pixel. The page around lays the same site
     // exactly under this one, so the frame has to stand on one, in the middle of the room
-    const most = Math.floor(Math.min(screen.width, w, (h * screen.width) / screen.height));
+    const most = Math.max(
+      2,
+      Math.floor(Math.min(screen.width, w, (h * screen.width) / screen.height)),
+    );
     const fit = (most - ((room.w - most) % 2)) / screen.width;
     return {
       width: screen.width,

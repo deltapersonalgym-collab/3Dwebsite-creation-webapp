@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { messagesFor } from '@/i18n/messages';
+import { DEMO_TEXTS } from './texts';
 
 const src = path.resolve(import.meta.dirname, '../../../../../../..');
 
@@ -56,6 +58,20 @@ function graph(entry: string) {
   return { files: [...files].map((f) => path.relative(src, f)), packages: [...packages] };
 }
 
+/** Beginnings of the message keys that a file writes down ("canvas.bar.undo", `errors.${code}`). */
+function namespaces(file: string, known: readonly string[]): string[] {
+  const out: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) {
+      const [first, rest] = node.text.split('.', 2);
+      if (rest !== undefined && known.includes(first!)) out.push(first!);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true));
+  return out;
+}
+
 describe('what the studio without an account loads', () => {
   const { files, packages } = graph(path.join(import.meta.dirname, 'DemoStudio.tsx'));
 
@@ -74,5 +90,13 @@ describe('what the studio without an account loads', () => {
     expect(packages.filter((p) => /^node:|^(pg|sharp|drizzle-orm|nodemailer)\b/.test(p))).toEqual(
       [],
     );
+  });
+
+  it('shows no other texts than those that a page around it is told to load', () => {
+    const known = Object.keys(messagesFor('ja'));
+    const used = files
+      .filter((f) => !f.startsWith('i18n/messages/'))
+      .flatMap((f) => namespaces(path.join(src, f), known));
+    expect([...new Set(used)].sort()).toEqual([...DEMO_TEXTS].sort());
   });
 });

@@ -1,0 +1,289 @@
+/*
+ * The public pages of voxigon (docs/DESIGN.md, chapters 3 and 7): black, white type, full width with
+ * one gutter. The front page has more in home/home.css.
+ */
+@view-transition {
+  navigation: auto;
+}
+html:has(.mk) {
+  scroll-padding-top: 64px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.mk) {
+    scroll-behavior: smooth;
+  }
+}
+
+.mk {
+  --mk-pad: 32px;
+  --mk-heading: 'Voxigon Headline ja', var(--font-sans);
+  font-size: 17px;
+  line-height: 1.7;
+}
+.mk:lang(en) {
+  --mk-heading: 'Voxigon Headline en', var(--font-display);
+}
+.mk:lang(ko) {
+  --mk-heading: 'Voxigon Headline ko', var(--font-sans);
+}
+@media (max-width: 640px) {
+  .mk {
+    --mk-pad: 20px;
+    font-size: 16px;
+  }
+}
+.mk main:focus {
+  outline: none;
+}
+
+/* ---- controls ---- */
+.mk-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--vx-line-strong);
+  border-radius: var(--vx-radius);
+  color: var(--vx-text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background 0.12s var(--vx-ease),
+    border-color 0.12s var(--vx-ease);
+}
+.mk-button:hover {
+  border-color: var(--vx-text-2);
+}
+.mk-button--main {
+  border-color: var(--vx-action);
+  background: var(--vx-action);
+  color: var(--vx-on-action);
+}
+.mk-button--main:hover {
+  border-color: var(--vx-action-hover);
+  background: var(--vx-action-hover);
+}
+.mk-button--small {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.mk-skip {
+  position: absolute;
+  z-index: 30;
+  top: 12px;
+  left: 12px;
+  padding: 10px 16px;
+  border-radius: var(--vx-radius);
+  background: var(--vx-action);
+  color: var(--vx-on-action);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.mk-skip:not(:focus) {
+  clip-path: inset(50%);
+}
+
+/* ---- header ---- */
+/*
+ * The bar lets one part in a hundred through. Where the browser puts its layers together without a
+ * graphics chip, a fully opaque bar over a running 3D view also cuts off the lower end of that view.
+ */
+.mk {
+  --mk-bar: rgb(0 0 0 / 0.99);
+}
+.mk-top {
+  position: sticky;
+  z-index: 20;
+  top: 0;
+  background: var(--mk-bar);
+}
+.mk[data-over] .mk-top {
+  position: fixed;
+  right: 0;
+  left: 0;
+  background: none;
+  pointer-events: none;
+  transition: background 0.12s linear;
+}
+.mk[data-over] .mk-top__in > * {
+  pointer-events: auto;
+}
+html[data-scrolled] .mk[data-over] .mk-top {
+  background: var(--mk-bar);
+  pointer-events: auto;
+}
+/* The first view has the same button, and there it is the main one */
+html:not([data-past]) .mk[data-over] .mk-top .mk-button--main {
+  border-color: var(--vx-line-strong);
+  background: none;
+  color: var(--vx-text);
+}
+html:not([data-past]) .mk[data-over] .mk-top .mk-button--main:hover {
+  border-color: var(--vx-text-2);
+}
+.mk-top__in {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  max-width: calc(1920px + var(--mk-pad) * 2);
+  height: 64px;
+  margin: 0 auto;
+  padding: 0 var(--mk-pad);
+  font-size: 14px;
+}
+.mk-top__logo {
+  display: flex;
+  color: var(--vx-text);
+}
+.mk-top__pages,
+.mk-top__side {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.mk-top__side {
+  gap: 20px;
+  margin-left: auto;
+}
+.mk-top :is(.mk-top__pages a, .mk-top__login, .mk-lang summary) {
+  color: var(--vx-text-2);
+  text-decoration: none;
+  transition: color 0.12s linear;
+}
+.mk-top :is(.mk-top__pages a, .mk-top__login, .mk-lang summary):is(:hover, [aria-current]) {
+  color: var(--vx-text);
+}
+.mk summary {
+  list-style: none;
+  cursor: pointer;
+}
+.mk summary::-webkit-details-marker {
+  display: none;
+}
+.mk-lang,
+.mk-top__menu {
+  position: relative;
+}
+.mk-lang summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+}
+.mk-lang ul,
+.mk-top__menu nav {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 144px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius);
+  background: var(--vx-panel);
+  box-shadow: var(--vx-float);
+  list-style: none;
+}
+:is(.mk-lang ul, .mk-top__menu nav) a {
+  display: block;
+  padding: 8px 12px;
+  border-radius: var(--vx-radius-s);
+  color: var(--vx-text);
+  text-decoration: none;
+}
+:is(.mk-lang ul, .mk-top__menu nav) a:hover {
+  background: var(--vx-raised);
+}
+.mk-lang ul a[aria-current] {
+  color: var(--vx-text-2);
+}
+.mk-top__menu {
+  display: none;
+}
+@media (max-width: 760px) {
+  .mk-top__in {
+    gap: 16px;
+  }
+  .mk-top__pages,
+  .mk-top__login {
+    display: none;
+  }
+  .mk-top__side {
+    gap: 12px;
+  }
+  .mk-top__menu {
+    display: block;
+  }
+  .mk-top__menu summary {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    margin-right: -10px;
+    place-items: center;
+  }
+  .mk-lang summary span:last-child {
+    display: none;
+  }
+  .mk-lang summary {
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ---- footer ---- */
+.mk-foot {
+  border-top: 1px solid var(--vx-line);
+}
+.mk-foot__in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 40px;
+  max-width: calc(1920px + var(--mk-pad) * 2);
+  margin: 0 auto;
+  padding: 40px var(--mk-pad);
+  color: var(--vx-text-2);
+  font-size: 13px;
+}
+.mk-foot__in > a {
+  display: flex;
+  color: var(--vx-text);
+}
+.mk-foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+.mk-foot nav a {
+  color: inherit;
+  text-decoration: none;
+}
+.mk-foot nav a:hover {
+  color: var(--vx-text);
+}
+.mk-foot p {
+  margin: 0 0 0 auto;
+}
+
+/* ---- prices ---- */
+.mk-price__words {
+  color: var(--vx-text-2);
+}
+.mk-price__amount {
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.mk-price__rest {
+  color: var(--vx-text-2);
+  font-size: 13px;
+}

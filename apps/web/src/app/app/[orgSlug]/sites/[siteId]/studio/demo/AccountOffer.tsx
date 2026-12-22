@@ -1,31 +1,54 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type MouseEvent } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 import { NeedsAccount, type AccountNeed } from '../backend';
 import { useStudio } from '../context';
+import type { Keeper } from './keeper';
 import './demo.css';
 
-/** Says why something needs an account, whenever somebody uses it without one. */
-export function AccountOffer() {
+/**
+ * Says why something needs an account, whenever somebody uses it without one. The work is stored
+ * before the visitor leaves for the sign-up, from where the new account takes it over.
+ */
+export function AccountOffer({ keeper }: { keeper: Keeper }) {
   const t = useT();
-  const { offers } = useStudio();
-  const [need, setNeed] = useState<AccountNeed | null>(null);
+  const { offers, store, round } = useStudio();
+  const [asked, setAsked] = useState<{ need: AccountNeed; round: number } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  /** The work cannot come along. */
+  const [lost, setLost] = useState(false);
   const why = useId();
   useEffect(() => {
     offers.current = (e) => {
       if (!(e instanceof NeedsAccount)) return false;
-      setNeed(e.need);
+      setAsked({ need: e.need, round });
+      setLost(keeper.get() === 'failed');
       return true;
     };
     return () => {
       offers.current = null;
     };
-  }, [offers]);
-  if (!need) return null;
-  const close = () => setNeed(null);
+  }, [offers, keeper, round]);
+  if (asked?.round !== round) return null;
+  const { need } = asked;
+  const close = () => setAsked(null);
+  const leave = async (e: MouseEvent<HTMLAnchorElement>) => {
+    // They know that it stays behind
+    if (lost) return;
+    const { href } = e.currentTarget;
+    const elsewhere = e.metaKey || e.ctrlKey || e.shiftKey;
+    if (!elsewhere) e.preventDefault();
+    if (leaving) return;
+    setLeaving(true);
+    await store.flush();
+    const kept = await keeper.keep();
+    setLeaving(false);
+    if (!kept) setLost(true);
+    else if (!elsewhere) window.location.assign(href);
+  };
   return (
     <Dialog
       title={t(`demo.account.${need}.title`)}
@@ -35,13 +58,23 @@ export function AccountOffer() {
       titleClassName="vx-account__title"
     >
       <p id={why}>
-        {t(`demo.account.${need}.why`)} {t('demo.account.goesAlong')}
+        {lost
+          ? t(`demo.account.${need}.why`)
+          : t('demo.account.text', {
+              why: t(`demo.account.${need}.why`),
+              goesAlong: t('demo.account.goesAlong'),
+            })}
       </p>
+      {lost && (
+        <p className="vx-account__lost" role="alert">
+          {t('demo.account.staysBehind')}
+        </p>
+      )}
       <div className="vx-account__actions">
-        <a className="vx-btn" href="/login">
+        <a className="vx-btn" href="/login?next=%2Fapp%3Fnew%3D1" onClick={leave}>
           {t('demo.account.logIn')}
         </a>
-        <a className="vx-btn vx-btn--main" href="/signup">
+        <a className="vx-btn vx-btn--main" href="/signup" onClick={leave}>
           {t('demo.account.signUp')}
         </a>
       </div>
