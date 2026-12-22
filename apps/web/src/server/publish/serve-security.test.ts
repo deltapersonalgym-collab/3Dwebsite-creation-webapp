@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { SiteDocument } from '@mirai/site-schema';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -160,6 +160,28 @@ describe('policy of the served pages', () => {
         res.headers.get('content-security-policy'),
       );
     }
+  });
+
+  it('the policy covers the page as it is sent, also what is not in the publication', async () => {
+    await publish(docWithPlainPage());
+    const css = 'a.added{color:red}';
+    const real = getStorage();
+    const storage = {
+      get: async (key: string) => {
+        const file = await real.get(key);
+        const html = file?.body.toString('utf8').replace('</head>', `<style>${css}</style></head>`);
+        return file && { ...file, body: Buffer.from(html!) };
+      },
+    } as unknown as ObjectStorage;
+    const res = await get('/plain', { deps: { storage } });
+    const html = await res.text();
+    expect(html).toContain(`<style>${css}</style></head>`);
+    const allowed = directive(res, 'style-src-elem')!.split(' ').slice(2);
+    expect(allowed).toEqual(
+      [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(
+        (m) => `'sha256-${createHash('sha256').update(m[1]!).digest('base64')}'`,
+      ),
+    );
   });
 
   it('measurement adds the script of this host to a page that had none', async () => {

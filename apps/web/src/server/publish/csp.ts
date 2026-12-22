@@ -4,8 +4,8 @@ import { GA4_CSP } from '../analytics/collect';
 /**
  * Content-Security-Policy of a published page, built from what the page contains.
  *
- * It is computed when the page is served, from the stored HTML, and not saved with the publication:
- * - the HTML of a publication never changes, so the policy cannot drift from the content
+ * It is computed when the page is served, from the HTML as it is sent, and not saved with the publication:
+ * - it cannot drift from the content, and covers what the server adds to the stored page
  * - publications made before this policy existed get it as well, also after they are restored, without new data
  * - a mistake is repaired by a deployment; with stored policies every customer would have to publish again
  *
@@ -22,11 +22,17 @@ export interface PageFeatures {
    */
   evalDecoder: boolean;
   form: boolean;
-  /** `<style>` elements. The renderer has never written one; kept so that such a page would not lose its look */
-  styleElement: boolean;
+  /**
+   * Hashes of the `<style>` elements. The renderer writes none, but the server may add one while it serves the page.
+   * Only these elements apply then, and not one that is put into the page later in the browser
+   */
+  styles: string[];
 }
 
 const NO_EVAL_DECODER = /^<!DOCTYPE html><html\b[^>]*\bdata-mirai-vendor="[^"]*-noeval-[^"]*"/;
+const STYLE_ELEMENTS = /<style\b[^>]*>([\s\S]*?)<\/style>/g;
+const hashSource = (text: string) =>
+  `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
 
 export function pageFeatures(html: string): PageFeatures {
   const scene = /<script\b[^>]*\btype="module"/.test(html);
@@ -34,7 +40,7 @@ export function pageFeatures(html: string): PageFeatures {
     scene,
     evalDecoder: scene && !NO_EVAL_DECODER.test(html),
     form: html.includes('<form'),
-    styleElement: html.includes('<style'),
+    styles: [...html.matchAll(STYLE_ELEMENTS)].map((m) => hashSource(m[1]!)),
   };
 }
 
@@ -73,7 +79,7 @@ export function publishedPageCsp(
     // not know the two directives after it
     ['style-src', "'self'", "'unsafe-inline'"],
     // The Google tag is not our code, so its style elements are not judged here
-    page.styleElement || added.ga4 ? null : ['style-src-elem', "'self'"],
+    added.ga4 ? null : ['style-src-elem', "'self'", ...page.styles],
     ['style-src-attr', "'unsafe-inline'"],
     ['img-src', "'self'", 'data:', ...(scene ? ['blob:'] : []), ...ga.img],
     script
@@ -128,7 +134,7 @@ export const POLICY_VERSION = createHash('sha256')
       ...Array.from({ length: 2 ** 7 }, (_, n) => {
         const on = (bit: number) => (n >> bit) % 2 === 1;
         return publishedPageCsp(
-          { scene: on(0), evalDecoder: on(1), form: on(2), styleElement: on(3) },
+          { scene: on(0), evalDecoder: on(1), form: on(2), styles: on(3) ? [hashSource('')] : [] },
           { script: on(4), ga4: on(5), frameOrigins: on(6) ? ['https://x.example'] : [] },
         );
       }),

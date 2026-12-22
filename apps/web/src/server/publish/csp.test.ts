@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pageFeatures, publishedPageCsp } from './csp';
 
-const NONE = { scene: false, evalDecoder: false, form: false, styleElement: false };
+const NONE = { scene: false, evalDecoder: false, form: false, styles: [] };
 const csp = (...args: Parameters<typeof publishedPageCsp>) => publishedPageCsp(...args).split('; ');
 
 describe('policy of a published page', () => {
@@ -70,7 +70,7 @@ describe('policy of a published page', () => {
     for (const scene of [false, true])
       for (const ga4 of [false, true]) {
         const script = csp(
-          { scene, evalDecoder: false, form: true, styleElement: true },
+          { scene, evalDecoder: false, form: true, styles: [] },
           { script: true, ga4, frameOrigins: [] },
         )[1]!;
         expect(script).toMatch(/^script-src /);
@@ -89,7 +89,7 @@ describe('policy of a published page', () => {
       scene: true,
       evalDecoder: false,
       form: true,
-      styleElement: false,
+      styles: [],
     });
     // What a customer writes arrives escaped
     expect(
@@ -102,7 +102,21 @@ describe('policy of a published page', () => {
     const older = page('three-0.187.0-0123456789');
     expect(older.evalDecoder).toBe(true);
     expect(csp(older)[1]).toBe("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'");
-    expect(pageFeatures('<style>a{}</style>').styleElement).toBe(true);
-    expect(csp({ ...NONE, styleElement: true }).join()).not.toContain('style-src-elem');
+  });
+
+  it('a style element applies by its hash, and no other one does', () => {
+    // openssl dgst -sha256 -binary | base64
+    const red = "'sha256-6hWWMOcF+mJesSJGYhmK2lkIIEw9Xc5XKGLPVzh8yxs='";
+    const page = pageFeatures(
+      '<head><style>a{color:red}</style></head><body><style media="(width < 40em)">\n@media (width<9em){}\n</style>',
+    );
+    expect(page.styles).toHaveLength(2);
+    expect(page.styles[0]).toBe(red);
+    expect(csp(page)).toContain(`style-src-elem 'self' ${page.styles.join(' ')}`);
+    expect(csp(page).join().split('style-src-elem')[1]).not.toMatch(/^[^,]*'unsafe-inline'/);
+    // The Google tag writes style elements of its own
+    expect(csp(page, { script: true, ga4: true, frameOrigins: [] }).join()).not.toContain(
+      'style-src-elem',
+    );
   });
 });

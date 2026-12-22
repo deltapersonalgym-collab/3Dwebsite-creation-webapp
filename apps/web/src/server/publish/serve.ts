@@ -38,7 +38,6 @@ import {
   PUBLISHED_ASSET_CSP,
   publishedPageCsp,
   SITE_PERMISSIONS_POLICY,
-  type PageFeatures,
 } from './csp';
 import { normalizeHost, subdomainOf } from './hosts';
 import { lookupRedirectEvidence } from './redirect-evidence';
@@ -88,8 +87,8 @@ interface ServeState {
   bodyBytes: number;
   /** 以前の書き手の転送表の値の言語の証拠（公開版・旧URL・ページID → 言語。記録なしは null） */
   redirectEvidence: Map<string, string | null>;
-  /** What the HTML files contain (decides the Content-Security-Policy). Key: storage key, whose content never changes */
-  features: Map<string, PageFeatures>;
+  /** Content-Security-Policy per ETag, for the 304 answers. The ETag covers everything the policy depends on */
+  policies: Map<string, string>;
 }
 
 const g = globalThis as unknown as { __miraiServe?: ServeState };
@@ -99,7 +98,7 @@ function state(): ServeState {
     bodies: new Map(),
     bodyBytes: 0,
     redirectEvidence: new Map(),
-    features: new Map(),
+    policies: new Map(),
   };
   return g.__miraiServe;
 }
@@ -144,7 +143,7 @@ export function resetServeCacheForTests() {
 const MAX_HOSTS = 10_000;
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_CACHED_OBJECT = 4 * 1024 * 1024;
-const MAX_FEATURES = 20_000;
+const MAX_POLICIES = 5_000;
 
 export interface ServeDeps {
   db: Database;
@@ -281,19 +280,6 @@ async function readFile(deps: ServeDeps, file: PublicationFile): Promise<Buffer 
     }
   }
   return obj.body;
-}
-
-/** What a page contains. null: the file cannot be read right now */
-async function featuresOf(deps: ServeDeps, file: PublicationFile): Promise<PageFeatures | null> {
-  const s = state();
-  const hit = s.features.get(file.key);
-  if (hit) return hit;
-  const body = await readFile(deps, file);
-  if (!body) return null;
-  const features = pageFeatures(body.toString('utf8'));
-  if (s.features.size >= MAX_FEATURES) s.features.clear();
-  s.features.set(file.key, features);
-  return features;
 }
 
 function securityHeaders(https: boolean): Record<string, string> {
@@ -545,33 +531,27 @@ export async function serveSite(
       ? extensionStateKey(entry.extensions, hasBlocks ? signingDay(nowMs) : 0, ga4)
       : '';
   const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}:${extKey}:${POLICY_VERSION}`)}"`;
-  const features = await featuresOf(deps, file);
   const headers: Record<string, string> = {
     'content-type': 'text/html; charset=utf-8',
     // 公開・復元をすぐ反映するため、毎回 ETag で確認してもらう（変わっていなければ 304）
     'cache-control': 'public, max-age=0, must-revalidate',
     etag,
-    // Without the file the answer is a notice or a 304. A browser that gets the 304 keeps the policy it has stored,
-    // which is the current one: the ETag covers everything the policy depends on
-    ...(features
-      ? {
-          'content-security-policy': publishedPageCsp(features, {
-            script: !!measure || plan.length > 0,
-            ga4: !!ga4,
-            frameOrigins: frameOrigins(plan),
-          }),
-        }
-      : {}),
     'permissions-policy': SITE_PERMISSIONS_POLICY,
     'x-mirai-publication': String(pub.number),
     ...securityHeaders(https),
   };
   const status = page ? 200 : 404;
-  if (page && req.headers.get('if-none-match') === etag) {
+  const { policies } = state();
+  const unchanged = !!page && req.headers.get('if-none-match') === etag;
+  const known = unchanged ? policies.get(etag) : undefined;
+  if (known) {
+    headers['content-security-policy'] = known;
     return new Response(null, { status: 304, headers });
   }
   const body = await readFile(deps, file);
   if (!body) {
+    // The browser has the page and keeps the policy it has stored with it
+    if (unchanged) return new Response(null, { status: 304, headers });
     log.error('serve.file_missing', { key: file.key, publication: pub.id });
     return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。');
   }
@@ -594,6 +574,18 @@ export async function serveSite(
     }
     if (measure) html = html.replace('</body>', `${measure}</body>`);
   }
+  // After everything that is added to the page while it is served
+  const policy = publishedPageCsp(pageFeatures(html), {
+    script: !!measure || plan.length > 0,
+    ga4: !!ga4,
+    frameOrigins: frameOrigins(plan),
+  });
+  headers['content-security-policy'] = policy;
+  if (page) {
+    if (policies.size >= MAX_POLICIES) policies.clear();
+    policies.set(etag, policy);
+  }
+  if (unchanged) return new Response(null, { status: 304, headers });
   headers['content-length'] = String(Buffer.byteLength(html));
   return withBody(req, html, { status, headers });
 }
