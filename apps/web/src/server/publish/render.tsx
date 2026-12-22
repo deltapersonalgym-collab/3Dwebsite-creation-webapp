@@ -21,7 +21,7 @@ import {
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-22.2-stills';
+export const RENDERER_VERSION = 'static-2026-12-22.3-light';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
