@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type DragEvent } from 'react';
+import { Fragment, useEffect, useState, type DragEvent } from 'react';
 import { Canvas } from './canvas/Canvas';
 import { useStudio } from './context';
 import { Inspector } from './inspector/Inspector';
@@ -48,20 +48,20 @@ function Layout() {
       onDragOver={stay}
       onDrop={stay}
     >
-      <TopBar />
+      <TopBar key={s.round} />
       <div className="vx-work">
         {!s.playing && (
-          <>
+          <Fragment key={`tools.${s.round}`}>
             <Rail />
             <LeftPanel />
-          </>
+          </Fragment>
         )}
         <div className="vx-stage">
           <Bands />
           <Canvas />
           <Notices />
         </div>
-        {!s.playing && <Inspector />}
+        {!s.playing && <Inspector key={`settings.${s.round}`} />}
       </div>
     </div>
   );

@@ -40,7 +40,7 @@ const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email)(?:\/|$)/;
  * a new document (plain `<a>`), otherwise the 3D scene would run under a policy that forbids it
  * (security-headers.test.ts checks this).
  */
-const SCENE_ROUTES = /^\/$|^\/(?:app|preview|share|templates)(?:\/|$)/;
+const SCENE_ROUTES = /^\/$|^\/(?:app|preview|share|templates|try)(?:\/|$)/;
 const NO_SCENE_ROUTES = /^\/app\/account(?:\/|$)/;
 
 function decoded(pathname: string): string {

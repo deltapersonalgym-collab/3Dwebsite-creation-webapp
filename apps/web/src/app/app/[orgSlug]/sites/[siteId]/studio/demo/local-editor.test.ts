@@ -16,7 +16,6 @@ import {
 } from './local-editor';
 
 const words: RevisionWords = {
-  created: 'created',
   changes: (list) => list.map((c) => c.path).join(','),
   undo: (n) => `undo ${n}`,
   restore: (n) => `restore ${n}`,
@@ -40,8 +39,7 @@ const heading = (doc: SiteDocument, value: string, at = 0): EditOp[] => [
 const headingOf = (doc: SiteDocument, at = 0) =>
   (doc.pages[0]!.sections[at]!.props as { heading: string }).heading;
 
-const start = (shelf?: Shelf) =>
-  new LocalEditor([firstRevision(site(), words.created)], words, shelf);
+const start = (shelf?: Shelf) => new LocalEditor([firstRevision(site(), 'created')], words, shelf);
 
 describe('editing without a server', () => {
   it('saves one revision per change, counted from the first', async () => {
@@ -165,7 +163,8 @@ describe('editing without a server', () => {
   });
 
   it('keeps the newest revisions and goes on counting', async () => {
-    const api = start();
+    const kept: LocalRevision[][] = [];
+    const api = start({ add: async (log) => void kept.push(log), read: async () => null });
     const { document } = api.start;
     for (let i = 0; i < 70; i++)
       await api.edit({ baseRevisionId: api.head.id, ops: heading(document, `Take ${i}`) });
@@ -173,6 +172,10 @@ describe('editing without a server', () => {
     expect(list).toHaveLength(30);
     expect(list[0]!.number).toBe(71);
     expect(new Set(list.map((r) => r.number)).size).toBe(30);
+    // The beginning stays, however far away it is
+    const [first] = kept.at(-1)!;
+    expect(first!.number).toBe(1);
+    expect(kept.at(-1)).toHaveLength(60);
   });
 });
 
@@ -180,14 +183,15 @@ describe('two windows on the same work', () => {
   it('finds out that the other one was faster', async () => {
     const kept: LocalRevision[] = [];
     const shelf: Shelf = {
-      add: async (revision, on) => {
-        if (kept.length && kept.at(-1)!.id !== on.id) throw new Moved();
-        if (!kept.length) kept.push(on);
-        kept.push(revision);
+      add: async (log) => {
+        const [on, revision] = log.slice(-2);
+        if (kept.length && kept.at(-1)!.id !== on!.id) throw new Moved();
+        if (!kept.length) kept.push(on!);
+        kept.push(revision!);
       },
-      read: async () => [...kept],
+      read: async () => (kept.length ? [...kept] : null),
     };
-    const first = firstRevision(site(), words.created);
+    const first = firstRevision(site(), 'created');
     const here = new LocalEditor([first], words, shelf);
     const there = new LocalEditor([first], words, shelf);
     await here.edit({ baseRevisionId: first.id, ops: heading(first.document, 'Here') });

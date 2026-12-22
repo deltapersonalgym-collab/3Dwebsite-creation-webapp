@@ -181,6 +181,11 @@
 .vx-bar__menu--page {
   color: var(--vx-text-2);
 }
+.vx-bar__menu--start {
+  margin-left: 8px;
+  color: var(--vx-text-2);
+  white-space: nowrap;
+}
 .vx-bar__name {
   overflow: hidden;
   max-width: 220px;

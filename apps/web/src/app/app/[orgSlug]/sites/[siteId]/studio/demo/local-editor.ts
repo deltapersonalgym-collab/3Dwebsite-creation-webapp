@@ -30,16 +30,18 @@ export interface LocalRevision {
 
 /** Where the revisions are kept. Without one they last as long as the page. */
 export interface Shelf {
-  /** Adds a revision on top of `on`. Rejects with `Moved` if another window was faster. */
-  add(revision: LocalRevision, on: LocalRevision): Promise<void>;
-  /** Everything that is kept, oldest first. Empty while nothing is. */
-  read(): Promise<LocalRevision[]>;
+  /**
+   * Takes the revisions with a new one at the end. Rejects with `Moved` if another window has added
+   * one in its place.
+   */
+  add(log: LocalRevision[]): Promise<void>;
+  /** The revisions that are kept, oldest first. Null while none are. */
+  read(): Promise<LocalRevision[] | null>;
 }
 /** The newest revision is not the one a change was made on. */
 export class Moved extends Error {}
 
 export interface RevisionWords {
-  created: string;
   changes(list: Change[]): string;
   undo(number: number): string;
   restore(number: number): string;
@@ -59,6 +61,9 @@ export interface RevisionWords {
 
 /** The history shows the newest 30, and undo goes back through what is kept. */
 const KEPT = 60;
+/** The first one always stays, to begin again from. */
+const trimmed = (log: LocalRevision[]) =>
+  log.length > KEPT ? [log[0]!, ...log.slice(1 - KEPT)] : log;
 
 export function firstRevision(document: SiteDocument, summary: string): LocalRevision {
   return {
@@ -233,8 +238,9 @@ export class LocalEditor implements EditorApi {
       number: head.number + 1,
       parentId: head.id,
     };
+    const log = trimmed([...this.log, revision]);
     try {
-      await this.shelf?.add(revision, head);
+      await this.shelf?.add(log);
     } catch (e) {
       if (!(e instanceof Moved)) throw e;
       await this.reread();
@@ -242,13 +248,13 @@ export class LocalEditor implements EditorApi {
         overlappingTargets: overlappingTargets(next.targets, this.targetsSince(head)),
       });
     }
-    this.log = [...this.log, revision].slice(-KEPT);
+    this.log = log;
     return this.answer(revision, changes);
   }
 
   private async reread() {
     const kept = await this.shelf?.read();
-    if (kept?.length) this.log = kept;
+    if (kept) this.log = kept;
   }
 
   private answer({ id, number, document }: LocalRevision, changes: Change[]): EditResponse {

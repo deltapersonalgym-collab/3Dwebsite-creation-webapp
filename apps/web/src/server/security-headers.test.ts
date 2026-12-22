@@ -60,6 +60,8 @@ describe('response headers of the app host', () => {
     ['/pricing', 'page'],
     ['/', 'scene'],
     ['/templates/launch', 'scene'],
+    ['/try', 'scene'],
+    ['/trying', 'page'],
     ['/ops/customers', 'page'],
     ['/app/account', 'page'],
     ['/app/account/two-factor', 'page'],

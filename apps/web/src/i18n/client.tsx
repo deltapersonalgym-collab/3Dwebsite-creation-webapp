@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { formatDateTime, formatNumber, formatRelative, formatYen } from './format';
-import { INTL_LOCALE, UI_LOCALE_COOKIE, type UiLocale } from './locales';
+import { INTL_LOCALE, uiLocaleCookie, type UiLocale } from './locales';
 import type { Messages } from './messages';
 import { createTranslator, type Translate } from './t';
 
@@ -47,7 +47,7 @@ export function I18nProvider({
 
   const setLocale = useCallback(
     async (locale: UiLocale) => {
-      document.cookie = `${UI_LOCALE_COOKIE}=${locale}; path=/; max-age=${400 * 24 * 3600}; samesite=lax`;
+      document.cookie = uiLocaleCookie(locale);
       const res = await fetch('/api/v1/ui-locale', {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },

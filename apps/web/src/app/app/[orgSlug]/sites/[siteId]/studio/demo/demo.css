@@ -1,3 +1,7 @@
+/* The studio as a page of its own */
+.vx-window {
+  height: 100dvh;
+}
 /* The dialog about an account. It lies over the page, outside of the studio */
 .vx-account {
   --control: 36px;
@@ -17,6 +21,10 @@
 .vx-account p {
   margin: 0;
   color: var(--vx-text-2);
+}
+.vx-account .vx-account__lost {
+  margin-top: 8px;
+  color: var(--vx-warn);
 }
 .vx-account__title {
   margin: 0 32px 8px 0;
