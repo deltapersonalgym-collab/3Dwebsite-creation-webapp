@@ -1,5 +1,6 @@
 export * from './document';
 export * from './ids';
+export * from './scene-objects';
 export * from './ops';
 export * from './diff';
 export * from './migrate';

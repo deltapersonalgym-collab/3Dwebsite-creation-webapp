@@ -135,7 +135,7 @@ function findSection(doc: SiteDocumentT, pageId: string, sectionId: string) {
 /** ページの update で変更できる項目（ID・セクション・シーンは専用の操作で扱う）。 */
 const PAGE_EDITABLE = new Set(['slug', 'title', 'description', 'kind', 'seo']);
 /** セクションの update で変更できる項目。 */
-const SECTION_EDITABLE = new Set(['props', 'factKeys']);
+const SECTION_EDITABLE = new Set(['props', 'factKeys', 'style']);
 
 function assertEditable(paths: string[], allowed: Set<string>, what: string) {
   for (const p of paths) {

@@ -1,11 +1,27 @@
 import { z } from 'zod';
-import { ID_PATTERN } from './ids';
+import { AssetRef, Color, ElementId, ShortText, Vec3 } from './primitives';
+import {
+  MAX_SCENE_OBJECTS,
+  ModelAnimation,
+  ObjectTransform,
+  SceneMaterial,
+  SceneObject,
+  SceneStage,
+  StepPose,
+  ViewShift,
+} from './scene-objects';
+
+export { AssetRef, Color, ElementId, Vec3 };
 
 /** 現在のスキーマ版。変更時は migrate.ts に旧版からの移行を追加する。 */
 /**
  * 設計データの版。v2: 3Dモデルにアニメーション設定、シーンに端末別の配置（display）を追加。
  * v3: 多言語（既定の言語 meta.locale を ja/en/ko から選べる、追加の言語 meta.languages、
  *     言語別の訳 translations、用語の扱い glossary）、メインビジュアルの重ね要素（props.overlays）。
+ *
+ * 2026-12-22: scene objects, stage, view shift, step poses, section style and heading metrics were
+ * added inside v3. Every one of them is optional and nothing that existed changed its meaning, so
+ * there is nothing to migrate and no version to raise (DECISIONS T-81).
  */
 export const CURRENT_SCHEMA_VERSION = 3 as const;
 
@@ -26,8 +42,6 @@ export const TAG_OF_LANG: Record<SiteLang, SiteLocaleTag> = {
   ko: 'ko-KR',
 };
 
-export const ElementId = z.string().regex(ID_PATTERN, '要素IDの形式が不正です');
-export const Color = z.string().regex(/^#[0-9a-fA-F]{6}$/, '色は #RRGGBB 形式で指定します');
 export const Slug = z
   .string()
   .max(80)
@@ -36,15 +50,7 @@ export const Slug = z
     'URLは半角英小文字・数字・ハイフンで指定します',
   );
 
-const ShortText = z.string().max(200);
 const LongText = z.string().max(5000);
-
-/** 素材の参照。version を省略すると最新版を使う。 */
-export const AssetRef = z.object({
-  assetId: z.uuid(),
-  version: z.number().int().positive().optional(),
-});
-export type AssetRef = z.infer<typeof AssetRef>;
 
 export const CtaAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('page'), pageId: ElementId }),
@@ -66,9 +72,76 @@ export const SectionLayout = z.object({
   desktop: DeviceLayout.optional(),
 });
 
+/** Arrangement of a section's content. Each type offers the ones listed in SECTION_VARIANTS. */
+export const SectionVariant = z.enum([
+  'stack',
+  'split',
+  'grid',
+  'list',
+  'columns',
+  'rows',
+  'strip',
+  'masonry',
+]);
+export type SectionVariant = z.infer<typeof SectionVariant>;
+
+const Space = z.number().int().min(0).max(400);
+const Columns = z.number().int().min(1).max(6);
+const Percent = z.number().min(0).max(100);
+
+/**
+ * Box model and surface of one section. Sizes are CSS pixels on desktop. Omitted values follow the
+ * theme, so a section without `style` looks the way it did before this existed.
+ */
+export const SectionStyle = z.object({
+  padTop: Space.optional(),
+  padBottom: Space.optional(),
+  /** Width of the content box. */
+  width: z.number().int().min(320).max(1920).optional(),
+  /** Where the content box sits in the section. */
+  align: z.enum(['start', 'center', 'end']).optional(),
+  /** Where the content sits when the section is taller than it. */
+  valign: z.enum(['start', 'center', 'end']).optional(),
+  textAlign: z.enum(['start', 'center']).optional(),
+  /** Minimum height as a share of the screen height. */
+  minHeight: Percent.optional(),
+  gap: z.number().int().min(0).max(160).optional(),
+  columns: Columns.optional(),
+  variant: SectionVariant.optional(),
+  /** Multiplies the heading size. */
+  headingScale: z.number().min(0.5).max(4).optional(),
+  background: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('none') }),
+      z.object({ kind: z.literal('color'), color: Color }),
+      z.object({
+        kind: z.literal('image'),
+        asset: AssetRef,
+        /** Darkens the picture behind the text. */
+        dim: Percent.optional(),
+      }),
+    ])
+    .optional(),
+  /** Text color on a background of its own. Omitted: the theme color. */
+  color: Color.optional(),
+  mobile: z
+    .object({
+      padTop: Space.optional(),
+      padBottom: Space.optional(),
+      columns: Columns.optional(),
+      headingScale: z.number().min(0.5).max(4).optional(),
+      textAlign: z.enum(['start', 'center']).optional(),
+      valign: z.enum(['start', 'center', 'end']).optional(),
+      minHeight: Percent.optional(),
+    })
+    .optional(),
+});
+export type SectionStyle = z.infer<typeof SectionStyle>;
+
 const sectionBase = {
   id: ElementId,
   layout: SectionLayout.optional(),
+  style: SectionStyle.optional(),
   /** このセクションの内容の根拠となる事業情報のキー（SEO・自動更新の影響範囲に使う） */
   factKeys: z.array(z.string().max(120)).max(50).optional(),
 };
@@ -278,11 +351,17 @@ export const BASIC_SECTION_TYPES = SECTION_TYPES.filter(
   (t): t is BasicSectionType => t !== 'extension_block',
 );
 
-const Vec3 = z.tuple([
-  z.number().min(-100).max(100),
-  z.number().min(-100).max(100),
-  z.number().min(-100).max(100),
-]);
+/** Arrangements each section type offers, default first. */
+export const SECTION_VARIANTS: Partial<Record<SectionType, readonly SectionVariant[]>> = {
+  hero: ['split', 'stack'],
+  text: ['stack', 'columns', 'split'],
+  features: ['grid', 'list', 'columns', 'rows'],
+  gallery: ['grid', 'masonry', 'strip'],
+  cases: ['grid', 'list', 'strip'],
+  cta: ['stack', 'split'],
+  faq: ['list', 'split'],
+  contact_form: ['stack', 'split'],
+};
 
 export const ScenePreset = z.enum(['product_turntable', 'scroll_explainer', 'spatial_exhibit']);
 export type ScenePreset = z.infer<typeof ScenePreset>;
@@ -290,23 +369,27 @@ export type ScenePreset = z.infer<typeof ScenePreset>;
 /** 3Dモデル（GLB）。アニメーション付きの場合は再生するクリップを選べる。 */
 export const SceneModel = z.object({
   asset: AssetRef,
-  animation: z
-    .object({
-      /** 再生するクリップ名。未指定なら最初のクリップ */
-      clip: z.string().min(1).max(100).optional(),
-      autoplay: z.boolean(),
-    })
-    .optional(),
+  animation: ModelAnimation.optional(),
+  /** Omitted: centered, unrotated, at its normalized size. */
+  transform: ObjectTransform.optional(),
+  /** Omitted: the materials inside the GLB. */
+  material: SceneMaterial.optional(),
 });
 export type SceneModel = z.infer<typeof SceneModel>;
 
 /**
  * 端末別の配置。desktop: banner＝セクションの上に全幅、split＝最初のセクション（メインビジュアル）の横。
  * mobile: banner＝セクションの上に3D、poster＝3Dを読み込まず静止画だけ（軽量表示）。
+ *
+ * backdrop: the scene fills the area behind the first section and the text sits on top of it.
+ * story: the scene stays in place behind the sections while they scroll, and each step moves the
+ * camera and the objects (desktop). On phones, `backdrop` keeps the 3D behind the text in both cases.
  */
 export const SceneDisplay = z.object({
-  desktop: z.enum(['banner', 'split']),
-  mobile: z.enum(['banner', 'poster']),
+  desktop: z.enum(['banner', 'split', 'backdrop', 'story']),
+  mobile: z.enum(['banner', 'poster', 'backdrop']),
+  /** Height of the 3D area as a share of the screen height (banner and backdrop). */
+  height: z.number().min(30).max(100).optional(),
 });
 export type SceneDisplay = z.infer<typeof SceneDisplay>;
 
@@ -323,12 +406,20 @@ export const Scene = z.object({
     fov: z.number().min(15).max(90),
     distance: z.number().min(0.3).max(50),
     height: z.number().min(-20).max(20),
+    /** Point the camera looks at. Omitted: the center of the subject. */
     target: Vec3.optional(),
+    /** Direction the camera looks from, in degrees around the subject. Omitted: 25. */
+    azimuth: z.number().min(-360).max(360).optional(),
+    shift: ViewShift.optional(),
   }),
   lighting: z.object({
-    preset: z.enum(['studio', 'warm', 'cool', 'dramatic', 'daylight']),
+    preset: z.enum(['studio', 'warm', 'cool', 'dramatic', 'daylight', 'noir']),
     intensity: z.number().min(0).max(3),
+    /** Turns the lights and their reflections around the subject, in degrees. */
+    angle: z.number().min(-360).max(360).optional(),
   }),
+  stage: SceneStage.optional(),
+  objects: z.array(SceneObject).max(MAX_SCENE_OBJECTS).optional(),
   motion: z.object({
     autoRotate: z.boolean(),
     /** 1分あたりの回転数 */
@@ -346,7 +437,13 @@ export const Scene = z.object({
           azimuth: z.number().min(-360).max(360),
           elevation: z.number().min(-89).max(89),
           distance: z.number().min(0.3).max(50),
+          target: Vec3.optional(),
+          shift: ViewShift.optional(),
         }),
+        poses: z
+          .array(StepPose)
+          .max(MAX_SCENE_OBJECTS + 1)
+          .optional(),
       }),
     )
     .max(20)
@@ -367,6 +464,8 @@ export const Scene = z.object({
       distance: z.number().min(0.3).max(50).optional(),
       disableMotion: z.boolean().optional(),
       quality: z.enum(['low', 'medium', 'high']).optional(),
+      azimuth: z.number().min(-360).max(360).optional(),
+      shift: ViewShift.optional(),
     })
     .optional(),
 });
@@ -415,6 +514,11 @@ export const Theme = z.object({
     headingFont: FontFamily,
     bodyFont: FontFamily,
     baseSize: z.number().int().min(14).max(20),
+    headingWeight: z.number().int().min(300).max(900).optional(),
+    /** Multiplies every heading size on the site. */
+    headingScale: z.number().min(0.7).max(2).optional(),
+    /** Letter spacing of headings in em. */
+    headingTracking: z.number().min(-0.08).max(0.2).optional(),
   }),
   logo: AssetRef.optional(),
   radius: z.number().int().min(0).max(32),
@@ -519,6 +623,7 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
     slugs.add(page.slug);
     if (page.scene) dup(page.scene.id, ['pages', pi, 'scene', 'id']);
     page.scene?.steps?.forEach((s, i) => dup(s.id, ['pages', pi, 'scene', 'steps', i, 'id']));
+    page.scene?.objects?.forEach((o, i) => dup(o.id, ['pages', pi, 'scene', 'objects', i, 'id']));
     page.scene?.hotspots?.forEach((h, i) => {
       dup(h.id, ['pages', pi, 'scene', 'hotspots', i, 'id']);
       checkAction(h.target, ['pages', pi, 'scene', 'hotspots', i, 'target']);
