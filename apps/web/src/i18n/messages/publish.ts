@@ -844,7 +844,7 @@ export const publish = defineMessages({
       request: '이 버전의 승인 요청',
       requestedNotice: '버전 {number}의 승인을 요청했습니다',
       diffHint:
-        '공개 중인 버전과의 차이는 제작 스튜디오의 "버전 기록"에서 확인할 수 있습니다. 승인하면 공개 담당자가 이 버전을 공개할 수 있습니다.',
+        '공개 중인 버전과의 차이는 제작 스튜디오의 “버전 기록”에서 확인할 수 있습니다. 승인하면 공개 담당자가 이 버전을 공개할 수 있습니다.',
       decisionLabel: '코멘트(반려 시 필수)',
       approve: '승인',
       approvedNotice: '버전 {number}을(를) 승인했습니다',
@@ -881,7 +881,7 @@ export const publish = defineMessages({
     },
     seo: {
       summary: '검색 엔진에 전달되는 정보({count}페이지)',
-      lead: '공개하면 제목, 설명, 정규 URL, 구조화 데이터, 사이트맵을 페이지 내용으로 만듭니다. "검색에 표시하지 않음"으로 설정한 페이지는 사이트맵에 넣지 않습니다.',
+      lead: '공개하면 제목, 설명, 정규 URL, 구조화 데이터, 사이트맵을 페이지 내용으로 만듭니다. “검색에 표시하지 않음”으로 설정한 페이지는 사이트맵에 넣지 않습니다.',
       colTitle: '제목·설명',
       colSearch: '검색',
       colTypes: '구조화 데이터',
@@ -934,10 +934,10 @@ export const publish = defineMessages({
       subdomainHelp: 'voxigon이 제공하는 주소입니다.',
       subdomainNote: '변경하면 이전 주소로는 열 수 없습니다.',
       change: '변경',
-      custom: '사용자 지정 도메인',
+      custom: '커스텀 도메인',
       customHelp: '보유한 도메인으로 공개합니다.',
-      none: '사용자 지정 도메인이 없습니다.',
-      list: '사용자 지정 도메인 목록',
+      none: '커스텀 도메인이 없습니다.',
+      list: '커스텀 도메인 목록',
       status: {
         pending: '소유권 확인 대기',
         verified: '인증서 발급 대기',
@@ -945,7 +945,7 @@ export const publish = defineMessages({
       },
       primary: '기본 도메인',
       simulatedCert: '모의 인증서',
-      dnsHint: '도메인의 DNS에 다음 레코드를 설정한 뒤 "소유권 확인"을 누르세요.',
+      dnsHint: '도메인의 DNS에 다음 레코드를 설정한 뒤 “소유권 확인”을 누르세요.',
       colType: '유형',
       colName: '이름',
       colValue: '값',
@@ -957,15 +957,15 @@ export const publish = defineMessages({
       verify: '소유권 확인',
       unsetPrimary: '기본 도메인 해제',
       setPrimary: '기본 도메인으로 지정',
-      moveTarget: '{host}을(를) 옮길 사이트',
+      moveTarget: '{host} 도메인을 옮길 사이트',
       moveTargetPlaceholder: '사이트 선택',
-      moveTitle: '{host}을(를) 다른 사이트로 옮기기',
+      moveTitle: '{host} 도메인을 다른 사이트로 옮기기',
       moveText: '이 도메인을 연 사람에게는 옮긴 사이트가 표시됩니다.',
-      movedNotice: '{host}을(를) "{site}"(으)로 옮겼습니다',
+      movedNotice: '{host} 도메인을 “{site}” 사이트로 옮겼습니다',
       move: '옮기기',
-      removeTitle: '{host}을(를) 제거할까요?',
+      removeTitle: '{host} 도메인을 제거할까요?',
       removeText: '이 도메인으로는 바로 사이트를 열 수 없게 됩니다.',
-      removedNotice: '{host}을(를) 제거했습니다',
+      removedNotice: '{host} 도메인을 제거했습니다',
       remove: '제거',
       addedNotice: '도메인을 추가했습니다. 이제 위의 레코드를 DNS에 설정하세요.',
       addLabel: '추가할 도메인',
@@ -1027,9 +1027,9 @@ export const publish = defineMessages({
       asset_rights_unknown:
         '{page} 페이지에 사용된 소재의 권리가 확인되지 않았습니다. 공개해도 되는지 확인하세요.',
       seo_home_noindex:
-        '홈 페이지가 "검색에 표시하지 않음"으로 설정되어 있습니다. 사이트 전체가 검색에 잘 나오지 않게 됩니다.',
+        '홈 페이지가 “검색에 표시하지 않음”으로 설정되어 있습니다. 사이트 전체가 검색에 잘 나오지 않게 됩니다.',
       seo_nav_noindex:
-        '{page} 페이지는 메뉴에 있지만 "검색에 표시하지 않음"으로 설정되어 있습니다. 의도한 설정인지 확인하세요.',
+        '{page} 페이지는 메뉴에 있지만 “검색에 표시하지 않음”으로 설정되어 있습니다. 의도한 설정인지 확인하세요.',
       seo_title_long: '{page} 페이지의 제목이 너무 깁니다. 검색 결과에서 일부만 표시됩니다.',
       seo_title_duplicate:
         '{page} 등 여러 페이지의 제목이 같습니다. 페이지마다 내용을 알 수 있는 제목을 지정하세요.',
@@ -1048,7 +1048,7 @@ export const publish = defineMessages({
       fact_mismatch:
         '{page} 페이지의 사양 값이 확인된 사업 정보와 일치하지 않습니다. 동기화 제안을 확인하세요.',
       form_no_notification:
-        '{page} 페이지의 폼에 수신 알림 대상(알림 메일·CRM 연동)이 없습니다. 수신 내용은 "폼 수신" 화면에서만 확인할 수 있습니다.',
+        '{page} 페이지의 폼에 수신 알림 대상(알림 메일·CRM 연동)이 없습니다. 수신 내용은 “폼 수신” 화면에서만 확인할 수 있습니다.',
       form_document_missing:
         '{page} 페이지의 자료 요청 폼에 보낼 자료가 설정되어 있지 않습니다. 신청은 받지만 자료는 자동으로 보내지 않습니다.',
       form_email_missing:
@@ -1060,7 +1060,7 @@ export const publish = defineMessages({
       extension_inactive:
         '{page} 페이지의 확장 블록이 사용하는 확장이 비활성화되었거나 중지되었습니다. 대체 표시가 나타납니다.',
       extension_permission_missing:
-        '{page} 페이지의 확장 블록을 표시하려면 "공개 페이지에 블록 표시" 권한이 필요합니다. 대체 표시가 나타납니다.',
+        '{page} 페이지의 확장 블록을 표시하려면 “공개 페이지에 블록 표시” 권한이 필요합니다. 대체 표시가 나타납니다.',
       extension_block_missing:
         '{page} 페이지의 확장 블록이 설치된 버전의 확장에 없습니다. 대체 표시가 나타납니다.',
       extension_block_settings: '{page} 페이지의 확장 블록 설정을 확인하세요.',
@@ -1111,7 +1111,7 @@ export const publish = defineMessages({
     share: {
       title: '제한 공개 미리보기',
       bar: '제한 공개 미리보기({label} · 버전 {number}). 일반에는 공개되지 않았습니다.',
-      viewingAs: '{email}(으)로 보는 중',
+      viewingAs: '{email} 주소로 보는 중',
       viewingAsMember: '멤버로 보는 중',
       gate: {
         unexpected: '예기치 않은 오류가 발생했습니다',

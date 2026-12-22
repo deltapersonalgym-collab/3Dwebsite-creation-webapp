@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
 import { useT } from '@/i18n/client';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, ApiError } from '@/lib/api-client';
 
 function ResetForm() {
   const t = useT();
@@ -28,6 +28,10 @@ function ResetForm() {
         onSubmit={async (f) => {
           await apiFetch('/api/v1/auth/password-reset/confirm', {
             body: { token, password: f.get('password') },
+          }).catch((e: unknown) => {
+            throw e instanceof ApiError && e.code === 'bad_request'
+              ? new ApiError(e.status, e.code, t('auth.reset.invalid'), null)
+              : e;
           });
           setDone(true);
         }}

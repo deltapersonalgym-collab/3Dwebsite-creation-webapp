@@ -252,6 +252,8 @@ export const content = defineMessages({
         stop: '「{name}」の追加をやめる',
         dismiss: '「{name}」を一覧から消す',
         tooLarge: 'ファイルが大きすぎます（上限 {size}）',
+        unusable:
+          '使えないファイルです。壊れているか、安全でない内容を含むか、PNG・JPEG・WebP・AVIF・GIF・SVG・GLB・MP4・PDF・WOFF2 以外の形式です',
         done: '{count}件を追加しました。',
       },
       describe: {
@@ -571,6 +573,8 @@ export const content = defineMessages({
         stop: 'Stop adding “{name}”',
         dismiss: 'Remove “{name}” from the list',
         tooLarge: 'The file is too large (limit {size}).',
+        unusable:
+          'This file can’t be used. It is damaged, contains something unsafe, or is not a PNG, JPEG, WebP, AVIF, GIF, SVG, GLB, MP4, PDF or WOFF2 file.',
         done: '{count, plural, one {# asset} other {# assets}} added.',
       },
       describe: {
@@ -828,7 +832,7 @@ export const content = defineMessages({
         noDocsBefore: '보낼 수 있는 자료가 아직 없습니다. ',
         noDocsLink: '소재',
         noDocsAfter: '에 PDF 등을 추가해 주세요.',
-        webhookState: '{host}로',
+        webhookState: '발송처: {host}',
         paused: '일시 중지',
         active: '발송 중',
         held: '보류 {count}건',
@@ -883,6 +887,8 @@ export const content = defineMessages({
         stop: '“{name}” 추가 중지',
         dismiss: '“{name}” 목록에서 지우기',
         tooLarge: '파일이 너무 큽니다(최대 {size})',
+        unusable:
+          '사용할 수 없는 파일입니다. 손상되었거나, 안전하지 않은 내용이 있거나, PNG·JPEG·WebP·AVIF·GIF·SVG·GLB·MP4·PDF·WOFF2 형식이 아닙니다',
         done: '소재 {count}개를 추가했습니다.',
       },
       describe: {
@@ -921,15 +927,15 @@ export const content = defineMessages({
         usage: '사용하는 곳',
         notUsed: '어느 사이트에서도 사용하지 않습니다.',
         notUsedDocument:
-          '페이지에서는 사용하지 않습니다. 양식에서 배포하는 자료는 여기에 표시되지 않습니다.',
+          '페이지에서는 사용하지 않습니다. 폼에서 보내는 자료는 여기에 표시되지 않습니다.',
         latest: '최신 버전',
         pinned: '버전 {version} 고정',
         earlier: '이전 버전',
         downloadVersion: '버전 {version} 다운로드',
         inUse: '{count}곳에서 사용하고 있어 삭제할 수 없습니다. 먼저 사용하는 곳에서 빼 주세요.',
-        deleteTitle: '“{name}”을(를) 삭제할까요?',
+        deleteTitle: '“{name}” 파일을 삭제할까요?',
         deleteText: '되돌릴 수 없습니다. 공개 중인 사이트의 표시는 바뀌지 않습니다.',
-        deleteDocument: '양식에서 배포하는 자료라면, 이미 보낸 링크로도 내려받을 수 없게 됩니다.',
+        deleteDocument: '폼에서 보내는 자료라면, 이미 보낸 링크로도 내려받을 수 없게 됩니다.',
       },
       place: {
         logo: '로고',

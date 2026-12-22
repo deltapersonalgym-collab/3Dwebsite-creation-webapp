@@ -7,7 +7,7 @@ import { AsyncForm } from '@/components/Form';
 import { useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
-type State = 'pending' | 'ok' | 'sent' | { error: string };
+type State = 'pending' | 'ok' | 'sent' | { error: unknown };
 
 function Verify() {
   const t = useT();
@@ -16,7 +16,7 @@ function Verify() {
   useEffect(() => {
     apiFetch('/api/v1/auth/verify-email', { body: { token } })
       .then(() => setState('ok'))
-      .catch((e) => setState({ error: e instanceof ApiError ? e.message : '' }));
+      .catch((error) => setState({ error }));
   }, [token]);
 
   if (state === 'pending')
@@ -45,10 +45,17 @@ function Verify() {
         <p role="status">{t('auth.verify.sent')}</p>
       </>
     );
+  const { error } = state;
   return (
     <>
       <h1 className="adm-h1">{t('auth.verify.failed')}</h1>
-      <p role="alert">{state.error || t('common.unexpectedError')}</p>
+      <p role="alert">
+        {!(error instanceof ApiError)
+          ? t('common.unexpectedError')
+          : error.code === 'bad_request'
+            ? t('auth.verify.invalid')
+            : error.message}
+      </p>
       {/* Works for people who are logged in; the others are told to log in first */}
       <AsyncForm
         submitLabel={t('auth.verify.resend')}

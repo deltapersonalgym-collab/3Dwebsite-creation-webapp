@@ -40,6 +40,7 @@ export const auth = defineMessages({
       login: 'ログイン',
       doneLead: '新しいパスワードでログインしてください。',
       again: '再設定メールを送り直す',
+      invalid: 'リンクが無効か、期限が切れています。再設定メールを送り直してください。',
     },
     verify: {
       title: 'メールアドレスの確認',
@@ -47,6 +48,7 @@ export const auth = defineMessages({
       ok: 'メールアドレスを確認しました。',
       toApp: '管理画面を開く',
       failed: 'メールアドレスを確認できませんでした',
+      invalid: 'リンクが無効か、期限が切れています。',
       resend: '確認メールを再送する',
       sent: '確認メールを送りました。届いたメールのリンクを開いてください。',
     },
@@ -109,6 +111,7 @@ export const auth = defineMessages({
       login: 'Log in',
       doneLead: 'Log in with your new password.',
       again: 'Send a new reset email',
+      invalid: 'The link is invalid or has expired. Send a new reset email.',
     },
     verify: {
       title: 'Confirm your email',
@@ -116,6 +119,7 @@ export const auth = defineMessages({
       ok: 'Your email address is confirmed.',
       toApp: 'Open dashboard',
       failed: 'Could not confirm your email',
+      invalid: 'The link is invalid or has expired.',
       resend: 'Resend confirmation email',
       sent: 'Confirmation email sent. Open the link in it.',
     },
@@ -178,6 +182,7 @@ export const auth = defineMessages({
       login: '로그인',
       doneLead: '새 비밀번호로 로그인해 주세요.',
       again: '재설정 메일 다시 보내기',
+      invalid: '링크가 유효하지 않거나 만료되었습니다. 재설정 메일을 다시 보내 주세요.',
     },
     verify: {
       title: '이메일 확인',
@@ -185,6 +190,7 @@ export const auth = defineMessages({
       ok: '이메일 주소를 확인했습니다.',
       toApp: '관리 화면 열기',
       failed: '이메일 주소를 확인하지 못했습니다',
+      invalid: '링크가 유효하지 않거나 만료되었습니다.',
       resend: '확인 메일 다시 보내기',
       sent: '확인 메일을 보냈습니다. 받은 메일의 링크를 열어 주세요.',
     },

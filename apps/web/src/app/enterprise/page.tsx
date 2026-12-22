@@ -27,7 +27,7 @@ export default async function EnterprisePage() {
         <DocumentLink href="/">
           <Logo height={20} />
         </DocumentLink>
-        <LanguageSwitcher />
+        <LanguageSwitcher compact />
       </header>
       <main className="enterprise">
         <div className="enterprise__head">

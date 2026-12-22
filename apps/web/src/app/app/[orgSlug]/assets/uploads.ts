@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useSyncExternalStore } from 'react';
+import { useLocale, useT } from '@/i18n/client';
 import { apiUpload, ApiError } from '@/lib/api-client';
 import { toAsset, type Asset, type Stored } from './asset';
 
@@ -160,4 +161,19 @@ export function useUploads(api: string): { list: Upload[]; uploads: Uploads } {
     return known;
   }, [api]);
   return { uploads, list: useSyncExternalStore(uploads.subscribe, uploads.get, () => NONE) };
+}
+
+/**
+ * Why a file was not taken. The server says in Japanese only what is wrong inside a file, so the other languages have
+ * one text for all of it.
+ */
+export function useReason() {
+  const t = useT();
+  const locale = useLocale();
+  return (e: unknown) => {
+    if (!(e instanceof ApiError)) return t('common.unexpectedError');
+    return e.code === 'bad_request' && locale !== 'ja'
+      ? t('content.assets.upload.unusable')
+      : e.message;
+  };
 }

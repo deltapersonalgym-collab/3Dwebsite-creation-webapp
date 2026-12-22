@@ -678,28 +678,28 @@ export const org = defineMessages({
       deletionEffects:
         'All data is deleted, including sites, assets, form submissions, members and audit history. Until the deadline the organization is read-only and its published sites are offline. Export any data you need first. Copies kept in backups are removed after the operational retention period.',
       deletionRequest: 'Request organization deletion',
-      deletionConfirmName: 'To confirm, enter the organization name "{name}"',
+      deletionConfirmName: 'To confirm, enter the organization name “{name}”',
       password: 'Password',
       deletionRequestOwnerOnly: 'Only owners can request deletion.',
     },
     blockers: {
       delete: {
         manual_contract:
-          '"{org}" has an individual contract. Please contact us to cancel the contract.',
+          '“{org}” has an individual contract. Please contact us to cancel the contract.',
         subscription_active:
-          '"{org}" still has an active paid plan. Cancel it in Plan & billing, then delete the organization after the plan ends.',
+          '“{org}” still has an active paid plan. Cancel it in Plan & billing, then delete the organization after the plan ends.',
         extensions_in_use:
-          'Extensions developed by "{org}" are used by other organizations. Ask us to unlist them before deleting the organization.',
+          'Extensions developed by “{org}” are used by other organizations. Ask us to unlist them before deleting the organization.',
       },
       withdraw: {
         manual_contract:
-          '"{org}" has an individual contract. Please contact us to cancel the contract.',
+          '“{org}” has an individual contract. Please contact us to cancel the contract.',
         subscription_active:
-          '"{org}" still has an active paid plan. Cancel it in Plan & billing, then close your account after the plan ends.',
+          '“{org}” still has an active paid plan. Cancel it in Plan & billing, then close your account after the plan ends.',
         extensions_in_use:
-          'Extensions developed by "{org}" are used by other organizations. Ask us to unlist them before closing your account.',
+          'Extensions developed by “{org}” are used by other organizations. Ask us to unlist them before closing your account.',
         sole_owner:
-          'You are the only owner of "{org}". Make another member an owner before closing your account.',
+          'You are the only owner of “{org}”. Make another member an owner before closing your account.',
       },
     },
     billing: {
@@ -789,7 +789,7 @@ export const org = defineMessages({
         purged:
           'Your plan ended and the retention period has passed, so sites and assets were deleted. To keep using the service, create a new organization.',
         ended:
-          'Your plan ended on {endedAt}. Sites that were published now show "This site is no longer published". The dashboard is read-only. Sites and assets will be deleted on {purgeAfter}. If you subscribe again before then, everything is restored as it was.',
+          'Your plan ended on {endedAt}. Sites that were published now show “This site is no longer published”. The dashboard is read-only. Sites and assets will be deleted on {purgeAfter}. If you subscribe again before then, everything is restored as it was.',
       },
       checkoutCanceled: 'Checkout was canceled. You have not been charged.',
       checkoutComplete: 'Your subscription is complete. Thank you!',
@@ -1260,26 +1260,26 @@ export const org = defineMessages({
       deletionEffects:
         '사이트, 소재, 문의 수신 내용, 멤버, 감사 기록을 포함한 모든 데이터를 삭제합니다. 기한까지는 보기만 가능하며 공개 사이트는 중지됩니다. 필요한 데이터는 미리 내보내 주세요. 백업에 남은 데이터는 운영 보관 기간이 지나면 삭제됩니다.',
       deletionRequest: '조직 삭제 신청',
-      deletionConfirmName: '확인을 위해 조직 이름 "{name}"을(를) 입력',
+      deletionConfirmName: '확인을 위해 조직 이름 “{name}” 입력',
       password: '비밀번호',
       deletionRequestOwnerOnly: '소유자만 삭제를 신청할 수 있습니다.',
     },
     blockers: {
       delete: {
-        manual_contract: '"{org}"은(는) 개별 계약 중입니다. 운영자에게 해지를 문의해 주세요',
+        manual_contract: '“{org}” 조직은 개별 계약 중입니다. 운영자에게 해지를 문의해 주세요.',
         subscription_active:
-          '"{org}"의 유료 계약이 계속되고 있습니다. "요금제·결제"에서 해지하고 계약이 끝난 후에 삭제해 주세요',
+          '“{org}”의 유료 계약이 계속되고 있습니다. “요금제·결제”에서 해지하고 계약이 끝난 후에 삭제해 주세요.',
         extensions_in_use:
-          '"{org}"이(가) 개발한 확장을 다른 조직에서 사용하고 있습니다. 운영자에게 게시 종료를 요청한 후에 삭제해 주세요',
+          '“{org}” 조직이 개발한 확장을 다른 조직에서 사용하고 있습니다. 운영자에게 게시 종료를 요청한 후에 삭제해 주세요.',
       },
       withdraw: {
-        manual_contract: '"{org}"은(는) 개별 계약 중입니다. 운영자에게 해지를 문의해 주세요',
+        manual_contract: '“{org}” 조직은 개별 계약 중입니다. 운영자에게 해지를 문의해 주세요.',
         subscription_active:
-          '"{org}"의 유료 계약이 계속되고 있습니다. "요금제·결제"에서 해지하고 계약이 끝난 후에 탈퇴해 주세요',
+          '“{org}”의 유료 계약이 계속되고 있습니다. “요금제·결제”에서 해지하고 계약이 끝난 후에 탈퇴해 주세요.',
         extensions_in_use:
-          '"{org}"이(가) 개발한 확장을 다른 조직에서 사용하고 있습니다. 운영자에게 게시 종료를 요청한 후에 탈퇴해 주세요',
+          '“{org}” 조직이 개발한 확장을 다른 조직에서 사용하고 있습니다. 운영자에게 게시 종료를 요청한 후에 탈퇴해 주세요.',
         sole_owner:
-          '"{org}"의 소유자는 회원님뿐입니다. 다른 멤버를 소유자로 지정한 후에 탈퇴해 주세요',
+          '“{org}”의 소유자는 회원님뿐입니다. 다른 멤버를 소유자로 지정한 후에 탈퇴해 주세요.',
       },
     },
     billing: {
@@ -1368,7 +1368,7 @@ export const org = defineMessages({
         purged:
           '계약이 종료되고 보관 기간이 지나 사이트와 소재를 삭제했습니다. 계속 사용하려면 새 조직을 만들어 주세요.',
         ended:
-          '{endedAt}에 계약이 종료되었습니다. 공개했던 사이트에는 "이 사이트는 공개가 종료되었습니다"라고 표시됩니다. 관리 화면은 보기만 가능합니다. {purgeAfter}에 사이트와 소재를 삭제합니다. 그 전에 다시 신청하면 그대로 복원됩니다.',
+          '{endedAt}에 계약이 종료되었습니다. 공개했던 사이트에는 “이 사이트는 공개가 종료되었습니다”라고 표시됩니다. 관리 화면은 보기만 가능합니다. {purgeAfter}에 사이트와 소재를 삭제합니다. 그 전에 다시 신청하면 그대로 복원됩니다.',
       },
       checkoutCanceled: '신청을 중단했습니다. 요금은 청구되지 않았습니다.',
       checkoutComplete: '신청이 완료되었습니다. 감사합니다.',

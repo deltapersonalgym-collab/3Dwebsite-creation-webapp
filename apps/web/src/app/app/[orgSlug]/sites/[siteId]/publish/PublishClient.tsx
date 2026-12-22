@@ -240,7 +240,8 @@ function Status({
                 number: num(live.number),
                 revision: num(live.revisionNumber),
                 source: num(live.sourceNumber),
-                when: when(live.finishedAt),
+                // The date stays in one piece
+                when: when(live.finishedAt).replaceAll(' ', '\u00a0'),
               })}
             </span>
           ) : (

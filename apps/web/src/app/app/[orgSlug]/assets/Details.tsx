@@ -28,7 +28,7 @@ import {
 } from './asset';
 import { RIGHTS } from './Describe';
 import { Picture } from './Picture';
-import { pending, type Upload } from './uploads';
+import { pending, useReason, type Upload } from './uploads';
 
 const ModelView = dynamic(() => import('./ModelView').then((m) => m.ModelView), { ssr: false });
 
@@ -84,6 +84,7 @@ export function Details({
   onClose: () => void;
 }) {
   const t = useT();
+  const reasonOf = useReason();
   const format = useFormat();
   const detail = useData<Detail>(`${api}/${asset.id}`);
   const input = useRef<HTMLInputElement>(null);
@@ -183,7 +184,7 @@ export function Details({
       </div>
       {upload?.state === 'failed' && (
         <div role="alert" className="adm-alert adm-alert--error">
-          {messageOf(upload.error, t('common.unexpectedError'))}
+          {reasonOf(upload.error)}
         </div>
       )}
       {canEdit && follow > 0 && (
@@ -309,9 +310,6 @@ export function Details({
   );
 }
 
-const messageOf = (e: unknown, otherwise: string) =>
-  e instanceof ApiError ? e.message : otherwise;
-
 /** Saves each change at once, one after the other, and says so for a moment */
 function useSave(asset: Asset, api: string, onChange: (next: Asset) => void) {
   const t = useT();
@@ -342,7 +340,7 @@ function useSave(asset: Asset, api: string, onChange: (next: Asset) => void) {
         setError(null);
         setSaved(true);
       } catch (e) {
-        setError(messageOf(e, t('common.unexpectedError')));
+        setError(e instanceof ApiError ? e.message : t('common.unexpectedError'));
       }
     };
     return (queue.current = queue.current.then(run));

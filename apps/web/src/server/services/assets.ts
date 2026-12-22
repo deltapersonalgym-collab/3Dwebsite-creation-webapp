@@ -58,7 +58,7 @@ function inspect(file: UploadFile) {
   const media = detectMedia(file.bytes);
   if (!media)
     throw badRequest(
-      '対応していない、または安全でないファイル形式です（画像・GLB・MP4・PDF・WOFF2 に対応）',
+      '対応していない、または安全でない形式のファイルです（PNG・JPEG・WebP・AVIF・GIF・SVG・GLB・MP4・PDF・WOFF2 に対応）',
     );
   const details: AssetVersionDetails | null =
     media.kind === 'model' ? { model: inspectGlb(file.bytes) } : null;

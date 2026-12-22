@@ -1139,7 +1139,8 @@ input[type='radio'] {
   margin-left: auto;
 }
 @media (max-width: 640px) {
-  .adm-part__head > .adm-tabs {
+  .adm-part__head > .adm-tabs,
+  .adm-part__head:has(> .adm-btn) > .adm-badge {
     order: 1;
     flex-basis: 100%;
   }
@@ -1553,6 +1554,9 @@ input[type='radio'] {
   }
   .adm-table--stack :is(.adm-table__actions, .adm-num) {
     text-align: left;
+  }
+  .adm-table--stack .adm-num + :not(.adm-num) {
+    padding-left: 0;
   }
   .adm-table--stack .adm-table__actions {
     padding-top: 8px;

@@ -395,11 +395,8 @@
     padding-top: 8px;
     text-align: left;
   }
-  .adm-table.facts__table .adm-table__actions .adm-btn {
-    margin: 0;
-  }
-  .adm-table.facts__table .adm-table__actions .adm-btn + .adm-btn {
-    margin-left: 4px;
+  .adm-table.facts__table tr .adm-table__actions .adm-btn {
+    margin-block: 0;
   }
   .adm-table.facts__table .adm-table__actions .adm-btn--ghost:first-child {
     margin-left: -11px;
@@ -734,6 +731,9 @@ details.insights__method > summary + * {
 .insights__evidence td {
   padding-top: 6px;
   padding-bottom: 6px;
+}
+.insights__evidence .adm-num {
+  white-space: nowrap;
 }
 .adm-table.insights__evidence .adm-num + td {
   width: 52%;

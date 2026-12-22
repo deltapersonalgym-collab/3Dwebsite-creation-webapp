@@ -24,11 +24,42 @@ export function interpolate(
       return form.replace(/#/g, nf.format(n));
     },
   );
-  return withPlural.replace(/\{(\w+)\}/g, (m, name: string) => {
+  const text = withPlural.replace(/\{(\w+)\}/g, (m, name: string) => {
     const v = params[name];
     if (v === undefined || v === null) return m;
     return typeof v === 'number' ? nf.format(v) : v;
   });
+  return locale === 'ko' ? withParticles(text) : text;
+}
+
+const PARTICLE =
+  /([가-힣]|\d|[A-Za-z]{1,2})(["'”’]*(?:\([^()]*\))?)(을\(를\)|이\(가\)|은\(는\)|\(으\)로)/g;
+
+/**
+ * Korean particles depend on the sound before them: 버전 5를, but 버전 6을. The texts hold both forms, 을(를), and the
+ * right one takes their place where the sound is certain. Quotes and a remark in brackets in between do not count.
+ */
+function withParticles(text: string): string {
+  return text.replace(PARTICLE, (all, before: string, between: string, both: string) => {
+    const sound = lastSound(before);
+    if (!sound) return all;
+    if (both === '(으)로') return `${before}${between}${sound === 'consonant' ? '으로' : '로'}`;
+    return `${before}${between}${sound === 'vowel' ? both.at(2) : both.at(0)}`;
+  });
+}
+
+/** After ㄹ, (으)로 is the only particle that takes the form for vowels */
+function lastSound(before: string): 'vowel' | 'ㄹ' | 'consonant' | null {
+  if (/[가-힣]/.test(before)) {
+    const final = (before.charCodeAt(0) - 0xac00) % 28;
+    return final === 0 ? 'vowel' : final === 8 ? 'ㄹ' : 'consonant';
+  }
+  // 이, 사, 오, 구 / 일, 칠, 팔 / 영, 삼, 육
+  if (/\d/.test(before))
+    return /[2459]/.test(before) ? 'vowel' : /[178]/.test(before) ? 'ㄹ' : 'consonant';
+  if (/l$/i.test(before)) return 'ㄹ';
+  if (/[mn]$/i.test(before)) return 'consonant';
+  return /([aiouys]|ee|se)$/i.test(before) ? 'vowel' : null;
 }
 
 /** 日時を利用者の言語・組織のタイムゾーンで表示する */

@@ -6,7 +6,7 @@ import { useFormat, useT } from '@/i18n/client';
 import { ApiError } from '@/lib/api-client';
 import { fileUrl, formatOf, kindOf, SYMBOL, type Asset } from './asset';
 import { Picture } from './Picture';
-import type { Upload } from './uploads';
+import { useReason, type Upload } from './uploads';
 
 /** Trying again helps when the connection or the server failed, or after the plan got more room */
 const worthRetrying = (e: unknown) =>
@@ -84,6 +84,7 @@ export function UploadTile({
   onRemove: () => void;
 }) {
   const t = useT();
+  const reasonOf = useReason();
   const { file, state, sent, error } = upload;
   const failed = state === 'failed';
   return (
@@ -117,7 +118,7 @@ export function UploadTile({
       {failed ? (
         <>
           <span role="alert" className="media-tile__reason">
-            {error instanceof ApiError ? error.message : t('common.unexpectedError')}
+            {reasonOf(error)}
           </span>
           {worthRetrying(error) && (
             <button type="button" className="adm-link" onClick={onRetry}>
