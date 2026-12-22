@@ -5,15 +5,27 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { SITE_STRINGS, type SceneStrings } from '../strings';
+import type { Shifts } from './compose';
 import type { EngineInfo, EngineSettings, HotspotPosition, SceneEngine } from './engine';
+
+/**
+ * How the 3D sits on the page.
+ *   block     a box of its own, above, beside or after the text
+ *   backdrop  behind the first section
+ *   story     stays in place behind the sections while they scroll
+ */
+export type SceneLayout = 'block' | 'backdrop' | 'story';
 
 export interface SceneBlockProps {
   scene: Scene;
   modelUrl: string | null;
+  /** Delivery URLs of what the objects use, by assetKey(). */
+  assets?: Record<string, string>;
   posterUrl: string | null;
   /** 代替画像の幅違いの版（公開版だけ）と表示幅の目安 */
   posterSrcSet?: string | null;
@@ -26,6 +38,11 @@ export interface SceneBlockProps {
   preview: boolean;
   /** サイトの言語の文言（省略時は日本語） */
   strings?: SceneStrings;
+  layout?: SceneLayout;
+  /** Where the subject goes when the document leaves it open. */
+  shifts?: Shifts;
+  /** Studio only: hands over the engine, so that handles can sit on the real objects. */
+  onEngine?: (engine: SceneEngine | null) => void;
 }
 
 type State = 'idle' | 'loading' | 'ready' | 'fallback';
@@ -39,11 +56,33 @@ const NARROW_MAX = 640;
 
 function hasWebGL(): boolean {
   try {
-    const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') ?? c.getContext('webgl'));
+    return !!document.createElement('canvas').getContext('webgl2');
   } catch {
     return false;
   }
+}
+
+/** Nearest ancestor that scrolls (the studio's canvas), or null when the window does. */
+function scroller(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement)
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
+  return null;
+}
+
+/**
+ * Where the reader is in a story: 0 when the first mark is at the middle of the view, 1 at the
+ * second, and the fraction in between while scrolling from one to the next.
+ */
+function progressOf(marks: Element[], view: { top: number; height: number }): number {
+  const middle = view.top + view.height / 2;
+  const at = marks.map((m) => {
+    const r = m.getBoundingClientRect();
+    return r.top + r.height / 2 - middle;
+  });
+  if (at[0]! >= 0) return 0;
+  for (let i = 1; i < at.length; i++)
+    if (at[i]! >= 0) return i - at[i]! / Math.max(1, at[i]! - at[i - 1]!);
+  return at.length - 1;
 }
 
 /**
@@ -51,7 +90,7 @@ function hasWebGL(): boolean {
  * 画面に入ってから three.js を読み込む。WebGL がない・スマホで静止画指定・読込失敗のときは代替画像のまま。
  */
 export function SceneBlock(props: SceneBlockProps) {
-  const { scene } = props;
+  const { scene, layout = 'block' } = props;
   const S = props.strings ?? SITE_STRINGS.ja.scene;
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -69,21 +108,41 @@ export function SceneBlock(props: SceneBlockProps) {
   const [modelError, setModelError] = useState(false);
   const [step, setStep] = useState(0);
   const [hotspots, setHotspots] = useState<HotspotPosition[]>([]);
-  const drag = useRef<{ x: number; y: number; id: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; id: number; at: number; vx: number; vy: number }>(
+    null,
+  );
 
   const posterOnly = narrow && scene.display.mobile === 'poster';
   const motion = !reduced && !paused && !hold && !(narrow && scene.mobile?.disableMotion);
+  const objects = (scene.objects ?? []).filter((o) => !o.hidden);
   const hasMotion =
     (scene.motion.autoRotate &&
       scene.motion.rotateSpeed > 0 &&
       scene.preset !== 'scroll_explainer') ||
-    !!scene.model?.animation?.autoplay;
+    !!scene.model?.animation?.autoplay ||
+    objects.some(
+      (o) =>
+        (o.motion && o.motion.kind !== 'follow') ||
+        (o.source.kind === 'model' && o.source.animation?.autoplay),
+    );
+  const follows = objects.some((o) => o.motion?.kind === 'follow');
   const steps = scene.preset === 'scroll_explainer' ? (scene.steps ?? []) : [];
+  const listed = layout === 'block' ? steps : [];
   const spots = scene.preset === 'spatial_exhibit' ? (scene.hotspots ?? []) : [];
 
-  const settings: EngineSettings = { scene, narrow, motion, colors: props.colors };
+  const settings: EngineSettings = {
+    scene,
+    narrow,
+    motion,
+    colors: props.colors,
+    modelUrl: props.modelUrl,
+    assets: props.assets,
+    shifts: props.shifts,
+  };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const onEngineRef = useRef(props.onEngine);
+  onEngineRef.current = props.onEngine;
 
   // 端末の構図（コンテナ幅）と、動きを減らす設定
   useEffect(() => {
@@ -138,6 +197,11 @@ export function SceneBlock(props: SceneBlockProps) {
       return;
     }
     let cancelled = false;
+    const fail = (why: string) => {
+      if (cancelled) return;
+      setState('fallback');
+      setReason(why);
+    };
     setState('loading');
     setReason(null);
     import('./engine')
@@ -147,67 +211,118 @@ export function SceneBlock(props: SceneBlockProps) {
           onInfo: setInfo,
           onHotspots: setHotspots,
           onModelError: () => setModelError(true),
+          onReady: () => !cancelled && setState('ready'),
+          onLost: () => fail('context-lost'),
         });
         engineRef.current = engine;
-        setState('ready');
+        onEngineRef.current?.(engine);
       })
-      .catch(() => {
-        if (cancelled) return;
-        setState('fallback');
-        setReason('error');
-      });
+      .catch(() => fail('error'));
     return () => {
       cancelled = true;
+      if (engineRef.current) onEngineRef.current?.(null);
       engineRef.current?.dispose();
       engineRef.current = null;
     };
   }, [near, posterOnly]);
 
   // 設定の反映（編集中のプレビューでも作り直さない）
-  const settingsKey = JSON.stringify([scene, narrow, motion, props.colors]);
+  const settingsKey = JSON.stringify([
+    scene,
+    narrow,
+    motion,
+    props.colors,
+    props.modelUrl,
+    props.assets,
+  ]);
+  const applied = useRef(settingsKey);
   useEffect(() => {
+    if (applied.current === settingsKey) return;
+    applied.current = settingsKey;
     engineRef.current?.update(settingsRef.current);
-  }, [settingsKey, state]);
+  }, [settingsKey]);
+  useEffect(() => setModelError(false), [props.modelUrl]);
 
-  // モデルの読み込み・差し替え
+  // Buttons and arrow keys go to a whole step; scrolling moves continuously between them
+  const goTo = (i: number) => {
+    const next = Math.max(0, Math.min(steps.length - 1, i));
+    setStep(next);
+    engineRef.current?.setStep(next);
+  };
+  const stepRef = useRef(step);
+  stepRef.current = step;
   useEffect(() => {
-    const engine = engineRef.current;
-    if (state !== 'ready' || !engine) return;
-    setModelError(false);
-    void engine.setModel(props.modelUrl);
-  }, [props.modelUrl, state]);
+    if (state === 'ready') engineRef.current?.setStep(stepRef.current);
+  }, [state]);
 
+  const marksKey = steps.map((s) => s.sectionId ?? '').join('|');
   useEffect(() => {
-    engineRef.current?.setStep(step);
-  }, [step, state]);
+    const root = rootRef.current;
+    if (!root || steps.length === 0) return;
+    if (layout === 'block' && !scene.motion.scrollLinked) return;
+    let marks: Element[];
+    if (layout === 'block') marks = [...(stepsRef.current?.querySelectorAll('[data-step]') ?? [])];
+    else {
+      const story = root.closest('.site-story');
+      const sections = [...(story?.querySelectorAll('.site-section') ?? [])];
+      marks = marksKey
+        .split('|')
+        .map((id, i) => sections.find((s) => id && s.id === id) ?? sections[i])
+        .filter((m): m is Element => !!m);
+    }
+    if (marks.length === 0) return;
+    const pane = scroller(root);
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const r = pane?.getBoundingClientRect();
+      const p = progressOf(
+        marks,
+        r ? { top: r.top, height: r.height } : { top: 0, height: window.innerHeight },
+      );
+      const whole = Math.round(p);
+      if (whole !== stepRef.current) setStep(whole);
+      engineRef.current?.setStep(settingsRef.current.motion ? p : whole);
+    };
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(read);
+    };
+    const on = pane ?? window;
+    on.addEventListener('scroll', onScroll, { passive: true });
+    if (layout !== 'block') onScroll();
+    return () => {
+      on.removeEventListener('scroll', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [layout, scene.motion.scrollLinked, steps.length, marksKey, state]);
 
-  // スクロールに合わせて解説の段階を進める
+  // Objects that follow the pointer do so even while it is over the text in front of them
   useEffect(() => {
-    const list = stepsRef.current;
-    if (!list || !scene.motion.scrollLinked || steps.length === 0) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) setStep(Number((e.target as HTMLElement).dataset.step));
-        }
-      },
-      { rootMargin: '-45% 0px -45% 0px' },
-    );
-    list.querySelectorAll('[data-step]').forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, [scene.motion.scrollLinked, steps.length]);
+    if (!follows || state !== 'ready') return;
+    const move = (e: PointerEvent) => {
+      const r = stageRef.current?.getBoundingClientRect();
+      if (!r || !r.width || e.pointerType === 'touch') return;
+      const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+      engineRef.current?.point(
+        clamp(((e.clientX - r.left) / r.width) * 2 - 1),
+        clamp(1 - ((e.clientY - r.top) / r.height) * 2),
+      );
+    };
+    window.addEventListener('pointermove', move, { passive: true });
+    return () => window.removeEventListener('pointermove', move);
+  }, [follows, state]);
 
   const fallbackByError = modelError && !!props.posterUrl;
   const shownState: State = fallbackByError ? 'fallback' : state;
   const interactive = shownState === 'ready';
-  const overlay = interactive && !narrow && spots.length > 0;
+  const overlay = interactive && spots.length > 0 && (!narrow || layout !== 'block');
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const engine = engineRef.current;
     if (!engine) return;
     const key = e.key;
-    if (steps.length && (key === 'ArrowRight' || key === 'ArrowLeft')) {
-      setStep((s) => Math.max(0, Math.min(steps.length - 1, s + (key === 'ArrowRight' ? 1 : -1))));
+    if (listed.length && (key === 'ArrowRight' || key === 'ArrowLeft')) {
+      goTo(step + (key === 'ArrowRight' ? 1 : -1));
     } else if (key === 'ArrowLeft') engine.nudge(-15, 0);
     else if (key === 'ArrowRight') engine.nudge(15, 0);
     else if (key === 'ArrowUp') engine.nudge(0, 10);
@@ -217,19 +332,32 @@ export function SceneBlock(props: SceneBlockProps) {
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if (!interactive) return;
-    drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    if (!interactive || e.button !== 0) return;
+    drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, at: e.timeStamp, vx: 0, vy: 0 };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
-    engineRef.current?.nudge((e.clientX - d.x) * 0.4, (e.clientY - d.y) * 0.25);
-    drag.current = { ...d, x: e.clientX, y: e.clientY };
+    // Dragging pulls the surface along: to the right, the camera goes left around the subject
+    const yaw = -(e.clientX - d.x) * 0.4;
+    const pitch = (e.clientY - d.y) * 0.25;
+    engineRef.current?.nudge(yaw, pitch);
+    const dt = Math.max(1, e.timeStamp - d.at) / 1000;
+    drag.current = {
+      ...d,
+      x: e.clientX,
+      y: e.clientY,
+      at: e.timeStamp,
+      vx: d.vx * 0.6 + (yaw / dt) * 0.4,
+      vy: d.vy * 0.6 + (pitch / dt) * 0.4,
+    };
   }
-  const endDrag = () => {
+  function endDrag(e: ReactPointerEvent<HTMLDivElement>) {
+    const d = drag.current;
     drag.current = null;
-  };
+    if (d && e.timeStamp - d.at < 80) engineRef.current?.release(d.vx, d.vy);
+  }
 
   const hintId = `${scene.id}-hint`;
   const spotPos = new Map(hotspots.map((h) => [h.id, h]));
@@ -276,10 +404,32 @@ export function SceneBlock(props: SceneBlockProps) {
       </ul>
     ) : null;
 
+  const pauseButton =
+    hasMotion && interactive && !reduced ? (
+      <button
+        type="button"
+        className={`site-scene__button${layout === 'block' ? '' : ' site-scene__button--icon'}`}
+        aria-pressed={paused}
+        aria-label={layout === 'block' ? undefined : paused ? S.resume : S.pause}
+        onClick={() => setPaused((p) => !p)}
+      >
+        {layout !== 'block' ? (
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor">
+            {paused ? <path d="M5 3l8 5-8 5z" /> : <path d="M4 3h3v10H4zM9 3h3v10H9z" />}
+          </svg>
+        ) : paused ? (
+          S.resume
+        ) : (
+          S.pause
+        )}
+      </button>
+    ) : null;
+
   return (
     <div
       ref={rootRef}
       className={`site-scene site-scene--${scene.preset}`}
+      data-layout={layout}
       data-scene-preset={scene.preset}
       data-scene-state={shownState}
       data-scene-reason={fallbackByError ? 'load-error' : (reason ?? undefined)}
@@ -290,6 +440,11 @@ export function SceneBlock(props: SceneBlockProps) {
       data-triangles={info?.triangles ?? 0}
       data-using-model={info?.usingModel ? 'true' : 'false'}
       data-step={steps.length ? step : undefined}
+      style={
+        scene.background.transparent
+          ? undefined
+          : ({ '--scene-bg': scene.background.color } as CSSProperties)
+      }
     >
       <div className="site-scene__viewport">
         <div
@@ -323,11 +478,12 @@ export function SceneBlock(props: SceneBlockProps) {
           {props.illustrative && <span className="site-scene__badge">{S.badge}</span>}
         </div>
         {overlay && hotspotList}
+        {layout !== 'block' && pauseButton}
       </div>
       {!overlay && hotspotList}
       {interactive && (
         <p id={hintId} className="site-visually-hidden">
-          {steps.length ? S.hintSteps : S.hintRotate}
+          {listed.length ? S.hintSteps : S.hintRotate}
         </p>
       )}
       {/*
@@ -335,48 +491,34 @@ export function SceneBlock(props: SceneBlockProps) {
         準備ができて一時停止のボタンが出たときに下の内容がずれない（CLS）ようにする。動きを減らす設定・スマホで画像だけを
         出す設定では、CSS で列ごと隠す（実行ファイルも同じ条件でボタンを出さない）。
       */}
-      {(steps.length > 0 || hasMotion) && (
+      {layout === 'block' && (listed.length > 0 || hasMotion) && (
         <div
           className="site-scene__controls"
-          data-motion-only={steps.length === 0 ? '' : undefined}
+          data-motion-only={listed.length === 0 ? '' : undefined}
           data-mobile-display={scene.display.mobile}
         >
-          {hasMotion &&
-            (interactive && !reduced ? (
-              <button
-                type="button"
-                className="site-scene__button"
-                aria-pressed={paused}
-                onClick={() => setPaused((p) => !p)}
-              >
-                {paused ? S.resume : S.pause}
-              </button>
-            ) : (
-              steps.length === 0 && (
-                <span
-                  className="site-scene__button site-scene__button--reserve"
-                  aria-hidden="true"
-                />
-              )
+          {pauseButton ??
+            (hasMotion && listed.length === 0 && (
+              <span className="site-scene__button site-scene__button--reserve" aria-hidden="true" />
             ))}
-          {steps.length > 0 && (
+          {listed.length > 0 && (
             <>
               <button
                 type="button"
                 className="site-scene__button"
                 disabled={step === 0}
-                onClick={() => setStep((s) => Math.max(0, s - 1))}
+                onClick={() => goTo(step - 1)}
               >
                 {S.prev}
               </button>
               <span className="site-scene__step" aria-live="polite">
-                {step + 1} / {steps.length}：{steps[step]?.caption}
+                {step + 1} / {listed.length}：{listed[step]?.caption}
               </span>
               <button
                 type="button"
                 className="site-scene__button"
-                disabled={step >= steps.length - 1}
-                onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}
+                disabled={step >= listed.length - 1}
+                onClick={() => goTo(step + 1)}
               >
                 {S.next}
               </button>
@@ -389,9 +531,9 @@ export function SceneBlock(props: SceneBlockProps) {
           {props.posterUrl ? S.modelErrorPoster : S.modelErrorShape}
         </p>
       )}
-      {steps.length > 0 && (
+      {listed.length > 0 && (
         <ol ref={stepsRef} className="site-scene__steps">
-          {steps.map((s, i) => (
+          {listed.map((s, i) => (
             <li key={s.id} data-step={i} aria-current={i === step ? 'step' : undefined}>
               {s.caption}
             </li>
