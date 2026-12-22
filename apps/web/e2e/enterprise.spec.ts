@@ -259,26 +259,30 @@ test.describe.serial('企業運用（R10）', () => {
 
     const { ctx, page } = await as(browser, A.owner);
     await page.goto(`/app/${A.slug}/sites/${site.siteId}`);
-    await new Studio(page).openRight('デザイン');
+    await new Studio(page).open('デザイン');
     // 切り替えはサーバーの応答の後に反映する（失敗したら元のまま）
-    await page.getByLabel('ブランド（色・書体・ロゴ）を固定する').click();
-    await expect(page.getByLabel('ブランド（色・書体・ロゴ）を固定する')).toBeChecked();
+    const lock = page.getByRole('switch', { name: '色・書体・ロゴを固定' });
+    await lock.click();
+    await expect(lock).toBeChecked();
     await expect(
-      page.getByRole('status').filter({ hasText: 'ブランド（色・書体・ロゴ）を固定しました' }),
+      page
+        .getByRole('status')
+        .filter({ hasText: '固定中です。AIの提案でも手動でも変わりません。' }),
     ).toBeVisible();
-    await expect(page.getByLabel('主色（ボタン・リンク）')).toBeDisabled();
-    await expect(page.getByLabel('角丸（px）')).toBeEnabled();
+    await expect(page.getByLabel('主色', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('spinbutton', { name: '角の丸み' })).toBeEnabled();
     await snap(page, 'm09-brand-locked');
     await ctx.close();
 
     // 編集者の画面：固定中の案内と、操作できない色の入力
     const e = await as(browser, editor);
     await e.page.goto(`/app/${A.slug}/sites/${site.siteId}`);
-    await new Studio(e.page).openRight('デザイン');
+    await new Studio(e.page).open('デザイン');
     await expect(e.page.getByTestId('brand-lock')).toContainText(
-      '所有者・管理者に固定の解除を依頼してください',
+      '所有者か管理者に固定の解除を頼んでください',
     );
-    await expect(e.page.getByLabel('主色（ボタン・リンク）')).toBeDisabled();
+    await expect(e.page.getByRole('switch', { name: '色・書体・ロゴを固定' })).toHaveCount(0);
+    await expect(e.page.getByLabel('主色', { exact: true })).toBeDisabled();
     await e.ctx.close();
 
     // API でも断る（手動・取り消し・復元のどの経路でも同じ判定）

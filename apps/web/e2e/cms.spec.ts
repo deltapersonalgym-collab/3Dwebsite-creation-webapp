@@ -32,7 +32,7 @@ async function createSite(page: Page, name: string): Promise<{ url: string; site
 
 const preview = (page: Page) => new Studio(page).preview;
 const status = (page: Page) => new Studio(page).ok;
-const revisionBadge = (page: Page) => new Studio(page).badge;
+const revision = (page: Page, n: number) => new Studio(page).revision(n);
 
 async function editHero(page: Page, field: string, value: string) {
   await new Studio(page).editSection(0, field, value);
@@ -44,48 +44,39 @@ test('制作スタジオ：保存・再読込・スマホのみ並び替え・�
   const studio = new Studio(page);
   await signUp(page, 'ヒカリ照明（試験）');
   await createSite(page, 'ヒカリ照明 製品サイト');
-  await expect(revisionBadge(page)).toHaveText('版 1');
+  await revision(page, 1);
 
   // 見出しの部分編集 → 保存 → 再読込しても残る
   await editHero(page, '見出し', 'ひかりを、かたちに。');
-  await expect(status(page)).toContainText('保存しました');
-  await expect(status(page)).toContainText('見出し');
-  await expect(revisionBadge(page)).toHaveText('版 2');
+  await revision(page, 2);
+  await studio.saved();
   await expect(preview(page).getByRole('heading', { level: 1 })).toHaveText('ひかりを、かたちに。');
   await page.reload();
-  await expect(revisionBadge(page)).toHaveText('版 2');
+  await revision(page, 2);
   await expect(preview(page).getByRole('heading', { level: 1 })).toHaveText('ひかりを、かたちに。');
 
   // 本文セクションを追加し、見出しを付ける
-  await studio.openLeft();
-  const addSection = page.getByRole('form', { name: 'セクションを追加' });
-  await addSection.getByLabel('セクションを追加').selectOption('text');
-  await addSection.getByRole('button', { name: '追加' }).click();
-  await expect(revisionBadge(page)).toHaveText('版 3');
+  await studio.addSection('本文', '縦に積む');
+  await revision(page, 3);
   await studio.editSection(1, '見出し', '施工事例のご紹介');
-  await expect(revisionBadge(page)).toHaveText('版 4');
+  await revision(page, 4);
 
   // スマホのみ、本文セクションを先頭へ（PCの順序は変えない）
   await studio.sectionAction(1, 'スマホのみ先頭へ');
-  await expect(revisionBadge(page)).toHaveText('版 5');
+  await revision(page, 5);
   await expect(studio.section(1).getByText('スマホで先頭')).toBeVisible();
   const heroBox = () => preview(page).locator('section').first().boundingBox();
   const textBox = () =>
     preview(page).locator('section', { hasText: '施工事例のご紹介' }).boundingBox();
-  await studio.closeLeft();
+  await studio.closeSheets();
   await studio.device('PC');
   expect((await heroBox())!.y).toBeLessThan((await textBox())!.y);
   await studio.device('スマホ');
   expect((await textBox())!.y).toBeLessThan((await heroBox())!.y);
 
   // 事例ページを追加 → ナビゲーションにも出る
-  await studio.openLeft();
-  const addPage = page.getByRole('form', { name: 'ページを追加' });
-  await addPage.getByLabel('タイトル').fill('施工事例');
-  await addPage.getByLabel('URL').fill('cases');
-  await addPage.getByLabel('種類').selectOption('case');
-  await addPage.getByRole('button', { name: '追加' }).click();
-  await expect(revisionBadge(page)).toHaveText('版 6');
+  await studio.addPage({ title: '施工事例', slug: 'cases', kind: 'case' });
+  await revision(page, 6);
   await expect(studio.pageButton('施工事例', 'cases')).toBeVisible();
   // On phones the site's navigation waits behind its menu button
   await studio.device('PC');
@@ -95,22 +86,21 @@ test('制作スタジオ：保存・再読込・スマホのみ並び替え・�
 
   // 直前の変更（ページ追加）だけを取り消す。ほかの変更は残る
   await studio.undo();
-  await expect(status(page)).toContainText('版 6 の変更を取り消しました');
-  await expect(revisionBadge(page)).toHaveText('版 7');
-  await studio.openLeft();
+  await revision(page, 7);
+  await studio.open('構成');
   await expect(studio.pageButton('施工事例', 'cases')).toHaveCount(0);
   await expect(studio.section(1).getByText('スマホで先頭')).toBeVisible();
 
   // 再読込（サーバーから取り直し）後も整合
   await page.reload();
-  await expect(revisionBadge(page)).toHaveText('版 7');
-  await studio.openLeft();
+  await revision(page, 7);
+  await studio.open('構成');
   await expect(studio.pageButton('施工事例', 'cases')).toHaveCount(0);
   await expect(studio.section(1)).toContainText('スマホで先頭');
   await expect(preview(page).getByRole('heading', { level: 1 })).toHaveText('ひかりを、かたちに。');
 
   // 履歴：差分の表示と、版2への復元
-  await studio.openRight('履歴');
+  await studio.open('履歴');
   const history = page.getByLabel('版の履歴');
   await expect(history.locator(':scope > li')).toHaveCount(7);
   const v6 = history
@@ -120,17 +110,18 @@ test('制作スタジオ：保存・再読込・スマホのみ並び替え・�
   const v2 = history
     .locator(':scope > li')
     .filter({ has: page.getByText('版 2', { exact: true }) });
-  await v2.getByRole('button', { name: '差分' }).click();
-  await expect(v2).toContainText('見出し');
-  page.once('dialog', (d) => d.accept());
-  await v2.getByRole('button', { name: 'この版に戻す' }).click();
+  await v2.getByRole('button', { name: /版 2/ }).first().click();
+  await expect(v2.getByRole('list', { name: '版 2 で変わったところ' })).toContainText('見出し');
+  await v2.getByRole('button', { name: '版 2 の操作' }).click();
+  await page.getByRole('menuitem', { name: 'この版に戻す' }).click();
   await expect(status(page)).toContainText('版 2 を復元しました');
-  await expect(revisionBadge(page)).toHaveText('版 8');
+  await revision(page, 8);
+  await studio.open('構成');
   await expect(studio.sections.locator(':scope > li')).toHaveCount(1);
   await expect(preview(page).getByRole('heading', { level: 1 })).toHaveText('ひかりを、かたちに。');
 });
 
-test('2タブから同じ版を編集すると競合を示し、再適用または最新の読み込みを選べる', async ({
+test('2タブから同じ版を編集すると競合を示し、両方を残すか、最新の読み込みかを選べる', async ({
   page,
   context,
 }) => {
@@ -138,29 +129,29 @@ test('2タブから同じ版を編集すると競合を示し、再適用また�
   const { url } = await createSite(page, '競合確認サイト');
   const tabB = await context.newPage();
   await tabB.goto(url);
-  await expect(revisionBadge(tabB)).toHaveText('版 1');
+  await revision(tabB, 1);
 
   await editHero(page, '見出し', 'タブAの見出し');
-  await expect(revisionBadge(page)).toHaveText('版 2');
+  await revision(page, 2);
 
   // タブBは古い版（版1）を基準に別の項目を保存 → 競合
   await editHero(tabB, 'サブ見出し', 'タブBの説明');
-  const conflictB = tabB.locator('.vx-stage [role="alert"]');
-  await expect(conflictB).toContainText('他の変更');
-  await expect(revisionBadge(tabB)).toHaveText('版 1');
-  await conflictB.getByRole('button', { name: '自分の変更を最新に再適用' }).click();
-  await expect(status(tabB)).toContainText('最新版に再適用して保存しました');
-  await expect(revisionBadge(tabB)).toHaveText('版 3');
+  const conflictB = new Studio(tabB).conflict;
+  await expect(conflictB).toContainText('ほかの画面の変更が先に保存されました');
+  await revision(tabB, 1);
+  await conflictB.getByRole('button', { name: '両方を残す' }).click();
+  await expect(status(tabB)).toContainText('最新の内容に重ねて保存しました');
+  await revision(tabB, 3);
   await expect(preview(tabB).getByRole('heading', { level: 1 })).toHaveText('タブAの見出し');
   await expect(preview(tabB)).toContainText('タブBの説明');
 
   // タブAは版2のまま → 競合 → 最新を読み込むと両方の変更が見える
   await editHero(page, '見出し', 'タブAの見出し（改）');
-  const conflictA = page.locator('.vx-stage [role="alert"]');
+  const conflictA = new Studio(page).conflict;
   await expect(conflictA).toBeVisible();
-  await conflictA.getByRole('button', { name: /最新を読み込む/ }).click();
+  await conflictA.getByRole('button', { name: '自分の変更を捨てる' }).click();
   await expect(conflictA).toHaveCount(0);
-  await expect(revisionBadge(page)).toHaveText('版 3');
+  await revision(page, 3);
   await expect(preview(page).getByRole('heading', { level: 1 })).toHaveText('タブAの見出し');
   await expect(preview(page)).toContainText('タブBの説明');
 });
@@ -223,7 +214,7 @@ test('組織間の分離：他組織のサイト・版・APIに届かない', as
     await a.page.goto(`/app/${slugA}`);
     await expect(a.page.getByRole('link', { name: '組織Aの秘密サイト' })).toBeVisible();
     await a.page.goto(siteA.url);
-    await expect(revisionBadge(a.page)).toHaveText('版 1');
+    await revision(a.page, 1);
   } finally {
     await a.context.close();
     await b.context.close();

@@ -60,9 +60,14 @@ const longDate = (locale: string) =>
     nextMonthTokyo(),
   );
 
+/** 保存済みの下書きの、最初のページの見出し */
+const heading = (draft: Awaited<ReturnType<SiteApi['draft']>>) =>
+  (draft.document.pages[0]!.sections[0] as unknown as { props: { heading?: string } }).props
+    .heading;
+
 /** 「AIに依頼」から初稿を依頼し、完了まで待つ（模擬の推論） */
 async function askDraft(panel: Locator) {
-  await panel.getByRole('radio', { name: /初稿を作る/ }).check();
+  await panel.getByRole('radio', { name: '初稿を作る' }).check();
   await panel
     .getByLabel('誰に、何を伝え、どんな行動をしてほしいか')
     .fill(
@@ -91,7 +96,7 @@ test('メールアドレスの未確認：AI を止めて理由と再送を示�
     const url = `/app/${org.slug}/sites/${site.siteId}`;
     await page.goto(url);
     const studio = new Studio(page);
-    await studio.openRight('AI');
+    await studio.open('AI');
     const panel = page.getByRole('region', { name: 'AIに依頼' });
     const admission = panel.getByTestId('ai-admission');
     await expect(admission).toHaveAttribute('data-state', 'email_unverified');
@@ -127,14 +132,15 @@ test('メールアドレスの未確認：AI を止めて理由と再送を示�
 
     // 見本のサイトを手で編集して保存できる
     await studio.editSection(0, '見出し', '未確認でも手で直した見出し');
-    await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+    await studio.saved();
+    await expect.poll(async () => heading(await site.draft())).toBe('未確認でも手で直した見出し');
     await expect(studio.preview.locator('h1').first()).toHaveText('未確認でも手で直した見出し');
 
     // 確認メールのリンクを開くと、AI を使える（無料の組織：本人の無料の枠）
     await page.goto(await verifyEmailUrl(email));
     await expect(page.locator('.adm-alert--ok')).toBeVisible();
     await page.goto(url);
-    await studio.openRight('AI');
+    await studio.open('AI');
     await expect(panel.getByTestId('ai-admission')).toHaveCount(0);
     await expect(panel.getByTestId('ai-free-usage')).toContainText('無料の枠');
     await expect(panel.getByTestId('ai-free-usage')).toContainText(longDate('ja-JP'));
@@ -207,7 +213,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       ] as const) {
         await ja.page.goto(`/app/${org.slug}/sites/${site.siteId}`);
         const studio = new Studio(ja.page);
-        await studio.openRight('AI');
+        await studio.open('AI');
         const panel = ja.page.getByRole('region', { name: 'AIに依頼' });
         const admission = panel.getByTestId('ai-admission');
         await expect(admission).toHaveAttribute('data-state', 'free_allowance_exhausted');
@@ -236,11 +242,14 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       // 上限の後も、組織 B で手で編集して保存できる
       const studio = new Studio(ja.page);
       await studio.editSection(0, '見出し', '上限の後に手で直した見出し');
-      await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+      await studio.saved();
+      await expect
+        .poll(async () => heading(await siteB.draft()))
+        .toBe('上限の後に手で直した見出し');
 
       // 有料のチームでは、チームの枠で AI を使える（無料の枠の表示・制止はない）
       await ja.page.goto(`/app/${team.slug}/sites/${teamSite.siteId}`);
-      await studio.openRight('AI');
+      await studio.open('AI');
       const panel = ja.page.getByRole('region', { name: 'AIに依頼' });
       await expect(panel.getByTestId('ai-admission')).toHaveCount(0);
       await expect(panel.getByTestId('ai-free-usage')).toHaveCount(0);
@@ -278,7 +287,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       const s = await ui(browser, cookies, locale);
       try {
         await s.page.goto(`/app/${a.slug}/sites/${siteA.siteId}`);
-        await s.page.getByRole('tab', { name: 'AI', exact: true }).click();
+        await new Studio(s.page).open('AI');
         const admission = s.page.getByRole('region', { name: region }).getByTestId('ai-admission');
         await expect(admission).toHaveAttribute('data-state', 'free_allowance_exhausted');
         for (const t of texts) await expect(admission).toContainText(t);
@@ -326,7 +335,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
     try {
       await s.page.goto(`/app/${org.slug}/sites/${site.siteId}`);
       const studio = new Studio(s.page);
-      await studio.openRight('AI');
+      await studio.open('AI');
       const panel = s.page.getByRole('region', { name: 'AIに依頼' });
       const admission = panel.getByTestId('ai-admission');
       await expect(admission).toHaveAttribute('data-state', 'org_budget_exceeded');
@@ -335,7 +344,8 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       await expect(panel.getByRole('button', { name: 'AIに依頼', exact: true })).toBeDisabled();
       await snap(s.page, 'd13-8-org-limit');
       await studio.editSection(0, '見出し', '上限の後も手で直せる');
-      await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+      await studio.saved();
+      await expect.poll(async () => heading(await site.draft())).toBe('上限の後も手で直せる');
     } finally {
       await s.ctx.close();
       await req.dispose();

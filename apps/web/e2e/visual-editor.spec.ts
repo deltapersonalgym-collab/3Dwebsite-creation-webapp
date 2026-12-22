@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Cookie, type Page } from '@playwright/test';
 import { apiSignUp, expectNoHorizontalOverflow, SiteApi, uniqueEmail, withE2eDb } from './helpers';
-import { Studio } from './studio';
+import { Studio, write } from './studio';
 
 // voxigon の制作スタジオ：既存サイトを開く → 見出しをキャンバスで直接編集 → CTA をドラッグで並べ替え →
 // 3D を選んで AI で「回転だけ半分に」→ 取り消し → 再読込 → プレビュー・公開版と一致、を通常の画面で通す。
@@ -139,8 +139,8 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
       await page.mouse.up();
     } else {
       // キーボードの代わりの操作：レイヤーで選び Alt+↑
-      await studio.openLeft();
-      const row = studio.section(2).locator('.vx-row__select');
+      await studio.open('構成');
+      const row = studio.section(2).locator('.vx-row__select').first();
       await row.focus();
       await page.keyboard.press('Alt+ArrowUp');
     }
@@ -154,9 +154,7 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
 
   await test.step('3D を選び「回転だけ半分に」：提案を確かめてから適用。変わるのは回転速度だけ', async () => {
     const pre = await doc(site);
-    await studio.openLeft();
-    await studio.left.getByRole('button', { name: /^3D演出/ }).click();
-    await studio.openRight('設定');
+    await studio.sceneForm();
     const part = page.getByTestId('part-ai');
     await expect(part.getByTestId('part-ai-target')).toContainText('3D演出');
     await part.getByRole('button', { name: '回転だけ半分に' }).click();
@@ -196,11 +194,7 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
   });
 
   await test.step('公開前のプレビューと公開版：編集用の印がなく、見出し・並びが下書きと一致', async () => {
-    const [pv] = await Promise.all([
-      page.context().waitForEvent('page'),
-      page.getByRole('link', { name: '全画面プレビュー' }).click(),
-    ]);
-    await pv.waitForLoadState('load');
+    const pv = await studio.openPreview();
     await expect(pv.getByRole('heading', { level: 1 })).toHaveText(`${heading0}社`);
     expect(await pv.locator('[data-vx-path],[data-vx-section],[data-vx-actions]').count()).toBe(0);
     // 3D の操作の説明・一時停止のボタンは準備ができてから出る。両方のページで 3D が落ち着いてから本文を比べる
@@ -240,7 +234,9 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
     expect(html).not.toContain('data-vx-');
     expect(html).not.toContain('vx-inline-editor');
     // 管理画面の部品（スタジオの CSS・JS・Next.js の管理画面の配信物）を公開ページに配信しない
-    expect(html).not.toMatch(/vx-(studio|topbar|panel|stage|layers|partai|toast)/);
+    expect(html).not.toMatch(
+      /vx-(studio|bar|rail|panel|view|frame|layers|row|inspector|notice|actionbar|topbar|stage|partai|toast)/,
+    );
     expect(html).not.toContain('/_next/');
     await expect(pub.locator('[data-scene-state]').first()).toHaveAttribute(
       'data-scene-state',
@@ -272,8 +268,8 @@ test('AI の提案を待つ間も手で編集でき、手の変更は消えな�
   await saved(page);
 
   const askShorter = async () => {
-    // 狭い画面では右の欄がキャンバスに重なるので閉じてから選ぶ
-    await studio.closeRight();
+    // 狭い画面では開いた欄がページに重なるので、閉じてから選ぶ
+    await studio.closeSheets();
     await h1.click();
     await page.getByTestId('toolbar-ai').click();
     const part = page.getByTestId('part-ai');
@@ -286,7 +282,7 @@ test('AI の提案を待つ間も手で編集でき、手の変更は消えな�
 
   await test.step('提案を待つ間に別の項目（サブ見出し）を手で直す → 適用しても手の変更は残る', async () => {
     const part = await askShorter();
-    await studio.closeRight();
+    await studio.closeSheets();
     const sub = studio.preview.locator('[data-vx-path="props.subheading"]').first();
     await sub.dblclick();
     await page.keyboard.press('ControlOrMeta+A');
@@ -295,7 +291,7 @@ test('AI の提案を待つ間も手で編集でき、手の変更は消えな�
     await saved(page);
     // 見出しを選び直すと、その部品への AI の提案が出る
     await h1.click();
-    await studio.openRight('設定');
+    await studio.open('設定');
     await part.getByTestId('part-ai-apply').click();
     await expect(part.getByTestId('part-ai-status')).toHaveText('適用しました');
     const d = home((await doc(site)).doc).sections[0]!.props;
@@ -305,7 +301,7 @@ test('AI の提案を待つ間も手で編集でき、手の変更は消えな�
 
   await test.step('提案の後に同じ見出しを手で直したら、古い提案は適用されない', async () => {
     const part = await askShorter();
-    await studio.closeRight();
+    await studio.closeSheets();
     await h1.dblclick();
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.type('手で決めた見出し');
@@ -313,7 +309,7 @@ test('AI の提案を待つ間も手で編集でき、手の変更は消えな�
     await saved(page);
     // 見出しを選び直すと、その部品への AI の提案が出る
     await h1.click();
-    await studio.openRight('設定');
+    await studio.open('設定');
     await part.getByTestId('part-ai-apply').click();
     await expect(part.getByTestId('part-ai-status')).toHaveText('適用せず（後で変更あり）');
     expect(home((await doc(site)).doc).sections[0]!.props.heading).toBe('手で決めた見出し');
@@ -339,16 +335,15 @@ test('メインビジュアルの重ね要素：領域の中でドラッグ・�
     return (studio.narrow ? (o.mobileBox ?? o.box) : o.box) as Box;
   };
 
-  // 右の設定で重ね要素を足す（文字と強さはここ、位置と幅はキャンバス）
+  // 設定で重ねる文字を足す。足した文字はすぐに選ばれるので、続けて文言を書ける
   const form = await studio.sectionForm(0);
-  await form.getByRole('button', { name: '重ね要素を追加' }).click();
-  await form.getByLabel('文字（1）').fill('新製品');
-  await form.getByRole('button', { name: '保存', exact: true }).click();
+  await form.getByRole('button', { name: '重ねる文字' }).click();
+  await write(form.getByLabel('重ね要素', { exact: true }), '新製品');
   await saved(page);
-  await studio.closeRight();
+  await studio.closeSheets();
   const ov = studio.preview.locator('[data-vx-overlay]').first();
   await expect(ov).toHaveText('新製品');
-  await ov.click();
+  // 足した要素は選ばれたままなので、すぐにつかめる
   const mv = page.getByTestId('overlay-move');
   await expect(mv).toBeVisible();
 
@@ -394,6 +389,56 @@ test('メインビジュアルの重ね要素：領域の中でドラッグ・�
     });
   // 公開用の描画では、重ね要素は文字として HTML に残る（編集用の印はない）
   expect((await overlayNow()).text).toBe('新製品');
+});
+
+test('2つのボタンの入れ替え：文言と行き先が一緒に動く。行き先の種類が違っても、取り消すと元どおり', async ({
+  page,
+}) => {
+  await page.context().addCookies(fx.cookies);
+  const site = await SiteApi.create(page.request, fx.org.id, 'ボタンの入れ替え');
+  const first = (await doc(site)).doc.pages[0]!;
+  const ask = { label: '資料を請求する', action: { type: 'page', pageId: first.id } };
+  const call = { label: '電話で相談する', action: { type: 'tel', number: '03-1234-5678' } };
+  await site.edit([
+    {
+      op: 'update_section',
+      pageId: first.id,
+      sectionId: first.sections[0]!.id,
+      changes: { props: { primaryCta: ask, secondaryCta: call } },
+    },
+  ]);
+  const now = async () => {
+    const d = await doc(site);
+    const { primaryCta, secondaryCta } = d.doc.pages[0]!.sections[0]!.props;
+    return { number: d.number, buttons: [primaryCta, secondaryCta] };
+  };
+  const { number: start } = await now();
+
+  const studio = new Studio(page);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  await studio.closeSheets();
+  const buttons = studio.preview.locator('[data-vx-actions] [data-vx-cta]');
+  await expect(buttons).toHaveText([ask.label, call.label]);
+  await buttons.first().click();
+  const swap = page.getByTestId('cta-drag');
+  await expect(swap).toBeVisible();
+  if (studio.narrow) await swap.click();
+  else {
+    // 選んだボタンを、もう一方の向こう側まで引く
+    const [a, b] = [(await buttons.first().boundingBox())!, (await buttons.last().boundingBox())!];
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width - 4, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+  }
+  await studio.revision(start + 1);
+  await expect(buttons).toHaveText([call.label, ask.label]);
+  expect((await now()).buttons).toEqual([call, ask]);
+
+  await studio.undo();
+  await studio.revision(start + 2);
+  await expect(buttons).toHaveText([ask.label, call.label]);
+  expect((await now()).buttons).toEqual([ask, call]);
 });
 
 test('閲覧のみの利用者はキャンバスでも API でも編集できない', async ({

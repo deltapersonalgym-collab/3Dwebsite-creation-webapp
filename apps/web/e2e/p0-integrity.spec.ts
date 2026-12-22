@@ -215,14 +215,14 @@ test.describe
     // 制作スタジオの言語：更新の候補の項目を「この訳のまま確認済みにする」
     const studio = new Studio(page);
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
-    await studio.openRight('言語');
+    await studio.open('言語');
     await page.locator('li[data-lang="ko"] button.vx-row').click();
     const item = page.locator(`li.vx-tritem[data-key="${key}"]`);
     await expect(item).toHaveAttribute('data-state', 'stale');
     await expect(item).toContainText('承認の後に変えた日本語の見出し');
     await snap(page, 'p0-stale-item', { mobile: true });
     await item.getByRole('button', { name: 'この訳のまま確認済みにする' }).click();
-    await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+    await studio.saved();
     await expect(page.locator(`li.vx-tritem[data-key="${key}"]`)).toHaveCount(0);
     await expect
       .poll(async () => {

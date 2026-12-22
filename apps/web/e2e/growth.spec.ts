@@ -19,7 +19,7 @@ import {
   uploadAsset,
   withE2eDb,
 } from './helpers';
-import { Studio } from './studio';
+import { Studio, write } from './studio';
 
 // M06 の実演（R06・R07）：事業情報の更新を差分承認・許可項目の自動反映で公開し、JS を無効にした閲覧者として
 // 公開ページ・構造化データ・サイトマップを確かめる。URL の変更と旧URLからの転送。
@@ -332,18 +332,18 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
   // URL を変えて公開すると、旧URLは新しいURLへ 301 で転送される（連鎖させない）
   await page.goto(s.studio);
   const studio = new Studio(page);
-  await studio.openLeft();
-  await studio.pages.getByRole('button', { name: /リングライト R1/ }).click();
-  await studio.openRight('設定');
-  const settings = page.getByRole('form', { name: 'ページ設定' });
-  await settings.getByLabel('このページのURL').fill('ring-light');
-  await settings.getByText('検索結果での表示').click();
-  await settings
-    .getByLabel(/検索結果のタイトル/)
-    .fill('リングライト R1｜撮影・配信用の調光LEDライト');
-  await settings.getByRole('button', { name: 'ページ設定を保存' }).click();
-  await expect(studio.pages).toContainText('/ring-light');
+  await studio.selectPage('リングライト R1', 'r1');
+  const settings = await studio.open('設定');
+  await write(settings.getByLabel('URL', { exact: true }), 'ring-light');
+  await settings.getByText('検索結果での見え方', { exact: true }).click();
+  await write(
+    settings.getByLabel('見出し', { exact: true }),
+    'リングライト R1｜撮影・配信用の調光LEDライト',
+  );
+  await studio.saved();
   await snap(studio.right, 'page-settings', { mobile: true });
+  await studio.open('構成');
+  await expect(studio.pageButton('リングライト R1', 'ring-light')).toBeVisible();
   if (isMobile()) await expectNoHorizontalOverflow(page);
   await page.getByRole('link', { name: '公開', exact: true }).click();
   await page.getByRole('button', { name: '公開する', exact: true }).click();
@@ -363,12 +363,10 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
 
   // 下書きにだけあるページは公開されず、サイトマップにも載らない
   await page.goto(s.studio);
-  await studio.openLeft();
-  const addPage = page.getByRole('form', { name: 'ページを追加' });
-  await addPage.getByLabel('タイトル').fill('準備中の新製品');
-  await addPage.getByLabel('URL').fill('coming-soon');
-  await addPage.getByRole('button', { name: '追加' }).click();
-  await expect(studio.pages).toContainText('/coming-soon');
+  await studio.addPage({ title: '準備中の新製品', slug: 'coming-soon', kind: 'product' });
+  await studio.open('構成');
+  await expect(studio.pageButton('準備中の新製品', 'coming-soon')).toBeVisible();
+  await studio.saved();
   const sitemap = await siteGet(`${s.publicUrl}sitemap.xml`);
   expect(sitemap.status).toBe(200);
   const xml = sitemap.body.toString('utf8');
@@ -657,7 +655,7 @@ test('計測の同意に従って実測・データなし・未接続を区別�
 
   // 下書きの版の履歴に「改善案」として残り、公開するまで公開ページは変わらない
   await page.goto(s.studio);
-  await new Studio(page).openRight('履歴');
+  await new Studio(page).open('履歴');
   await expect(page.getByLabel('版の履歴').locator('li').first()).toContainText('改善案');
   const draft = await s.site.draft();
   const product = (draft.document.pages as unknown as SitePage[]).find((p) => p.slug === 'r1')!;

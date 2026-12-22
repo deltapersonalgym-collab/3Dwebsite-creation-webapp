@@ -24,7 +24,7 @@ const KANA = /[぀-ヿ]/;
 const HANGUL = /[가-힯]/;
 /** 辞書にないキー（「studio.bar.undo」のような表示） */
 const MISSING_KEY =
-  /\b(common|auth|nav|errors|sites|studio|editor|publish|org|content|extend)\.[a-z][A-Za-z0-9_]*\.[A-Za-z0-9_.]+\b/;
+  /\b(common|auth|nav|errors|errorPage|sites|studio|canvas|panels|inspector|editor|publish|org|content|extend)\.[a-z][A-Za-z0-9_]*\.[A-Za-z0-9_.]+\b/;
 
 const BRIEF_JA =
   '店舗・オフィス向けのLED照明メーカー「ヒカリ照明」です。主力製品のリングライト R1（直径45cm、調光・調色対応）を紹介し、設備担当者からの資料請求につなげたい。';
@@ -74,7 +74,7 @@ async function chromeText(page: Page) {
     const clone = document.body.cloneNode(true) as HTMLElement;
     clone
       .querySelectorAll(
-        '[data-testid="preview"], .vx-sitecard__thumb, script, style, [data-user-content], .vx-topbar__site, .vx-sitecard__title, option',
+        '[data-testid="preview"], .vx-sitecard__thumb, script, style, [data-user-content], .vx-sitecard__title, option',
       )
       .forEach((n) => n.remove());
     return clone.innerText;
@@ -123,12 +123,17 @@ test('韓国語の管理画面で、英語だけのサイトを新規に作る�
     await page.waitForURL(/\/sites\/[^/]+$/);
     const studio = new Studio(page);
     await expect(studio.preview).toBeVisible();
-    await expect(page.getByTestId('edit-lang')).toHaveValue('en');
+    // サイトの言語は英語だけ（言語が1つのサイトには、言語の切り替えを出さない）
+    await studio.ready();
+    await page.locator('.vx-rail').getByRole('button', { name: '언어', exact: true }).click();
+    const languages = page.getByRole('complementary', { name: '언어', exact: true });
+    await expect(languages.locator('li[data-lang]')).toHaveCount(1);
+    await expect(languages.locator('li[data-lang="en"]')).toContainText('English');
+    await expect(languages.locator('li[data-lang="en"]')).toContainText('기본 언어');
+    await expect(page.getByTestId('edit-lang')).toHaveCount(0);
 
     // AI の初稿：依頼は韓国語の画面から。サイトの文章は英語
-    await page.getByRole('button', { name: '설정 표시 전환' }).isVisible();
-    if (studio.narrow) await page.getByRole('button', { name: '설정 표시 전환' }).click();
-    await page.getByRole('tab', { name: 'AI', exact: true }).click();
+    await studio.open('AI');
     const panel = page.getByRole('region', { name: 'AI에 요청' });
     await panel.getByRole('radio', { name: /초안 만들기/ }).check();
     await panel
@@ -195,10 +200,9 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     const studio = new Studio(page);
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
 
-    await studio.openRight('言語');
-    const add = page.getByRole('form', { name: '言語を追加' });
-    await add.getByLabel('言語を追加').selectOption('ko');
-    await add.getByRole('button', { name: '追加' }).click();
+    await studio.open('言語');
+    await page.getByRole('button', { name: '言語を追加' }).click();
+    await page.getByRole('menuitem', { name: '한국어' }).click();
     await expect(page.getByTestId('translation-banner')).toBeVisible();
     await expect(page.getByTestId('edit-lang')).toHaveValue('ko');
     await page.getByRole('button', { name: /AIで訳を作る/ }).click();
@@ -244,12 +248,10 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     expect((await fetchSite(`${publicBase}/`)).text).toBe(publicBefore);
 
     // 3D の変更の範囲は「全言語に反映／この言語のみ」を編集の前に示す
-    await studio.openLeft();
-    await studio.left.getByRole('button', { name: /^3D演出/ }).click();
-    await studio.openRight('設定');
+    await studio.sceneForm();
     const scope = page.getByTestId('scene-scope');
-    await expect(scope.getByLabel('全言語に反映')).toBeChecked();
-    await expect(scope.getByLabel(/この言語のみ/)).toBeVisible();
+    await expect(scope.getByRole('radio', { name: '全言語に反映' })).toBeChecked();
+    await expect(scope.getByRole('radio', { name: /この言語のみ/ })).toBeVisible();
   });
 
   test('韓国語の入力（IME）：変換中は確定・自動保存しない。確定 → 保存 → 取り消し → 再読込', async ({
@@ -304,11 +306,10 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     page.on('dialog', (d) => void d.accept());
     const studio = new Studio(page);
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
-    await studio.openRight('言語');
+    await studio.open('言語');
     // 英語版を足して訳を作る（公開しない）
-    const add = page.getByRole('form', { name: '言語を追加' });
-    await add.getByLabel('言語を追加').selectOption('en');
-    await add.getByRole('button', { name: '追加' }).click();
+    await page.getByRole('button', { name: '言語を追加' }).click();
+    await page.getByRole('menuitem', { name: 'English' }).click();
     await expect(page.getByTestId('lang-en-summary')).toBeVisible();
     await page
       .locator('li[data-lang="en"]')

@@ -7,7 +7,7 @@ import {
 import { expect, test, type BrowserContext, type Cookie, type Page } from '@playwright/test';
 import { buildTestGlb } from '../test/glb';
 import { PNG_1x1 } from '../test/factories';
-import { Studio } from './studio';
+import { Studio, write } from './studio';
 import {
   apiSignUp,
   expectNoHorizontalOverflow,
@@ -425,34 +425,127 @@ test('スタジオで回転を半分にする（対象は回転速度だけ）�
   const studio = new Studio(page);
   await studio.selectPage('リングライト R1', 'r1');
   const form = await studio.sceneForm();
-  // 3D を選んで開いたときは詳しい設定が最初から開いている
-  const speed = form.getByLabel('回転速度（回/分）');
+  const speed = form.getByRole('spinbutton', { name: '回転速度（回/分）' });
   await expect(speed).toBeVisible();
   await expect(speed).toHaveValue('6');
-  await speed.fill('3');
-  await form.getByRole('button', { name: '3D演出を保存' }).click();
-  const status = studio.ok;
-  await expect(status).toContainText('「リングライト R1」の3D演出の回転速度を変更');
-  // 変更は1件だけ（知らせの変更の一覧に区切りがない）
-  await expect(status.locator('.vx-toast__changes')).toContainText('回転速度');
-  await expect(status.locator('.vx-toast__changes')).not.toContainText('、');
-  await expect(await previewScene(page)).toHaveAttribute('data-rotate-rpm', '3', {
-    timeout: 15_000,
-  });
+  // 3Dを選んでいる間は、向きを直せるように止まっている
+  const scene = await previewScene(page);
+  await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 15_000 });
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '0');
+  const before = (await site.draft()).revision.number;
+  await write(speed, '3');
+  // 動きを変えると、新しい速さでしばらく回って見せる
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '3');
+  await studio.revision(before + 1);
+  await studio.saved();
+  // 履歴に1つの版として残り、変わった所は回転速度の1件だけ
+  await studio.open('履歴');
+  const newest = page.getByLabel('版の履歴').locator(':scope > li').first();
+  await expect(newest).toContainText('「リングライト R1」の3D演出の回転速度を変更');
+  await newest.locator('.vx-history__open').click();
+  const changes = newest.getByRole('list', { name: `版 ${before + 1} で変わったところ` });
+  await expect(changes.getByRole('listitem')).toHaveCount(1);
+  await expect(changes.getByRole('listitem')).toContainText('回転速度');
+  await studio.closeSheets();
+  // その後はまた止まる。「動きを確認」では、公開したときと同じように回る
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '0');
+  await studio.play();
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '3');
+  await studio.stopPlaying();
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '0');
   const latest = await site.draft();
   const prod = (latest.document.pages as unknown as SitePageDef[]).find((p) => p.slug === 'r1')!;
   expect(prod.scene!.motion.rotateSpeed).toBe(3);
   expect(prod.scene!.model!.animation).toEqual({ autoplay: true });
 
   // ブランドの主色を変えるとプレビューに反映される
-  await studio.openRight('デザイン');
-  await page.getByLabel('主色（ボタン・リンク）').fill('#0f766e');
-  await page.getByRole('button', { name: 'デザインを保存' }).click();
-  await expect(status).toContainText('デザインの主色を変更');
+  const design = await studio.open('デザイン');
+  await write(design.getByLabel('主色', { exact: true }), '#0f766e');
+  await studio.revision(before + 2);
+  await studio.saved();
   await expect(page.getByTestId('preview').locator('.site-root')).toHaveCSS(
     '--site-primary',
     '#0f766e',
   );
+});
+
+test('3Dモデルがなくても、内蔵の部品を足し、つかんで動かし、1つずつ取り消せる', async ({
+  page,
+  context,
+}) => {
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, '部品で作る3D');
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  const objects = async () => {
+    const d = await site.draft();
+    const home = (d.document.pages as unknown as SitePageDef[])[0]!;
+    return { number: d.revision.number, all: home.scene?.objects ?? [] };
+  };
+  const { number: start } = await objects();
+
+  // 3Dのないページに「箱」を足すと、3Dができて、足した部品が選ばれる
+  const add = await studio.open('追加');
+  await add.getByRole('radio', { name: '3D', exact: true }).click();
+  await add
+    .getByRole('region', { name: '立体', exact: true })
+    .getByRole('button', { name: '箱', exact: true })
+    .click();
+  await studio.revision(start + 1);
+  await studio.saved();
+  await studio.closeSheets();
+  const [box] = (await objects()).all;
+  expect(box!.source).toEqual({ kind: 'catalog', key: 'box' });
+  const scene = await previewScene(page);
+  await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 15_000 });
+  await expect(page.getByRole('toolbar', { name: '箱の操作' })).toBeVisible();
+
+  // 矢印のない所では部品そのものをつかめる。つかめる所では、カーソルが変わる
+  const stage = scene.locator('.site-scene__stage');
+  const area = (await scene.locator('.site-scene__canvas').boundingBox())!;
+  let [x, y] = [0, 0];
+  await expect(async () => {
+    for (const [dx, dy] of [
+      [-60, 40],
+      [30, 30],
+      [-45, 30],
+    ] as const) {
+      [x, y] = [area.x + area.width / 2 + dx, area.y + area.height / 2 + dy];
+      await page.mouse.move(x - 2, y);
+      await page.mouse.move(x, y);
+      if ((await stage.evaluate((e) => getComputedStyle(e).cursor)) === 'move') return;
+    }
+    throw new Error('the box cannot be taken hold of');
+  }).toPass({ timeout: 15_000 });
+
+  // 床に立つ部品は、床に沿って動く。途中では保存せず、離したときに1つの版になる
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 6, { steps: 6 });
+  expect((await objects()).number).toBe(start + 1);
+  await page.mouse.up();
+  await studio.revision(start + 2);
+  const dragged = (await objects()).all[0]!;
+  expect(dragged.position[0]).toBeGreaterThan(box!.position[0] + 0.1);
+  expect(dragged.position[1]).toBe(box!.position[1]);
+  expect({ ...dragged, position: null }).toEqual({ ...box, position: null });
+
+  // 矢印キーで少しずつ。続けて押した分は1つの版
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await studio.revision(start + 3);
+  await studio.saved();
+  const nudged = (await objects()).all[0]!;
+  expect(nudged.position[0]).toBeCloseTo(dragged.position[0] + 0.1, 2);
+
+  // 消しても、取り消せば元の場所に戻る。その前の操作も1つずつ取り消せる
+  await page.keyboard.press('Delete');
+  await studio.revision(start + 4);
+  expect((await objects()).all).toEqual([]);
+  for (const [n, before] of [nudged, dragged, box].entries()) {
+    await studio.undo();
+    await studio.revision(start + 5 + n);
+    expect((await objects()).all).toEqual([before]);
+  }
 });
 
 test('旧スキーマ（v1）のサイトを開き、編集して現行版で保存できる', async ({ page, context }) => {
@@ -477,15 +570,19 @@ test('旧スキーマ（v1）のサイトを開き、編集して現行版で保
   expect((await site.draft()).migratedFrom).toBe(1);
 
   await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
-  await expect(page.getByText('旧形式（v1）のデータを現在の形式で読み込みました')).toBeVisible();
+  await expect(
+    page.getByText('以前の形式で作られたサイトを、今の形式に直して開きました。'),
+  ).toBeVisible();
   const studio = new Studio(page);
   await studio.selectPage('リングライト R1', 'r1');
-  await studio.closeLeft();
+  await studio.closeSheets();
   await expect(await previewScene(page)).toHaveAttribute('data-using-model', 'true', {
     timeout: 15_000,
   });
+  const before = (await site.draft()).revision.number;
   await studio.editSection(0, '見出し', 'リングライト R1（改訂）');
-  await expect(studio.ok).toContainText('保存しました');
+  await studio.revision(before + 1);
+  await studio.saved();
 
   const after = await site.draft();
   expect(after.migratedFrom).toBeNull();
@@ -496,5 +593,6 @@ test('旧スキーマ（v1）のサイトを開き、編集して現行版で保
   expect(p.scene!.display).toEqual({ desktop: 'banner', mobile: 'banner' });
   // 再読込後も現行形式のまま表示できる
   await page.reload();
-  await expect(page.getByText('旧形式（v1）')).toHaveCount(0);
+  await studio.ready();
+  await expect(page.getByText('以前の形式で作られたサイト')).toHaveCount(0);
 });
