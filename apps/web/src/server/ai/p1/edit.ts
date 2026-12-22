@@ -1,4 +1,4 @@
-import type { EditOp, SiteDocument } from '@mirai/site-schema';
+import { defaultLang, type EditOp, type SiteDocument } from '@mirai/site-schema';
 import { z } from 'zod';
 import { SECTION_CATALOG } from '../catalog';
 import {
@@ -430,7 +430,7 @@ export async function runEditP1(
   const totals = emptyTotals();
   const maxRepairs = opts.maxRepairs ?? 1;
   const responseLocale = opts.responseLocale ?? 'ja';
-  const contentLocale = opts.contentLocale ?? 'ja';
+  const contentLocale = opts.contentLocale ?? defaultLang(opts.doc);
   if (opts.structured && !(opts.scope?.length && opts.allowedPaths?.length))
     throw new Error('仕組みの部分修正には、範囲（scope）と項目の指定（allowedPaths）が必要です');
   const read = opts.structured

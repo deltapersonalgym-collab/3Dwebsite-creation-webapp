@@ -1110,7 +1110,9 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                   scope: run.scope,
                   allowedPaths: run.allowedPaths,
                   responseLocale: asLocale(run.responseLocale),
-                  contentLocale: asLocale(run.contentLocale),
+                  // 省略した部分修正は、サイトの既定の言語の文章を変える（初稿と同じ。日本語と決めつけると、韓国語・英語の
+                  // サイトで新しい文言の検査が外れ、モデルにも違う言語を伝えていた。P1-C-002）
+                  contentLocale: editLang ?? defaultLang(doc),
                 });
       } catch (raw) {
         // ワーカーの中断（利用者の中止・制限時間・ロック喪失）を推論の失敗と区別する

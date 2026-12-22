@@ -361,7 +361,7 @@ export async function runEdit(opts: PipelineOptions & EditOptions): Promise<Outc
     scope: opts.scope,
     allowedPaths: opts.allowedPaths ?? null,
     responseLocale: opts.responseLocale ?? 'ja',
-    contentLocale: opts.contentLocale ?? 'ja',
+    contentLocale: opts.contentLocale ?? defaultLang(opts.doc),
     doc: opts.doc,
     facts: opts.facts,
   });
