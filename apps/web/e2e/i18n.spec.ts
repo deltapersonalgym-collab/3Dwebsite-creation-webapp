@@ -263,6 +263,7 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     await page.context().addCookies(cookies);
     const studio = new Studio(page);
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
+    await studio.ready();
     await page.getByTestId('edit-lang').selectOption('ko');
     await expect(page.getByTestId('translation-banner')).toBeVisible();
     // 1行の項目（見出し）：ふだんは Enter で確定するので、変換中の Enter で確定しないことを確かめられる

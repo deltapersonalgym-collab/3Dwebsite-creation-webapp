@@ -283,9 +283,9 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
         sections: [
           k.hero(
             [
-              '音を、部屋の真ん中に。',
+              '音を、\n部屋の真ん中に。',
               'Sound from the middle of the room.',
-              '소리를, 방\u00a0한가운데에.',
+              '소리를,\n방 한가운데에.',
             ],
             [
               'どの向きからも同じように聞こえる、円筒形のスピーカーです。',

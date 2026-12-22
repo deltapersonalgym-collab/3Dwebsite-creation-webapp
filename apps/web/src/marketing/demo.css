@@ -30,6 +30,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.demo-bar p > [aria-hidden] {
+  display: none;
+}
 .demo-bar__home {
   display: flex;
   color: var(--vx-text);
@@ -55,8 +58,12 @@
     gap: 12px;
     padding: 0 12px 0 20px;
   }
-  .demo-bar__home {
+  .demo-bar__home,
+  .demo-bar p > :not([aria-hidden]) {
     display: none;
+  }
+  .demo-bar p > [aria-hidden] {
+    display: inline;
   }
   .demo-bar__back {
     justify-content: center;

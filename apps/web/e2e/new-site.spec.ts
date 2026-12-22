@@ -36,7 +36,7 @@ test('a new site: look at a template, type a name, and find the site in the list
   await snap(page, 'site-template', { mobile: true });
 
   // Its links lead to its own pages, not away from here
-  await expect(view.getByRole('heading', { level: 1 })).toContainText('音を、部屋の');
+  await expect(view.getByRole('heading', { level: 1 })).toContainText('部屋の真ん中に');
   if (page.viewportSize()!.width > 900) {
     await view.getByRole('navigation').getByRole('link', { name: 'お問い合わせ' }).click();
     await expect(view.getByRole('heading', { level: 1 })).toHaveText('お問い合わせ');

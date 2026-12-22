@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { useT } from '@/i18n/client';
 import { useStudio } from '../context';
-import { fieldChanges, readPath, textFieldsOf, type TextField } from '../model';
+import { fieldChanges, readPath, textFieldsOf, tidyBreaks, type TextField } from '../model';
 import { boxOf, sectionEl } from './dom';
 import type { Box } from './geometry';
 
@@ -72,11 +72,10 @@ function look(el: HTMLElement, multiline: boolean): CSSProperties {
   return style as CSSProperties;
 }
 
-const textOf = (el: HTMLElement, multiline: boolean) => {
+const textOf = (el: HTMLElement, field: TextField) => {
   const v = el.innerText.replace(/\r/g, '');
-  return multiline
-    ? v.replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '')
-    : v.replace(/\s*\n+\s*/g, ' ').trim();
+  if (field.multiline) return v.replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '');
+  return field.breaks ? tidyBreaks(v) : v.replace(/\s*\n+\s*/g, ' ').trim();
 };
 
 /**
@@ -175,7 +174,7 @@ export function InlineText({
       { op: 'update_section', pageId, sectionId, changes, ...(unset?.length ? { unset } : {}) },
     ];
   };
-  const read = () => textOf(box.current!, field.multiline).slice(0, field.max);
+  const read = () => textOf(box.current!, field).slice(0, field.max);
   const save = () => {
     clearTimeout(timer.current);
     const text = read();
@@ -201,7 +200,7 @@ export function InlineText({
   const input = () => {
     const el = box.current!;
     // Letters beyond the limit are not taken, the caret stays where it is
-    if (textOf(el, field.multiline).length > field.max) {
+    if (textOf(el, field).length > field.max) {
       if (!composing.current) document.execCommand('undo');
       return;
     }
@@ -230,8 +229,14 @@ export function InlineText({
       contentEditable="plaintext-only"
       suppressContentEditableWarning
       role="textbox"
-      aria-multiline={field.multiline}
-      aria-label={t(field.multiline ? 'studio.inline.labelMultiline' : 'studio.inline.label')}
+      aria-multiline={field.multiline || field.breaks || false}
+      aria-label={t(
+        field.multiline
+          ? 'studio.inline.labelMultiline'
+          : field.breaks
+            ? 'studio.inline.labelHeading'
+            : 'studio.inline.label',
+      )}
       spellCheck={false}
       lang={lang}
       style={{ ...style, left: at.x, top: at.y, width: at.w, minHeight: at.h }}
@@ -250,7 +255,9 @@ export function InlineText({
         if (e.key === 'Escape') {
           e.preventDefault();
           close(false);
-        } else if (e.key === 'Enter' && (!field.multiline || e.metaKey || e.ctrlKey)) {
+        } else if (e.key === 'Enter') {
+          const newLine = field.multiline || (field.breaks && e.shiftKey);
+          if (newLine && !e.metaKey && !e.ctrlKey) return;
           e.preventDefault();
           close(true);
         }

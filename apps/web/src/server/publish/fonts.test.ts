@@ -74,7 +74,8 @@ function* lettersOf(
     const weights = [run.weight === 'theme' ? headingWeight : run.weight, run.phone ?? []];
     for (const weight of weights.flat()) {
       const read = readerOf(font, weight);
-      for (const letter of run.text)
+      // A line break is not a letter
+      for (const letter of run.text.replaceAll('\n', ''))
         yield { letter, file: read(letter), first: run.first && weight !== run.phone };
     }
   }

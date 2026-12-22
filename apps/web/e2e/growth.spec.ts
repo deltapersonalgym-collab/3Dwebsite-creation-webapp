@@ -598,18 +598,20 @@ test('計測の同意に従って実測・データなし・未接続を区別�
   const second = ok.page.waitForRequest((r) => r.url().endsWith('/_m/e'));
   await followMenu(ok.page, '製品');
   await second;
-  await ok.ctx.close();
 
+  // The visitor stays until both views have arrived: a closed browser drops what it is still sending
   await expect
     .poll(
       async () => {
         await page.reload();
-        return analytics.locator('[data-state]').getAttribute('data-state');
+        await expect(analytics.locator('[data-state]')).toBeVisible();
+        return (await analytics.getByTestId('pageviews').allTextContents()).join();
       },
       { timeout: 30_000 },
     )
-    .toBe('measured');
-  await expect(analytics.getByTestId('pageviews')).toHaveText('2');
+    .toBe('2');
+  await ok.ctx.close();
+  await expect(analytics.locator('[data-state]')).toHaveAttribute('data-state', 'measured');
   await expect(analytics.getByTestId('entrances')).toHaveText('1');
   await expect(analytics.getByTestId('sources')).toContainText('直接');
 

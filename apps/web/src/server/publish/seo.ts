@@ -2,7 +2,13 @@
  * 検索エンジン・AI 向けの情報（説明文、構造化データ、サイトマップ、robots.txt、旧URLの転送）。
  * 構造化データは本文と同じ設計データからだけ作る。本文に出ていない事実を構造化データだけに載せない。
  */
-import { SITE_LANGS, type AssetRef, type Page, type SiteDocument } from '@mirai/site-schema';
+import {
+  oneLine,
+  SITE_LANGS,
+  type AssetRef,
+  type Page,
+  type SiteDocument,
+} from '@mirai/site-schema';
 import { pageDescription, pageTitle, type DescriptionSource } from '@/site-renderer/page-text';
 import type { PublicationManifest } from '../db/schema';
 
@@ -115,7 +121,7 @@ export function structuredData({
   }
 
   const hero = page.sections.find((s) => s.type === 'hero');
-  const mainName = hero?.type === 'hero' ? hero.props.heading : page.title;
+  const mainName = hero?.type === 'hero' ? oneLine(hero.props.heading) : page.title;
   if (page.kind === 'product') {
     // 仕様は本文の表と同じ値だけを載せる（価格・在庫は本文の仕様にない限り載せない）
     const properties = page.sections.flatMap((s) =>

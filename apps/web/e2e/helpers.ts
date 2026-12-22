@@ -82,6 +82,19 @@ export async function verifyEmail(request: APIRequestContext, email: string) {
   expect(res.status(), await res.text()).toBe(200);
 }
 
+/**
+ * As if the visitor had asked for the 3D before. The browsers of the tests have no graphics chip, and
+ * there a scene with a picture shows only the picture until then.
+ */
+export const ask3d = (on: Page | BrowserContext) =>
+  on.addInitScript(() => {
+    try {
+      sessionStorage.setItem('voxigon-3d', 'on');
+    } catch {
+      // Pages without an origin have no storage
+    }
+  });
+
 /** サイトの下書きを API で編集する（基準版を追跡する） */
 export class SiteApi {
   head = '';

@@ -423,7 +423,6 @@
 }
 .home-pictures .site-root .site-section .site-heading {
   font-size: clamp(24px, 2.35vw, 40px);
-  white-space: pre-line;
 }
 .home-pictures .site-root .site-section:first-of-type .site-heading {
   font-size: clamp(30px, 3.6vw, 60px);

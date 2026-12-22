@@ -51,6 +51,10 @@
   letter-spacing: var(--site-heading-tracking, 0.01em);
   text-wrap: balance;
 }
+/* A heading keeps the line breaks that somebody has written */
+.site-root :is(h1, h2) {
+  white-space: pre-line;
+}
 .site-root h1 {
   line-height: 1.28;
 }
@@ -875,6 +879,12 @@ h1.site-heading {
   padding: 0;
   background: transparent;
 }
+/* On the picture of a scene whose 3D waits for somebody to ask for it */
+.site-scene__button--start {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+}
 /* Holds the row's height until the pause button exists, so that nothing below it moves */
 .site-scene__button--reserve {
   display: inline-block;
@@ -1471,8 +1481,14 @@ h1.site-heading {
     min-height: 44px;
     border-color: transparent;
   }
+  .site-scene:not([data-layout='block']) .site-scene__button--start {
+    top: 64px;
+    right: 12px;
+    bottom: auto;
+  }
   @supports (grid-template-rows: subgrid) {
-    .site-stage[data-room] .site-scene__button--icon {
+    .site-stage[data-room]
+      .site-scene__button:is(.site-scene__button--icon, .site-scene__button--start) {
       position: relative;
       inset: auto;
       grid-area: var(--room) / 1;

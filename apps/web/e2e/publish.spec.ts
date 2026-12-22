@@ -210,9 +210,10 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   expect(html).toContain(`<link rel="canonical" href="${publicUrl}">`);
   await expect(visitor.getByRole('heading', { level: 1 }).first()).toHaveText('はじめての公開');
   await visitor.goto(`${publicUrl}r1`);
-  await expect(visitor.locator('.site-scene')).toHaveAttribute('data-scene-state', 'ready', {
-    timeout: 20_000,
-  });
+  // This browser has no graphics chip: the picture stays until the visitor asks for the 3D
+  const scene = visitor.locator('.site-scene');
+  await scene.getByRole('button', { name: '3Dで表示' }).click();
+  await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 20_000 });
   const missing = (await visitor.goto(`${publicUrl}no-such-page`))!;
   expect(missing.status()).toBe(404);
   const health = await visitor.goto(`${publicUrl}_m/health`);

@@ -26,6 +26,7 @@ import { PNG_1x1 } from '../test/factories';
 import {
   adminCli,
   apiSignUp,
+  ask3d,
   fetchSite,
   PASSWORD,
   SiteApi,
@@ -237,6 +238,7 @@ test.describe('response headers', () => {
   test('no page is blocked by its own policy', async ({ browser, page, context }) => {
     test.setTimeout(120_000);
     const violations = await watchViolations(context);
+    await ask3d(context);
     const open = async (url: string, status = 200) => {
       expect((await page.goto(url))!.status(), url).toBe(status);
       await expect(page.getByRole('heading', { level: 1 }).first(), url).toBeVisible();
@@ -285,6 +287,7 @@ test.describe('response headers', () => {
     // The published site, as a visitor without a session
     const visitor = await browser.newContext({ locale: 'ja-JP' });
     const onSite = await watchViolations(visitor);
+    await ask3d(visitor);
     const published = await visitor.newPage();
     await published.goto(`${fx.siteUrl}/`);
     await ready(published);
