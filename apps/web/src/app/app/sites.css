@@ -1,4 +1,4 @@
-/* サイト一覧：実際のトップページを縮小して並べる */
+/* The list of sites: the real front page of each one, drawn small */
 .vx-create {
   display: flex;
   align-items: flex-end;
@@ -17,32 +17,35 @@
   padding: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 18px;
+  gap: 32px 24px;
 }
 .vx-sitecard {
-  background: var(--vx-surface);
-  border: 1px solid var(--vx-line);
-  border-radius: var(--vx-radius);
-  overflow: hidden;
   display: grid;
-  grid-template-rows: auto 1fr;
-  transition:
-    box-shadow 0.15s var(--vx-ease),
-    border-color 0.15s;
-}
-.vx-sitecard:hover {
-  border-color: var(--vx-line-strong);
-  box-shadow: var(--vx-shadow-2);
+  gap: 12px;
+  align-content: start;
 }
 .vx-sitecard__thumb {
   display: block;
   position: relative;
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  background: var(--vx-paper);
-  border-bottom: 1px solid var(--vx-line);
+  background: var(--vx-panel);
+  border-radius: var(--vx-radius);
 }
-/* 設計幅1280pxで描いて、カードの幅に縮める（端末別の構図は設計幅で決まる） */
+/* A hairline over the picture, so that white and black sites both end somewhere */
+.vx-sitecard__thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: inherit;
+  pointer-events: none;
+  transition: border-color 0.12s var(--vx-ease);
+}
+.vx-sitecard:hover .vx-sitecard__thumb::after {
+  border-color: rgb(255 255 255 / 0.4);
+}
+/* Drawn 1280px wide and scaled to the card: the composition depends on the design width */
 .vx-sitecard__render {
   position: absolute;
   top: 0;
@@ -51,32 +54,28 @@
   pointer-events: none;
 }
 .vx-sitecard__body {
-  padding: 14px 16px 16px;
   display: grid;
-  gap: 6px;
+  gap: 4px;
   align-content: start;
 }
 .vx-sitecard__title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
 }
 .vx-sitecard__title a {
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 500;
   color: var(--vx-text);
   text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vx-sitecard__title a:hover {
-  text-decoration: underline;
-}
 .vx-sitecard__actions {
-  margin-top: 6px;
+  margin-top: 8px;
 }
-
 .vx-sitecard__hit {
   position: absolute;
   inset: 0;

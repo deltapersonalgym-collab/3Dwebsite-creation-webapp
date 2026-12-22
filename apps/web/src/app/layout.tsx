@@ -4,6 +4,7 @@ import { I18nProvider } from '@/i18n/client';
 import { messagesFor } from '@/i18n/messages';
 import { getUiLocale } from '@/i18n/server';
 import { PRODUCT_NAME } from '@/lib/brand';
+import { displayFont, textFont } from '@/lib/fonts';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const locale = await getUiLocale();
   return (
-    <html lang={locale}>
+    <html lang={locale} className={`${textFont.variable} ${displayFont.variable}`}>
       <body>
         <I18nProvider locale={locale} messages={messagesFor(locale)}>
           {children}

@@ -6,8 +6,8 @@ import { UI_LOCALE_LABELS, UI_LOCALES, type UiLocale } from '@/i18n/locales';
 import { Icon } from './Icon';
 
 /**
- * 管理画面の表示言語の切り替え（ログイン前・後の両方）。選択肢は各言語の自称で出す。
- * 切り替えても画面は再読込しない（編集中の内容・選択・履歴を保つ）。
+ * Changes the language of the screens, before and after signing in. Each choice is written in its
+ * own language. The page is not reloaded, so edits, the selection and the history stay.
  */
 export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
   const t = useT();
@@ -41,6 +41,7 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
           </option>
         ))}
       </select>
+      <Icon name="chevronDown" size={12} />
     </span>
   );
 }

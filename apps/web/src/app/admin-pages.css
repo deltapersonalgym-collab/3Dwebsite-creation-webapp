@@ -1,66 +1,6 @@
-/* 制作スタジオ：AIに依頼 */
-.ai-panel {
-  padding: 14px;
-  border-color: #c7d2fe;
-  background: #f8faff;
-}
-.ai-panel textarea {
-  resize: vertical;
-}
-.ai-panel__run {
-  border-top: 1px solid var(--color-border);
-  padding-top: 10px;
-  gap: 8px;
-}
-.ai-panel__instruction {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-}
-.ai-panel__changes {
-  margin: 0;
-  padding-left: 18px;
-}
-.ai-panel__history-item {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  justify-content: flex-start;
-  flex: 1;
-  min-width: 0;
-}
-.ai-panel__progress {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.ai-panel__progress > span:last-child {
-  flex: 1;
-  min-width: 0;
-}
-.ai-panel__spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid #c7d2fe;
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: ai-spin 0.8s linear infinite;
-  flex: none;
-  margin-top: 3px;
-}
-@keyframes ai-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ai-panel__spinner {
-    animation: none;
-  }
-}
+/* Styles of single admin pages. Shared parts live in admin.css. */
 
-/* 公開画面：カード内の段落・見出しの余白は adm-stack の間隔だけにする */
+/* ---- Publishing ---- */
 .publish-page p,
 .publish-page .adm-h2 {
   margin: 0;
@@ -69,21 +9,24 @@
   margin: 4px 0 0;
   padding-left: 1.2em;
 }
-.publish-seo summary {
+.publish-seo summary,
+.fact-sync summary {
   cursor: pointer;
-  font-weight: 600;
+  font-weight: 500;
 }
 .publish-seo__scroll {
   overflow-x: auto;
   margin-top: 8px;
 }
 .publish-seo .adm-badge {
-  margin-left: 6px;
+  margin-left: 8px;
 }
+
+/* ---- Business facts ---- */
 .fact-sync__item {
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 12px;
+  padding: 16px;
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius);
 }
 .fact-sync__scroll,
 .facts__scroll {
@@ -96,28 +39,27 @@
 .fact-sync__history li {
   margin-bottom: 6px;
 }
-.fact-sync summary {
-  cursor: pointer;
-  font-weight: 600;
-}
 .fact-sync p {
   margin: 0;
 }
 
-/* フォームの受信設定・受信一覧（M06） */
+/* ---- Forms: settings and received messages ---- */
 .forms-admin__forms {
   margin: 0;
   padding-left: 1.2em;
 }
-.forms-admin__secret {
+.forms-admin__secret,
+.ext-dev__secret {
   display: block;
-  padding: 8px;
   margin: 4px 0 8px;
-  background: var(--color-surface, #fff);
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
   word-break: break-all;
   user-select: all;
+  background: var(--vx-field);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius-s);
 }
 .forms-admin__webhook {
   flex-wrap: wrap;
@@ -130,9 +72,12 @@
   display: grid;
   gap: 4px;
 }
+.forms-admin__fields > * {
+  min-width: 0;
+}
 .forms-admin__fields dt {
-  font-size: 0.85em;
-  color: var(--color-muted, #5f6368);
+  font-size: 12px;
+  color: var(--vx-text-3);
 }
 .forms-admin__fields dd {
   margin: 0;
@@ -140,7 +85,14 @@
   max-width: 420px;
   overflow-wrap: anywhere;
 }
-/* 幅の狭い画面では、受信ごとに「受付・内容・送付」を縦に並べる（列を細くして1文字ずつ折り返さない） */
+.forms-admin__deliveries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+/* On a phone each message is a block instead of a row with columns one character wide */
 @media (max-width: 640px) {
   .forms-admin__scroll thead {
     display: none;
@@ -152,49 +104,44 @@
     display: block;
   }
   .forms-admin__scroll tr {
-    padding: 8px 0;
-    border-bottom: 1px solid var(--color-border);
+    padding: 12px 0;
+    border-bottom: 1px solid var(--vx-line);
   }
   .forms-admin__scroll td {
     border: 0;
     padding: 4px 0;
   }
 }
-.forms-admin__deliveries {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 6px;
-}
 
-/* 成果（M06） */
+/* ---- Results ---- */
 .insights__figures {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 32px;
+  gap: 16px 40px;
   margin: 0;
 }
 .insights__figures dt {
-  font-size: 0.85em;
-  color: var(--color-muted);
+  font-size: 12px;
+  color: var(--vx-text-2);
 }
 .insights__figures dd {
   margin: 0;
-  font-size: 1.4rem;
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
 .insights__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 16px;
+  gap: 16px 40px;
 }
 .insights__grid caption,
 .insights__evidence caption,
 .insights .adm-table caption {
-  text-align: left;
-  font-weight: 600;
   padding: 4px 0;
+  text-align: left;
+  font-weight: 500;
 }
 .insights__list {
   margin: 0;
@@ -211,10 +158,9 @@
   align-items: flex-start;
 }
 .insights__proposal {
-  border-top: 1px solid var(--color-border);
-  padding-top: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--vx-line);
 }
-/* 案ごとの操作（長い文言のリンク）は幅の狭い画面で折り返す */
 .insights__proposal .adm-btn {
   white-space: normal;
   text-align: left;
@@ -222,18 +168,20 @@
 .insights__change textarea,
 .insights__change input {
   width: 100%;
-  box-sizing: border-box;
+  padding: 7px 10px;
   font: inherit;
-  padding: 6px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
+  color: var(--vx-text);
+  background: var(--vx-field);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius-s);
 }
 .insights__h3 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 15px;
+  font-weight: 600;
 }
 
-/* 拡張の導入・開発・審査（M07） */
+/* ---- Extensions: installing, developing, reviewing ---- */
 .ext-admin__perms {
   margin: 0;
   padding-left: 1.2em;
@@ -241,10 +189,12 @@
   gap: 4px;
 }
 .ext-admin__perms .adm-badge {
-  margin-left: 6px;
+  margin-left: 8px;
 }
 .ext-admin__consent {
-  border: 2px solid var(--color-accent);
+  padding: 20px;
+  border: 1px solid var(--vx-line-strong);
+  border-radius: var(--vx-radius);
 }
 .ext-admin__catalog {
   list-style: none;
@@ -266,33 +216,25 @@
   overflow-x: auto;
 }
 .ext-admin__error {
-  color: var(--color-danger);
-}
-.ext-dev__secret {
-  display: block;
-  padding: 8px;
-  margin: 4px 0 8px;
-  background: var(--color-surface, #fff);
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  word-break: break-all;
-  user-select: all;
+  color: var(--vx-danger);
 }
 .ext-dev__issues {
   margin: 0;
   padding-left: 1.2em;
 }
 .ext-dev textarea[name='manifest'] {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
   min-height: 240px;
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
-/* 審査の manifest・拡張の id は幅の狭い画面で折り返す（グリッドの列を押し広げない） */
+/* Long identifiers wrap instead of widening the page */
 .ext-ops pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
   max-width: 100%;
   margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .ext-ops > *,
 .ext-ops .adm-card > *,
@@ -304,14 +246,9 @@
 .ext-dev h2 code {
   overflow-wrap: anywhere;
 }
-/* 審査の画面の項目（増えた権限など長い文言のバッジ）も狭い画面では折り返す */
-.forms-admin__fields > * {
-  min-width: 0;
-}
 .ext-ops dd .adm-badge {
   white-space: normal;
 }
-/* 幅の狭い画面では、配送・版を1件ずつ縦に並べて項目名を添える（列を細くして1文字ずつ折り返さない） */
 @media (max-width: 640px) {
   .ext-table thead {
     display: none;
@@ -322,8 +259,8 @@
     display: block;
   }
   .ext-table tr {
-    padding: 8px 0;
-    border-bottom: 1px solid var(--color-border);
+    padding: 12px 0;
+    border-bottom: 1px solid var(--vx-line);
   }
   .ext-table td {
     border: 0;
@@ -334,13 +271,14 @@
     display: none;
   }
   .ext-table td[data-label]::before {
-    content: attr(data-label) '：';
-    color: var(--color-muted);
-    font-size: 13px;
+    content: attr(data-label) ' ';
+    margin-right: 8px;
+    font-size: 12px;
+    color: var(--vx-text-3);
   }
 }
 
-/* 契約・請求（M08） */
+/* ---- Plan and billing ---- */
 .billing__plans {
   list-style: none;
   margin: 0;
@@ -353,58 +291,42 @@
   align-content: start;
 }
 .billing__plan--current {
-  border: 2px solid var(--color-accent);
+  border-color: var(--vx-text);
 }
 .billing__price {
   margin: 0;
-  font-size: 18px;
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: 20px;
 }
 .billing__limits {
   margin: 0;
   padding-left: 1.2em;
-  font-size: 14px;
+  color: var(--vx-text-2);
 }
 .billing__usage th {
   width: 40%;
-  color: var(--color-text);
+  color: var(--vx-text);
 }
 .billing__meter {
   display: block;
   width: 100%;
   max-width: 320px;
-  height: 8px;
-  margin-top: 4px;
+  height: 4px;
+  margin-top: 8px;
+  accent-color: var(--vx-text);
 }
 .billing__over {
-  color: var(--color-danger);
-  font-weight: 700;
+  color: var(--vx-danger);
 }
 .billing-banner {
   margin: 0;
-  border-radius: 0;
-  border-left: 0;
-  border-right: 0;
   display: flex;
-  gap: 12px;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-}
-.support__thread {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
   gap: 12px;
-}
-.support__msg {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin: 4px 0 0;
-}
-.support__msg--operator {
-  border-left: 4px solid var(--color-accent);
+  border-width: 0 0 1px;
+  border-radius: 0;
 }
 @media (max-width: 640px) {
   .billing__usage th,
@@ -416,7 +338,48 @@
   }
   .billing__usage tr {
     display: block;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--color-border);
+    padding: 12px 0;
+    border-bottom: 1px solid var(--vx-line);
   }
+}
+
+/* ---- Support ---- */
+.support__thread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 24px;
+}
+.support__msg {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.support__msg--operator {
+  padding-left: 16px;
+  border-left: 2px solid var(--vx-text);
+}
+
+/* ---- Operator screens ---- */
+.ops-nav {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+}
+.ops-nav a {
+  padding: 6px 10px;
+  color: var(--vx-text-2);
+  text-decoration: none;
+  white-space: nowrap;
+  border-radius: var(--vx-radius-s);
+}
+.ops-nav a:hover {
+  color: var(--vx-text);
+}
+.ops-nav a[aria-current='page'] {
+  color: var(--vx-text);
+  background: var(--vx-raised);
 }

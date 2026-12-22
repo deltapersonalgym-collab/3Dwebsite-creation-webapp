@@ -1,3 +1,18 @@
+/* Names the studio still uses from the light theme. They go away when the studio is rebuilt. */
+.vx-studio {
+  --vx-ink: var(--vx-text);
+  --vx-muted: var(--vx-text-2);
+  --vx-paper: var(--vx-bg);
+  --vx-surface: var(--vx-panel);
+  --vx-accent: var(--vx-select);
+  --vx-accent-strong: var(--vx-select);
+  --vx-accent-soft: var(--vx-select-soft);
+  --vx-accent-line: var(--vx-select);
+  --vx-shadow-1: none;
+  --vx-shadow-2: var(--vx-float);
+  --color-border: var(--vx-line);
+}
+
 /* 制作スタジオ：上部のバー、左の構成、中央のキャンバス、右の設定 */
 .vx-studio {
   --vx-left: 264px;
