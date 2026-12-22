@@ -10,11 +10,13 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { testDb } from '../../../test/db';
 import { createOwner } from '../../../test/factories';
-import { editFixtureDoc } from '../ai/fixtures';
+import { editFixtureDoc, lightingFacts } from '../ai/fixtures';
+import { BriefPlan, groundPlan, P1_MAX_PAGES, type BriefPlanOk } from '../ai/p1/brief-plan';
+import { FAMILY_GUIDES } from '../ai/p1/guidance';
 import type { Reviewer } from '../ai/p1/render-review';
 import type { CompletionRequest, InferenceProvider } from '../ai/provider';
 import { SimulatedProvider } from '../ai/simulated';
-import { resetConfigForTests } from '../config';
+import { getConfig, resetConfigForTests } from '../config';
 import { aiRuns, jobs, siteRevisions, sites } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { JobError, JobWorker } from '../jobs/worker';
@@ -689,5 +691,460 @@ describe('P1-C-003：中断の後に保存しない・確認の期限とジョ�
     const { job } = await request({ kind: 'draft', instruction: BRIEF });
     expect(job.timeoutMs).toBe(845_000);
     await db.execute(sql`update jobs set status = 'cancelled' where id = ${job.id}`);
+  });
+});
+
+/*
+ * Round 13 of the independent audit, through the same path (requestAiRun -> JobWorker -> runEditP1 -> PostgreSQL):
+ * P1-C-001 (returned), P1-C-006 (new) and feedback 1-4. The tables of sentences are in ai/p1/contract.r13.test.ts.
+ */
+const FEAT = 'sec_feat000001';
+const SECTIONS = `pages[${HOME}].sections[]`;
+const addFeatures = (o: { index?: number; pageId?: string; heading?: string } = {}) => ({
+  op: 'add_section',
+  pageId: o.pageId ?? HOME,
+  ...(o.index === undefined ? {} : { index: o.index }),
+  section: {
+    id: 'sec_newfeat0001',
+    type: 'features',
+    props: {
+      heading: o.heading ?? '新しい特長',
+      items: [{ id: 'itm_newfeat001', title: '省電力', body: '消費電力を抑えます' }],
+    },
+  },
+});
+const moveSection = (sectionId: string, toIndex: number) => ({
+  op: 'move_section',
+  pageId: HOME,
+  sectionId,
+  toIndex,
+});
+
+describe('Round 13, P1-C-001: adding to the section that is named as the owner', () => {
+  const newItem = { id: 'itm_new0000001', title: '新しい項目', body: '説明' };
+  const withItem = () =>
+    update(FEAT, { items: [...(props(editFixtureDoc(), FEAT).items as unknown[]), newItem] });
+  const TEXTS = {
+    item: [
+      ['ja', '特長の部品の項目を追加して'],
+      ['en', 'Add a features section item'],
+      ['ko', '특징 섹션의 항목을 추가해 주세요'],
+    ],
+    heading: [
+      ['ja', '特長の部品の見出しを追加して'],
+      ['en', "Add the features section's heading"],
+      ['ko', '특징 섹션의 제목을 추가해 주세요'],
+    ],
+    button: [
+      ['ja', 'メインビジュアルの部品のボタンを追加して'],
+      ['en', "Add the hero section's button"],
+      ['ko', '히어로 섹션의 버튼을 추가해 주세요'],
+    ],
+  } as const;
+  cases([
+    ...TEXTS.item.map(
+      ([l, instruction]): Case => ({
+        name: `${l}: a new section instead of an item`,
+        body: { instruction, scope: [`section:${FEAT}`] },
+        wrong: out([addFeatures()], `section:${FEAT}`),
+        right: out([withItem()], `section:${FEAT}`),
+        delta: [P(FEAT, 'props.items[]')],
+        check: (d) => expect(types(d)).toEqual(['hero', 'features', 'text']),
+      }),
+    ),
+    ...TEXTS.heading.map(
+      ([l, instruction]): Case => ({
+        name: `${l}: a new section instead of a heading`,
+        doc: headless(FEAT),
+        body: { instruction, scope: [`page:${HOME}`] },
+        wrong: out([addFeatures()], `page:${HOME}`),
+        right: out([update(FEAT, { heading: '特長' })], `page:${HOME}`),
+        delta: [P(FEAT, 'props.heading')],
+        check: (d) => expect(types(d)).toEqual(['hero', 'features', 'text']),
+      }),
+    ),
+    ...TEXTS.button.map(
+      ([l, instruction]): Case => ({
+        name: `${l}: a new section instead of a button`,
+        body: { instruction, scope: [`section:${HERO}`] },
+        wrong: out([addText()], `section:${HERO}`),
+        right: out([update(HERO, { secondaryCta: cta('相談する') })], `section:${HERO}`),
+        delta: [P(HERO, 'props.secondaryCta')],
+        check: (d) => expect(types(d)).toEqual(['hero', 'features', 'text']),
+      }),
+    ),
+  ]);
+
+  it('another section selected, or no such section on the page: asks without inference', async () => {
+    for (const [, instruction] of [...TEXTS.item, ...TEXTS.heading])
+      for (const scope of [`section:${HERO}`, `page:${CONT}`])
+        await expectAsks({ instruction, scope: [scope] });
+    for (const [, instruction] of TEXTS.button)
+      for (const scope of [`section:${FEAT}`, `page:${CONT}`])
+        await expectAsks({ instruction, scope: [scope] });
+  });
+
+  it('wording without a part to put it in: asks without inference in every scope', async () => {
+    for (const instruction of [
+      '特長に「保証あり」を追加して',
+      'Add "Warranty" to the features section',
+      '특징 섹션에 "보증 포함"을 추가해 주세요',
+    ])
+      for (const scope of [`page:${HOME}`, `section:${FEAT}`, `section:${HERO}`, `page:${CONT}`])
+        await expectAsks({ instruction, scope: [scope] });
+  });
+});
+
+describe('Round 13, P1-C-006: a section added at a place', () => {
+  const EXISTING = [
+    ['ja', '特長の部品を一番上に追加して'],
+    ['en', 'Add another features section at the top'],
+    ['ko', '특징 섹션을 맨 위에 추가해 주세요'],
+  ] as const;
+  const ABSENT = [
+    ['ja', 'よくある質問の部品を一番上に追加して'],
+    ['en', 'Add a FAQ section at the top'],
+    ['ko', '자주 묻는 질문 섹션을 맨 위에 추가해 주세요'],
+  ] as const;
+  cases([
+    ...EXISTING.flatMap(([l, instruction]) =>
+      [`page:${HOME}`, `section:${FEAT}`].map(
+        (scope): Case => ({
+          name: `${l} ${scope}: the existing section is moved and nothing is added`,
+          body: { instruction, scope: [scope] },
+          wrong: out([moveSection(FEAT, 0)], scope),
+          right: out([addFeatures({ index: 0 })], scope),
+          delta: [SECTIONS],
+          check: (d) => {
+            expect(types(d)).toEqual(['features', 'hero', 'features', 'text']);
+            expect(d.pages[0]!.sections[2]!.id).toBe(FEAT);
+          },
+        }),
+      ),
+    ),
+    ...ABSENT.map(
+      ([l, instruction]): Case => ({
+        name: `${l}: a type that is not on the page, added at the wrong place`,
+        body: { instruction, scope: [`section:${HERO}`] },
+        wrong: out([addFaq()], `section:${HERO}`),
+        right: out([{ ...addFaq(), index: 0 }], `section:${HERO}`),
+        delta: [SECTIONS],
+        check: (d) => expect(types(d)).toEqual(['faq', 'hero', 'features', 'text']),
+      }),
+    ),
+  ]);
+});
+
+describe('Round 13, feedback 2 and 3: compound requests and added buttons', () => {
+  const both = (heading: string, faq = 'よくある質問') => [update(HERO, { heading }), addFaq(faq)];
+  cases([
+    ...(
+      [
+        ['ja', '見出しを「新しい光」に変えて、よくある質問の部品を追加して', '新しい光'],
+        ['en', 'Change the heading to "New Light" and add a FAQ section', 'New Light'],
+      ] as const
+    ).map(
+      ([l, instruction, heading]): Case => ({
+        name: `${l}: only half of "change the heading and add a section"`,
+        body: { instruction, scope: [`page:${HOME}`] },
+        wrong: out([addFaq()], `page:${HOME}`),
+        right: out(both(heading), `page:${HOME}`),
+        delta: [P(HERO, 'props.heading'), SECTIONS],
+        check: (d) => {
+          expect(props(d, HERO).heading).toBe(heading);
+          expect(types(d)).toEqual(['hero', 'features', 'text', 'faq']);
+        },
+      }),
+    ),
+    ...(
+      [
+        ['ja', '「製品を見る」という製品ページにリンクするボタンを追加して', '製品を見る'],
+        ['en', 'Add a button "See Products" linking to the product page', 'See Products'],
+      ] as const
+    ).map(
+      ([l, instruction, label]): Case => ({
+        name: `${l}: the right destination with another label`,
+        body: { instruction, scope: [`section:${HERO}`] },
+        wrong: out([update(HERO, { secondaryCta: cta('違う文言', PROD) })], `section:${HERO}`),
+        right: out([update(HERO, { secondaryCta: cta(label, PROD) })], `section:${HERO}`),
+        delta: [P(HERO, 'props.secondaryCta')],
+        check: (d) => expect(props(d, HERO).secondaryCta).toEqual(cta(label, PROD)),
+      }),
+    ),
+  ]);
+
+  it('a link to a page that does not exist: asks without inference', async () => {
+    for (const instruction of [
+      'Add a button "Careers" linking to the careers page',
+      '採用ページにリンクするボタンを追加して',
+      '채용 페이지로 연결되는 버튼을 추가해 주세요',
+    ])
+      await expectAsks({ instruction, scope: [`section:${HERO}`] });
+  });
+});
+
+describe('Round 13, feedback 3: where a button leads, and pages named in Japanese with kana', () => {
+  const primary = (o: Props) =>
+    update(HERO, { primaryCta: { ...(props(editFixtureDoc(), HERO).primaryCta as Props), ...o } });
+  const toProduct = { action: { type: 'page', pageId: PROD } };
+  cases([
+    ...(
+      [
+        ['ja', '「相談する」というお問い合わせページへのボタンを追加して', '相談する'],
+        ['en', 'Add a button "Get in touch" linking to contact', 'Get in touch'],
+        ['ko', '"문의하기"라는 문의로 연결되는 버튼을 추가해 주세요', '문의하기'],
+      ] as const
+    ).map(
+      ([l, instruction, label]): Case => ({
+        name: `${l}: a new button with the right label that leads to another page`,
+        body: { instruction, scope: [`section:${HERO}`] },
+        wrong: out([update(HERO, { secondaryCta: cta(label, PROD) })], `section:${HERO}`),
+        right: out([update(HERO, { secondaryCta: cta(label, CONT) })], `section:${HERO}`),
+        delta: [P(HERO, 'props.secondaryCta')],
+        check: (d) => expect(props(d, HERO).secondaryCta).toEqual(cta(label, CONT)),
+      }),
+    ),
+    ...(
+      [
+        ['ja', 'ボタンを押したら製品ページに飛ぶようにして'],
+        ['en', 'Change the hero button to go to the product page'],
+        ['ko', '버튼 링크를 제품으로 바꿔 주세요'],
+      ] as const
+    ).map(
+      ([l, instruction]): Case => ({
+        name: `${l}: another label instead of the link that was asked for`,
+        body: { instruction, scope: [`section:${HERO}`] },
+        wrong: out([primary({ label: '製品を見る' })], `section:${HERO}`),
+        right: out([primary(toProduct)], `section:${HERO}`),
+        delta: [P(HERO, 'props.primaryCta.action.pageId')],
+        check: (d) => expect(props(d, HERO).primaryCta).toMatchObject(toProduct),
+      }),
+    ),
+  ]);
+
+  it('a destination that is not on this site: asks without inference', async () => {
+    for (const instruction of [
+      '「フォローする」というInstagramにリンクするボタンを追加して',
+      'Change the button label to "Follow us" and link it to Instagram',
+      '인스타그램으로 연결되는 버튼이 있는 CTA 섹션을 추가해 주세요',
+    ])
+      for (const scope of [`page:${HOME}`, `section:${HERO}`])
+        await expectAsks({ instruction, scope: [scope] });
+  });
+
+  it('another page is named, must stay as it is, or should be deleted: asks without inference', async () => {
+    await expectAsks({
+      instruction: 'お問い合わせページの見出しを「ご相談」に変えて',
+      scope: [`page:${HOME}`],
+    });
+    await expectAsks({
+      instruction: 'お問い合わせページは変えないで、見出しを「ご相談」に変えて',
+      scope: [`page:${CONT}`],
+    });
+    await expectAsks({ instruction: 'お問い合わせページを消して', scope: [`page:${CONT}`] });
+  });
+});
+
+describe('Round 13, feedback 1: only a run that still owns the request stores or reports a result', () => {
+  const heading = out([update(HERO, { heading: '新しい光' })], `section:${HERO}`);
+  const body: Body = {
+    instruction: '見出しを「新しい光」に変えて',
+    scope: [`section:${HERO}`],
+    contentLocale: 'ja',
+  };
+  const MODES = ['apply', 'propose'] as const;
+  /**
+   * Runs the handler alone and calls `atSave` when it opens the transaction that stores the result: after the reply was
+   * received, checked and paid for (the first transaction after the reply settles the cost, the second one stores)
+   */
+  async function saving(
+    mode: 'apply' | 'propose',
+    atSave: (x: { runId: string; ctl: AbortController }) => Promise<void>,
+  ) {
+    await site();
+    const { run, job } = await request({ ...body, mode });
+    const was = await snapshot();
+    const ctl = new AbortController();
+    let replied = false;
+    let opened = 0;
+    onReply = () => {
+      replied = true;
+      return heading;
+    };
+    const hooked = new Proxy(db, {
+      get(target, key) {
+        if (key !== 'transaction') return Reflect.get(target, key, target) as unknown;
+        return async (...args: Parameters<typeof db.transaction>) => {
+          if (replied && ++opened === 2) await atSave({ runId: run.id, ctl });
+          return target.transaction(...args);
+        };
+      },
+    });
+    const done = await createAiRunHandler({ provider })
+      .run({ job: { ...job, attempts: 1 }, db: hooked, signal: ctl.signal })
+      .then(
+        (value) => ({ value, thrown: null }),
+        (err: unknown) => ({ value: null, thrown: err as JobError }),
+      );
+    await db.execute(sql`update jobs set status = 'cancelled' where id = ${job.id}`);
+    expect(opened).toBeGreaterThanOrEqual(2);
+    return { run, was, done, row: await runRow(run.id) };
+  }
+  /** Another transaction holds the run while the result is being stored; the interruption arrives during that wait */
+  async function whileLocked(runId: string, interrupt: () => void) {
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const released = new Promise<void>((r) => (release = r));
+    const holder = org(async (tx) => {
+      await tx.select({ id: aiRuns.id }).from(aiRuns).where(eq(aiRuns.id, runId)).for('update');
+      locked();
+      await released;
+    });
+    await isLocked;
+    void (async () => {
+      for (let i = 0; i < 100; i++) {
+        const r = await db.execute<{ n: number }>(
+          sql`select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        if (r.rows[0]!.n > 0) break;
+        await new Promise((res) => setTimeout(res, 20));
+      }
+      interrupt();
+      release();
+      await holder;
+    })();
+  }
+
+  for (const mode of MODES)
+    for (const [code, status] of [
+      ['timeout', 'queued'],
+      ['cancelled', 'cancelled'],
+      ['lock_lost', 'running'],
+    ] as const)
+      it(`${mode}: ${code} arrives while the result waits for the run's row: nothing is stored or reported`, async () => {
+        const r = await saving(mode, ({ runId, ctl }) =>
+          whileLocked(runId, () =>
+            ctl.abort(new JobError('interrupted', code, code === 'timeout')),
+          ),
+        );
+        expect(r.done.value).toBeNull();
+        expect(r.done.thrown?.code).toBe(code === 'timeout' ? 'ai_timeout' : code);
+        await expectNothingSaved(r.was, r.run.id);
+        expect(r.row.status).toBe(status);
+        // The inference is counted once, unless another worker owns the run
+        expect(r.row.calls).toBe(code === 'lock_lost' ? 0 : 1);
+      });
+
+  for (const mode of MODES)
+    it(`${mode}: another worker took the run over before the result was stored: lock_lost, and nothing is stored`, async () => {
+      const r = await saving(mode, async ({ runId }) => {
+        await org((tx) => tx.update(aiRuns).set({ attempts: 2 }).where(eq(aiRuns.id, runId)));
+      });
+      expect(r.done.thrown?.code).toBe('lock_lost');
+      await expectNothingSaved(r.was, r.run.id);
+      expect(r.row.status).toBe('running');
+      expect(r.row.summary).toBeNull();
+    });
+
+  for (const mode of MODES)
+    it(`${mode}: the user cancelled before the result was stored: reported as cancelled, never as stored`, async () => {
+      const r = await saving(mode, async ({ runId }) => {
+        await org((tx) =>
+          tx.update(aiRuns).set({ status: 'cancelled' }).where(eq(aiRuns.id, runId)),
+        );
+      });
+      expect(r.done).toEqual({ value: { status: 'cancelled' }, thrown: null });
+      await expectNothingSaved(r.was, r.run.id);
+      expect(r.row.status).toBe('cancelled');
+      expect(r.row.calls).toBe(1);
+    });
+
+  it('control: without an interruption the result is stored once and reported', async () => {
+    for (const mode of MODES) {
+      const r = await saving(mode, async () => undefined);
+      expect(r.done.value).toEqual({ status: mode === 'apply' ? 'succeeded' : 'proposed' });
+      expect((await result(r.was, r.run.id, mode)).delta).toEqual([P(HERO, 'props.heading')]);
+      expect(r.row.calls).toBe(1);
+    }
+  });
+});
+
+describe("Round 13, feedback 4: the page limit behind a draft job's time limit", () => {
+  const KINDS = ['home', 'product', 'service', 'case', 'about', 'custom'] as const;
+  const planWith = (n: number, family: BriefPlanOk['family'], contact: boolean): BriefPlanOk => ({
+    status: 'ok',
+    siteName: 'Lighting',
+    goal: 'More requests for documents',
+    audience: 'Shop owners',
+    primaryAction: 'document_request',
+    family,
+    scene: { subject: 'Ring light' },
+    messages: ['Dimmable ring light'],
+    pages: KINDS.slice(0, n).map((kind, i) => ({
+      key: `p${i}`,
+      kind: contact && n > 1 && i === n - 1 ? ('contact' as const) : kind,
+      sections: i
+        ? (['hero', 'text', 'cta'] as const).slice()
+        : (['hero', 'features'] as const).slice(),
+    })),
+    cta: { label: 'Request documents' },
+  });
+
+  /** Every number of pages the planning schema allows, for each family, with and without a contact page */
+  const plans = () =>
+    (Object.keys(FAMILY_GUIDES) as BriefPlanOk['family'][]).flatMap((family) =>
+      [false, true].flatMap((contact) =>
+        [1, 2, 3, 4, 5, 6].map((n) => {
+          const plan = planWith(n, family, contact);
+          return {
+            name: `${family}, ${n} pages${contact ? ' with a contact page' : ''}`,
+            plan,
+            grounded: groundPlan(plan, lightingFacts(), [], 'ja'),
+          };
+        }),
+      ),
+    );
+
+  it("the job's time limit covers every page that a plan can become", () => {
+    config({ AI_RENDER_REVIEW: 'off' });
+    const c = getConfig();
+    for (const { name, grounded } of plans()) {
+      // One planning call, then the pages in groups; each call can be repeated once
+      const steps = 1 + Math.ceil(grounded.pages.length / c.AI_P1_PAGE_CONCURRENCY);
+      expect(jobTimeoutMs('draft', false), name).toBeGreaterThanOrEqual(
+        c.AI_TIMEOUT_MS * 2 * steps + 30_000,
+      );
+    }
+  });
+
+  it('the planning schema, the grounded plan and the time limit share one page limit', () => {
+    const page = { key: 'p', kind: 'custom', sections: ['text'] };
+    const input = (n: number) => ({
+      ...planWith(1, 'product_turntable', false),
+      pages: Array.from({ length: n }, (_, i) => ({ ...page, key: `p${i}` })),
+    });
+    expect(BriefPlan.safeParse(input(P1_MAX_PAGES)).success).toBe(true);
+    expect(BriefPlan.safeParse(input(P1_MAX_PAGES + 1)).success).toBe(false);
+    for (const { name, grounded } of plans())
+      expect(grounded.pages.length, name).toBeLessThanOrEqual(P1_MAX_PAGES);
+  });
+
+  it('every plan keeps its pages and gets exactly one page with a form, never the home page', () => {
+    for (const { name, plan, grounded } of plans()) {
+      expect(
+        grounded.pages.map((p) => p.key),
+        name,
+      ).toEqual(expect.arrayContaining(plan.pages.map((p) => p.key)));
+      const forms = grounded.pages.filter((p) => p.sections.includes('contact_form'));
+      expect(
+        forms.map((p) => p.key),
+        name,
+      ).toEqual([grounded.formKey]);
+      expect(forms[0]!.home, name).toBe(false);
+      // The page with the form does not send visitors to itself
+      expect(forms[0]!.sections, name).not.toContain('cta');
+    }
   });
 });
