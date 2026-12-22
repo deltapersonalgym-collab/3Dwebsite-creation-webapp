@@ -486,6 +486,9 @@ export class FakeStripe {
     }
 
     item.current_period_start = item.current_period_end;
+    // Months and years differ in length, so an anchor moved by days no longer falls on the billing dates (after three
+    // years with a leap day the next period would last one day). This is a billing date: count the next ones from it
+    sub.billing_cycle_anchor = item.current_period_start;
     item.current_period_end = periodEnd(
       sub.billing_cycle_anchor,
       item.current_period_start,

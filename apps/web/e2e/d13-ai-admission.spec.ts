@@ -167,7 +167,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       id: string;
       email: string;
     };
-    // 有料のチーム：別の人の組織（ビジネス）に編集者として加わる
+    // 有料のチーム：別の人の組織（Team）に編集者として加わる
     const lead = await api(playwright, baseURL);
     const { org: team } = await apiSignUp(lead, '有料のチーム');
     const inv = await lead.post(`/api/v1/orgs/${team.id}/invitations`, {

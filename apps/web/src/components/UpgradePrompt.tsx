@@ -296,9 +296,27 @@ export function useUpgradePrompt(orgId: string): {
       .catch(() => null);
   }, [orgId, t]);
 
+  // Forms disable the button while its request runs, and a disabled button loses the focus. The dialog then finds
+  // nothing to give the focus back to when it closes, so keep the last place and return there
+  const focused = useRef<HTMLElement | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const remember = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement) focused.current = e.target;
+    };
+    document.addEventListener('focusin', remember);
+    return () => document.removeEventListener('focusin', remember);
+  }, []);
+  useEffect(() => {
+    if (need) return;
+    if (document.activeElement === document.body) opener.current?.focus();
+    opener.current = null;
+  }, [need]);
+
   const show = useCallback((reason: unknown) => {
     const n = upgradeNeed(reason);
     if (n) {
+      opener.current = focused.current;
       setNote(null);
       setNeed(n);
     }
