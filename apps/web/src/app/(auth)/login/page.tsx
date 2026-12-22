@@ -14,10 +14,8 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string | string[] }>;
 }) {
   const { next } = await searchParams;
-  const { t } = await getT();
   return (
     <div className="adm-card adm-stack">
-      <h1 className="adm-h1">{t('auth.login.title')}</h1>
       <LoginForm next={safeNext(next)} />
     </div>
   );

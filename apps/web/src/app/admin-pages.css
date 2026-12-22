@@ -628,6 +628,58 @@ p.billing__price:not(:has(strong)) {
   }
 }
 
+/* ---- Two-step login ---- */
+.two-factor__lead {
+  display: grid;
+  gap: 8px;
+  max-width: 68ch;
+  margin-bottom: 32px;
+}
+.two-factor__lead > p {
+  margin: 0;
+}
+.two-factor__lead > .adm-alert {
+  margin-bottom: 8px;
+}
+.two-factor__scan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px 32px;
+}
+/* The heading on the left stands on the line of this text, not at the foot of the picture */
+.two-factor__scan > .adm-stack {
+  flex: 1 1 240px;
+  align-self: baseline;
+  max-width: 400px;
+}
+.two-factor__qr {
+  display: block;
+  border-radius: var(--vx-radius);
+}
+.two-factor__key,
+.two-factor__codes {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 24px;
+  background: var(--vx-field);
+  border-radius: var(--vx-radius);
+}
+.two-factor__key {
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.two-factor__codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0 24px;
+  max-width: 480px;
+  margin: 0;
+  padding: 16px 20px;
+  list-style: none;
+}
+
 /* ---- Enterprise: what the plan has, and the form to ask for it ---- */
 .enterprise__top {
   display: flex;

@@ -14,7 +14,7 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
         <DocumentLink href="/">
           <Logo height={20} />
         </DocumentLink>
-        <LanguageSwitcher />
+        <LanguageSwitcher compact />
       </header>
       <main className="adm-auth__body">{children}</main>
       <p className="adm-auth__tagline">{t('auth.tagline')}</p>

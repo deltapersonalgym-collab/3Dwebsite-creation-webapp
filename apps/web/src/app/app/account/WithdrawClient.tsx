@@ -1,7 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import { Dialog } from '@/components/Dialog';
 import { DocumentLink } from '@/components/DocumentLink';
+import { SettingsSection } from '@/components/Settings';
 import { useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
@@ -26,51 +28,27 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const blocked = plan.blockers.length > 0;
-
-  if (done)
-    return (
-      <section className="adm-card adm-stack" role="status">
-        <h2 className="adm-h2" style={{ margin: 0 }}>
-          {t('org.account.withdrawn')}
-        </h2>
-        <p style={{ margin: 0 }}>{t('org.account.thanks')}</p>
-        <DocumentLink className="adm-btn" style={{ justifySelf: 'start' }} href="/">
-          {t('org.account.home')}
-        </DocumentLink>
-      </section>
-    );
 
   return (
-    <section className="adm-card adm-stack" aria-labelledby="withdraw">
-      <h2 id="withdraw" className="adm-h2" style={{ margin: 0 }}>
-        {t('org.account.withdraw')}
-      </h2>
-      <p style={{ margin: 0 }}>{t('org.account.withdrawLead')}</p>
+    <SettingsSection title={t('org.account.withdraw')} help={t('org.account.withdrawLead')}>
       {plan.deleteOrgs.length > 0 && (
-        <div>
-          <strong>{t('org.account.deleteOrgs')}</strong>
-          <ul>
-            {plan.deleteOrgs.map((o) => (
-              <li key={o.id}>{t('org.account.deleteOrg', { name: o.name })}</li>
-            ))}
-          </ul>
-        </div>
+        <OrgList title={t('org.account.deleteOrgs')}>
+          {plan.deleteOrgs.map((o) => (
+            <li key={o.id}>{t('org.account.deleteOrg', { name: o.name })}</li>
+          ))}
+        </OrgList>
       )}
       {plan.leaveOrgs.length > 0 && (
-        <div>
-          <strong>{t('org.account.leaveOrgs')}</strong>
-          <ul>
-            {plan.leaveOrgs.map((o) => (
-              <li key={o.id}>{o.name}</li>
-            ))}
-          </ul>
-        </div>
+        <OrgList title={t('org.account.leaveOrgs')}>
+          {plan.leaveOrgs.map((o) => (
+            <li key={o.id}>{o.name}</li>
+          ))}
+        </OrgList>
       )}
-      {blocked ? (
+      {plan.blockers.length > 0 ? (
         <div role="alert" className="adm-alert adm-alert--warn">
           <strong>{t('org.account.blocked')}</strong>
-          <ul style={{ margin: '8px 0 0' }}>
+          <ul>
             {plan.blockers.map((b) => (
               <li key={`${b.orgId}:${b.code}`}>{blockerText(b)}</li>
             ))}
@@ -103,7 +81,7 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
               required
             />
           </label>
-          <label className="adm-row">
+          <label className="adm-check">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
             <span>{t('org.account.agree')}</span>
           </label>
@@ -112,15 +90,38 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
               {error}
             </div>
           )}
-          <button
-            className="adm-btn adm-btn--danger"
-            style={{ justifySelf: 'start' }}
-            disabled={pending || !agreed || !password}
-          >
+          <button className="adm-btn adm-btn--danger" disabled={pending || !agreed || !password}>
             {pending ? t('auth.submitting') : t('org.account.submit')}
           </button>
         </form>
       )}
-    </section>
+      {/* Nothing on this page works any more */}
+      {done && (
+        <Dialog title={t('org.account.withdrawn')} onClose={() => window.location.assign('/')}>
+          <div className="adm-stack">
+            <p className="adm-dialog__text">{t('org.account.thanks')}</p>
+            <div className="adm-actions">
+              <DocumentLink className="adm-btn adm-btn--primary" href="/">
+                {t('org.account.home')}
+              </DocumentLink>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </SettingsSection>
+  );
+}
+
+function OrgList({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div>
+      <h3 id={id} className="adm-h3">
+        {title}
+      </h3>
+      <ul className="adm-plain" aria-labelledby={id}>
+        {children}
+      </ul>
+    </div>
   );
 }

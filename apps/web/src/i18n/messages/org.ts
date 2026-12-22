@@ -511,6 +511,7 @@ export const org = defineMessages({
     account: {
       title: 'アカウント',
       back: '管理画面に戻る',
+      backToAccount: 'アカウントに戻る',
       profile: '登録内容',
       name: '名前',
       email: 'メールアドレス',
@@ -1040,6 +1041,7 @@ export const org = defineMessages({
     account: {
       title: 'Account',
       back: 'Back to dashboard',
+      backToAccount: 'Back to account',
       profile: 'Profile',
       name: 'Name',
       email: 'Email address',
@@ -1565,6 +1567,7 @@ export const org = defineMessages({
     account: {
       title: '계정',
       back: '관리 화면으로 돌아가기',
+      backToAccount: '계정으로 돌아가기',
       profile: '등록 정보',
       name: '이름',
       email: '이메일 주소',

@@ -216,6 +216,25 @@ export async function revokeInvitation(ctx: OrgContext, invitationId: string) {
   });
 }
 
+/** What an invitation link leads to, before somebody accepts it. Null when the link cannot be used (any more) */
+export async function openInvitation(db: Database, token: string) {
+  return withSystem(db, async (tx) => {
+    const [row] = await tx
+      .select({ email: invitations.email, role: invitations.role, orgName: organizations.name })
+      .from(invitations)
+      .innerJoin(organizations, eq(organizations.id, invitations.orgId))
+      .where(
+        and(
+          eq(invitations.tokenHash, sha256(token)),
+          isNull(invitations.revokedAt),
+          isNull(invitations.acceptedAt),
+          gt(invitations.expiresAt, new Date()),
+        ),
+      );
+    return row ?? null;
+  });
+}
+
 /** 招待を受諾する。招待先メールアドレスとログイン中の利用者が一致する必要がある。 */
 export async function acceptInvitation(db: Database, userId: string, token: string) {
   return withSystem(db, async (tx) => {

@@ -1,4 +1,6 @@
-import { useId, type ReactNode } from 'react';
+'use client';
+
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 /**
  * A part of a settings page: what it is about on the left, its controls on the right. On narrow screens one below the
@@ -8,23 +10,33 @@ export function SettingsSection({
   title,
   help,
   aside,
+  takesFocus,
   children,
 }: {
   title: string;
   help?: ReactNode;
   /** A state next to the heading */
   aside?: ReactNode;
+  /**
+   * The section has just replaced the one with the button that was pressed. Its heading takes the focus, otherwise
+   * people who use a keyboard or a screen reader would start over at the top of the page.
+   */
+  takesFocus?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (takesFocus) heading.current?.focus();
+  }, [takesFocus]);
   return (
     <section className="adm-setting" aria-labelledby={id}>
       <div className="adm-setting__head">
-        <h2 id={id} className="adm-h2">
+        <h2 id={id} ref={heading} tabIndex={takesFocus ? -1 : undefined} className="adm-h2">
           {title}
         </h2>
         {aside}
-        {help && <p>{help}</p>}
+        {help && (typeof help === 'string' ? <p>{help}</p> : help)}
       </div>
       <div className="adm-setting__body">{children}</div>
     </section>

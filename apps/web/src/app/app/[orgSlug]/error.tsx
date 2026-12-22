@@ -18,17 +18,17 @@ export default function PageError({
   useEffect(() => console.error(error), [error]);
   return (
     <main className="adm-main">
-      <div className="adm-stack" role="alert">
+      <div role="alert">
         <h1 className="adm-h1">{t('errorPage.crash.title')}</h1>
-        <p>{t('errorPage.crash.body')}</p>
-        {error.digest && (
-          <p className="adm-muted">{t('errorPage.crash.reference', { code: error.digest })}</p>
-        )}
-        <p>
-          <button type="button" className="adm-btn adm-btn--primary" onClick={() => retry()}>
+        <div className="adm-stack">
+          <p>{t('errorPage.crash.body')}</p>
+          {error.digest && (
+            <p className="adm-muted">{t('errorPage.crash.reference', { code: error.digest })}</p>
+          )}
+          <button type="button" className="adm-btn" onClick={() => retry()}>
             {t('errorPage.crash.reload')}
           </button>
-        </p>
+        </div>
       </div>
     </main>
   );

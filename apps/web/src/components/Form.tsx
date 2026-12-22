@@ -10,6 +10,8 @@ export function AsyncForm({
   onError,
   submitLabel,
   secondary,
+  danger,
+  onCancel,
   children,
   className,
 }: {
@@ -19,6 +21,10 @@ export function AsyncForm({
   submitLabel: string;
   /** The page has a more important action than this one */
   secondary?: boolean;
+  /** What it does cannot be taken back */
+  danger?: boolean;
+  /** Adds a second button that leaves the form, as in a dialog */
+  onCancel?: () => void;
   children: ReactNode;
   className?: string;
 }) {
@@ -38,6 +44,12 @@ export function AsyncForm({
       setPending(false);
     }
   }
+  const kind = danger ? 'adm-btn--danger' : secondary ? '' : 'adm-btn--primary';
+  const submit = (
+    <button type="submit" className={`adm-btn ${kind}`.trim()} disabled={pending}>
+      {pending ? t('auth.submitting') : submitLabel}
+    </button>
+  );
   return (
     <form onSubmit={handle} className={className ?? 'adm-stack'} noValidate={false}>
       {children}
@@ -46,13 +58,16 @@ export function AsyncForm({
           {error}
         </div>
       )}
-      <button
-        type="submit"
-        className={secondary ? 'adm-btn' : 'adm-btn adm-btn--primary'}
-        disabled={pending}
-      >
-        {pending ? t('auth.submitting') : submitLabel}
-      </button>
+      {onCancel ? (
+        <div className="adm-actions">
+          {submit}
+          <button type="button" className="adm-btn" disabled={pending} onClick={onCancel}>
+            {t('common.cancel')}
+          </button>
+        </div>
+      ) : (
+        submit
+      )}
     </form>
   );
 }

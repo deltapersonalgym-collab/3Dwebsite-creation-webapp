@@ -241,8 +241,39 @@
 .adm-top__spacer {
   flex: 1;
 }
+/* The word of the last button ends where the page ends */
+.adm-top > .adm-btn--ghost:last-child {
+  margin-right: -11px;
+}
+.adm-top__name {
+  min-width: 0;
+  color: var(--vx-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .adm-top {
+    gap: 8px;
+    padding: 0 16px;
+  }
+  .adm-top__name {
+    display: none;
+  }
+}
 
 /* ---- Page ---- */
+/* Japanese breaks between phrases, and a text does not end with a single character on its own line */
+:where(.adm-main, .adm-auth, .adm-dialog) :where(h1, h2, p, li, dd, .adm-alert) {
+  text-wrap: pretty;
+  word-break: auto-phrase;
+}
+:where(.adm-main, .adm-auth, .adm-dialog) :where(h1, h2) {
+  text-wrap: balance;
+}
+:where(.adm-main, .adm-auth, .adm-dialog):lang(ko) :where(h1, h2, p, li, dd, .adm-alert) {
+  word-break: keep-all;
+}
 .adm-main {
   width: 100%;
   max-width: 1080px;
@@ -279,6 +310,16 @@
   font-weight: 600;
   line-height: 1.5;
 }
+.adm-h2:focus {
+  outline: none;
+}
+/* A short heading inside a section */
+.adm-h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vx-text-2);
+}
 /* A section of a page: separated by a line, not boxed in */
 .adm-card {
   padding: 24px 0 8px;
@@ -292,6 +333,7 @@ li.adm-card {
 }
 .adm-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 16px;
 }
@@ -387,6 +429,12 @@ input[type='radio'] {
 .adm-field input[type='checkbox']:focus-visible,
 .adm-field input[type='radio']:focus-visible {
   outline: 2px solid var(--vx-select);
+}
+/* Six digits, read in one go */
+.adm-field input.adm-code {
+  max-width: 200px;
+  font-size: 20px;
+  letter-spacing: 0.2em;
 }
 .adm-field input[type='color'] {
   width: 48px;
@@ -616,6 +664,13 @@ input[type='radio'] {
     min-height: 44px;
   }
 }
+/* iOS zooms into the page when a field with smaller text gets the focus */
+@supports (-webkit-touch-callout: none) {
+  .adm-input,
+  .adm-field :is(input, select, textarea) {
+    font-size: 16px;
+  }
+}
 
 /* ---- Buttons ---- */
 .adm-btn {
@@ -758,6 +813,13 @@ input[type='radio'] {
 .adm-setting__body > .adm-notice {
   margin-bottom: 0;
 }
+.adm-alert > p {
+  margin: 0;
+}
+.adm-alert > ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
 /* A state is a dot and a word */
 .adm-badge {
   display: inline-flex;
@@ -898,6 +960,7 @@ input[type='radio'] {
 }
 .adm-setting__body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 16px;
   min-width: 0;
@@ -913,6 +976,12 @@ input[type='radio'] {
   max-width: 400px;
 }
 .adm-setting__body .adm-field:has(textarea) {
+  max-width: 560px;
+}
+.adm-setting__body form > .adm-alert {
+  max-width: 400px;
+}
+.adm-setting__body form:has(textarea) > .adm-alert {
   max-width: 560px;
 }
 @media (max-width: 900px) {
@@ -999,6 +1068,39 @@ input[type='radio'] {
   color: var(--vx-text);
 }
 
+/* Things one below the other: what each one is on the left, what can be done with it on the right */
+.adm-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.adm-items > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-items > li:first-child {
+  padding-top: 0;
+}
+.adm-items > li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.adm-items strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+/* A list without marks */
+.adm-plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
 /* How much of a limit is used: the line below a row, drawn over up to the share */
 .adm-meter {
   height: 2px;
@@ -1046,6 +1148,11 @@ input[type='radio'] {
 }
 .adm-skeleton--tall > [aria-hidden]::before {
   margin-top: 24px;
+}
+/* Text about a short wait: it only shows when the wait gets long */
+.adm-late {
+  opacity: 0;
+  animation: adm-appear 0.16s 0.3s var(--vx-ease) forwards;
 }
 @keyframes adm-appear {
   to {
@@ -1355,18 +1462,20 @@ input[type='radio'] {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 24px 40px;
+  height: 80px;
+  padding: 0 40px;
 }
 .adm-auth__top a {
   display: flex;
   color: var(--vx-text);
 }
+/* The heading keeps its place from one step to the next and when an error appears */
 .adm-auth__body {
   grid-column: 1;
   display: grid;
-  align-content: center;
+  align-content: start;
   justify-items: center;
-  padding: 24px 40px;
+  padding: clamp(24px, 14vh, 200px) 40px 40px;
 }
 .adm-auth .adm-card {
   width: 100%;
@@ -1387,6 +1496,19 @@ input[type='radio'] {
 }
 .adm-auth .adm-field input {
   min-height: 44px;
+}
+/* Ways to somewhere else, below the form */
+.adm-auth__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  color: var(--vx-text-2);
+}
+.adm-auth .adm-field input.adm-code {
+  max-width: none;
+}
+.adm-auth--plain {
+  grid-template-columns: minmax(0, 1fr);
 }
 .adm-auth__tagline {
   grid-column: 1;
@@ -1420,5 +1542,8 @@ input[type='radio'] {
   .adm-auth__tagline {
     padding-left: 20px;
     padding-right: 20px;
+  }
+  .adm-auth__body {
+    padding-top: 32px;
   }
 }

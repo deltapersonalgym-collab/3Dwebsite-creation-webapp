@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { Notice } from '@/components/Notice';
+import { SettingsSection } from '@/components/Settings';
 import { useFormat, useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
@@ -22,8 +24,10 @@ export function DevicesClient({ devices }: { devices: Device[] }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const others = devices.filter((d) => !d.current);
-  const nameOf = (d: Device) =>
-    [d.browser ?? t('security.devices.unknown'), d.system].filter(Boolean).join(' · ');
+  const nameOf = (d: Device) => {
+    const browser = d.browser ?? t('security.devices.unknown');
+    return d.system ? t('security.devices.name', { browser, system: d.system }) : browser;
+  };
   const loggedInOn = (d: Device) => fmt.dateTime(d.createdAt, { dateOnly: true });
 
   const run = async (end: () => Promise<string>) => {
@@ -43,32 +47,23 @@ export function DevicesClient({ devices }: { devices: Device[] }) {
   };
 
   return (
-    <section className="adm-card adm-stack" aria-labelledby="devices">
-      <h2 id="devices" className="adm-h2" style={{ margin: 0 }}>
-        {t('security.devices.title')}
-      </h2>
-      <p style={{ margin: 0 }}>{t('security.devices.lead')}</p>
-      {message && (
-        <div
-          role={message.kind === 'error' ? 'alert' : 'status'}
-          className={`adm-alert adm-alert--${message.kind}`}
-        >
-          {message.text}
-        </div>
-      )}
-      <ul className="adm-list" aria-labelledby="devices" data-testid="devices">
+    <SettingsSection title={t('security.devices.title')} help={t('security.devices.lead')}>
+      {message && <Notice kind={message.kind}>{message.text}</Notice>}
+      <ul className="adm-items" aria-label={t('security.devices.title')} data-testid="devices">
         {devices.map((d) => (
-          <li key={d.id} className="adm-row">
-            <strong>{nameOf(d)}</strong>
-            {d.current && (
-              <span className="adm-badge adm-badge--ok">{t('security.devices.current')}</span>
-            )}
-            <span className="adm-muted">
-              {t('security.devices.used', {
-                lastSeen: fmt.dateTime(d.lastSeenAt),
-                since: loggedInOn(d),
-              })}
-            </span>
+          <li key={d.id}>
+            <div>
+              <div className="adm-titlerow">
+                <strong>{nameOf(d)}</strong>
+                {d.current && (
+                  <span className="adm-badge adm-badge--ok">{t('security.devices.current')}</span>
+                )}
+              </div>
+              <p className="adm-meta">
+                <span>{t('security.devices.lastSeen', { date: fmt.dateTime(d.lastSeenAt) })}</span>
+                <span>{t('security.devices.since', { date: loggedInOn(d) })}</span>
+              </p>
+            </div>
             {!d.current && (
               <button
                 className="adm-btn adm-btn--small"
@@ -91,13 +86,10 @@ export function DevicesClient({ devices }: { devices: Device[] }) {
         ))}
       </ul>
       {others.length === 0 ? (
-        <p className="adm-muted" style={{ margin: 0 }}>
-          {t('security.devices.onlyThis')}
-        </p>
+        <p className="adm-muted">{t('security.devices.onlyThis')}</p>
       ) : (
         <button
           className="adm-btn"
-          style={{ justifySelf: 'start' }}
           disabled={pending}
           onClick={() =>
             run(async () => {
@@ -112,6 +104,6 @@ export function DevicesClient({ devices }: { devices: Device[] }) {
           {t('security.devices.endOthers')}
         </button>
       )}
-    </section>
+    </SettingsSection>
   );
 }

@@ -484,7 +484,8 @@ test.describe('two-factor login', () => {
     await page.goto('/app/account/two-factor');
     await expect(page.getByText('残り9個')).toBeVisible();
     await snap(page, 'security-manage', { fullPage: true, mobile: true });
-    const off = card(page, '2段階認証を無効にする');
+    await button(page, '2段階認証を無効にする').click();
+    const off = page.getByRole('dialog', { name: '2段階認証を無効にする', exact: true });
     await password(off).fill(PASSWORD);
     await off.getByLabel('6桁のコード、またはリカバリーコード').fill(recoveryCodes[0]!);
     await button(off, '2段階認証を無効にする').click();
@@ -619,7 +620,7 @@ test.describe('devices that are logged in', () => {
     const rows = page.getByTestId('devices').getByRole('listitem');
     await expect(rows).toHaveCount(3);
     await expect(rows.filter({ hasText: 'この端末' })).toHaveCount(1);
-    const phoneRow = rows.filter({ hasText: 'Safari · iPhone' });
+    const phoneRow = rows.filter({ hasText: 'iPhone の Safari' });
     await expect(phoneRow).toHaveCount(1);
     await snap(page, 'security-devices', { fullPage: true, mobile: true });
     await phoneRow.getByRole('button').click();

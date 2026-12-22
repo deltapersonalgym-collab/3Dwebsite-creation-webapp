@@ -2,7 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { Dialog } from '@/components/Dialog';
 import { AsyncForm, Field } from '@/components/Form';
+import { Notice } from '@/components/Notice';
+import { SettingsSection } from '@/components/Settings';
 import { useFormat, useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
 import { RecoveryCodes } from './RecoveryCodes';
@@ -31,11 +34,7 @@ export function TwoFactorClient(props: Props) {
   /** Shown once, right after they were made */
   const [codes, setCodes] = useState<{ list: string[]; after: 'setup' | 'renew' } | null>(null);
 
-  const alert = message && (
-    <div role="status" className="adm-alert adm-alert--ok">
-      {message}
-    </div>
-  );
+  const alert = message && <Notice kind="ok">{message}</Notice>;
   if (codes)
     return (
       <>
@@ -98,88 +97,115 @@ function Manage({
 }) {
   const t = useT();
   const fmt = useFormat();
-  /** Both changes ask for the password and a code: a borrowed login must not be enough */
-  const proof = (
-    <>
-      <Field label={t('security.twoFactor.password')}>
-        <input name="password" type="password" autoComplete="current-password" required />
-      </Field>
-      <Field label={t('security.twoFactor.codeOrRecovery')}>
-        <input
-          name="code"
-          autoComplete="one-time-code"
-          autoCapitalize="none"
-          spellCheck={false}
-          required
-        />
-      </Field>
-    </>
-  );
-  const body = (f: FormData) => ({ password: f.get('password'), code: f.get('code') });
+  const [open, setOpen] = useState<'renew' | 'disable' | null>(null);
   return (
     <>
-      <section className="adm-card adm-stack" aria-labelledby="status">
-        <div className="adm-row">
-          <h2 id="status" className="adm-h2" style={{ margin: 0 }}>
-            {t('security.twoFactor.title')}
-          </h2>
-          <span className="adm-badge adm-badge--ok">{t('security.twoFactor.on')}</span>
-        </div>
-        <p style={{ margin: 0 }}>
-          {t('security.twoFactor.since', { date: fmt.dateTime(enabledAt, { style: 'long' }) })}
-        </p>
-        <dl className="forms-admin__fields">
-          <dt>{t('security.recovery.title')}</dt>
-          <dd>{t('security.recovery.left', { count: codesLeft })}</dd>
-        </dl>
+      <SettingsSection
+        title={t('security.twoFactor.state')}
+        aside={<span className="adm-badge adm-badge--ok">{t('security.twoFactor.on')}</span>}
+      >
+        <p>{t('security.twoFactor.since', { date: fmt.dateTime(enabledAt, { style: 'long' }) })}</p>
+        <button
+          type="button"
+          className="adm-btn adm-btn--danger"
+          onClick={() => setOpen('disable')}
+        >
+          {t('security.twoFactor.disable')}
+        </button>
+      </SettingsSection>
+      <SettingsSection title={t('security.recovery.title')} help={t('security.recovery.lead')}>
+        <p>{t('security.recovery.left', { count: codesLeft })}</p>
         {codesLeft <= FEW_CODES && (
-          <p className="adm-alert adm-alert--warn" style={{ margin: 0 }}>
-            {t('security.recovery.few')}
-          </p>
+          <p className="adm-alert adm-alert--warn">{t('security.recovery.few')}</p>
         )}
-      </section>
-      <section className="adm-card adm-stack" aria-labelledby="renew">
-        <h2 id="renew" className="adm-h2" style={{ margin: 0 }}>
-          {t('security.recovery.renewTitle')}
-        </h2>
-        <p style={{ margin: 0 }}>{t('security.recovery.renewLead')}</p>
-        <AsyncForm
-          submitLabel={t('security.recovery.renew')}
-          onSubmit={async (f) => {
+        <button type="button" className="adm-btn" onClick={() => setOpen('renew')}>
+          {t('security.recovery.renew')}
+        </button>
+      </SettingsSection>
+      {open === 'renew' && (
+        <Prove
+          title={t('security.recovery.renewTitle')}
+          lead={t('security.recovery.renewLead')}
+          action={t('security.recovery.renew')}
+          onClose={() => setOpen(null)}
+          onProof={async (body) => {
             const r = await apiFetch<{ recoveryCodes: string[] }>(
               '/api/v1/auth/two-factor/recovery-codes',
-              { body: body(f) },
+              { body },
             );
             onRenewed(r.recoveryCodes);
           }}
-        >
-          {proof}
-        </AsyncForm>
-      </section>
-      <section className="adm-card adm-stack" aria-labelledby="disable">
-        <h2 id="disable" className="adm-h2" style={{ margin: 0 }}>
-          {t('security.twoFactor.disableTitle')}
-        </h2>
-        <p style={{ margin: 0 }}>{t('security.twoFactor.disableLead')}</p>
-        {closedWithout.length > 0 && (
-          <ul className="adm-alert adm-alert--warn" style={{ margin: 0 }}>
-            {closedWithout.map((org) => (
-              <li key={org} style={{ marginInlineStart: '1em' }}>
-                {t('security.twoFactor.disableRequired', { org })}
-              </li>
-            ))}
-          </ul>
-        )}
-        <AsyncForm
-          submitLabel={t('security.twoFactor.disable')}
-          onSubmit={async (f) => {
-            await apiFetch('/api/v1/auth/two-factor/disable', { body: body(f) });
+        />
+      )}
+      {open === 'disable' && (
+        <Prove
+          title={t('security.twoFactor.disableTitle')}
+          lead={t('security.twoFactor.disableLead')}
+          warnings={closedWithout.map((org) => t('security.twoFactor.disableRequired', { org }))}
+          action={t('security.twoFactor.disable')}
+          danger
+          onClose={() => setOpen(null)}
+          onProof={async (body) => {
+            await apiFetch('/api/v1/auth/two-factor/disable', { body });
             onDisabled();
           }}
-        >
-          {proof}
-        </AsyncForm>
-      </section>
+        />
+      )}
     </>
+  );
+}
+
+/** Both changes ask for the password and a code: a borrowed login must not be enough */
+function Prove({
+  title,
+  lead,
+  warnings = [],
+  action,
+  danger,
+  onClose,
+  onProof,
+}: {
+  title: string;
+  lead: string;
+  warnings?: string[];
+  action: string;
+  danger?: boolean;
+  onClose: () => void;
+  onProof: (body: {
+    password: FormDataEntryValue | null;
+    code: FormDataEntryValue | null;
+  }) => Promise<void>;
+}) {
+  const t = useT();
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <AsyncForm
+        submitLabel={action}
+        danger={danger}
+        onCancel={onClose}
+        onSubmit={(f) => onProof({ password: f.get('password'), code: f.get('code') })}
+      >
+        <div className="adm-dialog__text">
+          <p>{lead}</p>
+          {warnings.map((w) => (
+            <p key={w}>
+              <strong>{w}</strong>
+            </p>
+          ))}
+        </div>
+        <Field label={t('security.twoFactor.password')}>
+          <input name="password" type="password" autoComplete="current-password" required />
+        </Field>
+        <Field label={t('security.twoFactor.codeOrRecovery')}>
+          <input
+            name="code"
+            autoComplete="one-time-code"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+        </Field>
+      </AsyncForm>
+    </Dialog>
   );
 }
