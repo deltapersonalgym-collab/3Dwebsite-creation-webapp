@@ -103,12 +103,19 @@ export function Popover({
     };
   }, [anchor, side]);
 
+  // Browsers refuse the focus to what cannot be seen, and the box is hidden until it has its place
+  const placed = at !== null;
+  useEffect(() => {
+    if (!placed) return;
+    const find = (what: string) => box.current?.querySelector<HTMLElement>(what);
+    const first =
+      find('[data-autofocus]') ??
+      find('[role^="menuitem"]:not(:disabled), input, textarea, select, button');
+    first?.focus({ preventScroll: true });
+  }, [placed]);
+
   useEffect(() => {
     const opener = anchor.current;
-    const first = box.current?.querySelector<HTMLElement>(
-      '[data-autofocus], [role^="menuitem"]:not(:disabled), input, textarea, select, button',
-    );
-    first?.focus({ preventScroll: true });
     const outside = (e: PointerEvent) => {
       const target = e.target as Node;
       if (box.current?.contains(target) || opener?.contains(target)) return;
