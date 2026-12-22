@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { dropDatabase } from '../../../test/drop-database';
 import { FaultProxy, freePort } from '../../../test/fault-proxy';
 import { neonLikeDatabase, type NeonLikeDatabase } from '../../../test/neon-roles';
@@ -57,6 +57,18 @@ describe('db doctor', () => {
     expect(of(late, 'warn').map((c) => c.name)).toEqual(['時計']);
     expect(late.ok).toBe(true);
     expect(problems(await behind(60)).join()).toContain('時計：サーバーの時計との差は 60.0 秒');
+  });
+
+  it('says so when it cannot tell which migrations there should be', async () => {
+    vi.stubEnv('MIGRATIONS_DIR', '/nowhere');
+    try {
+      const report = await runDoctor({ DATABASE_URL: urls.DATABASE_URL });
+      expect(of(report, 'warn').map((c) => c.detail)).toEqual([
+        expect.stringContaining('一覧（/nowhere）を読めない'),
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   describe('connections that do not work', () => {

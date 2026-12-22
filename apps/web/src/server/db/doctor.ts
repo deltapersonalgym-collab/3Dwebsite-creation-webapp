@@ -253,10 +253,24 @@ async function checkRole(add: Add, client: Client, local: boolean) {
     );
 }
 
+/** The migrations of this version of the app, or null when the folder is not there */
+function knownMigrations(): { tag: string; when: number }[] | null {
+  try {
+    const file = path.join(migrationsFolder(), 'meta/_journal.json');
+    return JSON.parse(readFileSync(file, 'utf8')).entries;
+  } catch {
+    return null;
+  }
+}
+
 async function checkMigrations(add: Add, client: Client) {
-  const journal = JSON.parse(
-    readFileSync(path.join(migrationsFolder(), 'meta/_journal.json'), 'utf8'),
-  ) as { entries: { tag: string; when: number }[] };
+  const known = knownMigrations();
+  if (!known)
+    return add(
+      'warn',
+      'マイグレーション',
+      `一覧（${migrationsFolder()}）を読めないため、確かめていません。MIGRATIONS_DIR を確かめてください`,
+    );
   const found = await client.query(`select to_regclass('drizzle.__drizzle_migrations') as t`);
   const last = found.rows[0].t
     ? Number(
@@ -264,8 +278,8 @@ async function checkMigrations(add: Add, client: Client) {
           .rows[0].at,
       )
     : 0;
-  const pending = journal.entries.filter((e) => e.when > last);
-  const newest = journal.entries.at(-1)!;
+  const pending = known.filter((e) => e.when > last);
+  const newest = known.at(-1)!;
   if (!last)
     add(
       'error',

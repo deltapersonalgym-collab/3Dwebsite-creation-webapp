@@ -16,6 +16,7 @@
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @mirai/web test:e2e",
     "db:migrate": "pnpm --filter @mirai/web db:migrate",
+    "db:doctor": "pnpm --filter @mirai/web db:doctor",
     "db:generate": "pnpm --filter @mirai/web db:generate",
     "db:check": "pnpm --filter @mirai/web db:check",
     "setup:local": "bash scripts/setup-local.sh",

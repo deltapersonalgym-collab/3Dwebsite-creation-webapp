@@ -3,7 +3,7 @@
 `apps/web/scripts/db-bench.ts` の `report` の出力です。測り方と結論は [README.md](README.md) にあります。
 
 - Statements：1回の操作で送る SQL の数（トランザクションの開始・終了を含む）
-- Total：操作全体の時間（5回の中央値。文書の読み取りなど、アプリ側の処理を含む）
+- Total：操作全体の時間（5回の中央値。文書の読み取りなど、アプリ側の処理を含む）。ただし次の6つは1回だけ測ったので、揺れが大きい：session of a request、job claim, 20,000 waiting、AI request (with the limits)、delete a site、delete an organization、delete a user。たとえば AI request は 129 → 212 ms だが、SQL の時間の合計は 40 → 36 ms で、読んだページの数も変わっていない
 - Slowest statement：いちばん遅い SQL の実行時間（3回の中央値）と、読んだページの数
 
 | Scenario | Statements | Total, ms | Slowest statement, ms | Its pages (8 KB) |

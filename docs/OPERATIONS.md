@@ -1,6 +1,6 @@
 # 運用手順（環境・鍵・配備・切り戻し・バックアップ）
 
-この文書はリポジトリだけで再現できる手順を扱う。本番の値（鍵・接続文字列・顧客情報）は書かない。監視・通知は15章、切り戻しは4章、バックアップと復元は5章（いずれも M10 で演習済み）、運用引き渡しと本番公開は16章。
+この文書はリポジトリだけで再現できる手順を扱う。本番の値（鍵・接続文字列・顧客情報）は書かない。監視・通知は15章、切り戻しは4章、バックアップと復元は5章（いずれも M10 で演習済み）、運用引き渡しと本番公開は16章。**データベース（Neon）の設定・マイグレーションの予行・復元・費用・監視は [データベース](DATABASE.md)**。
 
 ## 1. 環境の分離
 
@@ -22,7 +22,8 @@
 | `APP_ENV` | `staging` / `production` |
 | `APP_BASE_URL` | 管理画面の公開URL（https 必須） |
 | `APP_VERSION` | 配備したコミットSHA（CIが設定。`/api/health` で確認できる） |
-| `DATABASE_URL` | PostgreSQL 接続文字列。接続ロールは superuser でも BYPASSRLS でもないこと（下記「DBロール」） |
+| `DATABASE_URL` | アプリ（web・worker）の PostgreSQL 接続文字列。接続ロールは superuser でも BYPASSRLS でもないこと（下記「DBロール」）。別のコンピューターへの接続は、証明書を確かめる暗号化（`sslmode=verify-full` か `require`）が必須 |
+| `DATABASE_DIRECT_URL` | マイグレーション・バックアップ用の、プールを通さない接続文字列。`DATABASE_URL` が Neon のプール接続（`-pooler`）なら必須。省くと `DATABASE_URL` を使う。値の作り方は [データベース](DATABASE.md) 2章 |
 | `SESSION_SECRET` | 32文字以上の乱数。例: `openssl rand -base64 48` |
 | `DATA_ENCRYPTION_KEY` | 保存する連携の秘密（CRM の署名鍵など）の暗号化（AES-256-GCM）と、資料のリンクの署名に使う32文字以上の乱数。`SESSION_SECRET` と別の値にする。変えると保存済みの署名鍵を読めなくなり、送付済みの資料のリンクも無効になる（「9. フォーム」） |
 | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ |
@@ -39,8 +40,8 @@
 
 組織のデータは PostgreSQL の行単位セキュリティ（RLS、全テナント表で FORCE）で分離する。superuser と BYPASSRLS 属性のロールは RLS を迂回するため、アプリの接続には使わない。
 
-- 作成例（管理ロールで実行）: `infra/db/init-app-role.sql`（ローカル・CIはこのファイルで `mirai` ロールを作る）。マネージドDBでは、事業者の管理ロールで `CREATE ROLE <app> LOGIN NOSUPERUSER NOBYPASSRLS` を作り、DBの所有者にする。
-- 検出: `/api/health` の `checks.tenantIsolation` が `error` になり、HTTP 503 を返す（配備の稼働確認で止まる）。`pnpm setup:local` も停止する。
+- 作成例（管理ロールで実行）: `infra/db/init-app-role.sql`（ローカル・CIはこのファイルで `mirai` ロールを作る）。Neon では `infra/db/neon-setup.sql` で、表の持ち主（`voxigon_owner`）とアプリ（`voxigon_app`）の2つを作る（[データベース](DATABASE.md) 2章）。
+- 検出: `/api/health` の `checks.tenantIsolation` が `error` になり、HTTP 503 を返す（配備の稼働確認で止まる）。`pnpm setup:local` も停止する。詳しく調べるには `pnpm db:doctor`（イメージでは `node apps/web/dist/admin.mjs db doctor`）。接続・暗号化・ロール・分離・マイグレーションを読み取りだけで診断し、直し方を表示する。
 - M01時点の docker compose ボリュームは `mirai` が superuser のため、`docker compose down -v && docker compose up -d --wait db` で作り直す（ローカルの開発データは消える）。
 
 ## 3. 配備
@@ -58,13 +59,13 @@
 1. CI に合格したコミットのイメージを `APP_VERSION=<SHA>` でビルドする。
 2. マイグレーションを実行する（Fly.io は `release_command` が自動実行。失敗時は配備が中止され、旧版が稼働し続ける）。
 3. web と worker を新しいイメージに入れ替える。
-4. `GET /api/health` が `status: ok` かつ `version` が対象SHAであることを確認する。
+4. `GET /api/health` が `status: ok` かつ `version` が対象SHAであることを確認する。はじめての配備と、接続文字列を変えたときは `db doctor` も実行する（2章「DBロール」）。
 
-ステージング（推奨案: Fly.io 東京）は `.github/workflows/deploy-staging.yml` が上記を行う。有効化には製品責任者による事業者確定と、`STAGING_DEPLOY_ENABLED` 変数・`FLY_API_TOKEN` シークレットの設定が必要。Fly 側の初期設定:
+ステージング（推奨案: Fly.io 東京。データベースに Neon を使うときは、同じ地域のシンガポール：[データベース](DATABASE.md) 2章）は `.github/workflows/deploy-staging.yml` が上記を行う。有効化には製品責任者による事業者確定と、`STAGING_DEPLOY_ENABLED` 変数・`FLY_API_TOKEN` シークレットの設定が必要。Fly 側の初期設定:
 
 ```bash
 fly apps create <app名>
-fly secrets set -a <app名> DATABASE_URL=... SESSION_SECRET=... DATA_ENCRYPTION_KEY=... APP_BASE_URL=https://... \
+fly secrets set -a <app名> DATABASE_URL=... DATABASE_DIRECT_URL=... SESSION_SECRET=... DATA_ENCRYPTION_KEY=... APP_BASE_URL=https://... \
   S3_BUCKET=... S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... S3_ENDPOINT=...
 ```
 
@@ -98,11 +99,11 @@ curl localhost:3000/api/health
 
 ### 取得
 
-- **DB**：配備先のマネージドDBの自動バックアップ（毎日以上、保持は D-11）に加え、毎日1回、論理バックアップを取る。**組織のデータは FORCE RLS のため、そのままの `pg_dump` は「row-level security policy」で失敗する**。アプリと同じ全組織の読み取り（`app.bypass_rls`）を付けて取る：
+- **DB**：配備先のマネージドDBの自動バックアップ（毎日以上、保持は D-11。Neon は時刻を選べる復元と毎日の控え：[データベース](DATABASE.md) 2章の手順8・4章）に加え、毎日1回、論理バックアップを取る。**組織のデータは FORCE RLS のため、そのままの `pg_dump` は「row-level security policy」で失敗する**。アプリと同じ全組織の読み取り（`app.bypass_rls`）を付け、**プールを通さない接続**で取る（Neon は `DATABASE_DIRECT_URL`。使っていなければ `DATABASE_URL`）：
 
   ```bash
-  PGOPTIONS='-c app.bypass_rls=on' pg_dump --format=custom --no-owner --enable-row-security \
-    "$DATABASE_URL" > backup-$(date -u +%Y%m%dT%H%MZ).dump
+  PGOPTIONS='-c app.bypass_rls=on' pg_dump --format=custom --enable-row-security \
+    "$DATABASE_DIRECT_URL" > backup-$(date -u +%Y%m%dT%H%MZ).dump
   ```
 
   取ったファイルは顧客のデータを含む。アクセスを絞った別のバケット（暗号化あり・削除の保護あり）にだけ置き、リポジトリ・チャット・手元の共有フォルダには置かない。
@@ -111,7 +112,7 @@ curl localhost:3000/api/health
 
 ### 空の環境へ復元する
 
-時刻を記録しながら進める（RTO は開始から6の確認までの時間、RPO は障害の時刻と使ったバックアップの時刻の差）。
+時刻を記録しながら進める（RTO は開始から6の確認までの時間、RPO は障害の時刻と使ったバックアップの時刻の差）。**Neon では、まず時刻を選んだ復元か毎日の控えを使う**（[データベース](DATABASE.md) 4章）。1と2の代わりにそれを行い、4から先は同じ。論理バックアップから Neon に戻すコマンドも同じ章にある。
 
 1. 新しい DB を作る（`createdb <新DB名>` か配備先の画面）。接続ロールは2章のとおり NOSUPERUSER・NOBYPASSRLS で、DB の所有者にする。
 2. DB を戻す：
@@ -119,11 +120,13 @@ curl localhost:3000/api/health
    ```bash
    PGOPTIONS='-c app.bypass_rls=on' pg_restore --no-owner --exit-on-error \
      --dbname "$NEW_DATABASE_URL" backup-XXXX.dump
-   DATABASE_URL="$NEW_DATABASE_URL" node apps/web/dist/migrate.mjs   # バックアップより新しいマイグレーションを適用
+   # バックアップより新しいマイグレーションを適用。2つとも新しい DB にする
+   # （DATABASE_DIRECT_URL に古い値が残っていると、古い DB を変更してしまう）
+   DATABASE_URL="$NEW_DATABASE_URL" DATABASE_DIRECT_URL="$NEW_DATABASE_URL" node apps/web/dist/migrate.mjs
    ```
 
 3. ストレージを戻す：新しいバケットを作り、`aws s3 sync s3://<バックアップのバケット> s3://<新しいバケット>`（複製があれば複製先をそのまま使う）。
-4. 障害の前と同じ版（イメージの SHA）で Web とワーカーを起動する。環境変数は `DATABASE_URL`・`S3_BUCKET`（と接続先）だけを新しい環境に変え、鍵は秘密管理機能の同じものを使う。
+4. 障害の前と同じ版（イメージの SHA）で Web とワーカーを起動する。環境変数は `DATABASE_URL`・`DATABASE_DIRECT_URL`・`S3_BUCKET`（と接続先）だけを新しい環境に変え、鍵は秘密管理機能の同じものを使う。
 5. 稼働確認：`/api/health` の `checks` がすべて ok（**`encryptionKey` が error なら `DATA_ENCRYPTION_KEY` が違う**。鍵を直して再起動する）、ワーカーの `/health`、公開サイトの `/_m/health`。
 6. 確認（外部の端末から）：公開サイトのトップ・写真・3D の表示、問い合わせの送信（受付の記録と通知メール）、管理画面へのログイン、公開を1回。
 7. DNS・独自ドメインを新しい環境へ向ける（D-01）。証明書は配備先で再発行されるまで数分かかる。
@@ -137,6 +140,7 @@ curl localhost:3000/api/health
 - 状態: `queued` → `running` → `succeeded` / `failed` / `cancelled`。
 - 失敗の再試行は指数バックオフ（1秒・2秒・4秒…上限5分）で `max_attempts` まで。
 - 停止したワーカーのジョブはリース（既定30秒）切れ後に別ワーカーが再取得する。
+- 毎日 3:43（日本時間）に `system.maintenance` が、使わなくなった記録を消す（対象と日数は14章）。結果はログ `maintenance.done` に件数で出る。最後まで失敗すると `ops.alert`（`job.failed`）で知らせる。次の日の分は先に予約されるので、1日失敗しても止まらない。
 - 調査: `select id, type, status, attempts, last_error from jobs where status in ('failed','running') order by updated_at desc limit 50;`
 
 ## 7. AI生成の運用（M04）
@@ -292,7 +296,7 @@ select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
  group by 1 order by 1;
 ```
 
-受信内容・配送のログには個人情報を出さない（ログは受信ID・セクションID・配送の種類と結果だけ）。受信の削除依頼には画面の「削除」で対応する（監査ログ `forms.submission_deleted`。送信済みの通知メールは `email_outbox` に残るため、保持期間は M09 の保持方針で定める）。
+受信内容・配送のログには個人情報を出さない（ログは受信ID・セクションID・配送の種類と結果だけ）。受信の削除依頼には画面の「削除」で対応する（監査ログ `forms.submission_deleted`。送信済みの通知メールは `email_outbox` に残り、`EMAIL_RETENTION_DAYS`（90日）の後に消える。14章）。
 
 ## 10. 成果・計測・検索データ（M06）
 
@@ -549,6 +553,9 @@ rollback;
 | 契約終了の組織のサイト・素材 | `BILLING_RETENTION_DAYS`（30日）の後に削除（13章） |
 | 書き出しの ZIP | `ORG_EXPORT_RETENTION_DAYS`（7日）の後に削除 |
 | 監査履歴 | 組織がある間は削除しない（追記のみ）。組織の削除で消える |
+| 送信済みのメール（宛先・本文） | `EMAIL_RETENTION_DAYS`（90日）の後に削除。問い合わせの通知・資料のメールで送れなかったものは、受信の一覧に「失敗」と再送が残るよう、その受信がある間は残す |
+| 終わったジョブの記録 | `JOB_RETENTION_DAYS`（90日、短くても35日）の後に削除。二重の実行や知らせを防ぐために必要なもの（契約の知らせ・削除、組織の削除、送り直せる資料のメール、終わっていない AI・公開）は残す |
+| 期限の切れたログイン、確認用のリンク、回数制限の記録、限定共有の確認コード | 期限の後すぐ〜7日で削除 |
 | DB・ストレージのバックアップ | 既定案 30日（D-11 で確定）。削除済みのデータは保持期間の後にバックアップからも消える。バックアップからの復元は、顧客の依頼と製品責任者の承認があるときだけ |
 
 ### 調査
@@ -574,7 +581,7 @@ rollback;
 
 | 対象 | URL | 正常 | 異常のとき |
 |---|---|---|---|
-| Web（管理画面・API・公開サイトの配信） | `GET /api/health` | 200 `status: ok`。`checks` の database・migrations・storage・tenantIsolation・encryptionKey がすべて ok | 503 `status: degraded`。詳細（接続先など）は返さないので、ログの `health` を見る |
+| Web（管理画面・API・公開サイトの配信） | `GET /api/health` | 200 `status: ok`。`checks` の database・migrations・storage・tenantIsolation・encryptionKey がすべて ok | 503 `status: degraded`。詳細（接続先など）は返さないので、ログの `health` を見る。database・migrations・tenantIsolation の異常は `db doctor` で調べる（[データベース](DATABASE.md) 7・8章） |
 | ワーカー（ジョブ） | `GET :<WORKER_HEALTH_PORT>/health` | 200 `status: ok`・`running: true` | 503（停止処理中）か応答なし。ジョブが積まれたまま進まない |
 | 公開サイト | `GET https://<サブドメイン>.<SITES_BASE_DOMAIN>/_m/health` | 200（どのサイト・公開版に届いたか） | DB の障害中も最後に引いた公開版を配信する（8章）。ここが落ちたら Web 自体の障害 |
 
@@ -630,6 +637,7 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 | 顧客の問い合わせ | 13章（運営の顧客管理） | 運営者 | — | D-12（対応時間） |
 | 拡張の停止・切り戻し | 12章 | 運営者 | — | D-09（公式の連携） |
 | 監視・知らせ | 15章（死活監視・`ops.alert`・`ops test-alert`） | 運営者 | 製品責任者（事業者・連絡先） | D-12 |
+| データベース（Neon） | [データベース](DATABASE.md)（設定・予行・復元・監視・費用） | 運営者 | 製品責任者（プラン・地域・費用） | D-01・D-11 |
 | バックアップ・復元 | 5章（毎日の取得、空の環境への復元） | 運営者 | 製品責任者（復元の判断） | D-01・D-11 |
 | データの保持・削除・書き出し | 14章 | 運営者 | 製品責任者（方針） | D-11 |
 | 利用案内・利用規約・プライバシーポリシー・特定商取引法に基づく表示・料金 | — | — | 製品責任者（承認を台帳に記録） | D-10・D-11 |
