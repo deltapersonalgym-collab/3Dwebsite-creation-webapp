@@ -12,12 +12,14 @@ import {
   type Scene,
 } from '@mirai/site-schema';
 import * as THREE from 'three';
+import { HOME_OBJECT, homeDocument } from '@/marketing/home-document';
+import { turnMarks } from '@/marketing/turn-marks';
 import { buildObject } from '@/site-renderer/scene/catalog';
 import { createEngine } from '@/site-renderer/scene/engine';
 import { drawStill } from '@/site-renderer/scene/draw-still';
 import { Lighting } from '@/site-renderer/scene/environment';
 import { accentOf, catalogMaterial, createMaterial } from '@/site-renderer/scene/materials';
-import { stillFrames, stillSource, type StillKind } from '@/site-renderer/scene/stills';
+import { stillFrames, stillScene, stillSource, type StillKind } from '@/site-renderer/scene/stills';
 import { buildTemplate, TEMPLATE_KEYS, type TemplateKey } from '@/templates';
 import * as sets from '@/templates/scenes';
 
@@ -210,6 +212,47 @@ async function template(key: TemplateKey, kind: StillKind) {
   };
 }
 
+/**
+ * The first view of voxigon's own front page: the solid with the marks of the studio around it, as it is
+ * found when the editor on that page takes over.
+ */
+async function home(kind: StillKind) {
+  const doc = homeDocument('en');
+  const { sections, scene } = doc.pages[0]!;
+  const { colors } = doc.theme;
+  const frame = stillFrames({ scene: scene!, sections })[kind];
+  const host = document.createElement('div');
+  // As large as the picture: the marks keep their width in pixels
+  host.style.cssText = `position:absolute;top:0;left:0;width:${frame.width}px;height:${frame.height}px`;
+  document.body.append(host);
+  const engine = await new Promise<ReturnType<typeof createEngine>>((ok, fail) => {
+    const it = createEngine(
+      host,
+      {
+        scene: stillScene(scene!),
+        narrow: kind === 'phone',
+        motion: false,
+        still: true,
+        colors,
+        modelUrl: null,
+      },
+      { onReady: () => ok(it), onLost: () => fail(new Error('context lost')) },
+    );
+  });
+  const at = engine.internals();
+  const marks = turnMarks(at);
+  const solid = at.node(HOME_OBJECT)!;
+  const blob = await engine.capture(frame.width, frame.height, frame, () => marks.draw(solid));
+  marks.dispose();
+  engine.dispose();
+  host.remove();
+  return {
+    source: stillSource({ scene: scene!, sections }, colors, {}, kind),
+    size: [frame.width, frame.height],
+    url: await dataUrl(blob!),
+  };
+}
+
 const NEUTRAL: Partial<Record<MaterialKey, string>> = {
   matte: '#cfcfcf',
   satin: '#cfcfcf',
@@ -257,4 +300,4 @@ const render = async (kind: PictureKind, key: string): Promise<string> => {
   }
 };
 document.documentElement.dataset.voxigonQuality = 'high';
-Object.assign(window, { stills: { keys, render, templates: TEMPLATE_KEYS, template } });
+Object.assign(window, { stills: { keys, render, templates: TEMPLATE_KEYS, template, home } });

@@ -128,7 +128,8 @@ export interface SceneEngine {
   resetView(): void;
   /** ID of the object under a point of the view (-1 to 1). */
   pick(x: number, y: number): string | null;
-  capture(width: number, height: number, frame?: Frame): Promise<Blob | null>;
+  /** The current view as a picture. `over` may draw on it before it is taken. */
+  capture(width: number, height: number, frame?: Frame, over?: () => void): Promise<Blob | null>;
   internals(): EngineInternals;
   dispose(): void;
 }
@@ -1206,7 +1207,7 @@ export function createEngine(
         if (o.userData.voxigonId) return o.userData.voxigonId as string;
       return null;
     },
-    capture(width, height, frame) {
+    capture(width, height, frame, over) {
       room = null;
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
@@ -1214,6 +1215,7 @@ export function createEngine(
       fov();
       stage.invalidate();
       render(frame);
+      over?.();
       // At full quality browsers write WebP without loss, so gradients keep their dithering
       const blob = new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/webp', 1));
       resize();

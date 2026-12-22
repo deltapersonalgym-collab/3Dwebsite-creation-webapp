@@ -21,6 +21,7 @@
     "db:doctor": "tsx src/server/admin-cli.ts db doctor",
     "ai:eval": "tsx scripts/ai-eval.ts",
     "ai:render-samples": "tsx scripts/render-samples.ts",
+    "fonts:build": "tsx scripts/build-fonts.ts",
     "stills:build": "tsx scripts/build-stills.ts",
     "site-runtime:build": "node scripts/build-site-runtime.mjs"
   },
