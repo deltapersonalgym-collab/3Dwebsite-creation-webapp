@@ -265,7 +265,7 @@
 /* ---- Page ---- */
 /* Japanese breaks between phrases, and a text does not end with a single character on its own line */
 :where(.adm-main, .adm-auth, .adm-dialog, .enterprise)
-  :where(h1, h2, p, li, dd, .adm-alert, .adm-check, .adm-sub),
+  :where(h1, h2, p, li, dt, dd, .adm-alert, .adm-check, .adm-sub),
 .billing-banner {
   text-wrap: pretty;
   word-break: auto-phrase;
@@ -274,7 +274,7 @@
   text-wrap: balance;
 }
 :where(.adm-main, .adm-auth, .adm-dialog, .enterprise):lang(ko)
-  :where(h1, h2, p, li, dd, .adm-alert, .adm-check, .adm-sub),
+  :where(h1, h2, p, li, dt, dd, .adm-alert, .adm-check, .adm-sub),
 .billing-banner:lang(ko) {
   word-break: keep-all;
 }
@@ -1496,10 +1496,15 @@ input[type='radio'] {
     margin-block: 0;
   }
 }
-/* The second line of a cell */
 .adm-nowrap {
   white-space: nowrap;
 }
+/* Text that a person wrote in several lines */
+.adm-lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The second line of a cell */
 .adm-sub {
   display: block;
   font-size: 12px;

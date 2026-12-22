@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import { Dialog, useConfirm } from '@/components/Dialog';
 import {
   ExtensionSettingsFields,
+  ExtensionSettingsList,
   initialSettingValues,
   settingsForSubmit,
   type ExtensionSettingField,
@@ -278,17 +279,7 @@ function InstallationSettings({
     initialSettingValues(inst.settingFields, inst.settings),
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const fields = (
-    <ExtensionSettingsFields
-      fields={inst.settingFields}
-      values={values}
-      onChange={setValues}
-      errors={errors}
-      disabled={!canManage}
-      idPrefix={id}
-    />
-  );
-  if (!canManage) return fields;
+  if (!canManage) return <ExtensionSettingsList fields={inst.settingFields} values={values} />;
   return (
     <AsyncForm
       secondary
@@ -307,7 +298,13 @@ function InstallationSettings({
         onSaved();
       }}
     >
-      {fields}
+      <ExtensionSettingsFields
+        fields={inst.settingFields}
+        values={values}
+        onChange={setValues}
+        errors={errors}
+        idPrefix={id}
+      />
     </AsyncForm>
   );
 }

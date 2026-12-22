@@ -418,6 +418,10 @@ export const extend = defineMessages({
       required: '（必須）',
       choose: '選択してください',
       secretSaved: '保存済み（変えるときだけ入力）',
+      saved: '保存済み',
+      on: 'オン',
+      off: 'オフ',
+      notSet: '未設定',
     },
   },
   en: {
@@ -842,6 +846,10 @@ export const extend = defineMessages({
       required: ' (required)',
       choose: 'Select…',
       secretSaved: 'Saved (enter a value only to change it)',
+      saved: 'Saved',
+      on: 'On',
+      off: 'Off',
+      notSet: 'Not set',
     },
   },
   ko: {
@@ -1257,6 +1265,10 @@ export const extend = defineMessages({
       required: '(필수)',
       choose: '선택하세요',
       secretSaved: '저장됨(변경할 때만 입력)',
+      saved: '저장됨',
+      on: '켜짐',
+      off: '꺼짐',
+      notSet: '설정 안 함',
     },
   },
 });
