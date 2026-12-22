@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { preinit } from 'react-dom';
 import { SceneWatchContext } from '@/site-renderer/scene/watch';
 
 /** Names beside one large screen. Everywhere else the screens lie in a row (sections.css). */
@@ -21,11 +22,20 @@ export interface IndexItem {
   screen: ReactNode;
 }
 
-export function TemplateIndex({ items, open }: { items: IndexItem[]; open: string }) {
+export function TemplateIndex({
+  items,
+  open,
+  typefaces,
+}: {
+  items: IndexItem[];
+  open: string;
+  /** Stylesheet with those of all templates. The section about publishing shows one of them, too. */
+  typefaces: string | undefined;
+}) {
   const list = useRef<HTMLUListElement>(null);
   const [active, setActive] = useState(0);
   const [seen, setSeen] = useState(false);
-  /** The pictures of the others are loaded once somebody is here. */
+  /** The typefaces, and the pictures of the others, are loaded once somebody is here. */
   const [met, setMet] = useState(false);
   const [live, setLive] = useState(false);
   const meant = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -45,6 +55,9 @@ export function TemplateIndex({ items, open }: { items: IndexItem[]; open: strin
       clearTimeout(meant.current);
     };
   }, []);
+  useEffect(() => {
+    if (met && typefaces) preinit(typefaces, { as: 'style', precedence: 'default' });
+  }, [met, typefaces]);
   useEffect(() => {
     if (!seen || !window.matchMedia(INDEX).matches) return;
     const timer = setTimeout(() => setLive(true), SETTLED);

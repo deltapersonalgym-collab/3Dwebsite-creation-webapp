@@ -1,5 +1,6 @@
 import type { Page, SiteDocument } from '@mirai/site-schema';
 import type { UiLocale } from '@/i18n/locales';
+import { templateSheet } from '@/server/fonts';
 import { SitePage } from '@/site-renderer/SitePage';
 import { buildTemplate, TEMPLATE_KEYS, type TemplateKey } from '@/templates';
 import { templateStill } from '@/templates/stills';
@@ -25,7 +26,13 @@ function pagesOf(locale: UiLocale) {
 }
 
 /** The names of the templates and, beside them, the first screen of the chosen one, at work. */
-export function Templates({ locale, href }: { locale: UiLocale; href: (path: string) => string }) {
+export async function Templates({
+  locale,
+  href,
+}: {
+  locale: UiLocale;
+  href: (path: string) => string;
+}) {
   const { templates } = textsOf(locale);
   const items = pagesOf(locale).map(({ key, doc, page }) => ({
     key,
@@ -54,7 +61,11 @@ export function Templates({ locale, href }: { locale: UiLocale; href: (path: str
         <h2>{templates.heading}</h2>
         <p>{templates.text}</p>
       </header>
-      <TemplateIndex items={items} open={templates.open} />
+      <TemplateIndex
+        items={items}
+        open={templates.open}
+        typefaces={await templateSheet(locale, 'all')}
+      />
     </section>
   );
 }
