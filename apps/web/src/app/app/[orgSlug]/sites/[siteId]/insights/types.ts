@@ -1,25 +1,11 @@
+import type { Proposal } from '@/server/insights/proposals';
+
 export type DataState = 'measured' | 'no_data' | 'not_connected';
 export type Mode = 'off' | 'consent_required' | 'anonymous';
-export type EvidenceSource = 'site_analytics' | 'search_console' | 'forms';
-
 export interface Metrics {
   clicks: number;
   impressions: number;
   position: number;
-}
-export interface Proposal {
-  id: string;
-  kind: string;
-  title: string;
-  pageTitle: string | null;
-  reason: string;
-  evidence: { label: string; value: string; source: EvidenceSource; simulated: boolean }[];
-  period: { start: string; end: string };
-  expectedAction: string;
-  changes: { field: string; label: string; from: string; to: string; editable: boolean }[];
-  ops: unknown[] | null;
-  link: { kind: 'forms' | 'studio' | 'publish'; label: string } | null;
-  simulated: boolean;
 }
 export interface Insights {
   period: { start: string; end: string; days: number };

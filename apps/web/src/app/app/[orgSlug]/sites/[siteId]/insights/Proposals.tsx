@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { useId, useRef, useState } from 'react';
 import { useAction } from '@/components/useAction';
 import { useT } from '@/i18n/client';
+import { changeText, linkText, metricText, suggestionText } from '@/i18n/insight-text';
 import type { MessageKey } from '@/i18n/t';
 import { apiFetch } from '@/lib/api-client';
-import type { EvidenceSource, Insights, Proposal } from './types';
+import type { EvidenceSource, Proposal } from '@/server/insights/proposals';
+import type { Insights } from './types';
 
 const SOURCE: Record<EvidenceSource, MessageKey> = {
   site_analytics: 'extend.insights.evidenceSource.site_analytics',
@@ -46,7 +48,7 @@ export function Proposals({
       });
       // The suggestion goes away together with the button that had the focus
       heading.current?.focus({ preventScroll: true });
-      return t('extend.insights.notice.applied', { title: p.title });
+      return t('extend.insights.notice.applied', { title: suggestionText(t, p).title });
     });
 
   return (
@@ -95,21 +97,22 @@ function Suggestion({
   const [text, setText] = useState<Record<string, string>>({});
   const editable = p.changes.filter((c) => c.editable);
   const changed = editable.some((c) => (text[c.field] ?? c.to) !== c.from);
-  const href = { forms: `${siteHref}/forms`, publish: `${siteHref}/publish`, studio: siteHref };
+  const { title, reason, expectedAction } = suggestionText(t, p);
+  const href = { forms: `${siteHref}/forms`, studio: siteHref };
 
   return (
     <article className="insights__proposal" data-testid="proposal" data-kind={p.kind}>
       <div className="insights__argument">
-        <h3 className="insights__title">{p.title}</h3>
+        <h3 className="insights__title">{title}</h3>
         {p.simulated && (
           <span className="adm-badge adm-badge--warn">
             {t('extend.insights.proposals.simulated')}
           </span>
         )}
-        <p>{p.reason}</p>
+        <p>{reason}</p>
         <p className="adm-muted">
           {t('extend.insights.proposals.expectedAction')}
-          {p.expectedAction}
+          {expectedAction}
         </p>
       </div>
       <table className="adm-table insights__evidence">
@@ -125,8 +128,8 @@ function Suggestion({
         </thead>
         <tbody>
           {p.evidence.map((e) => (
-            <tr key={e.label}>
-              <td>{e.label}</td>
+            <tr key={e.metric}>
+              <td>{metricText(t, e)}</td>
               <td className="adm-num">{e.value}</td>
               <td>
                 {t(SOURCE[e.source])}
@@ -145,6 +148,7 @@ function Suggestion({
       >
         {p.changes.map((c) => {
           const value = text[c.field] ?? c.to;
+          const { label, from, to } = changeText(t, p, c);
           const field = {
             value,
             onChange: (e: { target: { value: string } }) =>
@@ -152,7 +156,7 @@ function Suggestion({
           };
           return c.editable && canEdit ? (
             <label key={c.field} className="adm-field">
-              <span>{t('extend.insights.proposals.newText', { label: c.label })}</span>
+              <span>{t('extend.insights.proposals.newText', { label })}</span>
               {c.field === 'seo.description' ? (
                 <textarea rows={3} maxLength={300} {...field} />
               ) : (
@@ -161,21 +165,21 @@ function Suggestion({
               {value !== c.from && (
                 <span className="adm-sub">
                   {t('extend.insights.proposals.current')}
-                  {c.from || t('extend.insights.proposals.emptyValue')}
+                  {from || t('extend.insights.proposals.emptyValue')}
                 </span>
               )}
             </label>
           ) : (
             <div key={c.field}>
-              <p className="adm-sub">{c.label}</p>
+              <p className="adm-sub">{label}</p>
               <p className="adm-muted">
                 {t('extend.insights.proposals.current')}
-                {c.from || t('extend.insights.proposals.emptyValue')}
+                {from || t('extend.insights.proposals.emptyValue')}
               </p>
               {!c.editable && (
                 <p>
                   {t('extend.insights.proposals.after')}
-                  {c.to}
+                  {to}
                 </p>
               )}
             </div>
@@ -193,7 +197,7 @@ function Suggestion({
           )}
           {p.link && (
             <Link className="adm-btn" href={href[p.link.kind]}>
-              {p.link.label}
+              {linkText(t, p.link)}
             </Link>
           )}
           {canEdit && editable.length > 0 && !changed && (

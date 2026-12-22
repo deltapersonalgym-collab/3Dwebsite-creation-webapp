@@ -161,6 +161,66 @@ export const extend = defineMessages({
         editHint: '文面を書き換えてから適用してください。',
         apply: '下書きに適用',
       },
+      suggestion: {
+        search_ctr: {
+          title: '「{page}」の検索結果での見せ方を見直す',
+          reason:
+            '検索結果に {impressions} 回表示され、平均 {position} 位でしたが、クリック率は {ctr} でした。',
+          outcome:
+            '検索した人が、内容（製品名・用途・価格や仕様の有無など）を結果の一覧で判断でき、このページを開く',
+        },
+        cta_missing: {
+          title: '「{page}」に「{form}」へのボタンを加える',
+          reason:
+            'サイトの外から {entrances} 回このページに来ていますが、問い合わせや資料請求へ進むボタンがありません。',
+          outcome: 'このページを読んだ人が「{formPage}」へ進み、フォームを送信する',
+        },
+        form_fields: {
+          title: '「{form}」の入力項目を減らす',
+          reason:
+            'フォームのあるページが {pageviews} 回見られ、送信は {submissions} 件（{rate}）でした。任意の項目が {optional} 個あります。',
+          outcome: '入力の手間が減り、フォームを開いた人が最後まで送信する',
+        },
+        delivery_failures: {
+          title: '届いていない通知・CRM 連携・資料の送付を確認する',
+          reason:
+            '期間中の送信 {total} 件のうち {failed} 件が失敗しています。受信内容は残っていますが、担当者・CRM・申込者に届いていません。',
+          outcome: '担当者が問い合わせに漏れなく対応し、資料請求者に資料が届く',
+        },
+        search_query_gap: {
+          title: '検索語「{query}」に答える見出しを用意する',
+          reason:
+            '「{query}」で {impressions} 回表示されましたが、この言葉を含むページのタイトル・見出しがありません。',
+          outcome: '「{query}」で探している人が、答えのあるページを見つけて開く',
+        },
+        metric: {
+          entrances: '流入（このページから閲覧を始めた回数）',
+          pageviews: '閲覧数',
+          formPageviews: 'ページの閲覧数',
+          submissions: '送信数',
+          submissionRate: '送信率',
+          failedDeliveries: '失敗した送信',
+          deliveries: '送信の合計',
+        },
+        change: {
+          title: 'ページのタイトル（検索結果の見出し）',
+          description: '説明文（現在：{source}）',
+          section: 'ページの最後に追加するセクション',
+          sectionTo: '見出し「{form}」とボタン「{button}」（{formPage}へ）',
+          fields: '入力項目',
+        },
+        /** Where the description that search engines read comes from today */
+        description: {
+          seo: '設定済み',
+          page: 'ページの説明',
+          generated: '本文から自動作成',
+          none: 'なし',
+        },
+        open: {
+          forms: 'フォームの受信を開く',
+          studio: '制作スタジオで見出し・セクションを追加する',
+        },
+      },
     },
     extensions: {
       title: '拡張',
@@ -451,7 +511,7 @@ export const extend = defineMessages({
         modeSummary: 'Measurement method: {mode}',
         modeTitle: 'Measurement method',
         modePrivacy:
-          'With every method, no cookies, visitor identifiers or IP addresses are stored, and browser "do not track" settings (Global Privacy Control, Do Not Track) are respected.',
+          'With every method, no cookies, visitor identifiers or IP addresses are stored, and browser “do not track” settings (Global Privacy Control, Do Not Track) are respected.',
         modeOwnersOnly: 'Only owners and admins can change the method.',
       },
       forms: {
@@ -500,7 +560,7 @@ export const extend = defineMessages({
         topPages: 'Pages shown most often',
         colImpressions: 'Impressions',
         colClicks: 'Clicks',
-        colPosition: 'Avg. position',
+        colPosition: 'Position',
         disconnect: 'Disconnect',
       },
       proposals: {
@@ -518,9 +578,69 @@ export const extend = defineMessages({
         current: 'Current: ',
         after: 'After: ',
         emptyValue: '(none)',
-        newText: 'New text for {label}',
+        newText: '{label}',
         editHint: 'Edit the text before applying.',
         apply: 'Apply to draft',
+      },
+      suggestion: {
+        search_ctr: {
+          title: 'Improve how “{page}” looks in search results',
+          reason:
+            'It was shown {impressions} times in search results at an average position of {position}, with a click-through rate of {ctr}.',
+          outcome:
+            'people see in the results what the page offers, such as the product, its use, price or specs, and open it',
+        },
+        cta_missing: {
+          title: 'Add a button to “{form}” on “{page}”',
+          reason:
+            'Visitors entered the site on this page {entrances} times, but it has no button that leads to an inquiry or a document request.',
+          outcome: 'people who read this page go on to “{formPage}” and send the form',
+        },
+        form_fields: {
+          title: 'Ask for less in the form “{form}”',
+          reason:
+            'The page with the form was viewed {pageviews} times and the form was sent {submissions, plural, one {# time} other {# times}} ({rate}). It has {optional} optional fields.',
+          outcome: 'with less to fill in, people who open the form finish and send it',
+        },
+        delivery_failures: {
+          title: 'Check the emails, CRM requests and documents that did not arrive',
+          reason:
+            '{failed} of {total} deliveries in this period failed. The messages are kept, but they did not reach your team, the CRM or the person who asked.',
+          outcome:
+            'your team answers every inquiry, and everyone who asks for a document receives it',
+        },
+        search_query_gap: {
+          title: 'Add a heading that answers “{query}”',
+          reason:
+            'Your pages were shown {impressions} times for “{query}”, but no page title or heading contains these words.',
+          outcome: 'people who search for “{query}” find the page with the answer and open it',
+        },
+        metric: {
+          entrances: 'Entrances on this page',
+          pageviews: 'Page views',
+          formPageviews: 'Views of the page',
+          submissions: 'Submissions',
+          submissionRate: 'Submission rate',
+          failedDeliveries: 'Failed deliveries',
+          deliveries: 'All deliveries',
+        },
+        change: {
+          title: 'Page title (heading in search results)',
+          description: 'Description (currently {source})',
+          section: 'Section added at the end of the page',
+          sectionTo: 'Heading “{form}” and button “{button}” (to {formPage})',
+          fields: 'Fields',
+        },
+        description: {
+          seo: 'set by you',
+          page: 'the page description',
+          generated: 'made from the page text',
+          none: 'none',
+        },
+        open: {
+          forms: 'Open messages',
+          studio: 'Add a heading or section in the studio',
+        },
       },
     },
     extensions: {
@@ -560,7 +680,7 @@ export const extend = defineMessages({
         factsWrite: {
           label: 'Add and update business information',
           description:
-            'Entries are saved as "unverified" and are not used on published pages until someone on your team verifies them',
+            'Entries are saved as “unverified” and are not used on published pages until someone on your team verifies them',
         },
         formsRead: {
           label: 'Read form submissions',
@@ -602,7 +722,7 @@ export const extend = defineMessages({
         switchToWorking: ' Switch to a working version.',
         delisted:
           'This extension has been removed from the catalog. Sites that already installed it can keep using it.',
-        blocks: 'Blocks: {names} (place them on pages with "Add an extension block" in the studio)',
+        blocks: 'Blocks: {names} (place them on pages with “Add an extension block” in the studio)',
         granted: 'Granted permissions ({count})',
         updateAvailable: 'Version {version} is available',
         updateNeedsPermissions: ' (requests new permissions)',
@@ -785,7 +905,7 @@ export const extend = defineMessages({
         disconnectText: '가져온 데이터도 삭제됩니다.',
         disconnected: '검색 데이터 연결을 해제했습니다.',
         applied:
-          '‘{title}’을(를) 초안에 반영했습니다. 제작 스튜디오에서 확인한 뒤 공개 화면에서 공개하세요.',
+          '‘{title}’ 개선안을 초안에 반영했습니다. 제작 스튜디오에서 확인한 뒤 공개 화면에서 공개하세요.',
       },
       period: {
         group: '기간',
@@ -813,7 +933,7 @@ export const extend = defineMessages({
         modeSummary: '측정 방식: {mode}',
         modeTitle: '측정 방식',
         modePrivacy:
-          '어떤 방식이든 쿠키, 방문자 식별자, IP 주소는 저장하지 않으며, 브라우저의 "추적 안 함" 설정(Global Privacy Control, Do Not Track)을 존중합니다.',
+          '어떤 방식이든 쿠키, 방문자 식별자, IP 주소는 저장하지 않으며, 브라우저의 “추적 안 함” 설정(Global Privacy Control, Do Not Track)을 존중합니다.',
         modeOwnersOnly: '방식은 소유자와 관리자만 변경할 수 있습니다.',
       },
       forms: {
@@ -883,10 +1003,69 @@ export const extend = defineMessages({
         editHint: '문구를 수정한 뒤 적용하세요.',
         apply: '초안에 적용',
       },
+      suggestion: {
+        search_ctr: {
+          title: '“{page}”의 검색 결과 문구 다듬기',
+          reason:
+            '검색 결과에 {impressions}회 표시되었고 평균 {position}위였지만, 클릭률은 {ctr}였습니다.',
+          outcome:
+            '검색한 사람이 결과 목록에서 제품명, 용도, 가격이나 사양을 알아보고 이 페이지를 엽니다',
+        },
+        cta_missing: {
+          title: '“{page}”에 “{form}” 버튼 추가하기',
+          reason:
+            '사이트 외부에서 이 페이지로 {entrances}회 들어왔지만, 문의나 자료 요청으로 이어지는 버튼이 없습니다.',
+          outcome: '이 페이지를 읽은 사람이 “{formPage}” 페이지로 이동해 폼을 보냅니다',
+        },
+        form_fields: {
+          title: '“{form}” 폼의 입력 항목 줄이기',
+          reason:
+            '폼이 있는 페이지는 {pageviews}회 조회되었고, 전송은 {submissions}건({rate})이었습니다. 선택 항목이 {optional}개 있습니다.',
+          outcome: '입력할 것이 줄어, 폼을 연 사람이 끝까지 작성해 보냅니다',
+        },
+        delivery_failures: {
+          title: '전달되지 않은 알림, CRM 연동, 자료 발송 확인하기',
+          reason:
+            '이 기간의 발송 {total}건 중 {failed}건이 실패했습니다. 받은 내용은 남아 있지만 담당자, CRM, 신청자에게 전달되지 않았습니다.',
+          outcome: '담당자가 모든 문의에 답하고, 자료를 요청한 사람이 자료를 받습니다',
+        },
+        search_query_gap: {
+          title: '검색어 “{query}”에 답하는 제목 만들기',
+          reason:
+            '“{query}” 검색에서 {impressions}회 표시되었지만, 이 말이 들어간 페이지 제목이나 소제목이 없습니다.',
+          outcome: '“{query}”라고 검색한 사람이 답이 있는 페이지를 찾아 엽니다',
+        },
+        metric: {
+          entrances: '유입(이 페이지에서 시작한 횟수)',
+          pageviews: '조회수',
+          formPageviews: '페이지 조회수',
+          submissions: '전송 수',
+          submissionRate: '전송률',
+          failedDeliveries: '실패한 발송',
+          deliveries: '전체 발송',
+        },
+        change: {
+          title: '페이지 제목(검색 결과의 제목)',
+          description: '설명문(현재: {source})',
+          section: '페이지 끝에 추가할 섹션',
+          sectionTo: '제목 “{form}”, 버튼 “{button}”(“{formPage}” 페이지로 이동)',
+          fields: '입력 항목',
+        },
+        description: {
+          seo: '직접 입력',
+          page: '페이지 설명',
+          generated: '본문에서 자동 생성',
+          none: '없음',
+        },
+        open: {
+          forms: '받은 내용 열기',
+          studio: '제작 스튜디오에서 제목이나 섹션 추가',
+        },
+      },
     },
     extensions: {
       title: '확장',
-      lead: '외부 사업자가 만든 기능(예약, 캘린더, 측정, CRM 연동 등)을 사이트에 추가합니다. 확장은 동의한 권한 범위의 데이터만 사용할 수 있습니다. 확장이 멈춰도 공개 페이지는 대체 표시로 계속 제공됩니다.',
+      lead: '예약, 캘린더, 측정, CRM 연동처럼 외부 사업자가 만든 기능을 사이트에 추가합니다. 확장은 동의한 권한 범위의 데이터만 사용할 수 있습니다. 확장이 멈춰도 공개 페이지는 대체 표시로 계속 제공됩니다.',
       readOnly: '설치, 설정, 삭제는 소유자와 관리자만 할 수 있습니다.',
       event: {
         sitePublished: '공개',
@@ -921,7 +1100,7 @@ export const extend = defineMessages({
         factsWrite: {
           label: '사업 정보 등록·업데이트',
           description:
-            '"미확인" 상태로 등록되며, 담당자가 확인하기 전까지 공개 페이지에 사용되지 않습니다',
+            '“미확인” 상태로 등록되며, 담당자가 확인하기 전까지 공개 페이지에 사용되지 않습니다',
         },
         formsRead: {
           label: '폼 수신 내용 읽기',
@@ -960,7 +1139,7 @@ export const extend = defineMessages({
         switchToWorking: ' 작동하는 버전으로 전환하세요.',
         delisted:
           '이 확장은 카탈로그에서 제외되었습니다. 이미 설치한 사이트에서는 계속 사용할 수 있습니다.',
-        blocks: '블록: {names}(제작 스튜디오의 "확장 블록 추가"에서 페이지에 배치할 수 있습니다)',
+        blocks: '블록: {names}(제작 스튜디오의 “확장 블록 추가”에서 페이지에 배치할 수 있습니다)',
         granted: '부여한 권한({count})',
         updateAvailable: '새 버전 {version} 사용 가능',
         updateNeedsPermissions: '(새 권한 요청)',
@@ -972,17 +1151,17 @@ export const extend = defineMessages({
         settingsSaved: '‘{name}’의 설정을 저장했습니다',
         saveSettings: '설정 저장',
         disable: '비활성화',
-        disabled: '‘{name}’을(를) 비활성화했습니다. 공개 페이지의 블록은 대체 표시로 바뀝니다',
+        disabled: '‘{name}’ 확장을 비활성화했습니다. 공개 페이지의 블록은 대체 표시로 바뀝니다',
         enable: '활성화',
-        enabled: '‘{name}’을(를) 활성화했습니다',
+        enabled: '‘{name}’ 확장을 활성화했습니다',
         otherVersion: '다른 버전 선택',
         switchTarget: '{name}의 전환할 버전',
         previousVersion: '(이전에 사용한 버전)',
         rollback: '이 버전으로 되돌리기',
-        deleteConfirm: '‘{name}’을(를) 삭제하시겠습니까?',
+        deleteConfirm: '‘{name}’ 확장을 삭제하시겠습니까?',
         deleteText:
           '설정과 저장한 비밀 값을 지우고 확장의 접근을 중지합니다. 페이지에 배치한 블록은 대체 표시로 바뀝니다.',
-        deleted: '‘{name}’을(를) 삭제했습니다',
+        deleted: '‘{name}’ 확장을 삭제했습니다',
       },
       deliveries: {
         summary: '이벤트 전송(최근 10건)',
@@ -1012,7 +1191,7 @@ export const extend = defineMessages({
         installName: '{name} 설치',
         installTitle: '‘{name}’ 설치',
         agreeAndInstall: '동의하고 설치',
-        installed: '‘{name}’(버전 {version})을(를) 설치했습니다',
+        installed: '‘{name}’ 확장(버전 {version})을 설치했습니다',
       },
     },
     developer: {
@@ -1070,7 +1249,7 @@ export const extend = defineMessages({
         api: '확장 API',
         manifestLabel: 'manifest(JSON)',
         submit: '등록하고 심사에 제출',
-        registered: '‘{name}’(버전 {version})을(를) 등록하고 심사에 제출했습니다',
+        registered: '‘{name}’ 확장(버전 {version})을 등록하고 심사에 제출했습니다',
       },
     },
     settingsFields: {
