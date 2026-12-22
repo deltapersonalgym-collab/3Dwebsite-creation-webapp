@@ -38,6 +38,14 @@ const kept = (page: Page) => page.getByRole('region', { name: 'アカウント�
 const keptHeadline = (page: Page) => kept(page).locator('.site-hero h1');
 const account = (page: Page) => page.getByRole('dialog', { name: '公開にはアカウントが必要です' });
 
+/** Errors in the page from now on, among them everything that its own policy blocks. */
+function errorsOf(page: Page) {
+  const all: string[] = [];
+  page.on('console', (m) => void (m.type() === 'error' && all.push(m.text())));
+  page.on('pageerror', (e) => void all.push(e.message));
+  return all;
+}
+
 /** Everything that the page asks for, from now on. */
 function requestsOf(page: Page) {
   const all: { method: string; url: string }[] = [];
@@ -69,6 +77,7 @@ test('without an account: edit a site with an own picture, go on after a reload,
   test.setTimeout(180_000);
   const studio = new Studio(page);
   const asked = requestsOf(page);
+  const errors = errorsOf(page);
   await page.goto('/try?template=app');
   await studio.ready();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
@@ -136,6 +145,7 @@ test('without an account: edit a site with an own picture, go on after a reload,
   await expect(publish).toBeFocused();
   expect(asked.sent()).toEqual([]);
   expect(asked.elsewhere(baseURL!)).toEqual([]);
+  expect(errors).toEqual([]);
 
   await publish.click();
   const signUp = account(page).getByRole('link', { name: '新規登録' });
