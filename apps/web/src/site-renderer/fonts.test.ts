@@ -9,6 +9,7 @@ import {
   PAGE_LANGS,
   pageLangCode,
   partsOf,
+  setsKanaWide,
   WEB_FONTS,
   weightsOf,
 } from './fonts';
@@ -96,5 +97,19 @@ describe('sets of web typefaces', () => {
     expect(nearestWeight([400, 700, 900], 800)).toBe(900);
     expect(nearestWeight(weightsOf('dela', 'ko'), 300)).toBe(900);
     expect(nearestWeight(weightsOf('shippori', 'ko'), 600)).toBe(700);
+  });
+
+  it('set Japanese text solid, and headings tight where the typeface can', () => {
+    const wide = (where: 'headings' | 'text') => WEB_FONTS.filter((f) => setsKanaWide(f, where));
+    // The kana and commas of BIZ UDPGothic are narrow by design
+    expect(WEB_FONTS.filter((f) => !wide('text').includes(f))).toEqual(['biz']);
+    expect(WEB_FONTS.filter((f) => !wide('headings').includes(f))).toEqual([
+      'noto',
+      'plex',
+      'biz',
+      'shippori',
+    ]);
+    for (const font of SYSTEM_FONTS)
+      expect([setsKanaWide(font, 'headings'), setsKanaWide(font, 'text')]).toEqual([false, false]);
   });
 });

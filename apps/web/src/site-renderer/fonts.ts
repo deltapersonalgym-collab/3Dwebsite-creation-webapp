@@ -46,8 +46,11 @@ interface FontSet extends Record<SiteLang, readonly Part[]> {
   /** What the visitor sees until the set has arrived, and for letters it lacks. */
   like: SystemFont;
   weights: Record<SiteLang, readonly number[]>;
-  /** Its kana are as wide as kanji. So are then those of the typeface that stands in for it. */
-  wideKana?: true;
+  /**
+   * Where its kana are as wide as kanji: everywhere, or in text only, because it can set headings tight.
+   * The typeface that stands in for it does the same.
+   */
+  wideKana?: 'everywhere' | 'text';
   /** For sets with wide Latin letters: how much wider they are than usual (letterWidth). */
   width?: number;
 }
@@ -58,6 +61,7 @@ const SETS = {
   seed: {
     code: 'geo',
     like: 'gothic',
+    wideKana: 'everywhere',
     width: 1.13,
     weights: { ja: [400, 700, 800], en: [400, 700, 800], ko: [400, 700] },
     en: [latin('geo-ja')],
@@ -67,8 +71,8 @@ const SETS = {
   'zen-kaku': {
     code: 'calm',
     like: 'gothic',
+    wideKana: 'everywhere',
     weights: every(300, 400, 500, 700, 900),
-    wideKana: true,
     en: [latin('calm-la')],
     ja: [latin('calm-la'), all('calm-ja')],
     ko: [latin('calm-la'), all('clear-ko')],
@@ -76,6 +80,7 @@ const SETS = {
   noto: {
     code: 'plain',
     like: 'gothic',
+    wideKana: 'text',
     weights: every(300, 400, 500, 600, 700, 900),
     en: [latin('plain-la')],
     ja: [latin('plain-la'), all('plain-ja')],
@@ -84,6 +89,7 @@ const SETS = {
   plex: {
     code: 'tech',
     like: 'gothic',
+    wideKana: 'text',
     weights: every(300, 400, 500, 600, 700),
     en: [latin('tech-la')],
     ja: [latin('tech-la'), all('tech-ja')],
@@ -101,6 +107,7 @@ const SETS = {
   shippori: {
     code: 'book',
     like: 'mincho',
+    wideKana: 'text',
     width: 1.1,
     weights: {
       ja: [400, 500, 600, 700, 800],
@@ -114,13 +121,13 @@ const SETS = {
   'zen-old': {
     code: 'classic',
     like: 'mincho',
+    wideKana: 'everywhere',
     width: 1.05,
     weights: {
       ja: [400, 500, 600, 700, 900],
       en: [400, 500, 600, 700, 800],
       ko: [400, 700, 800],
     },
-    wideKana: true,
     en: [latin('classic-la')],
     ja: [latin('classic-la'), all('classic-ja')],
     ko: [latin('classic-la'), all('classic-ko')],
@@ -128,12 +135,12 @@ const SETS = {
   maru: {
     code: 'round',
     like: 'rounded',
+    wideKana: 'everywhere',
     weights: {
       ja: [300, 400, 500, 700, 900],
       en: [300, 400, 500, 700, 900],
       ko: [400, 700],
     },
-    wideKana: true,
     en: [latin('round-la')],
     ja: [latin('round-la'), all('round-ja')],
     // The bold one lacks rare syllables
@@ -142,9 +149,9 @@ const SETS = {
   dela: {
     code: 'heavy',
     like: 'gothic',
+    wideKana: 'everywhere',
     width: 1.3,
     weights: every(900),
-    wideKana: true,
     en: [latin('heavy-ja')],
     ja: [all('heavy-ja')],
     // The Korean one lacks rare syllables and most signs
@@ -153,6 +160,7 @@ const SETS = {
   wide: {
     code: 'wide',
     like: 'gothic',
+    wideKana: 'everywhere',
     width: 1.07,
     weights: every(400, 700, 800),
     en: [latin('wide-la')],
@@ -268,8 +276,10 @@ export function nearestWeight(weights: readonly number[], weight: number): numbe
 /** Width of its bold Latin letters compared to the estimates in measure.ts. */
 export const letterWidth = (font: FontFamily): number =>
   isWebFont(font) ? (setOf(font).width ?? 1) : 1;
-export const setsKanaWide = (font: FontFamily): boolean =>
-  isWebFont(font) && setOf(font).wideKana === true;
+export const setsKanaWide = (font: FontFamily, where: 'headings' | 'text'): boolean => {
+  const wide = isWebFont(font) ? setOf(font).wideKana : undefined;
+  return wide === 'everywhere' || wide === where;
+};
 
 /** The sets a site uses. */
 export function webFontsOf({ theme }: SiteDocument): WebFont[] {
@@ -277,12 +287,13 @@ export function webFontsOf({ theme }: SiteDocument): WebFont[] {
   return [...new Set([headingFont, bodyFont])].filter(isWebFont);
 }
 
+/** Address of a stylesheet with typefaces inside the app (server/fonts/library.ts). */
+export const sheetAddress = (name: string): string => `/fonts/${FONTS_VERSION}/${name}`;
 /** Stylesheets that make the typefaces of a page available inside the app. */
 export const fontSheets = (doc: SiteDocument, lang: SiteLang): string[] =>
   webFontsOf(doc).map((font) => fontSheet(font, pageLang(doc, lang)));
 export const fontSheet = (font: WebFont, page: PageLang): string =>
-  `/fonts/${FONTS_VERSION}/${SETS[font].code}.${pageLangCode(page)}.css`;
+  sheetAddress(`${SETS[font].code}.${pageLangCode(page)}.css`);
 /** The samples of all sets: regular for text, bold for headings. */
-export const sampleSheet = (lang: SiteLang): string =>
-  `/fonts/${FONTS_VERSION}/samples.${lang}.css`;
+export const sampleSheet = (lang: SiteLang): string => sheetAddress(`samples.${lang}.css`);
 export const sampleName = (font: WebFont): string => `vx-sample-${SETS[font].code}`;
