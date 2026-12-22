@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
-import { pageOrg } from '@/server/page-auth';
+import { pageOrg, twoFactorPage } from '@/server/page-auth';
 import { getDeletionStatus, listExports } from '@/server/services/org-data';
+import { membersWithoutTwoFactor } from '@/server/services/two-factor-policy';
 import { SettingsClient } from './SettingsClient';
+import { TwoFactorPolicyClient } from './TwoFactorPolicyClient';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -15,10 +17,13 @@ export default async function SettingsPage({ params }: { params: Promise<{ orgSl
   const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/settings`);
   const { t } = await getT(user);
   const canExport = can(my.role, 'org.export');
-  const [exports, deletion] = await Promise.all([
+  const canSetSecurity = can(my.role, 'org.security');
+  const [exports, deletion, withoutTwoFactor] = await Promise.all([
     canExport ? listExports(ctx) : Promise.resolve([]),
     getDeletionStatus(ctx),
+    canSetSecurity ? membersWithoutTwoFactor(ctx) : Promise.resolve([]),
   ]);
+  const requiredFrom = my.org.requireTwoFactorFrom;
   return (
     <main className="adm-main adm-stack">
       <h1 className="adm-h1">{t('org.settings.title')}</h1>
@@ -35,7 +40,18 @@ export default async function SettingsPage({ params }: { params: Promise<{ orgSl
         readOnly={!!ctx.readOnly}
         exports={exports}
         deletion={deletion}
-      />
+      >
+        <TwoFactorPolicyClient
+          orgId={my.org.id}
+          canSet={canSetSecurity}
+          requiredFrom={requiredFrom?.toISOString() ?? null}
+          inForce={!!requiredFrom && requiredFrom <= new Date()}
+          selfEnabled={user.twoFactorEnabled}
+          missing={withoutTwoFactor}
+          readOnly={!!ctx.readOnly}
+          setUpHref={twoFactorPage(`/app/${orgSlug}/settings`)}
+        />
+      </SettingsClient>
     </main>
   );
 }
