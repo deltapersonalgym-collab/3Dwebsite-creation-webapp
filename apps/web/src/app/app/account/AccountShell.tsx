@@ -4,6 +4,7 @@ import { getT } from '@/i18n/server';
 import { PRODUCT_NAME } from '@/lib/brand';
 import type { MyOrg } from '@/server/services/context';
 import type { LoggedInUser } from '@/server/services/sessions';
+import { LogOutButton } from './LogOutButton';
 import '../../admin.css';
 
 /** The frame of the pages about the own account. They belong to no organization */
@@ -31,6 +32,7 @@ export async function AccountShell({
         </nav>
         <span className="adm-top__spacer" />
         <span className="adm-muted">{user.displayName}</span>
+        <LogOutButton />
       </header>
       <main className="adm-main adm-stack" style={{ maxWidth: 760 }}>
         <h1 className="adm-h1">{title}</h1>
