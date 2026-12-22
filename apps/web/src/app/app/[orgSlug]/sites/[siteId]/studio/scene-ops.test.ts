@@ -6,6 +6,7 @@ import {
   Scene as SceneSchema,
   type EditOp,
   type Scene,
+  type SceneObject,
 } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
 import {
@@ -123,6 +124,25 @@ describe('objects in a scroll story', () => {
     // The step says nothing about the angle, so that one belongs to the object
     const b = save(a, transformChanges(a, id, 0, { rotation: [0, 10, 0] }));
     expect(b.objects![0]!.rotation).toEqual([0, 10, 0]);
+  });
+
+  it('opens and closes something from step to step', () => {
+    const s = story();
+    const laptop: SceneObject = { ...cube(), source: { kind: 'catalog', key: 'laptop' } };
+    s.objects = [laptop];
+    const open = (x: Scene) => [0, 1, 2].map((i) => transformAt(x, laptop.id, i)!.open);
+    expect(open(s)).toEqual([1, 1, 1]);
+    const a = save(s, transformChanges(s, laptop.id, 0, { open: 0 }));
+    expect(a.objects![0]).toEqual({ ...laptop, open: 0 });
+    const b = save(a, transformChanges(a, laptop.id, 1, { open: 0.72 }));
+    expect(open(b)).toEqual([0, 0.72, 0.72]);
+    // Closed is a value of its own, not the absence of one
+    const c = save(b, transformChanges(b, laptop.id, 2, { open: 0 }));
+    expect(open(c)).toEqual([0, 0.72, 0]);
+    expect(ownPose(c, laptop.id, 2)).toEqual(['open']);
+    const d = save(c, transformChanges(c, laptop.id, 2, { open: 0.2 }));
+    expect(d.steps![2]!.poses).toEqual([{ objectId: laptop.id, open: 0.2 }]);
+    expect(open(save(d, withoutPose(d, laptop.id, 2, 'open')))).toEqual([0, 0.72, 0.72]);
   });
 
   it('works on the step that is nearest', () => {

@@ -11,6 +11,7 @@
  */
 import {
   OBJECT_CATALOG,
+  openingOf,
   type ObjectTransform,
   type Scene,
   type SceneMaterial,
@@ -86,7 +87,6 @@ export interface EngineView {
   azimuth: number;
   elevation: number;
   distance: number;
-  /** Where the subject lands in the view, in percent of its size. */
   /** Where the picture stands, in percent of the view from its middle. */
   shift: [number, number];
   /** Share of the view's height that 100% of a shift in the document are. */
@@ -119,7 +119,7 @@ export interface SceneEngine {
   nudge(yawDeg: number, pitchDeg: number): void;
   /** End of a drag: the view glides to a stop. Speeds in degrees per second. */
   release(yawSpeed: number, pitchSpeed: number): void;
-  /** Pointer position in the view, -1 to 1, for objects that follow it. */
+  /** Pointer position in the view, -1 to 1, for objects and lights that follow it. */
   point(x: number, y: number): void;
   resize(): void;
   setVisible(visible: boolean): void;
@@ -157,7 +157,11 @@ export interface EngineCallbacks {
 
 const DEG = Math.PI / 180;
 const PIXEL_RATIO: Record<Quality, number> = { low: 1, medium: 1.5, high: 2 };
-const REST: ObjectTransform = { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+/** Where something stands, and how far it is open. */
+type Standing = ObjectTransform & { open: number };
+const REST: Standing = { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], open: 0 };
+/** How far the lights lean when the pointer is at the edge of the view, in degrees. */
+const LEAN = { right: 42, up: 16 };
 const PLINTH_TOP = -0.2;
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -185,9 +189,9 @@ function countTriangles(root: Object3D): number {
   return n;
 }
 
-/** Position, rotation (degrees) and scale in one row, so that a transform can be blended in one go. */
-type Pose = [number, number, number, number, number, number, number, number, number];
-const flat = (t: ObjectTransform): Pose => [...t.position, ...t.rotation, ...t.scale] as Pose;
+/** Position, rotation (degrees), scale and opening in one row, so that all of it blends in one go. */
+type Pose = [number, number, number, number, number, number, number, number, number, number];
+const flat = (t: Standing): Pose => [...t.position, ...t.rotation, ...t.scale, t.open] as Pose;
 
 /** One thing in the scene: the main model or an object. */
 class Node {
@@ -221,6 +225,7 @@ class Node {
     this.source = source;
     this.built = built;
     this.shared = shared;
+    built?.open?.(this.pose[9]);
     if (content) {
       this.inner.add(content);
       this.triangles = countTriangles(content);
@@ -247,6 +252,7 @@ class Node {
   }
 
   apply(p: Pose) {
+    if (p[9] !== this.pose[9]) this.built?.open?.(p[9]);
     this.pose = p;
     this.root.position.set(p[0], p[1], p[2]);
     this.root.rotation.set(p[3] * DEG, p[4] * DEG, p[5] * DEG);
@@ -374,7 +380,7 @@ export function createEngine(
   let goal: View = view;
 
   /** A transform at a point of the story. A pose holds until a later step changes it. */
-  function poseAt(id: string, base: ObjectTransform, p: number): Pose {
+  function poseAt(id: string, base: Standing, p: number): Pose {
     const list = steps();
     if (!list.some((s) => s.poses?.length)) return flat(base);
     const upTo = (n: number): Pose => {
@@ -384,6 +390,7 @@ export function createEngine(
         if (pose?.position) t.position = pose.position;
         if (pose?.rotation) t.rotation = pose.rotation;
         if (pose?.scale) t.scale = pose.scale;
+        if (pose?.open !== undefined) t.open = pose.open;
       }
       return flat(t);
     };
@@ -395,12 +402,13 @@ export function createEngine(
     return a.map((v, k) => mix(v, b[k]!, t)) as Pose;
   }
 
-  const authored = (o: SceneObject): ObjectTransform => ({
+  const authored = (o: SceneObject): Standing => ({
     position: o.position,
     rotation: o.rotation,
     scale: o.scale,
+    open: openingOf(o),
   });
-  const mainBase = (): ObjectTransform => settings.scene.model?.transform ?? REST;
+  const mainBase = (): Standing => ({ ...REST, ...settings.scene.model?.transform });
 
   /** Moves everything towards the current step. Returns whether something is still on its way. */
   function settle(k: number): boolean {
@@ -598,6 +606,9 @@ export function createEngine(
       const node = objects.get(o.id);
       if (node && animate(node, o.motion, clock)) turned = true;
     }
+    const led = settings.motion && s.lighting.follow;
+    if (lighting.lean(scene3, led ? pointer.x * LEAN.right : 0, led ? pointer.y * LEAN.up : 0))
+      moving = true;
     for (const node of [main, ...objects.values()])
       if (node.mixer && node.action) {
         node.mixer.update(dt);
@@ -1149,7 +1160,8 @@ export function createEngine(
     point(x, y) {
       pointer.tx = x;
       pointer.ty = y;
-      if (settings.scene.objects?.some((o) => o.motion?.kind === 'follow')) kick();
+      const { lighting: light, objects: all } = settings.scene;
+      if (light.follow || all?.some((o) => o.motion?.kind === 'follow')) kick();
     },
     resize() {
       if (!resize()) return;

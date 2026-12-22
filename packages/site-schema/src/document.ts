@@ -417,6 +417,8 @@ export const Scene = z.object({
     intensity: z.number().min(0).max(3),
     /** Turns the lights and their reflections around the subject, in degrees. */
     angle: z.number().min(-360).max(360).optional(),
+    /** The lights lean towards the pointer; on touch screens they move while the page scrolls. */
+    follow: z.boolean().optional(),
   }),
   stage: SceneStage.optional(),
   objects: z.array(SceneObject).max(MAX_SCENE_OBJECTS).optional(),

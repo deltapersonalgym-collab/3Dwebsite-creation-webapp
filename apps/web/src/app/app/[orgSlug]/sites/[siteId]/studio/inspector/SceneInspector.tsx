@@ -303,7 +303,7 @@ function Light({ scene }: { scene: Scene }) {
   const t = useT();
   const { canEdit } = useStudio();
   const edit = useSceneEdit();
-  const { preset, intensity, angle } = scene.lighting;
+  const { preset, intensity, angle, follow } = scene.lighting;
   return (
     <Group title={t('inspector.group.light')}>
       <Swatches
@@ -341,6 +341,16 @@ function Light({ scene }: { scene: Scene }) {
             : () => void edit('lightAngle', {}, { unset: ['lighting.angle'] })
         }
         onChange={(v, done) => edit('lightAngle', { lighting: { angle: v } }, { done })}
+      />
+      <SwitchField
+        label={t('inspector.scene.lightFollow')}
+        value={!!follow}
+        disabled={!canEdit}
+        onChange={(on) =>
+          on
+            ? edit('lightFollow', { lighting: { follow: true } })
+            : edit('lightFollow', {}, { unset: ['lighting.follow'] })
+        }
       />
     </Group>
   );

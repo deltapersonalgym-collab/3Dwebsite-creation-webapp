@@ -31,6 +31,8 @@ interface SoftBox {
   at: [number, number, number];
   power: number;
   color?: string;
+  /** Where the panel starts to fade towards its edge: 0 in the middle, 1 not at all. */
+  edge?: number;
 }
 interface Rig {
   /** Light that comes from everywhere: top color, bottom color, strength. */
@@ -89,13 +91,15 @@ const RIGS: Record<LightingPreset, Rig> = {
   noir: {
     room: ['#050505', '#020202', 0.6],
     boxes: [
-      { size: [2.2, 12], at: [-7, 1, 1.2], power: 9 },
-      { size: [9, 2.4], at: [0, 8, -1], power: 7 },
-      { size: [1.2, 9], at: [6.5, 0, -4.5], power: 8 },
-      { size: [14, 8], at: [0, -7, -4], power: 0.18 },
-      { size: [3.2, 3.2], at: [4.5, 4.5, 6], power: 0.5 },
-      // Just enough from the front that cloth and dark paint keep their texture
-      { size: [16, 11], at: [-1, 2, 11], power: 0.34 },
+      { size: [2.2, 12], at: [-7, 1, 1.2], power: 9, edge: 0.55 },
+      { size: [9, 2.4], at: [0, 8, -1], power: 7, edge: 0.4 },
+      // Two strips behind the subject draw its outline
+      { size: [1.2, 12], at: [6.5, 0, -4.5], power: 10, edge: 0.4 },
+      { size: [1, 14], at: [-7, -1, -4], power: 8, edge: 0.4 },
+      { size: [14, 8], at: [0, -7, -4], power: 0.18, edge: 0 },
+      // From the front just enough that cloth and dark paint keep their texture. It has no edge, because
+      // polished surfaces would show the panel as a grey rectangle
+      { size: [26, 18], at: [2, 3, 12], power: 0.12, edge: 0 },
     ],
     key: { at: [-4, 5, 3], power: 0.8, color: '#ffffff' },
   },
@@ -110,13 +114,14 @@ function softBox(box: SoftBox): Mesh {
     uniforms: {
       tint: { value: new Color(box.color ?? '#ffffff') },
       power: { value: box.power },
+      edge: { value: box.edge ?? 0.72 },
     },
     vertexShader:
       'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec2 vUv; uniform vec3 tint; uniform float power;
+    fragmentShader: `varying vec2 vUv; uniform vec3 tint; uniform float power; uniform float edge;
       void main() {
         vec2 d = abs(vUv - 0.5) * 2.0;
-        float f = (1.0 - smoothstep(0.72, 1.0, d.x)) * (1.0 - smoothstep(0.72, 1.0, d.y));
+        float f = (1.0 - smoothstep(edge, 1.0, d.x)) * (1.0 - smoothstep(edge, 1.0, d.y));
         gl_FragColor = vec4(tint * power * f, f);
       }`,
   });
@@ -145,6 +150,8 @@ export class Lighting {
   readonly key = new DirectionalLight();
   private readonly maps = new Map<string, Texture>();
   private generator: PMREMGenerator | null = null;
+  /** The angle from the document, in radians. */
+  private base = 0;
 
   constructor(private readonly renderer: WebGLRenderer) {
     this.key.name = 'key';
@@ -178,6 +185,7 @@ export class Lighting {
     quality: Quality = 'medium',
   ) {
     const rad = (angle * Math.PI) / 180;
+    this.base = rad;
     scene.environment = this.map(preset, quality === 'high' ? 512 : 256);
     scene.environmentIntensity = intensity;
     scene.environmentRotation.set(0, rad, 0);
@@ -185,6 +193,18 @@ export class Lighting {
     this.key.color.set(color);
     this.key.intensity = power * intensity;
     this.key.position.set(...at).applyAxisAngle(UP, rad);
+  }
+
+  /**
+   * Leans the lights to the right and up, in degrees, on top of the angle from the document. Only
+   * reflections move: the key light and with it the shadows stay. Returns whether anything changed.
+   */
+  lean(scene: ThreeScene, right: number, up: number): boolean {
+    const [x, y] = [(-up * Math.PI) / 180, this.base + (right * Math.PI) / 180];
+    const at = scene.environmentRotation;
+    if (Math.abs(at.x - x) + Math.abs(at.y - y) < 0.0002) return false;
+    at.set(x, y, 0);
+    return true;
   }
 
   /** Forgets everything on the GPU. The next apply() renders it again. */

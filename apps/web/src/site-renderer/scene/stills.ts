@@ -23,7 +23,7 @@ export interface Still {
 export type Stills = Partial<Record<StillKind, Still>>;
 
 /** Raise it when the engine draws scenes differently: every still is then made again. */
-const STILL_VERSION = 1;
+const STILL_VERSION = 2;
 
 export interface StillFrame {
   width: number;
@@ -81,7 +81,7 @@ export function stillFrames({ scene, sections }: Drawn): Record<StillKind, Still
 
 /** The scene as it stands when the page opens, without what never changes the picture. */
 export function stillScene(scene: Scene): Scene {
-  const { camera, mobile, steps, model, objects } = scene;
+  const { camera, lighting, mobile, steps, model, objects } = scene;
   const first = steps?.[0];
   return {
     ...scene,
@@ -91,6 +91,7 @@ export function stillScene(scene: Scene): Scene {
     display: { desktop: 'banner', mobile: 'banner' },
     motion: { autoRotate: false, rotateSpeed: 0, scrollLinked: false },
     camera: { ...camera, shift: undefined },
+    lighting: { ...lighting, follow: undefined },
     ...(mobile ? { mobile: { ...mobile, shift: undefined, disableMotion: undefined } } : {}),
     ...(model ? { model: { ...model, animation: undefined } } : {}),
     ...(objects

@@ -10,7 +10,7 @@
  *
  * Objects are drawn around the origin and fit a ball of radius about 1. Props stand on y = 0.
  */
-import type { ObjectKey } from '@mirai/site-schema';
+import { OBJECT_CATALOG, type ObjectKey } from '@mirai/site-schema';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -48,7 +48,7 @@ export interface BuiltObject {
   root: Group;
   /** Width / height of the picture area, for fitting pictures without distortion. */
   pictureAspect?: number;
-  /** Moves the parts of objects that can open (the voxigon solid). 0 is closed. */
+  /** Moves the parts of an object that opens: 0 is closed, 1 as far as it goes. */
   open?: (amount: number) => void;
 }
 
@@ -324,7 +324,7 @@ function laptop(): BuiltObject {
       0.41,
     ]),
   );
-  // Lid: hinged at the back edge, 108 degrees open
+  // Lid: hinged at the back edge, up to 108 degrees open
   const lid = new Group();
   const h = 1.44;
   const [sw, sh] = [w - 0.1, (w - 0.1) / 1.6];
@@ -334,12 +334,18 @@ function laptop(): BuiltObject {
     part(sheet(sw, sh, 0.025), 'screen', undefined, [0, (h - sh) / 2 - 0.05, 0.0195]),
   );
   const hinge = new Group();
-  hinge.position.set(0, deck + 0.012, -d / 2 + 0.02);
-  hinge.rotation.x = -18 * (Math.PI / 180);
   lid.position.y = h / 2;
   hinge.add(lid);
   root.add(hinge);
-  return { root, pictureAspect: sw / sh };
+  return {
+    root,
+    pictureAspect: sw / sh,
+    open(amount) {
+      hinge.rotation.x = (90 - 108 * amount) * (Math.PI / 180);
+      // A closed lid lies on the keys instead of in them
+      hinge.position.set(0, deck + 0.012 + 0.022 * (1 - amount) ** 2, -d / 2 + 0.02);
+    },
+  };
 }
 
 function browserWindow(): BuiltObject {
@@ -642,5 +648,7 @@ const BUILDERS: Record<ObjectKey, () => BuiltObject> = {
 };
 
 export function buildObject(key: ObjectKey): BuiltObject {
-  return BUILDERS[key]();
+  const built = BUILDERS[key]();
+  built.open?.(OBJECT_CATALOG[key].opens ?? 0);
+  return built;
 }

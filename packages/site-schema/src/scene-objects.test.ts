@@ -9,6 +9,7 @@ import {
   newId,
   OBJECT_CATALOG,
   OBJECT_KEYS,
+  openingOf,
   SECTION_VARIANTS,
   SiteDocument,
   validateDocument,
@@ -46,6 +47,34 @@ describe('scene objects', () => {
   it('keeps documents without any of the new fields exactly as they are', () => {
     const doc = withScene();
     expect(SiteDocument.parse(doc)).toEqual(doc);
+  });
+
+  it('stores how far something is open, for the object and for a step of a story', () => {
+    const laptop = object({ source: { kind: 'catalog', key: 'laptop' } });
+    const at = (open: number) => {
+      const scene = createScene('scroll_explainer', 'Test');
+      scene.objects = [laptop];
+      scene.steps![1]!.poses = [{ objectId: laptop.id, open }];
+      return withScene(scene);
+    };
+    for (const v of [0, 0.35, 1]) {
+      expect(ok(withScene({ objects: [{ ...laptop, open: v }] }))).toBe(true);
+      const story = at(v);
+      expect(SiteDocument.parse(story)).toEqual(story);
+    }
+    for (const v of [-0.1, 1.1, Number.NaN]) {
+      expect(ok(withScene({ objects: [{ ...laptop, open: v }] }))).toBe(false);
+      expect(ok(at(v))).toBe(false);
+    }
+  });
+
+  it('is open as far as the document says, or as the catalog shows it', () => {
+    const of = (key: SceneObject['source'] & { kind: 'catalog' }) => ({ source: key });
+    const laptop = of({ kind: 'catalog', key: 'laptop' });
+    expect(openingOf(laptop)).toBe(1);
+    expect(openingOf({ ...laptop, open: 0 })).toBe(0);
+    expect(openingOf(of({ kind: 'catalog', key: 'voxigon' }))).toBe(0);
+    expect(openingOf(of({ kind: 'catalog', key: 'sphere' }))).toBe(0);
   });
 
   it('rejects unknown shapes, impossible numbers, duplicate IDs and too many objects', () => {

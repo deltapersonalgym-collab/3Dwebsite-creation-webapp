@@ -227,6 +227,7 @@ export const inspector = defineMessages({
       fov: '画角',
       intensity: '明るさ',
       lightAngle: '光の向き',
+      lightFollow: '光がカーソルを追う',
       pageBackground: 'ページの背景をそのまま使う',
       backdrop: '背景の奥行き',
       backdrops: {
@@ -282,6 +283,7 @@ export const inspector = defineMessages({
       rotation: '回転',
       size: '大きさ',
       stretch: '縦横の比',
+      open: '開き具合',
       ownMaterial: 'ファイルのまま',
       roughness: 'ざらつき',
       motion: '動き方',
@@ -539,6 +541,7 @@ export const inspector = defineMessages({
       fov: 'Field of view',
       intensity: 'Brightness',
       lightAngle: 'Light direction',
+      lightFollow: 'Light follows the pointer',
       pageBackground: 'Use the page background',
       backdrop: 'Backdrop depth',
       backdrops: {
@@ -594,6 +597,7 @@ export const inspector = defineMessages({
       rotation: 'Rotation',
       size: 'Size',
       stretch: 'Proportions',
+      open: 'Opening',
       ownMaterial: 'As in the file',
       roughness: 'Roughness',
       motion: 'Movement',
@@ -849,6 +853,7 @@ export const inspector = defineMessages({
       fov: '화각',
       intensity: '밝기',
       lightAngle: '빛의 방향',
+      lightFollow: '빛이 커서 따라가기',
       pageBackground: '페이지 배경 그대로 사용',
       backdrop: '배경의 깊이',
       backdrops: {
@@ -904,6 +909,7 @@ export const inspector = defineMessages({
       rotation: '회전',
       size: '크기',
       stretch: '가로세로 비율',
+      open: '열린 정도',
       ownMaterial: '파일 그대로',
       roughness: '거칠기',
       motion: '움직이는 방식',

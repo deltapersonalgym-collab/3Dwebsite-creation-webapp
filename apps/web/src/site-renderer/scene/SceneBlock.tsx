@@ -153,7 +153,7 @@ export function SceneBlock(props: SceneBlockProps) {
         (o.motion && o.motion.kind !== 'follow') ||
         (o.source.kind === 'model' && o.source.animation?.autoplay),
     );
-  const follows = objects.some((o) => o.motion?.kind === 'follow');
+  const follows = !!scene.lighting.follow || objects.some((o) => o.motion?.kind === 'follow');
   const steps = scene.preset === 'scroll_explainer' ? (scene.steps ?? []) : [];
   const listed = layout === 'block' ? steps : [];
   const spots = scene.preset === 'spatial_exhibit' ? (scene.hotspots ?? []) : [];
@@ -346,20 +346,39 @@ export function SceneBlock(props: SceneBlockProps) {
     };
   }, [layout, scene.motion.scrollLinked, steps.length, marksKey, state]);
 
-  // Objects that follow the pointer do so even while it is over the text in front of them
+  // What follows the pointer does so even while it is over the text in front of the scene
   useEffect(() => {
     if (!follows || state !== 'ready') return;
+    const clamp = (v: number) => Math.max(-1, Math.min(1, v));
     const move = (e: PointerEvent) => {
       const r = stageRef.current?.getBoundingClientRect();
       if (!r || !r.width || e.pointerType === 'touch') return;
-      const clamp = (v: number) => Math.max(-1, Math.min(1, v));
       engineRef.current?.point(
         clamp(((e.clientX - r.left) / r.width) * 2 - 1),
         clamp(1 - ((e.clientY - r.top) / r.height) * 2),
       );
     };
     window.addEventListener('pointermove', move, { passive: true });
-    return () => window.removeEventListener('pointermove', move);
+    if (!window.matchMedia('(hover: none)').matches)
+      return () => window.removeEventListener('pointermove', move);
+    // Without a pointer the way of the scene through the window leads: 0 in the middle, where it rests
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const r = stageRef.current?.getBoundingClientRect();
+      if (!r?.height) return;
+      const y = clamp((window.innerHeight / 2 - r.top - r.height / 2) / window.innerHeight);
+      engineRef.current?.point(y, y / 2);
+    };
+    const scroll = () => {
+      frame ||= requestAnimationFrame(read);
+    };
+    window.addEventListener('scroll', scroll, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('scroll', scroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [follows, state]);
 
   const fallbackByError = modelError && pictured;

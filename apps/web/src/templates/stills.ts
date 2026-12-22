@@ -7,14 +7,14 @@ export const TEMPLATE_STILLS: Record<
   TemplateKey,
   Record<StillKind, [hash: string, width: number, height: number]>
 > = {
-  launch: { wide: ['96d594d0d454', 3240, 1440], phone: ['2738b44a8249', 1125, 2700] },
-  story: { wide: ['c56116a50085', 3240, 1440], phone: ['1f6816b1a8ce', 1125, 2700] },
-  app: { wide: ['3e00351c0c74', 3240, 1440], phone: ['35b524575077', 1125, 2700] },
-  shop: { wide: ['874fe045aeb4', 3240, 1440], phone: ['1a3554d08f6f', 1125, 2700] },
-  studio: { wide: ['4a1aa489afbd', 3240, 1440], phone: ['8ab90e6d7536', 1125, 2700] },
-  corporate: { wide: ['7e8001819d08', 3240, 1440], phone: ['a7239d4caf1a', 1125, 2700] },
-  showroom: { wide: ['0f6a84827707', 3008, 1408], phone: ['089596a96134', 1125, 2700] },
-  event: { wide: ['7bb46bcdcbd3', 3240, 1440], phone: ['b4e62cd960b7', 1125, 2700] },
+  launch: { wide: ['51f7553db710', 3240, 1440], phone: ['2e2ccdf300d1', 1125, 2700] },
+  story: { wide: ['b1d6b0db7d5b', 3240, 1440], phone: ['91311027bc3b', 1125, 2700] },
+  app: { wide: ['8865477f95da', 3240, 1440], phone: ['9959f7cbe808', 1125, 2700] },
+  shop: { wide: ['61e76ab2b39b', 3240, 1440], phone: ['512bb0af4df3', 1125, 2700] },
+  studio: { wide: ['c87b35b2ddb9', 3240, 1440], phone: ['8134086e24fd', 1125, 2700] },
+  corporate: { wide: ['080af8d6a170', 3240, 1440], phone: ['73eb2887c727', 1125, 2700] },
+  showroom: { wide: ['72913fd27449', 3008, 1408], phone: ['58dec0c2ae40', 1125, 2700] },
+  event: { wide: ['0e5cfc49381a', 3240, 1440], phone: ['f31578aef3c1', 1125, 2700] },
 };
 
 export function templateStill(key: TemplateKey, kind: StillKind): Still {

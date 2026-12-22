@@ -112,6 +112,7 @@ export const PATH_LABELS: Record<string, string> = {
   'camera.target': 'カメラの注視点',
   'camera.shift': '画面の中の位置',
   'lighting.angle': '光の向き',
+  'lighting.follow': '光の追従',
   'stage.shadow': '影',
   'stage.floor': '床',
   'stage.backdrop': '背景の見せ方',

@@ -93,6 +93,9 @@ export const ObjectTransform = z.object({
 });
 export type ObjectTransform = z.infer<typeof ObjectTransform>;
 
+/** How far something with moving parts is open: 0 is closed, 1 as far as it goes. */
+const Opening = z.number().min(0).max(1);
+
 /** Continuous motion of one object. The visitor's reduced-motion setting stops it. */
 export const ObjectMotion = z.object({
   kind: z.enum(['float', 'spin', 'sway', 'follow']),
@@ -125,6 +128,8 @@ export const SceneObject = z.object({
   name: z.string().max(60).optional(),
   source: ObjectSource,
   ...ObjectTransform.shape,
+  /** Omitted: the catalog's own value. Ignored by objects without moving parts. */
+  open: Opening.optional(),
   /** Omitted: the catalog finish, or the materials inside the GLB. */
   material: SceneMaterial.optional(),
   /** Picture for the object's image area. Ignored by objects without one. */
@@ -145,6 +150,7 @@ export const ViewShift = z.tuple([z.number().min(-60).max(60), z.number().min(-6
 export const StepPose = z.object({
   objectId: ElementId,
   ...ObjectTransform.partial().shape,
+  open: Opening.optional(),
 });
 export type StepPose = z.infer<typeof StepPose>;
 
@@ -172,6 +178,8 @@ export interface CatalogEntry {
   imageAspect?: number;
   /** Placed at this scale when added, so that it reads well next to a subject of radius 1. */
   scale: number;
+  /** How far it is open unless the document says otherwise. Absent when nothing on it moves. */
+  opens?: number;
   /** Stands on the floor when added (y of its base = -1) instead of floating at the center. */
   grounded?: boolean;
 }
@@ -198,7 +206,7 @@ const prop = (key: ObjectKey, kind: MaterialKey, color: string): CatalogEntry =>
 });
 
 export const OBJECT_CATALOG: Record<ObjectKey, CatalogEntry> = {
-  voxigon: shape('voxigon', 'obsidian'),
+  voxigon: { ...shape('voxigon', 'obsidian'), opens: 0 },
   sphere: shape('sphere', 'gloss', '#e8e8e8', 0.7),
   box: shape('box', 'satin', '#d8d8d8', 0.7),
   cylinder: shape('cylinder', 'satin', '#d8d8d8', 0.7),
@@ -217,7 +225,7 @@ export const OBJECT_CATALOG: Record<ObjectKey, CatalogEntry> = {
   plus: shape('plus', 'satin', '#e8e8e8', 0.6),
   phone: mockup('phone', 9 / 19.5, 'satin', '#1b1b1d', 1),
   tablet: mockup('tablet', 3 / 4, 'satin', '#1b1b1d', 1),
-  laptop: mockup('laptop', 16 / 10, 'satin', '#b9babd', 1),
+  laptop: { ...mockup('laptop', 16 / 10, 'satin', '#b9babd', 1), opens: 1 },
   browser: mockup('browser', 16 / 10, 'satin', '#f4f4f5', 1),
   card: mockup('card', 1.586, 'satin', '#f2f2f2', 0.8),
   frame: mockup('frame', 4 / 5, 'matte', '#2a2420', 1),
@@ -232,6 +240,10 @@ export const OBJECT_CATALOG: Record<ObjectKey, CatalogEntry> = {
   panel: prop('panel', 'matte', '#eceae6'),
   curtain: prop('curtain', 'fabric', '#d9d4cc'),
 };
+
+/** How far an object is open by itself. A step of a story can say otherwise. */
+export const openingOf = (o: Pick<SceneObject, 'source' | 'open'>): number =>
+  o.open ?? (o.source.kind === 'catalog' ? OBJECT_CATALOG[o.source.key].opens : undefined) ?? 0;
 
 export function catalogOf(category: ObjectCategory): CatalogEntry[] {
   return OBJECT_KEYS.map((k) => OBJECT_CATALOG[k]).filter((e) => e.category === category);

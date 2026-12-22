@@ -1,4 +1,4 @@
-import type { ObjectTransform, Scene, StepPose } from '@mirai/site-schema';
+import { openingOf, type ObjectTransform, type Scene, type StepPose } from '@mirai/site-schema';
 import type { Device } from './model';
 
 /**
@@ -29,31 +29,34 @@ export const stepsOf = (scene: Scene): Step[] =>
 export const stepIndex = (scene: Scene, position: number): number =>
   clamp(Math.round(position), 0, Math.max(0, stepsOf(scene).length - 1));
 
-function baseOf(scene: Scene, objectId: string): ObjectTransform | null {
-  const source =
-    objectId === scene.id
-      ? (scene.model?.transform ?? (scene.model ? REST : null))
-      : scene.objects?.find((o) => o.id === objectId);
-  if (!source) return null;
-  const { position, rotation, scale } = source;
-  return { position, rotation, scale };
+/** Where an object stands, and how far it is open. A step of a story can change all of it. */
+export type Standing = ObjectTransform & { open: number };
+
+function baseOf(scene: Scene, objectId: string): Standing | null {
+  if (objectId === scene.id)
+    return scene.model ? { ...(scene.model.transform ?? REST), open: 0 } : null;
+  const object = scene.objects?.find((o) => o.id === objectId);
+  if (!object) return null;
+  const { position, rotation, scale } = object;
+  return { position, rotation, scale, open: openingOf(object) };
 }
 
 /** Where an object stands at a step. A pose holds until a later step changes it. */
-export function transformAt(scene: Scene, objectId: string, index: number): ObjectTransform | null {
+export function transformAt(scene: Scene, objectId: string, index: number): Standing | null {
   const base = baseOf(scene, objectId);
   if (!base) return null;
   const out = { ...base };
   for (const s of stepsOf(scene).slice(0, index + 1)) {
-    const { position, rotation, scale } = s.poses?.find((p) => p.objectId === objectId) ?? {};
-    if (position) out.position = position;
-    if (rotation) out.rotation = rotation;
-    if (scale) out.scale = scale;
+    const pose = s.poses?.find((p) => p.objectId === objectId);
+    if (pose?.position) out.position = pose.position;
+    if (pose?.rotation) out.rotation = pose.rotation;
+    if (pose?.scale) out.scale = pose.scale;
+    if (pose?.open !== undefined) out.open = pose.open;
   }
   return out;
 }
 
-const tidy = (t: Partial<ObjectTransform>): Partial<ObjectTransform> => {
+const tidy = (t: Partial<Standing>): Partial<Standing> => {
   const three = (v: number[], digits: number, min: number, max: number) =>
     v.map((x) => clamp(round(x, digits), min, max)) as [number, number, number];
   // 540° and 180° look the same, but only one of them fits into the field
@@ -62,15 +65,16 @@ const tidy = (t: Partial<ObjectTransform>): Partial<ObjectTransform> => {
     ...(t.position && { position: three(t.position, 3, -100, 100) }),
     ...(t.rotation && { rotation: three(t.rotation.map(turn), 1, -360, 360) }),
     ...(t.scale && { scale: three(t.scale, 3, 0.01, 50) }),
+    ...(t.open !== undefined && { open: clamp(round(t.open, 3), 0, 1) }),
   };
 };
 
-/** Changes for `update_scene` that move, turn or scale an object at a step. */
+/** Changes for `update_scene` that move, turn, scale or open an object at a step. */
 export function transformChanges(
   scene: Scene,
   objectId: string,
   index: number,
-  change: Partial<ObjectTransform>,
+  change: Partial<Standing>,
 ): Changes | null {
   const base = baseOf(scene, objectId);
   if (!base) return null;
@@ -78,7 +82,7 @@ export function transformChanges(
   const steps = stepsOf(scene);
   const pose = steps[index]?.poses?.find((p) => p.objectId === objectId);
   // The first step shows the object as it is, unless the step says otherwise
-  const own = Object.keys(patch).some((k) => pose?.[k as keyof ObjectTransform]);
+  const own = Object.keys(patch).some((k) => pose?.[k as keyof Standing] !== undefined);
   if (steps.length && (index > 0 || own)) {
     const next: StepPose = { ...pose, objectId, ...patch };
     return {
@@ -94,16 +98,21 @@ export function transformChanges(
       ),
     };
   }
-  if (objectId === scene.id) return { model: { transform: { ...base, ...patch } } };
+  if (objectId === scene.id) {
+    const { open: _none, ...transform } = { ...base, ...patch };
+    return { model: { transform } };
+  }
   return {
     objects: scene.objects!.map((o) => (o.id === objectId ? { ...o, ...patch } : o)),
   };
 }
 
 /** What a step sets for an object by itself, instead of leaving it as the step before did. */
-export function ownPose(scene: Scene, objectId: string, index: number): (keyof ObjectTransform)[] {
+export function ownPose(scene: Scene, objectId: string, index: number): (keyof Standing)[] {
   const pose = stepsOf(scene)[index]?.poses?.find((p) => p.objectId === objectId);
-  return (['position', 'rotation', 'scale'] as const).filter((k) => pose?.[k]);
+  return (['position', 'rotation', 'scale', 'open'] as const).filter(
+    (k) => pose?.[k] !== undefined,
+  );
 }
 
 /** Changes for `update_scene` that let an object stay as the step before left it. */
@@ -111,7 +120,7 @@ export function withoutPose(
   scene: Scene,
   objectId: string,
   index: number,
-  key: keyof ObjectTransform,
+  key: keyof Standing,
 ): Changes {
   return {
     steps: stepsOf(scene).map(({ poses, ...s }, i) => {

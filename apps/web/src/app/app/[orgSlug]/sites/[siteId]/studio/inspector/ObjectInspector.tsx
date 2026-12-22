@@ -31,6 +31,7 @@ import { stillUrl } from '../panels/AddPanel';
 import { Popover } from '@/components/Popover';
 import {
   ownPose,
+  type Standing,
   stepIndex,
   stepsOf,
   transformAt,
@@ -64,7 +65,13 @@ export function ObjectInspector({
   return (
     <>
       <Source scene={scene} object={object} />
-      <Place scene={scene} id={object.id} />
+      <Place
+        scene={scene}
+        id={object.id}
+        opens={
+          object.source.kind === 'catalog' && OBJECT_CATALOG[object.source.key].opens !== undefined
+        }
+      />
       <Material
         value={object.material}
         fallback={
@@ -242,7 +249,16 @@ function ShapeField({ value, onChange }: { value: ShapeKey; onChange: (key: Shap
 const AXES = ['x', 'y', 'z'] as const;
 const round = (n: number, digits: number) => Number(n.toFixed(digits));
 
-function Place({ scene, id }: { scene: Scene; id: string }) {
+function Place({
+  scene,
+  id,
+  opens,
+}: {
+  scene: Scene;
+  id: string;
+  /** Whether the object has parts that open. */
+  opens?: boolean;
+}) {
   const t = useT();
   const { canEdit, step } = useStudio();
   const edit = useSceneEdit();
@@ -250,11 +266,11 @@ function Place({ scene, id }: { scene: Scene; id: string }) {
   const now = transformAt(scene, id, index);
   if (!now) return null;
   const own = ownPose(scene, id, index);
-  const set = (change: Partial<ObjectTransform>, done: boolean) => {
+  const set = (change: Partial<Standing>, done: boolean) => {
     const changes = transformChanges(scene, id, index, change);
     if (changes) edit(`${id}.${Object.keys(change)[0]}.${index}`, changes, { done });
   };
-  const reset = (key: keyof ObjectTransform) =>
+  const reset = (key: keyof Standing) =>
     index > 0 && own.includes(key)
       ? () => void edit('pose', withoutPose(scene, id, index, key))
       : undefined;
@@ -309,6 +325,19 @@ function Place({ scene, id }: { scene: Scene; id: string }) {
         disabled={!canEdit}
         axes={axes('scale', { min: 0.01, max: 50, step: 0.05 })}
       />
+      {opens && (
+        <SliderField
+          label={t('inspector.object.open')}
+          min={0}
+          max={100}
+          step={1}
+          unit="%"
+          value={round(now.open * 100, 0)}
+          disabled={!canEdit}
+          onReset={reset('open')}
+          onChange={(v, done) => set({ open: v / 100 }, done)}
+        />
+      )}
     </Group>
   );
 }
