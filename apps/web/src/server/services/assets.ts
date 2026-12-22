@@ -2,6 +2,8 @@ import { collectAssetRefs, migrateDocument, type AssetUse } from '@mirai/site-sc
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { inspectFile, type Inspected } from '@/lib/files/inspect';
+import { FileRefused } from '@/lib/files/refused';
 import { enforceLimit } from '../billing/usage';
 import { getConfig } from '../config';
 import {
@@ -12,16 +14,15 @@ import {
   sites,
   type Asset,
   type AssetVersion,
-  type AssetVersionDetails,
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { AppError, badRequest, conflict, notFound } from '../errors';
+import { badRequest, conflict, notFound } from '../errors';
+import { fileError } from '../i18n-errors';
 import { canMakeVariants, makeThumbnail, thumbnailKey, THUMBNAIL_TYPE } from '../publish/images';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
-import { inspectGlb } from './glb';
-import { detectMedia, safeFilename } from './media';
+import { safeFilename } from './media';
 
 export const RIGHTS_LABELS: Record<(typeof assetRights.enumValues)[number], string> = {
   owned: '自社所有',
@@ -47,22 +48,13 @@ export interface UploadFile {
 const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
 
 function inspect(file: UploadFile) {
-  const max = getConfig().UPLOAD_MAX_BYTES;
-  if (file.bytes.length === 0) throw badRequest('空のファイルです');
-  if (file.bytes.length > max)
-    throw new AppError(
-      413,
-      'too_large',
-      `ファイルが大きすぎます（上限 ${Math.floor(max / 1024 / 1024)}MB）`,
-    );
-  const media = detectMedia(file.bytes);
-  if (!media)
-    throw badRequest(
-      '対応していない、または安全でないファイル形式です（画像・GLB・MP4・PDF・WOFF2 に対応）',
-    );
-  const details: AssetVersionDetails | null =
-    media.kind === 'model' ? { model: inspectGlb(file.bytes) } : null;
-  return { media, details, sha256: createHash('sha256').update(file.bytes).digest('hex') };
+  let found: Inspected;
+  try {
+    found = inspectFile(file.bytes, getConfig().UPLOAD_MAX_BYTES);
+  } catch (e) {
+    throw e instanceof FileRefused ? fileError(e) : e;
+  }
+  return { ...found, sha256: createHash('sha256').update(file.bytes).digest('hex') };
 }
 
 async function loadAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {

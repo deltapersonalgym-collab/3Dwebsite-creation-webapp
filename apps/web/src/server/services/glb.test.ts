@@ -4,9 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { buildTestGlb } from '../../../test/glb';
+import { inspectGlb } from '@/lib/files/glb';
+import { getConfig } from '../config';
+import type { AppError } from '../errors';
+import { localizeError } from '../i18n-errors';
 import { getAsset, replaceAsset, uploadAsset } from './assets';
 import type { OrgContext } from './context';
-import { inspectGlb } from './glb';
 
 describe('inspectGlb', () => {
   it('メッシュ・三角形数・アニメーション名を読み取る', () => {
@@ -20,13 +23,13 @@ describe('inspectGlb', () => {
   });
 
   it('外部ファイル参照・未対応の必須拡張・壊れたファイルを拒否する', () => {
-    expect(() => inspectGlb(buildTestGlb({ externalImage: true }))).toThrow(/外部の画像/);
+    expect(() => inspectGlb(buildTestGlb({ externalImage: true }))).toThrow('file_glb_image');
     expect(() => inspectGlb(buildTestGlb({ requiredExtension: 'EXT_unknown_magic' }))).toThrow(
-      /対応していない拡張機能/,
+      'file_glb_extension',
     );
     const glb = buildTestGlb();
-    expect(() => inspectGlb(glb.subarray(0, glb.length - 10))).toThrow(/途中で切れて/);
-    expect(() => inspectGlb(Buffer.from('not a glb at all, really'))).toThrow(/GLB形式/);
+    expect(() => inspectGlb(glb.subarray(0, glb.length - 10))).toThrow('file_glb_cut');
+    expect(() => inspectGlb(Buffer.from('not a glb at all, really'))).toThrow('file_glb_format');
   });
 
   it('Draco・Meshopt（中身のない予備のバッファーつき）・KTX2 で圧縮したモデルを受け付ける', () => {
@@ -73,5 +76,34 @@ describe('3Dモデル素材', () => {
     await expect(
       uploadAsset(ctx, { bytes: buildTestGlb({ externalImage: true }), filename: 'x.glb' }, {}),
     ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('says in every language what is wrong with a file', async () => {
+    const failure = (bytes: Buffer): Promise<AppError> =>
+      uploadAsset(ctx, { bytes, filename: 'x' }, {}).then(
+        () => expect.unreachable('accepted'),
+        (e) => e,
+      );
+    const magic = await failure(buildTestGlb({ requiredExtension: 'EXT_unknown_magic' }));
+    expect(magic).toMatchObject({
+      status: 400,
+      message: 'GLBファイルを読み込めません：対応していない拡張機能です（EXT_unknown_magic）',
+    });
+    for (const [bytes, status] of [
+      [Buffer.alloc(0), 400],
+      [Buffer.from('#!/bin/sh'), 400],
+      [Buffer.alloc(getConfig().UPLOAD_MAX_BYTES + 1), 413],
+    ] as const) {
+      const e = await failure(bytes);
+      expect(e).toMatchObject({ status, message: expect.stringMatching(/ファイル/) });
+      for (const locale of ['en', 'ko'] as const) {
+        const text = localizeError(locale, e.code, e.message, e.details);
+        expect(text).toMatch(/file|파일/);
+        expect(text).not.toMatch(/[ぁ-ん]|[{}]/);
+      }
+    }
+    expect(localizeError('en', magic.code, magic.message, magic.details)).toContain(
+      'EXT_unknown_magic',
+    );
   });
 });

@@ -3,8 +3,10 @@ import { formatDateTime, interpolate } from '@/i18n/format';
 import { ALL_MESSAGES, messagesFor } from '@/i18n/messages';
 import { overLimitText, planNeedText, type OverLimit } from '@/i18n/plan-text';
 import { createTranslator } from '@/i18n/t';
+import type { FileRefused } from '@/lib/files/refused';
 import type { PlanFeatureDetails, PlanLimitDetails } from './billing/entitlements';
 import { PLANS, type PlanKey } from './billing/plans';
+import { AppError } from './errors';
 
 const NEXT_MONTH: Record<UiLocale, string> = {
   ja: '来月1日',
@@ -38,6 +40,10 @@ export function planErrorText(locale: UiLocale, code: string, details: unknown):
   return null;
 }
 
+/** The answer about a file that cannot be used. The dictionary is the only source, as for plans. */
+export const fileError = ({ status, code, params }: FileRefused) =>
+  new AppError(status, code, interpolate(ALL_MESSAGES.errors.ja[code], params, 'ja'), params);
+
 /**
  * API のエラー文言を利用者の言語にする。日本語はサーバーの詳しい文言のまま。
  * 英語・韓国語は辞書（errors）の文言にし、辞書にないコードは汎用の文言（コード付き）にして日本語を混ぜない。
@@ -53,12 +59,20 @@ export function localizeError(
   if (plan) return plan;
   const dict = ALL_MESSAGES.errors[locale] as Record<ErrorKey, string>;
   const d = details as
-    | { retryAfterSeconds?: number; resetAt?: Date | string | null; timeZone?: string }
+    | {
+        retryAfterSeconds?: number;
+        resetAt?: Date | string | null;
+        timeZone?: string;
+        max?: number;
+        names?: string;
+      }
     | undefined;
   const params = {
     code,
     seconds: d?.retryAfterSeconds ?? '',
     minutes: Math.ceil((d?.retryAfterSeconds ?? 0) / 60),
+    max: d?.max ?? '',
+    names: d?.names ?? '',
     // AI の上限が戻る日（D-13）
     date: d?.resetAt
       ? formatDateTime(d.resetAt, locale, {
