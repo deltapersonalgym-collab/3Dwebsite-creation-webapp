@@ -28,6 +28,11 @@ const SECTION_TYPES = [
 ] as const;
 const PAGE_KINDS = ['home', 'product', 'service', 'case', 'about', 'contact', 'custom'] as const;
 const Hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+/**
+ * The page limit of a draft. The planning schema, the grounded plan (`groundPlan` adds a page with a form when there is none) and
+ * the time limit of the job (services/ai.ts) share it: when they differ, a full plan needs more time than its job has
+ */
+export const P1_MAX_PAGES = 6;
 
 export const BriefPlan = z.discriminatedUnion('status', [
   z.object({
@@ -58,7 +63,7 @@ export const BriefPlan = z.discriminatedUnion('status', [
         }),
       )
       .min(1)
-      .max(6),
+      .max(P1_MAX_PAGES),
     cta: z.object({ label: Text(40).min(1) }),
     theme: z
       .object({
@@ -222,10 +227,23 @@ export function groundPlan(
     // ページとメニューが 2 つになる（手元の実モデルの開発用の課題 D12 で見つけた）。そのページの主ボタンの段
     // （cta）は自分自身への案内になるので外す
     const contact = pages.find((p, i) => i > 0 && p.kind === g.kind);
-    if (contact) {
-      contact.sections = [...contact.sections.filter((s) => s !== 'cta'), 'contact_form'];
-      form = contact;
-      adjustments.push(`問い合わせのページ（${contact.key}）にフォームを置いた`);
+    // A full plan has no room for one more page (P1_MAX_PAGES): the form goes on a page about the business, or on the last page
+    const others = pages.slice(1).reverse();
+    const full =
+      pages.length < P1_MAX_PAGES
+        ? undefined
+        : (others.find((p) => p.kind === 'about') ??
+          others.find((p) => p.kind === 'custom') ??
+          others[0]);
+    const existing = contact ?? full;
+    if (existing) {
+      existing.sections = [...existing.sections.filter((s) => s !== 'cta'), 'contact_form'];
+      form = existing;
+      adjustments.push(
+        contact
+          ? `問い合わせのページ（${existing.key}）にフォームを置いた`
+          : `ページの数が上限（${P1_MAX_PAGES}）なので、今あるページ（${existing.key}）にフォームを置いた`,
+      );
     } else {
       const key = seen.has(g.key) ? `${g.key}_form` : g.key;
       form = { key, kind: g.kind, sections: [...g.sections] };

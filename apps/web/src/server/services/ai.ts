@@ -27,7 +27,7 @@ import {
   type PipelineOptions,
   type Totals,
 } from '../ai/pipeline';
-import type { AssetHint } from '../ai/p1/brief-plan';
+import { P1_MAX_PAGES, type AssetHint } from '../ai/p1/brief-plan';
 import { runDraftP1 } from '../ai/p1/draft';
 import { REVIEW_VERSION, reviewAndRepair, type Reviewer } from '../ai/p1/render-review';
 import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../ai/p1/edit';
@@ -516,8 +516,6 @@ async function reconcileStale(tx: Tx, orgId: string, siteId: string) {
   `);
 }
 
-/** P1 の初稿のページの数の上限（計画の型の上限。p1/brief-plan.ts） */
-const P1_MAX_PAGES = 6;
 /** 描画の確認の後、検証済みの初稿を保存するために残す時間 */
 const SAVE_MARGIN_MS = 5_000;
 
@@ -894,6 +892,22 @@ class RunCancelled extends Error {}
 /** 保存の直前に、ワーカーの中断（利用者の中止・制限時間・ロックの喪失）が分かった（P1-C-003） */
 class RunAborted extends Error {}
 
+/**
+ * Called first in the transaction that stores a result (a version or a proposal). Locks the run, then checks that it still belongs
+ * to this worker, that the user did not cancel it, and that the job was not interrupted. A result that fails here is never stored
+ */
+async function confirmRunning(tx: Tx, run: AiRun, signal: AbortSignal): Promise<void> {
+  const [locked] = await tx
+    .select({ status: aiRuns.status, attempts: aiRuns.attempts })
+    .from(aiRuns)
+    .where(eq(aiRuns.id, run.id))
+    .for('update');
+  // Another worker took the run over: what happened to it since then is not this worker's result
+  if (locked && locked.attempts !== run.attempts) throw new RunAborted();
+  if (locked?.status !== 'running') throw new RunCancelled();
+  if (signal.aborted) throw new RunAborted();
+}
+
 /** 推論の失敗を実行記録とジョブの再試行に振り分ける */
 async function recordFailure(
   db: Database,
@@ -1265,28 +1279,55 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         }
       }
 
+      /** Stores the result with the end of the run, in one transaction. Without the end of the run, nothing is stored */
+      const storeResult = async (tx: Tx, fields: Parameters<typeof finish>[3]) => {
+        if (!(await finish(db, run, used, fields, tx))) throw new RunAborted();
+      };
+      /** The result was not stored because the run was cancelled or interrupted: records why. Other errors are not handled here */
+      const notStored = async (err: unknown): Promise<{ status: 'cancelled' } | null> => {
+        if (err instanceof RunAborted) {
+          await stopIfAborted(outcome.totals);
+          throw new JobError('ロックを失いました', 'lock_lost');
+        }
+        if (err instanceof RunCancelled) {
+          await finish(db, run, used, {}); // 中止済み：利用量だけ記録する
+          return { status: 'cancelled' };
+        }
+        return null;
+      };
+
       // 部品単位の依頼：保存せずに提案として持つ（利用者が変更前後を見て適用・破棄する）
       if (run.mode === 'propose') {
         const applied = applyOps(doc, outcome.ops);
-        await finish(db, run, used, {
-          status: 'succeeded',
-          summary: outcome.summary,
-          changes: localizedChanges(outcome.changes, rloc),
-          notes: outcome.notes,
-          proposal: {
-            ops: outcome.ops,
-            targets: applied.targets,
-            // 翻訳版では訳を当てた文書どうしで変更前後を出す
-            details: translating
-              ? proposalDetails(
-                  workDoc,
-                  localizeDocument(applied.document, translating),
-                  run.scope ?? [],
-                )
-              : proposalDetails(doc, applied.document, run.scope ?? []),
-          },
-          finishedAt: new Date(),
-        });
+        const proposal = {
+          ops: outcome.ops,
+          targets: applied.targets,
+          // 翻訳版では訳を当てた文書どうしで変更前後を出す
+          details: translating
+            ? proposalDetails(
+                workDoc,
+                localizeDocument(applied.document, translating),
+                run.scope ?? [],
+              )
+            : proposalDetails(doc, applied.document, run.scope ?? []),
+        };
+        try {
+          await withOrg(db, orgId, async (tx) => {
+            await confirmRunning(tx, run, signal);
+            await storeResult(tx, {
+              status: 'succeeded',
+              summary: outcome.summary,
+              changes: localizedChanges(outcome.changes, rloc),
+              notes: outcome.notes,
+              proposal,
+              finishedAt: new Date(),
+            });
+          });
+        } catch (err) {
+          const stopped = await notStored(err);
+          if (stopped) return stopped;
+          throw err;
+        }
         return { status: 'proposed' };
       }
 
@@ -1305,14 +1346,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           'ai',
           {
             within: async (tx, result) => {
-              const [locked] = await tx
-                .select({ status: aiRuns.status, attempts: aiRuns.attempts })
-                .from(aiRuns)
-                .where(eq(aiRuns.id, run.id))
-                .for('update');
-              if (locked?.status !== 'running') throw new RunCancelled();
               // 保存の直前（実行の行をロックした後）にも、中断・ほかのワーカーの引き継ぎを確かめる（P1-C-003）
-              if (signal.aborted || locked.attempts !== run.attempts) throw new RunAborted();
+              await confirmRunning(tx, run, signal);
               // 訳は、推論に渡した原文に対して作ったもの。作業中に原文が変わっていれば保存しない（古い原文の訳を入れない）
               const staleKeys = staleTranslationWrites(result.document, outcome.ops);
               if (staleKeys.length > 0)
@@ -1324,20 +1359,14 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
               const notes = [...outcome.notes];
               if (result.rebased) notes.push(AI_TEXT.rebased[rloc]);
               if (!result.changed) notes.push(AI_TEXT.noChange[rloc]);
-              await finish(
-                db,
-                run,
-                used,
-                {
-                  status: 'succeeded',
-                  resultRevisionId: result.changed ? result.revision.id : null,
-                  summary: outcome.summary,
-                  changes: localizedChanges(result.changes, rloc),
-                  notes,
-                  finishedAt: new Date(),
-                },
-                tx,
-              );
+              await storeResult(tx, {
+                status: 'succeeded',
+                resultRevisionId: result.changed ? result.revision.id : null,
+                summary: outcome.summary,
+                changes: localizedChanges(result.changes, rloc),
+                notes,
+                finishedAt: new Date(),
+              });
             },
           },
         );
@@ -1357,14 +1386,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           else throw err;
         }
       } catch (err) {
-        if (err instanceof RunAborted) {
-          await stopIfAborted(outcome.totals);
-          throw new JobError('ロックを失いました', 'lock_lost');
-        }
-        if (err instanceof RunCancelled) {
-          await finish(db, run, used, {}); // 中止済み：利用量だけ記録する
-          return { status: 'cancelled' };
-        }
+        const stopped = await notStored(err);
+        if (stopped) return stopped;
         const conflictErr =
           err instanceof AppError &&
           (err.code === 'revision_conflict' || err.code === 'rebase_failed');
