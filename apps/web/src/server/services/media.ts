@@ -40,15 +40,66 @@ function webpSize(buf: Buffer): { width: number; height: number } | undefined {
   return undefined;
 }
 
+/**
+ * Characters that XML does not allow. A file that contains them is not UTF-8 text: a declared encoding such as
+ * ISO-2022-JP would turn "<scr<ESC>(Bipt>" into a script element that the checks below cannot see.
+ */
+// eslint-disable-next-line no-control-regex
+const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
+
+/** Elements (with or without a namespace prefix), event attributes and instructions that can run or load code */
+const UNSAFE_MARKUP = [
+  /<(?:[\w.-]+:)?(?:script|foreignObject|iframe|embed|object|handler|listener)\b/i,
+  /[\s"'/](?:[\w.-]+:)?on[a-z]+\s*=/i,
+  // <set> and <animate> can add an event attribute or change a link afterwards
+  /\battributeName\s*=\s*["']?\s*(?:on|(?:[\w.-]+:)?href)/i,
+  /<!ENTITY|<\?xml-stylesheet/i,
+  /xlink:href\s*=\s*["']\s*data:/i,
+];
+const UNSAFE_LINKS = [
+  /(?:java|vb)script:/i,
+  /\bhref\s*=\s*["']?\s*data:(?!image\/(?:png|jpe?g|gif|webp|avif)[;,])/i,
+];
+
+/** Attribute values as a browser reads them: character references resolved, tabs and line breaks of a URL removed */
+function resolvedText(text: string): string {
+  return text
+    .replace(/&#(?:x([0-9a-f]{1,6})|([0-9]{1,7}));/gi, (m, hex?: string, dec?: string) => {
+      const code = hex ? parseInt(hex, 16) : Number(dec);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    })
+    .replace(/[\t\n\r]/g, '');
+}
+
 /** SVG はスクリプトを含められるため、危険な要素・属性を含むものを拒否する（配信時も sandbox で隔離する）。 */
 export function isUnsafeSvg(text: string): boolean {
-  return /<script|<foreignObject|\son[a-z]+\s*=|javascript:|<iframe|<embed|<object|xlink:href\s*=\s*["']\s*data:/i.test(
-    text,
-  );
+  if (NOT_XML.test(text) || UNSAFE_MARKUP.some((re) => re.test(text))) return true;
+  const resolved = resolvedText(text);
+  return UNSAFE_LINKS.some((re) => re.test(resolved));
+}
+
+/**
+ * Whether the root element is <svg>, after an XML declaration, comments and a DOCTYPE. Read step by step: a single
+ * pattern with nested repetitions took exponential time for a few hundred bytes such as "<!----><!---->…".
+ */
+function startsWithSvg(head: string): boolean {
+  let rest = head.replace(/^\uFEFF/, '').trimStart();
+  const skip = (open: string, close: string) => {
+    if (rest.slice(0, open.length).toLowerCase() !== open) return false;
+    const end = rest.indexOf(close, open.length);
+    rest = end < 0 ? '' : rest.slice(end + close.length).trimStart();
+    return true;
+  };
+  skip('<?xml', '>');
+  while (skip('<!--', '-->'));
+  skip('<!doctype svg', '>');
+  return /^<svg[\s>]/i.test(rest);
 }
 
 export function detectMedia(buf: Buffer): DetectedMedia | null {
   if (startsWith(buf, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+    // The size follows the name of the first chunk. A shorter file is cut off
+    if (buf.length < 24) return null;
     return {
       kind: 'image',
       contentType: 'image/png',
@@ -59,7 +110,8 @@ export function detectMedia(buf: Buffer): DetectedMedia | null {
   }
   if (startsWith(buf, [0xff, 0xd8, 0xff]))
     return { kind: 'image', contentType: 'image/jpeg', extension: 'jpg', ...jpegSize(buf) };
-  if (ascii(buf, 0, 4) === 'GIF8')
+  if (ascii(buf, 0, 4) === 'GIF8') {
+    if (buf.length < 10) return null;
     return {
       kind: 'image',
       contentType: 'image/gif',
@@ -67,6 +119,7 @@ export function detectMedia(buf: Buffer): DetectedMedia | null {
       width: buf.readUInt16LE(6),
       height: buf.readUInt16LE(8),
     };
+  }
   if (ascii(buf, 0, 4) === 'RIFF' && ascii(buf, 8, 12) === 'WEBP')
     return { kind: 'image', contentType: 'image/webp', extension: 'webp', ...webpSize(buf) };
   if (ascii(buf, 4, 8) === 'ftyp') {
@@ -82,12 +135,7 @@ export function detectMedia(buf: Buffer): DetectedMedia | null {
     return { kind: 'document', contentType: 'application/pdf', extension: 'pdf' };
   if (ascii(buf, 0, 4) === 'wOF2')
     return { kind: 'font', contentType: 'font/woff2', extension: 'woff2' };
-  const head = buf
-    .subarray(0, 2048)
-    .toString('utf8')
-    .replace(/^\uFEFF/, '')
-    .trimStart();
-  if (/^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(head)) {
+  if (startsWithSvg(buf.subarray(0, 2048).toString('utf8'))) {
     if (isUnsafeSvg(buf.toString('utf8'))) return null;
     return { kind: 'image', contentType: 'image/svg+xml', extension: 'svg' };
   }

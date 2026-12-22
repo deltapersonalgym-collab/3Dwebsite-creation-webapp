@@ -1,4 +1,4 @@
-import { badRequest } from '../errors';
+import { AppError, badRequest } from '../errors';
 
 /** GLB の検査結果。素材の詳細として保存し、管理画面で容量・アニメーションの目安を示す。 */
 export interface GlbInfo {
@@ -26,12 +26,22 @@ const SUPPORTED_REQUIRED = new Set([
   'EXT_texture_webp',
 ]);
 
+/** Names are shown in the asset list and saved with the asset, so their number and length are limited */
+const MAX_NAMES = 200;
+const MAX_NAME_LENGTH = 200;
+const names = (list: unknown[]) =>
+  list.slice(0, MAX_NAMES).filter((n): n is string => typeof n === 'string');
+
 const JSON_CHUNK = 0x4e4f534a;
 const BIN_CHUNK = 0x004e4942;
 
 interface Gltf {
   asset?: { version?: string };
-  buffers?: { uri?: string; byteLength?: number }[];
+  buffers?: {
+    uri?: string;
+    byteLength?: number;
+    extensions?: { EXT_meshopt_compression?: { fallback?: boolean } };
+  }[];
   images?: { uri?: string }[];
   meshes?: {
     primitives?: { indices?: number; attributes?: { POSITION?: number }; mode?: number }[];
@@ -54,19 +64,25 @@ export function inspectGlb(buf: Buffer): GlbInfo {
   const jsonLength = buf.readUInt32LE(12);
   if (buf.readUInt32LE(16) !== JSON_CHUNK || 20 + jsonLength > buf.length)
     throw fail('構造が壊れています');
-  let gltf: Gltf;
-  try {
-    gltf = JSON.parse(buf.subarray(20, 20 + jsonLength).toString('utf8')) as Gltf;
-  } catch {
-    throw fail('構造が壊れています');
-  }
-  if (!gltf.asset?.version?.startsWith('2.')) throw fail('glTF 2.0 のみ対応しています');
-
   const binStart = 20 + jsonLength;
   const hasBin = binStart + 8 <= buf.length && buf.readUInt32LE(binStart + 4) === BIN_CHUNK;
+  try {
+    const gltf = JSON.parse(buf.subarray(20, binStart).toString('utf8')) as Gltf;
+    return inspectGltf(gltf, hasBin, fail);
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    // Not JSON, or JSON whose values do not have the types glTF defines (a list that is a number, for example)
+    throw fail('構造が壊れています');
+  }
+}
+
+function inspectGltf(gltf: Gltf, hasBin: boolean, fail: (why: string) => AppError): GlbInfo {
+  if (!gltf.asset?.version?.startsWith('2.')) throw fail('glTF 2.0 のみ対応しています');
   for (const [i, b] of (gltf.buffers ?? []).entries()) {
     if (b.uri !== undefined && !b.uri.startsWith('data:'))
       throw fail('外部ファイルを参照しています（すべてを1つのGLBに含めてください）');
+    // Meshopt のツール（gltfpack・glTF Transform）は、圧縮前のデータの置き場所として中身のないバッファーを書く
+    if (b.uri === undefined && b.extensions?.EXT_meshopt_compression?.fallback === true) continue;
     if (b.uri === undefined && (i !== 0 || !hasBin)) throw fail('構造が壊れています');
   }
   for (const img of gltf.images ?? []) {
@@ -88,7 +104,13 @@ export function inspectGlb(buf: Buffer): GlbInfo {
   return {
     meshes: gltf.meshes?.length ?? 0,
     triangles,
-    animations: (gltf.animations ?? []).map((a, i) => a.name || `アニメーション${i + 1}`),
-    extensionsUsed: gltf.extensionsUsed ?? [],
+    animations: (gltf.animations ?? [])
+      .slice(0, MAX_NAMES)
+      .map((a, i) =>
+        typeof a.name === 'string' && a.name
+          ? a.name.slice(0, MAX_NAME_LENGTH)
+          : `アニメーション${i + 1}`,
+      ),
+    extensionsUsed: names(gltf.extensionsUsed ?? []).map((n) => n.slice(0, MAX_NAME_LENGTH)),
   };
 }

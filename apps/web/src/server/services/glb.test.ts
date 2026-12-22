@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
@@ -25,6 +27,20 @@ describe('inspectGlb', () => {
     const glb = buildTestGlb();
     expect(() => inspectGlb(glb.subarray(0, glb.length - 10))).toThrow(/途中で切れて/);
     expect(() => inspectGlb(Buffer.from('not a glb at all, really'))).toThrow(/GLB形式/);
+  });
+
+  it('Draco・Meshopt（中身のない予備のバッファーつき）・KTX2 で圧縮したモデルを受け付ける', () => {
+    const file = path.join(import.meta.dirname, '../../../e2e/fixtures/models/compressed.glb');
+    expect(inspectGlb(readFileSync(file))).toEqual({
+      meshes: 2,
+      triangles: 652,
+      animations: [],
+      extensionsUsed: [
+        'KHR_draco_mesh_compression',
+        'EXT_meshopt_compression',
+        'KHR_texture_basisu',
+      ],
+    });
   });
 });
 
