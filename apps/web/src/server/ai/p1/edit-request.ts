@@ -937,7 +937,7 @@ const POS_KO = new RegExp(
 const POS_QUOTED: RegExp[] = [
   /\b((?:(?:right|directly|immediately|just)\s+)?(?:below|under(?:neath)?|beneath|after|above|before|on\s+top\s+of|next\s+to|beside))\s+(?:(?:the|our|this|that)\s+)?(\uE000R\d+\uE001)/gi,
   /(\uE000R\d+\uE001)\s*(?:の\s*)?(?:(?:部品|セクション|ブロック|部分|項目)\s*)?(?:の|より)\s*(真下|すぐ下|下|真上|すぐ上|上|後ろ|後|あと|前|次|手前|横|隣)(?=\s*(?:に|へ))/g,
-  /(\uE000R\d+\uE001)\s*(?:섹션|항목)?\s*(?:의|보다)?\s*(?:바로\s*)?(아래|밑|위|뒤|앞|다음|옆)(?=쪽?\s*(?:에|으로|로))/g,
+  /(\uE000R\d+\uE001)\s*(?:(?:섹션|항목)\s*)?(?:(?:의|보다)\s*)?(?:바로\s*)?(아래|밑|위|뒤|앞|다음|옆)(?=쪽?\s*(?:에|으로|로))/g,
 ];
 // "below this section", "この部品の下に", "이 섹션 아래에": relative to the section selected on screen
 const POS_THIS: [RegExp, Lang][] = [
@@ -1728,7 +1728,8 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         /\b(?:create|build)\s+(?:(?:a|an|one|another|new|two|three|\d+|only|just)\s+)*$|\bmake\s+(?:(?:one|two|three|\d+|only|just)\s+)*(?:a|an|another|new)\s+(?:new\s+)?$/i.test(
           before,
         ) ||
-        /^\s*(?:を|를|을|も|도)?\s*(?:だけ|のみ|만)?\s*(?:を|를|을)?\s*(?:\d+\s*つ|ひとつ|一つ|하나)?\s*(?:新しく|新規に?|새로)?\s*(?:追加|作成|作[っりる]|つく[っりる]|用意|新設|増やして|足して|추가|만들|생성)/.test(
+        // Each optional word takes the space behind it. With "\s*" on both sides, a long gap would take minutes
+        /^\s*(?:(?:を|를|을|も|도)\s*)?(?:(?:だけ|のみ|만)\s*)?(?:(?:を|를|을)\s*)?(?:(?:\d+\s*つ|ひとつ|一つ|하나)\s*)?(?:(?:新しく|新規に?|새로)\s*)?(?:追加|作成|作[っりる]|つく[っりる]|用意|新設|増やして|足して|추가|만들|생성)/.test(
           after,
         );
       // "a button that takes visitors to the product page", "製品ページを開くボタン": the words of the link are in the clause of the button
@@ -2120,6 +2121,13 @@ function sovRole(
     const added = sovRole(null, '', after.slice(page[0].length)).role === 'created';
     return role(added ? 'created' : 'mentioned');
   }
+  // "特長と…", "특징과 …": the role of the section it is listed with. Before the search for the verb, which would make a long list slow
+  const name = (SOV_NAME_TAIL.exec(after) ?? SOV_LIMIT_TAIL.exec(after))?.[0].length ?? 0;
+  const and = SOV_AND_SECTION.exec(after.slice(name));
+  if (and) {
+    const end = name + and[0].length;
+    if (!ADD_VERB.test(after.slice(0, end))) return sovRole(null, '', after.slice(end));
+  }
   const verb = ADD_VERB.exec(after);
   const mid = verb ? after.slice(0, verb.index) : after;
   // "特長に加えて、よくある質問も追加" (in addition to): the verb of "add to", followed by another add verb
@@ -2134,9 +2142,6 @@ function sovRole(
   const noun = !!tail || withNoun;
   const rest = mid.slice((tail ?? SOV_LIMIT_TAIL.exec(mid))?.[0].length ?? 0);
   if (SOV_COMPARE.test(rest)) return role('mentioned');
-  // "特長と…", "특징과 …": the role of the section it is listed with
-  const and = SOV_AND_SECTION.exec(rest);
-  if (and) return sovRole(null, '', after.slice(after.indexOf(and[1]!) + and[1]!.length));
   // "特長の部品とボタンを追加": both are added. "特長とボタンに…" would be a place
   if (SOV_AND_PART.test(rest)) return role('created', false);
   const topic = SOV_TOPIC.exec(rest);
@@ -2160,8 +2165,8 @@ function sovRole(
     return new RegExp(`${SOV_SECTION_NOUN}$`).test(object) ? role('created') : role('owner');
   if (SOV_MARK_OBJECT.test(rest)) return role('owner');
   if (!noun && type && MEMBER_NAMED.includes(type)) {
-    const name = SOV_NAMED_BEFORE.exec(before);
-    if ((name && !name[1]) || SOV_MANY.test(rest) || SOV_MANY.test(before.slice(-8)))
+    const named = SOV_NAMED_BEFORE.exec(before);
+    if ((named && !named[1]) || SOV_MANY.test(rest) || SOV_MANY.test(before.slice(-8)))
       return role('owner', false);
   }
   return role('created', false);
@@ -2982,18 +2987,18 @@ const EN_LINK_WORDS =
 const EN_LINK_TO = new RegExp(`${EN_LINK_WORDS}$`, 'i');
 const EN_CHANGED_LINK =
   /\b(?:button|cta)(?:'s)?\s+(?:link|links?\s+target|destination|target|go|point|lead)\s+to\s+(?:the\s+|our\s+)?$|\b(?:link|point|connect)\s+(?:it|this|that)\s+(?:to|at)\s+(?:the\s+|our\s+)?$/i;
-/** The words after a name that make it the target of a link */
+/** The words after a name that make it the target of a link (each optional word takes the space behind it, so that a long gap stays fast) */
 const SOV_LINKED =
-  /^\s*(?:の?\s*(?:ページ|頁|部品|セクション|ブロック)|페이지|섹션|블록)?\s*(?:(?:に|へ)\s*(?:リンク(?=\s*(?:す|し|さ|で|可|$|[、。]))|つなが|つなげ|繋|飛|遷移|ジャンプ|誘導|(?:移動(?:する|できる)|行(?:く|ける)|い(?:く|ける)|進(?:む|める)|案内する)\s*(?:新しい\s*)?(?:ボタン|CTA|リンク))|へ\s*の\s*リンク|(?:を|が)\s*(?:開く|ひらく)|(?:으로|로)\s*(?:바로\s*)?(?:연결|링크|이동|가는|넘어가)|(?:으로|로)의\s*(?:링크|버튼)|(?:을|를)\s*여는)/;
+  /^\s*(?:(?:(?:の\s*)?(?:ページ|頁|部品|セクション|ブロック)|페이지|섹션|블록)\s*)?(?:(?:に|へ)\s*(?:リンク(?=\s*(?:す|し|さ|で|可|$|[、。]))|つなが|つなげ|繋|飛|遷移|ジャンプ|誘導|(?:移動(?:する|できる)|行(?:く|ける)|い(?:く|ける)|進(?:む|める)|案内する)\s*(?:新しい\s*)?(?:ボタン|CTA|リンク))|へ\s*の\s*リンク|(?:を|が)\s*(?:開く|ひらく)|(?:으로|로)\s*(?:바로\s*)?(?:연결|링크|이동|가는|넘어가)|(?:으로|로)의\s*(?:링크|버튼)|(?:을|를)\s*여는)/;
 /** The words between the name of a section and the button that leads to it ("特長<にリンクする>ボタン", "특징<으로 연결되는> 버튼") */
-const SOV_LINK_WORDS = `\\s*(?:の?\\s*(?:部品|セクション|ブロック)|섹션|블록)?\\s*(?:(?:に|へ)\\s*(?:リンク(?:する|した|している|できる)|つなが(?:る|った|っている)|繋が(?:る|った|っている)|飛(?:ぶ|べる)|(?:遷移|ジャンプ|誘導|移動)(?:する|できる)|行(?:く|ける)|進(?:む|める))|へ\\s*の|(?:으로|로)\\s*(?:바로\\s*)?(?:(?:연결|링크)(?:되는|된|하는)|이동(?:하는|되는)|가는|넘어가는))\\s*(?:${NAME_MARK}\\s*(?:という|の|이?라는)?)?\\s*`;
+const SOV_LINK_WORDS = `\\s*(?:(?:(?:の\\s*)?(?:部品|セクション|ブロック)|섹션|블록)\\s*)?(?:(?:に|へ)\\s*(?:リンク(?:する|した|している|できる)|つなが(?:る|った|っている)|繋が(?:る|った|っている)|飛(?:ぶ|べる)|(?:遷移|ジャンプ|誘導|移動)(?:する|できる)|行(?:く|ける)|進(?:む|める))|へ\\s*の|(?:으로|로)\\s*(?:바로\\s*)?(?:(?:연결|링크)(?:되는|된|하는)|이동(?:하는|되는)|가는|넘어가는))\\s*(?:${NAME_MARK}\\s*(?:(?:という|の|이?라는)\\s*)?)?`;
 const SOV_LINK_MODIFIER = new RegExp(`^${SOV_LINK_WORDS}$`);
 /** "Instagramにリンクしている青いボタン": the link tells which button is meant */
 const SOV_LINKED_BUTTON = new RegExp(`^${SOV_LINK_WORDS}[^、。，．,.]{0,12}?(?:ボタン|CTA|버튼)`);
 const SOV_LINK_PHRASE = new RegExp(`${S_MARK}${SOV_LINK_WORDS}(?=${F})`, 'g');
 /** "「製品」へのボタン": what the button leads to, unless the name can hold the button itself ("メインビジュアルへのボタンを追加") */
 const SOV_BUTTON_TO =
-  /^\s*(?:の?\s*(?:ページ|頁|部品|セクション|ブロック))?\s*へ\s*の\s*[^。．、,，！？!?\n]{0,12}?(?:ボタン|CTA)/;
+  /^\s*(?:(?:の\s*)?(?:ページ|頁|部品|セクション|ブロック)\s*)?へ\s*の\s*[^。．、,，！？!?\n]{0,12}?(?:ボタン|CTA)/;
 const linksTo = (lang: Lang, before: string, after: string) =>
   lang === 'en' ? EN_LINK_TO.test(before) : SOV_LINKED.test(after);
 
