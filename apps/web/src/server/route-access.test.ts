@@ -49,6 +49,7 @@ const PUBLIC_PAGES: Record<string, string> = {
   '/reset-password': 'needs the token from the mail',
   '/verify-email': 'needs the token from the mail',
   '/invite': 'needs the token from the mail',
+  '/try': 'the studio without an account; the site stays in the browser of the visitor',
   '/enterprise':
     'what the plan includes and the form for an inquiry; fills in the own name with a login',
 };
