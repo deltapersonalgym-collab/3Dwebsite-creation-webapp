@@ -11,8 +11,8 @@ export const HOME_STILLS: Record<HomeStill, [hash: string, width: number, height
   sample: ['8a60765caac9', 1400, 1400],
   'pictures-wide': ['f47d0464c945', 3240, 1440],
   'pictures-phone': ['e832728da89e', 1125, 2700],
-  'closing-wide': ['7a3ddf39eafa', 3008, 1408],
-  'closing-phone': ['954b5fb31f83', 1125, 2700],
+  'closing-wide': ['442280d973f7', 3008, 1408],
+  'closing-phone': ['442406eba0de', 1125, 2700],
 };
 
 export function homeStill(name: HomeStill): Still {

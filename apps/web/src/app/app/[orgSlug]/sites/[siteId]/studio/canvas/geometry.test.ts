@@ -52,6 +52,22 @@ describe('the window of the canvas', () => {
     const story = frameFor(room, 'desktop', { whole: true });
     expect(story.screen).toBe(story.height);
   });
+  it('stays finite in a window that is almost gone', () => {
+    // A window being dragged small, or a screen with a height of a few pixels, must not divide by zero
+    for (const screen of [
+      { width: 4000, height: 1 },
+      { width: 1, height: 4000 },
+      { width: 1512, height: 861 },
+    ])
+      for (const room of [
+        { w: 0, h: 0 },
+        { w: 1200, h: 1 },
+      ]) {
+        const f = frameFor(room, 'desktop', { screen });
+        expect(f.fit).toBeGreaterThan(0);
+        expect(Number.isFinite(f.height)).toBe(true);
+      }
+  });
   it('lays a page out for the window it is given, and shows at least all of it', () => {
     const screen = { width: 1512, height: 861 };
     const wide = frameFor({ w: 1000, h: 800 }, 'desktop', { screen });
