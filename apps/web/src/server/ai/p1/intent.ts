@@ -55,6 +55,8 @@ export interface EditIntent {
   plainSection: SectionRole | null;
   /** Sections that a button being added links to */
   linkTypes: SectionKind[];
+  /** Other names of what a button leads to ("linking to Instagram") */
+  linkNames: string[];
   /** The objects of an add verb that has two or more. Each one has to be in the contract */
   additions: Addition[];
   /** Something is to be added, but it wasn't read what */
@@ -147,8 +149,14 @@ const ADD_PAGE = [
   /새\s*(로운\s*)?페이지/,
 ];
 
-export function editIntent(instruction: string): EditIntent {
-  return intentOf(parseEditRequest(instruction));
+/** doc: the site, so that its pages can be named by their titles */
+export function editIntent(instruction: string, doc?: Pick<SiteDocument, 'pages'>): EditIntent {
+  return intentOf(
+    parseEditRequest(
+      instruction,
+      doc?.pages.map((p) => p.title),
+    ),
+  );
 }
 
 function intentOf(req: EditRequest): EditIntent {
@@ -175,6 +183,7 @@ function intentOf(req: EditRequest): EditIntent {
     ownerTypes: req.ownerSections,
     plainSection: req.plainSection,
     linkTypes: req.linkSections,
+    linkNames: req.linkNames,
     additions: req.additions,
     unreadAdd: req.unreadAdd,
     addedBefore: req.addedBefore,
@@ -235,6 +244,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     ownerTypes: [],
     plainSection: null,
     linkTypes: [],
+    linkNames: [],
     additions: [],
     unreadAdd: false,
     addedBefore: false,

@@ -1074,7 +1074,8 @@ export function droppedWording(intent: EditIntent, c: EditContract, doc: SiteDoc
     (v) =>
       !existing.has(norm(v)) &&
       !kept.has(norm(v)) &&
-      !values.includes(JSON.stringify(v).slice(1, -1)),
+      !values.includes(JSON.stringify(v).slice(1, -1)) &&
+      !targetNamed(v, c, doc),
   );
 }
 
@@ -1125,15 +1126,23 @@ function droppedButtonPart(intent: EditIntent, c: EditContract, doc: SiteDocumen
   if (c.permit === null || intent.broad) return null;
   const added = c.presence.some((r) => r.mode === 'add' && CTA_SLOT.test(r.path));
   const section = c.membership.some((m) => m.mode === 'add' && m.path.endsWith('.sections[]'));
-  if (!added && !section && !c.permit.some((p) => CTA_LEAF.test(p))) return null;
+  // The button of a form has a label and no link
+  const changed = c.permit.some((p) => CTA_LEAF.test(p) || /\.submitLabel$/.test(p));
+  if (!added && !section && !changed) return null;
   const rules = JSON.stringify([c.values, c.membership.map((m) => m.create?.fields ?? [])]);
   const targets = c.membership.flatMap((m) => m.create?.navTargets ?? []);
   for (const r of intent.pageRefs.filter((x) => x.role === 'destination')) {
     const pages = pagesFor(r, doc);
-    if (pages.length !== 1) return pageRefQuestion(r.text, pages);
+    if (pages.length !== 1) return linkPageQuestion(r.text, pages);
     const id = pages[0]!.id;
-    if (!targets.includes(id) && !rules.includes(id)) return buttonPartsQuestion(added, doc);
+    if (!targets.includes(id) && !rules.includes(id) && !linksThere(c.permit, id, doc))
+      return buttonPartsQuestion(added, doc);
   }
+  for (const v of intent.linkNames)
+    if (!targetNamed(v, c, doc)) {
+      const found = actionOf(v, doc) ?? namedTarget(v, undefined, doc);
+      return isAsked(found) ? found : buttonPartsQuestion(added, doc);
+    }
   if (!added) return null;
   const kept = new Set(c.literals.flatMap((l) => l.values).map(norm));
   const lost = [
@@ -1148,16 +1157,35 @@ function droppedButtonPart(intent: EditIntent, c: EditContract, doc: SiteDocumen
   return lost.length ? buttonPartsQuestion(true, doc) : null;
 }
 
-/** The quoted wording is the name of a page or section that a value rule already requires as the link */
-function targetNamed(v: string, c: EditContract, doc: SiteDocument): boolean {
-  const rules = JSON.stringify(c.values);
-  return doc.pages.some(
-    (p) =>
-      (rules.includes(p.id) && pagesFor(quotedPage(v), doc).includes(p)) ||
-      p.sections.some(
-        (s) => rules.includes(s.id) && norm((s.props as { heading?: unknown }).heading) === norm(v),
-      ),
+/** "The button that links to the product page": every button that may change links to this page now, so the words describe it */
+function linksThere(permit: string[], pageId: string, doc: SiteDocument): boolean {
+  const buttons = permit.filter((p) => CTA_LEAF.test(p)).map((p) => p.replace(/\.\w+$/, ''));
+  return (
+    buttons.length > 0 &&
+    buttons.every(
+      (b) => stableJson(valueAt(doc, `${b}.action`)) === stableJson({ type: 'page', pageId }),
+    )
   );
+}
+
+/** The quoted wording is the address, or the name of the page or section, that the contract already requires as the link */
+function targetNamed(v: string, c: EditContract, doc: SiteDocument): boolean {
+  const links = new Set<unknown>([
+    ...c.values.map((r) => (r.expect as { value?: unknown }).value),
+    ...c.membership.flatMap((m) =>
+      (m.create?.fields ?? []).filter((f) => f.field === 'ctaAction').map((f) => f.value),
+    ),
+  ]);
+  const named = [
+    actionOf(v, doc),
+    ...pagesFor(quotedPage(v), doc).map((p) => ({ type: 'page', pageId: p.id })),
+    ...doc.pages.flatMap((p) =>
+      p.sections
+        .filter((s) => norm((s.props as { heading?: unknown }).heading) === norm(v))
+        .map((s) => ({ type: 'section', sectionId: s.id })),
+    ),
+  ];
+  return named.some((x) => !!x && links.has(stableJson(x)));
 }
 
 /** Label and link of a button couldn't both be read. The example works on this site: it names one of its pages */
@@ -1657,6 +1685,7 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
         if (
           n.max !== 1 &&
           (intent.references.length > 0 ||
+            intent.linkNames.length > 0 ||
             intent.literals.some((l) => !l.field || isCta(l.field)) ||
             intent.pageRefs.some((r) => r.role === 'destination'))
         )
@@ -2494,14 +2523,15 @@ function linkTargets(
 ): string[] | Asked {
   const wanted: unknown[] = [];
   const page = doc.pages.find((p) => path.startsWith(`pages[${p.id}].`));
-  for (const v of literals.filter((l) => l.field === 'ctaAction').flatMap((l) => l.values)) {
+  const values = literals.filter((l) => l.field === 'ctaAction').flatMap((l) => l.values);
+  for (const v of [...values, ...intent.linkNames]) {
     const a = actionOf(v, doc) ?? namedTarget(v, page, doc);
     if (isAsked(a)) return a;
     wanted.push(a);
   }
   for (const r of intent.pageRefs.filter((x) => x.role === 'destination')) {
     const pages = pagesFor(r, doc);
-    if (pages.length !== 1) return pageRefQuestion(r.text, pages);
+    if (pages.length !== 1) return linkPageQuestion(r.text, pages);
     wanted.push({ type: 'page', pageId: pages[0]!.id });
   }
   for (const t of intent.linkTypes) {
@@ -2571,31 +2601,45 @@ function namedTarget(
   );
   if (!pages.length && sections.length === 1)
     return { type: 'section', sectionId: sections[0]!.id };
-  return pageRefQuestion(v, pages);
+  return linkPageQuestion(v, pages);
+}
+
+/** The destination of a button is none of the pages, or more than one */
+function linkPageQuestion(text: string, found: Page[]): Asked {
+  if (found.length) return pageRefQuestion(text, found);
+  return {
+    reason: 'page_not_found',
+    question: {
+      ja: `ボタンのリンク先「${text}」に当たるページが、このサイトにありません。このサイトのページならタイトルで、ほかのサイトなら URL（https://…）で書いて、もう一度依頼してください。`,
+      en: `No page on this site matches the link target "${text}". Use the title of a page on this site, or the full address (https://…) of another site, and ask again.`,
+      ko: `버튼의 링크 대상 "${text}"에 해당하는 페이지가 이 사이트에 없습니다. 이 사이트의 페이지는 제목으로, 다른 사이트는 URL(https://…)로 적어서 다시 요청해 주세요.`,
+    },
+  };
 }
 
 /** The section that a new button should link to is not there, or is one of several */
 function linkSectionQuestion(type: SectionKind, found: Section[]): Asked {
+  // "contact form section", "features section": some of the names already have the word
   const w = {
-    ja: sectionWord(type, 'ja'),
-    en: sectionWord(type, 'en'),
-    ko: sectionWord(type, 'ko'),
+    ja: sectionPhrase(type, 'ja'),
+    en: sectionPhrase(type, 'en').replace(/^the /, ''),
+    ko: sectionPhrase(type, 'ko'),
   };
   return found.length
     ? {
         reason: 'link_target_ambiguous',
         question: {
-          ja: `このページに「${w.ja}」の部品が ${found.length} つあるため、ボタンのリンク先を 1 つに決められません。リンク先の部品の見出しを「」で囲んで書いて、もう一度依頼してください。`,
-          en: `This page has ${found.length} ${w.en} sections, so it isn't clear which one the button should link to. Put the heading of that section in quotes and ask again.`,
-          ko: `이 페이지에 "${w.ko}" 섹션이 ${found.length}개 있어 버튼 링크를 하나로 정할 수 없습니다. 연결할 섹션의 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
+          ja: `このページに${w.ja}が ${found.length} つあるため、ボタンのリンク先を 1 つに決められません。リンク先の部品の見出しを「」で囲んで書いて、もう一度依頼してください。`,
+          en: `This page has ${found.length} ${w.en}s, so it isn't clear which one the button should link to. Put the heading of that section in quotes and ask again.`,
+          ko: `이 페이지에 ${w.ko}이 ${found.length}개 있어 버튼 링크를 하나로 정할 수 없습니다. 연결할 섹션의 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
         },
       }
     : {
         reason: 'link_target_not_found',
         question: {
-          ja: `ボタンのリンク先の「${w.ja}」の部品が、このページにありません。リンク先のページか部品を書いて、もう一度依頼してください。`,
-          en: `This page has no ${w.en} section for the button to link to. Name the page or section to link to, and ask again.`,
-          ko: `버튼을 연결할 "${w.ko}" 섹션이 이 페이지에 없습니다. 연결할 페이지나 섹션을 적어서 다시 요청해 주세요.`,
+          ja: `ボタンのリンク先の${w.ja}が、このページにありません。リンク先のページか部品を書いて、もう一度依頼してください。`,
+          en: `This page has no ${w.en} for the button to link to. Name the page or section to link to, and ask again.`,
+          ko: `버튼을 연결할 ${w.ko}이 이 페이지에 없습니다. 연결할 페이지나 섹션을 적어서 다시 요청해 주세요.`,
         },
       };
 }

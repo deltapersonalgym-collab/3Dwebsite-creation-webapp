@@ -438,7 +438,7 @@ export async function runEditP1(
     throw new Error('仕組みの部分修正には、範囲（scope）と項目の指定（allowedPaths）が必要です');
   const read = opts.structured
     ? structuredIntent(opts.structured.modify, opts.structured.keep)
-    : editIntent(opts.instruction);
+    : editIntent(opts.instruction, opts.doc);
   // 画面で選んだ部品と依頼の文の部品の種類が食い違えば、推論せずに確かめる（P1-A-004 の 7 回目）
   const mismatch = selectionConflict(read, opts.scope, opts.doc, responseLocale);
   if (mismatch) return { status: 'needs_input', questions: [mismatch.question], totals };
