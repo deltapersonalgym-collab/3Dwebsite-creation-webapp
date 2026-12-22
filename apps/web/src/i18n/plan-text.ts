@@ -63,7 +63,21 @@ export function money(amount: number, currency: string, locale: UiLocale): strin
   return formatNumber(zeroDecimal ? amount : amount / 100, locale, {
     style: 'currency',
     currency: currency.toUpperCase(),
+    // Every plan is priced in yen. Korean would write "JP¥" beside the "¥0" of the Free plan
+    ...(currency.toLowerCase() === 'jpy' && { currencyDisplay: 'narrowSymbol' }),
   });
+}
+
+/** "￥1,980／月（税込）" as its amount and the rest, so that the screens can set the amount larger */
+export function priceParts(...[t, locale, p]: Parameters<typeof priceText>): {
+  before: string;
+  amount: string;
+  after: string;
+} {
+  const amount = money(p.amount, p.currency, locale);
+  const text = priceText(t, locale, p);
+  const at = text.indexOf(amount);
+  return { before: text.slice(0, at), amount, after: text.slice(at + amount.length) };
 }
 
 /** "￥1,980／月（税込）" */
@@ -129,4 +143,39 @@ export function planContents(
       text: t(`org.billing.features.${f}`),
     })),
   ];
+}
+
+/**
+ * The same as names and values, for a comparison side by side. Unlike `planContents` every plan has every row, also
+ * for what it does not include: then the value is false.
+ */
+export function planRows(
+  t: Translate,
+  p: Pick<PlanDefinition, 'limits' | 'features'>,
+): {
+  key: Exclude<keyof PlanLimits | keyof PlanDefinition['features'], 'removeBadge'> | 'badge';
+  name: string;
+  value: string | boolean;
+}[] {
+  const l = p.limits;
+  const none = t('org.billing.rows.none');
+  const values = {
+    sites: t('org.billing.unit.count', { n: l.sites }),
+    customDomains: l.customDomains ? t('org.billing.unit.count', { n: l.customDomains }) : none,
+    members: t('org.billing.unit.people', { n: l.members }),
+    storageMb: t('org.billing.rows.storageValue', { gb: l.storageMb / 1000 }),
+    languages: t('org.billing.rows.languagesValue', { n: l.languages }),
+    aiMonthlyBudgetYen: l.aiMonthlyBudgetYen
+      ? t('org.billing.rows.aiValue', { yen: l.aiMonthlyBudgetYen })
+      : none,
+    badge: t(`org.billing.rows.${p.features.removeBadge ? 'badgeHidden' : 'badgeShown'}`),
+    approvals: p.features.approvals,
+    auditLog: p.features.auditLog,
+    extensions: p.features.extensions,
+  };
+  return (Object.keys(values) as (keyof typeof values)[]).map((key) => ({
+    key,
+    name: t(`org.billing.rows.${key}`),
+    value: values[key],
+  }));
 }

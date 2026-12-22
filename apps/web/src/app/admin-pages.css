@@ -279,46 +279,252 @@
 }
 
 /* ---- Plan and billing ---- */
-.billing__plans {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+.billing__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
 }
-.billing__plan {
-  align-content: start;
-}
-.billing__plan--current {
-  border-color: var(--vx-text);
-}
-.billing__price {
-  margin: 0;
-  font-family: var(--font-display);
+.billing__state strong {
   font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
 }
-.billing__limits {
+.billing__price,
+.billing__price > p {
   margin: 0;
-  padding-left: 1.2em;
+  font-size: 12px;
+  line-height: 20px;
   color: var(--vx-text-2);
 }
-.billing__usage th {
-  width: 40%;
+.billing__price strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
   color: var(--vx-text);
 }
-.billing__meter {
-  display: block;
-  width: 100%;
-  max-width: 320px;
-  height: 4px;
-  margin-top: 8px;
-  accent-color: var(--vx-text);
+.billing__price span {
+  display: inline-block;
+}
+/* No amount: the words stand where the other plans have theirs */
+p.billing__price:not(:has(strong)) {
+  padding: 4px 0;
+}
+/* Name, use, limit. The line under a row is the bar */
+.adm-table.billing__usage tr {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(96px, auto);
+  align-items: baseline;
+  gap: 0 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-table.billing__usage tr:first-child {
+  padding-top: 0;
+}
+.adm-table.billing__usage :is(th, td) {
+  padding: 0;
+  border: 0;
+}
+.adm-table.billing__usage th {
+  font-size: inherit;
+  color: var(--vx-text-2);
+}
+.billing__usage td {
+  display: contents;
+}
+.billing__usage td > span {
+  text-align: right;
+}
+.billing__usage td > :only-child {
+  grid-column: 2 / -1;
+}
+.billing__usage .adm-meter {
+  position: absolute;
+  inset: auto 0 -1px;
+  border: 0;
 }
 .billing__over {
   color: var(--vx-danger);
 }
-.billing-banner {
+/* What a change costs */
+.adm-table.billing__amounts tr {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-table.billing__amounts tr:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.adm-table.billing__amounts :is(th, td) {
+  padding: 0;
+  font-size: inherit;
+  border: 0;
+}
+.adm-table.billing__amounts th {
+  color: var(--vx-text-2);
+}
+.billing__amounts td {
+  white-space: nowrap;
+}
+.adm-table.billing__amounts tr:first-child {
+  font-size: 15px;
+}
+.adm-table.billing__amounts tr:first-child th {
+  color: var(--vx-text);
+}
+
+/*
+ * The plans side by side. On a wide page the names of the rows stand once, in the column of the section headings, and
+ * every plan is a column whose rows line up with the other plans. Otherwise every plan repeats the names.
+ */
+.billing__compare {
+  container-type: inline-size;
+  padding: 32px 0;
+  border-top: 1px solid var(--vx-line);
+}
+.billing__compare-head {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.billing__compare-head > :is(.adm-h2, p) {
+  margin: 0;
+}
+.billing__plans {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.billing__plan > :is(h3, p) {
+  margin: 0;
+}
+.billing__plan > p {
+  color: var(--vx-text-2);
+}
+.billing__action {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+.billing__action > .adm-badge:only-child {
+  min-height: 36px;
+}
+.billing__plan {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 24px 0;
+  border-top: 1px solid var(--vx-line);
+}
+.billing__rows {
+  margin: 8px 0 0;
+}
+.billing__rows > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 7px 0;
+  border-top: 1px solid var(--vx-line);
+}
+.billing__rows dt {
+  color: var(--vx-text-2);
+}
+.billing__rows dd {
+  margin: 0;
+  text-align: right;
+}
+.billing__rows svg {
+  display: inline-block;
+  margin-inline: -3px;
+  vertical-align: -3px;
+}
+.billing__rows [aria-hidden='true'] {
+  color: var(--vx-text-3);
+}
+.billing__rows svg[aria-hidden='true'] {
+  color: var(--vx-text);
+}
+@container (min-width: 560px) {
+  .billing__plans {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, repeat(5, auto));
+    column-gap: 40px;
+  }
+  .billing__plan {
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+  }
+}
+@container (min-width: 900px) {
+  .billing__grid {
+    display: grid;
+    grid-template-columns: 280px repeat(4, minmax(0, 1fr));
+    grid-template-rows: repeat(14, auto);
+  }
+  .billing__compare-head {
+    grid-area: 1 / 1 / span 4 / 1;
+    z-index: 1;
+    margin: 0;
+    padding-right: 40px;
+  }
+  .billing__plans,
+  .billing__rows {
+    display: contents;
+  }
+  .billing__plan {
+    grid-row: 1 / -1;
+    gap: 0;
+    padding: 0;
+    border: 0;
+  }
+  .billing__plan:first-child {
+    grid-column: 1 / span 2;
+    grid-template-columns: subgrid;
+  }
+  .billing__plan:first-child > :not(.billing__rows) {
+    grid-column: 2;
+  }
+  .billing__plan > :not(.billing__rows) {
+    margin: 0 0 12px;
+    padding-right: 16px;
+  }
+  .billing__plan > .billing__action {
+    margin-bottom: 24px;
+  }
+  .billing__rows > div {
+    padding: 9px 16px 9px 0;
+  }
+  .billing__rows dd {
+    text-align: left;
+  }
+  .billing__plan:first-child .billing__rows > div {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: 0;
+  }
+  .billing__plan:not(:first-child) .billing__rows dt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.adm-alert.billing-banner {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
@@ -328,19 +534,45 @@
   border-width: 0 0 1px;
   border-radius: 0;
 }
-@media (max-width: 640px) {
-  .billing__usage th,
-  .billing__usage td {
-    display: block;
-    width: auto;
-    border: 0;
-    padding: 2px 0;
-  }
-  .billing__usage tr {
-    display: block;
-    padding: 12px 0;
-    border-bottom: 1px solid var(--vx-line);
-  }
+/* Its button leads to the page of the contract, which is open already */
+.adm:has(.billing__state) .billing-banner > a[href$='/billing'] {
+  display: none;
+}
+
+/* ---- Upgrade prompt ---- */
+.vx-upgrade__plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--vx-line);
+}
+.vx-upgrade__plan > .adm-h2 {
+  margin: 0;
+}
+.vx-upgrade__plan > .adm-seg {
+  grid-area: 1 / 2 / span 2;
+}
+.vx-upgrade__contents.adm-rows {
+  grid-column: 1 / -1;
+  margin-top: 16px;
+}
+.vx-upgrade__contents.adm-rows > div:nth-child(n) {
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--vx-line);
+}
+.vx-upgrade__contents.adm-rows > [data-first] > * {
+  font-weight: 600;
+  color: var(--vx-text);
+}
+.vx-upgrade__contents svg {
+  display: block;
+}
+.vx-upgrade__compare {
+  margin-left: auto;
+  color: var(--vx-text-2);
 }
 
 /* ---- Support ---- */

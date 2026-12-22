@@ -165,7 +165,7 @@ export const org = defineMessages({
       usage: {
         heading: '利用量と上限',
         notInPlan: 'このプランでは使えません',
-        limit: '／ 上限 {max}',
+        limit: '上限 {max}',
         meter: '{label}の利用',
         sites: 'サイト',
         customDomains: '独自ドメイン',
@@ -176,22 +176,22 @@ export const org = defineMessages({
       },
       explain: {
         unmanaged: 'この環境では契約・請求を管理していません。機能の上限はありません。',
-        free: 'Free プランです。有料のプランを申し込むと、サイト・独自ドメイン・メンバーを増やせます。',
-        manual: '個別の契約です。プランの変更・解約は運営者にお問い合わせください。',
-        active: '次回の更新日は {date} です。更新日に自動でお支払いします。',
-        scheduled: '{date} に {plan}に変わります。それまでは今のプランのまま使えます。',
+        free: '有料のプランを申し込むと、サイト・独自ドメイン・メンバーを増やせます。',
+        manual: '個別の契約です。プランの変更と解約は{link}からご連絡ください。',
+        active: '次回の更新日は{date}です。更新日に自動でお支払いします。',
+        scheduled: '{date}に {plan}に変わります。それまでは今のプランのまま使えます。',
         canceling:
-          '{date} に契約が終わります。それまではこれまでどおり使えます。解約の予約はいつでも取り消せます。',
+          '{date}に契約が終わります。それまではこれまでどおり使えます。解約の予約はいつでも取り消せます。',
         cancelingFree:
-          '{date} に有料の契約が終わり、Free プランに移ります。サイトは公開したままです。解約の予約はいつでも取り消せます。',
+          '{date}に有料の契約が終わり、Free プランに移ります。サイトは公開したままです。解約の予約はいつでも取り消せます。',
         pastDue:
-          'お支払いを確認できませんでした。{date} までに支払い方法を更新してください。更新すると、最新の請求を新しい支払い方法ですぐに支払います。期限を過ぎると、公開・AI・追加を止めます（公開中のサイトはそのまま表示されます）。',
+          'お支払いを確認できませんでした。{date}までに支払い方法を更新してください。更新すると、最新の請求を新しい支払い方法ですぐに支払います。期限を過ぎると、公開・AI・追加を止めます（公開中のサイトはそのまま表示されます）。',
         restricted:
           'お支払いが確認できないため、公開・AI・サイトやメンバーの追加を止めています。公開中のサイトの表示と編集は続けられます。支払い方法を更新すると、最新の請求を新しい支払い方法で支払い、確認でき次第すぐに元に戻ります。',
         purged:
           '契約が終了し、保持期間を過ぎたため、サイト・素材を削除しました。続けて使うには新しい組織を作成してください。',
         ended:
-          '{endedAt} に契約が終了しました。公開していたサイトは「このサイトは公開を終了しました」と表示しています。管理画面は閲覧のみです。{purgeAfter} にサイト・素材を削除します。それまでに再び申し込めば、そのまま元に戻ります。',
+          '{endedAt}に契約が終了しました。公開していたサイトは「このサイトは公開を終了しました」と表示しています。管理画面は閲覧のみです。{purgeAfter}にサイト・素材を削除します。それまでに再び申し込めば、そのまま元に戻ります。',
       },
       checkoutCanceled: 'お申し込みを中断しました。料金は請求されていません。',
       checkoutComplete: 'お申し込みが完了しました。ありがとうございます。',
@@ -209,25 +209,25 @@ export const org = defineMessages({
         loading: '金額を確かめています…',
         effectNow: '確定すると、すぐに {plan}に変わります。',
         effectLater:
-          '{date} に {plan}に変わります。それまでは {current}のまま使えます。お支払い済みの期間は最後まで使えるため、返金はありません。',
+          '{date}に {plan}に変わります。それまでは{current}のまま使えます。お支払い済みの期間は最後まで使えるため、返金はありません。',
         dueNow: '今回のお支払い',
         credit: '{current}の残りの期間の分（差し引き済み）',
         creditLeft: '差し引ききれない {amount} は、次回からのお支払いに充てます。',
         next: '次回のお支払い',
-        nextValue: '{date} に {amount}',
+        nextValue: '{date}に {amount}',
         pay: '{amount} を支払って変更する',
         apply: '変更する',
         schedule: '変更を予約する',
         keep: '変更しない',
         openInvoice: 'お支払いの画面を開く',
-        scheduled: '変更を予約しました。{date} に {plan}に変わります。',
+        scheduled: '変更を予約しました。{date}に {plan}に変わります。',
         withdraw: '変更の予約を取り消す',
         withdrawn: '変更の予約を取り消しました。',
       },
       changed: '{plan}に変更しました。',
       cancel: {
         title: '解約の予約',
-        until: '{date} まで今のプランのまま使えます。予約は、その日まで取り消せます。',
+        until: '{date}まで今のプランのまま使えます。予約は、その日まで取り消せます。',
         dropsChange: 'プランの変更の予約は取り消します。',
         after: '契約が終わった後',
         free: 'Free プランで続ける',
@@ -242,7 +242,7 @@ export const org = defineMessages({
         save: '保存する',
         saved: '契約が終わった後の扱いを変えました。',
       },
-      cancelScheduled: '解約を予約しました。{date} まではこれまでどおり使えます。',
+      cancelScheduled: '解約を予約しました。{date}まではこれまでどおり使えます。',
       cancelWithdrawn: '解約の予約を取り消しました。',
       continueFree: 'Free プランで続ける',
       continueFreeNote:
@@ -256,9 +256,6 @@ export const org = defineMessages({
       stillUnpaid:
         'お支払いはまだ確認できていません。支払い方法を更新してもこの表示になるときは、別の支払い方法を登録するか、下の請求書から支払ってください。',
       current: '現在の契約',
-      plan: 'プラン：{plan}',
-      noPlanEnded: 'なし（契約終了）',
-      manualBadge: '個別の契約',
       ownerOnly: '契約の申込・変更・解約は、組織の所有者だけが行えます。',
       updatePayment: '支払い方法を更新する',
       resume: '解約の予約を取り消す',
@@ -281,6 +278,27 @@ export const org = defineMessages({
         languages: '1サイトの言語 {n}つまで',
         aiNone: 'AI なし',
         ai: 'AI 月{yen}円分',
+      },
+      /** The comparison of the plans: names on the left, values per plan. `limits` and `features` put both in one text */
+      rows: {
+        sites: 'サイト',
+        customDomains: '独自ドメイン',
+        members: 'メンバー',
+        storageMb: '素材の容量',
+        storageValue: '{gb}GB',
+        languages: '1サイトの言語',
+        languagesValue: '{n}つまで',
+        aiMonthlyBudgetYen: 'AIの利用（月）',
+        aiValue: '{yen}円分',
+        badge: '「Made with voxigon」の表示',
+        badgeShown: 'あり',
+        badgeHidden: 'なし',
+        approvals: '公開前の承認',
+        auditLog: '監査履歴',
+        extensions: '拡張',
+        none: 'なし',
+        included: '使えます',
+        notIncluded: '使えません',
       },
       features: {
         badge: 'ページに「Made with voxigon」と表示',
@@ -306,12 +324,12 @@ export const org = defineMessages({
         canceling: 'プランを変更するには、先に解約の予約を取り消してください。',
         unpaid: 'プランを変更するには、先に支払い方法を更新してください。',
       },
-      freeDowngrade:
-        'Free プランに戻すには、期間の終わりで解約し、「Free プランで続ける」を選びます。',
-      manualNote: '個別の契約のため、プランの変更は{link}からご連絡ください。',
       manualNoteLink: '問い合わせ',
       paymentNote:
-        'お支払いはクレジットカードで、決済サービスの画面で行います。カード番号はこのサービスに保存しません。解約するときは、Free プランで続けるか利用を終えるかを選べます。利用を終えると公開中のサイトの表示を止め、{retention}日後にサイト・素材を削除します（それまでに再び申し込めば元に戻ります）。お支払いができなかったときは{grace}日の猶予の後、公開・AI・追加を止めます。',
+        'お支払いはクレジットカードで、決済サービスの画面で行います。カード番号はこのサービスに保存しません。お支払いができなかったときは{grace}日の猶予の後、公開・AI・追加を止めます。',
+      cancelNote:
+        '解約するときは、Free プランで続けるか、利用を終えるかを選べます。利用を終えると公開中のサイトの表示を止め、{retention}日後にサイト・素材を削除します。それまでに再び申し込めば元に戻ります。',
+      paymentHeading: 'お支払いと解約',
       invoices: '請求書',
       noInvoices: 'まだ請求はありません。',
       invoicesRestricted:
@@ -343,7 +361,7 @@ export const org = defineMessages({
       system: 'システム（自動処理）',
       loadMore: 'さらに読み込む',
       limited:
-        '{date} までの記録を表示しています。それより後の記録を見るには、{plan} プランが必要です。',
+        '{date}までの記録を表示しています。それより後の記録を見るには、{plan} プランが必要です。',
       detail: {
         revision: '版 {number}',
         publication: '公開 #{number}',
@@ -455,7 +473,7 @@ export const org = defineMessages({
       title: '問い合わせ',
       loadFailed: '読み込めませんでした',
       back: '← 一覧に戻る',
-      received: '{category}・{date} に受付',
+      received: '{category}・{date}に受付',
       reply: '返信する',
       replyReopen: '返信する（解決済みの問い合わせを再び開きます）',
       newHeading: '運営チームに問い合わせる',
@@ -677,7 +695,7 @@ export const org = defineMessages({
       usage: {
         heading: 'Usage and limits',
         notInPlan: 'Not included in this plan',
-        limit: '/ limit {max}',
+        limit: 'of {max}',
         meter: 'Usage: {label}',
         sites: 'Sites',
         customDomains: 'Custom domains',
@@ -688,8 +706,8 @@ export const org = defineMessages({
       },
       explain: {
         unmanaged: 'Plans and billing are not managed in this environment. There are no limits.',
-        free: 'You are on the Free plan. Subscribe to a paid plan to add more sites, custom domains and members.',
-        manual: 'You have an individual contract. Please contact us to change or cancel your plan.',
+        free: 'Subscribe to a paid plan to add more sites, custom domains and members.',
+        manual: 'You have an individual contract. To change or cancel it, contact {link}.',
         active: 'Your plan renews on {date}. Payment is made automatically on that date.',
         scheduled: 'It changes to {plan} on {date}. Until then your current plan stays as it is.',
         canceling:
@@ -770,9 +788,6 @@ export const org = defineMessages({
       stillUnpaid:
         'We still could not confirm your payment. If you have already updated your payment method, add a different one or pay from the invoice below.',
       current: 'Current plan',
-      plan: 'Plan: {plan}',
-      noPlanEnded: 'None (plan ended)',
-      manualBadge: 'Individual contract',
       ownerOnly: 'Only organization owners can subscribe to, change or cancel a plan.',
       updatePayment: 'Update payment method',
       resume: 'Undo cancellation',
@@ -795,6 +810,26 @@ export const org = defineMessages({
         languages: '{n, plural, one {# language} other {Up to # languages}} per site',
         aiNone: 'No AI',
         ai: 'AI up to ¥{yen}/month',
+      },
+      rows: {
+        sites: 'Sites',
+        customDomains: 'Custom domains',
+        members: 'Members',
+        storageMb: 'Asset storage',
+        storageValue: '{gb} GB',
+        languages: 'Languages per site',
+        languagesValue: '{n, plural, one {#} other {Up to #}}',
+        aiMonthlyBudgetYen: 'AI usage a month',
+        aiValue: '¥{yen}',
+        badge: '“Made with voxigon” badge',
+        badgeShown: 'Shown',
+        badgeHidden: 'Not shown',
+        approvals: 'Approval before publishing',
+        auditLog: 'Audit log',
+        extensions: 'Extensions',
+        none: 'None',
+        included: 'Included',
+        notIncluded: 'Not included',
       },
       features: {
         badge: 'Pages show “Made with voxigon”',
@@ -820,13 +855,12 @@ export const org = defineMessages({
         canceling: 'To change your plan, undo the cancellation first.',
         unpaid: 'To change your plan, update your payment method first.',
       },
-      freeDowngrade:
-        'To return to the Free plan, cancel at the end of the period and choose to continue on Free.',
-      manualNote:
-        'Because you have an individual contract, please contact us via {link} to change your plan.',
-      manualNoteLink: 'Support',
+      manualNoteLink: 'support',
       paymentNote:
-        'Payment is made by credit card on the payment service’s page. Card numbers are not stored in this service. When you cancel, you choose whether to continue on the Free plan or to stop. If you stop, published sites go offline and sites and assets are deleted {retention, plural, one {# day} other {# days}} later (subscribing again before then restores them). If a payment fails, publishing, AI and adding new items are paused after a {grace}-day grace period.',
+        'You pay by credit card on the page of the payment service. Card numbers are not stored in this service. If a payment fails, publishing, AI and adding new items are paused after a {grace}-day grace period.',
+      cancelNote:
+        'When you cancel, you choose whether to continue on the Free plan or to stop. If you stop, published sites go offline and sites and assets are deleted {retention, plural, one {# day} other {# days}} later. Subscribing again before then restores them.',
+      paymentHeading: 'Payment and cancellation',
       invoices: 'Invoices',
       noInvoices: 'No invoices yet.',
       invoicesRestricted:
@@ -1186,7 +1220,7 @@ export const org = defineMessages({
       usage: {
         heading: '사용량과 한도',
         notInPlan: '이 요금제에서는 사용할 수 없습니다',
-        limit: '/ 한도 {max}',
+        limit: '한도 {max}',
         meter: '{label} 이용 현황',
         sites: '사이트',
         customDomains: '커스텀 도메인',
@@ -1197,8 +1231,8 @@ export const org = defineMessages({
       },
       explain: {
         unmanaged: '이 환경에서는 계약·결제를 관리하지 않습니다. 기능 한도가 없습니다.',
-        free: 'Free 요금제입니다. 유료 요금제를 신청하면 사이트·커스텀 도메인·멤버를 늘릴 수 있습니다.',
-        manual: '개별 계약입니다. 요금제 변경·해지는 운영자에게 문의해 주세요.',
+        free: '유료 요금제를 신청하면 사이트·커스텀 도메인·멤버를 늘릴 수 있습니다.',
+        manual: '개별 계약입니다. 요금제 변경과 해지는 {link}로 연락해 주세요.',
         active: '다음 갱신일은 {date}입니다. 갱신일에 자동으로 결제됩니다.',
         scheduled:
           '{date}에 {plan}로 바뀝니다. 그때까지는 현재 요금제를 그대로 사용할 수 있습니다.',
@@ -1278,9 +1312,6 @@ export const org = defineMessages({
       stillUnpaid:
         '결제를 아직 확인하지 못했습니다. 결제 수단을 업데이트한 뒤에도 이 안내가 보이면 다른 결제 수단을 등록하거나 아래 청구서에서 결제해 주세요.',
       current: '현재 계약',
-      plan: '요금제: {plan}',
-      noPlanEnded: '없음(계약 종료)',
-      manualBadge: '개별 계약',
       ownerOnly: '계약 신청·변경·해지는 조직 소유자만 할 수 있습니다.',
       updatePayment: '결제 수단 업데이트',
       resume: '해지 예약 취소',
@@ -1303,6 +1334,26 @@ export const org = defineMessages({
         languages: '사이트당 언어 {n}개까지',
         aiNone: 'AI 없음',
         ai: 'AI 월 {yen}엔분',
+      },
+      rows: {
+        sites: '사이트',
+        customDomains: '커스텀 도메인',
+        members: '멤버',
+        storageMb: '소재 용량',
+        storageValue: '{gb}GB',
+        languages: '사이트당 언어',
+        languagesValue: '{n}개까지',
+        aiMonthlyBudgetYen: 'AI 이용(월)',
+        aiValue: '{yen}엔분',
+        badge: '“Made with voxigon” 표시',
+        badgeShown: '있음',
+        badgeHidden: '없음',
+        approvals: '공개 전 승인',
+        auditLog: '감사 기록',
+        extensions: '확장',
+        none: '없음',
+        included: '사용 가능',
+        notIncluded: '사용 불가',
       },
       features: {
         badge: '페이지에 “Made with voxigon” 표시',
@@ -1328,12 +1379,12 @@ export const org = defineMessages({
         canceling: '요금제를 변경하려면 먼저 해지 예약을 취소해 주세요.',
         unpaid: '요금제를 변경하려면 먼저 결제 수단을 업데이트해 주세요.',
       },
-      freeDowngrade:
-        'Free 요금제로 돌아가려면 기간 종료 시 해지하고 “Free 요금제로 계속 사용”을 선택하세요.',
-      manualNote: '개별 계약이므로 요금제 변경은 {link}로 연락해 주세요.',
       manualNoteLink: '문의',
       paymentNote:
-        '결제는 신용카드로 결제 서비스 화면에서 진행합니다. 카드 번호는 이 서비스에 저장하지 않습니다. 해지할 때 Free 요금제로 계속 사용할지, 이용을 종료할지 선택할 수 있습니다. 이용을 종료하면 공개 중인 사이트의 표시를 중지하고 {retention}일 후에 사이트와 소재를 삭제합니다(그 전에 다시 신청하면 복원됩니다). 결제가 되지 않은 경우 {grace}일의 유예 기간 후 공개·AI·추가 기능을 중지합니다.',
+        '결제는 신용카드로 결제 서비스 화면에서 진행합니다. 카드 번호는 이 서비스에 저장하지 않습니다. 결제가 되지 않은 경우 {grace}일의 유예 기간 후 공개·AI·추가 기능을 중지합니다.',
+      cancelNote:
+        '해지할 때 Free 요금제로 계속 사용할지, 이용을 종료할지 선택할 수 있습니다. 이용을 종료하면 공개 중인 사이트의 표시를 중지하고 {retention}일 후에 사이트와 소재를 삭제합니다. 그 전에 다시 신청하면 복원됩니다.',
+      paymentHeading: '결제와 해지',
       invoices: '청구서',
       noInvoices: '아직 청구 내역이 없습니다.',
       invoicesRestricted:

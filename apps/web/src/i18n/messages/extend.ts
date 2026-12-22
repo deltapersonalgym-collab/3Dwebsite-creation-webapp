@@ -124,7 +124,7 @@ export const extend = defineMessages({
         heading: '検索',
         source: '取得元：Google Search Console',
         property: '（{property}）',
-        importedUntil: '・{date} まで取り込み済み',
+        importedUntil: '・{date}まで取り込み済み',
         intro:
           'Google Search Console と接続すると、検索結果での表示回数・クリック数・検索語を取り込みます（読み取りだけ）。',
         unavailable: '検索データの接続は、運営者の設定が済むまで使えません。',
