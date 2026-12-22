@@ -34,6 +34,24 @@ const ANSWERS = {
   suspended: errorResponse('57P03', 'compute is suspended', 'SPENDING_LIMIT_EXCEEDED'),
 };
 
+const PROTOCOL_3 = 196_608;
+/** All that Neon's proxy passes on (proxy/src/compute/mod.rs in github.com/neondatabase/neon) */
+const STARTUP_PARAMETERS = ['user', 'database', 'application_name', 'replication', 'options'];
+
+/** The first message of a client, without the parameters that Neon's proxy drops without a word */
+function likeNeon(message: Buffer): Buffer {
+  if (message.length < 8 || message.readInt32BE(4) !== PROTOCOL_3) return message;
+  const fields = message.toString('utf8', 8).split('\0');
+  let kept = '';
+  for (let i = 0; fields[i]; i += 2)
+    if (STARTUP_PARAMETERS.includes(fields[i]!)) kept += `${fields[i]}\0${fields[i + 1]}\0`;
+  const body = Buffer.from(`${kept}\0`);
+  const head = Buffer.alloc(8);
+  head.writeInt32BE(body.length + 8, 0);
+  head.writeInt32BE(PROTOCOL_3, 4);
+  return Buffer.concat([head, body]);
+}
+
 /**
  * A TCP proxy in front of PostgreSQL that fails in the ways a serverless database does.
  * `mode` applies to new connections; cut() and freeze() to the existing ones.
@@ -118,6 +136,7 @@ export class FaultProxy {
     const { hostname, port } = new URL(this.target);
     const server = net.connect(Number(port || 5432), hostname);
     let dropAnswer = false;
+    let started = false;
     server.on('error', () => socket.destroy());
     server.on('close', () => socket.destroy());
     socket.on('close', () => server.destroy());
@@ -127,7 +146,8 @@ export class FaultProxy {
         this.answerToDrop = null;
         dropAnswer = true;
       }
-      server.write(chunk);
+      server.write(started ? chunk : likeNeon(chunk));
+      started = true;
     });
     server.on('data', (chunk) => {
       if (this.frozen.has(socket)) return;

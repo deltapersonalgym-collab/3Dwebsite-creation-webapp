@@ -7,15 +7,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Socket } from 'node:net';
 import { TLSSocket } from 'node:tls';
-import pg from 'pg';
+import type pg from 'pg';
 import { ConfigError, parseDatabaseConfig, type DatabaseConfig } from '../config';
 import { createDb, dbOptions } from './client';
-import {
-  databaseReadinessProblems,
-  describeConnection,
-  maskConnection,
-  normalizeConnectionString,
-} from './connection';
+import { databaseReadinessProblems, describeConnection, maskConnection } from './connection';
 import { databaseErrorCode } from './errors';
 import { migrationsFolder } from './migrate';
 
@@ -106,7 +101,7 @@ async function inspect<T>(
       const seconds = ((performance.now() - started) / 1000).toFixed(2);
       add('ok', '接続', `${seconds} 秒でつながりました`);
       checkTls(add, url, client);
-      return await more(add, pool, client, await isPooled(url));
+      return await more(add, pool, client, await isPooled(pool, client));
     } finally {
       client.release();
     }
@@ -138,26 +133,29 @@ function checkTls(add: Add, url: string, client: Client) {
 }
 
 /**
- * Whether a pooler answers. A direct connection takes `statement_timeout` as a startup parameter;
- * Neon's pooler and a plain PgBouncer refuse it, or drop it when they are told to.
+ * Whether a transaction pooler answers, told by what it does with the server connections. The next
+ * query of a client runs on another one (a pooler that takes them in turn), or a second client is
+ * given the one that was used last (the default, and Neon). Startup parameters would not tell: a
+ * pooler refuses them, but Neon's proxy also drops them, without a word, on direct connections.
  */
-async function isPooled(url: string): Promise<boolean> {
-  const client = new pg.Client({
-    connectionString: normalizeConnectionString(url),
-    enableChannelBinding: describeConnection(url)?.channelBinding ?? false,
-    connectionTimeoutMillis: 15_000,
-    statement_timeout: 12_345,
-  });
-  client.on('error', () => undefined);
+async function isPooled(pool: Pool, client: Client): Promise<boolean> {
+  const pid = async (c: Client) =>
+    (await c.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!.pid;
+  const other = await pool.connect();
   try {
-    await client.connect();
-    const r = await client.query('show statement_timeout');
-    return r.rows[0].statement_timeout !== '12345ms';
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('unsupported startup parameter')) return true;
-    throw err;
+    const own = await pid(client);
+    // More than once, because the traffic of the app can get in between
+    for (let round = 0; round < 3; round++) {
+      if ((await pid(client)) !== own) return true;
+      await other.query('begin');
+      const shared = (await pid(other)) === own;
+      const moved = !shared && (await pid(client)) !== own;
+      await other.query('rollback');
+      if (shared || moved) return true;
+    }
+    return false;
   } finally {
-    await client.end().catch(() => undefined);
+    other.release();
   }
 }
 

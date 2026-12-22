@@ -65,8 +65,8 @@ const STATEMENT_TIMEOUT_MS: Record<DbProfile, number> = {
 };
 
 /**
- * Time limits are set inside each transaction. Startup parameters (`statement_timeout`, `options`)
- * are refused by Neon's pooler, and a session-level SET would leak to other clients of the pooler.
+ * Time limits are set inside each transaction. As startup parameters they are refused by Neon's
+ * pooler and dropped by its proxy, and a session-level SET would leak to other clients of the pooler.
  * Statements outside a transaction are bounded by the role settings (infra/db/neon-setup.sql) and
  * by the client-side read timeout.
  */

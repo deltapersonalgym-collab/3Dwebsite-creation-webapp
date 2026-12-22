@@ -44,6 +44,9 @@ describe('db doctor', () => {
     expect(text).toContain('結果：問題はありません。');
     if (process.env.TEST_DATABASE_POOL_URL) {
       expect(text).toContain('プール接続');
+      expect(text).toContain('直接の接続');
+      const swapped = await runDoctor({ ...urls, DATABASE_DIRECT_URL: urls.DATABASE_URL });
+      expect(problems(swapped).join()).toContain('接続の方式：プールを通しています');
       expect(text).toContain('サーバー側の接続が替わっても使えます');
     } else {
       expect(text).not.toContain('プール接続');
@@ -152,6 +155,20 @@ describe('db doctor', () => {
       });
     };
     const trusted = `sslrootcert=${file('cert.pem')}`;
+
+    // The proxy drops unknown startup parameters, so they cannot tell what kind of connection it is
+    it('sees a direct connection through a proxy like the one of Neon', async () => {
+      const url = new URL(proxy.url);
+      url.hostname = 'localhost';
+      const direct = `${url.toString()}?sslmode=verify-full&${trusted}`;
+      const report = await runDoctor({ DATABASE_URL: direct, DATABASE_DIRECT_URL: direct });
+      expect(problems(report)).toEqual([]);
+      const kinds = report.sections.flatMap((s) => s.checks).filter((c) => c.name === '接続の方式');
+      expect(kinds.map((c) => c.detail)).toEqual([
+        '直接の接続（プールなし）',
+        '直接の接続（プールなし）',
+      ]);
+    });
 
     it('checks the certificate that the app would see', async () => {
       const report = await through('localhost', `sslmode=verify-full&${trusted}`);
