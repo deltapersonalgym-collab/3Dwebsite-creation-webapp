@@ -23,6 +23,8 @@ export const publish = defineMessages({
       live: '配信中：公開 #{number}（下書きの版 {revision}）{when}',
       liveRestored: '配信中：公開 #{number}（下書きの版 {revision}・公開 #{source} を復元）{when}',
       publicUrl: '公開URL',
+      badge: '公開サイトのページには「Made with voxigon」と表示します。',
+      removeBadge: '表示を外す',
       draftAhead:
         '下書き（版 {draft}）は公開版（版 {live}）と異なります。公開するまで公開ページには反映されません。',
       delivered: '公開 #{number} を配信しました',
@@ -382,6 +384,8 @@ export const publish = defineMessages({
       liveRestored:
         'Live: publish #{number} (draft version {revision}, restored from publish #{source}) {when}',
       publicUrl: 'Public URL',
+      badge: 'Pages of the public site show “Made with voxigon”.',
+      removeBadge: 'Remove the badge',
       draftAhead:
         'The draft (version {draft}) differs from the published version (version {live}). Changes will not appear on the live site until you publish.',
       delivered: 'Publish #{number} is now live',
@@ -752,6 +756,8 @@ export const publish = defineMessages({
       live: '공개 중: 공개 #{number}(초안 버전 {revision}) {when}',
       liveRestored: '공개 중: 공개 #{number}(초안 버전 {revision}, 공개 #{source} 복원) {when}',
       publicUrl: '공개 URL',
+      badge: '공개 사이트의 페이지에 “Made with voxigon”이 표시됩니다.',
+      removeBadge: '표시 없애기',
       draftAhead:
         '초안(버전 {draft})이 공개 버전(버전 {live})과 다릅니다. 공개하기 전까지는 공개 페이지에 반영되지 않습니다.',
       delivered: '공개 #{number}을(를) 배포했습니다',

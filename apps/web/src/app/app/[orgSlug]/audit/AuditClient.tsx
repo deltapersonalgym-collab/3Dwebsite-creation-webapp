@@ -1,9 +1,12 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useIntlLocale, useT } from '@/i18n/client';
+import { useUpgradePrompt } from '@/components/UpgradePrompt';
+import { useFormat, useIntlLocale, useT } from '@/i18n/client';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import type { PlanFeatureDetails } from '@/server/billing/entitlements';
+import { PLANS } from '@/server/billing/plans';
 
 interface AuditEvent {
   id: string;
@@ -25,6 +28,8 @@ interface Page {
   nextCursor: string | null;
   actors: { userId: string; name: string | null; email: string | null }[];
   categories: { key: string; label: string }[];
+  /** The plan no longer includes the audit log: entries up to here stay readable */
+  readableUntil: string | null;
 }
 
 interface Filters {
@@ -80,8 +85,11 @@ export function AuditClient(props: {
   orgId: string;
   initial: Page;
   sites: { id: string; name: string }[];
+  missing: PlanFeatureDetails | null;
 }) {
   const t = useT();
+  const fmt = useFormat();
+  const upgrade = useUpgradePrompt(props.orgId);
   const intlLocale = useIntlLocale();
   // 操作の表示名・分類の名前はコードから引く（辞書にないものはサーバーの表示名のまま）
   const actionLabel = (e: AuditEvent) =>
@@ -121,6 +129,7 @@ export function AuditClient(props: {
 
   return (
     <div className="adm-stack">
+      {upgrade.element}
       <form
         className="adm-card adm-row"
         style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}
@@ -197,6 +206,23 @@ export function AuditClient(props: {
       {error && (
         <div role="alert" className="adm-alert adm-alert--error">
           {error}
+        </div>
+      )}
+      {page.readableUntil && props.missing && (
+        <div className="adm-row" data-testid="audit-limited">
+          <span>
+            {t('org.audit.limited', {
+              date: fmt.dateTime(page.readableUntil, { style: 'long' }),
+              plan: PLANS[props.missing.requiredPlan].name,
+            })}
+          </span>
+          <button
+            type="button"
+            className="adm-btn vx-upgrade__open"
+            onClick={() => upgrade.show(props.missing)}
+          >
+            {t('upgrade.see')}
+          </button>
         </div>
       )}
       <div className="adm-card adm-scroll">

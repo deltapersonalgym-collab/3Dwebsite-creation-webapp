@@ -10,9 +10,23 @@ import { org } from './org';
 import { publish } from './publish';
 import { sites } from './sites';
 import { studio } from './studio';
+import { upgrade } from './upgrade';
 
 /** 名前空間の一覧。画面を増やしたらここに足す */
-const ALL = { common, auth, nav, errors, sites, studio, editor, publish, org, content, extend };
+const ALL = {
+  common,
+  auth,
+  nav,
+  errors,
+  sites,
+  studio,
+  editor,
+  publish,
+  org,
+  content,
+  extend,
+  upgrade,
+};
 
 export type Messages = { [K in keyof typeof ALL]: (typeof ALL)[K]['ja'] };
 

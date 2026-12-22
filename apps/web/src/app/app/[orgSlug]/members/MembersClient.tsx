@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { AsyncForm, Field } from '@/components/Form';
+import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useFormat, useLocale, useT } from '@/i18n/client';
 import { UI_LOCALE_LABELS, UI_LOCALES } from '@/i18n/locales';
 
@@ -23,6 +24,7 @@ export function MembersClient(props: {
   const locale = useLocale();
   const roleLabel = (r: Role) => t(`org.members.roles.${r}`);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const upgrade = useUpgradePrompt(props.orgId);
   const roles = props.roles.filter((r) => r !== 'owner' || props.isOwner);
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
@@ -38,6 +40,7 @@ export function MembersClient(props: {
   };
   return (
     <div className="adm-stack">
+      {upgrade.element}
       {message && (
         <div
           role={message.kind === 'error' ? 'alert' : 'status'}
@@ -124,6 +127,7 @@ export function MembersClient(props: {
           <AsyncForm
             className="adm-row"
             submitLabel={t('org.members.inviteSubmit')}
+            onError={upgrade.show}
             onSubmit={async (f) => {
               await apiFetch(`/api/v1/orgs/${props.orgId}/invitations`, {
                 body: { email: f.get('email'), role: f.get('role'), locale: f.get('locale') },

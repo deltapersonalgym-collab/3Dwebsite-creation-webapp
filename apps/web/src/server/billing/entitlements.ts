@@ -303,17 +303,22 @@ function assertFitsScheduledPlan(e: Entitlements, key: LimitKey, current: number
 }
 
 /**
+ * What an upgrade prompt says about a feature that the plan does not include, or null. For screens that say so before
+ * someone tries.
+ */
+export function missingFeature(e: Entitlements, feature: PlanFeature): PlanFeatureDetails | null {
+  // Without a running contract the way back is a new subscription, not a higher plan
+  if (e.features[feature] || e.state === 'ended' || e.deletionScheduledFor) return null;
+  return { feature, plan: e.plan, requiredPlan: requiredPlanForFeature(feature) };
+}
+
+/**
  * Before a plan feature is switched on. Never call this for something that is already in force: a downgrade does not
  * switch features off.
  */
 export function assertFeature(e: Entitlements, feature: PlanFeature): void {
   if (e.features[feature]) return;
-  // Without a running contract the way back is a new subscription, not a higher plan
-  if (e.state === 'ended' || e.deletionScheduledFor) throw growthBlockedError(e);
-  const details: PlanFeatureDetails = {
-    feature,
-    plan: e.plan,
-    requiredPlan: requiredPlanForFeature(feature),
-  };
+  const details = missingFeature(e, feature);
+  if (!details) throw growthBlockedError(e);
   throw new AppError(402, 'plan_feature', planErrorText('ja', 'plan_feature', details)!, details);
 }

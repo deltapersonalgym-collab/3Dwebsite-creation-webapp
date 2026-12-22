@@ -13,7 +13,7 @@ import {
   type SiteDocument,
   hasForbiddenKey,
 } from '@mirai/site-schema';
-import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { assertWithinLimit, loadEntitlements } from '../billing/entitlements';
 import { enforceLimit } from '../billing/usage';
@@ -130,6 +130,18 @@ export async function listSites(ctx: OrgContext) {
       .from(sites)
       .where(and(eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
       .orderBy(desc(sites.updatedAt)),
+  );
+}
+
+/** Archived sites: offline, not counted by the plan, and kept until someone restores them */
+export async function listArchivedSites(ctx: OrgContext) {
+  requirePermission(ctx, 'site.view');
+  return inOrg(ctx, (tx) =>
+    tx
+      .select({ id: sites.id, name: sites.name, archivedAt: sites.archivedAt })
+      .from(sites)
+      .where(and(eq(sites.orgId, ctx.orgId), isNotNull(sites.archivedAt)))
+      .orderBy(desc(sites.archivedAt)),
   );
 }
 

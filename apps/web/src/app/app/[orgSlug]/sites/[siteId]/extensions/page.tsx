@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
+import { loadEntitlements, missingFeature } from '@/server/billing/entitlements';
 import { orNotFound, pageOrg } from '@/server/page-auth';
+import { inOrg } from '@/server/services/context';
 import { getSite } from '@/server/services/sites';
 import { ExtensionsClient } from './ExtensionsClient';
 
@@ -20,6 +22,7 @@ export default async function SiteExtensionsPage({
   const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/sites/${siteId}/extensions`);
   const { t } = await getT(user);
   const site = await orNotFound(getSite(ctx, siteId));
+  const entitlements = await inOrg(ctx, (tx) => loadEntitlements(tx, ctx.orgId));
   const canManage = can(my.role, 'extensions.manage');
   return (
     <main className="adm-main adm-stack">
@@ -37,7 +40,12 @@ export default async function SiteExtensionsPage({
           {t('extend.extensions.readOnly')}
         </div>
       )}
-      <ExtensionsClient orgId={my.org.id} siteId={siteId} canManage={canManage} />
+      <ExtensionsClient
+        orgId={my.org.id}
+        siteId={siteId}
+        canManage={canManage}
+        missing={missingFeature(entitlements, 'extensions')}
+      />
     </main>
   );
 }

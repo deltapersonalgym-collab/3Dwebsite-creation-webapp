@@ -8,18 +8,13 @@ import {
   type BillingOverview,
   type PlanChangePreview,
 } from '@/components/PlanChange';
+import { PlanContents, PlanPriceText } from '@/components/PlanSummary';
 import { useFormat, useLocale, useT } from '@/i18n/client';
-import { money, overLimitText, perMonthText, planLabel, priceText } from '@/i18n/plan-text';
+import { money, overLimitText, planLabel } from '@/i18n/plan-text';
 import { apiFetch, ApiError } from '@/lib/api-client';
-import {
-  isPaidPlanKey,
-  PLAN_FEATURES,
-  type BillingInterval,
-  type PaidPlanKey,
-} from '@/server/billing/plans';
+import { isPaidPlanKey, type BillingInterval, type PaidPlanKey } from '@/server/billing/plans';
 
 type State = BillingOverview['account']['state'];
-type PlanCard = BillingOverview['plans'][number];
 
 const STATE_BADGE: Record<State, string> = {
   unmanaged: '',
@@ -269,52 +264,6 @@ function CancelDialog({
         </div>
       </form>
     </Dialog>
-  );
-}
-
-/** The price of a plan for the chosen interval, or why there is none */
-function PlanPriceText({ plan, interval }: { plan: PlanCard; interval: BillingInterval }) {
-  const t = useT();
-  const locale = useLocale();
-  if (plan.key === 'free') return <p className="billing__price">{t('org.billing.freePrice')}</p>;
-  if (!plan.prices) return <p className="billing__price">{t('org.billing.contractPrice')}</p>;
-  const price = plan.prices[interval];
-  if (price.state !== 'available')
-    return <p className="billing__price">{t('org.billing.priceUnavailable')}</p>;
-  const perMonth = perMonthText(t, locale, price);
-  return (
-    <div>
-      <p className="billing__price">{priceText(t, locale, price)}</p>
-      {perMonth && (
-        <p className="adm-muted" style={{ margin: 0 }}>
-          {perMonth}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** What a plan includes. The same list for every plan, so that two plans can be compared line by line */
-function PlanContents({ plan }: { plan: PlanCard }) {
-  const t = useT();
-  const l = plan.limits;
-  return (
-    <ul className="billing__limits">
-      <li>{t('org.billing.limits.sites', { n: l.sites })}</li>
-      <li>
-        {l.customDomains === 0
-          ? t('org.billing.limits.domainsNone')
-          : t('org.billing.limits.domains', { n: l.customDomains })}
-      </li>
-      <li>{t('org.billing.limits.members', { n: l.members })}</li>
-      <li>{t('org.billing.limits.storage', { gb: l.storageMb / 1000 })}</li>
-      <li>{t('org.billing.limits.languages', { n: l.languages })}</li>
-      <li>{t('org.billing.limits.ai', { yen: l.aiMonthlyBudgetYen })}</li>
-      {!plan.features.removeBadge && <li>{t('org.billing.features.badge')}</li>}
-      {PLAN_FEATURES.filter((f) => plan.features[f]).map((f) => (
-        <li key={f}>{t(`org.billing.features.${f}`)}</li>
-      ))}
-    </ul>
   );
 }
 

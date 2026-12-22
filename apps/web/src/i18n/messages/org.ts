@@ -51,6 +51,8 @@ export const org = defineMessages({
       approvalOff: '公開の承認を任意にしました',
       approvalLabel: '公開に承認を必須にする',
       approvalManagersOnly: '変更できるのは所有者・管理者です。',
+      approvalKept:
+        'この設定は、今のプランに含まれません。オフにするまでは有効です。オフにした後で再び必須にするには、{plan} プランが必要です。',
       export: 'データの書き出し',
       exportHelp:
         'サイトの各版の設計データ、事業情報、素材のファイル、問い合わせの受信内容、承認と監査の履歴を ZIP にまとめます。大きい組織は複数の ZIP に分けます。完了するとメールで知らせ、7日間ダウンロードできます。問い合わせの受信内容など個人情報を含むため、取り扱いに注意してください。',
@@ -334,6 +336,8 @@ export const org = defineMessages({
       unknownActor: '（不明）',
       system: 'システム（自動処理）',
       loadMore: 'さらに読み込む',
+      limited:
+        '{date} までの記録を表示しています。それより後の記録を見るには、{plan} プランが必要です。',
       detail: {
         revision: '版 {number}',
         publication: '公開 #{number}',
@@ -550,6 +554,8 @@ export const org = defineMessages({
       approvalOff: 'Approval is now optional for publishing',
       approvalLabel: 'Require approval for publishing',
       approvalManagersOnly: 'Only owners and admins can change this.',
+      approvalKept:
+        'Your current plan does not include this setting. It stays on until you turn it off. Turning it on again needs the {plan} plan.',
       export: 'Data export',
       exportHelp:
         'Packs the design data of every site version, business info, asset files, form submissions, and approval and audit history into ZIP files. Large organizations are split into several ZIP files. We email you when it is ready, and you can download it for 7 days. It contains personal data such as form submissions, so handle it with care.',
@@ -837,6 +843,7 @@ export const org = defineMessages({
       unknownActor: '(Unknown)',
       system: 'System (automated)',
       loadMore: 'Load more',
+      limited: 'Showing entries up to {date}. Later entries need the {plan} plan.',
       detail: {
         revision: 'Version {number}',
         publication: 'Publish #{number}',
@@ -1052,6 +1059,8 @@ export const org = defineMessages({
       approvalOff: '공개 승인을 선택 사항으로 설정했습니다',
       approvalLabel: '공개 시 승인 필수',
       approvalManagersOnly: '소유자와 관리자만 변경할 수 있습니다.',
+      approvalKept:
+        '이 설정은 현재 요금제에 포함되지 않습니다. 끄기 전까지는 계속 적용됩니다. 끈 뒤에 다시 필수로 하려면 {plan} 요금제가 필요합니다.',
       export: '데이터 내보내기',
       exportHelp:
         '사이트 각 버전의 설계 데이터, 사업 정보, 소재 파일, 문의 수신 내용, 승인 및 감사 기록을 ZIP으로 묶습니다. 큰 조직은 여러 개의 ZIP으로 나눕니다. 완료되면 메일로 알려 드리며 7일 동안 다운로드할 수 있습니다. 문의 수신 내용 등 개인정보가 포함되므로 취급에 주의해 주세요.',
@@ -1333,6 +1342,8 @@ export const org = defineMessages({
       unknownActor: '(알 수 없음)',
       system: '시스템(자동 처리)',
       loadMore: '더 불러오기',
+      limited:
+        '{date}까지의 기록을 표시하고 있습니다. 그 이후의 기록을 보려면 {plan} 요금제가 필요합니다.',
       detail: {
         revision: '버전 {number}',
         publication: '공개 #{number}',

@@ -1,4 +1,12 @@
-import { PLANS, type BillingInterval, type PlanKey, type PlanLimits } from '@/server/billing/plans';
+import type { PlanFeatureDetails, PlanLimitDetails } from '@/server/billing/entitlements';
+import {
+  PLAN_FEATURES,
+  PLANS,
+  type BillingInterval,
+  type PlanDefinition,
+  type PlanKey,
+  type PlanLimits,
+} from '@/server/billing/plans';
 import { formatNumber } from './format';
 import type { UiLocale } from './locales';
 import type { Translate } from './t';
@@ -17,6 +25,30 @@ export function overLimitText(t: Translate, over: readonly OverLimit[]): string 
   return over
     .map((o) => t(`org.billing.over.${o.limit}`, { used: Math.ceil(o.current), max: o.max }))
     .join(t('org.billing.listSeparator'));
+}
+
+/**
+ * What the plan does not allow, then which plan does. The text of the errors `plan_limit` and `plan_feature`, and of an
+ * upgrade prompt that opens without an error.
+ */
+export function planNeedText(
+  t: Translate,
+  locale: UiLocale,
+  need: PlanLimitDetails | PlanFeatureDetails,
+): string {
+  const plan = PLANS[need.plan].name;
+  const what =
+    'feature' in need
+      ? t(`errors.plan_feature_${need.feature}`, { plan })
+      : need.limit === 'customDomains' && need.max === 0
+        ? t('errors.plan_limit_customDomains_none', { plan })
+        : t(`errors.plan_limit_${need.limit}`, { plan, max: need.max });
+  const way = need.requiredPlan
+    ? t('feature' in need ? 'errors.plan_way_feature' : 'errors.plan_way_limit', {
+        required: PLANS[need.requiredPlan].name,
+      })
+    : t('errors.plan_way_contact');
+  return locale === 'ja' ? `${what}${way}` : `${what} ${way}`;
 }
 
 /** "Personal（月払い）". Without an interval (Free, individual contract) only the name */
@@ -59,4 +91,36 @@ export function perMonthText(
 ): string | null {
   if (p.interval !== 'year' || p.amount % 12 !== 0) return null;
   return t('org.billing.perMonth', { amount: money(p.amount / 12, p.currency, locale) });
+}
+
+/**
+ * What a plan includes, one text per row: the limits, then the features. Every plan has the same rows in the same
+ * order, so that two plans can be compared line by line.
+ */
+export function planContents(
+  t: Translate,
+  p: Pick<PlanDefinition, 'limits' | 'features'>,
+): { key: keyof PlanLimits | keyof PlanDefinition['features'] | 'badge'; text: string }[] {
+  const l = p.limits;
+  return [
+    { key: 'sites', text: t('org.billing.limits.sites', { n: l.sites }) },
+    {
+      key: 'customDomains',
+      text:
+        l.customDomains === 0
+          ? t('org.billing.limits.domainsNone')
+          : t('org.billing.limits.domains', { n: l.customDomains }),
+    },
+    { key: 'members', text: t('org.billing.limits.members', { n: l.members }) },
+    { key: 'storageMb', text: t('org.billing.limits.storage', { gb: l.storageMb / 1000 }) },
+    { key: 'languages', text: t('org.billing.limits.languages', { n: l.languages }) },
+    { key: 'aiMonthlyBudgetYen', text: t('org.billing.limits.ai', { yen: l.aiMonthlyBudgetYen }) },
+    ...(p.features.removeBadge
+      ? []
+      : [{ key: 'badge' as const, text: t('org.billing.features.badge') }]),
+    ...PLAN_FEATURES.filter((f) => p.features[f]).map((f) => ({
+      key: f,
+      text: t(`org.billing.features.${f}`),
+    })),
+  ];
 }

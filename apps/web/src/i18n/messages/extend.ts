@@ -294,6 +294,8 @@ export const extend = defineMessages({
         heading: '導入済み',
         empty: 'まだ拡張は導入されていません。下のカタログから選べます。',
       },
+      planNote:
+        '拡張の導入と更新には、{plan} プランが必要です。導入済みの拡張は、このまま動きます。',
       catalog: {
         region: '拡張のカタログ',
         heading: 'カタログ',
@@ -670,6 +672,8 @@ export const extend = defineMessages({
         heading: 'Installed',
         empty: 'No extensions installed yet. Choose one from the catalog below.',
       },
+      planNote:
+        'Installing and updating extensions needs the {plan} plan. Extensions that are already installed keep running.',
       catalog: {
         region: 'Extension catalog',
         heading: 'Catalog',
@@ -1041,6 +1045,8 @@ export const extend = defineMessages({
         heading: '설치됨',
         empty: '아직 설치된 확장이 없습니다. 아래 카탈로그에서 선택할 수 있습니다.',
       },
+      planNote:
+        '확장을 설치하거나 업데이트하려면 {plan} 요금제가 필요합니다. 이미 설치한 확장은 그대로 동작합니다.',
       catalog: {
         region: '확장 카탈로그',
         heading: '카탈로그',

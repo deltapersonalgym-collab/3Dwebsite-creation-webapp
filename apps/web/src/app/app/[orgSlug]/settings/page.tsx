@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
+import { loadEntitlements, missingFeature } from '@/server/billing/entitlements';
 import { pageOrg } from '@/server/page-auth';
+import { inOrg } from '@/server/services/context';
 import { getDeletionStatus, listExports } from '@/server/services/org-data';
 import { SettingsClient } from './SettingsClient';
 
@@ -15,9 +17,10 @@ export default async function SettingsPage({ params }: { params: Promise<{ orgSl
   const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/settings`);
   const { t } = await getT(user);
   const canExport = can(my.role, 'org.export');
-  const [exports, deletion] = await Promise.all([
+  const [exports, deletion, entitlements] = await Promise.all([
     canExport ? listExports(ctx) : Promise.resolve([]),
     getDeletionStatus(ctx),
+    inOrg(ctx, (tx) => loadEntitlements(tx, ctx.orgId)),
   ]);
   return (
     <main className="adm-main adm-stack">
@@ -33,6 +36,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ orgSl
         canExport={canExport}
         isOwner={my.role === 'owner'}
         readOnly={!!ctx.readOnly}
+        approvalsMissing={missingFeature(entitlements, 'approvals')}
         exports={exports}
         deletion={deletion}
       />

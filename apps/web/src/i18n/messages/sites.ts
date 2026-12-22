@@ -25,6 +25,22 @@ export const sites = defineMessages({
     publish: '公開',
     thumbAlt: '{name} のトップページの縮小表示',
     list: 'サイト一覧',
+    archive: {
+      button: 'アーカイブ',
+      of: '{name} をアーカイブ',
+      title: '「{name}」をアーカイブしますか',
+      text: '公開中のページは表示されなくなります。サイトの内容は残り、あとで元に戻せます。元に戻すと、同じ内容でもう一度公開されます。',
+      domains:
+        '独自ドメインは、アーカイブしたサイトにつないだままでも数に入ります。外すときは、先に「公開」の画面で外してください。',
+      confirm: 'アーカイブする',
+    },
+    archived: {
+      heading: 'アーカイブしたサイト',
+      note: '公開されず、プランのサイトの数に入りません。',
+      at: '{when} にアーカイブ',
+      restore: '元に戻す',
+      restoreOf: '{name} を元に戻す',
+    },
   },
   en: {
     title: 'Sites',
@@ -50,6 +66,22 @@ export const sites = defineMessages({
     publish: 'Publish',
     thumbAlt: 'Thumbnail of the home page of {name}',
     list: 'Site list',
+    archive: {
+      button: 'Archive',
+      of: 'Archive {name}',
+      title: 'Archive “{name}”?',
+      text: 'Its public pages go offline. The content is kept, and you can restore the site later. Restoring publishes the same content again.',
+      domains:
+        'A custom domain still counts while it is connected to an archived site. To free it, remove it on the Publish page first.',
+      confirm: 'Archive site',
+    },
+    archived: {
+      heading: 'Archived sites',
+      note: 'They are offline and do not count towards the sites in your plan.',
+      at: 'Archived on {when}',
+      restore: 'Restore',
+      restoreOf: 'Restore {name}',
+    },
   },
   ko: {
     title: '사이트',
@@ -75,5 +107,21 @@ export const sites = defineMessages({
     publish: '공개',
     thumbAlt: '{name} 홈페이지 미리보기',
     list: '사이트 목록',
+    archive: {
+      button: '보관',
+      of: '{name} 보관 처리',
+      title: '“{name}” 사이트를 보관 처리할까요?',
+      text: '공개 중인 페이지가 더 이상 표시되지 않습니다. 사이트 내용은 남아 있고 나중에 되돌릴 수 있습니다. 되돌리면 같은 내용으로 다시 공개됩니다.',
+      domains:
+        '커스텀 도메인은 보관 처리한 사이트에 연결되어 있어도 개수에 포함됩니다. 해제하려면 먼저 “공개” 화면에서 해제하세요.',
+      confirm: '보관 처리하기',
+    },
+    archived: {
+      heading: '보관 처리한 사이트',
+      note: '공개되지 않으며 요금제의 사이트 수에 포함되지 않습니다.',
+      at: '{when} 보관 처리',
+      restore: '되돌리기',
+      restoreOf: '{name} 되돌리기',
+    },
   },
 });

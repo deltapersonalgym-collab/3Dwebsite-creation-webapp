@@ -160,13 +160,19 @@ export async function getBillingOverview(ctx: OrgContext) {
   const config = getConfig();
   // 請求書（一覧・金額・ダウンロードのリンク）は所有者・管理者だけ（D-14）。他の役割には返さない
   const canViewInvoices = can(ctx.role, 'billing.view');
-  const { account, entitlements, usage, invoices } = await inOrg(ctx, async (tx) => {
+  const { account, entitlements, usage, owners, invoices } = await inOrg(ctx, async (tx) => {
     const [account] = await tx
       .select()
       .from(billingAccounts)
       .where(eq(billingAccounts.orgId, ctx.orgId));
     const entitlements = await loadEntitlements(tx, ctx.orgId, config);
     const usage = await usageCounts(tx, ctx.orgId);
+    const owners = await tx
+      .select({ name: users.displayName })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(memberships.orgId, ctx.orgId), eq(memberships.role, 'owner')))
+      .orderBy(memberships.createdAt);
     const invoices = canViewInvoices
       ? await tx
           .select()
@@ -175,12 +181,14 @@ export async function getBillingOverview(ctx: OrgContext) {
           .orderBy(desc(billingInvoices.issuedAt))
           .limit(24)
       : null;
-    return { account: account ?? null, entitlements, usage, invoices };
+    return { account: account ?? null, entitlements, usage, owners, invoices };
   });
   const prices = await getPlanPrices(config);
   return {
     managed: billingManaged(config),
     canManage: can(ctx.role, 'billing.manage'),
+    /** Whom a member without that permission can ask */
+    owners: owners.map((o) => o.name),
     account: accountView(account, entitlements),
     usage,
     retentionDays: config.BILLING_RETENTION_DAYS,
@@ -247,8 +255,8 @@ const Interval = z.enum(BILLING_INTERVALS, { message: '支払いの間隔を選�
 const CheckoutInput = z.object({
   plan: PaidPlan,
   interval: Interval.default('month'),
-  /** The page of this organization to go back to. Without it: the billing page */
-  returnTo: z.string().max(500).optional(),
+  /** The page of this organization to go back to. An address we cannot use never blocks a purchase */
+  returnTo: z.string().max(500).optional().catch(undefined),
 });
 
 const manualContract = () =>

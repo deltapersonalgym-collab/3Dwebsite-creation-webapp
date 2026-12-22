@@ -10,11 +10,14 @@ export function Dialog({
   title,
   onClose,
   locked = false,
+  describedBy,
   className = 'adm-card',
   titleClassName = 'adm-h2',
   children,
 }: {
   title: ReactNode;
+  /** ID of a short text inside that screen readers read out with the title */
+  describedBy?: string;
   /** The Escape key. The buttons inside call their own handlers */
   onClose: () => void;
   /** A request is running: Escape does nothing until it is done */
@@ -36,6 +39,7 @@ export function Dialog({
       ref={ref}
       className={className}
       aria-labelledby={titleId}
+      aria-describedby={describedBy}
       // A readable line length on wide screens and a margin on small ones. A design may replace it
       style={{ maxWidth: 'min(34rem, calc(100% - 2rem))' }}
       onCancel={(e) => {

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { AsyncForm, Field } from '@/components/Form';
+import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
 
@@ -61,6 +62,7 @@ export function AssetsClient({
   const [selected, setSelected] = useState<string | null>(null);
   const [usage, setUsage] = useState<Usage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const upgrade = useUpgradePrompt(orgId);
   const current = assets.find((a) => a.id === selected);
 
   async function open(id: string) {
@@ -72,11 +74,13 @@ export function AssetsClient({
 
   return (
     <div className="adm-stack">
+      {upgrade.element}
       {canUpload && (
         <div className="adm-card">
           <h2 className="adm-h2">{t('content.assets.add.heading')}</h2>
           <AsyncForm
             submitLabel={t('content.assets.add.upload')}
+            onError={upgrade.show}
             onSubmit={async (f) => {
               await apiFetch(`/api/v1/orgs/${orgId}/assets`, { form: f });
               window.location.reload();
@@ -223,6 +227,7 @@ export function AssetsClient({
             <>
               <AsyncForm
                 submitLabel={t('content.assets.detail.replace')}
+                onError={upgrade.show}
                 onSubmit={async (f) => {
                   await apiFetch(`/api/v1/orgs/${orgId}/assets/${current.id}/versions`, {
                     form: f,
