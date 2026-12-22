@@ -19,8 +19,11 @@ import { creditsOf, FACES } from './typefaces';
 
 /** Passing over a row is not a choice yet. */
 const LINGER_MS = 150;
-/** Longest wait for a typeface before the page changes to it. */
-const PATIENCE_MS = 400;
+/**
+ * Longest wait for a typeface before the page changes to it. The list shows the choice at once. Changing
+ * earlier would put the page through a typeface of the device.
+ */
+const PATIENCE_MS = 1000;
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 

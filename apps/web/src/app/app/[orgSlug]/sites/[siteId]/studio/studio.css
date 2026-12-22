@@ -2780,6 +2780,15 @@ html.vx-dragging * {
   border: 0;
   border-top: 1px solid var(--vx-line-strong);
 }
+/* Over the sheet, wherever its button is: the page above shows what is chosen */
+.vx-studio[data-narrow] .vx-pop--fonts {
+  top: auto !important;
+  right: 8px;
+  bottom: 8px;
+  left: 8px !important;
+  width: auto;
+  height: max(46%, 240px);
+}
 .vx-studio[data-narrow] .vx-band {
   flex-wrap: wrap;
   justify-content: flex-start;
