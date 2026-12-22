@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { FACT_CATEGORY_LABELS } from '@/server/services/facts';
 import { getSite } from '@/server/services/sites';
+import { SiteHead } from '../SiteHead';
 import { FactsClient } from './FactsClient';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -30,16 +30,8 @@ export default async function FactsPage({
     ]),
   ) as Record<FactCategory, string>;
   return (
-    <main className="adm-main adm-stack">
-      <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-        <h1 className="adm-h1" style={{ margin: 0 }}>
-          {t('content.facts.heading', { site: site.name })}
-        </h1>
-        <Link className="adm-btn" href={`/app/${orgSlug}/sites/${siteId}`}>
-          {t('content.shared.toStudio')}
-        </Link>
-      </div>
-      <p className="adm-muted">{t('content.facts.lead')}</p>
+    <main className="adm-main">
+      <SiteHead t={t} orgSlug={orgSlug} site={site} lead={t('content.facts.lead')} />
       <FactsClient
         orgId={my.org.id}
         siteId={siteId}

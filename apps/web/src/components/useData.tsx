@@ -14,19 +14,19 @@ interface Data<T> {
   set: (data: T) => void;
 }
 
-/** What a page reads after it has opened */
-export function useData<T>(path: string): Data<T> {
+/** What a page reads after it has opened: a path of the API, or a stable function for more than one request */
+export function useData<T>(source: string | (() => Promise<T>)): Data<T> {
   const [data, set] = useState<T | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
   const latest = useRef(0);
   const reload = useCallback(async () => {
     const turn = ++latest.current;
-    const next = await apiFetch<T>(path);
+    const next = await (typeof source === 'string' ? apiFetch<T>(source) : source());
     // An answer that comes after a later one is out of date
     if (turn !== latest.current) return;
     set(next);
     setFailed(null);
-  }, [path]);
+  }, [source]);
   useEffect(() => {
     reload().catch(setFailed);
   }, [reload]);

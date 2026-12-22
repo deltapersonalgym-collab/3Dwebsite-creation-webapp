@@ -1,23 +1,50 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useT } from '@/i18n/client';
+import { Icon } from './Icon';
 
 /**
- * Says how an action went. The action may be far down the page, so a new message scrolls into view. Errors are read out
- * at once, everything else when the person pauses.
+ * Says how an action went. The action may be far down the page, so a new message scrolls into view. In a long list,
+ * where every row has its actions, that would lose the place: there the message floats at the bottom edge (`onClose`).
+ * Errors are read out at once, everything else when the person pauses.
  */
-export function Notice({ kind, children }: { kind: 'ok' | 'warn' | 'error'; children: ReactNode }) {
+export function Notice({
+  kind,
+  onClose,
+  children,
+}: {
+  kind: 'ok' | 'warn' | 'error';
+  onClose?: () => void;
+  children: ReactNode;
+}) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
+  const floating = !!onClose;
   useEffect(() => {
-    ref.current?.scrollIntoView({ block: 'nearest' });
-  }, [children]);
+    if (!floating) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [children, floating]);
   return (
     <div
       ref={ref}
       role={kind === 'error' ? 'alert' : 'status'}
-      className={`adm-alert adm-alert--${kind} adm-notice`}
+      className={`adm-alert adm-alert--${kind} adm-notice ${floating ? 'adm-notice--floating' : ''}`.trim()}
     >
-      {children}
+      {floating ? (
+        <>
+          <span>{children}</span>
+          <button
+            type="button"
+            className="adm-notice__close"
+            aria-label={t('common.close')}
+            onClick={onClose}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </>
+      ) : (
+        children
+      )}
     </div>
   );
 }

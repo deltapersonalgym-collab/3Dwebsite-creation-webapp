@@ -394,8 +394,10 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   const settings = page.getByRole('region', { name: '受信設定' });
   await expect(settings).toContainText('カタログ請求');
   await settings.getByLabel(/通知メールの宛先/).fill(notifyTo);
-  await settings.getByLabel(/CRM 連携/).fill(`${CRM}${hook}`);
-  await settings.getByLabel('資料：カタログ請求').selectOption({ label: 'catalog-2026.pdf' });
+  await settings.getByLabel('Webhook の URL').fill(`${CRM}${hook}`);
+  await settings
+    .getByLabel('「カタログ請求」で送る資料')
+    .selectOption({ label: 'catalog-2026.pdf' });
   await settings.getByRole('button', { name: '保存', exact: true }).click();
   await expectNotice(page, '受信設定を保存しました');
   const secret = (await page.getByTestId('webhook-secret').locator('code').textContent())!;

@@ -778,7 +778,8 @@ input[type='radio'] {
   background: var(--vx-raised);
   border-color: var(--vx-raised);
 }
-.adm-btn--ghost {
+.adm-btn--ghost,
+.adm-btn--ghost:disabled {
   border-color: transparent;
 }
 .adm-btn--danger {
@@ -866,6 +867,65 @@ input[type='radio'] {
 .adm-stack > .adm-notice,
 .adm-setting__body > .adm-notice {
   margin-bottom: 0;
+}
+/* Where every row has its actions: nothing on the page moves because of it */
+.adm-notice--floating {
+  position: fixed;
+  z-index: 30;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: min(480px, calc(100vw - 32px));
+  margin: 0;
+  padding-right: 10px;
+  border-radius: var(--vx-radius);
+  box-shadow: var(--vx-float);
+  animation: adm-notice-in 0.18s var(--vx-ease);
+}
+.adm-notice--floating.adm-alert--ok {
+  background: #1b1b1b;
+  border-color: var(--vx-line-strong);
+}
+.adm-notice__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -2px 0;
+  padding: 0;
+  color: var(--vx-text-2);
+  background: none;
+  border: 0;
+  border-radius: var(--vx-radius-s);
+  cursor: pointer;
+}
+.adm-notice__close:hover {
+  color: var(--vx-text);
+}
+@media (pointer: coarse) {
+  .adm-notice__close {
+    width: 44px;
+    height: 44px;
+    margin: -12px -10px -12px 0;
+  }
+}
+@keyframes adm-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (max-width: 640px) {
+  .adm-notice--floating {
+    right: 16px;
+    bottom: 16px;
+    left: 16px;
+    max-width: none;
+    justify-content: space-between;
+  }
 }
 .adm-alert > p {
   margin: 0;
@@ -1026,7 +1086,8 @@ input[type='radio'] {
 .adm-setting__body > .adm-btn {
   justify-self: start;
 }
-.adm-setting__body > .adm-table:first-child th {
+.adm-setting__body > .adm-table:first-child th,
+.adm-setting__body > .adm-stack:first-child > .adm-table:first-child th {
   padding-top: 0;
 }
 .adm-setting__body .adm-field {
@@ -1046,6 +1107,37 @@ input[type='radio'] {
     grid-template-columns: minmax(0, 1fr);
     padding: 24px 0;
   }
+}
+
+/* A part that needs the whole width, such as a table: heading and tools above it */
+.adm-part {
+  padding: 32px 0;
+  border-top: 1px solid var(--vx-line);
+}
+.adm-part__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 36px;
+  margin-bottom: 16px;
+}
+.adm-part__head > .adm-h2 {
+  margin: 0;
+}
+.adm-part__head > .adm-btn:last-child {
+  margin-left: auto;
+}
+@media (max-width: 640px) {
+  .adm-part__head > .adm-tabs {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+.adm-part__lead {
+  max-width: 80ch;
+  margin: -12px 0 24px;
+  color: var(--vx-text-2);
 }
 
 /* Names on the left, values on the right */
@@ -1254,6 +1346,10 @@ input[type='radio'] {
 .adm-dialog > .adm-h2 {
   margin: 0 0 8px;
 }
+/* No sentence in between: the first label does not stick to the title */
+.adm-dialog > .adm-h2:has(+ form > .adm-field:first-child) {
+  margin-bottom: 20px;
+}
 .adm-dialog__text {
   color: var(--vx-text-2);
   overflow-wrap: anywhere;
@@ -1333,6 +1429,7 @@ input[type='radio'] {
   font-size: 12px;
   font-weight: 400;
   color: var(--vx-text-3);
+  vertical-align: baseline;
 }
 .adm-table tbody tr:last-child > * {
   border-bottom: 0;
@@ -1368,6 +1465,17 @@ input[type='radio'] {
 /* The word ends where the row ends */
 .adm-table__actions .adm-btn--ghost:last-child {
   margin-right: -11px;
+}
+/* In rows of several lines the buttons stand on the first one */
+.adm-table:not(.adm-table--middle) .adm-table__actions .adm-btn {
+  margin-top: -4px;
+  margin-bottom: 4px;
+}
+@media (pointer: coarse) {
+  .adm-table:not(.adm-table--middle) .adm-table__actions .adm-btn {
+    margin-top: -12px;
+    margin-bottom: -12px;
+  }
 }
 /* The second line of a cell */
 .adm-nowrap {
