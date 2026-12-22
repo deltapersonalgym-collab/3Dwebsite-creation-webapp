@@ -1298,7 +1298,10 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
             after,
           ));
       const destination =
-        (terms.some((t) => t.k === 'F' && t.field === 'ctaAction') || action) &&
+        (terms.some((t) => t.k === 'F' && t.field === 'ctaAction') ||
+          action ||
+          // 「製品ページへのボタン」：リンクの言葉がなくても、ボタンの行き先（F26）
+          (terms.some((t) => t.k === 'F' && t.field === 'cta') && /^\s*へ\s*の/.test(after))) &&
         (/\b(?:to|towards?|into)\s+(?:the\s+|our\s+)?$/i.test(before) ||
           /^\s*(?:へ|に|の?\s*リンク)/.test(after) ||
           /^\s*(?:으로|로|(?:의\s*)?링크)/.test(after));

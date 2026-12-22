@@ -19,6 +19,7 @@ import {
   contractProblems,
   contractRepair,
   contractViolations,
+  countText,
   resolveEditContract,
   resolvePageFocus,
   selectionConflict,
@@ -647,12 +648,12 @@ function permitText(contract: EditContract): string[] | null {
   if (contract.permit === null) return null;
   const presence = contract.presence.map(
     (r) =>
-      `${contract.kind === 'fields' ? r.path.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, '') : shortPath(r.path)}（${r.mode === 'remove' ? '削除だけ（unset で消す。残すなら元のまま）' : '追加だけ（今はない。今あるものは変えない）'}）`,
+      `${contract.kind === 'fields' ? r.path.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, '') : shortPath(r.path)}（${r.mode === 'remove' ? '削除だけ（unset で消す。残すなら元のまま）' : `追加だけ（今はない。今あるものは変えない）${countText(r.count)}`}）`,
   );
   // 値・位置の決まり（P1-A-004 の 7 回目）：決まった値・向き・位置を、変えてよい項目と一緒に示す
   const values = contract.values.map(
     (v) =>
-      `${contract.kind === 'fields' ? v.path.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, '') : shortPath(v.path)} は${expectText(v.expect)}`,
+      `${[v.path, ...(v.others ?? [])].map((p) => (contract.kind === 'fields' ? p.replace(/^pages\[[^\]]+\]\.sections\[[^\]]+\]\./, '') : shortPath(p))).join(' か ')} は${expectText(v.expect)}`,
   );
   const positions = contract.positions.map(positionText);
   if (contract.kind === 'fields')

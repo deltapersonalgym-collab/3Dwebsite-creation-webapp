@@ -139,6 +139,8 @@ export interface ValueRule {
    * 増減：「回転を速く、照明を明るく」）。組がなければ、パスごとの組
    */
   group?: string;
+  /** 決まった値を入れてよいほかのパス（足すボタンの場所の候補。どこか 1 つがこの値ならよい。F26） */
+  others?: string[];
 }
 
 /**
@@ -184,6 +186,11 @@ export interface Presence {
    * （足すボタンの場所の候補：主・副のどちらか）。組がなければ、パスごとの組（それぞれ頼まれた付け外し）
    */
   group?: string;
+  /**
+   * 組の中で足す数（P1-C-004）。「ボタンを 1 つ追加」は、主・副の候補のどちらか 1 つだけ：候補をすべて足した出力を通さない。
+   * 決めていなければ 1 つ以上
+   */
+  count?: Range;
 }
 
 /**
@@ -324,11 +331,11 @@ export const OPERATION_INVENTORY: Record<FamilyKey, Record<OpKind, string>> = {
     ...TEXT_OPS('always (a button needs a destination)'),
     update:
       'permit: the resolved button action; value: exact action for a URL, e-mail, phone or named page',
-    add: 'presence add of a missing button object (count 1); an existing button with a named destination: update of its action to that destination (value rule); clarify:already_present otherwise',
+    add: 'presence add of the requested number of missing button objects (default 1); an existing button with a named destination: update of its action to that destination (value rule); clarify:already_present otherwise',
   },
   cta: {
     update: 'permit: the resolved button label leaf',
-    add: 'presence add of a missing button object (count 1)',
+    add: 'presence add of the requested number of missing button objects (default 1; a named destination is a value rule on the added button)',
     remove:
       'presence remove of the button object; clarify:field_required when the section requires it',
     move: 'clarify:op_unsupported',
@@ -680,10 +687,14 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
         ko: '요청에서 같은 항목에 서로 다른 값을 요청했습니다. 하나를 정해서 다시 요청해 주세요.',
       });
     // 同じパス・同じ値の決まり：どちらかが頼まれた変更（required）なら、頼まれた変更のまま（上書きで義務を落とさない）
-    values.set(
-      v.path,
-      was ? { ...was, ...(was.required || v.required ? { required: true } : {}) } : v,
-    );
+    // ほかに入れてよいパスは、両方の節が許すものだけ（文言の決まりと同じ）
+    const { others: wasOthers, ...rest } = was ?? v;
+    const others = was ? (wasOthers ?? []).filter((x) => (v.others ?? []).includes(x)) : v.others;
+    values.set(v.path, {
+      ...rest,
+      ...(was?.required || v.required ? { required: true as const } : {}),
+      ...(others?.length ? { others } : {}),
+    });
   }
   const membership = new Map<string, Membership>();
   // 並びごとの、足す節の数
@@ -754,6 +765,8 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
       en: 'Part of the request asks to change a field that another part asks to keep unchanged. Say separately what to change and what to keep, and ask again.',
       ko: '요청의 한 부분에서 바꾸라고 한 항목을 다른 부분에서 바꾸지 말라고 했습니다. 바꿀 항목과 그대로 둘 항목을 나누어 적어서 다시 요청해 주세요.',
     });
+  const presence = mergePresence(parts);
+  if (!presence) return ask('create_binding_unresolved', createBindingQuestion());
   const all = <K extends keyof EditContract>(k: K) =>
     parts.flatMap((p) => p[k] as unknown as unknown[]) as EditContract[K];
   return {
@@ -763,11 +776,7 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
       restricted: parts.some((p) => p.restricted),
       permit,
       membership: ms,
-      presence: uniq(
-        parts.flatMap((p, i) =>
-          p.presence.map((r) => (r.group ? { ...r, group: `${i}|${r.group}` } : r)),
-        ),
-      ),
+      presence: uniq(presence),
       devices: [...new Set(parts.flatMap((p) => p.devices))],
       protect: [...new Set(all('protect'))],
       protectSections: [...new Set(all('protectSections'))],
@@ -786,6 +795,43 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
       current: Object.assign({}, ...parts.map((p) => p.current)) as Record<string, string>,
     }),
   };
+}
+
+/**
+ * 節ごとの付け外しの決まりを合わせる（組は節ごと：それぞれの節の頼みを満たす。9 回目）。2 つの節が同じ場所の候補に足すとき
+ * （「ボタンを 1 つ足して、もう 1 つボタンを足して」）は、足す数を合わせる：節ごとの組のままだと、1 つ足しただけの出力が両方を
+ * 満たす（P1-C-004）。候補がずれている・候補より多い・両方の節が文言やリンク先を決めている（どのボタンのものか表せない）
+ * ときは null（確かめる）
+ */
+function mergePresence(parts: EditContract[]): Presence[] | null {
+  const out: Presence[] = [];
+  const groups: { rules: Presence[]; paths: string[]; bound: boolean }[] = [];
+  for (const [i, p] of parts.entries()) {
+    const own = new Map<string, Presence[]>();
+    for (const r of p.presence) {
+      if (!r.group) out.push(r);
+      else own.set(r.group, [...(own.get(r.group) ?? []), r]);
+    }
+    for (const [key, rs] of own) {
+      const rules = rs.map((r) => ({ ...r, group: `${i}|${key}` }));
+      const paths = [...new Set(rs.map((r) => r.path))].sort();
+      const bound = [...p.literals, ...p.values].some((x) => pathAllowed(x.path, paths));
+      const same = groups.find(
+        (g) => g.rules[0]!.mode === rs[0]!.mode && g.paths.some((x) => paths.includes(x)),
+      );
+      if (!same || rs[0]!.mode !== 'add') {
+        groups.push({ rules, paths, bound });
+        continue;
+      }
+      if (same.paths.join('\n') !== paths.join('\n') || (same.bound && bound)) return null;
+      const one: Range = { min: 1, max: null };
+      const count = sumRange(same.rules[0]!.count ?? one, rs[0]!.count ?? one);
+      if (count.min > paths.length) return null;
+      same.rules = same.rules.map((r) => ({ ...r, count }));
+      same.bound ||= bound;
+    }
+  }
+  return [...out, ...groups.flatMap((g) => g.rules)];
 }
 
 function omitIds(m: Membership): Membership {
@@ -1001,6 +1047,15 @@ function createBindingQuestion(): Record<Loc, string> {
     ja: '依頼の中で、いくつかの追加の決まり（足すものの種類・文言・場所・行き先）を、どの追加に当てるか決まりません。追加を分けて、1 つずつ依頼してください（文言は「「…」という見出しのよくある質問を 1 つ追加」のように、足すもの 1 つごとに書いてください）。',
     en: 'The request has several additions, and it isn\'t clear which kind, wording, place or destination belongs to which one. Split the additions and ask one at a time (give the wording for one new item per request, for example: Add one FAQ section with the heading "…").',
     ko: '요청에 여러 추가가 있어, 어떤 종류·문구·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요(문구는 "…" 제목의 자주 묻는 질문 섹션을 하나 추가해 주세요처럼 추가할 것 하나마다 적어 주세요).',
+  };
+}
+
+/** 頼まれた数のボタンを、その部品に足せない（P1-C-004） */
+function tooManyButtonsQuestion(want: number, free: number): Record<Loc, string> {
+  return {
+    ja: `依頼ではボタンを ${want} つ足すように書かれていますが、この部品に足せるボタンはあと ${free} つです。足す数か部品を決めて、もう一度依頼してください。`,
+    en: `The request asks for ${want} buttons, but this section only has room for ${free} more. Choose how many to add, or another section, and ask again.`,
+    ko: `요청에는 버튼을 ${want}개 추가하라고 되어 있지만 이 섹션에는 ${free}개만 더 추가할 수 있습니다. 추가할 개수나 섹션을 정해서 다시 요청해 주세요.`,
   };
 }
 
@@ -1331,11 +1386,12 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
       if (isCta(f) && ctaKind === 'add' && (ctaWhole || !existing.length))
         return {
           paths: [],
-          // 足すボタンの場所の候補（主・副）：どちらか 1 つを足せばよい（1 つの組。9 回目）
+          // 足すボタンの場所の候補（主・副）：頼まれた数だけ足す（1 つの組。9 回目。数は P1-C-004）
           presence: ctaAddable(input.doc, c).map((k) => ({
             path: `props.${k}`,
             mode: 'add',
             group: 'cta',
+            count: { min: intent.quantity.min, max: intent.quantity.max },
           })),
         };
       if (removing(f))
@@ -1421,6 +1477,23 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
       chosenSection?.type === 'text' &&
       text.includes('body') &&
       text.every((f) => f === 'body' || f === 'heading');
+    // 足すボタンの数（P1-C-004）：部品に足せる数より多ければ確かめる。2 つ以上足すボタンの文言・リンク先は、どのボタンの
+    // ものか表せないので確かめる（足す部品の文言と同じ決まり。P1-A-004 の 10 回目）
+    if (ctaKind === 'add')
+      for (const c of chosen) {
+        const slots = text.filter(isCta).flatMap((f) => grantOf(f, c).presence);
+        const n = slots[0]?.count;
+        if (!n) continue;
+        const free = new Set(slots.map((r) => r.path)).size;
+        if (n.min > free) return ask('too_many_buttons', tooManyButtonsQuestion(n.min, free));
+        if (
+          n.max !== 1 &&
+          (intent.references.length > 0 ||
+            intent.literals.some((l) => !l.field || isCta(l.field)) ||
+            intent.pageRefs.some((r) => r.role === 'destination'))
+        )
+          return ask('create_binding_unresolved', createBindingQuestion());
+      }
     for (const c of chosen)
       for (const f of text) {
         const g = grantOf(f, c);
@@ -1434,6 +1507,7 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
             path: `${sectionBase(c)}.${r.path}`,
             mode: r.mode,
             ...(r.group ? { group: `${sectionBase(c)}.${r.group}` } : {}),
+            ...(r.count ? { count: r.count } : {}),
           });
         }
       }
@@ -1918,10 +1992,23 @@ function valueRules(
         });
     }
   // ボタンのリンク先：URL・メール・電話・ページ（名前か行き先の名指し）。1 つのリンク先に決まるときだけ
-  const actions = permit.filter((p) =>
+  // 足すボタン（場所の候補が主・副の 2 つでも）にも、頼まれたリンク先を求める（F26：「製品ページへのリンクのボタンを追加」で、
+  // 違うページへのボタンを足した出力を通さない）
+  const added = [
+    ...new Set(
+      presence
+        .filter(
+          (r) =>
+            r.mode === 'add' && /\.(?:primaryCta|secondaryCta|primary|secondary)$/.test(r.path),
+        )
+        .map((r) => `${r.path}.action`),
+    ),
+  ];
+  const changedActions = permit.filter((p) =>
     /\.(?:primaryCta|secondaryCta|primary|secondary)\.action$/.test(p),
   );
-  if (actions.length === 1) {
+  const actions = changedActions.length ? changedActions : added;
+  if (actions.length === 1 || (actions.length > 1 && !changedActions.length)) {
     const vals = literals.filter((l) => l.field === 'ctaAction').flatMap((l) => l.values);
     const dests = intent.pageRefs.filter((r) => r.role === 'destination');
     const wanted: unknown[] = [];
@@ -1944,7 +2031,12 @@ function valueRules(
         },
       };
     if (uniq.length === 1)
-      out.push({ path: actions[0]!, expect: { kind: 'equals', value: uniq[0]! }, required: true });
+      out.push({
+        path: actions[0]!,
+        expect: { kind: 'equals', value: uniq[0]! },
+        required: true,
+        ...(actions.length > 1 ? { others: actions.slice(1) } : {}),
+      });
   }
   // ページの URL（スラッグ）：かっこの中の値
   const slugs = permit.filter((p) => /^pages\[[^\]]+\]\.slug$/.test(p));
@@ -1963,7 +2055,6 @@ function valueRules(
     for (const p of permit.filter((x) => /^navigation\.items\[[^\]]+\]\.label$/.test(x)))
       // equals は変えない値も通す（変えるならこの文言）
       out.push({ path: p, expect: { kind: 'equals', value: JSON.stringify(titleVals[0]!) } });
-  void presence;
   return out;
 }
 
@@ -3616,7 +3707,15 @@ function singleComponent(permit: string[]): { pageId: string; sectionId: string 
 
 export interface ContractIssue {
   path: string;
-  kind: 'outside' | 'protected' | 'membership' | 'literal' | 'value' | 'position' | 'missing';
+  kind:
+    | 'outside'
+    | 'protected'
+    | 'membership'
+    | 'literal'
+    | 'value'
+    | 'position'
+    | 'missing'
+    | 'count';
 }
 
 /**
@@ -3682,7 +3781,8 @@ export function contractViolations(
   }
   // 値の決まり（操作の向き・決まった値。P1-A-004 の 7 回目）
   for (const v of contract.values)
-    if (!valueOk(v.expect, valueAt(before, v.path), valueAt(after, v.path)))
+    // ほかに入れてよいパスのある決まり（足すボタンのどれか 1 つのリンク先）は、下の「どこか 1 つ」で確かめる
+    if (!v.others && !valueOk(v.expect, valueAt(before, v.path), valueAt(after, v.path)))
       issues.push({ path: v.path, kind: 'value' });
   // 頼まれた変更の実行（P1-A-004 の 8 回目）：出力が何かを変えたら、頼まれた値・表示・追加がすべてそうなっていること
   // （合成した依頼の一部の節だけを当てた出力を成功にしない。文言の決まりと同じ）。増減（速く・明るく）は、同じ依頼の
@@ -3693,10 +3793,14 @@ export function contractViolations(
     for (const v of contract.values) {
       if (!v.required) continue;
       const now = valueAt(after, v.path);
+      const anywhere = [now, ...(v.others ?? []).map((x) => valueAt(after, x))];
       if (v.expect.kind === 'gt' || v.expect.kind === 'lt') {
         const k = v.group ?? v.path;
         trends.set(k, [...(trends.get(k) ?? []), v]);
-      } else if (v.expect.kind === 'equals' && !matches(JSON.parse(v.expect.value) as unknown, now))
+      } else if (
+        v.expect.kind === 'equals' &&
+        !anywhere.some((x) => matches(JSON.parse((v.expect as { value: string }).value), x))
+      )
         issues.push({ path: v.path, kind: 'value' });
       else if (v.expect.kind === 'bool' && !!now !== v.expect.value)
         issues.push({ path: v.path, kind: 'value' });
@@ -3716,9 +3820,14 @@ export function contractViolations(
       const k = r.group ?? r.path;
       presenceGroups.set(k, [...(presenceGroups.get(k) ?? []), r]);
     }
-    for (const group of presenceGroups.values())
-      if (!group.some((r) => presenceDone(r, after)))
-        issues.push({ path: group[0]!.path, kind: 'missing' });
+    for (const group of presenceGroups.values()) {
+      const done = new Set(group.filter((r) => presenceDone(r, after)).map((r) => r.path));
+      const n = group[0]!.count ?? { min: 1, max: null };
+      if (done.size < n.min) issues.push({ path: group[0]!.path, kind: 'missing' });
+      // 頼まれた数より多く足した（P1-C-004：「ボタンを 1 つ追加」で主・副の両方を足す）
+      if (n.max !== null && done.size > n.max)
+        issues.push({ path: group.find((r) => done.has(r.path))!.path, kind: 'count' });
+    }
     // 頼まれた削除（9 回目）：消すように頼まれた要素は、後の文書にない（消してよい許可と分ける）
     for (const m of contract.membership)
       for (const id of m.mustRemove ?? [])
@@ -3954,7 +4063,11 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
   const outside = issues
     .filter(
       (i) =>
-        i.kind !== 'literal' && i.kind !== 'value' && i.kind !== 'position' && i.kind !== 'missing',
+        i.kind !== 'literal' &&
+        i.kind !== 'value' &&
+        i.kind !== 'position' &&
+        i.kind !== 'missing' &&
+        i.kind !== 'count',
     )
     .map((i) => shortPath(i.path));
   if (outside.length) {
@@ -4003,7 +4116,7 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
     const v = contract.values.find((x) => x.path === i.path);
     if (v)
       out.push(
-        `${shortPath(i.path)} は${expectText(v.expect)}にしてください（依頼の向き・値と違う変更はしない）`,
+        `${[i.path, ...(v.others ?? [])].map(shortPath).join(' か ')} は${expectText(v.expect)}にしてください（依頼の向き・値と違う変更はしない）`,
       );
   }
   for (const r of contract.positions)
@@ -4017,8 +4130,16 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
       r
         ? r.mode === 'remove'
           ? `依頼は ${shortPath(i.path)} の削除です。${shortPath(i.path)} を消してください（ほかの値に差し替えない）`
-          : `依頼は ${alts.length > 1 ? alts.map((x) => shortPath(x.path)).join(' か ') : shortPath(i.path)} の追加です。足してください`
+          : `依頼は ${alts.length > 1 ? alts.map((x) => shortPath(x.path)).join(' か ') : shortPath(i.path)} の追加${countText(r.count)}です。足してください`
         : `依頼は ${shortPath(i.path)} の削除です。その要素を消してください`,
+    );
+  }
+  // 頼まれた数より多く足した（P1-C-004）
+  for (const i of issues.filter((x) => x.kind === 'count')) {
+    const r = contract.presence.find((x) => x.path === i.path);
+    const alts = contract.presence.filter((x) => x.group && x.group === r?.group);
+    out.push(
+      `依頼は ${alts.map((x) => shortPath(x.path)).join(' か ')} の追加${countText(r?.count)}です。頼まれた数だけ足してください（残りは足さない）`,
     );
   }
   for (const i of issues.filter((x) => x.kind === 'literal')) {
@@ -4028,6 +4149,12 @@ export function contractRepair(contract: EditContract, issues: ContractIssue[]):
     );
   }
   return out;
+}
+
+/** 足す数の説明（モデル向け。1 つ以上なら空） */
+export function countText(c: Range | undefined): string {
+  if (!c || (c.min <= 1 && c.max === null)) return '';
+  return c.max === c.min ? `（合わせて ${c.min} つだけ）` : `（合わせて ${c.min} つ以上）`;
 }
 
 const MODE_LABEL = { add: '追加だけ', remove: '削除だけ', reorder: '並べ替えだけ' } as const;
