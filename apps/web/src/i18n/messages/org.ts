@@ -1290,7 +1290,7 @@ export const org = defineMessages({
       inUse: '이용 중',
       inUseInterval: '{interval}로 이용 중',
       scheduledPlan: '변경 예약 중',
-      freePrice: '¥0/월',
+      freePrice: 'JP¥0/월',
       contractPrice: '요금은 개별 견적으로 안내합니다',
       contact: 'Enterprise 상담하기',
       priceUnavailable: '요금을 가져오지 못했습니다(잠시 후 새로고침해 주세요)',

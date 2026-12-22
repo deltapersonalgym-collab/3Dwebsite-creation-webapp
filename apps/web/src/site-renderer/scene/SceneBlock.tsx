@@ -38,6 +38,8 @@ export interface SceneBlockProps {
   stills?: Stills | null;
   /** The page is drawn at another width than the browser window has (studio). */
   scaled?: boolean;
+  /** The picture can wait until it comes near the window. */
+  lazy?: boolean;
   /** 素材なし（仮の形）または汎用素材のとき「イメージ」を表示する */
   illustrative: boolean;
   hotspotHrefs: Record<string, string>;
@@ -227,7 +229,10 @@ export function SceneBlock(props: SceneBlockProps) {
 
   // エンジンの生成と破棄
   useEffect(() => {
-    if (!near || held) return;
+    if (!near || held) {
+      setState('idle');
+      return;
+    }
     if (posterOnly) {
       setState('fallback');
       setReason('poster');
@@ -308,12 +313,15 @@ export function SceneBlock(props: SceneBlockProps) {
   }, [state]);
 
   const marksKey = steps.map((s) => s.sectionId ?? '').join('|');
+  const led = watch?.progress;
   useEffect(() => {
     const root = rootRef.current;
     if (!root || steps.length === 0) return;
     if (layout === 'block' && !scene.motion.scrollLinked) return;
-    let marks: Element[];
-    if (layout === 'block') marks = [...(stepsRef.current?.querySelectorAll('[data-step]') ?? [])];
+    let marks: Element[] = [];
+    if (led) marks = [root];
+    else if (layout === 'block')
+      marks = [...(stepsRef.current?.querySelectorAll('[data-step]') ?? [])];
     else {
       const story = root.closest('.site-story');
       const sections = [...(story?.querySelectorAll('.site-section') ?? [])];
@@ -326,6 +334,7 @@ export function SceneBlock(props: SceneBlockProps) {
     const pane = scroller(root);
     let frame = 0;
     const progress = () => {
+      if (led) return led();
       const r = pane?.getBoundingClientRect();
       return progressOf(
         marks,
@@ -355,7 +364,7 @@ export function SceneBlock(props: SceneBlockProps) {
       on.removeEventListener('scroll', onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [layout, scene.motion.scrollLinked, steps.length, marksKey, state]);
+  }, [layout, scene.motion.scrollLinked, steps.length, marksKey, state, led]);
 
   // What follows the pointer does so even while it is over the text in front of the scene
   useEffect(() => {
@@ -547,6 +556,7 @@ export function SceneBlock(props: SceneBlockProps) {
             stills={props.stills}
             at={stillSpots(scene, props.shifts)}
             narrow={props.scaled ? narrow : undefined}
+            lazy={props.lazy}
           />
           {/* The part of a phone that the text leaves free. The engine measures it */}
           {roomy && <div ref={roomRef} className="site-scene__room" />}

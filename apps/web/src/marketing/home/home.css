@@ -17,7 +17,8 @@
   inset: 0;
   transform-origin: 0 0;
 }
-.home-stage .site-root {
+/* What voxigon draws of itself has the typefaces of these pages */
+:is(.home-stage, .home-pictures, .home-closing) .site-root {
   --site-heading-font: var(--mk-heading) !important;
   --site-body-font: var(--font-sans) !important;
   background: none;

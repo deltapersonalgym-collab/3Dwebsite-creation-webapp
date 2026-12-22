@@ -6,7 +6,14 @@ import {
   HOME_TRY,
   homeDocument,
 } from '@/marketing/home-document';
+import { Closing } from '@/marketing/home/Closing';
+import { Operations } from '@/marketing/home/Operations';
+import { Pictures } from '@/marketing/home/Pictures';
+import { Plans } from '@/marketing/home/Plans';
+import { Publishing } from '@/marketing/home/Publishing';
+import { HomeQuestions } from '@/marketing/home/Questions';
 import { Stage } from '@/marketing/home/Stage';
+import { Templates } from '@/marketing/home/Templates';
 import { metadataOf, placeOf } from '@/marketing/place';
 import { PublicPage } from '@/marketing/PublicPage';
 import { homeStill } from '@/marketing/stills';
@@ -14,6 +21,7 @@ import { textsOf } from '@/marketing/texts';
 import { SitePage } from '@/site-renderer/SitePage';
 import '@/site-renderer/site.css';
 import '@/marketing/home/home.css';
+import '@/marketing/home/sections.css';
 
 export const generateMetadata = () => metadataOf('/', (locale) => textsOf(locale).meta);
 
@@ -55,9 +63,13 @@ export default async function HomePage() {
           }}
         />
       </Stage>
-      <section id="templates" style={{ minHeight: '100vh', padding: 32 }}>
-        templates
-      </section>
+      <Templates locale={locale} href={href} />
+      <Pictures locale={locale} />
+      <Publishing locale={locale} />
+      <Operations locale={locale} />
+      <Plans locale={locale} href={href} />
+      <HomeQuestions locale={locale} />
+      <Closing locale={locale} leads={leads} />
     </PublicPage>
   );
 }

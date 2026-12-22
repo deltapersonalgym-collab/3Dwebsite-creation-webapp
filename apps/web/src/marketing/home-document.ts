@@ -24,6 +24,28 @@ const HOME_TIPS = 'sec_tips000001';
 export const HOME_SIGNUP = 'pg_signup00001';
 export const HOME_TRY = 'pg_try00000001';
 
+/** The look of voxigon's own pages. */
+export const homeTheme = (base: SiteDocument['theme']): SiteDocument['theme'] => ({
+  ...base,
+  colors: {
+    primary: '#ffffff',
+    secondary: '#ffffff',
+    background: '#000000',
+    surface: '#0c0c0c',
+    text: '#ffffff',
+    mutedText: '#a8a8a8',
+  },
+  typography: {
+    headingFont: 'gothic',
+    bodyFont: 'gothic',
+    baseSize: 17,
+    headingWeight: 700,
+    headingTracking: -0.02,
+    headingScale: 1.5,
+  },
+  radius: 10,
+});
+
 export function homeDocument(lang: UiLocale): SiteDocument {
   const { stage, header, site } = TEXTS[lang];
   const doc = createStarterDocument({ name: 'voxigon', lang });
@@ -103,26 +125,7 @@ export function homeDocument(lang: UiLocale): SiteDocument {
   };
   return {
     ...doc,
-    theme: {
-      ...doc.theme,
-      colors: {
-        primary: '#ffffff',
-        secondary: '#ffffff',
-        background: '#000000',
-        surface: '#0c0c0c',
-        text: '#ffffff',
-        mutedText: '#a8a8a8',
-      },
-      typography: {
-        headingFont: 'gothic',
-        bodyFont: 'gothic',
-        baseSize: 17,
-        headingWeight: 700,
-        headingTracking: -0.02,
-        headingScale: 1.5,
-      },
-      radius: 10,
-    },
+    theme: homeTheme(doc.theme),
     navigation: { items: [] },
     pages: [
       { ...doc.pages[0]!, id: 'pg_home000001', title: site.home, sections: [hero, tips], scene },
