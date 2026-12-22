@@ -3,31 +3,93 @@ import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ZodError } from 'zod';
 import { isUiLocale, negotiateUiLocale, UI_LOCALE_COOKIE, type UiLocale } from '@/i18n/locales';
+import { DEVICE_COOKIE_DAYS, rememberDevice } from './auth/known-device';
 import { consumeRateLimit } from './auth/rate-limit';
 import type { Permission } from './authz';
 import { readTextLimited } from './body-limit';
 import { getConfig } from './config';
 import { getDb } from './db/client';
-import type { User } from './db/schema';
 import { AppError, badRequest, forbidden, notFound, tooManyRequests, unauthorized } from './errors';
 import { log } from './log';
 import { localizeError } from './i18n-errors';
+import { visitorNetwork } from './net/public-request';
 import { hostRulesFromEnv, isAppHost, normalizeHost } from './publish/hosts';
 import { appSecurityHeaders, securityOptionsFromEnv } from './security-headers';
-import { getSessionUser, SESSION_TTL_DAYS } from './services/accounts';
-import { resolveOrgContext, type OrgContext } from './services/context';
+import { openOrg, type OrgContext } from './services/context';
+import {
+  getSessionUser,
+  revokeSession,
+  type LoggedInUser,
+  type NewSession,
+} from './services/sessions';
+import type { Actor } from './services/two-factor';
 
-export const SESSION_COOKIE = 'mirai_session';
+const isHttps = () => getConfig().APP_BASE_URL.startsWith('https://');
 
-export async function setSessionCookie(token: string, expiresAt: Date): Promise<void> {
-  (await cookies()).set(SESSION_COOKIE, token, {
+const AUTH_COOKIES = {
+  /** The login. `lax`, so that links in mails open the page and not the login form */
+  session: { name: 'mirai_session', sameSite: 'lax' },
+  /** The password was right, the second factor is missing (services/login.ts) */
+  challenge: { name: 'mirai_login', sameSite: 'strict' },
+  /** This browser has logged in before (auth/known-device.ts) */
+  device: { name: 'mirai_device', sameSite: 'strict' },
+} as const;
+export type AuthCookie = keyof typeof AUTH_COOKIES;
+
+/**
+ * Over https the names start with `__Host-`. The browser then takes the cookie only from this exact host, so a site on
+ * a neighbouring domain cannot plant one of its own.
+ */
+export function authCookie(which: AuthCookie, value: string, expiresAt: Date, https = isHttps()) {
+  const { name, sameSite } = AUTH_COOKIES[which];
+  return {
+    name: https ? `__Host-${name}` : name,
+    value,
     httpOnly: true,
-    sameSite: 'lax',
-    secure: getConfig().APP_BASE_URL.startsWith('https://'),
+    sameSite,
+    secure: https,
     path: '/',
     expires: expiresAt,
-    maxAge: SESSION_TTL_DAYS * 24 * 3600,
-  });
+    maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
+  };
+}
+
+async function setAuthCookie(which: AuthCookie, value: string, expiresAt: Date): Promise<void> {
+  (await cookies()).set(authCookie(which, value, expiresAt));
+}
+
+/** With the same attributes as when it was set: a browser ignores a deletion that breaks the rules of `__Host-` */
+async function clearAuthCookie(which: AuthCookie): Promise<void> {
+  await setAuthCookie(which, '', new Date(0));
+}
+
+export async function readAuthCookie(which: AuthCookie): Promise<string | undefined> {
+  // cookies() を先に読む（ビルド時の静的生成を避け、DB設定より前に動的な画面と判定させる）
+  const all = await cookies();
+  return all.get(authCookie(which, '', new Date(0)).name)?.value;
+}
+
+export const setSessionCookie = (s: NewSession) => setAuthCookie('session', s.token, s.expiresAt);
+export const clearSessionCookie = () => clearAuthCookie('session');
+export const setChallengeCookie = (c: { token: string; expiresAt: Date }) =>
+  setAuthCookie('challenge', c.token, c.expiresAt);
+
+/** A new login in this browser. One that was there before ends: its token must not live on */
+export async function startLogin(session: NewSession, email: string): Promise<void> {
+  const before = await readAuthCookie('session');
+  if (before) await revokeSession(getDb(), before);
+  await setSessionCookie(session);
+  await clearAuthCookie('challenge');
+  await rememberBrowser(email);
+}
+
+/** From now on this browser has its own budget of wrong passwords for the account */
+export async function rememberBrowser(email: string): Promise<void> {
+  await setAuthCookie(
+    'device',
+    rememberDevice(await readAuthCookie('device'), email),
+    new Date(Date.now() + DEVICE_COOKIE_DAYS * 86_400_000),
+  );
 }
 
 /** 管理画面の表示言語（手動で選んだ値）。JavaScript からも読み書きするため httpOnly にしない */
@@ -40,41 +102,49 @@ export async function setUiLocaleCookie(locale: UiLocale): Promise<void> {
   });
 }
 
-export async function clearSessionCookie(): Promise<void> {
-  (await cookies()).delete(SESSION_COOKIE);
+export interface CurrentLogin {
+  user: LoggedInUser;
+  sessionId: string;
 }
 
-export async function sessionToken(): Promise<string | undefined> {
-  return (await cookies()).get(SESSION_COOKIE)?.value;
+export async function currentLogin(): Promise<CurrentLogin | null> {
+  const token = await readAuthCookie('session');
+  return getSessionUser(getDb(), token);
 }
 
 /** ログイン中の利用者（いなければ null）。画面・API の両方で使う。 */
-export async function currentUser(): Promise<User | null> {
-  // cookies() を先に読む（ビルド時の静的生成を避け、DB設定より前に動的な画面と判定させる）
-  const token = await sessionToken();
-  const s = await getSessionUser(getDb(), token);
-  return s?.user ?? null;
+export async function currentUser(): Promise<LoggedInUser | null> {
+  return (await currentLogin())?.user ?? null;
 }
 
-export async function requireUser(): Promise<User> {
-  const user = await currentUser();
-  if (!user) throw unauthorized();
-  return user;
+export async function requireLogin(): Promise<CurrentLogin> {
+  const login = await currentLogin();
+  if (!login) throw unauthorized();
+  return login;
+}
+
+export async function requireUser(): Promise<LoggedInUser> {
+  return (await requireLogin()).user;
+}
+
+/** For services that write to the user by mail: in their language, or in that of the page */
+export async function actorOf(req: NextRequest, user: LoggedInUser): Promise<Actor> {
+  return { user, locale: await requestUiLocale(req) };
 }
 
 export async function requireOrg(
   orgId: string,
   permission: Permission,
-): Promise<OrgContext & { user: User }> {
+): Promise<OrgContext & { user: LoggedInUser }> {
   const user = await requireUser();
-  const ctx = await resolveOrgContext(getDb(), user.id, orgId, permission);
+  const ctx = await openOrg(getDb(), user.id, orgId, permission);
   return { ...ctx, user };
 }
 
-/** 回数制限用の利用者IP。読むヘッダーは CLIENT_IP_HEADER で指定する（利用者が偽装できる左端の値は使わない）。 */
+/** 回数制限用の利用者IP（IPv6 は /64 の単位）。読むヘッダーは CLIENT_IP_HEADER で指定する（利用者が偽装できる左端の値は使わない）。 */
 export async function clientIp(): Promise<string> {
   const h = await headers();
-  return clientIpFrom(h, getConfig().CLIENT_IP_HEADER);
+  return visitorNetwork(clientIpFrom(h, getConfig().CLIENT_IP_HEADER));
 }
 
 export function clientIpFrom(h: Pick<Headers, 'get'>, headerName: string): string {

@@ -16,6 +16,27 @@ export const errors = defineMessages({
     rate_limited: '試行回数が上限に達しました。{seconds}秒後に再試行してください',
     too_large: 'リクエストが大きすぎます',
     invalid_credentials: 'メールアドレスまたはパスワードが正しくありません',
+    wrong_password: 'パスワードが違います',
+    login_locked:
+      'パスワードの間違いが続いたため、ログインを受け付けていません（あと{minutes}分）。「パスワードを忘れた場合」から再設定すると、すぐにログインできます',
+    login_expired:
+      'ログインの手続きの期限が切れました。メールアドレスとパスワードの入力からやり直してください',
+    two_factor_code_wrong:
+      'コードが正しくありません。認証アプリにいま表示されている6桁のコードを入力してください',
+    two_factor_code_used:
+      'このコードは使用済みです。認証アプリに次のコードが表示されてから入力してください',
+    recovery_code_wrong:
+      'リカバリーコードが正しくないか、使用済みです。認証アプリを使う場合は、6桁のコードを入力してください',
+    two_factor_locked:
+      'コードの間違いが続いたため、認証アプリのコードを受け付けていません（あと{minutes}分）。リカバリーコードならすぐに使えます',
+    two_factor_required:
+      'この操作には、2段階認証の設定が必要です。アカウントの画面で設定してください',
+    two_factor_enabled:
+      '2段階認証はすでに有効です。認証アプリを替えるには、いったん無効にしてから設定し直してください',
+    two_factor_not_enabled: '2段階認証は有効になっていません',
+    two_factor_setup_expired:
+      '設定の途中で1時間が過ぎたか、別の画面で設定が進みました。パスワードの入力からやり直してください',
+    two_factor_owner_first: '必須にする前に、ご自身の2段階認証をアカウントの画面で設定してください',
     email_taken: 'このメールアドレスは登録済みです',
     revision_conflict:
       '編集中に他の変更が保存されました。最新を読み込むか、変更を最新版に再適用してください',
@@ -69,6 +90,26 @@ export const errors = defineMessages({
     rate_limited: 'Too many attempts. Please try again in {seconds} seconds.',
     too_large: 'The request is too large.',
     invalid_credentials: 'The email or password is incorrect.',
+    wrong_password: 'The password is incorrect.',
+    login_locked:
+      'Too many wrong passwords, so logging in is paused for {minutes} more minutes. To log in right away, reset your password with “Forgot your password?”.',
+    login_expired: 'This login has expired. Start again with your email and password.',
+    two_factor_code_wrong:
+      'The code is incorrect. Enter the six-digit code your authenticator app shows right now.',
+    two_factor_code_used:
+      'This code has already been used. Wait until your authenticator app shows the next one, then enter it.',
+    recovery_code_wrong:
+      'The recovery code is incorrect or has already been used. If you use an authenticator app, enter its six-digit code.',
+    two_factor_locked:
+      'Too many wrong codes, so codes from the authenticator app are not accepted for {minutes} more minutes. A recovery code works right away.',
+    two_factor_required: 'This needs two-factor authentication. Set it up on your account page.',
+    two_factor_enabled:
+      'Two-factor authentication is already on. To switch to another authenticator app, turn it off first and then set it up again.',
+    two_factor_not_enabled: 'Two-factor authentication is not on.',
+    two_factor_setup_expired:
+      'More than an hour passed during setup, or setup continued in another window. Start again by entering your password.',
+    two_factor_owner_first:
+      'Set up two-factor authentication for yourself on your account page before you require it.',
     email_taken: 'This email address is already registered.',
     revision_conflict:
       'Someone saved other changes while you were editing. Load the latest version or reapply your change on top of it.',
@@ -123,6 +164,26 @@ export const errors = defineMessages({
     rate_limited: '시도 횟수가 한도에 도달했습니다. {seconds}초 후에 다시 시도해 주세요.',
     too_large: '요청이 너무 큽니다.',
     invalid_credentials: '이메일 또는 비밀번호가 올바르지 않습니다.',
+    wrong_password: '비밀번호가 올바르지 않습니다.',
+    login_locked:
+      '비밀번호가 여러 번 틀려서 로그인을 잠시 받지 않습니다(남은 시간 {minutes}분). ‘비밀번호를 잊으셨나요?’에서 비밀번호를 재설정하면 바로 로그인할 수 있습니다.',
+    login_expired: '로그인 절차가 만료되었습니다. 이메일과 비밀번호부터 다시 입력해 주세요.',
+    two_factor_code_wrong:
+      '코드가 올바르지 않습니다. 인증 앱에 지금 표시된 6자리 코드를 입력해 주세요.',
+    two_factor_code_used: '이미 사용한 코드입니다. 인증 앱에 다음 코드가 표시되면 입력해 주세요.',
+    recovery_code_wrong:
+      '복구 코드가 올바르지 않거나 이미 사용되었습니다. 인증 앱을 사용한다면 6자리 코드를 입력해 주세요.',
+    two_factor_locked:
+      '코드가 여러 번 틀려서 인증 앱 코드를 잠시 받지 않습니다(남은 시간 {minutes}분). 복구 코드는 바로 사용할 수 있습니다.',
+    two_factor_required:
+      '이 작업을 하려면 2단계 인증 설정이 필요합니다. 계정 화면에서 설정해 주세요.',
+    two_factor_enabled:
+      '2단계 인증이 이미 켜져 있습니다. 인증 앱을 바꾸려면 먼저 끈 다음 다시 설정해 주세요.',
+    two_factor_not_enabled: '2단계 인증이 켜져 있지 않습니다.',
+    two_factor_setup_expired:
+      '설정 중에 1시간이 지났거나 다른 화면에서 설정이 진행되었습니다. 비밀번호 입력부터 다시 시작해 주세요.',
+    two_factor_owner_first:
+      '필수로 설정하기 전에 계정 화면에서 본인의 2단계 인증을 먼저 설정해 주세요.',
     email_taken: '이미 등록된 이메일 주소입니다.',
     revision_conflict:
       '편집하는 동안 다른 변경 사항이 저장되었습니다. 최신 버전을 불러오거나 변경 사항을 최신 버전에 다시 적용해 주세요.',

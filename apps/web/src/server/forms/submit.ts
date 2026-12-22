@@ -22,6 +22,7 @@ import {
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { clientIpFrom } from '../http';
+import { visitorNetwork } from '../net/public-request';
 import { enqueueJob } from '../jobs/queue';
 import { log } from '../log';
 import { own } from '../own';
@@ -266,7 +267,7 @@ export async function handleFormRequest(
     return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
 
   const json = (req.headers.get('accept') ?? '').includes('application/json');
-  const ip = clientIpFrom(req.headers, getConfig().CLIENT_IP_HEADER);
+  const ip = visitorNetwork(clientIpFrom(req.headers, getConfig().CLIENT_IP_HEADER));
   const ipHash = createHash('sha256').update(`${site.siteId}:${ip}`).digest('hex').slice(0, 16);
   const perVisitor = await consumeRateLimit(deps.db, `form:${site.siteId}:${ipHash}`, 10, 600);
   const perSite = await consumeRateLimit(deps.db, `form-site:${site.siteId}`, 300, 3600);

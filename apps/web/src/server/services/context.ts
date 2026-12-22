@@ -2,7 +2,13 @@ import { and, eq } from 'drizzle-orm';
 import { can, type Permission } from '../authz';
 import { growthBlockedError, loadEntitlements } from '../billing/entitlements';
 import type { Database } from '../db/client';
-import { memberships, organizations, type MemberRole, type Organization } from '../db/schema';
+import {
+  memberships,
+  organizations,
+  userTwoFactor,
+  type MemberRole,
+  type Organization,
+} from '../db/schema';
 import { withOrg, withSystem, type Tx } from '../db/tenant';
 import { AppError, forbidden, notFound } from '../errors';
 
@@ -16,6 +22,8 @@ export interface OrgContext {
   readOnly?: boolean;
   /** 閲覧のみの理由に合わせたエラー */
   readOnlyError?: AppError;
+  /** The organization demands two-factor login and this member does not have it (see openOrg) */
+  twoFactorMissing?: boolean;
 }
 
 /**
@@ -36,7 +44,11 @@ export const READ_ONLY_BLOCKED: ReadonlySet<Permission> = new Set<Permission>([
   'brand.manage',
 ]);
 
-/** 組織への所属を確認する。所属していなければ組織の存在を明かさず 404。 */
+/**
+ * 組織への所属を確認する。所属していなければ組織の存在を明かさず 404。
+ * For somebody who is at the screen, use openOrg() instead: this function also serves background jobs, which finish
+ * what a member started and therefore only report `twoFactorMissing`.
+ */
 export async function resolveOrgContext(
   db: Database,
   userId: string,
@@ -46,8 +58,14 @@ export async function resolveOrgContext(
   if (!/^[0-9a-f-]{36}$/i.test(orgId)) throw notFound('組織');
   const { m, blocked } = await withSystem(db, async (tx) => {
     const [m] = await tx
-      .select({ role: memberships.role })
+      .select({
+        role: memberships.role,
+        twoFactorFrom: organizations.requireTwoFactorFrom,
+        twoFactorSince: userTwoFactor.confirmedAt,
+      })
       .from(memberships)
+      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+      .leftJoin(userTwoFactor, eq(userTwoFactor.userId, memberships.userId))
       .where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)));
     if (!m) return { m, blocked: null };
     // 契約を管理しない配備でも、組織の削除の予定中は閲覧のみにする（M09）
@@ -64,7 +82,25 @@ export async function resolveOrgContext(
     role: m.role,
     readOnly: !!blocked,
     readOnlyError: blocked ?? undefined,
+    twoFactorMissing: !!m.twoFactorFrom && m.twoFactorFrom <= new Date() && !m.twoFactorSince,
   };
+}
+
+/** For every request of a person: like resolveOrgContext(), but keeps out members who still have to set up two-factor login */
+export async function openOrg(
+  db: Database,
+  userId: string,
+  orgId: string,
+  permission: Permission,
+): Promise<OrgContext> {
+  const ctx = await resolveOrgContext(db, userId, orgId, permission);
+  if (ctx.twoFactorMissing)
+    throw new AppError(
+      403,
+      'two_factor_required',
+      'この組織を開くには、2段階認証の設定が必要です。アカウントの画面で設定してください',
+    );
+  return ctx;
 }
 
 export function requirePermission(ctx: OrgContext, permission: Permission): void {

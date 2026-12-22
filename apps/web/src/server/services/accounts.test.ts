@@ -9,16 +9,8 @@ import {
 import { testDb } from '../../../test/db';
 import { consumeRateLimit } from '../auth/rate-limit';
 import { AppError } from '../errors';
-import {
-  authenticate,
-  createSession,
-  getSessionUser,
-  requestPasswordReset,
-  resetPassword,
-  revokeSession,
-  signUp,
-  verifyEmail,
-} from './accounts';
+import { authenticate, requestPasswordReset, resetPassword, signUp, verifyEmail } from './accounts';
+import { createSession, getSessionUser, revokeSession } from './sessions';
 import { listMyOrgs } from './context';
 
 const { db, close } = testDb();

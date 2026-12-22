@@ -55,6 +55,21 @@ export function isPrivateAddress(ip: string): boolean {
   return family === 6 && !ip.includes('%') ? isPrivateV6(ip) : true;
 }
 
+/**
+ * What one visitor can be told apart by when counting requests: the IPv4 address, or the first half of an IPv6 address
+ * (whoever has one address of a /64 network can use all of them).
+ */
+export function visitorNetwork(ip: string): string {
+  if (net.isIP(ip) !== 6 || ip.includes('%')) return ip;
+  const g = v6Groups(ip);
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff)
+    return [g[6]! >> 8, g[6]! & 255, g[7]! >> 8, g[7]! & 255].join('.');
+  return `${g
+    .slice(0, 4)
+    .map((x) => x.toString(16))
+    .join(':')}::/64`;
+}
+
 /** Whether a host name from a URL is an internal target by itself. Names are checked again when they are resolved */
 export function isInternalHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');

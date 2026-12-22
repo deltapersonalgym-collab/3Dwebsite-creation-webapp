@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
-import { api, clientIpFrom, readJson } from './http';
+import { api, authCookie, clientIpFrom, readJson } from './http';
 import { readUpload } from './upload';
 
 describe('clientIpFrom', () => {
@@ -150,5 +150,43 @@ describe('body limits', () => {
       await expect(readUpload(request('/api/x', { method: 'POST', body }))).rejects.toMatchObject({
         status: 400,
       });
+  });
+});
+
+describe('authCookie', () => {
+  const inAnHour = new Date(Date.now() + 3600_000);
+  it('takes the __Host- prefix over https, with what the prefix demands', () => {
+    for (const [which, name, sameSite] of [
+      ['session', '__Host-mirai_session', 'lax'],
+      ['challenge', '__Host-mirai_login', 'strict'],
+      ['device', '__Host-mirai_device', 'strict'],
+    ] as const) {
+      const c = authCookie(which, 'v', inAnHour, true);
+      expect(c).toMatchObject({
+        name,
+        value: 'v',
+        httpOnly: true,
+        secure: true,
+        path: '/',
+        sameSite,
+      });
+      expect(c).not.toHaveProperty('domain');
+      expect(c.maxAge).toBeGreaterThan(3590);
+      expect(c.maxAge).toBeLessThanOrEqual(3600);
+    }
+  });
+
+  it('works over http in development and tests', () => {
+    expect(authCookie('session', 'v', inAnHour, false)).toMatchObject({
+      name: 'mirai_session',
+      httpOnly: true,
+      secure: false,
+    });
+  });
+
+  it('is deleted with the same attributes', () => {
+    const { value, maxAge, ...rest } = authCookie('session', '', new Date(0), true);
+    expect([value, maxAge]).toEqual(['', 0]);
+    expect(rest).toMatchObject({ name: '__Host-mirai_session', secure: true, path: '/' });
   });
 });

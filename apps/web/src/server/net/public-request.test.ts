@@ -2,7 +2,13 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { webhookUrlProblem } from '../forms/webhook';
-import { isInternalHost, isPrivateAddress, publicLookup, requestPublic } from './public-request';
+import {
+  isInternalHost,
+  isPrivateAddress,
+  publicLookup,
+  requestPublic,
+  visitorNetwork,
+} from './public-request';
 
 let server: http.Server;
 let base: string;
@@ -130,5 +136,20 @@ describe('requestPublic', () => {
     const t = performance.now();
     await expect(get('/drip', { timeoutMs: 400 })).rejects.toMatchObject({ code: 'EDEADLINE' });
     expect(performance.now() - t).toBeLessThan(3_000);
+  });
+});
+
+describe('visitorNetwork', () => {
+  it('counts everybody in one IPv6 /64 together, and IPv4 addresses one by one', () => {
+    for (const [ip, network] of [
+      ['203.0.113.9', '203.0.113.9'],
+      ['2001:db8:1:2::1', '2001:db8:1:2::/64'],
+      ['2001:0DB8:0001:0002:ffff:1:2:3', '2001:db8:1:2::/64'],
+      ['2001:db8:1:3::1', '2001:db8:1:3::/64'],
+      ['::ffff:203.0.113.9', '203.0.113.9'],
+      ['fe80::1%eth0', 'fe80::1%eth0'],
+      ['unknown', 'unknown'],
+    ])
+      expect(visitorNetwork(ip!)).toBe(network);
   });
 });

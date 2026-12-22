@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { aiBaseUrlAllowed, ConfigError, parseConfig, searchConsoleDriver } from './config';
+import {
+  aiBaseUrlAllowed,
+  ConfigError,
+  operatorsNeedTwoFactor,
+  parseConfig,
+  searchConsoleDriver,
+} from './config';
 
 const base = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
@@ -21,6 +27,28 @@ describe('parseConfig', () => {
     expect(parseConfig({ ...base, HSTS_MAX_AGE: '0' }).HSTS_MAX_AGE).toBe(0);
     for (const wrong of [{ CSP_MODE: 'off' }, { HSTS_MAX_AGE: '-1' }, { HSTS_PRELOAD: 'yes' }])
       expect(() => parseConfig({ ...base, ...wrong })).toThrowError(ConfigError);
+  });
+
+  it('logins: 14 days without use, 30 days in any case; nonsense stops the start', () => {
+    const c = parseConfig(base);
+    expect([c.SESSION_IDLE_HOURS, c.SESSION_MAX_HOURS]).toEqual([14 * 24, 30 * 24]);
+    const short = parseConfig({ ...base, SESSION_IDLE_HOURS: '1', SESSION_MAX_HOURS: '12' });
+    expect([short.SESSION_IDLE_HOURS, short.SESSION_MAX_HOURS]).toEqual([1, 12]);
+    for (const wrong of [{ SESSION_IDLE_HOURS: '0' }, { SESSION_MAX_HOURS: 'forever' }])
+      expect(() => parseConfig({ ...base, ...wrong })).toThrowError(ConfigError);
+  });
+
+  it('operators need two-factor login in production unless it is switched off explicitly', () => {
+    const needs = (APP_ENV: 'development' | 'test' | 'staging' | 'production', v?: string) =>
+      operatorsNeedTwoFactor({
+        APP_ENV,
+        OPS_REQUIRE_TWO_FACTOR: parseConfig({ ...base, OPS_REQUIRE_TWO_FACTOR: v })
+          .OPS_REQUIRE_TWO_FACTOR,
+      });
+    expect(needs('production')).toBe(true);
+    expect([needs('development'), needs('test'), needs('staging')]).toEqual([false, false, false]);
+    expect([needs('production', 'false'), needs('staging', 'true')]).toEqual([false, true]);
+    expect(() => parseConfig({ ...base, OPS_REQUIRE_TWO_FACTOR: 'no' })).toThrowError(ConfigError);
   });
 
   it('AI の時間切れは fetch の応答の頭の打ち切り（300 秒）より短い値だけを受け付ける（P1 の評価で見つけた）', () => {
@@ -391,6 +419,26 @@ describe('parseConfig', () => {
         STRIPE_API_BASE: 'http://stripe.example.com',
       }),
     ).toContain('STRIPE_API_BASE は https://');
+  });
+
+  it('the previous encryption key must be a different one', () => {
+    const [key, other] = ['k'.repeat(40), 'p'.repeat(40)];
+    const problemsOf = (DATA_ENCRYPTION_KEY_PREVIOUS: string) => {
+      try {
+        parseConfig({
+          ...base,
+          APP_ENV: 'staging',
+          DATA_ENCRYPTION_KEY: key,
+          DATA_ENCRYPTION_KEY_PREVIOUS,
+        });
+        return '';
+      } catch (e) {
+        return (e as ConfigError).problems.join('\n');
+      }
+    };
+    expect(problemsOf(key)).toContain('DATA_ENCRYPTION_KEY_PREVIOUS');
+    expect(problemsOf('short')).toContain('DATA_ENCRYPTION_KEY_PREVIOUS');
+    expect(problemsOf(other)).not.toContain('DATA_ENCRYPTION_KEY_PREVIOUS');
   });
 
   it('推論の接続先は https か、内部ネットワークの http だけを認める', () => {

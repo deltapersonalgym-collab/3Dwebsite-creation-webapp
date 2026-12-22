@@ -4,10 +4,13 @@
  *   operator grant <メールアドレス>   運営者（拡張の審査・停止・掲載の管理）にする
  *   operator revoke <メールアドレス>  運営者から外す
  *   operator list                     運営者の一覧
+ *   two-factor status <メールアドレス>  2段階認証の状態
+ *   two-factor reset <メールアドレス> <理由>  2段階認証を解除する（電話もリカバリーコードもなくした人のため）
  *   plan grant <組織> <プラン> [メモ]   個別の契約（請求書払いなど）を設定する
  *   plan revoke <組織>                個別の契約をやめる
  *   billing reconcile [組織]          決済サービスの状態と照合し、差を直して報告する
  *   ops test-alert                    運営者への知らせ（ログとメール）を試験として出す
+ *   ops reencrypt                     保存した秘密を今の DATA_ENCRYPTION_KEY で暗号化し直す
  *   ai reconcile <file> [--dry-run]   推論サービスの利用の記録と照合し、押さえたままの推論を精算する（P1-D13-5）
  *
  * 変更は監査ログに残す（実行者は「運用のコマンド」として記録する）。

@@ -1,5 +1,8 @@
-import { sql } from 'drizzle-orm';
+import { lt, sql } from 'drizzle-orm';
 import type { Database } from '../db/client';
+import { rateLimits } from '../db/schema';
+import type { Tx } from '../db/tenant';
+import { tooManyRequests } from '../errors';
 
 /**
  * 固定時間窓の回数制限。上限を超えたら false。
@@ -28,6 +31,50 @@ export async function consumeRateLimit(
   };
 }
 
-export async function resetRateLimit(db: Database, key: string): Promise<void> {
+export async function resetRateLimit(db: Database | Tx, key: string): Promise<void> {
   await db.execute(sql`delete from rate_limits where key = ${key}`);
+}
+
+export interface FailureLimit {
+  key: string;
+  limit: number;
+  windowSeconds: number;
+}
+
+/**
+ * Lets something secret be tried while the wrong attempts stay within all limits. An attempt is counted before it is
+ * made, so that many at once cannot slip past, and taken back when it was right. `attempt` returns null for "wrong".
+ */
+export async function limitFailures<T>(
+  db: Database,
+  limits: FailureLimit[],
+  attempt: () => Promise<T | null>,
+  o: {
+    refuse?: (retryAfterSeconds: number) => Error;
+    /** Called when a wrong attempt was the last one allowed */
+    onExhausted?: () => Promise<void>;
+  } = {},
+): Promise<T | null> {
+  let last = false;
+  for (const l of limits) {
+    const r = await consumeRateLimit(db, l.key, l.limit, l.windowSeconds);
+    if (!r.allowed) throw (o.refuse ?? tooManyRequests)(r.retryAfterSeconds);
+    last ||= r.remaining === 0;
+  }
+  const result = await attempt();
+  if (result !== null)
+    for (const l of limits)
+      await db.execute(
+        sql`update rate_limits set count = greatest(count - 1, 0) where key = ${l.key}`,
+      );
+  else if (last) await o.onExhausted?.();
+  return result;
+}
+
+/** No limit counts for longer than a day (daily cleanup) */
+export async function deleteOldRateLimits(db: Database | Tx): Promise<number> {
+  const r = await db
+    .delete(rateLimits)
+    .where(lt(rateLimits.windowStart, sql`now() - interval '2 days'`));
+  return r.rowCount ?? 0;
 }

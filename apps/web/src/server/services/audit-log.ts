@@ -16,6 +16,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'org.update': '組織の名前・URLを変更',
   'org.approval.require': '公開に承認を必須にした',
   'org.approval.optional': '公開の承認を任意にした',
+  'org.two_factor.require': '2段階認証を必須にした',
+  'org.two_factor.optional': '2段階認証を任意にした',
   'org.export.request': 'データの書き出しを依頼',
   'org.export.download': '書き出したデータをダウンロード',
   'org.deletion.request': '組織の削除を申請',

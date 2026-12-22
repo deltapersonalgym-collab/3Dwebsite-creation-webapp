@@ -11,6 +11,7 @@ import {
 } from '@mirai/extension-sdk';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { getConfig, operatorsNeedTwoFactor } from '../config';
 import type { Database } from '../db/client';
 import {
   extensionInstallations,
@@ -36,9 +37,19 @@ export interface OperatorContext {
   user: User;
 }
 
-export function requireOperator(db: Database, user: User | null): OperatorContext {
+/** `user` comes from currentUser(). A user read in another way counts as one without two-factor login */
+export function requireOperator(
+  db: Database,
+  user: (User & { twoFactorEnabled?: boolean }) | null,
+): OperatorContext {
   if (!user || user.platformRole !== 'operator' || user.disabledAt)
     throw forbidden('運営者だけが行える操作です');
+  if (operatorsNeedTwoFactor(getConfig()) && !user.twoFactorEnabled)
+    throw new AppError(
+      403,
+      'two_factor_required',
+      '運営者の操作には、2段階認証の設定が必要です。アカウントの画面で設定してください',
+    );
   return { db, user };
 }
 

@@ -102,9 +102,50 @@ export const sessions = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     userAgent: text('user_agent'),
+    /** When this login passed the second factor. Without it, a login of a user with two-factor login does not count */
+    secondFactorAt: timestamp('second_factor_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
+);
+
+/** Two-factor login: the authenticator key of a user. It counts only once a code has confirmed it */
+export const userTwoFactor = pgTable('user_two_factor', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** Encrypted with sealOwned() */
+  secretEnc: text('secret_enc').notNull(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  /** The 30-second step of the last accepted code. A code counts only for a later step, so it works once */
+  lastUsedStep: integer('last_used_step'),
+  ...timestamps,
+});
+
+/** The recovery codes that are left. Only hashes; using a code deletes its row */
+export const twoFactorRecoveryCodes = pgTable(
+  'two_factor_recovery_codes',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.codeHash] })],
+);
+
+/** The password was right, the second factor is still missing. This is not a login: it opens nothing */
+export const loginChallenges = pgTable(
+  'login_challenges',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('login_challenges_user_idx').on(t.userId)],
 );
 
 export const authTokenKind = pgEnum('auth_token_kind', ['password_reset', 'email_verify']);
@@ -153,6 +194,8 @@ export const organizations = pgTable('organizations', {
   aiMonthlyBudgetYen: integer('ai_monthly_budget_yen'),
   /** 公開に承認を必須にする（M09）。承認された版だけを公開できる */
   requirePublishApproval: boolean('require_publish_approval').notNull().default(false),
+  /** From this time on, members need two-factor login to open the organization. null: not required */
+  requireTwoFactorFrom: timestamp('require_two_factor_from', { withTimezone: true }),
   /** 組織の削除の申請（M09）。予定の時刻まで公開を止めて閲覧のみにし、その後に削除する */
   deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
   deletionScheduledFor: timestamp('deletion_scheduled_for', { withTimezone: true }),

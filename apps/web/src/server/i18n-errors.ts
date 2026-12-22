@@ -28,6 +28,7 @@ export function localizeError(
   const params = {
     code,
     seconds: d?.retryAfterSeconds ?? '',
+    minutes: Math.ceil((d?.retryAfterSeconds ?? 0) / 60),
     // AI の上限が戻る日（D-13）
     date: d?.resetAt
       ? formatDateTime(d.resetAt, locale, {
