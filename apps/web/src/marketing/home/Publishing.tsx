@@ -23,6 +23,7 @@ export function Publishing({ locale }: { locale: UiLocale }) {
         lang: locale,
         mode: 'published',
         framed: true,
+        part: true,
         assetUrl: () => null,
         stills: () => ({
           wide: templateStill(template, 'wide'),

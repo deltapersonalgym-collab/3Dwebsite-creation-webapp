@@ -270,6 +270,7 @@ export const TEXTS = defineMessages({
     },
     closing: {
       heading: '次は、あなたのページを。',
+      alt: '2つに割れた白い球体。スクロールすると、合わさってひとつになる',
       text: 'アカウントを作らなくても、エディターを試せます。',
     },
     demo: {
@@ -564,6 +565,7 @@ export const TEXTS = defineMessages({
     },
     closing: {
       heading: 'Your page is next.',
+      alt: 'A white sphere split in two. The halves come together as you scroll',
       text: 'You can try the editor without an account.',
     },
     demo: {
@@ -859,6 +861,7 @@ export const TEXTS = defineMessages({
     },
     closing: {
       heading: '이제 직접 만들어 보세요.',
+      alt: '둘로 갈라진 흰 구. 스크롤하면 하나로 합쳐진다',
       text: '계정이 없어도 에디터를 써 볼 수 있습니다.',
     },
     demo: {
