@@ -1,3 +1,5 @@
+import { inflateSync } from 'node:zlib';
+
 interface Rule {
   family: string;
   file: string;
@@ -47,4 +49,29 @@ export function fontReader(
     }
     return undefined;
   };
+}
+
+/** The font inside a WOFF file, as a browser unpacks it. */
+export function trueTypeOf(woff: Buffer): Buffer {
+  const count = woff.readUInt16BE(12);
+  const font = Buffer.alloc(woff.readUInt32BE(16));
+  woff.copy(font, 0, 4, 8);
+  font.writeUInt16BE(count, 4);
+  let at = 12 + count * 16;
+  for (let i = 0; i < count; i++) {
+    const [from, to] = [44 + i * 20, 12 + i * 16];
+    const [offset, length, size] = [4, 8, 12].map((n) => woff.readUInt32BE(from + n)) as [
+      number,
+      number,
+      number,
+    ];
+    const data = woff.subarray(offset, offset + length);
+    woff.copy(font, to, from, from + 4);
+    woff.copy(font, to + 4, from + 16, from + 20);
+    font.writeUInt32BE(at, to + 8);
+    font.writeUInt32BE(size, to + 12);
+    (length < size ? inflateSync(data) : data).copy(font, at);
+    at += (size + 3) & ~3;
+  }
+  return font;
 }

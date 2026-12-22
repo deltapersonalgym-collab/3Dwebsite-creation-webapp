@@ -1,9 +1,5 @@
-import { promisify } from 'node:util';
-import { brotliDecompress } from 'node:zlib';
 import { siteFonts } from '@/server/fonts';
 import { FONTS_VERSION } from '@/site-renderer/fonts';
-
-const unpack = promisify(brotliDecompress);
 
 /**
  * The typefaces of the sites for the studio, previews and thumbnails: stylesheets and the pieces they
@@ -13,18 +9,15 @@ const unpack = promisify(brotliDecompress);
  * which only this version may keep.
  */
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ version: string; file: string }> },
 ) {
   const { version, file: name } = await params;
   const file = await (await siteFonts()).file(name);
   if (!file) return new Response(null, { status: 404 });
-  const brotli = /\bbr\b/.test(request.headers.get('accept-encoding') ?? '');
-  return new Response(new Uint8Array(brotli ? file.brotli : await unpack(file.brotli)), {
+  return new Response(new Uint8Array(file.body), {
     headers: {
       'content-type': file.type,
-      ...(brotli ? { 'content-encoding': 'br' } : {}),
-      vary: 'accept-encoding',
       'cache-control':
         version === FONTS_VERSION ? 'public, max-age=31536000, immutable' : 'no-store',
     },

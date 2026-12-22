@@ -212,7 +212,7 @@ export function fontSheetText(
           rules.push(
             fontFace({
               family: partName(font, page, i),
-              src: `url(${address(face, slice)})format("truetype")`,
+              src: `url(${address(face, slice)})format("woff")`,
               weights: span,
               size: part.size,
               range,
@@ -268,7 +268,7 @@ export function sampleSheetText(
         ? [
             fontFace({
               family: sampleName(font),
-              src: `url(${address(face, lang)})format("truetype")`,
+              src: `url(${address(face, lang)})format("woff")`,
               weights: span,
               size: part.size,
               range: rangesOf(letters),

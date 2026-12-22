@@ -1,4 +1,7 @@
-/** What the server reads from font files (TrueType) by itself. Everything else is left to HarfBuzz. */
+import { promisify } from 'node:util';
+import { deflate } from 'node:zlib';
+
+/** What the server does with font files (TrueType) by itself. Everything else is left to HarfBuzz. */
 
 export interface Table {
   tag: string;
@@ -80,4 +83,42 @@ export function latinWidth(font: Buffer, glyphs = glyphsOf(font)): number {
     hmtx.readUInt16BE(Math.min(glyphs.get(letter.codePointAt(0)!) ?? 0, last) * 4);
   const sum = [...TEXT].reduce((s, letter) => s + width(letter), 0);
   return sum / TEXT.length / head.readUInt16BE(18);
+}
+
+const packed = promisify(deflate);
+
+/**
+ * A font as WOFF: the same tables, each compressed. That takes 2 ms for a piece of a typeface, where the
+ * 20 % smaller WOFF2 takes 100 and more. Compressing the answer instead is not possible: Next.js does not
+ * let a route say that it has done so.
+ */
+export async function woffOf(font: Buffer): Promise<Buffer> {
+  const tables = await Promise.all(
+    readTables(font).map(async ({ data }) => {
+      const small = await packed(data);
+      return { size: data.length, data: small.length < data.length ? small : data };
+    }),
+  );
+  const head = Buffer.alloc(44 + tables.length * 20);
+  const parts: Buffer[] = [head];
+  let length = head.length;
+  let plain = 12 + tables.length * 16;
+  tables.forEach(({ size, data }, i) => {
+    const [from, to] = [12 + i * 16, 44 + i * 20];
+    font.copy(head, to, from, from + 4); // the tag
+    head.writeUInt32BE(length, to + 4);
+    head.writeUInt32BE(data.length, to + 8);
+    head.writeUInt32BE(size, to + 12);
+    font.copy(head, to + 16, from + 4, from + 8); // the checksum
+    const padded = [data, Buffer.alloc(-data.length & 3)];
+    parts.push(...padded);
+    length += data.length + padded[1]!.length;
+    plain += (size + 3) & ~3;
+  });
+  head.write('wOFF', 'latin1');
+  font.copy(head, 4, 0, 4);
+  head.writeUInt32BE(length, 8);
+  head.writeUInt16BE(tables.length, 12);
+  head.writeUInt32BE(plain, 16);
+  return Buffer.concat(parts);
 }

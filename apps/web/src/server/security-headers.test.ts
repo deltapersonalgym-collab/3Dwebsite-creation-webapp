@@ -81,7 +81,7 @@ describe('response headers of the app host', () => {
     ['/vendor/three/draco/draco_decoder.wasm', 'static'],
     ['/brand/voxigon-logo.svg', 'static'],
     ['/icon.svg', 'static'],
-    ['/fonts/1/calm-ja-400-f0.ttf', 'static'],
+    ['/fonts/1/calm-ja-400-f0.woff', 'static'],
     ['/robots.txt', 'static'],
     ['/sitemap.xml', 'static'],
     ['/%61pp/acme', 'scene'],

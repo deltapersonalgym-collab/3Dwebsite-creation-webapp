@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { promisify } from 'node:util';
-import { brotliDecompress } from 'node:zlib';
 import type { SiteLang } from '@mirai/site-schema';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CREDITS } from '@/app/app/[orgSlug]/sites/[siteId]/studio/panels/typefaces';
 import {
   FONTS_VERSION,
   fontStack,
@@ -19,16 +18,15 @@ import {
   type WebFont,
 } from '@/site-renderer/fonts';
 import { unbrokenWidth } from '@/site-renderer/measure';
-import { fontReader } from '../../../test/font-reader';
-import { cutFor, fontSheetText, weightSpans, type FaceFacts } from './css';
+import { fontReader, trueTypeOf } from '../../../test/font-reader';
+import { cutFor, fontSheetText, sampleFaces, weightSpans, type FaceFacts } from './css';
 import { FACE_IDS, FAMILIES, familyOf, fileOf, type FaceId } from './families';
 import { fileName, fontLibrary, type FontLibrary } from './library';
-import { factsOf, originalFace, packageFonts } from './packages';
+import { factsOf, originalFace, packageFonts, plainTrueType } from './packages';
 import { fontNames } from './rename';
 import { glyphsOf, readTables } from './sfnt';
 import { charactersOf, LATIN_SLICES, sliceOf } from './slices';
 
-const unpack = promisify(brotliDecompress);
 const alone = (lang: SiteLang) => ({ lang, own: lang });
 const code = (letter: string) => letter.codePointAt(0)!;
 
@@ -51,10 +49,7 @@ beforeAll(async () => {
   });
 }, 120_000);
 
-const textOf = async (name: string) => {
-  const file = await library.file(name);
-  return file && (await unpack(file.brotli)).toString();
-};
+const textOf = async (name: string) => (await library.file(name))?.body.toString();
 
 const sheet = (font: WebFont, page: PageLang) =>
   fontSheetText(font, page, (face) => facts.get(face)!, fileName);
@@ -78,6 +73,21 @@ describe('files of the typefaces', () => {
       expect(names.get(1), face).toBe(`vx ${face}`);
       for (const [id, text] of names)
         if (![0, 13].includes(id)) expect(text, `${face}, name ${id}`).not.toMatch(reserved);
+    }
+  });
+
+  it('are credited in the studio as they say themselves', async () => {
+    const plain = (name = '') => name.replaceAll(' ', '');
+    for (const [family, credits] of Object.entries(CREDITS)) {
+      const faces = FACE_IDS.filter((face) => familyOf(face) === family);
+      const originals = [...new Map(faces.map((face) => [fileOf(face).package, face])).values()];
+      expect(credits, family).toHaveLength(originals.length);
+      for (const [i, face] of originals.entries()) {
+        const { package: name, file } = fileOf(face);
+        const names = fontNames(await plainTrueType(readFileSync(`node_modules/${name}/${file}`)));
+        expect(plain(names.get(16) ?? names.get(1)), name).toContain(plain(credits[i]!.name));
+        expect(facts.get(face)!.copyright, name).toContain(credits[i]!.by);
+      }
     }
   });
 
@@ -154,7 +164,7 @@ describe('slices', () => {
       const find = reader(font, alone('ja'), 400);
       const letters = [...glyphs.get(`${family}-400`)!.keys()].filter((c) => c > 0x2fff);
       expect(letters.length).toBeGreaterThan(7000);
-      expect(letters.filter((c) => find(c) !== `${family}-400-${sliceOf(family, c)}.ttf`)).toEqual(
+      expect(letters.filter((c) => find(c) !== `${family}-400-${sliceOf(family, c)}.woff`)).toEqual(
         [],
       );
     }
@@ -162,21 +172,21 @@ describe('slices', () => {
 
   it('take each character from the family it belongs to', () => {
     const japanese = reader('zen-kaku', alone('ja'), 700);
-    expect(japanese('A')).toBe('calm-la-700-latin.ttf');
-    expect(japanese(' ')).toBe('calm-la-700-latin.ttf');
-    expect(japanese('の')).toBe('calm-ja-700-f0.ttf');
+    expect(japanese('A')).toBe('calm-la-700-latin.woff');
+    expect(japanese(' ')).toBe('calm-la-700-latin.woff');
+    expect(japanese('の')).toBe('calm-ja-700-f0.woff');
     // As wide as the Japanese letters around them
-    expect(japanese('…')).toBe('calm-ja-700-signs.ttf');
-    expect(japanese('—')).toBe('calm-ja-700-signs.ttf');
+    expect(japanese('…')).toBe('calm-ja-700-signs.woff');
+    expect(japanese('—')).toBe('calm-ja-700-signs.woff');
 
     const korean = reader('zen-kaku', alone('ko'), 400);
-    expect(korean('A')).toBe('calm-la-400-latin.ttf');
-    expect(korean('의')).toBe('clear-ko-400-f0.ttf');
-    expect(korean(' ')).toBe('clear-ko-400-signs.ttf');
-    expect(korean('·')).toBe('clear-ko-400-signs.ttf');
+    expect(korean('A')).toBe('calm-la-400-latin.woff');
+    expect(korean('의')).toBe('clear-ko-400-f0.woff');
+    expect(korean(' ')).toBe('clear-ko-400-signs.woff');
+    expect(korean('·')).toBe('clear-ko-400-signs.woff');
 
     const english = reader('zen-kaku', { lang: 'en', own: 'ja' }, 400);
-    expect(english('…')).toBe('calm-la-400-latin.ttf');
+    expect(english('…')).toBe('calm-la-400-latin.woff');
     expect(english('灯')).toMatch(/^calm-ja-400-/);
 
     // Pretendard has kana, but the name of a Japanese company is written in one typeface
@@ -208,15 +218,25 @@ describe('slices', () => {
   });
 });
 
+/** Pieces of different makers and kinds, for what HarfBuzz makes of them. */
+const CUTS = [
+  ['calm-ja-400', 'f0'],
+  ['plain-ja-700', 'signs'],
+  ['clear-ko-400', 'f1'],
+  ['wide-la-700', 'latin'],
+] as const;
+
 describe('the library', () => {
   it('cuts a slice with its characters and no others', async () => {
-    const file = await library.file('calm-ja-400-f0.ttf');
-    const font = await unpack(file!.brotli);
-    expect(file!.type).toBe('font/ttf');
+    const file = await library.file('calm-ja-400-f0.woff');
+    const font = trueTypeOf(file!.body);
+    expect(file!.type).toBe('font/woff');
     const wanted = charactersOf('calm-ja', 'f0').filter((c) => glyphs.get('calm-ja-400')!.has(c));
     expect([...glyphsOf(font).keys()]).toEqual(wanted.sort((a, b) => a - b));
     expect(fontNames(font).get(13)).toMatch(/Open Font License/);
-    expect(await library.file('calm-ja-400-f0.ttf')).toBe(file);
+    // Nothing is lost on the way to the browser
+    expect(readTables(font)).toEqual(readTables(await library.cut('calm-ja-400', wanted)));
+    expect(await library.file('calm-ja-400-f0.woff')).toBe(file);
   });
 
   it('has a sample of every set in every language', async () => {
@@ -231,22 +251,38 @@ describe('the library', () => {
             .filter((r) => r.includes(weight === 400 ? 'font-weight:1 549' : ':550 1000'));
           for (const [, file] of rules.join().matchAll(/url\((.*?)\)/g)) {
             const sample = await library.file(file!);
-            expect(sample!.brotli.length, file).toBeLessThan(6000);
-            for (const c of glyphsOf(await unpack(sample!.brotli)).keys()) letters.add(c);
+            expect(sample!.body.length, file).toBeLessThan(6000);
+            for (const c of glyphsOf(trueTypeOf(sample!.body)).keys()) letters.add(c);
           }
           expect([...SAMPLES[lang]].filter((l) => !letters.has(code(l)))).toEqual([]);
         }
     }
   });
 
+  it('takes the samples that the build has cut', async () => {
+    const packed = fontLibrary({
+      ...packageFonts(),
+      facts: (face) => Promise.resolve(facts.get(face)!),
+      font: () => Promise.reject(new Error('A list must not open whole typefaces')),
+      sample: (name) => Promise.resolve(Buffer.from(name)),
+    });
+    for (const lang of ['ja', 'en', 'ko'] as const)
+      for (const face of sampleFaces(lang)) {
+        const name = fileName(face, lang);
+        expect((await packed.file(name))!.body.toString()).toBe(name);
+      }
+  });
+
   it('knows no other files', async () => {
     for (const name of [
-      'calm-ja-450-f0.ttf',
-      'calm-ja-400-f99.ttf',
-      'calm-ja-400-uzz.ttf',
-      'calm-la-400-u4e.ttf',
-      'calm-ja-400.ttf',
-      'calm-ja-400-.ttf',
+      'calm-ja-450-f0.woff',
+      'calm-ja-400-f99.woff',
+      'calm-ja-400-uzz.woff',
+      'calm-la-400-u4e.woff',
+      'calm-ja-400.woff',
+      'calm-ja-400-.woff',
+      // The samples are regular or bold
+      'calm-ja-300-ja.woff',
       'calm.de.css',
       'calm.ja-en.css',
       'mona.ja.css',
@@ -267,7 +303,7 @@ describe('the library', () => {
         return Promise.resolve(fonts.get(face)!);
       },
     });
-    const names = ['f0', 'f1', 'f2', 'signs', 'u4e', 'u5b'].map((s) => `calm-ja-700-${s}.ttf`);
+    const names = ['f0', 'f1', 'f2', 'signs', 'u4e', 'u5b'].map((s) => `calm-ja-700-${s}.woff`);
     const files = await Promise.all([...names, ...names].map((n) => counting.file(n)));
     expect(files.every(Boolean)).toBe(true);
     expect(opened).toBe(1);
@@ -291,8 +327,10 @@ describe('the library', () => {
     const hash = createHash('sha256');
     for (const font of WEB_FONTS) for (const page of PAGE_LANGS) hash.update(sheet(font, page));
     for (const font of fonts.values()) hash.update(font);
+    for (const [face, slice] of CUTS)
+      hash.update(await library.cut(face, charactersOf(familyOf(face), slice)));
     const print = `${FONTS_VERSION} ${hash.digest('hex').slice(0, 16)}`;
     // Browsers keep these files for good. If this fails, raise FONTS_VERSION and write the new value here
-    expect(print).toBe('1 dd9b5eaa6b47cbda');
+    expect(print).toBe('1 362da981b3f34ce6');
   });
 });

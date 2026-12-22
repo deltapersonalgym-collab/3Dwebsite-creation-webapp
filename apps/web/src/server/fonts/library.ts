@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { brotliCompress, brotliDecompress, constants } from 'node:zlib';
+import { brotliDecompress } from 'node:zlib';
 import type { SiteLang } from '@mirai/site-schema';
 import { fontByCode, FONTS_VERSION, PAGE_LANGS, pageLangCode } from '@/site-renderer/fonts';
 import { facesOf, fontSheetText, sampleFaces, sampleSheetText, type FaceFacts } from './css';
 import { familyOf, isFace, type FaceId } from './families';
 import { loadHarfbuzz } from './harfbuzz';
-import { glyphsOf } from './sfnt';
+import { glyphsOf, woffOf } from './sfnt';
 import { charactersOf, LATIN_SLICES, type SliceId } from './slices';
 
 /**
@@ -23,6 +23,8 @@ export interface FontSource {
   harfbuzz(): Promise<Buffer>;
   facts(face: FaceId): Promise<FaceFacts>;
   font(face: FaceId): Promise<Buffer>;
+  /** A cut with the letters of the sample. They are cut beforehand, or a list would open every typeface. */
+  sample?(name: string): Promise<Buffer>;
   licences(): Promise<string>;
 }
 
@@ -32,14 +34,6 @@ export interface FontManifest {
 }
 
 const unpack = promisify(brotliDecompress);
-const pack = promisify(brotliCompress);
-const packed = (data: Buffer) =>
-  pack(data, {
-    params: {
-      [constants.BROTLI_PARAM_QUALITY]: 5,
-      [constants.BROTLI_PARAM_SIZE_HINT]: data.length,
-    },
-  });
 
 /** Does something once. After a failure the next one tries again. */
 export function once<T>(work: () => Promise<T>): () => Promise<T> {
@@ -65,6 +59,7 @@ export async function packedFonts(directory: string): Promise<FontSource> {
       return facts;
     },
     font: async (face) => unpack(await read(`${face}.ttf.br`)),
+    sample: read,
     licences: async () => (await read('licences.txt')).toString(),
   };
 }
@@ -116,10 +111,10 @@ interface Face {
   letters: ReadonlySet<number>;
 }
 
-/** A file for the browser, compressed with brotli. */
+/** A file for the browser. */
 export interface FontFile {
-  type: 'text/css; charset=utf-8' | 'text/plain; charset=utf-8' | 'font/ttf';
-  brotli: Buffer;
+  type: 'text/css; charset=utf-8' | 'text/plain; charset=utf-8' | 'font/woff';
+  body: Buffer;
 }
 
 export interface FontLibrary {
@@ -169,10 +164,7 @@ export function fontLibrary(source: FontSource): FontLibrary {
   };
 
   async function make(name: string): Promise<FontFile | undefined> {
-    const text = async (type: FontFile['type'], body: string) => ({
-      type,
-      brotli: await packed(Buffer.from(body)),
-    });
+    const text = (type: FontFile['type'], body: string) => ({ type, body: Buffer.from(body) });
     if (name === 'licences.txt') return text('text/plain; charset=utf-8', await source.licences());
 
     const [, sheet, page] = /^([a-z]+)\.([a-z]{2}(?:-[a-z]{2})?)\.css$/.exec(name) ?? [];
@@ -189,14 +181,15 @@ export function fontLibrary(source: FontSource): FontLibrary {
       );
     }
 
-    const [, face, slice] = /^([a-z]+-[a-z]{2}-\d{3})-([a-z0-9]+)\.ttf$/.exec(name) ?? [];
+    const [, face, slice] = /^([a-z]+-[a-z]{2}-\d{3})-([a-z0-9]+)\.woff$/.exec(name) ?? [];
     if (!face || !slice || !isFace(face)) return undefined;
     const { slices } = await source.facts(face);
-    if (!slices.includes(slice) && !LATIN_SLICES.includes(slice) && !isSample(slice))
-      return undefined;
+    const sample = isSample(slice) && sampleFaces(slice).includes(face);
+    if (!sample && !slices.includes(slice) && !LATIN_SLICES.includes(slice)) return undefined;
+    if (sample && source.sample) return { type: 'font/woff', body: await source.sample(name) };
     const letters = charactersOf(familyOf(face), slice);
     if (!letters.length) return undefined;
-    return { type: 'font/ttf', brotli: await packed(await cut(face, letters)) };
+    return { type: 'font/woff', body: await woffOf(await cut(face, letters)) };
   }
 
   const files = new Recent<FontFile>(16 * MB);
@@ -209,7 +202,7 @@ export function fontLibrary(source: FontSource): FontLibrary {
       if (!job) {
         job = make(name)
           .then((file) => {
-            if (file) files.add(name, file, file.brotli.length);
+            if (file) files.add(name, file, file.body.length);
             return file;
           })
           .finally(() => making.delete(name));
@@ -224,5 +217,5 @@ export function fontLibrary(source: FontSource): FontLibrary {
 }
 
 /** Next to the stylesheet, so that it needs no path. */
-export const fileName = (face: FaceId, slice: SliceId) => `${face}-${slice}.ttf`;
+export const fileName = (face: FaceId, slice: SliceId) => `${face}-${slice}.woff`;
 const isSample = (slice: SliceId): slice is SiteLang => ['ja', 'en', 'ko'].includes(slice);
