@@ -1035,10 +1035,11 @@ h1.site-heading {
   max-height: none;
   aspect-ratio: auto;
 }
-/* The other half of a wide screen belongs to the subject */
+/* The other half of a wide screen belongs to the subject. The wider the window, the further in the text
+   begins, so the length of its lines is counted from there */
 :where(.site-stage[data-desktop='backdrop'] > .site-section:not([data-text='center']))
   .site-hero__heading {
-  --col: 52cqi;
+  --col: min(52cqi, 60cqi - max(var(--site-pad), (100cqi - var(--w, var(--site-width))) / 2));
   max-width: min(13em, var(--col));
 }
 .site-stage[data-desktop='backdrop'] > .site-section:not([data-text='center']) .site-hero__sub {
