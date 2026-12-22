@@ -12,6 +12,7 @@ import {
 } from '../services/billing';
 import { certHandler } from '../services/domains';
 import { billingPurgeHandler } from '../services/lifecycle';
+import { maintenanceHandler } from '../services/maintenance';
 import { orgDeleteHandler, orgExportExpireHandler, orgExportHandler } from '../services/org-data';
 import { publishHandler } from '../services/publish-build';
 import { searchSyncHandler } from '../services/search-console';
@@ -51,5 +52,6 @@ export function allHandlers(): JobHandler[] {
     orgExportExpireHandler,
     orgDeleteHandler,
     opsAlertHandler,
+    maintenanceHandler,
   ];
 }

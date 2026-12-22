@@ -305,6 +305,16 @@ const configSchema = databaseSchema.extend({
   ORG_EXPORT_PART_MB: z.coerce.number().int().min(1).max(1024).default(50),
   ORG_EXPORT_RETENTION_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   /**
+   * 終わったジョブの記録と、送信済みのメール（本文を含む）を残す日数。毎日の掃除（system.maintenance）で消す。0 は消さない。
+   * ジョブの記録は、同じ処理が2回動くのを防ぐ役目もあり、月に1回だけ動くものがあるため、35日より短くできない
+   */
+  JOB_RETENTION_DAYS: z.coerce
+    .number()
+    .int()
+    .refine((n) => n === 0 || n >= 35, '0（消さない）か35以上にしてください')
+    .default(90),
+  EMAIL_RETENTION_DAYS: z.coerce.number().int().min(0).default(90),
+  /**
    * 全組織の AI 原価の月間上限（円）。超えたら新しい AI 依頼を止め、運営者に知らせる（推論費の暴走を防ぐ）。
    * 未設定は上限なし（組織ごとの上限だけ）
    */
