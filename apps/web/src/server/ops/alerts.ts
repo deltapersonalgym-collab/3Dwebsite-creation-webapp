@@ -47,6 +47,7 @@ const OPERATIONAL_JOBS = new Set([
   'org.export',
   'org.export.expire',
   'org.delete',
+  'sales.purge',
 ]);
 
 const MANUAL = 'docs/OPERATIONS.md';

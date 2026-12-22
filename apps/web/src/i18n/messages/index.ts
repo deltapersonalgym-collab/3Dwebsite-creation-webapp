@@ -8,6 +8,7 @@ import { extend } from './extend';
 import { nav } from './nav';
 import { org } from './org';
 import { publish } from './publish';
+import { sales } from './sales';
 import { sites } from './sites';
 import { studio } from './studio';
 import { upgrade } from './upgrade';
@@ -26,6 +27,7 @@ const ALL = {
   content,
   extend,
   upgrade,
+  sales,
 };
 
 export type Messages = { [K in keyof typeof ALL]: (typeof ALL)[K]['ja'] };

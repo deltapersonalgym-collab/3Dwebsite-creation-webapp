@@ -1323,6 +1323,7 @@ export async function notifyOwners<K extends BillingMailKind>(
   }
 }
 
+/** @returns how many operators there are to read it */
 export async function notifyOperators(tx: Tx, kind: string, subject: string, text: string) {
   const ops = await tx
     .select({ email: users.email })
@@ -1331,6 +1332,7 @@ export async function notifyOperators(tx: Tx, kind: string, subject: string, tex
   for (const o of ops) {
     await queueEmail(tx, { to: o.email, subject: `［運営］${subject}`, text, kind });
   }
+  return ops.length;
 }
 
 // ---------------------------------------------------------------------------

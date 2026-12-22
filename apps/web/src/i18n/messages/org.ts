@@ -154,6 +154,7 @@ export const org = defineMessages({
         unspecified: '{amount}／{interval}（税の扱いは決済画面で表示）',
       },
       perMonth: '1か月あたり {amount}',
+      yearlySaving: '月払いの12回分より{amount}少なくなります',
       monthlyOnly: '月払いだけのプランです。',
       unit: {
         count: '{n}件',
@@ -658,6 +659,7 @@ export const org = defineMessages({
         unspecified: '{amount}/{interval} (tax treatment is shown at checkout)',
       },
       perMonth: '{amount} per month',
+      yearlySaving: '{amount} less than 12 monthly payments',
       monthlyOnly: 'This plan is billed monthly only.',
       unit: {
         count: '{n}',
@@ -1159,6 +1161,7 @@ export const org = defineMessages({
         unspecified: '{amount}/{interval}(세금 처리는 결제 화면에 표시)',
       },
       perMonth: '한 달에 {amount}',
+      yearlySaving: '월 결제 12회분보다 {amount} 적습니다',
       monthlyOnly: '월 결제만 가능한 요금제입니다.',
       unit: {
         count: '{n}개',

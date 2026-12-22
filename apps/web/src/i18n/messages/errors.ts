@@ -105,7 +105,7 @@ export const errors = defineMessages({
     billing_provider_error:
       '決済サービスとの通信に失敗しました。時間をおいて、もう一度お試しください',
     not_ended: '契約は終わっていません',
-    inquiry_html: 'タグ（< と >）は使えません。文章で書いてください',
+    inquiry_html: 'HTML のタグは送信できません。タグを取り除いて、もう一度送信してください',
   },
   en: {
     generic: 'The request could not be completed ({code}).',
@@ -210,7 +210,7 @@ export const errors = defineMessages({
     billing_unavailable: 'Plans cannot be purchased in this environment.',
     billing_provider_error: 'The payment service could not be reached. Try again later.',
     not_ended: 'The contract has not ended.',
-    inquiry_html: 'Tags (< and >) are not allowed. Please write plain text.',
+    inquiry_html: 'HTML tags cannot be sent. Remove them and send the inquiry again.',
   },
   ko: {
     generic: '요청을 처리하지 못했습니다({code}).',
@@ -307,6 +307,6 @@ export const errors = defineMessages({
     billing_unavailable: '이 환경에서는 요금제를 신청할 수 없습니다.',
     billing_provider_error: '결제 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.',
     not_ended: '계약이 종료되지 않았습니다.',
-    inquiry_html: '태그(< 와 >)는 사용할 수 없습니다. 글로만 작성해 주세요.',
+    inquiry_html: 'HTML 태그는 보낼 수 없습니다. 태그를 지우고 다시 보내세요.',
   },
 });
