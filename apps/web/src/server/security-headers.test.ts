@@ -105,6 +105,13 @@ describe('response headers of the app host', () => {
     expect(h.request).toEqual({ 'content-security-policy': SCENE_CSP });
   });
 
+  it('only pages without anything personal stay in the browser for the way back', () => {
+    for (const p of ['/', '/pricing', '/terms', '/privacy', '/legal', '/templates/launch'])
+      expect(headersOf(p).response['cache-control'], p).toBe('private, no-cache');
+    for (const p of ['/enterprise', '/try', '/login', '/app', '/share/token', '/templates/a/b'])
+      expect(headersOf(p).response['cache-control'], p).toBe(NO_STORE);
+  });
+
   it('scripts can never be inline or built from text in production', () => {
     for (const p of ['/login', '/app/acme/sites/s1']) {
       const csp = headersOf(p).response['content-security-policy']!;
@@ -153,6 +160,18 @@ describe('response headers of the app host', () => {
       expect(headersOf(file).response, file).toEqual(kept);
     for (const file of ['/fonts/headline-ja.LICENSE.txt', '/stills/solid.webp'])
       expect(headersOf(file).response, file).toEqual(COMMON);
+  });
+
+  it('only the pictures for shared links may be shown by other sites', () => {
+    const policy = (file: string) => headersOf(file).response['cross-origin-resource-policy'];
+    expect(policy('/stills/share/home-ja-0123456789ab.jpg')).toBe('cross-origin');
+    for (const file of [
+      '/stills/home/wide-0123456789ab.webp',
+      '/stills/share/../home/wide-0123456789ab.webp',
+      '/stills/share%2Fhome-ja-0123456789ab.jpg',
+      '/share/token/home-ja-0123456789ab.jpg',
+    ])
+      expect(policy(file), file).toBe('same-origin');
   });
 
   it('static files keep the caching of Next', () => {

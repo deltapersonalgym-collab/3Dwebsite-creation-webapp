@@ -7,6 +7,7 @@ import {
   homeDocument,
 } from '@/marketing/home-document';
 import { Closing } from '@/marketing/home/Closing';
+import { EditorPicture } from '@/marketing/home/EditorPicture';
 import { Operations } from '@/marketing/home/Operations';
 import { Pictures } from '@/marketing/home/Pictures';
 import { Plans } from '@/marketing/home/Plans';
@@ -63,6 +64,7 @@ export default async function HomePage() {
           }}
         />
       </Stage>
+      <EditorPicture locale={locale} href={href} />
       <Templates locale={locale} href={href} />
       <Pictures locale={locale} />
       <Publishing locale={locale} />

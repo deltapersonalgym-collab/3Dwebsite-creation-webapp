@@ -44,6 +44,9 @@
   .home-stage[data-mode='studio'] :is(.home-stage__studio, .home-stage__end) {
     display: block;
   }
+  .home-stage:not([data-mode='view']) + .home-editor {
+    display: none;
+  }
 }
 .home-stage[data-at='between'] :is(.home-stage__first, .home-stage__studio) {
   will-change: transform;
@@ -152,4 +155,39 @@
   color: var(--vx-text);
   font-size: 15px;
   font-weight: 600;
+}
+
+/* ---- where the stage does not open the editor: a picture of it, at the size it has on a phone ---- */
+.home-editor > a {
+  display: block;
+  margin: clamp(32px, 5vw, 56px) calc(var(--mk-pad) * -1) 0;
+  text-decoration: none;
+}
+.home-editor img {
+  display: block;
+  width: 100%;
+  max-width: 430px;
+  height: auto;
+  margin: 0 auto;
+  border: solid var(--vx-line);
+  border-width: 1px 0;
+}
+.home-editor .mk-button {
+  margin: 28px var(--mk-pad) 0;
+}
+.home-editor > a:hover .mk-button {
+  border-color: var(--vx-text-2);
+}
+@media (min-width: 600px) {
+  .home-editor > a {
+    margin-inline: 0;
+  }
+  .home-editor img {
+    max-width: none;
+    border-width: 1px;
+    border-radius: var(--vx-radius);
+  }
+  .home-editor .mk-button {
+    margin-inline: 0;
+  }
 }

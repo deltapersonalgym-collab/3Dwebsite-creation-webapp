@@ -41,6 +41,11 @@ export const TEXTS = defineMessages({
       openEditor: 'エディターを試す',
       loading: 'エディターを用意しています',
     },
+    editor: {
+      heading: 'スマートフォンでも、\n編集できます。',
+      text: '立体は1本の指で動かし、2本の指で近づけます。文字も色も同じ画面で変えられます。登録しなくても試せます。',
+      alt: 'エディターの画面。3Dの缶を選んでいて、動かすための矢印が出ている。',
+    },
     site: {
       home: 'トップ',
       signup: '申し込み',
@@ -180,6 +185,7 @@ export const TEXTS = defineMessages({
       interval: '支払い方',
       month: '月払い',
       year: '年払い',
+      yearly: '年払いなら、{perMonth}',
       included: 'どのプランでも使えるもの',
       includedItems: {
         editor: 'エディターのすべての機能',
@@ -206,7 +212,6 @@ export const TEXTS = defineMessages({
       },
       yes: 'あり',
       no: 'なし',
-      none: '−',
       from: '{n}から',
     },
     pricingPage: {
@@ -272,6 +277,24 @@ export const TEXTS = defineMessages({
       use: 'このテンプレートで始める',
       back: 'テンプレートの一覧へ戻る',
     },
+    legal: {
+      terms: {
+        heading: '利用規約',
+        description: 'voxigonを利用する条件。',
+        article: '第{n}条　{title}',
+      },
+      privacy: {
+        heading: 'プライバシーポリシー',
+        description: 'voxigonで扱う個人情報の内容、目的、委託先、保存する期間。',
+        article: '{n}. {title}',
+      },
+      disclosure: {
+        heading: '特定商取引法に基づく表記',
+        description: 'voxigonの販売業者、料金、支払い、解約についての表記。',
+        article: '{title}',
+      },
+      since: '{date} 制定',
+    },
     footer: {
       enterprise: '法人契約の相談',
       terms: '利用規約',
@@ -311,6 +334,11 @@ export const TEXTS = defineMessages({
       skipEditor: 'Skip the editor',
       openEditor: 'Try the editor',
       loading: 'Getting the editor ready',
+    },
+    editor: {
+      heading: 'Edit on your phone, too.',
+      text: 'Move a shape with one finger, pinch to bring it closer. Text and colors change on the same screen. You can try it without an account.',
+      alt: 'The editor with a 3D can selected and arrows around it for moving it.',
     },
     site: {
       home: 'Home',
@@ -451,6 +479,7 @@ export const TEXTS = defineMessages({
       interval: 'Payment',
       month: 'Monthly',
       year: 'Yearly',
+      yearly: '{perMonth} when paid yearly',
       included: 'In every plan',
       includedItems: {
         editor: 'Everything in the editor',
@@ -477,7 +506,6 @@ export const TEXTS = defineMessages({
       },
       yes: 'Yes',
       no: 'No',
-      none: '−',
       from: 'from {n}',
     },
     pricingPage: {
@@ -543,6 +571,25 @@ export const TEXTS = defineMessages({
       use: 'Start with this template',
       back: 'Back to all templates',
     },
+    legal: {
+      terms: {
+        heading: 'Terms of service',
+        description: 'The conditions for using voxigon.',
+        article: '{n}. {title}',
+      },
+      privacy: {
+        heading: 'Privacy policy',
+        description:
+          'Which personal data voxigon handles, what for, who processes it and how long it is kept.',
+        article: '{n}. {title}',
+      },
+      disclosure: {
+        heading: 'Legal notice',
+        description: 'Who sells voxigon, and how prices, payment and cancellation work.',
+        article: '{title}',
+      },
+      since: 'In force since {date}',
+    },
     footer: {
       enterprise: 'Enterprise',
       terms: 'Terms of service',
@@ -582,6 +629,11 @@ export const TEXTS = defineMessages({
       skipEditor: '에디터 건너뛰기',
       openEditor: '에디터 써 보기',
       loading: '에디터를 준비하고 있습니다',
+    },
+    editor: {
+      heading: '휴대폰에서도\n편집할 수 있습니다.',
+      text: '한 손가락으로 입체를 움직이고, 두 손가락으로 가까이 당깁니다. 글자와 색도 같은 화면에서 바꿀 수 있습니다. 가입하지 않아도 써 볼 수 있습니다.',
+      alt: '에디터 화면. 3D 캔이 선택되어 있고 이동용 화살표가 나와 있다.',
     },
     site: {
       home: '홈',
@@ -717,11 +769,12 @@ export const TEXTS = defineMessages({
         enterprise: '한도나 계약 조건을 따로 정하고 싶을 때.',
       },
       start: '무료로 시작하기',
-      choose: '{plan}으로 시작하기',
+      choose: '{plan} 시작하기',
       contact: '상담하기',
       interval: '결제 방식',
       month: '월 결제',
       year: '연 결제',
+      yearly: '연 결제라면 {perMonth}',
       included: '모든 요금제에 포함',
       includedItems: {
         editor: '에디터의 모든 기능',
@@ -748,7 +801,6 @@ export const TEXTS = defineMessages({
       },
       yes: '있음',
       no: '없음',
-      none: '−',
       from: '{n}부터',
     },
     pricingPage: {
@@ -813,6 +865,24 @@ export const TEXTS = defineMessages({
       bar: '템플릿 ‘{name}’',
       use: '이 템플릿으로 시작하기',
       back: '템플릿 목록으로 돌아가기',
+    },
+    legal: {
+      terms: {
+        heading: '이용약관',
+        description: 'voxigon을 이용하는 조건.',
+        article: '제{n}조 {title}',
+      },
+      privacy: {
+        heading: '개인정보 처리방침',
+        description: 'voxigon이 다루는 개인정보의 내용, 목적, 위탁 사업자, 보관 기간.',
+        article: '{n}. {title}',
+      },
+      disclosure: {
+        heading: '사업자 정보',
+        description: 'voxigon의 판매 사업자, 요금, 결제, 해지에 대한 안내.',
+        article: '{title}',
+      },
+      since: '{date} 제정',
     },
     footer: {
       enterprise: '기업 계약 상담',

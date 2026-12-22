@@ -61,7 +61,8 @@ type Drag =
   | { kind: 'handle' }
   | { kind: 'ring'; hold: Hold; start: Quaternion }
   | { kind: 'body'; plane: Plane; from: Vector3; start: Vector3 }
-  | { kind: 'orbit' | 'shift' | 'look'; x: number; y: number };
+  | { kind: 'orbit' | 'shift' | 'look'; x: number; y: number }
+  | { kind: 'pinch'; distance: number };
 
 /**
  * Hands on the 3D: arrows, rings and direct dragging for the selected object, and the camera itself
@@ -266,7 +267,7 @@ export class SceneTool {
     }
     if (drag.kind === 'ring') return this.turn(drag, p);
     if (drag.kind === 'body') return this.moveBody(drag, p);
-    const r = this.rect();
+    if (drag.kind === 'pinch') return;
     const [dx, dy] = [p.clientX - drag.x, p.clientY - drag.y];
     if (drag.kind === 'look') {
       this.engine.nudge(-dx * 0.4, dy * 0.25);
@@ -275,21 +276,36 @@ export class SceneTool {
     }
     const [scene, device, step] = [this.host.scene(), this.host.device(), this.host.step()];
     const view = cameraAt(scene, device, step);
-    if (drag.kind === 'shift') {
-      const [sx, sy] = (this.from ??= view.shift);
-      const height = r.height * this.engine.view().rise;
-      this.show(
-        cameraChanges(scene, device, step, {
-          shift: [sx + (dx / r.width) * 100, sy - (dy / height) * 100],
-        }),
-      );
-    } else
+    if (drag.kind === 'shift')
+      this.show(cameraChanges(scene, device, step, { shift: this.shifted(view.shift, dx, dy) }));
+    else
       this.show(
         cameraChanges(scene, device, step, {
           azimuth: view.azimuth - dx * 0.4,
           ...(sharesElevation(scene, device) ? {} : { elevation: view.elevation + dy * 0.3 }),
         }),
       );
+  }
+
+  /** Where the picture lies after it was pushed by so many pixels. */
+  private shifted([x, y]: [number, number], dx: number, dy: number): [number, number] {
+    const { width, height } = this.rect();
+    return [x + (dx / width) * 100, y - (dy / (height * this.engine.view().rise)) * 100];
+  }
+
+  /** Two fingers: together they move the picture, and what lies between them grows as they part. */
+  pinch(dx: number, dy: number, spread: number) {
+    if (this.drag?.kind !== 'pinch') {
+      this.cancel();
+      this.drag = { kind: 'pinch', distance: this.engine.view().distance };
+    }
+    const [scene, device, step] = [this.host.scene(), this.host.device(), this.host.step()];
+    this.show(
+      cameraChanges(scene, device, step, {
+        distance: this.drag.distance / spread,
+        shift: this.shifted(cameraAt(scene, device, step).shift, dx, dy),
+      }),
+    );
   }
 
   private turn({ hold, start }: Extract<Drag, { kind: 'ring' }>, p: ToolPointer) {
@@ -302,9 +318,6 @@ export class SceneTool {
     this.settleOn(node, false);
     this.report(node);
   }
-
-  /** The shift before a drag. */
-  private from: [number, number] | null = null;
 
   private moveBody(drag: Extract<Drag, { kind: 'body' }>, p: ToolPointer) {
     const node = this.controls.object;
@@ -331,6 +344,8 @@ export class SceneTool {
     const { changes } = this;
     this.end();
     if (changes) this.host.commit(changes);
+    // Without a mouse nothing points at the handle any more
+    this.at.paint();
   }
 
   /** Puts everything back as it was before the drag. */
@@ -349,7 +364,6 @@ export class SceneTool {
     this.drag = null;
     this.rings.held = false;
     this.changes = null;
-    this.from = null;
     this.stood = null;
     this.host.cursor(null);
     // The engine takes the object back once the saved values have reached it

@@ -310,7 +310,14 @@ export function SceneBar({
     <>
       {hands && s.canEdit && !known && (
         <p className="vx-hint">
-          {object ? t(`canvas.tool.objectHint.${mode}`) : t('canvas.tool.sceneHint', { mod })}
+          {object ? (
+            t(`canvas.tool.objectHint.${mode}`)
+          ) : (
+            <>
+              <span className="vx-hint__mouse">{t('canvas.tool.sceneHint', { mod })}</span>
+              <span className="vx-hint__touch">{t('canvas.tool.sceneHintTouch')}</span>
+            </>
+          )}
         </p>
       )}
       <Bar name={name.label}>
@@ -358,11 +365,14 @@ export function SceneBar({
         )}
         <Act icon="spark" label={t('canvas.part.ai')} testId="toolbar-ai" onClick={ask} />
         {object && object !== 'model' && (
-          <Act
-            icon="copy"
-            label={t('panels.layers.duplicate')}
-            onClick={() => act.duplicateObject(object.id)}
-          />
+          // It is in the menu too
+          <span className="vx-actionbar__spare">
+            <Act
+              icon="copy"
+              label={t('panels.layers.duplicate')}
+              onClick={() => act.duplicateObject(object.id)}
+            />
+          </span>
         )}
         <More />
       </Bar>

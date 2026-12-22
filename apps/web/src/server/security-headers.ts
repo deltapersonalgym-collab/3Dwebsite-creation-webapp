@@ -1,6 +1,8 @@
+import { isImpersonal } from '../lib/public-pages';
+
 /**
  * Security headers of the app host: the admin UI, the API and the static files. Pure functions without
- * dependencies, because proxy.ts runs them for every request. Published customer sites are not decided here
+ * server code, because proxy.ts runs them for every request. Published customer sites are not decided here
  * (publish/csp.ts and publish/serve.ts).
  *
  * Every header that differs between routes is decided in this one table. Next copies the headers set by proxy.ts to
@@ -30,7 +32,9 @@ const CALLBACK_ROUTE = '/api/v1/integrations/search-console/callback';
 const STATIC_ROUTES =
   /^\/(?:_next|vendor|brand|fonts|stills|studio)\/|^\/(?:favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt|sitemap\.xml)$/;
 /** Files of /public that get another name when their content changes. Next would let browsers ask for them each time */
-const HASHED_FILE = /^\/(?:fonts|stills)\/.+-[0-9a-f]{10,}\.(?:woff2|webp)$/;
+const HASHED_FILE = /^\/(?:fonts|stills)\/.+-[0-9a-f]{10,}\.(?:woff2|webp|jpg)$/;
+/** Pictures of the public pages for links to them. Other sites show them from here */
+const SHARED_FILE = /^\/stills\/share\/[^/]+$/;
 /** Pages whose URL carries a one-time or sharing token. The address must not reach another site as the referrer */
 const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email)(?:\/|$)/;
 
@@ -183,6 +187,8 @@ export function hstsValue(o: Pick<SecurityHeaderOptions, 'hstsMaxAge' | 'hstsPre
 }
 
 export const NO_STORE = 'private, no-cache, no-store, max-age=0, must-revalidate';
+/** Pages without anything personal stay in the browser, so that going back shows them at once, as they were left */
+export const KEEP_FOR_WAY_BACK = 'private, no-cache';
 
 /** A new value for every response (128 random bits) */
 export function newNonce(): string {
@@ -231,7 +237,7 @@ export function appSecurityHeaders(
       response['cross-origin-opener-policy'] = 'same-origin';
       // Also protects against framing while the policy above only reports
       response['x-frame-options'] = 'DENY';
-      response['cache-control'] = NO_STORE;
+      response['cache-control'] = isImpersonal(pathname) ? KEEP_FOR_WAY_BACK : NO_STORE;
       break;
     }
     case 'api':
@@ -248,6 +254,7 @@ export function appSecurityHeaders(
     case 'static':
       if (HASHED_FILE.test(pathname))
         response['cache-control'] = 'public, max-age=31536000, immutable';
+      if (SHARED_FILE.test(pathname)) response['cross-origin-resource-policy'] = 'cross-origin';
       break;
   }
   return { request, response };

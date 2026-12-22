@@ -77,7 +77,7 @@ import {
 } from './geometry';
 import { InlineText, type Editing, type InlineTextApi } from './InlineText';
 import { DropLine, Frame, Holder } from './Marks';
-import { edgeScroll, track } from './track';
+import { edgeScroll, track, trackTwo, type Finger } from './track';
 
 /** Marks and handles change all the time. The page behind them is only drawn again when it changes. */
 const Site = memo(SitePage);
@@ -357,17 +357,37 @@ export function Canvas() {
     return { kind: 'object', objectId: id };
   };
 
-  /** Turning the scene, moving an object or pulling a handle. A press alone only selects. */
+  /**
+   * Turning the scene, moving an object or pulling a handle. A press alone only selects. A second
+   * finger takes over from the first: together they move the picture and bring the camera closer.
+   */
+  const held = useRef<{ finger: Finger; leave(): void } | null>(null);
   const take3d = (e: ReactPointerEvent) => {
     const it = tool.current;
     if (!it) return;
     const from = e.nativeEvent;
+    if (!from.isPrimary) {
+      const one = held.current;
+      if (!one) return;
+      held.current = null;
+      one.leave();
+      it.cancel();
+      return trackTwo([one.finger, from], {
+        move: ({ x, y, spread }) => it.pinch(x, y, spread),
+        end: () => it.up(),
+        cancel: () => it.cancel(),
+      });
+    }
     const hit = pick3d(from);
     const other =
       objectId && hit?.kind === 'object' && hit.objectId !== objectId ? hit.objectId : null;
     it.down(from);
     const grabbed = it.grabbed;
-    track(from, {
+    const lifted = (then: () => void) => () => {
+      held.current = null;
+      then();
+    };
+    const leave = track(from, {
       begin: () => {
         // Another object is dragged right away, without a click to select it first
         if (!other || grabbed) return;
@@ -375,11 +395,15 @@ export function Canvas() {
         it.down(from);
         s.select({ kind: 'object', objectId: other });
       },
-      move: (m) => it.move(m),
-      end: () => it.up(),
-      press: () => it.cancel(),
-      cancel: () => it.cancel(),
+      move: (m) => {
+        if (held.current) held.current.finger = m;
+        it.move(m);
+      },
+      end: lifted(() => it.up()),
+      press: lifted(() => it.cancel()),
+      cancel: lifted(() => it.cancel()),
     });
+    held.current = { finger: from, leave };
   };
 
   /* ---- moving around: wheel, pinch, Space ---- */

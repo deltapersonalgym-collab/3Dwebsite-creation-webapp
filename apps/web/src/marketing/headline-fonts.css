@@ -1,19 +1,19 @@
 /* Written by `pnpm fonts:build`. Do not edit. */
 @font-face {
   font-family: 'Voxigon Headline ja';
-  src: url('/fonts/headline-ja-b9a998274e.woff2') format('woff2');
+  src: url('/fonts/headline-ja-8867555b99.woff2') format('woff2');
   font-weight: 100 900;
   font-display: swap;
 }
 @font-face {
   font-family: 'Voxigon Headline en';
-  src: url('/fonts/headline-en-131bb992f9.woff2') format('woff2');
+  src: url('/fonts/headline-en-6a793e93e6.woff2') format('woff2');
   font-weight: 100 900;
   font-display: swap;
 }
 @font-face {
   font-family: 'Voxigon Headline ko';
-  src: url('/fonts/headline-ko-36218d098e.woff2') format('woff2');
+  src: url('/fonts/headline-ko-fd558e2ca3.woff2') format('woff2');
   font-weight: 100 900;
   font-display: swap;
 }

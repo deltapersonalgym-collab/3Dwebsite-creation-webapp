@@ -2253,6 +2253,10 @@ span.vx-twisty {
   cursor: default;
 }
 /* What visitors press to stop the motion has no use while it stands still, and lies under the bar */
+/* While the 3D is selected, a finger on it moves the 3D and not the page */
+.vx-page[data-hands] .site-scene__stage {
+  touch-action: none;
+}
 .vx-page[data-hands] .site-scene__controls {
   visibility: hidden;
 }
@@ -2407,8 +2411,22 @@ span.vx-twisty {
   bottom: 12px;
   left: 8px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 8px;
+}
+/* The canvas of a phone is narrower than a long name and all of its actions */
+.vx-scenebar .vx-actionbar {
+  max-width: 100%;
+}
+.vx-actionbar > :not(.vx-actionbar__name) {
+  flex: none;
+}
+.vx-actionbar__name {
+  min-width: 0;
+}
+.vx-studio[data-narrow] .vx-actionbar__spare {
+  display: none;
 }
 .vx-hint {
   max-width: min(440px, 100%);
@@ -2424,6 +2442,17 @@ span.vx-twisty {
 }
 .vx-hint:lang(ko) {
   word-break: keep-all;
+}
+.vx-hint__touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  .vx-hint__touch {
+    display: inline;
+  }
+  .vx-hint__mouse {
+    display: none;
+  }
 }
 .vx-pad {
   position: absolute;
