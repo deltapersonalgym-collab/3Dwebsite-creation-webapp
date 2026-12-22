@@ -5,6 +5,8 @@
 export const HANDLED_STRIPE_EVENTS = [
   'checkout.session.completed',
   'checkout.session.expired',
+  // The customer chose another card in the portal (T-90)
+  'customer.updated',
   'customer.subscription.created',
   'customer.subscription.updated',
   'customer.subscription.deleted',

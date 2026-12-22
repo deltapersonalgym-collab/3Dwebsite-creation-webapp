@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '@/components/Dialog';
 import {
@@ -15,6 +16,7 @@ import { apiFetch, ApiError } from '@/lib/api-client';
 import { isPaidPlanKey, type BillingInterval, type PaidPlanKey } from '@/server/billing/plans';
 
 type State = BillingOverview['account']['state'];
+const isUnpaid = (s: State) => s === 'past_due' || s === 'restricted';
 
 const STATE_BADGE: Record<State, string> = {
   unmanaged: '',
@@ -281,6 +283,7 @@ export function BillingClient({
   const t = useT();
   const locale = useLocale();
   const date = useDate();
+  const router = useRouter();
   const [o, setO] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string } | null>(
@@ -296,12 +299,38 @@ export function BillingClient({
 
   const reload = async () => setO(await apiFetch<BillingOverview>(base));
 
+  /** The customer may have chosen another card. It pays the latest invoice right away, so say how that went */
+  async function backFromPortal() {
+    setBusy('portal-return');
+    try {
+      const now = await apiFetch<BillingOverview>(`${base}/refresh`, { body: {} });
+      setO(now);
+      if (!isUnpaid(initial.account.state)) return;
+      if (isUnpaid(now.account.state)) {
+        setMessage({ kind: 'warn', text: t('org.billing.stillUnpaid') });
+      } else {
+        setMessage({ kind: 'ok', text: t('org.billing.paymentConfirmed') });
+        // The notice above every page comes from the server
+        router.refresh();
+      }
+    } catch {
+      // The page shows the last known state, and the notification of the payment service will change it
+    } finally {
+      setBusy(null);
+    }
+  }
+
   // 決済画面から戻ったとき：通知を待たずに契約を取り直す
   const returned = useRef(false);
   useEffect(() => {
     if (returned.current) return;
     returned.current = true;
     const q = new URLSearchParams(window.location.search);
+    if (q.get('portal') === 'return') {
+      window.history.replaceState(null, '', `/app/${orgSlug}/billing`);
+      void backFromPortal();
+      return;
+    }
     const result = q.get('checkout');
     if (!result) return;
     window.history.replaceState(null, '', `/app/${orgSlug}/billing`);
@@ -441,7 +470,7 @@ export function BillingClient({
   const manual = a.source === 'manual';
   const canAct = o.managed && o.canManage && !manual && !a.purged;
   const limits = a.limits;
-  const unpaid = a.state === 'past_due' || a.state === 'restricted';
+  const unpaid = isUnpaid(a.state);
   const yearly = o.plans.some((p) => p.prices && p.prices.year.state !== 'not_offered');
   const freeOver = o.plans.find((p) => p.key === 'free')?.overLimits ?? [];
 
@@ -458,6 +487,11 @@ export function BillingClient({
       {busy === 'confirm' && (
         <div role="status" className="adm-alert adm-alert--warn">
           {t('org.billing.confirming')}
+        </div>
+      )}
+      {busy === 'portal-return' && unpaid && (
+        <div role="status" className="adm-alert adm-alert--warn">
+          {t('org.billing.checkingPayment')}
         </div>
       )}
 

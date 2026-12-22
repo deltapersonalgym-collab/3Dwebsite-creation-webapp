@@ -201,6 +201,7 @@ export const BILLING_MAILS = {
       lines: [
         `「${m.org}」のご請求のお支払いができませんでした。`,
         `${m.date(m.until)}までに支払い方法を更新してください。それまでは今まで通り利用できます。`,
+        '更新すると、最新のご請求を新しい支払い方法ですぐに支払います。',
         '期限を過ぎると、公開中のサイトの表示は続けたまま、公開・AI・サイト等の追加を止めます。',
         `支払い方法の更新：${m.url}`,
       ],
@@ -210,6 +211,7 @@ export const BILLING_MAILS = {
       lines: [
         `The payment for “${m.org}” did not go through.`,
         `Update your payment method by ${m.date(m.until)}. Until then everything keeps working.`,
+        'The latest invoice is then charged to the new payment method right away.',
         'After that date publishing, AI and adding sites or members are paused. Published sites stay online.',
         `Update the payment method: ${m.url}`,
       ],
@@ -219,6 +221,7 @@ export const BILLING_MAILS = {
       lines: [
         `“${m.org}”의 청구 금액이 결제되지 않았습니다.`,
         `${m.date(m.until)}까지 결제 수단을 업데이트해 주세요. 그때까지는 지금처럼 사용할 수 있습니다.`,
+        '업데이트하면 최신 청구 금액이 새 결제 수단으로 바로 결제됩니다.',
         '기한이 지나면 공개 중인 사이트의 표시는 유지하고 공개·AI·사이트 등의 추가를 중지합니다.',
         `결제 수단 업데이트: ${m.url}`,
       ],
@@ -345,7 +348,8 @@ export const BILLING_MAILS = {
       lines: [
         `「${m.org}」のお支払いが確認できないため、公開・AI・サイト等の追加を停止しました。`,
         '公開中のサイトの表示と、下書きの編集は続けられます。',
-        `支払い方法を更新すると、すぐに再開します：${m.url}`,
+        '支払い方法を更新すると、最新のご請求を新しい支払い方法で支払い、確認でき次第すぐに再開します。',
+        `支払い方法の更新：${m.url}`,
       ],
     }),
     en: (m) => ({
@@ -353,7 +357,8 @@ export const BILLING_MAILS = {
       lines: [
         `The payment for “${m.org}” is still open, so publishing, AI and additions are paused.`,
         'Published sites stay online and you can keep editing drafts.',
-        `Everything resumes as soon as you update the payment method: ${m.url}`,
+        'When you update your payment method, the latest invoice is charged to it, and everything resumes as soon as the payment goes through.',
+        `Update the payment method: ${m.url}`,
       ],
     }),
     ko: (m) => ({
@@ -361,7 +366,8 @@ export const BILLING_MAILS = {
       lines: [
         `“${m.org}”의 결제를 확인하지 못해 공개·AI·사이트 등의 추가를 중지했습니다.`,
         '공개 중인 사이트의 표시와 초안 편집은 계속할 수 있습니다.',
-        `결제 수단을 업데이트하면 바로 다시 사용할 수 있습니다: ${m.url}`,
+        '결제 수단을 업데이트하면 최신 청구 금액이 새 결제 수단으로 결제되고, 결제가 확인되면 바로 다시 사용할 수 있습니다.',
+        `결제 수단 업데이트: ${m.url}`,
       ],
     }),
   }),

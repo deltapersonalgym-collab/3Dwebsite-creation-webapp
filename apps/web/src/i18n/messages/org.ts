@@ -185,9 +185,9 @@ export const org = defineMessages({
         cancelingFree:
           '{date} に有料の契約が終わり、Free プランに移ります。サイトは公開したままです。解約の予約はいつでも取り消せます。',
         pastDue:
-          'お支払いを確認できませんでした。{date} までに支払い方法を更新してください。期限を過ぎると、公開・AI・追加を止めます（公開中のサイトはそのまま表示されます）。',
+          'お支払いを確認できませんでした。{date} までに支払い方法を更新してください。更新すると、最新の請求を新しい支払い方法ですぐに支払います。期限を過ぎると、公開・AI・追加を止めます（公開中のサイトはそのまま表示されます）。',
         restricted:
-          'お支払いが確認できないため、公開・AI・サイトやメンバーの追加を止めています。公開中のサイトの表示と編集は続けられます。支払い方法を更新すると、すぐに元に戻ります。',
+          'お支払いが確認できないため、公開・AI・サイトやメンバーの追加を止めています。公開中のサイトの表示と編集は続けられます。支払い方法を更新すると、最新の請求を新しい支払い方法で支払い、確認でき次第すぐに元に戻ります。',
         purged:
           '契約が終了し、保持期間を過ぎたため、サイト・素材を削除しました。続けて使うには新しい組織を作成してください。',
         ended:
@@ -251,6 +251,10 @@ export const org = defineMessages({
         '今の利用量が Free の上限を超えているため、続けるには有料のプランの申し込みが必要です：{items}',
       continuedFree: 'Free プランに移りました。公開していたサイトは元に戻りました。',
       confirming: 'お申し込みの状態を確認しています…',
+      checkingPayment: 'お支払いの状態を確認しています…',
+      paymentConfirmed: 'お支払いを確認しました。これまでどおり使えます。',
+      stillUnpaid:
+        'お支払いはまだ確認できていません。支払い方法を更新してもこの表示になるときは、別の支払い方法を登録するか、下の請求書から支払ってください。',
       current: '現在の契約',
       plan: 'プラン：{plan}',
       noPlanEnded: 'なし（契約終了）',
@@ -691,9 +695,9 @@ export const org = defineMessages({
         cancelingFree:
           'Your paid plan ends on {date} and you move to the Free plan. Your site stays online. You can undo the cancellation at any time.',
         pastDue:
-          'We could not confirm your payment. Please update your payment method by {date}. After that, publishing, AI and adding new items will be paused (published sites stay online).',
+          'We could not confirm your payment. Please update your payment method by {date}: the latest invoice is then charged to it right away. After that date, publishing, AI and adding new items will be paused (published sites stay online).',
         restricted:
-          'Publishing, AI and adding sites or members are paused because payment could not be confirmed. Published sites stay online and you can keep editing. Once you update your payment method, everything is restored right away.',
+          'Publishing, AI and adding sites or members are paused because payment could not be confirmed. Published sites stay online and you can keep editing. When you update your payment method, the latest invoice is charged to it, and everything is restored as soon as the payment goes through.',
         purged:
           'Your plan ended and the retention period has passed, so sites and assets were deleted. To keep using the service, create a new organization.',
         ended:
@@ -759,6 +763,10 @@ export const org = defineMessages({
         'Your usage exceeds the Free limits, so you need a paid plan to continue: {items}',
       continuedFree: 'You are now on the Free plan. Your published site is back online.',
       confirming: 'Checking the status of your subscription…',
+      checkingPayment: 'Checking your payment…',
+      paymentConfirmed: 'Your payment went through. You can keep using everything as before.',
+      stillUnpaid:
+        'We still could not confirm your payment. If you have already updated your payment method, add a different one or pay from the invoice below.',
       current: 'Current plan',
       plan: 'Plan: {plan}',
       noPlanEnded: 'None (plan ended)',
@@ -1195,9 +1203,9 @@ export const org = defineMessages({
         cancelingFree:
           '{date}에 유료 계약이 끝나고 Free 요금제로 바뀝니다. 사이트는 계속 공개됩니다. 해지 예약은 언제든지 취소할 수 있습니다.',
         pastDue:
-          '결제를 확인하지 못했습니다. {date}까지 결제 수단을 업데이트해 주세요. 기한이 지나면 공개·AI·추가 기능이 중지됩니다(공개 중인 사이트는 그대로 표시됩니다).',
+          '결제를 확인하지 못했습니다. {date}까지 결제 수단을 업데이트해 주세요. 업데이트하면 최신 청구 금액이 새 결제 수단으로 바로 결제됩니다. 기한이 지나면 공개·AI·추가 기능이 중지됩니다(공개 중인 사이트는 그대로 표시됩니다).',
         restricted:
-          '결제를 확인할 수 없어 공개·AI·사이트와 멤버 추가를 중지했습니다. 공개 중인 사이트의 표시와 편집은 계속할 수 있습니다. 결제 수단을 업데이트하면 바로 원래대로 돌아갑니다.',
+          '결제를 확인할 수 없어 공개·AI·사이트와 멤버 추가를 중지했습니다. 공개 중인 사이트의 표시와 편집은 계속할 수 있습니다. 결제 수단을 업데이트하면 최신 청구 금액이 새 결제 수단으로 결제되고, 결제가 확인되면 바로 원래대로 돌아갑니다.',
         purged:
           '계약이 종료되고 보관 기간이 지나 사이트와 소재를 삭제했습니다. 계속 사용하려면 새 조직을 만들어 주세요.',
         ended:
@@ -1261,6 +1269,10 @@ export const org = defineMessages({
         '현재 이용량이 Free 한도를 넘어 계속 사용하려면 유료 요금제를 신청해야 합니다: {items}',
       continuedFree: 'Free 요금제로 바뀌었습니다. 공개했던 사이트가 다시 표시됩니다.',
       confirming: '신청 상태를 확인하고 있습니다…',
+      checkingPayment: '결제 상태를 확인하고 있습니다…',
+      paymentConfirmed: '결제를 확인했습니다. 지금까지처럼 사용할 수 있습니다.',
+      stillUnpaid:
+        '결제를 아직 확인하지 못했습니다. 결제 수단을 업데이트한 뒤에도 이 안내가 보이면 다른 결제 수단을 등록하거나 아래 청구서에서 결제해 주세요.',
       current: '현재 계약',
       plan: '요금제: {plan}',
       noPlanEnded: '없음(계약 종료)',

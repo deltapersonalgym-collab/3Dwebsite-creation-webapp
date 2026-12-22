@@ -3,7 +3,8 @@
 -- 1. Rename the plan keys starter → personal and business → team in every column that stores one
 --    (billing_accounts.plan and billing_accounts.checkout_plan). The CHECK constraints at the end refuse the old keys
 --    from then on. audit_events.data is the append-only history of what happened and stays as it was written.
--- 2. New columns of billing_accounts for the interval, a scheduled change, the end of a contract and agreed limits.
+-- 2. New columns of billing_accounts for the interval, the card, a scheduled change, the end of a contract and agreed
+--    limits.
 -- 3. sales_inquiries: no tenant, readable by system-level code only.
 CREATE TYPE "public"."sales_inquiry_status" AS ENUM('new', 'contacted', 'closed');--> statement-breakpoint
 CREATE TABLE "sales_inquiries" (
@@ -22,6 +23,7 @@ CREATE TABLE "sales_inquiries" (
 );
 --> statement-breakpoint
 ALTER TABLE "billing_accounts" ADD COLUMN "billing_interval" text;--> statement-breakpoint
+ALTER TABLE "billing_accounts" ADD COLUMN "stripe_payment_method" text;--> statement-breakpoint
 ALTER TABLE "billing_accounts" ADD COLUMN "checkout_interval" text;--> statement-breakpoint
 ALTER TABLE "billing_accounts" ADD COLUMN "scheduled_plan" text;--> statement-breakpoint
 ALTER TABLE "billing_accounts" ADD COLUMN "scheduled_interval" text;--> statement-breakpoint

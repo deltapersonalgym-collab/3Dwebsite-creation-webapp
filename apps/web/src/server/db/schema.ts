@@ -1399,6 +1399,11 @@ export const billingAccounts = pgTable(
     stripeCustomerId: text('stripe_customer_id'),
     stripeSubscriptionId: text('stripe_subscription_id'),
     stripePriceId: text('stripe_price_id'),
+    /**
+     * The card in force at Stripe (its ID, no card data). Compared with the two places where Stripe keeps a card, it
+     * tells which of them the customer changed (T-90).
+     */
+    stripePaymentMethod: text('stripe_payment_method'),
     /** 決済サービスの契約の状態（active・past_due・canceled など、そのまま写す） */
     subscriptionStatus: text('subscription_status'),
     currentPeriodStart: timestamp('current_period_start', { withTimezone: true }),

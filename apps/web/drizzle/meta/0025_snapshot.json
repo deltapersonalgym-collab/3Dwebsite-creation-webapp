@@ -1247,6 +1247,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "stripe_payment_method": {
+          "name": "stripe_payment_method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "subscription_status": {
           "name": "subscription_status",
           "type": "text",

@@ -387,11 +387,29 @@ describe('change of plan and interval', () => {
     expect(ov.invoices!.map((i) => i.status).sort()).toEqual(['open', 'paid']);
     expect(b.charged(customer)).toBe(1_980);
 
-    await b.fake.updateCard(customer);
+    await b.fake.payOnInvoicePage(failed.details.payUrl);
     await b.runJobs();
     expect(await b.state(o.org.id)).toMatchObject({ state: 'active', plan: 'team' });
     expect(b.charged(customer)).toBeGreaterThan(7_900);
     expect(await b.mails(o.user.email, 'billing.plan_changed')).toHaveLength(1);
+  });
+
+  it('charges another card only when the change is confirmed again', async () => {
+    const o = await owner('別のカードで変更');
+    const { customer } = await b.subscribe(o, 'personal');
+    b.fake.setCardFails(customer, true);
+    await expect(changePlan(o.ctx, { plan: 'team' })).rejects.toMatchObject({
+      code: 'plan_change_payment_failed',
+    });
+    // The contract itself is paid, so a new card is no order to pay for the higher plan
+    await b.fake.updateCard(customer);
+    await b.runJobs();
+    expect(await b.state(o.org.id)).toMatchObject({ state: 'active', plan: 'personal' });
+    expect(b.charged(customer)).toBe(1_980);
+    expect((await changePlan(o.ctx, { plan: 'team' })).account.plan).toBe('team');
+    await b.runJobs();
+    // The first attempt cannot be paid a second time
+    expect((await invoicesOf(o)).map((i) => i.status).sort()).toEqual(['paid', 'paid', 'void']);
   });
 
   it('works on the state at Stripe, not on a state that is behind', async () => {
@@ -665,7 +683,7 @@ describe('customer portal', () => {
       b.fake.apiCalls.filter((c) => c.path === '/v1/billing_portal/sessions').at(-1);
     expect(last()!.params).toMatchObject({
       locale: 'ko',
-      return_url: `http://127.0.0.1:3999/app/${o.org.slug}/billing`,
+      return_url: `http://127.0.0.1:3999/app/${o.org.slug}/billing?portal=return`,
     });
     expect(last()!.params.configuration).toBeUndefined();
     const c = b.fake.newPortalConfiguration();

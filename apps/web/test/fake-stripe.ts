@@ -66,9 +66,16 @@ interface Customer {
   /** Negative: credit that the next invoice uses */
   balance: number;
   metadata: Meta;
-  /** 試験用：このカードは支払いに失敗する */
-  cardFails: boolean;
+  /** The card of every subscription without one of its own. The customer portal changes only this one */
+  invoice_settings: { default_payment_method: string | null };
   created: number;
+}
+
+/** A saved card. `works` is the answer of the bank, which a test can change */
+interface PaymentMethod {
+  id: string;
+  customer: string;
+  works: boolean;
 }
 
 interface Session {
@@ -116,6 +123,8 @@ interface Subscription {
   ended_at: number | null;
   items: { object: 'list'; data: [SubscriptionItem]; has_more: false; total_count: 1 };
   default_tax_rates: { id: string; object: 'tax_rate' }[];
+  /** Charged before the default of the customer. Checkout stores the card here */
+  default_payment_method: string | null;
   metadata: Meta;
   latest_invoice: string | null;
   pending_update: PendingUpdate | null;
@@ -335,6 +344,7 @@ export class FakeStripe {
   readonly products = new Map<string, Product>();
   readonly prices = new Map<string, Price>();
   readonly customers = new Map<string, Customer>();
+  readonly paymentMethods = new Map<string, PaymentMethod>();
   readonly sessions = new Map<string, Session>();
   readonly subscriptions = new Map<string, Subscription>();
   readonly schedules = new Map<string, Schedule>();
@@ -364,6 +374,7 @@ export class FakeStripe {
   private dropNext = 0;
   private failApi: { count: number; status: number; match?: RegExp } = { count: 0, status: 500 };
   private invoiceSeq = 0;
+  private invoiceNumber = 0;
   private server = http.createServer((req, res) => {
     void this.handle(req, res).catch((err) => {
       res.writeHead(500, { 'content-type': 'application/json' });
@@ -406,8 +417,11 @@ export class FakeStripe {
   // Test controls
   // -------------------------------------------------------------------------
 
+  /** From now on the bank declines (or accepts) every card the customer has saved so far */
   setCardFails(customerId: string, fails: boolean) {
-    this.customer(customerId).cardFails = fails;
+    this.customer(customerId);
+    for (const card of this.paymentMethods.values())
+      if (card.customer === customerId) card.works = !fails;
   }
 
   /** 通知を保留する（flush で順番を指定して配信） */
@@ -442,8 +456,9 @@ export class FakeStripe {
 
   /**
    * The renewal date arrives. The subscription moves into the past by the rest of its period, so the old period ends
-   * now and the new one starts now. A failing card makes it past_due, a second missed renewal unpaid. A subscription
-   * with an end date ends, and a schedule moves on to its next phase.
+   * now and the new one starts now. A failing card makes it past_due. If it still fails until the next renewal, the
+   * retries are over and the subscription is unpaid (the setting that docs/OPERATIONS.md asks for): it gets invoices, but
+   * they stay drafts. A subscription with an end date ends, and a schedule moves on to its next phase.
    */
   async advance(subscriptionId: string) {
     const sub = this.subscription(subscriptionId);
@@ -466,6 +481,11 @@ export class FakeStripe {
       }
     }
     if (sub.pending_update) await this.dropPendingUpdate(sub);
+    if (sub.status === 'past_due') {
+      const inv = this.newestInvoice(sub);
+      const paid = inv?.status === 'open' && (await this.collect(inv, sub));
+      if (!paid) sub.status = 'unpaid';
+    }
 
     if (sub.cancel_at_period_end || (sub.cancel_at && sub.cancel_at <= item.current_period_end)) {
       await this.end(sub);
@@ -495,15 +515,17 @@ export class FakeStripe {
       item.price,
     );
     await this.emit('customer.subscription.updated', sub);
-    const inv = this.createInvoice(sub, [this.fullLine(sub)], 'subscription_cycle');
+    const inv = this.createDraft(sub, [this.fullLine(sub)], 'subscription_cycle');
+    if (sub.status !== 'unpaid') this.finalize(inv);
     await this.emit('invoice.created', inv);
-    await this.collect(inv, sub);
+    if (sub.status !== 'unpaid') await this.collect(inv, sub);
     return sub;
   }
 
   /** 決済画面を通さずに契約を作る（二重の申込の再現） */
   async createSubscriptionDirect(customerId: string, priceId: string, metadata: Meta) {
     const sub = this.newSubscription(customerId, priceId, metadata);
+    sub.default_payment_method = this.newCard(customerId).id;
     const inv = this.createInvoice(sub, [this.fullLine(sub)], 'subscription_create');
     this.pay(inv);
     sub.status = 'active';
@@ -517,11 +539,11 @@ export class FakeStripe {
     const s = this.sessions.get(sessionId);
     if (!s) throw new Error(`no session ${sessionId}`);
     if (s.status !== 'open') return { ok: false as const, reason: s.status };
-    if (outcome === 'decline' || this.customer(s.customer).cardFails) {
-      return { ok: false as const, reason: 'card_declined' };
-    }
+    if (outcome === 'decline') return { ok: false as const, reason: 'card_declined' };
     const data = this.sessionData.get(sessionId)!;
     const sub = this.newSubscription(s.customer, data.price, data.metadata, data.taxRates);
+    // Assumption: the documentation says that Checkout saves the card, not where. It is known to be the subscription
+    sub.default_payment_method = this.newCard(s.customer).id;
     const inv = this.createInvoice(sub, [this.fullLine(sub)], 'subscription_create');
     this.pay(inv);
     sub.status = 'active';
@@ -539,13 +561,38 @@ export class FakeStripe {
     };
   }
 
-  /** 支払い方法の更新：有効なカードにして、未払いの請求を払い直す */
-  async updateCard(customerId: string) {
-    this.setCardFails(customerId, false);
-    for (const inv of this.invoices.values()) {
-      if (inv.customer !== customerId || inv.status !== 'open') continue;
-      await this.payOpenInvoice(inv);
-    }
+  /**
+   * The customer enters another card in the portal, or chooses a saved one. That changes the default of the customer and
+   * nothing else: the subscription keeps its own card, and open invoices wait for the next retry.
+   */
+  async updateCard(
+    customerId: string,
+    { works = true, saved }: { works?: boolean; saved?: string } = {},
+  ) {
+    const customer = this.customer(customerId);
+    const card = saved ?? this.newCard(customerId, works).id;
+    customer.invoice_settings.default_payment_method = card;
+    await this.emit('customer.updated', customer);
+    return card;
+  }
+
+  /** An operator chooses another card for the subscription in the Dashboard */
+  async setCardInDashboard(subscriptionId: string, works = true) {
+    const sub = this.subscription(subscriptionId);
+    sub.default_payment_method = this.newCard(sub.customer, works).id;
+    await this.emit('customer.subscription.updated', sub);
+    return sub.default_payment_method;
+  }
+
+  /**
+   * The customer pays on the hosted invoice page with a card that works. Stripe saves such a card only for a customer
+   * without a default card, which ours have since their first synchronization.
+   */
+  async payOnInvoicePage(url: string) {
+    const inv = [...this.invoices.values()].find((i) => i.hosted_invoice_url === url);
+    if (!inv) throw new Error(`no invoice at ${url}`);
+    if (inv.status === 'open')
+      await this.collect(inv, this.subscription(subscriptionOf(inv)), { works: true });
   }
 
   /** The customer cancels outside our screens (Dashboard). Flexible billing sets `cancel_at` only */
@@ -564,6 +611,26 @@ export class FakeStripe {
     const c = this.customers.get(cid);
     if (!c) throw missing('customer', cid);
     return c;
+  }
+  private newCard(customer: string, works = true): PaymentMethod {
+    this.customer(customer);
+    const card = { id: id('pm'), customer, works };
+    this.paymentMethods.set(card.id, card);
+    return card;
+  }
+  /** The card named in a request. It has to belong to the customer */
+  private cardOf(customer: string, pm: unknown, param: string): string {
+    const card = this.paymentMethods.get(String(pm));
+    if (card?.customer !== customer)
+      throw invalid(`No such PaymentMethod: '${String(pm)}'`, param, 'resource_missing');
+    return card.id;
+  }
+  /** The card Stripe charges: the one of the subscription, then the default of the customer */
+  private cardInForce(sub: Subscription): PaymentMethod | undefined {
+    const pm =
+      sub.default_payment_method ??
+      this.customer(sub.customer).invoice_settings.default_payment_method;
+    return pm ? this.paymentMethods.get(pm) : undefined;
   }
   private price(pid: string): Price {
     const p = this.prices.get(pid);
@@ -687,6 +754,7 @@ export class FakeStripe {
         total_count: 1,
       },
       default_tax_rates: taxRates.map(taxRate),
+      default_payment_method: null,
       metadata: { ...metadata },
       latest_invoice: null,
       pending_update: null,
@@ -811,9 +879,12 @@ export class FakeStripe {
   }
 
   private createInvoice(sub: Subscription, lines: InvoiceLine[], reason: string): Invoice {
+    return this.finalize(this.createDraft(sub, lines, reason));
+  }
+
+  private createDraft(sub: Subscription, lines: InvoiceLine[], reason: string): Invoice {
     this.invoiceSeq += 1;
-    const customer = this.customer(sub.customer);
-    const a = this.amounts(customer, lines);
+    const a = this.amounts(this.customer(sub.customer), lines);
     const item = sub.items.data[0];
     const inv: Invoice = {
       id: id('in'),
@@ -823,10 +894,11 @@ export class FakeStripe {
         type: 'subscription_details',
         subscription_details: { subscription: sub.id, metadata: { ...sub.metadata } },
       },
-      number: `TEST-${String(this.invoiceSeq).padStart(4, '0')}`,
-      status: 'open',
+      number: null,
+      status: 'draft',
       currency: 'jpy',
       ...a,
+      ending_balance: null,
       amount_paid: 0,
       amount_remaining: a.amount_due,
       attempt_count: 0,
@@ -834,15 +906,35 @@ export class FakeStripe {
       lines: { object: 'list', data: lines, has_more: false, total_count: lines.length },
       period_start: item.current_period_start,
       period_end: item.current_period_end,
-      hosted_invoice_url: `${this.url}/invoice/${this.invoiceSeq}`,
+      hosted_invoice_url: null,
       invoice_pdf: null,
       created: now() + this.invoiceSeq,
       livemode: false,
     };
-    customer.balance = a.ending_balance;
     this.invoices.set(inv.id, inv);
     sub.latest_invoice = inv.id;
     return inv;
+  }
+
+  /** The invoice gets its number and its page, and uses up the credit of the customer */
+  private finalize(inv: Invoice): Invoice {
+    this.invoiceNumber += 1;
+    const customer = this.customer(inv.customer);
+    const a = this.amounts(customer, inv.lines.data);
+    customer.balance = a.ending_balance;
+    return Object.assign(inv, a, {
+      amount_remaining: a.amount_due,
+      status: 'open',
+      number: `TEST-${String(this.invoiceNumber).padStart(4, '0')}`,
+      hosted_invoice_url: `${this.url}/invoice/${this.invoiceNumber}`,
+    } satisfies Partial<Invoice>);
+  }
+
+  /** The invoice that decides the status of the subscription: "the most recent non-voided invoice" */
+  private newestInvoice(sub: Subscription): Invoice | undefined {
+    return [...this.invoices.values()]
+      .filter((i) => subscriptionOf(i) === sub.id && i.status !== 'void')
+      .sort((a, b) => b.created - a.created)[0];
   }
 
   private pay(inv: Invoice) {
@@ -862,38 +954,33 @@ export class FakeStripe {
       });
   }
 
-  /** 請求を払う（失敗なら未払い） */
-  private async collect(inv: Invoice, sub: Subscription) {
-    if (this.customer(inv.customer).cardFails && inv.amount_due > 0) {
+  /**
+   * One attempt to pay an open invoice: at the renewal, as a retry, by API or on the hosted invoice page. A change that
+   * waited for this payment is applied.
+   */
+  private async collect(
+    inv: Invoice,
+    sub: Subscription,
+    card: { works: boolean } | undefined = this.cardInForce(sub),
+  ): Promise<boolean> {
+    const waiting = !!sub.pending_update && sub.latest_invoice === inv.id;
+    if (inv.amount_due > 0 && !card?.works) {
       inv.attempt_count += 1;
       await this.emit('invoice.payment_failed', inv);
-      if (sub.status !== 'canceled') {
-        // 2回目の未払いで unpaid（Stripe の「未払いのままにする」設定に相当）
-        sub.status = sub.status === 'past_due' ? 'unpaid' : 'past_due';
+      if (sub.status === 'active' && !waiting) {
+        sub.status = 'past_due';
         await this.emit('customer.subscription.updated', sub);
       }
       return false;
     }
     this.pay(inv);
+    if (waiting) this.applyPendingUpdate(sub, inv);
     await this.emit('invoice.paid', inv);
-    if (sub.status === 'past_due' || sub.status === 'unpaid') {
-      sub.status = 'active';
-      await this.emit('customer.subscription.updated', sub);
-    }
+    const settled =
+      (sub.status === 'past_due' || sub.status === 'unpaid') && this.newestInvoice(sub) === inv;
+    if (settled) sub.status = 'active';
+    if (waiting || settled) await this.emit('customer.subscription.updated', sub);
     return true;
-  }
-
-  /** The open invoice is paid later (new card, or the hosted invoice page). A change that waited for it is applied */
-  private async payOpenInvoice(inv: Invoice) {
-    const sub = this.subscription(inv.parent.subscription_details.subscription);
-    if (sub.pending_update && sub.latest_invoice === inv.id) {
-      this.pay(inv);
-      this.applyPendingUpdate(sub, inv);
-      await this.emit('invoice.paid', inv);
-      await this.emit('customer.subscription.updated', sub);
-      return;
-    }
-    await this.collect(inv, sub);
   }
 
   private readonly pendingChanges = new Map<
@@ -1054,6 +1141,7 @@ export class FakeStripe {
       if (what === 'state' && method === 'GET')
         return json(200, {
           customers: [...this.customers.values()],
+          paymentMethods: [...this.paymentMethods.values()],
           subscriptions: [...this.subscriptions.values()],
           schedules: [...this.schedules.values()],
           invoices: [...this.invoices.values()],
@@ -1066,7 +1154,7 @@ export class FakeStripe {
         return json(200, { ok: true });
       }
       if (what === 'update-card') {
-        await this.updateCard(String(body.customer));
+        await this.updateCard(String(body.customer), { works: !body.fails });
         return json(200, { ok: true });
       }
       if (what === 'advance') return json(200, await this.advance(String(body.subscription)));
@@ -1140,7 +1228,7 @@ export class FakeStripe {
       if (!c) return html(404, '<p>見つかりません</p>');
       const back = u.searchParams.get('return') ?? '';
       if (portalPage[2] && method === 'POST') {
-        await this.updateCard(c.id);
+        await this.updateCard(c.id, { works: parseForm(raw).outcome !== 'decline' });
         return redirect(`/portal/${c.id}?return=${encodeURIComponent(back)}&updated=1`);
       }
       const subs = [...this.subscriptions.values()].filter((x) => x.customer === c.id);
@@ -1153,7 +1241,15 @@ export class FakeStripe {
           (u.searchParams.get('updated') ? '<p role="status">支払い方法を更新しました。</p>' : '') +
           `<ul>${subs.map((x) => `<li>${escapeHtml(this.label(x.items.data[0].price))}：${x.status}${x.cancel_at_period_end || x.cancel_at ? '（解約予約）' : ''}</li>`).join('')}</ul>` +
           `<p>未払いの請求：${open.length}件</p>` +
-          `<form method="post" action="/portal/${c.id}/update-card?return=${encodeURIComponent(back)}"><button type="submit">支払い方法を更新する（有効なテストカード）</button></form>` +
+          [
+            ['success', '有効なテストカード'],
+            ['decline', '支払いに失敗するテストカード'],
+          ]
+            .map(
+              ([outcome, card]) =>
+                `<form method="post" action="/portal/${c.id}/update-card?return=${encodeURIComponent(back)}"><input type="hidden" name="outcome" value="${outcome}"><button type="submit">支払い方法を更新する（${card}）</button></form>`,
+            )
+            .join('') +
           `<p><a href="${escapeHtml(back)}">サービスに戻る</a></p>`,
       );
     }
@@ -1163,9 +1259,8 @@ export class FakeStripe {
         i.hosted_invoice_url?.endsWith(`/invoice/${invoicePage[1]}`),
       );
       if (!inv) return html(404, '<p>見つかりません</p>');
-      if (invoicePage[2] && method === 'POST' && inv.status === 'open') {
-        this.setCardFails(inv.customer, false);
-        await this.payOpenInvoice(inv);
+      if (invoicePage[2] && method === 'POST') {
+        await this.payOnInvoicePage(inv.hosted_invoice_url!);
         return redirect(`/invoice/${invoicePage[1]}`);
       }
       return html(
@@ -1232,8 +1327,8 @@ export class FakeStripe {
       body = { error: err.body };
     }
     const text = JSON.stringify(body);
-    // A request that fails validation never started, so its key stays free
-    if (key && status === 200)
+    // A request that fails validation never started, so its key stays free. A declined card is a result
+    if (key && (status === 200 || status === 402))
       this.idempotency.set(key, { path, params: rawParams, status, body: text });
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(text);
@@ -1296,10 +1391,25 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
         preferred_locales: values(p.preferred_locales),
         balance: 0,
         metadata: (p.metadata as Meta) ?? {},
-        cardFails: false,
+        invoice_settings: { default_payment_method: null },
         created: now(),
       };
       this.customers.set(c.id, c);
+      return c;
+    }
+    if ((m = path.match(/^\/v1\/customers\/([^/]+)$/))) {
+      const c = this.customer(m[1]!);
+      if (post) {
+        only(p, ['invoice_settings']);
+        const settings = (p.invoice_settings ?? {}) as Obj;
+        only(settings, ['default_payment_method'], 'invoice_settings');
+        c.invoice_settings.default_payment_method = this.cardOf(
+          c.id,
+          settings.default_payment_method,
+          'invoice_settings[default_payment_method]',
+        );
+        await this.emit('customer.updated', c);
+      }
       return c;
     }
 
@@ -1592,6 +1702,32 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
       if (!inv) throw missing('invoice', m[1]!);
       return inv;
     }
+    if (post && (m = path.match(/^\/v1\/invoices\/([^/]+)\/(finalize|pay)$/))) {
+      const inv = this.invoices.get(m[1]!);
+      if (!inv) throw missing('invoice', m[1]!);
+      const sub = this.subscription(subscriptionOf(inv));
+      // Stripe has more parameters. We rely on what it does without them
+      only(p, []);
+      if (m[2] === 'finalize') {
+        if (inv.status !== 'draft')
+          throw invalid("This invoice is already finalized, you can't re-finalize it.");
+        this.finalize(inv);
+        await this.emit('invoice.finalized', inv);
+        // "If no amount is due after the customer's credit balance is applied, the invoice is marked `status=paid`"
+        if (inv.amount_due === 0) await this.collect(inv, sub);
+        return inv;
+      }
+      if (inv.status === 'paid') throw invalid('Invoice is already paid');
+      if (inv.status !== 'open')
+        throw invalid(`This fake only pays open invoices, not one that is ${inv.status}`);
+      if (!(await this.collect(inv, sub)))
+        throw new ApiFailure(402, {
+          type: 'card_error',
+          code: 'card_declined',
+          message: 'Your card was declined.',
+        });
+      return inv;
+    }
     if (get && path === '/v1/invoice_payments') {
       only(p, ['invoice', 'status', 'payment', 'limit', 'starting_after']);
       return this.list(
@@ -1815,12 +1951,19 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
       'metadata',
       'cancel_at_period_end',
       'cancel_at',
+      'default_payment_method',
       'expand',
     ]);
     const expand = values(p.expand);
     if (sub.status === 'canceled')
       throw invalid(
         'A canceled subscription can only update its cancellation_details and metadata.',
+      );
+    if (p.default_payment_method !== undefined)
+      sub.default_payment_method = this.cardOf(
+        sub.customer,
+        p.default_payment_method,
+        'default_payment_method',
       );
     if (p.cancel_at_period_end !== undefined || p.cancel_at !== undefined) {
       // Assumption: the documentation does not state this, but Stripe refuses it with this message
@@ -1848,7 +1991,7 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
     if (c) {
       if (sub.pending_update) await this.dropPendingUpdate(sub);
       const inv = this.createInvoice(sub, c.change.lines, 'subscription_update');
-      if (this.customer(sub.customer).cardFails && inv.amount_due > 0) {
+      if (inv.amount_due > 0 && !this.cardInForce(sub)?.works) {
         if (p.payment_behavior !== 'pending_if_incomplete')
           throw invalid('This fake only has pending_if_incomplete', 'payment_behavior');
         // The change waits for its payment: the subscription keeps its price and its status
@@ -1938,6 +2081,7 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
 }
 
 const taxRate = (tid: string) => ({ id: tid, object: 'tax_rate' as const });
+const subscriptionOf = (inv: Invoice) => inv.parent.subscription_details.subscription;
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

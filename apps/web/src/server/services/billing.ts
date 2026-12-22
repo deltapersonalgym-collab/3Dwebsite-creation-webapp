@@ -8,6 +8,7 @@
  * - 二重の申込は「申込中の決済画面は組織に1つ」で防ぎ、それでも有料の契約が2つできたら後から来た方を取り消して返金する。
  * - A change to a higher plan happens at once and is prorated. A change to a lower plan, or from yearly to monthly,
  *   waits for the end of the period the customer has paid for (T-84).
+ * - The card chosen last is the one that is charged, wherever it was chosen, and it pays what is open at once (T-90).
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
@@ -648,6 +649,8 @@ export async function changePlan(ctx: OrgContext, input: unknown) {
         return;
       }
       await releaseAttachedSchedule(client, sub);
+      // The customer may come straight from the portal, before the notification about the new card
+      await alignCard(client, account, sub);
       const prorationDate = wanted.prorationDate ?? Math.floor(Date.now() / 1000);
       const updated = await client.changePrice(
         sub,
@@ -839,7 +842,8 @@ export async function createPortalSession(ctx: BillingContext) {
   try {
     const s = await stripeClient(config).createPortalSession({
       customer: account.stripeCustomerId,
-      returnUrl: billingPageUrl(org.slug),
+      // The screen reads the contract again when the customer comes back (refreshBilling)
+      returnUrl: `${billingPageUrl(org.slug)}?portal=return`,
       locale: ctx.locale ?? 'ja',
       configuration: config.STRIPE_PORTAL_CONFIGURATION,
     });
@@ -847,6 +851,17 @@ export async function createPortalSession(ctx: BillingContext) {
   } catch (err) {
     throw stripeFailure(err);
   }
+}
+
+/** Back from the portal: take over what changed there, and pay with a new card, without waiting for the notification */
+export async function refreshBilling(ctx: OrgContext) {
+  requirePermission(ctx, 'billing.manage');
+  try {
+    await syncCustomer(ctx.db, { orgId: ctx.orgId }, 'portal_return');
+  } catch (err) {
+    throw stripeFailure(err);
+  }
+  return getBillingOverview(ctx);
 }
 
 // ---------------------------------------------------------------------------
@@ -919,15 +934,23 @@ export async function syncCustomer(
     if (!customerId || before.source === 'manual') {
       return { orgId, changed: [], from: null, to: null, duplicatesCanceled: [] };
     }
-    const subs = await client.listSubscriptions(customerId);
-    // 主の契約：記録済みの有料の契約 → 最も古い有料の契約 → 最新の契約（解約済み・未完了を含む）
-    const paid = subs.filter((s) => LIVE_PAID.has(s.status)).sort((a, b) => a.created - b.created);
-    const primary =
-      paid.find((s) => s.id === before.stripeSubscriptionId) ??
-      paid[0] ??
-      [...subs].sort((a, b) => b.created - a.created)[0] ??
-      null;
-    const duplicates = paid.filter((s) => s.id !== primary?.id);
+    let { primary, duplicates } = pickSubscription(
+      before,
+      await client.listSubscriptions(customerId),
+    );
+    let card = before.stripePaymentMethod;
+    if (primary && LIVE_PAID.has(primary.status)) {
+      const c = await alignCard(client, before, primary);
+      let settled = true;
+      if (c.replaced && (primary.status === 'past_due' || primary.status === 'unpaid')) {
+        settled = await payNewestInvoice(client, orgId, primary);
+        ({ primary, duplicates } = pickSubscription(
+          before,
+          await client.listSubscriptions(customerId),
+        ));
+      }
+      if (settled) card = c.card;
+    }
 
     const now = new Date();
     // The owner chose Free for the time after the contract. Whether it fits counts when the contract ends
@@ -938,6 +961,7 @@ export async function syncCustomer(
     const next = applySubscription(before, primary, customerId, config, now, {
       toFree: overFree?.length === 0,
     });
+    next.stripePaymentMethod = card;
     // 決済画面での申込が終わったら、申込中の記録を消す
     if (primary && before.checkoutSessionId && LIVE_PAID.has(primary.status)) {
       next.checkoutSessionId = null;
@@ -987,6 +1011,83 @@ export async function syncCustomer(
     await onTransition(tx, orgId, { before, after: after!, fromE, toE, overFree }, config);
     return { orgId, changed, from: fromE.state, to: toE.state, duplicatesCanceled: canceled };
   });
+}
+
+/** 主の契約：記録済みの有料の契約 → 最も古い有料の契約 → 最新の契約（解約済み・未完了を含む） */
+function pickSubscription(before: BillingAccount, subs: StripeSubscription[]) {
+  const paid = subs.filter((s) => LIVE_PAID.has(s.status)).sort((a, b) => a.created - b.created);
+  const primary: StripeSubscription | null =
+    paid.find((s) => s.id === before.stripeSubscriptionId) ??
+    paid[0] ??
+    [...subs].sort((a, b) => b.created - a.created)[0] ??
+    null;
+  return { primary, duplicates: paid.filter((s) => s.id !== primary?.id) };
+}
+
+/**
+ * One card per customer (T-90). Stripe keeps a card in two places and charges the one on the subscription first.
+ * Checkout stores the card there, but the customer portal changes only the default of the customer, so a card replaced
+ * in the portal would never be charged. The place that changed since the last time has the latest choice, and the other
+ * one gets its card. A subscription we have not seen before brings the card of its checkout.
+ *
+ * @returns the card in force, and whether it replaced another one
+ */
+async function alignCard(
+  client: StripeClient,
+  before: BillingAccount,
+  sub: StripeSubscription,
+): Promise<{ card: string | null; replaced: boolean }> {
+  const customer = await client.retrieveCustomer(sub.customer);
+  const onCustomer = customer.invoice_settings?.default_payment_method ?? null;
+  const onSubscription = sub.default_payment_method ?? null;
+  const known = before.stripePaymentMethod;
+  const isNew = sub.id !== before.stripeSubscriptionId;
+  const inPortal = !isNew && !!onCustomer && onCustomer !== known;
+  const card = inPortal ? onCustomer : (onSubscription ?? onCustomer);
+  if (!card) return { card, replaced: false };
+  try {
+    // Without a card of its own the subscription uses the one of the customer
+    if (onSubscription && onSubscription !== card) await client.setSubscriptionCard(sub.id, card);
+    if (onCustomer !== card) await client.setCustomerCard(customer.id, card);
+  } catch (err) {
+    if (!(err instanceof StripeApiError) || err.retryable) throw err;
+    // For example a way to pay that the subscription does not accept. The contract itself is still brought up to date
+    log.warn('billing.card_not_applied', {
+      orgId: before.orgId,
+      subscription: sub.id,
+      code: err.code,
+    });
+    return { card: known, replaced: false };
+  }
+  return { card, replaced: !isNew && card !== (known ?? onSubscription) };
+}
+
+/**
+ * Pay the newest invoice with the new card at once. Stripe itself waits for its next retry, and after the last one it
+ * never tries again. The newest invoice decides whether the subscription is in order; what is open from earlier periods
+ * is left to the operator (docs/OPERATIONS.md, chapter 13).
+ *
+ * A declined card is an answer too: the contract stays unpaid until the customer gives another card or pays the invoice.
+ *
+ * @returns false: no clear answer, so the next synchronization has to try again
+ */
+async function payNewestInvoice(
+  client: StripeClient,
+  orgId: string,
+  sub: StripeSubscription,
+): Promise<boolean> {
+  const newest = (await client.listInvoices(sub.customer)).find(
+    (i) => invoiceSubscriptionId(i) === sub.id && i.status !== 'void',
+  );
+  if (newest?.status !== 'open' && newest?.status !== 'draft') return true;
+  try {
+    await client.payInvoice(newest);
+    return true;
+  } catch (err) {
+    if (!(err instanceof StripeApiError)) throw err;
+    log.info('billing.new_card_not_charged', { orgId, invoice: newest.id, code: err.code });
+    return !err.retryable;
+  }
 }
 
 type AccountPatch = Partial<typeof billingAccounts.$inferInsert>;
@@ -1093,6 +1194,7 @@ const DIFF_KEYS = [
   'subscriptionStatus',
   'stripeSubscriptionId',
   'stripePriceId',
+  'stripePaymentMethod',
   'cancelAtPeriodEnd',
   'currentPeriodEnd',
   'scheduledPlan',

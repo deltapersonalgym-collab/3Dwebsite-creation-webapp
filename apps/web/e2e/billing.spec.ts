@@ -453,12 +453,24 @@ test.describe.serial('契約・請求（R09）', () => {
     await expect(state(page)).toHaveText('利用を制限中（未払い）');
     await expect(page.getByTestId('contract-banner')).toContainText('公開・AI・追加を止めています');
     await snap(page, 'm08-billing-restricted', { fullPage: true });
+    // 新しいカードでも支払えないとき：戻った画面で分かる
+    await page.getByRole('button', { name: '支払い方法を更新する' }).click();
+    await page.waitForURL(/127\.0\.0\.1:12111\/portal\//);
+    await page
+      .getByRole('button', { name: '支払い方法を更新する（支払いに失敗するテストカード）' })
+      .click();
+    await page.getByRole('link', { name: 'サービスに戻る' }).click();
+    await expect(page.getByText('お支払いはまだ確認できていません')).toBeVisible();
+    await expect(state(page)).toHaveText('利用を制限中（未払い）');
     await page.getByRole('button', { name: '支払い方法を更新する' }).click();
     await page.waitForURL(/127\.0\.0\.1:12111\/portal\//);
     await page.getByRole('button', { name: '支払い方法を更新する（有効なテストカード）' }).click();
     await expect(page.getByRole('status')).toHaveText('支払い方法を更新しました。');
     await page.getByRole('link', { name: 'サービスに戻る' }).click();
     await page.waitForURL(new RegExp(`/app/${owner.org.slug}/billing`));
+    // 再読み込みしなくても、戻った画面が元に戻っている
+    await expect(state(page)).toHaveText('契約中');
+    await expect(page.getByTestId('contract-banner')).toHaveCount(0);
     await waitState(req, owner.org.id, 'active', 'team');
     await page.reload();
     await expect(state(page)).toHaveText('契約中');

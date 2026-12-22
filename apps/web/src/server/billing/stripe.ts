@@ -101,6 +101,8 @@ export interface StripeSubscription {
   current_period_end?: number;
   items: { data: StripeSubscriptionItem[] };
   metadata: Record<string, string>;
+  /** The card of this subscription. Stripe charges it before the default of the customer */
+  default_payment_method?: string | null;
   latest_invoice: string | StripeInvoice | null;
   /** A change that waits for its payment. It is not in force */
   pending_update?: { expires_at: number } | null;
@@ -180,6 +182,8 @@ export interface StripeCheckoutSession {
 export interface StripeCustomer {
   id: string;
   metadata: Record<string, string>;
+  /** `default_payment_method`: the card chosen in the customer portal */
+  invoice_settings?: { default_payment_method?: string | null } | null;
   deleted?: boolean;
 }
 
@@ -308,6 +312,32 @@ export class StripeClient {
         metadata: { org_id: params.orgId },
       },
       idempotencyKey,
+    );
+  }
+
+  retrieveCustomer(id: string): Promise<StripeCustomer> {
+    return this.request('GET', `/v1/customers/${encodeURIComponent(id)}`);
+  }
+
+  /** The card of all future invoices without a card of their own, and the default in the customer portal */
+  setCustomerCard(id: string, paymentMethod: string): Promise<StripeCustomer> {
+    return this.request(
+      'POST',
+      `/v1/customers/${encodeURIComponent(id)}`,
+      { invoice_settings: { default_payment_method: paymentMethod } },
+      // Setting the same card twice changes nothing. A key made of the two IDs would be wrong: after a change to
+      // another card and back, Stripe would answer with the stored result and not change anything
+      `card:${randomUUID()}`,
+    );
+  }
+
+  /** Stripe passes it on to a schedule attached to the subscription, so it also holds after a scheduled change */
+  setSubscriptionCard(id: string, paymentMethod: string): Promise<StripeSubscription> {
+    return this.request(
+      'POST',
+      `/v1/subscriptions/${encodeURIComponent(id)}`,
+      { default_payment_method: paymentMethod },
+      `card:${randomUUID()}`,
     );
   }
 
@@ -537,12 +567,28 @@ export class StripeClient {
     return this.request('GET', `/v1/invoices/${encodeURIComponent(id)}`);
   }
 
+  /** Newest first */
   async listInvoices(customer: string, limit = 24): Promise<StripeInvoice[]> {
     const r = await this.request<StripeList<StripeInvoice>>('GET', '/v1/invoices', {
       customer,
       limit,
     });
     return r.data;
+  }
+
+  /**
+   * Try to pay an invoice now with the default card, outside the retry schedule of Stripe. A draft (the invoices of an
+   * `unpaid` subscription stay drafts) is finalized first. Stripe pays an invoice only once, so an attempt that is
+   * repeated after an unclear answer never charges twice.
+   */
+  async payInvoice(invoice: StripeInvoice): Promise<StripeInvoice> {
+    const path = `/v1/invoices/${encodeURIComponent(invoice.id)}`;
+    let current = invoice;
+    if (current.status === 'draft')
+      current = await this.request('POST', `${path}/finalize`, {}, `finalize:${randomUUID()}`);
+    // Finalizing already settles an invoice that the customer's credit covers
+    if (current.status === 'paid') return current;
+    return this.request('POST', `${path}/pay`, {}, `pay:${randomUUID()}`);
   }
 
   /**
