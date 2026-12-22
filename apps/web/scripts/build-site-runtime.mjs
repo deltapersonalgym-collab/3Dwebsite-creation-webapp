@@ -6,6 +6,7 @@ import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promi
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { basisWithoutEval, NO_EVAL_MARK } from './basis-without-eval.mjs';
 
 const out = process.argv[2] ?? 'dist/site-runtime';
 const require = createRequire(import.meta.url);
@@ -49,6 +50,9 @@ for (const [from, to] of [
   await mkdir(path.dirname(path.join(tmp, to)), { recursive: true });
   await cp(path.join(libs, from), path.join(tmp, to));
 }
+// 公開ページの CSP は文字列からの関数の生成を許可しないため、使わない形に置き換える（印をディレクトリ名に入れる）
+const basis = path.join(tmp, 'basis/basis_transcoder.js');
+await writeFile(basis, basisWithoutEval(await readFile(basis, 'utf8')));
 await cp(path.join(threeRoot, 'LICENSE'), path.join(tmp, 'LICENSE-three.txt'));
 
 async function walk(dir) {
@@ -66,7 +70,7 @@ for (const f of await walk(tmp)) {
   vh.update(path.relative(tmp, f));
   vh.update(await readFile(f));
 }
-const vendorDir = `vendor/three-${threeVersion}-${vh.digest('hex').slice(0, 10)}`;
+const vendorDir = `vendor/three-${threeVersion}-${NO_EVAL_MARK}-${vh.digest('hex').slice(0, 10)}`;
 await mkdir(path.join(out, 'vendor'), { recursive: true });
 await cp(tmp, path.join(out, vendorDir), { recursive: true });
 await rm(tmp, { recursive: true, force: true });
