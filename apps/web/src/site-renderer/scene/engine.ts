@@ -59,6 +59,11 @@ export interface EngineSettings {
   assets?: Record<string, string>;
   /** Where the subject goes when the document leaves it open. */
   shifts?: Shifts;
+  /**
+   * Studio only: someone is working on the scene. Everything stands at its authored place, seen from
+   * the authored camera, and changes show at once.
+   */
+  still?: boolean;
 }
 
 export interface HotspotPosition {
@@ -79,6 +84,8 @@ export interface EngineView {
   azimuth: number;
   elevation: number;
   distance: number;
+  /** Where the subject lands in the view, in percent of its size. */
+  shift: [number, number];
 }
 
 /** For the studio: the live scene graph, so that handles can sit on the real objects. */
@@ -89,6 +96,13 @@ export interface EngineInternals {
   stage: Stage;
   /** Node carrying the authored transform. The scene's own ID stands for the main model. */
   node(id: string): Object3D | null;
+  /**
+   * Leaves a node to whoever drags it. The floor stays where it is meanwhile, although the object
+   * may be the one it was fitted to.
+   */
+  hold(id: string | null): void;
+  /** Draws again although nothing in the scene changed. */
+  paint(): void;
   redraw(): void;
   onFrame(cb: () => void): () => void;
 }
@@ -292,6 +306,9 @@ export function createEngine(
   /** Angle travelled by the circling camera. Kept apart so that changing a setting never jumps back. */
   let orbit = 0;
   let stepping = false;
+  /** The scene has just been taken up for editing and glides to its authored place. */
+  let halting = false;
+  let held: string | null = null;
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
 
   const steps = () =>
@@ -380,6 +397,7 @@ export function createEngine(
   function settle(k: number): boolean {
     let moving = false;
     const to = (node: Node, target: Pose) => {
+      if (node.id === held) return;
       if (k >= 1) {
         node.apply(target);
         return;
@@ -506,8 +524,8 @@ export function createEngine(
     let turned = false;
 
     // Hands on the scene stop the turning; it picks up again after they let go
-    const held = now - user.at < 160 || Math.abs(user.vy) > 4;
-    const rpm = settings.motion && s.motion.autoRotate && !held ? s.motion.rotateSpeed : 0;
+    const touched = now - user.at < 160 || Math.abs(user.vy) > 4;
+    const rpm = settings.motion && s.motion.autoRotate && !touched ? s.motion.rotateSpeed : 0;
     if (rpm > 0 && s.preset === 'product_turntable') {
       turntable.rotation.y = (turntable.rotation.y + rpm * 2 * Math.PI * (dt / 60)) % (2 * Math.PI);
       turned = true;
@@ -518,6 +536,13 @@ export function createEngine(
       moving = true;
     }
     if (settings.motion && s.motion.autoRotate && s.motion.rotateSpeed > 0) moving = true;
+    if (settings.still && turntable.rotation.y) {
+      // The short way round
+      const turn = Math.atan2(Math.sin(turntable.rotation.y), Math.cos(turntable.rotation.y));
+      const left = halting ? turn * Math.pow(0.0004, dt) : 0;
+      turntable.rotation.y = Math.abs(left) < 0.003 ? 0 : left;
+      turned = true;
+    }
 
     if (Math.abs(user.vy) > 0.5 || Math.abs(user.vp) > 0.5) {
       user.yaw += user.vy * dt;
@@ -528,7 +553,11 @@ export function createEngine(
       moving = true;
     }
 
-    const k = settings.motion ? 1 - Math.pow(stepping ? 0.012 : 0.0008, dt) : 1;
+    const k = settings.motion
+      ? 1 - Math.pow(stepping ? 0.012 : 0.0008, dt)
+      : halting
+        ? 1 - Math.pow(0.0004, dt)
+        : 1;
     let arrived = true;
     for (const key of VIEW_KEYS) {
       const d = goal[key] - view[key];
@@ -539,7 +568,10 @@ export function createEngine(
     }
     if (!arrived) moving = true;
     if (settle(k)) turned = true;
-    else if (arrived) stepping = false;
+    else if (arrived) {
+      stepping = false;
+      if (!turntable.rotation.y) halting = false;
+    }
 
     pointer.x += (pointer.tx - pointer.x) * Math.min(1, dt * 6);
     pointer.y += (pointer.ty - pointer.y) * Math.min(1, dt * 6);
@@ -893,14 +925,14 @@ export function createEngine(
     box.makeEmpty();
     if (main.content) box.union(part.setFromObject(main.root));
     const onPlinth = room && !!main.content;
-    baseY = onPlinth && !box.isEmpty() ? PLINTH_TOP - box.min.y : 0;
+    if (!held) baseY = onPlinth && !box.isEmpty() ? PLINTH_TOP - box.min.y : 0;
     for (const node of objects.values())
       if (node.content && node.root.visible) box.union(part.setFromObject(node.root));
     if (box.isEmpty()) box.set(new Vector3(-0.6, -1, -0.6), new Vector3(0.6, 0, 0.6));
     turntable.position.y = baseY;
     turntable.rotation.y = turn;
     void syncPlinth(onPlinth);
-    const level = s.stage?.level ?? (room ? -1 : box.min.y);
+    const level = held ? stage.level : (s.stage?.level ?? (room ? -1 : box.min.y));
     if (onPlinth) box.union(part.set(new Vector3(-0.7, -1, -0.7), new Vector3(0.7, -0.2, 0.7)));
     stage.fit(box, level);
     shadowFlags();
@@ -933,7 +965,7 @@ export function createEngine(
       renderer.transmissionResolutionScale = quality() === 'high' ? 1 : 0.6;
     }
     fov();
-    if (s.preset !== 'spatial_exhibit') orbit = 0;
+    if (s.preset !== 'spatial_exhibit' || settings.still) orbit = 0;
     if (s.preset !== 'product_turntable') turntable.rotation.y = 0;
 
     const wanted = new Set((s.objects ?? []).map((o) => o.id));
@@ -950,7 +982,7 @@ export function createEngine(
     settle(1);
     done();
     goal = viewAt(position);
-    if (!settings.motion) view = { ...goal };
+    if (!settings.motion && !halting) view = { ...goal };
   }
 
   function info(): EngineInfo {
@@ -1033,6 +1065,12 @@ export function createEngine(
   const ray = new Raycaster();
   return {
     update(next) {
+      if (next.still && !settings.still) {
+        halting = settings.motion;
+        user.yaw = user.pitch = user.vy = user.vp = 0;
+        // The circling camera may have gone round several times
+        view.azimuth = goal.azimuth - orbit + (((orbit + 180) % 360) - 180);
+      } else if (!next.still) halting = false;
       settings = next;
       applySettings();
       emitInfo();
@@ -1092,6 +1130,7 @@ export function createEngine(
       azimuth: view.azimuth + user.yaw,
       elevation: Math.max(-80, Math.min(85, view.elevation + user.pitch)),
       distance: view.distance,
+      shift: [view.sx, view.sy],
     }),
     resetView() {
       user.yaw = user.pitch = user.vy = user.vp = 0;
@@ -1125,6 +1164,13 @@ export function createEngine(
       renderer,
       stage,
       node: (id) => (id === settings.scene.id ? main.root : (objects.get(id)?.root ?? null)),
+      hold(id) {
+        held = id;
+      },
+      paint() {
+        dirty = true;
+        kick();
+      },
       redraw() {
         stage.invalidate();
         dirty = true;

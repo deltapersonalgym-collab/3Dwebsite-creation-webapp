@@ -42,7 +42,11 @@ export interface SceneBlockProps {
   /** Where the subject goes when the document leaves it open. */
   shifts?: Shifts;
   /** Studio only: hands over the engine, so that handles can sit on the real objects. */
-  onEngine?: (engine: SceneEngine | null) => void;
+  onEngine?: (engine: SceneEngine | null, goTo: (step: number) => void) => void;
+  /** Studio only: tells which step of a story is on screen. */
+  onStep?: (step: number) => void;
+  /** Studio only: someone works on the scene. Nothing moves by itself, and drags are theirs. */
+  still?: boolean;
 }
 
 type State = 'idle' | 'loading' | 'ready' | 'fallback';
@@ -90,7 +94,7 @@ function progressOf(marks: Element[], view: { top: number; height: number }): nu
  * 画面に入ってから three.js を読み込む。WebGL がない・スマホで静止画指定・読込失敗のときは代替画像のまま。
  */
 export function SceneBlock(props: SceneBlockProps) {
-  const { scene, layout = 'block' } = props;
+  const { scene, layout = 'block', still = false } = props;
   const S = props.strings ?? SITE_STRINGS.ja.scene;
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -113,7 +117,7 @@ export function SceneBlock(props: SceneBlockProps) {
   );
 
   const posterOnly = narrow && scene.display.mobile === 'poster';
-  const motion = !reduced && !paused && !hold && !(narrow && scene.mobile?.disableMotion);
+  const motion = !still && !reduced && !paused && !hold && !(narrow && scene.mobile?.disableMotion);
   const objects = (scene.objects ?? []).filter((o) => !o.hidden);
   const hasMotion =
     (scene.motion.autoRotate &&
@@ -138,11 +142,13 @@ export function SceneBlock(props: SceneBlockProps) {
     modelUrl: props.modelUrl,
     assets: props.assets,
     shifts: props.shifts,
+    still,
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const onEngineRef = useRef(props.onEngine);
   onEngineRef.current = props.onEngine;
+  const goToRef = useRef<(step: number) => void>(() => {});
 
   // 端末の構図（コンテナ幅）と、動きを減らす設定
   useEffect(() => {
@@ -215,12 +221,12 @@ export function SceneBlock(props: SceneBlockProps) {
           onLost: () => fail('context-lost'),
         });
         engineRef.current = engine;
-        onEngineRef.current?.(engine);
+        onEngineRef.current?.(engine, (i) => goToRef.current(i));
       })
       .catch(() => fail('error'));
     return () => {
       cancelled = true;
-      if (engineRef.current) onEngineRef.current?.(null);
+      if (engineRef.current) onEngineRef.current?.(null, () => {});
       engineRef.current?.dispose();
       engineRef.current = null;
     };
@@ -234,6 +240,7 @@ export function SceneBlock(props: SceneBlockProps) {
     props.colors,
     props.modelUrl,
     props.assets,
+    still,
   ]);
   const applied = useRef(settingsKey);
   useEffect(() => {
@@ -254,8 +261,11 @@ export function SceneBlock(props: SceneBlockProps) {
     setStep(next);
     engineRef.current?.setStep(next);
   };
+  goToRef.current = goTo;
   const stepRef = useRef(step);
   stepRef.current = step;
+  const { onStep } = props;
+  useEffect(() => onStep?.(step), [step, onStep]);
   useEffect(() => {
     if (state === 'ready') engineRef.current?.setStep(stepRef.current);
   }, [state]);
@@ -333,7 +343,7 @@ export function SceneBlock(props: SceneBlockProps) {
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const engine = engineRef.current;
-    if (!engine) return;
+    if (!engine || still) return;
     const key = e.key;
     if (listed.length && (key === 'ArrowRight' || key === 'ArrowLeft')) {
       goTo(step + (key === 'ArrowRight' ? 1 : -1));
@@ -346,7 +356,7 @@ export function SceneBlock(props: SceneBlockProps) {
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if (!interactive || e.button !== 0) return;
+    if (!interactive || still || e.button !== 0) return;
     drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, at: e.timeStamp, vx: 0, vy: 0 };
     e.currentTarget.setPointerCapture(e.pointerId);
   }

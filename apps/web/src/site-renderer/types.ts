@@ -30,7 +30,13 @@ export interface RenderContext {
    */
   editing?: boolean;
   /** Studio only: receives the 3D engine of the page, or null when it goes away. */
-  onEngine?: (engine: SceneEngine | null) => void;
+  onEngine?: (engine: SceneEngine | null, goTo: (step: number) => void) => void;
+  /** Studio only: tells which step of a story is on screen. */
+  onStep?: (step: number) => void;
+  /** Studio only: the 3D stands still at its authored place, because someone works on it. */
+  still?: boolean;
+  /** The page is drawn inside another one, so nothing of it may open above that page. */
+  framed?: boolean;
   /**
    * 描く言語（doc・page はこの言語の訳を当てたもの）。省略時は既定の言語。
    * 決まった文言（本文へ移動・必須 など）と html の lang に使う。

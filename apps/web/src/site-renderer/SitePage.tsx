@@ -4,6 +4,7 @@ import { actionHref } from './links';
 import { assetKey, objectAssets } from './scene/assets';
 import { composeShifts } from './scene/compose';
 import { SceneBlock, type SceneLayout } from './scene/SceneBlock';
+import { SPACING_PX } from './spacing';
 import { LANG_NAMES, SITE_STRINGS, type SiteStrings } from './strings';
 import { readableOn } from './tone';
 import type { RenderContext } from './types';
@@ -34,9 +35,6 @@ const LANG_FONTS: Record<SiteLang, Record<keyof typeof FONT_STACKS, string>> = {
   },
 };
 
-/** Space above and below a section. */
-const SPACING = { compact: '56px', regular: '88px', airy: '136px' } as const;
-
 /** テーマを CSS 変数へ変換する（ブランドの色・書体・余白） */
 export function themeStyle(ctx: RenderContext): CSSProperties {
   const t = ctx.doc.theme;
@@ -54,7 +52,7 @@ export function themeStyle(ctx: RenderContext): CSSProperties {
     '--site-body-font': lf[t.typography.bodyFont] + FONT_STACKS[t.typography.bodyFont],
     '--site-base-size': `${t.typography.baseSize}px`,
     '--site-radius': `${t.radius}px`,
-    '--site-section-gap': SPACING[t.spacing],
+    '--site-section-gap': `${SPACING_PX[t.spacing]}px`,
     ...(headingWeight ? { '--site-heading-weight': headingWeight } : {}),
     ...(headingScale ? { '--site-heading-scale': headingScale } : {}),
     ...(headingTracking !== undefined ? { '--site-heading-tracking': `${headingTracking}em` } : {}),
@@ -64,6 +62,10 @@ export function themeStyle(ctx: RenderContext): CSSProperties {
 /** 制作スタジオのキャンバスだけに付ける目印（公開版・公開前プレビューには出さない） */
 function ed(ctx: RenderContext, path: string): Record<string, string> {
   return ctx.editing ? { 'data-vx-path': path } : {};
+}
+/** Marks a picture for the studio. It is selected like a text but exchanged instead of typed. */
+function edImage(ctx: RenderContext, path: string): Record<string, string> {
+  return ctx.editing ? { 'data-vx-path': path, 'data-vx-image': '' } : {};
 }
 
 /** 複数行の文章：キャンバスでは1つの目印でまとめる */
@@ -141,6 +143,7 @@ function Figure({
   alt,
   illustrative,
   illustrativeText,
+  marks,
 }: {
   src: string | null;
   srcSet?: string | null;
@@ -150,6 +153,7 @@ function Figure({
   alt: string;
   illustrative?: boolean;
   illustrativeText?: string;
+  marks?: Record<string, string>;
 }) {
   if (!src) return null;
   return (
@@ -164,6 +168,7 @@ function Figure({
         loading={priority ? undefined : 'lazy'}
         fetchPriority={priority ? 'high' : undefined}
         decoding={priority ? undefined : 'async'}
+        {...marks}
       />
       {illustrative && <figcaption className="site-illustrative">{illustrativeText}</figcaption>}
     </figure>
@@ -275,6 +280,7 @@ function SectionBody({
               alt=""
               illustrative={ctx.isIllustrative?.(p.media)}
               illustrativeText={str(ctx).illustrative}
+              marks={edImage(ctx, 'props.media')}
             />
           )}
         </div>
@@ -343,10 +349,15 @@ function SectionBody({
                   alt={img.alt}
                   loading="lazy"
                   decoding="async"
+                  {...edImage(ctx, `props.images[${img.id}].asset`)}
                 />
                 {(img.caption || ctx.isIllustrative?.(img.asset)) && (
                   <figcaption>
-                    {img.caption}
+                    {ctx.editing && img.caption ? (
+                      <span {...ed(ctx, `props.images[${img.id}].caption`)}>{img.caption}</span>
+                    ) : (
+                      img.caption
+                    )}
                     {ctx.isIllustrative?.(img.asset) && (
                       <span className="site-illustrative">{str(ctx).illustrative}</span>
                     )}
@@ -372,11 +383,18 @@ function SectionBody({
                     alt=""
                     illustrative={ctx.isIllustrative?.(it.image)}
                     illustrativeText={str(ctx).illustrative}
+                    marks={edImage(ctx, `props.items[${it.id}].image`)}
                   />
                 )}
-                <h3 {...(it.pageId ? {} : ed(ctx, `props.items[${it.id}].title`))}>
-                  {it.pageId ? <a href={ctx.pageHref(it.pageId)}>{it.title}</a> : it.title}
-                </h3>
+                {it.pageId ? (
+                  <h3>
+                    <a href={ctx.pageHref(it.pageId)} {...ed(ctx, `props.items[${it.id}].title`)}>
+                      {it.title}
+                    </a>
+                  </h3>
+                ) : (
+                  <h3 {...ed(ctx, `props.items[${it.id}].title`)}>{it.title}</h3>
+                )}
                 <Multi ctx={ctx} path={`props.items[${it.id}].summary`} text={it.summary} />
               </li>
             ))}
@@ -711,7 +729,8 @@ function SceneSlot({
 }) {
   const props = sceneProps(scene, ctx, layout, split, front);
   if (ctx.thumbnail) return <ScenePoster {...props} />;
-  if (!ctx.islands) return <SceneBlock {...props} onEngine={ctx.onEngine} />;
+  if (!ctx.islands)
+    return <SceneBlock {...props} onEngine={ctx.onEngine} onStep={ctx.onStep} still={ctx.still} />;
   return (
     <>
       <div className="site-island" data-mirai-island="scene">
@@ -824,7 +843,7 @@ function SiteHeader({ ctx }: { ctx: RenderContext }) {
             type="button"
             className="site-menu-button"
             aria-label={str(ctx).openMenu}
-            {...(ctx.editing ? {} : { popoverTarget: 'site-menu' })}
+            {...(ctx.editing || ctx.framed ? {} : { popoverTarget: 'site-menu' })}
           >
             <MenuIcon />
           </button>
@@ -832,7 +851,7 @@ function SiteHeader({ ctx }: { ctx: RenderContext }) {
             id="site-menu"
             className="site-menu"
             aria-label={str(ctx).siteNav}
-            {...(ctx.editing ? {} : { popover: 'auto' as const })}
+            {...(ctx.editing || ctx.framed ? {} : { popover: 'auto' as const })}
           >
             <ul className="site-nav">
               {items.map((n) => (
