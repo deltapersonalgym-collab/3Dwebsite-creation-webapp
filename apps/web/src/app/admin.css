@@ -288,11 +288,20 @@
 }
 .adm-pagehead {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 16px 24px;
+  gap: 24px;
   flex-wrap: wrap;
   margin-bottom: 32px;
+}
+/* Controls are centred on the line of the title, which stands at the same height on every page */
+.adm-pagehead > :not(:first-child) {
+  margin-block: -4px;
+}
+@media (pointer: coarse) {
+  .adm-pagehead > :not(:first-child) {
+    margin-block: -8px;
+  }
 }
 .adm-pagehead p {
   max-width: 80ch;
@@ -418,6 +427,15 @@ select.adm-input {
 .adm-input::placeholder {
   color: var(--vx-text-3);
   opacity: 1;
+}
+:is(.adm-input, .adm-field input)[type='search']::-webkit-search-cancel-button {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background:
+    linear-gradient(45deg, #0000 46%, var(--vx-text-2) 46% 54%, #0000 54%),
+    linear-gradient(-45deg, #0000 46%, var(--vx-text-2) 46% 54%, #0000 54%);
+  cursor: pointer;
 }
 .adm-field :disabled,
 .adm-input:disabled {
@@ -988,6 +1006,16 @@ input[type='radio'] {
   color: var(--vx-text-2);
   border-top: 1px solid var(--vx-line);
 }
+/* With something to do about it: what is missing, how to begin, the button */
+.adm-empty > * {
+  margin: 0;
+}
+.adm-empty > p:first-child:not(:last-child) {
+  color: var(--vx-text);
+}
+.adm-empty > p + .adm-btn {
+  margin-top: 8px;
+}
 
 /* Facts about a thing, small and kept apart by space */
 .adm-meta {
@@ -1377,16 +1405,16 @@ input[type='radio'] {
   margin-top: 8px;
 }
 /* What cannot be taken back is red only here, where it is confirmed */
-.adm-dialog .adm-btn--danger {
+.adm-dialog .adm-btn--danger:not(.adm-btn--ghost) {
   color: var(--vx-on-action);
   background: var(--vx-danger);
   border-color: var(--vx-danger);
 }
-.adm-dialog .adm-btn--danger:hover {
+.adm-dialog .adm-btn--danger:not(.adm-btn--ghost):hover {
   background: #ff857c;
   border-color: #ff857c;
 }
-.adm-dialog .adm-btn--danger:disabled {
+.adm-dialog .adm-btn--danger:not(.adm-btn--ghost):disabled {
   color: var(--vx-text-3);
   background: var(--vx-raised);
   border-color: var(--vx-raised);
