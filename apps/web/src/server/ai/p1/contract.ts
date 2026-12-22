@@ -9,7 +9,10 @@ import {
 import {
   familyDetail,
   FIELD_LABEL,
+  PART_SECTIONS,
+  quotedPage,
   SECTION_WORDS,
+  type Addition,
   type Device,
   type FamilyWithDetail,
   type FieldKind,
@@ -457,6 +460,11 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
         question: pageBindingQuestion()[input.responseLocale],
       };
   }
+  if (intent.unclearOwner)
+    return {
+      reason: 'owner_unclear',
+      question: ownerQuestion(intent.unclearOwner)[input.responseLocale],
+    };
   const r =
     intent.clauses.length >= 2 ? resolveCompound(intent, input) : resolveContract(intent, input);
   if ('question' in r) return r;
@@ -474,6 +482,15 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'create_binding_unresolved',
       question: createBindingQuestion()[input.responseLocale],
     };
+  // Everything the request lists as added is in the contract, or is asked about: a part is never dropped from the list
+  if (intent.additions.length && !additionsKept(intent, r.contract))
+    return {
+      reason: 'create_binding_unresolved',
+      question: createBindingQuestion()[input.responseLocale],
+    };
+  // A button's label and destination are in the contract, or are asked about (feedback 3)
+  const button = droppedButtonPart(intent, r.contract, input.doc);
+  if (button) return { reason: button.reason, question: button.question[input.responseLocale] };
   // 頼まれた操作の義務と、明示の禁止・守る値が両立しない（「本文を消して、部品は消さないで」）：どの出力も契約に合わない
   // ので、推論の前に確かめる（9 回目の不変条件 6）
   if (obligationConflict(r.contract))
@@ -1055,6 +1072,107 @@ export function droppedWording(intent: EditIntent, c: EditContract, doc: SiteDoc
   );
 }
 
+/**
+ * Every object of an add verb with two or more objects ("an item and a button") has its own rule in the contract. A section that
+ * receives the others is no addition. Different counts ("two items and a button") can't be bound to the parts
+ */
+function additionsKept(intent: EditIntent, c: EditContract): boolean {
+  if (c.permit === null) return true;
+  const list = intent.additions.filter(
+    (a) => a.kind !== 'section' || !intent.ownerTypes.includes(a.type),
+  );
+  if (new Set(list.map((a) => a.count)).size > 1) return false;
+  const adds = c.membership.filter((m) => m.mode === 'add');
+  const sections = adds.filter((m) => m.path.endsWith('.sections[]'));
+  const inItem = adds.some((m) => /\.(?:items|rows)\[\]$/.test(m.path));
+  return list.every((a: Addition) => {
+    if (a.kind === 'page') return adds.some((m) => m.path === 'pages[]');
+    if (a.kind === 'section')
+      return sections.some((m) => {
+        const types = m.create?.byType;
+        return !types || a.type in types || ANY_TYPE in types;
+      });
+    const f = a.field;
+    if (f === 'cta' || isCta(f))
+      return (
+        c.presence.some((r) => r.mode === 'add' && CTA_SLOT.test(r.path)) ||
+        c.permit!.some((p) => CTA_LEAF.test(p))
+      );
+    return (
+      // The title, text and image of a new item are parts of that item
+      (inItem && ['heading', 'subheading', 'body', 'image'].includes(f)) ||
+      adds.some((m) => fieldsOfPath(m.path).includes(f)) ||
+      c.presence.some((r) => r.mode === 'add' && fieldsOfPath(r.path).includes(f)) ||
+      c.permit!.some((p) => fieldsOfPath(p).includes(f))
+    );
+  });
+}
+
+const CTA_SLOT = /\.(?:primaryCta|secondaryCta|primary|secondary)$/;
+const CTA_LEAF = /\.(?:primaryCta|secondaryCta|primary|secondary)\.(?:label|action)$/;
+
+/**
+ * What the request says about a button that is added or changed, and the contract doesn't hold: the wording of a new button, and
+ * the page a button links to (feedback 3). Without a rule for them, a button with another label or link would be accepted
+ */
+function droppedButtonPart(intent: EditIntent, c: EditContract, doc: SiteDocument): Asked | null {
+  if (c.permit === null || intent.broad) return null;
+  const added = c.presence.some((r) => r.mode === 'add' && CTA_SLOT.test(r.path));
+  const section = c.membership.some((m) => m.mode === 'add' && m.path.endsWith('.sections[]'));
+  if (!added && !section && !c.permit.some((p) => CTA_LEAF.test(p))) return null;
+  const rules = JSON.stringify([c.values, c.membership.map((m) => m.create?.fields ?? [])]);
+  const targets = c.membership.flatMap((m) => m.create?.navTargets ?? []);
+  for (const r of intent.pageRefs.filter((x) => x.role === 'destination')) {
+    const pages = pagesFor(r, doc);
+    if (pages.length !== 1) return pageRefQuestion(r.text, pages);
+    const id = pages[0]!.id;
+    if (!targets.includes(id) && !rules.includes(id)) return buttonPartsQuestion(added, doc);
+  }
+  if (!added) return null;
+  const kept = new Set(c.literals.flatMap((l) => l.values).map(norm));
+  const lost = [
+    ...intent.literals.filter((l) => l.quoted).map((l) => l.values[0]!),
+    ...intent.references,
+  ].filter(
+    (v) =>
+      !kept.has(norm(v)) &&
+      !rules.includes(JSON.stringify(JSON.stringify(v).slice(1, -1)).slice(1, -1)) &&
+      !targetNamed(v, c, doc),
+  );
+  return lost.length ? buttonPartsQuestion(true, doc) : null;
+}
+
+/** The quoted wording is the name of a page or section that a value rule already requires as the link */
+function targetNamed(v: string, c: EditContract, doc: SiteDocument): boolean {
+  const rules = JSON.stringify(c.values);
+  return doc.pages.some(
+    (p) =>
+      (rules.includes(p.id) && pagesFor(quotedPage(v), doc).includes(p)) ||
+      p.sections.some(
+        (s) => rules.includes(s.id) && norm((s.props as { heading?: unknown }).heading) === norm(v),
+      ),
+  );
+}
+
+/** Label and link of a button couldn't both be read. The example works on this site: it names one of its pages */
+function buttonPartsQuestion(added: boolean, doc: SiteDocument): Asked {
+  const page = (doc.pages.find((p) => p.kind !== 'home') ?? doc.pages[0]!).title;
+  return {
+    reason: 'button_parts_unresolved',
+    question: added
+      ? {
+          ja: `足すボタンの文言とリンク先を、はっきり読み取れませんでした。文言を「」で囲み、リンク先のページと一緒に 1 つの文に書いて、もう一度依頼してください（例：「詳しく見る」というボタンを追加して、「${page}」のページにリンクして）。`,
+          en: `The label and the link of the new button couldn't be read clearly. Put the label in quotes, name the page it links to in the same sentence, and ask again. For example: Add a button "See more" linking to the "${page}" page.`,
+          ko: `추가할 버튼의 문구와 링크를 정확히 읽지 못했습니다. 문구를 따옴표로 감싸고 연결할 페이지와 함께 한 문장으로 적어서 다시 요청해 주세요(예: "자세히 보기"라는 버튼을 추가하고 "${page}" 페이지로 연결해 주세요).`,
+        }
+      : {
+          ja: `ボタンのリンク先の変更を、ほかの変更と一緒に読み取れませんでした。リンク先の変更だけを、別に依頼してください（例：ボタンのリンク先を「${page}」のページに変えて）。`,
+          en: `The change of the button link couldn't be read together with the other change. Ask for the link separately. For example: Change the button link to the "${page}" page.`,
+          ko: `버튼 링크 변경을 다른 변경과 함께 읽지 못했습니다. 링크 변경만 따로 요청해 주세요(예: 버튼 링크를 "${page}" 페이지로 바꿔 주세요).`,
+        },
+  };
+}
+
 /** 文書の中のすべての文字列 */
 function allStrings(v: unknown, depth = 0): string[] {
   if (typeof v === 'string') return [v];
@@ -1543,6 +1661,9 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
         const g = grantOf(f, c);
         for (const p of g.paths) permit.push(`${sectionBase(c)}.${p}`);
         for (const r of g.presence) {
+          // The label and the link of a new button name the same place: one rule
+          if (presence.some((x) => x.path === `${sectionBase(c)}.${r.path}` && x.mode === r.mode))
+            continue;
           // 削除：部品の型で表せない削除（必須の項目：ボタンの文言・リンク先、メインビジュアルの見出し、CTA の部品の
           // 主ボタン）は確かめる（ほかの項目・親の項目全体の書き換えで代えない）。本文の部品の本文は、部品ごとの削除で表せる
           if (r.mode === 'remove' && !removable(input.doc, c, r.path) && !removesTextSection)
@@ -1787,12 +1908,18 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     const fresh = addingOnly ? unboundWording(intent, literals, domain, MEMBER_WORDS) : [];
     // 足す部品の説明の項目（dropDescriptors で今ある項目の変更から外した項目。10 回目）
     const described = read.modify.filter((f) => !intent.modify.includes(f));
+    // (The link of its button is handled below)
     const descLits = literals.filter(
-      (l) => l.field && described.includes(l.field) && !MEMBER_WORDS.includes(l.field),
+      (l) =>
+        l.field &&
+        l.field !== 'ctaAction' &&
+        described.includes(l.field) &&
+        !MEMBER_WORDS.includes(l.field),
     );
     // 項目の決まらない新しい文言が 1 つで、足す部品の説明の文言の項目が 1 つなら、その項目の文言（「見出しが「…」の
     // よくある質問」。依頼の文の、置き換えの形のない文言を節の変える項目 1 つに当てるのと同じ。10 回目）
     const describedText = described.filter((f) => TEXT_FIELDS.includes(f) && f !== 'ctaAction');
+    if (!describedText.length && described.includes('ctaAction')) describedText.push('ctaLabel');
     if (fresh.length === 1 && !descLits.length && describedText.length === 1) {
       descLits.push({ field: describedText[0]!, values: [...fresh], quoted: true, placed: false });
       fresh.splice(0);
@@ -1824,6 +1951,33 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
       adds[0]!.create = withWords(adds[0]!.create, {
         fields: descLits.flatMap((l) => l.values.map((value) => ({ field: l.field!, value }))),
       });
+    }
+    // The button of a new section ("a CTA section with a button linking to the product page"): the section has to be able to
+    // hold it, and its link is checked like its wording
+    const made = membership.filter((m) => m.mode === 'add' && m.path.endsWith('.sections[]'));
+    const onButton =
+      presence.some((r) => r.mode === 'add' && CTA_SLOT.test(r.path)) ||
+      permit.some((p) => CTA_LEAF.test(p));
+    if (made.length && intent.createdTypes.length && !onButton) {
+      const links = linkTargets(intent, literals, made[0]!.path, doc);
+      if (isAsked(links)) return ask(links.reason, links.question);
+      // A part that this type of section can't have. What the request lists next to the section is not a part of it
+      const listed = intent.additions.flatMap((a) => (a.kind === 'field' ? [a.field] : []));
+      const parts = described.filter(
+        (f) => !listed.includes(f) && !(isCta(f) && listed.includes('cta')),
+      );
+      if (links.length && !parts.includes('ctaAction')) parts.push('ctaAction');
+      for (const f of parts)
+        for (const t of intent.createdTypes)
+          if (PART_SECTIONS[f] && !PART_SECTIONS[f].includes(t))
+            return ask('part_unsupported', sectionPartQuestion(t, f));
+      if (links.length) {
+        if (links.length > 1 || made.length > 1 || createCount(made[0]!.create).max !== 1)
+          return ask('create_binding_unresolved', createBindingQuestion());
+        made[0]!.create = withWords(made[0]!.create, {
+          fields: [{ field: 'ctaAction', value: links[0]! }],
+        });
+      }
     }
   }
 
@@ -1870,6 +2024,7 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     [...permit, ...addedLeaves(presence)],
     input.contentLocale,
     doc,
+    new Set(addedLeaves(presence)),
   );
   if (isAsked(checks)) return ask(checks.reason, checks.question);
   // 契約は推論・直し・最後の確かめ・提案で同じもの（作った後は変えられない）
@@ -2070,7 +2225,8 @@ function dropDescriptors(intent: EditIntent): EditIntent {
   if (!intent.structure.includes('add') || !intent.createdTypes.length || hasOwner(intent))
     return intent;
   const desc = intent.modify.filter((f) => {
-    const ks = intent.fieldOps[f] ?? [];
+    // "a button" is recorded as the button itself, not as its label or link
+    const ks = [...(intent.fieldOps[f] ?? []), ...(isCta(f) ? (intent.fieldOps.cta ?? []) : [])];
     return ks.length > 0 && ks.every((k) => k === 'add');
   });
   if (!desc.length) return intent;
@@ -2268,18 +2424,8 @@ function valueRules(
   );
   const actions = changedActions.length ? changedActions : added;
   if (actions.length === 1 || (actions.length > 1 && !changedActions.length)) {
-    const vals = literals.filter((l) => l.field === 'ctaAction').flatMap((l) => l.values);
-    const dests = intent.pageRefs.filter((r) => r.role === 'destination');
-    const wanted: unknown[] = [];
-    for (const v of vals) {
-      const a = actionOf(v, doc);
-      if (a) wanted.push(a);
-    }
-    for (const r of dests) {
-      const pages = pagesFor(r, doc);
-      if (pages.length === 1) wanted.push({ type: 'page', pageId: pages[0]!.id });
-    }
-    const uniq = [...new Set(wanted.map((w) => stableJson(w)!))];
+    const uniq = linkTargets(intent, literals, actions[0]!, doc);
+    if (isAsked(uniq)) return uniq;
     if (uniq.length > 1)
       return {
         reason: 'value_conflict',
@@ -2327,6 +2473,124 @@ function actionOf(v: string, doc: SiteDocument): Record<string, string> | null {
   if (/^\+?[\d\s()-]{6,}$/.test(t)) return { type: 'tel', number: t };
   const page = doc.pages.filter((p) => norm(p.title) === norm(t) || norm(p.slug) === norm(t));
   return page.length === 1 ? { type: 'page', pageId: page[0]!.id } : null;
+}
+
+/**
+ * The links that the request gives for a button at `path` (as canonical JSON). Every one has to be found, or is asked about
+ * (feedback 3: an unknown page was dropped, so any link was accepted)
+ */
+function linkTargets(
+  intent: EditIntent,
+  literals: Literal[],
+  path: string,
+  doc: SiteDocument,
+): string[] | Asked {
+  const wanted: unknown[] = [];
+  const page = doc.pages.find((p) => path.startsWith(`pages[${p.id}].`));
+  for (const v of literals.filter((l) => l.field === 'ctaAction').flatMap((l) => l.values)) {
+    const a = actionOf(v, doc) ?? namedTarget(v, page, doc);
+    if (isAsked(a)) return a;
+    wanted.push(a);
+  }
+  for (const r of intent.pageRefs.filter((x) => x.role === 'destination')) {
+    const pages = pagesFor(r, doc);
+    if (pages.length !== 1) return pageRefQuestion(r.text, pages);
+    wanted.push({ type: 'page', pageId: pages[0]!.id });
+  }
+  for (const t of intent.linkTypes) {
+    const found = (page?.sections ?? []).filter((s) => s.type === t);
+    if (found.length !== 1) return linkSectionQuestion(t, found);
+    wanted.push({ type: 'section', sectionId: found[0]!.id });
+  }
+  return [...new Set(wanted.map((w) => stableJson(w)!))];
+}
+
+/** The request adds a section with a part that this type of section doesn't have */
+function sectionPartQuestion(type: SectionKind, field: FieldKind): Record<Loc, string> {
+  const part = (l: Loc) =>
+    isCta(field)
+      ? { ja: 'ボタンやリンク', en: 'button or a link', ko: '버튼이나 링크' }[l]
+      : labels([field], l);
+  const can = PART_SECTIONS[field]!;
+  const list = (l: Loc) =>
+    can.map((t) => sectionWord(t, l)).join({ ja: 'か', en: ' or ', ko: ' 또는 ' }[l]);
+  const plain = {
+    ja: `${sectionPhrase(type, 'ja')}を追加して`,
+    en: `Add a ${sectionPhrase(type, 'en').slice(4)}`,
+    ko: `${sectionPhrase(type, 'ko')}을 추가해 주세요`,
+  };
+  return {
+    ja: `${sectionPhrase(type, 'ja')}には、${part('ja')}を付けられません。付けられる部品（${list('ja')}）を追加するか、${part('ja')}を外して、もう一度依頼してください（例：${plain.ja}）。`,
+    en: `The ${sectionPhrase(type, 'en').slice(4)} can't have a ${part('en')}. Add a section that can (${list('en')}), or leave that part out, and ask again. For example: ${plain.en}.`,
+    ko: `${sectionPhrase(type, 'ko')}에는 ${part('ko')}을(를) 넣을 수 없습니다. 넣을 수 있는 섹션(${list('ko')})을 추가하거나 그 부분을 빼고 다시 요청해 주세요(예: ${plain.ko}).`,
+  };
+}
+
+/** A part named right after a new section can belong to it, or to an existing section: show how to say each */
+function ownerQuestion(o: NonNullable<EditIntent['unclearOwner']>): Record<Loc, string> {
+  const button = o.field === 'cta';
+  const part = (l: Loc) =>
+    button ? { ja: 'ボタン', en: 'button', ko: '버튼' }[l] : labels([o.field as FieldKind], l);
+  const made = {
+    ja: button
+      ? `「…」というボタンのある${sectionPhrase(o.type, 'ja')}を追加して`
+      : `「…」という${part('ja')}の${sectionPhrase(o.type, 'ja')}を追加して`,
+    en: button
+      ? `Add a ${sectionPhrase(o.type, 'en').slice(4)} with a "…" button`
+      : `Add a ${sectionPhrase(o.type, 'en').slice(4)} with the ${part('en')} "…"`,
+    ko: button
+      ? `"…" 버튼이 있는 ${sectionPhrase(o.type, 'ko')}을 추가해 주세요`
+      : `"…" ${part('ko')}의 ${sectionPhrase(o.type, 'ko')}을 추가해 주세요`,
+  };
+  return {
+    ja: `依頼の${part('ja')}が、追加する部品のものか、今ある部品のものか決まりません。追加する部品のものなら 1 つの文で（例：${made.ja}）、今ある部品のものなら部品の名前を付けて（例：メインビジュアルの${part('ja')}を…に変えて）、もう一度依頼してください。`,
+    en: `It isn't clear whether the ${part('en')} belongs to the new section or to one that is already there. For the new section, say it in one sentence (for example: ${made.en}). For an existing section, name it (for example: Change the hero ${part('en')} to …). Then ask again.`,
+    ko: `요청의 ${part('ko')}이(가) 새로 추가할 섹션의 것인지, 지금 있는 섹션의 것인지 정할 수 없습니다. 새 섹션의 것이면 한 문장으로(예: ${made.ko}), 지금 있는 섹션의 것이면 섹션 이름을 붙여서(예: 메인 비주얼의 ${part('ko')}을(를) …로 바꿔 주세요) 다시 요청해 주세요.`,
+  };
+}
+
+/** The page or section that quoted wording names as the target of a link ("「製品」にリンク", 'linking to "Our story"') */
+function namedTarget(
+  v: string,
+  page: Page | undefined,
+  doc: SiteDocument,
+): Record<string, string> | Asked {
+  const ref = quotedPage(v);
+  const exact = pagesFor({ text: ref.text, kind: null }, doc);
+  const pages = exact.length ? exact : ref.kind ? pagesFor(ref, doc) : [];
+  if (pages.length === 1) return { type: 'page', pageId: pages[0]!.id };
+  const sections = (page?.sections ?? []).filter(
+    (s) => norm((s.props as { heading?: unknown }).heading) === norm(v),
+  );
+  if (!pages.length && sections.length === 1)
+    return { type: 'section', sectionId: sections[0]!.id };
+  return pageRefQuestion(v, pages);
+}
+
+/** The section that a new button should link to is not there, or is one of several */
+function linkSectionQuestion(type: SectionKind, found: Section[]): Asked {
+  const w = {
+    ja: sectionWord(type, 'ja'),
+    en: sectionWord(type, 'en'),
+    ko: sectionWord(type, 'ko'),
+  };
+  return found.length
+    ? {
+        reason: 'link_target_ambiguous',
+        question: {
+          ja: `このページに「${w.ja}」の部品が ${found.length} つあるため、ボタンのリンク先を 1 つに決められません。リンク先の部品の見出しを「」で囲んで書いて、もう一度依頼してください。`,
+          en: `This page has ${found.length} ${w.en} sections, so it isn't clear which one the button should link to. Put the heading of that section in quotes and ask again.`,
+          ko: `이 페이지에 "${w.ko}" 섹션이 ${found.length}개 있어 버튼 링크를 하나로 정할 수 없습니다. 연결할 섹션의 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
+        },
+      }
+    : {
+        reason: 'link_target_not_found',
+        question: {
+          ja: `ボタンのリンク先の「${w.ja}」の部品が、このページにありません。リンク先のページか部品を書いて、もう一度依頼してください。`,
+          en: `This page has no ${w.en} section for the button to link to. Name the page or section to link to, and ask again.`,
+          ko: `버튼을 연결할 "${w.ko}" 섹션이 이 페이지에 없습니다. 연결할 페이지나 섹션을 적어서 다시 요청해 주세요.`,
+        },
+      };
 }
 
 /** 依頼の文のページの名指しに当たるページ（種類か、タイトル・URL） */
@@ -2399,7 +2663,12 @@ function narrow(comps: Comp[], intent: EditIntent): { list: Comp[]; narrowed: bo
   // 今の文言：対象を指す文言と、今の文言を指していることがあるかっこ（同じ文言の部品があるときだけ絞る）
   const refs = [
     ...intent.references,
-    ...intent.literals.filter(currentReference).flatMap((l) => l.values),
+    ...intent.literals
+      .filter(
+        (l) =>
+          currentReference(l) && !(l.field === 'ctaAction' && intent.structure.includes('add')),
+      )
+      .flatMap((l) => l.values),
   ].map(norm);
   if (refs.length) {
     const hit = list.filter((c) => textsOf(c.section.props).some((t) => refs.includes(norm(t))));
@@ -3460,6 +3729,8 @@ function literalChecks(
   permit: string[],
   locale: Loc,
   doc: SiteDocument,
+  /** Leaves that are added: quoted wording for them is exact, as for every new element. It can't be a request to translate */
+  fresh: Set<string> = new Set(),
 ): LiteralCheck[] | Asked {
   const out: LiteralCheck[] = [];
   const byField = new Map<FieldKind, Literal[]>();
@@ -3492,7 +3763,8 @@ function literalChecks(
     );
     // 同じ項目が複数の部品にある広い依頼では、かっこで示した文言だけを検査する（どれか 1 つが新しい文言。6 回目）
     if (!paths.length || (paths.length > 1 && !l.quoted)) continue;
-    if (!l.values.every((v) => fitsLocale(v, locale))) continue;
+    const isNew = l.quoted && paths.every((p) => fresh.has(p));
+    if (!isNew && !l.values.every((v) => fitsLocale(v, locale))) continue;
     if (!l.quoted && !l.values.every(looksLikeWording)) continue;
     // 今の文言を指すかっこ（置き換えの形でなく、節に作り変える言葉があり、値が今の文言と同じ）：「ボタンの文言「資料を
     // 請求」を短くして」は今の文言を示しているので、新しい文言として検査しない（今の値に「変える」依頼は変更にならない）。
@@ -4491,6 +4763,12 @@ export function createText(c: CreateSpec | undefined): string {
     c.nav ? '足したページごとにメニューの末尾に項目を 1 つ' : '',
     c.navForAdded ? '足すメニューの項目は足したページへのものだけ' : '',
     c.navTargets ? `足すメニューの項目の行き先は ${c.navTargets.join('・')} だけ` : '',
+    c.texts?.length ? `足すものの文言に「${c.texts.join('」「')}」をそのまま入れる` : '',
+    ...(c.fields ?? []).map((f) =>
+      f.field === 'ctaAction'
+        ? `足す部品のボタンのリンク先（action）は ${f.value}`
+        : `足す部品の${familyLabel(f.field, 'ja')}は「${f.value}」（そのまま）`,
+    ),
   ]
     .filter(Boolean)
     .join('。');
@@ -4611,7 +4889,15 @@ function createOk(
     );
     for (const f of c.fields)
       if (
-        !leaves.some((p) => leafField(p) === f.field && norm(valueAt(after, p)) === norm(f.value))
+        f.field === 'ctaAction'
+          ? !added.some((id) =>
+              CTA_KEYS.some(
+                (k) => stableJson(valueAt(after, `${arr}[${id}].props.${k}.action`)) === f.value,
+              ),
+            )
+          : !leaves.some(
+              (p) => leafField(p) === f.field && norm(valueAt(after, p)) === norm(f.value),
+            )
       )
         return false;
   }

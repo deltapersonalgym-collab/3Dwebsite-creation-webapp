@@ -3,6 +3,7 @@ import {
   FIELD_LABEL,
   parseEditRequest,
   SECTION_WORDS,
+  type Addition,
   type Destination,
   type Device,
   type EditRequest,
@@ -52,6 +53,12 @@ export interface EditIntent {
   ownerTypes: SectionKind[];
   /** A section named without its type in an "add" clause: the thing to add, or its owner */
   plainSection: SectionRole | null;
+  /** Sections that a button being added links to */
+  linkTypes: SectionKind[];
+  /** The objects of an add verb that has two or more. Each one has to be in the contract */
+  additions: Addition[];
+  /** A part named right after a new section: of that section, or of an existing one? */
+  unclearOwner: EditRequest['unclearOwner'];
   /** 変えるように頼まれた項目 */
   modify: FieldKind[];
   /** 変えないように頼まれた項目（変わっていたら直させる） */
@@ -163,6 +170,9 @@ function intentOf(req: EditRequest): EditIntent {
     createdTypes: req.createdSections,
     ownerTypes: req.ownerSections,
     plainSection: req.plainSection,
+    linkTypes: req.linkSections,
+    additions: req.additions,
+    unclearOwner: req.unclearOwner,
     modify: req.modify,
     keep: req.keep,
     conflicts: req.conflicts,
@@ -218,6 +228,9 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     createdTypes: [],
     ownerTypes: [],
     plainSection: null,
+    linkTypes: [],
+    additions: [],
+    unclearOwner: null,
     modify: [...modify],
     keep: keep.filter((f) => !modify.includes(f)),
     conflicts: [],
@@ -257,9 +270,15 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
   };
 }
 
-/** 依頼が 1 種類だけ名指しした部品の種類（2 種類以上・なしは null。検査しない） */
+/**
+ * 依頼が 1 種類だけ名指しした部品の種類（2 種類以上・なしは null。検査しない）。In a request of several changes, a type that is only
+ * added is not what the other changes are about: "change the heading and add a FAQ section" changes the hero (feedback 2).
+ * The contract of each clause decides what may change there
+ */
 export function namedSectionType(intent: EditIntent): SectionKind | null {
-  return intent.sectionTypes.length === 1 ? intent.sectionTypes[0]! : null;
+  if (intent.sectionTypes.length !== 1) return null;
+  const type = intent.sectionTypes[0]!;
+  return intent.clauses.length && intent.createdTypes.includes(type) ? null : type;
 }
 
 /** ページの先頭の見出し（メインビジュアルの見出し）。ページを選んで「見出し」と言われたときに指すもの */
