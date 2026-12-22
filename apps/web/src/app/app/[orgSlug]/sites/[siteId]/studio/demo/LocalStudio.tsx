@@ -29,6 +29,8 @@ export interface LocalStudioProps {
   /** All of it is kept in this browser already. */
   stored: boolean;
   home: StudioBackend['home'];
+  /** The visitor has a session: an account to go on in, and none to create. */
+  signedIn?: boolean;
   /** Changes the language of the interface. Null: the page around does. */
   setLocale: ((locale: UiLocale, changed: boolean) => void) | null;
   starts?: Omit<NonNullable<StudioBackend['starts']>, 'again' | 'current'>;
@@ -113,7 +115,7 @@ export function LocalStudio(props: LocalStudioProps) {
       embed={embed}
     >
       <Shell />
-      <AccountOffer keeper={keeper} />
+      <AccountOffer keeper={keeper} signedIn={props.signedIn} />
       <Around keeper={keeper} own={own} greeting={props.greeting} />
       <Handle keeper={keeper} onReady={props.onReady} />
     </StudioProvider>

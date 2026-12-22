@@ -23,6 +23,7 @@ export function Try({
   fresh,
   asked,
   kept,
+  signedIn,
   templates,
 }: {
   /** A site to begin with. */
@@ -31,6 +32,7 @@ export function Try({
   asked: string | null;
   /** This browser keeps works. */
   kept: boolean;
+  signedIn: boolean;
   templates: NonNullable<StudioBackend['starts']>['templates'];
 }) {
   const t = useT();
@@ -103,6 +105,7 @@ export function Try({
       key={shown.work.log[0]!.id}
       {...shown}
       home={HOME}
+      signedIn={signedIn}
       setLocale={setLocale}
       starts={{ templates, href: addressOf }}
       onAgain={again}

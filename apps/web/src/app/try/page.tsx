@@ -6,6 +6,7 @@ import { UI_LOCALES, type UiLocale } from '@/i18n/locales';
 import { messagesFor } from '@/i18n/messages';
 import { getT } from '@/i18n/server';
 import { KEPT_WORK_COOKIE } from '@/lib/kept-work';
+import { readAuthCookie } from '@/server/http';
 import { buildTemplate, TEMPLATE_KEYS, TEMPLATE_NAMES } from '@/templates';
 import { Try } from './Try';
 
@@ -23,7 +24,12 @@ export default async function TryPage({
 }: {
   searchParams: Promise<{ template?: string | string[]; lang?: string | string[] }>;
 }) {
-  const [asked, { t, locale }, jar] = await Promise.all([searchParams, getT(), cookies()]);
+  const [asked, { t, locale }, jar, session] = await Promise.all([
+    searchParams,
+    getT(),
+    cookies(),
+    readAuthCookie('session'),
+  ]);
   const template = TEMPLATE_KEYS.find((k) => k === asked.template);
   const lang = SITE_LANGS.find((l) => l === asked.lang) ?? locale;
   const key = template ?? 'launch';
@@ -37,6 +43,8 @@ export default async function TryPage({
       })}
       asked={template ?? null}
       kept={jar.get(KEPT_WORK_COOKIE)?.value === '1'}
+      // Whether it still counts is for the workspace to find out
+      signedIn={!!session}
       templates={TEMPLATE_KEYS.map((k) => ({
         key: k,
         name: Object.fromEntries(UI_LOCALES.map((l, i) => [l, TEMPLATE_NAMES[k][i]!])) as Record<
