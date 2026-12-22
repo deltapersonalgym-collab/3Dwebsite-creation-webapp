@@ -115,6 +115,18 @@ describe('wrong passwords', () => {
     for (let i = 0; i < 12; i++) expect(await code(attempt(user, { address }))).toBe('ok');
   }, 20_000);
 
+  it('and right ones together are limited for all known browsers of an account', async () => {
+    const { user } = await createOwner(db);
+    const newBrowser = () => ({ device: rememberDevice(undefined, user.email) });
+    const results = await Promise.all(
+      Array.from({ length: 52 }, () => code(attempt(user, newBrowser()))),
+    );
+    expect(results.filter((r) => r === 'ok')).toHaveLength(50);
+    expect(results.filter((r) => r === 'rate_limited')).toHaveLength(2);
+    // The owner still gets in from a browser that is not known yet, for example after deleting the cookies
+    expect(await code(attempt(user))).toBe('ok');
+  }, 60_000);
+
   it('at once do not get past the limit', async () => {
     const { user } = await createOwner(db);
     const address = anyAddress();

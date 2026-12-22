@@ -39,13 +39,14 @@ export type LoginStep =
  * `all` also counts the right ones, because checking a password is slow on purpose.
  */
 function limitsFor(a: LoginAttempt) {
+  const account = accountKey(a.email);
   const device = knownDevice(a.device, a.email);
   if (device)
     return {
-      all: `login-device-all:${device}`,
+      // Per account and not per browser: whoever has an account can make as many known browsers for it as they like
+      all: `login-known:${account}`,
       wrong: [{ key: `login-device:${device}`, limit: 10, windowSeconds: WINDOW }],
     };
-  const account = accountKey(a.email);
   return {
     all: `login-ip:${a.address}`,
     wrong: [
