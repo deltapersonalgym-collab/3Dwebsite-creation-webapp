@@ -7,11 +7,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { ModelFiles } from './model-files';
 
 export interface LoadedModel {
   root: Object3D;
@@ -19,37 +15,33 @@ export interface LoadedModel {
 }
 
 export class AssetLoader {
-  private readonly draco: DRACOLoader;
-  private readonly ktx2: KTX2Loader;
-  private readonly gltf: GLTFLoader;
+  private files: Promise<ModelFiles> | null = null;
   private readonly textures = new TextureLoader();
   private readonly models = new Map<string, Promise<LoadedModel>>();
   private readonly pictures = new Map<string, Promise<Texture>>();
 
-  constructor(renderer: WebGLRenderer) {
-    // A published page names its own decoders through <html data-mirai-vendor>, so it keeps the
-    // three.js version it was published with after the app moves on.
-    const vendor = document.documentElement.dataset.miraiVendor ?? '/vendor/three/';
-    this.draco = new DRACOLoader().setDecoderPath(`${vendor}draco/`);
-    this.ktx2 = new KTX2Loader().setTranscoderPath(`${vendor}basis/`).detectSupport(renderer);
-    this.gltf = new GLTFLoader()
-      .setDRACOLoader(this.draco)
-      .setKTX2Loader(this.ktx2)
-      .setMeshoptDecoder(MeshoptDecoder);
+  constructor(private readonly renderer: WebGLRenderer) {}
+
+  /** What reads model files weighs more than the engine, and most scenes have none. */
+  private reader(): Promise<ModelFiles> {
+    if (!this.files) {
+      this.files = import('./model-files').then((m) => new m.ModelFiles(this.renderer));
+      this.files.catch(() => (this.files = null)); // a later attempt may succeed
+    }
+    return this.files;
   }
 
   async model(url: string): Promise<LoadedModel> {
+    const files = await this.reader();
     let loading = this.models.get(url);
     if (!loading) {
-      loading = this.gltf
-        .loadAsync(url)
-        .then((g) => ({ root: g.scene as Object3D, clips: g.animations }));
+      loading = files.load(url);
       loading.catch(() => this.models.delete(url)); // a later attempt may succeed
       this.models.set(url, loading);
     }
     const { root, clips } = await loading;
     // Skinned meshes need their own bones; geometry and textures stay shared
-    return { root: clone(root), clips };
+    return { root: files.copy(root), clips };
   }
 
   picture(url: string): Promise<Texture> {
@@ -71,8 +63,7 @@ export class AssetLoader {
     this.pictures.forEach((p) => void p.then((t) => t.dispose()).catch(() => {}));
     this.models.clear();
     this.pictures.clear();
-    this.draco.dispose();
-    this.ktx2.dispose();
+    void this.files?.then((f) => f.dispose()).catch(() => {});
   }
 }
 
