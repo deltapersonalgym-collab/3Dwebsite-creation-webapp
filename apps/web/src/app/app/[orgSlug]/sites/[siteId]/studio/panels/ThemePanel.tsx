@@ -3,7 +3,7 @@
 import type { EditOp, Theme } from '@mirai/site-schema';
 import { useState } from 'react';
 import { useT } from '@/i18n/client';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { apiFetch } from '@/lib/api-client';
 import { contrast } from '@/site-renderer/tone';
 import { useDoc, useStudio } from '../context';
 import {
@@ -202,10 +202,7 @@ function BrandLock() {
       await apiFetch(`${s.api}/brand-lock`, { method: 'PUT', body: { locked } });
       s.setBrandLocked(locked);
     } catch (e) {
-      s.say({
-        tone: 'error',
-        text: e instanceof ApiError ? e.message : t('common.unexpectedError'),
-      });
+      s.fail(e);
     } finally {
       setBusy(false);
     }

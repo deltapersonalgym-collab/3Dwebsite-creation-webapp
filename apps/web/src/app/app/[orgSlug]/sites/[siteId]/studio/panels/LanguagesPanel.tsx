@@ -14,9 +14,10 @@ import {
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { useLocale, useT } from '@/i18n/client';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { apiFetch } from '@/lib/api-client';
 import { useDoc, useStudio } from '../context';
 import { MenuButton } from '../popover';
+import { SeePlans } from '../SeePlans';
 import { NATIVE } from '../TopBar';
 
 interface TranslateRun {
@@ -25,7 +26,7 @@ interface TranslateRun {
   summary: string | null;
   notes: string[] | null;
   resultRevisionId: string | null;
-  error: { message: string } | null;
+  error: { code: string; message: string } | null;
   simulated: boolean;
 }
 const isActive = (r: TranslateRun | null): r is TranslateRun & { status: 'queued' | 'running' } =>
@@ -109,10 +110,7 @@ export function LanguagesPanel() {
       });
       setRun(r.run);
     } catch (e) {
-      s.say({
-        tone: 'error',
-        text: e instanceof ApiError ? e.message : t('common.unexpectedError'),
-      });
+      s.fail(e);
     }
   };
   /** What is confirmed is the translation of the source text on screen, so both are tied together. */
@@ -266,6 +264,7 @@ export function LanguagesPanel() {
               </span>
             )}
           </p>
+          <SeePlans error={run.error} />
           {run.notes?.map((n, i) => (
             <p key={i} className="vx-note">
               {n}

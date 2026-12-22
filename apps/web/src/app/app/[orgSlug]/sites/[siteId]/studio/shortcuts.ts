@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useActions } from './actions';
+import { dialogOpen } from './canvas/dom';
 import { useDoc, useStudio } from './context';
 import { entryOf } from './doc-ops';
 import { useSelectionName } from './inspector/Inspector';
@@ -178,7 +179,7 @@ export function useShortcuts() {
   });
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || dialogOpen()) return;
       if (latest.current(e)) e.preventDefault();
     };
     window.addEventListener('keydown', down);

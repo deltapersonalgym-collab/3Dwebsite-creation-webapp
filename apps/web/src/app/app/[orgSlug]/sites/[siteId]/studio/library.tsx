@@ -4,7 +4,7 @@ import type { AssetRef } from '@mirai/site-schema';
 import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { Icon } from '@/components/Icon';
 import { useFormat, useT } from '@/i18n/client';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { apiFetch } from '@/lib/api-client';
 import { useStudio } from './context';
 import { Popover } from './popover';
 
@@ -80,7 +80,7 @@ function libraryOf(orgId: string): Library {
 }
 
 export function useLibrary(kind?: AssetKind) {
-  const { orgId, say } = useStudio();
+  const { orgId, fail } = useStudio();
   const t = useT();
   const library = libraryOf(orgId);
   const state = useSyncExternalStore(library.subscribe, library.get, library.get);
@@ -92,16 +92,12 @@ export function useLibrary(kind?: AssetKind) {
         try {
           added.push(await library.upload(file));
         } catch (e) {
-          const reason = e instanceof ApiError ? e.message : t('common.unexpectedError');
-          say({
-            tone: 'error',
-            text: t('panels.assets.uploadFailed', { name: file.name, reason }),
-          });
+          fail(e, (reason) => t('panels.assets.uploadFailed', { name: file.name, reason }));
         }
       }
       return added;
     },
-    [library, say, t],
+    [library, fail, t],
   );
   return {
     ...state,

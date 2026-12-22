@@ -47,14 +47,15 @@ import { movesAnew, stepIndex, stepsOf } from '../scene-ops';
 import { ElementBar, SceneBar, SectionBar, usePictureSwap } from './Bars';
 import {
   boxOf,
+  dialogOpen,
   elementOf,
   rowsOf,
   sceneMark,
   sectionEl,
   selectionAt,
   textPathOf,
-  watched,
   type Mark,
+  watched,
 } from './dom';
 import {
   clampZoom,
@@ -387,7 +388,7 @@ export function Canvas() {
   const [panning, setPanning] = useState(false);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat || typing(e.target)) return;
+      if (e.code !== 'Space' || e.repeat || typing(e.target) || dialogOpen()) return;
       e.preventDefault();
       setPanning(true);
     };

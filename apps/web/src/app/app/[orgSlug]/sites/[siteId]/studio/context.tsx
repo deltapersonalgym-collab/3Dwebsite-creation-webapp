@@ -23,8 +23,9 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useT } from '@/i18n/client';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, ApiError } from '@/lib/api-client';
 import type { SceneEngine } from '@/site-renderer/scene/engine';
 import type { DraftPayload, EditResponse, RevisionMeta, StudioExtension } from '../studio-types';
 import { stillThere, type Device, type Selection } from './model';
@@ -162,6 +163,15 @@ export interface StudioValue {
   notices: Notice[];
   say(notice: Omit<Notice, 'id'>): void;
   dismiss(id: number): void;
+  /**
+   * Says why a request failed. If a higher plan would allow it, the prompt for that opens instead.
+   * `text` puts the reason into a sentence of its own.
+   */
+  fail(error: unknown, text?: (reason: string) => string): void;
+  /** Opens the prompt for a higher plan. False when a plan is not the reason. */
+  offerPlan(error: unknown): boolean;
+  /** Counts the changes of the plan while the studio is open. */
+  planChanges: number;
 
   engine: RefObject<SceneEngine | null>;
   canvas: RefObject<CanvasApi | null>;
@@ -233,6 +243,21 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     [dismiss],
   );
 
+  const [planChanges, setPlanChanges] = useState(0);
+  const upgrade = useUpgradePrompt(orgId, (text) => {
+    say({ tone: 'ok', text });
+    setPlanChanges((n) => n + 1);
+  });
+  const offerPlan = upgrade.show;
+  const fail = useCallback(
+    (e: unknown, text: (reason: string) => string = (reason) => reason) => {
+      if (offerPlan(e)) return;
+      const reason = e instanceof ApiError ? e.message : t('common.unexpectedError');
+      say({ tone: 'error', text: text(reason) });
+    },
+    [offerPlan, say, t],
+  );
+
   /* ---- the document ---- */
   const onEvent = useRef<(e: EditorEvent) => void>(() => {});
   const [store] = useState(
@@ -245,6 +270,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
         case 'invalid':
           return say({ tone: 'error', text: t('canvas.save.invalid') });
         case 'refused':
+          if (offerPlan(e.error)) return;
           return say({ tone: 'error', text: t('canvas.save.refused', { reason: e.message }) });
         case 'merged':
           return say({ tone: 'ok', text: t('canvas.save.merged') });
@@ -268,7 +294,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
           });
       }
     };
-  }, [say, t]);
+  }, [say, t, offerPlan]);
   const told = useRef(false);
   useEffect(() => {
     if (initial.migratedFrom === null || told.current) return;
@@ -521,6 +547,9 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       notices,
       say,
       dismiss,
+      fail,
+      offerPlan,
+      planChanges,
       engine,
       canvas,
     }),
@@ -564,12 +593,16 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       notices,
       say,
       dismiss,
+      fail,
+      offerPlan,
+      planChanges,
     ],
   );
   const docValue = useMemo(() => ({ state, source, doc, page }), [state, source, doc, page]);
   return (
     <Ctx.Provider value={value}>
       <Doc.Provider value={docValue}>{children}</Doc.Provider>
+      {upgrade.element}
     </Ctx.Provider>
   );
 }

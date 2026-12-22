@@ -4,7 +4,7 @@ import type { Change } from '@mirai/site-schema';
 import { useState } from 'react';
 import { useFormat, useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { apiFetch } from '@/lib/api-client';
 import type { RevisionMeta } from '../../studio-types';
 import { useDoc, useStudio } from '../context';
 import { MenuButton, type MenuItem } from '../popover';
@@ -45,10 +45,7 @@ function Revision({ revision: r, current }: { revision: RevisionMeta; current: b
       setChanges(d.changes);
     } catch (e) {
       setChanges(null);
-      s.say({
-        tone: 'error',
-        text: e instanceof ApiError ? e.message : t('common.unexpectedError'),
-      });
+      s.fail(e);
     }
   };
   const items: MenuItem[] = [

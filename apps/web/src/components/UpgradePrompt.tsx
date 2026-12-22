@@ -268,9 +268,13 @@ export function UpgradePrompt({
  * ```
  *
  * `show` returns false if a higher plan would not help: the screen then shows the error as usual. After the payment
- * page the person returns to the same address, and the note tells that they can go on.
+ * page the person returns to the same address, and the note tells that they can go on. A screen with a place of its own
+ * for such notes takes them with `onChanged`.
  */
-export function useUpgradePrompt(orgId: string): {
+export function useUpgradePrompt(
+  orgId: string,
+  onChanged?: (note: string) => void,
+): {
   show: (reason: unknown) => boolean;
   element: ReactNode;
 } {
@@ -278,6 +282,14 @@ export function useUpgradePrompt(orgId: string): {
   const router = useRouter();
   const [need, setNeed] = useState<UpgradeNeed | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const report = useRef(onChanged);
+  useEffect(() => {
+    report.current = onChanged;
+  });
+  const tell = useCallback((text: string) => {
+    if (report.current) report.current(text);
+    else setNote(text);
+  }, []);
 
   // Back from the payment page (app/[orgSlug]/billing/return). The address alone proves nothing: ask the server
   const asked = useRef(false);
@@ -291,10 +303,10 @@ export function useUpgradePrompt(orgId: string): {
     if (!isPaidPlanKey(plan)) return;
     apiFetch<BillingOverview>(`/api/v1/orgs/${orgId}/billing`)
       .then((o) => {
-        if (o.account.plan === plan) setNote(t('upgrade.done', { plan: PLANS[plan].name }));
+        if (o.account.plan === plan) tell(t('upgrade.done', { plan: PLANS[plan].name }));
       })
       .catch(() => null);
-  }, [orgId, t]);
+  }, [orgId, t, tell]);
 
   // Forms disable the button while its request runs, and a disabled button loses the focus. The dialog then finds
   // nothing to give the focus back to when it closes, so keep the last place and return there
@@ -343,7 +355,7 @@ export function useUpgradePrompt(orgId: string): {
             onClose={() => setNeed(null)}
             onChanged={(text) => {
               setNeed(null);
-              setNote(text);
+              tell(text);
               // The parts that the server renders know the new plan after this. The state of the page stays
               router.refresh();
             }}

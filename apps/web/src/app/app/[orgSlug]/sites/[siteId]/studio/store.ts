@@ -44,7 +44,7 @@ export type EditorEvent =
   /** The change breaks a rule of the document. Nothing happened. */
   | { type: 'invalid'; message: string }
   /** The server refused the change, and it was taken back. */
-  | { type: 'refused'; message: string }
+  | { type: 'refused'; message: string; error: unknown }
   | { type: 'merged' }
   /** Some of the changes no longer had a place in what the others saved. */
   | { type: 'mergedPartly' }
@@ -274,6 +274,10 @@ export class EditorStore {
     this.cancel();
   }
 
+  private refuse(error: unknown) {
+    this.emit({ type: 'refused', message: textOf(error), error });
+  }
+
   /* ---- undo and redo ---- */
 
   async undo(): Promise<void> {
@@ -293,7 +297,7 @@ export class EditorStore {
     try {
       doc = applyOps(this.local, step.inverse).document;
     } catch (e) {
-      return this.emit({ type: 'refused', message: textOf(e) });
+      return this.refuse(e);
     }
     this.past.pop();
     this.future.push(step);
@@ -323,7 +327,7 @@ export class EditorStore {
     } catch (e) {
       this.future = [];
       this.publish();
-      return this.emit({ type: 'refused', message: textOf(e) });
+      return this.refuse(e);
     }
     this.future.pop();
     this.setLocal(result.document);
@@ -385,7 +389,7 @@ export class EditorStore {
       this.emit({ type: 'restored', number: step.before.number });
       return { kind: 'restored', before: step.target, target: r.revision };
     } catch (e) {
-      this.emit({ type: 'refused', message: textOf(e) });
+      this.refuse(e);
       return null;
     }
   }
@@ -454,7 +458,7 @@ export class EditorStore {
       if (!complete) this.emit({ type: 'mergedPartly' });
       return true;
     } catch (e) {
-      this.emit({ type: 'refused', message: textOf(e) });
+      this.refuse(e);
       return false;
     } finally {
       this.paused = false;
@@ -491,7 +495,7 @@ export class EditorStore {
           message: e.message,
           force: () => void this.undoRevision(rev, true),
         });
-      else this.emit({ type: 'refused', message: textOf(e) });
+      else this.refuse(e);
     }
   }
 
@@ -506,7 +510,7 @@ export class EditorStore {
       if (r.changed) this.remember({ kind: 'restored', before, target: r.revision });
       this.emit({ type: 'restored', number: rev.number });
     } catch (e) {
-      this.emit({ type: 'refused', message: textOf(e) });
+      this.refuse(e);
     }
   }
 
@@ -632,7 +636,7 @@ export class EditorStore {
     }
     this.replay();
     this.publish();
-    this.emit({ type: 'refused', message: textOf(e) });
+    this.refuse(e);
     return false;
   }
 
@@ -691,7 +695,7 @@ export class EditorStore {
     try {
       latest = await this.api.draft();
     } catch (e) {
-      this.emit({ type: 'refused', message: textOf(e) });
+      this.refuse(e);
       return;
     }
     this.confirmed = { doc: latest.document, head: latest.revision };
@@ -709,7 +713,7 @@ export class EditorStore {
     try {
       latest = await this.api.draft();
     } catch (e) {
-      this.emit({ type: 'refused', message: textOf(e) });
+      this.refuse(e);
       return null;
     }
     if (this.retryTimer) clearTimeout(this.retryTimer);

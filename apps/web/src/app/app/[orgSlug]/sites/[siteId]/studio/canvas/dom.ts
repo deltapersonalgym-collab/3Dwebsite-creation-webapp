@@ -98,3 +98,6 @@ export function sceneMark(scene: HTMLElement, root: HTMLElement, scale: number):
 
 /** Words of a button are edited, not the button. */
 export const textPathOf = (path: string) => (BUTTON_PATH.test(path) ? `${path}.label` : path);
+
+/** A dialog on top has the keyboard to itself: no key may reach the page behind it. */
+export const dialogOpen = () => !!document.querySelector('dialog[open]');

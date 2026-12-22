@@ -7,6 +7,7 @@ import { useLabels } from '@/i18n/labels';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { useDoc, useStudio } from '../context';
 import { scopeFor } from '../model';
+import { SeePlans } from '../SeePlans';
 
 /** What the screen uses of the server's AiRunView. */
 interface AiRun {
@@ -46,6 +47,14 @@ interface Usage {
     | 'org_budget_exceeded'
     | null;
 }
+
+/** What the server would answer to a request now, for the prompt about plans. */
+const PLAN_ERROR: Record<NonNullable<Usage['blocked']>, string | null> = {
+  email_unverified: null,
+  free_allowance_unavailable: 'ai_free_allowance_unavailable',
+  free_allowance_exhausted: 'ai_free_allowance_exhausted',
+  org_budget_exceeded: 'ai_budget_exceeded',
+};
 
 const isActive = (r: AiRun | null): r is AiRun & { status: 'queued' | 'running' } =>
   !!r && (r.status === 'queued' || r.status === 'running');
@@ -95,8 +104,8 @@ export function AiPanel() {
   useEffect(() => {
     // A request that is still running continues here after the panel or the page was closed
     void loadRecent().then((latest) => isActive(latest) && setRun((cur) => cur ?? latest));
-    void loadUsage();
-  }, [loadRecent, loadUsage]);
+  }, [loadRecent]);
+  useEffect(() => void loadUsage(), [loadUsage, s.planChanges]);
 
   const active = isActive(run);
   useEffect(() => {
@@ -150,7 +159,7 @@ export function AiPanel() {
             .catch(() => undefined);
       }
       if (!(e instanceof ApiError && e.code === 'network')) requestId.current = newRequestId();
-      setError(e instanceof ApiError ? e.message : t('editor.ai.error.send'));
+      if (!s.offerPlan(e)) setError(e instanceof ApiError ? e.message : t('editor.ai.error.send'));
       return false;
     } finally {
       setSending(false);
@@ -345,6 +354,7 @@ export function AiPanel() {
               <p role="alert" className="vx-note" data-tone="error">
                 {run.error?.message ?? t('editor.ai.failed')} {t('editor.ai.draftUnchanged')}
               </p>
+              <SeePlans error={run.error} />
               <button
                 type="button"
                 className="vx-btn"
@@ -460,6 +470,7 @@ function Limits({
     body = (
       <div role="alert" className="vx-callout" data-testid="ai-admission" data-state={blocked}>
         <p>{reason[blocked]()}</p>
+        <SeePlans error={{ code: PLAN_ERROR[blocked], message: reason[blocked]() }} />
         {blocked === 'email_unverified' && (
           <>
             <button

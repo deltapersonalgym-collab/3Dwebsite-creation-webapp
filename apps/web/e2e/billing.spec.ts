@@ -18,6 +18,7 @@ import {
   uniqueEmail,
   withE2eDb,
 } from './helpers';
+import { Studio } from './studio';
 
 // M08 の実演（R09）：試験用の決済サービス（test/fake-stripe.ts）で、申込・カードの拒否・プランと支払いの間隔の変更
 // （金額の確認・日割り・期間の終わりでの変更）・支払いの失敗と回復・通知の重複／順序逆転／取りこぼし・解約と公開の停止（410）・
@@ -837,6 +838,77 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   await expect(approval).toBeChecked();
   const { charges } = await expectNoDoubleCharge((await stripeIds(owner.org.id)).customer);
   expect(charges.map((c) => c.amount)).toEqual([1_980, due]);
+});
+
+test('制作スタジオで上限に達した操作：編集を失わずに理由とプランを示し、申し込んだ後に続けられる', async ({
+  page,
+  playwright,
+  baseURL,
+}) => {
+  test.skip(test.info().project.name !== 'desktop', '画面幅の確認は別の試験');
+  test.setTimeout(120_000);
+  const owner = await account(playwright, baseURL!, `スタジオの上限 ${rand()}`);
+  await page.context().addCookies(owner.cookies);
+  const created = await createSite(page.request, owner.org.id, '上限を試すサイト');
+  const { site } = (await created.json()) as { site: { id: string } };
+  const address = `/app/${owner.org.slug}/sites/${site.id}`;
+  // 今月の無料の AI の枠を使い切った状態（模擬の推論は 0 円なので、利用の記録を入れる）
+  await withE2eDb((c) =>
+    c.query(
+      `insert into ai_runs (org_id, site_id, kind, status, instruction, request_id, requested_revision_id,
+         created_by, cost_micro_yen, charge, simulated, finished_at)
+       select $1, $2, 'edit', 'succeeded', '合成の利用（上限の試験）', $3, s.draft_revision_id, u.id,
+         150000000, 'personal', true, now()
+       from sites s, users u where s.id = $2 and u.email = $4`,
+      [owner.org.id, site.id, `req_${rand()}${rand()}${rand()}`, owner.email],
+    ),
+  );
+  await page.goto(address);
+  const studio = new Studio(page);
+  await studio.editSection(0, '見出し', '上限の前に書いた見出し');
+  await studio.revision(2);
+
+  // 言語：追加は保存されず、画面も元に戻る。先に書いた見出しは残る
+  const languages = page.getByTestId('languages');
+  const addEnglish = async () => {
+    await studio.open('言語');
+    await languages.getByRole('button', { name: '言語を追加' }).click();
+    await page.getByRole('menuitem', { name: 'English' }).click();
+  };
+  await addEnglish();
+  const limit = page.getByRole('dialog', { name: '言語の数が上限に達しています' });
+  await expect(limit).toContainText('1つのサイトで使える言語は1つまでです');
+  await expect(limit).toContainText('Personal プランで増やせます');
+  await snap(page, 'm08-upgrade-prompt-studio');
+  // キーは案内だけに効き、後ろの部品は消えない
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Escape');
+  await expect(limit).toHaveCount(0);
+  await expect(languages.locator('li[data-lang]')).toHaveCount(1);
+  await studio.saved();
+  await studio.revision(2);
+  await expect(studio.preview.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(studio.preview).toContainText('上限の前に書いた見出し');
+
+  // AI：止まっている理由の横から、同じ案内を開ける
+  await studio.open('AI');
+  const admission = page.getByTestId('ai-admission');
+  await expect(admission).toHaveAttribute('data-state', 'free_allowance_exhausted');
+  await admission.getByRole('button', { name: '使えるプランを見る' }).click();
+  const ai = page.getByRole('dialog', { name: 'AIの利用額が、今月の上限に達しています' });
+  await ai.getByRole('button', { name: 'Personal を申し込む' }).click();
+  await page.waitForURL(/\/checkout\/cs_test_/);
+  await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
+
+  // 支払うとスタジオに戻り、止まっていた操作が両方できる
+  await page.waitForURL((u) => u.pathname === address);
+  await expect(studio.ok).toHaveText(/Personal プランに変わりました/);
+  await studio.open('AI');
+  await expect(page.getByTestId('ai-free-usage')).toHaveCount(0);
+  await expect(admission).toHaveCount(0);
+  await addEnglish();
+  await expect(languages.locator('li[data-lang]')).toHaveCount(2);
+  await studio.revision(3);
 });
 
 test('Enterprise の相談：契約の画面から送り、運営者が読んで状態を変え、削除できる', async ({

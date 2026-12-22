@@ -18,6 +18,7 @@ import { apiFetch, ApiError } from '@/lib/api-client';
 import type { EditResponse } from '../../studio-types';
 import { useDoc, useStudio } from '../context';
 import { allowedPathsFor, IMAGE_PATH, sameSelection, scopeFor, type Selection } from '../model';
+import { SeePlans } from '../SeePlans';
 
 interface PartRun {
   id: string;
@@ -49,7 +50,8 @@ interface Request {
 }
 interface PartAiValue {
   request: Request | null;
-  send(selection: Selection, target: string, instruction: string): Promise<void>;
+  /** False when the request was not accepted. */
+  send(selection: Selection, target: string, instruction: string): Promise<boolean>;
   cancel(): Promise<void>;
   apply(): Promise<void>;
   discard(): Promise<void>;
@@ -64,7 +66,7 @@ export function PartAiProvider({ children }: { children: ReactNode }) {
   const t = useT();
   const locale = useLocale();
   const s = useStudio();
-  const { api, store, pageId, lang, setSuggestion, say } = s;
+  const { api, store, pageId, lang, setSuggestion, fail: failed, offerPlan } = s;
   const [request, setRequest] = useState<Request | null>(null);
   const run = request?.run ?? null;
   const setRun = useCallback(
@@ -96,7 +98,10 @@ export function PartAiProvider({ children }: { children: ReactNode }) {
     async (selection: Selection, target: string, instruction: string) => {
       const next: Request = { selection, pageId, target, run: null, sending: true, error: null };
       setRequest(next);
-      const fail = (error: string) => setRequest({ ...next, sending: false, error });
+      const fail = (error: string) => {
+        setRequest({ ...next, sending: false, error });
+        return false;
+      };
       try {
         // The AI works on what is saved
         if (!(await store.flush())) return fail(t('canvas.save.unsaved'));
@@ -114,19 +119,15 @@ export function PartAiProvider({ children }: { children: ReactNode }) {
           },
         });
         setRequest({ ...next, sending: false, run: r.run });
+        return true;
       } catch (e) {
-        fail(e instanceof ApiError ? e.message : t('common.unexpectedError'));
+        if (!offerPlan(e))
+          return fail(e instanceof ApiError ? e.message : t('common.unexpectedError'));
+        setRequest(null);
+        return false;
       }
     },
-    [api, store, pageId, lang, locale, t],
-  );
-  const failed = useCallback(
-    (e: unknown) =>
-      say({
-        tone: 'error',
-        text: e instanceof ApiError ? e.message : t('common.unexpectedError'),
-      }),
-    [say, t],
+    [api, store, pageId, lang, locale, t, offerPlan],
   );
   const id = run?.id;
   const apply = useCallback(async () => {
@@ -202,9 +203,10 @@ export function PartAi({ name, target }: { name: string; target: string }) {
   const busy = !!request?.sending || isActive(request?.run);
   const waiting =
     busy || (request?.run?.status === 'succeeded' && request.run.proposal && !request.run.decision);
-  const ask = (instruction: string) => {
+  const ask = async (instruction: string) => {
     setText('');
-    void send(s.selection, target, instruction);
+    // What could not be sent goes back into the field, unless something new stands there
+    if (!(await send(s.selection, target, instruction))) setText((now) => now || instruction);
   };
   // The AI sees neither pictures nor the library, so there is nothing to ask about a picture
   const sel = s.selection;
@@ -232,7 +234,7 @@ export function PartAi({ name, target }: { name: string; target: string }) {
             className="vx-prompt vx-prompt--small"
             onSubmit={(e) => {
               e.preventDefault();
-              if (text.trim() && !busy) ask(text.trim());
+              if (text.trim() && !busy) void ask(text.trim());
             }}
           >
             <textarea
@@ -269,7 +271,7 @@ export function PartAi({ name, target }: { name: string; target: string }) {
           {!text && !busy && !(mine && request?.run) && (
             <div className="vx-chips">
               {examples(s.selection).map((k) => (
-                <button key={k} type="button" className="vx-chip" onClick={() => ask(t(k))}>
+                <button key={k} type="button" className="vx-chip" onClick={() => void ask(t(k))}>
                   {t(k)}
                 </button>
               ))}
@@ -381,9 +383,12 @@ function Answer({ request }: { request: Request }) {
         </ul>
       )}
       {(run.status === 'refused' || run.status === 'failed') && (
-        <p role="alert" className="vx-note" data-tone="warn">
-          {run.error?.message ?? run.summary}
-        </p>
+        <>
+          <p role="alert" className="vx-note" data-tone="warn">
+            {run.error?.message ?? run.summary}
+          </p>
+          <SeePlans error={run.error} />
+        </>
       )}
     </div>
   );
