@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run the tests through a transaction pooler that is configured like Neon's (docs/DATABASE.md).
 #
-#   infra/db/pgbouncer-test.sh                     the whole test suite of apps/web
+#   infra/db/pgbouncer-test.sh                     the tests of apps/web, except the evaluation of
+#                                                  the AI, which does not use the database
 #   infra/db/pgbouncer-test.sh <command> [args]    any other command, with TEST_DATABASE_POOL_URL set
 #
 # Migrations and database creation stay on the direct connection; everything the app does goes
@@ -107,7 +108,7 @@ TEST_DATABASE_POOL_URL="$(node -e '
   u.hostname = "127.0.0.1"; u.port = process.argv[1]; console.log(u.toString())' "$port")"
 export TEST_DATABASE_POOL_URL
 
-if [ $# -eq 0 ]; then set -- pnpm -C apps/web test; fi
+if [ $# -eq 0 ]; then set -- pnpm -C apps/web exec vitest run --exclude 'src/server/ai/eval/**'; fi
 status=0
 "$@" || status=$?
 stats report

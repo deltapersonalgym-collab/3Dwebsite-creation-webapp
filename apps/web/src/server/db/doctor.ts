@@ -3,8 +3,6 @@
  * when something looks wrong. It only reads. The report is for the operator, so it is in Japanese,
  * and it never contains a password.
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import type { Socket } from 'node:net';
 import { TLSSocket } from 'node:tls';
 import type pg from 'pg';
@@ -12,7 +10,13 @@ import { ConfigError, parseDatabaseConfig, type DatabaseConfig } from '../config
 import { createDb, dbOptions } from './client';
 import { databaseReadinessProblems, describeConnection, maskConnection } from './connection';
 import { databaseErrorCode } from './errors';
-import { migrationsFolder } from './migrate';
+import {
+  appliedMigrations,
+  listMigrations,
+  migrationsFolder,
+  skippedMigrations,
+  type Migration,
+} from './migrate';
 
 /** error: the app must not run like this. warn: it works, but something should be changed */
 export type CheckLevel = 'ok' | 'info' | 'warn' | 'error';
@@ -251,46 +255,39 @@ async function checkRole(add: Add, client: Client, local: boolean) {
     );
 }
 
-/** The migrations of this version of the app, or null when the folder is not there */
-function knownMigrations(): { tag: string; when: number }[] | null {
-  try {
-    const file = path.join(migrationsFolder(), 'meta/_journal.json');
-    return JSON.parse(readFileSync(file, 'utf8')).entries;
-  } catch {
-    return null;
-  }
-}
-
 async function checkMigrations(add: Add, client: Client) {
-  const known = knownMigrations();
-  if (!known)
+  let known: Migration[];
+  try {
+    known = listMigrations();
+  } catch {
     return add(
       'warn',
       'マイグレーション',
       `一覧（${migrationsFolder()}）を読めないため、確かめていません。MIGRATIONS_DIR を確かめてください`,
     );
-  const found = await client.query(`select to_regclass('drizzle.__drizzle_migrations') as t`);
-  const last = found.rows[0].t
-    ? Number(
-        (await client.query('select max(created_at) as at from drizzle.__drizzle_migrations'))
-          .rows[0].at,
-      )
-    : 0;
-  const pending = known.filter((e) => e.when > last);
-  const newest = known.at(-1)!;
-  if (!last)
-    add(
+  }
+  const applied = await appliedMigrations(client);
+  if (applied.length === 0)
+    return add(
       'error',
       'マイグレーション',
       'まだ実行されていません。node apps/web/dist/migrate.mjs（開発では pnpm -C apps/web db:migrate）を実行してください',
     );
-  else if (pending.length > 0)
+  const last = Math.max(...applied);
+  const skipped = skippedMigrations(known, applied);
+  const pending = known.filter((m) => m.when > last);
+  const newest = known.at(-1)!;
+  const tags = (list: Migration[]) => list.map((m) => m.tag).join('、');
+  if (skipped.length > 0)
     add(
       'error',
       'マイグレーション',
-      `未適用が ${pending.length} 件あります（${pending.map((e) => e.tag).join('、')}）`,
+      `実行されずに飛ばされたものが ${skipped.length} 件あります（${tags(skipped)}）。日時のもっと新しいものが、先に実行されたためです。drizzle/meta/_journal.json の when を、最後のものより新しい値に直した版で実行してください`,
     );
-  else if (last > newest.when)
+  if (pending.length > 0)
+    add('error', 'マイグレーション', `未適用が ${pending.length} 件あります（${tags(pending)}）`);
+  if (skipped.length + pending.length > 0) return;
+  if (last > newest.when)
     add('warn', 'マイグレーション', 'データベースの方が、このアプリの版より新しい状態です');
   else add('ok', 'マイグレーション', `最新です（${newest.tag}）`);
 }

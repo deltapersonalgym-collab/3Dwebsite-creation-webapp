@@ -73,8 +73,9 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 7
 
-  # The same tests the way Neon runs the app: through PgBouncer in transaction mode, as voxigon_app,
-  # with tables that belong to voxigon_owner (docs/DATABASE.md)
+  # The tests again, the way Neon runs the app: through PgBouncer in transaction mode, as voxigon_app,
+  # with tables that belong to voxigon_owner (docs/DATABASE.md). Without the evaluation of the AI,
+  # which does not use the database and runs in verify
   pooler:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

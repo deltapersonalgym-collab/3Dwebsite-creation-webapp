@@ -219,6 +219,20 @@ describe('db doctor', () => {
         '組織の分離：ポリシーが tenant_isolation だけではない表：memberships',
       ]);
 
+      // Older than the last migration that ran here, so drizzle would never run it
+      await query(
+        env.DATABASE_URL,
+        `delete from drizzle.__drizzle_migrations
+          where created_at = (select created_at from drizzle.__drizzle_migrations
+                               order by created_at desc offset 1 limit 1)`,
+      );
+      expect(problems(await runDoctor(env)).slice(0, 2)).toEqual([
+        expect.stringMatching(
+          /^マイグレーション：実行されずに飛ばされたものが 1 件あります（00\d\d_/,
+        ),
+        expect.stringMatching(/^マイグレーション：未適用が 1 件あります（00\d\d_/),
+      ]);
+
       const mixed = await runDoctor({ ...urls, DATABASE_DIRECT_URL: env.DATABASE_URL });
       expect(problems(mixed).join('\n')).toContain('接続先：アプリと違うデータベース');
     });
