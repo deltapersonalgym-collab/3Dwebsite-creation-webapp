@@ -80,6 +80,24 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * What an object loses when a change turns it into another `type`: a link to a section that becomes
+ * a link to a page has no section any more. The schema drops these keys when it reads the document,
+ * so they have to go into the inverse here, or the old link could never come back.
+ */
+function staleLeaves(target: Record<string, unknown>, changes: Record<string, unknown>): string[] {
+  return leafPaths(changes).flatMap(({ path, value }) => {
+    if (!path.endsWith('.type')) return [];
+    const at = path.slice(0, -'.type'.length);
+    const old = getAt(target, at);
+    if (!isPlainObject(old) || typeof old.type !== 'string' || old.type === value) return [];
+    const next = getAt(changes, at) as Record<string, unknown>;
+    return Object.keys(old)
+      .filter((key) => next[key] === undefined && old[key] !== undefined)
+      .map((key) => `${at}.${key}`);
+  });
+}
+
+/**
  * 部分変更を適用し、元に戻すための変更（changes/unset）を返す。
  * unset は削除するパスの一覧。
  */
@@ -91,6 +109,10 @@ export function applyPartial(
   const inverseChanges: Record<string, unknown> = {};
   const inverseUnset: string[] = [];
   const paths: string[] = [];
+  for (const path of staleLeaves(target, changes)) {
+    setAt(inverseChanges, path, getAt(target, path));
+    unsetAt(target, path);
+  }
   for (const { path, value } of leafPaths(changes)) {
     const old = getAt(target, path);
     if (old === undefined) {

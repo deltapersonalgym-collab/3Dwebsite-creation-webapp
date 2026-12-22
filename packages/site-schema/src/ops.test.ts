@@ -161,6 +161,31 @@ describe('applyOps', () => {
     ]);
   });
 
+  it('brings a link back after it became another kind of link', () => {
+    const links = [
+      { type: 'page', pageId: PROD },
+      { type: 'url', href: 'https://example.com/a' },
+      { type: 'section', sectionId: 'sec_cta0000001' },
+      { type: 'tel', number: '03-1234-5678' },
+      { type: 'email', address: 'info@example.com' },
+    ];
+    const to = (action: object) =>
+      ({
+        op: 'update_section',
+        pageId: HOME,
+        sectionId: 'sec_hero000001',
+        changes: { props: { primaryCta: { action } } },
+      }) as const;
+    for (const from of links)
+      for (const next of links) {
+        const before = applyOps(lightingMakerFixture(), [to(from)]).document;
+        const there = applyOps(before, [to(next)]);
+        const back = applyOps(there.document, there.inverse);
+        expect(back.document, `${from.type} → ${next.type}`).toEqual(before);
+        expect(applyOps(back.document, back.inverse).document).toEqual(there.document);
+      }
+  });
+
   it('存在しない要素・変更できない項目・検証に合わない結果は全体を中止する', () => {
     const doc = lightingMakerFixture();
     expect(() =>
