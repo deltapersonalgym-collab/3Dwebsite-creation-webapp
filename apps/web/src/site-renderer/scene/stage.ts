@@ -412,6 +412,15 @@ export class Stage {
     return this.options.stage?.shadow === 'cast' && this.options.quality !== 'low';
   }
 
+  /** Whether anything in the picture tells where the floor is. */
+  get floorShows(): boolean {
+    const { mirror, matte, grid, cove, contact, drawn, catcher } = this.parts;
+    return (
+      !!(mirror || matte || grid || cove || contact || drawn || catcher) ||
+      this.options.stage?.backdrop === 'horizon'
+    );
+  }
+
   configure(o: StageOptions) {
     this.options = o;
     const { background: bg, stage, quality } = o;

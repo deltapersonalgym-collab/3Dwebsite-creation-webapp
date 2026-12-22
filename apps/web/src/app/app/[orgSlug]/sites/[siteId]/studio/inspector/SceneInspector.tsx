@@ -362,7 +362,8 @@ function StageFields({ scene }: { scene: Scene }) {
   const { source } = useDoc();
   const edit = useSceneEdit();
   const { color, transparent } = scene.background;
-  const { floor = 'none', shadow = 'none', backdrop = 'flat', glow, level } = scene.stage ?? {};
+  // The same values the engine takes for what is left open (scene/stage.ts)
+  const { floor = 'none', shadow = 'contact', backdrop = 'flat', glow, level } = scene.stage ?? {};
   const palette = paletteOf(source.theme);
   const choice = <T extends string>(group: string, values: readonly T[]): Option<T>[] =>
     values.map((v) => ({

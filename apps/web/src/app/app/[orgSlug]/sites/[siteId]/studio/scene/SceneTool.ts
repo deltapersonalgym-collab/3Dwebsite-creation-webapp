@@ -1,26 +1,19 @@
 import type { Scene } from '@mirai/site-schema';
 import {
   Box3,
-  BufferAttribute,
-  BufferGeometry,
-  Camera,
   Color,
-  DoubleSide,
-  Mesh,
-  MeshBasicMaterial,
   Plane,
+  Quaternion,
   Raycaster,
   Scene as ThreeScene,
-  ShaderMaterial,
   Vector2,
   Vector3,
-  WebGLRenderTarget,
   type Object3D,
-  type PerspectiveCamera,
-  type WebGLRenderer,
 } from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import type { EngineInternals, SceneEngine } from '@/site-renderer/scene/engine';
+import { Outline } from '@/site-renderer/scene/outline';
+import { Rings, turned, type Hold } from '@/site-renderer/scene/rings';
 import type { Device } from '../model';
 import {
   cameraAt,
@@ -57,15 +50,16 @@ export interface ToolPointer {
   altKey: boolean;
 }
 
-const MODES = { move: 'translate', turn: 'rotate', size: 'scale' } as const;
 /** Length of an arrow on screen, in pixels, and at most as a share of the height of the picture. */
 const HANDLE = 88;
 const SHARE = 0.32;
-const LAYER = 7;
+/** How far from a ring it can still be taken, in pixels. */
+const REACH = 9;
 const RAD = 180 / Math.PI;
 
 type Drag =
   | { kind: 'handle' }
+  | { kind: 'ring'; hold: Hold; start: Quaternion }
   | { kind: 'body'; plane: Plane; from: Vector3; start: Vector3 }
   | { kind: 'orbit' | 'shift' | 'look'; x: number; y: number };
 
@@ -78,9 +72,11 @@ export class SceneTool {
   private readonly at: EngineInternals;
   private readonly controls: TransformControls;
   private readonly over = new ThreeScene();
+  private readonly rings: Rings;
   private readonly outline = new Outline();
   private readonly ray = new Raycaster();
   private readonly offFrame: () => void;
+  private turning = false;
   private selected: string | null = null;
   private hovered: string | null = null;
   private drag: Drag | null = null;
@@ -100,12 +96,14 @@ export class SceneTool {
     this.controls.showXYZE = false;
     const css = getComputedStyle(document.documentElement);
     const token = (name: string, or: string) => css.getPropertyValue(name).trim() || or;
-    this.controls.setColors(
-      new Color(token('--vx-x', '#ff4d4d')).getHex(),
-      new Color(token('--vx-y', '#7ac943')).getHex(),
-      new Color(token('--vx-z', '#2b8cff')).getHex(),
-      0xffffff,
-    );
+    const axes = {
+      x: token('--vx-x', '#ff4d4d'),
+      y: token('--vx-y', '#7ac943'),
+      z: token('--vx-z', '#2b8cff'),
+    };
+    const hex = (color: string) => new Color(color).getHex();
+    this.controls.setColors(hex(axes.x), hex(axes.y), hex(axes.z), 0xffffff);
+    this.rings = new Rings(this.at, axes);
     this.outline.color = new Color(token('--vx-select', '#2b8cff'));
     this.over.add(this.controls.getHelper());
     this.controls.addEventListener('objectChange', () => this.onHandle());
@@ -131,7 +129,10 @@ export class SceneTool {
   }
 
   set mode(mode: ToolMode) {
-    this.controls.setMode(MODES[mode]);
+    this.turning = mode === 'turn';
+    this.rings.active = null;
+    this.controls.axis = null;
+    this.controls.setMode(mode === 'size' ? 'scale' : 'translate');
     this.controls.setSpace(mode === 'move' ? 'world' : 'local');
     this.at.paint();
   }
@@ -143,7 +144,7 @@ export class SceneTool {
 
   /** Whether the press took hold of the object or one of its handles. */
   get grabbed() {
-    return this.drag?.kind === 'handle' || this.drag?.kind === 'body';
+    return this.drag?.kind === 'handle' || this.drag?.kind === 'ring' || this.drag?.kind === 'body';
   }
 
   /* ---- pointer ---- */
@@ -158,6 +159,14 @@ export class SceneTool {
       1 - ((p.clientY - r.top) / r.height) * 2,
     );
   }
+  /** In pixels from the upper left corner of the picture. */
+  private pixels(p: { clientX: number; clientY: number }): [number, number] {
+    const r = this.rect();
+    return [p.clientX - r.left, p.clientY - r.top];
+  }
+  private ring(p: { clientX: number; clientY: number }) {
+    return this.turning && this.controls.object ? this.rings.pick(...this.pixels(p), REACH) : null;
+  }
   /** The object under the pointer. The stand-in of a scene without a model is not one. */
   private under(at: Vector2): string | null {
     const id = this.engine.pick(at.x, at.y);
@@ -168,15 +177,18 @@ export class SceneTool {
   hover(p: ToolPointer | null) {
     if (this.drag) return;
     const at = p && this.ndc(p);
-    const before = `${this.controls.axis}${this.hovered}`;
-    if (at && this.controls.object) this.controls.pointerHover(asPointer(at, -1));
+    const state = () => `${this.controls.axis} ${this.rings.active} ${this.hovered}`;
+    const before = state();
+    this.rings.active = (p && this.ring(p)?.axis) ?? null;
+    if (at && this.controls.object && !this.turning) this.controls.pointerHover(asPointer(at, -1));
     else this.controls.axis = null;
-    const id = at && !this.controls.axis ? this.under(at) : null;
+    const handle = this.controls.axis ?? this.rings.active;
+    const id = at && !handle ? this.under(at) : null;
     this.hovered = id;
     this.host.cursor(
       !at
         ? null
-        : this.controls.axis
+        : handle
           ? 'pointer'
           : id && id === this.selected
             ? 'move'
@@ -184,7 +196,7 @@ export class SceneTool {
               ? 'pointer'
               : 'grab',
     );
-    if (before !== `${this.controls.axis}${this.hovered}`) this.at.paint();
+    if (before !== state()) this.at.paint();
   }
 
   down(p: ToolPointer) {
@@ -193,7 +205,21 @@ export class SceneTool {
     if (this.selected) {
       const node = this.controls.object;
       if (node) {
-        this.controls.pointerHover(asPointer(at, 0));
+        const ring = this.ring(p);
+        if (ring) {
+          this.grip(node);
+          this.rings.active = ring.axis;
+          this.rings.held = true;
+          this.drag = {
+            kind: 'ring',
+            hold: this.rings.hold(...this.pixels(p), ring),
+            start: node.getWorldQuaternion(new Quaternion()),
+          };
+          this.host.cursor('grabbing');
+          this.at.paint();
+          return;
+        }
+        if (!this.turning) this.controls.pointerHover(asPointer(at, 0));
         if (this.controls.axis) {
           this.grip(node);
           this.controls.pointerDown(asPointer(at, 0));
@@ -234,11 +260,11 @@ export class SceneTool {
     const fine = p.shiftKey;
     if (drag.kind === 'handle') {
       this.controls.translationSnap = fine ? 0.1 : null;
-      this.controls.rotationSnap = fine ? 15 / RAD : null;
       this.controls.scaleSnap = fine ? 0.1 : null;
       this.controls.pointerMove(asPointer(this.ndc(p), -1));
       return;
     }
+    if (drag.kind === 'ring') return this.turn(drag, p);
     if (drag.kind === 'body') return this.moveBody(drag, p);
     const r = this.rect();
     const [dx, dy] = [p.clientX - drag.x, p.clientY - drag.y];
@@ -264,6 +290,17 @@ export class SceneTool {
           ...(sharesElevation(scene, device) ? {} : { elevation: view.elevation + dy * 0.3 }),
         }),
       );
+  }
+
+  private turn({ hold, start }: Extract<Drag, { kind: 'ring' }>, p: ToolPointer) {
+    const node = this.controls.object;
+    if (!node) return;
+    let angle = hold.move(new Vector2(...this.pixels(p)));
+    const step = 15 / RAD;
+    if (p.shiftKey) angle = Math.round(angle / step) * step;
+    turned(node, start, hold.axis, angle, node.quaternion);
+    this.settleOn(node, false);
+    this.report(node);
   }
 
   /** The shift before a drag. */
@@ -310,6 +347,7 @@ export class SceneTool {
 
   private end() {
     this.drag = null;
+    this.rings.held = false;
     this.changes = null;
     this.from = null;
     this.stood = null;
@@ -349,7 +387,7 @@ export class SceneTool {
     const sign = Math.sign(right.getComponent(across)) || 1;
     const position = [...at.position] as [number, number, number];
     position[across] += dx * by * sign;
-    const stands = Math.abs(this.bottom(node) - this.at.stage.level) < 0.03;
+    const stands = this.standing(this.bottom(node));
     // Toward the viewer is right turned by a quarter
     if (stands) position[across === 0 ? 2 : 0] += dy * by * (across === 0 ? sign : -sign);
     else position[1] -= dy * by;
@@ -365,11 +403,16 @@ export class SceneTool {
     node.updateWorldMatrix(true, true);
     return this.box.setFromObject(node).min.y;
   }
+  /** Without anything that shows the floor, nothing stands on it. */
+  private standing(bottom: number) {
+    const { stage } = this.at;
+    return stage.floorShows && Math.abs(bottom - stage.level) < 0.03;
+  }
   private grip(node: Object3D) {
     cancelAnimationFrame(this.release);
     this.at.hold(this.selected);
     const low = this.bottom(node);
-    this.stood = Math.abs(low - this.at.stage.level) < 0.03 ? low : null;
+    this.stood = this.standing(low) ? low : null;
   }
 
   /**
@@ -383,7 +426,7 @@ export class SceneTool {
       return;
     }
     const center = this.box.getCenter(new Vector3());
-    const grounds = [this.at.stage.level];
+    const grounds = this.at.stage.floorShows ? [this.at.stage.level] : [];
     const other = new Box3();
     for (const o of this.host.scene().objects ?? []) {
       const it = o.id === this.selected || o.hidden ? null : this.at.node(o.id);
@@ -468,6 +511,7 @@ export class SceneTool {
     }
     if (!node) return;
     this.outline.draw(renderer, scene, camera, node, 1.5, 1);
+    if (this.turning) return this.rings.draw(node);
     const height = this.rect().height || 1;
     this.controls.size = Math.min(HANDLE / height, SHARE) / 0.1425;
     renderer.autoClear = false;
@@ -487,115 +531,10 @@ export class SceneTool {
     // Not `controls.dispose()`: that removes listeners from an element, and here there is none
     (this.controls.getHelper() as Object3D & { dispose(): void }).dispose();
     this.outline.dispose();
+    this.rings.dispose();
     this.at.paint();
   }
 }
 
 /** three.js wants the button along with the position. */
 const asPointer = (at: Vector2, button: number) => ({ x: at.x, y: at.y, button }) as never;
-
-/** A line around the silhouette of an object, also where something stands in front of it. */
-class Outline {
-  private readonly target = new WebGLRenderTarget(1, 1, { samples: 4 });
-  private readonly mask = new MeshBasicMaterial({ side: DoubleSide, toneMapped: false });
-  private readonly line = new ShaderMaterial({
-    uniforms: {
-      mask: { value: this.target.texture },
-      reach: { value: new Vector2() },
-      color: { value: new Vector3() },
-      alpha: { value: 1 },
-    },
-    vertexShader: `
-      varying vec2 at;
-      void main() {
-        at = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }`,
-    fragmentShader: `
-      uniform sampler2D mask;
-      uniform vec2 reach;
-      uniform vec3 color;
-      uniform float alpha;
-      varying vec2 at;
-      void main() {
-        float inside = texture2D(mask, at).r;
-        float near = 0.0;
-        for (int i = 0; i < 12; i++) {
-          float a = float(i) * 0.5235988;
-          near = max(near, texture2D(mask, at + vec2(cos(a), sin(a)) * reach).r);
-        }
-        gl_FragColor = vec4(color, max(0.0, near - inside) * alpha);
-      }`,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-  });
-  private readonly flat = new ThreeScene();
-  private readonly eye = new Camera();
-  private readonly size = new Vector2();
-  private readonly clear = new Color();
-
-  constructor() {
-    const one = new BufferGeometry();
-    // One triangle that covers the view
-    one.setAttribute(
-      'position',
-      new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3),
-    );
-    one.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2));
-    const mesh = new Mesh(one, this.line);
-    mesh.frustumCulled = false;
-    this.flat.add(mesh);
-  }
-
-  set color(c: Color) {
-    const { r, g, b } = c.clone().convertLinearToSRGB();
-    (this.line.uniforms.color!.value as Vector3).set(r, g, b);
-  }
-
-  draw(
-    renderer: WebGLRenderer,
-    scene: ThreeScene,
-    camera: PerspectiveCamera,
-    node: Object3D,
-    width: number,
-    alpha: number,
-  ) {
-    const { x: w, y: h } = renderer.getDrawingBufferSize(this.size);
-    if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
-    const saved = {
-      background: scene.background,
-      override: scene.overrideMaterial,
-      layers: camera.layers.mask,
-      clearAlpha: renderer.getClearAlpha(),
-    };
-    renderer.getClearColor(this.clear);
-    node.traverse((o) => o.layers.enable(LAYER));
-    scene.background = null;
-    scene.overrideMaterial = this.mask;
-    camera.layers.set(LAYER);
-    renderer.setRenderTarget(this.target);
-    renderer.setClearColor(0x000000, 0);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(null);
-    renderer.setClearColor(this.clear, saved.clearAlpha);
-    scene.background = saved.background;
-    scene.overrideMaterial = saved.override;
-    camera.layers.mask = saved.layers;
-    node.traverse((o) => o.layers.disable(LAYER));
-
-    const dot = renderer.getPixelRatio() * width;
-    (this.line.uniforms.reach!.value as Vector2).set(dot / w, dot / h);
-    this.line.uniforms.alpha!.value = alpha;
-    renderer.autoClear = false;
-    renderer.render(this.flat, this.eye);
-    renderer.autoClear = true;
-  }
-
-  dispose() {
-    this.target.dispose();
-    this.mask.dispose();
-    this.line.dispose();
-    (this.flat.children[0] as Mesh).geometry.dispose();
-  }
-}

@@ -595,13 +595,39 @@ test('3Dモデルがなくても、内蔵の部品を足し、つかんで動か
   const nudged = (await objects()).all[0]!;
   expect(nudged.position[0]).toBeCloseTo(dragged.position[0] + 0.1, 2);
 
+  // Rings around the object turn it where it stands
+  await page.keyboard.press('e');
+  let ring: [number, number] | null = null;
+  await expect(async () => {
+    for (let dx = 8; dx < area.width / 2 && !ring; dx += 5)
+      for (const side of [1, -1]) {
+        const at: [number, number] = [x + 60 + dx * side, y];
+        await page.mouse.move(...at);
+        if ((await stage.evaluate((e) => getComputedStyle(e).cursor)) === 'pointer') ring ??= at;
+      }
+    expect(ring).not.toBeNull();
+  }).toPass({ timeout: 15_000 });
+  await page.mouse.move(...ring!);
+  await page.mouse.down();
+  await page.mouse.move(ring![0] + 24, ring![1] + 40, { steps: 6 });
+  await page.mouse.up();
+  await studio.revision(start + 4);
+  await studio.saved();
+  const turned = (await objects()).all[0]!;
+  const angles = (o: typeof turned) => o.rotation.map((v, i) => Math.abs(v - nudged.rotation[i]!));
+  expect(Math.max(...angles(turned))).toBeGreaterThan(5);
+  expect([turned.position[0], turned.position[2]]).toEqual([
+    nudged.position[0],
+    nudged.position[2],
+  ]);
+
   // 消しても、取り消せば元の場所に戻る。その前の操作も1つずつ取り消せる
   await page.keyboard.press('Delete');
-  await studio.revision(start + 4);
+  await studio.revision(start + 5);
   expect((await objects()).all).toEqual([]);
-  for (const [n, before] of [nudged, dragged, box].entries()) {
+  for (const [n, before] of [turned, nudged, dragged, box].entries()) {
     await studio.undo();
-    await studio.revision(start + 5 + n);
+    await studio.revision(start + 6 + n);
     expect((await objects()).all).toEqual([before]);
   }
 });
