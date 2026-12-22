@@ -400,6 +400,19 @@ export function translationSummary(doc: SiteDocument, lang: SiteLang) {
 }
 
 /**
+ * A copy of `doc` in which every text that `source` holds is the source text again. Elements are
+ * matched by their ID, so the copy keeps the order and the structure of `doc`.
+ */
+export function withSourceText(source: SiteDocument, doc: SiteDocument): SiteDocument {
+  const out = clone(doc);
+  for (const f of translatableFields(source)) {
+    const loc = locate(out, f.key);
+    if (loc?.target) writeAt(loc.target, loc.path, f.value);
+  }
+  return out;
+}
+
+/**
  * 翻訳版の編集：訳を当てた文書の編集の前後から、訳の項目（set_translations の entries）を作る。
  * 文字以外（並び・3D・リンク先など）の変更は返さず、outside に挙げる（翻訳版では原文の構造を変えない）。
  */
@@ -421,11 +434,7 @@ export function translationEntriesFromEdit(
   }
   // 文字の項目を原文で埋め戻した文書どうしで比べ、残った差（構造の変更）を挙げる
   const strip = (d: SiteDocument) => {
-    const c = clone(d);
-    for (const f of translatableFields(base)) {
-      const loc = locate(c, f.key);
-      if (loc?.target) writeAt(loc.target, loc.path, f.value);
-    }
+    const c = withSourceText(base, d);
     delete (c as { translations?: unknown }).translations;
     return c;
   };
