@@ -24,10 +24,10 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { fixedAt } from '@/components/fixed';
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
-import { assetFileUrl } from '@/lib/asset-url';
 import type { SceneEngine } from '@/site-renderer/scene/engine';
 import { followLink, framedHref, framedPage } from '@/site-renderer/framed';
 import { SitePage } from '@/site-renderer/SitePage';
@@ -44,12 +44,14 @@ import {
   type Selection,
 } from '../model';
 import { markKnown } from '../known';
+import { usePlaces } from '../places';
 import type { SceneTool, ToolHost, ToolMode } from '../scene/SceneTool';
 import { movesAnew, stepIndex, stepsOf } from '../scene-ops';
 import { ElementBar, SceneBar, SectionBar, usePictureSwap } from './Bars';
 import {
   boxOf,
   dialogOpen,
+  drawnAt,
   elementOf,
   rowsOf,
   sceneMark,
@@ -128,7 +130,10 @@ export function Canvas() {
   const s = useStudio();
   const { source, doc, page: ownPage } = useDoc();
   const act = useActions();
-  const { selection, device, lang, playing, suggestion, orgId, illustrative } = s;
+  const places = usePlaces();
+  const { selection, device, lang, playing, suggestion, illustrative, stills } = s;
+  const { active, attention } = s;
+  const { files } = s.backend;
 
   /* ---- what is drawn ---- */
   const suggested = useMemo(() => {
@@ -143,7 +148,7 @@ export function Canvas() {
   const page = shown.pages.find((p) => p.id === ownPage.id) ?? ownPage;
   const editable = s.canEdit && !suggested && !playing;
   const [moving, stopMoving] = useMotionShown(editable && isScene(selection), page);
-  const hands = editable && isScene(selection) && !moving;
+  const hands = editable && active && isScene(selection) && !moving;
 
   const [engine, setEngine] = useState<{ it: SceneEngine; goTo: (n: number) => void } | null>(null);
   const engineRef = s.engine;
@@ -160,16 +165,17 @@ export function Canvas() {
       page,
       lang,
       mode: 'preview',
-      assetUrl: (ref) => assetFileUrl(orgId, ref),
+      assetUrl: (ref) => files.url(ref),
       pageHref: framedHref,
       isIllustrative: (ref) => illustrative.has(ref.assetId),
+      stills: (id) => (stills && page.scene?.id === id ? stills(page.scene) : null),
       editing: !playing,
       framed: playing,
       still: hands,
       onEngine,
       onStep: s.setStep,
     }),
-    [shown, page, lang, orgId, illustrative, playing, hands, onEngine, s.setStep],
+    [shown, page, lang, files, illustrative, stills, playing, hands, onEngine, s.setStep],
   );
 
   /* ---- the window it is shown in ---- */
@@ -187,9 +193,17 @@ export function Canvas() {
     return () => watch.disconnect();
   }, []);
   const whole = page.scene?.display.desktop === 'story';
+  const screenW = s.embed?.screen?.width;
+  const screenH = s.embed?.screen?.height;
   const frame = useMemo(
-    () => room && frameFor(room, device, { whole, margin: s.narrow || playing ? 8 : 24 }),
-    [room, device, whole, s.narrow, playing],
+    () =>
+      room &&
+      frameFor(room, device, {
+        whole,
+        margin: s.narrow || playing ? 8 : 24,
+        screen: screenW && screenH ? { width: screenW, height: screenH } : undefined,
+      }),
+    [room, device, whole, s.narrow, playing, screenW, screenH],
   );
   const scale = frame ? (s.zoom === 'fit' ? frame.fit : s.zoom) : 1;
   const { setScale, setZoom } = s;
@@ -229,13 +243,14 @@ export function Canvas() {
     const sel = picked.current;
     const target = elementOf(el, sel);
     const css = target && sel?.kind === 'section' ? getComputedStyle(target) : null;
+    const seen = drawnAt(el, scale);
     const next: Layout = {
-      rows: rowsOf(el, scale),
+      rows: rowsOf(el, seen),
       selected: !target
         ? null
         : isScene(sel)
-          ? sceneMark(target, el, scale)
-          : { box: boxOf(target, el, scale) },
+          ? sceneMark(target, el, seen)
+          : { box: boxOf(target, el, seen) },
       pads: css && {
         top: parseFloat(css.paddingTop) || 0,
         bottom: parseFloat(css.paddingBottom) || 0,
@@ -244,7 +259,7 @@ export function Canvas() {
     setLayout((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
   }, [scale]);
   const ready = !!frame;
-  useLayoutEffect(measure, [measure, ctx, selection, frame, edit]);
+  useLayoutEffect(measure, [measure, ctx, selection, frame, edit, active]);
   // Pictures and fonts that arrive later change the sizes. The page alone would not tell: a short one
   // fills the screen either way
   const watch = useRef<{ observer: ResizeObserver; seen: Set<Element> } | null>(null);
@@ -372,6 +387,7 @@ export function Canvas() {
   useEffect(() => {
     const el = view.current!;
     const wheel = (e: WheelEvent) => {
+      if (!attention.wheel()) return;
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const by = Math.max(-25, Math.min(25, e.deltaY));
@@ -381,16 +397,20 @@ export function Canvas() {
         to(clampZoom(now * Math.exp(-by * 0.012)), { x: e.clientX, y: e.clientY });
       } else if (pane.current && !pane.current.contains(e.target as Node)) {
         // Beside the page the wheel still means the page
+        const before = pane.current.scrollTop;
         pane.current.scrollTop += e.deltaY;
+        // One of the two moves, not the page around the studio as well
+        if (pane.current.scrollTop !== before) e.preventDefault();
       }
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
-  }, []);
+  }, [attention]);
   const [panning, setPanning] = useState(false);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat || typing(e.target) || dialogOpen()) return;
+      if (!attention.keys()) return;
       e.preventDefault();
       setPanning(true);
     };
@@ -404,7 +424,7 @@ export function Canvas() {
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', lost);
     };
-  }, []);
+  }, [attention]);
   const pan = (e: ReactPointerEvent) => {
     if (!(e.button === 1 || (panning && e.button === 0))) return;
     e.preventDefault();
@@ -456,7 +476,7 @@ export function Canvas() {
     let gap: Gap = { at: layout.rows.findIndex((r) => r.id === section.id), y: 0 };
     const aim = () => {
       gap = landing(rows, yOf(last.y));
-      setDrag({ name, from: section.id, gap, ...last });
+      setDrag({ name, from: section.id, gap, ...fixedAt(s.root.current, last) });
     };
     const edge = edgeScroll(pane.current!, aim);
     const stop = () => {
@@ -723,11 +743,14 @@ export function Canvas() {
   const onClick = (e: ReactMouseEvent) => {
     const target = e.target as Element;
     // While the page is tried out, its links lead where they will lead later
-    if (playing)
+    if (playing) {
+      const receive = target.closest('.site-form button') && places('forms');
+      if (receive && 'run' in receive) return receive.run();
       return followLink(e, root.current!, (id) => {
         s.openPage(id);
         pane.current?.scrollTo({ top: 0 });
       });
+    }
     // Links, buttons and forms of the site are things to edit here
     e.preventDefault();
     const linked = framedPage(target.closest('a')?.getAttribute('href'));
@@ -746,6 +769,16 @@ export function Canvas() {
       return startText(sel.sectionId, sel.path, { x: e.clientX, y: e.clientY });
     root.current?.querySelector<HTMLElement>('[data-testid="picture-replace"]')?.click();
   };
+  const { store } = s;
+  useEffect(() => {
+    if (active) return;
+    store.finish();
+    setEdit(null);
+    over.current = null;
+    setHover(null);
+    setGap(null);
+  }, [active, store]);
+
   /* ---- pictures dropped from the desktop ---- */
   const { upload } = useLibrary('image');
   const swapPicture = usePictureSwap();
@@ -860,7 +893,7 @@ export function Canvas() {
       : (rows.find((r) => r.id === page.sections[s.insertAt!]?.id)?.top ?? rows.at(-1)?.bottom);
   const busy = !!(drag || guides || pad || swapLine);
 
-  const marks = !playing && frame && (
+  const marks = !playing && active && frame && (
     <div
       className="vx-marks"
       onPointerMove={(e) => e.stopPropagation()}
@@ -1077,6 +1110,7 @@ export function Canvas() {
               <div
                 ref={pane}
                 className="vx-scroll"
+                data-scroller=""
                 style={{ '--site-vh': `${frame.screen / 100}px` } as CSSProperties}
               >
                 <div

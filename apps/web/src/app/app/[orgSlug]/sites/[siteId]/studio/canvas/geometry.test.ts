@@ -52,6 +52,40 @@ describe('the window of the canvas', () => {
     const story = frameFor(room, 'desktop', { whole: true });
     expect(story.screen).toBe(story.height);
   });
+  it('lays a page out for the window it is given, and shows at least all of it', () => {
+    const screen = { width: 1512, height: 861 };
+    const wide = frameFor({ w: 1000, h: 800 }, 'desktop', { screen });
+    expect(wide).toMatchObject({ width: 1512, screen: 861 });
+    expect(wide.width * wide.fit).toBeCloseTo(952, 5);
+    expect(wide.height * wide.fit).toBeCloseTo(752, 0);
+    // Too low for it: the height decides, and nothing of the first screen is cut off
+    const low = frameFor({ w: 1400, h: 500 }, 'desktop', { screen });
+    expect(low.height).toBeGreaterThanOrEqual(861);
+    expect(low.height).toBeLessThan(866);
+    expect(low.height * low.fit).toBeCloseTo(452, 5);
+    // A tall window is not cut to the height of a usual one
+    const tall = frameFor({ w: 1000, h: 1300 }, 'desktop', {
+      screen: { width: 1200, height: 1400 },
+    });
+    expect(tall).toMatchObject({ width: 1200, screen: 1400 });
+    expect(frameFor({ w: 900, h: 600 }, 'mobile', { screen })).toEqual(
+      frameFor({ w: 900, h: 600 }, 'mobile'),
+    );
+  });
+  it('stands on whole pixels then, so that it is painted where it is laid out', () => {
+    for (const w of [856, 857, 1101, 1400])
+      for (const h of [500, 851, 852])
+        for (const screen of [
+          { width: 1440, height: 900 },
+          { width: 1511, height: 861 },
+          { width: 1279, height: 720 },
+        ]) {
+          const f = frameFor({ w, h }, 'desktop', { screen });
+          const [left, top] = [(w - f.width * f.fit) / 2, (h - f.height * f.fit) / 2];
+          expect(left).toBeCloseTo(Math.round(left), 6);
+          expect(top).toBeCloseTo(Math.round(top), 6);
+        }
+  });
   it('fits a phone in both directions', () => {
     const f = frameFor({ w: 900, h: 600 }, 'mobile');
     expect(f).toMatchObject({ width: 390, height: 844, screen: 844 });

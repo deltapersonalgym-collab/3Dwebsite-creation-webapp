@@ -11,6 +11,7 @@ import {
   type Section,
 } from '@mirai/site-schema';
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { fixedAt } from '@/components/fixed';
 import { useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
 import * as sets from '@/templates/scenes';
@@ -70,7 +71,7 @@ function Tile({
       if (!dragged.current && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 6) return;
       dragged.current = true;
       index = s.canvas.current?.place({ x: m.clientX, y: m.clientY }) ?? null;
-      setGhost({ x: m.clientX, y: m.clientY });
+      setGhost(fixedAt(s.root.current, { x: m.clientX, y: m.clientY }));
     };
     const end = (m: Event) => {
       window.removeEventListener('pointermove', move);

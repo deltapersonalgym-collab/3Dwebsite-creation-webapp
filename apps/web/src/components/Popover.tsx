@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { fixedArea } from './fixed';
 import { Icon, type IconName } from './Icon';
 import './iconbtn.css';
 import './popover.css';
@@ -20,33 +21,42 @@ export type Side = 'below' | 'left' | 'right' | 'above';
 const GAP = 6;
 const EDGE = 8;
 
-/** Keeps a box next to its anchor and inside the window. */
-function place(anchor: DOMRect, box: { w: number; h: number }, side: Side) {
-  const vw = document.documentElement.clientWidth;
-  const vh = window.innerHeight;
+/** Keeps a box next to its anchor and inside the area it may cover. */
+function place(
+  anchor: DOMRect,
+  box: { w: number; h: number },
+  side: Side,
+  area: ReturnType<typeof fixedArea>,
+) {
   let x: number;
   let y: number;
   if (side === 'below' || side === 'above') {
     x = anchor.left;
     y = side === 'below' ? anchor.bottom + GAP : anchor.top - GAP - box.h;
-    if (side === 'below' && y + box.h > vh - EDGE && anchor.top - GAP - box.h > EDGE)
+    if (
+      side === 'below' &&
+      y + box.h > area.bottom - EDGE &&
+      anchor.top - GAP - box.h > area.top + EDGE
+    )
       y = anchor.top - GAP - box.h;
     // Aligned with the far edge where the near one has no room
-    if (x + box.w > vw - EDGE) x = anchor.right - box.w;
+    if (x + box.w > area.right - EDGE) x = anchor.right - box.w;
   } else {
     y = anchor.top;
     x = side === 'right' ? anchor.right + GAP : anchor.left - GAP - box.w;
-    if (side === 'left' && x < EDGE) x = anchor.right + GAP;
-    if (side === 'right' && x + box.w > vw - EDGE) x = anchor.left - GAP - box.w;
+    if (side === 'left' && x < area.left + EDGE) x = anchor.right + GAP;
+    if (side === 'right' && x + box.w > area.right - EDGE) x = anchor.left - GAP - box.w;
   }
+  const within = (at: number, size: number, from: number, to: number) =>
+    Math.max(from + EDGE, Math.min(at, to - size - EDGE));
   return {
-    x: Math.round(Math.max(EDGE, Math.min(x, vw - box.w - EDGE))),
-    y: Math.round(Math.max(EDGE, Math.min(y, vh - box.h - EDGE))),
+    x: Math.round(within(x, box.w, area.left, area.right) - area.x),
+    y: Math.round(within(y, box.h, area.top, area.bottom) - area.y),
   };
 }
 
-/** The studio itself, so that a popover keeps its look and stays inside its landmarks. */
-const root = () => document.querySelector('.vx-studio') ?? document.body;
+/** The studio around a control, so that a popover keeps its look and stays inside its landmarks. */
+const rootOf = (el: Element | null) => el?.closest('.vx-studio') ?? document.body;
 
 /**
  * A small window beside the control that opened it. Closes on Escape and on a press outside, and
@@ -80,7 +90,8 @@ export function Popover({
     const move = () => {
       const a = anchor.current?.getBoundingClientRect();
       const b = box.current;
-      if (a && b) setAt(place(a, { w: b.offsetWidth, h: b.offsetHeight }, side));
+      if (a && b)
+        setAt(place(a, { w: b.offsetWidth, h: b.offsetHeight }, side, fixedArea(anchor.current)));
     };
     move();
     const grown = new ResizeObserver(move);
@@ -147,7 +158,7 @@ export function Popover({
     >
       {children}
     </div>,
-    root(),
+    rootOf(anchor.current),
   );
 }
 

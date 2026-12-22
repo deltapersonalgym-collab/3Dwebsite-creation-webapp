@@ -130,6 +130,20 @@ export const errors = defineMessages({
       '決済サービスとの通信に失敗しました。時間をおいて、もう一度お試しください',
     not_ended: '契約は終わっていません',
     inquiry_html: 'HTML のタグは送信できません。タグを取り除いて、もう一度送信してください',
+    // Files (lib/files). The server builds its Japanese message from these entries too (i18n-errors.ts)
+    file_empty: '空のファイルです',
+    file_too_large: 'ファイルが大きすぎます（上限 {max}MB）',
+    file_type:
+      '対応していない、または安全でないファイル形式です（画像・GLB・MP4・PDF・WOFF2 に対応）',
+    file_glb_format: 'GLBファイルを読み込めません：GLB形式ではありません',
+    file_glb_version: 'GLBファイルを読み込めません：glTF 2.0 のみ対応しています',
+    file_glb_cut: 'GLBファイルを読み込めません：ファイルが途中で切れています',
+    file_glb_broken: 'GLBファイルを読み込めません：構造が壊れています',
+    file_glb_external:
+      'GLBファイルを読み込めません：外部ファイルを参照しています（すべてを1つのGLBに含めてください）',
+    file_glb_image:
+      'GLBファイルを読み込めません：外部の画像を参照しています（テクスチャをGLBに含めてください）',
+    file_glb_extension: 'GLBファイルを読み込めません：対応していない拡張機能です（{names}）',
   },
   en: {
     generic: 'The request could not be completed ({code}).',
@@ -258,6 +272,20 @@ export const errors = defineMessages({
     billing_provider_error: 'The payment service could not be reached. Try again later.',
     not_ended: 'The contract has not ended.',
     inquiry_html: 'HTML tags cannot be sent. Remove them and send the inquiry again.',
+    file_empty: 'This file is empty.',
+    file_too_large: 'This file is too large. The limit is {max} MB.',
+    file_type:
+      'This kind of file cannot be used, or it is not safe. Images, GLB, MP4, PDF and WOFF2 work.',
+    file_glb_format: 'This GLB file cannot be read. It is not in the GLB format.',
+    file_glb_version: 'This GLB file cannot be read. Only glTF 2.0 works.',
+    file_glb_cut: 'This GLB file cannot be read. It ends too early.',
+    file_glb_broken: 'This GLB file cannot be read. It is damaged.',
+    file_glb_external:
+      'This GLB file cannot be read. It refers to other files. Export everything into one GLB.',
+    file_glb_image:
+      'This GLB file cannot be read. It refers to images outside of it. Export it with its textures inside.',
+    file_glb_extension:
+      'This GLB file cannot be read. It needs extensions that do not work here ({names}).',
   },
   ko: {
     generic: '요청을 처리하지 못했습니다({code}).',
@@ -378,5 +406,19 @@ export const errors = defineMessages({
     billing_provider_error: '결제 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.',
     not_ended: '계약이 종료되지 않았습니다.',
     inquiry_html: 'HTML 태그는 보낼 수 없습니다. 태그를 지우고 다시 보내세요.',
+    file_empty: '빈 파일입니다.',
+    file_too_large: '파일이 너무 큽니다. {max}MB까지 사용할 수 있습니다.',
+    file_type:
+      '사용할 수 없거나 안전하지 않은 파일입니다. 이미지, GLB, MP4, PDF, WOFF2를 사용할 수 있습니다.',
+    file_glb_format: 'GLB 파일을 읽을 수 없습니다. GLB 형식이 아닙니다.',
+    file_glb_version: 'GLB 파일을 읽을 수 없습니다. glTF 2.0만 사용할 수 있습니다.',
+    file_glb_cut: 'GLB 파일을 읽을 수 없습니다. 파일이 중간에 끊겨 있습니다.',
+    file_glb_broken: 'GLB 파일을 읽을 수 없습니다. 파일이 손상되었습니다.',
+    file_glb_external:
+      'GLB 파일을 읽을 수 없습니다. 다른 파일을 참조하고 있습니다. 모두 하나의 GLB로 내보내 주세요.',
+    file_glb_image:
+      'GLB 파일을 읽을 수 없습니다. 외부 이미지를 참조하고 있습니다. 텍스처를 포함해 내보내 주세요.',
+    file_glb_extension:
+      'GLB 파일을 읽을 수 없습니다. 지원하지 않는 확장 기능({names})이 필요합니다.',
   },
 });

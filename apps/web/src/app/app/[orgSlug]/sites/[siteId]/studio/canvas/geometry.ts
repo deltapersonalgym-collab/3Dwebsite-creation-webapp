@@ -34,11 +34,17 @@ export interface Frame {
  *
  * `whole` is for pages that are read one screen at a time. Their screen has to be the whole window,
  * or the next one would look in from below.
+ *
+ * With `screen` a computer page is laid out for that very window, and at least all of it is in view.
  */
 export function frameFor(
   room: { w: number; h: number },
   device: Device,
-  { whole = false, margin = 24 }: { whole?: boolean; margin?: number } = {},
+  {
+    whole = false,
+    margin = 24,
+    screen,
+  }: { whole?: boolean; margin?: number; screen?: { width: number; height: number } } = {},
 ): Frame {
   const width = DESIGN_WIDTH[device];
   const w = Math.max(80, room.w - margin * 2);
@@ -46,6 +52,18 @@ export function frameFor(
   if (device === 'mobile') {
     const fit = Math.max(0.4, Math.min(1, w / width, h / PHONE_HEIGHT));
     return { width, height: PHONE_HEIGHT, screen: PHONE_HEIGHT, fit };
+  }
+  if (screen) {
+    // Browsers start to paint something scaled on a whole pixel. The page around lays the same site
+    // exactly under this one, so the frame has to stand on one, in the middle of the room
+    const most = Math.floor(Math.min(screen.width, w, (h * screen.width) / screen.height));
+    const fit = (most - ((room.w - most) % 2)) / screen.width;
+    return {
+      width: screen.width,
+      height: Math.max(screen.height, h / fit),
+      screen: screen.height,
+      fit,
+    };
   }
   const fit = Math.min(1, w / width);
   const height = Math.max(480, Math.round(h / fit));

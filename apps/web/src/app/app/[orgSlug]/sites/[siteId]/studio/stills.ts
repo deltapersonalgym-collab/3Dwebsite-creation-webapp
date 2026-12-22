@@ -19,8 +19,8 @@ function looks({ pages, theme: { colors } }: SiteDocument): string {
 }
 
 /** Keeps the pictures of the 3D up to date while somebody works on the site. */
-export function useStills() {
-  const { store, orgId, siteId, canEdit, playing } = useStudio();
+export function Stills({ orgId, siteId }: { orgId: string; siteId: string }) {
+  const { store, canEdit, playing } = useStudio();
   useEffect(() => {
     if (!canEdit || playing) return;
     let done = '';
@@ -50,4 +50,5 @@ export function useStills() {
       run?.abort();
     };
   }, [store, orgId, siteId, canEdit, playing]);
+  return null;
 }

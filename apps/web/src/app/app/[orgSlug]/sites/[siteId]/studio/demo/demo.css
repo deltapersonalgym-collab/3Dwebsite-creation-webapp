@@ -1,0 +1,41 @@
+/* The dialog about an account. It lies over the page, outside of the studio */
+.vx-account {
+  --control: 36px;
+  width: 420px;
+  padding: 24px;
+  color: var(--vx-text);
+  background: var(--vx-panel);
+  border: 1px solid var(--vx-line-strong);
+  border-radius: var(--vx-radius-l);
+  box-shadow: var(--vx-float);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.vx-account::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.vx-account p {
+  margin: 0;
+  color: var(--vx-text-2);
+}
+.vx-account__title {
+  margin: 0 32px 8px 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.vx-account__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+.vx-account__actions .vx-btn {
+  padding: 0 16px;
+}
+.vx-account__close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}

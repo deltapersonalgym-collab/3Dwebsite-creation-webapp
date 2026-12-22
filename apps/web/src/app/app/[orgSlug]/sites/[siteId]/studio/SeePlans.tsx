@@ -7,10 +7,10 @@ import { useStudio } from './context';
 /** Leads from an error to the plan that solves it. Nothing when a plan is not the reason. */
 export function SeePlans({ error }: { error: unknown }) {
   const t = useT();
-  const { offerPlan } = useStudio();
+  const { offer } = useStudio();
   if (!upgradeNeed(error)) return null;
   return (
-    <button type="button" className="vx-btn" onClick={() => offerPlan(error)}>
+    <button type="button" className="vx-btn" onClick={() => offer(error)}>
       {t('upgrade.see')}
     </button>
   );

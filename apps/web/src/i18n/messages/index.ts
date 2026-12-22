@@ -3,6 +3,7 @@ import { auth } from './auth';
 import { canvas } from './canvas';
 import { common } from './common';
 import { content } from './content';
+import { demo } from './demo';
 import { editor } from './editor';
 import { errorPage } from './errorPage';
 import { errors } from './errors';
@@ -31,6 +32,7 @@ const ALL = {
   canvas,
   panels,
   inspector,
+  demo,
   editor,
   publish,
   org,

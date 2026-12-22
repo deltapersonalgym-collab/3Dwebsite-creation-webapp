@@ -3,9 +3,9 @@ import { buildTestGlb } from '../../../test/glb';
 import { PNG_1x1 } from '../../../test/factories';
 import { validateSubmission } from '../forms/definition';
 import type { PublishedForm } from '../db/schema';
-import { AppError } from '../errors';
-import { inspectGlb } from './glb';
-import { detectMedia, isUnsafeSvg } from './media';
+import { inspectGlb } from '@/lib/files/glb';
+import { detectMedia, isUnsafeSvg } from '@/lib/files/media';
+import { FileRefused } from '@/lib/files/refused';
 
 const svg = (inner: string, attrs = '') =>
   `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"${attrs}>${inner}</svg>`;
@@ -120,7 +120,7 @@ describe('GLB with broken metadata', () => {
     } catch (e) {
       err = e;
     }
-    expect(err).toBeInstanceOf(AppError);
+    expect(err).toBeInstanceOf(FileRefused);
     expect(err).toMatchObject({ status: 400 });
   });
 

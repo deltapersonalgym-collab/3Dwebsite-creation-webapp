@@ -1,4 +1,4 @@
-import { AppError, badRequest } from '../errors';
+import { FileRefused, type GlbProblem } from './refused';
 
 /** GLB の検査結果。素材の詳細として保存し、管理画面で容量・アニメーションの目安を示す。 */
 export interface GlbInfo {
@@ -56,41 +56,44 @@ interface Gltf {
  * GLB（glTF 2.0 バイナリ）を検査する。外部ファイル参照（別URLのテクスチャ等）は配信時に解決できず、
  * 意図しない外部への読み込みにもなるため拒否する。対応していない必須拡張も拒否する。
  */
-export function inspectGlb(buf: Buffer): GlbInfo {
-  const fail = (why: string) => badRequest(`GLBファイルを読み込めません：${why}`);
-  if (buf.length < 20 || buf.readUInt32LE(0) !== 0x46546c67) throw fail('GLB形式ではありません');
-  if (buf.readUInt32LE(4) !== 2) throw fail('glTF 2.0 のみ対応しています');
-  if (buf.readUInt32LE(8) !== buf.length) throw fail('ファイルが途中で切れています');
-  const jsonLength = buf.readUInt32LE(12);
-  if (buf.readUInt32LE(16) !== JSON_CHUNK || 20 + jsonLength > buf.length)
-    throw fail('構造が壊れています');
+export function inspectGlb(file: Uint8Array): GlbInfo {
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const uint32 = (at: number) => view.getUint32(at, true);
+  if (file.length < 20 || uint32(0) !== 0x46546c67) throw refused('format');
+  if (uint32(4) !== 2) throw refused('version');
+  if (uint32(8) !== file.length) throw refused('cut');
+  const jsonLength = uint32(12);
+  if (uint32(16) !== JSON_CHUNK || 20 + jsonLength > file.length) throw refused('broken');
   const binStart = 20 + jsonLength;
-  const hasBin = binStart + 8 <= buf.length && buf.readUInt32LE(binStart + 4) === BIN_CHUNK;
+  const hasBin = binStart + 8 <= file.length && uint32(binStart + 4) === BIN_CHUNK;
   try {
-    const gltf = JSON.parse(buf.subarray(20, binStart).toString('utf8')) as Gltf;
-    return inspectGltf(gltf, hasBin, fail);
+    return inspectGltf(
+      JSON.parse(new TextDecoder().decode(file.subarray(20, binStart))) as Gltf,
+      hasBin,
+    );
   } catch (err) {
-    if (err instanceof AppError) throw err;
+    if (err instanceof FileRefused) throw err;
     // Not JSON, or JSON whose values do not have the types glTF defines (a list that is a number, for example)
-    throw fail('構造が壊れています');
+    throw refused('broken');
   }
 }
 
-function inspectGltf(gltf: Gltf, hasBin: boolean, fail: (why: string) => AppError): GlbInfo {
-  if (!gltf.asset?.version?.startsWith('2.')) throw fail('glTF 2.0 のみ対応しています');
+const refused = (why: GlbProblem, params?: Record<string, string>) =>
+  new FileRefused(`file_glb_${why}`, params);
+
+function inspectGltf(gltf: Gltf, hasBin: boolean): GlbInfo {
+  if (!gltf.asset?.version?.startsWith('2.')) throw refused('version');
   for (const [i, b] of (gltf.buffers ?? []).entries()) {
-    if (b.uri !== undefined && !b.uri.startsWith('data:'))
-      throw fail('外部ファイルを参照しています（すべてを1つのGLBに含めてください）');
+    if (b.uri !== undefined && !b.uri.startsWith('data:')) throw refused('external');
     // Meshopt のツール（gltfpack・glTF Transform）は、圧縮前のデータの置き場所として中身のないバッファーを書く
     if (b.uri === undefined && b.extensions?.EXT_meshopt_compression?.fallback === true) continue;
-    if (b.uri === undefined && (i !== 0 || !hasBin)) throw fail('構造が壊れています');
+    if (b.uri === undefined && (i !== 0 || !hasBin)) throw refused('broken');
   }
   for (const img of gltf.images ?? []) {
-    if (img.uri !== undefined && !img.uri.startsWith('data:'))
-      throw fail('外部の画像を参照しています（テクスチャをGLBに含めてください）');
+    if (img.uri !== undefined && !img.uri.startsWith('data:')) throw refused('image');
   }
   const unsupported = (gltf.extensionsRequired ?? []).filter((e) => !SUPPORTED_REQUIRED.has(e));
-  if (unsupported.length) throw fail(`対応していない拡張機能です（${unsupported.join(', ')}）`);
+  if (unsupported.length) throw refused('extension', { names: unsupported.join(', ') });
 
   let triangles = 0;
   for (const mesh of gltf.meshes ?? []) {

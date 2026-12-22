@@ -17,6 +17,16 @@ export function boxOf(el: Element, root: HTMLElement, scale: number): Box {
   };
 }
 
+/**
+ * How large a pixel of the site is on screen. That is the scale of the canvas, unless the page
+ * around an embedded studio is scaled as well.
+ */
+export function drawnAt(root: HTMLElement, scale: number): number {
+  const seen = root.getBoundingClientRect().width / root.offsetWidth;
+  // Close to it means rounding. Without a size there is nothing to see
+  return !Number.isFinite(seen) || Math.abs(seen / scale - 1) < 0.001 ? scale : seen;
+}
+
 export const sectionEl = (root: HTMLElement | null, id: string) =>
   root?.querySelector<HTMLElement>(`section[id="${CSS.escape(id)}"]`) ?? null;
 

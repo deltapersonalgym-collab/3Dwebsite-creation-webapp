@@ -14,7 +14,6 @@ import {
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { useLocale, useT } from '@/i18n/client';
-import { apiFetch } from '@/lib/api-client';
 import { useDoc, useStudio } from '../context';
 import { MenuButton } from '@/components/Popover';
 import { SeePlans } from '../SeePlans';
@@ -41,7 +40,8 @@ export function LanguagesPanel() {
   const locale = useLocale();
   const s = useStudio();
   const { source } = useDoc();
-  const { api, store } = s;
+  const { store } = s;
+  const { request } = s.backend;
   const base = defaultLang(source);
   const extra = source.meta.languages ?? [];
   const free = SITE_LANGS.filter((l) => l !== base && !extra.some((e) => e.lang === l));
@@ -51,7 +51,7 @@ export function LanguagesPanel() {
     if (!isActive(run)) return;
     const timer = setTimeout(async () => {
       try {
-        const r = await apiFetch<{ run: TranslateRun }>(`${api}/ai/runs/${run.id}`);
+        const r = await request<{ run: TranslateRun }>('site', `/ai/runs/${run.id}`);
         setRun(r.run);
         if (r.run.status === 'succeeded' && r.run.resultRevisionId)
           await store.pull(r.run.resultRevisionId);
@@ -60,7 +60,7 @@ export function LanguagesPanel() {
       }
     }, 700);
     return () => clearTimeout(timer);
-  }, [run, api, store]);
+  }, [run, request, store]);
 
   const setLanguages = (next: { lang: SiteLang; publish: boolean }[], summary: string) =>
     s.commitSource(
@@ -98,7 +98,7 @@ export function LanguagesPanel() {
   const translate = async (lang: SiteLang, keys?: string[]) => {
     try {
       if (!(await store.flush())) return s.say({ tone: 'error', text: t('canvas.save.unsaved') });
-      const r = await apiFetch<{ run: TranslateRun }>(`${api}/ai/runs`, {
+      const r = await request<{ run: TranslateRun }>('site', '/ai/runs', {
         body: {
           kind: 'translate',
           contentLocale: lang,

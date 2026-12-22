@@ -16,7 +16,7 @@ import { thumbnailKey } from '../publish/images';
 import { getStorage } from '../storage';
 import type { OrgContext } from './context';
 import { createFact, factUsage, listFacts, reviewFact, updateFact } from './facts';
-import { detectMedia } from './media';
+import { detectMedia } from '@/lib/files/media';
 import { applyEdit, createSite, getDraft } from './sites';
 
 const { db, close } = testDb();

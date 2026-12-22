@@ -23,9 +23,21 @@ export function followLink(
   menu?.removeAttribute('data-open');
   const page = framedPage(href);
   if (page) openPage(page);
-  else if (href.startsWith('#'))
-    root
-      .querySelector(`[id="${CSS.escape(href.slice(1))}"]`)
-      ?.scrollIntoView({ behavior: 'smooth' });
-  else if (/^https?:/.test(href)) window.open(href, '_blank', 'noopener');
+  else if (href.startsWith('#')) {
+    const el = root.querySelector(`[id="${CSS.escape(href.slice(1))}"]`);
+    const pane = root.closest<HTMLElement>('[data-scroller]');
+    if (el && pane) scrollWithin(pane, el);
+    else el?.scrollIntoView({ behavior: 'smooth' });
+  } else if (/^https?:/.test(href)) window.open(href, '_blank', 'noopener');
+}
+
+/** The page around the site stays where it is. */
+function scrollWithin(pane: HTMLElement, el: Element) {
+  const [p, e] = [pane.getBoundingClientRect(), el.getBoundingClientRect()];
+  const scale = p.height / pane.offsetHeight || 1;
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  pane.scrollTo({
+    top: pane.scrollTop + (e.top - p.top) / scale,
+    behavior: calm ? 'auto' : 'smooth',
+  });
 }
