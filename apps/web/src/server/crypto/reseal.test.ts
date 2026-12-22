@@ -82,7 +82,11 @@ describe('changing DATA_ENCRYPTION_KEY', () => {
     // The database is shared with other test files, whose values neither of these keys opens: the command says so
     const r = await runAdminCommand(db, ['ops', 'reencrypt']);
     expect(r.message).toMatch(/暗号化し直した値：[1-9]\d*件/);
-    expect(r.message).toMatch(r.code === 0 ? /外せます$/ : /外さないでください$/);
+    expect(r.message).toMatch(
+      r.code === 0
+        ? /切れてから、DATA_ENCRYPTION_KEY_PREVIOUS を外してください$/
+        : /外さないでください$/,
+    );
     keys(NEW);
     const [row] = await db.select().from(userTwoFactor).where(eq(userTwoFactor.userId, user.id));
     expect(openOwned('two-factor', user.id, row!.secretEnc).outdated).toBe(false);

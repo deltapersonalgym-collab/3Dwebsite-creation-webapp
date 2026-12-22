@@ -9,6 +9,7 @@ import type { Database } from './db/client';
 import { organizations, sessions, users, userTwoFactor } from './db/schema';
 import { withSystem } from './db/tenant';
 import { AppError } from './errors';
+import { DOCUMENT_LINK_DAYS } from './forms/deliver';
 import { raiseOpsAlert } from './ops/alerts';
 import { parseUsageRecords, reconcileAiUsage } from './services/ai-reconcile';
 import { recordAudit } from './services/audit';
@@ -107,7 +108,10 @@ async function reencryptCommand(db: Database): Promise<Result> {
   );
   const done = `暗号化し直した値：${r.resealed}件、すでに今の鍵の値：${r.current}件`;
   if (r.unreadable.length === 0)
-    return { code: 0, message: `${done}。DATA_ENCRYPTION_KEY_PREVIOUS を外せます` };
+    return {
+      code: 0,
+      message: `${done}。保存した値はすべて今の鍵で読めます。送付済みの資料のリンク（${DOCUMENT_LINK_DAYS}日間有効）が切れてから、DATA_ENCRYPTION_KEY_PREVIOUS を外してください`,
+    };
   const rows = r.unreadable.map((u) => `${u.table} ${u.rows}件`).join('、');
   return {
     code: 1,
