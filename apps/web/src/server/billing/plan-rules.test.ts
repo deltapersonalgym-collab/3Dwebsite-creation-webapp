@@ -1,5 +1,5 @@
 /**
- * What a plan includes, where the services apply it (T-81): switching a feature on and adding needs the plan, and
+ * What a plan includes, where the services apply it (T-97): switching a feature on and adding needs the plan, and
  * nothing that is in force is switched off by a downgrade.
  */
 import { randomUUID } from 'node:crypto';

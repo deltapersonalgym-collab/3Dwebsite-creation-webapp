@@ -7,8 +7,8 @@
  *   同じ通知の再送・順序の逆転があっても、最後に反映されるのは決済サービスの最新の状態になる。
  * - 二重の申込は「申込中の決済画面は組織に1つ」で防ぎ、それでも有料の契約が2つできたら後から来た方を取り消して返金する。
  * - A change to a higher plan happens at once and is prorated. A change to a lower plan, or from yearly to monthly,
- *   waits for the end of the period the customer has paid for (T-84).
- * - The card chosen last is the one that is charged, wherever it was chosen, and it pays what is open at once (T-90).
+ *   waits for the end of the period the customer has paid for (T-100).
+ * - The card chosen last is the one that is charged, wherever it was chosen, and it pays what is open at once (T-106).
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
@@ -463,7 +463,7 @@ async function liveSubscription(client: StripeClient, account: BillingAccount) {
   return client.retrieveSubscription(account.stripeSubscriptionId);
 }
 
-// --- Change of plan or interval (T-84) ---
+// --- Change of plan or interval (T-100) ---
 
 const ChangeInput = z.object({
   plan: PaidPlan,
@@ -738,7 +738,7 @@ export async function withdrawPlanChange(ctx: OrgContext) {
 /**
  * 期間の終わりで解約する（cancel=false で予約を取り消す）.
  *
- * `continueFree`: move to Free when the contract ends instead of closing the public sites (T-85). It needs a usage that
+ * `continueFree`: move to Free when the contract ends instead of closing the public sites (T-101). It needs a usage that
  * fits Free, now and again at the end. While a cancellation is scheduled, calling this again changes only this choice.
  */
 export async function setCancellation(
@@ -806,7 +806,7 @@ export async function setCancellation(
 }
 
 /**
- * After the paid contract has ended: continue on Free if the usage fits (T-85). Public sites come back and the planned
+ * After the paid contract has ended: continue on Free if the usage fits (T-101). Public sites come back and the planned
  * deletion is off. Until the data is deleted the owner can decide this at any time.
  */
 export async function continueOnFree(ctx: OrgContext) {
@@ -1045,7 +1045,7 @@ function pickSubscription(before: BillingAccount, subs: StripeSubscription[]) {
 }
 
 /**
- * One card per customer (T-90). Stripe keeps a card in two places and charges the one on the subscription first.
+ * One card per customer (T-106). Stripe keeps a card in two places and charges the one on the subscription first.
  * Checkout stores the card there, but the customer portal changes only the default of the customer, so a card replaced
  * in the portal would never be charged. The place that changed since the last time has the latest choice, and the other
  * one gets its card. A subscription we have not seen before brings the card of its checkout.
@@ -1728,7 +1728,7 @@ async function setManual(
     .set({ ...next, auditLogUntil: auditLogUntil(before, fromE, toE, now), updatedAt: now })
     .where(eq(billingAccounts.orgId, before.orgId));
   // The AI budget agreed with an Enterprise customer ends with that contract. Kept, it would exceed the revenue of
-  // the plan that follows (T-82)
+  // the plan that follows (T-98)
   if (isEnterpriseContract(before) && values.plan !== 'enterprise')
     await setAiBudget(tx, before.orgId, null);
 }

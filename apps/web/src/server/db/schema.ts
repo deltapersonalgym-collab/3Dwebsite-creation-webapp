@@ -1392,7 +1392,7 @@ export const billingAccounts = pgTable(
       .primaryKey()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     source: billingSource('source').notNull().default('stripe'),
-    /** The plan in force. The database refuses any other key (T-81) */
+    /** The plan in force. The database refuses any other key (T-97) */
     plan: text('plan').$type<PlanKey>().notNull().default('free'),
     /** Billing interval of the running subscription. null: Free or a manual contract */
     billingInterval: text('billing_interval').$type<BillingInterval>(),
@@ -1401,7 +1401,7 @@ export const billingAccounts = pgTable(
     stripePriceId: text('stripe_price_id'),
     /**
      * The card in force at Stripe (its ID, no card data). Compared with the two places where Stripe keeps a card, it
-     * tells which of them the customer changed (T-90).
+     * tells which of them the customer changed (T-106).
      */
     stripePaymentMethod: text('stripe_payment_method'),
     /** 決済サービスの契約の状態（active・past_due・canceled など、そのまま写す） */
@@ -1606,7 +1606,7 @@ export const supportMessages = pgTable(
 export type SupportMessage = typeof supportMessages.$inferSelect;
 
 // ---------------------------------------------------------------------------
-// Sales inquiries for Enterprise (T-88). The sender has no organization and often no account, so the table belongs to
+// Sales inquiries for Enterprise (T-104). The sender has no organization and often no account, so the table belongs to
 // no tenant: only system-level code (withSystem) reads or writes it, and the row-level policy refuses everything else.
 // ---------------------------------------------------------------------------
 

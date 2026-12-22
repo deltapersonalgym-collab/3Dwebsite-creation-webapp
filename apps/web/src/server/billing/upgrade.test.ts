@@ -1,5 +1,5 @@
 /**
- * From a refused request to the offer that the upgrade prompt shows (T-86). The errors and the overview come from the
+ * From a refused request to the offer that the upgrade prompt shows (T-102). The errors and the overview come from the
  * real services, so that the server and the browser cannot drift apart.
  */
 import { randomUUID } from 'node:crypto';

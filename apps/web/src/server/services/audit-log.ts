@@ -10,7 +10,7 @@ import { inOrg, requirePermission, type OrgContext } from './context';
  * 監査履歴の閲覧と書き出し（M09）。組織の所有者・管理者（audit.view）だけが見られる。
  * 記録そのものは audit.ts の recordAudit が業務処理と同じトランザクションで行う。
  *
- * Viewing and exporting need the plan feature `auditLog` (T-81). Entries are recorded on every plan. After a downgrade
+ * Viewing and exporting need the plan feature `auditLog` (T-97). Entries are recorded on every plan. After a downgrade
  * the entries of the time with the feature stay readable, newer ones do not.
  */
 

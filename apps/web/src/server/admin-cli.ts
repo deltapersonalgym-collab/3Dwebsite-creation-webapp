@@ -7,7 +7,7 @@
  *   plan grant <組織> <プラン> [メモ]   個別の契約（請求書払いなど）を設定する
  *   plan limits <組織> [sites=150 …]  Enterprise の契約の上限を組織ごとに決める
  *   plan revoke <組織>                個別の契約をやめる
- *   billing setup [--apply]           決済サービスに商品・価格・ポータル・Webhook を用意する（T-89）
+ *   billing setup [--apply]           決済サービスに商品・価格・ポータル・Webhook を用意する（T-105）
  *   billing reconcile [組織]          決済サービスの状態と照合し、差を直して報告する
  *   ops test-alert                    運営者への知らせ（ログとメール）を試験として出す
  *   ai reconcile <file> [--dry-run]   推論サービスの利用の記録と照合し、押さえたままの推論を精算する（P1-D13-5）

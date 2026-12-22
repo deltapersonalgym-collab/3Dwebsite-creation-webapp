@@ -1,11 +1,11 @@
 /**
- * Plans: limits and features (M08, T-81).
+ * Plans: limits and features (M08, T-97).
  *
  * - No amounts here. The amount shown to a customer always comes from the Stripe Price (T-57), so that the screen
  *   and the invoice cannot disagree.
  * - Every plan is at least as good as the plan below it in every row (plans.test.ts asserts the whole ordering).
  * - `aiMonthlyBudgetYen` is the model cost we accept per organization and month. For the plans with a price it stays
- *   inside the monthly revenue of the plan, yearly billing included (T-82).
+ *   inside the monthly revenue of the plan, yearly billing included (T-98).
  *
  * This file has no imports on purpose: the browser code uses the keys and the ordering too.
  */

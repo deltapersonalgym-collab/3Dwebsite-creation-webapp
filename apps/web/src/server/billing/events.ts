@@ -5,7 +5,7 @@
 export const HANDLED_STRIPE_EVENTS = [
   'checkout.session.completed',
   'checkout.session.expired',
-  // The customer chose another card in the portal (T-90)
+  // The customer chose another card in the portal (T-106)
   'customer.updated',
   'customer.subscription.created',
   'customer.subscription.updated',
@@ -22,7 +22,7 @@ export const HANDLED_STRIPE_EVENTS = [
   'invoice.voided',
   'invoice.marked_uncollectible',
   'charge.refunded',
-  // A change of plan that waits for the end of the period (T-84)
+  // A change of plan that waits for the end of the period (T-100)
   'subscription_schedule.updated',
   'subscription_schedule.released',
   'subscription_schedule.canceled',

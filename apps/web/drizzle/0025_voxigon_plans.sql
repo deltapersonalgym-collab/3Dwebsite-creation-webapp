@@ -1,4 +1,4 @@
--- Plans Free / Personal / Team / Enterprise (T-81), monthly and yearly prices, and sales inquiries (T-88).
+-- Plans Free / Personal / Team / Enterprise (T-97), monthly and yearly prices, and sales inquiries (T-104).
 --
 -- 1. Rename the plan keys starter → personal and business → team in every column that stores one
 --    (billing_accounts.plan and billing_accounts.checkout_plan). The CHECK constraints at the end refuse the old keys

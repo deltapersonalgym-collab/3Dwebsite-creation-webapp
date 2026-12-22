@@ -1,5 +1,5 @@
 /**
- * What the pricing page shows (T-81, T-57). It needs no session, no cookies and no database, so any page can call it.
+ * What the pricing page shows (T-97, T-57). It needs no session, no cookies and no database, so any page can call it.
  * Limits and features come from the code, amounts from Stripe by way of the cached prices (prices.ts): a visit costs no
  * request to Stripe, and without Stripe the last known price stays or the state is `unavailable`.
  */

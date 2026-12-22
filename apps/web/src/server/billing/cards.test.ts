@@ -7,7 +7,7 @@ import { billingEvents, billingInvoices } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import { changePlan, reconcileBilling, refreshBilling, startCheckout } from '../services/billing';
 
-// Which card pays (T-90). Stripe keeps a card on the subscription and one on the customer, and charges the first
+// Which card pays (T-106). Stripe keeps a card on the subscription and one on the customer, and charges the first
 let b: BillingFixture;
 let db: Database;
 

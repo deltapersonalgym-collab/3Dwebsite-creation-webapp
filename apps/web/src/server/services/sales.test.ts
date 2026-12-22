@@ -1,4 +1,4 @@
-/** Enterprise inquiries (T-88): from the public form to the operators, and their deletion */
+/** Enterprise inquiries (T-104): from the public form to the operators, and their deletion */
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { NextRequest } from 'next/server';

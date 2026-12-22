@@ -6,7 +6,7 @@
  * - 導入・版の変更では、その版が求める権限への同意（acceptedPermissions）を必ず求める
  * - 互換範囲（engine）がこのプラットフォームの拡張 API の版を含まない版は、提出・導入・更新を断る
  * - 停止された版は、導入済みのサイトでもブロック・イベント・API が止まり、利用者は動く版へ戻せる
- * - Installing and updating need the plan feature `extensions` (T-81). What is installed keeps running after a
+ * - Installing and updating need the plan feature `extensions` (T-97). What is installed keeps running after a
  *   downgrade, and going back to an earlier version, settings, disabling and removing stay possible
  */
 import {

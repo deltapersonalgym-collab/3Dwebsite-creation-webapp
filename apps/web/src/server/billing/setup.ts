@@ -17,7 +17,7 @@ import {
 } from './stripe';
 
 /**
- * `billing setup` (T-89): prepares a Stripe account for voxigon. Products, prices, the settings of the customer portal
+ * `billing setup` (T-105): prepares a Stripe account for voxigon. Products, prices, the settings of the customer portal
  * and the webhook endpoint, exactly as the code expects them.
  *
  * - Without `--apply` it only reads and says what it would do.
@@ -49,7 +49,7 @@ const PORTAL_MARK = { voxigon: 'portal' };
 
 /**
  * What a customer can do in the Stripe portal. Changing the plan and canceling stay in voxigon: only there are the
- * limits checked and the consequences explained before the customer confirms (T-84, T-85).
+ * limits checked and the consequences explained before the customer confirms (T-100, T-101).
  */
 const PORTAL_FEATURES = {
   customer_update: { enabled: true, allowed_updates: ['name', 'email', 'address'] },

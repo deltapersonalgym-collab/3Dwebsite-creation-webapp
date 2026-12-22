@@ -52,7 +52,7 @@ export async function updateOrg(ctx: OrgContext, raw: unknown) {
         .from(organizations)
         .where(eq(organizations.id, ctx.orgId))
         .for('update');
-      // Switching the requirement on needs the plan (T-81). A requirement that is in force stays in force after a
+      // Switching the requirement on needs the plan (T-97). A requirement that is in force stays in force after a
       // downgrade, until an owner or admin switches it off
       if (input.requirePublishApproval && !before?.requirePublishApproval)
         await enforceFeature(tx, ctx.orgId, 'approvals');

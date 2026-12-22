@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t('sales.enterprise.title') };
 }
 
-/** Enterprise is a contract, not a checkout: what it includes and a form to ask for it. No account needed (T-88) */
+/** Enterprise is a contract, not a checkout: what it includes and a form to ask for it. No account needed (T-104) */
 export default async function EnterprisePage() {
   const user = await currentUser();
   const { t } = await getT(user);

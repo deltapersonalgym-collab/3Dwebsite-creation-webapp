@@ -1,5 +1,5 @@
 /**
- * "Made with voxigon" on the published pages of organizations whose plan does not remove it (T-87).
+ * "Made with voxigon" on the published pages of organizations whose plan does not remove it (T-103).
  *
  * The badge is not part of a published version. It is added while a page is served, from the plan at that moment: an
  * upgrade removes it from sites that were published long ago, and Free brings it back, both without publishing again.

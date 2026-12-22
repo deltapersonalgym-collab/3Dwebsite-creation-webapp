@@ -307,7 +307,7 @@ export const brandLockedError = () =>
 const languageCount = (doc: SiteDocument) => 1 + (doc.meta.languages?.length ?? 0);
 
 /**
- * A language beyond the limit of the plan cannot be added (T-81). The languages a site has stay and can be edited and
+ * A language beyond the limit of the plan cannot be added (T-97). The languages a site has stay and can be edited and
  * published, after a downgrade too. Going back to earlier content (restore, undo) may bring one of them back.
  */
 async function assertLanguagesWithinPlan(tx: Tx, ctx: OrgContext, input: CommitInput) {

@@ -4,7 +4,7 @@ import { getDb } from '@/server/db/client';
 import { api, clientIp, rateLimit, readJson, requestUiLocale } from '@/server/http';
 import { receiveInquiry } from '@/server/services/sales';
 
-/** An Enterprise inquiry from anyone, with or without an account (T-88). `api` refuses requests from other sites */
+/** An Enterprise inquiry from anyone, with or without an account (T-104). `api` refuses requests from other sites */
 export const POST = api(async (req) => {
   // Counted by a keyed hash: the address of a visitor is not stored
   const visitor = createHmac('sha256', getConfig().SESSION_SECRET)

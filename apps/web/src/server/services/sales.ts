@@ -1,5 +1,5 @@
 /**
- * Enterprise inquiries (T-88). They come from people who may have no account, so no organization owns them: the table
+ * Enterprise inquiries (T-104). They come from people who may have no account, so no organization owns them: the table
  * opens to system-level transactions only, and only operators see it.
  *
  * - Stored is what the person typed and the language of the form. No IP address and nothing about the browser.

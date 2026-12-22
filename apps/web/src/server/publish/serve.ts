@@ -67,7 +67,7 @@ export interface SiteEntry {
   secretOf: (e: ServeExtension) => string | null;
   /** 契約の終了で配信を止めている（M08。訪問者には公開の終了だけを伝える） */
   stopped: boolean;
-  /** The plan puts "Made with voxigon" on the pages (T-87) */
+  /** The plan puts "Made with voxigon" on the pages (T-103) */
   badge: boolean;
 }
 
