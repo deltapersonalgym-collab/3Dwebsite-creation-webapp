@@ -242,7 +242,7 @@ export const publish = defineMessages({
         expired: '期限切れ',
       },
       latestDraft: '最新の下書き',
-      until: '{when} まで',
+      until: '{when}まで',
       copy: 'リンクをコピー',
       revokeTitle: '「{name}」の共有を取り消しますか？',
       revokeText: '送ったリンクは、すぐに開けなくなります。',

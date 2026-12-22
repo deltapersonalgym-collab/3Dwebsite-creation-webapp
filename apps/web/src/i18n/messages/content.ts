@@ -888,7 +888,7 @@ export const content = defineMessages({
         dismiss: '“{name}” 목록에서 지우기',
         tooLarge: '파일이 너무 큽니다(최대 {size})',
         unusable:
-          '사용할 수 없는 파일입니다. 손상되었거나, 안전하지 않은 내용이 있거나, PNG·JPEG·WebP·AVIF·GIF·SVG·GLB·MP4·PDF·WOFF2 형식이 아닙니다',
+          '사용할 수 없는 파일입니다. 손상되었거나, 안전하지 않은 내용이 있거나, PNG, JPEG, WebP, AVIF, GIF, SVG, GLB, MP4, PDF, WOFF2 형식이 아닙니다',
         done: '소재 {count}개를 추가했습니다.',
       },
       describe: {

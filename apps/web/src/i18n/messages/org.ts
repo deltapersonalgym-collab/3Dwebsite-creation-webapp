@@ -223,7 +223,7 @@ export const org = defineMessages({
         loading: '金額を確かめています…',
         effectNow: '確定すると、すぐに {plan}に変わります。',
         effectLater:
-          '{date}に {plan}に変わります。それまでは{current}のまま使えます。お支払い済みの期間は最後まで使えるため、返金はありません。',
+          '{date}に {plan}に変わります。それまでは {current}のまま使えます。お支払い済みの期間は最後まで使えるため、返金はありません。',
         dueNow: '今回のお支払い',
         credit: '{current}の残りの期間の分（差し引き済み）',
         creditLeft: '差し引ききれない {amount} は、次回からのお支払いに充てます。',

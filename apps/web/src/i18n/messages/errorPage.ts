@@ -11,7 +11,7 @@ export const errorPage = defineMessages({
     },
     crash: {
       title: '表示できませんでした',
-      body: 'もう一度開いても表示できないときは、時間をおいて開いてください。保存済みの内容は残っています。',
+      body: '原因は特定できていません。もう一度開いても表示できないときは、時間をおいて開いてください。保存済みの内容は残っています。',
       reload: 'もう一度開く',
       reference: '問い合わせるときは、この番号を伝えてください：{code}',
     },
@@ -25,7 +25,7 @@ export const errorPage = defineMessages({
     },
     crash: {
       title: 'This page could not be shown',
-      body: 'If opening it again does not help, try later. Everything you saved is still there.',
+      body: 'We do not know the cause yet. If opening it again does not help, try later. Everything you saved is still there.',
       reload: 'Open again',
       reference: 'If you contact support, give them this number: {code}',
     },
@@ -39,7 +39,7 @@ export const errorPage = defineMessages({
     },
     crash: {
       title: '화면을 표시하지 못했습니다',
-      body: '다시 열어도 표시되지 않으면 잠시 후 열어 주세요. 저장한 내용은 그대로 남아 있습니다.',
+      body: '원인은 아직 확인되지 않았습니다. 다시 열어도 표시되지 않으면 잠시 후 열어 주세요. 저장한 내용은 그대로 남아 있습니다.',
       reload: '다시 열기',
       reference: '문의할 때 이 번호를 알려 주세요: {code}',
     },

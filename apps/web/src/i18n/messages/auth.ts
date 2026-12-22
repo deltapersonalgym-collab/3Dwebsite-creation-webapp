@@ -45,7 +45,7 @@ export const auth = defineMessages({
     verify: {
       title: 'メールアドレスの確認',
       pending: '確認しています…',
-      ok: 'メールアドレスを確認しました。',
+      ok: 'メールアドレスを確認しました',
       toApp: '管理画面を開く',
       failed: 'メールアドレスを確認できませんでした',
       invalid: 'リンクが無効か、期限が切れています。',
@@ -116,7 +116,7 @@ export const auth = defineMessages({
     verify: {
       title: 'Confirm your email',
       pending: 'Confirming…',
-      ok: 'Your email address is confirmed.',
+      ok: 'Your email address is confirmed',
       toApp: 'Open dashboard',
       failed: 'Could not confirm your email',
       invalid: 'The link is invalid or has expired.',
@@ -187,7 +187,7 @@ export const auth = defineMessages({
     verify: {
       title: '이메일 확인',
       pending: '확인하는 중…',
-      ok: '이메일 주소를 확인했습니다.',
+      ok: '이메일 주소를 확인했습니다',
       toApp: '관리 화면 열기',
       failed: '이메일 주소를 확인하지 못했습니다',
       invalid: '링크가 유효하지 않거나 만료되었습니다.',

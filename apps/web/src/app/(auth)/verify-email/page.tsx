@@ -32,7 +32,9 @@ function Verify() {
     return (
       <>
         <h1 className="adm-h1">{t('auth.verify.title')}</h1>
-        <p role="status">{t('auth.verify.ok')}</p>
+        <p role="status" className="adm-alert adm-alert--ok">
+          {t('auth.verify.ok')}
+        </p>
         <DocumentLink className="adm-btn adm-btn--primary" href="/app">
           {t('auth.verify.toApp')}
         </DocumentLink>

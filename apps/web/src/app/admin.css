@@ -1765,3 +1765,26 @@ input[type='radio'] {
     padding-top: 32px;
   }
 }
+
+/* High-contrast modes of the system drop backgrounds. What is chosen has to show all the same */
+@media (forced-colors: active) {
+  .adm-side nav a[aria-current='page'],
+  .adm-tabs > :is([aria-current='page'], [aria-pressed='true']),
+  .adm-seg label:has(:checked),
+  .adm-btn[aria-pressed='true'] {
+    color: SelectedItemText;
+    background: SelectedItem;
+    forced-color-adjust: none;
+  }
+  .adm-tabs > :is([aria-current='page'], [aria-pressed='true']) > .adm-tabs__count {
+    color: inherit;
+  }
+  .adm-check input[type='radio']:checked,
+  .adm-choice input:checked {
+    border-width: 5px;
+  }
+  .adm-meter::before {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
