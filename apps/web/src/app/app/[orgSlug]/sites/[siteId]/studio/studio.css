@@ -108,10 +108,19 @@
   text-decoration-color: currentColor;
 }
 .vx-link {
+  justify-self: start;
+  padding: 0;
   color: var(--vx-text-2);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--vx-text-3);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
 }
 .vx-link:hover {
   color: var(--vx-text);
+  text-decoration-color: currentColor;
 }
 .vx-spacer {
   flex: 1;
@@ -1912,6 +1921,11 @@ span.vx-twisty {
 .vx-item__toggle > svg {
   flex: none;
   color: var(--vx-text-3);
+}
+.vx-item__toggle > .vx-thumb {
+  flex: none;
+  width: 20px;
+  border-radius: 4px;
 }
 .vx-item__name {
   flex: 1;

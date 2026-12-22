@@ -149,7 +149,7 @@ function Around({
 }) {
   const t = useT();
   const s = useStudio();
-  const { root, say, store } = s;
+  const { root, say, store, canvas } = s;
 
   useEffect(() => {
     const el = root.current;
@@ -171,11 +171,13 @@ function Around({
   // A phone may close the page in the background without another word
   useEffect(() => {
     const hide = () => {
-      if (document.visibilityState === 'hidden') store.finish();
+      if (document.visibilityState !== 'hidden') return;
+      canvas.current?.saveText();
+      store.finish();
     };
     document.addEventListener('visibilitychange', hide);
     return () => document.removeEventListener('visibilitychange', hide);
-  }, [store]);
+  }, [store, canvas]);
 
   useEffect(() => {
     let told = false;

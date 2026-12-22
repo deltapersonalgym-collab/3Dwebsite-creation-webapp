@@ -75,7 +75,7 @@ import {
   type Guides,
   type Row,
 } from './geometry';
-import { InlineText, type Editing } from './InlineText';
+import { InlineText, type Editing, type InlineTextApi } from './InlineText';
 import { DropLine, Frame, Holder } from './Marks';
 import { edgeScroll, track } from './track';
 
@@ -235,6 +235,7 @@ export function Canvas() {
   /* ---- where things are ---- */
   const [layout, setLayout] = useState<Layout>(NOTHING);
   const [edit, setEdit] = useState<Editing | null>(null);
+  const inline = useRef<InlineTextApi | null>(null);
   const picked = useRef(selection);
   picked.current = selection;
   const measure = useCallback(() => {
@@ -772,6 +773,7 @@ export function Canvas() {
   const { store } = s;
   useEffect(() => {
     if (active) return;
+    inline.current?.save();
     store.finish();
     setEdit(null);
     over.current = null;
@@ -845,6 +847,7 @@ export function Canvas() {
     editText: () => {
       if (selection?.kind === 'element') startText(selection.sectionId, selection.path);
     },
+    saveText: () => inline.current?.save(),
     reveal,
     shift: shiftSection,
     zoomBy: (dir) => zoomTo(zoomStop(scale, dir)),
@@ -1063,6 +1066,7 @@ export function Canvas() {
       {edit && editedSection && root.current && (
         <InlineText
           key={`${edit.sectionId}.${edit.path}`}
+          ref={inline}
           editing={edit}
           section={editedSection}
           root={root.current}

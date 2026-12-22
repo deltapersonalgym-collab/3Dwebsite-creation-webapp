@@ -81,6 +81,8 @@ export interface Notice {
 export interface CanvasApi {
   /** Starts editing the selected text in place. */
   editText(): void;
+  /** Saves what is written in place so far. The field stays open. */
+  saveText(): void;
   /** Brings a section or the scene into view. */
   reveal(target: { sectionId: string } | 'scene' | { step: number }): void;
   /** Moves a section one place, in the order of the device on screen. */
@@ -304,6 +306,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     void store.loadRevisions();
     return () => store.dispose();
   }, [store]);
+  const canvas = useRef<CanvasApi | null>(null);
   // Waiting changes go out as soon as there is a connection again, and are not lost by closing the tab
   const embedded = !!embed;
   useEffect(() => {
@@ -311,6 +314,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       if (document.visibilityState === 'visible' && store.get().save === 'offline') store.retry();
     };
     const leave = (e: BeforeUnloadEvent) => {
+      canvas.current?.saveText();
       store.finish();
       const lost = store.waiting || backend.keeping?.get() === 'failed';
       if (lost && !embedded) e.preventDefault();
@@ -355,7 +359,6 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
   const [suggestion, setSuggestion] = useState<EditOp[] | null>(null);
   const [brandLocked, setBrandLocked] = useState(!!props.brandLocked);
   const engine = useRef<SceneEngine | null>(null);
-  const canvas = useRef<CanvasApi | null>(null);
 
   // Keeping what did not change identical spares the canvas and the layers from drawing it again
   const lastDoc = useRef<SiteDocument | null>(null);
