@@ -41,6 +41,11 @@ export const TEXTS = defineMessages({
       openEditor: 'エディターを試す',
       loading: 'エディターを用意しています',
     },
+    editor: {
+      heading: 'スマートフォンでも、\n編集できます。',
+      text: '立体は1本の指で動かし、2本の指で近づけます。文字も色も同じ画面で変えられます。登録しなくても試せます。',
+      alt: 'エディターの画面。3Dの缶を選んでいて、動かすための矢印が出ている。',
+    },
     site: {
       home: 'トップ',
       signup: '申し込み',
@@ -265,6 +270,7 @@ export const TEXTS = defineMessages({
     },
     closing: {
       heading: '次は、あなたのページを。',
+      alt: '2つに割れた白い球体。スクロールすると、合わさってひとつになる',
       text: 'アカウントを作らなくても、エディターを試せます。',
     },
     demo: {
@@ -329,6 +335,11 @@ export const TEXTS = defineMessages({
       skipEditor: 'Skip the editor',
       openEditor: 'Try the editor',
       loading: 'Getting the editor ready',
+    },
+    editor: {
+      heading: 'Edit on your phone, too.',
+      text: 'Move a shape with one finger, pinch to bring it closer. Text and colors change on the same screen. You can try it without an account.',
+      alt: 'The editor with a 3D can selected and arrows around it for moving it.',
     },
     site: {
       home: 'Home',
@@ -554,6 +565,7 @@ export const TEXTS = defineMessages({
     },
     closing: {
       heading: 'Your page is next.',
+      alt: 'A white sphere split in two. The halves come together as you scroll',
       text: 'You can try the editor without an account.',
     },
     demo: {
@@ -619,6 +631,11 @@ export const TEXTS = defineMessages({
       skipEditor: '에디터 건너뛰기',
       openEditor: '에디터 써 보기',
       loading: '에디터를 준비하고 있습니다',
+    },
+    editor: {
+      heading: '휴대폰에서도\n편집할 수 있습니다.',
+      text: '한 손가락으로 입체를 움직이고, 두 손가락으로 가까이 당깁니다. 글자와 색도 같은 화면에서 바꿀 수 있습니다. 가입하지 않아도 써 볼 수 있습니다.',
+      alt: '에디터 화면. 3D 캔이 선택되어 있고 이동용 화살표가 나와 있다.',
     },
     site: {
       home: '홈',
@@ -844,6 +861,7 @@ export const TEXTS = defineMessages({
     },
     closing: {
       heading: '이제 직접 만들어 보세요.',
+      alt: '둘로 갈라진 흰 구. 스크롤하면 하나로 합쳐진다',
       text: '계정이 없어도 에디터를 써 볼 수 있습니다.',
     },
     demo: {

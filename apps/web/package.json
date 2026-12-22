@@ -23,6 +23,7 @@
     "ai:render-samples": "tsx scripts/render-samples.ts",
     "fonts:build": "tsx scripts/build-fonts.ts",
     "stills:build": "tsx scripts/build-stills.ts",
+    "shots:build": "tsx scripts/build-shots.ts",
     "measure:published": "tsx scripts/measure-published.ts",
     "site-runtime:build": "node scripts/build-site-runtime.mjs",
     "site-fonts:build": "tsx scripts/build-site-fonts.ts"
@@ -79,6 +80,7 @@
     "@types/react-dom": "19.3.0",
     "@types/subset-font": "2.3.0",
     "@types/three": "0.187.0",
+    "axe-core": "^4.14.1",
     "drizzle-kit": "0.31.11",
     "esbuild": "0.28.2",
     "eslint": "9.39.5",

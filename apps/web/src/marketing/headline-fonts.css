@@ -1,7 +1,7 @@
 /* Written by `pnpm fonts:build`. Do not edit. */
 @font-face {
   font-family: 'Voxigon Headline ja';
-  src: url('/fonts/headline-ja-24d3873f76.woff2') format('woff2');
+  src: url('/fonts/headline-ja-8867555b99.woff2') format('woff2');
   font-weight: 100 900;
   font-display: swap;
 }
@@ -13,7 +13,7 @@
 }
 @font-face {
   font-family: 'Voxigon Headline ko';
-  src: url('/fonts/headline-ko-0ef93cb930.woff2') format('woff2');
+  src: url('/fonts/headline-ko-fd558e2ca3.woff2') format('woff2');
   font-weight: 100 900;
   font-display: swap;
 }

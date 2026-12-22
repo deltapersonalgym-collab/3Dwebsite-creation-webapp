@@ -6,6 +6,7 @@ import { PRODUCT_NAME } from '@/lib/brand';
 import { inLanguage, languageLinks } from '@/lib/public-pages';
 import { getConfig } from '@/server/config';
 import { readAuthCookie } from '@/server/http';
+import { shareShot, type ShareShot } from './shots';
 
 /** Which public page this is, and in which language. */
 export interface Place {
@@ -31,6 +32,7 @@ export async function placeOf(path: string): Promise<Place> {
 export async function metadataOf(
   path: string,
   words: (locale: UiLocale) => { title: string; description: string },
+  picture: ShareShot = 'home',
 ): Promise<Metadata> {
   const { locale } = await placeOf(path);
   const { title, description } = words(locale);
@@ -53,6 +55,7 @@ export async function metadataOf(
       alternateLocale: UI_LOCALES.filter((l) => l !== locale).map((l) =>
         INTL_LOCALE[l].replace('-', '_'),
       ),
+      images: [{ ...shareShot(picture, locale), type: 'image/jpeg', alt: title }],
     },
     twitter: { card: 'summary_large_image' },
   };

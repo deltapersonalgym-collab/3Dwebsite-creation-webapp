@@ -540,7 +540,7 @@ export function SceneBlock(props: SceneBlockProps) {
           ref={stageRef}
           className="site-scene__stage"
           role="img"
-          aria-label={scene.alt}
+          aria-label={scene.alt || S.scene}
           aria-describedby={interactive ? hintId : undefined}
           tabIndex={interactive ? 0 : undefined}
           onKeyDown={onKeyDown}

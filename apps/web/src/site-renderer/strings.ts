@@ -20,6 +20,8 @@ export interface SiteStrings {
   scene: SceneStrings;
 }
 export interface SceneStrings {
+  /** Name of a scene that has no description of its own. */
+  scene: string;
   badge: string;
   hotspots: string;
   pause: string;
@@ -49,6 +51,7 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       `拡張のブロック「${name}」：公開ページでは拡張の表示になります。拡張が使えないとき（未導入・無効・停止・読み込めない）は次の内容を表示します。`,
     copyright: (name) => `© ${name}`,
     scene: {
+      scene: '3D表示',
       badge: 'イメージ',
       hotspots: '注目点',
       pause: '動きを止める',
@@ -77,6 +80,7 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       `Extension block “${name}”: the published page shows the extension. When the extension is unavailable (not installed, disabled, suspended or failed to load), the content below is shown.`,
     copyright: (name) => `© ${name}`,
     scene: {
+      scene: '3D view',
       badge: 'Illustration',
       hotspots: 'Points of interest',
       pause: 'Pause motion',
@@ -105,6 +109,7 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       `확장 블록 “${name}”: 공개 페이지에서는 확장이 표시됩니다. 확장을 사용할 수 없을 때(미설치·사용 안 함·중지·불러오기 실패)는 아래 내용을 표시합니다.`,
     copyright: (name) => `© ${name}`,
     scene: {
+      scene: '3D 보기',
       badge: '예시 이미지',
       hotspots: '주목 포인트',
       pause: '움직임 멈추기',

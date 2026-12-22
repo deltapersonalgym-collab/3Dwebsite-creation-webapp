@@ -365,11 +365,14 @@ export function SceneBar({
         )}
         <Act icon="spark" label={t('canvas.part.ai')} testId="toolbar-ai" onClick={ask} />
         {object && object !== 'model' && (
-          <Act
-            icon="copy"
-            label={t('panels.layers.duplicate')}
-            onClick={() => act.duplicateObject(object.id)}
-          />
+          // It is in the menu too
+          <span className="vx-actionbar__spare">
+            <Act
+              icon="copy"
+              label={t('panels.layers.duplicate')}
+              onClick={() => act.duplicateObject(object.id)}
+            />
+          </span>
         )}
         <More />
       </Bar>

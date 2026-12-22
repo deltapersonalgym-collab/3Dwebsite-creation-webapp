@@ -2,9 +2,6 @@
  * The public pages of voxigon (docs/DESIGN.md, chapters 3 and 7): black, white type, full width with
  * one gutter. The front page has more in home/home.css.
  */
-@view-transition {
-  navigation: auto;
-}
 html:has(.mk) {
   scroll-padding-top: 64px;
 }

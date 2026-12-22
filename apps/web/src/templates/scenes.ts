@@ -144,12 +144,12 @@ export function shop(say: Say): SceneDraft {
         as: set,
       }),
       put('package', [-0.36, 0.032, -0.08], 0.75, {
-        name: say(['箱の商品', 'Boxed product', '상자 상품']),
+        name: say(['箱の商品', 'Box', '상자 상품']),
         turn: [0, -14, 0],
         as: ['matte', '#f6f4ec'],
       }),
       put('can', [0.5, -0.1, 0.3], 0.51, {
-        name: say(['缶の商品', 'Canned product', '캔 상품']),
+        name: say(['缶の商品', 'Can', '캔 상품']),
         turn: [0, 10, 0],
         as: ['satin', '#2f4a2a'],
       }),
