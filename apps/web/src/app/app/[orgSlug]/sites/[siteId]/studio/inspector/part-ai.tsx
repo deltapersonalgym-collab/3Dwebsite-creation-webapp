@@ -14,7 +14,7 @@ import { Icon } from '@/components/Icon';
 import { useLocale, useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
 import type { MessageKey } from '@/i18n/t';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { ApiError } from '@/lib/api-client';
 import type { EditResponse } from '../../studio-types';
 import { useDoc, useStudio } from '../context';
 import { allowedPathsFor, IMAGE_PATH, sameSelection, scopeFor, type Selection } from '../model';
@@ -66,7 +66,8 @@ export function PartAiProvider({ children }: { children: ReactNode }) {
   const t = useT();
   const locale = useLocale();
   const s = useStudio();
-  const { api, store, pageId, lang, setSuggestion, fail: failed, offerPlan } = s;
+  const { store, pageId, lang, setSuggestion, fail: failed, offer } = s;
+  const { request: call } = s.backend;
   const [request, setRequest] = useState<Request | null>(null);
   const run = request?.run ?? null;
   const setRun = useCallback(
@@ -81,13 +82,13 @@ export function PartAiProvider({ children }: { children: ReactNode }) {
     if (!run || !isActive(run)) return;
     const timer = setTimeout(
       () =>
-        apiFetch<{ run: PartRun }>(`${api}/ai/runs/${run.id}`)
+        call<{ run: PartRun }>('site', `/ai/runs/${run.id}`)
           .then((r) => setRun(r.run))
           .catch(() => setRun((x) => ({ ...x }))),
       600,
     );
     return () => clearTimeout(timer);
-  }, [run, api, setRun]);
+  }, [run, call, setRun]);
 
   const open = !!run && run.status === 'succeeded' && !!run.proposal && !run.decision;
   useEffect(() => {
@@ -105,7 +106,7 @@ export function PartAiProvider({ children }: { children: ReactNode }) {
       try {
         // The AI works on what is saved
         if (!(await store.flush())) return fail(t('canvas.save.unsaved'));
-        const r = await apiFetch<{ run: PartRun }>(`${api}/ai/runs`, {
+        const r = await call<{ run: PartRun }>('site', '/ai/runs', {
           body: {
             kind: 'edit',
             mode: 'propose',
@@ -121,13 +122,12 @@ export function PartAiProvider({ children }: { children: ReactNode }) {
         setRequest({ ...next, sending: false, run: r.run });
         return true;
       } catch (e) {
-        if (!offerPlan(e))
-          return fail(e instanceof ApiError ? e.message : t('common.unexpectedError'));
+        if (!offer(e)) return fail(e instanceof ApiError ? e.message : t('common.unexpectedError'));
         setRequest(null);
         return false;
       }
     },
-    [api, store, pageId, lang, locale, t, offerPlan],
+    [call, store, pageId, lang, locale, t, offer],
   );
   const id = run?.id;
   const apply = useCallback(async () => {
@@ -135,7 +135,7 @@ export function PartAiProvider({ children }: { children: ReactNode }) {
     setSuggestion(null);
     try {
       const r = await store.adopt(() =>
-        apiFetch<EditResponse>(`${api}/ai/runs/${id}/apply`, { body: {} }),
+        call<EditResponse>('site', `/ai/runs/${id}/apply`, { body: {} }),
       );
       if (r) setRun((x) => ({ ...x, decision: 'applied' }));
     } catch (e) {
@@ -143,20 +143,20 @@ export function PartAiProvider({ children }: { children: ReactNode }) {
         setRun((x) => ({ ...x, decision: 'stale' }));
       failed(e);
     }
-  }, [api, id, store, setRun, setSuggestion, failed]);
+  }, [call, id, store, setRun, setSuggestion, failed]);
   const discard = useCallback(async () => {
     if (!id) return;
     setSuggestion(null);
-    await apiFetch<{ run: PartRun }>(`${api}/ai/runs/${id}/discard`, { body: {} })
+    await call<{ run: PartRun }>('site', `/ai/runs/${id}/discard`, { body: {} })
       .then((r) => setRun(r.run))
       .catch(failed);
-  }, [api, id, setRun, setSuggestion, failed]);
+  }, [call, id, setRun, setSuggestion, failed]);
   const cancel = useCallback(async () => {
     if (!id) return;
-    await apiFetch<{ run: PartRun }>(`${api}/ai/runs/${id}/cancel`, { body: {} })
+    await call<{ run: PartRun }>('site', `/ai/runs/${id}/cancel`, { body: {} })
       .then((r) => setRun(r.run))
       .catch(failed);
-  }, [api, id, setRun, failed]);
+  }, [call, id, setRun, failed]);
 
   const value = useMemo(
     () => ({ request, send, cancel, apply, discard }),

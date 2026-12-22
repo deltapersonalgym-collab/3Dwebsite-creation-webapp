@@ -70,7 +70,8 @@ export function AiPanel() {
   const labels = useLabels();
   const s = useStudio();
   const { state, source, page } = useDoc();
-  const { api, orgId, store } = s;
+  const { store } = s;
+  const { request } = s.backend;
   const [kind, setKind] = useState<'edit' | 'draft'>(state.head.number <= 1 ? 'draft' : 'edit');
   const [text, setText] = useState('');
   const [answer, setAnswer] = useState('');
@@ -86,20 +87,20 @@ export function AiPanel() {
 
   const loadUsage = useCallback(
     () =>
-      apiFetch<{ usage: Usage }>(`/api/v1/orgs/${orgId}/ai/usage`)
+      request<{ usage: Usage }>('organization', '/ai/usage')
         .then((r) => setUsage(r.usage))
         .catch(() => undefined),
-    [orgId],
+    [request],
   );
   const loadRecent = useCallback(
     () =>
-      apiFetch<{ runs: AiRun[] }>(`${api}/ai/runs?limit=6`)
+      request<{ runs: AiRun[] }>('site', '/ai/runs?limit=6')
         .then((r) => {
           setRecent(r.runs);
           return r.runs[0] ?? null;
         })
         .catch(() => null),
-    [api],
+    [request],
   );
   useEffect(() => {
     // A request that is still running continues here after the panel or the page was closed
@@ -112,13 +113,13 @@ export function AiPanel() {
     if (!isActive(run)) return;
     const timer = setTimeout(
       () =>
-        apiFetch<{ run: AiRun }>(`${api}/ai/runs/${run.id}`)
+        request<{ run: AiRun }>('site', `/ai/runs/${run.id}`)
           .then((r) => setRun(r.run))
           .catch(() => setRun({ ...run })),
       1000,
     );
     return () => clearTimeout(timer);
-  }, [run, api]);
+  }, [run, request]);
 
   useEffect(() => {
     if (!run || isActive(run) || settled.current === run.id) return;
@@ -137,7 +138,7 @@ export function AiPanel() {
         setError(t('canvas.save.unsaved'));
         return false;
       }
-      const r = await apiFetch<{ run: AiRun }>(`${api}/ai/runs`, {
+      const r = await request<{ run: AiRun }>('site', '/ai/runs', {
         body: {
           ...body,
           requestId: requestId.current,
@@ -154,12 +155,12 @@ export function AiPanel() {
       if (e instanceof ApiError && e.code === 'ai_busy') {
         const id = (e.details as { runId?: string } | null)?.runId;
         if (id)
-          await apiFetch<{ run: AiRun }>(`${api}/ai/runs/${id}`)
+          await request<{ run: AiRun }>('site', `/ai/runs/${id}`)
             .then((r) => setRun(r.run))
             .catch(() => undefined);
       }
       if (!(e instanceof ApiError && e.code === 'network')) requestId.current = newRequestId();
-      if (!s.offerPlan(e)) setError(e instanceof ApiError ? e.message : t('editor.ai.error.send'));
+      if (!s.offer(e)) setError(e instanceof ApiError ? e.message : t('editor.ai.error.send'));
       return false;
     } finally {
       setSending(false);
@@ -187,7 +188,7 @@ export function AiPanel() {
   }
   async function cancel() {
     if (!run) return;
-    await apiFetch<{ run: AiRun }>(`${api}/ai/runs/${run.id}/cancel`, { body: {} })
+    await request<{ run: AiRun }>('site', `/ai/runs/${run.id}/cancel`, { body: {} })
       .then((r) => setRun(r.run))
       .catch((e) => setError(e instanceof ApiError ? e.message : t('editor.ai.error.cancel')));
   }

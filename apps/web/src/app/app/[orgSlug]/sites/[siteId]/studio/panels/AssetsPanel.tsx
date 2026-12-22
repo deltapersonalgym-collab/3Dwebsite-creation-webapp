@@ -1,12 +1,12 @@
 'use client';
 
-import Link from 'next/link';
 import { useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
 import { useActions } from '../actions';
 import { useDoc, useStudio } from '../context';
 import { AssetGrid, type LibraryAsset } from '../library';
 import { findSection } from '../model';
+import { PlaceLink } from '../places';
 
 /**
  * The files of the organization. A click puts a file where it makes sense: into the selected section,
@@ -64,9 +64,9 @@ export function AssetsPanel() {
               : t('panels.assets.use')
         }
       />
-      <Link className="vx-link" href={`/app/${s.orgSlug}/assets`}>
+      <PlaceLink to="assets" className="vx-link">
         {t('panels.assets.manage')}
-      </Link>
+      </PlaceLink>
     </div>
   );
 }

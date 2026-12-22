@@ -4,86 +4,16 @@ import type { AssetRef } from '@mirai/site-schema';
 import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { Icon } from '@/components/Icon';
 import { useFormat, useT } from '@/i18n/client';
-import { apiFetch } from '@/lib/api-client';
-import { assetFileUrl } from '@/lib/asset-url';
+import type { AssetKind, LibraryAsset } from './backend';
 import { useStudio } from './context';
 import { Popover } from '@/components/Popover';
 
-export type AssetKind = 'image' | 'model' | 'video' | 'document' | 'font';
-
-export interface LibraryAsset {
-  asset: { id: string; name: string; kind: AssetKind; currentVersion: number; rights: string };
-  version: {
-    version: number;
-    size: number;
-    contentType: string;
-    width: number | null;
-    height: number | null;
-    details: { model?: { triangles: number; animations: string[] } } | null;
-  };
-}
-
-interface LibraryState {
-  assets: LibraryAsset[];
-  status: 'loading' | 'ready' | 'failed';
-  /** Files on their way to the server. */
-  uploading: number;
-}
-
-/** The files of an organization. Every place that shows them reads this one list. */
-class Library {
-  private state: LibraryState = { assets: [], status: 'loading', uploading: 0 };
-  private listeners = new Set<() => void>();
-  private asked = false;
-  constructor(private readonly api: string) {}
-
-  readonly get = () => this.state;
-  readonly subscribe = (l: () => void) => {
-    this.listeners.add(l);
-    if (!this.asked) void this.load();
-    return () => void this.listeners.delete(l);
-  };
-  private set(patch: Partial<LibraryState>) {
-    this.state = { ...this.state, ...patch };
-    this.listeners.forEach((l) => l());
-  }
-
-  async load(): Promise<void> {
-    this.asked = true;
-    try {
-      const { assets } = await apiFetch<{ assets: LibraryAsset[] }>(this.api);
-      this.set({ assets, status: 'ready' });
-    } catch {
-      this.asked = false;
-      this.set({ status: 'failed' });
-    }
-  }
-
-  async upload(file: File): Promise<LibraryAsset> {
-    const form = new FormData();
-    form.set('file', file);
-    this.set({ uploading: this.state.uploading + 1 });
-    try {
-      const added = await apiFetch<LibraryAsset>(this.api, { form });
-      this.set({ assets: [added, ...this.state.assets] });
-      return added;
-    } finally {
-      this.set({ uploading: this.state.uploading - 1 });
-    }
-  }
-}
-
-const libraries = new Map<string, Library>();
-function libraryOf(orgId: string): Library {
-  let l = libraries.get(orgId);
-  if (!l) libraries.set(orgId, (l = new Library(`/api/v1/orgs/${orgId}/assets`)));
-  return l;
-}
+export type { LibraryAsset };
 
 export function useLibrary(kind?: AssetKind) {
-  const { orgId, fail } = useStudio();
+  const { backend, fail } = useStudio();
   const t = useT();
-  const library = libraryOf(orgId);
+  const library = backend.files;
   const state = useSyncExternalStore(library.subscribe, library.get, library.get);
   /** Adds files one after the other and says what went wrong. Returns what was added. */
   const upload = useCallback(
@@ -108,14 +38,14 @@ export function useLibrary(kind?: AssetKind) {
   };
 }
 
-/** Which files the browser offers for a kind. The server decides by the content. */
+/** Which files the browser offers for a kind. What a file is, its content decides. */
 export const ACCEPT: Partial<Record<AssetKind, string>> = {
   image: 'image/png,image/jpeg,image/webp,image/avif,image/gif,image/svg+xml',
   model: '.glb,model/gltf-binary',
 };
 
 export function AssetThumb({ item }: { item: LibraryAsset }) {
-  const { orgId } = useStudio();
+  const { files } = useStudio().backend;
   const { asset } = item;
   if (asset.kind !== 'image')
     return (
@@ -127,7 +57,7 @@ export function AssetThumb({ item }: { item: LibraryAsset }) {
     <span className="vx-thumb" data-kind="image">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={assetFileUrl(orgId, { assetId: asset.id, version: asset.currentVersion }, true)}
+        src={files.url({ assetId: asset.id, version: asset.currentVersion }, true) ?? undefined}
         alt=""
         loading="lazy"
         decoding="async"

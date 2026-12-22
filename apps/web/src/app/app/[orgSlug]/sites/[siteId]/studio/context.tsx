@@ -23,21 +23,21 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
-import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useT } from '@/i18n/client';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { ApiError } from '@/lib/api-client';
 import type { SceneEngine } from '@/site-renderer/scene/engine';
-import type { DraftPayload, EditResponse, RevisionMeta, StudioExtension } from '../studio-types';
+import type { DraftPayload, StudioExtension } from '../studio-types';
+import type { StudioBackend } from './backend';
+import { useAttention, useOwnWidth, type Attention, type Embedding } from './embed';
 import { stillThere, type Device, type Selection } from './model';
 import type { ToolMode } from './scene/SceneTool';
 import { share } from './share';
-import { EditorStore, type EditorApi, type EditorEvent, type EditorState } from './store';
+import { EditorStore, type EditorEvent, type EditorState } from './store';
 import { routeEdit } from './translate';
 
 export interface StudioProps {
-  orgId: string;
-  orgSlug: string;
-  siteId: string;
+  /** Where the site is kept, and what else there is around the studio. */
+  backend: StudioBackend;
   canEdit: boolean;
   /** Owners and admins can lock colors, fonts and the logo (M09). */
   canManageBrand?: boolean;
@@ -45,6 +45,8 @@ export interface StudioProps {
   initial: DraftPayload;
   illustrativeAssetIds: string[];
   extensions: StudioExtension[];
+  /** Set while the studio is a part of another page. */
+  embed?: Embedding;
 }
 
 export type PanelKey =
@@ -97,13 +99,7 @@ export interface CanvasApi {
 export type Zoom = 'fit' | number;
 
 export interface StudioValue {
-  orgId: string;
-  orgSlug: string;
-  siteId: string;
-  /** `/api/v1/orgs/…/sites/…` */
-  api: string;
-  /** `/app/…/sites/…` */
-  home: string;
+  backend: StudioBackend;
   canEdit: boolean;
   canManageBrand: boolean;
   brandLocked: boolean;
@@ -164,14 +160,24 @@ export interface StudioValue {
   say(notice: Omit<Notice, 'id'>): void;
   dismiss(id: number): void;
   /**
-   * Says why a request failed. If a higher plan would allow it, the prompt for that opens instead.
-   * `text` puts the reason into a sentence of its own.
+   * Says why something failed. If there is a dialog that helps, it opens instead. `text` puts the
+   * reason into a sentence of its own.
    */
   fail(error: unknown, text?: (reason: string) => string): void;
-  /** Opens the prompt for a higher plan. False when a plan is not the reason. */
-  offerPlan(error: unknown): boolean;
+  /** Opens the dialog about a higher plan, or about an account. False when neither is the reason. */
+  offer(error: unknown): boolean;
+  /** Who shows these dialogs. */
+  offers: RefObject<((error: unknown) => boolean) | null>;
   /** Counts the changes of the plan while the studio is open. */
   planChanges: number;
+  planChanged(): void;
+
+  /** The element that holds the whole studio. */
+  root: RefObject<HTMLDivElement | null>;
+  embed: Embedding | null;
+  /** False while the page around only shows the studio. */
+  active: boolean;
+  attention: Attention;
 
   engine: RefObject<SceneEngine | null>;
   canvas: RefObject<CanvasApi | null>;
@@ -201,25 +207,19 @@ export function useDoc(): DocValue {
   return v;
 }
 
-function editorApi(api: string): EditorApi {
-  return {
-    edit: (body) => apiFetch<EditResponse>(`${api}/edits`, { body }),
-    undo: (id, body) => apiFetch<EditResponse>(`${api}/revisions/${id}/undo`, { body }),
-    restore: (id, body) => apiFetch<EditResponse>(`${api}/revisions/${id}/restore`, { body }),
-    draft: () => apiFetch<DraftPayload>(api),
-    revisions: async () =>
-      (await apiFetch<{ revisions: RevisionMeta[] }>(`${api}/revisions`)).revisions,
-  };
-}
-
 const NARROW = '(max-width: 900px)';
+/** With both sides open in less than this, the page would be too small to work on. */
+const ROOMY = 1200;
 /** How long a notice stays. One with an action needs time to be read and used. */
 const NOTICE_TIME = { plain: 5000, action: 9000, error: 9000 };
 
 export function StudioProvider({ children, ...props }: StudioProps & { children: ReactNode }) {
   const t = useT();
-  const { orgId, orgSlug, siteId, canEdit, initial } = props;
-  const api = `/api/v1/orgs/${orgId}/sites/${siteId}`;
+  const { backend, canEdit, initial } = props;
+  const embed = props.embed ?? null;
+  const active = embed?.active ?? true;
+  const root = useRef<HTMLDivElement>(null);
+  const attention = useAttention(root, embed);
 
   /* ---- notices ---- */
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -244,24 +244,22 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
   );
 
   const [planChanges, setPlanChanges] = useState(0);
-  const upgrade = useUpgradePrompt(orgId, (text) => {
-    say({ tone: 'ok', text });
-    setPlanChanges((n) => n + 1);
-  });
-  const offerPlan = upgrade.show;
+  const planChanged = useCallback(() => setPlanChanges((n) => n + 1), []);
+  const offers = useRef<((error: unknown) => boolean) | null>(null);
+  const offer = useCallback((e: unknown) => offers.current?.(e) ?? false, []);
   const fail = useCallback(
     (e: unknown, text: (reason: string) => string = (reason) => reason) => {
-      if (offerPlan(e)) return;
+      if (offer(e)) return;
       const reason = e instanceof ApiError ? e.message : t('common.unexpectedError');
       say({ tone: 'error', text: text(reason) });
     },
-    [offerPlan, say, t],
+    [offer, say, t],
   );
 
   /* ---- the document ---- */
   const onEvent = useRef<(e: EditorEvent) => void>(() => {});
   const [store] = useState(
-    () => new EditorStore(editorApi(api), initial, (e) => onEvent.current(e)),
+    () => new EditorStore(backend.editor, initial, (e) => onEvent.current(e)),
   );
   const state = useSyncExternalStore(store.subscribe, store.get, store.get);
   useEffect(() => {
@@ -270,7 +268,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
         case 'invalid':
           return say({ tone: 'error', text: t('canvas.save.invalid') });
         case 'refused':
-          if (offerPlan(e.error)) return;
+          if (offer(e.error)) return;
           return say({ tone: 'error', text: t('canvas.save.refused', { reason: e.message }) });
         case 'merged':
           return say({ tone: 'ok', text: t('canvas.save.merged') });
@@ -294,7 +292,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
           });
       }
     };
-  }, [say, t, offerPlan]);
+  }, [say, t, offer]);
   const told = useRef(false);
   useEffect(() => {
     if (initial.migratedFrom === null || told.current) return;
@@ -306,13 +304,14 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     return () => store.dispose();
   }, [store]);
   // Waiting changes go out as soon as there is a connection again, and are not lost by closing the tab
+  const atOnce = !!backend.atOnce;
   useEffect(() => {
     const again = () => {
       if (document.visibilityState === 'visible' && store.get().save === 'offline') store.retry();
     };
     const leave = (e: BeforeUnloadEvent) => {
       store.finish();
-      if (store.waiting) e.preventDefault();
+      if (store.waiting && !atOnce) e.preventDefault();
     };
     window.addEventListener('online', again);
     document.addEventListener('visibilitychange', again);
@@ -322,7 +321,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       document.removeEventListener('visibilitychange', again);
       window.removeEventListener('beforeunload', leave);
     };
-  }, [store]);
+  }, [store, atOnce]);
 
   /* ---- what is shown ---- */
   const source = state.doc;
@@ -420,22 +419,29 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     },
     [narrow],
   );
+  const arrange = useCallback((small: boolean) => {
+    setNarrow(small);
+    setInspectorState(!small);
+    if (small) {
+      setPanel(null);
+      setDeviceState('mobile');
+    }
+  }, []);
+  const embedded = !!embed;
   useEffect(() => {
+    if (embedded) return;
     const mq = window.matchMedia(NARROW);
-    const apply = () => {
-      setNarrow(mq.matches);
-      setInspectorState(!mq.matches);
-      if (mq.matches) {
-        setPanel(null);
-        setDeviceState('mobile');
-      }
-    };
+    const apply = () => arrange(mq.matches);
     if (mq.matches) apply();
-    // With both sides open, the page would be too small to work on
-    else if (window.innerWidth < 1200) setPanel(null);
+    else if (window.innerWidth < ROOMY) setPanel(null);
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
-  }, []);
+  }, [embedded, arrange]);
+  useOwnWidth(root, embedded, ({ narrow: small, width, first }) => {
+    if (small || !first) arrange(small);
+    else if (width < ROOMY) setPanel(null);
+    if (!small && !first) setDeviceState('desktop');
+  });
   const conflict = !!state.conflict;
   useEffect(() => {
     // The question of what to do about a conflict must not be hidden behind a sheet
@@ -500,11 +506,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
 
   const value = useMemo<StudioValue>(
     () => ({
-      orgId,
-      orgSlug,
-      siteId,
-      api,
-      home: `/app/${orgSlug}/sites/${siteId}`,
+      backend,
       canEdit,
       canManageBrand,
       brandLocked,
@@ -548,16 +550,19 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       say,
       dismiss,
       fail,
-      offerPlan,
+      offer,
+      offers,
       planChanges,
+      planChanged,
+      root,
+      embed,
+      active,
+      attention,
       engine,
       canvas,
     }),
     [
-      orgId,
-      orgSlug,
-      siteId,
-      api,
+      backend,
       canEdit,
       canManageBrand,
       brandLocked,
@@ -594,15 +599,18 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       say,
       dismiss,
       fail,
-      offerPlan,
+      offer,
       planChanges,
+      planChanged,
+      embed,
+      active,
+      attention,
     ],
   );
   const docValue = useMemo(() => ({ state, source, doc, page }), [state, source, doc, page]);
   return (
     <Ctx.Provider value={value}>
       <Doc.Provider value={docValue}>{children}</Doc.Provider>
-      {upgrade.element}
     </Ctx.Provider>
   );
 }

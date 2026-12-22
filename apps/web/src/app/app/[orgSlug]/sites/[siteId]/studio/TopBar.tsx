@@ -5,12 +5,14 @@ import { defaultLang, siteLangs } from '@mirai/site-schema';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { BrandSymbol } from '@/components/Brand';
+import { DocumentLink } from '@/components/DocumentLink';
 import { Icon } from '@/components/Icon';
 import { useFormat, useLocale, useSetLocale, useT } from '@/i18n/client';
 import { UI_LOCALE_LABELS, UI_LOCALES } from '@/i18n/locales';
 import { useDoc, useStudio } from './context';
 import { Segmented } from './controls';
 import { useShortcutText } from './panels/KeysPanel';
+import { PlaceLink, usePlaces } from './places';
 import { MenuButton, type MenuItem } from '@/components/Popover';
 
 /** Languages are always written in themselves. */
@@ -25,14 +27,7 @@ export function TopBar() {
   return (
     <header className="vx-bar">
       <div className="vx-bar__side">
-        <Link
-          href={`/app/${s.orgSlug}`}
-          className="vx-iconbtn vx-bar__home"
-          aria-label={t('canvas.bar.back')}
-          title={t('canvas.bar.back')}
-        >
-          <BrandSymbol size={20} />
-        </Link>
+        <Home />
         <SiteMenu />
         <PageMenu />
       </div>
@@ -86,12 +81,41 @@ export function TopBar() {
         >
           <Icon name="play" />
         </button>
-        <PreviewLink />
-        <Link className="vx-btn vx-btn--main" href={`${s.home}/publish`}>
+        <PlaceLink
+          to="preview"
+          page={usePageShown()}
+          className="vx-iconbtn vx-bar__external"
+          label={t('canvas.bar.preview')}
+        >
+          <Icon name="external" />
+        </PlaceLink>
+        <PlaceLink to="publish" className="vx-btn vx-btn--main">
           {t('canvas.bar.publish')}
-        </Link>
+        </PlaceLink>
       </div>
     </header>
+  );
+}
+
+function Home() {
+  const t = useT();
+  const { home } = useStudio().backend;
+  if (!home)
+    return (
+      <span className="vx-iconbtn vx-bar__home">
+        <BrandSymbol size={20} />
+      </span>
+    );
+  const To = home.document ? DocumentLink : Link;
+  return (
+    <To
+      href={home.href}
+      className="vx-iconbtn vx-bar__home"
+      aria-label={t('canvas.bar.back')}
+      title={t('canvas.bar.back')}
+    >
+      <BrandSymbol size={20} />
+    </To>
   );
 }
 
@@ -100,8 +124,10 @@ function SiteMenu() {
   const s = useStudio();
   const { source, doc, page } = useDoc();
   const locale = useLocale();
-  const setLocale = useSetLocale();
-  const preview = usePreviewUrl();
+  const withAccount = useSetLocale();
+  const { setLocale = withAccount } = s.backend;
+  const place = usePlaces();
+  const shown = usePageShown();
   const items: MenuItem[] = [
     // What the bar has no room for on a phone
     ...(s.narrow
@@ -117,7 +143,7 @@ function SiteMenu() {
               )
             : []),
           ...(doc.pages.length > 1 ? ['line' as const] : []),
-          { label: t('canvas.bar.preview'), href: preview, blank: true },
+          { label: t('canvas.bar.preview'), ...place('preview', shown), blank: true },
           'line' as const,
         ]
       : []),
@@ -127,18 +153,22 @@ function SiteMenu() {
         ['forms', 'canvas.menu.forms'],
         ['insights', 'canvas.menu.insights'],
         ['extensions', 'canvas.menu.extensions'],
+        ['assets', 'canvas.menu.assets'],
       ] as const
-    ).map(([path, key]): MenuItem => ({ label: t(key), href: `${s.home}/${path}` })),
-    { label: t('canvas.menu.assets'), href: `/app/${s.orgSlug}/assets` },
+    ).map(([to, key]): MenuItem => ({ label: t(key), ...place(to) })),
     'line',
-    ...UI_LOCALES.map(
-      (l): MenuItem => ({
-        label: UI_LOCALE_LABELS[l],
-        checked: l === locale,
-        run: () => void setLocale(l),
-      }),
-    ),
-    'line',
+    ...(setLocale
+      ? [
+          ...UI_LOCALES.map(
+            (l): MenuItem => ({
+              label: UI_LOCALE_LABELS[l],
+              checked: l === locale,
+              run: () => void setLocale(l),
+            }),
+          ),
+          'line' as const,
+        ]
+      : []),
     { label: t('canvas.menu.keys'), hint: '?', run: () => s.openPanel('keys') },
   ];
   return (
@@ -278,25 +308,9 @@ function SaveStatus() {
   );
 }
 
-function usePreviewUrl() {
+/** The page on the canvas and its language, if that is not the one the site is written in. */
+function usePageShown() {
   const s = useStudio();
   const { page } = useDoc();
-  const lang = s.translating ? `?lang=${s.lang}` : '';
-  return `/preview/${s.orgSlug}/${s.siteId}${page.slug ? `/${page.slug}` : ''}${lang}`;
-}
-
-function PreviewLink() {
-  const t = useT();
-  return (
-    <a
-      className="vx-iconbtn vx-bar__external"
-      href={usePreviewUrl()}
-      target="_blank"
-      rel="noopener"
-      aria-label={t('canvas.bar.preview')}
-      title={t('canvas.bar.preview')}
-    >
-      <Icon name="external" />
-    </a>
-  );
+  return { slug: page.slug, lang: s.translating ? s.lang : null };
 }

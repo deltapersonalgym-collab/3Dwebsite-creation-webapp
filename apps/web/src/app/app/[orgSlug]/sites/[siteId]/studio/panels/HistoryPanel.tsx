@@ -4,7 +4,6 @@ import type { Change } from '@mirai/site-schema';
 import { useState } from 'react';
 import { useFormat, useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
-import { apiFetch } from '@/lib/api-client';
 import type { RevisionMeta } from '../../studio-types';
 import { useDoc, useStudio } from '../context';
 import { MenuButton, type MenuItem } from '@/components/Popover';
@@ -41,8 +40,7 @@ function Revision({ revision: r, current }: { revision: RevisionMeta; current: b
     if (changes) return setChanges(null);
     setChanges('loading');
     try {
-      const d = await apiFetch<{ changes: Change[] }>(`${s.api}/revisions/${r.id}`);
-      setChanges(d.changes);
+      setChanges(await s.backend.changesOf(r.id));
     } catch (e) {
       setChanges(null);
       s.fail(e);

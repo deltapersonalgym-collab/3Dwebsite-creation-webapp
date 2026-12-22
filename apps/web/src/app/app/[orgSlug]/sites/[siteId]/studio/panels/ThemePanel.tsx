@@ -3,7 +3,6 @@
 import type { EditOp, Theme } from '@mirai/site-schema';
 import { useState } from 'react';
 import { useT } from '@/i18n/client';
-import { apiFetch } from '@/lib/api-client';
 import { contrast } from '@/site-renderer/tone';
 import { useDoc, useStudio } from '../context';
 import {
@@ -199,7 +198,7 @@ function BrandLock() {
   const toggle = async (locked: boolean) => {
     setBusy(true);
     try {
-      await apiFetch(`${s.api}/brand-lock`, { method: 'PUT', body: { locked } });
+      await s.backend.request('site', '/brand-lock', { method: 'PUT', body: { locked } });
       s.setBrandLocked(locked);
     } catch (e) {
       s.fail(e);

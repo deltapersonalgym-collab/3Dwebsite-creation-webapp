@@ -27,7 +27,6 @@ import {
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
-import { assetFileUrl } from '@/lib/asset-url';
 import type { SceneEngine } from '@/site-renderer/scene/engine';
 import { followLink, framedHref, framedPage } from '@/site-renderer/framed';
 import { SitePage } from '@/site-renderer/SitePage';
@@ -128,7 +127,8 @@ export function Canvas() {
   const s = useStudio();
   const { source, doc, page: ownPage } = useDoc();
   const act = useActions();
-  const { selection, device, lang, playing, suggestion, orgId, illustrative } = s;
+  const { selection, device, lang, playing, suggestion, illustrative } = s;
+  const { files } = s.backend;
 
   /* ---- what is drawn ---- */
   const suggested = useMemo(() => {
@@ -160,7 +160,7 @@ export function Canvas() {
       page,
       lang,
       mode: 'preview',
-      assetUrl: (ref) => assetFileUrl(orgId, ref),
+      assetUrl: (ref) => files.url(ref),
       pageHref: framedHref,
       isIllustrative: (ref) => illustrative.has(ref.assetId),
       editing: !playing,
@@ -169,7 +169,7 @@ export function Canvas() {
       onEngine,
       onStep: s.setStep,
     }),
-    [shown, page, lang, orgId, illustrative, playing, hands, onEngine, s.setStep],
+    [shown, page, lang, files, illustrative, playing, hands, onEngine, s.setStep],
   );
 
   /* ---- the window it is shown in ---- */
