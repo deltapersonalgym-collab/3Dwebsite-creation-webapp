@@ -31,7 +31,7 @@ export async function TemplateGallery({
   full?: PlanLimitDetails | null;
 }) {
   const site = { name: orgName, lang: locale };
-  const typefaces = await templateSheet(locale);
+  const typefaces = await templateSheet(locale, 'all');
   const items: TemplateItem[] = TEMPLATE_KEYS.map((key) => ({
     key,
     name: TEMPLATE_NAMES[key][UI_LOCALES.indexOf(locale)]!,

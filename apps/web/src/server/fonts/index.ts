@@ -1,7 +1,7 @@
 import type { SiteLang } from '@mirai/site-schema';
 import { sheetAddress } from '@/site-renderer/fonts';
 import { getConfig } from '../config';
-import { fontLibrary, once, packedFonts, type FontSource } from './library';
+import { fontLibrary, once, packedFonts, type FontSource, type TemplateSheets } from './library';
 
 async function source(): Promise<FontSource> {
   const directory = getConfig().FONTS_DIR;
@@ -15,12 +15,16 @@ async function source(): Promise<FontSource> {
 export const siteFonts = once(async () => fontLibrary(await source()));
 
 /**
- * A stylesheet with the typefaces of all templates in a language, for places that show them at once. There
- * is none in development, where each template then asks for its own.
+ * A stylesheet with exactly the letters of the built-in templates: of one as a whole, or of the first
+ * screens of all. It goes with `typeset` of the page. There is none in development, where a page then asks for
+ * the pieces that the studio uses.
  */
-export const templateSheet = async (lang: SiteLang): Promise<string | undefined> => {
+export const templateSheet = async (
+  lang: SiteLang,
+  key: keyof TemplateSheets,
+): Promise<string | undefined> => {
   const name = await siteFonts().then(
-    (fonts) => fonts.templateSheet(lang),
+    (fonts) => fonts.templateSheet(lang, key),
     () => undefined,
   );
   return name && sheetAddress(name);

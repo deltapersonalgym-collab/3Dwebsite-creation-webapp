@@ -28,7 +28,7 @@ import {
   type SaveFont,
 } from './fonts';
 import { pageHtml, renderPageBody, renderPublishedPage } from './render';
-import { templateScreens } from './template-fonts';
+import { templateTexts } from './template-fonts';
 
 const runtime = { script: '/s.js', styles: ['/s.css'], vendorBase: '/v/' };
 const assets = { url: () => null, illustrative: () => false };
@@ -295,19 +295,22 @@ describe('typefaces of a published site', () => {
       }
   });
 
-  it('are one stylesheet where the templates stand side by side', async () => {
+  it('are one stylesheet for the first screens of all templates, and one for each', async () => {
     for (const lang of LANGS) {
-      const screens = templateScreens(lang, NAMES[lang]);
-      const { files, save, letters } = shelf();
-      const css = await fontsForAll(screens, library, save);
-      const all = await letters();
-      const lost = new Set<string>();
-      for (const screen of screens)
-        for (const { letter, file } of lettersOf(screen, css, all)) if (!file) lost.add(letter);
-      expect([...lost].join(''), lang).toMatch(FROM_THE_DEVICE[lang]);
-      expect(files.size).toBeLessThan(25);
-      const kb = [...files.values()].reduce((sum, file) => sum + file.length, 0) / 1024;
-      expect(kb).toBeLessThan(180);
+      const { all, shop } = templateTexts(lang);
+      expect(all).toHaveLength(TEMPLATE_KEYS.length);
+      for (const texts of [all, shop]) {
+        const { files, save, letters } = shelf();
+        const css = await fontsForAll(texts, library, save);
+        const known = await letters();
+        const lost = new Set<string>();
+        for (const text of texts)
+          for (const { letter, file } of lettersOf(text, css, known)) if (!file) lost.add(letter);
+        expect([...lost].join(''), lang).toMatch(FROM_THE_DEVICE[lang]);
+        const kb = [...files.values()].reduce((sum, file) => sum + file.length, 0) / 1024;
+        expect(files.size).toBeLessThan(25);
+        expect(kb).toBeLessThan(180);
+      }
     }
   }, 60_000);
 

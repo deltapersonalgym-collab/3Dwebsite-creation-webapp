@@ -18,10 +18,11 @@ import {
   type WebFont,
 } from '@/site-renderer/fonts';
 import { unbrokenWidth } from '@/site-renderer/measure';
+import { TEMPLATE_KEYS } from '@/templates';
 import { fontReader, trueTypeOf } from '../../../test/font-reader';
 import { cutFor, fontSheetText, sampleFaces, weightSpans, type FaceFacts } from './css';
 import { FACE_IDS, FAMILIES, familyOf, fileOf, type FaceId } from './families';
-import { fileName, fontLibrary, type FontLibrary } from './library';
+import { fileName, fontLibrary, type FontLibrary, type TemplateSheets } from './library';
 import { factsOf, originalFace, packageFonts, plainTrueType } from './packages';
 import { fontNames } from './rename';
 import { glyphsOf, readTables } from './sfnt';
@@ -260,7 +261,8 @@ describe('the library', () => {
   });
 
   it('takes what the build has cut', async () => {
-    const sheets = { ja: 'templates-0123456789abcdef.css', en: '', ko: '' };
+    const sheet = 'templates-0123456789abcdef.css';
+    const sheets = Object.fromEntries(['all', ...TEMPLATE_KEYS].map((key) => [key, sheet]));
     const letters = `${'0123456789abcdef'.repeat(4)}.woff2`;
     const packed = fontLibrary({
       ...packageFonts(),
@@ -270,21 +272,21 @@ describe('the library', () => {
         name.startsWith('templates-f')
           ? Promise.reject(Object.assign(new Error(name), { code: 'ENOENT' }))
           : Promise.resolve(Buffer.from(name)),
-      templates: sheets,
+      templates: { ja: sheets, en: sheets, ko: sheets } as Record<SiteLang, TemplateSheets>,
     });
     const made = (['ja', 'en', 'ko'] as const).flatMap((lang) =>
       sampleFaces(lang).map((face) => fileName(face, lang)),
     );
-    for (const name of [...made, sheets.ja, letters])
+    for (const name of [...made, sheet, letters])
       expect((await packed.file(name))!.body.toString()).toBe(name);
-    expect((await packed.file(sheets.ja))!.type).toBe('text/css; charset=utf-8');
+    expect((await packed.file(sheet))!.type).toBe('text/css; charset=utf-8');
     expect((await packed.file(letters))!.type).toBe('font/woff2');
-    expect(packed.templateSheet('ja')).toBe(sheets.ja);
+    expect(packed.templateSheet('ja', 'shop')).toBe(sheet);
 
     // The one of another version. Without a build there are none, and every template brings its own
     expect(await packed.file(`templates-${'f'.repeat(16)}.css`)).toBeUndefined();
     expect(await library.file(letters)).toBeUndefined();
-    expect(library.templateSheet('ja')).toBeUndefined();
+    expect(library.templateSheet('ja', 'all')).toBeUndefined();
   });
 
   it('knows no other files', async () => {

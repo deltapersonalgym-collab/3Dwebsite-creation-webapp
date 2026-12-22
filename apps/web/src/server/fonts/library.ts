@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { brotliDecompress } from 'node:zlib';
 import type { SiteLang } from '@mirai/site-schema';
 import { fontByCode, FONTS_VERSION, PAGE_LANGS, pageLangCode } from '@/site-renderer/fonts';
+import type { TemplateKey } from '@/templates';
 import { facesOf, fontSheetText, sampleFaces, sampleSheetText, type FaceFacts } from './css';
 import { familyOf, isFace, type FaceId } from './families';
 import { loadHarfbuzz } from './harfbuzz';
@@ -24,19 +25,22 @@ export interface FontSource {
   facts(face: FaceId): Promise<FaceFacts>;
   font(face: FaceId): Promise<Buffer>;
   /**
-   * A file that the build has made, because many typefaces are shown at once with few letters each: the
-   * samples of the list, and the templates.
+   * A file that the build has made, because everybody sees the same few letters of it: the samples of the
+   * list, and the templates.
    */
   ready?(name: string): Promise<Buffer>;
-  /** The stylesheets of the templates among them. */
+  /** Names of the stylesheets among them. */
   templates?: FontManifest['templates'];
   licences(): Promise<string>;
 }
 
+/** Stylesheets for the first screens of all templates, and for each template as a whole. */
+export type TemplateSheets = Record<'all' | TemplateKey, string>;
+
 export interface FontManifest {
   version: string;
   faces: Record<string, FaceFacts>;
-  templates?: Record<SiteLang, string>;
+  templates?: Record<SiteLang, TemplateSheets>;
 }
 
 const unpack = promisify(brotliDecompress);
@@ -128,8 +132,8 @@ export interface FontFile {
 export interface FontLibrary {
   /** A file below /fonts/<version>/. Nothing if there is no such file; the list of them is finite. */
   file(name: string): Promise<FontFile | undefined>;
-  /** The one with the typefaces of all templates in a language, if the build has made it. */
-  templateSheet(lang: SiteLang): string | undefined;
+  /** The one for the templates in a language, if the build has made it. */
+  templateSheet(lang: SiteLang, key: keyof TemplateSheets): string | undefined;
   /** The characters a cut has. */
   letters(face: FaceId): Promise<ReadonlySet<number>>;
   facts(face: FaceId): Promise<FaceFacts>;
@@ -225,7 +229,7 @@ export function fontLibrary(source: FontSource): FontLibrary {
       }
       return job;
     },
-    templateSheet: (lang) => source.templates?.[lang],
+    templateSheet: (lang, key) => source.templates?.[lang][key],
     letters: async (face) => (await open(face)).letters,
     facts: source.facts,
     cut,

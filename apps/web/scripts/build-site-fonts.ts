@@ -13,16 +13,22 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, constants } from 'node:zlib';
+import type { SiteLang } from '@mirai/site-schema';
 import { sampleFaces } from '../src/server/fonts/css';
-import { textsOf } from '../src/marketing/texts';
 import { FACE_IDS, familyOf } from '../src/server/fonts/families';
 import { loadHarfbuzz } from '../src/server/fonts/harfbuzz';
-import { fileName, fontLibrary, packedFonts, type FontManifest } from '../src/server/fonts/library';
+import {
+  fileName,
+  fontLibrary,
+  packedFonts,
+  type FontManifest,
+  type TemplateSheets,
+} from '../src/server/fonts/library';
 import { factsOf, licences, originalFace, wasmFile } from '../src/server/fonts/packages';
 import { woffOf } from '../src/server/fonts/sfnt';
 import { charactersOf } from '../src/server/fonts/slices';
-import { fontsForAll } from '../src/server/publish/fonts';
-import { templateScreens } from '../src/server/publish/template-fonts';
+import { fontsForAll, type SaveFont } from '../src/server/publish/fonts';
+import { templateTexts } from '../src/server/publish/template-fonts';
 import { FONTS_VERSION } from '../src/site-renderer/fonts';
 
 const out = process.argv[2] ?? 'dist/fonts';
@@ -72,22 +78,26 @@ async function main() {
   );
 }
 
-/** Makes a stylesheet with the letters of all templates for each language, and says how they are called. */
+/** Makes the stylesheets for the built-in templates, and says what they are called. */
 async function cutTemplates(): Promise<NonNullable<FontManifest['templates']>> {
   const library = fontLibrary(await packedFonts(out));
-  const sheets = { ja: '', en: '', ko: '' };
-  for (const lang of LANGS) {
-    // On the front page they carry this name. In the app it is that of the organization
-    const { company } = textsOf(lang).templates;
-    const css = await fontsForAll(templateScreens(lang, company), library, async (name, make) => {
-      await writeFile(path.join(out, name), await make());
-      return name;
-    });
-    const hash = createHash('sha256').update(css).digest('hex').slice(0, 16);
-    sheets[lang] = `templates-${hash}.css`;
-    await writeFile(path.join(out, sheets[lang]), css);
-  }
-  return sheets;
+  const made = new Set<string>();
+  const save: SaveFont = async (name, make) => {
+    if (!made.has(name)) await writeFile(path.join(out, name), await make());
+    made.add(name);
+    return name;
+  };
+  const sheetsOf = async (lang: SiteLang) => {
+    const names: [string, string][] = [];
+    for (const [key, texts] of Object.entries(templateTexts(lang))) {
+      const css = await fontsForAll(texts, library, save);
+      const name = `templates-${createHash('sha256').update(css).digest('hex').slice(0, 16)}.css`;
+      await writeFile(path.join(out, name), css);
+      names.push([key, name]);
+    }
+    return Object.fromEntries(names) as TemplateSheets;
+  };
+  return { ja: await sheetsOf('ja'), en: await sheetsOf('en'), ko: await sheetsOf('ko') };
 }
 
 void main();
