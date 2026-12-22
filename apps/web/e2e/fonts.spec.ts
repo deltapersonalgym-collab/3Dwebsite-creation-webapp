@@ -1,0 +1,241 @@
+import { expect, test, type Page } from '@playwright/test';
+import {
+  apiSignUp,
+  expectNoHorizontalOverflow,
+  fetchSite,
+  layoutShift,
+  SiteApi,
+  snap,
+  trackLayoutShift,
+} from './helpers';
+import { Studio } from './studio';
+
+// Typefaces of the sites: chosen from a list that shows them, at once on the page in the studio, and cut to
+// the letters of the page when it is published (T-119).
+
+/** Everything a page asks for from now on. */
+function watch(page: Page) {
+  const urls: URL[] = [];
+  let bytes = 0;
+  page.on('request', (r) => {
+    if (r.url().startsWith('http')) urls.push(new URL(r.url()));
+  });
+  page.on('requestfinished', async (r) => {
+    if (/\.woff2?$/.test(r.url())) bytes += (await r.sizes()).responseBodySize;
+  });
+  return {
+    hosts: () => [...new Set(urls.map((u) => u.host))],
+    /** Files of the typefaces of sites by their ending. The app has its own ones elsewhere. */
+    files: (ending: string) =>
+      urls
+        .map((u) => u.pathname)
+        .filter((p) => /^\/(fonts\/\d|_m\/)/.test(p) && p.endsWith(ending)),
+    bytes: () => bytes,
+  };
+}
+
+/** The typefaces that the browser really draws a text with: ours by their names, others as "device". */
+async function facesOf(page: Page, selector: string): Promise<string[]> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument');
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+    const names = fonts.map((f) =>
+      f.isCustomFont && f.familyName.startsWith('vx ') ? f.familyName : 'device',
+    );
+    return [...new Set(names)].sort();
+  } finally {
+    await cdp.detach();
+  }
+}
+const canvas = '[data-testid="preview"] .site-root';
+
+test('a typeface: seen in the list, at once on the page, and published with the letters in use', async ({
+  page,
+  browser,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const { org } = await apiSignUp(request, '書体の確認');
+  await page.context().addCookies((await request.storageState()).cookies);
+  const site = await SiteApi.create(page.request, org.id, '灯台デザイン');
+  const typography = async () => {
+    const { document } = await site.draft();
+    return (document.theme as { typography: Record<string, unknown> }).typography;
+  };
+  const app = watch(page);
+  await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  await studio.ready();
+  // A new site uses the typefaces of the device and loads none
+  expect(await facesOf(page, `${canvas} h1`)).toEqual(['device']);
+  expect(app.files('')).toEqual([]);
+
+  // Every typeface in the list shows itself, with a few small files
+  const design = await studio.open('デザイン');
+  const button = design.getByRole('button', { name: /^見出しの書体/ });
+  await button.click();
+  const list = page.getByRole('listbox', { name: '見出しの書体' });
+  await expect(list.getByRole('option', { name: '端末のゴシック' })).toBeFocused();
+  const options = list.getByRole('option');
+  await expect(options).toHaveCount(13);
+  for (const name of ['くせのないゴシック', '文芸書の明朝', '極太のゴシック']) {
+    const row = list.getByRole('option', { name });
+    await row.evaluate((el) => el.setAttribute('data-look', ''));
+    await expect.poll(() => facesOf(page, '[data-look] .vx-face')).not.toContain('device');
+    await row.evaluate((el) => el.removeAttribute('data-look'));
+  }
+  expect(app.bytes()).toBeLessThan(60 * 1024);
+  await expectNoHorizontalOverflow(page);
+  await snap(page, 'fonts-list', { mobile: true });
+
+  // With the keyboard: the first one, two further down, and back to the button
+  await page.keyboard.press('Home');
+  await expect(options.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(options.nth(2)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => facesOf(page, `${canvas} h1`)).toEqual(['vx calm-ja-700']);
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  // With the mouse. The list stays open for the next try
+  await button.click();
+  await list.getByRole('option', { name: '端正な明朝' }).click();
+  await expect.poll(() => facesOf(page, `${canvas} h1`)).toEqual(['vx classic-ja-700']);
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // The weights are those of the typeface. One that it does not have stays in the document
+  const weight = design.getByLabel('見出しの太さ', { exact: true });
+  await expect(weight.locator('option')).toHaveText(['400', '500', '600', '700', '900']);
+  await weight.selectOption('600');
+  await expect.poll(() => facesOf(page, `${canvas} h1`)).toEqual(['vx classic-ja-600']);
+  await button.click();
+  await list.getByRole('option', { name: '極太のゴシック' }).click();
+  await expect.poll(() => facesOf(page, `${canvas} h1`)).toEqual(['vx heavy-ja-900']);
+  await expect(weight).toHaveValue('900');
+  await studio.saved();
+  expect(await typography()).toMatchObject({ headingFont: 'dela', headingWeight: 600 });
+  await list.getByRole('option', { name: '端正な明朝' }).click();
+  await expect(weight).toHaveValue('600');
+  await page.keyboard.press('Escape');
+
+  // Typefaces for headings are not offered for text
+  await design.getByRole('button', { name: /^本文の書体/ }).click();
+  const texts = page.getByRole('listbox', { name: '本文の書体' });
+  await expect(texts.getByRole('option')).toHaveCount(11);
+  await texts.getByRole('option', { name: '読みやすいゴシック' }).click();
+  await expect.poll(() => facesOf(page, `${canvas} p`)).toEqual(['vx legible-ja-400']);
+  await page.keyboard.press('Escape');
+
+  // Letters that the page did not have so far, without loading it again
+  const heading = '薔薇と麒麟の灯台';
+  await studio.editSection(0, '見出し', heading);
+  await studio.closeSheets();
+  await expect(page.locator(`${canvas} h1`)).toHaveText(heading);
+  await expect.poll(() => facesOf(page, `${canvas} h1`)).toEqual(['vx classic-ja-600']);
+  await snap(page, 'fonts-canvas', { mobile: true });
+  await studio.saved();
+
+  // The page without the editor, and its picture in the list of sites
+  const preview = await studio.openPreview();
+  await expect.poll(() => facesOf(preview, '.site-root h1')).toEqual(['vx classic-ja-600']);
+  await preview.close();
+  await page.goto(`/app/${org.slug}`);
+  await expect.poll(() => facesOf(page, '.vx-sitethumb h1')).toEqual(['vx classic-ja-600']);
+  expect(app.hosts()).toEqual([new URL(page.url()).host]);
+
+  // Published: the same typefaces, in small files from the host of the site and from nowhere else
+  await page.goto(`/app/${org.slug}/sites/${site.siteId}/publish`);
+  await page.getByRole('button', { name: '公開する', exact: true }).click();
+  await expect(page.locator('.adm-alert--ok[role="status"]')).toContainText('配信しました', {
+    timeout: 30_000,
+  });
+  const url = (await page.getByTestId('public-url').getAttribute('href'))!;
+  const context = await browser.newContext({
+    locale: 'ja-JP',
+    viewport: page.viewportSize(),
+    extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.119' },
+  });
+  await trackLayoutShift(context);
+  const visitor = await context.newPage();
+  const seen = watch(visitor);
+  // Late, so that the page is seen without them first
+  await visitor.route('**/*.woff2', async (route) => {
+    await new Promise((done) => setTimeout(done, 700));
+    await route.continue();
+  });
+  await expect
+    .poll(async () => {
+      await visitor.goto(url);
+      return visitor.getByRole('heading', { level: 1 }).textContent();
+    })
+    .toBe(heading);
+  await visitor.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  expect(await facesOf(visitor, '.site-root h1')).toEqual(['vx classic-ja-600']);
+  expect(await facesOf(visitor, '.site-root p')).toEqual(['vx legible-ja-400']);
+  expect(await layoutShift(visitor)).toBeLessThan(0.02);
+  const files = new Set(seen.files('.woff2'));
+  expect(files.size).toBeGreaterThan(1);
+  expect(files.size).toBeLessThan(7);
+  expect(seen.bytes()).toBeLessThan(80 * 1024);
+  expect(seen.hosts()).toEqual([new URL(url).host]);
+  await snap(visitor, 'fonts-published', { mobile: true });
+  const [file] = files;
+  const { headers } = await fetchSite(new URL(file!, url).href);
+  expect(headers).toMatchObject({
+    'content-type': 'font/woff2',
+    'cache-control': expect.stringContaining('immutable'),
+  });
+  await context.close();
+});
+
+test('the templates come in their typefaces, cut to their letters', async ({ page, request }) => {
+  const { org } = await apiSignUp(request, 'あなたの会社');
+  await page.context().addCookies((await request.storageState()).cookies);
+  const gallery = watch(page);
+  await page.goto(`/app/${org.slug}`);
+  const card = (name: string) => page.getByRole('button', { name: `${name}の見本を開く` });
+  await expect(card('製品の発表')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const headings = page.locator('.vx-sitethumb h1');
+  await expect(headings).toHaveCount(9);
+  const faces = [];
+  for (let i = 0; i < 8; i++) {
+    await headings.nth(i).evaluate((el) => {
+      document.querySelector('[data-look]')?.removeAttribute('data-look');
+      el.setAttribute('data-look', '');
+      el.scrollIntoView();
+    });
+    await expect.poll(() => facesOf(page, '[data-look]')).not.toContain('device');
+    faces.push(...(await facesOf(page, '[data-look]')));
+  }
+  // Two of them share their Japanese typeface and differ in the Latin one
+  expect(new Set(faces).size).toBe(7);
+  expect(gallery.files('.css')).toHaveLength(1);
+  expect(gallery.files('.woff')).toEqual([]);
+  expect(gallery.files('.woff2').length).toBeLessThan(25);
+  expect(gallery.bytes()).toBeLessThan(180 * 1024);
+
+  // One of them as a whole site for people without an account, also where it says that this is no real form
+  const demo = await (await page.context().browser()!.newContext({ locale: 'ja-JP' })).newPage();
+  const whole = watch(demo);
+  await demo.goto(new URL('/templates/shop?page=contact', page.url()).href);
+  await demo.evaluate(() => document.fonts.ready);
+  await expect(demo.getByText('プレビューでは送信されません')).toBeVisible();
+  expect(await facesOf(demo, '.site-root form')).not.toContain('device');
+  expect(await facesOf(demo, '.site-root h1')).toEqual(['vx book-ja-600']);
+  expect(whole.files('.woff')).toEqual([]);
+  expect(whole.bytes()).toBeLessThan(120 * 1024);
+  expect(whole.hosts()).toEqual([new URL(page.url()).host]);
+  await demo.context().close();
+});

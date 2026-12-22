@@ -12,8 +12,10 @@ import {
   apiSignUp,
   expectNoHorizontalOverflow,
   expectUsable,
+  layoutShift,
   replaceAsset,
   SiteApi,
+  trackLayoutShift,
   uploadAsset,
   withE2eDb,
 } from './helpers';
@@ -122,20 +124,6 @@ async function sceneSite(page: Page, name: string) {
 }
 
 const sceneEl = (page: Page) => page.locator('.site-scene');
-/** 利用者の操作によらないレイアウトのずれ（CLS の合計）を記録する */
-async function trackLayoutShift(context: BrowserContext) {
-  await context.addInitScript(() => {
-    const w = window as unknown as { __cls: number };
-    w.__cls = 0;
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[])
-        if (!e.hadRecentInput) w.__cls += e.value;
-    }).observe({ type: 'layout-shift', buffered: true });
-  });
-}
-const layoutShift = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __cls: number }).__cls);
-
 /** スタジオのプレビュー内の3D（スマホ幅では編集欄の下にあるので、見える位置まで送ると読み込まれる） */
 async function previewScene(page: Page) {
   const scene = page.getByTestId('preview').locator('.site-scene');
