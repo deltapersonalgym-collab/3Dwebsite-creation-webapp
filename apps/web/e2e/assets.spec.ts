@@ -253,14 +253,27 @@ test('the limit of the plan opens the offer of a larger one', async ({ page, bas
   await withE2eDb((c) =>
     c.query('update asset_versions set size = 500 * 1024 * 1024 where asset_id = $1', [asset.id]),
   );
+  // The second file is refused only after the offer for the first one has been put away
+  let release = () => {};
+  const putAway = new Promise<void>((r) => (release = r));
+  let sent = 0;
+  await page.route(`**/api/v1/orgs/${org.id}/assets`, async (route) => {
+    if (route.request().method() === 'POST' && ++sent === 2) await putAway;
+    await route.continue();
+  });
   await page.goto(`/app/${org.slug}/assets`);
   await chooser(page).setInputFiles([await png('one-more.png'), await png('two-more.png')]);
   const offer = page.getByRole('dialog', { name: '素材の保存容量が足りません' });
   await expect(offer).toContainText('Personal');
   await page.keyboard.press('Escape');
   await expect(offer).toHaveCount(0);
+  release();
   for (const name of ['one-more.png', 'two-more.png'])
     await expect(row(page, name).getByRole('alert')).toBeVisible();
+  // One offer for all files of one go. Trying again asks for it again
+  await expect(offer).toHaveCount(0);
+  await row(page, 'one-more.png').getByRole('button', { name: '再試行' }).click();
+  await expect(offer).toBeVisible();
   expect(await assets(page.request, org.id)).toHaveLength(1);
 });
 

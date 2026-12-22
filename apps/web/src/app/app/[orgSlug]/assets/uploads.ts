@@ -34,7 +34,8 @@ class Uploads {
   private listeners = new Set<() => void>();
   private stops = new Map<number, AbortController>();
   private settled = new Map<number, (u: Upload) => void>();
-  private watcher: ((error: unknown) => void) | null = null;
+  private watcher: ((error: ApiError) => void) | null = null;
+  private told = false;
   private last = 0;
   constructor(private readonly api: string) {}
 
@@ -58,9 +59,9 @@ class Uploads {
     this.settled.delete(id);
   }
 
-  /** Hears of every failure at the moment it happens, as long as the page is open */
-  watch(onFail: (error: unknown) => void) {
-    this.watcher = onFail;
+  /** Hears that the plan has no room, as long as the page is open: once, and again after more was added or retried */
+  watch(onFull: (error: ApiError) => void) {
+    this.watcher = onFull;
     return () => void (this.watcher = null);
   }
 
@@ -81,6 +82,7 @@ class Uploads {
     });
     const rest = replaces ? this.list.filter((u) => u.replaces !== replaces) : this.list;
     this.set([...added, ...rest]);
+    this.told = false;
     const all = added.map((u) =>
       pending(u) ? new Promise<Upload>((r) => this.settled.set(u.id, r)) : u,
     );
@@ -90,6 +92,7 @@ class Uploads {
 
   retry(id: number) {
     this.change(id, { state: 'waiting', sent: 0, error: undefined });
+    this.told = false;
     this.next();
   }
 
@@ -118,6 +121,16 @@ class Uploads {
     }
   }
 
+  /** The plan has no room for a file of this size: larger ones need not be sent to learn the same */
+  private full(error: ApiError, size: number) {
+    for (const w of this.list)
+      if (w.state === 'waiting' && w.file.size >= size)
+        this.change(w.id, { state: 'failed', error });
+    if (this.told || !this.watcher) return;
+    this.told = true;
+    this.watcher(error);
+  }
+
   private async send(u: Upload) {
     const form = new FormData();
     form.set('file', u.file);
@@ -137,12 +150,7 @@ class Uploads {
     } catch (error) {
       if (stop.signal.aborted) return;
       this.change(u.id, { state: 'failed', error });
-      this.watcher?.(error);
-      // The plan has no room for it: larger ones need not be sent to learn the same
-      if (error instanceof ApiError && error.status === 402)
-        for (const w of this.list)
-          if (w.state === 'waiting' && w.file.size >= u.file.size)
-            this.change(w.id, { state: 'failed', error });
+      if (error instanceof ApiError && error.status === 402) this.full(error, u.file.size);
     } finally {
       this.stops.delete(u.id);
       this.next();
