@@ -2,6 +2,7 @@
 
 import { createStarterDocument, type SiteDocument } from '@mirai/site-schema';
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { mapStrings } from '@/lib/map-strings';
 import { followLink, framedHref } from '@/site-renderer/framed';
 import { SitePage } from '@/site-renderer/SitePage';
 import { buildTemplate, type TemplateKey } from '@/templates';
@@ -10,23 +11,6 @@ import type { StageComponent } from './TemplateDialog';
 
 /** Stands for the name of the site while a template is written. */
 const NAME = '\uE000';
-
-/** Puts the name in. What does not contain it stays the same object, so that the 3D keeps running. */
-function fill<T>(value: T, name: string): T {
-  if (typeof value === 'string')
-    return (value.includes(NAME) ? value.replaceAll(NAME, name) : value) as T;
-  if (!value || typeof value !== 'object') return value;
-  let changed = false;
-  const inner = (v: unknown) => {
-    const next = fill(v, name);
-    if (next !== v) changed = true;
-    return next;
-  };
-  const copy = Array.isArray(value)
-    ? value.map(inner)
-    : Object.fromEntries(Object.entries(value).map(([k, v]) => [k, inner(v)]));
-  return changed ? (copy as T) : value;
-}
 
 /** The page of a template at work: it scrolls, its links lead on, and the 3D answers the pointer. */
 export const TemplateStage: StageComponent = ({ template, name, lang, device, label }) => {
@@ -37,7 +21,11 @@ export const TemplateStage: StageComponent = ({ template, name, lang, device, la
         : createStarterDocument({ name: NAME, lang }),
     [template, lang],
   );
-  const doc = useMemo(() => fill(source, name), [source, name]);
+  // The 3D has no name in it, so it keeps running while the name is typed
+  const doc = useMemo(
+    () => mapStrings(source, (text) => text.replaceAll(NAME, name)),
+    [source, name],
+  );
   const [pageId, setPageId] = useState(source.pages[0]!.id);
   const page = doc.pages.find((p) => p.id === pageId) ?? doc.pages[0]!;
 

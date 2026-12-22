@@ -3,6 +3,7 @@
 import { AsyncForm, Field } from '@/components/Form';
 import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
+import { hasKeptWork, LOG_IN_WITH_WORK } from '@/lib/kept-work';
 
 export default function SignupPage() {
   const t = useT();
@@ -43,7 +44,15 @@ export default function SignupPage() {
         </Field>
       </AsyncForm>
       <p className="adm-muted">
-        {t('auth.signup.haveAccount')} <a href="/login">{t('auth.signup.login')}</a>
+        {t('auth.signup.haveAccount')}{' '}
+        <a
+          href="/login"
+          onClick={(e) => {
+            if (hasKeptWork()) e.currentTarget.href = LOG_IN_WITH_WORK;
+          }}
+        >
+          {t('auth.signup.login')}
+        </a>
       </p>
     </div>
   );

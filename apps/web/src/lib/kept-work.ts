@@ -5,6 +5,10 @@
  */
 export const KEPT_WORK_COOKIE = 'vx_kept';
 
+/** Leads somebody with an account to the site they have made without it (app/app/page.tsx). */
+export const TAKE_WORK = '/app?new=1';
+export const LOG_IN_WITH_WORK = `/login?next=${encodeURIComponent(TAKE_WORK)}`;
+
 export const hasKeptWork = () =>
   document.cookie.split('; ').some((c) => c === `${KEPT_WORK_COOKIE}=1`);
 

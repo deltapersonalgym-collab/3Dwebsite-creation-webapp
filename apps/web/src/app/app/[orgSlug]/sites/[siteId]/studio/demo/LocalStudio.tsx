@@ -20,6 +20,7 @@ import { Keeper } from './keeper';
 import { keptWorks } from './kept-works';
 import { LocalEditor, type RevisionWords } from './local-editor';
 import { LocalFiles } from './local-files';
+import { useGone } from './use-gone';
 import type { Work } from './work';
 
 export interface LocalStudioProps {
@@ -87,14 +88,7 @@ export function LocalStudio(props: LocalStudioProps) {
     });
     return { backend, keeper, initial: editor.start };
   });
-  // React mounts everything twice in development. Pictures on the page keep their address over that
-  const closing = useRef(0);
-  useEffect(() => {
-    clearTimeout(closing.current);
-    return () => {
-      closing.current = window.setTimeout(() => backend.files.close());
-    };
-  }, [backend]);
+  useGone(() => backend.files.close());
 
   const [began] = useState(() => work.log[0]!.document);
   const picture = useCallback(

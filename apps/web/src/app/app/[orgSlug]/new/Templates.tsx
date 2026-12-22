@@ -1,14 +1,22 @@
 'use client';
 
 import type { SiteLang } from '@mirai/site-schema';
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useLocale, useT } from '@/i18n/client';
 import { planNeedText } from '@/i18n/plan-text';
 import type { PlanLimitDetails } from '@/server/billing/entitlements';
+import type { KeptWorksProps } from './KeptWorks';
 import { TemplateDialog, type StageComponent } from './TemplateDialog';
+import { WaitingWork } from './WaitingWork';
 import './templates.css';
+
+const KeptWorks = dynamic(() => import('./KeptWorks').then((m) => m.KeptWorks), {
+  ssr: false,
+  loading: WaitingWork,
+});
 
 /** Key of the card for a site without a template. */
 export const BLANK = 'blank';
@@ -52,6 +60,7 @@ export function Templates({
   lang: firstLang,
   open: firstOpen,
   full,
+  kept,
 }: {
   orgId: string;
   orgSlug: string;
@@ -62,6 +71,8 @@ export function Templates({
   open: string | null;
   /** The plan has no room for another site. */
   full: PlanLimitDetails | null;
+  /** This browser keeps a site that was made without an account. */
+  kept: Pick<KeptWorksProps, 'orgs' | 'languages'> | null;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -121,6 +132,21 @@ export function Templates({
         </div>
       )}
       {!chosen && upgrade.element}
+      {kept && (
+        <>
+          <KeptWorks
+            {...kept}
+            orgId={orgId}
+            orgSlug={orgSlug}
+            orgName={orgName}
+            first={first}
+            full={full}
+            onLimit={upgrade.show}
+            nameOf={(key) => items.find((i) => i.key === key)?.name}
+          />
+          <h2 className="adm-h2">{t('sites.create.kept.templates')}</h2>
+        </>
+      )}
       <ul ref={list} className="vx-templates" aria-label={t('sites.create.templates')}>
         {items.map((item) => (
           <li key={item.key} data-template={item.key}>

@@ -29,11 +29,33 @@ const listed = (f: LocalFile): LibraryAsset => ({
   },
 });
 
+/** Addresses under which the page can load files from memory. */
+export class Addresses {
+  private readonly made = new Map<string, string>();
+  constructor(private readonly files: readonly LocalFile[]) {}
+
+  readonly of = (id: string): string | null => {
+    const known = this.made.get(id);
+    if (known) return known;
+    const file = this.files.find((f) => f.id === id);
+    if (!file) return null;
+    const url = URL.createObjectURL(file.blob);
+    this.made.set(id, url);
+    return url;
+  };
+
+  /** Lets go of them. They work again as soon as something asks for them. */
+  close() {
+    for (const url of this.made.values()) URL.revokeObjectURL(url);
+    this.made.clear();
+  }
+}
+
 /** The files of one piece of work, newest first. They pass the same checks as uploads. */
 export class LocalFiles implements FileLibrary {
   private state: LibraryState;
   private listeners = new Set<() => void>();
-  private readonly addresses = new Map<string, string>();
+  private readonly addresses: Addresses;
 
   constructor(
     readonly files: LocalFile[],
@@ -45,6 +67,7 @@ export class LocalFiles implements FileLibrary {
     },
   ) {
     this.state = { assets: files.map(listed), status: 'ready', uploading: 0 };
+    this.addresses = new Addresses(files);
   }
 
   readonly get = () => this.state;
@@ -99,19 +122,9 @@ export class LocalFiles implements FileLibrary {
     };
   }
 
-  readonly url: FileLibrary['url'] = ({ assetId }) => {
-    const known = this.addresses.get(assetId);
-    if (known) return known;
-    const file = this.files.find((f) => f.id === assetId);
-    if (!file) return null;
-    const url = URL.createObjectURL(file.blob);
-    this.addresses.set(assetId, url);
-    return url;
-  };
+  readonly url: FileLibrary['url'] = ({ assetId }) => this.addresses.of(assetId);
 
-  /** Lets go of the addresses. They work again as soon as something asks for them. */
   close() {
-    for (const url of this.addresses.values()) URL.revokeObjectURL(url);
-    this.addresses.clear();
+    this.addresses.close();
   }
 }
