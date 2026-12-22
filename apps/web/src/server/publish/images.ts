@@ -106,6 +106,31 @@ export async function ensureImageVariants(input: {
   return index;
 }
 
+/** Lists in the workspace show pictures at 240 px at most, so this is enough for sharp screens */
+const THUMBNAIL_SIZE = 480;
+export const THUMBNAIL_TYPE = 'image/webp';
+export const thumbnailKey = (storageKey: string) => `${storageKey}.thumb.webp`;
+
+/** A small picture without metadata. Null for animations and files that cannot be read. */
+export async function makeThumbnail(body: Buffer): Promise<Buffer | null> {
+  try {
+    const img = sharp(body, { limitInputPixels: MAX_INPUT_PIXELS });
+    if (((await img.metadata()).pages ?? 1) > 1) return null;
+    return await img
+      .rotate()
+      .resize({
+        width: THUMBNAIL_SIZE,
+        height: THUMBNAIL_SIZE,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .webp({ quality: 78 })
+      .toBuffer();
+  } catch {
+    return null;
+  }
+}
+
 /** srcset の値（版がなければ null）。最後に元の画像を幅つきで入れる */
 export function srcSetFor(index: ImageVariantIndex | null, originalPath: string): string | null {
   if (!index || index.files.length === 0) return null;

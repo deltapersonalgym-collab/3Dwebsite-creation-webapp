@@ -16,6 +16,7 @@ import {
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
+import { canMakeVariants, makeThumbnail, thumbnailKey, THUMBNAIL_TYPE } from '../publish/images';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
@@ -312,8 +313,42 @@ export async function deleteAsset(ctx: OrgContext, assetId: string) {
 
 /** 素材ファイルを取得する（管理画面のプレビュー用。公開配信は M05 の公開版から行う）。 */
 export async function readAssetFile(ctx: OrgContext, assetId: string, version?: number) {
+  const v = await loadVersion(ctx, assetId, version);
+  const obj = await getStorage().get(v.storageKey);
+  if (!obj) throw notFound('素材ファイル');
+  return { version: v, body: obj.body };
+}
+
+/**
+ * The small picture that lists and pickers show. It is made on the first request and kept next to the
+ * original. Null when the format has no small version (SVG, animations): show the original then.
+ */
+export async function readAssetThumbnail(
+  ctx: OrgContext,
+  assetId: string,
+  version?: number,
+): Promise<{ version: AssetVersion; body: Buffer; contentType: string } | null> {
+  const v = await loadVersion(ctx, assetId, version);
+  if (!canMakeVariants(v.contentType)) return null;
+  const storage = getStorage();
+  const key = thumbnailKey(v.storageKey);
+  const kept = await storage.get(key);
+  if (kept) return { version: v, body: Buffer.from(kept.body), contentType: THUMBNAIL_TYPE };
+  const original = await storage.get(v.storageKey);
+  if (!original) throw notFound('素材ファイル');
+  const body = await makeThumbnail(Buffer.from(original.body));
+  if (!body) return null;
+  await storage.put(key, body, THUMBNAIL_TYPE);
+  return { version: v, body, contentType: THUMBNAIL_TYPE };
+}
+
+async function loadVersion(
+  ctx: OrgContext,
+  assetId: string,
+  version: number | undefined,
+): Promise<AssetVersion> {
   requirePermission(ctx, 'site.view');
-  const v: AssetVersion = await inOrg(ctx, async (tx) => {
+  return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
     const [row] = await tx
       .select()
@@ -327,9 +362,6 @@ export async function readAssetFile(ctx: OrgContext, assetId: string, version?: 
     if (!row) throw notFound('素材の版');
     return row;
   });
-  const obj = await getStorage().get(v.storageKey);
-  if (!obj) throw notFound('素材ファイル');
-  return { version: v, body: obj.body };
 }
 
 export async function assetsByIds(ctx: OrgContext, ids: string[]) {

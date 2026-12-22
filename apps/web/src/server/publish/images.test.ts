@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import type { ObjectStorage } from '../storage';
 import type { StoredObject } from '../storage/types';
-import { ensureImageVariants, makeImageVariants, srcSetFor } from './images';
+import { ensureImageVariants, makeImageVariants, makeThumbnail, srcSetFor } from './images';
 
 /** 試験用の写真（ノイズで JPEG の容量を実際の写真に近づける） */
 async function photo(width: number, height: number, format: 'jpeg' | 'png' | 'webp' = 'jpeg') {
@@ -141,5 +141,37 @@ describe('公開版の画像の幅違いの版（M10）', () => {
       original: async () => body,
     }))!;
     expect(index.files).toEqual([]);
+  });
+});
+
+describe('thumbnails for the workspace', () => {
+  it('fit into 480 px, lie the right way round and carry no metadata', async () => {
+    const body = await sharp(await photo(1200, 900))
+      .withMetadata({ orientation: 6, exif: { IFD0: { Copyright: 'someone' } } })
+      .jpeg()
+      .toBuffer();
+    const small = (await makeThumbnail(body))!;
+    const meta = await sharp(small).metadata();
+    expect(meta).toMatchObject({ format: 'webp', width: 360, height: 480 });
+    expect(meta.exif).toBeUndefined();
+    expect(small.length).toBeLessThan(body.length);
+  });
+
+  it('never enlarge a small picture', async () => {
+    const small = (await makeThumbnail(await photo(120, 80, 'png')))!;
+    expect(await sharp(small).metadata()).toMatchObject({ width: 120, height: 80 });
+  });
+
+  it('are left out for animations and for files that are no pictures', async () => {
+    // Two frames, one dark and one light
+    const pixels = Buffer.concat([Buffer.alloc(40 * 40 * 3, 20), Buffer.alloc(40 * 40 * 3, 230)]);
+    const two = await sharp(pixels, {
+      raw: { width: 40, height: 80, channels: 3, pageHeight: 40 },
+    })
+      .webp()
+      .toBuffer();
+    expect((await sharp(two).metadata()).pages).toBe(2);
+    expect(await makeThumbnail(two)).toBeNull();
+    expect(await makeThumbnail(Buffer.from('not a picture'))).toBeNull();
   });
 });

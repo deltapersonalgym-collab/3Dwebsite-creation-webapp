@@ -34,6 +34,7 @@ import { AppError, conflict } from '../errors';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { queueEmail } from '../mail';
+import { thumbnailKey } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { BILLING_PURGE_JOB, notifyOwners } from './billing';
@@ -45,7 +46,11 @@ export async function orgObjectKeys(tx: Tx, orgId: string): Promise<string[]> {
     .select({ key: assetVersions.storageKey })
     .from(assetVersions)
     .where(eq(assetVersions.orgId, orgId));
-  for (const v of versions) keys.add(v.key);
+  for (const v of versions) {
+    keys.add(v.key);
+    // Deleting a key that does not exist is not an error, and most images have a thumbnail
+    keys.add(thumbnailKey(v.key));
+  }
   const pubs = await tx
     .select({ siteId: sitePublications.siteId, manifest: sitePublications.manifest })
     .from(sitePublications)
