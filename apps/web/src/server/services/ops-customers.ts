@@ -4,9 +4,10 @@
  */
 import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { loadEntitlements, STATE_LABELS } from '../billing/entitlements';
+import { computeEntitlements, loadEntitlements, STATE_LABELS } from '../billing/entitlements';
 import { PLANS } from '../billing/plans';
 import { usageCounts } from '../billing/usage';
+import { getConfig } from '../config';
 import {
   aiRuns,
   billingAccounts,
@@ -49,12 +50,16 @@ export async function opsListCustomers(op: OperatorContext, qRaw: unknown) {
         name: organizations.name,
         slug: organizations.slug,
         createdAt: organizations.createdAt,
+        aiBudgetOverrideYen: organizations.aiMonthlyBudgetYen,
+        deletionScheduledFor: organizations.deletionScheduledFor,
+        account: billingAccounts,
         members: sql<number>`(select count(*)::int from ${memberships} m where m.org_id = ${orgIdCol})`,
         openTickets: sql<number>`(select count(*)::int from ${supportTickets} t where t.org_id = ${orgIdCol} and t.status = 'open')`,
         failedEvents: sql<number>`(select count(*)::int from ${billingEvents} e where e.org_id = ${orgIdCol} and e.status = 'failed')`,
         aiMicroYen: sql<string>`(select coalesce(sum(r.cost_micro_yen), 0) from ${aiRuns} r where r.org_id = ${orgIdCol} and r.created_at >= ${monthStart})`,
       })
       .from(organizations)
+      .leftJoin(billingAccounts, eq(billingAccounts.orgId, organizations.id))
       .where(
         q
           ? or(ilike(organizations.name, `%${q}%`), ilike(organizations.slug, `%${q}%`))
@@ -62,11 +67,18 @@ export async function opsListCustomers(op: OperatorContext, qRaw: unknown) {
       )
       .orderBy(desc(organizations.createdAt))
       .limit(200);
-    const out = [];
-    for (const o of orgs) {
-      const e = await loadEntitlements(tx, o.id);
-      const [a] = await tx.select().from(billingAccounts).where(eq(billingAccounts.orgId, o.id));
-      out.push({
+    const config = getConfig();
+    const customers = orgs.map((o) => {
+      const a = o.account;
+      // The same as loadEntitlements, which would need two more queries for each organization
+      const e = computeEntitlements(a, {
+        driver: config.BILLING_DRIVER,
+        graceDays: config.BILLING_GRACE_DAYS,
+        defaultAiBudgetYen: config.AI_MONTHLY_BUDGET_YEN,
+        aiBudgetOverrideYen: o.aiBudgetOverrideYen,
+        deletionScheduledFor: o.deletionScheduledFor,
+      });
+      return {
         id: o.id,
         name: o.name,
         slug: o.slug,
@@ -85,9 +97,9 @@ export async function opsListCustomers(op: OperatorContext, qRaw: unknown) {
         failedEvents: o.failedEvents,
         aiYenThisMonth: Number(o.aiMicroYen) / 1_000_000,
         aiBudgetYen: e.limits.aiMonthlyBudgetYen,
-      });
-    }
-    return { managed: billingManaged(), customers: out };
+      };
+    });
+    return { managed: billingManaged(), customers };
   });
 }
 

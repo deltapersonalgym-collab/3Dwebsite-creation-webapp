@@ -9,7 +9,14 @@ import { editFixtureDoc } from '../ai/fixtures';
 import { MEASURE_SCRIPT_PATH, resetCollectLimitsForTests } from '../analytics/collect';
 import { resetConfigForTests } from '../config';
 import { signToken } from '../crypto/secrets';
-import { siteRevisions, sites, siteSearchConnections, siteSearchDaily } from '../db/schema';
+import {
+  formDeliveries,
+  formSubmissions,
+  siteRevisions,
+  sites,
+  siteSearchConnections,
+  siteSearchDaily,
+} from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { JobWorker } from '../jobs/worker';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
@@ -193,6 +200,45 @@ describe('閲覧の集計（Cookie なし・同意の設定に従う）', () => 
     v = await getInsights(owner.ctx, siteId, 28);
     expect(v.analytics.state).toBe('measured');
     expect(v.analytics.pageviews).toBe(1);
+  });
+
+  it('期間の最初の日の0時から最後の日の終わりまで（日本時間）に届いた問い合わせを数える', async () => {
+    const { period } = await getInsights(owner.ctx, siteId, 7);
+    const dayAfter = (day: string, n: number) =>
+      new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const outside = [
+      `${dayAfter(period.start, -1)}T23:59:59.999999+09:00`,
+      `${dayAfter(period.end, 1)}T00:00:00+09:00`,
+    ];
+    const inside = [`${period.start}T00:00:00+09:00`, `${period.end}T23:59:59.999999+09:00`];
+    await withOrg(db, owner.ctx.orgId, async (tx) => {
+      for (const at of [...outside, ...inside]) {
+        const scope = { orgId: owner.ctx.orgId, siteId };
+        const [submission] = await tx
+          .insert(formSubmissions)
+          .values({
+            ...scope,
+            sectionId: 'sec_form000001',
+            pageSlug: '',
+            formHeading: '-',
+            purpose: 'inquiry',
+            fields: [],
+            dedupeKey: at,
+            createdAt: sql`${at}::timestamptz`,
+          })
+          .returning();
+        await tx.insert(formDeliveries).values({
+          ...scope,
+          submissionId: submission!.id,
+          channel: 'webhook',
+          target: 'crm.example.test',
+          status: 'sent',
+        });
+      }
+    });
+    const { forms } = await getInsights(owner.ctx, siteId, 7);
+    expect(forms.submissions).toBe(2);
+    expect(forms.deliveries).toMatchObject({ total: 2, sent: 2 });
   });
 
   it('流入元・ページ・端末ごとに数え、追跡拒否・ボット・公開版にないページは数えない', async () => {

@@ -2,7 +2,7 @@
  * 成果（M06）。期間ごとに、流入・閲覧（サイト内計測）、フォームの受信と送信の状況、検索データを
  * 取得元とともに示し、「実測」「データなし」「未接続」を区別する。改善案は根拠のデータと期間を持つ。
  */
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   emailOutbox,
@@ -88,7 +88,10 @@ export async function getInsights(
   requirePermission(ctx, 'site.view');
   if (!isUuid(siteId)) throw notFound('サイト');
   const period = periodOf(days);
-  const jstDate = sql`(${formSubmissions.createdAt} at time zone 'Asia/Tokyo')::date`;
+  // The column is compared as it is, so that the index on (site_id, created_at) can be used
+  const jstStart = (day: SQL) => sql`(${day})::timestamp at time zone 'Asia/Tokyo'`;
+  const receivedInPeriod = sql`${formSubmissions.createdAt} >= ${jstStart(sql`${period.start}::date`)}
+    and ${formSubmissions.createdAt} < ${jstStart(sql`${period.end}::date + 1`)}`;
 
   const data = await inOrg(ctx, async (tx) => {
     const [site] = await tx
@@ -127,12 +130,7 @@ export async function getInsights(
         dup: sql<number>`coalesce(sum(${formSubmissions.duplicateCount}), 0)::int`,
       })
       .from(formSubmissions)
-      .where(
-        and(
-          eq(formSubmissions.siteId, siteId),
-          sql`${jstDate} between ${period.start}::date and ${period.end}::date`,
-        ),
-      )
+      .where(and(eq(formSubmissions.siteId, siteId), receivedInPeriod))
       .groupBy(formSubmissions.sectionId, formSubmissions.formHeading);
     // メールは送信の依頼で配送が「送信済み」になるため、実際の送信の結果（email_outbox）と合わせて数える
     const deliveries = await tx
@@ -146,8 +144,9 @@ export async function getInsights(
       .leftJoin(emailOutbox, eq(emailOutbox.id, formDeliveries.outboxId))
       .where(
         and(
+          eq(formSubmissions.siteId, siteId),
           eq(formDeliveries.siteId, siteId),
-          sql`${jstDate} between ${period.start}::date and ${period.end}::date`,
+          receivedInPeriod,
         ),
       )
       .groupBy(formDeliveries.status, emailOutbox.status);

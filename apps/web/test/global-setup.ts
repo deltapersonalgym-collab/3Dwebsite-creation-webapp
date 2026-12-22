@@ -8,7 +8,7 @@ import type { TestProject } from 'vitest/node';
 import { loadEnv } from '../src/server/env-loader';
 import { runMigrations } from '../src/server/db/migrate';
 import { dropDatabase } from './drop-database';
-import { createNeonLikeDatabase } from './neon-roles';
+import { neonLikeDatabase } from './neon-roles';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -45,7 +45,8 @@ export default async function setup(project: TestProject) {
     // The tables belong to voxigon_owner and the app is voxigon_app (infra/db/neon-setup.sql)
     const superuserUrl = process.env.TEST_DATABASE_SUPERUSER_URL;
     if (!superuserUrl) throw new Error('TEST_DATABASE_SUPERUSER_URL が必要です');
-    const neon = await createNeonLikeDatabase(superuserUrl, dbName, `_${suffix}`);
+    const neon = neonLikeDatabase(superuserUrl, dbName, `_${suffix}`);
+    await neon.create();
     [directUrl, appUrl, drop] = [neon.ownerUrl, neon.appUrl, neon.drop];
   } else {
     const admin = new pg.Client({ connectionString: adminUrl });

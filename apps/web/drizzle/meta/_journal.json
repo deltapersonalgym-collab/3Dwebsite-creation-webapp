@@ -169,6 +169,13 @@
       "when": 1796819178418,
       "tag": "0023_voxigon_ai_call_pricing",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797944859046,
+      "tag": "0024_voxigon_query_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createOwner, PNG_1x1 } from '../../../test/factories';
-import { createNeonLikeDatabase, type NeonLikeDatabase } from '../../../test/neon-roles';
+import { neonLikeDatabase, type NeonLikeDatabase } from '../../../test/neon-roles';
 import { getAsset, uploadAsset } from '../services/assets';
 import { applyEdit, createSite, getDraft, listSites } from '../services/sites';
 import { createDb, type Database } from './client';
@@ -29,7 +29,8 @@ describe.skipIf(!superuserUrl)('roles of infra/db/neon-setup.sql', () => {
 
   beforeAll(async () => {
     const suffix = `_${randomBytes(4).toString('hex')}`;
-    neon = await createNeonLikeDatabase(superuserUrl!, `mirai_test_roles${suffix}`, suffix);
+    neon = neonLikeDatabase(superuserUrl!, `mirai_test_roles${suffix}`, suffix);
+    await neon.create();
     await runMigrations(neon.ownerUrl);
     // Again, as every deployment does
     await runMigrations(neon.ownerUrl);
@@ -194,8 +195,8 @@ describe.skipIf(!superuserUrl)('roles of infra/db/neon-setup.sql', () => {
     await root.connect();
     await root.query(`create role voxigon_app${suffix} login bypassrls`);
     try {
-      const attempt = createNeonLikeDatabase(superuserUrl!, `mirai_test_roles${suffix}`, suffix);
-      await expect(attempt).rejects.toThrow('RLS を迂回できます');
+      const other = neonLikeDatabase(superuserUrl!, `mirai_test_roles${suffix}`, suffix);
+      await expect(other.create()).rejects.toThrow('RLS を迂回できます');
     } finally {
       await root.query(`drop database if exists mirai_test_roles${suffix} with (force)`);
       for (const r of ['voxigon_app', 'voxigon_owner', 'neondb_owner'])

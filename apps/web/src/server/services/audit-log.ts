@@ -1,5 +1,6 @@
-import { and, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
+import { exactTime, readExactTime } from '../db/exact-time';
 import { auditEvents, sites } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest } from '../errors';
@@ -149,13 +150,13 @@ export interface AuditEventView {
 
 const jstStart = (d: string) => new Date(`${d}T00:00:00+09:00`);
 
-function encodeCursor(createdAt: Date, id: string) {
-  return Buffer.from(`${createdAt.toISOString()}|${id}`).toString('base64url');
+function encodeCursor(at: string, id: string) {
+  return Buffer.from(`${at}|${id}`).toString('base64url');
 }
 function decodeCursor(cursor: string): { at: string; id: string } {
-  const [at, id] = Buffer.from(cursor, 'base64url').toString().split('|');
-  if (!at || !id || Number.isNaN(Date.parse(at)) || !/^[0-9a-f-]{36}$/.test(id))
-    throw badRequest('続きの位置が正しくありません');
+  const [time, id] = Buffer.from(cursor, 'base64url').toString().split('|');
+  const at = readExactTime(time ?? '');
+  if (!at || !id || !/^[0-9a-f-]{36}$/.test(id)) throw badRequest('続きの位置が正しくありません');
   return { at, id };
 }
 
@@ -163,7 +164,9 @@ function conditions(ctx: OrgContext, q: z.output<typeof AuditQuery>): SQL[] {
   const where: SQL[] = [eq(auditEvents.orgId, ctx.orgId)];
   if (q.category) {
     const prefixes = AUDIT_CATEGORIES[q.category].prefixes;
-    where.push(or(...prefixes.map((p) => like(auditEvents.action, `${p}%`)))!);
+    // Not LIKE: under row level security PostgreSQL only trusts leakproof operators such as ^@
+    // with its statistics, and without them it reads the whole history of the organization
+    where.push(or(...prefixes.map((p) => sql`${auditEvents.action} ^@ ${p}`))!);
   }
   if (q.actorUserId) where.push(eq(auditEvents.actorUserId, q.actorUserId));
   if (q.siteId)
@@ -230,6 +233,30 @@ async function toViews(tx: Tx, ctx: OrgContext, rows: Row[]): Promise<AuditEvent
   });
 }
 
+type Actor = { userId: string; name: string | null; email: string | null };
+
+/**
+ * 絞り込みの選択肢：この組織の履歴に出てくる担当者（記録時点の名前）。
+ * Jumps from person to person, backwards in the index (org_id, actor_user_id, created_at). A
+ * plain DISTINCT ON reads every event of the organization, for each page of the history.
+ */
+async function listActors(tx: Tx, orgId: string): Promise<Actor[]> {
+  const newestOf = (condition: SQL) => sql`
+    select actor_user_id, actor_name, actor_email from audit_events
+     where org_id = ${orgId}::uuid and ${condition}
+     order by actor_user_id desc, created_at desc limit 1`;
+  const r = await tx.execute<Actor>(sql`
+    with recursive actors as (
+      (${newestOf(sql`actor_user_id is not null`)})
+      union all
+      select next.* from actors
+       cross join lateral (${newestOf(sql`actor_user_id < actors.actor_user_id`)}) next
+    )
+    select actor_user_id as "userId", actor_name as name, actor_email as email
+      from actors limit 500`);
+  return r.rows;
+}
+
 /** 監査履歴（新しい順）。続きは nextCursor で読む */
 export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
   requirePermission(ctx, 'audit.view');
@@ -243,28 +270,20 @@ export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
   }
   return inOrg(ctx, async (tx) => {
     const rows = await tx
-      .select()
+      .select({
+        ...getTableColumns(auditEvents),
+        at: exactTime(auditEvents.createdAt),
+      })
       .from(auditEvents)
       .where(and(...where))
       .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
     const last = page[page.length - 1];
-    // 絞り込みの選択肢：この組織の履歴に出てくる担当者（記録時点の名前）
-    const actors = await tx
-      .selectDistinctOn([auditEvents.actorUserId], {
-        userId: auditEvents.actorUserId,
-        name: auditEvents.actorName,
-        email: auditEvents.actorEmail,
-      })
-      .from(auditEvents)
-      .where(and(eq(auditEvents.orgId, ctx.orgId), sql`${auditEvents.actorUserId} is not null`))
-      .orderBy(auditEvents.actorUserId, desc(auditEvents.createdAt))
-      .limit(500);
     return {
       events: await toViews(tx, ctx, page),
-      nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
-      actors: actors.map((a) => ({ userId: a.userId!, name: a.name, email: a.email })),
+      nextCursor: rows.length > q.limit && last ? encodeCursor(last.at, last.id) : null,
+      actors: await listActors(tx, ctx.orgId),
       categories: Object.entries(AUDIT_CATEGORIES).map(([key, c]) => ({ key, label: c.label })),
     };
   });
