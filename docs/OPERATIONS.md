@@ -782,7 +782,7 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 2. ログイン・ダッシュボード・制作スタジオ（3D のモデルを開く）・公開・運営者の画面を一通り開く。
 3. ログに `csp.violation` がなければ、`CSP_MODE` を外して（`enforce`）配備し、同じ画面をもう一度開く。
 
-ログの項目は、`directive`（反した規則）、`blocked`（読み込もうとした先のホスト、または `inline`・`eval`）、`page`（開いていた画面）、`source`・`line`（呼び出したスクリプト）、`disposition`（`enforce` は止めた、`report` は記録だけ）。1分に60件まで記録する。利用者のブラウザの拡張機能が原因の記録も届くので、同じ内容が続くときに調べる。本番で必要な読み込みを止めてしまったら、`CSP_MODE=report-only` で配備し直してから直す。
+ログの項目は、`directive`（反した規則）、`blocked`（読み込もうとした先のホスト、または `inline`・`eval`）、`page`（開いていた画面）、`source`・`line`（呼び出したスクリプト）、`disposition`（`enforce` は止めた、`report` は記録だけ。Safari は送らないので空になる）。1分に60件まで記録する。利用者のブラウザの拡張機能が原因の記録も届くので、同じ内容が続くときに調べる。本番で必要な読み込みを止めてしまったら、`CSP_MODE=report-only` で配備し直してから直す。
 
 **HSTS（https だけで開かせる）**
 
