@@ -29,16 +29,27 @@ export function limitedBody(
 const declaredLength = (req: Pick<Request, 'headers'>) =>
   Number(req.headers.get('content-length') ?? '0') || 0;
 
-/** The body as text, or 413 without reading the rest of it */
-export async function readTextLimited(req: Request, maxBytes: number): Promise<string> {
+async function readLimited(req: Request, maxBytes: number): Promise<ArrayBuffer | null> {
   const tooLarge = () => new AppError(413, 'too_large', 'リクエストが大きすぎます');
   if (declaredLength(req) > maxBytes) throw tooLarge();
-  if (!req.body) return '';
+  if (!req.body) return null;
   const { stream, exceeded } = limitedBody(req.body, maxBytes);
   try {
-    return await new Response(stream).text();
+    return await new Response(stream).arrayBuffer();
   } catch (err) {
     if (exceeded()) throw tooLarge();
     throw err;
   }
+}
+
+/** The body as text, or 413 without reading the rest of it */
+export async function readTextLimited(req: Request, maxBytes: number): Promise<string> {
+  const body = await readLimited(req, maxBytes);
+  return body ? new TextDecoder().decode(body) : '';
+}
+
+/** The body as bytes, or 413 without reading the rest of it */
+export async function readBytesLimited(req: Request, maxBytes: number): Promise<Buffer> {
+  const body = await readLimited(req, maxBytes);
+  return body ? Buffer.from(body) : Buffer.alloc(0);
 }

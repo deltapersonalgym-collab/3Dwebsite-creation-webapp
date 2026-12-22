@@ -7,7 +7,7 @@ import { useLabels } from '@/i18n/labels';
 import { apiFetch } from '@/lib/api-client';
 import type { RevisionMeta } from '../../studio-types';
 import { useDoc, useStudio } from '../context';
-import { MenuButton, type MenuItem } from '../popover';
+import { MenuButton, type MenuItem } from '@/components/Popover';
 import { Icon } from '@/components/Icon';
 
 /** Every saved revision: who changed what and when. Any of them can be taken back or returned to. */

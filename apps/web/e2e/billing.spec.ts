@@ -18,7 +18,7 @@ import {
   uniqueEmail,
   withE2eDb,
 } from './helpers';
-import { Studio } from './studio';
+import { openTemplate, Studio } from './studio';
 
 // M08 の実演（R09）：試験用の決済サービス（test/fake-stripe.ts）で、申込・カードの拒否・プランと支払いの間隔の変更
 // （金額の確認・日割り・期間の終わりでの変更）・支払いの失敗と回復・通知の重複／順序逆転／取りこぼし・解約と公開の停止（410）・
@@ -693,7 +693,11 @@ test.describe.serial('契約・請求（R09）', () => {
       expect(res.status(), await res.text()).toBe(200);
     }
     await page.goto(`/app/${owner.org.slug}`);
-    await page.getByRole('button', { name: `${last.name} をアーカイブ` }).click();
+    await page.getByRole('button', { name: `${last.name} の操作` }).click();
+    await page.getByRole('menuitem', { name: 'アーカイブ' }).click();
+    await expect(page.getByRole('status').filter({ hasText: last.name })).toContainText(
+      'をアーカイブしました',
+    );
     await expect(page.getByTestId('archived-sites')).toContainText(last.name);
 
     await page.goto(`/app/${owner.org.slug}/billing`);
@@ -752,9 +756,13 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   await page.context().addCookies(owner.cookies);
   expect((await createSite(page.request, owner.org.id, '1つ目のサイト')).status()).toBe(200);
   const home = `/app/${owner.org.slug}`;
+  const start = (p: Page) => p.getByRole('dialog', { name: 'お店と商品', exact: true });
+  const submit = (p: Page) => start(p).getByRole('button', { name: 'サイトを作成' });
   const create = async (p: Page) => {
-    await p.getByLabel('サイト名').fill('2つ目のサイト');
-    await p.getByRole('button', { name: 'サイトを作成' }).click();
+    await p.goto(home);
+    const dialog = await openTemplate(p, 'お店と商品');
+    await dialog.getByLabel('サイト名').fill('2つ目のサイト');
+    await submit(p).click();
   };
   const sites = (p: Page) => p.getByRole('dialog', { name: 'サイトの数が上限に達しています' });
 
@@ -770,7 +778,6 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   try {
     await ctx.addCookies(admin.cookies);
     const p = await ctx.newPage();
-    await p.goto(home);
     await create(p);
     await expect(sites(p)).toContainText('所有者（試験 太郎）に依頼してください');
     await expect(sites(p)).toContainText('￥1,980／月（税込）');
@@ -780,7 +787,6 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   }
 
   // 所有者：何が上限か、どのプランならできるか、いくらか
-  await page.goto(home);
   await create(page);
   await expect(sites(page)).toContainText('Free プランで使えるサイトは1件までです');
   await expect(sites(page)).toContainText('Personal プランで増やせます');
@@ -789,8 +795,8 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   // キーボードで閉じると、元の操作に戻る（入力した内容も残る）
   await page.keyboard.press('Escape');
   await expect(sites(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'サイトを作成' })).toBeFocused();
-  await expect(page.getByLabel('サイト名')).toHaveValue('2つ目のサイト');
+  await expect(submit(page)).toBeFocused();
+  await expect(start(page).getByLabel('サイト名')).toHaveValue('2つ目のサイト');
 
   // 申し込みをやめると、同じ画面に戻るだけ
   await page.keyboard.press('Enter');
@@ -800,20 +806,24 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   await page.waitForURL(/\/checkout\/cs_test_/);
   await expect(page.getByText('Personal：年額 17,760円（税込）')).toBeVisible();
   await page.getByRole('link', { name: '戻る' }).click();
-  await page.waitForURL((u) => u.pathname === home);
+  // The same template is open, with what was typed
+  const back = `${home}/new?template=shop`;
+  await page.waitForURL(back);
+  await expect(start(page).getByLabel('サイト名')).toHaveValue('2つ目のサイト');
   await expect(page.getByText('Personal プランに変わりました')).toHaveCount(0);
 
   // 支払うと同じ画面に戻り、続けられる
-  await create(page);
+  await submit(page).click();
   await sites(page).getByRole('button', { name: 'Personal を申し込む' }).click();
   await page.waitForURL(/\/checkout\/cs_test_/);
   await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
-  await page.waitForURL((u) => u.pathname === home);
-  await expect(page.getByRole('status')).toHaveText(
+  await page.waitForURL((u) => u.pathname === `${home}/new`);
+  await expect(start(page).getByRole('status')).toHaveText(
     'Personal プランに変わりました。先ほどの操作を続けられます。',
   );
-  await expect(page).toHaveURL(home);
-  await create(page);
+  await expect(page).toHaveURL(back);
+  await expect(start(page).getByLabel('サイト名')).toHaveValue('2つ目のサイト');
+  await submit(page).click();
   await page.waitForURL(new RegExp(`${home}/sites/[^/]+$`));
 
   // 契約中：金額を確かめて、その場でプランを変える
@@ -1123,8 +1133,11 @@ test('契約・請求・問い合わせ・アカウント・相談の画面と�
 
   expect((await createSite(page.request, user.org.id, '1つ目')).status()).toBe(200);
   await page.goto(`/app/${user.org.slug}`);
-  await page.getByLabel('サイト名').fill('2つ目');
-  await page.getByRole('button', { name: 'サイトを作成' }).click();
+  await page.getByRole('link', { name: 'サイトを作成' }).click();
+  // The page says so before anybody picks a template
+  await expect(page.locator('main')).toContainText('Free プランで使えるサイトは1件までです');
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole('button', { name: '使えるプランを見る' }).click();
   const prompt = page.getByRole('dialog', { name: 'サイトの数が上限に達しています' });
   await expect(prompt.getByRole('button', { name: 'Personal を申し込む' })).toBeVisible();
   await expectNoHorizontalOverflow(page);

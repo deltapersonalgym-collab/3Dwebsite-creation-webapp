@@ -36,18 +36,20 @@ const TIMEOUT = 30_000;
 /** Calls the API from the workspace. Throws an ApiError with a message for the person on failure. */
 export async function apiFetch<T = unknown>(
   path: string,
-  init: { method?: string; body?: unknown; form?: FormData; timeout?: number } = {},
+  init: { method?: string; body?: unknown; form?: FormData; file?: Blob; timeout?: number } = {},
 ): Promise<T> {
+  const upload = init.form ?? init.file;
   // Uploads take as long as the connection needs
-  const limit = init.timeout ?? (init.form ? 0 : TIMEOUT);
+  const limit = init.timeout ?? (upload ? 0 : TIMEOUT);
   let res: Response;
   let body: string;
   try {
     res = await fetch(path, {
-      method: init.method ?? (init.body !== undefined || init.form ? 'POST' : 'GET'),
+      method: init.method ?? (init.body !== undefined || upload ? 'POST' : 'GET'),
+      // The browser names the type of an upload itself
       headers:
-        !init.form && init.body !== undefined ? { 'content-type': 'application/json' } : undefined,
-      body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
+        !upload && init.body !== undefined ? { 'content-type': 'application/json' } : undefined,
+      body: upload ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
       credentials: 'same-origin',
       signal: limit ? AbortSignal.timeout(limit) : undefined,
     });

@@ -18,12 +18,20 @@ export function pagePath(slug: string): string {
   return slug ? `/${slug}` : '/';
 }
 
-/** ページを代表する画像（メインビジュアル → 3Dの代替画像 → ロゴ） */
-export function representativeImage(doc: SiteDocument, page: Page): AssetRef | undefined {
-  for (const s of page.sections) {
-    if (s.type === 'hero' && s.props.media) return s.props.media;
-  }
-  return page.scene?.fallbackImage ?? doc.theme.logo;
+/** Paths of what a page shows. Null for assets that are not published */
+export interface ImagePaths {
+  url(ref: AssetRef): string | null;
+  /** The 3D of a page as a picture (services/stills.ts) */
+  sceneCard?(sceneId: string): string | null;
+}
+
+/** ページを代表する画像のパス（メインビジュアル → 3Dの代替画像 → 3Dの静止画 → ロゴ） */
+export function pageImage(doc: SiteDocument, page: Page, paths: ImagePaths): string | null {
+  const hero = page.sections.find((s) => s.type === 'hero' && s.props.media);
+  const chosen = (hero?.type === 'hero' && hero.props.media) || page.scene?.fallbackImage;
+  if (chosen) return paths.url(chosen);
+  const scene = page.scene ? paths.sceneCard?.(page.scene.id) : null;
+  return scene ?? (doc.theme.logo ? paths.url(doc.theme.logo) : null);
 }
 
 const PAGE_TYPES: Partial<Record<Page['kind'], string>> = {
@@ -34,8 +42,8 @@ const PAGE_TYPES: Partial<Record<Page['kind'], string>> = {
 export interface StructuredDataInput {
   doc: SiteDocument;
   page: Page;
-  /** 素材の配信パス（/_m/a/...）。公開されない素材は null */
-  assetPath: (ref: AssetRef) => string | null;
+  /** 素材の配信パス（/_m/a/...） */
+  assets: ImagePaths;
   /** ページの言語（省略時は ja） */
   lang?: string;
   /** ページの URL（言語の接頭辞つき。省略時は pagePath） */
@@ -46,7 +54,7 @@ export interface StructuredDataInput {
 export function structuredData({
   doc,
   page,
-  assetPath,
+  assets,
   lang = 'ja',
   pathOf = pagePath,
 }: StructuredDataInput): object[] {
@@ -54,10 +62,9 @@ export function structuredData({
   const url = `${origin}${pathOf(page.slug)}`;
   const orgId = `${origin}/#organization`;
   const siteId = `${origin}/#website`;
-  const abs = (ref: AssetRef | undefined) => {
-    const p = ref ? assetPath(ref) : null;
-    return p ? `${origin}${p}` : undefined;
-  };
+  const abs = (path: string | null) => (path ? `${origin}${path}` : undefined);
+  const logo = abs(doc.theme.logo ? assets.url(doc.theme.logo) : null);
+  const image = abs(pageImage(doc, page, assets));
   const description = pageDescription(doc, page).text ?? undefined;
   const graph: object[] = [];
 
@@ -66,7 +73,7 @@ export function structuredData({
     '@id': orgId,
     name: doc.meta.name,
     url: `${origin}/`,
-    ...(abs(doc.theme.logo) ? { logo: abs(doc.theme.logo) } : {}),
+    ...(logo ? { logo } : {}),
   });
   graph.push({
     '@type': 'WebSite',
@@ -88,9 +95,7 @@ export function structuredData({
     ...(description ? { description } : {}),
     inLanguage: lang,
     isPartOf: { '@id': siteId },
-    ...(abs(representativeImage(doc, page))
-      ? { primaryImageOfPage: abs(representativeImage(doc, page)) }
-      : {}),
+    ...(image ? { primaryImageOfPage: image } : {}),
     ...(isHome ? {} : { breadcrumb: { '@id': breadcrumbId } }),
   });
   if (!isHome) {
@@ -123,9 +128,7 @@ export function structuredData({
       '@id': `${url}#product`,
       name: mainName,
       ...(description ? { description } : {}),
-      ...(abs(representativeImage(doc, page))
-        ? { image: abs(representativeImage(doc, page)) }
-        : {}),
+      ...(image ? { image } : {}),
       ...(properties.length > 0 ? { additionalProperty: properties } : {}),
       url,
     });
@@ -337,7 +340,7 @@ export interface PageSeoSummary {
 export function seoSummary(doc: SiteDocument): PageSeoSummary[] {
   return doc.pages.map((page) => {
     const d = pageDescription(doc, page);
-    const graph = indexable(page) ? structuredData({ doc, page, assetPath: () => null }) : [];
+    const graph = indexable(page) ? structuredData({ doc, page, assets: { url: () => null } }) : [];
     return {
       pageId: page.id,
       path: pagePath(page.slug),

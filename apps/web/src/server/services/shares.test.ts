@@ -13,8 +13,10 @@ import {
   listShares,
   loadSharedDocument,
   readSharedAsset,
+  readSharedStill,
   requestShareCode,
   revokeShare,
+  sharedStills,
   shareViewer,
   verifyShareCode,
 } from './shares';
@@ -209,6 +211,55 @@ describe('限定共有', () => {
       404,
     );
     expect(await readSharedAsset(db, row, used.asset.id, 99).catch((e) => e.status)).toBe(404);
+  });
+
+  it('shows the pictures of the 3D in the shared revision, and no others', async () => {
+    const make = () => createSite(owner.ctx, { name: 'Shared 3D', template: 'launch' });
+    const [s, other] = [await make(), await make()];
+    const open = async (siteId: string) => {
+      const share = await createShare(owner.ctx, siteId, {
+        label: '3D',
+        emails: ['a@example.com'],
+      });
+      const row = (await findShare(db, tokenOf(share.url)))!;
+      const { document } = await loadSharedDocument(db, row);
+      return { row, stills: await sharedStills(db, row, document), document };
+    };
+    const [shared, foreign] = [await open(s.site.id), await open(other.site.id)];
+    const scene = shared.document.pages[0]!.scene!;
+    const { wide, phone } = shared.stills.get(scene.id)!;
+    const id = (still: { url: string } | undefined) => still!.url.split('/').at(-1)!;
+    expect(wide!.url).toBe(`/api/v1/share/${shared.row.token}/stills/${id(wide)}`);
+    for (const still of [wide, phone]) {
+      const file = await readSharedStill(db, shared.row, id(still));
+      expect(file.contentType).toBe('image/webp');
+      expect(file.body.subarray(8, 12).toString()).toBe('WEBP');
+    }
+    const refused = (key: string) => readSharedStill(db, shared.row, key).catch((e) => e.status);
+    const theirs = foreign.stills.get(foreign.document.pages[0]!.scene!.id)!;
+    expect(await refused(id(theirs.wide))).toBe(404);
+    expect(await refused('not-an-id')).toBe(404);
+
+    // The link shows one revision. A picture of a later one is not part of it
+    const draft = await getDraft(owner.ctx, s.site.id);
+    await applyEdit(owner.ctx, s.site.id, {
+      baseRevisionId: draft.revision.id,
+      ops: [
+        {
+          op: 'set_scene',
+          pageId: draft.document.pages[0]!.id,
+          scene: { ...scene, lighting: { ...scene.lighting, intensity: 0.4 } },
+        },
+      ],
+    });
+    expect((await readSharedStill(db, shared.row, id(wide))).body.length).toBeGreaterThan(0);
+    const latest = await createShare(owner.ctx, s.site.id, {
+      label: '3D',
+      emails: ['a@example.com'],
+      pinRevision: false,
+    });
+    const later = (await findShare(db, tokenOf(latest.url)))!;
+    expect(await readSharedStill(db, later, id(wide)).catch((e) => e.status)).toBe(404);
   });
 
   it('編集権限のない役割は共有を作れない', async () => {

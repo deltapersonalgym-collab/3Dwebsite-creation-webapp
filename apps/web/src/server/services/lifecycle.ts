@@ -23,6 +23,7 @@ import {
   memberships,
   organizations,
   orgExports,
+  sceneStills,
   sitePublications,
   sites,
   users,
@@ -51,6 +52,11 @@ export async function orgObjectKeys(tx: Tx, orgId: string): Promise<string[]> {
     // Deleting a key that does not exist is not an error, and most images have a thumbnail
     keys.add(thumbnailKey(v.key));
   }
+  const stills = await tx
+    .select({ key: sceneStills.storageKey })
+    .from(sceneStills)
+    .where(eq(sceneStills.orgId, orgId));
+  for (const s of stills) keys.add(s.key);
   const pubs = await tx
     .select({ siteId: sitePublications.siteId, manifest: sitePublications.manifest })
     .from(sitePublications)

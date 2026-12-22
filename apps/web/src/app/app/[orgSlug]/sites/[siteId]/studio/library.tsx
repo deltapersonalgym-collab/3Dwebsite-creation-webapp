@@ -5,8 +5,9 @@ import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent } f
 import { Icon } from '@/components/Icon';
 import { useFormat, useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
+import { assetFileUrl } from '@/lib/asset-url';
 import { useStudio } from './context';
-import { Popover } from './popover';
+import { Popover } from '@/components/Popover';
 
 export type AssetKind = 'image' | 'model' | 'video' | 'document' | 'font';
 
@@ -107,11 +108,6 @@ export function useLibrary(kind?: AssetKind) {
   };
 }
 
-export const fileUrl = (orgId: string, ref: AssetRef, thumb = false) => {
-  const q = [ref.version && `v=${ref.version}`, thumb && 'thumb=1'].filter(Boolean).join('&');
-  return `/api/v1/orgs/${orgId}/assets/${ref.assetId}/file${q ? `?${q}` : ''}`;
-};
-
 /** Which files the browser offers for a kind. The server decides by the content. */
 export const ACCEPT: Partial<Record<AssetKind, string>> = {
   image: 'image/png,image/jpeg,image/webp,image/avif,image/gif,image/svg+xml',
@@ -131,7 +127,7 @@ export function AssetThumb({ item }: { item: LibraryAsset }) {
     <span className="vx-thumb" data-kind="image">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={fileUrl(orgId, { assetId: asset.id, version: asset.currentVersion }, true)}
+        src={assetFileUrl(orgId, { assetId: asset.id, version: asset.currentVersion }, true)}
         alt=""
         loading="lazy"
         decoding="async"

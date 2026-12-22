@@ -15,8 +15,10 @@ import {
 } from '@mirai/site-schema';
 import { and, desc, eq, gt, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { Stills } from '@/site-renderer/scene/stills';
+import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
 import { assertWithinLimit, loadEntitlements } from '../billing/entitlements';
-import { enforceLimit } from '../billing/usage';
+import { enforceLimit, limitReached } from '../billing/usage';
 import type { Permission } from '../authz';
 import { sitePublications, siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
 import type { Tx } from '../db/tenant';
@@ -24,6 +26,7 @@ import { AppError, badRequest, conflict, notFound } from '../errors';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
 import { supersedeReviews } from './reviews';
+import { cardStills, takeTemplateStills } from './stills';
 
 export const SiteSlug = z
   .string()
@@ -37,6 +40,8 @@ export const CreateSiteInput = z.object({
   lang: z.enum(SITE_LANGS).optional(),
   name: z.string().trim().min(1, 'サイト名を入力してください').max(100),
   slug: SiteSlug.optional(),
+  /** Layout to start from. Left out, the site starts with one plain page */
+  template: z.enum(TEMPLATE_KEYS).optional(),
 });
 
 const isUuid = (v: string) =>
@@ -78,7 +83,7 @@ function readDocument(rev: Pick<SiteRevision, 'number' | 'document'>): {
 export async function createSite(ctx: OrgContext, raw: unknown) {
   requirePermission(ctx, 'site.create');
   const input = CreateSiteInput.parse(raw);
-  return inOrg(ctx, async (tx) => {
+  const created = await inOrg(ctx, async (tx) => {
     await enforceLimit(tx, ctx.orgId, 'sites');
     const slug = input.slug ?? randomSlug();
     const id = randomUUID();
@@ -95,7 +100,10 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
       .onConflictDoNothing({ target: [sites.orgId, sites.slug] })
       .returning();
     if (!site) throw conflict('slug_taken', 'このサイトIDは組織内で使用されています');
-    const document = createStarterDocument({ name: input.name, lang: input.lang });
+    const { name, lang, template } = input;
+    const document = template
+      ? buildTemplate(template, { name, lang })
+      : createStarterDocument({ name, lang });
     const [rev] = await tx
       .insert(siteRevisions)
       .values({
@@ -121,9 +129,13 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
       action: 'site.create',
       targetType: 'site',
       targetId: site.id,
+      ...(template ? { data: { template } } : {}),
     });
-    return { site: updated!, revision: rev! };
+    return { site: updated!, revision: rev!, document };
   });
+  const { document, ...result } = created;
+  if (input.template) await takeTemplateStills(ctx, result.site.id, input.template, document);
+  return result;
 }
 
 export async function listSites(ctx: OrgContext) {
@@ -134,6 +146,19 @@ export async function listSites(ctx: OrgContext) {
       .where(and(eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
       .orderBy(desc(sites.updatedAt)),
   );
+}
+
+/** What the screen for a new site has to know before somebody fills it in */
+export async function newSiteState(ctx: OrgContext) {
+  requirePermission(ctx, 'site.create');
+  return inOrg(ctx, async (tx) => {
+    const [any] = await tx
+      .select({ id: sites.id })
+      .from(sites)
+      .where(eq(sites.orgId, ctx.orgId))
+      .limit(1);
+    return { first: !any, full: await limitReached(tx, ctx.orgId, 'sites') };
+  });
 }
 
 /** Archived sites: offline, not counted by the plan, and kept until someone restores them */
@@ -154,6 +179,10 @@ export interface SiteCard {
   /** 縮小表示に使う下書き（トップページだけ） */
   document: SiteDocument | null;
   status: SiteCardStatus;
+  /** Pictures of the 3D on that page, by scene */
+  stills: Map<string, Stills>;
+  /** False while a picture shows an earlier state of the 3D, or is missing */
+  stillsCurrent: boolean;
 }
 
 /**
@@ -175,7 +204,7 @@ export async function listSiteCards(ctx: OrgContext): Promise<SiteCard[]> {
       .leftJoin(sitePublications, eq(sitePublications.id, sites.publishedPublicationId))
       .where(and(eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
       .orderBy(desc(sites.updatedAt));
-    return rows.map(({ site, rev, publishedRevisionId }) => {
+    const cards = rows.map(({ site, rev, publishedRevisionId }) => {
       let document: SiteDocument | null = null;
       if (rev) {
         try {
@@ -192,6 +221,15 @@ export async function listSiteCards(ctx: OrgContext): Promise<SiteCard[]> {
           ? 'published'
           : 'changed';
       return { site, document, status };
+    });
+    const pictures = await cardStills(
+      tx,
+      ctx.orgId,
+      cards.flatMap((c) => (c.document ? [{ siteId: c.site.id, document: c.document }] : [])),
+    );
+    return cards.map((c) => {
+      const p = pictures.get(c.site.id);
+      return { ...c, stills: p?.stills ?? new Map(), stillsCurrent: p?.current ?? true };
     });
   });
 }

@@ -14,11 +14,14 @@ import {
 import * as THREE from 'three';
 import { buildObject } from '@/site-renderer/scene/catalog';
 import { createEngine } from '@/site-renderer/scene/engine';
+import { drawStill } from '@/site-renderer/scene/draw-still';
 import { Lighting } from '@/site-renderer/scene/environment';
 import { accentOf, catalogMaterial, createMaterial } from '@/site-renderer/scene/materials';
+import { stillFrames, stillSource, type StillKind } from '@/site-renderer/scene/stills';
+import { buildTemplate, TEMPLATE_KEYS, type TemplateKey } from '@/templates';
 import * as sets from '@/templates/scenes';
 
-export type StillKind = 'objects' | 'materials' | 'lights' | 'sets';
+export type PictureKind = 'objects' | 'materials' | 'lights' | 'sets';
 
 const LIGHTS = ['studio', 'daylight', 'warm', 'cool', 'dramatic', 'noir'] as const;
 const say = sets.sayIn('en');
@@ -181,11 +184,30 @@ async function drawSet(key: keyof typeof SETS): Promise<string> {
   const blob = await engine.capture(640, 400);
   engine.dispose();
   host.remove();
-  return new Promise((ok) => {
+  return dataUrl(blob!);
+}
+
+const dataUrl = (blob: Blob): Promise<string> =>
+  new Promise((ok) => {
     const r = new FileReader();
     r.onload = () => ok(r.result as string);
-    r.readAsDataURL(blob!);
+    r.readAsDataURL(blob);
   });
+
+/** The first view of a template, as its pages show it before the 3D runs. */
+async function template(key: TemplateKey, kind: StillKind) {
+  const doc = buildTemplate(key, { name: 'voxigon' });
+  const { scene, sections } = doc.pages[0]!;
+  if (!scene) throw new Error(`${key} opens without 3D`);
+  const { colors } = doc.theme;
+  const frame = stillFrames({ scene, sections })[kind];
+  const blob = await drawStill({ scene, kind, frame, colors, modelUrl: null });
+  if (!blob) throw new Error(`${key} could not be drawn`);
+  return {
+    source: stillSource({ scene, sections }, colors, {}, kind),
+    size: [frame.width, frame.height],
+    url: await dataUrl(blob),
+  };
 }
 
 const NEUTRAL: Partial<Record<MaterialKey, string>> = {
@@ -198,13 +220,13 @@ const NEUTRAL: Partial<Record<MaterialKey, string>> = {
   glow: '#ffffff',
 };
 
-const keys: Record<StillKind, readonly string[]> = {
+const keys: Record<PictureKind, readonly string[]> = {
   objects: OBJECT_KEYS,
   materials: MATERIAL_KEYS,
   lights: LIGHTS,
   sets: Object.keys(SETS),
 };
-const render = async (kind: StillKind, key: string): Promise<string> => {
+const render = async (kind: PictureKind, key: string): Promise<string> => {
   switch (kind) {
     case 'objects': {
       const k = key as ObjectKey;
@@ -234,4 +256,5 @@ const render = async (kind: StillKind, key: string): Promise<string> => {
       return drawSet(key as keyof typeof SETS);
   }
 };
-Object.assign(window, { stills: { keys, render } });
+document.documentElement.dataset.voxigonQuality = 'high';
+Object.assign(window, { stills: { keys, render, templates: TEMPLATE_KEYS, template } });

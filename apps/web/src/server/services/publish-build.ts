@@ -14,6 +14,7 @@ import {
   type SiteDocument,
 } from '@mirai/site-schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { StillKind, Stills } from '@/site-renderer/scene/stills';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -24,6 +25,7 @@ import {
   type PublicationError,
   type PublicationFile,
   type PublicationManifest,
+  type SceneStill,
   type SitePublication,
 } from '../db/schema';
 import { withOrg, type Tx } from '../db/tenant';
@@ -70,6 +72,7 @@ import {
   PUBLISH_JOB,
   TERMINAL,
 } from './publications';
+import { findStills, sceneCard, stillsOf } from './stills';
 
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
@@ -115,6 +118,8 @@ interface BuildInput {
   revisionNumber: number;
   document: SiteDocument;
   lookup: Map<string, AssetLookupEntry>;
+  /** Pictures of the 3D, by scene. Without them a page waits for the 3D itself, as before */
+  stills?: Map<string, Partial<Record<StillKind, SceneStill>>>;
   storage: ObjectStorage;
   runtime: RuntimeBundle;
   signal: AbortSignal;
@@ -209,10 +214,41 @@ async function buildFiles(input: BuildInput): Promise<{
     if (srcSet) srcSets.set(refKey, srcSet);
     if (entry.asset.rights === 'generic') illustrative.add(use.assetId);
   }
+  const add = async (name: string, body: Buffer, contentType: string, etag: string) => {
+    const key = `public/${input.orgId}/${name}`;
+    const head = await storage.head(key);
+    if (head?.size !== body.length) await storage.put(key, body, contentType);
+    if (!files[`a/${name}`]) byteSize += body.length;
+    files[`a/${name}`] = { key, contentType, size: body.length, etag };
+    return `/_m/a/${name}`;
+  };
+  const stills = new Map<string, Stills>();
+  const cards = new Map<string, string>();
+  for (const [sceneId, rows] of input.stills ?? []) {
+    throwIfAborted(signal);
+    const urls: Stills = {};
+    for (const row of Object.values(rows)) {
+      const body = (await storage.get(row.storageKey))?.body;
+      // A picture is a nicety: a damaged one is left out, and the page is published all the same
+      if (!body || sha256(body) !== row.sha256) {
+        log.warn('still left out', { stillId: row.id, found: !!body });
+        continue;
+      }
+      const url = await add(`${row.sha256}.webp`, body, 'image/webp', row.sha256);
+      urls[row.kind] = { url, width: row.width, height: row.height };
+      if (row.kind !== 'wide') continue;
+      const card = await sceneCard(body, doc.theme.colors.background);
+      const hash = sha256(card);
+      cards.set(sceneId, await add(`${hash}.jpg`, card, 'image/jpeg', hash));
+    }
+    if (urls.wide || urls.phone) stills.set(sceneId, urls);
+  }
   const assetsCtx: PublishedAssets = {
     url: (ref: AssetRef) => assetPaths.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     srcSet: (ref: AssetRef) => srcSets.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     illustrative: (ref: AssetRef) => illustrative.has(ref.assetId),
+    stills: (id) => stills.get(id) ?? null,
+    sceneCard: (id) => cards.get(id) ?? null,
   };
   const rt = {
     script: `/_m/r/${runtime.manifest.script}`,
@@ -396,10 +432,12 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         // 承認つきの公開：受け付けた後（ビルドの前）に、承認の基準の配信中の公開版が変わった・素材が差し替えられた
         // なら、承認した内容と違うため公開しない（D-14）
         const approvalIssue = await approvalIssueOf(tx, pub, l.document);
+        const lookup = await assetLookup(tx, orgId, l.document);
         return {
           ...l,
           approvalProblem: approvalIssue,
-          lookup: await assetLookup(tx, orgId, l.document),
+          lookup,
+          stills: await findStills(tx, pub.siteId, stillsOf(l.document, lookup), { trusted: true }),
           facts: await loadCheckFacts(tx, orgId, pub.siteId),
           forms: await loadFormCheckSettings(tx, orgId, pub.siteId),
           extensions: await loadExtensionCheckState(tx, orgId, pub.siteId),
@@ -460,6 +498,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           revisionNumber: pub.revisionNumber,
           document: loaded.document,
           lookup: loaded.lookup,
+          stills: loaded.stills,
           storage: (options.storage ?? getStorage)(),
           runtime,
           signal,

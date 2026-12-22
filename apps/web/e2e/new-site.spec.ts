@@ -1,0 +1,163 @@
+import { expect, test, type Page } from '@playwright/test';
+import { apiSignUp, expectNoHorizontalOverflow, snap } from './helpers';
+import { openTemplate, Studio } from './studio';
+
+// A new site from a template, and the list of sites with a picture of each one (T-115).
+
+const thumb = (page: Page, name: string) =>
+  page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, level: 2 }) });
+/** The picture of the 3D has arrived and is not a broken link. */
+const drawn = (page: Page, name: string) =>
+  thumb(page, name)
+    .locator('.site-scene__poster img')
+    .first()
+    .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
+
+test('a new site: look at a template, type a name, and find the site in the list', async ({
+  page,
+  request,
+}) => {
+  const { org } = await apiSignUp(request, 'Kiln 試験');
+  await page.context().addCookies((await request.storageState()).cookies);
+  const home = `/app/${org.slug}`;
+  await page.goto(home);
+  await expect(page.getByRole('heading', { name: '最初のサイトを作成', level: 1 })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await snap(page, 'site-templates', { mobile: true });
+
+  // The page of the template takes the name while it is typed
+  const template = await openTemplate(page, '製品の発表');
+  const view = template.locator('.vx-template__stage');
+  await expect(view.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(template.getByLabel('サイト名')).toHaveValue('Kiln 試験');
+  await template.getByLabel('サイト名').fill('Kiln');
+  await expect(view.locator('.site-header')).toContainText('Kiln');
+  await expectNoHorizontalOverflow(page);
+  await snap(page, 'site-template', { mobile: true });
+
+  // Its links lead to its own pages, not away from here
+  await expect(view.getByRole('heading', { level: 1 })).toContainText('音を、部屋の');
+  if (page.viewportSize()!.width > 900) {
+    await view.getByRole('navigation').getByRole('link', { name: 'お問い合わせ' }).click();
+    await expect(view.getByRole('heading', { level: 1 })).toHaveText('お問い合わせ');
+    await template.getByRole('button', { name: 'スマホの画面で見る' }).click();
+    await expect(template.getByRole('button', { name: 'スマホの画面で見る' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  }
+
+  // Another language, and back to the list with Escape. The focus returns to the card
+  await template.getByLabel('サイトの言語').selectOption('en');
+  await expect(view.locator('.site-root')).toHaveAttribute('lang', 'en');
+  await page.keyboard.press('Escape');
+  await expect(template).toHaveCount(0);
+  await expect(page).toHaveURL(home);
+  await expect(page.getByRole('button', { name: '製品の発表の見本を開く' })).toBeFocused();
+
+  // The address opens a template, and the back button closes it
+  await openTemplate(page, 'お店と商品');
+  await expect(page).toHaveURL(`${home}?template=shop`);
+  await page.reload();
+  const shop = page.getByRole('dialog', { name: 'お店と商品', exact: true });
+  await expect(shop).toBeVisible();
+  await shop.getByLabel('サイト名').fill('Kiln');
+  await shop.getByRole('button', { name: 'サイトを作成' }).click();
+  await page.waitForURL(/\/sites\/[^/]+$/);
+  const studio = new Studio(page);
+  await studio.ready();
+  await expect(studio.preview.locator('.site-header')).toContainText('Kiln');
+
+  // In the list, with the picture of the 3D from the start
+  await page.goto(home);
+  await expect(page.getByRole('heading', { name: 'サイト', level: 1 })).toBeVisible();
+  await expect(thumb(page, 'Kiln').getByTestId('site-status')).toHaveText('下書き');
+  await expect.poll(() => drawn(page, 'Kiln')).toBe(true);
+  await expectNoHorizontalOverflow(page);
+  await snap(page, 'site-list', { mobile: true });
+
+  // Out of use and back. Nobody visits a draft, so nothing asks first
+  await page.getByRole('button', { name: 'Kiln の操作' }).click();
+  await page.getByRole('menuitem', { name: 'アーカイブ' }).click();
+  const note = page.getByText('「Kiln」をアーカイブしました');
+  await expect(note).toBeVisible();
+  await expect(page.getByTestId('archived-sites')).toContainText('Kiln');
+  await page.getByRole('status').getByRole('button', { name: '元に戻す' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(thumb(page, 'Kiln')).toBeVisible();
+  await thumb(page, 'Kiln').getByRole('link').click();
+  await page.waitForURL(/\/sites\/[^/]+$/);
+});
+
+test('a change of the 3D: the studio draws a new picture, for the list and for visitors', async ({
+  page,
+  request,
+}) => {
+  test.skip(test.info().project.name !== 'desktop', 'The same code draws on every width');
+  test.setTimeout(120_000);
+  // Without a graphics chip nothing is drawn, unless the page asks for a quality
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      document.documentElement.dataset.voxigonQuality = 'low';
+    });
+  });
+  const { org } = await apiSignUp(request, 'Kiln 試験');
+  await page.context().addCookies((await request.storageState()).cookies);
+  const api = `/api/v1/orgs/${org.id}/sites`;
+  const created = await request.post(api, { data: { name: 'Kiln', template: 'event' } });
+  const { site } = await created.json();
+  const missing = async () =>
+    (await (await request.get(`${api}/${site.id}/stills`)).json()).missing.length as number;
+  expect(await missing()).toBe(0);
+
+  const { revision, document } = await (await request.get(`${api}/${site.id}`)).json();
+  const { id: pageId, scene } = document.pages[0];
+  scene.camera.azimuth = (scene.camera.azimuth ?? 0) + 30;
+  const edited = await request.post(`${api}/${site.id}/edits`, {
+    data: { baseRevisionId: revision.id, ops: [{ op: 'set_scene', pageId, scene }] },
+  });
+  expect(edited.status(), await edited.text()).toBe(200);
+  expect(await missing()).toBe(2);
+
+  await page.goto(`/app/${org.slug}/sites/${site.id}`);
+  await new Studio(page).ready();
+  await expect.poll(missing, { timeout: 60_000 }).toBe(0);
+
+  await page.goto(`/app/${org.slug}`);
+  await expect.poll(() => drawn(page, 'Kiln')).toBe(true);
+  await expect(thumb(page, 'Kiln').locator('.site-scene__poster img').first()).toHaveAttribute(
+    'src',
+    new RegExp(`${api}/${site.id}/stills/`),
+  );
+});
+
+test.describe('the page of a draft', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('fits the screen below its bar and shows a picture until the 3D runs', async ({
+    page,
+    request,
+  }) => {
+    const { org } = await apiSignUp(request, 'Kiln 試験');
+    await page.context().addCookies((await request.storageState()).cookies);
+    const data = { name: 'Kiln', template: 'showroom' };
+    const created = await request.post(`/api/v1/orgs/${org.id}/sites`, { data });
+    const { site } = await created.json();
+
+    await page.goto(`/preview/${org.slug}/${site.id}`);
+    await expect(page.locator('.draft-bar')).toContainText('下書きのプレビュー（版 1）');
+    const picture = page.locator('.site-scene__poster img');
+    await expect
+      .poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+      .toBe(true);
+    await expectNoHorizontalOverflow(page);
+    const stage = (await page.locator('.site-stage').boundingBox())!;
+    const lower = stage.y + stage.height - page.viewportSize()!.height;
+    expect(Math.abs(lower)).toBeLessThanOrEqual(1);
+    // The subject has a room of its own: above the text on a phone, below it on a wide screen
+    const text = (await page.locator('.site-stage .site-container').first().boundingBox())!;
+    const room = (await picture.locator('xpath=ancestor::figure').boundingBox())!;
+    const apart = room.y < text.y ? text.y - room.y - room.height : room.y - text.y - text.height;
+    expect(apart).toBeGreaterThanOrEqual(-1);
+  });
+});

@@ -40,11 +40,13 @@ import {
 } from 'three';
 import { assetKey } from './assets';
 import type { BuiltObject, SurfaceRole } from './catalog';
-import type { Shift, Shifts } from './compose';
+import type { Shifts } from './compose';
 import { Lighting } from './environment';
+import { drawsInSoftware, forcedQuality } from './graphics';
 import { AssetLoader, disposeTree } from './loader';
 import { accentOf, catalogMaterial, createMaterial, type Quality } from './materials';
 import { Stage } from './stage';
+import { autoShift, ownShift, PHONE_ASPECT } from './stills';
 
 export interface EngineSettings {
   scene: Scene;
@@ -85,7 +87,10 @@ export interface EngineView {
   elevation: number;
   distance: number;
   /** Where the subject lands in the view, in percent of its size. */
+  /** Where the picture stands, in percent of the view from its middle. */
   shift: [number, number];
+  /** Share of the view's height that 100% of a shift in the document are. */
+  rise: number;
 }
 
 /** For the studio: the live scene graph, so that handles can sit on the real objects. */
@@ -123,9 +128,19 @@ export interface SceneEngine {
   resetView(): void;
   /** ID of the object under a point of the view (-1 to 1). */
   pick(x: number, y: number): string | null;
-  capture(width: number, height: number): Promise<Blob | null>;
+  capture(width: number, height: number, frame?: Frame): Promise<Blob | null>;
   internals(): EngineInternals;
   dispose(): void;
+}
+
+/** Lets a picture show more around the subject than a view does. */
+export interface Frame {
+  /** Pixels for the height that the camera's angle covers. */
+  unit: number;
+  /** Proportions of the view that the picture stands for. */
+  aspect: number;
+  /** Where the subject is between the upper edge (0) and the lower one (1). */
+  rise: number;
 }
 
 export interface EngineCallbacks {
@@ -136,6 +151,8 @@ export interface EngineCallbacks {
   onReady?(): void;
   /** The browser took the graphics context away and did not give it back. */
   onLost?(): void;
+  /** A file of the scene could not be loaded, and something else stands in its place. */
+  onMissing?(): void;
 }
 
 const DEG = Math.PI / 180;
@@ -166,13 +183,6 @@ function countTriangles(root: Object3D): number {
       );
   });
   return n;
-}
-
-function softwareRenderer(renderer: WebGLRenderer): boolean {
-  const gl = renderer.getContext();
-  const ext = gl.getExtension('WEBGL_debug_renderer_info');
-  const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
-  return /swiftshader|llvmpipe|software|basic render/i.test(name);
 }
 
 /** Position, rotation (degrees) and scale in one row, so that a transform can be blended in one go. */
@@ -265,8 +275,8 @@ export function createEngine(
   canvas.setAttribute('aria-hidden', 'true');
   host.prepend(canvas);
 
-  const slow = softwareRenderer(renderer);
-  const forced = document.documentElement.dataset.voxigonQuality as Quality | undefined;
+  const slow = drawsInSoftware(renderer.getContext());
+  const forced = forcedQuality() as Quality | undefined;
   const quality = (): Quality => {
     if (forced && forced in PIXEL_RATIO) return forced;
     if (slow) return 'low';
@@ -317,14 +327,11 @@ export function createEngine(
   function viewAt(p: number): View {
     const s = settings.scene;
     const m = settings.narrow ? s.mobile : undefined;
-    // A shift set for wide screens makes room beside the text; phones have the text below
-    const shiftOf = (i: number, own?: number[]): Shift => {
-      const auto = settings.shifts;
-      return (
-        settings.narrow
-          ? (m?.shift ?? auto?.narrow ?? [0, 0])
-          : (own ?? s.camera.shift ?? auto?.wide[Math.min(i, auto.wide.length - 1)] ?? [0, 0])
-      ) as Shift;
+    const shiftOf = (i: number): [number, number] => {
+      const [x, y] = ownShift(s, settings.narrow, i);
+      if (room) return [x, 50 - 100 * (room.top + room.height / 2) + y * room.height];
+      const [left, up] = autoShift(settings.shifts, settings.narrow, i);
+      return [left + x, up + y];
     };
     const list = steps();
     if (list.length) {
@@ -334,7 +341,7 @@ export function createEngine(
       const b = list[j]!.camera;
       const t = ease(Math.max(0, Math.min(1, p - i)));
       const [ta, tb] = [a.target ?? [0, 0, 0], b.target ?? [0, 0, 0]];
-      const [sa, sb] = [shiftOf(i, a.shift), shiftOf(j, b.shift)];
+      const [sa, sb] = [shiftOf(i), shiftOf(j)];
       return {
         azimuth: mix(a.azimuth, b.azimuth, t),
         elevation: mix(a.elevation, b.elevation, t),
@@ -361,6 +368,8 @@ export function createEngine(
   }
   /** Height added to the main model by the plinth of the exhibition room. */
   let baseY = 0;
+  /** What the text of a phone leaves free, in shares of the view's height. Null: the whole view. */
+  let room: { top: number; height: number } | null = null;
   let view: View = viewAt(0);
   let goal: View = view;
 
@@ -454,17 +463,19 @@ export function createEngine(
     const { kind, speed, amount } = motion;
     // Objects with different IDs start at different moments, so a group never bobs in unison
     const phase = [...node.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) / 159;
+    // They start from their places: the still picture shows them there
+    const reach = amount * ease(Math.min(1, t / 1.6));
     switch (kind) {
       case 'float':
-        g.position.y = Math.sin(t * speed * 1.1 + phase) * 0.055 * amount;
-        g.rotation.z = Math.sin(t * speed * 0.7 + phase * 2) * 0.03 * amount;
-        g.rotation.x = Math.cos(t * speed * 0.6 + phase) * 0.03 * amount;
+        g.position.y = Math.sin(t * speed * 1.1 + phase) * 0.055 * reach;
+        g.rotation.z = Math.sin(t * speed * 0.7 + phase * 2) * 0.03 * reach;
+        g.rotation.x = Math.cos(t * speed * 0.6 + phase) * 0.03 * reach;
         break;
       case 'spin':
         g.rotation.y = (t * speed * 0.6 * Math.max(0.05, amount)) % (Math.PI * 2);
         break;
       case 'sway':
-        g.rotation.y = Math.sin(t * speed * 0.8 + phase) * 0.32 * amount;
+        g.rotation.y = Math.sin(t * speed * 0.8 + phase) * 0.32 * reach;
         break;
       case 'follow':
         g.rotation.y = pointer.x * 0.42 * amount;
@@ -496,11 +507,19 @@ export function createEngine(
     else if (camera.view?.enabled) camera.clearViewOffset();
   }
 
-  function render() {
+  function render(frame?: Frame) {
     aim();
+    let { aspect } = camera;
+    if (frame) {
+      const { x: w, y: h } = renderer.getSize(size);
+      const { unit } = frame;
+      camera.setViewOffset(unit, unit, (unit - w) / 2, unit / 2 - frame.rise * h, w, h);
+      fov();
+      aspect = frame.aspect;
+    } else if (room && settings.narrow) aspect = PHONE_ASPECT;
     camera.updateMatrixWorld();
     scene3.updateMatrixWorld();
-    stage.update(camera, lookAt);
+    stage.update(camera, Math.tan((settings.scene.camera.fov * DEG) / 2), aspect);
     renderer.render(scene3, camera);
   }
 
@@ -744,7 +763,12 @@ export function createEngine(
       const { defaultPicture } = await import('./catalog/pictures');
       return defaultPicture(catalogKey, settings.colors);
     };
-    const texture = url ? await loader.picture(url).catch(still) : await still();
+    const texture = url
+      ? await loader.picture(url).catch(() => {
+          callbacks.onMissing?.();
+          return still();
+        })
+      : await still();
     if (!disposed && node.picture === key) hang(node, texture);
   }
 
@@ -822,6 +846,7 @@ export function createEngine(
         false,
       );
       callbacks.onModelError?.(err);
+      callbacks.onMissing?.();
     } finally {
       done();
     }
@@ -865,6 +890,7 @@ export function createEngine(
       } catch {
         // One missing object must not take the scene down
         if (current()) node.show(null, source, null, false);
+        callbacks.onMissing?.();
       }
       // Settings may have moved on while this was loading
       const latest = settings.scene.objects?.find((x) => x.id === o.id);
@@ -944,7 +970,14 @@ export function createEngine(
   function fov() {
     const base = settings.scene.camera.fov;
     // Tall, narrow views keep the width of the composition instead of cutting it off
-    const widen = Math.max(1, 0.82 / camera.aspect);
+    let widen = Math.max(1, 0.82 / camera.aspect);
+    // Above or below the text the subject fits the room, but on a phone it never gets tiny. These numbers
+    // and the ones above are also in site.css (--unit), for the still picture
+    if (room) {
+      const across = settings.narrow ? 0.82 : 1.25;
+      widen = Math.max(across / camera.aspect, 1 / (1.4 * room.height));
+      if (settings.narrow) widen = Math.min(widen, 1 / (0.8 * camera.aspect));
+    }
     camera.fov = (2 * Math.atan(Math.tan((base * DEG) / 2) * widen)) / DEG;
     camera.updateProjectionMatrix();
   }
@@ -1029,14 +1062,20 @@ export function createEngine(
   }
 
   const size = new Vector2();
-  /** Returns whether the size changed. The canvas is empty afterwards. */
+  /** Returns whether the view changed. The canvas may be empty afterwards. */
   function resize(): boolean {
     const [w, h] = [host.clientWidth || 1, host.clientHeight || 1];
+    const el = host.querySelector<HTMLElement>('.site-scene__room');
+    const left = el?.offsetHeight ? { top: el.offsetTop / h, height: el.offsetHeight / h } : null;
     renderer.getSize(size);
-    if (size.x === w && size.y === h) return false;
-    renderer.setSize(w, h, false);
+    const same = size.x === w && size.y === h;
+    if (same && left?.top === room?.top && left?.height === room?.height) return false;
+    room = left;
+    if (!same) renderer.setSize(w, h, false);
     camera.aspect = w / h;
     fov();
+    goal = viewAt(position);
+    [view.sx, view.sy] = [goal.sx, goal.sy];
     dirty = true;
     return true;
   }
@@ -1131,6 +1170,7 @@ export function createEngine(
       elevation: Math.max(-80, Math.min(85, view.elevation + user.pitch)),
       distance: view.distance,
       shift: [view.sx, view.sy],
+      rise: room?.height ?? 1,
     }),
     resetView() {
       user.yaw = user.pitch = user.vy = user.vp = 0;
@@ -1146,14 +1186,16 @@ export function createEngine(
         if (o.userData.voxigonId) return o.userData.voxigonId as string;
       return null;
     },
-    capture(width, height) {
+    capture(width, height, frame) {
+      room = null;
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       fov();
       stage.invalidate();
-      render();
-      const blob = new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/webp', 0.92));
+      render(frame);
+      // At full quality browsers write WebP without loss, so gradients keep their dithering
+      const blob = new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/webp', 1));
       resize();
       draw();
       return blob;

@@ -1,8 +1,10 @@
-import type { EditOp, SiteDocument } from '@mirai/site-schema';
+import { defaultLang, validateDocument, type EditOp, type SiteDocument } from '@mirai/site-schema';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
-import type { OrgContext } from './context';
+import { auditEvents } from '../db/schema';
+import { inOrg, type OrgContext } from './context';
 import { inviteMember, acceptInvitation } from './members';
 import { signUp } from './accounts';
 import { resolveOrgContext } from './context';
@@ -13,6 +15,7 @@ import {
   getDraft,
   getRevision,
   listRevisions,
+  listSites,
   restoreRevision,
   undoRevision,
 } from './sites';
@@ -43,6 +46,32 @@ beforeEach(async () => {
 
 const homeId = () => doc.pages[0]!.id;
 const heroId = () => doc.pages[0]!.sections[0]!.id;
+
+describe('a site from a template', () => {
+  it('has its pages and its 3D in the chosen language, under the given name', async () => {
+    const { site, revision } = await createSite(ctx, { name: '빛', template: 'shop', lang: 'ko' });
+    const { document } = await getDraft(ctx, site.id);
+    expect(revision.number).toBe(1);
+    expect(document.meta.name).toBe('빛');
+    expect(defaultLang(document)).toBe('ko');
+    expect(document.pages.length).toBeGreaterThan(1);
+    expect(document.pages[0]!.scene).toBeDefined();
+    expect(validateDocument(document)).toMatchObject({ ok: true });
+    const [event] = await inOrg(ctx, (tx) =>
+      tx
+        .select({ data: auditEvents.data })
+        .from(auditEvents)
+        .where(and(eq(auditEvents.targetId, site.id), eq(auditEvents.action, 'site.create'))),
+    );
+    expect(event!.data).toEqual({ template: 'shop' });
+  });
+
+  it('is not made from a template that does not exist', async () => {
+    const before = await listSites(ctx);
+    await expect(createSite(ctx, { name: 'X', template: 'no-such' })).rejects.toThrow();
+    expect(await listSites(ctx)).toHaveLength(before.length);
+  });
+});
 
 describe('サイトの編集と版', () => {
   it('作成直後は版1の下書きがあり、保存・再読込で内容が保たれる', async () => {

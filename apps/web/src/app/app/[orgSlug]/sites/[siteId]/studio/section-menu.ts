@@ -4,7 +4,7 @@ import type { Section } from '@mirai/site-schema';
 import { useT } from '@/i18n/client';
 import { useActions } from './actions';
 import { useDoc } from './context';
-import type { MenuItem } from './popover';
+import type { MenuItem } from '@/components/Popover';
 
 /** What can be done to a section as a whole. The same list in the layers, on the canvas and beside it. */
 export function useSectionMenu(section: Section | undefined): MenuItem[] {

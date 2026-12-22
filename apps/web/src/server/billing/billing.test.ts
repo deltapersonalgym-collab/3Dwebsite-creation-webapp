@@ -37,7 +37,7 @@ import { resolveOrgContext } from '../services/context';
 import { addDomain } from '../services/domains';
 import { inviteMember, revokeInvitation } from '../services/members';
 import { requestPublish } from '../services/publications';
-import { applyEdit, createSite, getDraft } from '../services/sites';
+import { applyEdit, createSite, getDraft, newSiteState, updateSite } from '../services/sites';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import { computeEntitlements, loadEntitlements } from './entitlements';
@@ -522,6 +522,22 @@ async function setAccount(orgId: string, values: Partial<typeof billingAccounts.
 }
 
 describe('プランの上限と、未払い・契約の終了の制限', () => {
+  it('says that no further site fits before somebody makes one', async () => {
+    const owner = await createOwner(db, { orgName: 'New site' });
+    expect(await newSiteState(owner.ctx)).toEqual({ first: true, full: null });
+    const { site } = await createSite(owner.ctx, { name: 'One', template: 'shop' });
+    expect(await newSiteState(owner.ctx)).toMatchObject({
+      first: false,
+      full: { limit: 'sites', max: 1 },
+    });
+    // Archived sites do not count
+    await updateSite(owner.ctx, site.id, { archived: true });
+    expect(await newSiteState(owner.ctx)).toEqual({ first: false, full: null });
+    await expect(newSiteState({ ...owner.ctx, role: 'viewer' })).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+
   it('無料プラン：サイトは1件、独自ドメインは使えない、メンバーは招待中を含めて3人まで', async () => {
     const owner = await createOwner(db, { orgName: '無料の上限' });
     const { site } = await createSite(owner.ctx, { name: '1つ目' });

@@ -27,7 +27,7 @@ import {
   type Selection,
 } from '../model';
 import { useMod } from '../panels/KeysPanel';
-import { MenuButton, Popover } from '../popover';
+import { MenuButton, Popover } from '@/components/Popover';
 import type { ToolMode } from '../scene/SceneTool';
 import { stepIndex, stepsOf } from '../scene-ops';
 

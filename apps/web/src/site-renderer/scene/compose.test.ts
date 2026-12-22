@@ -24,11 +24,20 @@ describe('automatic composition', () => {
     const shifts = composeShifts(scene({ display: { desktop: 'banner', mobile: 'banner' } }), [
       text(),
     ]);
-    expect(shifts).toEqual({ wide: [[0, 0]], narrow: [0, 0] });
+    expect(shifts).toEqual({ wide: [[0, 0]], narrow: [0, 0], rooms: {} });
   });
 
   it('raises the subject on phones, where the text stands at the lower edge', () => {
     expect(composeShifts(scene({ display: behind }), [text()]).narrow[1]).toBeGreaterThan(0);
+  });
+
+  it('moves the subject away from text in the middle of a wide screen', () => {
+    const y = (valign: 'start' | 'center' | 'end') =>
+      composeShifts(scene({ display: behind }), [text({ textAlign: 'center', valign })])
+        .wide[0]![1];
+    expect(y('start')).toBeLessThan(0);
+    expect(y('center')).toBe(0);
+    expect(y('end')).toBeGreaterThan(0);
   });
 
   it('follows the text from side to side through a story, by section ID', () => {

@@ -15,7 +15,7 @@ import {
 import { Icon, type IconName } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 import { digitsOf, hexToHsv, hsvToHex, readHex, readNumber, round, type Hsv } from './numbers';
-import { Popover } from './popover';
+import { Popover } from '@/components/Popover';
 
 /**
  * The controls of the inspector: a label on the left, the value on the right, no save button.

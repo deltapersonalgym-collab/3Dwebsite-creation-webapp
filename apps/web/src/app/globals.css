@@ -97,6 +97,14 @@ body:lang(ja) {
   font-feature-settings: 'palt';
   line-break: strict;
 }
+/* No single character on the last line, and Japanese breaks between phrases */
+p {
+  text-wrap: pretty;
+}
+/* Not in the sites that the app draws: they bring their own rules */
+body:lang(ja) p:not(.site-root *) {
+  word-break: auto-phrase;
+}
 body:lang(ko) {
   word-break: keep-all;
   overflow-wrap: anywhere;

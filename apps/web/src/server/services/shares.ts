@@ -19,6 +19,8 @@ import { queueEmail } from '../mail';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
 import { inOrg, openOrg, requirePermission, type OrgContext } from './context';
+import { assetLookup } from './publications';
+import { findStills, shownStills, stillsOf, type FoundStills } from './stills';
 
 /**
  * 下書きの限定共有（限定プレビュー）。
@@ -437,4 +439,25 @@ export async function readSharedAsset(
   const obj = await getStorage().get(v.storageKey);
   if (!obj) throw notFound('素材');
   return { version: v, body: obj.body };
+}
+
+/** Pictures of the 3D in a shared document. The page shows them until the 3D runs */
+const stillsFor = (db: Database, share: PreviewShare, document: SiteDocument) =>
+  withSystem(db, async (tx): Promise<FoundStills> => {
+    const lookup = await assetLookup(tx, share.orgId, document);
+    return findStills(tx, share.siteId, stillsOf(document, lookup));
+  });
+
+export async function sharedStills(db: Database, share: PreviewShare, document: SiteDocument) {
+  return shownStills(await stillsFor(db, share, document), `/api/v1/share/${share.token}`);
+}
+
+/** Only pictures that the shared document needs, like its files */
+export async function readSharedStill(db: Database, share: PreviewShare, id: string) {
+  const { document } = await loadSharedDocument(db, share);
+  const found = [...(await stillsFor(db, share, document)).values()];
+  const still = found.flatMap((s) => [s.wide, s.phone]).find((s) => s?.id === id);
+  const file = still && (await getStorage().get(still.storageKey));
+  if (!still || !file) throw notFound('画像');
+  return { body: file.body, contentType: 'image/webp', etag: `"${still.sha256}"` };
 }

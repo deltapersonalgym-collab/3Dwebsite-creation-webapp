@@ -344,7 +344,7 @@ export const publish = defineMessages({
     },
     share: {
       title: '限定公開のプレビュー',
-      bar: '限定公開のプレビュー（{label}・版 {number}）。一般には公開されていません。',
+      bar: '限定公開のプレビュー（{label}、版 {number}）',
       viewingAs: '{email} として閲覧中',
       viewingAsMember: 'メンバーとして閲覧中',
       gate: {
@@ -362,7 +362,7 @@ export const publish = defineMessages({
     },
     preview: {
       title: '下書きのプレビュー',
-      bar: '下書きのプレビュー（版 {number}）。公開されていません。',
+      bar: '下書きのプレビュー（版 {number}）',
       backToStudio: '制作スタジオへ戻る',
     },
   },
@@ -716,7 +716,7 @@ export const publish = defineMessages({
     },
     share: {
       title: 'Private preview',
-      bar: 'Private preview ({label} · version {number}). This is not public.',
+      bar: 'Private preview ({label}, version {number})',
       viewingAs: 'Viewing as {email}',
       viewingAsMember: 'Viewing as a member',
       gate: {
@@ -735,7 +735,7 @@ export const publish = defineMessages({
     },
     preview: {
       title: 'Draft preview',
-      bar: 'Draft preview (version {number}). Not published.',
+      bar: 'Draft preview (version {number})',
       backToStudio: 'Back to studio',
     },
   },
@@ -1081,7 +1081,7 @@ export const publish = defineMessages({
     },
     share: {
       title: '제한 공개 미리보기',
-      bar: '제한 공개 미리보기({label} · 버전 {number}). 일반에는 공개되지 않았습니다.',
+      bar: '제한 공개 미리보기({label}, 버전 {number})',
       viewingAs: '{email}(으)로 보는 중',
       viewingAsMember: '멤버로 보는 중',
       gate: {
@@ -1099,7 +1099,7 @@ export const publish = defineMessages({
     },
     preview: {
       title: '초안 미리보기',
-      bar: '초안 미리보기(버전 {number}). 공개되지 않았습니다.',
+      bar: '초안 미리보기(버전 {number})',
       backToStudio: '제작 스튜디오로 돌아가기',
     },
   },

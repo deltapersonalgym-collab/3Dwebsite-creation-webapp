@@ -1,0 +1,30 @@
+import type { SiteLang } from '@mirai/site-schema';
+
+/** Widths of bold letters in em, rather too wide than too narrow: the font depends on the device. */
+function widthOf(letter: string): number {
+  if (/\s/.test(letter)) return 0.28;
+  if (/[\uac00-\ud7af]/.test(letter)) return 0.94;
+  if (letter > '\u2e80') return 1;
+  if (/[MWmw@%&]/.test(letter)) return 0.9;
+  if (/[A-Z]/.test(letter)) return 0.72;
+  if (/[iljtfrI.,:;'\u2019!|()[\]-]/.test(letter)) return 0.38;
+  return 0.62;
+}
+
+/** Longer runs do not fit on a line anyway. */
+const MOST = { ja: 10.5, ko: 10, en: 13 };
+
+/**
+ * The widest part of a heading that should not be cut in two, in em: a phrase up to the next comma in
+ * Japanese, a word in the languages that write spaces. `tracking` is the letter spacing.
+ */
+export function unbrokenWidth(text: string, lang: SiteLang, tracking = 0): number {
+  const parts = text.split(
+    lang === 'ja' ? /(?<=[\u3001\u3002\uff0c\uff0e\uff01\uff1f])|\s+/ : /\s+/,
+  );
+  const widths = parts.map((part) =>
+    [...part].reduce((sum, letter) => sum + widthOf(letter) + tracking, 0),
+  );
+  // A bold that the browser makes up itself is a little wider
+  return 1.03 * Math.max(0, ...widths.filter((w) => w <= MOST[lang]));
+}

@@ -17,7 +17,7 @@ import { useLabels } from '@/i18n/labels';
 import { useDoc, useStudio } from '../context';
 import { SelectField, TextField, type OnChange } from '../controls';
 import { fieldChanges, readPath } from '../model';
-import { MenuButton } from '../popover';
+import { MenuButton } from '@/components/Popover';
 
 /** Words for things that are added empty. They are content of the site, so they follow its language. */
 const WORDS: Record<

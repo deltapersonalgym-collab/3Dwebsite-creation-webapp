@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useStillsFor } from '@/components/stills';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useFormat, useLocale, useT } from '@/i18n/client';
 import type { Messages } from '@/i18n/messages';
@@ -314,6 +315,9 @@ export function PublishClient({
   /** 公開操作の識別子（通信の再試行・連打で同じ公開版になるよう、結果が出るまで使い回す） */
   const requestId = useRef<string | null>(null);
 
+  // Visitors see the 3D as a picture until it runs
+  const pictures = useStillsFor(orgId, siteId, canPublish ? check?.revision.id : undefined);
+
   const loadPubs = useCallback(async () => {
     const r = await apiFetch<{ publications: Publication[] }>(`${base}/publications`);
     setPubs(r.publications);
@@ -396,6 +400,7 @@ export function PublishClient({
     setNotice(null);
     setBusy(true);
     try {
+      await pictures(5000);
       await apiFetch(`${base}/publications`, {
         body: { requestId: requestId.current, revisionId: check.revision.id },
       });

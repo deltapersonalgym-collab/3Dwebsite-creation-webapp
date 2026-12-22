@@ -27,12 +27,14 @@ import {
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
+import { assetFileUrl } from '@/lib/asset-url';
 import type { SceneEngine } from '@/site-renderer/scene/engine';
+import { followLink, framedHref, framedPage } from '@/site-renderer/framed';
 import { SitePage } from '@/site-renderer/SitePage';
 import type { RenderContext } from '@/site-renderer/types';
 import { useActions } from '../actions';
 import { useDoc, useStudio, type Zoom } from '../context';
-import { fileUrl, useLibrary } from '../library';
+import { useLibrary } from '../library';
 import {
   BUTTON_PATH,
   IMAGE_PATH,
@@ -158,8 +160,8 @@ export function Canvas() {
       page,
       lang,
       mode: 'preview',
-      assetUrl: (ref) => fileUrl(orgId, ref),
-      pageHref: (id) => `#page:${id}`,
+      assetUrl: (ref) => assetFileUrl(orgId, ref),
+      pageHref: framedHref,
       isIllustrative: (ref) => illustrative.has(ref.assetId),
       editing: !playing,
       framed: playing,
@@ -720,11 +722,16 @@ export function Canvas() {
   };
   const onClick = (e: ReactMouseEvent) => {
     const target = e.target as Element;
-    if (playing) return follow(e, target);
+    // While the page is tried out, its links lead where they will lead later
+    if (playing)
+      return followLink(e, root.current!, (id) => {
+        s.openPage(id);
+        pane.current?.scrollTo({ top: 0 });
+      });
     // Links, buttons and forms of the site are things to edit here
     e.preventDefault();
-    const href = target.closest('a')?.getAttribute('href') ?? '';
-    if ((e.metaKey || e.ctrlKey) && href.startsWith('#page:')) return s.openPage(href.slice(6));
+    const linked = framedPage(target.closest('a')?.getAttribute('href'));
+    if ((e.metaKey || e.ctrlKey) && linked) return s.openPage(linked);
     const p = pressed.current;
     // Turning the 3D is not a click on it
     if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) return;
@@ -739,24 +746,6 @@ export function Canvas() {
       return startText(sel.sectionId, sel.path, { x: e.clientX, y: e.clientY });
     root.current?.querySelector<HTMLElement>('[data-testid="picture-replace"]')?.click();
   };
-  /** While the page is tried out, its links lead where they will lead later. */
-  const follow = (e: ReactMouseEvent, target: Element) => {
-    const menu = root.current?.querySelector<HTMLElement>('#site-menu');
-    if (target.closest('.site-menu-button')) return void menu?.toggleAttribute('data-open');
-    const href = target.closest('a')?.getAttribute('href');
-    if (!href) return;
-    e.preventDefault();
-    menu?.removeAttribute('data-open');
-    if (href.startsWith('#page:')) {
-      s.openPage(href.slice(6));
-      pane.current?.scrollTo({ top: 0 });
-    } else if (href.startsWith('#'))
-      root.current
-        ?.querySelector(`[id="${CSS.escape(href.slice(1))}"]`)
-        ?.scrollIntoView({ behavior: 'smooth' });
-    else if (/^https?:/.test(href)) window.open(href, '_blank', 'noopener');
-  };
-
   /* ---- pictures dropped from the desktop ---- */
   const { upload } = useLibrary('image');
   const swapPicture = usePictureSwap();

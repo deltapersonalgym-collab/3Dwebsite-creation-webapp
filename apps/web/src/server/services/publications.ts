@@ -193,9 +193,10 @@ function busy(p: SitePublication) {
 export async function assetLookup(
   tx: Tx,
   orgId: string,
-  doc: SiteDocument,
+  docs: SiteDocument | SiteDocument[],
 ): Promise<Map<string, AssetLookupEntry>> {
-  const ids = [...new Set(collectAssetRefs(doc).map((u) => u.assetId))].filter(isUuid);
+  const refs = [docs].flat().flatMap(collectAssetRefs);
+  const ids = [...new Set(refs.map((u) => u.assetId))].filter(isUuid);
   const map = new Map<string, AssetLookupEntry>();
   if (ids.length === 0) return map;
   const rows = await tx

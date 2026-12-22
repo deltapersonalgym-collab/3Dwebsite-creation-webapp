@@ -190,6 +190,13 @@
       "when": 1797959625255,
       "tag": "0026_voxigon_query_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797961491345,
+      "tag": "0027_voxigon_scene_stills",
+      "breakpoints": true
     }
   ]
 }

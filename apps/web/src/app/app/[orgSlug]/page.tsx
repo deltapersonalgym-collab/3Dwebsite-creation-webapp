@@ -1,14 +1,16 @@
 import type { Metadata } from 'next';
-import { FitScale } from '@/components/FitScale';
-import { getT } from '@/i18n/server';
+import Link from 'next/link';
+import { Icon } from '@/components/Icon';
+import { SiteThumb } from '@/components/SiteThumb';
+import { StillsForCards } from '@/components/stills';
 import { formatRelative } from '@/i18n/format';
-import { SitePage } from '@/site-renderer/SitePage';
-import type { RenderContext } from '@/site-renderer/types';
+import { getT } from '@/i18n/server';
+import { assetFileUrl } from '@/lib/asset-url';
 import { can } from '@/server/authz';
 import { pageOrg } from '@/server/page-auth';
 import { listArchivedSites, listSiteCards } from '@/server/services/sites';
-import { CreateSiteForm } from './CreateSiteForm';
-import { ArchivedSites, ArchiveSiteButton } from './SiteArchive';
+import { TemplateGallery } from './new/TemplateGallery';
+import { ArchivedSites, SiteList, SiteMenu } from './SiteList';
 import '../sites.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,100 +18,111 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t('sites.title') };
 }
 
-export default async function SitesPage({ params }: { params: Promise<{ orgSlug: string }> }) {
-  const { orgSlug } = await params;
+export default async function SitesPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ orgSlug: string }>;
+  searchParams: Promise<{ template?: string | string[] }>;
+}) {
+  const [{ orgSlug }, { template }] = await Promise.all([params, searchParams]);
   const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}`);
   const { t, locale } = await getT(user);
   const [cards, archived] = await Promise.all([listSiteCards(ctx), listArchivedSites(ctx)]);
   const canCreate = can(my.role, 'site.create');
   // Archiving stops the public site, so it needs both permissions (services/sites.ts)
   const canArchive = !ctx.readOnly && can(my.role, 'site.edit') && can(my.role, 'site.publish');
+  const orgId = my.org.id;
+  const start = canCreate && cards.length === 0;
+  const first = archived.length === 0;
   return (
-    <main className="adm-main">
+    <main className="adm-main vx-sites">
       <div className="adm-pagehead">
-        <div>
+        {start ? (
+          <div>
+            <h1 className="adm-h1">{t(first ? 'sites.create.first' : 'sites.create.submit')}</h1>
+            <p className="adm-muted">{t('sites.create.lead')}</p>
+          </div>
+        ) : (
           <h1 className="adm-h1">{t('sites.title')}</h1>
-          <p className="adm-muted">{t('sites.lead', { org: my.org.name })}</p>
-        </div>
-        {canCreate && <CreateSiteForm orgId={my.org.id} orgSlug={orgSlug} />}
+        )}
+        {canCreate && !start && (
+          <Link className="adm-btn adm-btn--primary" href={`/app/${orgSlug}/new`}>
+            {t('sites.create.submit')}
+          </Link>
+        )}
       </div>
-      {cards.length === 0 ? (
-        <p className="adm-empty">{t('sites.empty')}</p>
-      ) : (
-        <ul className="vx-sitegrid" aria-label={t('sites.list')}>
-          {cards.map(({ site, document, status }) => {
-            const href = `/app/${orgSlug}/sites/${site.id}`;
-            const ctxR: RenderContext | null = document
-              ? {
-                  doc: document,
-                  page: document.pages[0]!,
-                  mode: 'preview',
-                  thumbnail: true,
-                  assetUrl: (ref) =>
-                    `/api/v1/orgs/${my.org.id}/assets/${ref.assetId}/file${ref.version ? `?v=${ref.version}` : ''}`,
-                  pageHref: () => '#',
-                }
-              : null;
-            return (
-              <li key={site.id} className="vx-sitecard" data-status={status}>
-                <div className="vx-sitecard__thumb">
-                  {ctxR && (
-                    <FitScale width={1280}>
-                      <div inert aria-hidden="true">
-                        <SitePage ctx={ctxR} />
-                      </div>
-                    </FitScale>
-                  )}
-                  {/* 縮小表示の上を押しても開けるように（中のリンクと入れ子にしない） */}
-                  <a className="vx-sitecard__hit" href={href} tabIndex={-1} aria-hidden="true" />
-                </div>
+      {start && (
+        <TemplateGallery
+          orgId={orgId}
+          orgSlug={orgSlug}
+          orgName={my.org.name}
+          first={first}
+          t={t}
+          locale={locale}
+          open={typeof template === 'string' ? template : null}
+        />
+      )}
+      {cards.length === 0 && !start && <p className="adm-empty">{t('sites.empty')}</p>}
+      <SiteList
+        orgId={orgId}
+        items={cards.map(({ site, document, status, stills }) => {
+          const href = `/app/${orgSlug}/sites/${site.id}`;
+          return {
+            id: site.id,
+            name: site.name,
+            card: (
+              <article className="vx-sitecard" data-status={status}>
+                {document ? (
+                  <SiteThumb
+                    doc={document}
+                    assetUrl={(ref) => assetFileUrl(orgId, ref)}
+                    stills={(sceneId) => stills.get(sceneId) ?? null}
+                  />
+                ) : (
+                  <div className="vx-sitethumb" />
+                )}
                 <div className="vx-sitecard__body">
-                  <div className="vx-sitecard__title">
+                  <h2>
                     <a href={href}>{site.name}</a>
-                    <span
-                      className={`adm-badge ${status === 'published' ? 'adm-badge--ok' : status === 'changed' ? 'adm-badge--accent' : ''}`}
-                      data-testid="site-status"
-                    >
+                  </h2>
+                  <p>
+                    <span className="vx-sitecard__status" data-testid="site-status">
                       {t(`sites.status.${status}`)}
                     </span>
-                  </div>
-                  <div className="adm-muted">
                     <time dateTime={site.updatedAt.toISOString()}>
                       {t('sites.updated', { when: formatRelative(site.updatedAt, locale) })}
                     </time>
-                    {' · '}
-                    {t('sites.revision', { number: site.draftRevisionNumber })}
-                  </div>
-                  <div className="adm-row vx-sitecard__actions">
-                    <a className="adm-btn adm-btn--primary adm-btn--small" href={href}>
-                      {t('sites.resume')}
-                    </a>
-                    <a className="adm-btn adm-btn--small" href={`${href}/facts`}>
-                      {t('sites.facts')}
-                    </a>
-                    <a className="adm-btn adm-btn--small" href={`${href}/publish`}>
-                      {t('sites.publish')}
-                    </a>
-                    {canArchive && (
-                      <ArchiveSiteButton
-                        orgId={my.org.id}
-                        site={{ id: site.id, name: site.name }}
-                        published={status !== 'draft'}
-                      />
-                    )}
-                  </div>
+                  </p>
+                  <SiteMenu
+                    site={{ id: site.id, name: site.name, published: status !== 'draft' }}
+                    href={href}
+                    preview={`/preview/${orgSlug}/${site.id}`}
+                    canArchive={canArchive}
+                  />
                 </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+              </article>
+            ),
+          };
+        })}
+      />
+      <StillsForCards
+        orgId={orgId}
+        siteIds={cards.filter((c) => !c.stillsCurrent).map((c) => c.site.id)}
+      />
       {archived.length > 0 && (
-        <ArchivedSites
-          orgId={my.org.id}
-          sites={archived.map((s) => ({ ...s, archivedAt: s.archivedAt!.toISOString() }))}
-          canRestore={canArchive}
-        />
+        <details className="vx-archived">
+          <summary>
+            <Icon name="chevronRight" size={16} />
+            {t('sites.archived.heading')}
+            <span>{archived.length}</span>
+          </summary>
+          <ArchivedSites
+            orgId={orgId}
+            sites={archived.map((s) => ({ ...s, archivedAt: s.archivedAt!.toISOString() }))}
+            canRestore={canArchive}
+          />
+        </details>
       )}
     </main>
   );

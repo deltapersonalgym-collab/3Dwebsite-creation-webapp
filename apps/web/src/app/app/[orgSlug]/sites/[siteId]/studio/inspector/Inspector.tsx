@@ -17,7 +17,7 @@ import {
   textFieldsOf,
   type Selection,
 } from '../model';
-import { MenuButton, type MenuItem } from '../popover';
+import { MenuButton, type MenuItem } from '@/components/Popover';
 import { useSectionMenu } from '../section-menu';
 import { ObjectInspector } from './ObjectInspector';
 import { PageInspector } from './PageInspector';

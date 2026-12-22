@@ -1,12 +1,16 @@
 import { defaultLang, type Cta, type Scene, type Section, type SiteLang } from '@mirai/site-schema';
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { actionHref } from './links';
+import { unbrokenWidth } from './measure';
+import { placement, roomSides, storyLength } from './placement';
 import { assetKey, objectAssets } from './scene/assets';
 import { composeShifts } from './scene/compose';
+import { Poster } from './scene/Poster';
 import { SceneBlock, type SceneLayout } from './scene/SceneBlock';
+import { stillSpots } from './scene/stills';
 import { SPACING_PX } from './spacing';
 import { LANG_NAMES, SITE_STRINGS, type SiteStrings } from './strings';
-import { readableOn } from './tone';
+import { colorScheme, readableOn } from './tone';
 import type { RenderContext } from './types';
 
 const langOf = (ctx: RenderContext): SiteLang => ctx.lang ?? defaultLang(ctx.doc);
@@ -51,6 +55,7 @@ export function themeStyle(ctx: RenderContext): CSSProperties {
     '--site-heading-font': lf[t.typography.headingFont] + FONT_STACKS[t.typography.headingFont],
     '--site-body-font': lf[t.typography.bodyFont] + FONT_STACKS[t.typography.bodyFont],
     '--site-base-size': `${t.typography.baseSize}px`,
+    colorScheme: colorScheme(t.colors.background),
     '--site-radius': `${t.radius}px`,
     '--site-section-gap': `${SPACING_PX[t.spacing]}px`,
     ...(headingWeight ? { '--site-heading-weight': headingWeight } : {}),
@@ -190,15 +195,24 @@ function Heading({
   title,
   ctx,
   className = 'site-heading',
+  fit = false,
 }: {
   text: string | undefined;
   title: boolean;
   ctx: RenderContext;
   className?: string;
+  /** Large type gives way before a phrase is cut in two (--fit in site.css). */
+  fit?: boolean;
 }) {
   const Tag = title ? 'h1' : 'h2';
+  const { headingTracking = 0.01 } = ctx.doc.theme.typography;
+  const width = fit && text ? unbrokenWidth(text, langOf(ctx), headingTracking) : 0;
   return text ? (
-    <Tag className={className} {...ed(ctx, 'props.heading')}>
+    <Tag
+      className={className}
+      style={width ? ({ '--fit': +width.toFixed(2) } as CSSProperties) : undefined}
+      {...ed(ctx, 'props.heading')}
+    >
       {text}
     </Tag>
   ) : null;
@@ -228,7 +242,14 @@ function SectionBody({
                 {p.eyebrow}
               </p>
             )}
-            <Heading text={p.heading} title={title} ctx={ctx} className="site-hero__heading" />
+            <Heading
+              text={p.heading}
+              title={title}
+              ctx={ctx}
+              className="site-hero__heading"
+              // Not against a size that somebody chose
+              fit={!section.style?.headingScale}
+            />
             {p.subheading && (
               <p className="site-hero__sub" {...ed(ctx, 'props.subheading')}>
                 {p.subheading}
@@ -664,6 +685,8 @@ function sceneProps(
     posterUrl: scene.fallbackImage ? ctx.assetUrl(scene.fallbackImage) : null,
     posterSrcSet: scene.fallbackImage ? (ctx.assetSrcSet?.(scene.fallbackImage) ?? null) : null,
     posterSizes: split ? IMAGE_SIZES.half : IMAGE_SIZES.full,
+    ...(scene.fallbackImage ? {} : { stills: ctx.stills?.(scene.id) ?? null }),
+    ...(ctx.framed || ctx.editing ? { scaled: true } : {}),
     illustrative: !own,
     hotspotHrefs,
     colors: { primary: t.primary, surface: t.surface, text: t.text },
@@ -688,14 +711,13 @@ function ScenePoster(props: ReturnType<typeof sceneProps>) {
     >
       <div className="site-scene__viewport">
         <div className="site-scene__stage">
-          <figure className="site-scene__poster">
-            {props.posterUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={props.posterUrl} alt="" loading="lazy" decoding="async" />
-            ) : (
-              <div className="site-scene__placeholder" />
-            )}
-          </figure>
+          <Poster
+            image={props.posterUrl}
+            stills={props.stills}
+            at={stillSpots(props.scene, props.shifts)}
+            narrow={false}
+            lazy
+          />
         </div>
       </div>
     </div>
@@ -743,38 +765,6 @@ function SceneSlot({
       />
     </>
   );
-}
-
-/** Sections that scroll over a story: up to the last one a step points at. */
-function storyLength(scene: Scene, sections: Section[]): number {
-  const named = (scene.steps ?? [])
-    .map((s) => sections.findIndex((x) => x.id === s.sectionId))
-    .filter((i) => i >= 0);
-  return named.length
-    ? Math.max(...named) + 1
-    : Math.min(sections.length, scene.steps?.length ?? 0);
-}
-
-/**
- * Where the 3D of a page goes.
- *   top       above everything
- *   split     beside the first section (below it on phones)
- *   after     below the first section, so that its heading and button stay in the first view
- *   backdrop  behind the first section
- *   story     behind several sections, which scroll over it
- */
-function placement(scene: Scene | undefined, sections: Section[]) {
-  if (!scene) return null;
-  const { desktop, mobile } = scene.display;
-  if (sections.length === 0) return 'top';
-  if (desktop === 'story' && storyLength(scene, sections) > 0) return 'story';
-  if (desktop === 'backdrop' || desktop === 'story' || mobile === 'backdrop') return 'backdrop';
-  if (
-    scene.preset === 'scroll_explainer' ||
-    (scene.preset === 'spatial_exhibit' && desktop !== 'split')
-  )
-    return 'after';
-  return desktop === 'split' ? 'split' : 'top';
 }
 
 function MenuIcon() {
@@ -876,7 +866,7 @@ function SiteHeader({ ctx }: { ctx: RenderContext }) {
 export function SitePage({ ctx }: SitePageProps) {
   const { doc, page } = ctx;
   const scene = page.scene;
-  const place = placement(scene, page.sections);
+  const place = scene ? placement(scene, page.sections) : null;
   const lead = place === 'story' ? storyLength(scene!, page.sections) : place ? 1 : 0;
   // Text over the 3D takes a color that reads on the scene's own background
   const over =
@@ -931,11 +921,19 @@ export function SitePage({ ctx }: SitePageProps) {
         className={place === 'story' ? 'site-story' : 'site-stage'}
         data-desktop={scene.display.desktop}
         data-mobile={scene.display.mobile}
+        data-room={roomSides(scene, page.sections).phone}
+        data-room-wide={roomSides(scene, page.sections).wide}
         style={
           {
             ...over,
             ...order(first[0]!),
-            '--scene-h': screens(scene.display.height ?? 100),
+            '--scene-h': screens(first[0]!.style?.minHeight ?? scene.display.height ?? 100),
+            '--scene-h-m': screens(
+              first[0]!.style?.mobile?.minHeight ??
+                first[0]!.style?.minHeight ??
+                scene.display.height ??
+                100,
+            ),
           } as CSSProperties
         }
       >
@@ -946,6 +944,9 @@ export function SitePage({ ctx }: SitePageProps) {
       </div>
     );
 
+  // Inside another page (studio, template, thumbnail) that page has the landmark and the way to it
+  const inside = ctx.editing || ctx.framed || ctx.thumbnail;
+  const Main = inside ? 'div' : 'main';
   return (
     <div
       className="site-root"
@@ -955,20 +956,22 @@ export function SitePage({ ctx }: SitePageProps) {
       data-header={over ? 'over' : undefined}
       lang={langOf(ctx)}
     >
-      <a className="site-skip" href="#site-main">
-        {str(ctx).skip}
-      </a>
+      {!inside && (
+        <a className="site-skip" href="#site-main">
+          {str(ctx).skip}
+        </a>
+      )}
       <div className="site-top" style={over as CSSProperties | undefined}>
         <SiteHeader ctx={ctx} />
       </div>
-      <main id="site-main" className="site-main">
+      <Main id={inside ? undefined : 'site-main'} className="site-main">
         {!title && <h1 className="site-visually-hidden">{page.title}</h1>}
         {scene && place === 'top' && <SceneSlot scene={scene} ctx={ctx} />}
         <div className="site-sections">
           {head}
           {rest.map((s, i) => render(s, i + lead))}
         </div>
-      </main>
+      </Main>
       <footer className="site-footer">
         <div className="site-container">
           <p>{str(ctx).copyright(doc.meta.name)}</p>

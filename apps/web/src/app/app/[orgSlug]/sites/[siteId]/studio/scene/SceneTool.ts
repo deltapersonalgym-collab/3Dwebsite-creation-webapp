@@ -250,10 +250,11 @@ export class SceneTool {
     const [scene, device, step] = [this.host.scene(), this.host.device(), this.host.step()];
     const view = cameraAt(scene, device, step);
     if (drag.kind === 'shift') {
-      const [sx, sy] = this.shift();
+      const [sx, sy] = (this.from ??= view.shift);
+      const height = r.height * this.engine.view().rise;
       this.show(
         cameraChanges(scene, device, step, {
-          shift: [sx + (dx / r.width) * 100, sy - (dy / r.height) * 100],
+          shift: [sx + (dx / r.width) * 100, sy - (dy / height) * 100],
         }),
       );
     } else
@@ -265,12 +266,8 @@ export class SceneTool {
       );
   }
 
-  /** Where the picture stands before a drag. The document may leave that to the layout. */
+  /** The shift before a drag. */
   private from: [number, number] | null = null;
-  private shift(): [number, number] {
-    this.from ??= this.engine.view().shift;
-    return this.from;
-  }
 
   private moveBody(drag: Extract<Drag, { kind: 'body' }>, p: ToolPointer) {
     const node = this.controls.object;

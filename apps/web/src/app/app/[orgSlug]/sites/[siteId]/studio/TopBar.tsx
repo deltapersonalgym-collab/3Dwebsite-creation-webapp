@@ -11,7 +11,7 @@ import { UI_LOCALE_LABELS, UI_LOCALES } from '@/i18n/locales';
 import { useDoc, useStudio } from './context';
 import { Segmented } from './controls';
 import { useShortcutText } from './panels/KeysPanel';
-import { MenuButton, type MenuItem } from './popover';
+import { MenuButton, type MenuItem } from '@/components/Popover';
 
 /** Languages are always written in themselves. */
 export const NATIVE: Record<SiteLang, string> = { ja: '日本語', en: 'English', ko: '한국어' };

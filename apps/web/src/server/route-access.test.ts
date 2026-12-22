@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 const API_CHECKS: [RegExp, RegExp][] = [
   [/^\/api\/v1\/ops\//, /\brequireOperator\(/],
   [/^\/api\/v1\/orgs\/\[orgId\]/, /\brequireOrg\(/],
-  [/^\/api\/v1\/share\/\[token\]\/assets\//, /\bshareViewer\(/],
+  [/^\/api\/v1\/share\/\[token\]\/(?:assets|stills)\//, /\bshareViewer\(/],
   [/^\/api\/ext\//, /\bauthenticateExtension\(/],
   [/^\/api\//, /\brequire(?:User|Login|Org|Operator)\(/],
 ];

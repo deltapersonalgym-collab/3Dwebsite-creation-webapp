@@ -8,7 +8,10 @@
 .site-root {
   container: site / inline-size;
   position: relative;
-  min-height: 100%;
+  /* The footer of a short page stands at the lower edge of the window */
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100 * var(--site-vh, 1svh));
   background: var(--site-bg);
   color: var(--site-text);
   font-family: var(--site-body-font);
@@ -31,6 +34,10 @@
 .site-root :focus-visible {
   outline: 2px solid var(--site-primary);
   outline-offset: 3px;
+}
+
+.site-main {
+  flex: 1 0 auto;
 }
 
 /* ---- Type ---- */
@@ -317,15 +324,20 @@ h1.site-heading {
 .site-section[data-variant='stack'] .site-hero {
   grid-template-columns: minmax(0, 1fr);
 }
+/* --size is what the type would like to be, --col the length of its line, --fit the widest part of the
+   text that has to stay in one piece (measure.ts). Places below only change the first two */
 .site-hero__heading {
+  --size: clamp(2.3em, 1em + 4.1cqi, 4.8em);
+  --col: min(var(--site-width), 100cqi - 2 * var(--site-pad));
   max-width: 13em;
-  font-size: calc(clamp(2.3em, 1em + 4.1cqi, 4.8em) * var(--site-heading-scale, 1) * var(--hs, 1));
-}
-.site-hero[data-media] .site-hero__heading,
-.site-split .site-hero__heading {
-  font-size: calc(
-    clamp(2.1em, 0.9em + 2.5cqi, 3.5em) * var(--site-heading-scale, 1) * var(--hs, 1)
+  font-size: min(
+    calc(var(--size) * var(--site-heading-scale, 1) * var(--hs, 1)),
+    calc(var(--col) / var(--fit, 1))
   );
+}
+:where(.site-hero[data-media], .site-split) .site-hero__heading {
+  --size: clamp(2.1em, 0.9em + 2.5cqi, 3.5em);
+  --col: calc((min(var(--site-width), 100cqi - 2 * var(--site-pad)) - var(--gap, 56px)) / 2);
 }
 .site-hero__sub {
   max-width: 34em;
@@ -769,6 +781,45 @@ h1.site-heading {
 .site-scene:not([data-layout='block']) .site-scene__poster img {
   object-fit: cover;
 }
+/*
+ * Drawn by the engine with room around the subject (scene/stills.ts). --x and --y say how much the
+ * picture shows, in heights that the camera's angle covers; --unit is that height on this screen, as in
+ * fov() of the engine. --rise is where the subject stands in the picture, --dx and --dy are the engine's
+ * shift. So the 3D appears exactly on top of the picture. The outer values keep the area covered.
+ */
+.site-scene .site-scene__poster[data-still] {
+  container-type: size;
+  overflow: hidden;
+}
+.site-scene .site-scene__poster[data-still] img {
+  --x: var(--wide-x);
+  --y: var(--wide-y);
+  --rise: var(--wide-rise);
+  --dx: var(--wide-dx);
+  --dy: var(--wide-dy);
+  --unit: max(min(100cqh, 100cqw / 0.82), 100cqw / var(--x), 100cqh / var(--y));
+  --w: calc(var(--x) * var(--unit));
+  --h: calc(var(--y) * var(--unit));
+  position: absolute;
+  left: clamp(100cqw - var(--w), (100cqw - var(--w)) / 2 + var(--dx) * 1cqw, 0px);
+  top: clamp(100cqh - var(--h), 50cqh - var(--rise) * var(--h) - var(--dy) * 1cqh, 0px);
+  width: var(--w);
+  max-width: none;
+  height: var(--h);
+  object-fit: cover;
+}
+@container site (max-width: 640px) {
+  .site-scene .site-scene__poster[data-still] img {
+    --x: var(--phone-x);
+    --y: var(--phone-y);
+    --rise: var(--phone-rise);
+    --dx: var(--phone-dx);
+    --dy: var(--phone-dy);
+  }
+}
+.site-scene__room {
+  display: none;
+}
 .site-scene__placeholder {
   width: 100%;
   height: 100%;
@@ -982,14 +1033,72 @@ h1.site-heading {
   aspect-ratio: auto;
 }
 /* The other half of a wide screen belongs to the subject */
-.site-stage[data-desktop='backdrop'] > .site-section:not([data-text='center']) .site-hero__heading {
-  max-width: min(13em, 52cqi);
+:where(.site-stage[data-desktop='backdrop'] > .site-section:not([data-text='center']))
+  .site-hero__heading {
+  --col: 52cqi;
+  max-width: min(13em, var(--col));
 }
 .site-stage[data-desktop='backdrop'] > .site-section:not([data-text='center']) .site-hero__sub {
   max-width: min(30em, 40cqi);
 }
-.site-stage > .site-section[data-text='center'] .site-hero__heading {
-  max-width: 76cqi;
+:where(.site-stage > .site-section[data-text='center']) .site-hero__heading {
+  --col: 86cqi;
+  max-width: min(16em, var(--col));
+}
+/*
+ * Text in the middle, at the upper or lower edge: it takes the height it needs, and the subject gets the
+ * room that is left. All of them lie on the same two rows, so the picture and the engine read that room
+ * from the layout. Phones do the same further down. Without subgrid the subject is moved by a fixed
+ * share instead.
+ */
+@supports (grid-template-rows: subgrid) {
+  @container site (width > 640px) {
+    .site-stage[data-room-wide] {
+      min-height: var(--scene-h);
+    }
+    .site-stage[data-room-wide='above'] {
+      --room: 1;
+      --text: 2;
+      --room-margin: 76px 0 0;
+      grid-template-rows: minmax(calc(46 * var(--site-vh, 1svh)), 1fr) auto;
+    }
+    .site-stage[data-room-wide='below'] {
+      --room: 2;
+      --text: 1;
+      --room-margin: 12px 0 24px;
+      grid-template-rows: auto minmax(calc(42 * var(--site-vh, 1svh)), 1fr);
+    }
+    .site-stage[data-room-wide] > *,
+    .site-stage[data-room-wide] :is(.site-scene, .site-scene__viewport, .site-scene__stage) {
+      display: grid;
+      grid-area: 1 / 1 / -1;
+      grid-template-rows: subgrid;
+      grid-template-columns: minmax(0, 1fr);
+      height: auto;
+      min-height: 0;
+    }
+    .site-stage[data-room-wide] > .site-section > .site-container {
+      grid-row: var(--text);
+    }
+    .site-stage[data-room-wide] .site-scene__viewport {
+      overflow: clip;
+    }
+    .site-stage[data-room-wide] .site-scene__stage {
+      position: relative;
+    }
+    .site-stage[data-room-wide] :is(.site-scene__room, .site-scene__poster[data-still]) {
+      display: block;
+      position: relative;
+      inset: auto;
+      grid-area: var(--room) / 1;
+      margin: var(--room-margin);
+      overflow: visible;
+    }
+    .site-stage[data-room-wide] .site-scene__poster[data-still] img {
+      --unit: min(100cqw / 1.25, 140cqh);
+      top: calc(50cqh - var(--rise) * var(--h) - var(--wide-own) * 1cqh);
+    }
+  }
 }
 /* Text lets drags through to the 3D behind it, except where there is something to read or press */
 :is(.site-stage, .site-story) > .site-section,
@@ -1061,13 +1170,10 @@ h1.site-heading {
 /* ---- Phones ---- */
 /* Small laptops and tablets: the heading shares the width with the subject */
 @container site (max-width: 1180px) {
-  .site-stage[data-desktop='backdrop']
-    > .site-section:not([data-text='center'])
+  :where(.site-stage[data-desktop='backdrop'] > .site-section:not([data-text='center']))
     .site-hero__heading {
-    max-width: 47cqi;
-    font-size: calc(
-      clamp(2.1em, 0.5em + 3.7cqi, 4.2em) * var(--site-heading-scale, 1) * var(--hs, 1)
-    );
+    --size: clamp(2.1em, 0.5em + 3.7cqi, 4.2em);
+    --col: 47cqi;
   }
 }
 
@@ -1128,8 +1234,13 @@ h1.site-heading {
   .site-root h1.site-heading {
     font-size: calc(1.95em * var(--site-heading-scale, 1) * var(--hs-m, min(var(--hs, 1), 1.3)));
   }
-  .site-hero__heading.site-hero__heading.site-hero__heading {
-    font-size: calc(2.05em * var(--site-heading-scale, 1) * var(--hs-m, min(var(--hs, 1), 1.35)));
+  .site-hero__heading {
+    --size: 2.05em;
+    --col: calc(100cqi - 2 * var(--site-pad));
+    font-size: min(
+      calc(var(--size) * var(--site-heading-scale, 1) * var(--hs-m, min(var(--hs, 1), 1.35))),
+      calc(var(--col) / var(--fit, 1))
+    );
   }
   .site-hero__sub {
     font-size: 1.0625em;
@@ -1170,8 +1281,10 @@ h1.site-heading {
   .site-actions {
     margin-top: 28px;
   }
+  /* Side by side where both fit, otherwise each on a line of its own */
   .site-actions .site-btn {
-    flex: 1 1 100%;
+    flex: 1 1 auto;
+    padding-inline: 22px;
   }
   .site-section .site-grid,
   .site-section[data-cols] .site-grid,
@@ -1268,7 +1381,56 @@ h1.site-heading {
   /* Behind the text on phones: the subject above, the text at the lower edge */
   .site-stage[data-mobile='backdrop'] > .site-section {
     align-items: var(--va-m, end);
+    min-height: var(--scene-h-m);
     padding-bottom: 36px;
+  }
+  /* The subject gets the room that the text leaves, as on wide screens above */
+  @supports (grid-template-rows: subgrid) {
+    .site-stage[data-room='above'] {
+      --room: 1;
+      --text: 2;
+      --room-margin: 56px 0 0;
+      grid-template-rows: minmax(calc(34 * var(--site-vh, 1svh)), 1fr) auto;
+    }
+    .site-stage[data-room='below'] {
+      --room: 2;
+      --text: 1;
+      --room-margin: 0;
+      grid-template-rows: auto minmax(calc(34 * var(--site-vh, 1svh)), 1fr);
+    }
+    .site-stage[data-room] > *,
+    .site-stage[data-room] :is(.site-scene, .site-scene__viewport, .site-scene__stage) {
+      display: grid;
+      grid-area: 1 / 1 / -1;
+      grid-template-rows: subgrid;
+      grid-template-columns: minmax(0, 1fr);
+      height: auto;
+      min-height: 0;
+    }
+    .site-stage[data-room] {
+      min-height: var(--scene-h-m);
+    }
+    .site-stage[data-room] > .site-section > .site-container {
+      grid-row: var(--text);
+    }
+    .site-stage[data-room] .site-scene__viewport {
+      overflow: clip;
+    }
+    .site-stage[data-room] .site-scene__stage {
+      position: relative;
+    }
+    .site-stage[data-room] :is(.site-scene__room, .site-scene__poster[data-still]) {
+      display: block;
+      position: relative;
+      inset: auto;
+      grid-area: var(--room) / 1;
+      margin: var(--room-margin);
+      overflow: visible;
+    }
+    .site-stage[data-room] .site-scene__poster[data-still] img {
+      --unit: max(80cqw, min(100cqw / 0.82, 140cqh));
+      top: calc(50cqh - var(--rise) * var(--h) - var(--phone-own) * 1cqh);
+    }
   }
   .site-story:not([data-mobile='backdrop']) > .site-story__layer {
     display: contents;
@@ -1300,6 +1462,15 @@ h1.site-heading {
     width: 44px;
     min-height: 44px;
     border-color: transparent;
+  }
+  @supports (grid-template-rows: subgrid) {
+    .site-stage[data-room] .site-scene__button--icon {
+      position: relative;
+      inset: auto;
+      grid-area: var(--room) / 1;
+      place-self: end;
+      margin: 0 12px 4px 0;
+    }
   }
 
   .site-scene--scroll_explainer[data-layout='block'] {

@@ -1,0 +1,23 @@
+.vx-sitethumb {
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--vx-panel);
+  border-radius: var(--vx-radius);
+}
+/* A hairline over the picture, so that white and black sites both end somewhere */
+.vx-sitethumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: inherit;
+  transition: border-color 0.12s var(--vx-ease);
+}
+.vx-fitscale {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}

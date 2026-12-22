@@ -130,7 +130,7 @@ export interface CameraView {
   azimuth: number;
   elevation: number;
   distance: number;
-  /** Where the picture lands in the view, in percent of its size. */
+  /** How far the picture is moved from where the layout puts it, in percent of the view. */
   shift: [number, number];
 }
 

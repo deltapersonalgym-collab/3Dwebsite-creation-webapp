@@ -28,7 +28,7 @@ import {
 } from '../controls';
 import { AssetField, useLibrary } from '../library';
 import { stillUrl } from '../panels/AddPanel';
-import { Popover } from '../popover';
+import { Popover } from '@/components/Popover';
 import {
   ownPose,
   stepIndex,

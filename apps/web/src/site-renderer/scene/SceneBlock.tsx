@@ -12,6 +12,8 @@ import {
 import { SITE_STRINGS, type SceneStrings } from '../strings';
 import type { Shifts } from './compose';
 import type { EngineInfo, EngineSettings, HotspotPosition, SceneEngine } from './engine';
+import { Poster } from './Poster';
+import { stillSpots, type Stills } from './stills';
 
 /**
  * How the 3D sits on the page.
@@ -30,6 +32,10 @@ export interface SceneBlockProps {
   /** 代替画像の幅違いの版（公開版だけ）と表示幅の目安 */
   posterSrcSet?: string | null;
   posterSizes?: string;
+  /** Pictures of the scene itself, for scenes without a chosen image. */
+  stills?: Stills | null;
+  /** The page is drawn at another width than the browser window has (studio). */
+  scaled?: boolean;
   /** 素材なし（仮の形）または汎用素材のとき「イメージ」を表示する */
   illustrative: boolean;
   hotspotHrefs: Record<string, string>;
@@ -66,6 +72,21 @@ function hasWebGL(): boolean {
   }
 }
 
+/**
+ * The page has loaded and the browser has a moment. With a picture in place there is no hurry: text
+ * and buttons come first, and the 3D takes over from the picture.
+ */
+function settled(): Promise<void> {
+  return new Promise((ok) => {
+    const idle = () =>
+      'requestIdleCallback' in window
+        ? window.requestIdleCallback(() => ok(), { timeout: 800 })
+        : setTimeout(ok, 200);
+    if (document.readyState === 'complete') idle();
+    else window.addEventListener('load', idle, { once: true });
+  });
+}
+
 /** Nearest ancestor that scrolls (the studio's canvas), or null when the window does. */
 function scroller(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p && p !== document.body; p = p.parentElement)
@@ -98,6 +119,8 @@ export function SceneBlock(props: SceneBlockProps) {
   const S = props.strings ?? SITE_STRINGS.ja.scene;
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const roomRef = useRef<HTMLDivElement>(null);
+  const roomy = !!(props.shifts?.rooms.wide || props.shifts?.rooms.phone);
   const stepsRef = useRef<HTMLOListElement>(null);
   const engineRef = useRef<SceneEngine | null>(null);
   const [narrow, setNarrow] = useState(false);
@@ -116,6 +139,7 @@ export function SceneBlock(props: SceneBlockProps) {
     null,
   );
 
+  const pictured = !!props.posterUrl || !!props.stills;
   const posterOnly = narrow && scene.display.mobile === 'poster';
   const motion = !still && !reduced && !paused && !hold && !(narrow && scene.mobile?.disableMotion);
   const objects = (scene.objects ?? []).filter((o) => !o.hidden);
@@ -163,6 +187,7 @@ export function SceneBlock(props: SceneBlockProps) {
     });
     ro.observe(page);
     if (page !== root) ro.observe(root);
+    if (roomRef.current) ro.observe(roomRef.current);
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     setReduced(mq.matches);
     const onChange = () => setReduced(mq.matches);
@@ -171,7 +196,7 @@ export function SceneBlock(props: SceneBlockProps) {
       ro.disconnect();
       mq.removeEventListener('change', onChange);
     };
-  }, []);
+  }, [roomy]);
 
   // 画面に近づいたら読み込み、見えない間は描画を止める
   useEffect(() => {
@@ -210,7 +235,8 @@ export function SceneBlock(props: SceneBlockProps) {
     };
     setState('loading');
     setReason(null);
-    import('./engine')
+    (props.preview || !pictured ? Promise.resolve() : settled())
+      .then(() => import('./engine'))
       .then(({ createEngine }) => {
         if (cancelled || !stageRef.current) return;
         const engine = createEngine(stageRef.current, settingsRef.current, {
@@ -336,7 +362,7 @@ export function SceneBlock(props: SceneBlockProps) {
     return () => window.removeEventListener('pointermove', move);
   }, [follows, state]);
 
-  const fallbackByError = modelError && !!props.posterUrl;
+  const fallbackByError = modelError && pictured;
   const shownState: State = fallbackByError ? 'fallback' : state;
   const interactive = shownState === 'ready';
   const overlay = interactive && spots.length > 0 && (!narrow || layout !== 'block');
@@ -484,21 +510,16 @@ export function SceneBlock(props: SceneBlockProps) {
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
         >
-          <figure className="site-scene__poster">
-            {props.posterUrl ? (
-              // 最初の画面に入るため先に読む（LCP の候補）
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={props.posterUrl}
-                srcSet={props.posterSrcSet ?? undefined}
-                sizes={props.posterSrcSet ? props.posterSizes : undefined}
-                alt=""
-                fetchPriority="high"
-              />
-            ) : (
-              <div className="site-scene__placeholder" />
-            )}
-          </figure>
+          <Poster
+            image={props.posterUrl}
+            srcSet={props.posterSrcSet}
+            sizes={props.posterSizes}
+            stills={props.stills}
+            at={stillSpots(scene, props.shifts)}
+            narrow={props.scaled ? narrow : undefined}
+          />
+          {/* The part of a phone that the text leaves free. The engine measures it */}
+          {roomy && <div ref={roomRef} className="site-scene__room" />}
           {props.illustrative && <span className="site-scene__badge">{S.badge}</span>}
         </div>
         {overlay && hotspotList}
@@ -552,7 +573,7 @@ export function SceneBlock(props: SceneBlockProps) {
       )}
       {props.preview && modelError && (
         <p className="site-note" role="status">
-          {props.posterUrl ? S.modelErrorPoster : S.modelErrorShape}
+          {pictured ? S.modelErrorPoster : S.modelErrorShape}
         </p>
       )}
       {listed.length > 0 && (

@@ -16,7 +16,7 @@ import { Icon } from '@/components/Icon';
 import { useLocale, useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
 import { useDoc, useStudio } from '../context';
-import { MenuButton } from '../popover';
+import { MenuButton } from '@/components/Popover';
 import { SeePlans } from '../SeePlans';
 import { NATIVE } from '../TopBar';
 

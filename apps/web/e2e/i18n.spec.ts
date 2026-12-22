@@ -74,7 +74,7 @@ async function chromeText(page: Page) {
     const clone = document.body.cloneNode(true) as HTMLElement;
     clone
       .querySelectorAll(
-        '[data-testid="preview"], .vx-sitecard__thumb, script, style, [data-user-content], .vx-sitecard__title, option',
+        '[data-testid="preview"], .vx-sitethumb, script, style, [data-user-content], .vx-sitecard h2, option',
       )
       .forEach((n) => n.remove());
     return clone.innerText;
@@ -114,12 +114,14 @@ test('韓国語の管理画面で、英語だけのサイトを新規に作る�
     await page.goto(await verifyEmailUrl(email));
     await expect(page.locator('.adm-alert--ok')).toBeVisible();
     await page.goto(appUrl);
-    await expect(page.getByRole('heading', { name: '사이트', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '첫 사이트 만들기', level: 1 })).toBeVisible();
 
     // 英語のサイトを作る（サイトの言語は管理画面の言語と別に選ぶ）
-    await page.getByLabel('사이트 이름').fill('Hikari Lighting');
-    await page.getByLabel('사이트 언어').selectOption('en');
-    await page.getByRole('button', { name: '사이트 만들기' }).click();
+    await page.getByRole('button', { name: '빈 페이지 템플릿 열기' }).click();
+    const start = page.getByRole('dialog', { name: '빈 페이지', exact: true });
+    await start.getByLabel('사이트 이름').fill('Hikari Lighting');
+    await start.getByLabel('사이트 언어').selectOption('en');
+    await start.getByRole('button', { name: '사이트 만들기' }).click();
     await page.waitForURL(/\/sites\/[^/]+$/);
     const studio = new Studio(page);
     await expect(studio.preview).toBeVisible();
@@ -294,6 +296,7 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     await studio.undo();
     await expect(sub).toHaveText(original);
     await page.reload();
+    await studio.ready();
     await page.getByTestId('edit-lang').selectOption('ko');
     await expect(sub).toHaveText(original);
   });
@@ -382,6 +385,7 @@ test('管理画面を3言語で開き、辞書にないキー・ほかの言語�
   const cookies = (await request.storageState()).cookies;
   const screens: [string, string][] = [
     ['sites', `/app/${org.slug}`],
+    ['new-site', `/app/${org.slug}/new`],
     ['studio', `/app/${org.slug}/sites/${site.siteId}`],
     ['publish', `/app/${org.slug}/sites/${site.siteId}/publish`],
     ['facts', `/app/${org.slug}/sites/${site.siteId}/facts`],

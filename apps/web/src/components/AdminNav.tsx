@@ -60,7 +60,7 @@ export function AdminShell({
       href: base,
       label: t('nav.sites'),
       icon: 'sites',
-      match: (p) => p === base || p.startsWith(`${base}/sites`),
+      match: (p) => p === base || p === `${base}/new` || p.startsWith(`${base}/sites`),
     },
     {
       href: `${base}/assets`,

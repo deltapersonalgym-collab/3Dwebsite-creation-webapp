@@ -22,7 +22,7 @@ import { useDoc, useStudio } from '../context';
 import { Segmented, SelectField, SwitchField, TextField, VectorField } from '../controls';
 import { AssetField, AssetGrid, AssetThumb, useLibrary } from '../library';
 import { BUTTON_PATH, IMAGE_PATH, ITEM_PATH, OVERLAY_PATH, readPath, textFieldsOf } from '../model';
-import { Popover } from '../popover';
+import { Popover } from '@/components/Popover';
 import { CtaFields, LinkFields, ListFields, newItemId, useSectionEdit, useWords } from './fields';
 
 type Of<T extends Section['type']> = Extract<Section, { type: T }>;

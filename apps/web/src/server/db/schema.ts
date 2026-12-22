@@ -18,6 +18,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { EditOp, SiteDocument } from '@mirai/site-schema';
 import type { UiLocale } from '../../i18n/locales';
+import { STILL_KINDS, type StillKind } from '../../site-renderer/scene/stills';
 import {
   BILLING_INTERVALS,
   PAID_PLAN_KEYS,
@@ -494,6 +495,44 @@ export const assetVersions = pgTable(
   ],
 );
 export type AssetVersion = typeof assetVersions.$inferSelect;
+
+/**
+ * Pictures of 3D scenes, drawn in the browser of a member (services/stills.ts). Everything can be made again, so rows
+ * may go at any time. A published site keeps copies of its own.
+ */
+export const sceneStills = pgTable(
+  'scene_stills',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    /** ID of the scene inside the document */
+    sceneId: text('scene_id').notNull(),
+    kind: text('kind').$type<StillKind>().notNull(),
+    /** SHA-256 of everything the picture depends on (stillSource) */
+    hash: text('hash').notNull(),
+    storageKey: text('storage_key').notNull(),
+    sha256: text('sha256').notNull(),
+    size: integer('size').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    /** Drawn by someone who may publish. Only these go into a published site */
+    trusted: boolean('trusted').notNull().default(false),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('scene_stills_site_uq').on(t.siteId, t.hash, t.kind),
+    index('scene_stills_scene_idx').on(t.siteId, t.sceneId, t.createdAt),
+    index('scene_stills_org_idx').on(t.orgId),
+    check('scene_stills_kind_ck', sql`${t.kind} in (${sqlList(STILL_KINDS)})`),
+  ],
+);
+export type SceneStill = typeof sceneStills.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // 監査履歴・送信メール（M02）

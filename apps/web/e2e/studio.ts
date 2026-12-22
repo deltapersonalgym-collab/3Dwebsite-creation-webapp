@@ -3,6 +3,19 @@ import { expect, type Locator, type Page } from '@playwright/test';
 type Tool = '追加' | '構成' | '素材' | 'AI' | 'デザイン' | '言語' | '履歴';
 
 /**
+ * Opens the page of a starting point for a new site. Without a site the dashboard shows them, later the
+ * button on it does.
+ */
+export async function openTemplate(page: Page, template = '白紙'): Promise<Locator> {
+  const start = page.getByRole('link', { name: 'サイトを作成' });
+  const card = page.getByRole('button', { name: `${template}の見本を開く` });
+  await expect(start.or(card)).toBeVisible();
+  if (await start.isVisible()) await start.click();
+  await card.click();
+  return page.getByRole('dialog', { name: template, exact: true });
+}
+
+/**
  * Drives the studio the way a person does, on a PC and on a phone (390 px).
  *
  * The bar is on top. The tools on the left edge open one panel at a time beside them, and the

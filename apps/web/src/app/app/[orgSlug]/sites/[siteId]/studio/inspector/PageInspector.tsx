@@ -8,7 +8,7 @@ import { pageDescription, pageTitle } from '@/site-renderer/page-text';
 import { useDoc, useStudio } from '../context';
 import { Fold, Group, SelectField, SwitchField, TextField } from '../controls';
 import { SLUG } from '../panels/AddPageForm';
-import { MenuButton } from '../popover';
+import { MenuButton } from '@/components/Popover';
 
 const KINDS = ['product', 'service', 'case', 'about', 'contact', 'custom'] as const;
 const MENU_MAX = 12;

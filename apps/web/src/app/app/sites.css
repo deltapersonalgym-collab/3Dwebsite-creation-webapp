@@ -1,83 +1,170 @@
-/* The list of sites: the real front page of each one, drawn small */
-.vx-create {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
+/*
+ * The list of sites: the first view of each one, drawn small (components/SiteThumb.tsx). The drawn site
+ * has headings, paragraphs and links of its own, so rules for the card name its own parts only.
+ */
+.vx-sites {
+  max-width: 1480px;
 }
-.vx-create .adm-field:first-child {
-  min-width: 260px;
+.vx-sites > .adm-pagehead {
+  align-items: center;
 }
-.vx-create .adm-alert {
-  flex-basis: 100%;
+.vx-sitesearch {
+  position: relative;
+  display: block;
+  width: min(320px, 100%);
+  margin-bottom: 24px;
+}
+.vx-sitesearch svg {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  color: var(--vx-text-3);
+  pointer-events: none;
+}
+.vx-sitesearch input {
+  padding-left: 34px;
 }
 .vx-sitegrid {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 32px 24px;
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: 40px 24px;
 }
 .vx-sitecard {
-  display: grid;
-  gap: 12px;
-  align-content: start;
-}
-.vx-sitecard__thumb {
-  display: block;
   position: relative;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  background: var(--vx-panel);
-  border-radius: var(--vx-radius);
 }
-/* A hairline over the picture, so that white and black sites both end somewhere */
-.vx-sitecard__thumb::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  border-radius: inherit;
-  pointer-events: none;
-  transition: border-color 0.12s var(--vx-ease);
-}
-.vx-sitecard:hover .vx-sitecard__thumb::after {
-  border-color: rgb(255 255 255 / 0.4);
-}
-/* Drawn 1280px wide and scaled to the card: the composition depends on the design width */
-.vx-sitecard__render {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform-origin: top left;
-  pointer-events: none;
+.vx-sitecard:hover .vx-sitethumb::after {
+  border-color: rgb(255 255 255 / 0.45);
 }
 .vx-sitecard__body {
   display: grid;
-  gap: 4px;
-  align-content: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  padding-top: 12px;
 }
-.vx-sitecard__title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.vx-sitecard__title a {
+.vx-sitecard__body > h2 {
+  margin: 0;
+  overflow: hidden;
   font-size: 15px;
   font-weight: 500;
-  color: var(--vx-text);
-  text-decoration: none;
-  overflow: hidden;
+  line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vx-sitecard__actions {
-  margin-top: 8px;
+.vx-sitecard__body > h2 a {
+  color: var(--vx-text);
+  text-decoration: none;
 }
-.vx-sitecard__hit {
+/* The whole card opens the site */
+.vx-sitecard__body > h2 a::after {
+  content: '';
   position: absolute;
   inset: 0;
-  z-index: 1;
+  border-radius: var(--vx-radius);
+}
+.vx-sitecard__body > h2 a:focus-visible {
+  outline: none;
+}
+.vx-sitecard__body > h2 a:focus-visible::after {
+  outline: 2px solid var(--vx-select);
+  outline-offset: 4px;
+}
+.vx-sitecard__body > p {
+  grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+.vx-sitecard .vx-iconbtn {
+  position: relative;
+  grid-area: 1 / 2 / span 2;
+  margin: -4px -6px 0 0;
+}
+.vx-sitecard__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.vx-sitecard__status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vx-text-3);
+}
+[data-status='published'] .vx-sitecard__status::before {
+  background: var(--vx-ok);
+}
+[data-status='changed'] .vx-sitecard__status::before {
+  background: var(--vx-warn);
+}
+
+/* ---- Out of use ---- */
+.vx-archived {
+  margin-top: 56px;
+  border-top: 1px solid var(--vx-line);
+}
+.vx-archived summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 16px 8px 16px 0;
+  color: var(--vx-text-2);
+  list-style: none;
+  cursor: pointer;
+}
+.vx-archived summary::-webkit-details-marker {
+  display: none;
+}
+.vx-archived summary:hover {
+  color: var(--vx-text);
+}
+.vx-archived summary svg {
+  transition: transform 0.12s var(--vx-ease);
+}
+.vx-archived[open] summary svg {
+  transform: rotate(90deg);
+}
+.vx-archived summary span {
+  color: var(--vx-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.vx-archived p {
+  margin: 0 0 12px;
+}
+.vx-archived ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.vx-archived li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 24px;
+  min-height: 48px;
+  padding-block: 6px;
+  border-top: 1px solid var(--vx-line);
+}
+/* What just happened, with the way back */
+.vx-undo {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 48px);
+  padding: 8px 8px 8px 16px;
+  background: #161616;
+  border: 1px solid var(--vx-line-strong);
+  border-radius: var(--vx-radius);
+  box-shadow: var(--vx-float);
 }

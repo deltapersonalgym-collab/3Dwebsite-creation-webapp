@@ -32,6 +32,7 @@ const P = {
   chevronLeft: 'M12 5.5L7.5 10l4.5 4.5',
   close: 'M5 5l10 10M15 5L5 15',
   plus: 'M10 4v12M4 10h12',
+  archive: 'M3 3.5h14v4H3zM4.5 7.5v9h11v-9M8 10.5h4',
   trash: 'M4 5.5h12M8 5.5V3.5h4v2M5.5 5.5l.8 11h7.4l.8-11',
   drag: 'M7.5 5h.01M12.5 5h.01M7.5 10h.01M12.5 10h.01M7.5 15h.01M12.5 15h.01',
   lock: 'M5 9h10v8H5zM7 9V6.5a3 3 0 016 0V9',

@@ -8,6 +8,7 @@ import { PartAiProvider } from './studio/inspector/part-ai';
 import { Bands, Notices } from './studio/Notices';
 import { LeftPanel, Rail } from './studio/Rail';
 import { useShortcuts } from './studio/shortcuts';
+import { useStills } from './studio/stills';
 import { TopBar } from './studio/TopBar';
 import './studio/studio.css';
 
@@ -33,12 +34,15 @@ const stay = (e: DragEvent) => {
 function Shell() {
   const s = useStudio();
   useShortcuts();
-  // The page answers from here on, and has taken the layout for its width
+  useStills();
+  // The page answers from here on, and has taken the layout for its width. Until then nothing may be
+  // chosen: a language picked too early would show in the bar while another one is edited
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   return (
     <div
       className="vx-studio"
+      inert={!ready}
       data-ready={ready || undefined}
       data-narrow={s.narrow || undefined}
       data-playing={s.playing || undefined}

@@ -65,7 +65,7 @@ describe('構造化データ', () => {
       type: 'faq',
       props: { items: [{ id: 'itm_faq0000001', question: '納期は？', answer: '2週間です。' }] },
     });
-    const graph = structuredData({ doc, page: home, assetPath: () => null });
+    const graph = structuredData({ doc, page: home, assets: { url: () => null } });
     expect(graph.find((g) => (g as { '@type': string })['@type'] === 'FAQPage')).toMatchObject({
       mainEntity: [{ name: '納期は？', acceptedAnswer: { text: '2週間です。' } }],
     });

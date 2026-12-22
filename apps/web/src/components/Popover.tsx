@@ -11,7 +11,9 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Icon, type IconName } from '@/components/Icon';
+import { Icon, type IconName } from './Icon';
+import './iconbtn.css';
+import './popover.css';
 
 export type Side = 'below' | 'left' | 'right' | 'above';
 

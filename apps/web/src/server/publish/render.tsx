@@ -7,25 +7,31 @@ import {
   type SiteLang,
 } from '@mirai/site-schema';
 import { renderToString } from 'react-dom/server';
+import type { Stills } from '@/site-renderer/scene/stills';
 import { scriptJson, SitePage } from '@/site-renderer/SitePage';
+import { colorScheme } from '@/site-renderer/tone';
 import { HEAD_MARK } from './constants';
 import {
   ORIGIN_MARK,
   pageDescription,
+  pageImage,
   pagePath,
   pageTitle,
-  representativeImage,
   structuredData,
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-22.1-stage';
+export const RENDERER_VERSION = 'static-2026-12-22.2-stills';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
   illustrative(ref: AssetRef): boolean;
   /** 写真の幅違いの版（srcset の値）。版がなければ null */
   srcSet?(ref: AssetRef): string | null;
+  /** Pictures of a scene for the moment before the 3D runs */
+  stills?(sceneId: string): Stills | null;
+  /** Picture of a scene in the size that shared links show */
+  sceneCard?(sceneId: string): string | null;
 }
 
 export interface PageRenderInput {
@@ -61,8 +67,7 @@ function head(input: PageRenderInput, extra: string[]): string {
   const { doc, page, runtime, assets } = input;
   const title = pageTitle(doc, page);
   const description = pageDescription(doc, page).text;
-  const imageRef = representativeImage(doc, page);
-  const imagePath = imageRef ? assets.url(imageRef) : null;
+  const imagePath = pageImage(doc, page, assets);
   const image = imagePath ? `${ORIGIN_MARK}${imagePath}` : null;
   const lang = input.lang ?? defaultLang(doc);
   const langs = input.publishedLangs ?? [lang];
@@ -71,7 +76,7 @@ function head(input: PageRenderInput, extra: string[]): string {
     : structuredData({
         doc,
         page,
-        assetPath: (ref) => assets.url(ref),
+        assets,
         lang,
         pathOf: (slug) => pathIn(input, lang, slug),
       });
@@ -103,7 +108,7 @@ function head(input: PageRenderInput, extra: string[]): string {
     ...alternates,
     image ? `<meta property="og:image" content="${escapeHtml(image)}">` : '',
     `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
-    `<meta name="theme-color" content="${escapeHtml(doc.theme.colors.primary)}">`,
+    `<meta name="theme-color" content="${escapeHtml(doc.theme.colors.background)}">`,
     ...runtime.styles.map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`),
     graph.length > 0
       ? `<script type="application/ld+json">${scriptJson({ '@context': 'https://schema.org', '@graph': graph })}</script>`
@@ -114,8 +119,11 @@ function head(input: PageRenderInput, extra: string[]): string {
 }
 
 function documentHtml(input: PageRenderInput, body: string, extraHead: string[] = []): string {
+  // Seen beyond the ends of the page, and behind it before the styles arrive
+  const { background } = input.doc.theme.colors;
+  const canvas = `background:${background};color-scheme:${colorScheme(background)}`;
   return (
-    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(input.doc)}" data-mirai-vendor="${escapeHtml(input.runtime.vendorBase)}">` +
+    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(input.doc)}" data-mirai-vendor="${escapeHtml(input.runtime.vendorBase)}" style="${escapeHtml(canvas)}">` +
     `${HEAD_MARK}${head(input, extraHead)}</head><body>${body}</body></html>`
   );
 }
@@ -140,6 +148,7 @@ export function renderPublishedPage(input: PageRenderInput): string {
         languages: langs.map((l) => ({ lang: l, href: pathIn(input, l, page.slug) })),
         assetUrl: (ref) => assets.url(ref),
         assetSrcSet: (ref) => assets.srcSet?.(ref) ?? null,
+        stills: (id) => assets.stills?.(id) ?? null,
         isIllustrative: (ref) => assets.illustrative(ref),
         pageHref: (id) => pathIn(input, lang, doc.pages.find((p) => p.id === id)?.slug ?? ''),
         formAction: (sectionId) => `/_m/f/${sectionId}${isDefault ? '' : `?l=${lang}`}`,

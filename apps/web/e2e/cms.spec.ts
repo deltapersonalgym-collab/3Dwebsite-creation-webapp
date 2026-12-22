@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { Studio } from './studio';
+import { openTemplate, Studio } from './studio';
 
 // M02 の実演：2組織で別サイトを作成し、保存・再読込・編集競合・組織間分離を確認する。
 // あわせて R02 の CMS 部分（モバイルのみの並び替え、事例ページ追加、取り消し、2タブ編集）を通常のUIで操作する。
@@ -22,8 +22,9 @@ async function signUp(page: Page, orgName: string): Promise<string> {
 }
 
 async function createSite(page: Page, name: string): Promise<{ url: string; siteId: string }> {
-  await page.getByLabel('サイト名').fill(name);
-  await page.getByRole('button', { name: 'サイトを作成' }).click();
+  const start = await openTemplate(page);
+  await start.getByLabel('サイト名').fill(name);
+  await start.getByRole('button', { name: 'サイトを作成' }).click();
   await page.waitForURL(/\/sites\/[^/]+$/);
   await expect(page.getByTestId('preview')).toBeVisible();
   const url = page.url();
@@ -244,8 +245,12 @@ test('未ログインで管理画面を開くとログインへ移動し、ロ�
     await fresh.page.getByLabel('パスワード').fill(PASSWORD);
     await fresh.page.getByRole('button', { name: 'ログイン' }).click();
     await fresh.page.waitForURL(new RegExp(`/app/${org.slug}$`));
-    await expect(fresh.page.getByRole('heading', { name: 'サイト', level: 1 })).toBeVisible();
-    await expect(fresh.page.getByText('ログイン確認社 のサイト')).toBeVisible();
+    // An organization without a site starts with the templates, in its own name
+    await expect(
+      fresh.page.getByRole('heading', { name: '最初のサイトを作成', level: 1 }),
+    ).toBeVisible();
+    await expect(fresh.page.locator('.vx-sitethumb').first()).toContainText('ログイン確認社');
+    await expect(fresh.page.getByLabel('組織を切り替える')).toHaveText('ログイン確認社');
   } finally {
     await fresh.context.close();
   }

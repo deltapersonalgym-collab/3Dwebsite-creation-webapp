@@ -14,7 +14,7 @@ import { useLabels } from '@/i18n/labels';
 import { useActions } from '../actions';
 import { useDoc, useStudio } from '../context';
 import { readPath, textFieldsOf, type Selection } from '../model';
-import { MenuButton, Popover, type MenuItem } from '../popover';
+import { MenuButton, Popover, type MenuItem } from '@/components/Popover';
 import { useSectionMenu } from '../section-menu';
 import { AddPageForm } from './AddPageForm';
 

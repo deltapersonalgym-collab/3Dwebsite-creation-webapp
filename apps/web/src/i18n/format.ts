@@ -51,7 +51,8 @@ export function formatRelative(value: Date | string | number, locale: UiLocale, 
   const sec = Math.round((d - now) / 1000);
   const rtf = new Intl.RelativeTimeFormat(INTL_LOCALE[locale], { numeric: 'auto' });
   const abs = Math.abs(sec);
-  if (abs < 45) return rtf.format(0, 'second');
+  // "今" alone does not read as a time in Japanese
+  if (abs < 45) return locale === 'ja' ? 'たった今' : rtf.format(0, 'second');
   if (abs < 45 * 60) return rtf.format(Math.round(sec / 60), 'minute');
   if (abs < 22 * 3600) return rtf.format(Math.round(sec / 3600), 'hour');
   if (abs < 26 * 86400) return rtf.format(Math.round(sec / 86400), 'day');

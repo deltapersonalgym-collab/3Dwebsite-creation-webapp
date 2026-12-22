@@ -21,7 +21,6 @@ import {
   Vector2,
   WebGLRenderTarget,
   type Box3,
-  type Camera,
   type DirectionalLight,
   type Object3D,
   type PerspectiveCamera,
@@ -57,8 +56,16 @@ const srgb = (hex: string) => new Color().setStyle(hex, '');
 const DITHER = `float grain(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5; }`;
 
 /**
+ * Tall views show more above and below the subject, and their light reaches further. 1 for all others.
+ */
+const reachOf = (aspect: number) => Math.max(1, 0.82 / aspect) ** 0.6;
+
+/**
  * Fills the view behind everything. Colors mix in sRGB and are dithered, so gradients never band.
  * The material counts as opaque on purpose: transparent ones are drawn after the subject.
+ *
+ * Distances are measured from the subject, in halves of the height that the camera's angle covers, and
+ * not from the edges of the view. So a wider or shifted view shows the same light around the subject.
  */
 class Backdrop {
   readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
@@ -77,26 +84,28 @@ class Backdrop {
           mode: { value: 0 },
           base: { value: new Color() },
           glow: { value: new Color() },
-          center: { value: new Vector2() },
+          scale: { value: new Vector2(1, 1) },
+          offset: { value: new Vector2() },
           horizon: { value: 0 },
-          aspect: { value: 1 },
+          reach: { value: 1 },
           clear: { value: 0 },
         },
         vertexShader:
           'varying vec2 vNdc; void main() { vNdc = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); }',
         fragmentShader: `varying vec2 vNdc;
-          uniform int mode; uniform vec3 base; uniform vec3 glow; uniform vec2 center;
-          uniform float horizon; uniform float aspect; uniform float clear;
+          uniform int mode; uniform vec3 base; uniform vec3 glow; uniform vec2 scale;
+          uniform vec2 offset; uniform float horizon; uniform float reach; uniform float clear;
           ${DITHER}
           void main() {
             vec3 c; float a = 1.0;
+            vec2 p = vNdc * scale + offset;
             if (mode == 1) {
-              vec2 d = (vNdc - center) * vec2(aspect, 1.0) / max(1.0, aspect * 0.72);
+              vec2 d = p / (1.15 * reach);
               float f = exp(-dot(d, d) * 1.7);
               c = mix(base, glow, f);
               if (clear > 0.5) { c = glow; a = f; }
             } else {
-              float y = vNdc.y - horizon;
+              float y = (p.y - horizon) / reach;
               vec3 wall = mix(base, glow, 0.85 * exp(-max(y, 0.0) * 1.5));
               vec3 ground = mix(mix(base, glow, 0.7), base, smoothstep(0.0, -1.5, y));
               c = mix(ground, wall, smoothstep(-0.16, 0.16, y));
@@ -580,8 +589,11 @@ export class Stage {
     this.stale = true;
   }
 
-  /** Call right before rendering a frame. */
-  update(camera: PerspectiveCamera, target: { x: number; y: number; z: number }) {
+  /**
+   * Call right before rendering a frame. `half` is the tangent of half the camera's own angle, and
+   * `aspect` the proportions of the view that the picture stands for.
+   */
+  update(camera: PerspectiveCamera, half: number, aspect: number) {
     if (this.parts.cove) {
       // The camera never steps outside the room, however far back it goes
       const back = Math.hypot(camera.position.x, camera.position.z) + 1.5;
@@ -589,19 +601,13 @@ export class Stage {
     }
     if (this.backdrop.mesh.visible) {
       const u = this.backdrop.mesh.material.uniforms;
-      u.aspect!.value = camera.aspect;
-      const p = this.backdrop.mesh.position.clone().set(target.x, target.y, target.z);
-      p.project(camera as Camera);
-      (u.center!.value as Vector2).set(
-        Math.max(-1.4, Math.min(1.4, p.x)),
-        Math.max(-1.2, Math.min(1.2, p.y)),
-      );
-      // The horizon sits where a level view ray leaves the picture
-      const e = camera.matrixWorld.elements;
-      const pitch = Math.asin(Math.max(-1, Math.min(1, e[9]!)));
-      const half = (camera.fov * Math.PI) / 360;
-      const y = Math.tan(pitch) / Math.tan(half) + camera.projectionMatrix.elements[9]! * -1;
-      u.horizon!.value = Math.max(-1.3, Math.min(1.3, y));
+      const p = camera.projectionMatrix.elements;
+      (u.scale!.value as Vector2).set(1 / (p[0]! * half), 1 / (p[5]! * half));
+      (u.offset!.value as Vector2).set(p[8]! / (p[0]! * half), p[9]! / (p[5]! * half));
+      u.reach!.value = reachOf(aspect);
+      // The horizon is where a level view ray leaves the picture
+      const pitch = Math.asin(Math.max(-1, Math.min(1, camera.matrixWorld.elements[9]!)));
+      u.horizon!.value = Math.max(-1.3, Math.min(1.3, Math.tan(pitch) / half));
     }
     if (this.parts.contact && this.stale) {
       this.parts.contact.render(

@@ -66,7 +66,7 @@ export function speaker(say: Say): SceneDraft {
   return {
     preset: 'product_turntable',
     display: { desktop: 'backdrop', mobile: 'backdrop' },
-    camera: { fov: 26, distance: 7.4, height: 1.15, azimuth: 24, shift: [22, 3] },
+    camera: { fov: 26, distance: 7.4, height: 1.15, azimuth: 24, shift: [-1, 3] },
     lighting: { preset: 'noir', intensity: 1.25, angle: 0 },
     motion: { autoRotate: true, rotateSpeed: 1.5, scrollLinked: false },
     background: { color: '#050505' },
@@ -129,7 +129,7 @@ export function shop(say: Say): SceneDraft {
   return {
     preset: 'product_turntable',
     display: { desktop: 'backdrop', mobile: 'backdrop' },
-    camera: { fov: 24, distance: 9, height: 2, azimuth: 14, shift: [20, 1] },
+    camera: { fov: 24, distance: 9, height: 2, azimuth: 14, shift: [-3, 1] },
     lighting: { preset: 'daylight', intensity: 1 },
     motion: still,
     background: { color: '#b9c8a0' },
@@ -167,7 +167,7 @@ export function sculpture(say: Say): SceneDraft {
   return {
     preset: 'product_turntable',
     display: { desktop: 'backdrop', mobile: 'backdrop' },
-    camera: { fov: 26, distance: 8.5, height: 0.5, azimuth: 10, shift: [27, 0] },
+    camera: { fov: 26, distance: 8.5, height: 0.5, azimuth: 10, shift: [4, 0] },
     lighting: { preset: 'studio', intensity: 1.1 },
     motion: still,
     background: { color: '#ffffff' },
@@ -206,7 +206,7 @@ export function room(
   return {
     preset: 'spatial_exhibit',
     display: { desktop: 'backdrop', mobile: 'backdrop' },
-    camera: { fov: 30, distance: 9.6, height: 1.5, azimuth: 6, shift: [0, -20] },
+    camera: { fov: 30, distance: 6.3, height: 1.2, azimuth: 6 },
     lighting: { preset: 'studio', intensity: 1 },
     motion: { autoRotate: true, rotateSpeed: 0.3, scrollLinked: false },
     background: { color: '#d8d5cf' },
@@ -350,7 +350,7 @@ export function architecture(say: Say): SceneDraft {
   return {
     preset: 'product_turntable',
     display: { desktop: 'backdrop', mobile: 'backdrop' },
-    camera: { fov: 22, distance: 12.2, height: 3, azimuth: 26, shift: [23, 1] },
+    camera: { fov: 22, distance: 12.2, height: 3, azimuth: 26, shift: [0, 1] },
     lighting: { preset: 'daylight', intensity: 1, angle: 12 },
     motion: still,
     background: { color: '#c9d6de' },

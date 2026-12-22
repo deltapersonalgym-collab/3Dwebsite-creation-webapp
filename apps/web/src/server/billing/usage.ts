@@ -1,6 +1,7 @@
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { assetVersions, invitations, memberships, siteDomains, sites } from '../db/schema';
 import type { Tx } from '../db/tenant';
+import { AppError } from '../errors';
 import {
   assertCanGrow,
   assertFeature,
@@ -8,6 +9,7 @@ import {
   loadEntitlements,
   type Entitlements,
   type LimitKey,
+  type PlanLimitDetails,
 } from './entitlements';
 import type { PlanFeature } from './plans';
 
@@ -85,6 +87,24 @@ export async function enforceLimit(
   if (key === 'storageMb') assertWithinLimit(e, key, u.storageBytes / MB, adding / MB);
   else assertWithinLimit(e, key, u[key], adding);
   return e;
+}
+
+/** The limit that one more would exceed, for pages that say so before somebody tries. Null while there is room */
+export async function limitReached(
+  tx: Tx,
+  orgId: string,
+  key: 'sites' | 'customDomains' | 'members',
+): Promise<PlanLimitDetails | null> {
+  const e = await loadEntitlements(tx, orgId);
+  if (e.state === 'unmanaged') return null;
+  try {
+    assertWithinLimit(e, key, (await usageCounts(tx, orgId))[key], 1);
+    return null;
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'plan_limit')
+      return err.details as PlanLimitDetails;
+    throw err;
+  }
 }
 
 /** 公開・AI など、量の上限はないが未払い・契約の終了で止める操作の前に呼ぶ */

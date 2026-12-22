@@ -947,7 +947,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
             {
               textAlign: 'center',
               valign: 'start',
-              padTop: 132,
+              padTop: 108,
               mobile: { textAlign: 'start', padTop: 100, padBottom: 36 },
             },
           ),

@@ -21,3 +21,7 @@ export function readableOn(background: string, preferred: string): string {
   if (contrast(preferred, background) >= 4.5) return preferred;
   return contrast(WHITE, background) >= contrast(INK, background) ? WHITE : INK;
 }
+
+/** What the browser draws itself (scroll bars, date pickers) follows the background of the site. */
+export const colorScheme = (background: string): 'dark' | 'light' =>
+  luminance(background) < 0.18 ? 'dark' : 'light';

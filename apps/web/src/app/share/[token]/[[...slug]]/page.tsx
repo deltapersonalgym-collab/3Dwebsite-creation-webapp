@@ -8,13 +8,13 @@ import {
   findShare,
   loadSharedDocument,
   shareCookieName,
+  sharedStills,
   shareViewer,
 } from '@/server/services/shares';
 import { SitePage } from '@/site-renderer/SitePage';
+import { Draft } from '../../../preview/Draft';
 import { ShareGate } from './ShareGate';
-import '@/site-renderer/site.css';
 import '../../../admin.css';
-import '../../../preview/[orgSlug]/[siteId]/[[...slug]]/preview.css';
 
 // 共有のリンク（識別子）を外部サイトへ Referer で渡さない・検索に載せない
 export async function generateMetadata(): Promise<Metadata> {
@@ -60,22 +60,26 @@ export default async function SharedPreview({
   const page = doc.pages.find((p) => p.slug === path);
   if (!page) notFound();
   const base = `/share/${token}`;
+  const stills = await sharedStills(db, share, doc);
   const { t } = await getT(user);
   return (
-    <>
-      <div className="draft-bar" role="note">
-        <span>
-          {t('publish.share.bar', {
-            label: share.label,
-            number: String(shared.revisionNumber),
-          })}
-        </span>
-        <span>
-          {viewer.kind === 'email'
-            ? t('publish.share.viewingAs', { email: viewer.email })
-            : t('publish.share.viewingAsMember')}
-        </span>
-      </div>
+    <Draft
+      bar={
+        <>
+          <span>
+            {t('publish.share.bar', {
+              label: share.label,
+              number: String(shared.revisionNumber),
+            })}
+          </span>
+          <span className="draft-bar__viewer">
+            {viewer.kind === 'email'
+              ? t('publish.share.viewingAs', { email: viewer.email })
+              : t('publish.share.viewingAsMember')}
+          </span>
+        </>
+      }
+    >
       <SitePage
         ctx={{
           doc,
@@ -88,8 +92,9 @@ export default async function SharedPreview({
             return target && target.slug ? `${base}/${target.slug}` : base;
           },
           isIllustrative: (ref) => shared.illustrative.has(ref.assetId),
+          stills: (id) => stills.get(id) ?? null,
         }}
       />
-    </>
+    </Draft>
   );
 }
