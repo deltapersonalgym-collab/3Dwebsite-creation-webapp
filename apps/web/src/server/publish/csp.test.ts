@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pageFeatures, publishedPageCsp } from './csp';
 
-const NONE = { scene: false, evalDecoder: false, form: false, styles: [] };
+const NONE = { scene: false, form: false, styles: [] };
 const csp = (...args: Parameters<typeof publishedPageCsp>) => publishedPageCsp(...args).split('; ');
 
 describe('policy of a published page', () => {
@@ -70,7 +70,7 @@ describe('policy of a published page', () => {
     for (const scene of [false, true])
       for (const ga4 of [false, true]) {
         const script = csp(
-          { scene, evalDecoder: false, form: true, styles: [] },
+          { scene, form: true, styles: [] },
           { script: true, ga4, frameOrigins: [] },
         )[1]!;
         expect(script).toMatch(/^script-src /);
@@ -80,17 +80,11 @@ describe('policy of a published page', () => {
   });
 
   it('reads the features from tags, not from text', () => {
-    const page = (vendor: string) =>
-      pageFeatures(
-        `<!DOCTYPE html><html lang="ja" data-mirai-vendor="/_m/r/vendor/${vendor}/"><body>` +
-          '<script type="module" src="/_m/r/a.js"></script><form action="/_m/f/x">',
-      );
-    expect(page('three-0.187.0-noeval-0123456789')).toEqual({
-      scene: true,
-      evalDecoder: false,
-      form: true,
-      styles: [],
-    });
+    const page = pageFeatures(
+      '<!DOCTYPE html><html lang="ja" data-mirai-vendor="/_m/r/vendor/three-0.187.0-0123456789/"><body>' +
+        '<script type="module" src="/_m/r/a.js"></script><form action="/_m/f/x">',
+    );
+    expect(page).toEqual({ scene: true, form: true, styles: [] });
     // What a customer writes arrives escaped
     expect(
       pageFeatures(
@@ -98,10 +92,6 @@ describe('policy of a published page', () => {
           '<script type="application/ld+json">{"name":"\\u003cscript type=\\"module\\"\\u003e\\u003cform"}</script>',
       ),
     ).toEqual(NONE);
-    // A publication from before the KTX2 decoder worked without eval keeps its own decoder
-    const older = page('three-0.187.0-0123456789');
-    expect(older.evalDecoder).toBe(true);
-    expect(csp(older)[1]).toBe("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'");
   });
 
   it('a style element applies by its hash, and no other one does', () => {

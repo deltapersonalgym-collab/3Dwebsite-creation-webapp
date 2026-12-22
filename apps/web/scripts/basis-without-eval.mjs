@@ -10,9 +10,6 @@
  * stops here instead of shipping a decoder that the policy blocks.
  */
 
-/** Part of the directory name of a published decoder: publish/csp.ts recognises older publications without it */
-export const NO_EVAL_MARK = 'noeval';
-
 const CRAFT_INVOKER = `function craftInvokerFunction(humanName,argTypes,classType,cppInvokerFunc,cppTargetFunc){
   var argCount=argTypes.length;
   if(argCount<2){throwBindingError("argTypes array size mismatch! Must at least get return value and 'this' types!")}

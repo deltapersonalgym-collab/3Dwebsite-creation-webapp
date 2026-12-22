@@ -12,7 +12,6 @@ import { JobWorker } from '../jobs/worker';
 import { updateAnalyticsSettings } from '../services/insights';
 import { listPublications, requestPublish, restorePublication } from '../services/publications';
 import { createPublishHandler } from '../services/publish-build';
-import { loadRuntimeBundle } from './runtime';
 import { createSite, getDraft } from '../services/sites';
 import { getStorage, type ObjectStorage } from '../storage';
 import { resetServeCacheForTests, serveSite, type ServeDeps } from './serve';
@@ -23,18 +22,10 @@ let owner: Awaited<ReturnType<typeof createOwner>>;
 let siteId: string;
 let host: string;
 
-/** The files a publication got before the KTX2 decoder worked without eval (only the name matters here) */
-const olderRuntime = async () => {
-  const bundle = await loadRuntimeBundle(process.env.SITE_RUNTIME_DIR!);
-  const vendorBase = bundle.manifest.vendorBase.replace('-noeval-', '-');
-  expect(vendorBase).not.toBe(bundle.manifest.vendorBase);
-  return { ...bundle, manifest: { ...bundle.manifest, vendorBase } };
-};
-
-const runJobs = async (handler = createPublishHandler()) => {
+const runJobs = async () => {
   const w = new JobWorker({
     db,
-    handlers: [handler],
+    handlers: [createPublishHandler()],
     leaseMs: 5000,
     orgIds: [owner.ctx.orgId],
   });
@@ -46,7 +37,7 @@ const runJobs = async (handler = createPublishHandler()) => {
   }
 };
 
-async function publish(doc: SiteDocument, handler?: ReturnType<typeof createPublishHandler>) {
+async function publish(doc: SiteDocument) {
   await withOrg(db, owner.ctx.orgId, async (tx) => {
     const [site] = await tx.select().from(sites).where(eq(sites.id, siteId));
     const number = site!.draftRevisionNumber + 1;
@@ -73,7 +64,7 @@ async function publish(doc: SiteDocument, handler?: ReturnType<typeof createPubl
     requestId: `req_${randomUUID()}`,
     revisionId: draft.revision.id,
   });
-  await runJobs(handler);
+  await runJobs();
 }
 
 const deps = (over: Partial<ServeDeps> = {}): ServeDeps => ({
@@ -194,8 +185,8 @@ describe('policy of the served pages', () => {
     expect(directive(res, 'worker-src')).toBe("worker-src 'none'");
   });
 
-  it('a restored older publication gets the policy of its own content and decoder', async () => {
-    await publish(editFixtureDoc(), createPublishHandler({ runtime: olderRuntime }));
+  it('a restored older publication gets the policy of its own content', async () => {
+    await publish(editFixtureDoc());
     const flat = editFixtureDoc();
     for (const p of flat.pages) p.scene = undefined;
     await publish(flat);
@@ -212,12 +203,6 @@ describe('policy of the served pages', () => {
       publicationId: first.id,
     });
     await runJobs();
-    resetServeCacheForTests();
-    expect(directive(await get('/'), 'script-src')).toBe(
-      "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'",
-    );
-    // Publishing the same content again brings the current decoder
-    await publish(editFixtureDoc());
     resetServeCacheForTests();
     expect(directive(await get('/'), 'script-src')).toBe("script-src 'self' 'wasm-unsafe-eval'");
   });

@@ -15,12 +15,6 @@ import { GA4_CSP } from '../analytics/collect';
 export interface PageFeatures {
   /** The 3D runtime: a module script whose Draco/Basis decoders are WebAssembly in blob: workers */
   scene: boolean;
-  /**
-   * The publication brings a KTX2 decoder made before scripts/basis-without-eval.mjs, which builds functions from
-   * strings. A publication keeps the files it was made with, so its models would lose their textures without
-   * 'unsafe-eval'. Publishing again removes the need.
-   */
-  evalDecoder: boolean;
   form: boolean;
   /**
    * Hashes of the `<style>` elements. The renderer writes none, but the server may add one while it serves the page.
@@ -29,16 +23,13 @@ export interface PageFeatures {
   styles: string[];
 }
 
-const NO_EVAL_DECODER = /^<!DOCTYPE html><html\b[^>]*\bdata-mirai-vendor="[^"]*-noeval-[^"]*"/;
 const STYLE_ELEMENTS = /<style\b[^>]*>([\s\S]*?)<\/style>/g;
 const hashSource = (text: string) =>
   `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
 
 export function pageFeatures(html: string): PageFeatures {
-  const scene = /<script\b[^>]*\btype="module"/.test(html);
   return {
-    scene,
-    evalDecoder: scene && !NO_EVAL_DECODER.test(html),
+    scene: /<script\b[^>]*\btype="module"/.test(html),
     form: html.includes('<form'),
     styles: [...html.matchAll(STYLE_ELEMENTS)].map((m) => hashSource(m[1]!)),
   };
@@ -65,14 +56,10 @@ export function publishedPageCsp(
   const ga = added.ga4 ? GA4_CSP : { script: [], img: [], connect: [] };
   const directives: (string[] | null)[] = [
     ['default-src', "'self'"],
+    // Never 'unsafe-eval', not even for a publication made before scripts/basis-without-eval.mjs. Its KTX2 decoder
+    // builds functions from strings, which these pages never allowed: such a model shows once it is published again
     script
-      ? [
-          'script-src',
-          "'self'",
-          ...(scene ? ["'wasm-unsafe-eval'"] : []),
-          ...(page.evalDecoder ? ["'unsafe-eval'"] : []),
-          ...ga.script,
-        ]
+      ? ['script-src', "'self'", ...(scene ? ["'wasm-unsafe-eval'"] : []), ...ga.script]
       : ['script-src', "'none'"],
     scene ? ['worker-src', "'self'", 'blob:'] : ['worker-src', "'none'"],
     // Theme colours are CSS variables in style attributes. The plain style-src is the fallback for browsers that do
@@ -130,12 +117,12 @@ export const POLICY_VERSION = createHash('sha256')
   .update(
     [
       SITE_PERMISSIONS_POLICY,
-      // Every combination of the seven switches
-      ...Array.from({ length: 2 ** 7 }, (_, n) => {
+      // Every combination of the six switches
+      ...Array.from({ length: 2 ** 6 }, (_, n) => {
         const on = (bit: number) => (n >> bit) % 2 === 1;
         return publishedPageCsp(
-          { scene: on(0), evalDecoder: on(1), form: on(2), styles: on(3) ? [hashSource('')] : [] },
-          { script: on(4), ga4: on(5), frameOrigins: on(6) ? ['https://x.example'] : [] },
+          { scene: on(0), form: on(1), styles: on(2) ? [hashSource('')] : [] },
+          { script: on(3), ga4: on(4), frameOrigins: on(5) ? ['https://x.example'] : [] },
         );
       }),
     ].join('\n'),
