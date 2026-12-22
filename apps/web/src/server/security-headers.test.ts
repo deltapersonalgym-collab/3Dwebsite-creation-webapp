@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -201,23 +201,55 @@ describe('response headers of the app host', () => {
   });
 });
 
-describe('links between pages with different policies', () => {
-  const app = path.resolve(import.meta.dirname, '../app');
-  const sources = (dir: string): string[] =>
+describe('the routes that exist', () => {
+  const src = path.resolve(import.meta.dirname, '..');
+  const app = path.join(src, 'app');
+  const filesIn = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true, recursive: true })
-      .filter((e) => e.isFile() && e.name.endsWith('.tsx'))
+      .filter((e) => e.isFile())
       .map((e) => path.join(e.parentPath, e.name));
-  it('pages without the 3D policy never navigate on the client (the next page would keep their policy)', () => {
-    const files = [
-      ...['(auth)', 'ops', 'app/account'].flatMap((d) => sources(path.join(app, d))),
-      path.join(app, 'not-found.tsx'),
-      path.join(app, 'global-error.tsx'),
-    ];
-    expect(files.length).toBeGreaterThan(12);
-    for (const file of files) {
-      const src = readFileSync(file, 'utf8');
-      expect(src, file).not.toMatch(/from 'next\/link'/);
-      expect(src, file).not.toMatch(/router\.(push|replace)\(/);
+
+  it('files of /public keep the caching of static files', () => {
+    const dir = path.resolve(src, '../public');
+    const files = filesIn(dir).filter((f) => !path.basename(f).startsWith('.'));
+    expect(files.length).toBeGreaterThan(4);
+    for (const f of files) {
+      const address = `/${path.relative(dir, f).split(path.sep).join('/')}`;
+      expect(routeClass(address), address).toBe('static');
     }
+  });
+
+  it('pages without the 3D policy never navigate on the client (the next page would keep their policy)', () => {
+    // The address of a file: route groups like "(auth)" are not part of it
+    const routeOf = (file: string) =>
+      `/${path
+        .relative(app, path.dirname(file))
+        .split(path.sep)
+        .filter((s) => !s.startsWith('('))
+        .join('/')}`;
+    const local = (from: string, name: string) => {
+      const base = name.startsWith('@/')
+        ? path.join(src, name.slice(2))
+        : path.resolve(path.dirname(from), name);
+      return ['.tsx', '.ts', '/index.tsx', '/index.ts'].map((e) => base + e).find(existsSync);
+    };
+    const pages = filesIn(app).filter(
+      (f) => f.endsWith('.tsx') && routeClass(routeOf(f)) === 'page',
+    );
+    expect(pages.length).toBeGreaterThan(20);
+    // Together with the components they use
+    const seen = new Set(pages);
+    const wrong: string[] = [];
+    for (const file of seen) {
+      const text = readFileSync(file, 'utf8');
+      if (/ from 'next\/link'|\brouter\.(?:push|replace)\(/.test(text))
+        wrong.push(path.relative(src, file));
+      for (const [, imported] of text.matchAll(/ from '((?:@\/|\.{1,2}\/)[^']+)'/g)) {
+        const found = local(file, imported!);
+        if (found?.endsWith('.tsx')) seen.add(found);
+      }
+    }
+    expect(wrong, 'use DocumentLink or window.location here').toEqual([]);
+    expect(seen.size).toBeGreaterThan(pages.length);
   });
 });

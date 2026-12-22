@@ -773,7 +773,7 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 | 素材のファイル | アップロードした素材を開く URL | スクリプトなし・`sandbox`。SVG を直接開いても動かない | 素材の API が決める |
 
 - すべてに `X-Content-Type-Options: nosniff` と `Referrer-Policy`（URL にトークンが入る、招待・メールの確認・再設定・共有の画面は `no-referrer`）、画面にはさらに `Permissions-Policy`（カメラ・位置情報などを使わない）、`Cross-Origin-Opener-Policy: same-origin`、`X-Frame-Options: DENY` が付く。
-- 外部のスクリプト・画像・通信先を管理画面に足すときは、この規則にも足さないと動かない。ストレージの素材は API を通して配信し、Stripe はページごと移動して開くため、どちらのホストも許可していない。
+- 外部のスクリプト・画像・通信先を管理画面に足すときは、この規則にも足さないと動かない。ストレージの素材は API を通して配信し、Stripe はページごと移動して開くため、どちらのホストも許可していない。`apps/web/public` に新しいフォルダを作るときは、`security-headers.ts` の静的なファイルの一覧にも足す（足さないと、ブラウザに保存されない。試験が知らせる）。
 - スクリプトに `'unsafe-inline'`・`'unsafe-eval'` は使わない。スタイルだけは `style` 属性を許す（React が画面の HTML に書き出すため。`<style>` 要素は合言葉が必要）。
 
 **初めて配備するときの確かめ方**
