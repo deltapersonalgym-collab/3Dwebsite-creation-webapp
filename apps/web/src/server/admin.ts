@@ -22,6 +22,7 @@ const USAGE = [
   '  billing reconcile [組織のスラッグ]       決済サービスの状態と照合し、差を直して報告する',
   '  ops test-alert                           運営者への知らせ（ログとメール）を試験として出す',
   '  ai reconcile <利用の記録の JSON／CSV> [--dry-run]  推論サービスの利用の記録と照合し、押さえたままの推論を確かな原価で精算する',
+  '  db doctor                                データベースの接続・権限・分離・マイグレーションを診断する（読むだけ）',
 ].join('\n');
 
 type Result = { code: number; message: string };

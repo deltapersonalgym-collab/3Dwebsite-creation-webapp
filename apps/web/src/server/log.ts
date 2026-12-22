@@ -40,8 +40,15 @@ function serializeError(err: unknown): unknown {
   return err;
 }
 
+let muted = false;
+
+/** For a command that says everything in a report of its own */
+export function muteLog(): void {
+  muted = true;
+}
+
 function write(level: Level, msg: string, fields?: Record<string, unknown>): void {
-  if (ORDER[level] < threshold()) return;
+  if (muted || ORDER[level] < threshold()) return;
   const entry: Record<string, unknown> = { time: new Date().toISOString(), level, msg };
   if (fields) {
     for (const [k, v] of Object.entries(fields)) entry[k] = serializeField(k, v);

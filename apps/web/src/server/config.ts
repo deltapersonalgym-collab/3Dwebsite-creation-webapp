@@ -51,7 +51,7 @@ const optionalString = z.preprocess(
 const databaseSchema = z.object({
   APP_ENV: z.enum(APP_ENVS).default('development'),
   /** The app's connection. Neon: the pooled one (host with -pooler), role voxigon_app */
-  DATABASE_URL: z.string().trim().min(1, 'DATABASE_URL は必須です'),
+  DATABASE_URL: z.string('DATABASE_URL は必須です').trim().min(1, 'DATABASE_URL は必須です'),
   /** Migrations and maintenance. Neon: the direct one, role voxigon_owner. Default: DATABASE_URL */
   DATABASE_DIRECT_URL: optionalString,
   /** Connections per process (web and worker each have their own pool) */

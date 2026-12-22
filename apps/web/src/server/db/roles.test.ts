@@ -1,4 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,6 +11,7 @@ import { neonLikeDatabase, type NeonLikeDatabase } from '../../../test/neon-role
 import { getAsset, uploadAsset } from '../services/assets';
 import { applyEdit, createSite, getDraft, listSites } from '../services/sites';
 import { createDb, type Database } from './client';
+import { formatReport, runDoctor } from './doctor';
 import { databaseErrorCode } from './errors';
 import { runMigrations } from './migrate';
 import { auditEvents, sites } from './schema';
@@ -20,6 +25,7 @@ const superuserUrl = process.env.TEST_DATABASE_SUPERUSER_URL;
  * TEST_DATABASE_SUPERUSER_URL (set in CI; see docs/DATABASE.md for running it locally).
  */
 describe.skipIf(!superuserUrl)('roles of infra/db/neon-setup.sql', () => {
+  const suffix = `_${randomBytes(4).toString('hex')}`;
   let neon: NeonLikeDatabase;
   let app: { db: Database; pool: { end(): Promise<void> } };
   let owner: typeof app;
@@ -28,7 +34,6 @@ describe.skipIf(!superuserUrl)('roles of infra/db/neon-setup.sql', () => {
   const INSUFFICIENT_PRIVILEGE = '42501';
 
   beforeAll(async () => {
-    const suffix = `_${randomBytes(4).toString('hex')}`;
     neon = neonLikeDatabase(superuserUrl!, `mirai_test_roles${suffix}`, suffix);
     await neon.create();
     await runMigrations(neon.ownerUrl);
@@ -186,6 +191,62 @@ describe.skipIf(!superuserUrl)('roles of infra/db/neon-setup.sql', () => {
       lock: '30s',
       idle: '5min',
     });
+  });
+
+  it('restores a backup into a new database (the steps of docs/DATABASE.md)', async () => {
+    const { ctx } = await createOwner(app.db, { orgName: '復元する組織' });
+    const { site } = await createSite(ctx, { name: '復元するサイト' });
+    const target = neonLikeDatabase(superuserUrl!, `mirai_test_restore${suffix}`, suffix);
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'voxigon-backup-'));
+    const file = path.join(dir, 'backup.dump');
+    const run = (command: string, args: string[]) =>
+      execFileSync(command, args, {
+        env: { ...process.env, PGOPTIONS: '-c app.bypass_rls=on' },
+        stdio: 'pipe',
+      });
+    const rows = async (url: string) => {
+      const { db, pool } = createDb(url, { max: 1 });
+      try {
+        const r = await withSystem(db, (tx) =>
+          tx.execute(sql`
+            select (select count(*) from organizations) as organizations,
+                   (select count(*) from sites) as sites,
+                   (select count(*) from site_revisions) as revisions,
+                   (select count(*) from audit_events) as audit_events,
+                   (select count(*) from users) as users`),
+        );
+        return r.rows[0];
+      } finally {
+        await pool.end();
+      }
+    };
+    await target.createDatabase();
+    try {
+      run('pg_dump', ['--format=custom', '--enable-row-security', '--file', file, neon.ownerUrl]);
+      run('pg_restore', [
+        ...['--no-owner', '--no-privileges', '--clean', '--if-exists', '--exit-on-error'],
+        ...['--dbname', target.ownerUrl, file],
+      ]);
+      await target.setup();
+      await runMigrations(target.ownerUrl);
+
+      const report = await runDoctor({
+        DATABASE_URL: target.appUrl,
+        DATABASE_DIRECT_URL: target.ownerUrl,
+      });
+      expect(report.ok, formatReport(report)).toBe(true);
+      expect(await rows(target.appUrl)).toEqual(await rows(neon.appUrl));
+      const restored = createDb(target.appUrl, { max: 1 });
+      try {
+        expect(await restored.db.select().from(sites)).toEqual([]);
+        expect((await listSites({ ...ctx, db: restored.db })).map((s) => s.id)).toEqual([site.id]);
+      } finally {
+        await restored.pool.end();
+      }
+    } finally {
+      await target.dropDatabase();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('refuses to go on with a role that can bypass row level security', async () => {

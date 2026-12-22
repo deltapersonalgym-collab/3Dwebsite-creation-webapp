@@ -1,4 +1,5 @@
 -- voxigon の Neon 用の初期設定（1つのデータベースにつき1回。何度実行しても同じ結果になります）。
+-- 別のロールでマイグレーションや復元をしてしまったときも、もう一度実行すれば持ち主と権限が揃います。
 --
 -- 実行する場所：Neon の画面の SQL Editor。ブランチ（production）と、アプリ用のデータベース（voxigon）を選び、
 -- 既定のロール（neondb_owner）のまま、このファイルの全体を貼り付けて Run を押します。
@@ -44,6 +45,7 @@ GRANT USAGE ON SCHEMA public TO voxigon_app;
 
 -- マイグレーションの記録。アプリは稼働確認で読むだけ
 CREATE SCHEMA IF NOT EXISTS drizzle AUTHORIZATION voxigon_owner;
+ALTER SCHEMA drizzle OWNER TO voxigon_owner;
 GRANT USAGE ON SCHEMA drizzle TO voxigon_app;
 
 -- これから voxigon_owner が作る表に、アプリの権限を自動で付ける
@@ -53,6 +55,40 @@ ALTER DEFAULT PRIVILEGES FOR ROLE voxigon_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO voxigon_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE voxigon_owner IN SCHEMA drizzle
   GRANT SELECT ON TABLES TO voxigon_app;
+
+-- すでにある表・型・関数（別のロールで作ったもの）の持ち主を voxigon_owner に揃え、アプリの権限を付ける
+DO $$
+DECLARE
+  item text;
+BEGIN
+  FOR item IN
+    WITH found AS (
+      SELECT 'pg_class'::regclass AS catalog, oid, relowner AS owner,
+             format('TABLE %s', oid::regclass) AS name
+        FROM pg_class
+       WHERE relnamespace IN ('public'::regnamespace, 'drizzle'::regnamespace)
+         AND relkind IN ('r', 'p')
+      UNION ALL
+      SELECT 'pg_type'::regclass, oid, typowner, format('TYPE %s', oid::regtype)
+        FROM pg_type WHERE typnamespace = 'public'::regnamespace AND typtype = 'e'
+      UNION ALL
+      SELECT 'pg_proc'::regclass, oid, proowner, format('FUNCTION %s', oid::regprocedure)
+        FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prokind = 'f'
+    )
+    SELECT found.name FROM found
+     WHERE found.owner <> 'voxigon_owner'::regrole
+       AND pg_has_role(found.owner, 'usage')
+       -- 拡張機能が作ったものは動かさない
+       AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                        WHERE d.classid = found.catalog AND d.objid = found.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('ALTER %s OWNER TO voxigon_owner', item);
+  END LOOP;
+END
+$$;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO voxigon_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO voxigon_app;
+GRANT SELECT ON ALL TABLES IN SCHEMA drizzle TO voxigon_app;
 
 -- 時間の上限。アプリはトランザクションごとにもっと短い上限を自分で付けるので、これは最後の歯止め
 ALTER ROLE voxigon_app SET statement_timeout = '5min';

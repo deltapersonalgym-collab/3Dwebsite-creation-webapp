@@ -27,6 +27,8 @@ jobs:
       APP_ENV: test
       DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_dev
       TEST_DATABASE_ADMIN_URL: postgres://mirai:mirai@localhost:5432/postgres
+      # Only to create the roles of infra/db/neon-setup.sql in the tests
+      TEST_DATABASE_SUPERUSER_URL: postgres://postgres:postgres@localhost:5432/postgres
       E2E_DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_e2e
       SESSION_SECRET: test-only-secret-0123456789abcdef0123456789
       STORAGE_DRIVER: local
@@ -70,6 +72,45 @@ jobs:
           name: playwright-report
           path: apps/web/playwright-report
           retention-days: 7
+
+  # The same tests the way Neon runs the app: through PgBouncer in transaction mode, as voxigon_app,
+  # with tables that belong to voxigon_owner (docs/DATABASE.md)
+  pooler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_dev
+      TEST_DATABASE_ADMIN_URL: postgres://mirai:mirai@localhost:5432/postgres
+      TEST_DATABASE_SUPERUSER_URL: postgres://postgres:postgres@localhost:5432/postgres
+      # The Ubuntu package starts a PgBouncer of its own on 6432
+      PGBOUNCER_PORT: '6433'
+      SESSION_SECRET: test-only-secret-0123456789abcdef0123456789
+      STORAGE_DRIVER: local
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create non-superuser app role (RLS must not be bypassed)
+        run: psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -f infra/db/init-app-role.sql
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install PgBouncer
+        run: sudo apt-get update && sudo apt-get install -y pgbouncer
+      - name: Tests through a transaction pooler
+        run: infra/db/pgbouncer-test.sh
 
   image:
     runs-on: ubuntu-24.04
