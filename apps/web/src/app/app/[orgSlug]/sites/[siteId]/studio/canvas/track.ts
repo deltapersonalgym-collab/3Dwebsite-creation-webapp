@@ -1,6 +1,6 @@
-/** Follows a pointer from the press until it is let go, wherever it goes. */
+/** Follows a pointer from the press until it is let go, wherever it goes. Returns what ends it early. */
 export function track(
-  start: { clientX: number; clientY: number; pointerId: number },
+  start: Finger,
   h: {
     /** Distance on screen after which a press becomes a drag. */
     threshold?: number;
@@ -13,7 +13,7 @@ export function track(
     /** Escape, or the window lost the pointer. */
     cancel?(): void;
   },
-): void {
+): () => void {
   const { threshold = 3 } = h;
   const html = document.documentElement;
   let moved = false;
@@ -60,6 +60,53 @@ export function track(
   window.addEventListener('pointercancel', cancel, true);
   window.addEventListener('blur', cancel);
   window.addEventListener('keydown', keys, true);
+  return cancel;
+}
+
+export type Finger = { clientX: number; clientY: number; pointerId: number };
+
+/** Follows two fingers until one of them is lifted: how far they went together, and how far apart. */
+export function trackTwo(
+  fingers: [Finger, Finger],
+  h: {
+    move(by: { x: number; y: number; spread: number }): void;
+    end(): void;
+    cancel(): void;
+  },
+): void {
+  const at = new Map(fingers.map((f) => [f.pointerId, { x: f.clientX, y: f.clientY }]));
+  const measure = () => {
+    const [a, b] = [...at.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    // Fingers that lie on each other must not divide by nothing
+    const gap = Math.max(24, Math.hypot(a.x - b.x, a.y - b.y));
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap };
+  };
+  const start = measure();
+  const move = (e: PointerEvent) => {
+    if (!at.has(e.pointerId)) return;
+    at.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = measure();
+    h.move({ x: now.x - start.x, y: now.y - start.y, spread: now.gap / start.gap });
+  };
+  const stop = () => {
+    window.removeEventListener('pointermove', move, true);
+    window.removeEventListener('pointerup', up, true);
+    window.removeEventListener('pointercancel', cancel, true);
+    window.removeEventListener('blur', cancel);
+  };
+  const up = (e: PointerEvent) => {
+    if (!at.has(e.pointerId)) return;
+    stop();
+    h.end();
+  };
+  const cancel = () => {
+    stop();
+    h.cancel();
+  };
+  window.addEventListener('pointermove', move, true);
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', cancel, true);
+  window.addEventListener('blur', cancel);
 }
 
 /** The browser sends a click after every drag. It must not select what happens to be there. */
