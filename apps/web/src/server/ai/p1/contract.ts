@@ -10,6 +10,7 @@ import {
   familyDetail,
   FIELD_LABEL,
   PART_SECTIONS,
+  ownerType,
   quotedPage,
   SECTION_WORDS,
   type Addition,
@@ -18,6 +19,7 @@ import {
   type FieldKind,
   type LayoutAspect,
   type Literal,
+  type OwnerName,
   type PageRef,
   type Prohibition,
   type SectionKind,
@@ -573,14 +575,16 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     return { reason: 'create_binding_unresolved', question: createBindingQuestion()[loc] };
   // "特長によくある質問の部品を追加して" is read as two clauses (the owner, and the section to add): ask about both together
   {
-    const owner = intent.clauses.find((c) => !c.modify.length && !addsSection(c) && hasOwner(c));
+    const owner = intent.clauses.find(
+      (c) =>
+        !c.modify.length && !addsSection(c) && (hasOwner(c) || c.ownerNames.some((o) => o.sure)),
+    );
     const made = intent.clauses.find(addsSection);
     if (owner && made) {
-      const q = sectionInSectionQuestion({
-        ...made,
-        ownerTypes: owner.ownerTypes,
-        plainSection: owner.plainSection,
-      });
+      const q = sectionInSectionQuestion(
+        { ...made, ownerTypes: owner.ownerTypes, plainSection: owner.plainSection },
+        owner.ownerNames.find((o) => o.sure)?.name,
+      );
       return { reason: q.reason, question: q.question[loc] };
     }
   }
@@ -593,20 +597,41 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
   const located = input.located ?? input.focus;
   let lastPages: PageRef[] = [];
   let lastSections: SectionKind[] = [];
-  for (const c of intent.clauses) {
+  let lastOwners: OwnerName[] = [];
+  // Next to an owner named by another word than a section type, such a word before a field names a section too, not only a topic
+  // ("サービスに項目を追加して、お客様の声の見出しを「…」に変えて")
+  const byName = intent.clauses.some((c) => c.ownerNames.some((o) => o.sure));
+  for (const clause of intent.clauses) {
+    const named = clause.targetNames.filter((o) => o.sure);
+    const c =
+      byName && named.length && !clause.sectionTypes.length
+        ? { ...clause, ownerNames: named }
+        : clause;
     const ownPages = c.pageRefs.filter(locator);
     const pageRefs = ownPages.length ? ownPages : lastPages;
     // 部品を足す節（項目のない追加）の部品の種類は、足す部品の種類で、対象の名指しではない。ほかの節から引き継がず、
     // ほかの節に引き継がせない（「よくある質問を足して、部品を 1 つ足して」の 2 つ目を、よくある質問の追加にしない）
     const creating = c.structure.includes('add') && !c.modify.length;
-    const sectionTypes = c.sectionTypes.length
-      ? c.sectionTypes
-      : ownPages.length || creating
-        ? []
-        : lastSections;
+    const owned = c.ownerNames.some((o) => o.sure);
+    const nameless = !c.sectionTypes.length && !owned && !ownPages.length && !creating;
+    // "…に項目を追加して、一番下に移動して": to move or remove something, it has to be named or selected
+    if (
+      byName &&
+      nameless &&
+      !c.modify.length &&
+      (c.targetNames.length || !input.userScope?.some((r) => r.startsWith('section:')))
+    )
+      return { reason: 'clause_unresolved', question: clauseQuestion()[loc] };
+    // "the main heading" doesn't belong to an owner that is only a name
+    const inherits =
+      nameless && (!lastOwners.length || (c.modify.length > 0 && !c.targetNames.length));
+    const sectionTypes = inherits ? lastSections : c.sectionTypes;
+    const ownerNames = inherits && lastOwners.length ? lastOwners : c.ownerNames;
     if (ownPages.length) lastPages = pageRefs;
-    if (ownPages.length || (c.sectionTypes.length && !creating))
+    if (ownPages.length || ((c.sectionTypes.length || owned) && !creating)) {
       lastSections = creating ? [] : sectionTypes;
+      lastOwners = owned ? ownerNames : [];
+    }
     if (anyPage && !pageRefs.length)
       return {
         reason: 'page_binding_unresolved',
@@ -615,6 +640,7 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     const sub: EditIntent = {
       ...c,
       sectionTypes,
+      ownerNames,
       keep: intent.keep,
       keepSections: intent.keepSections,
       keepDevices: intent.keepDevices,
@@ -653,7 +679,7 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       c.structure.length > 0 &&
       c.structure.every((k) => k === 'move') &&
       !c.modify.length &&
-      intent.clauses.some((x) => x !== c)
+      intent.clauses.some((x) => x !== clause)
     ) {
       positionSatisfiedOk = true;
       try {
@@ -670,6 +696,14 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
 
 /** 合成した依頼の、もう満たしている移動の節を読む間だけ真（確かめずに、位置の決まりとして残す。同期の処理の中だけ） */
 let positionSatisfiedOk = false;
+
+function clauseQuestion(): Record<Loc, string> {
+  return {
+    ja: '依頼のいくつかの変更のうち、何をどう変えるか読み取れない部分があります。変更ごとに、対象の部品・項目と新しい内容を書いて、もう一度依頼してください。',
+    en: "Part of the request doesn't say clearly what to change. For each change, name the section or field and the new content, and ask again.",
+    ko: '요청의 여러 변경 중 무엇을 어떻게 바꿀지 알 수 없는 부분이 있습니다. 변경마다 대상 섹션·항목과 새 내용을 적어서 다시 요청해 주세요.',
+  };
+}
 
 function pageBindingQuestion(): Record<Loc, string> {
   return {
@@ -689,12 +723,7 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
     reason,
     question: q[loc],
   });
-  if (parts.some((p) => p.permit === null))
-    return ask('clause_unresolved', {
-      ja: '依頼のいくつかの変更のうち、何をどう変えるか読み取れない部分があります。変更ごとに、対象の部品・項目と新しい内容を書いて、もう一度依頼してください。',
-      en: "Part of the request doesn't say clearly what to change. For each change, name the section or field and the new content, and ask again.",
-      ko: '요청의 여러 변경 중 무엇을 어떻게 바꿀지 알 수 없는 부분이 있습니다. 변경마다 대상 섹션·항목과 새 내용을 적어서 다시 요청해 주세요.',
-    });
+  if (parts.some((p) => p.permit === null)) return ask('clause_unresolved', clauseQuestion());
   const literals = new Map<string, LiteralCheck>();
   for (const l of parts.flatMap((p) => p.literals)) {
     const was = literals.get(l.path);
@@ -1251,6 +1280,30 @@ function literalConflictQuestion(values: string[]): Record<Loc, string> {
 /** 1 つの節（または節に分けない依頼）の契約 */
 function resolveContract(read: EditIntent, input: ContractInput): ContractResult {
   const { doc, responseLocale: loc } = input;
+  // 0. An owner named by another word than a section type ("お客様の声に項目を追加して", "Add a button to the footer"): the contract is the one
+  //    of the section that has this name. No other section takes its place, and no section is made in it (P1-C-001)
+  if (read.ownerNames.length) {
+    const found = ownersByName(read, input);
+    if (found && addsSection(read)) {
+      const q = sectionInSectionQuestion(read, found.name);
+      return { reason: q.reason, question: q.question[loc] };
+    }
+    if (found && 'question' in found)
+      return { reason: found.reason, question: found.question[loc] };
+    const rest = { ...read, ownerNames: [] };
+    if (!found) return resolveContract(rest, input);
+    const all = (types: SectionKind[]) =>
+      types.length ? [...new Set([...types, ...found.types])] : types;
+    return resolveContract(
+      {
+        ...rest,
+        plainSection: 'owner',
+        sectionTypes: all(read.sectionTypes),
+        ownerTypes: all(read.ownerTypes),
+      },
+      { ...input, focus: found.focus },
+    );
+  }
   // 足す部品の説明の項目（「見出しが「…」のよくある質問を足して」の見出し）は、今ある項目の変更にしない（P1-A-004 の 7 回目）
   const intent = selectedReference(dropDescriptors(read), input.userScope);
   // かっこのない新しい文言があるか、文言の項目を名指ししてかっこを使っていなければ、かっこで囲むように頼む（区切りが
@@ -1442,6 +1495,10 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
   //     that isn't a section are asked about, not dropped
   const adds = intent.addPage || intent.structure.includes('add');
   if (adds && intent.unclearPlace) return ask('place_unclear', placeQuestion(intent));
+
+  // 2c. "Add a description to each item": nothing is added to the list, and what an item holds is changed, not added (P1-C-001)
+  if (adds && intent.intoItem && !addsSection(intent))
+    return ask('part_in_item', intoItemQuestion());
 
   // 3. ページの追加：新しいページとメニューの末尾の項目だけ（既存のページ・メニューの項目は変えない）
   if (intent.addPage && oneDevice) return ask('device_unrepresentable', deviceQuestion(oneDevice));
@@ -2143,6 +2200,127 @@ function uniqueRules(xs: ValueRule[]): ValueRule[] {
 
 /** The request names an existing section that should receive what it adds */
 const hasOwner = (i: EditIntent) => i.ownerTypes.length > 0 || i.plainSection === 'owner';
+/**
+ * The sections that the names of the owners mean (null: they turned out to be no names). With a selection only that area is
+ * searched, else the page that the request names, or the whole site
+ */
+function ownersByName(
+  intent: EditIntent,
+  input: ContractInput,
+): ((Asked | { focus: string[]; types: SectionKind[] }) & { name: string }) | null {
+  const { doc } = input;
+  const all = focusComponents(null, doc);
+  const selected = scopeBases(input.userScope, doc) !== null;
+  const pages = intent.pageRefs
+    .filter((r) => r.role === 'locator')
+    .flatMap((r) => pagesFor(r, doc).map((p) => p.id));
+  const pool = (selected ? focusComponents(input.focus, doc) : all).filter(
+    (c) => !pages.length || pages.includes(c.page.id),
+  );
+  const found: Comp[] = [];
+  let name: string | null = null;
+  for (const o of intent.ownerNames) {
+    const hits = sectionsNamed(pool, o);
+    // Words that can mean something else name a section when one outside the area has exactly this heading
+    const outside = hits.length || o.sure || !o.name ? null : sectionsNamed(all, o)[0];
+    const missing = outside ? headingOf(outside) : o.sure && !hits.length ? o.name : null;
+    if (missing !== null)
+      return {
+        reason: 'section_not_found',
+        question: ownerMissingQuestion(missing, intent, input, pool),
+        name: missing,
+      };
+    if (hits.length) name ??= o.sure ? o.name : headingOf(hits[0]!);
+    found.push(...hits);
+  }
+  if (name === null) return null;
+  // The owners that are named by their type, in the same list
+  found.push(...pool.filter((c) => intent.sectionTypes.includes(c.section.type as SectionKind)));
+  return {
+    focus: [...new Set(found.map((c) => `section:${c.section.id}`))],
+    types: [...new Set(found.map((c) => c.section.type as SectionKind))],
+    name,
+  };
+}
+
+const headingOf = (c: Comp): string => {
+  const h = (c.section.props as { heading?: unknown }).heading;
+  return typeof h === 'string' ? h.trim() : '';
+};
+
+/** Two letters of the same script: no edge of a word between them ("新製品", "restart"). A Latin plural counts as the same word */
+const SAME_SCRIPT =
+  /^(?:[\p{Script=Han}々〆]{2}|[\p{Script=Katakana}ー]{2}|\p{Script=Hangul}{2}|[\p{Script=Latin}\d]{2})$/u;
+const nameKey = (v: string) =>
+  norm(v)
+    .toLowerCase()
+    .replace(/(?<=[a-z]{3})s\b/g, '');
+function hasName(text: string, name: string, atEnd = false): boolean {
+  const edge = (i: number) => !SAME_SCRIPT.test(text.slice(Math.max(0, i - 1), i + 1));
+  if (!name || (atEnd && !text.endsWith(name))) return false;
+  for (let i = atEnd ? text.length - name.length : text.indexOf(name); i >= 0; ) {
+    if (edge(i) && edge(i + name.length)) return true;
+    i = atEnd ? -1 : text.indexOf(name, i + 1);
+  }
+  return false;
+}
+
+/** The sections with this name: by their heading, else by any wording in them, else by another usual name of their type */
+function sectionsNamed(pool: Comp[], o: OwnerName): Comp[] {
+  const name = nameKey(o.name);
+  const said = nameKey(o.said);
+  const heads = pool.map((c) => ({ c, head: nameKey(headingOf(c)) }));
+  const whole = heads.filter((x) => hasName(said, x.head, true));
+  if (whole.length) {
+    const longest = Math.max(...whole.map((x) => x.head.length));
+    return whole.filter((x) => x.head.length === longest).map((x) => x.c);
+  }
+  if (!o.sure) return [];
+  const partly = heads.filter((x) => hasName(x.head, name)).map((x) => x.c);
+  if (partly.length) return partly;
+  const wording = pool.filter((c) => textsOf(c.section.props).some((t) => nameKey(t) === name));
+  if (wording.length) return wording;
+  const type = ownerType(o.name);
+  return type ? pool.filter((c) => c.section.type === type) : [];
+}
+
+/** No section has the name: ask, with the heading of a section that can receive the part as the example */
+function ownerMissingQuestion(
+  name: string,
+  intent: EditIntent,
+  input: ContractInput,
+  pool: Comp[],
+): Record<Loc, string> {
+  const scope = input.userScope ?? [];
+  const area = /（(.*)）/.exec(notFoundQuestion([], scope, input.doc).ja)?.[1] ?? '';
+  const part = { ...intent, ownerNames: [], sectionTypes: [], ownerTypes: [], plainSection: null };
+  const can = pool.find(
+    (c) =>
+      headingOf(c) &&
+      !('question' in resolveContract(part, { ...input, focus: [`section:${c.section.id}`] })),
+  );
+  const eg = can && headingOf(can);
+  if (scope.some((r) => r.startsWith('section:')))
+    return {
+      ja: `依頼の「${name}」に当たる部品が、画面で選んだ範囲（${area}）にありません。選んだ部品のことなら「${name}」を書かずに、別の部品のことならその部品を選び直して、もう一度依頼してください。`,
+      en: `The area selected on screen (${area}) has no section called "${name}". If you mean the selected section, leave "${name}" out; if you mean another one, select that section, and ask again.`,
+      ko: `화면에서 선택한 범위(${area})에 "${name}"에 해당하는 섹션이 없습니다. 선택한 섹션을 말하는 것이면 "${name}"을(를) 빼고, 다른 섹션이면 그 섹션을 다시 선택해서 요청해 주세요.`,
+    };
+  const link = intent.fieldOps.cta?.includes('add');
+  return {
+    ja: `依頼の「${name}」に当たる部品が、選んだ範囲（${area}）に見つかりませんでした。対象の部品を画面で選ぶか、部品の今の見出し${eg ? `（例：「${eg}」）` : ''}で書いて、もう一度依頼してください。`,
+    en: `No section in the selected area (${area}) is called "${name}". Select the section you mean, or name it by its current heading${eg ? ` (for example, "${eg}")` : ''}, and ask again.${link ? ` If "${name}" is where the button should lead, write "a button linking to" and a page, a section or a URL.` : ''}`,
+    ko: `선택한 범위(${area})에서 요청의 "${name}"에 해당하는 섹션을 찾지 못했습니다. 대상 섹션을 화면에서 선택하거나 섹션의 지금 제목${eg ? `(예: "${eg}")` : ''}으로 적어서 다시 요청해 주세요.`,
+  };
+}
+
+/** Something is to be added to an item: say how to extend an item, and how to add one */
+const intoItemQuestion = (): Record<Loc, string> => ({
+  ja: '今ある項目に説明・画像・ボタンなどを足す依頼は、そのままでは実行できません。今の項目の文章を増やすなら「項目を詳しく書き直して」、新しい項目を足すなら「項目を1つ追加して」のように書いて、もう一度依頼してください。',
+  en: 'This asks to add something to items that are already there, which can\'t be done as an addition. To extend their text, write "Rewrite the items with more detail"; for a new item, write "Add one item", and ask again.',
+  ko: '지금 있는 항목에 설명, 이미지, 버튼 등을 추가하는 요청은 그대로는 실행할 수 없습니다. 항목의 글을 늘리려면 "항목을 더 자세하게 바꿔 주세요", 새 항목을 추가하려면 "항목을 하나 추가해 주세요"라고 적어서 다시 요청해 주세요.',
+});
+
 /** The request adds a section (named by type or not) */
 const addsSection = (i: EditIntent) =>
   i.structure.includes('add') && (i.createdTypes.length > 0 || i.plainSection === 'created');
@@ -2225,8 +2403,11 @@ function partUnresolvedQuestion(intent: EditIntent, named: { list: Comp[] }): As
   };
 }
 
-/** The request adds a section to an existing section: ask for the place of the new section, or for the part to add */
-function sectionInSectionQuestion(intent: EditIntent): Asked {
+/**
+ * The request adds a section to an existing section: ask for the place of the new section, or for the part to add. `name`: the
+ * owner has no type ("Add a FAQ section to the footer")
+ */
+function sectionInSectionQuestion(intent: EditIntent, name?: string): Asked {
   const owner = intent.ownerTypes[0] ?? null;
   const made = intent.createdTypes[0] ?? null;
   const part = addPartExample(owner, owner, null);
@@ -2235,6 +2416,15 @@ function sectionInSectionQuestion(intent: EditIntent): Asked {
     en: made ? `Add a new ${sectionPhrase(made, 'en').slice(4)}` : 'Add one section',
     ko: made ? `${sectionPhrase(made, 'ko')}을 추가해 주세요` : '섹션을 하나 추가해 주세요',
   };
+  if (name && !owner)
+    return {
+      reason: 'section_in_section',
+      question: {
+        ja: `「${name}」の中に、部品は追加できません。ページに新しい部品として足すなら「${name}」を書かずに、置く場所（「一番下に」「特長の下に」など）だけを書いて、もう一度依頼してください（例：${add.ja.replace(/を(?:1つ)?追加して$/, 'を一番下に追加して')}）。`,
+        en: `A section can't be added inside "${name}". To add it to the page, leave "${name}" out and say only where it goes ("at the bottom", "below the features section"), and ask again. For example: ${add.en} at the bottom.`,
+        ko: `"${name}" 안에는 섹션을 추가할 수 없습니다. 페이지에 새 섹션으로 추가하려면 "${name}"을(를) 빼고 놓을 위치("맨 아래에", "특징 섹션 아래에" 등)만 적어서 다시 요청해 주세요(예: ${add.ko.replace(/(을 추가해 주세요|를 하나 추가해 주세요|을 하나 추가해 주세요)$/, '을 맨 아래에 추가해 주세요')}).`,
+      },
+    };
   const below: Record<Loc, string> = owner
     ? {
         ja: `${sectionWord(owner, 'ja')}の下に${add.ja}`,

@@ -543,8 +543,8 @@ export async function runEditP1(
   // 利用者が範囲を選ばなかったときの対象の特定の推論の結果は候補（P1-A-004 の 7 回目）。依頼の文から決めた契約が、
   // 候補の外（「トップへの項目と製品ページへの項目をメニューに足して」のメニュー）を許していれば、その対象の操作も使える
   // ようにする（9 回目：候補がトップを指すと、契約が許したメニューの追加を、使えない操作として止めていた）。変えてよい範囲は
-  // 契約のまま（操作を当てた後の文書を契約と照らす）で、広がらない
-  else if (!opts.scope?.length && focus?.length) {
+  // 契約のまま（操作を当てた後の文書を契約と照らす）で、広がらない。The scope "site" is the same as no selection
+  else if ((!opts.scope?.length || opts.scope.includes('site')) && focus?.length) {
     const extra = contractScopeRefs(contract).filter((r) => !focus!.includes(r));
     if (extra.length) focus = [...focus, ...extra];
   }

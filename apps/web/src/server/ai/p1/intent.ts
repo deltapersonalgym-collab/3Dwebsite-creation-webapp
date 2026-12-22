@@ -10,6 +10,7 @@ import {
   type FieldKind,
   type LayoutAspect,
   type Literal,
+  type OwnerName,
   type PageRef,
   type PositionRef,
   type Prohibition,
@@ -53,6 +54,12 @@ export interface EditIntent {
   ownerTypes: SectionKind[];
   /** A section named without its type in an "add" clause: the thing to add, or its owner */
   plainSection: SectionRole | null;
+  /** Owners named by another word than a section type: looked up on the site, or asked about */
+  ownerNames: OwnerName[];
+  /** The section that a clause changes, moves or removes, by another word than a section type */
+  targetNames: OwnerName[];
+  /** Something is added to an item that is already there, not to its list */
+  intoItem: boolean;
   /** Sections that a button being added links to */
   linkTypes: SectionKind[];
   /** Other names of what a button leads to ("linking to Instagram") */
@@ -182,6 +189,9 @@ function intentOf(req: EditRequest): EditIntent {
     createdTypes: req.createdSections,
     ownerTypes: req.ownerSections,
     plainSection: req.plainSection,
+    ownerNames: req.ownerNames,
+    targetNames: req.targetNames,
+    intoItem: req.intoItem,
     linkTypes: req.linkSections,
     linkNames: req.linkNames,
     additions: req.additions,
@@ -243,6 +253,9 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     createdTypes: [],
     ownerTypes: [],
     plainSection: null,
+    ownerNames: [],
+    targetNames: [],
+    intoItem: false,
     linkTypes: [],
     linkNames: [],
     additions: [],
@@ -291,10 +304,10 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
 /**
  * 依頼が 1 種類だけ名指しした部品の種類（2 種類以上・なしは null。検査しない）。In a request of several changes, a type that is only
  * added is not what the other changes are about: "change the heading and add a FAQ section" changes the hero (feedback 2).
- * The contract of each clause decides what may change there
+ * The contract of each clause decides what may change there. A section named by another word ("お客様の声") is one more
  */
 export function namedSectionType(intent: EditIntent): SectionKind | null {
-  if (intent.sectionTypes.length !== 1) return null;
+  if (intent.sectionTypes.length !== 1 || intent.ownerNames.some((o) => o.sure)) return null;
   const type = intent.sectionTypes[0]!;
   return intent.clauses.length && intent.createdTypes.includes(type) ? null : type;
 }
