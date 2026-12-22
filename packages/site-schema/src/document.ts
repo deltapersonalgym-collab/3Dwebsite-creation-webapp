@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from './zod';
 import { ID_PATTERN } from './ids';
 
 /** 現在のスキーマ版。変更時は migrate.ts に旧版からの移行を追加する。 */

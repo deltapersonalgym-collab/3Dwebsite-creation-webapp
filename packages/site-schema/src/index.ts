@@ -1,5 +1,3 @@
-import './zod-config';
-
 export * from './document';
 export * from './ids';
 export * from './ops';
