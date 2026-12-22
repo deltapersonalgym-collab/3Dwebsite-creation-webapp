@@ -162,6 +162,18 @@ describe('response headers of the app host', () => {
       expect(headersOf(file).response, file).toEqual(COMMON);
   });
 
+  it('only the pictures for shared links may be shown by other sites', () => {
+    const policy = (file: string) => headersOf(file).response['cross-origin-resource-policy'];
+    expect(policy('/stills/share/home-ja-0123456789ab.jpg')).toBe('cross-origin');
+    for (const file of [
+      '/stills/home/wide-0123456789ab.webp',
+      '/stills/share/../home/wide-0123456789ab.webp',
+      '/stills/share%2Fhome-ja-0123456789ab.jpg',
+      '/share/token/home-ja-0123456789ab.jpg',
+    ])
+      expect(policy(file), file).toBe('same-origin');
+  });
+
   it('static files keep the caching of Next', () => {
     expect(headersOf('/_next/static/chunks/a.js').response).toEqual(COMMON);
   });

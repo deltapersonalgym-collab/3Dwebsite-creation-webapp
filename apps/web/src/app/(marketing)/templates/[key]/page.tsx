@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { Logo } from '@/components/Brand';
 import { Icon } from '@/components/Icon';
+import type { UiLocale } from '@/i18n/locales';
 import { metadataOf, placeOf } from '@/marketing/place';
 import { fill, textsOf } from '@/marketing/texts';
 import { SitePage } from '@/site-renderer/SitePage';
@@ -24,13 +25,14 @@ function keyOf(key: string): TemplateKey {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const key = keyOf((await params).key);
-  return metadataOf(`/templates/${key}`, (locale) => {
+  const words = (locale: UiLocale) => {
     const { templates, demo } = textsOf(locale);
     return {
       title: fill(demo.bar, { name: templates.names[key] }),
       description: templates.about[key],
     };
-  });
+  };
+  return metadataOf(`/templates/${key}`, words, key);
 }
 
 /** A template as a whole site, at work: every page, with the 3D running. The bar below it starts a site from it. */

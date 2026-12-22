@@ -32,7 +32,9 @@ const CALLBACK_ROUTE = '/api/v1/integrations/search-console/callback';
 const STATIC_ROUTES =
   /^\/(?:_next|vendor|brand|fonts|stills|studio)\/|^\/(?:favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt|sitemap\.xml)$/;
 /** Files of /public that get another name when their content changes. Next would let browsers ask for them each time */
-const HASHED_FILE = /^\/(?:fonts|stills)\/.+-[0-9a-f]{10,}\.(?:woff2|webp)$/;
+const HASHED_FILE = /^\/(?:fonts|stills)\/.+-[0-9a-f]{10,}\.(?:woff2|webp|jpg)$/;
+/** Pictures of the public pages for links to them. Other sites show them from here */
+const SHARED_FILE = /^\/stills\/share\/[^/]+$/;
 /** Pages whose URL carries a one-time or sharing token. The address must not reach another site as the referrer */
 const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email)(?:\/|$)/;
 
@@ -252,6 +254,7 @@ export function appSecurityHeaders(
     case 'static':
       if (HASHED_FILE.test(pathname))
         response['cache-control'] = 'public, max-age=31536000, immutable';
+      if (SHARED_FILE.test(pathname)) response['cross-origin-resource-policy'] = 'cross-origin';
       break;
   }
   return { request, response };
