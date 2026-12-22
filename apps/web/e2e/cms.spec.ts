@@ -87,6 +87,8 @@ test('制作スタジオ：保存・再読込・スマホのみ並び替え・�
   await addPage.getByRole('button', { name: '追加' }).click();
   await expect(revisionBadge(page)).toHaveText('版 6');
   await expect(studio.pageButton('施工事例', 'cases')).toBeVisible();
+  // On phones the site's navigation waits behind its menu button
+  await studio.device('PC');
   await expect(preview(page).getByRole('navigation', { name: 'サイト内' })).toContainText(
     '施工事例',
   );

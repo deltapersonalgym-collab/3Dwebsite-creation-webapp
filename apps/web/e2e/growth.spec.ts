@@ -9,6 +9,7 @@ import {
   type Cookie,
   type Page,
 } from '@playwright/test';
+import { FAKE_CRM_PORT } from './env';
 import {
   apiSignUp,
   expectNoHorizontalOverflow,
@@ -26,7 +27,7 @@ import { Studio } from './studio';
 // CRM 連携の一時停止と再開・失敗の追跡と送り直し。計測の同意、検索データの模擬接続、根拠つきの改善案の適用。
 // メールは log ドライバー（送信しない）なので、送信待ちの記録（email_outbox）で内容を確かめる。
 
-const CRM = 'http://127.0.0.1:4010';
+const CRM = `http://127.0.0.1:${FAKE_CRM_PORT}`;
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 
 interface Fixture {

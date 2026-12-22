@@ -11,6 +11,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { buildManifest } from '../../../examples/sample-extension/src/manifest';
+import { SAMPLE_EXTENSION_PORT } from './env';
 import {
   adminCli,
   apiSignUp,
@@ -29,8 +30,7 @@ import { Studio } from './studio';
 // 権限が増える版は同意して更新。運営者が問題の版を停止すると公開ページは代わりの表示になり、
 // サイトの管理者は動作する版に戻せる。拡張のサーバーが止まっても公開ページは代わりの表示で配信を続ける。
 
-const SAMPLE_PORT = 4020;
-const SAMPLE = `http://127.0.0.1:${SAMPLE_PORT}`;
+const SAMPLE = `http://127.0.0.1:${SAMPLE_EXTENSION_PORT}`;
 const STATUS_TOKEN = 'e2e-status-token';
 const SAMPLE_DIR = fileURLToPath(new URL('../../../examples/sample-extension', import.meta.url));
 const FALLBACK = '営業日はお電話でご確認ください';
@@ -129,7 +129,7 @@ async function startSample(baseURL: string, slug: string, secret: string): Promi
       MIRAI_BASE_URL: baseURL,
       EXTENSION_ID: slug,
       EXTENSION_SECRET: secret,
-      PORT: String(SAMPLE_PORT),
+      PORT: String(SAMPLE_EXTENSION_PORT),
       STATUS_TOKEN,
     },
     stdio: 'ignore',

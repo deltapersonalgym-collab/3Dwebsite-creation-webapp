@@ -10,6 +10,7 @@ import {
 } from '@playwright/test';
 import { PNG_1x1 } from '../test/factories';
 import { buildTestGlb } from '../test/glb';
+import { FAKE_DNS_CONTROL_PORT } from './env';
 import { apiSignUp, expectNoHorizontalOverflow, SiteApi, uploadAsset, withE2eDb } from './helpers';
 
 // M05 の実演（R05）：下書きと公開版が異なる状態での公開・作成中の中止・連打・前版への復元、
@@ -17,7 +18,7 @@ import { apiSignUp, expectNoHorizontalOverflow, SiteApi, uploadAsset, withE2eDb 
 // 許可したメールアドレスだけが確認コードで見られる限定共有を、通常のUIで操作する。
 // 公開サイトは <サブドメイン>.sites.localhost と <名前>.localhost で開く（Chromium は *.localhost を手元に向ける）。
 
-const FAKE_DNS = 'http://127.0.0.1:5392';
+const FAKE_DNS = `http://127.0.0.1:${FAKE_DNS_CONTROL_PORT}`;
 
 interface Fixture {
   cookies: Cookie[];

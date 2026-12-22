@@ -204,7 +204,7 @@ test.describe.serial('契約・請求（R09）', () => {
     await snap(page, 'm08-billing-free', { fullPage: true });
 
     await page.getByRole('button', { name: 'スタンダードを申し込む' }).click();
-    await page.waitForURL(/127\.0\.0\.1:12111\/checkout\/cs_test_/);
+    await page.waitForURL((u) => u.href.startsWith(`${FAKE_STRIPE_URL}/checkout/cs_test_`));
     const first = page.url();
     await expect(page.getByText('starter：月額 4,980円（税込）')).toBeVisible();
 
@@ -375,7 +375,7 @@ test.describe.serial('契約・請求（R09）', () => {
     await expect(page.getByTestId('contract-banner')).toContainText('公開・AI・追加を止めています');
     await snap(page, 'm08-billing-restricted', { fullPage: true });
     await page.getByRole('button', { name: '支払い方法を更新する' }).click();
-    await page.waitForURL(/127\.0\.0\.1:12111\/portal\//);
+    await page.waitForURL((u) => u.href.startsWith(`${FAKE_STRIPE_URL}/portal/`));
     await page.getByRole('button', { name: '支払い方法を更新する（有効なテストカード）' }).click();
     await expect(page.getByRole('status')).toHaveText('支払い方法を更新しました。');
     await page.getByRole('link', { name: 'サービスに戻る' }).click();
