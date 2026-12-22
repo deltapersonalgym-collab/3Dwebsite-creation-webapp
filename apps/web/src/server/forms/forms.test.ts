@@ -589,6 +589,36 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
   });
 });
 
+describe('受信一覧の続き', () => {
+  it('同じミリ秒に届いた受信も、続きの表示で抜けない', async () => {
+    const values = [456, 457, 458].map((micros) => ({
+      orgId: owner.ctx.orgId,
+      siteId,
+      sectionId: FORM,
+      pageSlug: '',
+      formHeading: '-',
+      purpose: 'inquiry' as const,
+      fields: [],
+      dedupeKey: String(micros),
+      createdAt: sql`${`2026-01-01T00:00:00.123${micros}Z`}::timestamptz`,
+    }));
+    const saved = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.insert(formSubmissions).values(values).returning({ id: formSubmissions.id }),
+    );
+    const seen: string[] = [];
+    let before: string | null = null;
+    do {
+      const page = await listSubmissions(owner.ctx, siteId, { limit: 1, before });
+      seen.push(...page.submissions.map((s) => s.id));
+      before = page.nextBefore;
+    } while (before && seen.length < 10);
+    expect(seen).toEqual(saved.map((s) => s.id).reverse());
+    await expect(listSubmissions(owner.ctx, siteId, { before: 'きのう' })).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+});
+
 describe('受信設定と公開前検査', () => {
   it('通知先・資料がないことを公開前検査で知らせ、設定すると消える', async () => {
     let checks = (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);

@@ -5,7 +5,6 @@ import { opsAlertHandler } from '../ops/alerts';
 import { BrowserRenderer } from '../ai/p1/browser-reviewer';
 import { getConfig } from '../config';
 import { createAiRunHandler } from '../services/ai';
-import { authCleanupHandler } from '../services/auth-cleanup';
 import {
   billingEventHandler,
   billingNoticeHandler,
@@ -13,6 +12,7 @@ import {
 } from '../services/billing';
 import { certHandler } from '../services/domains';
 import { billingPurgeHandler } from '../services/lifecycle';
+import { maintenanceHandler } from '../services/maintenance';
 import { orgDeleteHandler, orgExportExpireHandler, orgExportHandler } from '../services/org-data';
 import { publishHandler } from '../services/publish-build';
 import { salesPurgeHandler } from '../services/sales';
@@ -54,6 +54,6 @@ export function allHandlers(): JobHandler[] {
     orgDeleteHandler,
     salesPurgeHandler,
     opsAlertHandler,
-    authCleanupHandler,
+    maintenanceHandler,
   ];
 }

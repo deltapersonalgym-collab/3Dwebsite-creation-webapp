@@ -89,6 +89,15 @@ describe('parseConfig', () => {
     expect(() => parseConfig({ ...base, AI_PIPELINE: 'p2' })).toThrow(ConfigError);
   });
 
+  it('終わったジョブの記録を残す日数は、0（消さない）か35以上だけを受け付ける', () => {
+    const days = (v: string) => parseConfig({ ...base, JOB_RETENTION_DAYS: v }).JOB_RETENTION_DAYS;
+    expect(parseConfig(base)).toMatchObject({ JOB_RETENTION_DAYS: 90, EMAIL_RETENTION_DAYS: 90 });
+    expect([days('0'), days('35')]).toEqual([0, 35]);
+    // 月ごとに1回だけ動く処理の記録が消えて、同じ月に2回動くのを防ぐ
+    expect(() => days('34')).toThrowError(ConfigError);
+    expect(() => days('-1')).toThrowError(ConfigError);
+  });
+
   it('必須値の欠落を列挙して拒否する', () => {
     expect(() => parseConfig({})).toThrowError(ConfigError);
     try {

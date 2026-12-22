@@ -6,9 +6,9 @@ import { enableTwoFactor } from '../../../test/two-factor';
 import { sha256 } from '../auth/crypto';
 import { getConfig } from '../config';
 import { sessions } from '../db/schema';
+import { cleanUp } from './maintenance';
 import {
   createSession,
-  deleteExpiredSessions,
   endOtherSessions,
   endSession,
   getSessionUser,
@@ -150,7 +150,7 @@ describe('logins', () => {
     ];
     await change(idle.token, { lastSeenAt: ago(getConfig().SESSION_IDLE_HOURS * HOUR + 1000) });
     await change(ended.token, { expiresAt: ago(1000) });
-    expect(await deleteExpiredSessions(db)).toBeGreaterThanOrEqual(2);
+    expect((await cleanUp(db, { jobDays: 0, emailDays: 0 })).sessions).toBeGreaterThanOrEqual(2);
     const left = await db.select().from(sessions).where(eq(sessions.userId, user.id));
     expect(left.map((s) => s.tokenHash)).toEqual([sha256(ok.token)]);
   });

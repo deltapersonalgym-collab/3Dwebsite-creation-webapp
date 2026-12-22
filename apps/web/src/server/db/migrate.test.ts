@@ -24,9 +24,79 @@ function migrationsUpTo(lastTag: string): string {
   return dir;
 }
 
+/** A migrations folder in which every entry creates one table of the same name */
+function folderWith(entries: { tag: string; when: number }[]): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mirai-migrations-'));
+  mkdirSync(path.join(dir, 'meta'));
+  for (const { tag } of entries)
+    writeFileSync(path.join(dir, `${tag}.sql`), `create table "${tag}" ()`);
+  writeFileSync(
+    path.join(dir, 'meta/_journal.json'),
+    JSON.stringify({ entries: entries.map((e, idx) => ({ idx, breakpoints: true, ...e })) }),
+  );
+  return dir;
+}
+
 describe('runMigrations', () => {
+  it('has migrations whose dates are in the order in which they run', () => {
+    // Otherwise a database that already has the newer one never gets the older one (next test)
+    const file = path.join(migrationsFolder(), 'meta/_journal.json');
+    const { entries } = JSON.parse(readFileSync(file, 'utf8')) as { entries: { when: number }[] };
+    const dates = entries.map((e) => e.when);
+    expect(dates).toEqual([...new Set(dates)].sort((a, b) => a - b));
+  });
+
+  it('stops before it leaves out a migration that is older than one that already ran', async () => {
+    const adminUrl =
+      process.env.TEST_DATABASE_ADMIN_URL ?? 'postgres://mirai:mirai@localhost:5432/postgres';
+    const dbName = `mirai_test_order_${randomBytes(4).toString('hex')}`;
+    const url = new URL(adminUrl);
+    url.pathname = `/${dbName}`;
+    const query = async (target: string, text: string) => {
+      const c = new pg.Client({ connectionString: target });
+      await c.connect();
+      try {
+        return (await c.query(text)).rows;
+      } finally {
+        await c.end();
+      }
+    };
+    const tables = async () =>
+      (
+        await query(
+          url.toString(),
+          `select tablename as name from pg_tables where schemaname = 'public' order by 1`,
+        )
+      ).map((r) => r.name);
+    const folders: string[] = [];
+    const migrateWith = (entries: { tag: string; when: number }[]) => {
+      folders.push(folderWith(entries));
+      return runMigrations(url.toString(), folders.at(-1));
+    };
+    await query(adminUrl, `create database "${dbName}"`);
+    try {
+      // Two branches made a migration each, and the newer one was merged and deployed first
+      const deployed = [
+        { tag: '0000_first', when: 1000 },
+        { tag: '0001_newer', when: 3000 },
+      ];
+      await migrateWith(deployed);
+      const next = { tag: '0003_next', when: 4000 };
+      await expect(
+        migrateWith([...deployed, { tag: '0002_older', when: 2000 }, next]),
+      ).rejects.toThrow('0002_older');
+      expect(await tables()).toEqual(['0000_first', '0001_newer']);
+
+      await migrateWith([...deployed, { tag: '0002_older', when: 3500 }, next]);
+      expect(await tables()).toEqual(['0000_first', '0001_newer', '0002_older', '0003_next']);
+    } finally {
+      for (const dir of folders) rmSync(dir, { recursive: true, force: true });
+      await dropDatabase(adminUrl, dbName);
+    }
+  });
+
   it('適用済みのDBに再実行しても変更しない（冪等）', async () => {
-    const url = inject('databaseUrl');
+    const url = inject('databaseDirectUrl');
     const client = new pg.Client({ connectionString: url });
     await client.connect();
     const before = await client.query(

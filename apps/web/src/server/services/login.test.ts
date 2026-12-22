@@ -9,8 +9,8 @@ import { knownDevice, rememberDevice } from '../auth/known-device';
 import { auditEvents, authTokens, loginChallenges, sessions, users, type User } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import { changePassword, confirmPassword, requestPasswordReset, resetPassword } from './accounts';
-import { cleanUpAuth } from './auth-cleanup';
 import { finishLogin, logIn, type LoginAttempt } from './login';
+import { cleanUp } from './maintenance';
 import { createSession, getSessionUser } from './sessions';
 
 const { db, close } = testDb();
@@ -302,7 +302,7 @@ describe('daily cleanup', () => {
     await db.execute(
       sql`insert into rate_limits (key, window_start, count) values (${`${key}:old`}, now() - interval '3 days', 1), (${`${key}:new`}, now(), 1)`,
     );
-    await cleanUpAuth(db);
+    await cleanUp(db, { jobDays: 0, emailDays: 0 });
     const left = await db
       .select({ hash: loginChallenges.tokenHash })
       .from(loginChallenges)

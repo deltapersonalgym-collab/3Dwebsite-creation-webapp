@@ -267,11 +267,16 @@ function safeName(name: string): string {
   return cleaned || 'file';
 }
 
-/** 組織のデータを、ZIP に入れるファイルの一覧にする */
+/**
+ * 組織のデータを、ZIP に入れるファイルの一覧にする。
+ * `load` runs after this transaction has ended, so it must not use `tx`: the connection already
+ * belongs to somebody else by then. Revisions never change, so reading them later is the same.
+ */
 async function collectEntries(
   tx: Tx,
   orgId: string,
   storage: ObjectStorage,
+  readRevision: (id: string) => Promise<unknown>,
 ): Promise<{ entries: Entry[]; counts: Record<string, number> }> {
   const org = await orgOf(tx, orgId);
   const entries: Entry[] = [];
@@ -389,13 +394,7 @@ async function collectEntries(
       entries.push({
         path: `${dir}/revisions/${String(r.number).padStart(5, '0')}.json`,
         size: Number(r.bytes) + 64,
-        load: async () => {
-          const [row] = await tx
-            .select({ document: siteRevisions.document })
-            .from(siteRevisions)
-            .where(eq(siteRevisions.id, r.id));
-          return json(row?.document ?? null);
-        },
+        load: async () => json(await readRevision(r.id)),
       });
     const facts = await tx
       .select({
@@ -591,70 +590,85 @@ export function createExportHandler(
       const partBytes = opts.partBytes ?? getConfig().ORG_EXPORT_PART_MB * 1024 * 1024;
       const keyOf = (n: number) => `exports/${x.orgId}/${x.id}/part-${n}.zip`;
       const written: string[] = [];
+      const readRevision = async (id: string): Promise<unknown> => {
+        const [row] = await withSystem(db, (tx) =>
+          tx
+            .select({ document: siteRevisions.document })
+            .from(siteRevisions)
+            .where(and(eq(siteRevisions.id, id), eq(siteRevisions.orgId, x.orgId))),
+        );
+        // Only possible when the site was deleted after the list was read; the next try leaves it out
+        if (!row)
+          throw new JobError('書き出しの途中で版が削除されました', 'revision_missing', true);
+        return row.document;
+      };
       try {
-        // 一覧と区切りは読み取り専用のトランザクションで決める（作成中の変更は次の書き出しに入る）
-        const result = await db.transaction(
-          async (tx) => {
-            await tx.execute(sql`select set_config('app.bypass_rls', 'on', true)`);
-            const org = await orgOf(tx, x.orgId);
-            const { entries, counts } = await collectEntries(tx, x.orgId, storage);
-            // ZIP の区切りを先に決める（目録に、どのファイルが何番目の ZIP にあるかを書くため）
-            const groups: Entry[][] = [[]];
-            let size = 0;
-            for (const e of entries) {
-              const cur = groups[groups.length - 1]!;
-              if (cur.length > 0 && size + e.size > partBytes) {
-                groups.push([e]);
-                size = e.size;
-              } else {
-                cur.push(e);
-                size += e.size;
-              }
-            }
-            const at = new Date();
-            const manifest = {
-              format: EXPORT_FORMAT,
-              version: EXPORT_FORMAT_VERSION,
-              exportedAt: at.toISOString(),
-              organization: { id: org.id, name: org.name, slug: org.slug },
-              counts,
-              parts: groups.length,
-              files: groups.flatMap((g, i) =>
-                g.map((e) => ({
-                  path: e.path,
-                  part: i + 1,
-                  ...(e.sha256 ? { sha256: e.sha256 } : {}),
-                })),
-              ),
-            };
-            groups[0]!.unshift(jsonEntry('manifest.json', manifest), {
-              path: 'README.txt',
-              size: 0,
-              load: async () => strToU8(README(org.name, at, groups.length)),
-            });
-            const parts: ExportPart[] = [];
-            for (const [i, group] of groups.entries()) {
-              if (signal.aborted) throw signal.reason;
-              const files: Zippable = {};
-              for (const e of group) files[e.path] = await e.load();
-              const zip = zipSync(files, { level: 6, mtime: at });
-              const key = keyOf(i + 1);
-              await storage.put(key, zip, 'application/zip');
-              written.push(key);
-              parts.push({ key, bytes: zip.length, files: group.length });
-            }
-            return { parts, counts, orgSlug: org.slug, orgName: org.name };
-          },
+        // 一覧は読み取り専用のトランザクションで読む（作成中の変更は次の書き出しに入る）
+        const { org, entries, counts } = await withSystem(
+          db,
+          async (tx) => ({
+            org: await orgOf(tx, x.orgId),
+            ...(await collectEntries(tx, x.orgId, storage, readRevision)),
+          }),
           { accessMode: 'read only', isolationLevel: 'repeatable read' },
         );
+        // Building the ZIP files mostly waits for the storage and can take minutes, so the
+        // transaction is closed first. Otherwise it would hold a connection of the pooler the whole
+        // time and be ended by the server for being idle (after five minutes on Neon).
+
+        // ZIP の区切りを先に決める（目録に、どのファイルが何番目の ZIP にあるかを書くため）
+        const groups: Entry[][] = [[]];
+        let size = 0;
+        for (const e of entries) {
+          const cur = groups[groups.length - 1]!;
+          if (cur.length > 0 && size + e.size > partBytes) {
+            groups.push([e]);
+            size = e.size;
+          } else {
+            cur.push(e);
+            size += e.size;
+          }
+        }
+        const at = new Date();
+        const manifest = {
+          format: EXPORT_FORMAT,
+          version: EXPORT_FORMAT_VERSION,
+          exportedAt: at.toISOString(),
+          organization: { id: org.id, name: org.name, slug: org.slug },
+          counts,
+          parts: groups.length,
+          files: groups.flatMap((g, i) =>
+            g.map((e) => ({
+              path: e.path,
+              part: i + 1,
+              ...(e.sha256 ? { sha256: e.sha256 } : {}),
+            })),
+          ),
+        };
+        groups[0]!.unshift(jsonEntry('manifest.json', manifest), {
+          path: 'README.txt',
+          size: 0,
+          load: async () => strToU8(README(org.name, at, groups.length)),
+        });
+        const parts: ExportPart[] = [];
+        for (const [i, group] of groups.entries()) {
+          if (signal.aborted) throw signal.reason;
+          const files: Zippable = {};
+          for (const e of group) files[e.path] = await e.load();
+          const zip = zipSync(files, { level: 6, mtime: at });
+          const key = keyOf(i + 1);
+          await storage.put(key, zip, 'application/zip');
+          written.push(key);
+          parts.push({ key, bytes: zip.length, files: group.length });
+        }
         const expiresAt = new Date(Date.now() + getConfig().ORG_EXPORT_RETENTION_DAYS * 86_400_000);
-        const totalBytes = result.parts.reduce((n, p) => n + p.bytes, 0);
+        const totalBytes = parts.reduce((n, p) => n + p.bytes, 0);
         await withSystem(db, async (tx) => {
           await tx
             .update(orgExports)
             .set({
               status: 'succeeded',
-              parts: result.parts,
+              parts,
               totalBytes,
               error: null,
               expiresAt,
@@ -679,13 +693,13 @@ export function createExportHandler(
           if (to)
             await queueEmail(tx, {
               to: to.email,
-              subject: `【${result.orgName}】データの書き出しが完了しました`,
+              subject: `【${org.name}】データの書き出しが完了しました`,
               text: [
                 `${to.name} 様`,
                 '',
-                `「${result.orgName}」のデータの書き出しが完了しました（ZIP ${result.parts.length} つ、合計 ${(totalBytes / 1024 / 1024).toFixed(1)} MB）。`,
+                `「${org.name}」のデータの書き出しが完了しました（ZIP ${parts.length} つ、合計 ${(totalBytes / 1024 / 1024).toFixed(1)} MB）。`,
                 `${dateTimeJa(expiresAt)}までに、組織の設定の画面からダウンロードしてください。期限を過ぎるとファイルを削除します。`,
-                settingsUrl(result.orgSlug),
+                settingsUrl(org.slug),
                 '',
                 '問い合わせの受信内容など、個人情報を含みます。取り扱いに注意してください。',
                 '',
@@ -693,8 +707,8 @@ export function createExportHandler(
               kind: 'org.export.ready',
             });
         });
-        log.info('org.export.succeeded', { exportId, parts: result.parts.length, totalBytes });
-        return { parts: result.parts.length, totalBytes, ...result.counts };
+        log.info('org.export.succeeded', { exportId, parts: parts.length, totalBytes });
+        return { parts: parts.length, totalBytes, ...counts };
       } catch (err) {
         const final =
           job.attempts >= job.maxAttempts ||

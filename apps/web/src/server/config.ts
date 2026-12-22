@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { databaseReadinessProblems } from './db/connection';
 
 /**
  * 実行環境ごとの設定。値は環境変数から読み、本番の値は秘密管理に置く。
@@ -37,14 +38,48 @@ export const AI_REQUEST_EXTRA_KEYS = [
   'seed',
 ] as const;
 
-const configSchema = z.object({
+/** An empty value counts as unset: clearing a field in a secret manager often leaves one behind */
+const optionalString = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string().trim().optional(),
+);
+
+/**
+ * Database settings. Kept apart from the rest so that `db:doctor` can check a database before the
+ * other secrets exist.
+ */
+const databaseSchema = z.object({
   APP_ENV: z.enum(APP_ENVS).default('development'),
+  /** The app's connection. Neon: the pooled one (host with -pooler), role voxigon_app */
+  DATABASE_URL: z.string('DATABASE_URL は必須です').trim().min(1, 'DATABASE_URL は必須です'),
+  /** Migrations and maintenance. Neon: the direct one, role voxigon_owner. Default: DATABASE_URL */
+  DATABASE_DIRECT_URL: optionalString,
+  /** Connections per process (web and worker each have their own pool) */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(500).default(10),
+  /** Time to connect, and to wait for a free connection when the pool is full */
+  DATABASE_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(10_000),
+  /** How long connecting is retried while the database is waking up or restarting (0: no retry) */
+  DATABASE_CONNECT_RETRY_MS: z.coerce.number().int().min(0).max(60_000).default(10_000),
+  /** An unused connection is closed after this time (0: never) */
+  DATABASE_IDLE_TIMEOUT_MS: z.coerce.number().int().min(0).default(30_000),
+  /** A connection is replaced after this time (0: never) */
+  DATABASE_MAX_LIFETIME_SECONDS: z.coerce.number().int().min(0).default(1_800),
+  /** TCP keep-alive starts after this much silence (0: off) */
+  DATABASE_KEEPALIVE_MS: z.coerce.number().int().min(0).default(10_000),
+  /** Shown in pg_stat_activity as <name>-web, <name>-worker, ... */
+  DATABASE_APPLICATION_NAME: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]{1,40}$/, 'DATABASE_APPLICATION_NAME は英数字と . _ - の40文字までです')
+    .default('voxigon'),
+  /** Longest statement in the web process and in the worker (0: no limit) */
+  DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(30_000),
+  DATABASE_WORKER_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(300_000),
+});
+
+const configSchema = databaseSchema.extend({
   APP_BASE_URL: z.url().default('http://localhost:3000'),
   APP_VERSION: z.string().default('dev'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
-
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL は必須です'),
-  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
 
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET は32文字以上が必要です'),
   /**
@@ -313,6 +348,16 @@ const configSchema = z.object({
   ORG_EXPORT_PART_MB: z.coerce.number().int().min(1).max(1024).default(50),
   ORG_EXPORT_RETENTION_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   /**
+   * 終わったジョブの記録と、送信済みのメール（本文を含む）を残す日数。毎日の掃除（system.maintenance）で消す。0 は消さない。
+   * ジョブの記録は、同じ処理が2回動くのを防ぐ役目もあり、月に1回だけ動くものがあるため、35日より短くできない
+   */
+  JOB_RETENTION_DAYS: z.coerce
+    .number()
+    .int()
+    .refine((n) => n === 0 || n >= 35, '0（消さない）か35以上にしてください')
+    .default(90),
+  EMAIL_RETENTION_DAYS: z.coerce.number().int().min(0).default(90),
+  /**
    * 全組織の AI 原価の月間上限（円）。超えたら新しい AI 依頼を止め、運営者に知らせる（推論費の暴走を防ぐ）。
    * 未設定は上限なし（組織ごとの上限だけ）
    */
@@ -332,6 +377,7 @@ const configSchema = z.object({
 });
 
 export type AppConfig = z.infer<typeof configSchema>;
+export type DatabaseConfig = z.infer<typeof databaseSchema>;
 
 export const operatorsNeedTwoFactor = (
   c: Pick<AppConfig, 'OPS_REQUIRE_TWO_FACTOR' | 'APP_ENV'>,
@@ -350,14 +396,26 @@ export class ConfigError extends Error {
   }
 }
 
-export function parseConfig(env: Record<string, string | undefined>): AppConfig {
-  const result = configSchema.safeParse(env);
+function parse<T extends z.ZodType>(
+  schema: T,
+  env: Record<string, string | undefined>,
+): z.infer<T> {
+  const result = schema.safeParse(env);
   if (!result.success) {
     throw new ConfigError(
       result.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`),
     );
   }
-  const config = result.data;
+  return result.data;
+}
+
+/** Only the database settings, without the readiness checks (the caller reports those) */
+export function parseDatabaseConfig(env: Record<string, string | undefined>): DatabaseConfig {
+  return parse(databaseSchema, env);
+}
+
+export function parseConfig(env: Record<string, string | undefined>): AppConfig {
+  const config = parse(configSchema, env);
   const problems = deploymentReadinessProblems(config);
   if (problems.length > 0) throw new ConfigError(problems);
   return config;
@@ -372,6 +430,7 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
   const deployed = config.APP_ENV === 'staging' || config.APP_ENV === 'production';
   if (!deployed) return problems;
 
+  problems.push(...databaseReadinessProblems(config));
   if (KNOWN_INSECURE_SECRETS.has(config.SESSION_SECRET)) {
     problems.push(
       'SESSION_SECRET に例示用の値が使われています。秘密管理で固有の値を設定してください',

@@ -18,6 +18,7 @@
     "db:generate": "drizzle-kit generate",
     "db:check": "bash scripts/check-schema-drift.sh",
     "db:migrate": "tsx src/server/db/migrate-cli.ts",
+    "db:doctor": "tsx src/server/admin-cli.ts db doctor",
     "ai:eval": "tsx scripts/ai-eval.ts",
     "ai:render-samples": "tsx scripts/render-samples.ts",
     "stills:build": "tsx scripts/build-stills.ts",

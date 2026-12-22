@@ -1,6 +1,5 @@
-import { lt, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client';
-import { rateLimits } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { tooManyRequests } from '../errors';
 
@@ -69,12 +68,4 @@ export async function limitFailures<T>(
       );
   else if (last) await o.onExhausted?.();
   return result;
-}
-
-/** No limit counts for longer than a day (daily cleanup) */
-export async function deleteOldRateLimits(db: Database | Tx): Promise<number> {
-  const r = await db
-    .delete(rateLimits)
-    .where(lt(rateLimits.windowStart, sql`now() - interval '2 days'`));
-  return r.rowCount ?? 0;
 }

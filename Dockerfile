@@ -4,6 +4,7 @@
 #   worker:  node apps/web/dist/worker.mjs
 #   migrate: node apps/web/dist/migrate.mjs
 #   admin:   node apps/web/dist/admin.mjs operator grant <メールアドレス>
+#            node apps/web/dist/admin.mjs db doctor（データベースの診断）
 # Docker Hub の制限を避ける場合: --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim
 ARG NODE_IMAGE=node:22-bookworm-slim
 

@@ -183,6 +183,13 @@
       "when": 1797958829933,
       "tag": "0025_voxigon_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797959625255,
+      "tag": "0026_voxigon_query_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -55,7 +55,10 @@ function randomSlug() {
 }
 
 /** 文書を現在のスキーマ版で読む（旧版は読み込み時に移行。保存は次の編集で行う）。 */
-function readDocument(rev: SiteRevision): { document: SiteDocument; migratedFrom: number | null } {
+function readDocument(rev: Pick<SiteRevision, 'number' | 'document'>): {
+  document: SiteDocument;
+  migratedFrom: number | null;
+} {
   try {
     const r = migrateDocument(rev.document);
     return { document: r.document, migratedFrom: r.migrated ? r.fromVersion : null };
@@ -163,7 +166,8 @@ export async function listSiteCards(ctx: OrgContext): Promise<SiteCard[]> {
     const rows = await tx
       .select({
         site: sites,
-        rev: siteRevisions,
+        // Not the whole row: the operations of a revision can be as large as its document
+        rev: { number: siteRevisions.number, document: siteRevisions.document },
         publishedRevisionId: sitePublications.revisionId,
       })
       .from(sites)

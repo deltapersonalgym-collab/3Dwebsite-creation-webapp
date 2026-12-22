@@ -2,16 +2,26 @@
 # 事業者の確定・アカウント作成・費用承認は製品責任者の判断（docs/DELIVERY_STATUS.md「外部依存と意思決定」D-01）。
 # 鍵は `fly secrets set` で設定し、このファイルには書かない（docs/OPERATIONS.md）。
 app = "mirai-cms-staging"
+# データベースと同じ地域にする。Neon は東京になく、最も近いのはシンガポールなので、Neon を使うときは "sin" に変える
+# （1つの画面で SQL を10回前後送るため、アプリだけ東京に置くと1秒近く遅くなる。docs/DATABASE.md 2章）
 primary_region = "nrt"
+# 停止の合図から強制終了までの秒数。ワーカーは実行中の仕事を25秒、その後に接続を閉じるのを10秒まで待つ（Fly.io の既定は5秒）
+kill_timeout = 45
 
 [build]
   # CI が GHCR に登録した同一イメージを配備する（--image で上書き）
 
 [deploy]
   # 新しい版を受け付ける前にマイグレーションを適用する。失敗したら配備を中止する。
+  # 接続は DATABASE_DIRECT_URL（Neon ではロール voxigon_owner、プールなし）を使う。
+  # 5分以内に終わらないマイグレーションがあるときは release_command_timeout = "15m" のように延ばす
   release_command = "node apps/web/dist/migrate.mjs"
   strategy = "rolling"
 
+# データベースの接続文字列は `fly secrets import` で設定する：
+#   DATABASE_URL         アプリ用（Neon：voxigon_app、-pooler あり）
+#   DATABASE_DIRECT_URL  マイグレーション用（Neon：voxigon_owner、-pooler なし）
+# 配備の後に `fly ssh console -C "node /app/apps/web/dist/admin.mjs db doctor"` で診断する
 [env]
   APP_ENV = "staging"
   STORAGE_DRIVER = "s3"

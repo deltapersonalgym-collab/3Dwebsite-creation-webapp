@@ -3,13 +3,14 @@ import { loadEnv } from '../server/env-loader';
 loadEnv();
 
 const { getConfig } = await import('../server/config');
-const { getDb, closeDb } = await import('../server/db/client');
+const { getDb, closeDb, setDbProfile } = await import('../server/db/client');
 const { JobWorker } = await import('../server/jobs/worker');
 const { allHandlers } = await import('../server/jobs/handlers');
 const { log } = await import('../server/log');
 const { alertOnJobFailure } = await import('../server/ops/alerts');
 
 const config = getConfig();
+setDbProfile('worker');
 const db = getDb();
 const worker = new JobWorker({
   db,
@@ -36,20 +37,16 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 log.info('worker boot', { env: config.APP_ENV, version: config.APP_VERSION });
 worker.start();
 
-// 毎日の契約の照合（M08）。同じ日の分は1件にまとまるため、何台起動しても重複しない
+// 毎日の契約の照合（M08）と、使わなくなった記録の掃除。同じ日の分は1件にまとまるため、何台起動しても重複しない
 {
   const { scheduleDailyReconcile } = await import('../server/services/billing');
+  const { scheduleMaintenance } = await import('../server/services/maintenance');
   const { withSystem } = await import('../server/db/tenant');
   await withSystem(getDb(), (tx) => scheduleDailyReconcile(tx)).catch((err) =>
     log.error('billing.reconcile_schedule_failed', { err: String(err) }),
   );
-}
-
-// Daily removal of expired logins, links and counters
-{
-  const { scheduleAuthCleanup } = await import('../server/services/auth-cleanup');
-  await scheduleAuthCleanup(db).catch((err) =>
-    log.error('auth.cleanup_schedule_failed', { err: String(err) }),
+  await scheduleMaintenance(getDb()).catch((err) =>
+    log.error('maintenance.schedule_failed', { err: String(err) }),
   );
 }
 

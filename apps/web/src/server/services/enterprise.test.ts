@@ -16,7 +16,7 @@ import type { Job, MemberRole } from '../db/schema';
 import { auditEvents, organizations, orgExports, siteReviews, users } from '../db/schema';
 import { allowAuditPurge, withSystem } from '../db/tenant';
 import { JobWorker, type JobHandler } from '../jobs/worker';
-import { getStorage } from '../storage';
+import { getStorage, type ObjectStorage } from '../storage';
 import { replaceAsset, updateAssetMeta, uploadAsset } from './assets';
 import { auditEventsCsv, listAuditEvents } from './audit-log';
 import { signUp } from './accounts';
@@ -58,7 +58,7 @@ import { createTicket } from './support';
 import { memberships } from '../db/schema';
 import { resetConfigForTests } from '../config';
 
-const { db, close } = testDb();
+const { db, pool, close } = testDb();
 const orgIds: string[] = [];
 
 let owner: Awaited<ReturnType<typeof createOwner>>;
@@ -680,6 +680,32 @@ describe('データの書き出し（M09）', () => {
       (e) => e.action,
     );
     expect(actions).toEqual(expect.arrayContaining(['org.export.request', 'org.export.download']));
+  });
+
+  it('holds no database connection while files are read and stored (they can take minutes)', async () => {
+    const org = await createOwner(db, { orgName: '書き出しと接続（試験）' });
+    await createSite(org.ctx, { name: '書き出すサイト' });
+    await uploadAsset(org.ctx, { bytes: PNG_1x1, filename: 'a.png' }, { rights: 'owned' });
+    const { export: x } = await requestExport(org.ctx);
+    const inUse: Record<string, number> = {};
+    const real = getStorage();
+    const storage: ObjectStorage = {
+      driver: real.driver,
+      get: (key) => {
+        inUse.get = pool.totalCount - pool.idleCount;
+        return real.get(key);
+      },
+      put: (key, body, type) => {
+        inUse.put = pool.totalCount - pool.idleCount;
+        return real.put(key, body, type);
+      },
+      head: (key) => real.head(key),
+      delete: (key) => real.delete(key),
+      check: () => real.check(),
+    };
+    await runHandler(createExportHandler({ storage: () => storage }), { exportId: x.id });
+    expect(inUse).toEqual({ get: 0, put: 0 });
+    expect((await listExports(org.ctx))[0]).toMatchObject({ id: x.id, status: 'succeeded' });
   });
 });
 

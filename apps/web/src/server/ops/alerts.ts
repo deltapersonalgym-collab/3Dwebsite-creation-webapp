@@ -38,7 +38,7 @@ const PUBLISH_INFRA_CODES = new Set([
   'runtime_missing',
   'unexpected',
 ]);
-/** 失敗したら必ず運営者が確かめるジョブ（契約・書き出し・削除） */
+/** 失敗したら必ず運営者が確かめるジョブ（契約・書き出し・削除・毎日の掃除） */
 const OPERATIONAL_JOBS = new Set([
   'billing.event',
   'billing.notice',
@@ -48,6 +48,7 @@ const OPERATIONAL_JOBS = new Set([
   'org.export.expire',
   'org.delete',
   'sales.purge',
+  'system.maintenance',
 ]);
 
 const MANUAL = 'docs/OPERATIONS.md';

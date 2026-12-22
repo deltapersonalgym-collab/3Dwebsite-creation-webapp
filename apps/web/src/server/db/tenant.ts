@@ -1,16 +1,59 @@
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
+import type { PgTransactionConfig } from 'drizzle-orm/pg-core';
+import { log } from '../log';
 import type { Database } from './client';
+import { databaseErrorCode, isConnectionFailure, isDatabaseUnavailable } from './errors';
+import type { ResilientPool } from './pool';
 import { hideQueryValues } from './query-error';
 
 export type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 
-/** 失敗した問い合わせのエラーから値を除く（ログ・画面・メールに、個人情報やハッシュを出さない） */
-async function transaction<T>(db: Database, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  try {
-    return await db.transaction(fn);
-  } catch (err) {
-    hideQueryValues(err);
-    throw err;
+/** Starting a transaction is tried this often when the connection turns out to be dead */
+const START_ATTEMPTS = 3;
+
+/**
+ * Run `fn` in a transaction that begins with `scope` (the tenant context) and the time limits of
+ * the process. All of them are transaction-local: behind a transaction pooler the next transaction
+ * may run on another server connection, so nothing may be left on the session.
+ */
+async function inTransaction<T>(
+  db: Database,
+  scope: SQL,
+  fn: (tx: Tx) => Promise<T>,
+  config?: PgTransactionConfig,
+): Promise<T> {
+  // Not instanceof: Next.js can load pool.ts more than once in the same process. Undefined when
+  // `db` is itself a transaction; then a lost connection ends the outer one and cannot be retried
+  const limits = (db as { $client?: Partial<ResilientPool> }).$client?.transactionSettings;
+  const settings = [scope];
+  for (const [name, value] of Object.entries(limits ?? {}))
+    settings.push(sql`set_config(${name}, ${value}, true)`);
+  const context = sql`select ${sql.join(settings, sql`, `)}`;
+
+  for (let attempt = 1; ; attempt++) {
+    let entered = false;
+    try {
+      return await db.transaction(async (tx) => {
+        await tx.execute(context);
+        entered = true;
+        return fn(tx);
+      }, config);
+    } catch (err) {
+      // Until `fn` runs, only BEGIN and the settings were sent, so starting over repeats nothing.
+      // From then on the transaction may even have been committed: the caller has to decide.
+      const retry =
+        limits !== undefined &&
+        !entered &&
+        attempt < START_ATTEMPTS &&
+        isConnectionFailure(err) &&
+        !isDatabaseUnavailable(err);
+      if (!retry) {
+        // The error goes on to logs, records of jobs, screens and mails
+        hideQueryValues(err);
+        throw err;
+      }
+      log.warn('db.transaction_restarted', { attempt, code: databaseErrorCode(err) });
+    }
   }
 }
 
@@ -23,21 +66,19 @@ export async function withOrg<T>(
   orgId: string,
   fn: (tx: Tx) => Promise<T>,
 ): Promise<T> {
-  return transaction(db, async (tx) => {
-    await tx.execute(sql`select set_config('app.org_id', ${orgId}, true)`);
-    return fn(tx);
-  });
+  return inTransaction(db, sql`set_config('app.org_id', ${orgId}, true)`, fn);
 }
 
 /**
  * 組織をまたぐ処理（認証、所属一覧、ワーカー、公開配信）用。RLS を明示的に解除する。
  * 呼び出し側で対象を必ず絞り込むこと。
  */
-export async function withSystem<T>(db: Database, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return transaction(db, async (tx) => {
-    await tx.execute(sql`select set_config('app.bypass_rls', 'on', true)`);
-    return fn(tx);
-  });
+export async function withSystem<T>(
+  db: Database,
+  fn: (tx: Tx) => Promise<T>,
+  config?: PgTransactionConfig,
+): Promise<T> {
+  return inTransaction(db, sql`set_config('app.bypass_rls', 'on', true)`, fn, config);
 }
 
 /**

@@ -4,7 +4,7 @@
  */
 import type { SiteDocument } from '@mirai/site-schema';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { newSigningSecret, sealSecret } from '../crypto/secrets';
 import {
@@ -20,6 +20,7 @@ import {
   type FormDocuments,
   type SiteFormSettings,
 } from '../db/schema';
+import { exactTime, readExactTime } from '../db/exact-time';
 import type { Tx } from '../db/tenant';
 import { AppError, notFound } from '../errors';
 import { EMAIL, PURPOSE_LABELS } from '../forms/definition';
@@ -448,18 +449,17 @@ export async function listSubmissions(
   requirePermission(ctx, 'forms.view');
   if (!isUuid(siteId)) throw notFound('サイト');
   const limit = Math.min(Math.max(opts.limit ?? 30, 1), 100);
-  const before = opts.before ? new Date(opts.before) : null;
-  if (before && Number.isNaN(before.getTime()))
-    throw new AppError(400, 'bad_cursor', '日時の形式が正しくありません');
+  const before = opts.before ? readExactTime(opts.before) : null;
+  if (opts.before && !before) throw new AppError(400, 'bad_cursor', '日時の形式が正しくありません');
   return inOrg(ctx, async (tx) => {
     const rows = await tx
-      .select()
+      .select({ ...getTableColumns(formSubmissions), at: exactTime(formSubmissions.createdAt) })
       .from(formSubmissions)
       .where(
         and(
           eq(formSubmissions.siteId, siteId),
           eq(formSubmissions.orgId, ctx.orgId),
-          before ? lt(formSubmissions.createdAt, before) : undefined,
+          before ? sql`${formSubmissions.createdAt} < ${before}::timestamptz` : undefined,
         ),
       )
       .orderBy(desc(formSubmissions.createdAt))
@@ -468,7 +468,14 @@ export async function listSubmissions(
     const ids = page.map((r) => r.id);
     const deliveries = ids.length
       ? await tx
-          .select({ d: formDeliveries, mail: emailOutbox })
+          .select({
+            d: formDeliveries,
+            mail: {
+              status: emailOutbox.status,
+              simulated: emailOutbox.simulated,
+              error: emailOutbox.error,
+            },
+          })
           .from(formDeliveries)
           .leftJoin(emailOutbox, eq(emailOutbox.id, formDeliveries.outboxId))
           .where(inArray(formDeliveries.submissionId, ids))
@@ -487,9 +494,6 @@ export async function listSubmissions(
       deliveries: deliveries
         .filter((x) => x.d.submissionId === s.id)
         .map(({ d, mail }) => {
-          const m = mail
-            ? { status: mail.status, simulated: mail.simulated, error: mail.error }
-            : null;
           return {
             id: d.id,
             channel: d.channel,
@@ -498,14 +502,14 @@ export async function listSubmissions(
             attempts: d.attempts,
             lastError: d.lastError,
             sentAt: d.sentAt?.toISOString() ?? null,
-            mail: m,
-            canRetry: canRetry(d, m),
+            mail,
+            canRetry: canRetry(d, mail),
           };
         }),
     }));
     return {
       submissions,
-      nextBefore: rows.length > limit ? page[page.length - 1]!.createdAt.toISOString() : null,
+      nextBefore: rows.length > limit ? page[page.length - 1]!.at : null,
     };
   });
 }

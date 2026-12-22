@@ -1,9 +1,11 @@
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createOwner, PASSWORD, uniqueEmail } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { runAdminCommand } from '../admin';
-import { emailOutbox, users } from '../db/schema';
+import { loadEntitlements } from '../billing/entitlements';
+import { resetConfigForTests } from '../config';
+import { billingAccounts, emailOutbox, organizations, users } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import { signUp } from './accounts';
 import { resolveOrgContext, type OrgContext } from './context';
@@ -152,5 +154,48 @@ describe('問い合わせ対応', () => {
     const detail = await opsCustomerDetail(op, owner.org.id);
     expect(detail.owners.map((o) => o.email)).toEqual([owner.user.email]);
     expect(detail.tickets.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('顧客管理の一覧：契約の状態と AI の上限は、組織ごとに計算したものと同じ', async () => {
+    const op = await operator();
+    const orgName = `一覧の照合 ${rid()}`;
+    const orgs = [];
+    for (let i = 0; i < 4; i++) orgs.push((await createOwner(db, { orgName })).org.id);
+    const [, paid, budget, deleting] = orgs;
+    await withSystem(db, async (tx) => {
+      await tx.insert(billingAccounts).values({
+        orgId: paid!,
+        plan: 'personal',
+        subscriptionStatus: 'active',
+        currentPeriodEnd: new Date('2031-01-01T00:00:00Z'),
+      });
+      const set = (id: string, values: Partial<typeof organizations.$inferInsert>) =>
+        tx.update(organizations).set(values).where(eq(organizations.id, id));
+      await set(budget!, { aiMonthlyBudgetYen: 1234 });
+      await set(deleting!, { deletionScheduledFor: new Date('2031-01-01T00:00:00Z') });
+    });
+    vi.stubEnv('BILLING_DRIVER', 'stripe');
+    resetConfigForTests();
+    try {
+      const { customers } = await opsListCustomers(op, orgName);
+      expect(customers.map((c) => c.id).sort()).toEqual([...orgs].sort());
+      for (const c of customers) {
+        const e = await withSystem(db, (tx) => loadEntitlements(tx, c.id));
+        expect(c).toMatchObject({
+          state: e.state,
+          plan: e.plan,
+          source: e.source,
+          periodEnd: e.periodEnd,
+          purgeAfter: e.purgeAfter,
+          aiBudgetYen: e.limits.aiMonthlyBudgetYen,
+        });
+      }
+      const of = (id: string | undefined) => customers.find((c) => c.id === id);
+      expect(of(paid)).toMatchObject({ plan: 'personal', subscriptionStatus: 'active' });
+      expect(of(budget)).toMatchObject({ plan: 'free', aiBudgetYen: 1234 });
+    } finally {
+      vi.unstubAllEnvs();
+      resetConfigForTests();
+    }
   });
 });

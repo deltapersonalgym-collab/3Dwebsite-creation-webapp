@@ -153,16 +153,10 @@ export async function endOtherSessions(
   return ended.length;
 }
 
-/** Rows that no longer let anybody in (daily cleanup) */
-export async function deleteExpiredSessions(db: Database | Tx): Promise<number> {
-  const r = await db
-    .delete(sessions)
-    .where(
-      or(
-        lt(sessions.expiresAt, sql`now()`),
-        lt(sessions.createdAt, new Date(Date.now() - maxAge())),
-        lt(sessions.lastSeenAt, new Date(Date.now() - getConfig().SESSION_IDLE_HOURS * HOUR)),
-      ),
-    );
-  return r.rowCount ?? 0;
-}
+/** Rows that no longer let anybody in: the opposite of stillValid(), for the daily cleanup (maintenance.ts) */
+export const endedLogins = () =>
+  or(
+    lt(sessions.expiresAt, sql`now()`),
+    lt(sessions.createdAt, new Date(Date.now() - maxAge())),
+    lt(sessions.lastSeenAt, new Date(Date.now() - getConfig().SESSION_IDLE_HOURS * HOUR)),
+  )!;

@@ -14,6 +14,7 @@
  *   ops test-alert                    運営者への知らせ（ログとメール）を試験として出す
  *   ops reencrypt                     保存した秘密を今の DATA_ENCRYPTION_KEY で暗号化し直す
  *   ai reconcile <file> [--dry-run]   推論サービスの利用の記録と照合し、押さえたままの推論を精算する（P1-D13-5）
+ *   db doctor                         データベースの接続・権限・分離・マイグレーションを診断する（読むだけ）
  *
  * 変更は監査ログに残す（実行者は「運用のコマンド」として記録する）。
  */
@@ -22,8 +23,9 @@ import { loadEnv } from './env-loader';
 loadEnv();
 
 const argv = process.argv.slice(2);
+// These two come before getConfig(): they have to work while other settings are still missing
 if (argv[0] === 'billing' && argv[1] === 'setup') {
-  // Before getConfig(), which asks for the very values that this command prints. It needs no database either
+  // It prints values that getConfig() would ask for, and it needs no database
   const { runBillingSetup } = await import('./billing/setup');
   const out = await runBillingSetup(process.env, argv.slice(2)).catch((err: unknown) => ({
     code: 1,
@@ -32,12 +34,21 @@ if (argv[0] === 'billing' && argv[1] === 'setup') {
   console.log(out.message);
   process.exit(out.code);
 }
+if (argv[0] === 'db' && argv[1] === 'doctor') {
+  const { runDoctor, formatReport } = await import('./db/doctor');
+  const { muteLog } = await import('./log');
+  muteLog();
+  const report = await runDoctor(process.env);
+  console.log(formatReport(report));
+  process.exit(report.ok ? 0 : 1);
+}
 
 const { getConfig } = await import('./config');
-const { createDb } = await import('./db/client');
+const { createDb, dbOptions } = await import('./db/client');
 const { runAdminCommand } = await import('./admin');
 
-const state = createDb(getConfig().DATABASE_URL, 1);
+const config = getConfig();
+const state = createDb(config.DATABASE_URL, { ...dbOptions(config, 'admin'), max: 1 });
 let code = 0;
 try {
   const out = await runAdminCommand(state.db, argv);

@@ -31,6 +31,7 @@ pnpm dev:worker       # 非同期ジョブ（生成・公開ビルド等）
 | `pnpm db:generate --name <変更名>` | `schema.ts` の変更から SQL マイグレーションを生成（生成物をコミットする） |
 | `pnpm db:migrate` | マイグレーション適用 |
 | `pnpm db:check` | `schema.ts` とコミット済みマイグレーションの一致を検査 |
+| `pnpm db:doctor` | データベースの接続・権限・組織の分離・マイグレーションを診断する（読むだけ） |
 | `pnpm build && pnpm start` | 本番ビルドと起動（`apps/web/.next/standalone`） |
 
 ## 構成
@@ -51,8 +52,9 @@ apps/web/                 Next.js（管理画面・API・公開サイト描画�
   e2e/                    Playwright 試験
 Dockerfile                web / worker / migrate を1つのイメージで提供
 infra/fly/                ステージング配備設定（推奨案。採用は製品責任者の判断）
-infra/db/                 アプリ用の非特権DBロールの作成SQL
+infra/db/                 アプリ用の非特権DBロールの作成SQL（ローカル・Neon）、プールを通す試験
 docs/OPERATIONS.md        環境・鍵・配備・切り戻し・バックアップ手順
+docs/DATABASE.md          データベース（Neon）の設定・マイグレーションの予行・復元・費用・監視
 docs/DECISIONS.md         技術判断の記録
 ```
 

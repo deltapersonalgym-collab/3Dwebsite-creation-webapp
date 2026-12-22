@@ -9,6 +9,7 @@ import type { Permission } from './authz';
 import { readTextLimited } from './body-limit';
 import { getConfig } from './config';
 import { getDb } from './db/client';
+import { isDatabaseUnavailable } from './db/errors';
 import { isWrongValue } from './db/query-error';
 import { AppError, badRequest, forbidden, notFound, tooManyRequests, unauthorized } from './errors';
 import { log } from './log';
@@ -252,6 +253,23 @@ function errorBody(err: unknown, locale: UiLocale): NextResponse {
     return errorBody(
       badRequest('保存できない文字が含まれているか、IDや数値の形式が正しくありません'),
       locale,
+    );
+  }
+  if (isDatabaseUnavailable(err)) {
+    // Already logged by the pool. The step that failed was never sent to the database
+    return NextResponse.json(
+      {
+        error: {
+          code: 'unavailable',
+          message: localizeError(
+            locale,
+            'unavailable',
+            'ただいまサーバーに接続できません。少し待ってから、もう一度お試しください',
+          ),
+          details: null,
+        },
+      },
+      { status: 503, headers: { 'retry-after': '5' } },
     );
   }
   log.error('unhandled api error', { err });

@@ -76,7 +76,10 @@ export const jobs = pgTable(
     uniqueIndex('jobs_type_idempotency_key_uq')
       .on(t.type, t.idempotencyKey)
       .where(sql`${t.idempotencyKey} is not null`),
-    index('jobs_claim_idx').on(t.status, t.priority, t.runAt),
+    // Only the jobs that can still be claimed, in the order in which they are claimed
+    index('jobs_claim_idx')
+      .on(t.priority, t.runAt)
+      .where(sql`${t.status} in ('queued', 'running')`),
     index('jobs_org_idx').on(t.orgId, t.createdAt),
   ],
 );
@@ -484,7 +487,11 @@ export const assetVersions = pgTable(
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('asset_versions_asset_version_uq').on(t.assetId, t.version)],
+  (t) => [
+    uniqueIndex('asset_versions_asset_version_uq').on(t.assetId, t.version),
+    // With the size, the storage used by an organization is added up from the index alone
+    index('asset_versions_org_idx').on(t.orgId, t.size),
+  ],
 );
 export type AssetVersion = typeof assetVersions.$inferSelect;
 
@@ -508,7 +515,8 @@ export const auditEvents = pgTable(
   },
   (t) => [
     index('audit_events_org_idx').on(t.orgId, t.createdAt),
-    index('audit_events_org_action_idx').on(t.orgId, t.action, t.createdAt),
+    index('audit_events_org_actor_idx').on(t.orgId, t.actorUserId, t.createdAt),
+    index('audit_events_target_idx').on(t.targetId),
   ],
 );
 
@@ -1415,6 +1423,7 @@ export const extensionDeliveries = pgTable(
   },
   (t) => [
     index('extension_deliveries_site_idx').on(t.siteId, t.createdAt),
+    index('extension_deliveries_installation_idx').on(t.installationId, t.createdAt),
     index('extension_deliveries_ext_idx').on(t.extensionId, t.status, t.createdAt),
   ],
 );
@@ -1751,6 +1760,8 @@ export const siteReviews = pgTable(
       .on(t.siteId, t.kind)
       .where(sql`status = 'pending'`),
     index('site_reviews_site_idx').on(t.siteId, t.createdAt),
+    // Deleting a site deletes its revisions, and each of them looks for its reviews
+    index('site_reviews_revision_idx').on(t.revisionId),
     index('site_reviews_org_status_idx').on(t.orgId, t.status),
   ],
 );
