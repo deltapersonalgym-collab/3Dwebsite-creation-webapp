@@ -171,7 +171,12 @@ function SiteMenu() {
     { label: t('canvas.menu.keys'), hint: '?', run: () => s.openPanel('keys') },
   ];
   return (
-    <MenuButton label={t('canvas.bar.site')} items={items} className="vx-bar__menu">
+    <MenuButton
+      label={t('canvas.bar.site')}
+      value={source.meta.name}
+      items={items}
+      className="vx-bar__menu"
+    >
       <span className="vx-bar__name" data-user-content="">
         {source.meta.name}
       </span>
@@ -231,6 +236,7 @@ function PageMenu() {
       </span>
       <MenuButton
         label={t('canvas.bar.page')}
+        value={page.title}
         className="vx-bar__menu vx-bar__menu--page"
         items={doc.pages.map((p) => ({
           label: p.title,
@@ -254,9 +260,11 @@ function ZoomMenu() {
   const t = useT();
   const keys = useShortcutText();
   const { zoom, setZoom, scale } = useStudio();
+  const now = `${Math.round(scale * 100)}%`;
   return (
     <MenuButton
       label={t('canvas.bar.zoom')}
+      value={now}
       className="vx-bar__menu vx-bar__zoom"
       items={[
         {
@@ -276,7 +284,7 @@ function ZoomMenu() {
         ),
       ]}
     >
-      <span>{Math.round(scale * 100)}%</span>
+      <span>{now}</span>
     </MenuButton>
   );
 }
