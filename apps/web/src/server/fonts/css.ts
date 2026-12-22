@@ -133,6 +133,9 @@ export const cutFor = (family: FamilyId, weight: number): FaceId =>
 /**
  * A typeface of the device, stretched to the measures of the Latin family. It stands in until that one
  * has arrived. Nearly every device has Arial and Times New Roman, or fonts with the same widths.
+ *
+ * It always has the space, and so every line of text finds its place (`ABOVE`) here if it finds it nowhere
+ * else: browsers ask the first typeface with a space for it.
  */
 const STAND_INS = {
   sans: {
@@ -172,7 +175,7 @@ export function standIn(
     src: names.map((n) => `local('${n}')`).join(),
     weights,
     size: +(width / own).toFixed(4),
-    range: LATIN[page.lang],
+    range: page.lang === 'ko' ? [[0x20, 0x20], ...LATIN.ko] : LATIN[page.lang],
   });
 }
 

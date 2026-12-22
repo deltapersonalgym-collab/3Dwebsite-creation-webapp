@@ -49,6 +49,8 @@ export interface RenderContext {
   bare?: boolean;
   /** The page around the sections has its title elsewhere: none of these headings is it. */
   part?: boolean;
+  /** The page around it brings the typefaces: it shows many sites at once. */
+  typeset?: boolean;
   /**
    * 描く言語（doc・page はこの言語の訳を当てたもの）。省略時は既定の言語。
    * 決まった文言（本文へ移動・必須 など）と html の lang に使う。

@@ -11,6 +11,7 @@ import {
   partName,
   partsOf,
   weightsOf,
+  type PageLang,
   type WebFont,
 } from '@/site-renderer/fonts';
 import type { SceneBlockProps } from '@/site-renderer/scene/SceneBlock';
@@ -184,26 +185,31 @@ interface Use {
   needs: Need[];
 }
 
-async function usesOf({ doc, lang, body }: PublishedBody, library: FontLibrary): Promise<Use[]> {
-  const { headingFont, bodyFont, headingWeight = 700 } = doc.theme.typography;
-  const fonts = { heading: headingFont, body: bodyFont };
+async function usesOf(
+  bodies: readonly PublishedBody[],
+  page: PageLang,
+  library: FontLibrary,
+): Promise<Use[]> {
   const texts = new Map<string, { font: WebFont; weight: number; all: string; first: string }>();
-  for (const run of runsOf(body)) {
-    const font = run.font !== 'device' && fonts[run.font];
-    if (!font || !isWebFont(font)) continue;
-    const add = (asked: number, first: boolean) => {
-      const weight = nearestWeight(weightsOf(font, lang), asked);
-      const key = `${font} ${weight}`;
-      const known = texts.get(key) ?? { font, weight, all: '', first: '' };
-      known.all += run.text;
-      if (first) known.first += run.text;
-      texts.set(key, known);
-    };
-    add(run.weight === 'theme' ? headingWeight : run.weight, run.first);
-    if (run.phone) add(run.phone, false);
+  for (const { doc, body } of bodies) {
+    const { headingFont, bodyFont, headingWeight = 700 } = doc.theme.typography;
+    const fonts = { heading: headingFont, body: bodyFont };
+    for (const run of runsOf(body)) {
+      const font = run.font !== 'device' && fonts[run.font];
+      if (!font || !isWebFont(font)) continue;
+      const add = (asked: number, first: boolean) => {
+        const weight = nearestWeight(weightsOf(font, page.lang), asked);
+        const key = `${font} ${weight}`;
+        const known = texts.get(key) ?? { font, weight, all: '', first: '' };
+        known.all += run.text;
+        if (first) known.first += run.text;
+        texts.set(key, known);
+      };
+      add(run.weight === 'theme' ? headingWeight : run.weight, run.first);
+      if (run.phone) add(run.phone, false);
+    }
   }
 
-  const page = pageLang(doc, lang);
   const uses: Use[] = [];
   for (const { font, weight, all, first } of texts.values()) {
     const parts = await Promise.all(
@@ -282,15 +288,34 @@ interface FontFile {
 export type SaveFont = (name: string, make: () => Promise<Buffer>) => Promise<string>;
 
 /** What the pages of a site need of the typefaces, in the order of the pages. */
-export async function publishFonts(
+export const publishFonts = (
   pages: readonly PublishedBody[],
   library: FontLibrary,
   save: SaveFont,
-): Promise<PageFonts[]> {
-  const uses: Use[][] = [];
-  for (const page of pages) uses.push(await usesOf(page, library));
+): Promise<PageFonts[]> =>
+  fontsOf(
+    pages.map((page) => [page]),
+    library,
+    save,
+  );
 
-  const code = (page: number) => pageLangCode(pageLang(pages[page]!.doc, pages[page]!.lang));
+/** The rules for one page that shows several sites in one language, like the templates to choose from. */
+export const fontsForAll = async (
+  sites: readonly PublishedBody[],
+  library: FontLibrary,
+  save: SaveFont,
+): Promise<string> => (await fontsOf([sites], library, save))[0]!.css;
+
+async function fontsOf(
+  shown: readonly (readonly PublishedBody[])[],
+  library: FontLibrary,
+  save: SaveFont,
+): Promise<PageFonts[]> {
+  const pages = shown.map(([body]) => pageLang(body!.doc, body!.lang));
+  const uses: Use[][] = [];
+  for (const [i, bodies] of shown.entries()) uses.push(await usesOf(bodies, pages[i]!, library));
+
+  const code = (page: number) => pageLangCode(pages[page]!);
   /** Pages of another language have hardly any letters in common, so they share no file. */
   const groups = new Map<string, { face: FaceId; pages: Map<number, Set<number>> }>();
   const groupOf = (page: number, face: FaceId) => `${code(page)} ${face}`;
@@ -314,13 +339,12 @@ export async function publishFonts(
   }
 
   const result: PageFonts[] = [];
-  for (const [i, { doc, lang }] of pages.entries()) {
-    const page = pageLang(doc, lang);
+  for (const [i, page] of pages.entries()) {
     const rules: string[] = [];
     const first = new Set<string>();
     const authors = new Set<string>();
     for (const { font, weight, needs } of uses[i]!) {
-      const { span } = weightSpans(font, lang).find((s) => s.weight === weight)!;
+      const { span } = weightSpans(font, page.lang).find((s) => s.weight === weight)!;
       const pieces = needs.flatMap((need) =>
         files.get(`${i} ${groupOf(i, need.face)}`)!.flatMap((file) => {
           const letters = [...need.letters].filter((c) => file.letters.has(c));
@@ -347,14 +371,13 @@ export async function publishFonts(
         );
         if (piece.letters.some((c) => piece.first.has(c))) first.add(piece.file.address);
       }
-      for (const { part, face } of needs) {
-        const { width, copyright } = await library.facts(face);
-        authors.add(copyright);
-        const { size = 1 } = partsOf(font, page)[part]!;
-        if (part === 0) rules.push(standIn(font, page, weight, span, width * size));
-      }
+      for (const { face } of needs) authors.add((await library.facts(face)).copyright);
+      const { family, size = 1 } = partsOf(font, page)[0]!;
+      const { width } = await library.facts(cutFor(family, weight));
+      rules.push(standIn(font, page, weight, span, width * size));
     }
-    result.push({ css: rules.length ? licence(authors) + rules.join('') : '', first: [...first] });
+    if (authors.size) rules.unshift(licence(authors));
+    result.push({ css: rules.join(''), first: [...first] });
   }
   return result;
 }

@@ -975,7 +975,7 @@ export function SitePage({ ctx }: SitePageProps) {
     </div>
   );
   // A published page has its typefaces in the head, cut to its letters (server/publish/fonts.ts)
-  const sheets = ctx.mode === 'published' ? [] : fontSheets(doc, langOf(ctx));
+  const sheets = ctx.mode === 'published' || ctx.typeset ? [] : fontSheets(doc, langOf(ctx));
   if (!sheets.length) return root;
   return (
     <>

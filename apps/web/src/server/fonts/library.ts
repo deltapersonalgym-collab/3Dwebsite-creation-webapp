@@ -23,14 +23,20 @@ export interface FontSource {
   harfbuzz(): Promise<Buffer>;
   facts(face: FaceId): Promise<FaceFacts>;
   font(face: FaceId): Promise<Buffer>;
-  /** A cut with the letters of the sample. They are cut beforehand, or a list would open every typeface. */
-  sample?(name: string): Promise<Buffer>;
+  /**
+   * A file that the build has made, because many typefaces are shown at once with few letters each: the
+   * samples of the list, and the templates.
+   */
+  ready?(name: string): Promise<Buffer>;
+  /** The stylesheets of the templates among them. */
+  templates?: FontManifest['templates'];
   licences(): Promise<string>;
 }
 
 export interface FontManifest {
   version: string;
   faces: Record<string, FaceFacts>;
+  templates?: Record<SiteLang, string>;
 }
 
 const unpack = promisify(brotliDecompress);
@@ -49,7 +55,8 @@ export function once<T>(work: () => Promise<T>): () => Promise<T> {
 export async function packedFonts(directory: string): Promise<FontSource> {
   const read = (name: string) =>
     readFile(path.resolve(/*turbopackIgnore: true*/ process.cwd(), directory, name));
-  const { version, faces } = JSON.parse((await read('manifest.json')).toString()) as FontManifest;
+  const manifest = JSON.parse((await read('manifest.json')).toString()) as FontManifest;
+  const { version, faces, templates } = manifest;
   if (version !== FONTS_VERSION) throw new Error(`${directory} is from another version`);
   return {
     harfbuzz: () => read('harfbuzz.wasm'),
@@ -59,7 +66,8 @@ export async function packedFonts(directory: string): Promise<FontSource> {
       return facts;
     },
     font: async (face) => unpack(await read(`${face}.ttf.br`)),
-    sample: read,
+    ready: read,
+    templates,
     licences: async () => (await read('licences.txt')).toString(),
   };
 }
@@ -113,13 +121,15 @@ interface Face {
 
 /** A file for the browser. */
 export interface FontFile {
-  type: 'text/css; charset=utf-8' | 'text/plain; charset=utf-8' | 'font/woff';
+  type: 'text/css; charset=utf-8' | 'text/plain; charset=utf-8' | 'font/woff' | 'font/woff2';
   body: Buffer;
 }
 
 export interface FontLibrary {
   /** A file below /fonts/<version>/. Nothing if there is no such file; the list of them is finite. */
   file(name: string): Promise<FontFile | undefined>;
+  /** The one with the typefaces of all templates in a language, if the build has made it. */
+  templateSheet(lang: SiteLang): string | undefined;
   /** The characters a cut has. */
   letters(face: FaceId): Promise<ReadonlySet<number>>;
   facts(face: FaceId): Promise<FaceFacts>;
@@ -166,6 +176,11 @@ export function fontLibrary(source: FontSource): FontLibrary {
   async function make(name: string): Promise<FontFile | undefined> {
     const text = (type: FontFile['type'], body: string) => ({ type, body: Buffer.from(body) });
     if (name === 'licences.txt') return text('text/plain; charset=utf-8', await source.licences());
+    if (OF_TEMPLATES.test(name)) {
+      const body = await source.ready?.(name).catch(ifMissing);
+      const type = name.endsWith('.css') ? 'text/css; charset=utf-8' : 'font/woff2';
+      return body && { type, body };
+    }
 
     const [, sheet, page] = /^([a-z]+)\.([a-z]{2}(?:-[a-z]{2})?)\.css$/.exec(name) ?? [];
     if (sheet && page) {
@@ -186,7 +201,7 @@ export function fontLibrary(source: FontSource): FontLibrary {
     const { slices } = await source.facts(face);
     const sample = isSample(slice) && sampleFaces(slice).includes(face);
     if (!sample && !slices.includes(slice) && !LATIN_SLICES.includes(slice)) return undefined;
-    if (sample && source.sample) return { type: 'font/woff', body: await source.sample(name) };
+    if (sample && source.ready) return { type: 'font/woff', body: await source.ready(name) };
     const letters = charactersOf(familyOf(face), slice);
     if (!letters.length) return undefined;
     return { type: 'font/woff', body: await woffOf(await cut(face, letters)) };
@@ -210,11 +225,19 @@ export function fontLibrary(source: FontSource): FontLibrary {
       }
       return job;
     },
+    templateSheet: (lang) => source.templates?.[lang],
     letters: async (face) => (await open(face)).letters,
     facts: source.facts,
     cut,
   };
 }
+
+/** Their names say what is in them. */
+const OF_TEMPLATES = /^(?:templates-[0-9a-f]{16}\.css|[0-9a-f]{64}\.woff2)$/;
+const ifMissing = (err: NodeJS.ErrnoException) => {
+  if (err.code !== 'ENOENT') throw err;
+  return undefined;
+};
 
 /** Next to the stylesheet, so that it needs no path. */
 export const fileName = (face: FaceId, slice: SliceId) => `${face}-${slice}.woff`;

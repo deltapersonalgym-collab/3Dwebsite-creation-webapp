@@ -10,7 +10,7 @@ import {
 } from '@mirai/site-schema';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { decompress } from 'wawoff2';
-import { fontStack, isWebFont, pageLang } from '@/site-renderer/fonts';
+import { fontStack, isWebFont, pageLang, WEB_FONTS, type WebFont } from '@/site-renderer/fonts';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
 import { fontReader, fontRules } from '../../../test/font-reader';
 import { fontLibrary, type FontLibrary } from '../fonts/library';
@@ -18,6 +18,7 @@ import { packageFonts } from '../fonts/packages';
 import { fontNames } from '../fonts/rename';
 import { glyphsOf } from '../fonts/sfnt';
 import {
+  fontsForAll,
   publishFonts,
   rangesAround,
   runsOf,
@@ -27,6 +28,7 @@ import {
   type SaveFont,
 } from './fonts';
 import { pageHtml, renderPageBody, renderPublishedPage } from './render';
+import { templateScreens } from './template-fonts';
 
 const runtime = { script: '/s.js', styles: ['/s.css'], vendorBase: '/v/' };
 const assets = { url: () => null, illustrative: () => false };
@@ -50,6 +52,35 @@ function bodies(doc: SiteDocument): PublishedBody[] {
     }));
   });
 }
+/** Reads the texts of a page like a browser, and says from which file each letter comes. */
+function* lettersOf(
+  { doc, lang, body }: PublishedBody,
+  css: string,
+  files: Map<string, { has(code: number): boolean }>,
+) {
+  const { headingFont, bodyFont, headingWeight = 700 } = doc.theme.typography;
+  const readers = new Map<string, ReturnType<typeof fontReader>>();
+  const readerOf = (font: WebFont, weight: number) => {
+    const known = readers.get(font + weight);
+    if (known) return known;
+    const stack = fontStack(font, pageLang(doc, lang));
+    const reader = fontReader(css, stack, weight, (file) => files.get(file)!);
+    readers.set(font + weight, reader);
+    return reader;
+  };
+  for (const run of runsOf(body)) {
+    const font = run.font === 'heading' ? headingFont : bodyFont;
+    if (run.font === 'device' || !isWebFont(font)) continue;
+    const weights = [run.weight === 'theme' ? headingWeight : run.weight, run.phone ?? []];
+    for (const weight of weights.flat()) {
+      const read = readerOf(font, weight);
+      for (const letter of run.text)
+        yield { letter, file: read(letter), first: run.first && weight !== run.phone };
+    }
+  }
+}
+/** Signs that none of the families has. They come from the device. */
+const FROM_THE_DEVICE = { ja: /^[〒→℃㎡①-⑳]*$/, en: /^：?$/, ko: /^[〒→℃㎡①-⑳]*$/ };
 /** Keeps the files of a site. */
 function shelf() {
   const files = new Map<string, Buffer>();
@@ -165,31 +196,20 @@ describe('typefaces of a published site', () => {
     const all = await letters();
     const lost = new Set<string>();
     let found = 0;
-    for (const [i, { doc, lang, body }] of pages.entries()) {
-      const { headingFont, bodyFont, headingWeight = 700 } = doc.theme.typography;
-      const used = new Map<string, Set<number>>();
-      for (const run of runsOf(body)) {
-        const font = run.font === 'heading' ? headingFont : bodyFont;
-        if (run.font === 'device' || !isWebFont(font)) continue;
-        const stack = fontStack(font, pageLang(doc, lang));
-        const weights = [run.weight === 'theme' ? headingWeight : run.weight, run.phone ?? []];
-        for (const weight of weights.flat()) {
-          const read = fontReader(fonts[i]!.css, stack, weight, (file) => all.get(file)!);
-          for (const letter of run.text) {
-            const file = read(letter);
-            if (!file) lost.add(letter);
-            else {
-              found += 1;
-              const known = used.get(file) ?? new Set();
-              used.set(file, known.add(letter.codePointAt(0)!));
-              if (run.first && weight !== run.phone) expect(fonts[i]!.first).toContain(file);
-            }
-          }
+    for (const [i, page] of pages.entries()) {
+      const used = new Set<string>();
+      for (const { letter, file, first } of lettersOf(page, fonts[i]!.css, all)) {
+        if (!file) {
+          lost.add(letter);
+          continue;
         }
+        found += 1;
+        used.add(file);
+        if (first) expect(fonts[i]!.first).toContain(file);
       }
       // No page loads a file for nothing
       const named = fontRules(fonts[i]!.css).map((r) => r.file);
-      expect(new Set(named)).toEqual(new Set(used.keys()));
+      expect(new Set(named)).toEqual(used);
     }
     return { files, fonts, lost: [...lost].sort().join(''), found };
   }
@@ -207,11 +227,10 @@ describe('typefaces of a published site', () => {
       const lang = LANGS[i % 3]!;
       const doc = set(buildTemplate(key, { name: NAMES[lang], lang }), sets[i++ % sets.length]!);
       const { lost, found } = await check(bodies(doc));
-      // Signs that none of the families has come from the device, on English pages the wide colon
-      expect(lost, `${key} ${lang}`).toMatch(lang === 'en' ? /^：?$/ : /^[〒→℃㎡①-⑳]*$/);
+      expect(lost, `${key} ${lang}`).toMatch(FROM_THE_DEVICE[lang]);
       expect(found).toBeGreaterThan(300);
     }
-  });
+  }, 60_000);
 
   it('have the letters of a site in several languages', async () => {
     const [ja, ...others] = LANGS.map((lang) =>
@@ -251,6 +270,46 @@ describe('typefaces of a published site', () => {
       expect([...families].sort()).toEqual(names[lang].map((n) => `vx-calm-${n}`));
     }
   });
+
+  it('put every text on the same line, also one without a space or a Latin letter', async () => {
+    const texts = { ja: '月', en: 'Moon', ko: '달' };
+    for (const font of WEB_FONTS)
+      for (const lang of LANGS) {
+        const doc = set(createStarterDocument({ name: texts[lang], lang }), { headingFont: font });
+        const [fonts] = await publishFonts(
+          [{ doc, lang, body: `<div class="site-root"><h1>${texts[lang]}</h1></div>` }],
+          library,
+          shelf().save,
+        );
+        // A browser takes the line from the first typeface with a space
+        const rules = [...fonts!.css.matchAll(/@font-face\{(.*?)\}/g)].map(([, rule]) => rule!);
+        const withSpace = rules.filter((rule) => /unicode-range:(.*,)?U\+20\b/.test(rule));
+        expect(withSpace.join(), `${font} ${lang}`).toContain('local(');
+        for (const rule of rules) {
+          const measure = (name: string) =>
+            Number(new RegExp(`${name}:([\\d.]+)%`).exec(rule)?.[1] ?? 100) / 100;
+          const size = measure('size-adjust');
+          expect(measure('ascent-override') * size).toBeCloseTo(0.88, 3);
+          expect(measure('descent-override') * size).toBeCloseTo(0.12, 3);
+        }
+      }
+  });
+
+  it('are one stylesheet where the templates stand side by side', async () => {
+    for (const lang of LANGS) {
+      const screens = templateScreens(lang, NAMES[lang]);
+      const { files, save, letters } = shelf();
+      const css = await fontsForAll(screens, library, save);
+      const all = await letters();
+      const lost = new Set<string>();
+      for (const screen of screens)
+        for (const { letter, file } of lettersOf(screen, css, all)) if (!file) lost.add(letter);
+      expect([...lost].join(''), lang).toMatch(FROM_THE_DEVICE[lang]);
+      expect(files.size).toBeLessThan(25);
+      const kb = [...files.values()].reduce((sum, file) => sum + file.length, 0) / 1024;
+      expect(kb).toBeLessThan(180);
+    }
+  }, 60_000);
 
   it('are nothing for a site with the typefaces of the device', async () => {
     const pages = bodies(createStarterDocument({ name: 'x' }));

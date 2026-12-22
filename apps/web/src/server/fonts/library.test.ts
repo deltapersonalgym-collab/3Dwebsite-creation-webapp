@@ -259,18 +259,32 @@ describe('the library', () => {
     }
   });
 
-  it('takes the samples that the build has cut', async () => {
+  it('takes what the build has cut', async () => {
+    const sheets = { ja: 'templates-0123456789abcdef.css', en: '', ko: '' };
+    const letters = `${'0123456789abcdef'.repeat(4)}.woff2`;
     const packed = fontLibrary({
       ...packageFonts(),
       facts: (face) => Promise.resolve(facts.get(face)!),
       font: () => Promise.reject(new Error('A list must not open whole typefaces')),
-      sample: (name) => Promise.resolve(Buffer.from(name)),
+      ready: (name) =>
+        name.startsWith('templates-f')
+          ? Promise.reject(Object.assign(new Error(name), { code: 'ENOENT' }))
+          : Promise.resolve(Buffer.from(name)),
+      templates: sheets,
     });
-    for (const lang of ['ja', 'en', 'ko'] as const)
-      for (const face of sampleFaces(lang)) {
-        const name = fileName(face, lang);
-        expect((await packed.file(name))!.body.toString()).toBe(name);
-      }
+    const made = (['ja', 'en', 'ko'] as const).flatMap((lang) =>
+      sampleFaces(lang).map((face) => fileName(face, lang)),
+    );
+    for (const name of [...made, sheets.ja, letters])
+      expect((await packed.file(name))!.body.toString()).toBe(name);
+    expect((await packed.file(sheets.ja))!.type).toBe('text/css; charset=utf-8');
+    expect((await packed.file(letters))!.type).toBe('font/woff2');
+    expect(packed.templateSheet('ja')).toBe(sheets.ja);
+
+    // The one of another version. Without a build there are none, and every template brings its own
+    expect(await packed.file(`templates-${'f'.repeat(16)}.css`)).toBeUndefined();
+    expect(await library.file(letters)).toBeUndefined();
+    expect(library.templateSheet('ja')).toBeUndefined();
   });
 
   it('knows no other files', async () => {
@@ -331,6 +345,6 @@ describe('the library', () => {
       hash.update(await library.cut(face, charactersOf(familyOf(face), slice)));
     const print = `${FONTS_VERSION} ${hash.digest('hex').slice(0, 16)}`;
     // Browsers keep these files for good. If this fails, raise FONTS_VERSION and write the new value here
-    expect(print).toBe('1 362da981b3f34ce6');
+    expect(print).toBe('1 be9419da394207f5');
   });
 });

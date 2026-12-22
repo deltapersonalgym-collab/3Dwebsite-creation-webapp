@@ -5,22 +5,28 @@
  *
  * Reads the npm packages, removes what the renderer does not use, gives the files names of our own
  * (server/fonts/rename.ts) and compresses them. The server cuts its slices and subsets from these files
- * (server/fonts/library.ts). The samples in the list of typefaces are cut here.
+ * (server/fonts/library.ts). What shows many typefaces with few letters each is cut here: the samples in
+ * the list of typefaces, and the templates.
  */
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, constants } from 'node:zlib';
 import { sampleFaces } from '../src/server/fonts/css';
+import { textsOf } from '../src/marketing/texts';
 import { FACE_IDS, familyOf } from '../src/server/fonts/families';
 import { loadHarfbuzz } from '../src/server/fonts/harfbuzz';
-import { fileName, type FontManifest } from '../src/server/fonts/library';
+import { fileName, fontLibrary, packedFonts, type FontManifest } from '../src/server/fonts/library';
 import { factsOf, licences, originalFace, wasmFile } from '../src/server/fonts/packages';
 import { woffOf } from '../src/server/fonts/sfnt';
 import { charactersOf } from '../src/server/fonts/slices';
+import { fontsForAll } from '../src/server/publish/fonts';
+import { templateScreens } from '../src/server/publish/template-fonts';
 import { FONTS_VERSION } from '../src/site-renderer/fonts';
 
 const out = process.argv[2] ?? 'dist/fonts';
+const LANGS = ['ja', 'en', 'ko'] as const;
 /** 9 takes four times as long for 5 % less. */
 const QUALITY = 5;
 const compress = promisify(brotliCompress);
@@ -44,7 +50,7 @@ async function main() {
         },
       });
       await writeFile(path.join(out, `${face}.ttf.br`), file);
-      for (const lang of ['ja', 'en', 'ko'] as const)
+      for (const lang of LANGS)
         if (sampleFaces(lang).includes(face)) {
           const sample = await woffOf(cut(font, charactersOf(familyOf(face), lang)));
           await writeFile(path.join(out, fileName(face, lang)), sample);
@@ -58,10 +64,30 @@ async function main() {
   await writeFile(path.join(out, 'manifest.json'), JSON.stringify(manifest));
   await writeFile(path.join(out, 'harfbuzz.wasm'), harfbuzz);
   await writeFile(path.join(out, 'licences.txt'), await licences());
+  manifest.templates = await cutTemplates();
+  await writeFile(path.join(out, 'manifest.json'), JSON.stringify(manifest));
   const mb = (n: number) => (n / 1e6).toFixed(0);
   console.log(
     `site fonts: ${FACE_IDS.length} files, ${mb(before)} MB -> ${mb(after)} MB in ${out}`,
   );
+}
+
+/** Makes a stylesheet with the letters of all templates for each language, and says how they are called. */
+async function cutTemplates(): Promise<NonNullable<FontManifest['templates']>> {
+  const library = fontLibrary(await packedFonts(out));
+  const sheets = { ja: '', en: '', ko: '' };
+  for (const lang of LANGS) {
+    // On the front page they carry this name. In the app it is that of the organization
+    const { company } = textsOf(lang).templates;
+    const css = await fontsForAll(templateScreens(lang, company), library, async (name, make) => {
+      await writeFile(path.join(out, name), await make());
+      return name;
+    });
+    const hash = createHash('sha256').update(css).digest('hex').slice(0, 16);
+    sheets[lang] = `templates-${hash}.css`;
+    await writeFile(path.join(out, sheets[lang]), css);
+  }
+  return sheets;
 }
 
 void main();

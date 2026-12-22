@@ -16,11 +16,14 @@ export function SiteThumb({
   doc,
   assetUrl = () => null,
   stills,
+  typeset,
 }: {
   /** The page to show comes first. */
   doc: SiteDocument;
   assetUrl?: (ref: AssetRef) => string | null;
   stills?: (sceneId: string) => Stills | null;
+  /** The page around it brings the typefaces. */
+  typeset?: boolean;
 }) {
   const page = doc.pages[0]!;
   return (
@@ -34,6 +37,7 @@ export function SiteThumb({
               page: { ...page, sections: page.sections.slice(0, 3) },
               mode: 'preview',
               thumbnail: true,
+              typeset,
               assetUrl,
               stills,
               pageHref: () => '#',
