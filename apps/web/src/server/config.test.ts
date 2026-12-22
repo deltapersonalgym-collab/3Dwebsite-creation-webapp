@@ -370,8 +370,8 @@ describe('parseConfig', () => {
     const stripe = {
       BILLING_DRIVER: 'stripe',
       STRIPE_WEBHOOK_SECRET: 'whsec_x',
-      STRIPE_PRICE_STARTER: 'price_s',
-      STRIPE_PRICE_BUSINESS: 'price_b',
+      STRIPE_PRICE_PERSONAL_MONTHLY: 'price_pm',
+      STRIPE_PRICE_TEAM_MONTHLY: 'price_tm',
     };
     // 本番で契約を管理しない設定は拒否
     expect(problems('production', {})).toContain('BILLING_DRIVER=stripe が必要です');
@@ -394,9 +394,46 @@ describe('parseConfig', () => {
         ...stripe,
         STRIPE_SECRET_KEY: 'sk_live_x',
         STRIPE_WEBHOOK_SECRET: 'abc',
-        STRIPE_PRICE_BUSINESS: '',
+        STRIPE_PRICE_TEAM_MONTHLY: '',
       }),
-    ).toMatch(/STRIPE_WEBHOOK_SECRET[\s\S]*STRIPE_PRICE_BUSINESS/);
+    ).toMatch(/STRIPE_WEBHOOK_SECRET[\s\S]*STRIPE_PRICE_TEAM_MONTHLY/);
+    // Yearly prices, portal settings and the tax rate are optional, but not anything goes
+    expect(
+      problems('staging', {
+        ...stripe,
+        STRIPE_SECRET_KEY: 'sk_test_x',
+        STRIPE_PRICE_PERSONAL_YEARLY: 'price_py',
+        STRIPE_PRICE_TEAM_YEARLY: 'price_ty',
+        STRIPE_PORTAL_CONFIGURATION: 'bpc_x',
+        STRIPE_TAX_RATE_ID: 'txr_x',
+      }),
+    ).not.toMatch(/STRIPE|BILLING/);
+    expect(
+      problems('staging', {
+        ...stripe,
+        STRIPE_SECRET_KEY: 'sk_test_x',
+        STRIPE_PRICE_TEAM_YEARLY: '71760',
+        STRIPE_PORTAL_CONFIGURATION: 'prod_x',
+      }),
+    ).toMatch(/STRIPE_PRICE_TEAM_YEARLY[\s\S]*STRIPE_PORTAL_CONFIGURATION/);
+    // The same price twice would sell one plan or interval at the price of another
+    expect(
+      problems('staging', {
+        ...stripe,
+        STRIPE_SECRET_KEY: 'sk_test_x',
+        STRIPE_PRICE_PERSONAL_YEARLY: 'price_pm',
+      }),
+    ).toContain('別の価格の ID');
+    // The old names are gone: a deployment that still uses them does not start
+    expect(
+      problems('staging', {
+        BILLING_DRIVER: 'stripe',
+        STRIPE_WEBHOOK_SECRET: 'whsec_x',
+        STRIPE_SECRET_KEY: 'sk_test_x',
+        STRIPE_PRICE_STARTER: 'price_s',
+        STRIPE_PRICE_BUSINESS: 'price_b',
+      }),
+    ).toMatch(/STRIPE_PRICE_PERSONAL_MONTHLY[\s\S]*STRIPE_PRICE_TEAM_MONTHLY/);
     // 本番は決済サービスの本物の接続先だけ。ステージングは手元の試験用（loopback）か https
     expect(
       problems('production', {

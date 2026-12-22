@@ -4,6 +4,7 @@
  */
 import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { billingManaged } from '../billing/connection';
 import { loadEntitlements, STATE_LABELS } from '../billing/entitlements';
 import { PLANS } from '../billing/plans';
 import { usageCounts } from '../billing/usage';
@@ -20,7 +21,7 @@ import {
 import { withSystem, type Tx } from '../db/tenant';
 import { notFound } from '../errors';
 import { recordAudit } from './audit';
-import { billingManaged, reconcileBilling } from './billing';
+import { reconcileBilling } from './billing';
 import type { OperatorContext } from './extension-review';
 
 /** 副問い合わせの中で組織の ID を表名付きで参照する（同名の列と取り違えないため） */

@@ -26,9 +26,7 @@ export async function setTwoFactorPolicy(
   requirePermission(ctx, 'org.security');
   const input = Input.parse(raw);
   if (input.required) {
-    // PLAN GATE (not implemented here): requiring two-factor login is meant for the team and enterprise plans. The
-    // check of the plan goes here. It must not apply to turning the requirement off, or an organization that changes
-    // to a smaller plan could never get rid of it.
+    // Part of every plan on purpose (T-114): the basics of security are not something to pay for
     if (!(await twoFactorStatus(ctx.db, ctx.userId)).enabledAt)
       throw conflict(
         'two_factor_owner_first',

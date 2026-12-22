@@ -176,6 +176,13 @@
       "when": 1797944738078,
       "tag": "0024_two_factor_login",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797958829933,
+      "tag": "0025_voxigon_plans",
+      "breakpoints": true
     }
   ]
 }

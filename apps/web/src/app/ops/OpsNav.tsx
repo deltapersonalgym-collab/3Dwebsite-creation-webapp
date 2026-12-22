@@ -6,6 +6,7 @@ import { DocumentLink } from '@/components/DocumentLink';
 const LINKS = [
   { href: '/ops/customers', label: '顧客管理' },
   { href: '/ops/support', label: '問い合わせ対応' },
+  { href: '/ops/inquiries', label: 'Enterprise の相談' },
   { href: '/ops/extensions', label: '拡張の審査' },
 ];
 

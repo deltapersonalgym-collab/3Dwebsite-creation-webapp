@@ -30,8 +30,8 @@ beforeAll(() => {
     BILLING_DRIVER: 'stripe',
     STRIPE_SECRET_KEY: 'sk_test_unused',
     STRIPE_WEBHOOK_SECRET: 'whsec_unused',
-    STRIPE_PRICE_STARTER: 'price_s',
-    STRIPE_PRICE_BUSINESS: 'price_b',
+    STRIPE_PRICE_PERSONAL_MONTHLY: 'price_s',
+    STRIPE_PRICE_TEAM_MONTHLY: 'price_b',
   });
   resetConfigForTests();
 });
@@ -40,8 +40,8 @@ afterAll(async () => {
     'BILLING_DRIVER',
     'STRIPE_SECRET_KEY',
     'STRIPE_WEBHOOK_SECRET',
-    'STRIPE_PRICE_STARTER',
-    'STRIPE_PRICE_BUSINESS',
+    'STRIPE_PRICE_PERSONAL_MONTHLY',
+    'STRIPE_PRICE_TEAM_MONTHLY',
   ])
     delete process.env[k];
   resetConfigForTests();
@@ -78,7 +78,7 @@ describe('契約の終了後のデータの削除', () => {
 
     // 保持期間の途中：消さない
     await setAccount(owner.org.id, {
-      plan: 'starter',
+      plan: 'personal',
       subscriptionStatus: 'canceled',
       endedAt: new Date(Date.now() - 10 * 86_400_000),
       purgeAfter: new Date(Date.now() + 20 * 86_400_000),
@@ -121,7 +121,7 @@ describe('契約の終了後のデータの削除', () => {
     const owner = await createOwner(db, { orgName: '再契約の試験' });
     await createSite(owner.ctx, { name: '残るサイト' });
     await setAccount(owner.org.id, {
-      plan: 'starter',
+      plan: 'personal',
       subscriptionStatus: 'active',
       endedAt: null,
       purgeAfter: null,
@@ -195,7 +195,7 @@ describe('退会', () => {
 
     // 編集者の退会は所属を外れるだけ（組織は残る）。自分だけの組織が有料の契約中なら止める
     const memberOrg = (await planWithdrawal(db, member.id)).deleteOrgs[0]!;
-    await setAccount(memberOrg.id, { plan: 'starter', subscriptionStatus: 'active' });
+    await setAccount(memberOrg.id, { plan: 'personal', subscriptionStatus: 'active' });
     const mp = await planWithdrawal(db, member.id);
     expect(mp.leaveOrgs.map((o) => o.id)).toEqual([owner.org.id]);
     expect(mp.blockers.map((b) => b.code)).toEqual(['subscription_active']);

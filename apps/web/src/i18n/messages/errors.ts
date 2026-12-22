@@ -80,6 +80,55 @@ export const errors = defineMessages({
     restore_approval_outdated:
       '復元の承認の後に公開中の版が変わったため、この承認では戻せません。もう一度承認を依頼してください',
     org_deletion_scheduled: 'この組織は削除の予定があるため、変更できません',
+    // Plan limits and features. One sentence for what happened (one entry per limit and feature) and one for the way on.
+    // The server builds its Japanese message from these entries too (i18n-errors.ts)
+    plan_limit_sites:
+      '{plan} プランで使えるサイトは{max}件までです。使っていないサイトをアーカイブすると、空きができます。',
+    plan_limit_customDomains:
+      '{plan} プランで使える独自ドメインは{max}件までです。使っていないドメインを外すと、空きができます。',
+    plan_limit_customDomains_none: '{plan} プランでは独自ドメインを使えません。',
+    plan_limit_members:
+      '{plan} プランのメンバーは、招待中を含めて{max}人までです。招待を取り消すか、メンバーを外すと、空きができます。',
+    plan_limit_storageMb:
+      'このファイルを加えると、{plan} プランの保存容量（{max}MB）を超えます。使っていない素材を削除すると、空きができます。',
+    plan_limit_languages: '{plan} プランでは、1つのサイトで使える言語は{max}つまでです。',
+    plan_feature_removeBadge:
+      '{plan} プランでは、公開サイトの「Made with voxigon」の表示を外せません。',
+    plan_feature_approvals: '{plan} プランでは、公開の前の承認を必須にできません。',
+    plan_feature_auditLog: '{plan} プランでは、監査履歴を見られません。',
+    plan_feature_extensions: '{plan} プランでは、拡張を導入・更新できません。',
+    plan_way_limit: '{required} プランで増やせます。',
+    plan_way_feature: '{required} プランならできます。',
+    plan_way_contact: 'これより多く必要なときは、お問い合わせください。',
+    payment_required:
+      'お支払いを確認できないため、公開・AI・追加を止めています。「契約・請求」で支払い方法を更新してください',
+    contract_ended:
+      '契約が終わっているため、この操作はできません。「契約・請求」から申し込むと、元に戻ります',
+    manual_contract: 'この組織は個別の契約です。変更と解約は、お問い合わせください',
+    already_subscribed: 'すでに有料の契約があります。プランは「契約・請求」で変更できます',
+    contract_purged:
+      'この組織のデータは、保持期間を過ぎたため削除しました。新しい組織を作成してください',
+    checkout_completed: 'お申し込みは終わっています。反映まで少しお待ちください',
+    not_subscribed: '有料の契約がありません。プランを申し込んでください',
+    not_canceling: '解約の予約はありません',
+    cancel_scheduled:
+      '解約の予約があるため、プランを変更できません。先に解約の予約を取り消してください',
+    over_plan_limits:
+      '今の利用量が {plan} プランの上限を超えています。先に減らしてください：{items}',
+    plan_change_scheduled:
+      'プランの変更を予約しているため、{plan} プランの上限を超える追加はできません。追加するには、先に「契約・請求」で変更の予約を取り消してください',
+    change_not_scheduled: '予約した変更はありません',
+    preview_expired: '金額を確かめてから時間がたちました。もう一度、金額を確かめてください',
+    plan_change_payment_failed:
+      '差額のお支払いが終わっていないため、プランは変わっていません。支払い方法を確かめてください',
+    price_unavailable:
+      'このプランの料金を確かめられないため、申し込みを始めませんでした。料金は請求していません。時間をおいて、もう一度お試しください',
+    no_payment_account: 'お支払いの登録がまだありません。先にプランを申し込んでください',
+    billing_unavailable: 'この環境では、プランの申し込みを受け付けていません',
+    billing_provider_error:
+      '決済サービスとの通信に失敗しました。時間をおいて、もう一度お試しください',
+    not_ended: '契約は終わっていません',
+    inquiry_html: 'HTML のタグは送信できません。タグを取り除いて、もう一度送信してください',
   },
   en: {
     generic: 'The request could not be completed ({code}).',
@@ -156,6 +205,57 @@ export const errors = defineMessages({
     restore_approval_outdated:
       'The live version changed after the restore was approved, so that approval cannot be used. Request approval again.',
     org_deletion_scheduled: 'This organization is scheduled for deletion and cannot be changed.',
+    plan_limit_sites:
+      'The {plan} plan includes {max, plural, one {# site} other {# sites}}. Archive a site you no longer use to make room.',
+    plan_limit_customDomains:
+      'The {plan} plan includes {max, plural, one {# custom domain} other {# custom domains}}. Remove a domain you no longer use to make room.',
+    plan_limit_customDomains_none: 'The {plan} plan does not include custom domains.',
+    plan_limit_members:
+      'The {plan} plan includes {max, plural, one {# member} other {# members}}, open invitations included. Revoke an invitation or remove a member to make room.',
+    plan_limit_storageMb:
+      'This file would exceed the {max} MB of storage in the {plan} plan. Delete assets you no longer use to make room.',
+    plan_limit_languages:
+      'On the {plan} plan, a site can have {max, plural, one {# language} other {# languages}}.',
+    plan_feature_removeBadge:
+      'Removing the “Made with voxigon” badge is not included in the {plan} plan.',
+    plan_feature_approvals:
+      'Required approval before publishing is not included in the {plan} plan.',
+    plan_feature_auditLog: 'The audit log is not included in the {plan} plan.',
+    plan_feature_extensions:
+      'Installing and updating extensions is not included in the {plan} plan.',
+    plan_way_limit: 'The {required} plan has a higher limit.',
+    plan_way_feature: 'It is included in the {required} plan.',
+    plan_way_contact: 'Contact us if you need more.',
+    payment_required:
+      'We could not confirm your payment, so publishing, AI and additions are paused. Update the payment method in “Plan & billing”.',
+    contract_ended:
+      'The contract has ended, so this is not available. Subscribe again in “Plan & billing” to restore it.',
+    manual_contract:
+      'This organization has an individual contract. Contact us to change or cancel it.',
+    already_subscribed:
+      'This organization already has a paid plan. You can change it in “Plan & billing”.',
+    contract_purged:
+      'The data of this organization was deleted after the retention period. Create a new organization.',
+    checkout_completed: 'Your subscription is already complete. It will show here in a moment.',
+    not_subscribed: 'There is no paid plan. Subscribe to a plan first.',
+    not_canceling: 'No cancellation is scheduled.',
+    cancel_scheduled:
+      'A cancellation is scheduled, so the plan cannot be changed. Withdraw the cancellation first.',
+    over_plan_limits:
+      'Your current usage exceeds the limits of the {plan} plan. Reduce it first: {items}',
+    plan_change_scheduled:
+      'A change to the {plan} plan is scheduled, so you cannot add more than that plan allows. To add more, withdraw the scheduled change in Plan & billing first.',
+    change_not_scheduled: 'No plan change is scheduled.',
+    preview_expired: 'Some time has passed since you checked the amount. Please check it again.',
+    plan_change_payment_failed:
+      'The payment for the difference is not complete, so your plan has not changed. Check your payment method.',
+    price_unavailable:
+      'We could not confirm the price of this plan, so checkout was not started and nothing was charged. Try again later.',
+    no_payment_account: 'There is no payment method on file yet. Subscribe to a plan first.',
+    billing_unavailable: 'Plans cannot be purchased in this environment.',
+    billing_provider_error: 'The payment service could not be reached. Try again later.',
+    not_ended: 'The contract has not ended.',
+    inquiry_html: 'HTML tags cannot be sent. Remove them and send the inquiry again.',
   },
   ko: {
     generic: '요청을 처리하지 못했습니다({code}).',
@@ -230,5 +330,50 @@ export const errors = defineMessages({
     restore_approval_outdated:
       '복원 승인 후 공개 중인 버전이 바뀌어 이 승인으로는 되돌릴 수 없습니다. 다시 승인을 요청하세요.',
     org_deletion_scheduled: '이 조직은 삭제 예정이라 변경할 수 없습니다.',
+    plan_limit_sites:
+      '{plan} 요금제에서 사용할 수 있는 사이트는 {max}개까지입니다. 사용하지 않는 사이트를 보관 처리하면 자리가 생깁니다.',
+    plan_limit_customDomains:
+      '{plan} 요금제에서 사용할 수 있는 커스텀 도메인은 {max}개까지입니다. 사용하지 않는 도메인을 해제하면 자리가 생깁니다.',
+    plan_limit_customDomains_none: '{plan} 요금제에서는 커스텀 도메인을 사용할 수 없습니다.',
+    plan_limit_members:
+      '{plan} 요금제의 멤버는 초대 중인 사람을 포함해 {max}명까지입니다. 초대를 취소하거나 멤버를 제외하면 자리가 생깁니다.',
+    plan_limit_storageMb:
+      '이 파일을 추가하면 {plan} 요금제의 저장 용량({max}MB)을 넘습니다. 사용하지 않는 소재를 삭제하면 자리가 생깁니다.',
+    plan_limit_languages:
+      '{plan} 요금제에서는 사이트 하나에 언어를 {max}개까지 사용할 수 있습니다.',
+    plan_feature_removeBadge:
+      '{plan} 요금제에서는 공개 사이트의 “Made with voxigon” 표시를 없앨 수 없습니다.',
+    plan_feature_approvals: '{plan} 요금제에서는 공개 전 승인을 필수로 설정할 수 없습니다.',
+    plan_feature_auditLog: '{plan} 요금제에서는 감사 기록을 볼 수 없습니다.',
+    plan_feature_extensions: '{plan} 요금제에서는 확장을 설치하거나 업데이트할 수 없습니다.',
+    plan_way_limit: '{required} 요금제에서 늘릴 수 있습니다.',
+    plan_way_feature: '{required} 요금제에서는 가능합니다.',
+    plan_way_contact: '더 많이 필요하면 문의해 주세요.',
+    payment_required:
+      '결제를 확인하지 못해 공개·AI·추가를 중지했습니다. “요금제·결제”에서 결제 수단을 업데이트하세요.',
+    contract_ended:
+      '계약이 종료되어 이 작업을 할 수 없습니다. “요금제·결제”에서 다시 신청하면 원래대로 돌아옵니다.',
+    manual_contract: '이 조직은 개별 계약입니다. 변경과 해지는 문의해 주세요.',
+    already_subscribed: '이미 유료 계약이 있습니다. 요금제는 “요금제·결제”에서 변경할 수 있습니다.',
+    contract_purged: '보관 기간이 지나 이 조직의 데이터를 삭제했습니다. 새 조직을 만들어 주세요.',
+    checkout_completed: '신청은 이미 끝났습니다. 반영될 때까지 잠시 기다려 주세요.',
+    not_subscribed: '유료 계약이 없습니다. 먼저 요금제를 신청하세요.',
+    not_canceling: '예약된 해지가 없습니다.',
+    cancel_scheduled:
+      '해지가 예약되어 있어 요금제를 변경할 수 없습니다. 먼저 해지 예약을 취소하세요.',
+    over_plan_limits: '현재 이용량이 {plan} 요금제의 한도를 넘습니다. 먼저 줄여 주세요: {items}',
+    plan_change_scheduled:
+      '{plan} 요금제로의 변경이 예약되어 있어 그 요금제의 한도를 넘겨 추가할 수 없습니다. 추가하려면 먼저 “요금제·결제”에서 변경 예약을 취소해 주세요.',
+    change_not_scheduled: '예약된 요금제 변경이 없습니다.',
+    preview_expired: '금액을 확인한 뒤 시간이 지났습니다. 금액을 다시 확인하세요.',
+    plan_change_payment_failed:
+      '차액 결제가 끝나지 않아 요금제가 바뀌지 않았습니다. 결제 수단을 확인하세요.',
+    price_unavailable:
+      '이 요금제의 요금을 확인할 수 없어 신청을 시작하지 않았습니다. 요금은 청구되지 않았습니다. 잠시 후 다시 시도하세요.',
+    no_payment_account: '등록된 결제 수단이 아직 없습니다. 먼저 요금제를 신청하세요.',
+    billing_unavailable: '이 환경에서는 요금제를 신청할 수 없습니다.',
+    billing_provider_error: '결제 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.',
+    not_ended: '계약이 종료되지 않았습니다.',
+    inquiry_html: 'HTML 태그는 보낼 수 없습니다. 태그를 지우고 다시 보내세요.',
   },
 });

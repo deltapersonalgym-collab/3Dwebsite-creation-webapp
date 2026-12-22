@@ -3,11 +3,13 @@ import { assetVersions, invitations, memberships, siteDomains, sites } from '../
 import type { Tx } from '../db/tenant';
 import {
   assertCanGrow,
+  assertFeature,
   assertWithinLimit,
   loadEntitlements,
   type Entitlements,
   type LimitKey,
 } from './entitlements';
+import type { PlanFeature } from './plans';
 
 /**
  * 利用量と上限の適用（M08）。追加の前に、同じ組織の追加を順番に処理するロックを取ってから数える
@@ -72,7 +74,7 @@ const MB = 1024 * 1024;
 export async function enforceLimit(
   tx: Tx,
   orgId: string,
-  key: LimitKey,
+  key: Exclude<LimitKey, 'languages'>,
   adding = 1,
 ): Promise<Entitlements> {
   const e = await loadEntitlements(tx, orgId);
@@ -89,5 +91,16 @@ export async function enforceLimit(
 export async function enforceCanGrow(tx: Tx, orgId: string): Promise<Entitlements> {
   const e = await loadEntitlements(tx, orgId);
   assertCanGrow(e);
+  return e;
+}
+
+/** Before a plan feature is switched on (approvals, extensions). A 402 `plan_feature` if the plan does not include it */
+export async function enforceFeature(
+  tx: Tx,
+  orgId: string,
+  feature: PlanFeature,
+): Promise<Entitlements> {
+  const e = await loadEntitlements(tx, orgId);
+  assertFeature(e, feature);
   return e;
 }

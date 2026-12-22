@@ -850,8 +850,8 @@ describe('組織の中の権限・承認・上限（P0-06）', () => {
       BILLING_DRIVER: 'stripe',
       STRIPE_SECRET_KEY: 'sk_test_p0_only',
       STRIPE_WEBHOOK_SECRET: 'whsec_p0_only_0123456789abcdef',
-      STRIPE_PRICE_STARTER: 'price_p0_starter',
-      STRIPE_PRICE_BUSINESS: 'price_p0_business',
+      STRIPE_PRICE_PERSONAL_MONTHLY: 'price_p0_personal',
+      STRIPE_PRICE_TEAM_MONTHLY: 'price_p0_team',
     });
     resetConfigForTests();
     try {
@@ -873,8 +873,8 @@ describe('組織の中の権限・承認・上限（P0-06）', () => {
         'BILLING_DRIVER',
         'STRIPE_SECRET_KEY',
         'STRIPE_WEBHOOK_SECRET',
-        'STRIPE_PRICE_STARTER',
-        'STRIPE_PRICE_BUSINESS',
+        'STRIPE_PRICE_PERSONAL_MONTHLY',
+        'STRIPE_PRICE_TEAM_MONTHLY',
       ])
         delete process.env[k];
       resetConfigForTests();

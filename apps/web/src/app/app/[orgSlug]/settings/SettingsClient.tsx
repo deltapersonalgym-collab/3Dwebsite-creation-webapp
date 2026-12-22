@@ -2,9 +2,12 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
+import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import type { PlanFeatureDetails } from '@/server/billing/entitlements';
+import { PLANS } from '@/server/billing/plans';
 
 interface ExportView {
   id: string;
@@ -36,6 +39,8 @@ export function SettingsClient(props: {
   canExport: boolean;
   isOwner: boolean;
   readOnly: boolean;
+  /** The plan does not include required approvals. A requirement from an earlier plan stays in force */
+  approvalsMissing: PlanFeatureDetails | null;
   exports: ExportView[];
   deletion: DeletionStatus;
   /** Further settings, shown between the approval setting and the data export */
@@ -53,6 +58,7 @@ export function SettingsClient(props: {
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [exports, setExports] = useState(props.exports);
   const [requireApproval, setRequireApproval] = useState(props.org.requirePublishApproval);
+  const upgrade = useUpgradePrompt(props.org.id);
   const base = `/api/v1/orgs/${props.org.id}`;
   const working = exports.some((x) => x.status === 'queued' || x.status === 'running');
 
@@ -76,6 +82,7 @@ export function SettingsClient(props: {
       setMessage({ kind: 'ok', text: ok });
       if (reload) window.location.reload();
     } catch (e) {
+      if (upgrade.show(e)) return;
       setMessage({
         kind: 'error',
         text: e instanceof ApiError ? e.message : t('org.settings.failed'),
@@ -85,6 +92,7 @@ export function SettingsClient(props: {
 
   return (
     <div className="adm-stack">
+      {upgrade.element}
       {message && (
         <div
           role={message.kind === 'error' ? 'alert' : 'status'}
@@ -157,6 +165,13 @@ export function SettingsClient(props: {
         >
           {t('org.settings.approvalSeparate')}
         </p>
+        {requireApproval && props.approvalsMissing && (
+          <p className="adm-muted">
+            {t('org.settings.approvalKept', {
+              plan: PLANS[props.approvalsMissing.requiredPlan].name,
+            })}
+          </p>
+        )}
         {!props.canManage && <p className="adm-muted">{t('org.settings.approvalManagersOnly')}</p>}
       </section>
 

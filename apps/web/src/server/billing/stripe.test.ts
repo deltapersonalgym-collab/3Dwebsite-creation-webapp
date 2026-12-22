@@ -71,7 +71,7 @@ describe('決済サービスの API', () => {
     expect(calls).toHaveLength(2);
     calls.length = 0;
     await expect(
-      c.createPortalSession({ customer: 'cus_1', returnUrl: 'https://x' }),
+      c.createPortalSession({ customer: 'cus_1', returnUrl: 'https://x', locale: 'ja' }),
     ).rejects.toMatchObject({ retryable: true });
     // 冪等キーのない変更は再送しない（二重に作らないため）
     expect(calls).toHaveLength(1);

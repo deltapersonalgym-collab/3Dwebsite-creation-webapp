@@ -20,14 +20,14 @@ export function adminCli(args: string[]): string {
 
 /**
  * API から登録する（セッション Cookie は request に保存される）。
- * E2E は決済サービスを使う設定で動くため、機能の試験に使う組織には個別の契約（ビジネス）を付けて
- * 無料プランの上限に当たらないようにする。plan: 'free' なら登録のまま（契約の試験用）。
+ * E2E は決済サービスを使う設定で動くため、機能の試験に使う組織には個別の契約（Team）を付けて
+ * Free プランの上限に当たらないようにする。plan: 'free' なら登録のまま（契約の試験用）。
  */
 export async function apiSignUp(
   request: APIRequestContext,
   orgName: string,
   opts: {
-    plan?: 'free' | 'business';
+    plan?: 'free' | 'team';
     email?: string;
     displayName?: string;
     /** false なら確認メールのリンクを開かない（D-13：未確認の人は AI を使えない） */
@@ -46,8 +46,8 @@ export async function apiSignUp(
   expect(res.status(), await res.text()).toBe(200);
   const body = (await res.json()) as { org: { id: string; slug: string } };
   if (opts.verified !== false) await verifyEmail(request, email);
-  if ((opts.plan ?? 'business') === 'business')
-    adminCli(['plan', 'grant', body.org.slug, 'business', 'E2E の機能試験']);
+  if ((opts.plan ?? 'team') === 'team')
+    adminCli(['plan', 'grant', body.org.slug, 'team', 'E2E の機能試験']);
   return body;
 }
 

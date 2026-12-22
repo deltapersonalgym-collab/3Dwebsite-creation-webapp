@@ -7,7 +7,9 @@
  *   two-factor status <メールアドレス>  2段階認証の状態
  *   two-factor reset <メールアドレス> <理由>  2段階認証を解除する（電話もリカバリーコードもなくした人のため）
  *   plan grant <組織> <プラン> [メモ]   個別の契約（請求書払いなど）を設定する
+ *   plan limits <組織> [sites=150 …]  Enterprise の契約の上限を組織ごとに決める
  *   plan revoke <組織>                個別の契約をやめる
+ *   billing setup [--apply]           決済サービスに商品・価格・ポータル・Webhook を用意する（T-105）
  *   billing reconcile [組織]          決済サービスの状態と照合し、差を直して報告する
  *   ops test-alert                    運営者への知らせ（ログとメール）を試験として出す
  *   ops reencrypt                     保存した秘密を今の DATA_ENCRYPTION_KEY で暗号化し直す
@@ -19,6 +21,18 @@ import { loadEnv } from './env-loader';
 
 loadEnv();
 
+const argv = process.argv.slice(2);
+if (argv[0] === 'billing' && argv[1] === 'setup') {
+  // Before getConfig(), which asks for the very values that this command prints. It needs no database either
+  const { runBillingSetup } = await import('./billing/setup');
+  const out = await runBillingSetup(process.env, argv.slice(2)).catch((err: unknown) => ({
+    code: 1,
+    message: err instanceof Error ? err.message : String(err),
+  }));
+  console.log(out.message);
+  process.exit(out.code);
+}
+
 const { getConfig } = await import('./config');
 const { createDb } = await import('./db/client');
 const { runAdminCommand } = await import('./admin');
@@ -26,7 +40,7 @@ const { runAdminCommand } = await import('./admin');
 const state = createDb(getConfig().DATABASE_URL, 1);
 let code = 0;
 try {
-  const out = await runAdminCommand(state.db, process.argv.slice(2));
+  const out = await runAdminCommand(state.db, argv);
   console.log(out.message);
   code = out.code;
 } catch (err) {

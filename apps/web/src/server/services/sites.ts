@@ -13,8 +13,9 @@ import {
   type SiteDocument,
   hasForbiddenKey,
 } from '@mirai/site-schema';
-import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { assertWithinLimit, loadEntitlements } from '../billing/entitlements';
 import { enforceLimit } from '../billing/usage';
 import type { Permission } from '../authz';
 import { sitePublications, siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
@@ -129,6 +130,18 @@ export async function listSites(ctx: OrgContext) {
       .from(sites)
       .where(and(eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
       .orderBy(desc(sites.updatedAt)),
+  );
+}
+
+/** Archived sites: offline, not counted by the plan, and kept until someone restores them */
+export async function listArchivedSites(ctx: OrgContext) {
+  requirePermission(ctx, 'site.view');
+  return inOrg(ctx, (tx) =>
+    tx
+      .select({ id: sites.id, name: sites.name, archivedAt: sites.archivedAt })
+      .from(sites)
+      .where(and(eq(sites.orgId, ctx.orgId), isNotNull(sites.archivedAt)))
+      .orderBy(desc(sites.archivedAt)),
   );
 }
 
@@ -291,10 +304,26 @@ export const brandLockedError = () =>
     'このサイトのブランド（色・書体・ロゴ）は固定されています。変更するには、管理者が固定を解除してください',
   );
 
+const languageCount = (doc: SiteDocument) => 1 + (doc.meta.languages?.length ?? 0);
+
+/**
+ * A language beyond the limit of the plan cannot be added (T-97). The languages a site has stay and can be edited and
+ * published, after a downgrade too. Going back to earlier content (restore, undo) may bring one of them back.
+ */
+async function assertLanguagesWithinPlan(tx: Tx, ctx: OrgContext, input: CommitInput) {
+  if (input.source === 'restore' || input.source === 'undo') return;
+  const after = languageCount(input.document);
+  if (after === 1) return;
+  const before = languageCount(readDocument(input.head).document);
+  if (after > before)
+    assertWithinLimit(await loadEntitlements(tx, ctx.orgId), 'languages', before, after - before);
+}
+
 async function commitRevision(tx: Tx, ctx: OrgContext, input: CommitInput) {
   // ブランドの固定：手動の編集・AI・版の復元・取り消しのどれでも、色・書体・ロゴを変えない（M09）
   if (input.site.brandLockedAt && brandChanged(readDocument(input.head).document, input.document))
     throw brandLockedError();
+  await assertLanguagesWithinPlan(tx, ctx, input);
   const number = input.site.draftRevisionNumber + 1;
   const [rev] = await tx
     .insert(siteRevisions)

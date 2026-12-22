@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
+import { loadEntitlements, missingFeature } from '@/server/billing/entitlements';
 import { pageOrg, twoFactorPage } from '@/server/page-auth';
+import { inOrg } from '@/server/services/context';
 import { getDeletionStatus, listExports } from '@/server/services/org-data';
 import { membersWithoutTwoFactor } from '@/server/services/two-factor-policy';
 import { SettingsClient } from './SettingsClient';
@@ -18,10 +20,11 @@ export default async function SettingsPage({ params }: { params: Promise<{ orgSl
   const { t } = await getT(user);
   const canExport = can(my.role, 'org.export');
   const canSetSecurity = can(my.role, 'org.security');
-  const [exports, deletion, withoutTwoFactor] = await Promise.all([
+  const [exports, deletion, withoutTwoFactor, entitlements] = await Promise.all([
     canExport ? listExports(ctx) : Promise.resolve([]),
     getDeletionStatus(ctx),
     canSetSecurity ? membersWithoutTwoFactor(ctx) : Promise.resolve([]),
+    inOrg(ctx, (tx) => loadEntitlements(tx, ctx.orgId)),
   ]);
   const requiredFrom = my.org.requireTwoFactorFrom;
   return (
@@ -38,6 +41,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ orgSl
         canExport={canExport}
         isOwner={my.role === 'owner'}
         readOnly={!!ctx.readOnly}
+        approvalsMissing={missingFeature(entitlements, 'approvals')}
         exports={exports}
         deletion={deletion}
       >

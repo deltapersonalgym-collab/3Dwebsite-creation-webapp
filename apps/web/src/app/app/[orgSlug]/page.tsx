@@ -6,8 +6,9 @@ import { SitePage } from '@/site-renderer/SitePage';
 import type { RenderContext } from '@/site-renderer/types';
 import { can } from '@/server/authz';
 import { pageOrg } from '@/server/page-auth';
-import { listSiteCards } from '@/server/services/sites';
+import { listArchivedSites, listSiteCards } from '@/server/services/sites';
 import { CreateSiteForm } from './CreateSiteForm';
+import { ArchivedSites, ArchiveSiteButton } from './SiteArchive';
 import '../sites.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -19,8 +20,10 @@ export default async function SitesPage({ params }: { params: Promise<{ orgSlug:
   const { orgSlug } = await params;
   const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}`);
   const { t, locale } = await getT(user);
-  const cards = await listSiteCards(ctx);
+  const [cards, archived] = await Promise.all([listSiteCards(ctx), listArchivedSites(ctx)]);
   const canCreate = can(my.role, 'site.create');
+  // Archiving stops the public site, so it needs both permissions (services/sites.ts)
+  const canArchive = !ctx.readOnly && can(my.role, 'site.edit') && can(my.role, 'site.publish');
   return (
     <main className="adm-main">
       <div className="adm-pagehead">
@@ -87,12 +90,26 @@ export default async function SitesPage({ params }: { params: Promise<{ orgSlug:
                     <a className="adm-btn adm-btn--small" href={`${href}/publish`}>
                       {t('sites.publish')}
                     </a>
+                    {canArchive && (
+                      <ArchiveSiteButton
+                        orgId={my.org.id}
+                        site={{ id: site.id, name: site.name }}
+                        published={status !== 'draft'}
+                      />
+                    )}
                   </div>
                 </div>
               </li>
             );
           })}
         </ul>
+      )}
+      {archived.length > 0 && (
+        <ArchivedSites
+          orgId={my.org.id}
+          sites={archived.map((s) => ({ ...s, archivedAt: s.archivedAt!.toISOString() }))}
+          canRestore={canArchive}
+        />
       )}
     </main>
   );

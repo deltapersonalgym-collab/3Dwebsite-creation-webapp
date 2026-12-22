@@ -2,7 +2,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { isPlanKey, PLANS } from './billing/plans';
+import { isPlanKey, LIMIT_KEYS, PLANS, type PlanLimits } from './billing/plans';
+import { BILLING_SETUP_USAGE } from './billing/setup';
 import { getConfig, operatorsNeedTwoFactor } from './config';
 import { resealAll } from './crypto/reseal';
 import type { Database } from './db/client';
@@ -13,7 +14,12 @@ import { DOCUMENT_LINK_DAYS } from './forms/deliver';
 import { raiseOpsAlert } from './ops/alerts';
 import { parseUsageRecords, reconcileAiUsage } from './services/ai-reconcile';
 import { recordAudit } from './services/audit';
-import { grantManualPlan, reconcileBilling, revokeManualPlan } from './services/billing';
+import {
+  grantManualPlan,
+  reconcileBilling,
+  revokeManualPlan,
+  setPlanLimits,
+} from './services/billing';
 import { resetTwoFactor, twoFactorStatus } from './services/two-factor';
 
 const USAGE = [
@@ -23,8 +29,11 @@ const USAGE = [
   '  operator list                            運営者の一覧（2段階認証の有無を含む）',
   '  two-factor status <メールアドレス>       2段階認証が有効か、リカバリーコードの残りの数',
   '  two-factor reset <メールアドレス> <理由>  2段階認証を解除する（本人を確かめてから。すべての端末をログアウトさせ、本人にメールで知らせる）',
-  '  plan grant <組織のスラッグ> <プラン> [メモ]  個別の契約（請求書払いなど）を設定する（free / starter / business）',
+  '  plan grant <組織のスラッグ> <プラン> [メモ]  個別の契約（請求書払いなど）を設定する（free / personal / team / enterprise）',
+  '  plan limits <組織のスラッグ> [sites=150 …]  Enterprise の契約の上限を組織ごとに決める（値がなければ表示だけ、--clear でプランの値に戻す）',
+  `                                           上限の名前：${LIMIT_KEYS.join('・')}`,
   '  plan revoke <組織のスラッグ>             個別の契約をやめる（決済サービスの契約があればその状態に戻す）',
+  BILLING_SETUP_USAGE,
   '  billing reconcile [組織のスラッグ]       決済サービスの状態と照合し、差を直して報告する',
   '  ops test-alert                           運営者への知らせ（ログとメール）を試験として出す',
   '  ops reencrypt                            保存した秘密を今の DATA_ENCRYPTION_KEY で暗号化し直す（鍵の入れ替えの途中で実行する）',
@@ -39,6 +48,18 @@ async function orgBySlug(db: Database, slug: string | undefined) {
     tx.select().from(organizations).where(eq(organizations.slug, slug)),
   );
   return org ?? null;
+}
+
+/** `sites=150 storageMb=1000000` → the values. null: something in it is not a limit or not a whole number */
+function parseLimits(args: string[]): Partial<PlanLimits> | null {
+  const out: Partial<PlanLimits> = {};
+  for (const arg of args) {
+    const [name, value = ''] = arg.split('=', 2);
+    const key = LIMIT_KEYS.find((k) => k === name);
+    if (!key || !/^\d{1,9}$/.test(value)) return null;
+    out[key] = Number(value);
+  }
+  return out;
 }
 
 async function planCommand(db: Database, action: string, args: string[]): Promise<Result> {
@@ -56,6 +77,19 @@ async function planCommand(db: Database, action: string, args: string[]): Promis
         message: r.changed
           ? `${org.slug} を個別の契約（${PLANS[plan].name}）にしました`
           : `${org.slug} はすでに個別の契約（${PLANS[plan].name}）です`,
+      };
+    }
+    if (action === 'limits') {
+      const clear = args.length === 2 && args[1] === '--clear';
+      const values = clear ? null : parseLimits(args.slice(1));
+      if (!clear && !values) return { code: 2, message: USAGE };
+      const limits = await setPlanLimits(db, org.id, values);
+      return {
+        code: 0,
+        message: [
+          `${org.slug} の上限${values && !Object.keys(values).length ? '' : 'を変えました'}：`,
+          ...LIMIT_KEYS.map((k) => `  ${k}=${limits[k]}`),
+        ].join('\n'),
       };
     }
     if (action === 'revoke') {

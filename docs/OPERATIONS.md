@@ -30,7 +30,7 @@
 | `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY` | 顧客サイト生成の推論（`simulated` は模擬で、ステージング・本番では起動を拒否）。モデル・配信方法は D-05。鍵は秘密管理に置く |
 | `SITES_BASE_DOMAIN` | 公開サイトのサブドメインの親（管理画面と別の登録ドメイン。localhost は起動を拒否）。D-01 |
 | `CERT_DRIVER=fly`（`FLY_APP_NAME`・`FLY_API_TOKEN`）または `on_demand`（`TLS_ASK_TOKEN`） | 独自ドメインの証明書（`simulated` は模擬で、ステージング・本番では起動を拒否）。「8. 公開・ドメイン・証明書」 |
-| `BILLING_DRIVER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_BUSINESS` | 契約・請求（本番は必須。`none` は本番で起動を拒否）。本番は本番の鍵（`sk_live_`／`rk_live_`）と `STRIPE_API_BASE=https://api.stripe.com` だけ、ステージングはテストの鍵（`sk_test_`／`rk_test_`）だけを受け付ける。アカウント・価格・Webhook の登録は D-10。「13. 契約・請求」 |
+| `BILLING_DRIVER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PERSONAL_MONTHLY`, `STRIPE_PRICE_TEAM_MONTHLY` | 契約・請求（本番は必須。`none` は本番で起動を拒否）。本番は本番の鍵（`sk_live_`／`rk_live_`）と `STRIPE_API_BASE=https://api.stripe.com` だけ、ステージングはテストの鍵（`sk_test_`／`rk_test_`）だけを受け付ける。価格と Webhook は `billing setup` で作り、表示された行を設定する（年払いの価格・`STRIPE_PORTAL_CONFIGURATION`・`STRIPE_TAX_RATE_ID` を含む）。アカウントと料金は D-10。「13. 契約・請求」 |
 | `CLIENT_IP_HEADER` | 回数制限に使う利用者IPのヘッダー。Fly.io は `fly-client-ip`（`infra/fly/fly.staging.toml` で設定済み）。既定の `x-forwarded-for` は右端の値を使う |
 
 設定しなくても安全な値で動くもの（変えるときだけ設定する。17章）:
@@ -201,7 +201,7 @@ curl localhost:3000/api/health
 
 ### 上限・停止・障害時
 
-- 組織の月間上限（円）: 既定は `AI_MONTHLY_BUDGET_YEN`。組織ごとの変更は M08 で画面を用意するまで、管理ロールで `update organizations set ai_monthly_budget_yen = <円> where id = '<組織ID>';`（`null` で既定に戻す）。上限に達した依頼は 402（`ai_budget_exceeded`）。
+- 組織の月間上限（円）: 契約を管理する配備（`BILLING_DRIVER=stripe`）ではプランの値（13章の表）、管理しない配備では `AI_MONTHLY_BUDGET_YEN`。Enterprise の契約は `plan limits <組織のURL名> aiMonthlyBudgetYen=<円>` で変える（13章）。ほかの組織を個別に変えるときは、管理ロールで `update organizations set ai_monthly_budget_yen = <円> where id = '<組織ID>';`（`null` でプランの値に戻す）。上限に達した依頼は 402（`ai_budget_exceeded`）。
 - メールアドレスの確認（D-13）: 確認していない人の AI の依頼（初稿・部分修正・翻訳）は 403（`email_unverified`）。手動の編集・保存はできる。確認メールは「AIに依頼」の欄から再送できる（`POST /api/v1/auth/verify-email/resend`、1人1時間に3回まで）。招待の受諾（招待のメールの URL）でも確認済みにする。
 - 利用者ごとの無料の枠（D-13）: 有料の契約のない組織（契約の状態 `free`）での AI の原価は、依頼した人の無料の枠から引く（`ai_runs.charge = 'personal'`）。枠は1人1つで、組織をいくつ作っても・加わっても増えない。月の区切りは Asia/Tokyo。金額は `AI_FREE_ALLOWANCE_YEN`（円）。**未設定は 0（無料の AI なし）**で、上限なしにはしない。本番の金額は P1 の原価・品質の計測の後に製品責任者が決める（台帳の D-13）。**作業の前の確保（再監査の指摘 3）**：受付の時に、1回の依頼（再試行を含む）が使える上限 `AI_FREE_RUN_MAX_YEN`（未設定は枠と同じ。枠より大きければ枠に切り詰める。本番の値は P1 の後）を枠から確保し（`ai_runs.reserved_micro_yen`）、残りが確保の額に足りなければ 402（`ai_free_allowance_exhausted`、残り・確保の額・戻る日 `resetAt` 付き）。ジョブは推論の前ごとに「これまでの原価（前の試行の分を含む）＋この推論の最悪の原価」が確保を超えないことを確かめ、超えるなら推論せずに止める（`ai_run_budget`、再試行しない、下書きは変わらない）。最悪の原価は、入力＝送る文章の UTF-8 のバイト数＋会話の書式の分（1メッセージ16・全体64トークン。バイト単位の BPE では各トークンが1バイト以上）、出力＝`AI_MAX_OUTPUT_TOKENS` で見積もる。待機中・実行中の間は確保の額を、終わったら（成功・失敗・中止・取り残しの確定）実際の原価だけを枠から引く（精算。残りは戻る）。**確かめられない原価（再監査の指摘 4）**：推論1回ごとに `ai_run_calls` へ記録する。推論の前に最悪の原価を押さえ（`pending`、確保の判定は実行の行をロックして、前の試行・中断した推論の押さえも数える）、推論の後に、推論サービスが利用量（`usage.prompt_tokens`・`completion_tokens`、0 以上の整数）を報告すれば実際の原価で精算する（`settled`。明示の 0 は 0）。利用量の報告がない・不正（負・小数・文字列・片方だけ）・送った後の時間切れ・応答の途中の切断・中止など、要求が届いた可能性があって利用量を確かめられないものは押さえた額のまま残す（`unconfirmed`）。HTTP の誤りの応答（408・429・ほかの 4xx・5xx）は要求が届いているため、状態コードだけでは原価なしとしない（再監査の指摘 5）：応答に確かな利用量の報告（明示の 0 を含む）があればその原価で精算し、なければ押さえたまま残す。推論サービスごとの「原価なし」の保証は P1 で確かめるまで使わない。再試行の可否は精算と別に状態コードで決める（429・5xx は再試行、ほかの 4xx は再試行しない）。送る前の失敗だと分かるもの（接続の拒否・名前解決の失敗・経路なし・送る前の中止）だけは原価 0 で精算する。押さえ（`pending`・`unconfirmed`）は実行が終わっても枠に戻さず原価として数え（利用量の画面の `heldYen`）、再試行・別の依頼の確保に使えない。精算は押さえからの1回だけで、同じ推論を二重に数えない。後から確かな利用量が分かったときだけ `settleCall`（`src/server/services/ai-metering.ts`）で `unconfirmed` を実際の原価に精算でき、枠に戻る（推論サービスの記録との照合は運営者の管理コマンド `ai reconcile`（上の「P1 の手順・描画の確認・推論サービスの記録との照合」）。運営者の画面・API は未実装。照合しない間は押さえたまま）。記録より前の試行の原価（実行の行だけにある分）は、次の推論の前に記録へ引き継ぐ（`attempt = 0`）。判定は利用者ごとの勧告ロックの中で行い、組織をまたぐ同時の依頼でも確保の合計は枠を超えない。枠が 0 なら 402（`ai_free_allowance_unavailable`）。有料の契約のチーム（`active`・`canceling`・`past_due`）の依頼はチームの枠（`charge = 'org'`、確保なし）から引き、無料の枠の残りが足りない人もチームでは使える。契約を管理しない配備（`BILLING_DRIVER=none`。開発・自社運用、本番では起動を拒否）は組織の枠。組織の上限・全体の上限 `AI_PLATFORM_MONTHLY_BUDGET_YEN` はどちらの枠でも掛かる。同じ依頼の再送（`requestId`）は同じ実行を返し、二重に確保・計上しない。
 - 一時停止: `AI_ENABLED=false` で新しい依頼を 503（`ai_disabled`）で断り、待機中の依頼は保存せずに終える。手動の編集・公開は影響を受けない。
@@ -371,6 +371,8 @@ select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
 | サイトの管理者（所有者・管理者、`extensions.manage`） | サイトの「拡張」`/app/<組織>/sites/<サイト>/extensions` | カタログから権限に同意して導入・設定・新しい版への更新・別の版へ戻す・無効化・削除・失敗した配送の送り直し。ほかの役割は状態を見るだけ |
 | 運営者（`users.platform_role = 'operator'`） | `/ops/extensions`（運営者以外には 404） | 版の承認・却下（却下は理由が必要）・停止と解除（理由が必要）・カタログから外す／戻す（外すときは理由が必要） |
 
+導入と更新には Team 以上のプランが要る（402 `plan_feature`）。プランが下がっても、導入済みの拡張は動き続け、設定・別の版へ戻す・無効化・削除はできる（13章）。
+
 ### 運営者の付け外し
 
 画面からは付けられない。配備したイメージで管理コマンドを実行する（`DATABASE_URL` などは web と同じ設定を使う）。変更は監査ログ（`platform.operator_grant`・`platform.operator_revoke`）に残る。
@@ -431,60 +433,218 @@ select e.slug, v.version, v.status, count(i.id) from extension_versions v join e
 
 ## 13. 契約・請求・問い合わせ・退会（M08）
 
-技術判断は T-57〜T-66。料金・プランの上限・無料プランの範囲・利用規約と特定商取引法の表示は製品責任者の決定（D-10）で、上限の値は `apps/web/src/server/billing/plans.ts` の仮の値。
+技術判断は T-57〜T-66 と T-97〜T-106。料金・プランの上限・利用規約・特定商取引法の表示は製品責任者が決める（D-10）。上限と機能は `apps/web/src/server/billing/plans.ts` の1か所にある。金額はコードに置かず、画面の表示も請求も Stripe の価格を使う。
+
+### プラン
+
+| 項目 | Free | Personal | Team | Enterprise |
+|---|---|---|---|---|
+| 始め方 | 登録だけ | 画面から申し込む（月払い・年払い） | 画面から申し込む（月払い・年払い） | 個別の契約（運営者の `plan grant`） |
+| 料金の案（税込。`billing setup` が作る価格） | 0円 | 月 1,980円／年 17,760円 | 月 7,980円／年 71,760円 | 契約ごと |
+| サイト（保管を除く） | 1件 | 3件 | 20件 | 100件 |
+| 独自ドメイン（解除を除く） | なし | 1件 | 20件 | 100件 |
+| メンバー（招待中を含む） | 3人 | 5人 | 30人 | 300人 |
+| 素材 | 500MB | 5GB | 50GB | 500GB |
+| 1サイトの言語 | 1つ | 3つ | 3つ | 3つ |
+| AI の月の原価 | 100円と `AI_FREE_ALLOWANCE_YEN` の小さいほう | 500円 | 3,000円 | 20,000円 |
+| 「Made with voxigon」を出さない | — | ○ | ○ | ○ |
+| 公開の前の承認を必須にする | — | — | ○ | ○ |
+| 監査履歴の閲覧・書き出し | — | — | ○ | ○ |
+| 拡張の導入・更新 | — | — | ○ | ○ |
+
+- **確かめる時**：サイトなどを追加する時と、機能を新しく有効にする時。プランで足りなければ 402（`plan_limit`・`plan_feature`）を返し、画面は必要なプランとその料金を案内する。所有者はその場で申し込め、ほかの人には頼む相手（所有者の名前）を出す。追加の前に組織ごとのロックを取ってから数えるため、同時に追加しても上限を超えない。
+- **プランが下がった後**：すでに使っているものは止めない。
+  - 承認の必須は、所有者・管理者がオフにするまで続く。オフにした後で再びオンにするには Team 以上が必要。
+  - 導入済みの拡張は動き続ける。別の版へ戻す・無効化・削除もできる。新しい導入と更新はできない。
+  - 追加済みの言語は公開を続ける。上限を超える言語の追加はできない。
+  - 監査履歴は、プランに含まれていた日までの記録を読める・書き出せる。
+  - 「Made with voxigon」だけは例外で、Free に移ったサイトに表示する（下の「Made with voxigon の表示」）。
+- **Enterprise の上限**は組織ごとに変えられる（下の `plan limits`）。AI の月の上限は、どのプランの組織も個別に変えられる（7章「上限・停止・障害時」）。
 
 ### 構成
 
 | 部分 | 場所 | 内容 |
 |---|---|---|
-| 決済サービス | Stripe（`BILLING_DRIVER=stripe`） | 申込は Stripe の決済画面、支払い方法の変更・領収書は Stripe の管理画面（カスタマーポータル）。カード番号はこのサービスに届かない |
-| 料金の表示 | Stripe の Price | 画面の金額・税込／税別は Stripe の価格を10分ごとに読み直して表示する（表示と請求を一致させる。T-57） |
-| 通知（Webhook） | `POST /api/v1/billing/stripe/webhook` | 署名（`STRIPE_WEBHOOK_SECRET`、5分以内）を確かめ、イベントID で重複を除いて記録し（`billing_events`、受信回数つき）、ジョブ `billing.event` で反映する |
+| 決済サービス | Stripe（`BILLING_DRIVER=stripe`） | 申込は Stripe の決済画面、支払い方法の変更・領収書は Stripe の管理画面（カスタマーポータル）。カード番号はこのサービスに届かない。API の版はコードで固定する（`billing/stripe.ts` の `STRIPE_API_VERSION`、T-99） |
+| 料金の表示 | Stripe の Price | 画面の金額・税込／税別は Stripe の価格を10分ごとに読み直して表示する（表示と請求を一致させる。T-57）。読み直しに失敗したら、最後に読めた金額を出し続ける。一度も読めていなければ「料金を取得できませんでした」と出し、申込だけを止める。どちらの場合もページは開ける |
+| 料金の情報（ログインなし） | `getPublicPlans`（`src/server/billing/public-plans.ts`） | 料金のページに出すプラン・上限・機能・月払いと年払いの料金 |
+| 通知（Webhook） | `POST /api/v1/billing/stripe/webhook` | 署名（`STRIPE_WEBHOOK_SECRET`、5分以内）を確かめ、イベントID で重複を除いて記録し（`billing_events`、受信回数つき）、ジョブ `billing.event` で反映する。扱う種類は `src/server/billing/events.ts` の23種類 |
 | 反映 | ジョブ `billing.event` | 組織の契約の行をロックしてから Stripe の最新の契約・請求書を読み、こちらに合わせる（届く順番に依存しない。T-58） |
 | 照合 | ジョブ `billing.reconcile`（毎日 04:17 JST） | 契約のある全組織を Stripe と照合し、差を直して運営者にメールで報告する。ワーカーの起動時に次の回を登録する |
 | 期限 | ジョブ `billing.notice`・`billing.purge` | 猶予の終わりの知らせ、削除の7日前の知らせ、保持期間の後のサイト・素材の削除 |
 
-Stripe のダッシュボードで設定するもの（D-10）：
+### Stripe の準備
 
-1. 商品と月額の価格を2つ（スタンダード・ビジネス）作り、価格 ID を `STRIPE_PRICE_STARTER`・`STRIPE_PRICE_BUSINESS` に設定する。税の扱い（税込／税別）は価格に設定する。
-2. Webhook の宛先 `<APP_BASE_URL>/api/v1/billing/stripe/webhook` を登録し、少なくとも `checkout.session.completed`・`checkout.session.expired`・`customer.subscription.*`・`invoice.paid`・`invoice.payment_failed`・`invoice.updated`・`invoice.finalized` を選ぶ。署名の秘密を `STRIPE_WEBHOOK_SECRET` に設定する。
-3. カスタマーポータルを有効にし、支払い方法の更新・請求書の表示を許可する（プランの変更・解約はこのサービスの画面で行うため、ポータルでは許可しない）。
-4. 「支払いに失敗した契約」は「未払い（unpaid）にする」にし、再試行の回数を決める（2回目の失敗で `unpaid` になる想定。猶予は `BILLING_GRACE_DAYS`）。
-5. 鍵は制限付きの鍵（`rk_`）を推奨：Customers・Checkout Sessions・Billing Portal・Subscriptions・Invoices・Prices（読み取り）・Refunds の権限。
+商品・価格・カスタマーポータル・Webhook は、管理コマンド `billing setup` が作る。ダッシュボードで手で行うのは、コマンドでできない設定だけ（手順 5）。先に Stripe のテスト環境（サンドボックス）とステージングで手順 6 まで通し、その後、同じ手順を本番環境で行う。
 
-既存の組織がある環境で `BILLING_DRIVER=stripe` に切り替えると、契約のない組織はすべて無料プランになり、上限を超えた分の追加・独自ドメインを受け付けなくなる（すでにあるサイト・公開はそのまま）。切り替えの前に、試験運用の顧客へ個別の契約（下の `plan grant`）を付けるか、申込を案内する。
+**1. 設定用の鍵を作る。** [API keys](https://dashboard.stripe.com/apikeys) → **Create secret key** → **Assign permissions to your key** で custom permissions を選び、下の表の権限だけを付ける。鍵は2つに分ける。
 
-ステージングはテスト環境の鍵と価格だけを使う（本番の鍵は起動を拒否する）。本番の初回公開の前に、ステージングで「申込 → 支払いの失敗 → 支払い方法の更新 → プラン変更 → 解約」をテストカードで通し、証跡に残す（R09。Stripe CLI の `stripe listen --forward-to` は手元の確認だけに使う）。
+| 鍵 | 置き場所 | 権限（書いていないものは None） |
+|---|---|---|
+| 設定用 | 置かない。`billing setup` を実行する端末で一度だけ使い、終わったら無効にする | `product_write`（商品）、`plan_write`（価格）、`customer_portal_write`（カスタマーポータル）、`webhook_write`（Webhook） |
+| アプリ用 | 配備先の秘密管理の `STRIPE_SECRET_KEY` | `customer_write`（顧客）、`checkout_session_write`（決済画面）、`customer_portal_write`（カスタマーポータル）、`subscription_write`（契約と変更の予定）、`invoice_write`（請求書）、`charge_write`（返金）、`plan_read`（価格の読み取り） |
+
+権限の名前は [Stripe の一覧](https://docs.stripe.com/keys/permissions-reference)のもので、鍵を作る画面で検索できる。`_write` は読み取りも含む。足りないと Stripe は 403 を返し、必要な権限をエラーに書くので、**⋯** → **Edit key** で足す。権限を絞った鍵は `rk_test_`・`rk_live_` で始まる。
+
+**2. 作る内容を確かめる。** `--apply` を付けない間は、何も書き込まない。
+
+```bash
+# 鍵は、画面にも履歴にも残らない方法で入れる（コマンドの引数には書かない）
+read -rs STRIPE_SECRET_KEY && export STRIPE_SECRET_KEY
+export APP_ENV=staging APP_BASE_URL=https://<ステージングの管理画面>   # 本番は APP_ENV=production と本番の URL
+node apps/web/dist/admin.mjs billing setup                             # 配備したイメージ
+pnpm --filter @mirai/web exec tsx src/server/admin-cli.ts billing setup   # ソースから実行するとき
+```
+
+DB にはつながない。アプリのほかの設定がそろう前に実行できる。本番の鍵は `APP_ENV=production` のときだけ、テスト環境の鍵はそれ以外のときだけ受け付ける。
+
+**3. 書き込む。** 同じコマンドに `--apply` を付ける。
+
+| 作るもの | 内容 |
+|---|---|
+| 商品 | `voxigon_personal`（voxigon Personal）、`voxigon_team`（voxigon Team） |
+| 価格（円・税込） | `voxigon_personal_monthly` 1,980円、`voxigon_personal_yearly` 17,760円、`voxigon_team_monthly` 7,980円、`voxigon_team_yearly` 71,760円（名前は lookup key） |
+| カスタマーポータル | できること：支払い方法の変更、請求先（名前・メールアドレス・住所）の変更、請求書の一覧。プランの変更と解約は載せない（voxigon の画面で上限を確かめ、変わる内容を説明してから行うため） |
+| Webhook | `<APP_BASE_URL>/api/v1/billing/stripe/webhook` へ、扱う23種類だけを、コードと同じ API の版で送る。`APP_BASE_URL` が `http://` のときは作らず、手元で使う `stripe listen` のコマンドを表示する |
+
+- 何度実行してもよい。合っているものは「変更なし」、足りないものだけを作る。途中で止まったら、原因を直してもう一度実行する。
+- Stripe の金額がコードの一覧（`billing/list-prices.ts`）と違うときは、知らせるだけで変えない。画面に出るのも請求するのも Stripe の金額。
+- **価格を変えるとき**は、一覧の金額を直してから `--apply --replace-prices` を付ける。新しい価格を作り、表示された新しい ID を環境変数に設定して配備する。前の価格の契約は前の金額のまま続き、その契約の画面にも前の金額を出す。新しい金額に移すときは、お客様に先に知らせてから、ダッシュボードで契約の価格を替える。前の価格は、配備の後にダッシュボードでアーカイブする。
+- 終了コードは 0（成功・変更なし）、1（Stripe のエラー、または「確認が必要」の項目がある）、2（使い方・設定の誤り）。
+
+**4. 環境変数を設定する。** 最後に表示された行を、配備先の設定に入れる。
+
+| 変数 | 内容 |
+|---|---|
+| `BILLING_DRIVER` | `stripe` |
+| `STRIPE_PRICE_PERSONAL_MONTHLY`・`STRIPE_PRICE_PERSONAL_YEARLY`・`STRIPE_PRICE_TEAM_MONTHLY`・`STRIPE_PRICE_TEAM_YEARLY` | 価格の ID。年払いの2つは省ける（省いたプランは、画面に年払いを出さない） |
+| `STRIPE_PORTAL_CONFIGURATION` | カスタマーポータルの設定の ID |
+| `STRIPE_WEBHOOK_SECRET` | Webhook の署名の秘密（`whsec_…`）。新しく作った回にだけ表示する。秘密管理に入れ、出力をチャット・課題・リポジトリに貼らない。手元にないときは [Webhooks](https://dashboard.stripe.com/webhooks) でこの宛先を開き、**Click to reveal** で表示する |
+| `STRIPE_SECRET_KEY` | アプリ用の鍵（手順 1）。秘密管理に入れる |
+| `STRIPE_TAX_RATE_ID` | 消費税の内訳の税率（手順 5） |
+
+**5. ダッシュボードで設定する。** テスト環境と本番環境は設定が別なので、両方で行う。
+
+| 設定 | 場所 | 値 |
+|---|---|---|
+| 登録番号（適格請求書） | [Settings > Billing > Invoices の General](https://dashboard.stripe.com/settings/billing/invoices/general) → **Invoice tax information** | 国は Japan、種類は `jp_trn`、番号は `T` と13桁 → **Save**。続けて、その行の **⋯** → **Add to defaults** → **Save**（行に **Default** と出る） |
+| 消費税の内訳 | [Tax rates](https://dashboard.stripe.com/tax-rates)（テスト環境は[こちら](https://dashboard.stripe.com/test/tax-rates)） | 表示名「消費税」、**Inclusive**（税込）、10%、国 Japan。できた税率の ID（`txr_…`）を `STRIPE_TAX_RATE_ID` に設定する |
+| 消費税の端数 | [請求書の設定](https://dashboard.stripe.com/settings/billing/invoice)の rounding | **invoice level**（請求書ごと・税率ごとに1回だけ丸める） |
+| 支払いの再試行 | [Billing > Revenue recovery > Retries](https://dashboard.stripe.com/revenue_recovery/retries) | Smart Retries の既定（2週間に最大8回） |
+| 再試行がすべて失敗した後 | [Manage failed payments](https://dashboard.stripe.com/settings/billing/automatic#manage-failed-payments) | **Mark the subscription as unpaid**。「cancel」にすると、支払いの失敗だけで契約が終わり、公開サイトが止まる。契約の状態を決める請求書は **Most recent invoice**（既定）のままにする。**All invoices** にすると、カードを替えても、前の期間の請求書が残っている間は元に戻らない |
+| 事業者の情報 | [Public business information](https://dashboard.stripe.com/settings/public) | 名前、サポートの連絡先、利用規約とプライバシーポリシーの URL。決済画面と領収書に出る |
+| 決済画面の規約の表示 | [Checkout settings](https://dashboard.stripe.com/settings/checkout) | **Contact information** と **Legal policies** をオン（上の「事業者の情報」に入れた連絡先と規約が出る） |
+| ロゴと色 | [Branding](https://dashboard.stripe.com/account/branding) | JPG か PNG（128px 以上・512KB 未満） |
+| 領収書のメール | [Customer emails](https://dashboard.stripe.com/settings/emails) → **Payments** | **Successful payments** と **Refunds** をオン（テスト環境では送られない） |
+| 更新の前と、本人確認の知らせ | [Subscriptions and emails](https://dashboard.stripe.com/settings/billing/automatic) | **Send emails about upcoming renewals** と **Send a Stripe-hosted link for customers to confirm their payments when required** をオン。voxigon からは送らない知らせで、前者は年払いのお客様が更新の日を先に知るために要る |
+| カードの期限の知らせ | [Revenue recovery の Emails](https://dashboard.stripe.com/revenue_recovery/emails) | **Send emails about expiring cards** をオン。**Send emails when card payments fail** はオフ（voxigon が、猶予の期限を書いたメールを所有者全員に送る） |
+
+- 登録番号は、設定した後に確定した請求書にだけ付く。最初の申込の前に設定する。間違えたら、消して作り直す（書き換えはできない）。登録番号がない事業者は設定しない。
+- 税込の価格だけでは、請求書に消費税の内訳が出ない。`STRIPE_TAX_RATE_ID` を設定した後の新しい契約から出る。税率と国は後から変えられないので、税率が変わったら新しい税率を作って ID を入れ替える。すでにある契約には自動では付かない。
+- 請求書に出す内容（登録番号・消費税・事業者の名前）で足りるかは、初回の本番公開の前に税理士に確かめる（D-10）。
+
+**コマンドを使えないとき（手で行う場合）**：[Products](https://dashboard.stripe.com/products) で商品を2つ、価格を4つ（円・税込・毎月／毎年）作る。[Webhooks](https://dashboard.stripe.com/webhooks) → **Create an event destination** → **Your account** → payload は **Snapshot**、API の版は `STRIPE_API_VERSION` と同じもの → `src/server/billing/events.ts` の23種類 → **Webhook endpoint** に上の URL を入れる。[Customer portal](https://dashboard.stripe.com/settings/billing/portal) では、支払い方法・請求先・請求書だけを許可する（この場合 `STRIPE_PORTAL_CONFIGURATION` は空のままにすると、アカウントの既定の設定を使う）。
+
+**6. 通しで確かめる。** ステージングに配備し、テストカードで次を行って証跡に残す（R09。実際の請求は起きない）。
+
+| # | 操作 | 期待する結果 |
+|---|---|---|
+| 1 | `billing setup` をもう一度実行する | すべて「変更なし」 |
+| 2 | Free の組織で Personal の月払いを申し込む。先に `4000 0000 0000 0002`、次に `4242 4242 4242 4242` で払う | 最初は決済画面で断られ、契約は変わらない。次は「契約中」になり、請求書が1件出る |
+| 3 | 請求書の PDF を開く | 登録番号、消費税（10%）の内訳、事業者の名前、1,980円が載っている |
+| 4 | Team の年払いに変更する | 確定の前に出た「今回のお支払い」と、Stripe の請求書の金額が同じ |
+| 5 | 別の組織で Personal を申し込み、ポータルでカードを `4000 0027 6000 3184` に替えてから、Team に変更する | 銀行の確認が要るため、プランは変わらない。「お支払いの画面を開く」で確認を済ませると変わる |
+| 6 | 手順 4 の組織で、年払いから月払いへ変更し、予約を取り消す | Stripe の契約に予定（schedule）が付き、取り消すと消える。請求は起きない |
+| 7 | もう1つ別の組織で Personal を申し込み、ポータルでカードを `4000 0000 0000 0341` に替える。[Subscriptions](https://dashboard.stripe.com/test/subscriptions) で契約を開き、**Run simulation** → 更新日の翌日 → **Advance time** | 替えたカードに請求して失敗し、画面が「お支払いの確認待ち」になる。所有者にメールが届く。支払えてしまったら、替える前のカードに請求している |
+| 8 | 続けて2週間進める | 契約が `unpaid` になり、画面が「利用を制限中」になる。公開サイトは表示されたまま |
+| 9 | 画面の「支払い方法を更新する」からカードを `4242 4242 4242 4242` に替えて、voxigon に戻る | 「お支払いを確認しました」と出て「契約中」に戻る。Stripe の請求書が支払い済みになっている |
+| 10 | 解約を予約し、取り消す。次に、ダッシュボードで期間の終わりの解約にする | どちらも画面に「解約の予約中」と出る。画面から取り消せる |
+| 11 | 解約を予約し（「利用を終える」）、シミュレーションで期間の終わりを過ぎる | 「契約終了」になり、公開サイトが 410 になる |
+| 12 | ダッシュボードで請求書を1件返金する | 契約・請求の画面の請求書に返金の額が出る |
+| 13 | [Webhooks](https://dashboard.stripe.com/webhooks) → 宛先 → **Event deliveries** | すべて **Delivered** |
+
+シミュレーションで一度に進められるのは、契約の間隔の2回分まで。**Finish simulation** を押すと、その顧客と契約が Stripe から消えるので、試験用の組織で行う。手元での確認は、Stripe のアカウントがなくてもできる（`pnpm exec tsx test/fake-stripe.ts 12111` と `STRIPE_API_BASE=http://127.0.0.1:12111`。模擬の結果は、実際の決済の証跡にしない）。
+
+既存の組織がある環境で `BILLING_DRIVER=stripe` に切り替えると、契約のない組織はすべて Free になる。すでにあるサイト・公開・拡張はそのままだが、上限を超えた分の追加と独自ドメインを受け付けず、公開サイトに「Made with voxigon」を表示する。切り替えの前に、試験運用の顧客へ個別の契約（下の `plan grant`）を付けるか、申込を案内する。
+
+ステージングはテスト環境の鍵と価格だけを使う（本番の鍵は起動を拒否する）。
 
 ### 契約の状態と利用者への影響
 
 | 状態 | 画面の表示 | 公開サイト | 管理画面 | 公開・AI・追加 |
 |---|---|---|---|---|
-| 無料プラン | 無料プラン | 配信 | 使える | 無料の上限まで |
+| Free | Free プラン | 配信（「Made with voxigon」を表示） | 使える | Free の上限まで |
 | 契約中・解約の予約中 | 契約中／解約の予約中 | 配信 | 使える | プランの上限まで |
 | お支払いの確認待ち（`past_due`、猶予 `BILLING_GRACE_DAYS` 日） | 全画面の上部に知らせ | 配信 | 使える | プランの上限まで |
 | 利用を制限中（猶予の後・`unpaid`） | 全画面の上部に知らせ | 配信 | 使える（表示・編集） | 止める（402 `payment_required`） |
-| 契約終了 | 全画面の上部に削除の日付 | **410「このサイトは公開を終了しました」** | 閲覧のみ（402 `contract_ended`）。契約の申込・メンバーの削除はできる | 止める |
+| 契約終了 | 全画面の上部に削除の日付 | **410「このサイトは公開を終了しました」** | 閲覧のみ（402 `contract_ended`）。契約の申込・メンバーの削除と、利用量が収まるときの「Free プランで続ける」はできる | 止める |
 | 削除済み（保持期間 `BILLING_RETENTION_DAYS` 日の後） | 削除済み | 410 | 閲覧のみ | 止める。新しい組織での申込を案内 |
 
-上限は「サイト（保管を除く）」「独自ドメイン（解除を除く）」「メンバー（招待中を含む）」「素材の容量」「AI の月の原価」。追加の前に組織ごとのロックを取ってから数えるため、同時に追加しても上限を超えない。下位のプランへの変更は、今の利用量が収まるときだけ受け付ける。
+### プランの変更
+
+| 変更 | いつ変わるか | 請求 |
+|---|---|---|
+| 上のプランへ（年払いから月払いになるものを除く）、同じプランの月払い → 年払い | 確定したらすぐ | 今のプランの残りの期間の分を差し引いた差額を、その場で請求する |
+| 下のプランへ、年払い → 月払い | 今の期間の終わり | 変更の時の請求・返金はない。次の更新から新しい料金になる |
+
+- **金額の確認**：確定の前に、今回の支払い・差し引く分・次回の支払いを Stripe に計算させて画面に出す。15分以内に確定すれば、画面に出た金額と同じ額を請求する。時間がたったとき・契約が変わったときは確定させず、もう一度金額を出す。
+- **差額を支払えないとき**：プランは変わらない。画面に「お支払いの画面を開く」を出す。そこで支払う（銀行の確認を済ませる）と変わる。支払わなければ、変更は23時間後か期間の終わりに消える。
+- **期間の終わりの変更**は、Stripe の契約に予定（subscription schedule）として付ける。その日までは画面から取り消せる。今の利用量が変更先の上限に収まるときだけ受け付け、予約の後は、変更先の上限を超える追加を断る（409 `plan_change_scheduled`）。
+- 解約の予約中・お支払いの確認待ち・制限中は変更できない。先に予約の取り消しか、支払いを案内する。
+
+### 支払いの失敗と回復
+
+1. 更新日の支払いに失敗すると、所有者全員に猶予の期限を書いたメールを送る。猶予の間は、これまでどおり使える。
+2. Stripe は2週間、支払いを試し続ける。成功すれば、その時に元に戻る。猶予は7日なので、制限が始まった後に成功することもある。
+3. 試行がすべて失敗すると契約は `unpaid` になる。Stripe はその後も期間ごとに請求書を作るが、下書きのままにして支払いを試さない。
+4. **カードを替えたとき**：お客様が「支払い方法を更新する」からカードを替えると、voxigon がそのカードを契約に設定し、いちばん新しい未払いの請求書をすぐに支払う（下書きなら確定してから）。成功すれば元に戻る。断られたら未払いのまま画面に出し、同じカードで繰り返さない。お客様は、別のカードを登録するか、請求書のページから支払う。
+5. **それより前の期間の請求書**は、開いたまま・下書きのまま残り、自動では請求しない。制限していた期間の分を請求するかどうかは製品責任者が決める（D-10）。請求しない分は、[Invoices](https://dashboard.stripe.com/invoices) で無効（Void）にする。契約の請求書の下書きは削除できないので、確定（Finalize）してから無効にする。
+
+カードは1つの組織に1枚とする。Stripe はカードを契約と顧客の2か所に持ち、契約のカードを先に使う。決済画面で入れたカードは契約に、管理画面で替えたカードは顧客に入るので、後から選ばれたほうに両方をそろえる（T-106）。ダッシュボードで契約のカードを替えたときも同じ。
+
+### 解約と契約の終わり
+
+- 解約は期間の終わりに効く。その日までは今のプランのまま使え、予約は取り消せる。
+- 予約の時に、契約が終わった後の扱いを所有者が選ぶ。
+  - **利用を終える**：公開サイトを 410 にし、管理画面を閲覧だけにし、`BILLING_RETENTION_DAYS` 日の後にサイト・素材を削除する。
+  - **Free プランで続ける**：利用量（サイト・独自ドメイン・メンバー・素材）が Free の上限に収まるときだけ選べる。契約が終わる時点でもう一度数え、超えていれば「利用を終える」と同じ扱いにして、超えている項目を所有者にメールで知らせる。
+- ダッシュボードで期間の終わりの解約にしたときは「利用を終える」になる。所有者は画面から変えられる。ダッシュボードですぐに解約すると、その時に契約が終わる。
+- 契約が終わった後も、削除の前なら申し込み直せる。Free の上限に収まっていれば「Free プランで続ける」も選べる。閲覧だけの間はサイトを保管できないので、上限を超えている組織は申し込みが要る。
 
 ### 運営者の操作
 
-運営者は `/ops/customers`（顧客管理）・`/ops/support`（問い合わせ対応）・`/ops/extensions`（拡張の審査）を使う（運営者の付け外しは 12章）。
+運営者は `/ops/customers`（顧客管理）・`/ops/support`（問い合わせ対応）・`/ops/inquiries`（Enterprise の相談）・`/ops/extensions`（拡張の審査）を使う（運営者の付け外しは 12章）。
 
 ```bash
-# 個別の契約（請求書払い・無償提供など。Stripe を通さない）。プランは starter / business
-node apps/web/dist/admin.mjs plan grant <組織のURL名> business "年契約 2027-03 まで"
-node apps/web/dist/admin.mjs plan revoke <組織のURL名>        # 無料プランに戻す
+# 個別の契約（請求書払い・無償提供など。Stripe を通さない）。プランは free / personal / team / enterprise
+node apps/web/dist/admin.mjs plan grant <組織のURL名> enterprise "年契約 2027-03 まで"
+# Enterprise の上限を組織ごとに決める。名前だけの実行は表示だけ、--clear でプランの値に戻す
+#   sites・customDomains・members・storageMb・languages・aiMonthlyBudgetYen
+node apps/web/dist/admin.mjs plan limits <組織のURL名>
+node apps/web/dist/admin.mjs plan limits <組織のURL名> sites=150 storageMb=1000000
+node apps/web/dist/admin.mjs plan revoke <組織のURL名>        # Free に戻す
 # 決済サービスとの照合（毎日のジョブと同じ。組織を省くと全件）。差と失敗を表示する
 node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
 ```
 
+- **個別の契約**：Stripe の契約が続いている組織には設定できない（先に解約する）。期限は自動では切れないので、メモに書いた日に `plan revoke` を実行する。契約ごとに決めた上限と AI の上限は、その契約が終わると消える。
 - **顧客管理**：組織の契約の状態・プラン・Stripe の顧客 ID と契約 ID・期間・猶予・削除の予定・利用量・請求書・受け取った通知（受信回数・失敗）・問い合わせ。「決済サービスと照合する」は監査履歴（`billing.operator_reconciled`）に残る。
 - **二重の契約**：同じ組織に有料の契約が2つ見つかったら、新しい方を即時に解約して返金し、所有者と運営者にメールで知らせる（監査履歴 `billing.duplicate_canceled`）。申込は組織ごとに1つの決済画面を使い回すため、通常は起きない。
 - **通知の失敗**：`billing_events` の `status = 'failed'` は顧客管理の一覧に「通知の失敗」として出る。照合で回復するので、原因（設定・Stripe の障害）を直してから照合する。
-- **AI の上限**：組織ごとの月の上限はプランの値（組織の個別設定 `organizations.ai_monthly_budget_yen` があればそれ）。全組織の上限 `AI_PLATFORM_MONTHLY_BUDGET_YEN` を超えると新しい依頼を 503（`ai_platform_budget`）で止め、運営者に月1回知らせる。有料の契約のない組織の AI は、依頼した人の無料の枠 `AI_FREE_ALLOWANCE_YEN`（D-13。未設定は 0）からも引く（「上限・停止・障害時」）。
+- **AI の上限**：組織ごとの月の上限はプランの値（組織の個別設定 `organizations.ai_monthly_budget_yen` があればそれ）。プランの値は、1か月分の売上（年払いは12分の1）の中に収めている（T-98）。個別に上げるときも、その契約の売上を超えない額にする。上限に届く直前に始まった依頼は最後まで処理するので、その分だけ上限を超えることがある。全組織の上限 `AI_PLATFORM_MONTHLY_BUDGET_YEN` を超えると新しい依頼を 503（`ai_platform_budget`）で止め、運営者に月1回知らせる。有料の契約のない組織の AI は、依頼した人の無料の枠 `AI_FREE_ALLOWANCE_YEN`（D-13。未設定は 0）からも引く（7章「上限・停止・障害時」）。
+
+### Enterprise の相談
+
+- 受け付けるページは `/enterprise`（ログインなし）。送信は同じサイトの画面からだけ受け付け、1人（接続元）につき1時間に5件、全体で1時間に60件まで。HTML のタグを含むものは断る。接続元のアドレスは保存せず、回数は鍵付きのハッシュで数える。
+- 届くと運営者全員に「Enterprise の相談が届きました」のメールを送る。メールには運営の画面へのリンクだけを載せる。**運営者が1人もいないと誰にも届かない**ので（ログに `sales.inquiry_no_operator`）、公開の前に `operator list` で確かめる。
+- `/ops/inquiries` で読み、相手のメールアドレスへ直接返信して、状態（未対応／返信済み／終了）を変える。契約がまとまったら、相手の組織に `plan grant` と `plan limits` を実行する。
+- 届いてから `SALES_INQUIRY_RETENTION_DAYS` 日（既定365日）で、状態に関係なく自動で削除する（ジョブ `sales.purge`）。本人から削除を求められたら、画面の「削除する」で消す。バックアップには、その保持期間の間だけ残る（5章）。
+
+### 「Made with voxigon」の表示
+
+- Free の組織の公開サイトと、そのサイトの 404 のページの下に、`APP_BASE_URL` へのリンクを1つ付ける。公開版のファイルには書き込まず、配信の時に組織の今の契約を見て付ける。
+- 有料のプランになると、公開し直さなくても消える。Free に移ると付く。どちらも `PUBLIC_HOST_CACHE_MS`（既定2秒）以内に切り替わる。支払いの確認待ち・制限中は、契約が続いているので付けない。
+- プレビュー・限定共有・`robots.txt`・`sitemap.xml` には付けない。
 
 ### 問い合わせ
 
@@ -505,7 +665,8 @@ node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
 -- 読み取り専用の接続で（RLS を迂回するため set_config を付ける）
 begin read only;
 select set_config('app.bypass_rls', 'on', true);
-select org_id, source, plan, subscription_status, cancel_at_period_end, past_due_since, ended_at, purge_after, synced_at
+select org_id, source, plan, billing_interval, subscription_status, cancel_at_period_end, free_after_end,
+       scheduled_plan, scheduled_interval, scheduled_at, past_due_since, ended_at, purge_after, limit_overrides, synced_at
   from billing_accounts where org_id = '<組織ID>';
 select id, type, status, deliveries, error, event_created_at, processed_at
   from billing_events where org_id = '<組織ID>' order by created_at desc limit 20;
@@ -531,6 +692,7 @@ rollback;
 
 ### 公開の承認
 
+- オンにするには Team 以上のプランが要る（402 `plan_feature`）。オンにした後でプランが下がっても必須のままで、所有者・管理者がオフにするまで続く（13章）。
 - 組織の設定（`/app/<組織>/settings`）で「公開に承認を必須にする」をオンにすると、公開は承認された版だけになる（409 `approval_required`）。設定の変更は監査履歴（`org.approval.require`／`org.approval.optional`）に残る。
 - 承認は候補の版と、**承認の時に差分の基準にした配信中の公開版**に結び付く（D-14、再監査の指摘 1）。承認の後に配信中の公開版が変わる（別の公開・過去の版への復元）と、その承認では公開できない（409 `approval_outdated`、理由 `live_changed`）。公開の受付・ビルドの開始・配信の切り替えの直前（サイトの行のロックの後）の3か所で確かめ、切り替えの直前に変わっていれば切り替えずに公開を失敗にする。基準を記録する前（移行 0018 の前）の承認は使えない（理由 `no_baseline`）。どちらも同じ版のまま承認を依頼し直せる（使っていない古い承認は「置き換え済み」、監査 `site.review.outdated`）。配信中の公開版を作った承認は、その版のまま（差分なし）なら使えない扱いにしない。承認は版に結び付く。依頼の後・承認の後に下書きが変わると、その依頼は「無効（承認後に変更あり）」になり、新しい版に依頼し直す。承認待ちはサイトに1件。古い版は下書きの先頭でないため公開できない（409 `revision_conflict`）。公開に使った承認は、その後に下書きが変わっても公開の根拠として「承認」のまま履歴に残る（新しい版の公開には使えない）。
 - 依頼は承認の権限を持つメンバーに、承認・差し戻しは依頼者（承認は公開担当にも。公開担当がいなければ所有者・管理者）にメールで知らせる。承認待ちの件数は管理メニューの「承認待ち（n）」に出る。
@@ -549,6 +711,7 @@ rollback;
 
 ### 監査履歴
 
+- 閲覧と書き出しには Team 以上のプランが要る。プランが下がった組織は、下がった日までの記録を読める・書き出せる。記録そのものは、どのプランでも続ける。
 - `/app/<組織>/audit`（所有者・管理者）。分類・サイト・担当者・期間で絞り込み、CSV（UTF-8・BOM 付き、最大20,000件）で書き出せる。CSV の値が `= + - @` で始まるときは先頭に `'` を付けて、表計算ソフトで式として実行されないようにする。
 - 担当者の名前とメールアドレスは記録した時点の値を写して残す（退会・改名の後も照合できる）。
 - 記録は DB のトリガー（`audit_events_append_only`）で追記だけに制限する。書き換え・削除は、組織の削除と退会で組織ごと消すトランザクション（`app.audit_purge = on`）と、利用者の削除で担当者の参照を外す（`actor_user_id` を null にする）ときだけ。運営者が DB を直接直す場合もこの制限がかかる。
@@ -575,6 +738,7 @@ rollback;
 | 契約終了の組織のサイト・素材 | `BILLING_RETENTION_DAYS`（30日）の後に削除（13章） |
 | 書き出しの ZIP | `ORG_EXPORT_RETENTION_DAYS`（7日）の後に削除 |
 | 監査履歴 | 組織がある間は削除しない（追記のみ）。組織の削除で消える |
+| Enterprise の相談（名前・連絡先・内容） | `SALES_INQUIRY_RETENTION_DAYS`（365日）の後に削除（13章） |
 | DB・ストレージのバックアップ | 既定案 30日（D-11 で確定）。削除済みのデータは保持期間の後にバックアップからも消える。バックアップからの復元は、顧客の依頼と製品責任者の承認があるときだけ |
 
 ### 調査
@@ -619,7 +783,7 @@ rollback;
 | `publish.failed` | `site.publish` がサービス側の理由（作成の失敗・時間切れ・実行ファイルなし）で最後まで失敗 | 8章。ストレージ・公開版の実行ファイル。配信中の公開版はそのまま |
 | `cert.api` | `domain.certificate` が配備先の証明書の API の失敗で最後まで失敗 | 8章。配備先の状態と `FLY_API_TOKEN` の権限 |
 | `mail.failed` | `email.send` が最後まで失敗（知らせのメール自体の失敗はログ `ops.alert_mail_failed` だけ） | SMTP の事業者の状態と `SMTP_URL`。下の SQL で失敗したメールを確かめる |
-| `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
+| `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）・相談の削除（`sales.purge`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
 
 知らせないもの（顧客の画面で状態と再送を示しているもの、利用者の操作の結果）：フォームの CRM への送信（9章）、拡張への配送（12章）、DNS の設定待ち、AI の出力の検証・上限、公開前の確認の不合格、利用者による中止。
 
@@ -652,8 +816,8 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 | 切り戻し | 4章（原因を調べる前に直前の版へ） | 運営者 | — | — |
 | ドメイン・証明書 | 8章 | 運営者 | 製品責任者（ドメインの取得） | D-01・D-07 |
 | 推論の上限・停止・モデルの切り戻し | 7章（`AI_ENABLED=false`、モデルの入れ替え） | 運営者 | 製品責任者（モデル・予算） | D-05 |
-| 課金の上限・請求・照合 | 13章（`billing reconcile`、個別の契約） | 運営者 | 製品責任者（料金・上限） | D-10 |
-| 顧客の問い合わせ | 13章（運営の顧客管理） | 運営者 | — | D-12（対応時間） |
+| 課金の設定・上限・請求・照合 | 13章（`billing setup`、`billing reconcile`、個別の契約） | 運営者 | 製品責任者（料金・上限） | D-10 |
+| 顧客の問い合わせ・Enterprise の相談 | 13章（`/ops/support`・`/ops/inquiries`） | 運営者 | — | D-12（対応時間） |
 | 拡張の停止・切り戻し | 12章 | 運営者 | — | D-09（公式の連携） |
 | 監視・知らせ | 15章（死活監視・`ops.alert`・`ops test-alert`） | 運営者 | 製品責任者（事業者・連絡先） | D-12 |
 | バックアップ・復元 | 5章（毎日の取得、空の環境への復元） | 運営者 | 製品責任者（復元の判断） | D-01・D-11 |
@@ -674,7 +838,7 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 3. 運営者用の組織でサイトを作り、**本番の推論**で初稿を作って1か所を直し、公開する（AI の依頼が成功し、利用量が記録される。7章・13章）。
 4. 物理端末（iOS Safari・Android Chrome）とパソコンで公開サイトを開き、3D の表示（または代替の表示）とお問い合わせの送信を確かめる。通知のメールが届く（実際のメールの送信、D-03）。
 5. 運営者を2人以上にし（`operator list`。全員が「2段階認証：有効」）、`ops test-alert` を実行する。運営者全員にメールが届き、配備先のログの監視から `ops.alert` の通知が連絡先に届く。外部の死活監視が `/api/health` と公開サイトの `/_m/health` を見ている（15章）。
-6. 請求の設定：`BILLING_DRIVER=stripe` で本番の鍵・`https://api.stripe.com`、Webhook の署名の秘密が設定され、`billing reconcile` が差0件で終わる。動作の確認で顧客に請求しない（決済の例外の試験はテスト環境で行う。13章）。
+6. 請求の設定：`BILLING_DRIVER=stripe` で本番の鍵・`https://api.stripe.com`、Webhook の署名の秘密が設定され、本番の鍵での `billing setup`（`--apply` なし）がすべて「変更なし」、`billing reconcile` が差0件で終わる。登録番号と請求の設定（13章の手順 5）を本番環境でも済ませている。動作の確認で顧客に請求しない（決済の例外の試験はテスト環境で行う。13章）。
 7. 公開の直前の版（復旧できる直前の版）のイメージの SHA を確かめる（4章）。
 
 ### 完了の記録（出荷手順 5）

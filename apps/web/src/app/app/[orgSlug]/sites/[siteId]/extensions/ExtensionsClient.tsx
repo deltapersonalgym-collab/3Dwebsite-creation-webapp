@@ -2,6 +2,7 @@
 
 import type { ExtensionPermission } from '@mirai/extension-sdk';
 import { useCallback, useEffect, useState } from 'react';
+import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
@@ -12,6 +13,8 @@ import {
   type ExtensionSettingField,
   type ExtensionSettingValues,
 } from '@/components/ExtensionSettingsFields';
+import type { PlanFeatureDetails } from '@/server/billing/entitlements';
+import { PLANS } from '@/server/billing/plans';
 
 interface Permission {
   key: string;
@@ -255,6 +258,7 @@ function InstallationCard({
   canManage,
   busy,
   act,
+  onUpdate,
   base,
   reload,
 }: {
@@ -262,6 +266,8 @@ function InstallationCard({
   canManage: boolean;
   busy: boolean;
   act: (fn: () => Promise<string | null>) => Promise<boolean>;
+  /** Before the consent to a new version: `start` opens it, unless the plan does not include updates */
+  onUpdate: (start: () => void) => void;
   base: string;
   reload: () => Promise<void>;
 }) {
@@ -356,7 +362,7 @@ function InstallationCard({
           <button
             className="adm-btn adm-btn--small"
             disabled={busy}
-            onClick={() => setChanging(inst.update!.versionId)}
+            onClick={() => onUpdate(() => setChanging(inst.update!.versionId))}
           >
             {t('extend.extensions.installation.reviewUpdate', { version: inst.update.version })}
           </button>
@@ -619,12 +625,16 @@ export function ExtensionsClient({
   orgId,
   siteId,
   canManage,
+  missing,
 }: {
   orgId: string;
   siteId: string;
   canManage: boolean;
+  /** The plan does not include installing and updating. Said here instead of after the consent to the permissions */
+  missing: PlanFeatureDetails | null;
 }) {
   const t = useT();
+  const upgrade = useUpgradePrompt(orgId);
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
   const [installations, setInstallations] = useState<Installation[] | null>(null);
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
@@ -657,13 +667,14 @@ export function ExtensionsClient({
         if (msg) setNotice(msg);
         return true;
       } catch (e) {
-        setError(e instanceof ApiError ? e.message : t('extend.shared.failed'));
+        if (!upgrade.show(e))
+          setError(e instanceof ApiError ? e.message : t('extend.shared.failed'));
         return false;
       } finally {
         setBusy(false);
       }
     },
-    [t],
+    [t, upgrade.show],
   );
 
   const available = (catalog ?? []).filter((c) => !c.installationId);
@@ -671,6 +682,7 @@ export function ExtensionsClient({
 
   return (
     <div className="adm-stack ext-admin">
+      {upgrade.element}
       {error && (
         <div role="alert" className="adm-alert adm-alert--error">
           {error}
@@ -700,6 +712,9 @@ export function ExtensionsClient({
               canManage={canManage}
               busy={busy}
               act={act}
+              onUpdate={(start) => {
+                if (!upgrade.show(missing)) start();
+              }}
               base={base}
               reload={load}
             />
@@ -714,6 +729,20 @@ export function ExtensionsClient({
         <p className="adm-muted" style={{ margin: 0 }}>
           {t('extend.extensions.catalog.lead')}
         </p>
+        {missing && (
+          <div className="adm-row">
+            <span>
+              {t('extend.extensions.planNote', { plan: PLANS[missing.requiredPlan].name })}
+            </span>
+            <button
+              type="button"
+              className="adm-btn vx-upgrade__open"
+              onClick={() => upgrade.show(missing)}
+            >
+              {t('upgrade.see')}
+            </button>
+          </div>
+        )}
         {catalog === null ? (
           <p className="adm-muted">{t('common.loading')}</p>
         ) : available.length === 0 ? (
@@ -778,7 +807,9 @@ export function ExtensionsClient({
                     <button
                       className="adm-btn adm-btn--small"
                       disabled={busy}
-                      onClick={() => setInstalling(c.extensionId)}
+                      onClick={() => {
+                        if (!upgrade.show(missing)) setInstalling(c.extensionId);
+                      }}
                     >
                       {t('extend.extensions.catalog.install', { name: c.name })}
                     </button>

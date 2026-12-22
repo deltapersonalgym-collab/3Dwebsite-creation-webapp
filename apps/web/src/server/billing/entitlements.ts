@@ -3,13 +3,26 @@ import { getConfig, type AppConfig } from '../config';
 import { billingAccounts, organizations, type BillingAccount } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError } from '../errors';
-import { isPlanKey, PLANS, unmanagedLimits, type PlanKey, type PlanLimits } from './plans';
+import { planErrorText } from '../i18n-errors';
+import {
+  ALL_FEATURES,
+  isPlanKey,
+  limitsFor,
+  PLANS,
+  requiredPlanForFeature,
+  requiredPlanForLimit,
+  unmanagedLimits,
+  type BillingInterval,
+  type PlanFeature,
+  type PlanKey,
+  type PlanLimits,
+} from './plans';
 
 /**
  * 契約の状態（画面の表示と、公開・AI・追加の可否の判定に同じものを使う）。
  *
  * - unmanaged: 契約を管理しない配備（BILLING_DRIVER=none）。制限なし
- * - free: 有料の契約がない（無料プランの上限）
+ * - free: 有料の契約がない（Free プランの上限）
  * - active: 有料の契約中
  * - canceling: 解約の予約中（期間の終わりまで今のプラン）
  * - past_due: 支払いに失敗し、猶予期間中（今のプランのまま。支払い方法の更新を案内）
@@ -28,7 +41,15 @@ export type ContractState =
 export interface Entitlements {
   state: ContractState;
   plan: PlanKey;
+  /** Billing interval of the running subscription. null: Free or a manual contract */
+  interval: BillingInterval | null;
+  /** The plan that replaces this one when the period ends. What is added until then has to fit it as well */
+  scheduledPlan: PlanKey | null;
   limits: PlanLimits;
+  /** What the plan lets the organization switch on. A feature already in force stays in force without it */
+  features: Record<PlanFeature, boolean>;
+  /** Audit log entries up to this time stay readable without the `auditLog` feature */
+  auditLogUntil: Date | null;
   source: 'stripe' | 'manual' | null;
   /** 公開・AI・サイト／ドメイン／メンバー／素材の追加を受け付ける */
   canGrow: boolean;
@@ -82,6 +103,9 @@ function contractEntitlements(
 ): Entitlements {
   const now = opts.now ?? new Date();
   const base = {
+    interval: account?.billingInterval ?? null,
+    scheduledPlan: account?.scheduledPlan ?? null,
+    auditLogUntil: account?.auditLogUntil ?? null,
     source: account?.source ?? null,
     periodEnd: account?.currentPeriodEnd ?? null,
     graceUntil: null as Date | null,
@@ -99,8 +123,9 @@ function contractEntitlements(
     return {
       ...base,
       state: 'unmanaged',
-      plan: 'business',
+      plan: 'enterprise',
       limits: unmanagedLimits(opts.aiBudgetOverrideYen ?? opts.defaultAiBudgetYen),
+      features: ALL_FEATURES,
       canGrow: true,
       readOnly: false,
       servesPublicSites: true,
@@ -117,7 +142,8 @@ function contractEntitlements(
     ...base,
     state,
     plan: p,
-    limits: withBudget(PLANS[p].limits),
+    limits: withBudget(limitsFor(p, account?.limitOverrides)),
+    features: PLANS[p].features,
     ...flags,
     ...extra,
   });
@@ -180,7 +206,7 @@ export async function loadEntitlements(
 
 export const STATE_LABELS: Record<ContractState, string> = {
   unmanaged: '契約の管理なし',
-  free: '無料プラン',
+  free: 'Free プラン',
   active: '契約中',
   canceling: '解約の予約中',
   past_due: 'お支払いの確認待ち',
@@ -217,14 +243,24 @@ export function assertCanGrow(e: Entitlements): void {
   if (!e.canGrow) throw growthBlockedError(e);
 }
 
-export type LimitKey = 'sites' | 'customDomains' | 'members' | 'storageMb';
+/** Limits that the server checks before something is added. The AI budget has its own accounting (services/ai.ts) */
+export type LimitKey = 'sites' | 'customDomains' | 'members' | 'storageMb' | 'languages';
 
-const LIMIT_NAMES: Record<LimitKey, { label: string; unit: string }> = {
-  sites: { label: 'サイトの数', unit: '件' },
-  customDomains: { label: '独自ドメインの数', unit: '件' },
-  members: { label: 'メンバーの数（招待中を含む）', unit: '人' },
-  storageMb: { label: '素材の保存容量', unit: 'MB' },
-};
+/** Details of a 402 `plan_limit`. The browser shows the upgrade prompt from them (components/UpgradePrompt.tsx) */
+export interface PlanLimitDetails {
+  limit: LimitKey;
+  current: number;
+  max: number;
+  plan: PlanKey;
+  /** The lowest plan that lifts the limit. null: more than any listed plan includes (an individual contract) */
+  requiredPlan: PlanKey | null;
+}
+/** Details of a 402 `plan_feature` */
+export interface PlanFeatureDetails {
+  feature: PlanFeature;
+  plan: PlanKey;
+  requiredPlan: PlanKey;
+}
 
 /** 上限を超える追加を拒否する（current は追加前の量、adding は追加する量） */
 export function assertWithinLimit(
@@ -234,16 +270,55 @@ export function assertWithinLimit(
   adding = 1,
 ): void {
   assertCanGrow(e);
-  const limit = e.limits[key];
-  if (current + adding <= limit) return;
-  const { label, unit } = LIMIT_NAMES[key];
-  const planName = PLANS[e.plan].name;
+  const max = e.limits[key];
+  if (current + adding <= max) {
+    assertFitsScheduledPlan(e, key, current, adding);
+    return;
+  }
+  const details: PlanLimitDetails = {
+    limit: key,
+    current,
+    max,
+    plan: e.plan,
+    requiredPlan: requiredPlanForLimit(e.plan, key, Math.ceil(current + adding)),
+  };
+  throw new AppError(402, 'plan_limit', planErrorText('ja', 'plan_limit', details)!, details);
+}
+
+/**
+ * The limits are checked when a change to a lower plan is scheduled. Additions until that date have to respect them
+ * too, or an organization could keep the usage of the higher plan for the price of the lower one.
+ */
+function assertFitsScheduledPlan(e: Entitlements, key: LimitKey, current: number, adding: number) {
+  if (!e.scheduledPlan) return;
+  const max = limitsFor(e.scheduledPlan)[key];
+  if (current + adding <= max) return;
+  const details = { limit: key, current, max, plan: e.scheduledPlan };
   throw new AppError(
-    402,
-    'plan_limit',
-    limit === 0
-      ? `${planName}プランでは${label.replace(/の数.*$/, '')}を使えません。「契約・請求」からプランを変更してください`
-      : `${planName}プランの${label}の上限（${limit.toLocaleString('ja-JP')}${unit}）に達しています。不要なものを削除するか、「契約・請求」からプランを変更してください`,
-    { limit: key, max: limit, current, plan: e.plan },
+    409,
+    'plan_change_scheduled',
+    planErrorText('ja', 'plan_change_scheduled', details)!,
+    details,
   );
+}
+
+/**
+ * What an upgrade prompt says about a feature that the plan does not include, or null. For screens that say so before
+ * someone tries.
+ */
+export function missingFeature(e: Entitlements, feature: PlanFeature): PlanFeatureDetails | null {
+  // Without a running contract the way back is a new subscription, not a higher plan
+  if (e.features[feature] || e.state === 'ended' || e.deletionScheduledFor) return null;
+  return { feature, plan: e.plan, requiredPlan: requiredPlanForFeature(feature) };
+}
+
+/**
+ * Before a plan feature is switched on. Never call this for something that is already in force: a downgrade does not
+ * switch features off.
+ */
+export function assertFeature(e: Entitlements, feature: PlanFeature): void {
+  if (e.features[feature]) return;
+  const details = missingFeature(e, feature);
+  if (!details) throw growthBlockedError(e);
+  throw new AppError(402, 'plan_feature', planErrorText('ja', 'plan_feature', details)!, details);
 }

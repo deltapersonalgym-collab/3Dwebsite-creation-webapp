@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useFormat, useLocale, useT } from '@/i18n/client';
 import type { Messages } from '@/i18n/messages';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import type { PlanFeatureDetails } from '@/server/billing/entitlements';
 
 type PubStatus = 'queued' | 'building' | 'succeeded' | 'failed' | 'cancelled';
 interface Check {
@@ -280,6 +282,7 @@ export function PublishClient({
   canEdit,
   canApprove = false,
   meId = '',
+  badge = null,
 }: {
   orgId: string;
   siteId: string;
@@ -288,11 +291,14 @@ export function PublishClient({
   /** 承認・差し戻しができる（承認者・管理者・所有者。M09） */
   canApprove?: boolean;
   meId?: string;
+  /** Set if published pages carry the "Made with voxigon" badge: what the upgrade prompt says about it */
+  badge?: PlanFeatureDetails | null;
 }) {
   const t = useT();
   const fmt = useFmt();
   const st = useServerText();
   const errText = (e: unknown) => (e instanceof ApiError ? e.message : t('publish.failed'));
+  const upgrade = useUpgradePrompt(orgId);
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
   const [check, setCheck] = useState<DraftCheck | null>(null);
   const [pubs, setPubs] = useState<Publication[]>([]);
@@ -377,7 +383,7 @@ export function PublishClient({
       await fn();
       if (done) setNotice(done);
     } catch (e) {
-      setError(errText(e));
+      if (!upgrade.show(e)) setError(errText(e));
     } finally {
       setBusy(false);
     }
@@ -521,6 +527,7 @@ export function PublishClient({
 
   return (
     <div className="adm-stack publish-page">
+      {upgrade.element}
       {error && (
         <div role="alert" className="adm-alert adm-alert--error">
           {error}
@@ -550,6 +557,18 @@ export function PublishClient({
             <a href={publicUrl} target="_blank" rel="noopener" data-testid="public-url">
               {publicUrl}
             </a>
+          </p>
+        )}
+        {badge && (
+          <p className="adm-row" data-testid="badge-note">
+            <span className="adm-muted">{t('publish.status.badge')}</span>
+            <button
+              type="button"
+              className="adm-btn adm-btn--small vx-upgrade__open"
+              onClick={() => upgrade.show(badge)}
+            >
+              {t('publish.status.removeBadge')}
+            </button>
           </p>
         )}
         {check && live && draftAhead && (

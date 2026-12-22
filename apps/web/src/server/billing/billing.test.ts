@@ -26,7 +26,6 @@ import {
   grantManualPlan,
   receiveStripeEvent,
   reconcileBilling,
-  resetPriceCacheForTests,
   setCancellation,
   startCheckout,
   scheduleDailyReconcile,
@@ -42,6 +41,7 @@ import { applyEdit, createSite, getDraft } from '../services/sites';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import { computeEntitlements, loadEntitlements } from './entitlements';
+import { resetPriceCacheForTests } from './prices';
 import { verifyStripeSignature } from './stripe';
 
 const { db, close } = testDb();
@@ -82,8 +82,10 @@ beforeAll(async () => {
     BILLING_DRIVER: 'stripe',
     STRIPE_SECRET_KEY: 'sk_test_fake',
     STRIPE_WEBHOOK_SECRET: SECRET,
-    STRIPE_PRICE_STARTER: FAKE_PRICES.starter,
-    STRIPE_PRICE_BUSINESS: FAKE_PRICES.business,
+    STRIPE_PRICE_PERSONAL_MONTHLY: FAKE_PRICES.personal.month,
+    STRIPE_PRICE_PERSONAL_YEARLY: FAKE_PRICES.personal.year,
+    STRIPE_PRICE_TEAM_MONTHLY: FAKE_PRICES.team.month,
+    STRIPE_PRICE_TEAM_YEARLY: FAKE_PRICES.team.year,
     STRIPE_API_BASE: base,
     APP_BASE_URL: 'http://127.0.0.1:3999',
   });
@@ -96,8 +98,10 @@ afterAll(async () => {
     'BILLING_DRIVER',
     'STRIPE_SECRET_KEY',
     'STRIPE_WEBHOOK_SECRET',
-    'STRIPE_PRICE_STARTER',
-    'STRIPE_PRICE_BUSINESS',
+    'STRIPE_PRICE_PERSONAL_MONTHLY',
+    'STRIPE_PRICE_PERSONAL_YEARLY',
+    'STRIPE_PRICE_TEAM_MONTHLY',
+    'STRIPE_PRICE_TEAM_YEARLY',
     'STRIPE_API_BASE',
     'APP_BASE_URL',
   ])
@@ -142,7 +146,7 @@ async function mailsTo(email: string, kind: string) {
 /** 申し込んで支払いまで済ませる */
 async function subscribe(
   owner: Awaited<ReturnType<typeof createOwner>>,
-  plan: 'starter' | 'business',
+  plan: 'personal' | 'team',
 ) {
   const ctx = { ...owner.ctx, userEmail: owner.user.email };
   const { url } = await startCheckout(ctx, { plan });
@@ -163,7 +167,7 @@ describe('契約の状態の判定', () => {
     ({
       orgId: 'x',
       source: 'stripe',
-      plan: 'starter',
+      plan: 'personal',
       subscriptionStatus: 'active',
       cancelAtPeriodEnd: false,
       pastDueSince: null,
@@ -185,7 +189,7 @@ describe('契約の状態の判定', () => {
     const since = new Date('2026-12-01T00:00:00Z');
     const a = row({ subscriptionStatus: 'past_due', pastDueSince: since });
     const during = computeEntitlements(a, { ...base, now: new Date('2026-12-05T00:00:00Z') });
-    expect(during).toMatchObject({ state: 'past_due', canGrow: true, plan: 'starter' });
+    expect(during).toMatchObject({ state: 'past_due', canGrow: true, plan: 'personal' });
     expect(during.graceUntil?.toISOString()).toBe('2026-12-08T00:00:00.000Z');
     const after = computeEntitlements(a, { ...base, now: new Date('2026-12-09T00:00:00Z') });
     expect(after).toMatchObject({
@@ -220,11 +224,11 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
   it('申込：決済画面は組織に1つだけ。支払いの通知で契約中になり、請求書と通知メールが1件ずつ', async () => {
     const owner = await createOwner(db, { orgName: '申込の試験' });
     const ctx = { ...owner.ctx, userEmail: owner.user.email };
-    const first = await startCheckout(ctx, { plan: 'starter' });
-    const again = await startCheckout(ctx, { plan: 'starter' });
+    const first = await startCheckout(ctx, { plan: 'personal' });
+    const again = await startCheckout(ctx, { plan: 'personal' });
     expect(again).toEqual({ url: first.url, reused: true });
     // 別のプランを選び直すと前の決済画面は使えなくなる
-    const other = await startCheckout(ctx, { plan: 'business' });
+    const other = await startCheckout(ctx, { plan: 'team' });
     expect(other.url).not.toBe(first.url);
     expect(fake.sessions.get(first.url.split('/').at(-1)!)!.status).toBe('expired');
 
@@ -232,14 +236,15 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
     expect((await fake.completeCheckout(sessionId)).ok).toBe(true);
     await runBillingJobs();
     const e = await state(owner.org.id);
-    expect(e).toMatchObject({ state: 'active', plan: 'business' });
+    expect(e).toMatchObject({ state: 'active', plan: 'team' });
     const a = await account(owner.org.id);
     expect(a.checkoutSessionId).toBeNull();
     const overview = await getBillingOverview(owner.ctx);
     expect(overview.invoices).toHaveLength(1);
-    expect(overview.invoices![0]).toMatchObject({ status: 'paid', total: 19800 });
-    expect(overview.plans.find((p) => p.key === 'business')?.price).toMatchObject({
-      amount: 19800,
+    expect(overview.invoices![0]).toMatchObject({ status: 'paid', total: 7980 });
+    expect(overview.plans.find((p) => p.key === 'team')?.prices?.month).toMatchObject({
+      state: 'available',
+      amount: 7980,
       currency: 'jpy',
       taxBehavior: 'inclusive',
     });
@@ -249,14 +254,14 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
     await confirmCheckout(owner.ctx, sessionId);
     expect(await mailsTo(owner.user.email, 'billing.subscribed')).toHaveLength(1);
     // 契約中はもう申し込めない
-    await expect(startCheckout(ctx, { plan: 'starter' })).rejects.toMatchObject({
+    await expect(startCheckout(ctx, { plan: 'personal' })).rejects.toMatchObject({
       code: 'already_subscribed',
     });
   });
 
   it('通知の重複：同じイベントを何度受けても処理は1回、請求書・メールは増えない', async () => {
     const owner = await createOwner(db, { orgName: '重複通知の試験' });
-    await subscribe(owner, 'starter');
+    await subscribe(owner, 'personal');
     // 申込で届いた3件（決済の完了・契約の作成・支払い）
     const mine = fake.events.slice(-3);
     await fake.resend(mine.map((e) => e.id));
@@ -280,7 +285,7 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
 
   it('順序の逆転：保留した通知を逆順に届けても、最後は決済サービスの最新の状態になる', async () => {
     const owner = await createOwner(db, { orgName: '順序の試験' });
-    const { subscriptionId } = await subscribe(owner, 'starter');
+    const { subscriptionId } = await subscribe(owner, 'personal');
     fake.setHold(true);
     // 決済サービスの管理画面での操作を再現（解約の予約 → 取り消し → 再び予約）
     const client = (await import('./stripe')).StripeClient;
@@ -299,7 +304,7 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
 
   it('支払いの失敗：猶予の間は使え、期限後は制限。支払い方法の更新で元に戻る', async () => {
     const owner = await createOwner(db, { orgName: '支払い失敗の試験' });
-    const { subscriptionId } = await subscribe(owner, 'starter');
+    const { subscriptionId } = await subscribe(owner, 'personal');
     const customer = (await account(owner.org.id)).stripeCustomerId!;
     fake.setCardFails(customer, true);
     await fake.advance(subscriptionId);
@@ -318,7 +323,7 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
     );
     expect(grace?.payload).toMatchObject({ kind: 'grace_ended' });
     // 未払いの間はプランを変更できない
-    await expect(changePlan(owner.ctx, { plan: 'business' })).rejects.toMatchObject({
+    await expect(changePlan(owner.ctx, { plan: 'team' })).rejects.toMatchObject({
       code: 'payment_required',
     });
 
@@ -335,17 +340,17 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
 
   it('プランの変更：上位は日割りで請求、下位は今の利用量が収まるときだけ', async () => {
     const owner = await createOwner(db, { orgName: 'プラン変更の試験' });
-    await subscribe(owner, 'starter');
-    const ov = await changePlan(owner.ctx, { plan: 'business' });
-    expect(ov.account).toMatchObject({ state: 'active', plan: 'business' });
+    await subscribe(owner, 'personal');
+    const ov = await changePlan(owner.ctx, { plan: 'team' });
+    expect(ov.account).toMatchObject({ state: 'active', plan: 'team' });
     expect(await mailsTo(owner.user.email, 'billing.plan_changed')).toHaveLength(1);
     // 同じ依頼の再送は変更・請求を増やさない
-    await changePlan(owner.ctx, { plan: 'business', requestId: 'same-request-1' });
+    await changePlan(owner.ctx, { plan: 'team', requestId: 'same-request-1' });
     for (let i = 0; i < 4; i++) await createSite(owner.ctx, { name: `サイト${i}` });
-    await expect(changePlan(owner.ctx, { plan: 'starter' })).rejects.toMatchObject({
+    await expect(changePlan(owner.ctx, { plan: 'personal' })).rejects.toMatchObject({
       code: 'over_plan_limits',
     });
-    expect((await state(owner.org.id)).plan).toBe('business');
+    expect((await state(owner.org.id)).plan).toBe('team');
     await runBillingJobs();
     const invoices = await withSystem(db, (tx) =>
       tx.select().from(billingInvoices).where(eq(billingInvoices.orgId, owner.org.id)),
@@ -358,18 +363,18 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
 
   it('二重の申込：後から来た契約を取り消して返金し、今の契約は続く', async () => {
     const owner = await createOwner(db, { orgName: '二重申込の試験' });
-    const { subscriptionId } = await subscribe(owner, 'starter');
+    const { subscriptionId } = await subscribe(owner, 'personal');
     const customer = (await account(owner.org.id)).stripeCustomerId!;
-    const dup = await fake.createSubscriptionDirect(customer, FAKE_PRICES.starter, {
+    const dup = await fake.createSubscriptionDirect(customer, FAKE_PRICES.personal.month, {
       org_id: owner.org.id,
-      plan: 'starter',
+      plan: 'personal',
     });
     await runBillingJobs();
     expect(fake.subscriptions.get(dup.id)!.status).toBe('canceled');
     expect((await account(owner.org.id)).stripeSubscriptionId).toBe(subscriptionId);
     expect((await state(owner.org.id)).state).toBe('active');
     const charges = fake.charges.filter((c) => c.customer === customer);
-    expect(charges.reduce((s, c) => s + c.amount - c.refunded, 0)).toBe(4980);
+    expect(charges.reduce((s, c) => s + c.amount - c.refunded, 0)).toBe(1980);
     const audit = await withSystem(db, (tx) =>
       tx
         .select()
@@ -387,7 +392,7 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
 
   it('期間の終わりで解約：取り消せる。終了したら配信を止め、保持期間の後の削除を予定する', async () => {
     const owner = await createOwner(db, { orgName: '解約の試験' });
-    const { subscriptionId } = await subscribe(owner, 'starter');
+    const { subscriptionId } = await subscribe(owner, 'personal');
     await setCancellation(owner.ctx, true);
     expect((await state(owner.org.id)).state).toBe('canceling');
     await setCancellation(owner.ctx, false);
@@ -412,7 +417,7 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
     // 契約の終了後は再度申し込める
     const again = await startCheckout(
       { ...owner.ctx, userEmail: owner.user.email },
-      { plan: 'starter' },
+      { plan: 'personal' },
     );
     expect((await fake.completeCheckout(again.url.split('/').at(-1)!)).ok).toBe(true);
     await runBillingJobs();
@@ -424,7 +429,7 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
 
   it('照合：通知を取りこぼしても、照合で決済サービスの状態に直す', async () => {
     const owner = await createOwner(db, { orgName: '照合の試験' });
-    const { subscriptionId } = await subscribe(owner, 'starter');
+    const { subscriptionId } = await subscribe(owner, 'personal');
     fake.dropNextEvents(1);
     const client = (await import('./stripe')).StripeClient;
     const c = new client({ secretKey: 'sk_test_fake', apiBase: fake.url });
@@ -455,9 +460,9 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
     const owner = await createOwner(db, { orgName: '障害の試験' });
     fake.failNextApiCalls(2, 503);
     await expect(
-      startCheckout({ ...owner.ctx, userEmail: owner.user.email }, { plan: 'starter' }),
+      startCheckout({ ...owner.ctx, userEmail: owner.user.email }, { plan: 'personal' }),
     ).rejects.toMatchObject({ code: 'billing_provider_error', status: 502 });
-    const { subscriptionId } = await subscribe(owner, 'starter');
+    const { subscriptionId } = await subscribe(owner, 'personal');
     const c = new (await import('./stripe')).StripeClient({
       secretKey: 'sk_test_fake',
       apiBase: fake.url,
@@ -486,21 +491,21 @@ describe('申込・変更・解約（試験用の決済サービス）', () => {
 
   it('個別の契約（請求書払い）は運営者が設定し、決済画面からは申し込めない', async () => {
     const owner = await createOwner(db, { orgName: '個別契約の試験' });
-    await grantManualPlan(db, owner.org.id, 'business', '請求書払い');
+    await grantManualPlan(db, owner.org.id, 'team', '請求書払い');
     expect(await state(owner.org.id)).toMatchObject({
       state: 'active',
-      plan: 'business',
+      plan: 'team',
       source: 'manual',
     });
     await expect(
-      startCheckout({ ...owner.ctx, userEmail: owner.user.email }, { plan: 'starter' }),
+      startCheckout({ ...owner.ctx, userEmail: owner.user.email }, { plan: 'personal' }),
     ).rejects.toMatchObject({ code: 'manual_contract' });
   });
 
   it('所有者以外は申込・変更・解約できない', async () => {
     const owner = await createOwner(db, { orgName: '権限の試験' });
     const admin = { ...owner.ctx, role: 'admin' as const };
-    await expect(startCheckout(admin, { plan: 'starter' })).rejects.toMatchObject({ status: 403 });
+    await expect(startCheckout(admin, { plan: 'personal' })).rejects.toMatchObject({ status: 403 });
     await expect(setCancellation(admin, true)).rejects.toMatchObject({ status: 403 });
     // 閲覧はできる（所有者でないことが分かる）
     const ov = await getBillingOverview(admin);
@@ -546,7 +551,7 @@ describe('プランの上限と、未払い・契約の終了の制限', () => {
       }),
     ).rejects.toMatchObject({ code: 'plan_limit', details: { limit: 'members', max: 3 } });
     // 上位のプランにすれば追加できる
-    await setAccount(owner.org.id, { plan: 'starter', subscriptionStatus: 'active' });
+    await setAccount(owner.org.id, { plan: 'personal', subscriptionStatus: 'active' });
     await createSite(owner.ctx, { name: '2つ目' });
     await addDomain(owner.ctx, site.id, {
       hostname: `www-${randomUUID().slice(0, 6)}.example.com`,
@@ -584,7 +589,7 @@ describe('プランの上限と、未払い・契約の終了の制限', () => {
     const owner = await createOwner(db, { orgName: '制限中' });
     const { site } = await createSite(owner.ctx, { name: '制限中のサイト' });
     await setAccount(owner.org.id, {
-      plan: 'starter',
+      plan: 'personal',
       subscriptionStatus: 'past_due',
       pastDueSince: new Date(Date.now() - 10 * 86_400_000),
     });
@@ -631,7 +636,7 @@ describe('プランの上限と、未払い・契約の終了の制限', () => {
     };
     expect((await get()).status).toBe(404); // まだ公開していない
     await setAccount(owner.org.id, {
-      plan: 'starter',
+      plan: 'personal',
       subscriptionStatus: 'canceled',
       endedAt: new Date(),
       purgeAfter: new Date(Date.now() + 30 * 86_400_000),

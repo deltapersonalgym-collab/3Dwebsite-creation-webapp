@@ -1,3 +1,5 @@
+import { FAKE_PRICES } from '../test/fake-stripe';
+
 /**
  * E2E の環境（playwright.config.ts・管理コマンドの呼び出しで共通）。
  * 決済は試験用の決済サービス（test/fake-stripe.ts）につなぐ。鍵・価格IDは試験用の値で、本物の決済サービスには届かない。
@@ -37,8 +39,10 @@ export const E2E_ENV = {
   BILLING_DRIVER: 'stripe',
   STRIPE_SECRET_KEY: 'sk_test_e2e_only',
   STRIPE_WEBHOOK_SECRET: E2E_STRIPE_WEBHOOK_SECRET,
-  STRIPE_PRICE_STARTER: 'price_test_starter',
-  STRIPE_PRICE_BUSINESS: 'price_test_business',
+  STRIPE_PRICE_PERSONAL_MONTHLY: FAKE_PRICES.personal.month,
+  STRIPE_PRICE_PERSONAL_YEARLY: FAKE_PRICES.personal.year,
+  STRIPE_PRICE_TEAM_MONTHLY: FAKE_PRICES.team.month,
+  STRIPE_PRICE_TEAM_YEARLY: FAKE_PRICES.team.year,
   STRIPE_API_BASE: FAKE_STRIPE_URL,
   // D-13：利用者ごとの無料の AI の枠（試験用の明示の値。本番の金額は P1 の計測の後に決める）。
   // E2E の模擬の推論は単価 0 円のため、枠を使い切った状態の画面は e2e/d13-ai-admission.spec.ts で利用の記録を入れて作る

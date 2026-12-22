@@ -59,13 +59,13 @@ async function newRequest(
   return request;
 }
 
-/** 登録して組織を作る（plan: business は運営の個別契約。free は契約なし） */
+/** 登録して組織を作る（plan: team は運営の個別契約。free は契約なし） */
 async function signUp(
   playwright: Parameters<typeof newRequest>[0],
   baseURL: string,
   orgName: string,
   name: string,
-  plan: 'free' | 'business',
+  plan: 'free' | 'team',
 ): Promise<Org> {
   const request = await newRequest(playwright, baseURL);
   const email = uniqueEmail('r10');
@@ -172,8 +172,8 @@ test.describe.serial('企業運用（R10）', () => {
 
   test.beforeAll(async ({ playwright }, testInfo) => {
     const baseURL = testInfo.project.use.baseURL!;
-    A = await signUp(playwright, baseURL, `企業A ${rand()}`, '所有 花子', 'business');
-    B = await signUp(playwright, baseURL, `企業B ${rand()}`, '他社 次郎', 'business');
+    A = await signUp(playwright, baseURL, `企業A ${rand()}`, '所有 花子', 'team');
+    B = await signUp(playwright, baseURL, `企業B ${rand()}`, '他社 次郎', 'team');
   });
 
   test('招待と失効：役割ごとに招待し、取り消した招待では参加できない', async ({
@@ -784,7 +784,7 @@ test('組織の設定・監査履歴・承認待ち・公開の承認の画面�
 }) => {
   test.skip(test.info().project.name !== 'mobile-390', 'PC は上の試験で確かめる');
   test.setTimeout(90_000);
-  const org = await signUp(playwright, baseURL!, `幅の確認 ${rand()}`, '幅 七郎', 'business');
+  const org = await signUp(playwright, baseURL!, `幅の確認 ${rand()}`, '幅 七郎', 'team');
   const request = await newRequest(playwright, baseURL!, org.owner.cookies);
   const s = await SiteApi.create(request, org.id, '幅の確認サイト');
   await request.patch(`/api/v1/orgs/${org.id}`, { data: { requirePublishApproval: true } });

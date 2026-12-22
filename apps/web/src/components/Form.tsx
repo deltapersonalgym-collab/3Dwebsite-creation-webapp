@@ -7,11 +7,14 @@ import { ApiError } from '@/lib/api-client';
 /** 送信中・エラー表示を共通化したフォーム。onSubmit は FormData を受け取る。 */
 export function AsyncForm({
   onSubmit,
+  onError,
   submitLabel,
   children,
   className,
 }: {
   onSubmit: (data: FormData) => Promise<void>;
+  /** Returns true if it has shown the error itself, like the upgrade prompt. Otherwise the form shows it */
+  onError?: (error: unknown) => boolean;
   submitLabel: string;
   children: ReactNode;
   className?: string;
@@ -26,7 +29,8 @@ export function AsyncForm({
     try {
       await onSubmit(new FormData(e.currentTarget));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('common.unexpectedError'));
+      if (!onError?.(err))
+        setError(err instanceof ApiError ? err.message : t('common.unexpectedError'));
     } finally {
       setPending(false);
     }

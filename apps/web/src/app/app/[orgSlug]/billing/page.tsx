@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
+import type { BillingOverview } from '@/components/PlanChange';
 import { getT } from '@/i18n/server';
 import { pageOrg } from '@/server/page-auth';
 import { getAiUsage } from '@/server/services/ai';
 import { getBillingOverview } from '@/server/services/billing';
-import { BillingClient, type BillingOverview } from './BillingClient';
+import { BillingClient } from './BillingClient';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();

@@ -12,9 +12,11 @@ import { nav } from './nav';
 import { org } from './org';
 import { panels } from './panels';
 import { publish } from './publish';
+import { sales } from './sales';
 import { security } from './security';
 import { sites } from './sites';
 import { studio } from './studio';
+import { upgrade } from './upgrade';
 
 /** 名前空間の一覧。画面を増やしたらここに足す */
 const ALL = {
@@ -34,6 +36,8 @@ const ALL = {
   org,
   content,
   extend,
+  upgrade,
+  sales,
 };
 
 export type Messages = { [K in keyof typeof ALL]: (typeof ALL)[K]['ja'] };

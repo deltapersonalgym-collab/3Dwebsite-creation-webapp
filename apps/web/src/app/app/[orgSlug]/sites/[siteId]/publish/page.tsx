@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
+import { loadEntitlements, missingFeature } from '@/server/billing/entitlements';
 import { orNotFound, pageOrg } from '@/server/page-auth';
+import { inOrg } from '@/server/services/context';
 import { getSite } from '@/server/services/sites';
 import { PublishClient } from './PublishClient';
 
@@ -20,6 +22,7 @@ export default async function PublishPage({
   const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/sites/${siteId}/publish`);
   const { t } = await getT(user);
   const site = await orNotFound(getSite(ctx, siteId));
+  const entitlements = await inOrg(ctx, (tx) => loadEntitlements(tx, ctx.orgId));
   return (
     <main className="adm-main adm-stack">
       <div className="adm-row" style={{ justifyContent: 'space-between' }}>
@@ -38,6 +41,7 @@ export default async function PublishPage({
         canEdit={can(my.role, 'site.edit')}
         canApprove={can(my.role, 'site.approve')}
         meId={user.id}
+        badge={missingFeature(entitlements, 'removeBadge')}
       />
     </main>
   );
