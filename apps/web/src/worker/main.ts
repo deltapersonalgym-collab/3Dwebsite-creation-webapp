@@ -3,13 +3,14 @@ import { loadEnv } from '../server/env-loader';
 loadEnv();
 
 const { getConfig } = await import('../server/config');
-const { getDb, closeDb } = await import('../server/db/client');
+const { getDb, closeDb, setDbProfile } = await import('../server/db/client');
 const { JobWorker } = await import('../server/jobs/worker');
 const { allHandlers } = await import('../server/jobs/handlers');
 const { log } = await import('../server/log');
 const { alertOnJobFailure } = await import('../server/ops/alerts');
 
 const config = getConfig();
+setDbProfile('worker');
 const db = getDb();
 const worker = new JobWorker({
   db,

@@ -11,9 +11,31 @@ function threshold(): number {
   }
 }
 
+/**
+ * drizzle repeats the bound values of a failed query in the error message ("params: ..."). They
+ * include names, addresses and form answers, which must not get into the logs.
+ */
+function withoutQueryValues(text: string): string {
+  return text.replace(/\nparams: [\s\S]*?(?=\n {4}at |$)/, '\nparams: (omitted)');
+}
+
+function serializeField(key: string, value: unknown): unknown {
+  if (typeof value === 'string') return withoutQueryValues(value);
+  return key === 'err' ? serializeError(value) : value;
+}
+
 function serializeError(err: unknown): unknown {
   if (err instanceof Error) {
-    return { name: err.name, message: err.message, stack: err.stack };
+    const cause = err.cause as { name?: string; message?: string; code?: string } | undefined;
+    return {
+      name: err.name,
+      message: withoutQueryValues(err.message),
+      stack: err.stack && withoutQueryValues(err.stack),
+      // For a failed query this is the error of the database, with the SQLSTATE
+      ...(cause?.message
+        ? { cause: { name: cause.name, message: cause.message, code: cause.code } }
+        : {}),
+    };
   }
   return err;
 }
@@ -22,7 +44,7 @@ function write(level: Level, msg: string, fields?: Record<string, unknown>): voi
   if (ORDER[level] < threshold()) return;
   const entry: Record<string, unknown> = { time: new Date().toISOString(), level, msg };
   if (fields) {
-    for (const [k, v] of Object.entries(fields)) entry[k] = k === 'err' ? serializeError(v) : v;
+    for (const [k, v] of Object.entries(fields)) entry[k] = serializeField(k, v);
   }
   const line = JSON.stringify(entry);
   if (level === 'error' || level === 'warn') console.error(line);

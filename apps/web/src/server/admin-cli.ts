@@ -17,10 +17,11 @@ import { loadEnv } from './env-loader';
 loadEnv();
 
 const { getConfig } = await import('./config');
-const { createDb } = await import('./db/client');
+const { createDb, dbOptions } = await import('./db/client');
 const { runAdminCommand } = await import('./admin');
 
-const state = createDb(getConfig().DATABASE_URL, 1);
+const config = getConfig();
+const state = createDb(config.DATABASE_URL, { ...dbOptions(config, 'admin'), max: 1 });
 let code = 0;
 try {
   const out = await runAdminCommand(state.db, process.argv.slice(2));

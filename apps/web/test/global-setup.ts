@@ -11,7 +11,10 @@ import { dropDatabase } from './drop-database';
 
 declare module 'vitest' {
   export interface ProvidedContext {
+    /** The app's connection. Through PgBouncer when TEST_DATABASE_POOL_URL is set */
     databaseUrl: string;
+    /** Always a direct connection: migrations, fault injection, checks on the server itself */
+    databaseDirectUrl: string;
     siteRuntimeDir: string;
   }
 }
@@ -33,9 +36,9 @@ export default async function setup(project: TestProject) {
 
   const url = new URL(adminUrl);
   url.pathname = `/${dbName}`;
-  const databaseUrl = url.toString();
-  await runMigrations(databaseUrl);
-  project.provide('databaseUrl', databaseUrl);
+  await runMigrations(url.toString());
+  project.provide('databaseDirectUrl', url.toString());
+  project.provide('databaseUrl', url.toString());
 
   // 公開ビルドの試験用に、公開版の実行ファイルを作る（本番と同じスクリプト）
   const runtimeDir = path.join(os.tmpdir(), `mirai-test-runtime-${dbName}`);

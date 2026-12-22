@@ -26,7 +26,7 @@ function migrationsUpTo(lastTag: string): string {
 
 describe('runMigrations', () => {
   it('適用済みのDBに再実行しても変更しない（冪等）', async () => {
-    const url = inject('databaseUrl');
+    const url = inject('databaseDirectUrl');
     const client = new pg.Client({ connectionString: url });
     await client.connect();
     const before = await client.query(

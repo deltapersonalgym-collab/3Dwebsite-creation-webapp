@@ -7,6 +7,7 @@ import { consumeRateLimit } from './auth/rate-limit';
 import type { Permission } from './authz';
 import { getConfig } from './config';
 import { getDb } from './db/client';
+import { isDatabaseUnavailable } from './db/errors';
 import type { User } from './db/schema';
 import { AppError, badRequest, forbidden, tooManyRequests, unauthorized } from './errors';
 import { log } from './log';
@@ -160,6 +161,23 @@ export function errorResponse(err: unknown, locale: UiLocale = 'ja'): NextRespon
         },
       },
       { status: 400 },
+    );
+  }
+  if (isDatabaseUnavailable(err)) {
+    // Already logged by the pool. The step that failed was never sent to the database
+    return NextResponse.json(
+      {
+        error: {
+          code: 'unavailable',
+          message: localizeError(
+            locale,
+            'internal',
+            'ただいまサーバーに接続できません。少し待ってから、もう一度お試しください',
+          ),
+          details: null,
+        },
+      },
+      { status: 503, headers: { 'retry-after': '5' } },
     );
   }
   log.error('unhandled api error', { err });
