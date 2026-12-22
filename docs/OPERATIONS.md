@@ -694,7 +694,7 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 
 ## 17. ログインの保護と応答ヘッダー
 
-技術判断は T-81〜T-95。設定値の一覧は2章。
+技術判断は T-82〜T-96。設定値の一覧は2章。
 
 ### ログインとログイン中の端末
 
