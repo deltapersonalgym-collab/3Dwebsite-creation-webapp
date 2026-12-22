@@ -12,42 +12,46 @@ export interface MailText {
 
 const sign = `\n—\n${PRODUCT_NAME}\n`;
 
-export function emailVerifyMail(locale: UiLocale, name: string, url: string): MailText {
+/** Goes to an address that somebody typed in, so it contains nothing else that person typed */
+export function emailVerifyMail(locale: UiLocale, url: string): MailText {
   switch (locale) {
     case 'en':
       return {
         subject: `Confirm your email address (${PRODUCT_NAME})`,
-        text: `Hello ${name},\n\nOpen the link below to confirm your email address (valid for 7 days).\n${url}\n${sign}`,
+        text: `Open the link below to confirm the email address you signed up to ${PRODUCT_NAME} with (valid for 7 days). If you did not sign up, you can ignore this email.\n${url}\n${sign}`,
       };
     case 'ko':
       return {
         subject: `이메일 주소 확인(${PRODUCT_NAME})`,
-        text: `${name} 님\n\n아래 링크를 열어 이메일 주소를 확인해 주세요(7일간 유효).\n${url}\n${sign}`,
+        text: `아래 링크를 열어 ${PRODUCT_NAME}에 가입한 이메일 주소를 확인해 주세요(7일간 유효). 가입한 적이 없다면 이 메일은 무시하셔도 됩니다.\n${url}\n${sign}`,
       };
     default:
       return {
         subject: 'メールアドレスの確認',
-        text: `${name} 様\n\n次のURLを開いてメールアドレスを確認してください（7日間有効）。\n${url}\n${sign}`,
+        text: `次のURLを開いて、${PRODUCT_NAME} に登録したメールアドレスを確認してください（7日間有効）。登録した覚えがない場合は、このメールを破棄してください。\n${url}\n${sign}`,
       };
   }
 }
 
-export function passwordResetMail(locale: UiLocale, name: string, url: string): MailText {
+const hello = (name: string | null, greeting: string) => (name ? `${greeting}\n\n` : '');
+
+/** `name` is null while nobody has shown that the address belongs to that person */
+export function passwordResetMail(locale: UiLocale, name: string | null, url: string): MailText {
   switch (locale) {
     case 'en':
       return {
         subject: `Reset your password (${PRODUCT_NAME})`,
-        text: `Hello ${name},\n\nUse the link below to reset your password (valid for 1 hour). If you did not request this, you can ignore this email.\n${url}\n${sign}`,
+        text: `${hello(name, `Hello ${name},`)}Use the link below to reset your password (valid for 1 hour). If you did not request this, you can ignore this email.\n${url}\n${sign}`,
       };
     case 'ko':
       return {
         subject: `비밀번호 재설정(${PRODUCT_NAME})`,
-        text: `${name} 님\n\n아래 링크에서 비밀번호를 재설정해 주세요(1시간 유효). 요청하지 않으셨다면 이 메일은 무시하셔도 됩니다.\n${url}\n${sign}`,
+        text: `${hello(name, `${name} 님`)}아래 링크에서 비밀번호를 재설정해 주세요(1시간 유효). 요청하지 않으셨다면 이 메일은 무시하셔도 됩니다.\n${url}\n${sign}`,
       };
     default:
       return {
         subject: 'パスワードの再設定',
-        text: `${name} 様\n\n次のURLからパスワードを再設定してください（1時間有効）。心当たりがない場合はこのメールを破棄してください。\n${url}\n${sign}`,
+        text: `${hello(name, `${name} 様`)}次のURLからパスワードを再設定してください（1時間有効）。心当たりがない場合はこのメールを破棄してください。\n${url}\n${sign}`,
       };
   }
 }

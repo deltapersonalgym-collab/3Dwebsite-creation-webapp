@@ -30,8 +30,20 @@ export const Password = z
   .string()
   .min(10, 'パスワードは10文字以上にしてください')
   .max(200, 'パスワードが長すぎます');
-export const DisplayName = z.string().trim().min(1, '名前を入力してください').max(80);
-export const OrgName = z.string().trim().min(1, '組織名を入力してください').max(100);
+/**
+ * Names of people and organizations are written into mails, also to people who do not know the sender (invitations).
+ * Line breaks and links would let anybody write a message of their own there, in our name.
+ */
+const nameText = (max: number, missing: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, missing)
+    .max(max)
+    .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, '名前に改行や制御文字は使えません')
+    .refine((v) => !v.includes('://'), '名前に URL は使えません');
+export const DisplayName = nameText(80, '名前を入力してください');
+export const OrgName = nameText(100, '組織名を入力してください');
 
 export const SignUpInput = z.object({
   email: Email,
@@ -121,7 +133,6 @@ export async function signUp(
       kind: 'email_verify',
       ...emailVerifyMail(
         opts.uiLocale ?? opts.mailLocale ?? 'ja',
-        user.displayName,
         `${getConfig().APP_BASE_URL}/verify-email?token=${token}`,
       ),
     });
@@ -176,7 +187,7 @@ export async function requestPasswordReset(
       kind: 'password_reset',
       ...passwordResetMail(
         isUiLocale(user.uiLocale) ? user.uiLocale : requestLocale,
-        user.displayName,
+        user.emailVerifiedAt ? user.displayName : null,
         `${getConfig().APP_BASE_URL}/reset-password?token=${token}`,
       ),
     });
@@ -297,7 +308,6 @@ export async function resendEmailVerification(
       kind: 'email_verify',
       ...emailVerifyMail(
         isUiLocale(user.uiLocale) ? user.uiLocale : requestLocale,
-        user.displayName,
         `${getConfig().APP_BASE_URL}/verify-email?token=${token}`,
       ),
     });

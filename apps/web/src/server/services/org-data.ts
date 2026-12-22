@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { verifyPassword } from '../auth/crypto';
 import { loadEntitlements, STATE_LABELS } from '../billing/entitlements';
 import { getConfig } from '../config';
+import { csvCell } from '../csv';
 import {
   assets,
   assetVersions,
@@ -266,12 +267,6 @@ function safeName(name: string): string {
   return cleaned || 'file';
 }
 
-const CSV_CELL = (v: unknown) => {
-  let s = v === null || v === undefined ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-
 /** 組織のデータを、ZIP に入れるファイルの一覧にする */
 async function collectEntries(
   tx: Tx,
@@ -449,7 +444,7 @@ async function collectEntries(
     }));
     entries.push(jsonEntry(`${dir}/form-submissions.json`, subViews));
     const csv = [
-      ['受信日時', 'フォーム', '目的', 'ページ', '内容'].map(CSV_CELL).join(','),
+      ['受信日時', 'フォーム', '目的', 'ページ', '内容'].map(csvCell).join(','),
       ...subViews.map((f) =>
         [
           f.receivedAt.toISOString(),
@@ -463,7 +458,7 @@ async function collectEntries(
             )
             .join('\n'),
         ]
-          .map(CSV_CELL)
+          .map(csvCell)
           .join(','),
       ),
     ].join('\r\n');

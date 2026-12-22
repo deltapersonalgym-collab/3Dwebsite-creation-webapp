@@ -69,6 +69,26 @@ describe('proxy', () => {
     expect(res.headers.get('content-security-policy')).toBeNull();
   });
 
+  it('refuses a path with a broken escape on both kinds of hosts', async () => {
+    await load({ HSTS_PRELOAD: 'true' });
+    const onApp = call('/%zz');
+    expect(onApp.status).toBe(400);
+    expect(onApp.headers.get('strict-transport-security')).toContain('includeSubDomains; preload');
+    for (const path of ['/%zz', '/a%', '/%E3%81']) {
+      const onSite = mod.proxy(
+        new NextRequest(`https://shop.example.com${path}`, {
+          headers: { host: 'shop.example.com' },
+        }),
+      );
+      expect(onSite.status, path).toBe(400);
+      expect(onSite.headers.get('x-middleware-rewrite')).toBeNull();
+      // The subdomains of a customer's domain are not ours to switch to https
+      expect(onSite.headers.get('strict-transport-security')).toBeNull();
+      expect(onSite.headers.get('x-content-type-options')).toBe('nosniff');
+    }
+    expect(call('/%E3%81%82').status).toBe(200);
+  });
+
   it('runs for everything except the two upload routes, whose body Next would cut at 10 MB', () => {
     const runs = (path: string) =>
       doesProxyMatch({ config: mod.config, url: `https://app.example.jp${path}` });

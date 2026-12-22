@@ -36,6 +36,7 @@ import {
   siteRevisions,
   sites,
   users,
+  rateLimits,
 } from '../db/schema';
 import { withOrg, withSystem } from '../db/tenant';
 import { AppError } from '../errors';
@@ -705,6 +706,13 @@ describe('拡張 API', () => {
 
     let err = await apiError(client(e.manifest.id, 'mxs_wrong', instId).getSite());
     expect([err.status, err.code]).toEqual([401, 'invalid_client']);
+    // 間違った鍵は、拡張の回数に数えない（id は公開なので、数えると他人が拡張を止められる）
+    const counted = () =>
+      db
+        .select()
+        .from(rateLimits)
+        .where(eq(rateLimits.key, `ext-token:${e.manifest.id}`));
+    expect(await counted()).toHaveLength(0);
     // 他の拡張の導入の鍵は発行しない
     err = await apiError(client(e.manifest.id, e.secret, instF).getSite());
     expect(err.status).toBe(404);
@@ -713,6 +721,7 @@ describe('拡張 API', () => {
     err = await apiError(client(e.manifest.id, e.secret, instId).getSite());
     expect(err.code).toBe('invalid_client');
     expect((await client(e.manifest.id, rotated.secret, instId).getSite()).id).toBe(siteId);
+    expect((await counted())[0]?.count).toBe(2);
 
     // Bearer なし・偽の鍵・期限切れ
     const call = (auth?: string) =>

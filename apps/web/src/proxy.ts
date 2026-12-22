@@ -5,7 +5,7 @@ import {
   normalizeHost,
   SITE_HOST_PREFIX,
 } from './server/publish/hosts';
-import { appSecurityHeaders, securityOptionsFromEnv } from './server/security-headers';
+import { API_CSP, appSecurityHeaders, securityOptionsFromEnv } from './server/security-headers';
 
 const rules = hostRulesFromEnv(process.env);
 const security = securityOptionsFromEnv(process.env);
@@ -29,6 +29,16 @@ const isClosed = (pathname: string) =>
   pathname.startsWith(`${SITE_HOST_PREFIX}/`) ||
   pathname === '/_next/image';
 
+/** "/%zz" and the like are not URLs */
+function isDecodable(pathname: string): boolean {
+  try {
+    decodeURIComponent(pathname);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * ホスト名で振り分ける。管理画面のホスト名はそのまま、それ以外（サブドメイン・独自ドメイン）は
  * 公開版の配信（/site-host/<ホスト名>/...）へ書き換える。公開サイトのホスト名からは管理画面・API に届かない。
@@ -36,20 +46,33 @@ const isClosed = (pathname: string) =>
 export function proxy(request: NextRequest) {
   const host = normalizeHost(request.headers.get('host'));
   const { pathname, search } = request.nextUrl;
-  if (isAppHost(host, rules)) {
-    const policy = appSecurityHeaders(pathname, security, {
-      forwardedProto: request.headers.get('x-forwarded-proto'),
+  // Only for the app host: its HSTS may cover all subdomains, which nobody may decide for a customer's domain
+  const forApp = isAppHost(host, rules)
+    ? appSecurityHeaders(pathname, security, {
+        forwardedProto: request.headers.get('x-forwarded-proto'),
+      })
+    : null;
+  // Next answers such a path with 500, on both kinds of hosts
+  if (!isDecodable(pathname))
+    return new NextResponse('Bad Request', {
+      status: 400,
+      headers: forApp?.response ?? {
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': API_CSP,
+        'cache-control': 'no-store',
+      },
     });
+  if (forApp) {
     if (isClosed(pathname)) {
-      return new NextResponse('Not Found', { status: 404, headers: policy.response });
+      return new NextResponse('Not Found', { status: 404, headers: forApp.response });
     }
     // Next reads the nonce for its own scripts from the policy in the request. A value sent by the client is dropped
     const headers = new Headers(request.headers);
     headers.delete('content-security-policy');
     headers.delete('content-security-policy-report-only');
-    for (const [k, v] of Object.entries(policy.request)) headers.set(k, v);
+    for (const [k, v] of Object.entries(forApp.request)) headers.set(k, v);
     const res = NextResponse.next({ request: { headers } });
-    for (const [k, v] of Object.entries(policy.response)) res.headers.set(k, v);
+    for (const [k, v] of Object.entries(forApp.response)) res.headers.set(k, v);
     return res;
   }
   const dest = `${SITE_HOST_PREFIX}/${encodeURIComponent(host!)}${pathname === '/' ? '' : pathname}${search}`;

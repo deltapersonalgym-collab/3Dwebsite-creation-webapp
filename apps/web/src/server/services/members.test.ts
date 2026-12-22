@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   createOwner,
@@ -7,12 +8,14 @@ import {
   uniqueEmail,
 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
+import { rateLimits } from '../db/schema';
 import { signUp } from './accounts';
 import { listMyOrgs, resolveOrgContext } from './context';
 import {
   acceptInvitation,
   changeMemberRole,
   inviteMember,
+  INVITES_PER_DAY,
   listMembers,
   removeMember,
   revokeInvitation,
@@ -57,6 +60,22 @@ describe('メンバーと招待', () => {
     const user = await newUser(email);
     await expect(acceptInvitation(db, user.id, token)).rejects.toMatchObject({ status: 400 });
     expect((await listMembers(ctx)).invitations).toHaveLength(0);
+  });
+
+  it('an organization can send a limited number of invitations a day, revoked ones included', async () => {
+    const { ctx } = await createOwner(db);
+    const invite = () => inviteMember(ctx, { email: uniqueEmail(), role: 'viewer' });
+    const { invitation } = await invite();
+    await revokeInvitation(ctx, invitation.id);
+    await db
+      .update(rateLimits)
+      .set({ count: INVITES_PER_DAY - 1 })
+      .where(eq(rateLimits.key, `invite:${ctx.orgId}`));
+    await invite();
+    await expect(invite()).rejects.toMatchObject({ status: 429, code: 'rate_limited' });
+    // Other organizations are not affected
+    const other = await createOwner(db);
+    await inviteMember(other.ctx, { email: uniqueEmail(), role: 'viewer' });
   });
 
   it('編集者は招待できず、管理者は所有者を招待できない', async () => {

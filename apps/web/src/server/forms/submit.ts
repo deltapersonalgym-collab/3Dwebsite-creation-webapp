@@ -8,6 +8,7 @@ import { queueSiteEvent } from '../extensions/events';
 import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { consumeRateLimit } from '../auth/rate-limit';
+import { readTextLimited } from '../body-limit';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -21,6 +22,7 @@ import {
   type PublishedForm,
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
+import { AppError } from '../errors';
 import { clientIpFrom } from '../http';
 import { visitorNetwork } from '../net/public-request';
 import { enqueueJob } from '../jobs/queue';
@@ -57,7 +59,8 @@ const escapeHtml = (s: string) =>
 export function formPage(
   status: number,
   title: string,
-  paragraphs: string[],
+  /** 段落。配列は箇条書きにする */
+  paragraphs: (string | string[])[],
   link: { href: string; label: string } | null,
   extraHeaders: Record<string, string> = {},
   lang: SiteLang = 'ja',
@@ -68,7 +71,13 @@ export function formPage(
     `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>` +
     `<style>body{font-family:system-ui,sans-serif;margin:0;padding:12vh 24px;color:#1c1f23;background:#f7f7f5;line-height:1.8}main{max-width:560px;margin:0 auto}h1{font-size:1.4rem}a{color:#0b57d0}li{margin:4px 0}</style>` +
     `</head><body><main><h1>${escapeHtml(title)}</h1>` +
-    paragraphs.map((p) => (p.startsWith('<ul>') ? p : `<p>${escapeHtml(p)}</p>`)).join('') +
+    paragraphs
+      .map((p) =>
+        typeof p === 'string'
+          ? `<p>${escapeHtml(p)}</p>`
+          : `<ul>${p.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`,
+      )
+      .join('') +
     (link ? `<p><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></p>` : '') +
     `</main></body></html>`;
   return new Response(body, {
@@ -186,11 +195,17 @@ export async function recordSubmission(
   });
 }
 
+/** NUL は DB の文字列に保存できない。入力欄からは送れない文字なので、黙って除く */
+const withoutNul = (v: string) => v.replaceAll('\0', '');
+
 async function readValues(req: Request): Promise<((name: string) => string | null) | null> {
-  const declared = Number(req.headers.get('content-length') ?? '0');
-  if (declared > MAX_BODY) return null;
-  const text = await req.text();
-  if (text.length > MAX_BODY) return null;
+  let text: string;
+  try {
+    text = await readTextLimited(req, MAX_BODY);
+  } catch (err) {
+    if (err instanceof AppError) return null;
+    throw err;
+  }
   const type = req.headers.get('content-type') ?? '';
   if (type.startsWith('application/json')) {
     let data: unknown;
@@ -204,12 +219,15 @@ async function readValues(req: Request): Promise<((name: string) => string | nul
     return (name) => {
       const v = own(obj, name);
       if (v === undefined || v === null || v === false) return null;
-      return v === true ? 'on' : String(v);
+      return v === true ? 'on' : withoutNul(String(v));
     };
   }
   if (type.startsWith('application/x-www-form-urlencoded') || type === '') {
     const params = new URLSearchParams(text);
-    return (name) => params.get(name);
+    return (name) => {
+      const v = params.get(name);
+      return v === null ? null : withoutNul(v);
+    };
   }
   return null;
 }
@@ -245,7 +263,7 @@ export async function handleFormRequest(
   const fp = (
     status: number,
     title: string,
-    paragraphs: string[],
+    paragraphs: (string | string[])[],
     link: { href: string; label: string } | null,
     extra: Record<string, string> = {},
   ) => formPage(status, title, paragraphs, link, extra, pageLang);
@@ -305,12 +323,7 @@ export async function handleFormRequest(
   if (!v.ok) {
     return json
       ? Response.json({ ok: false, errors: v.errors }, { status: 400 })
-      : fp(
-          400,
-          S.checkTitle,
-          [`<ul>${v.errors.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`, S.backHint],
-          back,
-        );
+      : fp(400, S.checkTitle, [v.errors, S.backHint], back);
   }
   try {
     const r = await recordSubmission(deps.db, site, sectionId, form, v.value, origin);
@@ -342,7 +355,12 @@ export async function handleDocumentDownload(
       href: '/',
       label: 'トップページへ',
     });
-  const token = decodeURIComponent(pathname.slice('/_m/d/'.length));
+  let token: string;
+  try {
+    token = decodeURIComponent(pathname.slice('/_m/d/'.length));
+  } catch {
+    return notFound(); // 壊れた % の並び
+  }
   const t = verifyToken<DocumentToken>(DOCUMENT_TOKEN, token);
   if (!t || typeof t.s !== 'string' || typeof t.a !== 'string') return notFound();
   if (t.e * 1000 < Date.now()) {
