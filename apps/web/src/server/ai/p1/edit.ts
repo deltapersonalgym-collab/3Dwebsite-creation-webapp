@@ -22,6 +22,7 @@ import {
   resolveEditContract,
   resolvePageFocus,
   selectionConflict,
+  typesUnderSelection,
   createText,
   expectText,
   positionText,
@@ -438,9 +439,10 @@ export async function runEditP1(
   // 画面で選んだ部品と依頼の文の部品の種類が食い違えば、推論せずに確かめる（P1-A-004 の 7 回目）
   const mismatch = selectionConflict(read, opts.scope, opts.doc, responseLocale);
   if (mismatch) return { status: 'needs_input', questions: [mismatch.question], totals };
-  // 利用者が部品を選んだときは、その選択が対象（依頼の文の部品の種類で、選んだ部品を否定しない）
+  // 利用者が部品を選んだときは、その選択が対象（依頼の文の部品の種類で、選んだ部品を否定しない）。これから足す部品の
+  // 種類は対象ではないので残す（P1-C-001）
   const intent = opts.scope?.some((r) => r.startsWith('section:'))
-    ? { ...read, sectionTypes: [] }
+    ? { ...read, sectionTypes: typesUnderSelection(read) }
     : read;
   let focus = opts.scope;
   // 「変える」と「変えない」の両方を頼まれた項目があれば、対象の特定の推論もせずに確かめる（P1-A-004 の 3 回目）

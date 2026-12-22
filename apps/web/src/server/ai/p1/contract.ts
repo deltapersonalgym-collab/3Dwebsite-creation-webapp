@@ -1016,7 +1016,7 @@ function literalConflictQuestion(values: string[]): Record<Loc, string> {
 function resolveContract(read: EditIntent, input: ContractInput): ContractResult {
   const { doc, responseLocale: loc } = input;
   // 足す部品の説明の項目（「見出しが「…」のよくある質問を足して」の見出し）は、今ある項目の変更にしない（P1-A-004 の 7 回目）
-  const intent = dropDescriptors(read, focusComponents(input.focus, doc));
+  const intent = dropDescriptors(read);
   // かっこのない新しい文言があるか、文言の項目を名指ししてかっこを使っていなければ、かっこで囲むように頼む（区切りが
   // 決まらないことが、確かめる理由のことが多い）
   const quoteHint: Record<Loc, string> = {
@@ -1260,11 +1260,13 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
   //    なければ、ほかの部品で代えずに確かめる（「メインビジュアルだけ動かして」で問い合わせのページのフォームを動かさない。
   //    P1-A-004 の 6 回目）
   const namedTypes = intent.sectionTypes.filter((t) => !intent.unresolvedSections.includes(t));
-  // （部品を足すだけの依頼の部品の種類は、これから足す部品なので数えない。足す・動かすなどを併せた依頼は確かめる）
+  // （足すだけの依頼の、足す部品の種類は、これから足す部品なので数えない。項目の足し先の種類は数える（P1-C-001）。足す・動かす
+  // などを併せた依頼は確かめる）
   const addOnly = intent.structure.length > 0 && intent.structure.every((s) => s === 'add');
-  const missingTypes = addOnly
-    ? []
-    : namedTypes.filter((t) => !comps.some((c) => c.section.type === t));
+  const missingTypes = namedTypes.filter(
+    (t) =>
+      !(addOnly && intent.createdTypes.includes(t)) && !comps.some((c) => c.section.type === t),
+  );
   if (missingTypes.length && comps.length)
     return ask('section_not_found', missingSectionQuestion(missingTypes, input.focus ?? [], doc));
   const named = narrow(comps, intent);
@@ -1820,13 +1822,12 @@ function uniqueRules(xs: ValueRule[]): ValueRule[] {
 }
 
 /**
- * 足す部品の説明の項目：部品の追加の節で、まだない種類の部品を名指しし、項目の操作が追加だけなら、その項目は足す部品の
- * 中身（今ある部品の項目の変更ではない）
+ * 足す部品の説明の項目：部品の追加の節で、足す部品の種類を名指しし、項目の操作が追加だけなら、その項目は足す部品の中身
+ * （今ある部品の項目の変更ではない）。足す部品か、項目の足し先かは依頼の文で決める（同じ種類の部品が今あるか・画面で何を
+ * 選んだかでは変わらない。P1-C-001）
  */
-function dropDescriptors(intent: EditIntent, comps: Comp[]): EditIntent {
-  if (!intent.structure.includes('add')) return intent;
-  const creating = intent.sectionTypes.filter((t) => !comps.some((c) => c.section.type === t));
-  if (!creating.length) return intent;
+function dropDescriptors(intent: EditIntent): EditIntent {
+  if (!intent.structure.includes('add') || !intent.createdTypes.length) return intent;
   const desc = intent.modify.filter((f) => {
     const ks = intent.fieldOps[f] ?? [];
     return ks.length > 0 && ks.every((k) => k === 'add');
@@ -3499,6 +3500,18 @@ export function resolvePageFocus(
 }
 
 /**
+ * 画面で部品を選んだときの、依頼の文の部品の種類（P1-C-001）。選択が対象なので、対象を指す種類は外す（文の種類で、選んだ
+ * 部品を否定しない）。これから足す部品の種類と、向きの読めない種類は残す：外すと、足す部品の種類の決まりが契約から落ちて
+ * 違う種類の部品を足す出力や、選んだ部品の見出しを変える出力を通していた。節ごとの依頼は、節が種類を持つので全体からは外す
+ */
+export function typesUnderSelection(intent: EditIntent): SectionKind[] {
+  if (intent.clauses.length || !intent.structure.includes('add')) return [];
+  return intent.sectionTypes.filter(
+    (t) => intent.createdTypes.includes(t) || intent.unresolvedSections.includes(t),
+  );
+}
+
+/**
  * 画面で選んだ部品と、依頼の文で名指しした部品の種類が食い違うか（P1-A-004 の 7 回目）。選んだ部品の種類が名指しに
  * 含まれなければ、どちらを変えるか決まらないので確かめる（選択で文を黙って上書きしない・文で選択を広げない）
  */
@@ -3509,16 +3522,28 @@ export function selectionConflict(
   loc: Loc,
 ): { question: string; reason: string } | null {
   const ids = (scope ?? []).filter((r) => r.startsWith('section:')).map((r) => r.slice(8));
-  if (!ids.length || !intent.sectionTypes.length) return null;
-  // 追加の依頼で名指しした部品の種類は、これから作る部品で、選択と比べる対象ではない（ページの追加は別の質問で確かめる）
-  if (intent.addPage || intent.structure.includes('add')) return null;
+  // ページの追加は別の質問で確かめる
+  if (!ids.length || intent.addPage) return null;
+  // 足す部品の種類は、これから作る部品で、選択と比べる対象ではない。項目の足し先・変える部品の種類は比べる（P1-C-001：
+  // 「特長に画像を足して」で、選んだメインビジュアルに足さない）。向きの読めない種類は、契約で確かめる
+  const target = (c: EditIntent) =>
+    c.sectionTypes.filter(
+      (t) =>
+        !(
+          c.structure.includes('add') &&
+          (c.createdTypes.includes(t) || c.unresolvedSections.includes(t))
+        ),
+    );
+  const types = [
+    ...new Set(intent.clauses.length ? intent.clauses.flatMap(target) : target(intent)),
+  ];
+  if (!types.length) return null;
   const chosen = doc.pages.flatMap((page) =>
     page.sections.filter((s) => ids.includes(s.id)).map((section) => ({ page, section })),
   );
-  if (!chosen.length || chosen.some((c) => intent.sectionTypes.includes(c.section.type as never)))
-    return null;
+  if (!chosen.length || chosen.some((c) => types.includes(c.section.type as never))) return null;
   const named = (l: Loc) =>
-    intent.sectionTypes
+    types
       .map((t) => SECTION_WORDS.find(([k]) => k === t)?.[1][l] ?? t)
       .join(l === 'ja' ? '・' : ', ');
   const sel = chosen.map(compLabel).join('、');

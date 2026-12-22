@@ -522,6 +522,8 @@ const SOV_COMPARE =
 // 助詞・接続の言葉だけ（述語がない）：次の節の述語を引き継ぐ（「見出しと、ボタンを変えて」の「見出しと」）
 const SOV_PARTICLES =
   /^(?:\s|を|は|が|も|に|へ|で|と|や|の|・|及び|および|ならびに|だけ|のみ|와|과|랑|이랑|하고|및|그리고|을|를|은|는|이|가|도|에|로|으로|의|만|뿐)*$/;
+// 名指しした部品の種類の後の、部品の言葉（「特長の部品に」「특징 섹션에」）
+const SECTION_TAIL = /^\s*(?:の\s*)?(?:部品|セクション|ブロック|섹션|블록)/;
 // 「なくても」「まず」のように否定の形でも否定でない言葉、「don't forget to」：手がかりにしない
 const NEUTRAL = [
   /\b(?:don'?t|do\s+not|never)\s+forget\s+to\b/gi,
@@ -643,6 +645,12 @@ export interface EditRequest {
   exclusiveCue: boolean;
   /** 「変える」の節で名指しした部品の種類（場所の指定） */
   sections: SectionKind[];
+  /**
+   * 名指しした部品の種類のうち、足すもの（「よくある質問の部品を追加」「Add a FAQ section with heading …」）。項目の足し先・
+   * 持ち主として名指しした種類（「特長に項目を追加」「Add a heading to the features」）は含めない（P1-C-001：画面で部品を
+   * 選んだときに、足す部品の種類と、選んだ部品と比べる対象の種類を分ける）
+   */
+  createdSections: SectionKind[];
   /** 変えないように頼まれた部品の種類（「特長はそのまま」） */
   keepSections: SectionKind[];
   /**
@@ -1190,6 +1198,8 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   const sections = new Set<SectionKind>();
   const keepSections = new Set<SectionKind>();
   const changeSections = new Set<SectionKind>();
+  const createdSections = new Set<SectionKind>();
+  const ownerSections = new Set<SectionKind>();
   const unresolvedSections = new Set<SectionKind>();
   const references: string[] = [];
   const literals: Literal[] = [];
@@ -1371,6 +1381,13 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
       );
       changeText.push(text);
       for (const kind of kinds) structure.add(kind);
+      for (const m of all.filter((x) => x[1] === 'S')) {
+        const t = pieces[Number(m[2])]!.term;
+        if (t?.k !== 'S') continue;
+        if (isOwner(u.text.slice(0, m.index!), u.text.slice(m.index! + m[0].length)))
+          ownerSections.add(t.type);
+        else if (kinds.includes('add')) createdSections.add(t.type);
+      }
       for (const t of terms)
         if (t.k === 'F' && t.field !== 'url' && !(ctaIsTarget && t.field === 'cta')) {
           const set = (fieldOps[t.field] ??= new Set<Structure>());
@@ -1454,6 +1471,16 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
       for (const k of ops) set.add(k);
     }
   }
+  // 足すものが部品のほかにない依頼（「よくある質問に答える部品を追加」）では、名指しした種類はどれも足す部品の種類。追加の言葉を
+  // 繰り返さない節の種類（「Add a FAQ section … and a features section …」の 2 つ目）も、足すだけの依頼なら足す部品の種類
+  if (!Object.values(fieldOps).some((ops) => ops.has('add')))
+    for (const t of ownerSections) createdSections.add(t);
+  if (
+    structure.size === 1 &&
+    structure.has('add') &&
+    Object.values(fieldOps).every((ops) => ops.has('add'))
+  )
+    for (const t of changeSections) if (!ownerSections.has(t)) createdSections.add(t);
   for (const f of [...modify, ...keep]) unresolved.delete(f);
   for (const t of [...changeSections, ...keepSections]) unresolvedSections.delete(t);
   // 依頼の単位の限定：かっこの中を除いた文（項目の言葉・かっこのない文言は元の文字に戻す）で読む
@@ -1477,6 +1504,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     protectRest,
     exclusiveCue,
     sections: SECTION_WORDS.map(([t]) => t).filter((t) => sections.has(t)),
+    createdSections: SECTION_WORDS.map(([t]) => t).filter((t) => createdSections.has(t)),
     keepSections: SECTION_WORDS.map(([t]) => t).filter((t) => keepSections.has(t)),
     unresolvedSections: SECTION_WORDS.map(([t]) => t).filter((t) => unresolvedSections.has(t)),
     references,
@@ -1508,6 +1536,22 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     pageRefs,
     urlAmbiguous,
   };
+}
+
+/**
+ * 足す節で名指しした部品の種類が、項目の足し先・持ち主か（「to the features」「特長に」「特長の見出しを」「특징 섹션에」）。
+ * そうでなければ、足す部品の種類（「add a features section」「特長の部品を」「특징 섹션을」）
+ */
+function isOwner(before: string, after: string): boolean {
+  return (
+    /\b(?:to|on|onto|in|into|inside|within|under)\s+(?:(?:the|this|that|our|your|its|my)\s+)?(?:\S+\s+){0,2}$/i.test(
+      before,
+    ) ||
+    /^\s*'s\b/i.test(after) ||
+    // 項目の言葉が続く（「特長の見出し」「features heading」「특징 제목」）
+    new RegExp(`^\\s*(?:の|의)?\\s*${F}`).test(after) ||
+    /^\s*(?:の?\s*(?:部品|セクション|ブロック)|섹션|블록)?\s*(?:に|へ|에)/.test(after)
+  );
 }
 
 /** 追加する数（「a」「one」「1 つ」「하나」→ 1、数のない複数・「いくつか」→ 上限なし。書いていなければ 1） */
@@ -1712,7 +1756,11 @@ function sovUnits(sentence: string, lang: 'ja' | 'ko', expand: (x: string) => st
       }
       // 比べる相手の節（「…と同じに」）：項目は数えないが、述語の向きは前の節が引き継ぐ
       const cmp = SOV_COMPARE.test(pred);
-      const bare = SOV_PARTICLES.test(pred.replace(MARK, ' ').replace(DEVICE_JOIN, ''));
+      // 部品の名指しに付いた「部品」「섹션」は、名指しの一部（「특징 섹션에」は「특징에」と同じ。P1-C-001）
+      const tail = /\uE000S\d+\uE001\s*$/.test(text.slice(0, lastEnd))
+        ? pred.replace(SECTION_TAIL, ' ')
+        : pred;
+      const bare = SOV_PARTICLES.test(tail.replace(MARK, ' ').replace(DEVICE_JOIN, ''));
       return {
         text,
         pol,

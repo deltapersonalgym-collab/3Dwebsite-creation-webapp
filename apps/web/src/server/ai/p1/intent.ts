@@ -45,6 +45,8 @@ export interface EditIntent {
   pageTitle: boolean;
   /** 依頼の「変える」の節が名指しした部品の種類（重複なし）。1 種類のときだけ検査に使う */
   sectionTypes: SectionKind[];
+  /** 名指しした種類のうち、足す部品の種類（項目の足し先・持ち主の種類は含めない。P1-C-001） */
+  createdTypes: SectionKind[];
   /** 変えるように頼まれた項目 */
   modify: FieldKind[];
   /** 変えないように頼まれた項目（変わっていたら直させる） */
@@ -151,6 +153,7 @@ function intentOf(req: EditRequest): EditIntent {
       req.modify.every((f) => f === 'heading'),
     pageTitle,
     sectionTypes: req.sections,
+    createdTypes: req.createdSections,
     modify: req.modify,
     keep: req.keep,
     conflicts: req.conflicts,
@@ -202,6 +205,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     headingOnly: heading && modify.every((f) => f === 'heading'),
     pageTitle: false,
     sectionTypes: [],
+    createdTypes: [],
     modify: [...modify],
     keep: keep.filter((f) => !modify.includes(f)),
     conflicts: [],
