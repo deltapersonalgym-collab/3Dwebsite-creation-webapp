@@ -10,7 +10,7 @@ import {
   setsKanaWide,
 } from './fonts';
 import { actionHref } from './links';
-import { unbrokenWidth } from './measure';
+import { unbroken } from './measure';
 import { placement, roomSides, storyLength } from './placement';
 import { assetKey, objectAssets } from './scene/assets';
 import { composeShifts } from './scene/compose';
@@ -196,12 +196,14 @@ function Heading({
 }) {
   const Tag = title ? 'h1' : 'h2';
   const { headingFont, headingTracking = 0.01 } = ctx.doc.theme.typography;
-  const width =
-    fit && text ? unbrokenWidth(text, langOf(ctx), headingTracking, letterWidth(headingFont)) : 0;
+  const lang = langOf(ctx);
+  const { widest = 0, whole = false } =
+    fit && text ? unbroken(text, lang, headingTracking, letterWidth(headingFont)) : {};
   return text ? (
     <Tag
       className={className}
-      style={width ? ({ '--fit': +width.toFixed(2) } as CSSProperties) : undefined}
+      style={widest ? ({ '--fit': +widest.toFixed(2) } as CSSProperties) : undefined}
+      data-whole={(whole && lang === 'ja') || undefined}
       {...ed(ctx, 'props.heading')}
     >
       {text}

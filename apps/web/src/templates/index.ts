@@ -995,7 +995,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
             [
               'いつでも開いている、展示室。',
               'A showroom that is always open.',
-              '언제나 열려 있는 전시실.',
+              '언제나 열려\u00a0있는 전시실.',
             ],
             [
               '作品の名前を選ぶと、説明に移ります。',

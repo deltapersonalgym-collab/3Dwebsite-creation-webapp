@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { unbrokenWidth } from './measure';
+import { unbroken } from './measure';
+
+const unbrokenWidth = (...of: Parameters<typeof unbroken>) => unbroken(...of).widest;
 
 describe('widest part of a heading that stays on one line', () => {
   it('is a phrase in Japanese', () => {
@@ -17,6 +19,11 @@ describe('widest part of a heading that stays on one line', () => {
     expect(unbrokenWidth('입체로 생각하는 사무소', 'ko')).toBeCloseTo(
       unbrokenWidth('생각하는', 'ko'),
     );
+  });
+
+  it('is all that a no-break space holds together', () => {
+    const together = unbrokenWidth('소리를, 방\u00a0한가운데에.', 'ko');
+    expect(together).toBeGreaterThan(unbrokenWidth('소리를, 방 한가운데에.', 'ko') + 1);
   });
 
   it('is a line where the line breaks are written', () => {
@@ -42,5 +49,12 @@ describe('widest part of a heading that stays on one line', () => {
     expect(unbrokenWidth('とても長くて一行には入りきらない見出し', 'ja')).toBe(0);
     expect(unbrokenWidth('短い、とても長くて一行には入りきらない見出し', 'ja')).toBeGreaterThan(2);
     expect(unbrokenWidth('', 'en')).toBe(0);
+  });
+
+  it('knows whether every part fits on a line', () => {
+    expect(unbroken('音を、部屋の真ん中に。', 'ja').whole).toBe(true);
+    expect(unbroken('つくる人の見本市', 'ja').whole).toBe(true);
+    expect(unbroken('短い、とても長くて一行には入りきらない見出し', 'ja').whole).toBe(false);
+    expect(unbroken('', 'ja').whole).toBe(false);
   });
 });

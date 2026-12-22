@@ -17,7 +17,7 @@ import {
   type PageLang,
   type WebFont,
 } from '@/site-renderer/fonts';
-import { unbrokenWidth } from '@/site-renderer/measure';
+import { unbroken } from '@/site-renderer/measure';
 import { TEMPLATE_KEYS } from '@/templates';
 import { fontReader, trueTypeOf } from '../../../test/font-reader';
 import { cutFor, fontSheetText, sampleFaces, weightSpans, type FaceFacts } from './css';
@@ -131,7 +131,7 @@ describe('files of the typefaces', () => {
           expect(
             width(cutFor(part.family, weight), word) * (part.size ?? 1),
             `${word} in ${font} ${weight}`,
-          ).toBeLessThan(1.03 * unbrokenWidth(word, 'en', 0, letterWidth(font)));
+          ).toBeLessThan(1.03 * unbroken(word, 'en', 0, letterWidth(font)).widest);
       }
   });
 });
