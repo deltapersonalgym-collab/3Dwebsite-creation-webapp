@@ -1,6 +1,6 @@
 /**
  * Draws the pictures in public/studio (objects, materials, light, finished sets), the first views of
- * the templates in public/stills/templates and the one of voxigon's front page in public/stills/home.
+ * the templates in public/stills/templates and the pictures of voxigon's front page in public/stills/home.
  * They come from the engine of the sites, so what one picks from is what one gets. Run it again after a
  * change to the catalog, the materials, the light, a template or the front page:
  *
@@ -22,6 +22,9 @@ type Stills = {
   templates: readonly TemplateKey[];
   template(key: TemplateKey, kind: StillKind): Promise<View>;
   home(kind: StillKind): Promise<View>;
+  sample(size: number): Promise<View>;
+  pictures(kind: StillKind, picture: View): Promise<View>;
+  closing(kind: StillKind): Promise<View>;
 };
 type View = { source: string; size: number[]; url: string };
 /** Twice the size at which the studio shows them. */
@@ -147,23 +150,49 @@ if (asked('home')) {
     );
     lines.push(`  ${kind}: ${await keep(dir, kind, view)},`);
   }
+  const sample = await page.evaluate(
+    (size) => (window as unknown as { stills: Stills }).stills.sample(size),
+    1400,
+  );
+  lines.push(`  sample: ${await keep(dir, 'sample', sample)},`);
+  for (const kind of STILL_KINDS) {
+    const view = await page.evaluate(
+      ([name, picture]) =>
+        (window as unknown as { stills: Stills }).stills.pictures(
+          name as StillKind,
+          picture as View,
+        ),
+      [kind, sample] as const,
+    );
+    lines.push(`  'pictures-${kind}': ${await keep(dir, `pictures-${kind}`, view)},`);
+  }
+  for (const kind of STILL_KINDS) {
+    const view = await page.evaluate(
+      (name) => (window as unknown as { stills: Stills }).stills.closing(name as StillKind),
+      kind,
+    );
+    lines.push(`  'closing-${kind}': ${await keep(dir, `closing-${kind}`, view)},`);
+  }
   await writeFile(
     path.resolve('src/marketing/stills.ts'),
     `// Written by \`pnpm stills:build home\`. Do not edit.
 import type { Still, StillKind } from '@/site-renderer/scene/stills';
 
+/** The first view, the sample picture, the first of the objects that carry it, and the last view. */
+export type HomeStill = StillKind | 'sample' | \`\${'pictures' | 'closing'}-\${StillKind}\`;
+
 /** What the pictures in public/stills/home were made from, and their sizes. */
-export const HOME_STILLS: Record<StillKind, [hash: string, width: number, height: number]> = {
+export const HOME_STILLS: Record<HomeStill, [hash: string, width: number, height: number]> = {
 ${lines.join('\n')}
 };
 
-export function homeStill(kind: StillKind): Still {
-  const [hash, width, height] = HOME_STILLS[kind];
-  return { url: \`/stills/home/\${kind}-\${hash}.webp\`, width, height };
+export function homeStill(name: HomeStill): Still {
+  const [hash, width, height] = HOME_STILLS[name];
+  return { url: \`/stills/home/\${name}-\${hash}.webp\`, width, height };
 }
 `,
   );
-  console.log('home', STILL_KINDS.length);
+  console.log('home', lines.length);
 }
 await browser.close();
 console.log(`${Math.round(bytes / 1024)} KB`);

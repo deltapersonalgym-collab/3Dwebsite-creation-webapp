@@ -90,11 +90,18 @@ html:has(.mk) {
 }
 
 /* ---- header ---- */
+/*
+ * The bar lets one part in a hundred through. Where the browser puts its layers together without a
+ * graphics chip, a fully opaque bar over a running 3D view also cuts off the lower end of that view.
+ */
+.mk {
+  --mk-bar: rgb(0 0 0 / 0.99);
+}
 .mk-top {
   position: sticky;
   z-index: 20;
   top: 0;
-  background: var(--vx-bg);
+  background: var(--mk-bar);
 }
 .mk[data-over] .mk-top {
   position: fixed;
@@ -108,7 +115,7 @@ html:has(.mk) {
   pointer-events: auto;
 }
 html[data-scrolled] .mk[data-over] .mk-top {
-  background: var(--vx-bg);
+  background: var(--mk-bar);
   pointer-events: auto;
 }
 /* The first view has the same button, and there it is the main one */
@@ -263,4 +270,20 @@ html:not([data-past]) .mk[data-over] .mk-top .mk-button--main:hover {
 }
 .mk-foot p {
   margin: 0 0 0 auto;
+}
+
+/* ---- prices ---- */
+.mk-price__words {
+  color: var(--vx-text-2);
+}
+.mk-price__amount {
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.mk-price__rest {
+  color: var(--vx-text-2);
+  font-size: 13px;
 }

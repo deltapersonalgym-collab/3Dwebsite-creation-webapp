@@ -15,6 +15,8 @@ export interface SceneWatch {
   onEngine?: (engine: SceneEngine | null) => void;
   /** Tells which step of a story is on screen. */
   onStep?: (step: number) => void;
+  /** Where the story stands (0 = first step), read on every scroll, in place of the way of its sections. */
+  progress?: () => number;
   /** Changes to the scene that the visitor made on the page. */
   scene?: Partial<Scene>;
   /** Files of the visitor in place of those of the page, by assetKey(). */
