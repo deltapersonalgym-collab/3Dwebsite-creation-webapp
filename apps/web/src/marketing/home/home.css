@@ -55,6 +55,12 @@
   inset: 72px 24px 88px;
   transform-origin: 0 0;
 }
+.home-stage__studio:focus {
+  outline: none;
+}
+.home-stage__studio:focus-visible::after {
+  border-color: var(--vx-select);
+}
 .home-stage__studio::after {
   position: absolute;
   z-index: 3;
@@ -77,6 +83,9 @@
 .home-stage[data-live]:not([data-at='first']) .home-stage__first {
   opacity: 0;
   pointer-events: none;
+}
+.home-stage[data-live][data-at='open'] .home-stage__first {
+  visibility: hidden;
 }
 .home-stage[data-live] .home-stage__first .site-stage__layer {
   opacity: 0;
@@ -125,6 +134,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 32px;
+  /* Comes in with the last steps, when its place is free */
+  opacity: calc((var(--way, 0) - 0.92) * 12.5);
+}
+.home-stage:is([data-at='first'], [data-at='between']) .home-stage__end {
+  pointer-events: none;
 }
 .home-stage__end p {
   margin: 0;

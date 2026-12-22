@@ -1,6 +1,7 @@
 'use client';
 
 import type { SiteDocument } from '@mirai/site-schema';
+import { useEffect } from 'react';
 import {
   DemoStudio,
   type DemoHandle,
@@ -14,6 +15,8 @@ import { I18nProvider } from '@/i18n/client';
 import type { UiLocale } from '@/i18n/locales';
 import type { Messages } from '@/i18n/messages';
 import type { Stills } from '@/site-renderer/scene/stills';
+import { SitePage } from '@/site-renderer/SitePage';
+import { firstView } from '../home-document';
 
 export type { DemoHandle };
 export interface EditorProps {
@@ -39,6 +42,10 @@ export function Editor({
   onReady,
 }: EditorProps) {
   const scene = site.pages[0]?.scene;
+  // The handles for the 3D are the first thing that appears when it opens
+  useEffect(() => {
+    void import('@/app/app/[orgSlug]/sites/[siteId]/studio/scene/SceneTool');
+  }, []);
   return (
     <I18nProvider locale={lang} messages={texts}>
       <DemoStudio
@@ -51,6 +58,34 @@ export function Editor({
         onReady={onReady}
       />
     </I18nProvider>
+  );
+}
+
+/** The first view again, after the visitor has changed it in the studio. */
+export function ChangedView({
+  handle,
+  document: site,
+  lang,
+  leads,
+}: {
+  handle: DemoHandle;
+  document: SiteDocument;
+  lang: UiLocale;
+  leads: Record<string, string>;
+}) {
+  const doc = firstView(site);
+  return (
+    <SitePage
+      ctx={{
+        doc,
+        page: doc.pages[0]!,
+        lang,
+        mode: 'published',
+        bare: true,
+        assetUrl: handle.assetUrl,
+        pageHref: (id) => leads[id] ?? '#',
+      }}
+    />
   );
 }
 

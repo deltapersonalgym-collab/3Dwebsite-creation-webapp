@@ -17,11 +17,12 @@ import type { SceneEngine } from '@/site-renderer/scene/engine';
 import type { Stills } from '@/site-renderer/scene/stills';
 import { SceneWatchContext } from '@/site-renderer/scene/watch';
 import type * as Studio from './Editor';
-import type { TurnTool } from './turn-tool';
+import type { Turned, TurnTool } from './turn-tool';
 import { eased, overPage, pageIn, stepBack, type Rect, type Size, type View } from './zoom';
 
 /** The studio needs a mouse and room for its panels. home.css asks the same. */
-const ROOMY = '(min-width: 1024px) and (min-height: 560px) and (hover: hover) and (pointer: fine)';
+const ROOMY =
+  '(min-width: 1024px) and (min-height: 560px) and (hover: hover) and (pointer: fine) and (scripting: enabled)';
 const CALM = '(prefers-reduced-motion: reduce)';
 /** Heights of the window that the way back takes. After it the studio stays for a moment (home.css). */
 const TRAVEL = 1.2;
@@ -44,7 +45,12 @@ export interface StageProps {
     keep: string;
     skipEditor: string;
   };
-  links: { signup: string; try: string };
+  /** Where the buttons of the first view lead, by the page they name. */
+  leads: Record<string, string>;
+  /** Of these, the one that opens the studio. */
+  studioAt: string;
+  /** Where somebody goes on with what they have made. */
+  goOn: string;
   /** Texts of the studio's interface. They are fetched only where the studio opens. */
   texts: string;
   /** What follows the stage. */
@@ -58,6 +64,8 @@ const windowSize = (): Size => ({
   width: document.documentElement.clientWidth,
   height: window.innerHeight,
 });
+/** Beside the text and the buttons of the first view everything belongs to the solid. */
+const free = (on: Element) => !!on.closest('.site-scene__stage');
 
 /**
  * The first view of the front page. On computers it is the page on the canvas of the studio: scrolling
@@ -65,17 +73,23 @@ const windowSize = (): Size => ({
  * the view alone, with its 3D.
  */
 export function Stage(props: StageProps) {
-  const { lang, document: site, stills, object, words, links, texts, next, children } = props;
+  const { lang, document: site, stills, object, words, texts, children } = props;
   const section = useRef<HTMLElement>(null);
   const first = useRef<HTMLDivElement>(null);
   const studio = useRef<HTMLDivElement>(null);
   const tool = useRef<TurnTool | null>(null);
-  const handle = useRef<Studio.DemoHandle | null>(null);
   const [mode, setMode] = useState<'studio' | 'view' | null>(null);
   const [loaded, setLoaded] = useState<{ part: typeof Studio; texts: Messages } | null>(null);
+  const [handle, setHandle] = useState<Studio.DemoHandle | null>(null);
   const [screen, setScreen] = useState<Size | null>(null);
-  const [live, setLive] = useState(false);
   const [active, setActive] = useState(false);
+  /** The site as the visitor left it. */
+  const [changed, setChanged] = useState<SiteDocument | null>(null);
+  /** For what runs outside of React. */
+  const now = useRef({ handle, loaded, again: () => {}, open: false });
+  useLayoutEffect(() => {
+    Object.assign(now.current, { handle, loaded });
+  });
 
   useEffect(() => {
     const room = window.matchMedia(ROOMY);
@@ -88,29 +102,29 @@ export function Stage(props: StageProps) {
 
   /* ---- the solid: turned by hand on both kinds of screens ---- */
 
-  const played = useRef(false);
+  const opening = useRef<Promise<void> | null>(null);
   const attach = useCallback(
     async (engine: SceneEngine | null) => {
       if (engine && tool.current?.engine === engine) return;
       tool.current?.dispose();
       tool.current = null;
-      const area = first.current?.querySelector<HTMLElement>('.site-scene__stage');
-      if (!engine || !area) return;
+      if (!engine) return;
       const { TurnTool } = await import('./turn-tool');
-      if (tool.current || !area.isConnected) return;
-      const done = (rotation: [number, number, number]) => {
-        if (!handle.current || !part.current) return false;
-        part.current.saveTurn(handle.current, object, rotation);
+      const area = first.current;
+      if (tool.current || !area) return;
+      const done = (rotation: Turned) => {
+        const { handle, loaded } = now.current;
+        if (!handle || !loaded) return false;
+        loaded.part.saveTurn(handle, object, rotation);
         return true;
       };
-      const turns = (tool.current = new TurnTool(engine, { area, id: object, done }));
-      if (played.current) return;
-      played.current = true;
-      if (!window.matchMedia(CALM).matches) turns.play();
+      const turns = (tool.current = new TurnTool(engine, { area, free, id: object, done }));
+      if (now.current.open) turns.enabled = false;
+      else if (!opening.current)
+        opening.current = window.matchMedia(CALM).matches ? Promise.resolve() : turns.play();
     },
     [object],
   );
-  const part = useRef<typeof Studio | null>(null);
   const watch = useMemo(
     () => ({
       hold: mode !== 'view',
@@ -133,49 +147,39 @@ export function Stage(props: StageProps) {
     let gone = false;
     const words = fetch(texts).then((r) => (r.ok ? (r.json() as Promise<Messages>) : null));
     Promise.all([import('./Editor'), words]).then(
-      ([module, messages]) => {
+      ([part, messages]) => {
         if (gone) return;
-        if (!messages) return setMode('view');
-        part.current = module;
-        setLoaded({ part: module, texts: messages });
+        if (messages) setLoaded({ part, texts: messages });
+        else setMode('view');
       },
       () => !gone && setMode('view'),
     );
     return () => {
       gone = true;
-      handle.current = null;
-      part.current = null;
       setLoaded(null);
-      setLive(false);
+      setHandle(null);
       setActive(false);
+      setChanged(null);
     };
   }, [mode, texts]);
-
-  const again = useRef(() => {});
-  const ready = useCallback(
-    (now: Studio.DemoHandle) => {
-      handle.current = now;
-      now.onLayout(() => again.current());
-      setLive(true);
-      void attach(now.engine());
-    },
-    [attach],
-  );
+  useEffect(() => {
+    if (!handle) return;
+    void attach(handle.engine());
+    return handle.onLayout(() => now.current.again());
+  }, [handle, attach]);
 
   /* ---- the way back ---- */
 
-  const isLive = useRef(live);
-  isLive.current = live;
   useLayoutEffect(() => {
     const [root, view, box] = [section.current, first.current, studio.current];
     if (mode !== 'studio' || !root || !view || !box) return;
+    const state = now.current;
     const calm = window.matchMedia(CALM);
     let place: Rect = { x: 0, y: 0, width: 0, height: 0 };
     let size = windowSize();
     let shown = -1;
     let frame = 0;
     let last = 0;
-    let open = false;
 
     const measure = () => {
       size = windowSize();
@@ -185,9 +189,7 @@ export function Stage(props: StageProps) {
         width: box.offsetWidth,
         height: box.offsetHeight,
       };
-      setScreen((was) =>
-        was?.width === size.width && was.height === size.height ? was : { ...size },
-      );
+      setScreen((s) => (s?.width === size.width && s.height === size.height ? s : { ...size }));
     };
     const target = () => {
       const way = -root.getBoundingClientRect().top / (size.height * TRAVEL);
@@ -197,21 +199,30 @@ export function Stage(props: StageProps) {
     const draw = (t: number) => {
       shown = t;
       const way = eased(t);
-      const page = (isLive.current && handle.current?.frameBox()) || pageIn(place, size);
+      const page = state.handle?.frameBox() ?? pageIn(place, size);
       const back = stepBack(place, page, size, way);
       box.style.transform = way >= 1 ? '' : css(back);
       view.style.transform = way <= 0 ? '' : css(overPage(place, page, size, back));
       root.dataset.at = way <= 0 ? 'first' : way >= 1 ? 'open' : 'between';
-      root.style.setProperty('--way', String(way));
+      root.style.setProperty('--way', way.toFixed(4));
       tool.current?.repaint();
-      const opens = isLive.current && (open ? t > CLOSES : t >= 1);
-      if (opens !== open) setActive((open = opens));
+      const opens = !!state.handle && (state.open ? t > CLOSES : t >= 1);
+      if (opens === state.open) return;
+      state.open = opens;
+      if (!opens) {
+        // What the visitor has made stays. Where they were in the studio does not
+        const { doc } = state.handle!.store.get();
+        setChanged(doc === site ? null : doc);
+        void state.handle!.settle().then(() => attach(state.handle?.engine() ?? null));
+        if (tool.current) tool.current.enabled = true;
+      }
+      setActive(opens);
     };
-    const step = (now: number) => {
+    const step = (at: number) => {
       frame = 0;
       const to = target();
-      const since = Math.min(64, Math.max(0, now - last));
-      last = now;
+      const since = Math.min(64, Math.max(0, at - last));
+      last = at;
       let t = shown < 0 || calm.matches ? to : shown + (to - shown) * (1 - Math.exp(-since / LAG));
       if (Math.abs(to - t) < 0.0005) t = to;
       if (t !== shown) draw(t);
@@ -227,7 +238,7 @@ export function Stage(props: StageProps) {
       draw(shown);
       go();
     };
-    again.current = () => draw(shown);
+    state.again = () => draw(shown);
 
     measure();
     draw(target());
@@ -237,30 +248,40 @@ export function Stage(props: StageProps) {
       cancelAnimationFrame(frame);
       window.removeEventListener('scroll', go);
       window.removeEventListener('resize', resize);
-      again.current = () => {};
+      state.again = () => {};
+      state.open = false;
       box.style.transform = view.style.transform = '';
       delete root.dataset.at;
     };
-  }, [mode]);
-  // The real studio takes the place of its outline where it stands
+  }, [mode, site, attach]);
+  // The real studio takes the place of its outline where that stands
   useLayoutEffect(() => {
-    if (live) again.current();
-  }, [live]);
+    if (handle) now.current.again();
+  }, [handle]);
 
-  // The rings belong to whoever is in charge
+  // The rings go over to the studio, once the solid has come to rest
   useEffect(() => {
-    const [turns, now] = [tool.current, handle.current];
-    if (!now) return;
-    if (active) {
-      now.select({ kind: 'object', objectId: object });
-      const off = setTimeout(() => {
-        if (tool.current) tool.current.enabled = false;
-      }, 60);
-      return () => clearTimeout(off);
-    }
-    void attach(now.engine());
-    if (turns) turns.enabled = true;
-  }, [active, object, attach]);
+    if (!active || !handle) return;
+    let over = false;
+    void opening.current?.then(async () => {
+      if (over) return;
+      handle.select({ kind: 'object', objectId: object });
+      handle.setMode('turn');
+      // The studio needs a moment to draw its own. For that long they lie on each other
+      await new Promise((ok) => setTimeout(ok, 500));
+      if (!over && tool.current) tool.current.enabled = false;
+    });
+    return () => {
+      over = true;
+    };
+  }, [active, handle, object]);
+
+  /** Whoever comes with the keyboard goes on from inside the studio. */
+  const byKeyboard = useRef(false);
+  useEffect(() => {
+    if (active && byKeyboard.current) studio.current?.focus({ preventScroll: true });
+    byKeyboard.current = false;
+  }, [active]);
 
   const toStudio = () => {
     const root = section.current;
@@ -268,37 +289,63 @@ export function Stage(props: StageProps) {
     const top = window.scrollY + root.getBoundingClientRect().top + window.innerHeight * TRAVEL;
     window.scrollTo({
       top: Math.ceil(top) + 1,
-      behavior: window.matchMedia(CALM).matches ? 'auto' : 'smooth',
+      behavior: window.matchMedia(CALM).matches ? 'instant' : 'smooth',
     });
   };
+  const plain = (e: MouseEvent) =>
+    e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
   const follow = (e: MouseEvent) => {
     const link = (e.target as Element).closest('a');
-    const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
-    if (mode !== 'studio' || !plain || link?.getAttribute('href') !== links.try) return;
+    if (mode !== 'studio' || !plain(e) || link?.getAttribute('href') !== props.studioAt) return;
     e.preventDefault();
+    byKeyboard.current = e.detail === 0;
     toStudio();
   };
+  const [leaving, setLeaving] = useState(false);
+  const goOn = async (e: MouseEvent) => {
+    if (!handle || !plain(e)) return;
+    e.preventDefault();
+    if (leaving) return;
+    setLeaving(true);
+    // Where the browser stores nothing, the account begins empty
+    await handle.keep().catch(() => false);
+    window.location.assign(props.goOn);
+    setLeaving(false);
+  };
 
+  const Part = loaded?.part;
   return (
     <section
       ref={section}
       className="home-stage"
       data-mode={mode ?? undefined}
-      data-live={live ? '' : undefined}
+      data-live={handle ? '' : undefined}
     >
       <div className="home-stage__pin">
         <div ref={first} className="home-stage__first" onClick={follow}>
-          <SceneWatchContext value={watch}>{children}</SceneWatchContext>
+          <SceneWatchContext value={watch}>
+            {Part && handle && changed ? (
+              <Part.ChangedView
+                handle={handle}
+                document={changed}
+                lang={lang}
+                leads={props.leads}
+              />
+            ) : (
+              children
+            )}
+          </SceneWatchContext>
         </div>
-        <a className="mk-skip" href={next}>
+        <a className="mk-skip" href={props.next}>
           {words.skipEditor}
         </a>
         <div
           ref={studio}
           className="home-stage__studio"
           role="region"
+          tabIndex={-1}
           aria-label={words.editor}
-          aria-busy={mode === 'studio' && !live ? true : undefined}
+          aria-busy={mode === 'studio' && !handle ? true : undefined}
         >
           <div className="home-ghost" aria-hidden="true">
             <i />
@@ -306,24 +353,24 @@ export function Stage(props: StageProps) {
             <i />
             <i />
           </div>
-          {loaded && screen && (
-            <loaded.part.Editor
+          {Part && screen && (
+            <Part.Editor
               lang={lang}
               document={site}
               stills={stills}
               texts={loaded.texts}
               screen={screen}
               active={active}
-              onReady={ready}
+              onReady={setHandle}
             />
           )}
         </div>
         <div className="home-stage__end" onFocus={toStudio}>
           <p>
-            <strong>{live ? words.caption : words.loading}</strong>
-            {live && <span>{words.captionText}</span>}
+            <strong>{handle ? words.caption : words.loading}</strong>
+            {handle && <span>{words.captionText}</span>}
           </p>
-          <a className="mk-button mk-button--main" href={links.signup}>
+          <a className="mk-button mk-button--main" href={props.goOn} onClick={goOn}>
             {words.keep}
           </a>
         </div>

@@ -16,13 +16,16 @@ const GLIDE = 0.4;
 /** Length of the one movement that nobody asked for, in seconds. */
 const OPENING = 3.6;
 
+export type Turned = [number, number, number];
 export interface TurnHost {
   /** Lies over the picture of the engine and takes the presses. */
   area: HTMLElement;
+  /** Whether a press on this element is meant for the solid. */
+  free(on: Element): boolean;
   /** The object to turn. */
   id: string;
   /** Called when it has come to rest. Angles in degrees. True: the engine will be told, let go of it. */
-  done?: (rotation: [number, number, number]) => boolean;
+  done?: (rotation: Turned) => boolean;
 }
 
 type Drag =
@@ -38,7 +41,9 @@ export class TurnTool {
   /** Radians per second about the axes of the screen: upright, and from side to side. */
   private readonly speed = new Vector2();
   private frame = 0;
-  private open = true;
+  private on = true;
+  /** Where the solid stood before it began to turn by itself. */
+  private opening: { start: Quaternion; ended(): void } | null = null;
 
   constructor(
     readonly engine: SceneEngine,
@@ -48,32 +53,32 @@ export class TurnTool {
     this.marks = turnMarks(this.at);
     this.offFrame = this.at.onFrame(() => {
       const node = this.node();
-      if (this.open && node) this.marks.draw(node);
+      if (this.on && node) this.marks.draw(node);
     });
     const { area } = host;
-    const on = <K extends keyof HTMLElementEventMap>(
+    const listen = <K extends keyof HTMLElementEventMap>(
       name: K,
       run: (e: HTMLElementEventMap[K]) => void,
     ) => area.addEventListener(name, run, { capture: true, signal: this.off.signal });
-    on('pointerdown', (e) => this.down(e));
-    on('pointermove', (e) => this.move(e));
-    on('pointerup', (e) => this.up(e));
-    on('pointercancel', (e) => this.up(e));
-    on('pointerleave', () => this.hover(null));
+    listen('pointerdown', (e) => this.down(e));
+    listen('pointermove', (e) => this.move(e));
+    listen('pointerup', (e) => this.up(e));
+    listen('pointercancel', (e) => this.up(e));
+    area.addEventListener('pointerleave', () => this.hover(null), { signal: this.off.signal });
     this.at.paint();
   }
 
   /** While it is off, nothing is drawn and no press is taken. */
   set enabled(on: boolean) {
-    if (this.open === on) return;
-    this.open = on;
+    if (this.on === on) return;
+    this.on = on;
     if (!on) this.rest();
     this.at.paint();
   }
 
   /** The picture has another size on screen. Lines keep their width, so they are drawn again. */
   repaint() {
-    this.at.paint();
+    if (this.on) this.at.paint();
   }
 
   dispose() {
@@ -85,26 +90,29 @@ export class TurnTool {
     this.marks.dispose();
   }
 
-  /** One turn about its own axis, which ends where it began. */
-  play() {
-    const node = this.take();
-    if (!node || this.drag) return;
+  /**
+   * One turn about its own axis, which ends where it began. The promise ends with it, whatever
+   * ended it.
+   */
+  play(): Promise<void> {
+    const node = this.drag ? null : this.take();
+    if (!node) return Promise.resolve();
     const start = node.quaternion.clone();
     const by = new Quaternion();
     const up = new Vector3(0, 1, 0);
     let from = 0;
-    this.light('y');
-    this.run((now) => {
-      from ||= now;
-      const t = Math.min(1, (now - from) / 1000 / OPENING);
-      // Slow at both ends, longer at the second
-      const eased = 1 - (1 - t ** 1.6) ** 3;
-      node.quaternion.copy(start).multiply(by.setFromAxisAngle(up, eased * Math.PI * 2));
-      if (t < 1) return true;
-      node.quaternion.copy(start);
-      this.light(null);
-      this.give(node);
-      return false;
+    return new Promise((ended) => {
+      this.opening = { start, ended };
+      this.light('y');
+      this.run((now) => {
+        from ||= now;
+        const t = Math.min(1, (now - from) / 1000 / OPENING);
+        // Slow at both ends, longer at the second
+        const eased = 1 - (1 - t ** 1.6) ** 3;
+        node.quaternion.copy(start).multiply(by.setFromAxisAngle(up, eased * Math.PI * 2));
+        if (t >= 1) this.endOpening(true);
+        return t < 1;
+      });
     });
   }
 
@@ -123,13 +131,28 @@ export class TurnTool {
   }
   private give(node: Object3D) {
     const { x, y, z } = node.rotation;
-    if (!this.host.done?.([x * DEGREES, y * DEGREES, z * DEGREES])) return;
-    // The new angles need two frames to reach the engine
+    if (this.host.done?.([x * DEGREES, y * DEGREES, z * DEGREES])) this.release();
+  }
+  /** What has been told to the engine needs two frames to get there. */
+  private release() {
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         if (!this.drag && !this.frame) this.at.hold(null);
       }),
     );
+  }
+  /** Nothing has been changed by it, so there is nothing to tell. */
+  private endOpening(back: boolean) {
+    const { opening } = this;
+    if (!opening) return;
+    this.opening = null;
+    const node = this.node();
+    if (back && node) {
+      node.quaternion.copy(opening.start);
+      this.light(null);
+      this.at.hold(null);
+    }
+    opening.ended();
   }
   private turn(node: Object3D, axis: Vector3, angle: number) {
     turned(node, node.getWorldQuaternion(new Quaternion()), axis, angle, node.quaternion);
@@ -165,7 +188,8 @@ export class TurnTool {
     this.marks.rings.held = false;
     this.light(null);
     const node = this.node();
-    if (moving && node) this.give(node);
+    if (this.opening) this.endOpening(true);
+    else if (moving && node) this.give(node);
   }
   private glide(node: Object3D) {
     let last = performance.now();
@@ -198,11 +222,12 @@ export class TurnTool {
   }
   private hover(e: PointerEvent | null) {
     if (this.drag || this.frame) return;
-    const ring = e && this.node() ? this.ring(e) : null;
+    const over = !!e && this.host.free(e.target as Element) && !!this.node();
+    const ring = over ? this.ring(e) : null;
     this.light(ring?.axis ?? null);
     const r = this.at.renderer.domElement.getBoundingClientRect();
     const solid =
-      !!e &&
+      over &&
       !ring &&
       this.engine.pick(
         ((e.clientX - r.left) / r.width) * 2 - 1,
@@ -212,12 +237,12 @@ export class TurnTool {
   }
 
   private down(e: PointerEvent) {
-    // Links, buttons and text that can be selected keep their presses
-    if (!this.open || e.button !== 0 || !e.isPrimary) return;
+    if (!this.on || e.button !== 0 || !e.isPrimary || !this.host.free(e.target as Element)) return;
     const node = this.take();
     if (!node) return;
     // The view of the page would turn as well
     e.stopPropagation();
+    this.endOpening(false);
     const ring = this.ring(e);
     this.speed.set(0, 0);
     if (ring) {
@@ -241,7 +266,7 @@ export class TurnTool {
   private move(e: PointerEvent) {
     const { drag } = this;
     if (!drag) {
-      if (this.open && e.pointerType !== 'touch') this.hover(e);
+      if (this.on && e.pointerType !== 'touch') this.hover(e);
       return;
     }
     const node = this.node();

@@ -111,6 +111,15 @@ html[data-scrolled] .mk[data-over] .mk-top {
   background: var(--vx-bg);
   pointer-events: auto;
 }
+/* The first view has the same button, and there it is the main one */
+html:not([data-past]) .mk[data-over] .mk-top .mk-button--main {
+  border-color: var(--vx-line-strong);
+  background: none;
+  color: var(--vx-text);
+}
+html:not([data-past]) .mk[data-over] .mk-top .mk-button--main:hover {
+  border-color: var(--vx-text-2);
+}
 .mk-top__in {
   display: flex;
   align-items: center;

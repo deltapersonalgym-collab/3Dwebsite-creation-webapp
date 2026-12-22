@@ -52,7 +52,7 @@ export const TEXTS = defineMessages({
         },
         object: {
           heading: '立体を動かす',
-          body: '黒い立体をつかんで動かします。向きと大きさは、立体の上の帯で切り替えます。',
+          body: '黒い立体をつかんで動かします。向きと大きさは、下の帯で切り替えます。',
         },
         material: {
           heading: '材質と光を替える',
@@ -327,7 +327,7 @@ export const TEXTS = defineMessages({
         },
         object: {
           heading: 'Move the shape',
-          body: 'Take hold of the black shape and drag it. The bar above it switches to turning and sizing.',
+          body: 'Take hold of the black shape and drag it. The bar below it switches to turning and sizing.',
         },
         material: {
           heading: 'Change material and light',
@@ -602,7 +602,7 @@ export const TEXTS = defineMessages({
         },
         object: {
           heading: '입체 움직이기',
-          body: '검은 입체를 잡아서 끌어 보세요. 방향과 크기는 입체 위의 막대에서 바꿉니다.',
+          body: '검은 입체를 잡아서 끌어 보세요. 방향과 크기는 아래 막대에서 바꿉니다.',
         },
         material: {
           heading: '재질과 빛 바꾸기',

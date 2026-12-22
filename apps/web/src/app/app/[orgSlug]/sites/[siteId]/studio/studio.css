@@ -2398,8 +2398,9 @@ span.vx-twisty {
 .vx-hint {
   max-width: min(440px, 100%);
   padding: 3px 9px;
-  color: #ffffff;
-  background: rgb(0 0 0 / 0.72);
+  color: var(--vx-text);
+  background: #161616;
+  border: 1px solid var(--vx-line-strong);
   border-radius: var(--vx-radius-s);
   font-size: 11px;
   text-align: center;

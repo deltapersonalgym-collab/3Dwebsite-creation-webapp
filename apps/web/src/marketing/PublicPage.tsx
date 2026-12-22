@@ -4,7 +4,6 @@ import { Logo } from '@/components/Brand';
 import { Icon } from '@/components/Icon';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { languageLinks } from '@/lib/public-pages';
-import { readAuthCookie } from '@/server/http';
 import { HEADLINE_FONTS } from './headline-fonts';
 import { HeaderTone } from './HeaderTone';
 import { LanguageMenu } from './LanguageMenu';
@@ -17,7 +16,7 @@ import './marketing.css';
  * Header and footer of the public pages. All links between them load a new document: the pages with
  * 3D have another security policy than the others (server/security-headers.ts).
  */
-export async function PublicPage({
+export function PublicPage({
   place,
   over = false,
   children,
@@ -27,10 +26,8 @@ export async function PublicPage({
   over?: boolean;
   children: ReactNode;
 }) {
-  const { locale, path, href } = place;
+  const { locale, path, href, known } = place;
   const { header, footer } = textsOf(locale);
-  // Whether the login is still good is for the workspace to find out
-  const known = !!(await readAuthCookie('session'));
   preload(HEADLINE_FONTS[locale].url, {
     as: 'font',
     type: 'font/woff2',

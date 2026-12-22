@@ -90,7 +90,11 @@ export const canvas = defineMessages({
       turn: '回転',
       size: '大きさ',
       sceneHint: 'ドラッグで向き、Shiftを押すと位置、{mod}を押しながらスクロールで距離',
-      objectHint: 'つかんで動かします。何もない所をドラッグすると、見る向きだけ変わります。',
+      objectHint: {
+        move: 'つかんで動かします。何もない所をドラッグすると、見る向きだけ変わります。',
+        turn: '輪をつかんで回します。何もない所をドラッグすると、見る向きだけ変わります。',
+        size: '四角をつかんで大きさを変えます。何もない所をドラッグすると、見る向きだけ変わります。',
+      },
     },
     band: {
       offline: 'サーバーにつながりません。{count}件の変更をこの画面に残しています。',
@@ -205,7 +209,11 @@ export const canvas = defineMessages({
       size: 'Scale',
       sceneHint:
         'Drag to turn, hold Shift to shift the picture, hold {mod} and scroll for distance',
-      objectHint: 'Drag the object to move it. Dragging empty space only changes your view.',
+      objectHint: {
+        move: 'Drag the object to move it. Dragging empty space only changes your view.',
+        turn: 'Drag a ring to turn the object. Dragging empty space only changes your view.',
+        size: 'Drag a square to resize the object. Dragging empty space only changes your view.',
+      },
     },
     band: {
       offline:
@@ -321,7 +329,11 @@ export const canvas = defineMessages({
       turn: '회전',
       size: '크기',
       sceneHint: '드래그하면 방향, Shift를 누르면 위치, {mod}를 누르고 스크롤하면 거리',
-      objectHint: '잡아서 움직입니다. 빈 곳을 드래그하면 보는 방향만 바뀝니다.',
+      objectHint: {
+        move: '잡아서 움직입니다. 빈 곳을 드래그하면 보는 방향만 바뀝니다.',
+        turn: '고리를 잡고 돌립니다. 빈 곳을 드래그하면 보는 방향만 바뀝니다.',
+        size: '사각형을 잡고 크기를 바꿉니다. 빈 곳을 드래그하면 보는 방향만 바뀝니다.',
+      },
     },
     band: {
       offline: '서버에 연결할 수 없습니다. 변경 {count}건을 이 화면에 보관하고 있습니다.',

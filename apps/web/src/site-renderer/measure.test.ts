@@ -19,6 +19,20 @@ describe('widest part of a heading that stays on one line', () => {
     );
   });
 
+  it('is a line where the line breaks are written', () => {
+    const words = unbrokenWidth('Build your website in 3D.', 'en');
+    const lines = unbrokenWidth('Build your\nwebsite in 3D.', 'en');
+    expect(lines).toBeGreaterThan(words + 2);
+    expect(unbrokenWidth('website in 3D.\nBuild your', 'en')).toBe(lines);
+    // The words of a line that is too long
+    expect(unbrokenWidth('Short\nA second line that is far too long', 'en')).toBeCloseTo(
+      unbrokenWidth('second', 'en'),
+    );
+    expect(unbrokenWidth('短い、\nとても長くて一行には入りきらない見出し', 'ja')).toBeCloseTo(
+      unbrokenWidth('短い、', 'ja'),
+    );
+  });
+
   it('counts the letter spacing', () => {
     expect(unbrokenWidth('見本', 'ja', 0.1)).toBeCloseTo(unbrokenWidth('見本', 'ja') + 0.2 * 1.03);
     expect(unbrokenWidth('sample', 'en', -0.03)).toBeLessThan(unbrokenWidth('sample', 'en'));

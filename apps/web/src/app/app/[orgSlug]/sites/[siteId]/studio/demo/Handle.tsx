@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import type { AssetRef } from '@mirai/site-schema';
 import type { SceneEngine } from '@/site-renderer/scene/engine';
 import { useStudio } from '../context';
 import type { Device, Selection } from '../model';
@@ -13,6 +14,8 @@ import type { Keeper } from './keeper';
 /** What the page around an embedded studio can do with it. */
 export interface DemoHandle {
   store: EditorStore;
+  /** Address of a picture or a model that the site uses. */
+  assetUrl(ref: AssetRef): string | null;
   /** The 3D on the canvas. Ask again each time: another page or device has another one. */
   engine(): SceneEngine | null;
   /** For example `{ kind: 'object', objectId }`, or null. */
@@ -74,6 +77,7 @@ export function Handle({
   }, [root]);
   const [handle] = useState<DemoHandle>(() => ({
     store: s.store,
+    assetUrl: (ref) => s.backend.files.url(ref),
     engine: () => now.current.s.engine.current,
     select: (selection) => now.current.s.select(selection),
     setDevice: (device) => now.current.s.setDevice(device),

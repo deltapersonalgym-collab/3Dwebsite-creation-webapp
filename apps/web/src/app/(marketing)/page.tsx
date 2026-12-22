@@ -1,4 +1,4 @@
-import { messagesAddress } from '@/i18n/messages-address';
+import { studioTextsAddress } from '@/marketing/studio-texts';
 import {
   firstView,
   HOME_OBJECT,
@@ -19,7 +19,7 @@ export const generateMetadata = () => metadataOf('/', (locale) => textsOf(locale
 
 export default async function HomePage() {
   const place = await placeOf('/');
-  const { locale, href } = place;
+  const { locale, href, known } = place;
   const { stage } = textsOf(locale);
   const site = homeDocument(locale);
   const first = firstView(site);
@@ -36,8 +36,10 @@ export default async function HomePage() {
         stills={stills}
         object={HOME_OBJECT}
         words={stage}
-        links={{ signup: href('/signup'), try: href('/try') }}
-        texts={messagesAddress(locale)}
+        leads={leads}
+        studioAt={leads[HOME_TRY]!}
+        goOn={known ? '/app?new=1' : href('/signup')}
+        texts={studioTextsAddress(locale)}
         next="#templates"
       >
         <SitePage

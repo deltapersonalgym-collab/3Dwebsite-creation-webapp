@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { UI_LOCALE_COOKIE, UI_LOCALE_LABELS, UI_LOCALES, type UiLocale } from '@/i18n/locales';
+import { UI_LOCALE_LABELS, UI_LOCALES, uiLocaleCookie, type UiLocale } from '@/i18n/locales';
 
 /** The same page in the other languages. Works as a list of links without JavaScript. */
 export function LanguageMenu({
@@ -52,7 +52,7 @@ export function LanguageMenu({
               aria-current={l === current ? 'true' : undefined}
               // The next visit without a language in the address starts in this one
               onClick={() => {
-                document.cookie = `${UI_LOCALE_COOKIE}=${l}; path=/; max-age=${400 * 24 * 3600}; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`;
+                document.cookie = uiLocaleCookie(l);
               }}
             >
               {UI_LOCALE_LABELS[l]}

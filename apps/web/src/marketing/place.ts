@@ -5,6 +5,7 @@ import { addressLocale, getUiLocale } from '@/i18n/server';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { inLanguage, languageLinks } from '@/lib/public-pages';
 import { getConfig } from '@/server/config';
+import { readAuthCookie } from '@/server/http';
 
 /** Which public page this is, and in which language. */
 export interface Place {
@@ -12,6 +13,8 @@ export interface Place {
   path: string;
   /** Links stay in the language that the address names, and leave it open where the address does. */
   href(path: string): string;
+  /** The visitor has logged in before. Whether that still counts is for the workspace to find out. */
+  known: boolean;
 }
 
 export async function placeOf(path: string): Promise<Place> {
@@ -20,6 +23,7 @@ export async function placeOf(path: string): Promise<Place> {
     locale: named ?? (await getUiLocale()),
     path,
     href: (to) => (named ? inLanguage(named, to) : to),
+    known: !!(await readAuthCookie('session')),
   };
 }
 
