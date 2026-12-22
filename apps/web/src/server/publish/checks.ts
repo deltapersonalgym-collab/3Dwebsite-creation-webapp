@@ -18,6 +18,9 @@ export interface AssetLookupEntry {
   versions: Map<number, AssetVersion>;
 }
 
+/** Where collectAssetRefs() names a 3D file: the model of the scene, and a model placed as an object */
+const MODEL_LOCATIONS = new Set(['3Dモデル', '3Dの物']);
+
 /** 参照された素材の版（版の固定がなければ現在の版） */
 export function resolveVersion(
   entry: AssetLookupEntry | undefined,
@@ -88,7 +91,7 @@ export function runPublishChecks(
       });
       continue;
     }
-    const expected = use.location === '3Dモデル' ? 'model' : 'image';
+    const expected = MODEL_LOCATIONS.has(use.location) ? 'model' : 'image';
     if (entry.asset.kind !== expected) {
       checks.push({
         level: 'error',

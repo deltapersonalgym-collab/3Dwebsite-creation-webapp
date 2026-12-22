@@ -29,6 +29,8 @@ export const demo = defineMessages({
       notUndoable: 'この版は取り消せません。戻したい版を選んでください。',
     },
     account: {
+      /** Two sentences in a row */
+      text: '{why}{goesAlong}',
       goesAlong: '今のサイトは、画像も含めて引き継がれます。',
       staysBehind: 'ただし、このブラウザには保存できないため、今のサイトは引き継げません。',
       signUp: '新規登録',
@@ -101,6 +103,7 @@ export const demo = defineMessages({
       notUndoable: 'This version cannot be undone. Restore an earlier one instead.',
     },
     account: {
+      text: '{why} {goesAlong}',
       goesAlong: 'Your site comes with you, pictures included.',
       staysBehind: 'This browser cannot store your site, though, so it will not come with you.',
       signUp: 'Create an account',
@@ -173,6 +176,7 @@ export const demo = defineMessages({
       notUndoable: '이 버전은 취소할 수 없습니다. 되돌릴 버전을 선택하세요.',
     },
     account: {
+      text: '{why} {goesAlong}',
       goesAlong: '지금 만든 사이트는 이미지까지 그대로 이어집니다.',
       staysBehind: '다만 이 브라우저에는 저장할 수 없어서 지금 만든 사이트는 이어지지 않습니다.',
       signUp: '회원가입',

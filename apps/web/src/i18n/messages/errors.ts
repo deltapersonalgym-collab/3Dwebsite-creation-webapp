@@ -68,6 +68,9 @@ export const errors = defineMessages({
       '無料の枠で1回の依頼に使える上限を超えるため、AIの処理を止めました。下書きは変わっていません。対象を絞った短い依頼にして、もう一度お試しください',
     ai_free_allowance_unavailable:
       '有料の契約のない組織では、いまAIの無料の枠を提供していません。AIは有料の契約のある組織で使えます。手動の編集・保存は続けられます',
+    document_invalid: 'サイトのデータに読み取れない部分があるため、作成できませんでした',
+    asset_missing:
+      'サイトで使っている素材の一部が見つからないため、作成できませんでした。もう一度お試しください',
     ai_stale: 'この部品はAIへの依頼の後に変更されたため、AIの提案を適用しませんでした',
     ai_not_proposed: 'この提案は適用・破棄済みか、まだ準備ができていません',
     approval_required: '公開には承認が必要です',
@@ -208,6 +211,8 @@ export const errors = defineMessages({
       'The AI request was stopped because it would exceed the amount one free-allowance request may use. Your draft is unchanged. Try a shorter request with a narrower target.',
     ai_free_allowance_unavailable:
       'A free AI allowance is not currently offered for organizations without a paid plan. AI is available in organizations with a paid plan. You can keep editing and saving manually.',
+    document_invalid: 'Part of the site data could not be read, so the site was not created.',
+    asset_missing: 'Some files of the site could not be found, so it was not created. Try again.',
     ai_stale: 'This part changed after you asked the AI, so the suggestion was not applied.',
     ai_not_proposed: 'This suggestion was already applied or discarded, or is not ready yet.',
     approval_required: 'Publishing requires approval.',
@@ -349,6 +354,9 @@ export const errors = defineMessages({
       '무료 한도에서 요청 1건이 쓸 수 있는 금액을 넘게 되어 AI 처리를 중지했습니다. 초안은 바뀌지 않았습니다. 대상을 좁힌 짧은 요청으로 다시 시도하세요.',
     ai_free_allowance_unavailable:
       '유료 계약이 없는 조직에는 현재 무료 AI 한도를 제공하지 않습니다. AI는 유료 계약이 있는 조직에서 사용할 수 있습니다. 수동 편집·저장은 계속할 수 있습니다.',
+    document_invalid: '사이트 데이터에 읽을 수 없는 부분이 있어 사이트를 만들지 못했습니다.',
+    asset_missing:
+      '사이트에서 쓰는 파일 일부를 찾을 수 없어 만들지 못했습니다. 다시 시도해 주세요.',
     ai_stale: 'AI에 요청한 뒤 이 부품이 변경되어 AI 제안을 적용하지 않았습니다.',
     ai_not_proposed: '이미 적용 또는 버린 제안이거나 아직 준비되지 않았습니다.',
     approval_required: '공개하려면 승인이 필요합니다.',

@@ -10,7 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { fixedArea } from './fixed';
 import { Icon, type IconName } from './Icon';
 import './iconbtn.css';
@@ -177,6 +177,8 @@ export type MenuItem =
       blank?: boolean;
       run?: () => void;
     }
+  /** Opens another list in the place of this one. */
+  | { label: string; items: MenuItem[] }
   | 'line';
 
 /** A button that opens a list of actions. */
@@ -222,11 +224,43 @@ export function MenuButton({
 }
 
 export function MenuList({ items, onDone }: { items: MenuItem[]; onDone: () => void }) {
-  const marks = items.some((i) => i !== 'line' && i.checked !== undefined);
+  const list = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const inner = open === null ? null : items[open];
+  const inside = inner && inner !== 'line' && 'items' in inner ? inner : null;
+  const swap = (to: number | null) => {
+    flushSync(() => setOpen(to));
+    list.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+  };
+  const shown = inside?.items ?? items;
+  const marks = shown.some((i) => i !== 'line' && 'checked' in i && i.checked !== undefined);
   return (
-    <div className="vx-menulist">
-      {items.map((it, i) => {
+    <div ref={list} className="vx-menulist">
+      {inside && (
+        <>
+          <button type="button" role="menuitem" onClick={() => swap(null)}>
+            <Icon name="chevronLeft" size={14} />
+            <span className="vx-menulist__label">{inside.label}</span>
+          </button>
+          <hr />
+        </>
+      )}
+      {shown.map((it, i) => {
         if (it === 'line') return <hr key={i} />;
+        if ('items' in it)
+          return (
+            <button
+              key={i}
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              onClick={() => swap(i)}
+            >
+              {marks && <span className="vx-menulist__mark" />}
+              <span className="vx-menulist__label">{it.label}</span>
+              <Icon name="chevronRight" size={14} />
+            </button>
+          );
         const body = (
           <>
             {marks && (
