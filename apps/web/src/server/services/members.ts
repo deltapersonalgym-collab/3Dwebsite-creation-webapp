@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { enforceLimit } from '../billing/usage';
+import { enforceFeature, enforceLimit } from '../billing/usage';
 import { randomToken, sha256 } from '../auth/crypto';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
@@ -52,6 +52,10 @@ export async function updateOrg(ctx: OrgContext, raw: unknown) {
         .from(organizations)
         .where(eq(organizations.id, ctx.orgId))
         .for('update');
+      // Switching the requirement on needs the plan (T-81). A requirement that is in force stays in force after a
+      // downgrade, until an owner or admin switches it off
+      if (input.requirePublishApproval && !before?.requirePublishApproval)
+        await enforceFeature(tx, ctx.orgId, 'approvals');
       const [org] = await tx
         .update(organizations)
         .set({ ...input, updatedAt: new Date() })

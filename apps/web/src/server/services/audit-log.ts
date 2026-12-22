@@ -1,5 +1,6 @@
-import { and, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
+import { assertFeature, loadEntitlements } from '../billing/entitlements';
 import { auditEvents, sites } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest } from '../errors';
@@ -8,6 +9,9 @@ import { inOrg, requirePermission, type OrgContext } from './context';
 /**
  * 監査履歴の閲覧と書き出し（M09）。組織の所有者・管理者（audit.view）だけが見られる。
  * 記録そのものは audit.ts の recordAudit が業務処理と同じトランザクションで行う。
+ *
+ * Viewing and exporting need the plan feature `auditLog` (T-81). Entries are recorded on every plan. After a downgrade
+ * the entries of the time with the feature stay readable, newer ones do not.
  */
 
 /** 操作の表示名。ここにない操作は分類の名前と操作のコードで表示する */
@@ -76,6 +80,16 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'billing.plan_change_requested': 'プランの変更を依頼',
   'billing.cancel_requested': '解約を申請',
   'billing.cancel_withdrawn': '解約を取り消し',
+  'billing.plan_change_withdrawn': 'プランの変更の予約を取り消し',
+  'billing.after_end_changed': '契約が終わった後の扱いを変更',
+  'billing.continued_free': 'Free プランで利用を継続',
+  'billing.synced': '契約の状態を決済サービスに合わせて更新',
+  'billing.duplicate_canceled': '重複した申し込みを取り消して返金',
+  'billing.manual_plan_granted': '個別の契約を設定',
+  'billing.manual_plan_revoked': '個別の契約を終了',
+  'billing.limits_set': '個別の契約の上限を変更',
+  'billing.operator_reconciled': '運営者が契約の状態を照合',
+  'billing.purged': '保持期間の後にサイト・素材を削除',
   'ai.run.requested': 'AIに依頼',
   'ai.run.cancelled': 'AIの処理を中止',
   'forms.settings': '問い合わせの設定を変更',
@@ -185,6 +199,15 @@ function conditions(ctx: OrgContext, q: z.output<typeof AuditQuery>): SQL[] {
 
 type Row = typeof auditEvents.$inferSelect;
 
+/** Entries after this time need a higher plan. null: everything is readable. @throws 402 `plan_feature` */
+async function readableUntil(tx: Tx, ctx: OrgContext): Promise<Date | null> {
+  const e = await loadEntitlements(tx, ctx.orgId);
+  if (e.features.auditLog) return null;
+  if (!e.auditLogUntil) assertFeature(e, 'auditLog');
+  return e.auditLogUntil;
+}
+const upTo = (until: Date | null) => (until ? lte(auditEvents.createdAt, until) : undefined);
+
 async function toViews(tx: Tx, ctx: OrgContext, rows: Row[]): Promise<AuditEventView[]> {
   const siteIds = [
     ...new Set(
@@ -242,10 +265,11 @@ export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
     );
   }
   return inOrg(ctx, async (tx) => {
+    const until = await readableUntil(tx, ctx);
     const rows = await tx
       .select()
       .from(auditEvents)
-      .where(and(...where))
+      .where(and(...where, upTo(until)))
       .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
@@ -258,7 +282,13 @@ export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
         email: auditEvents.actorEmail,
       })
       .from(auditEvents)
-      .where(and(eq(auditEvents.orgId, ctx.orgId), sql`${auditEvents.actorUserId} is not null`))
+      .where(
+        and(
+          eq(auditEvents.orgId, ctx.orgId),
+          sql`${auditEvents.actorUserId} is not null`,
+          upTo(until),
+        ),
+      )
       .orderBy(auditEvents.actorUserId, desc(auditEvents.createdAt))
       .limit(500);
     return {
@@ -266,6 +296,7 @@ export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
       nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
       actors: actors.map((a) => ({ userId: a.userId!, name: a.name, email: a.email })),
       categories: Object.entries(AUDIT_CATEGORIES).map(([key, c]) => ({ key, label: c.label })),
+      readableUntil: until?.toISOString() ?? null,
     };
   });
 }
@@ -300,7 +331,7 @@ export async function auditEventsCsv(ctx: OrgContext, raw: unknown): Promise<str
     const found = await tx
       .select()
       .from(auditEvents)
-      .where(and(...where))
+      .where(and(...where, upTo(await readableUntil(tx, ctx))))
       .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
       .limit(AUDIT_CSV_MAX_ROWS + 1);
     if (found.length > AUDIT_CSV_MAX_ROWS)

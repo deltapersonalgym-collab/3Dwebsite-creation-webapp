@@ -6,6 +6,8 @@
  * - 導入・版の変更では、その版が求める権限への同意（acceptedPermissions）を必ず求める
  * - 互換範囲（engine）がこのプラットフォームの拡張 API の版を含まない版は、提出・導入・更新を断る
  * - 停止された版は、導入済みのサイトでもブロック・イベント・API が止まり、利用者は動く版へ戻せる
+ * - Installing and updating need the plan feature `extensions` (T-81). What is installed keeps running after a
+ *   downgrade, and going back to an earlier version, settings, disabling and removing stay possible
  */
 import {
   compareVersions,
@@ -33,6 +35,7 @@ import {
   type ExtensionVersion,
 } from '../db/schema';
 import { asSystemWithin, withSystem, type Tx } from '../db/tenant';
+import { enforceFeature } from '../billing/usage';
 import { openSecret, sealSecret } from '../crypto/secrets';
 import { AppError, badRequest, conflict, notFound } from '../errors';
 import { queueInstallationEvent, requeueDelivery } from '../extensions/events';
@@ -698,6 +701,7 @@ export async function installExtension(ctx: OrgContext, siteId: string, raw: unk
   try {
     return await inOrg(ctx, async (tx) => {
       const site = await assertSite(tx, ctx, siteId);
+      await enforceFeature(tx, ctx.orgId, 'extensions');
       const { ext, vers } = await loadExtensionWithVersions(tx, input.extensionId);
       if (ext.status !== 'listed')
         throw conflict(
@@ -787,6 +791,8 @@ export async function changeInstallationVersion(
     if (input.versionId === inst.versionId)
       throw conflict('same_version', `すでに版 ${current.version} を使っています`);
     const target = usableVersion(vers, input.versionId);
+    const direction = compareVersions(target.version, current.version) > 0 ? 'update' : 'rollback';
+    if (direction === 'update') await enforceFeature(tx, ctx.orgId, 'extensions');
     const m = storedManifest(target.manifest);
     requireConsent(input.acceptedPermissions, m);
     const settings = prepareSettings(
@@ -795,7 +801,6 @@ export async function changeInstallationVersion(
       inst.secretSettingsEnc,
       ext.builtin,
     );
-    const direction = compareVersions(target.version, current.version) > 0 ? 'update' : 'rollback';
     const [next] = await tx
       .update(extensionInstallations)
       .set({
