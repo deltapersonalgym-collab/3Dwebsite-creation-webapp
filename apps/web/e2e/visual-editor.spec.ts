@@ -355,15 +355,20 @@ test('a heading keeps the line breaks people write: on the canvas, in the settin
   expect(await lines(h1)).toBe(2);
 
   // The settings show the same lines. Blank ones are not kept
-  const field = (await studio.sectionForm(0)).getByLabel('見出し', { exact: true });
+  const form = await studio.sectionForm(0);
+  const field = form.getByLabel('見出し', { exact: true });
   await expect(field).toHaveValue('音を、\n部屋に');
   await write(field, '部屋に、\n\n 音を\n');
   await saved(page);
   await expect.poll(written).toBe('部屋に、\n音を');
+  // The text below it does the same
+  await write(form.getByLabel('サブ見出し', { exact: true }), '一行目。\n二行目。');
+  await saved(page);
   await studio.closeSheets();
 
   const preview = await studio.openPreview();
   expect(await lines(preview.getByRole('heading', { level: 1 }))).toBe(2);
+  expect(await lines(preview.getByText('一行目。'))).toBe(2);
 });
 
 test('メインビジュアルの重ね要素：領域の中でドラッグ・キーボードで動かす。1回の操作で版は1つ。PC とスマホは別の位置', async ({

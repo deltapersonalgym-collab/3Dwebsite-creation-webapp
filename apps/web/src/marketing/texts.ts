@@ -323,7 +323,8 @@ export const TEXTS = defineMessages({
     },
     stage: {
       heading: 'Build your\nwebsite in 3D.',
-      sub: 'Start with your pictures and the built-in shapes. You don’t need a 3D model.',
+      // The joiner keeps the word together on phones
+      sub: 'Start with pictures and built-\u2060in shapes.\nYou don’t need a 3D model.',
       alt: 'A black sphere split in two, with three rings around it for turning',
       turn: 'Drag a ring to turn it',
       material: 'Material',
