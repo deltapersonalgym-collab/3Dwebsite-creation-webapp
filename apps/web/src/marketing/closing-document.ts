@@ -41,7 +41,7 @@ export function closingDocument(lang: UiLocale): SiteDocument {
   const scene: Scene = {
     id: 'scn_closing0001',
     preset: 'scroll_explainer',
-    alt: '',
+    alt: closing.alt,
     display: { desktop: 'backdrop', mobile: 'backdrop' },
     camera: { fov: 24, distance: 7.4, height: 0 },
     lighting: { preset: 'studio', intensity: 1.05, angle: -20, follow: true },

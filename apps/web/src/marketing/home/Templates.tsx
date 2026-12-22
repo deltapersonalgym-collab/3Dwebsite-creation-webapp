@@ -41,6 +41,7 @@ export function Templates({ locale, href }: { locale: UiLocale; href: (path: str
           mode: 'published',
           framed: true,
           sample: true,
+          part: true,
           assetUrl: () => null,
           stills: () => ({ wide: templateStill(key, 'wide'), phone: templateStill(key, 'phone') }),
           pageHref: () => '#',
