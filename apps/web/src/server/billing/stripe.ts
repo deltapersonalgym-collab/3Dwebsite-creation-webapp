@@ -374,7 +374,8 @@ export class StripeClient {
         cancel_url: params.cancelUrl,
         locale: params.locale,
         custom_text: { submit: { message: params.submitNote } },
-        metadata,
+        // The price tells whether the page can still be used after a price change
+        metadata: { ...metadata, price: params.price },
         subscription_data: {
           metadata,
           // The default of the pinned API version, written down because changePrice relies on it
@@ -681,7 +682,9 @@ export function subscriptionScheduleId(sub: StripeSubscription): string | null {
 }
 
 /** The price that replaces the current one when the period ends, if a schedule holds such a change */
-export function scheduledPrice(sub: StripeSubscription): { price: string; at: Date } | null {
+export function scheduledPrice(
+  sub: StripeSubscription,
+): { price: string; at: Date; metadata: Record<string, string> } | null {
   const s = typeof sub.schedule === 'object' ? sub.schedule : null;
   if (!s || s.status !== 'active' || !s.current_phase) return null;
   const next = s.phases
@@ -689,7 +692,7 @@ export function scheduledPrice(sub: StripeSubscription): { price: string; at: Da
     .sort((a, b) => a.start_date - b.start_date)[0];
   const price = next?.items[0]?.price;
   if (!next || !price || price === sub.items.data[0]?.price.id) return null;
-  return { price, at: new Date(next.start_date * 1000) };
+  return { price, at: new Date(next.start_date * 1000), metadata: next.metadata ?? {} };
 }
 
 export function invoiceSubscriptionId(inv: StripeInvoice): string | null {

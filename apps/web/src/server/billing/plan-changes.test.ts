@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startBilling, type BillingFixture } from '../../../test/billing-fixture';
 import { createOwner } from '../../../test/factories';
 import { FAKE_PRICES } from '../../../test/fake-stripe';
+import { STRIPE_PRODUCTS } from './list-prices';
 import { PLANS } from './plans';
 import type { Database } from '../db/client';
 import { auditEvents, billingAccounts, billingInvoices, jobs, users } from '../db/schema';
@@ -95,6 +96,22 @@ describe('checkout', () => {
     const [mail] = await b.mails(o.user.email, 'billing.subscribed');
     expect(mail!.subject).toBe('[Yearly Studio] Your subscription has started');
     expect(mail!.bodyText).toContain('“Yearly Studio” is now on Personal (yearly).');
+  });
+
+  it('makes a new payment page if the price was replaced since the first one', async () => {
+    const o = await owner('申込の途中で変わった料金');
+    const ctx = { ...o.ctx, userEmail: o.user.email };
+    const first = await startCheckout(ctx, { plan: 'personal' });
+    const { product } = b.fake.prices.get(FAKE_PRICES.personal.month)!;
+    const next = b.fake.newPrice({ product, unit_amount: 2_180, interval: 'month' });
+    b.configure({ STRIPE_PRICE_PERSONAL_MONTHLY: next.id });
+    try {
+      expect(await startCheckout(ctx, { plan: 'personal' })).toMatchObject({ reused: false });
+      expect(b.fake.sessions.get(first.url.split('/').at(-1)!)!.status).toBe('expired');
+      expect(await startCheckout(ctx, { plan: 'personal' })).toMatchObject({ reused: true });
+    } finally {
+      b.configure(b.settings);
+    }
   });
 
   it('reuses an open payment page only for the same plan, interval and return page', async () => {
@@ -450,6 +467,71 @@ describe('change of plan and interval', () => {
     // A lower plan still counts as lower
     expect((await previewPlanChange(o.ctx, { plan: 'personal' }))!.mode).toBe('period_end');
     expect(b.charged(customer)).toBe(7_980);
+  });
+
+  it('knows the plan and the amount of a contract at a price that is no longer listed', async () => {
+    const team = b.fake.prices.get(FAKE_PRICES.team.month)!;
+    const sync = async (o: Owner) => {
+      await reconcileBilling(db, { orgId: o.org.id });
+      return b.state(o.org.id);
+    };
+    // Changed in the Dashboard, which leaves the metadata as it was
+    const changed = await owner('画面で変えた契約');
+    const first = await b.subscribe(changed, 'personal');
+    const sub = b.fake.subscriptions.get(first.subscriptionId)!;
+    sub.items.data[0].price = structuredClone(team);
+    expect(await sync(changed)).toMatchObject({ plan: 'team' });
+    expect(sub.metadata.plan).toBe('personal');
+    // Later the price is replaced for new customers. This contract keeps the old one, and its plan
+    const next = b.fake.newPrice({ product: team.product, unit_amount: 8_980, interval: 'month' });
+    b.configure({ STRIPE_PRICE_TEAM_MONTHLY: next.id });
+    team.active = false;
+    try {
+      expect(await sync(changed)).toMatchObject({ plan: 'team', interval: 'month' });
+      // The screen shows what the contract costs, not what a new one would cost
+      const shown = async (o: Owner) =>
+        (await getBillingOverview(o.ctx)).plans.find((p) => p.key === 'team')!.prices!.month;
+      expect(await shown(changed)).toMatchObject({ state: 'available', amount: 7_980 });
+      expect(await shown(await owner('新しい料金の組織'))).toMatchObject({
+        state: 'available',
+        amount: 8_980,
+      });
+    } finally {
+      team.active = true;
+      b.configure(b.settings);
+    }
+
+    // A special price for the product that `billing setup` creates for the plan
+    const special = await owner('特別な料金の契約');
+    const second = await b.subscribe(special, 'personal');
+    b.fake.subscriptions.get(second.subscriptionId)!.items.data[0].price = structuredClone(
+      b.fake.newPrice({
+        product: STRIPE_PRODUCTS.team.id,
+        unit_amount: 5_980,
+        interval: 'month',
+      }),
+    );
+    expect(await sync(special)).toMatchObject({ plan: 'team', interval: 'month' });
+  });
+
+  it('still shows a scheduled change after its price was replaced, and lets the owner withdraw it', async () => {
+    const o = await owner('予約の後に変わった料金');
+    await b.subscribe(o, 'team');
+    await changePlan(o.ctx, { plan: 'personal' });
+    const { product } = b.fake.prices.get(FAKE_PRICES.personal.month)!;
+    const next = b.fake.newPrice({ product, unit_amount: 2_180, interval: 'month' });
+    b.configure({ STRIPE_PRICE_PERSONAL_MONTHLY: next.id });
+    try {
+      await reconcileBilling(db, { orgId: o.org.id });
+      const scheduled = (await getBillingOverview(o.ctx)).account.scheduled;
+      expect(scheduled).toMatchObject({ plan: 'personal', interval: 'month' });
+      expect((await withdrawPlanChange(o.ctx)).account).toMatchObject({
+        plan: 'team',
+        scheduled: null,
+      });
+    } finally {
+      b.configure(b.settings);
+    }
   });
 
   it('refuses changes without a running contract and by people who are not the owner', async () => {

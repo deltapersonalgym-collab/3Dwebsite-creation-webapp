@@ -70,17 +70,21 @@ export function planForPrice(
   return null;
 }
 
-/** A Price is only sold as what we announce: active, in yen, once per interval */
-function toPriceState(p: StripePrice, interval: BillingInterval): PriceState {
-  const problem = !p.active
-    ? 'inactive'
-    : p.unit_amount == null
-      ? 'no_amount'
-      : p.currency !== 'jpy'
-        ? `currency_${p.currency}`
-        : p.recurring?.interval !== interval || p.recurring.interval_count !== 1
-          ? `interval_${p.recurring?.interval_count ?? 0}_${p.recurring?.interval ?? 'none'}`
-          : null;
+/**
+ * A Price is only sold as what we announce: active, in yen, once per interval. `running`: it is not for sale but the
+ * price of a contract, which goes on after the Price is archived.
+ */
+function toPriceState(p: StripePrice, interval: BillingInterval, running = false): PriceState {
+  const problem =
+    !p.active && !running
+      ? 'inactive'
+      : p.unit_amount == null
+        ? 'no_amount'
+        : p.currency !== 'jpy'
+          ? `currency_${p.currency}`
+          : p.recurring?.interval !== interval || p.recurring.interval_count !== 1
+            ? `interval_${p.recurring?.interval_count ?? 0}_${p.recurring?.interval ?? 'none'}`
+            : null;
   if (problem) {
     log.warn('billing.price_unusable', { priceId: p.id, expected: interval, problem });
     return { state: 'unavailable' };
@@ -122,11 +126,12 @@ function refresh(
   interval: BillingInterval,
   config: AppConfig,
   now: number,
+  running: boolean,
 ): Promise<PriceState> {
   e.loading ??= stripeClient(config, { timeoutMs: TIMEOUT_MS, maxAttempts: 1 })
     .retrievePrice(id)
     .then((p) => {
-      e.known = toPriceState(p, interval);
+      e.known = toPriceState(p, interval, running);
       e.at = now;
       return e.known;
     })
@@ -146,16 +151,18 @@ async function priceState(
   interval: BillingInterval,
   config: AppConfig,
   now: number,
+  running = false,
 ): Promise<PriceState> {
   // Only yearly billing is optional. A missing monthly price is a mistake in the settings, not an offer we do not make
   if (!id) return { state: interval === 'year' ? 'not_offered' : 'unavailable' };
   const e = entryFor(id, config);
   if (e.known) {
-    if (now - e.at >= FRESH_MS && now >= e.retryAt) void refresh(e, id, interval, config, now);
+    if (now - e.at >= FRESH_MS && now >= e.retryAt)
+      void refresh(e, id, interval, config, now, running);
     return e.known;
   }
   if (now < e.retryAt) return { state: 'unavailable' };
-  return refresh(e, id, interval, config, now);
+  return refresh(e, id, interval, config, now, running);
 }
 
 /** The prices of all plans with a price. Never throws. `now` is for tests */
@@ -171,6 +178,19 @@ export async function getPlanPrices(
     priceState(ids?.team.year, 'year', config, now),
   ]);
   return { personal: { month: pm, year: py }, team: { month: tm, year: ty } };
+}
+
+/**
+ * The price of a running contract if it is not a listed one: after a price change a contract keeps the price it began
+ * with. The screen has to show that amount, because it is the one that is charged (T-57). null: a listed price
+ */
+export async function unlistedContractPrice(
+  contract: { priceId: string | null | undefined; interval: BillingInterval | null },
+  config: AppConfig = getConfig(),
+): Promise<PriceState | null> {
+  const { priceId, interval } = contract;
+  if (!priceId || !interval || planForPrice(priceId, config)) return null;
+  return priceState(priceId, interval, config, Date.now(), true);
 }
 
 /** Prices of any plan for a screen. null: the plan has no list price (Free costs nothing, Enterprise is a contract) */

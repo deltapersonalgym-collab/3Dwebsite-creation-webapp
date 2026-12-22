@@ -28,11 +28,13 @@ import {
   type Entitlements,
 } from '../billing/entitlements';
 import { isHandledStripeEvent } from '../billing/events';
+import { STRIPE_PRODUCTS } from '../billing/list-prices';
 import {
   BILLING_INTERVALS,
   isBillingInterval,
   isPaidPlanKey,
   offeredLimits,
+  PAID_PLAN_KEYS,
   parseLimitOverrides,
   PLAN_KEYS,
   planChangeTiming,
@@ -44,7 +46,13 @@ import {
   type PlanKey,
   type PlanLimits,
 } from '../billing/plans';
-import { getPlanPrices, planForPrice, pricesOf, sellablePrice } from '../billing/prices';
+import {
+  getPlanPrices,
+  planForPrice,
+  pricesOf,
+  sellablePrice,
+  unlistedContractPrice,
+} from '../billing/prices';
 import {
   invoiceSubscriptionId,
   scheduledPrice,
@@ -54,6 +62,7 @@ import {
   subscriptionScheduleId,
   type StripeClient,
   type StripeInvoice,
+  type StripePrice,
   type StripeSubscription,
 } from '../billing/stripe';
 import { usageCounts, type UsageCounts } from '../billing/usage';
@@ -189,7 +198,17 @@ export async function getBillingOverview(ctx: OrgContext) {
       : null;
     return { account: account ?? null, entitlements, usage, owners, invoices };
   });
-  const prices = await getPlanPrices(config);
+  const { interval } = entitlements;
+  const [prices, ownPrice] = await Promise.all([
+    getPlanPrices(config),
+    unlistedContractPrice({ priceId: account?.stripePriceId, interval }, config),
+  ]);
+  const pricesFor = (key: PlanKey) => {
+    const listed = pricesOf(key, prices);
+    return listed && interval && ownPrice && key === entitlements.plan
+      ? { ...listed, [interval]: ownPrice }
+      : listed;
+  };
   const freeAllowanceYen = config.AI_FREE_ALLOWANCE_YEN ?? 0;
   return {
     managed: billingManaged(config),
@@ -211,7 +230,7 @@ export async function getBillingOverview(ctx: OrgContext) {
           : offeredLimits(key, freeAllowanceYen),
       features: PLANS[key].features,
       /** null: no list price (Free costs nothing, Enterprise is an individual contract) */
-      prices: pricesOf(key, prices),
+      prices: pricesFor(key),
       /** 今の利用量で収まらない項目（下位への変更の前に減らすもの） */
       overLimits: overLimits(key, usage),
     })),
@@ -345,6 +364,7 @@ export async function startCheckout(ctx: BillingContext, input: unknown) {
         const same =
           account.checkoutPlan === plan &&
           account.checkoutInterval === interval &&
+          s.metadata?.price === price.id &&
           s.success_url === successUrl;
         if (fresh && same) return { url: s.url!, reused: true };
         if (s.status === 'open') {
@@ -1103,6 +1123,26 @@ function auditLogUntil(
   return from.features.auditLog ? now : before.auditLogUntil;
 }
 
+/**
+ * The plan of a price that is not in the configuration: replaced since the contract began, or a special price made in
+ * the Dashboard. The metadata counts last, because a change in the Dashboard leaves it as it was.
+ */
+function planOfUnlistedPrice(
+  before: BillingAccount,
+  sub: StripeSubscription,
+  price: StripePrice,
+): PaidPlanKey | null {
+  // `billing setup` creates one product for each plan
+  const product = PAID_PLAN_KEYS.find((plan) => STRIPE_PRODUCTS[plan].id === price.product);
+  if (product) return product;
+  if (price.id === before.stripePriceId && isPaidPlanKey(before.plan)) return before.plan;
+  return isPaidPlanKey(sub.metadata?.plan) ? sub.metadata.plan : null;
+}
+
+/** What a scheduled change leads to, as we noted it when it was made. Its price may have been replaced since */
+const plannedBy = ({ plan, interval }: Record<string, string | undefined>) =>
+  isPaidPlanKey(plan) && isBillingInterval(interval) ? { plan, interval } : null;
+
 function applySubscription(
   before: BillingAccount,
   sub: StripeSubscription | null,
@@ -1132,8 +1172,7 @@ function applySubscription(
   const period = subscriptionPeriod(sub);
   const endsAt = subscriptionEndsAt(sub);
   const mapped = planForPrice(priceId, config);
-  // A price we no longer list (after a price change): the subscription itself says what was sold
-  const plan = mapped?.plan ?? (isPaidPlanKey(sub.metadata?.plan) ? sub.metadata.plan : null);
+  const plan = mapped?.plan ?? (price ? planOfUnlistedPrice(before, sub, price) : null);
   const interval =
     mapped?.interval ??
     (isBillingInterval(price?.recurring?.interval) ? price.recurring.interval : null);
@@ -1158,7 +1197,7 @@ function applySubscription(
     if (!endsAt) patch.freeAfterEnd = false;
     patch.stripeScheduleId = subscriptionScheduleId(sub);
     const next = scheduledPrice(sub);
-    const to = next && planForPrice(next.price, config);
+    const to = next && (planForPrice(next.price, config) ?? plannedBy(next.metadata));
     if (to) {
       patch.scheduledPlan = to.plan;
       patch.scheduledInterval = to.interval;
