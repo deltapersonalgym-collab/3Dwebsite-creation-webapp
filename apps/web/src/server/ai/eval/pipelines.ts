@@ -152,6 +152,8 @@ export function p1WithReview(runtimeDir = 'dist/site-runtime'): EvalPipeline {
         },
         lang: a.contentLocale,
         responseLocale: a.responseLocale,
+        // 確認の段の期限も、ワーカーと同じ設定（AI_RENDER_REVIEW_MS）で測る（P1-C-003）
+        budget: { timeMs: getConfig().AI_RENDER_REVIEW_MS },
       });
       // 確認の前の候補（操作）も残す：同じ初稿で確認あり・なしを採点で比べるため（scripts/ai-review-compare.ts）
       a.onTrace?.({ ...(p1Trace as object), review: r.trace, candidateOps: out.ops });

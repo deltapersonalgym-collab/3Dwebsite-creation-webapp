@@ -516,9 +516,26 @@ async function reconcileStale(tx: Tx, orgId: string, siteId: string) {
   `);
 }
 
-/** 推論ジョブの制限時間：推論の時間切れ×（初回＋修正1回）に余裕を足す */
-function jobTimeoutMs() {
-  return getConfig().AI_TIMEOUT_MS * 2 + 30_000;
+/** P1 の初稿のページの数の上限（計画の型の上限。p1/brief-plan.ts） */
+const P1_MAX_PAGES = 6;
+/** 描画の確認の後、検証済みの初稿を保存するために残す時間 */
+const SAVE_MARGIN_MS = 5_000;
+
+/**
+ * 推論ジョブの制限時間：続けて行う推論の時間切れ×（初回＋修正1回）に余裕を足す。P1 の初稿は計画とページごとの文章（同時の数
+ * ずつ）、範囲を選ばない P1 の部分修正は対象の特定の推論も続けて行う。描画の確認を使うときは、その段の期限も足す（足さないと、
+ * 確認の期限より先にジョブの制限時間が来て、検証済みの初稿を捨てていた。P1-C-003）
+ */
+export function jobTimeoutMs(kind: string, scoped: boolean): number {
+  const c = getConfig();
+  let steps = 1;
+  let review = 0;
+  if (c.AI_PIPELINE === 'p1' && kind === 'draft') {
+    steps = 1 + Math.ceil(P1_MAX_PAGES / c.AI_P1_PAGE_CONCURRENCY);
+    if (c.AI_RENDER_REVIEW === 'on') review = c.AI_RENDER_REVIEW_MS + SAVE_MARGIN_MS;
+  }
+  if (c.AI_PIPELINE === 'p1' && kind === 'edit' && !scoped) steps = 2;
+  return c.AI_TIMEOUT_MS * 2 * steps + 30_000 + review;
 }
 
 /**
@@ -635,7 +652,7 @@ export async function requestAiRun(
       idempotencyKey: `ai-run:${run!.id}`,
       priority: 50,
       maxAttempts: 3,
-      timeoutMs: jobTimeoutMs(),
+      timeoutMs: jobTimeoutMs(kind, !!scope && !scope.includes('site')),
     });
     const [withJob] = await tx
       .update(aiRuns)
@@ -761,7 +778,10 @@ async function finish(
     const [updated] = await t
       .update(aiRuns)
       .set({ ...fields, updatedAt: new Date() })
-      .where(and(eq(aiRuns.id, run.id), eq(aiRuns.status, 'running')))
+      // ほかのワーカーが引き継いだ実行（試行の番号が進んだ）は、前のワーカーの結果で確定しない（P1-C-003）
+      .where(
+        and(eq(aiRuns.id, run.id), eq(aiRuns.status, 'running'), eq(aiRuns.attempts, run.attempts)),
+      )
       .returning();
     return updated ?? null;
   };
@@ -788,7 +808,8 @@ export function pipelineVersions(kind: string): { prompt: string; catalog: strin
 /**
  * P1 の初稿の描画の確認と修正（AI_RENDER_REVIEW=on のときだけ）。修正の推論は同じ原価の押さえ（MeteredProvider）と
  * 同じ中止の合図で数える。最初の描画・修正・描き直しは 1 つの期限（AI_RENDER_REVIEW_MS）で止める。描画・修正が
- * 失敗したり期限が来たりしたら、最良の検証済みの候補（少なくとも検証済みの初稿）を返す（利用者の中止だけは伝える）
+ * 失敗したり期限が来たりしたら、最良の検証済みの候補（少なくとも検証済みの初稿）を返す（利用者の中止だけは伝える）。
+ * 期限はジョブの残り時間（保存の余裕を除く）を超えない。残りがなければ確認を飛ばして初稿を返す（P1-C-003）
  */
 async function withRenderReview(
   reviewer: Reviewer | null,
@@ -796,6 +817,8 @@ async function withRenderReview(
   opts: PipelineOptions,
   lang: SiteLang,
   responseLocale: SiteLang,
+  /** ジョブの制限時間が来る時刻（ms） */
+  jobEndsAt: number,
   outcome: Outcome,
 ): Promise<Outcome> {
   const c = getConfig();
@@ -805,6 +828,11 @@ async function withRenderReview(
     log.warn('ai.render_review_unavailable', { runId });
     return outcome;
   }
+  const timeMs = Math.min(c.AI_RENDER_REVIEW_MS, jobEndsAt - SAVE_MARGIN_MS - Date.now());
+  if (timeMs <= 0) {
+    log.warn('ai.render_review_skipped', { runId, reason: 'job_time' });
+    return outcome;
+  }
   const r = await reviewAndRepair({
     before: opts.doc,
     outcome,
@@ -812,7 +840,7 @@ async function withRenderReview(
     opts,
     lang,
     responseLocale,
-    budget: { timeMs: c.AI_RENDER_REVIEW_MS },
+    budget: { timeMs },
   });
   log.info('ai.render_review', {
     runId,
@@ -863,6 +891,8 @@ async function loadFacts(tx: Tx, orgId: string, siteId: string): Promise<FactInp
 }
 
 class RunCancelled extends Error {}
+/** 保存の直前に、ワーカーの中断（利用者の中止・制限時間・ロックの喪失）が分かった（P1-C-003） */
+class RunAborted extends Error {}
 
 /** 推論の失敗を実行記録とジョブの再試行に振り分ける */
 async function recordFailure(
@@ -905,6 +935,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
   return {
     type: AI_RUN_JOB,
     async run({ job, db, signal }) {
+      const jobEndsAt = Date.now() + job.timeoutMs;
       const runId = String(job.payload.runId ?? '');
       const orgId = job.orgId;
       if (!orgId || !isUuid(runId)) throw new JobError('ジョブの内容が不正です', 'bad_payload');
@@ -1062,6 +1093,40 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       const workDoc = workDocument(doc, translating);
       const common2 = { ...common, doc: workDoc };
 
+      /**
+       * ワーカーの中断（利用者の中止・制限時間・ロックの喪失）を記録して投げる。版も提案も作らない。中断でなければ何もしない
+       * （推論の失敗と区別する）
+       */
+      const stopIfAborted = async (usage: Totals | undefined): Promise<void> => {
+        const reason = signal.aborted ? signal.reason : undefined;
+        if (!(reason instanceof JobError)) return;
+        // ほかのワーカーが引き継いでいる：この実行の記録には触らない
+        if (reason.code === 'lock_lost') throw reason;
+        if (reason.code === 'cancelled') {
+          await finish(db, run, delta(usage, price), {
+            status: 'cancelled',
+            error: { code: 'ai_cancelled', message: '利用者により中止されました', retryable: true },
+            finishedAt: new Date(),
+          });
+          throw reason;
+        }
+        if (reason.code === 'timeout')
+          await recordFailure(
+            db,
+            run,
+            new AiError(
+              'ai_timeout',
+              'AIの応答が制限時間内に終わりませんでした',
+              true,
+              undefined,
+              usage,
+            ),
+            job.attempts,
+            job.maxAttempts,
+            price,
+          );
+      };
+
       let outcome: Outcome;
       try {
         outcome =
@@ -1082,6 +1147,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                     common,
                     defaultLang(doc),
                     rloc,
+                    jobEndsAt,
                     await runDraftP1({
                       ...common,
                       brief: run.instruction,
@@ -1115,37 +1181,19 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                   contentLocale: editLang ?? defaultLang(doc),
                 });
       } catch (raw) {
-        // ワーカーの中断（利用者の中止・制限時間・ロック喪失）を推論の失敗と区別する
-        const reason = signal.aborted ? signal.reason : undefined;
-        if (reason instanceof JobError && reason.code === 'lock_lost') throw reason;
-        if (reason instanceof JobError && reason.code === 'cancelled') {
-          const usageOnly =
-            raw instanceof AiError ? delta(raw.usage, price) : delta(undefined, price);
-          await finish(db, run, usageOnly, {
-            status: 'cancelled',
-            error: { code: 'ai_cancelled', message: '利用者により中止されました', retryable: true },
-            finishedAt: new Date(),
-          });
-          throw reason;
-        }
+        await stopIfAborted(raw instanceof AiError ? raw.usage : undefined);
         const err =
-          reason instanceof JobError && reason.code === 'timeout'
-            ? new AiError(
-                'ai_timeout',
-                'AIの応答が制限時間内に終わりませんでした',
-                true,
-                undefined,
-                raw instanceof AiError ? raw.usage : undefined,
-              )
-            : raw instanceof AiError
-              ? raw
-              : new AiError('ai_internal', 'AIの処理中にエラーが発生しました', true, {
-                  message: raw instanceof Error ? raw.message : String(raw),
-                });
+          raw instanceof AiError
+            ? raw
+            : new AiError('ai_internal', 'AIの処理中にエラーが発生しました', true, {
+                message: raw instanceof Error ? raw.message : String(raw),
+              });
         if (err.code === 'ai_internal')
           log.error('ai run failed unexpectedly', { runId, err: raw });
         return recordFailure(db, run, err, job.attempts, job.maxAttempts, price);
       }
+      // 推論の返事と同時に中断が届いたときも、保存・提案・質問の記録に進まない（P1-C-003）
+      await stopIfAborted(outcome.totals);
 
       const used = delta(outcome.totals, price);
       if (translating && outcome.status === 'applied') {
@@ -1258,11 +1306,13 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           {
             within: async (tx, result) => {
               const [locked] = await tx
-                .select({ status: aiRuns.status })
+                .select({ status: aiRuns.status, attempts: aiRuns.attempts })
                 .from(aiRuns)
                 .where(eq(aiRuns.id, run.id))
                 .for('update');
               if (locked?.status !== 'running') throw new RunCancelled();
+              // 保存の直前（実行の行をロックした後）にも、中断・ほかのワーカーの引き継ぎを確かめる（P1-C-003）
+              if (signal.aborted || locked.attempts !== run.attempts) throw new RunAborted();
               // 訳は、推論に渡した原文に対して作ったもの。作業中に原文が変わっていれば保存しない（古い原文の訳を入れない）
               const staleKeys = staleTranslationWrites(result.document, outcome.ops);
               if (staleKeys.length > 0)
@@ -1307,6 +1357,10 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           else throw err;
         }
       } catch (err) {
+        if (err instanceof RunAborted) {
+          await stopIfAborted(outcome.totals);
+          throw new JobError('ロックを失いました', 'lock_lost');
+        }
         if (err instanceof RunCancelled) {
           await finish(db, run, used, {}); // 中止済み：利用量だけ記録する
           return { status: 'cancelled' };

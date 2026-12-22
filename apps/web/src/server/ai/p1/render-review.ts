@@ -197,6 +197,10 @@ export async function reviewAndRepair(args: {
     e.usage = { ...totals };
     return e;
   };
+  /** 段の区切りごとに確かめる：利用者の中止の後は、候補を返さず・推論も描画も始めない（P1-C-003） */
+  const stopIfUserAborted = () => {
+    if (userAborted()) throw cancelled(args.opts.signal!.reason);
+  };
   /** 描画を期限・中止で打ち切る（描画の部品が合図に従わなくても、この段は期限で先へ進む） */
   const render = (doc: SiteDocument) =>
     new Promise<RenderIssue[]>((resolve, reject) => {
@@ -215,6 +219,8 @@ export async function reviewAndRepair(args: {
       );
     });
   const done = (doc: SiteDocument, ops: EditOp[], repairedCount: number) => {
+    // 候補を返す前の最後の区切り（どの出口もここを通る）
+    stopIfUserAborted();
     trace.ms = Date.now() - started;
     if (doc === args.outcome.document) return { outcome: { ...args.outcome, totals }, trace };
     return {
@@ -249,6 +255,7 @@ export async function reviewAndRepair(args: {
     let repairedTotal = 0;
 
     for (let round = 0; round < budget.maxRounds; round++) {
+      stopIfUserAborted();
       const fixable = best.issues
         .map((i) => ({ i, req: repairRequest(i, best.doc, args.lang) }))
         .filter((x): x is { i: RenderIssue; req: NonNullable<typeof x.req> } => !!x.req);
@@ -267,7 +274,8 @@ export async function reviewAndRepair(args: {
       const repaired: string[] = [];
       const failed: string[] = [];
       for (const { i, req } of todo.slice(0, budget.maxRepairsPerRound)) {
-        // 期限の後は新しい推論を始めない
+        // 中止・期限の後は新しい推論を始めない
+        stopIfUserAborted();
         if (signal.aborted) {
           failed.push(`${i.kind}:${i.sectionId}:deadline`);
           continue;
@@ -297,6 +305,7 @@ export async function reviewAndRepair(args: {
           failed.push(`${i.kind}:${i.sectionId}:${err instanceof AiError ? err.code : 'error'}`);
         }
       }
+      stopIfUserAborted();
       if (deadline.signal.aborted) {
         // 修正の途中で期限が来た：修正した候補は描いて確かめられないので採らない
         trace.expired = 'repair';
