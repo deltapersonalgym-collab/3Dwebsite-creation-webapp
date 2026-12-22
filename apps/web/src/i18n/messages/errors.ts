@@ -37,6 +37,8 @@ export const errors = defineMessages({
     two_factor_setup_expired:
       '設定の途中で1時間が過ぎたか、別の画面で設定が進みました。パスワードの入力からやり直してください',
     two_factor_owner_first: '必須にする前に、ご自身の2段階認証をアカウントの画面で設定してください',
+    two_factor_email_first:
+      '2段階認証を設定する前に、メールアドレスの確認が必要です。登録時に届いた確認メールのリンクを開いてください',
     email_taken: 'このメールアドレスは登録済みです',
     revision_conflict:
       '編集中に他の変更が保存されました。最新を読み込むか、変更を最新版に再適用してください',
@@ -110,6 +112,8 @@ export const errors = defineMessages({
       'More than an hour passed during setup, or setup continued in another window. Start again by entering your password.',
     two_factor_owner_first:
       'Set up two-factor authentication for yourself on your account page before you require it.',
+    two_factor_email_first:
+      'Verify your email address before you set up two-factor authentication. Open the link in the confirmation email we sent when you signed up.',
     email_taken: 'This email address is already registered.',
     revision_conflict:
       'Someone saved other changes while you were editing. Load the latest version or reapply your change on top of it.',
@@ -184,6 +188,8 @@ export const errors = defineMessages({
       '설정 중에 1시간이 지났거나 다른 화면에서 설정이 진행되었습니다. 비밀번호 입력부터 다시 시작해 주세요.',
     two_factor_owner_first:
       '필수로 설정하기 전에 계정 화면에서 본인의 2단계 인증을 먼저 설정해 주세요.',
+    two_factor_email_first:
+      '2단계 인증을 설정하기 전에 이메일 주소를 확인해야 합니다. 가입할 때 받은 확인 메일의 링크를 열어 주세요.',
     email_taken: '이미 등록된 이메일 주소입니다.',
     revision_conflict:
       '편집하는 동안 다른 변경 사항이 저장되었습니다. 최신 버전을 불러오거나 변경 사항을 최신 버전에 다시 적용해 주세요.',

@@ -5,7 +5,7 @@ import { getConfig, operatorsNeedTwoFactor } from '@/server/config';
 import { getDb } from '@/server/db/client';
 import { pageUser, twoFactorPage } from '@/server/page-auth';
 import { listMyOrgs } from '@/server/services/context';
-import { twoFactorStatus } from '@/server/services/two-factor';
+import { addressConfirmed, twoFactorStatus } from '@/server/services/two-factor';
 import { AccountShell } from '../AccountShell';
 import { TwoFactorClient } from './TwoFactorClient';
 
@@ -47,6 +47,7 @@ export default async function TwoFactorPage({
     <AccountShell user={user} orgs={orgs} title={t('security.twoFactor.title')}>
       <TwoFactorClient
         email={user.email}
+        confirmFirst={!addressConfirmed(user)}
         next={next}
         enabledAt={status.enabledAt?.toISOString() ?? null}
         codesLeft={status.recoveryCodesLeft}

@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { testDb } from '../../../test/db';
-import { createOwner, lastEmailTo } from '../../../test/factories';
+import { createOwner, lastEmailTo, verifyEmailOf } from '../../../test/factories';
 import {
   actor,
   appCode,
@@ -17,6 +17,7 @@ import {
   emailOutbox,
   rateLimits,
   twoFactorRecoveryCodes,
+  users,
   userTwoFactor,
   type User,
 } from '../db/schema';
@@ -85,6 +86,21 @@ describe('setting up two-factor login', () => {
     });
     expect((await twoFactorStatus(db, user.id)).enabledAt).toBeNull();
     expect(await audits(user.id)).toEqual([]);
+  });
+
+  it('needs a confirmed address, so that a stranger cannot lock its owner out of the account', async () => {
+    const { user } = await createOwner(db, { verified: false });
+    await expect(beginSetup(db, user)).rejects.toMatchObject({
+      status: 403,
+      code: 'two_factor_email_first',
+    });
+    // Whoever makes somebody an operator on the server vouches for the address; mail may not work there yet
+    await db.update(users).set({ platformRole: 'operator' }).where(eq(users.id, user.id));
+    await beginSetup(db, user);
+
+    const { user: owner } = await createOwner(db, { verified: false });
+    await verifyEmailOf(db, owner.email);
+    await beginSetup(db, owner);
   });
 
   it('stores the key encrypted for this user and only the hashes of the recovery codes', async () => {

@@ -19,6 +19,7 @@ import {
   twoFactorRecoveryCodes,
   users,
   userTwoFactor,
+  type User,
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict, unauthorized } from '../errors';
@@ -95,6 +96,14 @@ export async function twoFactorStatus(db: Database, userId: string): Promise<Two
   return { enabledAt: row?.enabledAt ?? null, recoveryCodesLeft: row?.left ?? 0 };
 }
 
+/**
+ * Anybody can sign up with the address of somebody else. The owner of the address gets the account back with a reset
+ * link, but would not get past a second factor set up by the stranger. So the address has to be confirmed first.
+ * Operators are vouched for by whoever made them one on the server; they must not depend on working mail.
+ */
+export const addressConfirmed = (user: Pick<User, 'emailVerifiedAt' | 'platformRole'>) =>
+  user.emailVerifiedAt !== null || user.platformRole === 'operator';
+
 export interface TwoFactorSetup {
   /** For typing into the app when the QR code cannot be scanned */
   secret: string;
@@ -107,6 +116,13 @@ export async function beginSetup(
   db: Database,
   user: { id: string; email: string },
 ): Promise<TwoFactorSetup> {
+  const [account] = await db.select().from(users).where(eq(users.id, user.id));
+  if (!account || !addressConfirmed(account))
+    throw new AppError(
+      403,
+      'two_factor_email_first',
+      '2段階認証を設定する前に、メールアドレスの確認が必要です。登録時に届いた確認メールのリンクを開いてください',
+    );
   const secret = newTotpSecret();
   const fresh = {
     secretEnc: sealOwned(PURPOSE, user.id, secret),

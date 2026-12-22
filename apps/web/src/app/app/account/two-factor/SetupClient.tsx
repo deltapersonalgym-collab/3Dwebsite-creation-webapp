@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
 import { useT } from '@/i18n/client';
@@ -15,9 +16,12 @@ interface Setup {
 /** Password, then the QR code and a first code from the app */
 export function SetupClient({
   reasons,
+  unconfirmed,
   onEnabled,
 }: {
   reasons: string[];
+  /** The address, when it has to be confirmed first */
+  unconfirmed: string | null;
   onEnabled: (recoveryCodes: string[]) => void;
 }) {
   const t = useT();
@@ -47,6 +51,8 @@ export function SetupClient({
       </section>
       {setup ? (
         <Confirm setup={setup} onEnabled={onEnabled} />
+      ) : unconfirmed ? (
+        <ConfirmAddress email={unconfirmed} />
       ) : (
         <section className="adm-card adm-stack" aria-labelledby="step-1">
           <h2 id="step-1" className="adm-h2" style={{ margin: 0 }}>
@@ -69,6 +75,39 @@ export function SetupClient({
         </section>
       )}
     </>
+  );
+}
+
+function ConfirmAddress({ email }: { email: string }) {
+  const t = useT();
+  const router = useRouter();
+  const [sent, setSent] = useState(false);
+  return (
+    <section className="adm-card adm-stack" aria-labelledby="confirm-address">
+      <h2 id="confirm-address" className="adm-h2" style={{ margin: 0 }}>
+        {t('security.twoFactor.confirmTitle')}
+      </h2>
+      <p style={{ margin: 0 }}>{t('security.twoFactor.confirmLead', { email })}</p>
+      {sent ? (
+        <div role="status" className="adm-alert adm-alert--ok">
+          {t('security.twoFactor.resent')}
+        </div>
+      ) : (
+        <AsyncForm
+          submitLabel={t('security.twoFactor.resend')}
+          onSubmit={async () => {
+            const r = await apiFetch<{ alreadyVerified: boolean }>(
+              '/api/v1/auth/verify-email/resend',
+              { body: {} },
+            );
+            if (r.alreadyVerified) router.refresh();
+            else setSent(true);
+          }}
+        >
+          {null}
+        </AsyncForm>
+      )}
+    </section>
   );
 }
 

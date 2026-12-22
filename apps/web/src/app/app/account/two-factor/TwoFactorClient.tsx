@@ -10,6 +10,8 @@ import { SetupClient } from './SetupClient';
 
 interface Props {
   email: string;
+  /** Nobody has shown yet that the address belongs to this user */
+  confirmFirst: boolean;
   /** Where to go once two-factor login is on */
   next: string;
   enabledAt: string | null;
@@ -56,6 +58,7 @@ export function TwoFactorClient(props: Props) {
         {alert}
         <SetupClient
           reasons={props.reasons}
+          unconfirmed={props.confirmFirst ? props.email : null}
           onEnabled={(list) => {
             setMessage(t('security.twoFactor.enabled'));
             setCodes({ list, after: 'setup' });
