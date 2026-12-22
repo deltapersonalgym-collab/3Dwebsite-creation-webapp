@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { legalProblems } from '@/lib/legal';
 import { databaseReadinessProblems } from './db/connection';
 
 /**
@@ -374,6 +375,14 @@ const configSchema = databaseSchema.extend({
    * （1回で枠を超えない）。枠より大きい値は枠に切り詰める。本番の値は P1 の原価の計測の後に決める
    */
   AI_FREE_RUN_MAX_YEN: z.coerce.number().int().min(1).optional(),
+  /** Who runs voxigon, for the public legal pages (lib/legal.ts). Production does not start without them */
+  LEGAL_SELLER: optionalString,
+  LEGAL_REPRESENTATIVE: optionalString,
+  LEGAL_ADDRESS: optionalString,
+  LEGAL_PHONE: optionalString,
+  LEGAL_EMAIL: optionalString,
+  /** The companies that process personal data: "hosting=Example Cloud, Inc. (US); database=…" */
+  LEGAL_PROCESSORS: optionalString,
 });
 
 export type AppConfig = z.infer<typeof configSchema>;
@@ -533,6 +542,7 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
   if (!config.HUBSPOT_FORMS_API_URL.startsWith('https://'))
     problems.push('HUBSPOT_FORMS_API_URL は https:// で始まる必要があります');
   problems.push(...billingReadinessProblems(config));
+  if (config.APP_ENV === 'production') problems.push(...legalProblems(config));
   return problems;
 }
 
