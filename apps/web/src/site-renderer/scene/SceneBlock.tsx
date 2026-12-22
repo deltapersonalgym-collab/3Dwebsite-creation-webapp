@@ -243,9 +243,14 @@ export function SceneBlock(props: SceneBlockProps) {
   }, [settingsKey]);
   useEffect(() => setModelError(false), [props.modelUrl]);
 
-  // Buttons and arrow keys go to a whole step; scrolling moves continuously between them
+  // Buttons and arrow keys go to a whole step; scrolling moves continuously between them. A chosen
+  // step stays until the reader really scrolls on: the scroll that brought the button into view may
+  // still be on its way when the button is pressed.
+  const progressRef = useRef<(() => number) | null>(null);
+  const chosenAt = useRef<number | null>(null);
   const goTo = (i: number) => {
     const next = Math.max(0, Math.min(steps.length - 1, i));
+    chosenAt.current = progressRef.current?.() ?? null;
     setStep(next);
     engineRef.current?.setStep(next);
   };
@@ -273,13 +278,21 @@ export function SceneBlock(props: SceneBlockProps) {
     if (marks.length === 0) return;
     const pane = scroller(root);
     let frame = 0;
-    const read = () => {
-      frame = 0;
+    const progress = () => {
       const r = pane?.getBoundingClientRect();
-      const p = progressOf(
+      return progressOf(
         marks,
         r ? { top: r.top, height: r.height } : { top: 0, height: window.innerHeight },
       );
+    };
+    progressRef.current = progress;
+    const read = () => {
+      frame = 0;
+      const p = progress();
+      if (chosenAt.current !== null) {
+        if (Math.abs(p - chosenAt.current) < 0.25) return;
+        chosenAt.current = null;
+      }
       const whole = Math.round(p);
       if (whole !== stepRef.current) setStep(whole);
       engineRef.current?.setStep(settingsRef.current.motion ? p : whole);
@@ -291,6 +304,7 @@ export function SceneBlock(props: SceneBlockProps) {
     on.addEventListener('scroll', onScroll, { passive: true });
     if (layout !== 'block') onScroll();
     return () => {
+      progressRef.current = null;
       on.removeEventListener('scroll', onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
