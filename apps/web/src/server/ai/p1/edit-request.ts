@@ -534,6 +534,12 @@ const NEUTRAL = [
   /잊지\s*말고/g,
 ];
 
+// Moving something that exists. A place alone ("一番上に", "at the top") is where to move it, or, in an add clause, where the
+// new element goes: adding at the top never moves an existing section (P1-C-006)
+const MOVE_VERB =
+  /移動(?!先)|並べ替え|順番を|\b(?:mov(?:e|es|ed|ing)|reorder\w*|rearrang\w*)\b|옮겨|순서/i;
+const MOVE_PLACE =
+  /一番上|一番下|先頭|最後尾|\b(?:to|at)\s+the\s+(?:very\s+)?(?:top|bottom)\b|\bfirst(?=\s*(?:(?:on|in|for)\s+(?:mobile|smartphones|cell phones|small screens|desktops?|laptops|large screens|wide screens)\b|[.!?]?\s*$))|맨\s*위|맨\s*아래/i;
 // 文言の書き換えでない変更（追加・削除・移動・非表示）
 const STRUCTURE: [Structure, RegExp][] = [
   [
@@ -544,10 +550,7 @@ const STRUCTURE: [Structure, RegExp][] = [
     'remove',
     /削除|消し|消す|なくし|無くし|外し|取り除|\b(?:remov\w*|delet\w*|drop\w*)\b|삭제|없애|지워|지우/i,
   ],
-  [
-    'move',
-    /移動(?!先)|並べ替え|順番を|一番上|一番下|先頭|最後尾|\b(?:mov(?:e|es|ed|ing)|reorder\w*|rearrang\w*)\b|\b(?:to|at)\s+the\s+(?:very\s+)?(?:top|bottom)\b|\bfirst(?=\s*(?:(?:on|in|for)\s+(?:mobile|smartphones|cell phones|small screens|desktops?|laptops|large screens|wide screens)\b|[.!?]?\s*$))|옮겨|순서|맨\s*위|맨\s*아래/i,
-  ],
+  ['move', new RegExp(`${MOVE_VERB.source}|${MOVE_PLACE.source}`, 'i')],
   [
     'hide',
     /非表示|隠し|隠す|見せない|表示しない|\b(?:hide|hides|hiding|hidden)\b|숨기|숨겨|안\s*보이게/i,
@@ -703,8 +706,10 @@ export interface EditRequest {
    * ほかの部品を基準にした位置（P1-A-004 の 7 回目：「CTA の下へ」の CTA は動かす対象・変える項目ではなく、位置の基準）
    */
   positions: PositionRef[];
-  /** 移動先（先頭・末尾。「一番上へ」「to the bottom」「맨 위로」） */
+  /** The destination, first or last ("一番上へ", "to the bottom", "맨 위로"). In an add clause: where the new element goes (P1-C-006) */
   destination: Destination | null;
+  /** The words of a place for what is added that can't be read as one place ("in the middle", "at the top and at the bottom") */
+  unclearPlace: string | null;
   /** 変える節の数値（「回転の速さを 3 に」「to 3」「3으로」。かっこの文言の中は読まない） */
   numbers: number[];
   /** 倍率（半分・2 倍・halve・double・절반） */
@@ -732,8 +737,17 @@ export interface EditRequest {
 export type Relation = 'after' | 'before' | 'adjacent';
 export interface PositionRef {
   relation: Relation;
-  /** 基準：部品の種類・項目の言葉・今の文言（かっこ） */
-  ref: { type?: SectionKind; field?: FieldKind | 'cta' | 'url'; text?: string };
+  /**
+   * The reference: a section type, a field word or the current wording in quotes. selected: "this section" (the one selected on
+   * screen); id: once known
+   */
+  ref: {
+    type?: SectionKind;
+    field?: FieldKind | 'cta' | 'url';
+    text?: string;
+    selected?: true;
+    id?: string;
+  };
   /** 基準の言葉（確かめの質問に使う） */
   raw: string;
 }
@@ -782,6 +796,8 @@ interface Piece {
   destination?: boolean;
   /** 位置の基準（P 印）にした言葉の、基準との関係 */
   relation?: Relation;
+  /** The reference of the position is the section selected on screen ("below this section") */
+  selected?: boolean;
 }
 
 type Pol = 'keep' | 'change' | null;
@@ -816,6 +832,8 @@ interface Unit {
   lead?: string;
   /** Only says where something is added ("In the features section, …"): it belongs to the add clause next to it */
   where?: boolean;
+  /** The units next to this one that only say a place ("At the top, …", "特長の下に、…") */
+  place?: string;
   /** One more section of the list that an add clause names ("… and FAQ sections"): the plural is the list, not a number */
   listed?: boolean;
 }
@@ -826,7 +844,7 @@ interface Unit {
 // 位置の基準（P 印）にして、変える項目・動かす対象として数えない
 const POS_MARK = '([FST]\\d+)';
 const POS_EN = new RegExp(
-  `\\b((?:right|directly|immediately|just)\\s+(?:below|under|after|above|before)|below|under(?:neath)?|beneath|after|following|above|over|before|ahead\\s+of|in\\s+front\\s+of|next\\s+to|beside|alongside|near)\\s+(?:(?:the|our|this|that|its)\\s+)?${POS_MARK}`,
+  `\\b((?:right|directly|immediately|just)\\s+(?:below|under|after|above|before)|below|under(?:neath)?|beneath|after|following|above|over|before|ahead\\s+of|in\\s+front\\s+of|on\\s+top\\s+of|next\\s+to|beside|alongside|near)\\s+(?:(?:the|our|this|that|its)\\s+)?${POS_MARK}`,
   'gi',
 );
 const POS_JA = new RegExp(
@@ -837,10 +855,38 @@ const POS_KO = new RegExp(
   `${POS_MARK}\\s*(?:섹션\\s*)?(?:의|보다)?\\s*(?:바로\\s*)?(아래|밑|위(?!치)|뒤|앞|다음|옆)`,
   'g',
 );
+// 'below "Our story"', "「私たちについて」の下に": the quoted wording is the reference of the position, not new wording. Only in a
+// clause that adds or moves something, where the wording can't be the text to put in (P1-C-006)
+const POS_QUOTED: RegExp[] = [
+  /\b((?:(?:right|directly|immediately|just)\s+)?(?:below|under(?:neath)?|beneath|after|above|before|on\s+top\s+of|next\s+to|beside))\s+(?:(?:the|our|this|that)\s+)?(\uE000R\d+\uE001)/gi,
+  /(\uE000R\d+\uE001)\s*(?:の\s*)?(?:(?:部品|セクション|ブロック|部分|項目)\s*)?(?:の|より)\s*(真下|すぐ下|下|真上|すぐ上|上|後ろ|後|あと|前|次|手前|横|隣)(?=\s*(?:に|へ))/g,
+  /(\uE000R\d+\uE001)\s*(?:섹션|항목)?\s*(?:의|보다)?\s*(?:바로\s*)?(아래|밑|위|뒤|앞|다음|옆)(?=쪽?\s*(?:에|으로|로))/g,
+];
+// "below this section", "この部品の下に", "이 섹션 아래에": relative to the section selected on screen
+const POS_THIS: [RegExp, Lang][] = [
+  [
+    /\b((?:right|directly|immediately|just)\s+(?:below|under|after|above|before)|below|under(?:neath)?|beneath|after|above|over|before|on\s+top\s+of|next\s+to|beside)\s+(?:this|the\s+(?:current|selected))\s+(?:section|block|component|one)\b(?!\s*['’])/gi,
+    'en',
+  ],
+  [
+    /\b((?:right|directly|immediately|just)\s+(?:below|under|above)|below|under(?:neath)?|beneath|above|on\s+top\s+of|next\s+to|beside)\s+this(?=\s*(?:$|[,.;:!?)]|\s(?:and|but|with|named|called|titled|for|on)\b))/gi,
+    'en',
+  ],
+  [
+    /(?:この|選んだ|選択した|選択中の|選択している|今の|現在の)\s*(?:部品|セクション|ブロック)\s*(?:の|より)\s*(真下|すぐ下|下|真上|すぐ上|上|後ろ|後|あと|前|次|手前|横|隣)(?=\s*(?:に|へ))/g,
+    'ja',
+  ],
+  [/この\s*(真下|すぐ下|下|真上|すぐ上|上|後ろ|横|隣)(?=\s*(?:に|へ))/g, 'ja'],
+  [
+    /(?<![가-힣\uE001])(?:이|선택한|현재)\s*(?:섹션|블록)\s*(?:의|보다)?\s*(?:바로\s*)?(아래|밑|위|뒤|앞|다음|옆)(?=쪽?\s*(?:에|으로|로))/g,
+    'ko',
+  ],
+  [/(?<![가-힣\uE001])이\s*(?:바로\s*)?(아래|밑|위|옆)(?=쪽?\s*(?:에|으로|로))/g, 'ko'],
+];
 function relationOf(word: string): Relation {
   if (/below|under|beneath|after|following|下|後|あと|次|아래|밑|뒤|다음/i.test(word))
     return 'after';
-  if (/above|over|before|ahead|front|上|前|手前|위|앞/i.test(word)) return 'before';
+  if (/above|over|before|ahead|front|on\s+top|上|前|手前|위|앞/i.test(word)) return 'before';
   return 'adjacent';
 }
 // 移動先（先頭・末尾）。「トップ」はページの名前にも使うので含めない
@@ -906,7 +952,8 @@ const PAGE_REF_RE: RegExp[] = [
   // 「the product page title」「the product page URL」も、そのページの名指し（項目の言葉は名前に入れない）
   /\b((?:[a-z][\w'-]*\s+){0,2}[a-z][\w'-]*)\s+page\b/gi,
   // 並べた名指し（「トップと製品ページの…」）も読む（8 回目：並べたページの片方を落として、もう片方だけの契約にしない）
-  /(トップ|ホーム)(?:ページ)?(?=\s*(?:の|で|に|を|は|へ|から|も|と|や|・|、))/g,
+  // ("ページのトップに" is the top of the page, not the homepage)
+  /(?<!(?:ページ|画面)の\s?)(トップ|ホーム)(?:ページ)?(?=\s*(?:の|で|に|を|は|へ|から|も|と|や|・|、))/g,
   /([一-龯ァ-ヶーA-Za-z0-9]{1,12})の?\s*(?:ページ|頁)/g,
   /(홈\s*페이지|홈페이지|메인\s*페이지|첫\s*페이지)/g,
   /([가-힣A-Za-z0-9]+)\s*페이지/g,
@@ -983,7 +1030,16 @@ export function parseEditRequest(instruction: string): EditRequest {
         quoted: true,
       }),
     )
-    .replace(BARE_VALUE, (m) => push('R', { text: m, quoted: true }));
+    .replace(BARE_VALUE, (m) => push('R', { text: m, quoted: true }))
+    // "add … at the top position": the position is part of the place, not the layout field
+    .replace(
+      PLACE_POSITION,
+      (m: string, sov: string | undefined, en: string | undefined, at: number, all: string) => {
+        const clause = sentenceAt(all, at);
+        if (!CREATES.test(clause) || MOVE_VERB.test(clause)) return m;
+        return sov ?? (/^(?:top|first)$/i.test(en!) ? 'at the top' : 'at the bottom');
+      },
+    );
   // 2. 項目・部品の種類・全体の言葉
   for (const [term, re] of VOCAB) {
     re.lastIndex = 0;
@@ -1000,9 +1056,9 @@ export function parseEditRequest(instruction: string): EditRequest {
   // 3b. 位置の基準（「CTA の下へ」の CTA・「below the text section」の text section）：変える項目・動かす対象ではない
   //     （P1-A-004 の 7 回目）。印を P にし、基準との関係を記録する
   const toP = (m: string, rel: string) => {
-    const [, k, i] = /\uE000([FST])(\d+)\uE001/.exec(m)!;
+    const [, k, i] = /\uE000([FSTR])(\d+)\uE001/.exec(m)!;
     const p = pieces[Number(i)]!;
-    if (k === 'T') p.term = undefined;
+    if (k === 'T' || k === 'R') p.term = undefined;
     p.relation = relationOf(rel);
     return m.replace(`\uE000${k}`, '\uE000P');
   };
@@ -1010,6 +1066,22 @@ export function parseEditRequest(instruction: string): EditRequest {
     .replace(POS_EN, (m, rel: string, mk: string) => m.replace(mk, toP(mk, rel)))
     .replace(POS_JA, (m, mk: string, rel: string) => m.replace(mk, toP(mk, rel)))
     .replace(POS_KO, (m, mk: string, rel: string) => m.replace(mk, toP(mk, rel)));
+  for (const re of POS_QUOTED)
+    s = s.replace(re, (m: string, a: string, b: string, at: number, all: string) => {
+      const [mk, rel] = a.startsWith('\uE000') ? [a, b] : [b, a];
+      const clause = words(sentenceAt(all, at));
+      if (!CREATES.test(clause) && !MOVE_VERB.test(clause) && !MOVE_PLACE.test(clause)) return m;
+      return m.replace(mk, toP(mk, rel));
+    });
+  for (const [re] of POS_THIS)
+    s = s.replace(re, (m, rel: string) =>
+      push('P', { text: m, relation: relationOf(rel), selected: true }),
+    );
+  // 3c. "Create a FAQ section", "特長の部品を作って", "특징 섹션을 만들어": creating a section is adding one (P1-C-006: with a place
+  //     it was read as a move of the existing section)
+  s = s.replace(EN_CREATE_SECTION, 'add ');
+  for (const [re, verb] of SOV_CREATE_SECTION)
+    s = s.replace(re, (_m, object: string) => `${object}${verb}`);
   // 4. かっこのない置き換え（項目の言葉の後・前の新しい文言）。中の項目の言葉は読まない
   // 最後の項目の言葉が、文言かリンク先かを決めないボタンの言葉（button・ボタン・버튼）か
   const genericCta = (head: string): boolean => {
@@ -1131,7 +1203,7 @@ export function parseEditRequest(instruction: string): EditRequest {
       lang === 'en' ? englishUnits(sentence, cueSource) : sovUnits(sentence, lang, cueSource),
       lang,
     ).map((u) => ({ ...u, lang }));
-    units.push(...joinAddClause(read, pieces, restore));
+    units.push(...joinPlaces(joinAddClause(read, pieces, restore), lang));
   }
 
   // 8. 項目ごとにまとめる。変える節が 2 つ以上で、端末・操作・位置・同じ項目の繰り返しがあるときは、節ごとにもまとめる
@@ -1234,6 +1306,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   const fieldOps: Partial<Record<FieldKind | 'cta', Set<Structure>>> = {};
   const positions: PositionRef[] = [];
   let destination: Destination | null = null;
+  let unclearPlace: string | null = null;
   const numbers: number[] = [];
   let factor: number | null = null;
   const trends = new Set<Trend>();
@@ -1276,6 +1349,14 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     let kinds = STRUCTURE.filter(([, re]) => re.test(`${plain} ${predPlain}`)).map(([k]) => k);
     // 「項目の順番を入れ替えて」「입력란 순서만 바꿔」：持ち主の中の並べ替え
     if (reorder.size && !kinds.includes('move')) kinds.push('move');
+    // "一番上に追加", "add … at the top": the place of what is added, not a move of what exists (P1-C-006)
+    if (
+      u.pol === 'change' &&
+      kinds.includes('add') &&
+      !reorder.size &&
+      !MOVE_VERB.test(`${plain} ${predPlain}`)
+    )
+      kinds = kinds.filter((k) => k !== 'move');
     if (kinds.includes('move')) kinds = kinds.filter((k) => k !== 'show');
     // 足す先のボタン（「ボタンに文言を追加」「Add a link to the hero button」）：同じ節に足すもの（ボタンの文言・
     // リンク先など）の言葉があれば、ボタンそのものは足すものではない（ボタンを足す依頼にしない。P1-A-004 の 7 回目の行列）
@@ -1427,22 +1508,34 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
           for (const kind of kinds) set.add(kind);
         }
       // 位置の基準（P 印）
-      for (const m of all.filter((x) => x[1] === 'P')) {
+      for (const m of [...all, ...(u.place ?? '').matchAll(MARK)].filter((x) => x[1] === 'P')) {
         const p = pieces[Number(m[2])]!;
         const t = p.term;
         positions.push({
           relation: p.relation ?? 'adjacent',
-          ref:
-            t?.k === 'S' ? { type: t.type } : t?.k === 'F' ? { field: t.field } : { text: p.text },
+          ref: p.selected
+            ? { selected: true }
+            : t?.k === 'S'
+              ? { type: t.type }
+              : t?.k === 'F'
+                ? { field: t.field }
+                : { text: p.text },
           raw: p.text,
         });
       }
       // 移動先・数値・倍率・向き・数（かっこの中・対象を指す今の文言は読まない）
       if (kinds.includes('move')) {
-        const strong = (re: RegExp) => re.test(plain);
+        const strong = (re: RegExp) => re.test(`${plain} ${words(u.place ?? '')}`);
         const first = strong(DEST_FIRST);
         const last = strong(DEST_LAST);
         if (first !== last) destination = first ? 'first' : 'last';
+      } else if (kinds.includes('add')) {
+        // A part of a section can't go to the top or the bottom of the page
+        const part = terms.some((t) => t.k === 'F') && !createdSections.size;
+        const at = placeOf(`${u.place ?? ''} ${u.text}`, u.lang ?? 'ja', part);
+        if (at.unclear) unclearPlace ??= at.unclear;
+        else if (at.place && destination && destination !== at.place) unclearPlace ??= plain.trim();
+        else if (at.place) destination = at.place;
       }
       for (const re of NUMBER) {
         re.lastIndex = 0;
@@ -1563,6 +1656,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     broadOther,
     positions,
     destination,
+    unclearPlace,
     numbers: [...new Set(numbers)],
     factor,
     trends: [...trends],
@@ -1972,6 +2066,224 @@ function joinAddClause(units: Unit[], pieces: Piece[], restore: (x: string) => s
     return { ...u, pol: 'change', predText: said(host), where: true };
   });
 }
+
+// ---- The place of something that is added (P1-C-006) ----
+//
+// The place is part of what the request asks for: the contract enforces it, or asks. It is never dropped, and never read as
+// a move of an existing section. Only adverbial places count as one ("一番上に", "to the bottom of the page"). A place that is
+// named in another way ("in the middle", "the last section", "at the top and at the bottom") is unclear, and is asked about
+
+/** "at the top position", "一番上の位置に", "맨 위 위치에" */
+const PLACE_POSITION =
+  /((?:(?:(?:一|1)番|いちばん)[上下]|最上部|最下部|先頭|最後尾?|末尾|最初)(?=の?\s*(?:位置|場所|所|ところ)\s*(?:に|へ))|(?:맨|가장|제일)\s*(?:위|아래|앞|뒤|끝|처음|마지막)(?=\s*(?:쪽\s*)?위치\s*(?:에|로)))(?:の?\s*(?:位置|場所|所|ところ)|\s*(?:쪽\s*)?위치)|\b(?:to|at|in|on)\s+(?:the\s+)?(?:very\s+)?(top|bottom|first|last)\s+(?:position|spot|place|slot)\b/gi;
+/** The sentence around a position in the request */
+const sentenceAt = (text: string, at: number): string =>
+  `${/[^。．.！？!?;；\n]*$/.exec(text.slice(0, at))![0]}${/^[^。．.！？!?;；\n]*/.exec(text.slice(at))![0]}`;
+
+const JA_TO = '\\s*(?:に|へ|で)(?!\\s*(?:ある|あった|置かれ|表示され|並ん|見え))';
+const JA_AS_ONE = 'の\\s*(?:部品|セクション|ブロック|項目)\\s*として';
+const JA_PAGE = '(?:ページ|画面|サイト)\\s*の?\\s*';
+const JA_SIDE = '(?:部|の方|のほう|側)?';
+const KO_TO = '(?:쪽|\\s*부분|\\s*자리)?\\s*(?:에다가?|에|으로|로)(?!\\s*있)';
+const KO_PAGE = '(?:페이지|화면|사이트)\\s*(?:의\\s*)?';
+const EN_AT = '\\b(?:to|at|on|in|from)\\s+(?:the\\s+)?(?:very\\s+|absolute\\s+)?';
+const EN_AS_ONE = '\\s+(?:sections?|blocks?|components?|items?|entry|thing|one)\\b';
+/** Words after "top" or "bottom" that name something else ("the top menu", "the top right") */
+const EN_NOT_PLACE =
+  '(?![\\s-]+(?:right|left|corner|half|third|level|bar|menu|nav(?:igation)?|banner|header|row|pages?)\\b)';
+const EN_PART_OF =
+  '(?:sections?|pages?|blocks?|components?|items?|entry|entries|parts?|cards?|questions?|rows?|ones?)';
+
+/** page: the place is a place on the page, whatever is added */
+interface PlaceWords {
+  skip: RegExp;
+  first: RegExp;
+  last: RegExp;
+  page: RegExp;
+  unclear: RegExp;
+}
+const PLACES: Record<Lang, PlaceWords> = {
+  en: {
+    // "on top of that" (also), "at the end of the day", "in the end"
+    skip: /\bon\s+top\s+of\s+(?:that|this|it|everything|all)\b|\b(?:at|by|before)\s+the\s+end\s+of\s+the\s+(?:day|week|month|year)\b|\bin\s+the\s+end\b/gi,
+    first: new RegExp(
+      `${EN_AT}(?:top|beginning|start|front)\\b${EN_NOT_PLACE}|\\bas\\s+(?:the\\s+)?(?:very\\s+)?(?:first|top)${EN_AS_ONE}`,
+      'gi',
+    ),
+    last: new RegExp(
+      `${EN_AT}(?:bottom|end|foot)\\b${EN_NOT_PLACE}|\\bas\\s+(?:the\\s+)?(?:very\\s+)?(?:last|final|bottom)${EN_AS_ONE}|(?<=\\s)last\\s*[.!?]*\\s*$`,
+      'gi',
+    ),
+    page: /\b(?:top|beginning|start|front|bottom|end|foot)\s+of\s+(?:(?:the|this|our)\s+)?(?:\S+\s+)?(?:page|site|screen)\b/i,
+    unclear: new RegExp(
+      [
+        `${EN_AT}(?:top|bottom)[\\s-]+(?:right|left|corner|half|third)\\b`,
+        '\\b(?:near|towards?|around|close\\s+to)\\s+(?:the\\s+)?(?:very\\s+)?(?:top|bottom|beginning|start|end|middle|center|centre)\\b',
+        '\\bin\\s+the\\s+(?:middle|center|centre)\\b|\\b(?:half|mid)[\\s-]?way\\b',
+        '(?<=\\s)first\\s*[.!?]*\\s*$',
+        `\\b(?:to|in|into|inside|of|for)\\s+the\\s+(?:very\\s+)?(?:first|last|second|third|fourth|top|bottom|next|previous)${EN_AS_ONE}`,
+        // A reference that isn't a section, a field or quoted wording ("below the map", "after the product page")
+        '\\b(?:above|below|underneath|under(?!\\s+\\d)|beneath|beside|next\\s+to|on\\s+top\\s+of|in\\s+between|between)\\b',
+        `\\b(?:after|before|following|ahead\\s+of|in\\s+front\\s+of)\\s+(?:the|our|this|that|its|each|every)\\s+(?:[\\w'’-]+\\s+){0,3}${EN_PART_OF}\\b`,
+      ].join('|'),
+      'i',
+    ),
+  },
+  ja: {
+    skip: /まず\s*最初\s*に/g,
+    first: new RegExp(
+      [
+        `(?:(?:(?:一|1)番|いちばん|最も|もっとも)\\s*(?:上|前|最初|初め|はじめ)|最上部|最上段|冒頭|先頭)(?:${JA_TO}|${JA_AS_ONE})`,
+        `${JA_PAGE}(?:トップ|上${JA_SIDE}|最初|初め|はじめ|始め|頭)${JA_TO}`,
+        `上部${JA_TO}`,
+        `(?:の|を|は|も|\uE001)\\s*最初${JA_TO}`,
+        `最初${JA_AS_ONE}`,
+        `最初${JA_TO}(?=\\s*${SOV_FILL}(?:追加|足|加え|載せ))`,
+      ].join('|'),
+      'g',
+    ),
+    last: new RegExp(
+      [
+        `(?:(?:(?:一|1)番|いちばん|最も|もっとも)\\s*(?:下|後ろ|うしろ|最後)|最下部|最下段|最後尾|最後部|末尾)(?:${JA_TO}|${JA_AS_ONE})`,
+        `${JA_PAGE}(?:下${JA_SIDE}|最後|終わり|おわり|底)${JA_TO}`,
+        `下部${JA_TO}`,
+        `最後(?:${JA_TO}|${JA_AS_ONE})`,
+      ].join('|'),
+      'g',
+    ),
+    page: new RegExp(
+      `${JA_PAGE}(?:(?:(?:一|1)番|いちばん|最も|もっとも)?\\s*(?:トップ|上|下|前|後ろ|最初|最後|初め|はじめ|終わり|おわり|底)|最上部|最下部|先頭|末尾|冒頭)`,
+    ),
+    unclear: new RegExp(
+      [
+        '(?:(?:一|1)番|いちばん)\\s*[上下]|最上部|最下部|最上段|最下段|先頭|最後尾|末尾',
+        '(?:真ん中|まん中|中央|中ほど|中間|途中)\\s*(?:あたり|付近|辺り)?\\s*(?:に|へ)',
+        '(?:^|[\\s、,])最初\\s*に',
+        '(?:最初|最後|次|前|[一二三四五]\\s*(?:番目|つ目)|\\d+\\s*(?:番目|つ目))の\\s*(?:部品|セクション|ブロック)\\s*(?:に|へ|の)',
+        // A reference that isn't a section, a field or quoted wording ("お客様の声の下に"), or none ("下に")
+        `(?:^|[\\s、,をはもの])(?:すぐ\\s*|真)?(?:上|下|横|隣|左|右|間)${JA_SIDE}\\s*(?:に|へ)`,
+        'の\\s*(?:すぐ\\s*)?(?:前|手前|後ろ?|あと|次)\\s*(?:に|へ)',
+      ].join('|'),
+    ),
+  },
+  ko: {
+    skip: /$^/g,
+    first: new RegExp(
+      [
+        `(?:(?:맨|가장|제일)\\s*(?:위|앞|처음|상단)|최상단|상단)${KO_TO}`,
+        `${KO_PAGE}(?:위|처음|시작|앞|첫)${KO_TO}`,
+        '첫\\s*(?:번째\\s*)?(?:섹션|블록|항목)\\s*(?:으로|로)|첫\\s*번째(?:로|에)',
+        `처음(?:에|으로)(?=\\s*${SOV_FILL}(?:추가|넣|더해))`,
+      ].join('|'),
+      'g',
+    ),
+    last: new RegExp(
+      [
+        `(?:(?:맨|가장|제일)\\s*(?:아래|밑|뒤|끝|마지막|하단)|최하단|하단)${KO_TO}`,
+        `${KO_PAGE}(?:아래|밑|끝|뒤|마지막)${KO_TO}`,
+        '마지막\\s*(?:섹션|블록|항목)\\s*(?:으로|로)|마지막(?:에|으로)|끝(?:에|으로)',
+      ].join('|'),
+      'g',
+    ),
+    page: new RegExp(
+      `${KO_PAGE}(?:(?:맨|가장|제일)\\s*)?(?:위|아래|밑|앞|뒤|끝|처음|마지막|시작|상단|하단|최상단|최하단)`,
+    ),
+    unclear: new RegExp(
+      [
+        '(?:맨|가장|제일)\\s*(?:위|앞|처음|아래|밑|뒤|끝|마지막)|최상단|최하단',
+        '(?:가운데|중간|중앙)\\s*(?:쯤|정도|부분)?\\s*(?:에|으로)',
+        '(?:^|[\\s,、])처음에',
+        '(?:첫|두|세|네|마지막|다음|이전)\\s*(?:번째\\s*)?(?:섹션|블록)\\s*(?:에|의)',
+        // A reference that isn't a section, a field or quoted wording ("고객 후기 아래에"), or none ("아래에")
+        '(?:^|[\\s,、\uE001])(?:바로\\s*)?(?:위|아래|밑|옆|사이|뒤|앞(?!으로))(?:쪽)?\\s*(?:에|으로)(?![가-힣])',
+      ].join('|'),
+    ),
+  },
+};
+/** The words of a position relative to a known reference, with its mark ("below the P", "P の下") */
+const POSITION_WORDS = [POS_EN, POS_JA, POS_KO].map(
+  (re) => new RegExp(re.source.replace('[FST]', 'P'), re.flags),
+);
+/** "最後に、…" and "마지막으로 …" can also mean "finally". The end satisfies both readings, unless another place is named */
+const FINALLY = /最後\s*に|마지막(?:으로|에)/g;
+
+/**
+ * Where an add clause puts what it adds. `text` keeps the marks (quoted wording is not read). `part`: what is added is a part
+ * of a section, so a place on the page ("at the bottom of the page") is not its place
+ */
+function placeOf(
+  text: string,
+  lang: Lang,
+  part = false,
+): { place: Destination | null; unclear: string | null } {
+  const { skip, first, last, page, unclear } = PLACES[lang];
+  const read = (t: string): { place: Destination | null; unclear: string | null } => {
+    const found = [t.match(first)?.[0], t.match(last)?.[0]];
+    const said = found.filter((x): x is string => !!x).map((x) => words(x).trim());
+    if (said.length === 2) return { place: null, unclear: said.join(' / ') };
+    const other = unclear.exec(t.replace(first, ' ').replace(last, ' '))?.[0];
+    if (other)
+      return {
+        place: null,
+        unclear: words(other)
+          .replace(/[\s、,]+/g, ' ')
+          .trim(),
+      };
+    if (said.length && part && page.test(t)) return { place: null, unclear: said[0]! };
+    return { place: found[0] ? 'first' : found[1] ? 'last' : null, unclear: null };
+  };
+  const known = POSITION_WORDS.reduce((x, re) => x.replace(re, ' '), text).replace(skip, ' ');
+  const strict = read(known.replace(FINALLY, ' '));
+  const named = strict.place || strict.unclear || /\uE000P\d+\uE001/.test(text);
+  return named ? strict : read(known);
+}
+
+/**
+ * A unit that only says a place ("一番上に、…", "Below the hero, add …", "…, and at the bottom") belongs to the add or move clause
+ * next to it
+ */
+function joinPlaces(units: Unit[], lang: Lang): Unit[] {
+  const out = units.map((u) => ({ ...u }));
+  const acts = (u: Unit) => {
+    const said = words(u.predText ?? u.text);
+    return u.pol === 'change' && (ADD_VERB.test(said) || MOVE_VERB.test(said));
+  };
+  out.forEach((u, i) => {
+    if (u.pol !== null || u.except || /\uE000[FSBRT]\d+\uE001/.test(u.text)) return;
+    const at = placeOf(u.text, lang);
+    if (!at.place && !at.unclear && !/\uE000P\d+\uE001/.test(u.text)) return;
+    const before = out.slice(0, i).reverse().find(acts);
+    const after = out.slice(i + 1).find(acts);
+    const host = lang === 'en' ? (before ?? after) : (after ?? before);
+    if (host) host.place = `${host.place ?? ''} ${u.text}`;
+  });
+  return out;
+}
+
+// ---- Creating a section (P1-C-006) ----
+
+/** "Create a FAQ section", "Put a new section …": with an indefinite object, the section doesn't exist yet */
+const EN_CREATE_SECTION = new RegExp(
+  `\\b(?:create|build|make|generate|put|place|include|introduce|set\\s+up)\\s+(?=(?:a|an|another|one|two|three|four|five|\\d+|some|several|new|more)\\s+(?:(?!${EN_NOT_IN_NOUN}\\b)[\\w'’-]+\\s+){0,3}(?:${S_MARK}(?!\\s*pages?\\b)|${EN_SECTION_NOUN}\\b))`,
+  'gi',
+);
+const SOV_CREATED_OBJECT = `((?:${S_MARK}|${SOV_SECTION_NOUN})\\s*(?:(?:の\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:を|も|을|를|도)?\\s*${SOV_FILL})`;
+/** The creation verbs of Japanese and Korean, and the add verb in the same form. Only counts and places stand before them */
+const SOV_CREATE_SECTION: [RegExp, string][] = (
+  [
+    ['(?:作|つく|創)(?:っ|り(?!直|替|変))|(?:設け|入れ)(?=て|た)', '追加し'],
+    ['(?:作|つく)る|(?:設け|入れ)る', '追加する'],
+    ['作成(?!し直)|新設|設置|挿入|用意', '追加'],
+    ['만들어', '추가해'],
+    ['만들|생성(?=하|해)', '추가하'],
+    ['생성|신설', '추가'],
+  ] as const
+).map(([re, verb]) => [new RegExp(`${SOV_CREATED_OBJECT}(?:${re})`, 'g'), verb]);
+/** The clause adds or creates something (read before the creation verbs are turned into add verbs) */
+const CREATES = new RegExp(
+  `${ADD_VERB.source}|\\b(?:create|build|make|generate|put|place|include|introduce)\\b|作成|作っ|作り|つくっ|設け|設置|挿入|만들|생성`,
+  'i',
+);
 
 /** 追加する数（「a」「one」「1 つ」「하나」→ 1、数のない複数・「いくつか」→ 上限なし。書いていなければ 1） */
 function quantityOf(text: string): Quantity {

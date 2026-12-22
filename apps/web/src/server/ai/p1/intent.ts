@@ -101,8 +101,10 @@ export interface EditIntent {
   broadOther: boolean;
   /** ほかの部品を基準にした位置（基準は変える項目ではない。P1-A-004 の 7 回目） */
   positions: PositionRef[];
-  /** 移動先（先頭・末尾） */
+  /** 移動先（先頭・末尾）。In a request that adds something: where the new element goes (P1-C-006) */
   destination: Destination | null;
+  /** The words of a place for what is added that can't be read as one place */
+  unclearPlace: string | null;
   /** 変える節の数値・倍率・向き */
   numbers: number[];
   factor: number | null;
@@ -187,6 +189,7 @@ function intentOf(req: EditRequest): EditIntent {
     broadOther: req.broadOther,
     positions: req.positions,
     destination: req.destination,
+    unclearPlace: req.unclearPlace,
     numbers: req.numbers,
     factor: req.factor,
     trends: req.trends,
@@ -241,6 +244,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     broadOther: false,
     positions: [],
     destination: null,
+    unclearPlace: null,
     numbers: [],
     factor: null,
     trends: [],

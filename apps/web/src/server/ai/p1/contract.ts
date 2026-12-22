@@ -294,7 +294,7 @@ const TEXT_OPS = (required: string): Record<OpKind, string> => ({
 });
 const COLLECTION_OPS = (what: string): Record<OpKind, string> => ({
   update: `permit: existing ${what} subtrees only (no membership change)`,
-  add: `membership add on ${what}[] with count; retained members unchanged`,
+  add: `membership add on ${what}[] with count; retained members unchanged; "at the end": append only; any other place: clarify:place_unsupported`,
   remove: `membership remove of the named ${what} (quoted label); clarify:member_unresolved / collection_min`,
   move: `membership reorder of the named ${what} (others keep their relative order)`,
   hide: 'clarify:op_unsupported',
@@ -399,7 +399,7 @@ export const OPERATION_INVENTORY: Record<FamilyKey, Record<OpKind, string>> = {
   section: {
     update:
       'permit: the props subtree of the named section (exclusive section request; layout excluded)',
-    add: 'membership add on pages[P].sections[] restricted by type and count; an untyped add needs a section word, else clarify:structure_target',
+    add: 'membership add on pages[P].sections[] restricted by type and count; a named place (top, bottom, above or below a section) is a position rule on the added section, never a move; an untyped add needs a section word, else clarify:structure_target; a place that is not one place: clarify:place_unclear',
     remove: 'membership remove of the one named section',
     move: 'permit: order leaves; membership reorder of the named section; position rule',
     hide: 'permit: hidden leaves; value: hidden=true; clarify:already_in_state',
@@ -707,33 +707,9 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
       ...(others?.length ? { others } : {}),
     });
   }
-  const membership = new Map<string, Membership>();
-  // 並びごとの、足す節の数
-  const adders = new Map<string, number>();
-  for (const m of parts.flatMap((p) => p.membership)) {
-    const was = membership.get(m.path);
-    if (!was) {
-      membership.set(m.path, { ...m, ...(m.ids ? { ids: [...m.ids] } : {}) });
-      if (m.mode === 'add') adders.set(m.path, 1);
-      continue;
-    }
-    if (was.mode !== m.mode)
-      return ask('membership_conflict', {
-        ja: '依頼の中で、同じ並びに追加・削除・並べ替えの違う変更が頼まれています。変更を分けて、1 つずつ依頼してください。',
-        en: 'The request asks for different kinds of change (add, remove, reorder) to the same list. Split the changes and ask one at a time.',
-        ko: '요청에서 같은 목록에 추가·삭제·순서 변경을 함께 요청했습니다. 변경을 나누어 하나씩 요청해 주세요.',
-      });
-    const create = was.create || m.create ? mergeCreate(was.create, m.create) : undefined;
-    if (create === null) return ask('create_binding_unresolved', createBindingQuestion());
-    const mustRemove = [...new Set([...(was.mustRemove ?? []), ...(m.mustRemove ?? [])])];
-    membership.set(m.path, {
-      ...was,
-      ...(was.ids && m.ids ? { ids: [...new Set([...was.ids, ...m.ids])] } : { ids: undefined }),
-      ...(mustRemove.length ? { mustRemove } : {}),
-      ...(create ? { create } : {}),
-    });
-    adders.set(m.path, (adders.get(m.path) ?? 0) + 1);
-  }
+  const combined = combineMembership(parts.flatMap((p) => p.membership));
+  if (isAsked(combined)) return ask(combined.reason, combined.question);
+  const { rules: ms, adders } = combined;
   // 2 つ以上の節が同じ並びに足し、どれかの節が足す要素の位置（「特長の下に」「末尾に」）を決めていれば、どの足した要素が
   // どの位置かを結び付けられないので確かめる（位置の決まりを、ほかの節の足した要素に当てない・外さない。8 回目）
   for (const [path, n] of adders) {
@@ -760,7 +736,6 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
     });
   };
   const permit = [...new Set(parts.flatMap((p) => p.permit ?? []))];
-  const ms = [...membership.values()].map((m) => (m.ids === undefined ? omitIds(m) : m));
   // 守る値・禁止・守る並びなどは、すべての節の分を合わせる（最初の節のものだけを引き継がない：節ごとに違えば、どの節の
   // ものも守る。P1-A-004 の 9 回目）。同じパスの守る値は 1 つ（同じ文書から決めるので値は同じ）
   const guards = new Map<string, Guard>();
@@ -805,6 +780,49 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
       fields: [...new Set(parts.flatMap((p) => p.fields))],
       current: Object.assign({}, ...parts.map((p) => p.current)) as Record<string, string>,
     }),
+  };
+}
+
+/**
+ * One rule per list (P1-C-006): two rules of the same kind on one list are merged, and two different kinds (adding, removing,
+ * reordering) are asked about. A list never carries two rules of which only one would be checked. `adders` counts the
+ * clauses that add to each list
+ */
+export function combineMembership(
+  all: Membership[],
+): { rules: Membership[]; adders: Map<string, number> } | Asked {
+  const rules = new Map<string, Membership>();
+  const adders = new Map<string, number>();
+  for (const m of all) {
+    if (m.mode === 'add') adders.set(m.path, (adders.get(m.path) ?? 0) + 1);
+    const was = rules.get(m.path);
+    if (!was) {
+      rules.set(m.path, { ...m, ...(m.ids ? { ids: [...m.ids] } : {}) });
+      continue;
+    }
+    if (was.mode !== m.mode)
+      return {
+        reason: 'membership_conflict',
+        question: {
+          ja: '依頼の中で、同じ並びに追加・削除・並べ替えの違う変更が頼まれています。変更を分けて、1 つずつ依頼してください。',
+          en: 'The request asks for different kinds of change (add, remove, reorder) to the same list. Split the changes and ask one at a time.',
+          ko: '요청에서 같은 목록에 추가·삭제·순서 변경을 함께 요청했습니다. 변경을 나누어 하나씩 요청해 주세요.',
+        },
+      };
+    const create = was.create || m.create ? mergeCreate(was.create, m.create) : undefined;
+    if (create === null)
+      return { reason: 'create_binding_unresolved', question: createBindingQuestion() };
+    const mustRemove = [...new Set([...(was.mustRemove ?? []), ...(m.mustRemove ?? [])])];
+    rules.set(m.path, {
+      ...was,
+      ...(was.ids && m.ids ? { ids: [...new Set([...was.ids, ...m.ids])] } : { ids: undefined }),
+      ...(mustRemove.length ? { mustRemove } : {}),
+      ...(create ? { create } : {}),
+    });
+  }
+  return {
+    rules: [...rules.values()].map((m) => (m.ids === undefined ? omitIds(m) : m)),
+    adders,
   };
 }
 
@@ -1082,7 +1100,7 @@ function literalConflictQuestion(values: string[]): Record<Loc, string> {
 function resolveContract(read: EditIntent, input: ContractInput): ContractResult {
   const { doc, responseLocale: loc } = input;
   // 足す部品の説明の項目（「見出しが「…」のよくある質問を足して」の見出し）は、今ある項目の変更にしない（P1-A-004 の 7 回目）
-  const intent = dropDescriptors(read);
+  const intent = selectedReference(dropDescriptors(read), input.userScope);
   // かっこのない新しい文言があるか、文言の項目を名指ししてかっこを使っていなければ、かっこで囲むように頼む（区切りが
   // 決まらないことが、確かめる理由のことが多い）
   const quoteHint: Record<Loc, string> = {
@@ -1268,6 +1286,11 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
   const positions: PositionRule[] = [];
   let target: EditContract['target'] = null;
 
+  // 2b. The place of what is added must be one place (P1-C-006): "in the middle", "at the top and at the bottom" and a reference
+  //     that isn't a section are asked about, not dropped
+  const adds = intent.addPage || intent.structure.includes('add');
+  if (adds && intent.unclearPlace) return ask('place_unclear', placeQuestion(intent));
+
   // 3. ページの追加：新しいページとメニューの末尾の項目だけ（既存のページ・メニューの項目は変えない）
   if (intent.addPage && oneDevice) return ask('device_unrepresentable', deviceQuestion(oneDevice));
   if (intent.addPage) {
@@ -1277,6 +1300,9 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
         en: "A new page can't be added when the fields to change are specified. Clear the field selection and ask again.",
         ko: '바꿀 항목을 지정한 요청에서는 새 페이지를 추가할 수 없습니다. 항목 지정을 해제하고 다시 요청해 주세요.',
       });
+    // A new page and its menu item go to the end. Another place can't be kept
+    if (intent.destination === 'first' || intent.positions.length)
+      return ask('place_unsupported', placeUnsupportedQuestion('page', intent));
     // 足すページの種類と数（「事例のページを 1 つ」）と、足したページごとのメニューの末尾の項目（P1-A-004 の 7 回目）
     const q = { min: intent.quantity.min, max: intent.quantity.max };
     const kinds = [
@@ -1574,6 +1600,17 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     // 7 回目の行列：並び・表示は layout の依頼で、端末・向きを決めて許す）
     permit.push(...list.map((c) => `${sectionBase(c)}.props`));
   }
+
+  // 8a. One rule per list, whatever part of the request it comes from (P1-C-006). A request that both adds a section and moves
+  //     one has two rules on the same list: checking only one of them would accept a move in place of the addition
+  {
+    const combined = combineMembership(membership);
+    if (isAsked(combined)) return ask(combined.reason, combined.question);
+    membership.splice(0, membership.length, ...combined.rules);
+  }
+  // The place of what is added is in the contract, or is asked about: never dropped (P1-C-006)
+  if (adds && !placeKept(intent, { membership, presence, positions }))
+    return ask('place_unsupported', placeUnsupportedQuestion(placedPart(intent), intent));
 
   // 8b. 端末を名指しした依頼（P1-A-004 の 6 回目）：許可をその端末の葉に絞る。端末ごとに分けられない変更（文言・色・
   //     項目・部品の追加や削除・共通の並び・ボタンの付け外し）が残れば、推論せずに確かめる（もう一方の端末も変わるため）
@@ -2042,6 +2079,98 @@ function dropDescriptors(intent: EditIntent): EditIntent {
     modify: intent.modify.filter((f) => !desc.includes(f)),
     exclusive: intent.exclusive.filter((f) => !desc.includes(f)),
   };
+}
+
+/** "below this section": the section selected on screen, when exactly one is selected (else the reference isn't found) */
+function selectedReference(intent: EditIntent, scope: string[] | null | undefined): EditIntent {
+  if (!intent.positions.some((p) => p.ref.selected)) return intent;
+  const ids = (scope ?? []).filter((r) => r.startsWith('section:')).map((r) => r.slice(8));
+  if (ids.length !== 1) return intent;
+  return {
+    ...intent,
+    positions: intent.positions.map((p) =>
+      p.ref.selected ? { ...p, ref: { ...p.ref, id: ids[0]! } } : p,
+    ),
+  };
+}
+
+/** The order of the parts inside a section, from top to bottom. It is set by the design and can't be asked for */
+const PART_ORDER: (FieldKind | 'cta')[] = ['heading', 'subheading', 'body', 'cta'];
+const partOrder = (f: FieldKind | 'cta' | 'url' | undefined) =>
+  PART_ORDER.indexOf(f === 'ctaLabel' || f === 'ctaAction' ? 'cta' : (f as FieldKind));
+
+/** The fields that an "add" clause adds */
+const addedFields = (intent: EditIntent) =>
+  (Object.entries(intent.fieldOps) as [FieldKind | 'cta', string[]][])
+    .filter(([, ops]) => ops.includes('add'))
+    .map(([f]) => f);
+
+/**
+ * The place of what is added is kept (P1-C-006): a section has a position rule, a list appends at the end, and a part with a
+ * fixed place ("a button below the heading") is there by design. Anything else would drop a part of the request
+ */
+function placeKept(
+  intent: EditIntent,
+  got: { membership: Membership[]; presence: Presence[]; positions: PositionRule[] },
+): boolean {
+  if (!intent.destination && !intent.positions.length) return true;
+  const lists = got.membership.filter((m) => m.mode === 'add');
+  if (lists.length) {
+    if (got.positions.some((r) => r.ids === null)) return true;
+    return (
+      intent.destination === 'last' &&
+      !intent.positions.length &&
+      lists.every((m) => m.create?.appendOnly)
+    );
+  }
+  if (intent.destination || !got.presence.some((r) => r.mode === 'add')) return false;
+  const parts = addedFields(intent).map(partOrder);
+  return intent.positions.every((p) => {
+    const ref = partOrder(p.ref.field);
+    if (ref < 0 || !parts.length || parts.some((x) => x < 0)) return false;
+    return parts.every((x) =>
+      p.relation === 'after' ? ref <= x : p.relation === 'before' ? ref > x : ref === x,
+    );
+  });
+}
+
+/** What the request adds, for the question about its place */
+function placedPart(intent: EditIntent): FamilyKey {
+  const f = addedFields(intent)[0];
+  return f ?? 'section';
+}
+
+/** The place can't be read as one place: name the ways that work */
+function placeQuestion(intent: EditIntent): Record<Loc, string> {
+  const at = intent.unclearPlace ?? '';
+  return {
+    ja: `足すものを置く場所（${at}）が、1 つに決まりませんでした。部品なら「一番上に」「一番下に」か、「特長の下に」のように基準の部品を 1 つ書いて、もう一度依頼してください（例：よくある質問の部品を一番下に追加して）。`,
+    en: `It isn't clear where the new element goes ("${at}"). For a section, say "at the top", "at the bottom", or name one section ("below the features section"), and ask again. For example: Add a FAQ section at the bottom.`,
+    ko: `추가할 것을 놓을 위치(${at})를 하나로 정할 수 없습니다. 섹션이라면 "맨 위에", "맨 아래에" 또는 "특징 섹션 아래에"처럼 기준이 되는 섹션을 하나 적어서 다시 요청해 주세요(예: 자주 묻는 질문 섹션을 맨 아래에 추가해 주세요).`,
+  };
+}
+
+/** The place can't be kept for this kind of element (a button, an item at the top of its list, a page) */
+function placeUnsupportedQuestion(f: FamilyKey, intent: EditIntent): Record<Loc, string> {
+  const q = (loc: Loc) => familyLabel(f, loc);
+  if (f === 'page')
+    return {
+      ja: '新しいページは、メニューの末尾に追加されます。ほかの場所を指定して追加することはできません。場所の指定を外して、もう一度依頼してください（メニューの順番は、追加した後に変えられます）。',
+      en: "A new page is added at the end of the menu, so another place can't be set. Remove the place and ask again (the order of the menu can be changed afterwards).",
+      ko: '새 페이지는 메뉴의 맨 끝에 추가되므로 다른 위치를 지정할 수 없습니다. 위치 지정을 빼고 다시 요청해 주세요(메뉴 순서는 추가한 뒤에 바꿀 수 있습니다).',
+    };
+  const list = intent.modify.some((x) => MEMBER_WORDS.includes(x));
+  return list
+    ? {
+        ja: `${q('ja')}は、一覧の最後にだけ追加できます。「最後に追加して」と書くか場所の指定を外して、もう一度依頼してください（ほかの場所には、追加した後に移動できます）。`,
+        en: `New ${q('en')} can only be added at the end of the list. Say "at the end" or remove the place, and ask again (it can be moved afterwards).`,
+        ko: `${q('ko')}은(는) 목록의 맨 끝에만 추가할 수 있습니다. "맨 끝에 추가해 주세요"라고 적거나 위치 지정을 빼고 다시 요청해 주세요(추가한 뒤에 옮길 수 있습니다).`,
+      }
+    : {
+        ja: `${q('ja')}の場所は部品の中で決まっているため、置く場所を指定して追加することはできません。場所の指定を外して、足す部品（例：メインビジュアル）を書くか、部品ごと追加する依頼として、もう一度依頼してください。`,
+        en: `The place of the ${q('en')} inside a section is set by the design, so it can't be added at a chosen place. Remove the place and name the section to add it to (for example, the hero), or ask to add a whole section there.`,
+        ko: `${q('ko')}의 위치는 섹션 안에서 정해져 있어 위치를 지정해 추가할 수 없습니다. 위치 지정을 빼고 추가할 섹션(예: 메인 비주얼)을 적거나, 그 위치에 섹션째 추가하는 요청으로 다시 요청해 주세요.`,
+      };
 }
 
 const TREND_LEAF: Record<Trend, [RegExp, 'gt' | 'lt']> = {
@@ -2587,7 +2716,7 @@ function collectionGrant(
             mode: 'add',
             create: {
               count: { min: intent.quantity.min, max: intent.quantity.max },
-              ...(opts.appendOnly ? { appendOnly: true } : {}),
+              ...(opts.appendOnly || intent.destination === 'last' ? { appendOnly: true } : {}),
               ...(opts.navTargets ? { navTargets: opts.navTargets } : {}),
               // メニューの項目は行き先ごとの数（節を合わせても、行き先ごとの数を保つ。9 回目）
               ...(opts.navTargets?.length === 1
@@ -3066,13 +3195,16 @@ function positionRules(
   const moving = ids ?? [];
   const device = devices.length === 1 ? devices[0]! : null;
   for (const pos of intent.positions) {
+    const raw: Record<Loc, string> = pos.ref.selected
+      ? { ja: 'この部品', en: 'this section', ko: '이 섹션' }
+      : { ja: pos.raw, en: pos.raw, ko: pos.raw };
     if (pos.relation === 'adjacent')
       return {
         reason: 'relation_unclear',
         question: {
-          ja: `「${pos.raw}」の上（前）と下（後）のどちらへ動かしますか？ 「…の上へ」「…の下へ」のように書いて、もう一度依頼してください。`,
-          en: `Should it go above (before) or below (after) "${pos.raw}"? Say "above …" or "below …" and ask again.`,
-          ko: `"${pos.raw}"의 위(앞)와 아래(뒤) 중 어디로 옮길까요? "…위로" 또는 "…아래로"처럼 적어서 다시 요청해 주세요.`,
+          ja: `「${raw.ja}」の上（前）と下（後）のどちらに${ids ? '動かし' : '追加し'}ますか？ 「…の上へ」「…の下へ」のように書いて、もう一度依頼してください。`,
+          en: `Should it go above (before) or below (after) "${raw.en}"? Say "above …" or "below …" and ask again.`,
+          ko: `"${raw.ko}"의 위(앞)와 아래(뒤) 중 어디${ids ? '로 옮길' : '에 추가할'}까요? "…위로" 또는 "…아래로"처럼 적어서 다시 요청해 주세요.`,
         },
       };
     const rest = page.sections.filter((s) => !moving.includes(s.id));
@@ -3082,24 +3214,26 @@ function positionRules(
       body: 'text',
       form: 'contact_form',
     };
-    const refs = pos.ref.type
-      ? rest.filter((s) => s.type === pos.ref.type)
-      : pos.ref.field
-        ? rest.filter((s) => s.type === FIELD_TYPE[pos.ref.field!])
-        : rest.filter((s) => textsOf(s.props).some((t) => norm(t) === norm(pos.ref.text)));
+    const refs = pos.ref.selected
+      ? rest.filter((s) => s.id === pos.ref.id)
+      : pos.ref.type
+        ? rest.filter((s) => s.type === pos.ref.type)
+        : pos.ref.field
+          ? rest.filter((s) => s.type === FIELD_TYPE[pos.ref.field!])
+          : rest.filter((s) => textsOf(s.props).some((t) => norm(t) === norm(pos.ref.text)));
     if (refs.length !== 1)
       return {
         reason: refs.length ? 'ref_ambiguous' : 'ref_not_found',
         question: refs.length
           ? {
-              ja: `基準の「${pos.raw}」に当たる部品が複数あります。どの部品の上・下か、部品の今の見出しを「」で囲んで書いて、もう一度依頼してください。`,
-              en: `More than one section matches "${pos.raw}". Quote the current heading of the section to place it before or after, and ask again.`,
-              ko: `기준 "${pos.raw}"에 해당하는 섹션이 여러 개 있습니다. 위·아래의 기준이 될 섹션의 현재 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
+              ja: `基準の「${raw.ja}」に当たる部品が複数あります。どの部品の上・下か、部品の今の見出しを「」で囲んで書いて、もう一度依頼してください。`,
+              en: `More than one section matches "${raw.en}". Quote the current heading of the section to place it before or after, and ask again.`,
+              ko: `기준 "${raw.ko}"에 해당하는 섹션이 여러 개 있습니다. 위·아래의 기준이 될 섹션의 현재 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
             }
           : {
-              ja: `基準の「${pos.raw}」に当たる部品が、このページにありません。基準にする部品の名前か今の見出しを書いて、もう一度依頼してください。`,
-              en: `No section matching "${pos.raw}" was found on this page. Name the section to place it before or after (or quote its heading), and ask again.`,
-              ko: `기준 "${pos.raw}"에 해당하는 섹션이 이 페이지에 없습니다. 기준이 될 섹션의 이름이나 현재 제목을 적어서 다시 요청해 주세요.`,
+              ja: `基準の「${raw.ja}」に当たる部品が、このページにありません。基準にする部品の名前か今の見出しを書いて、もう一度依頼してください。`,
+              en: `No section matching "${raw.en}" was found on this page. Name the section to place it before or after (or quote its heading), and ask again.`,
+              ko: `기준 "${raw.ko}"에 해당하는 섹션이 이 페이지에 없습니다. 기준이 될 섹션의 이름이나 현재 제목을 적어서 다시 요청해 주세요.`,
             },
       };
     out.push({ page: page.id, ids, ref: refs[0]!.id, relation: pos.relation, device });
@@ -3207,7 +3341,7 @@ function structurePaths(
     const page = pages[0]!;
     const pos = positionRules(
       [{ page, section: page.sections[0] ?? ({ id: '' } as Section) }],
-      { ...intent, destination: intent.destination },
+      intent,
       devices,
       doc,
       null,
@@ -3297,7 +3431,8 @@ function positionHolds(rule: PositionRule, before: SiteDocument, after: SiteDocu
       .filter((id) => !was.has(id));
   };
   const ids = rule.ids ?? added();
-  if (!ids.length) return true;
+  // The place of an added section can't hold when nothing was added (P1-C-006)
+  if (!ids.length) return rule.ids !== null;
   const devs: Device[] = rule.device ? [rule.device] : BOTH_DEVICES;
   return devs.every((d) => {
     const order = effectiveOrder(after, rule.page, d);
@@ -3875,8 +4010,14 @@ export function contractViolations(
     // 顔ぶれ・付け外しの決まりは、変えてよいパス（permit）より強い：決まりのあるパスは、permit が覆っていても決まりで
     // 確かめる（広い許可で、消すように頼まれた画像の差し替え・頼まれていない顔ぶれの変化を通さない。P1-A-004 の 9 回目）
     if (p.endsWith('[]')) {
-      const rule = contract.membership.find((m) => m.path === p);
-      if (rule ? !membershipOk(rule, before, after) : outsidePermit(contract, p))
+      // Every rule of the list must hold. A contract has one rule per list (combineMembership); if two ever meet, neither may
+      // hide the other (P1-C-006: a permitted move hid the duty to add)
+      const rules = contract.membership.filter((m) => m.path === p);
+      if (
+        rules.length
+          ? !rules.every((m) => membershipOk(m, before, after))
+          : outsidePermit(contract, p)
+      )
         issues.push({ path: p, kind: 'membership' });
     } else {
       // 付け外しの許可：消すだけ・足すだけ（残したボタンのリンク先の書き換えなどは外れ）
@@ -3975,14 +4116,10 @@ export function contractViolations(
       for (const id of m.mustRemove ?? [])
         if (valueAt(after, `${m.path.slice(0, -2)}[${id}]`) !== undefined)
           issues.push({ path: `${m.path.slice(0, -2)}[${id}]`, kind: 'missing' });
-    // 足すように頼まれた部品・ページ・項目：並びが変わっていなくても、足す数の下限を満たすこと
+    // The sections, pages and items to add: at least the requested number, whether or not the list changed. A changed list is no
+    // proof that the requested element was added (P1-C-006)
     for (const m of contract.membership)
-      if (
-        m.mode === 'add' &&
-        m.create &&
-        !changed.includes(m.path) &&
-        !membershipOk(m, before, after)
-      )
+      if (m.mode === 'add' && m.create && !membershipOk(m, before, after))
         issues.push({ path: m.path, kind: 'membership' });
   }
   // 位置の決まり（基準の直後・直前・先頭・末尾か）。頼まれた位置は、並びを変えたときだけでなく、出力が何かを変えたら
@@ -3993,13 +4130,12 @@ export function contractViolations(
     // 並びを書き換えたら（見た目の順が変わらない書き換え＝もう先頭にある部品を先頭へ、も含む）、位置の決まりを満たすか
     // 確かめる（P1-A-004 の 7 回目の行列：「CTA の下へ」の依頼で、先頭へ動かす書き換えを見た目の順が同じだからと通して
     // いた）
-    const moved =
-      devs.some(
-        (d) =>
-          effectiveOrder(before, r.page, d).join('\n') !==
-            effectiveOrder(after, r.page, d).join('\n') ||
-          orderData(before, r.page, d) !== orderData(after, r.page, d),
-      ) || r.ids === null;
+    const moved = devs.some(
+      (d) =>
+        effectiveOrder(before, r.page, d).join('\n') !==
+          effectiveOrder(after, r.page, d).join('\n') ||
+        orderData(before, r.page, d) !== orderData(after, r.page, d),
+    );
     if ((moved || changed.length > 0) && !positionHolds(r, before, after))
       issues.push({ path: `pages[${r.page}].sections[]`, kind: 'position' });
   }
