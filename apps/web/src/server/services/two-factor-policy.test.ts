@@ -1,5 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { UI_LOCALES } from '@/i18n/locales';
+import { messagesFor } from '@/i18n/messages';
 import { testDb } from '../../../test/db';
 import { createOwner, lastEmailTo, tokenFrom } from '../../../test/factories';
 import { actor, appCode, enableTwoFactor } from '../../../test/two-factor';
@@ -7,6 +9,7 @@ import { runAdminCommand } from '../admin';
 import { resetConfigForTests } from '../config';
 import { auditEvents, organizations, users } from '../db/schema';
 import { withSystem } from '../db/tenant';
+import { AUDIT_ACTION_LABELS } from './audit-log';
 import { openOrg, resolveOrgContext } from './context';
 import { requireOperator } from './extension-review';
 import { acceptInvitation, inviteMember } from './members';
@@ -61,6 +64,18 @@ describe('two-factor login demanded by an organization', () => {
     expect(await audits(o.org.id)).toEqual([
       { action: 'org.two_factor.require', data: { from: requiredFrom!.toISOString() } },
     ]);
+  });
+
+  it('is named in the audit log in the language of the screen', () => {
+    for (const locale of UI_LOCALES) {
+      const names: Record<string, string> = messagesFor(locale).org.audit.actions;
+      for (const [action, ja] of Object.entries(AUDIT_ACTION_LABELS)) {
+        if (!action.startsWith('org.')) continue;
+        const name = names[action.replace(/\./g, '_')];
+        if (locale === 'ja') expect(name, action).toBe(ja);
+        else expect(name ?? ja, `${locale} ${action}`).not.toBe(ja);
+      }
+    }
   });
 
   it('keeps members out after the grace period until they have set it up', async () => {
