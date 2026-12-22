@@ -7,8 +7,6 @@ export const content = defineMessages({
       toStudio: '制作スタジオを開く',
       /** The pages around one site: publishing, business info, forms, insights, extensions */
       sitePages: 'サイトの管理',
-      loadFailed: '読み込めませんでした',
-      failed: '失敗しました',
       listSeparator: '、',
     },
     facts: {
@@ -320,8 +318,6 @@ export const content = defineMessages({
     shared: {
       toStudio: 'Open studio',
       sitePages: 'Site pages',
-      loadFailed: 'Could not load.',
-      failed: 'Something went wrong.',
       listSeparator: ', ',
     },
     facts: {
@@ -641,8 +637,6 @@ export const content = defineMessages({
     shared: {
       toStudio: '제작 스튜디오 열기',
       sitePages: '사이트 관리',
-      loadFailed: '불러오지 못했습니다',
-      failed: '실패했습니다',
       listSeparator: ', ',
     },
     facts: {

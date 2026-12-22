@@ -18,7 +18,7 @@ export default async function NotFound() {
   return (
     <PlainPage>
       <h1 className="adm-h1">{t('errorPage.notFound.title')}</h1>
-      <p>{t('errorPage.notFound.body')}</p>
+      <p className="adm-muted">{t('errorPage.notFound.body')}</p>
       <DocumentLink className="adm-btn" href="/app">
         {t('errorPage.notFound.toApp')}
       </DocumentLink>

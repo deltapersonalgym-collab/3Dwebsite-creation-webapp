@@ -4,13 +4,8 @@ import { defineMessages } from './define';
 export const extend = defineMessages({
   ja: {
     shared: {
-      toStudio: '制作スタジオへ',
-      loadFailed: '読み込めませんでした',
-      failed: '失敗しました',
       /** 名前の並び（ブロック名・権限名） */
       nameSeparator: '・',
-      /** 補足のリンクの区切り */
-      dotSeparator: '・',
     },
     insights: {
       title: '成果',
@@ -367,11 +362,7 @@ export const extend = defineMessages({
   },
   en: {
     shared: {
-      toStudio: 'Open studio',
-      loadFailed: 'Could not load.',
-      failed: 'Something went wrong.',
       nameSeparator: ', ',
-      dotSeparator: ' · ',
     },
     insights: {
       title: 'Insights',
@@ -735,11 +726,7 @@ export const extend = defineMessages({
   },
   ko: {
     shared: {
-      toStudio: '제작 스튜디오로',
-      loadFailed: '불러오지 못했습니다.',
-      failed: '실패했습니다.',
       nameSeparator: ', ',
-      dotSeparator: ' · ',
     },
     insights: {
       title: '성과',
