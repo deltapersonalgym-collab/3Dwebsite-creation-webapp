@@ -1,4 +1,5 @@
 import type { Page, Section, SiteDocument } from './document';
+import { oneLine } from './one-line';
 import { deepEqual, isPlainObject } from './paths';
 
 export type ChangeKind = 'added' | 'removed' | 'modified' | 'moved';
@@ -151,7 +152,7 @@ export const PATH_LABELS: Record<string, string> = {
 
 export function sectionLabel(s: Pick<Section, 'type' | 'props'>): string {
   const heading = (s.props as { heading?: string }).heading;
-  return heading ? `${SECTION_LABELS[s.type]}「${heading}」` : SECTION_LABELS[s.type];
+  return heading ? `${SECTION_LABELS[s.type]}「${oneLine(heading)}」` : SECTION_LABELS[s.type];
 }
 
 /** 変更箇所の日本語名。最も長く一致する既知のパスを使い、未知の項目は props. を除いて示す。 */
@@ -182,7 +183,7 @@ function diffValues(
 
 function secInfo(s: Section): Change['section'] {
   const heading = (s.props as { heading?: string }).heading;
-  return heading ? { type: s.type, heading } : { type: s.type };
+  return heading ? { type: s.type, heading: oneLine(heading) } : { type: s.type };
 }
 
 function diffSections(page: Page, before: Section[], after: Section[]): Change[] {

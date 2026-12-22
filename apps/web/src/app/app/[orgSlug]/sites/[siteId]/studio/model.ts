@@ -31,6 +31,8 @@ export interface TextField {
   path: string;
   label: MessageKey;
   multiline: boolean;
+  /** A heading: one line as a rule, and people may break it where they like. */
+  breaks?: boolean;
   /** 空にできない（スキーマで必須） */
   required: boolean;
   /** Longest text the document takes. */
@@ -44,6 +46,13 @@ const F = (
   required = false,
   max = 200,
 ): TextField => ({ path, label, multiline, required, max });
+const H = (required = false, path = 'props.heading'): TextField => ({
+  ...F(path, 'studio.field.heading', false, required),
+  breaks: true,
+});
+
+/** The line breaks of a heading without blank lines and without spaces around them. */
+export const tidyBreaks = (text: string) => text.replace(/[^\S\n]*\n\s*/g, '\n').trim();
 
 /** 部品の種類ごとの文字の項目（キャンバスの data-vx-path と同じ書き方） */
 export function textFieldsOf(section: Section): TextField[] {
@@ -58,7 +67,7 @@ export function textFieldsOf(section: Section): TextField[] {
     case 'hero':
       return [
         F('props.eyebrow', 'studio.field.eyebrow'),
-        F('props.heading', 'studio.field.heading', false, true),
+        H(true),
         F('props.subheading', 'studio.field.subheading', true, false, 500),
         ...(section.props.primaryCta
           ? [F('props.primaryCta.label', 'studio.field.primaryCta', false, true)]
@@ -69,13 +78,10 @@ export function textFieldsOf(section: Section): TextField[] {
         ...list('overlays', [['text', 'studio.field.overlay', false, true]]),
       ];
     case 'text':
-      return [
-        F('props.heading', 'studio.field.heading'),
-        F('props.body', 'studio.field.body', true, false, 5000),
-      ];
+      return [H(), F('props.body', 'studio.field.body', true, false, 5000)];
     case 'features':
       return [
-        F('props.heading', 'studio.field.heading'),
+        H(),
         ...list('items', [
           ['title', 'studio.field.itemTitle', false, true],
           ['body', 'studio.field.itemBody', true, false, 1000],
@@ -83,7 +89,7 @@ export function textFieldsOf(section: Section): TextField[] {
       ];
     case 'specs':
       return [
-        F('props.heading', 'studio.field.heading'),
+        H(),
         ...list('rows', [
           ['label', 'studio.field.rowLabel', false, true],
           ['value', 'studio.field.rowValue', false, false, 500],
@@ -91,13 +97,10 @@ export function textFieldsOf(section: Section): TextField[] {
         F('props.note', 'studio.field.note', true, false, 500),
       ];
     case 'gallery':
-      return [
-        F('props.heading', 'studio.field.heading'),
-        ...list('images', [['caption', 'studio.field.caption', false, false]]),
-      ];
+      return [H(), ...list('images', [['caption', 'studio.field.caption', false, false]])];
     case 'cases':
       return [
-        F('props.heading', 'studio.field.heading'),
+        H(),
         ...list('items', [
           ['title', 'studio.field.itemTitle', false, true],
           ['summary', 'studio.field.itemBody', true, false, 1000],
@@ -105,7 +108,7 @@ export function textFieldsOf(section: Section): TextField[] {
       ];
     case 'cta':
       return [
-        F('props.heading', 'studio.field.heading', false, true),
+        H(true),
         F('props.body', 'studio.field.body', true, false, 1000),
         F('props.primary.label', 'studio.field.primaryCta', false, true),
         ...(section.props.secondary
@@ -114,14 +117,14 @@ export function textFieldsOf(section: Section): TextField[] {
       ];
     case 'contact_form':
       return [
-        F('props.heading', 'studio.field.heading', false, true),
+        H(true),
         F('props.body', 'studio.field.body', true, false, 1000),
         ...list('fields', [['label', 'studio.field.fieldLabel', false, true]]),
         F('props.submitLabel', 'studio.field.submitLabel', false, true),
       ];
     case 'faq':
       return [
-        F('props.heading', 'studio.field.heading'),
+        H(),
         ...list('items', [
           ['question', 'studio.field.question', false, true],
           ['answer', 'studio.field.answer', true, false, 2000],
@@ -129,7 +132,7 @@ export function textFieldsOf(section: Section): TextField[] {
       ];
     case 'extension_block':
       return [
-        F('props.fallback.heading', 'studio.field.heading'),
+        H(false, 'props.fallback.heading'),
         F('props.fallback.text', 'studio.field.body', true, false, 1000),
       ];
   }

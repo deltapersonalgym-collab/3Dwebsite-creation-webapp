@@ -43,6 +43,7 @@ const GROUPS: { title: MessageKey; rows: Row[] }[] = [
     title: 'panels.keys.page',
     rows: [
       ['Enter', 'panels.keys.text'],
+      ['Shift Enter', 'panels.keys.break'],
       ['↑ ↓', 'panels.keys.next'],
       ['Alt ↑ ↓', 'panels.keys.move'],
       ['Alt ← →', 'panels.keys.swap'],

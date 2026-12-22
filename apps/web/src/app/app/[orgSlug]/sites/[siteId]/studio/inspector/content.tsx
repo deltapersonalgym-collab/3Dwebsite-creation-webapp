@@ -21,7 +21,15 @@ import { useActions } from '../actions';
 import { useDoc, useStudio } from '../context';
 import { Segmented, SelectField, SwitchField, TextField, VectorField } from '../controls';
 import { AssetField, AssetGrid, AssetThumb, useLibrary } from '../library';
-import { BUTTON_PATH, IMAGE_PATH, ITEM_PATH, OVERLAY_PATH, readPath, textFieldsOf } from '../model';
+import {
+  BUTTON_PATH,
+  IMAGE_PATH,
+  ITEM_PATH,
+  OVERLAY_PATH,
+  readPath,
+  textFieldsOf,
+  tidyBreaks,
+} from '../model';
 import { Popover } from '@/components/Popover';
 import { CtaFields, LinkFields, ListFields, newItemId, useSectionEdit, useWords } from './fields';
 
@@ -33,14 +41,17 @@ function Text({ section, path }: { section: Section; path: string }) {
   const { canEdit } = useStudio();
   const edit = useSectionEdit(section);
   const field = textFieldsOf(section).find((f) => f.path === path);
+  const { value, onChange } = edit.text(path);
   return (
     <TextField
       label={t(field?.label ?? 'studio.field.body')}
-      multiline={field?.multiline}
+      multiline={field?.multiline || field?.breaks}
+      rows={field?.breaks ? 1 : undefined}
       required={field?.required}
       maxLength={field?.max}
       disabled={!canEdit}
-      {...edit.text(path)}
+      value={value}
+      onChange={(v, done) => onChange(done && field?.breaks ? tidyBreaks(v) : v, done)}
     />
   );
 }

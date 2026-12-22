@@ -1,6 +1,6 @@
 'use client';
 
-import type { Page } from '@mirai/site-schema';
+import { oneLine, type Page } from '@mirai/site-schema';
 import type { ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
@@ -167,7 +167,7 @@ export function useSelectionName(): Name {
   return {
     label,
     parent: { label: sectionName, to: { kind: 'section', sectionId: section.id } },
-    target: `${sectionName} › ${label}${typeof words === 'string' && words ? `（${words.slice(0, 24)}）` : ''}`,
+    target: `${sectionName} › ${label}${typeof words === 'string' && words ? `（${oneLine(words).slice(0, 24)}）` : ''}`,
   };
 }
 const pageLabel = (page: Page) => page.title;

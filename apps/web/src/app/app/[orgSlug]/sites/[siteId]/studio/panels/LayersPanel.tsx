@@ -1,6 +1,6 @@
 'use client';
 
-import type { Page, Scene, Section } from '@mirai/site-schema';
+import { oneLine, type Page, type Scene, type Section } from '@mirai/site-schema';
 import {
   useRef,
   useState,
@@ -518,7 +518,7 @@ function SectionRow({ section, grip }: { section: Section; grip: Grip }) {
             const path = selectablePath(f.path);
             const on = inside && sel.kind === 'element' && sel.path === path;
             const written = readPath(section, f.path);
-            const words = typeof written === 'string' ? written.trim() : '';
+            const words = typeof written === 'string' ? oneLine(written) : '';
             return (
               <li key={f.path}>
                 <div

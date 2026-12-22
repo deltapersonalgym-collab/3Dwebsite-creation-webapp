@@ -358,6 +358,7 @@ export function TextField({
   value,
   onChange,
   multiline,
+  rows = 2,
   required,
   maxLength,
   placeholder,
@@ -369,6 +370,8 @@ export function TextField({
   value: string;
   onChange: OnChange<string>;
   multiline?: boolean;
+  /** Lines of an empty text area. It grows with its text. */
+  rows?: number;
   /** Cannot be left empty. */
   required?: boolean;
   maxLength?: number;
@@ -432,7 +435,7 @@ export function TextField({
   return (
     <Row {...row} id={id} stacked={stacked} error={error}>
       {multiline ? (
-        <textarea ref={area} className="vx-text" rows={2} {...common} />
+        <textarea ref={area} className="vx-text" rows={rows} {...common} />
       ) : (
         <input className="vx-text" type={type} {...common} />
       )}

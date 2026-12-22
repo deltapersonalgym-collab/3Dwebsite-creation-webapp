@@ -43,6 +43,7 @@ export const studio = defineMessages({
     },
     inline: {
       label: 'キャンバスで編集中の文字。Enterで確定、Escで取り消し',
+      labelHeading: 'キャンバスで編集中の見出し。Enterで確定、Shift＋Enterで改行、Escで取り消し',
       labelMultiline: 'キャンバスで編集中の文章。Ctrl（⌘）＋Enterで確定、Escで取り消し',
     },
     summary: {
@@ -181,6 +182,8 @@ export const studio = defineMessages({
     },
     inline: {
       label: 'Text being edited on the canvas. Press Enter to confirm or Esc to cancel.',
+      labelHeading:
+        'Heading being edited on the canvas. Enter to finish, Shift+Enter for a new line, Esc to cancel',
       labelMultiline: 'Text being edited on the canvas. Ctrl (⌘)+Enter to finish, Esc to cancel',
     },
     summary: {
@@ -320,6 +323,7 @@ export const studio = defineMessages({
     },
     inline: {
       label: '캔버스에서 편집 중인 텍스트. Enter로 확정, Esc로 취소',
+      labelHeading: '캔버스에서 편집 중인 제목. Enter로 확정, Shift+Enter로 줄바꿈, Esc로 취소',
       labelMultiline: '캔버스에서 편집 중인 문장. Ctrl(⌘)+Enter로 확정, Esc로 취소',
     },
     summary: {
