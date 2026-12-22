@@ -1,0 +1,289 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import sharp from 'sharp';
+import {
+  adminCli,
+  apiSignUp,
+  expectNoHorizontalOverflow,
+  expectUsable,
+  PASSWORD,
+  snap,
+  uniqueEmail,
+} from './helpers';
+import { Studio, write } from './studio';
+
+// The studio without an account (/try): everything stays in the browser, and goes along into an account.
+
+const PINK = 'screen.png';
+/** A picture in a color that nothing in the templates has. */
+const pink = () =>
+  sharp({ create: { width: 390, height: 844, channels: 3, background: '#ff00ff' } })
+    .png()
+    .toBuffer();
+/** Share of it in what is drawn: light and glass change the color a little. */
+async function pinkIn(target: Locator): Promise<number> {
+  const { data, info } = await sharp(await target.screenshot())
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let found = 0;
+  for (let i = 0; i < data.length; i += 3)
+    if (data[i]! > 120 && data[i + 2]! > 120 && data[i + 1]! < 0.5 * data[i]!) found++;
+  return found / (info.width * info.height);
+}
+
+const headline = (page: Page) =>
+  new Studio(page).preview.getByRole('heading', { level: 1 }).first();
+const kept = (page: Page) => page.getByRole('region', { name: 'アカウントなしで作ったサイト' });
+/** The page in the card is a picture for a screen reader, and so it is none of the roles. */
+const keptHeadline = (page: Page) => kept(page).locator('.site-hero h1');
+const account = (page: Page) => page.getByRole('dialog', { name: '公開にはアカウントが必要です' });
+
+/** Everything that the page asks for, from now on. */
+function requestsOf(page: Page) {
+  const all: { method: string; url: string }[] = [];
+  page.on('request', (r) => all.push({ method: r.method(), url: r.url() }));
+  return {
+    /** What left the browser although nothing may: the page itself and its files are only read. */
+    sent: () =>
+      all
+        .filter(({ method, url }) => method !== 'GET' || new URL(url).pathname.startsWith('/api/'))
+        .map(({ method, url }) => `${method} ${url}`),
+    elsewhere: (home: string) =>
+      all.map((r) => r.url).filter((url) => /^https?:/.test(url) && !url.startsWith(home)),
+  };
+}
+
+test.beforeEach(async ({ page }) => {
+  // Without a graphics chip nothing is drawn, unless the page asks for a quality
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      document.documentElement.dataset.voxigonQuality = 'low';
+    });
+  });
+});
+
+test('without an account: edit a site with an own picture, go on after a reload, sign up, and have it', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  const studio = new Studio(page);
+  const asked = requestsOf(page);
+  await page.goto('/try?template=app');
+  await studio.ready();
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  await expect(headline(page)).toContainText('予約も連絡も');
+  await expect(studio.saveState).toHaveText('このブラウザに保存されます');
+  await expectNoHorizontalOverflow(page);
+  await snap(page, 'try', { mobile: true });
+
+  // A text, taken back and brought again
+  await studio.editSection(0, '見出し', '明かりをアプリで');
+  await studio.revision(2);
+  await expect(headline(page)).toHaveText('明かりをアプリで');
+  await studio.closeSheets();
+  await studio.undo();
+  await studio.revision(3);
+  await expect(headline(page)).toContainText('予約も連絡も');
+  await page.getByRole('button', { name: 'やり直す', exact: true }).click();
+  await studio.revision(4);
+  await expect(headline(page)).toHaveText('明かりをアプリで');
+
+  // A picture on the phone in the 3D. A wrong file is refused with the words of the product
+  await studio.open('構成');
+  await studio.left.getByRole('button', { name: '3D演出', exact: true }).click();
+  await studio.left.getByRole('button', { name: '手前のスマホ', exact: true }).click();
+  const field = studio.right.getByRole('button', { name: /^面に入れる画像:/ });
+  await studio.open('設定');
+  await expect(field).toHaveAccessibleName('面に入れる画像: 画像を選ぶ');
+  await field.click();
+  const pick = async (file: { name: string; mimeType: string; buffer: Buffer }) => {
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page
+        .getByRole('dialog', { name: '面に入れる画像' })
+        .getByRole('button', { name: 'ファイルを追加' })
+        .click(),
+    ]);
+    await chooser.setFiles(file);
+  };
+  await pick({ name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('only text') });
+  await expect(studio.error).toContainText('「notes.png」を追加できませんでした。');
+  await pick({ name: PINK, mimeType: 'image/png', buffer: await pink() });
+  await expect(field).toHaveAccessibleName(`面に入れる画像: ${PINK}`);
+  await studio.revision(5);
+  await studio.saved();
+  await studio.closeSheets();
+  await expect.poll(() => pinkIn(studio.preview), { timeout: 30_000 }).toBeGreaterThan(0.02);
+
+  // Loading the page again goes on here, with the text, the picture and the history
+  await page.reload();
+  await studio.ready();
+  await expect(headline(page)).toHaveText('明かりをアプリで');
+  await studio.revision(5);
+  await expect(studio.saveState).toHaveText('このブラウザに保存済み');
+  await expect.poll(() => pinkIn(studio.preview), { timeout: 30_000 }).toBeGreaterThan(0.02);
+  await snap(page, 'try-edited', { mobile: true });
+
+  // Publishing needs an account. Closing the dialog leads back to the work
+  const publish = page.getByRole('button', { name: '公開', exact: true });
+  await publish.click();
+  await expect(account(page)).toContainText('今のサイトは、画像も含めて引き継がれます。');
+  await expectNoHorizontalOverflow(page);
+  await snap(page, 'try-account', { mobile: true });
+  await page.keyboard.press('Escape');
+  await expect(account(page)).toHaveCount(0);
+  await expect(publish).toBeFocused();
+  expect(asked.sent()).toEqual([]);
+  expect(asked.elsewhere(baseURL!)).toEqual([]);
+
+  await publish.click();
+  const signUp = account(page).getByRole('link', { name: '新規登録' });
+  await expectUsable(page, signUp);
+  await signUp.click();
+  await page.waitForURL(/\/signup$/);
+  await page.getByLabel('お名前').fill('試験 太郎');
+  await page.getByLabel('会社・団体名').fill('ヒカリ照明');
+  await page.getByLabel('メールアドレス').fill(uniqueEmail('try'));
+  await page.getByLabel('パスワード（10文字以上）').fill(PASSWORD);
+  await page.getByRole('button', { name: '登録してはじめる' }).click();
+  await page.waitForURL(/\/app\/[^/]+$/);
+  const org = new URL(page.url()).pathname.split('/')[2]!;
+
+  // It is there before the templates, as it will be: under the name of the organization
+  const card = kept(page);
+  await expect(keptHeadline(page)).toHaveText('明かりをアプリで');
+  await expect(card.getByLabel('サイト名')).toHaveValue('ヒカリ照明');
+  await expect(card.locator('.site-header')).toContainText('ヒカリ照明');
+  await expect.poll(() => pinkIn(card), { timeout: 30_000 }).toBeGreaterThan(0.01);
+  await expectNoHorizontalOverflow(page);
+  await snap(page, 'try-kept', { mobile: true });
+  await card.getByLabel('サイト名').fill('ヒカリのアプリ');
+  const create = card.getByRole('button', { name: 'このサイトを作成' });
+  await expectUsable(page, create);
+  await create.click();
+
+  // The same site, now in the account, with its picture among the files of the organization
+  await page.waitForURL(/\/sites\/[^/]+$/);
+  await studio.ready();
+  await studio.revision(1);
+  await expect(headline(page)).toHaveText('明かりをアプリで');
+  await expect(studio.preview.locator('.site-header')).toContainText('ヒカリのアプリ');
+  await expect.poll(() => pinkIn(studio.preview), { timeout: 30_000 }).toBeGreaterThan(0.02);
+  await snap(page, 'try-created', { mobile: true });
+  await page.goto(`/app/${org}/assets`);
+  await expect(page.getByText(PINK)).toBeVisible();
+
+  // The copy in the browser is gone
+  await page.goto(`/app/${org}/new`);
+  await expect(page.getByRole('list', { name: '見本' })).toBeVisible();
+  await expect(kept(page)).toHaveCount(0);
+  await page.goto('/try?template=app');
+  await studio.ready();
+  await expect(headline(page)).toContainText('予約も連絡も');
+});
+
+test('several templates: each one goes on by itself, and beginning again can be taken back', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const studio = new Studio(page);
+  const asked = requestsOf(page);
+  /** A phone has the list in the menu of the site. */
+  const starts = async (name: string) => {
+    if (studio.narrow) {
+      await page.getByRole('button', { name: 'サイトのメニュー' }).click();
+      await page.getByRole('menuitem', { name: 'テンプレート' }).click();
+    } else await page.getByRole('button', { name: 'テンプレート' }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  await page.goto('/try');
+  await studio.ready();
+  await expect(page).toHaveURL(/\/try\?template=launch$/);
+  await expect(headline(page)).toContainText('音を、部屋の');
+  await studio.editSection(0, '見出し', 'ケーブルのいらない明かり');
+  await studio.revision(2);
+  await studio.saved();
+  await studio.closeSheets();
+
+  await starts('アプリ');
+  await page.waitForURL(/template=app$/);
+  await studio.ready();
+  await expect(headline(page)).toContainText('予約も連絡も');
+  await expect(studio.saveState).toHaveText('このブラウザに保存されます');
+
+  // Coming back says that it goes on, and offers to begin again
+  await starts('製品の発表');
+  await page.waitForURL(/template=launch$/);
+  await studio.ready();
+  await expect(headline(page)).toHaveText('ケーブルのいらない明かり');
+  const notice = page.getByTestId('studio-notice');
+  await expect(notice).toContainText('前回の続きを開きました');
+  await notice.getByRole('button', { name: '最初からやり直す' }).click();
+  await expect(headline(page)).toContainText('音を、部屋の');
+  await expect(notice).toContainText('最初の状態に戻しました');
+  await notice.getByRole('button', { name: '取り消す' }).click();
+  await expect(headline(page)).toHaveText('ケーブルのいらない明かり');
+  await studio.revision(2);
+  expect(asked.sent()).toEqual([]);
+});
+
+test('with an account: the site waits until the plan has room, in the languages of the plan', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const studio = new Studio(page);
+  const { org } = await apiSignUp(request, 'ヒカリ照明', { plan: 'free' });
+  const first = await request.post(`/api/v1/orgs/${org.id}/sites`, { data: { name: '最初' } });
+  expect(first.status()).toBe(200);
+  await page.context().addCookies((await request.storageState()).cookies);
+
+  await page.goto('/try?template=event');
+  await studio.ready();
+  await studio.editSection(0, '見出し', '明かりの会');
+  await studio.revision(2);
+  // A second language, with one text in it
+  await studio.open('言語');
+  await page.getByRole('button', { name: '言語を追加' }).click();
+  await page.getByRole('menuitem', { name: 'English' }).click();
+  await studio.revision(3);
+  await studio.editSection(0, '見出し', 'An evening of light');
+  await studio.revision(4);
+  await studio.saved();
+  await studio.closeSheets();
+
+  // Somebody who is logged in does not have to sign up or to log in
+  await page.getByRole('button', { name: '公開', exact: true }).click();
+  await expect(account(page).getByRole('link')).toHaveCount(1);
+  await account(page).getByRole('link', { name: 'アカウントで続ける' }).click();
+  await page.waitForURL(`**/app/${org.slug}/new`);
+  const card = kept(page);
+  await expect(keptHeadline(page)).toHaveText('明かりの会');
+  await expect(card).toContainText('英語は外して作成します');
+  await expectNoHorizontalOverflow(page);
+
+  // The free plan has one site. Nothing is uploaded or lost
+  const asked = requestsOf(page);
+  await write(card.getByLabel('サイト名'), '明かりの会');
+  await card.getByRole('button', { name: 'このサイトを作成' }).click();
+  const offer = page.getByRole('dialog');
+  await expect(offer).toHaveAccessibleName('サイトの数が上限に達しています');
+  await snap(page, 'try-plan', { mobile: true });
+  await page.keyboard.press('Escape');
+  await expect(offer).toHaveCount(0);
+  expect(asked.sent().filter((r) => r.startsWith('POST'))).toEqual([]);
+
+  adminCli(['plan', 'grant', org.slug, 'team', 'E2E']);
+  await page.reload();
+  await expect(card).toBeVisible();
+  await expect(card).not.toContainText('英語は外して作成します');
+  await card.getByLabel('サイト名').fill('明かりの会');
+  await card.getByRole('button', { name: 'このサイトを作成' }).click();
+  await page.waitForURL(/\/sites\/[^/]+$/);
+  await studio.ready();
+  await expect(headline(page)).toHaveText('明かりの会');
+  await studio.open('言語');
+  await page.locator('li[data-lang="en"] button.vx-row').click();
+  await expect(headline(page)).toHaveText('An evening of light');
+});
