@@ -1,6 +1,8 @@
+import { isImpersonal } from '../lib/public-pages';
+
 /**
  * Security headers of the app host: the admin UI, the API and the static files. Pure functions without
- * dependencies, because proxy.ts runs them for every request. Published customer sites are not decided here
+ * server code, because proxy.ts runs them for every request. Published customer sites are not decided here
  * (publish/csp.ts and publish/serve.ts).
  *
  * Every header that differs between routes is decided in this one table. Next copies the headers set by proxy.ts to
@@ -183,6 +185,8 @@ export function hstsValue(o: Pick<SecurityHeaderOptions, 'hstsMaxAge' | 'hstsPre
 }
 
 export const NO_STORE = 'private, no-cache, no-store, max-age=0, must-revalidate';
+/** Pages without anything personal stay in the browser, so that going back shows them at once, as they were left */
+export const KEEP_FOR_WAY_BACK = 'private, no-cache';
 
 /** A new value for every response (128 random bits) */
 export function newNonce(): string {
@@ -231,7 +235,7 @@ export function appSecurityHeaders(
       response['cross-origin-opener-policy'] = 'same-origin';
       // Also protects against framing while the policy above only reports
       response['x-frame-options'] = 'DENY';
-      response['cache-control'] = NO_STORE;
+      response['cache-control'] = isImpersonal(pathname) ? KEEP_FOR_WAY_BACK : NO_STORE;
       break;
     }
     case 'api':

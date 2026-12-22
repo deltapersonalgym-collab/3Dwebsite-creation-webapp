@@ -105,6 +105,13 @@ describe('response headers of the app host', () => {
     expect(h.request).toEqual({ 'content-security-policy': SCENE_CSP });
   });
 
+  it('only pages without anything personal stay in the browser for the way back', () => {
+    for (const p of ['/', '/pricing', '/terms', '/privacy', '/legal', '/templates/launch'])
+      expect(headersOf(p).response['cache-control'], p).toBe('private, no-cache');
+    for (const p of ['/enterprise', '/try', '/login', '/app', '/share/token', '/templates/a/b'])
+      expect(headersOf(p).response['cache-control'], p).toBe(NO_STORE);
+  });
+
   it('scripts can never be inline or built from text in production', () => {
     for (const p of ['/login', '/app/acme/sites/s1']) {
       const csp = headersOf(p).response['content-security-policy']!;
