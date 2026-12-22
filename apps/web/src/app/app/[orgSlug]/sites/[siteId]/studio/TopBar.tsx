@@ -142,6 +142,7 @@ function SiteMenu() {
             : []),
           ...(doc.pages.length > 1 ? ['line' as const] : []),
           { label: t('canvas.bar.preview'), ...place('preview', shown), blank: true },
+          ...(starts.length ? [{ label: t('demo.starts.label'), items: starts }] : []),
           'line' as const,
         ]
       : []),
@@ -168,7 +169,6 @@ function SiteMenu() {
         ]
       : []),
     { label: t('canvas.menu.keys'), hint: '?', run: () => s.openPanel('keys') },
-    ...(s.narrow && starts.length ? ['line' as const, ...starts] : []),
   ];
   return (
     <MenuButton label={t('canvas.bar.site')} items={items} className="vx-bar__menu">

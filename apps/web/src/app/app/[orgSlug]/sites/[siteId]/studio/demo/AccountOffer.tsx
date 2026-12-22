@@ -58,7 +58,12 @@ export function AccountOffer({ keeper }: { keeper: Keeper }) {
       titleClassName="vx-account__title"
     >
       <p id={why}>
-        {t(`demo.account.${need}.why`)} {!lost && t('demo.account.goesAlong')}
+        {lost
+          ? t(`demo.account.${need}.why`)
+          : t('demo.account.text', {
+              why: t(`demo.account.${need}.why`),
+              goesAlong: t('demo.account.goesAlong'),
+            })}
       </p>
       {lost && (
         <p className="vx-account__lost" role="alert">
