@@ -6,8 +6,11 @@ import {
   BASIC_SECTION_TYPES,
   createExtensionBlockSection,
   createSection,
+  HEADING_FONTS,
   SECTION_TYPES,
   SiteDocument,
+  SYSTEM_FONTS,
+  TEXT_FONTS,
   validateDocument,
 } from './index';
 import { lightingMakerFixture } from './fixtures';
@@ -92,6 +95,29 @@ describe('SiteDocument', () => {
       action: { type: 'url', href: 'javascript:alert(1)' },
     };
     expect(validateDocument(js).ok).toBe(false);
+  });
+});
+
+describe('typefaces', () => {
+  const typography = (headingFont: string, bodyFont: string) => {
+    const doc = createStarterDocument({ name: 'x' });
+    Object.assign(doc.theme.typography, { headingFont, bodyFont });
+    const result = validateDocument(doc);
+    return result.ok || result.issues.map((i) => i.path);
+  };
+
+  it('of a new site are those of the device', () => {
+    const { headingFont, bodyFont } = createStarterDocument({ name: 'x' }).theme.typography;
+    expect([headingFont, bodyFont]).toEqual(['gothic', 'gothic']);
+  });
+
+  it('can be any set, but only a readable one for paragraphs', () => {
+    for (const font of [...SYSTEM_FONTS, ...TEXT_FONTS]) expect(typography(font, font)).toBe(true);
+    for (const font of HEADING_FONTS) {
+      expect(typography(font, 'zen-kaku')).toBe(true);
+      expect(typography('zen-kaku', font)).toEqual(['theme.typography.bodyFont']);
+    }
+    expect(typography('comic', 'gothic')).toEqual(['theme.typography.headingFont']);
   });
 });
 

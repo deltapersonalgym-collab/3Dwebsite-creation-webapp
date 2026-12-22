@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { FAKE_PRICES } from '../test/fake-stripe';
 
 /**
@@ -34,6 +35,8 @@ export const E2E_ENV = {
   SESSION_SECRET: 'test-only-secret-0123456789abcdef0123456789',
   DATABASE_URL: E2E_DATABASE_URL,
   STORAGE_LOCAL_DIR: `/tmp/mirai-e2e-storage${slotName}`,
+  // As in the image. The web server runs in another directory than the worker
+  FONTS_DIR: path.resolve('dist/fonts'),
   LOG_LEVEL: 'warn',
   SITES_BASE_DOMAIN: 'sites.localhost',
   BILLING_DRIVER: 'stripe',

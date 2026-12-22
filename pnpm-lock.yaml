@@ -63,6 +63,81 @@ importers:
       '@eslint/js':
         specifier: 9.39.5
         version: 9.39.5
+      '@expo-google-fonts/albert-sans':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/biz-udpgothic':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/black-han-sans':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/dela-gothic-one':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/eb-garamond':
+        specifier: 0.4.3
+        version: 0.4.3
+      '@expo-google-fonts/gowun-batang':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/gowun-dodum':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/ibm-plex-sans':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/ibm-plex-sans-jp':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/ibm-plex-sans-kr':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/inter':
+        specifier: 0.4.3
+        version: 0.4.3
+      '@expo-google-fonts/jua':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/line-seed-jp':
+        specifier: 0.4.3
+        version: 0.4.3
+      '@expo-google-fonts/nanum-myeongjo':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/noto-sans-jp':
+        specifier: 0.4.4
+        version: 0.4.4
+      '@expo-google-fonts/noto-sans-kr':
+        specifier: 0.4.4
+        version: 0.4.4
+      '@expo-google-fonts/nunito':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/shippori-mincho':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/spectral':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/zen-kaku-gothic-new':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/zen-maru-gothic':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/zen-old-mincho':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@fontsource-variable/mona-sans':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/line-seed-sans-kr':
+        specifier: 5.2.1
+        version: 5.2.1
+      '@fontsource/pretendard':
+        specifier: 5.3.1
+        version: 5.3.1
       '@next/eslint-plugin-next':
         specifier: 16.5.1
         version: 16.5.1(eslint@9.39.5)
@@ -96,6 +171,9 @@ importers:
       eslint:
         specifier: 9.39.5
         version: 9.39.5
+      harfbuzzjs:
+        specifier: 1.6.4
+        version: 1.6.4
       subset-font:
         specifier: 2.10.0
         version: 2.10.0
@@ -111,6 +189,9 @@ importers:
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15))
+      wawoff2:
+        specifier: 2.0.1
+        version: 2.0.1
 
   examples/sample-extension:
     dependencies:
@@ -774,6 +855,81 @@ packages:
   '@eslint/plugin-kit@0.4.1':
     resolution: {integrity: sha512-43/qtrDUokr7LJqoF2c3+RInu/t4zfrpYdoSDfYyhg52rwLV6TnOvdG4fXm7IkSB3wErkcmJS9iEhjVtOSEjjA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
+  '@expo-google-fonts/albert-sans@0.4.2':
+    resolution: {integrity: sha512-tLiuIgK3ra9cs9fYTswRe/5m7xqUV080RUzZzljwB7VYagAPpiBsJFJ+LhSwDyaC5wzZasK7zHMAm1TrYWFPXQ==}
+
+  '@expo-google-fonts/biz-udpgothic@0.4.2':
+    resolution: {integrity: sha512-HySo5PUz//XzvqKTKiOcgvdFuyPvJBIrnhhEW7l+Q1sqxblzzHuXhIaiYx4VdLjLbNA1fNaMdTgM7wj2k1FYBQ==}
+
+  '@expo-google-fonts/black-han-sans@0.4.1':
+    resolution: {integrity: sha512-82C84aqDOb/tzWj7fkfchAg/RreBlWuvl8nLO6FPFgG6bCxeUDWocxoRqzW3p2VLLPPM6mwHJOQGuQMTpyHqNA==}
+
+  '@expo-google-fonts/dela-gothic-one@0.4.1':
+    resolution: {integrity: sha512-+SqDc2MBfQdDeTsVZs8cw0QL5plZgTTyuZerkiwZVwoygG+//WMrOZ/d2QC37DlJWRNN69MVSNqo3d9xg0iunw==}
+
+  '@expo-google-fonts/eb-garamond@0.4.3':
+    resolution: {integrity: sha512-8HsDPKN6vDlzxZLgo3UFcyr4uvtY33TBpM65owySnF8cy8hq0ss8AWmBvT/lMRJ/wfcoaPP8gFQsizPRvr0nqg==}
+
+  '@expo-google-fonts/gowun-batang@0.4.1':
+    resolution: {integrity: sha512-d0bdZaGH7Nu3sCW1c5fbtZDufA5RpE+Ph+Laa9xi9QlvHylMKS1lohZ7elhkJSy1hmJket4JeokzS4DzjGfpYg==}
+
+  '@expo-google-fonts/gowun-dodum@0.4.1':
+    resolution: {integrity: sha512-De9v4TRISd9344Nbdikz+sMVVqPyoOQQ4GzXLwQvOh9SjK3HRFpKn5gmaGtG5iGIkMSTs7mv1bDd5k5QXDggzA==}
+
+  '@expo-google-fonts/ibm-plex-sans-jp@0.4.2':
+    resolution: {integrity: sha512-1PUs9jAudvUnJDahhKbjWhGMloktxE2oe+t063DcIXFwoL6w4TEiUD0EGG1e79hgBvCFa2AsUkLnJQ0iXcYM1w==}
+
+  '@expo-google-fonts/ibm-plex-sans-kr@0.4.1':
+    resolution: {integrity: sha512-h5kXFYuNih034SA0U8Uy9rLBz190eCmDMCmYEvJa5gCkwZSqOl6eYNZbHBiXTBSpNh03GHC8OsxClWw0Qs5Bkg==}
+
+  '@expo-google-fonts/ibm-plex-sans@0.4.1':
+    resolution: {integrity: sha512-allsuhZbvKoKDTB/U8creFVYYzhI97Nw9MgyyNjFzqISNc/sURpA7ZY37Rr+IRI567OV9BWQ/ioUCjAQrVGRbw==}
+
+  '@expo-google-fonts/inter@0.4.3':
+    resolution: {integrity: sha512-wXmsU0xo/mE4B6MblYXLa0QAXbSnkHXqqaX31sXVbI2ZH9A+dMX7zukR+a0UeU3s46GdUt9ehZtsqKsJoDoptw==}
+
+  '@expo-google-fonts/jua@0.4.1':
+    resolution: {integrity: sha512-I6x3U8BSeMr8m+j7GMcI+3jkfnF6Umrn/moCdB0QrvUX/ecXN0yVse/sznE7uru/4VCDE5/3vsCIS9/zLRsGTQ==}
+
+  '@expo-google-fonts/line-seed-jp@0.4.3':
+    resolution: {integrity: sha512-5G4LtoK1R0XUdrB1ThAmbhJrp5gMyWBrbJWL1vn7+fbT5274BDIwAGNMdQAeo/pV7BabGocu38lIGOq4k3cEQA==}
+
+  '@expo-google-fonts/nanum-myeongjo@0.4.1':
+    resolution: {integrity: sha512-TS8PRPoimFYTmJQqsFsU3E361T4L3p/+aJa5/d1GpBOi8XAvPJDlYrtySg+sipjXYcFU84B7gIYWO4ir3NhgAw==}
+
+  '@expo-google-fonts/noto-sans-jp@0.4.4':
+    resolution: {integrity: sha512-1vl2U7uYG5JAXGERZaLMXtfOSgyOU4Qhq30OOPrbAHjOu8AW9Pral/qN9Anta9fjd6eVRTijiNqcgy2TowzrDA==}
+
+  '@expo-google-fonts/noto-sans-kr@0.4.4':
+    resolution: {integrity: sha512-zePBzeh74ja/0Jiw3T/9+V6Ie3+eONlIl5o1dQQYsOCmfXjJttMz0rGv1oB2AWlzX/TPiL7J3IP3M9Ga7CBvWA==}
+
+  '@expo-google-fonts/nunito@0.4.2':
+    resolution: {integrity: sha512-1KCWphw/I2ugqfs9iRHUCkPTnomNgGPtF4AvqVquoEKxr0EL+mcLNLgeixsslbaSFevRR6/KJAE3sc8g0VaY0Q==}
+
+  '@expo-google-fonts/shippori-mincho@0.4.1':
+    resolution: {integrity: sha512-+nyw31jQWKm8GJLU1kcDYBRJ9jIp/8H6R1RSipkXQMf3+GIKSR3l8zJxuyoeal2+EzFDgo/xFQceM24MItobyA==}
+
+  '@expo-google-fonts/spectral@0.4.1':
+    resolution: {integrity: sha512-9bbehW/XUAoHWAsd5rgLYRY/I1+FZFZJOyvbsM1mD9vqNJEB3izviAyZ5k7lEQpYcHV1cxChGg9HpWW+0YkJog==}
+
+  '@expo-google-fonts/zen-kaku-gothic-new@0.4.2':
+    resolution: {integrity: sha512-1iK8BZTAat1kcvYwZgVRtudDSvAKu+mt8ZC1ifA8phzSEICPkF0XtP7wbI+oQjOCcUFDQ+3cQ9IKKHkqey6krQ==}
+
+  '@expo-google-fonts/zen-maru-gothic@0.4.2':
+    resolution: {integrity: sha512-Vwb2z+DjCfx1HlT9ij/fbSSu7z3rloiyKAR0N+iWRYkFG1S24VPKHCJKf+jrPvS9x1sMKR2HjdFvE1In1bFhnA==}
+
+  '@expo-google-fonts/zen-old-mincho@0.4.2':
+    resolution: {integrity: sha512-yxxR0UVA7UgJspdkhShB3WBDBhjBgf2Cbl9Fa1ts+dtCJV3hPjC3+KA/pbJR0OnwJPfYLQc3F3fC9ygxxRkzBA==}
+
+  '@fontsource-variable/mona-sans@5.3.1':
+    resolution: {integrity: sha512-pPgji4uOmY32JI9zfn8C0mo/l6M0BohPoUkBzE7ZjrkEogAOYzNEBTCBNOnz7Jk2I+qtypDtuYIID+AQ34H87Q==}
+
+  '@fontsource/line-seed-sans-kr@5.2.1':
+    resolution: {integrity: sha512-YBlb2lGP0YrXHu1Ybn1r9PTWMgzNbQEchyPEXEvZeD2R+iUZWmbG2h4SMEXrGGnt9wZZPQQAi+qtiAPPsbf2vg==}
+
+  '@fontsource/pretendard@5.3.1':
+    resolution: {integrity: sha512-UuDZJ+JWu3fFg3jQtmFxDk2J7aLn+N4c0/MxIMogI7mK4URoXt7/qcUIq1hA4CSooNkeezS/KIr+jvvx/sE6vg==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2760,6 +2916,56 @@ snapshots:
     dependencies:
       '@eslint/core': 0.17.0
       levn: 0.4.1
+
+  '@expo-google-fonts/albert-sans@0.4.2': {}
+
+  '@expo-google-fonts/biz-udpgothic@0.4.2': {}
+
+  '@expo-google-fonts/black-han-sans@0.4.1': {}
+
+  '@expo-google-fonts/dela-gothic-one@0.4.1': {}
+
+  '@expo-google-fonts/eb-garamond@0.4.3': {}
+
+  '@expo-google-fonts/gowun-batang@0.4.1': {}
+
+  '@expo-google-fonts/gowun-dodum@0.4.1': {}
+
+  '@expo-google-fonts/ibm-plex-sans-jp@0.4.2': {}
+
+  '@expo-google-fonts/ibm-plex-sans-kr@0.4.1': {}
+
+  '@expo-google-fonts/ibm-plex-sans@0.4.1': {}
+
+  '@expo-google-fonts/inter@0.4.3': {}
+
+  '@expo-google-fonts/jua@0.4.1': {}
+
+  '@expo-google-fonts/line-seed-jp@0.4.3': {}
+
+  '@expo-google-fonts/nanum-myeongjo@0.4.1': {}
+
+  '@expo-google-fonts/noto-sans-jp@0.4.4': {}
+
+  '@expo-google-fonts/noto-sans-kr@0.4.4': {}
+
+  '@expo-google-fonts/nunito@0.4.2': {}
+
+  '@expo-google-fonts/shippori-mincho@0.4.1': {}
+
+  '@expo-google-fonts/spectral@0.4.1': {}
+
+  '@expo-google-fonts/zen-kaku-gothic-new@0.4.2': {}
+
+  '@expo-google-fonts/zen-maru-gothic@0.4.2': {}
+
+  '@expo-google-fonts/zen-old-mincho@0.4.2': {}
+
+  '@fontsource-variable/mona-sans@5.3.1': {}
+
+  '@fontsource/line-seed-sans-kr@5.2.1': {}
+
+  '@fontsource/pretendard@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

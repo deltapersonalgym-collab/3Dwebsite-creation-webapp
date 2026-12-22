@@ -15,7 +15,7 @@
  * - `api`      JSON and downloads
  * - `file`     uploaded files shown inside the app; the route decides about caching
  * - `callback` the small HTML answer of the Google consent callback
- * - `static`   files of the build and of /public. Listed by name: an address nobody has thought of gets the strict
+ * - `static`   files of the build and of /public, and the typefaces (app/fonts). Listed by name: an address nobody has thought of gets the strict
  *              page headers, not none (security-headers.test.ts compares the list with /public)
  */
 export type RouteClass = 'page' | 'scene' | 'api' | 'file' | 'callback' | 'static';
@@ -28,7 +28,7 @@ const FILE_ROUTES = [
 ];
 const CALLBACK_ROUTE = '/api/v1/integrations/search-console/callback';
 const STATIC_ROUTES =
-  /^\/(?:_next|vendor|brand|stills|studio)\/|^\/(?:favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt|sitemap\.xml)$/;
+  /^\/(?:_next|vendor|brand|stills|studio|fonts)\/|^\/(?:favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt|sitemap\.xml)$/;
 /** Pages whose URL carries a one-time or sharing token. The address must not reach another site as the referrer */
 const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email)(?:\/|$)/;
 

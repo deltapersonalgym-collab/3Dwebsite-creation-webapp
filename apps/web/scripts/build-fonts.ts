@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import subsetFont from 'subset-font';
 import { UI_LOCALES, type UiLocale } from '../src/i18n/locales';
 import { headlineLetters } from '../src/marketing/texts';
-import { renameFont } from './fonts/rename';
+import { renameFont } from '../src/server/fonts/rename';
 
 const PACKAGES = {
   mona: '@fontsource-variable/mona-sans@5.3.1',

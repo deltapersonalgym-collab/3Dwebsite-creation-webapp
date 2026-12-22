@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/copy-three-decoders.mjs && next dev",
-    "build": "node scripts/copy-three-decoders.mjs && next build && node scripts/prepare-standalone.mjs && pnpm worker:build && pnpm site-runtime:build",
-    "start": "node .next/standalone/apps/web/server.js",
+    "build": "node scripts/copy-three-decoders.mjs && next build && node scripts/prepare-standalone.mjs && pnpm worker:build && pnpm site-runtime:build && pnpm site-fonts:build",
+    "start": "FONTS_DIR=\"$PWD/dist/fonts\" node .next/standalone/apps/web/server.js",
     "worker:dev": "node scripts/build-site-runtime.mjs && tsx watch src/worker/main.ts",
     "worker:build": "node scripts/build-node.mjs",
     "worker:start": "node dist/worker.mjs",
@@ -23,7 +23,8 @@
     "ai:render-samples": "tsx scripts/render-samples.ts",
     "fonts:build": "tsx scripts/build-fonts.ts",
     "stills:build": "tsx scripts/build-stills.ts",
-    "site-runtime:build": "node scripts/build-site-runtime.mjs"
+    "site-runtime:build": "node scripts/build-site-runtime.mjs",
+    "site-fonts:build": "tsx scripts/build-site-fonts.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1186.0",
@@ -44,6 +45,31 @@
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
+    "@expo-google-fonts/albert-sans": "0.4.2",
+    "@expo-google-fonts/biz-udpgothic": "0.4.2",
+    "@expo-google-fonts/black-han-sans": "0.4.1",
+    "@expo-google-fonts/dela-gothic-one": "0.4.1",
+    "@expo-google-fonts/eb-garamond": "0.4.3",
+    "@expo-google-fonts/gowun-batang": "0.4.1",
+    "@expo-google-fonts/gowun-dodum": "0.4.1",
+    "@expo-google-fonts/ibm-plex-sans": "0.4.1",
+    "@expo-google-fonts/ibm-plex-sans-jp": "0.4.2",
+    "@expo-google-fonts/ibm-plex-sans-kr": "0.4.1",
+    "@expo-google-fonts/inter": "0.4.3",
+    "@expo-google-fonts/jua": "0.4.1",
+    "@expo-google-fonts/line-seed-jp": "0.4.3",
+    "@expo-google-fonts/nanum-myeongjo": "0.4.1",
+    "@expo-google-fonts/noto-sans-jp": "0.4.4",
+    "@expo-google-fonts/noto-sans-kr": "0.4.4",
+    "@expo-google-fonts/nunito": "0.4.2",
+    "@expo-google-fonts/shippori-mincho": "0.4.1",
+    "@expo-google-fonts/spectral": "0.4.1",
+    "@expo-google-fonts/zen-kaku-gothic-new": "0.4.2",
+    "@expo-google-fonts/zen-maru-gothic": "0.4.2",
+    "@expo-google-fonts/zen-old-mincho": "0.4.2",
+    "@fontsource-variable/mona-sans": "5.3.1",
+    "@fontsource/line-seed-sans-kr": "5.2.1",
+    "@fontsource/pretendard": "5.3.1",
     "@next/eslint-plugin-next": "16.5.1",
     "@playwright/test": "1.63.0",
     "@types/node": "22.20.7",
@@ -55,10 +81,12 @@
     "drizzle-kit": "0.31.11",
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
+    "harfbuzzjs": "1.6.4",
     "subset-font": "2.10.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "wawoff2": "2.0.1"
   }
 }

@@ -501,7 +501,28 @@ export const Page = z.object({
 });
 export type Page = z.infer<typeof Page>;
 
-export const FontFamily = z.enum(['gothic', 'mincho', 'rounded']);
+/** Typefaces of the visitor's own device. */
+export const SYSTEM_FONTS = ['gothic', 'mincho', 'rounded'] as const;
+/**
+ * Typefaces that come with the site. Each stands for a set of families that belong together: one for
+ * Latin, one for Japanese and one for Korean (site-renderer/fonts.ts of the app).
+ */
+export const TEXT_FONTS = [
+  'seed',
+  'zen-kaku',
+  'noto',
+  'plex',
+  'biz',
+  'shippori',
+  'zen-old',
+  'maru',
+] as const;
+/** Too heavy or too wide for paragraphs, so only headings can have them. */
+export const HEADING_FONTS = ['dela', 'wide'] as const;
+export const BodyFont = z.enum([...SYSTEM_FONTS, ...TEXT_FONTS]);
+export type BodyFont = z.infer<typeof BodyFont>;
+export const FontFamily = z.enum([...SYSTEM_FONTS, ...TEXT_FONTS, ...HEADING_FONTS]);
+export type FontFamily = z.infer<typeof FontFamily>;
 
 export const Theme = z.object({
   colors: z.object({
@@ -514,7 +535,7 @@ export const Theme = z.object({
   }),
   typography: z.object({
     headingFont: FontFamily,
-    bodyFont: FontFamily,
+    bodyFont: BodyFont,
     baseSize: z.number().int().min(14).max(20),
     headingWeight: z.number().int().min(300).max(900).optional(),
     /** Multiplies every heading size on the site. */

@@ -1,3 +1,5 @@
+import { readTables } from './sfnt';
+
 /**
  * Gives a font file names of its own.
  *
@@ -9,12 +11,23 @@
 /** Family, unique ID, full name, PostScript name, and the variants of the family name. */
 const NAMES = new Set([1, 3, 4, 6, 16, 18, 20, 21, 25]);
 
-export function renameFont(font: Buffer, family: string): Buffer {
+/** The licence as font files state it (names 13 and 14). */
+export const OPEN_FONT_LICENCE = {
+  text: 'This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org',
+  url: 'https://openfontlicense.org',
+};
+
+/** `licence` is written into the file if it does not name the Open Font License by itself. */
+export function renameFont(
+  font: Buffer,
+  family: string,
+  licence?: { text: string; url: string },
+): Buffer {
   const tables = readTables(font);
   const name = tables.find((t) => t.tag === 'name');
   const head = tables.find((t) => t.tag === 'head');
   if (!name || !head) throw new Error('Not a TrueType or OpenType file');
-  name.data = names(name.data, family);
+  name.data = names(name.data, family, licence);
   head.data.writeUInt32BE(0, 8);
 
   const start = 12 + tables.length * 16;
@@ -44,21 +57,6 @@ export function fontNames(font: Buffer): Map<number, string> {
   return new Map(name ? records(name.data).map((r) => [r.id, r.text]) : []);
 }
 
-interface Table {
-  tag: string;
-  data: Buffer;
-}
-function readTables(font: Buffer): Table[] {
-  return Array.from({ length: font.readUInt16BE(4) }, (_, i) => {
-    const record = 12 + i * 16;
-    const from = font.readUInt32BE(record + 8);
-    return {
-      tag: font.toString('latin1', record, record + 4),
-      data: Buffer.from(font.subarray(from, from + font.readUInt32BE(record + 12))),
-    };
-  });
-}
-
 interface NameRecord {
   /** Platform, encoding and language, as they are in the file. */
   where: Buffer;
@@ -82,17 +80,28 @@ function records(table: Buffer): NameRecord[] {
   });
 }
 
-function names(table: Buffer, family: string): Buffer {
-  const all = records(table);
+/** Windows, Unicode, American English: where browsers and systems look. */
+const HERE = Buffer.from([0, 3, 0, 1, 4, 9]);
+
+function names(table: Buffer, family: string, licence?: { text: string; url: string }): Buffer {
+  let all = records(table).map((r) => {
+    if (!NAMES.has(r.id)) return r;
+    const bare = r.id === 6 || r.id === 20 || r.id === 25;
+    return { ...r, text: bare ? family.replace(/[^\w-]/g, '') : family };
+  });
+  if (licence && !all.some((r) => r.id === 13 && /open font licen[cs]e/i.test(r.text))) {
+    all = all.filter((r) => r.id !== 13 && r.id !== 14);
+    all.push({ where: HERE, id: 13, text: licence.text, mac: false });
+    all.push({ where: HERE, id: 14, text: licence.url, mac: false });
+    all.sort((a, b) => a.where.compare(b.where) || a.id - b.id);
+  }
   const header = Buffer.alloc(6 + all.length * 12);
   header.writeUInt16BE(all.length, 2);
   header.writeUInt16BE(header.length, 4);
   const texts: Buffer[] = [];
   let at = 0;
   all.forEach(({ where, id, text, mac }, i) => {
-    const own = id === 6 || id === 20 || id === 25 ? family.replace(/[^\w-]/g, '') : family;
-    const next = NAMES.has(id) ? own : text;
-    const bytes = mac ? Buffer.from(next, 'latin1') : Buffer.from(next, 'utf16le').swap16();
+    const bytes = mac ? Buffer.from(text, 'latin1') : Buffer.from(text, 'utf16le').swap16();
     const record = 6 + i * 12;
     where.copy(header, record);
     header.writeUInt16BE(id, record + 6);

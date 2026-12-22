@@ -272,6 +272,11 @@ const configSchema = databaseSchema.extend({
   APP_EXTRA_HOSTS: z.string().default(''),
   /** 公開版の実行ファイル（scripts/build-site-runtime.mjs の出力先） */
   SITE_RUNTIME_DIR: z.string().default('dist/site-runtime'),
+  /**
+   * The typefaces of the sites, packed by scripts/build-site-fonts.ts. Without it a production server looks in
+   * dist/fonts, and a development server reads the npm packages.
+   */
+  FONTS_DIR: z.string().optional(),
   PUBLISH_TIMEOUT_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(300_000),
   /** 試験用：公開ビルドの各ページの間で待つ（ミリ秒）。中断の試験に使う。ステージング・本番では 0 */
   PUBLISH_STEP_DELAY_MS: z.coerce.number().int().min(0).max(60_000).default(0),
