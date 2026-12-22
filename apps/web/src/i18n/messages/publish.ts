@@ -353,9 +353,13 @@ export const publish = defineMessages({
     },
     share: {
       title: '限定公開のプレビュー',
-      bar: '限定公開のプレビュー（{label}・版 {number}）。一般には公開されていません。',
+      bar: '限定公開のプレビュー（{label}、版 {number}）。一般には公開されていません。',
       viewingAs: '{email} として閲覧中',
       viewingAsMember: 'メンバーとして閲覧中',
+      ended: {
+        title: 'このリンクは開けません',
+        body: '期限が切れたか、共有が終わったか、URLが違います。リンクを送った人に、新しいリンクを依頼してください。',
+      },
       gate: {
         unexpected: '予期しないエラーが発生しました',
         emailLead: '閲覧を許可されたメールアドレスを入力してください。確認コードをお送りします。',
@@ -735,9 +739,13 @@ export const publish = defineMessages({
     },
     share: {
       title: 'Private preview',
-      bar: 'Private preview ({label} · version {number}). This is not public.',
+      bar: 'Private preview ({label}, version {number}). This is not public.',
       viewingAs: 'Viewing as {email}',
       viewingAsMember: 'Viewing as a member',
+      ended: {
+        title: 'This link does not work',
+        body: 'It has expired, sharing was stopped, or the address is wrong. Ask the person who sent it for a new link.',
+      },
       gate: {
         unexpected: 'An unexpected error occurred',
         emailLead:
@@ -1110,9 +1118,13 @@ export const publish = defineMessages({
     },
     share: {
       title: '제한 공개 미리보기',
-      bar: '제한 공개 미리보기({label} · 버전 {number}). 일반에는 공개되지 않았습니다.',
+      bar: '제한 공개 미리보기({label}, 버전 {number}). 일반에는 공개되지 않았습니다.',
       viewingAs: '{email} 주소로 보는 중',
       viewingAsMember: '멤버로 보는 중',
+      ended: {
+        title: '열 수 없는 링크입니다',
+        body: '기한이 지났거나, 공유가 끝났거나, 주소가 잘못되었습니다. 링크를 보낸 사람에게 새 링크를 요청해 주세요.',
+      },
       gate: {
         unexpected: '예기치 않은 오류가 발생했습니다',
         emailLead: '열람이 허용된 이메일 주소를 입력하세요. 확인 코드를 보내 드립니다.',

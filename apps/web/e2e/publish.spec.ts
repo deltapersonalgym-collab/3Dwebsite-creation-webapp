@@ -450,6 +450,7 @@ test('限定共有：許可したメールアドレスだけが確認コード�
   await expect(section.getByRole('list', { name: '限定共有の一覧' })).toContainText('取り消し済み');
   const gone = (await visitor.goto(shareUrl))!;
   expect(gone.status()).toBe(404);
+  await expect(visitor.getByRole('heading', { name: 'このリンクは開けません' })).toBeVisible();
   await expect(visitor.getByText('共有する下書き')).toHaveCount(0);
   await ctx.close();
 });

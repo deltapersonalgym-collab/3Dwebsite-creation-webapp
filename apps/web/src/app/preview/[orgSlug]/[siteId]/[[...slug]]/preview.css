@@ -1,14 +1,28 @@
+/* Above a draft: says that what follows is not public */
 .draft-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  align-items: center;
   justify-content: space-between;
-  padding: 6px 16px;
-  background: #1e293b;
-  color: #f8fafc;
-  font-size: 13px;
-  font-family: system-ui, sans-serif;
+  gap: 0 24px;
+  padding: 8px 16px;
+  font-size: 12px;
+  line-height: 20px;
+  text-wrap: pretty;
+  word-break: auto-phrase;
+  color: var(--vx-text-2);
+  background: var(--vx-bg);
+  border-bottom: 1px solid var(--vx-line);
+}
+.draft-bar:lang(ko) {
+  word-break: keep-all;
 }
 .draft-bar a {
-  color: #bfdbfe;
+  color: var(--vx-text);
+}
+@media (pointer: coarse) {
+  .draft-bar a {
+    margin: -12px 0;
+    padding: 12px 0;
+  }
 }
