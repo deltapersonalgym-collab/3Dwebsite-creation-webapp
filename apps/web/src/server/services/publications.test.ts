@@ -354,6 +354,8 @@ describe('連打・競合・中断・復元', () => {
       tx.select().from(sitePublications).where(eq(sitePublications.id, publication.id)),
     );
     expect(failed).toMatchObject({ status: 'queued', error: { code: 'publish_build_failed' } });
+    // 組織の利用者が読む記録に、サーバーの中の原因（保存先のアドレスやパス）を入れない
+    expect(failed!.error).not.toHaveProperty('details');
     expect((await get(host)).text).toContain('従来の公開版');
     expect((await get(host)).res.headers.get('x-mirai-publication')).toBe('1');
 
