@@ -1,0 +1,81 @@
+/*
+ * A template as a whole site. The bar lies at the lower edge, so that the first impression is the page
+ * itself, and the first screen ends where the bar begins.
+ */
+.demo {
+  --demo-bar: 56px;
+  --site-vh: calc((100svh - var(--demo-bar)) / 100);
+  padding-bottom: var(--demo-bar);
+}
+.demo-bar {
+  position: fixed;
+  z-index: 40;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: var(--demo-bar);
+  padding: 0 32px;
+  border-top: 1px solid var(--vx-line);
+  background: rgb(0 0 0 / 0.99);
+  color: var(--vx-text);
+  font: 13px/1.5 var(--font-sans);
+}
+.demo-bar p {
+  overflow: hidden;
+  margin: 0;
+  color: var(--vx-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.demo-bar__home {
+  display: flex;
+  color: var(--vx-text);
+}
+.demo-bar__back {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 36px;
+  margin-left: auto;
+  color: var(--vx-text-2);
+  text-decoration: none;
+  transition: color 0.12s linear;
+}
+.demo-bar__back:hover {
+  color: var(--vx-text);
+}
+.demo-bar__back svg {
+  display: none;
+}
+@media (max-width: 760px) {
+  .demo-bar {
+    gap: 12px;
+    padding: 0 12px 0 20px;
+  }
+  .demo-bar__home {
+    display: none;
+  }
+  .demo-bar__back {
+    justify-content: center;
+    width: 40px;
+    order: 3;
+    margin: 0;
+  }
+  .demo-bar .mk-button {
+    margin-left: auto;
+  }
+  .demo-bar__back svg {
+    display: block;
+  }
+  .demo-bar__back span {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
