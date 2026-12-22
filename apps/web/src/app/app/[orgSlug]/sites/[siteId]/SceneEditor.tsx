@@ -27,6 +27,7 @@ const LIGHTING_LABELS: Record<Scene['lighting']['preset'], MessageKey> = {
   cool: 'editor.scene.lightingPreset.cool',
   dramatic: 'editor.scene.lightingPreset.dramatic',
   daylight: 'editor.scene.lightingPreset.daylight',
+  noir: 'editor.scene.lightingPreset.noir',
 };
 
 /**
