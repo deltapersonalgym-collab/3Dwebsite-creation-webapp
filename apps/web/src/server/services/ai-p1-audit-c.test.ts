@@ -17,7 +17,7 @@ import type { Reviewer } from '../ai/p1/render-review';
 import type { CompletionRequest, InferenceProvider } from '../ai/provider';
 import { SimulatedProvider } from '../ai/simulated';
 import { getConfig, resetConfigForTests } from '../config';
-import { aiRuns, jobs, siteRevisions, sites } from '../db/schema';
+import { aiRunCalls, aiRuns, jobs, siteRevisions, sites } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { JobError, JobWorker } from '../jobs/worker';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
@@ -1460,6 +1460,52 @@ describe('Round 13, feedback 1: only a run that still owns the request stores or
       expect(r.row.summary).toBeNull();
     });
 
+  for (const [name, reply] of [
+    ['asks', { status: 'needs_input', questions: ['どの見出しですか'] }],
+    ['refuses', { status: 'refused', reason: '対応していません' }],
+    ['has no usable answer', { status: 'unknown' }],
+    ['has the same edit', heading],
+  ] as const)
+    it(`another worker took the run over and finished it, then the first one ${name}: the run counts only the inference of its own worker`, async () => {
+      await site();
+      const { run, job } = await request(body);
+      const work = (attempts: number) =>
+        createAiRunHandler({ provider }).run({
+          job: { ...job, attempts },
+          db,
+          signal: new AbortController().signal,
+        });
+      let taken = false;
+      let second = false;
+      onReply = async () => {
+        if (second) return heading;
+        if (!taken) {
+          taken = second = true;
+          await work(2);
+          second = false;
+        }
+        return reply;
+      };
+      await work(1).catch(() => undefined);
+      await db.execute(sql`update jobs set status = 'cancelled' where id = ${job.id}`);
+      const row = await runRow(run.id);
+      expect(row).toMatchObject({
+        status: 'succeeded',
+        attempts: 2,
+        calls: 1,
+        inputTokens: 400,
+        outputTokens: 80,
+      });
+      expect(row.questions ?? []).toEqual([]);
+      // What the first worker used is not lost: every inference has its own record, and the cost is their sum
+      const ledger = await org((tx) =>
+        tx.select().from(aiRunCalls).where(eq(aiRunCalls.runId, run.id)),
+      );
+      expect(ledger).toHaveLength(requests.length);
+      expect(new Set(ledger.map((c) => c.attempt))).toEqual(new Set([1, 2]));
+      expect(row.costMicroYen).toBe(ledger.reduce((n, c) => n + (c.costMicroYen ?? 0), 0));
+    });
+
   for (const mode of MODES)
     it(`${mode}: the user cancelled before the result was stored: reported as cancelled, never as stored`, async () => {
       const r = await saving(mode, async ({ runId }) => {
@@ -1558,5 +1604,59 @@ describe("Round 13, feedback 4: the page limit behind a draft job's time limit",
       // The page with the form does not send visitors to itself
       expect(forms[0]!.sections, name).not.toContain('cta');
     }
+  });
+});
+
+/*
+ * Round 14 of the independent audit, through the same path. The tables of sentences are in ai/p1/contract.r14.test.ts.
+ */
+describe('Round 14, P1-C-007: a part that is put, made or needed in a named section', () => {
+  const VOICE = 'sec_voic000001';
+  /** The home page with a second list of cards, which has the name as its heading */
+  const voices = (heading: string) => () => {
+    const d = editFixtureDoc();
+    const home = d.pages[0]!;
+    const copy = structuredClone(home.sections.find((x) => x.id === FEAT)!);
+    copy.id = VOICE;
+    Object.assign(copy.props, {
+      heading,
+      items: [{ id: 'itm_voic000001', title: '既存の項目', body: '説明' }],
+    });
+    home.sections.push(copy);
+    return d;
+  };
+  const newItem = { id: 'itm_new0000001', title: '新しい項目', body: '説明' };
+  const into = (d: SiteDocument, id: string) =>
+    update(id, { items: [...(props(d, id).items as unknown[]), newItem] });
+  const TEXTS = [
+    ['ja', 'お客様の声', 'お客様の声に項目を入れて'],
+    ['en', 'Testimonials', 'Put an item in the Testimonials section'],
+    ['ko', '고객 후기', '고객 후기 섹션에 항목을 하나 만들어 주세요'],
+  ] as const;
+  cases(
+    TEXTS.map(([l, heading, instruction]): Case => {
+      const doc = voices(heading);
+      return {
+        name: `${l}: the item in the other list of the page`,
+        doc,
+        body: { instruction, scope: [`page:${HOME}`] },
+        wrong: out([into(doc(), FEAT)], `page:${HOME}`),
+        right: out([into(doc(), VOICE)], `page:${HOME}`),
+        delta: [P(VOICE, 'props.items[]')],
+      };
+    }),
+  );
+
+  it('the named place is not in the selection, or not on the site: asks without inference', async () => {
+    for (const [, heading, instruction] of TEXTS) {
+      await expectAsks({ instruction, scope: [`section:${FEAT}`] }, voices(heading)());
+      await expectAsks({ instruction, scope: [`page:${HOME}`] });
+    }
+    for (const instruction of [
+      'フッターにボタンを置いて',
+      'Put a button in the "Footer" section',
+      '버튼을 푸터에 놓아 주세요',
+    ])
+      await expectAsks({ instruction, scope: [`page:${HOME}`] });
   });
 });

@@ -7,7 +7,7 @@ import { runEditP1 } from './edit';
 /**
  * Parts of a site that came after the edit contract: the look of a section (`style`), pictures on 3D objects, and
  * headings with line breaks set by hand (T-122). A protected field covers them too, and a quoted heading is found
- * whether or not it is quoted with its break.
+ * whether or not it is quoted with its break. field-places.test.ts checks the table of the places against the schema.
  */
 
 type Loc = 'ja' | 'en' | 'ko';
@@ -143,6 +143,215 @@ describe('protected fields cover the look of a section', () => {
         );
     }
   });
+});
+
+describe('P1-C-009: every place of a field is protected', () => {
+  const DARK = '#112233';
+  const scene = (changes: Record<string, unknown>) => ({
+    op: 'update_scene',
+    pageId: PROD,
+    changes,
+  });
+  const light = scene({ lighting: { intensity: 1.4 } });
+  const object = (id: string, more: Record<string, unknown> = {}) => ({
+    ...frame(),
+    id,
+    ...more,
+  });
+  /** Colors, layout and short texts in all the places that the first version of the contract didn't know */
+  const site = () =>
+    applyOps(editFixtureDoc(), [
+      section(FEAT, { style: { background: { kind: 'color', color: DARK }, color: '#445566' } }),
+      section(HERO, {
+        props: {
+          eyebrow: 'OLD',
+          overlays: [
+            { id: 'ovl_first00001', text: 'OLD', tone: 'note', box: { x: 5, y: 5, w: 20 } },
+          ],
+        },
+      }),
+      scene({
+        objects: [object('obj_plain00001', { material: { kind: 'matte', color: DARK } })],
+        stage: { backdrop: 'spot', glow: DARK },
+      }),
+    ] as EditOp[]).document;
+
+  const accepts = async (t: string, page: string, ops: unknown[], loc: Loc) =>
+    expect(await run(site(), t, page, ops, loc), t).toEqual({ got: 'applied', calls: 1 });
+  const rejects = async (
+    t: string,
+    page: string,
+    ops: unknown[],
+    outputs: Record<string, unknown[]>,
+    loc: Loc,
+  ) => {
+    for (const [name, wrong] of Object.entries(outputs)) {
+      expect((await run(site(), t, page, wrong, loc)).got, `${t} <- ${name}`).toBe(
+        'ai_out_of_scope',
+      );
+      // Also next to a change that is right
+      expect((await run(site(), t, page, [...ops, ...wrong], loc)).got, `${t} <- ${name}`).toBe(
+        'ai_out_of_scope',
+      );
+    }
+  };
+
+  const objects = (...list: unknown[]) => [scene({ objects: list })];
+  const plain = object('obj_plain00001', { material: { kind: 'matte', color: DARK } });
+  const PICTURES = {
+    'a picture on an object': objects({ ...plain, image: picture(OTHER) }),
+    'a new object with a picture': objects(
+      plain,
+      object('obj_new0000001', { image: picture(OTHER) }),
+    ),
+    'a picture instead of the 3D scene': [scene({ fallbackImage: picture(OTHER) })],
+  };
+  it.each([
+    ['ja', '画像は追加しないで、3Dを編集して'],
+    ['ja', '画像は変えないで、3Dを編集して'],
+    ['en', "Don't add images, update the 3D scene"],
+    ['en', 'Keep the images as they are and update the 3D scene'],
+    ['ko', '이미지는 추가하지 말고 3D를 수정해 주세요'],
+    ['ko', '이미지는 그대로 두고 3D를 수정해 주세요'],
+  ] as const)('%s: "%s" adds no picture to the 3D scene', async (loc, t) => {
+    await accepts(t, PROD, [light], loc);
+    await accepts(t, PROD, objects(plain, object('obj_new0000001')), loc);
+    await rejects(t, PROD, [light], PICTURES, loc);
+  });
+
+  const REST = (keep: Record<Loc, string>) =>
+    LANGS.map((loc) => [loc, REDESIGN[loc](keep[loc])] as const);
+  const remove = (sectionId: string) => ({ op: 'remove_section', pageId: HOME, sectionId });
+  const hide = (sectionId: string, device: string) => ({
+    op: 'set_section_layout',
+    pageId: HOME,
+    sectionId,
+    device,
+    layout: { hidden: true },
+  });
+  const heading = (loc: Loc) => section(FEAT, { props: { heading: TEXT[loc] } });
+
+  it.each(REST({ ja: '配色', en: 'colors', ko: '색상' }))(
+    '%s: "%s" keeps a section that has colors of its own',
+    async (loc, t) => {
+      await accepts(t, HOME, [heading(loc)], loc);
+      await rejects(
+        t,
+        HOME,
+        [heading(loc)],
+        {
+          'the section is gone': [remove(FEAT)],
+          'hidden on phones': [hide(FEAT, 'mobile')],
+          'hidden on desktop': [hide(FEAT, 'desktop')],
+          'another background': [
+            section(FEAT, { style: { background: { kind: 'color', color: '#445566' } } }),
+          ],
+          'no background': [section(FEAT, { style: { background: { kind: 'none' } } })],
+        },
+        loc,
+      );
+    },
+  );
+
+  it.each([
+    ...REST({ ja: '配色', en: 'colors', ko: '색상' }),
+    ['ja', '色は変えないで、3Dを編集して'],
+    ['en', "Don't change the colors, update the 3D scene"],
+    ['ko', '색은 바꾸지 말고 3D를 수정해 주세요'],
+  ] as const)('%s: "%s" keeps the colors of the 3D scene', async (loc, t) => {
+    await accepts(t, PROD, [light], loc);
+    await rejects(
+      t,
+      PROD,
+      [light],
+      {
+        'another background': [scene({ background: { color: DARK } })],
+        'another glow': [scene({ stage: { glow: '#445566' } })],
+        'another object color': objects({
+          ...plain,
+          material: { kind: 'matte', color: '#445566' },
+        }),
+      },
+      loc,
+    );
+  });
+
+  it.each(REST({ ja: 'レイアウト', en: 'layout', ko: '레이아웃' }))(
+    '%s: "%s" keeps where the 3D scene and the texts on the picture stand',
+    async (loc, t) => {
+      await accepts(t, PROD, [light], loc);
+      await rejects(
+        t,
+        PROD,
+        [light],
+        { 'the 3D as a banner': [scene({ display: { desktop: 'banner' } })] },
+        loc,
+      );
+      const moved = {
+        op: 'set_overlay_box',
+        pageId: HOME,
+        sectionId: HERO,
+        overlayId: 'ovl_first00001',
+        device: 'desktop',
+        box: { x: 60, y: 60, w: 20 },
+      };
+      await rejects(t, HOME, [heading(loc)], { 'a text on the picture moves': [moved] }, loc);
+    },
+  );
+
+  it('what is asked for by name goes with what it holds, but a section with colors of its own is asked about', async () => {
+    const asked = { got: 'needs_input', calls: 0 };
+    for (const [loc, t] of [
+      ['ja', '3Dを削除して。配色は変えないで'],
+      ['ja', 'レイアウトは変えないで、3Dを削除して'],
+      ['en', 'Keep the colors and remove the 3D scene'],
+      ['ko', '색상은 그대로 두고 3D를 삭제해 주세요'],
+    ] as const)
+      await accepts(t, PROD, [{ op: 'set_scene', pageId: PROD, scene: null }], loc);
+    for (const [loc, t] of [
+      ['ja', '画像は変えないで、特長の部品を削除して'],
+      ['en', 'Keep the images and remove the features section'],
+      ['ko', '이미지는 그대로 두고 특징 섹션을 삭제해 주세요'],
+    ] as const)
+      await accepts(t, HOME, [remove(FEAT)], loc);
+    for (const [loc, t, op] of [
+      ['ja', '配色は変えないで、特長の部品を削除して', remove(FEAT)],
+      ['ja', '配色は変えないで、特長の部品を隠して', hide(FEAT, 'desktop')],
+      ['en', 'Keep the colors and remove the features section', remove(FEAT)],
+      ['en', 'Keep the colors and hide the features section', hide(FEAT, 'desktop')],
+      ['ko', '색상은 그대로 두고 특징 섹션을 삭제해 주세요', remove(FEAT)],
+    ] as const)
+      expect(await run(site(), t, HOME, [op], loc), t).toEqual(asked);
+  });
+
+  it.each(REST({ ja: '文章', en: 'text', ko: '텍스트' }))(
+    '%s: "%s" keeps the short texts too',
+    async (loc, t) => {
+      await rejects(
+        t,
+        HOME,
+        [heading(loc)],
+        {
+          'the line above the heading': [section(HERO, { props: { eyebrow: TEXT[loc] } })],
+          'the text on the picture': [
+            section(HERO, {
+              props: {
+                overlays: [
+                  {
+                    id: 'ovl_first00001',
+                    text: TEXT[loc],
+                    tone: 'note',
+                    box: { x: 5, y: 5, w: 20 },
+                  },
+                ],
+              },
+            }),
+          ],
+        },
+        loc,
+      );
+    },
+  );
 });
 
 describe('a heading with a line break', () => {
