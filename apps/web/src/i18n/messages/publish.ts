@@ -271,6 +271,10 @@ export const publish = defineMessages({
       asset_version_missing: '{page}の素材の、指定された版がありません',
       asset_kind: '{page}に種類の異なる素材（画像・3Dモデル以外）が指定されています',
       asset_rights_unknown: '{page}の素材の権利が未確認です。公開してよいか確認してください',
+      icon_svg_large:
+        'サイトのアイコンに選んだSVGは、1MBを超えているため使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、もっと小さいSVGを選んでください',
+      icon_svg_parts:
+        'サイトのアイコンに選んだSVGは、文字や画像、ほかのファイルを使っているため使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、図形だけのSVGを選んでください',
       seo_home_noindex:
         'トップページが「検索に載せない」設定です。サイト全体が検索に出にくくなります',
       seo_nav_noindex:
@@ -657,6 +661,10 @@ export const publish = defineMessages({
         'An asset of the wrong type is selected on page {page} (it must be an image or a 3D model).',
       asset_rights_unknown:
         'The usage rights of an asset on page {page} have not been confirmed. Check that it can be published.',
+      icon_svg_large:
+        'The SVG chosen as the site icon cannot be used because it is larger than 1 MB. If you publish now, the icon will be the first letter of the site name. Choose a PNG or a smaller SVG.',
+      icon_svg_parts:
+        'The SVG chosen as the site icon cannot be used because it contains text, images or references to other files. If you publish now, the icon will be the first letter of the site name. Choose a PNG or an SVG made only of shapes.',
       seo_home_noindex:
         'The home page is set to “Hide from search”. The whole site will be harder to find in search.',
       seo_nav_noindex:
@@ -1037,6 +1045,10 @@ export const publish = defineMessages({
         '{page} 페이지에 종류가 맞지 않는 소재가 지정되어 있습니다(이미지 또는 3D 모델이어야 합니다).',
       asset_rights_unknown:
         '{page} 페이지에 사용된 소재의 권리가 확인되지 않았습니다. 공개해도 되는지 확인하세요.',
+      icon_svg_large:
+        '사이트 아이콘으로 선택한 SVG는 1MB를 넘어 사용할 수 없습니다. 지금 공개하면 사이트 이름의 첫 글자가 아이콘이 됩니다. PNG나 더 작은 SVG를 선택하세요.',
+      icon_svg_parts:
+        '사이트 아이콘으로 선택한 SVG는 글자나 이미지, 다른 파일을 사용하고 있어 아이콘으로 쓸 수 없습니다. 지금 공개하면 사이트 이름의 첫 글자가 아이콘이 됩니다. PNG나 도형만으로 된 SVG를 선택하세요.',
       seo_home_noindex:
         '홈 페이지가 “검색에 표시하지 않음”으로 설정되어 있습니다. 사이트 전체가 검색에 잘 나오지 않게 됩니다.',
       seo_nav_noindex:

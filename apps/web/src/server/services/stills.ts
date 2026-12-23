@@ -26,6 +26,7 @@ import {
   type StillKind,
   type Stills,
 } from '@/site-renderer/scene/stills';
+import { detectMedia } from '@/lib/files/media';
 import type { TemplateKey } from '@/templates';
 import { TEMPLATE_STILLS, templateStill } from '@/templates/stills';
 import { can } from '../authz';
@@ -177,13 +178,17 @@ export const StillInput = z.object({
   kind: z.enum(STILL_KINDS),
 });
 
+const unreadable = () => badRequest('3Dの静止画を読み取れません');
+
 /** Takes the picture apart and writes it anew: only pixels are kept of what the browser sent */
 async function redraw(body: Buffer, { frame }: StillOrder): Promise<Buffer> {
+  // Not for sharp to find out: an SVG can be made so that only reading its size takes hours
+  const format = detectMedia(body)?.contentType;
+  if (format !== TYPE && format !== 'image/png') throw unreadable();
   try {
     const image = sharp(body, { limitInputPixels: MAX_PIXELS });
-    const { format, width, height } = await image.metadata();
-    const fits = width === frame.width && height === frame.height;
-    if ((format === 'webp' || format === 'png') && fits) {
+    const { width, height } = await image.metadata();
+    if (width === frame.width && height === frame.height) {
       const { channels, isOpaque } = await image.stats();
       // A graphics driver that gives up leaves an empty picture behind
       if ((isOpaque ? channels.slice(0, 3) : channels).some((c) => c.stdev >= 0.5))
@@ -194,7 +199,7 @@ async function redraw(body: Buffer, { frame }: StillOrder): Promise<Buffer> {
   } catch (err) {
     log.info('still not readable', { error: String(err) });
   }
-  throw badRequest('3Dの静止画を読み取れません');
+  throw unreadable();
 }
 
 /** What a shared link shows: the middle of the wide picture, where the subject is */

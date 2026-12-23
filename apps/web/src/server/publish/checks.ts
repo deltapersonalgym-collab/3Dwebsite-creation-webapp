@@ -6,6 +6,7 @@ import {
   translationStates,
   type SiteDocument,
 } from '@mirai/site-schema';
+import { isPlainSvg } from '@/lib/files/media';
 import type { Asset, AssetVersion, BusinessFact, PublishCheck } from '../db/schema';
 import { extensionChecks, type ExtensionCheckState } from '../extensions/blocks';
 import { indexable, pageDescription, pagePath, pageTitle } from './seo';
@@ -121,6 +122,46 @@ export function runPublishChecks(
   checks.push(...extensionChecks(doc, extensions));
   checks.push(...translationChecks(doc));
   return checks;
+}
+
+/** A larger drawing is no icon. The limit also keeps it cheap to look into one. */
+const MAX_ICON_SVG = 1024 * 1024;
+const ICON_PROBLEMS = {
+  icon_svg_large: { why: '1MBを超えるSVGのため', instead: 'もっと小さいSVG' },
+  icon_svg_parts: {
+    why: '文字や画像、ほかのファイルを使っているSVGのため',
+    instead: '図形だけのSVG',
+  },
+};
+
+/** Why an SVG cannot become the icon of a site. The first letter of its name is taken instead. */
+export function iconProblem(svg: Buffer): keyof typeof ICON_PROBLEMS | null {
+  if (svg.length > MAX_ICON_SVG) return 'icon_svg_large';
+  return isPlainSvg(svg.toString('utf8')) ? null : 'icon_svg_parts';
+}
+
+/**
+ * Looks into the picture that is chosen as the icon. It reads a file, so it stands apart from the checks above, which
+ * run inside of transactions. A file that cannot be read is no reason to hold up the other checks.
+ */
+export async function iconChecks(
+  doc: SiteDocument,
+  lookup: (assetId: string) => AssetLookupEntry | undefined,
+  read: (key: string) => Promise<{ body: Uint8Array } | null>,
+): Promise<PublishCheck[]> {
+  const { icon } = doc.theme;
+  const entry = icon && lookup(icon.assetId);
+  const version = icon && resolveVersion(entry, icon.version);
+  if (version?.contentType !== 'image/svg+xml') return [];
+  let code: keyof typeof ICON_PROBLEMS | null = 'icon_svg_large';
+  if (version.size <= MAX_ICON_SVG) {
+    const file = await read(version.storageKey).catch(() => null);
+    code = file && iconProblem(Buffer.from(file.body));
+  }
+  if (!code) return [];
+  const { why, instead } = ICON_PROBLEMS[code];
+  const message = `サイトのアイコンに選んだ「${entry!.asset.name}」は、${why}使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、${instead}を選んでください`;
+  return [{ level: 'warning', code, message }];
 }
 
 /** ページ間のリンク（ナビゲーション・ボタン・事例・3Dの注釈）で参照されているページ */

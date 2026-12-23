@@ -195,6 +195,19 @@ describe('drawing what is missing', () => {
     expect(await missingStills(ctx, siteId)).toHaveLength(2);
   });
 
+  it('is told from a drawing by its first bytes, because looking into one can take hours', async () => {
+    await turn(65);
+    const [order] = await missingStills(ctx, siteId);
+    // Without a size of its own, it is as large as what it shows: a hundred thousand times the same shapes
+    let shapes = `<g id="a0">${'<path d="M0 0h9v9z" opacity=".5"/>'.repeat(20)}</g>`;
+    for (let i = 1; i <= 5; i++)
+      shapes += `<g id="a${i}">${`<use href="#a${i - 1}"/>`.repeat(9)}</g>`;
+    const drawing = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg">${shapes}</svg>`);
+    const start = performance.now();
+    await expect(saveStill(ctx, siteId, order, drawing)).rejects.toMatchObject({ status: 400 });
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
   it('leaves no file behind when the organization goes in the meantime', async () => {
     await turn(70);
     const [order] = await missingStills(ctx, siteId);

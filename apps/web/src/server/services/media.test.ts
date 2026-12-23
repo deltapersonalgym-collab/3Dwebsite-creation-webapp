@@ -4,7 +4,7 @@ import { PNG_1x1 } from '../../../test/factories';
 import { validateSubmission } from '../forms/definition';
 import type { PublishedForm } from '../db/schema';
 import { inspectGlb } from '@/lib/files/glb';
-import { detectMedia, isUnsafeSvg } from '@/lib/files/media';
+import { detectMedia, isPlainSvg, isUnsafeSvg } from '@/lib/files/media';
 import { FileRefused } from '@/lib/files/refused';
 
 const svg = (inner: string, attrs = '') =>
@@ -92,6 +92,42 @@ describe('SVG with active content', () => {
       '<text>&#12354;&#x3042;</text>',
     ])
       expect(kindOf(svg(inner)), inner).toBe('image/svg+xml');
+  });
+});
+
+describe('SVG that is drawn on the server', () => {
+  it.each([
+    '<path fill="url(#g)" d="M0 0h8v8z"/>',
+    `<path fill="url('#g')" style="stroke: url( &quot;#h&quot; )" d="M0 0h8v8z"/>`,
+    '<linearGradient id="h" xlink:href="#g"/><use href = " #a"/>',
+    '<a href="https://www.example.com/"><path d="M0 0h8v8z"/></a>',
+    '<a\n  xlink:href="https://www.example.com/"\n><path d="M0 0h8v8z"/></a>',
+    '<title>The text of an image</title><metadata resource="http://purl.org/dc/"/>',
+    '<style>@font-face { src: url("data:font/woff2;base64,d09GMg==") }</style>',
+  ])('%s has all it needs', (inner) => {
+    expect(isPlainSvg(svg(inner))).toBe(true);
+  });
+
+  it.each([
+    '<text x="1">A</text>',
+    '<svg:text\n  x="1">A</svg:text>',
+    '<image href="data:image/png;base64,iVBORw0KGgo="/>',
+    '<filter><feImage href="#a"/></filter>',
+    '<use href="shapes.svg#a"/>',
+    '<use\n  xlink:href = "https://www.example.com/shapes.svg#a"/>',
+    '<path fill="url(shapes.svg#g)"/>',
+    '<path style=\'fill: url( "//www.example.com/a.svg#g")\'/>',
+    '<style>@import "https://www.example.com/a.css";</style>',
+  ])('%s takes something from elsewhere', (inner) => {
+    expect(isPlainSvg(svg(inner))).toBe(false);
+  });
+
+  it('is looked at in linear time', () => {
+    const t = performance.now();
+    for (const part of ['href=', 'url(', '<a ', '<x:', 'url(&quot;', 'href='.repeat(9)])
+      for (const more of [' '.repeat(200_000), part.repeat(20_000)])
+        isPlainSvg(svg(`<g ${part}${more}#a/>`));
+    expect(performance.now() - t).toBeLessThan(1_000);
   });
 });
 

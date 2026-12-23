@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { sourceHash, translatableFields, type SiteDocument } from '@mirai/site-schema';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { sitePublications } from '../db/schema';
@@ -12,7 +12,7 @@ import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import { getAsset, uploadAsset } from './assets';
 import { createPublishHandler, type PublishHandlerOptions } from './publish-build';
-import { requestPublish } from './publications';
+import { checkDraftForPublish, requestPublish } from './publications';
 import { applyEdit, createSite, getDraft } from './sites';
 
 const { db, close } = testDb();
@@ -128,6 +128,56 @@ describe('the icon of a published site', () => {
     await site.edit([{ op: 'update_theme', changes: {}, unset: ['icon'] }]);
     await site.publish();
     expect(linked(await (await site.visit()).text()).tab).not.toBe(tab);
+  });
+
+  it('is a drawing only if that has all it needs, and the check before publishing says so', async () => {
+    const site = await newSite('灯台');
+    await site.publish();
+    const letter = linked(await (await site.visit()).text()).tab;
+    const choose = async (name: string, inner: string) => {
+      const bytes = Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">${inner}</svg>`,
+      );
+      const file = { bytes, filename: `${name}.svg` };
+      const { asset } = await uploadAsset(owner.ctx, file, { rights: 'owned', name });
+      await site.edit([{ op: 'update_theme', changes: { icon: { assetId: asset.id } } }]);
+      const { checks, canPublish } = await checkDraftForPublish(owner.ctx, site.id);
+      expect(canPublish).toBe(true);
+      const about = checks.filter((c) => c.code.startsWith('icon_'));
+      const row = await site.publish();
+      // The record of the publication says the same as the screen before it
+      expect(row.checks!.filter((c) => c.code.startsWith('icon_'))).toEqual(about);
+      return { about, tab: linked(await (await site.visit()).text()).tab };
+    };
+
+    const mark = '<path fill="#d01020" d="M0 0h16v16H0z"/>';
+    const words = await choose('社名入りのロゴ', `${mark}<text y="12">灯台</text>`);
+    expect(words.about).toEqual([
+      {
+        level: 'warning',
+        code: 'icon_svg_parts',
+        message:
+          'サイトのアイコンに選んだ「社名入りのロゴ」は、文字や画像、ほかのファイルを使っているSVGのため使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、図形だけのSVGを選んでください',
+      },
+    ]);
+    expect(words.tab).toBe(letter);
+    const large = await choose('地図', `${mark}<desc>${'x'.repeat(1024 * 1024)}</desc>`);
+    expect(large.about).toMatchObject([{ level: 'warning', code: 'icon_svg_large' }]);
+    expect(large.about[0]!.message).toContain('「地図」は、1MBを超えるSVGのため使えません');
+    expect(large.tab).toBe(letter);
+
+    const plain = await choose('マーク', mark);
+    expect(plain.about).toEqual([]);
+    const { data } = await sharp(await bytes(await site.visit(plain.tab)))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect([...data.subarray(0, 3)]).toEqual([208, 16, 32]);
+
+    // A file that is not to be had says nothing about the rest
+    const get = vi.spyOn(getStorage(), 'get').mockRejectedValue(new Error('the storage is away'));
+    expect((await checkDraftForPublish(owner.ctx, site.id)).canPublish).toBe(true);
+    expect(get).toHaveBeenCalledOnce();
+    get.mockRestore();
   });
 
   it('is left out if it cannot be drawn, and the site is published all the same', async () => {

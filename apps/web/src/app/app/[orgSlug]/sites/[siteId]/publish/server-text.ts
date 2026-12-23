@@ -15,6 +15,8 @@ const CHECK_PAGE: Record<CheckCode, boolean> = {
   asset_version_missing: true,
   asset_kind: true,
   asset_rights_unknown: true,
+  icon_svg_large: false,
+  icon_svg_parts: false,
   seo_home_noindex: false,
   seo_nav_noindex: true,
   seo_title_long: true,

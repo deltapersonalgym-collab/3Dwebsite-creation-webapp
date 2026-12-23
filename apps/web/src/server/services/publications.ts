@@ -28,6 +28,7 @@ import { loadExtensionCheckState } from '../extensions/blocks';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import {
   hasErrors,
+  iconChecks,
   runPublishChecks,
   type AssetLookupEntry,
   type CheckFact,
@@ -255,7 +256,7 @@ export async function checkDraftForPublish(
   siteId: string,
 ): Promise<DraftCheckResult> {
   requirePermission(ctx, 'site.view');
-  return inOrg(ctx, async (tx) => {
+  const { rev, document, find, checks } = await inOrg(ctx, async (tx) => {
     if (!isUuid(siteId)) throw notFound('サイト');
     const [site] = await tx
       .select()
@@ -265,17 +266,19 @@ export async function checkDraftForPublish(
     const loaded = await loadDocument(tx, ctx.orgId, siteId, site.draftRevisionId);
     if (!loaded) throw notFound('版');
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
+    const find = (id: string) => lookup.get(id);
     const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
     const forms = await loadFormCheckSettings(tx, ctx.orgId, siteId);
     const exts = await loadExtensionCheckState(tx, ctx.orgId, siteId);
-    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms, exts);
-    return {
-      revision: { id: loaded.rev.id, number: loaded.rev.number },
-      checks,
-      canPublish: !hasErrors(checks),
-      seo: seoSummary(loaded.document),
-    };
+    return { ...loaded, find, checks: runPublishChecks(loaded.document, find, facts, forms, exts) };
   });
+  checks.push(...(await iconChecks(document, find, async (key) => getStorage().get(key))));
+  return {
+    revision: { id: rev.id, number: rev.number },
+    checks,
+    canPublish: !hasErrors(checks),
+    seo: seoSummary(document),
+  };
 }
 
 /**
