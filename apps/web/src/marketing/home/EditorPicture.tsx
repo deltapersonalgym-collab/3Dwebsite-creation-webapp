@@ -15,10 +15,13 @@ export function EditorPicture({
   const wide = studioShot('wide', locale);
   return (
     <section className="home-part home-editor">
-      <div className="home-part__head">
-        <h2>{editor.heading}</h2>
-        <p>{editor.text}</p>
-      </div>
+      {/* Each width has its own picture, and the words that go with it */}
+      {(['phone', 'wide'] as const).map((kind) => (
+        <div key={kind} className="home-part__head" data-for={kind}>
+          <h2>{editor[kind].heading}</h2>
+          <p>{editor[kind].text}</p>
+        </div>
+      ))}
       <a href={`${href('/try')}?template=shop`}>
         <picture>
           <source

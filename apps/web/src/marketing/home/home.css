@@ -163,6 +163,9 @@
 }
 
 /* ---- where the stage does not open the editor: a picture of it, at the size it has on a phone ---- */
+.home-editor [data-for='wide'] {
+  display: none;
+}
 .home-editor > a {
   display: block;
   margin: clamp(32px, 5vw, 56px) calc(var(--mk-pad) * -1) 0;
@@ -184,6 +187,12 @@
   border-color: var(--vx-text-2);
 }
 @media (min-width: 600px) {
+  .home-editor [data-for='phone'] {
+    display: none;
+  }
+  .home-editor [data-for='wide'] {
+    display: block;
+  }
   .home-editor > a {
     margin-inline: 0;
   }

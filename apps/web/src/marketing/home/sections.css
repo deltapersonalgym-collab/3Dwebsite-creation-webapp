@@ -347,6 +347,9 @@
   list-style: none;
 }
 .home-plans > li {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
   padding: 4px 24px 8px;
   border-left: 1px solid var(--vx-line);
 }
@@ -368,8 +371,7 @@
   text-wrap: pretty;
 }
 .home-plans .mk-price {
-  display: flex;
-  align-items: baseline;
+  align-content: start;
   min-height: 40px;
   margin: 24px 0 20px;
 }
@@ -379,7 +381,8 @@
   }
   .home-plans > li,
   .home-plans > li:first-child {
-    display: grid;
+    grid-row: auto;
+    grid-template-rows: none;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 4px 24px;
     align-items: baseline;

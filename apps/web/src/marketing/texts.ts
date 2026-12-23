@@ -5,9 +5,9 @@
  * these characters: run `pnpm fonts:build` after changing one (headline-fonts.test.ts).
  */
 import type { UiLocale } from '@/i18n/locales';
-import { defineMessages } from '@/i18n/messages/define';
+import { defineMessages, type Tree } from '@/i18n/messages/define';
 
-export const TEXTS = defineMessages({
+const WRITTEN = defineMessages({
   ja: {
     meta: {
       title: '3Dのサイトをブラウザでつくる',
@@ -42,8 +42,14 @@ export const TEXTS = defineMessages({
       loading: 'エディターを用意しています',
     },
     editor: {
-      heading: 'スマートフォンでも、\n編集できます。',
-      text: '立体は1本の指で動かし、2本の指で近づけます。文字も色も同じ画面で変えられます。登録しなくても試せます。',
+      phone: {
+        heading: 'スマートフォンでも、\n編集できます。',
+        text: '立体は1本の指で動かし、2本の指で近づけます。文字も色も同じ画面で変えられます。登録しなくても試せます。',
+      },
+      wide: {
+        heading: 'ページの上で、\nそのまま編集できます。',
+        text: '文字はその場で打ち替え、立体はつかんで動かします。登録しなくても試せます。',
+      },
       alt: 'エディターの画面。3Dの缶を選んでいて、動かすための矢印が出ている。',
     },
     site: {
@@ -185,7 +191,7 @@ export const TEXTS = defineMessages({
       interval: '支払い方',
       month: '月払い',
       year: '年払い',
-      yearly: '年払いなら、{perMonth}',
+      yearly: '年払いは{perMonth}',
       included: 'どのプランでも使えるもの',
       includedItems: {
         editor: 'エディターのすべての機能',
@@ -363,8 +369,14 @@ export const TEXTS = defineMessages({
       loading: 'Getting the editor ready',
     },
     editor: {
-      heading: 'Edit on your phone, too.',
-      text: 'Move a shape with one finger, pinch to bring it closer. Text and colors change on the same screen. You can try it without an account.',
+      phone: {
+        heading: 'Edit on your phone, too.',
+        text: 'Move a shape with one finger, pinch to bring it closer. Text and colors change on the same screen. You can try it without an account.',
+      },
+      wide: {
+        heading: 'Edit right on the page.',
+        text: 'Retype words where they stand. Take hold of a shape and move it. You can try it without an account.',
+      },
       alt: 'The editor with a 3D can selected and arrows around it for moving it.',
     },
     site: {
@@ -506,7 +518,7 @@ export const TEXTS = defineMessages({
       interval: 'Payment',
       month: 'Monthly',
       year: 'Yearly',
-      yearly: '{perMonth} when paid yearly',
+      yearly: '{perMonth}, paid yearly',
       included: 'In every plan',
       includedItems: {
         editor: 'Everything in the editor',
@@ -684,8 +696,14 @@ export const TEXTS = defineMessages({
       loading: '에디터를 준비하고 있습니다',
     },
     editor: {
-      heading: '휴대폰에서도\n편집할 수 있습니다.',
-      text: '한 손가락으로 입체를 움직이고, 두 손가락으로 가까이 당깁니다. 글자와 색도 같은 화면에서 바꿀 수 있습니다. 가입하지 않아도 써 볼 수 있습니다.',
+      phone: {
+        heading: '휴대폰에서도\n편집할 수 있습니다.',
+        text: '한 손가락으로 입체를 움직이고, 두 손가락으로 가까이 당깁니다. 글자와 색도 같은 화면에서 바꿀 수 있습니다. 가입하지 않아도 써 볼 수 있습니다.',
+      },
+      wide: {
+        heading: '페이지 위에서\n바로 편집합니다.',
+        text: '글자는 그 자리에서 고쳐 쓰고, 입체는 잡아서 움직입니다. 가입하지 않아도 써 볼 수 있습니다.',
+      },
       alt: '에디터 화면. 3D 캔이 선택되어 있고 이동용 화살표가 나와 있다.',
     },
     site: {
@@ -827,7 +845,7 @@ export const TEXTS = defineMessages({
       interval: '결제 방식',
       month: '월 결제',
       year: '연 결제',
-      yearly: '연 결제라면 {perMonth}',
+      yearly: '연 결제는 {perMonth}',
       included: '모든 요금제에 포함',
       includedItems: {
         editor: '에디터의 모든 기능',
@@ -969,6 +987,18 @@ export const TEXTS = defineMessages({
   },
 });
 
+/** 「-ㄹ 수 있습니다」 is one expression. Split at a line end it would leave half of itself on a line of its own. */
+const unsplit = <T extends Tree>(tree: T): T =>
+  Object.fromEntries(
+    Object.entries(tree).map(([key, value]) => [
+      key,
+      typeof value === 'string'
+        ? value.replace(/ 수 (?=[있없])/g, '\u00a0수\u00a0')
+        : unsplit(value),
+    ]),
+  ) as T;
+
+export const TEXTS = { ...WRITTEN, ko: unsplit(WRITTEN.ko) };
 export type MarketingTexts = (typeof TEXTS)['ja'];
 export const textsOf = (locale: UiLocale): MarketingTexts => TEXTS[locale];
 

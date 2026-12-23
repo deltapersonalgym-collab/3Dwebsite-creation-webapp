@@ -248,7 +248,8 @@ test('without JavaScript everything can still be read, and every link works', as
   });
   const page = await context.newPage();
   await page.goto('/ja');
-  for (const { heading } of [ja.editor, ja.templates, ja.publishing, ja.operations, ja.plans])
+  const editor = ja.editor[testInfo.project.name === 'desktop' ? 'wide' : 'phone'];
+  for (const { heading } of [editor, ja.templates, ja.publishing, ja.operations, ja.plans])
     await expect(
       page.getByRole('heading', { name: heading.replace(/\n/g, ' '), exact: false }).first(),
     ).toBeVisible();
