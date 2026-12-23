@@ -85,6 +85,11 @@
   grid-area: 1 / 2 / span 2;
   margin: -4px -6px 0 0;
 }
+@media (pointer: coarse) {
+  .vx-sitecard .vx-iconbtn {
+    margin: -14px -16px -10px 0;
+  }
+}
 .vx-sitecard__status {
   display: inline-flex;
   align-items: center;

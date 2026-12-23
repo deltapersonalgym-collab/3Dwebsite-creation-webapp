@@ -185,7 +185,8 @@ function useNumber({ value, placeholder, onChange, min, max, step = 1, disabled 
   const scrub = {
     'data-scrub': disabled ? undefined : '',
     onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
-      if (disabled || e.button !== 0) return;
+      // A finger on a label scrolls the panel
+      if (disabled || e.button !== 0 || e.pointerType === 'touch') return;
       drag.current = { x: e.clientX, from: start, last: start, moved: false };
       e.currentTarget.setPointerCapture(e.pointerId);
     },

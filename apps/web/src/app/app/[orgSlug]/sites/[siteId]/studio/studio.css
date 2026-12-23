@@ -6,6 +6,7 @@
 .vx-studio {
   --bar: 48px;
   --control: 28px;
+  --row: 28px;
   position: relative;
   display: grid;
   grid-template-rows: var(--bar) minmax(0, 1fr);
@@ -251,6 +252,12 @@
 }
 /* Fingers get the height of the bar. Side by side there is no room for more */
 @media (pointer: coarse) {
+  .vx-bar .vx-iconbtn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: var(--vx-radius-s);
+  }
   .vx-bar :is(.vx-iconbtn, .vx-bar__menu, .vx-btn, .vx-seg button) {
     position: relative;
   }
@@ -576,10 +583,11 @@
 .vx-field__note[data-tone='error'] {
   color: var(--vx-danger);
 }
-[data-scrub] {
-  cursor: ew-resize;
-  user-select: none;
-  touch-action: none;
+@media (pointer: fine) {
+  [data-scrub] {
+    cursor: ew-resize;
+    user-select: none;
+  }
 }
 
 /* Fields: a flat step lighter than the panel, a ring only while they are used */
@@ -1038,7 +1046,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 32px;
+  height: max(32px, var(--row));
   padding: 0 8px 0 16px;
 }
 .vx-layers__head:not(:first-child) {
@@ -1083,7 +1091,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  height: 28px;
+  height: var(--row);
   padding: 0 4px 0 8px;
   color: var(--vx-text-2);
   border-radius: var(--vx-radius-s);
@@ -1170,7 +1178,7 @@
   place-items: center;
   flex: none;
   width: 18px;
-  height: 28px;
+  height: var(--row);
   padding: 0;
   color: var(--vx-text-3);
   background: none;
@@ -1181,7 +1189,7 @@ span.vx-twisty {
   cursor: default;
 }
 .vx-rows__children .vx-row {
-  height: 26px;
+  height: calc(var(--row) - 2px);
   padding-left: 42px;
 }
 
@@ -1294,7 +1302,7 @@ span.vx-twisty {
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 32px;
+  min-height: max(32px, var(--row));
   padding: 4px 8px;
   overflow: hidden;
   color: var(--vx-text);
@@ -2020,7 +2028,7 @@ span.vx-twisty {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
+  min-height: var(--row);
 }
 .vx-item__toggle {
   display: flex;
@@ -2028,7 +2036,7 @@ span.vx-twisty {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: 28px;
+  height: var(--row);
   padding: 0 4px;
   margin-left: -4px;
   color: var(--vx-text);
@@ -2075,7 +2083,7 @@ span.vx-twisty {
   align-items: center;
   gap: 6px;
   width: 100%;
-  min-height: 28px;
+  min-height: var(--row);
   padding: 0;
   color: var(--vx-text-2);
   background: none;
@@ -2178,7 +2186,7 @@ span.vx-twisty {
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 28px;
+  min-height: var(--row);
   padding: 0 8px 0 4px;
   overflow: hidden;
   color: var(--vx-text-2);
@@ -2856,9 +2864,180 @@ html.vx-dragging * {
 .vx-studio[data-narrow] .vx-band__actions {
   flex-wrap: wrap;
 }
-.vx-studio[data-narrow] :is(.vx-text, .vx-input, .vx-textarea, .vx-prompt textarea, .vx-num input) {
-  /* Smaller text makes phones zoom into the field */
-  font-size: 16px;
+
+/* ---- for fingers: everything in panels and windows is 44px high, or answers within 44px ---- */
+@media (pointer: coarse) {
+  .vx-studio :is(.vx-panel, .vx-pop, .vx-band, .vx-toast) {
+    --control: 44px;
+    --row: 44px;
+  }
+  .vx-panel__head {
+    height: 48px;
+    padding-right: 4px;
+  }
+  .vx-crumbs h2 > button {
+    min-width: 44px;
+    height: 44px;
+  }
+  .vx-layers__head {
+    padding-right: 12px;
+  }
+  .vx-panel .vx-row__more {
+    margin-right: 0;
+  }
+  .vx-twisty {
+    width: 32px;
+  }
+  .vx-rows__children .vx-row {
+    padding-left: 56px;
+  }
+  .vx-field {
+    min-height: var(--control);
+  }
+  .vx-field[data-stacked] {
+    min-height: 0;
+  }
+  :is(.vx-text, .vx-input) {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+  .vx-seg :is(button, label) {
+    min-height: 40px;
+  }
+  .vx-bar .vx-seg button {
+    min-height: 24px;
+  }
+  .vx-studio
+    :is(
+      .vx-text,
+      .vx-input,
+      .vx-textarea,
+      .vx-prompt textarea,
+      .vx-num input,
+      .vx-color input,
+      .vx-search input
+    ) {
+    /* Smaller text makes phones and tablets zoom into the field */
+    font-size: 16px;
+  }
+  .vx-slider {
+    grid-template-columns: minmax(0, 1fr) 68px;
+  }
+  .vx-slider input[type='range'],
+  .vx-picker__hue {
+    height: 44px;
+  }
+  .vx-slider input[type='range']::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+    margin-top: -10px;
+  }
+  .vx-slider input[type='range']::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
+  .vx-picker__hue::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+    margin-top: -7px;
+  }
+  .vx-picker__hue::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+  }
+  .vx-picker__area i {
+    width: 24px;
+    height: 24px;
+    margin: -12px 0 0 -12px;
+  }
+  .vx-picker__palette button {
+    width: 40px;
+    height: 40px;
+  }
+  .vx-color__swatch {
+    width: 36px;
+    height: 36px;
+  }
+  .vx-switch {
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+  }
+  .vx-switch::after {
+    width: 22px;
+    height: 22px;
+  }
+  .vx-switch[aria-checked='true']::after {
+    transform: translateX(18px);
+  }
+  .vx-palette {
+    height: 44px;
+  }
+  .vx-bare,
+  .vx-bare .vx-num {
+    height: 44px;
+  }
+  .vx-bare .vx-num {
+    width: 72px;
+  }
+  .vx-check {
+    min-height: 44px;
+  }
+  .vx-check input {
+    width: 20px;
+    height: 20px;
+  }
+  .vx-chip {
+    padding: 11px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+  }
+  .vx-chips {
+    gap: 8px;
+  }
+  .vx-band .vx-btn {
+    min-height: 44px;
+  }
+  .vx-toast .vx-textbtn {
+    min-height: 44px;
+    padding: 0 4px;
+  }
+  .vx-toast__text {
+    padding: 12px 0;
+  }
+  .vx-actionbar {
+    height: 46px;
+    padding: 0;
+  }
+  .vx-actionbar :is(.vx-actionbar__grip, .vx-actionbar__name) {
+    height: 44px;
+    line-height: 44px;
+  }
+  /* What is small on purpose still answers to a finger beside it */
+  .vx-studio
+    :is(
+      .vx-switch,
+      .vx-field__reset,
+      .vx-link,
+      .vx-textbtn,
+      .vx-fonts__about summary,
+      .vx-insert button
+    ) {
+    position: relative;
+  }
+  .vx-studio
+    :is(
+      .vx-switch,
+      .vx-field__reset,
+      .vx-link,
+      .vx-textbtn,
+      .vx-fonts__about summary,
+      .vx-insert button
+    )::before {
+    content: '';
+    position: absolute;
+    inset: calc((100% - 44px) / 2) min(0px, calc((100% - 44px) / 2));
+  }
 }
 
 /* ---- as a part of another page (embed.ts) ---- */

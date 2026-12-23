@@ -47,7 +47,8 @@ export function Frame({
   );
 }
 
-const BAR = 34;
+/** The height of the bar, larger for fingers (studio.css). */
+const barHeight = (): number => (window.matchMedia('(pointer: coarse)').matches ? 46 : 34);
 const GAP = 8;
 /** What stays free between the bar and the edge of the page where there is no room for the gap. */
 const EDGE = 2;
@@ -68,7 +69,8 @@ export function Holder({
   inside: boolean;
   children: ReactNode;
 }) {
-  const [bar, gap] = [BAR / scale, GAP / scale];
+  const [height] = useState(barHeight);
+  const [bar, gap] = [height / scale, GAP / scale];
   const edge = EDGE / scale;
   const hold = useRef<HTMLDivElement>(null);
   // With its upper edge scrolled away, the bar would lie on the very thing it belongs to
@@ -78,17 +80,17 @@ export function Holder({
     const view = el.closest('.vx-scroll');
     if (inside || !view) return setCut(false);
     const top = el.offsetParent!.getBoundingClientRect().top + box.y * scale;
-    setCut(top - BAR - EDGE < view.getBoundingClientRect().top);
-  }, [box.y, scale, inside]);
+    setCut(top - height - EDGE < view.getBoundingClientRect().top);
+  }, [box.y, scale, inside, height]);
   const above = box.y >= bar + edge && !cut;
   const top = above
     ? Math.max(edge, box.y - bar - gap)
     : inside
       ? box.y + gap
       : box.y + box.h + gap;
-  const height = above || inside ? box.y + box.h - top : bar;
+  const reach = above || inside ? box.y + box.h - top : bar;
   return (
-    <div ref={hold} className="vx-hold" style={{ top, height: Math.max(bar, height) }}>
+    <div ref={hold} className="vx-hold" style={{ top, height: Math.max(bar, reach) }}>
       <div className="vx-hold__row">
         <span style={{ flexBasis: box.x + (inside ? gap : 0) }} />
         <div style={{ zoom: 1 / scale }}>{children}</div>

@@ -160,11 +160,14 @@ export function SectionBar({
         disabled={last}
         onClick={() => onShift(1)}
       />
-      <Act
-        icon="copy"
-        label={t('panels.layers.duplicate')}
-        onClick={() => act.duplicateSection(section.id)}
-      />
+      {/* It is in the menu too */}
+      <span className="vx-actionbar__spare">
+        <Act
+          icon="copy"
+          label={t('panels.layers.duplicate')}
+          onClick={() => act.duplicateSection(section.id)}
+        />
+      </span>
       <More />
     </Bar>
   );
@@ -365,7 +368,6 @@ export function SceneBar({
         )}
         <AskAi />
         {object && object !== 'model' && (
-          // It is in the menu too
           <span className="vx-actionbar__spare">
             <Act
               icon="copy"

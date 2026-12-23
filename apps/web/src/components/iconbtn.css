@@ -19,6 +19,16 @@
   width: 24px;
   height: 24px;
 }
+/* Fingers get more room around the same button */
+@media (pointer: coarse) {
+  .vx-iconbtn {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+    background-clip: content-box;
+    border-radius: 12px;
+  }
+}
 .vx-iconbtn:not(:disabled):hover,
 .vx-iconbtn[aria-expanded='true'] {
   color: var(--vx-text);
