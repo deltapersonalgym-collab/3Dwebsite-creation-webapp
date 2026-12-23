@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Notice } from '@/components/Notice';
 import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { Skeleton } from '@/components/Skeleton';
+import { formatStorage } from '@/i18n/format';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 interface CustomerRow {
@@ -242,8 +243,8 @@ function CustomerDetail({ orgId, onBack }: { orgId: string; onBack: () => void }
                 {detail.usage.members}人（上限 {detail.entitlements.limits.members}人）
               </Row>
               <Row label="素材">
-                {Math.ceil(detail.usage.storageBytes / 1024 / 1024).toLocaleString('ja-JP')}MB（上限{' '}
-                {detail.entitlements.limits.storageMb.toLocaleString('ja-JP')}MB）
+                {formatStorage(Math.ceil(detail.usage.storageBytes / 1024 / 1024), 'ja')}（上限{' '}
+                {formatStorage(detail.entitlements.limits.storageMb, 'ja')}）
               </Row>
               <Row label="今月のAIの原価">{yen(detail.usage.aiYenThisMonth)}</Row>
             </Rows>

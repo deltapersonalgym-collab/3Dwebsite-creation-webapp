@@ -1,3 +1,5 @@
+import { formatWait } from '@/i18n/format';
+
 /** API・サービス層で共通に使う業務エラー。HTTP 応答へそのまま変換できる。 */
 export class AppError extends Error {
   constructor(
@@ -26,7 +28,7 @@ export const tooManyRequests = (retryAfterSeconds: number) =>
   new AppError(
     429,
     'rate_limited',
-    `試行回数が上限に達しました。${retryAfterSeconds}秒後に再試行してください`,
+    `回数の上限に達しました。${formatWait(retryAfterSeconds, 'ja')}後にもう一度お試しください`,
     {
       retryAfterSeconds,
     },

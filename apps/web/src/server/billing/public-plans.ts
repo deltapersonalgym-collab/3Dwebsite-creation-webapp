@@ -67,7 +67,7 @@ export async function getPublicPlans(
       name,
       limits,
       features,
-      contents: planContents(t, { limits, features }),
+      contents: planContents(t, locale, { limits, features }),
       price: listed
         ? {
             kind: 'listed',

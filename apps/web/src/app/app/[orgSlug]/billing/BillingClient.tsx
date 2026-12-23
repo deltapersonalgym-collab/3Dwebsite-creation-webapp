@@ -15,6 +15,7 @@ import { PlanPriceText, PlanValue } from '@/components/PlanSummary';
 import { SettingsSection } from '@/components/Settings';
 import { withParts } from '@/components/withParts';
 import { useFormat, useLocale, useT } from '@/i18n/client';
+import { formatStorage } from '@/i18n/format';
 import { money, overLimitText, planLabel, planRows } from '@/i18n/plan-text';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import type { PlanChoice } from '@/lib/plan-choice';
@@ -63,9 +64,10 @@ function UsageRow({
   label: string;
   used: number;
   max: number;
-  unit: 'count' | 'people' | 'mb' | 'yen';
+  unit: 'count' | 'people' | 'storage' | 'yen';
 }) {
   const t = useT();
+  const locale = useLocale();
   if (max === 0 && used === 0) {
     // プランの対象外（例：Free プランの独自ドメイン）。上限に達したようには見せない
     return (
@@ -77,7 +79,8 @@ function UsageRow({
       </tr>
     );
   }
-  const amount = (n: number) => t(`org.billing.unit.${unit}`, { n });
+  const amount = (n: number) =>
+    unit === 'storage' ? formatStorage(n, locale) : t(`org.billing.unit.${unit}`, { n });
   const limit = t('org.billing.usage.limit', { max: amount(max) });
   return (
     <tr>
@@ -171,6 +174,7 @@ function CancelDialog({
   onClose: () => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const date = useDate();
   const a = o.account;
   const scheduled = a.state === 'canceling';
@@ -211,7 +215,7 @@ function CancelDialog({
             <span id="cancel-free">{t('org.billing.cancel.free')}</span>
             <small id="cancel-free-note">
               {over.length > 0
-                ? t('org.billing.cancel.freeBlocked', { items: overLimitText(t, over) })
+                ? t('org.billing.cancel.freeBlocked', { items: overLimitText(t, locale, over) })
                 : t('org.billing.cancel.freeNote')}
             </small>
           </label>
@@ -502,7 +506,7 @@ export function BillingClient({
         {canAct && a.state === 'ended' && (
           <p>
             {freeOver.length > 0
-              ? t('org.billing.continueFreeBlocked', { items: overLimitText(t, freeOver) })
+              ? t('org.billing.continueFreeBlocked', { items: overLimitText(t, locale, freeOver) })
               : t('org.billing.continueFreeNote')}
           </p>
         )}
@@ -580,7 +584,7 @@ export function BillingClient({
                 label={t('org.billing.usage.storage')}
                 used={mb(o.usage.storageBytes)}
                 max={limits.storageMb}
-                unit="mb"
+                unit="storage"
               />
               <UsageRow
                 label={t('org.billing.usage.ai')}
@@ -696,12 +700,14 @@ export function BillingClient({
                       )}
                       {canAct && buyable && paid && !inUse && p.overLimits.length > 0 && (
                         <span>
-                          {t('org.billing.overLimits', { items: overLimitText(t, p.overLimits) })}
+                          {t('org.billing.overLimits', {
+                            items: overLimitText(t, locale, p.overLimits),
+                          })}
                         </span>
                       )}
                     </div>
                     <dl className="billing__rows">
-                      {planRows(t, p).map((r) => (
+                      {planRows(t, locale, p).map((r) => (
                         <div key={r.key}>
                           <dt>{r.name}</dt>
                           <dd>
