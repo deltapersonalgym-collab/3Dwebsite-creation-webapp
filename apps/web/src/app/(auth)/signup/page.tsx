@@ -5,7 +5,7 @@ import { SignupForm } from './SignupForm';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
-  return { title: t('auth.signup.title') };
+  return { title: t('auth.signup.title'), description: t('auth.signup.description') };
 }
 
 export default async function SignupPage({

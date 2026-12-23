@@ -13,7 +13,6 @@ import { nav } from './nav';
 import { org } from './org';
 import { panels } from './panels';
 import { publish } from './publish';
-import { sales } from './sales';
 import { security } from './security';
 import { sites } from './sites';
 import { studio } from './studio';
@@ -39,7 +38,6 @@ const ALL = {
   content,
   extend,
   upgrade,
-  sales,
 };
 
 export type Messages = { [K in keyof typeof ALL]: (typeof ALL)[K]['ja'] };

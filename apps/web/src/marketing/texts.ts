@@ -243,6 +243,31 @@ export const TEXTS = defineMessages({
         },
       },
     },
+    enterprise: {
+      title: 'Enterpriseの相談',
+      description:
+        'サイトやメンバーの数がTeamプランの上限を超えるときや、契約の条件を個別に決めたいときの相談窓口です。',
+      heading: 'Enterpriseの相談',
+      text: 'サイトやメンバーの数がTeamプランの上限を超えるときや、契約の条件を個別に決めたいときに、ご相談ください。',
+      contents: 'Enterpriseに含まれるもの',
+      contentsNote: '数は目安です。上限と料金は、相談のうえで契約ごとに決めます。',
+      form: {
+        company: '会社名・団体名',
+        name: 'お名前',
+        email: 'メールアドレス',
+        message: '相談の内容',
+        messageHint:
+          'サイトやメンバーの数、使い始めたい時期など、分かっていることを書いてください。',
+        submit: '相談を送る',
+        pending: '送信しています',
+        /** {privacy} is a link */
+        use: '入力した内容は、この相談への返信と契約の準備に使い、送信から{days}日後に削除します。個人情報の扱いは、{privacy}で確認できます。',
+        sent: '相談を受け付けました',
+        sentText:
+          '返信は{email}に送ります。届かないときは、迷惑メールのフォルダーも確かめてください。',
+        failed: '送信できませんでした。もう一度送ってください。',
+      },
+    },
     faq: {
       heading: 'よくある質問',
       items: {
@@ -297,7 +322,7 @@ export const TEXTS = defineMessages({
       since: '{date} 制定',
     },
     footer: {
-      enterprise: '法人契約の相談',
+      enterprise: 'Enterpriseの相談',
       terms: '利用規約',
       privacy: 'プライバシーポリシー',
       legal: '特定商取引法に基づく表記',
@@ -537,6 +562,31 @@ export const TEXTS = defineMessages({
           q: 'What does the AI amount mean?',
           a: 'Each draft or suggestion you ask the AI for uses up part of it. When it is used up, you can ask again next month. You are never charged extra.',
         },
+      },
+    },
+    enterprise: {
+      title: 'Ask about Enterprise',
+      description:
+        'For more sites or members than the Team plan includes, or for individual contract terms.',
+      heading: 'Ask about Enterprise',
+      text: 'Contact us if you need more sites or members than the Team plan includes, or individual contract terms.',
+      contents: 'What Enterprise includes',
+      contentsNote:
+        'These numbers are a starting point. We agree on limits and price in each contract.',
+      form: {
+        company: 'Company or organization',
+        name: 'Your name',
+        email: 'Email',
+        message: 'What you need',
+        messageHint:
+          'Tell us what you know so far, such as the number of sites and members and when you want to start.',
+        submit: 'Send inquiry',
+        pending: 'Sending',
+        use: 'We use what you enter to answer this inquiry and to prepare a contract, and delete it {days} days after you send it. The {privacy} says how we handle personal data.',
+        sent: 'We received your inquiry',
+        sentText:
+          'We will reply to {email}. If you do not see the reply, check your spam folder too.',
+        failed: 'Your inquiry was not sent. Send it again.',
       },
     },
     faq: {
@@ -835,6 +885,28 @@ export const TEXTS = defineMessages({
         },
       },
     },
+    enterprise: {
+      title: 'Enterprise 상담',
+      description:
+        '사이트나 멤버 수가 Team 요금제의 한도를 넘거나 계약 조건을 따로 정하고 싶을 때 문의하는 곳입니다.',
+      heading: 'Enterprise 상담',
+      text: '사이트나 멤버 수가 Team 요금제의 한도를 넘거나 계약 조건을 따로 정하고 싶을 때 문의해 주세요.',
+      contents: 'Enterprise에 포함된 내용',
+      contentsNote: '수치는 기준값입니다. 한도와 요금은 상담해 계약마다 정합니다.',
+      form: {
+        company: '회사·단체 이름',
+        name: '이름',
+        email: '이메일',
+        message: '상담 내용',
+        messageHint: '사이트와 멤버 수, 시작하고 싶은 시기 등 알고 있는 내용을 적어 주세요.',
+        submit: '상담 보내기',
+        pending: '보내는 중',
+        use: '입력한 내용은 이 상담에 답변하고 계약을 준비하는 데 쓰며, 보낸 날부터 {days}일 뒤에 삭제합니다. 개인정보를 어떻게 다루는지는 {privacy}에서 확인할 수 있습니다.',
+        sent: '상담을 접수했습니다',
+        sentText: '답변은 {email} 주소로 보냅니다. 오지 않으면 스팸 메일함도 확인해 주세요.',
+        failed: '보내지 못했습니다. 다시 보내 주세요.',
+      },
+    },
     faq: {
       heading: '자주 묻는 질문',
       items: {
@@ -889,7 +961,7 @@ export const TEXTS = defineMessages({
       since: '{date} 제정',
     },
     footer: {
-      enterprise: '기업 계약 상담',
+      enterprise: 'Enterprise 상담',
       terms: '이용약관',
       privacy: '개인정보 처리방침',
       legal: '사업자 정보',

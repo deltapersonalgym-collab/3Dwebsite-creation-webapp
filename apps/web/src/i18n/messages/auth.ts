@@ -5,6 +5,7 @@ export const auth = defineMessages({
     tagline: '日本語・英語・韓国語で、3Dサイトを制作・更新・公開',
     login: {
       title: 'ログイン',
+      description: 'voxigonの管理画面にログインします。',
       submit: 'ログイン',
       email: 'メールアドレス',
       password: 'パスワード',
@@ -15,7 +16,12 @@ export const auth = defineMessages({
     },
     signup: {
       title: '新規登録',
-      submit: '登録してはじめる',
+      description: 'voxigonのアカウントを作成します。1つのサイトまで無料で公開できます。',
+      submit: 'アカウントを作成',
+      /** {terms} and {privacy} are links */
+      consent:
+        'アカウントを作成すると、{terms}に同意したものとします。個人情報の扱いは、{privacy}で確認できます。',
+      thenPlan: 'この後、{plan}の申し込みに進みます。',
       displayName: 'お名前',
       orgName: '会社・団体名',
       email: 'メールアドレス',
@@ -70,12 +76,15 @@ export const auth = defineMessages({
     openAccount: 'アカウントを開く',
     submitting: '処理中…',
     logout: 'ログアウト',
+    terms: '利用規約',
+    privacy: 'プライバシーポリシー',
     account: 'アカウント',
   },
   en: {
     tagline: 'Build, update and publish 3D websites in Japanese, English and Korean',
     login: {
       title: 'Log in',
+      description: 'Log in to your voxigon workspace.',
       submit: 'Log in',
       email: 'Email',
       password: 'Password',
@@ -86,7 +95,11 @@ export const auth = defineMessages({
     },
     signup: {
       title: 'Create an account',
+      description: 'Create a voxigon account. You can publish one site for free.',
       submit: 'Create account',
+      consent:
+        'By creating an account, you agree to the {terms}. The {privacy} says how we handle personal data.',
+      thenPlan: 'Next, you subscribe to {plan}.',
       displayName: 'Your name',
       orgName: 'Company or organization',
       email: 'Email',
@@ -141,12 +154,15 @@ export const auth = defineMessages({
     openAccount: 'Open account settings',
     submitting: 'Working…',
     logout: 'Log out',
+    terms: 'Terms of service',
+    privacy: 'Privacy policy',
     account: 'Account',
   },
   ko: {
     tagline: '일본어·영어·한국어로 3D 웹사이트를 만들고, 수정하고, 공개하세요',
     login: {
       title: '로그인',
+      description: 'voxigon 관리 화면에 로그인합니다.',
       submit: '로그인',
       email: '이메일',
       password: '비밀번호',
@@ -157,7 +173,11 @@ export const auth = defineMessages({
     },
     signup: {
       title: '회원가입',
-      submit: '가입하고 시작하기',
+      description: 'voxigon 계정을 만듭니다. 사이트 하나까지 무료로 공개할 수 있습니다.',
+      submit: '계정 만들기',
+      consent:
+        '계정을 만들면 {terms}에 동의하는 것으로 봅니다. 개인정보를 어떻게 다루는지는 {privacy}에서 확인할 수 있습니다.',
+      thenPlan: '이어서 {plan} 신청으로 넘어갑니다.',
       displayName: '이름',
       orgName: '회사·단체명',
       email: '이메일',
@@ -212,6 +232,8 @@ export const auth = defineMessages({
     openAccount: '계정 열기',
     submitting: '처리 중…',
     logout: '로그아웃',
+    terms: '이용약관',
+    privacy: '개인정보 처리방침',
     account: '계정',
   },
 });

@@ -266,7 +266,7 @@
 /* Japanese breaks between phrases, and a text does not end with a single character on its own line.
    Neither in the studio, which has its own rules, nor in customers' pages shown inside ours: they
    break their lines as on the published site. */
-:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog, .enterprise)
+:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog)
   :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub):not(
     :where(.site-root *)
   ),
@@ -274,11 +274,11 @@
   text-wrap: pretty;
   word-break: auto-phrase;
 }
-:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog, .enterprise)
+:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog)
   :where(h1, h2):not(:where(.site-root *)) {
   text-wrap: balance;
 }
-:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog, .enterprise):lang(ko)
+:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog):lang(ko)
   :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub):not(
     :where(.site-root *)
   ),

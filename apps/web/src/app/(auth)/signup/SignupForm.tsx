@@ -1,15 +1,24 @@
 'use client';
 
 import { AsyncForm, Field } from '@/components/Form';
+import { withParts } from '@/components/withParts';
 import { useT } from '@/i18n/client';
+import { planLabel } from '@/i18n/plan-text';
 import { apiFetch } from '@/lib/api-client';
+import { choiceIn } from '@/lib/plan-choice';
 import { START_PAGE, withNext } from '@/lib/safe-next';
 
 export function SignupForm({ next }: { next: string }) {
   const t = useT();
+  const chosen = choiceIn(next);
   return (
     <>
       <h1 className="adm-h1">{t('auth.signup.title')}</h1>
+      {chosen && (
+        <p className="adm-muted">
+          {t('auth.signup.thenPlan', { plan: planLabel(t, chosen.plan, chosen.every) })}
+        </p>
+      )}
       <AsyncForm
         submitLabel={t('auth.signup.submit')}
         onSubmit={async (f) => {
@@ -42,6 +51,20 @@ export function SignupForm({ next }: { next: string }) {
             minLength={10}
           />
         </Field>
+        <p className="adm-muted">
+          {withParts(t('auth.signup.consent'), {
+            terms: (
+              <a href="/terms" target="_blank">
+                {t('auth.terms')}
+              </a>
+            ),
+            privacy: (
+              <a href="/privacy" target="_blank">
+                {t('auth.privacy')}
+              </a>
+            ),
+          })}
+        </p>
       </AsyncForm>
       <p className="adm-muted">
         {t('auth.signup.haveAccount')}{' '}

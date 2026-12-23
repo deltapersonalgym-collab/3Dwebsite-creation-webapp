@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { Meter } from '@/components/Meter';
 import { Notice } from '@/components/Notice';
@@ -13,9 +13,11 @@ import {
 } from '@/components/PlanChange';
 import { PlanPriceText, PlanValue } from '@/components/PlanSummary';
 import { SettingsSection } from '@/components/Settings';
+import { withParts } from '@/components/withParts';
 import { useFormat, useLocale, useT } from '@/i18n/client';
 import { money, overLimitText, planLabel, planRows } from '@/i18n/plan-text';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import type { PlanChoice } from '@/lib/plan-choice';
 import { isPaidPlanKey, type BillingInterval, type PaidPlanKey } from '@/server/billing/plans';
 
 type State = BillingOverview['account']['state'];
@@ -48,20 +50,6 @@ function useDate() {
   const fmt = useFormat();
   return (s: string | null, style: 'medium' | 'long' = 'long') =>
     s ? fmt.dateTime(s, { style, dateOnly: true }) : '—';
-}
-
-/** 文言の中の差し込み位置で分け、そこに要素（強調・リンク）を置けるようにする（語順が言語ごとに違うため） */
-const SLOT = '\u0000';
-function withSlot(text: string, node: ReactNode) {
-  const i = text.indexOf(SLOT);
-  if (i < 0) return text;
-  return (
-    <>
-      {text.slice(0, i)}
-      {node}
-      {text.slice(i + SLOT.length)}
-    </>
-  );
 }
 
 const mb = (bytes: number) => Math.ceil(bytes / 1024 / 1024);
@@ -122,10 +110,9 @@ function StateExplanation({ o, orgSlug }: { o: BillingOverview; orgSlug: string 
       if (a.source === 'manual')
         return (
           <p>
-            {withSlot(
-              t('org.billing.explain.manual', { link: SLOT }),
-              <a href={`/app/${orgSlug}/support`}>{t('org.billing.manualNoteLink')}</a>,
-            )}
+            {withParts(t('org.billing.explain.manual'), {
+              link: <a href={`/app/${orgSlug}/support`}>{t('org.billing.manualNoteLink')}</a>,
+            })}
           </p>
         );
       return a.scheduled ? (
@@ -158,10 +145,9 @@ function StateExplanation({ o, orgSlug }: { o: BillingOverview; orgSlug: string 
         <p role="alert">{t('org.billing.explain.purged')}</p>
       ) : (
         <p role="alert">
-          {withSlot(
-            t('org.billing.explain.ended', { endedAt: date(a.endedAt), purgeAfter: SLOT }),
-            <strong>{date(a.purgeAfter)}</strong>,
-          )}
+          {withParts(t('org.billing.explain.ended', { endedAt: date(a.endedAt) }), {
+            purgeAfter: <strong>{date(a.purgeAfter)}</strong>,
+          })}
         </p>
       );
   }
@@ -267,11 +253,14 @@ export function BillingClient({
   orgSlug,
   initial,
   aiUsedYen,
+  chosen,
 }: {
   orgId: string;
   orgSlug: string;
   initial: BillingOverview;
   aiUsedYen: number;
+  /** What the person chose on the pricing page */
+  chosen: PlanChoice | null;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -282,7 +271,9 @@ export function BillingClient({
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string } | null>(
     null,
   );
-  const [interval, setInterval] = useState<BillingInterval>(initial.account.interval ?? 'month');
+  const [interval, setInterval] = useState<BillingInterval>(
+    chosen?.every ?? initial.account.interval ?? 'month',
+  );
   const [dialog, setDialog] = useState<
     { kind: 'cancel' } | { kind: 'change'; plan: PaidPlanKey; interval: BillingInterval } | null
   >(null);
@@ -354,6 +345,11 @@ export function BillingClient({
       )
       .finally(() => setBusy(null));
   }, []);
+
+  const plans = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (chosen) plans.current?.scrollIntoView();
+  }, [chosen]);
 
   // 決済画面から「戻る」で戻ったとき（ページが復元される）：準備中の表示を解く
   useEffect(() => {
@@ -478,7 +474,9 @@ export function BillingClient({
     setDialog({ kind: 'cancel' });
   };
   /** The plan to go to first. The others are as good, but a page has one main action */
-  const firstOffer = o.plans.find((p) => isPaidPlanKey(p.key))?.key;
+  const mainOffer =
+    chosen?.plan ?? (paid ? undefined : o.plans.find((p) => isPaidPlanKey(p.key))?.key);
+  const offer = (key: string) => `adm-btn ${key === mainOffer ? 'adm-btn--primary' : ''}`.trim();
 
   return (
     <>
@@ -596,7 +594,7 @@ export function BillingClient({
       )}
 
       {o.managed && (
-        <section className="billing__compare" aria-labelledby="billing-plans">
+        <section className="billing__compare" aria-labelledby="billing-plans" ref={plans}>
           <div className="billing__grid">
             <div className="billing__compare-head">
               <h2 id="billing-plans" className="adm-h2">
@@ -657,7 +655,7 @@ export function BillingClient({
                       )}
                       {canAct && buyable && !paid && (
                         <button
-                          className={`adm-btn ${p.key === firstOffer ? 'adm-btn--primary' : ''}`}
+                          className={offer(p.key)}
                           disabled={!!busy || !available}
                           onClick={() => void checkout(buyable, every)}
                         >
@@ -668,7 +666,7 @@ export function BillingClient({
                       )}
                       {canAct && buyable && paid && !(inUse && sameInterval) && !scheduled && (
                         <button
-                          className="adm-btn"
+                          className={offer(p.key)}
                           disabled={
                             !!busy ||
                             !available ||
