@@ -62,6 +62,39 @@ describe('manifest', () => {
     expect(r.issues.find((i) => i.path === 'permissions')!.message).toContain('pages.embed');
   });
 
+  it('says what is missing or of the wrong kind in Japanese too, with a code and its values', () => {
+    const wrong = {
+      ...base,
+      name: '',
+      description: undefined,
+      publisher: { name: 7, email: 'acme' },
+      permissions: ['site.read', 'root', 'pages.embed'],
+      blocks: [{ id: 'calendar', name: 'x'.repeat(61), url: 'https://acme.example', height: 1.5 }],
+      settings: [{ key: 'color', label: '色', type: 'select', default: {} }],
+      support: 'https://acme.example',
+    };
+    const r = validateManifest(wrong);
+    if (r.ok) throw new Error('should be refused');
+    const found = Object.fromEntries(r.issues.map((i) => [i.path, i]));
+    expect(found).toMatchObject({
+      name: { code: 'empty' },
+      description: { code: 'missing' },
+      'publisher.name': { code: 'text' },
+      'publisher.email': { code: 'email' },
+      'permissions.1': { code: 'choice' },
+      'blocks.0.name': {
+        code: 'too_long',
+        params: { limit: 60 },
+        message: '60文字以内にしてください',
+      },
+      'blocks.0.height': { code: 'integer' },
+      'settings.0.default': { code: 'not_allowed' },
+      support: { code: 'object' },
+    });
+    for (const i of r.issues) expect(i.message, i.path).toMatch(/[ぁ-ん]/);
+    expect(validateManifest([])).toMatchObject({ issues: [{ path: '', code: 'object' }] });
+  });
+
   it('ブロックの設定に secret は使えない（公開ページの枠の URL に入るため）', () => {
     const r = validateManifest({
       ...base,

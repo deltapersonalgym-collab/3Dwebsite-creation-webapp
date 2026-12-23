@@ -21,7 +21,7 @@ export function runCli(args: string[], out: (s: string) => void = console.log): 
   const r = validateManifest(json);
   if (!r.ok) {
     out(`manifest に ${r.issues.length} 件の問題があります:`);
-    for (const i of r.issues) out(`  - ${i.path}: ${i.message}`);
+    for (const i of r.issues) out(`  - ${i.path || '(全体)'}: ${i.message}`);
     return 1;
   }
   const m = r.manifest;

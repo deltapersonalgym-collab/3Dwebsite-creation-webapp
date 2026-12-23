@@ -9,6 +9,8 @@ import {
   OFFICIAL_ONLY_PERMISSIONS,
   validateManifest,
   type ExtensionManifestInput,
+  type ManifestProblem,
+  type ProblemParams,
   type SubscribableEvent,
 } from '@voxigon/extension-sdk';
 import { OFFICIAL_TEXTS } from '@/i18n/official-extensions';
@@ -153,18 +155,35 @@ function isPlatformUrl(u: URL): boolean {
   return allowLocalTargets() ? u.port === app.port : true;
 }
 
+/** Why a manifest is refused at a place. The page of the developers words it (`extend.developer.problem`) */
+export interface ManifestRefusal {
+  /** Empty: the manifest as a whole */
+  path: string;
+  code:
+    | ManifestProblem
+    | 'json'
+    | 'official_only'
+    | 'internal_host'
+    | 'platform_host'
+    | 'engine_range';
+  params?: ProblemParams;
+}
+
 /**
  * 提出された manifest を検証する（SDK のスキーマ・公式だけの権限・互換範囲・宛先）。
  * @throws AppError 422 manifest_invalid（項目ごとの問題つき）・incompatible_engine
  */
 export function checkSubmittedManifest(raw: unknown): ExtensionManifest {
   const r = validateManifest(raw);
-  if (!r.ok) throw refusal(422, 'manifest_invalid', undefined, { issues: r.issues });
+  if (!r.ok)
+    throw refusal(422, 'manifest_invalid', undefined, {
+      issues: r.issues.map(({ path, code, params }): ManifestRefusal => ({ path, code, params })),
+    });
   const m = r.manifest;
-  const issues: { path: string; message: string }[] = [];
-  for (const [i, p] of m.permissions.entries()) {
-    if (OFFICIAL_ONLY_PERMISSIONS.includes(p))
-      issues.push({ path: `permissions.${i}`, message: `${p}は公式の拡張だけが使えます` });
+  const issues: ManifestRefusal[] = [];
+  for (const [i, permission] of m.permissions.entries()) {
+    if (OFFICIAL_ONLY_PERMISSIONS.includes(permission))
+      issues.push({ path: `permissions.${i}`, code: 'official_only', params: { permission } });
   }
   const allowLocal = allowLocalTargets();
   const urls: [string, string][] = [
@@ -172,29 +191,21 @@ export function checkSubmittedManifest(raw: unknown): ExtensionManifest {
     ...m.blocks.map((b, i) => [`blocks.${i}.url`, b.url] as [string, string]),
   ];
   for (const [path, url] of urls) {
-    const problem = webhookUrlProblem(url, allowLocal);
-    if (problem) issues.push({ path, message: problem });
-    else if (isPlatformUrl(new URL(url)))
-      issues.push({
-        path,
-        message:
-          'このプラットフォームのホスト名は使えません（拡張のサーバーのURLを指定してください）',
-      });
+    const target = new URL(url);
+    if (!allowLocal && target.protocol !== 'https:') issues.push({ path, code: 'server_url' });
+    else if (webhookUrlProblem(url, allowLocal)) issues.push({ path, code: 'internal_host' });
+    else if (isPlatformUrl(target)) issues.push({ path, code: 'platform_host' });
   }
   if (issues.length > 0) throw refusal(422, 'manifest_invalid', undefined, { issues });
-  if (!isCompatibleEngine(m.engine))
+  if (!isCompatibleEngine(m.engine)) {
+    const apiVersion = EXTENSION_API_VERSION;
+    const range: ManifestRefusal = { path: 'engine', code: 'engine_range', params: { apiVersion } };
     throw refusal(
       422,
       'incompatible_engine',
-      { version: m.version, engine: m.engine, apiVersion: EXTENSION_API_VERSION },
-      {
-        issues: [
-          {
-            path: 'engine',
-            message: `「^1.0.0」のように、拡張API ${EXTENSION_API_VERSION}を含む範囲にしてください`,
-          },
-        ],
-      },
+      { version: m.version, engine: m.engine, apiVersion },
+      { issues: [range] },
     );
+  }
   return m;
 }

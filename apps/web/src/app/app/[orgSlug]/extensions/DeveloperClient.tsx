@@ -10,6 +10,7 @@ import { useData, Waiting } from '@/components/useData';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import type { ManifestRefusal } from '@/server/extensions/platform';
 
 type VersionStatus = 'submitted' | 'approved' | 'rejected' | 'suspended';
 interface Version {
@@ -43,11 +44,6 @@ interface DevExtension {
     recentErrors: { eventType: string; code: string; message: string; at: string }[];
   };
 }
-interface Issue {
-  path: string;
-  message: string;
-}
-
 const VERSION_STATUS: Record<VersionStatus, { label: MessageKey; cls: string }> = {
   submitted: { label: 'extend.developer.versionStatus.submitted', cls: '' },
   approved: { label: 'extend.developer.versionStatus.approved', cls: 'adm-badge--ok' },
@@ -72,9 +68,9 @@ const sampleManifest = (name: string, description: string) => `{
 }`;
 
 /** manifest の問題（場所と理由）を一覧にする */
-function manifestIssues(e: unknown): Issue[] {
+function manifestIssues(e: unknown): ManifestRefusal[] {
   if (e instanceof ApiError && (e.code === 'manifest_invalid' || e.code === 'incompatible_engine'))
-    return (e.details as { issues?: Issue[] } | null)?.issues ?? [];
+    return (e.details as { issues?: ManifestRefusal[] } | null)?.issues ?? [];
   return [];
 }
 
@@ -100,7 +96,7 @@ function ManifestForm({
 }) {
   const t = useT();
   const [manifest, setManifest] = useState('');
-  const [issues, setIssues] = useState<Issue[]>([]);
+  const [issues, setIssues] = useState<ManifestRefusal[]>([]);
   return (
     <AsyncForm
       label={name}
@@ -134,8 +130,8 @@ function ManifestForm({
         <ul className="extension-issues" role="alert" aria-label={t('extend.developer.issues')}>
           {issues.map((i, n) => (
             <li key={n}>
-              <code>{i.path}</code>
-              <span>{i.message}</span>
+              <code>{i.path || 'manifest'}</code>
+              <span>{t(`extend.developer.problem.${i.code}`, i.params)}</span>
             </li>
           ))}
         </ul>

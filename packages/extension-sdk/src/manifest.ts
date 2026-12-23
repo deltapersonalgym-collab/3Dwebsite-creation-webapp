@@ -54,6 +54,49 @@ export const SUBSCRIBABLE_EVENTS = {
 export type SubscribableEvent = keyof typeof SUBSCRIBABLE_EVENTS;
 const EVENT_KEYS = Object.keys(SUBSCRIBABLE_EVENTS) as [SubscribableEvent, ...SubscribableEvent[]];
 
+/** What can be wrong at a place of a manifest, in Japanese. The codes are for programs that say it in their own words */
+const PROBLEMS = {
+  missing: '必須の項目です',
+  empty: '空にはできません',
+  text: '文字列で指定してください',
+  number: '数値で指定してください',
+  integer: '整数で指定してください',
+  boolean: 'true か false で指定してください',
+  list: '配列で指定してください',
+  object: 'オブジェクトで指定してください',
+  too_long: '{limit}文字以内にしてください',
+  too_many: '{limit}個までです',
+  min: '{limit}以上にしてください',
+  max: '{limit}以下にしてください',
+  choice: '使える値：{values}',
+  email: 'メールアドレスの形で指定してください',
+  not_allowed: 'この値は使えません',
+  extension_id: '拡張の id は「提供者.名前」の形（小文字の英数字・-・.）です',
+  version: '版は 1.2.3 の形で指定してください',
+  engine: '互換範囲（engine）は ^1.0.0 の形で指定してください',
+  server_url: 'https:// で始まる URL を指定してください（開発中は http://localhost も可）',
+  public_url: 'https:// で始まる URL を指定してください',
+  permission_twice: '権限が重複しています',
+  permission_for_blocks: 'ブロックを持つ拡張は pages.embed の権限が必要です',
+  permission_for_event: '{event} を受け取るには {permission} の権限が必要です',
+  block_id: 'ブロックの id は小文字の英数字と - です',
+  block_id_twice: 'ブロックの id が重複しています',
+  block_secret:
+    'ブロックの設定は公開ページの枠の URL に入るため secret は使えません（導入の設定 settings に置いてください）',
+  setting_key: '設定のキーは英字で始まる40文字以内の英数字と _ です',
+  setting_key_twice: '設定のキーが重複しています',
+  options_missing: '選択肢（options）が必要です',
+  options_unused: 'options は select だけで使えます',
+} as const;
+export type ManifestProblem = keyof typeof PROBLEMS;
+export type ProblemParams = Record<string, string | number>;
+
+/** A rule of the schema. zod passes `params` on to the issue */
+const problem = (code: ManifestProblem, params?: ProblemParams) => ({
+  message: PROBLEMS[code],
+  params: { code, params },
+});
+
 const localHttp = (u: URL) =>
   u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
 
@@ -68,7 +111,7 @@ const ServerUrl = z
     } catch {
       return false;
     }
-  }, 'https:// で始まる URL を指定してください（開発中は http://localhost も可）');
+  }, problem('server_url'));
 
 const PublicUrl = z
   .string()
@@ -79,11 +122,13 @@ const PublicUrl = z
     } catch {
       return false;
     }
-  }, 'https:// で始まる URL を指定してください');
+  }, problem('public_url'));
+
+const matches = (pattern: RegExp) => (s: string) => pattern.test(s);
 
 const SettingKey = z
   .string()
-  .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/, '設定のキーは英字で始まる40文字以内の英数字と _ です');
+  .refine(matches(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/), problem('setting_key'));
 
 /** 導入する利用者が入力する設定の項目（拡張の画面ではなく、プラットフォームの画面で入力する） */
 export const SettingField = z
@@ -105,20 +150,16 @@ export const SettingField = z
   })
   .superRefine((f, ctx) => {
     if (f.type === 'select' && !f.options)
-      ctx.addIssue({ code: 'custom', message: '選択肢（options）が必要です', path: ['options'] });
+      ctx.addIssue({ code: 'custom', ...problem('options_missing'), path: ['options'] });
     if (f.type !== 'select' && f.options)
-      ctx.addIssue({
-        code: 'custom',
-        message: 'options は select だけで使えます',
-        path: ['options'],
-      });
+      ctx.addIssue({ code: 'custom', ...problem('options_unused'), path: ['options'] });
   });
 export type SettingField = z.infer<typeof SettingField>;
 
 export const BlockDefinition = z.object({
   id: z
     .string()
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'ブロックの id は小文字の英数字と - です')
+    .refine(matches(/^[a-z0-9]+(-[a-z0-9]+)*$/), problem('block_id'))
     .max(40),
   name: z.string().min(1).max(60),
   description: z.string().max(300).optional(),
@@ -138,12 +179,12 @@ export const ExtensionManifest = z
     id: z
       .string()
       .max(64)
-      .regex(
-        /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)+$/,
-        '拡張の id は「提供者.名前」の形（小文字の英数字・-・.）です',
+      .refine(
+        matches(/^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)+$/),
+        problem('extension_id'),
       ),
     name: z.string().min(1).max(60),
-    version: z.string().refine(isValidVersion, '版は 1.2.3 の形で指定してください'),
+    version: z.string().refine(isValidVersion, problem('version')),
     description: z.string().min(1).max(500),
     publisher: z.object({
       name: z.string().min(1).max(80),
@@ -151,10 +192,7 @@ export const ExtensionManifest = z
       email: z.email().optional(),
     }),
     /** 対応する拡張 API の版の範囲（例 ^1.0.0） */
-    engine: z
-      .string()
-      .max(100)
-      .refine(isValidRange, '互換範囲（engine）は ^1.0.0 の形で指定してください'),
+    engine: z.string().max(100).refine(isValidRange, problem('engine')),
     permissions: z.array(z.enum(PERMISSION_KEYS)).max(PERMISSION_KEYS.length).default([]),
     webhook: z
       .object({
@@ -171,19 +209,15 @@ export const ExtensionManifest = z
   .superRefine((m, ctx) => {
     const perms = new Set(m.permissions);
     if (perms.size !== m.permissions.length)
-      ctx.addIssue({ code: 'custom', message: '権限が重複しています', path: ['permissions'] });
+      ctx.addIssue({ code: 'custom', ...problem('permission_twice'), path: ['permissions'] });
     if (m.blocks.length > 0 && !perms.has('pages.embed'))
-      ctx.addIssue({
-        code: 'custom',
-        message: 'ブロックを持つ拡張は pages.embed の権限が必要です',
-        path: ['permissions'],
-      });
+      ctx.addIssue({ code: 'custom', ...problem('permission_for_blocks'), path: ['permissions'] });
     for (const [i, e] of (m.webhook?.events ?? []).entries()) {
       const need = SUBSCRIBABLE_EVENTS[e];
       if (!perms.has(need))
         ctx.addIssue({
           code: 'custom',
-          message: `${e} を受け取るには ${need} の権限が必要です`,
+          ...problem('permission_for_event', { event: e, permission: need }),
           path: ['webhook', 'events', i],
         });
     }
@@ -192,7 +226,7 @@ export const ExtensionManifest = z
       if (ids.has(b.id))
         ctx.addIssue({
           code: 'custom',
-          message: 'ブロックの id が重複しています',
+          ...problem('block_id_twice'),
           path: ['blocks', i, 'id'],
         });
       ids.add(b.id);
@@ -201,8 +235,7 @@ export const ExtensionManifest = z
         if (f.type === 'secret')
           ctx.addIssue({
             code: 'custom',
-            message:
-              'ブロックの設定は公開ページの枠の URL に入るため secret は使えません（導入の設定 settings に置いてください）',
+            ...problem('block_secret'),
             path: ['blocks', i, 'settings', j, 'type'],
           });
       }
@@ -218,7 +251,7 @@ function checkSettings(fields: SettingField[], path: (string | number)[], ctx: z
     if (keys.has(f.key))
       ctx.addIssue({
         code: 'custom',
-        message: '設定のキーが重複しています',
+        ...problem('setting_key_twice'),
         path: [...path, i, 'key'],
       });
     keys.add(f.key);
@@ -229,7 +262,12 @@ function checkSettings(fields: SettingField[], path: (string | number)[], ctx: z
 export const defineManifest = (m: ExtensionManifestInput): ExtensionManifestInput => m;
 
 export interface ManifestIssue {
+  /** The place, such as `blocks.0.url`. Empty: the manifest as a whole */
   path: string;
+  code: ManifestProblem;
+  /** The values for the text of the code */
+  params?: ProblemParams;
+  /** In Japanese */
   message: string;
 }
 
@@ -237,16 +275,58 @@ export type ManifestResult =
   | { ok: true; manifest: ExtensionManifest }
   | { ok: false; issues: ManifestIssue[] };
 
+const TYPES: Record<string, ManifestProblem> = {
+  string: 'text',
+  number: 'number',
+  int: 'integer',
+  boolean: 'boolean',
+  array: 'list',
+  object: 'object',
+};
+
+/** zod's own sentences are in English and for programmers. These are the rules of the schema that have no text of their own */
+function problemOf(issue: z.core.$ZodIssue, given: boolean): [ManifestProblem, ProblemParams?] {
+  if (issue.code === 'custom' && issue.params) return [issue.params.code, issue.params.params];
+  if (!given) return ['missing'];
+  switch (issue.code) {
+    case 'invalid_type':
+      return [TYPES[issue.expected] ?? 'not_allowed'];
+    case 'invalid_value':
+      return ['choice', { values: issue.values.join(', ') }];
+    case 'invalid_format':
+      return [issue.format === 'email' ? 'email' : 'not_allowed'];
+    case 'too_small':
+      if (issue.origin === 'string' || issue.origin === 'array') return ['empty'];
+      return ['min', { limit: Number(issue.minimum) }];
+    case 'too_big': {
+      const limit = Number(issue.maximum);
+      if (issue.origin === 'string') return ['too_long', { limit }];
+      return [issue.origin === 'array' ? 'too_many' : 'max', { limit }];
+    }
+    default:
+      return ['not_allowed'];
+  }
+}
+
+const isGiven = (input: unknown, path: readonly PropertyKey[]): boolean =>
+  path.reduce<unknown>((v, key) => (v as Record<PropertyKey, unknown> | null)?.[key], input) !==
+  undefined;
+
 /** manifest を検証する。問題は「どこが・なぜ」の一覧で返す */
 export function validateManifest(input: unknown): ManifestResult {
   const r = ExtensionManifest.safeParse(input);
   if (r.success) return { ok: true, manifest: r.data };
   return {
     ok: false,
-    issues: r.error.issues.map((i) => ({
-      path: i.path.join('.') || '(全体)',
-      message: i.message,
-    })),
+    issues: r.error.issues.map((i) => {
+      const [code, params] = problemOf(i, isGiven(input, i.path));
+      return {
+        path: i.path.join('.'),
+        code,
+        params,
+        message: PROBLEMS[code].replace(/\{(\w+)\}/g, (_, key: string) => String(params?.[key])),
+      };
+    }),
   };
 }
 

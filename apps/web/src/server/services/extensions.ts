@@ -49,6 +49,7 @@ import {
   readableManifest,
   storedManifest,
   type BuiltinKind,
+  type ManifestRefusal,
 } from '../extensions/platform';
 import { allowLocalTargets, webhookUrlProblem } from '../forms/webhook';
 import { recordAudit } from './audit';
@@ -157,9 +158,8 @@ function parseManifestBody(raw: unknown): unknown {
     try {
       return JSON.parse(body.manifest);
     } catch {
-      throw refusal(422, 'manifest_invalid', undefined, {
-        issues: [{ path: '(全体)', message: 'JSONとして読めません' }],
-      });
+      const issues: ManifestRefusal[] = [{ path: '', code: 'json' }];
+      throw refusal(422, 'manifest_invalid', undefined, { issues });
     }
   }
   return body.manifest;

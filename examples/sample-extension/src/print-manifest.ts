@@ -17,7 +17,7 @@ const manifest = buildManifest({
 });
 const r = validateManifest(manifest);
 if (!r.ok) {
-  for (const i of r.issues) console.error(`${i.path}: ${i.message}`);
+  for (const i of r.issues) console.error(`${i.path || '(全体)'}: ${i.message}`);
   process.exit(1);
 }
 console.log(JSON.stringify(manifest, null, 2));

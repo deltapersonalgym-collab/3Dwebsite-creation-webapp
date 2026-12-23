@@ -7,6 +7,7 @@ import {
   EXTENSION_API_VERSION,
   ExtensionApiError,
   ExtensionClient,
+  PERMISSION_KEYS,
   verifyWebhook,
   type ExtensionManifestInput,
 } from '@voxigon/extension-sdk';
@@ -44,7 +45,7 @@ import { withOrg, withSystem } from '../db/tenant';
 import { AppError } from '../errors';
 import { editFixtureDoc } from '../ai/fixtures';
 import { JobWorker } from '../jobs/worker';
-import { checkSubmittedManifest, OFFICIAL_EXTENSIONS } from './platform';
+import { checkSubmittedManifest, OFFICIAL_EXTENSIONS, type ManifestRefusal } from './platform';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import { createFact, reviewFact } from '../services/facts';
@@ -388,9 +389,11 @@ describe('拡張の登録と審査', () => {
       422,
       'manifest_invalid',
     );
-    expect((bad.details as { issues: { path: string }[] }).issues.map((i) => i.path)).toEqual(
-      expect.arrayContaining(['id', 'permissions.0']),
-    );
+    // The page words them in the language of the reader, so the answer has codes instead of sentences
+    expect((bad.details as { issues: ManifestRefusal[] }).issues).toEqual([
+      { path: 'id', code: 'extension_id' },
+      { path: 'permissions.0', code: 'choice', params: { values: PERMISSION_KEYS.join(', ') } },
+    ]);
     const inc = await expectAppError(
       registerExtension(dev.ctx, { manifest: manifest({ engine: '^2.0.0' }) }),
       422,
@@ -432,11 +435,12 @@ describe('拡張の登録と審査', () => {
         }),
       ).blocks[0]!.url,
     ).toBe('http://localhost:4020/blocks/x');
-    await expectAppError(
+    const broken = await expectAppError(
       registerExtension(dev.ctx, { manifest: '{"broken":' }),
       422,
       'manifest_invalid',
     );
+    expect(broken.details).toEqual({ issues: [{ path: '', code: 'json' }] });
 
     const m = manifest();
     const r = await registerExtension(dev.ctx, { manifest: m });
