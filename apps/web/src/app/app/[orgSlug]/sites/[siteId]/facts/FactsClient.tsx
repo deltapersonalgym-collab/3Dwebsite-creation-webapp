@@ -189,7 +189,7 @@ function Facts({
         {message}
         {facts.length === 0 ? (
           <div className="facts__empty">
-            <p>{t('content.facts.list.none')}</p>
+            <p>{t(canEdit ? 'content.facts.list.none' : 'content.facts.list.noneReadOnly')}</p>
             {canEdit && add('adm-btn--primary')}
           </div>
         ) : shown.length === 0 ? (
