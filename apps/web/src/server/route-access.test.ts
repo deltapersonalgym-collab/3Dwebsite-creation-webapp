@@ -17,6 +17,7 @@ const API_CHECKS: [RegExp, RegExp][] = [
 const PUBLIC_API: Record<string, string> = {
   'POST /api/csp-report': 'browsers send reports without a login; limited, and only logged',
   'GET /api/health': 'for the monitoring; answers with states, not with data',
+  'GET /api/health/live': 'for the load balancer; says that this process answers',
   'GET /api/internal/tls/ask': 'the TLS proxy shows its own token; yes or no for a host',
   'POST /api/ext/v1/token': 'this is where an extension proves its secret',
   'POST /api/v1/auth/signup': 'before the login',
