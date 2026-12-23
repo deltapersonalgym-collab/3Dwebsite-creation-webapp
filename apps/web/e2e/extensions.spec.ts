@@ -575,12 +575,31 @@ test('拡張の画面（導入前・導入後・開発・審査）は狭い画�
       dev.page.getByTestId(`dev-${slug}`).getByTestId('dev-version-1.1.0'),
     ).toBeVisible();
     await expectNoHorizontalOverflow(dev.page);
+    // What is wrong with a manifest, by place, in the words of the page
+    const register = dev.page.getByRole('form', { name: '拡張の登録' });
+    const wrong = {
+      ...buildManifest({ publicUrl: SAMPLE, version: '1.2.0', extensionId: slug }),
+      version: '1.2',
+      description: undefined,
+      blocks: [{ id: 'calendar', name: '', url: `${SAMPLE}/blocks/calendar` }],
+    };
+    await register.getByLabel('manifest（JSON）').fill(JSON.stringify(wrong, null, 2));
+    await register.getByRole('button', { name: '登録して審査に出す' }).click();
+    await expect(
+      dev.page.getByRole('alert', { name: 'manifestの問題' }).getByRole('listitem'),
+    ).toHaveText([
+      /^version「1\.2\.3」の形で指定してください$/,
+      /^description必須の項目です$/,
+      /^blocks\.0\.name空にはできません$/,
+    ]);
+    await expectNoHorizontalOverflow(dev.page);
+    await snap(dev.page, 'ext-developer-problems', { mobile: true });
 
     expect((await dev.page.goto('/ops/extensions'))!.status()).toBe(404);
     await op.page.goto('/ops/extensions');
     await expect(op.page.getByRole('heading', { name: '拡張の審査・停止' })).toBeVisible();
     await expect(op.page.getByTestId(`review-${slug}-1.1.0`)).toContainText(
-      '前の承認済みの版から増えた権限',
+      '版1.0.0から増えた権限',
     );
     await expectNoHorizontalOverflow(op.page);
     await snap(op.page, 'ext-ops-review', { mobile: true });
