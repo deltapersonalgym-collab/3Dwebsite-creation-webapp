@@ -13,6 +13,13 @@ import { Studio } from './studio';
 // Typefaces of the sites: chosen from a list that shows them, at once on the page in the studio, and cut to
 // the letters of the page when it is published (T-119).
 
+test.use({
+  // Sign-ups are counted by address. An address of its own leaves the other files theirs
+  // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures from it
+  extraHTTPHeaders: async ({}, use, info) =>
+    use({ 'x-forwarded-for': info.project.name === 'desktop' ? '203.0.113.19' : '203.0.113.29' }),
+});
+
 /** Everything a page asks for from now on. */
 function watch(page: Page) {
   const urls: URL[] = [];
@@ -102,6 +109,11 @@ test('a typeface: seen in the list, at once on the page, and published with the 
     await expect.poll(() => facesOf(page, '[data-look] .vx-face')).not.toContain('device');
     await row.evaluate((el) => el.removeAttribute('data-look'));
   }
+  // The list has opened under the pointer. Nobody has shown an interest in the row that lies there now
+  await page.waitForTimeout(400);
+  const forThePage = (face: string) =>
+    app.files('.woff').filter((f) => f.includes(`/${face}`) && !f.endsWith('-ja.woff'));
+  expect(forThePage('')).toEqual([]);
   expect(app.bytes()).toBeLessThan(60 * 1024);
   await expectNoHorizontalOverflow(page);
   await snap(page, 'fonts-list', { mobile: true });
@@ -120,9 +132,12 @@ test('a typeface: seen in the list, at once on the page, and published with the 
   await expect(list).toHaveCount(0);
   await expect(button).toBeFocused();
 
-  // With the mouse. The list stays open for the next try
+  // With the mouse: the letters are on their way before the click. The list stays open for the next try
   await button.click();
-  await list.getByRole('option', { name: '端正な明朝' }).click();
+  const mincho = list.getByRole('option', { name: '端正な明朝' });
+  await mincho.hover();
+  await expect.poll(() => forThePage('classic-ja-700').length).toBeGreaterThan(0);
+  await mincho.click();
   await expect.poll(() => facesOf(page, `${canvas} h1`)).toEqual(['vx classic-ja-700']);
   await expect(list).toBeVisible();
   await page.keyboard.press('Escape');

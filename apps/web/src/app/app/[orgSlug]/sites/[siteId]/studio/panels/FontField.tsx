@@ -18,7 +18,7 @@ import { useDoc, useStudio } from '../context';
 import { fontReady, samplesReady } from './font-ready';
 import { creditsOf, FACES } from './typefaces';
 
-/** Passing over a row is not a choice yet. */
+/** Passing over a row is not a choice yet, and neither is a row that comes to lie under a resting pointer. */
 const LINGER_MS = 150;
 /**
  * Longest wait for a typeface before the page changes to it. The list shows the choice at once. Changing
@@ -155,7 +155,7 @@ export function FontField({
                         aria-selected={font === chosen}
                         tabIndex={font === chosen ? 0 : -1}
                         data-autofocus={font === chosen || undefined}
-                        onPointerEnter={() => linger(font)}
+                        onPointerMove={() => linger(font)}
                         onPointerLeave={() => clearTimeout(lingering.current)}
                         onFocus={() => linger(font)}
                         onClick={() => void choose(font)}
