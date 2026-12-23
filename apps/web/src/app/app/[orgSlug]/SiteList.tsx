@@ -1,21 +1,11 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import {
-  createContext,
-  use,
-  useCallback,
-  useMemo,
-  useState,
-  useTransition,
-  type ReactNode,
-} from 'react';
+import { createContext, use, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
 import { MenuButton } from '@/components/Popover';
-import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useFormat, useT } from '@/i18n/client';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { useArchive } from './useArchive';
 
 interface Site {
   id: string;
@@ -25,38 +15,6 @@ interface Site {
 
 /** From this many sites on, a name is quicker to type than to find. */
 const SEARCH_FROM = 9;
-
-/** Takes a site out of use or back, and reads the page again. */
-function useArchive(orgId: string) {
-  const t = useT();
-  const router = useRouter();
-  const upgrade = useUpgradePrompt(orgId);
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  const [reading, start] = useTransition();
-  const set = useCallback(
-    async (siteId: string, archived: boolean): Promise<boolean> => {
-      setSending(true);
-      setError(null);
-      try {
-        await apiFetch(`/api/v1/orgs/${orgId}/sites/${siteId}`, {
-          method: 'PATCH',
-          body: { archived },
-        });
-        start(() => router.refresh());
-        return true;
-      } catch (e) {
-        if (!upgrade.show(e))
-          setError(e instanceof ApiError ? e.message : t('common.unexpectedError'));
-        return false;
-      } finally {
-        setSending(false);
-      }
-    },
-    [orgId, router, t, upgrade],
-  );
-  return { set, error, busy: sending || reading, element: upgrade.element };
-}
 
 const Archive = createContext<(site: Site) => void>(() => {});
 

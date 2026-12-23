@@ -63,6 +63,10 @@ export const sites = defineMessages({
     archived: {
       heading: 'アーカイブしたサイト',
       note: '公開されず、プランのサイトの数に入りません。',
+      closed:
+        'アーカイブ中は、編集も公開もできません。元に戻すと、公開していたページもまた表示されます。',
+      closedToYou:
+        'アーカイブ中は、編集も公開もできません。元に戻せるのは、公開の権限を持つ人です。',
       at: '{when}にアーカイブ',
       restore: '元に戻す',
       restoreOf: '{name}を元に戻す',
@@ -129,6 +133,10 @@ export const sites = defineMessages({
     archived: {
       heading: 'Archived sites',
       note: 'They are offline and do not count toward the sites in your plan.',
+      closed:
+        'An archived site cannot be edited or published. When you restore it, its public pages come back too.',
+      closedToYou:
+        'An archived site cannot be edited or published. A member who can publish can restore it.',
       at: 'Archived on {when}',
       restore: 'Restore',
       restoreOf: 'Restore {name}',
@@ -195,6 +203,10 @@ export const sites = defineMessages({
     archived: {
       heading: '보관 처리한 사이트',
       note: '공개되지 않으며 요금제의 사이트 수에 포함되지 않습니다.',
+      closed:
+        '보관 처리한 사이트는 편집하거나 공개할 수 없습니다. 되돌리면 공개하던 페이지도 다시 표시됩니다.',
+      closedToYou:
+        '보관 처리한 사이트는 편집하거나 공개할 수 없습니다. 공개 권한이 있는 멤버가 되돌릴 수 있습니다.',
       at: '{when} 보관 처리',
       restore: '되돌리기',
       restoreOf: '{name} 되돌리기',

@@ -173,9 +173,10 @@ async function loadSite(tx: Tx, ctx: OrgContext, siteId: string, lock = false) {
   const q = tx
     .select()
     .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)));
+    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
   const [site] = lock ? await q.for('update') : await q;
   if (!site) throw notFound('サイト');
+  if (site.archivedAt) throw refusal(409, 'site_archived');
   return site;
 }
 

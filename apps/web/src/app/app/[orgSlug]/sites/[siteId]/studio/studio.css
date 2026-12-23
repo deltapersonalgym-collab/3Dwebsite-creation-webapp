@@ -406,6 +406,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The room at the end is for a button. Without one the name ends where the fields below end */
+.vx-panel__head h2:only-child {
+  margin-right: 8px;
+}
 .vx-panel__body {
   flex: 1;
   min-height: 0;

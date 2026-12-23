@@ -51,6 +51,7 @@ export const SERVER_ERRORS = defineMessages({
     too_many_rows: '書き出せるのは{max}件までです。期間や分類を絞ってください',
 
     // Sites, files and versions
+    site_archived: 'このサイトはアーカイブ中です。サイト一覧で元に戻すと続けられます',
     document_unreadable: '版{number}のデータを読み込めません。お問い合わせください',
     not_undoable: 'この版は取り消せません。前の内容に戻すには「復元」を使ってください',
     asset_in_use: '利用中の素材は削除できません。先に利用箇所から外してください',
@@ -181,6 +182,7 @@ export const SERVER_ERRORS = defineMessages({
     export_not_ready: 'The export isn’t finished yet.',
     too_many_rows: 'Up to {max} entries can be exported. Narrow the period or the category.',
 
+    site_archived: 'This site is archived. Restore it in the site list to go on.',
     document_unreadable: 'Version {number} can’t be read. Please contact us.',
     not_undoable: 'This version can’t be undone. To go back to earlier content, use “Restore”.',
     asset_in_use: 'This asset is in use, so it can’t be deleted. Remove it where it is used first.',
@@ -306,6 +308,7 @@ export const SERVER_ERRORS = defineMessages({
     export_not_ready: '내보내기가 아직 끝나지 않았습니다.',
     too_many_rows: '내보낼 수 있는 기록은 {max}건까지입니다. 기간이나 분류를 좁혀 주세요.',
 
+    site_archived: '보관 처리한 사이트입니다. 사이트 목록에서 되돌리면 이어서 작업할 수 있습니다.',
     document_unreadable: '버전 {number}의 데이터를 읽을 수 없습니다. 문의해 주세요.',
     not_undoable: '이 버전은 취소할 수 없습니다. 이전 내용으로 되돌리려면 “복원”을 사용해 주세요.',
     asset_in_use: '사용 중인 소재는 삭제할 수 없습니다. 먼저 사용하는 곳에서 빼 주세요.',

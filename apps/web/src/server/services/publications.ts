@@ -1,7 +1,7 @@
 import { enforceCanGrow } from '../billing/usage';
 import { queueSiteEvent } from '../extensions/events';
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getConfig } from '../config';
 import {
@@ -147,9 +147,10 @@ async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
   const [site] = await tx
     .select()
     .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
+    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
     .for('update');
   if (!site) throw notFound('サイト');
+  if (site.archivedAt) throw refusal(409, 'site_archived');
   return site;
 }
 

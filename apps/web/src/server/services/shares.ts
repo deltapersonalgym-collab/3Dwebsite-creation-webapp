@@ -95,8 +95,9 @@ export async function createShare(ctx: OrgContext, siteId: string, raw: unknown)
     const [site] = await tx
       .select()
       .from(sites)
-      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)));
+      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
     if (!site) throw notFound('サイト');
+    if (site.archivedAt) throw refusal(409, 'site_archived');
     const emails = [...new Set(input.emails)];
     const [share] = await tx
       .insert(previewShares)

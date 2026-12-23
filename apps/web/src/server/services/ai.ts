@@ -53,6 +53,7 @@ import {
 } from '../db/schema';
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
@@ -558,7 +559,8 @@ export async function requestAiRun(
       .from(sites)
       .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
       .for('update');
-    if (!site || site.archivedAt) throw notFound('サイト');
+    if (!site) throw notFound('サイト');
+    if (site.archivedAt) throw refusal(409, 'site_archived');
 
     const [same] = await tx
       .select()

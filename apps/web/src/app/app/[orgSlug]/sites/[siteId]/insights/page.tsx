@@ -21,11 +21,11 @@ export default async function InsightsPage({
   const { orgSlug, siteId } = await params;
   const { search } = await searchParams;
   const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/sites/${siteId}/insights`);
-  const { t } = await getT(user);
+  const { t, dt } = await getT(user);
   const site = await orNotFound(getSite(ctx, siteId));
   return (
     <main className="adm-main">
-      <SiteHead t={t} orgSlug={orgSlug} site={site} lead={t('extend.insights.lead')} />
+      <SiteHead t={t} dt={dt} orgSlug={orgSlug} site={site} lead={t('extend.insights.lead')} />
       <InsightsClient
         orgId={my.org.id}
         orgSlug={orgSlug}

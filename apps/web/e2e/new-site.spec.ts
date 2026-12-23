@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiSignUp, expectNoHorizontalOverflow, ownAddress, snap } from './helpers';
+import { apiSignUp, expectNoHorizontalOverflow, ownAddress, SiteApi, snap } from './helpers';
 import { openTemplate, Studio } from './studio';
 
 // A new site from a template, and the list of sites with a picture of each one (T-115).
@@ -170,4 +170,45 @@ test.describe('the page of a draft', () => {
     const apart = room.y < text.y ? text.y - room.y - room.height : room.y - text.y - text.height;
     expect(apart).toBeGreaterThanOrEqual(-1);
   });
+});
+
+test('an archived site at its old addresses says so, keeps its inquiries readable, and comes back', async ({
+  page,
+  request,
+}) => {
+  const { org } = await apiSignUp(request, 'Kiln 保管');
+  await page.context().addCookies((await request.storageState()).cookies);
+  const site = await SiteApi.create(request, org.id, 'Kiln');
+  const base = `/app/${org.slug}/sites/${site.siteId}`;
+  const api = `/api/v1/orgs/${org.id}/sites/${site.siteId}`;
+  expect((await request.patch(api, { data: { archived: true } })).status()).toBe(200);
+
+  // Bookmarks of the studio and of the pages that change the site: what is the matter, and the way back
+  const restore = page.getByRole('button', { name: '元に戻す' });
+  for (const address of [base, `${base}/publish`, `${base}/facts`, `${base}/extensions`]) {
+    await page.goto(address);
+    await expect(page.getByRole('heading', { name: 'Kiln', level: 1 })).toBeVisible();
+    await expect(page.getByText('アーカイブ中は、編集も公開もできません')).toBeVisible();
+    await expect(restore).toBeVisible();
+    await expect(page.locator('.adm-alert')).toHaveCount(0);
+  }
+  await expectNoHorizontalOverflow(page);
+  await snap(page, 'site-archived', { mobile: true });
+
+  // What visitors have sent stays readable
+  await page.getByRole('link', { name: 'フォーム', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '受信一覧' })).toBeVisible();
+  await expect(restore).toHaveCount(0);
+
+  // A tab that is still open hears the reason from the server
+  const refused = await request.get(`${api}/publish-settings`);
+  expect(refused.status()).toBe(409);
+  expect(await refused.json()).toMatchObject({ error: { code: 'site_archived' } });
+
+  await page.getByRole('link', { name: '公開', exact: true }).click();
+  await restore.click();
+  await expect(page.getByRole('link', { name: '制作スタジオを開く' })).toBeVisible();
+  await expect(page.getByText('アーカイブ中は、編集も公開もできません')).toHaveCount(0);
+  await page.goto(base);
+  await new Studio(page).ready();
 });

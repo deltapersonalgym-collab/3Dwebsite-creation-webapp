@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import { cache } from 'react';
+import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
 import { hasAi } from '@/server/config';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { listAssets } from '@/server/services/assets';
 import { listInstallations } from '@/server/services/extensions';
 import { getDraft } from '@/server/services/sites';
+import { ArchivedPage } from './ArchivedPage';
 import { Studio } from './Studio';
 
 interface Props {
@@ -14,8 +16,8 @@ interface Props {
 
 /** Read once per request, for the title and for the page */
 const open = cache(async (orgSlug: string, siteId: string) => {
-  const { my, ctx } = await pageOrg(orgSlug, `/app/${orgSlug}/sites/${siteId}`);
-  return { my, ctx, draft: await orNotFound(getDraft(ctx, siteId)) };
+  const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/sites/${siteId}`);
+  return { my, ctx, user, draft: await orNotFound(getDraft(ctx, siteId)) };
 });
 
 /** The name of the site tells the tabs of several sites apart */
@@ -26,7 +28,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function StudioPage({ params }: Props) {
   const { orgSlug, siteId } = await params;
-  const { my, ctx, draft } = await open(orgSlug, siteId);
+  const { my, ctx, user, draft } = await open(orgSlug, siteId);
+  if (draft.site.archivedAt) {
+    const { t, dt } = await getT(user);
+    return <ArchivedPage t={t} dt={dt} my={my} site={draft.site} />;
+  }
   const assets = await listAssets(ctx);
   const installations = await listInstallations(ctx, siteId);
   return (

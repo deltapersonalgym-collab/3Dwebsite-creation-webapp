@@ -5,6 +5,7 @@ import { hasAi } from '@/server/config';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { FACT_CATEGORY_LABELS } from '@/server/services/facts';
 import { getSite } from '@/server/services/sites';
+import { ArchivedPage } from '../ArchivedPage';
 import { SiteHead } from '../SiteHead';
 import { FactsClient } from './FactsClient';
 
@@ -22,8 +23,9 @@ export default async function FactsPage({
 }) {
   const { orgSlug, siteId } = await params;
   const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/sites/${siteId}/facts`);
-  const { t } = await getT(user);
+  const { t, dt } = await getT(user);
   const site = await orNotFound(getSite(ctx, siteId));
+  if (site.archivedAt) return <ArchivedPage t={t} dt={dt} my={my} site={site} />;
   const categoryLabels = Object.fromEntries(
     (Object.keys(FACT_CATEGORY_LABELS) as FactCategory[]).map((c) => [
       c,
@@ -32,7 +34,7 @@ export default async function FactsPage({
   ) as Record<FactCategory, string>;
   return (
     <main className="adm-main">
-      <SiteHead t={t} orgSlug={orgSlug} site={site} lead={t('content.facts.lead')} />
+      <SiteHead t={t} dt={dt} orgSlug={orgSlug} site={site} lead={t('content.facts.lead')} />
       <FactsClient
         orgId={my.org.id}
         siteId={siteId}

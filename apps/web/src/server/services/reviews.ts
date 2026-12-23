@@ -113,7 +113,8 @@ async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
     .from(sites)
     .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
     .for('update');
-  if (!site || site.archivedAt) throw notFound('サイト');
+  if (!site) throw notFound('サイト');
+  if (site.archivedAt) throw refusal(409, 'site_archived');
   return site;
 }
 
