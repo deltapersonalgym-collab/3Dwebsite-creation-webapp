@@ -58,7 +58,7 @@ jobs:
         env:
           APP_VERSION: ${{ github.sha }}
       - name: Install Playwright browser
-        run: pnpm --filter @voxigon/web exec playwright install --with-deps chromium
+        run: .github/scripts/install-browser.sh
       - name: Render-review browser tests (built site runtime, real Chromium)
         run: pnpm --filter @voxigon/web exec vitest run src/server/ai/p1/browser-reviewer.test.ts
         env:
@@ -104,12 +104,10 @@ jobs:
         run: pnpm build
         env:
           APP_VERSION: ${{ github.sha }}
-      - name: Install Playwright browser
-        run: pnpm --filter @voxigon/web exec playwright install --with-deps chromium
       # The tests measure how a page moves when its own typefaces arrive. Every device has typefaces for
       # Japanese and Korean, the runners have none
-      - name: Install the typefaces a device has
-        run: sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Install Playwright browser and the typefaces a device has
+        run: .github/scripts/install-browser.sh fonts-noto-cjk
       - name: E2E
         run: pnpm test:e2e --shard=${{ matrix.part }}/3
       - uses: actions/upload-artifact@v4
