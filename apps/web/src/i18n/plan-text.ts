@@ -117,11 +117,15 @@ export function perMonthText(
 /**
  * What a plan includes, as names and values: the limits, then the features. Every plan has the same rows in the same
  * order, also for what it does not include (then the value is false), so that plans can be compared side by side.
+ *
+ * The limits of an individual contract are where the talk begins, here as on the pricing page (marketing/pricing/
+ * rows.ts). An organization that has such a contract (`agreed`) sees the limits that were agreed.
  */
 export function planRows(
   t: Translate,
   locale: UiLocale,
-  p: { limits: ShownLimits; features: PlanDefinition['features'] },
+  p: { key: PlanKey; limits: ShownLimits; features: PlanDefinition['features'] },
+  { agreed = false } = {},
 ): {
   key: Exclude<keyof PlanLimits | keyof PlanDefinition['features'], 'removeBadge'> | 'badge';
   name: string;
@@ -129,15 +133,19 @@ export function planRows(
 }[] {
   const l = p.limits;
   const none = t('org.billing.rows.none');
+  const most = (value: string) =>
+    p.key === 'enterprise' && !agreed ? t('org.billing.rows.from', { value }) : value;
   const values = {
-    sites: t('org.billing.unit.count', { n: l.sites }),
-    customDomains: l.customDomains ? t('org.billing.unit.count', { n: l.customDomains }) : none,
-    members: t('org.billing.unit.people', { n: l.members }),
-    storageMb: formatStorage(l.storageMb, locale),
+    sites: most(t('org.billing.unit.count', { n: l.sites })),
+    customDomains: l.customDomains
+      ? most(t('org.billing.unit.count', { n: l.customDomains }))
+      : none,
+    members: most(t('org.billing.unit.people', { n: l.members })),
+    storageMb: most(formatStorage(l.storageMb, locale)),
     languages: t('org.billing.rows.languagesValue', { n: l.languages }),
     ...(l.aiMonthlyBudgetYen !== null && {
       aiMonthlyBudgetYen: l.aiMonthlyBudgetYen
-        ? t('org.billing.rows.aiValue', { yen: l.aiMonthlyBudgetYen })
+        ? most(t('org.billing.rows.aiValue', { yen: l.aiMonthlyBudgetYen }))
         : none,
     }),
     badge: t(`org.billing.rows.${p.features.removeBadge ? 'badgeHidden' : 'badgeShown'}`),

@@ -285,21 +285,24 @@ export function BillingClient({
   const base = `/api/v1/orgs/${orgId}/billing`;
   const a = o.account;
 
-  const reload = async () => setO(await apiFetch<BillingOverview>(base));
+  /** The notice above every page comes from the server, which draws it again */
+  const take = (now: BillingOverview) => {
+    setO(now);
+    router.refresh();
+  };
+  const reload = async () => take(await apiFetch<BillingOverview>(base));
 
   /** The customer may have chosen another card. It pays the latest invoice right away, so say how that went */
   async function backFromPortal() {
     setBusy('portal-return');
     try {
       const now = await apiFetch<BillingOverview>(`${base}/refresh`, { body: {} });
-      setO(now);
+      take(now);
       if (!isUnpaid(initial.account.state)) return;
       if (isUnpaid(now.account.state)) {
         setMessage({ kind: 'warn', text: t('org.billing.stillUnpaid') });
       } else {
         setMessage({ kind: 'ok', text: t('org.billing.paymentConfirmed') });
-        // The notice above every page comes from the server
-        router.refresh();
       }
     } catch {
       // The page shows the last known state, and the notification of the payment service will change it
@@ -395,7 +398,7 @@ export function BillingClient({
     overview: BillingOverview,
     change: PlanChangePreview | null,
   ) => {
-    setO(overview);
+    take(overview);
     setDialog(null);
     const plan = planLabel(t, to.plan, to.interval);
     if (change)
@@ -410,7 +413,7 @@ export function BillingClient({
 
   const withdrawChange = () =>
     act('withdraw', async () => {
-      setO(await apiFetch<BillingOverview>(`${base}/plan`, { method: 'DELETE' }));
+      take(await apiFetch<BillingOverview>(`${base}/plan`, { method: 'DELETE' }));
       return t('org.billing.change.withdrawn');
     });
 
@@ -424,7 +427,7 @@ export function BillingClient({
       const overview = await apiFetch<BillingOverview>(`${base}/cancel`, {
         body: { cancel: true, continueFree },
       });
-      setO(overview);
+      take(overview);
       setDialog(null);
       setMessage({
         kind: 'ok',
@@ -442,13 +445,13 @@ export function BillingClient({
 
   const resume = () =>
     act('resume', async () => {
-      setO(await apiFetch<BillingOverview>(`${base}/cancel`, { body: { cancel: false } }));
+      take(await apiFetch<BillingOverview>(`${base}/cancel`, { body: { cancel: false } }));
       return t('org.billing.cancelWithdrawn');
     });
 
   const continueFree = () =>
     act('free', async () => {
-      setO(await apiFetch<BillingOverview>(`${base}/free`, { body: {} }));
+      take(await apiFetch<BillingOverview>(`${base}/free`, { body: {} }));
       return t('org.billing.continuedFree');
     });
 
@@ -709,7 +712,7 @@ export function BillingClient({
                       )}
                     </div>
                     <dl className="billing__rows">
-                      {planRows(t, locale, p).map((r) => (
+                      {planRows(t, locale, p, { agreed: inUse }).map((r) => (
                         <div key={r.key}>
                           <dt>{r.name}</dt>
                           <dd>

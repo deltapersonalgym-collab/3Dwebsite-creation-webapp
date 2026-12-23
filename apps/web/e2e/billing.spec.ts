@@ -655,6 +655,8 @@ test.describe.serial('契約・請求（R09）', () => {
     await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
     await page.waitForURL(new RegExp(`/app/${owner.org.slug}/billing`));
     await expect(state(page)).toHaveText('契約中');
+    // The notice above every page goes without a reload
+    await expect(page.getByTestId('contract-banner')).toHaveCount(0);
     await expect
       .poll(async () => (await visit(browser, publicUrl)).status, { timeout: 15_000 })
       .toBe(200);
