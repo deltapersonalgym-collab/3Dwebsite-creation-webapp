@@ -11,7 +11,7 @@
  * - The card chosen last is the one that is charged, wherever it was chosen, and it pays what is open at once (T-106).
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
 import { overLimitText, planLabel, type OverLimit } from '@/i18n/plan-text';
@@ -60,6 +60,7 @@ import {
   subscriptionEndsAt,
   subscriptionPeriod,
   subscriptionScheduleId,
+  type StripeCheckoutSession,
   type StripeClient,
   type StripeInvoice,
   type StripePrice,
@@ -87,7 +88,7 @@ import { queueEmail } from '../mail';
 import { billingMail, type BillingMailFacts, type BillingMailKind } from '../mail/billing';
 import { translatorFor } from '../texts';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { holdOrg, inOrg, requirePermission, type OrgContext } from './context';
 
 /** 決済サービスの失敗を利用者向けのエラーにする */
 function stripeFailure(err: unknown): AppError {
@@ -259,6 +260,7 @@ export async function getBillingOverview(ctx: OrgContext) {
 
 /** 契約の行を作り、ロックして返す（同じ組織の申込・反映を順番に処理する） */
 async function lockAccount(tx: Tx, orgId: string): Promise<BillingAccount> {
+  await holdOrg(tx, orgId);
   await tx.insert(billingAccounts).values({ orgId }).onConflictDoNothing();
   const [a] = await tx
     .select()
@@ -302,6 +304,11 @@ const dataDeleted = () =>
     'contract_purged',
     'この組織のデータは保持期間を過ぎたため削除しました。新しい組織を作成してください',
   );
+/** From the planned time on the deletion may be running, so nothing new can begin */
+const contentIsGone = (a: BillingAccount) =>
+  a.purgedAt !== null || (a.purgeAfter !== null && a.purgeAfter <= new Date());
+const checkoutCompleted = () =>
+  conflict('checkout_completed', 'お申し込みは完了しています。反映まで少しお待ちください');
 
 /** An organization that is about to be deleted takes no new contract */
 async function assertNotDeleting(tx: Tx, orgId: string) {
@@ -343,7 +350,7 @@ export async function startCheckout(ctx: BillingContext, input: unknown) {
           'already_subscribed',
           'すでに有料の契約があります。プランの変更・支払い方法の更新は「契約・請求」から行ってください',
         );
-      if (e.purged) throw dataDeleted();
+      if (contentIsGone(account)) throw dataDeleted();
       await assertNotDeleting(tx, ctx.orgId);
       const org = await orgAndSlug(tx, ctx.orgId);
       const page = billingPageUrl(org.slug);
@@ -355,12 +362,6 @@ export async function startCheckout(ctx: BillingContext, input: unknown) {
       // 申込中の決済画面があれば使い回す（同じ組織から2つ申し込めないようにする）
       if (account.checkoutSessionId) {
         const s = await client.retrieveCheckoutSession(account.checkoutSessionId);
-        if (s.status === 'complete') {
-          throw conflict(
-            'checkout_completed',
-            'お申し込みは完了しています。反映まで少しお待ちください',
-          );
-        }
         const fresh = s.status === 'open' && s.url && s.expires_at * 1000 > Date.now() + 5 * 60_000;
         const same =
           account.checkoutPlan === plan &&
@@ -368,20 +369,7 @@ export async function startCheckout(ctx: BillingContext, input: unknown) {
           s.metadata?.price === price.id &&
           s.success_url === successUrl;
         if (fresh && same) return { url: s.url!, reused: true };
-        if (s.status === 'open') {
-          try {
-            await client.expireCheckoutSession(s.id);
-          } catch (err) {
-            // 期限切れにする間に支払いが完了した
-            const again = await client.retrieveCheckoutSession(s.id);
-            if (again.status === 'complete')
-              throw conflict(
-                'checkout_completed',
-                'お申し込みは完了しています。反映まで少しお待ちください',
-              );
-            throw err;
-          }
-        }
+        if ((await endSession(client, s)).status === 'complete') throw checkoutCompleted();
       }
 
       let customerId = account.stripeCustomerId;
@@ -438,6 +426,68 @@ export async function startCheckout(ctx: BillingContext, input: unknown) {
       await syncCustomer(ctx.db, { orgId: ctx.orgId }, 'checkout_completed').catch(() => null);
     throw stripeFailure(err);
   }
+}
+
+/** Closes a payment page that is still open. @returns its state: somebody may have paid just before */
+async function endSession(client: StripeClient, session: StripeCheckoutSession) {
+  if (session.status !== 'open') return session;
+  try {
+    return await client.expireCheckoutSession(session.id);
+  } catch (err) {
+    const now = await client.retrieveCheckoutSession(session.id);
+    if (now.status === 'open') throw err;
+    return now;
+  }
+}
+
+const NO_CHECKOUT = {
+  checkoutSessionId: null,
+  checkoutPlan: null,
+  checkoutInterval: null,
+  checkoutExpiresAt: null,
+} as const satisfies Partial<typeof billingAccounts.$inferInsert>;
+
+/**
+ * Before an organization or its content is deleted. Whoever pays on a page that is still open would have a subscription
+ * without an organization, which nobody could cancel here. So the page is closed first, and a payment that has been made
+ * is taken over: it speaks against the deletion.
+ */
+export async function closeCheckout(db: Database, orgId: string): Promise<void> {
+  if (!billingManaged()) return;
+  const [account] = await withSystem(db, (tx) =>
+    tx.select().from(billingAccounts).where(eq(billingAccounts.orgId, orgId)),
+  );
+  const id = account?.checkoutSessionId;
+  if (!id) return;
+  try {
+    const client = stripeClient();
+    const session = await client.retrieveCheckoutSession(id).catch((err: unknown) => {
+      // For example after a change of the Stripe account: nobody can pay there
+      if (err instanceof StripeApiError && err.status === 404) return null;
+      throw err;
+    });
+    const ended = session && (await endSession(client, session));
+    if (ended?.status === 'complete')
+      await syncCustomer(db, { orgId, customerId: ended.customer }, 'checkout_completed');
+  } catch (err) {
+    throw stripeFailure(err);
+  }
+  await withSystem(db, (tx) =>
+    tx
+      .update(billingAccounts)
+      .set({ ...NO_CHECKOUT, updatedAt: new Date() })
+      .where(and(eq(billingAccounts.orgId, orgId), eq(billingAccounts.checkoutSessionId, id))),
+  );
+}
+
+/** Whether somebody could pay for one of these organizations. Meant for a transaction that has locked the accounts */
+export async function checkoutIsOpen(tx: Tx, orgIds: string[]): Promise<boolean> {
+  if (!billingManaged() || orgIds.length === 0) return false;
+  const open = await tx.$count(
+    billingAccounts,
+    and(inArray(billingAccounts.orgId, orgIds), isNotNull(billingAccounts.checkoutSessionId)),
+  );
+  return open > 0;
 }
 
 /** 決済画面から戻ったとき：通知を待たずに状態を取り直す */
@@ -817,8 +867,7 @@ export async function continueOnFree(ctx: OrgContext) {
     const account = await lockAccount(tx, ctx.orgId);
     const e = entitlementsOf(account, config);
     if (e.state !== 'ended') throw conflict('not_ended', '契約は終わっていません');
-    // From the planned time on the deletion may be running
-    if (e.purged || (account.purgeAfter && account.purgeAfter <= new Date())) throw dataDeleted();
+    if (contentIsGone(account)) throw dataDeleted();
     await assertNotDeleting(tx, ctx.orgId);
     const over = overLimits('free', await usageCounts(tx, ctx.orgId));
     if (over.length) throw overLimitsError('free', over);
@@ -984,12 +1033,8 @@ export async function syncCustomer(
     });
     next.stripePaymentMethod = card;
     // 決済画面での申込が終わったら、申込中の記録を消す
-    if (primary && before.checkoutSessionId && LIVE_PAID.has(primary.status)) {
-      next.checkoutSessionId = null;
-      next.checkoutPlan = null;
-      next.checkoutInterval = null;
-      next.checkoutExpiresAt = null;
-    }
+    if (primary && before.checkoutSessionId && LIVE_PAID.has(primary.status))
+      Object.assign(next, NO_CHECKOUT);
     const fromE = entitlementsOf(before, config, now);
     const toE = entitlementsOf({ ...before, ...next } as BillingAccount, config, now);
     next.auditLogUntil = auditLogUntil(before, fromE, toE, now);
@@ -1436,7 +1481,8 @@ async function scheduleLifecycleJobs(tx: Tx, orgId: string, endedAt: Date, purge
     payload: { orgId },
     idempotencyKey: `purge:${key}`,
     runAt: purgeAfter,
-    maxAttempts: 5,
+    // About an hour: a payment page may have to be closed at Stripe first
+    maxAttempts: 20,
     timeoutMs: 10 * 60_000,
   });
 }

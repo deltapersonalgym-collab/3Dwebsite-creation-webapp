@@ -17,6 +17,7 @@ import { orgDeleteHandler, orgExportExpireHandler, orgExportHandler } from '../s
 import { publishHandler } from '../services/publish-build';
 import { salesPurgeHandler } from '../services/sales';
 import { searchSyncHandler } from '../services/search-console';
+import { storageDeleteHandler } from '../storage/deletion';
 import type { JobHandler } from './worker';
 
 /** 稼働確認用ジョブ。ワーカーがDBから取得・完了できることを示す。 */
@@ -52,6 +53,7 @@ export function allHandlers(): JobHandler[] {
     orgExportHandler,
     orgExportExpireHandler,
     orgDeleteHandler,
+    storageDeleteHandler,
     salesPurgeHandler,
     opsAlertHandler,
     maintenanceHandler,

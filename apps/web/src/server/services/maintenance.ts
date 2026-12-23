@@ -16,6 +16,7 @@ import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { OPS_ALERT_JOB } from '../ops/alerts';
 import { getStorage, type ObjectStorage } from '../storage';
+import { STORAGE_DELETE_JOB } from '../storage/deletion';
 import { DELETED_FILES_DAYS } from '../storage/history';
 import { AI_RUN_JOB } from './ai';
 import {
@@ -52,6 +53,7 @@ export const DELETE_FINISHED_JOBS: Readonly<Record<string, boolean>> = {
   [BILLING_RECONCILE_JOB]: true,
   [ORG_EXPORT_JOB]: true,
   [ORG_EXPORT_EXPIRE_JOB]: true,
+  [STORAGE_DELETE_JOB]: true,
   [OPS_ALERT_JOB]: true,
   // The key is the ID of the inquiry that the job has deleted
   [SALES_PURGE_JOB]: true,

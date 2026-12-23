@@ -31,7 +31,10 @@ const STORAGE_ADVICE: [RegExp, string][] = [
     /PermanentRedirect|AuthorizationHeaderMalformed|IllegalLocation/,
     'S3_REGION か S3_ENDPOINT が違います',
   ],
-  [/AccessDenied|Forbidden|403/, 'この鍵には、バケットのファイルを読み書きする権限がありません'],
+  [
+    /AccessDenied|Forbidden|403/,
+    'この鍵には、バケットのファイルを読み書きする権限がありません（削除と一覧の権限も要ります）',
+  ],
   [
     /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|Timeout|certificate/i,
     'S3_ENDPOINT につながりません',
@@ -51,6 +54,9 @@ export async function checkStorage(add: Add, config: AppConfig, doFetch: typeof 
     try {
       const same = (await storage.get(key))?.body.toString() === 'voxigon';
       if (!same) return add('error', '読み書き', '書き込んだファイルを、同じ内容で読み戻せません');
+      // The deletion of an organization looks through its folders
+      if (!(await storage.list('system/doctor/')).some((f) => f.key === key))
+        return add('error', '読み書き', '書き込んだファイルが、一覧に出ません');
       if (await isPublic(config, key, doFetch))
         add(
           'error',

@@ -5,14 +5,15 @@ import path from 'node:path';
 import { createSection, type EditOp } from '@mirai/site-schema';
 import { and, eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOwner, PNG_1x1 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
+import { inAnotherTransaction } from '../../../test/parallel';
 import { STILL_KINDS } from '@/site-renderer/scene/stills';
 import { TEMPLATE_KEYS } from '@/templates';
 import { templateStill } from '@/templates/stills';
-import { sceneStills, sitePublications } from '../db/schema';
-import { withSystem } from '../db/tenant';
+import { organizations, sceneStills, sitePublications } from '../db/schema';
+import { allowAuditPurge, withSystem } from '../db/tenant';
 import { JobWorker } from '../jobs/worker';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
@@ -192,6 +193,24 @@ describe('drawing what is missing', () => {
     for (const whole of [good, await sharp(good).png({ compressionLevel: 1 }).toBuffer()])
       expect(await refused({}, whole.subarray(0, whole.length / 2))).toBe(400);
     expect(await missingStills(ctx, siteId)).toHaveLength(2);
+  });
+
+  it('leaves no file behind when the organization goes in the meantime', async () => {
+    await turn(70);
+    const [order] = await missingStills(ctx, siteId);
+    const deletion = await inAnotherTransaction(db, async (tx) => {
+      await allowAuditPurge(tx);
+      await tx.delete(organizations).where(eq(organizations.id, ctx.orgId));
+    });
+    const put = vi.spyOn(getStorage(), 'put');
+    const saving = save(ctx, order!).catch((err: unknown) => err);
+    await deletion.blocksSomebody();
+    await deletion.commit();
+    expect(await saving).toMatchObject({ status: 404, code: 'not_found' });
+    const [file] = put.mock.calls[0]!;
+    put.mockRestore();
+    expect(file).toContain(ctx.orgId);
+    expect(await stored(file)).toBe(false);
   });
 
   it('keeps a few pictures per scene and deletes the files of the others', async () => {

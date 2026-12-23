@@ -122,6 +122,7 @@ function failingStorage(failFrom: number): ObjectStorage {
     get: (k) => real.get(k),
     head: (k) => real.head(k),
     delete: (k) => real.delete(k),
+    list: (folder) => real.list(folder),
     check: () => real.check(),
     async put(k, body, type) {
       puts += 1;

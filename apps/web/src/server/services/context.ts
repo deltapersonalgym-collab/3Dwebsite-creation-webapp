@@ -120,6 +120,24 @@ export function inOrg<T>(ctx: OrgContext, fn: (tx: Tx) => Promise<T>): Promise<T
   return withOrg(ctx.db, ctx.orgId, fn);
 }
 
+/**
+ * Keeps an organization from being deleted until the transaction ends, for work that adds something to it or decides
+ * about it. Has to come before every other lock: the deletion begins with the organization too, and in another order two
+ * transactions could wait for each other.
+ */
+export async function holdOrg(
+  tx: Tx,
+  orgId: string,
+  gone: () => AppError = () => notFound('組織'),
+): Promise<void> {
+  const [org] = await tx
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.id, orgId))
+    .for('key share');
+  if (!org) throw gone();
+}
+
 export interface MyOrg {
   org: Organization;
   role: MemberRole;

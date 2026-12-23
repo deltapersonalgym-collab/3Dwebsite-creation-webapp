@@ -46,6 +46,7 @@ export class FakeS3 {
         const status = this.keepsVersions ? '<Status>Enabled</Status>' : '';
         return xml(200, `<VersioningConfiguration>${status}</VersioningConfiguration>`);
       }
+      if (query.get('list-type') === '2') return xml(200, this.folder(query));
       if (req.method === 'PUT') {
         const id = this.add(key, {
           body: unchunked(Buffer.concat(chunks), req.headers),
@@ -110,6 +111,21 @@ export class FakeS3 {
         ? `<NextKeyMarker>${end!.key}</NextKeyMarker><NextVersionIdMarker>${end!.id}</NextVersionIdMarker>`
         : ''
     }${entries.join('')}</ListVersionsResult>`;
+  }
+
+  /** The answer to ListObjectsV2: the files whose names begin with a prefix, as many as fit */
+  private folder(query: URLSearchParams): string {
+    const all = this.files.filter((key) => key.startsWith(query.get('prefix') ?? ''));
+    const last = all.indexOf(query.get('continuation-token') ?? '');
+    const page = all.slice(last + 1, last + 1 + this.pageSize);
+    const more = last + 1 + page.length < all.length;
+    const entries = page.map(
+      (key) =>
+        `<Contents><Key>${key}</Key><LastModified>${this.versions.get(key)![0]!.at.toISOString()}</LastModified></Contents>`,
+    );
+    return `<ListBucketResult><Name>${this.bucket}</Name><IsTruncated>${more}</IsTruncated>${
+      more ? `<NextContinuationToken>${page.at(-1)}</NextContinuationToken>` : ''
+    }${entries.join('')}</ListBucketResult>`;
   }
 
   async start(): Promise<string> {

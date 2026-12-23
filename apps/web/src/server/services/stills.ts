@@ -35,7 +35,7 @@ import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { log } from '../log';
 import { resolveVersion, type AssetLookupEntry } from '../publish/checks';
 import { getStorage } from '../storage';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { holdOrg, inOrg, requirePermission, type OrgContext } from './context';
 import { assetLookup, isUuid } from './publications';
 
 /** Pictures asked for at a time. The browser asks again until none is missing */
@@ -269,18 +269,28 @@ export async function saveStill(
   if (!order) throw conflict('still_outdated', 'この3Dは変更されています');
   const row = await store(ctx, siteId, order, await redraw(body, order), trusted);
   const { saved, gone } = await inOrg(ctx, async (tx) => {
+    await holdOrg(tx, ctx.orgId);
     const same = and(
       eq(sceneStills.siteId, siteId),
       eq(sceneStills.hash, order.hash),
       eq(sceneStills.kind, order.kind),
     );
     // One at a time per site, or two members with the same picture would run into each other
-    await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for('update');
+    const [site] = await tx
+      .select({ id: sites.id })
+      .from(sites)
+      .where(eq(sites.id, siteId))
+      .for('update');
+    if (!site) throw notFound('サイト');
     const [before] = await tx.select().from(sceneStills).where(same);
     if (before && (before.trusted || !trusted)) return { saved: false, gone: [row.storageKey] };
     if (before) await tx.delete(sceneStills).where(same);
     await tx.insert(sceneStills).values(row);
     return { saved: true, gone: [before?.storageKey, ...(await prune(tx, siteId, order, orders))] };
+  }).catch(async (err: unknown) => {
+    // Without a row nobody would find the file again
+    await discard(ctx, siteId, [row.storageKey]).catch(() => undefined);
+    throw err;
   });
   await discard(ctx, siteId, gone);
   return { saved };

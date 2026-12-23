@@ -26,7 +26,7 @@
 | `DATABASE_DIRECT_URL` | マイグレーション・バックアップ用の、プールを通さない接続文字列。`DATABASE_URL` が Neon のプール接続（`-pooler`）なら必須。省くと `DATABASE_URL` を使う。値の作り方は [データベース](DATABASE.md) 2章 |
 | `SESSION_SECRET` | 32文字以上の乱数。例: `openssl rand -base64 48` |
 | `DATA_ENCRYPTION_KEY` | 保存する連携の秘密（CRM の署名鍵など）の暗号化（AES-256-GCM）と、資料のリンクの署名に使う32文字以上の乱数。2段階認証の認証アプリのキーもこの鍵で暗号化する。`SESSION_SECRET` と別の値にする。そのまま変えると、保存した秘密を読めなくなる（2段階認証の利用者は認証アプリのコードでログインできなくなる）。入れ替えは下の「暗号化の鍵の入れ替え」の手順で行う |
-| `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ。Tigris を `fly storage create` で作ると、`BUCKET_NAME`・`AWS_ENDPOINT_URL_S3`・`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY` が自動で設定される。`S3_REGION` 以外の `S3_` の4つを1つも設定していなければ、そちらをそのまま使う |
+| `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ。鍵には、バケットのファイルの読み書き・削除・一覧の権限が要る。Tigris を `fly storage create` で作ると、`BUCKET_NAME`・`AWS_ENDPOINT_URL_S3`・`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY` が自動で設定される。`S3_REGION` 以外の `S3_` の4つを1つも設定していなければ、そちらをそのまま使う |
 | `MAIL_DRIVER=smtp`, `SMTP_URL`, `MAIL_FROM` | 招待・パスワード再設定・メール確認の送信（`log` は送信しない模擬で、ステージング・本番では起動を拒否）。本番では、通信を暗号化できない（STARTTLS に応じない）メールサーバーには送らない。自社のネットワーク内の中継サーバーなど、暗号化しない場合だけ `SMTP_URL` の末尾に `?requireTLS=false` を付ける。送信事業者は D-03 |
 | `AI_DRIVER=none` | AI なしで動かす。画面・料金・規約のどこにも AI を出さない。本番で使うモデルが基準（R03）を満たすまではこちら |
 | `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY`, `AI_PRICE_INPUT_YEN_PER_MTOK`, `AI_PRICE_OUTPUT_YEN_PER_MTOK` | AI を付けるとき（[公開の手順](LAUNCH.md) 17章）。`simulated` は模擬で、ステージング・本番では起動を拒否する。モデル・配信方法は D-05。鍵は秘密管理に置く |
@@ -506,7 +506,7 @@ select e.slug, v.version, v.status, count(i.id) from extension_versions v join e
 | 通知（Webhook） | `POST /api/v1/billing/stripe/webhook` | 署名（`STRIPE_WEBHOOK_SECRET`、5分以内）を確かめ、イベントID で重複を除いて記録し（`billing_events`、受信回数つき）、ジョブ `billing.event` で反映する。扱う種類は `src/server/billing/events.ts` の23種類 |
 | 反映 | ジョブ `billing.event` | 組織の契約の行をロックしてから Stripe の最新の契約・請求書を読み、こちらに合わせる（届く順番に依存しない。T-58） |
 | 照合 | ジョブ `billing.reconcile`（毎日 04:17 JST） | 契約のある全組織を Stripe と照合し、差を直して運営者にメールで報告する。ワーカーの起動時に次の回を登録する |
-| 期限 | ジョブ `billing.notice`・`billing.purge` | 猶予の終わりの知らせ、削除の7日前の知らせ、保持期間の後のサイト・素材の削除 |
+| 期限 | ジョブ `billing.notice`・`billing.purge` | 猶予の終わりの知らせ、削除の7日前の知らせ、保持期間の後のサイト・素材の削除（下の「退会と削除」） |
 
 ### Stripe の準備
 
@@ -691,7 +691,9 @@ node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
 
 - 退会（`/app/account`）はパスワードで本人を確かめる。1人だけの組織は組織ごと削除し（サイト・公開版のファイル・素材を含む）、ほかのメンバーがいる組織からは所属を外れる。
 - 次のときは退会を断り、先に必要な対応を画面に示す：ほかのメンバーがいる組織の唯一の所有者、有料の契約が続いている、個別の契約中、その組織が開発した拡張をほかの組織が導入している。
-- 契約の終了後は、`BILLING_RETENTION_DAYS` 日の後にサイト・素材（ストレージのファイルを含む）を削除する。組織・契約・請求書・監査履歴は残す（再契約・問い合わせ・会計のため）。削除の7日前と削除の後に所有者へメールで知らせる。
+- 契約の終了後は、`BILLING_RETENTION_DAYS` 日の後にサイト・素材（ストレージのファイルを含む）を削除する。組織・契約・請求書・監査履歴は残す（再契約・問い合わせ・会計のため）。削除の7日前と削除の後に所有者へメールで知らせる。予定の時刻からは、申込も Free での継続も受け付けない（409 `contract_purged`）。
+- 退会・契約終了後の削除・組織の削除（14章）は、同じやり方で消す。組織・契約・拡張の行をこの順にロックし、すべての条件を確かめ直してから、同じトランザクションで行を消す。確かめている間にメンバー・契約・拡張の導入が変わっていれば、何も消さない（退会は 409 `withdraw_changed`・`withdraw_blocked`）。ファイルは、確定した後にジョブ `storage.delete` が消す（14章「組織の削除」の手順4）。
+- 開いたままの決済画面があれば、消す前に Stripe で閉じる。支払いが済んでいれば契約に反映し、削除を止める。Stripe につながらなければ消さない（退会は 502、ジョブは約1時間くり返す）。
 - バックアップ（5章）には削除前のデータが残る。削除済みのデータをバックアップから戻すのは、顧客の依頼と製品責任者の承認があるときだけにする（保持の方針は14章と D-11）。
 
 ### 調査
@@ -764,8 +766,9 @@ rollback;
 
 1. 所有者が組織の設定で、組織名とパスワードを入力して申請する。次のときは申請を断り、理由を画面に出す：有料の契約が続いている・個別の契約中・その組織が開発した拡張をほかの組織が導入している（退会と同じ判定）。
 2. 猶予 `ORG_DELETION_GRACE_DAYS`（既定7日）の間は、全画面の上部に削除の日時を出し、管理画面は閲覧のみ（409 `org_deletion_scheduled`）、公開サイトは 410。契約の申込もできない。所有者・管理者にメールで知らせる。所有者は猶予の間に取り消せる（取り消しもメールと監査履歴に残る）。
-3. 予定の時刻にジョブ `org.delete` が、ストレージのファイル（素材・公開版・書き出し）→ サイト・素材 → 組織（メンバー・招待・契約の記録・監査履歴を含む）の順に削除し、所有者・管理者に完了を知らせる。組織に属さない記録 `org.deleted`（組織ID と件数だけ）を残す。ジョブは組織に結び付けず、予定が取り消し・変更されていれば何もしない。猶予の間に削除できない理由ができていれば、削除を中止して所有者に知らせる。
-4. メンバーのアカウントとほかの組織のデータは残る。
+3. 予定の時刻にジョブ `org.delete` が、組織・契約・拡張の行をロックして条件を確かめ直し、同じトランザクションで組織を消す（サイト・素材・メンバー・招待・契約の記録・監査履歴を含む）。所有者・管理者に完了を知らせ、組織に属さない記録 `org.deleted`（組織ID と件数だけ）を残す。ジョブは組織に結び付けず、予定が取り消し・変更されていれば何もしない。猶予の間に削除できない理由ができていれば、削除を中止して所有者に知らせる。
+4. ストレージのファイル（素材・公開版・書き出し）は、組織の削除が確定してからジョブ `storage.delete` が消す。消すファイルの一覧はジョブが持ち、保存先が止まっていても、消し終わるまで約1日くり返す。消し終わると、ファイルの名前はジョブの記録からも消える。1時間後には組織とサイトのフォルダーをもう一度調べ、削除の間に届いたファイルと、失敗した公開・書き出しが残したファイルも消す。
+5. メンバーのアカウントとほかの組織のデータは残る。
 
 ### 保持と削除の方針（D-11 の既定案）
 
@@ -791,6 +794,8 @@ select set_config('app.bypass_rls', 'on', true);
 -- 削除の予定
 select id, slug, deletion_requested_at, deletion_scheduled_for from organizations where deletion_scheduled_for is not null;
 select id, status, run_at, attempts, last_error from jobs where type = 'org.delete' and payload->>'orgId' = '<組織ID>';
+-- 消し終わっていないファイル
+select id, status, run_at, attempts, last_error from jobs where type = 'storage.delete' and status <> 'succeeded' and payload::text like '%<組織ID>%';
 -- 書き出し
 select id, status, total_bytes, jsonb_array_length(parts) as parts, error, expires_at from org_exports where org_id = '<組織ID>' order by created_at desc;
 -- 承認
@@ -826,7 +831,7 @@ rollback;
 | `publish.failed` | `site.publish` がサービス側の理由（作成の失敗・時間切れ・実行ファイルなし）で最後まで失敗 | 8章。ストレージ・公開版の実行ファイル。配信中の公開版はそのまま |
 | `cert.api` | `domain.certificate` が配備先の証明書の API の失敗で最後まで失敗 | 8章。配備先の状態と `FLY_API_TOKEN` の権限 |
 | `mail.failed` | `email.send` が最後まで失敗（知らせのメール自体の失敗はログ `ops.alert_mail_failed` だけ） | SMTP の事業者の状態と `SMTP_URL`。下の SQL で失敗したメールを確かめる |
-| `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）・相談の削除（`sales.purge`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
+| `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）・ファイルの削除（`storage.delete`）・相談の削除（`sales.purge`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
 
 知らせないもの（顧客の画面で状態と再送を示しているもの、利用者の操作の結果）：フォームの CRM への送信（9章）、拡張への配送（12章）、DNS の設定待ち、AI の出力の検証・上限、公開前の確認の不合格、利用者による中止。
 

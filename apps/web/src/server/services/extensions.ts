@@ -637,10 +637,12 @@ function officialSiteProblem(builtin: string | null, analytics: { mode?: string 
     throw refusal(409, 'consent_mode_required');
 }
 
-async function loadExtensionWithVersions(tx: Tx, extensionId: string) {
+/** @param hold the extension stays until the transaction ends: its developer cannot delete it meanwhile */
+async function loadExtensionWithVersions(tx: Tx, extensionId: string, hold = false) {
   if (!isUuid(extensionId)) throw notFound('拡張');
   return asSystemWithin(tx, async () => {
-    const [ext] = await tx.select().from(extensions).where(eq(extensions.id, extensionId));
+    const query = tx.select().from(extensions).where(eq(extensions.id, extensionId));
+    const [ext] = await (hold ? query.for('key share') : query);
     if (!ext) throw notFound('拡張');
     const vers = await tx
       .select()
@@ -694,7 +696,7 @@ export async function installExtension(ctx: OrgContext, siteId: string, raw: unk
     return await inOrg(ctx, async (tx) => {
       const site = await assertSite(tx, ctx, siteId);
       await enforceFeature(tx, ctx.orgId, 'extensions');
-      const { ext, vers } = await loadExtensionWithVersions(tx, input.extensionId);
+      const { ext, vers } = await loadExtensionWithVersions(tx, input.extensionId, true);
       if (ext.status !== 'listed') throw refusal(409, 'extension_delisted');
       const target = input.versionId ? usableVersion(vers, input.versionId) : latestUsable(vers);
       if (!target) throw refusal(409, 'no_usable_version');

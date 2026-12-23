@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { deleteFilesOf } from '../../../test/deleted-files';
 import { createOwner, PASSWORD, PNG_1x1, uniqueEmail } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { resetConfigForTests } from '../config';
@@ -88,6 +89,7 @@ describe('契約の終了後のデータの削除', () => {
     await setAccount(owner.org.id, { purgeAfter: new Date(Date.now() - 1000) });
     const r = await purge(owner.org.id);
     expect(r).toMatchObject({ sites: 1, assets: 1 });
+    await deleteFilesOf(db, owner.org.id);
     expect(await getStorage().head(ver!.storageKey)).toBeNull();
     const left = await withSystem(db, async (tx) => ({
       sites: await tx.select().from(sites).where(eq(sites.orgId, owner.org.id)),

@@ -21,7 +21,7 @@ import { fileError, refusal } from '../i18n-errors';
 import { canMakeVariants, makeThumbnail, thumbnailKey, THUMBNAIL_TYPE } from '../publish/images';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { holdOrg, inOrg, requirePermission, type OrgContext } from './context';
 import { safeFilename } from './media';
 
 export const RIGHTS_LABELS: Record<(typeof assetRights.enumValues)[number], string> = {
@@ -131,6 +131,7 @@ export async function replaceAsset(ctx: OrgContext, assetId: string, file: Uploa
   requirePermission(ctx, 'asset.upload');
   const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
+    await holdOrg(tx, ctx.orgId);
     const asset = await loadAsset(tx, ctx, assetId);
     await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
     const [locked] = await tx.select().from(assets).where(eq(assets.id, asset.id)).for('update');

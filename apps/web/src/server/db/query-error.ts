@@ -44,3 +44,9 @@ export function hideQueryValues(err: unknown): void {
 const WRONG_VALUE = new Set(['22P02', '22P05', '22021', '22003', '22007', '22008']);
 export const isWrongValue = (err: unknown): boolean =>
   err instanceof DrizzleQueryError && WRONG_VALUE.has(causeOf(err).code ?? '');
+
+/** The organization was deleted while a request was adding something to it */
+export const isOrgGone = (err: unknown): boolean =>
+  err instanceof DrizzleQueryError &&
+  causeOf(err).code === '23503' &&
+  !!causeOf(err).constraint?.endsWith('_org_id_organizations_id_fk');

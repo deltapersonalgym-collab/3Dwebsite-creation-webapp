@@ -2,12 +2,21 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
   S3ServiceException,
+  type ListObjectsV2CommandOutput,
 } from '@aws-sdk/client-s3';
 import { BucketHistory } from './history';
-import { assertValidKey, type ObjectHead, type ObjectStorage, type StoredObject } from './types';
+import {
+  assertValidFolder,
+  assertValidKey,
+  type ListedObject,
+  type ObjectHead,
+  type ObjectStorage,
+  type StoredObject,
+} from './types';
 
 export interface S3StorageOptions {
   bucket: string;
@@ -101,6 +110,20 @@ export class S3Storage implements ObjectStorage {
   async delete(key: string): Promise<void> {
     assertValidKey(key);
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  async list(folder: string): Promise<ListedObject[]> {
+    assertValidFolder(folder);
+    const files: ListedObject[] = [];
+    let from: string | undefined;
+    do {
+      const page: ListObjectsV2CommandOutput = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: folder, ContinuationToken: from }),
+      );
+      for (const o of page.Contents ?? []) files.push({ key: o.Key!, at: o.LastModified! });
+      from = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (from);
+    return files;
   }
 
   async check(): Promise<void> {
