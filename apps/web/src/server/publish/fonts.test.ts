@@ -9,7 +9,6 @@ import {
   type SiteDocument,
 } from '@mirai/site-schema';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { decompress } from 'wawoff2';
 import { fontStack, isWebFont, pageLang, WEB_FONTS, type WebFont } from '@/site-renderer/fonts';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
 import { fontReader, fontRules } from '../../../test/font-reader';
@@ -17,6 +16,7 @@ import { fontLibrary, type FontLibrary } from '../fonts/library';
 import { packageFonts } from '../fonts/packages';
 import { fontNames } from '../fonts/rename';
 import { featuresOf, glyphsOf } from '../fonts/sfnt';
+import { unpackWoff2 } from '../fonts/woff2';
 import {
   fontsForAll,
   publishFonts,
@@ -91,7 +91,7 @@ function shelf() {
   };
   const letters = async () => {
     const all = new Map<string, Map<number, number>>();
-    for (const [name, file] of files) all.set(name, glyphsOf(Buffer.from(await decompress(file))));
+    for (const [name, file] of files) all.set(name, glyphsOf(await unpackWoff2(file)));
     return all;
   };
   return { files, save, letters };
@@ -347,7 +347,7 @@ describe('typefaces of a published site', () => {
         `<link rel="preload" href="${name}" as="font" type="font/woff2" crossorigin>`,
       );
     for (const file of files.values()) {
-      const names = fontNames(Buffer.from(await decompress(file)));
+      const names = fontNames(await unpackWoff2(file));
       expect(names.get(0)).toMatch(/IBM Corp/);
       expect(names.get(13)).toMatch(/Open Font License/);
       expect(names.get(6)).toMatch(/^vxtech-/);
@@ -362,7 +362,7 @@ describe('typefaces of a published site', () => {
       await publishFonts(bodies(set(doc, { headingFont, bodyFont: 'zen-kaku' })), library, save);
       const moves = new Set<string>();
       for (const file of files.values()) {
-        const font = Buffer.from(await decompress(file));
+        const font = await unpackWoff2(file);
         for (const feature of featuresOf(font, 'GPOS')) moves.add(feature);
         const exchanges = featuresOf(font, 'GSUB');
         for (const feature of ['palt', 'halt', 'chws'])

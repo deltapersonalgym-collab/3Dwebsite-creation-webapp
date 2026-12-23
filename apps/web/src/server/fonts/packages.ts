@@ -9,6 +9,7 @@ import type { FontSource } from './library';
 import { fontNames, OPEN_FONT_LICENCE, renameFont } from './rename';
 import { averageWidth, glyphsOf } from './sfnt';
 import { charactersOf, LATIN_SLICES, slicesFor } from './slices';
+import { unpackWoff2 } from './woff2';
 
 /**
  * The typefaces straight from their npm packages: for development and tests, and for the script that packs
@@ -24,8 +25,7 @@ export const wasmFile = () => inPackages('harfbuzzjs/dist/harfbuzz-subset.wasm')
 
 export async function plainTrueType(font: Buffer): Promise<Buffer> {
   if (font.toString('latin1', 0, 4) !== 'wOF2') return font;
-  const { default: wawoff2 } = await import('wawoff2');
-  return Buffer.from(await wawoff2.decompress(font));
+  return unpackWoff2(font);
 }
 
 /** One cut with everything the renderer can use, under a name of our own. */

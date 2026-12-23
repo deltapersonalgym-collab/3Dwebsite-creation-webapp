@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { SiteDocument, SiteLang } from '@mirai/site-schema';
-import { compress } from 'wawoff2';
 import {
   FONTS_VERSION,
   isWebFont,
@@ -19,6 +18,7 @@ import { answersFor, cutFor, fontFace, standIns, weightSpans } from '../fonts/cs
 import type { FaceId } from '../fonts/families';
 import type { FontLibrary } from '../fonts/library';
 import type { Ranges } from '../fonts/slices';
+import { packWoff2 } from '../fonts/woff2';
 
 /**
  * The typefaces of a published site, cut to the letters on its pages.
@@ -400,7 +400,7 @@ async function write(
   const address = await save(`${name}.woff2`, async () => {
     // Packing keeps the process busy for some 100 ms. The worker has other jobs, too
     await nextTurn();
-    return Buffer.from(await compress(await library.cut(face, sorted)));
+    return packWoff2(await library.cut(face, sorted));
   });
   return { address, letters };
 }

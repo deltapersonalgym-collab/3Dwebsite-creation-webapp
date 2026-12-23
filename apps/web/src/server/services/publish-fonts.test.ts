@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { decompress } from 'wawoff2';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { fontRules } from '../../../test/font-reader';
@@ -10,6 +9,7 @@ import { withSystem } from '../db/tenant';
 import { fontLibrary, type FontLibrary } from '../fonts/library';
 import { packageFonts } from '../fonts/packages';
 import { glyphsOf } from '../fonts/sfnt';
+import { unpackWoff2 } from '../fonts/woff2';
 import { JobWorker } from '../jobs/worker';
 import { RENDERER_VERSION } from '../publish/render';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
@@ -92,7 +92,7 @@ describe('publishing a site with typefaces of its own', () => {
       expect(res.status).toBe(200);
       expect(res.headers.get('content-type')).toBe('font/woff2');
       expect(res.headers.get('cache-control')).toContain('immutable');
-      const font = Buffer.from(await decompress(new Uint8Array(await res.arrayBuffer())));
+      const font = await unpackWoff2(new Uint8Array(await res.arrayBuffer()));
       for (const c of glyphsOf(font).keys()) letters.add(c);
     }
     for (const letter of '灯台デザイン') expect(letters).toContain(letter.codePointAt(0));
