@@ -277,7 +277,8 @@ export function nearestWeight(weights: readonly number[], weight: number): numbe
 export const letterWidth = (font: FontFamily): number =>
   isWebFont(font) ? (setOf(font).width ?? 1) : 1;
 export const setsKanaWide = (font: FontFamily, where: 'headings' | 'text'): boolean => {
-  const wide = isWebFont(font) ? setOf(font).wideKana : undefined;
+  // The typefaces of the devices can set headings tight
+  const wide = isWebFont(font) ? setOf(font).wideKana : 'text';
   return wide === 'everywhere' || wide === where;
 };
 

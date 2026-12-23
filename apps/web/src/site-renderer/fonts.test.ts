@@ -110,6 +110,6 @@ describe('sets of web typefaces', () => {
       'shippori',
     ]);
     for (const font of SYSTEM_FONTS)
-      expect([setsKanaWide(font, 'headings'), setsKanaWide(font, 'text')]).toEqual([false, false]);
+      expect([setsKanaWide(font, 'headings'), setsKanaWide(font, 'text')]).toEqual([false, true]);
   });
 });

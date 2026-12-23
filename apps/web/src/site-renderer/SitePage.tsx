@@ -48,7 +48,7 @@ export function themeStyle(ctx: RenderContext): CSSProperties {
     ...(headingScale ? { '--site-heading-scale': headingScale } : {}),
     ...(headingTracking !== undefined ? { '--site-heading-tracking': `${headingTracking}em` } : {}),
     ...(setsKanaWide(headingFont, 'headings') ? { '--site-heading-kana': "'palt' 0" } : {}),
-    ...(setsKanaWide(bodyFont, 'text') ? { '--site-body-kana': "'palt' 0" } : {}),
+    ...(setsKanaWide(bodyFont, 'text') ? {} : { '--site-body-kana': "'palt'" }),
     // What visitors write is in no typeface that was cut to the letters of the page
     ...(isWebFont(bodyFont) ? { '--site-field-font': deviceStack(bodyFont, page.lang) } : {}),
   } as CSSProperties;

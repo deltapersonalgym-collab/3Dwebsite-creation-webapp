@@ -16,13 +16,15 @@
   color: var(--site-text);
   font-family: var(--site-body-font);
   font-size: var(--site-base-size);
-  font-feature-settings: var(--site-body-kana, 'palt');
+  font-feature-settings: var(--site-body-kana, 'palt' 0);
   line-height: 1.85;
   line-break: strict;
   overflow-wrap: anywhere;
   word-break: normal;
   /* The gap between Japanese and Latin letters, also where nobody has typed a space */
   text-autospace: normal;
+  /* A bracket at the start of a line stands at the edge */
+  text-spacing-trim: trim-start;
   -webkit-font-smoothing: antialiased;
   --site-line: color-mix(in srgb, var(--site-text) 14%, transparent);
   --site-pad: 32px;
@@ -107,6 +109,8 @@ h1.site-heading {
   word-break: keep-all;
 }
 .site-root:lang(ko) {
+  /* Korean writes its spaces itself: "3D는" is one word */
+  text-autospace: no-autospace;
   word-break: keep-all;
   line-break: auto;
 }
@@ -477,7 +481,7 @@ h1.site-heading {
   font-weight: 400;
 }
 .site-specs td {
-  font-feature-settings: var(--site-body-kana, 'palt'), 'tnum';
+  font-feature-settings: var(--site-body-kana, 'palt' 0), 'tnum';
 }
 
 /* Pictures */
@@ -1471,12 +1475,22 @@ h1.site-heading {
     align-items: var(--va-m, end);
     padding-bottom: 48px;
   }
-  /* A close-up can fill the whole phone, so the text brings its own ground */
+  /* A close-up can fill the whole phone, so the text brings its own ground, soft at both ends */
   .site-story[data-mobile='backdrop'] .site-container::before {
     content: '';
     position: absolute;
     z-index: -1;
-    inset: -72px 0 -48px;
+    inset: -72px 0 -132px;
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--site-bg) 84px calc(100% - 108px),
+      transparent
+    );
+  }
+  /* The picture ends together with the last text */
+  .site-story[data-mobile='backdrop'] > .site-section:last-child .site-container::before {
+    bottom: -48px;
     background: linear-gradient(to bottom, transparent, var(--site-bg) 84px);
   }
   /* The lower edge belongs to the site's own buttons */

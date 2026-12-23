@@ -95,9 +95,29 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+/*
+ * Japanese labels and headings are set tight. Running text keeps the room after commas and full stops, and
+ * a bracket at the start of a line stands at the edge.
+ */
 body:lang(ja) {
   font-feature-settings: 'palt';
   line-break: strict;
+}
+body:lang(ja)
+  :is(
+    p,
+    dd,
+    small,
+    figcaption,
+    .adm-sub,
+    .adm-alert,
+    .legal li,
+    .pricing-all li,
+    .vx-toast,
+    .vx-band
+  ):not(.site-root *) {
+  font-feature-settings: normal;
+  text-spacing-trim: trim-start;
 }
 /* No single character on the last line, and Japanese breaks between phrases */
 p {
@@ -107,7 +127,9 @@ p {
 body:lang(ja) p:not(.site-root *) {
   word-break: auto-phrase;
 }
+/* Korean writes its spaces itself: "3D는" is one word */
 body:lang(ko) {
+  text-autospace: no-autospace;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
