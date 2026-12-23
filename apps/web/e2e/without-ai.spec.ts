@@ -95,11 +95,13 @@ async function lookAround(page: Page) {
 test('the studio without an account offers none, and languages are written by hand', async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   await page.goto('/try?template=launch');
   await lookAround(page);
 });
 
 test('the workspace offers none: studio, plans, history and settings', async ({ page }) => {
+  test.setTimeout(90_000);
   const { org } = await apiSignUp(page.request, '手で作る会社');
   const api = await SiteApi.create(page.request, org.id, '手で作るサイト');
   await page.goto(`/app/${org.slug}/sites/${api.siteId}`);

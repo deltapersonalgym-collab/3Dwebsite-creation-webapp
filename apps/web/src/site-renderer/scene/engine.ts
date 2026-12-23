@@ -450,6 +450,8 @@ export function createEngine(
 
   let visible = true;
   let raf = 0;
+  /** Set while the page has its turn between two frames, see rest(). */
+  let resting: ReturnType<typeof setTimeout> | null = null;
   let last = performance.now();
   let clock = 0;
   let dirty = true;
@@ -553,7 +555,7 @@ export function createEngine(
     raf = 0;
     if (disposed) return;
     const elapsed = now - last;
-    const dt = Math.min(0.1, Math.max(0, elapsed) / 1000);
+    const dt = Math.min(slow ? 0.25 : 0.1, Math.max(0, elapsed) / 1000);
     last = now;
     clock += settings.motion ? dt : 0;
     const s = settings.scene;
@@ -562,11 +564,14 @@ export function createEngine(
 
     // Hands on the scene stop the turning; it picks up again after they let go
     const touched = now - user.at < 160 || Math.abs(user.vy) > 4;
+    /** Somebody waits for this movement: it answers a hand or a step of the page. */
+    let awaited = touched;
     const rpm = settings.motion && s.motion.autoRotate && !touched ? s.motion.rotateSpeed : 0;
+    const circling = rpm > 0 && s.preset === 'spatial_exhibit';
     if (rpm > 0 && s.preset === 'product_turntable') {
       turntable.rotation.y = (turntable.rotation.y + rpm * 2 * Math.PI * (dt / 60)) % (2 * Math.PI);
       turned = true;
-    } else if (rpm > 0 && s.preset === 'spatial_exhibit') {
+    } else if (circling) {
       const delta = rpm * 360 * (dt / 60);
       orbit += delta;
       goal = { ...goal, azimuth: goal.azimuth + delta };
@@ -587,7 +592,7 @@ export function createEngine(
       const drag = Math.pow(0.04, dt);
       user.vy *= drag;
       user.vp *= drag;
-      moving = true;
+      moving = awaited = true;
     }
 
     const k = settings.motion
@@ -603,8 +608,12 @@ export function createEngine(
         arrived = false;
       } else view[key] = goal[key];
     }
-    if (!arrived) moving = true;
-    if (settle(k)) turned = true;
+    if (!arrived) {
+      moving = true;
+      // The circling camera is always on its way
+      awaited ||= stepping || !circling;
+    }
+    if (settle(k)) turned = awaited = true;
     else if (arrived) {
       stepping = false;
       if (!turntable.rotation.y) halting = false;
@@ -638,12 +647,10 @@ export function createEngine(
 
     if (moving || dirty) draw();
     if (visible && moving) {
-      raf = requestAnimationFrame(frame);
-      if (elapsed > 26 && elapsed < 400) slowFrames++;
-      else slowFrames = Math.max(0, slowFrames - 1);
-      if (slowFrames > 14 && resolution > 0.6) {
-        slowFrames = 0;
-        nextResolution = Math.max(0.6, resolution - 0.15);
+      if (slow && !awaited) rest();
+      else {
+        raf = requestAnimationFrame(frame);
+        pace(elapsed);
       }
       if (idle) clearTimeout(idle);
       idle = null;
@@ -651,7 +658,7 @@ export function createEngine(
       // At rest there is time for every pixel
       idle = setTimeout(() => {
         idle = null;
-        if (disposed || raf) return;
+        if (disposed || raf || resting) return;
         restore = resolution;
         nextResolution = 1;
         draw();
@@ -661,17 +668,49 @@ export function createEngine(
   /** Resolution to return to when the picture starts moving again. */
   let restore = 1;
 
+  /** Lowers the resolution while frames take too long. */
+  function pace(ms: number) {
+    if (ms > 26 && ms < 400) slowFrames++;
+    else slowFrames = Math.max(0, slowFrames - 1);
+    if (slowFrames <= 14 || resolution <= 0.6) return;
+    slowFrames = 0;
+    nextResolution = Math.max(0.6, resolution - 0.15);
+  }
+
+  /**
+   * A processor that draws holds up everything else on the page. What only moves by itself therefore takes half of the
+   * time at most: after a frame the page has as long as the frame took.
+   */
+  function rest() {
+    const began = performance.now();
+    // This runs once the frame has been painted, which is where the time goes
+    resting = setTimeout(() => {
+      const took = performance.now() - began;
+      pace(took);
+      resting = setTimeout(() => {
+        resting = null;
+        if (visible && !disposed) raf = requestAnimationFrame(frame);
+      }, took);
+    });
+  }
+
   function kick() {
     // Until everything is there the page keeps its picture, and nothing is drawn
-    if (!raf && ready && visible && !disposed) {
+    if (raf || !ready || !visible || disposed) return;
+    if (resting) {
+      // The movement goes on in a moment. Only a new picture does not wait for that
+      if (!dirty) return;
+      clearTimeout(resting);
+      resting = null;
+    } else {
       if (restore < 1) {
         nextResolution = restore;
         restore = 1;
         dirty = true;
       }
       last = performance.now();
-      raf = requestAnimationFrame(frame);
     }
+    raf = requestAnimationFrame(frame);
   }
 
   /* ---- content ---- */
@@ -1294,6 +1333,7 @@ export function createEngine(
     dispose() {
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
+      if (resting) clearTimeout(resting);
       if (idle) clearTimeout(idle);
       if (lostTimer) clearTimeout(lostTimer);
       canvas.removeEventListener('webglcontextlost', onContextLost);
