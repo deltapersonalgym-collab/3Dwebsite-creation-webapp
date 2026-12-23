@@ -7,13 +7,16 @@ import {
 import { expect, test, type BrowserContext, type Cookie, type Page } from '@playwright/test';
 import { buildTestGlb } from '../test/glb';
 import { PNG_1x1 } from '../test/factories';
-import { Studio } from './studio';
+import { Studio, write } from './studio';
 import {
   apiSignUp,
+  ask3d,
   expectNoHorizontalOverflow,
   expectUsable,
+  layoutShift,
   replaceAsset,
   SiteApi,
+  trackLayoutShift,
   uploadAsset,
   withE2eDb,
 } from './helpers';
@@ -60,6 +63,7 @@ test.beforeAll(async ({ playwright }, testInfo) => {
 
 async function login(context: BrowserContext) {
   await context.addCookies(fx.cookies);
+  await ask3d(context);
 }
 
 /** 3系統のページを持つサイトを作る */
@@ -122,20 +126,6 @@ async function sceneSite(page: Page, name: string) {
 }
 
 const sceneEl = (page: Page) => page.locator('.site-scene');
-/** 利用者の操作によらないレイアウトのずれ（CLS の合計）を記録する */
-async function trackLayoutShift(context: BrowserContext) {
-  await context.addInitScript(() => {
-    const w = window as unknown as { __cls: number };
-    w.__cls = 0;
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[])
-        if (!e.hadRecentInput) w.__cls += e.value;
-    }).observe({ type: 'layout-shift', buffered: true });
-  });
-}
-const layoutShift = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __cls: number }).__cls);
-
 /** スタジオのプレビュー内の3D（スマホ幅では編集欄の下にあるので、見える位置まで送ると読み込まれる） */
 async function previewScene(page: Page) {
   const scene = page.getByTestId('preview').locator('.site-scene');
@@ -281,6 +271,133 @@ test('WebGL が使えない環境では代替画像・説明・CTAで閲覧で�
   await expectNoHorizontalOverflow(page);
 });
 
+/** Counts frames in which the 3D canvas was emptied and shown before it was drawn again. */
+function watchEmptiedCanvas() {
+  const counts = { shown: 0, frames: 0, resized: 0 };
+  (window as unknown as { __canvas: typeof counts }).__canvas = counts;
+  let empty = false;
+  for (const key of ['width', 'height'] as const) {
+    const size = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, key)!;
+    Object.defineProperty(HTMLCanvasElement.prototype, key, {
+      ...size,
+      // Setting the size of a canvas clears it, even when the size stays the same
+      set(this: HTMLCanvasElement, value: number) {
+        size.set!.call(this, value);
+        if (!this.classList.contains('site-scene__canvas')) return;
+        empty = true;
+        counts.resized++;
+      },
+    });
+  }
+  const gl = WebGL2RenderingContext.prototype as unknown as Record<
+    string,
+    (...args: unknown[]) => unknown
+  >;
+  for (const key of [
+    'drawArrays',
+    'drawElements',
+    'drawArraysInstanced',
+    'drawElementsInstanced',
+  ]) {
+    const draw = gl[key]!;
+    gl[key] = function (this: unknown, ...args: unknown[]) {
+      empty = false;
+      return draw.apply(this, args);
+    };
+  }
+  // A message sent from an animation frame arrives after that frame has been painted
+  const painted = new MessageChannel();
+  painted.port1.onmessage = () => {
+    if (!document.querySelector('[data-scene-state="ready"]')) return;
+    counts.frames++;
+    if (empty) counts.shown++;
+  };
+  const tick = () => {
+    painted.port2.postMessage(0);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+test('the 3D canvas is never shown empty while its size changes', async ({ page, context }) => {
+  await login(context);
+  const { base } = await sceneSite(page, 'Canvas size');
+  await page.addInitScript(watchEmptiedCanvas);
+  await page.goto(`${base}/r1`);
+  await ready(page);
+  const { width, height } = page.viewportSize()!;
+  for (let i = 1; i <= 6; i++) {
+    await page.setViewportSize({ width: width - i * 10, height: height - i * 6 });
+    await page.waitForTimeout(250);
+  }
+  const counts = await page.evaluate(
+    () =>
+      (window as unknown as { __canvas: { shown: number; frames: number; resized: number } })
+        .__canvas,
+  );
+  expect(counts.resized).toBeGreaterThan(0);
+  expect(counts.frames).toBeGreaterThan(6);
+  expect(counts.shown).toBe(0);
+});
+
+test('the light follows the pointer, and rests when motion is reduced', async ({
+  page,
+  context,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'Without a pointer the light moves with the page');
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, 'Light');
+  const { document } = await site.draft();
+  await site.edit([
+    {
+      op: 'set_scene',
+      pageId: document.pages[0]!.id,
+      scene: {
+        ...createScene('product_turntable', 'Light'),
+        motion: { autoRotate: false, rotateSpeed: 0, scrollLinked: false },
+        lighting: { preset: 'noir', intensity: 1, follow: true },
+        objects: [
+          {
+            id: 'obj_ball000001',
+            source: { kind: 'catalog', key: 'sphere' },
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            material: { kind: 'gloss', color: '#101010' },
+          },
+        ],
+      },
+    },
+  ]);
+  await page.goto(`/preview/${fx.org.slug}/${site.siteId}`);
+  await ready(page);
+  const canvas = sceneEl(page).locator('canvas');
+  /** The picture once two in a row are the same. */
+  const picture = async () => {
+    let last = await canvas.screenshot();
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(250);
+      const next = await canvas.screenshot();
+      if (next.equals(last)) return next;
+      last = next;
+    }
+    throw new Error('The picture never came to rest');
+  };
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width * 0.1, height * 0.1);
+  const left = await picture();
+  await page.mouse.move(width * 0.9, height * 0.7);
+  await expect.poll(async () => (await picture()).equals(left)).toBe(false);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(sceneEl(page)).toHaveAttribute('data-motion', 'off');
+  const resting = await picture();
+  await page.mouse.move(width * 0.1, height * 0.1);
+  await page.waitForTimeout(400);
+  expect((await picture()).equals(resting)).toBe(true);
+});
+
 test('GLB を差し替えると最新版に追従し、版を固定したページは変わらない。読込失敗は代替画像', async ({
   page,
   context,
@@ -356,34 +473,296 @@ test('スタジオで回転を半分にする（対象は回転速度だけ）�
   const studio = new Studio(page);
   await studio.selectPage('リングライト R1', 'r1');
   const form = await studio.sceneForm();
-  // 3D を選んで開いたときは詳しい設定が最初から開いている
-  const speed = form.getByLabel('回転速度（回/分）');
+  const speed = form.getByRole('spinbutton', { name: '回転速度（回/分）' });
   await expect(speed).toBeVisible();
   await expect(speed).toHaveValue('6');
-  await speed.fill('3');
-  await form.getByRole('button', { name: '3D演出を保存' }).click();
-  const status = studio.ok;
-  await expect(status).toContainText('「リングライト R1」の3D演出の回転速度を変更');
-  // 変更は1件だけ（知らせの変更の一覧に区切りがない）
-  await expect(status.locator('.vx-toast__changes')).toContainText('回転速度');
-  await expect(status.locator('.vx-toast__changes')).not.toContainText('、');
-  await expect(await previewScene(page)).toHaveAttribute('data-rotate-rpm', '3', {
-    timeout: 15_000,
-  });
+  // 3Dを選んでいる間は、向きを直せるように止まっている
+  const scene = await previewScene(page);
+  await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 15_000 });
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '0');
+  const before = (await site.draft()).revision.number;
+  await write(speed, '3');
+  // 動きを変えると、新しい速さでしばらく回って見せる
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '3');
+  await studio.revision(before + 1);
+  await studio.saved();
+  // 履歴に1つの版として残り、変わった所は回転速度の1件だけ
+  await studio.open('履歴');
+  const newest = page.getByLabel('版の履歴').locator(':scope > li').first();
+  await expect(newest).toContainText('「リングライト R1」の3D演出の回転速度を変更');
+  await newest.locator('.vx-history__open').click();
+  const changes = newest.getByRole('list', { name: `版${before + 1}で変わったところ` });
+  await expect(changes.getByRole('listitem')).toHaveCount(1);
+  await expect(changes.getByRole('listitem')).toContainText('回転速度');
+  await studio.closeSheets();
+  // その後はまた止まる。「動きを確認」では、公開したときと同じように回る
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '0');
+  await studio.play();
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '3');
+  await studio.stopPlaying();
+  await expect(scene).toHaveAttribute('data-rotate-rpm', '0');
   const latest = await site.draft();
   const prod = (latest.document.pages as unknown as SitePageDef[]).find((p) => p.slug === 'r1')!;
   expect(prod.scene!.motion.rotateSpeed).toBe(3);
   expect(prod.scene!.model!.animation).toEqual({ autoplay: true });
 
   // ブランドの主色を変えるとプレビューに反映される
-  await studio.openRight('デザイン');
-  await page.getByLabel('主色（ボタン・リンク）').fill('#0f766e');
-  await page.getByRole('button', { name: 'デザインを保存' }).click();
-  await expect(status).toContainText('デザインの主色を変更');
+  const design = await studio.open('デザイン');
+  await write(design.getByLabel('主色', { exact: true }), '#0f766e');
+  await studio.revision(before + 2);
+  await studio.saved();
   await expect(page.getByTestId('preview').locator('.site-root')).toHaveCSS(
     '--site-primary',
     '#0f766e',
   );
+});
+
+test('3Dモデルがなくても、内蔵の部品を足し、つかんで動かし、1つずつ取り消せる', async ({
+  page,
+  context,
+}) => {
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, '部品で作る3D');
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  const objects = async () => {
+    const d = await site.draft();
+    const home = (d.document.pages as unknown as SitePageDef[])[0]!;
+    return { number: d.revision.number, all: home.scene?.objects ?? [] };
+  };
+  const { number: start } = await objects();
+
+  // 3Dのないページに「箱」を足すと、3Dができて、足した部品が選ばれる
+  const add = await studio.open('追加');
+  await add.getByRole('radio', { name: '3D', exact: true }).click();
+  await add
+    .getByRole('region', { name: '立体', exact: true })
+    .getByRole('button', { name: '箱', exact: true })
+    .click();
+  await studio.revision(start + 1);
+  await studio.saved();
+  await studio.closeSheets();
+  const [box] = (await objects()).all;
+  expect(box!.source).toEqual({ kind: 'catalog', key: 'box' });
+  const scene = await previewScene(page);
+  await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 15_000 });
+  await expect(page.getByRole('toolbar', { name: '箱の操作' })).toBeVisible();
+
+  // 矢印のない所では部品そのものをつかめる。つかめる所では、カーソルが変わる
+  const stage = scene.locator('.site-scene__stage');
+  const area = (await scene.locator('.site-scene__canvas').boundingBox())!;
+  let [x, y] = [0, 0];
+  await expect(async () => {
+    for (const [dx, dy] of [
+      [-60, 40],
+      [30, 30],
+      [-45, 30],
+    ] as const) {
+      [x, y] = [area.x + area.width / 2 + dx, area.y + area.height / 2 + dy];
+      await page.mouse.move(x - 2, y);
+      await page.mouse.move(x, y);
+      if ((await stage.evaluate((e) => getComputedStyle(e).cursor)) === 'move') return;
+    }
+    throw new Error('the box cannot be taken hold of');
+  }).toPass({ timeout: 15_000 });
+
+  // 床に立つ部品は、床に沿って動く。途中では保存せず、離したときに1つの版になる
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 6, { steps: 6 });
+  expect((await objects()).number).toBe(start + 1);
+  await page.mouse.up();
+  await studio.revision(start + 2);
+  const dragged = (await objects()).all[0]!;
+  expect(dragged.position[0]).toBeGreaterThan(box!.position[0] + 0.1);
+  expect(dragged.position[1]).toBe(box!.position[1]);
+  expect({ ...dragged, position: null }).toEqual({ ...box, position: null });
+
+  // 矢印キーで少しずつ。続けて押した分は1つの版
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await studio.revision(start + 3);
+  await studio.saved();
+  const nudged = (await objects()).all[0]!;
+  expect(nudged.position[0]).toBeCloseTo(dragged.position[0] + 0.1, 2);
+
+  // Rings around the object turn it where it stands
+  await page.keyboard.press('e');
+  let ring: [number, number] | null = null;
+  await expect(async () => {
+    for (let dx = 8; dx < area.width / 2 && !ring; dx += 5)
+      for (const side of [1, -1]) {
+        const at: [number, number] = [x + 60 + dx * side, y];
+        await page.mouse.move(...at);
+        if ((await stage.evaluate((e) => getComputedStyle(e).cursor)) === 'pointer') ring ??= at;
+      }
+    expect(ring).not.toBeNull();
+  }).toPass({ timeout: 15_000 });
+  await page.mouse.move(...ring!);
+  await page.mouse.down();
+  await page.mouse.move(ring![0] + 24, ring![1] + 40, { steps: 6 });
+  await page.mouse.up();
+  await studio.revision(start + 4);
+  await studio.saved();
+  const turned = (await objects()).all[0]!;
+  const angles = (o: typeof turned) => o.rotation.map((v, i) => Math.abs(v - nudged.rotation[i]!));
+  expect(Math.max(...angles(turned))).toBeGreaterThan(5);
+  expect([turned.position[0], turned.position[2]]).toEqual([
+    nudged.position[0],
+    nudged.position[2],
+  ]);
+
+  // 消しても、取り消せば元の場所に戻る。その前の操作も1つずつ取り消せる
+  await page.keyboard.press('Delete');
+  await studio.revision(start + 5);
+  expect((await objects()).all).toEqual([]);
+  for (const [n, before] of [turned, nudged, dragged, box].entries()) {
+    await studio.undo();
+    await studio.revision(start + 6 + n);
+    expect((await objects()).all).toEqual([before]);
+  }
+});
+
+test('a copy made right after a step with the arrow keys keeps the step', async ({
+  page,
+  context,
+}) => {
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, '続けて操作', { template: 'launch' });
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  const objects = async () => {
+    const pages = (await site.draft()).document.pages as unknown as SitePageDef[];
+    return pages[0]!.scene!.objects!;
+  };
+  const before = await objects();
+  const row = (await studio.open('構成')).locator('.vx-rows--scene [data-layer-row]');
+  await row.first().click();
+  await row.nth(1).click();
+  await studio.closeSheets();
+  await expect(await previewScene(page)).toHaveAttribute('data-scene-state', 'ready', {
+    timeout: 15_000,
+  });
+  // The arrow keys belong to the list as long as it has the focus
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ControlOrMeta+d');
+  await expect.poll(async () => (await objects()).length).toBe(before.length + 1);
+
+  const after = await objects();
+  const [old, moved] = [before[0]!, after.find((o) => o.id === before[0]!.id)!];
+  const copy = after.find((o) => before.every((b) => b.id !== o.id))!;
+  const steps = moved.position.map((v, i) => Math.abs(v - old.position[i]!));
+  expect(Math.max(...steps)).toBeCloseTo(0.05, 3);
+  expect(copy.position[0]).toBeCloseTo(moved.position[0] + 0.4, 2);
+  expect(copy.position[2]).toBeCloseTo(moved.position[2] + 0.4, 2);
+});
+
+test('fingers on the selected 3D move the 3D, not the page: one an object, two the camera', async ({
+  browser,
+  baseURL,
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'desktop', 'The gestures of a touch screen');
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    locale: 'ja-JP',
+  });
+  await login(context);
+  const page = await context.newPage();
+  const site = await SiteApi.create(page.request, fx.org.id, '指で動かす3D');
+  const { document } = await site.draft();
+  const scene = createScene('product_turntable', '箱');
+  await site.edit([
+    {
+      op: 'set_scene',
+      pageId: document.pages[0]!.id,
+      scene: {
+        ...scene,
+        objects: [
+          {
+            id: 'obj_box0000001',
+            source: { kind: 'catalog', key: 'box' },
+            position: [0, 0.5, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          },
+        ],
+      },
+    },
+  ]);
+  const saved = async () => {
+    const d = await site.draft();
+    const { scene } = (d.document.pages as unknown as SitePageDef[])[0]!;
+    return { number: d.revision.number, scene: scene! };
+  };
+  const { number: start, scene: before } = await saved();
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  await studio.ready();
+  const preview = await previewScene(page);
+  await expect(preview).toHaveAttribute('data-scene-state', 'ready', { timeout: 15_000 });
+  const area = (await preview.locator('.site-scene__canvas').boundingBox())!;
+  const middle: [number, number] = [area.x + area.width / 2, area.y + area.height / 2];
+  const cdp = await context.newCDPSession(page);
+  type Point = [x: number, y: number];
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: Point[]) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+  /** Every finger goes from its first to its second place. */
+  const gesture = async (...fingers: [from: Point, to: Point][]) => {
+    for (let n = 1; n <= fingers.length; n++)
+      await touch('touchStart', ...fingers.slice(0, n).map(([from]) => from));
+    for (let i = 1; i <= 8; i++)
+      await touch(
+        'touchMove',
+        ...fingers.map(
+          ([a, b]): Point => [a[0] + ((b[0] - a[0]) * i) / 8, a[1] + ((b[1] - a[1]) * i) / 8],
+        ),
+      );
+    await touch('touchEnd');
+  };
+  const scrolled = () =>
+    page.locator('.vx-scroll').evaluate((pane) => pane.scrollTop + window.scrollY);
+  const at = await scrolled();
+
+  await page.touchscreen.tap(middle[0] + 14, middle[1] + 14);
+  await expect(page.getByRole('toolbar', { name: '箱の操作' })).toBeVisible();
+  await gesture([
+    [middle[0] + 14, middle[1] + 14],
+    [middle[0] + 14, middle[1] + 74],
+  ]);
+  await studio.revision(start + 1);
+  const { scene: moved } = await saved();
+  expect(moved.objects![0]!.position).not.toEqual(before.objects![0]!.position);
+  expect({ ...moved, objects: null, stage: null }).toEqual({
+    ...before,
+    objects: null,
+    stage: null,
+  });
+  expect(await scrolled()).toBe(at);
+
+  // Two fingers that part bring the camera closer, whatever is selected
+  await gesture(
+    [
+      [middle[0] - 30, middle[1]],
+      [middle[0] - 60, middle[1]],
+    ],
+    [
+      [middle[0] + 30, middle[1]],
+      [middle[0] + 60, middle[1]],
+    ],
+  );
+  await studio.revision(start + 2);
+  const { scene: closer } = await saved();
+  const distance = (s: typeof closer) => s.mobile?.distance ?? s.camera.distance;
+  expect(distance(closer) / distance(moved)).toBeCloseTo(0.5, 1);
+  expect(closer.objects).toEqual(moved.objects);
+  expect(await scrolled()).toBe(at);
+  await context.close();
 });
 
 test('旧スキーマ（v1）のサイトを開き、編集して現行版で保存できる', async ({ page, context }) => {
@@ -408,15 +787,19 @@ test('旧スキーマ（v1）のサイトを開き、編集して現行版で保
   expect((await site.draft()).migratedFrom).toBe(1);
 
   await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
-  await expect(page.getByText('旧形式（v1）のデータを現在の形式で読み込みました')).toBeVisible();
+  await expect(
+    page.getByText('以前の形式で作られたサイトを、今の形式に直して開きました。'),
+  ).toBeVisible();
   const studio = new Studio(page);
   await studio.selectPage('リングライト R1', 'r1');
-  await studio.closeLeft();
+  await studio.closeSheets();
   await expect(await previewScene(page)).toHaveAttribute('data-using-model', 'true', {
     timeout: 15_000,
   });
+  const before = (await site.draft()).revision.number;
   await studio.editSection(0, '見出し', 'リングライト R1（改訂）');
-  await expect(studio.ok).toContainText('保存しました');
+  await studio.revision(before + 1);
+  await studio.saved();
 
   const after = await site.draft();
   expect(after.migratedFrom).toBeNull();
@@ -427,5 +810,6 @@ test('旧スキーマ（v1）のサイトを開き、編集して現行版で保
   expect(p.scene!.display).toEqual({ desktop: 'banner', mobile: 'banner' });
   // 再読込後も現行形式のまま表示できる
   await page.reload();
-  await expect(page.getByText('旧形式（v1）')).toHaveCount(0);
+  await studio.ready();
+  await expect(page.getByText('以前の形式で作られたサイト')).toHaveCount(0);
 });

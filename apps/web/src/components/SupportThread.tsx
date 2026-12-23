@@ -6,6 +6,7 @@ import { formatDateTime } from '@/i18n/format';
 import type { UiLocale } from '@/i18n/locales';
 import type { MessageKey } from '@/i18n/t';
 import { ApiError } from '@/lib/api-client';
+import { RequestIds } from '@/lib/request-ids';
 
 export interface SupportMessage {
   id: string;
@@ -27,11 +28,9 @@ export const SUPPORT_STATUS: Record<SupportStatus, { labelKey: MessageKey; cls: 
 export const supportTime = (s: string, locale: UiLocale = 'ja') =>
   formatDateTime(s, locale, { style: 'medium' });
 
-const newRequestId = () => `req_${crypto.randomUUID().replace(/-/g, '')}`;
-
 /**
  * 問い合わせのやり取りと返信の欄（顧客・運営者の画面で共通）。
- * 返信の再送（通信の失敗・二度押し）は同じ requestId で送り、1件にまとめる。
+ * 同じ返信の再送（通信の失敗・二度押し）は同じ requestId で送り、1件にまとめる。
  */
 export function SupportThread({
   messages,
@@ -52,39 +51,44 @@ export function SupportThread({
   const t = useT();
   const locale = useLocale();
   const [body, setBody] = useState('');
-  const [requestId, setRequestId] = useState(newRequestId);
+  const [requestIds] = useState(() => new RequestIds());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <div className="adm-stack">
+    <>
       <ol className="support__thread" aria-label={t('org.support.thread')}>
         {messages.map((m) => (
           <li
             key={m.id}
-            className={`adm-card support__msg-card${m.authorKind === 'operator' ? ' support__msg--operator' : ''}`}
+            className={`support__item${m.authorKind === 'operator' ? ' support__msg--operator' : ''}`}
           >
-            <div className="adm-row" style={{ justifyContent: 'space-between' }}>
+            <div className="support__who">
               <strong>
                 {m.authorKind === 'operator' ? t('org.support.operator') : m.authorName}
               </strong>
-              <span className="adm-muted">{supportTime(m.createdAt, locale)}</span>
+              <time className="adm-meta" dateTime={m.createdAt}>
+                {supportTime(m.createdAt, locale)}
+              </time>
             </div>
             <p className="support__msg">{m.body}</p>
           </li>
         ))}
       </ol>
-      {closedNote && status === 'closed' ? <p className="adm-muted">{closedNote}</p> : null}
-      {(!closedNote || status !== 'closed') && (
+      {closedNote && status === 'closed' ? (
+        <div className="support__reply">
+          <p className="adm-muted support__msg">{closedNote}</p>
+        </div>
+      ) : (
         <form
-          className="adm-stack"
+          className="support__reply"
           onSubmit={async (e) => {
             e.preventDefault();
             setPending(true);
             setError(null);
             try {
-              await onReply(body, requestId);
+              await onReply(body, requestIds.idFor(body));
+              requestIds.done();
               setBody('');
-              setRequestId(newRequestId());
             } catch (err) {
               setError(err instanceof ApiError ? err.message : t('org.support.sendFailed'));
             } finally {
@@ -99,6 +103,7 @@ export function SupportThread({
               onChange={(e) => setBody(e.target.value)}
               required
               maxLength={10000}
+              rows={5}
             />
           </label>
           {error && (
@@ -106,7 +111,7 @@ export function SupportThread({
               {error}
             </div>
           )}
-          <div className="adm-row">
+          <div className="adm-actions">
             <button className="adm-btn adm-btn--primary" disabled={pending || !body.trim()}>
               {pending ? t('org.support.sending') : t('org.support.send')}
             </button>
@@ -133,8 +138,6 @@ export function SupportThread({
           </div>
         </form>
       )}
-    </div>
+    </>
   );
 }
-
-export { newRequestId };

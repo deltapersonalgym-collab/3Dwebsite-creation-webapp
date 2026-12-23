@@ -1,0 +1,212 @@
+
+=== R1 en scope=prod: Add a FAQ section named "Alpha" and add a FAQ section named "Alpha"
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["Alpha"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R1 en no scope: Add a FAQ section named "Alpha" and add a FAQ section named "Alpha"
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["Alpha"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R1 ja scope=prod: 製品ページに「アルファ」というよくある質問の部品を追加して。製品ページに「アルファ」というよくある質問の部品を追加して。
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["アルファ"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R1 ja no scope: 製品ページに「アルファ」というよくある質問の部品を追加して。製品ページに「アルファ」というよくある質問の部品を追加して。
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["アルファ"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R1 ko scope=prod: 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요.
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["알파"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R1 ko no scope: 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요.
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["알파"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R2 en scope=prod: Add two FAQ sections named "Alpha"
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["Alpha"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R2 en no scope: Add two FAQ sections named "Alpha"
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["Alpha"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R2 ja scope=prod: 製品ページに「アルファ」というよくある質問の部品を 2 つ追加して。
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["アルファ"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R2 ja no scope: 製品ページに「アルファ」というよくある質問の部品を 2 つ追加して。
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["アルファ"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R2 ko scope=prod: 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 2개 추가해 주세요.
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["알파"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R2 ko no scope: 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 2개 추가해 주세요.
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["알파"]}}]
+ literals []
+  ACCEPT correct (both a)
+  ACCEPT only one a
+  REJECT neither a membership@pages[pg_prod000001].sections[]
+
+=== R3 en scope=prod: Add a FAQ section with heading "Alpha" and add a features section with heading "Beta"
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":1,"max":1},"features":{"min":1,"max":1}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  ACCEPT swapped
+  ACCEPT missing
+
+=== R3 en no scope: Add a FAQ section with heading "Alpha" and add a features section with heading "Beta"
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":1,"max":1},"features":{"min":1,"max":1}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  ACCEPT swapped
+  ACCEPT missing
+
+=== R3 ja scope=prod: 製品ページに見出しが「アルファ」のよくある質問の部品を追加して。製品ページに見出しが「ベータ」の特長の部品を追加して。
+ clauses=4
+ ASK already_present | 見出しはもうあります（この部品の見出しは 1 つだけです）。今の見出しを差し替えますか？ 差し替えるなら「見出しを…に変えて」と書いて、もう一度依頼してください。
+
+=== R3 ja no scope: 製品ページに見出しが「アルファ」のよくある質問の部品を追加して。製品ページに見出しが「ベータ」の特長の部品を追加して。
+ clauses=4
+ ASK already_present | 見出しはもうあります（この部品の見出しは 1 つだけです）。今の見出しを差し替えますか？ 差し替えるなら「見出しを…に変えて」と書いて、もう一度依頼してください。
+
+=== R3 ko scope=prod: 제품 페이지에 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제품 페이지에 제목이 "베타"인 특징 섹션을 추가해 주세요.
+ clauses=4
+ ASK outside_user_scope | 요청으로 바꿀 부분(navigation.items[nav_prod000001].label)이 선택한 범위 밖에 있습니다. 범위를 다시 선택하고 요청해 주세요.
+
+=== R3 ko no scope: 제품 페이지에 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제품 페이지에 제목이 "베타"인 특징 섹션을 추가해 주세요.
+ clauses=4
+ ASK literal_conflict | 요청에 같은 항목에 서로 다른 새 문구("알파", "베타")가 적혀 있습니다. 하나를 정해서 다시 요청해 주세요.
+
+=== R3s en scope=prod: Add a FAQ section with heading "Alpha"
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":1,"max":1}},"count":{"min":1,"max":1}}}]
+ literals []
+  ACCEPT correct
+  ACCEPT wording in the question, not the heading
+  ACCEPT missing
+
+=== R3s en no scope: Add a FAQ section with heading "Alpha"
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":1,"max":1}},"count":{"min":1,"max":1}}}]
+ literals []
+  ACCEPT correct
+  ACCEPT wording in the question, not the heading
+  ACCEPT missing
+
+=== R3s ja scope=prod: 製品ページに見出しが「アルファ」のよくある質問の部品を追加して
+ clauses=2
+ ASK already_present | 見出しはもうあります（この部品の見出しは 1 つだけです）。今の見出しを差し替えますか？ 差し替えるなら「見出しを…に変えて」と書いて、もう一度依頼してください。
+
+=== R3s ja no scope: 製品ページに見出しが「アルファ」のよくある質問の部品を追加して
+ clauses=2
+ ASK already_present | 見出しはもうあります（この部品の見出しは 1 つだけです）。今の見出しを差し替えますか？ 差し替えるなら「見出しを…に変えて」と書いて、もう一度依頼してください。
+
+=== C1 en scope=prod: Add two FAQ sections
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+
+=== C1 en no scope: Add two FAQ sections
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+
+=== C2 en scope=prod: Add a FAQ section and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+
+=== C2 en no scope: Add a FAQ section and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+
+=== C3 en scope=prod: Add a FAQ section named "Alpha" and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["Alpha"]}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+  REJECT wording missing membership@pages[pg_prod000001].sections[]
+
+=== C3 en no scope: Add a FAQ section named "Alpha" and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["Alpha"]}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+  REJECT wording missing membership@pages[pg_prod000001].sections[]
+
+=== C4 en scope=prod: Add a FAQ section with heading "Alpha" and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+  ACCEPT wording missing
+
+=== C4 en no scope: Add a FAQ section with heading "Alpha" and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+  ACCEPT wording missing

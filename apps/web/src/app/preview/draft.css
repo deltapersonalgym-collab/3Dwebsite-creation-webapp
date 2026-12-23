@@ -1,0 +1,50 @@
+/* A bar above a draft. The site begins below it, and its first screen is what the bar leaves */
+.draft {
+  --site-vh: calc(1svh - 0.4px);
+}
+.draft-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 40px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--vx-line);
+  background: var(--vx-bg);
+  color: var(--vx-text);
+  font: 12px/1.5 var(--font-sans);
+  white-space: nowrap;
+}
+.draft-bar > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.draft-bar > :last-child {
+  flex-shrink: 0;
+  color: var(--vx-text-2);
+}
+.draft-bar a {
+  padding: 8px 0;
+  text-decoration: none;
+  transition: color 0.12s;
+}
+@media (hover: hover) {
+  .draft-bar a:hover {
+    color: var(--vx-text);
+  }
+}
+.draft-bar a:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--vx-select);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .draft-bar a {
+    padding: 12px 0;
+  }
+}
+@media (width < 640px) {
+  .draft-bar > .draft-bar__viewer {
+    display: none;
+  }
+}

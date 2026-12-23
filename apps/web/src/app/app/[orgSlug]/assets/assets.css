@@ -1,0 +1,404 @@
+/* The media library: every file as a picture, and beside them the details of one */
+.adm > .media {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  max-width: none;
+  padding: 0;
+}
+.adm > .media[data-open] {
+  grid-template-columns: minmax(0, 1fr) 352px;
+}
+.media-files {
+  width: 100%;
+  max-width: 1680px;
+  padding: 40px 40px 96px;
+  margin: 0 auto;
+}
+.media-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--vx-text-2);
+}
+.media-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 20px;
+}
+.media-bar:empty {
+  display: none;
+}
+/* Wrapped onto a line of its own, its word stands at the edge like everything else */
+.media-bar > .adm-tabs:has(> :only-child) {
+  margin-left: -10px;
+}
+.media-search {
+  position: relative;
+  flex: 0 1 240px;
+}
+.media-search svg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 11px;
+  margin: auto;
+  color: var(--vx-text-3);
+}
+.media-search .adm-input {
+  padding-left: 32px;
+}
+/* Something is still open. The filter above the files says in words what the sign means */
+.media-open {
+  display: inline-flex;
+  flex: none;
+  color: var(--vx-warn);
+}
+
+/* ---- The files ---- */
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 24px 16px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.media-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  color: var(--vx-text);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--vx-radius);
+}
+button.media-tile {
+  cursor: pointer;
+  scroll-margin: 24px;
+}
+button.media-tile:focus-visible {
+  outline-offset: 4px;
+}
+.media-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  margin-bottom: 8px;
+  overflow: hidden;
+  color: var(--vx-text-3);
+  background: var(--vx-field);
+  border-radius: var(--vx-radius);
+}
+.media-view > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.media-view[data-whole] > img {
+  padding: 16px;
+  object-fit: contain;
+}
+/* Squares show through where a picture is transparent, so that black and white logos can both be seen */
+.media-view > img[data-clear] {
+  background: repeating-conic-gradient(#383838 0 25%, #313131 0 50%) 50% / 16px 16px;
+}
+@media (hover: hover) {
+  .media-tile:hover > .media-view {
+    outline: 1px solid var(--vx-line-strong);
+  }
+}
+.media-tile[aria-pressed='true'] > .media-view {
+  outline: 2px solid var(--vx-select);
+  outline-offset: 2px;
+}
+.media-tile__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.media-tile__facts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font-size: 12px;
+  color: var(--vx-text-2);
+  white-space: nowrap;
+}
+.media-tile__facts > .media-open {
+  margin-left: auto;
+}
+
+/* ---- On its way ---- */
+@media (hover: hover) {
+  .media-tile:not([aria-pressed]):hover > .media-view {
+    outline: 0;
+  }
+}
+.media-view > progress {
+  appearance: none;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--vx-line-strong);
+  border: 0;
+}
+.media-view > progress::-webkit-progress-bar {
+  background: var(--vx-line-strong);
+}
+.media-view > progress::-webkit-progress-value {
+  background: var(--vx-text);
+  transition: width 0.12s linear;
+}
+.media-view > progress::-moz-progress-bar {
+  background: var(--vx-text);
+}
+.media-view > progress:indeterminate {
+  animation: media-busy 1.4s ease-in-out infinite;
+}
+@keyframes media-busy {
+  50% {
+    opacity: 0.35;
+  }
+}
+.media-view > .adm-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.media-tile[data-failed] > .media-view {
+  color: var(--vx-danger);
+}
+.media-tile__reason {
+  font-size: 12px;
+  color: var(--vx-danger);
+}
+.media-tile > .adm-link {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.media-none {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 24px 0;
+  margin: 0;
+  color: var(--vx-text-2);
+}
+.media-none > p {
+  margin: 0;
+}
+
+/* ---- The details of one file ---- */
+.media-detail {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  gap: 16px;
+  height: 100dvh;
+  padding: 40px 24px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--vx-line-strong) transparent;
+  border-left: 1px solid var(--vx-line);
+}
+.media-detail:focus {
+  outline: none;
+}
+.media-detail p {
+  margin: 0;
+}
+.media-detail__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 3px;
+}
+.media-detail__head > .adm-btn {
+  margin-right: -6px;
+}
+.media-detail__head > .adm-h2 {
+  padding: 3px 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.media-detail__name {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 3px 10px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+  overflow-wrap: anywhere;
+}
+.media-view--large {
+  margin: 0;
+}
+.media-view--large > img {
+  object-fit: contain;
+}
+.media-view--large > video {
+  width: 100%;
+  height: 100%;
+}
+.media-view--large > .site-scene {
+  --site-primary: var(--vx-select);
+  position: absolute;
+  inset: 0;
+}
+.media-view--large .site-scene__viewport {
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+}
+/* The symbol stands in for the model until it is there */
+.media-view--large:has([data-scene-state='ready']) > svg {
+  display: none;
+}
+.media-view--large .site-note {
+  position: absolute;
+  inset: auto 12px 12px;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+.media-detail__part {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--vx-line);
+}
+dl.media-detail__part {
+  gap: 0;
+}
+dl.media-detail__part > div {
+  grid-template-columns: 88px minmax(0, 1fr);
+  column-gap: 16px;
+}
+.media-detail__part > .adm-h3 {
+  margin: 0;
+}
+.media-detail__part > .adm-btn {
+  justify-self: start;
+  margin-left: -11px;
+}
+.media-detail .adm-field textarea {
+  min-height: 56px;
+  resize: none;
+  field-sizing: content;
+}
+/* On the line of the first label */
+.media-detail__saved {
+  position: absolute;
+  top: 16px;
+  right: 0;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+.media-detail__site > .adm-link {
+  overflow-wrap: anywhere;
+}
+.media-detail__list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.media-detail__list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  padding: 4px 0;
+}
+.media-detail__list > li > :last-child {
+  margin-left: auto;
+}
+.media-detail__part > .media-detail__list {
+  margin: -4px 0;
+}
+
+@media (max-width: 900px) {
+  .media-files {
+    padding: 24px 16px 64px;
+  }
+  .media-search {
+    flex: 1 0 100%;
+  }
+  .media-bar > .adm-tabs {
+    max-width: 100%;
+  }
+  .media-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 20px 12px;
+  }
+  /* The details take the whole screen */
+  .media-sheet {
+    --vx-field: #151515;
+    --vx-raised: #1e1e1e;
+    --vx-line: #262626;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    padding: 16px;
+    margin: 0;
+    background: var(--vx-bg);
+    border: 0;
+    border-radius: 0;
+  }
+  .media-sheet > .media-detail {
+    position: static;
+    height: auto;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+  }
+  .media-sheet .media-detail > .adm-actions > .adm-btn.adm-btn--small:not(.adm-btn--ghost) {
+    flex: 1 1 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .media-drag {
+    display: none;
+  }
+  .media-detail__head > :is(.adm-h2, .media-detail__name) {
+    padding-block: 10px;
+  }
+}
+
+/* ---- Files held over the page ---- */
+.media-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+  background: rgb(0 0 0 / 0.72);
+  box-shadow: inset 0 0 0 2px var(--vx-select);
+}

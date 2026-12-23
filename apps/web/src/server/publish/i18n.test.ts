@@ -96,6 +96,46 @@ describe('多言語の公開', () => {
     expect(translationChecks(withKorean(false))).toEqual([]);
   });
 
+  it('publishes a language that leaves a text out, or has one of its own', () => {
+    const start = withKorean(true);
+    const page = start.pages[0]!;
+    const hero = page.sections[0]!;
+    if (hero.type !== 'hero') throw new Error('the fixture starts with a hero');
+    const at = (field: string) => `section:${hero.id}.props.${field}`;
+    const entry = (v: string, source: string) => ({
+      v,
+      s: 'approved' as const,
+      h: sourceHash(source),
+    });
+    const doc = applyOps(start, [
+      {
+        op: 'update_section',
+        pageId: page.id,
+        sectionId: hero.id,
+        changes: { props: { subheading: '1998年創業', eyebrow: '' } },
+      },
+      {
+        op: 'set_translations',
+        lang: 'ko',
+        entries: {
+          [at('subheading')]: entry('', '1998年創業'),
+          [at('eyebrow')]: entry('한국어판에만 있는 말', ''),
+        },
+      },
+    ]).document;
+    // Neither a missing translation nor a figure that got lost
+    expect(translationChecks(doc).filter((c) => c.level === 'error')).toEqual([]);
+    expect(translationChecks(doc).filter((c) => c.target?.includes(hero.id))).toEqual([]);
+    const html = (lang: 'ja' | 'ko') => {
+      const shown = localizeDocument(doc, lang);
+      return renderPublishedPage({ doc: shown, page: shown.pages[0]!, assets, runtime, lang });
+    };
+    expect(html('ja')).toContain('1998年創業');
+    expect(html('ja')).not.toContain('한국어판에만');
+    expect(html('ko')).not.toContain('1998');
+    expect(html('ko')).toContain('한국어판에만 있는 말');
+  });
+
   it('承認は原文に結びつく（VX-A-002）：承認後に原文を変えると公開できず、確認し直すか元に戻すと公開できる', () => {
     // 日本語のサイトに韓国語版を足し、すべて承認済み
     const approved = withKorean(true);

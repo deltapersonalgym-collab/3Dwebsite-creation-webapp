@@ -4,7 +4,12 @@
  */
 import { createHash } from 'node:crypto';
 import { newId, type EditOp, type Page, type SiteDocument } from '@mirai/site-schema';
+import { changeText, linkText, metricText, suggestionText } from '@/i18n/insight-text';
+import type { Params } from '@/i18n/format';
+import type { Translate } from '@/i18n/t';
+import type { DescriptionSource } from '@/site-renderer/page-text';
 import { pageDescription, pagePath } from '../publish/seo';
+import { translatorFor } from '../texts';
 
 export type EvidenceSource = 'site_analytics' | 'search_console' | 'forms';
 export const EVIDENCE_SOURCE_LABELS: Record<EvidenceSource, string> = {
@@ -13,7 +18,21 @@ export const EVIDENCE_SOURCE_LABELS: Record<EvidenceSource, string> = {
   forms: 'フォームの受信',
 };
 
+export type Metric =
+  | 'impressions'
+  | 'clicks'
+  | 'ctr'
+  | 'position'
+  | 'entrances'
+  | 'pageviews'
+  | 'formPageviews'
+  | 'submissions'
+  | 'submissionRate'
+  | 'failedDeliveries'
+  | 'deliveries';
+
 export interface Evidence {
+  metric: Metric;
   label: string;
   value: string;
   source: EvidenceSource;
@@ -30,9 +49,15 @@ export interface ProposalChange {
   editable: boolean;
 }
 
+/**
+ * The texts are in Japanese, the language of the history. The screens make their own from `facts`, `metric`, `field`
+ * and `link.kind` (`i18n/insight-text.ts`).
+ */
 export interface Proposal {
   id: string;
   kind: 'search_ctr' | 'cta_missing' | 'form_fields' | 'delivery_failures' | 'search_query_gap';
+  /** The names and numbers in the texts */
+  facts: Params & { description?: DescriptionSource };
   title: string;
   pageId: string | null;
   pageTitle: string | null;
@@ -46,7 +71,7 @@ export interface Proposal {
   /** 適用できる案だけ。editable な変更は、利用者の文面で上書きしてから適用する */
   ops: EditOp[] | null;
   /** 適用の代わりに開く画面（設定の確認など） */
-  link: { kind: 'forms' | 'studio' | 'publish'; label: string } | null;
+  link: { kind: 'forms' | 'studio'; label: string } | null;
   simulated: boolean;
 }
 
@@ -115,10 +140,45 @@ function hasCallToAction(p: Page, contactPageId: string): boolean {
   );
 }
 
+/** The settings are read when a text is needed, not while modules load */
+const t: Translate = (key, params) => translatorFor('ja')(key, params);
+
+/** A suggestion with its texts */
+function suggestion(
+  p: Pick<Proposal, 'kind' | 'facts' | 'period' | 'evidence' | 'ops'> & {
+    /** What makes it the same suggestion the next time */
+    of: string[];
+    page?: Page;
+    changes?: Omit<ProposalChange, 'label'>[];
+    link?: 'forms' | 'studio';
+  },
+): Proposal {
+  const { of, page, link, changes = [], ...rest } = p;
+  return {
+    ...rest,
+    ...suggestionText(t, p),
+    id: idOf(p.kind, ...of, p.period.start, p.period.end),
+    pageId: page?.id ?? null,
+    pageTitle: page?.title ?? null,
+    changes: changes.map((c) => ({ ...c, ...changeText(t, p, c) })),
+    link: link ? { kind: link, label: linkText(t, { kind: link }) } : null,
+    simulated: p.evidence.some((e) => e.simulated),
+  };
+}
+
+const evidence = (
+  source: EvidenceSource,
+  metric: Metric,
+  value: string,
+  simulated = false,
+): Evidence => ({ metric, label: metricText(t, { metric }), value, source, simulated });
+
 export function buildProposals(input: ProposalInput): Proposal[] {
   const { doc, period, analytics, search, forms } = input;
   const out: Proposal[] = [];
   const pages = new Map(doc.pages.map((p) => [pagePath(p.slug), p]));
+  const searched = (metric: Metric, value: string) =>
+    evidence('search_console', metric, value, search?.simulated);
 
   // 1. 検索結果に表示されているのにクリックが少ないページ：title・説明文の見直し
   if (search) {
@@ -134,71 +194,50 @@ export function buildProposals(input: ProposalInput): Proposal[] {
         continue;
       const desc = pageDescription(doc, page);
       const title = page.seo?.title ?? page.title;
-      out.push({
-        id: idOf('search_ctr', page.id, period.start, period.end),
-        kind: 'search_ctr',
-        title: `「${page.title}」の検索結果での見せ方を見直す`,
-        pageId: page.id,
-        pageTitle: page.title,
-        reason: `検索結果に ${num(m.impressions)} 回表示され、平均 ${m.position.toFixed(1)} 位でしたが、クリック率は ${pct(ctr)} でした。`,
-        evidence: [
-          {
-            label: '表示回数',
-            value: num(m.impressions),
-            source: 'search_console',
-            simulated: search.simulated,
+      out.push(
+        suggestion({
+          kind: 'search_ctr',
+          of: [page.id],
+          page,
+          period,
+          facts: {
+            page: page.title,
+            impressions: m.impressions,
+            position: m.position.toFixed(1),
+            ctr: pct(ctr),
+            description: desc.source,
           },
-          {
-            label: 'クリック数',
-            value: num(m.clicks),
-            source: 'search_console',
-            simulated: search.simulated,
-          },
-          {
-            label: 'クリック率',
-            value: pct(ctr),
-            source: 'search_console',
-            simulated: search.simulated,
-          },
-          {
-            label: '平均掲載順位',
-            value: m.position.toFixed(1),
-            source: 'search_console',
-            simulated: search.simulated,
-          },
-        ],
-        period,
-        expectedAction:
-          '検索した人が、内容（製品名・用途・価格や仕様の有無など）を結果の一覧で判断でき、このページを開く',
-        changes: [
-          {
-            field: 'seo.title',
-            label: 'ページのタイトル（検索結果の見出し）',
-            from: title,
-            to: title,
-            editable: true,
-          },
-          {
-            field: 'seo.description',
-            label: `説明文（現在：${desc.source === 'seo' ? '設定済み' : desc.source === 'page' ? 'ページの説明' : '本文から自動作成'}）`,
-            from: desc.text ?? '',
-            to: desc.text ?? '',
-            editable: true,
-          },
-        ],
-        ops: [
-          {
-            op: 'update_page',
-            pageId: page.id,
-            changes: {
-              seo: { ...(page.seo ?? {}), title, ...(desc.text ? { description: desc.text } : {}) },
+          evidence: [
+            searched('impressions', num(m.impressions)),
+            searched('clicks', num(m.clicks)),
+            searched('ctr', pct(ctr)),
+            searched('position', m.position.toFixed(1)),
+          ],
+          changes: [
+            { field: 'seo.title', from: title, to: title, editable: true },
+            {
+              field: 'seo.description',
+              from: desc.text ?? '',
+              to: desc.text ?? '',
+              editable: true,
             },
-            unset: [],
-          },
-        ],
-        link: null,
-        simulated: search.simulated,
-      });
+          ],
+          ops: [
+            {
+              op: 'update_page',
+              pageId: page.id,
+              changes: {
+                seo: {
+                  ...(page.seo ?? {}),
+                  title,
+                  ...(desc.text ? { description: desc.text } : {}),
+                },
+              },
+              unset: [],
+            },
+          ],
+        }),
+      );
     }
   }
 
@@ -218,47 +257,40 @@ export function buildProposals(input: ProposalInput): Proposal[] {
             ? '予約する'
             : 'お問い合わせ';
       const heading = form.props.heading;
-      out.push({
-        id: idOf('cta_missing', page.id, period.start, period.end),
-        kind: 'cta_missing',
-        title: `「${page.title}」に「${heading}」への導線を加える`,
-        pageId: page.id,
-        pageTitle: page.title,
-        reason: `サイトの外から ${num(m.entrances)} 回このページに来ていますが、ページ内に問い合わせ・資料請求への導線がありません。`,
-        evidence: [
-          {
-            label: '流入（このページから閲覧を始めた回数）',
-            value: num(m.entrances),
-            source: 'site_analytics',
-            simulated: false,
+      out.push(
+        suggestion({
+          kind: 'cta_missing',
+          of: [page.id],
+          page,
+          period,
+          facts: {
+            page: page.title,
+            form: heading,
+            formPage: formPage.title,
+            button: label,
+            entrances: m.entrances,
           },
-          { label: '閲覧数', value: num(m.pageviews), source: 'site_analytics', simulated: false },
-        ],
-        period,
-        expectedAction: `このページを読んだ人が「${formPage.title}」へ進み、フォームを送信する`,
-        changes: [
-          {
-            field: 'section',
-            label: 'ページの最後に追加するセクション',
-            from: '（なし）',
-            to: `見出し「${heading}」＋ボタン「${label}」（${formPage.title}へ）`,
-            editable: false,
-          },
-        ],
-        ops: [
-          {
-            op: 'add_section',
-            pageId: page.id,
-            section: {
-              id: newId('section'),
-              type: 'cta',
-              props: { heading, primary: { label, action: { type: 'page', pageId: formPage.id } } },
+          evidence: [
+            evidence('site_analytics', 'entrances', num(m.entrances)),
+            evidence('site_analytics', 'pageviews', num(m.pageviews)),
+          ],
+          changes: [{ field: 'section', from: '', to: '', editable: false }],
+          ops: [
+            {
+              op: 'add_section',
+              pageId: page.id,
+              section: {
+                id: newId('section'),
+                type: 'cta',
+                props: {
+                  heading,
+                  primary: { label, action: { type: 'page', pageId: formPage.id } },
+                },
+              },
             },
-          },
-        ],
-        link: null,
-        simulated: false,
-      });
+          ],
+        }),
+      );
     }
   }
 
@@ -274,80 +306,63 @@ export function buildProposals(input: ProposalInput): Proposal[] {
         const optional = s.props.fields.filter((f) => !f.required && f.type !== 'email');
         if (rate >= THRESHOLDS.formRate || optional.length < 2) continue;
         const kept = s.props.fields.filter((f) => f.required || f.type === 'email');
-        out.push({
-          id: idOf('form_fields', s.id, period.start, period.end),
-          kind: 'form_fields',
-          title: `「${s.props.heading}」の入力項目を減らす`,
-          pageId: page.id,
-          pageTitle: page.title,
-          reason: `フォームのあるページが ${num(m.pageviews)} 回見られ、送信は ${num(submissions)} 件（${pct(rate)}）でした。任意の項目が ${optional.length} 個あります。`,
-          evidence: [
-            {
-              label: 'ページの閲覧数',
-              value: num(m.pageviews),
-              source: 'site_analytics',
-              simulated: false,
+        out.push(
+          suggestion({
+            kind: 'form_fields',
+            of: [s.id],
+            page,
+            period,
+            facts: {
+              form: s.props.heading,
+              pageviews: m.pageviews,
+              submissions,
+              rate: pct(rate),
+              optional: optional.length,
             },
-            { label: '送信数', value: num(submissions), source: 'forms', simulated: false },
-            { label: '送信率', value: pct(rate), source: 'forms', simulated: false },
-          ],
-          period,
-          expectedAction: '入力の手間を減らし、フォームを開いた人が最後まで送信する',
-          changes: [
-            {
-              field: 'fields',
-              label: '入力項目',
-              from: s.props.fields.map((f) => f.label).join('、'),
-              to: kept.map((f) => f.label).join('、'),
-              editable: false,
-            },
-          ],
-          ops: [
-            {
-              op: 'update_section',
-              pageId: page.id,
-              sectionId: s.id,
-              changes: { props: { fields: kept } },
-              unset: [],
-            },
-          ],
-          link: null,
-          simulated: false,
-        });
+            evidence: [
+              evidence('site_analytics', 'formPageviews', num(m.pageviews)),
+              evidence('forms', 'submissions', num(submissions)),
+              evidence('forms', 'submissionRate', pct(rate)),
+            ],
+            changes: [
+              {
+                field: 'fields',
+                from: s.props.fields.map((f) => f.label).join('、'),
+                to: kept.map((f) => f.label).join('、'),
+                editable: false,
+              },
+            ],
+            ops: [
+              {
+                op: 'update_section',
+                pageId: page.id,
+                sectionId: s.id,
+                changes: { props: { fields: kept } },
+                unset: [],
+              },
+            ],
+          }),
+        );
       }
     }
   }
 
   // 4. 通知・CRM・資料の送信に失敗している：設定の確認（適用する差分はない）
   if (forms.failedDeliveries > 0) {
-    out.push({
-      id: idOf('delivery_failures', period.start, period.end),
-      kind: 'delivery_failures',
-      title: '届いていない通知・CRM 連携・資料の送付を確認する',
-      pageId: null,
-      pageTitle: null,
-      reason: `期間中の送信 ${num(forms.totalDeliveries)} 件のうち ${num(forms.failedDeliveries)} 件が失敗しています。受信内容は残っていますが、担当者・CRM・申込者に届いていません。`,
-      evidence: [
-        {
-          label: '失敗した送信',
-          value: num(forms.failedDeliveries),
-          source: 'forms',
-          simulated: false,
-        },
-        {
-          label: '送信の合計',
-          value: num(forms.totalDeliveries),
-          source: 'forms',
-          simulated: false,
-        },
-      ],
-      period,
-      expectedAction: '担当者が問い合わせに漏れなく対応し、資料請求者に資料が届く',
-      changes: [],
-      ops: null,
-      link: { kind: 'forms', label: 'フォームの受信を開く' },
-      simulated: false,
-    });
+    out.push(
+      suggestion({
+        kind: 'delivery_failures',
+        of: [],
+        period,
+        facts: { total: forms.totalDeliveries, failed: forms.failedDeliveries },
+        evidence: [
+          evidence('forms', 'failedDeliveries', num(forms.failedDeliveries)),
+          evidence('forms', 'deliveries', num(forms.totalDeliveries)),
+        ],
+        ops: null,
+        link: 'forms',
+      }),
+    );
   }
 
   // 5. よく表示される検索語に答える見出し・ページがない（文章は AI 編集か手で書く）
@@ -357,45 +372,26 @@ export function buildProposals(input: ProposalInput): Proposal[] {
       .filter((q) => q.impressions >= THRESHOLDS.queryImpressions)
       .filter((q) => {
         const terms = normalize(q.query).split(/\s+/).filter(Boolean);
-        return !texts.some((t) => terms.every((term) => t.includes(term)));
+        return !texts.some((text) => terms.every((term) => text.includes(term)));
       })
       .sort((a, b) => b.impressions - a.impressions)
       .slice(0, 3);
     for (const q of gaps) {
-      out.push({
-        id: idOf('search_query_gap', q.query, period.start, period.end),
-        kind: 'search_query_gap',
-        title: `検索語「${q.query}」に答える見出しを用意する`,
-        pageId: null,
-        pageTitle: null,
-        reason: `「${q.query}」で ${num(q.impressions)} 回表示されましたが、この言葉を含むページのタイトル・見出しがありません。`,
-        evidence: [
-          {
-            label: '表示回数',
-            value: num(q.impressions),
-            source: 'search_console',
-            simulated: search.simulated,
-          },
-          {
-            label: 'クリック数',
-            value: num(q.clicks),
-            source: 'search_console',
-            simulated: search.simulated,
-          },
-          {
-            label: '平均掲載順位',
-            value: q.position.toFixed(1),
-            source: 'search_console',
-            simulated: search.simulated,
-          },
-        ],
-        period,
-        expectedAction: `「${q.query}」で探している人が、答えのあるページを見つけて開く`,
-        changes: [],
-        ops: null,
-        link: { kind: 'studio', label: '制作スタジオで見出し・セクションを追加する' },
-        simulated: search.simulated,
-      });
+      out.push(
+        suggestion({
+          kind: 'search_query_gap',
+          of: [q.query],
+          period,
+          facts: { query: q.query, impressions: q.impressions },
+          evidence: [
+            searched('impressions', num(q.impressions)),
+            searched('clicks', num(q.clicks)),
+            searched('position', q.position.toFixed(1)),
+          ],
+          ops: null,
+          link: 'studio',
+        }),
+      );
     }
   }
   return out;

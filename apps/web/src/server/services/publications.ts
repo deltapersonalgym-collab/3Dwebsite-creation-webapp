@@ -1,7 +1,7 @@
 import { enforceCanGrow } from '../billing/usage';
 import { queueSiteEvent } from '../extensions/events';
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getConfig } from '../config';
 import {
@@ -21,12 +21,14 @@ import {
   type SiteReview,
 } from '../db/schema';
 import { type Tx } from '../db/tenant';
-import { AppError, conflict, notFound } from '../errors';
+import { conflict, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
 import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState } from '../extensions/blocks';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import {
   hasErrors,
+  iconChecks,
   runPublishChecks,
   type AssetLookupEntry,
   type CheckFact,
@@ -42,7 +44,7 @@ import {
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { approvalForPublish, approvalForRestore } from './reviews';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 
 export const PUBLISH_JOB = 'site.publish';
 
@@ -141,17 +143,6 @@ function toView(
   };
 }
 
-async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)))
-    .for('update');
-  if (!site) throw notFound('サイト');
-  return site;
-}
-
 /** ジョブが終わったのに公開版が進行中のまま（ワーカー停止で再試行が尽きた等）なら失敗として閉じる */
 async function reconcileStale(tx: Tx, orgId: string, siteId: string) {
   await tx.execute(sql`
@@ -182,20 +173,17 @@ async function activePublication(tx: Tx, siteId: string) {
 }
 
 function busy(p: SitePublication) {
-  return conflict(
-    'publish_busy',
-    `公開 #${p.number} の処理中です。完了するか中止してから、もう一度操作してください`,
-    { publicationId: p.id },
-  );
+  return refusal(409, 'publish_busy', { number: p.number }, { publicationId: p.id });
 }
 
 /** 素材の一覧（公開前検査とビルドで使う）。削除済み・別組織の素材は含まない */
 export async function assetLookup(
   tx: Tx,
   orgId: string,
-  doc: SiteDocument,
+  docs: SiteDocument | SiteDocument[],
 ): Promise<Map<string, AssetLookupEntry>> {
-  const ids = [...new Set(collectAssetRefs(doc).map((u) => u.assetId))].filter(isUuid);
+  const refs = [docs].flat().flatMap(collectAssetRefs);
+  const ids = [...new Set(refs.map((u) => u.assetId))].filter(isUuid);
   const map = new Map<string, AssetLookupEntry>();
   if (ids.length === 0) return map;
   const rows = await tx
@@ -268,7 +256,7 @@ export async function checkDraftForPublish(
   siteId: string,
 ): Promise<DraftCheckResult> {
   requirePermission(ctx, 'site.view');
-  return inOrg(ctx, async (tx) => {
+  const { rev, document, find, checks } = await inOrg(ctx, async (tx) => {
     if (!isUuid(siteId)) throw notFound('サイト');
     const [site] = await tx
       .select()
@@ -278,17 +266,19 @@ export async function checkDraftForPublish(
     const loaded = await loadDocument(tx, ctx.orgId, siteId, site.draftRevisionId);
     if (!loaded) throw notFound('版');
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
+    const find = (id: string) => lookup.get(id);
     const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
     const forms = await loadFormCheckSettings(tx, ctx.orgId, siteId);
     const exts = await loadExtensionCheckState(tx, ctx.orgId, siteId);
-    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms, exts);
-    return {
-      revision: { id: loaded.rev.id, number: loaded.rev.number },
-      checks,
-      canPublish: !hasErrors(checks),
-      seo: seoSummary(loaded.document),
-    };
+    return { ...loaded, find, checks: runPublishChecks(loaded.document, find, facts, forms, exts) };
   });
+  checks.push(...(await iconChecks(document, find, async (key) => getStorage().get(key))));
+  return {
+    revision: { id: rev.id, number: rev.number },
+    checks,
+    canPublish: !hasErrors(checks),
+    seo: seoSummary(document),
+  };
 }
 
 /**
@@ -344,12 +334,7 @@ export async function requestPublish(
     const exts = await loadExtensionCheckState(tx, ctx.orgId, siteId);
     const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms, exts);
     if (hasErrors(checks)) {
-      throw new AppError(
-        422,
-        'publish_check_failed',
-        '公開前の確認で問題が見つかりました。修正してから公開してください',
-        { checks },
-      );
+      throw refusal(422, 'publish_check_failed', undefined, { checks });
     }
 
     const number = site.publicationCount + 1;
@@ -420,7 +405,7 @@ export async function cancelPublication(
   requirePermission(ctx, 'site.publish');
   if (!isUuid(publicationId)) throw notFound('公開版');
   return inOrg(ctx, async (tx) => {
-    const site = await lockSite(tx, ctx, siteId);
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: true });
     const [pub] = await tx
       .select()
       .from(sitePublications)
@@ -473,10 +458,10 @@ export async function restorePublication(
   if (!source || source.status !== 'succeeded' || !source.manifest) throw notFound('公開版');
   const missing = await missingFiles(storage, source.manifest);
   if (missing.length > 0) {
-    throw new AppError(
+    throw refusal(
       409,
       'publication_files_missing',
-      `公開 #${source.number} のファイルが ${missing.length} 件見つからないため戻せません。運営者に連絡してください`,
+      { number: source.number, count: missing.length },
       { missing: missing.slice(0, 5) },
     );
   }
@@ -495,7 +480,7 @@ export async function restorePublication(
     const active = await activePublication(tx, siteId);
     if (active) throw busy(active);
     if (site.publishedPublicationId === source.id) {
-      throw conflict('already_live', `公開 #${source.number} はすでに配信中です`);
+      throw refusal(409, 'already_live', { number: source.number });
     }
     const review = await approvalForRestore(tx, ctx.orgId, site, source.id, source.number);
     const number = site.publicationCount + 1;
@@ -581,6 +566,7 @@ async function missingFiles(storage: ObjectStorage, manifest: PublicationManifes
   const keys = [
     ...Object.values(manifest.pages).map((f) => f.key),
     manifest.notFound.key,
+    ...Object.values(manifest.notFoundIn ?? {}).map((f) => f.key),
     ...Object.values(manifest.files).map((f) => f.key),
   ];
   const missing: string[] = [];

@@ -27,7 +27,8 @@ jobs:
       APP_ENV: test
       DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_dev
       TEST_DATABASE_ADMIN_URL: postgres://mirai:mirai@localhost:5432/postgres
-      E2E_DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_e2e
+      # Only to create the roles of infra/db/neon-setup.sql in the tests
+      TEST_DATABASE_SUPERUSER_URL: postgres://postgres:postgres@localhost:5432/postgres
       SESSION_SECRET: test-only-secret-0123456789abcdef0123456789
       STORAGE_DRIVER: local
     steps:
@@ -57,15 +58,104 @@ jobs:
         env:
           APP_VERSION: ${{ github.sha }}
       - name: Install Playwright browser
-        run: pnpm --filter @mirai/web exec playwright install --with-deps chromium
+        run: .github/scripts/install-browser.sh
+      - name: Render-review browser tests (built site runtime, real Chromium)
+        run: pnpm --filter @voxigon/web exec vitest run src/server/ai/p1/browser-reviewer.test.ts
+        env:
+          REQUIRE_BROWSER_TESTS: '1'
+
+  # The browser tests take the longest. Every part has its own database, build and servers
+  e2e:
+    name: e2e (${{ matrix.part }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      # A failure in one part says nothing about the others
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_dev
+      E2E_DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_e2e
+      SESSION_SECRET: test-only-secret-0123456789abcdef0123456789
+      STORAGE_DRIVER: local
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create non-superuser app role (RLS must not be bypassed)
+        run: psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -f infra/db/init-app-role.sql
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm build
+        env:
+          APP_VERSION: ${{ github.sha }}
+      # The tests measure how a page moves when its own typefaces arrive. Every device has typefaces for
+      # Japanese and Korean, the runners have none
+      - name: Install Playwright browser and the typefaces a device has
+        run: .github/scripts/install-browser.sh fonts-noto-cjk
       - name: E2E
-        run: pnpm test:e2e
+        run: pnpm test:e2e --shard=${{ matrix.part }}/3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: apps/web/playwright-report
           retention-days: 7
+
+  # The tests again, the way Neon runs the app: through PgBouncer in transaction mode, as voxigon_app,
+  # with tables that belong to voxigon_owner (docs/DATABASE.md). Without the evaluation of the AI,
+  # which does not use the database and runs in verify
+  pooler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_dev
+      TEST_DATABASE_ADMIN_URL: postgres://mirai:mirai@localhost:5432/postgres
+      TEST_DATABASE_SUPERUSER_URL: postgres://postgres:postgres@localhost:5432/postgres
+      # The Ubuntu package starts a PgBouncer of its own on 6432
+      PGBOUNCER_PORT: '6433'
+      SESSION_SECRET: test-only-secret-0123456789abcdef0123456789
+      STORAGE_DRIVER: local
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create non-superuser app role (RLS must not be bypassed)
+        run: psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -f infra/db/init-app-role.sql
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install PgBouncer
+        run: sudo apt-get update && sudo apt-get install -y pgbouncer
+      - name: Tests through a transaction pooler
+        run: infra/db/pgbouncer-test.sh
 
   image:
     runs-on: ubuntu-24.04
@@ -79,7 +169,7 @@ jobs:
           context: .
           push: false
           load: true
-          tags: mirai-cms:ci
+          tags: voxigon:ci
           build-args: APP_VERSION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -87,6 +177,6 @@ jobs:
         run: |
           set +e
           docker run --rm -e APP_ENV=production -e DATABASE_URL=postgres://x@localhost/x \
-            -e SESSION_SECRET=dev-only-change-me-0123456789abcdef0123456789 mirai-cms:ci
+            -e SESSION_SECRET=dev-only-change-me-0123456789abcdef0123456789 voxigon:ci
           code=$?
           test "$code" -ne 0 && echo "refused as expected (exit $code)"

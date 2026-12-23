@@ -15,7 +15,7 @@ import type { ObjectStorage } from '../storage';
 export const IMAGE_VARIANT_WIDTHS = [480, 800, 1200, 1600] as const;
 const RESIZABLE = new Set(['image/jpeg', 'image/png', 'image/webp']);
 /** 展開後の画素数の上限（1億画素。1億画素を超える写真は版を作らずに元のまま） */
-const MAX_INPUT_PIXELS = 100_000_000;
+export const MAX_INPUT_PIXELS = 100_000_000;
 const INDEX_VERSION = 1;
 
 export interface ImageVariantFile {
@@ -104,6 +104,31 @@ export async function ensureImageVariants(input: {
   }
   await storage.put(indexKey, Buffer.from(JSON.stringify(index)), 'application/json');
   return index;
+}
+
+/** Lists in the workspace show pictures at 240 px at most, so this is enough for sharp screens */
+const THUMBNAIL_SIZE = 480;
+export const THUMBNAIL_TYPE = 'image/webp';
+export const thumbnailKey = (storageKey: string) => `${storageKey}.thumb.webp`;
+
+/** A small picture without metadata. Null for animations and files that cannot be read. */
+export async function makeThumbnail(body: Buffer): Promise<Buffer | null> {
+  try {
+    const img = sharp(body, { limitInputPixels: MAX_INPUT_PIXELS });
+    if (((await img.metadata()).pages ?? 1) > 1) return null;
+    return await img
+      .rotate()
+      .resize({
+        width: THUMBNAIL_SIZE,
+        height: THUMBNAIL_SIZE,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .webp({ quality: 78 })
+      .toBuffer();
+  } catch {
+    return null;
+  }
 }
 
 /** srcset の値（版がなければ null）。最後に元の画像を幅つきで入れる */

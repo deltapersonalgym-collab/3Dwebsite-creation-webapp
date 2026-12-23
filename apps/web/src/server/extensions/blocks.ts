@@ -3,7 +3,7 @@
  *
  * - 公開版の HTML には代わりの表示だけを入れる（JavaScript なしでも読める・拡張が止まっても出る）
  * - 配信のときに、導入済み・有効・承認済みの版で pages.embed を許可された拡張のブロックだけ、
- *   署名した文脈（?mx=）つきの枠（iframe・sandbox）を差し込み、代わりの表示を隠す
+ *   署名した文脈（?vx=）つきの枠（iframe・sandbox）を差し込み、代わりの表示を隠す
  * - 枠は読み込み後に SDK の notifyBlockReady() で知らせる。知らせがなければ代わりの表示に戻す
  */
 import {
@@ -13,7 +13,7 @@ import {
   validateSettings,
   type SettingField,
   type SettingValues,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import type { SiteDocument } from '@mirai/site-schema';
 import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
@@ -190,8 +190,8 @@ export function injectExtensionBlocks(
   let live = 0;
   for (const { sectionId, ext, def, settings } of plan) {
     const secret = input.secretOf(ext);
-    const open = `<div class="site-ext" data-mx-ext="${sectionId}">`;
-    const fallback = `<div class="site-ext-fallback" data-mx-fallback="${sectionId}">`;
+    const open = `<div class="site-ext" data-voxigon-ext="${sectionId}">`;
+    const fallback = `<div class="site-ext-fallback" data-voxigon-fallback="${sectionId}">`;
     if (!secret || !html.includes(open) || !html.includes(fallback)) continue;
     const token = signBlockContext(secret, {
       installationId: ext.installationId,
@@ -209,7 +209,10 @@ export function injectExtensionBlocks(
       ` sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"` +
       ` style="display:block;width:100%;height:${def.height}px;border:0"></iframe>`;
     html = html
-      .replace(open, `<div class="site-ext site-ext--live" data-mx-ext="${sectionId}">${frame}`)
+      .replace(
+        open,
+        `<div class="site-ext site-ext--live" data-voxigon-ext="${sectionId}">${frame}`,
+      )
       .replace(fallback, `${fallback.slice(0, -1)} hidden>`);
     live++;
   }
@@ -219,14 +222,14 @@ export function injectExtensionBlocks(
 /**
  * 公開ページで拡張の枠を見守る小さなスクリプト。枠が notifyBlockReady() で知らせなければ
  * （拡張のサーバーの障害・読み込みの失敗）、見えるようになってから10秒で代わりの表示に戻す。
- * 高さの変更（80〜2000px）も受け付ける。合図の取りこぼしを防ぐため、枠に mirai:block-hello を送って ready を送り直してもらう。
+ * 高さの変更（80〜2000px）も受け付ける。合図の取りこぼしを防ぐため、枠に voxigon:block-hello を送って ready を送り直してもらう。
  */
 export const EXT_SCRIPT = `(function () {
   'use strict';
   var WAIT = 10000;
-  var blocks = Array.prototype.slice.call(document.querySelectorAll('.site-ext--live[data-mx-ext]'));
+  var blocks = Array.prototype.slice.call(document.querySelectorAll('.site-ext--live[data-voxigon-ext]'));
   var items = blocks.map(function (el) {
-    return { el: el, frame: el.querySelector('iframe.site-ext-frame'), fallback: el.querySelector('[data-mx-fallback]'), ready: false, timer: 0 };
+    return { el: el, frame: el.querySelector('iframe.site-ext-frame'), fallback: el.querySelector('[data-voxigon-fallback]'), ready: false, timer: 0 };
   }).filter(function (it) { return it.frame && it.fallback; });
   function fail(it) {
     if (it.ready) return;
@@ -241,7 +244,7 @@ export const EXT_SCRIPT = `(function () {
   }
   function hello(it) {
     // 枠の合図がこのスクリプトより先に送られていた場合に備え、表示できているか問い合わせる
-    try { it.frame.contentWindow.postMessage({ type: 'mirai:block-hello' }, new URL(it.frame.src).origin); } catch (e) { /* 読み込み前 */ }
+    try { it.frame.contentWindow.postMessage({ type: 'voxigon:block-hello' }, new URL(it.frame.src).origin); } catch (e) { /* 読み込み前 */ }
   }
   items.forEach(function (it) {
     it.frame.addEventListener('load', function () { hello(it); watch(it); });
@@ -262,8 +265,8 @@ export const EXT_SCRIPT = `(function () {
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
       if (!it.frame.isConnected || e.source !== it.frame.contentWindow) continue;
-      if (d.type === 'mirai:block-ready') { it.ready = true; clearTimeout(it.timer); }
-      if ((d.type === 'mirai:block-ready' || d.type === 'mirai:block-resize') && typeof d.height === 'number' && isFinite(d.height)) {
+      if (d.type === 'voxigon:block-ready') { it.ready = true; clearTimeout(it.timer); }
+      if ((d.type === 'voxigon:block-ready' || d.type === 'voxigon:block-resize') && typeof d.height === 'number' && isFinite(d.height)) {
         it.frame.style.height = Math.max(80, Math.min(2000, Math.round(d.height))) + 'px';
       }
     }
@@ -346,6 +349,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
     for (const s of page.sections) {
       if (s.type !== 'extension_block') continue;
       const at = { pageId: page.id, sectionId: s.id };
+      const names = { page: page.title, block: s.props.name };
       const where = `「${page.title}」の拡張のブロック「${s.props.name}」`;
       const fb = s.props.fallback;
       if (!fb.heading?.trim() && !fb.text.trim()) {
@@ -354,6 +358,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_fallback_empty',
           message: `${where}に、拡張が使えないときの代わりの表示がありません。拡張が止まると何も表示されません`,
           ...at,
+          data: names,
         });
       }
       const ext = state.get(s.props.extensionId);
@@ -363,6 +368,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_not_installed',
           message: `${where}の拡張（${s.props.extensionId}）はこのサイトに導入されていません。代わりの表示になります`,
           ...at,
+          data: { ...names, extension: s.props.extensionId },
         });
         continue;
       }
@@ -372,6 +378,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_inactive',
           message: `${where}の拡張「${ext.name}」は${ext.state === 'suspended' ? '運営者により停止されています' : '無効になっています'}。代わりの表示になります`,
           ...at,
+          data: { ...names, extension: ext.name },
         });
         continue;
       }
@@ -381,6 +388,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_permission_missing',
           message: `${where}を表示するには「${EXTENSION_PERMISSIONS['pages.embed'].label}」の権限が必要です。代わりの表示になります`,
           ...at,
+          data: names,
         });
         continue;
       }
@@ -391,6 +399,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_block_missing',
           message: `${where}は、導入中の版の拡張「${ext.name}」にありません。代わりの表示になります`,
           ...at,
+          data: { ...names, extension: ext.name },
         });
         continue;
       }
@@ -402,6 +411,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_block_settings',
           message: `${where}の設定を確認してください（${keys.map((k) => `${k}：${errors[k]}`).join('、')}）`,
           ...at,
+          data: names,
         });
       }
     }

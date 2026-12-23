@@ -1,0 +1,686 @@
+[
+  {
+    "sample": "S001",
+    "label": "docs-sim-heldout-p0",
+    "id": "HD07",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ja",
+    "family": "spatial_exhibit",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S002",
+    "label": "docs-sim-heldout-p1",
+    "id": "HE01",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S003",
+    "label": "docs-sim-heldout-p1",
+    "id": "HD05",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "en",
+    "family": "scroll_explainer",
+    "status": "applied",
+    "pass": false,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S004",
+    "label": "docs-sim-heldout-p0",
+    "id": "HD09",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ko",
+    "family": "spatial_exhibit",
+    "status": "applied",
+    "pass": false,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S005",
+    "label": "docs-sim-heldout-p0",
+    "id": "HD04",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ja",
+    "family": "scroll_explainer",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S006",
+    "label": "docs-sim-heldout-p0",
+    "id": "HD03",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ko",
+    "family": "product_turntable",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S007",
+    "label": "docs-sim-heldout-p0",
+    "id": "HD02",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "en",
+    "family": "product_turntable",
+    "status": "applied",
+    "pass": false,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S008",
+    "label": "docs-sim-heldout-p0",
+    "id": "HE13",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S009",
+    "label": "docs-sim-heldout-p0",
+    "id": "HE01",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S010",
+    "label": "docs-sim-heldout-p1",
+    "id": "HD03",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ko",
+    "family": "product_turntable",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S011",
+    "label": "docs-sim-heldout-p0",
+    "id": "HE02",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "needs_input",
+    "pass": false,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S012",
+    "label": "docs-sim-heldout-p0",
+    "id": "HD05",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "en",
+    "family": "scroll_explainer",
+    "status": "applied",
+    "pass": false,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S013",
+    "label": "docs-sim-heldout-p1",
+    "id": "HD02",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "en",
+    "family": "product_turntable",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S014",
+    "label": "docs-sim-heldout-p0",
+    "id": "HE04",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S015",
+    "label": "docs-sim-heldout-p1",
+    "id": "HE05",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S016",
+    "label": "docs-sim-heldout-p0",
+    "id": "HE15",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S017",
+    "label": "docs-sim-heldout-p0",
+    "id": "HE12",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S018",
+    "label": "docs-sim-heldout-p0",
+    "id": "HD01",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ja",
+    "family": "product_turntable",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S019",
+    "label": "docs-sim-heldout-p0",
+    "id": "HE05",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S020",
+    "label": "docs-sim-heldout-p1",
+    "id": "HD07",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ja",
+    "family": "spatial_exhibit",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S021",
+    "label": "docs-sim-heldout-p1",
+    "id": "HD09",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ko",
+    "family": "spatial_exhibit",
+    "status": "applied",
+    "pass": false,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S022",
+    "label": "docs-sim-heldout-p1",
+    "id": "HD04",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ja",
+    "family": "scroll_explainer",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S023",
+    "label": "docs-sim-heldout-p1",
+    "id": "HE04",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S024",
+    "label": "docs-sim-heldout-p1",
+    "id": "HE07",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S025",
+    "label": "docs-sim-heldout-p1",
+    "id": "HE13",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S026",
+    "label": "docs-sim-heldout-p1",
+    "id": "HE02",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "needs_input",
+    "pass": false,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S027",
+    "label": "docs-sim-heldout-p0",
+    "id": "HE03",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "en",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S028",
+    "label": "docs-sim-heldout-p1",
+    "id": "HD08",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "en",
+    "family": "spatial_exhibit",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S029",
+    "label": "docs-sim-heldout-p1",
+    "id": "HD01",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ja",
+    "family": "product_turntable",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S030",
+    "label": "docs-sim-heldout-p0",
+    "id": "HD08",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "en",
+    "family": "spatial_exhibit",
+    "status": "applied",
+    "pass": false,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S031",
+    "label": "docs-sim-heldout-p0",
+    "id": "HE07",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S032",
+    "label": "docs-sim-heldout-p1",
+    "id": "HE12",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S033",
+    "label": "docs-sim-heldout-p1",
+    "id": "HE03",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "en",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S034",
+    "label": "docs-sim-heldout-p0",
+    "id": "HD06",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ko",
+    "family": "scroll_explainer",
+    "status": "applied",
+    "pass": false,
+    "pipeline": "p0",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S035",
+    "label": "docs-sim-heldout-p1",
+    "id": "HD06",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ko",
+    "family": "scroll_explainer",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  },
+  {
+    "sample": "S036",
+    "label": "docs-sim-heldout-p1",
+    "id": "HE15",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "codeSha": "8e7e67d804cf72a8471a7610b6588fcb6ee43cc9"
+  }
+]

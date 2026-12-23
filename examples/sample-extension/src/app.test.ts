@@ -7,12 +7,12 @@ import {
   DELIVERY_HEADER,
   EVENT_HEADER,
   SIGNATURE_HEADER,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { createApp } from './app';
 import { isClosed, parseHolidays, renderCalendar } from './calendar';
 import { buildManifest } from './manifest';
 
-const SECRET = 'mxs_test_secret_value';
+const SECRET = 'vxs_test_secret_value';
 const INST = '11111111-1111-4111-8111-111111111111';
 const SITE = '22222222-2222-4222-8222-222222222222';
 
@@ -25,7 +25,7 @@ function fakePlatform(opts: { permissions: string[]; failSite?: boolean }) {
     const ok = (body: unknown) =>
       new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
     if (url.pathname === '/api/ext/v1/token')
-      return ok({ accessToken: 'mxa_x', expiresAt: new Date(Date.now() + 3600_000).toISOString() });
+      return ok({ accessToken: 'vxa_x', expiresAt: new Date(Date.now() + 3600_000).toISOString() });
     if (url.pathname === '/api/ext/v1/installation')
       return ok({
         installationId: INST,
@@ -155,7 +155,7 @@ describe('サンプル拡張：営業カレンダー', () => {
       fetch: p.fetchImpl,
     });
     const base = await start(app);
-    expect((await post(base, published(), 'mxs_wrong')).status).toBe(401);
+    expect((await post(base, published(), 'vxs_wrong')).status).toBe(401);
     const created = event('installation.created', {
       version: '1.1.0',
       permissions: ['site.read', 'pages.embed', 'facts.read'],
@@ -199,7 +199,7 @@ describe('サンプル拡張：営業カレンダー', () => {
       statusToken: 'tok',
     });
     const base = await start(app);
-    const mx = signBlockContext(SECRET, {
+    const token = signBlockContext(SECRET, {
       installationId: INST,
       siteId: SITE,
       blockId: 'calendar',
@@ -207,22 +207,23 @@ describe('サンプル拡張：営業カレンダー', () => {
       settings: { title: '12月の営業日', months: 1, closedWeekdays: 'none' },
       issuedAt: Math.floor(Date.now() / 1000),
     });
-    const ok = await fetch(`${base}/blocks/calendar?mx=${encodeURIComponent(mx)}`);
+    const ok = await fetch(`${base}/blocks/calendar?vx=${encodeURIComponent(token)}`);
     expect(ok.status).toBe(200);
     expect(ok.headers.get('content-security-policy')).toContain('frame-ancestors *');
     const html = await ok.text();
     expect(html).toContain('12月の営業日');
     expect(html).toContain('/static/block.js');
 
-    const bad = await fetch(
-      `${base}/blocks/calendar?mx=${encodeURIComponent(mx.slice(0, -2) + '00')}`,
-    );
+    // 署名の最後の 1 文字を必ず別の文字にする（'00' で置き換えると、署名が偶然 00 で終わるとき（約 1/256）改ざんにならない）
+    const tampered = token.slice(0, -1) + (token.endsWith('0') ? '1' : '0');
+    expect(tampered).not.toBe(token);
+    const bad = await fetch(`${base}/blocks/calendar?vx=${encodeURIComponent(tampered)}`);
     expect(bad.status).toBe(403);
     expect(await bad.text()).not.toContain('/static/block.js');
 
     const js = await fetch(`${base}/static/block.js`);
     expect(js.status).toBe(200);
-    expect(await js.text()).toContain('mirai:block-ready');
+    expect(await js.text()).toContain('voxigon:block-ready');
 
     await post(
       base,
@@ -233,7 +234,9 @@ describe('サンプル拡張：営業カレンダー', () => {
         status: 'disabled',
       }),
     );
-    expect((await fetch(`${base}/blocks/calendar?mx=${encodeURIComponent(mx)}`)).status).toBe(403);
+    expect((await fetch(`${base}/blocks/calendar?vx=${encodeURIComponent(token)}`)).status).toBe(
+      403,
+    );
     expect((await fetch(`${base}/status`)).status).toBe(401);
     await post(base, event('installation.deleted', {}));
     const status = await fetch(`${base}/status`, { headers: { authorization: 'Bearer tok' } });

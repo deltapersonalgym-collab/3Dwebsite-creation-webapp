@@ -1,0 +1,12 @@
+qwen3.8	p0	draft	n=28	calls avg=1.00	input avg=1155 max=1250	bound avg=4984 max=5339
+qwen3.8	p0	edit	n=32	calls avg=1.00	input avg=2260 max=2350	bound avg=8487 max=8833
+qwen3.8	p1	draft	n=28	calls avg=4.71	input avg=4960 max=6857	bound avg=21292 max=29175
+qwen3.8	p1	edit	n=32	calls avg=1.31	input avg=1203 max=2024	bound avg=4671 max=7685
+gemma4	p0	draft	n=28	calls avg=1.00	input avg=1179 max=1280	bound avg=4984 max=5339
+gemma4	p0	edit	n=32	calls avg=1.00	input avg=2334 max=2429	bound avg=8487 max=8833
+gemma4	p1	draft	n=28	calls avg=4.71	input avg=5078 max=7047	bound avg=21292 max=29175
+gemma4	p1	edit	n=32	calls avg=1.31	input avg=1263 max=2121	bound avg=4671 max=7685
+gpt-oss	p0	draft	n=28	calls avg=1.00	input avg=1367 max=1468	bound avg=4984 max=5339
+gpt-oss	p0	edit	n=32	calls avg=1.00	input avg=2417 max=2513	bound avg=8487 max=8833
+gpt-oss	p1	draft	n=28	calls avg=4.71	input avg=6013 max=8246	bound avg=21292 max=29175
+gpt-oss	p1	edit	n=32	calls avg=1.31	input avg=1358 max=2233	bound avg=4671 max=7685

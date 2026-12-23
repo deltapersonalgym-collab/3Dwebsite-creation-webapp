@@ -1,5 +1,5 @@
 /**
- * プラットフォームから拡張のサーバーへ送るイベント。本文は JSON で、署名（X-Mirai-Signature）付き。
+ * プラットフォームから拡張のサーバーへ送るイベント。本文は JSON で、署名（X-Voxigon-Signature）付き。
  * 同じイベントの再送は同じ id（Idempotency-Key と同じ値）で届くので、id で重複を除く。
  */
 import type { ExtensionPermission, SettingValues } from './manifest';

@@ -1,0 +1,28 @@
+{
+  "scope": "apps/web/src/server/ai/p1/contract.r7.test.ts (141 tests, 19 families x 6 ops = 114 inventory combinations) run unchanged at 2f38ac3 and compared row by row with the 453d5df rows in ../r7/matrix-453d5df.jsonl.gz. Categories as in ../r7/matrix-summary.json.",
+  "categories": {
+    "2f38ac3": {
+      "rows": 40748,
+      "allowed_ok": 249,
+      "ask_ok": 219,
+      "forbidden_caught": 40280
+    }
+  },
+  "combos": {
+    "2f38ac3": {
+      "covered": 114,
+      "failing": 0
+    }
+  },
+  "vs_453d5df": {
+    "rows_compared": 40748,
+    "rows_missing": 0,
+    "category_changed": 0,
+    "identical_got": 34481,
+    "violation_reason_differences": {
+      "added:value": 4409,
+      "added:membership": 1197,
+      "same_kinds_other_paths_or_order": 661
+    }
+  }
+}

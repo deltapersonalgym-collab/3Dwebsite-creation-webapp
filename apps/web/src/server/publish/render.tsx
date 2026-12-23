@@ -3,29 +3,42 @@ import {
   langPath,
   type AssetRef,
   type Page,
+  type Scene,
   type SiteDocument,
   type SiteLang,
 } from '@mirai/site-schema';
 import { renderToString } from 'react-dom/server';
+import type { Stills } from '@/site-renderer/scene/stills';
 import { scriptJson, SitePage } from '@/site-renderer/SitePage';
+import { colorScheme } from '@/site-renderer/tone';
 import { HEAD_MARK } from './constants';
+import type { PageFonts } from './fonts';
+import { ICON_SIZES } from './icon';
+import type { RuntimeUrls } from './runtime';
+import { filesOf } from './scene-files';
 import {
   ORIGIN_MARK,
   pageDescription,
+  pageImage,
   pagePath,
   pageTitle,
-  representativeImage,
   structuredData,
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-08.5-i18n';
+export const RENDERER_VERSION = 'static-2026-12-23.10-ahead';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
   illustrative(ref: AssetRef): boolean;
   /** 写真の幅違いの版（srcset の値）。版がなければ null */
   srcSet?(ref: AssetRef): string | null;
+  /** Pictures of a scene for the moment before the 3D runs */
+  stills?(sceneId: string): Stills | null;
+  /** Picture of a scene in the size that shared links show */
+  sceneCard?(sceneId: string): string | null;
+  /** Of the site, for tabs and for the home screen of a phone */
+  icon?: { tab: string; touch: string };
 }
 
 export interface PageRenderInput {
@@ -33,7 +46,7 @@ export interface PageRenderInput {
   page: Page;
   assets: PublishedAssets;
   /** 実行ファイル（/_m/r/...）のURL */
-  runtime: { script: string; styles: string[]; vendorBase: string };
+  runtime: RuntimeUrls;
   /** 描く言語（doc・page はこの言語の訳を当てたもの）。省略時は既定の言語 */
   lang?: SiteLang;
   /** 公開する言語の一覧（同じページの各言語版の URL・hreflang・言語の切り替えに使う） */
@@ -57,12 +70,25 @@ const escapeHtml = (s: string) =>
 
 export { pagePath, pageTitle };
 
-function head(input: PageRenderInput, extra: string[]): string {
+/**
+ * What runs the 3D, with the names of all that it will need: scene/ahead.ts asks for these files when the 3D starts.
+ * It stands at the end of the page and lets everything else go first. In the head it held back the picture that is
+ * seen until then.
+ */
+function sceneScript(scene: Scene, runtime: RuntimeUrls): string {
+  const files = filesOf(scene, runtime.parts ?? {});
+  const names = files.length ? ` data-scene-files="${escapeHtml(files.join(' '))}"` : '';
+  return [
+    `<script type="module" src="${escapeHtml(runtime.script)}" fetchpriority="low"${names}></script>`,
+    ...(runtime.imports ?? []).map((f) => `<link rel="modulepreload" href="${escapeHtml(f)}">`),
+  ].join('');
+}
+
+function head(input: PageRenderInput, fonts?: PageFonts): string {
   const { doc, page, runtime, assets } = input;
   const title = pageTitle(doc, page);
   const description = pageDescription(doc, page).text;
-  const imageRef = representativeImage(doc, page);
-  const imagePath = imageRef ? assets.url(imageRef) : null;
+  const imagePath = pageImage(doc, page, assets);
   const image = imagePath ? `${ORIGIN_MARK}${imagePath}` : null;
   const lang = input.lang ?? defaultLang(doc);
   const langs = input.publishedLangs ?? [lang];
@@ -71,7 +97,7 @@ function head(input: PageRenderInput, extra: string[]): string {
     : structuredData({
         doc,
         page,
-        assetPath: (ref) => assets.url(ref),
+        assets,
         lang,
         pathOf: (slug) => pathIn(input, lang, slug),
       });
@@ -103,33 +129,34 @@ function head(input: PageRenderInput, extra: string[]): string {
     ...alternates,
     image ? `<meta property="og:image" content="${escapeHtml(image)}">` : '',
     `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
-    `<meta name="theme-color" content="${escapeHtml(doc.theme.colors.primary)}">`,
+    `<meta name="theme-color" content="${escapeHtml(doc.theme.colors.background)}">`,
+    ...(assets.icon
+      ? [
+          `<link rel="icon" type="image/png" sizes="${ICON_SIZES.tab}x${ICON_SIZES.tab}" href="${escapeHtml(assets.icon.tab)}">`,
+          `<link rel="apple-touch-icon" href="${escapeHtml(assets.icon.touch)}">`,
+        ]
+      : []),
+    // The browser finds out which typefaces it needs only after the styles have arrived
+    ...(fonts?.first ?? []).map(
+      (href) =>
+        `<link rel="preload" href="${escapeHtml(href)}" as="font" type="font/woff2" crossorigin>`,
+    ),
     ...runtime.styles.map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`),
+    fonts?.css ? `<style>${fonts.css}</style>` : '',
     graph.length > 0
       ? `<script type="application/ld+json">${scriptJson({ '@context': 'https://schema.org', '@graph': graph })}</script>`
       : '',
-    ...extra,
   ];
   return tags.filter(Boolean).join('');
 }
 
-function documentHtml(input: PageRenderInput, body: string, extraHead: string[] = []): string {
-  return (
-    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(input.doc)}" data-mirai-vendor="${escapeHtml(input.runtime.vendorBase)}">` +
-    `${HEAD_MARK}${head(input, extraHead)}</head><body>${body}</body></html>`
-  );
-}
-
-/**
- * 公開ページを1枚の静的HTMLにする。本文・リンク・フォームは JavaScript なしで読める。
- * 3D演出があるページだけ、演出の枠を動かす実行ファイルを読み込む。
- */
-export function renderPublishedPage(input: PageRenderInput): string {
+/** The page without what is around it: which typefaces it needs shows in its text */
+export function renderPageBody(input: PageRenderInput): string {
   const { doc, page, assets } = input;
   const lang = input.lang ?? defaultLang(doc);
   const isDefault = lang === defaultLang(doc);
   const langs = input.publishedLangs ?? [lang];
-  const body = renderToString(
+  return renderToString(
     <SitePage
       ctx={{
         doc,
@@ -140,35 +167,70 @@ export function renderPublishedPage(input: PageRenderInput): string {
         languages: langs.map((l) => ({ lang: l, href: pathIn(input, l, page.slug) })),
         assetUrl: (ref) => assets.url(ref),
         assetSrcSet: (ref) => assets.srcSet?.(ref) ?? null,
+        stills: (id) => assets.stills?.(id) ?? null,
         isIllustrative: (ref) => assets.illustrative(ref),
         pageHref: (id) => pathIn(input, lang, doc.pages.find((p) => p.id === id)?.slug ?? ''),
         formAction: (sectionId) => `/_m/f/${sectionId}${isDefault ? '' : `?l=${lang}`}`,
       }}
     />,
   );
-  const script = page.scene
-    ? [`<script type="module" src="${escapeHtml(input.runtime.script)}"></script>`]
-    : [];
-  return documentHtml(input, body, script);
 }
 
+export function pageHtml(input: PageRenderInput, body: string, fonts?: PageFonts): string {
+  const { doc, page, runtime } = input;
+  // Seen beyond the ends of the page, and behind it before the styles arrive
+  const { background } = doc.theme.colors;
+  const canvas = `background:${background};color-scheme:${colorScheme(background)}`;
+  return (
+    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(doc)}" data-voxigon-vendor="${escapeHtml(runtime.vendorBase)}" style="${escapeHtml(canvas)}">` +
+    `${HEAD_MARK}${head(input, fonts)}</head><body>${body}${page.scene ? sceneScript(page.scene, runtime) : ''}</body></html>`
+  );
+}
+
+/**
+ * 公開ページを1枚の静的HTMLにする。本文・リンク・フォームは JavaScript なしで読める。
+ * 3D演出があるページだけ、演出の枠を動かす実行ファイルを読み込む。
+ * Without the files of the typefaces (publish/fonts.ts) the page shows those of the device
+ */
+export const renderPublishedPage = (input: PageRenderInput): string =>
+  pageHtml(input, renderPageBody(input));
+
+const LOST: Record<SiteLang, { title: string; text: string; home: string }> = {
+  ja: {
+    title: 'ページが見つかりません',
+    text: 'お探しのページは移動または削除された可能性があります。\n\nトップページからお探しください。',
+    home: 'トップページへ',
+  },
+  en: {
+    title: 'Page not found',
+    text: 'The page may have been moved or deleted.\n\nPlease look for it from the home page.',
+    home: 'Go to the home page',
+  },
+  ko: {
+    title: '페이지를 찾을 수 없습니다',
+    text: '찾으시는 페이지가 이동되었거나 삭제되었을 수 있습니다.\n\n홈페이지에서 다시 찾아 주세요.',
+    home: '홈페이지로 이동',
+  },
+};
+
 /** 見つからないページ（404）。サイトの見た目で、トップへのリンクを出す */
-export function renderNotFoundPage(input: Omit<PageRenderInput, 'page'>): string {
-  const { doc } = input;
+export function notFoundPage(doc: SiteDocument, lang: SiteLang): Page {
+  const text = LOST[lang];
   const home = doc.pages.find((p) => p.slug === '') ?? doc.pages[0]!;
-  const page: Page = {
+  return {
     id: 'pg_notfound',
     slug: '',
-    title: 'ページが見つかりません',
+    title: text.title,
     kind: 'custom',
-    seo: { noindex: true },
+    // Without an address of its own it would have the title of the home page
+    seo: { title: pageTitle(doc, { slug: 'x', title: text.title } as Page), noindex: true },
     sections: [
       {
         id: 'notfound',
         type: 'text',
         props: {
-          heading: 'ページが見つかりません',
-          body: 'お探しのページは移動または削除された可能性があります。\n\nトップページからお探しください。',
+          heading: text.title,
+          body: text.text,
         },
       },
       {
@@ -176,10 +238,15 @@ export function renderNotFoundPage(input: Omit<PageRenderInput, 'page'>): string
         type: 'cta',
         props: {
           heading: doc.meta.name,
-          primary: { label: 'トップページへ', action: { type: 'page', pageId: home.id } },
+          primary: { label: text.home, action: { type: 'page', pageId: home.id } },
         },
       },
     ],
   } as Page;
-  return renderPublishedPage({ ...input, page });
 }
+
+export const renderNotFoundPage = (input: Omit<PageRenderInput, 'page'>): string =>
+  renderPublishedPage({
+    ...input,
+    page: notFoundPage(input.doc, input.lang ?? defaultLang(input.doc)),
+  });

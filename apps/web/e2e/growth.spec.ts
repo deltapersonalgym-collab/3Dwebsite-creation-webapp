@@ -9,6 +9,8 @@ import {
   type Cookie,
   type Page,
 } from '@playwright/test';
+import { expectAccessible } from './axe';
+import { FAKE_CRM_PORT } from './env';
 import {
   apiSignUp,
   expectNoHorizontalOverflow,
@@ -18,7 +20,7 @@ import {
   uploadAsset,
   withE2eDb,
 } from './helpers';
-import { Studio } from './studio';
+import { Studio, write } from './studio';
 
 // M06 の実演（R06・R07）：事業情報の更新を差分承認・許可項目の自動反映で公開し、JS を無効にした閲覧者として
 // 公開ページ・構造化データ・サイトマップを確かめる。URL の変更と旧URLからの転送。
@@ -26,7 +28,7 @@ import { Studio } from './studio';
 // CRM 連携の一時停止と再開・失敗の追跡と送り直し。計測の同意、検索データの模擬接続、根拠つきの改善案の適用。
 // メールは log ドライバー（送信しない）なので、送信待ちの記録（email_outbox）で内容を確かめる。
 
-const CRM = 'http://127.0.0.1:4010';
+const CRM = `http://127.0.0.1:${FAKE_CRM_PORT}`;
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 
 interface Fixture {
@@ -61,6 +63,12 @@ const isMobile = () => test.info().project.name === 'mobile-390';
 /** 操作の結果の通知（画面に複数の通知欄があるため、文面で特定する） */
 const expectNotice = (page: Page, text: string | RegExp) =>
   expect(page.locator('.adm-alert--ok[role="status"]').filter({ hasText: text })).toBeVisible();
+
+/** Follows a link of the site's menu. On a phone the menu opens first, which needs no script */
+async function followMenu(v: Page, name: string) {
+  if (isMobile()) await v.getByRole('button', { name: 'メニューを開く' }).click();
+  await v.getByRole('navigation', { name: 'サイト内' }).getByRole('link', { name }).click();
+}
 
 /**
  * 公開サイトへ Node から要求する。*.localhost を手元に向けるのは Chromium だけなので、
@@ -294,7 +302,7 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
     value: '20W',
   });
   // 内部リンク（ナビゲーション）は公開URLの相対パスで、JS なしでもたどれる
-  await v.getByRole('link', { name: '資料請求' }).first().click();
+  await followMenu(v, '資料請求');
   await expect(v.getByRole('heading', { name: 'カタログ請求' })).toBeVisible();
   expect(new URL(v.url()).pathname).toBe('/contact');
   await v.goto(`${s.publicUrl}r1`);
@@ -325,18 +333,18 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
   // URL を変えて公開すると、旧URLは新しいURLへ 301 で転送される（連鎖させない）
   await page.goto(s.studio);
   const studio = new Studio(page);
-  await studio.openLeft();
-  await studio.pages.getByRole('button', { name: /リングライト R1/ }).click();
-  await studio.openRight('設定');
-  const settings = page.getByRole('form', { name: 'ページ設定' });
-  await settings.getByLabel('このページのURL').fill('ring-light');
-  await settings.getByText('検索結果での表示').click();
-  await settings
-    .getByLabel(/検索結果のタイトル/)
-    .fill('リングライト R1｜撮影・配信用の調光LEDライト');
-  await settings.getByRole('button', { name: 'ページ設定を保存' }).click();
-  await expect(studio.pages).toContainText('/ring-light');
+  await studio.selectPage('リングライト R1', 'r1');
+  const settings = await studio.open('設定');
+  await write(settings.getByLabel('URL', { exact: true }), 'ring-light');
+  await settings.getByText('検索結果での見え方', { exact: true }).click();
+  await write(
+    settings.getByLabel('見出し', { exact: true }),
+    'リングライト R1｜撮影・配信用の調光LEDライト',
+  );
+  await studio.saved();
   await snap(studio.right, 'page-settings', { mobile: true });
+  await studio.open('構成');
+  await expect(studio.pageButton('リングライト R1', 'ring-light')).toBeVisible();
   if (isMobile()) await expectNoHorizontalOverflow(page);
   await page.getByRole('link', { name: '公開', exact: true }).click();
   await page.getByRole('button', { name: '公開する', exact: true }).click();
@@ -356,12 +364,10 @@ test('事業情報の更新を差分承認・自動反映で公開し、JS な�
 
   // 下書きにだけあるページは公開されず、サイトマップにも載らない
   await page.goto(s.studio);
-  await studio.openLeft();
-  const addPage = page.getByRole('form', { name: 'ページを追加' });
-  await addPage.getByLabel('タイトル').fill('準備中の新製品');
-  await addPage.getByLabel('URL').fill('coming-soon');
-  await addPage.getByRole('button', { name: '追加' }).click();
-  await expect(studio.pages).toContainText('/coming-soon');
+  await studio.addPage({ title: '準備中の新製品', slug: 'coming-soon', kind: 'product' });
+  await studio.open('構成');
+  await expect(studio.pageButton('準備中の新製品', 'coming-soon')).toBeVisible();
+  await studio.saved();
   const sitemap = await siteGet(`${s.publicUrl}sitemap.xml`);
   expect(sitemap.status).toBe(200);
   const xml = sitemap.body.toString('utf8');
@@ -388,11 +394,35 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   await page.goto(`${s.studio}/forms`);
   const settings = page.getByRole('region', { name: '受信設定' });
   await expect(settings).toContainText('カタログ請求');
-  await settings.getByLabel(/通知メールの宛先/).fill(notifyTo);
-  await settings.getByLabel(/CRM 連携/).fill(`${CRM}${hook}`);
-  await settings.getByLabel('資料：カタログ請求').selectOption({ label: 'catalog-2026.pdf' });
-  await settings.getByRole('button', { name: '保存', exact: true }).click();
-  await expectNotice(page, '受信設定を保存しました');
+  await settings.getByLabel('アドレスを追加').fill(notifyTo);
+  await settings.getByRole('button', { name: '追加', exact: true }).click();
+  await expectNotice(page, `${notifyTo}に確認メールを送りました`);
+  const recipient = settings.getByTestId('recipient').filter({ hasText: notifyTo });
+  await expect(recipient).toContainText('承諾待ち');
+
+  // メンバーでないアドレスの持ち主が、届いたメールのリンクから承諾する（アカウントは要らない）
+  const [asked] = await outbox(notifyTo, 'notify_address');
+  const agree = new URL(/https?:\/\/\S+\/notifications\?token=\S+/.exec(asked!.body_text)![0]);
+  const other = await newVisitor(browser);
+  await other.page.goto(agree.pathname + agree.search);
+  await expect(
+    other.page.getByRole('heading', { name: 'フォームの通知を受け取りますか？' }),
+  ).toBeVisible();
+  await expectAccessible(other.page);
+  await expectNoHorizontalOverflow(other.page);
+  await snap(other.page, 'notify-ask', { mobile: true });
+  await other.page.getByRole('button', { name: '受け取る', exact: true }).click();
+  await expect(other.page.getByRole('heading', { name: '通知を受け取っています' })).toBeFocused();
+  await other.ctx.close();
+
+  // 資料は選ぶと保存し、CRM は接続すると署名用の鍵を一度だけ見せる
+  await settings
+    .getByLabel('「カタログ請求」で送る資料')
+    .selectOption({ label: 'catalog-2026.pdf' });
+  await expectNotice(page, '送る資料を変更しました');
+  await expect(recipient).toContainText('通知中');
+  await settings.getByLabel('WebhookのURL').fill(`${CRM}${hook}`);
+  await settings.getByRole('button', { name: '接続', exact: true }).click();
   const secret = (await page.getByTestId('webhook-secret').locator('code').textContent())!;
   expect(secret.length).toBeGreaterThanOrEqual(32);
   await page.getByRole('button', { name: '保管したので閉じる' }).click();
@@ -432,6 +462,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   const [notify] = await outbox(notifyTo, 'form_notify');
   expect(notify!.subject).toContain('資料請求がありました：カタログ請求');
   expect(notify!.body_text).toContain('資料 花子');
+  expect(notify!.body_text).toContain(`通知の受け取りをやめる：${agree.href}`);
   await expect
     .poll(async () => (await outbox(visitorEmail, 'form_document')).length, { timeout: 30_000 })
     .toBe(1);
@@ -450,7 +481,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   const payload = JSON.parse(first!.body) as { id: string; fields: Record<string, string> };
   expect(payload.fields).toMatchObject({ name: '資料 花子', email: visitorEmail });
   expect(first!.headers['idempotency-key']).toBe(payload.id);
-  const sig = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(first!.headers['x-mirai-signature']!)!;
+  const sig = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(first!.headers['x-voxigon-signature']!)!;
   expect(sig[2]).toBe(
     createHmac('sha256', secret).update(`${sig[1]}.${first!.body}`).digest('hex'),
   );
@@ -459,7 +490,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   await page.reload();
   const list = page.getByRole('region', { name: '受信一覧' });
   await expect(list.getByTestId('submission')).toHaveCount(1);
-  await expect(list.getByTestId('submission')).toContainText('同じ内容の再送 1 回');
+  await expect(list.getByTestId('submission')).toContainText('同じ内容の再送1回');
   await expect(list.locator('[data-channel="webhook"]')).toHaveAttribute('data-status', 'sent');
 
   // CRM 連携を一時停止すると、届いた受信は保留する
@@ -487,7 +518,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
     .getByTestId('webhook-state')
     .getByRole('button', { name: '再開して保留分を送る' })
     .click();
-  await expectNotice(page, '保留していた 1 件を送ります');
+  await expectNotice(page, '保留していた1件を送ります');
   const held = list
     .getByTestId('submission')
     .filter({ hasText: '保留 次郎' })
@@ -501,7 +532,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
       { timeout: 30_000 },
     )
     .toBe('failed');
-  await expect(held).toContainText('CRM が 400 を返しました');
+  await expect(held).toContainText('受け取り側がHTTP 400を返しました');
   await snap(page, 'forms-failed', { mobile: true, fullPage: true });
   await held.getByRole('button', { name: '送り直す' }).click();
   await expect
@@ -591,25 +622,27 @@ test('計測の同意に従って実測・データなし・未接続を区別�
     .click();
   await collected;
   const second = ok.page.waitForRequest((r) => r.url().endsWith('/_m/e'));
-  await ok.page.getByRole('link', { name: '製品' }).first().click();
+  await followMenu(ok.page, '製品');
   await second;
-  await ok.ctx.close();
 
+  // The visitor stays until both views have arrived: a closed browser drops what it is still sending
   await expect
     .poll(
       async () => {
         await page.reload();
-        return analytics.locator('[data-state]').getAttribute('data-state');
+        await expect(analytics.locator('[data-state]')).toBeVisible();
+        return (await analytics.getByTestId('pageviews').allTextContents()).join();
       },
       { timeout: 30_000 },
     )
-    .toBe('measured');
-  await expect(analytics.getByTestId('pageviews')).toHaveText('2');
+    .toBe('2');
+  await ok.ctx.close();
+  await expect(analytics.locator('[data-state]')).toHaveAttribute('data-state', 'measured');
   await expect(analytics.getByTestId('entrances')).toHaveText('1');
   await expect(analytics.getByTestId('sources')).toContainText('直接');
 
   // 検索データ：接続 → 許可済みのプロパティから選ぶ（模擬の取得元。実績として表示しない）
-  await search.getByRole('button', { name: 'Google Search Console と接続する' }).click();
+  await search.getByRole('button', { name: 'Google Search Consoleと接続する' }).click();
   await expectNotice(page, '読み込むプロパティを選んでください');
   const props = search.getByTestId('properties');
   await expect(props).toContainText('このサイト');
@@ -636,9 +669,9 @@ test('計測の同意に従って実測・データなし・未接続を区別�
   const proposal = page.locator('[data-testid="proposal"][data-kind="search_ctr"]');
   await expect(proposal).toContainText('模擬データに基づく案');
   const period = (await page.getByTestId('period').textContent())!.match(
-    /(\d{4}-\d{2}-\d{2}) 〜 (\d{4}-\d{2}-\d{2})/,
+    /(\d{4}-\d{2}-\d{2})〜(\d{4}-\d{2}-\d{2})/,
   )!;
-  await expect(proposal.locator('caption')).toHaveText(`根拠（${period[1]} 〜 ${period[2]}）`);
+  await expect(proposal.locator('caption')).toHaveText(`根拠（${period[1]}〜${period[2]}）`);
   await expect(proposal.locator('table')).toContainText('Google Search Console（模擬）');
   await expect(proposal).toContainText('期待する行動：');
   await snap(proposal, 'insights-proposal');
@@ -650,7 +683,7 @@ test('計測の同意に従って実測・データなし・未接続を区別�
 
   // 下書きの版の履歴に「改善案」として残り、公開するまで公開ページは変わらない
   await page.goto(s.studio);
-  await new Studio(page).openRight('履歴');
+  await new Studio(page).open('履歴');
   await expect(page.getByLabel('版の履歴').locator('li').first()).toContainText('改善案');
   const draft = await s.site.draft();
   const product = (draft.document.pages as unknown as SitePage[]).find((p) => p.slug === 'r1')!;
@@ -658,8 +691,11 @@ test('計測の同意に従って実測・データなし・未接続を区別�
 
   // 接続を外すと未接続に戻り、取り込んだデータも消える
   await page.goto(`${s.studio}/insights`);
-  page.once('dialog', (d) => void d.accept());
   await search.getByRole('button', { name: '接続を外す' }).click();
+  await page
+    .getByRole('dialog', { name: '検索データの接続を外しますか？' })
+    .getByRole('button', { name: '接続を外す' })
+    .click();
   await expectNotice(page, '検索データの接続を外しました');
   await expect(search.locator('[data-state]')).toHaveAttribute('data-state', 'not_connected');
 });

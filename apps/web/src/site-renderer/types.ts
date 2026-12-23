@@ -1,4 +1,6 @@
 import type { AssetRef, Page, SiteDocument, SiteLang } from '@mirai/site-schema';
+import type { SceneEngine } from './scene/engine';
+import type { Stills } from './scene/stills';
 
 export interface RenderContext {
   doc: SiteDocument;
@@ -7,6 +9,8 @@ export interface RenderContext {
   assetUrl: (ref: AssetRef) => string | null;
   /** 写真の幅違いの版（img の srcset）。公開版だけ。なければ null */
   assetSrcSet?: (ref: AssetRef) => string | null;
+  /** Pictures of a scene, by its ID, for the moment before the 3D runs. */
+  stills?: (sceneId: string) => Stills | null;
   /** ページIDからリンク先URLを作る */
   pageHref: (pageId: string) => string;
   /** 汎用素材など「イメージ」表示が必要な素材 */
@@ -28,6 +32,27 @@ export interface RenderContext {
    * 制作スタジオのキャンバス。編集できる要素に目印（data-vx-*）を付ける。公開版・公開前プレビューでは付けない。
    */
   editing?: boolean;
+  /** Studio only: receives the 3D engine of the page, or null when it goes away. */
+  onEngine?: (engine: SceneEngine | null, goTo: (step: number) => void) => void;
+  /** Studio only: tells which step of a story is on screen. */
+  onStep?: (step: number) => void;
+  /** Studio only: the 3D stands still at its authored place, because someone works on it. */
+  still?: boolean;
+  /** The page is drawn inside another one, so nothing of it may open above that page. */
+  framed?: boolean;
+  /**
+   * One of several pages in frames that have the shape of the window: a phone shows phones. None of
+   * them is needed at once. Goes with `framed`.
+   */
+  sample?: boolean;
+  /** Only the sections, at their own size: the page around them brings the header and the footer. */
+  bare?: boolean;
+  /** With `bare`: the first section fills the window all the same, so upright ones may arrange it anew. */
+  whole?: boolean;
+  /** The page around the sections has its title elsewhere: none of these headings is it. */
+  part?: boolean;
+  /** The page around it brings the typefaces: it shows many sites at once. */
+  typeset?: boolean;
   /**
    * 描く言語（doc・page はこの言語の訳を当てたもの）。省略時は既定の言語。
    * 決まった文言（本文へ移動・必須 など）と html の lang に使う。

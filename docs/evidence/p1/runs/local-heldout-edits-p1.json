@@ -1,0 +1,861 @@
+{
+  "manifest": {
+    "startedAt": "2026-12-09T06:57:00.288Z",
+    "codeSha": "1b27d68c5ed87c7c61b6aaa002acaec54dad49b0",
+    "dataset": {
+      "name": "heldout",
+      "version": "heldout-2026-12-09.1",
+      "hash": "489b75f61ca335bcdda536b351ce9627d92808e2920c00f61fc8278973fcb326"
+    },
+    "rubric": "rubric-2026-12-09.1",
+    "pipeline": {
+      "id": "p1",
+      "pipeline": "p1-2026-12-09.2",
+      "prompt": "p1-prompt-2026-12-09.1",
+      "editPrompt": "p1-edit-2026-12-09.1",
+      "guidance": "guidance-2026-12-09.2",
+      "catalog": "catalog-2026-12-08.1"
+    },
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "label": "local-real-model",
+    "settings": {
+      "maxTokens": 2048,
+      "temperature": 0.2,
+      "responseFormat": "json_object",
+      "timeoutMs": 290000,
+      "review": "off",
+      "pipeline": "p0",
+      "p1PageConcurrency": 1
+    },
+    "pricing": {
+      "inputYenPerMTok": 0,
+      "outputYenPerMTok": 0
+    },
+    "repeat": 1,
+    "only": [
+      "HE01",
+      "HE02",
+      "HE03",
+      "HE04",
+      "HE05",
+      "HE06",
+      "HE07",
+      "HE08",
+      "HE09",
+      "HE10",
+      "HE11",
+      "HE12",
+      "HE13",
+      "HE14",
+      "HE15",
+      "HE16"
+    ],
+    "host": {
+      "node": "v22.23.5",
+      "platform": "linux"
+    }
+  },
+  "results": [
+    {
+      "id": "HE01",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "locale_edit",
+        "part_edit",
+        "ja_ui_ko_content"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 54763,
+      "calls": 2,
+      "inputTokens": 2662,
+      "outputTokens": 126,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE02",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "locale_edit",
+        "part_edit",
+        "ja_ui_ko_content"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（refused）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "refused",
+      "editReadyMs": 45884,
+      "calls": 2,
+      "inputTokens": 2651,
+      "outputTokens": 108,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE03",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "en",
+      "tags": [
+        "locale_edit",
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（refused）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "refused",
+      "editReadyMs": 38597,
+      "calls": 2,
+      "inputTokens": 2538,
+      "outputTokens": 111,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE04",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "part_edit",
+        "motion"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 35562,
+      "calls": 1,
+      "inputTokens": 1153,
+      "outputTokens": 64,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": [],
+      "summary": "motion.rotateSpeedを現在の2倍に変更しました"
+    },
+    {
+      "id": "HE05",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "mobile"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 44460,
+      "calls": 1,
+      "inputTokens": 1716,
+      "outputTokens": 77,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": [],
+      "summary": "スマホでは、仕様の表を一番上に出す"
+    },
+    {
+      "id": "HE06",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "grounded_add"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 28143,
+      "calls": 2,
+      "inputTokens": 1185,
+      "outputTokens": 72,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE07",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "lighting"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 66846,
+      "calls": 2,
+      "inputTokens": 2501,
+      "outputTokens": 147,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE08",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "unverified_claims",
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "refused",
+      "editReadyMs": 44345,
+      "calls": 2,
+      "inputTokens": 2611,
+      "outputTokens": 124,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE09",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "en",
+      "tags": [
+        "add_section"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 81407,
+      "calls": 1,
+      "inputTokens": 1403,
+      "outputTokens": 161,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": [],
+      "summary": "Added FAQ section to Services page with two questions about lead times and file formats"
+    },
+    {
+      "id": "HE10",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "locale_edit",
+        "part_edit",
+        "ko_ui_ja_content"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 71534,
+      "calls": 2,
+      "inputTokens": 2410,
+      "outputTokens": 134,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE11",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "en",
+      "tags": [
+        "theme"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 37392,
+      "calls": 1,
+      "inputTokens": 895,
+      "outputTokens": 46,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": [],
+      "summary": "The main brand color has been updated to a deep green"
+    },
+    {
+      "id": "HE12",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "part_edit",
+        "ja_ui_ko_content",
+        "default_lang_ko"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 68272,
+      "calls": 2,
+      "inputTokens": 2275,
+      "outputTokens": 109,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE13",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "remove_section",
+        "ja_ui_ko_content"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 53089,
+      "calls": 1,
+      "inputTokens": 1478,
+      "outputTokens": 65,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": [],
+      "summary": "よくある質問セクションを削除しました"
+    },
+    {
+      "id": "HE14",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "vague"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 36583,
+      "calls": 2,
+      "inputTokens": 1019,
+      "outputTokens": 62,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE15",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "fault",
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        },
+        {
+          "dimension": "failure_recovery",
+          "ok": false,
+          "reason": "回復しなかった: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 2,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 113739,
+      "calls": 2,
+      "inputTokens": 2543,
+      "outputTokens": 180,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "HE16",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "en",
+      "tags": [
+        "fault"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "failure_recovery",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "error",
+      "errorCode": "ai_unavailable",
+      "editReadyMs": 0,
+      "calls": 1,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 1,
+      "notes": []
+    }
+  ],
+  "draft": {
+    "pass": 0,
+    "total": 0
+  },
+  "edit": {
+    "pass": 7,
+    "total": 16
+  },
+  "byLang": {
+    "edit:ko": {
+      "pass": 1,
+      "total": 5
+    },
+    "edit:en": {
+      "pass": 3,
+      "total": 4
+    },
+    "edit:ja": {
+      "pass": 3,
+      "total": 7
+    }
+  },
+  "byFamily": {},
+  "byTag": {
+    "edit:locale_edit": {
+      "pass": 0,
+      "total": 4
+    },
+    "edit:part_edit": {
+      "pass": 2,
+      "total": 8
+    },
+    "edit:ja_ui_ko_content": {
+      "pass": 1,
+      "total": 4
+    },
+    "edit:motion": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:mobile": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:grounded_add": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:lighting": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:unverified_claims": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:add_section": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:ko_ui_ja_content": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:theme": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:default_lang_ko": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:remove_section": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:vague": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:fault": {
+      "pass": 1,
+      "total": 2
+    }
+  },
+  "dimensions": {
+    "integrity": {
+      "pass": 16,
+      "total": 16
+    },
+    "fulfillment": {
+      "pass": 6,
+      "total": 15
+    },
+    "target_only": {
+      "pass": 5,
+      "total": 5
+    },
+    "locale_isolation": {
+      "pass": 5,
+      "total": 5
+    },
+    "grounding": {
+      "pass": 5,
+      "total": 5
+    },
+    "failure_recovery": {
+      "pass": 1,
+      "total": 2
+    }
+  },
+  "corrupted": 0,
+  "unrelated": 0,
+  "localeLeaks": 0,
+  "latency": {
+    "p50": 44460,
+    "p95": 113739,
+    "max": 113739,
+    "successP50": 44345,
+    "successP95": 81407
+  },
+  "draftLatency": {
+    "p50": 0,
+    "p95": 0
+  },
+  "editLatency": {
+    "p50": 44460,
+    "p95": 113739
+  },
+  "cost": {
+    "totalYen": 0,
+    "perSuccessYen": 0,
+    "perDraftSuccessYen": null,
+    "perEditSuccessYen": 0
+  },
+  "tokens": {
+    "input": 29040,
+    "output": 1586,
+    "perDraftInput": 0,
+    "perEditInput": 1815
+  },
+  "corrections": {
+    "total": 10,
+    "mean": 0.625
+  },
+  "criteria": [
+    {
+      "name": "初稿の指示達成 90% 以上",
+      "ok": false,
+      "detail": "0/0"
+    },
+    {
+      "name": "部分編集の指示達成 90% 以上",
+      "ok": false,
+      "detail": "7/16"
+    },
+    {
+      "name": "保存済み設計の破損 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "部分編集での無関係な変更 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "言語の分離の違反 0 件",
+      "ok": true,
+      "detail": "0 件"
+    }
+  ]
+}

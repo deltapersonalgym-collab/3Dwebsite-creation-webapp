@@ -1,18 +1,25 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
+import { SCENE_PARTS, type ScenePart } from './scene-files';
+
+const File = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._\-/]*$/);
 
 /** scripts/build-site-runtime.mjs が出力する公開版の実行ファイル一覧 */
 const RuntimeManifest = z.object({
   version: z.literal(1),
   three: z.string(),
   script: z.string(),
+  /** What the script needs before it runs. Without these names the browser finds the files by itself, only later */
+  imports: z.array(File).default([]),
+  /** The same for the parts of the 3D that are loaded when it starts */
+  parts: z.partialRecord(z.enum(SCENE_PARTS), z.array(File)).default({}),
   styles: z.array(z.string()).min(1),
   vendorBase: z.string(),
   files: z
     .array(
       z.object({
-        path: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._\-/]*$/),
+        path: File,
         contentType: z.string(),
         size: z.number().int().nonnegative(),
         sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -21,6 +28,28 @@ const RuntimeManifest = z.object({
     .min(1),
 });
 export type RuntimeManifest = z.infer<typeof RuntimeManifest>;
+
+/** Where a published page finds these files */
+export interface RuntimeUrls {
+  script: string;
+  styles: string[];
+  vendorBase: string;
+  imports?: string[];
+  parts?: Partial<Record<ScenePart, string[]>>;
+}
+
+export function runtimeUrls(manifest: RuntimeManifest): RuntimeUrls {
+  const url = (file: string) => `/_m/r/${file}`;
+  return {
+    script: url(manifest.script),
+    styles: manifest.styles.map(url),
+    vendorBase: url(manifest.vendorBase),
+    imports: manifest.imports.map(url),
+    parts: Object.fromEntries(
+      Object.entries(manifest.parts).map(([part, files]) => [part, files.map(url)]),
+    ),
+  };
+}
 
 export interface RuntimeBundle {
   dir: string;

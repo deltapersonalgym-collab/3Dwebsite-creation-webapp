@@ -1,0 +1,229 @@
+import { expect, test, type Page } from '@playwright/test';
+import { apiSignUp, ownAddress, SiteApi } from './helpers';
+import { Studio } from './studio';
+
+// Leaving the studio never loses a change (LA-C-201): a link and the browser's Back wait until
+// everything is saved, and ask if that is not possible. Coming back leads to where the work was.
+
+test.use(ownAddress(46, 47));
+test.describe.configure({ timeout: 90_000 });
+
+let org: { id: string; slug: string };
+let cookies: Awaited<ReturnType<ReturnType<Page['context']>['cookies']>>;
+test.beforeAll(async ({ playwright }, info) => {
+  const request = await playwright.request.newContext({
+    baseURL: info.project.use.baseURL!,
+    extraHTTPHeaders: info.project.use.extraHTTPHeaders,
+  });
+  ({ org } = await apiSignUp(request, `離れるとき（${info.project.name}）`));
+  cookies = (await request.storageState()).cookies as typeof cookies;
+  await request.dispose();
+});
+
+/** Opens a new site in the studio, the way somebody gets there: from the list of sites. */
+async function work(page: Page, name: string) {
+  await page.context().addCookies(cookies);
+  const site = await SiteApi.create(page.request, org.id, name);
+  await page.goto(`/app/${org.slug}`);
+  await page.getByRole('link', { name, exact: true }).first().click();
+  await page.waitForURL(`**/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  await studio.ready();
+  const heading = async () => {
+    const { document } = await site.draft();
+    return (document.pages[0]!.sections[0] as unknown as { props: { heading: string } }).props
+      .heading;
+  };
+  return {
+    site,
+    studio,
+    /** The heading as the server has it. */
+    heading,
+    shown: studio.preview.locator('h1').first(),
+    /** Types on the canvas and leaves the field open, as somebody in a hurry does. */
+    async type(text: string) {
+      await studio.closeSheets();
+      await studio.preview.locator('h1').first().dblclick();
+      const field = page.getByTestId('inline-editor');
+      await expect(field).toBeFocused();
+      await field.fill(text);
+    },
+    publish: () => page.locator('.vx-bar').getByRole('link', { name: '公開', exact: true }).click(),
+  };
+}
+/** Requests that save fail as they do without a connection, while pages still load. */
+const cut = (page: Page) => page.route('**/edits', (r) => r.abort('connectionfailed'));
+/** Presses Back where that is held up: Playwright would wait for a page that does not come. */
+const back = (page: Page) => void page.goBack().catch(() => {});
+const question = (page: Page) =>
+  page.getByRole('dialog', { name: '1件の変更をまだ保存できていません' });
+
+test('the publishing page opens with what was typed a moment before', async ({ page }) => {
+  const { site, type, publish, heading } = await work(page, '急いで公開');
+  // A slow answer, but not slow enough to be told about
+  await page.route('**/edits', async (r) => {
+    await new Promise((ok) => setTimeout(ok, 500));
+    await r.continue();
+  });
+  await type('入力した直後の見出し');
+  await publish();
+  await page.waitForURL(`**/sites/${site.siteId}/publish`);
+  expect(await heading()).toBe('入力した直後の見出し');
+  await expect(question(page)).toHaveCount(0);
+});
+
+test('coming back shows the changes of the visit, and undo still knows them', async ({ page }) => {
+  const { studio, site, type, publish, shown, heading } = await work(page, '戻ると続きから');
+  const before = await heading();
+  await type('一度目の見出し');
+  await publish();
+  await page.waitForURL('**/publish');
+  await page.goBack();
+  await page.waitForURL(`**/sites/${site.siteId}`);
+  await studio.ready();
+  await expect(shown).toHaveText('一度目の見出し');
+
+  // The next change goes on top of it, without a conflict
+  await type('二度目の見出し');
+  await publish();
+  await page.waitForURL('**/publish');
+  expect(await heading()).toBe('二度目の見出し');
+  await page.goBack();
+  await studio.ready();
+  await studio.undo();
+  await expect(shown).toHaveText('一度目の見出し');
+  await studio.undo();
+  await expect(shown).toHaveText(before);
+  await studio.saved();
+
+  // Somebody else has saved in the meantime
+  await publish();
+  await page.waitForURL('**/publish');
+  const { document } = await site.draft();
+  const [home] = document.pages;
+  await site.edit([
+    {
+      op: 'update_section',
+      pageId: home!.id,
+      sectionId: home!.sections[0]!.id,
+      changes: { props: { heading: 'ほかの人の見出し' } },
+    },
+  ]);
+  await page.goBack();
+  await expect(shown).toHaveText('ほかの人の見出し');
+  await expect(studio.conflict).toHaveCount(0);
+});
+
+test('without a connection a question holds up the way out', async ({ page }) => {
+  const { studio, site, type, publish, shown, heading } = await work(page, '通信が切れたとき');
+  const before = await heading();
+  await cut(page);
+  await type('届かない見出し');
+  await publish();
+  await expect(question(page)).toContainText('サーバーにつながりません');
+  await expect(question(page).getByRole('button', { name: '編集に戻る' })).toBeFocused();
+  await question(page).getByRole('button', { name: '編集に戻る' }).click();
+  await expect(question(page)).toHaveCount(0);
+  await expect(shown).toHaveText('届かない見出し');
+  expect(page.url()).toContain(`/sites/${site.siteId}`);
+
+  // The connection comes back while the question is open: saved, and on the way
+  await publish();
+  await expect(question(page)).toBeVisible();
+  await page.unroute('**/edits');
+  await page.waitForURL('**/publish');
+  expect(await heading()).toBe('届かない見出し');
+
+  // Giving up a change is possible, but only when somebody says so
+  await page.goBack();
+  await studio.ready();
+  await cut(page);
+  await type('捨てる見出し');
+  await publish();
+  await question(page).getByRole('button', { name: '保存せずに移動' }).click();
+  await page.waitForURL('**/publish');
+  await page.unroute('**/edits');
+  await page.goBack();
+  await expect(shown).toHaveText('届かない見出し');
+  await studio.saved();
+  expect(await heading()).toBe('届かない見出し');
+  expect(before).not.toBe('届かない見出し');
+});
+
+test('the browser’s Back asks as well, and leads there afterwards', async ({ page }) => {
+  const { site, studio, type, publish, shown, heading } = await work(page, '戻るボタン');
+  await publish();
+  await page.waitForURL('**/publish');
+  await page.getByRole('link', { name: '制作スタジオを開く' }).click();
+  await studio.ready();
+  await cut(page);
+  await type('戻る前の見出し');
+  back(page);
+  await expect(question(page)).toBeVisible();
+  await expect(shown).toHaveText('戻る前の見出し');
+  await question(page).getByRole('button', { name: '編集に戻る' }).click();
+  expect(page.url()).toMatch(new RegExp(`/sites/${site.siteId}$`));
+
+  // The browser lets a page hold somebody only after they have done something on it again
+  await shown.click();
+  back(page);
+  await expect(question(page)).toBeVisible();
+  await page.unroute('**/edits');
+  await page.waitForURL('**/publish');
+  expect(await heading()).toBe('戻る前の見出し');
+});
+
+test('where a new page would be loaded, the browser itself asks', async ({ page }) => {
+  const { site, type, shown, heading } = await work(page, '閉じる前');
+  await cut(page);
+  await type('閉じる前の見出し');
+  const asked = page.waitForEvent('dialog');
+  // From the studio, Back leads to the list by loading it anew
+  back(page);
+  const dialog = await asked;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+  await expect(shown).toHaveText('閉じる前の見出し');
+  expect(page.url()).toContain(`/sites/${site.siteId}`);
+  await page.unroute('**/edits');
+  await expect.poll(heading, { timeout: 15_000 }).toBe('閉じる前の見出し');
+});
+
+test('a browser that cannot ask on Back still saves', async ({ page }) => {
+  await page.addInitScript(() => {
+    delete (window as { navigation?: unknown }).navigation;
+  });
+  const { studio, type, publish, heading } = await work(page, '聞けないブラウザー');
+  await publish();
+  await page.waitForURL('**/publish');
+  await page.getByRole('link', { name: '制作スタジオを開く' }).click();
+  await studio.ready();
+  await type('打ちかけの見出し');
+  await page.goBack();
+  await page.waitForURL('**/publish');
+  await expect.poll(heading).toBe('打ちかけの見出し');
+});
+
+test('a tab that goes to the background saves what is being typed', async ({ page }) => {
+  const { type, heading } = await work(page, '別のアプリへ');
+  await type('切り替える前の見出し');
+  const sent = page.waitForRequest('**/edits', { timeout: 1500 });
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  // Without it the canvas waits three seconds for the next letter
+  await sent;
+  await expect.poll(heading).toBe('切り替える前の見出し');
+});
+
+test('the list of sites follows the name given in the studio', async ({ page }) => {
+  const { studio } = await work(page, '前の名前');
+  // The settings of the page are open while nothing is selected
+  const form = await studio.open('設定');
+  await form.getByLabel('サイト名', { exact: true }).fill('新しい名前');
+  await page.locator('.vx-bar').getByRole('link', { name: 'サイト一覧へ戻る' }).click();
+  await page.waitForURL(`**/app/${org.slug}`);
+  await expect(page.getByRole('heading', { name: '新しい名前', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '前の名前', level: 2 })).toHaveCount(0);
+});

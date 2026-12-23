@@ -5,6 +5,7 @@ import {
   type Browser,
   type BrowserContext,
   type Cookie,
+  type Locator,
   type Page,
 } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
@@ -59,13 +60,13 @@ async function newRequest(
   return request;
 }
 
-/** 登録して組織を作る（plan: business は運営の個別契約。free は契約なし） */
+/** 登録して組織を作る（plan: team は運営の個別契約。free は契約なし） */
 async function signUp(
   playwright: Parameters<typeof newRequest>[0],
   baseURL: string,
   orgName: string,
   name: string,
-  plan: 'free' | 'business',
+  plan: 'free' | 'team',
 ): Promise<Org> {
   const request = await newRequest(playwright, baseURL);
   const email = uniqueEmail('r10');
@@ -137,7 +138,6 @@ async function as(browser: Browser, person: Person): Promise<{ ctx: BrowserConte
   });
   await ctx.addCookies(person.cookies);
   const page = await ctx.newPage();
-  page.on('dialog', (d) => void d.accept());
   return { ctx, page };
 }
 
@@ -157,7 +157,7 @@ const ok = (page: Page) => page.locator('.adm-alert--ok[role="status"]');
 test.describe.serial('企業運用（R10）', () => {
   test.skip(
     () => test.info().project.name !== 'desktop',
-    '企業運用の流れは PC で1回通す（画面幅の確認は別の試験）',
+    '企業運用の流れはPCで1回通す（画面幅の確認は別の試験）',
   );
 
   let A: Org;
@@ -172,8 +172,8 @@ test.describe.serial('企業運用（R10）', () => {
 
   test.beforeAll(async ({ playwright }, testInfo) => {
     const baseURL = testInfo.project.use.baseURL!;
-    A = await signUp(playwright, baseURL, `企業A ${rand()}`, '所有 花子', 'business');
-    B = await signUp(playwright, baseURL, `企業B ${rand()}`, '他社 次郎', 'business');
+    A = await signUp(playwright, baseURL, `企業A ${rand()}`, '所有 花子', 'team');
+    B = await signUp(playwright, baseURL, `企業B ${rand()}`, '他社 次郎', 'team');
   });
 
   test('招待と失効：役割ごとに招待し、取り消した招待では参加できない', async ({
@@ -244,7 +244,7 @@ test.describe.serial('企業運用（R10）', () => {
     await owner.dispose();
   });
 
-  test('ブランドの固定：所有者が固定すると、編集者は色・書体・ロゴを変えられない（角丸は変えられる）', async ({
+  test('ブランドの固定：所有者が固定すると、編集者は色・書体・ロゴ・アイコンを変えられない（角丸は変えられる）', async ({
     browser,
     playwright,
     baseURL,
@@ -259,26 +259,38 @@ test.describe.serial('企業運用（R10）', () => {
 
     const { ctx, page } = await as(browser, A.owner);
     await page.goto(`/app/${A.slug}/sites/${site.siteId}`);
-    await new Studio(page).openRight('デザイン');
+    await new Studio(page).open('デザイン');
     // 切り替えはサーバーの応答の後に反映する（失敗したら元のまま）
-    await page.getByLabel('ブランド（色・書体・ロゴ）を固定する').click();
-    await expect(page.getByLabel('ブランド（色・書体・ロゴ）を固定する')).toBeChecked();
+    const lock = page.getByRole('switch', { name: '色・書体・ロゴ・アイコンを固定' });
+    await lock.click();
+    await expect(lock).toBeChecked();
     await expect(
-      page.getByRole('status').filter({ hasText: 'ブランド（色・書体・ロゴ）を固定しました' }),
+      page
+        .getByRole('status')
+        .filter({ hasText: '固定中です。解除するまで、編集でも提案でも変わりません。' }),
     ).toBeVisible();
-    await expect(page.getByLabel('主色（ボタン・リンク）')).toBeDisabled();
-    await expect(page.getByLabel('角丸（px）')).toBeEnabled();
+    await expect(page.getByLabel('主色', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'サイトのアイコン: 自動' })).toBeDisabled();
+    await expect(page.getByRole('spinbutton', { name: '角の丸み' })).toBeEnabled();
+    // Only what can still be changed keeps its box
+    const box = (field: Locator) => page.locator('.vx-color, .vx-num').filter({ has: field });
+    const none = ['background-color', 'rgba(0, 0, 0, 0)'] as const;
+    await expect(box(page.getByLabel('主色', { exact: true }))).toHaveCSS(...none);
+    await expect(box(page.getByRole('spinbutton', { name: '角の丸み' }))).not.toHaveCSS(...none);
     await snap(page, 'm09-brand-locked');
     await ctx.close();
 
     // 編集者の画面：固定中の案内と、操作できない色の入力
     const e = await as(browser, editor);
     await e.page.goto(`/app/${A.slug}/sites/${site.siteId}`);
-    await new Studio(e.page).openRight('デザイン');
+    await new Studio(e.page).open('デザイン');
     await expect(e.page.getByTestId('brand-lock')).toContainText(
-      '所有者・管理者に固定の解除を依頼してください',
+      '所有者か管理者に固定の解除を頼んでください',
     );
-    await expect(e.page.getByLabel('主色（ボタン・リンク）')).toBeDisabled();
+    await expect(
+      e.page.getByRole('switch', { name: '色・書体・ロゴ・アイコンを固定' }),
+    ).toHaveCount(0);
+    await expect(e.page.getByLabel('主色', { exact: true })).toBeDisabled();
     await e.ctx.close();
 
     // API でも断る（手動・取り消し・復元のどの経路でも同じ判定）
@@ -314,7 +326,7 @@ test.describe.serial('企業運用（R10）', () => {
     const ed = await newRequest(playwright, baseURL!, editor.cookies);
     const edSite = new SiteApi(ed, A.id, site.siteId);
     await edSite.draft();
-    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A 春の新製品' } }]);
+    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A春の新製品' } }]);
     const rev = (await edSite.draft()).revision;
     const e = await as(browser, editor);
     await e.page.goto(`/app/${A.slug}/sites/${site.siteId}/publish`);
@@ -335,7 +347,7 @@ test.describe.serial('企業運用（R10）', () => {
     const p = await as(browser, publisher);
     await p.page.goto(`/app/${A.slug}/sites/${site.siteId}/publish`);
     await expect(p.page.getByTestId('approval-required')).toHaveText(
-      'この版は承認待ちです。承認されると公開できます',
+      'この版は承認待ちです。承認されると公開できます。',
     );
     await expect(p.page.getByRole('button', { name: '公開する', exact: true })).toBeDisabled();
     const early = await p.page.request.post(
@@ -392,7 +404,7 @@ test.describe.serial('企業運用（R10）', () => {
     await edSite.draft();
     // 承認を依頼して承認される
     const approvedRev = (await edSite.draft()).revision;
-    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A 承認済みの版' } }]);
+    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A承認済みの版' } }]);
     const rev2 = (await edSite.draft()).revision;
     expect(rev2.number).toBeGreaterThan(approvedRev.number);
     const req = await ed.post(`/api/v1/orgs/${A.id}/sites/${site.siteId}/reviews`, {
@@ -408,7 +420,7 @@ test.describe.serial('企業運用（R10）', () => {
     expect(decided.status()).toBe(200);
 
     // 承認の後に別の編集者が直す
-    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A 承認後に直した版' } }]);
+    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A承認後に直した版' } }]);
     const rev3 = (await edSite.draft()).revision;
 
     const pub = await newRequest(playwright, baseURL!, publisher.cookies);
@@ -436,11 +448,11 @@ test.describe.serial('企業運用（R10）', () => {
       '無効（承認後に変更あり）',
     );
     await expect(page.getByTestId('approval-required')).toHaveText(
-      'この版は承認されていません。承認を依頼してください',
+      'この版は承認されていません。承認を依頼してください。',
     );
     await snap(page, 'm09-approval-superseded', { fullPage: true });
     // 配信中の公開版は承認された版のまま
-    expect((await visit(browser, publicUrl)).text).toContain('企業A 春の新製品');
+    expect((await visit(browser, publicUrl)).text).toContain('企業A春の新製品');
     await ctx.close();
     await Promise.all([ed.dispose(), ap.dispose(), pub.dispose()]);
   });
@@ -451,7 +463,8 @@ test.describe.serial('企業運用（R10）', () => {
     test.setTimeout(90_000);
     const { ctx, page } = await as(browser, A.owner);
     await page.goto(`/app/${A.slug}/audit`);
-    await page.getByLabel('サイト').selectOption({ label: '企業Aの製品サイト' });
+    // The name that the site has now, from the last edit above
+    await page.getByLabel('サイト').selectOption({ label: '企業A承認後に直した版' });
     await page.getByLabel('分類').selectOption({ label: '承認' });
     const table = page.getByTestId('audit-table');
     await expect(table).toContainText('公開の承認を依頼');
@@ -459,7 +472,7 @@ test.describe.serial('企業運用（R10）', () => {
     const approve = table.getByRole('row').filter({ hasText: '公開を承認' }).first();
     await expect(approve).toContainText('承認 三郎');
     await expect(approve).toContainText(approver.email);
-    await expect(approve).toContainText(/版 \d+/);
+    await expect(approve).toContainText(/版\d+/);
     await snap(page, 'm09-audit', { fullPage: true });
 
     await page.getByLabel('分類').selectOption({ label: '公開' });
@@ -520,7 +533,7 @@ test.describe.serial('企業運用（R10）', () => {
     const slow = page.waitForResponse(
       (r) => r.url().includes('/audit-events?') && new URL(r.url()).searchParams.has('siteId'),
     );
-    await page.getByLabel('サイト').selectOption({ label: '企業Aの製品サイト' });
+    await page.getByLabel('サイト').selectOption({ label: '企業A承認後に直した版' });
     await page.getByLabel('サイト').selectOption({ label: 'すべて' });
     await expect(table).toContainText('招待から参加');
     await slow;
@@ -565,7 +578,7 @@ test.describe.serial('企業運用（R10）', () => {
     const zip = unzipSync(new Uint8Array(Buffer.concat(chunks)));
     const manifest = JSON.parse(strFromU8(zip['manifest.json']!));
     expect(manifest).toMatchObject({
-      format: 'mirai-org-export',
+      format: 'voxigon-org-export',
       organization: { id: A.id },
       counts: { sites: 1, assets: 1 },
     });
@@ -780,7 +793,7 @@ test('組織の設定・監査履歴・承認待ち・公開の承認の画面�
 }) => {
   test.skip(test.info().project.name !== 'mobile-390', 'PC は上の試験で確かめる');
   test.setTimeout(90_000);
-  const org = await signUp(playwright, baseURL!, `幅の確認 ${rand()}`, '幅 七郎', 'business');
+  const org = await signUp(playwright, baseURL!, `幅の確認 ${rand()}`, '幅 七郎', 'team');
   const request = await newRequest(playwright, baseURL!, org.owner.cookies);
   const s = await SiteApi.create(request, org.id, '幅の確認サイト');
   await request.patch(`/api/v1/orgs/${org.id}`, { data: { requirePublishApproval: true } });

@@ -4,6 +4,7 @@
 #   worker:  node apps/web/dist/worker.mjs
 #   migrate: node apps/web/dist/migrate.mjs
 #   admin:   node apps/web/dist/admin.mjs operator grant <メールアドレス>
+#            node apps/web/dist/admin.mjs doctor（設定と外部のサービスの点検。docs/LAUNCH.md）
 # Docker Hub の制限を避ける場合: --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim
 ARG NODE_IMAGE=node:22-bookworm-slim
 
@@ -24,13 +25,13 @@ FROM deps AS build
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
 COPY . .
-RUN pnpm --filter @mirai/web build
+RUN pnpm --filter @voxigon/web build
 
 FROM ${NODE_IMAGE} AS runtime
 ARG APP_VERSION=dev
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
     APP_VERSION=${APP_VERSION} MIGRATIONS_DIR=/app/apps/web/drizzle \
-    SITE_RUNTIME_DIR=/app/apps/web/dist/site-runtime
+    SITE_RUNTIME_DIR=/app/apps/web/dist/site-runtime FONTS_DIR=/app/apps/web/dist/fonts
 WORKDIR /app
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /repo/apps/web/dist ./apps/web/dist
@@ -38,5 +39,5 @@ COPY --from=build --chown=node:node /repo/apps/web/drizzle ./apps/web/drizzle
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "apps/web/server.js"]

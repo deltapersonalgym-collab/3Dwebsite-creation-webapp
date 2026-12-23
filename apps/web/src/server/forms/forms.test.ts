@@ -1,19 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FakeCrm } from '../../../test/fake-crm';
-import { createOwner } from '../../../test/factories';
+import { createOwner, tokenFrom, uniqueEmail, verifyEmailOf } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
 import { openSecret, sealSecret, signToken, verifyToken } from '../crypto/secrets';
 import {
+  auditEvents,
   emailOutbox,
   formDeliveries,
   type Job,
   formSubmissions,
+  notificationAddresses,
   siteFormSettings,
   siteRevisions,
   sites,
+  users,
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { JobWorker } from '../jobs/worker';
@@ -21,10 +24,14 @@ import { emailSendHandler, setMailDriverForTests } from '../mail';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import type { OrgContext } from '../services/context';
+import { acceptInvitation, inviteMember, removeMember } from '../services/members';
 import {
+  addRecipient,
+  askRecipient,
   deleteSubmission,
   getFormSettings,
   listSubmissions,
+  removeRecipient,
   retryDelivery,
   rotateWebhookSecret,
   setWebhookPaused,
@@ -35,7 +42,15 @@ import { checkDraftForPublish, requestPublish } from '../services/publications';
 import { createPublishHandler } from '../services/publish-build';
 import { getInsights } from '../services/insights';
 import { createSite, getDraft } from '../services/sites';
+import {
+  addressLink,
+  answerAddress,
+  ASKS_PER_ADDRESS,
+  ASKS_PER_DAY,
+  openAddress,
+} from './addresses';
 import { createFormDeliverHandler, DOCUMENT_TOKEN, webhookSignature } from './deliver';
+import { formPage } from './submit';
 import { isPrivateAddress, webhookUrlProblem } from './webhook';
 
 const { db, close } = testDb();
@@ -176,12 +191,31 @@ async function uploadPdf(name = '製品カタログ.pdf') {
   return up.asset.id;
 }
 
+/** Saves the settings; the owners of the addresses agree */
 async function configure(opts: { emails?: string[]; webhook?: boolean; document?: string } = {}) {
-  return updateFormSettings(owner.ctx, siteId, {
+  const saved = await updateFormSettings(owner.ctx, siteId, {
     notifyEmails: opts.emails ?? [],
-    webhookUrl: opts.webhook ? `${crm.url}/hooks/mirai` : null,
+    webhookUrl: opts.webhook ? `${crm.url}/hooks/voxigon` : null,
     documents: opts.document ? { [FORM]: opts.document } : {},
   });
+  for (const r of saved.settings.recipients)
+    if (r.state === 'waiting') await answerAddress(db, tokenOf(r.id), true, 'ja');
+  return saved;
+}
+
+/** What the link in the mails to an address carries */
+const tokenOf = (addressId: string, orgId = owner.ctx.orgId) =>
+  new URL(addressLink(orgId, addressId)).searchParams.get('token')!;
+/** With another signature for certain. The last letter of one also holds bits that do not count. */
+const forged = (token: string) =>
+  token.replace(/\.(.)/, (_, first: string) => (first === 'A' ? '.B' : '.A'));
+
+async function mailsTo(email: string, kind: string) {
+  return db
+    .select()
+    .from(emailOutbox)
+    .where(and(eq(emailOutbox.toAddress, email), eq(emailOutbox.kind, kind)))
+    .orderBy(desc(emailOutbox.createdAt));
 }
 
 const visitor = (n = 1) => ({ name: `山田 ${n}`, email: `visitor${n}@example.com` });
@@ -257,6 +291,31 @@ describe('公開ページのフォームの受付', () => {
     expect(row!.fields.map((f) => f.name)).toEqual(['name', 'email']);
   });
 
+  it('DB に保存できない文字（NUL）は除いて受け付け、大きすぎる送信は読み切らずに断る', async () => {
+    const res = await submit({ ...visitor(5), name: '山田\u0000 5' });
+    expect(res.status).toBe(303);
+    expect((await submissions())[0]!.fields[0]).toMatchObject({ name: 'name', value: '山田 5' });
+
+    let sent = 0;
+    const path = `/_m/f/${FORM}`;
+    const endless = new Request(`http://${host}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      // content-length がない（分割して送る）
+      body: new ReadableStream({
+        pull(c) {
+          sent += 1;
+          if (sent > 200) c.close();
+          else c.enqueue(new Uint8Array(16 * 1024).fill(97));
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+    expect((await serveSite(endless, host, path, deps())).status).toBe(400);
+    expect(sent).toBeLessThan(20);
+    expect(await submissions()).toHaveLength(1);
+  });
+
   it('人に見えない確認欄が埋まった送信（自動送信）は登録せず、同じ応答を返す', async () => {
     const res = await submit({ ...visitor(4), _hp: 'http://spam.example' });
     expect(res.status).toBe(303);
@@ -307,11 +366,11 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     // CRM
     expect(crm.requests).toHaveLength(1);
     const req = crm.requests[0]!;
-    expect(req.path).toBe('/hooks/mirai');
+    expect(req.path).toBe('/hooks/voxigon');
     const [sub] = await submissions();
     expect(req.headers['idempotency-key']).toBe(sub!.id);
-    expect(req.headers['x-mirai-event']).toBe('form.submitted');
-    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-mirai-signature'] ?? '');
+    expect(req.headers['x-voxigon-event']).toBe('form.submitted');
+    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-voxigon-signature'] ?? '');
     expect(m).not.toBeNull();
     expect(m![2]).toBe(webhookSignature(webhookSecret!, Number(m![1]), req.body));
     const payload = JSON.parse(req.body);
@@ -322,7 +381,7 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
       fields: { name: '山田 10', email: 'visitor10@example.com' },
     });
 
-    // 通知メールと資料のメール
+    // 通知メールと資料のメール。通知への返信は、送信した人に届く
     const mails = await db
       .select()
       .from(emailOutbox)
@@ -335,6 +394,7 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
       'support@example.co.jp',
     ]);
     expect(notify[0]!.bodyText).toContain('お名前：山田 10');
+    expect(notify[0]!.replyTo).toBe('visitor10@example.com');
     const docMail = mails.find((x) => x.kind === 'form_document');
     expect(docMail?.toAddress).toBe('visitor10@example.com');
     const link = /http:\/\/[^\s]+\/_m\/d\/([A-Za-z0-9_.-]+)/.exec(docMail!.bodyText);
@@ -380,7 +440,8 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
       e: Math.floor(Date.now() / 1000) - 1,
     });
     expect((await get(`/_m/d/${expired}`)).status).toBe(410);
-    expect((await get(`/_m/d/${valid.slice(0, -2)}xx`)).status).toBe(404);
+    expect((await get(`/_m/d/${forged(valid)}`)).status).toBe(404);
+    expect((await get('/_m/d/%zz')).status).toBe(404);
     const otherPurpose = signToken('share', { s: sub!.id, a: docId, v: 1, e: 9e9 });
     expect((await get(`/_m/d/${otherPurpose}`)).status).toBe(404);
 
@@ -513,10 +574,16 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
         .where(eq(emailOutbox.id, id))
         .then((r) => r[0]!);
 
+    const unreachable = 'connect ECONNREFUSED 192.0.2.25:587';
     setMailDriverForTests({
       simulated: false,
-      async send() {
-        throw new Error('connect ECONNREFUSED 192.0.2.25:587');
+      async send(mail) {
+        if (mail.to === 'sales@example.co.jp') throw new Error(unreachable);
+        // What the library reports when the server does not know the address
+        throw Object.assign(new Error(`all recipients were rejected: 550 5.1.1 (${unreachable})`), {
+          command: 'RCPT TO',
+          responseCode: 550,
+        });
       },
     });
     try {
@@ -536,10 +603,12 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
 
     const list = await listSubmissions(owner.ctx, siteId);
     const shown = list.submissions[0]!.deliveries;
-    expect(shown.map((d) => [d.channel, d.mail?.status, d.canRetry]).sort()).toEqual([
-      ['document_email', 'failed', true],
-      ['notify_email', 'failed', true],
+    expect(shown.map((d) => [d.channel, d.mail, d.canRetry]).sort()).toEqual([
+      ['document_email', { status: 'failed', simulated: false, problem: 'refused' }, true],
+      ['notify_email', { status: 'failed', simulated: false, problem: 'unsent' }, true],
     ]);
+    // The words of the mail system name our own servers
+    expect(JSON.stringify(list)).not.toContain('192.0.2.25');
     // 成果画面の「到達」は実際の送信の結果で数える
     let insights = await getInsights(owner.ctx, siteId, 7);
     expect(insights.forms.deliveries).toMatchObject({ total: 2, sent: 0, failed: 2, waiting: 0 });
@@ -562,12 +631,53 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
   });
 });
 
+describe('受信一覧の続き', () => {
+  it('同じミリ秒に届いた受信も、続きの表示で抜けない', async () => {
+    const values = [456, 457, 458].map((micros) => ({
+      orgId: owner.ctx.orgId,
+      siteId,
+      sectionId: FORM,
+      pageSlug: '',
+      formHeading: '-',
+      purpose: 'inquiry' as const,
+      fields: [],
+      dedupeKey: String(micros),
+      createdAt: sql`${`2026-01-01T00:00:00.123${micros}Z`}::timestamptz`,
+    }));
+    const saved = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.insert(formSubmissions).values(values).returning({ id: formSubmissions.id }),
+    );
+    const seen: string[] = [];
+    let before: string | null = null;
+    do {
+      const page = await listSubmissions(owner.ctx, siteId, { limit: 1, before });
+      seen.push(...page.submissions.map((s) => s.id));
+      before = page.nextBefore;
+    } while (before && seen.length < 10);
+    expect(seen).toEqual(saved.map((s) => s.id).reverse());
+    await expect(listSubmissions(owner.ctx, siteId, { before: 'きのう' })).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+});
+
 describe('受信設定と公開前検査', () => {
   it('通知先・資料がないことを公開前検査で知らせ、設定すると消える', async () => {
     let checks = (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);
     expect(checks).toContain('form_no_notification');
     expect(checks).toContain('form_document_missing');
     expect(checks).not.toContain('form_not_connected');
+
+    // 持ち主の承諾を待っている宛先だけのときは、そう知らせる
+    const { settings } = await updateFormSettings(owner.ctx, siteId, {
+      notifyEmails: [uniqueEmail('desk')],
+    });
+    checks = (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);
+    expect(checks).toContain('form_notification_waiting');
+    expect(checks).not.toContain('form_no_notification');
+    await answerAddress(db, tokenOf(settings.recipients[0]!.id), true, 'ja');
+    checks = (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);
+    expect(checks).not.toContain('form_notification_waiting');
 
     const docId = await uploadPdf();
     await configure({ emails: ['sales@example.co.jp'], document: docId });
@@ -632,7 +742,7 @@ describe('受信設定と公開前検査', () => {
     await submit(visitor(60));
     await runJobs(['form.deliver']);
     const req = crm.requests[0]!;
-    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-mirai-signature']!);
+    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-voxigon-signature']!);
     expect(m![2]).toBe(webhookSignature(rotated.webhookSecret, Number(m![1]), req.body));
 
     // 連携を外すと鍵も消える
@@ -664,6 +774,406 @@ describe('受信設定と公開前検査', () => {
 
     await deleteSubmission(owner.ctx, siteId, sub!.id);
     expect(await submissions()).toHaveLength(0);
+  });
+
+  it('deletes the mails about a message together with it', async () => {
+    await configure({ emails: ['sales@example.co.jp'], document: await uploadPdf() });
+    await submit(visitor(71));
+    await runJobs(['form.deliver']);
+    const ids = (await deliveries()).map((d) => d.outboxId!);
+    const kept = await db
+      .select()
+      .from(emailOutbox)
+      .where(sql`${emailOutbox.id} = any(${`{${ids.join(',')}}`}::uuid[])`);
+    expect(kept).toHaveLength(2);
+    const [sub] = await submissions();
+    await deleteSubmission(owner.ctx, siteId, sub!.id);
+    const left = await db
+      .select()
+      .from(emailOutbox)
+      .where(sql`${emailOutbox.id} = any(${`{${ids.join(',')}}`}::uuid[])`);
+    expect(left).toEqual([]);
+  });
+
+  it('leaves out of a save what it does not mention', async () => {
+    const docId = await uploadPdf();
+    await configure({ emails: ['sales@example.co.jp'], webhook: true, document: docId });
+    const { settings } = await updateFormSettings(owner.ctx, siteId, {
+      notifyEmails: ['support@example.co.jp'],
+    });
+    expect(settings.notifyEmails).toEqual(['support@example.co.jp']);
+    expect(settings.webhook).toMatchObject({ hasSecret: true });
+    expect(settings.documents).toMatchObject([{ sectionId: FORM, assetId: docId }]);
+    const off = await updateFormSettings(owner.ctx, siteId, { webhookUrl: null });
+    expect(off.settings).toMatchObject({
+      notifyEmails: ['support@example.co.jp'],
+      webhook: null,
+      documents: [{ assetId: docId }],
+    });
+    const none = await updateFormSettings(owner.ctx, siteId, { documents: {} });
+    expect(none.settings.documents).toEqual([]);
+  });
+});
+
+describe('addresses that are told about messages', () => {
+  /** Adds an address through the screen of the settings */
+  const add = async (email: string, ctx: OrgContext = owner.ctx, site = siteId) =>
+    (await addRecipient(ctx, site, { email }, 'ja')).recipients.find((r) => r.email === email)!;
+  const stateOf = async (email: string) =>
+    (await getFormSettings(owner.ctx, siteId)).recipients.find((r) => r.email === email)?.state;
+  /** Messages for an address that are being kept back. They came in one a minute */
+  const keepBack = (count: number, email: string, ctx: OrgContext = owner.ctx, site = siteId) =>
+    withOrg(db, ctx.orgId, async (tx) => {
+      const times = Array.from({ length: count }, (_, i) => new Date(Date.UTC(2026, 0, 1, 0, i)));
+      const subs = await tx
+        .insert(formSubmissions)
+        .values(
+          times.map((createdAt) => ({
+            orgId: ctx.orgId,
+            siteId: site,
+            sectionId: FORM,
+            pageSlug: '',
+            formHeading: '-',
+            purpose: 'inquiry',
+            fields: [],
+            dedupeKey: randomUUID(),
+            createdAt,
+          })),
+        )
+        .returning();
+      const rows = await tx
+        .insert(formDeliveries)
+        .values(
+          subs.map(({ id, createdAt }) => ({
+            orgId: ctx.orgId,
+            siteId: site,
+            submissionId: id,
+            channel: 'notify_email' as const,
+            target: email,
+            status: 'paused' as const,
+            createdAt,
+          })),
+        )
+        .returning({ id: formDeliveries.id });
+      return rows.map((r) => r.id);
+    });
+  const statuses = async () =>
+    (await deliveries())
+      .filter((d) => d.channel === 'notify_email')
+      .map((d) => [d.status, d.lastError?.code ?? null]);
+
+  it('get nothing until their owners agree, and then what was kept back', async () => {
+    const email = uniqueEmail('desk');
+    const added = await add(email);
+    expect(added).toMatchObject({ email, state: 'waiting', canAsk: false });
+    expect(added.askedAt).not.toBeNull();
+
+    // The question names the organization and holds nothing else
+    const [question, ...more] = await mailsTo(email, 'notify_address');
+    expect(more).toEqual([]);
+    expect(question!.subject).toBe('フォームの受信（試験）のフォームの通知を受け取りますか');
+    const token = /notifications\?token=(\S+)/.exec(question!.bodyText)![1]!;
+
+    await submit(visitor(300));
+    await submit(visitor(301));
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['paused', 'address_waiting'],
+      ['paused', 'address_waiting'],
+    ]);
+    expect(await mailsTo(email, 'form_notify')).toEqual([]);
+    // This is not a stopped connection to a CRM
+    expect((await getFormSettings(owner.ctx, siteId)).pausedDeliveries).toBe(0);
+
+    // Saving the same address once more does not send a second question
+    await updateFormSettings(owner.ctx, siteId, { notifyEmails: [email] });
+    expect(await mailsTo(email, 'notify_address')).toHaveLength(1);
+
+    // Mail programs open links by themselves, so looking at the page must not count as an answer
+    expect(await openAddress(db, token)).toEqual({
+      email,
+      orgName: 'フォームの受信（試験）',
+      receives: false,
+      asked: true,
+    });
+    expect(await stateOf(email)).toBe('waiting');
+
+    expect(await answerAddress(db, token, true, 'ko')).toMatchObject({ receives: true });
+    expect(await stateOf(email)).toBe('accepted');
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['sent', null],
+      ['sent', null],
+    ]);
+    const mails = await mailsTo(email, 'form_notify');
+    expect(mails).toHaveLength(2);
+    const mail = mails.find((m) => m.bodyText.includes('visitor300@example.com'))!;
+    // In the language in which its owner answered
+    expect(mail.subject).toMatch(/^\[フォームの確認\] 자료 요청이 들어왔습니다: /);
+    expect(mail.bodyText).toContain('페이지 언어: 일본어');
+    expect(mail.replyTo).toBe('visitor300@example.com');
+    // A way to stop the mails, but no way into the app for somebody who is not a member
+    expect(mail.bodyText).toContain(`알림 그만 받기: ${addressLink(owner.ctx.orgId, added.id)}`);
+    expect(mail.bodyText).not.toContain('/app/');
+
+    const audit = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.select().from(auditEvents).where(eq(auditEvents.targetId, added.id)),
+    );
+    expect(audit.map((a) => [a.action, a.actorUserId])).toEqual([['forms.address_accepted', null]]);
+  });
+
+  it('are left alone after their owners said no, also when somebody adds them again', async () => {
+    const email = uniqueEmail('no');
+    const { id } = await add(email);
+    await submit(visitor(310));
+    await runJobs(['form.deliver']);
+    expect(await answerAddress(db, tokenOf(id), false, 'en')).toMatchObject({
+      receives: false,
+      asked: false,
+    });
+    expect(await statuses()).toEqual([['skipped', 'address_declined']]);
+    await submit(visitor(311));
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['skipped', 'address_declined'],
+      ['skipped', 'address_declined'],
+    ]);
+
+    expect((await askRecipient(owner.ctx, siteId, id, 'ja')).recipients[0]).toMatchObject({
+      state: 'declined',
+      canAsk: false,
+    });
+    await removeRecipient(owner.ctx, siteId, id);
+    expect(await add(email)).toMatchObject({ id, state: 'declined' });
+    expect(await mailsTo(email, 'notify_address')).toHaveLength(1);
+    expect(await mailsTo(email, 'form_notify')).toEqual([]);
+
+    // Its owner can still change that, with the same link
+    expect(await answerAddress(db, tokenOf(id), true, 'en')).toMatchObject({ receives: true });
+    await submit(visitor(312));
+    await runJobs(['form.deliver']);
+    expect(await mailsTo(email, 'form_notify')).toHaveLength(1);
+  });
+
+  it('need no question if they belong to members, who are written to in their language', async () => {
+    const [me] = await db.select().from(users).where(eq(users.id, owner.user.id));
+    await db.update(users).set({ uiLocale: 'en' }).where(eq(users.id, me!.id));
+    const added = await add(me!.email);
+    expect(added).toMatchObject({ state: 'member', askedAt: null, canAsk: false });
+    expect(await mailsTo(me!.email, 'notify_address')).toEqual([]);
+    await submit(visitor(320));
+    await runJobs(['form.deliver']);
+    const [mail] = await mailsTo(me!.email, 'form_notify');
+    expect(mail!.subject).toMatch(/^\[フォームの確認\] New document request: /);
+    expect(mail!.bodyText).toContain('Reply to this email to answer visitor320@example.com.');
+    expect(mail!.bodyText).toContain(`/app/${owner.org.slug}/sites/${siteId}/forms`);
+    // Members can stop the mails too
+    expect(await answerAddress(db, tokenOf(added.id), false, 'en')).toMatchObject({
+      receives: false,
+      asked: false,
+    });
+    expect(await stateOf(me!.email)).toBe('declined');
+    await answerAddress(db, tokenOf(added.id), true, 'en');
+    await db.update(users).set({ uiLocale: null }).where(eq(users.id, me!.id));
+  });
+
+  it('of people who join get what was kept back, and nothing more once they have left', async () => {
+    const colleague = await createOwner(db, { email: uniqueEmail('colleague') });
+    const email = colleague.user.email;
+    expect(await add(email)).toMatchObject({ state: 'waiting' });
+    await submit(visitor(330));
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([['paused', 'address_waiting']]);
+
+    await inviteMember(owner.ctx, { email, role: 'editor' });
+    const [invitation] = await mailsTo(email, 'invitation');
+    await acceptInvitation(db, colleague.user.id, tokenFrom(invitation!.bodyText));
+    expect(await stateOf(email)).toBe('member');
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([['sent', null]]);
+
+    // Even with their own yes: it was given as a member
+    const { recipients } = await getFormSettings(owner.ctx, siteId);
+    await answerAddress(db, tokenOf(recipients[0]!.id), true, 'ja');
+    expect(await stateOf(email)).toBe('accepted');
+    await removeMember(owner.ctx, colleague.user.id);
+    expect((await getFormSettings(owner.ctx, siteId)).recipients[0]).toMatchObject({
+      state: 'waiting',
+      askedAt: null,
+      canAsk: true,
+    });
+    await submit(visitor(331));
+    await runJobs(['form.deliver']);
+    expect(await mailsTo(email, 'form_notify')).toHaveLength(1);
+  });
+
+  it('of members count from the moment in which they are confirmed', async () => {
+    const fresh = await createOwner(db, { email: uniqueEmail('fresh'), verified: false });
+    const email = fresh.user.email;
+    const { site } = await createSite(fresh.ctx, { name: '最初のサイト' });
+    expect(await add(email, fresh.ctx, site.id)).toMatchObject({ state: 'waiting' });
+    const [kept] = await keepBack(1, email, fresh.ctx, site.id);
+    await verifyEmailOf(db, email);
+    expect((await getFormSettings(fresh.ctx, site.id)).recipients).toMatchObject([
+      { state: 'member' },
+    ]);
+    const [delivery] = await withOrg(db, fresh.ctx.orgId, (tx) =>
+      tx.select().from(formDeliveries).where(eq(formDeliveries.id, kept!)),
+    );
+    expect(delivery!.status).toBe('pending');
+  });
+
+  it('are asked again only on request, not too soon and not too often', async () => {
+    const email = uniqueEmail('slow');
+    const { id } = await add(email);
+    const ask = () => askRecipient(owner.ctx, siteId, id, 'en');
+    await expect(ask()).rejects.toMatchObject({ status: 429 });
+    const later = () =>
+      withOrg(db, owner.ctx.orgId, (tx) =>
+        tx
+          .update(notificationAddresses)
+          .set({ askedAt: sql`now() - interval '11 minutes'` })
+          .where(eq(notificationAddresses.id, id)),
+      );
+    for (let sent = 1; sent < ASKS_PER_ADDRESS; sent++) {
+      await later();
+      expect((await ask()).recipients.find((r) => r.id === id)).toMatchObject({ canAsk: false });
+    }
+    const mails = await mailsTo(email, 'notify_address');
+    expect(mails).toHaveLength(ASKS_PER_ADDRESS);
+    expect(mails[0]!.subject).toContain('Receive form messages from');
+    await later();
+    await expect(ask()).rejects.toMatchObject({ status: 429 });
+
+    // The limit holds for the address, whoever asks
+    const other = await createOwner(db, { orgName: '別の組織' });
+    const { site } = await createSite(other.ctx, { name: '別のサイト' });
+    expect(await add(email, other.ctx, site.id)).toMatchObject({
+      state: 'waiting',
+      askedAt: null,
+      canAsk: true,
+    });
+    expect(await mailsTo(email, 'notify_address')).toHaveLength(ASKS_PER_ADDRESS);
+
+    // And one organization cannot write to more than a few strangers a day
+    const many = Array.from({ length: 10 }, () => uniqueEmail('many'));
+    for (let sent = 0; sent < ASKS_PER_DAY; sent += many.length)
+      await updateFormSettings(other.ctx, site.id, {
+        notifyEmails: many.map((m) => `${sent}-${m}`),
+      });
+    const [last] = (
+      await updateFormSettings(other.ctx, site.id, { notifyEmails: [uniqueEmail('last')] })
+    ).settings.recipients;
+    expect(last).toMatchObject({ state: 'waiting', askedAt: null });
+    expect(await mailsTo(last!.email, 'notify_address')).toEqual([]);
+  });
+
+  it('that a site does not use any more get nothing, and their links end', async () => {
+    const email = uniqueEmail('gone');
+    const { id } = await add(email);
+    await submit(visitor(340));
+    await runJobs(['form.deliver']);
+    await removeRecipient(owner.ctx, siteId, id);
+    expect(await statuses()).toEqual([['skipped', 'address_removed']]);
+    expect(await openAddress(db, tokenOf(id))).toBeNull();
+    expect(await answerAddress(db, tokenOf(id), true, 'ja')).toBeNull();
+
+    // A message that is on its way at that moment is not sent either
+    const again = await add(email);
+    await answerAddress(db, tokenOf(again.id), true, 'ja');
+    await submit(visitor(341));
+    await removeRecipient(owner.ctx, siteId, again.id);
+    await runJobs(['form.deliver']);
+    expect((await statuses()).map(([, code]) => code)).toEqual([
+      'address_removed',
+      'address_removed',
+    ]);
+    expect(await mailsTo(email, 'form_notify')).toEqual([]);
+
+    // One answer is enough for all sites, so it lasts as long as one of them uses the address
+    const kept = await add(email);
+    await answerAddress(db, tokenOf(kept.id), true, 'ja');
+    const { site } = await createSite(owner.ctx, { name: '二つ目のサイト' });
+    expect(await add(email, owner.ctx, site.id)).toMatchObject({ id: kept.id, state: 'accepted' });
+    await removeRecipient(owner.ctx, siteId, kept.id);
+    expect(await openAddress(db, tokenOf(kept.id))).toMatchObject({ receives: true });
+    await removeRecipient(owner.ctx, site.id, kept.id);
+    expect(await openAddress(db, tokenOf(kept.id))).toBeNull();
+  });
+
+  it('belong to one organization: a link does not reach those of another one', async () => {
+    const { id } = await add(uniqueEmail('mine'));
+    const other = await createOwner(db, { orgName: '別の組織' });
+    expect(await openAddress(db, tokenOf(id, other.ctx.orgId))).toBeNull();
+    expect(await answerAddress(db, tokenOf(id, other.ctx.orgId), true, 'ja')).toBeNull();
+    expect(await openAddress(db, forged(tokenOf(id)))).toBeNull();
+    expect(await openAddress(db, signToken('share', { o: owner.ctx.orgId, i: id }))).toBeNull();
+    const editor: OrgContext = { ...owner.ctx, role: 'editor' };
+    for (const attempt of [
+      addRecipient(editor, siteId, { email: uniqueEmail() }, 'ja'),
+      removeRecipient(editor, siteId, id),
+      askRecipient(editor, siteId, id, 'ja'),
+    ])
+      await expect(attempt).rejects.toMatchObject({ status: 403 });
+    await expect(askRecipient(other.ctx, siteId, id, 'ja')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('get the newest fifty of a long wait, in the order in which they came', async () => {
+    const email = uniqueEmail('late');
+    const { id } = await add(email);
+    const [first] = await keepBack(53, email);
+    await answerAddress(db, tokenOf(id), true, 'ja');
+    const all = (await deliveries()).sort((a, b) => +a.createdAt - +b.createdAt);
+    expect(all[0]!.id).toBe(first);
+    expect(all.map((d) => d.status)).toEqual([
+      ...Array.from({ length: 3 }, () => 'skipped'),
+      ...Array.from({ length: 50 }, () => 'pending'),
+    ]);
+    expect(all[0]!.lastError?.code).toBe('address_late');
+  });
+
+  it('do not hold up a connection to a CRM, nor does it send their messages', async () => {
+    const email = uniqueEmail('beside');
+    await configure({ webhook: true });
+    await add(email);
+    await setWebhookPaused(owner.ctx, siteId, true);
+    await submit(visitor(350));
+    await runJobs(['form.deliver']);
+    expect((await getFormSettings(owner.ctx, siteId)).pausedDeliveries).toBe(1);
+    expect((await setWebhookPaused(owner.ctx, siteId, false)).resumed).toBe(1);
+    await runJobs(['form.deliver']);
+    expect(crm.requests).toHaveLength(1);
+    expect(await statuses()).toEqual([['paused', 'address_waiting']]);
+
+    // Without the connection nothing would ever send what waits for it
+    await setWebhookPaused(owner.ctx, siteId, true);
+    await submit(visitor(351));
+    await updateFormSettings(owner.ctx, siteId, { webhookUrl: null });
+    const crmStates = (await deliveries()).filter((d) => d.channel === 'webhook');
+    expect(crmStates.map((d) => [d.status, d.lastError?.code ?? null]).sort()).toEqual([
+      ['sent', null],
+      ['skipped', 'webhook_not_set'],
+    ]);
+  });
+
+  it('visitors get their document in the language of the page', async () => {
+    await configure({ document: await uploadPdf() });
+    for (const [lang, subject] of [
+      ['en', 'Your document from フォームの確認'],
+      ['ko', '[フォームの確認] 요청하신 자료를 보내 드립니다'],
+    ] as const) {
+      const email = uniqueEmail(`visitor-${lang}`);
+      await submit({ name: 'Visitor', email });
+      await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.update(formSubmissions).set({ lang }).where(eq(formSubmissions.requesterEmail, email)),
+      );
+      await runJobs(['form.deliver']);
+      expect((await mailsTo(email, 'form_document'))[0]!.subject).toBe(subject);
+    }
+    // The language of the page is recorded, also for a site in one language
+    await submit(visitor(360));
+    const [sub] = (await submissions()).filter((s) => s.requesterEmail?.startsWith('visitor360'));
+    expect(sub!.lang).toBe('ja');
   });
 });
 
@@ -716,5 +1226,17 @@ describe('Webhook の宛先の検査と秘密の暗号化', () => {
     const forged = Buffer.from(JSON.stringify({ x: 2 })).toString('base64url');
     expect(verifyToken('a', `${forged}.${mac}`)).toBeNull();
     expect(verifyToken('a', `${body}`)).toBeNull();
+  });
+});
+
+describe('送信の案内のページ', () => {
+  it('サイトの担当者が決めた文は、すべて文字として出す（HTML として扱うのは箇条書きの枠だけ）', async () => {
+    const text = '<ul><img src=x onerror=alert(1)></ul>';
+    const html = await formPage(200, text, [text, [text]], null).text();
+    expect(html).not.toContain('<img');
+    expect(html.match(/<ul>/g)).toHaveLength(1);
+    expect(html).toContain(
+      '<ul><li>&lt;ul&gt;&lt;img src=x onerror=alert(1)&gt;&lt;/ul&gt;</li></ul>',
+    );
   });
 });

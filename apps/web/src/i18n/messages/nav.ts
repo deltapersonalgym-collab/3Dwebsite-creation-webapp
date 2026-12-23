@@ -2,7 +2,6 @@ import { defineMessages } from './define';
 
 export const nav = defineMessages({
   ja: {
-    workspace: '制作',
     admin: '組織の管理',
     sites: 'サイト',
     assets: '素材',
@@ -18,7 +17,6 @@ export const nav = defineMessages({
     switchOrg: '組織を切り替える',
     mainMenu: '管理メニュー',
     adminMenu: '組織の管理メニュー',
-    userMenu: '{name} のメニュー',
     openMenu: 'メニューを開く',
     deletionBanner:
       'この組織は{at}に削除されます。それまで管理画面は閲覧のみで、公開サイトは停止中です。所有者は組織の設定から取り消せます。',
@@ -33,7 +31,6 @@ export const nav = defineMessages({
     billingLink: '契約・請求を開く',
   },
   en: {
-    workspace: 'Create',
     admin: 'Organization',
     sites: 'Sites',
     assets: 'Assets',
@@ -49,7 +46,6 @@ export const nav = defineMessages({
     switchOrg: 'Switch organization',
     mainMenu: 'Main menu',
     adminMenu: 'Organization menu',
-    userMenu: 'Menu for {name}',
     openMenu: 'Open menu',
     deletionBanner:
       'This organization will be deleted on {at}. Until then the dashboard is read-only and published sites are offline. Owners can cancel the deletion in Settings.',
@@ -65,7 +61,6 @@ export const nav = defineMessages({
     billingLink: 'Open plan & billing',
   },
   ko: {
-    workspace: '제작',
     admin: '조직 관리',
     sites: '사이트',
     assets: '소재',
@@ -81,7 +76,6 @@ export const nav = defineMessages({
     switchOrg: '조직 전환',
     mainMenu: '관리 메뉴',
     adminMenu: '조직 관리 메뉴',
-    userMenu: '{name} 메뉴',
     openMenu: '메뉴 열기',
     deletionBanner:
       '이 조직은 {at}에 삭제됩니다. 그때까지 관리 화면은 보기만 가능하며 공개 사이트는 중지됩니다. 소유자는 조직 설정에서 취소할 수 있습니다.',

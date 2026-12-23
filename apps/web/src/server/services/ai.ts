@@ -1,33 +1,48 @@
+import { withParticles } from '../../i18n/format';
 import { AI_TEXT, asResponseLocale, localizedChanges } from '../ai/user-text';
 import {
   ALLOWED_PATH,
   applyOps,
   changedLeafPaths,
   defaultLang,
-  diffDocuments,
   localizeDocument,
   migrateDocument,
-  translationEntriesFromEdit,
   TRANSLATION_KEY,
   overlappingTargets,
   staleTranslationWrites,
   type EditOp,
   type SiteDocument,
+  type SiteLang,
 } from '@mirai/site-schema';
-import { and, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { loadEntitlements, type ContractState } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
-import { aiPricing, CATALOG_VERSION, getProvider, PROMPT_VERSION } from '../ai';
+import { CATALOG_VERSION, dispatchPricing, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
-import { runDraft, runEdit, runTranslate, type Outcome, type Totals } from '../ai/pipeline';
-import { MeteredProvider } from '../ai/budget';
+import {
+  runDraft,
+  runEdit,
+  runTranslate,
+  type Outcome,
+  type PipelineOptions,
+  type Totals,
+} from '../ai/pipeline';
+import { P1_MAX_PAGES, type AssetHint } from '../ai/p1/brief-plan';
+import { runDraftP1 } from '../ai/p1/draft';
+import { REVIEW_VERSION, reviewAndRepair, type Reviewer } from '../ai/p1/render-review';
+import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../ai/p1/edit';
+import { GUIDANCE_VERSION } from '../ai/p1/guidance';
+import { P1_PROMPT_VERSION } from '../ai/p1/prompts';
+import { MeteredProvider, type Pricing } from '../ai/budget';
 import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
 import { SCOPE_REF } from '../ai/scope';
-import { getConfig } from '../config';
+import { toTranslationOutcome, translatingLang, workDocument } from '../ai/localized-edit';
+import { getConfig, hasAi } from '../config';
 import type { Database } from '../db/client';
 import {
   aiRuns,
+  assets,
   businessFacts,
   organizations,
   siteRevisions,
@@ -39,11 +54,12 @@ import {
 } from '../db/schema';
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
+import { aiNotSaved } from '../i18n-errors';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, resolveOrgContext, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, resolveOrgContext, type OrgContext } from './context';
 import { applyEdit } from './sites';
 import { dbCallLedger, ledgerChargedSql, recordedCostSql } from './ai-metering';
 
@@ -70,7 +86,7 @@ export const AiRunInput = z
       .nullable()
       .optional(),
     /** 送信ごとに画面が発行する識別子。同じ値の再送は1件にまとめる */
-    requestId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/, 'requestId が正しくありません'),
+    requestId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/, 'requestIdが正しくありません'),
     /** 依頼時に画面が表示していた版 */
     baseRevisionId: z.uuid(),
     /** 確認質問への回答・再試行の元の実行 */
@@ -406,6 +422,10 @@ async function enforcePlatformBudget(tx: Tx, db: Database) {
 const AI_DISABLED_MESSAGE =
   'AIは運営者により一時停止中です。手動の編集・公開は続けられます。再開まで時間をおいてください';
 const aiDisabled = () => new AppError(503, 'ai_disabled', AI_DISABLED_MESSAGE);
+/** Paused by the operators, or not part of the product at all */
+const aiIsOff = () => !getConfig().AI_ENABLED || !hasAi();
+const AI_PRICING_UNKNOWN_MESSAGE =
+  'AIの原価の単価が設定されていないため、AIの処理を始めませんでした。下書きは変わっていません。運営者が設定を確かめるまでお待ちください（手動の編集・公開は続けられます）';
 
 /**
  * 組織の今月の AI の利用と上限、依頼する人の受付の状態（D-13：メールの確認・課金先・無料の枠）。
@@ -500,9 +520,24 @@ async function reconcileStale(tx: Tx, orgId: string, siteId: string) {
   `);
 }
 
-/** 推論ジョブの制限時間：推論の時間切れ×（初回＋修正1回）に余裕を足す */
-function jobTimeoutMs() {
-  return getConfig().AI_TIMEOUT_MS * 2 + 30_000;
+/** 描画の確認の後、検証済みの初稿を保存するために残す時間 */
+const SAVE_MARGIN_MS = 5_000;
+
+/**
+ * 推論ジョブの制限時間：続けて行う推論の時間切れ×（初回＋修正1回）に余裕を足す。P1 の初稿は計画とページごとの文章（同時の数
+ * ずつ）、範囲を選ばない P1 の部分修正は対象の特定の推論も続けて行う。描画の確認を使うときは、その段の期限も足す（足さないと、
+ * 確認の期限より先にジョブの制限時間が来て、検証済みの初稿を捨てていた。P1-C-003）
+ */
+export function jobTimeoutMs(kind: string, scoped: boolean): number {
+  const c = getConfig();
+  let steps = 1;
+  let review = 0;
+  if (c.AI_PIPELINE === 'p1' && kind === 'draft') {
+    steps = 1 + Math.ceil(P1_MAX_PAGES / c.AI_P1_PAGE_CONCURRENCY);
+    if (c.AI_RENDER_REVIEW === 'on') review = c.AI_RENDER_REVIEW_MS + SAVE_MARGIN_MS;
+  }
+  if (c.AI_PIPELINE === 'p1' && kind === 'edit' && !scoped) steps = 2;
+  return c.AI_TIMEOUT_MS * 2 * steps + 30_000 + review;
 }
 
 /**
@@ -517,15 +552,10 @@ export async function requestAiRun(
   requirePermission(ctx, 'site.edit');
   const input = AiRunInput.parse(raw);
   if (!isUuid(siteId)) throw notFound('サイト');
-  if (!getConfig().AI_ENABLED) throw aiDisabled();
+  if (aiIsOff()) throw aiDisabled();
   return inOrg(ctx, async (tx) => {
     // サイト行をロックし、同じサイトへの依頼を直列にする（二重送信・同時依頼の判定を確実にする）
-    const [site] = await tx
-      .select()
-      .from(sites)
-      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-      .for('update');
-    if (!site || site.archivedAt) throw notFound('サイト');
+    await lockSite(tx, ctx, siteId);
 
     const [same] = await tx
       .select()
@@ -619,7 +649,7 @@ export async function requestAiRun(
       idempotencyKey: `ai-run:${run!.id}`,
       priority: 50,
       maxAttempts: 3,
-      timeoutMs: jobTimeoutMs(),
+      timeoutMs: jobTimeoutMs(kind, !!scope && !scope.includes('site')),
     });
     const [withJob] = await tx
       .update(aiRuns)
@@ -709,9 +739,13 @@ interface UsageDelta extends Totals {
   costMicroYen: number;
 }
 
-function delta(totals: Totals | undefined): UsageDelta {
+/** 推論の前に終わる失敗（一時停止・上限・単価が分からない）の利用量。推論していないので原価もない */
+const NO_COST: Pricing = { inputYenPerMTok: 0, outputYenPerMTok: 0 };
+
+/** 利用量の原価。price は推論の記録（押さえ・精算）と同じ、この実行で使う単価 */
+function delta(totals: Totals | undefined, price: Pricing): UsageDelta {
   const t = totals ?? { calls: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0 };
-  return { ...t, costMicroYen: costMicroYen(t, aiPricing()) };
+  return { ...t, costMicroYen: costMicroYen(t, price) };
 }
 
 /** 利用量を加算し、状態を更新する（実行中のときだけ。中止済みなら利用量だけ加算） */
@@ -722,6 +756,9 @@ async function finish(
   fields: Partial<typeof aiRuns.$inferInsert>,
   tx?: Tx,
 ): Promise<AiRun | null> {
+  // ほかのワーカーが引き継いだ実行（試行の番号が進んだ）には、前のワーカーの利用量も結果も書かない（P1-C-003）。
+  // 前のワーカーの推論の原価は、推論1回ごとの記録に残る
+  const own = and(eq(aiRuns.id, run.id), eq(aiRuns.attempts, run.attempts));
   const exec = async (t: Tx) => {
     await t
       .update(aiRuns)
@@ -737,15 +774,96 @@ async function finish(
         latencyMs: sql`${aiRuns.latencyMs} + ${usage.latencyMs}`,
         updatedAt: new Date(),
       })
-      .where(eq(aiRuns.id, run.id));
+      .where(own);
     const [updated] = await t
       .update(aiRuns)
       .set({ ...fields, updatedAt: new Date() })
-      .where(and(eq(aiRuns.id, run.id), eq(aiRuns.status, 'running')))
+      .where(and(own, eq(aiRuns.status, 'running')))
       .returning();
     return updated ?? null;
   };
   return tx ? exec(tx) : withOrg(db, run.orgId, exec);
+}
+
+/**
+ * 生成ジョブに記録する手順の版（P1 は手順・設計の知見の版を含める。評価・監査で同じ条件を再現するため）。
+ * 翻訳は P0・P1 で同じ手順
+ */
+export function pipelineVersions(kind: string): { prompt: string; catalog: string } {
+  if (getConfig().AI_PIPELINE !== 'p1' || kind === 'translate')
+    return { prompt: PROMPT_VERSION, catalog: CATALOG_VERSION };
+  const review = kind === 'draft' && getConfig().AI_RENDER_REVIEW === 'on';
+  return {
+    prompt:
+      kind === 'draft'
+        ? `${P1_PROMPT_VERSION}${review ? `+${REVIEW_VERSION}` : ''}`
+        : P1_EDIT_PROMPT_VERSION,
+    catalog: `${CATALOG_VERSION}+${GUIDANCE_VERSION}`,
+  };
+}
+
+/**
+ * P1 の初稿の描画の確認と修正（AI_RENDER_REVIEW=on のときだけ）。修正の推論は同じ原価の押さえ（MeteredProvider）と
+ * 同じ中止の合図で数える。最初の描画・修正・描き直しは 1 つの期限（AI_RENDER_REVIEW_MS）で止める。描画・修正が
+ * 失敗したり期限が来たりしたら、最良の検証済みの候補（少なくとも検証済みの初稿）を返す（利用者の中止だけは伝える）。
+ * 期限はジョブの残り時間（保存の余裕を除く）を超えない。残りがなければ確認を飛ばして初稿を返す（P1-C-003）
+ */
+async function withRenderReview(
+  reviewer: Reviewer | null,
+  runId: string,
+  opts: PipelineOptions,
+  lang: SiteLang,
+  responseLocale: SiteLang,
+  /** ジョブの制限時間が来る時刻（ms） */
+  jobEndsAt: number,
+  outcome: Outcome,
+): Promise<Outcome> {
+  const c = getConfig();
+  if (c.AI_RENDER_REVIEW !== 'on' || outcome.status !== 'applied') return outcome;
+  if (!reviewer) {
+    // 描画の部品を渡されていない処理（ワーカー以外）では確認を飛ばし、検証済みの初稿を返す
+    log.warn('ai.render_review_unavailable', { runId });
+    return outcome;
+  }
+  const timeMs = Math.min(c.AI_RENDER_REVIEW_MS, jobEndsAt - SAVE_MARGIN_MS - Date.now());
+  if (timeMs <= 0) {
+    log.warn('ai.render_review_skipped', { runId, reason: 'job_time' });
+    return outcome;
+  }
+  const r = await reviewAndRepair({
+    before: opts.doc,
+    outcome,
+    reviewer,
+    opts,
+    lang,
+    responseLocale,
+    budget: { timeMs },
+  });
+  log.info('ai.render_review', {
+    runId,
+    ms: r.trace.ms,
+    expired: r.trace.expired,
+    initial: r.trace.initialIssues?.length ?? null,
+    final: r.trace.finalIssues?.length ?? null,
+    rounds: r.trace.rounds.map((x) => ({ kept: x.kept, repaired: x.repaired, failed: x.failed })),
+    error: r.trace.error,
+  });
+  return r.outcome;
+}
+
+/** 初稿（P1）に渡す素材の手がかり：サイトの素材の種類・名前・権利の確認の状態だけ（中身・URL は渡さない） */
+async function loadAssetHints(tx: Tx, orgId: string, siteId: string): Promise<AssetHint[]> {
+  const rows = await tx
+    .select({ kind: assets.kind, name: assets.name, rights: assets.rights })
+    .from(assets)
+    .where(and(eq(assets.orgId, orgId), eq(assets.siteId, siteId), isNull(assets.deletedAt)))
+    .orderBy(desc(assets.createdAt))
+    .limit(20);
+  return rows.map((a) => ({
+    kind: a.kind === 'model' ? 'glb' : a.kind === 'image' ? 'image' : 'other',
+    name: a.name.slice(0, 80),
+    rightsConfirmed: a.rights !== 'unknown',
+  }));
 }
 
 async function loadFacts(tx: Tx, orgId: string, siteId: string): Promise<FactInput[]> {
@@ -770,6 +888,24 @@ async function loadFacts(tx: Tx, orgId: string, siteId: string): Promise<FactInp
 }
 
 class RunCancelled extends Error {}
+/** 保存の直前に、ワーカーの中断（利用者の中止・制限時間・ロックの喪失）が分かった（P1-C-003） */
+class RunAborted extends Error {}
+
+/**
+ * Called first in the transaction that stores a result (a version or a proposal). Locks the run, then checks that it still belongs
+ * to this worker, that the user did not cancel it, and that the job was not interrupted. A result that fails here is never stored
+ */
+async function confirmRunning(tx: Tx, run: AiRun, signal: AbortSignal): Promise<void> {
+  const [locked] = await tx
+    .select({ status: aiRuns.status, attempts: aiRuns.attempts })
+    .from(aiRuns)
+    .where(eq(aiRuns.id, run.id))
+    .for('update');
+  // Another worker took the run over: what happened to it since then is not this worker's result
+  if (locked && locked.attempts !== run.attempts) throw new RunAborted();
+  if (locked?.status !== 'running') throw new RunCancelled();
+  if (signal.aborted) throw new RunAborted();
+}
 
 /** 推論の失敗を実行記録とジョブの再試行に振り分ける */
 async function recordFailure(
@@ -778,6 +914,7 @@ async function recordFailure(
   err: AiError,
   attempt: number,
   maxAttempts: number,
+  price: Pricing,
 ): Promise<never> {
   const willRetry = err.retryable && attempt < maxAttempts;
   const error: AiRunError = {
@@ -789,7 +926,7 @@ async function recordFailure(
   await finish(
     db,
     run,
-    delta(err.usage),
+    delta(err.usage, price),
     willRetry ? { status: 'queued', error } : { status: 'failed', error, finishedAt: new Date() },
   );
   throw new JobError(err.message, err.code, willRetry);
@@ -798,12 +935,20 @@ async function recordFailure(
 export interface AiRunHandlerOptions {
   /** 試験・評価で推論の実装を差し替える */
   provider?: () => InferenceProvider;
+  /**
+   * 描画の確認（AI_RENDER_REVIEW=on）に使う描画の部品。公開ページの描画（react-dom/server）とブラウザを使うので、
+   * Next の画面の側には入れず、ワーカーの処理の一覧（jobs/handlers.ts）で渡す。なければ確認を飛ばす
+   */
+  renderReviewer?: () => Reviewer;
 }
 
 export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandler {
+  /** 描画の確認の部品（処理の中で 1 つを使い回す。起動できなければ確認を飛ばす） */
+  let reviewer: Reviewer | null = null;
   return {
     type: AI_RUN_JOB,
     async run({ job, db, signal }) {
+      const jobEndsAt = Date.now() + job.timeoutMs;
       const runId = String(job.payload.runId ?? '');
       const orgId = job.orgId;
       if (!orgId || !isUuid(runId)) throw new JobError('ジョブの内容が不正です', 'bad_payload');
@@ -816,28 +961,29 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       // 少なくとも1回実行のため、確定済みの実行は何もしない（再実行で版を重複させない）
       if (TERMINAL.has(loaded.status)) return { status: loaded.status };
 
+      const refuse = (error: NonNullable<AiRun['error']>) =>
+        withOrg(db, orgId, (tx) =>
+          tx
+            .update(aiRuns)
+            .set({ status: 'failed', error, finishedAt: new Date(), updatedAt: new Date() })
+            .where(and(eq(aiRuns.id, runId), inArray(aiRuns.status, ACTIVE))),
+        );
       // 依頼者の権限で編集する。権限を失っていれば保存しない
       let ctx: OrgContext;
       try {
         if (!loaded.createdBy) throw new Error('no user');
         ctx = await resolveOrgContext(db, loaded.createdBy, orgId, 'site.edit');
       } catch {
-        await withOrg(db, orgId, (tx) =>
-          tx
-            .update(aiRuns)
-            .set({
-              status: 'failed',
-              error: {
-                code: 'ai_forbidden',
-                message: '依頼者がこのサイトを編集できなくなったため、実行しませんでした',
-                retryable: false,
-              },
-              finishedAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .where(and(eq(aiRuns.id, runId), inArray(aiRuns.status, ACTIVE))),
-        );
+        await refuse({
+          code: 'ai_forbidden',
+          message: '依頼者がこのサイトを編集できなくなったため、実行しませんでした',
+          retryable: false,
+        });
         throw new JobError('依頼者に編集権限がありません', 'ai_forbidden');
+      }
+      if (aiIsOff()) {
+        await refuse({ code: 'ai_disabled', message: AI_DISABLED_MESSAGE, retryable: true });
+        throw new JobError('AIは一時停止中です', 'ai_disabled');
       }
 
       const provider = (options.provider ?? getProvider)();
@@ -853,6 +999,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           .from(siteRevisions)
           .where(eq(siteRevisions.id, site.draftRevisionId));
         const facts = await loadFacts(tx, orgId, r.siteId);
+        const hints = r.kind === 'draft' ? await loadAssetHints(tx, orgId, r.siteId) : [];
+        const versions = pipelineVersions(r.kind);
         const [running] = await tx
           .update(aiRuns)
           .set({
@@ -863,29 +1011,28 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
             model: provider.model,
             modelRevision: provider.revision,
             simulated: provider.simulated,
-            promptVersion: PROMPT_VERSION,
-            catalogVersion: CATALOG_VERSION,
+            promptVersion: versions.prompt,
+            catalogVersion: versions.catalog,
             startedAt: r.startedAt ?? new Date(),
             error: null,
             updatedAt: new Date(),
           })
           .where(eq(aiRuns.id, runId))
           .returning();
-        return { run: running!, head: head!, facts, usage, brandLocked: !!site.brandLockedAt };
+        return {
+          run: running!,
+          head: head!,
+          facts,
+          hints,
+          usage,
+          brandLocked: !!site.brandLockedAt,
+        };
       });
       if (!start) return { status: 'cancelled' };
-      const { run, head, facts, usage, brandLocked } = start;
+      const { run, head, facts, hints, usage, brandLocked } = start;
 
-      if (!getConfig().AI_ENABLED) {
-        await finish(db, run, delta(undefined), {
-          status: 'failed',
-          error: { code: 'ai_disabled', message: AI_DISABLED_MESSAGE, retryable: true },
-          finishedAt: new Date(),
-        });
-        throw new JobError('AIは一時停止中です', 'ai_disabled');
-      }
       if (usage.exceeded) {
-        await finish(db, run, delta(undefined), {
+        await finish(db, run, delta(undefined, NO_COST), {
           status: 'failed',
           error: {
             code: 'ai_budget_exceeded',
@@ -895,6 +1042,27 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           finishedAt: new Date(),
         });
         throw new JobError('月間の上限に達しました', 'ai_budget_exceeded');
+      }
+
+      // 実推論は入力・出力の単価が両方とも決まっていなければ推論を始めない。単価が分からない推論を 0 円（明示の
+      // 無料）として記録しない（P1-A-002）。推論サービスへの要求は 0 回で、押さえも作らない
+      const price = dispatchPricing(provider.simulated);
+      if (!price) {
+        log.error('ai.pricing_unknown', {
+          runId: run.id,
+          driver: provider.driver,
+          model: provider.model,
+        });
+        await finish(db, run, delta(undefined, NO_COST), {
+          status: 'failed',
+          error: {
+            code: 'ai_pricing_unknown',
+            message: AI_PRICING_UNKNOWN_MESSAGE,
+            retryable: false,
+          },
+          finishedAt: new Date(),
+        });
+        throw new JobError('AIの単価が未設定です', 'ai_pricing_unknown');
       }
 
       const doc: SiteDocument = migrateDocument(head.document).document;
@@ -911,7 +1079,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           run.charge === 'personal' ? run.reservedMicroYen : null,
           `無料の枠で1回の依頼に使える上限（${(run.reservedMicroYen / 1_000_000).toLocaleString('ja-JP')}円）を超えるため、AIの処理を止めました。下書きは変わっていません。確かな原価だけを数え、使わなかった分は枠に戻ります。対象を絞った短い依頼にして、もう一度お試しください`,
         ),
-        aiPricing(),
+        price,
         (err) => log.warn('ai.call_settle_failed', { runId: run.id, err }),
       );
       const common = {
@@ -927,10 +1095,43 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       const editLang = asLocale(run.contentLocale);
       /** 説明・変更の一覧・注記を出す言語（依頼した人の管理画面の言語） */
       const rloc = asResponseLocale(run.responseLocale);
-      const translating =
-        run.kind === 'edit' && !!editLang && editLang !== defaultLang(doc) ? editLang : null;
-      const workDoc = translating ? localizeDocument(doc, translating) : doc;
+      const translating = translatingLang(run.kind, editLang, doc);
+      const workDoc = workDocument(doc, translating);
       const common2 = { ...common, doc: workDoc };
+
+      /**
+       * ワーカーの中断（利用者の中止・制限時間・ロックの喪失）を記録して投げる。版も提案も作らない。中断でなければ何もしない
+       * （推論の失敗と区別する）
+       */
+      const stopIfAborted = async (usage: Totals | undefined): Promise<void> => {
+        const reason = signal.aborted ? signal.reason : undefined;
+        if (!(reason instanceof JobError)) return;
+        // ほかのワーカーが引き継いでいる：この実行の記録には触らない
+        if (reason.code === 'lock_lost') throw reason;
+        if (reason.code === 'cancelled') {
+          await finish(db, run, delta(usage, price), {
+            status: 'cancelled',
+            error: { code: 'ai_cancelled', message: '利用者により中止されました', retryable: true },
+            finishedAt: new Date(),
+          });
+          throw reason;
+        }
+        if (reason.code === 'timeout')
+          await recordFailure(
+            db,
+            run,
+            new AiError(
+              'ai_timeout',
+              'AIの応答が制限時間内に終わりませんでした',
+              true,
+              undefined,
+              usage,
+            ),
+            job.attempts,
+            job.maxAttempts,
+            price,
+          );
+      };
 
       let outcome: Outcome;
       try {
@@ -943,65 +1144,75 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 responseLocale: rloc,
               })
             : run.kind === 'draft'
-              ? await runDraft({
-                  ...common,
-                  brief: run.instruction,
-                  currentSiteName: doc.meta.name,
-                  contentLocale: defaultLang(doc),
-                  responseLocale: asLocale(run.responseLocale),
-                })
-              : await runEdit({
+              ? c.AI_PIPELINE === 'p1'
+                ? await withRenderReview(
+                    c.AI_RENDER_REVIEW === 'on' && options.renderReviewer
+                      ? (reviewer ??= options.renderReviewer())
+                      : null,
+                    runId,
+                    common,
+                    defaultLang(doc),
+                    rloc,
+                    jobEndsAt,
+                    await runDraftP1({
+                      ...common,
+                      brief: run.instruction,
+                      currentSiteName: doc.meta.name,
+                      contentLocale: defaultLang(doc),
+                      responseLocale: rloc,
+                      pageConcurrency: c.AI_P1_PAGE_CONCURRENCY,
+                      assets: [
+                        ...hints,
+                        ...(doc.theme.logo
+                          ? [{ kind: 'logo' as const, name: 'logo', rightsConfirmed: true }]
+                          : []),
+                      ],
+                    }),
+                  )
+                : await runDraft({
+                    ...common,
+                    brief: run.instruction,
+                    currentSiteName: doc.meta.name,
+                    contentLocale: defaultLang(doc),
+                    responseLocale: asLocale(run.responseLocale),
+                  })
+              : await (c.AI_PIPELINE === 'p1' ? runEditP1 : runEdit)({
                   ...common2,
                   instruction: run.instruction,
                   scope: run.scope,
                   allowedPaths: run.allowedPaths,
                   responseLocale: asLocale(run.responseLocale),
-                  contentLocale: asLocale(run.contentLocale),
+                  // 省略した部分修正は、サイトの既定の言語の文章を変える（初稿と同じ。日本語と決めつけると、韓国語・英語の
+                  // サイトで新しい文言の検査が外れ、モデルにも違う言語を伝えていた。P1-C-002）
+                  contentLocale: editLang ?? defaultLang(doc),
                 });
       } catch (raw) {
-        // ワーカーの中断（利用者の中止・制限時間・ロック喪失）を推論の失敗と区別する
-        const reason = signal.aborted ? signal.reason : undefined;
-        if (reason instanceof JobError && reason.code === 'lock_lost') throw reason;
-        if (reason instanceof JobError && reason.code === 'cancelled') {
-          const usageOnly = raw instanceof AiError ? delta(raw.usage) : delta(undefined);
-          await finish(db, run, usageOnly, {
-            status: 'cancelled',
-            error: { code: 'ai_cancelled', message: '利用者により中止されました', retryable: true },
-            finishedAt: new Date(),
-          });
-          throw reason;
-        }
+        await stopIfAborted(raw instanceof AiError ? raw.usage : undefined);
         const err =
-          reason instanceof JobError && reason.code === 'timeout'
-            ? new AiError(
-                'ai_timeout',
-                'AIの応答が制限時間内に終わりませんでした',
-                true,
-                undefined,
-                raw instanceof AiError ? raw.usage : undefined,
-              )
-            : raw instanceof AiError
-              ? raw
-              : new AiError('ai_internal', 'AIの処理中にエラーが発生しました', true, {
-                  message: raw instanceof Error ? raw.message : String(raw),
-                });
+          raw instanceof AiError
+            ? raw
+            : new AiError('ai_internal', 'AIの処理中にエラーが発生しました', true, {
+                message: raw instanceof Error ? raw.message : String(raw),
+              });
         if (err.code === 'ai_internal')
           log.error('ai run failed unexpectedly', { runId, err: raw });
-        return recordFailure(db, run, err, job.attempts, job.maxAttempts);
+        return recordFailure(db, run, err, job.attempts, job.maxAttempts, price);
       }
+      // 推論の返事と同時に中断が届いたときも、保存・提案・質問の記録に進まない（P1-C-003）
+      await stopIfAborted(outcome.totals);
 
-      const used = delta(outcome.totals);
+      const used = delta(outcome.totals, price);
       if (translating && outcome.status === 'applied') {
         // AI の訳は、人が変更前後を見て適用する提案（propose）だけを確認済みにする。直接保存する依頼では下書き（未確認）にして、
         // 公開の前に担当者が確認する（AI が自分の訳を確認済みにしない）
-        const { entries, outside } = translationEntriesFromEdit(
+        const localized = toTranslationOutcome(
           doc,
           translating,
           workDoc,
-          outcome.document,
+          outcome,
           run.mode === 'propose' ? 'approved' : 'draft',
         );
-        if (!outside.length && Object.keys(entries).length === 0) {
+        if (localized.kind === 'no_change') {
           await finish(db, run, used, {
             status: 'refused',
             summary: AI_TEXT.translationNoChange[rloc],
@@ -1009,7 +1220,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           });
           return { status: 'refused' };
         }
-        if (outside.length) {
+        if (localized.kind === 'out_of_scope') {
           await finish(db, run, used, {
             status: 'failed',
             error: {
@@ -1021,19 +1232,12 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           });
           return { status: 'failed' };
         }
-        const translatedOps: EditOp[] = [{ op: 'set_translations', lang: translating, entries }];
-        const after = applyOps(doc, translatedOps).document;
-        outcome = {
-          ...outcome,
-          ops: translatedOps,
-          document: after,
-          changes: diffDocuments(doc, after),
-        };
+        outcome = localized.outcome;
       }
       if (outcome.status === 'needs_input') {
         await finish(db, run, used, {
           status: 'needs_input',
-          questions: outcome.questions,
+          questions: outcome.questions.map(withParticles),
           finishedAt: new Date(),
         });
         return { status: 'needs_input' };
@@ -1047,18 +1251,15 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         return { status: 'refused' };
       }
 
-      // ブランドが固定されたサイトでは、色・書体・ロゴの変更を外して残りを保存する（M09）
+      // ブランドが固定されたサイトでは、色・書体・ロゴ・アイコンの変更を外して残りを保存する（M09）
       if (brandLocked) {
         const kept = withoutBrandChanges(outcome.ops);
         if (kept.removed) {
-          outcome.notes.push(
-            'ブランド（色・書体・ロゴ）は固定されているため、その部分は変更しませんでした',
-          );
+          outcome.notes.push(AI_TEXT.brandPartKept[rloc]);
           if (kept.ops.length === 0) {
             await finish(db, run, used, {
               status: 'refused',
-              summary:
-                'このサイトのブランド（色・書体・ロゴ）は固定されているため、変更しませんでした。変更するには、管理者が固定を解除してください',
+              summary: AI_TEXT.brandKept[rloc],
               finishedAt: new Date(),
             });
             return { status: 'refused' };
@@ -1067,28 +1268,55 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         }
       }
 
+      /** Stores the result with the end of the run, in one transaction. Without the end of the run, nothing is stored */
+      const storeResult = async (tx: Tx, fields: Parameters<typeof finish>[3]) => {
+        if (!(await finish(db, run, used, fields, tx))) throw new RunAborted();
+      };
+      /** The result was not stored because the run was cancelled or interrupted: records why. Other errors are not handled here */
+      const notStored = async (err: unknown): Promise<{ status: 'cancelled' } | null> => {
+        if (err instanceof RunAborted) {
+          await stopIfAborted(outcome.totals);
+          throw new JobError('ロックを失いました', 'lock_lost');
+        }
+        if (err instanceof RunCancelled) {
+          await finish(db, run, used, {}); // 中止済み：利用量だけ記録する
+          return { status: 'cancelled' };
+        }
+        return null;
+      };
+
       // 部品単位の依頼：保存せずに提案として持つ（利用者が変更前後を見て適用・破棄する）
       if (run.mode === 'propose') {
         const applied = applyOps(doc, outcome.ops);
-        await finish(db, run, used, {
-          status: 'succeeded',
-          summary: outcome.summary,
-          changes: localizedChanges(outcome.changes, rloc),
-          notes: outcome.notes,
-          proposal: {
-            ops: outcome.ops,
-            targets: applied.targets,
-            // 翻訳版では訳を当てた文書どうしで変更前後を出す
-            details: translating
-              ? proposalDetails(
-                  workDoc,
-                  localizeDocument(applied.document, translating),
-                  run.scope ?? [],
-                )
-              : proposalDetails(doc, applied.document, run.scope ?? []),
-          },
-          finishedAt: new Date(),
-        });
+        const proposal = {
+          ops: outcome.ops,
+          targets: applied.targets,
+          // 翻訳版では訳を当てた文書どうしで変更前後を出す
+          details: translating
+            ? proposalDetails(
+                workDoc,
+                localizeDocument(applied.document, translating),
+                run.scope ?? [],
+              )
+            : proposalDetails(doc, applied.document, run.scope ?? []),
+        };
+        try {
+          await withOrg(db, orgId, async (tx) => {
+            await confirmRunning(tx, run, signal);
+            await storeResult(tx, {
+              status: 'succeeded',
+              summary: outcome.summary,
+              changes: localizedChanges(outcome.changes, rloc),
+              notes: outcome.notes,
+              proposal,
+              finishedAt: new Date(),
+            });
+          });
+        } catch (err) {
+          const stopped = await notStored(err);
+          if (stopped) return stopped;
+          throw err;
+        }
         return { status: 'proposed' };
       }
 
@@ -1107,12 +1335,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           'ai',
           {
             within: async (tx, result) => {
-              const [locked] = await tx
-                .select({ status: aiRuns.status })
-                .from(aiRuns)
-                .where(eq(aiRuns.id, run.id))
-                .for('update');
-              if (locked?.status !== 'running') throw new RunCancelled();
+              // 保存の直前（実行の行をロックした後）にも、中断・ほかのワーカーの引き継ぎを確かめる（P1-C-003）
+              await confirmRunning(tx, run, signal);
               // 訳は、推論に渡した原文に対して作ったもの。作業中に原文が変わっていれば保存しない（古い原文の訳を入れない）
               const staleKeys = staleTranslationWrites(result.document, outcome.ops);
               if (staleKeys.length > 0)
@@ -1124,20 +1348,14 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
               const notes = [...outcome.notes];
               if (result.rebased) notes.push(AI_TEXT.rebased[rloc]);
               if (!result.changed) notes.push(AI_TEXT.noChange[rloc]);
-              await finish(
-                db,
-                run,
-                used,
-                {
-                  status: 'succeeded',
-                  resultRevisionId: result.changed ? result.revision.id : null,
-                  summary: outcome.summary,
-                  changes: localizedChanges(result.changes, rloc),
-                  notes,
-                  finishedAt: new Date(),
-                },
-                tx,
-              );
+              await storeResult(tx, {
+                status: 'succeeded',
+                resultRevisionId: result.changed ? result.revision.id : null,
+                summary: outcome.summary,
+                changes: localizedChanges(result.changes, rloc),
+                notes,
+                finishedAt: new Date(),
+              });
             },
           },
         );
@@ -1157,10 +1375,8 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
           else throw err;
         }
       } catch (err) {
-        if (err instanceof RunCancelled) {
-          await finish(db, run, used, {}); // 中止済み：利用量だけ記録する
-          return { status: 'cancelled' };
-        }
+        const stopped = await notStored(err);
+        if (stopped) return stopped;
         const conflictErr =
           err instanceof AppError &&
           (err.code === 'revision_conflict' || err.code === 'rebase_failed');
@@ -1170,7 +1386,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 code: conflictErr ? 'ai_conflict' : `ai_${err.code}`,
                 message: conflictErr
                   ? 'AIの作業中に同じ箇所が編集されたため、保存しませんでした。最新の内容で再依頼してください'
-                  : `AIの変更を保存できませんでした: ${err.message}`,
+                  : aiNotSaved('ja', err.message),
                 retryable: conflictErr,
                 details: err.details,
               }
@@ -1184,11 +1400,9 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
   };
 }
 
-export const aiRunHandler = createAiRunHandler();
+const BRAND_KEYS = ['colors', 'typography', 'logo', 'icon'] as const;
 
-const BRAND_KEYS = ['colors', 'typography', 'logo'] as const;
-
-/** テーマの変更から、ブランド（色・書体・ロゴ）の部分を外す（ブランドの固定中の AI の結果に使う） */
+/** テーマの変更から、ブランド（色・書体・ロゴ・アイコン）の部分を外す（ブランドの固定中の AI の結果に使う） */
 export function withoutBrandChanges(ops: EditOp[]): { ops: EditOp[]; removed: boolean } {
   let removed = false;
   const out: EditOp[] = [];

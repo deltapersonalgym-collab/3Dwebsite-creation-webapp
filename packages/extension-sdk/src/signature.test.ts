@@ -8,7 +8,7 @@ import {
 } from './signature';
 import { ExtensionClient, ExtensionApiError } from './client';
 
-const secret = 'mxs_test_secret';
+const secret = 'vxs_test_secret';
 const body = JSON.stringify({ id: 'ev1', type: 'site.published', data: {} });
 
 describe('署名', () => {
@@ -16,9 +16,9 @@ describe('署名', () => {
     const now = Date.UTC(2026, 11, 8);
     const t = Math.floor(now / 1000);
     const sig = signWebhook(secret, body, t);
-    expect(verifyWebhook(secret, body, { 'X-Mirai-Signature': sig }, { now }).id).toBe('ev1');
+    expect(verifyWebhook(secret, body, { 'X-Voxigon-Signature': sig }, { now }).id).toBe('ev1');
     expect(
-      verifyWebhook(secret, body, new Headers({ 'x-mirai-signature': sig }), { now }).type,
+      verifyWebhook(secret, body, new Headers({ 'x-voxigon-signature': sig }), { now }).type,
     ).toBe('site.published');
     const code = (f: () => unknown) => {
       try {
@@ -29,17 +29,19 @@ describe('署名', () => {
       return 'ok';
     };
     expect(
-      code(() => verifyWebhook(secret, body + ' ', { 'x-mirai-signature': sig }, { now })),
+      code(() => verifyWebhook(secret, body + ' ', { 'x-voxigon-signature': sig }, { now })),
     ).toBe('mismatch');
-    expect(code(() => verifyWebhook('other', body, { 'x-mirai-signature': sig }, { now }))).toBe(
+    expect(code(() => verifyWebhook('other', body, { 'x-voxigon-signature': sig }, { now }))).toBe(
       'mismatch',
     );
     expect(
-      code(() => verifyWebhook(secret, body, { 'x-mirai-signature': sig }, { now: now + 301_000 })),
+      code(() =>
+        verifyWebhook(secret, body, { 'x-voxigon-signature': sig }, { now: now + 301_000 }),
+      ),
     ).toBe('expired');
     expect(code(() => verifyWebhook(secret, body, {}, { now }))).toBe('missing');
     expect(
-      code(() => verifyWebhook(secret, body, { 'x-mirai-signature': 'v1=abc' }, { now })),
+      code(() => verifyWebhook(secret, body, { 'x-voxigon-signature': 'v1=abc' }, { now })),
     ).toBe('malformed');
   });
 
@@ -128,7 +130,7 @@ describe('API クライアント', () => {
 });
 
 describe('ブロックの中で使う関数（ブラウザー）', () => {
-  it('表示できたこと・高さを親のページに知らせ、?mx= を読む', async () => {
+  it('表示できたこと・高さを親のページに知らせ、?vx= を読む', async () => {
     const { notifyBlockReady, resizeBlock, blockContextToken } = await import('./browser');
     const sent: unknown[] = [];
     const parent = { postMessage: (m: unknown, origin: string) => sent.push([m, origin]) };
@@ -145,8 +147,8 @@ describe('ブロックの中で使う関数（ブラウザー）', () => {
       notifyBlockReady();
       // 公開ページからの問い合わせには、最後の高さで ready を送り直す（ほかの送り元・種類は無視）
       for (const fn of listeners) {
-        fn({ source: parent, data: { type: 'mirai:block-hello' } });
-        fn({ source: {}, data: { type: 'mirai:block-hello' } });
+        fn({ source: parent, data: { type: 'voxigon:block-hello' } });
+        fn({ source: {}, data: { type: 'voxigon:block-hello' } });
         fn({ source: parent, data: { type: 'other' } });
       }
     } finally {
@@ -154,12 +156,12 @@ describe('ブロックの中で使う関数（ブラウザー）', () => {
     }
     expect(listeners).toHaveLength(1);
     expect(sent).toEqual([
-      [{ type: 'mirai:block-ready', height: 420 }, '*'],
-      [{ type: 'mirai:block-resize', height: 500 }, '*'],
-      [{ type: 'mirai:block-ready', height: 500 }, '*'],
-      [{ type: 'mirai:block-ready', height: 500 }, '*'],
+      [{ type: 'voxigon:block-ready', height: 420 }, '*'],
+      [{ type: 'voxigon:block-resize', height: 500 }, '*'],
+      [{ type: 'voxigon:block-ready', height: 500 }, '*'],
+      [{ type: 'voxigon:block-ready', height: 500 }, '*'],
     ]);
-    expect(blockContextToken('?a=1&mx=abc.def')).toBe('abc.def');
+    expect(blockContextToken('?a=1&vx=abc.def')).toBe('abc.def');
     expect(blockContextToken('?a=1')).toBeNull();
   });
 });

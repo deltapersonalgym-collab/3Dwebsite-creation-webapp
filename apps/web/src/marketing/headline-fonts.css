@@ -1,0 +1,50 @@
+/* Written by `pnpm fonts:build`. Do not edit. */
+@font-face {
+  font-family: 'Voxigon Headline ja';
+  src: url('/fonts/headline-ja-0f45258ba1.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  ascent-override: 88%;
+  descent-override: 12%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Voxigon Headline en';
+  src: url('/fonts/headline-en-6a793e93e6.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  ascent-override: 88%;
+  descent-override: 12%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Voxigon Headline ko';
+  src: url('/fonts/headline-ko-latin-296cb8aa00.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  ascent-override: 88%;
+  descent-override: 12%;
+  line-gap-override: 0%;
+  unicode-range: U+2c, U+2e, U+33, U+44-45, U+65, U+69, U+6e, U+70, U+72-74;
+}
+@font-face {
+  font-family: 'Voxigon Headline ko';
+  src: url('/fonts/headline-ko-ab26fd19c6.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  ascent-override: 88%;
+  descent-override: 12%;
+  line-gap-override: 0%;
+  unicode-range:
+    U+20, U+a0, U+ac00, U+ac1c, U+ac78, U+ac83, U+ace0, U+ace8, U+acf3, U+acf5, U+acfc, U+ad00,
+    U+ad6c, U+adf8, U+ae00, U+ae08, U+ae30, U+ae4c, U+afb8, U+b098, U+b0b4, U+b123, U+b294, U+b2c8,
+    U+b2e4, U+b2ec, U+b2f4, U+b36e, U+b3c4, U+b41c, U+b461, U+b4a4, U+b4dc, U+b4e4, U+b514, U+b530,
+    U+b77c, U+b85c, U+b864, U+b8cc, U+b97c, U+b9ac, U+b9bd, U+b9c8, U+b9cc, U+b9e4, U+ba3c, U+ba85,
+    U+baa9, U+bb34, U+bb38, U+bb3b, U+bbf8, U+bc14, U+bc29, U+bcf4, U+bcfc, U+be0c, U+be5b, U+c0ac,
+    U+c0c1, U+c11c, U+c124, U+c131, U+c138, U+c18c-c18d, U+c218, U+c2a4, U+c2b5, U+c2dc, U+c2e4,
+    U+c4f0, U+c561, U+c571, U+c57d, U+c5b4, U+c5c5, U+c5d0, U+c5f4, U+c624, U+c644, U+c694, U+c6a9,
+    U+c6b0, U+c6c0, U+c6f9, U+c704, U+c73c, U+c74c, U+c758, U+c774, U+c778, U+c77c, U+c788, U+c790,
+    U+c7a5, U+c7ac, U+c800, U+c804, U+c811, U+c815, U+c81c-c81d, U+c870, U+c8fc, U+c9c0-c9c1,
+    U+c9c8, U+c9d1, U+cc98, U+ccd0, U+cd9c, U+ce68, U+d06c, U+d29c, U+d2b8, U+d398, U+d3b8, U+d3f0,
+    U+d488, U+d558, U+d55c, U+d560, U+d569, U+d574, U+d589, U+d68c;
+}

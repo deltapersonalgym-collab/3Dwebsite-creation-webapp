@@ -3,18 +3,17 @@ import {
   E2E_BASE_URL,
   E2E_ENV,
   E2E_PORT,
+  E2E_SLOT,
   E2E_STRIPE_WEBHOOK_SECRET,
+  FAKE_CRM_PORT,
+  FAKE_DNS_CONTROL_PORT,
+  FAKE_DNS_PORT,
   FAKE_STRIPE_PORT,
   FAKE_STRIPE_URL,
 } from './e2e/env';
 
 const PORT = E2E_PORT;
 const baseURL = E2E_BASE_URL;
-/** 独自ドメインの所有確認に使う手元の DNS（e2e/fake-dns-server.ts） */
-const FAKE_DNS_PORT = 5391;
-const FAKE_DNS_CONTROL_PORT = 5392;
-/** 試験用の CRM（test/fake-crm.ts）。e2e/growth.spec.ts と同じ番号 */
-const FAKE_CRM_PORT = 4010;
 /** 公開ジョブの試験用の待ち時間（作成中の表示・中止を確かめるため。本番では 0） */
 const PUBLISH_STEP_DELAY_MS = '700';
 const PERF_SPEC = /perf\.spec\.ts$/;
@@ -25,6 +24,8 @@ const shared = {
 
 export default defineConfig({
   testDir: './e2e',
+  // 並べて流すとき（E2E_SLOT）に、互いの出力を消さないように分ける
+  outputDir: E2E_SLOT ? `test-results/slot-${E2E_SLOT}` : 'test-results',
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
@@ -101,6 +102,8 @@ export default defineConfig({
         WORKER_POLL_INTERVAL_MS: '200',
         AI_DRIVER: 'simulated',
         AI_SIM_LATENCY_MS: '800',
+        // P1 の手順で同じ画面の試験を通す（E2E_AI_PIPELINE=p1。既定は監査済みの p0）
+        AI_PIPELINE: process.env.E2E_AI_PIPELINE === 'p1' ? 'p1' : 'p0',
       },
     },
     {

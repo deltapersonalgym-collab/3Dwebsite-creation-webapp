@@ -1,11 +1,14 @@
 import {
   checkTranslation,
   collectAssetRefs,
+  readKey,
   siteLangs,
   SiteDocument as SiteDocumentSchema,
   translationStates,
   type SiteDocument,
+  type TranslationIssue,
 } from '@mirai/site-schema';
+import { isPlainSvg } from '@/lib/files/media';
 import type { Asset, AssetVersion, BusinessFact, PublishCheck } from '../db/schema';
 import { extensionChecks, type ExtensionCheckState } from '../extensions/blocks';
 import { indexable, pageDescription, pagePath, pageTitle } from './seo';
@@ -17,6 +20,9 @@ export interface AssetLookupEntry {
   asset: Pick<Asset, 'id' | 'name' | 'kind' | 'rights' | 'currentVersion' | 'deletedAt'>;
   versions: Map<number, AssetVersion>;
 }
+
+/** Where collectAssetRefs() names a 3D file: the model of the scene, and a model placed as an object */
+const MODEL_LOCATIONS = new Set(['3Dモデル', '3Dの物']);
 
 /** 参照された素材の版（版の固定がなければ現在の版） */
 export function resolveVersion(
@@ -33,13 +39,17 @@ export function resolveVersion(
  */
 /** フォームの受信設定のうち、公開前検査に使うもの */
 export interface FormCheckSettings {
+  /** Addresses that messages are sent to */
   notifyEmails: number;
+  /** Addresses whose owners have not agreed yet */
+  waitingEmails: number;
   webhook: boolean;
   /** 資料請求フォームに設定した資料（セクションID） */
   documentSections: string[];
 }
 export const NO_FORM_SETTINGS: FormCheckSettings = {
   notifyEmails: 0,
+  waitingEmails: 0,
   webhook: false,
   documentSections: [],
 };
@@ -66,9 +76,18 @@ export function runPublishChecks(
 
   const rightsWarned = new Set<string>();
   for (const use of collectAssetRefs(doc)) {
-    const at = { pageId: use.pageId, sectionId: use.sectionId };
     const where = use.pageTitle ? `「${use.pageTitle}」の${use.location}` : use.location;
     const entry = lookup(use.assetId);
+    const at = {
+      pageId: use.pageId,
+      sectionId: use.sectionId,
+      data: {
+        place: use.location,
+        ...(use.pageTitle && { page: use.pageTitle }),
+        ...(entry && { asset: entry.asset.name }),
+        ...(use.version && { version: use.version }),
+      },
+    };
     if (!entry || entry.asset.deletedAt) {
       checks.push({
         level: 'error',
@@ -83,12 +102,12 @@ export function runPublishChecks(
       checks.push({
         level: 'error',
         code: 'asset_version_missing',
-        message: `${where}の素材「${entry.asset.name}」の版 ${use.version} がありません`,
+        message: `${where}の素材「${entry.asset.name}」の版${use.version}がありません`,
         ...at,
       });
       continue;
     }
-    const expected = use.location === '3Dモデル' ? 'model' : 'image';
+    const expected = MODEL_LOCATIONS.has(use.location) ? 'model' : 'image';
     if (entry.asset.kind !== expected) {
       checks.push({
         level: 'error',
@@ -114,6 +133,46 @@ export function runPublishChecks(
   checks.push(...extensionChecks(doc, extensions));
   checks.push(...translationChecks(doc));
   return checks;
+}
+
+/** A larger drawing is no icon. The limit also keeps it cheap to look into one. */
+const MAX_ICON_SVG = 1024 * 1024;
+const ICON_PROBLEMS = {
+  icon_svg_large: { why: '1MBを超えるSVGのため', instead: 'もっと小さいSVG' },
+  icon_svg_parts: {
+    why: '文字や画像、ほかのファイルを使っているSVGのため',
+    instead: '図形だけのSVG',
+  },
+};
+
+/** Why an SVG cannot become the icon of a site. The first letter of its name is taken instead. */
+export function iconProblem(svg: Buffer): keyof typeof ICON_PROBLEMS | null {
+  if (svg.length > MAX_ICON_SVG) return 'icon_svg_large';
+  return isPlainSvg(svg.toString('utf8')) ? null : 'icon_svg_parts';
+}
+
+/**
+ * Looks into the picture that is chosen as the icon. It reads a file, so it stands apart from the checks above, which
+ * run inside of transactions. A file that cannot be read is no reason to hold up the other checks.
+ */
+export async function iconChecks(
+  doc: SiteDocument,
+  lookup: (assetId: string) => AssetLookupEntry | undefined,
+  read: (key: string) => Promise<{ body: Uint8Array } | null>,
+): Promise<PublishCheck[]> {
+  const { icon } = doc.theme;
+  const entry = icon && lookup(icon.assetId);
+  const version = icon && resolveVersion(entry, icon.version);
+  if (version?.contentType !== 'image/svg+xml') return [];
+  let code: keyof typeof ICON_PROBLEMS | null = 'icon_svg_large';
+  if (version.size <= MAX_ICON_SVG) {
+    const file = await read(version.storageKey).catch(() => null);
+    code = file && iconProblem(Buffer.from(file.body));
+  }
+  if (!code) return [];
+  const { why, instead } = ICON_PROBLEMS[code];
+  const message = `サイトのアイコンに選んだ「${entry!.asset.name}」は、${why}使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、${instead}を選んでください`;
+  return [{ level: 'warning', code, message, data: { asset: entry!.asset.name } }];
 }
 
 /** ページ間のリンク（ナビゲーション・ボタン・事例・3Dの注釈）で参照されているページ */
@@ -148,7 +207,7 @@ export function seoChecks(doc: SiteDocument): PublishCheck[] {
     out.push({
       level: 'warning',
       code: 'seo_home_noindex',
-      message: 'トップページが「検索に載せない」設定です。サイト全体が検索に出にくくなります',
+      message: 'トップページが「検索結果に出さない」設定です。サイト全体が検索に出にくくなります',
       pageId: home.id,
     });
   }
@@ -158,8 +217,9 @@ export function seoChecks(doc: SiteDocument): PublishCheck[] {
       out.push({
         level: 'warning',
         code: 'seo_nav_noindex',
-        message: `「${page.title}」はメニューにありますが「検索に載せない」設定です。意図した設定か確認してください`,
+        message: `「${page.title}」はメニューにありますが「検索結果に出さない」設定です。意図した設定か確認してください`,
         pageId: page.id,
+        data: { page: page.title },
       });
     }
   }
@@ -177,6 +237,7 @@ export function seoChecks(doc: SiteDocument): PublishCheck[] {
         code: 'seo_title_long',
         message: `「${page.title}」のタイトルが長すぎます（${title.length}文字）。検索結果で途中までしか表示されません`,
         pageId: page.id,
+        data: { page: page.title, count: title.length },
       });
     }
   }
@@ -187,6 +248,7 @@ export function seoChecks(doc: SiteDocument): PublishCheck[] {
         code: 'seo_title_duplicate',
         message: `${ids.length}ページのタイトルが同じです（${title}）。ページごとに内容が分かるタイトルにしてください`,
         pageId: ids[1],
+        data: { count: ids.length, title },
       });
   }
   for (const [, ids] of byDescription) {
@@ -196,6 +258,7 @@ export function seoChecks(doc: SiteDocument): PublishCheck[] {
         code: 'seo_description_duplicate',
         message: `${ids.length}ページの説明文が同じです。ページごとの説明文を設定してください`,
         pageId: ids[1],
+        data: { count: ids.length },
       });
   }
 
@@ -208,6 +271,7 @@ export function seoChecks(doc: SiteDocument): PublishCheck[] {
         code: 'seo_orphan_page',
         message: `「${page.title}」（${pagePath(page.slug)}）はどのページからもリンクされていません。メニューかボタンからつないでください`,
         pageId: page.id,
+        data: { page: page.title, path: pagePath(page.slug) },
       });
     }
     const types = new Set(page.sections.map((s) => s.type));
@@ -217,6 +281,7 @@ export function seoChecks(doc: SiteDocument): PublishCheck[] {
         code: 'seo_product_specs_missing',
         message: `製品ページ「${page.title}」に仕様の表がありません。仕様・用途など比較に使う情報を本文に載せてください`,
         pageId: page.id,
+        data: { page: page.title },
       });
     }
     if (page.kind === 'service' && !types.has('features') && !types.has('cases')) {
@@ -225,6 +290,7 @@ export function seoChecks(doc: SiteDocument): PublishCheck[] {
         code: 'seo_service_scope_missing',
         message: `サービスページ「${page.title}」に提供内容・事例がありません。対象や提供範囲を本文に載せてください`,
         pageId: page.id,
+        data: { page: page.title },
       });
     }
   }
@@ -241,7 +307,13 @@ export function factChecks(doc: SiteDocument, facts: CheckFact[]): PublishCheck[
   const out: PublishCheck[] = [];
   const byKey = new Map(facts.map((f) => [f.key, f]));
   const reported = new Set<string>();
-  const refCheck = (key: string, pageId: string, sectionId: string, where: string) => {
+  const refCheck = (
+    key: string,
+    page: SiteDocument['pages'][number],
+    sectionId: string,
+    where: string,
+  ) => {
+    const pageId = page.id;
     const id = `${key}@${sectionId}`;
     if (reported.has(id)) return;
     reported.add(id);
@@ -253,6 +325,7 @@ export function factChecks(doc: SiteDocument, facts: CheckFact[]): PublishCheck[
         message: `${where}が参照する事業情報（${key}）が登録されていません`,
         pageId,
         sectionId,
+        data: { page: page.title, key },
       });
     } else if (fact.status !== 'verified') {
       out.push({
@@ -263,17 +336,18 @@ export function factChecks(doc: SiteDocument, facts: CheckFact[]): PublishCheck[
         }`,
         pageId,
         sectionId,
+        data: { page: page.title, fact: fact.label },
       });
     }
   };
   for (const page of doc.pages) {
     for (const s of page.sections) {
       const where = `「${page.title}」`;
-      s.factKeys?.forEach((k) => refCheck(k, page.id, s.id, where));
+      s.factKeys?.forEach((k) => refCheck(k, page, s.id, where));
       if (s.type !== 'specs') continue;
       for (const row of s.props.rows) {
         if (!row.factKey) continue;
-        refCheck(row.factKey, page.id, s.id, `${where}の「${row.label}」`);
+        refCheck(row.factKey, page, s.id, `${where}の「${row.label}」`);
         const fact = byKey.get(row.factKey);
         if (fact?.status === 'verified' && fact.value.trim() !== row.value.trim()) {
           out.push({
@@ -282,6 +356,7 @@ export function factChecks(doc: SiteDocument, facts: CheckFact[]): PublishCheck[
             message: `${where}の「${row.label}」（${row.value}）が確認済みの事業情報（${fact.value}）と一致しません。同期案を確認してください`,
             pageId: page.id,
             sectionId: s.id,
+            data: { page: page.title, row: row.label, value: row.value, fact: fact.value },
           });
         }
       }
@@ -303,14 +378,23 @@ export function formChecks(doc: SiteDocument, forms: FormCheckSettings): Publish
   for (const page of doc.pages) {
     for (const s of page.sections) {
       if (s.type !== 'contact_form') continue;
-      const at = { pageId: page.id, sectionId: s.id };
+      const at = { pageId: page.id, sectionId: s.id, data: { page: page.title } };
       if (forms.notifyEmails === 0 && !forms.webhook) {
-        checks.push({
-          level: 'warning',
-          code: 'form_no_notification',
-          message: `「${page.title}」のフォームの受信を知らせる先（通知メール・CRM連携）がありません。受信内容は「フォームの受信」画面でだけ確認できます`,
-          ...at,
-        });
+        checks.push(
+          forms.waitingEmails > 0
+            ? {
+                level: 'warning',
+                code: 'form_notification_waiting',
+                message: `「${page.title}」のフォームの通知先が、まだ受け取りを承諾していません。承諾されるまで、受信内容は「フォーム」の画面でだけ確認できます`,
+                ...at,
+              }
+            : {
+                level: 'warning',
+                code: 'form_no_notification',
+                message: `「${page.title}」のフォームの受信を知らせる先（通知メール・CRM連携）がありません。受信内容は「フォーム」の画面でだけ確認できます`,
+                ...at,
+              },
+        );
       }
       if (s.props.purpose !== 'document_request') continue;
       if (!forms.documentSections.includes(s.id)) {
@@ -335,6 +419,20 @@ export function formChecks(doc: SiteDocument, forms: FormCheckSettings): Publish
 
 const LANG_JA: Record<string, string> = { ja: '日本語', en: '英語', ko: '韓国語' };
 
+/** The beginning of a text, so that somebody finds it again */
+const excerpt = (text: unknown) => {
+  const line = [text].flat().join(' ').replace(/\s+/g, ' ').trim();
+  const start = [...line].slice(0, 30).join('');
+  return start === line ? line : `${start}…`;
+};
+
+const TRANSLATION_ISSUE: Record<TranslationIssue['kind'], (detail: string) => string> = {
+  figure_missing: (n) => `原文の「${n}」がありません`,
+  figure_added: (n) => `原文にない「${n}」があります`,
+  glossary_keep: (term) => `原文のまま残す用語「${term}」がありません`,
+  glossary_fixed: (pair) => `決めた訳語（${pair}）が使われていません`,
+};
+
 /**
  * 公開する追加の言語の訳の検査。訳のない項目・未確認（AI の下書き）の訳・承認の後に原文が変わった訳（更新の候補）が
  * あれば公開しない（原文の言語が混ざる・古い原文の訳が確認済みとして出るのを防ぐ）。数・型番・用語の扱いの食い違いは警告。
@@ -353,13 +451,15 @@ export function translationChecks(doc: SiteDocument): PublishCheck[] {
         code: 'translation_missing',
         message: `${name}版に訳のない項目が${missing.length}件あります。訳を作るか、${name}版を公開の対象から外してください`,
         target: `translation:${lang}`,
+        data: { lang, count: missing.length },
       });
     if (draft.length)
       checks.push({
         level: 'error',
         code: 'translation_unapproved',
-        message: `${name}版に確認していない訳（AI の下書き）が${draft.length}件あります。担当者が確認してから公開してください`,
+        message: `${name}版に確認していない訳が${draft.length}件あります。担当者が確認してから公開してください`,
         target: `translation:${lang}`,
+        data: { lang, count: draft.length },
       });
     // 承認は原文の目印（h）に結びつく。承認の後に原文が変わった訳は、承認済みとして扱わない（確認し直すまで公開しない）
     if (stale.length)
@@ -368,23 +468,21 @@ export function translationChecks(doc: SiteDocument): PublishCheck[] {
         code: 'translation_stale',
         message: `${name}版の${stale.length}件は、訳した後に原文が変わりました。訳を見直して確認済みにするか、${name}版を公開の対象から外してください`,
         target: `translation:${lang}`,
+        data: { lang, count: stale.length },
       });
     for (const st of states) {
       if (!st.entry || st.state === 'missing') continue;
       const v = st.entry.v;
-      if (typeof v !== 'string' && !Array.isArray(v)) continue;
-      for (const issue of checkTranslation(doc, lang, st.key, v).slice(0, 3))
+      // An empty text is one that this language leaves out. There is nothing in it to compare
+      if (v === '' || (typeof v !== 'string' && !Array.isArray(v))) continue;
+      const text = excerpt(readKey(doc, st.key));
+      for (const { kind, detail } of checkTranslation(doc, lang, st.key, v).slice(0, 3))
         checks.push({
           level: 'warning',
-          code: `translation_${issue.kind}`,
-          message: `${name}版の訳（${st.key}）：${
-            issue.kind === 'figure_missing'
-              ? `原文の「${issue.detail}」が訳にありません`
-              : issue.kind === 'figure_added'
-                ? `原文にない「${issue.detail}」が訳にあります`
-                : `用語の扱い（${issue.detail}）に従っていません`
-          }`,
+          code: `translation_${kind}`,
+          message: `「${text}」の${name}訳に、${TRANSLATION_ISSUE[kind](detail)}`,
           target: `translation:${lang}#${st.key}`,
+          data: { lang, text, detail },
         });
     }
   }

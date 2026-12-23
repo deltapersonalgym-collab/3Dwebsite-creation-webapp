@@ -2,13 +2,12 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { can } from '../authz';
+import type { UiLocale } from '@/i18n/locales';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
   assets,
   assetVersions,
-  memberships,
   previewShareCodes,
   previewShares,
   siteRevisions,
@@ -16,11 +15,16 @@ import {
   type PreviewShare,
 } from '../db/schema';
 import { withSystem } from '../db/tenant';
-import { badRequest, notFound } from '../errors';
+import { AppError, notFound } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
-import { getStorage } from '../storage';
+import { shareCodeMail } from '../mail/members';
+import { storedFile } from '../stored-file';
+import { nameText } from './accounts';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, openOrg, requirePermission, type OrgContext } from './context';
+import { assetLookup } from './publications';
+import { findStills, shownStills, stillsOf, type FoundStills } from './stills';
 
 /**
  * 下書きの限定共有（限定プレビュー）。
@@ -31,11 +35,15 @@ import { inOrg, requirePermission, type OrgContext } from './context';
 const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
-const Email = z.string().trim().toLowerCase().pipe(z.email('メールアドレスの形式が不正です'));
+const Email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email(rule('email_format')));
 
 export const ShareInput = z.object({
-  label: z.string().trim().min(1, '共有の名前を入力してください').max(100),
-  emails: z.array(Email).min(1, '閲覧を許可するメールアドレスを入力してください').max(20),
+  label: nameText(100, rule('share_name_missing')),
+  emails: z.array(Email).min(1, rule('share_emails_missing')).max(20),
   expiresInDays: z.number().int().min(1).max(90).default(14),
   /** true: 今の下書きの版に固定。false: 最新の下書きを見せる（共有後の編集も見える） */
   pinRevision: z.boolean().default(true),
@@ -83,13 +91,8 @@ function toView(s: PreviewShare, revisionNumber: number | null): ShareView {
 export async function createShare(ctx: OrgContext, siteId: string, raw: unknown) {
   requirePermission(ctx, 'site.edit');
   const input = ShareInput.parse(raw);
-  if (!isUuid(siteId)) throw notFound('サイト');
   return inOrg(ctx, async (tx) => {
-    const [site] = await tx
-      .select()
-      .from(sites)
-      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)));
-    if (!site) throw notFound('サイト');
+    const site = await lockSite(tx, ctx, siteId);
     const emails = [...new Set(input.emails)];
     const [share] = await tx
       .insert(previewShares)
@@ -195,7 +198,13 @@ const codeHash = (shareId: string, email: string, code: string) =>
  * 確認コードを送る。許可されていないメールアドレスには送らないが、応答は同じにする
  * （誰が許可されているかを推測させない）。
  */
-export async function requestShareCode(db: Database, token: string, raw: unknown) {
+export async function requestShareCode(
+  db: Database,
+  token: string,
+  raw: unknown,
+  /** Language of the page on which the visitor asks for the code */
+  locale: UiLocale = 'ja',
+) {
   const { email } = z.object({ email: Email }).parse(raw);
   const share = await findShare(db, token);
   if (!share) throw notFound('共有');
@@ -223,14 +232,7 @@ export async function requestShareCode(db: Database, token: string, raw: unknown
     await queueEmail(tx, {
       to: email,
       kind: 'share_code',
-      subject: `確認コード：${share.label}`,
-      text: [
-        `「${share.label}」の限定公開プレビューを開くための確認コードです。`,
-        '',
-        `確認コード：${code}`,
-        '',
-        '有効期限は10分です。心当たりがない場合は、このメールを破棄してください。',
-      ].join('\n'),
+      ...shareCodeMail(locale, share.label, code),
     });
   });
   return { sent: true };
@@ -243,7 +245,7 @@ function sign(payload: string) {
 }
 
 export function shareCookieName(shareId: string) {
-  return `mirai_share_${shareId.replace(/-/g, '').slice(0, 12)}`;
+  return `vx_share_${shareId.replace(/-/g, '').slice(0, 12)}`;
 }
 
 /** 確認コードを照合し、閲覧の許可（署名付きの値）を返す。間違いが続けばコードを無効にする */
@@ -258,7 +260,7 @@ export async function verifyShareCode(
       code: z
         .string()
         .trim()
-        .regex(/^\d{6}$/, '6桁の数字を入力してください'),
+        .regex(/^\d{6}$/, rule('share_code_format')),
     })
     .parse(raw);
   const share = await findShare(db, token);
@@ -288,7 +290,7 @@ export async function verifyShareCode(
       .where(eq(previewShareCodes.id, row.id));
     return match && share.allowedEmails.includes(email);
   });
-  if (!ok) throw badRequest('確認コードが正しくないか、有効期限が切れています');
+  if (!ok) throw refusal(400, 'share_code_wrong');
   const expires = new Date(
     Math.min(share.expiresAt.getTime(), Date.now() + GRANT_DAYS * 86_400_000),
   );
@@ -337,13 +339,12 @@ export async function shareViewer(
     }
   }
   if (userId) {
-    const [m] = await withSystem(db, (tx) =>
-      tx
-        .select({ role: memberships.role })
-        .from(memberships)
-        .where(and(eq(memberships.orgId, share.orgId), eq(memberships.userId, userId))),
-    );
-    if (m && can(m.role, 'site.view')) return { kind: 'member', userId };
+    // 2段階認証を必須にした組織では、未設定のメンバーは組織を開けない。ここでも、ほかの閲覧者と同じく確認コードを求める
+    const member = await openOrg(db, userId, share.orgId, 'site.view').catch((err: unknown) => {
+      if (err instanceof AppError) return null;
+      throw err;
+    });
+    if (member) return { kind: 'member', userId };
   }
   return null;
 }
@@ -437,7 +438,25 @@ export async function readSharedAsset(
     return row ?? null;
   });
   if (!v) throw notFound('素材');
-  const obj = await getStorage().get(v.storageKey);
-  if (!obj) throw notFound('素材');
-  return { version: v, body: obj.body };
+  return { version: v, file: storedFile(v, v.contentType, '素材') };
+}
+
+/** Pictures of the 3D in a shared document. The page shows them until the 3D runs */
+const stillsFor = (db: Database, share: PreviewShare, document: SiteDocument) =>
+  withSystem(db, async (tx): Promise<FoundStills> => {
+    const lookup = await assetLookup(tx, share.orgId, document);
+    return findStills(tx, share.siteId, stillsOf(document, lookup));
+  });
+
+export async function sharedStills(db: Database, share: PreviewShare, document: SiteDocument) {
+  return shownStills(await stillsFor(db, share, document), `/api/v1/share/${share.token}`);
+}
+
+/** Only pictures that the shared document needs, like its files */
+export async function readSharedStill(db: Database, share: PreviewShare, id: string) {
+  const { document } = await loadSharedDocument(db, share);
+  const found = [...(await stillsFor(db, share, document)).values()];
+  const still = found.flatMap((s) => [s.wide, s.phone]).find((s) => s?.id === id);
+  if (!still) throw notFound('画像');
+  return storedFile(still, 'image/webp', '画像');
 }

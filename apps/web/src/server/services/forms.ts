@@ -2,9 +2,9 @@
  * フォームの受信設定と受信一覧（M06）。通知メールの宛先、CRM などへの Webhook、資料請求で送る資料を
  * サイトごとに設定する。受信内容は個人情報を含むので、閲覧は forms.view、設定・再送・削除は forms.manage。
  */
-import type { SiteDocument } from '@mirai/site-schema';
+import { defaultLang, oneLine, type SiteDocument, type SiteLang } from '@mirai/site-schema';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { newSigningSecret, sealSecret } from '../crypto/secrets';
 import {
@@ -20,15 +20,25 @@ import {
   type FormDocuments,
   type SiteFormSettings,
 } from '../db/schema';
+import { exactTime, readExactTime } from '../db/exact-time';
 import type { Tx } from '../db/tenant';
-import { AppError, notFound } from '../errors';
+import type { UiLocale } from '@/i18n/locales';
+import { AppError, notFound, tooManyRequests } from '../errors';
+import { refusal, rule } from '../i18n-errors';
+import {
+  askOwner,
+  ASKS_PER_ADDRESS,
+  ASKS_PER_DAY,
+  readAddresses,
+  recipientsChanged,
+  type AddressState,
+} from '../forms/addresses';
 import { EMAIL, PURPOSE_LABELS } from '../forms/definition';
-import { FORM_DELIVER_JOB } from '../forms/deliver';
+import { enqueueDelivery } from '../forms/queue';
 import { webhookUrlProblem } from '../forms/webhook';
 import { pagePath } from '../publish/seo';
-import { enqueueJob } from '../jobs/queue';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { assertActive, inOrg, lockSite, requirePermission, type OrgContext } from './context';
 import { isUuid, loadDocument } from './publications';
 
 const SECTION_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -55,7 +65,7 @@ export function formsOf(doc: SiteDocument): FormInfo[] {
         sectionId: s.id,
         pageId: page.id,
         pageTitle: page.title,
-        heading: s.props.heading,
+        heading: oneLine(s.props.heading),
         purpose: s.props.purpose,
         purposeLabel: PURPOSE_LABELS[s.props.purpose],
         hasRequiredEmail: s.props.fields.some((f) => f.type === 'email' && f.required),
@@ -76,25 +86,47 @@ export interface FormDocumentView {
   missing: boolean;
 }
 
+/** An address that is told about messages, and whether its owner agrees with that */
+export interface Recipient {
+  id: string;
+  email: string;
+  state: AddressState;
+  askedAt: string | null;
+  /** Its owner can be asked by mail (again) */
+  canAsk: boolean;
+}
+
 export interface FormSettingsView {
   notifyEmails: string[];
+  recipients: Recipient[];
   webhook: { url: string; host: string; paused: boolean; hasSecret: boolean } | null;
   documents: FormDocumentView[];
   forms: FormInfo[];
+  /** Default language of the site */
+  lang: SiteLang;
   /** 一時停止中で、再開を待っている CRM への送信 */
   pausedDeliveries: number;
   updatedAt: string | null;
 }
 
-async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-    .for('update');
-  if (!site) throw notFound('サイト');
-  return site;
+/** A second mail to somebody who has not answered yet has to wait this long */
+const ASK_AGAIN_AFTER_MS = 10 * 60_000;
+const askableFrom = (askedAt: Date | null) =>
+  askedAt ? askedAt.getTime() + ASK_AGAIN_AFTER_MS : 0;
+
+async function recipientsOf(tx: Tx, orgId: string, emails: string[]): Promise<Recipient[]> {
+  const known = await readAddresses(tx, orgId, emails);
+  return emails.flatMap((email) => {
+    const a = known.find((k) => k.email === email);
+    if (!a) return [];
+    return {
+      id: a.id,
+      email,
+      state: a.state,
+      askedAt: a.askedAt?.toISOString() ?? null,
+      canAsk: a.state === 'waiting' && askableFrom(a.askedAt) <= Date.now(),
+    };
+  });
 }
 
 async function loadSettings(tx: Tx, orgId: string, siteId: string) {
@@ -105,11 +137,20 @@ async function loadSettings(tx: Tx, orgId: string, siteId: string) {
   return row ?? null;
 }
 
-async function draftForms(tx: Tx, orgId: string, siteId: string, draftRevisionId: string | null) {
-  if (!draftRevisionId) return [];
-  const loaded = await loadDocument(tx, orgId, siteId, draftRevisionId);
-  return loaded ? formsOf(loaded.document) : [];
+async function draftForms(
+  tx: Tx,
+  orgId: string,
+  siteId: string,
+  draftRevisionId: string | null,
+): Promise<{ forms: FormInfo[]; lang: SiteLang }> {
+  const loaded = draftRevisionId && (await loadDocument(tx, orgId, siteId, draftRevisionId));
+  return loaded
+    ? { forms: formsOf(loaded.document), lang: defaultLang(loaded.document) }
+    : { forms: [], lang: 'ja' };
 }
+
+/** Messages that wait until the connection to the CRM goes on. Those for an address wait for its owner instead */
+const heldForCrm = and(eq(formDeliveries.status, 'paused'), eq(formDeliveries.channel, 'webhook'));
 
 async function view(
   tx: Tx,
@@ -144,9 +185,11 @@ async function view(
   const paused = await tx
     .select({ id: formDeliveries.id })
     .from(formDeliveries)
-    .where(and(eq(formDeliveries.siteId, site.id), eq(formDeliveries.status, 'paused')));
+    .where(and(eq(formDeliveries.siteId, site.id), heldForCrm));
+  const notifyEmails = row?.notifyEmails ?? [];
   return {
-    notifyEmails: row?.notifyEmails ?? [],
+    notifyEmails,
+    recipients: await recipientsOf(tx, ctx.orgId, notifyEmails),
     webhook: row?.webhookUrl
       ? {
           url: row.webhookUrl,
@@ -156,7 +199,7 @@ async function view(
         }
       : null,
     documents,
-    forms: await draftForms(tx, ctx.orgId, site.id, site.draftRevisionId),
+    ...(await draftForms(tx, ctx.orgId, site.id, site.draftRevisionId)),
     pausedDeliveries: paused.length,
     updatedAt: row?.updatedAt.toISOString() ?? null,
   };
@@ -175,59 +218,70 @@ export async function getFormSettings(ctx: OrgContext, siteId: string): Promise<
   });
 }
 
+const Email = z.string().trim().toLowerCase().max(254).regex(EMAIL, rule('email_format'));
+
+/** What is left out stays as it is */
 const SettingsInput = z.object({
-  notifyEmails: z
-    .array(
-      z
-        .string()
-        .trim()
-        .toLowerCase()
-        .max(254)
-        .regex(EMAIL, 'メールアドレスの形式が正しくありません'),
-    )
-    .max(MAX_NOTIFY, `通知先は${MAX_NOTIFY}件までです`),
-  webhookUrl: z.string().trim().max(2000).nullable(),
-  /** フォーム（セクションID）ごとの資料の素材。保存時点の素材の版を送る */
-  documents: z.record(z.string().regex(SECTION_ID), z.uuid()).default({}),
+  notifyEmails: z.array(Email).max(MAX_NOTIFY, `通知先は${MAX_NOTIFY}件までです`).optional(),
+  webhookUrl: z.string().trim().max(2000).nullable().optional(),
+  /**
+   * フォーム（セクションID）ごとの資料の素材。保存時点の素材の版を送る。
+   * Forms of the draft that are not named send nothing.
+   */
+  documents: z.record(z.string().regex(SECTION_ID), z.uuid()).optional(),
 });
+
+/** Whether somebody or something would get messages or a document that did not before */
+function addsTo(before: SiteFormSettings | null, input: z.infer<typeof SettingsInput>): boolean {
+  return (
+    (input.notifyEmails ?? []).some((email) => !before?.notifyEmails.includes(email)) ||
+    (!!input.webhookUrl && input.webhookUrl !== before?.webhookUrl) ||
+    Object.entries(input.documents ?? {}).some(
+      ([sectionId, assetId]) => before?.documents[sectionId]?.assetId !== assetId,
+    )
+  );
+}
 
 /**
  * 受信設定を保存する。Webhook を初めて設定したときは署名用の鍵を作り、この応答でだけ返す。
+ * @param locale Language of the mails to addresses whose owners have to be asked
  * @returns 設定と、作った鍵（作っていなければ null）
  */
 export async function updateFormSettings(
   ctx: OrgContext,
   siteId: string,
   raw: unknown,
+  locale: UiLocale = 'ja',
 ): Promise<{ settings: FormSettingsView; webhookSecret: string | null }> {
   requirePermission(ctx, 'forms.manage');
   const input = SettingsInput.parse(raw);
-  const webhookUrl = input.webhookUrl || null;
-  if (webhookUrl) {
+  if (input.webhookUrl) {
+    const webhookUrl = input.webhookUrl;
     const problem = webhookUrlProblem(webhookUrl);
-    if (problem) throw new AppError(400, 'webhook_url_invalid', `CRM 連携の URL：${problem}`);
+    if (problem) throw new AppError(400, 'webhook_url_invalid', `CRM連携のURL：${problem}`);
   }
   return inOrg(ctx, async (tx) => {
-    const site = await lockSite(tx, ctx, siteId);
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: true });
     const before = await loadSettings(tx, ctx.orgId, siteId);
-    const forms = await draftForms(tx, ctx.orgId, siteId, site.draftRevisionId);
+    if (addsTo(before, input)) assertActive(site);
+    const webhookUrl =
+      input.webhookUrl === undefined ? (before?.webhookUrl ?? null) : input.webhookUrl || null;
+    const { forms } = await draftForms(tx, ctx.orgId, siteId, site.draftRevisionId);
+    const inDraft = (sectionId: string) =>
+      forms.some((f) => f.sectionId === sectionId && f.purpose === 'document_request');
 
-    const documents: FormDocuments = {};
-    for (const [sectionId, assetId] of Object.entries(input.documents)) {
-      const form = forms.find((f) => f.sectionId === sectionId);
-      if (!form || form.purpose !== 'document_request')
-        throw new AppError(400, 'form_not_found', '資料請求のフォームが見つかりません');
+    // A form that is gone from the draft may still be online, and goes on sending its document
+    const documents: FormDocuments = Object.fromEntries(
+      Object.entries(before?.documents ?? {}).filter(([id]) => !input.documents || !inDraft(id)),
+    );
+    for (const [sectionId, assetId] of Object.entries(input.documents ?? {})) {
+      if (!inDraft(sectionId)) throw refusal(400, 'form_not_found');
       const [asset] = await tx
         .select()
         .from(assets)
         .where(and(eq(assets.id, assetId), eq(assets.orgId, ctx.orgId), isNull(assets.deletedAt)));
       if (!asset || (asset.siteId && asset.siteId !== siteId)) throw notFound('素材');
-      if (asset.kind !== 'document')
-        throw new AppError(
-          400,
-          'asset_not_document',
-          '資料には文書（PDF など）の素材を選んでください',
-        );
+      if (asset.kind !== 'document') throw refusal(400, 'asset_not_document');
       const prev = before?.documents[sectionId];
       documents[sectionId] = {
         assetId,
@@ -243,7 +297,9 @@ export async function updateFormSettings(
       webhookSecret = newSigningSecret();
       webhookSecretEnc = sealSecret(webhookSecret);
     }
-    const notifyEmails = [...new Set(input.notifyEmails)];
+    const notifyEmails = input.notifyEmails
+      ? [...new Set(input.notifyEmails)]
+      : (before?.notifyEmails ?? []);
     const values = {
       notifyEmails,
       webhookUrl,
@@ -258,6 +314,23 @@ export async function updateFormSettings(
       .values({ siteId, orgId: ctx.orgId, ...values })
       .onConflictDoUpdate({ target: siteFormSettings.siteId, set: values })
       .returning();
+    if (input.notifyEmails)
+      await recipientsChanged(
+        tx,
+        { orgId: ctx.orgId, userId: ctx.userId, siteId },
+        notifyEmails,
+        locale,
+      );
+    // Nothing goes on once the connection is gone, so what waited for it is not going to be sent
+    if (before?.webhookUrl && !webhookUrl)
+      await tx
+        .update(formDeliveries)
+        .set({
+          status: 'skipped',
+          lastError: { code: 'webhook_not_set', message: 'CRM連携が設定されていません' },
+          updatedAt: new Date(),
+        })
+        .where(and(eq(formDeliveries.siteId, siteId), heldForCrm));
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -273,6 +346,111 @@ export async function updateFormSettings(
       },
     });
     return { settings: await view(tx, ctx, site, row!), webhookSecret };
+  });
+}
+
+/** Runs `change` on the recipients of a site and saves what it returns */
+async function changeRecipients(
+  ctx: OrgContext,
+  siteId: string,
+  locale: UiLocale,
+  change: (tx: Tx, emails: string[]) => Promise<string[]>,
+  opts: { evenArchived?: boolean } = {},
+): Promise<FormSettingsView> {
+  requirePermission(ctx, 'forms.manage');
+  return inOrg(ctx, async (tx) => {
+    const site = await lockSite(tx, ctx, siteId, opts);
+    const before = await loadSettings(tx, ctx.orgId, siteId);
+    const notifyEmails = await change(tx, before?.notifyEmails ?? []);
+    const values = { notifyEmails, updatedBy: ctx.userId, updatedAt: new Date() };
+    const [row] = await tx
+      .insert(siteFormSettings)
+      .values({ siteId, orgId: ctx.orgId, ...values })
+      .onConflictDoUpdate({ target: siteFormSettings.siteId, set: values })
+      .returning();
+    await recipientsChanged(
+      tx,
+      { orgId: ctx.orgId, userId: ctx.userId, siteId },
+      notifyEmails,
+      locale,
+    );
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'forms.settings',
+      targetType: 'site',
+      targetId: siteId,
+      data: { notifyEmails: notifyEmails.length },
+    });
+    return view(tx, ctx, site, row!);
+  });
+}
+
+/** Tells one more address about messages. Its owner is asked first, unless it belongs to a member */
+export async function addRecipient(
+  ctx: OrgContext,
+  siteId: string,
+  raw: unknown,
+  locale: UiLocale,
+): Promise<FormSettingsView> {
+  const { email } = z.object({ email: Email }).parse(raw);
+  return changeRecipients(ctx, siteId, locale, async (_tx, emails) => {
+    if (emails.includes(email)) return emails;
+    if (emails.length >= MAX_NOTIFY)
+      throw new AppError(400, 'too_many_recipients', `通知先は${MAX_NOTIFY}件までです`, {
+        max: MAX_NOTIFY,
+      });
+    return [...emails, email];
+  });
+}
+
+export async function removeRecipient(
+  ctx: OrgContext,
+  siteId: string,
+  addressId: string,
+): Promise<FormSettingsView> {
+  const remove = async (tx: Tx, emails: string[]) => {
+    const gone = (await readAddresses(tx, ctx.orgId, emails)).find((a) => a.id === addressId);
+    return emails.filter((email) => email !== gone?.email);
+  };
+  return changeRecipients(ctx, siteId, 'ja', remove, { evenArchived: true });
+}
+
+/** Asks the owner of an address once more */
+export async function askRecipient(
+  ctx: OrgContext,
+  siteId: string,
+  addressId: string,
+  locale: UiLocale,
+): Promise<FormSettingsView> {
+  requirePermission(ctx, 'forms.manage');
+  return inOrg(ctx, async (tx) => {
+    const site = await lockSite(tx, ctx, siteId);
+    const row = await loadSettings(tx, ctx.orgId, siteId);
+    const addresses = await readAddresses(tx, ctx.orgId, row?.notifyEmails ?? [], { lock: true });
+    const address = addresses.find((a) => a.id === addressId);
+    if (!row || !address) throw notFound('通知先');
+    // The owner may have answered while the button was still on the screen
+    if (address.state === 'waiting') {
+      const wait = askableFrom(address.askedAt) - Date.now();
+      if (wait > 0) throw tooManyRequests(Math.ceil(wait / 1000));
+      const retryAfterSeconds = await askOwner(tx, ctx, address, locale);
+      if (retryAfterSeconds !== null)
+        throw new AppError(
+          429,
+          'ask_limit',
+          `確認メールは、1つのアドレスに1日${ASKS_PER_ADDRESS}通、組織全体で1日${ASKS_PER_DAY}通まで送れます。時間をおいて、もう一度送ってください`,
+          { retryAfterSeconds },
+        );
+      await recordAudit(tx, {
+        orgId: ctx.orgId,
+        actorUserId: ctx.userId,
+        action: 'forms.address_asked',
+        targetType: 'notification_address',
+        targetId: address.id,
+      });
+    }
+    return view(tx, ctx, site, row);
   });
 }
 
@@ -322,8 +500,7 @@ export async function rotateWebhookSecret(
   return inOrg(ctx, async (tx) => {
     await lockSite(tx, ctx, siteId);
     const row = await loadSettings(tx, ctx.orgId, siteId);
-    if (!row?.webhookUrl)
-      throw new AppError(409, 'webhook_not_set', 'CRM 連携が設定されていません');
+    if (!row?.webhookUrl) throw refusal(409, 'webhook_not_set');
     const webhookSecret = newSigningSecret();
     await tx
       .update(siteFormSettings)
@@ -344,22 +521,6 @@ export async function rotateWebhookSecret(
   });
 }
 
-async function enqueueDelivery(tx: Tx, d: FormDelivery, origin: string | null, key: string) {
-  const { job } = await enqueueJob(tx, {
-    type: FORM_DELIVER_JOB,
-    orgId: d.orgId,
-    payload: { deliveryId: d.id, ...(origin ? { origin } : {}) },
-    idempotencyKey: `form:${d.id}:${key}`,
-    priority: 30,
-    maxAttempts: d.channel === 'webhook' ? 8 : 3,
-    timeoutMs: 30_000,
-  });
-  await tx
-    .update(formDeliveries)
-    .set({ status: 'pending', jobId: job.id, updatedAt: new Date() })
-    .where(eq(formDeliveries.id, d.id));
-}
-
 /**
  * CRM への送信を一時停止・再開する。停止中に届いた受信は保留し、再開したときに受信順に送る。
  * @returns 再開で送り直す件数
@@ -371,10 +532,9 @@ export async function setWebhookPaused(
 ): Promise<{ paused: boolean; resumed: number }> {
   requirePermission(ctx, 'forms.manage');
   return inOrg(ctx, async (tx) => {
-    await lockSite(tx, ctx, siteId);
+    await lockSite(tx, ctx, siteId, { evenArchived: paused });
     const row = await loadSettings(tx, ctx.orgId, siteId);
-    if (!row?.webhookUrl)
-      throw new AppError(409, 'webhook_not_set', 'CRM 連携が設定されていません');
+    if (!row?.webhookUrl) throw refusal(409, 'webhook_not_set');
     await tx
       .update(siteFormSettings)
       .set({ webhookPaused: paused, updatedBy: ctx.userId, updatedAt: new Date() })
@@ -384,7 +544,7 @@ export async function setWebhookPaused(
       const held = await tx
         .select()
         .from(formDeliveries)
-        .where(and(eq(formDeliveries.siteId, siteId), eq(formDeliveries.status, 'paused')))
+        .where(and(eq(formDeliveries.siteId, siteId), heldForCrm))
         .orderBy(formDeliveries.createdAt);
       const key = `resume:${randomUUID()}`;
       for (const d of held) await enqueueDelivery(tx, d, null, key);
@@ -411,7 +571,12 @@ export interface DeliveryView {
   lastError: FormDelivery['lastError'];
   sentAt: string | null;
   /** メールの送信状況（通知・資料）。模擬送信は実際には届いていない */
-  mail: { status: 'pending' | 'sent' | 'failed'; simulated: boolean; error: string | null } | null;
+  mail: {
+    status: 'pending' | 'sent' | 'failed';
+    simulated: boolean;
+    /** The address is not accepted, or the mail could not be handed over. What the mail system said stays with us */
+    problem: 'refused' | 'unsent' | null;
+  } | null;
   canRetry: boolean;
 }
 
@@ -422,21 +587,29 @@ export interface SubmissionView {
   purpose: string;
   purposeLabel: string;
   pagePath: string;
+  /** Language of the page. Null: received before it was recorded */
+  lang: SiteLang | null;
   fields: { name: string; label: string; value: string }[];
   duplicateCount: number;
   createdAt: string;
   deliveries: DeliveryView[];
 }
 
+function mailView(
+  mail: Pick<typeof emailOutbox.$inferSelect, 'status' | 'simulated' | 'error' | 'refused'> | null,
+): DeliveryView['mail'] {
+  if (!mail) return null;
+  const failing = mail.error !== null && mail.status !== 'sent';
+  return {
+    status: mail.status,
+    simulated: mail.simulated,
+    problem: failing ? (mail.refused ? 'refused' : 'unsent') : null,
+  };
+}
+
 function canRetry(d: FormDelivery, mail: DeliveryView['mail']): boolean {
-  if (d.status === 'failed') return true;
   // メールは送信の段階で失敗していれば送り直せる
-  return (
-    d.status === 'sent' &&
-    d.channel !== 'webhook' &&
-    Boolean(mail?.error) &&
-    mail?.status !== 'sent'
-  );
+  return d.status === 'failed' || (d.status === 'sent' && Boolean(mail?.problem));
 }
 
 /** 受信一覧（新しい順）。before（ISO 日時）より前を limit 件 */
@@ -448,18 +621,17 @@ export async function listSubmissions(
   requirePermission(ctx, 'forms.view');
   if (!isUuid(siteId)) throw notFound('サイト');
   const limit = Math.min(Math.max(opts.limit ?? 30, 1), 100);
-  const before = opts.before ? new Date(opts.before) : null;
-  if (before && Number.isNaN(before.getTime()))
-    throw new AppError(400, 'bad_cursor', '日時の形式が正しくありません');
+  const before = opts.before ? readExactTime(opts.before) : null;
+  if (opts.before && !before) throw new AppError(400, 'bad_cursor', '日時の形式が正しくありません');
   return inOrg(ctx, async (tx) => {
     const rows = await tx
-      .select()
+      .select({ ...getTableColumns(formSubmissions), at: exactTime(formSubmissions.createdAt) })
       .from(formSubmissions)
       .where(
         and(
           eq(formSubmissions.siteId, siteId),
           eq(formSubmissions.orgId, ctx.orgId),
-          before ? lt(formSubmissions.createdAt, before) : undefined,
+          before ? sql`${formSubmissions.createdAt} < ${before}::timestamptz` : undefined,
         ),
       )
       .orderBy(desc(formSubmissions.createdAt))
@@ -468,7 +640,15 @@ export async function listSubmissions(
     const ids = page.map((r) => r.id);
     const deliveries = ids.length
       ? await tx
-          .select({ d: formDeliveries, mail: emailOutbox })
+          .select({
+            d: formDeliveries,
+            mail: {
+              status: emailOutbox.status,
+              simulated: emailOutbox.simulated,
+              error: emailOutbox.error,
+              refused: emailOutbox.refused,
+            },
+          })
           .from(formDeliveries)
           .leftJoin(emailOutbox, eq(emailOutbox.id, formDeliveries.outboxId))
           .where(inArray(formDeliveries.submissionId, ids))
@@ -481,15 +661,14 @@ export async function listSubmissions(
       purpose: s.purpose,
       purposeLabel: PURPOSE_LABELS[s.purpose as keyof typeof PURPOSE_LABELS] ?? s.purpose,
       pagePath: pagePath(s.pageSlug),
+      lang: s.lang,
       fields: s.fields,
       duplicateCount: s.duplicateCount,
       createdAt: s.createdAt.toISOString(),
       deliveries: deliveries
         .filter((x) => x.d.submissionId === s.id)
-        .map(({ d, mail }) => {
-          const m = mail
-            ? { status: mail.status, simulated: mail.simulated, error: mail.error }
-            : null;
+        .map(({ d, mail: sent }) => {
+          const mail = mailView(sent);
           return {
             id: d.id,
             channel: d.channel,
@@ -498,14 +677,14 @@ export async function listSubmissions(
             attempts: d.attempts,
             lastError: d.lastError,
             sentAt: d.sentAt?.toISOString() ?? null,
-            mail: m,
-            canRetry: canRetry(d, m),
+            mail,
+            canRetry: canRetry(d, mail),
           };
         }),
     }));
     return {
       submissions,
-      nextBefore: rows.length > limit ? page[page.length - 1]!.createdAt.toISOString() : null,
+      nextBefore: rows.length > limit ? page[page.length - 1]!.at : null,
     };
   });
 }
@@ -519,6 +698,7 @@ export async function retryDelivery(
   requirePermission(ctx, 'forms.manage');
   if (!isUuid(siteId) || !isUuid(deliveryId)) throw notFound('配送');
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const [row] = await tx
       .select({ d: formDeliveries, mail: emailOutbox })
       .from(formDeliveries)
@@ -532,14 +712,10 @@ export async function retryDelivery(
       )
       .for('update', { of: formDeliveries });
     if (!row) throw notFound('配送');
-    const mail = row.mail
-      ? { status: row.mail.status, simulated: row.mail.simulated, error: row.mail.error }
-      : null;
-    if (!canRetry(row.d, mail))
-      throw new AppError(409, 'delivery_not_failed', 'この配送は送り直せる状態ではありません');
+    if (!canRetry(row.d, mailView(row.mail))) throw refusal(409, 'delivery_not_failed');
     const settings = await loadSettings(tx, ctx.orgId, siteId);
     if (row.d.channel === 'webhook' && settings?.webhookPaused)
-      throw new AppError(409, 'webhook_paused', 'CRM 連携は一時停止中です。再開すると送ります');
+      throw refusal(409, 'webhook_paused');
     // メールは新しい送信として作り直す（前回の送信記録は残る）
     if (row.d.channel !== 'webhook')
       await tx
@@ -577,6 +753,11 @@ export async function deleteSubmission(
   requirePermission(ctx, 'forms.manage');
   if (!isUuid(siteId) || !isUuid(submissionId)) throw notFound('受信');
   await inOrg(ctx, async (tx) => {
+    // The mails about it hold the same personal data
+    const mails = await tx
+      .select({ id: formDeliveries.outboxId })
+      .from(formDeliveries)
+      .where(and(eq(formDeliveries.submissionId, submissionId), eq(formDeliveries.siteId, siteId)));
     const deleted = await tx
       .delete(formSubmissions)
       .where(
@@ -588,6 +769,8 @@ export async function deleteSubmission(
       )
       .returning({ id: formSubmissions.id });
     if (deleted.length === 0) throw notFound('受信');
+    const mailIds = mails.flatMap((m) => m.id ?? []);
+    if (mailIds.length) await tx.delete(emailOutbox).where(inArray(emailOutbox.id, mailIds));
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,

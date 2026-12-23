@@ -6,6 +6,7 @@ import {
   type Cookie,
   type Page,
 } from '@playwright/test';
+import { UI_LOCALE_COOKIE } from '../src/i18n/locales';
 import {
   apiSignUp,
   verifyEmailUrl,
@@ -24,7 +25,7 @@ const KANA = /[぀-ヿ]/;
 const HANGUL = /[가-힯]/;
 /** 辞書にないキー（「studio.bar.undo」のような表示） */
 const MISSING_KEY =
-  /\b(common|auth|nav|errors|sites|studio|editor|publish|org|content|extend)\.[a-z][A-Za-z0-9_]*\.[A-Za-z0-9_.]+\b/;
+  /\b(common|auth|nav|errors|errorPage|sites|studio|canvas|panels|inspector|editor|publish|org|content|extend)\.[a-z][A-Za-z0-9_]*\.[A-Za-z0-9_.]+\b/;
 
 const BRIEF_JA =
   '店舗・オフィス向けのLED照明メーカー「ヒカリ照明」です。主力製品のリングライト R1（直径45cm、調光・調色対応）を紹介し、設備担当者からの資料請求につなげたい。';
@@ -74,7 +75,7 @@ async function chromeText(page: Page) {
     const clone = document.body.cloneNode(true) as HTMLElement;
     clone
       .querySelectorAll(
-        '[data-testid="preview"], .vx-sitecard__thumb, script, style, [data-user-content], .vx-topbar__site, .vx-sitecard__title, option',
+        '[data-testid="preview"], .vx-sitethumb, script, style, [data-user-content], .vx-sitecard h2, option',
       )
       .forEach((n) => n.remove());
     return clone.innerText;
@@ -107,28 +108,35 @@ test('韓国語の管理画面で、英語だけのサイトを新規に作る�
     const email = uniqueEmail('ko');
     await page.getByLabel('이메일').fill(email);
     await page.getByLabel('비밀번호(10자 이상)').fill(PASSWORD);
-    await page.getByRole('button', { name: '가입하고 시작하기' }).click();
+    await page.getByRole('button', { name: '계정 만들기' }).click();
     await page.waitForURL(/\/app\/[^/]+$/);
     // D-13：AI を使う前に、確認メールのリンクを開く（無料の組織の AI は本人の無料の枠から引く）
     const appUrl = page.url();
     await page.goto(await verifyEmailUrl(email));
     await expect(page.locator('.adm-alert--ok')).toBeVisible();
     await page.goto(appUrl);
-    await expect(page.getByRole('heading', { name: '사이트', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '첫 사이트 만들기', level: 1 })).toBeVisible();
 
     // 英語のサイトを作る（サイトの言語は管理画面の言語と別に選ぶ）
-    await page.getByLabel('사이트 이름').fill('Hikari Lighting');
-    await page.getByLabel('사이트 언어').selectOption('en');
-    await page.getByRole('button', { name: '사이트 만들기' }).click();
+    await page.getByRole('button', { name: '빈 페이지 템플릿 열기' }).click();
+    const start = page.getByRole('dialog', { name: '빈 페이지', exact: true });
+    await start.getByLabel('사이트 이름').fill('Hikari Lighting');
+    await start.getByLabel('사이트 언어').selectOption('en');
+    await start.getByRole('button', { name: '사이트 만들기' }).click();
     await page.waitForURL(/\/sites\/[^/]+$/);
     const studio = new Studio(page);
     await expect(studio.preview).toBeVisible();
-    await expect(page.getByTestId('edit-lang')).toHaveValue('en');
+    // サイトの言語は英語だけ（言語が1つのサイトには、言語の切り替えを出さない）
+    await studio.ready();
+    await page.locator('.vx-rail').getByRole('button', { name: '언어', exact: true }).click();
+    const languages = page.getByRole('complementary', { name: '언어', exact: true });
+    await expect(languages.locator('li[data-lang]')).toHaveCount(1);
+    await expect(languages.locator('li[data-lang="en"]')).toContainText('English');
+    await expect(languages.locator('li[data-lang="en"]')).toContainText('기본 언어');
+    await expect(page.getByTestId('edit-lang')).toHaveCount(0);
 
     // AI の初稿：依頼は韓国語の画面から。サイトの文章は英語
-    await page.getByRole('button', { name: '설정 표시 전환' }).isVisible();
-    if (studio.narrow) await page.getByRole('button', { name: '설정 표시 전환' }).click();
-    await page.getByRole('tab', { name: 'AI', exact: true }).click();
+    await studio.open('AI');
     const panel = page.getByRole('region', { name: 'AI에 요청' });
     await panel.getByRole('radio', { name: /초안 만들기/ }).check();
     await panel
@@ -159,7 +167,7 @@ test('韓国語の管理画面で、英語だけのサイトを新規に作る�
 test.describe.serial('既存の日本語サイトに韓国語版・英語版を足す', () => {
   test.skip(
     () => test.info().project.name !== 'desktop',
-    '多言語の流れは PC で通す（幅390pxは画面の確認で見る）',
+    '多言語の流れはPCで通す（幅390pxは画面の確認で見る）',
   );
   let cookies: Cookie[] = [];
   let org: { id: string; slug: string };
@@ -195,10 +203,9 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     const studio = new Studio(page);
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
 
-    await studio.openRight('言語');
-    const add = page.getByRole('form', { name: '言語を追加' });
-    await add.getByLabel('言語を追加').selectOption('ko');
-    await add.getByRole('button', { name: '追加' }).click();
+    await studio.open('言語');
+    await page.getByRole('button', { name: '言語を追加' }).click();
+    await page.getByRole('menuitem', { name: '한국어' }).click();
     await expect(page.getByTestId('translation-banner')).toBeVisible();
     await expect(page.getByTestId('edit-lang')).toHaveValue('ko');
     await page.getByRole('button', { name: /AIで訳を作る/ }).click();
@@ -207,7 +214,7 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     });
     await expect(page.getByTestId('lang-ko-summary')).toContainText('AIの下書き');
     await page.getByRole('button', { name: /下書きをすべて確認済みにする/ }).click();
-    await expect(page.getByTestId('lang-ko-summary')).toContainText(/確認済み (\d+)／\1/);
+    await expect(page.getByTestId('lang-ko-summary')).toContainText(/確認済み(\d+)／\1/);
 
     // 韓国語の見出しを長くしてから、日本語の指示で短くする
     const h1 = studio.preview.locator('h1').first();
@@ -244,12 +251,30 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     expect((await fetchSite(`${publicBase}/`)).text).toBe(publicBefore);
 
     // 3D の変更の範囲は「全言語に反映／この言語のみ」を編集の前に示す
-    await studio.openLeft();
-    await studio.left.getByRole('button', { name: /^3D演出/ }).click();
-    await studio.openRight('設定');
+    const form = await studio.sceneForm();
     const scope = page.getByTestId('scene-scope');
-    await expect(scope.getByLabel('全言語に反映')).toBeChecked();
-    await expect(scope.getByLabel(/この言語のみ/)).toBeVisible();
+    await expect(scope.getByRole('radio', { name: '全言語に反映' })).toBeChecked();
+    // Only what can differ is there to change, and only this language changes
+    const place = form.getByRole('combobox', { name: /での置き方$/ });
+    await expect(place).toBeVisible();
+    await scope.getByRole('radio', { name: /この言語のみ/ }).click();
+    await expect(place).toHaveCount(0);
+    await form.getByRole('radio', { name: '暗室' }).click();
+    await expect(scope.getByText('この言語だけの設定があります')).toBeVisible();
+    await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+    type Lit = { pages: { scene: { lighting: { preset: string } } }[] };
+    const lit = async () => {
+      const doc = (await site.draft()).document as unknown as Lit & {
+        translations: { ko: Record<string, { v: unknown }> };
+      };
+      const key = Object.keys(doc.translations.ko).find((k) => k.endsWith('.lighting.preset'));
+      return [doc.pages[0]!.scene.lighting.preset, key && doc.translations.ko[key]!.v];
+    };
+    const shared = (before.pages[0] as unknown as Lit['pages'][number]).scene.lighting.preset;
+    await expect.poll(lit).toEqual([shared, 'noir']);
+    await scope.getByRole('button', { name: '全言語と同じに戻す' }).click();
+    await expect(scope.getByText('この言語だけの設定があります')).toHaveCount(0);
+    await expect.poll(lit).toEqual([shared, undefined]);
   });
 
   test('韓国語の入力（IME）：変換中は確定・自動保存しない。確定 → 保存 → 取り消し → 再読込', async ({
@@ -259,6 +284,7 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     await page.context().addCookies(cookies);
     const studio = new Studio(page);
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
+    await studio.ready();
     await page.getByTestId('edit-lang').selectOption('ko');
     await expect(page.getByTestId('translation-banner')).toBeVisible();
     // 1行の項目（見出し）：ふだんは Enter で確定するので、変換中の Enter で確定しないことを確かめられる
@@ -292,6 +318,7 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     await studio.undo();
     await expect(sub).toHaveText(original);
     await page.reload();
+    await studio.ready();
     await page.getByTestId('edit-lang').selectOption('ko');
     await expect(sub).toHaveText(original);
   });
@@ -304,11 +331,10 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     page.on('dialog', (d) => void d.accept());
     const studio = new Studio(page);
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
-    await studio.openRight('言語');
+    await studio.open('言語');
     // 英語版を足して訳を作る（公開しない）
-    const add = page.getByRole('form', { name: '言語を追加' });
-    await add.getByLabel('言語を追加').selectOption('en');
-    await add.getByRole('button', { name: '追加' }).click();
+    await page.getByRole('button', { name: '言語を追加' }).click();
+    await page.getByRole('menuitem', { name: 'English' }).click();
     await expect(page.getByTestId('lang-en-summary')).toBeVisible();
     await page
       .locator('li[data-lang="en"]')
@@ -355,6 +381,26 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     await expect(v).toHaveURL(`${origin}/ko`);
     await expect(v.locator('html')).toHaveAttribute('lang', 'ko');
     await expect(v.getByRole('heading', { level: 1 })).toHaveText(HANGUL);
+
+    // 閲覧の集計への同意も、開いているページの言語で尋ねる
+    const mode = await page.request.put(
+      `/api/v1/orgs/${org.id}/sites/${site.siteId}/analytics-settings`,
+      { data: { mode: 'consent_required' } },
+    );
+    expect(mode.status(), await mode.text()).toBe(200);
+    const notice = v.getByRole('region', { name: '방문 집계 안내' });
+    await expect(async () => {
+      await v.reload();
+      await expect(notice).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await notice.getByRole('button', { name: '거부', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    // Whoever changes their mind finds the question again in the footer
+    const again = v.getByRole('button', { name: '방문 집계 설정' });
+    await again.click();
+    await expect(notice.getByRole('button', { name: '동의', exact: true })).toBeFocused();
+    await notice.getByRole('button', { name: '동의', exact: true }).click();
+    await expect(again).toBeFocused();
     await v.close();
   });
 });
@@ -381,12 +427,23 @@ test('管理画面を3言語で開き、辞書にないキー・ほかの言語�
   const cookies = (await request.storageState()).cookies;
   const screens: [string, string][] = [
     ['sites', `/app/${org.slug}`],
+    ['new-site', `/app/${org.slug}/new`],
     ['studio', `/app/${org.slug}/sites/${site.siteId}`],
     ['publish', `/app/${org.slug}/sites/${site.siteId}/publish`],
     ['facts', `/app/${org.slug}/sites/${site.siteId}/facts`],
+    ['forms', `/app/${org.slug}/sites/${site.siteId}/forms`],
+    ['insights', `/app/${org.slug}/sites/${site.siteId}/insights`],
+    ['site-extensions', `/app/${org.slug}/sites/${site.siteId}/extensions`],
+    ['assets', `/app/${org.slug}/assets`],
+    ['reviews', `/app/${org.slug}/reviews`],
     ['members', `/app/${org.slug}/members`],
+    ['audit', `/app/${org.slug}/audit`],
     ['settings', `/app/${org.slug}/settings`],
+    ['billing', `/app/${org.slug}/billing`],
+    ['support', `/app/${org.slug}/support`],
+    ['extensions', `/app/${org.slug}/extensions`],
     ['account', `/app/account`],
+    ['two-factor', `/app/account/two-factor`],
   ];
   for (const locale of ['ja', 'en', 'ko'] as const) {
     const { ctx, page } = await uiContext(browser, locale, cookies);
@@ -421,4 +478,26 @@ test('管理画面を3言語で開き、辞書にないキー・ほかの言語�
     }
   }
   await request.dispose();
+});
+
+test('a page is in one language, also when the browser has forgotten which', async ({
+  page,
+  context,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'The width does not matter');
+  const { org } = await apiSignUp(page.request, 'Acme Lighting', { displayName: 'Alex Kim' });
+  const remembered = async () =>
+    (await context.cookies()).find((c) => c.name === UI_LOCALE_COOKIE)?.value;
+  expect(await remembered()).toBe('ja');
+  // Chosen on another device, for example
+  const chosen = await page.request.put('/api/v1/ui-locale', { data: { locale: 'ko' } });
+  expect(chosen.status()).toBe(200);
+  await context.clearCookies({ name: UI_LOCALE_COOKIE });
+  await page.goto(`/app/${org.slug}/billing`);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+  await expect(page).toHaveTitle(HANGUL);
+  const ui = await chromeText(page);
+  expect(ui).toMatch(HANGUL);
+  expect(ui).not.toMatch(KANA);
+  expect(await remembered()).toBeUndefined();
 });

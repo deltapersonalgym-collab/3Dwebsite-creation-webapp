@@ -1,0 +1,168 @@
+{
+  "samples": [
+    {
+      "sample": "S001",
+      "kind": "edit",
+      "error": "文書なし（needs_input）"
+    },
+    {
+      "sample": "S002",
+      "kind": "edit",
+      "error": "文書なし（needs_input）"
+    },
+    {
+      "sample": "S003",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": false,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S003-desktop.jpg",
+        "S003-mobile.jpg",
+        "S003-mobile-full.jpg",
+        "S003-motion.webm"
+      ]
+    },
+    {
+      "sample": "S004",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": true,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S004-desktop.jpg",
+        "S004-mobile.jpg",
+        "S004-mobile-full.jpg",
+        "S004-motion.webm"
+      ]
+    },
+    {
+      "sample": "S005",
+      "kind": "draft",
+      "issues": [],
+      "motion": {
+        "moving": false,
+        "stillWhenReduced": true
+      },
+      "files": [
+        "S005-desktop.jpg",
+        "S005-mobile.jpg",
+        "S005-mobile-full.jpg",
+        "S005-motion.webm"
+      ]
+    },
+    {
+      "sample": "S006",
+      "kind": "edit",
+      "error": "文書なし（needs_input）"
+    },
+    {
+      "sample": "S007",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S007-before-desktop.jpg",
+        "S007-before-mobile.jpg",
+        "S007-after-desktop.jpg",
+        "S007-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S008",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "no",
+      "files": [
+        "S008-before-desktop.jpg",
+        "S008-before-mobile.jpg",
+        "S008-after-desktop.jpg",
+        "S008-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S009",
+      "kind": "edit",
+      "error": "文書なし（refused）"
+    },
+    {
+      "sample": "S010",
+      "kind": "edit",
+      "error": "文書なし（needs_input）"
+    },
+    {
+      "sample": "S011",
+      "kind": "draft",
+      "error": "文書なし（error）"
+    },
+    {
+      "sample": "S012",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S012-before-desktop.jpg",
+        "S012-before-mobile.jpg",
+        "S012-after-desktop.jpg",
+        "S012-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S013",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S013-before-desktop.jpg",
+        "S013-before-mobile.jpg",
+        "S013-after-desktop.jpg",
+        "S013-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S014",
+      "kind": "edit",
+      "error": "文書なし（needs_input）"
+    },
+    {
+      "sample": "S015",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S015-before-desktop.jpg",
+        "S015-before-mobile.jpg",
+        "S015-after-desktop.jpg",
+        "S015-after-mobile.jpg"
+      ]
+    },
+    {
+      "sample": "S016",
+      "kind": "edit",
+      "issues": [],
+      "changedSection": "yes",
+      "files": [
+        "S016-before-desktop.jpg",
+        "S016-before-mobile.jpg",
+        "S016-after-desktop.jpg",
+        "S016-after-mobile.jpg"
+      ]
+    }
+  ],
+  "summary": {
+    "docs-local-dev-drafts-p1r3": {
+      "drafts": 2,
+      "withIssues": 0,
+      "issues": {}
+    },
+    "docs-local-dev-drafts-p1r2": {
+      "drafts": 2,
+      "withIssues": 0,
+      "issues": {}
+    }
+  }
+}

@@ -6,6 +6,7 @@ import {
   type Cookie,
   type Locator,
 } from '@playwright/test';
+import { UI_LOCALE_COOKIE } from '../src/i18n/locales';
 import { apiSignUp, SiteApi, snap, uniqueEmail, verifyEmailUrl, withE2eDb } from './helpers';
 import { Studio } from './studio';
 
@@ -60,9 +61,14 @@ const longDate = (locale: string) =>
     nextMonthTokyo(),
   );
 
+/** 保存済みの下書きの、最初のページの見出し */
+const heading = (draft: Awaited<ReturnType<SiteApi['draft']>>) =>
+  (draft.document.pages[0]!.sections[0] as unknown as { props: { heading?: string } }).props
+    .heading;
+
 /** 「AIに依頼」から初稿を依頼し、完了まで待つ（模擬の推論） */
 async function askDraft(panel: Locator) {
-  await panel.getByRole('radio', { name: /初稿を作る/ }).check();
+  await panel.getByRole('radio', { name: '初稿を作る' }).check();
   await panel
     .getByLabel('誰に、何を伝え、どんな行動をしてほしいか')
     .fill(
@@ -91,7 +97,7 @@ test('メールアドレスの未確認：AI を止めて理由と再送を示�
     const url = `/app/${org.slug}/sites/${site.siteId}`;
     await page.goto(url);
     const studio = new Studio(page);
-    await studio.openRight('AI');
+    await studio.open('AI');
     const panel = page.getByRole('region', { name: 'AIに依頼' });
     const admission = panel.getByTestId('ai-admission');
     await expect(admission).toHaveAttribute('data-state', 'email_unverified');
@@ -127,14 +133,15 @@ test('メールアドレスの未確認：AI を止めて理由と再送を示�
 
     // 見本のサイトを手で編集して保存できる
     await studio.editSection(0, '見出し', '未確認でも手で直した見出し');
-    await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+    await studio.saved();
+    await expect.poll(async () => heading(await site.draft())).toBe('未確認でも手で直した見出し');
     await expect(studio.preview.locator('h1').first()).toHaveText('未確認でも手で直した見出し');
 
     // 確認メールのリンクを開くと、AI を使える（無料の組織：本人の無料の枠）
     await page.goto(await verifyEmailUrl(email));
     await expect(page.locator('.adm-alert--ok')).toBeVisible();
     await page.goto(url);
-    await studio.openRight('AI');
+    await studio.open('AI');
     await expect(panel.getByTestId('ai-admission')).toHaveCount(0);
     await expect(panel.getByTestId('ai-free-usage')).toContainText('無料の枠');
     await expect(panel.getByTestId('ai-free-usage')).toContainText(longDate('ja-JP'));
@@ -157,17 +164,17 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
     const baseURL = testInfo.project.use.baseURL!;
     // 本人：無料の組織 A を作り、無料の組織 B も作る
     const me = await api(playwright, baseURL);
-    const { org: a } = await apiSignUp(me, '無料の組織 A', { plan: 'free' });
-    const siteA = await SiteApi.create(me, a.id, '組織 A のサイト');
-    const bRes = await me.post('/api/v1/orgs', { data: { name: '無料の組織 B' } });
+    const { org: a } = await apiSignUp(me, '無料の組織A', { plan: 'free' });
+    const siteA = await SiteApi.create(me, a.id, '組織Aのサイト');
+    const bRes = await me.post('/api/v1/orgs', { data: { name: '無料の組織B' } });
     expect(bRes.status()).toBe(200);
     const b = (await bRes.json()).org as { id: string; slug: string };
-    const siteB = await SiteApi.create(me, b.id, '組織 B のサイト');
+    const siteB = await SiteApi.create(me, b.id, '組織Bのサイト');
     const meUser = (await (await me.get('/api/v1/auth/me')).json()).user as {
       id: string;
       email: string;
     };
-    // 有料のチーム：別の人の組織（ビジネス）に編集者として加わる
+    // 有料のチーム：別の人の組織（Team）に編集者として加わる
     const lead = await api(playwright, baseURL);
     const { org: team } = await apiSignUp(lead, '有料のチーム');
     const inv = await lead.post(`/api/v1/orgs/${team.id}/invitations`, {
@@ -190,7 +197,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       c.query(
         `insert into ai_runs (org_id, site_id, kind, status, instruction, request_id, requested_revision_id,
            created_by, cost_micro_yen, charge, simulated, finished_at)
-         select $1, $2, 'edit', 'succeeded', '合成の利用（D-13 の試験）', $3, s.draft_revision_id,
+         select $1, $2, 'edit', 'succeeded', '合成の利用（D-13の試験）', $3, s.draft_revision_id,
            $4, 150000000, 'personal', true, now()
          from sites s where s.id = $2`,
         [a.id, siteA.siteId, rid(), meUser.id],
@@ -207,7 +214,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       ] as const) {
         await ja.page.goto(`/app/${org.slug}/sites/${site.siteId}`);
         const studio = new Studio(ja.page);
-        await studio.openRight('AI');
+        await studio.open('AI');
         const panel = ja.page.getByRole('region', { name: 'AIに依頼' });
         const admission = panel.getByTestId('ai-admission');
         await expect(admission).toHaveAttribute('data-state', 'free_allowance_exhausted');
@@ -236,11 +243,14 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       // 上限の後も、組織 B で手で編集して保存できる
       const studio = new Studio(ja.page);
       await studio.editSection(0, '見出し', '上限の後に手で直した見出し');
-      await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+      await studio.saved();
+      await expect
+        .poll(async () => heading(await siteB.draft()))
+        .toBe('上限の後に手で直した見出し');
 
       // 有料のチームでは、チームの枠で AI を使える（無料の枠の表示・制止はない）
       await ja.page.goto(`/app/${team.slug}/sites/${teamSite.siteId}`);
-      await studio.openRight('AI');
+      await studio.open('AI');
       const panel = ja.page.getByRole('region', { name: 'AIに依頼' });
       await expect(panel.getByTestId('ai-admission')).toHaveCount(0);
       await expect(panel.getByTestId('ai-free-usage')).toHaveCount(0);
@@ -275,10 +285,14 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
         'd13-7-free-exhausted-ko',
       ],
     ] as const) {
-      const s = await ui(browser, cookies, locale);
+      // The language that somebody has chosen goes before the one of the browser
+      const chosen = cookies.map((c) =>
+        c.name === UI_LOCALE_COOKIE ? { ...c, value: locale.slice(0, 2) } : c,
+      );
+      const s = await ui(browser, chosen, locale);
       try {
         await s.page.goto(`/app/${a.slug}/sites/${siteA.siteId}`);
-        await s.page.getByRole('tab', { name: 'AI', exact: true }).click();
+        await new Studio(s.page).open('AI');
         const admission = s.page.getByRole('region', { name: region }).getByTestId('ai-admission');
         await expect(admission).toHaveAttribute('data-state', 'free_allowance_exhausted');
         for (const t of texts) await expect(admission).toContainText(t);
@@ -290,7 +304,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       const r = await playwright.request.newContext({
         baseURL,
         extraHTTPHeaders: { 'x-forwarded-for': ip(), 'accept-language': locale },
-        storageState: { cookies, origins: [] },
+        storageState: { cookies: chosen, origins: [] },
       });
       try {
         const res = await r.post(`/api/v1/orgs/${a.id}/sites/${siteA.siteId}/ai/runs`, {
@@ -326,7 +340,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
     try {
       await s.page.goto(`/app/${org.slug}/sites/${site.siteId}`);
       const studio = new Studio(s.page);
-      await studio.openRight('AI');
+      await studio.open('AI');
       const panel = s.page.getByRole('region', { name: 'AIに依頼' });
       const admission = panel.getByTestId('ai-admission');
       await expect(admission).toHaveAttribute('data-state', 'org_budget_exceeded');
@@ -335,7 +349,8 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       await expect(panel.getByRole('button', { name: 'AIに依頼', exact: true })).toBeDisabled();
       await snap(s.page, 'd13-8-org-limit');
       await studio.editSection(0, '見出し', '上限の後も手で直せる');
-      await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+      await studio.saved();
+      await expect.poll(async () => heading(await site.draft())).toBe('上限の後も手で直せる');
     } finally {
       await s.ctx.close();
       await req.dispose();

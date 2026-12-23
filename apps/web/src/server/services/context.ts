@@ -2,9 +2,20 @@ import { and, eq } from 'drizzle-orm';
 import { can, type Permission } from '../authz';
 import { growthBlockedError, loadEntitlements } from '../billing/entitlements';
 import type { Database } from '../db/client';
-import { memberships, organizations, type MemberRole, type Organization } from '../db/schema';
+import {
+  memberships,
+  organizations,
+  sites,
+  userTwoFactor,
+  type MemberRole,
+  type Organization,
+  type Site,
+} from '../db/schema';
 import { withOrg, withSystem, type Tx } from '../db/tenant';
 import { AppError, forbidden, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
+
+const UUID = /^[0-9a-f-]{36}$/i;
 
 /** 認可済みの組織コンテキスト。サービス関数はこれを受け取り、組織スコープで処理する。 */
 export interface OrgContext {
@@ -16,6 +27,8 @@ export interface OrgContext {
   readOnly?: boolean;
   /** 閲覧のみの理由に合わせたエラー */
   readOnlyError?: AppError;
+  /** The organization demands two-factor login and this member does not have it (see openOrg) */
+  twoFactorMissing?: boolean;
 }
 
 /**
@@ -36,18 +49,28 @@ export const READ_ONLY_BLOCKED: ReadonlySet<Permission> = new Set<Permission>([
   'brand.manage',
 ]);
 
-/** 組織への所属を確認する。所属していなければ組織の存在を明かさず 404。 */
+/**
+ * 組織への所属を確認する。所属していなければ組織の存在を明かさず 404。
+ * For somebody who is at the screen, use openOrg() instead: this function also serves background jobs, which finish
+ * what a member started and therefore only report `twoFactorMissing`.
+ */
 export async function resolveOrgContext(
   db: Database,
   userId: string,
   orgId: string,
   permission: Permission,
 ): Promise<OrgContext> {
-  if (!/^[0-9a-f-]{36}$/i.test(orgId)) throw notFound('組織');
+  if (!UUID.test(orgId)) throw notFound('組織');
   const { m, blocked } = await withSystem(db, async (tx) => {
     const [m] = await tx
-      .select({ role: memberships.role })
+      .select({
+        role: memberships.role,
+        twoFactorFrom: organizations.requireTwoFactorFrom,
+        twoFactorSince: userTwoFactor.confirmedAt,
+      })
       .from(memberships)
+      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+      .leftJoin(userTwoFactor, eq(userTwoFactor.userId, memberships.userId))
       .where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)));
     if (!m) return { m, blocked: null };
     // 契約を管理しない配備でも、組織の削除の予定中は閲覧のみにする（M09）
@@ -64,7 +87,25 @@ export async function resolveOrgContext(
     role: m.role,
     readOnly: !!blocked,
     readOnlyError: blocked ?? undefined,
+    twoFactorMissing: !!m.twoFactorFrom && m.twoFactorFrom <= new Date() && !m.twoFactorSince,
   };
+}
+
+/** For every request of a person: like resolveOrgContext(), but keeps out members who still have to set up two-factor login */
+export async function openOrg(
+  db: Database,
+  userId: string,
+  orgId: string,
+  permission: Permission,
+): Promise<OrgContext> {
+  const ctx = await resolveOrgContext(db, userId, orgId, permission);
+  if (ctx.twoFactorMissing)
+    throw new AppError(
+      403,
+      'two_factor_required',
+      'この組織を開くには、2段階認証の設定が必要です。アカウントの画面で設定してください',
+    );
+  return ctx;
 }
 
 export function requirePermission(ctx: OrgContext, permission: Permission): void {
@@ -82,6 +123,63 @@ export function requirePermission(ctx: OrgContext, permission: Permission): void
 
 export function inOrg<T>(ctx: OrgContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return withOrg(ctx.db, ctx.orgId, fn);
+}
+
+/**
+ * Keeps an organization from being deleted until the transaction ends, for work that adds something to it or decides
+ * about it. Has to come before every other lock: the deletion begins with the organization too, and in another order two
+ * transactions could wait for each other.
+ */
+export async function holdOrg(
+  tx: Tx,
+  orgId: string,
+  gone: () => AppError = () => notFound('組織'),
+): Promise<void> {
+  const [org] = await tx
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.id, orgId))
+    .for('key share');
+  if (!org) throw gone();
+}
+
+/**
+ * An archived site rests: it can be looked at, restored and emptied. This refuses whatever changes it, adds something
+ * to it or sends something out for it.
+ */
+export function assertActive(site: Pick<Site, 'archivedAt'>): void {
+  if (site.archivedAt) throw refusal(409, 'site_archived');
+}
+
+function siteOf(tx: Tx, ctx: Pick<OrgContext, 'orgId'>, siteId: string) {
+  if (!UUID.test(siteId)) throw notFound('サイト');
+  return tx
+    .select()
+    .from(sites)
+    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
+}
+
+export async function activeSite(tx: Tx, ctx: OrgContext, siteId: string): Promise<Site> {
+  const [site] = await siteOf(tx, ctx, siteId);
+  if (!site) throw notFound('サイト');
+  assertActive(site);
+  return site;
+}
+
+/**
+ * The site that is about to change, locked until the transaction ends.
+ * @param opts.evenArchived for what only takes something away, such as a share or a recipient
+ */
+export async function lockSite(
+  tx: Tx,
+  ctx: Pick<OrgContext, 'orgId'>,
+  siteId: string,
+  opts: { evenArchived?: boolean } = {},
+): Promise<Site> {
+  const [site] = await siteOf(tx, ctx, siteId).for('update');
+  if (!site) throw notFound('サイト');
+  if (!opts.evenArchived) assertActive(site);
+  return site;
 }
 
 export interface MyOrg {

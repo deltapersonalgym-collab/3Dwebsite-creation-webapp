@@ -1,12 +1,6 @@
-import {
-  LANG_OF_TAG,
-  type Page,
-  type Section,
-  type SiteDocument,
-  type SiteLang,
-  type TranslationEntry,
-} from './document';
-import { clone } from './paths';
+import type { Page, Section, SiteDocument, TranslationEntry } from './document';
+import { LANG_OF_TAG, type SiteLang } from './languages';
+import { clone, deepEqual } from './paths';
 
 /**
  * 多言語（v3）。原文（既定の言語）は従来どおり各要素に持ち、追加の言語の訳は translations[lang][key] に持つ。
@@ -142,32 +136,56 @@ const UNSAFE_SEGMENT = /(^|[.:[\]])(__proto__|constructor|prototype)(?=$|[.[\]])
 const STRICT_KEY =
   /^(?:meta\.name|(?:page|section|scene|nav):[a-z]{2,4}_[a-z0-9]{6,24}\.[A-Za-z][A-Za-z0-9]*(?:\[[a-z]{2,4}_[a-z0-9]{6,24}\])?(?:\.[A-Za-z][A-Za-z0-9]*(?:\[[a-z]{2,4}_[a-z0-9]{6,24}\])?)*)$/;
 
+/** A place of the document that can hold text. `value` is undefined where the element does without the text. */
+export interface TextPlace {
+  key: string;
+  value: unknown;
+  kind: TranslatableKind;
+  /** 画面の並び（ページ → 部品）に使う */
+  pageId?: string;
+}
+
+/**
+ * Every place that can hold text, in the order of the pages, with the ones that are empty or left out. Only
+ * elements that exist have places: a button that is not there has none for its label.
+ */
+export function textPlaces(doc: SiteDocument): TextPlace[] {
+  const out: TextPlace[] = [];
+  const add = (key: string, value: unknown, kind: TranslatableKind, pageId?: string) =>
+    out.push({ key, value, kind, pageId });
+  add('meta.name', doc.meta.name, 'text');
+  for (const n of doc.navigation.items) add(`nav:${n.id}.label`, n.label, 'text');
+  for (const page of doc.pages) {
+    add(`page:${page.id}.title`, page.title, 'text', page.id);
+    add(`page:${page.id}.description`, page.description, 'multiline', page.id);
+    add(`page:${page.id}.seo.title`, page.seo?.title, 'text', page.id);
+    add(`page:${page.id}.seo.description`, page.seo?.description, 'multiline', page.id);
+    if (page.scene) {
+      add(`scene:${page.id}.alt`, page.scene.alt, 'text', page.id);
+      for (const st of page.scene.steps ?? [])
+        add(`scene:${page.id}.steps[${st.id}].caption`, st.caption, 'text', page.id);
+      for (const h of page.scene.hotspots ?? [])
+        add(`scene:${page.id}.hotspots[${h.id}].label`, h.label, 'text', page.id);
+    }
+    for (const s of page.sections)
+      for (const f of sectionFields(s)) {
+        const holder = readAt(s, f.path.slice(0, f.path.lastIndexOf('.')));
+        if (holder && typeof holder === 'object')
+          add(`section:${s.id}.${f.path}`, readAt(s, f.path), f.kind, page.id);
+      }
+  }
+  return out;
+}
+
 /**
  * 文書の中で訳（または言語ごとの 3D の設定）を持てるキーと、その種類の一覧。
  * 原文の値が空の項目も含める（訳の書き込みの検査に使う）。ここにないキーの訳は保存せず、公開・プレビューにも使わない。
  */
 export function translationKeyIndex(doc: SiteDocument): Map<string, TranslationKeyKind> {
   const out = new Map<string, TranslationKeyKind>();
-  out.set('meta.name', 'text');
-  for (const n of doc.navigation.items) out.set(`nav:${n.id}.label`, 'text');
-  for (const page of doc.pages) {
-    out.set(`page:${page.id}.title`, 'text');
-    if (page.description !== undefined) out.set(`page:${page.id}.description`, 'multiline');
-    if (page.seo?.title !== undefined) out.set(`page:${page.id}.seo.title`, 'text');
-    if (page.seo?.description !== undefined)
-      out.set(`page:${page.id}.seo.description`, 'multiline');
-    if (page.scene) {
-      out.set(`scene:${page.id}.alt`, 'text');
-      for (const st of page.scene.steps ?? [])
-        out.set(`scene:${page.id}.steps[${st.id}].caption`, 'text');
-      for (const h of page.scene.hotspots ?? [])
-        out.set(`scene:${page.id}.hotspots[${h.id}].label`, 'text');
-      for (const p of SCENE_OVERRIDE_PATHS) out.set(`scene:${page.id}.${p}`, 'scene');
-    }
-    for (const s of page.sections)
-      for (const f of sectionFields(s))
-        if (readAt(s, f.path) !== undefined) out.set(`section:${s.id}.${f.path}`, f.kind);
-  }
+  for (const p of textPlaces(doc)) if (p.value !== undefined) out.set(p.key, p.kind);
+  for (const page of doc.pages)
+    if (page.scene) for (const p of SCENE_OVERRIDE_PATHS) out.set(`scene:${page.id}.${p}`, 'scene');
   return out;
 }
 
@@ -260,34 +278,11 @@ function writeAt(root: unknown, path: string, value: unknown): boolean {
 
 /** 文書の中の、訳す項目の一覧（原文の値つき）。空の項目は含めない */
 export function translatableFields(doc: SiteDocument): TranslatableField[] {
-  const out: TranslatableField[] = [];
-  const push = (key: string, value: unknown, kind: TranslatableKind, pageId?: string) => {
-    if (
-      typeof value === 'string' ? value.trim() === '' : !Array.isArray(value) || value.length === 0
-    )
-      return;
-    if (typeof value !== 'string' && !Array.isArray(value)) return;
-    out.push({ key, value: value as string | string[], kind, pageId });
-  };
-  push('meta.name', doc.meta.name, 'text');
-  for (const n of doc.navigation.items) push(`nav:${n.id}.label`, n.label, 'text');
-  for (const page of doc.pages) {
-    push(`page:${page.id}.title`, page.title, 'text', page.id);
-    push(`page:${page.id}.description`, page.description, 'multiline', page.id);
-    push(`page:${page.id}.seo.title`, page.seo?.title, 'text', page.id);
-    push(`page:${page.id}.seo.description`, page.seo?.description, 'multiline', page.id);
-    if (page.scene) {
-      push(`scene:${page.id}.alt`, page.scene.alt, 'text', page.id);
-      for (const st of page.scene.steps ?? [])
-        push(`scene:${page.id}.steps[${st.id}].caption`, st.caption, 'text', page.id);
-      for (const h of page.scene.hotspots ?? [])
-        push(`scene:${page.id}.hotspots[${h.id}].label`, h.label, 'text', page.id);
-    }
-    for (const s of page.sections)
-      for (const f of sectionFields(s))
-        push(`section:${s.id}.${f.path}`, readAt(s, f.path), f.kind, page.id);
-  }
-  return out;
+  return textPlaces(doc).filter((p): p is TranslatableField =>
+    typeof p.value === 'string'
+      ? p.value.trim() !== ''
+      : Array.isArray(p.value) && !!p.value.length,
+  );
 }
 
 /** キーの指す要素と、その中のパス */
@@ -309,6 +304,25 @@ function locate(doc: SiteDocument, key: string): { target: unknown; path: string
 export function readKey(doc: SiteDocument, key: string): unknown {
   const loc = locate(doc, key);
   return loc?.target ? readAt(loc.target, loc.path) : undefined;
+}
+
+/** Writes the text at a place of the document (textPlaces), or leaves the text out if there is no value. */
+export function writeText(
+  doc: SiteDocument,
+  key: string,
+  value: string | string[] | undefined,
+): void {
+  const loc = locate(doc, key);
+  const cut = loc?.path.lastIndexOf('.') ?? -1;
+  const field = loc?.path.slice(cut + 1);
+  if (!loc?.target || !field || UNSAFE_SEGMENT.test(loc.path)) return;
+  let holder = cut < 0 ? loc.target : readAt(loc.target, loc.path.slice(0, cut));
+  // Settings for search engines are the one group that a page can be without
+  if (holder === undefined && value !== undefined && loc.path === `seo.${field}`)
+    holder = (loc.target as Page).seo = {};
+  if (!holder || typeof holder !== 'object' || Array.isArray(holder)) return;
+  if (value === undefined) delete (holder as Record<string, unknown>)[field];
+  else (holder as Record<string, unknown>)[field] = clone(value);
 }
 
 /** 原文の目印（短いハッシュ）。原文が変わると変わり、訳が「更新の候補」になる */
@@ -400,6 +414,19 @@ export function translationSummary(doc: SiteDocument, lang: SiteLang) {
 }
 
 /**
+ * A copy of `doc` in which every text that `source` holds is the source text again. Elements are
+ * matched by their ID, so the copy keeps the order and the structure of `doc`.
+ */
+export function withSourceText(source: SiteDocument, doc: SiteDocument): SiteDocument {
+  const out = clone(doc);
+  for (const f of translatableFields(source)) {
+    const loc = locate(out, f.key);
+    if (loc?.target) writeAt(loc.target, loc.path, f.value);
+  }
+  return out;
+}
+
+/**
  * 翻訳版の編集：訳を当てた文書の編集の前後から、訳の項目（set_translations の entries）を作る。
  * 文字以外（並び・3D・リンク先など）の変更は返さず、outside に挙げる（翻訳版では原文の構造を変えない）。
  */
@@ -421,15 +448,12 @@ export function translationEntriesFromEdit(
   }
   // 文字の項目を原文で埋め戻した文書どうしで比べ、残った差（構造の変更）を挙げる
   const strip = (d: SiteDocument) => {
-    const c = clone(d);
-    for (const f of translatableFields(base)) {
-      const loc = locate(c, f.key);
-      if (loc?.target) writeAt(loc.target, loc.path, f.value);
-    }
+    const c = withSourceText(base, d);
     delete (c as { translations?: unknown }).translations;
-    return JSON.stringify(c);
+    return c;
   };
-  const outside = strip(localizedBefore) === strip(localizedAfter) ? [] : ['structure'];
+  // キーの順序に依らずに比べる（手で作った文書・保存の形式の違いで「構造の変更」と誤らない）
+  const outside = deepEqual(strip(localizedBefore), strip(localizedAfter)) ? [] : ['structure'];
   return { entries, outside };
 }
 

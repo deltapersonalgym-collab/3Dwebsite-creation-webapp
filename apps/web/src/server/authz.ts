@@ -29,7 +29,7 @@ export const PERMISSIONS = [
   /** 請求書の一覧・金額・ダウンロードのリンクの閲覧（D-14。所有者・管理者だけ） */
   'billing.view',
   'billing.manage',
-  /** サイトのブランド（色・書体・ロゴ）の固定と解除（M09） */
+  /** サイトのブランド（色・書体・ロゴ・アイコン）の固定と解除（M09） */
   'brand.manage',
   /** 組織の監査履歴の閲覧と書き出し（M09） */
   'audit.view',
@@ -37,6 +37,8 @@ export const PERMISSIONS = [
   'org.export',
   /** 組織の削除の申請と取り消し（M09。所有者だけ） */
   'org.delete',
+  /** Whether members need two-factor login (owners only) */
+  'org.security',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -45,7 +47,9 @@ const VIEW: Permission[] = ['org.view', 'site.view'];
 
 export const ROLE_PERMISSIONS: Record<MemberRole, ReadonlySet<Permission>> = {
   owner: ALL,
-  admin: new Set(PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'org.delete')),
+  admin: new Set(
+    PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'org.delete' && p !== 'org.security'),
+  ),
   editor: new Set<Permission>([...VIEW, 'site.create', 'site.edit', 'asset.upload', 'forms.view']),
   approver: new Set<Permission>([...VIEW, 'site.approve', 'facts.verify']),
   publisher: new Set<Permission>([...VIEW, 'site.publish']),

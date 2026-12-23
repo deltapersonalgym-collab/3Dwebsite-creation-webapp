@@ -4,7 +4,7 @@
  */
 import { queueSiteEvent } from '../extensions/events';
 import { createHash } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setImmediate as nextTurn, setTimeout as sleep } from 'node:timers/promises';
 import {
   collectAssetRefs,
   langPath,
@@ -12,8 +12,11 @@ import {
   siteLangs,
   type AssetRef,
   type SiteDocument,
+  type SiteLang,
 } from '@mirai/site-schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { webFontsOf } from '@/site-renderer/fonts';
+import type { StillKind, Stills } from '@/site-renderer/scene/stills';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -24,26 +27,34 @@ import {
   type PublicationError,
   type PublicationFile,
   type PublicationManifest,
+  type SceneStill,
   type SitePublication,
 } from '../db/schema';
 import { withOrg, type Tx } from '../db/tenant';
+import { siteFonts } from '../fonts';
+import type { FontLibrary } from '../fonts/library';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import {
   hasErrors,
+  iconChecks,
   resolveVersion,
   runPublishChecks,
   type AssetLookupEntry,
 } from '../publish/checks';
+import { publishFonts, type PageFonts, type SaveFont } from '../publish/fonts';
+import { siteIcon } from '../publish/icon';
 import {
+  notFoundPage,
+  pageHtml,
   pagePath,
   pageTitle,
   RENDERER_VERSION,
-  renderNotFoundPage,
-  renderPublishedPage,
+  renderPageBody,
+  type PageRenderInput,
   type PublishedAssets,
 } from '../publish/render';
-import { loadRuntimeBundle, type RuntimeBundle } from '../publish/runtime';
+import { loadRuntimeBundle, runtimeUrls, type RuntimeBundle } from '../publish/runtime';
 import { publishedForms } from '../forms/definition';
 import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState, publishedExtensionBlocks } from '../extensions/blocks';
@@ -70,6 +81,7 @@ import {
   PUBLISH_JOB,
   TERMINAL,
 } from './publications';
+import { findStills, sceneCard, stillsOf } from './stills';
 
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
@@ -94,6 +106,7 @@ export interface PublishHandlerOptions {
   /** 試験で保存先を差し替える（書き込み失敗の再現など） */
   storage?: () => ObjectStorage;
   runtime?: () => Promise<RuntimeBundle>;
+  fonts?: () => Promise<FontLibrary>;
   /** 試験用：各ページを書いた後に呼ぶ */
   afterPage?: (index: number) => Promise<void>;
 }
@@ -115,8 +128,14 @@ interface BuildInput {
   revisionNumber: number;
   document: SiteDocument;
   lookup: Map<string, AssetLookupEntry>;
+  /** Pictures of the 3D, by scene. Without them a page waits for the 3D itself, as before */
+  stills?: Map<string, Partial<Record<StillKind, SceneStill>>>;
   storage: ObjectStorage;
   runtime: RuntimeBundle;
+  /** Not there if the site shows the typefaces of the device only */
+  fonts?: FontLibrary;
+  /** The typefaces for the letter of the icon, which every site has */
+  iconFonts: () => Promise<FontLibrary>;
   signal: AbortSignal;
   delayMs: number;
   afterPage?: (index: number) => Promise<void>;
@@ -156,7 +175,9 @@ async function buildFiles(input: BuildInput): Promise<{
   const assetPaths = new Map<string, string>();
   const srcSets = new Map<string, string>();
   const illustrative = new Set<string>();
-  for (const use of collectAssetRefs(doc)) {
+  // The picture of the icon is not among them: visitors get it in the two sizes that are used
+  const { icon: iconRef, ...theme } = doc.theme;
+  for (const use of collectAssetRefs({ ...doc, theme })) {
     const entry = input.lookup.get(use.assetId);
     const v = resolveVersion(entry, use.version);
     if (!entry || !v) throw new JobError('素材が見つかりません', 'publish_check_failed');
@@ -209,16 +230,58 @@ async function buildFiles(input: BuildInput): Promise<{
     if (srcSet) srcSets.set(refKey, srcSet);
     if (entry.asset.rights === 'generic') illustrative.add(use.assetId);
   }
+  const add = async (name: string, body: Buffer, contentType: string, etag: string) => {
+    const key = `public/${input.orgId}/${name}`;
+    const head = await storage.head(key);
+    if (head?.size !== body.length) await storage.put(key, body, contentType);
+    if (!files[`a/${name}`]) byteSize += body.length;
+    files[`a/${name}`] = { key, contentType, size: body.length, etag };
+    return `/_m/a/${name}`;
+  };
+  const stills = new Map<string, Stills>();
+  const cards = new Map<string, string>();
+  for (const [sceneId, rows] of input.stills ?? []) {
+    throwIfAborted(signal);
+    const urls: Stills = {};
+    for (const row of Object.values(rows)) {
+      const body = (await storage.get(row.storageKey))?.body;
+      // A picture is a nicety: a damaged one is left out, and the page is published all the same
+      if (!body || sha256(body) !== row.sha256) {
+        log.warn('still left out', { stillId: row.id, found: !!body });
+        continue;
+      }
+      const url = await add(`${row.sha256}.webp`, body, 'image/webp', row.sha256);
+      urls[row.kind] = { url, width: row.width, height: row.height };
+      if (row.kind !== 'wide') continue;
+      const card = await sceneCard(body, doc.theme.colors.background);
+      const hash = sha256(card);
+      cards.set(sceneId, await add(`${hash}.jpg`, card, 'image/jpeg', hash));
+    }
+    if (urls.wide || urls.phone) stills.set(sceneId, urls);
+  }
+  throwIfAborted(signal);
+  const icon = await siteIcon({
+    doc,
+    picture: async () => {
+      const v = iconRef && resolveVersion(input.lookup.get(iconRef.assetId), iconRef.version);
+      return v && (await storage.get(v.storageKey))?.body;
+    },
+    fonts: input.iconFonts,
+  });
+  const addIcon = async (png: Buffer) => {
+    const hash = sha256(png);
+    return add(`${hash}.png`, png, 'image/png', hash);
+  };
+  const icons = icon && { tab: await addIcon(icon.tab), touch: await addIcon(icon.touch) };
   const assetsCtx: PublishedAssets = {
+    icon: icons ?? undefined,
     url: (ref: AssetRef) => assetPaths.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     srcSet: (ref: AssetRef) => srcSets.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     illustrative: (ref: AssetRef) => illustrative.has(ref.assetId),
+    stills: (id) => stills.get(id) ?? null,
+    sceneCard: (id) => cards.get(id) ?? null,
   };
-  const rt = {
-    script: `/_m/r/${runtime.manifest.script}`,
-    styles: runtime.manifest.styles.map((s) => `/_m/r/${s}`),
-    vendorBase: `/_m/r/${runtime.manifest.vendorBase}`,
-  };
+  const rt = runtimeUrls(runtime.manifest);
 
   // ページ
   const builtAt = new Date().toISOString();
@@ -237,65 +300,104 @@ async function buildFiles(input: BuildInput): Promise<{
       (f) => [`${f.lang ?? ''}:${f.pageId}`, f] as const,
     ),
   );
+  const drafts: (PageRenderInput & { lang: SiteLang; body: string })[] = [];
   for (const { lang, doc: ldoc } of localized) {
     for (const page of ldoc.pages) {
       throwIfAborted(signal);
-      const html = Buffer.from(
-        renderPublishedPage({
-          doc: ldoc,
-          page,
-          assets: assetsCtx,
-          runtime: rt,
-          lang,
-          publishedLangs: langs,
-        }),
-      );
-      const path = langPath(doc, lang, page.slug);
-      const key = `${prefix}/pages/${path || 'index'}.html`;
-      await storage.put(key, html, 'text/html; charset=utf-8');
-      const etag = sha256(html);
-      const before =
-        previousByKey.get(`${multi ? lang : ''}:${page.id}`) ??
-        (lang === langs[0] ? previousByPage.get(page.id) : undefined);
-      pages[path] = {
-        key,
-        contentType: 'text/html; charset=utf-8',
-        size: html.length,
-        etag,
-        pageId: page.id,
-        title: pageTitle(ldoc, page),
-        noindex: !indexable(page),
-        lastmod: before && before.etag === etag && before.lastmod ? before.lastmod : builtAt,
-        ...(multi
-          ? {
-              lang,
-              baseSlug: page.slug,
-              alternates: Object.fromEntries(langs.map((l) => [l, langPath(doc, l, page.slug)])),
-            }
-          : {}),
+      const draft = {
+        doc: ldoc,
+        page,
+        assets: assetsCtx,
+        runtime: rt,
+        lang,
+        publishedLangs: langs,
       };
-      byteSize += html.length;
-      index += 1;
-      await input.afterPage?.(index);
-      if (input.delayMs > 0) await sleep(input.delayMs, undefined, { signal }).catch(() => {});
+      drafts.push({ ...draft, body: renderPageBody(draft) });
+      await nextTurn();
     }
   }
+  // What a visitor gets for an address that leads nowhere, in the language that the address begins with
+  const lost = localized.map(({ lang, doc: ldoc }) => {
+    const page = notFoundPage(ldoc, lang);
+    const draft = { doc: ldoc, page, assets: assetsCtx, runtime: rt, lang };
+    return { ...draft, body: renderPageBody(draft) };
+  });
+
+  // The text of the pages is known now, and with it the letters of their typefaces
+  const saveFont: SaveFont = async (name, make) => {
+    throwIfAborted(signal);
+    // The name says what is in the file. One that is on the site already is not made again
+    const before = input.previous?.files[`a/${name}`];
+    if (before && (await storage.head(before.key))?.size === before.size) {
+      if (!files[`a/${name}`]) byteSize += before.size;
+      files[`a/${name}`] = before;
+      return `/_m/a/${name}`;
+    }
+    const body = await make();
+    return add(name, body, 'font/woff2', sha256(body));
+  };
+  const fontsFor = async (pages: { doc: SiteDocument; lang: SiteLang; body: string }[]) =>
+    input.fonts ? await publishFonts(pages, input.fonts, saveFont) : [];
+  const fonts: (PageFonts | undefined)[] = await fontsFor(drafts);
+  // Nobody should load the letters of the other pages to read that there is no such page
+  const lostFonts: (PageFonts | undefined)[] = [];
+  for (const page of lost) lostFonts.push((await fontsFor([page]))[0]);
+
+  for (const [i, draft] of drafts.entries()) {
+    const { doc: ldoc, page, lang } = draft;
+    throwIfAborted(signal);
+    const html = Buffer.from(pageHtml(draft, draft.body, fonts[i]));
+    const path = langPath(doc, lang, page.slug);
+    const key = `${prefix}/pages/${path || 'index'}.html`;
+    await storage.put(key, html, 'text/html; charset=utf-8');
+    const etag = sha256(html);
+    const before =
+      previousByKey.get(`${multi ? lang : ''}:${page.id}`) ??
+      (lang === langs[0] ? previousByPage.get(page.id) : undefined);
+    pages[path] = {
+      key,
+      contentType: 'text/html; charset=utf-8',
+      size: html.length,
+      etag,
+      pageId: page.id,
+      title: pageTitle(ldoc, page),
+      noindex: !indexable(page),
+      lastmod: before && before.etag === etag && before.lastmod ? before.lastmod : builtAt,
+      ...(multi
+        ? {
+            lang,
+            baseSlug: page.slug,
+            alternates: Object.fromEntries(langs.map((l) => [l, langPath(doc, l, page.slug)])),
+          }
+        : {}),
+    };
+    byteSize += html.length;
+    index += 1;
+    await input.afterPage?.(index);
+    if (input.delayMs > 0) await sleep(input.delayMs, undefined, { signal }).catch(() => {});
+  }
   throwIfAborted(signal);
-  const nf = Buffer.from(renderNotFoundPage({ doc, assets: assetsCtx, runtime: rt }));
-  const nfKey = `${prefix}/404.html`;
-  await storage.put(nfKey, nf, 'text/html; charset=utf-8');
+  const lostFiles: [SiteLang, PublicationFile][] = [];
+  for (const [i, draft] of lost.entries()) {
+    const html = Buffer.from(pageHtml(draft, draft.body, lostFonts[i]));
+    const key = `${prefix}/404${i ? `.${draft.lang}` : ''}.html`;
+    await storage.put(key, html, 'text/html; charset=utf-8');
+    const contentType = 'text/html; charset=utf-8';
+    lostFiles.push([draft.lang, { key, contentType, size: html.length, etag: sha256(html) }]);
+  }
+  const [[, notFound], ...notFoundIn] = lostFiles as [
+    [SiteLang, PublicationFile],
+    ...[SiteLang, PublicationFile][],
+  ];
 
   return {
     manifest: {
       version: 1,
       pages,
-      notFound: {
-        key: nfKey,
-        contentType: 'text/html; charset=utf-8',
-        size: nf.length,
-        etag: sha256(nf),
-      },
+      notFound,
+      ...(notFoundIn.length ? { notFoundIn: Object.fromEntries(notFoundIn) } : {}),
       files,
+      ...(icons ? { icon: icons.tab.slice('/_m/'.length) } : {}),
       redirects: computeRedirects(
         [input.previous],
         manifestPages({ pages }),
@@ -396,10 +498,12 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         // 承認つきの公開：受け付けた後（ビルドの前）に、承認の基準の配信中の公開版が変わった・素材が差し替えられた
         // なら、承認した内容と違うため公開しない（D-14）
         const approvalIssue = await approvalIssueOf(tx, pub, l.document);
+        const lookup = await assetLookup(tx, orgId, l.document);
         return {
           ...l,
           approvalProblem: approvalIssue,
-          lookup: await assetLookup(tx, orgId, l.document),
+          lookup,
+          stills: await findStills(tx, pub.siteId, stillsOf(l.document, lookup), { trusted: true }),
           facts: await loadCheckFacts(tx, orgId, pub.siteId),
           forms: await loadFormCheckSettings(tx, orgId, pub.siteId),
           extensions: await loadExtensionCheckState(tx, orgId, pub.siteId),
@@ -427,6 +531,12 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         loaded.forms,
         loaded.extensions,
       );
+      const icon = await iconChecks(
+        loaded.document,
+        (id) => loaded.lookup.get(id),
+        async (key) => (options.storage ?? getStorage)().get(key),
+      );
+      checks.push(...icon);
       await withOrg(db, orgId, (tx) =>
         tx.update(sitePublications).set({ checks }).where(eq(sitePublications.id, pub.id)),
       );
@@ -440,8 +550,10 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
       }
 
       let runtime: RuntimeBundle;
+      let fonts: FontLibrary | undefined;
       try {
         runtime = await (options.runtime ?? (() => loadRuntimeBundle(config.SITE_RUNTIME_DIR)))();
+        if (webFontsOf(loaded.document).length) fonts = await (options.fonts ?? siteFonts)();
       } catch (err) {
         log.error('publish.runtime_missing', { error: String(err) });
         return fail({
@@ -460,8 +572,11 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           revisionNumber: pub.revisionNumber,
           document: loaded.document,
           lookup: loaded.lookup,
+          stills: loaded.stills,
           storage: (options.storage ?? getStorage)(),
           runtime,
+          fonts,
+          iconFonts: options.fonts ?? siteFonts,
           signal,
           delayMs: config.PUBLISH_STEP_DELAY_MS,
           afterPage: options.afterPage,
@@ -484,12 +599,12 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           }
           return fail({ code: reason.code, message: reason.message, retryable: reason.retryable });
         }
+        // 原因（保存先のアドレスやパスを含む）はログだけに残す。公開の記録は組織の利用者が読める
         log.warn('publish.build_failed', { publicationId: pub.id, error: String(reason) });
         return fail({
           code: 'publish_build_failed',
           message: '公開ファイルの作成に失敗しました。配信中の公開版は変わっていません',
           retryable: true,
-          details: { cause: reason instanceof Error ? reason.message : String(reason) },
         });
       }
 

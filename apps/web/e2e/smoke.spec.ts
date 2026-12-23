@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-test('トップページは管理画面（未ログインならログイン）を voxigon の名前・ロゴで日本語表示する', async ({
+test('未ログインで管理画面を開くと、voxigon の名前・ロゴのログイン画面を日本語で表示する', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page).toHaveURL(/\/login/);
   await expect(page).toHaveTitle(/voxigon/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja');

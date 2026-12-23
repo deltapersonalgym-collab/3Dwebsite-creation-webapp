@@ -3,9 +3,12 @@ import { loadEnv } from '../env-loader';
 loadEnv();
 
 const { getConfig } = await import('../config');
-const { runMigrations, migrationsFolder } = await import('./migrate');
+const { directDatabaseUrl, maskConnection } = await import('./connection');
+const { runMigrations } = await import('./migrate');
+const { migrationsFolder } = await import('./migrations');
 
 const config = getConfig();
+const url = directDatabaseUrl(config);
 const started = Date.now();
 console.log(
   JSON.stringify({
@@ -13,13 +16,14 @@ console.log(
     msg: 'migration start',
     folder: migrationsFolder(),
     env: config.APP_ENV,
+    target: maskConnection(url),
   }),
 );
-await runMigrations(config.DATABASE_URL);
+await runMigrations(url);
 // 公式の拡張（GA4・HubSpot・Slack）の版を、コードにある manifest に合わせて用意する
 const { createDb } = await import('./client');
 const { ensureOfficialExtensions } = await import('../services/extensions');
-const state = createDb(config.DATABASE_URL, 1);
+const state = createDb(url, { max: 1, profile: 'migrate' });
 try {
   await ensureOfficialExtensions(state.db);
 } finally {

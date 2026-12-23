@@ -1,0 +1,9 @@
+評価: openai_compatible / Qwen3-1.7B-Q8_0 @ 90862c4b9d2787eaed51d12237eafdfe7c5f6077
+不合格 E01#1 206588ms fulfillment: エラー: ai_invalid_output
+不合格 E02#1 110276ms fulfillment: 変更しなかった（refused）
+不合格 E03#1 97634ms fulfillment: 変更しなかった（refused）
+不合格 E04#1 290003ms fulfillment: エラー: ai_timeout
+不合格 E05#1 204043ms fulfillment: エラー: ai_invalid_output
+不合格 E06#1 82443ms fulfillment: 変更しなかった（needs_input）
+不合格 E07#1 22394ms fulfillment: 変更しなかった（needs_input）
+不合格 E08#1 331108ms fulfillment: エラー: ai_invalid_output

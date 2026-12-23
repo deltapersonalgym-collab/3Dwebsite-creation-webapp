@@ -1,0 +1,414 @@
+{
+  "manifest": {
+    "startedAt": "2026-12-09T08:57:27.084Z",
+    "codeSha": "0e498ff553b5591a39435849f3f93127627904f8",
+    "dataset": {
+      "name": "dev",
+      "version": "dev-2026-12-09.1",
+      "hash": "4ad5c68b072c2e08ce2c8d3fc406d0e7dd867a33b10922b7506c3e1cc5b1fcba"
+    },
+    "rubric": "rubric-2026-12-09.1",
+    "pipeline": {
+      "id": "p1+review",
+      "pipeline": "p1-2026-12-09.5",
+      "prompt": "p1-prompt-2026-12-09.1",
+      "editPrompt": "p1-edit-2026-12-09.1",
+      "guidance": "guidance-2026-12-09.2",
+      "catalog": "catalog-2026-12-08.1",
+      "review": "review-2026-12-09.1"
+    },
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "label": "local-real-model",
+    "settings": {
+      "maxTokens": 2048,
+      "temperature": 0.2,
+      "responseFormat": "json_object",
+      "timeoutMs": 290000,
+      "review": "on",
+      "requestExtra": null,
+      "p1PageConcurrency": 1
+    },
+    "pricing": {
+      "inputYenPerMTok": 0,
+      "outputYenPerMTok": 0
+    },
+    "repeat": 1,
+    "only": [
+      "D01",
+      "D11",
+      "D12"
+    ],
+    "host": {
+      "node": "v22.23.5",
+      "platform": "linux"
+    }
+  },
+  "results": [
+    {
+      "id": "D01",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ja",
+      "family": "product_turntable",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 545552,
+      "calls": 6,
+      "inputTokens": 9453,
+      "outputTokens": 2437,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "brief_plan",
+          "ok": true,
+          "inputTokens": 1361,
+          "outputTokens": 548,
+          "latencyMs": 126027,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 1514,
+          "outputTokens": 430,
+          "latencyMs": 108228,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 2064,
+          "outputTokens": 430,
+          "latencyMs": 89736,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 1422,
+          "outputTokens": 511,
+          "latencyMs": 107645,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 1372,
+          "outputTokens": 259,
+          "latencyMs": 60069,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 1720,
+          "outputTokens": 259,
+          "latencyMs": 51085,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [
+        "未確認の事業情報（導入実績）は載せていません。確認すると載せられます。",
+        "3D の演出は仮の形で表示しています。「リングライト R1」の 3D モデル（GLB）を素材に追加すると、実物の形で表示されます。",
+        "ロゴの画像を素材に追加すると、ヘッダーに表示できます。",
+        "次の事業情報があると、より具体的な文章にできます：proof.customers",
+        "確認済みの事業情報（リングライト R1、希望小売価格、所在地、メール）を文章に入れられませんでした。必要なら手で足してください。"
+      ],
+      "summary": "初稿を作成しました（3ページ）"
+    },
+    {
+      "id": "D11",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "en",
+      "family": "product_turntable",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "errorMessage": "AIの出力が設計データの形式に合わなかったため、変更を保存しませんでした",
+      "errorDetails": "{\"problems\":[\"home: sections.0.props.eyebrow: Invalid input: expected string, received boolean\"]}",
+      "editReadyMs": 283619,
+      "calls": 3,
+      "inputTokens": 4343,
+      "outputTokens": 1265,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "brief_plan",
+          "ok": true,
+          "inputTokens": 1256,
+          "outputTokens": 501,
+          "latencyMs": 112009,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 1326,
+          "outputTokens": 382,
+          "latencyMs": 97801,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 1761,
+          "outputTokens": 382,
+          "latencyMs": 73804,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "D12",
+      "kind": "draft",
+      "split": "dev",
+      "lang": "ko",
+      "family": "scroll_explainer",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 388630,
+      "calls": 4,
+      "inputTokens": 5284,
+      "outputTokens": 1679,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "brief_plan",
+          "ok": true,
+          "inputTokens": 1238,
+          "outputTokens": 580,
+          "latencyMs": 123856,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 1424,
+          "outputTokens": 530,
+          "latencyMs": 124241,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 1352,
+          "outputTokens": 380,
+          "latencyMs": 90008,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_page",
+          "ok": true,
+          "inputTokens": 1270,
+          "outputTokens": 189,
+          "latencyMs": 49147,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [
+        "3D 연출은 임시 형태로 표시됩니다. 「3D로 구체적인 이전 서비스를 설명하는 서비스」의 3D 모델(GLB)을 소재에 추가하면 실제 형태로 표시됩니다.",
+        "로고 이미지를 소재에 추가하면 헤더에 표시할 수 있습니다."
+      ],
+      "summary": "초안을 만들었습니다(3페이지)"
+    }
+  ],
+  "draft": {
+    "pass": 2,
+    "total": 3
+  },
+  "edit": {
+    "pass": 0,
+    "total": 0
+  },
+  "byLang": {
+    "draft:ja": {
+      "pass": 1,
+      "total": 1
+    },
+    "draft:en": {
+      "pass": 0,
+      "total": 1
+    },
+    "draft:ko": {
+      "pass": 1,
+      "total": 1
+    }
+  },
+  "byFamily": {
+    "product_turntable": {
+      "pass": 1,
+      "total": 2
+    },
+    "scroll_explainer": {
+      "pass": 1,
+      "total": 1
+    }
+  },
+  "byTag": {
+    "draft:legacy_m04": {
+      "pass": 2,
+      "total": 3
+    }
+  },
+  "dimensions": {
+    "integrity": {
+      "pass": 3,
+      "total": 3
+    },
+    "fulfillment": {
+      "pass": 2,
+      "total": 3
+    },
+    "grounding": {
+      "pass": 2,
+      "total": 2
+    },
+    "editability": {
+      "pass": 2,
+      "total": 2
+    }
+  },
+  "corrupted": 0,
+  "unrelated": 0,
+  "localeLeaks": 0,
+  "latency": {
+    "p50": 388630,
+    "p95": 545552,
+    "max": 545552,
+    "successP50": 388630,
+    "successP95": 545552
+  },
+  "draftLatency": {
+    "p50": 388630,
+    "p95": 545552
+  },
+  "editLatency": {
+    "p50": 0,
+    "p95": 0
+  },
+  "cost": {
+    "totalYen": 0,
+    "perSuccessYen": 0,
+    "perDraftSuccessYen": 0,
+    "perEditSuccessYen": null
+  },
+  "tokens": {
+    "input": 19080,
+    "output": 5381,
+    "perDraftInput": 6360,
+    "perEditInput": 0
+  },
+  "corrections": {
+    "total": 1,
+    "mean": 0.3333333333333333
+  },
+  "criteria": [
+    {
+      "name": "初稿の指示達成 90% 以上",
+      "ok": false,
+      "detail": "2/3"
+    },
+    {
+      "name": "部分編集の指示達成 90% 以上",
+      "ok": false,
+      "detail": "0/0"
+    },
+    {
+      "name": "保存済み設計の破損 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "部分編集での無関係な変更 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "言語の分離の違反 0 件",
+      "ok": true,
+      "detail": "0 件"
+    }
+  ]
+}

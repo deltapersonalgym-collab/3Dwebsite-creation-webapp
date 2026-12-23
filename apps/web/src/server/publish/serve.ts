@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
+import { negotiateUiLocale } from '@/i18n/locales';
 import {
-  GA4_CSP,
   handleCollect,
   MEASURE_SCRIPT,
   MEASURE_SCRIPT_PATH,
@@ -29,8 +29,18 @@ import { loadEntitlements } from '../billing/entitlements';
 import { handleDocumentDownload, handleFormRequest } from '../forms/submit';
 import { clientIpFrom } from '../http';
 import { log } from '../log';
+import { own } from '../own';
 import { getStorage, type ObjectStorage } from '../storage';
+import { addBadge, madeWithBadge } from './badge';
 import { HEAD_MARK } from './constants';
+import {
+  NOTICE_CSP,
+  pageFeatures,
+  POLICY_VERSION,
+  PUBLISHED_ASSET_CSP,
+  publishedPageCsp,
+  SITE_PERMISSIONS_POLICY,
+} from './csp';
 import { normalizeHost, subdomainOf } from './hosts';
 import { lookupRedirectEvidence } from './redirect-evidence';
 import {
@@ -66,6 +76,8 @@ export interface SiteEntry {
   secretOf: (e: ServeExtension) => string | null;
   /** 契約の終了で配信を止めている（M08。訪問者には公開の終了だけを伝える） */
   stopped: boolean;
+  /** The plan puts "Made with voxigon" on the pages (T-103) */
+  badge: boolean;
 }
 
 interface Cached {
@@ -79,17 +91,20 @@ interface ServeState {
   bodyBytes: number;
   /** 以前の書き手の転送表の値の言語の証拠（公開版・旧URL・ページID → 言語。記録なしは null） */
   redirectEvidence: Map<string, string | null>;
+  /** Content-Security-Policy per ETag, for the 304 answers. The ETag covers everything the policy depends on */
+  policies: Map<string, string>;
 }
 
-const g = globalThis as unknown as { __miraiServe?: ServeState };
+const g = globalThis as unknown as { __voxigonServe?: ServeState };
 function state(): ServeState {
-  g.__miraiServe ??= {
+  g.__voxigonServe ??= {
     hosts: new Map(),
     bodies: new Map(),
     bodyBytes: 0,
     redirectEvidence: new Map(),
+    policies: new Map(),
   };
-  return g.__miraiServe;
+  return g.__voxigonServe;
 }
 
 const MAX_REDIRECT_EVIDENCE = 5_000;
@@ -126,12 +141,13 @@ async function redirectEvidenceFor(
 
 /** 試験用：覚えている対応・ファイルを消す */
 export function resetServeCacheForTests() {
-  g.__miraiServe = undefined;
+  g.__voxigonServe = undefined;
 }
 
 const MAX_HOSTS = 10_000;
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_CACHED_OBJECT = 4 * 1024 * 1024;
+const MAX_POLICIES = 5_000;
 
 export interface ServeDeps {
   db: Database;
@@ -140,6 +156,8 @@ export interface ServeDeps {
   sitesBaseDomain: string;
   /** 正規URLの scheme。本番（APP_BASE_URL が https）は https */
   httpsOnly: boolean;
+  /** Port in the public address (APP_BASE_URL), '' for the default port. Another port in the Host header is ignored */
+  publicPort?: string;
   now: () => number;
 }
 
@@ -151,13 +169,14 @@ export function defaultServeDeps(): ServeDeps {
     cacheMs: c.PUBLIC_HOST_CACHE_MS,
     sitesBaseDomain: c.SITES_BASE_DOMAIN,
     httpsOnly: c.APP_BASE_URL.startsWith('https://'),
+    publicPort: new URL(c.APP_BASE_URL).port,
     now: Date.now,
   };
 }
 
 async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | null> {
   const sub = subdomainOf(host, deps.sitesBaseDomain);
-  const { rows, extensions, stopped } = await withSystem(deps.db, async (tx) => {
+  const { rows, extensions, stopped, badge } = await withSystem(deps.db, async (tx) => {
     const found = await tx.execute<{
       id: string;
       org_id: string;
@@ -192,11 +211,12 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
     const id = found.rows[0]?.id;
     const orgId = found.rows[0]?.org_id;
     // 契約は拡張より先に読む（拡張の読み込みは組織をまたぐ読み取りを途中で戻すため）
-    const stopped = orgId ? !(await loadEntitlements(tx, orgId)).servesPublicSites : false;
+    const entitlements = orgId ? await loadEntitlements(tx, orgId) : null;
     return {
       rows: found,
       extensions: id ? await loadServeExtensions(tx, id) : [],
-      stopped,
+      stopped: entitlements ? !entitlements.servesPublicSites : false,
+      badge: entitlements ? !entitlements.features.removeBadge : false,
     };
   });
   const r = rows.rows[0];
@@ -217,21 +237,48 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
     extensions,
     secretOf: secretReader(),
     stopped,
+    badge,
   };
+}
+
+/** Asks the database, and remembers the answer */
+async function askHost(host: string, deps: ServeDeps): Promise<SiteEntry | null> {
+  const { hosts } = state();
+  const at = deps.now();
+  const entry = await lookupHost(deps, host);
+  hosts.delete(host);
+  hosts.set(host, { entry, at });
+  if (hosts.size > MAX_HOSTS) hosts.delete(hosts.keys().next().value!);
+  return entry;
+}
+
+/**
+ * The host that a visitor of this one is sent to, null to stay. Two hosts of a site can be remembered from before and
+ * from after a change of its main domain, and would send visitors back and forth: then the database decides. Without
+ * a database the page is served where it was asked for.
+ */
+async function moveTo(host: string, entry: SiteEntry, deps: ServeDeps): Promise<string | null> {
+  const { hosts } = state();
+  const main = entry.canonicalHost;
+  const known = main === host ? undefined : hosts.get(main);
+  if (!known || known.entry?.canonicalHost === main) return main === host ? null : main;
+  try {
+    const now = await askHost(host, deps);
+    hosts.delete(main);
+    return !now || now.canonicalHost === host ? null : now.canonicalHost;
+  } catch (err) {
+    log.warn('serve.stale_host', { host, error: String(err) });
+    return null;
+  }
 }
 
 /** ホスト名からサイトを引く（短時間覚える。DB 障害時は最後の結果を使う） */
 export async function resolveSite(host: string, deps: ServeDeps): Promise<SiteEntry | null> {
   const s = state();
   const cached = s.hosts.get(host);
-  const now = deps.now();
-  if (cached && now - cached.at < deps.cacheMs) return cached.entry;
+  if (cached && deps.now() - cached.at < deps.cacheMs) return cached.entry;
   try {
-    const entry = await lookupHost(deps, host);
-    s.hosts.delete(host);
-    s.hosts.set(host, { entry, at: now });
-    if (s.hosts.size > MAX_HOSTS) s.hosts.delete(s.hosts.keys().next().value!);
-    return entry;
+    return await askHost(host, deps);
   } catch (err) {
     if (cached) {
       log.warn('serve.stale_host', { host, error: String(err) });
@@ -249,7 +296,11 @@ async function readFile(deps: ServeDeps, file: PublicationFile): Promise<Buffer 
     s.bodies.set(file.key, hit);
     return hit;
   }
-  const obj = await deps.storage.get(file.key);
+  const obj = await deps.storage.get(file.key).catch((err: unknown) => {
+    // 保存先の障害は「ファイルがない」と同じ案内（503）にする
+    log.error('serve.storage_failed', { key: file.key, error: String(err) });
+    return null;
+  });
   if (!obj) return null;
   if (obj.body.length <= MAX_CACHED_OBJECT) {
     s.bodies.set(file.key, obj.body);
@@ -263,32 +314,6 @@ async function readFile(deps: ServeDeps, file: PublicationFile): Promise<Buffer 
   return obj.body;
 }
 
-/**
- * 公開ページの CSP。拡張のブロックの枠（frame-src）と GA4 の送り先は、そのページで動かすときだけ加える。
- */
-export function htmlCsp(opts: { frameOrigins?: string[]; ga4?: boolean } = {}): string {
-  const ga = opts.ga4 ? GA4_CSP : { script: [], img: [], connect: [] };
-  const join = (xs: string[]) => (xs.length ? ` ${xs.join(' ')}` : '');
-  return [
-    "default-src 'self'",
-    // three.js のデコーダー（WebAssembly）と、それを動かす Worker（blob:）
-    `script-src 'self' 'wasm-unsafe-eval'${join(ga.script)}`,
-    "worker-src 'self' blob:",
-    // テーマの色は style 属性の CSS 変数で渡す
-    "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob:${join(ga.img)}`,
-    `connect-src 'self' data: blob:${join(ga.connect)}`,
-    "font-src 'self'",
-    `frame-src 'self'${join(opts.frameOrigins ?? [])}`,
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'self'",
-  ].join('; ');
-}
-
-const ASSET_CSP = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
-
 function securityHeaders(https: boolean): Record<string, string> {
   return {
     'x-content-type-options': 'nosniff',
@@ -301,9 +326,46 @@ const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** 運営側の簡単な案内ページ（サイトが見つからない・未公開・一時障害） */
-function notice(status: number, title: string, body: string, extra: Record<string, string> = {}) {
+/** Pages of our own, for a visitor whose site we cannot show. We do not know its language, but that of the visitor */
+const NOTICES = {
+  bad_host: {
+    status: 400,
+    ja: ['ホスト名が不正です', 'アドレスをご確認ください。'],
+    en: ['This address is not valid', 'Please check the address.'],
+    ko: ['주소가 올바르지 않습니다', '주소를 확인해 주세요.'],
+  },
+  unknown_site: {
+    status: 404,
+    ja: ['サイトが見つかりません', 'アドレスが正しいかご確認ください。'],
+    en: ['Site not found', 'Please check that the address is correct.'],
+    ko: ['사이트를 찾을 수 없습니다', '주소가 맞는지 확인해 주세요.'],
+  },
+  not_published: {
+    status: 404,
+    ja: ['このサイトはまだ公開されていません', '公開までしばらくお待ちください。'],
+    en: ['This site is not published yet', 'Please come back later.'],
+    ko: ['이 사이트는 아직 공개되지 않았습니다', '공개될 때까지 기다려 주세요.'],
+  },
+  stopped: {
+    status: 410,
+    ja: ['このサイトは公開を終了しました', 'ご覧いただきありがとうございました。'],
+    en: ['This site is no longer published', 'Thank you for visiting.'],
+    ko: ['이 사이트는 공개가 종료되었습니다', '방문해 주셔서 감사합니다.'],
+  },
+  unavailable: {
+    status: 503,
+    ja: ['一時的に表示できません', 'しばらくしてから、もう一度お試しください。'],
+    en: ['This page is temporarily unavailable', 'Please try again in a few minutes.'],
+    ko: ['일시적으로 표시할 수 없습니다', '잠시 후 다시 시도해 주세요.'],
+  },
+} as const;
+
+function notice(req: Request, why: keyof typeof NOTICES, extra: Record<string, string> = {}) {
+  const lang = negotiateUiLocale(req.headers.get('accept-language'));
+  const { status } = NOTICES[why];
+  const [title, body] = NOTICES[why][lang];
   const html =
-    `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">` +
+    `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>` +
     `<style>body{font-family:system-ui,sans-serif;margin:0;padding:15vh 24px;color:#1c1f23;background:#f7f7f5;text-align:center;line-height:1.8}h1{font-size:1.4rem}</style>` +
@@ -313,7 +375,7 @@ function notice(status: number, title: string, body: string, extra: Record<strin
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'content-security-policy': NOTICE_CSP,
       'x-content-type-options': 'nosniff',
       ...extra,
     },
@@ -327,9 +389,13 @@ function requestScheme(req: Request, deps: ServeDeps): 'http' | 'https' {
   return new URL(req.url).protocol === 'https:' ? 'https' : 'http';
 }
 
-function portOf(rawHost: string): string {
-  const m = /:(\d+)$/.exec(rawHost.trim());
-  return m ? `:${m[1]}` : '';
+/**
+ * Port for the absolute URLs of the site (canonical, sitemap, redirects, download links in mails). The Host header is
+ * written by the client and these answers may be stored by a cache in front of us, so only our own port is repeated.
+ */
+function portOf(rawHost: string, deps: ServeDeps): string {
+  const port = /:(\d+)$/.exec(rawHost.trim())?.[1];
+  return port && port === deps.publicPort ? `:${port}` : '';
 }
 
 const shortHash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 10);
@@ -351,7 +417,7 @@ export async function serveSite(
   deps: ServeDeps = defaultServeDeps(),
 ): Promise<Response> {
   const host = normalizeHost(rawHost);
-  if (!host) return notice(400, 'ホスト名が不正です', 'アドレスをご確認ください。');
+  if (!host) return notice(req, 'bad_host');
   const post = req.method === 'POST' && (pathname.startsWith('/_m/f/') || pathname === '/_m/e');
   if (req.method !== 'GET' && req.method !== 'HEAD' && !post) {
     return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
@@ -362,13 +428,9 @@ export async function serveSite(
     entry = await resolveSite(host, deps);
   } catch (err) {
     log.error('serve.lookup_failed', { host, error: String(err) });
-    return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。', {
-      'retry-after': '30',
-    });
+    return notice(req, 'unavailable', { 'retry-after': '30' });
   }
-  if (!entry) {
-    return notice(404, 'サイトが見つかりません', 'アドレスが正しいかご確認ください。');
-  }
+  if (!entry) return notice(req, 'unknown_site');
 
   const scheme = requestScheme(req, deps);
   const https = scheme === 'https';
@@ -382,16 +444,12 @@ export async function serveSite(
   }
 
   // 契約の終了：ページ・フォーム・資料の配信を止める（検索結果から外れるよう 410。契約の画面の説明と同じ扱い）
-  if (entry.stopped) {
-    return notice(410, 'このサイトは公開を終了しました', 'ご覧いただきありがとうございました。');
-  }
+  if (entry.stopped) return notice(req, 'stopped');
 
   const pub = entry.publication;
-  if (!pub) {
-    return notice(404, 'このサイトはまだ公開されていません', '公開までしばらくお待ちください。');
-  }
+  if (!pub) return notice(req, 'not_published');
   const manifest = pub.manifest;
-  const port = portOf(rawHost);
+  const port = portOf(rawHost, deps);
   const search = new URL(req.url).search;
   const origin = `${scheme}://${host}${port}`;
 
@@ -431,35 +489,40 @@ export async function serveSite(
   }
 
   // 素材・実行ファイル（内容のハッシュを含むURL。どのホスト名でも同じ内容）
-  if (pathname.startsWith('/_m/')) {
-    const file = manifest.files[pathname.slice('/_m/'.length)];
+  // The icon stands in the head of every page, but some browsers and search engines ask for the old address
+  const favicon = pathname === '/favicon.ico';
+  if (favicon || pathname.startsWith('/_m/')) {
+    const name = favicon ? (manifest.icon ?? '') : pathname.slice('/_m/'.length);
+    const file = own(manifest.files, name);
     if (!file) return new Response('Not Found', { status: 404, headers: securityHeaders(https) });
     const etag = `"${file.etag}"`;
     const headers: Record<string, string> = {
       'content-type': file.contentType,
-      'cache-control': 'public, max-age=31536000, immutable',
+      'cache-control': favicon ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
       etag,
       ...securityHeaders(https),
-      ...(pathname.startsWith('/_m/a/') ? { 'content-security-policy': ASSET_CSP } : {}),
+      ...(name.startsWith('a/') ? { 'content-security-policy': PUBLISHED_ASSET_CSP } : {}),
     };
     if (req.headers.get('if-none-match') === etag)
       return new Response(null, { status: 304, headers });
     const body = await readFile(deps, file);
     if (!body) {
       log.error('serve.file_missing', { key: file.key, publication: pub.id });
-      return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。');
+      return notice(req, 'unavailable');
     }
     headers['content-length'] = String(body.length);
     return withBody(req, body, { status: 200, headers });
   }
 
   // 正規のホスト名へ転送する（サブドメインや主でない独自ドメインから主ドメインへ）
-  if (host !== entry.canonicalHost) {
+  const main = await moveTo(host, entry, deps);
+  if (main) {
     return new Response(null, {
       status: 308,
       headers: {
-        location: `${scheme}://${entry.canonicalHost}${port}${pathname}${search}`,
-        'cache-control': 'public, max-age=60',
+        location: `${scheme}://${main}${port}${pathname}${search}`,
+        // Kept by a browser, it would lead back after the main domain has changed
+        'cache-control': 'no-store',
         ...securityHeaders(https),
       },
     });
@@ -474,7 +537,7 @@ export async function serveSite(
       'content-type': robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8',
       'cache-control': 'public, max-age=0, must-revalidate',
       etag,
-      'x-mirai-publication': String(pub.number),
+      'x-voxigon-publication': String(pub.number),
       ...securityHeaders(https),
     };
     if (req.headers.get('if-none-match') === etag)
@@ -488,12 +551,12 @@ export async function serveSite(
   } catch {
     slug = '\u0000';
   }
-  const page = manifest.pages[slug];
+  const page = own(manifest.pages, slug);
 
   // URL を変えたページは、旧URLから今のURLへ恒久的に転送する
   // 転送先は同じ言語のページだけ（/ko/旧URL → /ko/新URL。公開しない言語・別の言語のページへは転送しない）
   // 以前の書き手の値（言語なし・旧URLの先頭が言語のコード）は、その転送と転送先のページの記録で言語を確かめる。確かめられなければ 404
-  const movedTo = page ? undefined : manifest.redirects?.[slug];
+  const movedTo = page ? undefined : own(manifest.redirects, slug);
   if (movedTo) {
     const evidence = needsRedirectEvidence(manifest, slug, movedTo)
       ? await redirectEvidenceFor(deps, entry, pub.id, slug, movedTo)
@@ -511,7 +574,7 @@ export async function serveSite(
     }
   }
 
-  const file = page ?? manifest.notFound;
+  const file = page ?? own(manifest.notFoundIn ?? {}, slug.split('/')[0]!) ?? manifest.notFound;
   const ga4 = page ? ga4MeasurementId(entry.extensions, entry.analytics) : null;
   const measure = page ? measureTag(entry.analytics, { ga4 }) : '';
   // 拡張のブロック（M07）。導入・停止・設定・署名の日が変わったら ETag も変える
@@ -533,24 +596,33 @@ export async function serveSite(
     hasBlocks || ga4
       ? extensionStateKey(entry.extensions, hasBlocks ? signingDay(nowMs) : 0, ga4)
       : '';
-  const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}:${extKey}`)}"`;
+  // The badge comes and goes with the plan, so it is part of the ETag too
+  const badge = entry.badge ? madeWithBadge(getConfig().APP_BASE_URL) : null;
+  const badgeKey = badge ? `:${badge.style}${badge.link}` : '';
+  const etag = `"${file.etag.slice(0, 24)}-${shortHash(`${origin}:${measure}:${extKey}${badgeKey}:${POLICY_VERSION}`)}"`;
   const headers: Record<string, string> = {
     'content-type': 'text/html; charset=utf-8',
     // 公開・復元をすぐ反映するため、毎回 ETag で確認してもらう（変わっていなければ 304）
     'cache-control': 'public, max-age=0, must-revalidate',
     etag,
-    'content-security-policy': htmlCsp({ ga4: !!ga4, frameOrigins: frameOrigins(plan) }),
-    'x-mirai-publication': String(pub.number),
+    'permissions-policy': SITE_PERMISSIONS_POLICY,
+    'x-voxigon-publication': String(pub.number),
     ...securityHeaders(https),
   };
   const status = page ? 200 : 404;
-  if (page && req.headers.get('if-none-match') === etag) {
+  const { policies } = state();
+  const unchanged = !!page && req.headers.get('if-none-match') === etag;
+  const known = unchanged ? policies.get(etag) : undefined;
+  if (known) {
+    headers['content-security-policy'] = known;
     return new Response(null, { status: 304, headers });
   }
   const body = await readFile(deps, file);
   if (!body) {
+    // The browser has the page and keeps the policy it has stored with it
+    if (unchanged) return new Response(null, { status: 304, headers });
     log.error('serve.file_missing', { key: file.key, publication: pub.id });
-    return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。');
+    return notice(req, 'unavailable');
   }
   // 構造化データ・og:image の絶対URLを、配信したホスト名にそろえる
   let html = body.toString('utf8').split(ORIGIN_MARK).join(origin);
@@ -571,6 +643,19 @@ export async function serveSite(
     }
     if (measure) html = html.replace('</body>', `${measure}</body>`);
   }
+  if (badge) html = addBadge(html, badge);
+  // After everything that is added to the page while it is served
+  const policy = publishedPageCsp(pageFeatures(html), {
+    script: !!measure || plan.length > 0,
+    ga4: !!ga4,
+    frameOrigins: frameOrigins(plan),
+  });
+  headers['content-security-policy'] = policy;
+  if (page) {
+    if (policies.size >= MAX_POLICIES) policies.clear();
+    policies.set(etag, policy);
+  }
+  if (unchanged) return new Response(null, { status: 304, headers });
   headers['content-length'] = String(Buffer.byteLength(html));
   return withBody(req, html, { status, headers });
 }

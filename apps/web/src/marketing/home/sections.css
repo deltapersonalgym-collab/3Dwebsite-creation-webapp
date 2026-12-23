@@ -1,0 +1,527 @@
+/*
+ * What follows the stage on the front page. One gutter, one type scale, no boxes: the parts are told
+ * apart by room and by what they show.
+ */
+.home-part {
+  max-width: calc(1920px + var(--mk-pad) * 2);
+  margin: 0 auto;
+  padding: clamp(104px, 12vw, 200px) var(--mk-pad) 0;
+}
+/* Headings of the parts, and not those of the sites that they show */
+.home-part h2:not(:where(.site-root *)) {
+  margin: 0;
+  font-family: var(--mk-heading);
+  font-size: clamp(30px, 3.6vw, 60px);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  white-space: pre-line;
+}
+.home-part h2:not(:where(.site-root *)):lang(ja) {
+  word-break: auto-phrase;
+}
+.home-part:lang(en) h2:not(:where(.site-root *)) {
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+}
+.home-part__head > p {
+  max-width: 36em;
+  margin: clamp(16px, 1.6vw, 24px) 0 0;
+  color: var(--vx-text-2);
+  text-wrap: pretty;
+}
+
+/* ---- a page of a customer, drawn at the size of a screen and scaled into its frame ---- */
+.home-screen {
+  --w: 1280;
+  --h: 800;
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: var(--w) / var(--h);
+  overflow: clip;
+  background: var(--vx-panel);
+}
+.home-screen__page {
+  --site-vh: calc(var(--h) * 0.01px);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--w) * 1px);
+  transform: scale(tan(atan2(100cqw, calc(var(--w) * 1px))));
+  transform-origin: 0 0;
+}
+/* A hairline over the picture, so that white and black pages both end somewhere */
+.home-screen::after {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  content: '';
+  pointer-events: none;
+}
+.home-screen__link {
+  position: absolute;
+  inset: 0;
+}
+/* Nobody can press what lies inside the frame */
+.home-screen .site-scene__button {
+  display: none;
+}
+
+/* ---- templates ---- */
+.home-index {
+  margin: clamp(40px, 4.5vw, 72px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.home-index__name {
+  color: var(--vx-text);
+  font-family: var(--mk-heading);
+  font-weight: 700;
+  line-height: 1.35;
+  text-decoration: none;
+}
+.home-index:lang(en) .home-index__name {
+  letter-spacing: -0.02em;
+}
+.home-index__about {
+  margin: 0;
+  color: var(--vx-text-2);
+  font-size: 15px;
+}
+
+@media (min-width: 1000px) and (hover: hover) {
+  .home-index {
+    display: grid;
+    grid-template-columns: minmax(max-content, 4fr) minmax(0, 11fr);
+    grid-template-rows: repeat(8, auto) 1fr;
+    column-gap: 32px;
+  }
+  .home-index > li {
+    display: contents;
+  }
+  .home-index__name {
+    grid-column: 1;
+    /* The mark of the keyboard stands clear of the letters, and the marks of two names never cross */
+    margin-left: -12px;
+    padding: 5px 0 5px 12px;
+    border-radius: var(--vx-radius-s);
+    outline-offset: -2px;
+    color: var(--vx-text-3);
+    font-size: clamp(24px, 2.35vw, 40px);
+    transition: color 0.12s linear;
+  }
+  .home-index > [data-on] .home-index__name {
+    color: var(--vx-text);
+  }
+  .home-index__view {
+    grid-column: 2;
+    grid-row: 1 / -1;
+  }
+  .home-index > :not([data-on]) .home-index__view {
+    display: none;
+  }
+  /* Everything is there, so that another name shows its page at once */
+  .home-index[data-met] > :not([data-on]) .home-index__view {
+    display: block;
+    visibility: hidden;
+  }
+  .home-index__about {
+    display: flex;
+    justify-content: space-between;
+    gap: 32px;
+    padding-top: 16px;
+  }
+}
+/* Fingers push the screens aside */
+@media (max-width: 999.98px), (hover: none) {
+  .home-index {
+    display: flex;
+    gap: 16px;
+    margin-inline: calc(var(--mk-pad) * -1);
+    padding-inline: var(--mk-pad);
+    overflow-x: auto;
+    scroll-padding-inline: var(--mk-pad);
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .home-index::-webkit-scrollbar {
+    display: none;
+  }
+  .home-index > li {
+    position: relative;
+    display: flex;
+    flex: 0 0 min(560px, 72vw);
+    flex-direction: column-reverse;
+    scroll-snap-align: start;
+  }
+  .home-index__name {
+    font-size: 20px;
+  }
+  .home-index__view {
+    display: contents;
+  }
+  .home-screen {
+    order: 3;
+    margin-bottom: 16px;
+  }
+  .home-index__name {
+    order: 2;
+  }
+  .home-index__about {
+    order: 1;
+    margin-top: 4px;
+  }
+  .home-index__about .mk-link {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .home-screen {
+    --w: 390;
+    --h: 700;
+  }
+}
+
+/* ---- a heading at the side of what it is about ---- */
+.home-split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  column-gap: 32px;
+}
+.home-split__side {
+  position: sticky;
+  top: 112px;
+  align-self: start;
+}
+.home-split__side h2 {
+  font-size: clamp(30px, 3.2vw, 56px);
+}
+.home-split__side > p {
+  max-width: 28em;
+  margin: clamp(16px, 1.6vw, 24px) 0 0;
+  color: var(--vx-text-2);
+  text-wrap: pretty;
+}
+.home-list {
+  margin: 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.home-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
+  gap: 4px 32px;
+  padding: 22px 0;
+  border-top: 1px solid var(--vx-line);
+}
+.home-list dt {
+  font-weight: 600;
+}
+.home-list dd {
+  margin: 0;
+  color: var(--vx-text-2);
+  text-wrap: pretty;
+}
+.home-list details {
+  border-top: 1px solid var(--vx-line);
+}
+.home-list summary {
+  position: relative;
+  padding: 22px 48px 22px 0;
+  font-weight: 600;
+}
+/* A plus that loses its upright stroke */
+.home-list summary::before,
+.home-list summary::after {
+  position: absolute;
+  top: calc(22px + 0.85em);
+  right: 4px;
+  width: 14px;
+  height: 1px;
+  background: currentcolor;
+  content: '';
+}
+.home-list summary::after {
+  rotate: 90deg;
+  transition: rotate 0.18s var(--vx-ease);
+}
+.home-list details[open] summary::after {
+  rotate: 0deg;
+}
+.home-list details p {
+  max-width: 44em;
+  margin: 0;
+  padding: 0 48px 28px 0;
+  color: var(--vx-text-2);
+  text-wrap: pretty;
+}
+.home-part :is(p, dd, figcaption):lang(ja) {
+  word-break: auto-phrase;
+}
+.home-note {
+  max-width: 60em;
+  margin: 20px 0 0;
+  color: var(--vx-text-3);
+  font-size: 13px;
+}
+@media (max-width: 999.98px) {
+  .home-split {
+    display: block;
+  }
+  .home-split__side {
+    position: static;
+    margin-bottom: clamp(40px, 6vw, 64px);
+  }
+}
+@media (max-width: 640px) {
+  .home-list > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- how a published page arrives ---- */
+.home-screen--phone {
+  --w: 390;
+  --h: 760;
+}
+@media (min-width: 1000px) {
+  .home-arrival {
+    grid-template-rows: auto 1fr;
+  }
+  .home-arrival .home-split__side {
+    position: static;
+  }
+  .home-arrival__screens {
+    grid-area: 1 / 2 / -1;
+  }
+}
+.home-arrival__screens {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+}
+.home-arrival figure {
+  margin: 0;
+}
+.home-arrival figcaption {
+  margin-top: 16px;
+  color: var(--vx-text-2);
+  font-size: 15px;
+}
+.home-arrival b {
+  display: block;
+  color: var(--vx-text);
+  font-weight: 600;
+}
+.home-arrival__facts {
+  align-self: end;
+  max-width: 28em;
+  margin-top: 40px;
+}
+.home-arrival__facts dl {
+  margin: 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.home-arrival__facts dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--vx-line);
+}
+.home-arrival__facts dt {
+  color: var(--vx-text-2);
+}
+.home-arrival__facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .home-arrival__screens {
+    gap: 12px;
+  }
+}
+
+/* ---- plans ---- */
+.home-plans {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: clamp(40px, 4.5vw, 72px) 0 40px;
+  padding: 0;
+  list-style: none;
+}
+.home-plans > li {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  padding: 4px 24px 8px;
+  border-left: 1px solid var(--vx-line);
+}
+.home-plans > li:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.home-plans h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.home-plans p {
+  margin: 0;
+}
+.home-plans__who {
+  color: var(--vx-text-2);
+  font-size: 15px;
+  text-wrap: pretty;
+}
+.home-plans .mk-price {
+  align-content: start;
+  min-height: 40px;
+  margin: 24px 0 20px;
+}
+@media (max-width: 999.98px) {
+  .home-plans {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-plans > li,
+  .home-plans > li:first-child {
+    grid-row: auto;
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 24px;
+    align-items: baseline;
+    padding: 20px 0;
+    border-top: 1px solid var(--vx-line);
+    border-left: 0;
+  }
+  .home-plans .mk-price {
+    margin: 0;
+  }
+  .home-plans__who {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---- the end ---- */
+/*
+ * Where the page stops, the footer has pushed this part up by its own height, and the header covers what comes
+ * next. The solid stands below both of them, so that the last thing to see is whole. The room this takes is
+ * already most of the distance to the part before.
+ */
+.home-closing {
+  margin-top: clamp(8px, 12vw - 96px, 104px);
+}
+.home-closing .site-root .site-stage {
+  --room-margin: 176px 0 0;
+}
+@media (max-height: 760px) {
+  .home-closing .site-root .site-section {
+    --pb: 64px !important;
+  }
+}
+@media (max-width: 640px) {
+  .home-closing {
+    margin-top: 0;
+  }
+  .home-closing .site-root .site-stage {
+    --room-margin: clamp(116px, 100svh - 464px, 264px) 0 0;
+  }
+  /* Between the questions and the solid, which grows with the height of the screen */
+  .home-closing .site-root .site-stage .site-scene .site-scene__button--start {
+    place-self: start center;
+    margin: min(52svh - 232px, 200px) 0 0;
+  }
+}
+.home-closing .site-root .site-cta .site-heading {
+  font-size: clamp(32px, 4.6vw, 76px);
+}
+/* One line, so that the solid above it keeps its room */
+@media (max-width: 390px) {
+  .home-closing .site-root .site-cta .site-heading {
+    font-size: clamp(25px, (100vw - 40px) / 10.8, 32px);
+  }
+}
+.home-closing .site-cta p {
+  color: var(--vx-text-2);
+}
+
+/* ---- a picture of the visitor ---- */
+.home-pictures {
+  position: relative;
+  margin-top: clamp(104px, 12vw, 200px);
+}
+.home-pictures .site-root .site-section .site-heading {
+  font-size: clamp(24px, 2.35vw, 40px);
+}
+.home-pictures .site-root .site-section:first-of-type .site-heading {
+  font-size: clamp(30px, 3.6vw, 60px);
+}
+.home-pictures .site-prose {
+  color: var(--vx-text-2);
+}
+.home-pictures .site-prose:lang(ja) {
+  word-break: auto-phrase;
+}
+/* Below the objects, which stand at 73% of the width: the renderer leaves the text the rest */
+.home-pictures__tools {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 0 46%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+/* Within reach as long as one of the objects is in view */
+.home-pictures__choice {
+  position: sticky;
+  bottom: 32px;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  margin-bottom: 32px;
+  pointer-events: auto;
+}
+/* Upright screens have the texts at the lower end, and the button below them */
+@media (max-width: 640px), (orientation: portrait) {
+  .home-pictures .site-story[data-mobile] > .site-section {
+    padding-bottom: 112px;
+  }
+  .home-pictures__tools {
+    inset: 0;
+    align-items: stretch;
+  }
+  .home-pictures__choice {
+    bottom: 0;
+    justify-items: start;
+    margin: 0;
+    padding: 48px var(--mk-pad) 32px;
+    background: linear-gradient(transparent, #000 40%);
+    pointer-events: none;
+  }
+  .home-pictures__choice > * {
+    pointer-events: auto;
+  }
+  /* The lower edge belongs to that button, and the upper one to the header */
+  .home-pictures .site-scene:not([data-layout='block']) .site-scene__button--start {
+    top: 96px;
+    bottom: auto;
+  }
+}
+.home-pictures__choice label {
+  cursor: pointer;
+}
+.home-pictures__choice label:focus-within {
+  outline: 2px solid var(--vx-select);
+  outline-offset: 3px;
+}
+.home-pictures[data-over] {
+  outline: 2px solid var(--vx-select);
+  outline-offset: -2px;
+}
+.home-pictures__choice p {
+  margin: 0;
+  color: var(--vx-danger);
+  font-size: 14px;
+}

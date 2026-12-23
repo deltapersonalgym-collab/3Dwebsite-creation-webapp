@@ -70,7 +70,6 @@ async function as(browser: Browser, person: Person) {
   if (process.env.E2E_SHOTS)
     await ctx.tracing.start({ screenshots: true, snapshots: true, title: person.name });
   const page = await ctx.newPage();
-  page.on('dialog', (d) => void d.accept());
   return { ctx, page };
 }
 
@@ -180,7 +179,7 @@ test('承認の後に素材だけを差し替えたら公開を止め、同じ�
       '承認の後に、この版で使う素材（画像・3Dモデル）が差し替えられました（1件）',
     );
     await expect(pub.page.getByTestId('approval-required')).toHaveText(
-      '承認の後に素材が差し替えられました。もう一度承認を依頼してください',
+      '承認の後に素材が差し替えられました。もう一度承認を依頼してください。',
     );
     await expect(pub.page.getByRole('button', { name: '公開する', exact: true })).toBeDisabled();
     await snap(pub.page, 'p0-reapproval-1-blocked', { mobile: true, fullPage: true });

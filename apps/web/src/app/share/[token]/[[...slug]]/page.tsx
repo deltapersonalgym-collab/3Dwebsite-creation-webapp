@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { localizeDocument, siteLangs } from '@mirai/site-schema';
+import { PlainPage } from '@/components/PlainPage';
 import { getT } from '@/i18n/server';
 import { getDb } from '@/server/db/client';
 import { currentUser } from '@/server/http';
@@ -8,13 +10,13 @@ import {
   findShare,
   loadSharedDocument,
   shareCookieName,
+  sharedStills,
   shareViewer,
 } from '@/server/services/shares';
 import { SitePage } from '@/site-renderer/SitePage';
+import { Draft } from '../../../preview/Draft';
 import { ShareGate } from './ShareGate';
-import '@/site-renderer/site.css';
 import '../../../admin.css';
-import '../../../preview/[orgSlug]/[siteId]/[[...slug]]/preview.css';
 
 // 共有のリンク（識別子）を外部サイトへ Referer で渡さない・検索に載せない
 export async function generateMetadata(): Promise<Metadata> {
@@ -32,10 +34,13 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function SharedPreview({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string; slug?: string[] }>;
+  searchParams: Promise<{ lang?: string }>;
 }) {
   const { token, slug } = await params;
+  const { lang: wanted } = await searchParams;
   const db = getDb();
   const share = await findShare(db, token);
   if (!share) notFound();
@@ -49,47 +54,61 @@ export default async function SharedPreview({
   );
   if (!viewer) {
     return (
-      <main className="adm-auth">
+      <PlainPage>
         <ShareGate token={token} />
-      </main>
+      </PlainPage>
     );
   }
   const shared = await loadSharedDocument(db, share);
-  const doc = shared.document;
+  // Every language of the site, as in the preview of the members: translations are read before they go public
+  const langs = siteLangs(shared.document);
+  const lang = langs.find((l) => l === wanted) ?? langs[0]!;
+  const query = (l: string) => (l === langs[0] ? '' : `?lang=${l}`);
+  const doc = localizeDocument(shared.document, lang);
   const path = (slug ?? []).map(decodeURIComponent).join('/');
   const page = doc.pages.find((p) => p.slug === path);
   if (!page) notFound();
   const base = `/share/${token}`;
+  const stills = await sharedStills(db, share, shared.document);
   const { t } = await getT(user);
   return (
-    <>
-      <div className="draft-bar" role="note">
-        <span>
-          {t('publish.share.bar', {
-            label: share.label,
-            number: String(shared.revisionNumber),
-          })}
-        </span>
-        <span>
-          {viewer.kind === 'email'
-            ? t('publish.share.viewingAs', { email: viewer.email })
-            : t('publish.share.viewingAsMember')}
-        </span>
-      </div>
+    <Draft
+      bar={
+        <>
+          <span>
+            {t('publish.share.bar', {
+              label: share.label,
+              number: String(shared.revisionNumber),
+            })}
+          </span>
+          <span className="draft-bar__viewer">
+            {viewer.kind === 'email'
+              ? t('publish.share.viewingAs', { email: viewer.email })
+              : t('publish.share.viewingAsMember')}
+          </span>
+        </>
+      }
+    >
       <SitePage
         ctx={{
           doc,
           page,
           mode: 'preview',
+          lang,
+          languages:
+            langs.length > 1
+              ? langs.map((l) => ({ lang: l, href: `${base}${path ? `/${path}` : ''}${query(l)}` }))
+              : undefined,
           assetUrl: (ref) =>
             `/api/v1/share/${token}/assets/${ref.assetId}${ref.version ? `?v=${ref.version}` : ''}`,
           pageHref: (id) => {
             const target = doc.pages.find((p) => p.id === id);
-            return target && target.slug ? `${base}/${target.slug}` : base;
+            return `${base}${target?.slug ? `/${target.slug}` : ''}${query(lang)}`;
           },
           isIllustrative: (ref) => shared.illustrative.has(ref.assetId),
+          stills: (id) => stills.get(id) ?? null,
         }}
       />
-    </>
+    </Draft>
   );
 }

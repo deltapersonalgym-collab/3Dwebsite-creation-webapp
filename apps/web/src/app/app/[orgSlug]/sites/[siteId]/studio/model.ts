@@ -1,51 +1,74 @@
-import type { Section, SiteDocument } from '@mirai/site-schema';
+import type { Page, Scene, SceneObject, Section, SiteDocument } from '@mirai/site-schema';
 import type { MessageKey } from '@/i18n/t';
 
 export type Device = 'desktop' | 'mobile';
 
 /**
- * キャンバスとレイヤーで共有する選択。element の path は部品の中の項目
- * （`props.heading`、`props.primaryCta`、`props.items[it_1].title`）。
+ * What the canvas, the layers and the inspector work on. The path of an element is a field inside its
+ * section (`props.heading`, `props.primaryCta`, `props.items[it_1].title`). An object is a part of the
+ * 3D scene. The ID of the scene itself stands for its main model.
  */
 export type Selection =
   | { kind: 'page' }
   | { kind: 'section'; sectionId: string }
   | { kind: 'element'; sectionId: string; path: string }
   | { kind: 'scene' }
+  | { kind: 'object'; objectId: string }
   | null;
 
 export const sameSelection = (a: Selection, b: Selection) =>
   JSON.stringify(a) === JSON.stringify(b);
+
+/** A button inside a section. Its path leads to the whole button, not only to its words. */
+export const BUTTON_PATH = /^props\.(primaryCta|secondaryCta|primary|secondary)$/;
+export const OVERLAY_PATH = /^props\.overlays\[([^\]]+)\]\.text$/;
+/** An entry of a list, such as one question of an FAQ. */
+export const ITEM_PATH = /^props\.([a-zA-Z]+)\[([^\]]+)\]/;
+export const IMAGE_PATH = /^props\.(media|images\[[^\]]+\]\.asset|items\[[^\]]+\]\.image)$/;
 
 /** 文字の項目（キャンバスで直接書き換えられるもの） */
 export interface TextField {
   path: string;
   label: MessageKey;
   multiline: boolean;
+  /** A heading: one line as a rule, and people may break it where they like. */
+  breaks?: boolean;
   /** 空にできない（スキーマで必須） */
   required: boolean;
+  /** Longest text the document takes. */
+  max: number;
 }
 
-const F = (path: string, label: MessageKey, multiline = false, required = false): TextField => ({
-  path,
-  label,
-  multiline,
-  required,
+const F = (
+  path: string,
+  label: MessageKey,
+  multiline = false,
+  required = false,
+  max = 200,
+): TextField => ({ path, label, multiline, required, max });
+const H = (required = false, path = 'props.heading'): TextField => ({
+  ...F(path, 'studio.field.heading', false, required),
+  breaks: true,
 });
+
+/** The line breaks of a heading without blank lines and without spaces around them. */
+export const tidyBreaks = (text: string) => text.replace(/[^\S\n]*\n\s*/g, '\n').trim();
 
 /** 部品の種類ごとの文字の項目（キャンバスの data-vx-path と同じ書き方） */
 export function textFieldsOf(section: Section): TextField[] {
   const p = section.props as Record<string, unknown>;
-  const list = (key: string, fields: [string, MessageKey, boolean, boolean][]) =>
+  const list = (key: string, fields: [string, MessageKey, boolean, boolean, number?][]) =>
     ((p[key] as { id: string }[] | undefined) ?? []).flatMap((it) =>
-      fields.map(([f, label, ml, req]) => F(`props.${key}[${it.id}].${f}`, label, ml, req)),
+      fields.map(([f, label, ml, req, max]) =>
+        F(`props.${key}[${it.id}].${f}`, label, ml, req, max),
+      ),
     );
   switch (section.type) {
     case 'hero':
       return [
         F('props.eyebrow', 'studio.field.eyebrow'),
-        F('props.heading', 'studio.field.heading', false, true),
-        F('props.subheading', 'studio.field.subheading', true),
+        H(true),
+        F('props.subheading', 'studio.field.subheading', true, false, 500),
         ...(section.props.primaryCta
           ? [F('props.primaryCta.label', 'studio.field.primaryCta', false, true)]
           : []),
@@ -55,44 +78,38 @@ export function textFieldsOf(section: Section): TextField[] {
         ...list('overlays', [['text', 'studio.field.overlay', false, true]]),
       ];
     case 'text':
-      return [
-        F('props.heading', 'studio.field.heading'),
-        F('props.body', 'studio.field.body', true),
-      ];
+      return [H(), F('props.body', 'studio.field.body', true, false, 5000)];
     case 'features':
       return [
-        F('props.heading', 'studio.field.heading'),
+        H(),
         ...list('items', [
           ['title', 'studio.field.itemTitle', false, true],
-          ['body', 'studio.field.itemBody', true, false],
+          ['body', 'studio.field.itemBody', true, false, 1000],
         ]),
       ];
     case 'specs':
       return [
-        F('props.heading', 'studio.field.heading'),
+        H(),
         ...list('rows', [
           ['label', 'studio.field.rowLabel', false, true],
-          ['value', 'studio.field.rowValue', false, false],
+          ['value', 'studio.field.rowValue', false, false, 500],
         ]),
-        F('props.note', 'studio.field.note', true),
+        F('props.note', 'studio.field.note', true, false, 500),
       ];
     case 'gallery':
-      return [
-        F('props.heading', 'studio.field.heading'),
-        ...list('images', [['caption', 'studio.field.caption', false, false]]),
-      ];
+      return [H(), ...list('images', [['caption', 'studio.field.caption', false, false]])];
     case 'cases':
       return [
-        F('props.heading', 'studio.field.heading'),
+        H(),
         ...list('items', [
           ['title', 'studio.field.itemTitle', false, true],
-          ['summary', 'studio.field.itemBody', true, false],
+          ['summary', 'studio.field.itemBody', true, false, 1000],
         ]),
       ];
     case 'cta':
       return [
-        F('props.heading', 'studio.field.heading', false, true),
-        F('props.body', 'studio.field.body', true),
+        H(true),
+        F('props.body', 'studio.field.body', true, false, 1000),
         F('props.primary.label', 'studio.field.primaryCta', false, true),
         ...(section.props.secondary
           ? [F('props.secondary.label', 'studio.field.secondaryCta', false, true)]
@@ -100,23 +117,23 @@ export function textFieldsOf(section: Section): TextField[] {
       ];
     case 'contact_form':
       return [
-        F('props.heading', 'studio.field.heading', false, true),
-        F('props.body', 'studio.field.body', true),
+        H(true),
+        F('props.body', 'studio.field.body', true, false, 1000),
         ...list('fields', [['label', 'studio.field.fieldLabel', false, true]]),
         F('props.submitLabel', 'studio.field.submitLabel', false, true),
       ];
     case 'faq':
       return [
-        F('props.heading', 'studio.field.heading'),
+        H(),
         ...list('items', [
           ['question', 'studio.field.question', false, true],
-          ['answer', 'studio.field.answer', true, false],
+          ['answer', 'studio.field.answer', true, false, 2000],
         ]),
       ];
     case 'extension_block':
       return [
-        F('props.fallback.heading', 'studio.field.heading'),
-        F('props.fallback.text', 'studio.field.body', true),
+        H(false, 'props.fallback.heading'),
+        F('props.fallback.text', 'studio.field.body', true, false, 1000),
       ];
   }
 }
@@ -138,19 +155,32 @@ export function readPath(root: unknown, path: string): unknown {
   return cur;
 }
 
+/** Texts that may be empty but have to be there. Any other text goes away when it is empty. */
+const KEPT_EMPTY: Partial<Record<Section['type'], RegExp>> = {
+  text: /^props\.body$/,
+  features: /\]\.body$/,
+  specs: /\]\.value$/,
+  gallery: /\]\.alt$/,
+  cases: /\]\.summary$/,
+  contact_form: /^props\.successMessage$/,
+  faq: /\]\.answer$/,
+  extension_block: /^props\.fallback\.text$/,
+};
+
 /**
- * 部品の中の1項目を書き換える update_section の changes / unset を作る。
- * 配列の要素は配列を丸ごと置き換える（編集操作の配列は値として扱うため）。空の任意項目は削除する。
+ * Changes for `update_section` that write one text of a section. An entry of a list replaces the
+ * whole list, because lists are values to the editing operations.
  */
 export function fieldChanges(
   section: Section,
   path: string,
-  value: string | undefined,
+  text: string | undefined,
 ): { changes: Record<string, unknown>; unset?: string[] } {
   const tk = tokens(path);
   const listIdx = tk.findIndex((x) => x.startsWith('['));
+  const value = text || (KEPT_EMPTY[section.type]?.test(path) ? '' : undefined);
   if (listIdx < 0) {
-    if (value === undefined || value === '') return { changes: {}, unset: [tk.join('.')] };
+    if (value === undefined) return { changes: {}, unset: [tk.join('.')] };
     const changes: Record<string, unknown> = {};
     let cur = changes;
     tk.forEach((k, i) => {
@@ -169,7 +199,7 @@ export function fieldChanges(
   let cur = item;
   field.forEach((k, i) => {
     if (i === field.length - 1) {
-      if (value === undefined || value === '') delete cur[k];
+      if (value === undefined) delete cur[k];
       else cur[k] = value;
     } else cur = (cur[k] ??= {}) as Record<string, unknown>;
   });
@@ -190,7 +220,7 @@ export function allowedPathsFor(sel: Selection): string[] | null {
     return [sel.path.replace(/\.label$/, '')];
   }
   if (sel.kind === 'section') return ['props'];
-  if (sel.kind === 'scene')
+  if (sel.kind === 'scene' || sel.kind === 'object')
     return ['motion', 'lighting', 'camera', 'background', 'mobile', 'steps', 'hotspots', 'alt'];
   return null;
 }
@@ -198,7 +228,7 @@ export function allowedPathsFor(sel: Selection): string[] | null {
 export function scopeFor(sel: Selection, pageId: string): string[] | null {
   if (!sel) return null;
   if (sel.kind === 'section' || sel.kind === 'element') return [`section:${sel.sectionId}`];
-  if (sel.kind === 'scene') return [`scene:${pageId}`];
+  if (sel.kind === 'scene' || sel.kind === 'object') return [`scene:${pageId}`];
   if (sel.kind === 'page') return [`page:${pageId}`];
   return null;
 }
@@ -210,6 +240,27 @@ export function findSection(doc: SiteDocument, sectionId: string) {
     if (section) return { page, section };
   }
   return null;
+}
+
+/** Whether the selected thing is still in the page. */
+export function stillThere(sel: Selection, page: Page): boolean {
+  if (!sel || sel.kind === 'page') return true;
+  if (sel.kind === 'scene') return !!page.scene;
+  if (sel.kind === 'object') return !!objectOf(page.scene, sel.objectId);
+  const section = page.sections.find((s) => s.id === sel.sectionId);
+  if (!section) return false;
+  if (sel.kind === 'section') return true;
+  const item = ITEM_PATH.exec(sel.path);
+  if (BUTTON_PATH.test(sel.path) || IMAGE_PATH.test(sel.path))
+    return readPath(section, sel.path) !== undefined;
+  return !item || readPath(section, `props.${item[1]}[${item[2]}]`) !== undefined;
+}
+
+/** One object of a scene, or its main model as an object. */
+export function objectOf(scene: Scene | undefined, id: string): SceneObject | 'model' | null {
+  if (!scene) return null;
+  if (id === scene.id) return 'model';
+  return scene.objects?.find((o) => o.id === id) ?? null;
 }
 
 /** スマホでの見た目の並び（mobile.order → 元の順） */

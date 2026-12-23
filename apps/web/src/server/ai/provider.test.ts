@@ -6,7 +6,11 @@ import { AiError, costMicroYen, extractJson, OpenAiCompatibleProvider } from './
 // OpenAI 互換サーバーの代わりに、応答を選べるローカルの HTTP サーバーを立てる
 let server: Server;
 let baseUrl = '';
-const seen: { body: Record<string, unknown>; auth: string | undefined }[] = [];
+const seen: {
+  body: Record<string, unknown>;
+  auth: string | undefined;
+  clientRequestId: string | undefined;
+}[] = [];
 
 async function readBody(req: IncomingMessage) {
   let raw = '';
@@ -17,8 +21,26 @@ async function readBody(req: IncomingMessage) {
 beforeAll(async () => {
   server = createServer(async (req, res) => {
     const body = await readBody(req);
-    seen.push({ body, auth: req.headers.authorization });
+    seen.push({
+      body,
+      auth: req.headers.authorization,
+      clientRequestId: req.headers['x-client-request-id'] as string | undefined,
+    });
     const mode = String((body.messages as { content: string }[])[1]?.content ?? '');
+    // 推論サービスの要求の ID（P1-D13-5）：見出しの x-request-id と本文の id
+    if (mode === 'reqid-header')
+      return res
+        .writeHead(200, { 'content-type': 'application/json', 'x-request-id': 'req_abc-123' })
+        .end('{"id":"chatcmpl-1","choices":[{"message":{"content":"{}"}}]}');
+    if (mode === 'reqid-body')
+      return res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end('{"id":"chatcmpl-9z","choices":[{"message":{"content":"{}"}}]}');
+    if (mode === 'reqid-bad')
+      return res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end('{"id":"bad id with spaces","choices":[{"message":{"content":"{}"}}]}');
+    if (mode === 'reqid-429') return res.writeHead(429, { 'x-request-id': 'req_rate-1' }).end('{}');
     if (mode === 'slow') return; // 応答しない（時間切れ）
     if (mode === '429') return res.writeHead(429).end('{}');
     if (mode === '500') return res.writeHead(500).end('{}');
@@ -91,8 +113,14 @@ const fail = (p: Promise<unknown>) =>
       return e;
     },
   );
-const ask = (p: OpenAiCompatibleProvider, content: string, signal?: AbortSignal) =>
+const ask = (
+  p: OpenAiCompatibleProvider,
+  content: string,
+  signal?: AbortSignal,
+  clientRequestId?: string,
+) =>
   p.complete({
+    ...(clientRequestId ? { clientRequestId } : {}),
     messages: [
       { role: 'system', content: 's' },
       { role: 'user', content },
@@ -240,6 +268,53 @@ describe('HTTP の誤りの応答の精算（D-13、再監査の指摘 5）', ()
       true,
     ]);
     expect(used.usage).toMatchObject({ inputTokens: 1200, outputTokens: 50, calls: 1 });
+  });
+});
+
+describe('要求に足す項目（AI_REQUEST_EXTRA、P1）', () => {
+  it('思考の制御などを要求に足し、モデル・メッセージ・出力の上限・応答形式はこちらの値が優先する', async () => {
+    await ask(
+      provider({
+        extraBody: {
+          chat_template_kwargs: { enable_thinking: false },
+          // 設定の検査を通らない名前でも、送る値は上書きされない（二重の守り）
+          max_tokens: 99_999,
+          model: 'other/model',
+          response_format: { type: 'text' },
+        },
+      }),
+      'ok',
+    );
+    const body = seen.at(-1)!.body;
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(body.max_tokens).toBe(100);
+    expect(body.model).toBe('example/model');
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    await ask(provider(), 'ok');
+    expect(seen.at(-1)!.body.chat_template_kwargs).toBeUndefined();
+  });
+});
+
+describe('推論サービスの記録との照合のための要求の ID（P1-D13-5）', () => {
+  it('推論1回の記録の ID を要求の見出しで送る（設定がなければ送らない）', async () => {
+    await ask(
+      provider({ clientRequestIdHeader: 'X-Client-Request-Id' }),
+      'ok',
+      undefined,
+      'call-1',
+    );
+    expect(seen.at(-1)!.clientRequestId).toBe('call-1');
+    await ask(provider(), 'ok', undefined, 'call-2');
+    expect(seen.at(-1)!.clientRequestId).toBeUndefined();
+  });
+
+  it('推論サービスの要求の ID は見出しの x-request-id、なければ本文の id。形の不正な ID は記録しない', async () => {
+    expect((await ask(provider(), 'reqid-header')).providerRequestId).toBe('req_abc-123');
+    expect((await ask(provider(), 'reqid-body')).providerRequestId).toBe('chatcmpl-9z');
+    expect((await ask(provider(), 'reqid-bad')).providerRequestId).toBeNull();
+    const e = await fail(ask(provider(), 'reqid-429'));
+    expect(e.providerRequestId).toBe('req_rate-1');
+    expect((await fail(ask(provider(), 'slow'))).providerRequestId).toBeNull();
   });
 });
 

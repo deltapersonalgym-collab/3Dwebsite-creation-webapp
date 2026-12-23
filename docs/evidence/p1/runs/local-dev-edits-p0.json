@@ -1,0 +1,778 @@
+{
+  "manifest": {
+    "startedAt": "2026-12-09T06:24:05.490Z",
+    "codeSha": "8afefd9877cc5cfc7ba067272c385204e5ecd8eb",
+    "dataset": {
+      "name": "dev",
+      "version": "dev-2026-12-09.1",
+      "hash": "4ad5c68b072c2e08ce2c8d3fc406d0e7dd867a33b10922b7506c3e1cc5b1fcba"
+    },
+    "rubric": "rubric-2026-12-09.1",
+    "pipeline": {
+      "id": "p0",
+      "pipeline": "p0-09b7ee2",
+      "prompt": "prompt-2026-12-08.4-i18n",
+      "catalog": "catalog-2026-12-08.1"
+    },
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "label": "local-real-model",
+    "settings": {
+      "maxTokens": 2048,
+      "temperature": 0.2,
+      "responseFormat": "json_object",
+      "timeoutMs": 290000,
+      "review": "off"
+    },
+    "pricing": {
+      "inputYenPerMTok": 0,
+      "outputYenPerMTok": 0
+    },
+    "repeat": 1,
+    "only": [
+      "E01",
+      "E02",
+      "E03",
+      "E04",
+      "E05",
+      "E06",
+      "E07",
+      "E08",
+      "E09",
+      "E10",
+      "E11",
+      "E12",
+      "E13",
+      "DE14",
+      "DE15",
+      "DE16"
+    ],
+    "host": {
+      "node": "v22.23.5",
+      "platform": "linux"
+    }
+  },
+  "results": [
+    {
+      "id": "E01",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "motion"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 51801,
+      "calls": 1,
+      "inputTokens": 2548,
+      "outputTokens": 126,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E02",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "motion"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 99306,
+      "calls": 2,
+      "inputTokens": 5337,
+      "outputTokens": 334,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E03",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "lighting"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 83329,
+      "calls": 2,
+      "inputTokens": 5261,
+      "outputTokens": 214,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E04",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "add_page"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 143215,
+      "calls": 2,
+      "inputTokens": 5554,
+      "outputTokens": 441,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E05",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "mobile"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 118646,
+      "calls": 2,
+      "inputTokens": 5341,
+      "outputTokens": 382,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E06",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 122657,
+      "calls": 2,
+      "inputTokens": 5287,
+      "outputTokens": 153,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E07",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 112379,
+      "calls": 2,
+      "inputTokens": 5326,
+      "outputTokens": 324,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E08",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "add_section"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 201352,
+      "calls": 2,
+      "inputTokens": 5398,
+      "outputTokens": 494,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E09",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "theme"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 59817,
+      "calls": 1,
+      "inputTokens": 2547,
+      "outputTokens": 78,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": [],
+      "summary": "サイトのメインカラーを落ち着いた青に変更しました。"
+    },
+    {
+      "id": "E10",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "remove_section"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 127974,
+      "calls": 2,
+      "inputTokens": 5239,
+      "outputTokens": 178,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E11",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "editReadyMs": 191868,
+      "calls": 2,
+      "inputTokens": 5320,
+      "outputTokens": 360,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "E12",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "vague"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_timeout",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_timeout",
+      "editReadyMs": 290001,
+      "calls": 1,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 1,
+      "notes": []
+    },
+    {
+      "id": "E13",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 75395,
+      "calls": 2,
+      "inputTokens": 5262,
+      "outputTokens": 161,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "DE14",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "en",
+      "tags": [
+        "locale_edit",
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 71802,
+      "calls": 2,
+      "inputTokens": 5262,
+      "outputTokens": 173,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "DE15",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "en",
+      "tags": [
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 64203,
+      "calls": 2,
+      "inputTokens": 4686,
+      "outputTokens": 184,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    },
+    {
+      "id": "DE16",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ko",
+      "tags": [
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 88435,
+      "calls": 2,
+      "inputTokens": 4685,
+      "outputTokens": 223,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "notes": []
+    }
+  ],
+  "draft": {
+    "pass": 0,
+    "total": 0
+  },
+  "edit": {
+    "pass": 2,
+    "total": 16
+  },
+  "byLang": {
+    "edit:ja": {
+      "pass": 2,
+      "total": 13
+    },
+    "edit:en": {
+      "pass": 0,
+      "total": 2
+    },
+    "edit:ko": {
+      "pass": 0,
+      "total": 1
+    }
+  },
+  "byFamily": {},
+  "byTag": {
+    "edit:legacy_m04": {
+      "pass": 2,
+      "total": 13
+    },
+    "edit:motion": {
+      "pass": 0,
+      "total": 2
+    },
+    "edit:lighting": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:add_page": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:mobile": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:add_section": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:theme": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:remove_section": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:unverified_claims": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:vague": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:locale_edit": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:part_edit": {
+      "pass": 0,
+      "total": 3
+    }
+  },
+  "dimensions": {
+    "integrity": {
+      "pass": 16,
+      "total": 16
+    },
+    "fulfillment": {
+      "pass": 2,
+      "total": 16
+    },
+    "target_only": {
+      "pass": 1,
+      "total": 1
+    },
+    "locale_isolation": {
+      "pass": 1,
+      "total": 1
+    },
+    "grounding": {
+      "pass": 1,
+      "total": 1
+    }
+  },
+  "corrupted": 0,
+  "unrelated": 0,
+  "localeLeaks": 0,
+  "latency": {
+    "p50": 99306,
+    "p95": 290001,
+    "max": 290001,
+    "successP50": 59817,
+    "successP95": 191868
+  },
+  "draftLatency": {
+    "p50": 0,
+    "p95": 0
+  },
+  "editLatency": {
+    "p50": 99306,
+    "p95": 290001
+  },
+  "cost": {
+    "totalYen": 0,
+    "perSuccessYen": 0,
+    "perDraftSuccessYen": null,
+    "perEditSuccessYen": 0
+  },
+  "tokens": {
+    "input": 73053,
+    "output": 3825,
+    "perDraftInput": 0,
+    "perEditInput": 4566
+  },
+  "corrections": {
+    "total": 14,
+    "mean": 0.875
+  },
+  "criteria": [
+    {
+      "name": "初稿の指示達成 90% 以上",
+      "ok": false,
+      "detail": "0/0"
+    },
+    {
+      "name": "部分編集の指示達成 90% 以上",
+      "ok": false,
+      "detail": "2/16"
+    },
+    {
+      "name": "保存済み設計の破損 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "部分編集での無関係な変更 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "言語の分離の違反 0 件",
+      "ok": true,
+      "detail": "0 件"
+    }
+  ]
+}

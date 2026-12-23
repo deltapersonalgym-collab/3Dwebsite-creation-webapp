@@ -57,8 +57,8 @@ async function setup(page: Page, name: string) {
     data: { key: 'proof.customers', category: 'proof', label: '導入実績', value: '導入実績120社' },
   });
   await page.goto(`/app/${fx.org.slug}/sites/${siteId}`);
-  // 右の欄の「AI」タブ（狭い画面では欄を開いてから）
-  await new Studio(page).openRight('AI');
+  // 作ったばかりのサイトは「AI」の欄が開いている（狭い画面では自分で開く）
+  await new Studio(page).open('AI');
   return { siteId, draft: () => getDraft(api, siteId) };
 }
 
@@ -90,6 +90,7 @@ async function waitResult(panel: ReturnType<Page['getByRole']>, text: string) {
 test('文章だけで初稿を作り、製品の回転だけを半分にして、取り消せる', async ({ page }) => {
   page.on('dialog', (d) => void d.accept());
   const { draft } = await setup(page, 'AIで作るサイト');
+  const studio = new Studio(page);
   const start = await draft();
   expect(start.document.pages).toHaveLength(1);
 
@@ -107,13 +108,14 @@ test('文章だけで初稿を作り、製品の回転だけを半分にして�
     );
     await expect(panel.getByTestId('ai-status')).toHaveText('完了');
     await expect(panel.getByText('模擬AI（実推論ではありません）')).toBeVisible();
-    await expect(
-      page.getByRole('status').filter({ hasText: 'AIの変更を反映しました' }),
-    ).toBeVisible();
-    // 狭い画面では左の欄を閉じているので、一覧は CSS で数える
-    const pages = new Studio(page).pages.locator(':scope > li');
-    expect(await pages.count()).toBeGreaterThanOrEqual(3);
+    // AIが保存した版を、画面にも取り込んでいる
     const d = await draft();
+    expect(d.revision.number).toBeGreaterThan(start.revision.number);
+    await studio.revision(d.revision.number);
+    await studio.saved();
+    await studio.open('構成');
+    await expect(studio.pages.locator(':scope > li')).toHaveCount(d.document.pages.length);
+    await studio.open('AI');
     expect(d.document.pages.length).toBeGreaterThanOrEqual(3);
     const text = JSON.stringify(d.document);
     expect(text).toContain('39,800円');
@@ -141,9 +143,7 @@ test('文章だけで初稿を作り、製品の回転だけを半分にして�
 
   await test.step('取り消し：AIの変更だけを元に戻す', async () => {
     await panel.getByRole('button', { name: 'このAIの変更を取り消す' }).click();
-    await expect(
-      page.getByRole('status').filter({ hasText: 'の変更を取り消しました' }),
-    ).toBeVisible();
+    await expect(studio.ok).toContainText('の変更を取り消しました');
     expect((await product()).scene!.motion.rotateSpeed).toBe(speed);
   });
 

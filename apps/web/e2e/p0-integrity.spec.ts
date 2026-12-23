@@ -85,9 +85,9 @@ test.describe('API の直接の呼び出し（P0-01・P0-06・P0-08）', () => {
       extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.72' },
     });
     try {
-      const orgA = (await apiSignUp(a, 'P0 の検証 A')).org;
-      const orgB = (await apiSignUp(b, 'P0 の検証 B')).org;
-      const site = await SiteApi.create(a, orgA.id, 'P0 の検証サイト');
+      const orgA = (await apiSignUp(a, 'P0の検証A')).org;
+      const orgB = (await apiSignUp(b, 'P0の検証B')).org;
+      const site = await SiteApi.create(a, orgA.id, 'P0の検証サイト');
       await site.edit([
         { op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: false }] } },
       ]);
@@ -172,7 +172,7 @@ test.describe
         'x-forwarded-for': testInfo.project.name === 'desktop' ? '203.0.113.73' : '203.0.113.74',
       },
     });
-    org = (await apiSignUp(request, 'P0 の承認と転送')).org;
+    org = (await apiSignUp(request, 'P0の承認と転送')).org;
     cookies = (await request.storageState()).cookies;
     site = await bilingualSite(request, org.id);
     publicBase = await publish(request, site);
@@ -215,14 +215,14 @@ test.describe
     // 制作スタジオの言語：更新の候補の項目を「この訳のまま確認済みにする」
     const studio = new Studio(page);
     await page.goto(`/app/${org.slug}/sites/${site.siteId}`);
-    await studio.openRight('言語');
+    await studio.open('言語');
     await page.locator('li[data-lang="ko"] button.vx-row').click();
     const item = page.locator(`li.vx-tritem[data-key="${key}"]`);
     await expect(item).toHaveAttribute('data-state', 'stale');
     await expect(item).toContainText('承認の後に変えた日本語の見出し');
     await snap(page, 'p0-stale-item', { mobile: true });
     await item.getByRole('button', { name: 'この訳のまま確認済みにする' }).click();
-    await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+    await studio.saved();
     await expect(page.locator(`li.vx-tritem[data-key="${key}"]`)).toHaveCount(0);
     await expect
       .poll(async () => {

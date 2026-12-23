@@ -9,13 +9,13 @@
 
 ```bash
 # manifest（--public-url は拡張のサーバーを置く URL）
-pnpm --filter @mirai/sample-extension manifest -- --public-url http://127.0.0.1:4020 --version 1.0.0
+pnpm --filter @voxigon/sample-extension manifest -- --public-url http://127.0.0.1:4020 --version 1.0.0
 
-# 起動（秘密鍵は登録したときに一度だけ表示される mxs_…）
-MIRAI_BASE_URL=http://127.0.0.1:3000 EXTENSION_SECRET=mxs_… pnpm --filter @mirai/sample-extension start
+# 起動（秘密鍵は登録したときに一度だけ表示される vxs_…）
+VOXIGON_BASE_URL=http://127.0.0.1:3000 EXTENSION_SECRET=vxs_… pnpm --filter @voxigon/sample-extension start
 
 # 試験
-pnpm --filter @mirai/sample-extension test
+pnpm --filter @voxigon/sample-extension test
 ```
 
 | ファイル                | 内容                                                                     |

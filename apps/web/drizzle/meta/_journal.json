@@ -155,6 +155,62 @@
       "when": 1796781287161,
       "tag": "0021_voxigon_ai_run_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796799130592,
+      "tag": "0022_voxigon_ai_call_reconcile",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796819178418,
+      "tag": "0023_voxigon_ai_call_pricing",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797944738078,
+      "tag": "0024_two_factor_login",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797958829933,
+      "tag": "0025_voxigon_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797959625255,
+      "tag": "0026_voxigon_query_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797961491345,
+      "tag": "0027_voxigon_scene_stills",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797986686012,
+      "tag": "0028_voxigon_notification_addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798022078378,
+      "tag": "0029_voxigon_billing_lease",
+      "breakpoints": true
     }
   ]
 }

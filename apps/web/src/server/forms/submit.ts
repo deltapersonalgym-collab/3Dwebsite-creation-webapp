@@ -1,4 +1,4 @@
-import type { SiteLang } from '@mirai/site-schema';
+import { oneLine, type SiteLang } from '@mirai/site-schema';
 import { FORM_STRINGS } from './strings';
 /**
  * 公開ページのフォーム送信の受付（JavaScript なしの通常のフォーム送信と、JSON の両方）、
@@ -8,6 +8,7 @@ import { queueSiteEvent } from '../extensions/events';
 import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { consumeRateLimit } from '../auth/rate-limit';
+import { readTextLimited } from '../body-limit';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -21,14 +22,18 @@ import {
   type PublishedForm,
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
+import { AppError } from '../errors';
 import { clientIpFrom } from '../http';
-import { enqueueJob } from '../jobs/queue';
+import { visitorNetwork } from '../net/public-request';
 import { log } from '../log';
+import { own } from '../own';
+import { NOTICE_CSP } from '../publish/csp';
 import type { ObjectStorage } from '../storage';
 import { pagePath } from '../publish/seo';
 import { verifyToken } from '../crypto/secrets';
 import { validateSubmission, type ValidatedSubmission } from './definition';
-import { DOCUMENT_TOKEN, FORM_DELIVER_JOB, type DocumentToken } from './deliver';
+import { DOCUMENT_TOKEN, type DocumentToken } from './deliver';
+import { enqueueDelivery } from './queue';
 
 /** 同じ内容の再送をまとめる期間 */
 const DEDUPE_HOURS = 24;
@@ -54,7 +59,8 @@ const escapeHtml = (s: string) =>
 export function formPage(
   status: number,
   title: string,
-  paragraphs: string[],
+  /** 段落。配列は箇条書きにする */
+  paragraphs: (string | string[])[],
   link: { href: string; label: string } | null,
   extraHeaders: Record<string, string> = {},
   lang: SiteLang = 'ja',
@@ -65,7 +71,13 @@ export function formPage(
     `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>` +
     `<style>body{font-family:system-ui,sans-serif;margin:0;padding:12vh 24px;color:#1c1f23;background:#f7f7f5;line-height:1.8}main{max-width:560px;margin:0 auto}h1{font-size:1.4rem}a{color:#0b57d0}li{margin:4px 0}</style>` +
     `</head><body><main><h1>${escapeHtml(title)}</h1>` +
-    paragraphs.map((p) => (p.startsWith('<ul>') ? p : `<p>${escapeHtml(p)}</p>`)).join('') +
+    paragraphs
+      .map((p) =>
+        typeof p === 'string'
+          ? `<p>${escapeHtml(p)}</p>`
+          : `<ul>${p.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`,
+      )
+      .join('') +
     (link ? `<p><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></p>` : '') +
     `</main></body></html>`;
   return new Response(body, {
@@ -73,8 +85,7 @@ export function formPage(
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'content-security-policy':
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'",
+      'content-security-policy': NOTICE_CSP,
       'x-content-type-options': 'nosniff',
       'x-robots-tag': 'noindex',
       ...extraHeaders,
@@ -99,6 +110,7 @@ export async function recordSubmission(
   form: PublishedForm,
   v: ValidatedSubmission,
   origin: string,
+  lang: SiteLang,
 ): Promise<{ submission: FormSubmission; duplicate: boolean }> {
   const dedupeKey = dedupeKeyOf(site.siteId, sectionId, v);
   return withOrg(db, site.orgId, async (tx) => {
@@ -130,8 +142,9 @@ export async function recordSubmission(
         publicationId: site.publicationId,
         sectionId,
         pageSlug: form.pageSlug,
-        formHeading: form.heading,
+        formHeading: oneLine(form.heading),
         purpose: form.purpose,
+        lang,
         fields: v.fields,
         requesterEmail: v.requesterEmail,
         dedupeKey,
@@ -161,17 +174,7 @@ export async function recordSubmission(
           status: settings?.webhookPaused && t.channel === 'webhook' ? 'paused' : 'pending',
         })
         .returning();
-      if (d!.status === 'paused') continue;
-      const { job } = await enqueueJob(tx, {
-        type: FORM_DELIVER_JOB,
-        orgId: site.orgId,
-        payload: { deliveryId: d!.id, origin },
-        idempotencyKey: `form:${d!.id}:0`,
-        priority: 30,
-        maxAttempts: t.channel === 'webhook' ? 8 : 3,
-        timeoutMs: 30_000,
-      });
-      await tx.update(formDeliveries).set({ jobId: job.id }).where(eq(formDeliveries.id, d!.id));
+      if (d!.status !== 'paused') await enqueueDelivery(tx, d!, origin, '0');
     }
     // 受信を受け取る拡張（forms.read を許可したもの）に知らせる
     await queueSiteEvent(tx, {
@@ -184,11 +187,17 @@ export async function recordSubmission(
   });
 }
 
+/** NUL は DB の文字列に保存できない。入力欄からは送れない文字なので、黙って除く */
+const withoutNul = (v: string) => v.replaceAll('\0', '');
+
 async function readValues(req: Request): Promise<((name: string) => string | null) | null> {
-  const declared = Number(req.headers.get('content-length') ?? '0');
-  if (declared > MAX_BODY) return null;
-  const text = await req.text();
-  if (text.length > MAX_BODY) return null;
+  let text: string;
+  try {
+    text = await readTextLimited(req, MAX_BODY);
+  } catch (err) {
+    if (err instanceof AppError) return null;
+    throw err;
+  }
   const type = req.headers.get('content-type') ?? '';
   if (type.startsWith('application/json')) {
     let data: unknown;
@@ -200,14 +209,17 @@ async function readValues(req: Request): Promise<((name: string) => string | nul
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
     const obj = data as Record<string, unknown>;
     return (name) => {
-      const v = obj[name];
+      const v = own(obj, name);
       if (v === undefined || v === null || v === false) return null;
-      return v === true ? 'on' : String(v);
+      return v === true ? 'on' : withoutNul(String(v));
     };
   }
   if (type.startsWith('application/x-www-form-urlencoded') || type === '') {
     const params = new URLSearchParams(text);
-    return (name) => params.get(name);
+    return (name) => {
+      const v = params.get(name);
+      return v === null ? null : withoutNul(v);
+    };
   }
   return null;
 }
@@ -230,7 +242,7 @@ export async function handleFormRequest(
   deps: FormRequestDeps,
 ): Promise<Response> {
   const m = /^\/_m\/f\/([A-Za-z0-9_-]{1,80})(\/done)?$/.exec(pathname);
-  const form = m ? forms?.[m[1]!] : undefined;
+  const form = m ? own(forms, m[1]!) : undefined;
   // 訪問者が見ていたページの言語（?l=ko）。その言語の版がないフォームは既定の言語で応答する
   const qLang = new URL(req.url).searchParams.get('l');
   const lang: SiteLang | undefined =
@@ -243,7 +255,7 @@ export async function handleFormRequest(
   const fp = (
     status: number,
     title: string,
-    paragraphs: string[],
+    paragraphs: (string | string[])[],
     link: { href: string; label: string } | null,
     extra: Record<string, string> = {},
   ) => formPage(status, title, paragraphs, link, extra, pageLang);
@@ -265,7 +277,7 @@ export async function handleFormRequest(
     return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
 
   const json = (req.headers.get('accept') ?? '').includes('application/json');
-  const ip = clientIpFrom(req.headers, getConfig().CLIENT_IP_HEADER);
+  const ip = visitorNetwork(clientIpFrom(req.headers, getConfig().CLIENT_IP_HEADER));
   const ipHash = createHash('sha256').update(`${site.siteId}:${ip}`).digest('hex').slice(0, 16);
   const perVisitor = await consumeRateLimit(deps.db, `form:${site.siteId}:${ipHash}`, 10, 600);
   const perSite = await consumeRateLimit(deps.db, `form-site:${site.siteId}`, 300, 3600);
@@ -303,15 +315,10 @@ export async function handleFormRequest(
   if (!v.ok) {
     return json
       ? Response.json({ ok: false, errors: v.errors }, { status: 400 })
-      : fp(
-          400,
-          S.checkTitle,
-          [`<ul>${v.errors.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`, S.backHint],
-          back,
-        );
+      : fp(400, S.checkTitle, [v.errors, S.backHint], back);
   }
   try {
-    const r = await recordSubmission(deps.db, site, sectionId, form, v.value, origin);
+    const r = await recordSubmission(deps.db, site, sectionId, form, v.value, origin, pageLang);
     log.info('form.received', {
       siteId: site.siteId,
       sectionId,
@@ -340,7 +347,12 @@ export async function handleDocumentDownload(
       href: '/',
       label: 'トップページへ',
     });
-  const token = decodeURIComponent(pathname.slice('/_m/d/'.length));
+  let token: string;
+  try {
+    token = decodeURIComponent(pathname.slice('/_m/d/'.length));
+  } catch {
+    return notFound(); // 壊れた % の並び
+  }
   const t = verifyToken<DocumentToken>(DOCUMENT_TOKEN, token);
   if (!t || typeof t.s !== 'string' || typeof t.a !== 'string') return notFound();
   if (t.e * 1000 < Date.now()) {

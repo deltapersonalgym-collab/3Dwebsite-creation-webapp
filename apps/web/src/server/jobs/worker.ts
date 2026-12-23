@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import type { Database } from '../db/client';
+import { hideQueryValues } from '../db/query-error';
 import type { Job } from '../db/schema';
 import { log } from '../log';
 import { claimNextJob, completeJob, failJob, heartbeatJob, type JobFailure } from './queue';
@@ -52,6 +53,8 @@ function toFailure(err: unknown, signal: AbortSignal): JobFailure {
   if (source instanceof JobError) {
     return { message: source.message, code: source.code, retryable: source.retryable };
   }
+  // 記録した理由は、運営者へのメールと画面に出る
+  hideQueryValues(source);
   const message = source instanceof Error ? source.message : String(source);
   // 未分類のエラーは一時障害とみなし、上限回数まで再試行する。
   return { message, code: 'unexpected', retryable: true };

@@ -71,7 +71,7 @@ describe('決済サービスの API', () => {
     expect(calls).toHaveLength(2);
     calls.length = 0;
     await expect(
-      c.createPortalSession({ customer: 'cus_1', returnUrl: 'https://x' }),
+      c.createPortalSession({ customer: 'cus_1', returnUrl: 'https://x', locale: 'ja' }),
     ).rejects.toMatchObject({ retryable: true });
     // 冪等キーのない変更は再送しない（二重に作らないため）
     expect(calls).toHaveLength(1);
@@ -82,5 +82,51 @@ describe('決済サービスの API', () => {
       status: 400,
     });
     expect(calls).toEqual([{ method: 'POST', key: 'k' }]);
+    calls.length = 0;
+    // The first attempt is still at work at Stripe
+    status = 409;
+    await expect(c.setCancelAtPeriodEnd('sub_1', true, 'k')).rejects.toMatchObject({
+      retryable: true,
+      status: 409,
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('gives all requests together only the time that is left', async () => {
+    let left = 5_000;
+    let calls = 0;
+    const c = new StripeClient({
+      secretKey: 'sk_test_x',
+      apiBase: 'http://stripe.test',
+      timeLeftMs: () => left,
+      fetchImpl: (async () => {
+        calls++;
+        left -= 3_000;
+        throw new Error('no answer');
+      }) as typeof fetch,
+    });
+    // After the first attempt 2 seconds are left, after the second one nothing
+    await expect(c.retrievePrice('price_1')).rejects.toMatchObject({ retryable: true });
+    expect(calls).toBe(2);
+    await expect(c.retrievePrice('price_1')).rejects.toMatchObject({
+      code: 'timeout',
+      retryable: true,
+    });
+    expect(calls).toBe(2);
+  });
+
+  it('counts an answer that breaks off as no answer', async () => {
+    const c = new StripeClient({
+      secretKey: 'sk_test_x',
+      apiBase: 'http://stripe.test',
+      fetchImpl: (async () =>
+        new Response(
+          new ReadableStream({ start: (body) => body.error(new Error('gone')) }),
+        )) as typeof fetch,
+    });
+    await expect(c.retrievePrice('price_1')).rejects.toMatchObject({
+      code: 'network',
+      retryable: true,
+    });
   });
 });

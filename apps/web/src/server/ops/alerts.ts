@@ -38,7 +38,7 @@ const PUBLISH_INFRA_CODES = new Set([
   'runtime_missing',
   'unexpected',
 ]);
-/** 失敗したら必ず運営者が確かめるジョブ（契約・書き出し・削除） */
+/** 失敗したら必ず運営者が確かめるジョブ（契約・書き出し・削除・毎日の掃除） */
 const OPERATIONAL_JOBS = new Set([
   'billing.event',
   'billing.notice',
@@ -47,6 +47,9 @@ const OPERATIONAL_JOBS = new Set([
   'org.export',
   'org.export.expire',
   'org.delete',
+  'storage.delete',
+  'sales.purge',
+  'system.maintenance',
 ]);
 
 const MANUAL = 'docs/OPERATIONS.md';
@@ -76,11 +79,11 @@ export function alertForJobFailure(
     if (!AI_PROVIDER_CODES.has(code) && code !== 'unexpected') return null;
     return {
       kind: 'ai.unavailable',
-      subject: '推論サーバーに接続できず、AI の依頼が失敗しています',
+      subject: '推論サーバーに接続できず、AIの依頼が失敗しています',
       text: [
         '推論サーバー（AI_BASE_URL）への接続・応答が、再試行の後も失敗しました。',
-        '利用者の AI の依頼は「失敗」と表示され、下書きは変わりません。手動の編集・公開・公開サイト・問い合わせの受付は影響を受けません。',
-        `推論サーバーの稼働と鍵・上限を確かめ、長引く場合は AI_ENABLED=false で新しい依頼を止めてください（${MANUAL} 7章）。`,
+        '利用者のAIの依頼は「失敗」と表示され、下書きは変わりません。手動の編集・公開・公開サイト・問い合わせの受付は影響を受けません。',
+        `推論サーバーの稼働と鍵・上限を確かめ、長引く場合はAI_ENABLED=falseで新しい依頼を止めてください（${MANUAL} 7章）。`,
         ...jobLines(job, failure),
       ].join('\n'),
       details,
@@ -103,10 +106,10 @@ export function alertForJobFailure(
     if (code !== 'cert_api_error' && code !== 'unexpected') return null;
     return {
       kind: 'cert.api',
-      subject: '証明書の発行の API が失敗しています',
+      subject: '証明書の発行のAPIが失敗しています',
       text: [
-        '独自ドメインの証明書の発行・確認で、配備先の証明書の API への呼び出しが失敗しました。',
-        `配備先の状態と FLY_API_TOKEN の権限を確かめてください（${MANUAL} 8章）。`,
+        '独自ドメインの証明書の発行・確認で、配備先の証明書のAPIへの呼び出しが失敗しました。',
+        `配備先の状態とFLY_API_TOKENの権限を確かめてください（${MANUAL} 8章）。`,
         ...jobLines(job, failure),
       ].join('\n'),
       details,
@@ -171,7 +174,7 @@ export async function alertOnJobFailure(db: Database, job: Job, failure: JobFail
       subject: 'メールを送れませんでした',
       text: [
         'メールの送信が、再試行の後も失敗しました（招待・承認・問い合わせの通知などが届いていません）。',
-        `SMTP の事業者の状態と SMTP_URL を確かめ、復旧後に失敗したメールを確認してください（${MANUAL} 6章・15章）。`,
+        `SMTPの事業者の状態とSMTP_URLを確かめ、復旧後に失敗したメールを確認してください（${MANUAL} 6章・15章）。`,
         ...jobLines(job, failure),
       ].join('\n'),
       details: { jobId: job.id, type: job.type, code: failure.code },
@@ -224,8 +227,8 @@ export function createOpsAlertHandler(options: OpsAlertHandlerOptions = {}): Job
             to: o.email,
             subject: `${test ? '［運営・試験］' : '［運営・障害］'}${p.subject}`,
             text: test
-              ? `${o.name} 様\n\n${p.text}\n`
-              : `${o.name} 様\n\n${p.text}\n\n発生：${p.at}（UTC）。同じ種類の知らせは1時間に1件にまとめています。\n`,
+              ? `${o.name}様\n\n${p.text}\n`
+              : `${o.name}様\n\n${p.text}\n\n発生：${p.at}（UTC）。同じ種類の知らせは1時間に1件にまとめています。\n`,
             kind: `ops.${p.kind}`,
           });
         }

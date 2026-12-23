@@ -1,5 +1,6 @@
 import { PATH_LABELS, SECTION_LABELS, type Change } from './diff';
 import type { Section } from './document';
+import { oneLine } from './one-line';
 
 /** 管理画面の言語（差分の説明・部品の名前に使う） */
 export type LabelLocale = 'ja' | 'en' | 'ko';
@@ -67,7 +68,11 @@ const PATH: Record<Exclude<LabelLocale, 'ja'>, Record<string, string>> = {
     'typography.headingFont': 'heading font',
     'typography.bodyFont': 'body font',
     'typography.baseSize': 'base font size',
+    'typography.headingWeight': 'heading weight',
+    'typography.headingScale': 'heading size',
+    'typography.headingTracking': 'heading letter spacing',
     logo: 'logo',
+    icon: 'site icon',
     radius: 'corner radius',
     spacing: 'spacing',
     'motion.rotateSpeed': 'rotation speed',
@@ -90,6 +95,37 @@ const PATH: Record<Exclude<LabelLocale, 'ja'>, Record<string, string>> = {
     preset: 'scene type',
     steps: 'explainer steps',
     hotspots: 'hotspots',
+    objects: 'objects',
+    'model.transform': 'model position and rotation',
+    'model.material': 'model finish',
+    'camera.azimuth': 'camera direction',
+    'camera.target': 'camera focus point',
+    'camera.shift': 'position in the frame',
+    'lighting.angle': 'light direction',
+    'lighting.follow': 'light following the pointer',
+    'stage.shadow': 'shadow',
+    'stage.floor': 'floor',
+    'stage.backdrop': 'backdrop',
+    'stage.glow': 'backdrop light color',
+    stage: 'stage',
+    'display.height': 'height',
+    'mobile.azimuth': 'mobile camera direction',
+    'mobile.shift': 'mobile position in the frame',
+    'style.padTop': 'top padding',
+    'style.padBottom': 'bottom padding',
+    'style.width': 'content width',
+    'style.align': 'content position',
+    'style.valign': 'vertical position',
+    'style.textAlign': 'text alignment',
+    'style.minHeight': 'height',
+    'style.gap': 'gap',
+    'style.columns': 'columns',
+    'style.variant': 'arrangement',
+    'style.headingScale': 'heading size',
+    'style.background': 'background',
+    'style.color': 'text color',
+    'style.mobile': 'mobile layout',
+    style: 'layout',
     'motion.autoRotate': 'auto-rotation',
     'camera.distance': 'camera distance',
     'lighting.preset': 'lighting',
@@ -136,7 +172,11 @@ const PATH: Record<Exclude<LabelLocale, 'ja'>, Record<string, string>> = {
     'typography.headingFont': '제목 글꼴',
     'typography.bodyFont': '본문 글꼴',
     'typography.baseSize': '기본 글자 크기',
+    'typography.headingWeight': '제목 굵기',
+    'typography.headingScale': '제목 크기',
+    'typography.headingTracking': '제목 자간',
     logo: '로고',
+    icon: '사이트 아이콘',
     radius: '모서리 둥글기',
     spacing: '여백',
     'motion.rotateSpeed': '회전 속도',
@@ -159,6 +199,37 @@ const PATH: Record<Exclude<LabelLocale, 'ja'>, Record<string, string>> = {
     preset: '연출 종류',
     steps: '해설 단계',
     hotspots: '주목 포인트',
+    objects: '오브젝트',
+    'model.transform': '모델 위치와 방향',
+    'model.material': '모델 질감',
+    'camera.azimuth': '카메라 방향',
+    'camera.target': '카메라 초점',
+    'camera.shift': '화면 안 위치',
+    'lighting.angle': '조명 방향',
+    'lighting.follow': '조명의 커서 따라가기',
+    'stage.shadow': '그림자',
+    'stage.floor': '바닥',
+    'stage.backdrop': '배경 표현',
+    'stage.glow': '배경 조명 색',
+    stage: '무대',
+    'display.height': '높이',
+    'mobile.azimuth': '모바일 카메라 방향',
+    'mobile.shift': '모바일 화면 안 위치',
+    'style.padTop': '위쪽 여백',
+    'style.padBottom': '아래쪽 여백',
+    'style.width': '내용 너비',
+    'style.align': '내용 위치',
+    'style.valign': '세로 위치',
+    'style.textAlign': '글자 정렬',
+    'style.minHeight': '높이',
+    'style.gap': '간격',
+    'style.columns': '열 수',
+    'style.variant': '배치 방식',
+    'style.headingScale': '제목 크기',
+    'style.background': '배경',
+    'style.color': '글자색',
+    'style.mobile': '모바일 레이아웃',
+    style: '레이아웃',
     'motion.autoRotate': '자동 회전',
     'camera.distance': '카메라 거리',
     'lighting.preset': '조명',
@@ -186,7 +257,8 @@ export function sectionLabelIn(
     'heading' in s ? s.heading : (s as { props: { heading?: string } }).props?.heading;
   const type = sectionTypeLabel(s.type, locale);
   if (!heading) return type;
-  return locale === 'ja' ? `${type}「${heading}」` : `${type} “${heading}”`;
+  const words = oneLine(heading);
+  return locale === 'ja' ? `${type}「${words}」` : `${type} “${words}”`;
 }
 
 export function pathLabelIn(path: string, locale: LabelLocale): string {
@@ -225,6 +297,8 @@ export function changeLabel(c: Change, locale: LabelLocale): string {
   const page = q(c.pageTitle, locale);
   switch (c.scope) {
     case 'meta':
+      // This one says by itself whose name it is
+      if (c.path === 'name') return en ? `Changed the ${path}` : `${path} 변경`;
       return en ? `Changed the site ${path}` : `사이트 설정의 ${path} 변경`;
     case 'theme':
       return en ? `Changed the design ${path}` : `디자인의 ${path} 변경`;

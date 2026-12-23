@@ -2,6 +2,8 @@ import { collectAssetRefs, migrateDocument, type AssetUse } from '@mirai/site-sc
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { inspectFile, type Inspected } from '@/lib/files/inspect';
+import { FileRefused } from '@/lib/files/refused';
 import { enforceLimit } from '../billing/usage';
 import { getConfig } from '../config';
 import {
@@ -12,15 +14,15 @@ import {
   sites,
   type Asset,
   type AssetVersion,
-  type AssetVersionDetails,
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { AppError, badRequest, conflict, notFound } from '../errors';
+import { notFound } from '../errors';
+import { fileError, refusal } from '../i18n-errors';
+import { canMakeVariants, makeThumbnail, thumbnailKey, THUMBNAIL_TYPE } from '../publish/images';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
-import { inspectGlb } from './glb';
-import { detectMedia, safeFilename } from './media';
+import { activeSite, holdOrg, inOrg, requirePermission, type OrgContext } from './context';
+import { safeFilename } from './media';
 
 export const RIGHTS_LABELS: Record<(typeof assetRights.enumValues)[number], string> = {
   owned: '自社所有',
@@ -46,22 +48,13 @@ export interface UploadFile {
 const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
 
 function inspect(file: UploadFile) {
-  const max = getConfig().UPLOAD_MAX_BYTES;
-  if (file.bytes.length === 0) throw badRequest('空のファイルです');
-  if (file.bytes.length > max)
-    throw new AppError(
-      413,
-      'too_large',
-      `ファイルが大きすぎます（上限 ${Math.floor(max / 1024 / 1024)}MB）`,
-    );
-  const media = detectMedia(file.bytes);
-  if (!media)
-    throw badRequest(
-      '対応していない、または安全でないファイル形式です（画像・GLB・MP4・PDF・WOFF2 に対応）',
-    );
-  const details: AssetVersionDetails | null =
-    media.kind === 'model' ? { model: inspectGlb(file.bytes) } : null;
-  return { media, details, sha256: createHash('sha256').update(file.bytes).digest('hex') };
+  let found: Inspected;
+  try {
+    found = inspectFile(file.bytes, getConfig().UPLOAD_MAX_BYTES);
+  } catch (e) {
+    throw e instanceof FileRefused ? fileError(e) : e;
+  }
+  return { ...found, sha256: createHash('sha256').update(file.bytes).digest('hex') };
 }
 
 async function loadAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
@@ -81,13 +74,7 @@ export async function uploadAsset(ctx: OrgContext, file: UploadFile, metaRaw: un
   const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
     await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
-    if (meta.siteId) {
-      const [s] = await tx
-        .select({ id: sites.id })
-        .from(sites)
-        .where(and(eq(sites.id, meta.siteId), eq(sites.orgId, ctx.orgId)));
-      if (!s) throw notFound('サイト');
-    }
+    if (meta.siteId) await activeSite(tx, ctx, meta.siteId);
     const [asset] = await tx
       .insert(assets)
       .values({
@@ -138,11 +125,11 @@ export async function replaceAsset(ctx: OrgContext, assetId: string, file: Uploa
   requirePermission(ctx, 'asset.upload');
   const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
+    await holdOrg(tx, ctx.orgId);
     const asset = await loadAsset(tx, ctx, assetId);
     await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
     const [locked] = await tx.select().from(assets).where(eq(assets.id, asset.id)).for('update');
-    if (media.kind !== locked!.kind)
-      throw badRequest(`同じ種類のファイルで差し替えてください（現在: ${locked!.kind}）`);
+    if (media.kind !== locked!.kind) throw refusal(400, 'asset_kind_mismatch');
     const next = locked!.currentVersion + 1;
     const storageKey = `org/${ctx.orgId}/assets/${asset.id}/v${next}/${safeFilename(file.filename, media.extension)}`;
     await getStorage().put(storageKey, file.bytes, media.contentType);
@@ -186,13 +173,7 @@ export async function updateAssetMeta(ctx: OrgContext, assetId: string, raw: unk
   return inOrg(ctx, async (tx) => {
     await loadAsset(tx, ctx, assetId);
     // サイトの指定は、この組織のサイトだけ（外部キーは行レベルセキュリティを通らないため、ここで確かめる）
-    if (meta.siteId) {
-      const [s] = await tx
-        .select({ id: sites.id })
-        .from(sites)
-        .where(and(eq(sites.id, meta.siteId), eq(sites.orgId, ctx.orgId)));
-      if (!s) throw notFound('サイト');
-    }
+    if (meta.siteId) await activeSite(tx, ctx, meta.siteId);
     const [updated] = await tx
       .update(assets)
       .set({ ...meta, updatedAt: new Date() })
@@ -209,6 +190,9 @@ export async function updateAssetMeta(ctx: OrgContext, assetId: string, raw: unk
     return updated!;
   });
 }
+
+/** The newest assets that a list shows */
+export const LIST_LIMIT = 500;
 
 export async function listAssets(
   ctx: OrgContext,
@@ -232,7 +216,7 @@ export async function listAssets(
         ),
       )
       .orderBy(desc(assets.createdAt))
-      .limit(500);
+      .limit(LIST_LIMIT);
     return rows;
   });
 }
@@ -293,12 +277,7 @@ export async function deleteAsset(ctx: OrgContext, assetId: string) {
   return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
     const usage = await usageOf(tx, ctx, [asset.id]);
-    if (usage.length > 0)
-      throw conflict(
-        'asset_in_use',
-        '利用中の素材は削除できません。先に利用箇所から外してください',
-        { usage },
-      );
+    if (usage.length > 0) throw refusal(409, 'asset_in_use', undefined, { usage });
     await tx.update(assets).set({ deletedAt: new Date() }).where(eq(assets.id, asset.id));
     await recordAudit(tx, {
       orgId: ctx.orgId,
@@ -312,8 +291,42 @@ export async function deleteAsset(ctx: OrgContext, assetId: string) {
 
 /** 素材ファイルを取得する（管理画面のプレビュー用。公開配信は M05 の公開版から行う）。 */
 export async function readAssetFile(ctx: OrgContext, assetId: string, version?: number) {
+  const v = await loadVersion(ctx, assetId, version);
+  const obj = await getStorage().get(v.storageKey);
+  if (!obj) throw notFound('素材ファイル');
+  return { version: v, body: obj.body };
+}
+
+/**
+ * The small picture that lists and pickers show. It is made on the first request and kept next to the
+ * original. Null when the format has no small version (SVG, animations): show the original then.
+ */
+export async function readAssetThumbnail(
+  ctx: OrgContext,
+  assetId: string,
+  version?: number,
+): Promise<{ version: AssetVersion; body: Buffer; contentType: string } | null> {
+  const v = await loadVersion(ctx, assetId, version);
+  if (!canMakeVariants(v.contentType)) return null;
+  const storage = getStorage();
+  const key = thumbnailKey(v.storageKey);
+  const kept = await storage.get(key);
+  if (kept) return { version: v, body: Buffer.from(kept.body), contentType: THUMBNAIL_TYPE };
+  const original = await storage.get(v.storageKey);
+  if (!original) throw notFound('素材ファイル');
+  const body = await makeThumbnail(Buffer.from(original.body));
+  if (!body) return null;
+  await storage.put(key, body, THUMBNAIL_TYPE);
+  return { version: v, body, contentType: THUMBNAIL_TYPE };
+}
+
+async function loadVersion(
+  ctx: OrgContext,
+  assetId: string,
+  version: number | undefined,
+): Promise<AssetVersion> {
   requirePermission(ctx, 'site.view');
-  const v: AssetVersion = await inOrg(ctx, async (tx) => {
+  return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
     const [row] = await tx
       .select()
@@ -327,9 +340,6 @@ export async function readAssetFile(ctx: OrgContext, assetId: string, version?: 
     if (!row) throw notFound('素材の版');
     return row;
   });
-  const obj = await getStorage().get(v.storageKey);
-  if (!obj) throw notFound('素材ファイル');
-  return { version: v, body: obj.body };
 }
 
 export async function assetsByIds(ctx: OrgContext, ids: string[]) {

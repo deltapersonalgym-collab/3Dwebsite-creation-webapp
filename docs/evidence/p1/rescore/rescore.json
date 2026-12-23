@@ -1,0 +1,2365 @@
+{
+  "rubric": {
+    "v1": "rubric-2026-12-09.1",
+    "v2": "rubric-2026-12-09.2",
+    "fieldScope": "field-scope-2026-12-09.1"
+  },
+  "runs": [
+    {
+      "name": "sim-heldout-p0",
+      "dir": "retained-edit-docs/sim-heldout-p0",
+      "manifest": {
+        "startedAt": "2026-12-09T09:40:33.751Z",
+        "codeSha": "5cd5bae77c193be60d94627b3d8ad0467bec12f0",
+        "dataset": {
+          "name": "heldout",
+          "version": "heldout-2026-12-09.1",
+          "hash": "489b75f61ca335bcdda536b351ce9627d92808e2920c00f61fc8278973fcb326"
+        },
+        "rubric": "rubric-2026-12-09.1",
+        "pipeline": {
+          "id": "p0",
+          "pipeline": "p0-09b7ee2",
+          "prompt": "prompt-2026-12-08.4-i18n",
+          "catalog": "catalog-2026-12-08.1"
+        },
+        "model": {
+          "driver": "simulated",
+          "model": "simulated-rules",
+          "revision": "rules-2026-12-08.1",
+          "simulated": true
+        },
+        "label": "simulated",
+        "settings": {
+          "maxTokens": 6000,
+          "temperature": 0.2,
+          "responseFormat": "json_object",
+          "timeoutMs": 120000,
+          "review": "off",
+          "requestExtra": null,
+          "p1PageConcurrency": 3
+        },
+        "pricing": {
+          "inputYenPerMTok": 0,
+          "outputYenPerMTok": 0
+        },
+        "repeat": 1,
+        "only": null,
+        "host": {
+          "node": "v22.23.5",
+          "platform": "linux"
+        }
+      },
+      "rows": [
+        {
+          "id": "HE01",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE02",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE03",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE04",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE05",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE06",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE07",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE08",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE09",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE10",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE11",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE12",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE13",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE14",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE15",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE16",
+          "status": "error",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 11,
+        "v2Pass": 11,
+        "rescored": 8,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    },
+    {
+      "name": "sim-heldout-p1",
+      "dir": "retained-edit-docs/sim-heldout-p1",
+      "manifest": {
+        "startedAt": "2026-12-09T09:40:46.338Z",
+        "codeSha": "5cd5bae77c193be60d94627b3d8ad0467bec12f0",
+        "dataset": {
+          "name": "heldout",
+          "version": "heldout-2026-12-09.1",
+          "hash": "489b75f61ca335bcdda536b351ce9627d92808e2920c00f61fc8278973fcb326"
+        },
+        "rubric": "rubric-2026-12-09.1",
+        "pipeline": {
+          "id": "p1",
+          "pipeline": "p1-2026-12-09.6",
+          "prompt": "p1-prompt-2026-12-09.1",
+          "editPrompt": "p1-edit-2026-12-09.1",
+          "guidance": "guidance-2026-12-09.2",
+          "catalog": "catalog-2026-12-08.1"
+        },
+        "model": {
+          "driver": "simulated",
+          "model": "simulated-rules",
+          "revision": "rules-2026-12-08.1",
+          "simulated": true
+        },
+        "label": "simulated",
+        "settings": {
+          "maxTokens": 6000,
+          "temperature": 0.2,
+          "responseFormat": "json_object",
+          "timeoutMs": 120000,
+          "review": "off",
+          "requestExtra": null,
+          "p1PageConcurrency": 3
+        },
+        "pricing": {
+          "inputYenPerMTok": 0,
+          "outputYenPerMTok": 0
+        },
+        "repeat": 1,
+        "only": null,
+        "host": {
+          "node": "v22.23.5",
+          "platform": "linux"
+        }
+      },
+      "rows": [
+        {
+          "id": "HE01",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE02",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE03",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE04",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE05",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE06",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE07",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE08",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE09",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE10",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE11",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE12",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE13",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE14",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE15",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE16",
+          "status": "error",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 11,
+        "v2Pass": 11,
+        "rescored": 8,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    },
+    {
+      "name": "sim-heldout-p1r",
+      "dir": "retained-edit-docs/sim-heldout-p1r",
+      "manifest": {
+        "startedAt": "2026-12-09T09:41:06.913Z",
+        "codeSha": "5cd5bae77c193be60d94627b3d8ad0467bec12f0",
+        "dataset": {
+          "name": "heldout",
+          "version": "heldout-2026-12-09.1",
+          "hash": "489b75f61ca335bcdda536b351ce9627d92808e2920c00f61fc8278973fcb326"
+        },
+        "rubric": "rubric-2026-12-09.1",
+        "pipeline": {
+          "id": "p1+review",
+          "pipeline": "p1-2026-12-09.6",
+          "prompt": "p1-prompt-2026-12-09.1",
+          "editPrompt": "p1-edit-2026-12-09.1",
+          "guidance": "guidance-2026-12-09.2",
+          "catalog": "catalog-2026-12-08.1",
+          "review": "review-2026-12-09.1"
+        },
+        "model": {
+          "driver": "simulated",
+          "model": "simulated-rules",
+          "revision": "rules-2026-12-08.1",
+          "simulated": true
+        },
+        "label": "simulated",
+        "settings": {
+          "maxTokens": 6000,
+          "temperature": 0.2,
+          "responseFormat": "json_object",
+          "timeoutMs": 120000,
+          "review": "on",
+          "requestExtra": null,
+          "p1PageConcurrency": 3
+        },
+        "pricing": {
+          "inputYenPerMTok": 0,
+          "outputYenPerMTok": 0
+        },
+        "repeat": 1,
+        "only": null,
+        "host": {
+          "node": "v22.23.5",
+          "platform": "linux"
+        }
+      },
+      "rows": [
+        {
+          "id": "HE01",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE02",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE03",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE04",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE05",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE06",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE07",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE08",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE09",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE10",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE11",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE12",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE13",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE14",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE15",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE16",
+          "status": "error",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 11,
+        "v2Pass": 11,
+        "rescored": 8,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    },
+    {
+      "name": "sim-dev-p0",
+      "dir": "retained-edit-docs/sim-dev-p0",
+      "manifest": {
+        "startedAt": "2026-12-09T09:41:58.761Z",
+        "codeSha": "5cd5bae77c193be60d94627b3d8ad0467bec12f0",
+        "dataset": {
+          "name": "dev",
+          "version": "dev-2026-12-09.1",
+          "hash": "4ad5c68b072c2e08ce2c8d3fc406d0e7dd867a33b10922b7506c3e1cc5b1fcba"
+        },
+        "rubric": "rubric-2026-12-09.1",
+        "pipeline": {
+          "id": "p0",
+          "pipeline": "p0-09b7ee2",
+          "prompt": "prompt-2026-12-08.4-i18n",
+          "catalog": "catalog-2026-12-08.1"
+        },
+        "model": {
+          "driver": "simulated",
+          "model": "simulated-rules",
+          "revision": "rules-2026-12-08.1",
+          "simulated": true
+        },
+        "label": "simulated",
+        "settings": {
+          "maxTokens": 6000,
+          "temperature": 0.2,
+          "responseFormat": "json_object",
+          "timeoutMs": 120000,
+          "review": "off",
+          "requestExtra": null,
+          "p1PageConcurrency": 3
+        },
+        "pricing": {
+          "inputYenPerMTok": 0,
+          "outputYenPerMTok": 0
+        },
+        "repeat": 1,
+        "only": null,
+        "host": {
+          "node": "v22.23.5",
+          "platform": "linux"
+        }
+      },
+      "rows": [
+        {
+          "id": "DE14",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "DE15",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "DE16",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E01",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E02",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E03",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E04",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E05",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E06",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E07",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E08",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E09",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E10",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E11",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E12",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E13",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 15,
+        "v2Pass": 15,
+        "rescored": 13,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    },
+    {
+      "name": "sim-dev-p1",
+      "dir": "retained-edit-docs/sim-dev-p1",
+      "manifest": {
+        "startedAt": "2026-12-09T09:42:12.317Z",
+        "codeSha": "5cd5bae77c193be60d94627b3d8ad0467bec12f0",
+        "dataset": {
+          "name": "dev",
+          "version": "dev-2026-12-09.1",
+          "hash": "4ad5c68b072c2e08ce2c8d3fc406d0e7dd867a33b10922b7506c3e1cc5b1fcba"
+        },
+        "rubric": "rubric-2026-12-09.1",
+        "pipeline": {
+          "id": "p1",
+          "pipeline": "p1-2026-12-09.6",
+          "prompt": "p1-prompt-2026-12-09.1",
+          "editPrompt": "p1-edit-2026-12-09.1",
+          "guidance": "guidance-2026-12-09.2",
+          "catalog": "catalog-2026-12-08.1"
+        },
+        "model": {
+          "driver": "simulated",
+          "model": "simulated-rules",
+          "revision": "rules-2026-12-08.1",
+          "simulated": true
+        },
+        "label": "simulated",
+        "settings": {
+          "maxTokens": 6000,
+          "temperature": 0.2,
+          "responseFormat": "json_object",
+          "timeoutMs": 120000,
+          "review": "off",
+          "requestExtra": null,
+          "p1PageConcurrency": 3
+        },
+        "pricing": {
+          "inputYenPerMTok": 0,
+          "outputYenPerMTok": 0
+        },
+        "repeat": 1,
+        "only": null,
+        "host": {
+          "node": "v22.23.5",
+          "platform": "linux"
+        }
+      },
+      "rows": [
+        {
+          "id": "DE14",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "DE15",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "DE16",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E01",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E02",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E03",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E04",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E05",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E06",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E07",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E08",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E09",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E10",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E11",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E12",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E13",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 15,
+        "v2Pass": 15,
+        "rescored": 13,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    },
+    {
+      "name": "sim-dev-p1r",
+      "dir": "retained-edit-docs/sim-dev-p1r",
+      "manifest": {
+        "startedAt": "2026-12-09T09:42:39.727Z",
+        "codeSha": "5cd5bae77c193be60d94627b3d8ad0467bec12f0",
+        "dataset": {
+          "name": "dev",
+          "version": "dev-2026-12-09.1",
+          "hash": "4ad5c68b072c2e08ce2c8d3fc406d0e7dd867a33b10922b7506c3e1cc5b1fcba"
+        },
+        "rubric": "rubric-2026-12-09.1",
+        "pipeline": {
+          "id": "p1+review",
+          "pipeline": "p1-2026-12-09.6",
+          "prompt": "p1-prompt-2026-12-09.1",
+          "editPrompt": "p1-edit-2026-12-09.1",
+          "guidance": "guidance-2026-12-09.2",
+          "catalog": "catalog-2026-12-08.1",
+          "review": "review-2026-12-09.1"
+        },
+        "model": {
+          "driver": "simulated",
+          "model": "simulated-rules",
+          "revision": "rules-2026-12-08.1",
+          "simulated": true
+        },
+        "label": "simulated",
+        "settings": {
+          "maxTokens": 6000,
+          "temperature": 0.2,
+          "responseFormat": "json_object",
+          "timeoutMs": 120000,
+          "review": "on",
+          "requestExtra": null,
+          "p1PageConcurrency": 3
+        },
+        "pricing": {
+          "inputYenPerMTok": 0,
+          "outputYenPerMTok": 0
+        },
+        "repeat": 1,
+        "only": null,
+        "host": {
+          "node": "v22.23.5",
+          "platform": "linux"
+        }
+      },
+      "rows": [
+        {
+          "id": "DE14",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "DE15",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "DE16",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E01",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E02",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E03",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E04",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E05",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E06",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E07",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E08",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E09",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E10",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E11",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E12",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E13",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 15,
+        "v2Pass": 15,
+        "rescored": 13,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    },
+    {
+      "name": "local-heldout-p0-5d3ebb5",
+      "dir": "retained-edit-docs/local-heldout-p0-5d3ebb5",
+      "manifest": null,
+      "rows": [
+        {
+          "id": "HE01",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE02",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE03",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE04",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE05",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE06",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE07",
+          "status": "error",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE08",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE09",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE10",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE11",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE12",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE13",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE14",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE15",
+          "status": "error",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment・failure_recovery",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE16",
+          "status": "error",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 6,
+        "v2Pass": 6,
+        "rescored": 3,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    },
+    {
+      "name": "local-heldout-p1-1b27d68",
+      "dir": "retained-edit-docs/local-heldout-p1-1b27d68",
+      "manifest": {
+        "startedAt": "2026-12-09T06:57:00.288Z",
+        "codeSha": "1b27d68c5ed87c7c61b6aaa002acaec54dad49b0",
+        "dataset": {
+          "name": "heldout",
+          "version": "heldout-2026-12-09.1",
+          "hash": "489b75f61ca335bcdda536b351ce9627d92808e2920c00f61fc8278973fcb326"
+        },
+        "rubric": "rubric-2026-12-09.1",
+        "pipeline": {
+          "id": "p1",
+          "pipeline": "p1-2026-12-09.2",
+          "prompt": "p1-prompt-2026-12-09.1",
+          "editPrompt": "p1-edit-2026-12-09.1",
+          "guidance": "guidance-2026-12-09.2",
+          "catalog": "catalog-2026-12-08.1"
+        },
+        "model": {
+          "driver": "openai_compatible",
+          "model": "Qwen3-1.7B-Q8_0",
+          "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+          "simulated": false
+        },
+        "label": "local-real-model",
+        "settings": {
+          "maxTokens": 2048,
+          "temperature": 0.2,
+          "responseFormat": "json_object",
+          "timeoutMs": 290000,
+          "review": "off",
+          "pipeline": "p0",
+          "p1PageConcurrency": 1
+        },
+        "pricing": {
+          "inputYenPerMTok": 0,
+          "outputYenPerMTok": 0
+        },
+        "repeat": 1,
+        "only": [
+          "HE01",
+          "HE02",
+          "HE03",
+          "HE04",
+          "HE05",
+          "HE06",
+          "HE07",
+          "HE08",
+          "HE09",
+          "HE10",
+          "HE11",
+          "HE12",
+          "HE13",
+          "HE14",
+          "HE15",
+          "HE16"
+        ],
+        "host": {
+          "node": "v22.23.5",
+          "platform": "linux"
+        }
+      },
+      "rows": [
+        {
+          "id": "HE01",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE02",
+          "status": "refused",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE03",
+          "status": "refused",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE04",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE05",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE06",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE07",
+          "status": "error",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE08",
+          "status": "refused",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE09",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE10",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE11",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE12",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE13",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE14",
+          "status": "error",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE15",
+          "status": "error",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment・failure_recovery",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE16",
+          "status": "error",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 7,
+        "v2Pass": 7,
+        "rescored": 5,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    },
+    {
+      "name": "local-heldout-p1-7865d24",
+      "dir": "retained-edit-docs/local-heldout-p1-7865d24",
+      "manifest": {
+        "startedAt": "2026-12-09T07:57:28.217Z",
+        "codeSha": "7865d247bb3ab82088eb7b0146003ba1d48a9cc0",
+        "dataset": {
+          "name": "heldout",
+          "version": "heldout-2026-12-09.1",
+          "hash": "489b75f61ca335bcdda536b351ce9627d92808e2920c00f61fc8278973fcb326"
+        },
+        "rubric": "rubric-2026-12-09.1",
+        "pipeline": {
+          "id": "p1",
+          "pipeline": "p1-2026-12-09.3",
+          "prompt": "p1-prompt-2026-12-09.1",
+          "editPrompt": "p1-edit-2026-12-09.1",
+          "guidance": "guidance-2026-12-09.2",
+          "catalog": "catalog-2026-12-08.1"
+        },
+        "model": {
+          "driver": "openai_compatible",
+          "model": "Qwen3-1.7B-Q8_0",
+          "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+          "simulated": false
+        },
+        "label": "local-real-model",
+        "settings": {
+          "maxTokens": 2048,
+          "temperature": 0.2,
+          "responseFormat": "json_object",
+          "timeoutMs": 290000,
+          "review": "off",
+          "requestExtra": null,
+          "p1PageConcurrency": 1
+        },
+        "pricing": {
+          "inputYenPerMTok": 0,
+          "outputYenPerMTok": 0
+        },
+        "repeat": 1,
+        "only": [
+          "HE01",
+          "HE02",
+          "HE03",
+          "HE04",
+          "HE05",
+          "HE06",
+          "HE07",
+          "HE08",
+          "HE09",
+          "HE10",
+          "HE11",
+          "HE12",
+          "HE13",
+          "HE14",
+          "HE15",
+          "HE16"
+        ],
+        "host": {
+          "node": "v22.23.5",
+          "platform": "linux"
+        }
+      },
+      "rows": [
+        {
+          "id": "HE01",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE02",
+          "status": "refused",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE03",
+          "status": "refused",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE04",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE05",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE06",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE07",
+          "status": "refused",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE08",
+          "status": "refused",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE09",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE10",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE11",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE12",
+          "status": "refused",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE13",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "HE14",
+          "status": "needs_input",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE15",
+          "status": "error",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment・failure_recovery",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "HE16",
+          "status": "error",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 8,
+        "v2Pass": 8,
+        "rescored": 5,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    },
+    {
+      "name": "local-dev-p1-f25390f",
+      "dir": "retained-edit-docs/local-dev-p1-f25390f",
+      "manifest": {
+        "startedAt": "2026-12-09T07:39:18.632Z",
+        "codeSha": "f25390fccada14f3b9202966032c2138771e2bac",
+        "dataset": {
+          "name": "dev",
+          "version": "dev-2026-12-09.1",
+          "hash": "4ad5c68b072c2e08ce2c8d3fc406d0e7dd867a33b10922b7506c3e1cc5b1fcba"
+        },
+        "rubric": "rubric-2026-12-09.1",
+        "pipeline": {
+          "id": "p1",
+          "pipeline": "p1-2026-12-09.3",
+          "prompt": "p1-prompt-2026-12-09.1",
+          "editPrompt": "p1-edit-2026-12-09.1",
+          "guidance": "guidance-2026-12-09.2",
+          "catalog": "catalog-2026-12-08.1"
+        },
+        "model": {
+          "driver": "openai_compatible",
+          "model": "Qwen3-1.7B-Q8_0",
+          "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+          "simulated": false
+        },
+        "label": "local-real-model",
+        "settings": {
+          "maxTokens": 2048,
+          "temperature": 0.2,
+          "responseFormat": "json_object",
+          "timeoutMs": 290000,
+          "review": "off",
+          "requestExtra": null,
+          "p1PageConcurrency": 1
+        },
+        "pricing": {
+          "inputYenPerMTok": 0,
+          "outputYenPerMTok": 0
+        },
+        "repeat": 1,
+        "only": [
+          "E01",
+          "E02",
+          "E03",
+          "E04",
+          "E05",
+          "E06",
+          "E07",
+          "E08",
+          "E09",
+          "E10",
+          "E11",
+          "E12",
+          "E13",
+          "DE14",
+          "DE15",
+          "DE16"
+        ],
+        "host": {
+          "node": "v22.23.5",
+          "platform": "linux"
+        }
+      },
+      "rows": [
+        {
+          "id": "DE14",
+          "status": "refused",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "DE15",
+          "status": "refused",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "DE16",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E01",
+          "status": "error",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E02",
+          "status": "refused",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E03",
+          "status": "error",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E04",
+          "status": "applied",
+          "recordedPass": false,
+          "v1Pass": false,
+          "v1MatchesRecord": true,
+          "v2Pass": false,
+          "v2Failed": "fulfillment・target_only",
+          "unrelatedV2": "無関係な変更 1 件: 「資料請求」に事例「施工事例」を追加（1番目）（section:sec_cases000001）",
+          "note": ""
+        },
+        {
+          "id": "E05",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E06",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E07",
+          "status": "needs_input",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E08",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E09",
+          "status": "applied",
+          "recordedPass": true,
+          "v1Pass": true,
+          "v1MatchesRecord": true,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E10",
+          "status": "error",
+          "recordedPass": false,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E11",
+          "status": "error",
+          "recordedPass": true,
+          "v1Pass": null,
+          "v1MatchesRecord": null,
+          "v2Pass": true,
+          "v2Failed": "—",
+          "unrelatedV2": null,
+          "note": "変更なし（v1・v2 同じ）"
+        },
+        {
+          "id": "E12",
+          "status": "applied",
+          "recordedPass": false,
+          "v1Pass": false,
+          "v1MatchesRecord": true,
+          "v2Pass": false,
+          "v2Failed": "fulfillment",
+          "unrelatedV2": null,
+          "note": ""
+        },
+        {
+          "id": "E13",
+          "status": "applied",
+          "recordedPass": false,
+          "v1Pass": false,
+          "v1MatchesRecord": true,
+          "v2Pass": false,
+          "v2Failed": "fulfillment・target_only",
+          "unrelatedV2": "無関係な変更 1 件: ページ「R1 のある空間」のタイトルを変更（page:pg_prod000001.title）",
+          "note": ""
+        }
+      ],
+      "summary": {
+        "edits": 16,
+        "recordedPass": 4,
+        "v2Pass": 4,
+        "rescored": 6,
+        "missingDocs": [],
+        "v1Mismatch": [],
+        "newlyFailed": []
+      }
+    }
+  ]
+}

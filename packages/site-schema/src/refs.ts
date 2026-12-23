@@ -17,12 +17,19 @@ export function collectAssetRefs(doc: SiteDocument): AssetUse[] {
     if (ref) out.push({ assetId: ref.assetId, version: ref.version, ...use });
   };
   push(doc.theme.logo, { location: 'ロゴ' });
+  push(doc.theme.icon, { location: 'サイトのアイコン' });
   for (const page of doc.pages) {
     const at = { pageId: page.id, pageTitle: page.title };
     push(page.scene?.model?.asset, { ...at, location: '3Dモデル' });
     push(page.scene?.fallbackImage, { ...at, location: '3Dの代替画像' });
+    for (const o of page.scene?.objects ?? []) {
+      if (o.source.kind === 'model') push(o.source.asset, { ...at, location: '3Dの物' });
+      push(o.image, { ...at, location: '3Dの物に貼る画像' });
+    }
     for (const s of page.sections) {
       const sec = { ...at, sectionId: s.id };
+      if (s.style?.background?.kind === 'image')
+        push(s.style.background.asset, { ...sec, location: '背景の画像' });
       if (s.type === 'hero') push(s.props.media, { ...sec, location: 'メインビジュアル' });
       if (s.type === 'gallery')
         s.props.images.forEach((img) => push(img.asset, { ...sec, location: 'ギャラリー' }));

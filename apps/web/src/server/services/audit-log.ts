@@ -1,13 +1,21 @@
-import { and, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
+import { assertFeature, loadEntitlements } from '../billing/entitlements';
+import { hasAi } from '../config';
+import { csvCell } from '../csv';
+import { exactTime, readExactTime } from '../db/exact-time';
 import { auditEvents, sites } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { AppError, badRequest } from '../errors';
+import { badRequest } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { inOrg, requirePermission, type OrgContext } from './context';
 
 /**
  * 監査履歴の閲覧と書き出し（M09）。組織の所有者・管理者（audit.view）だけが見られる。
  * 記録そのものは audit.ts の recordAudit が業務処理と同じトランザクションで行う。
+ *
+ * Viewing and exporting need the plan feature `auditLog` (T-97). Entries are recorded on every plan. After a downgrade
+ * the entries of the time with the feature stay readable, newer ones do not.
  */
 
 /** 操作の表示名。ここにない操作は分類の名前と操作のコードで表示する */
@@ -16,6 +24,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'org.update': '組織の名前・URLを変更',
   'org.approval.require': '公開に承認を必須にした',
   'org.approval.optional': '公開の承認を任意にした',
+  'org.two_factor.require': '2段階認証を必須にした',
+  'org.two_factor.optional': '2段階認証を任意にした',
   'org.export.request': 'データの書き出しを依頼',
   'org.export.download': '書き出したデータをダウンロード',
   'org.deletion.request': '組織の削除を申請',
@@ -24,6 +34,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'member.invite_revoke': '招待を取り消し',
   'member.join': '招待から参加',
   'member.role_change': 'メンバーの役割を変更',
+  'member.rename': 'メンバーが名前を変更',
   'member.remove': 'メンバーを外した',
   'member.withdrawn': 'メンバーが退会',
   'site.create': 'サイトを作成',
@@ -54,7 +65,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'fact.update': '事業情報を変更',
   'fact.delete': '事業情報を削除',
   'fact.verified': '事業情報を確認済みにした',
-  'fact.rejected': '事業情報を差し戻し',
+  'fact.rejected': '事業情報を却下',
   'fact.unverified': '事業情報を未確認に戻した',
   'domain.add': '独自ドメインを追加',
   'domain.verify': '独自ドメインを確認',
@@ -76,10 +87,60 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'billing.plan_change_requested': 'プランの変更を依頼',
   'billing.cancel_requested': '解約を申請',
   'billing.cancel_withdrawn': '解約を取り消し',
+  'billing.plan_change_withdrawn': 'プランの変更の予約を取り消し',
+  'billing.after_end_changed': '契約が終わった後の扱いを変更',
+  'billing.continued_free': 'Freeプランで利用を継続',
+  'billing.synced': '契約の状態を決済サービスに合わせて更新',
+  'billing.duplicate_canceled': '重複した申し込みを取り消して返金',
+  'billing.manual_plan_granted': '個別の契約を設定',
+  'billing.manual_plan_revoked': '個別の契約を終了',
+  'billing.limits_set': '個別の契約の上限を変更',
+  'billing.operator_reconciled': '運営者が契約の状態を照合',
+  'billing.purged': '保持期間の後にサイト・素材を削除',
   'ai.run.requested': 'AIに依頼',
   'ai.run.cancelled': 'AIの処理を中止',
-  'forms.settings': '問い合わせの設定を変更',
-  'forms.submission_deleted': '問い合わせの受信内容を削除',
+  'forms.settings': 'フォームの設定を変更',
+  'forms.address_asked': 'フォームの通知先に確認メールを送信',
+  'forms.address_accepted': 'フォームの通知先が受け取りを承諾',
+  'forms.address_declined': 'フォームの通知先が受け取りを拒否',
+  'forms.submission_deleted': 'フォームの受信内容を削除',
+  'support.created': 'サポートに問い合わせ',
+  'support.operator_replied': 'サポートが返信',
+  'support.closed': 'サポートへの問い合わせを終了',
+  'org.deletion.blocked': '組織の削除を中止（削除できない理由あり）',
+  'site.review.outdated': '承認の依頼が無効になった',
+  'site.restore.request': '前の公開版に戻す承認を依頼',
+  'share.grant': '限定共有の閲覧を開始',
+  'domain.released': '独自ドメインの登録を解除（別の組織が所有を確認）',
+  'fact_sync.create': '事業情報の変更の反映案を作成',
+  'fact_sync.apply': '事業情報の変更を反映',
+  'fact_sync.auto_apply': '事業情報の変更を自動で反映',
+  'fact_sync.dismiss': '事業情報の反映を見送り',
+  'fact_sync.revert': '事業情報の反映を取り消し',
+  'fact_sync.settings': '自動で反映する事業情報を変更',
+  'insight.applied': '改善案を下書きに適用',
+  'ai.proposal.applied': 'AIの提案を適用',
+  'ai.proposal.discarded': 'AIの提案を破棄',
+  'ai.usage_reconciled': 'AIの利用額を照合',
+  'forms.delivery_retry': 'フォームの通知を再送',
+  'forms.document_refresh': '配布する資料を最新の版に更新',
+  'forms.webhook_secret_rotated': 'CRM連携の署名の鍵を作り直した',
+  'forms.webhook_paused': 'CRMへの送信を一時停止',
+  'forms.webhook_resumed': 'CRMへの送信を再開',
+  'analytics.settings': 'アクセス集計の設定を変更',
+  'search.authorized': 'Google Search Consoleと接続',
+  'search.property_chosen': 'Google Search Consoleの対象サイトを選択',
+  'search.disconnected': 'Google Search Consoleの接続を解除',
+  'extension.register': '拡張を登録',
+  'extension.version_submit': '拡張の新しい版を提出',
+  'extension.secret_rotate': '拡張の署名の鍵を作り直した',
+  'extension.suspend': '拡張の版を停止',
+  'extension.unsuspend': '拡張の版の停止を解除',
+  'extension.approve': '拡張の版を承認',
+  'extension.reject': '拡張の版を却下',
+  'extension.delist': '拡張をカタログから外した',
+  'extension.relist': '拡張をカタログに戻した',
+  'extension.delivery_retry': '拡張へのイベントを再送',
   'user.password_reset': 'パスワードを再設定',
 };
 
@@ -89,7 +150,7 @@ export const AUDIT_CATEGORIES = {
   member: { label: 'メンバー', prefixes: ['member.'] },
   edit: {
     label: '下書きの編集',
-    prefixes: ['site.revision.', 'site.create', 'site.update', 'site.subdomain.'],
+    prefixes: ['site.revision.', 'site.create', 'site.update', 'site.subdomain.', 'insight.'],
   },
   review: { label: '承認', prefixes: ['site.review.'] },
   publish: { label: '公開', prefixes: ['site.publish', 'share.'] },
@@ -98,8 +159,8 @@ export const AUDIT_CATEGORIES = {
   domain: { label: 'ドメイン', prefixes: ['domain.'] },
   extension: { label: '拡張', prefixes: ['extension.'] },
   billing: { label: '契約・請求', prefixes: ['billing.'] },
-  ai: { label: 'AI', prefixes: ['ai.', 'insight.'] },
-  forms: { label: '問い合わせ', prefixes: ['forms.'] },
+  ai: { label: 'AI', prefixes: ['ai.'] },
+  forms: { label: 'フォーム', prefixes: ['forms.'] },
 } as const;
 export type AuditCategory = keyof typeof AUDIT_CATEGORIES;
 
@@ -114,7 +175,7 @@ export function auditActionLabel(action: string): string {
 
 const DATE = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, '日付は YYYY-MM-DD で指定してください')
+  .regex(/^\d{4}-\d{2}-\d{2}$/, rule('date_format'))
   .optional();
 
 const AuditQuery = z.object({
@@ -149,13 +210,13 @@ export interface AuditEventView {
 
 const jstStart = (d: string) => new Date(`${d}T00:00:00+09:00`);
 
-function encodeCursor(createdAt: Date, id: string) {
-  return Buffer.from(`${createdAt.toISOString()}|${id}`).toString('base64url');
+function encodeCursor(at: string, id: string) {
+  return Buffer.from(`${at}|${id}`).toString('base64url');
 }
 function decodeCursor(cursor: string): { at: string; id: string } {
-  const [at, id] = Buffer.from(cursor, 'base64url').toString().split('|');
-  if (!at || !id || Number.isNaN(Date.parse(at)) || !/^[0-9a-f-]{36}$/.test(id))
-    throw badRequest('続きの位置が正しくありません');
+  const [time, id] = Buffer.from(cursor, 'base64url').toString().split('|');
+  const at = readExactTime(time ?? '');
+  if (!at || !id || !/^[0-9a-f-]{36}$/.test(id)) throw badRequest('続きの位置が正しくありません');
   return { at, id };
 }
 
@@ -163,7 +224,9 @@ function conditions(ctx: OrgContext, q: z.output<typeof AuditQuery>): SQL[] {
   const where: SQL[] = [eq(auditEvents.orgId, ctx.orgId)];
   if (q.category) {
     const prefixes = AUDIT_CATEGORIES[q.category].prefixes;
-    where.push(or(...prefixes.map((p) => like(auditEvents.action, `${p}%`)))!);
+    // Not LIKE: under row level security PostgreSQL only trusts leakproof operators such as ^@
+    // with its statistics, and without them it reads the whole history of the organization
+    where.push(or(...prefixes.map((p) => sql`${auditEvents.action} ^@ ${p}`))!);
   }
   if (q.actorUserId) where.push(eq(auditEvents.actorUserId, q.actorUserId));
   if (q.siteId)
@@ -179,11 +242,20 @@ function conditions(ctx: OrgContext, q: z.output<typeof AuditQuery>): SQL[] {
     end.setUTCDate(end.getUTCDate() + 1);
     where.push(sql`${auditEvents.createdAt} < ${end.toISOString()}`);
   }
-  if (q.from && q.to && q.from > q.to) throw badRequest('開始日は終了日より前にしてください');
+  if (q.from && q.to && q.from > q.to) throw refusal(400, 'date_range');
   return where;
 }
 
 type Row = typeof auditEvents.$inferSelect;
+
+/** Entries after this time need a higher plan. null: everything is readable. @throws 402 `plan_feature` */
+async function readableUntil(tx: Tx, ctx: OrgContext): Promise<Date | null> {
+  const e = await loadEntitlements(tx, ctx.orgId);
+  if (e.features.auditLog) return null;
+  if (!e.auditLogUntil) assertFeature(e, 'auditLog');
+  return e.auditLogUntil;
+}
+const upTo = (until: Date | null) => (until ? lte(auditEvents.createdAt, until) : undefined);
 
 async function toViews(tx: Tx, ctx: OrgContext, rows: Row[]): Promise<AuditEventView[]> {
   const siteIds = [
@@ -230,6 +302,32 @@ async function toViews(tx: Tx, ctx: OrgContext, rows: Row[]): Promise<AuditEvent
   });
 }
 
+type Actor = { userId: string; name: string | null; email: string | null };
+
+/**
+ * 絞り込みの選択肢：この組織の履歴に出てくる担当者（記録時点の名前）。
+ * Jumps from person to person, backwards in the index (org_id, actor_user_id, created_at). A
+ * plain DISTINCT ON reads every event of the organization, for each page of the history.
+ * `until`: the end of what the plan lets the organization read.
+ */
+async function listActors(tx: Tx, orgId: string, until: Date | null): Promise<Actor[]> {
+  const readable = until ? sql`and created_at <= ${until.toISOString()}::timestamptz` : sql``;
+  const newestOf = (condition: SQL) => sql`
+    select actor_user_id, actor_name, actor_email from audit_events
+     where org_id = ${orgId}::uuid and ${condition} ${readable}
+     order by actor_user_id desc, created_at desc limit 1`;
+  const r = await tx.execute<Actor>(sql`
+    with recursive actors as (
+      (${newestOf(sql`actor_user_id is not null`)})
+      union all
+      select next.* from actors
+       cross join lateral (${newestOf(sql`actor_user_id < actors.actor_user_id`)}) next
+    )
+    select actor_user_id as "userId", actor_name as name, actor_email as email
+      from actors limit 500`);
+  return r.rows;
+}
+
 /** 監査履歴（新しい順）。続きは nextCursor で読む */
 export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
   requirePermission(ctx, 'audit.view');
@@ -242,43 +340,32 @@ export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
     );
   }
   return inOrg(ctx, async (tx) => {
+    const until = await readableUntil(tx, ctx);
     const rows = await tx
-      .select()
+      .select({
+        ...getTableColumns(auditEvents),
+        at: exactTime(auditEvents.createdAt),
+      })
       .from(auditEvents)
-      .where(and(...where))
+      .where(and(...where, upTo(until)))
       .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
     const last = page[page.length - 1];
-    // 絞り込みの選択肢：この組織の履歴に出てくる担当者（記録時点の名前）
-    const actors = await tx
-      .selectDistinctOn([auditEvents.actorUserId], {
-        userId: auditEvents.actorUserId,
-        name: auditEvents.actorName,
-        email: auditEvents.actorEmail,
-      })
-      .from(auditEvents)
-      .where(and(eq(auditEvents.orgId, ctx.orgId), sql`${auditEvents.actorUserId} is not null`))
-      .orderBy(auditEvents.actorUserId, desc(auditEvents.createdAt))
-      .limit(500);
     return {
       events: await toViews(tx, ctx, page),
-      nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
-      actors: actors.map((a) => ({ userId: a.userId!, name: a.name, email: a.email })),
-      categories: Object.entries(AUDIT_CATEGORIES).map(([key, c]) => ({ key, label: c.label })),
+      nextCursor: rows.length > q.limit && last ? encodeCursor(last.at, last.id) : null,
+      actors: await listActors(tx, ctx.orgId, until),
+      categories: Object.entries(AUDIT_CATEGORIES)
+        .filter(([key]) => key !== 'ai' || hasAi())
+        .map(([key, c]) => ({ key, label: c.label })),
+      readableUntil: until?.toISOString() ?? null,
     };
   });
 }
 
 /** CSV に書き出せる最大の行数。超えるときは期間などで絞ってもらう */
 export const AUDIT_CSV_MAX_ROWS = 20_000;
-
-/** 表計算ソフトで式として実行されないようにする（CSV インジェクション対策） */
-function cell(value: unknown): string {
-  let s = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 
 const jst = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo',
@@ -300,15 +387,11 @@ export async function auditEventsCsv(ctx: OrgContext, raw: unknown): Promise<str
     const found = await tx
       .select()
       .from(auditEvents)
-      .where(and(...where))
+      .where(and(...where, upTo(await readableUntil(tx, ctx))))
       .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
       .limit(AUDIT_CSV_MAX_ROWS + 1);
     if (found.length > AUDIT_CSV_MAX_ROWS)
-      throw new AppError(
-        422,
-        'too_many_rows',
-        `書き出せるのは ${AUDIT_CSV_MAX_ROWS.toLocaleString('ja-JP')} 件までです。期間や分類を絞ってください`,
-      );
+      throw refusal(422, 'too_many_rows', { max: AUDIT_CSV_MAX_ROWS });
     return toViews(tx, ctx, found);
   });
   const header = [
@@ -336,8 +419,8 @@ export async function auditEventsCsv(ctx: OrgContext, raw: unknown): Promise<str
       r.revisionNumber,
       JSON.stringify(r.data),
     ]
-      .map(cell)
+      .map(csvCell)
       .join(','),
   );
-  return `\uFEFF${[header.map(cell).join(','), ...lines].join('\r\n')}\r\n`;
+  return `\uFEFF${[header.map(csvCell).join(','), ...lines].join('\r\n')}\r\n`;
 }

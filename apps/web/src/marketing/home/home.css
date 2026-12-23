@@ -1,0 +1,227 @@
+/*
+ * The front page. Its first view fills the window; on computers scrolling steps back from it to the
+ * studio (Stage.tsx, which asks the same media query).
+ */
+.home-stage {
+  position: relative;
+  background: #000;
+}
+.home-stage__pin {
+  position: relative;
+  height: 100svh;
+  overflow: clip;
+}
+.home-stage__first {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  transform-origin: 0 0;
+}
+/* What voxigon draws of itself has the typefaces of these pages */
+:is(.home-stage, .home-pictures, .home-closing) .site-root {
+  background: none;
+}
+/* The file of the headlines has only their letters. In the studio people write others, and choose other typefaces */
+:is(.home-stage__first:not([data-changed]), .home-pictures, .home-closing) .site-root {
+  --site-heading-font: var(--mk-heading) !important;
+}
+:is(.home-stage [data-body-font='gothic'], .home-pictures, .home-closing) .site-root {
+  --site-body-font: var(--font-sans) !important;
+}
+/* The solid keeps clear of the headline. On low phones the text also moves together for it */
+@media (orientation: portrait) and (min-width: 641px) {
+  .home-stage__first .site-stage[data-upright] {
+    --room-margin: 72px 0 40px;
+  }
+}
+@media (max-width: 640px) and (max-height: 760px) {
+  .home-stage__first .site-stage[data-room] {
+    --room-margin: 64px 0 24px;
+  }
+  .home-stage__first .site-hero__sub {
+    margin-top: 0.9em !important;
+    line-height: 1.6;
+  }
+  .home-stage__first .site-actions {
+    margin-top: 22px;
+  }
+}
+.home-stage__studio,
+.home-stage__end {
+  display: none;
+}
+
+@media (min-width: 1024px) and (min-height: 560px) and (orientation: landscape) and (hover: hover) and (pointer: fine) and (scripting: enabled) {
+  .home-stage:not([data-mode='view']) {
+    /* The window, the way back (TRAVEL) and a moment to look around */
+    height: 250vh;
+  }
+  .home-stage:not([data-mode='view']) .home-stage__pin {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+  }
+  .home-stage:not([data-mode='view']) .home-stage__first {
+    height: 100vh;
+  }
+  .home-stage[data-mode='studio'] :is(.home-stage__studio, .home-stage__end) {
+    display: block;
+  }
+  .home-stage:not([data-mode='view']) + .home-editor {
+    display: none;
+  }
+}
+.home-stage[data-at='between'] :is(.home-stage__first, .home-stage__studio) {
+  will-change: transform;
+}
+
+/* ---- the studio ---- */
+.home-stage__studio {
+  position: absolute;
+  z-index: 1;
+  inset: 72px 24px 88px;
+  transform-origin: 0 0;
+}
+.home-stage__studio:focus {
+  outline: none;
+}
+.home-stage__studio:focus-visible::after {
+  border-color: var(--vx-select);
+}
+.home-stage__studio::after {
+  position: absolute;
+  z-index: 3;
+  inset: -1px;
+  border: 1px solid var(--vx-line);
+  border-radius: 11px;
+  content: '';
+  pointer-events: none;
+}
+.home-stage__studio > * {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: var(--vx-radius);
+}
+.home-stage:not([data-live]) .home-stage__studio > :not(.home-ghost) {
+  visibility: hidden;
+}
+/* While the first view lies over the page, the page keeps its own text back */
+.home-stage[data-live]:not([data-at='first']) .home-stage__first {
+  opacity: 0;
+  pointer-events: none;
+}
+.home-stage[data-live][data-at='open'] .home-stage__first {
+  visibility: hidden;
+}
+.home-stage[data-live] .home-stage__first .site-stage__layer {
+  opacity: 0;
+  transition: opacity 0.24s linear;
+}
+.home-stage[data-at='first'] .home-stage__studio .site-stage > .site-section {
+  visibility: hidden;
+}
+.home-stage .home-stage__studio .site-top {
+  opacity: var(--way, 1);
+}
+
+/* The outline of the studio, until the real one is there */
+.home-ghost {
+  display: grid;
+  grid-template: 48px minmax(0, 1fr) / 48px 256px minmax(0, 1fr) 280px;
+  background: var(--vx-bg);
+}
+.home-ghost i {
+  border: 0 solid var(--vx-line);
+}
+.home-ghost i:nth-child(1) {
+  grid-column: 1 / -1;
+  border-bottom-width: 1px;
+}
+.home-ghost i:nth-child(2),
+.home-ghost i:nth-child(3) {
+  border-right-width: 1px;
+}
+.home-ghost i:nth-child(4) {
+  grid-column: 4;
+  border-left-width: 1px;
+}
+
+/* ---- below the studio ---- */
+.home-stage__end {
+  position: absolute;
+  z-index: 0;
+  right: 24px;
+  bottom: 0;
+  left: 24px;
+  height: 88px;
+}
+.home-stage[data-mode='studio'] .home-stage__end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  /* Comes in with the last steps, when its place is free */
+  opacity: calc((var(--way, 0) - 0.92) * 12.5);
+}
+.home-stage:is([data-at='first'], [data-at='between']) .home-stage__end {
+  pointer-events: none;
+}
+.home-stage__end p {
+  margin: 0;
+  color: var(--vx-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.home-stage__end strong {
+  display: block;
+  color: var(--vx-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* ---- where the stage does not open the editor: a picture of it, at the size it has on a phone ---- */
+.home-editor [data-for='wide'] {
+  display: none;
+}
+.home-editor > a {
+  display: block;
+  margin: clamp(32px, 5vw, 56px) calc(var(--mk-pad) * -1) 0;
+  text-decoration: none;
+}
+.home-editor img {
+  display: block;
+  width: 100%;
+  max-width: 430px;
+  height: auto;
+  margin: 0 auto;
+  border: solid var(--vx-line);
+  border-width: 1px 0;
+}
+.home-editor .mk-button {
+  margin: 28px var(--mk-pad) 0;
+}
+@media (hover: hover) {
+  .home-editor > a:hover .mk-button {
+    border-color: var(--vx-text-2);
+  }
+}
+@media (min-width: 600px) {
+  .home-editor [data-for='phone'] {
+    display: none;
+  }
+  .home-editor [data-for='wide'] {
+    display: block;
+  }
+  .home-editor > a {
+    margin-inline: 0;
+  }
+  .home-editor img {
+    max-width: none;
+    border-width: 1px;
+    border-radius: var(--vx-radius);
+  }
+  .home-editor .mk-button {
+    margin-inline: 0;
+  }
+}

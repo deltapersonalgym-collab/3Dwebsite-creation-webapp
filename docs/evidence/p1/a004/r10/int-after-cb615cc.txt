@@ -1,0 +1,9 @@
+
+ RUN  v4.1.12 <リポジトリ>/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  28 passed | 341 skipped (369)
+   Start at  13:02:00
+   Duration  7.95s (transform 1.07s, setup 75ms, import 1.86s, tests 4.77s, environment 0ms)
+

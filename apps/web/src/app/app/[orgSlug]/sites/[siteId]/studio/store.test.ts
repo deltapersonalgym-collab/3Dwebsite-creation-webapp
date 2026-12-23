@@ -1,0 +1,906 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  applyOps,
+  createSection,
+  createStarterDocument,
+  overlappingTargets,
+  type EditOp,
+  type SiteDocument,
+  type Target,
+} from '@mirai/site-schema';
+import { ApiError } from '@/lib/api-client';
+import type { DraftPayload, EditResponse, RevisionMeta } from '../studio-types';
+import { share } from './share';
+import { EditorStore, type EditorApi, type EditorEvent } from './store';
+
+interface Rev extends RevisionMeta {
+  document: SiteDocument;
+  inverse: EditOp[];
+  targets: Target[];
+}
+
+/** Behaves like server/services/sites.ts, without a database. */
+class FakeServer implements EditorApi {
+  revs: Rev[] = [];
+  calls: string[] = [];
+  /** Runs before the next calls: throw to lose the request. */
+  before: (() => void)[] = [];
+  /** Runs after the next calls have been carried out: throw to lose the answer. */
+  after: (() => void)[] = [];
+
+  constructor(document: SiteDocument) {
+    this.add({ document, source: 'create' });
+  }
+  get head() {
+    return this.revs.at(-1)!;
+  }
+  private add(r: Partial<Rev> & Pick<Rev, 'document' | 'source'>): Rev {
+    const number = this.revs.length + 1;
+    const rev: Rev = {
+      id: `rev${number}`,
+      number,
+      summary: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      undoable: (r.inverse ?? []).length > 0,
+      undone: false,
+      undoOfRevisionId: null,
+      restoredFromRevisionId: null,
+      inverse: [],
+      targets: [],
+      ...r,
+    };
+    this.revs.push(rev);
+    return rev;
+  }
+  private answer(rev: Rev, changed = true): EditResponse {
+    return {
+      revision: { id: rev.id, number: rev.number },
+      document: structuredClone(rev.document),
+      changes: [],
+      changed,
+    };
+  }
+  private async call<T>(name: string, work: () => T): Promise<T> {
+    this.calls.push(name);
+    await Promise.resolve();
+    this.before.shift()?.();
+    const r = work();
+    this.after.shift()?.();
+    return r;
+  }
+  private base(id: string) {
+    if (id !== this.head.id) {
+      const since = this.revs.filter((r) => r.number > this.revs.find((x) => x.id === id)!.number);
+      throw new ApiError(409, 'revision_conflict', 'conflict', {
+        overlappingTargets: since.length ? ['somewhere'] : [],
+      });
+    }
+  }
+  edit = (b: { baseRevisionId: string; ops: EditOp[]; summary?: string }) =>
+    this.call(`edit ${b.summary ?? ''}`.trim(), () => {
+      this.base(b.baseRevisionId);
+      const r = applyOps(this.head.document, b.ops);
+      return this.answer(
+        this.add({
+          document: r.document,
+          source: 'manual',
+          inverse: r.inverse,
+          targets: r.targets,
+        }),
+      );
+    });
+  undo = (id: string, b: { baseRevisionId: string; force?: boolean }) =>
+    this.call(`undo ${id}`, () => {
+      this.base(b.baseRevisionId);
+      const target = this.revs.find((r) => r.id === id)!;
+      if (target.undone) throw new ApiError(409, 'already_undone', 'already undone', null);
+      const later = this.revs.filter((r) => r.number > target.number).flatMap((r) => r.targets);
+      if (!b.force && overlappingTargets(target.targets, later).length)
+        throw new ApiError(409, 'undo_conflict', 'overlap', null);
+      const r = applyOps(this.head.document, target.inverse);
+      target.undone = true;
+      return this.answer(
+        this.add({
+          document: r.document,
+          source: 'undo',
+          inverse: r.inverse,
+          targets: r.targets,
+          undoOfRevisionId: id,
+        }),
+      );
+    });
+  restore = (id: string, b: { baseRevisionId: string }) =>
+    this.call(`restore ${id}`, () => {
+      this.base(b.baseRevisionId);
+      const { document } = this.revs.find((r) => r.id === id)!;
+      return this.answer(this.add({ document, source: 'restore', restoredFromRevisionId: id }));
+    });
+  draft = () =>
+    this.call('draft', () => ({
+      site: { id: 's', name: 's' },
+      ...this.answer(this.head),
+      migratedFrom: null,
+    }));
+  revisions = async () => [...this.revs].reverse();
+
+  /** Another person saves something. */
+  other(ops: EditOp[], source: RevisionMeta['source'] = 'manual') {
+    const r = applyOps(this.head.document, ops);
+    return this.add({ document: r.document, source, inverse: r.inverse, targets: r.targets });
+  }
+}
+
+const start = () => createStarterDocument({ name: 'Test' });
+const doc0 = start();
+const home = doc0.pages[0]!;
+const hero = home.sections[0]!;
+const op = (props: Record<string, unknown>): EditOp[] => [
+  { op: 'update_section', pageId: home.id, sectionId: hero.id, changes: { props } } as EditOp,
+];
+const heading = (d: SiteDocument) =>
+  (d.pages[0]!.sections[0]!.props as { heading: string }).heading;
+const sub = (d: SiteDocument) =>
+  (d.pages[0]!.sections[0]!.props as { subheading?: string }).subheading;
+const lost = () => {
+  throw new ApiError(0, 'network', 'offline', null);
+};
+
+/** What a page of the server hands to the studio. */
+const draftOf = (rev: Rev): DraftPayload => ({
+  site: { id: 's', name: 's' },
+  revision: { id: rev.id, number: rev.number },
+  document: structuredClone(rev.document),
+  migratedFrom: null,
+});
+function open(server = new FakeServer(doc0)) {
+  const events: EditorEvent[] = [];
+  const store = new EditorStore(server, draftOf(server.head));
+  store.hear((e) => events.push(e));
+  return { server, store, events, types: () => events.map((e) => e.type) };
+}
+/** Lets everything that waits for an answer (not for a timer) finish. */
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+describe('saving', { timeout: 2_000 }, () => {
+  it('shows a change at once and saves it as one revision', async () => {
+    const { server, store } = open();
+    expect(store.commit(op({ heading: 'A' }), 'first')).toBe(true);
+    expect(heading(store.get().doc)).toBe('A');
+    expect(store.get().save).toBe('saving');
+    expect(store.get().head.number).toBe(1);
+    await settle();
+    expect(store.get().save).toBe('saved');
+    expect(store.get().head.number).toBe(2);
+    expect(server.calls).toEqual(['edit first']);
+  });
+
+  it('sends changes one after the other, in order', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }), 'a');
+    store.commit(op({ heading: 'B' }), 'b');
+    store.commit(op({ subheading: 'C' }), 'c');
+    expect(server.calls).toEqual(['edit a']);
+    await settle();
+    expect(server.calls).toEqual(['edit a', 'edit b', 'edit c']);
+    expect(heading(server.head.document)).toBe('B');
+    expect(store.get().doc).toEqual(server.head.document);
+  });
+
+  it('does not save what changes nothing', async () => {
+    const { server, store } = open();
+    expect(store.commit(op({ heading: heading(doc0) }))).toBe(true);
+    await settle();
+    expect(server.calls).toEqual([]);
+    expect(store.get().canUndo).toBe(false);
+  });
+
+  it('refuses what breaks the document and says so', async () => {
+    const { server, store, types } = open();
+    expect(store.commit(op({ heading: '' }))).toBe(false);
+    await settle();
+    expect(heading(store.get().doc)).toBe(heading(doc0));
+    expect(types()).toEqual(['invalid']);
+    expect(server.calls).toEqual([]);
+  });
+
+  it('keeps a change the connection lost and sends it again', async () => {
+    const { server, store } = open();
+    server.before = [lost, lost];
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    expect(store.get().save).toBe('offline');
+    expect(heading(store.get().doc)).toBe('A');
+    store.commit(op({ subheading: 'B' }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(store.get().save).toBe('offline');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(store.get().save).toBe('saved');
+    expect(heading(server.head.document)).toBe('A');
+    expect(sub(server.head.document)).toBe('B');
+    expect(server.head.number).toBe(3);
+  });
+
+  it('sends waiting changes right away when asked', async () => {
+    const { server, store } = open();
+    server.before = [lost];
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    expect(await store.flush()).toBe(false);
+    store.retry();
+    expect(await store.flush()).toBe(true);
+    expect(server.head.number).toBe(2);
+  });
+
+  it('notices that a change arrived although the answer did not', async () => {
+    const { server, store, events } = open();
+    server.after = [lost];
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    expect(store.get().save).toBe('offline');
+    store.retry();
+    await settle();
+    expect(store.get().save).toBe('saved');
+    expect(server.head.number).toBe(2);
+    expect(store.get().head.number).toBe(2);
+    expect(events).toEqual([]);
+    await store.undo();
+    await settle();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+  });
+
+  it('takes back a change the server refuses and keeps the ones after it', async () => {
+    const { server, store, types } = open();
+    server.before = [
+      () => {
+        throw new ApiError(409, 'brand_locked', 'locked', null);
+      },
+    ];
+    store.commit(op({ heading: 'A' }));
+    store.commit(op({ subheading: 'B' }));
+    await settle();
+    expect(types()).toEqual(['refused']);
+    expect(heading(store.get().doc)).toBe(heading(doc0));
+    expect(sub(store.get().doc)).toBe('B');
+    expect(server.head.number).toBe(2);
+    expect(store.get().save).toBe('saved');
+  });
+
+  it('waits for a new login and goes on afterwards', async () => {
+    const { server, store } = open();
+    server.before = [
+      () => {
+        throw new ApiError(401, 'unauthorized', 'login', null);
+      },
+    ];
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    expect(store.get().save).toBe('signedOut');
+    store.retry();
+    await settle();
+    expect(store.get().save).toBe('saved');
+    expect(heading(server.head.document)).toBe('A');
+  });
+});
+
+describe('gestures and typing', () => {
+  it('shows a gesture without saving it', async () => {
+    const { server, store } = open();
+    store.preview(op({ heading: 'A' }));
+    expect(heading(store.get().doc)).toBe('A');
+    expect(heading(store.get().settled)).toBe(heading(doc0));
+    store.preview(null);
+    expect(store.get().doc).toBe(store.get().settled);
+    store.preview(op({ heading: 'B' }));
+    store.commit(op({ heading: 'B' }));
+    await settle();
+    expect(server.calls.length).toBe(1);
+    expect(heading(server.head.document)).toBe('B');
+  });
+
+  it('ignores a gesture that is not possible and keeps the last one', () => {
+    const { store } = open();
+    store.preview(op({ heading: 'A' }));
+    expect(store.preview(op({ heading: '' }))).toBe(false);
+    expect(heading(store.get().doc)).toBe('A');
+  });
+
+  it('turns a burst of typing into one revision', async () => {
+    const { server, store } = open();
+    for (const heading of ['A', 'AB', 'ABC']) {
+      store.type('heading', op({ heading }));
+      await vi.advanceTimersByTimeAsync(300);
+    }
+    expect(server.calls).toEqual([]);
+    expect(heading(store.get().doc)).toBe('ABC');
+    expect(store.get().save).toBe('saving');
+    await vi.advanceTimersByTimeAsync(800);
+    expect(server.calls.length).toBe(1);
+    expect(heading(server.head.document)).toBe('ABC');
+  });
+
+  it('saves a burst when another field is typed into, and when asked', async () => {
+    const { server, store } = open();
+    store.type('heading', op({ heading: 'A' }));
+    store.type('sub', op({ subheading: 'B' }));
+    store.finish();
+    await settle();
+    expect(server.head.number).toBe(3);
+    expect(heading(server.head.document)).toBe('A');
+    expect(sub(server.head.document)).toBe('B');
+  });
+
+  it('hands out the newest document, with what is being typed', async () => {
+    const { server, store } = open();
+    store.type('heading', op({ heading: 'A' }));
+    expect(heading(store.latest())).toBe('A');
+    await settle();
+    // Now a change of its own: what is worked out from the document comes after it
+    expect(server.calls).toEqual(['edit']);
+    expect(store.waiting).toBe(0);
+  });
+
+  it('hands out the document before the burst to the burst itself', async () => {
+    const { server, store } = open();
+    store.type('heading', op({ heading: 'A' }));
+    // The next change of the same burst takes the place of the first
+    expect(heading(store.latest('heading'))).toBe(heading(doc0));
+    store.type('heading', op({ heading: 'AB' }));
+    expect(heading(store.latest('subheading'))).toBe('AB');
+    await settle();
+    expect(server.calls).toEqual(['edit']);
+  });
+
+  it('undoes a burst before it is saved, and redoes it', async () => {
+    const { server, store } = open();
+    store.type('heading', op({ heading: 'A' }));
+    await store.undo();
+    expect(heading(store.get().doc)).toBe(heading(doc0));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.calls).toEqual([]);
+    await store.redo();
+    await settle();
+    expect(heading(server.head.document)).toBe('A');
+  });
+
+  it('keeps a gesture on screen while the change before it is being saved', async () => {
+    const { store } = open();
+    store.commit(op({ subheading: 'B' }));
+    store.preview(op({ heading: 'A' }));
+    await settle();
+    expect(heading(store.get().doc)).toBe('A');
+    expect(sub(store.get().doc)).toBe('B');
+  });
+});
+
+describe('undo and redo', () => {
+  it('answers at once and tells the server afterwards', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    void store.undo();
+    expect(heading(store.get().doc)).toBe(heading(doc0));
+    expect(store.get().canRedo).toBe(true);
+    await settle();
+    expect(server.calls).toEqual(['edit', 'undo rev2']);
+    expect(server.head.document).toEqual(store.get().doc);
+    void store.redo();
+    expect(heading(store.get().doc)).toBe('A');
+    await settle();
+    expect(heading(server.head.document)).toBe('A');
+    expect(server.head.source).toBe('manual');
+  });
+
+  it('never sends a change that was undone before its turn', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }), 'a');
+    store.commit(op({ subheading: 'B' }), 'b');
+    void store.undo();
+    await settle();
+    expect(server.calls).toEqual(['edit a']);
+    expect(store.get().doc).toEqual(server.head.document);
+  });
+
+  it('undoes a change that is being sent right now', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }));
+    void store.undo();
+    await settle();
+    expect(server.calls).toEqual(['edit', 'undo rev2']);
+    expect(heading(server.head.document)).toBe(heading(doc0));
+  });
+
+  it('drops an undo that is taken back before its turn', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }));
+    void store.undo();
+    void store.redo();
+    await settle();
+    expect(server.calls).toEqual(['edit']);
+    expect(heading(server.head.document)).toBe('A');
+    void store.undo();
+    await settle();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+  });
+
+  it('undoes several changes of the same field, newest first', async () => {
+    const { server, store, events } = open();
+    for (const heading of ['A', 'B', 'C']) store.commit(op({ heading }));
+    await settle();
+    for (const expected of ['B', 'A', heading(doc0)]) {
+      void store.undo();
+      await settle();
+      expect(heading(server.head.document)).toBe(expected);
+    }
+    for (const expected of ['A', 'B', 'C']) {
+      void store.redo();
+      await settle();
+      expect(heading(server.head.document)).toBe(expected);
+    }
+    expect(events).toEqual([]);
+  });
+
+  it('forgets redo after a new change', async () => {
+    const { store } = open();
+    store.commit(op({ heading: 'A' }));
+    void store.undo();
+    store.commit(op({ heading: 'B' }));
+    expect(store.get().canRedo).toBe(false);
+    await settle();
+    expect(heading(store.get().doc)).toBe('B');
+  });
+
+  it('brings back a removed section where it was', async () => {
+    const { server, store } = open();
+    const section = createSection('text');
+    store.commit([{ op: 'add_section', pageId: home.id, section, index: 0 } as EditOp]);
+    store.commit([{ op: 'remove_section', pageId: home.id, sectionId: section.id } as EditOp]);
+    void store.undo();
+    await settle();
+    expect(server.head.document.pages[0]!.sections[0]!.id).toBe(section.id);
+    expect(store.get().doc).toEqual(server.head.document);
+  });
+});
+
+describe('revisions made by the server', () => {
+  it('undoes and redoes an accepted AI proposal', async () => {
+    const { server, store, types } = open();
+    store.commit(op({ subheading: 'mine' }));
+    await store.adopt(async (base) => {
+      expect(base).toBe(server.head.id);
+      const r = server.other(op({ heading: 'AI' }), 'ai');
+      return { revision: r, document: r.document, changed: true };
+    });
+    expect(heading(store.get().doc)).toBe('AI');
+    await store.undo();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+    expect(sub(server.head.document)).toBe('mine');
+    await store.redo();
+    expect(heading(server.head.document)).toBe('AI');
+    await store.undo();
+    await store.undo();
+    await settle();
+    expect(server.head.document).toEqual(doc0);
+    expect(types()).toEqual(['undone', 'undone', 'undone']);
+  });
+
+  it('puts changes made meanwhile on top of the result', async () => {
+    const { server, store } = open();
+    let done!: () => void;
+    const work = store.adopt(async () => {
+      await new Promise<void>((ok) => (done = ok));
+      const r = server.other(op({ heading: 'AI' }), 'ai');
+      return { revision: r, document: r.document, changed: true };
+    });
+    await settle();
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    expect(server.calls).toEqual([]);
+    done();
+    await work;
+    await settle();
+    expect(heading(server.head.document)).toBe('AI');
+    expect(sub(server.head.document)).toBe('mine');
+    void store.undo();
+    await settle();
+    expect(sub(server.head.document)).toBe(sub(doc0));
+    expect(heading(server.head.document)).toBe('AI');
+    await store.undo();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+  });
+
+  it('takes in the result of an AI run, and undo takes it back', async () => {
+    const { server, store, events } = open();
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    const ai = server.other(op({ heading: 'AI' }), 'ai');
+    expect(await store.pull(ai.id)).toBe(true);
+    expect(heading(store.get().doc)).toBe('AI');
+    expect(store.get().head.id).toBe(ai.id);
+    await store.undo();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+    expect(sub(server.head.document)).toBe('mine');
+    void store.undo();
+    await settle();
+    expect(sub(server.head.document)).toBe(sub(doc0));
+    expect(events.map((e) => e.type)).toEqual(['undone']);
+  });
+
+  it('keeps what was changed while the AI was saving its result', async () => {
+    const { server, store, types } = open();
+    const ai = server.other(op({ heading: 'AI' }), 'ai');
+    // The screen does not know about it yet, so this change starts from the revision before
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    expect(store.get().save).toBe('conflict');
+    await store.pull(ai.id);
+    await settle();
+    expect(store.get()).toMatchObject({ save: 'saved', conflict: null });
+    expect(heading(server.head.document)).toBe('AI');
+    expect(sub(server.head.document)).toBe('mine');
+    expect(types()).toEqual([]);
+    void store.undo();
+    await settle();
+    expect(sub(server.head.document)).toBe(sub(doc0));
+    await store.undo();
+    expect(server.head.document).toEqual(doc0);
+  });
+
+  it('does not undo below what others saved after the AI', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    const ai = server.other(op({ heading: 'AI' }), 'ai');
+    server.other(op({ heading: 'someone else' }));
+    await store.pull(ai.id);
+    expect(heading(store.get().doc)).toBe('someone else');
+    // The next undo goes by the list of revisions, newest first, and asks the server
+    await store.undo();
+    expect(heading(server.head.document)).toBe('AI');
+  });
+
+  it('takes in a result only once', async () => {
+    const { server, store } = open();
+    const ai = server.other(op({ heading: 'AI' }), 'ai');
+    await store.pull(ai.id);
+    await store.pull(ai.id);
+    await store.undo();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+    expect(server.revs).toHaveLength(3);
+  });
+
+  it('restores an old revision, and undo returns to the one before', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }));
+    store.commit(op({ heading: 'B' }));
+    await settle();
+    await store.restoreRevision(server.revs[0]!);
+    expect(heading(store.get().doc)).toBe(heading(doc0));
+    await store.undo();
+    expect(heading(server.head.document)).toBe('B');
+    await store.redo();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+    await store.undo();
+    void store.undo();
+    await settle();
+    expect(heading(server.head.document)).toBe('A');
+  });
+
+  it('asks before undoing a revision that later ones overlap', async () => {
+    const { server, store, events } = open();
+    store.commit(op({ heading: 'A' }));
+    store.commit(op({ heading: 'B' }));
+    await settle();
+    await store.undoRevision(server.revs[1]!);
+    const asked = events.at(-1)!;
+    expect(asked.type).toBe('undoOverlap');
+    expect(server.head.number).toBe(3);
+    if (asked.type === 'undoOverlap') asked.force();
+    await settle();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+  });
+
+  it('does not touch the server while own changes cannot be saved', async () => {
+    const { server, store, types } = open();
+    server.before = [lost];
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    const work = vi.fn();
+    expect(await store.adopt(work)).toBeNull();
+    expect(work).not.toHaveBeenCalled();
+    expect(types()).toEqual(['unsaved']);
+  });
+});
+
+describe('undo after a reload', () => {
+  async function edited() {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }));
+    store.commit(op({ heading: 'B' }));
+    await settle();
+    return server;
+  }
+  it('takes back older revisions, newest first, and stops at the start', async () => {
+    const server = await edited();
+    const { store, types } = open(server);
+    await store.loadRevisions();
+    expect(store.get().canUndo).toBe(true);
+    await store.undo();
+    expect(heading(server.head.document)).toBe('A');
+    await store.undo();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+    await store.undo();
+    expect(types()).toEqual(['undone', 'undone', 'nothingToUndo']);
+    await settle();
+    expect(store.get().canUndo).toBe(false);
+    await store.redo();
+    await store.redo();
+    expect(heading(server.head.document)).toBe('B');
+    expect(store.get().canRedo).toBe(false);
+  });
+
+  it('can take back a redo from before the reload', async () => {
+    const server = await edited();
+    const first = open(server);
+    await first.store.undo();
+    await first.store.redo();
+    expect(heading(server.head.document)).toBe('B');
+    const { store } = open(server);
+    await store.undo();
+    expect(heading(server.head.document)).toBe('A');
+  });
+
+  it('returns to the revision before a restore', async () => {
+    const server = await edited();
+    await open(server).store.restoreRevision(server.revs[0]!);
+    const { store } = open(server);
+    await store.undo();
+    expect(heading(server.head.document)).toBe('B');
+  });
+});
+
+describe('two people at once', { timeout: 2_000 }, () => {
+  it('stops and says so, then merges both', async () => {
+    const { server, store, types } = open();
+    server.other(op({ heading: 'theirs' }));
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    expect(store.get().save).toBe('conflict');
+    expect(store.get().conflict).not.toBeNull();
+    expect(sub(store.get().doc)).toBe('mine');
+    expect(server.head.number).toBe(2);
+    await store.merge();
+    expect(store.get().save).toBe('saved');
+    expect(store.get().conflict).toBeNull();
+    expect(heading(server.head.document)).toBe('theirs');
+    expect(sub(server.head.document)).toBe('mine');
+    expect(types()).toEqual(['merged']);
+    void store.undo();
+    await settle();
+    expect(heading(server.head.document)).toBe('theirs');
+    expect(sub(server.head.document)).toBe(sub(doc0));
+  });
+
+  it('can give up the own changes', async () => {
+    const { server, store, types } = open();
+    server.other(op({ heading: 'theirs' }));
+    store.commit(op({ heading: 'mine' }));
+    await settle();
+    await store.reload();
+    expect(heading(store.get().doc)).toBe('theirs');
+    expect(store.get().save).toBe('saved');
+    expect(types()).toEqual(['reloaded']);
+  });
+
+  it('says when a change no longer has a place', async () => {
+    const { server, store, types } = open();
+    const section = createSection('text');
+    store.commit([{ op: 'add_section', pageId: home.id, section, index: 1 } as EditOp]);
+    await settle();
+    server.other([{ op: 'remove_section', pageId: home.id, sectionId: section.id } as EditOp]);
+    store.commit([
+      {
+        op: 'update_section',
+        pageId: home.id,
+        sectionId: section.id,
+        changes: { props: { heading: 'mine' } },
+      } as EditOp,
+    ]);
+    store.commit(op({ heading: 'kept' }));
+    await settle();
+    await store.merge();
+    expect(types()).toEqual(['mergedPartly']);
+    expect(heading(server.head.document)).toBe('kept');
+  });
+
+  it('is over when the own changes are undone', async () => {
+    const { server, store } = open();
+    server.other(op({ heading: 'theirs' }));
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    void store.undo();
+    await settle();
+    expect(store.get().conflict).toBeNull();
+    expect(store.get().save).toBe('saved');
+    expect(heading(store.get().doc)).toBe('theirs');
+  });
+});
+
+describe('a studio that is left and opened again', { timeout: 2_000 }, () => {
+  it('goes on saving, also when the connection has to come back first', async () => {
+    const { server, store, events } = open();
+    const deaf = store.hear((e) => events.push(e));
+    server.before.push(lost);
+    store.type('heading', op({ heading: 'A' }));
+    // The screen goes away
+    store.finish();
+    deaf();
+    await settle();
+    expect(store.get().save).toBe('offline');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(heading(server.head.document)).toBe('A');
+    expect(store.waiting).toBe(0);
+  });
+
+  it('keeps its changes when the page comes back as it was before them', async () => {
+    const { server, store } = open();
+    const before = draftOf(server.head);
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    store.meet(before);
+    expect(heading(store.get().doc)).toBe('A');
+    expect(store.get().canUndo).toBe(true);
+    await store.undo();
+    await settle();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+  });
+
+  it('takes a newer draft that comes with the page', async () => {
+    const { server, store } = open();
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    server.other(op({ heading: 'theirs' }));
+    store.meet(draftOf(server.head));
+    expect(heading(store.get().doc)).toBe('theirs');
+    expect(store.get()).toMatchObject({ head: { number: 3 }, save: 'saved', canUndo: false });
+    store.commit(op({ heading: 'next' }));
+    await settle();
+    expect(store.get().save).toBe('saved');
+    expect(sub(server.head.document)).toBe('mine');
+  });
+
+  it('puts what waits first, and lets the person decide', async () => {
+    const { server, store } = open();
+    server.before.push(lost);
+    store.commit(op({ heading: 'mine' }));
+    await settle();
+    server.other(op({ heading: 'theirs' }));
+    store.meet(draftOf(server.head));
+    await store.catchUp();
+    expect(heading(store.get().doc)).toBe('mine');
+    expect(store.waiting).toBe(1);
+    store.retry();
+    await settle();
+    expect(store.get().save).toBe('conflict');
+  });
+
+  it('looks for what was saved elsewhere in the meantime', async () => {
+    const { server, store, events } = open();
+    await store.catchUp();
+    expect(server.calls).toEqual([]);
+    server.other(op({ heading: 'theirs' }), 'ai');
+    await store.catchUp();
+    await settle();
+    expect(heading(store.get().doc)).toBe('theirs');
+    expect(store.get().head.number).toBe(2);
+    // It was there before this visit, but undo reaches it as after a reload
+    expect(store.get().canUndo).toBe(true);
+    expect(events).toEqual([]);
+  });
+
+  it('does not write over a change made while it was looking', async () => {
+    const { server, store } = open();
+    server.other(op({ heading: 'theirs' }));
+    const looking = store.catchUp();
+    store.commit(op({ subheading: 'mine' }));
+    await looking;
+    await settle();
+    expect(sub(store.get().doc)).toBe('mine');
+    expect(store.get().save).toBe('conflict');
+  });
+
+  it('stays as it is without a connection', async () => {
+    const { server, store, events } = open();
+    server.other(op({ heading: 'theirs' }));
+    server.before.push(lost);
+    await store.catchUp();
+    expect(heading(store.get().doc)).toBe(heading(doc0));
+    expect(store.get().save).toBe('saved');
+    expect(events).toEqual([]);
+  });
+
+  it('gives up what could not be saved, and nothing of it is sent later', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'saved' }));
+    await settle();
+    server.before.push(lost);
+    store.commit(op({ heading: 'lost' }));
+    store.commit(op({ subheading: 'lost' }));
+    await settle();
+    expect(store.waiting).toBe(2);
+    store.discard();
+    expect(store.waiting).toBe(0);
+    expect(heading(store.get().doc)).toBe('saved');
+    expect(store.get().save).toBe('saved');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(heading(server.head.document)).toBe('saved');
+    expect(server.revs).toHaveLength(2);
+  });
+
+  it('gives up a conflict too', async () => {
+    const { server, store } = open();
+    server.other(op({ heading: 'theirs' }));
+    store.commit(op({ heading: 'mine' }));
+    await settle();
+    expect(store.get().save).toBe('conflict');
+    store.discard();
+    expect(store.get()).toMatchObject({ save: 'saved', conflict: null });
+    await store.catchUp();
+    expect(heading(store.get().doc)).toBe('theirs');
+  });
+
+  it('agrees with the server when a change arrives that was given up on its way', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }));
+    store.discard();
+    expect(heading(store.get().doc)).toBe(heading(doc0));
+    await settle();
+    expect(heading(server.head.document)).toBe('A');
+    expect(heading(store.get().doc)).toBe('A');
+    expect(store.get()).toMatchObject({ save: 'saved', head: { number: 2 } });
+  });
+
+  it('counts what the server refused, so that nobody leaves without the message', async () => {
+    const { server, store, types } = open();
+    server.before.push(() => {
+      throw new ApiError(403, 'brand_locked', 'locked', null);
+    });
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    expect(store.refusals).toBe(1);
+    expect(types()).toEqual(['refused']);
+  });
+});
+
+describe('share', () => {
+  it('keeps the parts that did not change', () => {
+    const next = applyOps(doc0, op({ heading: 'A' })).document;
+    expect(next.pages[0]).not.toBe(doc0.pages[0]);
+    const shared = share(doc0, next);
+    expect(shared).toEqual(next);
+    expect(shared.theme).toBe(doc0.theme);
+    expect(shared.pages[0]!.sections[0]).not.toBe(doc0.pages[0]!.sections[0]);
+    for (let i = 1; i < doc0.pages[0]!.sections.length; i++)
+      expect(shared.pages[0]!.sections[i]).toBe(doc0.pages[0]!.sections[i]);
+    expect(share(doc0, structuredClone(doc0))).toBe(doc0);
+  });
+
+  it('follows list entries by their ID', () => {
+    const a = { id: 'a', v: 1 };
+    const b = { id: 'b', v: 2 };
+    const c = { id: 'c', v: 3 };
+    const next = share([a, b, c], [{ ...b }, { ...a }, { ...c, v: 4 }]);
+    expect(next[0]).toBe(b);
+    expect(next[1]).toBe(a);
+    expect(next[2]).toEqual({ id: 'c', v: 4 });
+  });
+
+  it('notices removed keys and entries', () => {
+    const prev = { a: 1, b: 2 } as Record<string, number>;
+    expect(share(prev, { a: 1 })).toEqual({ a: 1 });
+    expect(share([1, 2], [1])).toEqual([1]);
+    expect(share({ a: undefined } as object, {})).toEqual({});
+  });
+});

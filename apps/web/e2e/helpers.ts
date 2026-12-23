@@ -1,6 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from '@playwright/test';
 import pg from 'pg';
 import { E2E_DATABASE_URL, E2E_ENV } from './env';
 
@@ -9,6 +17,19 @@ export const PASSWORD = 'correct-horse-battery-9';
 export function uniqueEmail(tag: string) {
   return `e2e-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 }
+
+/**
+ * For `test.use`: the visitors of a file come from an address of its own, the last number per project. Sign-ups are
+ * counted by address, ten in an hour, and the address of the configuration has to last for the files without this.
+ */
+export const ownAddress = (desktop: number, phone: number) => ({
+  extraHTTPHeaders: async (
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures from it
+    {},
+    use: (headers: Record<string, string>) => Promise<void>,
+    info: TestInfo,
+  ) => use({ 'x-forwarded-for': `203.0.113.${info.project.name === 'desktop' ? desktop : phone}` }),
+});
 
 /** 管理コマンド（本番と同じ dist/admin.mjs。OPERATIONS.md の手順）を E2E の環境で実行する */
 export function adminCli(args: string[]): string {
@@ -20,14 +41,14 @@ export function adminCli(args: string[]): string {
 
 /**
  * API から登録する（セッション Cookie は request に保存される）。
- * E2E は決済サービスを使う設定で動くため、機能の試験に使う組織には個別の契約（ビジネス）を付けて
- * 無料プランの上限に当たらないようにする。plan: 'free' なら登録のまま（契約の試験用）。
+ * E2E は決済サービスを使う設定で動くため、機能の試験に使う組織には個別の契約（Team）を付けて
+ * Free プランの上限に当たらないようにする。plan: 'free' なら登録のまま（契約の試験用）。
  */
 export async function apiSignUp(
   request: APIRequestContext,
   orgName: string,
   opts: {
-    plan?: 'free' | 'business';
+    plan?: 'free' | 'team';
     email?: string;
     displayName?: string;
     /** false なら確認メールのリンクを開かない（D-13：未確認の人は AI を使えない） */
@@ -46,8 +67,8 @@ export async function apiSignUp(
   expect(res.status(), await res.text()).toBe(200);
   const body = (await res.json()) as { org: { id: string; slug: string } };
   if (opts.verified !== false) await verifyEmail(request, email);
-  if ((opts.plan ?? 'business') === 'business')
-    adminCli(['plan', 'grant', body.org.slug, 'business', 'E2E の機能試験']);
+  if ((opts.plan ?? 'team') === 'team')
+    adminCli(['plan', 'grant', body.org.slug, 'team', 'E2Eの機能試験']);
   return body;
 }
 
@@ -75,6 +96,19 @@ export async function verifyEmail(request: APIRequestContext, email: string) {
   expect(res.status(), await res.text()).toBe(200);
 }
 
+/**
+ * As if the visitor had asked for the 3D before. The browsers of the tests have no graphics chip, and
+ * there a scene with a picture shows only the picture until then.
+ */
+export const ask3d = (on: Page | BrowserContext) =>
+  on.addInitScript(() => {
+    try {
+      sessionStorage.setItem('voxigon-3d', 'on');
+    } catch {
+      // Pages without an origin have no storage
+    }
+  });
+
 /** サイトの下書きを API で編集する（基準版を追跡する） */
 export class SiteApi {
   head = '';
@@ -84,8 +118,13 @@ export class SiteApi {
     readonly siteId: string,
   ) {}
 
-  static async create(request: APIRequestContext, orgId: string, name: string) {
-    const res = await request.post(`/api/v1/orgs/${orgId}/sites`, { data: { name } });
+  static async create(
+    request: APIRequestContext,
+    orgId: string,
+    name: string,
+    o: { template?: string } = {},
+  ) {
+    const res = await request.post(`/api/v1/orgs/${orgId}/sites`, { data: { name, ...o } });
     expect(res.status()).toBe(200);
     const { site } = await res.json();
     const api = new SiteApi(request, orgId, site.id);
@@ -117,6 +156,39 @@ export class SiteApi {
     return body;
   }
 }
+
+/** What `movers` matches and lies over something that `others` matches, as "name / name". */
+export const overlaps = (root: Locator, movers: string, others: string) =>
+  root.evaluate(
+    (el, [a, b]) => {
+      const boxes = (names: string) =>
+        [...el.querySelectorAll(names)]
+          .map((element) => {
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            // A text is as wide as its letters, a button as its shape
+            const shape = element.matches('h1, h2, h3, p') ? text : element;
+            return {
+              name: element.textContent || element.getAttribute('aria-label') || element.className,
+              box: shape.getBoundingClientRect(),
+            };
+          })
+          .filter(({ box }) => box.width && box.height);
+      const under = boxes(b);
+      return boxes(a).flatMap((x) =>
+        under
+          .filter(
+            (y) =>
+              x.box.left < y.box.right &&
+              y.box.left < x.box.right &&
+              x.box.top < y.box.bottom &&
+              y.box.top < x.box.bottom,
+          )
+          .map((y) => `${x.name} / ${y.name}`),
+      );
+    },
+    [movers, others] as const,
+  );
 
 /** 素材を登録する（multipart は Origin が必要：CSRF 対策） */
 export async function uploadAsset(
@@ -150,6 +222,36 @@ export async function replaceAsset(
   expect(res.status(), JSON.stringify(body)).toBe(200);
   return body;
 }
+
+/** 利用者の操作によらないレイアウトのずれ（CLS の合計）を記録する */
+export async function trackLayoutShift(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const w = window as unknown as { __cls: number };
+    w.__cls = 0;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[])
+        if (!e.hadRecentInput) w.__cls += e.value;
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+}
+export const layoutShift = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __cls: number }).__cls);
+
+/** What is sent to `path` arrives. The answers of the next requests get lost on the way, as many as the test asks for */
+export async function loseAnswers(page: Page, path: string) {
+  let left = 0;
+  await page.route(path, async (route) => {
+    if (left === 0 || route.request().method() === 'GET') return route.continue();
+    left -= 1;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  return (count: number) => {
+    left = count;
+  };
+}
+export const lostConnection = (page: Page) =>
+  page.getByRole('alert').filter({ hasText: '通信できませんでした' });
 
 /** 横方向のはみ出しがないこと */
 export async function expectNoHorizontalOverflow(page: Page) {

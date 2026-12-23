@@ -3,12 +3,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { localizeDocument, siteLangs, type SiteLang } from '@mirai/site-schema';
 import { getT } from '@/i18n/server';
+import { assetFileUrl } from '@/lib/asset-url';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { listAssets } from '@/server/services/assets';
 import { getDraft } from '@/server/services/sites';
+import { draftStills } from '@/server/services/stills';
 import { SitePage } from '@/site-renderer/SitePage';
-import '@/site-renderer/site.css';
-import './preview.css';
+import { Draft } from '../../../Draft';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -42,16 +43,23 @@ export default async function DraftPreview({
   const doc = localizeDocument(draft.document, lang as SiteLang);
   const page = doc.pages.find((p) => p.slug === path);
   if (!page) notFound();
+  const [assets, stills] = await Promise.all([
+    listAssets(ctx),
+    draftStills(ctx, siteId, draft.document),
+  ]);
   const illustrative = new Set(
-    (await listAssets(ctx)).filter((a) => a.asset.rights === 'generic').map((a) => a.asset.id),
+    assets.filter((a) => a.asset.rights === 'generic').map((a) => a.asset.id),
   );
   const orgId = my.org.id;
   return (
-    <>
-      <div className="draft-bar" role="note">
-        <span>{t('publish.preview.bar', { number: String(draft.revision.number) })}</span>
-        <Link href={`/app/${orgSlug}/sites/${siteId}`}>{t('publish.preview.backToStudio')}</Link>
-      </div>
+    <Draft
+      bar={
+        <>
+          <span>{t('publish.preview.bar', { number: String(draft.revision.number) })}</span>
+          <Link href={`/app/${orgSlug}/sites/${siteId}`}>{t('publish.preview.backToStudio')}</Link>
+        </>
+      }
+    >
       <SitePage
         ctx={{
           doc,
@@ -65,16 +73,16 @@ export default async function DraftPreview({
                   href: `${base}${path ? `/${path}` : ''}${l === langs[0] ? '' : `?lang=${l}`}`,
                 }))
               : undefined,
-          assetUrl: (ref) =>
-            `/api/v1/orgs/${orgId}/assets/${ref.assetId}/file${ref.version ? `?v=${ref.version}` : ''}`,
+          assetUrl: (ref) => assetFileUrl(orgId, ref),
           pageHref: (id) => {
             const target = doc.pages.find((p) => p.id === id);
             const q = lang === langs[0] ? '' : `?lang=${lang}`;
             return target && target.slug ? `${base}/${target.slug}${q}` : `${base}${q}`;
           },
           isIllustrative: (ref) => illustrative.has(ref.assetId),
+          stills: (id) => stills.get(id) ?? null,
         }}
       />
-    </>
+    </Draft>
   );
 }

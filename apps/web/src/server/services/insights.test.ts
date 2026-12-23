@@ -6,10 +6,21 @@ import type { SiteDocument } from '@mirai/site-schema';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
-import { MEASURE_SCRIPT_PATH, resetCollectLimitsForTests } from '../analytics/collect';
+import {
+  MAX_REFERRERS,
+  MEASURE_SCRIPT_PATH,
+  resetCollectLimitsForTests,
+} from '../analytics/collect';
 import { resetConfigForTests } from '../config';
 import { signToken } from '../crypto/secrets';
-import { siteRevisions, sites, siteSearchConnections, siteSearchDaily } from '../db/schema';
+import {
+  formDeliveries,
+  formSubmissions,
+  siteRevisions,
+  sites,
+  siteSearchConnections,
+  siteSearchDaily,
+} from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { JobWorker } from '../jobs/worker';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
@@ -195,6 +206,45 @@ describe('閲覧の集計（Cookie なし・同意の設定に従う）', () => 
     expect(v.analytics.pageviews).toBe(1);
   });
 
+  it('期間の最初の日の0時から最後の日の終わりまで（日本時間）に届いた問い合わせを数える', async () => {
+    const { period } = await getInsights(owner.ctx, siteId, 7);
+    const dayAfter = (day: string, n: number) =>
+      new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const outside = [
+      `${dayAfter(period.start, -1)}T23:59:59.999999+09:00`,
+      `${dayAfter(period.end, 1)}T00:00:00+09:00`,
+    ];
+    const inside = [`${period.start}T00:00:00+09:00`, `${period.end}T23:59:59.999999+09:00`];
+    await withOrg(db, owner.ctx.orgId, async (tx) => {
+      for (const at of [...outside, ...inside]) {
+        const scope = { orgId: owner.ctx.orgId, siteId };
+        const [submission] = await tx
+          .insert(formSubmissions)
+          .values({
+            ...scope,
+            sectionId: 'sec_form000001',
+            pageSlug: '',
+            formHeading: '-',
+            purpose: 'inquiry',
+            fields: [],
+            dedupeKey: at,
+            createdAt: sql`${at}::timestamptz`,
+          })
+          .returning();
+        await tx.insert(formDeliveries).values({
+          ...scope,
+          submissionId: submission!.id,
+          channel: 'webhook',
+          target: 'crm.example.test',
+          status: 'sent',
+        });
+      }
+    });
+    const { forms } = await getInsights(owner.ctx, siteId, 7);
+    expect(forms.submissions).toBe(2);
+    expect(forms.deliveries).toMatchObject({ total: 2, sent: 2 });
+  });
+
   it('流入元・ページ・端末ごとに数え、追跡拒否・ボット・公開版にないページは数えない', async () => {
     await updateAnalyticsSettings(owner.ctx, siteId, { mode: 'anonymous' });
     await beacon({ p: '/', r: 'www.google.co.jp', w: 390 });
@@ -252,6 +302,55 @@ describe('閲覧の集計（Cookie なし・同意の設定に従う）', () => 
       await beacon({ p: '/', r: '', w: 1280 }, { 'x-forwarded-for': '203.0.113.9' });
     const v = await getInsights(owner.ctx, siteId, 7);
     expect(v.analytics.pageviews).toBe(120);
+  });
+
+  it('counts a limited number of referring sites a day by name, and the rest as one', async () => {
+    await updateAnalyticsSettings(owner.ctx, siteId, { mode: 'anonymous' });
+    const names = async () => {
+      const { rows } = await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.execute<{ name: string; source: string; path: string; n: number }>(sql`
+          select ref_host as name, source, path, entrances as n
+          from site_analytics_daily where site_id = ${siteId}::uuid order by ref_host, source, path
+        `),
+      );
+      return rows.filter((r) => !r.name.startsWith('made-up-'));
+    };
+    // Whoever sends page views can think of any number of names
+    await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.execute(sql`
+        insert into site_analytics_daily
+          (org_id, site_id, day, path, source, ref_host, device, pageviews, entrances)
+        select ${owner.ctx.orgId}::uuid, ${siteId}::uuid, (now() at time zone 'Asia/Tokyo')::date,
+               '/', 'referral', 'made-up-' || i || '.example', 'desktop', i, i
+        from generate_series(1, ${MAX_REFERRERS - 1}::int) i
+      `),
+    );
+    await beacon({ p: '/', r: 'news.example.jp', w: 1280 });
+    await beacon({ p: '/', r: 'one-too-many.example', w: 1280 });
+    await beacon({ p: '/', r: 'and-another.example', w: 1280 });
+    await beacon({ p: '/', r: '', u: 'made_up_campaign', w: 1280 });
+    // What has a name already keeps it, on other pages too. Visits without one are not concerned
+    await beacon({ p: '/ring-light', r: 'news.example.jp', w: 390 });
+    await beacon({ p: '/', r: 'news.example.jp', w: 1280 });
+    await beacon({ p: '/', r: '', w: 1280 });
+    expect(await names()).toEqual([
+      { name: '', source: 'direct', path: '/', n: 1 },
+      { name: '(other)', source: 'campaign', path: '/', n: 1 },
+      { name: '(other)', source: 'referral', path: '/', n: 2 },
+      { name: 'news.example.jp', source: 'referral', path: '/', n: 2 },
+      { name: 'news.example.jp', source: 'referral', path: '/ring-light', n: 1 },
+    ]);
+
+    // The screen has the first ten and the sum of the others, and says so in its language
+    const { analytics } = await getInsights(owner.ctx, siteId, 7);
+    expect(analytics.byReferrer).toHaveLength(11);
+    expect(analytics.byReferrer[0]).toMatchObject({
+      host: `made-up-${MAX_REFERRERS - 1}.example`,
+      entrances: MAX_REFERRERS - 1,
+    });
+    const listed = analytics.byReferrer.reduce((sum, r) => sum + r.entrances, 0);
+    expect(analytics.byReferrer.at(-1)).toMatchObject({ host: null });
+    expect(listed).toBe(analytics.entrances - 1);
   });
 
   it('方式を変えられるのは analytics.manage を持つ所有者・管理者だけ', async () => {

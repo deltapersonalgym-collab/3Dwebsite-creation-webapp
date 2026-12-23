@@ -184,7 +184,7 @@ export function buildTestGlb(opts: TestGlbOptions = {}): Buffer {
   });
 
   const gltf: Record<string, unknown> = {
-    asset: { version: '2.0', generator: 'mirai-cms test' },
+    asset: { version: '2.0', generator: 'voxigon test' },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0, name: 'product' }],

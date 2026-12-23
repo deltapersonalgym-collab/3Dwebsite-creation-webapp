@@ -56,7 +56,6 @@ async function as(browser: Browser, person: Person) {
   if (process.env.E2E_SHOTS)
     await ctx.tracing.start({ screenshots: true, snapshots: true, title: person.name });
   const page = await ctx.newPage();
-  page.on('dialog', (d) => void d.accept());
   return { ctx, page };
 }
 
@@ -167,6 +166,10 @@ test('承認が必須の組織で過去の公開版へ戻す：依頼 → 別の
     await pub.page.goto(`/app/${org.slug}/sites/${site.siteId}/publish`);
     await expect(pub.page.getByTestId('restore-1')).toHaveText('この版へ戻す承認を依頼');
     await pub.page.getByTestId('restore-1').click();
+    await pub.page
+      .getByRole('dialog', { name: '公開 #1へ戻す承認を依頼しますか？' })
+      .getByRole('button', { name: '承認を依頼する' })
+      .click();
     await expect(pub.page.getByTestId('restore-review-pending')).toContainText('承認待ち：公開 #1');
     await expect(pub.page.getByTestId('restore-review-pending')).toContainText('配信中の公開 #2');
     await expect(pub.page.getByTestId('live-status')).toContainText('配信中：公開 #2');
@@ -185,7 +188,7 @@ test('承認が必須の組織で過去の公開版へ戻す：依頼 → 別の
     const panel = ap.page.getByTestId('restore-review');
     await expect(panel).toContainText('公開 #1');
     await expect(panel).toContainText('依頼：公開 四郎');
-    await panel.getByLabel('コメント（差し戻しは必須）').fill('#1 に戻すことを確認しました');
+    await panel.getByLabel('コメント（差し戻しは必須）').fill('#1に戻すことを確認しました');
     await panel.getByRole('button', { name: '復元を承認する' }).click();
     await expect(ap.page.getByTestId('restore-review-approved')).toContainText('承認：承認 二郎');
     await snap(ap.page, 'd14-2-restore-approved', { mobile: true, fullPage: true });
@@ -194,10 +197,14 @@ test('承認が必須の組織で過去の公開版へ戻す：依頼 → 別の
     // 3) 公開担当：承認された復元を実行する。公開 #3（#1 を復元）が配信され、承認の記録が残る
     await pub.page.reload();
     await pub.page.getByTestId('restore-execute').click();
+    await pub.page
+      .getByRole('dialog', { name: '公開 #1の内容に戻しますか？' })
+      .getByRole('button', { name: '戻す', exact: true })
+      .click();
     await expect(pub.page.getByTestId('live-status')).toContainText('配信中：公開 #3', {
       timeout: 30_000,
     });
-    await expect(pub.page.getByTestId('live-status')).toContainText('公開 #1 を復元');
+    await expect(pub.page.getByTestId('live-status')).toContainText('公開 #1を復元');
     await expect(pub.page.getByTestId('publication-3-approval')).toHaveText(
       '承認：承認 二郎（依頼：公開 四郎）',
     );
@@ -244,7 +251,7 @@ test.describe('自分の変更の承認の禁止と、請求書の表示', () =>
       const ad = await as(browser, people.admin);
       await ad.page.goto(`/app/${org.slug}/sites/${site.siteId}/publish#review`);
       await expect(ad.page.getByTestId('review-ineligible')).toContainText(
-        'あなたの変更（編集・AIの提案の適用・素材の差し替え）が含まれるため承認できません',
+        'あなたの変更（編集・提案の適用・素材の差し替え）が含まれるため承認できません',
       );
       await expect(ad.page.getByTestId('review-contributors')).toContainText('管理 花子');
       await expect(ad.page.getByRole('button', { name: '承認する', exact: true })).toBeDisabled();

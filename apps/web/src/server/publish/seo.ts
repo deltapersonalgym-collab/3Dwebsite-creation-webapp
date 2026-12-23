@@ -2,77 +2,42 @@
  * 検索エンジン・AI 向けの情報（説明文、構造化データ、サイトマップ、robots.txt、旧URLの転送）。
  * 構造化データは本文と同じ設計データからだけ作る。本文に出ていない事実を構造化データだけに載せない。
  */
-import { SITE_LANGS, type AssetRef, type Page, type SiteDocument } from '@mirai/site-schema';
+import {
+  oneLine,
+  SITE_LANGS,
+  type AssetRef,
+  type Page,
+  type SiteDocument,
+} from '@mirai/site-schema';
+import { pageDescription, pageTitle, type DescriptionSource } from '@/site-renderer/page-text';
 import type { PublicationManifest } from '../db/schema';
+
+export { pageDescription, pageTitle, type DescriptionSource };
 
 /**
  * 公開HTML内の「配信時のオリジン」の目印。正規のホスト名は配信時に決まるため、
  * 絶対URLが必要な箇所（構造化データ・og:image）にはこの目印を書き、配信時に置き換える。
  */
-export const ORIGIN_MARK = '__MIRAI_ORIGIN_9f2c__';
+export const ORIGIN_MARK = '__VOXIGON_ORIGIN_9f2c__';
 
 export function pagePath(slug: string): string {
   return slug ? `/${slug}` : '/';
 }
 
-export function pageTitle(doc: SiteDocument, page: Page): string {
-  if (page.seo?.title) return page.seo.title;
-  return page.slug === '' ? doc.meta.name : `${page.title}｜${doc.meta.name}`;
+/** Paths of what a page shows. Null for assets that are not published */
+export interface ImagePaths {
+  url(ref: AssetRef): string | null;
+  /** The 3D of a page as a picture (services/stills.ts) */
+  sceneCard?(sceneId: string): string | null;
 }
 
-export type DescriptionSource = 'seo' | 'page' | 'generated' | 'none';
-
-const DESCRIPTION_MAX = 120;
-
-function clip(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  if (flat.length <= max) return flat;
-  // 文の区切りで切れるならそこで切る
-  const cut = flat.slice(0, max);
-  const stop = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('．'), cut.lastIndexOf('！'));
-  return stop >= max * 0.5 ? cut.slice(0, stop + 1) : `${cut.slice(0, max - 1)}…`;
-}
-
-/**
- * ページの説明文。設定がなければ本文（メインビジュアルの副見出し・最初の文章・特徴・仕様）から作る。
- * 本文にない内容は足さない。
- */
-export function pageDescription(
-  doc: SiteDocument,
-  page: Page,
-): { text: string | null; source: DescriptionSource } {
-  if (page.seo?.description) return { text: page.seo.description, source: 'seo' };
-  if (page.description) return { text: page.description, source: 'page' };
-  const parts: string[] = [];
-  for (const s of page.sections) {
-    if (s.type === 'hero') {
-      if (s.props.subheading) parts.push(s.props.subheading);
-    } else if (s.type === 'text') {
-      parts.push(s.props.body);
-    } else if (s.type === 'features' && s.props.items.length > 0) {
-      parts.push(s.props.items.map((i) => i.title).join('、'));
-    } else if (s.type === 'specs' && s.props.rows.length > 0) {
-      parts.push(
-        s.props.rows
-          .slice(0, 4)
-          .map((r) => `${r.label}：${r.value}`)
-          .join('、'),
-      );
-    }
-    if (parts.join(' ').length >= DESCRIPTION_MAX) break;
-  }
-  const text = parts.join(' ').trim();
-  if (!text) return { text: null, source: 'none' };
-  const lead = page.slug === '' ? '' : `${page.title}｜`;
-  return { text: clip(`${lead}${text}`, DESCRIPTION_MAX), source: 'generated' };
-}
-
-/** ページを代表する画像（メインビジュアル → 3Dの代替画像 → ロゴ） */
-export function representativeImage(doc: SiteDocument, page: Page): AssetRef | undefined {
-  for (const s of page.sections) {
-    if (s.type === 'hero' && s.props.media) return s.props.media;
-  }
-  return page.scene?.fallbackImage ?? doc.theme.logo;
+/** ページを代表する画像のパス（メインビジュアル → 3Dの代替画像 → 3Dの静止画 → ロゴ） */
+export function pageImage(doc: SiteDocument, page: Page, paths: ImagePaths): string | null {
+  const hero = page.sections.find((s) => s.type === 'hero' && s.props.media);
+  const chosen = (hero?.type === 'hero' && hero.props.media) || page.scene?.fallbackImage;
+  if (chosen) return paths.url(chosen);
+  const scene = page.scene ? paths.sceneCard?.(page.scene.id) : null;
+  return scene ?? (doc.theme.logo ? paths.url(doc.theme.logo) : null);
 }
 
 const PAGE_TYPES: Partial<Record<Page['kind'], string>> = {
@@ -83,8 +48,8 @@ const PAGE_TYPES: Partial<Record<Page['kind'], string>> = {
 export interface StructuredDataInput {
   doc: SiteDocument;
   page: Page;
-  /** 素材の配信パス（/_m/a/...）。公開されない素材は null */
-  assetPath: (ref: AssetRef) => string | null;
+  /** 素材の配信パス（/_m/a/...） */
+  assets: ImagePaths;
   /** ページの言語（省略時は ja） */
   lang?: string;
   /** ページの URL（言語の接頭辞つき。省略時は pagePath） */
@@ -95,7 +60,7 @@ export interface StructuredDataInput {
 export function structuredData({
   doc,
   page,
-  assetPath,
+  assets,
   lang = 'ja',
   pathOf = pagePath,
 }: StructuredDataInput): object[] {
@@ -103,10 +68,9 @@ export function structuredData({
   const url = `${origin}${pathOf(page.slug)}`;
   const orgId = `${origin}/#organization`;
   const siteId = `${origin}/#website`;
-  const abs = (ref: AssetRef | undefined) => {
-    const p = ref ? assetPath(ref) : null;
-    return p ? `${origin}${p}` : undefined;
-  };
+  const abs = (path: string | null) => (path ? `${origin}${path}` : undefined);
+  const logo = abs(doc.theme.logo ? assets.url(doc.theme.logo) : null);
+  const image = abs(pageImage(doc, page, assets));
   const description = pageDescription(doc, page).text ?? undefined;
   const graph: object[] = [];
 
@@ -115,7 +79,7 @@ export function structuredData({
     '@id': orgId,
     name: doc.meta.name,
     url: `${origin}/`,
-    ...(abs(doc.theme.logo) ? { logo: abs(doc.theme.logo) } : {}),
+    ...(logo ? { logo } : {}),
   });
   graph.push({
     '@type': 'WebSite',
@@ -137,9 +101,7 @@ export function structuredData({
     ...(description ? { description } : {}),
     inLanguage: lang,
     isPartOf: { '@id': siteId },
-    ...(abs(representativeImage(doc, page))
-      ? { primaryImageOfPage: abs(representativeImage(doc, page)) }
-      : {}),
+    ...(image ? { primaryImageOfPage: image } : {}),
     ...(isHome ? {} : { breadcrumb: { '@id': breadcrumbId } }),
   });
   if (!isHome) {
@@ -159,7 +121,7 @@ export function structuredData({
   }
 
   const hero = page.sections.find((s) => s.type === 'hero');
-  const mainName = hero?.type === 'hero' ? hero.props.heading : page.title;
+  const mainName = hero?.type === 'hero' ? oneLine(hero.props.heading) : page.title;
   if (page.kind === 'product') {
     // 仕様は本文の表と同じ値だけを載せる（価格・在庫は本文の仕様にない限り載せない）
     const properties = page.sections.flatMap((s) =>
@@ -172,9 +134,7 @@ export function structuredData({
       '@id': `${url}#product`,
       name: mainName,
       ...(description ? { description } : {}),
-      ...(abs(representativeImage(doc, page))
-        ? { image: abs(representativeImage(doc, page)) }
-        : {}),
+      ...(image ? { image } : {}),
       ...(properties.length > 0 ? { additionalProperty: properties } : {}),
       url,
     });
@@ -386,7 +346,7 @@ export interface PageSeoSummary {
 export function seoSummary(doc: SiteDocument): PageSeoSummary[] {
   return doc.pages.map((page) => {
     const d = pageDescription(doc, page);
-    const graph = indexable(page) ? structuredData({ doc, page, assetPath: () => null }) : [];
+    const graph = indexable(page) ? structuredData({ doc, page, assets: { url: () => null } }) : [];
     return {
       pageId: page.id,
       path: pagePath(page.slug),

@@ -54,6 +54,49 @@ export const SUBSCRIBABLE_EVENTS = {
 export type SubscribableEvent = keyof typeof SUBSCRIBABLE_EVENTS;
 const EVENT_KEYS = Object.keys(SUBSCRIBABLE_EVENTS) as [SubscribableEvent, ...SubscribableEvent[]];
 
+/** What can be wrong at a place of a manifest, in Japanese. The codes are for programs that say it in their own words */
+const PROBLEMS = {
+  missing: '必須の項目です',
+  empty: '空にはできません',
+  text: '文字列で指定してください',
+  number: '数値で指定してください',
+  integer: '整数で指定してください',
+  boolean: 'true か false で指定してください',
+  list: '配列で指定してください',
+  object: 'オブジェクトで指定してください',
+  too_long: '{limit}文字以内にしてください',
+  too_many: '{limit}個までです',
+  min: '{limit}以上にしてください',
+  max: '{limit}以下にしてください',
+  choice: '使える値：{values}',
+  email: 'メールアドレスの形で指定してください',
+  not_allowed: 'この値は使えません',
+  extension_id: '拡張の id は「提供者.名前」の形（小文字の英数字・-・.）です',
+  version: '版は 1.2.3 の形で指定してください',
+  engine: '互換範囲（engine）は ^1.0.0 の形で指定してください',
+  server_url: 'https:// で始まる URL を指定してください（開発中は http://localhost も可）',
+  public_url: 'https:// で始まる URL を指定してください',
+  permission_twice: '権限が重複しています',
+  permission_for_blocks: 'ブロックを持つ拡張は pages.embed の権限が必要です',
+  permission_for_event: '{event} を受け取るには {permission} の権限が必要です',
+  block_id: 'ブロックの id は小文字の英数字と - です',
+  block_id_twice: 'ブロックの id が重複しています',
+  block_secret:
+    'ブロックの設定は公開ページの枠の URL に入るため secret は使えません（導入の設定 settings に置いてください）',
+  setting_key: '設定のキーは英字で始まる40文字以内の英数字と _ です',
+  setting_key_twice: '設定のキーが重複しています',
+  options_missing: '選択肢（options）が必要です',
+  options_unused: 'options は select だけで使えます',
+} as const;
+export type ManifestProblem = keyof typeof PROBLEMS;
+export type ProblemParams = Record<string, string | number>;
+
+/** A rule of the schema. zod passes `params` on to the issue */
+const problem = (code: ManifestProblem, params?: ProblemParams) => ({
+  message: PROBLEMS[code],
+  params: { code, params },
+});
+
 const localHttp = (u: URL) =>
   u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
 
@@ -68,7 +111,7 @@ const ServerUrl = z
     } catch {
       return false;
     }
-  }, 'https:// で始まる URL を指定してください（開発中は http://localhost も可）');
+  }, problem('server_url'));
 
 const PublicUrl = z
   .string()
@@ -79,11 +122,13 @@ const PublicUrl = z
     } catch {
       return false;
     }
-  }, 'https:// で始まる URL を指定してください');
+  }, problem('public_url'));
+
+const matches = (pattern: RegExp) => (s: string) => pattern.test(s);
 
 const SettingKey = z
   .string()
-  .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/, '設定のキーは英字で始まる40文字以内の英数字と _ です');
+  .refine(matches(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/), problem('setting_key'));
 
 /** 導入する利用者が入力する設定の項目（拡張の画面ではなく、プラットフォームの画面で入力する） */
 export const SettingField = z
@@ -105,24 +150,20 @@ export const SettingField = z
   })
   .superRefine((f, ctx) => {
     if (f.type === 'select' && !f.options)
-      ctx.addIssue({ code: 'custom', message: '選択肢（options）が必要です', path: ['options'] });
+      ctx.addIssue({ code: 'custom', ...problem('options_missing'), path: ['options'] });
     if (f.type !== 'select' && f.options)
-      ctx.addIssue({
-        code: 'custom',
-        message: 'options は select だけで使えます',
-        path: ['options'],
-      });
+      ctx.addIssue({ code: 'custom', ...problem('options_unused'), path: ['options'] });
   });
 export type SettingField = z.infer<typeof SettingField>;
 
 export const BlockDefinition = z.object({
   id: z
     .string()
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'ブロックの id は小文字の英数字と - です')
+    .refine(matches(/^[a-z0-9]+(-[a-z0-9]+)*$/), problem('block_id'))
     .max(40),
   name: z.string().min(1).max(60),
   description: z.string().max(300).optional(),
-  /** 公開ページの枠（iframe）で開く URL。プラットフォームが ?mx=<署名した文脈> を付ける */
+  /** 公開ページの枠（iframe）で開く URL。プラットフォームが ?vx=<署名した文脈> を付ける */
   url: ServerUrl,
   /** 枠の高さ（px）。幅は本文の幅に合わせる */
   height: z.number().int().min(80).max(2000).default(320),
@@ -138,12 +179,12 @@ export const ExtensionManifest = z
     id: z
       .string()
       .max(64)
-      .regex(
-        /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)+$/,
-        '拡張の id は「提供者.名前」の形（小文字の英数字・-・.）です',
+      .refine(
+        matches(/^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)+$/),
+        problem('extension_id'),
       ),
     name: z.string().min(1).max(60),
-    version: z.string().refine(isValidVersion, '版は 1.2.3 の形で指定してください'),
+    version: z.string().refine(isValidVersion, problem('version')),
     description: z.string().min(1).max(500),
     publisher: z.object({
       name: z.string().min(1).max(80),
@@ -151,10 +192,7 @@ export const ExtensionManifest = z
       email: z.email().optional(),
     }),
     /** 対応する拡張 API の版の範囲（例 ^1.0.0） */
-    engine: z
-      .string()
-      .max(100)
-      .refine(isValidRange, '互換範囲（engine）は ^1.0.0 の形で指定してください'),
+    engine: z.string().max(100).refine(isValidRange, problem('engine')),
     permissions: z.array(z.enum(PERMISSION_KEYS)).max(PERMISSION_KEYS.length).default([]),
     webhook: z
       .object({
@@ -171,19 +209,15 @@ export const ExtensionManifest = z
   .superRefine((m, ctx) => {
     const perms = new Set(m.permissions);
     if (perms.size !== m.permissions.length)
-      ctx.addIssue({ code: 'custom', message: '権限が重複しています', path: ['permissions'] });
+      ctx.addIssue({ code: 'custom', ...problem('permission_twice'), path: ['permissions'] });
     if (m.blocks.length > 0 && !perms.has('pages.embed'))
-      ctx.addIssue({
-        code: 'custom',
-        message: 'ブロックを持つ拡張は pages.embed の権限が必要です',
-        path: ['permissions'],
-      });
+      ctx.addIssue({ code: 'custom', ...problem('permission_for_blocks'), path: ['permissions'] });
     for (const [i, e] of (m.webhook?.events ?? []).entries()) {
       const need = SUBSCRIBABLE_EVENTS[e];
       if (!perms.has(need))
         ctx.addIssue({
           code: 'custom',
-          message: `${e} を受け取るには ${need} の権限が必要です`,
+          ...problem('permission_for_event', { event: e, permission: need }),
           path: ['webhook', 'events', i],
         });
     }
@@ -192,7 +226,7 @@ export const ExtensionManifest = z
       if (ids.has(b.id))
         ctx.addIssue({
           code: 'custom',
-          message: 'ブロックの id が重複しています',
+          ...problem('block_id_twice'),
           path: ['blocks', i, 'id'],
         });
       ids.add(b.id);
@@ -201,8 +235,7 @@ export const ExtensionManifest = z
         if (f.type === 'secret')
           ctx.addIssue({
             code: 'custom',
-            message:
-              'ブロックの設定は公開ページの枠の URL に入るため secret は使えません（導入の設定 settings に置いてください）',
+            ...problem('block_secret'),
             path: ['blocks', i, 'settings', j, 'type'],
           });
       }
@@ -218,7 +251,7 @@ function checkSettings(fields: SettingField[], path: (string | number)[], ctx: z
     if (keys.has(f.key))
       ctx.addIssue({
         code: 'custom',
-        message: '設定のキーが重複しています',
+        ...problem('setting_key_twice'),
         path: [...path, i, 'key'],
       });
     keys.add(f.key);
@@ -229,7 +262,12 @@ function checkSettings(fields: SettingField[], path: (string | number)[], ctx: z
 export const defineManifest = (m: ExtensionManifestInput): ExtensionManifestInput => m;
 
 export interface ManifestIssue {
+  /** The place, such as `blocks.0.url`. Empty: the manifest as a whole */
   path: string;
+  code: ManifestProblem;
+  /** The values for the text of the code */
+  params?: ProblemParams;
+  /** In Japanese */
   message: string;
 }
 
@@ -237,22 +275,134 @@ export type ManifestResult =
   | { ok: true; manifest: ExtensionManifest }
   | { ok: false; issues: ManifestIssue[] };
 
+const TYPES: Record<string, ManifestProblem> = {
+  string: 'text',
+  number: 'number',
+  int: 'integer',
+  boolean: 'boolean',
+  array: 'list',
+  object: 'object',
+};
+
+/** zod's own sentences are in English and for programmers. These are the rules of the schema that have no text of their own */
+function problemOf(issue: z.core.$ZodIssue, given: boolean): [ManifestProblem, ProblemParams?] {
+  if (issue.code === 'custom' && issue.params) return [issue.params.code, issue.params.params];
+  if (!given) return ['missing'];
+  switch (issue.code) {
+    case 'invalid_type':
+      return [TYPES[issue.expected] ?? 'not_allowed'];
+    case 'invalid_value':
+      return ['choice', { values: issue.values.join(', ') }];
+    case 'invalid_format':
+      return [issue.format === 'email' ? 'email' : 'not_allowed'];
+    case 'too_small':
+      if (issue.origin === 'string' || issue.origin === 'array') return ['empty'];
+      return ['min', { limit: Number(issue.minimum) }];
+    case 'too_big': {
+      const limit = Number(issue.maximum);
+      if (issue.origin === 'string') return ['too_long', { limit }];
+      return [issue.origin === 'array' ? 'too_many' : 'max', { limit }];
+    }
+    default:
+      return ['not_allowed'];
+  }
+}
+
+const isGiven = (input: unknown, path: readonly PropertyKey[]): boolean =>
+  path.reduce<unknown>((v, key) => (v as Record<PropertyKey, unknown> | null)?.[key], input) !==
+  undefined;
+
 /** manifest を検証する。問題は「どこが・なぜ」の一覧で返す */
 export function validateManifest(input: unknown): ManifestResult {
   const r = ExtensionManifest.safeParse(input);
   if (r.success) return { ok: true, manifest: r.data };
   return {
     ok: false,
-    issues: r.error.issues.map((i) => ({
-      path: i.path.join('.') || '(全体)',
-      message: i.message,
-    })),
+    issues: r.error.issues.map((i) => {
+      const [code, params] = problemOf(i, isGiven(input, i.path));
+      return {
+        path: i.path.join('.'),
+        code,
+        params,
+        message: PROBLEMS[code].replace(/\{(\w+)\}/g, (_, key: string) => String(params?.[key])),
+      };
+    }),
   };
 }
 
 /** 設定の値（文字列・数値・真偽値）。secret は保存時に暗号化され、拡張には渡らない */
 export type SettingValue = string | number | boolean;
 export type SettingValues = Record<string, SettingValue>;
+
+/** Why a setting is refused. For programs that say it in their own words (`validateSettings` says it in Japanese) */
+export type SettingProblem =
+  | { code: 'required' | 'number' | 'choice' | 'url' }
+  | { code: 'min' | 'max' | 'too_long'; limit: number };
+
+/** Checks the values of the settings (required, type, choices, length) and fills in the defaults */
+export function parseSettings(
+  fields: SettingField[],
+  input: Record<string, unknown>,
+): { values: SettingValues; problems: Record<string, SettingProblem> } {
+  const values: SettingValues = {};
+  const problems: Record<string, SettingProblem> = {};
+  for (const f of fields) {
+    let v = input[f.key];
+    if (v === undefined || v === null || v === '') v = f.default;
+    if (v === undefined || v === '') {
+      if (f.required && f.type !== 'boolean') problems[f.key] = { code: 'required' };
+      continue;
+    }
+    const checked = f.type === 'number' ? asNumber(f, v) : asText(f, v);
+    if (typeof checked === 'object') problems[f.key] = checked;
+    else values[f.key] = checked;
+  }
+  return { values, problems };
+}
+
+function asNumber(f: SettingField, v: unknown): SettingValue | SettingProblem {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return { code: 'number' };
+  if (f.min !== undefined && n < f.min) return { code: 'min', limit: f.min };
+  if (f.max !== undefined && n > f.max) return { code: 'max', limit: f.max };
+  return n;
+}
+
+function asText(f: SettingField, v: unknown): SettingValue | SettingProblem {
+  if (f.type === 'boolean') return v === true || v === 'true' || v === 'on';
+  const s = String(v);
+  if (f.type === 'select') return f.options?.some((o) => o.value === s) ? s : { code: 'choice' };
+  if (f.type === 'url') return isWebAddress(s) ? s : { code: 'url' };
+  const max = f.maxLength ?? (f.type === 'textarea' ? 1000 : 200);
+  return s.length > max ? { code: 'too_long', limit: max } : s;
+}
+
+function isWebAddress(s: string): boolean {
+  try {
+    return ['https:', 'http:'].includes(new URL(s).protocol);
+  } catch {
+    return false;
+  }
+}
+
+function settingProblemText(label: string, p: SettingProblem): string {
+  switch (p.code) {
+    case 'required':
+      return `${label}を入力してください`;
+    case 'number':
+      return `${label}は数値で入力してください`;
+    case 'min':
+      return `${label}は${p.limit}以上です`;
+    case 'max':
+      return `${label}は${p.limit}以下です`;
+    case 'choice':
+      return `${label}の選択肢から選んでください`;
+    case 'url':
+      return `${label}はURLで入力してください`;
+    case 'too_long':
+      return `${label}は${p.limit}文字以内です`;
+  }
+}
 
 /**
  * 設定の値を検証する（必須・型・選択肢・長さ）。既定値を補う。
@@ -262,53 +412,11 @@ export function validateSettings(
   fields: SettingField[],
   input: Record<string, unknown>,
 ): { values: SettingValues; errors: Record<string, string> } {
-  const values: SettingValues = {};
+  const { values, problems } = parseSettings(fields, input);
   const errors: Record<string, string> = {};
   for (const f of fields) {
-    let v = input[f.key];
-    if (v === undefined || v === null || v === '') v = f.default;
-    if (v === undefined || v === '') {
-      if (f.required && f.type !== 'boolean') errors[f.key] = `${f.label}を入力してください`;
-      continue;
-    }
-    switch (f.type) {
-      case 'boolean':
-        values[f.key] = v === true || v === 'true' || v === 'on';
-        break;
-      case 'number': {
-        const n = typeof v === 'number' ? v : Number(v);
-        if (!Number.isFinite(n)) errors[f.key] = `${f.label}は数値で入力してください`;
-        else if (f.min !== undefined && n < f.min) errors[f.key] = `${f.label}は${f.min}以上です`;
-        else if (f.max !== undefined && n > f.max) errors[f.key] = `${f.label}は${f.max}以下です`;
-        else values[f.key] = n;
-        break;
-      }
-      case 'select': {
-        const s = String(v);
-        if (!f.options?.some((o) => o.value === s))
-          errors[f.key] = `${f.label}の選択肢から選んでください`;
-        else values[f.key] = s;
-        break;
-      }
-      case 'url': {
-        const s = String(v);
-        let ok = false;
-        try {
-          ok = ['https:', 'http:'].includes(new URL(s).protocol);
-        } catch {
-          ok = false;
-        }
-        if (!ok) errors[f.key] = `${f.label}は URL で入力してください`;
-        else values[f.key] = s;
-        break;
-      }
-      default: {
-        const s = String(v);
-        const max = f.maxLength ?? (f.type === 'textarea' ? 1000 : 200);
-        if (s.length > max) errors[f.key] = `${f.label}は${max}文字以内です`;
-        else values[f.key] = s;
-      }
-    }
+    const p = problems[f.key];
+    if (p) errors[f.key] = settingProblemText(f.label, p);
   }
   return { values, errors };
 }

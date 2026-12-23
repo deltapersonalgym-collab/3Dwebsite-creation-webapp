@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { EditOp } from '@mirai/site-schema';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -11,12 +12,13 @@ import {
   uniqueEmail,
 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
+import { deleteFilesOf } from '../../../test/deleted-files';
 import { loadEntitlements } from '../billing/entitlements';
 import type { Job, MemberRole } from '../db/schema';
 import { auditEvents, organizations, orgExports, siteReviews, users } from '../db/schema';
 import { allowAuditPurge, withSystem } from '../db/tenant';
 import { JobWorker, type JobHandler } from '../jobs/worker';
-import { getStorage } from '../storage';
+import { getStorage, type ObjectStorage } from '../storage';
 import { replaceAsset, updateAssetMeta, uploadAsset } from './assets';
 import { auditEventsCsv, listAuditEvents } from './audit-log';
 import { signUp } from './accounts';
@@ -54,11 +56,12 @@ import {
   undoRevision,
   updateSite,
 } from './sites';
+import { updateFormSettings } from './forms';
 import { createTicket } from './support';
 import { memberships } from '../db/schema';
 import { resetConfigForTests } from '../config';
 
-const { db, close } = testDb();
+const { db, pool, close } = testDb();
 const orgIds: string[] = [];
 
 let owner: Awaited<ReturnType<typeof createOwner>>;
@@ -376,8 +379,13 @@ describe('公開の承認（M09）', () => {
 });
 
 describe('ブランドの固定（M09）', () => {
-  it('固定中は色・書体・ロゴを、手動・復元・取り消しのどれでも変えられず、余白などは変えられる', async () => {
+  it('固定中は色・書体・ロゴ・アイコンを、手動・復元・取り消しのどれでも変えられず、余白などは変えられる', async () => {
     const { site } = await createSite(owner.ctx, { name: 'ブランド固定' });
+    const { asset } = await uploadAsset(
+      owner.ctx,
+      { bytes: PNG_1x1, filename: 'mark.png' },
+      { rights: 'owned' },
+    );
     const base = await head(site.id);
     await applyEdit(editor, site.id, {
       baseRevisionId: base.id,
@@ -401,23 +409,45 @@ describe('ブランドの固定（M09）', () => {
       ops: [{ op: 'update_theme', changes: { typography: { baseSize: 18 } } }],
     }).catch((e) => e);
     expect(fonts).toMatchObject({ status: 409, code: 'brand_locked' });
+    for (const part of ['logo', 'icon']) {
+      const picture = await applyEdit(editor, site.id, {
+        baseRevisionId: beforeLock.id,
+        ops: [{ op: 'update_theme', changes: { [part]: { assetId: asset.id } } }],
+      }).catch((e) => e);
+      expect(picture, part).toMatchObject({ status: 409, code: 'brand_locked' });
+    }
 
-    // 色・書体・ロゴ以外（角の丸み）は変えられる
+    // 色・書体・ロゴ・アイコン以外（角の丸み）は変えられる
     const radius = await applyEdit(editor, site.id, {
       baseRevisionId: beforeLock.id,
       ops: [{ op: 'update_theme', changes: { radius: 4 } }],
     });
     expect(radius.revision.number).toBe(beforeLock.number + 1);
 
+    // 固定するのはサイト全体の決まり。セクションごとの背景と文字の色は変えられる
+    const [home] = radius.document.pages;
+    const section = await applyEdit(editor, site.id, {
+      baseRevisionId: radius.revision.id,
+      ops: [
+        {
+          op: 'update_section',
+          pageId: home!.id,
+          sectionId: home!.sections[0]!.id,
+          changes: { style: { background: { kind: 'color', color: '#101418' }, color: '#ffffff' } },
+        },
+      ],
+    });
+    expect(section.document.theme).toEqual(radius.document.theme);
+
     // 固定前の版（色が違う）への復元・色の変更の取り消しも断る
     await expect(
-      restoreRevision(editor, site.id, base.id, { baseRevisionId: radius.revision.id }),
+      restoreRevision(editor, site.id, base.id, { baseRevisionId: section.revision.id }),
     ).rejects.toMatchObject({ status: 409, code: 'brand_locked' });
 
     // 解除すれば変えられる。固定・解除は監査履歴に残る
     await setBrandLock(owner.ctx, site.id, { locked: false });
     const changed = await applyEdit(editor, site.id, {
-      baseRevisionId: radius.revision.id,
+      baseRevisionId: section.revision.id,
       ops: [{ op: 'update_theme', changes: { colors: { primary: '#ff0000' } } }],
     });
     expect(changed.document.theme.colors.primary).toBe('#ff0000');
@@ -435,13 +465,13 @@ describe('ブランドの固定（M09）', () => {
     expect(actions.map((a) => a.action)).toContain('site.brand.unlock');
   });
 
-  it('AI の編集結果から、色・書体・ロゴの変更だけを外す', () => {
+  it('AI の編集結果から、色・書体・ロゴ・アイコンの変更だけを外す', () => {
     const kept = withoutBrandChanges([
       { op: 'update_meta', changes: { name: '新しい名前' } },
       {
         op: 'update_theme',
         changes: { colors: { primary: '#000000' }, radius: 8 },
-        unset: ['logo', 'typography.headingFont'],
+        unset: ['logo', 'icon', 'typography.headingFont'],
       },
       { op: 'update_theme', changes: { typography: { baseSize: 18 } } },
     ]);
@@ -454,6 +484,14 @@ describe('ブランドの固定（M09）', () => {
       ops: [{ op: 'update_theme', changes: { spacing: 'airy' } }],
       removed: false,
     });
+    // セクションの色は、手での編集と同じく残す
+    const own: EditOp = {
+      op: 'update_section',
+      pageId: 'pg_home000001',
+      sectionId: 'sec_hero000001',
+      changes: { style: { color: '#ffffff' } },
+    };
+    expect(withoutBrandChanges([own])).toEqual({ ops: [own], removed: false });
   });
 });
 
@@ -544,7 +582,8 @@ describe('監査履歴の画面と CSV（M09）', () => {
     ]);
     expect(bySite.events[0]).toMatchObject({
       actorName: '編集 次郎',
-      siteName: '監査の一覧',
+      // The site carries the name that its draft has now
+      siteName: '一覧の版3',
       revisionNumber: 4,
     });
 
@@ -608,6 +647,10 @@ describe('データの書き出し（M09）', () => {
       { bytes: PNG_1x1, filename: '製品/写真.png' },
       { siteId: site.id, rights: 'owned', source: '自社撮影' },
     );
+    await updateFormSettings(org.ctx, site.id, {
+      notifyEmails: [org.user.email, 'desk@example.test'],
+      webhookUrl: 'http://127.0.0.1:9/hook',
+    });
     const ed = await member(org.ctx, 'editor', '書き出し 編集');
     await expect(requestExport(ed)).rejects.toMatchObject({ status: 403 });
 
@@ -638,7 +681,7 @@ describe('データの書き出し（M09）', () => {
     }
     const manifest = JSON.parse(strFromU8(files['manifest.json']!));
     expect(manifest).toMatchObject({
-      format: 'mirai-org-export',
+      format: 'voxigon-org-export',
       version: 1,
       parts: r.parts,
       counts: { sites: 1, assets: 1 },
@@ -652,6 +695,15 @@ describe('データの書き出し（M09）', () => {
     expect(revisions.map((v: { number: number }) => v.number)).toEqual([1, 2]);
     const v2 = JSON.parse(strFromU8(files[`sites/${site.slug}/revisions/00002.json`]!));
     expect(v2.meta.name).toBe('書き出す版');
+    // Who is told about form messages, without the key that signs what goes to the CRM
+    expect(JSON.parse(strFromU8(files[`sites/${site.slug}/form-settings.json`]!))).toEqual({
+      recipients: [
+        { email: org.user.email, state: 'member' },
+        { email: 'desk@example.test', state: 'waiting' },
+      ].sort((a, b) => (a.email < b.email ? -1 : 1)),
+      webhook: { url: 'http://127.0.0.1:9/hook', paused: false },
+      documents: {},
+    });
     const org1 = JSON.parse(strFromU8(files['organization.json']!));
     expect(org1.members.map((m: { name: string }) => m.name)).toEqual(
       expect.arrayContaining(['テスト 太郎', '書き出し 編集']),
@@ -680,6 +732,33 @@ describe('データの書き出し（M09）', () => {
       (e) => e.action,
     );
     expect(actions).toEqual(expect.arrayContaining(['org.export.request', 'org.export.download']));
+  });
+
+  it('holds no database connection while files are read and stored (they can take minutes)', async () => {
+    const org = await createOwner(db, { orgName: '書き出しと接続（試験）' });
+    await createSite(org.ctx, { name: '書き出すサイト' });
+    await uploadAsset(org.ctx, { bytes: PNG_1x1, filename: 'a.png' }, { rights: 'owned' });
+    const { export: x } = await requestExport(org.ctx);
+    const inUse: Record<string, number> = {};
+    const real = getStorage();
+    const storage: ObjectStorage = {
+      driver: real.driver,
+      get: (key) => {
+        inUse.get = pool.totalCount - pool.idleCount;
+        return real.get(key);
+      },
+      put: (key, body, type) => {
+        inUse.put = pool.totalCount - pool.idleCount;
+        return real.put(key, body, type);
+      },
+      head: (key) => real.head(key),
+      delete: (key) => real.delete(key),
+      list: (folder) => real.list(folder),
+      check: () => real.check(),
+    };
+    await runHandler(createExportHandler({ storage: () => storage }), { exportId: x.id });
+    expect(inUse).toEqual({ get: 0, put: 0 });
+    expect((await listExports(org.ctx))[0]).toMatchObject({ id: x.id, status: 'succeeded' });
   });
 });
 
@@ -790,6 +869,7 @@ describe('組織の削除（M09）', () => {
       scheduledFor: past.toISOString(),
     });
     expect(r).toMatchObject({ sites: 1, assets: 1 });
+    await deleteFilesOf(db, org.ctx.orgId);
 
     const left = await withSystem(db, async (tx) => ({
       org: await tx.select().from(organizations).where(eq(organizations.id, org.ctx.orgId)),
@@ -850,8 +930,8 @@ describe('組織の中の権限・承認・上限（P0-06）', () => {
       BILLING_DRIVER: 'stripe',
       STRIPE_SECRET_KEY: 'sk_test_p0_only',
       STRIPE_WEBHOOK_SECRET: 'whsec_p0_only_0123456789abcdef',
-      STRIPE_PRICE_STARTER: 'price_p0_starter',
-      STRIPE_PRICE_BUSINESS: 'price_p0_business',
+      STRIPE_PRICE_PERSONAL_MONTHLY: 'price_p0_personal',
+      STRIPE_PRICE_TEAM_MONTHLY: 'price_p0_team',
     });
     resetConfigForTests();
     try {
@@ -873,8 +953,8 @@ describe('組織の中の権限・承認・上限（P0-06）', () => {
         'BILLING_DRIVER',
         'STRIPE_SECRET_KEY',
         'STRIPE_WEBHOOK_SECRET',
-        'STRIPE_PRICE_STARTER',
-        'STRIPE_PRICE_BUSINESS',
+        'STRIPE_PRICE_PERSONAL_MONTHLY',
+        'STRIPE_PRICE_TEAM_MONTHLY',
       ])
         delete process.env[k];
       resetConfigForTests();

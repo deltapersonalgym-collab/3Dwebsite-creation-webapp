@@ -7,19 +7,19 @@
 1. サイトの担当者が制作スタジオで「拡張のブロックを追加」から置き、ブロックの設定と**代わりの表示**（見出し・文・リンク）を書きます。
 2. 公開した HTML には、まず代わりの表示が入ります（JavaScript なし・検索エンジン向けにも読める本文）。
 3. 配信のたびに、導入が有効・版が承認済み（停止されていない）・権限 `pages.embed` がある・導入中の版にそのブロックがあるときだけ、プラットフォームが枠を差し込みます。どれかが欠けると代わりの表示のままです。
-4. 枠の URL は manifest の `blocks[].url` に `?mx=<署名した文脈>` を付けたものです。
+4. 枠の URL は manifest の `blocks[].url` に `?vx=<署名した文脈>` を付けたものです。
 5. 枠が読み込まれた（または画面に入った）ときから **10秒以内** に、枠の中から「表示できた」と知らせる必要があります。知らせがなければ、公開ページは枠を外して代わりの表示に戻します。
 
 このため、拡張のサーバーが止まっても、公開ページは崩れずに代わりの表示で配信されます。
 
-## 文脈（`?mx=`）を確かめる
+## 文脈（`?vx=`）を確かめる
 
 文脈は拡張の秘密鍵で署名されています。表示の前に必ず確かめてください。
 
 ```ts
-import { verifyBlockContext } from '@mirai/extension-sdk';
+import { verifyBlockContext } from '@voxigon/extension-sdk';
 
-const ctx = verifyBlockContext(process.env.EXTENSION_SECRET!, url.searchParams.get('mx'));
+const ctx = verifyBlockContext(process.env.EXTENSION_SECRET!, url.searchParams.get('vx'));
 // ctx.installationId, ctx.siteId, ctx.blockId, ctx.sectionId, ctx.settings, ctx.issuedAt
 ```
 
@@ -32,13 +32,13 @@ const ctx = verifyBlockContext(process.env.EXTENSION_SECRET!, url.searchParams.g
 枠の中のページで SDK のブラウザー向けの関数を使います（Node の機能を使わないので、esbuild などで1つのスクリプトにまとめられます）。
 
 ```ts
-import { notifyBlockReady, resizeBlock } from '@mirai/extension-sdk/browser';
+import { notifyBlockReady, resizeBlock } from '@voxigon/extension-sdk/browser';
 
 notifyBlockReady({ height: document.body.scrollHeight }); // 表示できた（高さも合わせる）
 resizeBlock(480); // 後から高さを変える（80〜2000px）
 ```
 
-中身は `window.parent.postMessage({ type: 'mirai:block-ready', height }, '*')` と `{ type: 'mirai:block-resize', height }` です。公開ページは、読み込みの順番で合図を取りこぼさないよう、枠に `{ type: 'mirai:block-hello' }` を送って問い合わせます。SDK の `notifyBlockReady()` は一度呼べば、この問い合わせに ready を送り直します。SDK を使わずにページを作る場合も、表示できた後に hello を受けたら ready を送り直してください。秘密の値はメッセージに入れないでください。
+中身は `window.parent.postMessage({ type: 'voxigon:block-ready', height }, '*')` と `{ type: 'voxigon:block-resize', height }` です。公開ページは、読み込みの順番で合図を取りこぼさないよう、枠に `{ type: 'voxigon:block-hello' }` を送って問い合わせます。SDK の `notifyBlockReady()` は一度呼べば、この問い合わせに ready を送り直します。SDK を使わずにページを作る場合も、表示できた後に hello を受けたら ready を送り直してください。秘密の値はメッセージに入れないでください。
 
 ## 枠の中のページの決まり
 

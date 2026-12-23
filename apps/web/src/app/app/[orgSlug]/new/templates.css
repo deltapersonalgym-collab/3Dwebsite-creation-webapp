@@ -1,0 +1,221 @@
+/* ---- Choosing where to start ---- */
+.vx-templates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 32px 24px;
+}
+.vx-templates > li {
+  position: relative;
+}
+.vx-templates > li > button {
+  display: block;
+  width: 100%;
+  padding: 12px 0 0;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: start;
+  color: var(--vx-text);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+/* The picture belongs to the button */
+.vx-templates > li > button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--vx-radius);
+}
+.vx-templates > li > button:focus-visible {
+  outline: none;
+}
+.vx-templates > li > button:focus-visible::after {
+  outline: 2px solid var(--vx-select);
+  outline-offset: 4px;
+}
+@media (hover: hover) {
+  .vx-templates > li:hover .vx-sitethumb::after {
+    border-color: rgb(255 255 255 / 0.45);
+  }
+}
+.vx-planfull {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  margin-bottom: 32px;
+  padding: 16px 0;
+  border-block: 1px solid var(--vx-line);
+}
+.vx-planfull p {
+  margin: 0;
+}
+
+/* ---- One template, at full size ---- */
+.vx-template {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  color: var(--vx-text);
+  background: var(--vx-bg);
+  border: 0;
+  outline: none;
+}
+.vx-template[open] {
+  display: grid;
+  grid-template:
+    'title device form' 56px
+    'error error error' auto
+    'stage stage stage' minmax(0, 1fr) / minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.vx-template__bar {
+  display: contents;
+}
+.vx-template__title {
+  grid-area: title;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-left: 12px;
+}
+.vx-template__title h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vx-template__device {
+  grid-area: device;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.vx-template__form {
+  grid-area: form;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 12px;
+}
+.vx-template__form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vx-template__form label > span {
+  color: var(--vx-text-2);
+  white-space: nowrap;
+}
+.vx-template__form input {
+  width: 220px;
+}
+.vx-template__form select {
+  width: 104px;
+}
+.vx-template__error {
+  grid-area: error;
+  margin: 0 12px 12px;
+}
+.vx-template__stage {
+  grid-area: stage;
+  display: grid;
+  justify-items: center;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--vx-line);
+  view-transition-name: vx-template;
+}
+.vx-template__screen {
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  outline-offset: -2px;
+}
+.vx-template__screen[data-device='mobile'] {
+  align-self: center;
+  width: 390px;
+  height: min(844px, calc(100% - 48px));
+  border-radius: var(--vx-radius-l);
+  box-shadow: 0 0 0 1px var(--vx-line-strong);
+}
+@media (max-width: 1080px) {
+  .vx-template__form label > span {
+    display: none;
+  }
+  .vx-template__form input {
+    width: 180px;
+  }
+}
+/* The page needs the width: name and button move below it, in reach of the thumb */
+@media (max-width: 760px) {
+  .vx-template[open] {
+    grid-template:
+      'title' 52px
+      'stage' minmax(0, 1fr)
+      'error' auto
+      'form' auto / minmax(0, 1fr);
+  }
+  .vx-template__device {
+    display: none;
+  }
+  .vx-template__stage {
+    border-bottom: 1px solid var(--vx-line);
+  }
+  .vx-template__error {
+    margin: 12px 12px 0;
+  }
+  .vx-template__form {
+    flex-wrap: wrap;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  }
+  .vx-template__form label:first-child {
+    flex: 1;
+  }
+  .vx-template__form input {
+    width: 100%;
+  }
+  .vx-template__form .adm-btn {
+    flex-basis: 100%;
+  }
+}
+/* 16px: smaller text makes iOS zoom into the field */
+@media (max-width: 760px) and (pointer: coarse) {
+  .vx-template__form :is(input, select) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+/* The picture of the card grows into the page */
+::view-transition-group(vx-template) {
+  animation-duration: 0.32s;
+  animation-timing-function: var(--vx-ease);
+}
+::view-transition-old(vx-template),
+::view-transition-new(vx-template) {
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.2s;
+}

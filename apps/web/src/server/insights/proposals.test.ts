@@ -1,7 +1,10 @@
 import { applyOps, type SiteDocument } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
+import { changeText, linkText, metricText, suggestionText } from '@/i18n/insight-text';
+import { UI_LOCALES } from '@/i18n/locales';
 import { editFixtureDoc } from '../ai/fixtures';
 import { classifySource } from '../analytics/collect';
+import { translatorFor } from '../texts';
 import { buildProposals, withEditedText, type ProposalInput } from './proposals';
 
 const period = { start: '2026-11-11', end: '2026-12-08' };
@@ -89,6 +92,7 @@ describe('改善案', () => {
     expect(p.pageTitle).toBe('会社概要');
     expect(p.period).toEqual(period);
     expect(p.evidence).toContainEqual({
+      metric: 'entrances',
       label: '流入（このページから閲覧を始めた回数）',
       value: '25',
       source: 'site_analytics',
@@ -205,6 +209,59 @@ describe('改善案', () => {
     const fail = ps.find((p) => p.kind === 'delivery_failures')!;
     expect(fail.ops).toBeNull();
     expect(fail.link?.kind).toBe('forms');
-    expect(fail.reason).toContain('10 件のうち 3 件');
+    expect(fail.reason).toContain('10件のうち3件');
+  });
+
+  it('the screens word every suggestion in the language of the reader', () => {
+    const all = buildProposals(
+      input({
+        analytics: new Map([
+          ['/company', { pageviews: 1234, entrances: 25 }],
+          ['/contact', { pageviews: 200, entrances: 40 }],
+        ]),
+        search: {
+          simulated: false,
+          pages: new Map([['/ring-light', { clicks: 1, impressions: 1400, position: 6.2 }]]),
+          queries: [{ query: 'リングライト 価格', clicks: 1, impressions: 120, position: 8 }],
+        },
+        forms: { submissionsBySection: new Map(), failedDeliveries: 3, totalDeliveries: 10 },
+      }),
+    );
+    expect(new Set(all.map((p) => p.kind)).size).toBe(5);
+    for (const locale of UI_LOCALES) {
+      const t = translatorFor(locale);
+      for (const p of all) {
+        const { title, reason, expectedAction } = suggestionText(t, p);
+        const changes = p.changes.map((c) => changeText(t, p, c));
+        const texts = [
+          title,
+          reason,
+          expectedAction,
+          ...p.evidence.map((e) => metricText(t, e)),
+          ...changes.map((c) => c.label),
+          ...changes.filter((_, i) => p.changes[i]!.field === 'section').map((c) => c.to),
+          ...(p.link ? [linkText(t, p.link)] : []),
+        ];
+        if (locale === 'ja') {
+          expect({ title, reason, expectedAction }).toEqual({
+            title: p.title,
+            reason: p.reason,
+            expectedAction: p.expectedAction,
+          });
+          expect(changes).toMatchObject(
+            p.changes.map(({ label, from, to }) => ({ label, from, to })),
+          );
+        }
+        for (const text of texts) {
+          // Every name and number has found its place, and no text is missing
+          expect(text).not.toMatch(/[{}]|^extend\./);
+          // Outside of the words of the site itself, nothing stays in Japanese
+          const own = Object.values(p.facts)
+            .filter((v) => typeof v === 'string')
+            .reduce((rest, v) => rest.replaceAll(String(v), ''), text);
+          if (locale !== 'ja') expect(own).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/);
+        }
+      }
+    }
   });
 });

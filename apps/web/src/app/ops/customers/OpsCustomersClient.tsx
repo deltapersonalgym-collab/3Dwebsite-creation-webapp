@@ -1,6 +1,13 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { Notice } from '@/components/Notice';
+import { SamePageLink } from '@/components/SamePageLink';
+import { Row, Rows, SettingsSection } from '@/components/Settings';
+import { Skeleton } from '@/components/Skeleton';
+import { useData, Waiting } from '@/components/useData';
+import { formatStorage } from '@/i18n/format';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 interface CustomerRow {
@@ -92,6 +99,17 @@ const STATE_CLS: Record<string, string> = {
   restricted: 'adm-badge--danger',
   ended: 'adm-badge--danger',
 };
+const EVENT_STATUS: Record<string, string> = {
+  received: '処理待ち',
+  processed: '処理済み',
+  ignored: '対象外',
+  failed: '失敗',
+};
+const TICKET_STATUS: Record<string, string> = {
+  open: '対応待ち',
+  answered: '返信済み',
+  closed: '解決済み',
+};
 const d = (s: string | null) =>
   s
     ? new Date(s).toLocaleString('ja-JP', {
@@ -106,7 +124,7 @@ const amount = (n: number, c: string) =>
     ? `${n.toLocaleString('ja-JP')} ${c.toUpperCase()}`
     : `${(n / 100).toLocaleString('ja-JP')} ${c.toUpperCase()}`;
 
-function CustomerDetail({ orgId, onBack }: { orgId: string; onBack: () => void }) {
+function CustomerDetail({ orgId, ai }: { orgId: string; ai: boolean }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -122,154 +140,133 @@ function CustomerDetail({ orgId, onBack }: { orgId: string; onBack: () => void }
     void load();
   }, [load]);
 
+  async function reconcile() {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const r = await apiFetch<ReconcileResult>(`/api/v1/ops/customers/${orgId}/reconcile`, {
+        body: {},
+      });
+      const changed = r.mismatched[0]?.changed ?? [];
+      if (r.failed.length) setError(`照合に失敗しました：${r.failed[0]!.error}`);
+      else
+        setResult(
+          changed.length
+            ? `決済サービスの状態に合わせました（${changed.join('、')}）`
+            : '決済サービスの状態と一致しています',
+        );
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '照合できませんでした');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <section className="adm-stack" aria-labelledby="ops-customer">
-      <button className="adm-btn adm-btn--small" style={{ justifySelf: 'start' }} onClick={onBack}>
-        ← 一覧に戻る
-      </button>
-      {error && (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {error}
-        </div>
-      )}
-      {result && (
-        <div role="status" className="adm-alert adm-alert--ok">
-          {result}
-        </div>
-      )}
+    <>
+      <SamePageLink className="adm-link adm-back" href="/ops/customers">
+        一覧に戻る
+      </SamePageLink>
+      {error && <Notice kind="error">{error}</Notice>}
+      {result && <Notice kind="ok">{result}</Notice>}
+      {!detail && <h1 className="adm-h1">顧客管理</h1>}
+      {!detail && !error && <Skeleton label="読み込み中" rows={8} />}
       {detail && (
         <>
-          <div className="adm-card adm-stack">
-            <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-              <h2 id="ops-customer" className="adm-h2" style={{ margin: 0 }}>
-                {detail.org.name}
-              </h2>
-              <span
-                className={`adm-badge ${STATE_CLS[detail.entitlements.state] ?? ''}`}
-                data-testid="ops-customer-state"
-              >
-                {detail.entitlements.stateLabel}
-              </span>
-            </div>
-            <dl className="forms-admin__fields">
-              <dt>組織のURL名</dt>
-              <dd>
+          <div className="adm-titlerow ops-title">
+            <h1 className="adm-h1">{detail.org.name}</h1>
+            <span
+              className={`adm-badge ${STATE_CLS[detail.entitlements.state] ?? ''}`}
+              data-testid="ops-customer-state"
+            >
+              {detail.entitlements.stateLabel}
+            </span>
+          </div>
+
+          <SettingsSection title="契約" help="照合の結果は、組織の監査履歴に残ります。">
+            <Rows>
+              <Row label="URL名">
                 <code>{detail.org.slug}</code>
-              </dd>
-              <dt>所有者</dt>
-              <dd>{detail.owners.map((o) => `${o.name}（${o.email}）`).join('、') || '—'}</dd>
-              <dt>プラン</dt>
-              <dd>
+              </Row>
+              <Row label="所有者">
+                {detail.owners.length === 0
+                  ? '—'
+                  : detail.owners.map((o) => (
+                      <div key={o.email}>
+                        {o.name} <span className="adm-muted">{o.email}</span>
+                      </div>
+                    ))}
+              </Row>
+              <Row label="プラン">
                 {detail.entitlements.planName}
                 {detail.account?.source === 'manual' &&
                   `（個別の契約：${detail.account.manualNote ?? ''}）`}
-              </dd>
-              <dt>決済サービスの状態</dt>
-              <dd>
-                {detail.account?.subscriptionStatus ?? '—'}
-                {detail.account?.cancelAtPeriodEnd && '（期間末で解約）'}
-              </dd>
-              <dt>顧客ID／契約ID</dt>
-              <dd>
-                <code>{detail.account?.stripeCustomerId ?? '—'}</code>／
-                <code>{detail.account?.stripeSubscriptionId ?? '—'}</code>
-              </dd>
-              <dt>期間の終わり</dt>
-              <dd>{d(detail.entitlements.periodEnd)}</dd>
+              </Row>
+              <Row label="期間の終わり">{d(detail.entitlements.periodEnd)}</Row>
               {detail.entitlements.graceUntil && (
-                <>
-                  <dt>支払いの猶予</dt>
-                  <dd>{d(detail.entitlements.graceUntil)} まで</dd>
-                </>
+                <Row label="支払いの猶予">{d(detail.entitlements.graceUntil)}まで</Row>
               )}
               {detail.entitlements.purgeAfter && (
-                <>
-                  <dt>データの削除</dt>
-                  <dd>
-                    {d(detail.entitlements.purgeAfter)}
-                    {detail.entitlements.purged && '（削除済み）'}
-                  </dd>
-                </>
+                <Row label="データの削除">
+                  {d(detail.entitlements.purgeAfter)}
+                  {detail.entitlements.purged && '（削除済み）'}
+                </Row>
               )}
-              <dt>公開サイトの配信</dt>
-              <dd>{detail.entitlements.servesPublicSites ? '配信中' : '停止（410）'}</dd>
-              <dt>最後の照合</dt>
-              <dd>{d(detail.account?.syncedAt ?? null)}</dd>
-            </dl>
-            <div className="adm-row">
-              <button
-                className="adm-btn"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  setError(null);
-                  setResult(null);
-                  try {
-                    const r = await apiFetch<ReconcileResult>(
-                      `/api/v1/ops/customers/${orgId}/reconcile`,
-                      { body: {} },
-                    );
-                    const changed = r.mismatched[0]?.changed ?? [];
-                    setResult(
-                      r.failed.length
-                        ? `照合に失敗しました：${r.failed[0]!.error}`
-                        : changed.length
-                          ? `決済サービスの状態に合わせました（${changed.join('、')}）`
-                          : '決済サービスの状態と一致しています',
-                    );
-                    await load();
-                  } catch (e) {
-                    setError(e instanceof ApiError ? e.message : '照合できませんでした');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {busy ? '照合中…' : '決済サービスと照合する'}
-              </button>
-            </div>
-          </div>
+              <Row label="公開サイト">
+                {detail.entitlements.servesPublicSites ? '配信中' : '停止（410）'}
+              </Row>
+              <Row label="決済サービスの状態">
+                {detail.account?.subscriptionStatus ?? '—'}
+                {detail.account?.cancelAtPeriodEnd && '（期間末で解約）'}
+              </Row>
+              <Row label="決済サービスの顧客ID">
+                <code>{detail.account?.stripeCustomerId ?? '—'}</code>
+              </Row>
+              <Row label="決済サービスの契約ID">
+                <code>{detail.account?.stripeSubscriptionId ?? '—'}</code>
+              </Row>
+              <Row label="最後の照合">{d(detail.account?.syncedAt ?? null)}</Row>
+            </Rows>
+            <button className="adm-btn" disabled={busy} onClick={() => void reconcile()}>
+              {busy ? '照合中…' : '決済サービスと照合する'}
+            </button>
+          </SettingsSection>
 
-          <div className="adm-card">
-            <h3 className="adm-h2">利用量</h3>
-            <dl className="forms-admin__fields">
-              <dt>サイト</dt>
-              <dd>
-                {detail.usage.sites}／{detail.entitlements.limits.sites}件
-              </dd>
-              <dt>独自ドメイン</dt>
-              <dd>
-                {detail.usage.customDomains}／{detail.entitlements.limits.customDomains}件
-              </dd>
-              <dt>メンバー（招待中を含む）</dt>
-              <dd>
-                {detail.usage.members}／{detail.entitlements.limits.members}人
-              </dd>
-              <dt>素材</dt>
-              <dd>
-                {Math.ceil(detail.usage.storageBytes / 1024 / 1024).toLocaleString('ja-JP')}／
-                {detail.entitlements.limits.storageMb.toLocaleString('ja-JP')}MB
-              </dd>
-              <dt>今月のAIの原価</dt>
-              <dd>{yen(detail.usage.aiYenThisMonth)}</dd>
-            </dl>
-          </div>
+          <SettingsSection title="利用量">
+            <Rows>
+              <Row label="サイト">
+                {detail.usage.sites}件（上限{detail.entitlements.limits.sites}件）
+              </Row>
+              <Row label="独自ドメイン">
+                {detail.usage.customDomains}件（上限{detail.entitlements.limits.customDomains}件）
+              </Row>
+              <Row label="メンバー（招待中を含む）">
+                {detail.usage.members}人（上限{detail.entitlements.limits.members}人）
+              </Row>
+              <Row label="素材">
+                {formatStorage(Math.ceil(detail.usage.storageBytes / 1024 / 1024), 'ja')}（上限{' '}
+                {formatStorage(detail.entitlements.limits.storageMb, 'ja')}）
+              </Row>
+              {ai && <Row label="今月のAIの原価">{yen(detail.usage.aiYenThisMonth)}</Row>}
+            </Rows>
+          </SettingsSection>
 
-          <div className="adm-card">
-            <h3 className="adm-h2">請求書</h3>
+          <SettingsSection title="請求書">
             {detail.invoices.length === 0 ? (
               <p className="adm-muted">ありません</p>
             ) : (
-              <table className="adm-table ext-table">
+              <table className="adm-table adm-table--stack">
                 <thead>
                   <tr>
                     <th>発行</th>
                     <th>番号</th>
                     <th>状態</th>
-                    <th>請求</th>
-                    <th>支払い</th>
-                    <th>返金</th>
                     <th>理由</th>
+                    <th className="adm-num">請求</th>
+                    <th className="adm-num">支払い</th>
+                    <th className="adm-num">返金</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -278,30 +275,33 @@ function CustomerDetail({ orgId, onBack }: { orgId: string; onBack: () => void }
                       <td data-label="発行">{d(i.issuedAt)}</td>
                       <td data-label="番号">{i.number ?? '—'}</td>
                       <td data-label="状態">{i.status}</td>
-                      <td data-label="請求">{amount(i.total, i.currency)}</td>
-                      <td data-label="支払い">{amount(i.amountPaid, i.currency)}</td>
-                      <td data-label="返金">
+                      <td data-label="理由">{i.billingReason ?? '—'}</td>
+                      <td data-label="請求" className="adm-num">
+                        {amount(i.total, i.currency)}
+                      </td>
+                      <td data-label="支払い" className="adm-num">
+                        {amount(i.amountPaid, i.currency)}
+                      </td>
+                      <td data-label="返金" className="adm-num">
                         {i.refundedAmount ? amount(i.refundedAmount, i.currency) : '—'}
                       </td>
-                      <td data-label="理由">{i.billingReason ?? '—'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
-          </div>
+          </SettingsSection>
 
-          <div className="adm-card">
-            <h3 className="adm-h2">決済サービスからの通知（新しい順）</h3>
+          <SettingsSection title="決済サービスからの通知" help="新しい順">
             {detail.events.length === 0 ? (
               <p className="adm-muted">ありません</p>
             ) : (
-              <table className="adm-table ext-table">
+              <table className="adm-table adm-table--stack">
                 <thead>
                   <tr>
                     <th>種類</th>
                     <th>状態</th>
-                    <th>受信回数</th>
+                    <th className="adm-num">受信</th>
                     <th>発生</th>
                     <th>処理</th>
                   </tr>
@@ -309,18 +309,20 @@ function CustomerDetail({ orgId, onBack }: { orgId: string; onBack: () => void }
                 <tbody>
                   {detail.events.map((e) => (
                     <tr key={e.id}>
-                      <td data-label="種類">
+                      <td>
                         <code>{e.type}</code>
+                        {e.error && <span className="adm-sub">{e.error.message}</span>}
                       </td>
                       <td data-label="状態">
                         <span
                           className={`adm-badge ${e.status === 'failed' ? 'adm-badge--danger' : e.status === 'processed' ? 'adm-badge--ok' : ''}`}
                         >
-                          {e.status}
+                          {EVENT_STATUS[e.status] ?? e.status}
                         </span>
-                        {e.error && <div className="ext-admin__error">{e.error.message}</div>}
                       </td>
-                      <td data-label="受信回数">{e.deliveries}</td>
+                      <td data-label="受信" className="adm-num">
+                        {e.deliveries}回
+                      </td>
                       <td data-label="発生">{d(e.eventCreatedAt)}</td>
                       <td data-label="処理">{d(e.processedAt)}</td>
                     </tr>
@@ -328,146 +330,139 @@ function CustomerDetail({ orgId, onBack }: { orgId: string; onBack: () => void }
                 </tbody>
               </table>
             )}
-          </div>
+          </SettingsSection>
 
-          <div className="adm-card">
-            <h3 className="adm-h2">問い合わせ</h3>
+          <SettingsSection title="問い合わせ">
             {detail.tickets.length === 0 ? (
               <p className="adm-muted">ありません</p>
             ) : (
-              <ul className="adm-list">
-                {detail.tickets.map((t) => (
-                  <li key={t.id}>
-                    <a href={`/ops/support?ticket=${t.id}`}>{t.subject}</a>{' '}
-                    <span className="adm-muted">
-                      {t.status}・{d(t.lastMessageAt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <table className="adm-table adm-table--stack">
+                <thead>
+                  <tr>
+                    <th>件名</th>
+                    <th>状態</th>
+                    <th>最終更新</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.tickets.map((t) => (
+                    <tr key={t.id}>
+                      <td>
+                        <a href={`/ops/support?ticket=${t.id}`}>{t.subject}</a>
+                      </td>
+                      <td data-label="状態">{TICKET_STATUS[t.status] ?? t.status}</td>
+                      <td data-label="最終更新">{d(t.lastMessageAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
-          </div>
+          </SettingsSection>
         </>
       )}
-    </section>
+    </>
   );
 }
 
-export function OpsCustomersClient() {
+/** @param ai The product has AI, so what it costs is shown */
+export function OpsCustomersClient({ ai }: { ai: boolean }) {
+  // The address says which customer is open
+  const selected = useSearchParams().get('org');
   const [q, setQ] = useState('');
-  const [rows, setRows] = useState<CustomerRow[] | null>(null);
-  const [managed, setManaged] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const list = useData<{ managed: boolean; customers: CustomerRow[] }>(
+    `/api/v1/ops/customers?q=${encodeURIComponent(query)}`,
+  );
+  if (selected) return <CustomerDetail key={selected} orgId={selected} ai={ai} />;
 
-  const search = useCallback(async (query: string) => {
-    setError(null);
-    try {
-      const r = await apiFetch<{ managed: boolean; customers: CustomerRow[] }>(
-        `/api/v1/ops/customers?q=${encodeURIComponent(query)}`,
-      );
-      setRows(r.customers);
-      setManaged(r.managed);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '読み込めませんでした');
-    }
-  }, []);
-  useEffect(() => {
-    const org = new URLSearchParams(window.location.search).get('org');
-    if (org) setSelected(org);
-    void search('');
-  }, [search]);
-
-  const select = (id: string | null) => {
-    setSelected(id);
-    window.history.replaceState(null, '', id ? `/ops/customers?org=${id}` : '/ops/customers');
-  };
-
-  if (selected) return <CustomerDetail orgId={selected} onBack={() => select(null)} />;
+  const rows = list.failed ? null : list.data?.customers;
 
   return (
-    <div className="adm-stack">
-      {!managed && (
-        <div className="adm-alert adm-alert--warn">
-          この環境は決済サービスを使っていません（契約の管理なし）。
+    <>
+      <div className="adm-pagehead">
+        <div>
+          <h1 className="adm-h1">顧客管理</h1>
+          <p className="adm-muted">
+            個別の契約は、管理コマンド（<code>plan grant</code>・<code>plan revoke</code>
+            ）で付与・取り消しします。
+            {list.data?.managed === false &&
+              'この環境は決済サービスを使っていないため、契約を管理しません。'}
+          </p>
         </div>
-      )}
-      <form
-        className="adm-row"
-        role="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void search(q);
-        }}
-      >
-        <input
-          className="adm-input"
-          style={{ maxWidth: 320 }}
-          aria-label="組織の名前・URL名で探す"
-          placeholder="組織の名前・URL名"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <button className="adm-btn">探す</button>
-      </form>
-      {error && (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {error}
-        </div>
-      )}
-      {rows && (
-        <div className="adm-card">
-          <table className="adm-table ext-table">
-            <thead>
-              <tr>
-                <th>組織</th>
-                <th>契約</th>
-                <th>メンバー</th>
-                <th>今月のAI</th>
-                <th>要対応</th>
+        <form
+          className="ops-search"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setQuery(q);
+          }}
+        >
+          <input
+            className="adm-input"
+            type="search"
+            aria-label="組織の名前・URL名で探す"
+            placeholder="組織の名前・URL名"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <button className="adm-btn">探す</button>
+        </form>
+      </div>
+      {!rows && <Waiting on={[list]} rows={8} tall />}
+      {rows?.length === 0 && <p className="adm-empty">該当する組織はありません</p>}
+      {!!rows?.length && (
+        <table className="adm-table adm-table--stack">
+          <thead>
+            <tr>
+              <th>組織</th>
+              <th>プラン</th>
+              <th>状態</th>
+              <th className="adm-num">メンバー</th>
+              {ai && <th className="adm-num">今月のAI</th>}
+              <th>要対応</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.id} data-testid={`customer-${c.slug}`}>
+                <td>
+                  <SamePageLink href={`/ops/customers?org=${c.id}`}>{c.name}</SamePageLink>
+                  <span className="adm-sub">{c.slug}</span>
+                </td>
+                <td data-label="プラン">
+                  {c.planName}
+                  {c.source === 'manual' && '（個別）'}
+                </td>
+                <td data-label="状態">
+                  {/* "Free プラン" would only repeat the column before */}
+                  {c.state !== 'free' && (
+                    <span className={`adm-badge ${STATE_CLS[c.state] ?? ''}`}>{c.stateLabel}</span>
+                  )}
+                </td>
+                <td data-label="メンバー" className="adm-num">
+                  {c.members}人
+                </td>
+                {ai && (
+                  <td data-label="今月のAI" className="adm-num">
+                    {yen(c.aiYenThisMonth)}
+                    <span className="adm-sub">上限{yen(c.aiBudgetYen)}</span>
+                  </td>
+                )}
+                <td data-label={c.openTickets + c.failedEvents > 0 ? '要対応' : undefined}>
+                  {c.openTickets > 0 && (
+                    <span className="adm-badge adm-badge--warn">問い合わせ{c.openTickets}件</span>
+                  )}
+                  {c.failedEvents > 0 && (
+                    <span className="adm-badge adm-badge--danger">
+                      通知の失敗{c.failedEvents}件
+                    </span>
+                  )}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {rows.map((c) => (
-                <tr key={c.id} data-testid={`customer-${c.slug}`}>
-                  <td data-label="組織">
-                    <a
-                      href={`/ops/customers?org=${c.id}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        select(c.id);
-                      }}
-                    >
-                      {c.name}
-                    </a>{' '}
-                    <span className="adm-muted">{c.slug}</span>
-                  </td>
-                  <td data-label="契約">
-                    <span className={`adm-badge ${STATE_CLS[c.state] ?? ''}`}>{c.stateLabel}</span>{' '}
-                    {c.planName}
-                    {c.source === 'manual' && '（個別）'}
-                  </td>
-                  <td data-label="メンバー">{c.members}人</td>
-                  <td data-label="今月のAI">
-                    {yen(c.aiYenThisMonth)}／{yen(c.aiBudgetYen)}
-                  </td>
-                  <td data-label="要対応">
-                    {c.openTickets > 0 && (
-                      <span className="adm-badge adm-badge--warn">問い合わせ {c.openTickets}</span>
-                    )}{' '}
-                    {c.failedEvents > 0 && (
-                      <span className="adm-badge adm-badge--danger">
-                        通知の失敗 {c.failedEvents}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {rows.length === 0 && <p className="adm-muted">見つかりませんでした</p>}
-        </div>
+            ))}
+          </tbody>
+        </table>
       )}
-    </div>
+    </>
   );
 }

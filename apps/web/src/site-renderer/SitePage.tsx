@@ -1,60 +1,66 @@
 import { defaultLang, type Cta, type Scene, type Section, type SiteLang } from '@mirai/site-schema';
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
+import {
+  deviceStack,
+  fontSheets,
+  fontStack,
+  isWebFont,
+  letterWidth,
+  pageLang,
+  setsKanaWide,
+} from './fonts';
 import { actionHref } from './links';
-import { SceneBlock } from './scene/SceneBlock';
+import { unbroken } from './measure';
+import { placement, roomSides, storyLength } from './placement';
+import { assetKey, objectAssets } from './scene/assets';
+import { composeShifts } from './scene/compose';
+import { Poster } from './scene/Poster';
+import { SceneBlock, type SceneLayout } from './scene/SceneBlock';
+import { stillSpots } from './scene/stills';
+import { SPACING_PX } from './spacing';
 import { LANG_NAMES, SITE_STRINGS, type SiteStrings } from './strings';
+import { colorScheme, readableOn } from './tone';
 import type { RenderContext } from './types';
 
 const langOf = (ctx: RenderContext): SiteLang => ctx.lang ?? defaultLang(ctx.doc);
 const str = (ctx: RenderContext): SiteStrings => SITE_STRINGS[langOf(ctx)];
 
-const FONT_STACKS = {
-  gothic:
-    "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', 'Meiryo', sans-serif",
-  mincho: "'Hiragino Mincho ProN', 'Noto Serif JP', 'Yu Mincho', serif",
-  rounded: "'Hiragino Maru Gothic ProN', 'M PLUS Rounded 1c', 'Noto Sans JP', sans-serif",
-} as const;
-/**
- * 言語ごとに先に使う書体（韓国語は韓国語の字形、英語は欧文の書体を先に置く。和文の書体の韓国語・欧文の字形にしない）。
- */
-const LANG_FONTS: Record<SiteLang, Record<keyof typeof FONT_STACKS, string>> = {
-  ja: { gothic: '', mincho: '', rounded: '' },
-  en: {
-    gothic: "system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, ",
-    mincho: "Georgia, 'Times New Roman', ",
-    rounded: "ui-rounded, 'SF Pro Rounded', system-ui, ",
-  },
-  ko: {
-    gothic: "'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', ",
-    mincho: "'AppleMyungjo', 'Noto Serif KR', 'Batang', ",
-    rounded: "'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', ",
-  },
-};
-
-const SPACING = { compact: '40px', regular: '72px', airy: '112px' } as const;
-
 /** テーマを CSS 変数へ変換する（ブランドの色・書体・余白） */
 export function themeStyle(ctx: RenderContext): CSSProperties {
   const t = ctx.doc.theme;
-  const lf = LANG_FONTS[langOf(ctx)];
+  const { headingFont, bodyFont, headingWeight, headingScale, headingTracking } = t.typography;
+  const page = pageLang(ctx.doc, langOf(ctx));
   return {
     '--site-primary': t.colors.primary,
+    '--site-on-primary': readableOn(t.colors.primary, '#ffffff'),
     '--site-secondary': t.colors.secondary,
     '--site-bg': t.colors.background,
     '--site-surface': t.colors.surface,
     '--site-text': t.colors.text,
     '--site-muted': t.colors.mutedText,
-    '--site-heading-font': lf[t.typography.headingFont] + FONT_STACKS[t.typography.headingFont],
-    '--site-body-font': lf[t.typography.bodyFont] + FONT_STACKS[t.typography.bodyFont],
+    '--site-heading-font': fontStack(headingFont, page),
+    '--site-body-font': fontStack(bodyFont, page),
     '--site-base-size': `${t.typography.baseSize}px`,
+    colorScheme: colorScheme(t.colors.background),
     '--site-radius': `${t.radius}px`,
-    '--site-section-gap': SPACING[t.spacing],
+    '--site-section-gap': `${SPACING_PX[t.spacing]}px`,
+    ...(headingWeight ? { '--site-heading-weight': headingWeight } : {}),
+    ...(headingScale ? { '--site-heading-scale': headingScale } : {}),
+    ...(headingTracking !== undefined ? { '--site-heading-tracking': `${headingTracking}em` } : {}),
+    ...(setsKanaWide(headingFont, 'headings') ? { '--site-heading-kana': "'palt' 0" } : {}),
+    ...(setsKanaWide(bodyFont, 'text') ? {} : { '--site-body-kana': "'palt'" }),
+    // What visitors write is in no typeface that was cut to the letters of the page
+    ...(isWebFont(bodyFont) ? { '--site-field-font': deviceStack(bodyFont, page.lang) } : {}),
   } as CSSProperties;
 }
 
 /** 制作スタジオのキャンバスだけに付ける目印（公開版・公開前プレビューには出さない） */
 function ed(ctx: RenderContext, path: string): Record<string, string> {
   return ctx.editing ? { 'data-vx-path': path } : {};
+}
+/** Marks a picture for the studio. It is selected like a text but exchanged instead of typed. */
+function edImage(ctx: RenderContext, path: string): Record<string, string> {
+  return ctx.editing ? { 'data-vx-path': path, 'data-vx-image': '' } : {};
 }
 
 /** 複数行の文章：キャンバスでは1つの目印でまとめる */
@@ -132,6 +138,7 @@ function Figure({
   alt,
   illustrative,
   illustrativeText,
+  marks,
 }: {
   src: string | null;
   srcSet?: string | null;
@@ -141,6 +148,7 @@ function Figure({
   alt: string;
   illustrative?: boolean;
   illustrativeText?: string;
+  marks?: Record<string, string>;
 }) {
   if (!src) return null;
   return (
@@ -155,36 +163,86 @@ function Figure({
         loading={priority ? undefined : 'lazy'}
         fetchPriority={priority ? 'high' : undefined}
         decoding={priority ? undefined : 'async'}
+        {...marks}
       />
       {illustrative && <figcaption className="site-illustrative">{illustrativeText}</figcaption>}
     </figure>
   );
 }
 
+/**
+ * The section whose heading is the title (h1) of the page: the first hero, or else the first
+ * section with a heading. Extension blocks do not count, because their fallback can be replaced.
+ */
+export function titleSection(sections: Section[]): string | null {
+  const titled = (s: Section) =>
+    s.type !== 'extension_block' && 'heading' in s.props && !!s.props.heading;
+  return (sections.find((s) => s.type === 'hero') ?? sections.find(titled))?.id ?? null;
+}
+
+function Heading({
+  text,
+  title,
+  ctx,
+  className = 'site-heading',
+  fit = false,
+}: {
+  text: string | undefined;
+  title: boolean;
+  ctx: RenderContext;
+  className?: string;
+  /** Large type gives way before a phrase is cut in two (--fit in site.css). */
+  fit?: boolean;
+}) {
+  const Tag = title ? 'h1' : 'h2';
+  const { headingFont, headingTracking = 0.01 } = ctx.doc.theme.typography;
+  const lang = langOf(ctx);
+  const { widest = 0, whole = false } =
+    fit && text ? unbroken(text, lang, headingTracking, letterWidth(headingFont)) : {};
+  return text ? (
+    <Tag
+      className={className}
+      style={widest ? ({ '--fit': +widest.toFixed(2) } as CSSProperties) : undefined}
+      data-whole={(whole && lang === 'ja') || undefined}
+      {...ed(ctx, 'props.heading')}
+    >
+      {text}
+    </Tag>
+  ) : null;
+}
+
 function SectionBody({
   section,
   ctx,
   first,
+  title,
 }: {
   section: Section;
   ctx: RenderContext;
   /** ページの最初のセクション（写真を先に読む） */
-  first?: boolean;
+  first: boolean;
+  /** Its heading names the page. */
+  title: boolean;
 }): ReactNode {
   switch (section.type) {
     case 'hero': {
       const p = section.props;
       return (
-        <div className="site-hero">
+        <div className="site-hero" data-media={p.media ? '' : undefined}>
           <div className="site-hero__text">
             {p.eyebrow && (
               <p className="site-eyebrow" {...ed(ctx, 'props.eyebrow')}>
                 {p.eyebrow}
               </p>
             )}
-            <h1 className="site-hero__heading" {...ed(ctx, 'props.heading')}>
-              {p.heading}
-            </h1>
+            <Heading
+              text={p.heading}
+              title={title}
+              ctx={ctx}
+              className="site-hero__heading"
+              // Not against a size that somebody chose
+              fit={!section.style?.headingScale}
+            />
             {p.subheading && (
               <p className="site-hero__sub" {...ed(ctx, 'props.subheading')}>
                 {p.subheading}
@@ -236,6 +294,7 @@ function SectionBody({
               alt=""
               illustrative={ctx.isIllustrative?.(p.media)}
               illustrativeText={str(ctx).illustrative}
+              marks={edImage(ctx, 'props.media')}
             />
           )}
         </div>
@@ -243,18 +302,20 @@ function SectionBody({
     }
     case 'text':
       return (
-        <div className="site-prose">
-          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
-          <Multi ctx={ctx} path="props.body" text={section.props.body} />
-        </div>
+        <>
+          <Heading text={section.props.heading} title={title} ctx={ctx} />
+          <div className="site-prose">
+            <Multi ctx={ctx} path="props.body" text={section.props.body} />
+          </div>
+        </>
       );
     case 'features':
       return (
         <>
-          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
+          <Heading text={section.props.heading} title={title} ctx={ctx} />
           <ul className="site-grid">
             {section.props.items.map((it) => (
-              <li key={it.id} id={it.id} className="site-card">
+              <li key={it.id} id={it.id} className="site-item">
                 <h3 {...ed(ctx, `props.items[${it.id}].title`)}>{it.title}</h3>
                 {it.body && <Multi ctx={ctx} path={`props.items[${it.id}].body`} text={it.body} />}
               </li>
@@ -265,7 +326,7 @@ function SectionBody({
     case 'specs':
       return (
         <>
-          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
+          <Heading text={section.props.heading} title={title} ctx={ctx} />
           <div className="site-table-wrap">
             <table className="site-specs">
               <tbody>
@@ -290,7 +351,7 @@ function SectionBody({
     case 'gallery':
       return (
         <>
-          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
+          <Heading text={section.props.heading} title={title} ctx={ctx} />
           <div className="site-gallery">
             {section.props.images.map((img) => (
               <figure key={img.id} className="site-figure">
@@ -302,10 +363,15 @@ function SectionBody({
                   alt={img.alt}
                   loading="lazy"
                   decoding="async"
+                  {...edImage(ctx, `props.images[${img.id}].asset`)}
                 />
                 {(img.caption || ctx.isIllustrative?.(img.asset)) && (
                   <figcaption>
-                    {img.caption}
+                    {ctx.editing && img.caption ? (
+                      <span {...ed(ctx, `props.images[${img.id}].caption`)}>{img.caption}</span>
+                    ) : (
+                      img.caption
+                    )}
                     {ctx.isIllustrative?.(img.asset) && (
                       <span className="site-illustrative">{str(ctx).illustrative}</span>
                     )}
@@ -319,10 +385,10 @@ function SectionBody({
     case 'cases':
       return (
         <>
-          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
+          <Heading text={section.props.heading} title={title} ctx={ctx} />
           <ul className="site-grid">
             {section.props.items.map((it) => (
-              <li key={it.id} id={it.id} className="site-card">
+              <li key={it.id} id={it.id} className="site-item">
                 {it.image && (
                   <Figure
                     src={ctx.assetUrl(it.image)}
@@ -331,11 +397,18 @@ function SectionBody({
                     alt=""
                     illustrative={ctx.isIllustrative?.(it.image)}
                     illustrativeText={str(ctx).illustrative}
+                    marks={edImage(ctx, `props.items[${it.id}].image`)}
                   />
                 )}
-                <h3 {...(it.pageId ? {} : ed(ctx, `props.items[${it.id}].title`))}>
-                  {it.pageId ? <a href={ctx.pageHref(it.pageId)}>{it.title}</a> : it.title}
-                </h3>
+                {it.pageId ? (
+                  <h3>
+                    <a href={ctx.pageHref(it.pageId)} {...ed(ctx, `props.items[${it.id}].title`)}>
+                      {it.title}
+                    </a>
+                  </h3>
+                ) : (
+                  <h3 {...ed(ctx, `props.items[${it.id}].title`)}>{it.title}</h3>
+                )}
                 <Multi ctx={ctx} path={`props.items[${it.id}].summary`} text={it.summary} />
               </li>
             ))}
@@ -345,7 +418,7 @@ function SectionBody({
     case 'cta':
       return (
         <div className="site-cta">
-          <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>
+          <Heading text={section.props.heading} title={title} ctx={ctx} />
           {section.props.body && <Multi ctx={ctx} path="props.body" text={section.props.body} />}
           <div className="site-actions" {...(ctx.editing ? { 'data-vx-actions': '' } : {})}>
             <CtaLink cta={section.props.primary} ctx={ctx} variant="primary" path="props.primary" />
@@ -367,8 +440,10 @@ function SectionBody({
       const unavailable = ctx.mode === 'published' && !action;
       return (
         <div className="site-form-wrap">
-          <h2 {...ed(ctx, 'props.heading')}>{p.heading}</h2>
-          {p.body && <Multi ctx={ctx} path="props.body" text={p.body} />}
+          <div className="site-form-intro">
+            <Heading text={p.heading} title={title} ctx={ctx} />
+            {p.body && <Multi ctx={ctx} path="props.body" text={p.body} />}
+          </div>
           <form className="site-form" method="post" action={action} data-section-id={section.id}>
             {action && (
               // 自動送信の判定用（人には見えず、読み上げ・タブ移動の対象にもしない）
@@ -447,12 +522,12 @@ function SectionBody({
       // （目印の属性の書式は server/extensions/blocks.ts の差し込みと合わせる）
       const p = section.props;
       return (
-        <div className="site-ext" data-mx-ext={section.id}>
+        <div className="site-ext" data-voxigon-ext={section.id}>
           {ctx.mode === 'preview' && (
             <p className="site-note">{str(ctx).extensionPreview(p.name)}</p>
           )}
-          <div className="site-ext-fallback" data-mx-fallback={section.id}>
-            {p.fallback.heading && <h2>{p.fallback.heading}</h2>}
+          <div className="site-ext-fallback" data-voxigon-fallback={section.id}>
+            {p.fallback.heading && <h2 className="site-heading">{p.fallback.heading}</h2>}
             {p.fallback.text && <Paragraphs text={p.fallback.text} />}
             {p.fallback.link && (
               <div className="site-actions">
@@ -466,7 +541,7 @@ function SectionBody({
     case 'faq':
       return (
         <>
-          {section.props.heading && <h2 {...ed(ctx, 'props.heading')}>{section.props.heading}</h2>}
+          <Heading text={section.props.heading} title={title} ctx={ctx} />
           <div className="site-faq">
             {section.props.items.map((it) => (
               <details key={it.id} id={it.id} {...(ctx.editing ? { open: true } : {})}>
@@ -480,16 +555,94 @@ function SectionBody({
   }
 }
 
-/** 端末別の並び順・非表示をクラスと CSS 変数で表す（同じ HTML をコンテナ幅で切り替える） */
-function layoutAttrs(section: Section): { className: string; style?: CSSProperties } {
+const px = (n: number | undefined) => (n === undefined ? undefined : `${n}px`);
+/** Share of the screen height. The studio replaces the unit with the height of the shown device. */
+const screens = (n: number | undefined) =>
+  n === undefined ? undefined : `calc(${n} * var(--site-vh, 1svh))`;
+
+/** Colors for text on a background other than the page's. */
+function tone(ctx: RenderContext, background: string, color?: string): Record<string, string> {
+  const c = ctx.doc.theme.colors;
+  const text = color ?? readableOn(background, c.text);
+  return {
+    '--site-text': text,
+    '--site-muted':
+      text === c.text ? c.mutedText : `color-mix(in srgb, ${text} 74%, ${background})`,
+    '--site-bg': background,
+  };
+}
+
+/** Box model, surface and arrangement of a section as attributes and CSS variables. */
+function sectionAttrs(
+  section: Section,
+  ctx: RenderContext,
+): {
+  className: string;
+  style?: CSSProperties;
+} & Record<`data-${string}`, string | undefined> {
   const classes = ['site-section', `site-section--${section.type}`];
   if (section.layout?.mobile?.hidden) classes.push('site-hide-mobile');
   if (section.layout?.desktop?.hidden) classes.push('site-hide-desktop');
-  const order = section.layout?.mobile?.order;
+  const s = section.style;
+  const bg = s?.background;
+  const surface =
+    bg?.kind === 'color'
+      ? { ...tone(ctx, bg.color, s?.color), background: bg.color }
+      : bg?.kind === 'image'
+        ? tone(ctx, (bg.dim ?? 0) >= 30 ? '#000000' : ctx.doc.theme.colors.background, s?.color)
+        : s?.color
+          ? { '--site-text': s.color }
+          : {};
+  const vars: Record<string, string | number | undefined> = {
+    ...surface,
+    '--site-mobile-order': section.layout?.mobile?.order,
+    '--pt': px(s?.padTop),
+    '--pb': px(s?.padBottom),
+    '--w': px(s?.width),
+    '--gap': px(s?.gap),
+    '--cols': s?.columns,
+    '--mh': screens(s?.minHeight),
+    '--hs': s?.headingScale,
+    '--va': s?.valign,
+    '--va-m': s?.mobile?.valign,
+    '--pt-m': px(s?.mobile?.padTop),
+    '--pb-m': px(s?.mobile?.padBottom),
+    '--cols-m': s?.mobile?.columns,
+    '--mh-m': screens(s?.mobile?.minHeight),
+    '--hs-m': s?.mobile?.headingScale,
+  };
+  const used = Object.entries(vars).filter(([, v]) => v !== undefined);
   return {
     className: classes.join(' '),
-    style: order !== undefined ? ({ '--site-mobile-order': order } as CSSProperties) : undefined,
+    style: used.length ? (Object.fromEntries(used) as CSSProperties) : undefined,
+    'data-variant': s?.variant,
+    'data-align': s?.align,
+    'data-text': s?.textAlign,
+    'data-text-m': s?.mobile?.textAlign,
+    'data-cols': s?.columns ? '' : undefined,
   };
+}
+
+/** Picture behind a section's content. */
+function SectionPicture({ section, ctx }: { section: Section; ctx: RenderContext }) {
+  const bg = section.style?.background;
+  const src = bg?.kind === 'image' ? ctx.assetUrl(bg.asset) : null;
+  if (bg?.kind !== 'image' || !src) return null;
+  const srcSet = ctx.assetSrcSet?.(bg.asset) ?? undefined;
+  return (
+    <div className="site-section__picture" aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        srcSet={srcSet}
+        sizes={srcSet ? '100vw' : undefined}
+        alt=""
+        loading="lazy"
+        decoding="async"
+      />
+      {!!bg.dim && <span style={{ opacity: bg.dim / 100 }} />}
+    </div>
+  );
 }
 
 export interface SitePageProps {
@@ -497,18 +650,37 @@ export interface SitePageProps {
 }
 
 /** 3D演出の枠へ渡す値（クライアント部品へ渡せるよう、関数ではなく解決済みの値にする） */
-function sceneProps(scene: Scene, ctx: RenderContext, split: boolean) {
+function sceneProps(
+  scene: Scene,
+  ctx: RenderContext,
+  layout: SceneLayout,
+  split: boolean,
+  front: Section[],
+) {
   const t = ctx.doc.theme.colors;
+  const assets: Record<string, string> = {};
+  for (const ref of objectAssets(scene)) {
+    const url = ctx.assetUrl(ref);
+    if (url) assets[assetKey(ref)] = url;
+  }
+  // Nothing of the customer's own in view: the page says that the picture is an illustration
+  const own = scene.model
+    ? !(ctx.isIllustrative?.(scene.model.asset) ?? false)
+    : (scene.objects ?? []).some((o) => !o.hidden);
   const hotspotHrefs: Record<string, string> = {};
   for (const h of scene.hotspots ?? [])
     if (h.target) hotspotHrefs[h.id] = actionHref(h.target, ctx);
   return {
     scene,
     modelUrl: scene.model ? ctx.assetUrl(scene.model.asset) : null,
+    ...(Object.keys(assets).length ? { assets } : {}),
+    ...(layout === 'block' ? {} : { layout, shifts: composeShifts(scene, front) }),
     posterUrl: scene.fallbackImage ? ctx.assetUrl(scene.fallbackImage) : null,
     posterSrcSet: scene.fallbackImage ? (ctx.assetSrcSet?.(scene.fallbackImage) ?? null) : null,
     posterSizes: split ? IMAGE_SIZES.half : IMAGE_SIZES.full,
-    illustrative: !scene.model || (ctx.isIllustrative?.(scene.model.asset) ?? false),
+    ...(scene.fallbackImage ? {} : { stills: ctx.stills?.(scene.id) ?? null }),
+    ...(ctx.sample ? { lazy: true } : ctx.framed || ctx.editing ? { scaled: true } : {}),
+    illustrative: !own,
     hotspotHrefs,
     colors: { primary: t.primary, surface: t.surface, text: t.text },
     preview: ctx.mode === 'preview',
@@ -521,19 +693,24 @@ function ScenePoster(props: ReturnType<typeof sceneProps>) {
   return (
     <div
       className={`site-scene site-scene--${props.scene.preset}`}
+      data-layout={props.layout ?? 'block'}
       data-scene-preset={props.scene.preset}
       data-scene-state="poster"
+      style={
+        props.scene.background.transparent
+          ? undefined
+          : ({ '--scene-bg': props.scene.background.color } as CSSProperties)
+      }
     >
       <div className="site-scene__viewport">
         <div className="site-scene__stage">
-          <figure className="site-scene__poster">
-            {props.posterUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={props.posterUrl} alt="" loading="lazy" decoding="async" />
-            ) : (
-              <div className="site-scene__placeholder" />
-            )}
-          </figure>
+          <Poster
+            image={props.posterUrl}
+            stills={props.stills}
+            at={stillSpots(props.scene, props.shifts)}
+            narrow={false}
+            lazy
+          />
         </div>
       </div>
     </div>
@@ -551,78 +728,118 @@ export function scriptJson(value: unknown): string {
 }
 
 /** 3D演出の枠。公開ビルドでは目印（display: contents）と初期値を付け、実行ファイルが同じ部品で引き継ぐ */
-function SceneSlot({ scene, ctx, split }: { scene: Scene; ctx: RenderContext; split: boolean }) {
-  const props = sceneProps(scene, ctx, split);
+function SceneSlot({
+  scene,
+  ctx,
+  split = false,
+  upright = false,
+  layout = 'block',
+  front = [],
+}: {
+  scene: Scene;
+  ctx: RenderContext;
+  split?: boolean;
+  upright?: boolean;
+  layout?: SceneLayout;
+  /** Sections that stand in front of the scene. */
+  front?: Section[];
+}) {
+  const props = { ...sceneProps(scene, ctx, layout, split, front), ...(upright && { upright }) };
   if (ctx.thumbnail) return <ScenePoster {...props} />;
-  if (!ctx.islands) return <SceneBlock {...props} />;
+  if (!ctx.islands)
+    return <SceneBlock {...props} onEngine={ctx.onEngine} onStep={ctx.onStep} still={ctx.still} />;
   return (
     <>
-      <div className="site-island" data-mirai-island="scene">
+      <div className="site-island" data-voxigon-island="scene">
         <SceneBlock {...props} />
       </div>
       <script
         type="application/json"
-        data-mirai-island-props=""
+        data-voxigon-island-props=""
         dangerouslySetInnerHTML={{ __html: scriptJson(props) }}
       />
     </>
   );
 }
 
-/** サイトの1ページを描画する。重要な文・リンク・フォームはすべて HTML として出力する。 */
-export function SitePage({ ctx }: SitePageProps) {
-  const { doc, page } = ctx;
-  const scene = page.scene;
-  // split：PCでは最初のセクションの横に3D、スマホでは最初のセクションの下に3D
-  const split =
-    !!scene &&
-    scene.display.desktop === 'split' &&
-    scene.preset !== 'scroll_explainer' &&
-    page.sections.length > 0;
-  /**
-   * 3D を最初のセクション（見出し・行動ボタン）の後に置く構図。
-   * スクロール解説：見出しを読んでから、3D を固定して段階の説明を流す。
-   * 空間展示：入口の看板（短い見出しとボタン）の下に展示空間を広く見せる。
-   * どちらも最初の画面に見出しと行動ボタンが入るようにする（3D を先頭に置くと画面の下に押し出される）。
-   */
-  const afterFirst =
-    !!scene &&
-    !split &&
-    (scene.preset === 'scroll_explainer' || scene.preset === 'spatial_exhibit') &&
-    page.sections.length > 0;
+function MenuIcon() {
   return (
-    <div
-      className="site-root"
-      style={themeStyle(ctx)}
-      data-page-id={page.id}
-      data-scene-layout={scene ? (split ? 'split' : afterFirst ? scene.preset : 'top') : undefined}
-      lang={langOf(ctx)}
+    <svg
+      viewBox="0 0 24 24"
+      width="24"
+      height="24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
     >
-      <a className="site-skip" href="#site-main">
-        {str(ctx).skip}
+      <path d="M4 8.5h16M4 15.5h16" />
+    </svg>
+  );
+}
+
+function SiteHeader({ ctx }: { ctx: RenderContext }) {
+  const { doc, page } = ctx;
+  const logo = doc.theme.logo ? ctx.assetUrl(doc.theme.logo) : null;
+  const logoSet = doc.theme.logo ? ctx.assetSrcSet?.(doc.theme.logo) : null;
+  const items = doc.navigation.items;
+  return (
+    <header className="site-header">
+      <a
+        className="site-brand"
+        href={ctx.pageHref(doc.pages.find((p) => p.slug === '')?.id ?? page.id)}
+      >
+        {logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={logo}
+            srcSet={logoSet ?? undefined}
+            sizes={logoSet ? IMAGE_SIZES.logo : undefined}
+            alt={doc.meta.name}
+            height={32}
+          />
+        ) : (
+          doc.meta.name
+        )}
       </a>
-      <header className="site-header">
-        <a
-          className="site-brand"
-          href={ctx.pageHref(doc.pages.find((p) => p.slug === '')?.id ?? page.id)}
-        >
-          {doc.theme.logo && ctx.assetUrl(doc.theme.logo) ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={ctx.assetUrl(doc.theme.logo)!}
-              srcSet={ctx.assetSrcSet?.(doc.theme.logo) ?? undefined}
-              sizes={ctx.assetSrcSet?.(doc.theme.logo) ? IMAGE_SIZES.logo : undefined}
-              alt={doc.meta.name}
-              height={32}
-            />
-          ) : (
-            doc.meta.name
-          )}
-        </a>
-        {doc.navigation.items.length > 0 && (
-          <nav aria-label={str(ctx).siteNav}>
+      {ctx.languages && ctx.languages.length > 1 && (
+        <nav className="site-langs" aria-label={str(ctx).langNav}>
+          <ul>
+            {ctx.languages.map((l) => (
+              <li key={l.lang}>
+                <a
+                  href={l.href}
+                  hrefLang={l.lang}
+                  lang={l.lang}
+                  aria-current={l.lang === langOf(ctx) ? 'true' : undefined}
+                >
+                  {LANG_NAMES[l.lang]}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      {items.length > 0 && (
+        <>
+          {/* On phones the menu opens as a popover, which needs no script */}
+          <button
+            type="button"
+            className="site-menu-button"
+            aria-label={str(ctx).openMenu}
+            {...(ctx.editing || ctx.framed ? {} : { popoverTarget: 'site-menu' })}
+          >
+            <MenuIcon />
+          </button>
+          <nav
+            id="site-menu"
+            className="site-menu"
+            aria-label={str(ctx).siteNav}
+            {...(ctx.editing || ctx.framed ? {} : { popover: 'auto' as const })}
+          >
             <ul className="site-nav">
-              {doc.navigation.items.map((n) => (
+              {items.map((n) => (
                 <li key={n.id}>
                   <a
                     href={ctx.pageHref(n.pageId)}
@@ -634,68 +851,159 @@ export function SitePage({ ctx }: SitePageProps) {
               ))}
             </ul>
           </nav>
-        )}
-        {ctx.languages && ctx.languages.length > 1 && (
-          <nav className="site-langs" aria-label={str(ctx).langNav}>
-            <ul>
-              {ctx.languages.map((l) => (
-                <li key={l.lang}>
-                  <a
-                    href={l.href}
-                    hrefLang={l.lang}
-                    lang={l.lang}
-                    aria-current={l.lang === langOf(ctx) ? 'true' : undefined}
-                  >
-                    {LANG_NAMES[l.lang]}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
-      </header>
-      <main id="site-main" className="site-main">
-        {scene && !split && !afterFirst && <SceneSlot scene={scene} ctx={ctx} split={false} />}
+        </>
+      )}
+    </header>
+  );
+}
+
+/** サイトの1ページを描画する。重要な文・リンク・フォームはすべて HTML として出力する。 */
+export function SitePage({ ctx }: SitePageProps) {
+  const { doc, page } = ctx;
+  const scene = page.scene;
+  const place = scene ? placement(scene, page.sections) : null;
+  const lead = place === 'story' ? storyLength(scene!, page.sections) : place ? 1 : 0;
+  // Text over the 3D takes a color that reads on the scene's own background
+  const over =
+    scene && (place === 'backdrop' || place === 'story')
+      ? tone(
+          ctx,
+          scene.background.transparent ? doc.theme.colors.background : scene.background.color,
+        )
+      : undefined;
+
+  // Inside another page (studio, template, thumbnail) that page has the landmark and the way to it
+  const inside = ctx.editing || ctx.framed || ctx.thumbnail || ctx.bare;
+  // On an upright tablet the subject would be small beside its text. A page that fills the window is
+  // arranged there as on a phone
+  const rooms = scene ? roomSides(scene, page.sections) : {};
+  const upright =
+    (inside && !ctx.whole) || scene?.display.mobile !== 'backdrop'
+      ? undefined
+      : place === 'story'
+        ? ''
+        : rooms.phone;
+
+  const title = ctx.part ? null : titleSection(page.sections);
+  const render = (section: Section, i: number) => (
+    <section
+      key={section.id}
+      id={section.id}
+      {...sectionAttrs(section, ctx)}
+      {...(ctx.editing ? { 'data-vx-section': section.type } : {})}
+    >
+      <SectionPicture section={section} ctx={ctx} />
+      <div className="site-container">
+        <SectionBody section={section} ctx={ctx} first={i === 0} title={section.id === title} />
+      </div>
+    </section>
+  );
+  /** A wrapper around the first section moves with it when phones show another order. */
+  const order = (section: Section) =>
+    (section.layout?.mobile?.order === undefined
+      ? {}
+      : { '--site-mobile-order': section.layout.mobile.order }) as CSSProperties;
+
+  const [first, rest] = [page.sections.slice(0, lead), page.sections.slice(lead)];
+  let head: ReactNode = first.map(render);
+  if (scene && place === 'split')
+    head = (
+      <div className="site-split" style={order(first[0]!)}>
+        {first.map(render)}
+        <SceneSlot scene={scene} ctx={ctx} split />
+      </div>
+    );
+  else if (scene && place === 'after')
+    head = (
+      <Fragment>
+        {first.map(render)}
+        <div className="site-scene-after" style={order(first[0]!)}>
+          <SceneSlot scene={scene} ctx={ctx} />
+        </div>
+      </Fragment>
+    );
+  else if (scene && (place === 'backdrop' || place === 'story'))
+    head = (
+      <div
+        className={place === 'story' ? 'site-story' : 'site-stage'}
+        data-desktop={scene.display.desktop}
+        data-mobile={scene.display.mobile}
+        data-room={rooms.phone}
+        data-room-wide={rooms.wide}
+        data-upright={upright}
+        style={
+          {
+            ...over,
+            ...order(first[0]!),
+            '--scene-h': screens(first[0]!.style?.minHeight ?? scene.display.height ?? 100),
+            '--scene-h-m': screens(
+              first[0]!.style?.mobile?.minHeight ??
+                first[0]!.style?.minHeight ??
+                scene.display.height ??
+                100,
+            ),
+          } as CSSProperties
+        }
+      >
+        <div className={place === 'story' ? 'site-story__layer' : 'site-stage__layer'}>
+          <SceneSlot
+            scene={scene}
+            ctx={ctx}
+            layout={place}
+            front={first}
+            upright={upright !== undefined}
+          />
+        </div>
+        {first.map(render)}
+      </div>
+    );
+
+  const Main = inside ? 'div' : 'main';
+  const root = (
+    <div
+      className="site-root"
+      style={themeStyle(ctx)}
+      data-page-id={page.id}
+      data-scene-layout={place === 'after' ? scene!.preset : (place ?? undefined)}
+      data-header={over ? 'over' : undefined}
+      lang={langOf(ctx)}
+    >
+      {!inside && (
+        <a className="site-skip" href="#site-main">
+          {str(ctx).skip}
+        </a>
+      )}
+      {!ctx.bare && (
+        <div className="site-top" style={over as CSSProperties | undefined}>
+          <SiteHeader ctx={ctx} />
+        </div>
+      )}
+      <Main id={inside ? undefined : 'site-main'} className="site-main">
+        {!title && !ctx.part && <h1 className="site-visually-hidden">{page.title}</h1>}
+        {scene && place === 'top' && <SceneSlot scene={scene} ctx={ctx} />}
         <div className="site-sections">
-          {page.sections.map((section, i) => {
-            const attrs = layoutAttrs(section);
-            const body = (
-              <section
-                key={section.id}
-                id={section.id}
-                {...attrs}
-                {...(ctx.editing ? { 'data-vx-section': section.type } : {})}
-              >
-                <div className="site-container">
-                  <SectionBody section={section} ctx={ctx} first={i === 0} />
-                </div>
-              </section>
-            );
-            if (afterFirst && i === 0 && scene)
-              return (
-                <Fragment key={section.id}>
-                  {body}
-                  <div className="site-scene-after" style={attrs.style}>
-                    <SceneSlot scene={scene} ctx={ctx} split={false} />
-                  </div>
-                </Fragment>
-              );
-            if (split && i === 0 && scene)
-              return (
-                <div key="split" className="site-split" style={attrs.style}>
-                  {body}
-                  <SceneSlot scene={scene} ctx={ctx} split />
-                </div>
-              );
-            return body;
-          })}
+          {head}
+          {rest.map((s, i) => render(s, i + lead))}
         </div>
-      </main>
-      <footer className="site-footer">
-        <div className="site-container">
-          <p>{str(ctx).copyright(doc.meta.name)}</p>
-        </div>
-      </footer>
+      </Main>
+      {!ctx.bare && (
+        <footer className="site-footer">
+          <div className="site-container">
+            <p>{str(ctx).copyright(doc.meta.name)}</p>
+          </div>
+        </footer>
+      )}
     </div>
+  );
+  // A published page has its typefaces in the head, cut to its letters (server/publish/fonts.ts)
+  const sheets = ctx.mode === 'published' || ctx.typeset ? [] : fontSheets(doc, langOf(ctx));
+  // Always in this form: a canvas would build the page anew, with its 3D, when it gets its first typeface
+  return (
+    <>
+      {sheets.map((href) => (
+        <link key={href} rel="stylesheet" href={href} />
+      ))}
+      {root}
+    </>
   );
 }

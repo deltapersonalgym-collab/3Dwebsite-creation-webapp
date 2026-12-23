@@ -8,7 +8,7 @@
  *
  * 順位や引用は保証しない。取り込めたデータと期間・取得元をそのまま示す。
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
 import { openSecret, sealSecret, signToken, verifyToken } from '../crypto/secrets';
 import type { Database } from '../db/client';
@@ -22,6 +22,7 @@ import {
 } from '../db/schema';
 import { withOrg, type Tx } from '../db/tenant';
 import { AppError, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
 import { enqueueJob } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
@@ -32,7 +33,14 @@ import {
   type SearchProperty,
 } from '../search/provider';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, resolveOrgContext, type OrgContext } from './context';
+import {
+  activeSite,
+  inOrg,
+  lockSite,
+  openOrg,
+  requirePermission,
+  type OrgContext,
+} from './context';
 import { isUuid, liveManifest } from './publications';
 
 export const SEARCH_SYNC_JOB = 'search.sync';
@@ -59,16 +67,6 @@ export function jstDay(offsetDays = 0, now = Date.now()): string {
   const d = new Date(now + 9 * 3600_000);
   d.setUTCDate(d.getUTCDate() + offsetDays);
   return d.toISOString().slice(0, 10);
-}
-
-async function loadSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
-  if (!site) throw notFound('サイト');
-  return site;
 }
 
 /** サイトのホスト名（サブドメインと配信中の独自ドメイン）と公開中のページ */
@@ -149,13 +147,8 @@ export async function startSearchConnect(
 ): Promise<{ authorizeUrl: string }> {
   requirePermission(ctx, 'analytics.manage');
   const provider = getSearchProvider();
-  if (!provider)
-    throw new AppError(
-      409,
-      'search_not_available',
-      '検索データの接続は、運営者の設定（Google の OAuth クライアント）が済むまで使えません',
-    );
-  await inOrg(ctx, (tx) => loadSite(tx, ctx, siteId));
+  if (!provider) throw refusal(409, 'search_not_available');
+  await inOrg(ctx, (tx) => activeSite(tx, ctx, siteId));
   const state = signToken(STATE_PURPOSE, {
     o: ctx.orgId,
     s: siteId,
@@ -176,21 +169,11 @@ export async function completeSearchConnect(
 ): Promise<string> {
   const st = q.state ? verifyToken<OAuthState>(STATE_PURPOSE, q.state) : null;
   if (!st || typeof st.o !== 'string' || typeof st.s !== 'string')
-    throw new AppError(
-      400,
-      'search_state_invalid',
-      '接続の手続きが無効です。成果画面からやり直してください',
-    );
-  if (st.e * 1000 < Date.now())
-    throw new AppError(
-      400,
-      'search_state_expired',
-      '接続の手続きの期限が切れました。もう一度接続してください',
-    );
+    throw refusal(400, 'search_state_invalid');
+  if (st.e * 1000 < Date.now()) throw refusal(400, 'search_state_expired');
   // 同じ利用者が始めた手続きだけを受け付ける（他人の同意画面の結果を結び付けない）
-  if (st.u !== userId)
-    throw new AppError(403, 'search_state_user', '接続を始めた利用者でログインしてください');
-  const ctx = await resolveOrgContext(db, userId, st.o, 'analytics.manage');
+  if (st.u !== userId) throw refusal(403, 'search_state_user');
+  const ctx = await openOrg(db, userId, st.o, 'analytics.manage');
   // organizations も組織ごとの RLS の対象なので、組織の文脈で読む（文脈なしでは行が見えず URL が壊れる）
   const [org] = await withOrg(db, st.o, (tx) =>
     tx.select({ slug: organizations.slug }).from(organizations).where(eq(organizations.id, st.o)),
@@ -199,6 +182,8 @@ export async function completeSearchConnect(
   const back = (result: string) =>
     `/app/${org.slug}/sites/${st.s}/insights?search=${encodeURIComponent(result)}`;
   if (q.error || !q.code) return back(q.error === 'access_denied' ? 'denied' : 'failed');
+  // Before the code is used, so that Google does not hold a permission of which nothing is known here
+  await inOrg(ctx, (tx) => activeSite(tx, ctx, st.s));
   const provider = getSearchProvider();
   if (!provider) return back('unavailable');
   let refreshToken: string;
@@ -212,7 +197,7 @@ export async function completeSearchConnect(
     return back('failed');
   }
   await inOrg(ctx, async (tx) => {
-    await loadSite(tx, ctx, st.s);
+    await lockSite(tx, ctx, st.s);
     const before = await loadConnection(tx, st.s);
     const values = {
       provider: provider.name,
@@ -253,14 +238,13 @@ export async function listSearchProperties(
 ): Promise<PropertyView[]> {
   requirePermission(ctx, 'analytics.manage');
   const { conn, sctx } = await inOrg(ctx, async (tx) => {
-    await loadSite(tx, ctx, siteId);
+    await activeSite(tx, ctx, siteId);
     return {
       conn: await loadConnection(tx, siteId),
       sctx: await searchContext(tx, ctx.orgId, siteId),
     };
   });
-  if (!conn?.refreshTokenEnc)
-    throw new AppError(409, 'search_not_connected', '検索データに接続していません');
+  if (!conn?.refreshTokenEnc) throw refusal(409, 'search_not_connected');
   const provider = providerFor(conn);
   try {
     const props = await provider.listProperties(openSecret(conn.refreshTokenEnc), sctx);
@@ -278,12 +262,7 @@ export async function listSearchProperties(
 
 function providerFor(conn: SiteSearchConnection) {
   const provider = getSearchProvider();
-  if (!provider || provider.name !== conn.provider)
-    throw new AppError(
-      409,
-      'search_provider_changed',
-      '検索データの接続方式が変わりました。接続し直してください',
-    );
+  if (!provider || provider.name !== conn.provider) throw refusal(409, 'search_provider_changed');
   return provider;
 }
 
@@ -321,13 +300,9 @@ export async function chooseSearchProperty(
 ): Promise<SearchStatusView> {
   const props = await listSearchProperties(ctx, siteId);
   const chosen = props.find((p) => p.siteUrl === property);
-  if (!chosen)
-    throw new AppError(
-      400,
-      'search_property_not_allowed',
-      '接続した Google アカウントで読めるプロパティから選んでください',
-    );
+  if (!chosen) throw refusal(400, 'search_property_not_allowed');
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const before = await loadConnection(tx, siteId);
     if (before?.property && before.property !== property)
       await tx.delete(siteSearchDaily).where(eq(siteSearchDaily.siteId, siteId));
@@ -361,7 +336,7 @@ export async function chooseSearchProperty(
 export async function disconnectSearch(ctx: OrgContext, siteId: string): Promise<void> {
   requirePermission(ctx, 'analytics.manage');
   const conn = await inOrg(ctx, async (tx) => {
-    await loadSite(tx, ctx, siteId);
+    await lockSite(tx, ctx, siteId, { evenArchived: true });
     const c = await loadConnection(tx, siteId);
     await tx.delete(siteSearchDaily).where(eq(siteSearchDaily.siteId, siteId));
     await tx.delete(siteSearchConnections).where(eq(siteSearchConnections.siteId, siteId));
@@ -396,10 +371,12 @@ export const searchSyncHandler: JobHandler = {
     const siteId = String(job.payload.siteId ?? '');
     if (!orgId || !isUuid(siteId)) throw new JobError('ジョブの内容が不正です', 'bad_payload');
     const loaded = await withOrg(db, orgId, async (tx) => ({
+      archived: await tx.$count(sites, and(eq(sites.id, siteId), isNotNull(sites.archivedAt))),
       conn: await loadConnection(tx, siteId),
       sctx: await searchContext(tx, orgId, siteId),
     }));
-    const { conn, sctx } = loaded;
+    const { archived, conn, sctx } = loaded;
+    if (archived) return { skipped: 'site_archived' };
     if (!conn || conn.status !== 'connected' || !conn.property || !conn.refreshTokenEnc)
       return { skipped: 'not_connected' };
     const provider = getSearchProvider();

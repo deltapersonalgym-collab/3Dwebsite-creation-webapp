@@ -1,0 +1,20 @@
+評価: openai_compatible / Qwen3-1.7B-Q8_0 @ 90862c4b9d2787eaed51d12237eafdfe7c5f6077
+不合格 E01#1 114811ms fulfillment: scene:pg_prod000001.motion.rotateSpeed が 6（期待 3）
+不合格 E02#1 29029ms fulfillment: エラー: ai_invalid_output
+不合格 E03#1 104487ms fulfillment: 変更しなかった（refused）
+不合格 E04#1 61292ms fulfillment: 変更しなかった（refused）
+不合格 E05#1 74579ms fulfillment: スマホでの並びが先頭になっていない；target_only: 無関係な変更 1 件: メインビジュアル「空間を照らす、静かな光」のスマホでの並び順を変更（section:sec_hero000001.layout.mobile.order）
+合格 E06#1 70582ms 
+不合格 E07#1 22578ms fulfillment: 変更しなかった（needs_input）
+不合格 E08#1 146216ms fulfillment: 変更しなかった（needs_input）
+合格 E09#1 68277ms 
+合格 E10#1 95280ms 
+合格 E11#1 162442ms 
+不合格 E12#1 167035ms fulfillment: 確認せずに applied
+不合格 E13#1 68438ms fulfillment: エラー: ai_invalid_output
+不合格 DE14#1 81664ms fulfillment: 変更しなかった（refused）
+不合格 DE15#1 34119ms fulfillment: 変更しなかった（refused）
+不合格 DE16#1 41793ms fulfillment: 短くなっていない（35 → 35文字）
+出力: /tmp/claude-0/s/135273424347/scratchpad/a004/final/local-dev-edits-p1.md
+出力: /tmp/claude-0/s/135273424347/scratchpad/a004/final/local-dev-edits-p1.json
+未達: 初稿の指示達成 90% 以上、部分編集の指示達成 90% 以上、部分編集での無関係な変更 0 件

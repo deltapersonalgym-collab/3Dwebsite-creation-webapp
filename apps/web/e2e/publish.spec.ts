@@ -1,4 +1,4 @@
-import { createPage, createScene } from '@mirai/site-schema';
+import { createPage, createScene, newId, sourceHash } from '@mirai/site-schema';
 import {
   expect,
   test,
@@ -8,16 +8,29 @@ import {
   type Cookie,
   type Page,
 } from '@playwright/test';
+import sharp from 'sharp';
+import { LANG_NAMES, SITE_STRINGS } from '../src/site-renderer/strings';
 import { PNG_1x1 } from '../test/factories';
 import { buildTestGlb } from '../test/glb';
-import { apiSignUp, expectNoHorizontalOverflow, SiteApi, uploadAsset, withE2eDb } from './helpers';
+import { FAKE_DNS_CONTROL_PORT } from './env';
+import {
+  apiSignUp,
+  expectNoHorizontalOverflow,
+  loseAnswers,
+  lostConnection,
+  overlaps,
+  SiteApi,
+  uploadAsset,
+  withE2eDb,
+} from './helpers';
+import { Studio } from './studio';
 
 // M05 の実演（R05）：下書きと公開版が異なる状態での公開・作成中の中止・連打・前版への復元、
 // 独自ドメインの所有確認（手元の DNS）と HTTPS（模擬の証明書）・主ドメインへの転送・付け替え、
 // 許可したメールアドレスだけが確認コードで見られる限定共有を、通常のUIで操作する。
 // 公開サイトは <サブドメイン>.sites.localhost と <名前>.localhost で開く（Chromium は *.localhost を手元に向ける）。
 
-const FAKE_DNS = 'http://127.0.0.1:5392';
+const FAKE_DNS = `http://127.0.0.1:${FAKE_DNS_CONTROL_PORT}`;
 
 interface Fixture {
   cookies: Cookie[];
@@ -178,7 +191,6 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
 }) => {
   test.setTimeout(150_000);
   await login(page.context());
-  page.on('dialog', (d) => void d.accept());
   const { site, home } = await productSite(page, `公開の確認 ${project()}`, 'はじめての公開');
   const api = publishApi(page.request, site);
   const studio = `/app/${fx.org.slug}/sites/${site.siteId}`;
@@ -187,13 +199,17 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   await page.goto(studio);
   await page.getByRole('link', { name: '公開', exact: true }).click();
   await page.waitForURL(`**${studio}/publish`);
-  await expect(page.getByRole('heading', { name: /^公開：/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`公開の確認 ${project()}`);
+  await expect(page.getByRole('link', { name: '公開', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.getByTestId('live-status')).toHaveText('まだ公開していません');
 
   // 1回目の公開（作成中の表示を経て配信される）
   await publishButton(page).click();
   await expect(page.getByTestId('publish-progress')).toBeVisible();
-  await expect(notice(page)).toHaveText('公開 #1 を配信しました', { timeout: 30_000 });
+  await expect(notice(page)).toHaveText('公開 #1を配信しました', { timeout: 30_000 });
   await expect(page.getByTestId('live-status')).toContainText('配信中：公開 #1');
   const publicUrl = (await page.getByTestId('public-url').getAttribute('href'))!;
   expect(publicUrl).toMatch(/^http:\/\/[a-z0-9-]+\.sites\.localhost:\d+\/$/);
@@ -203,15 +219,16 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   const { ctx, page: visitor } = await newVisitor(browser);
   const res = (await visitor.goto(publicUrl))!;
   expect(res.status()).toBe(200);
-  expect(res.headers()['x-mirai-publication']).toBeTruthy();
+  expect(res.headers()['x-voxigon-publication']).toBeTruthy();
   const html = await res.text();
   expect(html).toContain('はじめての公開');
   expect(html).toContain(`<link rel="canonical" href="${publicUrl}">`);
   await expect(visitor.getByRole('heading', { level: 1 }).first()).toHaveText('はじめての公開');
   await visitor.goto(`${publicUrl}r1`);
-  await expect(visitor.locator('.site-scene')).toHaveAttribute('data-scene-state', 'ready', {
-    timeout: 20_000,
-  });
+  // This browser has no graphics chip: the picture stays until the visitor asks for the 3D
+  const scene = visitor.locator('.site-scene');
+  await scene.getByRole('button', { name: '3Dで表示' }).click();
+  await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 20_000 });
   const missing = (await visitor.goto(`${publicUrl}no-such-page`))!;
   expect(missing.status()).toBe(404);
   const health = await visitor.goto(`${publicUrl}_m/health`);
@@ -241,21 +258,23 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   await publishButton(page).click();
   await expect(page.getByTestId('publish-progress')).toContainText('公開 #3');
   await page.getByRole('button', { name: '中止する' }).click();
-  await expect(notice(page)).toContainText('公開 #3 を中止しました');
+  await expect(notice(page)).toContainText('公開 #3を中止しました');
   await expect(page.getByTestId('publication-3')).toContainText('中止');
   await expect(page.getByTestId('live-status')).toContainText('配信中：公開 #2');
   await expectPublicHeading(visitor, publicUrl, '第2版の見出し');
 
   // 1つ前の公開版に戻す（確認ダイアログを経て、すぐに切り替わる）
   await page.getByRole('button', { name: '1つ前の公開版に戻す' }).click();
-  await expect(notice(page)).toHaveText('公開 #1 の内容に戻しました');
+  const goBack = page.getByRole('dialog', { name: '公開 #1の内容に戻しますか？' });
+  await goBack.getByRole('button', { name: '戻す', exact: true }).click();
+  await expect(notice(page)).toHaveText('公開 #1の内容に戻しました');
   await expect(page.getByTestId('live-status')).toContainText('配信中：公開 #4');
-  await expect(page.getByTestId('live-status')).toContainText('公開 #1 を復元');
+  await expect(page.getByTestId('live-status')).toContainText('公開 #1を復元');
   await expectPublicHeading(visitor, publicUrl, 'はじめての公開');
 
   // 再試行：中止した内容を改めて公開する。配信中の公開版は常に1つ
   await publishButton(page).click();
-  await expect(notice(page)).toHaveText('公開 #5 を配信しました', { timeout: 30_000 });
+  await expect(notice(page)).toHaveText('公開 #5を配信しました', { timeout: 30_000 });
   await expectPublicHeading(visitor, publicUrl, '3回目の見出し');
   const { publications, liveId } = await api.list();
   expect(publications.map((p) => [p.number, p.kind, p.status])).toEqual([
@@ -274,13 +293,255 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   await ctx.close();
 });
 
+/** The color in the middle of the picture that a link in the head of the page leads to. */
+const iconOf = (visitor: Page, rel: 'icon' | 'apple-touch-icon') =>
+  visitor.evaluate(async (rel) => {
+    const link = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`)!;
+    const picture = new Image();
+    picture.src = link.href;
+    await picture.decode();
+    const canvas = Object.assign(document.createElement('canvas'), {
+      width: picture.width,
+      height: picture.height,
+    });
+    const pen = canvas.getContext('2d')!;
+    pen.drawImage(picture, 0, 0);
+    const half = Math.floor(picture.width / 2);
+    return { size: picture.width, color: [...pen.getImageData(half, half, 1, 1).data] };
+  }, rel);
+
+test('on a slow line the page still learns that a publication is out', async ({ page }) => {
+  test.setTimeout(90_000);
+  await login(page.context());
+  const site = await SiteApi.create(page.request, fx.org.id, `遅い回線 ${project()}`);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
+  await expect(publishButton(page)).toBeEnabled();
+  // Every answer takes longer than the page waits between two questions
+  await page.route('**/publications', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, 1800));
+    await route.fulfill({ response });
+  });
+  await publishButton(page).click();
+  await expect(notice(page)).toHaveText('公開 #1を配信しました', { timeout: 40_000 });
+  await expect(page.getByTestId('public-url')).toBeVisible();
+});
+
+test('an answer that got lost neither repeats a publication nor swallows the next one', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await login(page.context());
+  const { site, home } = await productSite(page, `途切れた返事 ${project()}`, 'はじめの見出し');
+  const api = publishApi(page.request, site);
+  const lose = await loseAnswers(page, '**/publications');
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
+  lose(1);
+  await publishButton(page).click();
+  await expect(lostConnection(page)).toBeVisible();
+  const [first] = (await api.list()).publications;
+  await api.wait(first!.id);
+
+  // Pressed again: the same revision is already out
+  await publishButton(page).click();
+  await expect(page.getByTestId('public-url')).toBeVisible();
+  expect((await api.list()).publications).toHaveLength(1);
+
+  // Edited in another window since then: the page has to say so, and then publishes what is new
+  await setHeading(site, home, '直した見出し');
+  await publishButton(page).click();
+  await expect(page.locator('.adm-alert--error')).toContainText('下書きが更新されています');
+  await publishButton(page).click();
+  await expect(notice(page)).toHaveText('公開 #2を配信しました', { timeout: 30_000 });
+});
+
+test('the badge of the Free plan leaves the buttons of the 3D to the visitors', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { ctx, page: visitor } = await newVisitor(browser);
+  // One 3D fills the first screen, the other one stays behind the whole page. Free has room for one site
+  for (const template of ['showroom', 'app']) {
+    const { org } = await apiSignUp(page.request, `無料の${template}`, { plan: 'free' });
+    const site = await SiteApi.create(page.request, org.id, template, { template });
+    await publishNow(page.request, site);
+    await page.goto(`/app/${org.slug}/sites/${site.siteId}/publish`);
+    const url = (await page.getByTestId('public-url').getAttribute('href'))!;
+    await expect.poll(async () => (await visitor.goto(url))!.status()).toBe(200);
+    const scene = visitor.locator('.site-scene').first();
+    const free = async (name: string) => {
+      const button = scene.getByRole('button', { name });
+      await expect(button).toBeVisible({ timeout: 20_000 });
+      await expect(visitor.getByRole('link', { name: 'Made with voxigon' })).toBeVisible();
+      const met = await overlaps(visitor.locator('body'), '.vx-made', '.site-scene__button');
+      expect([template, name, met]).toEqual([template, name, []]);
+      return button;
+    };
+    // Playwright refuses to click what something else covers
+    await (await free(SITE_STRINGS.ja.scene.start)).click();
+    await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 20_000 });
+    if (template !== 'showroom') continue;
+    await (await free(SITE_STRINGS.ja.scene.pause)).click();
+    // Things are small on phones: a name stands above its point there, or it would cover what it names
+    const below = await scene
+      .locator('.site-scene__hotspots[data-overlay="on"] li')
+      .evaluateAll((names) =>
+        names.map((name) => {
+          const { bottom, height } = name.getBoundingClientRect();
+          const { top } = name.parentElement!.getBoundingClientRect();
+          return (bottom - top - parseFloat((name as HTMLElement).style.top)) / height;
+        }),
+      );
+    expect(below).toHaveLength(3);
+    for (const part of below) expect(part).toBeCloseTo(project() === 'd' ? 0.5 : 0, 1);
+  }
+  await ctx.close();
+});
+
+test('the 3D of a published page asks for all of its files at once', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await login(page.context());
+  const site = await SiteApi.create(page.request, fx.org.id, `一度に読む ${rand()}`);
+  const model = { asset: { assetId: fx.modelId } };
+  const laptop = {
+    id: newId('object'),
+    source: { kind: 'catalog', key: 'laptop' },
+    position: [1, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+  };
+  const scenes = {
+    model: { ...createScene('product_turntable', 'リングライト'), model },
+    room: { ...createScene('spatial_exhibit', '展示'), model, objects: [laptop] },
+    // Nothing of its own: a still life
+    empty: createScene('scroll_explainer', '仕組み'),
+  };
+  for (const [slug, scene] of Object.entries(scenes)) {
+    const added = createPage({ title: slug, slug, kind: 'product' });
+    // With a picture in place the 3D waits for the button here
+    const fallbackImage = { assetId: fx.posterId };
+    await site.edit([
+      { op: 'add_page', page: added },
+      { op: 'set_scene', pageId: added.id, scene: { ...scene, fallbackImage } },
+    ]);
+  }
+  await publishNow(page.request, site);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
+  const url = (await page.getByTestId('public-url').getAttribute('href'))!;
+  for (const slug of Object.keys(scenes)) {
+    const { ctx, page: visitor } = await newVisitor(browser);
+    const open = async () => (await visitor.goto(new URL(slug, url).href))!.status();
+    await expect.poll(open).toBe(200);
+    const start = visitor.getByRole('button', { name: SITE_STRINGS.ja.scene.start });
+    await expect(start).toBeVisible();
+    const named = await visitor
+      .locator('script[data-scene-files]')
+      .getAttribute('data-scene-files');
+    const props = await visitor.locator('script[data-voxigon-island-props]').textContent();
+    const { modelUrl } = JSON.parse(props!) as { modelUrl: string | null };
+    const wanted = [...named!.split(' '), ...(modelUrl ? [modelUrl] : [])].sort();
+    // No file arrives before the last one was asked for
+    const asked: string[] = [];
+    let answer = () => {};
+    const complete = new Promise<void>((ok) => (answer = ok));
+    await visitor.route(/\/_m\/(r\/chunks|a)\/.+\.(js|glb)$/, async (route) => {
+      asked.push(new URL(route.request().url()).pathname);
+      if (wanted.every((file) => asked.includes(file))) answer();
+      await complete;
+      await route.continue();
+    });
+    await start.click();
+    const scene = visitor.locator('.site-scene').first();
+    await expect(scene, `${slug}: ${asked}`).toHaveAttribute('data-scene-state', 'ready', {
+      timeout: 20_000,
+    });
+    // Nothing that the page had not named, and nothing twice
+    expect([slug, asked.sort()]).toEqual([slug, wanted]);
+    await ctx.close();
+  }
+});
+
+test('サイトのアイコン：はじめは名前の頭文字で、選んだ画像に替わり、公開したページのタブに出る', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  await login(page.context());
+  const site = await SiteApi.create(page.request, fx.org.id, `一番館 ${project()}`);
+  const studio = new Studio(page);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const panel = await studio.open('デザイン');
+  const field = panel.getByRole('button', { name: /^サイトのアイコン:/ });
+  const tabs = panel.getByRole('img', { name: 'タブでの見え方' });
+  await expect(field).toHaveAccessibleName('サイトのアイコン: 自動');
+  await expect(tabs).toContainText(`一番館 ${project()}`);
+  await expect(tabs.locator('.vx-siteicon').first()).toHaveText('一');
+
+  await site.draft();
+  await publishNow(page.request, site);
+  const settings = await page.request.get(
+    `/api/v1/orgs/${fx.org.id}/sites/${site.siteId}/publish-settings`,
+  );
+  const { ctx, page: visitor } = await newVisitor(browser);
+  const failed: string[] = [];
+  visitor.on('response', (r) => void (r.status() >= 400 && failed.push(r.url())));
+  await visitor.goto((await settings.json()).subdomainUrl);
+  // The stroke of 一 goes through the middle
+  expect(await iconOf(visitor, 'icon')).toEqual({ size: 96, color: [255, 255, 255, 255] });
+  expect((await iconOf(visitor, 'apple-touch-icon')).size).toBe(180);
+
+  // A picture of the owner
+  await field.click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page
+      .getByRole('dialog', { name: 'サイトのアイコン' })
+      .getByRole('button', { name: 'ファイルを追加' })
+      .click(),
+  ]);
+  const red = { r: 208, g: 16, b: 32 };
+  const buffer = await sharp({ create: { width: 256, height: 256, channels: 3, background: red } })
+    .png()
+    .toBuffer();
+  await chooser.setFiles({ name: 'mark.png', mimeType: 'image/png', buffer });
+  await expect(field).toHaveAccessibleName('サイトのアイコン: mark.png');
+  await studio.saved();
+  await expect(tabs.locator('img')).toHaveCount(2);
+  await expect
+    .poll(() =>
+      tabs
+        .locator('img')
+        .first()
+        .evaluate((i: HTMLImageElement) => i.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+
+  await site.draft();
+  await publishNow(page.request, site);
+  await expect
+    .poll(async () => {
+      await visitor.reload();
+      return (await iconOf(visitor, 'icon')).color;
+    })
+    .toEqual([208, 16, 32, 255]);
+  expect(failed).toEqual([]);
+
+  // Taken away, the letter is back
+  await panel.getByRole('button', { name: 'サイトのアイコンを外す' }).click();
+  await expect(field).toHaveAccessibleName('サイトのアイコン: 自動');
+  await expect(tabs.locator('.vx-siteicon').first()).toHaveText('一');
+  await studio.saved();
+  await ctx.close();
+});
+
 test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書）で配信・主ドメインへ転送・別サイトへ付け替え（R05）', async ({
   page,
   browser,
 }) => {
   test.setTimeout(150_000);
   await login(page.context());
-  page.on('dialog', (d) => void d.accept());
   const a = await productSite(page, `ドメインA ${project()}`, 'サイトAの見出し');
   const b = await productSite(page, `ドメインB ${project()}`, 'サイトBの見出し');
   await publishNow(page.request, a.site);
@@ -298,8 +559,8 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
   const card = page.getByTestId(`domain-${host}`);
   await expect(card).toContainText('所有の確認待ち');
   const txt = (await card.getByTestId('txt-value').textContent())!;
-  expect(txt).toMatch(/^mirai-verify-[0-9a-f]{32}$/);
-  await expect(card).toContainText(`_mirai-verify.${host}`);
+  expect(txt).toMatch(/^voxigon-verify-[0-9a-f]{32}$/);
+  await expect(card).toContainText(`_voxigon-verify.${host}`);
   if (test.info().project.name === 'mobile-390') await expectNoHorizontalOverflow(page);
 
   // DNS に TXT がないうちは確認できない
@@ -312,7 +573,7 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
   // TXT を設定すると確認でき、証明書の発行を経て HTTPS 配信になる（最初の配信ドメインは主ドメイン）
   const dns = await fetch(`${FAKE_DNS}/records`, {
     method: 'POST',
-    body: JSON.stringify({ name: `_mirai-verify.${host}`, type: 'TXT', values: [txt] }),
+    body: JSON.stringify({ name: `_voxigon-verify.${host}`, type: 'TXT', values: [txt] }),
   });
   expect(dns.ok).toBe(true);
   await card.getByRole('button', { name: '所有を確認' }).click();
@@ -337,8 +598,10 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
     .toBe(`${customUrl}company`);
 
   // 別のサイトへ付け替えると、そのサイトの内容を配信する（確認・証明書は引き継ぐ）
-  await card.getByLabel(`${host} の付け替え先`).selectOption({ label: `ドメインB ${project()}` });
   await card.getByRole('button', { name: '付け替える' }).click();
+  const move = page.getByRole('dialog', { name: `${host}を別のサイトへ付け替える` });
+  await move.getByLabel(`${host}の付け替え先`).selectOption({ label: `ドメインB ${project()}` });
+  await move.getByRole('button', { name: '付け替える' }).click();
   await expect(notice(page)).toContainText('へ付け替えました');
   await expect(card).toHaveCount(0);
   await expectPublicHeading(visitor, customUrl, 'サイトBの見出し');
@@ -362,7 +625,9 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
 
   // 外すとすぐに配信しなくなる
   await moved.getByRole('button', { name: '外す' }).click();
-  await expect(notice(page)).toContainText(`${host} を外しました`);
+  const remove = page.getByRole('dialog', { name: `${host}を外しますか？` });
+  await remove.getByRole('button', { name: '外す', exact: true }).click();
+  await expect(notice(page)).toContainText(`${host}を外しました`);
   await expect
     .poll(async () => (await visitor.goto(customUrl))!.status(), { timeout: 15_000 })
     .toBe(404);
@@ -375,17 +640,34 @@ test('限定共有：許可したメールアドレスだけが確認コード�
 }) => {
   test.setTimeout(120_000);
   await login(page.context());
-  page.on('dialog', (d) => void d.accept());
   const { site, home } = await productSite(page, `共有の確認 ${project()}`, '共有する下書き');
+  await site.edit([
+    { op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: false }] } },
+    {
+      op: 'set_translations',
+      lang: 'ko',
+      entries: {
+        [`section:${home.sections[0]!.id}.props.heading`]: {
+          v: '공유하는 초안',
+          s: 'draft',
+          h: sourceHash('共有する下書き'),
+        },
+      },
+    },
+  ]);
   const client = `client-${project()}-${rand()}@example.com`;
 
   await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
   const section = page.getByRole('region', { name: '限定共有' });
-  await section.getByLabel('共有の名前').fill('A社様 確認用');
-  await section.getByLabel('閲覧を許可するメールアドレス（改行・カンマ区切り）').fill(client);
   await section.getByRole('button', { name: '共有リンクを作成' }).click();
-  const shareUrl = (await page.getByTestId('share-url').textContent())!;
+  const create = page.getByRole('dialog', { name: '共有リンクを作成', exact: true });
+  await create.getByLabel('共有の名前').fill('A社様 確認用');
+  await create.getByLabel('閲覧を許可するメールアドレス（改行・カンマ区切り）').fill(client);
+  await create.getByRole('button', { name: '作成する' }).click();
+  const created = page.getByRole('dialog', { name: '共有リンクを作成しました' });
+  const shareUrl = (await created.getByTestId('share-url').textContent())!;
   expect(shareUrl).toMatch(/\/share\/[A-Za-z0-9_-]+$/);
+  await created.getByRole('button', { name: '閉じる' }).click();
   await expect(section.getByRole('list', { name: '限定共有の一覧' })).toContainText(client);
 
   // 共有の後で下書きを変えても、版を固定した共有には出ない
@@ -422,6 +704,18 @@ test('限定共有：許可したメールアドレスだけが確認コード�
   await visitor.reload();
   await expect(visitor.getByRole('heading', { level: 1 }).first()).toHaveText('共有する下書き');
 
+  // A translation can be read here before it is public, and the links of the page stay in its language
+  const inLanguage = (nav: string, name: string) =>
+    visitor.getByRole('navigation', { name: nav }).getByRole('link', { name });
+  await inLanguage(SITE_STRINGS.ja.langNav, LANG_NAMES.ko).click();
+  await expect(visitor.getByRole('heading', { level: 1 }).first()).toHaveText('공유하는 초안');
+  await expect(visitor.locator('.site-root')).toHaveAttribute('lang', 'ko');
+  await visitor.getByRole('banner').getByRole('link').first().click();
+  await expect(visitor).toHaveURL(`${shareUrl}?lang=ko`);
+  await inLanguage(SITE_STRINGS.ko.langNav, LANG_NAMES.ja).click();
+  await expect(visitor.getByRole('heading', { level: 1 }).first()).toHaveText('共有する下書き');
+  await expect(visitor).toHaveURL(shareUrl);
+
   // 組織のメンバーはコードなしで見られる
   const member = await page.context().newPage();
   await member.goto(shareUrl);
@@ -430,10 +724,15 @@ test('限定共有：許可したメールアドレスだけが確認コード�
 
   // 取り消すと、許可を得た閲覧者も見られない
   await section.getByRole('button', { name: '取り消す' }).click();
+  await page
+    .getByRole('dialog', { name: '「A社様 確認用」の共有を取り消しますか？' })
+    .getByRole('button', { name: '共有を取り消す' })
+    .click();
   await expect(notice(page)).toHaveText('共有を取り消しました');
   await expect(section.getByRole('list', { name: '限定共有の一覧' })).toContainText('取り消し済み');
   const gone = (await visitor.goto(shareUrl))!;
   expect(gone.status()).toBe(404);
+  await expect(visitor.getByRole('heading', { name: 'このリンクは開けません' })).toBeVisible();
   await expect(visitor.getByText('共有する下書き')).toHaveCount(0);
   await ctx.close();
 });
@@ -445,7 +744,7 @@ async function lastCode(email: string): Promise<string | null> {
        order by created_at desc limit 1`,
       [email.toLowerCase()],
     );
-    const m = r.rows[0] ? /確認コード：(\d{6})/.exec(r.rows[0].body_text) : null;
+    const m = r.rows[0] ? /^(\d{6})$/m.exec(r.rows[0].body_text) : null;
     return m ? m[1]! : null;
   });
 }

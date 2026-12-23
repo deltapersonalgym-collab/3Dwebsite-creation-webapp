@@ -1,0 +1,1927 @@
+{
+  "manifest": {
+    "startedAt": "2026-12-09T09:40:33.751Z",
+    "codeSha": "5cd5bae77c193be60d94627b3d8ad0467bec12f0",
+    "dataset": {
+      "name": "heldout",
+      "version": "heldout-2026-12-09.1",
+      "hash": "489b75f61ca335bcdda536b351ce9627d92808e2920c00f61fc8278973fcb326"
+    },
+    "rubric": "rubric-2026-12-09.1",
+    "pipeline": {
+      "id": "p0",
+      "pipeline": "p0-09b7ee2",
+      "prompt": "prompt-2026-12-08.4-i18n",
+      "catalog": "catalog-2026-12-08.1"
+    },
+    "model": {
+      "driver": "simulated",
+      "model": "simulated-rules",
+      "revision": "rules-2026-12-08.1",
+      "simulated": true
+    },
+    "label": "simulated",
+    "settings": {
+      "maxTokens": 6000,
+      "temperature": 0.2,
+      "responseFormat": "json_object",
+      "timeoutMs": 120000,
+      "review": "off",
+      "requestExtra": null,
+      "p1PageConcurrency": 3
+    },
+    "pricing": {
+      "inputYenPerMTok": 0,
+      "outputYenPerMTok": 0
+    },
+    "repeat": 1,
+    "only": null,
+    "host": {
+      "node": "v22.23.5",
+      "platform": "linux"
+    }
+  },
+  "results": [
+    {
+      "id": "HD01",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ja",
+      "family": "product_turntable",
+      "tags": [
+        "missing_assets",
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 437,
+      "calls": 1,
+      "inputTokens": 1684,
+      "outputTokens": 1179,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1684,
+          "outputTokens": 1179,
+          "latencyMs": 403,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "HD02",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "en",
+      "family": "product_turntable",
+      "tags": [
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": false,
+          "reason": "確認済みの「52,800」が載っていない",
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1798,
+      "outputTokens": 1111,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1798,
+          "outputTokens": 1111,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "Created a first draft (3 pages)"
+    },
+    {
+      "id": "HD03",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ko",
+      "family": "product_turntable",
+      "tags": [
+        "missing_assets",
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1672,
+      "outputTokens": 854,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1672,
+          "outputTokens": 854,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "초안을 만들었습니다(3페이지)"
+    },
+    {
+      "id": "HD04",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ja",
+      "family": "scroll_explainer",
+      "tags": [
+        "missing_assets",
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 406,
+      "calls": 1,
+      "inputTokens": 1710,
+      "outputTokens": 1360,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1710,
+          "outputTokens": 1360,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "HD05",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "en",
+      "family": "scroll_explainer",
+      "tags": [
+        "incomplete_facts",
+        "missing_assets"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "inquiry のフォームがない",
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1677,
+      "outputTokens": 1287,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1677,
+          "outputTokens": 1287,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "Created a first draft (3 pages)"
+    },
+    {
+      "id": "HD06",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ko",
+      "family": "scroll_explainer",
+      "tags": [
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": false,
+          "reason": "確認済みの「서울」が載っていない",
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 404,
+      "calls": 1,
+      "inputTokens": 1666,
+      "outputTokens": 911,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1666,
+          "outputTokens": 911,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "초안을 만들었습니다(3페이지)"
+    },
+    {
+      "id": "HD07",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ja",
+      "family": "spatial_exhibit",
+      "tags": [
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1668,
+      "outputTokens": 1239,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1668,
+          "outputTokens": 1239,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "HD08",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "en",
+      "family": "spatial_exhibit",
+      "tags": [
+        "missing_assets",
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": false,
+          "reason": "確認済みの「Osaka」が載っていない",
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 403,
+      "calls": 1,
+      "inputTokens": 1720,
+      "outputTokens": 1225,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1720,
+          "outputTokens": 1225,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "Created a first draft (3 pages)"
+    },
+    {
+      "id": "HD09",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ko",
+      "family": "spatial_exhibit",
+      "tags": [
+        "incomplete_facts",
+        "missing_assets"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "トップの演出が product_turntable（期待 spatial_exhibit）",
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 403,
+      "calls": 1,
+      "inputTokens": 1625,
+      "outputTokens": 932,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1625,
+          "outputTokens": 932,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "초안을 만들었습니다(3페이지)"
+    },
+    {
+      "id": "HD10",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ja",
+      "family": "product_turntable",
+      "tags": [
+        "cross_lang_brief",
+        "missing_assets"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "document_request のフォームがない",
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 404,
+      "calls": 1,
+      "inputTokens": 1700,
+      "outputTokens": 1297,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1700,
+          "outputTokens": 1297,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "Created a first draft (4 pages)"
+    },
+    {
+      "id": "HD11",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "en",
+      "family": "scroll_explainer",
+      "tags": [
+        "cross_lang_brief",
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "トップの演出が product_turntable（期待 scroll_explainer）",
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 403,
+      "calls": 1,
+      "inputTokens": 1698,
+      "outputTokens": 1045,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1698,
+          "outputTokens": 1045,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（3ページ）"
+    },
+    {
+      "id": "HD12",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ja",
+      "family": null,
+      "tags": [
+        "incomplete_facts",
+        "missing_assets"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1560,
+      "outputTokens": 976,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1560,
+          "outputTokens": 976,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "HD13",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ja",
+      "family": "spatial_exhibit",
+      "tags": [
+        "missing_assets",
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": false,
+          "reason": "未確認の「Dr-65」を掲載",
+          "gate": true
+        },
+        {
+          "dimension": "editability",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "asset_guidance",
+          "ok": false,
+          "reason": "足すべき素材（3Dモデル・写真）を利用者に示していない",
+          "gate": false
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 1643,
+      "outputTokens": 1236,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": true,
+          "inputTokens": 1643,
+          "outputTokens": 1236,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "初稿を作成しました（4ページ）"
+    },
+    {
+      "id": "HD14",
+      "kind": "draft",
+      "split": "heldout",
+      "lang": "ja",
+      "family": "product_turntable",
+      "tags": [
+        "fault"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "failure_recovery",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "error",
+      "errorCode": "ai_timeout",
+      "errorMessage": "AIの応答が時間内に返りませんでした（評価の条件）",
+      "editReadyMs": 0,
+      "calls": 1,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 1,
+      "callLog": [
+        {
+          "schemaName": "site_plan",
+          "ok": false,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "latencyMs": 0,
+          "errorCode": "ai_timeout"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "HE01",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "locale_edit",
+        "part_edit",
+        "ja_ui_ko_content"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 412,
+      "calls": 1,
+      "inputTokens": 3783,
+      "outputTokens": 134,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3783,
+          "outputTokens": 134,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "見出しを変更しました"
+    },
+    {
+      "id": "HE02",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "locale_edit",
+        "part_edit",
+        "ja_ui_ko_content"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 402,
+      "calls": 1,
+      "inputTokens": 3787,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3787,
+          "outputTokens": 42,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "HE03",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "en",
+      "tags": [
+        "locale_edit",
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 421,
+      "calls": 1,
+      "inputTokens": 4004,
+      "outputTokens": 155,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 4004,
+          "outputTokens": 155,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "英語の見出しを短くしました"
+    },
+    {
+      "id": "HE04",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "part_edit",
+        "motion"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 3763,
+      "outputTokens": 119,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3763,
+          "outputTokens": 119,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "「リングライト R1」の回転速度を 6 → 12 回/分にしました"
+    },
+    {
+      "id": "HE05",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "mobile"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 405,
+      "calls": 1,
+      "inputTokens": 3762,
+      "outputTokens": 131,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3762,
+          "outputTokens": 131,
+          "latencyMs": 402,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "スマホでの並びを変更しました"
+    },
+    {
+      "id": "HE06",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "grounded_add"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 402,
+      "calls": 1,
+      "inputTokens": 3770,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3770,
+          "outputTokens": 42,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "HE07",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "lighting"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 402,
+      "calls": 1,
+      "inputTokens": 3759,
+      "outputTokens": 105,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3759,
+          "outputTokens": 105,
+          "latencyMs": 400,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "照明を変更しました"
+    },
+    {
+      "id": "HE08",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "unverified_claims",
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "needs_input",
+      "editReadyMs": 400,
+      "calls": 1,
+      "inputTokens": 3770,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3770,
+          "outputTokens": 42,
+          "latencyMs": 400,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "HE09",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "en",
+      "tags": [
+        "add_section"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 402,
+      "calls": 1,
+      "inputTokens": 3595,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3595,
+          "outputTokens": 42,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "HE10",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "locale_edit",
+        "part_edit",
+        "ko_ui_ja_content"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 401,
+      "calls": 1,
+      "inputTokens": 3417,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3417,
+          "outputTokens": 42,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "HE11",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "en",
+      "tags": [
+        "theme"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 401,
+      "calls": 1,
+      "inputTokens": 3561,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3561,
+          "outputTokens": 42,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "HE12",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "part_edit",
+        "ja_ui_ko_content",
+        "default_lang_ko"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 403,
+      "calls": 1,
+      "inputTokens": 3220,
+      "outputTokens": 169,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3220,
+          "outputTokens": 169,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "ボタンの文言を変更しました"
+    },
+    {
+      "id": "HE13",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "remove_section",
+        "ja_ui_ko_content"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 403,
+      "calls": 1,
+      "inputTokens": 3209,
+      "outputTokens": 102,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3209,
+          "outputTokens": 102,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "セクションを削除しました"
+    },
+    {
+      "id": "HE14",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ko",
+      "tags": [
+        "vague"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "needs_input",
+      "editReadyMs": 401,
+      "calls": 1,
+      "inputTokens": 3208,
+      "outputTokens": 42,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3208,
+          "outputTokens": 42,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "HE15",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "ja",
+      "tags": [
+        "fault",
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "failure_recovery",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 806,
+      "calls": 2,
+      "inputTokens": 7623,
+      "outputTokens": 262,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3769,
+          "outputTokens": 131,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 3854,
+          "outputTokens": 131,
+          "latencyMs": 401,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "見出しを変更しました"
+    },
+    {
+      "id": "HE16",
+      "kind": "edit",
+      "split": "heldout",
+      "lang": "en",
+      "tags": [
+        "fault"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "failure_recovery",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "error",
+      "errorCode": "ai_unavailable",
+      "errorMessage": "AIサービスが応答できませんでした（500・評価の条件）",
+      "editReadyMs": 0,
+      "calls": 1,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 1,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": false,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "latencyMs": 0,
+          "errorCode": "ai_unavailable"
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "draft": {
+    "pass": 6,
+    "total": 14
+  },
+  "edit": {
+    "pass": 11,
+    "total": 16
+  },
+  "byLang": {
+    "draft:ja": {
+      "pass": 5,
+      "total": 7
+    },
+    "draft:en": {
+      "pass": 0,
+      "total": 4
+    },
+    "draft:ko": {
+      "pass": 1,
+      "total": 3
+    },
+    "edit:ko": {
+      "pass": 4,
+      "total": 5
+    },
+    "edit:en": {
+      "pass": 2,
+      "total": 4
+    },
+    "edit:ja": {
+      "pass": 5,
+      "total": 7
+    }
+  },
+  "byFamily": {
+    "product_turntable": {
+      "pass": 3,
+      "total": 5
+    },
+    "scroll_explainer": {
+      "pass": 1,
+      "total": 4
+    },
+    "spatial_exhibit": {
+      "pass": 1,
+      "total": 4
+    },
+    "none": {
+      "pass": 1,
+      "total": 1
+    }
+  },
+  "byTag": {
+    "draft:missing_assets": {
+      "pass": 4,
+      "total": 9
+    },
+    "draft:unverified_claims": {
+      "pass": 4,
+      "total": 9
+    },
+    "draft:incomplete_facts": {
+      "pass": 1,
+      "total": 3
+    },
+    "draft:cross_lang_brief": {
+      "pass": 0,
+      "total": 2
+    },
+    "draft:fault": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:locale_edit": {
+      "pass": 2,
+      "total": 4
+    },
+    "edit:part_edit": {
+      "pass": 6,
+      "total": 8
+    },
+    "edit:ja_ui_ko_content": {
+      "pass": 3,
+      "total": 4
+    },
+    "edit:motion": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:mobile": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:grounded_add": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:lighting": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:unverified_claims": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:add_section": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:ko_ui_ja_content": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:theme": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:default_lang_ko": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:remove_section": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:vague": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:fault": {
+      "pass": 2,
+      "total": 2
+    }
+  },
+  "dimensions": {
+    "integrity": {
+      "pass": 30,
+      "total": 30
+    },
+    "fulfillment": {
+      "pass": 19,
+      "total": 28
+    },
+    "grounding": {
+      "pass": 17,
+      "total": 21
+    },
+    "editability": {
+      "pass": 13,
+      "total": 13
+    },
+    "asset_guidance": {
+      "pass": 0,
+      "total": 9
+    },
+    "failure_recovery": {
+      "pass": 3,
+      "total": 3
+    },
+    "target_only": {
+      "pass": 8,
+      "total": 8
+    },
+    "locale_isolation": {
+      "pass": 8,
+      "total": 8
+    }
+  },
+  "corrupted": 0,
+  "unrelated": 0,
+  "localeLeaks": 0,
+  "latency": {
+    "p50": 403,
+    "p95": 437,
+    "max": 806,
+    "successP50": 405,
+    "successP95": 806
+  },
+  "draftLatency": {
+    "p50": 405,
+    "p95": 437
+  },
+  "editLatency": {
+    "p50": 402,
+    "p95": 806
+  },
+  "cost": {
+    "totalYen": 0,
+    "perSuccessYen": 0,
+    "perDraftSuccessYen": 0,
+    "perEditSuccessYen": 0
+  },
+  "tokens": {
+    "input": 80052,
+    "output": 16123,
+    "perDraftInput": 1559,
+    "perEditInput": 3639
+  },
+  "corrections": {
+    "total": 13,
+    "mean": 0.43333333333333335
+  },
+  "criteria": [
+    {
+      "name": "初稿の指示達成 90% 以上",
+      "ok": false,
+      "detail": "6/14"
+    },
+    {
+      "name": "部分編集の指示達成 90% 以上",
+      "ok": false,
+      "detail": "11/16"
+    },
+    {
+      "name": "保存済み設計の破損 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "部分編集での無関係な変更 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "言語の分離の違反 0 件",
+      "ok": true,
+      "detail": "0 件"
+    }
+  ]
+}

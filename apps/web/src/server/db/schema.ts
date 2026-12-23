@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   date,
   doublePrecision,
   index,
@@ -16,11 +17,25 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { EditOp, SiteDocument } from '@mirai/site-schema';
+import type { UiLocale } from '../../i18n/locales';
+import { STILL_KINDS, type StillKind } from '../../site-renderer/scene/stills';
+import {
+  BILLING_INTERVALS,
+  PAID_PLAN_KEYS,
+  PLAN_KEYS,
+  type BillingInterval,
+  type LimitOverrides,
+  type PaidPlanKey,
+  type PlanKey,
+} from '../billing/plans';
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 };
+
+/** Literals for a CHECK constraint (`'free', 'personal'`). For constants of this code base only, never for input */
+const sqlList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(', '));
 
 // ---------------------------------------------------------------------------
 // 非同期ジョブ（M01）。生成・公開ビルド等の記録を兼ねる。
@@ -62,7 +77,10 @@ export const jobs = pgTable(
     uniqueIndex('jobs_type_idempotency_key_uq')
       .on(t.type, t.idempotencyKey)
       .where(sql`${t.idempotencyKey} is not null`),
-    index('jobs_claim_idx').on(t.status, t.priority, t.runAt),
+    // Only the jobs that can still be claimed, in the order in which they are claimed
+    index('jobs_claim_idx')
+      .on(t.priority, t.runAt)
+      .where(sql`${t.status} in ('queued', 'running')`),
     index('jobs_org_idx').on(t.orgId, t.createdAt),
   ],
 );
@@ -84,7 +102,7 @@ export const users = pgTable('users', {
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   disabledAt: timestamp('disabled_at', { withTimezone: true }),
   platformRole: platformRole('platform_role'),
-  /** 管理画面の表示言語（ja / en / ko）。null は未選択（ブラウザの言語に従う）。既存の利用者は移行で ja */
+  /** 管理画面とメールの言語（ja / en / ko）。登録した画面の言語が入る。null は以前の未選択（画面はブラウザの言語、メールは ja） */
   uiLocale: text('ui_locale'),
   ...timestamps,
 });
@@ -102,9 +120,50 @@ export const sessions = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     userAgent: text('user_agent'),
+    /** When this login passed the second factor. Without it, a login of a user with two-factor login does not count */
+    secondFactorAt: timestamp('second_factor_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
+);
+
+/** Two-factor login: the authenticator key of a user. It counts only once a code has confirmed it */
+export const userTwoFactor = pgTable('user_two_factor', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** Encrypted with sealOwned() */
+  secretEnc: text('secret_enc').notNull(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  /** The 30-second step of the last accepted code. A code counts only for a later step, so it works once */
+  lastUsedStep: integer('last_used_step'),
+  ...timestamps,
+});
+
+/** The recovery codes that are left. Only hashes; using a code deletes its row */
+export const twoFactorRecoveryCodes = pgTable(
+  'two_factor_recovery_codes',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.codeHash] })],
+);
+
+/** The password was right, the second factor is still missing. This is not a login: it opens nothing */
+export const loginChallenges = pgTable(
+  'login_challenges',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('login_challenges_user_idx').on(t.userId)],
 );
 
 export const authTokenKind = pgEnum('auth_token_kind', ['password_reset', 'email_verify']);
@@ -153,6 +212,8 @@ export const organizations = pgTable('organizations', {
   aiMonthlyBudgetYen: integer('ai_monthly_budget_yen'),
   /** 公開に承認を必須にする（M09）。承認された版だけを公開できる */
   requirePublishApproval: boolean('require_publish_approval').notNull().default(false),
+  /** From this time on, members need two-factor login to open the organization. null: not required */
+  requireTwoFactorFrom: timestamp('require_two_factor_from', { withTimezone: true }),
   /** 組織の削除の申請（M09）。予定の時刻まで公開を止めて閲覧のみにし、その後に削除する */
   deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
   deletionScheduledFor: timestamp('deletion_scheduled_for', { withTimezone: true }),
@@ -261,7 +322,7 @@ export const sites = pgTable(
       .default({ mode: 'off' }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
-    /** ブランド（色・書体・ロゴ）の固定（M09）。固定中は手動・AI・復元のどれでも変更しない */
+    /** ブランド（色・書体・ロゴ・アイコン）の固定（M09）。固定中は手動・AI・復元のどれでも変更しない */
     brandLockedAt: timestamp('brand_locked_at', { withTimezone: true }),
     brandLockedBy: uuid('brand_locked_by').references(() => users.id, { onDelete: 'set null' }),
     ...timestamps,
@@ -427,9 +488,51 @@ export const assetVersions = pgTable(
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('asset_versions_asset_version_uq').on(t.assetId, t.version)],
+  (t) => [
+    uniqueIndex('asset_versions_asset_version_uq').on(t.assetId, t.version),
+    // With the size, the storage used by an organization is added up from the index alone
+    index('asset_versions_org_idx').on(t.orgId, t.size),
+  ],
 );
 export type AssetVersion = typeof assetVersions.$inferSelect;
+
+/**
+ * Pictures of 3D scenes, drawn in the browser of a member (services/stills.ts). Everything can be made again, so rows
+ * may go at any time. A published site keeps copies of its own.
+ */
+export const sceneStills = pgTable(
+  'scene_stills',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    /** ID of the scene inside the document */
+    sceneId: text('scene_id').notNull(),
+    kind: text('kind').$type<StillKind>().notNull(),
+    /** SHA-256 of everything the picture depends on (stillSource) */
+    hash: text('hash').notNull(),
+    storageKey: text('storage_key').notNull(),
+    sha256: text('sha256').notNull(),
+    size: integer('size').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    /** Drawn by someone who may publish. Only these go into a published site */
+    trusted: boolean('trusted').notNull().default(false),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('scene_stills_site_uq').on(t.siteId, t.hash, t.kind),
+    index('scene_stills_scene_idx').on(t.siteId, t.sceneId, t.createdAt),
+    index('scene_stills_org_idx').on(t.orgId),
+    check('scene_stills_kind_ck', sql`${t.kind} in (${sqlList(STILL_KINDS)})`),
+  ],
+);
+export type SceneStill = typeof sceneStills.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // 監査履歴・送信メール（M02）
@@ -451,7 +554,8 @@ export const auditEvents = pgTable(
   },
   (t) => [
     index('audit_events_org_idx').on(t.orgId, t.createdAt),
-    index('audit_events_org_action_idx').on(t.orgId, t.action, t.createdAt),
+    index('audit_events_org_actor_idx').on(t.orgId, t.actorUserId, t.createdAt),
+    index('audit_events_target_idx').on(t.targetId),
   ],
 );
 
@@ -460,13 +564,18 @@ export const emailStatus = pgEnum('email_status', ['pending', 'sent', 'failed'])
 export const emailOutbox = pgTable('email_outbox', {
   id: uuid('id').primaryKey().defaultRandom(),
   toAddress: text('to_address').notNull(),
+  /** Who gets the answer: for a form message the visitor who wrote it */
+  replyTo: text('reply_to'),
   subject: text('subject').notNull(),
   bodyText: text('body_text').notNull(),
   kind: text('kind').notNull(),
   status: emailStatus('status').notNull().default('pending'),
   /** 開発・試験の模擬送信（log ドライバー）で「送信済み」になったもの */
   simulated: boolean('simulated').notNull().default(false),
+  /** What the mail system said. It may name our own servers, so it is not shown to customers */
   error: text('error'),
+  /** The mail server does not take mail for this address */
+  refused: boolean('refused').notNull().default(false),
   sentAt: timestamp('sent_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -624,12 +733,23 @@ export const aiRunCalls = pgTable(
     costMicroYen: bigint('cost_micro_yen', { mode: 'number' }),
     inputTokens: integer('input_tokens'),
     outputTokens: integer('output_tokens'),
+    /** 推論サービスが付けた要求の ID（照合に使う。記録の ID は要求の見出しで送る：AI_CLIENT_REQUEST_ID_HEADER） */
+    providerRequestId: text('provider_request_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     settledAt: timestamp('settled_at', { withTimezone: true }),
+    /** 推論サービスの利用の記録との照合で精算した時刻（P1-D13-5） */
+    reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
+    /**
+     * 推論の時の単価（100万トークンあたりの円。P1-A-002）。押さえと同じ単価を残し、後から届いた利用量はこの単価で
+     * 精算する。null はこの列より前の推論（単価が分からない：照合では精算しない）。0 は明示の 0 円
+     */
+    priceInputYenPerMTok: doublePrecision('price_input_yen_per_mtok'),
+    priceOutputYenPerMTok: doublePrecision('price_output_yen_per_mtok'),
   },
   (t) => [
     uniqueIndex('ai_run_calls_attempt_uq').on(t.runId, t.attempt, t.seq),
     index('ai_run_calls_run_idx').on(t.runId),
+    index('ai_run_calls_provider_request_idx').on(t.providerRequestId),
   ],
 );
 export type AiRunCall = typeof aiRunCalls.$inferSelect;
@@ -656,6 +776,8 @@ export interface PublishCheck {
   sectionId?: string;
   /** 対象（例 translation:ko、translation:ko#section:sec_1.props.heading）。多言語の検査で使う */
   target?: string;
+  /** What the message names, for the screens that say it in another language */
+  data?: Record<string, string | number>;
 }
 
 export interface PublicationFile {
@@ -688,6 +810,8 @@ export interface PublicationManifest {
     }
   >;
   notFound: PublicationFile;
+  /** The same in the additional languages, by language. Publications from before 2026-12-23 have only the one above */
+  notFoundIn?: Partial<Record<'ja' | 'en' | 'ko', PublicationFile>>;
   /**
    * 旧URL（先頭の / なし） → 転送先。既定の言語は「ページID」、追加の言語は「言語:ページID」（M06・P0）
    * redirectsVersion が 2 未満（記録なし）の公開版の言語なしの値は、以前の書き手のもの（seo.ts の parseRedirect）
@@ -703,6 +827,8 @@ export interface PublicationManifest {
   extensionBlocks?: Record<string, PublishedExtensionBlock>;
   /** /_m/ 以下の配信パス → 素材・実行ファイル */
   files: Record<string, PublicationFile>;
+  /** Which of these files is the icon of the site, for browsers that ask for /favicon.ico */
+  icon?: string;
   revisionNumber: number;
   builtAt: string;
   rendererVersion: string;
@@ -740,7 +866,8 @@ export interface PublishedForm {
       }
     >
   >;
-  /** 既定の言語（多言語の公開版だけ。省略は日本語） */
+  /** Default language of the site. Versions published before this was always recorded lack it, unless they have more
+   *  than one language */
   lang?: 'ja' | 'en' | 'ko';
 }
 
@@ -825,7 +952,7 @@ export const siteDomains = pgTable(
     /** 小文字・末尾のドットなし・ASCII（国際化ドメインは punycode） */
     hostname: text('hostname').notNull(),
     status: domainStatus('status').notNull().default('pending'),
-    /** _mirai-verify.<hostname> の TXT に設定してもらう値。同じ組織・同じホスト名では使い回す */
+    /** _voxigon-verify.<hostname> の TXT に設定してもらう値。同じ組織・同じホスト名では使い回す */
     verificationToken: text('verification_token').notNull(),
     /** 公開ページの正規のホスト名（ほかのホスト名からはここへ転送する） */
     isPrimary: boolean('is_primary').notNull().default(false),
@@ -1015,6 +1142,33 @@ export const siteFormSettings = pgTable('site_form_settings', {
 });
 export type SiteFormSettings = typeof siteFormSettings.$inferSelect;
 
+export const addressAnswer = pgEnum('address_answer', ['waiting', 'accepted', 'declined']);
+/**
+ * Addresses that a site wants to tell about form messages, and what their owners answered when asked (T-124).
+ * Nothing is sent to an address before its owner agreed. Members with a confirmed address are not asked.
+ */
+export const notificationAddresses = pgTable(
+  'notification_addresses',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    /** Lower case, as in users.email */
+    email: text('email').notNull(),
+    answer: addressAnswer('answer').notNull().default('waiting'),
+    /** Language of the mails: of the person who asked, then of the page where the owner answered */
+    locale: text('locale').notNull().default('ja'),
+    askedBy: uuid('asked_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The last time the owner was asked by mail */
+    askedAt: timestamp('asked_at', { withTimezone: true }),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('notification_addresses_org_uq').on(t.orgId, t.email)],
+);
+export type NotificationAddress = typeof notificationAddresses.$inferSelect;
+
 export interface SubmittedField {
   name: string;
   label: string;
@@ -1040,6 +1194,8 @@ export const formSubmissions = pgTable(
     fields: jsonb('fields').$type<SubmittedField[]>().notNull(),
     /** 申込者のメール（資料の送付先。メールの項目がなければ null） */
     requesterEmail: text('requester_email'),
+    /** Language of the page that the form was on. Null: received before this was recorded */
+    lang: text('lang').$type<'ja' | 'en' | 'ko'>(),
     /** 同じ内容の再送（二重送信・戻る→再送）をまとめるための値（サイト・フォーム・内容のハッシュ） */
     dedupeKey: text('dedupe_key').notNull(),
     /** 同じ内容の再送を受けた回数（登録は1件のまま） */
@@ -1062,7 +1218,7 @@ export const formDeliveryStatus = pgEnum('form_delivery_status', [
   'retrying',
   /** 再試行しても届かなかった（運営者が再送できる） */
   'failed',
-  /** 連携の一時停止中。再開すると送る */
+  /** On hold: the connection to the CRM is paused, or the owner of the address has not agreed yet */
   'paused',
   /** 送る必要がなくなった（設定の削除など） */
   'skipped',
@@ -1087,7 +1243,13 @@ export const formDeliveries = pgTable(
     target: text('target').notNull(),
     status: formDeliveryStatus('status').notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
-    lastError: jsonb('last_error').$type<{ code: string; message: string; httpStatus?: number }>(),
+    /** `detail` is what the other system answered */
+    lastError: jsonb('last_error').$type<{
+      code: string;
+      message: string;
+      httpStatus?: number;
+      detail?: string;
+    }>(),
     outboxId: uuid('outbox_id'),
     jobId: uuid('job_id'),
     sentAt: timestamp('sent_at', { withTimezone: true }),
@@ -1340,13 +1502,20 @@ export const extensionDeliveries = pgTable(
     data: jsonb('data').$type<Record<string, unknown>>(),
     status: extensionDeliveryStatus('status').notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
-    lastError: jsonb('last_error').$type<{ code: string; message: string; httpStatus?: number }>(),
+    lastError: jsonb('last_error').$type<{
+      code: string;
+      message: string;
+      httpStatus?: number;
+      /** What the receiver wrote back */
+      answer?: string;
+    }>(),
     jobId: uuid('job_id'),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
     index('extension_deliveries_site_idx').on(t.siteId, t.createdAt),
+    index('extension_deliveries_installation_idx').on(t.installationId, t.createdAt),
     index('extension_deliveries_ext_idx').on(t.extensionId, t.status, t.createdAt),
   ],
 );
@@ -1359,7 +1528,7 @@ export type ExtensionDelivery = typeof extensionDeliveries.$inferSelect;
 /** 契約の出どころ。stripe: 決済サービスで申込、manual: 請求書払いなどで運営者が設定 */
 export const billingSource = pgEnum('billing_source', ['stripe', 'manual']);
 
-/** 組織の契約（1組織に1行。行がなければ無料プラン） */
+/** 組織の契約（1組織に1行。行がなければ Free プラン） */
 export const billingAccounts = pgTable(
   'billing_accounts',
   {
@@ -1367,11 +1536,18 @@ export const billingAccounts = pgTable(
       .primaryKey()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     source: billingSource('source').notNull().default('stripe'),
-    /** 有効なプラン（free / starter / business） */
-    plan: text('plan').notNull().default('free'),
+    /** The plan in force. The database refuses any other key (T-97) */
+    plan: text('plan').$type<PlanKey>().notNull().default('free'),
+    /** Billing interval of the running subscription. null: Free or a manual contract */
+    billingInterval: text('billing_interval').$type<BillingInterval>(),
     stripeCustomerId: text('stripe_customer_id'),
     stripeSubscriptionId: text('stripe_subscription_id'),
     stripePriceId: text('stripe_price_id'),
+    /**
+     * The card in force at Stripe (its ID, no card data). Compared with the two places where Stripe keeps a card, it
+     * tells which of them the customer changed (T-106).
+     */
+    stripePaymentMethod: text('stripe_payment_method'),
     /** 決済サービスの契約の状態（active・past_due・canceled など、そのまま写す） */
     subscriptionStatus: text('subscription_status'),
     currentPeriodStart: timestamp('current_period_start', { withTimezone: true }),
@@ -1386,18 +1562,55 @@ export const billingAccounts = pgTable(
     purgedAt: timestamp('purged_at', { withTimezone: true }),
     /** 申込中の決済画面（同時に1つだけ。二重の申込を防ぐ） */
     checkoutSessionId: text('checkout_session_id'),
-    checkoutPlan: text('checkout_plan'),
+    checkoutPlan: text('checkout_plan').$type<PaidPlanKey>(),
+    checkoutInterval: text('checkout_interval').$type<BillingInterval>(),
     checkoutExpiresAt: timestamp('checkout_expires_at', { withTimezone: true }),
+    /**
+     * A change that takes effect when the current period ends (a lower plan, or yearly → monthly). Stripe holds it in
+     * a subscription schedule; these columns are our copy of it for the screen.
+     */
+    scheduledPlan: text('scheduled_plan').$type<PaidPlanKey>(),
+    scheduledInterval: text('scheduled_interval').$type<BillingInterval>(),
+    scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    stripeScheduleId: text('stripe_schedule_id'),
+    /**
+     * The owner chose to stay on Free when the paid contract ends. Without it the contract ends the usual way: public
+     * sites stop, the admin screens become read-only and the data is deleted after the retention period.
+     */
+    freeAfterEnd: boolean('free_after_end').notNull().default(false),
+    /** Audit log entries up to this time stay readable after a change to a plan without the audit log */
+    auditLogUntil: timestamp('audit_log_until', { withTimezone: true }),
+    /**
+     * Limits agreed with an Enterprise customer, set by an operator. Missing keys keep the value of the plan.
+     * The AI budget of an organization is `organizations.ai_monthly_budget_yen`.
+     */
+    limitOverrides: jsonb('limit_overrides').$type<LimitOverrides>(),
     /** 手動の契約のメモ（運営者が記入。請求書の番号など） */
     manualNote: text('manual_note'),
     /** 決済サービスから最後に状態を取り直した時刻 */
     syncedAt: timestamp('synced_at', { withTimezone: true }),
+    /** The operation that talks to Stripe for this organization now, and when its turn ends (billing/lease.ts) */
+    leaseToken: uuid('lease_token'),
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
     uniqueIndex('billing_accounts_customer_uq').on(t.stripeCustomerId),
     uniqueIndex('billing_accounts_subscription_uq').on(t.stripeSubscriptionId),
     index('billing_accounts_purge_idx').on(t.purgeAfter),
+    check('billing_accounts_plan_ck', sql`${t.plan} in (${sqlList(PLAN_KEYS)})`),
+    check(
+      'billing_accounts_interval_ck',
+      sql`${t.billingInterval} in (${sqlList(BILLING_INTERVALS)})`,
+    ),
+    check(
+      'billing_accounts_checkout_ck',
+      sql`${t.checkoutPlan} in (${sqlList(PAID_PLAN_KEYS)}) and ${t.checkoutInterval} in (${sqlList(BILLING_INTERVALS)})`,
+    ),
+    check(
+      'billing_accounts_scheduled_ck',
+      sql`${t.scheduledPlan} in (${sqlList(PAID_PLAN_KEYS)}) and ${t.scheduledInterval} in (${sqlList(BILLING_INTERVALS)})`,
+    ),
   ],
 );
 export type BillingAccount = typeof billingAccounts.$inferSelect;
@@ -1540,6 +1753,40 @@ export const supportMessages = pgTable(
 export type SupportMessage = typeof supportMessages.$inferSelect;
 
 // ---------------------------------------------------------------------------
+// Sales inquiries for Enterprise (T-104). The sender has no organization and often no account, so the table belongs to
+// no tenant: only system-level code (withSystem) reads or writes it, and the row-level policy refuses everything else.
+// ---------------------------------------------------------------------------
+
+/** new: nobody has replied yet, contacted: an operator is in contact, closed: finished */
+export const salesInquiryStatus = pgEnum('sales_inquiry_status', ['new', 'contacted', 'closed']);
+
+export const salesInquiries = pgTable(
+  'sales_inquiries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** One row per form submission, also when the browser sends it twice */
+    requestId: text('request_id').notNull(),
+    company: text('company').notNull(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    message: text('message').notNull(),
+    /** Language of the form, so that the reply can use it */
+    locale: text('locale').$type<UiLocale>().notNull(),
+    status: salesInquiryStatus('status').notNull().default('new'),
+    handledBy: uuid('handled_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The row is deleted after this time, whatever its status (personal data of people without an account) */
+    purgeAfter: timestamp('purge_after', { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('sales_inquiries_request_uq').on(t.requestId),
+    index('sales_inquiries_status_idx').on(t.status, t.createdAt),
+    index('sales_inquiries_purge_idx').on(t.purgeAfter),
+  ],
+);
+export type SalesInquiry = typeof salesInquiries.$inferSelect;
+
+// ---------------------------------------------------------------------------
 // 企業運用（M09）：公開の承認・データの書き出し
 // ---------------------------------------------------------------------------
 export const reviewStatus = pgEnum('review_status', [
@@ -1608,6 +1855,8 @@ export const siteReviews = pgTable(
       .on(t.siteId, t.kind)
       .where(sql`status = 'pending'`),
     index('site_reviews_site_idx').on(t.siteId, t.createdAt),
+    // Deleting a site deletes its revisions, and each of them looks for its reviews
+    index('site_reviews_revision_idx').on(t.revisionId),
     index('site_reviews_org_status_idx').on(t.orgId, t.status),
   ],
 );

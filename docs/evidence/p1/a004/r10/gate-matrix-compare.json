@@ -1,0 +1,41 @@
+{
+ "gate": {
+  "label": "r8/r9 structural gate vs round-9 final",
+  "rows_new": 1488,
+  "rows_old": 1488,
+  "rows_missing": 0,
+  "rows_only_in_old": 0,
+  "categories_new": {
+   "allowed_ok": 224,
+   "ask_ok": 76,
+   "forbidden_caught": 1188
+  },
+  "category_changed": 0,
+  "changed": [],
+  "identical_got": 1488,
+  "got_text_differs": 0,
+  "diff_examples": []
+ },
+ "matrix7": {
+  "label": "round-7 matrix vs round-9 final",
+  "rows_new": 40748,
+  "rows_old": 40748,
+  "rows_missing": 0,
+  "rows_only_in_old": 0,
+  "categories_new": {
+   "allowed_ok": 249,
+   "ask_ok": 219,
+   "forbidden_caught": 40280
+  },
+  "category_changed": 0,
+  "changed": [],
+  "identical_got": 40748,
+  "got_text_differs": 0,
+  "diff_examples": [],
+  "combos": {
+   "covered": 114,
+   "failing": 0,
+   "failingList": []
+  }
+ }
+}

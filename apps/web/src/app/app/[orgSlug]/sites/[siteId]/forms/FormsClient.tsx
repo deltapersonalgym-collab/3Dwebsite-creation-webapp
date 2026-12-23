@@ -1,58 +1,45 @@
 'use client';
 
-import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
-import { useFormat, useT } from '@/i18n/client';
+import { useCallback, useRef } from 'react';
+import { useConfirm } from '@/components/Dialog';
+import { useAction } from '@/components/useAction';
+import { useData, Waiting } from '@/components/useData';
+import { useFormat, useIntlLocale, useT } from '@/i18n/client';
 import type { MessageKey, Translate } from '@/i18n/t';
-import { apiFetch, ApiError } from '@/lib/api-client';
-import { useAssets } from '../AssetPicker';
+import { apiFetch } from '@/lib/api-client';
+import { FormSettings } from './FormSettings';
+import type { Settings } from './types';
 
 type Channel = 'notify_email' | 'webhook' | 'document_email';
 type DeliveryStatus = 'pending' | 'sent' | 'retrying' | 'failed' | 'paused' | 'skipped';
-interface FormInfo {
-  sectionId: string;
-  pageTitle: string;
-  heading: string;
-  purpose: 'inquiry' | 'document_request' | 'reservation';
-  purposeLabel: string;
-  hasRequiredEmail: boolean;
-}
-interface Settings {
-  notifyEmails: string[];
-  webhook: { url: string; host: string; paused: boolean; hasSecret: boolean } | null;
-  documents: {
-    sectionId: string;
-    assetId: string;
-    version: number;
-    filename: string;
-    latestVersion: number | null;
-    missing: boolean;
-  }[];
-  forms: FormInfo[];
-  pausedDeliveries: number;
-  updatedAt: string | null;
-}
 interface Delivery {
   id: string;
   channel: Channel;
   target: string;
   status: DeliveryStatus;
   attempts: number;
-  lastError: { code: string; message: string; httpStatus?: number } | null;
+  lastError: { code: string; message: string; httpStatus?: number; detail?: string } | null;
   sentAt: string | null;
-  mail: { status: 'pending' | 'sent' | 'failed'; simulated: boolean; error: string | null } | null;
+  mail: {
+    status: 'pending' | 'sent' | 'failed';
+    simulated: boolean;
+    problem: 'refused' | 'unsent' | null;
+  } | null;
   canRetry: boolean;
 }
 interface Submission {
   id: string;
   formHeading: string;
-  purpose: string;
-  purposeLabel: string;
   pagePath: string;
+  lang: string | null;
   fields: { name: string; label: string; value: string }[];
   duplicateCount: number;
   createdAt: string;
   deliveries: Delivery[];
+}
+interface Submissions {
+  submissions: Submission[];
+  nextBefore: string | null;
 }
 
 const CHANNEL: Record<Channel, MessageKey> = {
@@ -68,28 +55,77 @@ const STATUS: Record<DeliveryStatus, { label: MessageKey; cls: string }> = {
   paused: { label: 'content.forms.delivery.paused', cls: 'adm-badge--warn' },
   skipped: { label: 'content.forms.delivery.skipped', cls: '' },
 };
-const PURPOSE: Record<FormInfo['purpose'], MessageKey> = {
-  inquiry: 'content.forms.purpose.inquiry',
-  document_request: 'content.forms.purpose.document_request',
-  reservation: 'content.forms.purpose.reservation',
+
+/** Why something was not sent (`last_error.code`) */
+const REASON: Record<string, MessageKey> = {
+  address_waiting: 'content.forms.reason.address_waiting',
+  address_declined: 'content.forms.reason.address_declined',
+  address_late: 'content.forms.reason.address_late',
+  address_removed: 'content.forms.reason.address_removed',
+  document_not_set: 'content.forms.reason.document_not_set',
+  origin_missing: 'content.forms.reason.origin_missing',
+  webhook_not_set: 'content.forms.reason.webhook_not_set',
+  webhook_url_invalid: 'content.forms.reason.webhook_url_invalid',
+  webhook_private: 'content.forms.reason.webhook_private',
+  webhook_timeout: 'content.forms.reason.webhook_timeout',
+  webhook_network: 'content.forms.reason.webhook_network',
 };
 
-/** 用途の名前（未知の用途はサーバーの表示名のまま） */
-function purposeLabel(t: Translate, purpose: string, fallback: string): string {
-  return Object.hasOwn(PURPOSE, purpose) ? t(PURPOSE[purpose as FormInfo['purpose']]) : fallback;
+/** The same order in every row: the own team, the own systems, the visitor */
+const CHANNELS: Channel[] = ['notify_email', 'webhook', 'document_email'];
+
+/**
+ * One entry for the addresses that share a state, so that a message to a whole team stays short. What can be sent
+ * again has an entry of its own, with its button.
+ */
+function entries(deliveries: Delivery[]): Delivery[][] {
+  const found = new Map<string, Delivery[]>();
+  const inOrder = [...deliveries].sort(
+    (a, b) =>
+      CHANNELS.indexOf(a.channel) - CHANNELS.indexOf(b.channel) || (a.target < b.target ? -1 : 1),
+  );
+  for (const d of inOrder) {
+    const state = [
+      d.channel,
+      deliveryState(d).label,
+      d.attempts > 1 && d.attempts,
+      d.lastError?.code,
+    ];
+    const key = d.canRetry ? d.id : state.join();
+    found.set(key, [...(found.get(key) ?? []), d]);
+  }
+  return [...found.values()];
 }
 
-/** 配送の状態（メールは送信段階の結果も見る。模擬送信は届いていないと明示する） */
+/** For mail, what became of it after it was handed over counts too. A simulated one says that it did not arrive */
 function deliveryState(d: Delivery): { label: MessageKey; cls: string } {
   if (d.status === 'sent' && d.mail) {
     if (d.mail.status === 'sent' && d.mail.simulated)
       return { label: 'content.forms.delivery.mailSimulated', cls: 'adm-badge--warn' };
     if (d.mail.status !== 'sent')
-      return d.mail.error
+      return d.mail.problem
         ? { label: 'content.forms.delivery.mailFailed', cls: 'adm-badge--danger' }
         : { label: 'content.forms.delivery.mailPending', cls: '' };
   }
+  // The CRM is paused by the team. A mail waits for the owner of the address
+  if (d.status === 'paused' && d.channel === 'notify_email')
+    return { label: 'content.forms.delivery.waiting', cls: 'adm-badge--warn' };
   return STATUS[d.status];
+}
+
+/** What to know, or to do, about a delivery that has not arrived */
+function deliveryReason(t: Translate, d: Delivery): string | null {
+  if (d.status === 'sent')
+    return d.mail?.problem === 'refused'
+      ? t('content.forms.reason.mail_refused')
+      : d.mail?.problem === 'unsent'
+        ? t('content.forms.reason.mail_unsent')
+        : null;
+  const e = d.lastError;
+  if (!e) return null;
+  if (e.code === 'webhook_http')
+    return t('content.forms.reason.webhook_http', { status: String(e.httpStatus ?? '') });
+  return Object.hasOwn(REASON, e.code) ? t(REASON[e.code]!) : e.message;
 }
 
 export function FormsClient({
@@ -97,473 +133,295 @@ export function FormsClient({
   orgSlug,
   siteId,
   canManage,
+  archived,
+  me,
 }: {
   orgId: string;
   orgSlug: string;
   siteId: string;
   canManage: boolean;
+  /** What has come in stays, but nothing comes in or goes out anymore, so there is nothing to set */
+  archived: boolean;
+  /** The own address, if it is confirmed */
+  me: string | null;
+}) {
+  const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
+  const settings = useData<{ settings: Settings }>(`${base}/forms`);
+
+  const page = useCallback(
+    (before?: string | null) =>
+      apiFetch<Submissions>(
+        `${base}/form-submissions${before ? `?before=${encodeURIComponent(before)}` : ''}`,
+      ),
+    [base],
+  );
+  // Reading again brings back as many as were open, so that the place in a long list is kept
+  const open = useRef(0);
+  const received = useData<Submissions>(
+    useCallback(async () => {
+      let next = await page();
+      const all = [...next.submissions];
+      while (next.nextBefore && all.length < open.current) {
+        next = await page(next.nextBefore);
+        all.push(...next.submissions);
+      }
+      open.current = all.length;
+      return { submissions: all, nextBefore: next.nextBefore };
+    }, [page]),
+  );
+
+  if (!settings.data || !received.data) return <Waiting on={[settings, received]} rows={5} tall />;
+  const { submissions, nextBefore } = received.data;
+  return (
+    <>
+      <Received
+        base={base}
+        submissions={submissions}
+        siteLang={settings.data.settings.lang}
+        canManage={canManage}
+        canRetry={canManage && !archived}
+        reload={received.reload}
+        more={
+          nextBefore
+            ? async () => {
+                const next = await page(nextBefore);
+                open.current = submissions.length + next.submissions.length;
+                received.set({
+                  submissions: [...submissions, ...next.submissions],
+                  nextBefore: next.nextBefore,
+                });
+              }
+            : null
+        }
+      />
+      {!archived && (
+        <FormSettings
+          base={base}
+          orgId={orgId}
+          orgSlug={orgSlug}
+          settings={settings.data.settings}
+          me={me}
+          canManage={canManage}
+          onChange={(s) => settings.set({ settings: s })}
+          reload={() => Promise.all([settings.reload(), received.reload()])}
+        />
+      )}
+    </>
+  );
+}
+
+function Received({
+  base,
+  submissions,
+  siteLang,
+  canManage,
+  canRetry,
+  reload,
+  more,
+}: {
+  base: string;
+  submissions: Submission[];
+  /** Default language of the site. Messages from pages in another one say so */
+  siteLang: string;
+  canManage: boolean;
+  canRetry: boolean;
+  reload: () => Promise<void>;
+  /** Shows older ones too */
+  more: (() => Promise<void>) | null;
 }) {
   const t = useT();
-  const format = useFormat();
-  const fmt = (s: string) => format.dateTime(s, { style: 'short' });
-  const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [subs, setSubs] = useState<Submission[] | null>(null);
-  const [nextBefore, setNextBefore] = useState<string | null>(null);
-  const [secret, setSecret] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const documentsAssets = useAssets(orgId, 'document');
-
-  // 編集中の値
-  const [emails, setEmails] = useState('');
-  const [webhookUrl, setWebhookUrl] = useState('');
-  const [docs, setDocs] = useState<Record<string, string>>({});
-
-  const applySettings = useCallback((s: Settings) => {
-    setSettings(s);
-    setEmails(s.notifyEmails.join('\n'));
-    setWebhookUrl(s.webhook?.url ?? '');
-    setDocs(Object.fromEntries(s.documents.map((d) => [d.sectionId, d.assetId])));
-  }, []);
-
-  const loadSubs = useCallback(async () => {
-    const r = await apiFetch<{ submissions: Submission[]; nextBefore: string | null }>(
-      `${base}/form-submissions`,
-    );
-    setSubs(r.submissions);
-    setNextBefore(r.nextBefore);
-  }, [base]);
-  const load = useCallback(async () => {
-    const r = await apiFetch<{ settings: Settings }>(`${base}/forms`);
-    applySettings(r.settings);
-    await loadSubs();
-  }, [base, applySettings, loadSubs]);
-  useEffect(() => {
-    load().catch((e) =>
-      setError(e instanceof ApiError ? e.message : t('content.shared.loadFailed')),
-    );
-  }, [load]);
-
-  async function act(fn: () => Promise<string | null>) {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const msg = await fn();
-      if (msg) setNotice(msg);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : t('content.shared.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const save = () =>
-    act(async () => {
-      const r = await apiFetch<{ settings: Settings; webhookSecret: string | null }>(
-        `${base}/forms`,
-        {
-          method: 'PUT',
-          body: {
-            notifyEmails: emails
-              .split(/[\s,、]+/)
-              .map((s) => s.trim())
-              .filter(Boolean),
-            webhookUrl: webhookUrl.trim() || null,
-            documents: Object.fromEntries(Object.entries(docs).filter(([, v]) => v)),
-          },
-        },
-      );
-      applySettings(r.settings);
-      setSecret(r.webhookSecret);
-      return t('content.forms.notice.saved');
-    });
-
-  const pause = (paused: boolean) =>
-    act(async () => {
-      const r = await apiFetch<{ resumed: number }>(`${base}/forms/webhook-pause`, {
-        body: { paused },
-      });
-      await load();
-      return paused
-        ? t('content.forms.notice.paused')
-        : t('content.forms.notice.resumed', { count: r.resumed });
-    });
-
-  const rotate = () =>
-    act(async () => {
-      if (!confirm(t('content.forms.notice.rotateConfirm'))) return null;
-      const r = await apiFetch<{ webhookSecret: string }>(`${base}/forms/webhook-secret`, {
-        method: 'POST',
-      });
-      setSecret(r.webhookSecret);
-      return t('content.forms.notice.rotated');
-    });
+  const fmt = useFormat();
+  const intl = useIntlLocale();
+  const list = useAction({ reload, floating: true });
+  const older = useAction({ reload: async () => undefined, floating: true });
+  const { ask, element } = useConfirm();
+  const busy = list.pending || older.pending;
 
   const retry = (d: Delivery) =>
-    act(async () => {
+    list.run(async () => {
       await apiFetch(`${base}/form-deliveries/${d.id}/retry`, { method: 'POST' });
-      await loadSubs();
-      return t('content.forms.notice.retrying', { channel: t(CHANNEL[d.channel]) });
     });
-
   const remove = (s: Submission) =>
-    act(async () => {
-      if (!confirm(t('content.forms.notice.removeConfirm'))) return null;
-      await apiFetch(`${base}/form-submissions/${s.id}`, { method: 'DELETE' });
-      await loadSubs();
-      return t('content.forms.notice.removed');
+    ask({
+      title: t('content.forms.notice.removeTitle'),
+      text: t('content.forms.notice.removeText'),
+      action: t('common.delete'),
+      danger: true,
+      run: async () => {
+        await apiFetch(`${base}/form-submissions/${s.id}`, { method: 'DELETE' });
+        await reload();
+      },
     });
-
-  const more = () =>
-    act(async () => {
-      const r = await apiFetch<{ submissions: Submission[]; nextBefore: string | null }>(
-        `${base}/form-submissions?before=${encodeURIComponent(nextBefore ?? '')}`,
-      );
-      setSubs((prev) => [...(prev ?? []), ...r.submissions]);
-      setNextBefore(r.nextBefore);
-      return null;
-    });
-
-  const documentForms = (settings?.forms ?? []).filter((f) => f.purpose === 'document_request');
 
   return (
-    <div className="adm-stack forms-admin">
-      {error && (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="adm-alert adm-alert--ok">
-          {notice}
-        </div>
-      )}
-      {secret && (
-        <div className="adm-alert adm-alert--warn" data-testid="webhook-secret">
-          <strong>{t('content.forms.secret.heading')}</strong>
-          <p>{t('content.forms.secret.body')}</p>
-          <code className="forms-admin__secret">{secret}</code>
-          <div>
-            <button className="adm-btn adm-btn--small" onClick={() => setSecret(null)}>
-              {t('content.forms.secret.close')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      <section className="adm-card adm-stack" aria-label={t('content.forms.settings.heading')}>
-        <h2 className="adm-h2">{t('content.forms.settings.heading')}</h2>
-        {settings === null ? (
-          <p className="adm-muted">{t('common.loading')}</p>
-        ) : (
-          <>
-            {settings.forms.length === 0 ? (
-              <p className="adm-muted">{t('content.forms.settings.noForms')}</p>
-            ) : (
-              <ul className="forms-admin__forms">
-                {settings.forms.map((f) => (
-                  <li key={f.sectionId}>
-                    <span className="adm-badge">{purposeLabel(t, f.purpose, f.purposeLabel)}</span>{' '}
-                    {f.heading}
-                    <span className="adm-muted">
-                      {t('content.forms.settings.formPage', { page: f.pageTitle })}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <form
-              className="adm-stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void save();
-              }}
-            >
-              <label className="adm-field">
-                <span>{t('content.forms.settings.notifyEmails')}</span>
-                <textarea
-                  name="notifyEmails"
-                  value={emails}
-                  onChange={(e) => setEmails(e.target.value)}
-                  disabled={!canManage}
-                  rows={3}
-                  placeholder="sales@example.co.jp"
-                />
-              </label>
-              <label className="adm-field">
-                <span>{t('content.forms.settings.webhookUrl')}</span>
-                <input
-                  name="webhookUrl"
-                  type="url"
-                  value={webhookUrl}
-                  onChange={(e) => setWebhookUrl(e.target.value)}
-                  disabled={!canManage}
-                  placeholder="https://crm.example.com/hooks/mirai"
-                />
-                <small className="adm-muted">{t('content.forms.settings.webhookHint')}</small>
-              </label>
-              {documentForms.map((f) => {
-                const current = settings.documents.find((d) => d.sectionId === f.sectionId);
-                return (
-                  <div key={f.sectionId} className="adm-field">
-                    <label htmlFor={`doc-${f.sectionId}`}>
-                      {t('content.forms.settings.document', { heading: f.heading })}
-                    </label>
-                    <select
-                      id={`doc-${f.sectionId}`}
-                      value={docs[f.sectionId] ?? ''}
-                      disabled={!canManage}
-                      onChange={(e) => setDocs({ ...docs, [f.sectionId]: e.target.value })}
-                    >
-                      <option value="">{t('content.forms.settings.noDocument')}</option>
-                      {current && !documentsAssets.some((a) => a.asset.id === current.assetId) && (
-                        <option value={current.assetId}>
-                          {current.filename || t('content.forms.settings.loadingFile')}
-                        </option>
-                      )}
-                      {documentsAssets.map((a) => (
-                        <option key={a.asset.id} value={a.asset.id}>
-                          {a.asset.name}
-                        </option>
-                      ))}
-                    </select>
-                    {current && (
-                      <small className="adm-muted">
-                        {t('content.forms.settings.sending', {
-                          filename: current.filename,
-                          version: String(current.version),
-                        })}
-                        {current.missing && t('content.forms.settings.missing')}
-                        {current.latestVersion !== null && canManage && (
-                          <>
-                            {t('content.forms.settings.newVersion', {
-                              version: String(current.latestVersion),
-                            })}{' '}
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn--small"
-                              disabled={busy}
-                              onClick={() =>
-                                act(async () => {
-                                  const r = await apiFetch<{ settings: Settings }>(
-                                    `${base}/forms/documents/${f.sectionId}/refresh`,
-                                    { method: 'POST' },
-                                  );
-                                  applySettings(r.settings);
-                                  return t('content.forms.notice.documentRefreshed');
-                                })
-                              }
-                            >
-                              {t('content.forms.settings.sendLatest')}
-                            </button>
-                          </>
-                        )}
-                      </small>
-                    )}
-                    {!f.hasRequiredEmail && (
-                      <small className="adm-muted">
-                        {t('content.forms.settings.noRequiredEmail')}
-                      </small>
-                    )}
-                    {documentsAssets.length === 0 && (
-                      <small className="adm-muted">
-                        {t('content.forms.settings.noDocsBefore')}
-                        <Link href={`/app/${orgSlug}/assets`}>
-                          {t('content.forms.settings.noDocsLink')}
-                        </Link>
-                        {t('content.forms.settings.noDocsAfter')}
-                      </small>
-                    )}
-                  </div>
-                );
-              })}
+    <section className="adm-part" aria-labelledby="received">
+      <div className="adm-part__head">
+        <h2 id="received" className="adm-h2">
+          {t('content.forms.list.heading')}
+        </h2>
+        <button
+          type="button"
+          className="adm-btn adm-btn--small"
+          disabled={busy}
+          onClick={() => list.run(async () => null)}
+        >
+          {t('content.forms.list.refresh')}
+        </button>
+      </div>
+      {list.message}
+      {older.message}
+      {submissions.length === 0 ? (
+        <p className="adm-muted" data-testid="submissions-empty">
+          {t('content.forms.list.empty')}
+        </p>
+      ) : (
+        <table className="adm-table received">
+          <thead>
+            <tr>
+              <th scope="col">{t('content.forms.list.colReceived')}</th>
+              <th scope="col">{t('content.forms.list.colContent')}</th>
+              <th scope="col">{t('content.forms.list.colDelivery')}</th>
               {canManage && (
-                <div>
-                  <button className="adm-btn adm-btn--primary" type="submit" disabled={busy}>
-                    {t('common.save')}
-                  </button>
-                </div>
+                <th scope="col">
+                  <span className="vx-visually-hidden">{t('content.forms.list.colActions')}</span>
+                </th>
               )}
-            </form>
-            {settings.webhook && (
-              <div className="adm-row forms-admin__webhook" data-testid="webhook-state">
-                <span>
-                  {t('content.forms.settings.webhookState', { host: settings.webhook.host })}
-                  {settings.webhook.paused ? (
-                    <span className="adm-badge adm-badge--warn">
-                      {t('content.forms.settings.paused')}
-                    </span>
-                  ) : (
-                    <span className="adm-badge adm-badge--ok">
-                      {t('content.forms.settings.active')}
+            </tr>
+          </thead>
+          <tbody>
+            {submissions.map((s) => (
+              <tr key={s.id} data-testid="submission">
+                <td>
+                  {fmt.dateTime(s.createdAt)}
+                  <span className="adm-sub">{s.formHeading}</span>
+                  <span className="adm-sub">{s.pagePath}</span>
+                  {s.lang && s.lang !== siteLang && (
+                    <span className="adm-sub">
+                      {t('content.forms.list.language', {
+                        language: new Intl.DisplayNames(intl, { type: 'language' }).of(s.lang)!,
+                      })}
                     </span>
                   )}
-                  {settings.pausedDeliveries > 0 &&
-                    t('content.forms.settings.held', { count: settings.pausedDeliveries })}
-                </span>
+                  <span className="adm-sub">
+                    {t('content.forms.list.number', { id: s.id.slice(0, 8) })}
+                  </span>
+                  {s.duplicateCount > 0 && (
+                    <span className="adm-sub">
+                      {t('content.forms.list.duplicate', { count: s.duplicateCount })}
+                    </span>
+                  )}
+                </td>
+                <td>
+                  <dl className="received__fields">
+                    {s.fields.map((f) => (
+                      <div key={f.name}>
+                        <dt>{f.label}</dt>
+                        <dd>
+                          {f.value || (
+                            <span className="adm-muted">{t('content.forms.list.notEntered')}</span>
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </td>
+                <td>
+                  {s.deliveries.length === 0 ? (
+                    <span className="adm-muted">{t('content.forms.list.noDeliveries')}</span>
+                  ) : (
+                    <ul className="received__deliveries">
+                      {entries(s.deliveries).map((same) => {
+                        const d = same[0]!;
+                        return (
+                          <DeliveryItem
+                            key={d.id}
+                            delivery={d}
+                            targets={same.map((x) => x.target)}
+                            onRetry={canRetry && d.canRetry ? () => retry(d) : null}
+                            busy={busy}
+                          />
+                        );
+                      })}
+                    </ul>
+                  )}
+                </td>
                 {canManage && (
-                  <>
+                  <td className="adm-table__actions">
                     <button
-                      className="adm-btn adm-btn--small"
+                      type="button"
+                      className="adm-btn adm-btn--small adm-btn--ghost adm-btn--danger"
                       disabled={busy}
-                      onClick={() => pause(!settings.webhook!.paused)}
+                      onClick={() => void remove(s)}
                     >
-                      {settings.webhook.paused
-                        ? t('content.forms.settings.resume')
-                        : t('content.forms.settings.pause')}
+                      {t('common.delete')}
                     </button>
-                    <button className="adm-btn adm-btn--small" disabled={busy} onClick={rotate}>
-                      {t('content.forms.settings.rotate')}
-                    </button>
-                  </>
+                  </td>
                 )}
-              </div>
-            )}
-          </>
-        )}
-      </section>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {more && (
+        <button
+          type="button"
+          className="adm-btn received__more"
+          disabled={busy}
+          onClick={() => older.run(more)}
+        >
+          {t('content.forms.list.more')}
+        </button>
+      )}
+      {element}
+    </section>
+  );
+}
 
-      <section className="adm-card adm-stack" aria-label={t('content.forms.list.heading')}>
-        <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-          <h2 className="adm-h2" style={{ margin: 0 }}>
-            {t('content.forms.list.heading')}
-          </h2>
-          <button
-            className="adm-btn adm-btn--small"
-            disabled={busy}
-            onClick={() => act(async () => (await loadSubs(), null))}
-          >
-            {t('content.forms.list.refresh')}
-          </button>
-        </div>
-        {subs === null ? (
-          <p className="adm-muted">{t('common.loading')}</p>
-        ) : subs.length === 0 ? (
-          <p className="adm-muted" data-testid="submissions-empty">
-            {t('content.forms.list.empty')}
-          </p>
-        ) : (
-          <div className="forms-admin__scroll">
-            <table className="adm-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t('content.forms.list.colReceived')}</th>
-                  <th scope="col">{t('content.forms.list.colContent')}</th>
-                  <th scope="col">{t('content.forms.list.colDelivery')}</th>
-                  {canManage && <th scope="col" />}
-                </tr>
-              </thead>
-              <tbody>
-                {subs.map((s) => (
-                  <tr key={s.id} data-testid="submission">
-                    <td>
-                      <div>{fmt(s.createdAt)}</div>
-                      <div className="adm-muted">
-                        {t('content.forms.list.form', {
-                          purpose: purposeLabel(t, s.purpose, s.purposeLabel),
-                          heading: s.formHeading,
-                        })}
-                      </div>
-                      <div className="adm-muted">
-                        {t('content.forms.list.pathId', { path: s.pagePath, id: s.id.slice(0, 8) })}
-                      </div>
-                      {s.duplicateCount > 0 && (
-                        <div className="adm-muted">
-                          {t('content.forms.list.duplicate', { count: s.duplicateCount })}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <dl className="forms-admin__fields">
-                        {s.fields.map((f) => (
-                          <div key={f.name}>
-                            <dt>{f.label}</dt>
-                            <dd>
-                              {f.value || (
-                                <span className="adm-muted">
-                                  {t('content.forms.list.notEntered')}
-                                </span>
-                              )}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </td>
-                    <td>
-                      {s.deliveries.length === 0 ? (
-                        <span className="adm-muted">{t('content.forms.list.noDeliveries')}</span>
-                      ) : (
-                        <ul className="forms-admin__deliveries">
-                          {s.deliveries.map((d) => {
-                            const st = deliveryState(d);
-                            const err =
-                              d.status !== 'sent'
-                                ? d.lastError?.message
-                                : d.mail && d.mail.status !== 'sent'
-                                  ? d.mail.error
-                                  : null;
-                            return (
-                              <li
-                                key={d.id}
-                                data-testid="delivery"
-                                data-channel={d.channel}
-                                data-status={d.status}
-                              >
-                                {t('content.forms.list.target', {
-                                  channel: t(CHANNEL[d.channel]),
-                                  target: d.target,
-                                })}{' '}
-                                <span className={`adm-badge ${st.cls}`}>{t(st.label)}</span>
-                                {d.attempts > 1 && (
-                                  <span className="adm-muted">
-                                    {' '}
-                                    {t('content.forms.list.attempts', { count: d.attempts })}
-                                  </span>
-                                )}
-                                {err && <div className="adm-muted">{err}</div>}
-                                {canManage && d.canRetry && (
-                                  <button
-                                    className="adm-btn adm-btn--small"
-                                    disabled={busy}
-                                    onClick={() => retry(d)}
-                                  >
-                                    {t('content.forms.list.retry')}
-                                  </button>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </td>
-                    {canManage && (
-                      <td>
-                        <button
-                          className="adm-btn adm-btn--small adm-btn--danger"
-                          disabled={busy}
-                          onClick={() => remove(s)}
-                        >
-                          {t('common.delete')}
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+/** Where a message went, and whether it arrived */
+function DeliveryItem({
+  delivery: d,
+  targets,
+  onRetry,
+  busy,
+}: {
+  delivery: Delivery;
+  /** All that share what is said about `delivery` */
+  targets: string[];
+  onRetry: (() => void) | null;
+  busy: boolean;
+}) {
+  const t = useT();
+  const state = deliveryState(d);
+  const reason = deliveryReason(t, d);
+  // What the other system said helps those who look after it
+  const answer = d.status !== 'sent' && d.lastError?.detail;
+  return (
+    <li data-testid="delivery" data-channel={d.channel} data-status={d.status}>
+      <div>
+        <span className="received__channel">{t(CHANNEL[d.channel])}</span>
+        <span className={`adm-badge ${state.cls}`.trim()}>{t(state.label)}</span>
+        {d.attempts > 1 && (
+          <span className="adm-muted">
+            {t('content.forms.list.attempts', { count: d.attempts })}
+          </span>
         )}
-        {nextBefore && (
-          <div>
-            <button className="adm-btn" disabled={busy} onClick={more}>
-              {t('content.forms.list.more')}
-            </button>
-          </div>
-        )}
-      </section>
-    </div>
+      </div>
+      {targets.map((target) => (
+        <span key={target} className="adm-sub">
+          {target}
+        </span>
+      ))}
+      {reason && <span className="adm-sub">{reason}</span>}
+      {answer && (
+        <span className="adm-sub">
+          <code>{answer}</code>
+        </span>
+      )}
+      {onRetry && (
+        <button type="button" className="adm-btn adm-btn--small" disabled={busy} onClick={onRetry}>
+          {t('content.forms.list.retry')}
+        </button>
+      )}
+    </li>
   );
 }

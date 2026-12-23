@@ -1,9 +1,13 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useIntlLocale, useT } from '@/i18n/client';
+import { Field } from '@/components/Form';
+import { useUpgradePrompt } from '@/components/UpgradePrompt';
+import { useFormat, useIntlLocale, useT } from '@/i18n/client';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import type { PlanFeatureDetails } from '@/server/billing/entitlements';
+import { isPlanKey, PLANS } from '@/server/billing/plans';
 
 interface AuditEvent {
   id: string;
@@ -25,6 +29,8 @@ interface Page {
   nextCursor: string | null;
   actors: { userId: string; name: string | null; email: string | null }[];
   categories: { key: string; label: string }[];
+  /** The plan no longer includes the audit log: entries up to here stay readable */
+  readableUntil: string | null;
 }
 
 interface Filters {
@@ -61,27 +67,49 @@ function known(t: Translate, key: string, fallback: string): string {
 }
 
 /** 詳細の主な値（版・公開版・役割など）を短く表示する */
-function detail(e: AuditEvent, t: Translate): string {
+function details(e: AuditEvent, t: Translate, people: Record<string, string>): string[] {
   const d = e.data as Record<string, unknown>;
+  const role = (code: string) => known(t, `org.members.roles.${code}`, code);
   const parts: string[] = [];
+  if (e.targetType === 'membership' && e.targetId && people[e.targetId])
+    parts.push(people[e.targetId]!);
+  // Which fact, domain, extension or search property it was about
+  for (const name of [d.key, d.hostname, d.extension, d.slug, d.property])
+    if (typeof name === 'string') parts.push(name);
+  if (typeof d.version === 'string' || typeof d.version === 'number')
+    parts.push(t('org.audit.detail.revision', { number: String(d.version) }));
   if (e.revisionNumber != null)
     parts.push(t('org.audit.detail.revision', { number: String(e.revisionNumber) }));
   if (e.targetType === 'site' && typeof d.number === 'number')
     parts.push(t('org.audit.detail.publication', { number: String(d.number) }));
-  if (typeof d.role === 'string') parts.push(t('org.audit.detail.role', { role: d.role }));
-  if (typeof d.email === 'string') parts.push(String(d.email));
+  if (typeof d.role === 'string') parts.push(t('org.audit.detail.role', { role: role(d.role) }));
+  const change = (name: (code: string) => string) =>
+    t('org.audit.detail.change', { from: name(String(d.from)), to: name(String(d.to)) });
+  const plan = (code: string) => (isPlanKey(code) ? PLANS[code].name : code);
+  if (e.action === 'member.role_change') parts.push(change(role));
+  if (['site.subdomain.update', 'member.rename'].includes(e.action)) parts.push(change(String));
+  // The same plan twice: only monthly or yearly payment was changed
+  if (e.action === 'billing.plan_change_requested')
+    parts.push(d.from === d.to ? plan(String(d.to)) : change(plan));
+  if (typeof d.plan === 'string') parts.push(plan(d.plan));
+  if (typeof d.email === 'string') parts.push(d.email);
   if (typeof d.note === 'string' && d.note)
     parts.push(t('org.audit.detail.note', { note: d.note }));
   if (typeof d.approvedBy === 'string') parts.push(t('org.audit.detail.approved'));
-  return parts.join(t('org.audit.detail.separator'));
+  return parts;
 }
 
 export function AuditClient(props: {
   orgId: string;
   initial: Page;
   sites: { id: string; name: string }[];
+  missing: PlanFeatureDetails | null;
+  /** Names of the members, for entries about one of them */
+  people: Record<string, string>;
 }) {
   const t = useT();
+  const fmt = useFormat();
+  const upgrade = useUpgradePrompt(props.orgId);
   const intlLocale = useIntlLocale();
   // 操作の表示名・分類の名前はコードから引く（辞書にないものはサーバーの表示名のまま）
   const actionLabel = (e: AuditEvent) =>
@@ -121,19 +149,14 @@ export function AuditClient(props: {
 
   return (
     <div className="adm-stack">
+      {upgrade.element}
       <form
-        className="adm-card adm-row"
-        style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}
+        className="audit__filters"
         aria-label={t('org.audit.filters')}
         onSubmit={(e) => e.preventDefault()}
       >
-        <label className="adm-field">
-          <span>{t('org.audit.category')}</span>
-          <select
-            className="adm-input"
-            value={filters.category}
-            onChange={(e) => set('category', e.target.value)}
-          >
+        <Field label={t('org.audit.category')}>
+          <select value={filters.category} onChange={(e) => set('category', e.target.value)}>
             <option value="">{t('org.audit.all')}</option>
             {page.categories.map((c) => (
               <option key={c.key} value={c.key}>
@@ -141,14 +164,9 @@ export function AuditClient(props: {
               </option>
             ))}
           </select>
-        </label>
-        <label className="adm-field">
-          <span>{t('org.audit.site')}</span>
-          <select
-            className="adm-input"
-            value={filters.siteId}
-            onChange={(e) => set('siteId', e.target.value)}
-          >
+        </Field>
+        <Field label={t('org.audit.site')}>
+          <select value={filters.siteId} onChange={(e) => set('siteId', e.target.value)}>
             <option value="">{t('org.audit.all')}</option>
             {props.sites.map((s) => (
               <option key={s.id} value={s.id}>
@@ -156,14 +174,9 @@ export function AuditClient(props: {
               </option>
             ))}
           </select>
-        </label>
-        <label className="adm-field">
-          <span>{t('org.audit.actor')}</span>
-          <select
-            className="adm-input"
-            value={filters.actorUserId}
-            onChange={(e) => set('actorUserId', e.target.value)}
-          >
+        </Field>
+        <Field label={t('org.audit.actor')}>
+          <select value={filters.actorUserId} onChange={(e) => set('actorUserId', e.target.value)}>
             <option value="">{t('org.audit.all')}</option>
             {page.actors.map((a) => (
               <option key={a.userId} value={a.userId}>
@@ -171,25 +184,13 @@ export function AuditClient(props: {
               </option>
             ))}
           </select>
-        </label>
-        <label className="adm-field">
-          <span>{t('org.audit.from')}</span>
-          <input
-            className="adm-input"
-            type="date"
-            value={filters.from}
-            onChange={(e) => set('from', e.target.value)}
-          />
-        </label>
-        <label className="adm-field">
-          <span>{t('org.audit.to')}</span>
-          <input
-            className="adm-input"
-            type="date"
-            value={filters.to}
-            onChange={(e) => set('to', e.target.value)}
-          />
-        </label>
+        </Field>
+        <Field label={t('org.audit.from')}>
+          <input type="date" value={filters.from} onChange={(e) => set('from', e.target.value)} />
+        </Field>
+        <Field label={t('org.audit.to')}>
+          <input type="date" value={filters.to} onChange={(e) => set('to', e.target.value)} />
+        </Field>
         <a className="adm-btn" href={`${base}/csv?${query(filters)}`} data-testid="audit-csv">
           {t('org.audit.csv')}
         </a>
@@ -199,60 +200,73 @@ export function AuditClient(props: {
           {error}
         </div>
       )}
-      <div className="adm-card adm-scroll">
-        <table className="adm-table" data-testid="audit-table">
-          <thead>
-            <tr>
-              <th>{t('org.audit.colTime')}</th>
-              <th>{t('org.audit.actor')}</th>
-              <th>{t('org.audit.colAction')}</th>
-              <th>{t('org.audit.site')}</th>
-              <th>{t('org.audit.colDetail')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.events.length === 0 && (
-              <tr>
-                <td colSpan={5} className="adm-muted">
-                  {t('org.audit.empty')}
-                </td>
-              </tr>
-            )}
-            {page.events.map((e) => (
-              <tr key={e.id}>
-                <td style={{ whiteSpace: 'nowrap' }}>{time(e.createdAt, intlLocale)}</td>
-                <td>
-                  {e.actorName ??
-                    (e.actorUserId ? t('org.audit.unknownActor') : t('org.audit.system'))}
-                  {e.actorEmail && (
-                    <div className="adm-muted" style={{ fontSize: 12 }}>
-                      {e.actorEmail}
-                    </div>
-                  )}
-                </td>
-                <td>
-                  {actionLabel(e)}
-                  <div className="adm-muted" style={{ fontSize: 12 }}>
-                    {e.action}
-                  </div>
-                </td>
-                <td>{e.siteName ?? ''}</td>
-                <td>{detail(e, t)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {page.nextCursor && (
-        <div className="adm-row">
+      {page.readableUntil && props.missing && (
+        <div className="adm-alert audit__limited" data-testid="audit-limited">
+          <span>
+            {t('org.audit.limited', {
+              date: fmt.dateTime(page.readableUntil, { style: 'long' }),
+              plan: PLANS[props.missing.requiredPlan].name,
+            })}
+          </span>
           <button
-            className="adm-btn"
-            disabled={pending}
-            onClick={() => load(filters, page.nextCursor!)}
+            type="button"
+            className="adm-btn adm-btn--small"
+            onClick={() => upgrade.show(props.missing)}
           >
-            {pending ? t('common.loading') : t('org.audit.loadMore')}
+            {t('upgrade.see')}
           </button>
         </div>
+      )}
+      <table
+        className="adm-table adm-table--stack audit__table"
+        data-testid="audit-table"
+        aria-busy={pending}
+      >
+        <thead>
+          <tr>
+            <th>{t('org.audit.colTime')}</th>
+            <th>{t('org.audit.actor')}</th>
+            <th>{t('org.audit.colAction')}</th>
+            <th>{t('org.audit.site')}</th>
+            <th>{t('org.audit.colDetail')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {page.events.length === 0 && (
+            <tr>
+              <td colSpan={5} className="adm-muted">
+                {t('org.audit.empty')}
+              </td>
+            </tr>
+          )}
+          {page.events.map((e) => (
+            <tr key={e.id}>
+              <td className="adm-muted">{time(e.createdAt, intlLocale)}</td>
+              <td>
+                {e.actorName ??
+                  (e.actorUserId ? t('org.audit.unknownActor') : t('org.audit.system'))}
+                {e.actorEmail && <span className="adm-sub">{e.actorEmail}</span>}
+              </td>
+              <td>{actionLabel(e)}</td>
+              <td>{e.siteName}</td>
+              <td className="audit__details">
+                {details(e, t, props.people).map((d) => (
+                  <span key={d}>{d}</span>
+                ))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {page.nextCursor && (
+        <button
+          type="button"
+          className="adm-btn"
+          disabled={pending}
+          onClick={() => load(filters, page.nextCursor!)}
+        >
+          {pending ? t('common.loading') : t('org.audit.loadMore')}
+        </button>
       )}
     </div>
   );

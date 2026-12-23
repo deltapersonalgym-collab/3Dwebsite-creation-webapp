@@ -1,60 +1,75 @@
 /*
- * voxigon の管理画面の基盤。色・書体・余白はここの変数だけで決める（顧客の公開サイトには読み込まない）。
- * 黒い記号（ブランド）を主に、選択・フォーカスは紫外の青（--vx-accent）で示す。
+ * Design tokens and base styles of voxigon's own screens (docs/DESIGN.md).
+ *
+ * True black, white and greys. Color is reserved for the customer's work, the selection, the XYZ
+ * axes and states. Published customer sites never load this file.
  */
 :root {
-  --vx-ink: #0e0e10;
-  --vx-ink-2: #2a2a2e;
-  --vx-paper: #f4f3ef;
-  --vx-surface: #ffffff;
-  --vx-surface-2: #faf9f6;
-  --vx-line: #e3e1db;
-  --vx-line-strong: #c9c6be;
-  --vx-text: #17171a;
-  --vx-muted: #5d5b56;
-  --vx-accent: #4b3cf0;
-  --vx-accent-strong: #3a2bd6;
-  --vx-accent-soft: #eceafe;
-  --vx-accent-line: #c9c3fb;
-  --vx-ok: #0f7b4a;
-  --vx-ok-soft: #e7f5ee;
-  --vx-warn: #995700;
-  --vx-warn-soft: #fff4e0;
-  --vx-danger: #c0262d;
-  --vx-danger-soft: #fdecec;
+  color-scheme: dark;
+
+  /* Surfaces, from the page outwards */
+  --vx-bg: #000000;
+  --vx-panel: #0c0c0c;
+  --vx-field: #151515;
+  --vx-raised: #1e1e1e;
+  --vx-line: #262626;
+  --vx-line-strong: #3d3d3d;
+
+  /* Text. Nothing readable is darker than --vx-text-3 */
+  --vx-text: #f4f4f4;
+  --vx-text-2: #a8a8a8;
+  --vx-text-3: #828282;
+
+  /* The one primary action of a screen */
+  --vx-action: #ffffff;
+  --vx-action-hover: #dcdcdc;
+  --vx-action-press: #c2c2c2;
+  --vx-on-action: #000000;
+
+  /* Selection and focus */
+  --vx-select: #2b8cff;
+  --vx-select-soft: rgb(43 140 255 / 0.18);
+
+  /* 3D axes */
+  --vx-x: #ff4d4d;
+  --vx-y: #7ac943;
+  --vx-z: #2b8cff;
+
+  /* States. Always next to a word or a shape */
+  --vx-danger: #ff6b61;
+  --vx-danger-soft: #2a1311;
+  --vx-danger-line: #5e2a26;
+  --vx-warn: #e8a33d;
+  --vx-warn-soft: #251a0a;
+  --vx-warn-line: #57401b;
+  --vx-ok: #4fbf7b;
+  --vx-ok-soft: #0e2116;
+  --vx-ok-line: #22492f;
+
   --vx-radius-s: 6px;
   --vx-radius: 10px;
-  --vx-radius-l: 14px;
-  --vx-shadow-1: 0 1px 2px rgb(14 14 16 / 0.06), 0 1px 1px rgb(14 14 16 / 0.04);
-  --vx-shadow-2: 0 8px 24px rgb(14 14 16 / 0.1), 0 2px 6px rgb(14 14 16 / 0.06);
-  --vx-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --vx-font-ja:
-    'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo';
-  --vx-font-ko: 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic';
-  --font-sans:
-    system-ui, -apple-system, 'Segoe UI', var(--vx-font-ja), var(--vx-font-ko), sans-serif;
+  --vx-radius-l: 12px;
+  /* Only for things that float above other content */
+  --vx-float: 0 12px 40px rgb(0 0 0 / 0.5);
+  --vx-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* 既存の画面が使う名前（同じ値を指す） */
-  --color-bg: var(--vx-paper);
-  --color-surface: var(--vx-surface);
-  --color-text: var(--vx-text);
-  --color-muted: var(--vx-muted);
-  --color-border: var(--vx-line);
-  --color-accent: var(--vx-accent);
-  --color-accent-contrast: #ffffff;
-  --color-danger: var(--vx-danger);
-  --color-success: var(--vx-ok);
-  --color-warning: var(--vx-warn);
-  --radius: var(--vx-radius);
-}
-/* 言語ごとの書体の優先（日本語の画面で韓国語の字形にならないように、言語の書体を先に置く） */
-:root:lang(ja) {
+  --vx-font-ja:
+    'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP',
+    'Yu Gothic UI', 'Meiryo';
+  --vx-font-ko: 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic';
+  /* Latin letters and digits come from Mona Sans; the language decides the rest */
   --font-sans:
-    var(--vx-font-ja), system-ui, -apple-system, 'Segoe UI', var(--vx-font-ko), sans-serif;
+    var(--font-mona), system-ui, -apple-system, 'Segoe UI', var(--vx-font-ja), var(--vx-font-ko),
+    sans-serif;
+  --font-display: var(--font-mona-display), var(--font-sans);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+/* Han characters differ between Japanese and Korean typefaces: the page's language goes first */
+:root:lang(ja) {
+  --font-sans: var(--font-mona), var(--vx-font-ja), var(--vx-font-ko), sans-serif;
 }
 :root:lang(ko) {
-  --font-sans:
-    var(--vx-font-ko), system-ui, -apple-system, 'Segoe UI', var(--vx-font-ja), sans-serif;
+  --font-sans: var(--font-mona), var(--vx-font-ko), var(--vx-font-ja), sans-serif;
 }
 
 * {
@@ -66,33 +81,79 @@ body {
   margin: 0;
   padding: 0;
 }
+html {
+  background: var(--vx-bg);
+}
 
 body {
   font-family: var(--font-sans);
-  background: var(--color-bg);
-  color: var(--color-text);
-  line-height: 1.65;
-  font-size: 15px;
+  font-size: 13px;
+  line-height: 1.6;
+  background: var(--vx-bg);
+  color: var(--vx-text);
+  /* The gap between Japanese and Latin letters. No text has a space for it */
+  text-autospace: normal;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
-:lang(ja) body,
+/*
+ * Japanese labels and headings are set tight. Running text keeps the room after commas and full stops, and
+ * a bracket at the start of a line stands at the edge.
+ */
 body:lang(ja) {
   font-feature-settings: 'palt';
   line-break: strict;
 }
-:lang(ko) body,
+body:lang(ja)
+  :is(
+    p,
+    dd,
+    small,
+    figcaption,
+    .adm-sub,
+    .adm-alert,
+    .legal li,
+    .pricing-all li,
+    .vx-toast,
+    .vx-band
+  ):not(.site-root *) {
+  font-feature-settings: normal;
+  text-spacing-trim: trim-start;
+}
+/* No single character on the last line, and Japanese breaks between phrases */
+p {
+  text-wrap: pretty;
+}
+/* Not in the sites that the app draws: they bring their own rules */
+body:lang(ja) p:not(.site-root *) {
+  word-break: auto-phrase;
+}
+/* Korean writes its spaces itself: "3D는" is one word */
 body:lang(ko) {
+  text-autospace: no-autospace;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
 
 a {
-  color: var(--vx-accent);
+  color: inherit;
+  text-decoration-color: var(--vx-text-3);
+  text-underline-offset: 0.2em;
+}
+@media (hover: hover) {
+  a:hover {
+    text-decoration-color: currentColor;
+  }
 }
 
 :focus-visible {
-  outline: 2px solid var(--vx-accent);
+  outline: 2px solid var(--vx-select);
   outline-offset: 2px;
+}
+
+::selection {
+  background: var(--vx-select);
+  color: #fff;
 }
 
 .vx-visually-hidden {
@@ -100,7 +161,7 @@ a {
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 

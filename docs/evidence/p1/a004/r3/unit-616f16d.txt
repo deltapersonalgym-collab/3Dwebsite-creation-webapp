@@ -1,0 +1,29 @@
+# p1/edit-request.test.ts（eb22a9a）を、p1/intent.ts だけ 616f16d に戻して流した結果（parseEditRequest は新しいファイルのまま。失敗は editIntent の判定を確かめる試験）
+ × src/server/ai/p1/edit-request.test.ts > 監査で示された 3 つの文（P1-A-004 の 3 回目） > Change the heading to New Light → 変えるのは見出しだけ
+ × src/server/ai/p1/edit-request.test.ts > 監査で示された 3 つの文（P1-A-004 の 3 回目） > 見出しを「新しい光」に変えて。ボタンは変更しないで。 → 変えるのは見出しだけ
+ × src/server/ai/p1/edit-request.test.ts > 監査で示された 3 つの文（P1-A-004 の 3 回目） > Change the heading to "New Light" and leave the CTA unchanged. → 変えるのは見出しだけ
+ × src/server/ai/p1/edit-request.test.ts > 変える項目・変えない項目・新しい文言（日本語・英語・韓国語） > 「変える」と「変えない」の両方：見出しを変えて。見出しは変えないで
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["subheading"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["ctaLabel","ctaAction"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["ctaLabel","ctaAction"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["ctaAction"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["body"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["image"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["theme"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["layout"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["scene"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["pageTitle"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["navigation"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["price"]：変えないの節
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["subheading"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["ctaLabel","ctaAction"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["ctaLabel","ctaAction"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["ctaAction"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["body"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["image"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["theme"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["layout"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["scene"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["pageTitle"]：新しい文言の中
+ × src/server/ai/p1/edit-request.test.ts > 項目の言葉の役割（変えない節・新しい文言の中） > ["price"]：新しい文言の中
+      Tests  27 failed | 45 passed (72)

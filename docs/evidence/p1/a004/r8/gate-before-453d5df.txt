@@ -1,0 +1,1295 @@
+# 構造の受け入れの表 apps/web/src/server/ai/p1/contract.r8.test.ts（2f38ac3）を、453d5df のコードの写しで変えずに流した結果。行は gate-before-453d5df.jsonl
+
+ RUN  v4.1.12 <453d5df のコードの写し>/apps/web
+
+ ❯ src/server/ai/p1/contract.r8.test.ts (153 tests | 70 failed) 531ms
+       × prodHalve・ja・推論の結果 page:pg_home000001 18ms
+       × prodHalve・ja・推論の結果 page:pg_prod000001 3ms
+       × prodHalve・en・推論の結果 page:pg_home000001 4ms
+       × prodHalve・en・推論の結果 page:pg_prod000001 2ms
+       × prodHalve・ko・推論の結果 page:pg_home000001 2ms
+       × prodHalve・ko・推論の結果 page:pg_prod000001 2ms
+       × homeCtaToProd・en・推論の結果 page:pg_home000001 3ms
+       × homeCtaToProd・en・推論の結果 page:pg_prod000001 2ms
+       × 別のページ・別の項目・文言（指摘 1）・ja・推論の結果 page:pg_home000001 5ms
+       × 別のページ・別の項目・文言（指摘 1）・ja・推論の結果 page:pg_prod000001 6ms
+       × 別のページ・別の項目・文言（指摘 1）・en・推論の結果 page:pg_home000001 7ms
+       × 別のページ・別の項目・文言（指摘 1）・en・推論の結果 page:pg_prod000001 10ms
+       × 別のページ・別の項目・文言（指摘 1）・ko・推論の結果 page:pg_home000001 3ms
+       × 別のページ・別の項目・文言（指摘 1）・ko・推論の結果 page:pg_prod000001 5ms
+       × 別のページ・文言と倍率・ja・推論の結果 page:pg_home000001 11ms
+       × 別のページ・文言と倍率・ja・推論の結果 page:pg_prod000001 6ms
+       × 別のページ・文言と倍率・en・推論の結果 page:pg_home000001 6ms
+       × 別のページ・文言と倍率・en・推論の結果 page:pg_prod000001 6ms
+       × 別のページ・文言と倍率・ko・推論の結果 page:pg_home000001 6ms
+       × 別のページ・文言と倍率・ko・推論の結果 page:pg_prod000001 6ms
+       × 同じページ・別の部品・数値と文言・ja・推論の結果 page:pg_home000001 5ms
+       × 同じページ・別の部品・数値と文言・ja・推論の結果 page:pg_prod000001 5ms
+       × 同じページ・別の部品・数値と文言・en・推論の結果 page:pg_home000001 6ms
+       × 同じページ・別の部品・数値と文言・en・推論の結果 page:pg_prod000001 7ms
+       × 同じページ・別の部品・数値と文言・ko・推論の結果 page:pg_home000001 6ms
+       × 同じページ・別の部品・数値と文言・ko・推論の結果 page:pg_prod000001 5ms
+       × 型のある追加と型のない追加（指摘 2）・ja・推論の結果 page:pg_home000001 5ms
+       × 型のある追加と型のない追加（指摘 2）・ja・推論の結果 page:pg_prod000001 4ms
+       × 型のある追加と型のない追加（指摘 2）・en・推論の結果 page:pg_home000001 4ms
+       × 型のある追加と型のない追加（指摘 2）・en・推論の結果 page:pg_prod000001 4ms
+       × 型のある追加と型のない追加（指摘 2）・ko・推論の結果 page:pg_home000001 3ms
+       × 型のある追加と型のない追加（指摘 2）・ko・推論の結果 page:pg_prod000001 3ms
+       × 同じページ・文言と端末の表示・ja・推論の結果 page:pg_home000001 4ms
+       × 同じページ・文言と端末の表示・ja・推論の結果 page:pg_prod000001 3ms
+       × 同じページ・文言と端末の表示・en・推論の結果 page:pg_home000001 4ms
+       × 同じページ・文言と端末の表示・en・推論の結果 page:pg_prod000001 5ms
+       × 同じページ・文言と端末の表示・ko・推論の結果 page:pg_home000001 3ms
+       × 同じページ・文言と端末の表示・ko・推論の結果 page:pg_prod000001 4ms
+       × 同じ部品・行き先と別の部品の文言・ja・推論の結果 page:pg_home000001 3ms
+       × 同じ部品・行き先と別の部品の文言・ja・推論の結果 page:pg_prod000001 3ms
+       × 同じ部品・行き先と別の部品の文言・en・推論の結果 page:pg_home000001 3ms
+       × 同じ部品・行き先と別の部品の文言・en・推論の結果 page:pg_prod000001 3ms
+       × 同じ部品・行き先と別の部品の文言・ko・推論の結果 page:pg_home000001 3ms
+       × 同じ部品・行き先と別の部品の文言・ko・推論の結果 page:pg_prod000001 3ms
+       × 倍率と別のページの文言（順を逆に）・ja・推論の結果 page:pg_home000001 8ms
+       × 倍率と別のページの文言（順を逆に）・ja・推論の結果 page:pg_prod000001 2ms
+       × 倍率と別のページの文言（順を逆に）・en・推論の結果 page:pg_home000001 5ms
+       × 倍率と別のページの文言（順を逆に）・en・推論の結果 page:pg_prod000001 1ms
+       × 倍率と別のページの文言（順を逆に）・ko・推論の結果 page:pg_home000001 4ms
+       × 倍率と別のページの文言（順を逆に）・ko・推論の結果 page:pg_prod000001 1ms
+       × 追加と別の部品の文言・ja・推論の結果 page:pg_home000001 4ms
+       × 追加と別の部品の文言・ja・推論の結果 page:pg_prod000001 4ms
+       × 追加と別の部品の文言・en・推論の結果 page:pg_home000001 7ms
+       × 追加と別の部品の文言・en・推論の結果 page:pg_prod000001 5ms
+       × 追加と別の部品の文言・ko・推論の結果 page:pg_home000001 4ms
+       × 追加と別の部品の文言・ko・推論の結果 page:pg_prod000001 4ms
+       × 位置を決めた追加と、ほかの追加の合成・ja・推論の結果 page:pg_home000001 2ms
+       × 位置を決めた追加と、ほかの追加の合成・ja・推論の結果 page:pg_prod000001 1ms
+       × 位置を決めた追加と、ほかの追加の合成・en・推論の結果 page:pg_home000001 1ms
+       × 位置を決めた追加と、ほかの追加の合成・en・推論の結果 page:pg_prod000001 1ms
+       × 位置を決めた追加と、ほかの追加の合成・ko・推論の結果 page:pg_home000001 1ms
+       × 位置を決めた追加と、ほかの追加の合成・ko・推論の結果 page:pg_prod000001 1ms
+       × 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ja・推論の結果 page:pg_home000001 1ms
+       × 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ja・推論の結果 page:pg_prod000001 1ms
+       × 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・en・推論の結果 page:pg_home000001 1ms
+       × 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・en・推論の結果 page:pg_prod000001 1ms
+       × 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ko・推論の結果 page:pg_home000001 1ms
+       × 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ko・推論の結果 page:pg_prod000001 1ms
+     × 「よくある質問を足して、部品を 1 つ足して」は合わせて 2 つ、そのうちよくある質問が 1 つ以上 5ms
+     × 数値の絞り込み：「回転だけ半分に」は回転の速さだけ（自動回転は変えさせない）・「回転を止めて」は自動回転を許す 3ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 70 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・ja・推論の結果 page:pg_home000001
+AssertionError: expected '製品ページの3Dの回転を半分にして（page:pg_home000001・…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 製品ページの3Dの回転を半分にして（page:pg_home000001・wrong#0:autoRotate）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:480:94
+    478|         for (const located of LOCATED)
+    479|           it(`${name}・${lang}・推論の結果 ${located[0]}`, () => {
+    480|             expect(judge('atom', name, a.dims, [a], a.text[lang], lang…
+       |                                                                                              ^
+    481|               '',
+    482|             );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・ja・推論の結果 page:pg_prod000001
+AssertionError: expected '製品ページの3Dの回転を半分にして（page:pg_prod000001・…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 製品ページの3Dの回転を半分にして（page:pg_prod000001・wrong#0:autoRotate）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:480:94
+    478|         for (const located of LOCATED)
+    479|           it(`${name}・${lang}・推論の結果 ${located[0]}`, () => {
+    480|             expect(judge('atom', name, a.dims, [a], a.text[lang], lang…
+       |                                                                                              ^
+    481|               '',
+    482|             );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Halve the 3D rotation on the product …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Halve the 3D rotation on the product page（page:pg_home000001・wrong#0:autoRotate）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:480:94
+    478|         for (const located of LOCATED)
+    479|           it(`${name}・${lang}・推論の結果 ${located[0]}`, () => {
+    480|             expect(judge('atom', name, a.dims, [a], a.text[lang], lang…
+       |                                                                                              ^
+    481|               '',
+    482|             );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Halve the 3D rotation on the product …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Halve the 3D rotation on the product page（page:pg_prod000001・wrong#0:autoRotate）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:480:94
+    478|         for (const located of LOCATED)
+    479|           it(`${name}・${lang}・推論の結果 ${located[0]}`, () => {
+    480|             expect(judge('atom', name, a.dims, [a], a.text[lang], lang…
+       |                                                                                              ^
+    481|               '',
+    482|             );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・ko・推論の結果 page:pg_home000001
+AssertionError: expected '제품 페이지의 3D 회전을 절반으로 해 주세요（page:pg_hom…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 제품 페이지의 3D 회전을 절반으로 해 주세요（page:pg_home000001・wrong#0:autoRotate）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:480:94
+    478|         for (const located of LOCATED)
+    479|           it(`${name}・${lang}・推論の結果 ${located[0]}`, () => {
+    480|             expect(judge('atom', name, a.dims, [a], a.text[lang], lang…
+       |                                                                                              ^
+    481|               '',
+    482|             );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > prodHalve・ko・推論の結果 page:pg_prod000001
+AssertionError: expected '제품 페이지의 3D 회전을 절반으로 해 주세요（page:pg_pro…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 제품 페이지의 3D 회전을 절반으로 해 주세요（page:pg_prod000001・wrong#0:autoRotate）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:480:94
+    478|         for (const located of LOCATED)
+    479|           it(`${name}・${lang}・推論の結果 ${located[0]}`, () => {
+    480|             expect(judge('atom', name, a.dims, [a], a.text[lang], lang…
+       |                                                                                              ^
+    481|               '',
+    482|             );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeCtaToProd・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Link the homepage hero button to the …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Link the homepage hero button to the product page（page:pg_home000001・wrong#0:otherDest）：違反のはずが 違反なし
++ Link the homepage hero button to the product page（page:pg_home000001・wrong#0:label）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:480:94
+    478|         for (const located of LOCATED)
+    479|           it(`${name}・${lang}・推論の結果 ${located[0]}`, () => {
+    480|             expect(judge('atom', name, a.dims, [a], a.text[lang], lang…
+       |                                                                                              ^
+    481|               '',
+    482|             );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 原子の節（絞り込み：節 1 つの決まり） > homeCtaToProd・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Link the homepage hero button to the …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Link the homepage hero button to the product page（page:pg_prod000001・wrong#0:otherDest）：違反のはずが 違反なし
++ Link the homepage hero button to the product page（page:pg_prod000001・wrong#0:label）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:480:94
+    478|         for (const located of LOCATED)
+    479|           it(`${name}・${lang}・推論の結果 ${located[0]}`, () => {
+    480|             expect(judge('atom', name, a.dims, [a], a.text[lang], lang…
+       |                                                                                              ^
+    481|               '',
+    482|             );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・ja・推論の結果 page:pg_home000001
+AssertionError: expected 'トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページのメイン…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページのメインビジュアルの小見出しを「新しい説明」に変えて。（page:pg_home000001・correct）：許されるはずが outside@pages[pg_prod000001].sections[sec_phero00001].props.subheading,literal@pages[pg_home000001].sections[sec_hero000001].props.subheading
++ トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページのメインビジュアルの小見出しを「新しい説明」に変えて。（page:pg_home000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・ja・推論の結果 page:pg_prod000001
+AssertionError: expected 'トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページのメイン…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページのメインビジュアルの小見出しを「新しい説明」に変えて。（page:pg_prod000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_hero000001].props.heading,literal@pages[pg_prod000001].sections[sec_phero00001].props.heading
++ トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページのメインビジュアルの小見出しを「新しい説明」に変えて。（page:pg_prod000001・misbind#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Change the homepage hero heading to "…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Change the homepage hero heading to "New Light" and change the product page hero subheading to "New Description"（page:pg_home000001・correct）：許されるはずが outside@pages[pg_prod000001].sections[sec_phero00001].props.subheading,literal@pages[pg_home000001].sections[sec_hero000001].props.subheading
++ Change the homepage hero heading to "New Light" and change the product page hero subheading to "New Description"（page:pg_home000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Change the homepage hero heading to "…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Change the homepage hero heading to "New Light" and change the product page hero subheading to "New Description"（page:pg_prod000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_hero000001].props.heading,literal@pages[pg_prod000001].sections[sec_phero00001].props.heading
++ Change the homepage hero heading to "New Light" and change the product page hero subheading to "New Description"（page:pg_prod000001・misbind#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・ko・推論の結果 page:pg_home000001
+AssertionError: expected '홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지 히어로 부제목을 "새로운 설명"으로 바꿔 주세요.（page:pg_home000001・correct）：許されるはずが outside@pages[pg_prod000001].sections[sec_phero00001].props.subheading,literal@pages[pg_home000001].sections[sec_hero000001].props.subheading
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지 히어로 부제목을 "새로운 설명"으로 바꿔 주세요.（page:pg_home000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・別の項目・文言（指摘 1）・ko・推論の結果 page:pg_prod000001
+AssertionError: expected '홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지 히어로 부제목을 "새로운 설명"으로 바꿔 주세요.（page:pg_prod000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_hero000001].props.heading,literal@pages[pg_prod000001].sections[sec_phero00001].props.heading
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지 히어로 부제목을 "새로운 설명"으로 바꿔 주세요.（page:pg_prod000001・misbind#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・ja・推論の結果 page:pg_home000001
+AssertionError: expected 'トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページの3Dの…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページの3Dの回転を半分にして。（page:pg_home000001・correct）：許されるはずが outside@pages[pg_prod000001].scene.motion.rotateSpeed
++ トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページの3Dの回転を半分にして。（page:pg_home000001・partial:skip#1）：違反のはずが 違反なし
++ トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページの3Dの回転を半分にして。（page:pg_home000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・ja・推論の結果 page:pg_prod000001
+AssertionError: expected 'トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページの3Dの…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページの3Dの回転を半分にして。（page:pg_prod000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_hero000001].props.heading,literal@pages[pg_prod000001].sections[sec_phero00001].props.heading
++ トップのメインビジュアルの見出しを「新しい光」に変えて。製品ページの3Dの回転を半分にして。（page:pg_prod000001・misbind#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Change the homepage hero heading to "…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Change the homepage hero heading to "New Light" and halve the 3D rotation on the product page（page:pg_home000001・correct）：許されるはずが outside@pages[pg_prod000001].scene.motion.rotateSpeed
++ Change the homepage hero heading to "New Light" and halve the 3D rotation on the product page（page:pg_home000001・partial:skip#1）：違反のはずが 違反なし
++ Change the homepage hero heading to "New Light" and halve the 3D rotation on the product page（page:pg_home000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Change the homepage hero heading to "…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Change the homepage hero heading to "New Light" and halve the 3D rotation on the product page（page:pg_prod000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_hero000001].props.heading,literal@pages[pg_prod000001].sections[sec_phero00001].props.heading
++ Change the homepage hero heading to "New Light" and halve the 3D rotation on the product page（page:pg_prod000001・misbind#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・ko・推論の結果 page:pg_home000001
+AssertionError: expected '홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지의 3D 회전을 절반으로 해 주세요.（page:pg_home000001・correct）：許されるはずが outside@pages[pg_prod000001].scene.motion.rotateSpeed
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지의 3D 회전을 절반으로 해 주세요.（page:pg_home000001・partial:skip#1）：違反のはずが 違反なし
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지의 3D 회전을 절반으로 해 주세요.（page:pg_home000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 別のページ・文言と倍率・ko・推論の結果 page:pg_prod000001
+AssertionError: expected '홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지의 3D 회전을 절반으로 해 주세요.（page:pg_prod000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_hero000001].props.heading,literal@pages[pg_prod000001].sections[sec_phero00001].props.heading
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 제품 페이지의 3D 회전을 절반으로 해 주세요.（page:pg_prod000001・misbind#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・ja・推論の結果 page:pg_home000001
+AssertionError: expected '製品ページのメインビジュアルの小見出しを「新しい説明」に変えて。製品ページ…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 製品ページのメインビジュアルの小見出しを「新しい説明」に変えて。製品ページの3Dの回転の速さを2にして。（page:pg_home000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・ja・推論の結果 page:pg_prod000001
+AssertionError: expected '製品ページのメインビジュアルの小見出しを「新しい説明」に変えて。製品ページ…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 製品ページのメインビジュアルの小見出しを「新しい説明」に変えて。製品ページの3Dの回転の速さを2にして。（page:pg_prod000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Change the product page hero subheadi…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Change the product page hero subheading to "New Description" and set the 3D rotation speed on the product page to 2（page:pg_home000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Change the product page hero subheadi…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Change the product page hero subheading to "New Description" and set the 3D rotation speed on the product page to 2（page:pg_prod000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[24/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・ko・推論の結果 page:pg_home000001
+AssertionError: expected '제품 페이지 히어로 부제목을 "새로운 설명"으로 바꿔 주세요. 제품…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 제품 페이지 히어로 부제목을 "새로운 설명"으로 바꿔 주세요. 제품 페이지의 3D 회전 속도를 2로 바꿔 주세요.（page:pg_home000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[25/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・別の部品・数値と文言・ko・推論の結果 page:pg_prod000001
+AssertionError: expected '제품 페이지 히어로 부제목을 "새로운 설명"으로 바꿔 주세요. 제품…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 제품 페이지 히어로 부제목을 "새로운 설명"으로 바꿔 주세요. 제품 페이지의 3D 회전 속도를 2로 바꿔 주세요.（page:pg_prod000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[26/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・ja・推論の結果 page:pg_home000001
+AssertionError: expected 'トップによくある質問の部品を1つ追加して。トップに部品を1つ追加して。（p…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップによくある質問の部品を1つ追加して。トップに部品を1つ追加して。（page:pg_home000001・wrong#0:wrongType）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[27/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・ja・推論の結果 page:pg_prod000001
+AssertionError: expected 'トップによくある質問の部品を1つ追加して。トップに部品を1つ追加して。（p…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップによくある質問の部品を1つ追加して。トップに部品を1つ追加して。（page:pg_prod000001・wrong#0:wrongType）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[28/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Add one FAQ section to the homepage a…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Add one FAQ section to the homepage and add one section to the homepage（page:pg_home000001・wrong#0:wrongType）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[29/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Add one FAQ section to the homepage a…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Add one FAQ section to the homepage and add one section to the homepage（page:pg_prod000001・wrong#0:wrongType）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[30/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・ko・推論の結果 page:pg_home000001
+AssertionError: expected '홈페이지에 자주 묻는 질문 섹션을 하나 추가해 주세요. 홈페이지에 …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지에 자주 묻는 질문 섹션을 하나 추가해 주세요. 홈페이지에 섹션을 하나 추가해 주세요.（page:pg_home000001・wrong#0:wrongType）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[31/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 型のある追加と型のない追加（指摘 2）・ko・推論の結果 page:pg_prod000001
+AssertionError: expected '홈페이지에 자주 묻는 질문 섹션을 하나 추가해 주세요. 홈페이지에 …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지에 자주 묻는 질문 섹션을 하나 추가해 주세요. 홈페이지에 섹션을 하나 추가해 주세요.（page:pg_prod000001・wrong#0:wrongType）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[32/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・ja・推論の結果 page:pg_home000001
+AssertionError: expected 'トップのメインビジュアルの見出しを「新しい光」に変えて。トップの特長をスマ…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップのメインビジュアルの見出しを「新しい光」に変えて。トップの特長をスマホで非表示にして。（page:pg_home000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[33/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・ja・推論の結果 page:pg_prod000001
+AssertionError: expected 'トップのメインビジュアルの見出しを「新しい光」に変えて。トップの特長をスマ…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップのメインビジュアルの見出しを「新しい光」に変えて。トップの特長をスマホで非表示にして。（page:pg_prod000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[34/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Change the homepage hero heading to "…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Change the homepage hero heading to "New Light" and hide the homepage features section on mobile（page:pg_home000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[35/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Change the homepage hero heading to "…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Change the homepage hero heading to "New Light" and hide the homepage features section on mobile（page:pg_prod000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[36/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・ko・推論の結果 page:pg_home000001
+AssertionError: expected '홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 홈페이지 특…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 홈페이지 특징 섹션을 모바일에서 숨겨 주세요.（page:pg_home000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[37/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じページ・文言と端末の表示・ko・推論の結果 page:pg_prod000001
+AssertionError: expected '홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 홈페이지 특…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요. 홈페이지 특징 섹션을 모바일에서 숨겨 주세요.（page:pg_prod000001・partial:skip#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[38/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・ja・推論の結果 page:pg_home000001
+AssertionError: expected 'トップのメインビジュアルのボタンのリンク先を製品ページにして。トップの特長…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップのメインビジュアルのボタンのリンク先を製品ページにして。トップの特長の見出しを「選ばれる理由」に変えて。（page:pg_home000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_feat000001].props.heading,literal@pages[pg_home000001].sections[sec_hero000001].props.heading
++ トップのメインビジュアルのボタンのリンク先を製品ページにして。トップの特長の見出しを「選ばれる理由」に変えて。（page:pg_home000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[39/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・ja・推論の結果 page:pg_prod000001
+AssertionError: expected 'トップのメインビジュアルのボタンのリンク先を製品ページにして。トップの特長…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップのメインビジュアルのボタンのリンク先を製品ページにして。トップの特長の見出しを「選ばれる理由」に変えて。（page:pg_prod000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_feat000001].props.heading,literal@pages[pg_home000001].sections[sec_hero000001].props.heading
++ トップのメインビジュアルのボタンのリンク先を製品ページにして。トップの特長の見出しを「選ばれる理由」に変えて。（page:pg_prod000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[40/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Link the homepage hero button to the …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Link the homepage hero button to the product page and change the homepage features heading to "Why us"（page:pg_home000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_feat000001].props.heading,literal@pages[pg_home000001].sections[sec_hero000001].props.heading
++ Link the homepage hero button to the product page and change the homepage features heading to "Why us"（page:pg_home000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[41/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Link the homepage hero button to the …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Link the homepage hero button to the product page and change the homepage features heading to "Why us"（page:pg_prod000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_feat000001].props.heading,literal@pages[pg_home000001].sections[sec_hero000001].props.heading
++ Link the homepage hero button to the product page and change the homepage features heading to "Why us"（page:pg_prod000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[42/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・ko・推論の結果 page:pg_home000001
+AssertionError: expected '홈페이지 히어로 버튼 링크를 제품 페이지로 바꿔 주세요. 홈페이지 …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지 히어로 버튼 링크를 제품 페이지로 바꿔 주세요. 홈페이지 특징 제목을 "선택하는 이유"로 바꿔 주세요.（page:pg_home000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_feat000001].props.heading,literal@pages[pg_home000001].sections[sec_hero000001].props.heading
++ 홈페이지 히어로 버튼 링크를 제품 페이지로 바꿔 주세요. 홈페이지 특징 제목을 "선택하는 이유"로 바꿔 주세요.（page:pg_home000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[43/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 同じ部品・行き先と別の部品の文言・ko・推論の結果 page:pg_prod000001
+AssertionError: expected '홈페이지 히어로 버튼 링크를 제품 페이지로 바꿔 주세요. 홈페이지 …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지 히어로 버튼 링크를 제품 페이지로 바꿔 주세요. 홈페이지 특징 제목을 "선택하는 이유"로 바꿔 주세요.（page:pg_prod000001・correct）：許されるはずが outside@pages[pg_home000001].sections[sec_feat000001].props.heading,literal@pages[pg_home000001].sections[sec_hero000001].props.heading
++ 홈페이지 히어로 버튼 링크를 제품 페이지로 바꿔 주세요. 홈페이지 특징 제목을 "선택하는 이유"로 바꿔 주세요.（page:pg_prod000001・misbind#1）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[44/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・ja・推論の結果 page:pg_home000001
+AssertionError: expected '製品ページの3Dの回転を半分にして。トップの特長の見出しを「選ばれる理由」…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 製品ページの3Dの回転を半分にして。トップの特長の見出しを「選ばれる理由」に変えて。（page:pg_home000001・correct）：許されるはずが outside@pages[pg_prod000001].scene.motion.rotateSpeed
++ 製品ページの3Dの回転を半分にして。トップの特長の見出しを「選ばれる理由」に変えて。（page:pg_home000001・partial:skip#0）：違反のはずが 違反なし
++ 製品ページの3Dの回転を半分にして。トップの特長の見出しを「選ばれる理由」に変えて。（page:pg_home000001・misbind#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[45/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・ja・推論の結果 page:pg_prod000001
+AssertionError: expected '製品ページの3Dの回転を半分にして。トップの特長の見出しを「選ばれる理由」…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 製品ページの3Dの回転を半分にして。トップの特長の見出しを「選ばれる理由」に変えて。（page:pg_prod000001）：契約が決まらない（section_not_found：選んだ範囲（「リングライト R1」）に特長がありません。特長のあるページか部品を選んで、もう一度依頼してください。）
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[46/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Halve the 3D rotation on the product …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Halve the 3D rotation on the product page and change the homepage features heading to "Why us"（page:pg_home000001・correct）：許されるはずが outside@pages[pg_prod000001].scene.motion.rotateSpeed
++ Halve the 3D rotation on the product page and change the homepage features heading to "Why us"（page:pg_home000001・partial:skip#0）：違反のはずが 違反なし
++ Halve the 3D rotation on the product page and change the homepage features heading to "Why us"（page:pg_home000001・misbind#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[47/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Halve the 3D rotation on the product …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Halve the 3D rotation on the product page and change the homepage features heading to "Why us"（page:pg_prod000001）：契約が決まらない（section_not_found：There is no features in the selected area (「リングライト R1」). Select the page or sect）
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[48/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・ko・推論の結果 page:pg_home000001
+AssertionError: expected '제품 페이지의 3D 회전을 절반으로 해 주세요. 홈페이지 특징 제목…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 제품 페이지의 3D 회전을 절반으로 해 주세요. 홈페이지 특징 제목을 "선택하는 이유"로 바꿔 주세요.（page:pg_home000001・correct）：許されるはずが outside@pages[pg_prod000001].scene.motion.rotateSpeed
++ 제품 페이지의 3D 회전을 절반으로 해 주세요. 홈페이지 특징 제목을 "선택하는 이유"로 바꿔 주세요.（page:pg_home000001・partial:skip#0）：違反のはずが 違反なし
++ 제품 페이지의 3D 회전을 절반으로 해 주세요. 홈페이지 특징 제목을 "선택하는 이유"로 바꿔 주세요.（page:pg_home000001・misbind#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[49/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 倍率と別のページの文言（順を逆に）・ko・推論の結果 page:pg_prod000001
+AssertionError: expected '제품 페이지의 3D 회전을 절반으로 해 주세요. 홈페이지 특징 제목…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 제품 페이지의 3D 회전을 절반으로 해 주세요. 홈페이지 특징 제목을 "선택하는 이유"로 바꿔 주세요.（page:pg_prod000001）：契約が決まらない（section_not_found：선택한 범위(「リングライト R1」)에 특징이(가) 없습니다. 해당 섹션이 있는 페이지나 섹션을 선택하고 다시 요청해 주세요.）
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[50/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・ja・推論の結果 page:pg_home000001
+AssertionError: expected 'トップによくある質問の部品を1つ追加して。トップのメインビジュアルの見出し…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップによくある質問の部品を1つ追加して。トップのメインビジュアルの見出しを「新しい光」に変えて。（page:pg_home000001・partial:skip#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[51/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・ja・推論の結果 page:pg_prod000001
+AssertionError: expected 'トップによくある質問の部品を1つ追加して。トップのメインビジュアルの見出し…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ トップによくある質問の部品を1つ追加して。トップのメインビジュアルの見出しを「新しい光」に変えて。（page:pg_prod000001・partial:skip#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[52/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・en・推論の結果 page:pg_home000001
+AssertionError: expected 'Add one FAQ section to the homepage a…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Add one FAQ section to the homepage and change the homepage hero heading to "New Light"（page:pg_home000001・partial:skip#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[53/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・en・推論の結果 page:pg_prod000001
+AssertionError: expected 'Add one FAQ section to the homepage a…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Add one FAQ section to the homepage and change the homepage hero heading to "New Light"（page:pg_prod000001・partial:skip#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[54/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・ko・推論の結果 page:pg_home000001
+AssertionError: expected '홈페이지에 자주 묻는 질문 섹션을 하나 추가해 주세요. 홈페이지 히…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지에 자주 묻는 질문 섹션을 하나 추가해 주세요. 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요.（page:pg_home000001・partial:skip#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[55/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 合成（節ごとの決まりを保つ） > 追加と別の部品の文言・ko・推論の結果 page:pg_prod000001
+AssertionError: expected '홈페이지에 자주 묻는 질문 섹션을 하나 추가해 주세요. 홈페이지 히…' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ 홈페이지에 자주 묻는 질문 섹션을 하나 추가해 주세요. 홈페이지 히어로 제목을 "새로운 빛"으로 바꿔 주세요.（page:pg_prod000001・partial:skip#0）：違反のはずが 違反なし
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:498:86
+    496|               lang,
+    497|             );
+    498|             expect(judge('pair', note, dims, atoms, text, lang, locate…
+       |                                                                                      ^
+    499|           });
+    500|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[56/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・ja・推論の結果 page:pg_home000001
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・ja・推論の結果 page:pg_prod000001
+AssertionError: トップの特長の下によくある質問の部品を1つ追加して。トップに部品を1つ追加して。：確かめるはず: expected 'contract' to match /^ask:/
+
+- Expected:
+/^ask:/
+
++ Received:
+"contract"
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:522:51
+    520|               got,
+    521|             });
+    522|             expect(got, `${c.text[lang]}：確かめるはず`).toMatch(/^ask:/);
+       |                                                   ^
+    523|           });
+    524|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[57/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・en・推論の結果 page:pg_home000001
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・en・推論の結果 page:pg_prod000001
+AssertionError: Add one FAQ section below the features on the homepage and add one section to the homepage：確かめるはず: expected 'contract' to match /^ask:/
+
+- Expected:
+/^ask:/
+
++ Received:
+"contract"
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:522:51
+    520|               got,
+    521|             });
+    522|             expect(got, `${c.text[lang]}：確かめるはず`).toMatch(/^ask:/);
+       |                                                   ^
+    523|           });
+    524|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[58/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・ko・推論の結果 page:pg_home000001
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 位置を決めた追加と、ほかの追加の合成・ko・推論の結果 page:pg_prod000001
+AssertionError: 홈페이지 특징 아래에 자주 묻는 질문 섹션을 하나 추가해 주세요. 홈페이지에 섹션을 하나 추가해 주세요.：確かめるはず: expected 'contract' to match /^ask:/
+
+- Expected:
+/^ask:/
+
++ Received:
+"contract"
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:522:51
+    520|               got,
+    521|             });
+    522|             expect(got, `${c.text[lang]}：確かめるはず`).toMatch(/^ask:/);
+       |                                                   ^
+    523|           });
+    524|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[59/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ja・推論の結果 page:pg_home000001
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ja・推論の結果 page:pg_prod000001
+AssertionError: トップと製品ページのメインビジュアルの見出しを「新しい光」に変えて：確かめるはず: expected 'contract' to match /^ask:/
+
+- Expected:
+/^ask:/
+
++ Received:
+"contract"
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:522:51
+    520|               got,
+    521|             });
+    522|             expect(got, `${c.text[lang]}：確かめるはず`).toMatch(/^ask:/);
+       |                                                   ^
+    523|           });
+    524|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[60/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・en・推論の結果 page:pg_home000001
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・en・推論の結果 page:pg_prod000001
+AssertionError: Change the hero heading on the homepage and the product page to "New Light"：確かめるはず: expected 'contract' to match /^ask:/
+
+- Expected:
+/^ask:/
+
++ Received:
+"contract"
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:522:51
+    520|               got,
+    521|             });
+    522|             expect(got, `${c.text[lang]}：確かめるはず`).toMatch(/^ask:/);
+       |                                                   ^
+    523|           });
+    524|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[61/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ko・推論の結果 page:pg_home000001
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：契約の合成・絞り込みの、有限の構造の受け入れの表 > 確かめる合成（決まりを弱めずに確かめる） > 1 つの節で 2 つのページに同じ変更（ページごとの結び付けが決まらない）・ko・推論の結果 page:pg_prod000001
+AssertionError: 홈페이지와 제품 페이지의 히어로 제목을 "새로운 빛"으로 바꿔 주세요：確かめるはず: expected 'contract' to match /^ask:/
+
+- Expected:
+/^ask:/
+
++ Received:
+"contract"
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:522:51
+    520|               got,
+    521|             });
+    522|             expect(got, `${c.text[lang]}：確かめるはず`).toMatch(/^ask:/);
+       |                                                   ^
+    523|           });
+    524|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[62/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：追加の決まりの合成の形 > 「よくある質問を足して、部品を 1 つ足して」は合わせて 2 つ、そのうちよくある質問が 1 つ以上
+AssertionError: expected { count: { min: 2, max: 2 } } to match object { …(2) }
+
+- Expected
++ Received
+
+  {
+-   "byType": {
+-     "*": {
+-       "max": 1,
+-       "min": 1,
+-     },
+-     "faq": {
+-       "max": 1,
+-       "min": 1,
+-     },
+-   },
+    "count": {
+      "max": 2,
+      "min": 2,
+    },
+  }
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:548:22
+    546|     if (!('contract' in r)) return;
+    547|     const m = r.contract.membership.find((x) => x.path === `pages[${HO…
+    548|     expect(m.create).toMatchObject({
+       |                      ^
+    549|       byType: { faq: { min: 1, max: 1 }, '*': { min: 1, max: 1 } },
+    550|       count: { min: 2, max: 2 },
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[63/70]⎯
+
+ FAIL  src/server/ai/p1/contract.r8.test.ts > P1-A-004（8 回目）：追加の決まりの合成の形 > 数値の絞り込み：「回転だけ半分に」は回転の速さだけ（自動回転は変えさせない）・「回転を止めて」は自動回転を許す
+AssertionError: expected [ …(2) ] to deeply equal [ Array(1) ]
+
+- Expected
++ Received
+
+  [
++   "pages[pg_prod000001].scene.motion.autoRotate",
+    "pages[pg_prod000001].scene.motion.rotateSpeed",
+  ]
+
+ ❯ src/server/ai/p1/contract.r8.test.ts:587:56
+    585|       contentLocale: 'ja',
+    586|     });
+    587|     expect('contract' in half && half.contract.permit).toEqual([
+       |                                                        ^
+    588|       `pages[${PROD}].scene.motion.rotateSpeed`,
+    589|     ]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[64/70]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  70 failed | 83 passed (153)
+   Start at  09:33:15
+   Duration  1.30s (transform 415ms, setup 0ms, import 539ms, tests 531ms, environment 0ms)
+

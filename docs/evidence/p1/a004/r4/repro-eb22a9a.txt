@@ -1,0 +1,113 @@
+
+ RUN  v4.1.12 apps/web
+
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 1（英語・only と must not be changed）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 320ms
+   → expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 2（日本語・だけ と 変更禁止）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 157ms
+   → expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 3（韓国語・만 と 수정 금지）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 162ms
+   → expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 4（英語・新しい文言の中の Color）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 171ms
+   → expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 5（英語・ボタンの文言だけ）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 182ms
+   → expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 1（英語・only と must not be changed）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 167ms
+   → expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 2（日本語・だけ と 変更禁止）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 145ms
+   → expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 3（韓国語・만 と 수정 금지）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 170ms
+   → expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 4（英語・新しい文言の中の Color）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 134ms
+   → expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+ × src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 5（英語・ボタンの文言だけ）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 112ms
+   → expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 10 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 1（英語・only と must not be changed）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 2（日本語・だけ と 変更禁止）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 3（韓国語・만 と 수정 금지）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 4（英語・新しい文言の中の Color）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 5（英語・ボタンの文言だけ）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.heading",
++     "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.label",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:327:68
+    325|       const run = await edit({ instruction: c.instruction });
+    326|       // 実際に保存された変更を、状態と一緒に比べる（失敗のときに保存された変更が出る）
+    327|       expect({ status: run.status, saved: await savedDelta(was) }).toE…
+       |                                                                    ^
+    328|         status: 'failed',
+    329|         saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/10]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 1（英語・only と must not be changed）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 2（日本語・だけ と 変更禁止）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 3（韓国語・만 と 수정 금지）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 4（英語・新しい文言の中の Color）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+
+- Expected
++ Received
+
+  {
+    "saved": [
+      "pages[pg_home000001].sections[sec_hero000001].props.heading",
++     "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.label",
+    ],
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:342:68
+    340|       scripted = [heroOut({ ...props(c), ...c.other }), heroOut(props(…
+    341|       const run = await edit({ instruction: c.instruction });
+    342|       expect({ status: run.status, saved: await savedDelta(was) }).toE…
+       |                                                                    ^
+    343|         status: 'succeeded',
+    344|         saved: [c.path],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/10]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 5（英語・ボタンの文言だけ）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+
+- Expected
++ Received
+
+  {
+    "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.heading",
+      "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.label",
+    ],
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:342:68
+    340|       scripted = [heroOut({ ...props(c), ...c.other }), heroOut(props(…
+    341|       const run = await edit({ instruction: c.instruction });
+    342|       expect({ status: run.status, saved: await savedDelta(was) }).toE…
+       |                                                                    ^
+    343|         status: 'succeeded',
+    344|         saved: [c.path],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/10]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  10 failed (10)
+   Start at  07:19:40
+   Duration  5.13s (transform 949ms, setup 91ms, import 1.75s, tests 1.91s, environment 0ms)
+

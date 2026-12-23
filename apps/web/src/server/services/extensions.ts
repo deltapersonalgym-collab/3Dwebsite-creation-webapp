@@ -6,17 +6,21 @@
  * - 導入・版の変更では、その版が求める権限への同意（acceptedPermissions）を必ず求める
  * - 互換範囲（engine）がこのプラットフォームの拡張 API の版を含まない版は、提出・導入・更新を断る
  * - 停止された版は、導入済みのサイトでもブロック・イベント・API が止まり、利用者は動く版へ戻せる
+ * - Installing and updating need the plan feature `extensions` (T-97). What is installed keeps running after a
+ *   downgrade, and going back to an earlier version, settings, disabling and removing stay possible
  */
 import {
   compareVersions,
+  EXTENSION_API_VERSION,
   EXTENSION_PERMISSIONS,
   isCompatibleEngine,
-  validateSettings,
+  parseSettings,
   type ExtensionManifest,
   type ExtensionPermission,
   type SettingField,
+  type SettingProblem,
   type SettingValues,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -33,8 +37,10 @@ import {
   type ExtensionVersion,
 } from '../db/schema';
 import { asSystemWithin, withSystem, type Tx } from '../db/tenant';
+import { enforceFeature } from '../billing/usage';
 import { openSecret, sealSecret } from '../crypto/secrets';
-import { AppError, badRequest, conflict, notFound } from '../errors';
+import { badRequest, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
 import { queueInstallationEvent, requeueDelivery } from '../extensions/events';
 import {
   checkSubmittedManifest,
@@ -43,13 +49,14 @@ import {
   readableManifest,
   storedManifest,
   type BuiltinKind,
+  type ManifestRefusal,
 } from '../extensions/platform';
 import { allowLocalTargets, webhookUrlProblem } from '../forms/webhook';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
-export const newExtensionSecret = () => `mxs_${randomBytes(32).toString('base64url')}`;
+export const newExtensionSecret = () => `vxs_${randomBytes(32).toString('base64url')}`;
 
 // ---------------------------------------------------------------------------
 // 公式の拡張（プラットフォームが動かす）をカタログに用意する
@@ -151,9 +158,8 @@ function parseManifestBody(raw: unknown): unknown {
     try {
       return JSON.parse(body.manifest);
     } catch {
-      throw new AppError(422, 'manifest_invalid', 'manifest の JSON の形式が正しくありません', {
-        issues: [{ path: '(全体)', message: 'JSON として読めません' }],
-      });
+      const issues: ManifestRefusal[] = [{ path: '', code: 'json' }];
+      throw refusal(422, 'manifest_invalid', undefined, { issues });
     }
   }
   return body.manifest;
@@ -171,8 +177,7 @@ export async function registerExtension(ctx: OrgContext, raw: unknown) {
     const [taken] = await asSystemWithin(tx, () =>
       tx.select({ id: extensions.id }).from(extensions).where(eq(extensions.slug, manifest.id)),
     );
-    if (taken)
-      throw conflict('extension_id_taken', `拡張の id「${manifest.id}」はすでに使われています`);
+    if (taken) throw refusal(409, 'extension_id_taken', { id: manifest.id });
     const [ext] = await tx
       .insert(extensions)
       .values({
@@ -229,21 +234,17 @@ export async function submitExtensionVersion(ctx: OrgContext, extensionId: strin
   return inOrg(ctx, async (tx) => {
     const ext = await loadOwnExtension(tx, ctx, extensionId);
     if (manifest.id !== ext.slug)
-      throw new AppError(
-        422,
-        'manifest_id_mismatch',
-        `manifest の id（${manifest.id}）が登録済みの拡張（${ext.slug}）と違います`,
-      );
+      throw refusal(422, 'manifest_id_mismatch', { id: manifest.id, registered: ext.slug });
     const existing = await tx
       .select({ version: extensionVersions.version })
       .from(extensionVersions)
       .where(eq(extensionVersions.extensionId, ext.id));
     const newest = existing.sort(byVersionDesc)[0];
     if (newest && compareVersions(manifest.version, newest.version) <= 0)
-      throw conflict(
-        'version_not_newer',
-        `版 ${manifest.version} は提出済みの版 ${newest.version} より新しくありません`,
-      );
+      throw refusal(409, 'version_not_newer', {
+        version: manifest.version,
+        newest: newest.version,
+      });
     const [ver] = await tx
       .insert(extensionVersions)
       .values({
@@ -468,11 +469,10 @@ async function loadCatalog(tx: Tx): Promise<CatalogRow[]> {
 async function assertSite(tx: Tx, ctx: OrgContext, siteId: string) {
   if (!isUuid(siteId)) throw notFound('サイト');
   const [site] = await tx
-    .select({ id: sites.id, analytics: sites.analyticsSettings })
+    .select({ id: sites.id })
     .from(sites)
     .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
   if (!site) throw notFound('サイト');
-  return site;
 }
 
 /** サイトに導入できる拡張の一覧（公式が先、名前順） */
@@ -540,12 +540,9 @@ function samePermissions(accepted: string[], required: readonly string[]) {
 
 function requireConsent(accepted: string[], m: ExtensionManifest) {
   if (!samePermissions(accepted, m.permissions))
-    throw new AppError(
-      409,
-      'permissions_not_accepted',
-      'この版が求める権限に同意してください（権限の一覧が変わっていれば、画面を読み込み直してください）',
-      { permissions: permissionList(m.permissions) },
-    );
+    throw refusal(409, 'permissions_not_accepted', undefined, {
+      permissions: permissionList(m.permissions),
+    });
 }
 
 interface SettingsResult {
@@ -553,39 +550,39 @@ interface SettingsResult {
   secretsEnc: string | null;
 }
 
-/** 公式の拡張ごとの設定の確認 */
-function officialSettingsProblems(
+/** What is wrong with a setting. `official` ones are about the services that the platform's own extensions talk to */
+export type SettingIssue =
+  | SettingProblem
+  | { code: 'ga4_id' | 'hubspot_portal' | 'hubspot_form' | 'hubspot_map' | 'slack_url' };
+
+const FORM_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FIELD_PAIR = /^[\w.-]+\s*=\s*[\w.-]+$/;
+
+/** The settings of the platform's own extensions have to fit the services they talk to */
+function officialSettingIssues(
   builtin: BuiltinKind,
   values: SettingValues,
   secrets: SettingValues,
-): Record<string, string> {
-  const errors: Record<string, string> = {};
-  if (builtin === 'ga4') {
-    if (!/^G-[A-Z0-9]{4,16}$/.test(String(values.measurementId ?? '')))
-      errors.measurementId = '測定 ID は G- で始まる英大文字と数字です（例 G-ABC123DEF4）';
-  }
+): Record<string, SettingIssue> {
+  const issues: Record<string, SettingIssue> = {};
+  const given = (key: string) => String(values[key] ?? '').trim();
+  if (builtin === 'ga4' && !/^G-[A-Z0-9]{4,16}$/.test(given('measurementId')))
+    issues.measurementId = { code: 'ga4_id' };
   if (builtin === 'hubspot_forms') {
-    if (!/^\d{1,12}$/.test(String(values.portalId ?? '')))
-      errors.portalId = 'ポータル ID は数字です';
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        String(values.formGuid ?? ''),
-      )
-    )
-      errors.formGuid = 'フォームの ID は 1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f の形です';
-    const map = String(values.fieldMap ?? '').trim();
-    if (map && !map.split('\n').every((l) => !l.trim() || /^[\w.-]+\s*=\s*[\w.-]+$/.test(l.trim())))
-      errors.fieldMap = '1行に「項目名=HubSpot の項目名」の形で書いてください';
+    if (!/^\d{1,12}$/.test(given('portalId'))) issues.portalId = { code: 'hubspot_portal' };
+    if (!FORM_GUID.test(given('formGuid'))) issues.formGuid = { code: 'hubspot_form' };
+    const pairs = given('fieldMap')
+      .split('\n')
+      .map((l) => l.trim());
+    if (pairs.some((l) => l && !FIELD_PAIR.test(l))) issues.fieldMap = { code: 'hubspot_map' };
   }
   if (builtin === 'slack_notify' && secrets.webhookUrl !== undefined) {
     const url = String(secrets.webhookUrl);
-    const problem = webhookUrlProblem(url, allowLocalTargets());
-    if (problem) errors.webhookUrl = problem;
-    else if (!allowLocalTargets() && !url.startsWith('https://hooks.slack.com/'))
-      errors.webhookUrl =
-        'Slack の Incoming Webhook の URL（https://hooks.slack.com/…）を指定してください';
+    const local = allowLocalTargets();
+    if (webhookUrlProblem(url, local) || (!local && !url.startsWith('https://hooks.slack.com/')))
+      issues.webhookUrl = { code: 'slack_url' };
   }
-  return errors;
+  return issues;
 }
 
 /**
@@ -609,7 +606,8 @@ function prepareSettings(
     )
       merged[f.key] = oldSecrets[f.key];
   }
-  const { values, errors } = validateSettings(fields, merged);
+  const { values, problems } = parseSettings(fields, merged);
+  const issues: Record<string, SettingIssue> = problems;
   const secrets: SettingValues = {};
   for (const f of fields) {
     if (f.type === 'secret' && values[f.key] !== undefined) {
@@ -618,9 +616,14 @@ function prepareSettings(
     }
   }
   const official = officialByBuiltin(builtin);
-  if (official) Object.assign(errors, officialSettingsProblems(official.builtin, values, secrets));
-  if (Object.keys(errors).length > 0)
-    throw new AppError(422, 'settings_invalid', '設定を確認してください', { fields: errors });
+  if (official)
+    for (const [key, issue] of Object.entries(
+      officialSettingIssues(official.builtin, values, secrets),
+    ))
+      // An empty field is more to the point than one with a wrong value
+      issues[key] ??= issue;
+  if (Object.keys(issues).length > 0)
+    throw refusal(422, 'settings_invalid', undefined, { fields: issues });
   return {
     values,
     secretsEnc: Object.keys(secrets).length > 0 ? sealSecret(JSON.stringify(secrets)) : null,
@@ -630,17 +633,15 @@ function prepareSettings(
 /** 公式の拡張を導入できるサイトか（GA4 は同意してから読み込むため、計測の方式が consent_required） */
 function officialSiteProblem(builtin: string | null, analytics: { mode?: string } | null) {
   if (builtin === 'ga4' && analytics?.mode !== 'consent_required')
-    throw new AppError(
-      409,
-      'consent_mode_required',
-      'Google アナリティクス 4 は、計測の方式が「同意した訪問者だけ」のサイトで使えます。成果の画面で計測の方式を変えてから導入してください',
-    );
+    throw refusal(409, 'consent_mode_required');
 }
 
-async function loadExtensionWithVersions(tx: Tx, extensionId: string) {
+/** @param hold the extension stays until the transaction ends: its developer cannot delete it meanwhile */
+async function loadExtensionWithVersions(tx: Tx, extensionId: string, hold = false) {
   if (!isUuid(extensionId)) throw notFound('拡張');
   return asSystemWithin(tx, async () => {
-    const [ext] = await tx.select().from(extensions).where(eq(extensions.id, extensionId));
+    const query = tx.select().from(extensions).where(eq(extensions.id, extensionId));
+    const [ext] = await (hold ? query.for('key share') : query);
     if (!ext) throw notFound('拡張');
     const vers = await tx
       .select()
@@ -653,20 +654,15 @@ async function loadExtensionWithVersions(tx: Tx, extensionId: string) {
 function usableVersion(vers: ExtensionVersion[], versionId: string): ExtensionVersion {
   const v = vers.find((x) => x.id === versionId);
   if (!v) throw notFound('拡張の版');
-  if (v.status === 'suspended')
-    throw conflict(
-      'version_suspended',
-      `版 ${v.version} は運営者により停止されています。別の版を選んでください`,
-    );
-  if (v.status !== 'approved')
-    throw conflict('version_not_approved', `版 ${v.version} は審査で承認されていません`);
+  if (v.status === 'suspended') throw refusal(409, 'version_suspended', { version: v.version });
+  if (v.status !== 'approved') throw refusal(409, 'version_not_approved', { version: v.version });
   const m = storedManifest(v.manifest);
   if (!isCompatibleEngine(m.engine))
-    throw new AppError(
-      422,
-      'incompatible_engine',
-      `版 ${v.version} はこのプラットフォームの拡張 API と互換ではありません（engine: ${m.engine}）`,
-    );
+    throw refusal(422, 'incompatible_engine', {
+      version: v.version,
+      engine: m.engine,
+      apiVersion: EXTENSION_API_VERSION,
+    });
   return v;
 }
 
@@ -697,18 +693,15 @@ export async function installExtension(ctx: OrgContext, siteId: string, raw: unk
   await ensureOfficialExtensions(ctx.db);
   try {
     return await inOrg(ctx, async (tx) => {
-      const site = await assertSite(tx, ctx, siteId);
-      const { ext, vers } = await loadExtensionWithVersions(tx, input.extensionId);
-      if (ext.status !== 'listed')
-        throw conflict(
-          'extension_delisted',
-          'この拡張はカタログから外されているため導入できません',
-        );
+      const site = await lockSite(tx, ctx, siteId);
+      await enforceFeature(tx, ctx.orgId, 'extensions');
+      const { ext, vers } = await loadExtensionWithVersions(tx, input.extensionId, true);
+      if (ext.status !== 'listed') throw refusal(409, 'extension_delisted');
       const target = input.versionId ? usableVersion(vers, input.versionId) : latestUsable(vers);
-      if (!target) throw conflict('no_usable_version', '導入できる版がありません');
+      if (!target) throw refusal(409, 'no_usable_version');
       const m = storedManifest(target.manifest);
       requireConsent(input.acceptedPermissions, m);
-      officialSiteProblem(ext.builtin, site.analytics);
+      officialSiteProblem(ext.builtin, site.analyticsSettings);
       const settings = prepareSettings(m.settings, input.settings, null, ext.builtin);
       const [inst] = await tx
         .insert(extensionInstallations)
@@ -745,8 +738,7 @@ export async function installExtension(ctx: OrgContext, siteId: string, raw: unk
       return { installationId: inst!.id, version: target.version };
     });
   } catch (err) {
-    if (uniqueViolation(err))
-      throw conflict('already_installed', 'この拡張はすでにこのサイトに導入されています');
+    if (uniqueViolation(err)) throw refusal(409, 'already_installed');
     throw err;
   }
 }
@@ -783,10 +775,13 @@ export async function changeInstallationVersion(
   requirePermission(ctx, 'extensions.manage');
   const input = VersionChangeInput.parse(raw);
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const { inst, ext, vers, current } = await loadInstallation(tx, ctx, siteId, installationId);
     if (input.versionId === inst.versionId)
-      throw conflict('same_version', `すでに版 ${current.version} を使っています`);
+      throw refusal(409, 'same_version', { version: current.version });
     const target = usableVersion(vers, input.versionId);
+    const direction = compareVersions(target.version, current.version) > 0 ? 'update' : 'rollback';
+    if (direction === 'update') await enforceFeature(tx, ctx.orgId, 'extensions');
     const m = storedManifest(target.manifest);
     requireConsent(input.acceptedPermissions, m);
     const settings = prepareSettings(
@@ -795,7 +790,6 @@ export async function changeInstallationVersion(
       inst.secretSettingsEnc,
       ext.builtin,
     );
-    const direction = compareVersions(target.version, current.version) > 0 ? 'update' : 'rollback';
     const [next] = await tx
       .update(extensionInstallations)
       .set({
@@ -847,6 +841,7 @@ export async function updateInstallationSettings(
   requirePermission(ctx, 'extensions.manage');
   const input = z.object({ settings: SettingsInput }).parse(raw);
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const { inst, ext, current } = await loadInstallation(tx, ctx, siteId, installationId);
     const m = storedManifest(current.manifest);
     const settings = prepareSettings(
@@ -898,12 +893,10 @@ export async function setInstallationStatus(
   requirePermission(ctx, 'extensions.manage');
   const { status } = z.object({ status: z.enum(['active', 'disabled']) }).parse(raw);
   return inOrg(ctx, async (tx) => {
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: status === 'disabled' });
     const { inst, ext, current } = await loadInstallation(tx, ctx, siteId, installationId);
     if (inst.status === status) return { status };
-    if (status === 'active') {
-      const site = await assertSite(tx, ctx, siteId);
-      officialSiteProblem(ext.builtin, site.analytics);
-    }
+    if (status === 'active') officialSiteProblem(ext.builtin, site.analyticsSettings);
     const [next] = await tx
       .update(extensionInstallations)
       .set({ status, updatedBy: ctx.userId, updatedAt: new Date() })
@@ -935,6 +928,7 @@ export async function setInstallationStatus(
 export async function uninstallExtension(ctx: OrgContext, siteId: string, installationId: string) {
   requirePermission(ctx, 'extensions.manage');
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId, { evenArchived: true });
     const { inst, ext, current } = await loadInstallation(tx, ctx, siteId, installationId);
     await queueInstallationEvent(tx, {
       orgId: ctx.orgId,
@@ -1110,6 +1104,7 @@ export async function retryExtensionDelivery(ctx: OrgContext, siteId: string, de
   requirePermission(ctx, 'extensions.manage');
   if (!isUuid(siteId) || !isUuid(deliveryId)) throw notFound('配送');
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const [d] = await tx
       .select()
       .from(extensionDeliveries)

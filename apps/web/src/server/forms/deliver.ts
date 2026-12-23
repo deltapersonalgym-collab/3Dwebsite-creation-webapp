@@ -3,25 +3,28 @@
  * 失敗は配送ごとに記録し、運営者が受信一覧で追える。一時停止中の Webhook は保留し、再開時に送る。
  */
 import { createHmac } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { getConfig } from '../config';
 import { signToken, openSecret } from '../crypto/secrets';
 import {
   formDeliveries,
   formSubmissions,
+  organizations,
   siteFormSettings,
   sites,
   type FormDelivery,
+  type PublishedForm,
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { queueEmail } from '../mail';
+import { formDocumentMail, formNotifyMail } from '../mail/forms';
 import { pagePath } from '../publish/seo';
-import { PURPOSE_LABELS } from './definition';
+import { addAddresses, addressLink, heldBecause, readAddresses } from './addresses';
+import { FORM_DELIVER_JOB } from './queue';
 import { postWebhook, WebhookNetworkError, type WebhookSender } from './webhook';
 
-export const FORM_DELIVER_JOB = 'form.deliver';
 /** 資料のリンクの有効期間 */
 export const DOCUMENT_LINK_DAYS = 7;
 export const DOCUMENT_TOKEN = 'form-document';
@@ -35,10 +38,7 @@ export interface DocumentToken {
   e: number;
 }
 
-const fmtDate = (d: Date) =>
-  d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'medium', timeStyle: 'short' });
-
-/** Webhook の署名（受け手は X-Mirai-Signature の t と本文から同じ値を計算して照合する） */
+/** Webhook の署名（受け手は X-Voxigon-Signature の t と本文から同じ値を計算して照合する） */
 export function webhookSignature(secret: string, timestamp: number, body: string): string {
   return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 }
@@ -66,13 +66,18 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
           .from(siteFormSettings)
           .where(eq(siteFormSettings.siteId, delivery.siteId));
         const [site] = await tx
-          .select({ name: sites.name })
+          .select({
+            name: sites.name,
+            orgSlug: organizations.slug,
+            org: organizations.settings,
+          })
           .from(sites)
+          .innerJoin(organizations, eq(organizations.id, sites.orgId))
           .where(eq(sites.id, delivery.siteId));
-        return submission ? { delivery, submission, settings, siteName: site?.name ?? '' } : null;
+        return submission && site ? { delivery, submission, settings, site } : null;
       });
       if (!loaded) return { skipped: 'not_found' };
-      const { delivery, submission, settings, siteName } = loaded;
+      const { delivery, submission, settings, site } = loaded;
       if (delivery.status === 'sent' || delivery.status === 'skipped')
         return { status: delivery.status };
 
@@ -81,7 +86,7 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
           tx
             .update(formDeliveries)
             .set({ ...values, updatedAt: new Date() })
-            .where(and(eq(formDeliveries.id, delivery.id))),
+            .where(eq(formDeliveries.id, delivery.id)),
         );
       const skip = (code: string, message: string) =>
         update({ status: 'skipped', lastError: { code, message } }).then(() => ({ skipped: code }));
@@ -89,13 +94,13 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
         code: string,
         message: string,
         retryable: boolean,
-        httpStatus?: number,
+        answer: { httpStatus?: number; detail?: string } = {},
       ): Promise<never> => {
         const willRetry = retryable && job.attempts < job.maxAttempts;
         await update({
           status: willRetry ? 'retrying' : 'failed',
           attempts: delivery.attempts + 1,
-          lastError: { code, message, ...(httpStatus ? { httpStatus } : {}) },
+          lastError: { code, message, ...answer },
         });
         log.warn('form.delivery_failed', {
           deliveryId: delivery.id,
@@ -105,28 +110,50 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
         });
         throw new JobError(message, code, retryable);
       };
-      const purpose =
-        PURPOSE_LABELS[submission.purpose as keyof typeof PURPOSE_LABELS] ?? 'フォーム';
-
-      if (delivery.channel === 'notify_email') {
-        const lines = submission.fields.map((f) => `${f.label}：${f.value || '（未入力）'}`);
-        await withOrg(db, orgId, async (tx) => {
+      if (delivery.channel === 'notify_email')
+        return withOrg(db, orgId, async (tx) => {
+          const emails = [delivery.target];
+          await addAddresses(tx, orgId, emails, 'ja');
+          // Locked: if its owner agreed between this look and the note that the message is kept back, it would stay back
+          const [address] = await readAddresses(tx, orgId, emails, { lock: true });
+          const [now] = await tx
+            .select({ emails: siteFormSettings.notifyEmails })
+            .from(siteFormSettings)
+            .where(eq(siteFormSettings.siteId, delivery.siteId));
+          const state = now?.emails.includes(delivery.target) ? address!.state : 'removed';
+          if (state === 'waiting' || state === 'declined' || state === 'removed') {
+            const code = `address_${state}` as const;
+            await tx
+              .update(formDeliveries)
+              .set({
+                status: state === 'waiting' ? 'paused' : 'skipped',
+                lastError: heldBecause(code),
+                updatedAt: new Date(),
+              })
+              .where(eq(formDeliveries.id, delivery.id));
+            return { held: code };
+          }
+          const mail = formNotifyMail(address!.locale, {
+            siteName: site.name,
+            purpose: submission.purpose as PublishedForm['purpose'],
+            heading: submission.formHeading,
+            page: pagePath(submission.pageSlug),
+            lang: submission.lang,
+            receivedAt: submission.createdAt,
+            timeZone: site.org.timezone,
+            number: submission.id.slice(0, 8),
+            fields: submission.fields,
+            replyTo: submission.requesterEmail,
+            inbox: address!.member
+              ? `${getConfig().APP_BASE_URL}/app/${site.orgSlug}/sites/${delivery.siteId}/forms`
+              : null,
+            stop: addressLink(orgId, address!.id),
+          });
           const outboxId = await queueEmail(tx, {
             kind: 'form_notify',
             to: delivery.target,
-            subject: `【${siteName}】${purpose}がありました：${submission.formHeading}`,
-            text: [
-              `${siteName} の公開ページから${purpose}がありました。`,
-              '',
-              `フォーム：${submission.formHeading}（${pagePath(submission.pageSlug)}）`,
-              `受付日時：${fmtDate(submission.createdAt)}`,
-              `受付番号：${submission.id.slice(0, 8)}`,
-              '',
-              '--- 送信内容 ---',
-              ...lines,
-              '',
-              '受信一覧は管理画面のサイトの「フォーム」から確認できます。',
-            ].join('\n'),
+            replyTo: submission.requesterEmail,
+            ...mail,
           });
           await tx
             .update(formDeliveries)
@@ -139,16 +166,15 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
               updatedAt: new Date(),
             })
             .where(eq(formDeliveries.id, delivery.id));
+          return { sent: 'notify_email' };
         });
-        return { sent: 'notify_email' };
-      }
 
       if (delivery.channel === 'document_email') {
         const doc = settings?.documents[submission.sectionId];
         if (!doc) return skip('document_not_set', 'このフォームの資料が設定されていません');
         const origin = String(job.payload.origin ?? '');
         if (!/^https?:\/\/[^/]+$/.test(origin))
-          return skip('origin_missing', '公開サイトの URL が分からないため送れません');
+          return skip('origin_missing', '公開サイトのURLが分からないため送れません');
         const token = signToken(DOCUMENT_TOKEN, {
           s: submission.id,
           a: doc.assetId,
@@ -159,15 +185,12 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
           const outboxId = await queueEmail(tx, {
             kind: 'form_document',
             to: delivery.target,
-            subject: `【${siteName}】資料をお送りします`,
-            text: [
-              `${siteName} の資料請求を受け付けました。ありがとうございます。`,
-              '',
-              `下記のリンクから資料をダウンロードできます（${DOCUMENT_LINK_DAYS}日間有効）。`,
+            ...formDocumentMail(
+              submission.lang ?? 'ja',
+              site.name,
               `${origin}/_m/d/${token}`,
-              '',
-              'このメールに心当たりがない場合は、お手数ですが破棄してください。',
-            ].join('\n'),
+              DOCUMENT_LINK_DAYS,
+            ),
           });
           await tx
             .update(formDeliveries)
@@ -186,7 +209,7 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
 
       // webhook
       if (!settings?.webhookUrl || !settings.webhookSecretEnc)
-        return skip('webhook_not_set', 'CRM 連携が設定されていません');
+        return skip('webhook_not_set', 'CRM連携が設定されていません');
       if (settings.webhookPaused) {
         await update({ status: 'paused' });
         return { paused: true };
@@ -195,7 +218,7 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
         event: 'form.submitted',
         id: submission.id,
         submittedAt: submission.createdAt.toISOString(),
-        site: { id: submission.siteId, name: siteName },
+        site: { id: submission.siteId, name: site.name },
         form: {
           id: submission.sectionId,
           heading: submission.formHeading,
@@ -210,8 +233,8 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
       let res;
       try {
         res = await send(settings.webhookUrl, body, {
-          'x-mirai-event': 'form.submitted',
-          'x-mirai-signature': `t=${ts},v1=${webhookSignature(openSecret(settings.webhookSecretEnc), ts, body)}`,
+          'x-voxigon-event': 'form.submitted',
+          'x-voxigon-signature': `t=${ts},v1=${webhookSignature(openSecret(settings.webhookSecretEnc), ts, body)}`,
           // 受け手が再送を見分けられるように（同じ受信は同じ値）
           'idempotency-key': submission.id,
         });
@@ -233,12 +256,10 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
         return { sent: 'webhook', httpStatus: res.status };
       }
       const retryable = res.status >= 500 || res.status === 408 || res.status === 429;
-      return fail(
-        'webhook_http',
-        `CRM が ${res.status} を返しました${res.body ? `：${res.body.slice(0, 200)}` : ''}`,
-        retryable,
-        res.status,
-      );
+      return fail('webhook_http', `CRMが${res.status}を返しました`, retryable, {
+        httpStatus: res.status,
+        ...(res.body ? { detail: res.body.slice(0, 200) } : {}),
+      });
     },
   };
 }

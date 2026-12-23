@@ -19,7 +19,9 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { conflict, notFound } from '../errors';
+import { rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
+import { memberMail } from '../mail/members';
 import { recordAudit } from './audit';
 import { notifyOperators } from './billing';
 import { inOrg, requirePermission, type OrgContext } from './context';
@@ -33,15 +35,11 @@ export const SUPPORT_CATEGORIES = {
 } as const;
 
 const RequestId = z.string().regex(/^[A-Za-z0-9_-]{8,100}$/, '操作の識別子が不正です');
-const Body = z
-  .string()
-  .trim()
-  .min(1, '内容を入力してください')
-  .max(10_000, '内容は1万文字以内で入力してください');
+const Body = z.string().trim().min(1, rule('message_missing')).max(10_000, rule('message_long'));
 
 const CreateInput = z.object({
   category: z.enum(['billing', 'technical', 'account', 'other']),
-  subject: z.string().trim().min(1, '件名を入力してください').max(120, '件名は120文字以内です'),
+  subject: z.string().trim().min(1, rule('subject_missing')).max(120, rule('subject_long')),
   body: Body,
   requestId: RequestId,
 });
@@ -123,7 +121,7 @@ export async function createTicket(ctx: OrgContext, raw: unknown) {
         .select()
         .from(supportTickets)
         .where(and(eq(supportTickets.requestId, input.requestId), visibleTo(ctx)));
-      if (!same) throw conflict('request_id_conflict', 'この requestId は使われています');
+      if (!same) throw conflict('request_id_conflict', 'このrequestIdは使われています');
       return { ticket: same, created: false };
     }
     await tx.insert(supportMessages).values({
@@ -320,7 +318,7 @@ export async function opsReply(op: OperatorContext, ticketId: string, raw: unkno
     });
     const members = (cond: ReturnType<typeof eq>) =>
       tx
-        .select({ email: users.email, name: users.displayName })
+        .select({ email: users.email, name: users.displayName, uiLocale: users.uiLocale })
         .from(users)
         .innerJoin(memberships, eq(memberships.userId, users.id))
         .where(and(eq(memberships.orgId, t.orgId), cond));
@@ -331,9 +329,12 @@ export async function opsReply(op: OperatorContext, ticketId: string, raw: unkno
     for (const rcp of recipients)
       await queueEmail(tx, {
         to: rcp.email,
-        subject: `【${orgName}】問い合わせに返信しました：${t.subject}`,
-        text: `${rcp.name} 様\n\nお問い合わせ「${t.subject}」に運営チームから返信しました。\n\n${input.body}\n\n続けてのご質問は次の画面からどうぞ：${link}\n`,
         kind: 'support.replied',
+        ...memberMail('support.replied', rcp, orgName, {
+          about: t.subject,
+          answer: input.body,
+          url: link,
+        }),
       });
   });
   return opsGetTicket(op, ticketId);

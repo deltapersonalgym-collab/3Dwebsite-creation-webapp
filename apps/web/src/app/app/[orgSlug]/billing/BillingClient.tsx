@@ -1,79 +1,28 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { Dialog } from '@/components/Dialog';
+import { Meter } from '@/components/Meter';
+import { Notice } from '@/components/Notice';
+import {
+  IntervalSwitch,
+  PlanChange,
+  type BillingOverview,
+  type PlanChangePreview,
+} from '@/components/PlanChange';
+import { PlanPriceText, PlanValue } from '@/components/PlanSummary';
+import { SettingsSection } from '@/components/Settings';
+import { withParts } from '@/components/withParts';
 import { useFormat, useLocale, useT } from '@/i18n/client';
-import { formatNumber } from '@/i18n/format';
-import type { UiLocale } from '@/i18n/locales';
-import type { Translate } from '@/i18n/t';
+import { formatStorage } from '@/i18n/format';
+import { money, overLimitText, planLabel, planRows } from '@/i18n/plan-text';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import type { PlanChoice } from '@/lib/plan-choice';
+import { isPaidPlanKey, type BillingInterval, type PaidPlanKey } from '@/server/billing/plans';
 
-type PlanKey = 'free' | 'starter' | 'business';
-type State = 'unmanaged' | 'free' | 'active' | 'canceling' | 'past_due' | 'restricted' | 'ended';
-interface Limits {
-  sites: number;
-  customDomains: number;
-  members: number;
-  storageMb: number;
-  aiMonthlyBudgetYen: number;
-}
-interface Price {
-  amount: number;
-  currency: string;
-  interval: 'day' | 'week' | 'month' | 'year';
-  taxBehavior: 'inclusive' | 'exclusive' | 'unspecified';
-}
-export interface BillingOverview {
-  managed: boolean;
-  canManage: boolean;
-  account: {
-    state: State;
-    stateLabel: string;
-    plan: PlanKey;
-    planName: string;
-    source: 'stripe' | 'manual' | null;
-    limits: Limits;
-    canGrow: boolean;
-    readOnly: boolean;
-    servesPublicSites: boolean;
-    periodEnd: string | null;
-    graceUntil: string | null;
-    endedAt: string | null;
-    purgeAfter: string | null;
-    purged: boolean;
-    cancelAtPeriodEnd: boolean;
-    hasPaymentAccount: boolean;
-    syncedAt: string | null;
-  };
-  usage: { sites: number; customDomains: number; members: number; storageBytes: number };
-  retentionDays: number;
-  graceDays: number;
-  plans: {
-    key: PlanKey;
-    name: string;
-    description: string;
-    limits: Limits;
-    price: Price | null;
-    overLimits: string[];
-  }[];
-  /** 請求書を見られる（所有者・管理者。D-14） */
-  canViewInvoices: boolean;
-  /** 所有者・管理者以外には null（一覧・金額・リンクを返さない） */
-  invoices:
-    | {
-        id: string;
-        number: string | null;
-        status: string;
-        currency: string;
-        total: number;
-        amountPaid: number;
-        refundedAmount: number;
-        periodStart: string | null;
-        periodEnd: string | null;
-        issuedAt: string;
-        hostedInvoiceUrl: string | null;
-      }[]
-    | null;
-}
+type State = BillingOverview['account']['state'];
+const isUnpaid = (s: State) => s === 'past_due' || s === 'restricted';
 
 const STATE_BADGE: Record<State, string> = {
   unmanaged: '',
@@ -94,63 +43,14 @@ const INVOICE_STATUS = {
   draft: '',
 } as const;
 type InvoiceStatus = keyof typeof INVOICE_STATUS;
-const isInvoiceStatus = (s: string): s is InvoiceStatus => Object.hasOwn(INVOICE_STATUS, s);
+const isInvoiceStatus = (s: string | null): s is InvoiceStatus =>
+  !!s && Object.hasOwn(INVOICE_STATUS, s);
 
 /** 日付は日本時間で表示する（サーバーの描画と画面の表示で同じ日付にする） */
 function useDate() {
   const fmt = useFormat();
-  return (s: string | null) => (s ? fmt.dateTime(s, { style: 'long', dateOnly: true }) : '—');
-}
-
-function money(amount: number, currency: string, locale: UiLocale) {
-  // 円は最小単位が1円。そのほかの通貨は決済サービスの最小単位（1/100）で届く
-  const zeroDecimal = ['jpy', 'krw', 'vnd'].includes(currency.toLowerCase());
-  return formatNumber(zeroDecimal ? amount : amount / 100, locale, {
-    style: 'currency',
-    currency: currency.toUpperCase(),
-  });
-}
-
-function priceText(p: Price, t: Translate, locale: UiLocale) {
-  return t(`org.billing.price.${p.taxBehavior}`, {
-    amount: money(p.amount, p.currency, locale),
-    interval: t(`org.billing.interval.${p.interval}`),
-  });
-}
-
-/** 文言の中の差し込み位置で分け、そこに要素（強調・リンク）を置けるようにする（語順が言語ごとに違うため） */
-const SLOT = '\u0000';
-function withSlot(text: string, node: ReactNode) {
-  const i = text.indexOf(SLOT);
-  if (i < 0) return text;
-  return (
-    <>
-      {text.slice(0, i)}
-      {node}
-      {text.slice(i + SLOT.length)}
-    </>
-  );
-}
-
-/** 今の利用量で収まらない項目（サーバーの overLimits と同じ判定。表示を利用者の言語にするため画面で組み立てる） */
-function overLimitItems(t: Translate, l: Limits, usage: BillingOverview['usage']): string[] {
-  const over: string[] = [];
-  if (usage.sites > l.sites)
-    over.push(t('org.billing.over.sites', { used: usage.sites, max: l.sites }));
-  if (usage.customDomains > l.customDomains)
-    over.push(
-      t('org.billing.over.customDomains', { used: usage.customDomains, max: l.customDomains }),
-    );
-  if (usage.members > l.members)
-    over.push(t('org.billing.over.members', { used: usage.members, max: l.members }));
-  if (usage.storageBytes > l.storageMb * 1024 * 1024)
-    over.push(
-      t('org.billing.over.storage', {
-        used: Math.ceil(usage.storageBytes / 1024 / 1024),
-        max: l.storageMb,
-      }),
-    );
-  return over;
+  return (s: string | null, style: 'medium' | 'long' = 'long') =>
+    s ? fmt.dateTime(s, { style, dateOnly: true }) : '—';
 }
 
 const mb = (bytes: number) => Math.ceil(bytes / 1024 / 1024);
@@ -164,36 +64,35 @@ function UsageRow({
   label: string;
   used: number;
   max: number;
-  unit: 'count' | 'people' | 'mb' | 'yen';
+  unit: 'count' | 'people' | 'storage' | 'yen';
 }) {
   const t = useT();
+  const locale = useLocale();
   if (max === 0 && used === 0) {
-    // プランの対象外（例：無料プランの独自ドメイン）。上限に達したようには見せない
+    // プランの対象外（例：Free プランの独自ドメイン）。上限に達したようには見せない
     return (
       <tr>
         <th scope="row">{label}</th>
-        <td className="adm-muted">{t('org.billing.usage.notInPlan')}</td>
+        <td>
+          <span className="adm-muted">{t('org.billing.usage.notInPlan')}</span>
+        </td>
       </tr>
     );
   }
-  const over = used >= max;
-  const amount = (n: number) => t(`org.billing.unit.${unit}`, { n });
+  const amount = (n: number) =>
+    unit === 'storage' ? formatStorage(n, locale) : t(`org.billing.unit.${unit}`, { n });
+  const limit = t('org.billing.usage.limit', { max: amount(max) });
   return (
     <tr>
       <th scope="row">{label}</th>
       <td>
-        <span className={over ? 'billing__over' : undefined}>{amount(used)}</span>{' '}
-        <span className="adm-muted">{t('org.billing.usage.limit', { max: amount(max) })}</span>
-        <meter
-          className="billing__meter"
-          min={0}
-          max={Math.max(max, 1)}
-          value={Math.min(used, Math.max(max, 1))}
-          // 8割を超えたら注意（黄）、上限に達したら赤。文字の色（billing__over）とそろえる
-          optimum={0}
-          low={Math.max(max, 1) * 0.8}
-          high={Math.max(max, 1) * 0.999}
-          aria-label={t('org.billing.usage.meter', { label })}
+        <span className={used > max ? 'billing__over' : undefined}>{amount(used)}</span>
+        <span className="adm-muted">{limit}</span>
+        <Meter
+          label={t('org.billing.usage.meter', { label })}
+          value={used}
+          max={max}
+          text={`${amount(used)} ${limit}`}
         />
       </td>
     </tr>
@@ -201,49 +100,156 @@ function UsageRow({
 }
 
 /** 契約の状態ごとの説明（公開サイト・管理画面がどうなっているか） */
-function StateExplanation({ o }: { o: BillingOverview }) {
+function StateExplanation({ o, orgSlug }: { o: BillingOverview; orgSlug: string }) {
   const t = useT();
   const date = useDate();
   const a = o.account;
   switch (a.state) {
     case 'unmanaged':
-      return <p className="adm-muted">{t('org.billing.explain.unmanaged')}</p>;
+      return <p>{t('org.billing.explain.unmanaged')}</p>;
     case 'free':
       return <p>{t('org.billing.explain.free')}</p>;
     case 'active':
-      return a.source === 'manual' ? (
-        <p>{t('org.billing.explain.manual')}</p>
+      if (a.source === 'manual')
+        return (
+          <p>
+            {withParts(t('org.billing.explain.manual'), {
+              link: <a href={`/app/${orgSlug}/support`}>{t('org.billing.manualNoteLink')}</a>,
+            })}
+          </p>
+        );
+      return a.scheduled ? (
+        <p>
+          {t('org.billing.explain.scheduled', {
+            date: date(a.scheduled.at),
+            plan: planLabel(t, a.scheduled.plan, a.scheduled.interval),
+          })}
+        </p>
       ) : (
         <p>{t('org.billing.explain.active', { date: date(a.periodEnd) })}</p>
       );
     case 'canceling':
-      return <p>{t('org.billing.explain.canceling', { date: date(a.periodEnd) })}</p>;
+      return (
+        <p>
+          {t(
+            a.freeAfterEnd ? 'org.billing.explain.cancelingFree' : 'org.billing.explain.canceling',
+            {
+              date: date(a.periodEnd),
+            },
+          )}
+        </p>
+      );
     case 'past_due':
-      return (
-        <div role="alert" className="adm-alert adm-alert--warn">
-          {t('org.billing.explain.pastDue', { date: date(a.graceUntil) })}
-        </div>
-      );
+      return <p role="alert">{t('org.billing.explain.pastDue', { date: date(a.graceUntil) })}</p>;
     case 'restricted':
-      return (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {t('org.billing.explain.restricted')}
-        </div>
-      );
+      return <p role="alert">{t('org.billing.explain.restricted')}</p>;
     case 'ended':
       return a.purged ? (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {t('org.billing.explain.purged')}
-        </div>
+        <p role="alert">{t('org.billing.explain.purged')}</p>
       ) : (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {withSlot(
-            t('org.billing.explain.ended', { endedAt: date(a.endedAt), purgeAfter: SLOT }),
-            <strong>{date(a.purgeAfter)}</strong>,
-          )}
-        </div>
+        <p role="alert">
+          {withParts(t('org.billing.explain.ended', { endedAt: date(a.endedAt) }), {
+            purgeAfter: <strong>{date(a.purgeAfter)}</strong>,
+          })}
+        </p>
       );
   }
+}
+
+/**
+ * Cancel at the end of the period, or change what happens after it. The owner chooses between continuing on Free and
+ * leaving, because leaving takes the public sites offline and deletes the data later.
+ */
+function CancelDialog({
+  o,
+  busy,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  o: BillingOverview;
+  busy: boolean;
+  error: string | null;
+  onConfirm: (continueFree: boolean) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const date = useDate();
+  const a = o.account;
+  const scheduled = a.state === 'canceling';
+  const over = o.plans.find((p) => p.key === 'free')?.overLimits ?? [];
+  const [free, setFree] = useState(scheduled ? a.freeAfterEnd : over.length === 0);
+  return (
+    <Dialog
+      title={t(scheduled ? 'org.billing.cancel.change' : 'org.billing.cancel.title')}
+      locked={busy}
+      onClose={onClose}
+    >
+      <form
+        className="adm-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onConfirm(free);
+        }}
+      >
+        {error && <p role="alert">{error}</p>}
+        {!scheduled && (
+          <p className="adm-dialog__text">
+            {t('org.billing.cancel.until', { date: date(a.periodEnd) })}
+            {a.scheduled && ` ${t('org.billing.cancel.dropsChange')}`}
+          </p>
+        )}
+        <fieldset className="adm-choices">
+          <legend>{t('org.billing.cancel.after')}</legend>
+          <label className="adm-choice">
+            <input
+              type="radio"
+              name="after"
+              checked={free}
+              disabled={busy || over.length > 0}
+              onChange={() => setFree(true)}
+              aria-labelledby="cancel-free"
+              aria-describedby="cancel-free-note"
+            />
+            <span id="cancel-free">{t('org.billing.cancel.free')}</span>
+            <small id="cancel-free-note">
+              {over.length > 0
+                ? t('org.billing.cancel.freeBlocked', { items: overLimitText(t, locale, over) })
+                : t('org.billing.cancel.freeNote')}
+            </small>
+          </label>
+          <label className="adm-choice">
+            <input
+              type="radio"
+              name="after"
+              checked={!free}
+              disabled={busy}
+              onChange={() => setFree(false)}
+              aria-labelledby="cancel-end"
+              aria-describedby="cancel-end-note"
+            />
+            <span id="cancel-end">{t('org.billing.cancel.end')}</span>
+            <small id="cancel-end-note">
+              {t('org.billing.cancel.endNote', { days: o.retentionDays })}
+            </small>
+          </label>
+        </fieldset>
+        <div className="adm-actions">
+          <button
+            type="submit"
+            className={`adm-btn ${scheduled || free ? 'adm-btn--primary' : 'adm-btn--danger'}`}
+            disabled={busy}
+          >
+            {t(scheduled ? 'org.billing.cancel.save' : 'org.billing.cancel.confirm')}
+          </button>
+          <button type="button" className="adm-btn" disabled={busy} onClick={onClose}>
+            {t(scheduled ? 'common.cancel' : 'org.billing.cancel.keep')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
 }
 
 export function BillingClient({
@@ -251,25 +257,59 @@ export function BillingClient({
   orgSlug,
   initial,
   aiUsedYen,
+  chosen,
 }: {
   orgId: string;
   orgSlug: string;
   initial: BillingOverview;
   aiUsedYen: number;
+  /** What the person chose on the pricing page */
+  chosen: PlanChoice | null;
 }) {
   const t = useT();
   const locale = useLocale();
   const date = useDate();
-  const planName = (key: PlanKey) => t(`org.billing.plans.${key}.name`);
+  const router = useRouter();
   const [o, setO] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string } | null>(
     null,
   );
+  const [interval, setInterval] = useState<BillingInterval>(
+    chosen?.every ?? initial.account.interval ?? 'month',
+  );
+  const [dialog, setDialog] = useState<
+    { kind: 'cancel' } | { kind: 'change'; plan: PaidPlanKey; interval: BillingInterval } | null
+  >(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const base = `/api/v1/orgs/${orgId}/billing`;
   const a = o.account;
 
-  const reload = async () => setO(await apiFetch<BillingOverview>(base));
+  /** The notice above every page comes from the server, which draws it again */
+  const take = (now: BillingOverview) => {
+    setO(now);
+    router.refresh();
+  };
+  const reload = async () => take(await apiFetch<BillingOverview>(base));
+
+  /** The customer may have chosen another card. It pays the latest invoice right away, so say how that went */
+  async function backFromPortal() {
+    setBusy('portal-return');
+    try {
+      const now = await apiFetch<BillingOverview>(`${base}/refresh`, { body: {} });
+      take(now);
+      if (!isUnpaid(initial.account.state)) return;
+      if (isUnpaid(now.account.state)) {
+        setMessage({ kind: 'warn', text: t('org.billing.stillUnpaid') });
+      } else {
+        setMessage({ kind: 'ok', text: t('org.billing.paymentConfirmed') });
+      }
+    } catch {
+      // The page shows the last known state, and the notification of the payment service will change it
+    } finally {
+      setBusy(null);
+    }
+  }
 
   // 決済画面から戻ったとき：通知を待たずに契約を取り直す
   const returned = useRef(false);
@@ -277,6 +317,11 @@ export function BillingClient({
     if (returned.current) return;
     returned.current = true;
     const q = new URLSearchParams(window.location.search);
+    if (q.get('portal') === 'return') {
+      window.history.replaceState(null, '', `/app/${orgSlug}/billing`);
+      void backFromPortal();
+      return;
+    }
     const result = q.get('checkout');
     if (!result) return;
     window.history.replaceState(null, '', `/app/${orgSlug}/billing`);
@@ -308,6 +353,11 @@ export function BillingClient({
       .finally(() => setBusy(null));
   }, []);
 
+  const plans = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (chosen) plans.current?.scrollIntoView();
+  }, [chosen]);
+
   // 決済画面から「戻る」で戻ったとき（ページが復元される）：準備中の表示を解く
   useEffect(() => {
     const onShow = (e: PageTransitionEvent) => {
@@ -334,37 +384,75 @@ export function BillingClient({
     }
   }
 
-  const checkout = (plan: PlanKey) =>
+  const checkout = (plan: PaidPlanKey, every: BillingInterval) =>
     act(`checkout:${plan}`, async () => {
-      const r = await apiFetch<{ url: string }>(`${base}/checkout`, { body: { plan } });
+      const r = await apiFetch<{ url: string }>(`${base}/checkout`, {
+        body: { plan, interval: every },
+      });
       window.location.assign(r.url);
       return null;
     });
 
-  const change = (plan: PlanKey, name: string) =>
-    act(`change:${plan}`, async () => {
-      if (!window.confirm(t('org.billing.changeConfirm', { plan: name }))) return null;
-      setO(
-        await apiFetch<BillingOverview>(`${base}/plan`, {
-          body: { plan, requestId: crypto.randomUUID() },
-        }),
-      );
-      return t('org.billing.changed', { plan: name });
+  const changed = (
+    to: { plan: PaidPlanKey; interval: BillingInterval },
+    overview: BillingOverview,
+    change: PlanChangePreview | null,
+  ) => {
+    take(overview);
+    setDialog(null);
+    const plan = planLabel(t, to.plan, to.interval);
+    if (change)
+      setMessage({
+        kind: 'ok',
+        text:
+          change.mode === 'immediate'
+            ? t('org.billing.changed', { plan })
+            : t('org.billing.change.scheduled', { plan, date: date(change.effectiveAt) }),
+      });
+  };
+
+  const withdrawChange = () =>
+    act('withdraw', async () => {
+      take(await apiFetch<BillingOverview>(`${base}/plan`, { method: 'DELETE' }));
+      return t('org.billing.change.withdrawn');
     });
 
-  const cancel = (on: boolean) =>
-    act(on ? 'cancel' : 'resume', async () => {
-      if (
-        on &&
-        !window.confirm(
-          t('org.billing.cancelConfirm', { date: date(a.periodEnd), days: o.retentionDays }),
-        )
-      )
-        return null;
-      setO(await apiFetch<BillingOverview>(`${base}/cancel`, { body: { cancel: on } }));
-      return on
-        ? t('org.billing.cancelScheduled', { date: date(a.periodEnd) })
-        : t('org.billing.cancelWithdrawn');
+  /** Schedule the cancellation, or change what happens after a scheduled one. Errors stay in the dialog */
+  async function cancel(continueFree: boolean) {
+    const again = a.state === 'canceling';
+    setBusy('cancel');
+    setDialogError(null);
+    setMessage(null);
+    try {
+      const overview = await apiFetch<BillingOverview>(`${base}/cancel`, {
+        body: { cancel: true, continueFree },
+      });
+      take(overview);
+      setDialog(null);
+      setMessage({
+        kind: 'ok',
+        text: again
+          ? t('org.billing.cancel.saved')
+          : t('org.billing.cancelScheduled', { date: date(overview.account.periodEnd) }),
+      });
+    } catch (e) {
+      setDialogError(e instanceof ApiError ? e.message : t('org.billing.failed'));
+      if (e instanceof ApiError && e.status !== 0) await reload().catch(() => null);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const resume = () =>
+    act('resume', async () => {
+      take(await apiFetch<BillingOverview>(`${base}/cancel`, { body: { cancel: false } }));
+      return t('org.billing.cancelWithdrawn');
+    });
+
+  const continueFree = () =>
+    act('free', async () => {
+      take(await apiFetch<BillingOverview>(`${base}/free`, { body: {} }));
+      return t('org.billing.continuedFree');
     });
 
   const portal = () =>
@@ -378,48 +466,61 @@ export function BillingClient({
   const manual = a.source === 'manual';
   const canAct = o.managed && o.canManage && !manual && !a.purged;
   const limits = a.limits;
+  const unpaid = isUnpaid(a.state);
+  const yearly = o.plans.some((p) => p.prices && p.prices.year.state !== 'not_offered');
+  const freeOver = o.plans.find((p) => p.key === 'free')?.overLimits ?? [];
+
+  // Without a running contract the state says it all
+  const title = ['unmanaged', 'free', 'ended'].includes(a.state)
+    ? null
+    : planLabel(t, a.plan, paid ? a.interval : null);
+  const state = t(`org.billing.stateLabel.${a.state}`);
+  const openCancel = () => {
+    setDialogError(null);
+    setMessage(null);
+    setDialog({ kind: 'cancel' });
+  };
+  /** The plan to go to first. The others are as good, but a page has one main action */
+  const mainOffer =
+    chosen?.plan ?? (paid ? undefined : o.plans.find((p) => isPaidPlanKey(p.key))?.key);
+  const offer = (key: string) => `adm-btn ${key === mainOffer ? 'adm-btn--primary' : ''}`.trim();
 
   return (
-    <div className="adm-stack">
-      {message && (
-        <div
-          role={message.kind === 'error' ? 'alert' : 'status'}
-          className={`adm-alert adm-alert--${message.kind}`}
-        >
-          {message.text}
-        </div>
-      )}
-      {busy === 'confirm' && (
-        <div role="status" className="adm-alert adm-alert--warn">
-          {t('org.billing.confirming')}
-        </div>
+    <>
+      {message && <Notice kind={message.kind}>{message.text}</Notice>}
+      {busy === 'confirm' && <Notice kind="warn">{t('org.billing.confirming')}</Notice>}
+      {busy === 'portal-return' && unpaid && (
+        <Notice kind="warn">{t('org.billing.checkingPayment')}</Notice>
       )}
 
-      <section className="adm-card adm-stack" aria-labelledby="billing-current">
-        <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-          <h2 id="billing-current" className="adm-h2" style={{ margin: 0 }}>
-            {t('org.billing.current')}
-          </h2>
-          <span className={`adm-badge ${STATE_BADGE[a.state]}`} data-testid="billing-state">
-            {t(`org.billing.stateLabel.${a.state}`)}
-          </span>
-        </div>
-        {o.managed && (
-          <p style={{ margin: 0 }}>
-            {withSlot(
-              t('org.billing.plan', { plan: SLOT }),
-              <strong data-testid="billing-plan">
-                {a.state === 'ended' ? t('org.billing.noPlanEnded') : planName(a.plan)}
-              </strong>,
-            )}
-            {manual && <span className="adm-badge"> {t('org.billing.manualBadge')}</span>}
+      <SettingsSection title={t('org.billing.current')}>
+        <p className="billing__state">
+          {title && <strong data-testid="billing-plan">{title}</strong>}
+          {title ? (
+            <span className={`adm-badge ${STATE_BADGE[a.state]}`} data-testid="billing-state">
+              {state}
+            </span>
+          ) : (
+            <strong data-testid="billing-state">{state}</strong>
+          )}
+        </p>
+        <StateExplanation o={o} orgSlug={orgSlug} />
+        {o.managed && !o.canManage && <p className="adm-muted">{t('org.billing.ownerOnly')}</p>}
+        {canAct && a.state === 'ended' && (
+          <p>
+            {freeOver.length > 0
+              ? t('org.billing.continueFreeBlocked', { items: overLimitText(t, locale, freeOver) })
+              : t('org.billing.continueFreeNote')}
           </p>
         )}
-        <StateExplanation o={o} />
-        {o.managed && !o.canManage && <p className="adm-muted">{t('org.billing.ownerOnly')}</p>}
-        {canAct && (
-          <div className="adm-row">
-            {(a.state === 'past_due' || a.state === 'restricted') && (
+        {canAct && a.state !== 'free' && (
+          <div className="adm-actions">
+            {a.state === 'ended' && freeOver.length === 0 && (
+              <button className="adm-btn" disabled={!!busy} onClick={() => void continueFree()}>
+                {t('org.billing.continueFree')}
+              </button>
+            )}
+            {unpaid && (
               <button
                 className="adm-btn adm-btn--primary"
                 disabled={!!busy}
@@ -429,37 +530,39 @@ export function BillingClient({
               </button>
             )}
             {a.state === 'canceling' && (
-              <button
-                className="adm-btn adm-btn--primary"
-                disabled={!!busy}
-                onClick={() => void cancel(false)}
-              >
-                {t('org.billing.resume')}
+              <>
+                <button
+                  className="adm-btn adm-btn--primary"
+                  disabled={!!busy}
+                  onClick={() => void resume()}
+                >
+                  {t('org.billing.resume')}
+                </button>
+                <button className="adm-btn" disabled={!!busy} onClick={openCancel}>
+                  {t('org.billing.cancel.change')}
+                </button>
+              </>
+            )}
+            {a.scheduled && a.state === 'active' && (
+              <button className="adm-btn" disabled={!!busy} onClick={() => void withdrawChange()}>
+                {t('org.billing.change.withdraw')}
               </button>
             )}
-            {a.hasPaymentAccount && a.state !== 'past_due' && a.state !== 'restricted' && (
+            {a.hasPaymentAccount && !unpaid && (
               <button className="adm-btn" disabled={!!busy} onClick={() => void portal()}>
                 {t('org.billing.portal')}
               </button>
             )}
-            {(a.state === 'active' || a.state === 'past_due' || a.state === 'restricted') && (
-              <button
-                className="adm-btn adm-btn--danger"
-                disabled={!!busy}
-                onClick={() => void cancel(true)}
-              >
-                {t('org.billing.cancelAtPeriodEnd')}
-              </button>
-            )}
           </div>
         )}
-      </section>
+      </SettingsSection>
 
       {o.managed && (
-        <section className="adm-card" aria-labelledby="billing-usage">
-          <h2 id="billing-usage" className="adm-h2">
-            {t('org.billing.usage.heading')}
-          </h2>
+        <SettingsSection
+          title={t('org.billing.usage.heading')}
+          // It says that editing goes on, which is not so after the end of a contract
+          help={a.readOnly ? undefined : t('org.billing.usage.note')}
+        >
           <table className="adm-table billing__usage">
             <tbody>
               <UsageRow
@@ -484,151 +587,167 @@ export function BillingClient({
                 label={t('org.billing.usage.storage')}
                 used={mb(o.usage.storageBytes)}
                 max={limits.storageMb}
-                unit="mb"
+                unit="storage"
               />
-              <UsageRow
-                label={t('org.billing.usage.ai')}
-                used={Math.ceil(aiUsedYen)}
-                max={limits.aiMonthlyBudgetYen}
-                unit="yen"
-              />
+              {limits.aiMonthlyBudgetYen !== null && (
+                <UsageRow
+                  label={t('org.billing.usage.ai')}
+                  used={Math.ceil(aiUsedYen)}
+                  max={limits.aiMonthlyBudgetYen}
+                  unit="yen"
+                />
+              )}
             </tbody>
           </table>
-          <p className="adm-muted" style={{ marginBottom: 0 }}>
-            {t('org.billing.usage.note')}
-          </p>
-        </section>
+        </SettingsSection>
       )}
 
       {o.managed && (
-        <section aria-labelledby="billing-plans" className="adm-stack">
-          <h2 id="billing-plans" className="adm-h2" style={{ margin: 0 }}>
-            {t('org.billing.plansHeading')}
-          </h2>
-          <ul className="billing__plans">
-            {o.plans.map((p) => {
-              const current = p.key === a.plan && a.state !== 'ended';
-              const paidPlan = p.key !== 'free';
-              const name = planName(p.key);
-              const over = overLimitItems(t, p.limits, o.usage);
-              return (
-                <li
-                  key={p.key}
-                  className={`adm-card adm-stack billing__plan${current ? ' billing__plan--current' : ''}`}
-                  data-testid={`plan-${p.key}`}
-                >
-                  <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-                    <h3 className="adm-h2" style={{ margin: 0 }}>
-                      {name}
-                    </h3>
-                    {current && (
-                      <span className="adm-badge adm-badge--ok">{t('org.billing.inUse')}</span>
-                    )}
-                  </div>
-                  <p className="billing__price">
-                    {!paidPlan
-                      ? t('org.billing.freePrice')
-                      : p.price
-                        ? priceText(p.price, t, locale)
-                        : t('org.billing.priceUnavailable')}
-                  </p>
-                  <p className="adm-muted" style={{ margin: 0 }}>
-                    {t(`org.billing.plans.${p.key}.description`)}
-                  </p>
-                  <ul className="billing__limits">
-                    <li>{t('org.billing.limits.sites', { n: p.limits.sites })}</li>
-                    <li>
-                      {p.limits.customDomains === 0
-                        ? t('org.billing.limits.domainsNone')
-                        : t('org.billing.limits.domains', { n: p.limits.customDomains })}
-                    </li>
-                    <li>{t('org.billing.limits.members', { n: p.limits.members })}</li>
-                    <li>{t('org.billing.limits.storage', { gb: p.limits.storageMb / 1000 })}</li>
-                    <li>{t('org.billing.limits.ai', { yen: p.limits.aiMonthlyBudgetYen })}</li>
-                  </ul>
-                  {canAct && paidPlan && !current && p.overLimits.length > 0 && paid && (
-                    <p className="adm-muted" style={{ margin: 0 }}>
-                      {t('org.billing.overLimits', {
-                        // 画面の判定と数が合わないとき（サーバーに新しい項目が増えた等）はサーバーの文言を出す
-                        items: (over.length === p.overLimits.length ? over : p.overLimits).join(
-                          t('org.billing.listSeparator'),
-                        ),
-                      })}
-                    </p>
-                  )}
-                  {canAct && paidPlan && !paid && (
-                    <button
-                      className="adm-btn adm-btn--primary"
-                      disabled={!!busy || !p.price}
-                      onClick={() => void checkout(p.key)}
-                    >
-                      {busy === `checkout:${p.key}`
-                        ? t('org.billing.preparingCheckout')
-                        : t('org.billing.subscribe', { plan: name })}
-                    </button>
-                  )}
-                  {canAct && paidPlan && paid && !current && (
-                    <button
-                      className="adm-btn"
-                      disabled={
-                        !!busy ||
-                        !p.price ||
-                        p.overLimits.length > 0 ||
-                        a.state === 'past_due' ||
-                        a.state === 'restricted'
-                      }
-                      onClick={() => void change(p.key, name)}
-                    >
-                      {busy === `change:${p.key}`
-                        ? t('org.billing.changing')
-                        : t('org.billing.changeTo', { plan: name })}
-                    </button>
-                  )}
-                  {canAct && !paidPlan && a.state === 'active' && (
-                    <p className="adm-muted" style={{ margin: 0 }}>
-                      {t('org.billing.freeDowngrade')}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {manual && (
-            <p className="adm-muted">
-              {withSlot(
-                t('org.billing.manualNote', { link: SLOT }),
-                <a href={`/app/${orgSlug}/support`}>{t('org.billing.manualNoteLink')}</a>,
+        <section className="billing__compare" aria-labelledby="billing-plans" ref={plans}>
+          <div className="billing__grid">
+            <div className="billing__compare-head">
+              <h2 id="billing-plans" className="adm-h2">
+                {t('org.billing.plansHeading')}
+              </h2>
+              {yearly && (
+                <IntervalSwitch value={interval} onChange={setInterval} disabled={!!busy} />
               )}
-            </p>
-          )}
-          <p className="adm-muted" style={{ margin: 0 }}>
-            {t('org.billing.paymentNote', { retention: o.retentionDays, grace: o.graceDays })}
-          </p>
+              {canAct && (a.state === 'canceling' || unpaid) && (
+                <p className="adm-muted">
+                  {t(
+                    unpaid
+                      ? 'org.billing.changeBlocked.unpaid'
+                      : 'org.billing.changeBlocked.canceling',
+                  )}
+                </p>
+              )}
+            </div>
+            <ul className="billing__plans">
+              {o.plans.map((p) => {
+                const inUse = p.key === a.plan && a.state !== 'ended';
+                const buyable = isPaidPlanKey(p.key) ? p.key : null;
+                // A plan without a yearly price keeps its monthly one when "yearly" is chosen
+                const every: BillingInterval =
+                  p.prices?.[interval].state === 'not_offered' ? 'month' : interval;
+                const available = p.prices?.[every].state === 'available';
+                const sameInterval = !paid || manual || (a.interval ?? 'month') === every;
+                const scheduled = a.scheduled?.plan === p.key && a.scheduled.interval === every;
+                return (
+                  <li
+                    key={p.key}
+                    className="billing__plan"
+                    data-current={inUse || undefined}
+                    data-testid={`plan-${p.key}`}
+                  >
+                    <h3 className="adm-h2">{p.name}</h3>
+                    <p>{t(`org.billing.plans.${p.key}.description`)}</p>
+                    <div>
+                      <PlanPriceText plan={p} interval={every} />
+                      {buyable && yearly && interval !== every && (
+                        <p className="billing__price">{t('org.billing.monthlyOnly')}</p>
+                      )}
+                    </div>
+                    <div className="billing__action">
+                      {inUse && (
+                        <span className="adm-badge adm-badge--ok">
+                          {a.interval && paid
+                            ? t('org.billing.inUseInterval', {
+                                interval: t(`org.billing.intervalName.${a.interval}`),
+                              })
+                            : t('org.billing.inUse')}
+                        </span>
+                      )}
+                      {scheduled && (
+                        <span className="adm-badge adm-badge--accent">
+                          {t('org.billing.scheduledPlan')}
+                        </span>
+                      )}
+                      {canAct && buyable && !paid && (
+                        <button
+                          className={offer(p.key)}
+                          disabled={!!busy || !available}
+                          onClick={() => void checkout(buyable, every)}
+                        >
+                          {busy === `checkout:${p.key}`
+                            ? t('org.billing.preparingCheckout')
+                            : t('org.billing.subscribe', { plan: p.name })}
+                        </button>
+                      )}
+                      {canAct && buyable && paid && !(inUse && sameInterval) && !scheduled && (
+                        <button
+                          className={offer(p.key)}
+                          disabled={
+                            !!busy ||
+                            !available ||
+                            unpaid ||
+                            a.state === 'canceling' ||
+                            (!inUse && p.overLimits.length > 0)
+                          }
+                          onClick={() => {
+                            setMessage(null);
+                            setDialog({ kind: 'change', plan: buyable, interval: every });
+                          }}
+                        >
+                          {inUse
+                            ? t(`org.billing.changeInterval.${every}`)
+                            : t('org.billing.changeTo', { plan: p.name })}
+                        </button>
+                      )}
+                      {canAct && p.key === 'free' && a.state === 'active' && (
+                        <button className="adm-btn" disabled={!!busy} onClick={openCancel}>
+                          {t('org.billing.changeTo', { plan: p.name })}
+                        </button>
+                      )}
+                      {p.key === 'enterprise' && !inUse && (
+                        <a className="adm-btn" href="/enterprise">
+                          {t('org.billing.contact')}
+                        </a>
+                      )}
+                      {canAct && buyable && paid && !inUse && p.overLimits.length > 0 && (
+                        <span>
+                          {t('org.billing.overLimits', {
+                            items: overLimitText(t, locale, p.overLimits),
+                          })}
+                        </span>
+                      )}
+                    </div>
+                    <dl className="billing__rows">
+                      {planRows(t, locale, p, { agreed: inUse }).map((r) => (
+                        <div key={r.key}>
+                          <dt>{r.name}</dt>
+                          <dd>
+                            <PlanValue value={r.value} />
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </section>
       )}
 
       {o.managed && (
-        <section className="adm-card" aria-labelledby="billing-invoices">
-          <h2 id="billing-invoices" className="adm-h2">
-            {t('org.billing.invoices')}
-          </h2>
+        <SettingsSection title={t('org.billing.invoices')} list>
           {!o.invoices ? (
-            <p className="adm-muted" style={{ margin: 0 }} data-testid="invoices-restricted">
+            <p className="adm-muted" data-testid="invoices-restricted">
               {t('org.billing.invoicesRestricted')}
             </p>
           ) : o.invoices.length === 0 ? (
-            <p className="adm-muted" style={{ margin: 0 }}>
-              {t('org.billing.noInvoices')}
-            </p>
+            <p className="adm-muted">{t('org.billing.noInvoices')}</p>
           ) : (
-            <table className="adm-table ext-table">
+            <table className="adm-table adm-table--stack">
               <thead>
                 <tr>
                   <th>{t('org.billing.colIssued')}</th>
                   <th>{t('org.billing.colNumber')}</th>
-                  <th>{t('org.billing.colAmount')}</th>
                   <th>{t('org.billing.colStatus')}</th>
-                  <th />
+                  <th className="adm-num">{t('org.billing.colAmount')}</th>
+                  <th>
+                    <span className="vx-visually-hidden">{t('org.billing.colDocument')}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -641,22 +760,26 @@ export function BillingClient({
                     : { label: i.status, cls: '' };
                   return (
                     <tr key={i.id}>
-                      <td data-label={t('org.billing.colIssued')}>{date(i.issuedAt)}</td>
-                      <td data-label={t('org.billing.colNumber')}>{i.number ?? '—'}</td>
-                      <td data-label={t('org.billing.colAmount')}>
-                        {money(i.total, i.currency, locale)}
-                        {i.refundedAmount > 0 && (
-                          <span className="adm-muted">
-                            {t('org.billing.refunded', {
-                              amount: money(i.refundedAmount, i.currency, locale),
-                            })}
-                          </span>
-                        )}
+                      <td className="adm-nowrap" data-label={t('org.billing.colIssued')}>
+                        {date(i.issuedAt, 'medium')}
                       </td>
+                      <td data-label={t('org.billing.colNumber')}>{i.number ?? '—'}</td>
                       <td data-label={t('org.billing.colStatus')}>
                         <span className={`adm-badge ${s.cls}`}>{s.label}</span>
                       </td>
-                      <td>
+                      <td className="adm-num" data-label={t('org.billing.colAmount')}>
+                        <span>
+                          {money(i.total, i.currency, locale)}
+                          {i.refundedAmount > 0 && (
+                            <span className="adm-muted">
+                              {t('org.billing.refunded', {
+                                amount: money(i.refundedAmount, i.currency, locale),
+                              })}
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="adm-table__actions">
                         {i.hostedInvoiceUrl && (
                           <a href={i.hostedInvoiceUrl} target="_blank" rel="noreferrer noopener">
                             {t('org.billing.viewInvoice')}
@@ -669,8 +792,48 @@ export function BillingClient({
               </tbody>
             </table>
           )}
-        </section>
+        </SettingsSection>
       )}
-    </div>
+
+      {o.managed && (
+        <SettingsSection title={t('org.billing.paymentHeading')}>
+          <p className="adm-muted">{t('org.billing.paymentNote', { grace: o.graceDays })}</p>
+          <p className="adm-muted">{t('org.billing.cancelNote', { retention: o.retentionDays })}</p>
+          {canAct && (a.state === 'active' || unpaid) && (
+            <button className="adm-btn" disabled={!!busy} onClick={openCancel}>
+              {t('org.billing.cancelAtPeriodEnd')}
+            </button>
+          )}
+        </SettingsSection>
+      )}
+
+      {dialog?.kind === 'cancel' && (
+        <CancelDialog
+          o={o}
+          busy={busy === 'cancel'}
+          error={dialogError}
+          onConfirm={(free) => void cancel(free)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'change' && (
+        <Dialog
+          title={t('org.billing.change.title', {
+            plan: planLabel(t, dialog.plan, dialog.interval),
+          })}
+          locked={busy === 'change'}
+          onClose={() => setDialog(null)}
+        >
+          <PlanChange
+            orgId={orgId}
+            plan={dialog.plan}
+            interval={dialog.interval}
+            onDone={(overview, change) => changed(dialog, overview, change)}
+            onKeep={() => setDialog(null)}
+            onBusy={(on) => setBusy(on ? 'change' : null)}
+          />
+        </Dialog>
+      )}
+    </>
   );
 }

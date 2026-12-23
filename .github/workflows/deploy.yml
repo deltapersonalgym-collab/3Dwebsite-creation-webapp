@@ -1,0 +1,117 @@
+name: Deploy
+
+# Called by deploy-staging.yml and deploy-production.yml.
+#
+# One image per commit: the first deployment builds it and keeps it in GHCR, every later one takes the same image. So
+# production runs what staging ran, and going back to an earlier version does not build anything.
+# Fly.io can only read its own registry and public ones, so the image is copied into the registry of the app.
+#
+# The GitHub environment (Settings > Environments) has
+#   - the secret FLY_API_TOKEN: `fly tokens create deploy -a <app>`, the whole output with "FlyV1 " at the beginning
+#   - the variable APP_BASE_URL: the address of the admin UI, for the check at the end
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      config:
+        description: 'The file of the app in infra/fly'
+        type: string
+        required: true
+      ref:
+        type: string
+        required: true
+      deploy:
+        description: 'false: only put the image into the registry'
+        type: boolean
+        default: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      CONFIG: ${{ inputs.config }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Names of the image
+        id: image
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          app=$(sed -n 's/^app = "\(.*\)"$/\1/p' "$CONFIG")
+          test -n "$app"
+          {
+            echo "sha=$sha"
+            echo "app=$app"
+            echo "kept=ghcr.io/${OWNER,,}/voxigon:$sha"
+            echo "fly=registry.fly.io/$app:$sha"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Look for the image of this commit
+        id: kept
+        run: |
+          if docker pull --quiet "${{ steps.image.outputs.kept }}"; then echo "found=true"; else echo "found=false"; fi >> "$GITHUB_OUTPUT"
+      - name: Build the image
+        if: steps.kept.outputs.found == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          # A plain image. With a provenance record the tag would point to a list, which not every registry reads
+          provenance: false
+          tags: ${{ steps.image.outputs.kept }}
+          build-args: APP_VERSION=${{ steps.image.outputs.sha }}
+          cache-from: type=gha
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Copy it to the registry of Fly.io
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          KEPT: ${{ steps.image.outputs.kept }}
+          FLY: ${{ steps.image.outputs.fly }}
+        run: |
+          docker pull --quiet "$KEPT"
+          docker tag "$KEPT" "$FLY"
+          flyctl auth docker
+          docker push --quiet "$FLY"
+          echo "Image: \`$FLY\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy (checks the settings and runs the migrations first)
+        if: inputs.deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY: ${{ steps.image.outputs.fly }}
+        run: |
+          echo "Before this deployment:"
+          flyctl image show --config "$CONFIG" || true
+          flyctl deploy --config "$CONFIG" --image "$FLY"
+      - name: Ask the new version how it is
+        if: inputs.deploy
+        env:
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+          SHA: ${{ steps.image.outputs.sha }}
+        run: |
+          for _ in $(seq 1 20); do
+            body=$(curl -fsS --max-time 10 "$APP_BASE_URL/api/health") \
+              && jq -e --arg sha "$SHA" '.status == "ok" and .version == $sha' <<< "$body" \
+              && exit 0
+            sleep 6
+          done
+          echo "::error::$APP_BASE_URL/api/health does not answer with this version and status ok: ${body:-no answer}"
+          echo "To go back, run this workflow with the commit of the version before (docs/OPERATIONS.md, chapter 4)."
+          exit 1

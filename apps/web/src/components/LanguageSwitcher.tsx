@@ -6,19 +6,29 @@ import { UI_LOCALE_LABELS, UI_LOCALES, type UiLocale } from '@/i18n/locales';
 import { Icon } from './Icon';
 
 /**
- * 管理画面の表示言語の切り替え（ログイン前・後の両方）。選択肢は各言語の自称で出す。
- * 切り替えても画面は再読込しない（編集中の内容・選択・履歴を保つ）。
+ * Changes the language of the screens, before and after signing in. Each choice is written in its
+ * own language. The page is not reloaded, so edits, the selection and the history stay.
  */
-export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
+export function LanguageSwitcher({
+  compact = false,
+  field = false,
+}: {
+  compact?: boolean;
+  /** As a field of a settings page, whose heading already says what it is */
+  field?: boolean;
+}) {
   const t = useT();
   const locale = useLocale();
   const setLocale = useSetLocale();
   const [busy, setBusy] = useState(false);
   const id = useId();
   return (
-    <span className="vx-lang" title={t('common.languageHint')}>
-      <Icon name="language" size={16} />
-      <label htmlFor={id} className={compact ? 'vx-visually-hidden' : undefined}>
+    <span
+      className={field ? 'adm-field' : 'vx-lang'}
+      title={field ? undefined : t('common.languageHint')}
+    >
+      {!field && <Icon name="language" size={16} />}
+      <label htmlFor={id} className={compact || field ? 'vx-visually-hidden' : undefined}>
         {t('common.language')}
       </label>
       <select
@@ -41,6 +51,7 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
           </option>
         ))}
       </select>
+      {!field && <Icon name="chevronDown" size={12} />}
     </span>
   );
 }
