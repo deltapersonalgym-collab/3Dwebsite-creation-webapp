@@ -280,7 +280,15 @@ function DomainRow({
       )}
       {d.status !== 'active' && (
         <div className="publish-dns">
-          <p>{t(owned ? 'publish.domains.certHint' : 'publish.domains.dnsHint')}</p>
+          <p>
+            {t(
+              state === 'failed'
+                ? 'publish.domains.certFailedHint'
+                : owned
+                  ? 'publish.domains.certHint'
+                  : 'publish.domains.dnsHint',
+            )}
+          </p>
           <DnsRecords domain={d} />
           {d.lastError && <p className="adm-muted">{say.domainError(d.lastError)}</p>}
           {canPublish && (

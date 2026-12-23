@@ -196,6 +196,8 @@ export const publish = defineMessages({
       dnsHint: 'ドメインのDNSに次のレコードを設定し、「所有を確認」を押してください。',
       certHint:
         '所有は確認できています。接続先のレコードが反映されると、証明書を発行して、このドメインで公開します。',
+      certFailedHint:
+        '所有は確認できています。証明書を発行できなかったため、このドメインではまだ公開していません。次のレコードが合っているか確かめてから、「もう一度確認」を押してください。',
       colType: '種類',
       colName: '名前',
       colValue: '値',
@@ -594,6 +596,8 @@ export const publish = defineMessages({
       dnsHint: 'Add these records to the DNS of the domain, then click “Verify ownership”.',
       certHint:
         'Ownership is verified. Once the target record has taken effect, the certificate is issued and the site goes live under this domain.',
+      certFailedHint:
+        'Ownership is verified, but the certificate could not be issued, so the site is not live under this domain yet. Make sure these records are correct, then click “Check again”.',
       colType: 'Type',
       colName: 'Name',
       colValue: 'Value',
@@ -990,6 +994,8 @@ export const publish = defineMessages({
       dnsHint: '도메인의 DNS에 다음 레코드를 설정한 뒤 “소유권 확인”을 누르세요.',
       certHint:
         '소유권은 확인되었습니다. 연결 대상 레코드가 반영되면 인증서를 발급하고 이 도메인으로 공개합니다.',
+      certFailedHint:
+        '소유권은 확인되었지만 인증서를 발급하지 못해 아직 이 도메인으로 공개되지 않았습니다. 다음 레코드가 올바른지 확인한 뒤 “다시 확인”을 누르세요.',
       colType: '유형',
       colName: '이름',
       colValue: '값',
