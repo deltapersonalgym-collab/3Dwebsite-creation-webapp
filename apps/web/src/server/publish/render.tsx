@@ -3,6 +3,7 @@ import {
   langPath,
   type AssetRef,
   type Page,
+  type Scene,
   type SiteDocument,
   type SiteLang,
 } from '@mirai/site-schema';
@@ -13,6 +14,8 @@ import { colorScheme } from '@/site-renderer/tone';
 import { HEAD_MARK } from './constants';
 import type { PageFonts } from './fonts';
 import { ICON_SIZES } from './icon';
+import type { RuntimeUrls } from './runtime';
+import { filesOf } from './scene-files';
 import {
   ORIGIN_MARK,
   pageDescription,
@@ -23,7 +26,7 @@ import {
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-23.9-names';
+export const RENDERER_VERSION = 'static-2026-12-23.10-ahead';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
@@ -43,7 +46,7 @@ export interface PageRenderInput {
   page: Page;
   assets: PublishedAssets;
   /** 実行ファイル（/_m/r/...）のURL */
-  runtime: { script: string; styles: string[]; vendorBase: string };
+  runtime: RuntimeUrls;
   /** 描く言語（doc・page はこの言語の訳を当てたもの）。省略時は既定の言語 */
   lang?: SiteLang;
   /** 公開する言語の一覧（同じページの各言語版の URL・hreflang・言語の切り替えに使う） */
@@ -66,6 +69,20 @@ const escapeHtml = (s: string) =>
     .replace(/'/g, '&#39;');
 
 export { pagePath, pageTitle };
+
+/**
+ * What runs the 3D, with the names of all that it will need: scene/ahead.ts asks for these files when the 3D starts.
+ * It stands at the end of the page and lets everything else go first. In the head it held back the picture that is
+ * seen until then.
+ */
+function sceneScript(scene: Scene, runtime: RuntimeUrls): string {
+  const files = filesOf(scene, runtime.parts ?? {});
+  const names = files.length ? ` data-scene-files="${escapeHtml(files.join(' '))}"` : '';
+  return [
+    `<script type="module" src="${escapeHtml(runtime.script)}" fetchpriority="low"${names}></script>`,
+    ...(runtime.imports ?? []).map((f) => `<link rel="modulepreload" href="${escapeHtml(f)}">`),
+  ].join('');
+}
 
 function head(input: PageRenderInput, fonts?: PageFonts): string {
   const { doc, page, runtime, assets } = input;
@@ -129,7 +146,6 @@ function head(input: PageRenderInput, fonts?: PageFonts): string {
     graph.length > 0
       ? `<script type="application/ld+json">${scriptJson({ '@context': 'https://schema.org', '@graph': graph })}</script>`
       : '',
-    page.scene ? `<script type="module" src="${escapeHtml(runtime.script)}"></script>` : '',
   ];
   return tags.filter(Boolean).join('');
 }
@@ -161,12 +177,13 @@ export function renderPageBody(input: PageRenderInput): string {
 }
 
 export function pageHtml(input: PageRenderInput, body: string, fonts?: PageFonts): string {
+  const { doc, page, runtime } = input;
   // Seen beyond the ends of the page, and behind it before the styles arrive
-  const { background } = input.doc.theme.colors;
+  const { background } = doc.theme.colors;
   const canvas = `background:${background};color-scheme:${colorScheme(background)}`;
   return (
-    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(input.doc)}" data-voxigon-vendor="${escapeHtml(input.runtime.vendorBase)}" style="${escapeHtml(canvas)}">` +
-    `${HEAD_MARK}${head(input, fonts)}</head><body>${body}</body></html>`
+    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(doc)}" data-voxigon-vendor="${escapeHtml(runtime.vendorBase)}" style="${escapeHtml(canvas)}">` +
+    `${HEAD_MARK}${head(input, fonts)}</head><body>${body}${page.scene ? sceneScript(page.scene, runtime) : ''}</body></html>`
   );
 }
 

@@ -30,10 +30,31 @@ describe('公開ページの静的HTML', () => {
     const doc = editFixtureDoc();
     const page = doc.pages.find((p) => p.scene)!;
     const html = renderPublishedPage({ doc, page, assets, runtime });
-    expect(html).toContain('<script type="module" src="/_m/r/site.js"></script>');
+    expect(html).toContain(
+      '<script type="module" src="/_m/r/site.js" fetchpriority="low"></script>',
+    );
     expect(html).toContain('data-voxigon-island="scene"');
     expect(html).toMatch(/<script type="application\/json" data-voxigon-island-props="">\{/);
     expect(html).toContain('data-voxigon-vendor="/_m/r/vendor/x/"');
+  });
+
+  it('names the files of the 3D on its script, which comes after all that is seen before it', () => {
+    const doc = editFixtureDoc();
+    const withScene = doc.pages.find((p) => p.scene)!;
+    const files = {
+      ...runtime,
+      imports: ['/_m/r/chunks/a.js', '/_m/r/chunks/b.js'],
+      parts: { engine: ['/_m/r/chunks/engine.js', '/_m/r/chunks/three.js'] },
+    };
+    const html = renderPublishedPage({ doc, page: withScene, assets, runtime: files });
+    expect(html.slice(html.indexOf('<script type="module"'))).toBe(
+      '<script type="module" src="/_m/r/site.js" fetchpriority="low" data-scene-files="/_m/r/chunks/engine.js /_m/r/chunks/three.js"></script>' +
+        '<link rel="modulepreload" href="/_m/r/chunks/a.js"><link rel="modulepreload" href="/_m/r/chunks/b.js"></body></html>',
+    );
+    const without = { ...withScene, scene: undefined };
+    expect(renderPublishedPage({ doc, page: without, assets, runtime: files })).not.toMatch(
+      /modulepreload|scene-files/,
+    );
   });
 
   it('埋め込む JSON は </script> などで抜け出せない', () => {

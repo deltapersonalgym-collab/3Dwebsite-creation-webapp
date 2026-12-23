@@ -54,7 +54,7 @@ import {
   type PageRenderInput,
   type PublishedAssets,
 } from '../publish/render';
-import { loadRuntimeBundle, type RuntimeBundle } from '../publish/runtime';
+import { loadRuntimeBundle, runtimeUrls, type RuntimeBundle } from '../publish/runtime';
 import { publishedForms } from '../forms/definition';
 import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState, publishedExtensionBlocks } from '../extensions/blocks';
@@ -281,11 +281,7 @@ async function buildFiles(input: BuildInput): Promise<{
     stills: (id) => stills.get(id) ?? null,
     sceneCard: (id) => cards.get(id) ?? null,
   };
-  const rt = {
-    script: `/_m/r/${runtime.manifest.script}`,
-    styles: runtime.manifest.styles.map((s) => `/_m/r/${s}`),
-    vendorBase: `/_m/r/${runtime.manifest.vendorBase}`,
-  };
+  const rt = runtimeUrls(runtime.manifest);
 
   // ページ
   const builtAt = new Date().toISOString();

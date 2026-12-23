@@ -1,8 +1,8 @@
 /** How a published page arrives. Written by `pnpm measure:published`. */
 export const MEASURED = {
   template: 'event',
-  seconds: 1.7,
-  before: 73,
+  seconds: 1.5,
+  before: 74,
   after: 271,
   down: 1.6,
   rtt: 150,

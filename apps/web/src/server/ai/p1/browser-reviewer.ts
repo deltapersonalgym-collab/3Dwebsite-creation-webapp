@@ -7,7 +7,7 @@ import {
   type SiteLang,
 } from '@mirai/site-schema';
 import { renderPublishedPage, RENDERER_VERSION } from '../../publish/render';
-import { loadRuntimeBundle, type RuntimeBundle } from '../../publish/runtime';
+import { loadRuntimeBundle, runtimeUrls, type RuntimeBundle } from '../../publish/runtime';
 import type { RenderIssue, Reviewer } from './render-review';
 
 /**
@@ -160,7 +160,7 @@ export class BrowserRenderer implements Reviewer {
 
   /** 文書の各ページを描き、ページの ID ごとの URL を返す（lang の訳を当てて描く） */
   load(doc: SiteDocument, lang: SiteLang = defaultLang(doc)): Map<string, string> {
-    const rt = this.runtime!.manifest;
+    const rt = runtimeUrls(this.runtime!.manifest);
     const ldoc = localizeDocument(doc, lang);
     const id = ++this.seq;
     const urls = new Map<string, string>();
@@ -171,11 +171,7 @@ export class BrowserRenderer implements Reviewer {
         lang,
         publishedLangs: [lang],
         assets: { url: () => null, illustrative: () => false },
-        runtime: {
-          script: `/_m/r/${rt.script}`,
-          styles: rt.styles.map((s) => `/_m/r/${s}`),
-          vendorBase: `/_m/r/${rt.vendorBase}`,
-        },
+        runtime: rt,
       });
       const path = `/d${id}/${page.id}`;
       this.pages.set(path, html);

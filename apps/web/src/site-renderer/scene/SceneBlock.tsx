@@ -11,6 +11,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { SITE_STRINGS, type SceneStrings } from '../strings';
+import { askAhead } from './ahead';
 import type { Shifts } from './compose';
 import type { EngineInfo, EngineSettings, HotspotPosition, SceneEngine } from './engine';
 import { askFor3d, graphics, startsByItself } from './graphics';
@@ -277,6 +278,7 @@ export function SceneBlock(props: SceneBlockProps) {
       if (cancelled) return;
       if (graphics() === 'none') return fail('no-webgl');
       if (!urgentRef.current && !startsByItself()) return setWaiting(true);
+      askAhead(settingsRef.current);
       const { createEngine, breath } = await import('./engine');
       await breath();
       if (cancelled || !stageRef.current) return;

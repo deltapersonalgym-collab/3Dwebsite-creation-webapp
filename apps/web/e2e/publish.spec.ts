@@ -1,4 +1,4 @@
-import { createPage, createScene, sourceHash } from '@mirai/site-schema';
+import { createPage, createScene, newId, sourceHash } from '@mirai/site-schema';
 import {
   expect,
   test,
@@ -398,6 +398,69 @@ test('the badge of the Free plan leaves the buttons of the 3D to the visitors', 
     for (const part of below) expect(part).toBeCloseTo(project() === 'd' ? 0.5 : 0, 1);
   }
   await ctx.close();
+});
+
+test('the 3D of a published page asks for all of its files at once', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await login(page.context());
+  const site = await SiteApi.create(page.request, fx.org.id, `一度に読む ${rand()}`);
+  const model = { asset: { assetId: fx.modelId } };
+  const laptop = {
+    id: newId('object'),
+    source: { kind: 'catalog', key: 'laptop' },
+    position: [1, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+  };
+  const scenes = {
+    model: { ...createScene('product_turntable', 'リングライト'), model },
+    room: { ...createScene('spatial_exhibit', '展示'), model, objects: [laptop] },
+    // Nothing of its own: a still life
+    empty: createScene('scroll_explainer', '仕組み'),
+  };
+  for (const [slug, scene] of Object.entries(scenes)) {
+    const added = createPage({ title: slug, slug, kind: 'product' });
+    // With a picture in place the 3D waits for the button here
+    const fallbackImage = { assetId: fx.posterId };
+    await site.edit([
+      { op: 'add_page', page: added },
+      { op: 'set_scene', pageId: added.id, scene: { ...scene, fallbackImage } },
+    ]);
+  }
+  await publishNow(page.request, site);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
+  const url = (await page.getByTestId('public-url').getAttribute('href'))!;
+  for (const slug of Object.keys(scenes)) {
+    const { ctx, page: visitor } = await newVisitor(browser);
+    const open = async () => (await visitor.goto(new URL(slug, url).href))!.status();
+    await expect.poll(open).toBe(200);
+    const start = visitor.getByRole('button', { name: SITE_STRINGS.ja.scene.start });
+    await expect(start).toBeVisible();
+    const named = await visitor
+      .locator('script[data-scene-files]')
+      .getAttribute('data-scene-files');
+    const props = await visitor.locator('script[data-voxigon-island-props]').textContent();
+    const { modelUrl } = JSON.parse(props!) as { modelUrl: string | null };
+    const wanted = [...named!.split(' '), ...(modelUrl ? [modelUrl] : [])].sort();
+    // No file arrives before the last one was asked for
+    const asked: string[] = [];
+    let answer = () => {};
+    const complete = new Promise<void>((ok) => (answer = ok));
+    await visitor.route(/\/_m\/(r\/chunks|a)\/.+\.(js|glb)$/, async (route) => {
+      asked.push(new URL(route.request().url()).pathname);
+      if (wanted.every((file) => asked.includes(file))) answer();
+      await complete;
+      await route.continue();
+    });
+    await start.click();
+    const scene = visitor.locator('.site-scene').first();
+    await expect(scene, `${slug}: ${asked}`).toHaveAttribute('data-scene-state', 'ready', {
+      timeout: 20_000,
+    });
+    // Nothing that the page had not named, and nothing twice
+    expect([slug, asked.sort()]).toEqual([slug, wanted]);
+    await ctx.close();
+  }
 });
 
 test('サイトのアイコン：はじめは名前の頭文字で、選んだ画像に替わり、公開したページのタブに出る', async ({

@@ -90,6 +90,25 @@ const entry = (name, ext) => {
   if (!found) throw new Error(`entry not found: ${name}${ext}`);
   return path.relative(out, found[0]).split(path.sep).join('/');
 };
+// A browser learns what a file needs only after it has read the file. The pages name everything, so that it comes at once
+const relative = (file) => path.relative(out, file).split(path.sep).join('/');
+function withImports(file, all = new Set()) {
+  if (all.has(file)) return all;
+  all.add(file);
+  for (const i of result.metafile.outputs[file].imports)
+    if (i.kind === 'import-statement') withImports(i.path, all);
+  return all;
+}
+const builtFrom = (source) => {
+  const found = outputs.find(([, o]) => o.entryPoint === source);
+  if (!found) throw new Error(`not built as a file of its own: ${source}`);
+  return found[0];
+};
+const first = withImports(builtFrom('src/site-runtime/main.tsx'));
+const part = (source) =>
+  [...withImports(builtFrom(`src/site-renderer/scene/${source}`))]
+    .filter((file) => !first.has(file))
+    .map(relative);
 const files = [];
 for (const f of await walk(out)) {
   const rel = path.relative(out, f).split(path.sep).join('/');
@@ -107,6 +126,14 @@ const manifest = {
   version: 1,
   three: threeVersion,
   script: entry('site', '.js'),
+  imports: [...first].map(relative).filter((file) => file !== entry('site', '.js')),
+  parts: {
+    engine: part('engine.ts'),
+    models: part('model-files.ts'),
+    catalog: part('catalog/index.ts'),
+    pictures: part('catalog/pictures.ts'),
+    still: part('placeholder.ts'),
+  },
   styles: [entry('style', '.css')],
   vendorBase: `${vendorDir}/`,
   files,
