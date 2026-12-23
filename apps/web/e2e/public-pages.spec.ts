@@ -4,7 +4,7 @@ import { fill, textsOf } from '../src/marketing/texts';
 import { SITE_STRINGS } from '../src/site-renderer/strings';
 import { TEMPLATE_KEYS } from '../src/templates';
 import { expectAccessible } from './axe';
-import { ask3d, expectNoHorizontalOverflow, uniqueEmail } from './helpers';
+import { apiSignUp, ask3d, expectNoHorizontalOverflow, uniqueEmail } from './helpers';
 import { Studio } from './studio';
 
 // The pages that anyone can open: what they say, where they lead, and that nobody is kept out
@@ -49,6 +49,33 @@ for (const path of [
     await expectAccessible(page, { without: PICTURES });
     expect(errors).toEqual([]);
   });
+
+test('a wrong address leads visitors home, and people with an account to their dashboard', async ({
+  page,
+}) => {
+  const visit = async () => {
+    expect((await page.goto('/ja/no-such-page'))!.status()).toBe(404);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('ページが見つかりません');
+    await expectNoHorizontalOverflow(page);
+    await expectAccessible(page);
+  };
+  await visit();
+  // The logo is the other way there
+  await expect(page.getByRole('main').getByRole('link')).toHaveText('トップページを開く');
+  // This page can take the place of any other, so its styles come with every one: not those of the workspace
+  await page.goto('/ja');
+  const workspace = await page.evaluate(() =>
+    [...document.styleSheets].some((sheet) =>
+      [...sheet.cssRules].some((rule) => rule.cssText.startsWith('.adm-')),
+    ),
+  );
+  expect(workspace).toBe(false);
+
+  const { org } = await apiSignUp(page.request, '道に迷った会社');
+  await visit();
+  await page.getByRole('main').getByRole('link', { name: '管理画面を開く' }).click();
+  await page.waitForURL(`**/app/${org.slug}`);
+});
 
 test('search engines and shared links get an address, a title and a picture for each language', async ({
   page,

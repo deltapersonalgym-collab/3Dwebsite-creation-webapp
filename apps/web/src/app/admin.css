@@ -1759,12 +1759,14 @@ input[type='radio'] {
   position: relative;
   overflow: hidden;
 }
+/* A narrow window cuts the solid off at its own edge only, not in the middle of the page */
 .adm-auth__stage img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: left;
 }
 @media (max-width: 900px) {
   .adm-auth {

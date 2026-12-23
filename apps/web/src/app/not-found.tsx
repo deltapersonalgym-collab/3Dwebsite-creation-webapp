@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { DocumentLink } from '@/components/DocumentLink';
-import { PlainPage } from '@/components/PlainPage';
+import { MessagePage } from '@/components/MessagePage';
 import { getT } from '@/i18n/server';
-import './admin.css';
+import { readAuthCookie } from '@/server/http';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -15,13 +15,17 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function NotFound() {
   const { t } = await getT();
+  // Somebody with an account may be looking at a page of an organization that they left. A visitor just goes on
+  const known = !!(await readAuthCookie('session'));
   return (
-    <PlainPage>
-      <h1 className="adm-h1">{t('errorPage.notFound.title')}</h1>
-      <p className="adm-muted">{t('errorPage.notFound.body')}</p>
-      <DocumentLink className="adm-btn" href="/app">
-        {t('errorPage.notFound.toApp')}
+    <MessagePage
+      picture
+      title={t('errorPage.notFound.title')}
+      text={t(known ? 'errorPage.notFound.body' : 'errorPage.notFound.visitor')}
+    >
+      <DocumentLink className="msg__action" href={known ? '/app' : '/'}>
+        {t(known ? 'errorPage.notFound.toApp' : 'errorPage.notFound.toFront')}
       </DocumentLink>
-    </PlainPage>
+    </MessagePage>
   );
 }

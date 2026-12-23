@@ -6,7 +6,9 @@ export const errorPage = defineMessages({
     notFound: {
       title: 'ページが見つかりません',
       body: 'URLが違うか、削除されたか、このアカウントでは開けないページです。',
+      visitor: 'URLが違うか、ページが移ったか、削除されています。',
       toApp: '管理画面を開く',
+      toFront: 'トップページを開く',
       toSites: 'サイト一覧を開く',
     },
     crash: {
@@ -20,7 +22,9 @@ export const errorPage = defineMessages({
     notFound: {
       title: 'Page not found',
       body: 'The address is wrong, the page was deleted, or this account cannot open it.',
+      visitor: 'The address is wrong, or the page was moved or deleted.',
       toApp: 'Open dashboard',
+      toFront: 'Open the home page',
       toSites: 'Open sites',
     },
     crash: {
@@ -34,7 +38,9 @@ export const errorPage = defineMessages({
     notFound: {
       title: '페이지를 찾을 수 없습니다',
       body: '주소가 잘못되었거나, 삭제되었거나, 이 계정으로는 열 수 없는 페이지입니다.',
+      visitor: '주소가 잘못되었거나, 페이지가 이동되었거나 삭제되었습니다.',
       toApp: '관리 화면 열기',
+      toFront: '홈페이지 열기',
       toSites: '사이트 목록 열기',
     },
     crash: {

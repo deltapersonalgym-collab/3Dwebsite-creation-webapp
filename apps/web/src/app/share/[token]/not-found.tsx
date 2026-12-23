@@ -1,6 +1,5 @@
-import { PlainPage } from '@/components/PlainPage';
+import { MessagePage } from '@/components/MessagePage';
 import { getT } from '@/i18n/server';
-import '../../admin.css';
 
 /**
  * A link that ended, was stopped, or never existed. All of them look the same, so that nobody can find out which links
@@ -9,9 +8,6 @@ import '../../admin.css';
 export default async function ShareEnded() {
   const { t } = await getT();
   return (
-    <PlainPage>
-      <h1 className="adm-h1">{t('publish.share.ended.title')}</h1>
-      <p className="adm-muted">{t('publish.share.ended.body')}</p>
-    </PlainPage>
+    <MessagePage title={t('publish.share.ended.title')} text={t('publish.share.ended.body')} />
   );
 }
