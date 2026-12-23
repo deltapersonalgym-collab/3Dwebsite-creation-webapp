@@ -76,6 +76,11 @@
   object-fit: cover;
   object-position: left;
 }
+@media (min-width: 900.02px) and (max-width: 1199.98px) {
+  .msg[data-picture] .msg__body {
+    margin: 0;
+  }
+}
 @media (max-width: 900px) {
   .msg[data-picture] {
     grid-template-columns: minmax(0, 1fr);

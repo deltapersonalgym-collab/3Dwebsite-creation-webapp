@@ -1768,6 +1768,12 @@ input[type='radio'] {
   object-fit: cover;
   object-position: left;
 }
+/* In the middle of a column that hardly has room to spare, the form would stand just beside the logo's edge */
+@media (min-width: 900.02px) and (max-width: 1199.98px) {
+  .adm-auth:not(.adm-auth--plain) .adm-auth__body {
+    justify-items: start;
+  }
+}
 @media (max-width: 900px) {
   .adm-auth {
     grid-template-columns: minmax(0, 1fr);
