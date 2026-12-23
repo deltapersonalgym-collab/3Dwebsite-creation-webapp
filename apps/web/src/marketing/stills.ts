@@ -9,10 +9,10 @@ export const HOME_STILLS: Record<HomeStill, [hash: string, width: number, height
   wide: ['90ab24d9dd2c', 3240, 1440],
   phone: ['2ddec691c930', 1125, 2700],
   sample: ['8a60765caac9', 1400, 1400],
-  'pictures-wide': ['f47d0464c945', 3240, 1440],
-  'pictures-phone': ['e832728da89e', 1125, 2700],
-  'closing-wide': ['442280d973f7', 3008, 1408],
-  'closing-phone': ['442406eba0de', 1125, 2700],
+  'pictures-wide': ['df78cea829ea', 3240, 1440],
+  'pictures-phone': ['cc1f4348a4a3', 1125, 2700],
+  'closing-wide': ['ebbd7bf4f128', 3008, 1408],
+  'closing-phone': ['825f584d53e9', 1125, 2700],
 };
 
 export function homeStill(name: HomeStill): Still {

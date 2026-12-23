@@ -267,15 +267,24 @@ async function samplePicture(size: number) {
   return { source: JSON.stringify([SAMPLE, size]), size: [size, size], url: await dataUrl(blob) };
 }
 
-/** The first of the objects that carry that picture. `picture` is its address and what it was made from. */
+/**
+ * The first of the objects that carry that picture, without the next one waiting below: it only comes up
+ * when the 3D runs. `picture` is its address and what it was made from.
+ */
 async function pictures(kind: StillKind, picture: { url: string; source: string }) {
   const doc = picturesDocument('en');
-  const { sections, scene } = doc.pages[0]!;
+  const { sections, scene: whole } = doc.pages[0]!;
+  const first = whole!.steps![0]!;
+  const scene = {
+    ...whole!,
+    objects: whole!.objects!.slice(0, 1),
+    steps: [{ ...first, poses: first.poses!.slice(0, 1) }],
+  };
   const { colors } = doc.theme;
   const key = assetKey(PICTURE);
-  const frame = stillFrames({ scene: scene!, sections })[kind];
+  const frame = stillFrames({ scene, sections })[kind];
   const blob = await drawStill({
-    scene: scene!,
+    scene,
     kind,
     frame,
     colors,
@@ -284,22 +293,23 @@ async function pictures(kind: StillKind, picture: { url: string; source: string 
   });
   if (!blob) throw new Error('the objects with pictures could not be drawn');
   return {
-    source: stillSource({ scene: scene!, sections }, colors, { [key]: picture.source }, kind),
+    source: stillSource({ scene, sections }, colors, { [key]: picture.source }, kind),
     size: [frame.width, frame.height],
     url: await dataUrl(blob),
   };
 }
 
-/** The solid at the end of the page, before it closes. */
+/** The solid at the end of the page, closed: without 3D this is all a visitor sees of it. */
 async function closing(kind: StillKind) {
   const doc = closingDocument('en');
-  const { sections, scene } = doc.pages[0]!;
+  const { sections, scene: whole } = doc.pages[0]!;
+  const scene = { ...whole!, steps: whole!.steps!.slice(-1) };
   const { colors } = doc.theme;
-  const frame = stillFrames({ scene: scene!, sections })[kind];
-  const blob = await drawStill({ scene: scene!, kind, frame, colors, modelUrl: null });
+  const frame = stillFrames({ scene, sections })[kind];
+  const blob = await drawStill({ scene, kind, frame, colors, modelUrl: null });
   if (!blob) throw new Error('the last view could not be drawn');
   return {
-    source: stillSource({ scene: scene!, sections }, colors, {}, kind),
+    source: stillSource({ scene, sections }, colors, {}, kind),
     size: [frame.width, frame.height],
     url: await dataUrl(blob),
   };
