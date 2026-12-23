@@ -887,7 +887,7 @@ export const inspector = defineMessages({
         medium: '표준',
         high: '화질 우선',
       },
-      reducedMotion: '기기에서 ‘동작 줄이기’를 켠 사람에게는 멈춘 상태로 보여 줍니다.',
+      reducedMotion: '기기에서 “동작 줄이기”를 켠 사람에게는 멈춘 상태로 보여 줍니다.',
       addStep: '단계 추가',
       stepOf: '단계 {n}',
       caption: '설명',

@@ -1493,7 +1493,7 @@ export const org = defineMessages({
         publication: '공개 #{number}',
         role: '역할: {role}',
         change: '{from}에서 {to}(으)로 변경',
-        note: '‘{note}’',
+        note: '“{note}”',
         approved: '승인된 버전',
       },
       categories: {

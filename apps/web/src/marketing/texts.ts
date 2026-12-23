@@ -865,7 +865,7 @@ const WRITTEN = defineMessages({
         storageMb: '소재 용량',
         languages: '사이트당 언어',
         ai: '한 달 AI 사용량',
-        badge: '‘Made with voxigon’ 표시',
+        badge: '“Made with voxigon” 표시',
         approvals: '공개 전 승인',
         auditLog: '감사 로그',
         extensions: '확장 기능',
@@ -956,7 +956,7 @@ const WRITTEN = defineMessages({
       text: '계정이 없어도 에디터를 써 볼 수 있습니다.',
     },
     demo: {
-      bar: '템플릿 ‘{name}’',
+      bar: '템플릿 “{name}”',
       use: '이 템플릿으로 시작하기',
       back: '템플릿 목록으로 돌아가기',
     },

@@ -250,7 +250,7 @@ export const auth = defineMessages({
     },
     invite: {
       title: '{org}에 참여',
-      joinAs: '역할은 ‘{role}’입니다. {email} 계정으로 참여합니다.',
+      joinAs: '역할은 “{role}”입니다. {email} 계정으로 참여합니다.',
       submit: '참여하기',
       invalid: '사용할 수 없는 초대입니다',
       invalidLead:

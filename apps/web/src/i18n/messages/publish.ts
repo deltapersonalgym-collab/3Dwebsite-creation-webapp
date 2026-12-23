@@ -1008,7 +1008,7 @@ export const publish = defineMessages({
       latestDraft: '최신 초안',
       until: '{when}까지',
       copy: '링크 복사',
-      revokeTitle: '‘{name}’ 공유를 취소할까요?',
+      revokeTitle: '“{name}” 공유를 취소할까요?',
       revokeText: '이미 보낸 링크도 바로 열 수 없게 됩니다.',
       revokeAction: '공유 취소하기',
       revokedNotice: '공유를 취소했습니다',
