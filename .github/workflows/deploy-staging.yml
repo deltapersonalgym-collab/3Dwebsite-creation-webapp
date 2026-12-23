@@ -1,7 +1,7 @@
 name: Deploy staging
 
-# Every commit of main that passed CI goes to staging, once the variable STAGING_DEPLOY_ENABLED of the repository is
-# "true". The GitHub environment "staging" needs what deploy.yml lists.
+# By hand at any time (docs/LAUNCH.md). Once the variable STAGING_DEPLOY_ENABLED of the repository is "true", every commit
+# of main that passed CI goes to staging as well. The GitHub environment "staging" needs what deploy.yml lists.
 on:
   workflow_run:
     workflows: [CI]
@@ -12,15 +12,22 @@ on:
       ref:
         description: 'Commit or branch to deploy. Empty: the newest commit of main'
         required: false
+      deploy:
+        description: 'Deploy. Off: only put the image into the registry (before the first launch)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   staging:
+    # Only a push: the CI of a pull request from a fork also counts as "main" when its branch has that name
     if: >-
-      vars.STAGING_DEPLOY_ENABLED == 'true' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      github.event_name == 'workflow_dispatch' ||
+      (vars.STAGING_DEPLOY_ENABLED == 'true' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success')
     permissions:
       contents: read
       packages: write
@@ -29,4 +36,5 @@ jobs:
       environment: staging
       config: infra/fly/fly.staging.toml
       ref: ${{ inputs.ref || github.event.workflow_run.head_sha || github.sha }}
+      deploy: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
     secrets: inherit

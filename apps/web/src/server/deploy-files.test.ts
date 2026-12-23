@@ -79,9 +79,11 @@ describe('the files for the deployment', () => {
     for (const file of ['fly.production.toml', 'fly.staging.toml'])
       expect(known, file).toEqual(expect.arrayContaining(Object.keys(environment(file))));
     expect(SETTING_NAMES).toEqual(expect.arrayContaining([...Object.keys(values), ...optional]));
-    // What somebody has to fill in, and nothing else
+    // What somebody has to fill in, and nothing else. The values of Stripe exist only after `billing setup`, and until
+    // then their lines are switched off: nobody knows whether `fly secrets import` takes an empty value
     const empty = Object.keys(values).filter((name) => !values[name]);
-    expect(empty.sort()).toEqual(Object.keys(filledIn('live')).sort());
+    const later = optional.filter((name) => name.startsWith('STRIPE_'));
+    expect([...empty, ...later].sort()).toEqual(Object.keys(filledIn('live')).sort());
   });
 
   it.each([

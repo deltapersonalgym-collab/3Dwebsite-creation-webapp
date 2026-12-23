@@ -73,17 +73,18 @@ function readSettings(env: Env): Settings | { problem: string } {
   const appEnv = env.APP_ENV || 'development';
   if (!['development', 'test', 'staging', 'production'].includes(appEnv))
     return { problem: `APP_ENV=${appEnv} は使えません（development・staging・production）` };
-  const key = env.STRIPE_SECRET_KEY?.trim() ?? '';
+  // Its own name, because the app's key may do less and is set already wherever the app runs
+  const name = env.STRIPE_SETUP_KEY?.trim() ? 'STRIPE_SETUP_KEY' : 'STRIPE_SECRET_KEY';
+  const key = env[name]?.trim() ?? '';
   if (!key)
     return {
       problem:
-        'STRIPE_SECRET_KEY がありません。Stripe のシークレットキーを環境変数に入れてから実行してください（コマンドの引数には書かないでください）',
+        'STRIPE_SETUP_KEY がありません。Stripe の設定用の鍵を環境変数に入れてから実行してください（コマンドの引数には書かないでください。docs/OPERATIONS.md 13章）',
     };
   const mode = key.match(/^(?:sk|rk)_(test|live)_/)?.[1];
   if (!mode)
     return {
-      problem:
-        'STRIPE_SECRET_KEY が Stripe のシークレットキー（sk_test_・sk_live_・rk_test_・rk_live_）ではありません',
+      problem: `${name} が Stripe のシークレットキー（sk_test_・sk_live_・rk_test_・rk_live_）ではありません`,
     };
   const live = mode === 'live';
   const production = appEnv === 'production';
@@ -430,11 +431,7 @@ export async function runBillingSetup(env: Env, args: string[]): Promise<Result>
   const lines = values.map(([k, v]) => ({ k, line: `${k}=${v}`, set: env[k] === v }));
   const missing = lines.filter((l) => !l.set);
   if (missing.length)
-    out.push(
-      '',
-      '設定する環境変数（STRIPE_SECRET_KEY と同じ場所へ）',
-      ...missing.map((l) => l.line),
-    );
+    out.push('', '設定する環境変数（アプリの設定に、このまま貼る）', ...missing.map((l) => l.line));
   if (lines.length > missing.length)
     out.push(
       '',
