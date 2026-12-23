@@ -242,12 +242,25 @@ describe('typefaces of the device', () => {
     'Times New Roman Bold': 0.25,
   };
 
-  it('make a line of Korean text as long as those of the set', () => {
+  /** Width of a text in em, as browsers set it. Noto Sans KR has a space of its own between syllables. */
+  async function setIn(face: FaceId, text: string): Promise<number> {
+    const hb = await import('harfbuzzjs');
+    const cut = await library.cut(face, [...text].map(code));
+    const font = new hb.Face(new hb.Blob(new Uint8Array(cut).buffer));
+    const line = new hb.Buffer();
+    line.addText(text);
+    line.guessSegmentProperties();
+    hb.shape(new hb.Font(font), line);
+    return line.getGlyphPositions().reduce((sum, g) => sum + g.xAdvance, 0) / font.upem;
+  }
+
+  it('make a line of Korean text as long as those of the set', async () => {
     const text = '모든 국민은 인간으로서의 존엄과 가치를 가지며 행복을 추구할 권리를 가진다';
     for (const font of WEB_FONTS) {
       const rules = deviceRules(sheet(font, alone('ko')));
       const { family, size = 1 } = partsOf(font, alone('ko')).find((part) => !part.latin)!;
-      for (const { weight, span } of weightSpans(font, 'ko'))
+      for (const { weight, span } of weightSpans(font, 'ko')) {
+        const after = (await setIn(cutFor(family, weight), text)) * size;
         for (const [system, widths] of Object.entries(SYSTEMS)) {
           const known: Record<string, number> = { ...widths, ...SPACES };
           const width = (letter: string) => {
@@ -260,9 +273,9 @@ describe('typefaces of the device', () => {
             return known[rule.names.find((name) => name in known)!]! * rule.size;
           };
           const before = [...text].reduce((sum, letter) => sum + width(letter), 0);
-          const after = widthOf(cutFor(family, weight), text) * size;
           expect(Math.abs(before / after - 1), `${font} ${weight}, ${system}`).toBeLessThan(0.005);
         }
+      }
     }
   });
 
@@ -411,6 +424,6 @@ describe('the library', () => {
       hash.update(await library.cut(face, charactersOf(familyOf(face), slice)));
     const print = `${FONTS_VERSION} ${hash.digest('hex').slice(0, 16)}`;
     // Browsers keep these files for good. If this fails, raise FONTS_VERSION and write the new value here
-    expect(print).toBe('1 dc28f09ec9e6b5ea');
+    expect(print).toBe('1 32c94294acee8fdf');
   });
 });

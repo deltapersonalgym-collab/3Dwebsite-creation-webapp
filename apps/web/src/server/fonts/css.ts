@@ -132,24 +132,27 @@ export function weightSpans(
 export const cutFor = (family: FamilyId, weight: number): FaceId =>
   faceId(family, nearestWeight(weightsIn(family), weight));
 
-/** What the devices have for Latin text. Nearly all have Arial and Times New Roman, or fonts as wide. */
+/**
+ * What the devices have for Latin text, with the width of running text in it (the one in packages.ts) and
+ * of its space. Nearly all have Arial and Times New Roman, or fonts as wide.
+ */
 const LATIN_DEVICES = {
   sans: {
     space: 0.2778,
-    regular: { width: 0.4563, names: ['Arial', 'ArialMT', 'Liberation Sans', 'Roboto'] },
+    regular: { width: 0.4483, names: ['Arial', 'ArialMT', 'Liberation Sans', 'Roboto'] },
     bold: {
-      width: 0.4937,
+      width: 0.4841,
       names: ['Arial Bold', 'Arial-BoldMT', 'Liberation Sans Bold', 'Roboto Bold'],
     },
   },
   serif: {
     space: 0.25,
     regular: {
-      width: 0.4172,
+      width: 0.4053,
       names: ['Times New Roman', 'TimesNewRomanPSMT', 'Liberation Serif', 'Noto Serif'],
     },
     bold: {
-      width: 0.4431,
+      width: 0.4339,
       names: [
         'Times New Roman Bold',
         'TimesNewRomanPS-BoldMT',

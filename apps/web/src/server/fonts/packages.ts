@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { FamilyId } from '@/site-renderer/fonts';
 import type { FaceFacts } from './css';
 import { FACE_IDS, familyOf, fileOf, type FaceId } from './families';
 import { FREQUENT } from './frequent';
@@ -36,10 +37,17 @@ export async function originalFace(face: FaceId): Promise<Buffer> {
   return cut(renameFont(file, `vx ${face}`, OPEN_FONT_LICENCE), 'all', source.axes);
 }
 
-/** Letters in about the proportion in which running text has them, with the spaces between words. */
-const LATIN = 'aaabcdeeeefghiijklmnnoopqrrssttuvwxyz      ';
+/**
+ * Running text, to see how wide it is in a typeface: article 1 of the Universal Declaration of Human
+ * Rights. `LATIN_DEVICES` in css.ts has the widths of the same text.
+ */
+const LATIN =
+  'All human beings are born free and equal in dignity and rights. They are endowed with reason and ' +
+  'conscience and should act towards one another in a spirit of brotherhood.';
 /** The 200 most frequent syllables. On average they are as wide as those of running text. */
 const HANGUL = FREQUENT.ko[0]!.replace(/[^가-힣]/g, '');
+/** Between two syllables Noto Sans KR takes another space than the one in its table of widths. */
+const SPACES: Partial<Record<FamilyId, number>> = { 'plain-ko': 0.28 };
 
 export function factsOf(face: FaceId, font: Buffer): FaceFacts {
   const glyphs = glyphsOf(font);
@@ -50,7 +58,7 @@ export function factsOf(face: FaceId, font: Buffer): FaceFacts {
     latin: LATIN_SLICES.flatMap((s) => charactersOf(family, s)).filter((c) => glyphs.has(c)),
     width: width(LATIN),
     ...(glyphs.has(HANGUL.codePointAt(0)!) && {
-      korean: { hangul: width(HANGUL), space: width(' ') },
+      korean: { hangul: width(HANGUL), space: SPACES[family] ?? width(' ') },
     }),
     copyright: fontNames(font).get(0) ?? '',
   };
