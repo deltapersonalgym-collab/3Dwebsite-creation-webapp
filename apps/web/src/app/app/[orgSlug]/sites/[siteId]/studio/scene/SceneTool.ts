@@ -377,7 +377,7 @@ export class SceneTool {
 
   /** Pinching or Cmd/Ctrl + wheel over the selected scene moves the camera closer or away. */
   dolly(deltaY: number) {
-    const [scene, device, step] = [this.host.scene(), this.host.device(), this.host.step()];
+    const [scene, device, step] = [this.host.shown(), this.host.device(), this.host.step()];
     const now = this.engine.view().distance;
     const distance = now * Math.exp(Math.max(-60, Math.min(60, deltaY)) * 0.004);
     this.host.type(

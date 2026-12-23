@@ -3,6 +3,7 @@
 import type { AssetRef } from '@mirai/site-schema';
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -267,6 +268,23 @@ export function AssetGrid({
   );
 }
 
+/**
+ * The newest version of a callback, for what follows a wait: by the time a file has arrived, the lists
+ * that a field writes may have changed. False once the component is gone.
+ */
+function useNewest<A extends unknown[]>(fn: (...args: A) => void): (...args: A) => boolean {
+  const newest = useRef<typeof fn | null>(null);
+  useEffect(() => {
+    newest.current = fn;
+    return () => void (newest.current = null);
+  });
+  return useCallback((...args: A) => {
+    if (!newest.current) return false;
+    newest.current(...args);
+    return true;
+  }, []);
+}
+
 /** A file as a value: what is chosen, a click to change it, a cross to take it away. */
 export function AssetField({
   label,
@@ -289,10 +307,12 @@ export function AssetField({
 }) {
   const t = useT();
   const format = useFormat();
+  const { say } = useStudio();
   const { assets, status } = useLibrary(kind);
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
+  const change = useNewest(onChange);
   const item = value && assets.find((a) => a.asset.id === value.assetId);
   const model = item?.version.details?.model;
   const name = !value
@@ -384,7 +404,9 @@ export function AssetField({
             current={value?.assetId}
             onPick={(a) => {
               setOpen(false);
-              onChange({ assetId: a.asset.id });
+              // Something else has been selected while the file was on its way
+              if (!change({ assetId: a.asset.id }))
+                say({ tone: 'info', text: t('panels.assets.added', { name: a.asset.name }) });
             }}
           />
         </Popover>

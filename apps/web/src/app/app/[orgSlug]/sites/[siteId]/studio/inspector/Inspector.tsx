@@ -8,7 +8,7 @@ import { useLabels } from '@/i18n/labels';
 import { useActions } from '../actions';
 import { useDoc, useStudio } from '../context';
 import { Segmented } from '../controls';
-import { entryOf } from '../doc-ops';
+import { entryOf, removeElementOps } from '../doc-ops';
 import {
   BUTTON_PATH,
   IMAGE_PATH,
@@ -226,7 +226,7 @@ export function useSelectionMenu(): MenuItem[] {
     const remove: MenuItem = {
       label: t('common.delete'),
       danger: true,
-      disabled: !act.canRemoveElement(sectionId, path),
+      disabled: !section || !removeElementOps(section, page.id, path),
       run: () => act.removeElement(sectionId, path, name.label),
     };
     if (!entry) return remove.disabled ? [] : [remove];

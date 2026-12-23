@@ -1,6 +1,6 @@
 'use client';
 
-import type { AssetRef, Scene, Section } from '@mirai/site-schema';
+import { localizeDocument, type AssetRef, type Scene, type Section } from '@mirai/site-schema';
 import {
   useRef,
   useState,
@@ -21,6 +21,7 @@ import { AssetGrid } from '../library';
 import {
   BUTTON_PATH,
   fieldChanges,
+  findSection,
   IMAGE_PATH,
   objectOf,
   readPath,
@@ -229,12 +230,16 @@ export function ElementBar({
 }
 
 /** Writes another picture into the place of an element. */
+/** Puts another picture where one stands. Returns whether the place was still there. */
 export function usePictureSwap() {
-  const { commit, pageId } = useStudio();
-  return (section: Section, path: string, asset: AssetRef) => {
+  const { commit, store, lang, pageId } = useStudio();
+  return (sectionId: string, path: string, asset: AssetRef): boolean => {
+    // Read now: the file may have taken a while to arrive, and a picture in a list writes the whole list
+    const section = findSection(localizeDocument(store.latest(), lang), sectionId)?.section;
+    if (!section || readPath(section, path) === undefined) return false;
     // A picture is an object where a text would be a string. The way there is the same
     const { changes } = fieldChanges(section, path, asset as unknown as string);
-    return commit([{ op: 'update_section', pageId, sectionId: section.id, changes }]);
+    return commit([{ op: 'update_section', pageId, sectionId, changes }]);
   };
 }
 
@@ -270,7 +275,7 @@ function PictureButton({ section, path }: { section: Section; path: string }) {
             current={current?.assetId}
             onPick={(item) => {
               setOpen(false);
-              swap(section, path, { assetId: item.asset.id });
+              swap(section.id, path, { assetId: item.asset.id });
             }}
           />
         </Popover>

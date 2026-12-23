@@ -166,6 +166,15 @@ export class EditorStore {
       ...patch,
       doc: this.gesture?.doc ?? this.local,
       settled: this.local,
+  /**
+   * The newest document, to work a change out from. A running burst becomes a change of its own first:
+   * a change worked out without it would write over it. The burst of `key` stays open, because its
+   * next change takes the place of the one before.
+   */
+  latest(key?: string): SiteDocument {
+    if (this.burst && this.burst.key !== key) this.finish();
+    return this.local;
+  }
       head: this.confirmed.head,
       save: this.saveState(),
       canUndo: this.past.length > 0 || !!this.older(patch.revisions ?? this.state.revisions),

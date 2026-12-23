@@ -381,6 +381,8 @@ export function Canvas() {
     const hit = pick3d(from);
     const other =
       objectId && hit?.kind === 'object' && hit.objectId !== objectId ? hit.objectId : null;
+    // A drag starts from where the arrow keys have brought things
+    s.store.finish();
     it.down(from);
     const grabbed = it.grabbed;
     const lifted = (then: () => void) => () => {
@@ -831,8 +833,11 @@ export function Canvas() {
     leave();
     if (!at) return;
     const [added] = await upload(files);
-    if (added?.asset.kind === 'image')
-      swapPicture(at.section, at.path, { assetId: added.asset.id });
+    if (
+      added?.asset.kind === 'image' &&
+      !swapPicture(at.section.id, at.path, { assetId: added.asset.id })
+    )
+      s.say({ tone: 'info', text: t('panels.assets.added', { name: added.asset.name }) });
   };
 
   /* ---- for the rest of the studio ---- */

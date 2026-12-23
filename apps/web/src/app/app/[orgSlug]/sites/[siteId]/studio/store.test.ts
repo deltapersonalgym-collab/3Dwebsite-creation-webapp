@@ -332,6 +332,27 @@ describe('gestures and typing', () => {
     expect(heading(server.head.document)).toBe('A');
     expect(sub(server.head.document)).toBe('B');
   });
+  it('hands out the newest document, with what is being typed', async () => {
+    const { server, store } = open();
+    store.type('heading', op({ heading: 'A' }));
+    expect(heading(store.latest())).toBe('A');
+    await settle();
+    // Now a change of its own: what is worked out from the document comes after it
+    expect(server.calls).toEqual(['edit']);
+    expect(store.waiting).toBe(0);
+  });
+
+  it('hands out the document before the burst to the burst itself', async () => {
+    const { server, store } = open();
+    store.type('heading', op({ heading: 'A' }));
+    // The next change of the same burst takes the place of the first
+    expect(heading(store.latest('heading'))).toBe(heading(doc0));
+    store.type('heading', op({ heading: 'AB' }));
+    expect(heading(store.latest('subheading'))).toBe('AB');
+    await settle();
+    expect(server.calls).toEqual(['edit']);
+  });
+
 
   it('undoes a burst before it is saved, and redoes it', async () => {
     const { server, store } = open();

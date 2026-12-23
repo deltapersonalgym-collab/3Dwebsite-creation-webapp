@@ -483,13 +483,12 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
 
   /* ---- editing ---- */
   const route = useCallback(
-    (ops: EditOp[]) => routeEdit(store.get().settled, lang, ops, sceneScope),
+    (ops: EditOp[], key?: string) => routeEdit(store.latest(key), lang, ops, sceneScope),
     [store, lang, sceneScope],
   );
   const commit = useCallback(
     (ops: EditOp[], summary?: string) => {
       if (!canEdit) return false;
-      store.finish();
       const r = route(ops);
       if (r.kind === 'invalid') {
         say({ tone: 'error', text: t('canvas.save.invalidHere') });
@@ -518,7 +517,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
   const type = useCallback(
     (key: string, ops: EditOp[], o: { summary?: string; done?: boolean } = {}) => {
       if (!canEdit) return false;
-      const r = route(ops);
+      const r = route(ops, key);
       const ok = r.kind !== 'invalid' && store.type(key, r.ops, o.summary);
       if (o.done) store.finish();
       return ok;

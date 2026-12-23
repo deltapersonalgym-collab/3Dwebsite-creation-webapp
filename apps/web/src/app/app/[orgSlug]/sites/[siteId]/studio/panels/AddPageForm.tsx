@@ -4,7 +4,9 @@ import type { Page } from '@mirai/site-schema';
 import { useState } from 'react';
 import { useT } from '@/i18n/client';
 import { useActions } from '../actions';
+import { useDoc } from '../context';
 import { SelectField, TextField } from '../controls';
+import { freeSlug } from '../doc-ops';
 
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
 const KINDS = ['product', 'service', 'case', 'about', 'contact', 'custom'] as const;
@@ -24,6 +26,7 @@ const KNOWN: [RegExp, string, Page['kind']][] = [
 export function AddPageForm({ onDone }: { onDone: () => void }) {
   const t = useT();
   const act = useActions();
+  const { source } = useDoc();
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState<string | null>(null);
   const [kind, setKind] = useState<Page['kind'] | null>(null);
@@ -33,9 +36,9 @@ export function AddPageForm({ onDone }: { onDone: () => void }) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  const guess = act.freeSlug(known?.[1] ?? (latin || 'page'));
+  const guess = freeSlug(source, known?.[1] ?? (latin || 'page'));
   const address = slug ?? guess;
-  const taken = act.now().pages.some((p) => p.slug === address);
+  const taken = source.pages.some((p) => p.slug === address);
   const wrong = !SLUG.test(address)
     ? t('inspector.page.slugWrong')
     : taken
