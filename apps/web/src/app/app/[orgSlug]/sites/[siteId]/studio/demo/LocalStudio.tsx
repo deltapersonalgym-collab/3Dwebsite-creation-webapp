@@ -120,7 +120,10 @@ export function LocalStudio(props: LocalStudioProps) {
       <Handle keeper={keeper} onReady={props.onReady} />
     </StudioProvider>
   );
-  return embed ? studio : <main className="vx-window">{studio}</main>;
+  // One element in both cases. The dialog lies beside the studio, and a page that styles the content
+  // of its frame would style that, too
+  if (embed) return <div className="vx-embed">{studio}</div>;
+  return <main className="vx-window">{studio}</main>;
 }
 
 const words = (

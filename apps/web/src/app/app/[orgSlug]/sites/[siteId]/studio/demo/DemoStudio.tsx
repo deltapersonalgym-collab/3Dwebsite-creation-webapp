@@ -34,8 +34,8 @@ export interface DemoStudioProps {
 }
 
 /**
- * The studio as a part of another page. What the visitor changes in it is kept in their browser, and
- * goes on at `/try` or in an account.
+ * The studio as a part of another page: one element that fills its container. What the visitor
+ * changes in it is kept in their browser, and goes on at `/try` or in an account.
  */
 export function DemoStudio({
   document: site,

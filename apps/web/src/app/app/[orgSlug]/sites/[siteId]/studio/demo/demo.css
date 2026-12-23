@@ -1,6 +1,10 @@
-/* The studio as a page of its own */
+/* The studio as a page of its own, and as a part of another one */
 .vx-window {
   height: 100dvh;
+}
+.vx-embed {
+  position: absolute;
+  inset: 0;
 }
 /* The dialog about an account. It lies over the page, outside of the studio */
 .vx-account {

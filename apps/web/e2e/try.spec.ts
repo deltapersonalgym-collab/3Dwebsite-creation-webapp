@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
+import { textsOf } from '../src/marketing/texts';
 import { expectAccessible } from './axe';
 import {
   adminCli,
@@ -41,6 +42,18 @@ const kept = (page: Page) => page.getByRole('region', { name: 'アカウント�
 /** The page in the card is a picture for a screen reader, and so it is none of the roles. */
 const keptHeadline = (page: Page) => kept(page).locator('.site-hero h1');
 const account = (page: Page) => page.getByRole('dialog', { name: '公開にはアカウントが必要です' });
+
+/** Fills in the sign-up. Returns the address of the new organization. */
+async function signUp(page: Page, org: string) {
+  await page.waitForURL(/\/signup$/);
+  await page.getByLabel('お名前').fill('試験 太郎');
+  await page.getByLabel('会社・団体名').fill(org);
+  await page.getByLabel('メールアドレス').fill(uniqueEmail('try'));
+  await page.getByLabel('パスワード（10文字以上）').fill(PASSWORD);
+  await page.getByRole('button', { name: '登録してはじめる' }).click();
+  await page.waitForURL(/\/app\/[^/]+$/);
+  return new URL(page.url()).pathname.split('/')[2]!;
+}
 
 /** Errors in the page from now on, among them everything that its own policy blocks. */
 function errorsOf(page: Page) {
@@ -157,17 +170,10 @@ test('without an account: edit a site with an own picture, go on after a reload,
   expect(errors).toEqual([]);
 
   await publish.click();
-  const signUp = account(page).getByRole('link', { name: '新規登録' });
-  await expectUsable(page, signUp);
-  await signUp.click();
-  await page.waitForURL(/\/signup$/);
-  await page.getByLabel('お名前').fill('試験 太郎');
-  await page.getByLabel('会社・団体名').fill('ヒカリ照明');
-  await page.getByLabel('メールアドレス').fill(uniqueEmail('try'));
-  await page.getByLabel('パスワード（10文字以上）').fill(PASSWORD);
-  await page.getByRole('button', { name: '登録してはじめる' }).click();
-  await page.waitForURL(/\/app\/[^/]+$/);
-  const org = new URL(page.url()).pathname.split('/')[2]!;
+  const toSignUp = account(page).getByRole('link', { name: '新規登録' });
+  await expectUsable(page, toSignUp);
+  await toSignUp.click();
+  const org = await signUp(page, 'ヒカリ照明');
 
   // It is there before the templates, as it will be: under the name of the organization
   const card = kept(page);
@@ -251,6 +257,44 @@ test('several templates: each one goes on by itself, and beginning again can be 
   await expect(headline(page)).toHaveText(LONG);
   await studio.revision(2);
   expect(asked.sent()).toEqual([]);
+});
+
+test('the front page: what is made in its studio goes along, too', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'Phones see a picture of the studio');
+  test.setTimeout(120_000);
+  const studio = new Studio(page);
+  const errors = errorsOf(page);
+  await page.goto('/ja');
+  const stage = page.locator('.home-stage');
+  await expect(stage).toHaveAttribute('data-live', '', { timeout: 30_000 });
+  await page
+    .getByRole('link', { name: textsOf('ja').stage.openEditor })
+    .first()
+    .click();
+  await expect(stage).toHaveAttribute('data-at', 'open', { timeout: 15_000 });
+  await studio.editSection(0, '見出し', '回る看板');
+  await studio.saved();
+
+  // The dialog leaves the page around where it is. Otherwise that would put the studio away again
+  const place = await page.evaluate(() => window.scrollY);
+  const publish = page.getByRole('button', { name: '公開', exact: true });
+  await publish.click();
+  await expectUsable(page, account(page).getByRole('link', { name: 'ログイン' }));
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => window.scrollY)).toBe(place);
+  await page.keyboard.press('Escape');
+  await expect(account(page)).toHaveCount(0);
+  await expect(publish).toBeFocused();
+  expect(errors).toEqual([]);
+
+  await publish.click();
+  await account(page).getByRole('link', { name: '新規登録' }).click();
+  await signUp(page, 'ヒカリ照明');
+  await expect(keptHeadline(page)).toHaveText('回る看板');
+  await kept(page).getByRole('button', { name: 'このサイトを作成' }).click();
+  await page.waitForURL(/\/sites\/[^/]+$/);
+  await studio.ready();
+  await expect(headline(page)).toHaveText('回る看板');
 });
 
 test('with an account: the site waits until the plan has room, in the languages of the plan', async ({
