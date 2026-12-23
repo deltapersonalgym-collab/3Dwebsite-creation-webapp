@@ -118,7 +118,8 @@ export const FIELD_LABEL: Record<FieldKind, Record<Lang, string>> = {
  */
 type Term =
   | { k: 'F'; field: FieldKind | 'cta' | 'url' }
-  | { k: 'S'; type: SectionKind }
+  /** `name`: the heading of a section of the site stands for its type */
+  | { k: 'S'; type: SectionKind; name?: string }
   | { k: 'B' };
 
 /**
@@ -506,6 +507,10 @@ const TRANSFORM: Record<Lang, RegExp> = {
   ja: /変え|変更|書き換え|書きかえ|直し|直す|修正|差し替え|置き換え|入れ替え|取り替え|更新|編集|調整|改善|整え|翻訳|訳し|短く|長く|大きく|小さく|強く|弱く/,
   ko: /바꿔|바꾸|바꿉|변경|수정|고쳐|고치|교체|업데이트|줄여|늘려|짧게|길게|크게|작게|번역/,
 };
+/** The text is reworked as a whole ("短くして", "Make … friendlier") */
+export const reworks = (text: string): boolean =>
+  Object.values(TRANSFORM).some((re) => re.test(text)) ||
+  /\bmake\b.*\b(?:\w+er|more|less)\b/is.test(text);
 const ASSIGN: Record<Lang, RegExp> = {
   en: /\b(?:set|make|use|put|call|name|rename|title|label|write|say|read)s?\b/i,
   ja: /設定|と書|として|という(?:文言|表記|名前)に/,
@@ -662,6 +667,10 @@ export interface OwnerName {
   said: string;
   /** false: the words can also mean something else ("最後に", "調光の項目"). They only count when a section has them as its heading */
   sure: boolean;
+  /** It is the thing to change itself, without the word "section" ("調光を削除して"): a word inside a section is not enough */
+  bare?: boolean;
+  /** It stands in front of a button, without the word "section": what the button says, or the page it leads to ("資料請求のボタン") */
+  button?: boolean;
 }
 
 export interface EditRequest {
@@ -708,11 +717,12 @@ export interface EditRequest {
    */
   ownerNames: OwnerName[];
   /**
-   * The section that a clause changes, moves or removes, when it is no section type ("お客様の声の見出しを", "delete our services"; `sure:
-   * false`: "the main heading"). Only read in a request that names an owner the same way, so that the clause isn't taken for a
-   * change of the section of the clause before
+   * The section that a clause changes, moves, hides or removes, when it is no section type ("お客様の声の見出しを", "delete our services"; `sure:
+   * false`: "the main heading"). It is looked up like an owner: no other section takes its place
    */
   targetNames: OwnerName[];
+  /** A section of the site is named where nothing says that it is the one to change ("お客様の声が長いので、見出しを短くして"): asked about */
+  unreadName: string | null;
   /** Something is added to an item that is already there ("Add a description to each item"): no new item is asked for (P1-C-001) */
   intoItem: boolean;
   /** Sections that a button being added links to ("a button linking to the features section"): neither added nor an owner */
@@ -822,6 +832,8 @@ export interface PositionRef {
     type?: SectionKind;
     field?: FieldKind | 'cta' | 'url';
     text?: string;
+    /** The heading of a section of the site */
+    name?: string;
     selected?: true;
     id?: string;
   };
@@ -1059,7 +1071,7 @@ const PAGE_STOP =
 // ページの名前にならない英語の語（動詞・副詞・前置詞・限定の言葉）
 const PAGE_NOT_NAME =
   /^(?:only|just|solely|change|update|edit|modify|redesign|rewrite|make|move|add|create|build|remove|delete|hide|show|replace|set|put|keep|leave|do|don't|not|never|to|of|on|in|into|onto|for|from|at|by|with|and|or|but|without|please|its|it|is|are|be)$/i;
-function pageKind(word: string): PageKindWord | null {
+export function pageKind(word: string): PageKindWord | null {
   const w = word.replace(/\s*(?:page|ページ|頁|페이지)$/i, '').trim();
   return PAGE_KIND_WORDS.find(([, re]) => re.test(w))?.[0] ?? null;
 }
@@ -1150,6 +1162,7 @@ const fieldOf = (t: Term | undefined): FieldKind | undefined =>
 export function parseEditRequest(
   instruction: string,
   pageTitles: readonly string[] = [],
+  sections: readonly SiteSection[] = [],
 ): EditRequest {
   const titles = pageTitles.map((x) => x.normalize('NFKC').trim());
   const pieces: Piece[] = [];
@@ -1202,11 +1215,16 @@ export function parseEditRequest(
       if (ko) return named ? `${ko}에` : `항목으로 ${ko}에`;
       return `${named ? '' : 'as an item '}${first ? 'at the top' : last ? 'at the bottom' : `in ${nth} place`}`;
     });
+  // 1b. The heading of a section of the site is read like the word for its type. Requests that add something have their own reading of names
+  const headings = nameHeadings(sections, titles);
+  const adds = ADD_VERB.test(words(s));
+  if (!adds) s = markHeadings(s, headings, push);
   // 2. 項目・部品の種類・全体の言葉
   for (const [term, re] of VOCAB) {
     re.lastIndex = 0;
     s = s.replace(re, (m) => push(term.k, { term, text: m }));
   }
+  if (!adds) s = plainNames(markQuotedNames(s, headings, pieces, push), pieces, restore);
   // 3. 対象を指す今の文言（「私たちについて」の本文）は、新しい文言ではない
   s = s
     .replace(REFERENCE_PAIR, (_m, r: string) => r.replace('\uE000R', '\uE000T'))
@@ -1250,6 +1268,12 @@ export function parseEditRequest(
   s = s.replace(EN_CREATE_SECTION, 'add ').replace(EN_WANT_SECTION, ' add ');
   for (const [re, verb] of SOV_CREATE_SECTION)
     s = s.replace(re, (_m, object: string) => `${object}${verb}`);
+  // "Make a testimonials section" adds one
+  if (!adds && ADD_VERB.test(words(s)))
+    s = s.replace(MARK, (m, k: string, i: string) => {
+      const p = pieces[Number(i)]!;
+      return k !== 'R' && p.term?.k === 'S' && p.term.name ? p.text : m;
+    });
   // Putting a part or a quoted wording into a section is adding it ("特長に項目を入れて", 'Put "…" in the features section')
   const putParts = (object: string): boolean =>
     [...object.matchAll(/\uE000F(\d+)\uE001/g)].every((x) => {
@@ -1404,10 +1428,19 @@ export function parseEditRequest(
       }
       return replaceWith(EN_NOT_REPLACEMENT, 'head')(m, head, body, undefined, lead);
     });
+  // "見出しを「A」から「B」に": the heading "A" gets the wording "B"
+  s = s.replace(
+    new RegExp(
+      `(${F}\\s*(?:を|[을를])\\s*)(\uE000[ST]\\d+\uE001)\\s*(?:から|에서)\\s*(?=${R})`,
+      'g',
+    ),
+    '$2の$1',
+  );
   for (const re of [SOV_REPLACE.ja, SOV_REPLACE.ko])
     s = s.replace(re, (m, head: string, body: string, tail: string) => {
       const value = body.trim();
       if (
+        SOV_IN_SECTION.test(value) ||
         SOV_NOT_REPLACEMENT.test(value) ||
         SOV_NOT_REPLACEMENT.test(value + tail.trim()) ||
         NEGATED_PREDICATE.test(value)
@@ -1452,7 +1485,9 @@ export function parseEditRequest(
   for (const text of s.split(/[。．！？!?;；\n]+|\.(?=\s|$)/)) {
     if (!text.trim()) continue;
     const plain = text.replace(MARK, ' ');
-    const lang: Lang = /[가-힯ᄀ-ᇿ]/.test(plain) ? 'ko' : /[぀-ヿ㐀-鿿]/.test(plain) ? 'ja' : 'en';
+    const script: Lang = /[가-힯ᄀ-ᇿ]/.test(plain) ? 'ko' : /[぀-ヿ㐀-鿿]/.test(plain) ? 'ja' : 'en';
+    // "Delete 特長": the verb tells the language, a name can be in another one
+    const lang = !VERB[script].test(plain) && EN_CHANGE.test(plain) ? 'en' : script;
     const sentence = pageNames(text, lang, restore);
     const read = resolveUnits(
       lang === 'en'
@@ -1469,7 +1504,24 @@ export function parseEditRequest(
 
   // 8. 項目ごとにまとめる。変える節が 2 つ以上で、端末・操作・位置・同じ項目の繰り返しがあるときは、節ごとにもまとめる
   //    （P1-A-004 の 7 回目：対象・項目・端末・操作を節ごとに結び付け、節をまたいだ掛け合わせで許可を広げない）
-  const ctx: Ctx = { pieces, restore, s, titles };
+  const ctx: Ctx = {
+    pieces,
+    restore,
+    s,
+    titles,
+    headings,
+    addedBefore,
+    adds: ADD_VERB.test(words(s)),
+  };
+  ctx.lone =
+    !ctx.adds &&
+    units.some(
+      (u) =>
+        u.pol === 'change' &&
+        WHOLE.test(words(u.text)) &&
+        !new RegExp(`\uE000[SFB]|${SOV_SECTION_NOUN}|${EN_SECTION_NOUN}`, 'i').test(u.text) &&
+        !namedTargets(u, ctx, () => false).length,
+    );
   const whole = aggregate(units, ctx);
   /** The reading of one unit alone */
   const alone = new Map<Unit, Omit<EditRequest, 'clauses'>>();
@@ -1557,6 +1609,14 @@ interface Ctx {
   s: string;
   /** The titles of the pages of this site */
   titles: readonly string[];
+  /** The headings of its sections */
+  headings: readonly SiteSection[];
+  /** "the section I just added": the words around it are no name */
+  addedBefore: boolean;
+  /** Something is added */
+  adds: boolean;
+  /** What is moved, hidden or removed is not in that clause ("Don't delete the partners, hide them") */
+  lone?: boolean;
 }
 
 /** 依頼の単位（または 1 つの節）の節をまとめる */
@@ -1577,6 +1637,8 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   let plainSection: SectionRole | null = null;
   const ownerNames: OwnerName[] = [];
   const targetNames: OwnerName[] = [];
+  let unreadName: string | null = null;
+  let nameAlone: string | null = null;
   let intoItem = false;
   const unresolvedSections = new Set<SectionKind>();
   const linkSections = new Set<SectionKind>();
@@ -1722,7 +1784,17 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         ? namedOwners(u, pieces, restore, named, linked, isPage)
         : NO_OWNERS;
     ownerNames.push(...owners.names);
-    if (u.pol === 'change' && !adding) targetNames.push(...namedTargets(u, restore, isPage));
+    if (!adding) {
+      const { names, unread } = namesIn(u, ctx, isPage);
+      targetNames.push(...names);
+      unreadName ??= unread;
+      // "お客様の声を活かして、見出しを変えて": the part is in another clause than the name. "…の / 見出しを" and "…は / 見出しを" lead to it
+      const parts =
+        NAME_PLACE.test(u.text) ||
+        terms.some((t) => t.k === 'F') ||
+        /(?:[の의は、,:：]|[은는])\s*$/.test(u.text);
+      if (names.some((o) => o.sure) && !parts && !kinds.length) nameAlone ??= names[0]!.name;
+    }
     if (owners.item) intoItem = true;
     for (const m of all)
       if (m[1] === 'T' && !owners.marks.has(Number(m[2])))
@@ -1822,7 +1894,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
       if (u.pol === 'change') {
         add(modify, t, 'change');
         if (u.only) add(exclusive, t, 'change');
-        if (t.k === 'S') {
+        if (t.k === 'S' && !t.name) {
           sections.add(t.type);
           changeSections.add(t.type);
           if (u.only) exclusiveSections.add(t.type);
@@ -1838,7 +1910,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         if (t.k === 'B') protectRest = true;
       } else {
         add(unresolved, t, null);
-        if (t.k === 'S') {
+        if (t.k === 'S' && !t.name) {
           sections.add(t.type);
           unresolvedSections.add(t.type);
         }
@@ -1874,7 +1946,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
           ref: p.selected
             ? { selected: true }
             : t?.k === 'S'
-              ? { type: t.type }
+              ? { type: t.type, ...(t.name ? { name: t.name } : {}) }
               : t?.k === 'F'
                 ? { field: t.field }
                 : { text: p.text },
@@ -1949,6 +2021,10 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
       }
     }
   }
+  if (nameAlone && modify.size) unreadName ??= nameAlone;
+  // "Delete the testimonials and our partners": the second one is not read
+  if (units.some((u) => u.pol === null && u.lang === 'en' && EN_ONE_MORE.test(u.text)))
+    unreadName ??= targetNames.find((o) => o.sure)?.name ?? null;
   // ほかの項目すべて：「変える」の節の広い言葉に加えて、読めない節の「다른 것도」「the other parts too」も数える（広い
   // 変更を頼んだ依頼だけ。変えない節の「ほかはそのまま」は数えない）
   if (
@@ -2012,6 +2088,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     plainSection,
     ownerNames,
     targetNames,
+    unreadName,
     intoItem,
     linkSections: [...linkSections],
     linkNames: [...linkNames],
@@ -2085,6 +2162,10 @@ const SOV_SECTION_NOUN = '(?:部品|セクション|ブロック|コーナー|�
 const SOV_AREA_NOUN =
   '(?:エリア|欄|枠|部分|一覧|紹介|集|表|テーブル|バナー|パネル|영역|부분|파트|소개|모음|표|테이블|배너|패널)(?=$|[\\s\uE000をもはがにへでとやの、,，だ을를도은는이가에의와과로으만])';
 const SOV_LIMIT = '(?:だけ|のみ|만(?!들))';
+/** "見出しを<特長の部品で「A」>に": the wording is only what is quoted */
+const SOV_IN_SECTION = new RegExp(
+  `(?:${SOV_SECTION_NOUN}\\s*(?:の|의|で|에서)|${S_MARK}\\s*(?:で|에서))(?:は|는)?[\\s、,]*${R}$`,
+);
 /** Between a section name and "加えて" ("in addition to the features section") */
 const SOV_BESIDES = new RegExp(`^\\s*(?:(?:の\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:に|에)\\s*$`);
 /** The noun that belongs to a section name ("特長の部品", "특징 섹션"), and a restriction on it ("…だけ") */
@@ -2122,7 +2203,6 @@ const SOV_OBJECT = new RegExp(`^([\\s\\S]*)(?:を|も|을|를)\\s*${SOV_FILL}$`)
 const SOV_MARK_OBJECT = new RegExp(
   `${PART_MARK}\\s*(?:(?:を|も|は|が|だけ|のみ|을|를|도|은|는|이|가|만)\\s*)*${SOV_FILL}$`,
 );
-const SOV_OWN_PARTICLE = /^[\s、,，]*(?:を|も|は|が|을|를|도|은|는|이|가)?[\s、,，]*/;
 /** "「A」という特長", '"A"라는 특징': the wording names the section itself, unless a field stands before the wording */
 const SOV_NAMED_BEFORE = new RegExp(
   `(${F}\\s*(?:が|は|を|이|가|은|는|:|：)?\\s*)?${NAME_MARK}\\s*(?:という|っていう|と(?:呼ぶ|題した)|の|이?라는|이?란|인)?\\s*(?:${SOV_NEW}\\s*)?$`,
@@ -2186,7 +2266,7 @@ function sovRole(
   if (SOV_AS.test(rest))
     return noun || !new RegExp(PART_MARK).test(before + rest) ? role('created') : role('owner');
   // Another direct object: a section ("特長を紹介する部品を") is the section to add, anything else belongs to this section
-  const object = SOV_OBJECT.exec(rest)?.[1]!.replace(SOV_OWN_PARTICLE, '').trim();
+  const object = SOV_OBJECT.exec(rest)?.[1]!.trim();
   if (object)
     return new RegExp(`${SOV_SECTION_NOUN}$`).test(object) ? role('created') : role('owner');
   if (SOV_MARK_OBJECT.test(rest)) return role('owner');
@@ -2325,10 +2405,6 @@ const PLAIN_ATTACHED: Record<'en' | 'sov', RegExp> = {
   en: /\uE000[SPF]\d+\uE001\s+$/,
   sov: new RegExp(`\uE000[SPF]\\d+\uE001\\s*(?:(?:の|의)\\s*)?(?:${SOV_NEW}\\s*)?$`),
 };
-const PLAIN_QUOTED: Record<'en' | 'sov', RegExp> = {
-  en: /\uE000T\d+\uE001\s+$/,
-  sov: /\uE000T\d+\uE001\s*(?:(?:の|의)\s*)?$/,
-};
 const SOV_THIS =
   /(?:この|その|あの|選んだ|選択した|選択中の|選択している|今の|現在の|(?:^|[^가-힣])(?:이|그|저)|선택한|현재)\s*$/;
 
@@ -2385,10 +2461,8 @@ function clauseSections(
   for (const m of u.text.matchAll(PLAIN_SECTION[k])) {
     const said = u.text.slice(0, m.index!);
     if (PLAIN_ATTACHED[k].test(said)) continue;
-    // 'the "About us" section': what stands before the quoted wording decides
-    const before = said.replace(PLAIN_QUOTED[k], '');
-    const here = !en && SOV_THIS.test(before);
-    const r = here ? role('owner') : roleAt(null, before, u.text.slice(m.index! + m[0].length));
+    const here = !en && SOV_THIS.test(said);
+    const r = here ? role('owner') : roleAt(null, said, u.text.slice(m.index! + m[0].length));
     if (r.role === 'owner' && !here) owners.push(said);
     if (r.role !== 'mentioned' && (!plain || r.role === 'owner')) plain = r;
   }
@@ -2413,8 +2487,33 @@ const OWNER_WORDS: [SectionKind, RegExp][] = [
   ['faq', /^(?:common\s+)?questions?(?:\s+and\s+answers)?$|^ご?質問$|^질문$/i],
   ['specs', /^(?:tech(?:nical)?\s+)?spec$|^technical\s+details$|^(?:性能|諸元)$|^(?:성능|제원)$/i],
   ['cases', /^(?:cases?|projects?|portfolio)$|^(?:導入|施工|制作)?実績$|^(?:실적|포트폴리오)$/i],
-  ['contact_form', new RegExp(`^contact(?:\\s+us)?$|^${CONTACT_PAGE}$|^문의$`, 'i')],
+  [
+    'contact_form',
+    new RegExp(
+      `^contact(?:\\s+us)?$|^${CONTACT_PAGE}$|^문의$|^(?:(?:contact|inquiry|enquiry)\\s+)?forms?$|^(?:${CONTACT_PAGE}の?)?フォーム$|^(?:문의\\s*)?(?:양식|폼)$`,
+      'i',
+    ),
+  ],
 ];
+/**
+ * Usual names of sections that are no type of their own. An unknown word after a verb can be anything ("Make the mood brighter"), but
+ * these mean a section ("Shorten the testimonials", "会社概要を短くして")
+ */
+const USUAL_NAME = new RegExp(
+  `^(?:${[
+    "(?:(?:customer|client|user|guest|patient|student)s?['’]?\\s+)(?:testimonials?|reviews?|voices?)",
+    'testimonials?|reviews?|voices',
+    'about\\s+us|company\\s+(?:profile|overview|history)',
+    '(?:お?客(?:様|さま|さん)?|(?:利用|体験|受講|購入|導入)者|ユーザー)の声|口コミ|クチコミ|レビュー',
+    '会社(?:概要|案内)|事業内容|サービス(?:内容|一覧|案内)|(?:スタッフ|店舗)紹介|お知らせ',
+    '(?:(?:고객|이용자?|사용자|구매)\\s*)?(?:후기|리뷰)|회사\\s*(?:소개|개요)|사업\\s*내용|서비스\\s*안내|(?:직원|매장)\\s*소개|오시는\\s*길|공지\\s*사항',
+  ].join('|')})$`,
+  'i',
+);
+const USUAL_NAMES = new RegExp(
+  `${USUAL_NAME.source.slice(1, -1)}(?!\\s*の?\\s*(?:ページ|頁|pages?\\b|페이지))`,
+  'gi',
+);
 /** The section type that a name means */
 export const ownerType = (name: string): SectionKind | null =>
   sectionNamed(name) ?? OWNER_WORDS.find(([, re]) => re.test(name.trim()))?.[0] ?? null;
@@ -2483,7 +2582,7 @@ const SOV_NO_NAME = new RegExp(
     // times and manners
     '新た|新しい|新規|一緒|同時|別々?|次|先|特|常|他|逆|試し|手始め|仕上げ|締め|締めくくり|今すぐ|正式|気軽|手軽|主な?|単|元|基|参考|中心|対象|目的|目標|例|代わり|順番|交互|追加|別途|一度|一気|早急|至急|早め|多め|少なめ|控えめ|長め|短め|大きめ|小さめ|今|今回|今度|今日|明日|後日|事前|最終|最低限?|合計',
     '簡単|簡潔|丁寧|自然|自由|適当|適切|個別|大幅|手短|端的|明確|正確|詳細|無理|確実|完全|完璧|均等|等間隔|随時|適宜|必要|十分|上手|綺麗|奇麗|素敵|豪華|派手|地味|上品|大胆|柔らか|華やか|爽やか|シンプル|モダン|コンパクト|スマート|カジュアル|ポップ|クール|リアル|スタイリッシュ|エレガント|ナチュラル|フォーマル|ランダム|セット|プラス|デフォルト|標準',
-    '페이지|사이트|홈|홈페이지|화면|여기|거기|저기|이곳|그곳|어디|위|아래|밑|앞|뒤|옆|밖|사이|중간|가운데|끝|처음|마지막|상단|하단|좌측|우측|양쪽|다음|나중|동시|한번|한꺼번|이번|지금|오늘|내일|전|후|때|중|이후|이전|덕분|대신|전체|모두|전부|각각|각|둘|곳|자리|글|문장|첫|하나|이|그|저|같은|새|새로운|현재|메인|해당|다른|모든|내|한눈|다음번|위치|저|나',
+    '페이지|사이트|홈|홈페이지|화면|여기|거기|저기|이곳|그곳|어디|위|아래|밑|앞|뒤|옆|밖|사이|중간|가운데|끝|처음|마지막|상단|하단|좌측|우측|양쪽|다음|나중|동시|한번|한꺼번|이번|지금|오늘|내일|전|후|때|중|이후|이전|덕분|대신|전체|모두|전부|각각|각|둘|곳|자리|글|문장|첫|하나|이|그|저|같은|새|새로운|현재|메인|해당|다른|모든|내|한눈|다음번|위치|저|나|[이그저][것거]',
   ].join('|')})$` +
     '|(?:(?:ページ|頁|サイト|画面)[内上中下]?|全体|位置|まで|感じ|雰囲気|形|かたち|的|よう|ため|たび|ごと|毎|とき|時|場合|際|以内|以上|以下|以外|以降|まま|通り|とおり|向け|専用|(?<![採費利使活適応引信登運])用|(?<!手)順|別|風|語|版|番目|[日週月年前後業催]中|ところ|場所|余白|페이지|사이트|버전|번째|쪽|때)$|^[ぁ-んー]+$',
 );
@@ -2776,71 +2875,393 @@ function namedOwners(
   return { names, marks, item };
 }
 
+/** A word of a name in an English request: it can be written in another script */
+const EN_NAME_WORD = "[\\w\\u3040-\\u30ff\\u4e00-\\u9fff\\uac00-\\ud7af'’&.-]+";
 /** "the heading of our services" */
 const EN_OF_OWNER = new RegExp(
-  `^\\s+(?:of|in|on|for)\\s+(?:${EN_OWNER_DET}\\s+)?(?=((?:[\\w'’&.-]+\\s*){1,6}))`,
+  `^\\s+(?:of|in|on|for|from)\\s+(?:${EN_OWNER_DET}\\s+)?(?=((?:${EN_NAME_WORD}\\s*){1,6}))`,
   'i',
 );
 /** "our services heading" */
-const EN_OWNER_BEFORE = new RegExp(`\\b${EN_OWNER_DET}\\s+((?:[\\w'’&.-]+\\s+){1,4})$`, 'i');
+const EN_OWNER_BEFORE = new RegExp(`\\b${EN_OWNER_DET}\\s+((?:${EN_NAME_WORD}\\s+){1,4})$`, 'i');
 /** What is moved, removed, hidden or shown ("お客様の声の部品を削除して", "delete our services") */
-const SOV_CHANGED = /^(.*?\S)\s*(?:を|[을를](?=\s))/;
+const SOV_CHANGED = new RegExp(
+  `^(.*?\\S)\\s*(?:を|は|も|だけ|のみ|(?:[을를은도만]|(?<![하되있없])는)(?=\\s)|(?<=${SOV_SECTION_NOUN})\\s*(?=削除|非表示|移動|삭제|이동|숨))`,
+);
 const EN_CHANGED = new RegExp(
-  `\\b(?:delete|remove|drop|move|hide|unhide|show|put|place|bring|take|get\\s+rid\\s+of)\\s+(?:${EN_OWNER_DET}\\s+)?(?=((?:[\\w'’&.-]+\\s*){1,6}))`,
+  `\\b(?:${EN_VERBS.join('|')}|unhide|get\\s+rid\\s+of)\\s+(?:${EN_OWNER_DET}\\s+)?(?=((?:${EN_NAME_WORD}\\s*){1,6}))`,
   'i',
+);
+/** "The partners should be hidden" */
+const EN_PASSIVE = new RegExp(
+  `^\\W*${EN_OWNER_DET}\\s+((?:${EN_NAME_WORD}\\s+){1,4}?)(?:should|must|can|could|needs?\\s+to|ha(?:s|ve)\\s+to)\\s+be\\b`,
+  'i',
+);
+/** "無料相談の予約ボタン": the word between an owner and its part */
+const SOV_OWNED_WORD = /([の의])\s*[^の의\s、。をはがにへでとも]{1,8}\s*$/;
+/** In front of a section noun these name no section: the page, all of them, or some ("このページの部品", "each section", "두 섹션") */
+const ANY_SECTIONS =
+  /^(?:(?:web|home)?(?:page|site)s?|all|each|every|both|some|several|various|different|many|multiple|few|two|three|four|five|\d+)$|(?:ページ|頁|サイト|画面|トップ|ホーム|페이지|사이트|화면|홈)\s*(?:全体|[内上中]|전체|내|안)?$|^(?:全体|全部|全て|すべて|各|それぞれ|一部|複数|いくつか|上下|左右|前後|両方|(?:\d+|[一二三四五六七八九十])[つ個]|전체|모든|모두|각각?|여러|몇|두|세|네|다섯)(?:\s*개)?$/i;
+const EN_ONE_OF =
+  /^(?:one|another|each|any|first|second|third|last|next|previous|\d+(?:st|nd|rd|th))$/i;
+/** A statement about a section: "The partners section is outdated.", "パートナーの部品が古いです" */
+const EN_STATED = new RegExp(
+  `\\b${EN_OWNER_DET}\\s+((?:${EN_NAME_WORD}\\s+){1,4}?${EN_SECTION_NOUN})\\b`,
+  'i',
+);
+const SOV_STATED = new RegExp(
+  `^(.*?${SOV_SECTION_NOUN})\\s*(?:が|は|も|を|で|에서|[이가은는도을를](?=\\s))`,
 );
 /** The section that was named before: "同じ部品の見出し", "its current heading" */
 const SOV_SAME = /(?:同じ|同一の|上記の|前述の|新しい|같은|동일한|새(?:로운)?)\s*$/;
-const EN_SAME = /^(?:it|them|current|existing|same|new|selected|own|whole|entire)$/i;
+const EN_SAME =
+  /^(?:it|them|only|just|up|down|back|away|off|out|over|more|all|every|old|outdated|unused|unnecessary|unneeded|redundant|current|existing|same|new|selected|own|whole|entire)$/i;
+
+/** The parts that only a section has. An unknown word in front of an image says what it shows ("人物の写真") */
+const SECTION_PARTS: readonly (FieldKind | 'cta' | 'url')[] = [
+  'heading',
+  'subheading',
+  'items',
+  'cta',
+  'ctaLabel',
+  'ctaAction',
+];
+const MOVES = STRUCTURE.find(([k]) => k === 'move')![1];
+/** The section as a whole is moved, hidden or removed */
+const WHOLE = new RegExp(
+  STRUCTURE.filter(([k]) => k !== 'add' && k !== 'show')
+    .map(([, re]) => `(?:${re.source})`)
+    .join('|'),
+  'i',
+);
+
+/** A section of the site */
+export interface SiteSection {
+  heading: string;
+  type: SectionKind;
+}
+
+export const norm = (v: unknown) =>
+  String(v ?? '')
+    .normalize('NFKC')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s「『"“'‘]+|[\s」』"”'’]+$/g, '')
+    .trim();
+/** Two letters of the same script: no edge of a word between them ("新製品", "restart"). A Latin plural counts as the same word */
+const SAME_SCRIPT =
+  /^(?:[\p{Script=Han}々〆]{2}|[\p{Script=Katakana}ー]{2}|\p{Script=Hangul}{2}|[\p{Script=Latin}\d]{2})$/u;
+export const nameKey = (v: string) =>
+  norm(v)
+    .toLowerCase()
+    .replace(/(?<=[a-z]{3})s\b/g, '');
+const isWord = (text: string, at: number, end: number) =>
+  // A Korean particle is attached to the name
+  !(/[가-힣]/.test(text[end - 1] ?? '') ? [at] : [at, end]).some((i) =>
+    SAME_SCRIPT.test(text.slice(Math.max(0, i - 1), i + 1)),
+  );
+export function hasName(text: string, name: string, atEnd = false): boolean {
+  if (!name || (atEnd && !text.endsWith(name))) return false;
+  for (let i = atEnd ? text.length - name.length : text.indexOf(name); i >= 0; ) {
+    if (isWord(text, i, i + name.length)) return true;
+    i = atEnd ? -1 : text.indexOf(name, i + 1);
+  }
+  return false;
+}
+
+/** The headings that name a section: no word for a type ("特長") and no title of a page. The longest one first */
+const nameHeadings = (sections: readonly SiteSection[], titles: readonly string[]) =>
+  sections
+    .map((x) => ({ ...x, heading: norm(x.heading) }))
+    .filter((x) => x.heading.length > 1 && !sectionNamed(x.heading))
+    .filter((x) => !titles.some((t) => nameKey(t) === nameKey(x.heading)))
+    .sort((a, b) => b.heading.length - a.heading.length);
+type PushPiece = (k: string, p: Piece) => string;
+const markHeadings = (s: string, headings: readonly SiteSection[], push: PushPiece) =>
+  headings.reduce(
+    (text, { heading: name, type }) =>
+      text.replace(
+        new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'),
+        (m: string, at: number, all: string) =>
+          isWord(all, at, at + m.length) ? push('S', { term: { k: 'S', type, name }, text: m }) : m,
+      ),
+    s,
+  );
+/** The noun after a name */
+const SOV_NAME_NOUN = `\\s*(?:(?:の|という|의|이?라는)?\\s*${SOV_SECTION_NOUN})`;
+const QUOTED_SECTION: RegExp[] = [
+  new RegExp(`^(?:${SOV_NAME_NOUN}|\\s+${EN_SECTION_NOUN}\\b)`, 'i'),
+  new RegExp(`\\b${EN_SECTION_NOUN}\\s+(?:(?:called|named|titled)\\s+)?$`, 'i'),
+];
+const QUOTED_WHOLE: RegExp[] = [
+  /^\s*(?:[をは、,]|[을를은는])\s*[^、。]{0,12}(?:削除|消|隠|非表示|移動|삭제|숨|옮)/,
+  /\b(?:delete|remove|hide|move)\s+(?:the\s+)?$/i,
+];
+/** The quoted text is what to write ("「A」に", 'to "A"'), or the wording to replace ("「A」を「B」に") */
+const QUOTED_WORDING: RegExp[] = [
+  new RegExp(
+    `^\\s*(?:に|へ|と|って|로|으로|라고|이?라는|(?:を|[을를])[^、。]{0,6}${R}|(?:to|into|with)\\b)`,
+  ),
+  /(?:\b(?:to|as|into|with|says?|saying|reads?|reading)|[:：=])\s*$/i,
+];
+/**
+ * Next to a section noun, or when the whole is moved, hidden or removed, a quoted text names a section ("「お客様の声」の部品", 'Delete
+ * "Testimonials"'). The heading of a section does so everywhere, unless it is a wording to write or to replace
+ */
+const markQuotedNames = (
+  s: string,
+  headings: readonly SiteSection[],
+  pieces: Piece[],
+  push: PushPiece,
+) =>
+  s.replace(new RegExp(R, 'g'), (m: string, at: number, all: string) => {
+    const { text } = pieces[Number(/\d+/.exec(m)![0])]!;
+    const hit = headings.find((x) => nameKey(x.heading) === nameKey(text));
+    const is = ([after, before]: RegExp[]) =>
+      after!.test(all.slice(at + m.length)) || before!.test(all.slice(0, at));
+    const whole = is(QUOTED_WHOLE) && !new RegExp(F).test(sentenceAt(all, at));
+    const known = hit || USUAL_NAME.test(text);
+    if (!is(QUOTED_SECTION) && !whole && !(known && !is(QUOTED_WORDING))) return m;
+    const [name, type] = [hit?.heading ?? text, hit?.type ?? 'text'];
+    return push('S', { term: { k: 'S', type, name }, text });
+  });
+/** "フォームの見出し", "the menu heading": these own no heading, button or image, so they stand for a section */
+const OWNS_NO_PART: readonly (FieldKind | 'cta' | 'url')[] = [
+  'price',
+  'form',
+  'navigation',
+  'scene',
+];
+function plainNames(s: string, pieces: Piece[], restore: (x: string) => string): string {
+  const field = (m: string) => {
+    const t = pieces[Number(/\d+/.exec(m)![0])]!.term;
+    return t?.k === 'F' ? t.field : null;
+  };
+  const owner = (m: string, part: string) =>
+    OWNS_NO_PART.includes(field(m)!) &&
+    field(part) !== 'items' &&
+    SECTION_PARTS.includes(field(part)!)
+      ? restore(m)
+      : m;
+  return s
+    .replace(new RegExp(`${F}(?=${SOV_NAME_NOUN}|\\s+${EN_SECTION_NOUN}\\b)`, 'gi'), (m) =>
+      ['price', 'image', 'body'].includes(field(m)!) ? restore(m) : m,
+    )
+    .replace(
+      new RegExp(`(${F})(\\s*(?:の|의)\\s*[^\\s、。\uE000]{0,6}|\\s+(?:[a-z]+\\s+)?)(${F})`, 'gi'),
+      (_m, f, by, part) => owner(f, part) + by + part,
+    )
+    .replace(
+      new RegExp(`(${F})(\\s+(?:of|in|on)\\s+(?:${EN_OWNER_DET}\\s+)?)(${F})`, 'gi'),
+      (_m, part, by, f) => part + by + owner(f, part),
+    );
+}
+
+/** What makes a name the owner of a part or the object of the change */
+const SOV_OWNS = new RegExp(
+  `^(?:${SOV_NAME_NOUN})?\\s*(?:(?:の|의)?\\s*${F}|(?:の|의)\\s*${NAME_MARK})`,
+);
+const SOV_ACTED = new RegExp(
+  `^(?:${SOV_NAME_NOUN})?\\s*(?:[をはも、,:：]|[을를은는도만](?=[\\s,]|$)|だけ|のみ|$|削除|非表示|移動|삭제|이동)`,
+);
+/** Another verb before the last one: what stands in front of it is its object ("商品名を入れて削除して", "세일을 위해 삭제해") */
+const SOV_VERB_BEFORE =
+  /(?:[しっいえけめべれせねげきびちりじみ]て|[んい]で(?!す)|위해|통해|[^에]서|[고며])[\s、]*(?=[^\s、くほ下欲い싶])/;
+const SOV_LISTED = /(?:と|や|および|及び|または|・|、|[와과,]|이?랑|하고|및)\s*$/;
+/** "最後のお客様の声", "두 번째 고객 후기": one of the things in the section */
+const SOV_ONE_OF = /(?:(?:最[初後]|目|前|次)の|번째|첫|마지막|다음)\s*$/;
+const EN_OWNS = new RegExp(`^(?:['’]s?)?(?:\\s+${EN_SECTION_NOUN}(?:['’]s)?)?\\s+${F}`, 'i');
+const EN_OF = new RegExp(
+  `${F}\\s+(?:of|in|on|for|from)\\s+(?:${EN_OWNER_DET}\\s+)?(?:${EN_SECTION_NOUN}\\s+)?$`,
+  'i',
+);
+const EN_ACTED = new RegExp(
+  `\\b(?!us(?:e|es|ing)\\b)(?:${EN_VERBS.join('|')})\\s+(?:(?:${EN_OWNER_DET}|whole|entire|${EN_SECTION_NOUN})\\s+)*$`,
+  'i',
+);
+/** A clause that is only a place: "In the testimonials section, change …", "お客様の声の部品で、…" */
+const NAME_PLACE = new RegExp(
+  `^\\W*(?:(?:in|on|for)\\s+(?:${EN_OWNER_DET}\\s+)?(?:${EN_SECTION_NOUN}\\s+)?${S_MARK}(?:\\s+${EN_SECTION_NOUN})?|${S_MARK}${SOV_NAME_NOUN}\\s*(?:で|에서)(?:は|는)?)[\\s、,:：]*$`,
+  'i',
+);
+const EN_ONE_MORE = new RegExp(
+  `^\\W*(?:and|or|plus|&)\\s+${EN_OWNER_DET}\\s+(?:[\\w'’-]+\\s*){1,4}$`,
+  'i',
+);
+const EN_LISTED_NAME = /^(?:\s+(?:sections?|blocks?))?\s*(?:,(?!\s*please)|(?:and|or|&)\b|&)/i;
+
+/** The clause changes the section with the name at this place, or a part of it */
+function isTarget(u: Unit, at: number, end: number): boolean {
+  const [before, after] = [u.text.slice(0, at), u.text.slice(end)];
+  if (NAME_PLACE.test(u.text)) return true;
+  if (u.pol !== 'change' || u.except || u.where) return false;
+  const field = new RegExp(F).test(u.text);
+  if (u.lang === 'en')
+    return (
+      !EN_LISTED_NAME.test(after) &&
+      (EN_OWNS.test(after) || EN_OF.test(before) || (!field && EN_ACTED.test(before)))
+    );
+  if (SOV_LISTED.test(before) || SOV_ONE_OF.test(before)) return false;
+  // "고객 후기 섹션의 / 제목을": the part can begin the next clause
+  if (SOV_OWNS.test(/[の의]\s*$/.test(after) ? after + (u.follow ?? '') : after)) return true;
+  return !field && SOV_ACTED.test(after) && !SOV_VERB_BEFORE.test(after);
+}
+
+/** The sections that a clause names by another word than a type: what it changes, and a name in any other place */
+function namesIn(
+  u: Unit,
+  ctx: Ctx,
+  isPage: (head: string, ahead: boolean) => boolean,
+): { names: OwnerName[]; unread: string | null } {
+  const { pieces, headings, adds, restore } = ctx;
+  const own = [...u.text.matchAll(MARK)].flatMap((m) => {
+    const { term, text } = pieces[Number(m[2])]!;
+    const place = m[1] === 'P';
+    // A place only counts for a move or an addition ('Change the heading above "Testimonials"')
+    if (place && (adds || MOVES.test(words(ctx.s)))) return [];
+    const name = term?.k === 'S' ? term.name : place && !term ? text : undefined;
+    return name ? [{ name, at: m.index, end: m.index + m[0].length, place }] : [];
+  });
+  const names: OwnerName[] = own
+    .filter((x) => !x.place && isTarget(u, x.at, x.end))
+    .map(({ name, at, end }) => {
+      const [before, after] = [u.text.slice(0, at), u.text.slice(end)];
+      const noun = QUOTED_SECTION[0]!.test(after) || QUOTED_SECTION[1]!.test(before);
+      return { name, said: name, sure: true, ...(noun ? {} : { bare: true }) };
+    });
+  const keep = u.pol === 'keep';
+  const plainNames = !own.length && !ctx.addedBefore && (!keep || ctx.lone);
+  if (plainNames && u.pol === 'change') names.push(...namedTargets(u, ctx, isPage));
+  /** "The partners section is outdated. Delete it." */
+  const stated = plainNames ? namedTargets(u, ctx, isPage, !keep).filter((o) => o.sure) : [];
+  // Every name has to be read: a heading, or a usual name of a section. Next to an addition the headings aren't marked, and only the clauses
+  // with a change count
+  if (u.pol !== 'change' && adds) return { names, unread: null };
+  const said = names.filter((o) => o.sure).map((o) => nameKey(o.said));
+  const plain = u.text.replace(MARK, (_m, k: string, i: string) =>
+    /[RTP]/.test(k) ? ' ' : restore(pieces[Number(i)]!.text),
+  );
+  const known = [
+    ...own.map((x) => x.name),
+    ...stated.map((o) => o.name),
+    ...(adds ? headings.map((x) => x.heading) : []).filter((x) =>
+      hasName(nameKey(plain), nameKey(x)),
+    ),
+    ...(plain.match(USUAL_NAMES) ?? []),
+  ];
+  const unread = known.find((x) => !said.some((o) => hasName(o, nameKey(x))));
+  return { names, unread: unread ?? null };
+}
 
 /** The names of what a clause changes ("お客様の声の見出しを", "the heading of our services", "후기 제목을") */
 function namedTargets(
   u: Unit,
-  restore: (x: string) => string,
+  { pieces, restore, headings }: Ctx,
   isPage: (head: string, ahead: boolean) => boolean,
+  /** Only a section that the clause says something about */
+  stated = false,
 ): OwnerName[] {
   const names: OwnerName[] = [];
-  const push = (name: string | null, said: string, ahead = false) => {
-    if (!isPage(said, ahead))
-      names.push({ name: name ?? '', said: restore(said).trim(), sure: !!name });
+  const partOf = (field?: string) => {
+    const t = field ? pieces[Number(/\d+/.exec(field)![0])]!.term : undefined;
+    return t?.k === 'F' ? t.field : null;
   };
-  const fields = [...u.text.matchAll(new RegExp(F, 'g'))];
+  /**
+   * An unknown word is a name with a section noun, as the owner of a part that only a section has, or when the whole is moved, hidden or
+   * removed. "製品の画像" and "商品の説明" are about the content. `loose`: it only stands next to the part ("the big button", "비슷하게 제목을")
+   */
+  const isName = (name: string, noun: boolean, field?: string, loose = false) => {
+    const part = partOf(field);
+    const type = ownerType(name);
+    // "the order of the feature items": the word describes the items
+    const own = !!type && part !== 'layout' && !(loose && part === 'items');
+    if (noun || own || USUAL_NAME.test(name)) return true;
+    if (headings.some((x) => hasName(nameKey(x.heading), nameKey(name)))) return true;
+    if (loose && !(u.lang === 'en' && EN_BARE_NAME.test(name))) return false;
+    return part
+      ? SECTION_PARTS.includes(part) && !['home', 'product'].includes(pageKind(name) ?? '')
+      : WHOLE.test(words(u.text));
+  };
+  const push = (
+    name: string | null,
+    said: string,
+    noun = false,
+    field?: string,
+    ahead = false,
+    loose = false,
+  ) => {
+    if (isPage(said, ahead)) return;
+    const sure = !!name && isName(name, noun, field, loose);
+    const bare = !noun && !field;
+    const button = !noun && !!partOf(field)?.startsWith('cta');
+    names.push({
+      name: name ?? '',
+      said: restore(said).trim(),
+      sure,
+      ...(bare && { bare }),
+      ...(button && { button }),
+    });
+  };
+  const fields = stated ? [] : [...u.text.matchAll(new RegExp(F, 'g'))];
   if (u.lang === 'en') {
     /** With a section noun a place or a number is a name too ("the second section"): the contract asks which one is meant */
-    const read = (list: string, head: string) => {
+    const read = (list: string, head: string, field?: string, before = false) => {
       const all = list.trim().split(/\s+/);
-      const stop = all.findIndex((w) => EN_NAME_STOP.test(w));
-      const said = stop < 0 ? all : all.slice(0, stop);
+      const stops = all.map((w) => EN_NAME_STOP.test(w));
+      const said = before
+        ? all.slice(stops.lastIndexOf(true) + 1)
+        : all.slice(0, stops.includes(true) ? stops.indexOf(true) : undefined);
       const words = said.map((w) => w.replace(/['’]s?$/, '')).filter((w) => !EN_SAME.test(w));
-      const name = words.filter((w) => !SECTION_NOUN.test(w));
-      if (name.length)
+      // "the first testimonial" is one of the things in the section
+      if (EN_ONE_OF.test(words[0] ?? '') && !SECTION_NOUN.test(words.at(-1)!)) return;
+      // "Make the sections shorter": the name stands in front of the noun
+      const at = words.findIndex((w) => SECTION_NOUN.test(w));
+      const noun = at > 0;
+      const name = noun ? words.slice(0, at) : words.filter((w) => !SECTION_NOUN.test(w));
+      if (!name.every((w) => ANY_SECTIONS.test(w)))
         push(
-          enOwner(name) ?? (name.length < words.length ? words.join(' ') : null),
+          enOwner(name) ?? (noun ? words.join(' ') : null),
           head + said.join(' '),
+          noun,
+          field,
+          false,
+          before && !/['’]s?\s*$/.test(list),
         );
     };
     for (const m of fields) {
       const before = EN_OWNER_BEFORE.exec(u.text.slice(0, m.index));
-      if (before) read(before[1]!, u.text.slice(0, m.index - before[1]!.length));
+      if (before) read(before[1]!, u.text.slice(0, m.index - before[1]!.length), m[0], true);
       const end = m.index + m[0].length;
       const of = EN_OF_OWNER.exec(u.text.slice(end));
-      if (of) read(of[1]!, u.text.slice(0, end) + of[0]);
+      if (of) read(of[1]!, u.text.slice(0, end) + of[0], m[0]);
     }
-    const object = fields.length ? null : EN_CHANGED.exec(u.text);
+    const object = fields.length
+      ? null
+      : stated
+        ? EN_STATED.exec(u.text)
+        : (EN_CHANGED.exec(u.text) ?? EN_PASSIVE.exec(u.text));
     if (object) read(object[1]!, u.text.slice(0, object.index) + object[0]);
     return names;
   }
-  /** The text up to the field or the verb */
-  const read = (text: string, ahead = false) => {
+  /** The text up to the field or the verb. "無料相談の予約ボタン": what stands between the owner and the part is left out */
+  const read = (all: string, field?: string, ahead = false) => {
+    const text = field ? all.replace(SOV_OWNED_WORD, '$1') : all;
     const owned = text.replace(/\s*(?:の|의)?\s*$/, '');
     const bare = owned.replace(SOV_NOUN_END, '');
     const said = bare.replace(SOV_OWNER_NOUN, '');
     if (!said.trim() || SOV_THIS.test(text.slice(0, said.length + 1)) || SOV_SAME.test(bare))
       return;
+    // "古い部品", "選んだ部品", "큰 제목": an adjective or a verb. In Korean it ends in ㄴ
+    const last = bare.trimEnd().at(-1)!;
+    const modifies =
+      u.lang === 'ko'
+        ? (last.charCodeAt(0) - 0xac00) % 28 === 4
+        : bare !== owned && /[いなただるうくすつむぐぶ]/.test(last);
+    if (modifies && !USUAL_NAME.test(said.trim())) return push(null, said);
     const o = sovOwner(said, u.lang === 'ko' ? 'ko' : 'ja');
-    if (!o) return;
+    if (!o || ANY_SECTIONS.test(said.trim())) return;
     const place = bare === owned ? null : o.name + text.slice(said.length, owned.length);
-    push(o.sure ? o.name : place, said, ahead);
+    const loose = !!field && !/[の의]\s*$/.test(text);
+    push(o.sure ? o.name : place, said, !!place, field, ahead, loose);
   };
   for (const m of fields) {
     const head = u.text.slice(0, m.index);
@@ -2850,12 +3271,13 @@ function namedTargets(
     // "…추가하고 제목을": a verb or a particle stands before the field, not a name
     if (
       /[の의]\s*$/.test(text) ||
+      SOV_OWNED_WORD.test(text) ||
       (/\s$/.test(text) && !/[을를은는에도만며면서고해로]\s+$/.test(text))
     )
-      read(text, ahead);
+      read(text, m[0], ahead);
   }
-  const object = fields.length ? null : SOV_CHANGED.exec(u.text);
-  if (object) read(object[1]!);
+  const object = fields.length ? null : (stated ? SOV_STATED : SOV_CHANGED).exec(u.text);
+  if (object && (stated || !SOV_VERB_BEFORE.test(u.text.slice(object[0].length)))) read(object[1]!);
   return names;
 }
 

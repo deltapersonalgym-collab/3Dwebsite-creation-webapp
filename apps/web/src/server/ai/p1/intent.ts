@@ -58,6 +58,8 @@ export interface EditIntent {
   ownerNames: OwnerName[];
   /** The section that a clause changes, moves or removes, by another word than a section type */
   targetNames: OwnerName[];
+  /** A section of the site is named, but not as the one to change */
+  unreadName: string | null;
   /** Something is added to an item that is already there, not to its list */
   intoItem: boolean;
   /** Sections that a button being added links to */
@@ -160,10 +162,17 @@ const ADD_PAGE = [
 
 /** doc: the site, so that its pages can be named by their titles */
 export function editIntent(instruction: string, doc?: Pick<SiteDocument, 'pages'>): EditIntent {
+  const sections = (doc?.pages ?? []).flatMap((p) =>
+    p.sections.map((s) => ({
+      type: s.type as SectionKind,
+      heading: String((s.props as { heading?: unknown }).heading ?? ''),
+    })),
+  );
   return intentOf(
     parseEditRequest(
       instruction,
       doc?.pages.map((p) => p.title),
+      sections,
     ),
   );
 }
@@ -193,6 +202,7 @@ function intentOf(req: EditRequest): EditIntent {
     plainSection: req.plainSection,
     ownerNames: req.ownerNames,
     targetNames: req.targetNames,
+    unreadName: req.unreadName,
     intoItem: req.intoItem,
     linkTypes: req.linkSections,
     linkNames: req.linkNames,
@@ -258,6 +268,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     plainSection: null,
     ownerNames: [],
     targetNames: [],
+    unreadName: null,
     intoItem: false,
     linkTypes: [],
     linkNames: [],
@@ -311,7 +322,8 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
  * The contract of each clause decides what may change there. A section named by another word ("お客様の声") is one more
  */
 export function namedSectionType(intent: EditIntent): SectionKind | null {
-  if (intent.sectionTypes.length !== 1 || intent.ownerNames.some((o) => o.sure)) return null;
+  const byName = [...intent.ownerNames, ...intent.targetNames].some((o) => o.sure);
+  if (intent.sectionTypes.length !== 1 || byName) return null;
   const type = intent.sectionTypes[0]!;
   return intent.clauses.length && intent.createdTypes.includes(type) ? null : type;
 }
@@ -416,7 +428,9 @@ export function clarifyQuestion(
   }
   // 節に分けた依頼（「トップの見出しを…、製品ページの小見出しを…」）は、節ごとに名指しした対象で、契約が見出しの候補を
   // 決める（決まらなければ契約が確かめる）。依頼全体の範囲の見出しの候補で確かめない（P1-A-004 の 8 回目）
-  if (intent.heading && !intent.addPage && !intent.clauses.length) {
+  // (A section with a name is looked up by the contract as well)
+  const named = intent.targetNames.some((o) => o.sure);
+  if (intent.heading && !intent.addPage && !intent.clauses.length && !named) {
     const cands = headingCandidates(focus, doc, namedSectionType(intent));
     if (cands.length > 1) {
       const list = cands
