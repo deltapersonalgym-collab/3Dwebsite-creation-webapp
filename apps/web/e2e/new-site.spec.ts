@@ -4,6 +4,13 @@ import { openTemplate, Studio } from './studio';
 
 // A new site from a template, and the list of sites with a picture of each one (T-115).
 
+test.use({
+  // Sign-ups are counted by address. An address of its own leaves the other files theirs
+  // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures from it
+  extraHTTPHeaders: async ({}, use, info) =>
+    use({ 'x-forwarded-for': info.project.name === 'desktop' ? '203.0.113.91' : '203.0.113.92' }),
+});
+
 const thumb = (page: Page, name: string) =>
   page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, level: 2 }) });
 /** The picture of the 3D has arrived and is not a broken link. */
