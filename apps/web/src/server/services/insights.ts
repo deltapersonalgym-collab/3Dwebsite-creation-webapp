@@ -16,7 +16,7 @@ import {
 } from '../db/schema';
 import { notFound } from '../errors';
 import { refusal } from '../i18n-errors';
-import { SOURCE_LABELS, type SourceKind } from '../analytics/collect';
+import { OTHER_REFERRERS, SOURCE_LABELS, type SourceKind } from '../analytics/collect';
 import {
   buildProposals,
   withEditedText,
@@ -49,7 +49,8 @@ export interface InsightsView {
     pageviews: number;
     entrances: number;
     bySource: { source: SourceKind; label: string; entrances: number }[];
-    byReferrer: { host: string; source: SourceKind; entrances: number }[];
+    /** The first ten. `host: null` has the sum of all others */
+    byReferrer: { host: string | null; entrances: number }[];
     byPage: { path: string; title: string | null; pageviews: number; entrances: number }[];
     byDevice: { device: string; pageviews: number }[];
   };
@@ -189,7 +190,7 @@ export async function getInsights(
   );
   const byPage = new Map<string, PageMetrics>();
   const bySource = new Map<SourceKind, number>();
-  const byReferrer = new Map<string, { source: SourceKind; entrances: number }>();
+  const byReferrer = new Map<string, number>();
   const byDevice = new Map<string, number>();
   let pageviews = 0;
   let entrances = 0;
@@ -202,13 +203,18 @@ export async function getInsights(
     byPage.set(r.path, p);
     const source = r.source as SourceKind;
     if (r.entrances > 0) bySource.set(source, (bySource.get(source) ?? 0) + r.entrances);
-    if (r.refHost && r.entrances > 0) {
-      const ref = byReferrer.get(r.refHost) ?? { source, entrances: 0 };
-      ref.entrances += r.entrances;
-      byReferrer.set(r.refHost, ref);
-    }
+    if (r.refHost && r.entrances > 0)
+      byReferrer.set(r.refHost, (byReferrer.get(r.refHost) ?? 0) + r.entrances);
     byDevice.set(r.device, (byDevice.get(r.device) ?? 0) + r.pageviews);
   }
+  const other = byReferrer.get(OTHER_REFERRERS) ?? 0;
+  byReferrer.delete(OTHER_REFERRERS);
+  const named = [...byReferrer].sort((a, b) => b[1] - a[1]);
+  const rest = named.slice(10).reduce((sum, [, n]) => sum + n, other);
+  const referrers: InsightsView['analytics']['byReferrer'] = named
+    .slice(0, 10)
+    .map(([host, entrances]) => ({ host, entrances }));
+  if (rest > 0) referrers.push({ host: null, entrances: rest });
   const analyticsState: DataState =
     pageviews > 0 ? 'measured' : settings.mode === 'off' ? 'not_connected' : 'no_data';
 
@@ -279,10 +285,7 @@ export async function getInsights(
       bySource: [...bySource]
         .map(([source, n]) => ({ source, label: SOURCE_LABELS[source] ?? source, entrances: n }))
         .sort((a, b) => b.entrances - a.entrances),
-      byReferrer: [...byReferrer]
-        .map(([host, v]) => ({ host, ...v }))
-        .sort((a, b) => b.entrances - a.entrances)
-        .slice(0, 10),
+      byReferrer: referrers,
       byPage: [...byPage]
         .map(([path, v]) => ({ path, title: titles.get(path) ?? null, ...v }))
         .sort((a, b) => b.pageviews - a.pageviews)

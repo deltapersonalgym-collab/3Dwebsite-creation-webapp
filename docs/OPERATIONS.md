@@ -362,6 +362,7 @@ select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
 - 方式はサイトごと（成果画面の「計測の方式」、`PUT …/sites/{siteId}/analytics-settings`、権限 `analytics.manage`）：`off`（既定。計測しない）、`consent_required`（公開ページの左下で同意を確認し、同意した訪問者だけ数える。文はページの言語（日本語・英語・韓国語）で、色はサイトのもの。フッターに「閲覧の集計の設定」を置き選び直せる）、`anonymous`（同意の確認なしで匿名の件数だけ。プライバシーポリシーでの告知は事業者が行う）。
 - 配信時に `<script src="/_m/m-<ハッシュ>.js" data-mode="…" defer>` を `</body>` の前に差し込む（再公開は不要。`PUBLIC_HOST_CACHE_MS` 以内に反映）。スクリプトは `POST /_m/e`（`text/plain` の JSON：パス・参照元のホスト名・utm_source・画面幅・同意）を `sendBeacon` で送る。
 - 保存するのは `site_analytics_daily`（日本時間の日・パス・流入元の分類・参照元のホスト名・端末の種類ごとの閲覧数と流入数）だけ。Cookie・訪問者の識別子・IP アドレス・User-Agent は保存しない。Global Privacy Control（`Sec-GPC: 1`）・Do Not Track・ボットの UA・公開版にないパスは数えない。同じ訪問元から1分に120件を超える送信は数えない（プロセスごとの上限）。
+- 参照元の名前（ホスト名と `utm_source`）は送る側が自由に決められるため、1サイト1日に200種類まで分けて数え、それより後の新しい名前は `(other)` にまとめる。成果画面は上位10件と、残りの合計（「そのほか」）を出す。流入元の分類・ページ・端末ごとの数は変わらない。
 - 流入元の分類：`search`（検索エンジン）・`social`・`ai`（AI アシスタント）・`referral`・`campaign`（`utm_source`）・`direct`・`internal`（サイト内の移動。流入に数えない）。
 
 ### 検索データ（Google Search Console）

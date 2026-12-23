@@ -16,7 +16,8 @@ export interface Insights {
     pageviews: number;
     entrances: number;
     bySource: { source: string; label: string; entrances: number }[];
-    byReferrer: { host: string; source: string; entrances: number }[];
+    /** The first ten. `host: null` has the sum of all others */
+    byReferrer: { host: string | null; entrances: number }[];
     byPage: { path: string; title: string | null; pageviews: number; entrances: number }[];
     byDevice: { device: string; pageviews: number }[];
   };

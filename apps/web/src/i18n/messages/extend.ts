@@ -90,6 +90,7 @@ export const extend = defineMessages({
         colViews: '閲覧',
         pageGone: '公開版にないページ',
         referrers: '参照元のサイト',
+        otherReferrers: 'そのほか',
         modeSummary: '計測の方式：{mode}',
         modeTitle: '計測の方式',
         modePrivacy:
@@ -540,6 +541,7 @@ export const extend = defineMessages({
         colViews: 'Views',
         pageGone: 'No longer published',
         referrers: 'Referring sites',
+        otherReferrers: 'Others',
         modeSummary: 'Measurement method: {mode}',
         modeTitle: 'Measurement method',
         modePrivacy:
@@ -993,6 +995,7 @@ export const extend = defineMessages({
         colViews: '조회',
         pageGone: '공개 버전에 없는 페이지',
         referrers: '참조 사이트',
+        otherReferrers: '기타',
         modeSummary: '측정 방식: {mode}',
         modeTitle: '측정 방식',
         modePrivacy:
