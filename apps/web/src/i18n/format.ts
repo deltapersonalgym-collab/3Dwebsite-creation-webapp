@@ -39,7 +39,7 @@ const PARTICLE =
  * Korean particles depend on the sound before them: 버전 5를, but 버전 6을. The texts hold both forms, 을(를), and the
  * right one takes their place where the sound is certain. Quotes and a remark in brackets in between do not count.
  */
-function withParticles(text: string): string {
+export function withParticles(text: string): string {
   return text.replace(PARTICLE, (all, before: string, between: string, both: string) => {
     const sound = lastSound(before);
     if (!sound) return all;

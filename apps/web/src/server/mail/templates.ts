@@ -10,7 +10,8 @@ export interface MailText {
   text: string;
 }
 
-const sign = `\n—\n${PRODUCT_NAME}\n`;
+/** Who sent it. The last lines of every mail */
+export const mailSign = `\n—\n${PRODUCT_NAME}\n`;
 
 /** Goes to an address that somebody typed in, so it contains nothing else that person typed */
 export function emailVerifyMail(locale: UiLocale, url: string): MailText {
@@ -18,17 +19,17 @@ export function emailVerifyMail(locale: UiLocale, url: string): MailText {
     case 'en':
       return {
         subject: `Confirm your email address (${PRODUCT_NAME})`,
-        text: `Open the link below to confirm the email address you signed up to ${PRODUCT_NAME} with (valid for 7 days). If you did not sign up, you can ignore this email.\n${url}\n${sign}`,
+        text: `Open the link below to confirm the email address you signed up to ${PRODUCT_NAME} with (valid for 7 days). If you did not sign up, you can ignore this email.\n${url}\n${mailSign}`,
       };
     case 'ko':
       return {
         subject: `이메일 주소 확인(${PRODUCT_NAME})`,
-        text: `아래 링크를 열어 ${PRODUCT_NAME}에 가입한 이메일 주소를 확인해 주세요(7일간 유효). 가입한 적이 없다면 이 메일은 무시하셔도 됩니다.\n${url}\n${sign}`,
+        text: `아래 링크를 열어 ${PRODUCT_NAME}에 가입한 이메일 주소를 확인해 주세요(7일간 유효). 가입한 적이 없다면 이 메일은 무시하셔도 됩니다.\n${url}\n${mailSign}`,
       };
     default:
       return {
         subject: 'メールアドレスの確認',
-        text: `次のURLを開いて、${PRODUCT_NAME} に登録したメールアドレスを確認してください（7日間有効）。登録した覚えがない場合は、このメールを破棄してください。\n${url}\n${sign}`,
+        text: `次のURLを開いて、${PRODUCT_NAME} に登録したメールアドレスを確認してください（7日間有効）。登録した覚えがない場合は、このメールを破棄してください。\n${url}\n${mailSign}`,
       };
   }
 }
@@ -41,17 +42,17 @@ export function passwordResetMail(locale: UiLocale, name: string | null, url: st
     case 'en':
       return {
         subject: `Reset your password (${PRODUCT_NAME})`,
-        text: `${hello(name, `Hello ${name},`)}Use the link below to reset your password (valid for 1 hour). If you did not request this, you can ignore this email.\n${url}\n${sign}`,
+        text: `${hello(name, `Hello ${name},`)}Use the link below to reset your password (valid for 1 hour). If you did not request this, you can ignore this email.\n${url}\n${mailSign}`,
       };
     case 'ko':
       return {
         subject: `비밀번호 재설정(${PRODUCT_NAME})`,
-        text: `${hello(name, `${name} 님`)}아래 링크에서 비밀번호를 재설정해 주세요(1시간 유효). 요청하지 않으셨다면 이 메일은 무시하셔도 됩니다.\n${url}\n${sign}`,
+        text: `${hello(name, `${name} 님`)}아래 링크에서 비밀번호를 재설정해 주세요(1시간 유효). 요청하지 않으셨다면 이 메일은 무시하셔도 됩니다.\n${url}\n${mailSign}`,
       };
     default:
       return {
         subject: 'パスワードの再設定',
-        text: `${hello(name, `${name} 様`)}次のURLからパスワードを再設定してください（1時間有効）。心当たりがない場合はこのメールを破棄してください。\n${url}\n${sign}`,
+        text: `${hello(name, `${name} 様`)}次のURLからパスワードを再設定してください（1時間有効）。心当たりがない場合はこのメールを破棄してください。\n${url}\n${mailSign}`,
       };
   }
 }
@@ -61,17 +62,17 @@ export function invitationMail(locale: UiLocale, orgName: string, url: string): 
     case 'en':
       return {
         subject: `You are invited to “${orgName}” on ${PRODUCT_NAME}`,
-        text: `You have been invited to “${orgName}”. Open the link below to join (valid for 7 days).\n${url}\n${sign}`,
+        text: `You have been invited to “${orgName}”. Open the link below to join (valid for 7 days).\n${url}\n${mailSign}`,
       };
     case 'ko':
       return {
         subject: `“${orgName}”에 초대되었습니다(${PRODUCT_NAME})`,
-        text: `“${orgName}”에 초대되었습니다. 아래 링크에서 참여해 주세요(7일간 유효).\n${url}\n${sign}`,
+        text: `“${orgName}”에 초대되었습니다. 아래 링크에서 참여해 주세요(7일간 유효).\n${url}\n${mailSign}`,
       };
     default:
       return {
         subject: `「${orgName}」への招待`,
-        text: `「${orgName}」に招待されました。次のURLから参加してください（7日間有効）。\n${url}\n${sign}`,
+        text: `「${orgName}」に招待されました。次のURLから参加してください（7日間有効）。\n${url}\n${mailSign}`,
       };
   }
 }
@@ -197,6 +198,6 @@ export function securityMail(
   const hello = { ja: `${name} 様`, en: `Hello ${name},`, ko: `${name} 님` }[locale];
   return {
     subject,
-    text: `${hello}\n\n${text.replace('{left}', String(params.left ?? 0))}\n\n${NOT_YOU[locale]}\n${resetUrl}\n${sign}`,
+    text: `${hello}\n\n${text.replace('{left}', String(params.left ?? 0))}\n\n${NOT_YOU[locale]}\n${resetUrl}\n${mailSign}`,
   };
 }

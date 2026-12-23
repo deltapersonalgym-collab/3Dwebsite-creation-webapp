@@ -201,7 +201,7 @@ export const content = defineMessages({
         addAddress: 'アドレスを追加',
         addHint:
           'メンバー以外のアドレスには、先に確認メールを送ります。持ち主が承諾するまで、通知は送りません。',
-        addMyself: '自分のアドレス（{email}）を追加',
+        addMyself: '自分のアドレスを追加',
         full: '通知先は10件までです。追加するには、どれかを外してください。',
         noRecipients: '通知先はまだありません。',
         recipient: {
@@ -573,7 +573,7 @@ export const content = defineMessages({
         addAddress: 'Add an address',
         addHint:
           'Addresses that do not belong to members get a confirmation email first. Nothing else is sent until their owners agree.',
-        addMyself: 'Add my address ({email})',
+        addMyself: 'Add my address',
         full: 'There can be up to 10 recipients. Remove one to add another.',
         noRecipients: 'There are no recipients yet.',
         recipient: {
@@ -937,7 +937,7 @@ export const content = defineMessages({
         addAddress: '주소 추가',
         addHint:
           '멤버가 아닌 주소에는 먼저 확인 메일을 보냅니다. 주소의 주인이 동의하기 전에는 알림을 보내지 않습니다.',
-        addMyself: '내 주소({email}) 추가',
+        addMyself: '내 주소 추가',
         full: '수신자는 최대 10개입니다. 추가하려면 하나를 빼 주세요.',
         noRecipients: '아직 수신자가 없습니다.',
         recipient: {

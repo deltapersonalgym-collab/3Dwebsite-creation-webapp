@@ -31,6 +31,8 @@ import {
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors';
 import { queueEmail } from '../mail';
+import { memberMail, type Reader } from '../mail/members';
+import type { MailText } from '../mail/templates';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
 import {
@@ -351,7 +353,12 @@ async function revisionDocument(tx: Tx, siteId: string, revisionId: string) {
 async function recipients(tx: Tx, orgId: string, roles: MemberRole[], except: string[]) {
   if (roles.length === 0) return [];
   return tx
-    .select({ id: users.id, email: users.email, name: users.displayName })
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.displayName,
+      uiLocale: users.uiLocale,
+    })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(and(eq(memberships.orgId, orgId), inArray(memberships.role, roles)))
@@ -364,23 +371,15 @@ const rolesWith = (p: 'site.approve' | 'site.publish') =>
 async function notify(
   tx: Tx,
   orgId: string,
-  to: { email: string; name: string }[],
+  to: (Reader & { email: string })[],
   kind: string,
-  subject: string,
-  body: string,
+  write: (reader: Reader, org: string) => MailText,
 ) {
   const [org] = await tx
     .select({ name: organizations.name })
     .from(organizations)
     .where(eq(organizations.id, orgId));
-  for (const r of to) {
-    await queueEmail(tx, {
-      to: r.email,
-      subject: `【${org?.name ?? ''}】${subject}`,
-      text: `${r.name} 様\n\n${body}\n`,
-      kind,
-    });
-  }
+  for (const r of to) await queueEmail(tx, { to: r.email, kind, ...write(r, org?.name ?? '') });
 }
 
 async function publishUrl(tx: Tx, orgId: string, siteId: string) {
@@ -603,20 +602,15 @@ export async function requestReview(
       data: { reviewId: review!.id, revisionNumber: review!.revisionNumber },
     });
     const to = await recipients(tx, ctx.orgId, rolesWith('site.approve'), [ctx.userId]);
-    await notify(
-      tx,
-      ctx.orgId,
-      to,
-      'review.requested',
-      `承認の依頼：${site.name}（版 ${review!.revisionNumber}）`,
-      [
-        `${name} さんから、「${site.name}」の下書き（版 ${review!.revisionNumber}）の公開の承認を依頼されました。`,
-        input.note ? `\n依頼の内容：\n${input.note}` : '',
-        `\n公開中の版との差分を確かめて、承認するか差し戻してください。`,
-        await publishUrl(tx, ctx.orgId, siteId),
-      ]
-        .filter(Boolean)
-        .join('\n'),
+    const url = await publishUrl(tx, ctx.orgId, siteId);
+    await notify(tx, ctx.orgId, to, 'review.requested', (reader, org) =>
+      memberMail('review.requested', reader, org, {
+        site: site.name,
+        revision: review!.revisionNumber,
+        by: name,
+        note: input.note || null,
+        url,
+      }),
     );
     return { review: toView(review!), created: true };
   });
@@ -739,11 +733,15 @@ export async function decideReview(
         ...(input.note ? { note: input.note.slice(0, 200) } : {}),
       },
     });
-    const url = await publishUrl(tx, ctx.orgId, siteId);
-    const what =
-      review.kind === 'restore'
-        ? `公開 #${review.targetPublicationNumber} へ戻す復元`
-        : `下書き（版 ${review.revisionNumber}）`;
+    const facts = {
+      site: site.name,
+      by: name,
+      note: input.note || null,
+      url: await publishUrl(tx, ctx.orgId, siteId),
+    };
+    /** The publication to go back to. Null: a draft to publish */
+    const target = review.kind === 'restore' ? review.targetPublicationNumber! : null;
+    const revision = review.revisionNumber;
     const requester = review.requestedBy
       ? await recipients(tx, ctx.orgId, Object.keys(ROLE_PERMISSIONS) as MemberRole[], [
           ctx.userId,
@@ -757,38 +755,17 @@ export async function decideReview(
       const to = [...requester, ...publishers].filter((r) =>
         seen.has(r.id) ? false : (seen.add(r.id), true),
       );
-      await notify(
-        tx,
-        ctx.orgId,
-        to,
-        'review.approved',
-        `承認されました：${site.name}（${what}）`,
-        [
-          review.kind === 'restore'
-            ? `「${site.name}」の${what}を ${name} さんが承認しました。公開担当が戻せます（配信中の公開版が変わると、もう一度承認が必要です）。`
-            : `「${site.name}」の下書き（版 ${review.revisionNumber}）を ${name} さんが承認しました。公開担当が公開できます。`,
-          input.note ? `\nコメント：\n${input.note}` : '',
-          review.kind === 'restore'
-            ? ''
-            : '\n承認の後に下書きを変更すると、もう一度承認が必要です。',
-          url,
-        ]
-          .filter(Boolean)
-          .join('\n'),
+      await notify(tx, ctx.orgId, to, 'review.approved', (reader, org) =>
+        target === null
+          ? memberMail('review.approved', reader, org, { ...facts, revision })
+          : memberMail('restore.approved', reader, org, { ...facts, target }),
       );
     } else {
-      await notify(
-        tx,
-        ctx.orgId,
-        requester,
-        'review.rejected',
-        `差し戻されました：${site.name}（${what}）`,
-        [
-          `「${site.name}」の${what}を ${name} さんが差し戻しました。`,
-          `\n理由：\n${input.note}`,
-          '\n修正してから、もう一度承認を依頼してください。',
-          url,
-        ].join('\n'),
+      await notify(tx, ctx.orgId, requester, 'review.rejected', (reader, org) =>
+        memberMail('review.rejected', reader, org, {
+          ...facts,
+          of: target === null ? { revision } : { target },
+        }),
       );
     }
     return { outdated: false as const, review: updated! };
@@ -893,23 +870,18 @@ export async function requestRestoreReview(
       },
     });
     const to = await recipients(tx, ctx.orgId, rolesWith('site.approve'), [ctx.userId]);
-    const publishedAt = (target.finishedAt ?? target.createdAt).toISOString().slice(0, 16);
-    await notify(
-      tx,
-      ctx.orgId,
-      to,
-      'review.requested',
-      `復元の承認の依頼：${site.name}（公開 #${target.number} へ戻す）`,
-      [
-        `${name} さんから、「${site.name}」を過去の公開版へ戻す承認を依頼されました。`,
-        `\n配信中：${live ? `公開 #${live.number}` : 'なし'}`,
-        `戻す先：公開 #${target.number}（版 ${target.revisionNumber}、${publishedAt} UTC に公開）`,
-        input.note ? `\n依頼の内容：\n${input.note}` : '',
-        '\n承認するまで、今の公開版を配信し続けます。',
-        await publishUrl(tx, ctx.orgId, siteId),
-      ]
-        .filter(Boolean)
-        .join('\n'),
+    const url = await publishUrl(tx, ctx.orgId, siteId);
+    await notify(tx, ctx.orgId, to, 'review.requested', (reader, org) =>
+      memberMail('restore.requested', reader, org, {
+        site: site.name,
+        target: target.number,
+        revision: target.revisionNumber,
+        publishedAt: target.finishedAt ?? target.createdAt,
+        live: live?.number ?? null,
+        by: name,
+        note: input.note || null,
+        url,
+      }),
     );
     return { review: toView(review!), created: true };
   });

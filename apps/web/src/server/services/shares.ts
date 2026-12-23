@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { UiLocale } from '@/i18n/locales';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -16,6 +17,7 @@ import {
 import { withSystem } from '../db/tenant';
 import { AppError, badRequest, notFound } from '../errors';
 import { queueEmail } from '../mail';
+import { shareCodeMail } from '../mail/members';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
 import { inOrg, openOrg, requirePermission, type OrgContext } from './context';
@@ -195,7 +197,13 @@ const codeHash = (shareId: string, email: string, code: string) =>
  * 確認コードを送る。許可されていないメールアドレスには送らないが、応答は同じにする
  * （誰が許可されているかを推測させない）。
  */
-export async function requestShareCode(db: Database, token: string, raw: unknown) {
+export async function requestShareCode(
+  db: Database,
+  token: string,
+  raw: unknown,
+  /** Language of the page on which the visitor asks for the code */
+  locale: UiLocale = 'ja',
+) {
   const { email } = z.object({ email: Email }).parse(raw);
   const share = await findShare(db, token);
   if (!share) throw notFound('共有');
@@ -223,14 +231,7 @@ export async function requestShareCode(db: Database, token: string, raw: unknown
     await queueEmail(tx, {
       to: email,
       kind: 'share_code',
-      subject: `確認コード：${share.label}`,
-      text: [
-        `「${share.label}」の限定公開プレビューを開くための確認コードです。`,
-        '',
-        `確認コード：${code}`,
-        '',
-        '有効期限は10分です。心当たりがない場合は、このメールを破棄してください。',
-      ].join('\n'),
+      ...shareCodeMail(locale, share.label, code),
     });
   });
   return { sent: true };
