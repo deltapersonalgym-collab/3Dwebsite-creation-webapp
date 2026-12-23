@@ -32,6 +32,7 @@ export default async function InsightsPage({
         siteId={siteId}
         canManage={can(my.role, 'analytics.manage')}
         canEdit={can(my.role, 'site.edit')}
+        archived={!!site.archivedAt}
         searchResult={search ?? null}
       />
     </main>

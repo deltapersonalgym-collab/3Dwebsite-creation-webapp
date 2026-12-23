@@ -17,6 +17,7 @@ export function InsightsClient({
   siteId,
   canManage,
   canEdit,
+  archived,
   searchResult,
 }: {
   orgId: string;
@@ -24,6 +25,8 @@ export function InsightsClient({
   siteId: string;
   canManage: boolean;
   canEdit: boolean;
+  /** The figures stay, but nothing about the site can be set or changed */
+  archived: boolean;
   searchResult: string | null;
 }) {
   const t = useT();
@@ -59,6 +62,7 @@ export function InsightsClient({
             base={base}
             data={insights.analytics}
             canManage={canManage}
+            archived={archived}
             reload={page.reload}
           />
           <Completions data={insights.forms} formsHref={`${siteHref}/forms`} />
@@ -66,6 +70,7 @@ export function InsightsClient({
             base={base}
             data={insights.search}
             canManage={canManage}
+            archived={archived}
             result={searchResult}
             reload={page.reload}
           />
@@ -73,7 +78,7 @@ export function InsightsClient({
             base={base}
             siteHref={siteHref}
             insights={insights}
-            canEdit={canEdit}
+            canEdit={canEdit && !archived}
             reload={page.reload}
           />
         </div>

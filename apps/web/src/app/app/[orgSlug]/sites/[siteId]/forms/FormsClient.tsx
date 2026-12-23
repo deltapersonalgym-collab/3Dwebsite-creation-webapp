@@ -133,12 +133,15 @@ export function FormsClient({
   orgSlug,
   siteId,
   canManage,
+  archived,
   me,
 }: {
   orgId: string;
   orgSlug: string;
   siteId: string;
   canManage: boolean;
+  /** What has come in stays, but nothing comes in or goes out anymore, so there is nothing to set */
+  archived: boolean;
   /** The own address, if it is confirmed */
   me: string | null;
 }) {
@@ -176,6 +179,7 @@ export function FormsClient({
         submissions={submissions}
         siteLang={settings.data.settings.lang}
         canManage={canManage}
+        canRetry={canManage && !archived}
         reload={received.reload}
         more={
           nextBefore
@@ -190,16 +194,18 @@ export function FormsClient({
             : null
         }
       />
-      <FormSettings
-        base={base}
-        orgId={orgId}
-        orgSlug={orgSlug}
-        settings={settings.data.settings}
-        me={me}
-        canManage={canManage}
-        onChange={(s) => settings.set({ settings: s })}
-        reload={() => Promise.all([settings.reload(), received.reload()])}
-      />
+      {!archived && (
+        <FormSettings
+          base={base}
+          orgId={orgId}
+          orgSlug={orgSlug}
+          settings={settings.data.settings}
+          me={me}
+          canManage={canManage}
+          onChange={(s) => settings.set({ settings: s })}
+          reload={() => Promise.all([settings.reload(), received.reload()])}
+        />
+      )}
     </>
   );
 }
@@ -209,6 +215,7 @@ function Received({
   submissions,
   siteLang,
   canManage,
+  canRetry,
   reload,
   more,
 }: {
@@ -217,6 +224,7 @@ function Received({
   /** Default language of the site. Messages from pages in another one say so */
   siteLang: string;
   canManage: boolean;
+  canRetry: boolean;
   reload: () => Promise<void>;
   /** Shows older ones too */
   more: (() => Promise<void>) | null;
@@ -329,7 +337,7 @@ function Received({
                             key={d.id}
                             delivery={d}
                             targets={same.map((x) => x.target)}
-                            onRetry={canManage && d.canRetry ? () => retry(d) : null}
+                            onRetry={canRetry && d.canRetry ? () => retry(d) : null}
                             busy={busy}
                           />
                         );

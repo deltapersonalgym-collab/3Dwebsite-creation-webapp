@@ -195,10 +195,18 @@ test('an archived site at its old addresses says so, keeps its inquiries readabl
   await expectNoHorizontalOverflow(page);
   await snap(page, 'site-archived', { mobile: true });
 
-  // What visitors have sent stays readable
+  // What visitors have sent stays readable. Nothing is offered that the server would refuse
   await page.getByRole('link', { name: 'フォーム', exact: true }).click();
   await expect(page.getByRole('heading', { name: '受信一覧' })).toBeVisible();
+  const receiving = page.getByRole('region', { name: '受信設定' });
+  await expect(receiving).toHaveCount(0);
   await expect(restore).toHaveCount(0);
+  const figures = page.getByTestId('analytics-card');
+  const measuring = figures.getByRole('radio');
+  await page.getByRole('link', { name: '成果', exact: true }).click();
+  await expect(figures).toBeVisible();
+  await expect(figures).toContainText('アーカイブ中のサイトは計測しません');
+  await expect(measuring).toHaveCount(0);
 
   // A tab that is still open hears the reason from the server
   const refused = await request.get(`${api}/publish-settings`);
@@ -209,6 +217,10 @@ test('an archived site at its old addresses says so, keeps its inquiries readabl
   await restore.click();
   await expect(page.getByRole('link', { name: '制作スタジオを開く' })).toBeVisible();
   await expect(page.getByText('アーカイブ中は、編集も公開もできません')).toHaveCount(0);
+  await page.goto(`${base}/insights`);
+  await expect(measuring.first()).toBeVisible();
+  await page.goto(`${base}/forms`);
+  await expect(receiving).toBeVisible();
   await page.goto(base);
   await new Studio(page).ready();
 });

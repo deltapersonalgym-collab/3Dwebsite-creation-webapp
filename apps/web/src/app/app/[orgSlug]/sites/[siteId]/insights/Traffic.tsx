@@ -46,11 +46,14 @@ export function Traffic({
   base,
   data: a,
   canManage,
+  archived,
   reload,
 }: {
   base: string;
   data: Insights['analytics'];
   canManage: boolean;
+  /** Nobody can open its pages, so there is nothing to count and nothing to set */
+  archived: boolean;
   reload: () => Promise<unknown>;
 }) {
   const t = useT();
@@ -67,13 +70,15 @@ export function Traffic({
       testId="analytics-card"
     >
       {a.state === 'not_connected' ? (
-        <p>
-          {t(
-            canManage
-              ? 'extend.insights.analytics.notConnected'
-              : 'extend.insights.analytics.notConnectedReadOnly',
-          )}
-        </p>
+        !archived && (
+          <p>
+            {t(
+              canManage
+                ? 'extend.insights.analytics.notConnected'
+                : 'extend.insights.analytics.notConnectedReadOnly',
+            )}
+          </p>
+        )
       ) : a.state === 'no_data' ? (
         <p>
           {a.since
@@ -154,7 +159,11 @@ export function Traffic({
           </div>
         </>
       )}
-      <Method base={base} current={a.mode} canManage={canManage} reload={reload} />
+      {archived ? (
+        <p>{t('extend.insights.analytics.archived')}</p>
+      ) : (
+        <Method base={base} current={a.mode} canManage={canManage} reload={reload} />
+      )}
     </Part>
   );
 }

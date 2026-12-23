@@ -31,12 +31,15 @@ export function SearchData({
   base,
   data: s,
   canManage,
+  archived,
   result,
   reload,
 }: {
   base: string;
   data: Insights['search'];
   canManage: boolean;
+  /** Then the connection can be ended, but not made */
+  archived: boolean;
   result: string | null;
   reload: () => Promise<unknown>;
 }) {
@@ -141,7 +144,7 @@ export function SearchData({
               ? t('extend.insights.search.intro')
               : t('extend.insights.search.unavailable')}
           </p>
-          {s.available && canManage && (
+          {s.available && canManage && !archived && (
             <div className="insights__connect">
               <button type="button" className="adm-btn" disabled={pending} onClick={connect}>
                 {s.state === 'error'
@@ -155,7 +158,7 @@ export function SearchData({
           )}
         </>
       ) : s.state === 'pending_property' ? (
-        canManage ? (
+        canManage && !archived ? (
           <Properties base={base} busy={pending} onChoose={choose} />
         ) : (
           <p>{t('extend.insights.search.notChosen')}</p>

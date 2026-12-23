@@ -29,6 +29,7 @@ export default async function FormsPage({
           orgSlug={orgSlug}
           siteId={siteId}
           canManage={can(my.role, 'forms.manage')}
+          archived={!!site.archivedAt}
           me={user.emailVerifiedAt ? user.email : null}
         />
       ) : (

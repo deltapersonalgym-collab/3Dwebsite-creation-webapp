@@ -76,6 +76,7 @@ export const extend = defineMessages({
         source: '取得元：サイト内計測（Cookieなし）',
         notConnected: '計測していません。方式を選ぶと、公開ページの計測が始まります。',
         notConnectedReadOnly: '計測していません。始められるのは所有者・管理者です。',
+        archived: 'アーカイブ中のサイトは計測しません。',
         noData:
           'この期間の閲覧はまだありません。同意が必要な方式では、同意した訪問者だけを数えます。',
         noDataSince:
@@ -527,6 +528,7 @@ export const extend = defineMessages({
         notConnected:
           'Not measuring. Choose a method to start counting views of your published pages.',
         notConnectedReadOnly: 'Not measuring. Owners and admins can start it.',
+        archived: 'Archived sites are not measured.',
         noData:
           'No views in this period yet. With the consent-based method, only visitors who consent are counted.',
         noDataSince:
@@ -982,6 +984,7 @@ export const extend = defineMessages({
         source: '출처: 사이트 내 측정(쿠키 없음)',
         notConnected: '측정하고 있지 않습니다. 방식을 선택하면 공개 페이지의 측정이 시작됩니다.',
         notConnectedReadOnly: '측정하고 있지 않습니다. 소유자와 관리자가 시작할 수 있습니다.',
+        archived: '보관 처리한 사이트는 측정하지 않습니다.',
         noData: '이 기간의 조회가 아직 없습니다. 동의가 필요한 방식에서는 동의한 방문자만 셉니다.',
         noDataSince:
           '이 기간의 조회가 아직 없습니다(측정 시작: {since}). 동의가 필요한 방식에서는 동의한 방문자만 셉니다.',
