@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "description": "サイト設計データのスキーマ・型付き差分操作・差分表示・版移行",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/zod.ts"
+  ],
   "exports": {
     ".": "./src/index.ts"
   },
