@@ -1,6 +1,7 @@
 /**
  * 管理画面の表示言語（利用者ごと）。顧客サイトの言語（site-schema の SITE_LOCALES）とは別に扱う。
- * 保存先：手動で選んだ値は Cookie（vx_ui_locale）と users.ui_locale。未選択の利用者はブラウザの言語に従う。
+ * 保存先：Cookie（vx_ui_locale）と users.ui_locale。登録した画面の言語が最初の設定になり、選び直すと変わる。
+ * 本人に送るメールもこの言語で書く。
  */
 export const UI_LOCALES = ['ja', 'en', 'ko'] as const;
 export type UiLocale = (typeof UI_LOCALES)[number];

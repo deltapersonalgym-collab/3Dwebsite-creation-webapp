@@ -102,7 +102,7 @@ export const users = pgTable('users', {
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   disabledAt: timestamp('disabled_at', { withTimezone: true }),
   platformRole: platformRole('platform_role'),
-  /** 管理画面の表示言語（ja / en / ko）。null は未選択（ブラウザの言語に従う）。既存の利用者は移行で ja */
+  /** 管理画面とメールの言語（ja / en / ko）。登録した画面の言語が入る。null は以前の未選択（画面はブラウザの言語、メールは ja） */
   uiLocale: text('ui_locale'),
   ...timestamps,
 });

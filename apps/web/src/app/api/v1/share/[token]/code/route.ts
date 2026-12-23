@@ -1,4 +1,4 @@
-import { api, clientIp, rateLimit, readJson } from '@/server/http';
+import { api, clientIp, rateLimit, readJson, requestUiLocale } from '@/server/http';
 import { getDb } from '@/server/db/client';
 import { requestShareCode } from '@/server/services/shares';
 
@@ -6,5 +6,5 @@ import { requestShareCode } from '@/server/services/shares';
 export const POST = api<{ token: string }>(async (req, { token }) => {
   await rateLimit(`share-code-ip:${await clientIp()}`, 10, 600);
   await rateLimit(`share-code:${token.slice(0, 32)}`, 30, 3600);
-  return requestShareCode(getDb(), token, await readJson(req));
+  return requestShareCode(getDb(), token, await readJson(req), await requestUiLocale(req));
 });

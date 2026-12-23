@@ -471,7 +471,7 @@ describe('拡張の登録と審査', () => {
       note: 'プライバシーポリシーの URL を書いてください',
     });
     const mail = await lastEmailTo(db, dev.user.email);
-    expect(mail?.subject).toContain('却下されました');
+    expect(mail?.subject).toContain('「営業カレンダー」1.0.0 は承認されませんでした');
     expect(mail?.bodyText ?? '').toContain('プライバシーポリシーの URL を書いてください');
     expect((await listCatalog(cust.ctx, siteId)).find((c) => c.slug === m.id)).toBeUndefined();
     await expectAppError(
@@ -995,7 +995,7 @@ describe('運営者の停止と掲載の取り下げ', () => {
     expect(view!.effective).toBe('suspended');
     expect(view!.versions.map((v) => v.version)).toEqual(['1.0.0']);
     const mail = await lastEmailTo(db, cust.user.email);
-    expect(mail?.subject).toContain('停止されました');
+    expect(mail?.subject).toContain('「営業カレンダー」を停止しました');
     expect(mail?.bodyText ?? '').toContain('外部への不審な送信が見つかったため');
     expect((await lastEmailTo(db, dev.user.email))?.subject).toContain('停止しました');
 

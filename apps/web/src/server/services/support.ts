@@ -20,6 +20,7 @@ import {
 import { withSystem, type Tx } from '../db/tenant';
 import { conflict, notFound } from '../errors';
 import { queueEmail } from '../mail';
+import { memberMail } from '../mail/members';
 import { recordAudit } from './audit';
 import { notifyOperators } from './billing';
 import { inOrg, requirePermission, type OrgContext } from './context';
@@ -320,7 +321,7 @@ export async function opsReply(op: OperatorContext, ticketId: string, raw: unkno
     });
     const members = (cond: ReturnType<typeof eq>) =>
       tx
-        .select({ email: users.email, name: users.displayName })
+        .select({ email: users.email, name: users.displayName, uiLocale: users.uiLocale })
         .from(users)
         .innerJoin(memberships, eq(memberships.userId, users.id))
         .where(and(eq(memberships.orgId, t.orgId), cond));
@@ -331,9 +332,12 @@ export async function opsReply(op: OperatorContext, ticketId: string, raw: unkno
     for (const rcp of recipients)
       await queueEmail(tx, {
         to: rcp.email,
-        subject: `【${orgName}】問い合わせに返信しました：${t.subject}`,
-        text: `${rcp.name} 様\n\nお問い合わせ「${t.subject}」に運営チームから返信しました。\n\n${input.body}\n\n続けてのご質問は次の画面からどうぞ：${link}\n`,
         kind: 'support.replied',
+        ...memberMail('support.replied', rcp, orgName, {
+          about: t.subject,
+          answer: input.body,
+          url: link,
+        }),
       });
   });
   return opsGetTicket(op, ticketId);

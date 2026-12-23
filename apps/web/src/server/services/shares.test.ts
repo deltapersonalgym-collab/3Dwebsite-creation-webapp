@@ -43,7 +43,7 @@ async function lastCode(email: string): Promise<string | null> {
     .where(and(eq(emailOutbox.toAddress, email), eq(emailOutbox.kind, 'share_code')))
     .orderBy(sql`${emailOutbox.createdAt} desc`)
     .limit(1);
-  return rows[0] ? /確認コード：(\d{6})/.exec(rows[0].bodyText)![1]! : null;
+  return rows[0] ? /^(\d{6})$/m.exec(rows[0].bodyText)![1]! : null;
 }
 
 async function grant(token: string, email: string) {
