@@ -443,7 +443,7 @@ export const extend = defineMessages({
         choice: '「{label}」を一覧から選んでください',
         url: '「{label}」にはURLを入力してください',
         too_long: '「{label}」は{limit}文字以内にしてください',
-        ga4_id: '測定IDは、「G-」で始まる英大文字と数字です（例：G-ABC123DEF4）',
+        ga4_id: '測定IDは、「G-」で始まる英大文字と数字です（例：G-\u2060ABC123DEF4）',
         hubspot_portal: 'ポータルIDは数字だけです',
         hubspot_form: 'フォームのIDは「1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f」の形です',
         hubspot_map: '1行に1つ、「項目名=HubSpotの項目名」の形で書いてください',
@@ -897,7 +897,7 @@ export const extend = defineMessages({
         url: '“{label}” has to be a URL.',
         too_long: '“{label}” takes up to {limit} characters.',
         ga4_id:
-          'A measurement ID is “G-” followed by capital letters and digits (such as G-ABC123DEF4).',
+          'A measurement ID is “G-” followed by capital letters and digits (such as G-\u2060ABC123DEF4).',
         hubspot_portal: 'A Hub ID has digits only.',
         hubspot_form: 'A form ID looks like 1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f.',
         hubspot_map: 'Write one pair per line: field name=HubSpot field name.',
@@ -1199,7 +1199,7 @@ export const extend = defineMessages({
       },
       consent: {
         grantIntro: '이 확장에 부여할 권한',
-        agree: '위 권한을 확인했으며 이 확장에 부여하는 데 동의합니다',
+        agree: '위 권한을 확인했으며 이 확장에 부여하는\u00a0데 동의합니다',
       },
       installation: {
         official: '공식',
@@ -1341,7 +1341,7 @@ export const extend = defineMessages({
         choice: '“{label}”을(를) 목록에서 선택해 주세요.',
         url: '“{label}”에는 URL을 입력해 주세요.',
         too_long: '“{label}”은(는) {limit}자까지 입력할 수 있습니다.',
-        ga4_id: '측정 ID는 “G-”로 시작하는 영문 대문자와 숫자입니다(예: G-ABC123DEF4).',
+        ga4_id: '측정 ID는 “G-”로 시작하는 영문 대문자와 숫자입니다(예: G-\u2060ABC123DEF4).',
         hubspot_portal: '포털 ID는 숫자로만 되어 있습니다.',
         hubspot_form: '폼 ID는 1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f 형식입니다.',
         hubspot_map: '한 줄에 하나씩 “항목 이름=HubSpot 항목 이름” 형식으로 적어 주세요.',

@@ -26,27 +26,27 @@ export const CONSENT_KEY = 'voxigon-measure-consent';
 export const CONSENT_TEXTS = {
   ja: {
     title: '閲覧の集計について',
-    ask: 'サイトの改善のため、見たページと参照元を匿名で集計してもよいですか。Cookieは使わず、あなたを識別する情報は保存しません。',
+    ask: 'サイトの改善のため、見たページと参照元を匿名で集計してもよいですか。Cookieは使いません。',
     askGoogle:
-      'サイトの改善のため、見たページと参照元を集計してもよいですか。同意すると、Cookieを使わない匿名の集計に加えて、Google アナリティクスでも計測します（GoogleのCookieを使います）。',
+      'サイトの改善のため、見たページと参照元を集計してもよいですか。同意すると、Google アナリティクスでも計測し、GoogleのCookieを使います。',
     agree: '同意する',
     decline: '同意しない',
     again: '閲覧の集計の設定',
   },
   en: {
     title: 'Visit statistics',
-    ask: 'May we count which pages you view and where you came from, to improve this site? The numbers are anonymous. We use no cookies and store nothing that identifies you.',
+    ask: 'To improve this site, may we count which pages you view and where you came from? The count is anonymous and uses no cookies.',
     askGoogle:
-      'May we count which pages you view and where you came from, to improve this site? If you agree, Google Analytics measures your visit too, using Google cookies.',
+      'To improve this site, may we count which pages you view and where you came from? If you agree, Google Analytics also measures your visit, with Google cookies.',
     agree: 'Agree',
     decline: 'Decline',
     again: 'Visit statistics settings',
   },
   ko: {
     title: '방문 집계 안내',
-    ask: '사이트 개선을 위해 방문한 페이지와 유입 경로를 익명으로 집계해도 될까요? 쿠키는 사용하지 않으며, 방문자를 식별하는 정보는 저장하지 않습니다.',
+    ask: '사이트 개선을 위해 방문한 페이지와 유입 경로를 익명으로 집계해도 될까요? 쿠키는 사용하지 않습니다.',
     askGoogle:
-      '사이트 개선을 위해 방문한 페이지와 유입 경로를 집계해도 될까요? 동의하시면 쿠키를 쓰지 않는 익명 집계와 함께 Google 애널리틱스로도 측정합니다(Google 쿠키를 사용합니다).',
+      '사이트 개선을 위해 방문한 페이지와 유입 경로를 집계해도 될까요? 동의하시면 Google 애널리틱스로도 측정하며, Google 쿠키를 사용합니다.',
     agree: '동의',
     decline: '거부',
     again: '방문 집계 설정',
@@ -128,9 +128,9 @@ export const MEASURE_SCRIPT = `(function () {
     bar.className = 'voxigon-consent';
     bar.setAttribute('role', 'region');
     bar.setAttribute('aria-label', t.title);
-    bar.style.cssText = 'position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:2147483000;box-sizing:border-box;max-width:440px;padding:20px;background:' + l.bg + ';color:' + l.ink + ';border:1px solid color-mix(in srgb,' + l.ink + ' 24%,' + l.bg + ');border-radius:' + Math.min(l.r, 16) + 'px;box-shadow:0 12px 40px rgba(0,0,0,.28);font:14px/1.75 system-ui,sans-serif';
+    bar.style.cssText = 'position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:2147483000;box-sizing:border-box;max-width:440px;padding:clamp(16px,4vw,20px);background:' + l.bg + ';color:' + l.ink + ';border:1px solid color-mix(in srgb,' + l.ink + ' 24%,' + l.bg + ');border-radius:' + Math.min(l.r, 16) + 'px;box-shadow:0 12px 40px rgba(0,0,0,.28);font:14px/1.65 system-ui,sans-serif';
     var p = document.createElement('p');
-    p.style.margin = '0 0 16px';
+    p.style.margin = '0 0 14px';
     p.textContent = ga4 ? t.askGoogle : t.ask;
     bar.appendChild(p);
     var row = document.createElement('div');
