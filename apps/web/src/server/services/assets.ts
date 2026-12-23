@@ -21,7 +21,7 @@ import { fileError, refusal } from '../i18n-errors';
 import { canMakeVariants, makeThumbnail, thumbnailKey, THUMBNAIL_TYPE } from '../publish/images';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { activeSite, holdOrg, inOrg, requirePermission, type OrgContext } from './context';
 import { safeFilename } from './media';
 
 export const RIGHTS_LABELS: Record<(typeof assetRights.enumValues)[number], string> = {
@@ -74,13 +74,7 @@ export async function uploadAsset(ctx: OrgContext, file: UploadFile, metaRaw: un
   const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
     await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
-    if (meta.siteId) {
-      const [s] = await tx
-        .select({ id: sites.id })
-        .from(sites)
-        .where(and(eq(sites.id, meta.siteId), eq(sites.orgId, ctx.orgId)));
-      if (!s) throw notFound('サイト');
-    }
+    if (meta.siteId) await activeSite(tx, ctx, meta.siteId);
     const [asset] = await tx
       .insert(assets)
       .values({
@@ -131,6 +125,7 @@ export async function replaceAsset(ctx: OrgContext, assetId: string, file: Uploa
   requirePermission(ctx, 'asset.upload');
   const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
+    await holdOrg(tx, ctx.orgId);
     const asset = await loadAsset(tx, ctx, assetId);
     await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
     const [locked] = await tx.select().from(assets).where(eq(assets.id, asset.id)).for('update');
@@ -178,13 +173,7 @@ export async function updateAssetMeta(ctx: OrgContext, assetId: string, raw: unk
   return inOrg(ctx, async (tx) => {
     await loadAsset(tx, ctx, assetId);
     // サイトの指定は、この組織のサイトだけ（外部キーは行レベルセキュリティを通らないため、ここで確かめる）
-    if (meta.siteId) {
-      const [s] = await tx
-        .select({ id: sites.id })
-        .from(sites)
-        .where(and(eq(sites.id, meta.siteId), eq(sites.orgId, ctx.orgId)));
-      if (!s) throw notFound('サイト');
-    }
+    if (meta.siteId) await activeSite(tx, ctx, meta.siteId);
     const [updated] = await tx
       .update(assets)
       .set({ ...meta, updatedAt: new Date() })

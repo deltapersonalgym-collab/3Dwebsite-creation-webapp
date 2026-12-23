@@ -9,6 +9,7 @@ import { loadEnv } from '../src/server/env-loader';
 import { runMigrations } from '../src/server/db/migrate';
 import { dropDatabase } from './drop-database';
 import { neonLikeDatabase } from './neon-roles';
+import { pooled } from './pooled';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -31,13 +32,6 @@ export default async function setup(project: TestProject) {
   const suffix = randomBytes(3).toString('hex');
   const dbName = `mirai_test_${Date.now()}_${suffix}`;
 
-  // infra/db/pgbouncer-test.sh runs the suite through a transaction pooler, as on Neon
-  const pooled = (url: string) => {
-    if (!process.env.TEST_DATABASE_POOL_URL) return url;
-    const u = new URL(url);
-    u.host = new URL(process.env.TEST_DATABASE_POOL_URL).host;
-    return u.toString();
-  };
   let drop: () => Promise<void>;
   let directUrl: string;
   let appUrl: string;

@@ -11,7 +11,7 @@ import { readTextLimited } from './body-limit';
 import { getConfig } from './config';
 import { getDb } from './db/client';
 import { isDatabaseUnavailable } from './db/errors';
-import { isWrongValue } from './db/query-error';
+import { isOrgGone, isWrongValue } from './db/query-error';
 import { AppError, badRequest, forbidden, notFound, tooManyRequests, unauthorized } from './errors';
 import { log } from './log';
 import { localizeError, validationText } from './i18n-errors';
@@ -252,6 +252,7 @@ function errorBody(err: unknown, locale: UiLocale): NextResponse {
       locale,
     );
   }
+  if (isOrgGone(err)) return errorBody(notFound('組織'), locale);
   if (isDatabaseUnavailable(err)) {
     // Already logged by the pool. The step that failed was never sent to the database
     return NextResponse.json(

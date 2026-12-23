@@ -28,6 +28,7 @@ import { loadExtensionCheckState } from '../extensions/blocks';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import {
   hasErrors,
+  iconChecks,
   runPublishChecks,
   type AssetLookupEntry,
   type CheckFact,
@@ -43,7 +44,7 @@ import {
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { approvalForPublish, approvalForRestore } from './reviews';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 
 export const PUBLISH_JOB = 'site.publish';
 
@@ -140,18 +141,6 @@ function toView(
     startedAt: p.startedAt,
     finishedAt: p.finishedAt,
   };
-}
-
-async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-    .for('update');
-  if (!site) throw notFound('サイト');
-  if (site.archivedAt) throw refusal(409, 'site_archived');
-  return site;
 }
 
 /** ジョブが終わったのに公開版が進行中のまま（ワーカー停止で再試行が尽きた等）なら失敗として閉じる */
@@ -267,7 +256,7 @@ export async function checkDraftForPublish(
   siteId: string,
 ): Promise<DraftCheckResult> {
   requirePermission(ctx, 'site.view');
-  return inOrg(ctx, async (tx) => {
+  const { rev, document, find, checks } = await inOrg(ctx, async (tx) => {
     if (!isUuid(siteId)) throw notFound('サイト');
     const [site] = await tx
       .select()
@@ -277,17 +266,19 @@ export async function checkDraftForPublish(
     const loaded = await loadDocument(tx, ctx.orgId, siteId, site.draftRevisionId);
     if (!loaded) throw notFound('版');
     const lookup = await assetLookup(tx, ctx.orgId, loaded.document);
+    const find = (id: string) => lookup.get(id);
     const facts = await loadCheckFacts(tx, ctx.orgId, siteId);
     const forms = await loadFormCheckSettings(tx, ctx.orgId, siteId);
     const exts = await loadExtensionCheckState(tx, ctx.orgId, siteId);
-    const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms, exts);
-    return {
-      revision: { id: loaded.rev.id, number: loaded.rev.number },
-      checks,
-      canPublish: !hasErrors(checks),
-      seo: seoSummary(loaded.document),
-    };
+    return { ...loaded, find, checks: runPublishChecks(loaded.document, find, facts, forms, exts) };
   });
+  checks.push(...(await iconChecks(document, find, async (key) => getStorage().get(key))));
+  return {
+    revision: { id: rev.id, number: rev.number },
+    checks,
+    canPublish: !hasErrors(checks),
+    seo: seoSummary(document),
+  };
 }
 
 /**
@@ -414,7 +405,7 @@ export async function cancelPublication(
   requirePermission(ctx, 'site.publish');
   if (!isUuid(publicationId)) throw notFound('公開版');
   return inOrg(ctx, async (tx) => {
-    const site = await lockSite(tx, ctx, siteId);
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: true });
     const [pub] = await tx
       .select()
       .from(sitePublications)

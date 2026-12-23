@@ -64,13 +64,20 @@ const UNSAFE_MARKUP = [
   /<(?:[\w.-]+:)?(?:script|foreignObject|iframe|embed|object|handler|listener)\b/i,
   /[\s"'/](?:[\w.-]+:)?on[a-z]+\s*=/i,
   // <set> and <animate> can add an event attribute or change a link afterwards
-  /\battributeName\s*=\s*["']?\s*(?:on|(?:[\w.-]+:)?href)/i,
+  /\battributeName\s*=\s*(?:["']\s*)?(?:on|(?:[\w.-]+:)?href)/i,
   /<!ENTITY|<\?xml-stylesheet/i,
   /xlink:href\s*=\s*["']\s*data:/i,
 ];
 const UNSAFE_LINKS = [
   /(?:java|vb)script:/i,
-  /\bhref\s*=\s*["']?\s*data:(?!image\/(?:png|jpe?g|gif|webp|avif)[;,])/i,
+  /\bhref\s*=\s*(?:["']\s*)?data:(?!image\/(?:png|jpe?g|gif|webp|avif)[;,])/i,
+];
+/** What a drawing takes from elsewhere: letters from a typeface, pictures, and parts of other files */
+const NOT_ITS_OWN = [
+  /<(?:[\w.-]+:)?(?:text|image|feImage)\b/i,
+  /\bhref\s*=\s*(?:["']\s*)?(?![\s"'&#])/i,
+  /\burl\(\s*(?:(?:["']|&quot;|&apos;)\s*)?(?![\s"'&#]|data:)/i,
+  /@import\b/i,
 ];
 
 /** Attribute values as a browser reads them: character references resolved, tabs and line breaks of a URL removed */
@@ -88,6 +95,16 @@ export function isUnsafeSvg(text: string): boolean {
   if (NOT_XML.test(text) || UNSAFE_MARKUP.some((re) => re.test(text))) return true;
   const resolved = resolvedText(text);
   return UNSAFE_LINKS.some((re) => re.test(resolved));
+}
+
+/**
+ * Whether an SVG consists of its own shapes only, and so looks the same wherever it is drawn. Our server has no
+ * typefaces and fetches nothing: it would draw a box for each letter, and leave out the rest.
+ */
+export function isPlainSvg(text: string): boolean {
+  // Where a link leads to does not change the picture
+  const drawn = text.replace(/<(?:[\w.-]+:)?a\s[^<>]*>/gi, '<a>');
+  return !NOT_ITS_OWN.some((re) => re.test(drawn));
 }
 
 /**

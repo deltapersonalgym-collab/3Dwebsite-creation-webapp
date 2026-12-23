@@ -14,11 +14,11 @@ const security = securityOptionsFromEnv(process.env);
 
 /**
  * Next copies the whole request body into memory when this function runs, cuts it at 10 MB without an error and does
- * so before anybody has logged in. The two routes that receive uploads (up to UPLOAD_MAX_BYTES) are therefore left
- * out. `api()` in server/http.ts repeats the host check and the headers for them.
+ * so before anybody has logged in. The three routes that receive larger files (assets, their new versions, pictures of
+ * the 3D) are therefore left out. `api()` in server/http.ts repeats the host check and the headers for them.
  */
 export const config = {
-  matcher: ['/((?!api/v1/orgs/[^/]+/assets(?:/[^/]+/versions)?$).*)'],
+  matcher: ['/((?!api/v1/orgs/[^/]+/(?:assets(?:/[^/]+/versions)?|sites/[^/]+/stills)$).*)'],
 };
 
 /**

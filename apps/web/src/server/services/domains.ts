@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { domainToASCII } from 'node:url';
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { enforceLimit } from '../billing/usage';
 import { getConfig } from '../config';
@@ -17,7 +17,7 @@ import { log } from '../log';
 import { requestPublic } from '../net/public-request';
 import { hostRulesFromEnv, isIpLiteral } from '../publish/hosts';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { activeSite, inOrg, lockSite, requirePermission, type OrgContext } from './context';
 
 export const CERT_JOB = 'domain.certificate';
 export const VERIFY_PREFIX = '_voxigon-verify';
@@ -168,18 +168,6 @@ function toView(d: SiteDomain, subdomain: string): DomainView {
   };
 }
 
-async function loadSite(tx: Tx, ctx: OrgContext, siteId: string, lock = false) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const q = tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
-  const [site] = lock ? await q.for('update') : await q;
-  if (!site) throw notFound('サイト');
-  if (site.archivedAt) throw refusal(409, 'site_archived');
-  return site;
-}
-
 async function loadDomain(tx: Tx, ctx: OrgContext, siteId: string, domainId: string) {
   if (!isUuid(domainId)) throw notFound('ドメイン');
   const [d] = await tx
@@ -214,7 +202,7 @@ export async function getPublishSettings(
   requirePermission(ctx, 'site.view');
   const c = getConfig();
   return inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId);
+    const site = await activeSite(tx, ctx, siteId);
     const rows = await tx
       .select()
       .from(siteDomains)
@@ -270,7 +258,7 @@ export async function updateSubdomain(ctx: OrgContext, siteId: string, raw: unkn
   const { subdomain } = SubdomainInput.parse(raw);
   if (RESERVED_SUBDOMAINS.has(subdomain)) throw refusal(400, 'subdomain_reserved');
   return inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId, true);
+    const site = await lockSite(tx, ctx, siteId);
     if (site.subdomain === subdomain) return { subdomain };
     // 他の組織のサイトも含めて一意（RLS の外で確かめ、一意制約でも守る）
     const taken = await withSystem(ctx.db, (sys) =>
@@ -303,7 +291,7 @@ export async function addDomain(ctx: OrgContext, siteId: string, raw: unknown) {
   const { hostname: input } = z.object({ hostname: z.string().max(300) }).parse(raw);
   const hostname = normalizeDomainInput(input);
   return inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId, true);
+    const site = await lockSite(tx, ctx, siteId);
     const [existing] = await tx
       .select()
       .from(siteDomains)
@@ -384,7 +372,7 @@ export async function verifyDomain(
 ): Promise<{ domain: DomainView; verified: boolean; routing: Routing }> {
   requirePermission(ctx, 'site.publish');
   const before = await inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId);
+    const site = await activeSite(tx, ctx, siteId);
     const d = await loadDomain(tx, ctx, siteId, domainId);
     return { site, d };
   });
@@ -513,7 +501,7 @@ export async function setPrimaryDomain(
   requirePermission(ctx, 'site.publish');
   const { primary } = z.object({ primary: z.boolean() }).parse(raw);
   return inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId, true);
+    const site = await lockSite(tx, ctx, siteId);
     const d = await loadDomain(tx, ctx, siteId, domainId);
     if (primary && d.status !== 'active') {
       throw refusal(409, 'domain_not_active');
@@ -547,8 +535,8 @@ export async function moveDomain(ctx: OrgContext, siteId: string, domainId: stri
   const { siteId: targetId } = z.object({ siteId: z.uuid() }).parse(raw);
   if (targetId === siteId) throw refusal(400, 'domain_move_target');
   return inOrg(ctx, async (tx) => {
-    await loadSite(tx, ctx, siteId, true);
-    const target = await loadSite(tx, ctx, targetId, true);
+    await lockSite(tx, ctx, siteId);
+    const target = await lockSite(tx, ctx, targetId);
     const d = await loadDomain(tx, ctx, siteId, domainId);
     // 付け替え先に同じホスト名の登録（未確認など）があれば整理する
     await tx
@@ -605,7 +593,7 @@ async function ensurePrimary(tx: Tx, siteId: string, domainId: string) {
 export async function removeDomain(ctx: OrgContext, siteId: string, domainId: string) {
   requirePermission(ctx, 'site.publish');
   const d = await inOrg(ctx, async (tx) => {
-    await loadSite(tx, ctx, siteId, true);
+    await lockSite(tx, ctx, siteId, { evenArchived: true });
     const d = await loadDomain(tx, ctx, siteId, domainId);
     await tx
       .update(siteDomains)
@@ -703,6 +691,29 @@ function healthSite(body: Buffer): string | null {
   }
 }
 
+/** Goes on with the certificates that a site was waiting for when it was archived */
+export async function resumeCertificates(tx: Tx, siteId: string) {
+  const waiting = await tx
+    .select()
+    .from(siteDomains)
+    .where(
+      and(
+        eq(siteDomains.siteId, siteId),
+        eq(siteDomains.status, 'verified'),
+        eq(siteDomains.certStatus, 'pending'),
+      ),
+    );
+  for (const d of waiting)
+    await enqueueJob(tx, {
+      type: CERT_JOB,
+      orgId: d.orgId,
+      payload: { domainId: d.id, n: Number(d.certDetail?.checks ?? 0) },
+      idempotencyKey: `cert:${d.id}:resumed:${Date.now()}`,
+      priority: 30,
+      maxAttempts: 3,
+    });
+}
+
 export interface CertHandlerOptions {
   provider?: () => CertProvider;
   probe?: HttpsProbe;
@@ -717,10 +728,16 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
       const orgId = job.orgId;
       if (!orgId || !isUuid(domainId)) return { skipped: 'bad_payload' };
       const d = await withOrg(db, orgId, async (tx) => {
-        const [row] = await tx.select().from(siteDomains).where(eq(siteDomains.id, domainId));
+        const [row] = await tx
+          .select({ ...getTableColumns(siteDomains), archivedAt: sites.archivedAt })
+          .from(siteDomains)
+          .innerJoin(sites, eq(sites.id, siteDomains.siteId))
+          .where(eq(siteDomains.id, domainId));
         return row ?? null;
       });
       if (!d || d.status !== 'verified') return { skipped: d?.status ?? 'not_found' };
+      // Nothing answers at the address of an archived site. resumeCertificates() goes on when it is restored
+      if (d.archivedAt) return { skipped: 'site_archived' };
       const provider = (options.provider ?? getCertProvider)();
       const probe = options.probe ?? probeHttps;
 

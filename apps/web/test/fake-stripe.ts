@@ -379,6 +379,9 @@ export class FakeStripe {
   private hold = false;
   private dropNext = 0;
   private failApi: { count: number; status: number; match?: RegExp } = { count: 0, status: 500 };
+  private loseAnswers: { count: number; match?: RegExp } = { count: 0 };
+  /** Runs while a request (`METHOD /path`) waits for its answer. The answer waits for it too */
+  whilePending: ((call: string) => Promise<void> | void) | null = null;
   private invoiceSeq = 0;
   private invoiceNumber = 0;
   private server = http.createServer((req, res) => {
@@ -458,6 +461,27 @@ export class FakeStripe {
   /** The next n API calls fail before Stripe starts on them. `match` limits this to `METHOD /path` */
   failNextApiCalls(n: number, status = 500, match?: RegExp) {
     this.failApi = { count: n, status, match };
+  }
+
+  /** Stripe does what the next n API calls ask for, but the connection breaks before the answer arrives */
+  loseNextAnswers(n: number, match?: RegExp) {
+    this.loseAnswers = { count: n, match };
+  }
+
+  /** Holds the next call that matches back until `answer()`. `asked` resolves when it has arrived */
+  pauseNextApiCall(match: RegExp) {
+    let arrived!: () => void;
+    let answer!: () => void;
+    const asked = new Promise<void>((resolve) => (arrived = resolve));
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const before = this.whilePending;
+    this.whilePending = async (call) => {
+      if (!match.test(call)) return before?.(call);
+      this.whilePending = before;
+      arrived();
+      await answered;
+    };
+    return { asked, answer };
   }
 
   /**
@@ -1304,13 +1328,18 @@ export class FakeStripe {
       idempotencyKey: idem,
       params,
     });
-    if (
-      this.failApi.count > 0 &&
-      (!this.failApi.match || this.failApi.match.test(`${method} ${path}`))
-    ) {
+    const call = `${method} ${path}`;
+    await this.whilePending?.(call);
+    if (this.failApi.count > 0 && (!this.failApi.match || this.failApi.match.test(call))) {
       this.failApi.count -= 1;
       return json(this.failApi.status, { error: { type: 'api_error', message: '試験用の障害' } });
     }
+    const lost = () => {
+      const { count, match } = this.loseAnswers;
+      if (count === 0 || (match && !match.test(call))) return false;
+      this.loseAnswers.count -= 1;
+      return true;
+    };
     // Stripe ignores the keys of GET and DELETE
     const key = method === 'POST' ? idem : null;
     const prev = key ? this.idempotency.get(key) : undefined;
@@ -1322,6 +1351,7 @@ export class FakeStripe {
             message: `Keys for idempotent requests can only be used with the same parameters they were first used with. Try using a key other than '${key}' if you meant to execute a different request.`,
           },
         });
+      if (lost()) return void res.destroy();
       res.writeHead(prev.status, {
         'content-type': 'application/json',
         'idempotent-replayed': 'true',
@@ -1342,6 +1372,7 @@ export class FakeStripe {
     // A request that fails validation never started, so its key stays free. A declined card is a result
     if (key && (status === 200 || status === 402))
       this.idempotency.set(key, { path, params: rawParams, status, body: text });
+    if (lost()) return void res.destroy();
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(text);
   }
@@ -1519,6 +1550,16 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
 
     // --- Checkout ---
     if (post && path === '/v1/checkout/sessions') return this.createSession(p);
+    if (get && path === '/v1/checkout/sessions') {
+      only(p, ['customer', 'status', 'limit', 'starting_after']);
+      return this.list(
+        [...this.sessions.values()]
+          .filter((s) => !p.customer || s.customer === p.customer)
+          .filter((s) => !p.status || s.status === p.status)
+          .reverse(),
+        p,
+      );
+    }
     if ((m = path.match(/^\/v1\/checkout\/sessions\/([^/]+)(\/expire)?$/))) {
       const s = this.sessions.get(m[1]!);
       if (!s) throw missing('checkout.session', m[1]!);

@@ -1,6 +1,6 @@
 import { api, requireOrg } from '@/server/http';
-import { UPLOADED_FILE_CSP } from '@/server/security-headers';
 import { readAssetFile, readAssetThumbnail } from '@/server/services/assets';
+import { sendFile } from '@/server/stored-file';
 
 /** 管理画面用の素材ファイル配信（メンバーのみ）。SVG は sandbox で隔離する。 */
 export const GET = api<{ orgId: string; assetId: string }>(async (req, { orgId, assetId }) => {
@@ -11,15 +11,12 @@ export const GET = api<{ orgId: string; assetId: string }>(async (req, { orgId, 
     ? await readAssetThumbnail(ctx, assetId, v)
     : null;
   const { version, body } = thumb ?? (await readAssetFile(ctx, assetId, v));
-  return new Response(new Uint8Array(body), {
-    headers: {
-      'content-type': thumb?.contentType ?? version.contentType,
-      'content-length': String(body.length),
-      'cache-control': v ? 'private, max-age=31536000, immutable' : 'private, no-cache',
-      'x-content-type-options': 'nosniff',
-      'content-security-policy': UPLOADED_FILE_CSP,
-      'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(version.originalFilename)}`,
-      etag: `"${version.sha256}${thumb ? '-thumb' : ''}"`,
-    },
+  const file = {
+    contentType: thumb?.contentType ?? version.contentType,
+    etag: `"${version.sha256}${thumb ? '-thumb' : ''}"`,
+    read: async () => body,
+  };
+  return sendFile(req, file, v ? 'private, max-age=31536000, immutable' : 'private, no-cache', {
+    'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(version.originalFilename)}`,
   });
 });

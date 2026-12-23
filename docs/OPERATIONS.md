@@ -26,7 +26,7 @@
 | `DATABASE_DIRECT_URL` | マイグレーション・バックアップ用の、プールを通さない接続文字列。`DATABASE_URL` が Neon のプール接続（`-pooler`）なら必須。省くと `DATABASE_URL` を使う。値の作り方は [データベース](DATABASE.md) 2章 |
 | `SESSION_SECRET` | 32文字以上の乱数。例: `openssl rand -base64 48` |
 | `DATA_ENCRYPTION_KEY` | 保存する連携の秘密（CRM の署名鍵など）の暗号化（AES-256-GCM）と、資料のリンクの署名に使う32文字以上の乱数。2段階認証の認証アプリのキーもこの鍵で暗号化する。`SESSION_SECRET` と別の値にする。そのまま変えると、保存した秘密を読めなくなる（2段階認証の利用者は認証アプリのコードでログインできなくなる）。入れ替えは下の「暗号化の鍵の入れ替え」の手順で行う |
-| `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ。Tigris を `fly storage create` で作ると、`BUCKET_NAME`・`AWS_ENDPOINT_URL_S3`・`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY` が自動で設定される。`S3_REGION` 以外の `S3_` の4つを1つも設定していなければ、そちらをそのまま使う |
+| `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ。鍵には、バケットのファイルの読み書き・削除・一覧の権限が要る。Tigris を `fly storage create` で作ると、`BUCKET_NAME`・`AWS_ENDPOINT_URL_S3`・`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY` が自動で設定される。`S3_REGION` 以外の `S3_` の4つを1つも設定していなければ、そちらをそのまま使う |
 | `MAIL_DRIVER=smtp`, `SMTP_URL`, `MAIL_FROM` | 招待・パスワード再設定・メール確認の送信（`log` は送信しない模擬で、ステージング・本番では起動を拒否）。本番では、通信を暗号化できない（STARTTLS に応じない）メールサーバーには送らない。自社のネットワーク内の中継サーバーなど、暗号化しない場合だけ `SMTP_URL` の末尾に `?requireTLS=false` を付ける。送信事業者は D-03 |
 | `AI_DRIVER=none` | AI なしで動かす。画面・料金・規約のどこにも AI を出さない。本番で使うモデルが基準（R03）を満たすまではこちら |
 | `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY`, `AI_PRICE_INPUT_YEN_PER_MTOK`, `AI_PRICE_OUTPUT_YEN_PER_MTOK` | AI を付けるとき（[公開の手順](LAUNCH.md) 17章）。`simulated` は模擬で、ステージング・本番では起動を拒否する。モデル・配信方法は D-05。鍵は秘密管理に置く |
@@ -96,11 +96,12 @@ Fly.io へは、GitHub の **Actions** がこの順序で配備する。はじ�
 | **Deploy staging** | 手で実行したとき。リポジトリの変数 `STAGING_DEPLOY_ENABLED` が `true` なら、`main` の CI が通るたびにも動く |
 | **Deploy production** | 手で実行したときだけ。`sha` に、`main` にあって CI に合格したコミットを40文字で入れる |
 
+- **Deploy production** は、そのコミットの push で動いた CI の実行が緑のときだけ進む（`.github/scripts/release-check.sh`）。E2E を含むすべてのジョブの合格が要る。失敗したジョブを再実行して緑になれば通る。プルリクエストの CI は `main` と合わせた別のコミットの検査なので、数えない。止まったときは、次にすることと実行のリンクがログに出る。
 - 1つのコミットにつきイメージは1つ。最初の配備で作って GHCR（`ghcr.io/<owner>/voxigon:<SHA>`）に残し、配備のたびに Fly.io の置き場（`registry.fly.io/<アプリ>:<SHA>`）へ写す。本番では、ステージングで動いたものと同じイメージが動く。
 - **Deploy** のチェックを外すと、イメージを写すだけで配備しない。
 - 最後に、`/api/health` がその SHA と `status: ok` を返すことまで確かめる。
 - 必要なもの：GitHub の環境（`staging`・`production`）ごとに、秘密 `FLY_API_TOKEN` と変数 `APP_BASE_URL`。
-- 大きさ・台数・秘密ではない設定は `infra/fly/fly.production.toml`・`fly.staging.toml`。地域は、データベースと同じシンガポール（`sin`。[データベース](DATABASE.md) 2章）。
+- 大きさと秘密ではない設定は `infra/fly/fly.production.toml`・`fly.staging.toml`。台数はファイルに書けないので、最初の配備の後に `fly scale count` で決め、`fly status` で確かめる（[公開の手順](LAUNCH.md) 11章。本番は web 2台と worker 1台）。地域は、データベースと同じシンガポール（`sin`。[データベース](DATABASE.md) 2章）。
 - 鍵などを変えるときは、変える行だけを書いたファイルを `fly secrets import -a <アプリ> < <ファイル>` で送る。動いている版がその値で起動し直す。
 
 ### ステージング相当のローカル確認（配備先がなくても同じイメージを検証する）
@@ -248,6 +249,7 @@ curl localhost:3000/api/health
 - 公開：画面・API（`POST …/sites/{siteId}/publications`、本文 `{requestId, revisionId}`）が公開前の確認（素材の欠落・種類・権利、フォームの通知先・資料、検索向けの情報、事業情報との食い違い）を行い、公開版（`site_publications`）を作ってジョブ `site.publish` を積む。ワーカーがページごとの静的HTMLと、公開する言語ごとの404ページを描画し、サイトのアイコンを作り、素材（版を固定）と実行ファイル（3D演出・スタイル・デコーダー）をストレージへ写す。全ファイルの書き込みが終わってから、サイト行をロックしたトランザクションで配信中の公開版（`sites.published_publication_id`）を切り替える。途中で失敗・中止・停止しても配信中の公開版は変わらない。
 - 同じ `requestId` の再送は同じ公開版を返す（連打・通信の再試行で重複しない）。処理中の公開がある間の別の公開は 409（`publish_busy`）、下書きが変わっていれば 409（`revision_conflict`）、確認で問題があれば 422（`publish_check_failed`）。
 - サイトのアイコン：制作スタジオの「デザイン」で選んだ画像か、選んでいなければサイト名の頭文字（主色の地に見出しの書体。文字は輪郭にして描く）から、タブ用（96px）とホーム画面用（180px）の PNG を作る。`/favicon.ico` でも同じ絵を返す。画像を読めなければ頭文字に替え、それも作れなければアイコンなしで公開を続ける（ログ `picture of the site icon left out`・`site icon left out`）。アイコンができる前に公開した版の `/favicon.ico` は 404 で、公開し直すと付く。
+  - SVG は、別のプロセスで描いて10秒で打ち切る。数百バイトでも描き終わるまで何時間もかかるファイルを作れ、同じプロセスの中では止められないため。1MB を超える SVG と、文字（サーバーに書体がない）・画像・ほかのファイルへの参照を含む SVG は使わず、公開前の確認で知らせる（`icon_svg_large`・`icon_svg_parts`）。
 - 見つからないページ：アドレスの先頭の言語（`/en/…`・`/ko/…`）の404ページを返す。公開していない言語と、それ以外のアドレスは、サイトの元の言語。voxigon 自身の知らせ（サイトが見つからない・未公開・公開の終了・一時的に開けない）は、閲覧者のブラウザーの言語（日本語・英語・韓国語。それ以外は日本語）で出す。
 - ストレージのキー：ページ `published/<siteId>/<publicationId>/pages/<slug|index>.html`・`404.html`（ほかの言語は `404.<言語>.html`）、素材 `public/<orgId>/<sha256>.<拡張子>`、実行ファイル `runtime/<ファイル名-ハッシュ>`。公開版の一覧（manifest）に載ったファイルだけを `/_m/a/…`・`/_m/r/…` で配信する。
 - 写真（JPEG・PNG・WebP）は公開のジョブが幅違いの版（480・800・1200・1600px のうち元より小さいもの。元と同じ形式、カメラの向きを反映し位置情報などのメタデータを除く）を `public/<orgId>/<sha256>-w<幅>.<拡張子>` に作り、作った版の一覧を `public/<orgId>/<sha256>.variants.json` に残す（次の公開では作り直さない）。公開ページは `srcset` で端末に合う版を読み、ページの最初の写真（3D の代替画像・最初のセクションの写真）は遅延読み込みにせず先に読む（R11 の LCP、判断 T-77）。版を作れない写真（壊れている・1億画素を超える・動く画像）は元のまま公開し、ログ `image variants failed` を残す。画像の処理は sharp（libvips）で、本番イメージでは standalone の `node_modules` にあるものを使う（`pnpm build` の `prepare-standalone.mjs` が読み込めることを確かめる）。
@@ -360,6 +362,7 @@ select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
 - 方式はサイトごと（成果画面の「計測の方式」、`PUT …/sites/{siteId}/analytics-settings`、権限 `analytics.manage`）：`off`（既定。計測しない）、`consent_required`（公開ページの左下で同意を確認し、同意した訪問者だけ数える。文はページの言語（日本語・英語・韓国語）で、色はサイトのもの。フッターに「閲覧の集計の設定」を置き選び直せる）、`anonymous`（同意の確認なしで匿名の件数だけ。プライバシーポリシーでの告知は事業者が行う）。
 - 配信時に `<script src="/_m/m-<ハッシュ>.js" data-mode="…" defer>` を `</body>` の前に差し込む（再公開は不要。`PUBLIC_HOST_CACHE_MS` 以内に反映）。スクリプトは `POST /_m/e`（`text/plain` の JSON：パス・参照元のホスト名・utm_source・画面幅・同意）を `sendBeacon` で送る。
 - 保存するのは `site_analytics_daily`（日本時間の日・パス・流入元の分類・参照元のホスト名・端末の種類ごとの閲覧数と流入数）だけ。Cookie・訪問者の識別子・IP アドレス・User-Agent は保存しない。Global Privacy Control（`Sec-GPC: 1`）・Do Not Track・ボットの UA・公開版にないパスは数えない。同じ訪問元から1分に120件を超える送信は数えない（プロセスごとの上限）。
+- 参照元の名前（ホスト名と `utm_source`）は送る側が自由に決められるため、1サイト1日に200種類まで分けて数え、それより後の新しい名前は `(other)` にまとめる。成果画面は上位10件と、残りの合計（「そのほか」）を出す。流入元の分類・ページ・端末ごとの数は変わらない。
 - 流入元の分類：`search`（検索エンジン）・`social`・`ai`（AI アシスタント）・`referral`・`campaign`（`utm_source`）・`direct`・`internal`（サイト内の移動。流入に数えない）。
 
 ### 検索データ（Google Search Console）
@@ -504,9 +507,16 @@ select e.slug, v.version, v.status, count(i.id) from extension_versions v join e
 | 料金の表示 | Stripe の Price | 画面の金額・税込／税別は Stripe の価格を10分ごとに読み直して表示する（表示と請求を一致させる。T-57）。読み直しに失敗したら、最後に読めた金額を出し続ける。一度も読めていなければ「料金を取得できませんでした」と出し、申込だけを止める。どちらの場合もページは開ける |
 | 料金の情報（ログインなし） | `getPublicPlans`（`src/server/billing/public-plans.ts`） | 料金のページに出すプラン・上限・機能・月払いと年払いの料金 |
 | 通知（Webhook） | `POST /api/v1/billing/stripe/webhook` | 署名（`STRIPE_WEBHOOK_SECRET`、5分以内）を確かめ、イベントID で重複を除いて記録し（`billing_events`、受信回数つき）、ジョブ `billing.event` で反映する。扱う種類は `src/server/billing/events.ts` の23種類 |
-| 反映 | ジョブ `billing.event` | 組織の契約の行をロックしてから Stripe の最新の契約・請求書を読み、こちらに合わせる（届く順番に依存しない。T-58） |
+| 反映 | ジョブ `billing.event` | Stripe の最新の契約・請求書を読み、こちらに合わせる（届く順番に依存しない。T-58） |
+| 順番 | `src/server/billing/lease.ts` | Stripe とのやり取りは、組織ごとに1つずつ進める（下の説明） |
 | 照合 | ジョブ `billing.reconcile`（毎日 04:17 JST） | 契約のある全組織を Stripe と照合し、差を直して運営者にメールで報告する。ワーカーの起動時に次の回を登録する |
-| 期限 | ジョブ `billing.notice`・`billing.purge` | 猶予の終わりの知らせ、削除の7日前の知らせ、保持期間の後のサイト・素材の削除 |
+| 期限 | ジョブ `billing.notice`・`billing.purge` | 猶予の終わりの知らせ、削除の7日前の知らせ、保持期間の後のサイト・素材の削除（下の「退会と削除」） |
+
+Stripe の返事が遅くてもデータベースを待たせないよう、返事を待つ間はトランザクションを開かず、行もロックしない。代わりに、処理を始めるときに契約の行に印（`lease_token`・`lease_until`）を付け、結果は1つずつ短いトランザクションで書く。印が自分のものでなくなっていれば、何も書かない。
+
+- 印の期限は90秒。その中で Stripe に使えるのは合計60秒までで、足りなければエラーにして印を外す。処理が途中で止まっても、期限が来れば次の処理が引き継ぐ。
+- 同じ組織のほかの処理は順番を待つ。画面の操作は15秒待って 409 `billing_busy` を返し、ジョブは60秒待って後でやり直す。
+- 運営者の `plan grant` と、所有者の「Free プランで続ける」は Stripe に聞かないので、待たずに変える。進行中の処理は、書くときの行の内容から計算し直すため、この変更を元に戻さない。
 
 ### Stripe の準備
 
@@ -691,7 +701,9 @@ node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
 
 - 退会（`/app/account`）はパスワードで本人を確かめる。1人だけの組織は組織ごと削除し（サイト・公開版のファイル・素材を含む）、ほかのメンバーがいる組織からは所属を外れる。
 - 次のときは退会を断り、先に必要な対応を画面に示す：ほかのメンバーがいる組織の唯一の所有者、有料の契約が続いている、個別の契約中、その組織が開発した拡張をほかの組織が導入している。
-- 契約の終了後は、`BILLING_RETENTION_DAYS` 日の後にサイト・素材（ストレージのファイルを含む）を削除する。組織・契約・請求書・監査履歴は残す（再契約・問い合わせ・会計のため）。削除の7日前と削除の後に所有者へメールで知らせる。
+- 契約の終了後は、`BILLING_RETENTION_DAYS` 日の後にサイト・素材（ストレージのファイルを含む）を削除する。組織・契約・請求書・監査履歴は残す（再契約・問い合わせ・会計のため）。削除の7日前と削除の後に所有者へメールで知らせる。予定の時刻からは、申込も Free での継続も受け付けない（409 `contract_purged`）。
+- 退会・契約終了後の削除・組織の削除（14章）は、同じやり方で消す。組織・契約・拡張の行をこの順にロックし、すべての条件を確かめ直してから、同じトランザクションで行を消す。確かめている間にメンバー・契約・拡張の導入が変わっていれば、何も消さない（退会は 409 `withdraw_changed`・`withdraw_blocked`）。ファイルは、確定した後にジョブ `storage.delete` が消す（14章「組織の削除」の手順4）。
+- 開いたままの決済画面があれば、消す前に Stripe で閉じる。支払いが済んでいれば契約に反映し、削除を止める。Stripe につながらなければ消さない（退会は 502、ジョブは約1時間くり返す）。
 - バックアップ（5章）には削除前のデータが残る。削除済みのデータをバックアップから戻すのは、顧客の依頼と製品責任者の承認があるときだけにする（保持の方針は14章と D-11）。
 
 ### 調査
@@ -701,7 +713,8 @@ node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
 begin read only;
 select set_config('app.bypass_rls', 'on', true);
 select org_id, source, plan, billing_interval, subscription_status, cancel_at_period_end, free_after_end,
-       scheduled_plan, scheduled_interval, scheduled_at, past_due_since, ended_at, purge_after, limit_overrides, synced_at
+       scheduled_plan, scheduled_interval, scheduled_at, past_due_since, ended_at, purge_after, limit_overrides, synced_at,
+       lease_until -- 未来なら、Stripe とのやり取りの途中
   from billing_accounts where org_id = '<組織ID>';
 select id, type, status, deliveries, error, event_created_at, processed_at
   from billing_events where org_id = '<組織ID>' order by created_at desc limit 20;
@@ -764,8 +777,9 @@ rollback;
 
 1. 所有者が組織の設定で、組織名とパスワードを入力して申請する。次のときは申請を断り、理由を画面に出す：有料の契約が続いている・個別の契約中・その組織が開発した拡張をほかの組織が導入している（退会と同じ判定）。
 2. 猶予 `ORG_DELETION_GRACE_DAYS`（既定7日）の間は、全画面の上部に削除の日時を出し、管理画面は閲覧のみ（409 `org_deletion_scheduled`）、公開サイトは 410。契約の申込もできない。所有者・管理者にメールで知らせる。所有者は猶予の間に取り消せる（取り消しもメールと監査履歴に残る）。
-3. 予定の時刻にジョブ `org.delete` が、ストレージのファイル（素材・公開版・書き出し）→ サイト・素材 → 組織（メンバー・招待・契約の記録・監査履歴を含む）の順に削除し、所有者・管理者に完了を知らせる。組織に属さない記録 `org.deleted`（組織ID と件数だけ）を残す。ジョブは組織に結び付けず、予定が取り消し・変更されていれば何もしない。猶予の間に削除できない理由ができていれば、削除を中止して所有者に知らせる。
-4. メンバーのアカウントとほかの組織のデータは残る。
+3. 予定の時刻にジョブ `org.delete` が、組織・契約・拡張の行をロックして条件を確かめ直し、同じトランザクションで組織を消す（サイト・素材・メンバー・招待・契約の記録・監査履歴を含む）。所有者・管理者に完了を知らせ、組織に属さない記録 `org.deleted`（組織ID と件数だけ）を残す。ジョブは組織に結び付けず、予定が取り消し・変更されていれば何もしない。猶予の間に削除できない理由ができていれば、削除を中止して所有者に知らせる。
+4. ストレージのファイル（素材・公開版・書き出し）は、組織の削除が確定してからジョブ `storage.delete` が消す。消すファイルの一覧はジョブが持ち、保存先が止まっていても、消し終わるまで約1日くり返す。消し終わると、ファイルの名前はジョブの記録からも消える。1時間後には組織とサイトのフォルダーをもう一度調べ、削除の間に届いたファイルと、失敗した公開・書き出しが残したファイルも消す。
+5. メンバーのアカウントとほかの組織のデータは残る。
 
 ### 保持と削除の方針（D-11 の既定案）
 
@@ -791,6 +805,8 @@ select set_config('app.bypass_rls', 'on', true);
 -- 削除の予定
 select id, slug, deletion_requested_at, deletion_scheduled_for from organizations where deletion_scheduled_for is not null;
 select id, status, run_at, attempts, last_error from jobs where type = 'org.delete' and payload->>'orgId' = '<組織ID>';
+-- 消し終わっていないファイル
+select id, status, run_at, attempts, last_error from jobs where type = 'storage.delete' and status <> 'succeeded' and payload::text like '%<組織ID>%';
 -- 書き出し
 select id, status, total_bytes, jsonb_array_length(parts) as parts, error, expires_at from org_exports where org_id = '<組織ID>' order by created_at desc;
 -- 承認
@@ -826,7 +842,7 @@ rollback;
 | `publish.failed` | `site.publish` がサービス側の理由（作成の失敗・時間切れ・実行ファイルなし）で最後まで失敗 | 8章。ストレージ・公開版の実行ファイル。配信中の公開版はそのまま |
 | `cert.api` | `domain.certificate` が配備先の証明書の API の失敗で最後まで失敗 | 8章。配備先の状態と `FLY_API_TOKEN` の権限 |
 | `mail.failed` | `email.send` が最後まで失敗（知らせのメール自体の失敗はログ `ops.alert_mail_failed` だけ） | SMTP の事業者の状態と `SMTP_URL`。下の SQL で失敗したメールを確かめる |
-| `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）・相談の削除（`sales.purge`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
+| `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）・ファイルの削除（`storage.delete`）・相談の削除（`sales.purge`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
 
 知らせないもの（顧客の画面で状態と再送を示しているもの、利用者の操作の結果）：フォームの CRM への送信（9章）、拡張への配送（12章）、DNS の設定待ち、AI の出力の検証・上限、公開前の確認の不合格、利用者による中止。
 

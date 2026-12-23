@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { apiHandlers, routes } from '../../test/app-routes';
 
 /**
  * Who may open what. Every API handler and every page checks the caller with one of the shared functions below, which
@@ -71,33 +70,13 @@ const PUBLIC_PAGES: Record<string, string> = {
     'what the plan includes and the form for an inquiry; fills in the own name with a login',
 };
 
-const app = path.resolve(import.meta.dirname, '../app');
-
-/** The files of this name with their address: "(auth)/login/page.tsx" is "/login" */
-const routes = (name: string) =>
-  readdirSync(app, { withFileTypes: true, recursive: true })
-    .filter((e) => e.isFile() && e.name === name)
-    .map((e) => ({
-      address: `/${path
-        .relative(app, e.parentPath)
-        .split(path.sep)
-        .filter((s) => s && !s.startsWith('('))
-        .join('/')}`,
-      source: readFileSync(path.join(e.parentPath, e.name), 'utf8'),
-    }));
-
 const isChecked = (checks: [RegExp, RegExp][], address: string, source: string) =>
   checks.find(([area]) => area.test(address))![1].test(source);
 
 describe('access checks of the routes', () => {
   it('every API handler checks the caller or is public for a reason', () => {
     const files = routes('route.ts').filter((r) => r.address.startsWith('/api/'));
-    const handlers = files.flatMap(({ address, source }) =>
-      source.split(/^(?=export )/m).flatMap((part) => {
-        const method = /^export (?:const|async function|function) ([A-Z]+)\b/.exec(part)?.[1];
-        return method ? [{ name: `${method} ${address}`, address, part }] : [];
-      }),
-    );
+    const handlers = apiHandlers();
     // A handler written in another form would not be seen
     expect(new Set(handlers.map((h) => h.address)).size).toBe(files.length);
     const open = handlers

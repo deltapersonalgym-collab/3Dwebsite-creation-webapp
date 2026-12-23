@@ -59,7 +59,7 @@ const event = verifyWebhook(process.env.EXTENSION_SECRET!, rawBody, req.headers)
 | `site.published`         | サイトが公開された（`site.read`）  | `publicationId`・`number`・`url`・`publishedAt`・`pages`（`path`・`title`・`url`）     |
 | `form.submitted`         | フォームを受信した（`forms.read`） | `submissionId`・`formId`・`formHeading`・`purpose`・`pagePath`・`fields`・`submittedAt` |
 
-`installation.*` は manifest の `events` に書かなくても届き、導入が無効の間も届きます。`site.published`・`form.submitted` は manifest の `events` に書き、必要な権限があり、導入が有効のときだけ届きます。運営者が版を停止している間は、どのイベントも送りません。
+`installation.*` は manifest の `events` に書かなくても届き、導入が無効の間も届きます。`site.published`・`form.submitted` は manifest の `events` に書き、必要な権限があり、導入が有効で、サイトがアーカイブされていないときだけ届きます。運営者が版を停止している間は、どのイベントも送りません。
 
 ## 拡張 API
 
@@ -113,6 +113,7 @@ const site = await client.getSite();
 | 403  | `installation_disabled`  | サイトの管理者が無効にしている                                     |
 | 403  | `version_suspended`      | 運営者がこの版を停止している                                       |
 | 404  | `not_found`              | 導入がない・別の拡張の導入                                         |
+| 409  | `site_archived`          | サイトはアーカイブ中。読めるが、事業情報は登録・更新できない       |
 | 429  | `rate_limited`           | 回数の上限（導入ごとに1分600回、鍵の発行は拡張ごとに1分300回・接続元ごとに1分600回）。`Retry-After` 秒待つ |
 
 拡張が読めるのは、**その導入のサイトのデータだけ**です。別のサイト・別の組織のデータには、権限があっても届きません。

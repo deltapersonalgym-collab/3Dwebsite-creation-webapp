@@ -179,6 +179,7 @@ const REASON: Record<string, MessageKey> = {
   uninstalled: 'extend.extensions.deliveryReason.uninstalled',
   version_suspended: 'extend.extensions.deliveryReason.version_suspended',
   disabled: 'extend.extensions.deliveryReason.disabled',
+  site_archived: 'extend.extensions.deliveryReason.site_archived',
   permission_revoked: 'extend.extensions.deliveryReason.permission_revoked',
   subject_missing: 'extend.extensions.deliveryReason.subject_missing',
   not_applicable: 'extend.extensions.deliveryReason.not_applicable',

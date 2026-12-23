@@ -35,6 +35,7 @@ import { refusal } from '../i18n-errors';
 import { sitePublicOrigin } from '../services/domains';
 import { FactKey } from '../services/facts';
 import { recordAudit } from '../services/audit';
+import { lockSite } from '../services/context';
 
 const TOKEN_PURPOSE = 'ext-access';
 export const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -231,6 +232,7 @@ export async function putFactFromExtension(ctx: ExtApiContext, key: string, raw:
     .object({ label: z.string().trim().min(1).max(100), value: z.string().trim().max(5000) })
     .parse(raw);
   return inSite(ctx, async (tx) => {
+    await lockSite(tx, ctx.installation, ctx.installation.siteId);
     const [cur] = await tx
       .select()
       .from(businessFacts)

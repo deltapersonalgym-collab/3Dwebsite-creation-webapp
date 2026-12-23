@@ -274,6 +274,10 @@ export const publish = defineMessages({
       asset_version_missing: '{where}の素材「{asset}」の版{version}がありません',
       asset_kind: '{where}に、種類の異なる素材「{asset}」が指定されています',
       asset_rights_unknown: '素材「{asset}」の権利が未確認です。公開してよいか確認してください',
+      icon_svg_large:
+        'サイトのアイコンに選んだ「{asset}」は、1MBを超えるSVGのため使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、もっと小さいSVGを選んでください',
+      icon_svg_parts:
+        'サイトのアイコンに選んだ「{asset}」は、文字や画像、ほかのファイルを使っているSVGのため使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、図形だけのSVGを選んでください',
       seo_home_noindex:
         'トップページが「検索結果に出さない」設定です。サイト全体が検索に出にくくなります',
       seo_nav_noindex:
@@ -664,6 +668,10 @@ export const publish = defineMessages({
       asset_kind: '{where}: the asset “{asset}” is of the wrong type for this place.',
       asset_rights_unknown:
         'The usage rights of the asset “{asset}” have not been confirmed. Check that it can be published.',
+      icon_svg_large:
+        'Site icon: “{asset}” cannot be used because the SVG is larger than 1 MB. If you publish now, the icon will be the first letter of the site name. Choose a PNG or a smaller SVG.',
+      icon_svg_parts:
+        'Site icon: “{asset}” cannot be used because the SVG contains text, images or references to other files. If you publish now, the icon will be the first letter of the site name. Choose a PNG or an SVG made only of shapes.',
       seo_home_noindex:
         'The home page is set to “Keep out of search results”. The whole site will be harder to find in search.',
       seo_nav_noindex:
@@ -1049,6 +1057,10 @@ export const publish = defineMessages({
       asset_kind: '{where}: 소재 “{asset}”의 종류가 이 위치에 맞지 않습니다.',
       asset_rights_unknown:
         '소재 “{asset}”의 권리가 확인되지 않았습니다. 공개해도 되는지 확인하세요.',
+      icon_svg_large:
+        '사이트 아이콘으로 선택한 “{asset}”은(는) 1MB를 넘는 SVG여서 사용할 수 없습니다. 지금 공개하면 사이트 이름의 첫 글자가 아이콘이 됩니다. PNG나 더 작은 SVG를 선택하세요.',
+      icon_svg_parts:
+        '사이트 아이콘으로 선택한 “{asset}”은(는) 글자나 이미지, 다른 파일을 사용하는 SVG여서 사용할 수 없습니다. 지금 공개하면 사이트 이름의 첫 글자가 아이콘이 됩니다. PNG나 도형만으로 된 SVG를 선택하세요.',
       seo_home_noindex:
         '홈 페이지가 “검색 결과에 표시하지 않기”로 설정되어 있습니다. 사이트 전체가 검색에 잘 나오지 않게 됩니다.',
       seo_nav_noindex:

@@ -10,8 +10,9 @@
  * 削除：
  * - 所有者（org.delete）がパスワードと組織名の入力で申請する。猶予（ORG_DELETION_GRACE_DAYS）の間は
  *   管理画面を閲覧のみにし、公開サイトを止める（410）。所有者は猶予の間に取り消せる。
- * - 猶予の後にジョブ（org.delete）が、保存先のファイル → サイト・素材 → 組織（メンバー・契約の記録・
- *   監査履歴を含む）の順に削除する。有料の契約・個別の契約・ほかの組織が使う拡張があれば申請を断る。
+ * - 猶予の後にジョブ（org.delete）が、組織をロックして条件を確かめ直し、同じトランザクションで組織（サイト・素材・
+ *   メンバー・契約の記録・監査履歴を含む）を削除する。保存先のファイルは、その後にジョブ（storage.delete）が消す
+ *   （lifecycle.ts）。有料の契約・個別の契約・ほかの組織が使う拡張があれば申請を断る。
  * - バックアップに残る分は運用の保持期間（D-11）の後に消える。
  */
 import { strToU8, zipSync, type Zippable } from 'fflate';
@@ -20,6 +21,7 @@ import { z } from 'zod';
 import type { UiLocale } from '@/i18n/locales';
 import { verifyPassword } from '../auth/crypto';
 import { loadEntitlements, STATE_LABELS } from '../billing/entitlements';
+import { IN_JOB } from '../billing/lease';
 import { getConfig } from '../config';
 import { csvCell } from '../csv';
 import {
@@ -42,7 +44,7 @@ import {
   type ExportPart,
   type OrgExport,
 } from '../db/schema';
-import { allowAuditPurge, withSystem, type Tx } from '../db/tenant';
+import { withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
 import { refusal, rule } from '../i18n-errors';
 import { readAddresses } from '../forms/addresses';
@@ -53,8 +55,9 @@ import { queueEmail } from '../mail';
 import { languageOf, memberMail } from '../mail/members';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
+import { checkoutIsOpen, closeCheckout } from './billing';
 import { inOrg, requirePermission, type OrgContext } from './context';
-import { orgDeletionBlocker, purgeOrgContent } from './lifecycle';
+import { checkoutOpened, deleteOrg, lockForDeletion, orgDeletionBlocker } from './lifecycle';
 import { exportReadme, submissionColumns } from './org-export-texts';
 
 export const ORG_EXPORT_JOB = 'org.export';
@@ -846,7 +849,8 @@ export async function requestOrgDeletion(ctx: OrgContext, raw: unknown) {
       payload: { orgId: ctx.orgId, scheduledFor: scheduledFor.toISOString() },
       idempotencyKey: `org-delete:${ctx.orgId}:${scheduledFor.toISOString()}`,
       runAt: scheduledFor,
-      maxAttempts: 5,
+      // About an hour: a payment page may have to be closed at Stripe first
+      maxAttempts: 20,
       timeoutMs: 30 * 60_000,
     });
     await recordAudit(tx, {
@@ -914,29 +918,35 @@ export async function cancelOrgDeletion(ctx: OrgContext) {
   });
 }
 
+/** The organization whose planned deletion is due, or why there is nothing to delete (yet) */
+async function dueForDeletion(tx: Tx, orgId: string, planned: string) {
+  const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId));
+  if (!org) return { skipped: 'already_deleted' };
+  if (org.deletionScheduledFor?.toISOString() !== planned) return { skipped: 'cancelled' };
+  if (org.deletionScheduledFor.getTime() > Date.now()) return { skipped: 'not_yet' };
+  return { org };
+}
+
 /** 予定の時刻に組織を削除する（取り消し・予定の変更があれば何もしない） */
-export function createOrgDeleteHandler(opts: { storage?: () => ObjectStorage } = {}): JobHandler {
+export function createOrgDeleteHandler(): JobHandler {
   return {
     type: ORG_DELETE_JOB,
     async run({ db, job }) {
       const orgId = String(job.payload.orgId ?? '');
       const planned = String(job.payload.scheduledFor ?? '');
-      const storage = (opts.storage ?? getStorage)();
-      const check = await withSystem(db, async (tx) => {
-        const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId));
-        if (!org) return { skip: 'already_deleted' as const };
-        if (!org.deletionScheduledFor || org.deletionScheduledFor.toISOString() !== planned)
-          return { skip: 'cancelled' as const };
-        if (org.deletionScheduledFor.getTime() > Date.now()) return { skip: 'not_yet' as const };
-        const blocker = await orgDeletionBlocker(tx, orgId, org.name, '削除');
+      const first = await withSystem(db, (tx) => dueForDeletion(tx, orgId, planned));
+      if ('skipped' in first) return first;
+      await closeCheckout(db, orgId, IN_JOB);
+      const result = await withSystem(db, async (tx) => {
+        await lockForDeletion(tx, [orgId]);
+        const due = await dueForDeletion(tx, orgId, planned);
+        if ('skipped' in due) return due;
+        if (await checkoutIsOpen(tx, [orgId])) throw checkoutOpened();
+        const { org } = due;
         const recipients = await managers(tx, orgId);
-        return { org, blocker, recipients };
-      });
-      if ('skip' in check) return { skipped: check.skip };
-      const { org, blocker, recipients } = check;
-      if (blocker) {
-        // 猶予の間に状況が変わった（拡張が導入された等）。削除を止めて所有者に知らせる
-        await withSystem(db, async (tx) => {
+        const blocker = await orgDeletionBlocker(tx, orgId, org.name, '削除');
+        if (blocker) {
+          // 猶予の間に状況が変わった（拡張が導入された等）。削除を止めて所有者に知らせる
           await tx
             .update(organizations)
             .set({
@@ -963,23 +973,10 @@ export function createOrgDeleteHandler(opts: { storage?: () => ObjectStorage } =
                 url: settingsUrl(org.slug),
               }),
             });
-        });
-        log.warn('org.deletion.blocked', { orgId, code: blocker.code });
-        return { blocked: blocker.code };
-      }
+          return { blocked: blocker.code };
+        }
 
-      // ファイル（素材・公開版・書き出し）を先に消す（DB の削除の後で止まると、ファイルの場所が分からなくなるため）
-      const r = await purgeOrgContent(db, orgId, storage);
-      await withSystem(db, async (tx) => {
-        // 判定の後に取り消されていないか、同じトランザクションで確かめ直す
-        const [still] = await tx
-          .select({ at: organizations.deletionScheduledFor })
-          .from(organizations)
-          .where(eq(organizations.id, orgId))
-          .for('update');
-        if (!still?.at) throw new JobError('削除が取り消されました', 'cancelled', false);
-        await allowAuditPurge(tx);
-        await tx.delete(organizations).where(eq(organizations.id, orgId));
+        const deleted = await deleteOrg(tx, orgId);
         // 組織に属さない記録（運営者の確認用。組織名などの内容は残さない）
         await recordAudit(tx, {
           orgId: null,
@@ -987,7 +984,7 @@ export function createOrgDeleteHandler(opts: { storage?: () => ObjectStorage } =
           action: 'org.deleted',
           targetType: 'organization',
           targetId: orgId,
-          data: { sites: r.sites, assets: r.assets, objects: r.objects },
+          data: { ...deleted },
         });
         for (const m of recipients)
           await queueEmail(tx, {
@@ -996,13 +993,15 @@ export function createOrgDeleteHandler(opts: { storage?: () => ObjectStorage } =
             ...memberMail('org.deleted', m, org.name, {
               org: org.name,
               at: new Date(),
-              sites: r.sites,
-              assets: r.assets,
+              sites: deleted.sites,
+              assets: deleted.assets,
             }),
           });
+        return deleted;
       });
-      log.info('org.deleted', { orgId, ...r });
-      return r;
+      if ('blocked' in result) log.warn('org.deletion.blocked', { orgId, code: result.blocked });
+      else if ('sites' in result) log.info('org.deleted', { orgId, ...result });
+      return result;
     },
   };
 }

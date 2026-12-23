@@ -90,6 +90,7 @@ export const extend = defineMessages({
         colViews: '閲覧',
         pageGone: '公開版にないページ',
         referrers: '参照元のサイト',
+        otherReferrers: 'そのほか',
         modeSummary: '計測の方式：{mode}',
         modeTitle: '計測の方式',
         modePrivacy:
@@ -249,6 +250,7 @@ export const extend = defineMessages({
         uninstalled: '拡張は削除されています',
         version_suspended: 'この版は運営者により停止されています',
         disabled: '拡張は無効になっています',
+        site_archived: 'サイトはアーカイブ中です',
         permission_revoked: 'このイベントを受け取る権限がありません',
         subject_missing: '対象の受信または公開版が削除されています',
         not_applicable: 'この拡張に送る内容がありません',
@@ -539,6 +541,7 @@ export const extend = defineMessages({
         colViews: 'Views',
         pageGone: 'No longer published',
         referrers: 'Referring sites',
+        otherReferrers: 'Others',
         modeSummary: 'Measurement method: {mode}',
         modeTitle: 'Measurement method',
         modePrivacy:
@@ -699,6 +702,7 @@ export const extend = defineMessages({
         uninstalled: 'The extension has been removed',
         version_suspended: 'The operator has suspended this version',
         disabled: 'The extension is disabled',
+        site_archived: 'The site is archived',
         permission_revoked: 'The extension has no permission for this event',
         subject_missing: 'The submission or published version has been deleted',
         not_applicable: 'There is nothing to send to this extension',
@@ -991,6 +995,7 @@ export const extend = defineMessages({
         colViews: '조회',
         pageGone: '공개 버전에 없는 페이지',
         referrers: '참조 사이트',
+        otherReferrers: '기타',
         modeSummary: '측정 방식: {mode}',
         modeTitle: '측정 방식',
         modePrivacy:
@@ -1149,6 +1154,7 @@ export const extend = defineMessages({
         uninstalled: '확장이 삭제되었습니다',
         version_suspended: '운영자가 이 버전을 중지했습니다',
         disabled: '확장이 비활성화되어 있습니다',
+        site_archived: '보관 처리한 사이트입니다',
         permission_revoked: '이 이벤트를 받을 권한이 없습니다',
         subject_missing: '대상 폼 수신 또는 공개 버전이 삭제되었습니다',
         not_applicable: '이 확장에 보낼 내용이 없습니다',

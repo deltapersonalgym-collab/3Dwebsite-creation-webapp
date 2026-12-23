@@ -11,6 +11,7 @@ import {
   uniqueEmail,
 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
+import { deleteFilesOf } from '../../../test/deleted-files';
 import { loadEntitlements } from '../billing/entitlements';
 import type { Job, MemberRole } from '../db/schema';
 import { auditEvents, organizations, orgExports, siteReviews, users } from '../db/schema';
@@ -727,6 +728,7 @@ describe('データの書き出し（M09）', () => {
       },
       head: (key) => real.head(key),
       delete: (key) => real.delete(key),
+      list: (folder) => real.list(folder),
       check: () => real.check(),
     };
     await runHandler(createExportHandler({ storage: () => storage }), { exportId: x.id });
@@ -842,6 +844,7 @@ describe('組織の削除（M09）', () => {
       scheduledFor: past.toISOString(),
     });
     expect(r).toMatchObject({ sites: 1, assets: 1 });
+    await deleteFilesOf(db, org.ctx.orgId);
 
     const left = await withSystem(db, async (tx) => ({
       org: await tx.select().from(organizations).where(eq(organizations.id, org.ctx.orgId)),

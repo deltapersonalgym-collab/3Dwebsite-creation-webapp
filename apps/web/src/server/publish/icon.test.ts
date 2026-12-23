@@ -3,7 +3,8 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { fontLibrary } from '../fonts/library';
 import { packageFonts } from '../fonts/packages';
-import { siteIcon } from './icon';
+import { PNG_1x1 } from '../../../test/factories';
+import { drawSvg, siteIcon } from './icon';
 
 const library = fontLibrary(packageFonts());
 const fonts = async () => library;
@@ -87,6 +88,64 @@ describe('the icon of a published site', () => {
     // Blown up from 16 pixels, there would be a wide blur between the two colors
     expect(at(87, 90)).toEqual([208, 16, 32, 255]);
     expect(at(93, 90)).toEqual(BLUE);
+  });
+
+  it('shows a drawing of any size and shape whole', async () => {
+    const drawing = (width: number, height: number) =>
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><path fill="#d01020" d="M0 0h${width}v${height}H0z"/></svg>`,
+      );
+    for (const [width, height] of [
+      [3, 3],
+      [30_000, 30_000],
+    ] as const) {
+      const svg = drawing(width, height);
+      const { tab } = (await siteIcon({ doc: site('灯台'), picture: async () => svg, fonts }))!;
+      const { at } = await pixels(tab);
+      expect([at(2, 2), at(93, 93)], `${width}`).toEqual([
+        [208, 16, 32, 255],
+        [208, 16, 32, 255],
+      ]);
+    }
+    // No more is drawn than fits, however wide it is
+    const { width, height, at } = await pixels(await drawSvg(drawing(10_000, 500)));
+    expect([width, height, at(90, 4)]).toEqual([180, 9, [208, 16, 32, 255]]);
+  });
+
+  it('does not wait for a drawing that would take very long', async () => {
+    // Each of these steps goes over the whole picture again
+    const steps = '<feMorphology operator="dilate" radius="9"/>'.repeat(9_000);
+    const svg = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><filter id="f">${steps}</filter><path filter="url(#f)" d="M0 0h16v16H0z"/></svg>`,
+    );
+    const start = performance.now();
+    await expect(drawSvg(svg, 1_500)).rejects.toThrow('takes too long');
+    expect(performance.now() - start).toBeLessThan(6_000);
+  });
+
+  it('says why a drawing failed, without the rest of what Node.js has to say', async () => {
+    const error = await drawSvg(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg">')).catch(
+      (err: Error) => err.message,
+    );
+    expect(error).toMatch(/^the drawing failed: Error: [^\n]+$/);
+  });
+
+  it('is the letter if the picture needs more than its own shapes', async () => {
+    const letter = (await siteIcon({ doc: site('灯台'), fonts }))!;
+    const png = PNG_1x1.toString('base64');
+    for (const inner of [
+      '<text y="12">A</text>',
+      `<image width="16" height="16" href="data:image/png;base64,${png}"/>`,
+      '<use href="https://www.example.com/shapes.svg#a"/>',
+      `<path d="M0 0h16v16H0z"/><!--${'x'.repeat(1024 * 1024)}-->`,
+    ]) {
+      const picture = async () =>
+        Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">${inner}</svg>`,
+        );
+      const { tab } = (await siteIcon({ doc: site('灯台'), picture, fonts }))!;
+      expect(tab.equals(letter.tab), inner.slice(0, 40)).toBe(true);
+    }
   });
 
   it('does not stop a publication', async () => {

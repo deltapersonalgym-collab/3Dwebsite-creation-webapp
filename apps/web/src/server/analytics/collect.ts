@@ -15,7 +15,7 @@ import { sql } from 'drizzle-orm';
 import { readTextLimited } from '../body-limit';
 import type { Database } from '../db/client';
 import type { AnalyticsMode, PublicationManifest } from '../db/schema';
-import { withOrg } from '../db/tenant';
+import { withOrg, type Tx } from '../db/tenant';
 import { log } from '../log';
 import { own } from '../own';
 
@@ -309,6 +309,54 @@ export interface CollectSite {
   mode: AnalyticsMode;
 }
 
+/** Referring sites and campaigns that a site counts by name on one day. Few sites have more than a dozen */
+export const MAX_REFERRERS = 200;
+/** What all others are counted as. No host and no campaign has brackets in its name */
+export const OTHER_REFERRERS = '(other)';
+
+interface PageView {
+  path: string;
+  source: SourceKind;
+  refHost: string;
+  device: string;
+  entrance: number;
+}
+
+/** The sender chooses the name of the referring site, so names could go on without end. Rows do not. */
+async function count(tx: Tx, { orgId, siteId }: CollectSite, view: PageView): Promise<void> {
+  const { path, source, refHost, device, entrance } = view;
+  const site = sql`${siteId}::uuid`;
+  const today = sql`(now() at time zone 'Asia/Tokyo')::date`;
+  // Nearly every time there is a row to add to. Only a new one asks for the names of the day
+  const { rowCount } = await tx.execute(sql`
+    update site_analytics_daily
+    set pageviews = pageviews + 1, entrances = entrances + ${entrance}
+    where site_id = ${site} and day = ${today} and path = ${path}
+      and source = ${source} and ref_host = ${refHost} and device = ${device}
+  `);
+  if (rowCount) return;
+  await tx.execute(sql`
+    with names as materialized (
+      select distinct ref_host as name from site_analytics_daily
+      where site_id = ${site} and day = ${today} and ref_host <> ''
+    )
+    insert into site_analytics_daily
+      (org_id, site_id, day, path, source, ref_host, device, pageviews, entrances)
+    select ${orgId}::uuid, ${site}, ${today}, ${path}, ${source},
+           case
+             when ${refHost}::text = ''
+               or ${refHost}::text in (select name from names)
+               or (select count(*) from names) < ${MAX_REFERRERS}
+             then ${refHost}::text
+             else ${OTHER_REFERRERS}
+           end,
+           ${device}, 1, ${entrance}
+    on conflict (site_id, day, path, source, ref_host, device) do update
+      set pageviews = site_analytics_daily.pageviews + 1,
+          entrances = site_analytics_daily.entrances + excluded.entrances
+  `);
+}
+
 const NO_CONTENT = () =>
   new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
 
@@ -359,15 +407,7 @@ export async function handleCollect(
   const path = slug ? `/${slug}` : '/';
   try {
     await withOrg(db, site.orgId, (tx) =>
-      tx.execute(sql`
-        insert into site_analytics_daily
-          (org_id, site_id, day, path, source, ref_host, device, pageviews, entrances)
-        values (${site.orgId}::uuid, ${site.siteId}::uuid, (now() at time zone 'Asia/Tokyo')::date,
-                ${path}, ${source}, ${refHost}, ${device}, 1, ${entrance})
-        on conflict (site_id, day, path, source, ref_host, device) do update
-          set pageviews = site_analytics_daily.pageviews + 1,
-              entrances = site_analytics_daily.entrances + excluded.entrances
-      `),
+      count(tx, site, { path, source, refHost, device, entrance }),
     );
   } catch (err) {
     log.warn('analytics.collect_failed', { siteId: site.siteId, error: String(err) });

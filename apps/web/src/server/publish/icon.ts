@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import {
   defaultLang,
   SITE_LANGS,
@@ -6,12 +10,14 @@ import {
   type SYSTEM_FONTS,
 } from '@mirai/site-schema';
 import sharp, { type Color } from 'sharp';
+import { detectMedia } from '@/lib/files/media';
 import { isWebFont, nearestWeight, partsOf, weightsOf, type WebFont } from '@/site-renderer/fonts';
 import { initialIcon, type InitialIcon } from '@/site-renderer/icon';
 import { answersFor, cutFor } from '../fonts/css';
 import type { FontLibrary } from '../fonts/library';
 import { outlineOf, type Outline } from '../fonts/outline';
 import { log } from '../log';
+import { iconProblem } from './checks';
 import { MAX_INPUT_PIXELS } from './images';
 
 /**
@@ -95,21 +101,66 @@ async function fromName(doc: SiteDocument, library: FontLibrary): Promise<SiteIc
   return { tab: await draw('tab'), touch: await draw('touch') };
 }
 
-async function fromPicture(body: Buffer, behind: string): Promise<SiteIcon> {
-  const {
-    format,
-    width = 1,
-    height = 1,
-  } = await sharp(body, {
-    limitInputPixels: MAX_INPUT_PIXELS,
-  }).metadata();
-  // A drawing says how large it wants to be, often no more than 24 pixels, and stays sharp at any size
-  const density =
-    format === 'svg'
-      ? Math.min(2400, Math.max(72, (72 * ICON_SIZES.touch) / Math.min(width, height)))
-      : undefined;
+/** Most drawings take a tenth of a second. */
+const DRAWING_MS = 10_000;
+/** A drawing says how large it wants to be, often no more than 24 pixels, and stays sharp at any size. */
+const DRAWING = `
+  const { default: sharp } = await import(process.argv[1]);
+  const parts = [];
+  for await (const part of process.stdin) parts.push(part);
+  const svg = Buffer.concat(parts);
+  const { width = 1, height = 1 } = await sharp(svg, { limitInputPixels: false }).metadata();
+  const density = (72 * ${ICON_SIZES.touch}) / Math.max(width, height);
+  process.stdout.write(
+    await sharp(svg, { density: Math.min(2400, Math.max(1, density)), limitInputPixels: 1e6 })
+      .png()
+      .toBuffer(),
+  );
+`;
+
+/**
+ * Turns an SVG into a PNG that fits the largest icon.
+ *
+ * A few hundred bytes can describe a drawing that takes hours, and nothing ends it: neither the time limit of sharp nor
+ * that of the job, while it keeps one of the few threads busy that everything else needs for files and names. So it is
+ * made in a process of its own, which can be ended, and which is told none of our secrets.
+ */
+export async function drawSvg(svg: Buffer, timeout = DRAWING_MS): Promise<Buffer> {
+  const library = pathToFileURL(createRequire(import.meta.url).resolve('sharp')).href;
+  const drawing = promisify(execFile)(
+    process.execPath,
+    ['--input-type=module', '--eval', DRAWING, library],
+    {
+      encoding: 'buffer',
+      env: { NODE_ENV: 'production' },
+      killSignal: 'SIGKILL',
+      maxBuffer: 8 * 1024 * 1024,
+      timeout,
+    },
+  );
+  // If it ends before it has read everything, that is reported below
+  drawing.child.stdin?.on('error', () => undefined).end(svg);
+  try {
+    return (await drawing).stdout;
+  } catch (err) {
+    const { killed, stderr } = err as { killed?: boolean; stderr?: Buffer };
+    // The message of Node.js begins with the whole program
+    const reason = killed ? 'takes too long' : /^\w*Error: .*/m.exec(String(stderr))?.[0];
+    throw new Error(`the drawing failed: ${reason ?? 'no reason given'}`);
+  }
+}
+
+async function fromPicture(file: Buffer, behind: string): Promise<SiteIcon> {
+  const media = detectMedia(file);
+  if (media?.kind !== 'image') throw new Error('not a picture');
+  let body = file;
+  if (media.contentType === 'image/svg+xml') {
+    const problem = iconProblem(file);
+    if (problem) throw new Error(problem);
+    body = await drawSvg(file);
+  }
   const fitted = (kind: keyof SiteIcon, background: Color) =>
-    sharp(body, { limitInputPixels: MAX_INPUT_PIXELS, density })
+    sharp(body, { limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
       .resize(ICON_SIZES[kind], ICON_SIZES[kind], { fit: 'contain', background })
       .png(PNG);

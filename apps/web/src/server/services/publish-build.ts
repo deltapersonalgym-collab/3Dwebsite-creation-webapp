@@ -37,6 +37,7 @@ import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import {
   hasErrors,
+  iconChecks,
   resolveVersion,
   runPublishChecks,
   type AssetLookupEntry,
@@ -534,6 +535,12 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         loaded.forms,
         loaded.extensions,
       );
+      const icon = await iconChecks(
+        loaded.document,
+        (id) => loaded.lookup.get(id),
+        async (key) => (options.storage ?? getStorage)().get(key),
+      );
+      checks.push(...icon);
       await withOrg(db, orgId, (tx) =>
         tx.update(sitePublications).set({ checks }).where(eq(sitePublications.id, pub.id)),
       );

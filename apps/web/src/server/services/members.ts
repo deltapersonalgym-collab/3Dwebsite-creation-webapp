@@ -22,7 +22,7 @@ import { invitationMail } from '../mail/templates';
 import { UI_LOCALES } from '@/i18n/locales';
 import { recordAudit } from './audit';
 import { Email, createOrganization, OrgName } from './accounts';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { holdOrg, inOrg, requirePermission, type OrgContext } from './context';
 
 const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
 /** 1つの組織が1日に送れる招待の数 */
@@ -232,13 +232,14 @@ export async function openInvitation(db: Database, token: string) {
 /** 招待を受諾する。招待先メールアドレスとログイン中の利用者が一致する必要がある。 */
 export async function acceptInvitation(db: Database, userId: string, token: string) {
   return withSystem(db, async (tx) => {
-    const [inv] = await tx
-      .select()
-      .from(invitations)
-      .where(eq(invitations.tokenHash, sha256(token)));
-    if (!inv || inv.revokedAt || inv.acceptedAt || inv.expiresAt < new Date()) {
-      throw refusal(400, 'invitation_unusable');
-    }
+    const unusable = () => refusal(400, 'invitation_unusable');
+    const ofToken = eq(invitations.tokenHash, sha256(token));
+    const [ref] = await tx.select({ orgId: invitations.orgId }).from(invitations).where(ofToken);
+    if (!ref) throw unusable();
+    // The organization may be going at this moment, and the invitation with it
+    await holdOrg(tx, ref.orgId, unusable);
+    const [inv] = await tx.select().from(invitations).where(ofToken);
+    if (!inv || inv.revokedAt || inv.acceptedAt || inv.expiresAt < new Date()) throw unusable();
     const [user] = await tx.select().from(users).where(eq(users.id, userId));
     if (!user || user.email !== inv.email) {
       throw forbidden('招待されたメールアドレスのアカウントでログインしてください');

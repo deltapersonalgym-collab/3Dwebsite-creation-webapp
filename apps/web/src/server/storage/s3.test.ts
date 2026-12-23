@@ -41,6 +41,19 @@ describe('S3Storage', () => {
       await expect(storage.put(key, Buffer.from('x'), 'text/plain')).rejects.toThrow();
   });
 
+  it('lists the files of a folder, however many answers that takes', async () => {
+    s3.pageSize = 2;
+    const mine = ['org/1/a', 'org/1/b/c', 'org/1/d', 'org/1/e', 'org/1/f'];
+    for (const key of [...mine, 'org/12/a', 'public/1/a'])
+      await storage.put(key, Buffer.from('x'), 'text/plain');
+    const listed = await storage.list('org/1/');
+    expect(listed.map((f) => f.key)).toEqual(mine);
+    expect(Date.now() - listed[0]!.at.getTime()).toBeLessThan(10_000);
+    expect(await storage.list('org/2/')).toEqual([]);
+    // Would take in the files of others
+    await expect(storage.list('org/1')).rejects.toThrow();
+  });
+
   it('does not take a missing bucket or a refused key for a missing file', async () => {
     const elsewhere = new S3Storage({ ...KEYS, bucket: 'other', endpoint: s3.url });
     await expect(elsewhere.get('a')).rejects.toMatchObject({ name: 'NoSuchBucket' });

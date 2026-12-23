@@ -5,14 +5,15 @@ import path from 'node:path';
 import { createSection, type EditOp } from '@mirai/site-schema';
 import { and, eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOwner, PNG_1x1 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
+import { inAnotherTransaction } from '../../../test/parallel';
 import { STILL_KINDS } from '@/site-renderer/scene/stills';
 import { TEMPLATE_KEYS } from '@/templates';
 import { templateStill } from '@/templates/stills';
-import { sceneStills, sitePublications } from '../db/schema';
-import { withSystem } from '../db/tenant';
+import { organizations, sceneStills, sitePublications } from '../db/schema';
+import { allowAuditPurge, withSystem } from '../db/tenant';
 import { JobWorker } from '../jobs/worker';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
@@ -82,7 +83,7 @@ describe('pictures of a new site', () => {
     const { url } = card!.stills.get((await home()).scene!.id)!.wide!;
     const file = await readStill(ctx, siteId, url.split('/').pop()!);
     const shipped = await readFile(path.join('public', templateStill('launch', 'wide').url));
-    expect(file.body.equals(shipped)).toBe(true);
+    expect((await file.read()).equals(shipped)).toBe(true);
     expect(file.contentType).toBe('image/webp');
   });
 
@@ -92,7 +93,7 @@ describe('pictures of a new site', () => {
     const { wide, phone } = shown.get((await home()).scene!.id)!;
     for (const still of [wide!, phone!]) {
       const file = await readStill(ctx, siteId, still.url.split('/').pop()!);
-      const { width, height } = await sharp(file.body).metadata();
+      const { width, height } = await sharp(await file.read()).metadata();
       expect({ width, height }).toEqual({ width: still.width, height: still.height });
     }
   });
@@ -192,6 +193,37 @@ describe('drawing what is missing', () => {
     for (const whole of [good, await sharp(good).png({ compressionLevel: 1 }).toBuffer()])
       expect(await refused({}, whole.subarray(0, whole.length / 2))).toBe(400);
     expect(await missingStills(ctx, siteId)).toHaveLength(2);
+  });
+
+  it('is told from a drawing by its first bytes, because looking into one can take hours', async () => {
+    await turn(65);
+    const [order] = await missingStills(ctx, siteId);
+    // Without a size of its own, it is as large as what it shows: a hundred thousand times the same shapes
+    let shapes = `<g id="a0">${'<path d="M0 0h9v9z" opacity=".5"/>'.repeat(20)}</g>`;
+    for (let i = 1; i <= 5; i++)
+      shapes += `<g id="a${i}">${`<use href="#a${i - 1}"/>`.repeat(9)}</g>`;
+    const drawing = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg">${shapes}</svg>`);
+    const start = performance.now();
+    await expect(saveStill(ctx, siteId, order, drawing)).rejects.toMatchObject({ status: 400 });
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
+  it('leaves no file behind when the organization goes in the meantime', async () => {
+    await turn(70);
+    const [order] = await missingStills(ctx, siteId);
+    const deletion = await inAnotherTransaction(db, async (tx) => {
+      await allowAuditPurge(tx);
+      await tx.delete(organizations).where(eq(organizations.id, ctx.orgId));
+    });
+    const put = vi.spyOn(getStorage(), 'put');
+    const saving = save(ctx, order!).catch((err: unknown) => err);
+    await deletion.blocksSomebody();
+    await deletion.commit();
+    expect(await saving).toMatchObject({ status: 404, code: 'not_found' });
+    const [file] = put.mock.calls[0]!;
+    put.mockRestore();
+    expect(file).toContain(ctx.orgId);
+    expect(await stored(file)).toBe(false);
   });
 
   it('keeps a few pictures per scene and deletes the files of the others', async () => {

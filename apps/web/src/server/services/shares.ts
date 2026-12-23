@@ -19,9 +19,9 @@ import { AppError, notFound } from '../errors';
 import { refusal, rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
 import { shareCodeMail } from '../mail/members';
-import { getStorage } from '../storage';
+import { storedFile } from '../stored-file';
 import { recordAudit } from './audit';
-import { inOrg, openOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, openOrg, requirePermission, type OrgContext } from './context';
 import { assetLookup } from './publications';
 import { findStills, shownStills, stillsOf, type FoundStills } from './stills';
 
@@ -90,14 +90,8 @@ function toView(s: PreviewShare, revisionNumber: number | null): ShareView {
 export async function createShare(ctx: OrgContext, siteId: string, raw: unknown) {
   requirePermission(ctx, 'site.edit');
   const input = ShareInput.parse(raw);
-  if (!isUuid(siteId)) throw notFound('サイト');
   return inOrg(ctx, async (tx) => {
-    const [site] = await tx
-      .select()
-      .from(sites)
-      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
-    if (!site) throw notFound('サイト');
-    if (site.archivedAt) throw refusal(409, 'site_archived');
+    const site = await lockSite(tx, ctx, siteId);
     const emails = [...new Set(input.emails)];
     const [share] = await tx
       .insert(previewShares)
@@ -443,9 +437,7 @@ export async function readSharedAsset(
     return row ?? null;
   });
   if (!v) throw notFound('素材');
-  const obj = await getStorage().get(v.storageKey);
-  if (!obj) throw notFound('素材');
-  return { version: v, body: obj.body };
+  return { version: v, file: storedFile(v, v.contentType, '素材') };
 }
 
 /** Pictures of the 3D in a shared document. The page shows them until the 3D runs */
@@ -464,7 +456,6 @@ export async function readSharedStill(db: Database, share: PreviewShare, id: str
   const { document } = await loadSharedDocument(db, share);
   const found = [...(await stillsFor(db, share, document)).values()];
   const still = found.flatMap((s) => [s.wide, s.phone]).find((s) => s?.id === id);
-  const file = still && (await getStorage().get(still.storageKey));
-  if (!still || !file) throw notFound('画像');
-  return { body: file.body, contentType: 'image/webp', etag: `"${still.sha256}"` };
+  if (!still) throw notFound('画像');
+  return storedFile(still, 'image/webp', '画像');
 }

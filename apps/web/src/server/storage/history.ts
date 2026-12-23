@@ -110,26 +110,32 @@ export class BucketHistory implements StorageHistory {
       if (failed) throw failed.reason;
     };
     try {
-      let file: Version[] = [];
+      // A file is complete when a page has come that is about others only. Until then its versions wait, because not
+      // every store lists contents and deletions in the order in which they happened.
+      const waiting = new Map<string, Version[]>();
       let from: { KeyMarker?: string; VersionIdMarker?: string } | null = {};
       while (from) {
         signal?.throwIfAborted();
         const page: ListObjectVersionsCommandOutput = await this.client.send(
           new ListObjectVersionsCommand({ Bucket: this.bucket, ...from }),
         );
-        for (const version of sorted(page)) {
-          // The versions of one file can go on in the next page
-          if (file[0] && file[0].key !== version.key) {
-            await start(file);
-            file = [];
-          }
-          file.push(version);
+        const here = new Set<string>();
+        for (const version of versionsIn(page)) {
+          const file = waiting.get(version.key);
+          if (file) file.push(version);
+          else waiting.set(version.key, [version]);
+          here.add(version.key);
+        }
+        for (const [key, file] of here.size > 0 ? waiting : []) {
+          if (here.has(key)) continue;
+          waiting.delete(key);
+          await start(file.sort(newestFirst));
         }
         from = page.IsTruncated
           ? { KeyMarker: page.NextKeyMarker, VersionIdMarker: page.NextVersionIdMarker }
           : null;
       }
-      if (file.length > 0) await start(file);
+      for (const file of waiting.values()) await start(file.sort(newestFirst));
     } finally {
       await Promise.all(running);
     }
@@ -139,9 +145,9 @@ export class BucketHistory implements StorageHistory {
 
 const status = (err: S3ServiceException) => err.$metadata.httpStatusCode ?? 0;
 
-/** Contents and deletions come as two lists. As one: by name, and for each name the newest first */
-function sorted(page: ListObjectVersionsCommandOutput): Version[] {
-  const versions = [
+/** Contents and deletions come as two lists */
+const versionsIn = (page: ListObjectVersionsCommandOutput): Version[] =>
+  [
     ...(page.Versions ?? []).map((v) => ({ ...v, deletion: false })),
     ...(page.DeleteMarkers ?? []).map((v) => ({ ...v, deletion: true })),
   ].map((v) => ({
@@ -151,12 +157,9 @@ function sorted(page: ListObjectVersionsCommandOutput): Version[] {
     latest: !!v.IsLatest,
     deletion: v.deletion,
   }));
-  return versions.sort(
-    (a, b) =>
-      (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) ||
-      Number(b.latest) - Number(a.latest) ||
-      b.at.getTime() - a.at.getTime() ||
-      // Within one moment a file is written before it is deleted
-      Number(b.deletion) - Number(a.deletion),
-  );
-}
+
+const newestFirst = (a: Version, b: Version) =>
+  Number(b.latest) - Number(a.latest) ||
+  b.at.getTime() - a.at.getTime() ||
+  // Within one moment a file is written before it is deleted
+  Number(b.deletion) - Number(a.deletion);

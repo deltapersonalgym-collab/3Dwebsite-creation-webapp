@@ -8,7 +8,7 @@
  *
  * 順位や引用は保証しない。取り込めたデータと期間・取得元をそのまま示す。
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
 import { openSecret, sealSecret, signToken, verifyToken } from '../crypto/secrets';
 import type { Database } from '../db/client';
@@ -33,7 +33,14 @@ import {
   type SearchProperty,
 } from '../search/provider';
 import { recordAudit } from './audit';
-import { inOrg, openOrg, requirePermission, type OrgContext } from './context';
+import {
+  activeSite,
+  inOrg,
+  lockSite,
+  openOrg,
+  requirePermission,
+  type OrgContext,
+} from './context';
 import { isUuid, liveManifest } from './publications';
 
 export const SEARCH_SYNC_JOB = 'search.sync';
@@ -60,16 +67,6 @@ export function jstDay(offsetDays = 0, now = Date.now()): string {
   const d = new Date(now + 9 * 3600_000);
   d.setUTCDate(d.getUTCDate() + offsetDays);
   return d.toISOString().slice(0, 10);
-}
-
-async function loadSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
-  if (!site) throw notFound('サイト');
-  return site;
 }
 
 /** サイトのホスト名（サブドメインと配信中の独自ドメイン）と公開中のページ */
@@ -151,7 +148,7 @@ export async function startSearchConnect(
   requirePermission(ctx, 'analytics.manage');
   const provider = getSearchProvider();
   if (!provider) throw refusal(409, 'search_not_available');
-  await inOrg(ctx, (tx) => loadSite(tx, ctx, siteId));
+  await inOrg(ctx, (tx) => activeSite(tx, ctx, siteId));
   const state = signToken(STATE_PURPOSE, {
     o: ctx.orgId,
     s: siteId,
@@ -185,6 +182,8 @@ export async function completeSearchConnect(
   const back = (result: string) =>
     `/app/${org.slug}/sites/${st.s}/insights?search=${encodeURIComponent(result)}`;
   if (q.error || !q.code) return back(q.error === 'access_denied' ? 'denied' : 'failed');
+  // Before the code is used, so that Google does not hold a permission of which nothing is known here
+  await inOrg(ctx, (tx) => activeSite(tx, ctx, st.s));
   const provider = getSearchProvider();
   if (!provider) return back('unavailable');
   let refreshToken: string;
@@ -198,7 +197,7 @@ export async function completeSearchConnect(
     return back('failed');
   }
   await inOrg(ctx, async (tx) => {
-    await loadSite(tx, ctx, st.s);
+    await lockSite(tx, ctx, st.s);
     const before = await loadConnection(tx, st.s);
     const values = {
       provider: provider.name,
@@ -239,7 +238,7 @@ export async function listSearchProperties(
 ): Promise<PropertyView[]> {
   requirePermission(ctx, 'analytics.manage');
   const { conn, sctx } = await inOrg(ctx, async (tx) => {
-    await loadSite(tx, ctx, siteId);
+    await activeSite(tx, ctx, siteId);
     return {
       conn: await loadConnection(tx, siteId),
       sctx: await searchContext(tx, ctx.orgId, siteId),
@@ -303,6 +302,7 @@ export async function chooseSearchProperty(
   const chosen = props.find((p) => p.siteUrl === property);
   if (!chosen) throw refusal(400, 'search_property_not_allowed');
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const before = await loadConnection(tx, siteId);
     if (before?.property && before.property !== property)
       await tx.delete(siteSearchDaily).where(eq(siteSearchDaily.siteId, siteId));
@@ -336,7 +336,7 @@ export async function chooseSearchProperty(
 export async function disconnectSearch(ctx: OrgContext, siteId: string): Promise<void> {
   requirePermission(ctx, 'analytics.manage');
   const conn = await inOrg(ctx, async (tx) => {
-    await loadSite(tx, ctx, siteId);
+    await lockSite(tx, ctx, siteId, { evenArchived: true });
     const c = await loadConnection(tx, siteId);
     await tx.delete(siteSearchDaily).where(eq(siteSearchDaily.siteId, siteId));
     await tx.delete(siteSearchConnections).where(eq(siteSearchConnections.siteId, siteId));
@@ -371,10 +371,12 @@ export const searchSyncHandler: JobHandler = {
     const siteId = String(job.payload.siteId ?? '');
     if (!orgId || !isUuid(siteId)) throw new JobError('ジョブの内容が不正です', 'bad_payload');
     const loaded = await withOrg(db, orgId, async (tx) => ({
+      archived: await tx.$count(sites, and(eq(sites.id, siteId), isNotNull(sites.archivedAt))),
       conn: await loadConnection(tx, siteId),
       sctx: await searchContext(tx, orgId, siteId),
     }));
-    const { conn, sctx } = loaded;
+    const { archived, conn, sctx } = loaded;
+    if (archived) return { skipped: 'site_archived' };
     if (!conn || conn.status !== 'connected' || !conn.property || !conn.refreshTokenEnc)
       return { skipped: 'not_connected' };
     const provider = getSearchProvider();

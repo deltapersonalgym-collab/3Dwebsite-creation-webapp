@@ -6,6 +6,7 @@ import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { billingManaged } from '../billing/connection';
 import { computeEntitlements, loadEntitlements, STATE_LABELS } from '../billing/entitlements';
+import { IN_REQUEST } from '../billing/lease';
 import { PLANS } from '../billing/plans';
 import { usageCounts } from '../billing/usage';
 import { getConfig } from '../config';
@@ -188,7 +189,7 @@ export async function opsCustomerDetail(op: OperatorContext, orgId: string) {
 /** 運営者が決済サービスの状態を取り直す（照合の結果を返し、操作を監査履歴に残す） */
 export async function opsReconcile(op: OperatorContext, orgId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(orgId)) throw notFound('組織');
-  const r = await reconcileBilling(op.db, { orgId });
+  const r = await reconcileBilling(op.db, { orgId, patience: IN_REQUEST });
   await withSystem(op.db, (tx) =>
     recordAudit(tx, {
       orgId,

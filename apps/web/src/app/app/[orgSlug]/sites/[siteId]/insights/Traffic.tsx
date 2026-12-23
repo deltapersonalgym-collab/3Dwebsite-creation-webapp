@@ -126,8 +126,8 @@ export function Traffic({
                   title={t('extend.insights.analytics.referrers')}
                   columns={[entrances]}
                   rows={a.byReferrer.map((r) => ({
-                    key: r.host,
-                    name: r.host,
+                    key: r.host ?? 'others',
+                    name: r.host ?? t('extend.insights.analytics.otherReferrers'),
                     share: r.entrances / a.entrances,
                     values: [n(r.entrances)],
                   }))}

@@ -38,7 +38,7 @@ import { enqueueDelivery } from '../forms/queue';
 import { webhookUrlProblem } from '../forms/webhook';
 import { pagePath } from '../publish/seo';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { assertActive, inOrg, lockSite, requirePermission, type OrgContext } from './context';
 import { isUuid, loadDocument } from './publications';
 
 const SECTION_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -107,17 +107,6 @@ export interface FormSettingsView {
   /** 一時停止中で、再開を待っている CRM への送信 */
   pausedDeliveries: number;
   updatedAt: string | null;
-}
-
-async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-    .for('update');
-  if (!site) throw notFound('サイト');
-  return site;
 }
 
 /** A second mail to somebody who has not answered yet has to wait this long */
@@ -242,6 +231,17 @@ const SettingsInput = z.object({
   documents: z.record(z.string().regex(SECTION_ID), z.uuid()).optional(),
 });
 
+/** Whether somebody or something would get messages or a document that did not before */
+function addsTo(before: SiteFormSettings | null, input: z.infer<typeof SettingsInput>): boolean {
+  return (
+    (input.notifyEmails ?? []).some((email) => !before?.notifyEmails.includes(email)) ||
+    (!!input.webhookUrl && input.webhookUrl !== before?.webhookUrl) ||
+    Object.entries(input.documents ?? {}).some(
+      ([sectionId, assetId]) => before?.documents[sectionId]?.assetId !== assetId,
+    )
+  );
+}
+
 /**
  * 受信設定を保存する。Webhook を初めて設定したときは署名用の鍵を作り、この応答でだけ返す。
  * @param locale Language of the mails to addresses whose owners have to be asked
@@ -261,8 +261,9 @@ export async function updateFormSettings(
     if (problem) throw new AppError(400, 'webhook_url_invalid', `CRM連携のURL：${problem}`);
   }
   return inOrg(ctx, async (tx) => {
-    const site = await lockSite(tx, ctx, siteId);
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: true });
     const before = await loadSettings(tx, ctx.orgId, siteId);
+    if (addsTo(before, input)) assertActive(site);
     const webhookUrl =
       input.webhookUrl === undefined ? (before?.webhookUrl ?? null) : input.webhookUrl || null;
     const { forms } = await draftForms(tx, ctx.orgId, siteId, site.draftRevisionId);
@@ -354,10 +355,11 @@ async function changeRecipients(
   siteId: string,
   locale: UiLocale,
   change: (tx: Tx, emails: string[]) => Promise<string[]>,
+  opts: { evenArchived?: boolean } = {},
 ): Promise<FormSettingsView> {
   requirePermission(ctx, 'forms.manage');
   return inOrg(ctx, async (tx) => {
-    const site = await lockSite(tx, ctx, siteId);
+    const site = await lockSite(tx, ctx, siteId, opts);
     const before = await loadSettings(tx, ctx.orgId, siteId);
     const notifyEmails = await change(tx, before?.notifyEmails ?? []);
     const values = { notifyEmails, updatedBy: ctx.userId, updatedAt: new Date() };
@@ -407,10 +409,11 @@ export async function removeRecipient(
   siteId: string,
   addressId: string,
 ): Promise<FormSettingsView> {
-  return changeRecipients(ctx, siteId, 'ja', async (tx, emails) => {
+  const remove = async (tx: Tx, emails: string[]) => {
     const gone = (await readAddresses(tx, ctx.orgId, emails)).find((a) => a.id === addressId);
     return emails.filter((email) => email !== gone?.email);
-  });
+  };
+  return changeRecipients(ctx, siteId, 'ja', remove, { evenArchived: true });
 }
 
 /** Asks the owner of an address once more */
@@ -529,7 +532,7 @@ export async function setWebhookPaused(
 ): Promise<{ paused: boolean; resumed: number }> {
   requirePermission(ctx, 'forms.manage');
   return inOrg(ctx, async (tx) => {
-    await lockSite(tx, ctx, siteId);
+    await lockSite(tx, ctx, siteId, { evenArchived: paused });
     const row = await loadSettings(tx, ctx.orgId, siteId);
     if (!row?.webhookUrl) throw refusal(409, 'webhook_not_set');
     await tx
@@ -695,6 +698,7 @@ export async function retryDelivery(
   requirePermission(ctx, 'forms.manage');
   if (!isUuid(siteId) || !isUuid(deliveryId)) throw notFound('配送');
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const [row] = await tx
       .select({ d: formDeliveries, mail: emailOutbox })
       .from(formDeliveries)

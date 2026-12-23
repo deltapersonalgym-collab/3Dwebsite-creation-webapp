@@ -23,7 +23,14 @@ import { refusal } from '../i18n-errors';
 import { log } from '../log';
 import type { CheckFact } from '../publish/checks';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, resolveOrgContext, type OrgContext } from './context';
+import {
+  activeSite,
+  inOrg,
+  lockSite,
+  requirePermission,
+  resolveOrgContext,
+  type OrgContext,
+} from './context';
 import { FactKey, reviewFact } from './facts';
 import {
   isUuid,
@@ -137,17 +144,6 @@ function toView(s: FactSync, numbers: Map<string, number> = new Map()): FactSync
     createdAt: s.createdAt,
     decidedAt: s.decidedAt,
   };
-}
-
-async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-    .for('update');
-  if (!site) throw notFound('サイト');
-  return site;
 }
 
 /**
@@ -271,7 +267,10 @@ async function applySync(
 ): Promise<FactSyncView> {
   if (sync.status !== 'pending') throw refusal(409, 'sync_not_pending');
   const draft = await getDraft(ctx, sync.siteId);
-  const facts = await inOrg(ctx, (tx) => loadCheckFacts(tx, ctx.orgId, sync.siteId));
+  const facts = await inOrg(ctx, async (tx) => {
+    await activeSite(tx, ctx, sync.siteId);
+    return loadCheckFacts(tx, ctx.orgId, sync.siteId);
+  });
   const plan = planSync(draft.document, facts, sync.factKeys);
   if (!sameChanges(plan.changes, sync.changes)) {
     const next = await createSyncProposal(ctx, sync.siteId, sync.factKeys);
@@ -457,6 +456,7 @@ export async function revertFactSync(
   const sync = await loadSync(ctx, siteId, syncId);
   if (sync.status !== 'applied' && sync.status !== 'published')
     throw refusal(409, 'sync_not_applied');
+  await inOrg(ctx, (tx) => activeSite(tx, ctx, siteId));
   if (sync.appliedRevisionId) {
     const draft = await getDraft(ctx, siteId);
     await undoRevision(

@@ -52,7 +52,7 @@ import {
 } from '../extensions/platform';
 import { allowLocalTargets, webhookUrlProblem } from '../forms/webhook';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 export const newExtensionSecret = () => `vxs_${randomBytes(32).toString('base64url')}`;
@@ -469,11 +469,10 @@ async function loadCatalog(tx: Tx): Promise<CatalogRow[]> {
 async function assertSite(tx: Tx, ctx: OrgContext, siteId: string) {
   if (!isUuid(siteId)) throw notFound('サイト');
   const [site] = await tx
-    .select({ id: sites.id, analytics: sites.analyticsSettings })
+    .select({ id: sites.id })
     .from(sites)
     .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
   if (!site) throw notFound('サイト');
-  return site;
 }
 
 /** サイトに導入できる拡張の一覧（公式が先、名前順） */
@@ -637,10 +636,12 @@ function officialSiteProblem(builtin: string | null, analytics: { mode?: string 
     throw refusal(409, 'consent_mode_required');
 }
 
-async function loadExtensionWithVersions(tx: Tx, extensionId: string) {
+/** @param hold the extension stays until the transaction ends: its developer cannot delete it meanwhile */
+async function loadExtensionWithVersions(tx: Tx, extensionId: string, hold = false) {
   if (!isUuid(extensionId)) throw notFound('拡張');
   return asSystemWithin(tx, async () => {
-    const [ext] = await tx.select().from(extensions).where(eq(extensions.id, extensionId));
+    const query = tx.select().from(extensions).where(eq(extensions.id, extensionId));
+    const [ext] = await (hold ? query.for('key share') : query);
     if (!ext) throw notFound('拡張');
     const vers = await tx
       .select()
@@ -692,15 +693,15 @@ export async function installExtension(ctx: OrgContext, siteId: string, raw: unk
   await ensureOfficialExtensions(ctx.db);
   try {
     return await inOrg(ctx, async (tx) => {
-      const site = await assertSite(tx, ctx, siteId);
+      const site = await lockSite(tx, ctx, siteId);
       await enforceFeature(tx, ctx.orgId, 'extensions');
-      const { ext, vers } = await loadExtensionWithVersions(tx, input.extensionId);
+      const { ext, vers } = await loadExtensionWithVersions(tx, input.extensionId, true);
       if (ext.status !== 'listed') throw refusal(409, 'extension_delisted');
       const target = input.versionId ? usableVersion(vers, input.versionId) : latestUsable(vers);
       if (!target) throw refusal(409, 'no_usable_version');
       const m = storedManifest(target.manifest);
       requireConsent(input.acceptedPermissions, m);
-      officialSiteProblem(ext.builtin, site.analytics);
+      officialSiteProblem(ext.builtin, site.analyticsSettings);
       const settings = prepareSettings(m.settings, input.settings, null, ext.builtin);
       const [inst] = await tx
         .insert(extensionInstallations)
@@ -774,6 +775,7 @@ export async function changeInstallationVersion(
   requirePermission(ctx, 'extensions.manage');
   const input = VersionChangeInput.parse(raw);
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const { inst, ext, vers, current } = await loadInstallation(tx, ctx, siteId, installationId);
     if (input.versionId === inst.versionId)
       throw refusal(409, 'same_version', { version: current.version });
@@ -839,6 +841,7 @@ export async function updateInstallationSettings(
   requirePermission(ctx, 'extensions.manage');
   const input = z.object({ settings: SettingsInput }).parse(raw);
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const { inst, ext, current } = await loadInstallation(tx, ctx, siteId, installationId);
     const m = storedManifest(current.manifest);
     const settings = prepareSettings(
@@ -890,12 +893,10 @@ export async function setInstallationStatus(
   requirePermission(ctx, 'extensions.manage');
   const { status } = z.object({ status: z.enum(['active', 'disabled']) }).parse(raw);
   return inOrg(ctx, async (tx) => {
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: status === 'disabled' });
     const { inst, ext, current } = await loadInstallation(tx, ctx, siteId, installationId);
     if (inst.status === status) return { status };
-    if (status === 'active') {
-      const site = await assertSite(tx, ctx, siteId);
-      officialSiteProblem(ext.builtin, site.analytics);
-    }
+    if (status === 'active') officialSiteProblem(ext.builtin, site.analyticsSettings);
     const [next] = await tx
       .update(extensionInstallations)
       .set({ status, updatedBy: ctx.userId, updatedAt: new Date() })
@@ -927,6 +928,7 @@ export async function setInstallationStatus(
 export async function uninstallExtension(ctx: OrgContext, siteId: string, installationId: string) {
   requirePermission(ctx, 'extensions.manage');
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId, { evenArchived: true });
     const { inst, ext, current } = await loadInstallation(tx, ctx, siteId, installationId);
     await queueInstallationEvent(tx, {
       orgId: ctx.orgId,
@@ -1102,6 +1104,7 @@ export async function retryExtensionDelivery(ctx: OrgContext, siteId: string, de
   requirePermission(ctx, 'extensions.manage');
   if (!isUuid(siteId) || !isUuid(deliveryId)) throw notFound('配送');
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const [d] = await tx
       .select()
       .from(extensionDeliveries)

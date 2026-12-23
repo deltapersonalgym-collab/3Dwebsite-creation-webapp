@@ -14,19 +14,31 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { AssetVersion, PublishCheck } from '@/server/db/schema';
 import type { ExtensionCheckState } from '@/server/extensions/blocks';
-import { runPublishChecks, type AssetLookupEntry, type CheckFact } from '@/server/publish/checks';
+import {
+  iconChecks,
+  runPublishChecks,
+  type AssetLookupEntry,
+  type CheckFact,
+} from '@/server/publish/checks';
 import { translatorFor } from '@/server/texts';
 import { serverText } from './server-text';
 
 const uuid = (n: number) => `${n}`.repeat(8) + '-1111-4111-8111-111111111111';
 const [GONE, MODEL, PICTURE] = [uuid(1), uuid(2), uuid(3)];
+const [DRAWING, HUGE] = [uuid(4), uuid(5)];
 const entry = (id: string, kind: 'model' | 'image'): AssetLookupEntry => ({
   asset: { id, name: `own-${kind}`, kind, rights: 'unknown', currentVersion: 1, deletedAt: null },
   versions: new Map([[1, {} as AssetVersion]]),
 });
+const svg = (id: string, size: number): AssetLookupEntry => ({
+  ...entry(id, 'image'),
+  versions: new Map([[1, { contentType: 'image/svg+xml', size } as AssetVersion]]),
+});
 const files = new Map([
   [MODEL, entry(MODEL, 'model')],
   [PICTURE, entry(PICTURE, 'image')],
+  [DRAWING, svg(DRAWING, 40)],
+  [HUGE, svg(HUGE, 2 ** 21)],
 ]);
 /** Nothing that a customer wrote is in Japanese, so whatever Japanese is left comes from us */
 const start = (): SiteDocument => {
@@ -68,7 +80,7 @@ const extensions: ExtensionCheckState = new Map(
 ) as never;
 
 /** Documents that together have everything the checks look for */
-function everything(): PublishCheck[] {
+async function everything(): Promise<PublishCheck[]> {
   const files3d = start();
   files3d.theme.logo = { assetId: GONE };
   files3d.theme.icon = { assetId: PICTURE, version: 9 };
@@ -141,15 +153,25 @@ function everything(): PublishCheck[] {
       extensions,
     );
   const broken = { ...start(), pages: [] } as SiteDocument;
+  const drawn = [DRAWING, HUGE].map((assetId) => {
+    const doc = start();
+    doc.theme.icon = { assetId };
+    return iconChecks(
+      doc,
+      (id) => files.get(id),
+      async () => ({ body: Buffer.from('<svg><text>A</text></svg>') }),
+    );
+  });
   return [
+    ...(await Promise.all(drawn)).flat(),
     ...[broken, files3d, search, facts, forms, blocks].flatMap((d) => check(d)),
     ...check(nameless, 1, [request.id]),
     ...[words, kept('draft', 'KO 77'), kept('approved', 'KO R1', 'old')].flatMap((d) => check(d)),
   ];
 }
 
-describe('the checks before publishing in other languages', () => {
-  const checks = everything();
+describe('the checks before publishing in other languages', async () => {
+  const checks = await everything();
 
   it('covers every code that the server knows', () => {
     const server = path.resolve(import.meta.dirname, '../../../../../../server');
@@ -164,6 +186,7 @@ describe('the checks before publishing in other languages', () => {
     expect(codes.filter((c) => !seen.has(c))).toEqual([]);
     for (const kind of ['figure_missing', 'figure_added', 'glossary_keep', 'glossary_fixed'])
       expect(seen).toContain(`translation_${kind}`);
+    for (const kind of ['large', 'parts']) expect(seen).toContain(`icon_svg_${kind}`);
   });
 
   it.each(['en', 'ko'] as const)('leaves no Japanese and no open place in %s', (locale) => {

@@ -21,6 +21,7 @@ import {
 } from '../src/server/services/billing';
 import { dropDatabase } from './drop-database';
 import { FAKE_PRICES, FakeStripe, type FakeStripeOptions } from './fake-stripe';
+import { pooled } from './pooled';
 
 const SECRET = 'whsec_test_fixture_0123456789';
 
@@ -39,7 +40,7 @@ export async function startBilling(opts: FakeStripeOptions = {}) {
   await admin.end();
   const databaseUrl = Object.assign(new URL(adminUrl), { pathname: `/${dbName}` }).toString();
   await runMigrations(databaseUrl);
-  const { db, pool } = createDb(databaseUrl, 5);
+  const { db, pool } = createDb(pooled(databaseUrl), 5);
 
   const receiver = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
