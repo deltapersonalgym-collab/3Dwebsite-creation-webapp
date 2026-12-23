@@ -25,6 +25,8 @@ export function isIpLiteral(host: string): boolean {
 
 export interface HostRules {
   appHosts: ReadonlySet<string>;
+  /** Those of them that are not the one of APP_BASE_URL (www…). Pages are not shown under them but lead there */
+  extraHosts: ReadonlySet<string>;
   sitesBaseDomain: string;
   /** 開発・試験では localhost を管理画面として扱う */
   allowLocalhost: boolean;
@@ -32,6 +34,7 @@ export interface HostRules {
 
 export function hostRulesFromEnv(env: Record<string, string | undefined>): HostRules {
   const appHosts = new Set<string>();
+  const extraHosts = new Set<string>();
   try {
     appHosts.add(new URL(env.APP_BASE_URL ?? 'http://localhost:3000').hostname.toLowerCase());
   } catch {
@@ -39,11 +42,13 @@ export function hostRulesFromEnv(env: Record<string, string | undefined>): HostR
   }
   for (const h of (env.APP_EXTRA_HOSTS ?? '').split(',')) {
     const n = normalizeHost(h);
-    if (n) appHosts.add(n);
+    if (n && !appHosts.has(n)) extraHosts.add(n);
   }
+  for (const h of extraHosts) appHosts.add(h);
   const appEnv = env.APP_ENV ?? 'development';
   return {
     appHosts,
+    extraHosts,
     sitesBaseDomain: (env.SITES_BASE_DOMAIN ?? 'sites.localhost').toLowerCase(),
     allowLocalhost: appEnv === 'development' || appEnv === 'test',
   };

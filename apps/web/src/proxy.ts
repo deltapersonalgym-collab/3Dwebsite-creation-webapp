@@ -67,6 +67,13 @@ export function proxy(request: NextRequest) {
       },
     });
   if (forApp) {
+    // Logins and forms work under one address only. /api/health keeps answering for monitors that use another name
+    if (process.env.APP_BASE_URL && rules.extraHosts.has(host!) && !pathname.startsWith('/api/')) {
+      const to = new URL(process.env.APP_BASE_URL);
+      to.pathname = pathname;
+      to.search = search;
+      return NextResponse.redirect(to, { status: 308, headers: forApp.response });
+    }
     if (isClosed(pathname)) {
       return new NextResponse('Not Found', { status: 404, headers: forApp.response });
     }

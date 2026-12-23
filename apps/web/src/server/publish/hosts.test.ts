@@ -27,6 +27,7 @@ describe('ホスト名の振り分け', () => {
     expect(isAppHost('app.example.jp', prod)).toBe(true);
     expect(isAppHost('mirai-prod.fly.dev', prod)).toBe(true);
     expect(isAppHost('admin.example.jp', prod)).toBe(true);
+    expect([...prod.extraHosts]).toEqual(['mirai-prod.fly.dev', 'admin.example.jp']);
     // 配備先の稼働確認は IP アドレスで届く
     expect(isAppHost('172.19.0.10', prod)).toBe(true);
     expect(isAppHost('[fdaa::3]', prod)).toBe(true);
