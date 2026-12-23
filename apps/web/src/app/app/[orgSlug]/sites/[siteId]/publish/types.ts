@@ -6,6 +6,7 @@ export interface Check {
   message: string;
   pageId?: string;
   target?: string;
+  data?: Record<string, string | number>;
 }
 export interface Publication {
   id: string;

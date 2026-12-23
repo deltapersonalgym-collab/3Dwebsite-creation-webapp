@@ -13,8 +13,8 @@ import {
 } from 'react';
 import { Icon } from '@/components/Icon';
 import { useData, Waiting } from '@/components/useData';
+import { assetPlace } from '@/i18n/asset-places';
 import { useFormat, useT } from '@/i18n/client';
-import type { MessageKey } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import {
   ACCEPT,
@@ -44,20 +44,6 @@ interface Detail {
   usage: Use[];
   versions: { version: number; size: number; contentType: string; createdAt: string }[];
 }
-
-/** The server names the places in Japanese */
-const PLACES: Record<string, MessageKey> = {
-  ロゴ: 'content.assets.place.logo',
-  サイトのアイコン: 'content.assets.place.icon',
-  '3Dモデル': 'content.assets.place.model',
-  '3Dの代替画像': 'content.assets.place.poster',
-  '3Dの物': 'content.assets.place.object',
-  '3Dの物に貼る画像': 'content.assets.place.picture',
-  背景の画像: 'content.assets.place.background',
-  メインビジュアル: 'content.assets.place.hero',
-  ギャラリー: 'content.assets.place.gallery',
-  事例画像: 'content.assets.place.cases',
-};
 
 /** One file: what it looks like, what is known about it, where it is used, and what can be done with it */
 export function Details({
@@ -480,7 +466,7 @@ function Usage({ usage, orgSlug }: { usage: Use[]; orgSlug: string }) {
           <li key={i}>
             <span className="adm-meta">
               {u.pageTitle && <span>{u.pageTitle}</span>}
-              <span>{PLACES[u.location] ? t(PLACES[u.location]!) : u.location}</span>
+              <span>{assetPlace(t, u.location)}</span>
             </span>
             <span className="adm-meta">
               {u.version

@@ -776,6 +776,8 @@ export interface PublishCheck {
   sectionId?: string;
   /** 対象（例 translation:ko、translation:ko#section:sec_1.props.heading）。多言語の検査で使う */
   target?: string;
+  /** What the message names, for the screens that say it in another language */
+  data?: Record<string, string | number>;
 }
 
 export interface PublicationFile {

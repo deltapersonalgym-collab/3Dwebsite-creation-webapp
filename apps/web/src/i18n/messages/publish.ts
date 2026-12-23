@@ -128,7 +128,7 @@ export const publish = defineMessages({
     },
     seo: {
       summary: '検索エンジンに伝わる情報（{count}ページ）',
-      lead: '公開すると、タイトル・説明文・正規URL・構造化データ・サイトマップを、ページの内容から作ります。「検索に載せない」ページはサイトマップに入りません。',
+      lead: '公開すると、タイトル・説明文・正規URL・構造化データ・サイトマップを、ページの内容から作ります。「検索結果に出さない」ページはサイトマップに入りません。',
       colTitle: 'タイトル・説明文',
       colSearch: '検索',
       colTypes: '構造化データ',
@@ -251,64 +251,70 @@ export const publish = defineMessages({
       revoke: '取り消す',
     },
     /** 公開前の確認（コードごと。英語・韓国語の画面用。{page} はページのパス） */
+    placeOnPage: '「{page}」の{place}',
     translation: {
       lang: { ja: '日本語', en: '英語', ko: '韓国語' },
       translation_missing:
-        '{lang}版に訳のない項目があります。訳を作るか、{lang}版を公開の対象から外してください',
+        '{lang}版に訳のない項目が{count}件あります。訳を作るか、{lang}版を公開の対象から外してください',
       translation_unapproved:
-        '{lang}版に確認していない訳があります。担当者が確認してから公開してください',
+        '{lang}版に確認していない訳が{count}件あります。担当者が確認してから公開してください',
       translation_stale:
-        '{lang}版に、訳した後に原文が変わった項目があります。訳を見直して確認済みにするか、{lang}版を公開の対象から外してください',
-      translation_figure_missing: '{lang}版の訳に、原文の数・型番が残っていない項目があります',
-      translation_figure_added: '{lang}版の訳に、原文にない数があります',
-      translation_glossary_keep: '{lang}版の訳が、原文のまま残す用語に従っていません',
-      translation_glossary_fixed: '{lang}版の訳が、決めた訳語に従っていません',
+        '{lang}版の{count}件は、訳した後に原文が変わりました。訳を見直して確認済みにするか、{lang}版を公開の対象から外してください',
+      translation_figure_missing: '「{text}」の{lang}訳に、原文の「{detail}」がありません',
+      translation_figure_added: '「{text}」の{lang}訳に、原文にない「{detail}」があります',
+      translation_glossary_keep:
+        '「{text}」の{lang}訳に、原文のまま残す用語「{detail}」がありません',
+      translation_glossary_fixed:
+        '「{text}」の{lang}訳に、決めた訳語（{detail}）が使われていません',
     },
     check: {
       document_invalid: '設計データに誤りがあります。制作スタジオで最近の変更を確認してください',
       asset_missing:
-        '{page}の素材が見つかりません（削除された可能性があります）。素材を選び直してください',
-      asset_version_missing: '{page}の素材の、指定された版がありません',
-      asset_kind: '{page}に種類の異なる素材（画像・3Dモデル以外）が指定されています',
-      asset_rights_unknown: '{page}の素材の権利が未確認です。公開してよいか確認してください',
+        '{where}の素材が見つかりません（削除された可能性があります）。素材を選び直してください',
+      asset_version_missing: '{where}の素材「{asset}」の版{version}がありません',
+      asset_kind: '{where}に、種類の異なる素材「{asset}」が指定されています',
+      asset_rights_unknown: '素材「{asset}」の権利が未確認です。公開してよいか確認してください',
       seo_home_noindex:
-        'トップページが「検索に載せない」設定です。サイト全体が検索に出にくくなります',
+        'トップページが「検索結果に出さない」設定です。サイト全体が検索に出にくくなります',
       seo_nav_noindex:
-        '{page}はメニューにありますが「検索に載せない」設定です。意図した設定か確認してください',
-      seo_title_long: '{page}のタイトルが長すぎます。検索結果で途中までしか表示されません',
+        '「{page}」はメニューにありますが「検索結果に出さない」設定です。意図した設定か確認してください',
+      seo_title_long:
+        '「{page}」のタイトルが長すぎます（{count}文字）。検索結果で途中までしか表示されません',
       seo_title_duplicate:
-        '{page}など複数のページのタイトルが同じです。ページごとに内容が分かるタイトルにしてください',
+        '{count}ページのタイトルが同じです（{title}）。ページごとに内容が分かるタイトルにしてください',
       seo_description_duplicate:
-        '{page}など複数のページの説明文が同じです。ページごとの説明文を設定してください',
+        '{count}ページの説明文が同じです。ページごとの説明文を設定してください',
       seo_orphan_page:
-        '{page}はどのページからもリンクされていません。メニューかボタンからつないでください',
+        '「{page}」（{path}）はどのページからもリンクされていません。メニューかボタンからつないでください',
       seo_product_specs_missing:
         '製品ページ「{page}」に仕様の表がありません。仕様・用途など比較に使う情報を本文に載せてください',
       seo_service_scope_missing:
         'サービスページ「{page}」に提供内容・事例がありません。対象や提供範囲を本文に載せてください',
-      fact_missing: '{page}が参照する事業情報が登録されていません',
-      fact_unverified: '{page}に未確認の事業情報が使われています。確認してから公開してください',
-      fact_rejected: '{page}に却下された事業情報が使われています。本文から外してください',
-      fact_mismatch: '{page}の仕様の値が確認済みの事業情報と一致しません。同期案を確認してください',
+      fact_missing: '「{page}」が参照する事業情報（{key}）が登録されていません',
+      fact_unverified:
+        '「{page}」に未確認の事業情報「{fact}」が使われています。確認してから公開してください',
+      fact_rejected: '「{page}」に却下の事業情報「{fact}」が使われています。本文から外してください',
+      fact_mismatch:
+        '「{page}」の「{row}」（{value}）が確認済みの事業情報（{fact}）と一致しません。同期案を確認してください',
       form_no_notification:
-        '{page}のフォームの受信を知らせる先（通知メール・CRM連携）がありません。受信内容は「フォーム」の画面でだけ確認できます',
+        '「{page}」のフォームの受信を知らせる先（通知メール・CRM連携）がありません。受信内容は「フォーム」の画面でだけ確認できます',
       form_notification_waiting:
-        '{page}のフォームの通知先が、まだ受け取りを承諾していません。承諾されるまで、受信内容は「フォーム」の画面でだけ確認できます',
+        '「{page}」のフォームの通知先が、まだ受け取りを承諾していません。承諾されるまで、受信内容は「フォーム」の画面でだけ確認できます',
       form_document_missing:
-        '{page}の資料請求フォームに送る資料が設定されていません。申込は受け付けますが、資料は自動で送りません',
+        '「{page}」の資料請求フォームに送る資料が設定されていません。申込は受け付けますが、資料は自動で送りません',
       form_email_missing:
-        '{page}の資料請求フォームに必須のメールアドレスの項目がありません。資料を送る宛先がわかりません',
+        '「{page}」の資料請求フォームに必須のメールアドレスの項目がありません。資料を送る宛先がわかりません',
       extension_fallback_empty:
-        '{page}の拡張のブロックに、拡張が使えないときの代わりの表示がありません。拡張が止まると何も表示されません',
+        '「{page}」の拡張のブロック「{block}」に、拡張が使えないときの代わりの表示がありません。拡張が止まると何も表示されません',
       extension_not_installed:
-        '{page}の拡張のブロックが使う拡張は、このサイトに導入されていません。代わりの表示になります',
+        '「{page}」の拡張のブロック「{block}」の拡張（{extension}）は、このサイトに導入されていません。代わりの表示になります',
       extension_inactive:
-        '{page}の拡張のブロックが使う拡張は、無効か停止されています。代わりの表示になります',
+        '「{page}」の拡張のブロック「{block}」の拡張「{extension}」は、無効か停止されています。代わりの表示になります',
       extension_permission_missing:
-        '{page}の拡張のブロックを表示するには「公開ページにブロックを表示する」の権限が必要です。代わりの表示になります',
+        '「{page}」の拡張のブロック「{block}」を表示するには「公開ページにブロックを表示する」の権限が必要です。代わりの表示になります',
       extension_block_missing:
-        '{page}の拡張のブロックは、導入中の版の拡張にありません。代わりの表示になります',
-      extension_block_settings: '{page}の拡張のブロックの設定を確認してください',
+        '「{page}」の拡張のブロック「{block}」は、導入中の版の拡張「{extension}」にありません。代わりの表示になります',
+      extension_block_settings: '「{page}」の拡張のブロック「{block}」の設定を確認してください',
     },
     /** 公開の失敗（コードごと。英語・韓国語の画面用） */
     pubError: {
@@ -509,7 +515,7 @@ export const publish = defineMessages({
     },
     seo: {
       summary: 'What search engines will read ({count, plural, one {# page} other {# pages}})',
-      lead: 'Publishing creates titles, descriptions, canonical URLs, structured data and the sitemap from the content of the pages. Pages that are hidden from search are left out of the sitemap.',
+      lead: 'Publishing creates titles, descriptions, canonical URLs, structured data and the sitemap from the content of the pages. Pages that are kept out of search results are left out of the sitemap.',
       colTitle: 'Title and description',
       colSearch: 'Search',
       colTypes: 'Structured data',
@@ -632,71 +638,75 @@ export const publish = defineMessages({
       revokedNotice: 'Share revoked',
       revoke: 'Revoke',
     },
+    placeOnPage: 'Page “{page}”, {place}',
     translation: {
       lang: { ja: 'Japanese', en: 'English', ko: 'Korean' },
       translation_missing:
-        'The {lang} version has untranslated items. Translate them or stop publishing the {lang} version.',
+        'The {lang} version has {count, plural, one {# untranslated item} other {# untranslated items}}. Translate what is missing or stop publishing the {lang} version.',
       translation_unapproved:
-        'The {lang} version has translations that nobody has reviewed. Review them before publishing.',
+        'The {lang} version has {count, plural, one {# translation} other {# translations}} that nobody has reviewed. Review every translation before publishing.',
       translation_stale:
-        'Some {lang} items changed in the original after translation. Review and approve them again, or stop publishing the {lang} version.',
+        '{count, plural, one {# item} other {# items}} of the {lang} version changed in the original after translation. Review and approve again, or stop publishing the {lang} version.',
       translation_figure_missing:
-        'Some {lang} translations are missing numbers or model numbers from the original.',
+        'The {lang} translation of “{text}” is missing “{detail}” from the original.',
       translation_figure_added:
-        'Some {lang} translations contain numbers that are not in the original.',
+        'The {lang} translation of “{text}” contains “{detail}”, which is not in the original.',
       translation_glossary_keep:
-        'A {lang} translation does not keep a term that must stay in the original form.',
-      translation_glossary_fixed: 'A {lang} translation does not use the agreed term.',
+        'The {lang} translation of “{text}” does not keep the term “{detail}” in its original form.',
+      translation_glossary_fixed:
+        'The {lang} translation of “{text}” does not use the agreed term ({detail}).',
     },
     check: {
       document_invalid: 'The site data contains an error. Check your recent changes in the studio.',
       asset_missing:
-        'An asset on page {page} cannot be found (it may have been deleted). Choose the asset again.',
-      asset_version_missing: 'The selected version of an asset on page {page} no longer exists.',
-      asset_kind:
-        'An asset of the wrong type is selected on page {page} (it must be an image or a 3D model).',
+        '{where}: the asset cannot be found (it may have been deleted). Choose it again.',
+      asset_version_missing: '{where}: version {version} of the asset “{asset}” no longer exists.',
+      asset_kind: '{where}: the asset “{asset}” is of the wrong type for this place.',
       asset_rights_unknown:
-        'The usage rights of an asset on page {page} have not been confirmed. Check that it can be published.',
+        'The usage rights of the asset “{asset}” have not been confirmed. Check that it can be published.',
       seo_home_noindex:
-        'The home page is set to “Hide from search”. The whole site will be harder to find in search.',
+        'The home page is set to “Keep out of search results”. The whole site will be harder to find in search.',
       seo_nav_noindex:
-        'Page {page} is in the menu but set to “Hide from search”. Check that this is intended.',
-      seo_title_long: 'The title of page {page} is too long and will be cut off in search results.',
+        'Page “{page}” is in the menu but set to “Keep out of search results”. Check that this is intended.',
+      seo_title_long:
+        'The title of page “{page}” is too long ({count} characters) and will be cut off in search results.',
       seo_title_duplicate:
-        'Several pages, including {page}, have the same title. Give each page a title that describes its content.',
+        '{count} pages have the same title ({title}). Give each page a title that describes its content.',
       seo_description_duplicate:
-        'Several pages, including {page}, have the same description. Set a description for each page.',
+        '{count} pages have the same description. Set a description for each page.',
       seo_orphan_page:
-        'Page {page} is not linked from any other page. Link to it from the menu or a button.',
+        'Page “{page}” ({path}) is not linked from any other page. Link to it from the menu or a button.',
       seo_product_specs_missing:
-        'Product page {page} has no specs table. Add the specs, uses and other details people compare.',
+        'Product page “{page}” has no specs table. Add the specs, uses and other details people compare.',
       seo_service_scope_missing:
-        'Service page {page} has no offerings or case studies. Describe who it is for and what is included.',
-      fact_missing: 'Page {page} refers to business info that has not been registered.',
+        'Service page “{page}” has no offerings or case studies. Describe who it is for and what is included.',
+      fact_missing: 'Page “{page}” refers to business info that has not been registered ({key}).',
       fact_unverified:
-        'Page {page} uses business info that has not been verified. Verify it before publishing.',
-      fact_rejected: 'Page {page} uses rejected business info. Remove it from the content.',
+        'Page “{page}” uses the business info “{fact}”, which has not been verified. Verify it before publishing.',
+      fact_rejected:
+        'Page “{page}” uses the business info “{fact}”, which was rejected. Remove it from the content.',
       fact_mismatch:
-        'A spec value on page {page} does not match the verified business info. Review the suggested update.',
+        '“{row}” on page “{page}” ({value}) does not match the verified business info ({fact}). Review the suggested update.',
       form_no_notification:
-        'The form on page {page} has no notification destination (email or CRM). Messages can only be viewed under Forms.',
+        'The form on page “{page}” has no notification destination (email or CRM). Messages can only be viewed under Forms.',
       form_notification_waiting:
-        'The recipients of notifications for the form on page {page} have not agreed to receive them yet. Until then, messages can only be viewed under Forms.',
+        'The recipients of notifications for the form on page “{page}” have not agreed to receive them yet. Until then, messages can only be viewed under Forms.',
       form_document_missing:
-        'No document is set for the document request form on page {page}. Requests are accepted, but no document is sent automatically.',
+        'No document is set for the document request form on page “{page}”. Requests are accepted, but no document is sent automatically.',
       form_email_missing:
-        'The document request form on page {page} has no required email field, so there is no address to send the document to.',
+        'The document request form on page “{page}” has no required email field, so there is no address to send the document to.',
       extension_fallback_empty:
-        'An extension block on page {page} has no fallback content. Nothing will be shown if the extension stops working.',
+        'The extension block “{block}” on page “{page}” has no fallback content. Nothing will be shown if the extension stops working.',
       extension_not_installed:
-        'An extension block on page {page} uses an extension that is not installed on this site. Its fallback content will be shown.',
+        'The extension block “{block}” on page “{page}” uses an extension that is not installed on this site ({extension}). Its fallback content will be shown.',
       extension_inactive:
-        'An extension block on page {page} uses an extension that is disabled or suspended. Its fallback content will be shown.',
+        'The extension block “{block}” on page “{page}” uses “{extension}”, which is disabled or suspended. Its fallback content will be shown.',
       extension_permission_missing:
-        'An extension block on page {page} needs the “Show blocks on published pages” permission. Its fallback content will be shown.',
+        'The extension block “{block}” on page “{page}” needs the “Show blocks on published pages” permission. Its fallback content will be shown.',
       extension_block_missing:
-        'An extension block on page {page} is not in the installed version of the extension. Its fallback content will be shown.',
-      extension_block_settings: 'Check the settings of an extension block on page {page}.',
+        'The extension block “{block}” on page “{page}” is not in the installed version of “{extension}”. Its fallback content will be shown.',
+      extension_block_settings:
+        'Check the settings of the extension block “{block}” on page “{page}”.',
     },
     pubError: {
       publish_forbidden: 'Not published because the requester can no longer publish this site.',
@@ -892,7 +902,7 @@ export const publish = defineMessages({
     },
     seo: {
       summary: '검색 엔진에 전달되는 정보({count}페이지)',
-      lead: '공개하면 제목, 설명, 정규 URL, 구조화 데이터, 사이트맵을 페이지 내용으로 만듭니다. “검색에 표시하지 않음”으로 설정한 페이지는 사이트맵에 넣지 않습니다.',
+      lead: '공개하면 제목, 설명, 정규 URL, 구조화 데이터, 사이트맵을 페이지 내용으로 만듭니다. “검색 결과에 표시하지 않기”로 설정한 페이지는 사이트맵에 넣지 않습니다.',
       colTitle: '제목·설명',
       colSearch: '검색',
       colTypes: '구조화 데이터',
@@ -1014,69 +1024,73 @@ export const publish = defineMessages({
       revokedNotice: '공유를 취소했습니다',
       revoke: '공유 취소',
     },
+    placeOnPage: '“{page}” 페이지의 {place}',
     translation: {
       lang: { ja: '일본어', en: '영어', ko: '한국어' },
       translation_missing:
-        '{lang}판에 번역되지 않은 항목이 있습니다. 번역하거나 {lang}판을 공개 대상에서 빼 주세요.',
+        '{lang}판에 번역되지 않은 항목이 {count}개 있습니다. 번역하거나 {lang}판을 공개 대상에서 빼 주세요.',
       translation_unapproved:
-        '{lang}판에 확인하지 않은 번역이 있습니다. 담당자가 확인한 뒤 공개해 주세요.',
+        '{lang}판에 확인하지 않은 번역이 {count}개 있습니다. 담당자가 확인한 뒤 공개해 주세요.',
       translation_stale:
-        '{lang}판에 번역 후 원문이 바뀐 항목이 있습니다. 번역을 다시 확인해 승인하거나 {lang}판을 공개 대상에서 빼 주세요.',
-      translation_figure_missing: '{lang}판 번역에 원문의 숫자·모델명이 빠진 항목이 있습니다.',
-      translation_figure_added: '{lang}판 번역에 원문에 없는 숫자가 있습니다.',
-      translation_glossary_keep: '{lang}판 번역이 원문 그대로 두어야 하는 용어를 따르지 않습니다.',
-      translation_glossary_fixed: '{lang}판 번역이 정해진 번역어를 따르지 않습니다.',
+        '{lang}판에 번역 후 원문이 바뀐 항목이 {count}개 있습니다. 번역을 다시 확인해 승인하거나 {lang}판을 공개 대상에서 빼 주세요.',
+      translation_figure_missing: '“{text}”의 {lang} 번역에 원문의 “{detail}”이(가) 없습니다.',
+      translation_figure_added: '“{text}”의 {lang} 번역에 원문에 없는 “{detail}”이(가) 있습니다.',
+      translation_glossary_keep:
+        '“{text}”의 {lang} 번역에 원문 그대로 두어야 하는 용어 “{detail}”이(가) 없습니다.',
+      translation_glossary_fixed:
+        '“{text}”의 {lang} 번역이 정해진 번역어({detail})를 따르지 않습니다.',
     },
     check: {
       document_invalid:
         '사이트 데이터에 오류가 있습니다. 제작 스튜디오에서 최근 변경 사항을 확인하세요.',
       asset_missing:
-        '{page} 페이지의 소재를 찾을 수 없습니다(삭제되었을 수 있습니다). 소재를 다시 선택하세요.',
-      asset_version_missing: '{page} 페이지 소재의 지정된 버전이 없습니다.',
-      asset_kind:
-        '{page} 페이지에 종류가 맞지 않는 소재가 지정되어 있습니다(이미지 또는 3D 모델이어야 합니다).',
+        '{where}: 소재를 찾을 수 없습니다(삭제되었을 수 있습니다). 소재를 다시 선택하세요.',
+      asset_version_missing: '{where}: 소재 “{asset}”의 버전 {version}이(가) 없습니다.',
+      asset_kind: '{where}: 소재 “{asset}”의 종류가 이 위치에 맞지 않습니다.',
       asset_rights_unknown:
-        '{page} 페이지에 사용된 소재의 권리가 확인되지 않았습니다. 공개해도 되는지 확인하세요.',
+        '소재 “{asset}”의 권리가 확인되지 않았습니다. 공개해도 되는지 확인하세요.',
       seo_home_noindex:
-        '홈 페이지가 “검색에 표시하지 않음”으로 설정되어 있습니다. 사이트 전체가 검색에 잘 나오지 않게 됩니다.',
+        '홈 페이지가 “검색 결과에 표시하지 않기”로 설정되어 있습니다. 사이트 전체가 검색에 잘 나오지 않게 됩니다.',
       seo_nav_noindex:
-        '{page} 페이지는 메뉴에 있지만 “검색에 표시하지 않음”으로 설정되어 있습니다. 의도한 설정인지 확인하세요.',
-      seo_title_long: '{page} 페이지의 제목이 너무 깁니다. 검색 결과에서 일부만 표시됩니다.',
+        '“{page}” 페이지는 메뉴에 있지만 “검색 결과에 표시하지 않기”로 설정되어 있습니다. 의도한 설정인지 확인하세요.',
+      seo_title_long:
+        '“{page}” 페이지의 제목이 너무 깁니다({count}자). 검색 결과에서 일부만 표시됩니다.',
       seo_title_duplicate:
-        '{page} 등 여러 페이지의 제목이 같습니다. 페이지마다 내용을 알 수 있는 제목을 지정하세요.',
+        '{count}개 페이지의 제목이 같습니다({title}). 페이지마다 내용을 알 수 있는 제목을 지정하세요.',
       seo_description_duplicate:
-        '{page} 등 여러 페이지의 설명이 같습니다. 페이지마다 설명을 설정하세요.',
+        '{count}개 페이지의 설명이 같습니다. 페이지마다 설명을 설정하세요.',
       seo_orphan_page:
-        '{page} 페이지는 어느 페이지에서도 링크되어 있지 않습니다. 메뉴나 버튼에서 연결하세요.',
+        '“{page}” 페이지({path})는 어느 페이지에서도 링크되어 있지 않습니다. 메뉴나 버튼에서 연결하세요.',
       seo_product_specs_missing:
-        '제품 페이지 {page}에 사양 표가 없습니다. 사양, 용도 등 비교에 쓰이는 정보를 본문에 넣으세요.',
+        '제품 페이지 “{page}”에 사양 표가 없습니다. 사양, 용도 등 비교에 쓰이는 정보를 본문에 넣으세요.',
       seo_service_scope_missing:
-        '서비스 페이지 {page}에 제공 내용이나 사례가 없습니다. 대상과 제공 범위를 본문에 넣으세요.',
-      fact_missing: '{page} 페이지가 참조하는 사업 정보가 등록되어 있지 않습니다.',
+        '서비스 페이지 “{page}”에 제공 내용이나 사례가 없습니다. 대상과 제공 범위를 본문에 넣으세요.',
+      fact_missing: '“{page}” 페이지가 참조하는 사업 정보({key})가 등록되어 있지 않습니다.',
       fact_unverified:
-        '{page} 페이지에 확인되지 않은 사업 정보가 사용되었습니다. 확인한 뒤 공개하세요.',
-      fact_rejected: '{page} 페이지에 반려된 사업 정보가 사용되었습니다. 본문에서 제거하세요.',
+        '“{page}” 페이지에 확인되지 않은 사업 정보 “{fact}”이(가) 사용되었습니다. 확인한 뒤 공개하세요.',
+      fact_rejected:
+        '“{page}” 페이지에 반려된 사업 정보 “{fact}”이(가) 사용되었습니다. 본문에서 제거하세요.',
       fact_mismatch:
-        '{page} 페이지의 사양 값이 확인된 사업 정보와 일치하지 않습니다. 동기화 제안을 확인하세요.',
+        '“{page}” 페이지의 “{row}”({value})이(가) 확인된 사업 정보({fact})와 일치하지 않습니다. 동기화 제안을 확인하세요.',
       form_no_notification:
-        '{page} 페이지의 폼에 수신 알림 대상(알림 메일·CRM 연동)이 없습니다. 받은 내용은 “폼” 화면에서만 확인할 수 있습니다.',
+        '“{page}” 페이지의 폼에 수신 알림 대상(알림 메일·CRM 연동)이 없습니다. 받은 내용은 “폼” 화면에서만 확인할 수 있습니다.',
       form_notification_waiting:
-        '{page} 페이지 폼의 알림 수신자가 아직 동의하지 않았습니다. 동의하기 전까지 받은 내용은 “폼” 화면에서만 확인할 수 있습니다.',
+        '“{page}” 페이지 폼의 알림 수신자가 아직 동의하지 않았습니다. 동의하기 전까지 받은 내용은 “폼” 화면에서만 확인할 수 있습니다.',
       form_document_missing:
-        '{page} 페이지의 자료 요청 폼에 보낼 자료가 설정되어 있지 않습니다. 신청은 받지만 자료는 자동으로 보내지 않습니다.',
+        '“{page}” 페이지의 자료 요청 폼에 보낼 자료가 설정되어 있지 않습니다. 신청은 받지만 자료는 자동으로 보내지 않습니다.',
       form_email_missing:
-        '{page} 페이지의 자료 요청 폼에 필수 이메일 주소 항목이 없습니다. 자료를 보낼 주소를 알 수 없습니다.',
+        '“{page}” 페이지의 자료 요청 폼에 필수 이메일 주소 항목이 없습니다. 자료를 보낼 주소를 알 수 없습니다.',
       extension_fallback_empty:
-        '{page} 페이지의 확장 블록에 확장을 사용할 수 없을 때의 대체 표시가 없습니다. 확장이 멈추면 아무것도 표시되지 않습니다.',
+        '“{page}” 페이지의 확장 블록 “{block}”에 확장을 사용할 수 없을 때의 대체 표시가 없습니다. 확장이 멈추면 아무것도 표시되지 않습니다.',
       extension_not_installed:
-        '{page} 페이지의 확장 블록이 사용하는 확장이 이 사이트에 설치되어 있지 않습니다. 대체 표시가 나타납니다.',
+        '“{page}” 페이지의 확장 블록 “{block}”이(가) 사용하는 확장({extension})이 이 사이트에 설치되어 있지 않습니다. 대체 표시가 나타납니다.',
       extension_inactive:
-        '{page} 페이지의 확장 블록이 사용하는 확장이 비활성화되었거나 중지되었습니다. 대체 표시가 나타납니다.',
+        '“{page}” 페이지의 확장 블록 “{block}”이(가) 사용하는 확장 “{extension}”이(가) 비활성화되었거나 중지되었습니다. 대체 표시가 나타납니다.',
       extension_permission_missing:
-        '{page} 페이지의 확장 블록을 표시하려면 “공개 페이지에 블록 표시” 권한이 필요합니다. 대체 표시가 나타납니다.',
+        '“{page}” 페이지의 확장 블록 “{block}”을(를) 표시하려면 “공개 페이지에 블록 표시” 권한이 필요합니다. 대체 표시가 나타납니다.',
       extension_block_missing:
-        '{page} 페이지의 확장 블록이 설치된 버전의 확장에 없습니다. 대체 표시가 나타납니다.',
-      extension_block_settings: '{page} 페이지의 확장 블록 설정을 확인하세요.',
+        '“{page}” 페이지의 확장 블록 “{block}”이(가) 설치된 버전의 확장 “{extension}”에 없습니다. 대체 표시가 나타납니다.',
+      extension_block_settings: '“{page}” 페이지의 확장 블록 “{block}”의 설정을 확인하세요.',
     },
     pubError: {
       publish_forbidden: '요청자가 더 이상 이 사이트를 공개할 수 없어 공개하지 않았습니다.',

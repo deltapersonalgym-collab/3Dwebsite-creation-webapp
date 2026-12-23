@@ -46,7 +46,6 @@ export function Run({
           title={t('publish.run.errorsTitle')}
           label={t('publish.run.errorsList')}
           checks={errors}
-          seo={check.seo}
         />
       )}
       {warnings.length > 0 && (
@@ -54,7 +53,6 @@ export function Run({
           title={t('publish.run.warningsTitle')}
           label={t('publish.run.warningsList')}
           checks={warnings}
-          seo={check.seo}
         />
       )}
       {check.checks.length === 0 && <p>{t('publish.run.noIssues')}</p>}
@@ -124,17 +122,7 @@ export function Run({
   );
 }
 
-function Checks({
-  title,
-  label,
-  checks,
-  seo,
-}: {
-  title: string;
-  label: string;
-  checks: Check[];
-  seo: PageSeo[];
-}) {
+function Checks({ title, label, checks }: { title: string; label: string; checks: Check[] }) {
   const say = useServerText();
   return (
     <div>
@@ -142,7 +130,7 @@ function Checks({
       <ul className="publish-checks" aria-label={label}>
         {checks.map((c, i) => (
           <li key={i} data-level={c.level}>
-            {say.check(c, seo.find((p) => p.pageId === c.pageId)?.path)}
+            {say.check(c)}
           </li>
         ))}
       </ul>

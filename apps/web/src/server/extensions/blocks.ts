@@ -349,6 +349,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
     for (const s of page.sections) {
       if (s.type !== 'extension_block') continue;
       const at = { pageId: page.id, sectionId: s.id };
+      const names = { page: page.title, block: s.props.name };
       const where = `「${page.title}」の拡張のブロック「${s.props.name}」`;
       const fb = s.props.fallback;
       if (!fb.heading?.trim() && !fb.text.trim()) {
@@ -357,6 +358,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_fallback_empty',
           message: `${where}に、拡張が使えないときの代わりの表示がありません。拡張が止まると何も表示されません`,
           ...at,
+          data: names,
         });
       }
       const ext = state.get(s.props.extensionId);
@@ -366,6 +368,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_not_installed',
           message: `${where}の拡張（${s.props.extensionId}）はこのサイトに導入されていません。代わりの表示になります`,
           ...at,
+          data: { ...names, extension: s.props.extensionId },
         });
         continue;
       }
@@ -375,6 +378,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_inactive',
           message: `${where}の拡張「${ext.name}」は${ext.state === 'suspended' ? '運営者により停止されています' : '無効になっています'}。代わりの表示になります`,
           ...at,
+          data: { ...names, extension: ext.name },
         });
         continue;
       }
@@ -384,6 +388,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_permission_missing',
           message: `${where}を表示するには「${EXTENSION_PERMISSIONS['pages.embed'].label}」の権限が必要です。代わりの表示になります`,
           ...at,
+          data: names,
         });
         continue;
       }
@@ -394,6 +399,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_block_missing',
           message: `${where}は、導入中の版の拡張「${ext.name}」にありません。代わりの表示になります`,
           ...at,
+          data: { ...names, extension: ext.name },
         });
         continue;
       }
@@ -405,6 +411,7 @@ export function extensionChecks(doc: SiteDocument, state: ExtensionCheckState): 
           code: 'extension_block_settings',
           message: `${where}の設定を確認してください（${keys.map((k) => `${k}：${errors[k]}`).join('、')}）`,
           ...at,
+          data: names,
         });
       }
     }
