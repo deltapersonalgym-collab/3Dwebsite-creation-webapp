@@ -1,22 +1,49 @@
-/* The studio as a page of its own */
+/* The studio as a page of its own, and as a part of another one */
 .vx-window {
   height: 100dvh;
 }
-/* The dialog about an account. It lies over the page, outside of the studio */
+.vx-embed {
+  position: absolute;
+  inset: 0;
+}
+/*
+ * The dialog about an account. It lies over the page, outside of the studio, and looks like every
+ * dialog of the product (.adm-dialog in admin.css), whose styles are not on every page with a studio.
+ */
 .vx-account {
+  --vx-field: #222222;
+  --vx-raised: #2a2a2a;
+  --vx-line: #303030;
   --control: 36px;
-  width: 420px;
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
   padding: 24px;
   color: var(--vx-text);
-  background: var(--vx-panel);
+  background: #161616;
   border: 1px solid var(--vx-line-strong);
   border-radius: var(--vx-radius-l);
   box-shadow: var(--vx-float);
   font-size: 13px;
   line-height: 1.7;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: vx-account-in 0.16s var(--vx-ease);
 }
 .vx-account::backdrop {
-  background: rgb(0 0 0 / 0.6);
+  background: rgb(0 0 0 / 0.64);
+  animation: vx-account-behind 0.16s var(--vx-ease);
+}
+@keyframes vx-account-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+@keyframes vx-account-behind {
+  from {
+    opacity: 0;
+  }
 }
 .vx-account p {
   margin: 0;
@@ -46,4 +73,17 @@
   position: absolute;
   top: 16px;
   right: 16px;
+}
+@media (max-width: 480px) {
+  .vx-account {
+    padding: 20px;
+  }
+  .vx-account__actions > .vx-btn {
+    flex: 1;
+  }
+}
+@media (pointer: coarse) {
+  .vx-account {
+    --control: 44px;
+  }
 }

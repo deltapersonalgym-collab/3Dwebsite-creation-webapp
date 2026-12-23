@@ -4,7 +4,7 @@ import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
 import { pageOrg } from '@/server/page-auth';
 import { newSiteState } from '@/server/services/sites';
-import { TemplateGallery } from './TemplateGallery';
+import { keepsWork, TemplateGallery } from './TemplateGallery';
 import '../../sites.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -25,17 +25,17 @@ export default async function NewSitePage({
   const { my, ctx, user } = await pageOrg(orgSlug, here);
   if (!can(my.role, 'site.create')) notFound();
   const { t, locale } = await getT(user);
-  const { first, full } = await newSiteState(ctx);
+  const [{ first, full }, kept] = await Promise.all([newSiteState(ctx), keepsWork()]);
   return (
     <main className="adm-main vx-sites">
       <div className="adm-pagehead">
         <div>
           <h1 className="adm-h1">{t('sites.create.submit')}</h1>
-          <p className="adm-muted">{t('sites.create.lead')}</p>
+          {!kept && <p className="adm-muted">{t('sites.create.lead')}</p>}
         </div>
       </div>
       <TemplateGallery
-        orgId={my.org.id}
+        ctx={ctx}
         orgSlug={orgSlug}
         orgName={my.org.name}
         first={first}
@@ -43,6 +43,7 @@ export default async function NewSitePage({
         locale={locale}
         open={wanted}
         full={full}
+        kept={kept}
       />
     </main>
   );

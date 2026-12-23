@@ -27,13 +27,15 @@ export interface DemoStudioProps {
   screen?: ScreenSize;
   /** Pictures of the 3D in the document, by scene. They are shown until the 3D runs. */
   stills?: Record<string, Stills>;
+  /** The visitor has a session. What needs an account leads there, and not to the sign-up. */
+  signedIn?: boolean;
   /** Called once, when the page on the canvas has really been drawn, with its 3D. */
   onReady?: (handle: DemoHandle) => void;
 }
 
 /**
- * The studio as a part of another page. What the visitor changes in it is kept in their browser, and
- * goes on at `/try` or in an account.
+ * The studio as a part of another page: one element that fills its container. What the visitor
+ * changes in it is kept in their browser, and goes on at `/try` or in an account.
  */
 export function DemoStudio({
   document: site,
@@ -42,6 +44,7 @@ export function DemoStudio({
   active = true,
   screen,
   stills,
+  signedIn,
   onReady,
 }: DemoStudioProps) {
   const t = useT();
@@ -65,6 +68,7 @@ export function DemoStudio({
       stored={false}
       home={null}
       setLocale={null}
+      signedIn={signedIn}
       stills={stills}
       embed={embed}
       onReady={onReady}

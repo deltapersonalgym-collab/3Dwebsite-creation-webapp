@@ -7,6 +7,8 @@ export const demo = defineMessages({
     /** Stands in the site until the visitor gives it a name */
     siteName: 'サイト名',
     home: 'voxigonのトップページ',
+    terms: '利用規約',
+    privacy: 'プライバシーポリシー',
     save: {
       idle: 'このブラウザに保存されます',
       kept: 'このブラウザに保存済み',
@@ -35,6 +37,8 @@ export const demo = defineMessages({
       staysBehind: 'ただし、このブラウザには保存できないため、今のサイトは引き継げません。',
       signUp: '新規登録',
       logIn: 'ログイン',
+      /** Somebody who is logged in already */
+      goOn: 'アカウントで続ける',
       close: '編集に戻る',
       publish: {
         title: '公開にはアカウントが必要です',
@@ -82,6 +86,8 @@ export const demo = defineMessages({
     title: 'Try the studio',
     siteName: 'Your site',
     home: 'voxigon home page',
+    terms: 'Terms of service',
+    privacy: 'Privacy policy',
     save: {
       idle: 'Saves in this browser',
       kept: 'Saved in this browser',
@@ -108,6 +114,7 @@ export const demo = defineMessages({
       staysBehind: 'This browser cannot store your site, though, so it will not come with you.',
       signUp: 'Create an account',
       logIn: 'Log in',
+      goOn: 'Continue in your account',
       close: 'Keep editing',
       publish: {
         title: 'Publishing needs an account',
@@ -155,6 +162,8 @@ export const demo = defineMessages({
     title: '스튜디오 사용해 보기',
     siteName: '사이트 이름',
     home: 'voxigon 홈페이지',
+    terms: '이용약관',
+    privacy: '개인정보 처리방침',
     save: {
       idle: '이 브라우저에 저장됩니다',
       kept: '이 브라우저에 저장됨',
@@ -181,6 +190,7 @@ export const demo = defineMessages({
       staysBehind: '다만 이 브라우저에는 저장할 수 없어서 지금 만든 사이트는 이어지지 않습니다.',
       signUp: '회원가입',
       logIn: '로그인',
+      goOn: '내 계정에서 계속하기',
       close: '편집으로 돌아가기',
       publish: {
         title: '공개하려면 계정이 필요합니다',

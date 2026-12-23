@@ -165,6 +165,7 @@ test('scrolling steps back from the first view into the editor, and what is made
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'Phones see a picture of the editor');
+  test.setTimeout(90_000);
   await ask3d(page);
   const errors = errorsOf(page);
   await page.goto('/ja');

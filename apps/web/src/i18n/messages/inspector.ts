@@ -38,7 +38,7 @@ export const inspector = defineMessages({
       chooseImage: '画像を選ぶ',
       chooseModel: '3Dモデルを選ぶ',
       missing: '見つからない素材',
-      modelInfo: '{size}・{triangles}ポリゴン',
+      modelInfo: '{size}、{triangles}ポリゴン',
       remove: '{label}を外す',
       keepVersion: '版 {version} のまま変えない',
     },

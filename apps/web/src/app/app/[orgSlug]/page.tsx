@@ -9,7 +9,7 @@ import { assetFileUrl } from '@/lib/asset-url';
 import { can } from '@/server/authz';
 import { pageOrg } from '@/server/page-auth';
 import { listArchivedSites, listSiteCards } from '@/server/services/sites';
-import { TemplateGallery } from './new/TemplateGallery';
+import { keepsWork, TemplateGallery } from './new/TemplateGallery';
 import { ArchivedSites, SiteList, SiteMenu } from './SiteList';
 import '../sites.css';
 
@@ -34,6 +34,7 @@ export default async function SitesPage({
   const canArchive = !ctx.readOnly && can(my.role, 'site.edit') && can(my.role, 'site.publish');
   const orgId = my.org.id;
   const start = canCreate && cards.length === 0;
+  const kept = start && (await keepsWork());
   const first = archived.length === 0;
   return (
     <main className="adm-main vx-sites">
@@ -41,7 +42,7 @@ export default async function SitesPage({
         {start ? (
           <div>
             <h1 className="adm-h1">{t(first ? 'sites.create.first' : 'sites.create.submit')}</h1>
-            <p className="adm-muted">{t('sites.create.lead')}</p>
+            {!kept && <p className="adm-muted">{t('sites.create.lead')}</p>}
           </div>
         ) : (
           <h1 className="adm-h1">{t('sites.title')}</h1>
@@ -54,13 +55,14 @@ export default async function SitesPage({
       </div>
       {start && (
         <TemplateGallery
-          orgId={orgId}
+          ctx={ctx}
           orgSlug={orgSlug}
           orgName={my.org.name}
           first={first}
           t={t}
           locale={locale}
           open={typeof template === 'string' ? template : null}
+          kept={kept}
         />
       )}
       {cards.length === 0 && !start && <p className="adm-empty">{t('sites.empty')}</p>}
