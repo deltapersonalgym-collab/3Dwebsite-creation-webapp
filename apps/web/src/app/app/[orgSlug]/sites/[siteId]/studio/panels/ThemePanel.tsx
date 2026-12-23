@@ -3,6 +3,7 @@
 import type { EditOp, Theme } from '@mirai/site-schema';
 import { useState } from 'react';
 import { useT } from '@/i18n/client';
+import { nearestWeight, sampleSheet, weightsOf } from '@/site-renderer/fonts';
 import { contrast } from '@/site-renderer/tone';
 import { useDoc, useStudio } from '../context';
 import {
@@ -17,6 +18,7 @@ import {
   type OnChange,
 } from '../controls';
 import { AssetField } from '../library';
+import { FontField } from './FontField';
 import { PALETTES } from './palettes';
 
 type Colors = Theme['colors'];
@@ -28,8 +30,6 @@ const COLORS: (keyof Colors)[] = [
   'text',
   'mutedText',
 ];
-const FONTS = ['gothic', 'mincho', 'rounded'] as const;
-const WEIGHTS = [300, 400, 500, 600, 700, 800, 900] as const;
 
 /** Colors, type and shape of the whole site. Every change shows on the canvas while it is made. */
 export function ThemePanel() {
@@ -50,6 +50,9 @@ export function ThemePanel() {
   const color = (k: keyof Colors) => set<string>(k, (v) => ({ colors: { [k]: v } }));
 
   const { colors, typography: type } = theme;
+  // A weight from before another typeface was chosen stays in the document and is shown as the nearest
+  const weights = weightsOf(type.headingFont, s.lang);
+  const headingWeight = nearestWeight(weights, type.headingWeight ?? 700);
   const warnings = [
     contrast(colors.text, colors.background) < 4.5 && t('editor.theme.warn.textContrast'),
     contrast(colors.mutedText, colors.background) < 4.5 && t('editor.theme.warn.mutedContrast'),
@@ -97,13 +100,15 @@ export function ThemePanel() {
           ))}
         </Group>
         <Group title={t('editor.theme.typography')}>
+          <link rel="stylesheet" href={sampleSheet(s.lang)} />
           {(['headingFont', 'bodyFont'] as const).map((k) => (
-            <SelectField
+            <FontField
               key={k}
               label={t(`editor.theme.${k}`)}
+              headings={k === 'headingFont'}
               value={type[k]}
+              weight={k === 'headingFont' ? headingWeight : 400}
               disabled={fixed}
-              options={FONTS.map((f) => ({ value: f, label: t(`editor.theme.font.${f}`) }))}
               onChange={(v) =>
                 s.commit([{ op: 'update_theme', changes: { typography: { [k]: v } } }])
               }
@@ -111,9 +116,9 @@ export function ThemePanel() {
           ))}
           <SelectField
             label={t('panels.design.headingWeight')}
-            value={String(type.headingWeight ?? 700)}
-            disabled={fixed}
-            options={WEIGHTS.map((w) => ({ value: String(w), label: String(w) }))}
+            value={String(headingWeight)}
+            disabled={fixed || weights.length === 1}
+            options={weights.map((w) => ({ value: String(w), label: String(w) }))}
             onChange={(v) =>
               s.commit([
                 { op: 'update_theme', changes: { typography: { headingWeight: Number(v) } } },

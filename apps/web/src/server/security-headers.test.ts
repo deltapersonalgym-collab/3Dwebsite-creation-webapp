@@ -85,6 +85,7 @@ describe('response headers of the app host', () => {
     ['/fonts/headline-ja-0123456789.woff2', 'static'],
     ['/studio/texts/ja', 'static'],
     ['/icon.svg', 'static'],
+    ['/fonts/1/calm-ja-400-f0.woff', 'static'],
     ['/robots.txt', 'static'],
     ['/sitemap.xml', 'static'],
     ['/%61pp/acme', 'scene'],

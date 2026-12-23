@@ -1154,6 +1154,7 @@ export function Canvas() {
                   data-device={device}
                   data-scale={scale.toFixed(3)}
                   data-editing={edit ? 'true' : 'false'}
+                  data-body-font={ctx.doc.theme.typography.bodyFont}
                   onPointerDown={onPointerDown}
                   onPointerMove={onPointerMove}
                   onPointerLeave={leave}

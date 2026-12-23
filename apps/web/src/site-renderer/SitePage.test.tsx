@@ -34,3 +34,27 @@ describe('a page inside another page', () => {
     expect(bare).toContain('<h1');
   });
 });
+
+describe('the large heading of a page', () => {
+  const heading = (text: string, lang: 'ja' | 'en', style: object = {}) => {
+    const doc = createStarterDocument({ name: 'Studio Hana', lang });
+    const [hero] = doc.pages[0]!.sections;
+    Object.assign(hero!.props, { heading: text });
+    hero!.style = style;
+    return /<h1[^>]*>/.exec(html({ doc, page: doc.pages[0]!, lang }))![0];
+  };
+
+  it('breaks between phrases only, where all of them fit on a line', () => {
+    expect(heading('音を、部屋の真ん中に。', 'ja')).toMatch(/--fit:8\.\d+.*data-whole/);
+    // The second phrase needs more than a line
+    expect(heading('短い、とても長くて一行には入りきらない見出し', 'ja')).not.toContain(
+      'data-whole',
+    );
+    // Somebody has chosen the size, so nothing is fitted
+    expect(heading('音を、部屋の真ん中に。', 'ja', { headingScale: 1.4 })).not.toMatch(
+      /--fit|whole/,
+    );
+    // Words stay whole there anyway
+    expect(heading('Short words', 'en')).not.toContain('data-whole');
+  });
+});

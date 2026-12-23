@@ -47,7 +47,75 @@ export const TEMPLATE_NAMES: Record<TemplateKey, Text> = {
   event: ['イベント', 'Event', '행사'],
 };
 
-const BASE_THEME: Theme = {
+/**
+ * The typefaces of each template suit its subject. The sizes keep the first heading clear of what stands
+ * beside it, in all languages and from phones to wide windows.
+ */
+const TYPE: Record<TemplateKey, Theme['typography']> = {
+  launch: {
+    headingFont: 'wide',
+    bodyFont: 'noto',
+    baseSize: 16,
+    headingWeight: 700,
+    headingScale: 1.25,
+    headingTracking: -0.02,
+  },
+  story: {
+    headingFont: 'plex',
+    bodyFont: 'plex',
+    baseSize: 16,
+    headingWeight: 600,
+    headingTracking: -0.01,
+  },
+  app: {
+    headingFont: 'seed',
+    bodyFont: 'seed',
+    baseSize: 16,
+    headingWeight: 700,
+    headingTracking: -0.02,
+  },
+  shop: {
+    headingFont: 'shippori',
+    bodyFont: 'zen-kaku',
+    baseSize: 17,
+    headingWeight: 600,
+    headingTracking: -0.01,
+  },
+  studio: {
+    headingFont: 'zen-kaku',
+    bodyFont: 'zen-kaku',
+    baseSize: 17,
+    headingWeight: 500,
+    headingScale: 1.08,
+    headingTracking: -0.03,
+  },
+  corporate: {
+    headingFont: 'noto',
+    bodyFont: 'noto',
+    baseSize: 16,
+    headingWeight: 700,
+    headingTracking: -0.01,
+  },
+  showroom: {
+    headingFont: 'zen-old',
+    bodyFont: 'zen-kaku',
+    baseSize: 17,
+    headingWeight: 600,
+    headingTracking: -0.02,
+  },
+  event: {
+    headingFont: 'dela',
+    bodyFont: 'noto',
+    baseSize: 16,
+    headingWeight: 900,
+    headingScale: 1.1,
+    headingTracking: -0.02,
+  },
+};
+
+/** A theme without its typefaces, which are listed above. */
+type Look = Omit<Theme, 'typography'>;
+const BASE_LOOK: Look = {
   colors: {
     primary: '#111111',
     secondary: '#4a4a4a',
@@ -56,15 +124,12 @@ const BASE_THEME: Theme = {
     text: '#141414',
     mutedText: '#5c5c5c',
   },
-  typography: { headingFont: 'gothic', bodyFont: 'gothic', baseSize: 16 },
   radius: 28,
   spacing: 'airy',
 };
-const theme = (colors: Partial<Theme['colors']>, rest: Partial<Theme> = {}): Theme => ({
-  ...BASE_THEME,
-  ...rest,
-  typography: { ...BASE_THEME.typography, ...rest.typography },
-  colors: { ...BASE_THEME.colors, ...colors },
+const look = (colors: Partial<Look['colors']>): Look => ({
+  ...BASE_LOOK,
+  colors: { ...BASE_LOOK.colors, ...colors },
 });
 
 const CONTACT: Text = ['お問い合わせ', 'Contact', '문의'];
@@ -183,7 +248,7 @@ function kit(name: string, lang: SiteLang) {
 type Kit = ReturnType<typeof kit>;
 
 interface Built {
-  theme: Theme;
+  theme: Look;
   home: Pick<Page, 'sections' | 'scene'>;
   pages?: Page[];
 }
@@ -198,17 +263,14 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
   launch(k, alt) {
     const specs = newId('section');
     return {
-      theme: theme(
-        {
-          primary: '#ffffff',
-          secondary: '#ff8a4a',
-          background: '#050505',
-          surface: '#121212',
-          text: '#f5f5f5',
-          mutedText: '#a6a6a6',
-        },
-        { typography: { ...BASE_THEME.typography, headingScale: 1.12 } },
-      ),
+      theme: look({
+        primary: '#ffffff',
+        secondary: '#ff8a4a',
+        background: '#050505',
+        surface: '#121212',
+        text: '#f5f5f5',
+        mutedText: '#a6a6a6',
+      }),
       home: {
         scene: scene(
           sets.speaker(k.t),
@@ -341,7 +403,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       ['組み上がり', 'Put together again', '다시 조립'],
     ];
     return {
-      theme: theme({ background: '#f4f5f5', surface: '#e8eaea', primary: '#141414' }),
+      theme: look({ background: '#f4f5f5', surface: '#e8eaea', primary: '#141414' }),
       home: {
         scene: scene(
           sets.exploded(k.t, ids, captions.map(k.t)),
@@ -440,7 +502,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
   app(k, alt) {
     const how = newId('section');
     return {
-      theme: theme({
+      theme: look({
         primary: '#0b6b45',
         background: '#f6f6f3',
         surface: '#e8e8e4',
@@ -543,17 +605,14 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
   shop(k, alt) {
     const list = newId('section');
     return {
-      theme: theme(
-        {
-          primary: '#26401f',
-          secondary: '#e8592b',
-          background: '#f3f5ec',
-          surface: '#e3e9d6',
-          text: '#1b2a17',
-          mutedText: '#50604a',
-        },
-        { typography: { ...BASE_THEME.typography, headingFont: 'mincho', headingWeight: 600 } },
-      ),
+      theme: look({
+        primary: '#26401f',
+        secondary: '#e8592b',
+        background: '#f3f5ec',
+        surface: '#e3e9d6',
+        text: '#1b2a17',
+        mutedText: '#50604a',
+      }),
       home: {
         scene: scene(
           sets.shop(k.t),
@@ -647,7 +706,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
   studio(k, alt) {
     const work = newId('section');
     return {
-      theme: theme({}, { typography: { ...BASE_THEME.typography, headingScale: 1.2 } }),
+      theme: look({}),
       home: {
         scene: scene(
           sets.sculpture(k.t),
@@ -797,7 +856,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       ],
     };
     return {
-      theme: theme({
+      theme: look({
         primary: '#164257',
         background: '#ffffff',
         surface: '#eef2f4',
@@ -911,7 +970,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
       ],
     ];
     return {
-      theme: theme({
+      theme: look({
         primary: '#1c1a17',
         background: '#f1efeb',
         surface: '#e4e1db',
@@ -936,7 +995,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
             [
               'いつでも開いている、展示室。',
               'A showroom that is always open.',
-              '언제나 열려 있는 전시실.',
+              '언제나 열려\u00a0있는 전시실.',
             ],
             [
               '作品の名前を選ぶと、説明に移ります。',
@@ -970,17 +1029,14 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
     const program = newId('section');
     const joining: Text = ['参加を申し込む', 'Register', '참가 신청'];
     return {
-      theme: theme(
-        {
-          primary: '#0f0f0f',
-          secondary: '#ff4d2e',
-          background: '#fffdf4',
-          surface: '#ffd21f',
-          text: '#0f0f0f',
-          mutedText: '#4f4a38',
-        },
-        { typography: { ...BASE_THEME.typography, headingScale: 1.2, headingWeight: 800 } },
-      ),
+      theme: look({
+        primary: '#0f0f0f',
+        secondary: '#ff4d2e',
+        background: '#fffdf4',
+        surface: '#ffd21f',
+        text: '#0f0f0f',
+        mutedText: '#4f4a38',
+      }),
       home: {
         scene: scene(
           sets.festival(),
@@ -1120,7 +1176,7 @@ export function buildTemplate(
       timezone: input.timezone ?? 'Asia/Tokyo',
       currency: input.currency ?? 'JPY',
     },
-    theme: structuredClone(built.theme),
+    theme: { ...structuredClone(built.theme), typography: { ...TYPE[key] } },
     navigation: {
       items: pages.map((p) => ({ id: newId('nav'), label: p.title, pageId: p.id })),
     },

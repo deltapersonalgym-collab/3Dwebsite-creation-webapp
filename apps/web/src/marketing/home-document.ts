@@ -9,6 +9,7 @@ import {
   createSection,
   createStarterDocument,
   MATERIAL_KEYS,
+  type FontFamily,
   type Page,
   type Section,
   type SiteDocument,
@@ -45,6 +46,9 @@ export const homeTheme = (base: SiteDocument['theme']): SiteDocument['theme'] =>
   },
   radius: 10,
 });
+
+/** The typefaces that the headlines of these pages are cut from (scripts/build-fonts.ts), with all their letters. */
+const HEADING_FONT: Record<UiLocale, FontFamily> = { ja: 'seed', en: 'wide', ko: 'wide' };
 
 export function homeDocument(lang: UiLocale): SiteDocument {
   const { stage, header, site } = TEXTS[lang];
@@ -123,9 +127,10 @@ export function homeDocument(lang: UiLocale): SiteDocument {
       successMessage: site.sent,
     },
   };
+  const theme = homeTheme(doc.theme);
   return {
     ...doc,
-    theme: homeTheme(doc.theme),
+    theme: { ...theme, typography: { ...theme.typography, headingFont: HEADING_FONT[lang] } },
     navigation: { items: [] },
     pages: [
       { ...doc.pages[0]!, id: 'pg_home000001', title: site.home, sections: [hero, tips], scene },

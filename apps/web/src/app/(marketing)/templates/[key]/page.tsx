@@ -5,6 +5,7 @@ import { Icon } from '@/components/Icon';
 import type { UiLocale } from '@/i18n/locales';
 import { metadataOf, placeOf } from '@/marketing/place';
 import { fill, textsOf } from '@/marketing/texts';
+import { templateSheet } from '@/server/fonts';
 import { SitePage } from '@/site-renderer/SitePage';
 import { buildTemplate, TEMPLATE_KEYS, type TemplateKey } from '@/templates';
 import { templateStill } from '@/templates/stills';
@@ -46,14 +47,17 @@ export default async function TemplateDemo({ params, searchParams }: Props) {
   if (!page) notFound();
   const here = href(`/templates/${key}`);
   const stills = { wide: templateStill(key, 'wide'), phone: templateStill(key, 'phone') };
+  const typefaces = await templateSheet(locale, key);
   return (
     <div className="demo">
+      {typefaces && <link rel="stylesheet" href={typefaces} />}
       <SitePage
         ctx={{
           doc,
           page,
           lang: locale,
           mode: 'preview',
+          typeset: typefaces !== undefined,
           assetUrl: () => null,
           stills: (id) => (id === doc.pages[0]!.scene?.id ? stills : null),
           pageHref: (id) => {

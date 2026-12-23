@@ -129,7 +129,8 @@ export function InlineText({
       setFrame((f) =>
         f && (Object.keys(at) as (keyof Box)[]).every((k) => Math.abs(f.at[k] - at[k]) < 0.1)
           ? f
-          : { at, style: f?.style ?? look(el, field.multiline) },
+          : // The size of a large heading and its line breaks depend on the text
+            { at, style: look(el, field.multiline) },
       );
     };
     measure();

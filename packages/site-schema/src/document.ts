@@ -1,6 +1,7 @@
 import { z } from './zod';
 import { LANG_OF_TAG, SITE_LANGS, SITE_LOCALE_TAGS } from './languages';
 import { AssetRef, Color, ElementId, ShortText, Vec3 } from './primitives';
+import { HEADING_FONTS, SYSTEM_FONTS, TEXT_FONTS } from './typefaces';
 import {
   MAX_SCENE_OBJECTS,
   ModelAnimation,
@@ -485,7 +486,10 @@ export const Page = z.object({
 });
 export type Page = z.infer<typeof Page>;
 
-export const FontFamily = z.enum(['gothic', 'mincho', 'rounded']);
+export const BodyFont = z.enum([...SYSTEM_FONTS, ...TEXT_FONTS]);
+export type BodyFont = z.infer<typeof BodyFont>;
+export const FontFamily = z.enum([...SYSTEM_FONTS, ...TEXT_FONTS, ...HEADING_FONTS]);
+export type FontFamily = z.infer<typeof FontFamily>;
 
 export const Theme = z.object({
   colors: z.object({
@@ -498,7 +502,7 @@ export const Theme = z.object({
   }),
   typography: z.object({
     headingFont: FontFamily,
-    bodyFont: FontFamily,
+    bodyFont: BodyFont,
     baseSize: z.number().int().min(14).max(20),
     headingWeight: z.number().int().min(300).max(900).optional(),
     /** Multiplies every heading size on the site. */

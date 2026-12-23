@@ -7,6 +7,7 @@ import { KEPT_WORK_COOKIE } from '@/lib/kept-work';
 import { can } from '@/server/authz';
 import type { PlanLimitDetails } from '@/server/billing/entitlements';
 import { getDb } from '@/server/db/client';
+import { templateSheet } from '@/server/fonts';
 import { listMyOrgs, type OrgContext } from '@/server/services/context';
 import { languageLimit } from '@/server/services/sites';
 import { buildTemplate, TEMPLATE_KEYS, TEMPLATE_NAMES } from '@/templates';
@@ -56,6 +57,7 @@ export async function TemplateGallery({
   kept: boolean;
 }) {
   const site = { name: orgName, lang: locale };
+  const typefaces = await templateSheet(locale, 'all');
   const items: TemplateItem[] = TEMPLATE_KEYS.map((key) => ({
     key,
     name: TEMPLATE_NAMES[key][UI_LOCALES.indexOf(locale)]!,
@@ -63,6 +65,7 @@ export async function TemplateGallery({
       <SiteThumb
         doc={buildTemplate(key, site)}
         stills={() => ({ wide: templateStill(key, 'wide') })}
+        typeset={typefaces !== undefined}
       />
     ),
   }));
@@ -72,16 +75,19 @@ export async function TemplateGallery({
     thumb: <SiteThumb doc={createStarterDocument(site)} />,
   });
   return (
-    <Templates
-      orgId={ctx.orgId}
-      orgSlug={orgSlug}
-      items={items}
-      orgName={orgName}
-      first={first}
-      lang={locale}
-      open={open}
-      full={full}
-      kept={kept ? await roomFor(ctx) : null}
-    />
+    <>
+      {typefaces && <link rel="stylesheet" href={typefaces} />}
+      <Templates
+        orgId={ctx.orgId}
+        orgSlug={orgSlug}
+        items={items}
+        orgName={orgName}
+        first={first}
+        lang={locale}
+        open={open}
+        full={full}
+        kept={kept ? await roomFor(ctx) : null}
+      />
+    </>
   );
 }

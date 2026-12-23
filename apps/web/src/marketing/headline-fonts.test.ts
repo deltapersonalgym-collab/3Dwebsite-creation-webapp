@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import subsetFont from 'subset-font';
 import { describe, expect, it } from 'vitest';
-import { fontNames, renameFont } from '../../scripts/fonts/rename';
+import { fontNames, renameFont } from '@/server/fonts/rename';
 import { UI_LOCALES } from '@/i18n/locales';
 import { HEADLINE_FONTS } from './headline-fonts';
 import { headlineLetters } from './texts';

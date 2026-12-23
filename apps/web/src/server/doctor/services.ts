@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { access } from 'node:fs/promises';
+import path from 'node:path';
 import type { AppConfig } from '../config';
 import { senderDomain } from '../config';
 import type { DnsLookup } from '../domains/dns';
+import { FACE_IDS } from '../fonts/families';
+import { packedFonts, packedName } from '../fonts/library';
 import { smtpDriver } from '../mail';
 import { loadRuntimeBundle, RuntimeMissingError } from '../publish/runtime';
 import { createStorage } from '../storage';
@@ -222,5 +226,17 @@ export async function checkRuntime(add: Add, config: AppConfig) {
   } catch (err) {
     if (!(err instanceof RuntimeMissingError)) throw err;
     add('error', '実行ファイル', err.message);
+  }
+  const fonts = config.FONTS_DIR ?? 'dist/fonts';
+  try {
+    await packedFonts(fonts);
+    await Promise.all(FACE_IDS.map((face) => access(path.resolve(fonts, packedName(face)))));
+    add('ok', '書体', `${FACE_IDS.length} 個のファイルがそろっています`);
+  } catch (err) {
+    add(
+      'error',
+      '書体',
+      `voxigon が配る書体を使うサイトを公開できません。FONTS_DIR の場所に、pnpm build で作る dist/fonts があるかを確かめてください（${(err as Error).message}）`,
+    );
   }
 }

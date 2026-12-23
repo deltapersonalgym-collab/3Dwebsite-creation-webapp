@@ -16,7 +16,7 @@
   color: var(--site-text);
   font-family: var(--site-body-font);
   font-size: var(--site-base-size);
-  font-feature-settings: 'palt';
+  font-feature-settings: var(--site-body-kana, 'palt');
   line-height: 1.85;
   line-break: strict;
   overflow-wrap: anywhere;
@@ -25,6 +25,8 @@
   --site-line: color-mix(in srgb, var(--site-text) 14%, transparent);
   --site-pad: 32px;
   --site-width: 1200px;
+  /* Set by sections. A page that shows this one inside itself may use the name for something else */
+  --w: initial;
 }
 .site-root *,
 .site-root *::before,
@@ -46,6 +48,7 @@
 .site-root h3 {
   margin: 0;
   font-family: var(--site-heading-font);
+  font-feature-settings: var(--site-heading-kana, 'palt');
   font-weight: var(--site-heading-weight, 700);
   letter-spacing: var(--site-heading-tracking, 0.01em);
   text-wrap: balance;
@@ -54,6 +57,8 @@
 .site-root :is(h1, h2, .site-hero__sub, .site-note) {
   white-space: pre-line;
 }
+/* The first is the same large type where it is not the title of the page */
+.site-root h2.site-hero__heading,
 .site-root h1 {
   line-height: 1.28;
 }
@@ -95,6 +100,10 @@ h1.site-heading {
 .site-root:lang(ja) :is(h1, h2, h3, .site-hero__sub, .site-cta p, .site-btn) {
   word-break: auto-phrase;
 }
+/* The type is fitted to the phrases (measure.ts), so every one of them stays in one piece */
+.site-root:lang(ja) .site-hero__heading[data-whole] {
+  word-break: keep-all;
+}
 .site-root:lang(ko) {
   word-break: keep-all;
   line-break: auto;
@@ -107,6 +116,7 @@ h1.site-heading {
 .site-root:lang(en) :is(h1, h2, h3) {
   letter-spacing: var(--site-heading-tracking, -0.022em);
 }
+.site-root:lang(en) h2.site-hero__heading,
 .site-root:lang(en) h1 {
   line-height: 1.08;
 }
@@ -158,6 +168,7 @@ h1.site-heading {
   margin-right: auto;
   color: inherit !important;
   font-family: var(--site-heading-font);
+  font-feature-settings: var(--site-heading-kana, 'palt');
   font-size: 1.125em;
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -464,7 +475,7 @@ h1.site-heading {
   font-weight: 400;
 }
 .site-specs td {
-  font-feature-settings: 'palt', 'tnum';
+  font-feature-settings: var(--site-body-kana, 'palt'), 'tnum';
 }
 
 /* Pictures */
@@ -681,6 +692,7 @@ h1.site-heading {
   background: var(--site-bg);
   color: var(--site-text);
   font: inherit;
+  font-family: var(--site-field-font, inherit);
   line-height: 1.6;
 }
 .site-field input[type='checkbox'] {
@@ -1042,10 +1054,11 @@ h1.site-heading {
   max-height: none;
   aspect-ratio: auto;
 }
-/* The other half of a wide screen belongs to the subject */
+/* The other half of a wide screen belongs to the subject. The wider the window, the further in the text
+   begins, so the length of its lines is counted from there */
 :where(.site-stage[data-desktop='backdrop'] > .site-section:not([data-text='center']))
   .site-hero__heading {
-  --col: 52cqi;
+  --col: min(52cqi, 60cqi - max(var(--site-pad), (100cqi - var(--w, var(--site-width))) / 2));
   max-width: min(13em, var(--col));
 }
 .site-stage[data-desktop='backdrop'] > .site-section:not([data-text='center']) .site-hero__sub {

@@ -8,14 +8,14 @@ export type StudioShot = 'phone' | 'wide';
 /** What a shared link shows: the hashes in the names of the files in public/stills/share. */
 export const SHARE_SHOTS: Record<ShareShot, Record<UiLocale, string>> = {
   home: { ja: 'c4febcb52941', en: 'cdea23a7c0b0', ko: '94178a470be3' },
-  launch: { ja: '616966115404', en: 'cd477c5290c5', ko: '3daa269bdb5c' },
-  story: { ja: '210ef552870c', en: 'c460c846214d', ko: '7ddff4f37a42' },
-  app: { ja: '97daa48e8115', en: '8bbdb707a73c', ko: '8359f35e6cf9' },
-  shop: { ja: 'ab07e02dcda1', en: '9eaf66de0476', ko: '9a993fe43c4d' },
-  studio: { ja: '4aa366e0c248', en: '5ea3b31c0a7c', ko: 'b6f7362bd234' },
-  corporate: { ja: '61c94df92118', en: 'eeec2e448d53', ko: '80ca9e0ef183' },
-  showroom: { ja: 'a1f37b62d41b', en: 'ca9ca0d7d578', ko: 'a82c8d392961' },
-  event: { ja: 'a8b4756543e5', en: '2bed2c369364', ko: '88862aa69c3e' },
+  launch: { ja: '41493274e463', en: 'b7d397f30b8f', ko: 'a5f96720e77b' },
+  story: { ja: '2c3456fca2f4', en: 'e8802932f9ae', ko: '0cb56cb4f035' },
+  app: { ja: '276ced775585', en: '06c89bcd366c', ko: '3c40ac882435' },
+  shop: { ja: 'df070acd65a8', en: 'fe2988601649', ko: 'caa5ba4feb70' },
+  studio: { ja: 'f4513d029cee', en: 'b0fe790b414f', ko: '4d3aa0d88d9b' },
+  corporate: { ja: '02da773b6b16', en: 'fdb3e927ad32', ko: '445cebb79c8b' },
+  showroom: { ja: '398ebe89435d', en: '85f672eada11', ko: '23fc43cecce3' },
+  event: { ja: '3c632887a49a', en: 'dc0838dbd9f6', ko: '7549575a9f5a' },
 };
 
 /** The editor, with an object selected. */
@@ -24,14 +24,14 @@ export const STUDIO_SHOTS: Record<
   Record<UiLocale, [hash: string, width: number, height: number]>
 > = {
   phone: {
-    ja: ['81f97a629d95', 390, 740],
-    en: ['85dec4dd68ab', 390, 740],
-    ko: ['9df9aa5a76c2', 390, 740],
+    ja: ['05ab745cc412', 390, 740],
+    en: ['e16711156c62', 390, 740],
+    ko: ['3a3d7db1725d', 390, 740],
   },
   wide: {
-    ja: ['d84a2aaf9888', 1280, 800],
-    en: ['b2b6e33e0177', 1280, 800],
-    ko: ['aca972655ea2', 1280, 800],
+    ja: ['2e00d0a896c5', 1280, 800],
+    en: ['40f583d78958', 1280, 800],
+    ko: ['23f5d2e9e99d', 1280, 800],
   },
 };
 

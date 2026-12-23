@@ -17,7 +17,7 @@ import { isImpersonal } from '../lib/public-pages';
  * - `api`      JSON and downloads
  * - `file`     uploaded files shown inside the app; the route decides about caching
  * - `callback` the small HTML answer of the Google consent callback
- * - `static`   files of the build and of /public. Listed by name: an address nobody has thought of gets the strict
+ * - `static`   files of the build and of /public, and the typefaces (app/fonts). Listed by name: an address nobody has thought of gets the strict
  *              page headers, not none (security-headers.test.ts compares the list with /public)
  */
 export type RouteClass = 'page' | 'scene' | 'api' | 'file' | 'callback' | 'static';

@@ -2,6 +2,7 @@ import { SITE_LANGS, SiteDocument, validateDocument, type SiteLang } from '@mira
 import { describe, expect, it } from 'vitest';
 import { runPublishChecks } from '@/server/publish/checks';
 import { renderPublishedPage } from '@/server/publish/render';
+import { isWebFont, nearestWeight, weightsOf } from '@/site-renderer/fonts';
 import { buildTemplate, TEMPLATE_KEYS, TEMPLATE_NAMES } from './index';
 
 const runtime = { script: '/s.js', styles: ['/s.css'], vendorBase: '/v/' };
@@ -63,6 +64,22 @@ describe('templates', () => {
     const html = renderPublishedPage({ doc, page: doc.pages[0]!, assets, runtime });
     expect(html).toContain(`aria-label="${doc.pages[0]!.scene!.alt}`);
     expect(html).toMatch(/class="site-(stage|story)"/);
+  });
+
+  it('are set in typefaces that every visitor sees, each in its own', () => {
+    const voices = TEMPLATE_KEYS.map((key) => {
+      const { typography } = buildTemplate(key, { name: 'Acme' }).theme;
+      const { headingFont, bodyFont, headingWeight = 700 } = typography;
+      if (!isWebFont(headingFont)) throw new Error(`${key} depends on the device`);
+      expect(isWebFont(bodyFont), key).toBe(true);
+      // Korean typefaces have fewer weights. A heading must not come out much lighter or bolder
+      for (const lang of SITE_LANGS) {
+        const real = nearestWeight(weightsOf(headingFont, lang), headingWeight);
+        expect(Math.abs(real - headingWeight), key).toBeLessThanOrEqual(lang === 'ko' ? 100 : 0);
+      }
+      return `${headingFont} ${bodyFont}`;
+    });
+    expect(new Set(voices).size).toBe(TEMPLATE_KEYS.length);
   });
 
   it('gives every new site its own IDs', () => {

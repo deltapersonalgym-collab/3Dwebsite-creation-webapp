@@ -1,5 +1,6 @@
 export * from './document';
 export * from './languages';
+export * from './typefaces';
 export * from './ids';
 export * from './scene-objects';
 export * from './catalog';

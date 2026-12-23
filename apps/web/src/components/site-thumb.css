@@ -3,6 +3,8 @@
   container-type: inline-size;
   aspect-ratio: 16 / 10;
   overflow: hidden;
+  /* In a long list, those out of view load no typefaces */
+  content-visibility: auto;
   background: var(--vx-panel);
   border-radius: var(--vx-radius);
 }

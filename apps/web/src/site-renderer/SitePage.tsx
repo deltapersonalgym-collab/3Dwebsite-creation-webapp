@@ -1,7 +1,16 @@
 import { defaultLang, type Cta, type Scene, type Section, type SiteLang } from '@mirai/site-schema';
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
+import {
+  deviceStack,
+  fontSheets,
+  fontStack,
+  isWebFont,
+  letterWidth,
+  pageLang,
+  setsKanaWide,
+} from './fonts';
 import { actionHref } from './links';
-import { unbrokenWidth } from './measure';
+import { unbroken } from './measure';
 import { placement, roomSides, storyLength } from './placement';
 import { assetKey, objectAssets } from './scene/assets';
 import { composeShifts } from './scene/compose';
@@ -16,34 +25,11 @@ import type { RenderContext } from './types';
 const langOf = (ctx: RenderContext): SiteLang => ctx.lang ?? defaultLang(ctx.doc);
 const str = (ctx: RenderContext): SiteStrings => SITE_STRINGS[langOf(ctx)];
 
-const FONT_STACKS = {
-  gothic:
-    "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', 'Meiryo', sans-serif",
-  mincho: "'Hiragino Mincho ProN', 'Noto Serif JP', 'Yu Mincho', serif",
-  rounded: "'Hiragino Maru Gothic ProN', 'M PLUS Rounded 1c', 'Noto Sans JP', sans-serif",
-} as const;
-/**
- * 言語ごとに先に使う書体（韓国語は韓国語の字形、英語は欧文の書体を先に置く。和文の書体の韓国語・欧文の字形にしない）。
- */
-const LANG_FONTS: Record<SiteLang, Record<keyof typeof FONT_STACKS, string>> = {
-  ja: { gothic: '', mincho: '', rounded: '' },
-  en: {
-    gothic: "system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, ",
-    mincho: "Georgia, 'Times New Roman', ",
-    rounded: "ui-rounded, 'SF Pro Rounded', system-ui, ",
-  },
-  ko: {
-    gothic: "'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', ",
-    mincho: "'AppleMyungjo', 'Noto Serif KR', 'Batang', ",
-    rounded: "'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', ",
-  },
-};
-
 /** テーマを CSS 変数へ変換する（ブランドの色・書体・余白） */
 export function themeStyle(ctx: RenderContext): CSSProperties {
   const t = ctx.doc.theme;
-  const lf = LANG_FONTS[langOf(ctx)];
-  const { headingWeight, headingScale, headingTracking } = t.typography;
+  const { headingFont, bodyFont, headingWeight, headingScale, headingTracking } = t.typography;
+  const page = pageLang(ctx.doc, langOf(ctx));
   return {
     '--site-primary': t.colors.primary,
     '--site-on-primary': readableOn(t.colors.primary, '#ffffff'),
@@ -52,8 +38,8 @@ export function themeStyle(ctx: RenderContext): CSSProperties {
     '--site-surface': t.colors.surface,
     '--site-text': t.colors.text,
     '--site-muted': t.colors.mutedText,
-    '--site-heading-font': lf[t.typography.headingFont] + FONT_STACKS[t.typography.headingFont],
-    '--site-body-font': lf[t.typography.bodyFont] + FONT_STACKS[t.typography.bodyFont],
+    '--site-heading-font': fontStack(headingFont, page),
+    '--site-body-font': fontStack(bodyFont, page),
     '--site-base-size': `${t.typography.baseSize}px`,
     colorScheme: colorScheme(t.colors.background),
     '--site-radius': `${t.radius}px`,
@@ -61,6 +47,10 @@ export function themeStyle(ctx: RenderContext): CSSProperties {
     ...(headingWeight ? { '--site-heading-weight': headingWeight } : {}),
     ...(headingScale ? { '--site-heading-scale': headingScale } : {}),
     ...(headingTracking !== undefined ? { '--site-heading-tracking': `${headingTracking}em` } : {}),
+    ...(setsKanaWide(headingFont, 'headings') ? { '--site-heading-kana': "'palt' 0" } : {}),
+    ...(setsKanaWide(bodyFont, 'text') ? { '--site-body-kana': "'palt' 0" } : {}),
+    // What visitors write is in no typeface that was cut to the letters of the page
+    ...(isWebFont(bodyFont) ? { '--site-field-font': deviceStack(bodyFont, page.lang) } : {}),
   } as CSSProperties;
 }
 
@@ -205,12 +195,15 @@ function Heading({
   fit?: boolean;
 }) {
   const Tag = title ? 'h1' : 'h2';
-  const { headingTracking = 0.01 } = ctx.doc.theme.typography;
-  const width = fit && text ? unbrokenWidth(text, langOf(ctx), headingTracking) : 0;
+  const { headingFont, headingTracking = 0.01 } = ctx.doc.theme.typography;
+  const lang = langOf(ctx);
+  const { widest = 0, whole = false } =
+    fit && text ? unbroken(text, lang, headingTracking, letterWidth(headingFont)) : {};
   return text ? (
     <Tag
       className={className}
-      style={width ? ({ '--fit': +width.toFixed(2) } as CSSProperties) : undefined}
+      style={widest ? ({ '--fit': +widest.toFixed(2) } as CSSProperties) : undefined}
+      data-whole={(whole && lang === 'ja') || undefined}
       {...ed(ctx, 'props.heading')}
     >
       {text}
@@ -947,7 +940,7 @@ export function SitePage({ ctx }: SitePageProps) {
   // Inside another page (studio, template, thumbnail) that page has the landmark and the way to it
   const inside = ctx.editing || ctx.framed || ctx.thumbnail || ctx.bare;
   const Main = inside ? 'div' : 'main';
-  return (
+  const root = (
     <div
       className="site-root"
       style={themeStyle(ctx)}
@@ -982,5 +975,16 @@ export function SitePage({ ctx }: SitePageProps) {
         </footer>
       )}
     </div>
+  );
+  // A published page has its typefaces in the head, cut to its letters (server/publish/fonts.ts)
+  const sheets = ctx.mode === 'published' || ctx.typeset ? [] : fontSheets(doc, langOf(ctx));
+  // Always in this form: a canvas would build the page anew, with its 3D, when it gets its first typeface
+  return (
+    <>
+      {sheets.map((href) => (
+        <link key={href} rel="stylesheet" href={href} />
+      ))}
+      {root}
+    </>
   );
 }

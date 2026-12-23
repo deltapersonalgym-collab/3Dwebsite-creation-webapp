@@ -11,6 +11,7 @@ import type { Stills } from '@/site-renderer/scene/stills';
 import { scriptJson, SitePage } from '@/site-renderer/SitePage';
 import { colorScheme } from '@/site-renderer/tone';
 import { HEAD_MARK } from './constants';
+import type { PageFonts } from './fonts';
 import {
   ORIGIN_MARK,
   pageDescription,
@@ -21,7 +22,7 @@ import {
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-22.6-light';
+export const RENDERER_VERSION = 'static-2026-12-22.7-fonts';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
@@ -63,7 +64,7 @@ const escapeHtml = (s: string) =>
 
 export { pagePath, pageTitle };
 
-function head(input: PageRenderInput, extra: string[]): string {
+function head(input: PageRenderInput, fonts?: PageFonts): string {
   const { doc, page, runtime, assets } = input;
   const title = pageTitle(doc, page);
   const description = pageDescription(doc, page).text;
@@ -109,35 +110,28 @@ function head(input: PageRenderInput, extra: string[]): string {
     image ? `<meta property="og:image" content="${escapeHtml(image)}">` : '',
     `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
     `<meta name="theme-color" content="${escapeHtml(doc.theme.colors.background)}">`,
+    // The browser finds out which typefaces it needs only after the styles have arrived
+    ...(fonts?.first ?? []).map(
+      (href) =>
+        `<link rel="preload" href="${escapeHtml(href)}" as="font" type="font/woff2" crossorigin>`,
+    ),
     ...runtime.styles.map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`),
+    fonts?.css ? `<style>${fonts.css}</style>` : '',
     graph.length > 0
       ? `<script type="application/ld+json">${scriptJson({ '@context': 'https://schema.org', '@graph': graph })}</script>`
       : '',
-    ...extra,
+    page.scene ? `<script type="module" src="${escapeHtml(runtime.script)}"></script>` : '',
   ];
   return tags.filter(Boolean).join('');
 }
 
-function documentHtml(input: PageRenderInput, body: string, extraHead: string[] = []): string {
-  // Seen beyond the ends of the page, and behind it before the styles arrive
-  const { background } = input.doc.theme.colors;
-  const canvas = `background:${background};color-scheme:${colorScheme(background)}`;
-  return (
-    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(input.doc)}" data-mirai-vendor="${escapeHtml(input.runtime.vendorBase)}" style="${escapeHtml(canvas)}">` +
-    `${HEAD_MARK}${head(input, extraHead)}</head><body>${body}</body></html>`
-  );
-}
-
-/**
- * 公開ページを1枚の静的HTMLにする。本文・リンク・フォームは JavaScript なしで読める。
- * 3D演出があるページだけ、演出の枠を動かす実行ファイルを読み込む。
- */
-export function renderPublishedPage(input: PageRenderInput): string {
+/** The page without what is around it: which typefaces it needs shows in its text */
+export function renderPageBody(input: PageRenderInput): string {
   const { doc, page, assets } = input;
   const lang = input.lang ?? defaultLang(doc);
   const isDefault = lang === defaultLang(doc);
   const langs = input.publishedLangs ?? [lang];
-  const body = renderToString(
+  return renderToString(
     <SitePage
       ctx={{
         doc,
@@ -155,17 +149,30 @@ export function renderPublishedPage(input: PageRenderInput): string {
       }}
     />,
   );
-  const script = page.scene
-    ? [`<script type="module" src="${escapeHtml(input.runtime.script)}"></script>`]
-    : [];
-  return documentHtml(input, body, script);
 }
 
+export function pageHtml(input: PageRenderInput, body: string, fonts?: PageFonts): string {
+  // Seen beyond the ends of the page, and behind it before the styles arrive
+  const { background } = input.doc.theme.colors;
+  const canvas = `background:${background};color-scheme:${colorScheme(background)}`;
+  return (
+    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(input.doc)}" data-mirai-vendor="${escapeHtml(input.runtime.vendorBase)}" style="${escapeHtml(canvas)}">` +
+    `${HEAD_MARK}${head(input, fonts)}</head><body>${body}</body></html>`
+  );
+}
+
+/**
+ * 公開ページを1枚の静的HTMLにする。本文・リンク・フォームは JavaScript なしで読める。
+ * 3D演出があるページだけ、演出の枠を動かす実行ファイルを読み込む。
+ * Without the files of the typefaces (publish/fonts.ts) the page shows those of the device
+ */
+export const renderPublishedPage = (input: PageRenderInput): string =>
+  pageHtml(input, renderPageBody(input));
+
 /** 見つからないページ（404）。サイトの見た目で、トップへのリンクを出す */
-export function renderNotFoundPage(input: Omit<PageRenderInput, 'page'>): string {
-  const { doc } = input;
+export function notFoundPage(doc: SiteDocument): Page {
   const home = doc.pages.find((p) => p.slug === '') ?? doc.pages[0]!;
-  const page: Page = {
+  return {
     id: 'pg_notfound',
     slug: '',
     title: 'ページが見つかりません',
@@ -190,5 +197,7 @@ export function renderNotFoundPage(input: Omit<PageRenderInput, 'page'>): string
       },
     ],
   } as Page;
-  return renderPublishedPage({ ...input, page });
 }
+
+export const renderNotFoundPage = (input: Omit<PageRenderInput, 'page'>): string =>
+  renderPublishedPage({ ...input, page: notFoundPage(input.doc) });

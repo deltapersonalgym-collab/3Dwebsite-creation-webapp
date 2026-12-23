@@ -19,9 +19,14 @@
 }
 /* What voxigon draws of itself has the typefaces of these pages */
 :is(.home-stage, .home-pictures, .home-closing) .site-root {
-  --site-heading-font: var(--mk-heading) !important;
-  --site-body-font: var(--font-sans) !important;
   background: none;
+}
+/* The file of the headlines has only their letters. In the studio people write others, and choose other typefaces */
+:is(.home-stage__first:not([data-changed]), .home-pictures, .home-closing) .site-root {
+  --site-heading-font: var(--mk-heading) !important;
+}
+:is(.home-stage [data-body-font='gothic'], .home-pictures, .home-closing) .site-root {
+  --site-body-font: var(--font-sans) !important;
 }
 .home-stage__studio,
 .home-stage__end {

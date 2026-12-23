@@ -185,6 +185,20 @@ export async function replaceAsset(
   return body;
 }
 
+/** 利用者の操作によらないレイアウトのずれ（CLS の合計）を記録する */
+export async function trackLayoutShift(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const w = window as unknown as { __cls: number };
+    w.__cls = 0;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[])
+        if (!e.hadRecentInput) w.__cls += e.value;
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+}
+export const layoutShift = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __cls: number }).__cls);
+
 /** 横方向のはみ出しがないこと */
 export async function expectNoHorizontalOverflow(page: Page) {
   const { scrollWidth, innerWidth, culprits } = await page.evaluate(() => {

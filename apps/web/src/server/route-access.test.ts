@@ -37,6 +37,15 @@ const PUBLIC_API: Record<string, string> = {
   'PUT /api/v1/ui-locale': 'language of the own browser; saved for a user only with a login',
 };
 
+/** Handlers outside the API, where nobody is logged in. */
+const PUBLIC_FILES: Record<string, string> = {
+  '/fonts/[version]/[file]':
+    'typefaces of the sites: a fixed list of files, the same for everybody',
+  '/site-host/[host]/[[...path]]':
+    'published sites for everybody; closed on the host of the app (proxy.ts)',
+  '/studio/texts/[locale]': 'the words of the interface, the same for everybody',
+};
+
 const PAGE_CHECKS: [RegExp, RegExp][] = [
   [/^\/ops\b/, /\bpageOperator\(/],
   [/^\/(?:app|preview)\/\[orgSlug\]/, /\bpageOrg\(/],
@@ -95,6 +104,11 @@ describe('access checks of the routes', () => {
       .filter((h) => !isChecked(API_CHECKS, h.address, h.part))
       .map((h) => h.name);
     expect(open.sort()).toEqual(Object.keys(PUBLIC_API).sort());
+  });
+
+  it('no other handler exists without a reason to be public', () => {
+    const files = routes('route.ts').filter((r) => !r.address.startsWith('/api/'));
+    expect(files.map((r) => r.address).sort()).toEqual(Object.keys(PUBLIC_FILES).sort());
   });
 
   it('every page checks the visitor or is public for a reason', () => {

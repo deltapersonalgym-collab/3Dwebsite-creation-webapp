@@ -271,7 +271,7 @@ curl localhost:3000/api/health
 ### 前の公開版に戻す（復元）
 
 - 画面：公開画面の「公開履歴」→「この版に戻す」、または「1つ前の公開版に戻す」。戻した操作も公開版（種類 `restore`）として履歴に残り、すぐに配信が切り替わる（作り直さない）。ファイルが欠けていれば 409 で断り、配信は変わらない。公開に承認が必須の組織では、戻す前に別の承認者の承認が要る（「この版へ戻す承認を依頼」→ 承認 →「承認された復元を実行する」。14章の「公開の承認」、D-14）。
-- 公開の失敗時：配信中の公開版はそのまま。画面の失敗理由（`error.code`）を確認し、`publish_check_failed` は下書きを直して公開し直す。`runtime_missing` は配備物に `dist/site-runtime` が含まれているか（`SITE_RUNTIME_DIR`）を確認する。`publish_build_failed`・`publish_timeout` はストレージの状態を確認してから公開し直す。ワーカーが停止して放置された公開は、次の公開・一覧の取得時に `publish_job_lost` で失敗として片付く。
+- 公開の失敗時：配信中の公開版はそのまま。画面の失敗理由（`error.code`）を確認し、`publish_check_failed` は下書きを直して公開し直す。`runtime_missing` は配備物に `dist/site-runtime`（`SITE_RUNTIME_DIR`）と、公開ページの書体を切り出す元の `dist/fonts`（`FONTS_DIR`）が含まれているかを確認する。後者がないときは、この製品が配る書体を選んだサイトだけが失敗し、制作スタジオの書体も端末のものに変わる（`/fonts/` が 500）。`publish_build_failed`・`publish_timeout` はストレージの状態を確認してから公開し直す。ワーカーが停止して放置された公開は、次の公開・一覧の取得時に `publish_job_lost` で失敗として片付く。
 - 調査:
   ```sql
   -- サイトの配信中の公開版と直近の公開
