@@ -133,6 +133,12 @@ export const errors = defineMessages({
       '決済サービスとの通信に失敗しました。時間をおいて、もう一度お試しください',
     not_ended: '契約は終わっていません',
     inquiry_html: 'HTML のタグは送信できません。タグを取り除いて、もう一度送信してください',
+    link_unusable: 'このリンクは使えません',
+    too_many_recipients: '通知先は{max}件までです',
+    ask_limit:
+      '確認メールは、1つのアドレスに1日3通、組織全体で1日20通まで送れます。時間をおいて、もう一度送ってください',
+    webhook_url_invalid:
+      'Webhook の URL を確かめてください。https:// で始まり、インターネットから開けるアドレスを指定できます',
     // Files (lib/files). The server builds its Japanese message from these entries too (i18n-errors.ts)
     file_empty: '空のファイルです',
     file_too_large: 'ファイルが大きすぎます（上限 {max}MB）',
@@ -277,6 +283,12 @@ export const errors = defineMessages({
     billing_provider_error: 'The payment service could not be reached. Try again later.',
     not_ended: 'The contract has not ended.',
     inquiry_html: 'HTML tags cannot be sent. Remove them and send the inquiry again.',
+    link_unusable: 'This link can’t be used.',
+    too_many_recipients: 'There can be up to {max} recipients.',
+    ask_limit:
+      'Confirmation emails are limited to 3 a day for each address and 20 a day for the organization. Try again later.',
+    webhook_url_invalid:
+      'Check the webhook URL. It has to start with https:// and be reachable from the internet.',
     file_empty: 'This file is empty.',
     file_too_large: 'This file is too large. The limit is {max} MB.',
     file_type:
@@ -414,6 +426,12 @@ export const errors = defineMessages({
     billing_provider_error: '결제 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.',
     not_ended: '계약이 종료되지 않았습니다.',
     inquiry_html: 'HTML 태그는 보낼 수 없습니다. 태그를 지우고 다시 보내세요.',
+    link_unusable: '이 링크는 사용할 수 없습니다.',
+    too_many_recipients: '알림 수신자는 최대 {max}개입니다.',
+    ask_limit:
+      '확인 메일은 주소마다 하루 3통, 조직 전체에서 하루 20통까지 보낼 수 있습니다. 시간을 두고 다시 보내 주세요.',
+    webhook_url_invalid:
+      'Webhook URL을 확인해 주세요. https://로 시작하고 인터넷에서 열 수 있는 주소여야 합니다.',
     file_empty: '빈 파일입니다.',
     file_too_large: '파일이 너무 큽니다. {max}MB까지 사용할 수 있습니다.',
     file_type:

@@ -381,6 +381,7 @@ async function run() {
         form,
         { fields: [{ name: 'a', label: 'a', value: randomUUID() }], requesterEmail: null },
         'https://example.test',
+        'ja',
       ),
     'job claim, nothing due': () => s.claimNextJob(db, 'bench', ['ops.alert'], 60_000),
     'job claim, 20,000 waiting': async () => {

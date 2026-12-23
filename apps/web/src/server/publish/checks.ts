@@ -36,13 +36,17 @@ export function resolveVersion(
  */
 /** フォームの受信設定のうち、公開前検査に使うもの */
 export interface FormCheckSettings {
+  /** Addresses that messages are sent to */
   notifyEmails: number;
+  /** Addresses whose owners have not agreed yet */
+  waitingEmails: number;
   webhook: boolean;
   /** 資料請求フォームに設定した資料（セクションID） */
   documentSections: string[];
 }
 export const NO_FORM_SETTINGS: FormCheckSettings = {
   notifyEmails: 0,
+  waitingEmails: 0,
   webhook: false,
   documentSections: [],
 };
@@ -308,12 +312,21 @@ export function formChecks(doc: SiteDocument, forms: FormCheckSettings): Publish
       if (s.type !== 'contact_form') continue;
       const at = { pageId: page.id, sectionId: s.id };
       if (forms.notifyEmails === 0 && !forms.webhook) {
-        checks.push({
-          level: 'warning',
-          code: 'form_no_notification',
-          message: `「${page.title}」のフォームの受信を知らせる先（通知メール・CRM連携）がありません。受信内容は「フォームの受信」画面でだけ確認できます`,
-          ...at,
-        });
+        checks.push(
+          forms.waitingEmails > 0
+            ? {
+                level: 'warning',
+                code: 'form_notification_waiting',
+                message: `「${page.title}」のフォームの通知先が、まだ受け取りを承諾していません。承諾されるまで、受信内容は「フォーム」の画面でだけ確認できます`,
+                ...at,
+              }
+            : {
+                level: 'warning',
+                code: 'form_no_notification',
+                message: `「${page.title}」のフォームの受信を知らせる先（通知メール・CRM連携）がありません。受信内容は「フォーム」の画面でだけ確認できます`,
+                ...at,
+              },
+        );
       }
       if (s.props.purpose !== 'document_request') continue;
       if (!forms.documentSections.includes(s.id)) {

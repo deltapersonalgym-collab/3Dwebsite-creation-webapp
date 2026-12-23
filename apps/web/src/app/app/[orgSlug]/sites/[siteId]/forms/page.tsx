@@ -29,6 +29,7 @@ export default async function FormsPage({
           orgSlug={orgSlug}
           siteId={siteId}
           canManage={can(my.role, 'forms.manage')}
+          me={user.emailVerifiedAt ? user.email : null}
         />
       ) : (
         <p className="adm-empty">{t('content.forms.noPermission')}</p>

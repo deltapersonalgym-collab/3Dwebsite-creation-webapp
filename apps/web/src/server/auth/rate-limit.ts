@@ -8,7 +8,7 @@ import { tooManyRequests } from '../errors';
  * 1文の upsert で数えるため、複数インスタンスでも正しく数えられる。
  */
 export async function consumeRateLimit(
-  db: Database,
+  db: Database | Tx,
   key: string,
   limit: number,
   windowSeconds: number,

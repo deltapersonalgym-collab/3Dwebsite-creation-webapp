@@ -15,6 +15,7 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, unauthorized } from '../errors';
+import { releaseForMember } from '../forms/addresses';
 import { queueEmail } from '../mail';
 import { emailVerifyMail, passwordResetMail } from '../mail/templates';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
@@ -320,5 +321,6 @@ export async function verifyEmail(db: Database, token: string): Promise<void> {
     const row = await consumeAuthToken(tx, token, 'email_verify');
     if (!row) throw badRequest('URLが無効か期限切れです');
     await tx.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, row.userId));
+    await releaseForMember(tx, row.userId);
   });
 }

@@ -9,6 +9,7 @@ import {
   type Cookie,
   type Page,
 } from '@playwright/test';
+import { expectAccessible } from './axe';
 import { FAKE_CRM_PORT } from './env';
 import {
   apiSignUp,
@@ -393,13 +394,35 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   await page.goto(`${s.studio}/forms`);
   const settings = page.getByRole('region', { name: '受信設定' });
   await expect(settings).toContainText('カタログ請求');
-  await settings.getByLabel(/通知メールの宛先/).fill(notifyTo);
-  await settings.getByLabel('Webhook の URL').fill(`${CRM}${hook}`);
+  await settings.getByLabel('アドレスを追加').fill(notifyTo);
+  await settings.getByRole('button', { name: '追加', exact: true }).click();
+  await expectNotice(page, `${notifyTo} に確認メールを送りました`);
+  const recipient = settings.getByTestId('recipient').filter({ hasText: notifyTo });
+  await expect(recipient).toContainText('承諾待ち');
+
+  // メンバーでないアドレスの持ち主が、届いたメールのリンクから承諾する（アカウントは要らない）
+  const [asked] = await outbox(notifyTo, 'notify_address');
+  const agree = new URL(/https?:\/\/\S+\/notifications\?token=\S+/.exec(asked!.body_text)![0]);
+  const other = await newVisitor(browser);
+  await other.page.goto(agree.pathname + agree.search);
+  await expect(
+    other.page.getByRole('heading', { name: 'フォームの通知を受け取りますか？' }),
+  ).toBeVisible();
+  await expectAccessible(other.page);
+  await expectNoHorizontalOverflow(other.page);
+  await snap(other.page, 'notify-ask', { mobile: true });
+  await other.page.getByRole('button', { name: '受け取る', exact: true }).click();
+  await expect(other.page.getByRole('heading', { name: '通知を受け取っています' })).toBeFocused();
+  await other.ctx.close();
+
+  // 資料は選ぶと保存し、CRM は接続すると署名用の鍵を一度だけ見せる
   await settings
     .getByLabel('「カタログ請求」で送る資料')
     .selectOption({ label: 'catalog-2026.pdf' });
-  await settings.getByRole('button', { name: '保存', exact: true }).click();
-  await expectNotice(page, '受信設定を保存しました');
+  await expectNotice(page, '送る資料を変更しました');
+  await expect(recipient).toContainText('通知中');
+  await settings.getByLabel('Webhook の URL').fill(`${CRM}${hook}`);
+  await settings.getByRole('button', { name: '接続', exact: true }).click();
   const secret = (await page.getByTestId('webhook-secret').locator('code').textContent())!;
   expect(secret.length).toBeGreaterThanOrEqual(32);
   await page.getByRole('button', { name: '保管したので閉じる' }).click();
@@ -439,6 +462,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   const [notify] = await outbox(notifyTo, 'form_notify');
   expect(notify!.subject).toContain('資料請求がありました：カタログ請求');
   expect(notify!.body_text).toContain('資料 花子');
+  expect(notify!.body_text).toContain(`通知の受け取りをやめる：${agree.href}`);
   await expect
     .poll(async () => (await outbox(visitorEmail, 'form_document')).length, { timeout: 30_000 })
     .toBe(1);
@@ -508,7 +532,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
       { timeout: 30_000 },
     )
     .toBe('failed');
-  await expect(held).toContainText('CRM が 400 を返しました');
+  await expect(held).toContainText('受け取り側が HTTP 400 を返しました');
   await snap(page, 'forms-failed', { mobile: true, fullPage: true });
   await held.getByRole('button', { name: '送り直す' }).click();
   await expect

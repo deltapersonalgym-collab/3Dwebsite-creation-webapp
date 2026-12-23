@@ -95,6 +95,25 @@ describe('sending over SMTP', () => {
     expect(Buffer.from(body!, 'base64').toString('utf8').trim()).toBe(MAIL.text);
   });
 
+  it('sends answers to the visitor who wrote, and only to them', async () => {
+    server = new MailServer();
+    const smtp = smtpDriver(await server.listen(), FROM);
+    await smtp.send({ ...MAIL, replyTo: 'visitor@example.test' });
+    await smtp.send({
+      ...MAIL,
+      replyTo: 'visitor@example.test\r\nBcc: victim@example.test',
+    });
+    await smtp.send(MAIL);
+
+    const [answered, broken, plain] = server.messages.map((m) => m.split('\r\n\r\n')[0]!);
+    expect(answered).toMatch(/^Reply-To: visitor@example\.test$/im);
+    expect(broken).not.toMatch(/^Bcc:/im);
+    expect(plain).not.toMatch(/^Reply-To:/im);
+    expect(server.commands.filter((c) => c.startsWith('RCPT TO'))).toEqual(
+      Array(3).fill('RCPT TO:<owner@example.test>'),
+    );
+  });
+
   it('keeps line breaks in a subject from adding a header or a recipient', async () => {
     server = new MailServer();
     await smtpDriver(await server.listen(), FROM).send({

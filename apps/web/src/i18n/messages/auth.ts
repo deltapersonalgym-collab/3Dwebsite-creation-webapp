@@ -71,6 +71,23 @@ export const auth = defineMessages({
         'いまは {email} でログインしています。招待メールが届いたアドレスのアカウントでログインし直してください。',
       switchAccount: 'ログアウトしてログインし直す',
     },
+    notify: {
+      title: 'フォームの通知',
+      ask: 'フォームの通知を受け取りますか？',
+      askLead:
+        '{org} が、サイトのフォームに届いた内容を {email} に知らせるように設定しました。通知には、送信した人の名前や連絡先が含まれます。',
+      receive: '受け取る',
+      refuse: '受け取らない',
+      receiving: '通知を受け取っています',
+      receivingLead:
+        '{org} のサイトのフォームに届いた内容を {email} に送ります。やめるときは、通知メールの最後のリンクからこのページを開いてください。',
+      stop: '受け取りをやめる',
+      stopped: '通知は届きません',
+      stoppedLead: '{org} のサイトのフォームに届いた内容は、{email} に送りません。',
+      unusable: 'このリンクは使えません',
+      unusableLead:
+        'アドレスが通知先から外されたか、リンクの一部が欠けています。外されている場合、通知は届きません。',
+    },
     noOrg: '所属している組織がありません',
     noOrgLead: '招待メールのURLを開くと、組織に参加できます。',
     openAccount: 'アカウントを開く',
@@ -149,6 +166,23 @@ export const auth = defineMessages({
         'You are logged in as {email}. Log in with the address that received the invitation.',
       switchAccount: 'Log out and switch account',
     },
+    notify: {
+      title: 'Form notifications',
+      ask: 'Receive form notifications?',
+      askLead:
+        '{org} wants to send the messages from its website forms to {email}. They include the names and contact details of the people who write.',
+      receive: 'Receive',
+      refuse: 'Don’t receive',
+      receiving: 'You receive form notifications',
+      receivingLead:
+        'Messages from the website forms of {org} are sent to {email}. To stop them, open this page again from the link at the end of any of these emails.',
+      stop: 'Stop receiving',
+      stopped: 'You don’t receive form notifications',
+      stoppedLead: 'Messages from the website forms of {org} are not sent to {email}.',
+      unusable: 'This link can’t be used',
+      unusableLead:
+        'The address is no longer a recipient, or part of the link is missing. If it was removed, no notifications are sent to it.',
+    },
     noOrg: 'You don’t belong to an organization yet',
     noOrgLead: 'Open the link in your invitation email to join one.',
     openAccount: 'Open account settings',
@@ -226,6 +260,23 @@ export const auth = defineMessages({
       otherAccountLead:
         '지금은 {email} 계정으로 로그인되어 있습니다. 초대 메일을 받은 주소의 계정으로 다시 로그인해 주세요.',
       switchAccount: '로그아웃하고 다시 로그인',
+    },
+    notify: {
+      title: '폼 알림',
+      ask: '폼 알림을 받으시겠습니까?',
+      askLead:
+        '{org}에서 사이트의 폼으로 들어온 내용을 {email} 주소로 알리도록 설정했습니다. 알림에는 보낸 사람의 이름과 연락처가 포함됩니다.',
+      receive: '받기',
+      refuse: '받지 않기',
+      receiving: '폼 알림을 받고 있습니다',
+      receivingLead:
+        '{org}의 사이트 폼으로 들어온 내용을 {email} 주소로 보냅니다. 그만 받으려면 알림 메일 맨 아래의 링크로 이 페이지를 다시 열어 주세요.',
+      stop: '그만 받기',
+      stopped: '폼 알림을 받지 않습니다',
+      stoppedLead: '{org}의 사이트 폼으로 들어온 내용은 {email} 주소로 보내지 않습니다.',
+      unusable: '이 링크는 사용할 수 없습니다',
+      unusableLead:
+        '주소가 알림 수신자에서 빠졌거나 링크의 일부가 잘렸습니다. 수신자에서 빠졌다면 알림은 오지 않습니다.',
     },
     noOrg: '소속된 조직이 없습니다',
     noOrgLead: '초대 메일의 링크를 열면 조직에 참여할 수 있습니다.',

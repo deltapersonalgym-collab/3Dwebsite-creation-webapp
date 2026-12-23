@@ -1,4 +1,4 @@
-import { api, readJson, requireOrg } from '@/server/http';
+import { api, readJson, requestUiLocale, requireOrg } from '@/server/http';
 import { getFormSettings, updateFormSettings } from '@/server/services/forms';
 
 type P = { orgId: string; siteId: string };
@@ -10,10 +10,11 @@ export const GET = api<P>(async (_req, { orgId, siteId }) => {
 });
 
 /**
- * 受信設定を保存する。本文: { notifyEmails: string[], webhookUrl: string | null,
- * documents: { [セクションID]: 素材ID } }。CRM 連携を初めて設定すると署名用の鍵を一度だけ返す
+ * 受信設定を保存する。本文: { notifyEmails?: string[], webhookUrl?: string | null,
+ * documents?: { [セクションID]: 素材ID } }。送らなかった項目は変わらない。
+ * CRM 連携を初めて設定すると署名用の鍵を一度だけ返す
  */
 export const PUT = api<P>(async (req, { orgId, siteId }) => {
   const ctx = await requireOrg(orgId, 'forms.manage');
-  return updateFormSettings(ctx, siteId, await readJson(req));
+  return updateFormSettings(ctx, siteId, await readJson(req), await requestUiLocale(req));
 });
