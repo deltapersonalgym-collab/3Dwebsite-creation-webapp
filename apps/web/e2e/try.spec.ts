@@ -8,6 +8,7 @@ import {
   ask3d,
   expectNoHorizontalOverflow,
   expectUsable,
+  ownAddress,
   PASSWORD,
   snap,
   uniqueEmail,
@@ -16,12 +17,7 @@ import { Studio, write } from './studio';
 
 // The studio without an account (/try): everything stays in the browser, and goes along into an account.
 
-test.use({
-  // Sign-ups are counted by address. An address of its own leaves the other files theirs
-  // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures from it
-  extraHTTPHeaders: async ({}, use, info) =>
-    use({ 'x-forwarded-for': info.project.name === 'desktop' ? '203.0.113.18' : '203.0.113.28' }),
-});
+test.use(ownAddress(18, 28));
 
 /** A headline names its section in many places of the studio. */
 const LONG =

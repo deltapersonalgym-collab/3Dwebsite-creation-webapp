@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiSignUp, expectNoHorizontalOverflow, snap } from './helpers';
+import { apiSignUp, expectNoHorizontalOverflow, ownAddress, snap } from './helpers';
 import { openTemplate, Studio } from './studio';
 
 // A new site from a template, and the list of sites with a picture of each one (T-115).
+
+test.use(ownAddress(44, 45));
 
 const thumb = (page: Page, name: string) =>
   page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, level: 2 }) });

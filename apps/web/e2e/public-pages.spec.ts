@@ -4,10 +4,12 @@ import { fill, textsOf } from '../src/marketing/texts';
 import { SITE_STRINGS } from '../src/site-renderer/strings';
 import { TEMPLATE_KEYS } from '../src/templates';
 import { expectAccessible } from './axe';
-import { apiSignUp, ask3d, expectNoHorizontalOverflow, uniqueEmail } from './helpers';
+import { apiSignUp, ask3d, expectNoHorizontalOverflow, ownAddress, uniqueEmail } from './helpers';
 import { Studio } from './studio';
 
 // The pages that anyone can open: what they say, where they lead, and that nobody is kept out
+
+test.use(ownAddress(42, 43));
 
 const ja = textsOf('ja');
 /** The first screens of the templates are pictures of pages, and hidden from everybody but the eye. */

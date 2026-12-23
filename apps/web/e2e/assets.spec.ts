@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import {
   apiSignUp,
   expectNoHorizontalOverflow,
+  ownAddress,
   shotScale,
   SiteApi,
   snap,
@@ -56,13 +57,7 @@ const chooser = (page: Page) => page.getByLabel('ファイルを追加', { exact
 const mark = (page: Page) => page.evaluate(() => void ((window as { kept?: boolean }).kept = true));
 const kept = (page: Page) => page.evaluate(() => (window as { kept?: boolean }).kept === true);
 
-test.use({
-  ...shotScale(),
-  // An address of its own per device, because sign-ups are counted per address
-  // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures from it
-  extraHTTPHeaders: async ({}, use, info) =>
-    use({ 'x-forwarded-for': info.project.name === 'desktop' ? '203.0.113.61' : '203.0.113.62' }),
-});
+test.use({ ...shotScale(), ...ownAddress(61, 62) });
 
 test('several files at once: each has its own result, and the rights are entered for all of them', async ({
   page,
