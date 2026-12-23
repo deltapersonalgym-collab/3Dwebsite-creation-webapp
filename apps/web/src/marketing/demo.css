@@ -47,8 +47,10 @@
   text-decoration: none;
   transition: color 0.12s linear;
 }
-.demo-bar__back:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .demo-bar__back:hover {
+    color: var(--vx-text);
+  }
 }
 .demo-bar__back svg {
   display: none;

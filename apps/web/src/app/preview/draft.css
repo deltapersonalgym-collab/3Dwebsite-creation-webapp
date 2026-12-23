@@ -28,8 +28,10 @@
   text-decoration: none;
   transition: color 0.12s;
 }
-.draft-bar a:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .draft-bar a:hover {
+    color: var(--vx-text);
+  }
 }
 .draft-bar a:focus-visible {
   border-radius: 2px;

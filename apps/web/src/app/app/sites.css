@@ -35,8 +35,10 @@
 .vx-sitecard {
   position: relative;
 }
-.vx-sitecard:hover .vx-sitethumb::after {
-  border-color: rgb(255 255 255 / 0.45);
+@media (hover: hover) {
+  .vx-sitecard:hover .vx-sitethumb::after {
+    border-color: rgb(255 255 255 / 0.45);
+  }
 }
 .vx-sitecard__body {
   display: grid;
@@ -127,8 +129,10 @@
 .vx-archived summary::-webkit-details-marker {
   display: none;
 }
-.vx-archived summary:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .vx-archived summary:hover {
+    color: var(--vx-text);
+  }
 }
 .vx-archived summary svg {
   transition: transform 0.12s var(--vx-ease);

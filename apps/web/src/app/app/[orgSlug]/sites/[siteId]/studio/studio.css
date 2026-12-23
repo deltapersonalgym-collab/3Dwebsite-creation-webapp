@@ -74,15 +74,25 @@
   cursor: pointer;
   transition: background 0.12s var(--vx-ease);
 }
-.vx-btn:hover {
-  background: #2a2a2a;
+@media (hover: hover) {
+  .vx-btn:hover {
+    background: #2a2a2a;
+  }
+}
+.vx-btn:active {
+  background: #333333;
 }
 .vx-btn--main {
   color: var(--vx-on-action);
   background: var(--vx-action);
 }
-.vx-btn--main:hover {
-  background: var(--vx-action-hover);
+@media (hover: hover) {
+  .vx-btn--main:hover {
+    background: var(--vx-action-hover);
+  }
+}
+.vx-btn--main:active {
+  background: var(--vx-action-press);
 }
 .vx-btn[aria-pressed='true'] {
   color: var(--vx-text);
@@ -106,8 +116,10 @@
   text-underline-offset: 0.25em;
   cursor: pointer;
 }
-.vx-textbtn:not(:disabled):hover {
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .vx-textbtn:not(:disabled):hover {
+    text-decoration-color: currentColor;
+  }
 }
 .vx-link {
   justify-self: start;
@@ -120,9 +132,11 @@
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
-.vx-link:hover {
-  color: var(--vx-text);
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .vx-link:hover {
+    color: var(--vx-text);
+    text-decoration-color: currentColor;
+  }
 }
 .vx-spacer {
   flex: 1;
@@ -162,8 +176,10 @@
   color: var(--vx-text);
   border-radius: 0;
 }
-.vx-bar__home:not(:disabled):hover {
-  background: none;
+@media (hover: hover) {
+  .vx-bar__home:not(:disabled):hover {
+    background: none;
+  }
 }
 .vx-bar__home:focus-visible {
   outline-offset: -4px;
@@ -181,9 +197,13 @@
   border-radius: var(--vx-radius-s);
   cursor: pointer;
 }
-.vx-bar__menu:hover,
 .vx-bar__menu[aria-expanded='true'] {
   background: var(--vx-raised);
+}
+@media (hover: hover) {
+  .vx-bar__menu:hover {
+    background: var(--vx-raised);
+  }
 }
 .vx-bar__menu svg {
   flex: none;
@@ -225,8 +245,10 @@
   color: var(--vx-text-2);
   border-radius: var(--vx-radius-s);
 }
-.vx-bar__lang:hover {
-  background: var(--vx-raised);
+@media (hover: hover) {
+  .vx-bar__lang:hover {
+    background: var(--vx-raised);
+  }
 }
 .vx-bar__lang:focus-within {
   outline: 2px solid var(--vx-select);
@@ -306,8 +328,10 @@
   cursor: pointer;
   transition: color 0.12s var(--vx-ease);
 }
-.vx-rail__item:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .vx-rail__item:hover {
+    color: var(--vx-text);
+  }
 }
 .vx-rail__item[aria-pressed='true'] {
   color: var(--vx-text);
@@ -422,8 +446,10 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.vx-crumbs h2 > button:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .vx-crumbs h2 > button:hover {
+    color: var(--vx-text);
+  }
 }
 .vx-panel h3 {
   font-size: 12px;
@@ -566,9 +592,11 @@
   border-radius: 4px;
   cursor: pointer;
 }
-.vx-field__reset:hover {
-  color: var(--vx-text);
-  background: var(--vx-raised);
+@media (hover: hover) {
+  .vx-field__reset:hover {
+    color: var(--vx-text);
+    background: var(--vx-raised);
+  }
 }
 .vx-field__value {
   display: grid;
@@ -611,8 +639,19 @@
   :is(.vx-num, .vx-select, .vx-input, .vx-text, .vx-textarea, .vx-color, .vx-search, .vx-seg) {
   background: #222222;
 }
-:is(.vx-num, .vx-select, .vx-input, .vx-text, .vx-textarea, .vx-color, .vx-axis, .vx-search):hover {
-  box-shadow: inset 0 0 0 1px var(--vx-line-strong);
+@media (hover: hover) {
+  :is(
+    .vx-num,
+    .vx-select,
+    .vx-input,
+    .vx-text,
+    .vx-textarea,
+    .vx-color,
+    .vx-axis,
+    .vx-search
+  ):hover {
+    box-shadow: inset 0 0 0 1px var(--vx-line-strong);
+  }
 }
 :is(.vx-num, .vx-color, .vx-axis, .vx-search):focus-within,
 :is(.vx-select, .vx-input, .vx-text, .vx-textarea):focus {
@@ -793,8 +832,10 @@
   cursor: pointer;
   transition: color 0.12s var(--vx-ease);
 }
-.vx-seg :is(button, label):hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .vx-seg :is(button, label):hover {
+    color: var(--vx-text);
+  }
 }
 .vx-seg button[aria-checked='true'],
 .vx-seg label[data-checked] {
@@ -1099,9 +1140,11 @@
 .vx-row:has(> .vx-twisty) {
   padding-left: 0;
 }
-.vx-row:hover {
-  color: var(--vx-text);
-  background: var(--vx-field);
+@media (hover: hover) {
+  .vx-row:hover {
+    color: var(--vx-text);
+    background: var(--vx-field);
+  }
 }
 .vx-row[data-current] {
   color: var(--vx-text);
@@ -1164,9 +1207,14 @@
 .vx-row :is(.vx-row__more, .vx-row__eye) {
   opacity: 0;
 }
-.vx-row:is(:hover, :focus-within) :is(.vx-row__more, .vx-row__eye),
+.vx-row:focus-within :is(.vx-row__more, .vx-row__eye),
 .vx-row :is(.vx-row__more[aria-expanded='true'], .vx-row__eye[data-hidden]) {
   opacity: 1;
+}
+@media (hover: hover) {
+  .vx-row:hover :is(.vx-row__more, .vx-row__eye) {
+    opacity: 1;
+  }
 }
 @media (hover: none) {
   .vx-row :is(.vx-row__more, .vx-row__eye) {
@@ -1234,8 +1282,13 @@ span.vx-twisty {
 .vx-tile--object {
   cursor: pointer;
 }
-.vx-tile:is(:hover, [aria-pressed='true']) {
+.vx-tile[aria-pressed='true'] {
   color: var(--vx-text);
+}
+@media (hover: hover) {
+  .vx-tile:hover {
+    color: var(--vx-text);
+  }
 }
 .vx-tile[data-dragged] {
   opacity: 0.4;
@@ -1253,8 +1306,10 @@ span.vx-twisty {
 .vx-tile--object .vx-tile__picture {
   aspect-ratio: 1;
 }
-.vx-tile:hover .vx-tile__picture {
-  box-shadow: inset 0 0 0 1px var(--vx-line-strong);
+@media (hover: hover) {
+  .vx-tile:hover .vx-tile__picture {
+    box-shadow: inset 0 0 0 1px var(--vx-line-strong);
+  }
 }
 .vx-tile[aria-pressed='true'] .vx-tile__picture {
   box-shadow: inset 0 0 0 2px var(--vx-select);
@@ -1312,8 +1367,10 @@ span.vx-twisty {
   text-align: left;
   cursor: pointer;
 }
-.vx-listbtn:hover {
-  background: var(--vx-raised);
+@media (hover: hover) {
+  .vx-listbtn:hover {
+    background: var(--vx-raised);
+  }
 }
 .vx-listbtn > span:first-child {
   flex: 1;
@@ -1379,8 +1436,10 @@ span.vx-twisty {
   text-align: left;
   cursor: pointer;
 }
-.vx-asset:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .vx-asset:hover {
+    color: var(--vx-text);
+  }
 }
 .vx-asset__name {
   overflow: hidden;
@@ -1403,9 +1462,11 @@ span.vx-twisty {
   height: 100%;
   object-fit: cover;
 }
-.vx-asset:hover .vx-thumb {
-  outline: 1px solid var(--vx-line-strong);
-  outline-offset: -1px;
+@media (hover: hover) {
+  .vx-asset:hover .vx-thumb {
+    outline: 1px solid var(--vx-line-strong);
+    outline-offset: -1px;
+  }
 }
 .vx-asset[aria-pressed='true'] .vx-thumb {
   outline: 2px solid var(--vx-select);
@@ -1422,8 +1483,10 @@ span.vx-twisty {
   background: var(--vx-field);
   border-radius: var(--vx-radius-s);
 }
-.vx-assetfield:hover {
-  box-shadow: inset 0 0 0 1px var(--vx-line-strong);
+@media (hover: hover) {
+  .vx-assetfield:hover {
+    box-shadow: inset 0 0 0 1px var(--vx-line-strong);
+  }
 }
 .vx-assetfield__pick {
   display: flex;
@@ -1479,8 +1542,10 @@ span.vx-twisty {
   box-shadow: 0 0 0 1px var(--vx-line);
   cursor: pointer;
 }
-.vx-palette:hover {
-  box-shadow: 0 0 0 1px var(--vx-text-3);
+@media (hover: hover) {
+  .vx-palette:hover {
+    box-shadow: 0 0 0 1px var(--vx-text-3);
+  }
 }
 .vx-palette[aria-pressed='true'] {
   box-shadow:
@@ -1545,8 +1610,10 @@ span.vx-twisty {
   text-align: left;
   cursor: pointer;
 }
-.vx-fonts__row:hover {
-  background: #2a2a2a;
+@media (hover: hover) {
+  .vx-fonts__row:hover {
+    background: #2a2a2a;
+  }
 }
 .vx-fonts__row[aria-selected='true'] {
   background: var(--vx-select-soft);
@@ -1570,8 +1637,10 @@ span.vx-twisty {
 .vx-fonts__about summary {
   cursor: pointer;
 }
-.vx-fonts__about summary:hover {
-  color: var(--vx-text-2);
+@media (hover: hover) {
+  .vx-fonts__about summary:hover {
+    color: var(--vx-text-2);
+  }
 }
 .vx-fonts__about li {
   margin-top: 4px;
@@ -1628,8 +1697,10 @@ span.vx-twisty {
   padding: 0;
   background: none;
 }
-.vx-select--quiet:hover {
-  box-shadow: none;
+@media (hover: hover) {
+  .vx-select--quiet:hover {
+    box-shadow: none;
+  }
 }
 .vx-select--quiet select {
   appearance: none;
@@ -1664,9 +1735,11 @@ span.vx-twisty {
   color: var(--vx-on-action);
   background: var(--vx-action);
 }
-.vx-prompt__send:not(:disabled):hover {
-  color: var(--vx-on-action);
-  background: var(--vx-action-hover);
+@media (hover: hover) {
+  .vx-prompt__send:not(:disabled):hover {
+    color: var(--vx-on-action);
+    background: var(--vx-action-hover);
+  }
 }
 .vx-run {
   display: grid;
@@ -1773,9 +1846,11 @@ span.vx-twisty {
   line-height: 16px;
   cursor: pointer;
 }
-.vx-chip:not(:disabled):hover {
-  color: var(--vx-text);
-  border-color: var(--vx-line-strong);
+@media (hover: hover) {
+  .vx-chip:not(:disabled):hover {
+    color: var(--vx-text);
+    border-color: var(--vx-line-strong);
+  }
 }
 .vx-recent > summary {
   padding: 4px 0;
@@ -2046,8 +2121,10 @@ span.vx-twisty {
   text-align: left;
   cursor: pointer;
 }
-.vx-item__toggle:hover {
-  background: var(--vx-field);
+@media (hover: hover) {
+  .vx-item__toggle:hover {
+    background: var(--vx-field);
+  }
 }
 .vx-item__toggle > svg {
   flex: none;
@@ -2091,8 +2168,10 @@ span.vx-twisty {
   text-align: left;
   cursor: pointer;
 }
-.vx-addrow:not(:disabled):hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .vx-addrow:not(:disabled):hover {
+    color: var(--vx-text);
+  }
 }
 
 /* ---- arrangements, light, materials, steps ---- */
@@ -2119,12 +2198,14 @@ span.vx-twisty {
   background: var(--vx-field);
   border-radius: var(--vx-radius-s);
 }
-.vx-variants button:hover {
-  color: var(--vx-text);
-}
-.vx-variants button:hover .vx-wire {
-  outline: 1px solid var(--vx-line-strong);
-  outline-offset: -1px;
+@media (hover: hover) {
+  .vx-variants button:hover {
+    color: var(--vx-text);
+  }
+  .vx-variants button:hover .vx-wire {
+    outline: 1px solid var(--vx-line-strong);
+    outline-offset: -1px;
+  }
 }
 .vx-variants button[aria-checked='true'] {
   color: var(--vx-text);
@@ -2165,13 +2246,17 @@ span.vx-twisty {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vx-swatches button:hover,
 .vx-swatches button[aria-checked='true'] {
   color: var(--vx-text);
 }
-.vx-swatches button:hover > :first-child {
-  outline: 1px solid var(--vx-line-strong);
-  outline-offset: -1px;
+@media (hover: hover) {
+  .vx-swatches button:hover {
+    color: var(--vx-text);
+  }
+  .vx-swatches button:hover > :first-child {
+    outline: 1px solid var(--vx-line-strong);
+    outline-offset: -1px;
+  }
 }
 .vx-swatches button[aria-checked='true'] > :first-child {
   outline: 2px solid var(--vx-select);
@@ -2198,9 +2283,11 @@ span.vx-twisty {
   text-overflow: ellipsis;
   cursor: pointer;
 }
-.vx-steps button:hover {
-  color: var(--vx-text);
-  background: var(--vx-field);
+@media (hover: hover) {
+  .vx-steps button:hover {
+    color: var(--vx-text);
+    background: var(--vx-field);
+  }
 }
 .vx-steps button[aria-current='step'] {
   color: var(--vx-text);
@@ -2269,8 +2356,10 @@ span.vx-twisty {
 .vx-band[data-tone]:not([data-tone='plain']) .vx-btn:not(.vx-btn--main) {
   background: rgb(255 255 255 / 0.12);
 }
-.vx-band[data-tone]:not([data-tone='plain']) .vx-btn:not(.vx-btn--main):hover {
-  background: rgb(255 255 255 / 0.18);
+@media (hover: hover) {
+  .vx-band[data-tone]:not([data-tone='plain']) .vx-btn:not(.vx-btn--main):hover {
+    background: rgb(255 255 255 / 0.18);
+  }
 }
 .vx-band[data-tone='warn'] {
   color: var(--vx-text);
@@ -2507,8 +2596,10 @@ span.vx-twisty {
   cursor: grab;
   touch-action: none;
 }
-.vx-actionbar__grip:hover {
-  background: var(--vx-raised);
+@media (hover: hover) {
+  .vx-actionbar__grip:hover {
+    background: var(--vx-raised);
+  }
 }
 .vx-actionbar__grip svg {
   flex: none;
@@ -2629,8 +2720,13 @@ span.vx-twisty {
   box-shadow: 0 0 0 calc(1px / var(--s)) var(--vx-select);
 }
 .vx-pad[data-active] .vx-pad__band,
-.vx-pad:has(.vx-pad__grip:is(:hover, :focus-visible)) .vx-pad__band {
+.vx-pad:has(.vx-pad__grip:focus-visible) .vx-pad__band {
   opacity: 1;
+}
+@media (hover: hover) {
+  .vx-pad:has(.vx-pad__grip:hover) .vx-pad__band {
+    opacity: 1;
+  }
 }
 .vx-overlaymove {
   position: absolute;
@@ -2719,13 +2815,23 @@ span.vx-twisty {
   cursor: pointer;
   pointer-events: auto;
 }
-.vx-insert:has(button:is(:hover, :focus-visible))::before {
+/* Where the section would go, while the button is about to be used */
+.vx-insert::before {
   content: '';
   position: absolute;
   right: 0;
   left: 0;
   height: calc(2px / var(--s));
   background: var(--vx-select);
+  opacity: 0;
+}
+.vx-insert:has(button:focus-visible)::before {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .vx-insert:has(button:hover)::before {
+    opacity: 1;
+  }
 }
 .vx-insert button {
   position: relative;

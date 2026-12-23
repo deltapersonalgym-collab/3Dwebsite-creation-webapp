@@ -115,8 +115,10 @@ button.media-tile:focus-visible {
 .media-view > img[data-clear] {
   background: repeating-conic-gradient(#383838 0 25%, #313131 0 50%) 50% / 16px 16px;
 }
-.media-tile:hover > .media-view {
-  outline: 1px solid var(--vx-line-strong);
+@media (hover: hover) {
+  .media-tile:hover > .media-view {
+    outline: 1px solid var(--vx-line-strong);
+  }
 }
 .media-tile[aria-pressed='true'] > .media-view {
   outline: 2px solid var(--vx-select);
@@ -142,8 +144,10 @@ button.media-tile:focus-visible {
 }
 
 /* ---- On its way ---- */
-.media-tile:not([aria-pressed]):hover > .media-view {
-  outline: 0;
+@media (hover: hover) {
+  .media-tile:not([aria-pressed]):hover > .media-view {
+    outline: 0;
+  }
 }
 .media-view > progress {
   appearance: none;

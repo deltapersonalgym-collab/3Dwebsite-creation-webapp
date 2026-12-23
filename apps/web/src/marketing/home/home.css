@@ -183,8 +183,10 @@
 .home-editor .mk-button {
   margin: 28px var(--mk-pad) 0;
 }
-.home-editor > a:hover .mk-button {
-  border-color: var(--vx-text-2);
+@media (hover: hover) {
+  .home-editor > a:hover .mk-button {
+    border-color: var(--vx-text-2);
+  }
 }
 @media (min-width: 600px) {
   .home-editor [data-for='phone'] {

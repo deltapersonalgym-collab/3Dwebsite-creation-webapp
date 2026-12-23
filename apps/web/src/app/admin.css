@@ -63,8 +63,10 @@
   cursor: pointer;
   transition: border-color 0.12s var(--vx-ease);
 }
-.adm-side__org select:hover {
-  border-color: var(--vx-line-strong);
+@media (hover: hover) {
+  .adm-side__org select:hover {
+    border-color: var(--vx-line-strong);
+  }
 }
 .adm-side__org svg {
   position: absolute;
@@ -95,9 +97,11 @@
     color 0.12s var(--vx-ease),
     background 0.12s var(--vx-ease);
 }
-.adm-side nav a:hover {
-  color: var(--vx-text);
-  background: var(--vx-field);
+@media (hover: hover) {
+  .adm-side nav a:hover {
+    color: var(--vx-text);
+    background: var(--vx-field);
+  }
 }
 .adm-side nav a[aria-current='page'] {
   background: var(--vx-raised);
@@ -140,9 +144,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.adm-side__user a:hover {
-  color: var(--vx-text);
-  background: var(--vx-field);
+@media (hover: hover) {
+  .adm-side__user a:hover {
+    color: var(--vx-text);
+    background: var(--vx-field);
+  }
 }
 .adm-mobilebar {
   display: none;
@@ -412,11 +418,13 @@ li.adm-card {
   border-radius: var(--vx-radius-s);
   transition: border-color 0.12s var(--vx-ease);
 }
-.adm-input:hover,
-.adm-field input:hover,
-.adm-field select:hover,
-.adm-field textarea:hover {
-  border-color: var(--vx-line-strong);
+@media (hover: hover) {
+  .adm-input:hover,
+  .adm-field input:hover,
+  .adm-field select:hover,
+  .adm-field textarea:hover {
+    border-color: var(--vx-line-strong);
+  }
 }
 .adm-input:focus,
 .adm-field input:focus,
@@ -498,8 +506,10 @@ input[type='radio'] {
   border-radius: var(--vx-radius-s);
   transition: border-color 0.12s var(--vx-ease);
 }
-.adm-field > .adm-affix:hover {
-  border-color: var(--vx-line-strong);
+@media (hover: hover) {
+  .adm-field > .adm-affix:hover {
+    border-color: var(--vx-line-strong);
+  }
 }
 .adm-field > .adm-affix:focus-within {
   border-color: var(--vx-select);
@@ -534,9 +544,15 @@ input[type='radio'] {
 .adm-input--quiet {
   margin-left: -11px;
 }
-.adm-input--quiet:not(:hover, :focus) {
+.adm-input--quiet:not(:focus) {
   background-color: transparent;
   border-color: transparent;
+}
+@media (hover: hover) {
+  .adm-input--quiet:hover:not(:focus) {
+    background-color: var(--vx-field);
+    border-color: var(--vx-line-strong);
+  }
 }
 
 /* A checkbox or a radio button and its words */
@@ -565,9 +581,11 @@ input[type='radio'] {
 .adm-choice input {
   border-radius: 50%;
 }
-.adm-check:hover input:enabled,
-.adm-choice:hover input:enabled {
-  border-color: var(--vx-text);
+@media (hover: hover) {
+  .adm-check:hover input:enabled,
+  .adm-choice:hover input:enabled {
+    border-color: var(--vx-text);
+  }
 }
 .adm-check input:checked,
 .adm-choice input:checked {
@@ -614,8 +632,10 @@ input[type='radio'] {
   cursor: pointer;
   transition: border-color 0.12s var(--vx-ease);
 }
-.adm-choice:hover:not(:has(:disabled)) {
-  border-color: var(--vx-line-strong);
+@media (hover: hover) {
+  .adm-choice:hover:not(:has(:disabled)) {
+    border-color: var(--vx-line-strong);
+  }
 }
 .adm-choice:has(:checked) {
   border-color: var(--vx-text);
@@ -674,8 +694,10 @@ input[type='radio'] {
     color 0.12s var(--vx-ease),
     background 0.12s var(--vx-ease);
 }
-.adm-seg label:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .adm-seg label:hover {
+    color: var(--vx-text);
+  }
 }
 .adm-seg label:has(:checked) {
   color: var(--vx-text);
@@ -740,8 +762,10 @@ input[type='radio'] {
     background 0.12s var(--vx-ease),
     border-color 0.12s var(--vx-ease);
 }
-.adm-btn:hover {
-  background: var(--vx-raised);
+@media (hover: hover) {
+  .adm-btn:hover {
+    background: var(--vx-raised);
+  }
 }
 .adm-btn:active {
   background: var(--vx-line);
@@ -758,12 +782,17 @@ input[type='radio'] {
   background: var(--vx-action);
   border-color: var(--vx-action);
 }
-.adm-btn--primary:hover,
-.adm-btn--accent:hover,
+@media (hover: hover) {
+  .adm-btn--primary:hover,
+  .adm-btn--accent:hover {
+    background: var(--vx-action-hover);
+    border-color: var(--vx-action-hover);
+  }
+}
 .adm-btn--primary:active,
 .adm-btn--accent:active {
-  background: var(--vx-action-hover);
-  border-color: var(--vx-action-hover);
+  background: var(--vx-action-press);
+  border-color: var(--vx-action-press);
 }
 .adm-btn--primary:disabled,
 .adm-btn--accent:disabled {
@@ -825,8 +854,10 @@ input[type='radio'] {
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
-.adm-link:hover {
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .adm-link:hover {
+    text-decoration-color: currentColor;
+  }
 }
 .adm-link:disabled {
   color: var(--vx-text-3);
@@ -895,8 +926,10 @@ input[type='radio'] {
   border-radius: var(--vx-radius-s);
   cursor: pointer;
 }
-.adm-notice__close:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .adm-notice__close:hover {
+    color: var(--vx-text);
+  }
 }
 @media (pointer: coarse) {
   .adm-notice__close {
@@ -1012,8 +1045,10 @@ input[type='radio'] {
   margin-bottom: 12px;
   color: var(--vx-text-2);
 }
-.adm-back:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .adm-back:hover {
+    color: var(--vx-text);
+  }
 }
 /* The views of one list, or the pages of one thing */
 .adm-tabs {
@@ -1038,8 +1073,10 @@ input[type='radio'] {
   white-space: nowrap;
   cursor: pointer;
 }
-.adm-tabs > :is(a, button):hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .adm-tabs > :is(a, button):hover {
+    color: var(--vx-text);
+  }
 }
 .adm-tabs > :is(a, button):focus-visible {
   outline-offset: -2px;
@@ -1239,8 +1276,10 @@ input[type='radio'] {
 .adm-fold[open] > summary::before {
   transform: rotate(45deg);
 }
-.adm-fold > summary:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .adm-fold > summary:hover {
+    color: var(--vx-text);
+  }
 }
 
 /* Things one below the other: what each one is on the left, what can be done with it on the right */
@@ -1398,9 +1437,11 @@ input[type='radio'] {
   background: var(--vx-danger);
   border-color: var(--vx-danger);
 }
-.adm-dialog .adm-btn--danger:not(.adm-btn--ghost):hover {
-  background: #ff857c;
-  border-color: #ff857c;
+@media (hover: hover) {
+  .adm-dialog .adm-btn--danger:not(.adm-btn--ghost):hover {
+    background: #ff857c;
+    border-color: #ff857c;
+  }
 }
 .adm-dialog .adm-btn--danger:not(.adm-btn--ghost):disabled {
   color: var(--vx-text-3);
@@ -1669,8 +1710,10 @@ input[type='radio'] {
   border-radius: var(--vx-radius-s);
   cursor: pointer;
 }
-.vx-lang select:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .vx-lang select:hover {
+    color: var(--vx-text);
+  }
 }
 .vx-lang option {
   color: var(--vx-text);

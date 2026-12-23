@@ -83,8 +83,10 @@
   padding-block: 11px;
   resize: vertical;
 }
-.inquiry__form :is(input, textarea):hover {
-  border-color: var(--vx-text-3);
+@media (hover: hover) {
+  .inquiry__form :is(input, textarea):hover {
+    border-color: var(--vx-text-3);
+  }
 }
 .inquiry__form :is(input, textarea):focus {
   border-color: var(--vx-select);

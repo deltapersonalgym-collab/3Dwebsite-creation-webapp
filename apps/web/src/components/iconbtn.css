@@ -29,10 +29,19 @@
     border-radius: 12px;
   }
 }
-.vx-iconbtn:not(:disabled):hover,
 .vx-iconbtn[aria-expanded='true'] {
   color: var(--vx-text);
   background: var(--vx-raised);
+}
+@media (hover: hover) {
+  .vx-iconbtn:not(:disabled):hover {
+    color: var(--vx-text);
+    background: var(--vx-raised);
+  }
+}
+.vx-iconbtn:not(:disabled):active {
+  color: var(--vx-text);
+  background-color: var(--vx-line);
 }
 .vx-iconbtn[aria-pressed='true'],
 .vx-iconbtn[aria-checked='true'] {

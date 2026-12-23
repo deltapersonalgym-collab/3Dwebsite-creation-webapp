@@ -68,8 +68,10 @@
     background 0.12s var(--vx-ease),
     color 0.12s var(--vx-ease);
 }
-.pricing-every label:hover span {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .pricing-every label:hover span {
+    color: var(--vx-text);
+  }
 }
 .pricing-every :checked + span {
   background: var(--vx-raised);

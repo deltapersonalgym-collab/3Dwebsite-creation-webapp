@@ -50,17 +50,28 @@ html:has(.mk) {
     background 0.12s var(--vx-ease),
     border-color 0.12s var(--vx-ease);
 }
-.mk-button:hover {
-  border-color: var(--vx-text-2);
+@media (hover: hover) {
+  .mk-button:hover {
+    border-color: var(--vx-text-2);
+  }
+}
+.mk-button:active {
+  background: var(--vx-raised);
 }
 .mk-button--main {
   border-color: var(--vx-action);
   background: var(--vx-action);
   color: var(--vx-on-action);
 }
-.mk-button--main:hover {
-  border-color: var(--vx-action-hover);
-  background: var(--vx-action-hover);
+@media (hover: hover) {
+  .mk-button--main:hover {
+    border-color: var(--vx-action-hover);
+    background: var(--vx-action-hover);
+  }
+}
+.mk-button--main:active {
+  border-color: var(--vx-action-press);
+  background: var(--vx-action-press);
 }
 .mk-button--small {
   min-height: 36px;
@@ -75,8 +86,10 @@ html:has(.mk) {
   text-underline-offset: 0.3em;
   transition: text-decoration-color 0.12s linear;
 }
-.mk-link:hover {
-  text-decoration-color: currentcolor;
+@media (hover: hover) {
+  .mk-link:hover {
+    text-decoration-color: currentcolor;
+  }
 }
 .mk-skip {
   position: absolute;
@@ -130,8 +143,10 @@ html:not([data-past]) .mk[data-over] .mk-top .mk-button--main {
   background: none;
   color: var(--vx-text);
 }
-html:not([data-past]) .mk[data-over] .mk-top .mk-button--main:hover {
-  border-color: var(--vx-text-2);
+@media (hover: hover) {
+  html:not([data-past]) .mk[data-over] .mk-top .mk-button--main:hover {
+    border-color: var(--vx-text-2);
+  }
 }
 .mk-top__in {
   display: flex;
@@ -162,8 +177,13 @@ html:not([data-past]) .mk[data-over] .mk-top .mk-button--main:hover {
   text-decoration: none;
   transition: color 0.12s linear;
 }
-.mk-top :is(.mk-top__pages a, .mk-top__login, .mk-lang summary):is(:hover, [aria-current]) {
+.mk-top :is(.mk-top__pages a, .mk-top__login, .mk-lang summary)[aria-current] {
   color: var(--vx-text);
+}
+@media (hover: hover) {
+  .mk-top :is(.mk-top__pages a, .mk-top__login, .mk-lang summary):hover {
+    color: var(--vx-text);
+  }
 }
 .mk summary {
   list-style: none;
@@ -203,8 +223,10 @@ html:not([data-past]) .mk[data-over] .mk-top .mk-button--main:hover {
   color: var(--vx-text);
   text-decoration: none;
 }
-:is(.mk-lang ul, .mk-top__menu nav) a:hover {
-  background: var(--vx-raised);
+@media (hover: hover) {
+  :is(.mk-lang ul, .mk-top__menu nav) a:hover {
+    background: var(--vx-raised);
+  }
 }
 .mk-lang ul a[aria-current] {
   color: var(--vx-text-2);
@@ -271,8 +293,10 @@ html:not([data-past]) .mk[data-over] .mk-top .mk-button--main:hover {
   color: inherit;
   text-decoration: none;
 }
-.mk-foot nav a:hover {
-  color: var(--vx-text);
+@media (hover: hover) {
+  .mk-foot nav a:hover {
+    color: var(--vx-text);
+  }
 }
 .mk-foot p {
   margin: 0 0 0 auto;

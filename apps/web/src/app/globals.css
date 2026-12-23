@@ -23,6 +23,7 @@
   /* The one primary action of a screen */
   --vx-action: #ffffff;
   --vx-action-hover: #dcdcdc;
+  --vx-action-press: #c2c2c2;
   --vx-on-action: #000000;
 
   /* Selection and focus */
@@ -139,8 +140,10 @@ a {
   text-decoration-color: var(--vx-text-3);
   text-underline-offset: 0.2em;
 }
-a:hover {
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  a:hover {
+    text-decoration-color: currentColor;
+  }
 }
 
 :focus-visible {

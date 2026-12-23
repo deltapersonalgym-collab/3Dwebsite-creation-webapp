@@ -37,8 +37,10 @@
   outline: 2px solid var(--vx-select);
   outline-offset: 4px;
 }
-.vx-templates > li:hover .vx-sitethumb::after {
-  border-color: rgb(255 255 255 / 0.45);
+@media (hover: hover) {
+  .vx-templates > li:hover .vx-sitethumb::after {
+    border-color: rgb(255 255 255 / 0.45);
+  }
 }
 .vx-planfull {
   display: flex;

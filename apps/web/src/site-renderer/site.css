@@ -201,11 +201,17 @@ h1.site-heading {
   line-height: 1.5;
   text-decoration: none;
 }
-.site-nav a:hover,
 .site-nav a[aria-current='page'] {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.45em;
+}
+@media (hover: hover) {
+  .site-nav a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.45em;
+  }
 }
 .site-menu {
   position: static;
@@ -250,9 +256,13 @@ h1.site-heading {
   line-height: 1.5;
   text-decoration: none;
 }
-.site-langs a:hover,
 .site-langs a[aria-current='true'] {
   color: var(--site-text);
+}
+@media (hover: hover) {
+  .site-langs a:hover {
+    color: var(--site-text);
+  }
 }
 
 /* ---- Sections ---- */
@@ -633,14 +643,24 @@ h1.site-heading {
   background: var(--site-primary);
   color: var(--site-on-primary, #fff) !important;
 }
-.site-btn--primary:hover {
-  filter: brightness(1.12);
+@media (hover: hover) {
+  .site-btn--primary:hover {
+    filter: brightness(1.12);
+  }
+}
+.site-btn--primary:active {
+  filter: brightness(0.9);
 }
 .site-btn--secondary {
   border-color: color-mix(in srgb, var(--site-text) 32%, transparent);
   color: var(--site-text) !important;
 }
-.site-btn--secondary:hover {
+@media (hover: hover) {
+  .site-btn--secondary:hover {
+    border-color: currentColor;
+  }
+}
+.site-btn--secondary:active {
   border-color: currentColor;
 }
 .site-btn:disabled {
@@ -873,8 +893,10 @@ h1.site-heading {
   font-size: 0.8125em;
   cursor: pointer;
 }
-.site-scene__button:hover {
-  border-color: currentColor;
+@media (hover: hover) {
+  .site-scene__button:hover {
+    border-color: currentColor;
+  }
 }
 .site-scene__button:disabled {
   cursor: default;
@@ -962,8 +984,10 @@ h1.site-heading {
   text-decoration: none;
   white-space: nowrap;
 }
-.site-scene__hotspot:is(a):hover {
-  border-color: currentColor;
+@media (hover: hover) {
+  .site-scene__hotspot:is(a):hover {
+    border-color: currentColor;
+  }
 }
 .site-scene__steps {
   margin: 0;

@@ -75,8 +75,10 @@
   border-radius: var(--vx-radius-s);
   cursor: pointer;
 }
-.vx-kept__others button:hover:not(:disabled) {
-  background: var(--vx-raised);
+@media (hover: hover) {
+  .vx-kept__others button:hover:not(:disabled) {
+    background: var(--vx-raised);
+  }
 }
 .vx-kept__others button:focus-visible {
   outline: 2px solid var(--vx-select);

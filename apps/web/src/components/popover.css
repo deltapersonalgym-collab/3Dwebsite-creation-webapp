@@ -51,9 +51,15 @@
     min-height: 44px;
   }
 }
-.vx-menulist :is(a, button):is(:hover, :focus-visible):not(:disabled) {
+.vx-menulist :is(a, button):focus-visible:not(:disabled) {
   background: #2a2a2a;
   outline: 0;
+}
+@media (hover: hover) {
+  .vx-menulist :is(a, button):hover:not(:disabled) {
+    background: #2a2a2a;
+    outline: 0;
+  }
 }
 .vx-menulist button:disabled {
   color: var(--vx-text-3);

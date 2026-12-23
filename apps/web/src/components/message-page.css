@@ -61,9 +61,13 @@
   cursor: pointer;
   transition: background 0.12s var(--vx-ease);
 }
-.msg__action:hover,
+@media (hover: hover) {
+  .msg__action:hover {
+    background: var(--vx-action-hover);
+  }
+}
 .msg__action:active {
-  background: var(--vx-action-hover);
+  background: var(--vx-action-press);
 }
 .msg__picture {
   grid-column: 2;
