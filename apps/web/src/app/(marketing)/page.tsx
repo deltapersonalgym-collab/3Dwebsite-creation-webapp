@@ -1,3 +1,4 @@
+import { TAKE_WORK } from '@/lib/kept-work';
 import { studioTextsAddress } from '@/marketing/studio-texts';
 import {
   firstView,
@@ -47,7 +48,8 @@ export default async function HomePage() {
         words={stage}
         leads={leads}
         studioAt={leads[HOME_TRY]!}
-        goOn={known ? '/app?new=1' : href('/signup')}
+        goOn={known ? TAKE_WORK : href('/signup')}
+        signedIn={known}
         texts={studioTextsAddress(locale)}
         next="#templates"
       >

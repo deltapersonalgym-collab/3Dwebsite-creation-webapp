@@ -28,6 +28,7 @@ export interface EditorProps {
   /** Window of the visitor. */
   screen: { width: number; height: number };
   active: boolean;
+  signedIn: boolean;
   onReady: (handle: DemoHandle) => void;
 }
 
@@ -39,6 +40,7 @@ export function Editor({
   texts,
   screen,
   active,
+  signedIn,
   onReady,
 }: EditorProps) {
   const scene = site.pages[0]?.scene;
@@ -53,6 +55,7 @@ export function Editor({
         lang={lang}
         embedded
         active={active}
+        signedIn={signedIn}
         screen={screen}
         stills={scene && { [scene.id]: stills }}
         onReady={onReady}

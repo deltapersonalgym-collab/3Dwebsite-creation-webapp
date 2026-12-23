@@ -111,8 +111,9 @@ const of = (report: DoctorReport, ...levels: CheckLevel[]) =>
   report.sections
     .filter((s) => !s.title.includes('接続'))
     .flatMap((s) => s.checks.map((c) => ({ ...c, section: s.title })))
-    // The test database has one role for everything, and no operator and no worker
-    .filter((c) => levels.includes(c.level) && !['運営者', 'ワーカー'].includes(c.name))
+    // The test database has one role for everything, no operator, no worker, and the mails of the other tests
+    .filter((c) => levels.includes(c.level))
+    .filter((c) => !['運営者', 'ワーカー', '送ったメール'].includes(c.name))
     .map((c) => `${c.section}｜${c.name}｜${c.detail}`);
 
 describe('doctor', () => {

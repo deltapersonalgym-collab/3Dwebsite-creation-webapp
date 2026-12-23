@@ -52,6 +52,7 @@ export interface StageProps {
   studioAt: string;
   /** Where somebody goes on with what they have made. */
   goOn: string;
+  signedIn: boolean;
   /** Texts of the studio's interface. They are fetched only where the studio opens. */
   texts: string;
   /** What follows the stage. */
@@ -361,6 +362,7 @@ export function Stage(props: StageProps) {
               texts={loaded.texts}
               screen={screen}
               active={active}
+              signedIn={props.signedIn}
               onReady={setHandle}
             />
           )}
