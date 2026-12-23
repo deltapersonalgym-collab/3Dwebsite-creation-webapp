@@ -1,5 +1,5 @@
 import type { UiLocale } from '@/i18n/locales';
-import { formatDateTime, interpolate } from '@/i18n/format';
+import { formatDateTime, formatWait, interpolate } from '@/i18n/format';
 import { ALL_MESSAGES, messagesFor } from '@/i18n/messages';
 import { overLimitText, planNeedText, type OverLimit } from '@/i18n/plan-text';
 import { createTranslator } from '@/i18n/t';
@@ -31,7 +31,10 @@ export function planErrorText(locale: UiLocale, code: string, details: unknown):
   if (code === 'plan_feature') return planNeedText(t, locale, details as PlanFeatureDetails);
   if (code === 'over_plan_limits') {
     const { plan, over } = details as { plan: PlanKey; over: OverLimit[] };
-    return t('errors.over_plan_limits', { plan: PLANS[plan].name, items: overLimitText(t, over) });
+    return t('errors.over_plan_limits', {
+      plan: PLANS[plan].name,
+      items: overLimitText(t, locale, over),
+    });
   }
   if (code === 'plan_change_scheduled')
     return t('errors.plan_change_scheduled', {
@@ -69,7 +72,7 @@ export function localizeError(
     | undefined;
   const params = {
     code,
-    seconds: d?.retryAfterSeconds ?? '',
+    wait: formatWait(d?.retryAfterSeconds ?? 60, locale),
     minutes: Math.ceil((d?.retryAfterSeconds ?? 0) / 60),
     max: d?.max ?? '',
     names: d?.names ?? '',

@@ -127,7 +127,7 @@ export const TEXTS = defineMessages({
       liveText: '静止画が3Dに替わり、動き出す',
       before: '3Dより先に届くデータ',
       after: '後から届く3Dの部品',
-      kilobytes: '{n}KB',
+      kilobytes: '{n} KB',
       conditions:
         'テンプレート「{template}」を公開して測定。スマートフォンの画面幅、下り{down}Mbps・往復{rtt}ミリ秒の回線、処理速度を{cpu}分の1に制限したChrome。{date}、{runs}回の中央値。',
     },

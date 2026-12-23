@@ -12,8 +12,10 @@ import {
 } from '@mirai/site-schema';
 import { useState } from 'react';
 import { Icon } from '@/components/Icon';
-import { useT } from '@/i18n/client';
+import { useLocale, useT } from '@/i18n/client';
+import { formatBytes } from '@/i18n/format';
 import { useLabels } from '@/i18n/labels';
+import type { UiLocale } from '@/i18n/locales';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { useDoc, useStudio } from '../context';
 import {
@@ -788,14 +790,19 @@ function Hotspots({ scene }: { scene: Scene }) {
 /** Warnings about a model that is heavier than the kind of scene can take. */
 export function budgetWarnings(
   t: Translate,
+  locale: UiLocale,
   scene: Pick<Scene, 'preset' | 'mobile'>,
   model: { size: number; triangles?: number },
 ): string[] {
   const b = SCENE_ASSET_BUDGET[scene.preset];
   const out: string[] = [];
-  const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)}MB`;
   if (model.size > b.maxBytes)
-    out.push(t('editor.scene.budget.size', { size: mb(model.size), max: mb(b.maxBytes) }));
+    out.push(
+      t('editor.scene.budget.size', {
+        size: formatBytes(model.size, locale),
+        max: formatBytes(b.maxBytes, locale),
+      }),
+    );
   if (model.triangles !== undefined) {
     const phone = scene.mobile?.quality === 'low' ? b.mobileMaxTriangles / 2 : b.mobileMaxTriangles;
     const over = (key: MessageKey, max: number) =>
@@ -812,13 +819,14 @@ export function budgetWarnings(
 /** The file a scene is built around, its animation and what it costs to load. */
 export function ModelFields({ scene }: { scene: Scene }) {
   const t = useT();
+  const locale = useLocale();
   const { canEdit } = useStudio();
   const edit = useSceneEdit();
   const { assets } = useLibrary('model');
   const item = assets.find((a) => a.asset.id === scene.model?.asset.assetId);
   const info = item?.version.details?.model;
   const warnings = item
-    ? budgetWarnings(t, scene, { size: item.version.size, triangles: info?.triangles })
+    ? budgetWarnings(t, locale, scene, { size: item.version.size, triangles: info?.triangles })
     : [];
   const clips = info?.animations ?? [];
   const animation = scene.model?.animation;

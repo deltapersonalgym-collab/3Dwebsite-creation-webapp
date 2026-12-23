@@ -14,7 +14,7 @@ export const errors = defineMessages({
     unauthorized: 'ログインが必要です',
     forbidden: 'この操作を行う権限がありません',
     not_found: '見つかりません',
-    rate_limited: '試行回数が上限に達しました。{seconds}秒後に再試行してください',
+    rate_limited: '回数の上限に達しました。{wait}後にもう一度お試しください',
     too_large: 'リクエストが大きすぎます',
     invalid_credentials: 'メールアドレスまたはパスワードが正しくありません',
     wrong_password: 'パスワードが違います',
@@ -94,7 +94,7 @@ export const errors = defineMessages({
     plan_limit_members:
       '{plan} プランのメンバーは、招待中を含めて{max}人までです。招待を取り消すか、メンバーを外すと、空きができます。',
     plan_limit_storageMb:
-      'このファイルを加えると、{plan} プランの保存容量（{max}MB）を超えます。使っていない素材を削除すると、空きができます。',
+      'このファイルを加えると、{plan} プランの保存容量（{max}）を超えます。使っていない素材を削除すると、空きができます。',
     plan_limit_languages: '{plan} プランでは、1つのサイトで使える言語は{max}つまでです。',
     plan_feature_removeBadge:
       '{plan} プランでは、公開サイトの「Made with voxigon」の表示を外せません。',
@@ -141,7 +141,7 @@ export const errors = defineMessages({
       'Webhook の URL を確かめてください。https:// で始まり、インターネットから開けるアドレスを指定できます',
     // Files (lib/files). The server builds its Japanese message from these entries too (i18n-errors.ts)
     file_empty: '空のファイルです',
-    file_too_large: 'ファイルが大きすぎます（上限 {max}MB）',
+    file_too_large: 'ファイルが大きすぎます（上限 {max} MB）',
     file_type:
       '対応していない、または安全でない形式のファイルです（PNG・JPEG・WebP・AVIF・GIF・SVG・GLB・MP4・PDF・WOFF2 に対応）',
     file_glb_format: 'GLBファイルを読み込めません：GLB形式ではありません',
@@ -163,7 +163,7 @@ export const errors = defineMessages({
     unauthorized: 'Please log in.',
     forbidden: 'You do not have permission to do this.',
     not_found: 'Not found.',
-    rate_limited: 'Too many attempts. Please try again in {seconds} seconds.',
+    rate_limited: 'You have reached the limit for now. Try again in {wait}.',
     too_large: 'The request is too large.',
     invalid_credentials: 'The email or password is incorrect.',
     wrong_password: 'The password is incorrect.',
@@ -240,7 +240,7 @@ export const errors = defineMessages({
     plan_limit_members:
       'The {plan} plan includes {max, plural, one {# member} other {# members}}, open invitations included. Revoke an invitation or remove a member to make room.',
     plan_limit_storageMb:
-      'This file would exceed the {max} MB of storage in the {plan} plan. Delete assets you no longer use to make room.',
+      'This file would exceed the {max} of storage in the {plan} plan. Delete assets you no longer use to make room.',
     plan_limit_languages:
       'On the {plan} plan, a site can have {max, plural, one {# language} other {# languages}}.',
     plan_feature_removeBadge:
@@ -313,7 +313,7 @@ export const errors = defineMessages({
     unauthorized: '로그인이 필요합니다.',
     forbidden: '이 작업을 할 권한이 없습니다.',
     not_found: '찾을 수 없습니다.',
-    rate_limited: '시도 횟수가 한도에 도달했습니다. {seconds}초 후에 다시 시도해 주세요.',
+    rate_limited: '횟수 한도에 도달했습니다. {wait} 후에 다시 시도해 주세요.',
     too_large: '요청이 너무 큽니다.',
     invalid_credentials: '이메일 또는 비밀번호가 올바르지 않습니다.',
     wrong_password: '비밀번호가 올바르지 않습니다.',
@@ -389,7 +389,7 @@ export const errors = defineMessages({
     plan_limit_members:
       '{plan} 요금제의 멤버는 초대 중인 사람을 포함해 {max}명까지입니다. 초대를 취소하거나 멤버를 제외하면 자리가 생깁니다.',
     plan_limit_storageMb:
-      '이 파일을 추가하면 {plan} 요금제의 저장 용량({max}MB)을 넘습니다. 사용하지 않는 소재를 삭제하면 자리가 생깁니다.',
+      '이 파일을 추가하면 {plan} 요금제의 저장 용량({max})을 넘습니다. 사용하지 않는 소재를 삭제하면 자리가 생깁니다.',
     plan_limit_languages:
       '{plan} 요금제에서는 사이트 하나에 언어를 {max}개까지 사용할 수 있습니다.',
     plan_feature_removeBadge:

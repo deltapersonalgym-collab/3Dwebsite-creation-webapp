@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, interpolate } from './format';
+import { formatBytes, formatStorage, formatWait, interpolate } from './format';
 
 describe('formatBytes', () => {
   it('uses the unit that suits the size', () => {
@@ -7,6 +7,27 @@ describe('formatBytes', () => {
     expect(formatBytes(48 * 1024, 'ja')).toBe('48 KB');
     expect(formatBytes(2.44 * 1024 * 1024, 'ja')).toBe('2.4 MB');
     expect(formatBytes(311.7 * 1024 * 1024, 'en')).toBe('312 MB');
+  });
+});
+
+describe('formatStorage', () => {
+  it('counts as the plans do, and shows by how much a limit is exceeded', () => {
+    expect(formatStorage(500, 'ja')).toBe('500 MB');
+    expect(formatStorage(5_000, 'ja')).toBe('5 GB');
+    expect(formatStorage(5_020, 'en')).toBe('5.02 GB');
+    expect(formatStorage(1_000_000, 'ko')).toBe('1,000GB');
+  });
+});
+
+describe('formatWait', () => {
+  it('names a time in the unit that people would use, rounded up', () => {
+    expect(formatWait(0.2, 'ja')).toBe('1秒');
+    expect(formatWait(45, 'ja')).toBe('45秒');
+    expect(formatWait(601, 'ja')).toBe('11分');
+    expect(formatWait(60 * 60, 'en')).toBe('60 minutes');
+    expect(formatWait(86_400, 'en')).toBe('24 hours');
+    expect(formatWait(1, 'en')).toBe('1 second');
+    expect(formatWait(86_000, 'ko')).toBe('24시간');
   });
 });
 
