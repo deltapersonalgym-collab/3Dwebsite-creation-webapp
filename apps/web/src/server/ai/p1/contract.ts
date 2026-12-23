@@ -29,6 +29,7 @@ import {
   type OwnerName,
   type PageRef,
   type Prohibition,
+  type PutPart,
   type SectionKind,
   type Trend,
 } from './edit-request';
@@ -486,6 +487,12 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'unresolved_field',
       question: unresolvedQuestion(['form'], [])[input.responseLocale],
     };
+  // Something goes to a place by a verb that wasn't read. Where the place is a section of the site, no other question comes first
+  const addOrChange = intent.unclearPut && {
+    reason: 'add_or_change',
+    question: addOrChangeQuestion(intent.unclearPut)[input.responseLocale],
+  };
+  if (addOrChange && intent.unreadName) return addOrChange;
   if (intent.unreadName) {
     // The section is named, but not as the one to change ("お客様の声が長いので、見出しを短くして"): only its selection makes that clear
     const name = intent.unreadName;
@@ -527,6 +534,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'create_binding_unresolved',
       question: createBindingQuestion()[input.responseLocale],
     };
+  if (addOrChange) return addOrChange;
   // Everything the request lists as added is in the contract, or is asked about: a part is never dropped from the list
   if (intent.additions.length && !additionsKept(intent, r.contract))
     return {
@@ -2369,7 +2377,9 @@ function sectionsNamed(pool: Comp[], o: OwnerName, doc: SiteDocument): Comp[] {
   const name = nameKey(o.name);
   const said = nameKey(o.said);
   const heads = pool.map((c) => ({ c, head: nameKey(headingOf(c)) }));
-  const whole = heads.filter((x) => hasName(said, x.head, true));
+  const whole = heads.filter((x) =>
+    o.first ? !!x.head && ` ${name} `.startsWith(` ${x.head} `) : hasName(said, x.head, true),
+  );
   if (whole.length) {
     const longest = Math.max(...whole.map((x) => x.head.length));
     return whole.filter((x) => x.head.length === longest).map((x) => x.c);
@@ -2903,6 +2913,23 @@ function ownerQuestion(o: NonNullable<EditIntent['unclearOwner']>): Record<Loc, 
     ja: `依頼の${part('ja')}が、追加する部品のものか、今ある部品のものか決まりません。追加する部品のものなら 1 つの文で（例：${made.ja}）、今ある部品のものなら部品の名前を付けて（例：メインビジュアルの${part('ja')}を…に変えて）、もう一度依頼してください。`,
     en: `It isn't clear whether the ${part('en')} belongs to the new section or to one that is already there. For the new section, say it in one sentence (for example: ${made.en}). For an existing section, name it (for example: Change the hero ${part('en')} to …). Then ask again.`,
     ko: `요청의 ${part('ko')}이(가) 새로 추가할 섹션의 것인지, 지금 있는 섹션의 것인지 정할 수 없습니다. 새 섹션의 것이면 한 문장으로(예: ${made.ko}), 지금 있는 섹션의 것이면 섹션 이름을 붙여서(예: 메인 비주얼의 ${part('ko')}을(를) …로 바꿔 주세요) 다시 요청해 주세요.`,
+  };
+}
+
+/** A part or a quoted text goes somewhere, and it isn't clear whether it is new */
+function addOrChangeQuestion(what: PutPart): Record<Loc, string> {
+  if (what === 'wording')
+    return {
+      ja: 'かっこの中の文言を、新しい項目として追加するのか、今ある文言と入れ替えるのかが読み取れませんでした。「「…」という項目を追加して」や「見出しを「…」に変えて」のように書いて、もう一度依頼してください。',
+      en: 'It isn\'t clear whether the quoted text is for a new item or replaces wording that is already there. Write, for example, Add an item called "…", or Change the heading to "…", and ask again.',
+      ko: '따옴표 안의 문구를 새 항목으로 추가할지, 지금 있는 문구와 바꿀지 알 수 없습니다. "…"라는 항목을 추가해 주세요 또는 제목을 "…"로 바꿔 주세요처럼 적어서 다시 요청해 주세요.',
+    };
+  const part = (l: Loc) =>
+    what === 'cta' ? { ja: 'ボタン', en: 'button', ko: '버튼' }[l] : labels([what], l);
+  return {
+    ja: `依頼の${part('ja')}を、新しく追加するのか、今あるものを変えるのかが読み取れませんでした。新しく追加するなら「追加して」、今あるものを変えるなら「変えて」と書いて、もう一度依頼してください。`,
+    en: `It isn't clear whether the request adds something new (${part('en')}) or changes what is already there. Write "add" for something new or "change" for what is there, and ask again.`,
+    ko: `요청의 ${part('ko')}을(를) 새로 추가할지, 지금 있는 것을 바꿀지 알 수 없습니다. 새로 추가하려면 "추가해 주세요", 지금 있는 것을 바꾸려면 "바꿔 주세요"라고 적어서 다시 요청해 주세요.`,
   };
 }
 
@@ -4547,14 +4574,16 @@ export function selectionConflict(
   if (!ids.length || intent.addPage) return null;
   // 足す部品の種類は、これから作る部品で、選択と比べる対象ではない。項目の足し先・変える部品の種類は比べる（P1-C-001：
   // 「特長に画像を足して」で、選んだメインビジュアルに足さない）。向きの読めない種類は、契約で確かめる
-  const target = (c: EditIntent) =>
-    c.sectionTypes.filter(
+  const target = (c: EditIntent) => [
+    ...c.sectionTypes.filter(
       (t) =>
         !(
           c.structure.includes('add') &&
           (c.createdTypes.includes(t) || c.unresolvedSections.includes(t))
         ),
-    );
+    ),
+    ...c.ownerTypes,
+  ];
   const types = [
     ...new Set(intent.clauses.length ? intent.clauses.flatMap(target) : target(intent)),
   ];

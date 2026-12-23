@@ -1560,3 +1560,57 @@ describe("Round 13, feedback 4: the page limit behind a draft job's time limit",
     }
   });
 });
+
+/*
+ * Round 14 of the independent audit, through the same path. The tables of sentences are in ai/p1/contract.r14.test.ts.
+ */
+describe('Round 14, P1-C-007: a part that is put, made or needed in a named section', () => {
+  const VOICE = 'sec_voic000001';
+  /** The home page with a second list of cards, which has the name as its heading */
+  const voices = (heading: string) => () => {
+    const d = editFixtureDoc();
+    const home = d.pages[0]!;
+    const copy = structuredClone(home.sections.find((x) => x.id === FEAT)!);
+    copy.id = VOICE;
+    Object.assign(copy.props, {
+      heading,
+      items: [{ id: 'itm_voic000001', title: '既存の項目', body: '説明' }],
+    });
+    home.sections.push(copy);
+    return d;
+  };
+  const newItem = { id: 'itm_new0000001', title: '新しい項目', body: '説明' };
+  const into = (d: SiteDocument, id: string) =>
+    update(id, { items: [...(props(d, id).items as unknown[]), newItem] });
+  const TEXTS = [
+    ['ja', 'お客様の声', 'お客様の声に項目を入れて'],
+    ['en', 'Testimonials', 'Put an item in the Testimonials section'],
+    ['ko', '고객 후기', '고객 후기 섹션에 항목을 하나 만들어 주세요'],
+  ] as const;
+  cases(
+    TEXTS.map(([l, heading, instruction]): Case => {
+      const doc = voices(heading);
+      return {
+        name: `${l}: the item in the other list of the page`,
+        doc,
+        body: { instruction, scope: [`page:${HOME}`] },
+        wrong: out([into(doc(), FEAT)], `page:${HOME}`),
+        right: out([into(doc(), VOICE)], `page:${HOME}`),
+        delta: [P(VOICE, 'props.items[]')],
+      };
+    }),
+  );
+
+  it('the named place is not in the selection, or not on the site: asks without inference', async () => {
+    for (const [, heading, instruction] of TEXTS) {
+      await expectAsks({ instruction, scope: [`section:${FEAT}`] }, voices(heading)());
+      await expectAsks({ instruction, scope: [`page:${HOME}`] });
+    }
+    for (const instruction of [
+      'フッターにボタンを置いて',
+      'Put a button in the "Footer" section',
+      '버튼을 푸터에 놓아 주세요',
+    ])
+      await expectAsks({ instruction, scope: [`page:${HOME}`] });
+  });
+});

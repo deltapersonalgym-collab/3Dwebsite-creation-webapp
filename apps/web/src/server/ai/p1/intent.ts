@@ -70,6 +70,8 @@ export interface EditIntent {
   additions: Addition[];
   /** Something is to be added, but it wasn't read what */
   unreadAdd: boolean;
+  /** A part goes to a named place by a verb that wasn't read: to be added, or a change? */
+  unclearPut: EditRequest['unclearPut'];
   /** A part is pointed to by saying that it was added before */
   addedBefore: boolean;
   /** A part named right after a new section: of that section, or of an existing one? */
@@ -208,6 +210,7 @@ function intentOf(req: EditRequest): EditIntent {
     linkNames: req.linkNames,
     additions: req.additions,
     unreadAdd: req.unreadAdd,
+    unclearPut: req.unclearPut,
     addedBefore: req.addedBefore,
     unclearOwner: req.unclearOwner,
     modify: req.modify,
@@ -274,6 +277,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     linkNames: [],
     additions: [],
     unreadAdd: false,
+    unclearPut: null,
     addedBefore: false,
     unclearOwner: null,
     modify: [...modify],

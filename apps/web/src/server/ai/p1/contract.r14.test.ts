@@ -1,0 +1,758 @@
+import { Section, type SiteDocument } from '@mirai/site-schema';
+import { describe, expect, it } from 'vitest';
+import { editFixtureDoc } from '../fixtures';
+import type { InferenceProvider } from '../provider';
+import {
+  resolveEditContract,
+  resolvePageFocus,
+  selectionConflict,
+  typesUnderSelection,
+  type EditContract,
+} from './contract';
+import { runEditP1 } from './edit';
+import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
+
+/**
+ * Finite acceptance tables for round 14 of the independent audit: P1-C-007.
+ *
+ * The outputs go through runEditP1 with scripted inference and no database, like in contract.r13.test.ts: a wrong output is
+ * returned twice, so it must still fail after the one repair attempt.
+ *
+ * Invariant
+ * - P1-C-007: a request with another verb of adding ("put", "入れて", "달아") gets the contract of the same request with the add
+ *   verb, or a question. There is no third result. The matrix below checks it for every verb, place, part and selection.
+ *
+ * Only the development fixture and sentences written for this file are used.
+ */
+
+type Loc = 'ja' | 'en' | 'ko';
+type Doc = SiteDocument;
+type Props = Record<string, unknown>;
+type Output = [name: string, ops: unknown[]];
+const LANGS: Loc[] = ['ja', 'en', 'ko'];
+const HOME = 'pg_home000001';
+const CONT = 'pg_cont000001';
+const HERO = 'sec_hero000001';
+const FEAT = 'sec_feat000001';
+const TEXT = 'sec_text000001';
+const VOICE = 'sec_voic000001';
+const SERVICE = 'sec_serv000001';
+const ON_PAGE = `page:${HOME}`;
+const on = (id: string) => `section:${id}`;
+
+const props = (d: Doc, id: string) =>
+  d.pages.flatMap((p) => p.sections).find((s) => s.id === id)!.props as unknown as Props;
+
+async function run(doc: Doc, instruction: string, scope: string, ops: unknown[], loc: Loc) {
+  let calls = 0;
+  const provider: InferenceProvider = {
+    driver: 'scripted',
+    model: 'scripted',
+    revision: null,
+    simulated: true,
+    async complete() {
+      calls++;
+      return {
+        text: JSON.stringify({ status: 'ok', summary: 'ok', targets: [scope], ops }),
+        usage: { inputTokens: 1, outputTokens: 1 },
+        usageConfirmed: true,
+        latencyMs: 0,
+        finishReason: 'stop',
+      };
+    },
+  };
+  try {
+    const r = await runEditP1({
+      provider,
+      facts: [],
+      doc,
+      instruction,
+      scope: [scope],
+      contentLocale: loc,
+      responseLocale: loc,
+      maxTokens: 1000,
+      temperature: 0,
+    });
+    return { got: r.status as string, calls };
+  } catch (err) {
+    return { got: (err as { code?: string }).code ?? String(err), calls };
+  }
+}
+/** The right output is saved after one inference */
+async function accepts(doc: Doc, t: string, scope: string, right: unknown[], l: Loc) {
+  expect(await run(doc, t, scope, right, l), `${scope} ${t}`).toEqual({ got: 'applied', calls: 1 });
+}
+/** Every wrong output is refused, also after the repair attempt */
+async function rejects(doc: Doc, t: string, scope: string, wrong: Output[], l: Loc) {
+  for (const [name, ops] of wrong)
+    expect((await run(doc, t, scope, ops, l)).got, `${scope} ${t} <- ${name}`).toBe(
+      'ai_out_of_scope',
+    );
+}
+/** A question comes back before any inference, whatever the model would have said */
+async function asks(doc: Doc, t: string, scope: string, outputs: Output[], l: Loc) {
+  for (const [, ops] of outputs)
+    expect(await run(doc, t, scope, ops, l), `${scope} ${t}`).toEqual({
+      got: 'needs_input',
+      calls: 0,
+    });
+}
+
+const update = (sectionId: string, p: Props) => ({
+  op: 'update_section',
+  pageId: HOME,
+  sectionId,
+  changes: { props: p },
+});
+const newSection = {
+  op: 'add_section',
+  pageId: HOME,
+  section: {
+    id: 'sec_newfeat001',
+    type: 'features',
+    props: { heading: 'NEW', items: [{ id: 'itm_newfeat001', title: 'T', body: 'B' }] },
+  },
+};
+const item = (title = 'NEW') => ({ id: 'itm_new0000001', title, body: 'B' });
+const into = (d: Doc, id: string, ...items: unknown[]) =>
+  update(id, { items: [...((props(d, id).items as unknown[] | undefined) ?? []), ...items] });
+const cta = (label: string) => ({ label, action: { type: 'page', pageId: CONT } });
+const button = update(HERO, { secondaryCta: cta('NEW') });
+const picture = update(HERO, {
+  media: { asset: { assetId: '6f1f7a52-3c1b-4c0e-9f55-0a1b2c3d4e5f', version: 1 }, alt: 'NEW' },
+});
+
+const HEADINGS: Record<Loc, Record<'feat' | 'voice' | 'service' | 'about', string>> = {
+  ja: { feat: '特長', voice: 'お客様の声', service: 'サービス内容', about: '私たちについて' },
+  en: { feat: 'Features', voice: 'Testimonials', service: 'Our services', about: 'About us' },
+  ko: { feat: '특징', voice: '고객 후기', service: '서비스 안내', about: '회사 소개' },
+};
+/** The fixture with headings in the language of the request, and two more sections that have items */
+const rich = (l: Loc): Doc => {
+  const d = editFixtureDoc();
+  const home = d.pages.find((p) => p.id === HOME)!;
+  const like = home.sections.find((s) => s.id === FEAT)!;
+  props(d, FEAT).heading = HEADINGS[l].feat;
+  props(d, TEXT).heading = HEADINGS[l].about;
+  for (const [id, heading] of [
+    [VOICE, HEADINGS[l].voice],
+    [SERVICE, HEADINGS[l].service],
+  ] as const)
+    home.sections.push(
+      Section.parse({
+        ...structuredClone(like),
+        id,
+        props: {
+          ...structuredClone(like.props),
+          heading,
+          items: [{ id: `itm_${id.slice(4)}`, title: 'OLD', body: 'OLD' }],
+        },
+      }),
+    );
+  return d;
+};
+
+type Decision = { reason: string; question: string } | { contract: EditContract };
+/** What runEditP1 decides before the inference that edits, in the same order. Without a selection the search returns the page */
+function decide(
+  doc: Doc,
+  t: string,
+  scope: string | null,
+  l: Loc,
+  read = editIntent(t, doc),
+): Decision {
+  const userScope = scope ? [scope] : null;
+  const mismatch = selectionConflict(read, userScope, doc, l);
+  if (mismatch) return mismatch;
+  const intent = scope?.startsWith('section:')
+    ? { ...read, sectionTypes: typesUnderSelection(read) }
+    : read;
+  const both = conflictQuestion(intent, { focus: userScope ?? [], doc, responseLocale: l });
+  if (both) return { reason: 'conflict', question: both };
+  const located = userScope ?? (intent.addPage ? ['pages'] : [ON_PAGE]);
+  const page = resolvePageFocus(intent, { userScope, focus: located, doc, responseLocale: l });
+  if ('question' in page) return page;
+  const input = { userScope, allowedPaths: null, focus: page.focus ?? located, doc };
+  const unclear = clarifyQuestion(intent, { ...input, responseLocale: l });
+  if (unclear) return { reason: 'clarify', question: unclear };
+  return resolveEditContract(intent, { ...input, located, responseLocale: l, contentLocale: l });
+}
+const asked = (d: Decision): d is { reason: string; question: string } => 'question' in d;
+
+describe('P1-C-007: a part that goes to a named place', () => {
+  const NOWHERE: Output[] = [
+    ['a button in the hero', [button]],
+    ['a picture in the hero', [picture]],
+    ['an item in the features', [into(editFixtureDoc(), FEAT, item())]],
+  ];
+
+  describe('the place cannot get the part, or no section has the name: it asks', () => {
+    const TEXTS: Record<Loc, string[]> = {
+      ja: [
+        '私たちについてにボタンを入れて',
+        '私たちについてに項目を入れて',
+        '私たちについてに画像を入れて',
+        '「フッター」の部品にボタンを入れて',
+        '「お客様の声」の部品に項目を入れて',
+        'フッターにボタンを置いて',
+        'チームの部品に項目を作って',
+        'ボタンをフッターに付けて',
+        'フッターにボタンがほしいです',
+      ],
+      en: [
+        'Put a button in the "Footer" section',
+        'Put an item in the "Testimonials" section',
+        'Put a button in the About us section',
+        'Put a button into About us',
+        'Put a button in About us',
+        'Put a button in footer',
+        'Place an image in our team',
+        'Create an item in the team section',
+        'Give the footer a button',
+        'The footer needs a button',
+        'I want a button in the footer',
+        'There should be a button in the footer',
+        'A button should be placed in the footer',
+        'Have a button in the footer',
+      ],
+      ko: [
+        '"푸터" 섹션에 버튼을 넣어 주세요',
+        '"고객 후기" 섹션에 항목을 넣어 주세요',
+        '회사 소개에 버튼을 달아 주세요',
+        '회사 소개에 항목을 만들어 주세요',
+        '회사 소개에 이미지를 넣어 주세요',
+        '버튼을 푸터에 놓아 주세요',
+        '푸터에 버튼이 필요해요',
+        '푸터에 버튼이 있으면 좋겠어요',
+      ],
+    };
+    for (const l of LANGS)
+      for (const t of TEXTS[l])
+        it(`${l}: "${t}"`, async () => {
+          for (const scope of [ON_PAGE, on(HERO), on(FEAT)])
+            await asks(editFixtureDoc(), t, scope, NOWHERE, l);
+        });
+  });
+
+  describe('a section has the name as its heading: only that section gets the part', () => {
+    const TEXTS: Record<Loc, string[]> = {
+      ja: [
+        'お客様の声に項目を入れて',
+        '「お客様の声」の部品に項目を入れて',
+        'お客様の声に項目を1つ置いて',
+        'お客様の声へ項目を付けて',
+        '項目をお客様の声に入れて',
+        'お客様の声に項目が必要です',
+      ],
+      en: [
+        'Put an item in the Testimonials section',
+        'Put an item into Testimonials',
+        'Put an item in Testimonials',
+        'Put an item in the "Testimonials" section',
+        'Put an item on the testimonials',
+        'Give the testimonials section an item',
+        'The testimonials section needs another item',
+        'Could we have an item in the testimonials?',
+        "I'd like to put an item in the testimonials",
+      ],
+      ko: [
+        '고객 후기에 항목을 넣어 주세요',
+        '"고객 후기" 섹션에 항목을 넣어 주세요',
+        '고객 후기 섹션에 항목을 하나 만들어 주세요',
+        '항목을 고객 후기에 달아 주세요',
+        '고객 후기에 항목이 있으면 좋겠어요',
+      ],
+    };
+    for (const l of LANGS)
+      for (const t of TEXTS[l])
+        it(`${l}: "${t}"`, async () => {
+          const doc = rich(l);
+          const right = [into(doc, VOICE, item())];
+          const elsewhere: Output[] = [
+            ['an item in the features', [into(doc, FEAT, item())]],
+            ['an item in the services', [into(doc, SERVICE, item())]],
+          ];
+          for (const scope of [ON_PAGE, on(VOICE)]) {
+            await accepts(doc, t, scope, right, l);
+            await rejects(doc, t, scope, [...elsewhere, ['a new section', [newSection]]], l);
+          }
+          for (const scope of [on(FEAT), on(HERO)])
+            await asks(doc, t, scope, [['the named section', right], ...elsewhere], l);
+        });
+  });
+
+  // ---- The matrix ----
+
+  /** `add`: the same request with the add verb. `known`: the verb is read like the add verb */
+  interface Row {
+    t: string;
+    add: string;
+    known: boolean;
+  }
+  type Pattern<V> = (name: string, part: string, verb: V) => string;
+  interface Grammar<V> {
+    /** Sections by their heading, by their type, and names that no section has */
+    names: string[];
+    parts: string[];
+    add: V;
+    verbs: V[];
+    /** Verbs that the parser doesn't know, or that can also mean a change */
+    others: V[];
+    basic: Pattern<V>;
+    patterns: Pattern<V>[];
+    negative: Pattern<V>[];
+    /** Whole sentences and the add form of each */
+    pairs: Pattern<V>[];
+  }
+
+  interface Ja {
+    te: string;
+    i: string;
+    dict: string;
+    nai: string;
+  }
+  const suru = (noun: string): Ja => ({
+    te: `${noun}して`,
+    i: `${noun}し`,
+    dict: `${noun}する`,
+    nai: `${noun}しない`,
+  });
+  const eru = (stem: string): Ja => ({
+    te: `${stem}て`,
+    i: stem,
+    dict: `${stem}る`,
+    nai: `${stem}ない`,
+  });
+  const ja: Grammar<Ja> = {
+    names: [
+      'お客様の声',
+      '「お客様の声」の部品',
+      '私たちについて',
+      '「フッター」の部品',
+      'チーム',
+      '特長の部品',
+      'メインビジュアル',
+    ],
+    parts: ['項目', 'ボタン', '画像', '「保証あり」', '「保証あり」という項目', '3D'],
+    add: suru('追加'),
+    verbs: [
+      ...['入れ', '付け', 'つけ', '設け', '載せ', 'のせ', '加え', '添え', '並べ', '据え'].map(eru),
+      ...['取り付け', '貼り付け'].map(eru),
+      ...['作成', '新設', '増設', '設置', '挿入', '用意', '導入', '実装', '搭載', '登録'].map(suru),
+      ...['配置', '掲載', '記載', '設定'].map(suru),
+      { te: '置いて', i: '置き', dict: '置く', nai: '置かない' },
+      { te: '作って', i: '作り', dict: '作る', nai: '作らない' },
+      { te: '貼って', i: '貼り', dict: '貼る', nai: '貼らない' },
+      { te: '書いて', i: '書き', dict: '書く', nai: '書かない' },
+      { te: '足して', i: '足し', dict: '足す', nai: '足さない' },
+      { te: '増やして', i: '増やし', dict: '増やす', nai: '増やさない' },
+      { te: '出して', i: '出し', dict: '出す', nai: '出さない' },
+      { te: '埋め込んで', i: '埋め込み', dict: '埋め込む', nai: '埋め込まない' },
+    ],
+    others: [
+      suru('表示'),
+      suru('アップ'),
+      ...['くっつけ', '立て', '登場させ'].map(eru),
+      { te: '仕込んで', i: '仕込み', dict: '仕込む', nai: '仕込まない' },
+      { te: '生やして', i: '生やし', dict: '生やす', nai: '生やさない' },
+      { te: '持ってきて', i: '持ってき', dict: '持ってくる', nai: '持ってこない' },
+    ],
+    basic: (n, p, v) => `${n}に${p}を${v.te}`,
+    patterns: [
+      (n, p, v) => `${n}に${p}を${v.te}ください`,
+      (n, p, v) => `${n}に${p}を${v.te}ほしい`,
+      (n, p, v) => `${n}に${p}を${v.te}もらえますか`,
+      (n, p, v) => `${n}に${p}を${v.i}たいです`,
+      (n, p, v) => `${n}に${p}を${v.i}ましょう`,
+      (n, p, v) => `${n}に${p}を${v.dict}`,
+      (n, p, v) => `${p}を${n}に${v.te}`,
+      (n, p, v) => `${n}には${p}を${v.te}`,
+      (n, p, v) => `${n}にも${p}を${v.te}`,
+      (n, p, v) => `${n}へ${p}を${v.te}`,
+      (n, p, v) => `${n}の中に${p}を${v.te}`,
+      (n, p, v) => `${n}に、${p}を${v.te}`,
+      (n, p, v) => `${n}に${p}を1つ${v.te}`,
+      (n, p, v) => `${n}に新しい${p}を${v.te}`,
+      (n, p, v) => `見出しを短くして、${n}に${p}を${v.te}`,
+      (n, p, v) => `${n}に${p}を${v.te}、見出しを短くして`,
+    ],
+    negative: [
+      (n, p, v) => `${n}に${p}を${v.nai}で、見出しを短くして`,
+      (_n, p, v) => `${p}は${v.nai}で、見出しを短くして`,
+    ],
+    pairs: [
+      (n, p) => `${n}に${p}がほしい`,
+      (n, p) => `${n}に${p}が必要です`,
+      (n, p) => `${n}に${p}があるといいです`,
+    ],
+  };
+
+  const cap = (x: string) => x[0]!.toUpperCase() + x.slice(1);
+  const en: Grammar<string> = {
+    names: [
+      'the testimonials section',
+      'Testimonials',
+      'About us',
+      'the "Footer" section',
+      'the team section',
+      'the features section',
+      'the hero section',
+    ],
+    parts: [
+      'an item',
+      'a button',
+      'an image',
+      '"Warranty"',
+      'an item called "Warranty"',
+      'a 3D scene',
+    ],
+    add: 'add',
+    verbs: [
+      ...['insert', 'put', 'place', 'include', 'create', 'build', 'generate', 'attach', 'install'],
+      ...['embed', 'introduce', 'set up', 'mount', 'stick', 'pop', 'position', 'provide', 'make'],
+    ],
+    others: [
+      ...['write', 'show', 'display', 'feature', 'throw', 'slap', 'bring', 'incorporate', 'upload'],
+      ...['post', 'plug', 'slot', 'fit', 'squeeze', 'hang', 'integrate'],
+    ],
+    basic: (n, p, v) => `${cap(v)} ${p} in ${n}`,
+    patterns: [
+      (n, p, v) => `${cap(v)} ${p} into ${n}`,
+      (n, p, v) => `${cap(v)} ${p} to ${n}`,
+      (n, p, v) => `${cap(v)} ${p} at the end of ${n}`,
+      (n, p, v) => `In ${n}, ${v} ${p}`,
+      (n, p, v) => `Please ${v} ${p} in ${n}`,
+      (n, p, v) => `Could you ${v} ${p} in ${n}?`,
+      (n, p, v) => `I'd like to ${v} ${p} in ${n}`,
+      (n, p, v) => `We should ${v} ${p} in ${n}`,
+      (n, p, v) => `Shorten the heading and ${v} ${p} in ${n}`,
+      (n, p, v) => `${cap(v)} ${p} in ${n} and shorten the heading`,
+    ],
+    negative: [
+      (n, p, v) => `Don't ${v} ${p} in ${n}, just shorten the heading`,
+      (_n, p, v) => `Don't ${v} ${p}, just shorten the heading`,
+    ],
+    pairs: [
+      (n, p) => `Give ${n} ${p}`,
+      (n, p) => `${cap(n)} needs ${p}`,
+      (n, p) => `${cap(n)} should have ${p}`,
+      (n, p) => `I want ${p} in ${n}`,
+      (n, p) => `We need ${p} in ${n}`,
+      (n, p) => `There should be ${p} in ${n}`,
+      (n, p) => `Could we have ${p} in ${n}?`,
+      (n, p) => `How about putting ${p} in ${n}?`,
+      (n, p) => `${cap(p)} should be placed in ${n}`,
+      (n, p) => `Put ${p} on ${n}`,
+    ],
+  };
+
+  interface Ko {
+    hae: string;
+    ha: string;
+  }
+  const hada = (noun: string): Ko => ({ hae: `${noun}해`, ha: `${noun}하` });
+  const ko: Grammar<Ko> = {
+    names: [
+      '고객 후기',
+      '"고객 후기" 섹션',
+      '회사 소개',
+      '"푸터" 섹션',
+      '팀 섹션',
+      '특징 섹션',
+      '히어로 섹션',
+    ],
+    parts: ['항목', '버튼', '이미지', '"보증 포함"', '"보증 포함"이라는 항목', '3D'],
+    add: hada('추가'),
+    verbs: [
+      ...['삽입', '설치', '생성', '신설', '마련', '등록', '준비', '도입', '부착', '첨부'].map(hada),
+      ...['배치', '게재', '구성', '설정'].map(hada),
+      { hae: '넣어', ha: '넣' },
+      { hae: '더해', ha: '더하' },
+      { hae: '만들어', ha: '만들' },
+      { hae: '달아', ha: '달' },
+      { hae: '붙여', ha: '붙이' },
+      { hae: '늘려', ha: '늘리' },
+      { hae: '놓아', ha: '놓' },
+      { hae: '올려', ha: '올리' },
+      { hae: '적어', ha: '적' },
+      { hae: '심어', ha: '심' },
+      { hae: '끼워', ha: '끼우' },
+      { hae: '세워', ha: '세우' },
+    ],
+    others: [hada('표시'), { hae: '내', ha: '내' }, { hae: '띄워', ha: '띄우' }],
+    basic: (n, p, v) => `${n}에 ${p}을 ${v.hae} 주세요`,
+    patterns: [
+      (n, p, v) => `${n}에 ${p}을 ${v.hae}줘`,
+      (n, p, v) => `${n}에 ${p}을 ${v.ha}고 싶어요`,
+      (n, p, v) => `${p}을 ${n}에 ${v.hae} 주세요`,
+      (n, p, v) => `${n}에도 ${p}을 ${v.hae} 주세요`,
+      (n, p, v) => `${n} 안에 ${p}을 ${v.hae} 주세요`,
+      (n, p, v) => `${n}에 ${p}을 하나 ${v.hae} 주세요`,
+      (n, p, v) => `${n}에 새 ${p}을 ${v.hae} 주세요`,
+      (n, p, v) => `제목을 짧게 하고 ${n}에 ${p}을 ${v.hae} 주세요`,
+      (n, p, v) => `${n}에 ${p}을 ${v.ha}고 제목을 짧게 해 주세요`,
+    ],
+    negative: [
+      (n, p, v) => `${n}에 ${p}을 ${v.ha}지 말고 제목을 짧게 해 주세요`,
+      (_n, p, v) => `${p}은 ${v.ha}지 말고 제목을 짧게 해 주세요`,
+    ],
+    pairs: [
+      (n, p) => `${n}에 ${p}이 필요해요`,
+      (n, p) => `${n}에 ${p}을 원해요`,
+      (n, p) => `${n}에 ${p}이 있으면 좋겠어요`,
+    ],
+  };
+
+  function rowsOf<V>(g: Grammar<V>): { every: Row[]; patterns: Row[]; negative: Row[] } {
+    const cross = (forms: Pattern<V>[], names: string[], parts: string[], verbs: V[]): Row[] =>
+      forms.flatMap((form) =>
+        names.flatMap((n) =>
+          parts.flatMap((p) =>
+            verbs.map((v) => ({
+              t: form(n, p, v),
+              add: form(n, p, g.add),
+              known: g.verbs.includes(v),
+            })),
+          ),
+        ),
+      );
+    // Four verbs stand for the others in the sentence patterns: the first ones, the last one, and one that isn't known
+    const some = [g.verbs[0]!, g.verbs[1]!, g.verbs.at(-1)!, g.others.at(-1)!];
+    const [names, parts] = [g.names.slice(0, 4), g.parts.slice(0, 4)];
+    return {
+      every: [
+        ...cross([g.basic], g.names, g.parts, [...g.verbs, ...g.others]),
+        ...cross(g.pairs, g.names, g.parts, [g.add]).map((r, i) => ({
+          ...r,
+          add: cross(
+            g.pairs.map(() => g.basic),
+            g.names,
+            g.parts,
+            [g.add],
+          )[i]!.t,
+          known: true,
+        })),
+      ],
+      patterns: cross(g.patterns, names, parts, some),
+      negative: cross(g.negative, names, parts, some),
+    };
+  }
+  const ROWS = { ja: rowsOf(ja), en: rowsOf(en), ko: rowsOf(ko) };
+
+  /** The rows of the matrix whose result is neither the contract of the add form nor a question, and how many got a contract */
+  function check(
+    l: Loc,
+    site: Doc,
+    rows: Row[],
+    scopes: (string | null)[],
+    key: (c: EditContract) => unknown,
+  ) {
+    const wrong: string[] = [];
+    const lost: string[] = [];
+    let [count, contracts] = [0, 0];
+    const all = (t: string) => {
+      const read = editIntent(t, site);
+      return scopes.map((scope) => decide(site, t, scope, l, read));
+    };
+    const adds = new Map<string, Decision[]>();
+    for (const { t, add, known } of rows) {
+      const wanted = adds.get(add) ?? all(add);
+      adds.set(add, wanted);
+      for (const [i, got] of all(t).entries()) {
+        const [scope, want] = [scopes[i], wanted[i]!];
+        count++;
+        if (asked(got)) {
+          if (known && !asked(want)) lost.push(`${scope} ${t}: ${got.reason}`);
+          continue;
+        }
+        contracts++;
+        if (asked(want) || JSON.stringify(key(got.contract)) !== JSON.stringify(key(want.contract)))
+          wrong.push(`${scope} ${t}: ${asked(want) ? want.reason : 'another contract'}`);
+      }
+    }
+    return { wrong, lost, count, contracts };
+  }
+
+  describe('another verb of adding gives the contract of the add verb, or a question', () => {
+    const ALL = [ON_PAGE, on(HERO), on(FEAT), null];
+    const TWO = [ON_PAGE, on(FEAT)];
+    const whole = (c: EditContract) => c;
+
+    it.each(LANGS)('%s: every verb with every place and part', (l) => {
+      const { wrong, lost, count, contracts } = check(l, rich(l), ROWS[l].every, ALL, whole);
+      expect(contracts).toBeGreaterThan(400);
+      expect(wrong).toEqual([]);
+      // A verb that is read like the add verb doesn't ask where "add" is clear
+      expect(lost).toEqual([]);
+      expect(count).toBe({ ja: 7560, en: 7392, ko: 5376 }[l]);
+    });
+
+    it.each(LANGS)('%s: on a site without these sections', (l) => {
+      const rows = ROWS[l].every.filter((_r, i) => i % 3 === 0);
+      const { wrong, lost, count } = check(l, editFixtureDoc(), rows, TWO, whole);
+      expect(wrong).toEqual([]);
+      expect(lost).toEqual([]);
+      expect(count).toBe({ ja: 1260, en: 1232, ko: 896 }[l]);
+    });
+
+    it.each(LANGS)('%s: every form of the sentence', (l) => {
+      const { wrong, lost, count } = check(l, rich(l), ROWS[l].patterns, TWO, whole);
+      expect(wrong).toEqual([]);
+      expect(lost).toEqual([]);
+      expect(count).toBe({ ja: 2048, en: 1280, ko: 1152 }[l]);
+    });
+
+    it.each(LANGS)('%s: what must not be added', (l) => {
+      const rows = (known: boolean) => ROWS[l].negative.filter((r) => r.known === known);
+      const same = check(l, rich(l), rows(true), TWO, whole);
+      // The part of a verb that isn't known is kept as it is. That allows nothing more
+      const allowed = (c: EditContract) => [c.permit, c.membership, c.presence];
+      const kept = check(l, rich(l), rows(false), TWO, allowed);
+      expect([...same.wrong, ...kept.wrong]).toEqual([]);
+      expect(same.count + kept.count).toBe(256);
+    });
+
+    it.each(LANGS)('%s: the matrix decides like runEditP1', async (l) => {
+      const doc = rich(l);
+      const some = ROWS[l].every.filter((_r, i) => i % 41 === 0);
+      expect(some.length).toBeGreaterThan(30);
+      for (const { t } of some)
+        for (const scope of TWO)
+          expect(
+            await run(doc, t, scope, [button], l).then((r) => r.calls === 0),
+            `${scope} ${t}`,
+          ).toBe(asked(decide(doc, t, scope, l)));
+    });
+  });
+
+  it('the type of the named place alone is enough to see that another section is selected', () => {
+    const doc = rich('ja');
+    const read = editIntent('メインビジュアルにボタンを置いて', doc);
+    const owned = { ...read, sectionTypes: [], ownerTypes: ['hero' as const], clauses: [] };
+    expect(selectionConflict(owned, [on(FEAT)], doc, 'ja')).not.toBeNull();
+    expect(selectionConflict(owned, [on(HERO)], doc, 'ja')).toBeNull();
+    expect(selectionConflict(owned, [ON_PAGE], doc, 'ja')).toBeNull();
+  });
+
+  it('a verb that is not known: it asks whether the part is new', () => {
+    const TEXTS: Record<Loc, [string, RegExp][]> = {
+      ja: [
+        ['フッターにボタンを仕込んで', /ボタン.*新しく追加.*今あるものを変える/],
+        ['お客様の声に項目を生やして', /項目.*新しく追加.*今あるものを変える/],
+        ['お客様の声に「保証あり」を仕込んで', /かっこの中の文言.*新しい項目.*今ある文言/],
+      ],
+      en: [
+        ['Please throw a button in the hero section', /something new \(.*button.*\) or changes/i],
+        ['Shorten the heading and slap an item in the testimonials section', /item/i],
+        ['Drop a button in the hero section', /button/i],
+        ['Please throw "Warranty" in the testimonials section', /quoted text is for a new item/],
+      ],
+      ko: [
+        ['푸터에 버튼을 띄워 주세요', /버튼/],
+        ['고객 후기에 항목을 표시하고 제목을 짧게 해 주세요', /항목/],
+      ],
+    };
+    for (const l of LANGS)
+      for (const [t, text] of TEXTS[l]) {
+        const d = decide(rich(l), t, ON_PAGE, l);
+        expect(d, t).toMatchObject({ reason: 'add_or_change' });
+        expect(asked(d) && d.question, t).toMatch(text);
+      }
+  });
+
+  describe('controls: what the same words mean elsewhere', () => {
+    const heading = (id: string, text: string) => update(id, { heading: text });
+    const label = (text: string) => update(HERO, { primaryCta: cta(text) });
+
+    it('a value that is set, shown or written into a field stays a change of the field', async () => {
+      for (const [l, t, right] of [
+        ['ja', '見出しを「春の新作」に設定して', heading(HERO, '春の新作')],
+        ['ja', 'ボタンを「購入」に設定して', label('購入')],
+        ['ja', '見出しに「春の新作」と書いて', heading(HERO, '春の新作')],
+        ['en', 'Use "Buy now" for the button', label('Buy now')],
+        ['en', 'Have the heading say "Spring"', heading(HERO, 'Spring')],
+        ['ko', '제목을 "봄 신상품"으로 설정해 주세요', heading(HERO, '봄 신상품')],
+      ] as const) {
+        await accepts(rich(l), t, ON_PAGE, [right], l);
+        await rejects(rich(l), t, ON_PAGE, [['a second button', [button]]], l);
+      }
+    });
+
+    it('what is there is described or arranged: nothing is added', async () => {
+      for (const [l, t] of [
+        ['ja', '特長に「軽さ」と書いてありますが、見出しを短くして'],
+        ['ja', '項目を2列に配置して'],
+        ['en', 'Give the heading more space'],
+        ['ko', '항목을 2열로 배치해 주세요'],
+      ] as const)
+        await rejects(rich(l), t, on(FEAT), [['an item', [into(rich(l), FEAT, item())]]], l);
+    });
+
+    it('a text that is not wanted is not the new heading', async () => {
+      for (const [l, t] of [
+        ['ja', '「保証あり」は入れないで見出しを短くして'],
+        ['ko', '"보증 포함"은 넣지 말고 제목을 짧게 해 주세요'],
+      ] as const)
+        await accepts(rich(l), t, on(FEAT), [heading(FEAT, 'NEW')], l);
+    });
+
+    it('a side of the page is no place that can be read: it asks', async () => {
+      for (const [l, t] of [
+        ['ja', '画像を左に配置して'],
+        ['ja', 'ボタンを右に置いて'],
+        ['ko', '이미지를 왼쪽에 배치해 주세요'],
+        ['ko', '버튼을 오른쪽에 추가해 주세요'],
+      ] as const)
+        await asks(rich(l), t, ON_PAGE, NOWHERE, l);
+    });
+
+    it('words after "in" and "to" that are no name of a section', async () => {
+      const doc = rich('en');
+      for (const t of [
+        'Add an item in English',
+        'Add an item in line with our services',
+        'Add an item to explain our services',
+        'Put an item in quotation marks',
+      ])
+        await accepts(doc, t, on(FEAT), [into(doc, FEAT, item())], 'en');
+    });
+
+    it('a heading is found behind "in" without an article, also with words after it', async () => {
+      const doc = rich('en');
+      for (const t of [
+        'Add an item in our services please',
+        'Put an item in our services if possible',
+      ])
+        await accepts(doc, t, ON_PAGE, [into(doc, SERVICE, item())], 'en');
+    });
+
+    it('a list that the part goes into is the place in both orders', () => {
+      for (const [a, b] of [
+        ['画像をサービスのリストに追加して', 'サービスのリストに画像を追加して'],
+        ['項目をお客様の声のリストに追加して', 'お客様の声のリストに項目を追加して'],
+      ] as const)
+        for (const scope of [ON_PAGE, on(FEAT), null])
+          expect(decide(rich('ja'), a, scope, 'ja'), a).toEqual(decide(rich('ja'), b, scope, 'ja'));
+    });
+
+    it('"…にあるボタン" names the place like "…のボタン"', async () => {
+      for (const [l, t] of [
+        ['ja', 'フッターにあるボタンの文言を変えて'],
+        ['ko', '푸터에 있는 버튼의 문구를 바꿔 주세요'],
+      ] as const)
+        await asks(rich(l), t, ON_PAGE, [['the hero button', [label('NEW')]]], l);
+      for (const [l, t] of [
+        ['ja', 'お客様の声にある項目を短くして'],
+        ['ko', '고객 후기에 있는 항목을 짧게 해 주세요'],
+      ] as const) {
+        const doc = rich(l);
+        const shorter = (id: string) => {
+          const [first, ...rest] = props(doc, id).items as { id: string }[];
+          return update(id, { items: [{ ...first, title: 'NEW' }, ...rest] });
+        };
+        await accepts(doc, t, ON_PAGE, [shorter(VOICE)], l);
+        await rejects(doc, t, ON_PAGE, [['an item of the features', [shorter(FEAT)]]], l);
+      }
+    });
+  });
+});
