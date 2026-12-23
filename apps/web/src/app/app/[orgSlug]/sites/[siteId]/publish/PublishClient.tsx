@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { useStillsFor } from '@/components/stills';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
-import { useData, Waiting } from '@/components/useData';
+import { useData, useFollow, Waiting } from '@/components/useData';
 import { useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import type { PlanFeatureDetails } from '@/server/billing/entitlements';
@@ -81,13 +81,8 @@ export function PublishClient({
   const active = list?.find((p) => ACTIVE.includes(p.status)) ?? null;
   const activeId = active?.id;
 
-  const { reload: reloadPubs } = pubs;
   const { reload: reloadCheck } = check;
-  useEffect(() => {
-    if (!activeId) return;
-    const timer = setInterval(() => void reloadPubs().catch(() => undefined), 1000);
-    return () => clearInterval(timer);
-  }, [activeId, reloadPubs]);
+  useFollow(!!activeId, pubs.reload, 1000);
 
   const watched = useRef<string | null>(null);
   useEffect(() => {
@@ -108,12 +103,7 @@ export function PublishClient({
   const certPending =
     settings.data?.domains.some((d) => d.status === 'verified' && d.certStatus !== 'failed') ??
     false;
-  const { reload: reloadSettings } = settings;
-  useEffect(() => {
-    if (!certPending) return;
-    const timer = setInterval(() => void reloadSettings().catch(() => undefined), 3000);
-    return () => clearInterval(timer);
-  }, [certPending, reloadSettings]);
+  useFollow(certPending, settings.reload, 3000);
 
   if (!list || !check.data || !settings.data || !review.data)
     return <Waiting on={[pubs, check, settings, review]} rows={5} tall />;

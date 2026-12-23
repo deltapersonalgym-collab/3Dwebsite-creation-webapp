@@ -308,6 +308,24 @@ const iconOf = (visitor: Page, rel: 'icon' | 'apple-touch-icon') =>
     return { size: picture.width, color: [...pen.getImageData(half, half, 1, 1).data] };
   }, rel);
 
+test('on a slow line the page still learns that a publication is out', async ({ page }) => {
+  test.setTimeout(90_000);
+  await login(page.context());
+  const site = await SiteApi.create(page.request, fx.org.id, `遅い回線 ${project()}`);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
+  await expect(publishButton(page)).toBeEnabled();
+  // Every answer takes longer than the page waits between two questions
+  await page.route('**/publications', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, 1800));
+    await route.fulfill({ response });
+  });
+  await publishButton(page).click();
+  await expect(notice(page)).toHaveText('公開 #1を配信しました', { timeout: 40_000 });
+  await expect(page.getByTestId('public-url')).toBeVisible();
+});
+
 test('the badge of the Free plan leaves the buttons of the 3D to the visitors', async ({
   page,
   browser,

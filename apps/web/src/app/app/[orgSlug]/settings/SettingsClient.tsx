@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useOptimistic, useState, type ReactNode } from 'react';
+import { useCallback, useOptimistic, useState, type ReactNode } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
 import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useAction } from '@/components/useAction';
+import { useFollow } from '@/components/useData';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
 import { apiFetch } from '@/lib/api-client';
@@ -181,19 +182,11 @@ function Exports({ base, initial }: { base: string; initial: ExportView[] }) {
   const [exports, setExports] = useState(initial);
   const working = exports.some((x) => x.status === 'queued' || x.status === 'running');
 
-  // 作成中の書き出しは、終わるまで数秒ごとに状態を読み直す
-  useEffect(() => {
-    if (!working) return;
-    const t = setInterval(async () => {
-      try {
-        const r = await apiFetch<{ exports: ExportView[] }>(`${base}/exports`);
-        setExports(r.exports);
-      } catch {
-        // 次の読み直しで再試行する
-      }
-    }, 3000);
-    return () => clearInterval(t);
-  }, [working, base]);
+  const load = useCallback(async () => {
+    const r = await apiFetch<{ exports: ExportView[] }>(`${base}/exports`);
+    setExports(r.exports);
+  }, [base]);
+  useFollow(working, load, 3000);
 
   return (
     <SettingsSection title={t('org.settings.export')} help={t('org.settings.exportHelp')}>
@@ -207,8 +200,7 @@ function Exports({ base, initial }: { base: string; initial: ExportView[] }) {
           onClick={() =>
             run(async () => {
               await apiFetch(`${base}/exports`, { method: 'POST', body: {} });
-              const r = await apiFetch<{ exports: ExportView[] }>(`${base}/exports`);
-              setExports(r.exports);
+              await load();
               return t('org.settings.exportQueued');
             })
           }

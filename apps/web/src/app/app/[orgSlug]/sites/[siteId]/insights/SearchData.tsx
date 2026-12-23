@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useConfirm } from '@/components/Dialog';
 import { Notice } from '@/components/Notice';
 import { useAction } from '@/components/useAction';
-import { useData, Waiting } from '@/components/useData';
+import { useData, useFollow, Waiting } from '@/components/useData';
 import { useFormat, useT } from '@/i18n/client';
 import type { MessageKey } from '@/i18n/t';
 import { apiFetch } from '@/lib/api-client';
@@ -56,11 +56,7 @@ export function SearchData({
   useEffect(() => {
     if (result) window.history.replaceState(null, '', window.location.pathname);
   }, [result]);
-  useEffect(() => {
-    if (!importing) return;
-    const timer = setInterval(() => void reload().catch(() => undefined), REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [importing, reload]);
+  useFollow(importing, reload, REFRESH_MS);
 
   const act = (fn: Parameters<typeof run>[0]) => {
     setArrival(null);

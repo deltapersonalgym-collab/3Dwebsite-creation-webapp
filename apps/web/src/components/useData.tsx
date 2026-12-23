@@ -33,6 +33,31 @@ export function useData<T>(source: string | (() => Promise<T>)): Data<T> {
   return { data, failed, reload, set };
 }
 
+/** Pauses, asks, waits for the answer, and starts over until it is stopped */
+export function askAgain(ask: () => Promise<unknown>, pause: number): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  let stopped = false;
+  const wait = () => {
+    timer = setTimeout(async () => {
+      await ask().catch(() => undefined);
+      if (!stopped) wait();
+    }, pause);
+  };
+  wait();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
+/**
+ * Follows work on the server while it is `on`. The next question waits for the answer to the last one: at a fixed pace
+ * questions overtake slow answers, and `useData` drops each answer that a later question has made out of date.
+ */
+export function useFollow(on: boolean, ask: () => Promise<unknown>, pause: number) {
+  useEffect(() => (on ? askAgain(ask, pause) : undefined), [on, ask, pause]);
+}
+
 /** Stands where the data will be: its outline, or why it could not be read */
 export function Waiting({
   on,
