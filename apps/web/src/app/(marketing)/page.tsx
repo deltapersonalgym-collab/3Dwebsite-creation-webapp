@@ -62,6 +62,7 @@ export default async function HomePage() {
             lang: locale,
             mode: 'published',
             bare: true,
+            whole: true,
             assetUrl: () => null,
             stills: () => stills,
             pageHref: (id) => leads[id] ?? '#',

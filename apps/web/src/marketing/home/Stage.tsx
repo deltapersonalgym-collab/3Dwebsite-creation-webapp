@@ -21,9 +21,12 @@ import type * as Studio from './Editor';
 import type { Turned, TurnTool } from './turn-tool';
 import { eased, overPage, pageIn, stepBack, type Rect, type Size, type View } from './zoom';
 
-/** The studio needs a mouse and room for its panels. home.css asks the same. */
+/**
+ * The studio needs a mouse and room for its panels, and its page has the arrangement of a wide window: only
+ * from there can the first view step back to it. home.css asks the same.
+ */
 const ROOMY =
-  '(min-width: 1024px) and (min-height: 560px) and (hover: hover) and (pointer: fine) and (scripting: enabled)';
+  '(min-width: 1024px) and (min-height: 560px) and (orientation: landscape) and (hover: hover) and (pointer: fine) and (scripting: enabled)';
 const CALM = '(prefers-reduced-motion: reduce)';
 /** Heights of the window that the way back takes. After it the studio stays for a moment (home.css). */
 const TRAVEL = 1.2;

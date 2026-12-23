@@ -399,8 +399,29 @@
 }
 
 /* ---- the end ---- */
+/*
+ * Where the page stops, the footer has pushed this part up by its own height, and the header covers what comes
+ * next. The solid stands below both of them, so that the last thing to see is whole. The room this takes is
+ * already most of the distance to the part before.
+ */
 .home-closing {
-  margin-top: clamp(104px, 12vw, 200px);
+  margin-top: clamp(8px, 12vw - 96px, 104px);
+}
+.home-closing .site-root .site-stage {
+  --room-margin: 176px 0 0;
+}
+@media (max-height: 760px) {
+  .home-closing .site-root .site-section {
+    --pb: 64px !important;
+  }
+}
+@media (max-width: 640px) {
+  .home-closing {
+    margin-top: 0;
+  }
+  .home-closing .site-root .site-stage {
+    --room-margin: clamp(200px, 100svh - 464px, 264px) 0 0;
+  }
 }
 .home-closing .site-root .site-cta .site-heading {
   font-size: clamp(32px, 4.6vw, 76px);

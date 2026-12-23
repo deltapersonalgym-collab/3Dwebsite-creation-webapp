@@ -28,12 +28,30 @@
 :is(.home-stage [data-body-font='gothic'], .home-pictures, .home-closing) .site-root {
   --site-body-font: var(--font-sans) !important;
 }
+/* The solid keeps clear of the headline. On low phones the text also moves together for it */
+@media (orientation: portrait) and (min-width: 641px) {
+  .home-stage__first .site-stage[data-upright] {
+    --room-margin: 72px 0 40px;
+  }
+}
+@media (max-width: 640px) and (max-height: 760px) {
+  .home-stage__first .site-stage[data-room] {
+    --room-margin: 64px 0 24px;
+  }
+  .home-stage__first .site-hero__sub {
+    margin-top: 0.9em !important;
+    line-height: 1.6;
+  }
+  .home-stage__first .site-actions {
+    margin-top: 22px;
+  }
+}
 .home-stage__studio,
 .home-stage__end {
   display: none;
 }
 
-@media (min-width: 1024px) and (min-height: 560px) and (hover: hover) and (pointer: fine) and (scripting: enabled) {
+@media (min-width: 1024px) and (min-height: 560px) and (orientation: landscape) and (hover: hover) and (pointer: fine) and (scripting: enabled) {
   .home-stage:not([data-mode='view']) {
     /* The window, the way back (TRAVEL) and a moment to look around */
     height: 250vh;

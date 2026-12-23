@@ -28,7 +28,7 @@ export function closingDocument(lang: UiLocale): SiteDocument {
       textAlign: 'center',
       valign: 'end',
       padBottom: 104,
-      mobile: { valign: 'end', minHeight: 92, padBottom: 72 },
+      mobile: { valign: 'end', minHeight: 100 },
     },
     props: {
       heading: closing.heading,

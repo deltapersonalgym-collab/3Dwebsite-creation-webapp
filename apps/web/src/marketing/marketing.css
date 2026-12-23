@@ -122,6 +122,21 @@ html:has(.mk) {
   top: 0;
   background: var(--mk-bar);
 }
+/* Black on black the bar has no edge that would explain a cut, so what scrolls under it fades */
+.mk-top::after {
+  position: absolute;
+  z-index: -1;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 24px;
+  background: linear-gradient(var(--mk-bar), transparent);
+  content: '';
+  pointer-events: none;
+}
+html:not([data-past]) .mk[data-over] .mk-top::after {
+  content: none;
+}
 .mk[data-over] .mk-top {
   position: fixed;
   right: 0;
@@ -279,6 +294,11 @@ html:not([data-past]) .mk[data-over] .mk-top .mk-button--main {
   padding: 40px var(--mk-pad);
   color: var(--vx-text-2);
   font-size: 13px;
+}
+@media (max-width: 640px) {
+  .mk-foot__in {
+    padding-block: 32px;
+  }
 }
 .mk-foot__in > a {
   display: flex;
