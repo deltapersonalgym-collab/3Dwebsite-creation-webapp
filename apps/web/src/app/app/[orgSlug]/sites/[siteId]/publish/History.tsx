@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useConfirm } from '@/components/Dialog';
 import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
+import { RequestIds } from '@/lib/request-ids';
 import { num, PastReviews, useVersionNames, useWhen, type Acts } from './parts';
 import { RestoreApproval } from './RestoreApproval';
 import { useServerText } from './server-text';
@@ -29,7 +30,6 @@ export function History({
   meId,
   canPublish,
   canApprove,
-  newRequestId,
   reload,
 }: {
   acts: Acts;
@@ -42,7 +42,6 @@ export function History({
   meId: string;
   canPublish: boolean;
   canApprove: boolean;
-  newRequestId: () => string;
   reload: () => Promise<unknown>;
 }) {
   const t = useT();
@@ -51,6 +50,7 @@ export function History({
   const { liveThen } = useVersionNames(publications);
   const confirm = useConfirm();
   const [all, setAll] = useState(false);
+  const [requestIds] = useState(() => new RequestIds('pub'));
   const { required, restore } = review;
   const approvedId = restore.approvedOutdated ? null : restore.approved?.targetPublicationId;
   const previous =
@@ -82,8 +82,9 @@ export function History({
       acts.act('history', async () => {
         try {
           await apiFetch(`${base}/publications/restore`, {
-            body: { requestId: newRequestId(), publicationId: p.id },
+            body: { requestId: requestIds.idFor(p.id), publicationId: p.id },
           });
+          requestIds.done();
         } finally {
           await reload();
         }

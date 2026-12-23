@@ -12,6 +12,8 @@ import {
   adminCli,
   apiSignUp,
   expectNoHorizontalOverflow,
+  loseAnswers,
+  lostConnection,
   PASSWORD,
   SiteApi,
   snap,
@@ -997,22 +999,6 @@ test('Enterprise の相談：契約の画面から送り、運営者が読んで
     await ctx.close();
   }
 });
-
-/** Requests to `path` arrive. The answers of the next ones get lost on the way, as many as the test asks for */
-async function loseAnswers(page: Page, path: string) {
-  let left = 0;
-  await page.route(path, async (route) => {
-    if (left === 0) return route.continue();
-    left -= 1;
-    await route.fetch();
-    await route.abort('connectionreset');
-  });
-  return (count: number) => {
-    left = count;
-  };
-}
-const lostConnection = (page: Page) =>
-  page.getByRole('alert').filter({ hasText: '通信できませんでした' });
 
 test('Enterprise の相談：返事が途切れても同じ内容は1件のまま、直した内容は別に届く', async ({
   page,

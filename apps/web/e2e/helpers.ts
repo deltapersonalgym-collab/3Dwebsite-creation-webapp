@@ -237,6 +237,22 @@ export async function trackLayoutShift(context: BrowserContext) {
 export const layoutShift = (page: Page) =>
   page.evaluate(() => (window as unknown as { __cls: number }).__cls);
 
+/** What is sent to `path` arrives. The answers of the next requests get lost on the way, as many as the test asks for */
+export async function loseAnswers(page: Page, path: string) {
+  let left = 0;
+  await page.route(path, async (route) => {
+    if (left === 0 || route.request().method() === 'GET') return route.continue();
+    left -= 1;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  return (count: number) => {
+    left = count;
+  };
+}
+export const lostConnection = (page: Page) =>
+  page.getByRole('alert').filter({ hasText: '通信できませんでした' });
+
 /** 横方向のはみ出しがないこと */
 export async function expectNoHorizontalOverflow(page: Page) {
   const { scrollWidth, innerWidth, culprits } = await page.evaluate(() => {

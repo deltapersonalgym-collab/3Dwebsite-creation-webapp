@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { useStillsFor } from '@/components/stills';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useData, useFollow, Waiting } from '@/components/useData';
 import { useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import { RequestIds } from '@/lib/request-ids';
 import type { PlanFeatureDetails } from '@/server/billing/entitlements';
 import { num, useActs, useWhen } from './parts';
 import { Approval } from './Approval';
@@ -26,7 +27,6 @@ import type {
 } from './types';
 
 const ACTIVE: PubStatus[] = ['queued', 'building'];
-const newRequestId = () => `pub_${crypto.randomUUID().replace(/-/g, '')}`;
 
 function approvalOf(summary: ReviewSummary, revisionId: string): DraftApproval {
   const current = summary.current?.revisionId === revisionId ? summary.current : null;
@@ -71,8 +71,8 @@ export function PublishClient({
   const sites = useData<{ sites: SiteSummary[] }>(`/api/v1/orgs/${orgId}/sites`);
   const acts = useActs(upgrade.show);
   const { act } = acts;
-  /** Repeating a request that got lost must not publish twice: the name stays until there is an answer */
-  const requestId = useRef<string | null>(null);
+  /** A revision that is sent again after a lost answer is not published twice */
+  const [requestIds] = useState(() => new RequestIds('pub'));
   // Visitors see the 3D as a picture until it runs
   const pictures = useStillsFor(orgId, siteId, canPublish ? check.data?.revision.id : undefined);
 
@@ -93,7 +93,6 @@ export function PublishClient({
     const done = list?.find((p) => p.id === watched.current);
     watched.current = null;
     if (!done) return;
-    requestId.current = null;
     void reloadCheck().catch(() => undefined);
     if (done.status === 'succeeded')
       act('run', async () => t('publish.status.delivered', { number: num(done.number) }));
@@ -113,16 +112,17 @@ export function PublishClient({
 
   const publish = () =>
     act('run', async () => {
-      requestId.current ??= newRequestId();
+      const revisionId = draft.revision.id;
       try {
         await pictures(5000);
         await apiFetch(`${base}/publications`, {
-          body: { requestId: requestId.current, revisionId: draft.revision.id },
+          body: { requestId: requestIds.idFor(revisionId), revisionId },
         });
         await pubs.reload();
+        requestIds.done();
       } catch (e) {
         const code = e instanceof ApiError ? e.code : null;
-        if (code !== 'network') requestId.current = null;
+        if (code !== 'network') requestIds.done();
         if (code === 'revision_conflict' || code === 'publish_check_failed') await check.reload();
         if (
           code === 'approval_required' ||
@@ -140,7 +140,6 @@ export function PublishClient({
         `${base}/publications/${p.id}/cancel`,
         { method: 'POST' },
       );
-      requestId.current = null;
       await pubs.reload();
       // It may have gone live just before: then that is said instead
       if (publication.status === 'cancelled')
@@ -193,7 +192,6 @@ export function PublishClient({
           meId={meId}
           canPublish={canPublish}
           canApprove={canApprove}
-          newRequestId={newRequestId}
           reload={() => Promise.all([pubs.reload(), review.reload()])}
         />
       )}

@@ -16,6 +16,8 @@ import { FAKE_DNS_CONTROL_PORT } from './env';
 import {
   apiSignUp,
   expectNoHorizontalOverflow,
+  loseAnswers,
+  lostConnection,
   overlaps,
   SiteApi,
   uploadAsset,
@@ -324,6 +326,34 @@ test('on a slow line the page still learns that a publication is out', async ({ 
   await publishButton(page).click();
   await expect(notice(page)).toHaveText('公開 #1を配信しました', { timeout: 40_000 });
   await expect(page.getByTestId('public-url')).toBeVisible();
+});
+
+test('an answer that got lost neither repeats a publication nor swallows the next one', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await login(page.context());
+  const { site, home } = await productSite(page, `途切れた返事 ${project()}`, 'はじめの見出し');
+  const api = publishApi(page.request, site);
+  const lose = await loseAnswers(page, '**/publications');
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
+  lose(1);
+  await publishButton(page).click();
+  await expect(lostConnection(page)).toBeVisible();
+  const [first] = (await api.list()).publications;
+  await api.wait(first!.id);
+
+  // Pressed again: the same revision is already out
+  await publishButton(page).click();
+  await expect(page.getByTestId('public-url')).toBeVisible();
+  expect((await api.list()).publications).toHaveLength(1);
+
+  // Edited in another window since then: the page has to say so, and then publishes what is new
+  await setHeading(site, home, '直した見出し');
+  await publishButton(page).click();
+  await expect(page.locator('.adm-alert--error')).toContainText('下書きが更新されています');
+  await publishButton(page).click();
+  await expect(notice(page)).toHaveText('公開 #2を配信しました', { timeout: 30_000 });
 });
 
 test('the badge of the Free plan leaves the buttons of the 3D to the visitors', async ({
