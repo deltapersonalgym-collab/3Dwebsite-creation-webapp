@@ -282,8 +282,25 @@ test('the templates come in their typefaces, cut to their letters', async ({ pag
   expect(gallery.files('.woff2').length).toBeLessThan(25);
   expect(gallery.bytes()).toBeLessThan(180 * 1024);
 
-  // One of them as a whole site for people without an account, also where it says that this is no real form
-  const demo = await (await page.context().browser()!.newContext({ locale: 'ja-JP' })).newPage();
+  // For people without an account: on the front page, where they lie inside a page with a design of its own
+  const demo = await (
+    await page.context().browser()!.newContext({ locale: 'ja-JP', viewport: page.viewportSize() })
+  ).newPage();
+  await demo.goto(new URL('/', page.url()).href);
+  await demo.locator('.home-index').scrollIntoViewIfNeeded();
+  const titles = demo.locator('.home-index .site-hero__heading');
+  await expect(titles).toHaveCount(8);
+  for (let i = 0; i < 8; i++) {
+    const size = await titles.nth(i).evaluate((el) => {
+      document.querySelector('[data-look]')?.removeAttribute('data-look');
+      el.setAttribute('data-look', '');
+      return Number.parseFloat(getComputedStyle(el).fontSize);
+    });
+    expect(size).toBeGreaterThan(30);
+    await expect.poll(() => facesOf(demo, '[data-look]')).not.toContain('device');
+  }
+
+  // And one of them as a whole site, also where it says that this is no real form
   const whole = watch(demo);
   await demo.goto(new URL('/templates/shop?page=contact', page.url()).href);
   await demo.evaluate(() => document.fonts.ready);

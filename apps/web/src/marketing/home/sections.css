@@ -7,7 +7,8 @@
   margin: 0 auto;
   padding: clamp(104px, 12vw, 200px) var(--mk-pad) 0;
 }
-.home-part h2 {
+/* Headings of the parts, and not those of the sites that they show */
+.home-part h2:not(:where(.site-root *)) {
   margin: 0;
   font-family: var(--mk-heading);
   font-size: clamp(30px, 3.6vw, 60px);
@@ -17,10 +18,10 @@
   text-wrap: balance;
   white-space: pre-line;
 }
-.home-part h2:lang(ja) {
+.home-part h2:not(:where(.site-root *)):lang(ja) {
   word-break: auto-phrase;
 }
-.home-part:lang(en) h2 {
+.home-part:lang(en) h2:not(:where(.site-root *)) {
   line-height: 1.12;
   letter-spacing: -0.03em;
 }
