@@ -382,7 +382,20 @@ test('the badge of the Free plan leaves the buttons of the 3D to the visitors', 
     // Playwright refuses to click what something else covers
     await (await free(SITE_STRINGS.ja.scene.start)).click();
     await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 20_000 });
-    if (template === 'showroom') await (await free(SITE_STRINGS.ja.scene.pause)).click();
+    if (template !== 'showroom') continue;
+    await (await free(SITE_STRINGS.ja.scene.pause)).click();
+    // Things are small on phones: a name stands above its point there, or it would cover what it names
+    const below = await scene
+      .locator('.site-scene__hotspots[data-overlay="on"] li')
+      .evaluateAll((names) =>
+        names.map((name) => {
+          const { bottom, height } = name.getBoundingClientRect();
+          const { top } = name.parentElement!.getBoundingClientRect();
+          return (bottom - top - parseFloat((name as HTMLElement).style.top)) / height;
+        }),
+      );
+    expect(below).toHaveLength(3);
+    for (const part of below) expect(part).toBeCloseTo(project() === 'd' ? 0.5 : 0, 1);
   }
   await ctx.close();
 });

@@ -1565,6 +1565,10 @@ h1.site-heading {
   .site-scene__hotspots[data-overlay='off'] .site-scene__hotspot {
     padding: 0 12px;
   }
+  /* Things are small here: a name stands above its point, or it would cover what it names */
+  .site-scene__hotspots[data-overlay='on'] li {
+    transform: translate(-50%, -100%);
+  }
   @supports (grid-template-rows: subgrid) {
     .site-stage[data-room]
       .site-scene__button:is(.site-scene__button--icon, .site-scene__button--start) {
