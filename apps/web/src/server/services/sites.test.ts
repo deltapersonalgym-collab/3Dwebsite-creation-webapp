@@ -1,4 +1,10 @@
-import { defaultLang, validateDocument, type EditOp, type SiteDocument } from '@mirai/site-schema';
+import {
+  defaultLang,
+  sourceHash,
+  validateDocument,
+  type EditOp,
+  type SiteDocument,
+} from '@mirai/site-schema';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOwner } from '../../../test/factories';
@@ -18,6 +24,7 @@ import {
   listSites,
   restoreRevision,
   undoRevision,
+  updateSite,
 } from './sites';
 
 const { db, close } = testDb();
@@ -186,6 +193,29 @@ describe('サイトの編集と版', () => {
     const { revisions } = await listRevisions(ctx, siteId);
     expect(revisions.map((r) => r.number)).toEqual([4, 3, 2, 1]);
     expect(revisions[0]).toMatchObject({ source: 'restore', restoredFromRevisionId: v1 });
+  });
+
+  it('goes by its new name in the list once it is renamed, and by the old one after undo', async () => {
+    const names = async () => (await listSites(ctx)).map((s) => s.name);
+    const renamed = await edit([{ op: 'update_meta', changes: { name: '葉と缶' } }]);
+    expect(await names()).toEqual(['葉と缶']);
+    // A translation of the name is not the name the team calls it by
+    await edit([
+      { op: 'update_meta', changes: { languages: [{ lang: 'en', publish: false }] } },
+      {
+        op: 'set_translations',
+        lang: 'en',
+        entries: { 'meta.name': { v: 'Leaf & Tin', s: 'draft', h: sourceHash('葉と缶') } },
+      },
+    ]);
+    expect(await names()).toEqual(['葉と缶']);
+    const undone = await undoRevision(ctx, siteId, renamed.revision.id, { baseRevisionId: head });
+    head = undone.revision.id;
+    expect(await names()).toEqual(['ヒカリ照明']);
+    // A name of its own, given through the API, stays until the site is renamed again
+    await updateSite(ctx, siteId, { name: '社内での呼び名' });
+    await edit([{ op: 'update_theme', changes: { radius: 2 } }]);
+    expect(await names()).toEqual(['社内での呼び名']);
   });
 
   it('複数の編集のうち1件だけ取り消し、後の編集は残る（R02）', async () => {

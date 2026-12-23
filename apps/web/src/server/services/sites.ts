@@ -441,10 +441,18 @@ async function commitRevision(tx: Tx, ctx: OrgContext, input: CommitInput) {
       undoOfRevisionId: input.undoOfRevisionId ?? null,
     })
     .returning();
+  // The list of sites, mails and share links call the site by its name in the document
+  const { name } = input.document.meta;
+  const renamed = name !== readDocument(input.head).document.meta.name;
   // 楽観的排他：基準にした先頭版のままの場合だけ先頭を進める（行ロックと二重の防御）
   const moved = await tx
     .update(sites)
-    .set({ draftRevisionId: rev!.id, draftRevisionNumber: number, updatedAt: new Date() })
+    .set({
+      draftRevisionId: rev!.id,
+      draftRevisionNumber: number,
+      updatedAt: new Date(),
+      ...(renamed ? { name } : {}),
+    })
     .where(and(eq(sites.id, input.site.id), eq(sites.draftRevisionId, input.head.id)))
     .returning({ id: sites.id });
   if (moved.length === 0)
