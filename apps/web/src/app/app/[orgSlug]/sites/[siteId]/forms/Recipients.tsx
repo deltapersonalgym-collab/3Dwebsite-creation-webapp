@@ -131,7 +131,7 @@ export function Recipients({
                   disabled={action.pending}
                   onClick={() => add(me)}
                 >
-                  {t('content.forms.settings.addMyself', { email: me })}
+                  {t('content.forms.settings.addMyself')}
                 </button>
               )}
             </div>

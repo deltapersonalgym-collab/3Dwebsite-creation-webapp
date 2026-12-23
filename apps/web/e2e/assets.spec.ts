@@ -130,8 +130,11 @@ test('files can be dropped anywhere, and one on its way can be stopped', async (
     d.items.add(new File(['x'.repeat(2000)], 'dropped.png', { type: 'image/png' }));
     return d;
   });
-  await page.dispatchEvent('main', 'dragenter', { dataTransfer: data });
-  await expect(page.getByText('ドロップして追加')).toBeVisible();
+  // A browser goes on telling the page about files that are held over it
+  await expect(async () => {
+    await page.dispatchEvent('main', 'dragover', { dataTransfer: data });
+    await expect(page.getByText('ドロップして追加')).toBeVisible({ timeout: 200 });
+  }).toPass({ timeout: 10_000 });
   await page.dispatchEvent('main', 'drop', { dataTransfer: data });
   await expect(page.getByText('ドロップして追加')).toHaveCount(0);
   await expect(row(page, 'dropped.png').getByRole('progressbar')).toBeVisible();
