@@ -21,6 +21,7 @@ import { z } from 'zod';
 import type { UiLocale } from '@/i18n/locales';
 import { verifyPassword } from '../auth/crypto';
 import { loadEntitlements, STATE_LABELS } from '../billing/entitlements';
+import { IN_JOB } from '../billing/lease';
 import { getConfig } from '../config';
 import { csvCell } from '../csv';
 import {
@@ -935,7 +936,7 @@ export function createOrgDeleteHandler(): JobHandler {
       const planned = String(job.payload.scheduledFor ?? '');
       const first = await withSystem(db, (tx) => dueForDeletion(tx, orgId, planned));
       if ('skipped' in first) return first;
-      await closeCheckout(db, orgId);
+      await closeCheckout(db, orgId, IN_JOB);
       const result = await withSystem(db, async (tx) => {
         await lockForDeletion(tx, [orgId]);
         const due = await dueForDeletion(tx, orgId, planned);

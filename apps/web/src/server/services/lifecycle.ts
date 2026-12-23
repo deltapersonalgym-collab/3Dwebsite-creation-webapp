@@ -15,6 +15,7 @@ import { z } from 'zod';
 import type { UiLocale } from '@/i18n/locales';
 import { verifyPassword } from '../auth/crypto';
 import { loadEntitlements } from '../billing/entitlements';
+import { IN_JOB, IN_REQUEST } from '../billing/lease';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -168,7 +169,7 @@ export function createPurgeHandler(): JobHandler {
       const orgId = String(job.payload.orgId ?? '');
       const first = await withSystem(db, (tx) => dueForPurge(tx, orgId));
       if ('skipped' in first) return first;
-      await closeCheckout(db, orgId);
+      await closeCheckout(db, orgId, IN_JOB);
       const result = await withSystem(db, async (tx) => {
         await lockForDeletion(tx, [orgId]);
         const due = await dueForPurge(tx, orgId);
@@ -320,7 +321,7 @@ export async function withdrawAccount(
     throw new AppError(403, 'wrong_password', 'パスワードが違います');
   const plan = await planWithdrawal(db, user.id);
   assertNotBlocked(plan);
-  for (const o of plan.deleteOrgs) await closeCheckout(db, o.id);
+  for (const o of plan.deleteOrgs) await closeCheckout(db, o.id, IN_REQUEST);
 
   await withSystem(db, async (tx) => {
     const [orgIds, leaving] = [idsOf(plan.deleteOrgs), idsOf(plan.leaveOrgs)];

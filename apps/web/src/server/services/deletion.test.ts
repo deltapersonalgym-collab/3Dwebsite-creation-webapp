@@ -418,6 +418,21 @@ describe('a payment page that is still open', () => {
     }
   });
 
+  it('is waited for while Stripe is still opening it', async () => {
+    const o = await ownerWithContent();
+    const page = billing.fake.pauseNextApiCall(/^POST \/v1\/checkout\/sessions$/);
+    const paying = checkout(o);
+    await page.asked;
+    const closing = withdraw(o);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await whatIsLeft(o)).toEqual(INTACT);
+    page.answer();
+    const id = await paying;
+    await closing;
+    expect(await whatIsLeft(o)).toEqual(GONE);
+    expect(await billing.fake.completeCheckout(id)).toMatchObject({ ok: false });
+  });
+
   it('keeps everything while Stripe does not answer', async () => {
     const o = await ownerWithContent();
     await checkout(o);

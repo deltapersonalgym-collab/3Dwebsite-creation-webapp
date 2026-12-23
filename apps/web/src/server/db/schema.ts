@@ -1587,6 +1587,9 @@ export const billingAccounts = pgTable(
     manualNote: text('manual_note'),
     /** 決済サービスから最後に状態を取り直した時刻 */
     syncedAt: timestamp('synced_at', { withTimezone: true }),
+    /** The operation that talks to Stripe for this organization now, and when its turn ends (billing/lease.ts) */
+    leaseToken: uuid('lease_token'),
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
     ...timestamps,
   },
   (t) => [

@@ -505,9 +505,16 @@ select e.slug, v.version, v.status, count(i.id) from extension_versions v join e
 | 料金の表示 | Stripe の Price | 画面の金額・税込／税別は Stripe の価格を10分ごとに読み直して表示する（表示と請求を一致させる。T-57）。読み直しに失敗したら、最後に読めた金額を出し続ける。一度も読めていなければ「料金を取得できませんでした」と出し、申込だけを止める。どちらの場合もページは開ける |
 | 料金の情報（ログインなし） | `getPublicPlans`（`src/server/billing/public-plans.ts`） | 料金のページに出すプラン・上限・機能・月払いと年払いの料金 |
 | 通知（Webhook） | `POST /api/v1/billing/stripe/webhook` | 署名（`STRIPE_WEBHOOK_SECRET`、5分以内）を確かめ、イベントID で重複を除いて記録し（`billing_events`、受信回数つき）、ジョブ `billing.event` で反映する。扱う種類は `src/server/billing/events.ts` の23種類 |
-| 反映 | ジョブ `billing.event` | 組織の契約の行をロックしてから Stripe の最新の契約・請求書を読み、こちらに合わせる（届く順番に依存しない。T-58） |
+| 反映 | ジョブ `billing.event` | Stripe の最新の契約・請求書を読み、こちらに合わせる（届く順番に依存しない。T-58） |
+| 順番 | `src/server/billing/lease.ts` | Stripe とのやり取りは、組織ごとに1つずつ進める（下の説明） |
 | 照合 | ジョブ `billing.reconcile`（毎日 04:17 JST） | 契約のある全組織を Stripe と照合し、差を直して運営者にメールで報告する。ワーカーの起動時に次の回を登録する |
 | 期限 | ジョブ `billing.notice`・`billing.purge` | 猶予の終わりの知らせ、削除の7日前の知らせ、保持期間の後のサイト・素材の削除（下の「退会と削除」） |
+
+Stripe の返事が遅くてもデータベースを待たせないよう、返事を待つ間はトランザクションを開かず、行もロックしない。代わりに、処理を始めるときに契約の行に印（`lease_token`・`lease_until`）を付け、結果は1つずつ短いトランザクションで書く。印が自分のものでなくなっていれば、何も書かない。
+
+- 印の期限は90秒。その中で Stripe に使えるのは合計60秒までで、足りなければエラーにして印を外す。処理が途中で止まっても、期限が来れば次の処理が引き継ぐ。
+- 同じ組織のほかの処理は順番を待つ。画面の操作は15秒待って 409 `billing_busy` を返し、ジョブは60秒待って後でやり直す。
+- 運営者の `plan grant` と、所有者の「Free プランで続ける」は Stripe に聞かないので、待たずに変える。進行中の処理は、書くときの行の内容から計算し直すため、この変更を元に戻さない。
 
 ### Stripe の準備
 
@@ -704,7 +711,8 @@ node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
 begin read only;
 select set_config('app.bypass_rls', 'on', true);
 select org_id, source, plan, billing_interval, subscription_status, cancel_at_period_end, free_after_end,
-       scheduled_plan, scheduled_interval, scheduled_at, past_due_since, ended_at, purge_after, limit_overrides, synced_at
+       scheduled_plan, scheduled_interval, scheduled_at, past_due_since, ended_at, purge_after, limit_overrides, synced_at,
+       lease_until -- 未来なら、Stripe とのやり取りの途中
   from billing_accounts where org_id = '<組織ID>';
 select id, type, status, deliveries, error, event_created_at, processed_at
   from billing_events where org_id = '<組織ID>' order by created_at desc limit 20;

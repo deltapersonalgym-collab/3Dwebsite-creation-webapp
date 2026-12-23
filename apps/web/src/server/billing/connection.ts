@@ -14,7 +14,7 @@ export const freeAiYen = (config: AppConfig = getConfig()): number | null =>
 /** The connection to Stripe. Tests point STRIPE_API_BASE at the fake Stripe */
 export function stripeClient(
   config: AppConfig = getConfig(),
-  opts: Pick<StripeOptions, 'timeoutMs' | 'maxAttempts'> = {},
+  opts: Pick<StripeOptions, 'timeoutMs' | 'maxAttempts' | 'timeLeftMs'> = {},
 ): StripeClient {
   if (!billingManaged(config) || !config.STRIPE_SECRET_KEY)
     throw new AppError(

@@ -13,6 +13,8 @@ export interface StripeOptions {
   timeoutMs?: number;
   /** 1: never repeat a failed request (used where waiting is worse than failing, like the prices on a page) */
   maxAttempts?: number;
+  /** How much time is left for everything that is still to be asked. Each request gets at most that */
+  timeLeftMs?: () => number;
   fetchImpl?: typeof fetch;
 }
 
@@ -211,6 +213,9 @@ interface StripeList<T> {
   has_more: boolean;
 }
 
+/** With less time than this a request is not begun: Stripe could do what it asks for without us learning of it */
+const MIN_REQUEST_MS = 1_000;
+
 export class StripeClient {
   private readonly fetchImpl: typeof fetch;
   constructor(private readonly opts: StripeOptions) {
@@ -237,20 +242,28 @@ export class StripeClient {
     }
     if (idempotencyKey) headers['idempotency-key'] = idempotencyKey;
 
+    const timeLeft = () => this.opts.timeLeftMs?.() ?? Infinity;
+    if (timeLeft() < MIN_REQUEST_MS)
+      throw new StripeApiError('決済サービスの応答に時間がかかっています', 0, 'timeout', true);
     // 冪等な要求（GET・DELETE・キー付きの変更）は通信の失敗・5xx を1回だけ再送する
-    const canRetry = method !== 'POST' || !!idempotencyKey;
-    const attempts = Math.min(2, this.opts.maxAttempts ?? 2);
+    const attempts =
+      method !== 'POST' || idempotencyKey ? Math.min(2, this.opts.maxAttempts ?? 2) : 1;
     for (let attempt = 1; ; attempt++) {
+      const again = () => attempt < attempts && timeLeft() >= MIN_REQUEST_MS;
       let res: Response;
+      let text: string;
       try {
         res = await this.fetchImpl(url, {
           method,
           headers,
           body: payload,
-          signal: AbortSignal.timeout(this.opts.timeoutMs ?? 20_000),
+          signal: AbortSignal.timeout(
+            Math.ceil(Math.min(this.opts.timeoutMs ?? 20_000, timeLeft())),
+          ),
         });
+        text = await res.text();
       } catch (err) {
-        if (canRetry && attempt < attempts) continue;
+        if (again()) continue;
         throw new StripeApiError(
           `決済サービスに接続できませんでした（${err instanceof Error ? err.name : 'error'}）`,
           0,
@@ -258,7 +271,6 @@ export class StripeClient {
           true,
         );
       }
-      const text = await res.text();
       let json: unknown = null;
       try {
         json = text ? JSON.parse(text) : null;
@@ -266,8 +278,9 @@ export class StripeClient {
         // 応答が JSON でない（前段の障害など）
       }
       if (res.ok) return json as T;
-      const retryable = res.status === 429 || res.status >= 500;
-      if (retryable && canRetry && attempt < attempts) continue;
+      // 409: an equal request is still running, for example our first attempt, whose answer took too long
+      const retryable = res.status === 409 || res.status === 429 || res.status >= 500;
+      if (retryable && again()) continue;
       const e = (json as { error?: { message?: string; code?: string; type?: string } } | null)
         ?.error;
       throw new StripeApiError(
@@ -389,6 +402,11 @@ export class StripeClient {
 
   retrieveCheckoutSession(id: string): Promise<StripeCheckoutSession> {
     return this.request('GET', `/v1/checkout/sessions/${encodeURIComponent(id)}`);
+  }
+
+  /** The payment pages on which the customer could still pay */
+  listOpenCheckoutSessions(customer: string): Promise<StripeCheckoutSession[]> {
+    return this.listAll('/v1/checkout/sessions', { customer, status: 'open' });
   }
 
   expireCheckoutSession(id: string): Promise<StripeCheckoutSession> {
