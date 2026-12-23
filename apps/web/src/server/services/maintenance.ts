@@ -1,7 +1,8 @@
 /**
  * Daily cleanup of records that nobody can use any more: expired sessions, tokens and codes, old
- * rate limit counters, finished jobs and sent mail. Without it they would grow forever. What
- * customers created is not touched here (docs/OPERATIONS.md, chapter 14, lists every period).
+ * rate limit counters, finished jobs, sent mail and the kept copies of files that were deleted a
+ * month ago. Without it they would grow forever. What customers created is not touched here
+ * (docs/OPERATIONS.md, chapter 14, lists every period).
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { getConfig } from '../config';
@@ -14,6 +15,8 @@ import { enqueueJob } from '../jobs/queue';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { OPS_ALERT_JOB } from '../ops/alerts';
+import { getStorage, type ObjectStorage } from '../storage';
+import { DELETED_FILES_DAYS } from '../storage/history';
 import { AI_RUN_JOB } from './ai';
 import {
   BILLING_EVENT_JOB,
@@ -177,6 +180,15 @@ export async function cleanUp(
   return result;
 }
 
+/** Copies that the store keeps of deleted and replaced files. null: it does not keep any */
+export async function forgetFiles(
+  storage: ObjectStorage = getStorage(),
+  signal?: AbortSignal,
+): Promise<number | null> {
+  if (!(await storage.history?.isKept())) return null;
+  return storage.history!.forget(new Date(Date.now() - DELETED_FILES_DAYS * 86_400_000), signal);
+}
+
 /** 3:43 in the morning in Japan, before the reconciliation of the contracts at 4:17 */
 function maintenanceSlot(base: Date): { day: string; runAt: Date } {
   const day = new Date(base.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -209,6 +221,8 @@ export const maintenanceHandler: JobHandler = {
       { jobDays: config.JOB_RETENTION_DAYS, emailDays: config.EMAIL_RETENTION_DAYS },
       signal,
     );
+    const fileVersions = await forgetFiles(getStorage(), signal);
+    if (fileVersions !== null) deleted.fileVersions = fileVersions;
     log.info('maintenance.done', deleted);
     return { deleted };
   },
