@@ -10,13 +10,14 @@ export const isNamed = (work: Work) => latest(work).meta.name !== work.log[0]!.d
 
 /**
  * The site under a name. Until somebody has named it, the texts of the template that contain the
- * name change with it, as they do when a site is made from the template itself.
+ * name change with it, as they do when a site is made from the template itself. The name of the site
+ * on the landing page is no such stand-in: "voxigon" is also what its solid is called in the 3D.
  */
 export function named(work: Work, name: string): SiteDocument {
   const began = work.log[0]!.document;
   const stood = began.meta.name;
   const texts = new Set<string>();
-  if (!isNamed(work))
+  if (work.template && !isNamed(work))
     mapStrings(began, (text) => {
       if (text.includes(stood)) texts.add(text);
       return text;

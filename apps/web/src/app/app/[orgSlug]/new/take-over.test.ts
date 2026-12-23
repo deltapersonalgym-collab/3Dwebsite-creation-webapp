@@ -1,7 +1,8 @@
-import { applyOps, type EditOp, type SiteDocument } from '@mirai/site-schema';
+import { applyOps, SiteDocument, type EditOp } from '@mirai/site-schema';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api-client';
 import { mapStrings } from '@/lib/map-strings';
+import { homeDocument } from '@/marketing/home-document';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
 import { messagesFor } from '@/i18n/messages';
 import { UI_LOCALES } from '@/i18n/locales';
@@ -95,6 +96,15 @@ describe('the name of a kept site', () => {
     expect(site).toEqual({ meta: { ...meta, name: 'あかり研究所' }, ...rest });
   });
 
+  it('is all that changes in the site of the landing page, where the solid is called voxigon as well', () => {
+    for (const lang of UI_LOCALES) {
+      const document = homeDocument(lang);
+      const site = named(newWork({ template: null, lang, document, summary: '' }), 'ヒカリ照明');
+      expect(site).toEqual({ ...document, meta: { ...document.meta, name: 'ヒカリ照明' } });
+      expect(SiteDocument.safeParse(site).success).toBe(true);
+    }
+  });
+
   it('is not a word that a template uses otherwise', () => {
     for (const lang of UI_LOCALES)
       for (const key of TEMPLATE_KEYS)
@@ -140,6 +150,7 @@ describe('taking a site into an organization', () => {
   function server(refuse?: (path: string, file?: File) => ApiError | undefined) {
     const calls: { path: string; file?: File; body?: Record<string, unknown> }[] = [];
     let count = 0;
+    vi.stubGlobal('document', { documentElement: { lang: 'ja' } });
     vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
       const sent = init.body instanceof FormData ? (init.body.get('file') as File) : undefined;
       const no = refuse?.(path, sent);

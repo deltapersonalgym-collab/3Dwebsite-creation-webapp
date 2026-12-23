@@ -51,7 +51,7 @@ async function signUp(page: Page, org: string) {
   await page.getByLabel('会社・団体名').fill(org);
   await page.getByLabel('メールアドレス').fill(uniqueEmail('try'));
   await page.getByLabel('パスワード（10文字以上）').fill(PASSWORD);
-  await page.getByRole('button', { name: '登録してはじめる' }).click();
+  await page.getByRole('button', { name: 'アカウントを作成' }).click();
   await page.waitForURL(/\/app\/[^/]+\/new$/);
   return new URL(page.url()).pathname.split('/')[2]!;
 }
