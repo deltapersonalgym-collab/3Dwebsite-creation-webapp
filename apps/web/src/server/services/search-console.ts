@@ -22,6 +22,7 @@ import {
 } from '../db/schema';
 import { withOrg, type Tx } from '../db/tenant';
 import { AppError, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
 import { enqueueJob } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
@@ -149,12 +150,7 @@ export async function startSearchConnect(
 ): Promise<{ authorizeUrl: string }> {
   requirePermission(ctx, 'analytics.manage');
   const provider = getSearchProvider();
-  if (!provider)
-    throw new AppError(
-      409,
-      'search_not_available',
-      '検索データの接続は、運営者の設定（GoogleのOAuthクライアント）が済むまで使えません',
-    );
+  if (!provider) throw refusal(409, 'search_not_available');
   await inOrg(ctx, (tx) => loadSite(tx, ctx, siteId));
   const state = signToken(STATE_PURPOSE, {
     o: ctx.orgId,
@@ -176,20 +172,10 @@ export async function completeSearchConnect(
 ): Promise<string> {
   const st = q.state ? verifyToken<OAuthState>(STATE_PURPOSE, q.state) : null;
   if (!st || typeof st.o !== 'string' || typeof st.s !== 'string')
-    throw new AppError(
-      400,
-      'search_state_invalid',
-      '接続の手続きが無効です。成果画面からやり直してください',
-    );
-  if (st.e * 1000 < Date.now())
-    throw new AppError(
-      400,
-      'search_state_expired',
-      '接続の手続きの期限が切れました。もう一度接続してください',
-    );
+    throw refusal(400, 'search_state_invalid');
+  if (st.e * 1000 < Date.now()) throw refusal(400, 'search_state_expired');
   // 同じ利用者が始めた手続きだけを受け付ける（他人の同意画面の結果を結び付けない）
-  if (st.u !== userId)
-    throw new AppError(403, 'search_state_user', '接続を始めた利用者でログインしてください');
+  if (st.u !== userId) throw refusal(403, 'search_state_user');
   const ctx = await openOrg(db, userId, st.o, 'analytics.manage');
   // organizations も組織ごとの RLS の対象なので、組織の文脈で読む（文脈なしでは行が見えず URL が壊れる）
   const [org] = await withOrg(db, st.o, (tx) =>
@@ -259,8 +245,7 @@ export async function listSearchProperties(
       sctx: await searchContext(tx, ctx.orgId, siteId),
     };
   });
-  if (!conn?.refreshTokenEnc)
-    throw new AppError(409, 'search_not_connected', '検索データに接続していません');
+  if (!conn?.refreshTokenEnc) throw refusal(409, 'search_not_connected');
   const provider = providerFor(conn);
   try {
     const props = await provider.listProperties(openSecret(conn.refreshTokenEnc), sctx);
@@ -278,12 +263,7 @@ export async function listSearchProperties(
 
 function providerFor(conn: SiteSearchConnection) {
   const provider = getSearchProvider();
-  if (!provider || provider.name !== conn.provider)
-    throw new AppError(
-      409,
-      'search_provider_changed',
-      '検索データの接続方式が変わりました。接続し直してください',
-    );
+  if (!provider || provider.name !== conn.provider) throw refusal(409, 'search_provider_changed');
   return provider;
 }
 
@@ -321,12 +301,7 @@ export async function chooseSearchProperty(
 ): Promise<SearchStatusView> {
   const props = await listSearchProperties(ctx, siteId);
   const chosen = props.find((p) => p.siteUrl === property);
-  if (!chosen)
-    throw new AppError(
-      400,
-      'search_property_not_allowed',
-      '接続したGoogleアカウントで読めるプロパティから選んでください',
-    );
+  if (!chosen) throw refusal(400, 'search_property_not_allowed');
   return inOrg(ctx, async (tx) => {
     const before = await loadConnection(tx, siteId);
     if (before?.property && before.property !== property)

@@ -14,7 +14,8 @@ import {
   type MemberRole,
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
-import { badRequest, conflict, forbidden, notFound, tooManyRequests } from '../errors';
+import { forbidden, notFound, tooManyRequests } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { memberLeaves, releaseForMember } from '../forms/addresses';
 import { queueEmail } from '../mail';
 import { invitationMail } from '../mail/templates';
@@ -40,10 +41,7 @@ export async function updateOrg(ctx: OrgContext, raw: unknown) {
       name: OrgName.optional(),
       slug: z
         .string()
-        .regex(
-          /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/,
-          '組織URLは半角英小文字・数字・ハイフン3〜40文字です',
-        )
+        .regex(/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/, rule('org_slug_format'))
         .optional(),
       /** 公開の前に承認を必須にする（M09） */
       requirePublishApproval: z.boolean().optional(),
@@ -93,7 +91,7 @@ export async function updateOrg(ctx: OrgContext, raw: unknown) {
         (err as { code?: string }).code === '23505' ||
         (err as { cause?: { code?: string } }).cause?.code === '23505'
       )
-        throw conflict('slug_taken', 'この組織URLは使用されています');
+        throw refusal(409, 'slug_taken', { slug: input.slug });
       throw err;
     }
   });
@@ -140,8 +138,7 @@ export async function inviteMember(ctx: OrgContext, raw: unknown) {
   const input = z
     .object({ email: Email, role: Role, locale: z.enum(UI_LOCALES).optional() })
     .parse(raw);
-  if (input.role === 'owner' && ctx.role !== 'owner')
-    throw forbidden('所有者の招待は所有者だけが行えます');
+  if (input.role === 'owner' && ctx.role !== 'owner') throw refusal(403, 'owner_only');
   // 招待のメールは、頼んでいない人にも届く。取り消して送り直せば人数の上限にかからないので、数も制限する
   const limit = await consumeRateLimit(ctx.db, `invite:${ctx.orgId}`, INVITES_PER_DAY, 86_400);
   if (!limit.allowed) throw tooManyRequests(limit.retryAfterSeconds);
@@ -153,11 +150,7 @@ export async function inviteMember(ctx: OrgContext, raw: unknown) {
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
       .where(and(eq(memberships.orgId, ctx.orgId), eq(users.email, input.email)));
-    if (existing)
-      throw conflict(
-        'already_member',
-        'この方はすでにメンバーです。役割を変えるには、メンバーの一覧から変更してください',
-      );
+    if (existing) throw refusal(409, 'already_member');
     await enforceLimit(tx, ctx.orgId, 'members');
     const [org] = await tx.select().from(organizations).where(eq(organizations.id, ctx.orgId));
     const [inv] = await tx
@@ -244,7 +237,7 @@ export async function acceptInvitation(db: Database, userId: string, token: stri
       .from(invitations)
       .where(eq(invitations.tokenHash, sha256(token)));
     if (!inv || inv.revokedAt || inv.acceptedAt || inv.expiresAt < new Date()) {
-      throw badRequest('招待URLが無効か期限切れです');
+      throw refusal(400, 'invitation_unusable');
     }
     const [user] = await tx.select().from(users).where(eq(users.id, userId));
     if (!user || user.email !== inv.email) {
@@ -295,9 +288,9 @@ export async function changeMemberRole(ctx: OrgContext, targetUserId: string, ro
       .where(and(eq(memberships.orgId, ctx.orgId), eq(memberships.userId, targetUserId)));
     if (!current) throw notFound('メンバー');
     if ((current.role === 'owner' || role === 'owner') && ctx.role !== 'owner')
-      throw forbidden('所有者の変更は所有者だけが行えます');
+      throw refusal(403, 'owner_only');
     if (current.role === 'owner' && role !== 'owner' && (await ownerCount(tx, ctx.orgId)) <= 1) {
-      throw conflict('last_owner', '最後の所有者の役割は変更できません');
+      throw refusal(409, 'last_owner');
     }
     await tx
       .update(memberships)
@@ -325,7 +318,7 @@ export async function removeMember(ctx: OrgContext, targetUserId: string) {
     if (current.role === 'owner' && targetUserId !== ctx.userId && ctx.role !== 'owner')
       throw forbidden();
     if (current.role === 'owner' && (await ownerCount(tx, ctx.orgId)) <= 1) {
-      throw conflict('last_owner', '最後の所有者は削除できません');
+      throw refusal(409, 'last_owner');
     }
     await memberLeaves(tx, ctx.orgId, targetUserId);
     await tx

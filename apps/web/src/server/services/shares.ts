@@ -15,7 +15,8 @@ import {
   type PreviewShare,
 } from '../db/schema';
 import { withSystem } from '../db/tenant';
-import { AppError, badRequest, notFound } from '../errors';
+import { AppError, notFound } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
 import { shareCodeMail } from '../mail/members';
 import { getStorage } from '../storage';
@@ -33,11 +34,15 @@ import { findStills, shownStills, stillsOf, type FoundStills } from './stills';
 const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
-const Email = z.string().trim().toLowerCase().pipe(z.email('メールアドレスの形式が不正です'));
+const Email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email(rule('email_format')));
 
 export const ShareInput = z.object({
-  label: z.string().trim().min(1, '共有の名前を入力してください').max(100),
-  emails: z.array(Email).min(1, '閲覧を許可するメールアドレスを入力してください').max(20),
+  label: z.string().trim().min(1, rule('share_name_missing')).max(100),
+  emails: z.array(Email).min(1, rule('share_emails_missing')).max(20),
   expiresInDays: z.number().int().min(1).max(90).default(14),
   /** true: 今の下書きの版に固定。false: 最新の下書きを見せる（共有後の編集も見える） */
   pinRevision: z.boolean().default(true),
@@ -259,7 +264,7 @@ export async function verifyShareCode(
       code: z
         .string()
         .trim()
-        .regex(/^\d{6}$/, '6桁の数字を入力してください'),
+        .regex(/^\d{6}$/, rule('share_code_format')),
     })
     .parse(raw);
   const share = await findShare(db, token);
@@ -289,7 +294,7 @@ export async function verifyShareCode(
       .where(eq(previewShareCodes.id, row.id));
     return match && share.allowedEmails.includes(email);
   });
-  if (!ok) throw badRequest('確認コードが正しくないか、有効期限が切れています');
+  if (!ok) throw refusal(400, 'share_code_wrong');
   const expires = new Date(
     Math.min(share.expiresAt.getTime(), Date.now() + GRANT_DAYS * 86_400_000),
   );

@@ -16,8 +16,8 @@ import {
   type AssetVersion,
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { badRequest, conflict, notFound } from '../errors';
-import { fileError } from '../i18n-errors';
+import { notFound } from '../errors';
+import { fileError, refusal } from '../i18n-errors';
 import { canMakeVariants, makeThumbnail, thumbnailKey, THUMBNAIL_TYPE } from '../publish/images';
 import { getStorage } from '../storage';
 import { recordAudit } from './audit';
@@ -134,8 +134,7 @@ export async function replaceAsset(ctx: OrgContext, assetId: string, file: Uploa
     const asset = await loadAsset(tx, ctx, assetId);
     await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
     const [locked] = await tx.select().from(assets).where(eq(assets.id, asset.id)).for('update');
-    if (media.kind !== locked!.kind)
-      throw badRequest(`同じ種類のファイルで差し替えてください（現在: ${locked!.kind}）`);
+    if (media.kind !== locked!.kind) throw refusal(400, 'asset_kind_mismatch');
     const next = locked!.currentVersion + 1;
     const storageKey = `org/${ctx.orgId}/assets/${asset.id}/v${next}/${safeFilename(file.filename, media.extension)}`;
     await getStorage().put(storageKey, file.bytes, media.contentType);
@@ -289,12 +288,7 @@ export async function deleteAsset(ctx: OrgContext, assetId: string) {
   return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
     const usage = await usageOf(tx, ctx, [asset.id]);
-    if (usage.length > 0)
-      throw conflict(
-        'asset_in_use',
-        '利用中の素材は削除できません。先に利用箇所から外してください',
-        { usage },
-      );
+    if (usage.length > 0) throw refusal(409, 'asset_in_use', undefined, { usage });
     await tx.update(assets).set({ deletedAt: new Date() }).where(eq(assets.id, asset.id));
     await recordAudit(tx, {
       orgId: ctx.orgId,

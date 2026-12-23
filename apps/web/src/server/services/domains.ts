@@ -9,7 +9,8 @@ import { siteDomains, sites, type DomainProblem, type SiteDomain } from '../db/s
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
 import { CertError, getCertProvider, type CertProvider } from '../domains/certs';
 import { DnsError, getDnsLookup, type DnsLookup } from '../domains/dns';
-import { badRequest, conflict, notFound } from '../errors';
+import { notFound } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { enqueueJob } from '../jobs/queue';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
@@ -55,10 +56,7 @@ export const SubdomainInput = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .regex(
-      /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/,
-      'サブドメインは半角英小文字・数字・ハイフンで3〜63文字です（先頭と末尾はハイフン以外）',
-    ),
+    .regex(/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/, rule('subdomain_format')),
 });
 
 /**
@@ -72,7 +70,7 @@ export function normalizeDomainInput(raw: string): string {
     try {
       h = new URL(h).hostname;
     } catch {
-      throw badRequest('ドメイン名の形式が不正です');
+      throw refusal(400, 'domain_format');
     }
   }
   h = h
@@ -80,8 +78,7 @@ export function normalizeDomainInput(raw: string): string {
     .replace(/:\d+$/, '')
     .replace(/\.$/, '');
   const ascii = domainToASCII(h);
-  if (!ascii || isIpLiteral(ascii))
-    throw badRequest('ドメイン名を入力してください（例：www.example.co.jp）');
+  if (!ascii || isIpLiteral(ascii)) throw refusal(400, 'domain_format');
   const labels = ascii.split('.');
   if (
     ascii.length > 253 ||
@@ -89,23 +86,23 @@ export function normalizeDomainInput(raw: string): string {
     labels.some((l) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) ||
     /^\d+$/.test(labels.at(-1)!)
   ) {
-    throw badRequest('ドメイン名の形式が不正です（例：www.example.co.jp）');
+    throw refusal(400, 'domain_format');
   }
   const tld = labels.at(-1)!;
   const devAllowed =
     (config.APP_ENV === 'development' || config.APP_ENV === 'test') && tld === 'localhost';
   if ((tld === 'localhost' && !devAllowed) || RESERVED_TLDS.includes(tld)) {
-    throw badRequest('このドメインは公開に使えません');
+    throw refusal(400, 'domain_unusable');
   }
   const base = config.SITES_BASE_DOMAIN;
   const rules = hostRulesFromEnv(process.env);
   if (ascii === base || ascii.endsWith(`.${base}`)) {
-    throw badRequest(`${base}のサブドメインは公開設定の「サブドメイン」で変更してください`);
+    throw refusal(400, 'domain_is_subdomain', { base });
   }
   for (const app of rules.appHosts) {
     // 管理画面のホスト名とその配下（localhost は開発用のため配下を許す）
     if (ascii === app || (app !== 'localhost' && ascii.endsWith(`.${app}`)))
-      throw badRequest('このドメインは使えません');
+      throw refusal(400, 'domain_unusable');
   }
   return ascii;
 }
@@ -270,7 +267,7 @@ export async function sitePublicOrigin(tx: Tx, siteId: string): Promise<string |
 export async function updateSubdomain(ctx: OrgContext, siteId: string, raw: unknown) {
   requirePermission(ctx, 'site.publish');
   const { subdomain } = SubdomainInput.parse(raw);
-  if (RESERVED_SUBDOMAINS.has(subdomain)) throw badRequest('このサブドメインは予約されています');
+  if (RESERVED_SUBDOMAINS.has(subdomain)) throw refusal(400, 'subdomain_reserved');
   return inOrg(ctx, async (tx) => {
     const site = await loadSite(tx, ctx, siteId, true);
     if (site.subdomain === subdomain) return { subdomain };
@@ -278,12 +275,11 @@ export async function updateSubdomain(ctx: OrgContext, siteId: string, raw: unkn
     const taken = await withSystem(ctx.db, (sys) =>
       sys.select({ id: sites.id }).from(sites).where(eq(sites.subdomain, subdomain)),
     );
-    if (taken.length > 0) throw conflict('subdomain_taken', 'このサブドメインは使われています');
+    if (taken.length > 0) throw refusal(409, 'subdomain_taken');
     try {
       await tx.update(sites).set({ subdomain, updatedAt: new Date() }).where(eq(sites.id, siteId));
     } catch (err) {
-      if ((err as { code?: string }).code === '23505')
-        throw conflict('subdomain_taken', 'このサブドメインは使われています');
+      if ((err as { code?: string }).code === '23505') throw refusal(409, 'subdomain_taken');
       throw err;
     }
     await recordAudit(tx, {
@@ -297,6 +293,8 @@ export async function updateSubdomain(ctx: OrgContext, siteId: string, raw: unkn
     return { subdomain };
   });
 }
+
+const MAX_DOMAINS = 10;
 
 /** 独自ドメインを追加する（所有確認の TXT レコードを案内する） */
 export async function addDomain(ctx: OrgContext, siteId: string, raw: unknown) {
@@ -321,7 +319,8 @@ export async function addDomain(ctx: OrgContext, siteId: string, raw: unknown) {
       .select({ n: sql<number>`count(*)::int` })
       .from(siteDomains)
       .where(and(eq(siteDomains.siteId, siteId), ne(siteDomains.status, 'released')));
-    if ((count[0]?.n ?? 0) >= 10) throw badRequest('1つのサイトに追加できるドメインは10件までです');
+    if ((count[0]?.n ?? 0) >= MAX_DOMAINS)
+      throw refusal(400, 'too_many_domains', { max: MAX_DOMAINS });
     // 同じ組織で同じホスト名を使ったことがあれば、確認の値を使い回す（DNS を変えずに付け替えられる）
     const [prior] = await tx
       .select({ token: siteDomains.verificationToken })
@@ -516,10 +515,7 @@ export async function setPrimaryDomain(
     const site = await loadSite(tx, ctx, siteId, true);
     const d = await loadDomain(tx, ctx, siteId, domainId);
     if (primary && d.status !== 'active') {
-      throw conflict(
-        'domain_not_active',
-        'HTTPSで表示できることを確認したドメインだけを主にできます',
-      );
+      throw refusal(409, 'domain_not_active');
     }
     await tx
       .update(siteDomains)
@@ -548,7 +544,7 @@ export async function setPrimaryDomain(
 export async function moveDomain(ctx: OrgContext, siteId: string, domainId: string, raw: unknown) {
   requirePermission(ctx, 'site.publish');
   const { siteId: targetId } = z.object({ siteId: z.uuid() }).parse(raw);
-  if (targetId === siteId) throw badRequest('付け替え先のサイトを選んでください');
+  if (targetId === siteId) throw refusal(400, 'domain_move_target');
   return inOrg(ctx, async (tx) => {
     await loadSite(tx, ctx, siteId, true);
     const target = await loadSite(tx, ctx, targetId, true);

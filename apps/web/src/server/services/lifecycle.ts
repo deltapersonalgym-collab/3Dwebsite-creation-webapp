@@ -33,6 +33,7 @@ import {
 } from '../db/schema';
 import { allowAuditPurge, withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { memberLeaves } from '../forms/addresses';
@@ -168,7 +169,7 @@ export const billingPurgeHandler = createPurgeHandler();
 // ---------------------------------------------------------------------------
 
 const WithdrawInput = z.object({
-  password: z.string().min(1, 'パスワードを入力してください').max(200),
+  password: z.string().min(1, rule('password_missing')).max(200),
 });
 
 export interface WithdrawPlan {
@@ -289,8 +290,7 @@ export async function withdrawAccount(
         .where(and(inArray(memberships.orgId, ids), ne(memberships.userId, user.id)))) as [
         { n: number },
       ];
-      if (n > 0)
-        throw conflict('withdraw_changed', '組織のメンバーが変わりました。もう一度お試しください');
+      if (n > 0) throw refusal(409, 'withdraw_changed');
       await allowAuditPurge(tx);
       await tx.delete(organizations).where(inArray(organizations.id, ids));
     }

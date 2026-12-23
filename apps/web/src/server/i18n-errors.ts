@@ -1,10 +1,12 @@
+import type { ZodIssue } from 'zod';
 import type { UiLocale } from '@/i18n/locales';
-import { formatDateTime, formatWait, interpolate } from '@/i18n/format';
+import { formatDateTime, formatWait, interpolate, type Params } from '@/i18n/format';
 import { ALL_MESSAGES } from '@/i18n/messages';
 import { overLimitText, planNeedText, type OverLimit } from '@/i18n/plan-text';
 import type { FileRefused } from '@/lib/files/refused';
 import type { PlanFeatureDetails, PlanLimitDetails } from './billing/entitlements';
 import { PLANS, type PlanKey } from './billing/plans';
+import { SERVER_ERRORS } from './error-texts';
 import { AppError } from './errors';
 import { textsFor, translatorFor } from './texts';
 
@@ -14,7 +16,49 @@ const NEXT_MONTH: Record<UiLocale, string> = {
   ko: '다음 달 1일',
 };
 
-type ErrorKey = keyof (typeof ALL_MESSAGES)['errors']['ja'];
+type ServerErrorCode = keyof (typeof SERVER_ERRORS)['ja'];
+
+/**
+ * An error whose text comes from SERVER_ERRORS in every language, also in Japanese. The values that fill the text are
+ * part of the details, where `localizeError` finds them again.
+ */
+export const refusal = (
+  status: number,
+  code: ServerErrorCode,
+  params?: Params,
+  details?: Record<string, unknown>,
+) =>
+  new AppError(
+    status,
+    code,
+    interpolate(SERVER_ERRORS.ja[code], params, 'ja'),
+    params || details ? { ...params, ...details } : undefined,
+  );
+
+/** What the rules of the schemas say, by their Japanese text */
+const RULES = new Map<string, { code: ServerErrorCode; params?: Params }>();
+
+/** The text for a rule of a schema. zod only carries strings, so this one leads back to its entry in SERVER_ERRORS */
+export function rule(code: ServerErrorCode, params?: Params): string {
+  const text = interpolate(SERVER_ERRORS.ja[code], params, 'ja');
+  RULES.set(text, { code, params });
+  return text;
+}
+
+/**
+ * What to say about values that a schema refuses. zod has English sentences of its own for the rules without a text.
+ * They are for developers, so the only one that is passed on is how long a text can be.
+ */
+export function validationText(locale: UiLocale, issues: readonly ZodIssue[]): string {
+  for (const issue of issues) {
+    const known = RULES.get(issue.message);
+    if (known) return interpolate(SERVER_ERRORS[locale][known.code], known.params, locale);
+    if (locale === 'ja' && /[ぁ-んァ-ヶ一-龠]/.test(issue.message)) return issue.message;
+    if (issue.code === 'too_big' && issue.origin === 'string')
+      return interpolate(SERVER_ERRORS[locale].too_long, { max: Number(issue.maximum) }, locale);
+  }
+  return textsFor(locale).errors.validation;
+}
 
 /**
  * Message of an error about the limits of a plan. The dictionary is the only source, also for the Japanese message of
@@ -49,7 +93,7 @@ export const fileError = ({ status, code, params }: FileRefused) =>
 
 /**
  * API のエラー文言を利用者の言語にする。日本語はサーバーの詳しい文言のまま。
- * 英語・韓国語は辞書（errors）の文言にし、辞書にないコードは汎用の文言（コード付き）にして日本語を混ぜない。
+ * 英語・韓国語は辞書（errors と SERVER_ERRORS）の文言にし、辞書にないコードは汎用の文言（コード付き）にして日本語を混ぜない。
  */
 export function localizeError(
   locale: UiLocale,
@@ -60,22 +104,19 @@ export function localizeError(
   if (locale === 'ja') return message;
   const plan = planErrorText(locale, code, details);
   if (plan) return plan;
-  const dict: Record<ErrorKey, string> = textsFor(locale).errors;
+  const shared = textsFor(locale).errors;
   const d = details as
     | {
         retryAfterSeconds?: number;
         resetAt?: Date | string | null;
         timeZone?: string;
-        max?: number;
-        names?: string;
       }
     | undefined;
   const params = {
+    ...plainValues(details),
     code,
     wait: formatWait(d?.retryAfterSeconds ?? 60, locale),
     minutes: Math.ceil((d?.retryAfterSeconds ?? 0) / 60),
-    max: d?.max ?? '',
-    names: d?.names ?? '',
     // AI の上限が戻る日（D-13）
     date: d?.resetAt
       ? formatDateTime(d.resetAt, locale, {
@@ -85,7 +126,19 @@ export function localizeError(
         })
       : NEXT_MONTH[locale],
   };
-  if (code in dict) return interpolate(dict[code as ErrorKey], params, locale);
-  if (code === 'bad_request' || code.startsWith('edit_')) return dict.validation;
-  return interpolate(dict.generic, params, locale);
+  const text = entry(shared, code) ?? entry(SERVER_ERRORS[locale], code);
+  if (text) return interpolate(text, params, locale);
+  if (code === 'bad_request' || code.startsWith('edit_')) return shared.validation;
+  return interpolate(shared.generic, params, locale);
+}
+
+const entry = (texts: Record<string, string>, code: string): string | undefined =>
+  Object.hasOwn(texts, code) ? texts[code] : undefined;
+
+/** The details that can fill a text */
+function plainValues(details: unknown): Params {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return {};
+  return Object.fromEntries(
+    Object.entries(details).filter(([, v]) => typeof v === 'string' || typeof v === 'number'),
+  );
 }

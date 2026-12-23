@@ -14,7 +14,7 @@ import { isDatabaseUnavailable } from './db/errors';
 import { isWrongValue } from './db/query-error';
 import { AppError, badRequest, forbidden, notFound, tooManyRequests, unauthorized } from './errors';
 import { log } from './log';
-import { localizeError } from './i18n-errors';
+import { localizeError, validationText } from './i18n-errors';
 import { visitorNetwork } from './net/public-request';
 import { hostRulesFromEnv, isAppHost, normalizeHost } from './publish/hosts';
 import { appSecurityHeaders, securityOptionsFromEnv } from './security-headers';
@@ -238,11 +238,7 @@ function errorBody(err: unknown, locale: UiLocale): NextResponse {
       {
         error: {
           code: 'validation',
-          message: localizeError(
-            locale,
-            'validation',
-            err.issues[0]?.message ?? '入力内容を確認してください',
-          ),
+          message: validationText(locale, err.issues),
           details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
         },
       },

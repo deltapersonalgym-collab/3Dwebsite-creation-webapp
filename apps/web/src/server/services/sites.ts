@@ -25,6 +25,8 @@ import type { Permission } from '../authz';
 import { sitePublications, siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
+import { refusal, rule } from '../i18n-errors';
+import { log } from '../log';
 import { resolveVersion } from '../publish/checks';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
@@ -34,15 +36,12 @@ import { cardStills, takeTemplateStills } from './stills';
 
 export const SiteSlug = z
   .string()
-  .regex(
-    /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/,
-    'サイトIDは半角英小文字・数字・ハイフン3〜40文字です',
-  );
+  .regex(/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/, rule('site_slug_format'));
 
 export const CreateSiteInput = z.object({
   /** 既定の言語（原文の言語）。英語だけ・韓国語だけのサイトも作れる。省略時は日本語 */
   lang: z.enum(SITE_LANGS).optional(),
-  name: z.string().trim().min(1, 'サイト名を入力してください').max(100),
+  name: z.string().trim().min(1, rule('site_name_missing')).max(100),
   slug: SiteSlug.optional(),
   /** Layout to start from. Left out, the site starts with one plain page */
   template: z.enum(TEMPLATE_KEYS).optional(),
@@ -78,12 +77,8 @@ function readDocument(rev: Pick<SiteRevision, 'number' | 'document'>): {
     return { document: r.document, migratedFrom: r.migrated ? r.fromVersion : null };
   } catch (err) {
     if (err instanceof MigrationError) {
-      throw new AppError(
-        500,
-        'document_unreadable',
-        `版${rev.number}の設計データを読み込めません: ${err.message}`,
-        err.issues,
-      );
+      log.error('site.document_unreadable', { version: rev.number, issues: err.issues, err });
+      throw refusal(500, 'document_unreadable', { number: rev.number });
     }
     throw err;
   }
@@ -149,7 +144,7 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
       })
       .onConflictDoNothing({ target: [sites.orgId, sites.slug] })
       .returning();
-    if (!site) throw conflict('slug_taken', 'このサイトIDは組織内で使用されています');
+    if (!site) throw refusal(409, 'slug_taken', { slug });
     const { name, template } = input;
     const given = input.document !== undefined;
     const document = given
@@ -755,8 +750,7 @@ export async function undoRevision(
       );
     }
     const target = await loadRevision(tx, ctx, site.id, revisionId);
-    if (target.inverseOps.length === 0)
-      throw badRequest('この版は取り消しできません（作成・復元の版は「復元」を使ってください）');
+    if (target.inverseOps.length === 0) throw refusal(400, 'not_undoable');
     const [already] = await tx
       .select({ id: siteRevisions.id })
       .from(siteRevisions)

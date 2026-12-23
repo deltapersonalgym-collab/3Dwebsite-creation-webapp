@@ -6,7 +6,8 @@ import { csvCell } from '../csv';
 import { exactTime, readExactTime } from '../db/exact-time';
 import { auditEvents, sites } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { AppError, badRequest } from '../errors';
+import { badRequest } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { inOrg, requirePermission, type OrgContext } from './context';
 
 /**
@@ -173,7 +174,7 @@ export function auditActionLabel(action: string): string {
 
 const DATE = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, '日付はYYYY-MM-DDで指定してください')
+  .regex(/^\d{4}-\d{2}-\d{2}$/, rule('date_format'))
   .optional();
 
 const AuditQuery = z.object({
@@ -240,7 +241,7 @@ function conditions(ctx: OrgContext, q: z.output<typeof AuditQuery>): SQL[] {
     end.setUTCDate(end.getUTCDate() + 1);
     where.push(sql`${auditEvents.createdAt} < ${end.toISOString()}`);
   }
-  if (q.from && q.to && q.from > q.to) throw badRequest('開始日は終了日より前にしてください');
+  if (q.from && q.to && q.from > q.to) throw refusal(400, 'date_range');
   return where;
 }
 
@@ -389,11 +390,7 @@ export async function auditEventsCsv(ctx: OrgContext, raw: unknown): Promise<str
       .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
       .limit(AUDIT_CSV_MAX_ROWS + 1);
     if (found.length > AUDIT_CSV_MAX_ROWS)
-      throw new AppError(
-        422,
-        'too_many_rows',
-        `書き出せるのは${AUDIT_CSV_MAX_ROWS.toLocaleString('ja-JP')}件までです。期間や分類を絞ってください`,
-      );
+      throw refusal(422, 'too_many_rows', { max: AUDIT_CSV_MAX_ROWS });
     return toViews(tx, ctx, found);
   });
   const header = [

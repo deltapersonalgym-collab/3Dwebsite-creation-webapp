@@ -21,7 +21,8 @@ import {
   type SiteReview,
 } from '../db/schema';
 import { type Tx } from '../db/tenant';
-import { AppError, conflict, notFound } from '../errors';
+import { conflict, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
 import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState } from '../extensions/blocks';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
@@ -182,11 +183,7 @@ async function activePublication(tx: Tx, siteId: string) {
 }
 
 function busy(p: SitePublication) {
-  return conflict(
-    'publish_busy',
-    `公開 #${p.number}の処理中です。完了するか中止してから、もう一度操作してください`,
-    { publicationId: p.id },
-  );
+  return refusal(409, 'publish_busy', { number: p.number }, { publicationId: p.id });
 }
 
 /** 素材の一覧（公開前検査とビルドで使う）。削除済み・別組織の素材は含まない */
@@ -345,12 +342,7 @@ export async function requestPublish(
     const exts = await loadExtensionCheckState(tx, ctx.orgId, siteId);
     const checks = runPublishChecks(loaded.document, (id) => lookup.get(id), facts, forms, exts);
     if (hasErrors(checks)) {
-      throw new AppError(
-        422,
-        'publish_check_failed',
-        '公開前の確認で問題が見つかりました。修正してから公開してください',
-        { checks },
-      );
+      throw refusal(422, 'publish_check_failed', undefined, { checks });
     }
 
     const number = site.publicationCount + 1;
@@ -474,10 +466,10 @@ export async function restorePublication(
   if (!source || source.status !== 'succeeded' || !source.manifest) throw notFound('公開版');
   const missing = await missingFiles(storage, source.manifest);
   if (missing.length > 0) {
-    throw new AppError(
+    throw refusal(
       409,
       'publication_files_missing',
-      `公開 #${source.number}のファイルが${missing.length}件見つからないため戻せません。運営者に連絡してください`,
+      { number: source.number, count: missing.length },
       { missing: missing.slice(0, 5) },
     );
   }
@@ -496,7 +488,7 @@ export async function restorePublication(
     const active = await activePublication(tx, siteId);
     if (active) throw busy(active);
     if (site.publishedPublicationId === source.id) {
-      throw conflict('already_live', `公開 #${source.number}はすでに配信中です`);
+      throw refusal(409, 'already_live', { number: source.number });
     }
     const review = await approvalForRestore(tx, ctx.orgId, site, source.id, source.number);
     const number = site.publicationCount + 1;

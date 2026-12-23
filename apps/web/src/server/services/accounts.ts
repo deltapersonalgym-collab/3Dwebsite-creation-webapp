@@ -15,6 +15,7 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, unauthorized } from '../errors';
+import { rule } from '../i18n-errors';
 import { releaseForMember } from '../forms/addresses';
 import { queueEmail } from '../mail';
 import { emailVerifyMail, passwordResetMail } from '../mail/templates';
@@ -24,13 +25,10 @@ import { endOtherSessions, rotateSession, type NewSession } from './sessions';
 import { clearWrongCodes, notifySecurity, type Actor } from './two-factor';
 
 export const Email = z
-  .email('メールアドレスの形式が正しくありません')
+  .email(rule('email_format'))
   .max(254)
   .transform((v) => v.trim().toLowerCase());
-export const Password = z
-  .string()
-  .min(10, 'パスワードは10文字以上にしてください')
-  .max(200, 'パスワードが長すぎます');
+export const Password = z.string().min(10, rule('password_short')).max(200, rule('password_long'));
 /**
  * Names of people and organizations are written into mails, also to people who do not know the sender (invitations).
  * Line breaks and links would let anybody write a message of their own there, in our name.
@@ -41,10 +39,10 @@ const nameText = (max: number, missing: string) =>
     .trim()
     .min(1, missing)
     .max(max)
-    .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, '名前に改行や制御文字は使えません')
-    .refine((v) => !v.includes('://'), '名前にURLは使えません');
-export const DisplayName = nameText(80, '名前を入力してください');
-export const OrgName = nameText(100, '組織名を入力してください');
+    .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, rule('name_control'))
+    .refine((v) => !v.includes('://'), rule('name_url'));
+export const DisplayName = nameText(80, rule('name_missing'));
+export const OrgName = nameText(100, rule('org_name_missing'));
 
 export const SignUpInput = z.object({
   email: Email,

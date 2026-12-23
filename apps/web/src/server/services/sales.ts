@@ -15,6 +15,7 @@ import type { Database } from '../db/client';
 import { salesInquiries, salesInquiryStatus, users } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import { AppError, notFound } from '../errors';
+import { rule } from '../i18n-errors';
 import { HONEYPOT } from '../forms/submit';
 import { enqueueJob } from '../jobs/queue';
 import type { JobHandler } from '../jobs/worker';
@@ -35,7 +36,7 @@ const InquiryInput = z.object({
   requestId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/, '操作の識別子が不正です'),
   company: line('会社名・団体名', 100),
   name: line('お名前', 80),
-  email: z.email('メールアドレスの形式が正しくありません').max(254),
+  email: z.email(rule('email_format')).max(254),
   message: z
     .string()
     .trim()

@@ -19,6 +19,7 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { conflict, notFound } from '../errors';
+import { rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
 import { memberMail } from '../mail/members';
 import { recordAudit } from './audit';
@@ -34,15 +35,11 @@ export const SUPPORT_CATEGORIES = {
 } as const;
 
 const RequestId = z.string().regex(/^[A-Za-z0-9_-]{8,100}$/, '操作の識別子が不正です');
-const Body = z
-  .string()
-  .trim()
-  .min(1, '内容を入力してください')
-  .max(10_000, '内容は1万文字以内で入力してください');
+const Body = z.string().trim().min(1, rule('message_missing')).max(10_000, rule('message_long'));
 
 const CreateInput = z.object({
   category: z.enum(['billing', 'technical', 'account', 'other']),
-  subject: z.string().trim().min(1, '件名を入力してください').max(120, '件名は120文字以内です'),
+  subject: z.string().trim().min(1, rule('subject_missing')).max(120, rule('subject_long')),
   body: Body,
   requestId: RequestId,
 });

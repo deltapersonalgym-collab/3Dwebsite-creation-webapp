@@ -24,6 +24,7 @@ import { exactTime, readExactTime } from '../db/exact-time';
 import type { Tx } from '../db/tenant';
 import type { UiLocale } from '@/i18n/locales';
 import { AppError, notFound, tooManyRequests } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import {
   askOwner,
   ASKS_PER_ADDRESS,
@@ -228,12 +229,7 @@ export async function getFormSettings(ctx: OrgContext, siteId: string): Promise<
   });
 }
 
-const Email = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .max(254)
-  .regex(EMAIL, 'メールアドレスの形式が正しくありません');
+const Email = z.string().trim().toLowerCase().max(254).regex(EMAIL, rule('email_format'));
 
 /** What is left out stays as it is */
 const SettingsInput = z.object({
@@ -278,19 +274,13 @@ export async function updateFormSettings(
       Object.entries(before?.documents ?? {}).filter(([id]) => !input.documents || !inDraft(id)),
     );
     for (const [sectionId, assetId] of Object.entries(input.documents ?? {})) {
-      if (!inDraft(sectionId))
-        throw new AppError(400, 'form_not_found', '資料請求のフォームが見つかりません');
+      if (!inDraft(sectionId)) throw refusal(400, 'form_not_found');
       const [asset] = await tx
         .select()
         .from(assets)
         .where(and(eq(assets.id, assetId), eq(assets.orgId, ctx.orgId), isNull(assets.deletedAt)));
       if (!asset || (asset.siteId && asset.siteId !== siteId)) throw notFound('素材');
-      if (asset.kind !== 'document')
-        throw new AppError(
-          400,
-          'asset_not_document',
-          '資料には文書（PDFなど）の素材を選んでください',
-        );
+      if (asset.kind !== 'document') throw refusal(400, 'asset_not_document');
       const prev = before?.documents[sectionId];
       documents[sectionId] = {
         assetId,
@@ -507,7 +497,7 @@ export async function rotateWebhookSecret(
   return inOrg(ctx, async (tx) => {
     await lockSite(tx, ctx, siteId);
     const row = await loadSettings(tx, ctx.orgId, siteId);
-    if (!row?.webhookUrl) throw new AppError(409, 'webhook_not_set', 'CRM連携が設定されていません');
+    if (!row?.webhookUrl) throw refusal(409, 'webhook_not_set');
     const webhookSecret = newSigningSecret();
     await tx
       .update(siteFormSettings)
@@ -541,7 +531,7 @@ export async function setWebhookPaused(
   return inOrg(ctx, async (tx) => {
     await lockSite(tx, ctx, siteId);
     const row = await loadSettings(tx, ctx.orgId, siteId);
-    if (!row?.webhookUrl) throw new AppError(409, 'webhook_not_set', 'CRM連携が設定されていません');
+    if (!row?.webhookUrl) throw refusal(409, 'webhook_not_set');
     await tx
       .update(siteFormSettings)
       .set({ webhookPaused: paused, updatedBy: ctx.userId, updatedAt: new Date() })
@@ -718,11 +708,10 @@ export async function retryDelivery(
       )
       .for('update', { of: formDeliveries });
     if (!row) throw notFound('配送');
-    if (!canRetry(row.d, mailView(row.mail)))
-      throw new AppError(409, 'delivery_not_failed', 'この配送は送り直せる状態ではありません');
+    if (!canRetry(row.d, mailView(row.mail))) throw refusal(409, 'delivery_not_failed');
     const settings = await loadSettings(tx, ctx.orgId, siteId);
     if (row.d.channel === 'webhook' && settings?.webhookPaused)
-      throw new AppError(409, 'webhook_paused', 'CRM連携は一時停止中です。再開すると送ります');
+      throw refusal(409, 'webhook_paused');
     // メールは新しい送信として作り直す（前回の送信記録は残る）
     if (row.d.channel !== 'webhook')
       await tx

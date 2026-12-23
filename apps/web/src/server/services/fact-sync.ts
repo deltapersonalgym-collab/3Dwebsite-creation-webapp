@@ -18,7 +18,8 @@ import {
   type FactSyncSettings,
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { AppError, conflict, notFound } from '../errors';
+import { AppError, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
 import { log } from '../log';
 import type { CheckFact } from '../publish/checks';
 import { recordAudit } from './audit';
@@ -268,33 +269,21 @@ async function applySync(
   sync: FactSync,
   opts: ApplyOptions,
 ): Promise<FactSyncView> {
-  if (sync.status !== 'pending')
-    throw conflict('sync_not_pending', 'この変更案はすでに処理されています');
+  if (sync.status !== 'pending') throw refusal(409, 'sync_not_pending');
   const draft = await getDraft(ctx, sync.siteId);
   const facts = await inOrg(ctx, (tx) => loadCheckFacts(tx, ctx.orgId, sync.siteId));
   const plan = planSync(draft.document, facts, sync.factKeys);
   if (!sameChanges(plan.changes, sync.changes)) {
     const next = await createSyncProposal(ctx, sync.siteId, sync.factKeys);
-    throw conflict(
-      'sync_outdated',
-      '変更案を作った後に下書きか事業情報が変わったため、変更案を作り直しました。内容を確認してください',
-      { syncId: next?.id ?? null },
-    );
+    throw refusal(409, 'sync_outdated', undefined, { syncId: next?.id ?? null });
   }
   const live = await liveRevision(ctx, sync.siteId);
   const draftHasOtherChanges = !live || live.revisionId !== draft.revision.id;
   if (opts.publish && !opts.auto) {
     requirePermission(ctx, 'site.publish');
-    if (!live)
-      throw conflict(
-        'site_not_published',
-        'まだ公開していないサイトです。公開画面から公開してください',
-      );
+    if (!live) throw refusal(409, 'site_not_published');
     if (draftHasOtherChanges && !opts.includeDraftChanges) {
-      throw conflict(
-        'draft_has_unpublished_changes',
-        '下書きに未公開の変更があります。一緒に公開するか、下書きへの反映だけにしてください',
-      );
+      throw refusal(409, 'draft_has_unpublished_changes');
     }
   }
 
@@ -318,7 +307,7 @@ async function applySync(
       })
       .where(and(eq(factSyncs.id, sync.id), eq(factSyncs.status, 'pending')))
       .returning({ id: factSyncs.id });
-    if (rows.length === 0) throw conflict('sync_not_pending', 'この変更案はすでに処理されています');
+    if (rows.length === 0) throw refusal(409, 'sync_not_pending');
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -441,7 +430,7 @@ export async function dismissFactSync(ctx: OrgContext, siteId: string, syncId: s
       })
       .where(and(eq(factSyncs.id, sync.id), eq(factSyncs.status, 'pending')))
       .returning();
-    if (rows.length === 0) throw conflict('sync_not_pending', 'この変更案はすでに処理されています');
+    if (rows.length === 0) throw refusal(409, 'sync_not_pending');
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -467,7 +456,7 @@ export async function revertFactSync(
   requirePermission(ctx, 'site.approve');
   const sync = await loadSync(ctx, siteId, syncId);
   if (sync.status !== 'applied' && sync.status !== 'published')
-    throw conflict('sync_not_applied', '反映していない変更案は取り消せません');
+    throw refusal(409, 'sync_not_applied');
   if (sync.appliedRevisionId) {
     const draft = await getDraft(ctx, siteId);
     await undoRevision(

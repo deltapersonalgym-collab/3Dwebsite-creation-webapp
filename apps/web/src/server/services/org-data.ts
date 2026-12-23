@@ -44,6 +44,7 @@ import {
 } from '../db/schema';
 import { allowAuditPurge, withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { readAddresses } from '../forms/addresses';
 import { enqueueJob } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
@@ -208,13 +209,8 @@ export async function downloadExportPart(
       .where(and(eq(orgExports.id, exportId), eq(orgExports.orgId, ctx.orgId)));
     if (!x) throw notFound('書き出し');
     if (x.status === 'expired' || (x.expiresAt && x.expiresAt.getTime() <= Date.now()))
-      throw new AppError(
-        410,
-        'export_expired',
-        'ダウンロードの期限を過ぎました。もう一度書き出してください',
-      );
-    if (x.status !== 'succeeded')
-      throw conflict('export_not_ready', '書き出しはまだ終わっていません');
+      throw refusal(410, 'export_expired');
+    if (x.status !== 'succeeded') throw refusal(409, 'export_not_ready');
     const part = x.parts[index - 1];
     if (!part) throw notFound('書き出しのファイル');
     await recordAudit(tx, {
@@ -228,12 +224,7 @@ export async function downloadExportPart(
     return { part, org: await orgOf(tx, ctx.orgId) };
   });
   const obj = await storage.get(part.key);
-  if (!obj)
-    throw new AppError(
-      410,
-      'export_expired',
-      'ファイルが見つかりません。もう一度書き出してください',
-    );
+  if (!obj) throw refusal(410, 'export_expired');
   const day = new Date().toISOString().slice(0, 10);
   return {
     body: obj.body,
@@ -814,7 +805,7 @@ export async function getDeletionStatus(ctx: OrgContext): Promise<DeletionStatus
 }
 
 const DeleteInput = z.object({
-  password: z.string().min(1, 'パスワードを入力してください').max(200),
+  password: z.string().min(1, rule('password_missing')).max(200),
   confirmName: z.string().max(200),
 });
 
@@ -835,12 +826,7 @@ export async function requestOrgDeletion(ctx: OrgContext, raw: unknown) {
     const org = await orgOf(tx, ctx.orgId);
     if (org.deletionScheduledFor)
       return { scheduledFor: org.deletionScheduledFor.toISOString(), created: false };
-    if (input.confirmName.trim() !== org.name)
-      throw new AppError(
-        422,
-        'confirm_name_mismatch',
-        '組織名が一致しません。表示どおりに入力してください',
-      );
+    if (input.confirmName.trim() !== org.name) throw refusal(422, 'confirm_name_mismatch');
     const blocker = await orgDeletionBlocker(tx, ctx.orgId, org.name, '削除');
     if (blocker) throw conflict('deletion_blocked', blocker.message, { blocker });
     const now = new Date();

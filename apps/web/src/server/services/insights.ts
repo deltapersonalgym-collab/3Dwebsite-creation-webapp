@@ -14,7 +14,8 @@ import {
   type AnalyticsMode,
   type AnalyticsSettings,
 } from '../db/schema';
-import { AppError, notFound } from '../errors';
+import { notFound } from '../errors';
+import { refusal } from '../i18n-errors';
 import { SOURCE_LABELS, type SourceKind } from '../analytics/collect';
 import {
   buildProposals,
@@ -384,25 +385,10 @@ export async function applyProposal(
   const input = ApplyInput.parse(raw);
   const view = await getInsights(ctx, siteId, input.days);
   const proposal = view.proposals.find((p) => p.id === input.proposalId);
-  if (!proposal)
-    throw new AppError(
-      409,
-      'proposal_outdated',
-      'この改善案は最新のデータ・下書きでは当てはまりません。画面を更新してください',
-    );
-  if (!proposal.ops)
-    throw new AppError(
-      400,
-      'proposal_not_applicable',
-      'この改善案は設定の確認です（下書きに適用する変更はありません）',
-    );
+  if (!proposal) throw refusal(409, 'proposal_outdated');
+  if (!proposal.ops) throw refusal(400, 'proposal_not_applicable');
   const ops = withEditedText(proposal, { title: input.title, description: input.description });
-  if (!ops)
-    throw new AppError(
-      400,
-      'proposal_unchanged',
-      'タイトルか説明文を書き換えてから適用してください',
-    );
+  if (!ops) throw refusal(400, 'proposal_unchanged');
   const result = await applyEdit(
     ctx,
     siteId,

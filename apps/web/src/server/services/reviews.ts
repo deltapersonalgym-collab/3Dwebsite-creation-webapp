@@ -29,7 +29,8 @@ import {
   type SiteReview,
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { AppError, badRequest, conflict, forbidden, notFound } from '../errors';
+import { AppError, conflict, forbidden, notFound } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
 import { memberMail, type Reader } from '../mail/members';
 import type { MailText } from '../mail/templates';
@@ -87,14 +88,6 @@ const toView = (r: SiteReview): ReviewView => ({
   createdAt: r.createdAt,
 });
 
-export const REVIEW_STATUS_LABELS: Record<SiteReview['status'], string> = {
-  pending: '承認待ち',
-  approved: '承認済み',
-  rejected: '差し戻し',
-  withdrawn: '取り下げ',
-  superseded: '無効（承認後に変更あり）',
-};
-
 const RequestInput = z.object({
   revisionId: z.string().uuid(),
   note: z.string().trim().max(1000).default(''),
@@ -109,7 +102,7 @@ const DecideInput = z
     note: z.string().trim().max(1000).default(''),
   })
   .refine((v) => v.decision === 'approve' || v.note.length > 0, {
-    message: '差し戻す理由を入力してください',
+    message: rule('reject_reason_missing'),
     path: ['note'],
   });
 
@@ -634,11 +627,7 @@ export async function decideReview(
       .where(and(eq(siteReviews.id, reviewId), eq(siteReviews.siteId, siteId)));
     if (!review) throw notFound('承認の依頼');
     if (review.status !== 'pending')
-      throw conflict(
-        'review_not_pending',
-        `この依頼はすでに「${REVIEW_STATUS_LABELS[review.status]}」です`,
-        { status: review.status },
-      );
+      throw refusal(409, 'review_not_pending', { status: review.status });
     // 公開：依頼の後に下書きが変わった。復元：依頼の後に配信中の公開版が変わった。どちらも依頼を無効にする
     const outdated =
       review.kind === 'restore'
@@ -795,8 +784,7 @@ export async function requestRestoreReview(
   const input = RestoreRequestInput.parse(raw);
   return inOrg(ctx, async (tx) => {
     const site = await lockSite(tx, ctx, siteId);
-    if (!(await approvalRequired(tx, ctx.orgId)))
-      throw badRequest('この組織では、承認なしで過去の公開版に戻せます');
+    if (!(await approvalRequired(tx, ctx.orgId))) throw refusal(400, 'restore_without_approval');
     const [target] = await tx
       .select()
       .from(sitePublications)
@@ -805,7 +793,7 @@ export async function requestRestoreReview(
       );
     if (!target || target.status !== 'succeeded') throw notFound('公開版');
     if (site.publishedPublicationId === target.id)
-      throw conflict('already_live', `公開 #${target.number}はすでに配信中です`);
+      throw refusal(409, 'already_live', { number: target.number });
     const [live] = site.publishedPublicationId
       ? await tx
           .select({ id: sitePublications.id, number: sitePublications.number })
