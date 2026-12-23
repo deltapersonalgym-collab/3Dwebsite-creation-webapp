@@ -107,7 +107,7 @@ test('韓国語の管理画面で、英語だけのサイトを新規に作る�
     const email = uniqueEmail('ko');
     await page.getByLabel('이메일').fill(email);
     await page.getByLabel('비밀번호(10자 이상)').fill(PASSWORD);
-    await page.getByRole('button', { name: '가입하고 시작하기' }).click();
+    await page.getByRole('button', { name: '계정 만들기' }).click();
     await page.waitForURL(/\/app\/[^/]+$/);
     // D-13：AI を使う前に、確認メールのリンクを開く（無料の組織の AI は本人の無料の枠から引く）
     const appUrl = page.url();
