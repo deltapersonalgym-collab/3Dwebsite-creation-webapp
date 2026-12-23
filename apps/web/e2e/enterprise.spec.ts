@@ -457,7 +457,8 @@ test.describe.serial('企業運用（R10）', () => {
     test.setTimeout(90_000);
     const { ctx, page } = await as(browser, A.owner);
     await page.goto(`/app/${A.slug}/audit`);
-    await page.getByLabel('サイト').selectOption({ label: '企業Aの製品サイト' });
+    // The name that the site has now, from the last edit above
+    await page.getByLabel('サイト').selectOption({ label: '企業A承認後に直した版' });
     await page.getByLabel('分類').selectOption({ label: '承認' });
     const table = page.getByTestId('audit-table');
     await expect(table).toContainText('公開の承認を依頼');
@@ -526,7 +527,7 @@ test.describe.serial('企業運用（R10）', () => {
     const slow = page.waitForResponse(
       (r) => r.url().includes('/audit-events?') && new URL(r.url()).searchParams.has('siteId'),
     );
-    await page.getByLabel('サイト').selectOption({ label: '企業Aの製品サイト' });
+    await page.getByLabel('サイト').selectOption({ label: '企業A承認後に直した版' });
     await page.getByLabel('サイト').selectOption({ label: 'すべて' });
     await expect(table).toContainText('招待から参加');
     await slow;

@@ -237,9 +237,9 @@ function PermissionList({
 function Maker({ publisher, official }: { publisher: Publisher; official: boolean }) {
   const t = useT();
   if (official) return <span>{t('extend.extensions.installation.official')}</span>;
-  if (!publisher.url) return <span>{publisher.name}</span>;
+  if (!publisher.url) return <span data-user-content="">{publisher.name}</span>;
   return (
-    <a href={publisher.url} target="_blank" rel="noopener noreferrer">
+    <a href={publisher.url} target="_blank" rel="noopener noreferrer" data-user-content="">
       {publisher.name}
     </a>
   );
@@ -760,8 +760,9 @@ export function ExtensionsClient({
             {available.map((c) => (
               <li key={c.extensionId} data-testid={`catalog-${c.slug}`}>
                 <div>
-                  <strong>{c.name}</strong>
-                  <p>{c.description}</p>
+                  {/* The words of another maker stay in the language they were written in */}
+                  <strong data-user-content={c.official ? undefined : ''}>{c.name}</strong>
+                  <p data-user-content={c.official ? undefined : ''}>{c.description}</p>
                   <p className="adm-meta">
                     <Maker publisher={c.publisher} official={c.official} />
                     <span>

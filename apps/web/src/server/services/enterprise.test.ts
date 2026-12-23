@@ -558,7 +558,8 @@ describe('監査履歴の画面と CSV（M09）', () => {
     ]);
     expect(bySite.events[0]).toMatchObject({
       actorName: '編集 次郎',
-      siteName: '監査の一覧',
+      // The site carries the name that its draft has now
+      siteName: '一覧の版3',
       revisionNumber: 4,
     });
 

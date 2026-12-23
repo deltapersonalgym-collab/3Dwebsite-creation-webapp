@@ -6,6 +6,7 @@ import {
   type Cookie,
   type Locator,
 } from '@playwright/test';
+import { UI_LOCALE_COOKIE } from '../src/i18n/locales';
 import { apiSignUp, SiteApi, snap, uniqueEmail, verifyEmailUrl, withE2eDb } from './helpers';
 import { Studio } from './studio';
 
@@ -284,7 +285,11 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
         'd13-7-free-exhausted-ko',
       ],
     ] as const) {
-      const s = await ui(browser, cookies, locale);
+      // The language that somebody has chosen goes before the one of the browser
+      const chosen = cookies.map((c) =>
+        c.name === UI_LOCALE_COOKIE ? { ...c, value: locale.slice(0, 2) } : c,
+      );
+      const s = await ui(browser, chosen, locale);
       try {
         await s.page.goto(`/app/${a.slug}/sites/${siteA.siteId}`);
         await new Studio(s.page).open('AI');
@@ -299,7 +304,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       const r = await playwright.request.newContext({
         baseURL,
         extraHTTPHeaders: { 'x-forwarded-for': ip(), 'accept-language': locale },
-        storageState: { cookies, origins: [] },
+        storageState: { cookies: chosen, origins: [] },
       });
       try {
         const res = await r.post(`/api/v1/orgs/${a.id}/sites/${siteA.siteId}/ai/runs`, {
