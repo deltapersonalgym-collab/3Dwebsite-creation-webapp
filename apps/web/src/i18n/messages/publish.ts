@@ -72,7 +72,7 @@ export const publish = defineMessages({
       comment: 'コメント：{note}',
       selfRequested: '自分が依頼した版は承認できません。別の承認者に依頼してください。',
       ineligible:
-        'この版の公開の差分（公開中の版との違い）に、あなたの変更（編集・AIの提案の適用・素材の差し替え）が含まれるため承認できません。差分に関わっていない承認者に依頼してください。',
+        'この版の公開の差分（公開中の版との違い）に、あなたの変更（編集・提案の適用・素材の差し替え）が含まれるため承認できません。差分に関わっていない承認者に依頼してください。',
       contributors: '公開中の版との差分に関わった人（承認できません）：{names}',
       unknownProvenance:
         'この版には、誰が変えたか記録から確かめられない変更が{count}件残っています（退会した人の変更など）。変更した人と承認する人が別であることを確かめられないため、誰も承認できません。',
@@ -256,7 +256,7 @@ export const publish = defineMessages({
       translation_missing:
         '{lang}版に訳のない項目があります。訳を作るか、{lang}版を公開の対象から外してください',
       translation_unapproved:
-        '{lang}版に確認していない訳（AI の下書き）があります。担当者が確認してから公開してください',
+        '{lang}版に確認していない訳があります。担当者が確認してから公開してください',
       translation_stale:
         '{lang}版に、訳した後に原文が変わった項目があります。訳を見直して確認済みにするか、{lang}版を公開の対象から外してください',
       translation_figure_missing: '{lang}版の訳に、原文の数・型番が残っていない項目があります',
@@ -449,7 +449,7 @@ export const publish = defineMessages({
       comment: 'Comment: {note}',
       selfRequested: 'You cannot approve a version you requested. Ask another approver.',
       ineligible:
-        'You cannot approve this version because the changes since the live version include your own work (edits, applied AI suggestions or replaced assets). Ask an approver who was not involved in these changes.',
+        'You cannot approve this version because the changes since the live version include your own work (edits, applied suggestions or replaced assets). Ask an approver who was not involved in these changes.',
       contributors:
         'People involved in the changes since the live version (cannot approve): {names}',
       unknownProvenance:
@@ -638,7 +638,7 @@ export const publish = defineMessages({
       translation_missing:
         'The {lang} version has untranslated items. Translate them or stop publishing the {lang} version.',
       translation_unapproved:
-        'The {lang} version has translations that nobody has reviewed (AI drafts). Review them before publishing.',
+        'The {lang} version has translations that nobody has reviewed. Review them before publishing.',
       translation_stale:
         'Some {lang} items changed in the original after translation. Review and approve them again, or stop publishing the {lang} version.',
       translation_figure_missing:
@@ -837,7 +837,7 @@ export const publish = defineMessages({
       comment: '코멘트: {note}',
       selfRequested: '내가 요청한 버전은 승인할 수 없습니다. 다른 승인자에게 요청하세요.',
       ineligible:
-        '이 버전의 공개 차이(공개 중인 버전과의 차이)에 내 변경(편집·AI 제안 적용·소재 교체)이 포함되어 있어 승인할 수 없습니다. 이 변경에 관여하지 않은 승인자에게 요청하세요.',
+        '이 버전의 공개 차이(공개 중인 버전과의 차이)에 내 변경(편집·제안 적용·소재 교체)이 포함되어 있어 승인할 수 없습니다. 이 변경에 관여하지 않은 승인자에게 요청하세요.',
       contributors: '공개 중인 버전과의 차이에 관여한 사람(승인 불가): {names}',
       unknownProvenance:
         '이 버전에는 누가 변경했는지 기록으로 확인할 수 없는 변경이 {count}건 남아 있습니다(탈퇴한 사람의 변경 등). 변경한 사람과 승인하는 사람이 다른지 확인할 수 없어 누구도 승인할 수 없습니다.',
@@ -1020,7 +1020,7 @@ export const publish = defineMessages({
       translation_missing:
         '{lang}판에 번역되지 않은 항목이 있습니다. 번역하거나 {lang}판을 공개 대상에서 빼 주세요.',
       translation_unapproved:
-        '{lang}판에 확인하지 않은 번역(AI 초안)이 있습니다. 담당자가 확인한 뒤 공개해 주세요.',
+        '{lang}판에 확인하지 않은 번역이 있습니다. 담당자가 확인한 뒤 공개해 주세요.',
       translation_stale:
         '{lang}판에 번역 후 원문이 바뀐 항목이 있습니다. 번역을 다시 확인해 승인하거나 {lang}판을 공개 대상에서 빼 주세요.',
       translation_figure_missing: '{lang}판 번역에 원문의 숫자·모델명이 빠진 항목이 있습니다.',

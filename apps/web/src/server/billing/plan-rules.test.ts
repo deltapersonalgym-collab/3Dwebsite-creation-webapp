@@ -6,9 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { ExtensionManifestInput } from '@mirai/extension-sdk';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { messagesFor } from '@/i18n/messages';
 import { UI_LOCALES } from '@/i18n/locales';
-import { createTranslator } from '@/i18n/t';
 import type { MessageKey } from '@/i18n/t';
 import { startBilling, type BillingFixture } from '../../../test/billing-fixture';
 import { createOwner } from '../../../test/factories';
@@ -32,6 +30,7 @@ import {
 import { updateOrg } from '../services/members';
 import { requestPublish } from '../services/publications';
 import { applyEdit, createSite, getDraft, restoreRevision, undoRevision } from '../services/sites';
+import { translatorFor } from '../texts';
 import type { PlanKey } from './plans';
 
 let b: BillingFixture;
@@ -267,7 +266,7 @@ describe('audit log', () => {
 
   it('names every action in every language of the screen', () => {
     for (const locale of UI_LOCALES) {
-      const t = createTranslator(messagesFor(locale), locale);
+      const t = translatorFor(locale);
       for (const [action, ja] of Object.entries(AUDIT_ACTION_LABELS)) {
         const key = `org.audit.actions.${action.replace(/\./g, '_')}` as MessageKey;
         const text = t(key);

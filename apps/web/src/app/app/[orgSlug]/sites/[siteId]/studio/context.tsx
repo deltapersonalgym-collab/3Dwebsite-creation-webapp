@@ -41,6 +41,8 @@ export interface StudioProps {
   /** Where the site is kept, and what else there is around the studio. */
   backend: StudioBackend;
   canEdit: boolean;
+  /** The product has AI here. Without it nothing in the studio offers any. */
+  ai: boolean;
   /** Owners and admins can lock colors, fonts and the logo (M09). */
   canManageBrand?: boolean;
   brandLocked?: boolean;
@@ -110,6 +112,7 @@ export type Zoom = 'fit' | number;
 export interface StudioValue {
   backend: StudioBackend;
   canEdit: boolean;
+  ai: boolean;
   canManageBrand: boolean;
   brandLocked: boolean;
   setBrandLocked: Dispatch<SetStateAction<boolean>>;
@@ -227,7 +230,7 @@ const ROOMY = 1200;
 
 export function StudioProvider({ children, ...props }: StudioProps & { children: ReactNode }) {
   const t = useT();
-  const { backend, canEdit, initial } = props;
+  const { backend, canEdit, ai, initial } = props;
   const embed = props.embed ?? null;
   const active = embed?.active ?? true;
   const root = useRef<HTMLDivElement>(null);
@@ -344,14 +347,16 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
   const [step, setStep] = useState(0);
   const [playing, setPlayingState] = useState(false);
   const [narrow, setNarrow] = useState(false);
-  // Someone who started from an empty page wants a first draft; a template is already one
+  // Someone who started from an empty page wants something on it; a template is already a draft
   const [panel, setPanel] = useState<PanelKey | null>(
     () =>
       props.startPanel ??
       (canEdit &&
       initial.revision.number <= 1 &&
       initial.document.pages.every((p) => !p.scene?.objects?.length && !p.scene?.model)
-        ? 'ai'
+        ? ai
+          ? 'ai'
+          : 'add'
         : 'layers'),
   );
   const [insertAt, setInsertAt] = useState<number | null>(null);
@@ -533,6 +538,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     () => ({
       backend,
       canEdit,
+      ai,
       canManageBrand,
       brandLocked,
       setBrandLocked,
@@ -592,6 +598,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     [
       backend,
       canEdit,
+      ai,
       canManageBrand,
       brandLocked,
       extensions,

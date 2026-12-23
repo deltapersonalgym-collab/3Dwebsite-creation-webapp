@@ -207,7 +207,7 @@ export const TEXTS = defineMessages({
         ai: '1か月のAIの利用',
         badge: '「Made with voxigon」の表示',
         approvals: '公開前の承認',
-        auditLog: '監査ログ',
+        auditLog: '監査履歴',
         extensions: '拡張機能',
       },
       yes: 'あり',

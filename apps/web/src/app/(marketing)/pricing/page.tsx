@@ -4,6 +4,7 @@ import { PublicPage } from '@/marketing/PublicPage';
 import { COUNTS } from '@/marketing/pictures-document';
 import { Questions } from '@/marketing/home/Questions';
 import { fill, textsOf } from '@/marketing/texts';
+import { hasAi } from '@/server/config';
 import { TEMPLATE_KEYS } from '@/templates';
 import '@/marketing/home/sections.css';
 import '@/marketing/pricing/pricing.css';
@@ -13,6 +14,7 @@ export const generateMetadata = () => metadataOf('/pricing', (l) => textsOf(l).p
 export default async function PricingPage() {
   const place = await placeOf('/pricing');
   const { plans, pricingPage, faq } = textsOf(place.locale);
+  const { ai: _ai, ...withoutAi } = pricingPage.questions;
   return (
     <PublicPage place={place}>
       <header className="pricing-head">
@@ -30,7 +32,7 @@ export default async function PricingPage() {
           ))}
         </ul>
       </section>
-      <Questions heading={faq.heading} items={pricingPage.questions} />
+      <Questions heading={faq.heading} items={hasAi() ? pricingPage.questions : withoutAi} />
     </PublicPage>
   );
 }

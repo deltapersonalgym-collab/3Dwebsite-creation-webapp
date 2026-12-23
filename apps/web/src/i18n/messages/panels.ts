@@ -147,7 +147,7 @@ export const panels = defineMessages({
       logoFile: 'ロゴの画像',
       radius: '角の丸み',
       lock: '色・書体・ロゴを固定',
-      locked: '固定中です。AIの提案でも手動でも変わりません。',
+      locked: '固定中です。解除するまで、編集でも提案でも変わりません。',
       lockedAsk:
         '色・書体・ロゴは固定されています。変えるには、所有者か管理者に固定の解除を頼んでください。',
     },
@@ -356,7 +356,7 @@ export const panels = defineMessages({
       logoFile: 'Logo image',
       radius: 'Corner radius',
       lock: 'Lock colors, fonts and logo',
-      locked: 'Locked. Neither the AI nor manual edits can change them.',
+      locked: 'Locked. Neither edits nor suggestions can change them until they are unlocked.',
       lockedAsk: 'Colors, fonts and logo are locked. Ask an owner or admin to unlock them.',
     },
     ai: {
@@ -563,7 +563,7 @@ export const panels = defineMessages({
       logoFile: '로고 이미지',
       radius: '모서리 둥글기',
       lock: '색상·글꼴·로고 고정',
-      locked: '고정되어 있습니다. AI 제안이나 수동 편집으로도 바뀌지 않습니다.',
+      locked: '고정되어 있습니다. 고정을 해제할 때까지 편집이나 제안으로 바뀌지 않습니다.',
       lockedAsk:
         '색상·글꼴·로고가 고정되어 있습니다. 바꾸려면 소유자나 관리자에게 고정 해제를 요청해 주세요.',
     },

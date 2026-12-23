@@ -178,6 +178,7 @@ export function UpgradePrompt({
             : need.message}
           {need.about !== 'plan' &&
             offer?.kind === 'plan' &&
+            offer.plan.limits.aiMonthlyBudgetYen !== null &&
             ` ${t('upgrade.ai', {
               plan: offer.plan.name,
               yen: offer.plan.limits.aiMonthlyBudgetYen,

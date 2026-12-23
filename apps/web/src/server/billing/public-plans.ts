@@ -4,17 +4,18 @@
  * request to Stripe, and without Stripe the last known price stays or the state is `unavailable`.
  */
 import type { UiLocale } from '@/i18n/locales';
-import { messagesFor } from '@/i18n/messages';
-import { money, perMonthText, planContents, priceText } from '@/i18n/plan-text';
-import { createTranslator, type Translate } from '@/i18n/t';
+import { money, perMonthText, priceText } from '@/i18n/plan-text';
+import type { Translate } from '@/i18n/t';
 import { getConfig, type AppConfig } from '../config';
+import { translatorFor } from '../texts';
+import { freeAiYen } from './connection';
 import {
   offeredLimits,
   PLAN_KEYS,
   PLANS,
   type PlanFeature,
   type PlanKey,
-  type PlanLimits,
+  type ShownLimits,
 } from './plans';
 import { getPlanPrices, pricesOf, type PlanPrice, type PriceState } from './prices';
 
@@ -35,10 +36,8 @@ export interface PublicPlan {
   key: PlanKey;
   /** The same in every language */
   name: string;
-  limits: PlanLimits;
+  limits: ShownLimits;
   features: Record<PlanFeature, boolean>;
-  /** Limits and features in words. The same order for every plan, so that they can be compared line by line */
-  contents: { key: string; text: string }[];
   price:
     | { kind: 'free'; text: string }
     /** Agreed individually: link to /enterprise */
@@ -56,18 +55,16 @@ export async function getPublicPlans(
   locale: UiLocale,
   config: AppConfig = getConfig(),
 ): Promise<PublicPlan[]> {
-  const t = createTranslator(messagesFor(locale), locale);
+  const t = translatorFor(locale);
   const prices = await getPlanPrices(config);
   return PLAN_KEYS.map((key) => {
     const { name, features } = PLANS[key];
-    const limits = offeredLimits(key, config.AI_FREE_ALLOWANCE_YEN ?? 0);
     const listed = pricesOf(key, prices);
     return {
       key,
       name,
-      limits,
+      limits: offeredLimits(key, freeAiYen(config)),
       features,
-      contents: planContents(t, locale, { limits, features }),
       price: listed
         ? {
             kind: 'listed',

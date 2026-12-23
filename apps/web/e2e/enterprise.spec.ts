@@ -266,7 +266,7 @@ test.describe.serial('企業運用（R10）', () => {
     await expect(
       page
         .getByRole('status')
-        .filter({ hasText: '固定中です。AIの提案でも手動でも変わりません。' }),
+        .filter({ hasText: '固定中です。解除するまで、編集でも提案でも変わりません。' }),
     ).toBeVisible();
     await expect(page.getByLabel('主色', { exact: true })).toBeDisabled();
     await expect(page.getByRole('spinbutton', { name: '角の丸み' })).toBeEnabled();

@@ -1,7 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { UI_LOCALES } from '@/i18n/locales';
-import { messagesFor } from '@/i18n/messages';
 import { testDb } from '../../../test/db';
 import { createOwner, lastEmailTo, tokenFrom } from '../../../test/factories';
 import { actor, appCode, enableTwoFactor } from '../../../test/two-factor';
@@ -9,6 +8,7 @@ import { runAdminCommand } from '../admin';
 import { resetConfigForTests } from '../config';
 import { auditEvents, organizations, users } from '../db/schema';
 import { withSystem } from '../db/tenant';
+import { textsFor } from '../texts';
 import { AUDIT_ACTION_LABELS } from './audit-log';
 import { openOrg, resolveOrgContext } from './context';
 import { requireOperator } from './extension-review';
@@ -68,7 +68,7 @@ describe('two-factor login demanded by an organization', () => {
 
   it('is named in the audit log in the language of the screen', () => {
     for (const locale of UI_LOCALES) {
-      const names: Record<string, string> = messagesFor(locale).org.audit.actions;
+      const names: Record<string, string> = textsFor(locale).org.audit.actions;
       for (const [action, ja] of Object.entries(AUDIT_ACTION_LABELS)) {
         if (!action.startsWith('org.')) continue;
         const name = names[action.replace(/\./g, '_')];

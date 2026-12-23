@@ -82,13 +82,16 @@ function Act({
   );
 }
 
-function useAskAi() {
-  const { setInspector } = useStudio();
-  return () => {
+function AskAi() {
+  const t = useT();
+  const { ai, setInspector } = useStudio();
+  if (!ai) return null;
+  const ask = () => {
     setInspector(true);
     // The inspector may have to open first
     requestAnimationFrame(() => requestAnimationFrame(focusPartAi));
   };
+  return <Act icon="spark" label={t('canvas.part.ai')} testId="toolbar-ai" onClick={ask} />;
 }
 
 function More() {
@@ -123,7 +126,6 @@ export function SectionBar({
   const t = useT();
   const act = useActions();
   const name = useSelectionName();
-  const ask = useAskAi();
   const keys = (e: KeyboardEvent) => {
     const dir = { ArrowUp: -1, ArrowDown: 1 }[e.key] as -1 | 1 | undefined;
     if (!dir) return;
@@ -145,7 +147,7 @@ export function SectionBar({
         <Icon name="drag" size={14} />
         <span>{name.label}</span>
       </button>
-      <Act icon="spark" label={t('canvas.part.ai')} testId="toolbar-ai" onClick={ask} />
+      <AskAi />
       <Act
         icon="arrowUp"
         label={t('panels.layers.up')}
@@ -182,7 +184,6 @@ export function ElementBar({
   const t = useT();
   const act = useActions();
   const name = useSelectionName();
-  const ask = useAskAi();
   const picture = IMAGE_PATH.test(path);
   const keys = ctaKeys(section);
   const props = section.props as unknown as Record<string, unknown>;
@@ -196,7 +197,7 @@ export function ElementBar({
       ) : (
         <>
           <Act icon="edit" label={t('canvas.part.edit')} onClick={onEdit} />
-          <Act icon="spark" label={t('canvas.part.ai')} testId="toolbar-ai" onClick={ask} />
+          <AskAi />
         </>
       )}
       {pair && (
@@ -300,7 +301,6 @@ export function SceneBar({
   const act = useActions();
   const { page } = useDoc();
   const name = useSelectionName();
-  const ask = useAskAi();
   const object = selection?.kind === 'object' ? objectOf(page.scene, selection.objectId) : null;
   const steps = stepsOf(scene);
   const at = stepIndex(scene, s.step);
@@ -363,7 +363,7 @@ export function SceneBar({
             />
           </span>
         )}
-        <Act icon="spark" label={t('canvas.part.ai')} testId="toolbar-ai" onClick={ask} />
+        <AskAi />
         {object && object !== 'model' && (
           // It is in the menu too
           <span className="vx-actionbar__spare">

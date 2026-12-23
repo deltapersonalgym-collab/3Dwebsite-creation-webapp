@@ -7,6 +7,7 @@ import {
   type BrowserContext,
   type Locator,
   type Page,
+  type TestInfo,
 } from '@playwright/test';
 import pg from 'pg';
 import { E2E_DATABASE_URL, E2E_ENV } from './env';
@@ -16,6 +17,19 @@ export const PASSWORD = 'correct-horse-battery-9';
 export function uniqueEmail(tag: string) {
   return `e2e-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 }
+
+/**
+ * For `test.use`: the visitors of a file come from an address of its own, the last number per project. Sign-ups are
+ * counted by address, ten in an hour, and the address of the configuration has to last for the files without this.
+ */
+export const ownAddress = (desktop: number, phone: number) => ({
+  extraHTTPHeaders: async (
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures from it
+    {},
+    use: (headers: Record<string, string>) => Promise<void>,
+    info: TestInfo,
+  ) => use({ 'x-forwarded-for': `203.0.113.${info.project.name === 'desktop' ? desktop : phone}` }),
+});
 
 /** 管理コマンド（本番と同じ dist/admin.mjs。OPERATIONS.md の手順）を E2E の環境で実行する */
 export function adminCli(args: string[]): string {

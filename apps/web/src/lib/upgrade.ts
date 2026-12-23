@@ -79,7 +79,7 @@ export function upgradeOffer(o: BillingOverview, need: UpgradeNeed): UpgradeOffe
   const required =
     need.about === 'plan'
       ? need.details.requiredPlan
-      : requiredPlanForLimit(a.plan, 'aiMonthlyBudgetYen', a.limits.aiMonthlyBudgetYen + 1);
+      : requiredPlanForLimit(a.plan, 'aiMonthlyBudgetYen', (a.limits.aiMonthlyBudgetYen ?? 0) + 1);
   if (need.about === 'plan' && required && planRank(a.plan) >= planRank(required))
     return { kind: 'upgraded', plan: a.plan };
   if (a.source === 'manual') return { kind: 'manual' };

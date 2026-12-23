@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
+import { hasAi } from '@/server/config';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { FACT_CATEGORY_LABELS } from '@/server/services/facts';
 import { getSite } from '@/server/services/sites';
@@ -35,6 +36,7 @@ export default async function FactsPage({
       <FactsClient
         orgId={my.org.id}
         siteId={siteId}
+        ai={hasAi()}
         canEdit={can(my.role, 'site.edit')}
         canVerify={can(my.role, 'facts.verify')}
         canApprove={can(my.role, 'site.approve')}

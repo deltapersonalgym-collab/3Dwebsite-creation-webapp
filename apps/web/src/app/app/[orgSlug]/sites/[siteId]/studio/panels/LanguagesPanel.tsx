@@ -32,8 +32,8 @@ const isActive = (r: TranslateRun | null): r is TranslateRun & { status: 'queued
   !!r && (r.status === 'queued' || r.status === 'running');
 
 /**
- * Languages of the site: which there are, which go public, and how far each translation is. AI writes
- * drafts; a person confirms them before the language is published.
+ * Languages of the site: which there are, which go public, and how far each translation is. People write
+ * them, or AI does where the product has it. A person confirms its drafts before the language is published.
  */
 export function LanguagesPanel() {
   const t = useT();
@@ -196,7 +196,7 @@ export function LanguagesPanel() {
                     />
                     {t('studio.lang.publishThis')}
                   </label>
-                  {sum.missing > 0 && (
+                  {s.ai && sum.missing > 0 && (
                     <button
                       type="button"
                       className="vx-btn"
@@ -360,7 +360,7 @@ function Item({
   onTranslate: () => void;
 }) {
   const t = useT();
-  const { canEdit } = useStudio();
+  const { canEdit, ai } = useStudio();
   const saved = textOf(state.entry?.v);
   const [draft, setDraft] = useState<string | null>(null);
   const [before, setBefore] = useState(saved);
@@ -407,7 +407,7 @@ function Item({
         <small data-state={state.state}>{t(`studio.lang.state.${state.state}`)}</small>
         {canEdit && (
           <>
-            {(state.state === 'missing' || state.state === 'stale') && !changed && (
+            {ai && (state.state === 'missing' || state.state === 'stale') && !changed && (
               <button type="button" className="vx-textbtn" disabled={busy} onClick={onTranslate}>
                 {t(state.state === 'missing' ? 'panels.languages.ask' : 'studio.lang.retranslate')}
               </button>

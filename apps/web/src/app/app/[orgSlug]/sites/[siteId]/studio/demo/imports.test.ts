@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { messagesFor } from '@/i18n/messages';
+import { ALL_MESSAGES } from '@/i18n/messages';
 import { DEMO_TEXTS } from './texts';
 
 const src = path.resolve(import.meta.dirname, '../../../../../../..');
@@ -93,7 +93,7 @@ describe('what the studio without an account loads', () => {
   });
 
   it('shows no other texts than those that a page around it is told to load', () => {
-    const known = Object.keys(messagesFor('ja'));
+    const known = Object.keys(ALL_MESSAGES);
     const used = files
       .filter((f) => !f.startsWith('i18n/messages/'))
       .flatMap((f) => namespaces(path.join(src, f), known));

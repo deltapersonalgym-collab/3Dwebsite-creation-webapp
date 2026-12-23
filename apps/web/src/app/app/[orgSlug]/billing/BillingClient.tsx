@@ -586,12 +586,14 @@ export function BillingClient({
                 max={limits.storageMb}
                 unit="storage"
               />
-              <UsageRow
-                label={t('org.billing.usage.ai')}
-                used={Math.ceil(aiUsedYen)}
-                max={limits.aiMonthlyBudgetYen}
-                unit="yen"
-              />
+              {limits.aiMonthlyBudgetYen !== null && (
+                <UsageRow
+                  label={t('org.billing.usage.ai')}
+                  used={Math.ceil(aiUsedYen)}
+                  max={limits.aiMonthlyBudgetYen}
+                  unit="yen"
+                />
+              )}
             </tbody>
           </table>
         </SettingsSection>

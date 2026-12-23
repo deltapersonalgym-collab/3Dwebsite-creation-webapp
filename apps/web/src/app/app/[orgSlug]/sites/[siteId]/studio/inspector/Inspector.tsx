@@ -101,7 +101,7 @@ export function Inspector() {
         )}
         {body}
       </div>
-      {s.canEdit && <PartAi name={name.label} target={name.target} />}
+      {s.canEdit && s.ai && <PartAi name={name.label} target={name.target} />}
     </aside>
   );
 }

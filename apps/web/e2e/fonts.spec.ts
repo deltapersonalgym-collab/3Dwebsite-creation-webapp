@@ -6,6 +6,7 @@ import {
   expectNoHorizontalOverflow,
   fetchSite,
   layoutShift,
+  ownAddress,
   SiteApi,
   snap,
   trackLayoutShift,
@@ -15,12 +16,7 @@ import { Studio } from './studio';
 // Typefaces of the sites: chosen from a list that shows them, at once on the page in the studio, and cut to
 // the letters of the page when it is published (T-119).
 
-test.use({
-  // Sign-ups are counted by address. An address of its own leaves the other files theirs
-  // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures from it
-  extraHTTPHeaders: async ({}, use, info) =>
-    use({ 'x-forwarded-for': info.project.name === 'desktop' ? '203.0.113.19' : '203.0.113.29' }),
-});
+test.use(ownAddress(19, 29));
 
 /** Everything a page asks for from now on. */
 function watch(page: Page) {

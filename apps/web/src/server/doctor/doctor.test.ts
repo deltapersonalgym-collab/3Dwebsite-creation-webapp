@@ -1,8 +1,11 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { FONTS_VERSION } from '@/site-renderer/fonts';
+import { dropDatabase } from '../../../test/drop-database';
 import { FakeS3 } from '../../../test/fake-s3';
 import { FakeStripe } from '../../../test/fake-stripe';
 import { MailServer } from '../../../test/mail-server';
@@ -199,6 +202,28 @@ describe('doctor', () => {
     ]);
   });
 
+  it('has one problem with an empty database: nobody has migrated it yet', async () => {
+    const adminUrl =
+      process.env.TEST_DATABASE_ADMIN_URL ?? 'postgres://mirai:mirai@localhost:5432/postgres';
+    const name = `mirai_test_doctor_${randomBytes(4).toString('hex')}`;
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    await admin.query(`create database "${name}"`);
+    await admin.end();
+    try {
+      const url = Object.assign(new URL(adminUrl), { pathname: `/${name}` }).toString();
+      outside.env.DATABASE_URL = url;
+      outside.env.DATABASE_DIRECT_URL = url;
+      const report = await outside.doctor();
+      const problems = report.sections.flatMap((s) => s.checks).filter((c) => c.level === 'error');
+      expect(problems.map((c) => c.name)).toEqual(['マイグレーション']);
+      expect(text(report)).toContain('表ができてから確かめます');
+      expect(text(report)).not.toContain('ワーカー');
+    } finally {
+      await dropDatabase(adminUrl, name);
+    }
+  });
+
   it('stops at a value that cannot be read', async () => {
     outside.env.APP_BASE_URL = 'app.voxigon.test';
     const report = await outside.doctor();
@@ -366,6 +391,18 @@ describe('doctor', () => {
       ]);
     });
 
+    it('says that nothing runs yet when only the platform answers', async () => {
+      const nobody = () => new Response('no machine', { status: 502 });
+      outside.answers[`${APP}/api/health`] = nobody;
+      outside.answers['https://voxigon-doctor-'] = nobody;
+      const wait =
+        'には届きますが、アプリが動いていません（502）。はじめての配備の前なら、このままで正常です';
+      expect(of(await outside.doctor(), 'error')).toEqual([
+        expect.stringContaining(`${APP} ${wait}`),
+        expect.stringContaining(`*.${SITES} ${wait}`),
+      ]);
+    });
+
     it('finds another environment, a broken part and a foreign server behind the addresses', async () => {
       const health = `${APP}/api/health`;
       outside.answers[health] = () => json({ status: 'ok', env: 'production', checks: {} });
@@ -382,7 +419,7 @@ describe('doctor', () => {
       const report = await outside.doctor();
       expect(of(report, 'error')).toEqual([
         expect.stringContaining('異常があります（storage）'),
-        expect.stringContaining('voxigon ではないものが応答しています（200）'),
+        expect.stringContaining(`*.${SITES} では、voxigon ではないものが応答しています（200）`),
       ]);
       expect(of(report, 'warn')).toEqual([expect.stringContaining('IPv6 のアドレスがありません')]);
     });

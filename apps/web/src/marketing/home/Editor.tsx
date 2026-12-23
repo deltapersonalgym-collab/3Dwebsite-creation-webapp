@@ -28,6 +28,7 @@ export interface EditorProps {
   /** Window of the visitor. */
   screen: { width: number; height: number };
   active: boolean;
+  ai: boolean;
   signedIn: boolean;
   onReady: (handle: DemoHandle) => void;
 }
@@ -40,6 +41,7 @@ export function Editor({
   texts,
   screen,
   active,
+  ai,
   signedIn,
   onReady,
 }: EditorProps) {
@@ -52,6 +54,7 @@ export function Editor({
     <I18nProvider locale={lang} messages={texts}>
       <DemoStudio
         document={site}
+        ai={ai}
         lang={lang}
         embedded
         active={active}

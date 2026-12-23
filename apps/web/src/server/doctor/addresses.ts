@@ -25,12 +25,7 @@ export async function checkAddresses(
       health.text,
     );
     const broken = Object.entries(body?.checks ?? {}).filter(([, state]) => state !== 'ok');
-    if (!body?.status)
-      add(
-        'error',
-        '管理画面',
-        `${app.origin} で、voxigon ではないものが応答しています（${health.status}）`,
-      );
+    if (!body?.status) add('error', '管理画面', `${app.origin} ${stranger(health.status)}`);
     else if (body.env !== config.APP_ENV)
       add('error', '管理画面', `${app.origin} では、別の環境（${body.env}）が動いています`);
     else if (broken.length)
@@ -74,13 +69,14 @@ export async function checkAddresses(
     );
   else if (site.status === 404 && site.text.includes('サイトが見つかりません'))
     add('ok', '公開サイト', `${wildcard} に届きます`);
-  else
-    add(
-      'error',
-      '公開サイト',
-      `${wildcard} で、voxigon ではないものが応答しています（${site.status}）`,
-    );
+  else add('error', '公開サイト', `${wildcard} ${stranger(site.status)}`);
 }
+
+/** An answer that is not ours. In front of an app that does not run, the platform answers itself with a 5xx */
+const stranger = (status: number) =>
+  status >= 500
+    ? `には届きますが、アプリが動いていません（${status}）。はじめての配備の前なら、このままで正常です`
+    : `では、voxigon ではないものが応答しています（${status}）`;
 
 async function answer(
   doFetch: typeof fetch,

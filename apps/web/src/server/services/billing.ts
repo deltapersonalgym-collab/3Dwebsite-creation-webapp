@@ -14,12 +14,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
-import { messagesFor } from '@/i18n/messages';
 import { overLimitText, planLabel, type OverLimit } from '@/i18n/plan-text';
-import { createTranslator, type Translate } from '@/i18n/t';
+import type { Translate } from '@/i18n/t';
 import { orgReturnPath } from '@/lib/return-path';
 import { can } from '../authz';
-import { billingManaged, stripeClient } from '../billing/connection';
+import { billingManaged, freeAiYen, stripeClient } from '../billing/connection';
 import {
   computeEntitlements,
   loadEntitlements,
@@ -45,6 +44,7 @@ import {
   type PlanChangeTiming,
   type PlanKey,
   type PlanLimits,
+  type ShownLimits,
 } from '../billing/plans';
 import {
   getPlanPrices,
@@ -85,6 +85,7 @@ import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { queueEmail } from '../mail';
 import { billingMail, type BillingMailFacts, type BillingMailKind } from '../mail/billing';
+import { translatorFor } from '../texts';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
 
@@ -104,8 +105,6 @@ function stripeFailure(err: unknown): AppError {
   }
   return err as AppError;
 }
-
-const translator = (locale: UiLocale): Translate => createTranslator(messagesFor(locale), locale);
 
 /**
  * What the current usage exceeds on a plan (checked before a change to a lower plan). Languages are not part of it:
@@ -132,7 +131,7 @@ function overLimitsError(plan: PlanKey, over: OverLimit[]): AppError {
 // 契約の表示
 // ---------------------------------------------------------------------------
 
-function accountView(a: BillingAccount | null, e: Entitlements, freeAllowanceYen: number) {
+function accountView(a: BillingAccount | null, e: Entitlements, freeAi: number | null) {
   return {
     state: e.state,
     stateLabel: STATE_LABELS[e.state],
@@ -140,11 +139,7 @@ function accountView(a: BillingAccount | null, e: Entitlements, freeAllowanceYen
     planName: PLANS[e.plan].name,
     interval: e.interval,
     source: e.source,
-    // AI in a Free organization needs the allowance of the person who asks (D-13)
-    limits:
-      e.state === 'free' && freeAllowanceYen === 0
-        ? { ...e.limits, aiMonthlyBudgetYen: 0 }
-        : e.limits,
+    limits: shownLimits(e, freeAi),
     features: e.features,
     canGrow: e.canGrow,
     readOnly: e.readOnly,
@@ -165,6 +160,12 @@ function accountView(a: BillingAccount | null, e: Entitlements, freeAllowanceYen
     hasPaymentAccount: !!a?.stripeCustomerId,
     syncedAt: a?.syncedAt ?? null,
   };
+}
+
+/** AI in a Free organization needs the allowance of the person who asks (D-13) */
+function shownLimits({ state, limits }: Entitlements, freeAi: number | null): ShownLimits {
+  if (freeAi === null) return { ...limits, aiMonthlyBudgetYen: null };
+  return state === 'free' && freeAi === 0 ? { ...limits, aiMonthlyBudgetYen: 0 } : limits;
 }
 
 export type BillingAccountView = ReturnType<typeof accountView>;
@@ -209,13 +210,13 @@ export async function getBillingOverview(ctx: OrgContext) {
       ? { ...listed, [interval]: ownPrice }
       : listed;
   };
-  const freeAllowanceYen = config.AI_FREE_ALLOWANCE_YEN ?? 0;
+  const freeAi = freeAiYen(config);
   return {
     managed: billingManaged(config),
     canManage: can(ctx.role, 'billing.manage'),
     /** Whom a member without that permission can ask */
     owners: owners.map((o) => o.name),
-    account: accountView(account, entitlements, freeAllowanceYen),
+    account: accountView(account, entitlements, freeAi),
     usage,
     retentionDays: config.BILLING_RETENTION_DAYS,
     graceDays: config.BILLING_GRACE_DAYS,
@@ -226,8 +227,8 @@ export async function getBillingOverview(ctx: OrgContext) {
       // organization counts as Free too, but without AI
       limits:
         key === entitlements.plan && key !== 'free'
-          ? entitlements.limits
-          : offeredLimits(key, freeAllowanceYen),
+          ? shownLimits(entitlements, freeAi)
+          : offeredLimits(key, freeAi),
       features: PLANS[key].features,
       /** null: no list price (Free costs nothing, Enterprise is an individual contract) */
       prices: pricesFor(key),
@@ -403,7 +404,7 @@ export async function startCheckout(ctx: BillingContext, input: unknown) {
           successUrl,
           cancelUrl: back ? appUrl(back) : `${page}?checkout=canceled`,
           locale,
-          submitNote: translator(locale)(`org.billing.checkoutTerms.${interval}`),
+          submitNote: translatorFor(locale)(`org.billing.checkoutTerms.${interval}`),
           taxRateId: config.STRIPE_TAX_RATE_ID,
         },
         `checkout:${ctx.orgId}:${randomUUID()}`,
@@ -1468,7 +1469,7 @@ export async function notifyOwners<K extends BillingMailKind>(
       kind,
       locale,
       { name: r.name, org: org.name, url: billingPageUrl(org.slug) },
-      facts(translator(locale), locale),
+      facts(translatorFor(locale), locale),
     );
     await queueEmail(tx, { to: r.email, ...mail, kind });
   }

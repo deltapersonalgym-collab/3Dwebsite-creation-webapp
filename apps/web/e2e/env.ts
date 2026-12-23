@@ -15,6 +15,8 @@ const slotName = E2E_SLOT ? `_s${E2E_SLOT}` : '';
 
 export const E2E_PORT = Number(process.env.E2E_PORT ?? 3100 + E2E_SLOT * 10);
 export const E2E_BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
+/** A second server with AI_DRIVER=none (e2e/without-ai.spec.ts starts it). The port between is the worker's */
+export const WITHOUT_AI_PORT = E2E_PORT + 2;
 export const E2E_DATABASE_URL =
   (process.env.E2E_DATABASE_URL ?? 'postgres://mirai:mirai@localhost:5432/mirai_e2e') + slotName;
 /** 試験用の決済サービス（test/fake-stripe.ts）。e2e/billing.spec.ts から操作する */

@@ -4,7 +4,7 @@ import { ApiError } from '@/lib/api-client';
 import { mapStrings } from '@/lib/map-strings';
 import { homeDocument } from '@/marketing/home-document';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
-import { messagesFor } from '@/i18n/messages';
+import { textsFor } from '@/server/texts';
 import { UI_LOCALES } from '@/i18n/locales';
 import type { LocalFile } from '../sites/[siteId]/studio/demo/local-files';
 import { newWork, type Work } from '../sites/[siteId]/studio/demo/work';
@@ -109,7 +109,7 @@ describe('the name of a kept site', () => {
     for (const lang of UI_LOCALES)
       for (const key of TEMPLATE_KEYS)
         expect(JSON.stringify(buildTemplate(key, { name: '#', lang }))).not.toContain(
-          messagesFor(lang).demo.siteName,
+          textsFor(lang).demo.siteName,
         );
   });
 });

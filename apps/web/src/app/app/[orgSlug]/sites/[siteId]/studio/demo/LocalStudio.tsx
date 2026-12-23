@@ -24,6 +24,8 @@ import { useGone } from './use-gone';
 import type { Work } from './work';
 
 export interface LocalStudioProps {
+  /** The product has AI. Asking it needs an account. */
+  ai: boolean;
   /** Taken once. From then on the studio changes it. */
   work: Work;
   /** All of it is kept in this browser already. */
@@ -105,6 +107,7 @@ export function LocalStudio(props: LocalStudioProps) {
     <StudioProvider
       backend={backend}
       canEdit
+      ai={props.ai}
       canManageBrand
       initial={initial}
       startLang={work.lang}

@@ -21,6 +21,7 @@ const addressOf = (template: string) => `/try?template=${template}`;
 /** Chooses what the studio shows: what this browser keeps, or a template. */
 export function Try({
   fresh,
+  ai,
   asked,
   kept,
   signedIn,
@@ -28,6 +29,7 @@ export function Try({
 }: {
   /** A site to begin with. */
   fresh: Work;
+  ai: boolean;
   /** The template in the address. Without one, the newest work goes on. */
   asked: string | null;
   /** This browser keeps works. */
@@ -104,6 +106,7 @@ export function Try({
     <LocalStudio
       key={shown.work.log[0]!.id}
       {...shown}
+      ai={ai}
       home={HOME}
       signedIn={signedIn}
       setLocale={setLocale}

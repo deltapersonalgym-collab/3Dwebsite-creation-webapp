@@ -29,6 +29,11 @@
   word-break: auto-phrase;
 }
 
+/* The front page ends with a picture. Here the questions are the last part, and need room above the footer */
+.pricing ~ .home-part:last-child {
+  padding-bottom: clamp(96px, 10vw, 180px);
+}
+
 /* ---- monthly or yearly ---- */
 .pricing-every {
   display: inline-flex;

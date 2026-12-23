@@ -1,7 +1,7 @@
 import { withParts } from '@/components/withParts';
 import { InquiryForm } from '@/marketing/enterprise/InquiryForm';
 import { metadataOf, placeOf } from '@/marketing/place';
-import { rowsOf } from '@/marketing/pricing/PlanTable';
+import { rowsOf } from '@/marketing/pricing/rows';
 import { PublicPage } from '@/marketing/PublicPage';
 import { fill, textsOf } from '@/marketing/texts';
 import { getPublicPlans } from '@/server/billing/public-plans';

@@ -251,7 +251,7 @@ test.describe('自分の変更の承認の禁止と、請求書の表示', () =>
       const ad = await as(browser, people.admin);
       await ad.page.goto(`/app/${org.slug}/sites/${site.siteId}/publish#review`);
       await expect(ad.page.getByTestId('review-ineligible')).toContainText(
-        'あなたの変更（編集・AIの提案の適用・素材の差し替え）が含まれるため承認できません',
+        'あなたの変更（編集・提案の適用・素材の差し替え）が含まれるため承認できません',
       );
       await expect(ad.page.getByTestId('review-contributors')).toContainText('管理 花子');
       await expect(ad.page.getByRole('button', { name: '承認する', exact: true })).toBeDisabled();
