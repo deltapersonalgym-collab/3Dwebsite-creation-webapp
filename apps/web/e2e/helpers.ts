@@ -118,8 +118,13 @@ export class SiteApi {
     readonly siteId: string,
   ) {}
 
-  static async create(request: APIRequestContext, orgId: string, name: string) {
-    const res = await request.post(`/api/v1/orgs/${orgId}/sites`, { data: { name } });
+  static async create(
+    request: APIRequestContext,
+    orgId: string,
+    name: string,
+    o: { template?: string } = {},
+  ) {
+    const res = await request.post(`/api/v1/orgs/${orgId}/sites`, { data: { name, ...o } });
     expect(res.status()).toBe(200);
     const { site } = await res.json();
     const api = new SiteApi(request, orgId, site.id);
@@ -151,6 +156,39 @@ export class SiteApi {
     return body;
   }
 }
+
+/** What `movers` matches and lies over something that `others` matches, as "name / name". */
+export const overlaps = (root: Locator, movers: string, others: string) =>
+  root.evaluate(
+    (el, [a, b]) => {
+      const boxes = (names: string) =>
+        [...el.querySelectorAll(names)]
+          .map((element) => {
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            // A text is as wide as its letters, a button as its shape
+            const shape = element.matches('h1, h2, h3, p') ? text : element;
+            return {
+              name: element.textContent || element.getAttribute('aria-label') || element.className,
+              box: shape.getBoundingClientRect(),
+            };
+          })
+          .filter(({ box }) => box.width && box.height);
+      const under = boxes(b);
+      return boxes(a).flatMap((x) =>
+        under
+          .filter(
+            (y) =>
+              x.box.left < y.box.right &&
+              y.box.left < x.box.right &&
+              x.box.top < y.box.bottom &&
+              y.box.top < x.box.bottom,
+          )
+          .map((y) => `${x.name} / ${y.name}`),
+      );
+    },
+    [movers, others] as const,
+  );
 
 /** 素材を登録する（multipart は Origin が必要：CSRF 対策） */
 export async function uploadAsset(

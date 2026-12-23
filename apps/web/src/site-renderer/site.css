@@ -906,6 +906,11 @@ h1.site-heading {
     border-color: currentColor;
   }
 }
+@media (pointer: coarse) {
+  .site-scene__button {
+    min-height: 44px;
+  }
+}
 .site-scene__button:disabled {
   cursor: default;
   opacity: 0.45;
@@ -913,18 +918,24 @@ h1.site-heading {
 .site-scene__button--icon {
   position: absolute;
   right: 20px;
-  bottom: 20px;
+  /* A page that is served with something in the corner of the window says how high it is (publish/badge.ts) */
+  bottom: calc(20px + var(--site-floor, 0px));
   display: grid;
   place-items: center;
   width: 40px;
   padding: 0;
   background: transparent;
 }
+@media (pointer: coarse) {
+  .site-scene__button--icon {
+    width: 44px;
+  }
+}
 /* On the picture of a scene whose 3D waits for somebody to ask for it */
 .site-scene__button--start {
   position: absolute;
   right: 20px;
-  bottom: 20px;
+  bottom: calc(20px + var(--site-floor, 0px));
 }
 /* Behind text they stand on the margin of the page, like the texts */
 .site-scene:not([data-layout='block'])
@@ -954,6 +965,7 @@ h1.site-heading {
   color: var(--site-muted);
   font-size: 0.8125em;
 }
+/* The list lies over the 3D and over its buttons. Only the names in it take the pointer */
 .site-scene__hotspots {
   display: flex;
   flex-wrap: wrap;
@@ -961,24 +973,26 @@ h1.site-heading {
   margin: 0;
   padding: 12px 16px;
   list-style: none;
+  pointer-events: none;
+}
+.site-scene__hotspots li {
+  pointer-events: auto;
 }
 .site-scene__hotspots[data-overlay='on'] {
   position: absolute;
   inset: 0;
   padding: 0;
-  pointer-events: none;
 }
 .site-scene__hotspots[data-overlay='on'] li {
   position: absolute;
   transform: translate(-50%, -50%);
-  pointer-events: auto;
 }
 /* Behind text there is no room for a row of links: they wait for their places in the picture */
 .site-scene:not([data-layout='block']) .site-scene__hotspots[data-overlay='off'] {
   position: absolute;
   inset: auto 0 0;
   /* On a line with the button that starts the 3D */
-  padding: 0 calc(var(--site-pad) + 116px) 22px var(--site-pad);
+  padding: 0 calc(var(--site-pad) + 116px) calc(22px + var(--site-floor, 0px)) var(--site-pad);
   visibility: hidden;
 }
 .site-scene[data-scene-state='fallback']:not([data-layout='block'])

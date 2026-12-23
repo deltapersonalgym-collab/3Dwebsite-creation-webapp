@@ -1,4 +1,4 @@
-import { createPage, createScene } from '@mirai/site-schema';
+import { createPage, createScene, sourceHash } from '@mirai/site-schema';
 import {
   expect,
   test,
@@ -9,10 +9,18 @@ import {
   type Page,
 } from '@playwright/test';
 import sharp from 'sharp';
+import { LANG_NAMES, SITE_STRINGS } from '../src/site-renderer/strings';
 import { PNG_1x1 } from '../test/factories';
 import { buildTestGlb } from '../test/glb';
 import { FAKE_DNS_CONTROL_PORT } from './env';
-import { apiSignUp, expectNoHorizontalOverflow, SiteApi, uploadAsset, withE2eDb } from './helpers';
+import {
+  apiSignUp,
+  expectNoHorizontalOverflow,
+  overlaps,
+  SiteApi,
+  uploadAsset,
+  withE2eDb,
+} from './helpers';
 import { Studio } from './studio';
 
 // M05 の実演（R05）：下書きと公開版が異なる状態での公開・作成中の中止・連打・前版への復元、
@@ -300,6 +308,37 @@ const iconOf = (visitor: Page, rel: 'icon' | 'apple-touch-icon') =>
     return { size: picture.width, color: [...pen.getImageData(half, half, 1, 1).data] };
   }, rel);
 
+test('the badge of the Free plan leaves the buttons of the 3D to the visitors', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { ctx, page: visitor } = await newVisitor(browser);
+  // One 3D fills the first screen, the other one stays behind the whole page. Free has room for one site
+  for (const template of ['showroom', 'app']) {
+    const { org } = await apiSignUp(page.request, `無料の${template}`, { plan: 'free' });
+    const site = await SiteApi.create(page.request, org.id, template, { template });
+    await publishNow(page.request, site);
+    await page.goto(`/app/${org.slug}/sites/${site.siteId}/publish`);
+    const url = (await page.getByTestId('public-url').getAttribute('href'))!;
+    await expect.poll(async () => (await visitor.goto(url))!.status()).toBe(200);
+    const scene = visitor.locator('.site-scene').first();
+    const free = async (name: string) => {
+      const button = scene.getByRole('button', { name });
+      await expect(button).toBeVisible({ timeout: 20_000 });
+      await expect(visitor.getByRole('link', { name: 'Made with voxigon' })).toBeVisible();
+      const met = await overlaps(visitor.locator('body'), '.vx-made', '.site-scene__button');
+      expect([template, name, met]).toEqual([template, name, []]);
+      return button;
+    };
+    // Playwright refuses to click what something else covers
+    await (await free(SITE_STRINGS.ja.scene.start)).click();
+    await expect(scene).toHaveAttribute('data-scene-state', 'ready', { timeout: 20_000 });
+    if (template === 'showroom') await (await free(SITE_STRINGS.ja.scene.pause)).click();
+  }
+  await ctx.close();
+});
+
 test('サイトのアイコン：はじめは名前の頭文字で、選んだ画像に替わり、公開したページのタブに出る', async ({
   page,
   browser,
@@ -478,6 +517,20 @@ test('限定共有：許可したメールアドレスだけが確認コード�
   test.setTimeout(120_000);
   await login(page.context());
   const { site, home } = await productSite(page, `共有の確認 ${project()}`, '共有する下書き');
+  await site.edit([
+    { op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: false }] } },
+    {
+      op: 'set_translations',
+      lang: 'ko',
+      entries: {
+        [`section:${home.sections[0]!.id}.props.heading`]: {
+          v: '공유하는 초안',
+          s: 'draft',
+          h: sourceHash('共有する下書き'),
+        },
+      },
+    },
+  ]);
   const client = `client-${project()}-${rand()}@example.com`;
 
   await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
@@ -526,6 +579,18 @@ test('限定共有：許可したメールアドレスだけが確認コード�
   await expect(visitor.getByRole('heading', { level: 1 }).first()).toHaveText('共有する下書き');
   await visitor.reload();
   await expect(visitor.getByRole('heading', { level: 1 }).first()).toHaveText('共有する下書き');
+
+  // A translation can be read here before it is public, and the links of the page stay in its language
+  const inLanguage = (nav: string, name: string) =>
+    visitor.getByRole('navigation', { name: nav }).getByRole('link', { name });
+  await inLanguage(SITE_STRINGS.ja.langNav, LANG_NAMES.ko).click();
+  await expect(visitor.getByRole('heading', { level: 1 }).first()).toHaveText('공유하는 초안');
+  await expect(visitor.locator('.site-root')).toHaveAttribute('lang', 'ko');
+  await visitor.getByRole('banner').getByRole('link').first().click();
+  await expect(visitor).toHaveURL(`${shareUrl}?lang=ko`);
+  await inLanguage(SITE_STRINGS.ko.langNav, LANG_NAMES.ja).click();
+  await expect(visitor.getByRole('heading', { level: 1 }).first()).toHaveText('共有する下書き');
+  await expect(visitor).toHaveURL(shareUrl);
 
   // 組織のメンバーはコードなしで見られる
   const member = await page.context().newPage();

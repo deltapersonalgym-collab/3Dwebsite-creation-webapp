@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { localizeDocument, siteLangs } from '@mirai/site-schema';
 import { PlainPage } from '@/components/PlainPage';
 import { getT } from '@/i18n/server';
 import { getDb } from '@/server/db/client';
@@ -33,10 +34,13 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function SharedPreview({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string; slug?: string[] }>;
+  searchParams: Promise<{ lang?: string }>;
 }) {
   const { token, slug } = await params;
+  const { lang: wanted } = await searchParams;
   const db = getDb();
   const share = await findShare(db, token);
   if (!share) notFound();
@@ -56,12 +60,16 @@ export default async function SharedPreview({
     );
   }
   const shared = await loadSharedDocument(db, share);
-  const doc = shared.document;
+  // Every language of the site, as in the preview of the members: translations are read before they go public
+  const langs = siteLangs(shared.document);
+  const lang = langs.find((l) => l === wanted) ?? langs[0]!;
+  const query = (l: string) => (l === langs[0] ? '' : `?lang=${l}`);
+  const doc = localizeDocument(shared.document, lang);
   const path = (slug ?? []).map(decodeURIComponent).join('/');
   const page = doc.pages.find((p) => p.slug === path);
   if (!page) notFound();
   const base = `/share/${token}`;
-  const stills = await sharedStills(db, share, doc);
+  const stills = await sharedStills(db, share, shared.document);
   const { t } = await getT(user);
   return (
     <Draft
@@ -86,11 +94,16 @@ export default async function SharedPreview({
           doc,
           page,
           mode: 'preview',
+          lang,
+          languages:
+            langs.length > 1
+              ? langs.map((l) => ({ lang: l, href: `${base}${path ? `/${path}` : ''}${query(l)}` }))
+              : undefined,
           assetUrl: (ref) =>
             `/api/v1/share/${token}/assets/${ref.assetId}${ref.version ? `?v=${ref.version}` : ''}`,
           pageHref: (id) => {
             const target = doc.pages.find((p) => p.id === id);
-            return target && target.slug ? `${base}/${target.slug}` : base;
+            return `${base}${target?.slug ? `/${target.slug}` : ''}${query(lang)}`;
           },
           isIllustrative: (ref) => shared.illustrative.has(ref.assetId),
           stills: (id) => stills.get(id) ?? null,
