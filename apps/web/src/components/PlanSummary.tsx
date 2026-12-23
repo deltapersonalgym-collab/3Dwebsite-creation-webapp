@@ -67,7 +67,8 @@ export function PlanValue({ value }: { value: string | boolean }) {
 /** What a plan includes. The row that somebody came for goes first */
 export function PlanContents({ plan, first }: { plan: PlanCard; first?: string }) {
   const t = useT();
-  const rows = planRows(t, plan).filter((r) => r.value !== false);
+  const locale = useLocale();
+  const rows = planRows(t, locale, plan).filter((r) => r.value !== false);
   const top = rows.filter((r) => r.key === first);
   return (
     <dl className="adm-rows adm-rows--amounts vx-upgrade__contents">

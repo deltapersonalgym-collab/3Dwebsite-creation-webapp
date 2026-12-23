@@ -180,7 +180,7 @@ describe('response headers of the app host', () => {
   });
 
   it('pages whose address carries a token send no referrer', () => {
-    for (const p of ['/share/tok', '/invite', '/reset-password', '/verify-email'])
+    for (const p of ['/share/tok', '/invite', '/reset-password', '/verify-email', '/notifications'])
       expect(headersOf(p).response['referrer-policy']).toBe('no-referrer');
   });
 

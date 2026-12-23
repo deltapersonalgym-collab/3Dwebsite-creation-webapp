@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { UiLocale } from '@/i18n/locales';
-import { formatNumber, formatYen } from '@/i18n/format';
+import { formatNumber, formatStorage, formatYen } from '@/i18n/format';
 import { withChoice, type PlanChoice } from '@/lib/plan-choice';
 import {
   BILLING_INTERVALS as INTERVALS,
@@ -154,8 +154,6 @@ export function rowsOf(
   const most = (n: string) => (price.kind === 'contract' ? fill(from, { n: `${n}\u200b` }) : n);
   const number = (n: number) => formatNumber(n, locale);
   const has = (on: boolean): [string, boolean] => [on ? yes : no, !on];
-  const size =
-    l.storageMb < 1000 ? `${number(l.storageMb)} MB` : `${number(l.storageMb / 1000)} GB`;
   return [
     ['sites', most(number(l.sites))],
     [
@@ -163,7 +161,7 @@ export function rowsOf(
       ...(l.customDomains ? ([most(number(l.customDomains))] as const) : has(false)),
     ],
     ['members', most(number(l.members))],
-    ['storageMb', most(size)],
+    ['storageMb', most(formatStorage(l.storageMb, locale))],
     ['languages', number(l.languages)],
     [
       'ai',

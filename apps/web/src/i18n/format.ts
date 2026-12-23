@@ -39,7 +39,7 @@ const PARTICLE =
  * Korean particles depend on the sound before them: 버전 5를, but 버전 6을. The texts hold both forms, 을(를), and the
  * right one takes their place where the sound is certain. Quotes and a remark in brackets in between do not count.
  */
-function withParticles(text: string): string {
+export function withParticles(text: string): string {
   return text.replace(PARTICLE, (all, before: string, between: string, both: string) => {
     const sound = lastSound(before);
     if (!sound) return all;
@@ -90,6 +90,19 @@ export function formatRelative(value: Date | string | number, locale: UiLocale, 
   return formatDateTime(d, locale, { dateOnly: true });
 }
 
+const WAIT: Record<UiLocale, (n: number, unit: 'second' | 'minute' | 'hour') => string> = {
+  ja: (n, unit) => `${n}${{ second: '秒', minute: '分', hour: '時間' }[unit]}`,
+  en: (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`,
+  ko: (n, unit) => `${n}${{ second: '초', minute: '분', hour: '시간' }[unit]}`,
+};
+
+/** How long somebody has to wait, never less than that: "45秒", "12 minutes", "24시간" */
+export function formatWait(seconds: number, locale: UiLocale): string {
+  if (seconds < 100) return WAIT[locale](Math.max(1, Math.ceil(seconds)), 'second');
+  if (seconds < 100 * 60) return WAIT[locale](Math.ceil(seconds / 60), 'minute');
+  return WAIT[locale](Math.ceil(seconds / 3600), 'hour');
+}
+
 export function formatNumber(n: number, locale: UiLocale, opts?: Intl.NumberFormatOptions) {
   return new Intl.NumberFormat(INTL_LOCALE[locale], opts).format(n);
 }
@@ -103,6 +116,16 @@ export function formatBytes(bytes: number, locale: UiLocale) {
     unit: mb < 1 ? 'kilobyte' : 'megabyte',
     maximumFractionDigits: mb < 1 || mb >= 10 ? 0 : 1,
   }).format(mb < 1 ? Math.ceil(kb) : mb);
+}
+
+/** Space for files as the plans count it, 1,000 MB to the GB: 312 MB, 5 GB, 5.02 GB */
+export function formatStorage(mb: number, locale: UiLocale) {
+  const gb = mb >= 1000;
+  return new Intl.NumberFormat(INTL_LOCALE[locale], {
+    style: 'unit',
+    unit: gb ? 'gigabyte' : 'megabyte',
+    maximumFractionDigits: gb ? 2 : 0,
+  }).format(gb ? mb / 1000 : mb);
 }
 
 /** 金額（円）。英語・韓国語の画面でも通貨は契約の通貨（円）のまま */

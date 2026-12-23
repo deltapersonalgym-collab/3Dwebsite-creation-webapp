@@ -9,6 +9,7 @@
  */
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { UiLocale } from '@/i18n/locales';
 import { verifyPassword } from '../auth/crypto';
 import { loadEntitlements } from '../billing/entitlements';
 import { getConfig } from '../config';
@@ -34,7 +35,9 @@ import { allowAuditPurge, withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict } from '../errors';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
+import { memberLeaves } from '../forms/addresses';
 import { queueEmail } from '../mail';
+import { withdrawnMail, type DeletionBlock } from '../mail/members';
 import { thumbnailKey } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
@@ -187,7 +190,7 @@ export async function orgDeletionBlocker(
   orgId: string,
   orgName: string,
   doing: '退会' | '削除',
-): Promise<{ code: string; message: string } | null> {
+): Promise<{ code: DeletionBlock; message: string } | null> {
   const e = await loadEntitlements(tx, orgId);
   if (['active', 'canceling', 'past_due', 'restricted'].includes(e.state))
     return e.source === 'manual'
@@ -256,7 +259,14 @@ export async function withdrawAccount(
   db: Database,
   user: User,
   raw: unknown,
-  storage: ObjectStorage = getStorage(),
+  {
+    storage = getStorage(),
+    locale: requestLocale = 'ja',
+  }: {
+    storage?: ObjectStorage;
+    /** Language of the page, for people who have not chosen one */
+    locale?: UiLocale;
+  } = {},
 ) {
   const { password } = WithdrawInput.parse(raw);
   if (!(await verifyPassword(password, user.passwordHash)))
@@ -292,7 +302,8 @@ export async function withdrawAccount(
       targetId: user.id,
       data: { deletedOrgs: ids.length, leftOrgs: plan.leaveOrgs.length },
     });
-    for (const o of plan.leaveOrgs)
+    for (const o of plan.leaveOrgs) {
+      await memberLeaves(tx, o.id, user.id);
       await recordAudit(tx, {
         orgId: o.id,
         actorUserId: null,
@@ -300,26 +311,14 @@ export async function withdrawAccount(
         targetType: 'user',
         targetId: user.id,
       });
+    }
     await queueEmail(tx, {
       to: user.email,
-      subject: '退会の手続きが完了しました',
-      text: [
-        `${user.displayName} 様`,
-        '',
-        'アカウントを削除し、退会の手続きが完了しました。',
-        plan.deleteOrgs.length
-          ? `削除した組織：${plan.deleteOrgs.map((o) => o.name).join('、')}（サイト・フォームの受信・素材を含む）`
-          : '',
-        plan.leaveOrgs.length
-          ? `所属を外れた組織：${plan.leaveOrgs.map((o) => o.name).join('、')}（組織のデータはほかのメンバーが引き続き使います）`
-          : '',
-        'バックアップに残るデータは、運用の保持期間の後に自動で消去されます。',
-        '心当たりがない場合は、このメールに返信せず運営者にお問い合わせください。',
-        '',
-      ]
-        .filter((l, i, a) => l !== '' || a[i - 1] !== '')
-        .join('\n'),
       kind: 'account.withdrawn',
+      ...withdrawnMail({ name: user.displayName, uiLocale: user.uiLocale }, requestLocale, {
+        deleted: plan.deleteOrgs.map((o) => o.name),
+        left: plan.leaveOrgs.map((o) => o.name),
+      }),
     });
     await tx.delete(users).where(eq(users.id, user.id));
   });

@@ -15,6 +15,7 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, unauthorized } from '../errors';
+import { releaseForMember } from '../forms/addresses';
 import { queueEmail } from '../mail';
 import { emailVerifyMail, passwordResetMail } from '../mail/templates';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
@@ -106,10 +107,8 @@ export async function signUp(
   db: Database,
   raw: unknown,
   opts: {
-    /** 手動で選んだ表示言語（未選択なら null：ブラウザの言語に従う） */
-    uiLocale?: UiLocale | null;
-    /** 確認メールの言語（登録した画面の言語） */
-    mailLocale?: UiLocale;
+    /** Language of the page on which they sign up. The screens and the mails of the account keep to it */
+    uiLocale?: UiLocale;
   } = {},
 ) {
   const input = SignUpInput.parse(raw);
@@ -121,7 +120,7 @@ export async function signUp(
         email: input.email,
         displayName: input.displayName,
         passwordHash,
-        uiLocale: opts.uiLocale ?? null,
+        uiLocale: opts.uiLocale,
       })
       .onConflictDoNothing({ target: users.email })
       .returning();
@@ -132,7 +131,7 @@ export async function signUp(
       to: user.email,
       kind: 'email_verify',
       ...emailVerifyMail(
-        opts.uiLocale ?? opts.mailLocale ?? 'ja',
+        opts.uiLocale ?? 'ja',
         `${getConfig().APP_BASE_URL}/verify-email?token=${token}`,
       ),
     });
@@ -320,5 +319,6 @@ export async function verifyEmail(db: Database, token: string): Promise<void> {
     const row = await consumeAuthToken(tx, token, 'email_verify');
     if (!row) throw badRequest('URLが無効か期限切れです');
     await tx.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, row.userId));
+    await releaseForMember(tx, row.userId);
   });
 }

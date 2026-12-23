@@ -29,6 +29,7 @@ import { withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors';
 import { readableManifest } from '../extensions/platform';
 import { queueEmail } from '../mail';
+import { memberMail, type Reader } from '../mail/members';
 import { recordAudit } from './audit';
 import { ensureOfficialExtensions, type VersionView } from './extensions';
 
@@ -182,12 +183,22 @@ async function loadVersion(tx: Tx, versionId: string) {
 }
 
 /** 組織の所有者・管理者のメールアドレス */
-async function orgAdmins(tx: Tx, orgIds: string[]): Promise<{ orgId: string; email: string }[]> {
+async function orgAdmins(
+  tx: Tx,
+  orgIds: string[],
+): Promise<(Reader & { orgId: string; org: string; email: string })[]> {
   if (orgIds.length === 0) return [];
   return tx
-    .select({ orgId: memberships.orgId, email: users.email })
+    .select({
+      orgId: memberships.orgId,
+      org: organizations.name,
+      email: users.email,
+      name: users.displayName,
+      uiLocale: users.uiLocale,
+    })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
+    .innerJoin(organizations, eq(organizations.id, memberships.orgId))
     .where(and(inArray(memberships.orgId, orgIds), inArray(memberships.role, ['owner', 'admin'])));
 }
 
@@ -240,15 +251,12 @@ export async function reviewExtensionVersion(op: OperatorContext, versionId: str
       await queueEmail(tx, {
         kind: 'extension_review',
         to: a.email,
-        subject: `拡張「${m.name}」${v.version} の審査が${status === 'approved' ? '承認' : '却下'}されました`,
-        text: [
-          `拡張「${m.name}」（${ext.slug}）の版 ${v.version} の審査結果：${status === 'approved' ? '承認' : '却下'}`,
-          input.note ? `\n運営者からの連絡：\n${input.note}` : '',
-          '',
-          status === 'approved'
-            ? 'カタログに掲載され、サイトの運営者が導入・更新できるようになりました。'
-            : '内容を直して、新しい版として提出してください。',
-        ].join('\n'),
+        ...memberMail(
+          status === 'approved' ? 'extension.approved' : 'extension.rejected',
+          a,
+          a.org,
+          { name: m.name, version: v.version, note: input.note || null },
+        ),
       });
     }
     return { status };
@@ -296,15 +304,12 @@ export async function suspendExtensionVersion(
       await queueEmail(tx, {
         kind: 'extension_suspended',
         to: a.email,
-        subject: `拡張「${m.name}」の版 ${v.version} が停止されました`,
-        text: [
-          `運営者が拡張「${m.name}」の版 ${v.version} を停止しました。`,
-          `理由：${reason}`,
-          '',
-          `導入しているサイト：${names.join('、')}`,
-          'この版のブロックは公開ページで代わりの表示になり、イベントと API も止まっています。',
-          'サイトの「拡張」の画面から、動く版へ戻してください。',
-        ].join('\n'),
+        ...memberMail('extension.stopped', a, a.org, {
+          name: m.name,
+          version: v.version,
+          reason,
+          sites: names,
+        }),
       });
     }
     if (ext.orgId) {
@@ -312,8 +317,11 @@ export async function suspendExtensionVersion(
         await queueEmail(tx, {
           kind: 'extension_suspended',
           to: a.email,
-          subject: `拡張「${m.name}」の版 ${v.version} を停止しました（運営者）`,
-          text: `理由：${reason}\n\n直した版を新しい版として提出してください。`,
+          ...memberMail('extension.stopped.developer', a, a.org, {
+            name: m.name,
+            version: v.version,
+            reason,
+          }),
         });
       }
     }

@@ -7,7 +7,7 @@ import {
   type PlanKey,
   type PlanLimits,
 } from '@/server/billing/plans';
-import { formatNumber } from './format';
+import { formatNumber, formatStorage } from './format';
 import type { UiLocale } from './locales';
 import type { Translate } from './t';
 
@@ -21,9 +21,12 @@ export interface OverLimit {
 }
 
 /** "サイト 4件（上限 3件）、メンバー 6人（上限 5人）" */
-export function overLimitText(t: Translate, over: readonly OverLimit[]): string {
+export function overLimitText(t: Translate, locale: UiLocale, over: readonly OverLimit[]): string {
   return over
-    .map((o) => t(`org.billing.over.${o.limit}`, { used: Math.ceil(o.current), max: o.max }))
+    .map(({ limit, current, max }) => {
+      const amount = (n: number) => (limit === 'storageMb' ? formatStorage(n, locale) : n);
+      return t(`org.billing.over.${limit}`, { used: amount(Math.ceil(current)), max: amount(max) });
+    })
     .join(t('org.billing.listSeparator'));
 }
 
@@ -42,7 +45,10 @@ export function planNeedText(
       ? t(`errors.plan_feature_${need.feature}`, { plan })
       : need.limit === 'customDomains' && need.max === 0
         ? t('errors.plan_limit_customDomains_none', { plan })
-        : t(`errors.plan_limit_${need.limit}`, { plan, max: need.max });
+        : t(`errors.plan_limit_${need.limit}`, {
+            plan,
+            max: need.limit === 'storageMb' ? formatStorage(need.max, locale) : need.max,
+          });
   const way = need.requiredPlan
     ? t('feature' in need ? 'errors.plan_way_feature' : 'errors.plan_way_limit', {
         required: PLANS[need.requiredPlan].name,
@@ -113,6 +119,7 @@ export function perMonthText(
  */
 export function planContents(
   t: Translate,
+  locale: UiLocale,
   p: Pick<PlanDefinition, 'limits' | 'features'>,
 ): { key: keyof PlanLimits | keyof PlanDefinition['features'] | 'badge'; text: string }[] {
   const l = p.limits;
@@ -126,7 +133,10 @@ export function planContents(
           : t('org.billing.limits.domains', { n: l.customDomains }),
     },
     { key: 'members', text: t('org.billing.limits.members', { n: l.members }) },
-    { key: 'storageMb', text: t('org.billing.limits.storage', { gb: l.storageMb / 1000 }) },
+    {
+      key: 'storageMb',
+      text: t('org.billing.limits.storage', { size: formatStorage(l.storageMb, locale) }),
+    },
     { key: 'languages', text: t('org.billing.limits.languages', { n: l.languages }) },
     {
       key: 'aiMonthlyBudgetYen',
@@ -151,6 +161,7 @@ export function planContents(
  */
 export function planRows(
   t: Translate,
+  locale: UiLocale,
   p: Pick<PlanDefinition, 'limits' | 'features'>,
 ): {
   key: Exclude<keyof PlanLimits | keyof PlanDefinition['features'], 'removeBadge'> | 'badge';
@@ -163,7 +174,7 @@ export function planRows(
     sites: t('org.billing.unit.count', { n: l.sites }),
     customDomains: l.customDomains ? t('org.billing.unit.count', { n: l.customDomains }) : none,
     members: t('org.billing.unit.people', { n: l.members }),
-    storageMb: t('org.billing.rows.storageValue', { gb: l.storageMb / 1000 }),
+    storageMb: formatStorage(l.storageMb, locale),
     languages: t('org.billing.rows.languagesValue', { n: l.languages }),
     aiMonthlyBudgetYen: l.aiMonthlyBudgetYen
       ? t('org.billing.rows.aiValue', { yen: l.aiMonthlyBudgetYen })

@@ -17,6 +17,7 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { UiLocale } from '@/i18n/locales';
 import { verifyPassword } from '../auth/crypto';
 import { loadEntitlements, STATE_LABELS } from '../billing/entitlements';
 import { getConfig } from '../config';
@@ -32,6 +33,7 @@ import {
   organizations,
   orgExports,
   siteDomains,
+  siteFormSettings,
   sitePublications,
   siteReviews,
   siteRevisions,
@@ -42,14 +44,17 @@ import {
 } from '../db/schema';
 import { allowAuditPurge, withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
+import { readAddresses } from '../forms/addresses';
 import { enqueueJob } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { queueEmail } from '../mail';
+import { languageOf, memberMail } from '../mail/members';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
 import { orgDeletionBlocker, purgeOrgContent } from './lifecycle';
+import { exportReadme, submissionColumns } from './org-export-texts';
 
 export const ORG_EXPORT_JOB = 'org.export';
 export const ORG_EXPORT_EXPIRE_JOB = 'org.export.expire';
@@ -58,16 +63,6 @@ export const EXPORT_FORMAT = 'mirai-org-export';
 export const EXPORT_FORMAT_VERSION = 1;
 
 const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
-
-const dateTimeJa = (d: Date) =>
-  d.toLocaleString('ja-JP', {
-    timeZone: 'Asia/Tokyo',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 
 async function orgOf(tx: Tx, orgId: string) {
   const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId));
@@ -81,7 +76,13 @@ const settingsUrl = (slug: string) =>
 /** 所有者と管理者の宛先（組織の削除・書き出しの知らせ） */
 async function managers(tx: Tx, orgId: string) {
   return tx
-    .select({ id: users.id, email: users.email, name: users.displayName, role: memberships.role })
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.displayName,
+      uiLocale: users.uiLocale,
+      role: memberships.role,
+    })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(and(eq(memberships.orgId, orgId), inArray(memberships.role, ['owner', 'admin'])));
@@ -275,6 +276,7 @@ function safeName(name: string): string {
 async function collectEntries(
   tx: Tx,
   orgId: string,
+  locale: UiLocale,
   storage: ObjectStorage,
   readRevision: (id: string) => Promise<unknown>,
 ): Promise<{ entries: Entry[]; counts: Record<string, number> }> {
@@ -425,6 +427,22 @@ async function collectEntries(
       .where(eq(siteReviews.siteId, s.id))
       .orderBy(asc(siteReviews.createdAt));
     entries.push(jsonEntry(`${dir}/reviews.json`, reviews));
+    const [forms] = await tx
+      .select()
+      .from(siteFormSettings)
+      .where(eq(siteFormSettings.siteId, s.id));
+    if (forms)
+      entries.push(
+        jsonEntry(`${dir}/form-settings.json`, {
+          recipients: (await readAddresses(tx, orgId, forms.notifyEmails)).map((a) => ({
+            email: a.email,
+            state: a.state,
+          })),
+          // Without the key that signs the messages
+          webhook: forms.webhookUrl && { url: forms.webhookUrl, paused: forms.webhookPaused },
+          documents: forms.documents,
+        }),
+      );
     // 問い合わせの受信内容（個人情報を含む。書き出しは所有者・管理者だけ）
     const subs = await tx
       .select()
@@ -438,18 +456,20 @@ async function collectEntries(
       form: f.formHeading,
       purpose: f.purpose,
       page: f.pageSlug,
+      language: f.lang,
       fields: f.fields,
       duplicateCount: f.duplicateCount,
     }));
     entries.push(jsonEntry(`${dir}/form-submissions.json`, subViews));
     const csv = [
-      ['受信日時', 'フォーム', '目的', 'ページ', '内容'].map(csvCell).join(','),
+      submissionColumns(locale).map(csvCell).join(','),
       ...subViews.map((f) =>
         [
           f.receivedAt.toISOString(),
           f.form,
           f.purpose,
           f.page,
+          f.language ?? '',
           (f.fields as { label?: string; value?: unknown }[])
             .map(
               (x) =>
@@ -550,22 +570,15 @@ async function collectEntries(
   };
 }
 
-const README = (orgName: string, at: Date, parts: number) =>
-  [
-    `「${orgName}」のデータの書き出し（${dateTimeJa(at)}）`,
-    '',
-    `このファイルは ${parts} つの ZIP のうちの1つ目です。目録（manifest.json）に、すべてのファイルと入っている ZIP の番号を記載しています。`,
-    '',
-    'organization.json            組織・メンバー・招待中・契約の状態',
-    'sites/<サイト>/site.json      サイトの設定・独自ドメイン・公開の履歴',
-    'sites/<サイト>/revisions/     各版の設計データ（JSON）。revisions.json が一覧',
-    'sites/<サイト>/business-facts.json  事業情報',
-    'sites/<サイト>/reviews.json   公開の承認の履歴',
-    'sites/<サイト>/form-submissions.*   問い合わせの受信内容（個人情報を含みます。取り扱いに注意してください）',
-    'assets/                      素材のファイル（今の版）と assets.json（権利・出典）',
-    'audit-events.jsonl           監査履歴（1行に1件）',
-    '',
-  ].join('\n');
+/** Null after that person has closed their account */
+async function requesterOf(tx: Tx, x: OrgExport) {
+  if (!x.requestedBy) return null;
+  const [user] = await tx
+    .select({ email: users.email, name: users.displayName, uiLocale: users.uiLocale })
+    .from(users)
+    .where(eq(users.id, x.requestedBy));
+  return user ?? null;
+}
 
 /** 書き出しの ZIP を作って保存先に置く */
 export function createExportHandler(
@@ -604,12 +617,17 @@ export function createExportHandler(
       };
       try {
         // 一覧は読み取り専用のトランザクションで読む（作成中の変更は次の書き出しに入る）
-        const { org, entries, counts } = await withSystem(
+        const { org, locale, entries, counts } = await withSystem(
           db,
-          async (tx) => ({
-            org: await orgOf(tx, x.orgId),
-            ...(await collectEntries(tx, x.orgId, storage, readRevision)),
-          }),
+          async (tx) => {
+            const by = await requesterOf(tx, x);
+            const locale = by ? languageOf(by) : 'ja';
+            return {
+              org: await orgOf(tx, x.orgId),
+              locale,
+              ...(await collectEntries(tx, x.orgId, locale, storage, readRevision)),
+            };
+          },
           { accessMode: 'read only', isolationLevel: 'repeatable read' },
         );
         // Building the ZIP files mostly waits for the storage and can take minutes, so the
@@ -648,7 +666,7 @@ export function createExportHandler(
         groups[0]!.unshift(jsonEntry('manifest.json', manifest), {
           path: 'README.txt',
           size: 0,
-          load: async () => strToU8(README(org.name, at, groups.length)),
+          load: async () => strToU8(exportReadme(locale, org.name, at, groups.length)),
         });
         const parts: ExportPart[] = [];
         for (const [i, group] of groups.entries()) {
@@ -684,27 +702,18 @@ export function createExportHandler(
             runAt: expiresAt,
             maxAttempts: 5,
           });
-          const [to] = x.requestedBy
-            ? await tx
-                .select({ email: users.email, name: users.displayName })
-                .from(users)
-                .where(eq(users.id, x.requestedBy))
-            : [];
+          const to = await requesterOf(tx, x);
           if (to)
             await queueEmail(tx, {
               to: to.email,
-              subject: `【${org.name}】データの書き出しが完了しました`,
-              text: [
-                `${to.name} 様`,
-                '',
-                `「${org.name}」のデータの書き出しが完了しました（ZIP ${parts.length} つ、合計 ${(totalBytes / 1024 / 1024).toFixed(1)} MB）。`,
-                `${dateTimeJa(expiresAt)}までに、組織の設定の画面からダウンロードしてください。期限を過ぎるとファイルを削除します。`,
-                settingsUrl(org.slug),
-                '',
-                '問い合わせの受信内容など、個人情報を含みます。取り扱いに注意してください。',
-                '',
-              ].join('\n'),
               kind: 'org.export.ready',
+              ...memberMail('org.export.ready', to, org.name, {
+                org: org.name,
+                files: parts.length,
+                bytes: totalBytes,
+                until: expiresAt,
+                url: settingsUrl(org.slug),
+              }),
             });
         });
         log.info('org.export.succeeded', { exportId, parts: parts.length, totalBytes });
@@ -865,20 +874,13 @@ export async function requestOrgDeletion(ctx: OrgContext, raw: unknown) {
     for (const m of await managers(tx, ctx.orgId))
       await queueEmail(tx, {
         to: m.email,
-        subject: `【${org.name}】組織の削除が申請されました`,
-        text: [
-          `${m.name} 様`,
-          '',
-          `「${org.name}」の削除を ${me.displayName} さんが申請しました。`,
-          `${dateTimeJa(scheduledFor)}に、サイト・素材・問い合わせの受信内容・メンバー・監査履歴を含む組織のすべてのデータを削除します。`,
-          'それまでの間、管理画面は閲覧のみになり、公開中のサイトは表示されなくなります。',
-          '',
-          '必要なデータは、削除の前に組織の設定の画面から書き出せます。',
-          `削除を取り消す場合は、所有者が組織の設定の画面から取り消してください：${settingsUrl(org.slug)}`,
-          '心当たりがない場合は、すぐに取り消し、運営者にお問い合わせください。',
-          '',
-        ].join('\n'),
         kind: 'org.deletion.requested',
+        ...memberMail('org.deletion.requested', m, org.name, {
+          org: org.name,
+          by: me.displayName,
+          at: scheduledFor,
+          url: settingsUrl(org.slug),
+        }),
       });
     return { scheduledFor: scheduledFor.toISOString(), created: true };
   });
@@ -915,16 +917,12 @@ export async function cancelOrgDeletion(ctx: OrgContext) {
     for (const m of await managers(tx, ctx.orgId))
       await queueEmail(tx, {
         to: m.email,
-        subject: `【${org.name}】組織の削除を取り消しました`,
-        text: [
-          `${m.name} 様`,
-          '',
-          `「${org.name}」の削除の予定を ${me?.name ?? ''} さんが取り消しました。`,
-          '管理画面の編集と、公開中のサイトの表示を再開しました。',
-          settingsUrl(org.slug),
-          '',
-        ].join('\n'),
         kind: 'org.deletion.cancelled',
+        ...memberMail('org.deletion.cancelled', m, org.name, {
+          org: org.name,
+          by: me!.name,
+          url: settingsUrl(org.slug),
+        }),
       });
     return { cancelled: true };
   });
@@ -972,16 +970,12 @@ export function createOrgDeleteHandler(opts: { storage?: () => ObjectStorage } =
           for (const m of recipients.filter((r) => r.role === 'owner'))
             await queueEmail(tx, {
               to: m.email,
-              subject: `【${org.name}】組織の削除を中止しました`,
-              text: [
-                `${m.name} 様`,
-                '',
-                `予定していた「${org.name}」の削除を中止しました。理由：${blocker.message}`,
-                '対応の後に、もう一度削除を申請してください。',
-                settingsUrl(org.slug),
-                '',
-              ].join('\n'),
               kind: 'org.deletion.blocked',
+              ...memberMail('org.deletion.blocked', m, org.name, {
+                org: org.name,
+                reason: blocker.code,
+                url: settingsUrl(org.slug),
+              }),
             });
         });
         log.warn('org.deletion.blocked', { orgId, code: blocker.code });
@@ -1012,17 +1006,13 @@ export function createOrgDeleteHandler(opts: { storage?: () => ObjectStorage } =
         for (const m of recipients)
           await queueEmail(tx, {
             to: m.email,
-            subject: `【${org.name}】組織を削除しました`,
-            text: [
-              `${m.name} 様`,
-              '',
-              `申請に基づき、${dateTimeJa(new Date())}に「${org.name}」のデータを削除しました。`,
-              `削除したもの：サイト ${r.sites}件、素材 ${r.assets}件、メンバー・招待・監査履歴・契約の記録`,
-              'あなたのアカウントと、ほかの組織のデータはそのまま残ります。',
-              'バックアップに残るデータは、運用の保持期間の後に自動で消去されます。',
-              '',
-            ].join('\n'),
             kind: 'org.deleted',
+            ...memberMail('org.deleted', m, org.name, {
+              org: org.name,
+              at: new Date(),
+              sites: r.sites,
+              assets: r.assets,
+            }),
           });
       });
       log.info('org.deleted', { orgId, ...r });

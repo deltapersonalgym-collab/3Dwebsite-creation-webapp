@@ -54,6 +54,7 @@ import {
   undoRevision,
   updateSite,
 } from './sites';
+import { updateFormSettings } from './forms';
 import { createTicket } from './support';
 import { memberships } from '../db/schema';
 import { resetConfigForTests } from '../config';
@@ -608,6 +609,10 @@ describe('データの書き出し（M09）', () => {
       { bytes: PNG_1x1, filename: '製品/写真.png' },
       { siteId: site.id, rights: 'owned', source: '自社撮影' },
     );
+    await updateFormSettings(org.ctx, site.id, {
+      notifyEmails: [org.user.email, 'desk@example.test'],
+      webhookUrl: 'http://127.0.0.1:9/hook',
+    });
     const ed = await member(org.ctx, 'editor', '書き出し 編集');
     await expect(requestExport(ed)).rejects.toMatchObject({ status: 403 });
 
@@ -652,6 +657,15 @@ describe('データの書き出し（M09）', () => {
     expect(revisions.map((v: { number: number }) => v.number)).toEqual([1, 2]);
     const v2 = JSON.parse(strFromU8(files[`sites/${site.slug}/revisions/00002.json`]!));
     expect(v2.meta.name).toBe('書き出す版');
+    // Who is told about form messages, without the key that signs what goes to the CRM
+    expect(JSON.parse(strFromU8(files[`sites/${site.slug}/form-settings.json`]!))).toEqual({
+      recipients: [
+        { email: org.user.email, state: 'member' },
+        { email: 'desk@example.test', state: 'waiting' },
+      ].sort((a, b) => (a.email < b.email ? -1 : 1)),
+      webhook: { url: 'http://127.0.0.1:9/hook', paused: false },
+      documents: {},
+    });
     const org1 = JSON.parse(strFromU8(files['organization.json']!));
     expect(org1.members.map((m: { name: string }) => m.name)).toEqual(
       expect.arrayContaining(['テスト 太郎', '書き出し 編集']),

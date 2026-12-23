@@ -463,7 +463,7 @@ async function lastCode(email: string): Promise<string | null> {
        order by created_at desc limit 1`,
       [email.toLowerCase()],
     );
-    const m = r.rows[0] ? /確認コード：(\d{6})/.exec(r.rows[0].body_text) : null;
+    const m = r.rows[0] ? /^(\d{6})$/m.exec(r.rows[0].body_text) : null;
     return m ? m[1]! : null;
   });
 }

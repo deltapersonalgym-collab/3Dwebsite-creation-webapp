@@ -28,6 +28,7 @@ const CHECK_PAGE: Record<CheckCode, boolean> = {
   fact_rejected: true,
   fact_mismatch: true,
   form_no_notification: true,
+  form_notification_waiting: true,
   form_document_missing: true,
   form_email_missing: true,
   extension_fallback_empty: true,

@@ -34,6 +34,7 @@ describe('templates', () => {
     expect(validateDocument(doc)).toMatchObject({ ok: true });
     const errors = runPublishChecks(doc, () => undefined, [], {
       notifyEmails: 1,
+      waitingEmails: 0,
       webhook: false,
       documentSections: [],
     }).filter((c) => c.level === 'error');

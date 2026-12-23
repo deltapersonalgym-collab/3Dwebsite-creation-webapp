@@ -27,6 +27,7 @@ const PUBLIC_API: Record<string, string> = {
   'POST /api/v1/auth/password-reset/confirm': 'needs the token from the mail',
   'POST /api/v1/auth/verify-email': 'needs the token from the mail',
   'POST /api/v1/billing/stripe/webhook': 'checks the signature of Stripe',
+  'POST /api/v1/notification-addresses': 'needs the signed link from the mail; limited per visitor',
   'GET /api/v1/integrations/search-console/callback': 'checks the signed state and its user',
   'POST /api/v1/sales/inquiries': 'an inquiry needs no account; limited per visitor and in total',
   'POST /api/v1/share/[token]/code':
@@ -63,6 +64,7 @@ const PUBLIC_PAGES: Record<string, string> = {
   '/reset-password': 'needs the token from the mail',
   '/verify-email': 'needs the token from the mail',
   '/invite': 'needs the token from the mail',
+  '/notifications': 'needs the signed link from the mail; opening it changes nothing',
   '/try': 'the studio without an account; the site stays in the browser of the visitor',
   '/enterprise':
     'what the plan includes and the form for an inquiry; fills in the own name with a login',

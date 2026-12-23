@@ -149,7 +149,7 @@ describe('body limits', () => {
           body: stream,
         }),
       ),
-    ).rejects.toMatchObject({ status: 413, message: expect.stringContaining('50MB') });
+    ).rejects.toMatchObject({ status: 413, message: expect.stringContaining('50 MB') });
     expect(state.sent).toBeLessThan(54 * 1024 * 1024);
   });
 

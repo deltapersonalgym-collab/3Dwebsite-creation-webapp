@@ -1408,9 +1408,9 @@ async function onTransition(
     await notifyOwners(tx, orgId, 'billing.continued_free', () => ({}));
   }
   if (to === 'ended' && from !== 'ended' && after.endedAt && after.purgeAfter) {
-    await notifyOwners(tx, orgId, 'billing.contract_ended', (t) => ({
+    await notifyOwners(tx, orgId, 'billing.contract_ended', (t, locale) => ({
       purgeAfter: after.purgeAfter,
-      over: overFree?.length ? overLimitText(t, overFree) : null,
+      over: overFree?.length ? overLimitText(t, locale, overFree) : null,
     }));
     await scheduleLifecycleJobs(tx, orgId, after.endedAt, after.purgeAfter);
   }
@@ -1459,7 +1459,7 @@ export async function notifyOwners<K extends BillingMailKind>(
   tx: Tx,
   orgId: string,
   kind: K,
-  facts: (t: Translate) => BillingMailFacts<K>,
+  facts: (t: Translate, locale: UiLocale) => BillingMailFacts<K>,
 ) {
   const org = await orgAndSlug(tx, orgId);
   for (const r of await ownerRecipients(tx, orgId)) {
@@ -1468,7 +1468,7 @@ export async function notifyOwners<K extends BillingMailKind>(
       kind,
       locale,
       { name: r.name, org: org.name, url: billingPageUrl(org.slug) },
-      facts(translator(locale)),
+      facts(translator(locale), locale),
     );
     await queueEmail(tx, { to: r.email, ...mail, kind });
   }

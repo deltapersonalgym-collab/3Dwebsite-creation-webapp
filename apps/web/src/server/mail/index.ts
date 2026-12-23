@@ -12,6 +12,8 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  /** Where an answer goes, if not to the sender */
+  replyTo?: string | null;
 }
 
 export interface MailDriver {
@@ -41,7 +43,13 @@ export function smtpDriver(url: string, from: string, requireTLS = false): MailD
   return {
     simulated: false,
     async send(msg) {
-      await transport.sendMail({ from, to: msg.to, subject: msg.subject, text: msg.text });
+      await transport.sendMail({
+        from,
+        to: msg.to,
+        subject: msg.subject,
+        text: msg.text,
+        ...(msg.replyTo ? { replyTo: msg.replyTo } : {}),
+      });
     },
   };
 }
@@ -72,7 +80,13 @@ export async function queueEmail(
 ): Promise<string> {
   const [row] = await tx
     .insert(emailOutbox)
-    .values({ toAddress: msg.to, subject: msg.subject, bodyText: msg.text, kind: msg.kind })
+    .values({
+      toAddress: msg.to,
+      replyTo: msg.replyTo ?? null,
+      subject: msg.subject,
+      bodyText: msg.text,
+      kind: msg.kind,
+    })
     .returning({ id: emailOutbox.id });
   await enqueueJob(tx, {
     type: 'email.send',
@@ -81,6 +95,12 @@ export async function queueEmail(
     maxAttempts: 5,
   });
   return row!.id;
+}
+
+/** Refused for good (5xx), and because of the address, not because of the sender or the text */
+function refusesRecipient(err: unknown): boolean {
+  const { command, responseCode } = (err ?? {}) as { command?: string; responseCode?: number };
+  return command === 'RCPT TO' && (responseCode ?? 0) >= 500;
 }
 
 export const emailSendHandler: JobHandler = {
@@ -92,7 +112,12 @@ export const emailSendHandler: JobHandler = {
     if (mail.status === 'sent') return { skipped: 'already_sent' };
     const d = getMailDriver();
     try {
-      await d.send({ to: mail.toAddress, subject: mail.subject, text: mail.bodyText });
+      await d.send({
+        to: mail.toAddress,
+        subject: mail.subject,
+        text: mail.bodyText,
+        replyTo: mail.replyTo,
+      });
     } catch (err) {
       // 最後の試行で失敗したら「失敗」にする（送信待ちのまま残すと、届いたか分からない）
       const final = job.attempts >= job.maxAttempts;
@@ -100,6 +125,7 @@ export const emailSendHandler: JobHandler = {
         .update(emailOutbox)
         .set({
           error: err instanceof Error ? err.message : String(err),
+          refused: refusesRecipient(err),
           ...(final ? { status: 'failed' as const } : {}),
         })
         .where(eq(emailOutbox.id, outboxId));
@@ -107,7 +133,13 @@ export const emailSendHandler: JobHandler = {
     }
     await db
       .update(emailOutbox)
-      .set({ status: 'sent', simulated: d.simulated, sentAt: new Date(), error: null })
+      .set({
+        status: 'sent',
+        simulated: d.simulated,
+        sentAt: new Date(),
+        error: null,
+        refused: false,
+      })
       .where(eq(emailOutbox.id, outboxId));
     return { sent: true, simulated: d.simulated };
   },

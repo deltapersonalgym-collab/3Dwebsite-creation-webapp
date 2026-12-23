@@ -102,7 +102,7 @@ export const users = pgTable('users', {
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   disabledAt: timestamp('disabled_at', { withTimezone: true }),
   platformRole: platformRole('platform_role'),
-  /** 管理画面の表示言語（ja / en / ko）。null は未選択（ブラウザの言語に従う）。既存の利用者は移行で ja */
+  /** 管理画面とメールの言語（ja / en / ko）。登録した画面の言語が入る。null は以前の未選択（画面はブラウザの言語、メールは ja） */
   uiLocale: text('ui_locale'),
   ...timestamps,
 });
@@ -564,13 +564,18 @@ export const emailStatus = pgEnum('email_status', ['pending', 'sent', 'failed'])
 export const emailOutbox = pgTable('email_outbox', {
   id: uuid('id').primaryKey().defaultRandom(),
   toAddress: text('to_address').notNull(),
+  /** Who gets the answer: for a form message the visitor who wrote it */
+  replyTo: text('reply_to'),
   subject: text('subject').notNull(),
   bodyText: text('body_text').notNull(),
   kind: text('kind').notNull(),
   status: emailStatus('status').notNull().default('pending'),
   /** 開発・試験の模擬送信（log ドライバー）で「送信済み」になったもの */
   simulated: boolean('simulated').notNull().default(false),
+  /** What the mail system said. It may name our own servers, so it is not shown to customers */
   error: text('error'),
+  /** The mail server does not take mail for this address */
+  refused: boolean('refused').notNull().default(false),
   sentAt: timestamp('sent_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -855,7 +860,8 @@ export interface PublishedForm {
       }
     >
   >;
-  /** 既定の言語（多言語の公開版だけ。省略は日本語） */
+  /** Default language of the site. Versions published before this was always recorded lack it, unless they have more
+   *  than one language */
   lang?: 'ja' | 'en' | 'ko';
 }
 
@@ -1130,6 +1136,33 @@ export const siteFormSettings = pgTable('site_form_settings', {
 });
 export type SiteFormSettings = typeof siteFormSettings.$inferSelect;
 
+export const addressAnswer = pgEnum('address_answer', ['waiting', 'accepted', 'declined']);
+/**
+ * Addresses that a site wants to tell about form messages, and what their owners answered when asked (T-124).
+ * Nothing is sent to an address before its owner agreed. Members with a confirmed address are not asked.
+ */
+export const notificationAddresses = pgTable(
+  'notification_addresses',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    /** Lower case, as in users.email */
+    email: text('email').notNull(),
+    answer: addressAnswer('answer').notNull().default('waiting'),
+    /** Language of the mails: of the person who asked, then of the page where the owner answered */
+    locale: text('locale').notNull().default('ja'),
+    askedBy: uuid('asked_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The last time the owner was asked by mail */
+    askedAt: timestamp('asked_at', { withTimezone: true }),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('notification_addresses_org_uq').on(t.orgId, t.email)],
+);
+export type NotificationAddress = typeof notificationAddresses.$inferSelect;
+
 export interface SubmittedField {
   name: string;
   label: string;
@@ -1155,6 +1188,8 @@ export const formSubmissions = pgTable(
     fields: jsonb('fields').$type<SubmittedField[]>().notNull(),
     /** 申込者のメール（資料の送付先。メールの項目がなければ null） */
     requesterEmail: text('requester_email'),
+    /** Language of the page that the form was on. Null: received before this was recorded */
+    lang: text('lang').$type<'ja' | 'en' | 'ko'>(),
     /** 同じ内容の再送（二重送信・戻る→再送）をまとめるための値（サイト・フォーム・内容のハッシュ） */
     dedupeKey: text('dedupe_key').notNull(),
     /** 同じ内容の再送を受けた回数（登録は1件のまま） */
@@ -1177,7 +1212,7 @@ export const formDeliveryStatus = pgEnum('form_delivery_status', [
   'retrying',
   /** 再試行しても届かなかった（運営者が再送できる） */
   'failed',
-  /** 連携の一時停止中。再開すると送る */
+  /** On hold: the connection to the CRM is paused, or the owner of the address has not agreed yet */
   'paused',
   /** 送る必要がなくなった（設定の削除など） */
   'skipped',
@@ -1202,7 +1237,13 @@ export const formDeliveries = pgTable(
     target: text('target').notNull(),
     status: formDeliveryStatus('status').notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
-    lastError: jsonb('last_error').$type<{ code: string; message: string; httpStatus?: number }>(),
+    /** `detail` is what the other system answered */
+    lastError: jsonb('last_error').$type<{
+      code: string;
+      message: string;
+      httpStatus?: number;
+      detail?: string;
+    }>(),
     outboxId: uuid('outbox_id'),
     jobId: uuid('job_id'),
     sentAt: timestamp('sent_at', { withTimezone: true }),

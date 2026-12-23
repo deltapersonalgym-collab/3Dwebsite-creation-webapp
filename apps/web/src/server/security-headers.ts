@@ -36,7 +36,7 @@ const HASHED_FILE = /^\/(?:fonts|stills)\/.+-[0-9a-f]{10,}\.(?:woff2|webp|jpg)$/
 /** Pictures of the public pages for links to them. Other sites show them from here */
 const SHARED_FILE = /^\/stills\/share\/[^/]+$/;
 /** Pages whose URL carries a one-time or sharing token. The address must not reach another site as the referrer */
-const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email)(?:\/|$)/;
+const TOKEN_PAGES = /^\/(?:share|invite|reset-password|verify-email|notifications)(?:\/|$)/;
 
 /**
  * Pages under /app link to each other with client-side navigation, and a document keeps the policy it was loaded

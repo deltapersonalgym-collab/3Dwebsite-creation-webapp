@@ -1,4 +1,4 @@
-import type { SiteLang } from '@mirai/site-schema';
+import { oneLine, type SiteLang } from '@mirai/site-schema';
 import { FORM_STRINGS } from './strings';
 /**
  * 公開ページのフォーム送信の受付（JavaScript なしの通常のフォーム送信と、JSON の両方）、
@@ -25,7 +25,6 @@ import { withOrg } from '../db/tenant';
 import { AppError } from '../errors';
 import { clientIpFrom } from '../http';
 import { visitorNetwork } from '../net/public-request';
-import { enqueueJob } from '../jobs/queue';
 import { log } from '../log';
 import { own } from '../own';
 import { NOTICE_CSP } from '../publish/csp';
@@ -33,7 +32,8 @@ import type { ObjectStorage } from '../storage';
 import { pagePath } from '../publish/seo';
 import { verifyToken } from '../crypto/secrets';
 import { validateSubmission, type ValidatedSubmission } from './definition';
-import { DOCUMENT_TOKEN, FORM_DELIVER_JOB, type DocumentToken } from './deliver';
+import { DOCUMENT_TOKEN, type DocumentToken } from './deliver';
+import { enqueueDelivery } from './queue';
 
 /** 同じ内容の再送をまとめる期間 */
 const DEDUPE_HOURS = 24;
@@ -110,6 +110,7 @@ export async function recordSubmission(
   form: PublishedForm,
   v: ValidatedSubmission,
   origin: string,
+  lang: SiteLang,
 ): Promise<{ submission: FormSubmission; duplicate: boolean }> {
   const dedupeKey = dedupeKeyOf(site.siteId, sectionId, v);
   return withOrg(db, site.orgId, async (tx) => {
@@ -141,8 +142,9 @@ export async function recordSubmission(
         publicationId: site.publicationId,
         sectionId,
         pageSlug: form.pageSlug,
-        formHeading: form.heading,
+        formHeading: oneLine(form.heading),
         purpose: form.purpose,
+        lang,
         fields: v.fields,
         requesterEmail: v.requesterEmail,
         dedupeKey,
@@ -172,17 +174,7 @@ export async function recordSubmission(
           status: settings?.webhookPaused && t.channel === 'webhook' ? 'paused' : 'pending',
         })
         .returning();
-      if (d!.status === 'paused') continue;
-      const { job } = await enqueueJob(tx, {
-        type: FORM_DELIVER_JOB,
-        orgId: site.orgId,
-        payload: { deliveryId: d!.id, origin },
-        idempotencyKey: `form:${d!.id}:0`,
-        priority: 30,
-        maxAttempts: t.channel === 'webhook' ? 8 : 3,
-        timeoutMs: 30_000,
-      });
-      await tx.update(formDeliveries).set({ jobId: job.id }).where(eq(formDeliveries.id, d!.id));
+      if (d!.status !== 'paused') await enqueueDelivery(tx, d!, origin, '0');
     }
     // 受信を受け取る拡張（forms.read を許可したもの）に知らせる
     await queueSiteEvent(tx, {
@@ -326,7 +318,7 @@ export async function handleFormRequest(
       : fp(400, S.checkTitle, [v.errors, S.backHint], back);
   }
   try {
-    const r = await recordSubmission(deps.db, site, sectionId, form, v.value, origin);
+    const r = await recordSubmission(deps.db, site, sectionId, form, v.value, origin, pageLang);
     log.info('form.received', {
       siteId: site.siteId,
       sectionId,

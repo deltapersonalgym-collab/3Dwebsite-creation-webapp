@@ -199,4 +199,63 @@ describe('runMigrations', () => {
       await dropDatabase(adminUrl, dbName);
     }
   });
+
+  it('keeps the notification addresses that were in use before their owners were asked (0027 → 0028)', async () => {
+    const adminUrl =
+      process.env.TEST_DATABASE_ADMIN_URL ?? 'postgres://mirai:mirai@localhost:5432/postgres';
+    const dbName = `mirai_test_upgrade_${randomBytes(3).toString('hex')}`;
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    await admin.query(`create database "${dbName}"`);
+    await admin.end();
+    const url = new URL(adminUrl);
+    url.pathname = `/${dbName}`;
+    const dir = migrationsUpTo('0027_voxigon_scene_stills');
+    try {
+      await runMigrations(url.toString(), dir);
+      const c = new pg.Client({ connectionString: url.toString() });
+      await c.connect();
+      try {
+        await c.query('begin');
+        await c.query(`select set_config('app.bypass_rls', 'on', true)`);
+        const org = await c.query(
+          `insert into organizations (name, slug) values ('Upgrade', 'upgrade-org') returning id`,
+        );
+        const orgId = org.rows[0].id as string;
+        for (const [slug, emails] of [
+          ['a', ['sales@example.com', 'Info@example.com']],
+          ['b', ['sales@example.com']],
+          ['c', []],
+        ] as const) {
+          const site = await c.query(
+            `insert into sites (org_id, name, slug, subdomain) values ($1, $2, $2, $3) returning id`,
+            [orgId, slug, `${slug}-upgrade`],
+          );
+          await c.query(
+            `insert into site_form_settings (org_id, site_id, notify_emails) values ($1, $2, $3)`,
+            [orgId, site.rows[0].id, emails],
+          );
+        }
+        await c.query('commit');
+
+        await runMigrations(url.toString());
+
+        await c.query('begin');
+        await c.query(`select set_config('app.bypass_rls', 'on', true)`);
+        const { rows } = await c.query(
+          'select org_id, email, answer from notification_addresses order by email',
+        );
+        await c.query('commit');
+        expect(rows).toEqual([
+          { org_id: orgId, email: 'info@example.com', answer: 'accepted' },
+          { org_id: orgId, email: 'sales@example.com', answer: 'accepted' },
+        ]);
+      } finally {
+        await c.end();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      await dropDatabase(adminUrl, dbName);
+    }
+  });
 });
