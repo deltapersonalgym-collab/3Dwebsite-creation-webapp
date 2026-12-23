@@ -34,6 +34,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'member.invite_revoke': '招待を取り消し',
   'member.join': '招待から参加',
   'member.role_change': 'メンバーの役割を変更',
+  'member.rename': 'メンバーが名前を変更',
   'member.remove': 'メンバーを外した',
   'member.withdrawn': 'メンバーが退会',
   'site.create': 'サイトを作成',

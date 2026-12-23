@@ -286,6 +286,34 @@ export async function changePassword(
   });
 }
 
+/** Changes the name of a person everywhere. Each of their organizations sees in its log who was called what before. */
+export async function renameUser(db: Database, userId: string, name: string): Promise<string> {
+  const to = DisplayName.parse(name);
+  await withSystem(db, async (tx) => {
+    const [user] = await tx
+      .select({ from: users.displayName })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for('update');
+    if (!user || user.from === to) return;
+    await tx.update(users).set({ displayName: to }).where(eq(users.id, userId));
+    const orgs = await tx
+      .select({ id: memberships.orgId })
+      .from(memberships)
+      .where(eq(memberships.userId, userId));
+    for (const org of orgs)
+      await recordAudit(tx, {
+        orgId: org.id,
+        actorUserId: userId,
+        action: 'member.rename',
+        targetType: 'user',
+        targetId: userId,
+        data: { from: user.from, to },
+      });
+  });
+  return to;
+}
+
 /**
  * 確認メールを送り直す（D-13：AI を使うにはメールアドレスの確認が必要）。確認済みなら送らない。
  * 回数の制限は API の入口（rateLimit）で掛ける。

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { DocumentLink } from '@/components/DocumentLink';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
-import { Row, Rows, SettingsSection } from '@/components/Settings';
+import { SettingsSection } from '@/components/Settings';
 import { getT } from '@/i18n/server';
 import { getDb } from '@/server/db/client';
 import { pageLogin } from '@/server/page-auth';
@@ -11,6 +11,7 @@ import { listSessions } from '@/server/services/sessions';
 import { AccountShell } from './AccountShell';
 import { DevicesClient } from './DevicesClient';
 import { PasswordClient } from './PasswordClient';
+import { ProfileClient } from './ProfileClient';
 import { WithdrawClient } from './WithdrawClient';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -29,12 +30,7 @@ export default async function AccountPage() {
   ]);
   return (
     <AccountShell user={user} orgs={orgs} title={t('org.account.title')}>
-      <SettingsSection title={t('org.account.profile')}>
-        <Rows>
-          <Row label={t('org.account.name')}>{user.displayName}</Row>
-          <Row label={t('org.account.email')}>{user.email}</Row>
-        </Rows>
-      </SettingsSection>
+      <ProfileClient name={user.displayName} email={user.email} />
       <SettingsSection title={t('common.language')} help={t('common.languageHint')}>
         <LanguageSwitcher field />
       </SettingsSection>

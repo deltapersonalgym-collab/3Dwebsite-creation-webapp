@@ -398,6 +398,25 @@ async function setUpTwoFactor(page: Page) {
   return { uri, key, recoveryCodes: await items.allInnerTexts() };
 }
 
+test('a person changes the own name, and the log of the organization says so', async ({
+  page,
+  context,
+  playwright,
+}) => {
+  const user = await newAccount(playwright, `名前の変更（${projectName()}）`, 7);
+  await context.addCookies(user.cookies);
+  await page.goto('/app/account');
+  const profile = card(page, '登録内容');
+  await expect(profile).toContainText(user.email);
+  await profile.getByLabel('名前', { exact: true }).fill('佐藤 花子');
+  await button(profile, '名前を変更').click();
+  await expect(profile.getByRole('status')).toHaveText('名前を変更しました');
+  await expect(page.locator('.adm-top__name')).toHaveText('佐藤 花子');
+  await page.goto(`/app/${user.org.slug}/audit`);
+  const entry = page.getByRole('main').getByText('メンバーが名前を変更');
+  await expect(entry.first()).toBeVisible();
+});
+
 async function securityMails(email: string): Promise<string[]> {
   const { rows } = await withE2eDb((c) =>
     c.query<{ kind: string }>(

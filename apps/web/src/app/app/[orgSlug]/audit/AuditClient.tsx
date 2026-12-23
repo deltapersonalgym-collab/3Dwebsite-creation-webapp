@@ -87,7 +87,7 @@ function details(e: AuditEvent, t: Translate, people: Record<string, string>): s
     t('org.audit.detail.change', { from: name(String(d.from)), to: name(String(d.to)) });
   const plan = (code: string) => (isPlanKey(code) ? PLANS[code].name : code);
   if (e.action === 'member.role_change') parts.push(change(role));
-  if (e.action === 'site.subdomain.update') parts.push(change(String));
+  if (['site.subdomain.update', 'member.rename'].includes(e.action)) parts.push(change(String));
   // The same plan twice: only monthly or yearly payment was changed
   if (e.action === 'billing.plan_change_requested')
     parts.push(d.from === d.to ? plan(String(d.to)) : change(plan));
