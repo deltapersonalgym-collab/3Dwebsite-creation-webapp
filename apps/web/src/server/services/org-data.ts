@@ -605,8 +605,7 @@ export function createExportHandler(
             .where(and(eq(siteRevisions.id, id), eq(siteRevisions.orgId, x.orgId))),
         );
         // Only possible when the site was deleted after the list was read; the next try leaves it out
-        if (!row)
-          throw new JobError('書き出しの途中で版が削除されました', 'export_failed', true);
+        if (!row) throw new JobError('書き出しの途中で版が削除されました', 'export_failed', true);
         return row.document;
       };
       try {
