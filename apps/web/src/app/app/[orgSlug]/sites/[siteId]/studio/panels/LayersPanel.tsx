@@ -40,14 +40,23 @@ export function LayersPanel() {
   const add = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
 
-  // Arrow keys walk through the rows, as in a file list
+  // Arrow keys walk through the rows and open them, as in a file list
   const walk = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.altKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
     const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-layer-row]')];
-    const i = rows.indexOf(e.target as HTMLElement);
-    if (i < 0) return;
+    const row = e.target as HTMLElement;
+    const i = rows.indexOf(row);
+    if (e.altKey || !by || i < 0) return;
     e.preventDefault();
-    rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus();
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') return rows[i + by]?.focus();
+    const twisty = row.parentElement!.querySelector('button.vx-twisty');
+    const open = twisty?.getAttribute('aria-expanded') === 'true';
+    if (twisty && open === by < 0) return (twisty as HTMLElement).click();
+    // Out of what is inside, or into what is open
+    const children = by < 0 ? row.closest('.vx-rows__children') : null;
+    const next = children?.previousElementSibling?.querySelector('[data-layer-row]');
+    if (next) (next as HTMLElement).focus();
+    else if (open) rows[i + 1]?.focus();
   };
 
   return (

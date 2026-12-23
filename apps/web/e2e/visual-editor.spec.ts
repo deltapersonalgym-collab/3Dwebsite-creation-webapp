@@ -371,6 +371,50 @@ test('a heading keeps the line breaks people write: on the canvas, in the settin
   expect(await lines(preview.getByText('一行目。'))).toBe(2);
 });
 
+test('the arrow keys walk through the structure, and open and close its rows', async ({ page }) => {
+  await page.context().addCookies(fx.cookies);
+  const site = await SiteApi.create(page.request, fx.org.id, 'キーで構成', { template: 'story' });
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const panel = await new Studio(page).open('構成');
+  const row = panel.getByRole('group', { name: '3D演出' }).locator('[data-layer-row]');
+  const objects = panel.getByRole('list', { name: '3Dに置いたもの' });
+  const press = async (key: string, focused: number, open: boolean) => {
+    await page.keyboard.press(key);
+    await expect(objects).toHaveCount(open ? 1 : 0);
+    await expect(row.nth(focused)).toBeFocused();
+  };
+  await row.first().focus();
+  // Right opens a row and leads into it, left leads out and closes it
+  await press('ArrowRight', 0, true);
+  await press('ArrowRight', 1, true);
+  await press('ArrowDown', 2, true);
+  await press('ArrowRight', 2, true);
+  await press('ArrowLeft', 0, true);
+  await press('ArrowLeft', 0, false);
+  await press('ArrowLeft', 0, false);
+});
+
+test('the plus between two sections leads to the 3D as well', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'The plus follows the mouse');
+  await page.context().addCookies(fx.cookies);
+  const site = await SiteApi.create(page.request, fx.org.id, '差し込む', { template: 'corporate' });
+  const studio = new Studio(page);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  await studio.ready();
+  const second = studio.preview.locator('section[data-vx-section]').nth(1);
+  await second.scrollIntoViewIfNeeded();
+  const box = (await second.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 40);
+  await page.mouse.move(box.x + box.width / 2, box.y + 2, { steps: 4 });
+  await page.getByTestId('insert-here').click();
+  const add = studio.panel('追加');
+  const kind = (name: string) => add.getByRole('radio', { name, exact: true });
+  await expect(kind('セクション')).toBeChecked();
+  await kind('3D').click();
+  await expect(kind('3D')).toBeChecked();
+  await expect(add.getByRole('region', { name: '立体', exact: true })).toBeVisible();
+});
+
 test('メインビジュアルの重ね要素：領域の中でドラッグ・キーボードで動かす。1回の操作で版は1つ。PC とスマホは別の位置', async ({
   page,
 }) => {

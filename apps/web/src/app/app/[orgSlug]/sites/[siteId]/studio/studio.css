@@ -255,6 +255,8 @@
 }
 .vx-bar__lang select {
   appearance: none;
+  /* As wide as the language that is chosen, not as the longest one */
+  field-sizing: content;
   height: 100%;
   padding: 0 22px 0 6px;
   color: var(--vx-text);
@@ -1202,6 +1204,7 @@
   padding-right: 4px;
   overflow: hidden;
   color: var(--vx-text-3);
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2137,9 +2140,9 @@ img.vx-siteicon {
   display: grid;
   gap: 8px;
 }
+/* The group below draws the line between them */
 .vx-shared--top {
-  padding: 2px 16px 12px;
-  border-bottom: 1px solid var(--vx-line);
+  padding: 2px 16px 14px;
 }
 .vx-shared__note {
   color: var(--vx-text-3);

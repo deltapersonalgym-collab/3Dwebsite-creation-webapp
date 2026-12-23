@@ -50,13 +50,11 @@
 .media-search .adm-input {
   padding-left: 32px;
 }
-/* Something is still open. The word stands beside it or in its name */
-.media-dot {
+/* Something is still open. The filter above the files says in words what the sign means */
+.media-open {
+  display: inline-flex;
   flex: none;
-  width: 6px;
-  height: 6px;
-  background: var(--vx-warn);
-  border-radius: 50%;
+  color: var(--vx-warn);
 }
 
 /* ---- The files ---- */
@@ -139,7 +137,7 @@ button.media-tile:focus-visible {
   color: var(--vx-text-2);
   white-space: nowrap;
 }
-.media-tile__facts > .media-dot {
+.media-tile__facts > .media-open {
   margin-left: auto;
 }
 

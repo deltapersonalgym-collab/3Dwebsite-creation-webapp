@@ -27,7 +27,7 @@ let lastTab: Tab = 'section';
 
 export function AddPanel() {
   const t = useT();
-  const { insertAt } = useStudio();
+  const { insertAt, setInsertAt } = useStudio();
   const [tab, setTab] = useState<Tab>(insertAt === null ? lastTab : 'section');
   const shown = insertAt === null ? tab : 'section';
   return (
@@ -41,7 +41,11 @@ export function AddPanel() {
           { value: 'section', label: t('panels.add.sections') },
           { value: 'scene', label: t('panels.add.scene') },
         ]}
-        onChange={(v) => setTab((lastTab = v))}
+        onChange={(v) => {
+          setTab((lastTab = v));
+          // The place that was pressed on the page takes a section, nothing else
+          if (v !== 'section') setInsertAt(null);
+        }}
       />
       {shown === 'section' ? <Sections /> : <SceneParts />}
     </div>

@@ -47,6 +47,7 @@ const GROUPS: { title: MessageKey; rows: Row[] }[] = [
       ['↑ ↓', 'panels.keys.next'],
       ['Alt ↑ ↓', 'panels.keys.move'],
       ['Alt ← →', 'panels.keys.swap'],
+      ['← →', 'panels.keys.unfold'],
       ['mod 0', 'panels.keys.fit'],
       ['mod 1', 'panels.keys.full'],
       ['mod wheel', 'panels.keys.zoom'],

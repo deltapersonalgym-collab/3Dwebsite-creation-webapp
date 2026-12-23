@@ -342,7 +342,9 @@ export function AssetsClient({
                     aria-pressed={filter.unconfirmed}
                     onClick={() => narrowTo({ unconfirmed: !filter.unconfirmed })}
                   >
-                    <span className="media-dot" />
+                    <span className="media-open">
+                      <Icon name="alert" size={14} />
+                    </span>
                     {t('content.assets.rights.unknown')}
                     <span className="adm-tabs__count">{unconfirmed}</span>
                   </button>

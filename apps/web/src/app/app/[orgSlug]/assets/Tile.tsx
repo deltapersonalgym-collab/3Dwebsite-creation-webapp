@@ -64,7 +64,8 @@ export const Tile = memo(function Tile({
             : format.bytes(asset.size)}
         </span>
         {asset.rights === 'unknown' && (
-          <span className="media-dot" title={t('content.assets.rights.unknown')}>
+          <span className="media-open" title={t('content.assets.rights.unknown')}>
+            <Icon name="alert" size={14} />
             <span className="vx-visually-hidden">{t('content.assets.rights.unknown')}</span>
           </span>
         )}

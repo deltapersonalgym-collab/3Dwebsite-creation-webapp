@@ -622,6 +622,41 @@ test('3Dモデルがなくても、内蔵の部品を足し、つかんで動か
   }
 });
 
+test('a copy made right after a step with the arrow keys keeps the step', async ({
+  page,
+  context,
+}) => {
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, '続けて操作', { template: 'launch' });
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  const objects = async () => {
+    const pages = (await site.draft()).document.pages as unknown as SitePageDef[];
+    return pages[0]!.scene!.objects!;
+  };
+  const before = await objects();
+  const row = (await studio.open('構成')).locator('.vx-rows--scene [data-layer-row]');
+  await row.first().click();
+  await row.nth(1).click();
+  await studio.closeSheets();
+  await expect(await previewScene(page)).toHaveAttribute('data-scene-state', 'ready', {
+    timeout: 15_000,
+  });
+  // The arrow keys belong to the list as long as it has the focus
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ControlOrMeta+d');
+  await expect.poll(async () => (await objects()).length).toBe(before.length + 1);
+
+  const after = await objects();
+  const [old, moved] = [before[0]!, after.find((o) => o.id === before[0]!.id)!];
+  const copy = after.find((o) => before.every((b) => b.id !== o.id))!;
+  const steps = moved.position.map((v, i) => Math.abs(v - old.position[i]!));
+  expect(Math.max(...steps)).toBeCloseTo(0.05, 3);
+  expect(copy.position[0]).toBeCloseTo(moved.position[0] + 0.4, 2);
+  expect(copy.position[2]).toBeCloseTo(moved.position[2] + 0.4, 2);
+});
+
 test('fingers on the selected 3D move the 3D, not the page: one an object, two the camera', async ({
   browser,
   baseURL,
