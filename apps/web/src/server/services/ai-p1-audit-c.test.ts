@@ -954,6 +954,214 @@ describe('Round 13, P1-C-001: the owner is named by another word than a section 
       for (const scope of [`page:${HOME}`, `section:${FEAT}`])
         await expectAsks({ instruction, scope: [scope] });
   });
+
+  describe('a change, a move, a hide or a removal names the section', () => {
+    const drop = (sectionId: string) => ({ op: 'remove_section', pageId: HOME, sectionId });
+    const hide = (sectionId: string) => ({
+      op: 'set_section_layout',
+      pageId: HOME,
+      sectionId,
+      device: 'mobile',
+      layout: { hidden: true },
+    });
+    const order = (d: SiteDocument) => d.pages[0]!.sections.map((x) => x.id);
+    /** The kinds of a request: the operation, what it changes, and what is left of the page */
+    const KINDS = {
+      removal: {
+        op: (id: string) => drop(id),
+        delta: [SECTIONS],
+        after: [HERO, FEAT, TEXT, SERVICE],
+        texts: {
+          ja: 'お客様の声の部品を削除して',
+          en: 'Delete the testimonials section',
+          ko: '고객 후기 섹션을 삭제해 주세요',
+        },
+      },
+      heading: {
+        op: (id: string) => update(id, { heading: 'A' }),
+        delta: [P(VOICE, 'props.heading')],
+        after: [HERO, FEAT, TEXT, VOICE, SERVICE],
+        texts: {
+          ja: 'お客様の声の見出しを「A」に変えて',
+          en: 'Change the heading of the testimonials section to "A"',
+          ko: '고객 후기의 제목을 "A"로 바꿔 주세요',
+        },
+      },
+      move: {
+        op: (id: string) => moveSection(id, 0),
+        delta: [SECTIONS],
+        after: [VOICE, HERO, FEAT, TEXT, SERVICE],
+        texts: {
+          ja: 'お客様の声を一番上に移動して',
+          en: 'Move the testimonials to the top',
+          ko: '고객 후기를 맨 위로 옮겨 주세요',
+        },
+      },
+      hide: {
+        op: (id: string) => hide(id),
+        delta: [P(VOICE, 'layout')],
+        after: [HERO, FEAT, TEXT, VOICE, SERVICE],
+        texts: {
+          ja: 'お客様の声をスマホで非表示にして',
+          en: 'Hide the testimonials on mobile',
+          ko: '고객 후기를 모바일에서 숨겨 주세요',
+        },
+      },
+    } as const;
+    const LANGS = ['ja', 'en', 'ko'] as const;
+    const ALSO = {
+      ja: '特長に項目を追加して、お客様の声の部品を削除して',
+      en: 'Add an item to the features section and delete the testimonials section',
+      ko: '특징에 항목을 추가하고, 고객 후기 섹션을 삭제해 주세요',
+    } as const;
+    /** Only one section is of the type "features" */
+    const mixed = (l: Loc) => () => {
+      const d = lists(l)();
+      for (const x of d.pages[0]!.sections)
+        if (x.id === VOICE || x.id === SERVICE)
+          Object.assign(x, {
+            type: 'cases',
+            props: {
+              heading: props(d, x.id).heading,
+              items: [{ id: `itm_${x.id.slice(4)}`, title: '既存の事例', summary: '説明' }],
+            },
+          });
+      return d;
+    };
+    cases([
+      ...LANGS.map(
+        (l): Case => ({
+          name: `${l}: an item for the features, and the features are removed`,
+          doc: mixed(l),
+          body: { instruction: ALSO[l], scope: [`page:${HOME}`] },
+          wrong: out([drop(FEAT)], `page:${HOME}`),
+          right: out([into(l, FEAT), drop(VOICE)], `page:${HOME}`),
+          delta: [P(FEAT, 'props.items[]'), SECTIONS],
+        }),
+      ),
+      ...Object.entries(KINDS).flatMap(([kind, k]) =>
+        LANGS.map(
+          (l): Case => ({
+            name: `${l}: ${kind} of the features instead`,
+            doc: lists(l),
+            body: { instruction: k.texts[l], scope: [`page:${HOME}`] },
+            wrong: out([k.op(FEAT)], `page:${HOME}`),
+            right: out([k.op(VOICE)], `page:${HOME}`),
+            delta: [...k.delta],
+            check: (d) => expect(order(d)).toEqual(k.after),
+          }),
+        ),
+      ),
+      ...LANGS.map(
+        (l): Case => ({
+          name: `${l}: the named section is selected, and another one is removed`,
+          doc: lists(l),
+          body: { instruction: KINDS.removal.texts[l], scope: [`section:${VOICE}`] },
+          wrong: out([drop(FEAT)], `section:${VOICE}`),
+          right: out([drop(VOICE)], `section:${VOICE}`),
+          delta: [SECTIONS],
+          check: (d) => expect(order(d)).toEqual(KINDS.removal.after),
+        }),
+      ),
+      ...LANGS.map(
+        (l): Case => ({
+          name: `${l}: an item for the features, and the other list is removed`,
+          doc: mixed(l),
+          body: { instruction: ALSO[l], scope: [`page:${HOME}`] },
+          wrong: out([into(l, FEAT), drop(SERVICE)], `page:${HOME}`),
+          right: out([into(l, FEAT), drop(VOICE)], `page:${HOME}`),
+          delta: [P(FEAT, 'props.items[]'), SECTIONS],
+          check: (d) => expect(order(d)).toEqual(KINDS.removal.after),
+        }),
+      ),
+    ]);
+
+    for (const l of LANGS) {
+      it(`${l}: nothing is selected and the search returns another section: only the named one can change`, async () => {
+        for (const kind of ['removal', 'heading'] as const)
+          for (const whole of WHOLE)
+            for (const repaired of [true, false]) {
+              const { op, delta, texts } = KINDS[kind];
+              await site(lists(l)());
+              const was = await snapshot();
+              requests.length = 0;
+              const wrong = out([op(FEAT)], `section:${FEAT}`);
+              scripted = [
+                { status: 'ok', targets: [`section:${FEAT}`] },
+                wrong,
+                repaired ? out([op(VOICE)], `section:${VOICE}`) : wrong,
+              ];
+              const run = await edit({ instruction: texts[l], ...whole });
+              expect(requests, texts[l]).toHaveLength(3);
+              if (repaired)
+                expect((await result(was, run.id, whole.mode!)).delta).toEqual([...delta]);
+              else {
+                expect(run.error?.code).toBe('ai_out_of_scope');
+                await expectNothingSaved(was, run.id);
+              }
+            }
+      });
+
+      it(`${l}: no section has the name: asks without inference, whatever is selected`, async () => {
+        for (const scope of [`page:${HOME}`, `section:${FEAT}`, `section:${HERO}`, `page:${CONT}`])
+          await expectAsks({ instruction: KINDS.removal.texts[l], scope: [scope] });
+        for (const instruction of [
+          KINDS.heading.texts[l],
+          KINDS.move.texts[l],
+          KINDS.hide.texts[l],
+          ALSO[l],
+        ])
+          for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+            await expectAsks({ instruction, scope: [scope] });
+      });
+
+      it(`${l}: the section is not the selected one: asks without inference`, async () => {
+        for (const kind of ['removal', 'heading', 'move', 'hide'] as const)
+          for (const scope of [`section:${FEAT}`, `page:${CONT}`])
+            await expectAsks({ instruction: KINDS[kind].texts[l], scope: [scope] }, lists(l)());
+      });
+
+      it(`${l}: two sections have the name: asks without inference`, async () => {
+        for (const kind of ['removal', 'heading'] as const) {
+          const d = lists(l)();
+          props(d, TEXT).heading = props(d, VOICE).heading;
+          await expectAsks({ instruction: KINDS[kind].texts[l], scope: [`page:${HOME}`] }, d);
+        }
+      });
+    }
+
+    it('nothing is selected and no section has the name: asks after the search, without an edit inference', async () => {
+      for (const kind of ['removal', 'heading', 'hide'] as const)
+        for (const l of LANGS)
+          for (const whole of WHOLE) {
+            await site();
+            const was = await snapshot();
+            requests.length = 0;
+            scripted = [{ status: 'ok', targets: [`section:${FEAT}`] }];
+            const run = await edit({ instruction: KINDS[kind].texts[l], ...whole });
+            expect({ status: run.status, calls: requests.map((r) => r.schemaName) }).toEqual({
+              status: 'needs_input',
+              calls: ['site_locate'],
+            });
+            await expectNothingSaved(was, run.id);
+          }
+    });
+
+    it('a button, an image or an item of a section that is not there: asks without inference', async () => {
+      for (const instruction of [
+        'お客様の声のボタンの文言を「A」に変えて',
+        'フッターのボタンを削除して',
+        'お客様の声の項目の順番を入れ替えて',
+        'Change the button label of the testimonials section to "A"',
+        'Remove the button in the footer',
+        'Reorder the items in the testimonials',
+        '고객 후기의 버튼 문구를 "A"로 바꿔 주세요',
+        '푸터의 버튼을 삭제해 주세요',
+        '고객 후기의 항목 순서를 바꿔 주세요',
+      ])
+        await expectAsks({ instruction, scope: [`page:${HOME}`] });
+    });
+  });
 });
 
 describe('Round 13, P1-C-006: a section added at a place', () => {

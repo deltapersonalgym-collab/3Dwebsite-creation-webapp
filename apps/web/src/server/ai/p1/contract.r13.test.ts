@@ -162,9 +162,8 @@ const headless = () => {
 };
 
 /** The contract (or the question) that a request gets, without inference */
-const resolve = (t: string, scope: string, l: Loc = 'ja') => {
+const resolve = (t: string, scope: string, l: Loc = 'ja', read = editIntent(t, fixture())) => {
   const doc = fixture();
-  const read = editIntent(t, doc);
   const selected = scope === 'site' ? null : [scope];
   return resolveEditContract(
     scope.startsWith('section:') ? { ...read, sectionTypes: typesUnderSelection(read) } : read,
@@ -3111,6 +3110,2342 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
       expect(reasonOn(fixture(), seen(again), `page:${HOME}`, l), again).toBeNull();
     }
   });
+
+  describe('a change, a move, a hide or a removal names the section', () => {
+    // Only additions looked the name up. Every other change fell back to the selected section, or to the main heading or button
+    // of the page: "Delete the testimonials section" removed the features when they were selected
+    const CALL = 'sec_call000001';
+    const SHOP = 'sec_shop000001';
+    const IMAGE = '11111111-1111-4111-8111-111111111111';
+    const NEW_IMAGE = '22222222-2222-4222-8222-222222222222';
+    const MORE: Record<Loc, Record<'call' | 'shop', string>> = {
+      ja: { call: '無料相談', shop: '店舗紹介' },
+      en: { call: 'Free consultation', shop: 'Our shop' },
+      ko: { call: '무료 상담', shop: '매장 소개' },
+    };
+    /** The same page, also with a button and an image in sections that have a name */
+    const full = (l: Loc) => () => {
+      const d = rich(l)();
+      props(d, HERO).media = { assetId: IMAGE };
+      (props(d, VOICE).items as Props[]).push({
+        id: 'itm_voic000002',
+        title: 'LAST',
+        body: 'LAST',
+      });
+      d.pages
+        .find((p) => p.id === HOME)!
+        .sections.push(
+          Section.parse({
+            id: CALL,
+            type: 'cta',
+            props: { heading: MORE[l].call, primary: cta('CALL') },
+          }),
+          Section.parse({
+            id: SHOP,
+            type: 'hero',
+            props: { heading: MORE[l].shop, media: { assetId: IMAGE } },
+          }),
+        );
+      return d;
+    };
+    /** The same page with one list of features and one main visual, so that the words for these types are clear */
+    const mixed = (l: Loc) => () => {
+      const d = full(l)();
+      const home = d.pages.find((p) => p.id === HOME)!;
+      home.sections = home.sections
+        .filter((s) => s.id !== SHOP)
+        .map((s) =>
+          s.id === VOICE || s.id === SERVICE
+            ? Section.parse({
+                ...s,
+                type: 'cases',
+                props: {
+                  heading: props(d, s.id).heading,
+                  items: items(d, s.id).map(({ id, title, body }) => ({
+                    id,
+                    title,
+                    summary: body,
+                  })),
+                },
+              })
+            : s,
+        );
+      return d;
+    };
+    const items = (d: Doc, id: string) => props(d, id).items as Props[];
+    const drop = (sectionId: string) => ({ op: 'remove_section', pageId: HOME, sectionId });
+    const headed = (id: string, heading = 'A') => update(id, { heading });
+    const hide = (sectionId: string, device: 'mobile' | 'desktop' = 'mobile') => ({
+      op: 'set_section_layout',
+      pageId: HOME,
+      sectionId,
+      device,
+      layout: { hidden: true },
+    });
+    const reversed = (d: Doc, id: string) => update(id, { items: [...items(d, id)].reverse() });
+    const shorterItems = (d: Doc, id: string) => items(d, id).map((x) => ({ ...x, body: 'S' }));
+    const shorter = (d: Doc, id: string) => update(id, { items: shorterItems(d, id) });
+    const without = (d: Doc, id: string, title: string) =>
+      update(id, { items: items(d, id).filter((x) => x.title !== title) });
+
+    /** A run in which nothing is selected: the search returns the features, then the edit is asked for (twice if it is refused) */
+    async function searched(doc: Doc, t: string, scope: string[] | null, ops: unknown[], l: Loc) {
+      const calls: string[] = [];
+      const targets = [
+        ...new Set(ops.map((o) => `section:${(o as { sectionId: string }).sectionId}`)),
+      ];
+      const provider: InferenceProvider = {
+        driver: 'scripted',
+        model: 'scripted',
+        revision: null,
+        simulated: true,
+        async complete(req) {
+          calls.push(req.schemaName!);
+          return {
+            text: JSON.stringify(
+              req.schemaName === 'site_locate'
+                ? { status: 'ok', targets: [`section:${FEAT}`] }
+                : { status: 'ok', summary: 'ok', targets, ops },
+            ),
+            usage: { inputTokens: 1, outputTokens: 1 },
+            usageConfirmed: true,
+            latencyMs: 0,
+            finishReason: 'stop',
+          };
+        },
+      };
+      try {
+        const r = await runEditP1({
+          provider,
+          facts: [],
+          doc,
+          instruction: t,
+          scope,
+          contentLocale: l,
+          responseLocale: l,
+          maxTokens: 1000,
+          temperature: 0,
+        });
+        return { got: r.status as string, calls };
+      } catch (err) {
+        return { got: (err as { code?: string }).code ?? String(err), calls };
+      }
+    }
+
+    interface Change {
+      /** The section that the request names */
+      id: string;
+      texts: Record<Loc, string[]>;
+      right: (d: Doc) => unknown[];
+      wrong: (d: Doc) => Output[];
+      /** What another section got on the site without this section */
+      old: (d: Doc) => unknown[][];
+    }
+    const CHANGES: [what: string, Change][] = [
+      [
+        'removal',
+        {
+          id: VOICE,
+          texts: {
+            ja: [
+              'お客様の声の部品を削除して',
+              'お客様の声を削除して',
+              'お客様の声セクションを消して',
+              'お客様の声は削除して',
+            ],
+            en: [
+              'Delete the testimonials section',
+              'Delete the testimonials',
+              'Remove our testimonials from the page',
+              'Please remove the testimonials section, thanks',
+            ],
+            ko: [
+              '고객 후기 섹션을 삭제해 주세요',
+              '고객 후기를 삭제해 주세요',
+              '고객 후기는 삭제해 주세요',
+            ],
+          },
+          right: () => [drop(VOICE)],
+          wrong: () => [
+            ['the features are removed', [drop(FEAT)]],
+            ['another section with a name is removed', [drop(SERVICE)]],
+            ['two sections are removed', [drop(VOICE), drop(FEAT)]],
+            ['another section is changed too', [drop(VOICE), headed(HERO)]],
+            ['only its heading changes', [headed(VOICE)]],
+          ],
+          old: () => [[drop(FEAT)], [drop(HERO)], [drop(TEXT)]],
+        },
+      ],
+      [
+        'heading',
+        {
+          id: VOICE,
+          texts: {
+            ja: [
+              'お客様の声の部品の見出しを「A」に変えて',
+              'お客様の声の見出しを「A」に変えて',
+              'お客様の声の部品は見出しを「A」に変えて',
+            ],
+            en: [
+              'Change the heading of the testimonials section to "A"',
+              'Change the testimonials heading to "A"',
+              'Change the testimonials section\'s heading to "A"',
+              'In the testimonials section, change the heading to "A"',
+            ],
+            ko: [
+              '고객 후기 섹션의 제목을 "A"로 바꿔 주세요',
+              '고객 후기의 제목을 "A"로 바꿔 주세요',
+              '고객 후기 제목을 "A"로 바꿔 주세요',
+              '고객 후기 섹션에서 제목을 "A"로 바꿔 주세요',
+            ],
+          },
+          right: () => [headed(VOICE)],
+          wrong: () => [
+            ['the main heading', [headed(HERO)]],
+            ['the heading of the features', [headed(FEAT)]],
+            ['two headings', [headed(VOICE), headed(HERO)]],
+            ['another wording', [headed(VOICE, 'B')]],
+          ],
+          old: () => [[headed(HERO)], [headed(FEAT)], [headed(TEXT)]],
+        },
+      ],
+      [
+        'move to the top',
+        {
+          id: VOICE,
+          texts: {
+            ja: ['お客様の声を一番上に移動して', 'お客様の声の部品を一番上に移動して'],
+            en: ['Move the testimonials to the top', 'Move the testimonials section to the top'],
+            ko: ['고객 후기를 맨 위로 옮겨 주세요', '고객 후기 섹션을 맨 위로 옮겨 주세요'],
+          },
+          right: () => [move(VOICE, 0)],
+          wrong: () => [
+            ['the features move', [move(FEAT, 0)]],
+            ['another section with a name moves', [move(SERVICE, 0)]],
+            ['another place', [move(VOICE, 1)]],
+            ['two sections move', [move(FEAT, 0), move(VOICE, 0)]],
+          ],
+          old: () => [[move(FEAT, 0)], [move(TEXT, 0)]],
+        },
+      ],
+      [
+        'move next to a section named by its type',
+        {
+          id: VOICE,
+          texts: {
+            ja: ['お客様の声を本文の部品の上に移動して'],
+            en: ['Move the testimonials above the text section'],
+            ko: ['고객 후기를 본문 섹션 위로 옮겨 주세요'],
+          },
+          right: () => [move(VOICE, 2)],
+          wrong: () => [
+            ['the text moves', [move(TEXT, 0)]],
+            ['another section moves', [move(SERVICE, 2)]],
+            ['another place', [move(VOICE, 0)]],
+          ],
+          old: () => [[move(FEAT, 2)], [move(HERO, 1)], [move(TEXT, 0)]],
+        },
+      ],
+      [
+        'hiding on mobile',
+        {
+          id: VOICE,
+          texts: {
+            ja: ['お客様の声をスマホで非表示にして', 'スマホではお客様の声の部品を隠して'],
+            en: ['Hide the testimonials on mobile', 'Hide the testimonials section on mobile'],
+            ko: ['모바일에서 고객 후기를 숨겨 주세요', '고객 후기 섹션을 모바일에서 숨겨 주세요'],
+          },
+          right: () => [hide(VOICE)],
+          wrong: () => [
+            ['the features are hidden', [hide(FEAT)]],
+            ['the main visual is hidden', [hide(HERO)]],
+            ['two sections are hidden', [hide(VOICE), hide(FEAT)]],
+            ['the other device', [hide(VOICE, 'desktop')]],
+          ],
+          old: () => [[hide(FEAT)], [hide(HERO)], [hide(TEXT)]],
+        },
+      ],
+      [
+        'removal of an item',
+        {
+          id: VOICE,
+          texts: {
+            ja: ['お客様の声の「LAST」の項目を削除して'],
+            en: ['Delete the "LAST" item from the testimonials'],
+            ko: ['고객 후기의 "LAST" 항목을 삭제해 주세요'],
+          },
+          right: (d) => [without(d, VOICE, 'LAST')],
+          wrong: (d) => [
+            ['another item', [without(d, VOICE, 'OLD')]],
+            ['an item of the features', [without(d, FEAT, '調光')]],
+            ['the section', [drop(VOICE)]],
+          ],
+          old: (d) => [[without(d, FEAT, '調光')], [drop(FEAT)]],
+        },
+      ],
+      [
+        'order of the items',
+        {
+          id: VOICE,
+          texts: {
+            ja: ['お客様の声の項目の順番を入れ替えて', 'お客様の声の部品の項目の順番を入れ替えて'],
+            en: ['Reorder the items in the testimonials'],
+            ko: ['고객 후기의 항목 순서를 바꿔 주세요'],
+          },
+          right: (d) => [reversed(d, VOICE)],
+          wrong: (d) => [
+            ['the items of the features', [reversed(d, FEAT)]],
+            ['both lists', [reversed(d, VOICE), reversed(d, FEAT)]],
+          ],
+          old: (d) => [[reversed(d, FEAT)]],
+        },
+      ],
+      [
+        'label of a button',
+        {
+          id: CALL,
+          texts: {
+            ja: [
+              '無料相談のボタンの文言を「A」に変えて',
+              '無料相談の部品のボタンの文言を「A」に変えて',
+            ],
+            en: [
+              'Change the button label in the free consultation section to "A"',
+              'Change the button label of the free consultation section to "A"',
+            ],
+            ko: [
+              '무료 상담의 버튼 문구를 "A"로 바꿔 주세요',
+              '무료 상담 섹션의 버튼 문구를 "A"로 바꿔 주세요',
+            ],
+          },
+          right: () => [update(CALL, { primary: cta('A') })],
+          wrong: () => [
+            ['the main button', [update(HERO, { primaryCta: cta('A') })]],
+            ['the heading', [headed(CALL)]],
+            ['another link', [update(CALL, { primary: cta('A', PROD) })]],
+          ],
+          old: () => [[update(HERO, { primaryCta: cta('A') })]],
+        },
+      ],
+      [
+        'image',
+        {
+          id: SHOP,
+          texts: {
+            ja: ['店舗紹介の画像を差し替えて', '店舗紹介の部品の画像を差し替えて'],
+            en: [
+              'Replace the image of the "Our shop" section',
+              'Replace the image in the "Our shop" section',
+            ],
+            ko: ['매장 소개의 이미지를 교체해 주세요', '매장 소개 섹션의 이미지를 교체해 주세요'],
+          },
+          right: () => [update(SHOP, { media: { assetId: NEW_IMAGE } })],
+          wrong: () => [
+            ['the main image', [update(HERO, { media: { assetId: NEW_IMAGE } })]],
+            [
+              'both images',
+              [HERO, SHOP].map((id) => update(id, { media: { assetId: NEW_IMAGE } })),
+            ],
+          ],
+          old: () => [[update(HERO, { media: { assetId: NEW_IMAGE } })]],
+        },
+      ],
+      [
+        'the whole section',
+        {
+          id: VOICE,
+          texts: {
+            ja: ['お客様の声の部品をもっと短くして'],
+            en: ['Make the testimonials section shorter'],
+            ko: ['고객 후기 섹션을 더 짧게 해 주세요'],
+          },
+          right: (d) => [shorter(d, VOICE)],
+          wrong: (d) => [
+            ['the features', [shorter(d, FEAT)]],
+            ['the features too', [shorter(d, VOICE), shorter(d, FEAT)]],
+            ['the features are removed', [shorter(d, VOICE), drop(FEAT)]],
+          ],
+          old: (d) => [[shorter(d, FEAT)], [update(HERO, { subheading: 'S' })]],
+        },
+      ],
+    ];
+    /** The site without these sections, with an image that a wrong output could change */
+    const bare = () => {
+      const d = fixture();
+      props(d, HERO).media = { assetId: IMAGE };
+      return d;
+    };
+    for (const [what, c] of CHANGES)
+      for (const l of LANGS) {
+        const doc = full(l);
+        for (const t of c.texts[l].map(seen)) {
+          for (const scope of [`page:${HOME}`, `section:${c.id}`])
+            it(`${what} ${l} ${scope}: "${t}" is the change of that section only`, async () => {
+              await accepts(doc, t, { scope }, c.right(doc()), l);
+              // Outside the selection nothing can change anyway
+              if (scope.startsWith('page:')) await rejects(doc, t, { scope }, c.wrong(doc()), l);
+            });
+          it(`${what} ${l}: "${t}" with nothing selected, and a search that returns another section`, async () => {
+            for (const scope of [null, ['site']]) {
+              const calls = ['site_locate', 'site_edit'];
+              expect(await searched(doc(), t, scope, c.right(doc()), l)).toEqual({
+                got: 'applied',
+                calls,
+              });
+              for (const [name, ops] of c.wrong(doc()))
+                expect(await searched(doc(), t, scope, ops, l), `${t} <- ${name}`).toEqual({
+                  got: 'ai_out_of_scope',
+                  calls: [...calls, 'site_edit'],
+                });
+            }
+          });
+          it(`${what} ${l}: "${t}" asks when another section or page is selected`, async () => {
+            for (const scope of [`section:${FEAT}`, `section:${HERO}`, `page:${CONT}`])
+              await asks(doc, t, { scope }, [c.right(doc()), ...c.old(doc())], l);
+          });
+          it(`${what} ${l}: "${t}" asks when no section has the name`, async () => {
+            for (const scope of [
+              `page:${HOME}`,
+              `section:${FEAT}`,
+              `section:${HERO}`,
+              `section:${TEXT}`,
+              `page:${CONT}`,
+            ])
+              await asks(bare, t, { scope }, c.old(bare()), l);
+            for (const scope of [null, ['site']])
+              expect(await searched(bare(), t, scope, c.old(bare())[0]!, l), t).toEqual({
+                got: 'needs_input',
+                calls: ['site_locate'],
+              });
+          });
+          it(`${what} ${l}: "${t}" asks when two sections have the name`, async () => {
+            const twice = () => {
+              const d = doc();
+              props(d, TEXT).heading = props(d, c.id).heading;
+              return d;
+            };
+            await asks(twice, t, { scope: `page:${HOME}` }, [c.right(twice())], l);
+            // The selection decides which of them is meant
+            await accepts(twice, t, { scope: `section:${c.id}` }, c.right(twice()), l);
+          });
+        }
+      }
+
+    it('the question says which section was not found', () => {
+      for (const l of LANGS)
+        for (const [, c] of CHANGES)
+          for (const t of c.texts[l]) {
+            const name =
+              c.id === CALL ? MORE[l].call : c.id === SHOP ? MORE[l].shop : HEADINGS[l].voice;
+            const q = reasonOn(bare(), t, `page:${HOME}`, l);
+            expect(q?.reason, t).toBe('section_not_found');
+            expect(q?.question.toLowerCase(), t).toContain(name.replace(/^Our /, '').toLowerCase());
+          }
+    });
+
+    it('the contract holds nothing of another section', () => {
+      for (const l of LANGS)
+        for (const [, c] of CHANGES)
+          for (const t of c.texts[l]) {
+            const d = full(l)();
+            const r = resolveEditContract(editIntent(t, d), {
+              userScope: [`page:${HOME}`],
+              allowedPaths: null,
+              focus: [`page:${HOME}`],
+              doc: d,
+              responseLocale: l,
+              contentLocale: l,
+            });
+            expect('contract' in r, t).toBe(true);
+            if (!('contract' in r)) continue;
+            const { permit, membership, presence, literals, values, positions } = r.contract;
+            const said = JSON.stringify([
+              permit,
+              membership,
+              presence,
+              literals,
+              values,
+              positions.map((p) => p.ids),
+            ]);
+            expect(new Set(said.match(/sec_\w+/g) ?? [c.id]), t).toEqual(new Set([c.id]));
+          }
+    });
+
+    describe('other wordings of the same changes', () => {
+      // Not every wording is read: a rare one is asked about. But only the section that a request names ever changes, and without that
+      // section, or with another one selected, every wording is asked about
+      const bothDevices = (id: string) => (['mobile', 'desktop'] as const).map((d) => hide(id, d));
+      const reworded = (d: Doc, id: string, from: string) =>
+        update(id, {
+          items: items(d, id).map((x) => (x.title === from ? { ...x, title: 'NEW' } : x)),
+        });
+      /** The right output is saved and every wrong one refused, or every output is asked about */
+      async function only(
+        doc: () => Doc,
+        t: string,
+        sel: Selection,
+        right: unknown[],
+        wrong: Output[],
+        l: Loc,
+      ) {
+        const r = await run(doc(), t, sel, right, l, l);
+        if (!r.calls) return asks(doc, t, sel, [right, ...wrong.map(([, ops]) => ops)], l);
+        expect(r, t).toMatchObject({ got: 'applied', calls: 1 });
+        await rejects(doc, t, sel, wrong, l);
+      }
+      /** The same for a request about the section VOICE, on the site with it and on the site without it */
+      async function onlyNamed(
+        text: string,
+        right: (d: Doc) => unknown[],
+        wrong: (d: Doc) => Output[],
+        l: Loc,
+        id = VOICE,
+      ) {
+        const [t, doc] = [seen(text), full(l)];
+        const outputs = [right(doc()), ...wrong(doc()).map(([, ops]) => ops)];
+        await only(doc, t, { scope: `page:${HOME}` }, right(doc()), wrong(doc()), l);
+        await only(doc, t, { scope: `section:${id}` }, right(doc()), [], l);
+        for (const scope of [`section:${FEAT}`, `section:${HERO}`])
+          await asks(doc, t, { scope }, outputs, l);
+        for (const scope of [`page:${HOME}`, `section:${FEAT}`, `section:${HERO}`])
+          await asks(bare, t, { scope }, outputs, l);
+      }
+      const HEADING: Output[] = [
+        ['the main heading', [headed(HERO)]],
+        ['the heading of the features', [headed(FEAT)]],
+        ['another wording', [headed(VOICE, 'B')]],
+      ];
+      type Wording = [
+        what: string,
+        right: (d: Doc) => unknown[],
+        wrong: (d: Doc) => Output[],
+        texts: Record<Loc, string[]>,
+        id?: string,
+      ];
+      const WORDINGS: Wording[] = [
+        [
+          'removal',
+          () => [drop(VOICE)],
+          () => [
+            ['the features', [drop(FEAT)]],
+            ['another section with a name', [drop(SERVICE)]],
+            ['the features too', [drop(VOICE), drop(FEAT)]],
+          ],
+          {
+            ja: [
+              'お客様の声の部品はもういらないので削除して',
+              'お客様の声、もういらないです。削除してください',
+              'お客様の声が古いです。削除してください。',
+              'お客様の声だけ削除して',
+              'お客様の声、削除して',
+              'お客様の声の削除をお願いします',
+              'お客様の声を取り除いて',
+              'お客様の声を撤去して',
+              'お客様の声についての部品を削除して',
+              '「お客様の声」というセクションを削除して',
+              'トップページの「お客様の声」を削除して',
+              'まず「お客様の声」、削除して',
+              'お客様の声を隠すのではなく、削除して',
+            ],
+            en: [
+              'The testimonials should be removed',
+              'Could you delete the testimonials section?',
+              'I want the testimonials section removed',
+              "We don't need the testimonials section anymore, delete it",
+              'We no longer need the testimonials. Please remove them.',
+              'The testimonials are outdated and should be deleted',
+              'Testimonials: remove',
+              'Remove all the testimonials',
+              'Delete the section called Testimonials',
+              'Delete the section about testimonials',
+              'On the homepage, delete the testimonials section',
+              'Get rid of the testimonials',
+              'Take the testimonials off the page',
+              "Don't hide the testimonials, delete them",
+            ],
+            ko: [
+              '고객 후기 섹션은 이제 필요 없으니 삭제해 주세요',
+              '고객 후기가 오래됐어요. 삭제해 주세요.',
+              '고객 후기만 삭제해 주세요',
+              '고객 후기, 삭제해 주세요',
+              '고객 후기 부분을 삭제해 주세요',
+              '"고객 후기"라는 섹션을 삭제해 주세요',
+              '고객 후기에 대한 섹션을 삭제해 주세요',
+              '메인 페이지에서 고객 후기를 삭제해 주세요',
+              '고객 후기를 빼 주세요',
+              '고객 후기를 숨기지 말고 삭제해 주세요',
+            ],
+          },
+        ],
+        [
+          'move to the top',
+          () => [move(VOICE, 0)],
+          () => [
+            ['the features', [move(FEAT, 0)]],
+            ['another section with a name', [move(SERVICE, 0)]],
+            ['another place', [move(VOICE, 1)]],
+            ['it is removed', [drop(VOICE)]],
+          ],
+          {
+            ja: [
+              'お客様の声を一番上に',
+              'お客様の声を一番上に持ってきて',
+              'お客様の声が最初に来るようにして',
+              '一番上にお客様の声を移動して',
+              'お客様の声が目立ちません。一番上に移動して。',
+              'お客様の声を隠さずに、一番上に移動して',
+            ],
+            en: [
+              'Put the testimonials at the top',
+              'The testimonials should come first',
+              'I want the testimonials at the top',
+              'Testimonials first',
+              "The testimonials don't stand out. Move them to the top.",
+              "Don't hide the testimonials. Move them to the top.",
+            ],
+            ko: [
+              '고객 후기를 맨 위에 놓아 주세요',
+              '고객 후기가 맨 위로 오게 해 주세요',
+              '맨 위로 고객 후기를 옮겨 주세요',
+              '고객 후기는 숨기지 마세요. 맨 위로 옮겨 주세요.',
+            ],
+          },
+        ],
+        [
+          'move next to another section with a name',
+          () => [move(VOICE, 4)],
+          () => [
+            ['the other one', [move(SERVICE, 0)]],
+            ['the features', [move(FEAT, 4)]],
+            ['another place', [move(VOICE, 0)]],
+          ],
+          {
+            ja: [
+              'お客様の声をサービス内容の下に移動して',
+              'お客様の声をサービス内容の下に置いて',
+              'サービス内容の下にお客様の声を移動して',
+              'お客様の声とサービス内容を入れ替えて',
+            ],
+            en: [
+              'Move the testimonials below our services',
+              'I want the testimonials below our services',
+              'Swap the testimonials with our services',
+            ],
+            ko: [
+              '고객 후기를 서비스 안내 아래로 옮겨 주세요',
+              '서비스 안내 아래로 고객 후기를 옮겨 주세요',
+              '고객 후기와 서비스 안내의 순서를 바꿔 주세요',
+            ],
+          },
+        ],
+        [
+          'hiding',
+          () => bothDevices(VOICE),
+          () => [
+            ['the features', bothDevices(FEAT)],
+            ['the features too', [...bothDevices(VOICE), ...bothDevices(FEAT)]],
+            ['the section is removed', [drop(VOICE)]],
+          ],
+          {
+            ja: ['お客様の声を非表示に', 'お客様の声を見えないようにして', 'お客様の声も隠して'],
+            en: [
+              'The testimonials should be hidden',
+              "Don't show the testimonials",
+              'Turn off the testimonials',
+            ],
+            ko: ['고객 후기는 숨겨 주세요', '고객 후기가 안 보이게 해 주세요'],
+          },
+        ],
+        [
+          'hiding on mobile',
+          () => [hide(VOICE)],
+          () => [
+            ['the features', [hide(FEAT)]],
+            ['the other device', [hide(VOICE, 'desktop')]],
+            ['the operation that is ruled out', [drop(VOICE)]],
+          ],
+          {
+            ja: [
+              'スマホだけお客様の声を隠して',
+              'お客様の声はスマホでは隠して',
+              'お客様の声は削除しないで、スマホで隠して',
+            ],
+            en: [
+              'On mobile, hide the testimonials',
+              "The testimonials shouldn't be visible on mobile",
+              "Don't delete the testimonials, hide them on mobile",
+              'Hide the testimonials on mobile instead of deleting them',
+            ],
+            ko: [
+              '모바일에서만 고객 후기를 숨겨 주세요',
+              '고객 후기는 모바일에서 숨겨 주세요',
+              '고객 후기를 삭제하지 말고 모바일에서 숨겨 주세요',
+              '고객 후기를 삭제하는 대신 모바일에서 숨겨 주세요',
+            ],
+          },
+        ],
+        [
+          'heading',
+          () => [headed(VOICE)],
+          () => HEADING,
+          {
+            ja: [
+              'お客様の声の見出しは「A」にして',
+              'お客様の声：見出しを「A」に変えて',
+              'お客様の声だけ見出しを「A」に変えて',
+              'お客様の声は、見出しを「A」に変えて',
+              'お客様の声について、見出しを「A」に変えて',
+              'お客様の声の部品で、見出しを「A」に変えて',
+              'お客様の声の中の見出しを「A」に変えて',
+              'お客様の声のタイトルを「A」に変えて',
+              'トップページの「お客様の声」の見出しを「A」に変えて',
+              '見出しを「お客様の声」から「A」に変えて',
+              'お客様の声の部品を開いて、見出しを「A」に変えて',
+            ],
+            en: [
+              'The testimonials heading should be "A"',
+              'Testimonials: change the heading to "A"',
+              'In the testimonials: change the heading to "A"',
+              'For the testimonials section, change the heading to "A"',
+              'As for the testimonials, change the heading to "A"',
+              'Under the "Testimonials" section, change the heading to "A"',
+              'Change the testimonials\' heading to "A"',
+              'Change the title of the testimonials to "A"',
+              'Change the heading from "Testimonials" to "A"',
+              'Go to the testimonials section and change the heading to "A"',
+            ],
+            ko: [
+              '고객 후기의 제목은 "A"로 해 주세요',
+              '고객 후기: 제목을 "A"로 바꿔 주세요',
+              '고객 후기에서 제목을 "A"로 바꿔 주세요',
+              '고객 후기는 제목을 "A"로 바꿔 주세요',
+              '고객 후기 섹션에 있는 제목을 "A"로 바꿔 주세요',
+              '고객 후기의 타이틀을 "A"로 바꿔 주세요',
+              '제목을 "고객 후기"에서 "A"로 바꿔 주세요',
+              '고객 후기 섹션을 선택하고, 제목을 "A"로 바꿔 주세요',
+            ],
+          },
+        ],
+        [
+          'a wording in it',
+          (d) => [reworded(d, VOICE, 'OLD')],
+          (d) => [
+            ['a wording of the features', [reworded(d, FEAT, '調光')]],
+            ['the main heading', [headed(HERO, 'NEW')]],
+          ],
+          {
+            ja: [
+              'お客様の声の「OLD」を「NEW」に変えて',
+              'トップページの「お客様の声」の「OLD」を「NEW」に変えて',
+            ],
+            en: [
+              'Change "OLD" in the testimonials section to "NEW"',
+              'In the testimonials, change "OLD" to "NEW"',
+            ],
+            ko: ['고객 후기의 "OLD"를 "NEW"로 바꿔 주세요'],
+          },
+        ],
+        [
+          'the whole section',
+          (d) => [shorter(d, VOICE)],
+          (d) => [
+            ['the features', [shorter(d, FEAT)]],
+            ['the features too', [shorter(d, VOICE), shorter(d, FEAT)]],
+            ['another section with a name', [shorter(d, SERVICE)]],
+            ['the main visual', [update(HERO, { subheading: 'S' })]],
+          ],
+          {
+            ja: [
+              'お客様の声をもっと短くして',
+              'まず「お客様の声」、短くして',
+              'お客様の声の口調をやわらかくして',
+              'お客様の声が目立つようにして',
+              'お客様の声が長すぎます。短くしてください。',
+              'お客様の声をもっと短くしたい',
+              'お客様の声は削除しないで。短くして。',
+              'サービス内容が目立つように、お客様の声を短くして',
+              'お客様の声はサービス内容より短くして',
+              'お客様の声を短くしてください。サービス内容はそのままにしてください。',
+            ],
+            en: [
+              'Shorten the testimonials',
+              'Improve the wording of the testimonials',
+              'Make the testimonials stand out',
+              'Proofread the testimonials',
+              'The testimonials are too long. Make them shorter.',
+              'I want the testimonials to be shorter',
+              'Do not delete the testimonials. Shorten them instead.',
+              'Shorten the testimonials so our services get more attention',
+              'Rewrite the testimonials in the tone of our services',
+              'Shorten the testimonials. Keep our services as they are.',
+            ],
+            ko: [
+              '고객 후기를 더 짧게 해 주세요',
+              '고객 후기의 말투를 부드럽게 해 주세요',
+              '고객 후기 눈에 띄게 해 주세요',
+              '고객 후기가 너무 깁니다. 짧게 해 주세요.',
+              '고객 후기를 더 짧게 하고 싶어요',
+              '고객 후기는 삭제하지 말고, 짧게 해 주세요.',
+              '서비스 안내가 눈에 띄도록 고객 후기를 짧게 해 주세요',
+            ],
+          },
+        ],
+        [
+          'label of a button',
+          () => [update(CALL, { primary: cta('A') })],
+          () => [
+            ['the main button', [update(HERO, { primaryCta: cta('A') })]],
+            ['the heading', [headed(CALL)]],
+          ],
+          {
+            ja: ['無料相談の予約ボタンの文言を「A」に変えて'],
+            en: ['Change the consultation section\'s booking button to "A"'],
+            ko: ['무료 상담의 예약 버튼 문구를 "A"로 바꿔 주세요'],
+          },
+          CALL,
+        ],
+        [
+          'image',
+          () => [update(SHOP, { media: { assetId: NEW_IMAGE } })],
+          () => [['the main image', [update(HERO, { media: { assetId: NEW_IMAGE } })]]],
+          {
+            ja: ['店舗紹介の写真を変えて', '店舗紹介で画像を差し替えて'],
+            en: ['In the "Our shop" section, replace the image'],
+            ko: ['매장 소개 사진을 바꿔 주세요', '매장 소개에서 이미지를 교체해 주세요'],
+          },
+          SHOP,
+        ],
+      ];
+      for (const [what, right, wrong, texts, id] of WORDINGS)
+        for (const l of LANGS)
+          for (const t of texts[l])
+            it(`${what} ${l}: "${t}" changes that section only, or is asked about`, () =>
+              onlyNamed(t, right, wrong, l, id));
+
+      it('more than one section by name in one change is asked about', async () => {
+        const T: Record<Loc, string[]> = {
+          ja: [
+            'お客様の声とサービス内容を隠して',
+            'お客様の声・サービス内容を隠して',
+            'お客様の声、サービス内容を隠して',
+            'お客様の声と一緒にサービス内容も隠して',
+            'お客様の声かサービス内容を隠して',
+            'お客様の声、特長、サービス内容を隠して',
+            '特長とお客様の声を隠して',
+            'お客様の声とパートナーを隠して',
+            'お客様の声とサービス内容を短くして',
+            'お客様の声の見出しとサービス内容の本文を短くして',
+            'お客様の声を特長とサービス内容の間に移動して',
+            '特長をお客様の声とサービス内容の間へ移動して',
+          ],
+          en: [
+            'Hide the testimonials and our services',
+            'Hide the testimonials, and our services',
+            'Hide the testimonials along with our services',
+            'Hide not only the testimonials but also our services',
+            'Hide the testimonials or our services',
+            'Hide the testimonials, the features and our services',
+            'Hide the features and the testimonials',
+            'Hide the testimonials and our partners',
+            'Make the testimonials and our services shorter',
+            'Make the heading of the testimonials and the text of our services shorter',
+            'Move the testimonials between the features and our services',
+            'Move the features between the testimonials and our services',
+          ],
+          ko: [
+            '고객 후기와 서비스 안내를 숨겨 주세요',
+            '고객 후기, 서비스 안내를 숨겨 주세요',
+            '고객 후기와 함께 서비스 안내도 숨겨 주세요',
+            '고객 후기나 서비스 안내를 숨겨 주세요',
+            '고객 후기, 특징, 서비스 안내를 숨겨 주세요',
+            '특징과 고객 후기를 숨겨 주세요',
+            '고객 후기와 파트너를 숨겨 주세요',
+            '고객 후기와 서비스 안내를 짧게 해 주세요',
+            '고객 후기의 제목과 서비스 안내의 본문을 짧게 해 주세요',
+            '고객 후기를 특징과 서비스 안내 사이로 옮겨 주세요',
+          ],
+        };
+        for (const l of LANGS)
+          for (const t of T[l].map(seen))
+            for (const doc of [full(l), mixed(l), bare])
+              for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+                await asks(
+                  doc,
+                  t,
+                  { scope },
+                  [
+                    bothDevices(VOICE),
+                    bothDevices(FEAT),
+                    [move(VOICE, 2)],
+                    [move(FEAT, 3)],
+                    [headed(HERO)],
+                    [headed(VOICE)],
+                  ],
+                  l,
+                );
+      });
+
+      it('two changes in one request: each of them belongs to its own section, or they are asked about', async () => {
+        const TWO: [Record<Loc, string[]>, (d: Doc) => unknown[], (d: Doc) => Output[]][] = [
+          [
+            {
+              ja: [
+                'お客様の声を隠して、サービス内容を短くして',
+                'お客様の声を隠して。サービス内容を短くして。',
+              ],
+              en: [
+                'Hide the testimonials and shorten our services',
+                'Hide the testimonials. Shorten our services.',
+              ],
+              ko: ['고객 후기를 숨기고, 서비스 안내를 짧게 해 주세요'],
+            },
+            (d) => [...bothDevices(VOICE), shorter(d, SERVICE)],
+            (d) => [
+              ['the second one on the first section', [...bothDevices(VOICE), shorter(d, VOICE)]],
+              ['swapped', [...bothDevices(SERVICE), shorter(d, VOICE)]],
+              ['the features', [...bothDevices(FEAT), shorter(d, SERVICE)]],
+              ['nothing is hidden', [shorter(d, SERVICE)]],
+            ],
+          ],
+          [
+            {
+              ja: ['お客様の声を短くして、見出しを「A」に変えて'],
+              en: ['Shorten the testimonials and change the heading to "A"'],
+              ko: ['고객 후기를 짧게 하고 제목을 "A"로 바꿔 주세요'],
+            },
+            (d) => [update(VOICE, { heading: 'A', items: shorterItems(d, VOICE) })],
+            (d) => [
+              ['the main heading', [shorter(d, VOICE), headed(HERO)]],
+              ['the heading of the features', [shorter(d, VOICE), headed(FEAT)]],
+              ['another wording', [shorter(d, VOICE), headed(VOICE, 'B')]],
+            ],
+          ],
+          [
+            {
+              ja: ['見出しを「A」に変えて、お客様の声を短くして'],
+              en: ['Change the heading to "A" and shorten the testimonials'],
+              ko: ['제목을 "A"로 바꾸고, 고객 후기를 짧게 해 주세요'],
+            },
+            (d) => [headed(HERO), shorter(d, VOICE)],
+            (d) => [
+              ['the heading of the other section', [headed(VOICE), shorter(d, VOICE)]],
+              ['the features', [headed(HERO), shorter(d, FEAT)]],
+            ],
+          ],
+        ];
+        for (const [texts, right, wrong] of TWO)
+          for (const l of LANGS)
+            for (const t of texts[l].map(seen)) {
+              const doc = full(l);
+              await only(doc, t, { scope: `page:${HOME}` }, right(doc()), wrong(doc()), l);
+              await asks(doc, t, { scope: `section:${FEAT}` }, [right(doc())], l);
+              const outputs = [bothDevices(FEAT), [headed(HERO)], [shorter(bare(), FEAT)]];
+              for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+                await asks(bare, t, { scope }, outputs, l);
+            }
+      });
+
+      it('something above a section, or one of the things in it, is asked about', async () => {
+        const T: Record<Loc, string[]> = {
+          ja: [
+            'お客様の声の上の見出しを「A」に変えて',
+            '「お客様の声」の上の見出しを「A」に変えて',
+            'お客様の声の部品の下にあるボタンを削除して',
+            '最後のお客様の声を削除して',
+            'お客様の声の文言を削除して',
+          ],
+          en: [
+            'Change the heading above the testimonials to "A"',
+            'Change the heading above "Testimonials" to "A"',
+            'Remove the button below the testimonials section',
+            'Delete the first testimonial',
+          ],
+          ko: [
+            '고객 후기 위의 제목을 "A"로 바꿔 주세요',
+            '"고객 후기" 위의 제목을 "A"로 바꿔 주세요',
+            '고객 후기 섹션 아래에 있는 버튼을 삭제해 주세요',
+            '두 번째 고객 후기를 삭제해 주세요',
+          ],
+        };
+        const outputs = [
+          [headed(VOICE)],
+          [headed(HERO)],
+          [headed(FEAT)],
+          [drop(VOICE)],
+          [drop(FEAT)],
+          [update(HERO, { primaryCta: null })],
+        ];
+        for (const l of LANGS)
+          for (const t of T[l].map(seen))
+            for (const doc of [full(l), bare])
+              for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+                await asks(doc, t, { scope }, outputs, l);
+      });
+
+      it('a section that stays, or is only mentioned, is asked about unless it is selected', async () => {
+        const T: Record<Loc, string[]> = {
+          ja: [
+            'お客様の声が長いので、見出しを「A」に変えて',
+            'お客様の声は良いですね。見出しを「A」に変えて',
+            'お客様の声が目立つように、見出しを「A」に変えて',
+            'お客様の声を活かして、見出しを「A」に変えて',
+          ],
+          en: [
+            'The testimonials are too long, so change the heading to "A"',
+            'Love the testimonials! Change the heading to "A"',
+            'Change the heading to "A" so that the testimonials stand out',
+            'Based on the testimonials, change the heading to "A"',
+          ],
+          ko: [
+            '고객 후기가 길어서 제목을 "A"로 바꿔 주세요',
+            '고객 후기가 좋네요. 제목을 "A"로 바꿔 주세요',
+            '고객 후기를 활용해서 제목을 "A"로 바꿔 주세요',
+          ],
+        };
+        for (const l of LANGS)
+          for (const t of T[l].map(seen)) {
+            for (const doc of [full(l), bare])
+              for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+                await asks(doc, t, { scope }, [[headed(HERO)], [headed(VOICE)], [headed(FEAT)]], l);
+            await accepts(full(l), t, { scope: `section:${VOICE}` }, [headed(VOICE)], l);
+          }
+        const STAYS: Record<Loc, string[]> = {
+          ja: ['お客様の声はもう不要です', 'お客様の声は変えないで', 'お客様の声はそのままで'],
+          en: ['We no longer need the testimonials', 'Keep the testimonials'],
+          ko: ['고객 후기는 이제 필요 없어요', '고객 후기는 그대로 두세요'],
+        };
+        for (const l of LANGS)
+          for (const t of STAYS[l].map(seen))
+            for (const doc of [full(l)(), bare()])
+              for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+                expect(reasonOn(doc, t, scope, l), t).not.toBeNull();
+      });
+
+      it('a section with an unknown name is asked about, whatever the request says of it', async () => {
+        const T: Record<Loc, string[]> = {
+          ja: [
+            'パートナーの部品が古いです。削除してください。',
+            'パートナーの部品が長いので見出しを「A」に変えて',
+            'パートナーの部品を選んで見出しを「A」に変えて',
+            '見出しをパートナーの部品で「A」に変えて',
+            'パートナーの部品は削除しないで、スマホで隠して',
+          ],
+          en: [
+            'The partners section is outdated. Delete it.',
+            'The partners section is too long. Change the heading to "A"',
+            'I want the partners section hidden',
+            'I want to delete the partners',
+            'The partners should be hidden',
+            'Change the heading to "A" in the partners section',
+            "Don't delete the partners section, hide it on mobile",
+            "Don't delete the partners, hide them",
+          ],
+          ko: [
+            '파트너 섹션이 오래됐어요. 삭제해 주세요.',
+            '파트너 섹션이 깁니다. 제목을 "A"로 바꿔 주세요',
+            '파트너 섹션이 길어서 제목을 "A"로 바꿔 주세요',
+            '파트너 섹션을 선택하고 제목을 "A"로 바꿔 주세요',
+            '제목을 "파트너" 섹션에서 "A"로 바꿔 주세요',
+            '파트너 섹션은 삭제하지 마세요. 모바일에서 숨겨 주세요.',
+            '파트너를 숨기고 싶어요',
+          ],
+        };
+        const outputs = [[drop(FEAT)], [drop(HERO)], [headed(HERO)], [headed(FEAT)], [hide(FEAT)]];
+        for (const l of LANGS)
+          for (const t of T[l].map(seen))
+            for (const doc of [bare, full(l)])
+              for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+                await asks(doc, t, { scope }, outputs, l);
+      });
+
+      it('the name can be in another language than the request', async () => {
+        const T: [Loc, string, unknown[], Loc][] = [
+          ['en', 'Delete the お客様の声 section', [drop(VOICE)], 'ja'],
+          ['en', 'Delete お客様の声', [drop(VOICE)], 'ja'],
+          ['en', 'Move the お客様の声 section to the top', [move(VOICE, 0)], 'ja'],
+          ['en', 'Hide the お客様の声 section on mobile', [hide(VOICE)], 'ja'],
+          ['en', 'Change the heading of the お客様の声 section to "A"', [headed(VOICE)], 'ja'],
+          ['en', 'Delete the 고객 후기 section', [drop(VOICE)], 'ko'],
+          ['ja', 'Testimonialsの部品を削除して', [drop(VOICE)], 'en'],
+          ['ja', 'Testimonialsを一番上に移動して', [move(VOICE, 0)], 'en'],
+          ['ja', 'Testimonialsの見出しを「A」に変えて', [headed(VOICE)], 'en'],
+          ['ko', 'Testimonials 섹션을 삭제해 주세요', [drop(VOICE)], 'en'],
+          ['ko', 'Testimonials의 제목을 "A"로 바꿔 주세요', [headed(VOICE)], 'en'],
+        ];
+        for (const [l, t, right, site] of T) {
+          await accepts(full(site), seen(t), { scope: `page:${HOME}` }, right, l);
+          const wrong: Output[] = [
+            ['the features are removed', [drop(FEAT)]],
+            ['the main heading', [headed(HERO)]],
+            ['the features move', [move(FEAT, 0)]],
+          ];
+          await rejects(full(site), t, { scope: `page:${HOME}` }, wrong, l);
+          for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+            await asks(
+              bare,
+              t,
+              { scope },
+              wrong.map(([, ops]) => ops),
+              l,
+            );
+        }
+      });
+    });
+
+    describe('together with a change of a section named by its type', () => {
+      interface Two {
+        texts: Record<Loc, string[]>;
+        right: (d: Doc) => unknown[];
+        wrong: (d: Doc) => Output[];
+      }
+      const one = (d: Doc) => into(d, FEAT, item());
+      const TWO: [what: string, Two][] = [
+        [
+          'an item for the features, and a removal',
+          {
+            texts: {
+              ja: [
+                '特長に項目を追加して、お客様の声の部品を削除して',
+                '特長に項目を追加して、お客様の声を削除して',
+                'お客様の声の部品を削除して、特長に項目を追加して',
+              ],
+              en: [
+                'Add an item to the features section and delete the testimonials section',
+                'Add an item to the features and delete the testimonials',
+                'Delete the testimonials section and add an item to the features section',
+              ],
+              ko: [
+                '특징에 항목을 추가하고, 고객 후기 섹션을 삭제해 주세요',
+                '고객 후기 섹션을 삭제하고, 특징에 항목을 추가해 주세요',
+              ],
+            },
+            right: (d) => [one(d), drop(VOICE)],
+            wrong: (d) => [
+              ['the features are removed', [drop(FEAT)]],
+              ['another section is removed', [one(d), drop(SERVICE)]],
+              ['only the item', [one(d)]],
+              ['only the removal', [drop(VOICE)]],
+            ],
+          },
+        ],
+        [
+          'the heading of the features, and a removal',
+          {
+            texts: {
+              ja: [
+                '特長の見出しを「A」に変えて、お客様の声の部品を削除して',
+                'お客様の声の部品を削除して、特長の見出しを「A」に変えて',
+              ],
+              en: [
+                'Change the features heading to "A" and delete the testimonials section',
+                'Delete the testimonials section and change the features heading to "A"',
+              ],
+              ko: ['특징의 제목을 "A"로 바꾸고, 고객 후기 섹션을 삭제해 주세요'],
+            },
+            right: () => [headed(FEAT), drop(VOICE)],
+            wrong: () => [
+              ['the features are removed', [drop(FEAT)]],
+              ['only the heading', [headed(FEAT)]],
+              ['the main heading', [headed(HERO), drop(VOICE)]],
+            ],
+          },
+        ],
+        [
+          'the main heading, and a removal',
+          {
+            texts: {
+              ja: ['メインビジュアルの見出しを「A」に変えて、お客様の声の部品を削除して'],
+              en: ['Change the hero heading to "A" and delete the testimonials section'],
+              ko: ['메인 비주얼의 제목을 "A"로 바꾸고, 고객 후기 섹션을 삭제해 주세요'],
+            },
+            right: () => [headed(HERO), drop(VOICE)],
+            wrong: () => [
+              ['the main visual is removed', [drop(HERO)]],
+              ['the features are removed', [headed(HERO), drop(FEAT)]],
+            ],
+          },
+        ],
+        [
+          'the heading of the features, and a move',
+          {
+            texts: {
+              ja: ['特長の見出しを「A」に変えて、お客様の声を一番上に移動して'],
+              en: ['Change the features heading to "A" and move the testimonials to the top'],
+              ko: ['특징의 제목을 "A"로 바꾸고, 고객 후기를 맨 위로 옮겨 주세요'],
+            },
+            right: () => [headed(FEAT), move(VOICE, 0)],
+            wrong: () => [
+              ['the features move', [headed(FEAT), move(FEAT, 0)]],
+              ['another section moves', [headed(FEAT), move(SERVICE, 0)]],
+            ],
+          },
+        ],
+        [
+          'the heading of the features, and hiding',
+          {
+            texts: {
+              ja: ['特長の見出しを「A」に変えて、お客様の声の部品を非表示にして'],
+              en: ['Change the features heading to "A" and hide the testimonials section'],
+              ko: ['특징의 제목을 "A"로 바꾸고, 고객 후기 섹션을 숨겨 주세요'],
+            },
+            right: () => [headed(FEAT), hide(VOICE), hide(VOICE, 'desktop')],
+            wrong: () => [
+              ['the features are hidden', [headed(FEAT), hide(FEAT), hide(FEAT, 'desktop')]],
+              ['only the heading', [headed(FEAT)]],
+            ],
+          },
+        ],
+        [
+          'two headings, one by name',
+          {
+            texts: {
+              ja: ['特長の見出しを「A」に、お客様の声の見出しを「B」に変えて'],
+              en: ['Change the features heading to "A" and the testimonials heading to "B"'],
+              ko: ['특징의 제목을 "A"로 바꾸고, 고객 후기의 제목을 "B"로 바꿔 주세요'],
+            },
+            right: () => [headed(FEAT), headed(VOICE, 'B')],
+            wrong: () => [
+              ['the second one on the page heading', [headed(FEAT), headed(HERO, 'B')]],
+              ['swapped', [headed(FEAT, 'B'), headed(VOICE)]],
+              ['only one of them', [headed(FEAT)]],
+            ],
+          },
+        ],
+      ];
+      for (const [what, c] of TWO)
+        for (const l of LANGS)
+          for (const t of c.texts[l].map(seen)) {
+            it(`${what} ${l}: "${t}"`, async () => {
+              const doc = mixed(l);
+              const at = { scope: `page:${HOME}` };
+              await accepts(doc, t, at, c.right(doc()), l);
+              await rejects(doc, t, at, c.wrong(doc()), l);
+            });
+            it(`${what} ${l}: "${t}" asks when no section has the name, and nothing of the features can go`, async () => {
+              const outputs = [[drop(FEAT)], [one(fixture()), drop(FEAT)], [headed(FEAT)]];
+              for (const scope of [`page:${HOME}`, `section:${FEAT}`, `section:${HERO}`])
+                await asks(fixture, t, { scope }, outputs, l);
+            });
+          }
+    });
+
+    it('two sections by name in one request, and a clause that goes on with the same one', async () => {
+      const TWO: [Loc, string, (d: Doc) => unknown[], Output[]][] = [
+        [
+          'ja',
+          'お客様の声の見出しを「A」に、サービスの見出しを「B」に変えて',
+          () => [headed(VOICE), headed(SERVICE, 'B')],
+          [['swapped', [headed(VOICE, 'B'), headed(SERVICE)]]],
+        ],
+        [
+          'en',
+          'Change the testimonials heading to "A" and delete the free consultation section',
+          () => [headed(VOICE), drop(CALL)],
+          [['the first one is removed', [drop(VOICE)]]],
+        ],
+        [
+          'ko',
+          '고객 후기의 제목을 "A"로 바꾸고, 무료 상담 섹션을 삭제해 주세요',
+          () => [headed(VOICE), drop(CALL)],
+          [['the first one is removed', [drop(VOICE)]]],
+        ],
+        [
+          'ja',
+          'お客様の声の見出しを「A」に変えて、項目を1つ追加して',
+          (d) => [headed(VOICE), into(d, VOICE, item())],
+          [['the item in the features', [headed(VOICE), into(full('ja')(), FEAT, item())]]],
+        ],
+        [
+          'en',
+          'Change the heading of the testimonials section to "A" and add an item',
+          (d) => [headed(VOICE), into(d, VOICE, item())],
+          [['the item in the features', [headed(VOICE), into(full('en')(), FEAT, item())]]],
+        ],
+        [
+          'ko',
+          '고객 후기의 제목을 "A"로 바꾸고 항목을 하나 추가해 주세요',
+          (d) => [headed(VOICE), into(d, VOICE, item())],
+          [['the item in the features', [headed(VOICE), into(full('ko')(), FEAT, item())]]],
+        ],
+      ];
+      for (const [l, t, right, wrong] of TWO) {
+        const doc = full(l);
+        await accepts(doc, seen(t), { scope: `page:${HOME}` }, right(doc()), l);
+        await rejects(doc, t, { scope: `page:${HOME}` }, wrong, l);
+      }
+    });
+
+    it('a part of the heading, the wording of the section and a usual word find it too', async () => {
+      const FOUND: [Loc, string, string, (() => Doc)?][] = [
+        ['ja', '声の部品を削除して', VOICE],
+        ['ja', 'サービスの部品を削除して', SERVICE],
+        ['ja', '私たちについての部品を削除して', TEXT],
+        ['ja', 'バナーを削除して', HERO],
+        ['ja', '強みの部品を削除して', FEAT, fixture],
+        ['en', 'Delete the services section', SERVICE],
+        ['en', 'Delete the about us section', TEXT],
+        ['en', 'Remove the banner', HERO],
+        ['en', 'Delete the benefits section', FEAT, fixture],
+        ['ko', '후기 섹션을 삭제해 주세요', VOICE],
+        ['ko', '회사 소개를 삭제해 주세요', TEXT],
+        ['ko', '배너를 삭제해 주세요', HERO],
+        ['ko', '장점 섹션을 삭제해 주세요', FEAT, fixture],
+      ];
+      // One main visual only, and one list of features, so that the usual word for it is clear
+      for (const [l, t, id, doc = rich(l)] of FOUND) {
+        const scope = `page:${HOME}`;
+        await accepts(doc, seen(t), { scope }, [drop(id)], l);
+        const others = doc()
+          .pages.find((p) => p.id === HOME)!
+          .sections.map((s) => s.id)
+          .filter((x) => x !== id);
+        await rejects(
+          doc,
+          t,
+          { scope },
+          others.map((x) => [`removes ${x}`, [drop(x)]]),
+          l,
+        );
+        await asks(doc, t, { scope: `section:${id === FEAT ? HERO : FEAT}` }, [[drop(FEAT)]], l);
+      }
+    });
+
+    it('a word inside a section, a counted section or something that is no section never removes the selected one', async () => {
+      for (const [l, texts] of [
+        [
+          'ja',
+          [
+            '調光を削除して',
+            '2番目の部品を削除して',
+            '最後の部品を削除して',
+            'フッターを消して',
+            '会社概要を削除して',
+            '電話番号を一番上に移動して',
+          ],
+        ],
+        [
+          'en',
+          [
+            'Delete 調光',
+            'Delete the second section',
+            'Remove the last section',
+            'Remove the footer',
+            'Delete the team section',
+            'Move the phone number to the top',
+          ],
+        ],
+        [
+          'ko',
+          [
+            '두 번째 섹션을 삭제해 주세요',
+            '마지막 섹션을 삭제해 주세요',
+            '푸터를 삭제해 주세요',
+            '팀 섹션을 삭제해 주세요',
+            '전화번호를 맨 위로 옮겨 주세요',
+          ],
+        ],
+      ] as const)
+        for (const t of texts.map(seen))
+          for (const [scope, id] of [
+            [`page:${HOME}`, FEAT],
+            [`section:${FEAT}`, FEAT],
+            [`section:${TEXT}`, TEXT],
+          ] as const)
+            await asks(fixture, t, { scope }, [[drop(id)], [move(id, 0)]], l);
+    });
+
+    it('a name in quotes is looked up the same way', async () => {
+      const T: [Loc, string, unknown[]][] = [
+        ['ja', '「お客様の声」を削除して', [drop(VOICE)]],
+        ['ja', '「お客様の声」の部品を削除して', [drop(VOICE)]],
+        ['ja', '「お客様の声」を一番上に移動して', [move(VOICE, 0)]],
+        ['ja', '「お客様の声」をスマホで隠して', [hide(VOICE)]],
+        ['ja', '「お客様の声」の見出しを「A」に変えて', [headed(VOICE)]],
+        ['en', 'Delete "Testimonials"', [drop(VOICE)]],
+        ['en', 'Delete the "Testimonials" section', [drop(VOICE)]],
+        ['en', 'Move "Testimonials" to the top', [move(VOICE, 0)]],
+        ['en', 'Hide "Testimonials" on mobile', [hide(VOICE)]],
+        ['en', 'Change the "Testimonials" heading to "A"', [headed(VOICE)]],
+        ['ko', '"고객 후기"를 삭제해 주세요', [drop(VOICE)]],
+        ['ko', '"고객 후기" 섹션을 삭제해 주세요', [drop(VOICE)]],
+        ['ko', '"고객 후기"를 맨 위로 옮겨 주세요', [move(VOICE, 0)]],
+        ['ko', '"고객 후기"를 모바일에서 숨겨 주세요', [hide(VOICE)]],
+        ['ko', '"고객 후기"의 제목을 "A"로 바꿔 주세요', [headed(VOICE)]],
+      ];
+      const wrong: Output[] = [
+        ['the features are removed', [drop(FEAT)]],
+        ['the features move', [move(FEAT, 0)]],
+        ['the features are hidden', [hide(FEAT)]],
+        ['the main heading', [headed(HERO)]],
+        ['another section with a name is removed', [drop(SERVICE)]],
+      ];
+      for (const [l, t, right] of T) {
+        for (const scope of [`page:${HOME}`, `section:${VOICE}`])
+          await accepts(full(l), seen(t), { scope }, right, l);
+        await rejects(full(l), t, { scope: `page:${HOME}` }, wrong, l);
+        for (const scope of [`page:${HOME}`, `section:${FEAT}`, `section:${HERO}`])
+          await asks(
+            fixture,
+            t,
+            { scope },
+            wrong.slice(0, 4).map(([, ops]) => ops),
+            l,
+          );
+      }
+    });
+
+    it('a quoted name that is only a page title or a menu label is no section of the selection', async () => {
+      const removal = { op: 'remove_section', pageId: CONT, sectionId: FORM };
+      const heading = update(FORM, { heading: 'A' }, CONT);
+      for (const [l, t, right] of [
+        ['ja', '「資料請求」の部品を削除して', removal],
+        ['ja', '「資料請求」を削除して', removal],
+        ['ja', '「資料請求」の見出しを「A」に変えて', heading],
+        ['en', 'Delete the "資料請求" section', removal],
+        ['en', 'Delete "資料請求"', removal],
+        ['en', 'Change the "資料請求" heading to "A"', heading],
+        ['ko', '"資料請求" 섹션을 삭제해 주세요', removal],
+        ['ko', '"資料請求"를 삭제해 주세요', removal],
+        ['ko', '"資料請求"의 제목을 "A"로 바꿔 주세요', heading],
+      ] as const) {
+        await accepts(fixture, seen(t), { scope: `page:${CONT}` }, [right], l);
+        for (const [scope, id] of [
+          [`page:${HOME}`, HERO],
+          [`section:${FEAT}`, FEAT],
+          [`section:${HERO}`, HERO],
+        ] as const)
+          await asks(fixture, t, { scope }, [[drop(id)], [headed(id)]], l);
+      }
+    });
+
+    it('the title of an item in quotes never removes, moves or hides the section around it', async () => {
+      for (const [l, t] of [
+        ['ja', '「調光」を削除して'],
+        ['ja', '「調光」を一番上に移動して'],
+        ['ja', '「調光」を隠して'],
+        ['en', 'Delete "調光"'],
+        ['en', 'Move "調光" to the top'],
+        ['en', 'Hide "調光"'],
+        ['ko', '"調光"를 삭제해 주세요'],
+        ['ko', '"調光"를 맨 위로 옮겨 주세요'],
+        ['ko', '"調光"를 숨겨 주세요'],
+      ] as const)
+        for (const scope of [`page:${HOME}`, `section:${FEAT}`, `section:${TEXT}`])
+          await asks(fixture, seen(t), { scope }, [[drop(FEAT)], [move(FEAT, 0)], [hide(FEAT)]], l);
+      // With the word for an item it is that item, as before
+      for (const [l, t] of [
+        ['ja', '「調光」の項目を削除して'],
+        ['en', 'Delete the "調光" item'],
+        ['ko', '"調光" 항목을 삭제해 주세요'],
+      ] as const) {
+        const at = { scope: `page:${HOME}` };
+        await accepts(fixture, seen(t), at, [without(fixture(), FEAT, '調光')], l);
+        await rejects(fixture, t, at, [['the features are removed', [drop(FEAT)]]], l);
+      }
+    });
+
+    it('a known word in the place of the name ("料金の部品", "the contact form heading") names a section too', async () => {
+      const PRICE: Record<Loc, string> = { ja: '料金', en: 'Pricing', ko: '요금' };
+      const priced = (l: Loc) => () => {
+        const d = full(l)();
+        props(d, VOICE).heading = PRICE[l];
+        return d;
+      };
+      for (const [l, t, right] of [
+        ['ja', '料金の部品を削除して', drop(VOICE)],
+        ['ja', '料金の部品の見出しを「A」に変えて', headed(VOICE)],
+        ['ja', '料金の見出しを「A」に変えて', headed(VOICE)],
+        ['ja', '料金の部品を一番上に移動して', move(VOICE, 0)],
+        ['en', 'Delete the pricing section', drop(VOICE)],
+        ['en', 'Change the heading of the pricing section to "A"', headed(VOICE)],
+        ['en', 'Change the pricing heading to "A"', headed(VOICE)],
+        ['en', 'Move the pricing section to the top', move(VOICE, 0)],
+        ['ko', '요금 섹션을 삭제해 주세요', drop(VOICE)],
+        ['ko', '요금 섹션의 제목을 "A"로 바꿔 주세요', headed(VOICE)],
+        ['ko', '요금의 제목을 "A"로 바꿔 주세요', headed(VOICE)],
+        ['ko', '요금 섹션을 맨 위로 옮겨 주세요', move(VOICE, 0)],
+      ] as const) {
+        const at = { scope: `page:${HOME}` };
+        await accepts(priced(l), seen(t), at, [right], l);
+        const wrong: Output[] = [
+          ['the main heading', [headed(HERO)]],
+          ['the features are removed', [drop(FEAT)]],
+          ['the features move', [move(FEAT, 0)]],
+        ];
+        await rejects(priced(l), t, at, wrong, l);
+        for (const scope of [`page:${HOME}`, `section:${FEAT}`, `section:${HERO}`])
+          await asks(
+            fixture,
+            t,
+            { scope },
+            [...wrong.map(([, ops]) => ops), [headed(FEAT)], [drop(HERO)]],
+            l,
+          );
+      }
+      // The form is on another page
+      for (const [l, t, right, main] of [
+        ['ja', 'フォームの見出しを「A」に変えて', { heading: 'A' }, { heading: 'A' }],
+        ['ja', '問い合わせフォームの見出しを「A」に変えて', { heading: 'A' }, { heading: 'A' }],
+        [
+          'ja',
+          'フォームのボタンの文言を「A」に変えて',
+          { submitLabel: 'A' },
+          { primaryCta: cta('A') },
+        ],
+        ['en', 'Change the contact form heading to "A"', { heading: 'A' }, { heading: 'A' }],
+        ['en', 'Change the heading of the form to "A"', { heading: 'A' }, { heading: 'A' }],
+        [
+          'en',
+          'Change the form button label to "A"',
+          { submitLabel: 'A' },
+          { primaryCta: cta('A') },
+        ],
+        ['ko', '문의 양식의 제목을 "A"로 바꿔 주세요', { heading: 'A' }, { heading: 'A' }],
+        [
+          'ko',
+          '문의 양식의 버튼 문구를 "A"로 바꿔 주세요',
+          { submitLabel: 'A' },
+          { primaryCta: cta('A') },
+        ],
+      ] as const) {
+        await accepts(fixture, seen(t), { scope: `page:${CONT}` }, [update(FORM, right, CONT)], l);
+        const other = 'heading' in right ? { submitLabel: 'A' } : { heading: 'A' };
+        await rejects(
+          fixture,
+          t,
+          { scope: `page:${CONT}` },
+          [['another part of the form', [update(FORM, other, CONT)]]],
+          l,
+        );
+        for (const scope of [`page:${HOME}`, `section:${HERO}`])
+          await asks(fixture, t, { scope }, [[update(HERO, main)]], l);
+      }
+    });
+
+    it('a button is found by its label or by where it leads, and is asked about when it is not there', async () => {
+      for (const [l, there, gone] of [
+        [
+          'ja',
+          ['資料請求のボタンの文言を「A」に変えて', 'お問い合わせのボタンの文言を「A」に変えて'],
+          ['予約のボタンの文言を「A」に変えて', 'フッターのボタンの文言を「A」に変えて'],
+        ],
+        [
+          'en',
+          [
+            'Change the contact button label to "A"',
+            'Change the label of the contact button to "A"',
+          ],
+          [
+            'Change the label of the booking\'s button to "A"',
+            'Change the label of the button in the footer to "A"',
+          ],
+        ],
+        [
+          'ko',
+          ['문의 버튼 문구를 "A"로 바꿔 주세요'],
+          ['예약의 버튼 문구를 "A"로 바꿔 주세요', '푸터의 버튼 문구를 "A"로 바꿔 주세요'],
+        ],
+      ] as const) {
+        const right = [update(HERO, { primaryCta: cta('A') })];
+        for (const t of there.map(seen))
+          for (const scope of [`page:${HOME}`, `section:${HERO}`])
+            await accepts(fixture, t, { scope }, right, l);
+        for (const t of gone.map(seen))
+          for (const scope of [`page:${HOME}`, `section:${HERO}`])
+            await asks(fixture, t, { scope }, [right], l);
+      }
+    });
+
+    it('the place of a move is next to the section with the name, or is asked about', async () => {
+      for (const [l, t] of [
+        ['ja', '特長をお客様の声の下に移動して'],
+        ['en', 'Move the features below the testimonials'],
+        ['ko', '특징을 고객 후기 아래로 옮겨 주세요'],
+      ] as const) {
+        const doc = mixed(l);
+        const at = { scope: `page:${HOME}` };
+        await accepts(doc, seen(t), at, [move(FEAT, 3)], l);
+        await rejects(
+          doc,
+          t,
+          at,
+          [
+            ['below another section', [move(FEAT, 5)]],
+            ['at the top', [move(FEAT, 0)]],
+            ['the other section moves', [move(VOICE, 1)]],
+          ],
+          l,
+        );
+        for (const scope of [`page:${HOME}`, `section:${FEAT}`])
+          await asks(fixture, t, { scope }, [[move(FEAT, 2)], [move(FEAT, 0)]], l);
+      }
+    });
+
+    describe('controls: requests that name no section, or name one by its type, read as before', () => {
+      /** What may change, in short (recorded before the names of changed sections were looked up) */
+      const reading = (t: string, scope: string, l: Loc): string => {
+        const d = bare();
+        const read = editIntent(t, d);
+        const r = resolveEditContract(
+          scope.startsWith('section:')
+            ? { ...read, sectionTypes: typesUnderSelection(read) }
+            : read,
+          {
+            userScope: [scope],
+            allowedPaths: null,
+            focus: [scope],
+            doc: d,
+            responseLocale: l,
+            contentLocale: l,
+          },
+        );
+        if ('question' in r) return `asks ${r.reason}`;
+        const { permit, membership, presence, positions } = r.contract;
+        if (permit === null) return 'open';
+        const id = (x: string) =>
+          x.replace(/sec_(\w+?)0+1/g, (_, name: string) => name.toUpperCase());
+        return id(
+          [
+            ...permit,
+            ...membership.map((m) => `${m.mode} ${m.path} ${(m.ids ?? []).join()}`.trim()),
+            ...presence.map((p) => `${p.mode} ${p.path}`),
+            ...positions.map((p) => `${p.ids!.join()} ${p.relation}`),
+          ].join(' | '),
+        )
+          .replace(/pages\[\w+\]\./g, '')
+          .replace(/sections\[(\w+)\]\./g, '$1.')
+          .replace(/props\./g, '');
+      };
+      const SAME: Record<Loc, [scope: string, reading: string, texts: string[]][]> = {
+        ja: [
+          [
+            `page:${HOME}`,
+            'HERO.heading',
+            [
+              'このページの部品の見出しを短くして',
+              '各部品の見出しを短くして',
+              '見出しの文字を大きくして',
+              'ページの見出しを「A」に変えて',
+              'トップページの見出しを「A」に変えて',
+              'メインの見出しを「A」に変えて',
+              '最初の見出しを「A」に変えて',
+              '新しい見出しを「A」にして',
+              '今の見出しを「A」に変えて',
+              '大きい見出しを「A」に変えて',
+              'サイトの見出しを「A」に変えて',
+              'メイン見出しを「A」に変えて',
+              '大見出しを「A」に変えて',
+              'トップ 見出しを「A」に変えて',
+              '見出しを「お客様の声とサービス内容」に変えて',
+              '写真は消さないで、見出しを短くして',
+              'よくある質問が長いので、見出しを短くして',
+              '確認すると、見出しが長いので短くして',
+              'はっきりと、見出しを大きくして',
+              'すみませんが、見出しを短くして',
+              'シンプルかつ、力強い見出しに変えて',
+              '読む人の目線で、見出しを変えて',
+              'カメラマンが来る前に見出しを「A」に変えて',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'asks op_unsupported',
+            ['一番上の見出しを「A」に変えて', '特長を本文とCTAの間に移動して'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.heading',
+            [
+              'このページのセクションの見出しを短くして',
+              'それぞれの部品の見出しを短くして',
+              'このセクションの見出しを「A」に変えて',
+              '同じ部品の見出しを「A」に変えて',
+              '選んだ部品の見出しを「A」に変えて',
+              '部品の見出しを「A」に変えて',
+              '目立つように見出しを変えて',
+              '雰囲気に合わせて見出しを変えて',
+              '4月から見出しを変えて',
+              'お客様の立場で見出しを直して',
+              '文字が潰れているので、見出しを大きくして',
+              'もっと、見出しを短くして',
+              'いつか、見出しを短くして',
+              'でも、見出しを直して',
+              'ならびに、見出しを短くして',
+              '強調するために、見出しを短くして',
+              '記念日に合わせて見出し変えて',
+              '公開したら見出しを変えて',
+            ],
+          ],
+          [`page:${HOME}`, 'asks device_unrepresentable', ['スマホの見出しを「A」に変えて']],
+          [
+            `page:${HOME}`,
+            'HERO.media',
+            [
+              '製品の画像を差し替えて',
+              '商品の写真を差し替えて',
+              '背景の画像を差し替えて',
+              '人物の写真を差し替えて',
+              'メインの画像を差し替えて',
+              '古い画像を差し替えて',
+              '画像を差し替えて',
+              '個別に画像を変えて',
+            ],
+          ],
+          [
+            `section:${HERO}`,
+            'HERO.subheading',
+            [
+              '商品の説明を短くして',
+              '会社の説明を短くして',
+              '英語の説明を直して',
+              '長い説明を短くして',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'HERO.primaryCta.label',
+            [
+              '左のボタンの文言を「A」に変えて',
+              '青いボタンの文言を「A」に変えて',
+              'お問い合わせのボタンの文言を「A」に変えて',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'remove HERO.primaryCta',
+            ['下のボタンを削除して', '余計なボタンを削除して'],
+          ],
+          [`page:${HOME}`, 'reorder FEAT.items[]', ['項目の順番を入れ替えて']],
+          [
+            `section:${FEAT}`,
+            'remove sections[] FEAT',
+            [
+              'この部品を削除して',
+              '部品を削除して',
+              'これを削除して',
+              'ここを削除して',
+              '商品名を入れて削除して',
+              'セールのために削除して',
+              '今すぐ削除して',
+              '一旦削除して',
+              'イベントが終わりました。削除してください。',
+              'この部品は古いです。削除してください。',
+              'なにやら長いので、削除して',
+              '急ぎで、削除して',
+              'しばらく、削除して',
+              'お客様から指摘があったので、削除して',
+            ],
+          ],
+          [`section:${FEAT}`, 'open', ['全部を削除して', '枠を取って', 'コントラストを上げて']],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT last',
+            ['部品を一番下に移動して'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT first',
+            ['一番上に移動して', 'イベントの後に一番上に移動して'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT',
+            ['もっと上に移動して', '位置を一番上に移動して'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.hidden',
+            [
+              'この部品をスマホで隠して',
+              '削除しないで、スマホで隠して',
+              'これは削除しないで、スマホで隠して',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'HERO.layout.mobile.order | HERO.layout.desktop.order | FEAT.layout.mobile.order | FEAT.layout.desktop.order | TEXT.layout.mobile.order | TEXT.layout.desktop.order | reorder sections[]',
+            ['順番を入れ替えて'],
+          ],
+          [
+            `page:${HOME}`,
+            'open',
+            [
+              '商品名を「ライトA」に変えて',
+              '電話番号を変えて',
+              '誤字を直して',
+              '全体の雰囲気を明るくして',
+              '特長の部品をもっと目立たせて',
+              '営業時間を変更して',
+              'ページが長すぎます',
+              '電話番号の「03」を「06」に変えて',
+              '住所の「東京」を「大阪」に変えて',
+              'すべての部品を削除して',
+              '不要な部品を削除して',
+              'ほかの部品を隠して',
+              '「調光」を「明るさ」に変えて',
+            ],
+          ],
+          [`page:${HOME}`, 'scene.lighting.intensity', ['3Dの照明を明るくして']],
+          [`page:${HOME}`, 'scene.camera.distance | scene.mobile.distance', ['カメラを近づけて']],
+          [`page:${HOME}`, 'FEAT.heading', ['特長の見出しを「A」に変えて']],
+          [
+            `page:${HOME}`,
+            'remove sections[] FEAT',
+            ['特長の部品を削除して', '特長、削除して', '特長だけ削除して'],
+          ],
+          [
+            `page:${HOME}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT first',
+            ['特長を一番上に移動して'],
+          ],
+          [`page:${HOME}`, 'FEAT.layout.mobile.hidden', ['特長をスマホで隠して']],
+          [`page:${HOME}`, 'remove sections[] TEXT', ['「私たちについて」の部品を削除して']],
+          [`page:${HOME}`, 'TEXT.heading', ['「私たちについて」の見出しを「A」に変えて']],
+          [
+            `section:${FEAT}`,
+            'asks field_not_found',
+            [
+              '文字が多いのでボタンの文言を変えて',
+              '可能なら説明を直して',
+              'セールの数日前から文章を直して',
+              '新しい法律のせいで文章を直して',
+            ],
+          ],
+          [`section:${FEAT}`, 'add FEAT.items[]', ['見やすくするために項目を追加して']],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.hidden | FEAT.layout.desktop.hidden',
+            ['両方隠して'],
+          ],
+          [
+            `page:${HOME}`,
+            'asks ambiguous_target',
+            ['文章を校正して', 'ブランドに合うように本文を短くして'],
+          ],
+          [
+            `page:${HOME}`,
+            'asks unresolved_field',
+            ['特長の部品を一番上に配置して', '特長が長いので、見出しを短くして'],
+          ],
+          [
+            `page:${HOME}`,
+            'asks structure_target',
+            [
+              '古い部品を削除して',
+              '内容が古いです。削除してください。',
+              'できれば、削除して',
+              '残念ですが、削除して',
+              '質問ですが、削除して',
+              '来週まで、削除して',
+              '今の文をもとに削除して',
+              '親の目線で、削除して',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'FEAT.layout.mobile.hidden | FEAT.layout.desktop.hidden | TEXT.layout.mobile.hidden | TEXT.layout.desktop.hidden',
+            ['特長と、本文の部品を隠して'],
+          ],
+          [`page:${HOME}`, 'asks protect_only', ['特長はもういらないので削除して']],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.hidden | remove sections[] FEAT',
+            ['削除する代わりに、スマホで隠して'],
+          ],
+          [`section:${FEAT}`, 'asks protect_conflict', ['特長は削除しないで、スマホで隠して']],
+          [
+            `page:${HOME}`,
+            'HERO.media | scene.lighting.intensity',
+            ['写真が暗いので、照明を明るくして'],
+          ],
+          [`page:${HOME}`, 'asks unresolved', ['やっと、見出しを直せる']],
+          [
+            `section:${FEAT}`,
+            'FEAT.items[itm_feat000001] | FEAT.items[itm_feat000002]',
+            ['記憶に残る項目を減らして'],
+          ],
+          [`page:${HOME}`, 'HERO.subheading', ['ついでに小見出しを直して']],
+        ],
+        en: [
+          [
+            `page:${HOME}`,
+            'HERO.heading',
+            [
+              "Change the homepage sections' headings",
+              'Make the heading bigger',
+              'Change the page heading to "A"',
+              'Change the heading of the page to "A"',
+              'Change the heading on the home page to "A"',
+              'Change the main heading to "A"',
+              'Change the first heading to "A"',
+              'Change the top heading to "A"',
+              'Change the current heading to "A"',
+              'Change the big heading to "A"',
+              'Change our heading to "A"',
+              'Request: change the heading to "A"',
+              'Note: change the heading to "A"',
+              'Homepage: change the heading to "A"',
+              'Change the heading to "Testimonials and our services"',
+              'Change the heading so it mentions our services',
+              'Change the heading and mention our services',
+              'Nobody reads the heading. Change it to "A"',
+              'Given the deadline, shorten the heading',
+              'The FAQ is too long, so shorten the heading',
+              'Change the heading without changing the meaning',
+            ],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.heading',
+            [
+              "Shorten each section's heading",
+              'Change the heading of this section to "A"',
+              'Change the section heading to "A"',
+              'Change the heading of the section to "A"',
+              'Change the heading of the selected section to "A"',
+              'Change the heading before the launch',
+              'In the active voice, change the heading',
+              'Change the heading so the page feels lighter',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'HERO.media',
+            [
+              'Replace the product image',
+              'Replace the image of the product',
+              'Replace the background image',
+              'Replace the main image',
+              'Replace the blurry image',
+              'Replace the image',
+              'Replace the image for a better one',
+            ],
+          ],
+          [
+            `section:${HERO}`,
+            'HERO.subheading',
+            [
+              'Shorten the product description',
+              'Shorten the description of the product',
+              'Shorten the description of our company',
+              'Shorten the long description',
+              'Rewrite the description in English',
+              'Rewrite the description for beginners',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'HERO.primaryCta.label',
+            [
+              'Change the button label to "A"',
+              'Change the label of the button to "A"',
+              'Change the left button to "A"',
+              'Change the blue button to "A"',
+              'Change the contact button to "A"',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'remove HERO.primaryCta',
+            ['Remove the extra button', 'Remove the button from the page'],
+          ],
+          [
+            `page:${HOME}`,
+            'reorder FEAT.items[]',
+            ['Reorder the items', 'Reorder the items in the list'],
+          ],
+          [
+            `section:${FEAT}`,
+            'remove sections[] FEAT',
+            [
+              'Delete this section',
+              'Delete the section',
+              'Delete it',
+              'Delete this',
+              'Delete it right away',
+              'The launch is over. Delete it.',
+              'This section is outdated. Delete it.',
+              'If possible, delete it',
+              'We have a new logo. Delete it.',
+              "I don't need it. Delete it.",
+              'Nobody reads it. Delete it.',
+              'Also, delete it',
+              'Honestly, delete it',
+              'Delete it to the previous version',
+            ],
+          ],
+          [
+            `section:${FEAT}`,
+            'open',
+            [
+              'Delete everything',
+              'People like it. Make it bigger.',
+              'The page is too long. Shorten it.',
+            ],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT last',
+            ['Move the section to the bottom'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT first',
+            ['Move it to the top', 'Move it to the top after the event'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT',
+            ['Move it down', 'Move this section up'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.hidden',
+            [
+              'Hide it on mobile',
+              'Instead of deleting it, hide it on mobile',
+              "Don't delete it, hide it on mobile",
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'HERO.layout.mobile.order | HERO.layout.desktop.order | FEAT.layout.mobile.order | FEAT.layout.desktop.order | TEXT.layout.mobile.order | TEXT.layout.desktop.order | reorder sections[]',
+            ['Swap the order of the sections'],
+          ],
+          [
+            `page:${HOME}`,
+            'open',
+            [
+              'Change the product name to "Light A"',
+              'Change the phone number',
+              'Fix the typo',
+              'Take out the jargon',
+              'Put more emphasis on quality',
+              'Make the site look more premium',
+              'Make the features section stand out',
+              'Get rid of the typos',
+              'Raise the contrast',
+              'Bring the phone number to the top',
+              'Update the opening hours',
+              'Change "03" in the phone number to "06"',
+              'In the second sentence, change "A" to "B"',
+              'Proofread the page',
+              'The page is too long',
+              'Change "調光" to "明るさ"',
+              'According to the brief, hide this',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'scene.lighting.intensity',
+            ['Make the 3D lighting brighter', 'Because the photo is dark, brighten the lighting'],
+          ],
+          [
+            `page:${HOME}`,
+            'scene.camera.distance | scene.mobile.distance',
+            ['Move the camera closer'],
+          ],
+          [`page:${HOME}`, 'FEAT.heading', ['Change the features heading to "A"']],
+          [
+            `page:${HOME}`,
+            'remove sections[] FEAT',
+            ['Delete the features section', 'Features: remove'],
+          ],
+          [
+            `page:${HOME}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT first',
+            ['Move the features to the top'],
+          ],
+          [`page:${HOME}`, 'FEAT.layout.mobile.hidden', ['Hide the features on mobile']],
+          [`page:${HOME}`, 'remove sections[] TEXT', ['Delete the "私たちについて" section']],
+          [
+            `page:${HOME}`,
+            'TEXT.heading',
+            ['Change the heading of the "私たちについて" section to "A"'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.hidden | FEAT.layout.desktop.hidden',
+            [
+              'Hide it for now',
+              'Hide both',
+              'Rather than deleting it, hide it',
+              'Hide this for the sake of clarity',
+              'Hide this with the kids in mind',
+            ],
+          ],
+          [`page:${HOME}`, 'asks unresolved', ['Proofread the text']],
+          [
+            `page:${HOME}`,
+            'asks ambiguous_target',
+            [
+              'Change only the order of the feature items',
+              'Polish the copy to improve readability',
+              'Shorten the text by the weekend',
+              'Using the word "free", shorten the text',
+              'Shorten the text for tourists from abroad',
+              'Shorten the text as the client asked',
+            ],
+          ],
+          [`page:${HOME}`, 'asks field_not_found', ['Change the headline to Light, Color & Form.']],
+          [`page:${HOME}`, 'asks protect_only', ["Don't show the features on mobile"]],
+          [
+            `page:${HOME}`,
+            'asks op_unsupported',
+            ['Move the features between the text and the call to action'],
+          ],
+          [
+            `page:${HOME}`,
+            'asks structure_target',
+            [
+              'Delete the old section',
+              'Delete every section',
+              'Since the event is over, delete it',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'asks unresolved_field',
+            [
+              'In the features section, change the heading to "A"',
+              'I want the features gone',
+              'The features section is too long',
+              'The features are too long, so shorten the heading',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'FEAT.layout.mobile.hidden | FEAT.layout.desktop.hidden | TEXT.layout.mobile.hidden | TEXT.layout.desktop.hidden',
+            [
+              'Hide the features and the text section',
+              'Hide the text section and shorten the features',
+            ],
+          ],
+          [
+            `section:${FEAT}`,
+            'asks protect_conflict',
+            ["Don't delete the features, hide them on mobile"],
+          ],
+          [
+            `section:${FEAT}`,
+            'asks field_not_found',
+            [
+              'Replace the image to thank our customers',
+              'With the season in mind, shorten the text',
+            ],
+          ],
+          [`section:${FEAT}`, 'asks protect_unsupported', ['Hide this without the price']],
+        ],
+        ko: [
+          [
+            `page:${HOME}`,
+            'HERO.heading',
+            [
+              '각 섹션의 제목을 짧게 해 주세요',
+              '제목을 크게 해 주세요',
+              '메인 제목을 "A"로 바꿔 주세요',
+              '첫 번째 제목을 "A"로 바꿔 주세요',
+              '지금 제목을 "A"로 바꿔 주세요',
+              '큰 제목을 "A"로 바꿔 주세요',
+              '제목을 "고객 후기와 서비스 안내"로 바꿔 주세요',
+              'FAQ가 길어서 제목을 짧게 해 주세요',
+              '섹션을 선택하고, 제목을 "A"로 바꿔 주세요',
+              '고객을 생각하고, 제목을 바꿔 주세요',
+              '전환율을 높이기 위해 제목을 바꿔 주세요',
+              '비슷하게 제목을 "A"로 바꿔 주세요',
+              '상사 지시로 제목을 바꿔 주세요',
+              '많이 제목을 "A"로 바꿔 주세요',
+            ],
+          ],
+          [`page:${HOME}`, 'asks outside_user_scope', ['페이지의 제목을 "A"로 바꿔 주세요']],
+          [
+            `page:${HOME}`,
+            'asks op_unsupported',
+            ['맨 위의 제목을 "A"로 바꿔 주세요', '특징을 본문과 CTA 사이로 옮겨 주세요'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.heading',
+            [
+              '이 페이지 섹션의 제목을 짧게 해 주세요',
+              '두 섹션의 제목을 짧게 해 주세요',
+              '이 섹션의 제목을 "A"로 바꿔 주세요',
+              '같은 섹션의 제목을 "A"로 바꿔 주세요',
+              '선택한 섹션의 제목을 "A"로 바꿔 주세요',
+              '섹션 제목을 "A"로 바꿔 주세요',
+              '눈에 띄도록 제목을 바꿔 주세요',
+              '분위기에 맞춰 제목을 바꿔 주세요',
+              '글이 많으니 제목을 짧게 해 주세요',
+              '4월부터 제목을 바꿔 주세요',
+              '검토하고, 제목을 바꿔 주세요',
+              '오타를 수정하고, 제목을 바꿔 주세요',
+              '따뜻하고 친근하게 제목을 바꿔 주세요',
+              '이번 주에 제목을 더 짧게 해 주세요',
+              '크리스마스를 앞두고 제목을 "A"로 바꿔 주세요',
+              '점주가 바뀌어서 제목을 "A"로 바꿔 주세요',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'HERO.media',
+            [
+              '제품 이미지를 교체해 주세요',
+              '제품의 이미지를 교체해 주세요',
+              '배경 이미지를 교체해 주세요',
+              '흐릿한 이미지를 교체해 주세요',
+              '이미지를 교체해 주세요',
+            ],
+          ],
+          [
+            `section:${HERO}`,
+            'HERO.subheading',
+            [
+              '상품 설명을 짧게 해 주세요',
+              '회사 설명을 짧게 해 주세요',
+              '긴 설명을 짧게 해 주세요',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'HERO.primaryCta.label',
+            [
+              '버튼 문구를 "A"로 바꿔 주세요',
+              '왼쪽 버튼 문구를 "A"로 바꿔 주세요',
+              '파란 버튼 문구를 "A"로 바꿔 주세요',
+              '문의 버튼 문구를 "A"로 바꿔 주세요',
+            ],
+          ],
+          [`page:${HOME}`, 'remove HERO.primaryCta', ['필요 없는 버튼을 삭제해 주세요']],
+          [`page:${HOME}`, 'reorder FEAT.items[]', ['항목 순서를 바꿔 주세요']],
+          [
+            `section:${FEAT}`,
+            'remove sections[] FEAT',
+            [
+              '이 섹션을 삭제해 주세요',
+              '섹션을 삭제해 주세요',
+              '이것을 삭제해 주세요',
+              '여기를 삭제해 주세요',
+              '세일을 위해 삭제해 주세요',
+              '행사가 끝났어요. 삭제해 주세요.',
+              '이 섹션은 오래됐어요. 삭제해 주세요.',
+              '미리보기를 확인하고, 삭제해 주세요',
+              '다음으로 삭제해 주세요',
+              '공개 전에 삭제해 주세요',
+            ],
+          ],
+          [
+            `section:${FEAT}`,
+            'open',
+            [
+              '전체를 삭제해 주세요',
+              '모두 숨겨 주세요',
+              '존댓말로 글을 고쳐 주세요',
+              '전부 다 글을 고쳐 주세요',
+            ],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT last',
+            ['섹션을 맨 아래로 옮겨 주세요'],
+          ],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT first',
+            ['맨 위로 옮겨 주세요', '행사 후에 맨 위로 옮겨 주세요'],
+          ],
+          [`section:${FEAT}`, 'FEAT.layout.mobile.hidden', ['이 섹션을 모바일에서 숨겨 주세요']],
+          [
+            `page:${HOME}`,
+            'HERO.layout.mobile.order | HERO.layout.desktop.order | FEAT.layout.mobile.order | FEAT.layout.desktop.order | TEXT.layout.mobile.order | TEXT.layout.desktop.order | reorder sections[]',
+            ['순서를 바꿔 주세요'],
+          ],
+          [
+            `page:${HOME}`,
+            'open',
+            [
+              '회사 이름을 "A"로 바꿔 주세요',
+              '전화번호를 바꿔 주세요',
+              '오타를 고쳐 주세요',
+              '전체 분위기를 밝게 해 주세요',
+              '특징 섹션을 더 눈에 띄게 해 주세요',
+              '불필요한 말을 빼 주세요',
+              '대비를 올려 주세요',
+              '영업시간을 바꿔 주세요',
+              '전화번호의 "03"을 "06"으로 바꿔 주세요',
+              '백업하고 숨겨 주세요',
+              '박람회 전에 글을 고쳐 주세요',
+            ],
+          ],
+          [
+            `page:${HOME}`,
+            'scene.lighting.intensity',
+            ['3D 조명을 밝게 해 주세요', '사진이 어두우니 조명을 밝게 해 주세요'],
+          ],
+          [`page:${HOME}`, 'FEAT.heading', ['특징의 제목을 "A"로 바꿔 주세요']],
+          [
+            `page:${HOME}`,
+            'remove sections[] FEAT',
+            ['특징 섹션을 삭제해 주세요', '특징만 삭제해 주세요'],
+          ],
+          [
+            `page:${HOME}`,
+            'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT first',
+            ['특징을 맨 위로 옮겨 주세요'],
+          ],
+          [`page:${HOME}`, 'FEAT.layout.mobile.hidden', ['특징을 모바일에서 숨겨 주세요']],
+          [`page:${HOME}`, 'remove sections[] TEXT', ['"私たちについて" 섹션을 삭제해 주세요']],
+          [
+            `section:${FEAT}`,
+            'FEAT.layout.mobile.hidden | FEAT.layout.desktop.hidden',
+            ['이제 숨겨 주세요', '당분간 숨겨 주세요'],
+          ],
+          [
+            `page:${HOME}`,
+            'asks structure_target',
+            [
+              '모든 섹션을 삭제해 주세요',
+              '오래된 섹션을 삭제해 주세요',
+              '화면을 캡처하고, 삭제해 주세요',
+              '어차피, 삭제해 주세요',
+              '가능하다면 삭제해 주세요',
+              '일일이, 삭제해 주세요',
+              '사진작가가 오기 전에, 삭제해 주세요',
+            ],
+          ],
+          [`page:${HOME}`, 'asks protect_only', ['특징은 이제 필요 없으니 삭제해 주세요']],
+          [`section:${FEAT}`, 'FEAT.layout.desktop', ['이걸 삭제하지 말고 모바일에서 숨겨 주세요']],
+          [
+            `section:${FEAT}`,
+            'asks device_unrepresentable',
+            ['삭제하는 대신 모바일에서 숨겨 주세요'],
+          ],
+          [`section:${FEAT}`, 'asks protect_only', ['특징을 삭제하지 말고 모바일에서 숨겨 주세요']],
+          [`page:${HOME}`, 'asks unresolved_field', ['특징이 길어서 제목을 짧게 해 주세요']],
+          [
+            `page:${HOME}`,
+            'asks ambiguous_target',
+            ['사이트를 분석하고, 문구를 고쳐 주세요', '눈에 띄도록 문구를 다듬어 주세요'],
+          ],
+          [
+            `section:${FEAT}`,
+            'asks member_unresolved',
+            ['오래되었거나, 필요 없는 항목을 삭제해 주세요'],
+          ],
+          [`page:${HOME}`, 'asks protect_unrecognized', ['안 쓰니까 삭제해 주세요']],
+          [
+            `section:${FEAT}`,
+            'asks field_not_found',
+            ['어색하니까 버튼 문구를 바꿔 주세요', '근데 이미지를 바꿔 주세요'],
+          ],
+          [`section:${FEAT}`, 'asks op_conflict', ['올바른 순서로 삭제해 주세요']],
+        ],
+      };
+      for (const l of LANGS)
+        for (const [scope, want, texts] of SAME[l])
+          for (const t of texts.map(seen))
+            it(`${l} ${scope}: "${t}"`, () => expect(reading(t, scope, l)).toBe(want));
+    });
+  });
 });
 
 describe('Round 13, the questions', () => {
@@ -3257,14 +5592,16 @@ describe('Round 13, long requests', () => {
 describe('Membership rules on one path, for every sentence above', () => {
   it('no sentence of this file gives two membership rules for one path', () => {
     let checked = 0;
-    for (const t of ALL_TEXTS)
+    for (const t of ALL_TEXTS) {
+      const read = editIntent(t, fixture());
       for (const scope of [`page:${HOME}`, `section:${FEAT}`, `section:${HERO}`, `page:${CONT}`]) {
-        const r = resolve(t, scope);
+        const r = resolve(t, scope, 'ja', read);
         if ('question' in r) continue;
         checked++;
         const paths = r.contract.membership.map((m) => m.path);
         expect(new Set(paths).size, `${t} (${scope}): ${paths.join()}`).toBe(paths.length);
       }
+    }
     expect(checked).toBeGreaterThan(500);
   });
 });
