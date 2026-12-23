@@ -20,6 +20,8 @@ export class FakeS3 {
   keepsVersions: boolean | null = false;
   /** Versions in one answer of the list */
   pageSize = 1000;
+  /** Whether the list has the deletions of a file after all its contents, and not where they belong in time */
+  deletionsLast = false;
   now = () => new Date();
   private count = 0;
 
@@ -93,9 +95,11 @@ export class FakeS3 {
 
   /** The answer to ListObjectVersions: contents and deletions apart, as many as fit */
   private list(query: URLSearchParams): string {
-    const all = [...this.versions.keys()]
-      .sort()
-      .flatMap((key) => this.versions.get(key)!.map((v, i) => ({ ...v, key, latest: i === 0 })));
+    const all = [...this.versions.keys()].sort().flatMap((key) => {
+      const file = this.versions.get(key)!.map((v, i) => ({ ...v, key, latest: i === 0 }));
+      if (this.deletionsLast) file.sort((a, b) => Number(!a.content) - Number(!b.content));
+      return file;
+    });
     const last = all.findIndex(
       (v) => v.key === query.get('key-marker') && v.id === query.get('version-id-marker'),
     );

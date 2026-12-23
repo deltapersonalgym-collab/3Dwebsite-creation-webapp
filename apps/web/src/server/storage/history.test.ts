@@ -97,6 +97,22 @@ describe('BucketHistory', () => {
     expect(await storage.history.deletedSince(day(10))).toEqual([]);
   });
 
+  it('knows what was last, in whatever order and on however many pages the bucket says it', async () => {
+    s3.deletionsLast = true;
+    for (const pageSize of [1, 2, 3, 4, 5, 1000]) {
+      s3.versions.clear();
+      await story();
+      s3.pageSize = pageSize;
+      const once = `${pageSize} in one page`;
+      expect(await storage.history.deletedSince(day(6)), once).toEqual(['org/a/photo']);
+      expect(await storage.history.forget(day(6)), once).toBe(3);
+      // What was deleted stays deleted, and is gone in the end
+      expect(await read('org/a/photo'), once).toBeNull();
+      await storage.history.forget(day(20));
+      expect(kept(), once).toEqual({ 'org/a/logo': ['three'], 'org/b/kept': ['kept'] });
+    }
+  });
+
   it('leaves nothing of a health check in the bucket', async () => {
     await storage.check();
     expect(s3.versions.size).toBe(0);
