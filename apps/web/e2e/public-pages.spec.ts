@@ -190,6 +190,97 @@ test('a template opens as a whole site, and from there in the editor', async ({ 
   expect(errors).toEqual([]);
 });
 
+test('on a tablet the subject of a page and its text keep clear of each other', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'One browser is enough: the test sets the sizes');
+  test.setTimeout(90_000);
+  /** Which picture is there, and where the room of the subject ends and the heading begins */
+  const look = () =>
+    page.evaluate(() => {
+      const box = (name: string) => document.querySelector(name)!.getBoundingClientRect();
+      const picture = document.querySelector<HTMLImageElement>('.site-scene__poster img')!;
+      const [room, heading] = [box('.site-scene__poster'), box('.site-hero__heading')];
+      return {
+        kind: /[-/](wide|phone)-/.exec(picture.currentSrc)?.[1],
+        below: heading.top >= room.bottom - 1,
+        // The composition of a wide screen has the subject to the right of the text
+        across: Math.round((picture.getBoundingClientRect().width / innerWidth) * 100) / 100,
+      };
+    });
+  for (const key of TEMPLATE_KEYS) {
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.goto(`/ja/templates/${key}`);
+    const upright = await look();
+    expect([key, upright.kind]).toEqual([key, 'phone']);
+    // The picture of a story fills the screen behind all of its texts
+    if (key !== 'story') expect([key, upright.below]).toEqual([key, true]);
+    await expectNoHorizontalOverflow(page);
+
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(async () => {
+      expect((await look()).kind).toBe('wide');
+    }).toPass();
+    if (key !== 'showroom') {
+      // As much of the scene as on a screen of 1440 x 900 (and the bar of the demo), smaller
+      const narrow = (await look()).across;
+      await page.setViewportSize({ width: 1440, height: 960 });
+      expect([key, (await look()).across]).toEqual([key, narrow]);
+    }
+  }
+
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto('/ja');
+  expect(await look()).toMatchObject({ kind: 'phone', below: true });
+});
+
+test('the names of the exhibits keep clear of texts and buttons while there is no 3D yet', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'One browser is enough: the test sets the sizes');
+  test.setTimeout(90_000);
+  const sizes = [
+    [390, 844],
+    [390, 664],
+    [820, 1180],
+    [1024, 768],
+    [1440, 900],
+  ] as const;
+  for (const lang of ['ja', 'en', 'ko'])
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/${lang}/templates/showroom`);
+      const first = page.locator('.site-stage').first();
+      await expect(first.locator('.site-scene__button--start')).toBeVisible();
+      await expect(first.locator('.site-scene__hotspot').first()).toBeVisible();
+      const met = await first.evaluate((stage) => {
+        const boxes = (names: string) =>
+          [...stage.querySelectorAll(names)].map((element) => {
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            // A text is as wide as its letters, a button as its shape
+            const shape = element.matches('h1, p') ? text : element;
+            return { name: element.textContent, box: shape.getBoundingClientRect() };
+          });
+        const others = boxes(
+          '.site-hero h1, .site-hero p, .site-hero .site-btn, .site-scene__button--start',
+        );
+        return boxes('.site-scene__hotspot').flatMap((a) =>
+          others
+            .filter(
+              (b) =>
+                a.box.left < b.box.right &&
+                b.box.left < a.box.right &&
+                a.box.top < b.box.bottom &&
+                b.box.top < a.box.bottom,
+            )
+            .map((b) => `${a.name} / ${b.name}`),
+        );
+      });
+      expect([lang, width, height, met]).toEqual([lang, width, height, []]);
+    }
+});
+
 test('scrolling steps back from the first view into the editor, and what is made there goes on', async ({
   page,
 }, testInfo) => {

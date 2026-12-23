@@ -48,11 +48,11 @@ import { drawsInSoftware, forcedQuality } from './graphics';
 import { AssetLoader, disposeTree } from './loader';
 import { accentOf, catalogMaterial, createMaterial, type Quality } from './materials';
 import { Stage } from './stage';
-import { autoShift, ownShift, PHONE_ASPECT } from './stills';
+import { acrossOf, autoShift, ownShift, PHONE_ASPECT, TALLEST } from './stills';
 
 export interface EngineSettings {
   scene: Scene;
-  /** Page width of 640px or less: phone composition and quality. */
+  /** Phone composition and quality. See `isNarrow` in SceneBlock.tsx. */
   narrow: boolean;
   /** Continuous motion is allowed (reduced motion, pause and per-device settings applied). */
   motion: boolean;
@@ -534,9 +534,10 @@ export function createEngine(
       const { x: w, y: h } = renderer.getSize(size);
       const { unit } = frame;
       camera.setViewOffset(unit, unit, (unit - w) / 2, unit / 2 - frame.rise * h, w, h);
-      fov();
+      fov(1);
       aspect = frame.aspect;
-    } else if (room && settings.narrow) aspect = PHONE_ASPECT;
+    } else if (settings.narrow && settings.shifts && settings.scene.display.mobile === 'backdrop')
+      aspect = PHONE_ASPECT;
     camera.updateMatrixWorld();
     scene3.updateMatrixWorld();
     stage.update(camera, Math.tan((settings.scene.camera.fov * DEG) / 2), aspect);
@@ -1069,17 +1070,22 @@ export function createEngine(
     dirty = true;
   }
 
-  function fov() {
-    const base = settings.scene.camera.fov;
-    // Tall, narrow views keep the width of the composition instead of cutting it off
-    let widen = Math.max(1, 0.82 / camera.aspect);
-    // Above or below the text the subject fits the room, but on a phone it never gets tiny. These numbers
-    // and the ones above are also in site.css (--unit), for the still picture
+  /** How much more than the camera's angle the view shows. Also in site.css (--unit), for the still picture. */
+  function widening(): number {
+    const { aspect } = camera;
+    const { narrow, shifts } = settings;
+    // Above or below the text the subject fits the room, but on a phone it never gets tiny
     if (room) {
-      const across = settings.narrow ? 0.82 : 1.25;
-      widen = Math.max(across / camera.aspect, 1 / (1.4 * room.height));
-      if (settings.narrow) widen = Math.min(widen, 1 / (0.8 * camera.aspect));
+      const fitted = Math.max((narrow ? 0.82 : 1.25) / aspect, 1 / (1.4 * room.height));
+      return narrow ? Math.min(fitted, 1 / (0.74 * aspect)) : fitted;
     }
+    // Tall, narrow views keep the width of the composition instead of cutting it off
+    const across = acrossOf(shifts, narrow) / aspect;
+    return Math.max(1, narrow || !shifts ? across : Math.min(across, TALLEST));
+  }
+
+  function fov(widen = widening()) {
+    const base = settings.scene.camera.fov;
     camera.fov = (2 * Math.atan(Math.tan((base * DEG) / 2) * widen)) / DEG;
     camera.updateProjectionMatrix();
   }

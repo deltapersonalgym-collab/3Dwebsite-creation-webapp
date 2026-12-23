@@ -39,6 +39,8 @@ export interface SceneBlockProps {
   stills?: Stills | null;
   /** The page is drawn at another width than the browser window has (studio). */
   scaled?: boolean;
+  /** The page fills the window, and one taller than wide shows the arrangement of phones. */
+  upright?: boolean;
   /** The picture can wait until it comes near the window. */
   lazy?: boolean;
   /** 素材なし（仮の形）または汎用素材のとき「イメージ」を表示する */
@@ -68,6 +70,8 @@ type State = 'idle' | 'loading' | 'ready' | 'fallback';
  * 3D枠自身の幅では判定しない（PCの横並び配置で枠が狭くても、PCの構図のままにする）。
  */
 const NARROW_MAX = 640;
+/** The query of site.css and Poster.tsx for pages with `upright`. */
+const UPRIGHT = '(orientation: portrait)';
 
 /**
  * The page has loaded and the browser has a moment. With a picture in place there is no hurry: text
@@ -116,7 +120,7 @@ function progressOf(marks: Element[], view: { top: number; height: number }): nu
  * 画面に入ってから three.js を読み込む。WebGL がない・スマホで静止画指定・読込失敗のときは代替画像のまま。
  */
 export function SceneBlock(props: SceneBlockProps) {
-  const { layout = 'block', still = false } = props;
+  const { layout = 'block', still = false, upright = false } = props;
   const watch = useContext(SceneWatchContext);
   const scene = watch?.scene ? { ...props.scene, ...watch.scene } : props.scene;
   const assets = watch?.assets ? { ...props.assets, ...watch.assets } : props.assets;
@@ -196,12 +200,18 @@ export function SceneBlock(props: SceneBlockProps) {
     const root = rootRef.current;
     if (!root) return;
     const page = root.closest<HTMLElement>('.site-root') ?? root;
+    const tall = upright ? window.matchMedia(UPRIGHT) : null;
+    let width = Infinity;
+    const arrange = () => setNarrow(width <= NARROW_MAX || !!tall?.matches);
     const ro = new ResizeObserver((entries) => {
       for (const e of entries) {
-        if (e.target === page) setNarrow(e.contentRect.width <= NARROW_MAX);
+        if (e.target !== page) continue;
+        width = e.contentRect.width;
+        arrange();
       }
       engineRef.current?.resize();
     });
+    tall?.addEventListener('change', arrange);
     ro.observe(page);
     if (page !== root) ro.observe(root);
     if (roomRef.current) ro.observe(roomRef.current);
@@ -211,9 +221,10 @@ export function SceneBlock(props: SceneBlockProps) {
     mq.addEventListener('change', onChange);
     return () => {
       ro.disconnect();
+      tall?.removeEventListener('change', arrange);
       mq.removeEventListener('change', onChange);
     };
-  }, [roomy]);
+  }, [roomy, upright]);
 
   // 画面に近づいたら読み込み、見えない間は描画を止める
   useEffect(() => {
@@ -588,6 +599,7 @@ export function SceneBlock(props: SceneBlockProps) {
             stills={props.stills}
             at={stillSpots(scene, props.shifts)}
             narrow={props.scaled ? narrow : undefined}
+            upright={upright}
             lazy={props.lazy}
           />
           {/* The part of a phone that the text leaves free. The engine measures it */}

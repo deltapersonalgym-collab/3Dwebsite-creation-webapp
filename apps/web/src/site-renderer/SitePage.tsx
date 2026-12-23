@@ -732,17 +732,19 @@ function SceneSlot({
   scene,
   ctx,
   split = false,
+  upright = false,
   layout = 'block',
   front = [],
 }: {
   scene: Scene;
   ctx: RenderContext;
   split?: boolean;
+  upright?: boolean;
   layout?: SceneLayout;
   /** Sections that stand in front of the scene. */
   front?: Section[];
 }) {
-  const props = sceneProps(scene, ctx, layout, split, front);
+  const props = { ...sceneProps(scene, ctx, layout, split, front), ...(upright && { upright }) };
   if (ctx.thumbnail) return <ScenePoster {...props} />;
   if (!ctx.islands)
     return <SceneBlock {...props} onEngine={ctx.onEngine} onStep={ctx.onStep} still={ctx.still} />;
@@ -870,6 +872,18 @@ export function SitePage({ ctx }: SitePageProps) {
         )
       : undefined;
 
+  // Inside another page (studio, template, thumbnail) that page has the landmark and the way to it
+  const inside = ctx.editing || ctx.framed || ctx.thumbnail || ctx.bare;
+  // On an upright tablet the subject would be small beside its text. A page that fills the window is
+  // arranged there as on a phone
+  const rooms = scene ? roomSides(scene, page.sections) : {};
+  const upright =
+    (inside && !ctx.whole) || scene?.display.mobile !== 'backdrop'
+      ? undefined
+      : place === 'story'
+        ? ''
+        : rooms.phone;
+
   const title = ctx.part ? null : titleSection(page.sections);
   const render = (section: Section, i: number) => (
     <section
@@ -914,8 +928,9 @@ export function SitePage({ ctx }: SitePageProps) {
         className={place === 'story' ? 'site-story' : 'site-stage'}
         data-desktop={scene.display.desktop}
         data-mobile={scene.display.mobile}
-        data-room={roomSides(scene, page.sections).phone}
-        data-room-wide={roomSides(scene, page.sections).wide}
+        data-room={rooms.phone}
+        data-room-wide={rooms.wide}
+        data-upright={upright}
         style={
           {
             ...over,
@@ -931,14 +946,18 @@ export function SitePage({ ctx }: SitePageProps) {
         }
       >
         <div className={place === 'story' ? 'site-story__layer' : 'site-stage__layer'}>
-          <SceneSlot scene={scene} ctx={ctx} layout={place} front={first} />
+          <SceneSlot
+            scene={scene}
+            ctx={ctx}
+            layout={place}
+            front={first}
+            upright={upright !== undefined}
+          />
         </div>
         {first.map(render)}
       </div>
     );
 
-  // Inside another page (studio, template, thumbnail) that page has the landmark and the way to it
-  const inside = ctx.editing || ctx.framed || ctx.thumbnail || ctx.bare;
   const Main = inside ? 'div' : 'main';
   const root = (
     <div

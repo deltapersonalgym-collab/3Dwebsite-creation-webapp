@@ -47,6 +47,8 @@ export interface RenderContext {
   sample?: boolean;
   /** Only the sections, at their own size: the page around them brings the header and the footer. */
   bare?: boolean;
+  /** With `bare`: the first section fills the window all the same, so upright ones may arrange it anew. */
+  whole?: boolean;
   /** The page around the sections has its title elsewhere: none of these headings is it. */
   part?: boolean;
   /** The page around it brings the typefaces: it shows many sites at once. */

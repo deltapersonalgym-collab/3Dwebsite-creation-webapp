@@ -40,6 +40,19 @@ export interface StillFrame {
 export const PHONE_ASPECT = 0.46;
 
 /**
+ * Width that a view always shows, in heights that the camera's angle covers. Beside a text it is the width of
+ * the screen that pages are composed for. On a narrower one the subject becomes smaller with the page, instead
+ * of running under the text and out of the picture.
+ */
+const ACROSS = 0.82;
+const ACROSS_BESIDE = 1.6;
+export const acrossOf = (shifts: Shifts | undefined, narrow: boolean) =>
+  !narrow && shifts?.wide.some(([x]) => x !== 0) ? ACROSS_BESIDE : ACROSS;
+
+/** Most that a wide view behind a text shows from top to bottom, in the same measure. */
+export const TALLEST = 1.6;
+
+/**
  * Where the subject has a room of its own, the view shows more of the scene on the side of the text. On a
  * wide screen the subject is then also smaller, and more fits around it.
  */
@@ -68,7 +81,7 @@ export function stillFrames({ scene, sections }: Drawn): Record<StillKind, Still
     wide: rooms.wide
       ? frame('wide', 4.7, 2.2, 1.6)
       : behind
-        ? frame('wide', 3.6, 1.6, 1.6)
+        ? frame('wide', 3.6, TALLEST, 1.6)
         : half
           ? frame('wide', 1.4, 1.3, 1)
           : frame('wide', 2.4, 1.3, 1.8),
@@ -179,6 +192,8 @@ export function autoShift(shifts: Shifts | undefined, narrow: boolean, step = 0)
 export interface StillSpot extends Pick<StillFrame, 'unit' | 'rise'> {
   auto: Shift;
   own: Shift;
+  /** See `acrossOf`. */
+  across: number;
 }
 
 /** Where the page puts the two pictures. The engine places the live view by the same numbers. */
@@ -187,6 +202,7 @@ export function stillSpots(scene: Scene, shifts: Shifts | undefined): Record<Sti
     ...scaleOf(kind, shifts?.rooms[kind]),
     auto: autoShift(shifts, kind === 'phone'),
     own: ownShift(scene, kind === 'phone'),
+    across: acrossOf(shifts, kind === 'phone'),
   });
   return { wide: spot('wide'), phone: spot('phone') };
 }

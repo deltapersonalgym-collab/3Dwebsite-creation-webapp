@@ -839,7 +839,8 @@ h1.site-heading {
   --rise: var(--wide-rise);
   --dx: var(--wide-dx);
   --dy: var(--wide-dy);
-  --unit: max(min(100cqh, 100cqw / 0.82), 100cqw / var(--x), 100cqh / var(--y));
+  --across: var(--wide-across);
+  --unit: max(min(100cqh, 100cqw / var(--across)), 100cqw / var(--x), 100cqh / var(--y));
   --w: calc(var(--x) * var(--unit));
   --h: calc(var(--y) * var(--unit));
   position: absolute;
@@ -857,6 +858,7 @@ h1.site-heading {
     --rise: var(--phone-rise);
     --dx: var(--phone-dx);
     --dy: var(--phone-dy);
+    --across: var(--phone-across);
   }
 }
 .site-scene__room {
@@ -918,6 +920,11 @@ h1.site-heading {
   right: 20px;
   bottom: 20px;
 }
+/* Behind text they stand on the margin of the page, like the texts */
+.site-scene:not([data-layout='block'])
+  .site-scene__button:is(.site-scene__button--icon, .site-scene__button--start) {
+  right: var(--site-pad);
+}
 /* Holds the row's height until the pause button exists, so that nothing below it moves */
 .site-scene__button--reserve {
   display: inline-block;
@@ -964,6 +971,8 @@ h1.site-heading {
 .site-scene:not([data-layout='block']) .site-scene__hotspots[data-overlay='off'] {
   position: absolute;
   inset: auto 0 0;
+  /* On a line with the button that starts the 3D */
+  padding: 0 calc(var(--site-pad) + 116px) 22px var(--site-pad);
   visibility: hidden;
 }
 .site-scene[data-scene-state='fallback']:not([data-layout='block'])
@@ -1025,7 +1034,7 @@ h1.site-heading {
 
 /* Exhibition: a short sign at the entrance, the room below it */
 .site-root[data-scene-layout='spatial_exhibit'] .site-section:first-child {
-  padding-bottom: 40px;
+  padding-bottom: var(--pb, 40px);
 }
 .site-root[data-scene-layout='spatial_exhibit'] .site-section:first-child .site-hero {
   grid-template-columns: minmax(0, 1fr);
@@ -1337,7 +1346,7 @@ h1.site-heading {
   /* Side by side where both fit, otherwise each on a line of its own */
   .site-actions .site-btn {
     flex: 1 1 auto;
-    padding-inline: 22px;
+    padding-inline: 16px;
   }
   .site-section .site-grid,
   .site-section[data-cols] .site-grid,
@@ -1401,7 +1410,7 @@ h1.site-heading {
     aspect-ratio: 5 / 4;
   }
   .site-split > .site-section {
-    padding-top: 4px;
+    padding-top: var(--pt-m, 4px);
   }
   .site-split > .site-section > .site-container {
     padding-left: var(--site-pad);
@@ -1414,7 +1423,7 @@ h1.site-heading {
     margin-top: 22px;
   }
   .site-root[data-scene-layout='spatial_exhibit'] .site-section:first-child {
-    padding-block: 28px 24px;
+    padding-block: var(--pt-m, 28px) var(--pb-m, 24px);
   }
 
   /* Behind the text on desktop, a picture of its own on phones */
@@ -1423,7 +1432,7 @@ h1.site-heading {
   }
   .site-stage:not([data-mobile='backdrop']) > .site-section {
     min-height: 0;
-    padding-top: 20px;
+    padding-top: var(--pt-m, 20px);
   }
   .site-stage:not([data-mobile='backdrop']) .site-scene__viewport {
     height: calc(52 * var(--site-vh, 1svh));
@@ -1435,7 +1444,7 @@ h1.site-heading {
   .site-stage[data-mobile='backdrop'] > .site-section {
     align-items: var(--va-m, end);
     min-height: var(--scene-h-m);
-    padding-bottom: 36px;
+    padding-block: var(--pt-m, var(--pt, 100px)) var(--pb-m, 36px);
   }
   /* The subject gets the room that the text leaves, as on wide screens above */
   @supports (grid-template-rows: subgrid) {
@@ -1481,7 +1490,7 @@ h1.site-heading {
       overflow: visible;
     }
     .site-stage[data-room] .site-scene__poster[data-still] img {
-      --unit: max(80cqw, min(100cqw / 0.82, 140cqh));
+      --unit: max(74cqw, min(100cqw / 0.82, 140cqh));
       top: calc(50cqh - var(--rise) * var(--h) - var(--phone-own) * 1cqh);
     }
   }
@@ -1497,7 +1506,7 @@ h1.site-heading {
   }
   .site-story[data-mobile='backdrop'] > .site-section {
     align-items: var(--va-m, end);
-    padding-bottom: 48px;
+    padding-bottom: var(--pb-m, 48px);
   }
   /* A close-up can fill the whole phone, so the text brings its own ground, soft at both ends */
   .site-story[data-mobile='backdrop'] .site-container::before {
@@ -1518,7 +1527,7 @@ h1.site-heading {
     background: linear-gradient(to bottom, transparent, var(--site-bg) 84px);
   }
   /* The lower edge belongs to the site's own buttons */
-  .site-scene__button--icon {
+  .site-scene:not([data-layout='block']) .site-scene__button.site-scene__button--icon {
     top: 64px;
     right: 12px;
     bottom: auto;
@@ -1528,8 +1537,13 @@ h1.site-heading {
   }
   .site-scene:not([data-layout='block']) .site-scene__button--start {
     top: 64px;
-    right: 12px;
     bottom: auto;
+  }
+  .site-scene__hotspots[data-overlay='off'] {
+    gap: 6px;
+  }
+  .site-scene__hotspots[data-overlay='off'] .site-scene__hotspot {
+    padding: 0 12px;
   }
   @supports (grid-template-rows: subgrid) {
     .site-stage[data-room]
@@ -1539,6 +1553,16 @@ h1.site-heading {
       grid-area: var(--room) / 1;
       place-self: end;
       margin: 0 12px 4px 0;
+    }
+    .site-stage[data-room] .site-scene .site-scene__button--start {
+      margin: 0 var(--site-pad) 14px 0;
+    }
+    .site-stage[data-room] .site-scene .site-scene__hotspots[data-overlay='off'] {
+      position: relative;
+      inset: auto;
+      grid-area: var(--room) / 1;
+      align-self: end;
+      padding-bottom: 16px;
     }
   }
 
@@ -1561,6 +1585,150 @@ h1.site-heading {
   }
   .site-overlay--badge {
     max-width: var(--mw);
+  }
+}
+
+/* ---- Upright tablets and windows ---- */
+/*
+ * Beside a text the subject would be small, in the middle of a tall page. So a page that fills the window
+ * takes the arrangement of phones for its 3D: the subject has the whole width, and the text stands below or
+ * above it, in the type of a wide screen.
+ */
+@media (orientation: portrait) {
+  @container site (width > 640px) {
+    [data-upright] .site-scene .site-scene__poster[data-still] img {
+      --x: var(--phone-x);
+      --y: var(--phone-y);
+      --rise: var(--phone-rise);
+      --dx: var(--phone-dx);
+      --dy: var(--phone-dy);
+      --across: var(--phone-across);
+    }
+    [data-upright] > .site-section {
+      align-items: var(--va-m, end);
+    }
+    .site-stage[data-upright] > .site-section {
+      min-height: var(--scene-h-m);
+      padding-block: var(--pt-m, var(--pt, 100px)) var(--pb-m, 64px);
+    }
+    .site-story[data-upright] > .site-section {
+      min-height: var(--mh-m, var(--mh, calc(100 * var(--site-vh, 1svh))));
+      padding-bottom: var(--pb-m, 72px);
+    }
+    [data-upright] > .site-section[data-align] > .site-container {
+      margin-inline: auto;
+    }
+    [data-upright] > .site-section .site-hero__heading {
+      --size: clamp(2.6em, 1em + 5cqi, 5em);
+      --col: calc(100cqi - 2 * var(--site-pad));
+      max-width: none;
+    }
+    .site-stage[data-upright] > .site-section.site-section .site-hero .site-hero__sub {
+      max-width: 34em;
+    }
+    [data-upright] > .site-section[data-text-m='start'] {
+      text-align: left;
+    }
+    [data-upright] > .site-section[data-text-m='start'] .site-actions {
+      justify-content: flex-start;
+    }
+    [data-upright] > .site-section[data-text-m='start'] :is(.site-hero__heading, .site-hero__sub) {
+      margin-inline: 0 !important;
+    }
+    [data-upright] > .site-section[data-text-m='center'] {
+      text-align: center;
+    }
+    [data-upright] > .site-section[data-text-m='center'] .site-actions {
+      justify-content: center;
+    }
+    [data-upright] > .site-section[data-text-m='center'] :is(.site-hero__heading, .site-hero__sub) {
+      margin-inline: auto !important;
+    }
+    [data-upright] .site-overlay {
+      left: var(--mx);
+      top: var(--my);
+      width: var(--mw);
+    }
+    [data-upright] .site-overlay--badge {
+      width: max-content;
+      max-width: var(--mw);
+    }
+
+    @supports (grid-template-rows: subgrid) {
+      .site-stage[data-upright] {
+        min-height: var(--scene-h-m);
+      }
+      .site-stage[data-upright='above'] {
+        --room: 1;
+        --text: 2;
+        --room-margin: 72px 0 0;
+        grid-template-rows: minmax(calc(40 * var(--site-vh, 1svh)), 1fr) auto;
+      }
+      .site-stage[data-upright='below'] {
+        --room: 2;
+        --text: 1;
+        --room-margin: 0;
+        grid-template-rows: auto minmax(calc(40 * var(--site-vh, 1svh)), 1fr);
+      }
+      .site-stage[data-upright] > *,
+      .site-stage[data-upright] :is(.site-scene, .site-scene__viewport, .site-scene__stage) {
+        display: grid;
+        grid-area: 1 / 1 / -1;
+        grid-template-rows: subgrid;
+        grid-template-columns: minmax(0, 1fr);
+        height: auto;
+        min-height: 0;
+      }
+      .site-stage[data-upright] > .site-section > .site-container {
+        grid-row: var(--text);
+      }
+      .site-stage[data-upright] .site-scene__viewport {
+        overflow: clip;
+      }
+      .site-stage[data-upright] .site-scene__stage {
+        position: relative;
+      }
+      .site-stage[data-upright] :is(.site-scene__room, .site-scene__poster[data-still]) {
+        display: block;
+        position: relative;
+        inset: auto;
+        grid-area: var(--room) / 1;
+        margin: var(--room-margin);
+        overflow: visible;
+      }
+      .site-stage[data-upright] .site-scene .site-scene__poster[data-still] img {
+        --unit: max(74cqw, min(100cqw / 0.82, 140cqh));
+        top: calc(50cqh - var(--rise) * var(--h) - var(--phone-own) * 1cqh);
+      }
+      .site-stage[data-upright] .site-scene .site-scene__hotspots[data-overlay='off'] {
+        position: relative;
+        inset: auto;
+        grid-area: var(--room) / 1;
+        align-self: end;
+        padding: 0 var(--site-pad) 24px;
+      }
+    }
+
+    .site-story[data-upright] > .site-section.site-section .site-container > * {
+      max-width: 34em;
+      margin-left: 0;
+    }
+    .site-story[data-upright] .site-container::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      inset: -96px 0 -168px;
+      background: linear-gradient(
+        to bottom,
+        transparent,
+        var(--site-bg) 112px calc(100% - 132px),
+        transparent
+      );
+    }
+    .site-story[data-upright] > .site-section:last-child .site-container::before {
+      bottom: -72px;
+      background: linear-gradient(to bottom, transparent, var(--site-bg) 112px);
+    }
   }
 }
 

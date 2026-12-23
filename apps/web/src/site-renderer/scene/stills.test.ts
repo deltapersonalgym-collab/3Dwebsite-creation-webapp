@@ -220,6 +220,16 @@ describe('place of the subject', () => {
     expect(ownShift({ ...scene, mobile: undefined }, true)).toEqual([0, 0]);
   });
 
+  it('comes with the width of a whole page where the subject stands beside its text', () => {
+    const across = (style?: Section['style']) => {
+      const { wide, phone } = stillSpots(turntable, composeShifts(turntable, [text(style)]));
+      return [wide.across, phone.across];
+    };
+    expect(across()).toEqual([1.6, 0.82]);
+    // Above or below a text the subject may have the whole width
+    expect(across({ align: 'center', textAlign: 'center' })).toEqual([0.82, 0.82]);
+  });
+
   it('can differ from step to step of a story', () => {
     const story = createScene('scroll_explainer', 'Lamp');
     story.camera.shift = [5, 0];

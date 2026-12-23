@@ -15,11 +15,14 @@ export interface PosterProps {
    * the page is drawn at another width than the window has (studio, thumbnails).
    */
   narrow?: boolean;
+  /** Windows taller than wide get the picture for phones, whatever their width. */
+  upright?: boolean;
   lazy?: boolean;
 }
 
 /** What the 3D area shows until the 3D runs, or instead of it. */
-export function Poster({ image, srcSet, sizes, stills, at, narrow, lazy }: PosterProps) {
+export function Poster(props: PosterProps) {
+  const { image, srcSet, sizes, stills, at, narrow, upright, lazy } = props;
   const load = lazy
     ? ({ loading: 'lazy', decoding: 'async' } as const)
     : // In the first view, and a candidate for the largest paint
@@ -56,6 +59,7 @@ export function Poster({ image, srcSet, sizes, stills, at, narrow, lazy }: Poste
       [`--${name}-dx`]: auto[0] + own[0],
       [`--${name}-dy`]: auto[1] + own[1],
       [`--${name}-own`]: own[1],
+      [`--${name}-across`]: at[name].across,
     };
   };
   return (
@@ -66,8 +70,11 @@ export function Poster({ image, srcSet, sizes, stills, at, narrow, lazy }: Poste
     >
       <picture>
         {narrow === undefined && phone !== wide && (
-          // The same width as NARROW_MAX in SceneBlock.tsx
-          <source media="(max-width: 640px)" srcSet={phone.url} />
+          // The same as in SceneBlock.tsx: NARROW_MAX and UPRIGHT
+          <source
+            media={`(max-width: 640px)${upright ? ', (orientation: portrait)' : ''}`}
+            srcSet={phone.url}
+          />
         )}
         <img src={narrow ? phone.url : wide.url} alt="" {...load} />
       </picture>
