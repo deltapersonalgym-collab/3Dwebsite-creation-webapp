@@ -16,7 +16,7 @@ import { fontReader, fontRules } from '../../../test/font-reader';
 import { fontLibrary, type FontLibrary } from '../fonts/library';
 import { packageFonts } from '../fonts/packages';
 import { fontNames } from '../fonts/rename';
-import { glyphsOf } from '../fonts/sfnt';
+import { featuresOf, glyphsOf } from '../fonts/sfnt';
 import {
   fontsForAll,
   publishFonts,
@@ -351,6 +351,24 @@ describe('typefaces of a published site', () => {
       expect(names.get(0)).toMatch(/IBM Corp/);
       expect(names.get(13)).toMatch(/Open Font License/);
       expect(names.get(6)).toMatch(/^vxtech-/);
+    }
+  });
+
+  it('close up headings where the typeface can do it, and never exchange a letter for that', async () => {
+    const closeUp = { noto: true, plex: true, shippori: true, seed: false } as const;
+    for (const [headingFont, tight] of Object.entries(closeUp) as [WebFont, boolean][]) {
+      const { files, save } = shelf();
+      const doc = buildTemplate('corporate', { name: NAMES.ja, lang: 'ja' });
+      await publishFonts(bodies(set(doc, { headingFont, bodyFont: 'zen-kaku' })), library, save);
+      const moves = new Set<string>();
+      for (const file of files.values()) {
+        const font = Buffer.from(await decompress(file));
+        for (const feature of featuresOf(font, 'GPOS')) moves.add(feature);
+        const exchanges = featuresOf(font, 'GSUB');
+        for (const feature of ['palt', 'halt', 'chws'])
+          expect(exchanges, headingFont).not.toContain(feature);
+      }
+      expect(moves.has('palt'), headingFont).toBe(tight);
     }
   });
 
