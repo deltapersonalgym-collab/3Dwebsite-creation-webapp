@@ -64,13 +64,13 @@ const UNSAFE_MARKUP = [
   /<(?:[\w.-]+:)?(?:script|foreignObject|iframe|embed|object|handler|listener)\b/i,
   /[\s"'/](?:[\w.-]+:)?on[a-z]+\s*=/i,
   // <set> and <animate> can add an event attribute or change a link afterwards
-  /\battributeName\s*=\s*["']?\s*(?:on|(?:[\w.-]+:)?href)/i,
+  /\battributeName\s*=\s*(?:["']\s*)?(?:on|(?:[\w.-]+:)?href)/i,
   /<!ENTITY|<\?xml-stylesheet/i,
   /xlink:href\s*=\s*["']\s*data:/i,
 ];
 const UNSAFE_LINKS = [
   /(?:java|vb)script:/i,
-  /\bhref\s*=\s*["']?\s*data:(?!image\/(?:png|jpe?g|gif|webp|avif)[;,])/i,
+  /\bhref\s*=\s*(?:["']\s*)?data:(?!image\/(?:png|jpe?g|gif|webp|avif)[;,])/i,
 ];
 
 /** Attribute values as a browser reads them: character references resolved, tabs and line breaks of a URL removed */

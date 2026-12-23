@@ -68,6 +68,14 @@ describe('SVG with active content', () => {
     expect(kindOf(svg(inner))).toBeNull();
   });
 
+  it('is looked for in linear time', () => {
+    const t = performance.now();
+    // One upload of a megabyte would have kept the server busy for a quarter of an hour
+    for (const start of ['attributeName=', 'href=', 'xlink:href="', 'on', '<x:', 'x="&#'])
+      expect(isUnsafeSvg(svg(`<g ${start}${' '.repeat(200_000)}x/>`)), start).toBe(false);
+    expect(performance.now() - t).toBeLessThan(1_000);
+  });
+
   it('refuses entities and external style sheets', () => {
     expect(kindOf(`<?xml-stylesheet type="text/xsl" href="a.xsl"?>${svg('')}`)).toBeNull();
     expect(kindOf(`<!DOCTYPE svg [<!ENTITY a "b">]>${svg('&a;')}`)).toBeNull();
