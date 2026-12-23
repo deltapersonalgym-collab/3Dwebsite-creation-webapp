@@ -127,6 +127,8 @@ export interface EditIntent {
   fieldOps: Partial<Record<FieldKind | 'cta', Structure[]>>;
   /** 限定と食い違う「ほかの項目すべて」 */
   broadOther: boolean;
+  /** The page or the site itself is what changes, next to a section that is named */
+  wholePage: boolean;
   /** ほかの部品を基準にした位置（基準は変える項目ではない。P1-A-004 の 7 回目） */
   positions: PositionRef[];
   /** 移動先（先頭・末尾）。In a request that adds something: where the new element goes (P1-C-006) */
@@ -243,6 +245,7 @@ function intentOf(req: EditRequest): EditIntent {
     layoutAspects: req.layoutAspects,
     fieldOps: req.fieldOps,
     broadOther: req.broadOther,
+    wholePage: req.wholePage,
     positions: req.positions,
     destination: req.destination,
     ordinal: req.ordinal,
@@ -312,6 +315,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     layoutAspects: [],
     fieldOps: {},
     broadOther: false,
+    wholePage: false,
     positions: [],
     destination: null,
     ordinal: null,

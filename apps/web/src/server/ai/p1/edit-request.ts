@@ -798,6 +798,8 @@ export interface EditRequest {
   fieldOps: Partial<Record<FieldKind | 'cta', Structure[]>>;
   /** 「変える」の節の、ほかの項目すべて（「ほかの項目も」「all other fields」） */
   broadOther: boolean;
+  /** The page or the site itself is what changes ("特長が伝わるようにページを整えて"). A section named next to it isn't the only target */
+  wholePage: boolean;
   /**
    * ほかの部品を基準にした位置（P1-A-004 の 7 回目：「CTA の下へ」の CTA は動かす対象・変える項目ではなく、位置の基準）
    */
@@ -1690,6 +1692,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   let broad = false;
   let protectRest = false;
   let broadOther = false;
+  let wholePage = false;
   const changeText: string[] = [];
   const devices = new Set<Device>();
   const keepDevices = new Set<Device>();
@@ -1777,6 +1780,18 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     // "ボタンを押すと製品ページに移動するように": the visitor moves, not the button
     if (pressed) kinds = kinds.filter((k) => k !== 'move' && k !== 'show');
     if (kinds.includes('move')) kinds = kinds.filter((k) => k !== 'show');
+    // "2番目に置いて", "Put the features section below the hero", "Show it second": a section and its place, and no other change, is a move,
+    // whatever the verb is
+    if (
+      u.pol === 'change' &&
+      kinds.every((k) => k === 'show') &&
+      terms.every((t) => t.k === 'S') &&
+      goesToPlace(u, plain, terms.length > 0)
+    )
+      kinds = ['move'];
+    // "without creating a new section", "新しいページは作らないで": what must not be made must not be added
+    if (u.pol === 'keep' && !kinds.length && MAKES_NEW[u.lang ?? 'en'].test(u.text))
+      kinds = ['add'];
     // 足す先のボタン（「ボタンに文言を追加」「Add a link to the hero button」）：同じ節に足すもの（ボタンの文言・
     // リンク先など）の言葉があれば、ボタンそのものは足すものではない（ボタンを足す依頼にしない。P1-A-004 の 7 回目の行列）
     // 足すものの言葉は、この節か、述語を引き継いだ節（「버튼에 / 링크를 추가해서」）にある
@@ -1904,6 +1919,9 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
       pageRefs.push({ text: r.text, kind: r.kind, role });
     }
     if (u.rest && u.pol === 'change') broad = broadOther = true;
+    if (u.pol === 'change' && WHOLE_PAGE.test(u.text)) wholePage = true;
+    // "部品を並べ替えて", "Rearrange the sections": the order of all of them, like "Change the order of the sections"
+    if (u.pol === 'change' && !terms.length && REORDERS.test(plain)) modify.add('layout');
     if (u.rest && u.pol === 'keep') protectRest = true;
     if (u.pol === 'keep')
       for (const m of all) if (m[1] === 'F') keepWords.add(restore(pieces[Number(m[2])]!.text));
@@ -2206,6 +2224,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     layoutAspects: layoutAspects(changeText.join('\n'), structure),
     fieldOps: Object.fromEntries(Object.entries(fieldOps).map(([k, v]) => [k, [...v]])),
     broadOther,
+    wholePage,
     positions,
     destination,
     ordinal,
@@ -4421,10 +4440,53 @@ function placeOf(text: string, lang: Lang, part = false): Place {
   return named ? strict : read(known);
 }
 
+const REORDERS = /並べ替え|並び替え|\b(?:reorder|rearrang)\w*|재배[치열]|정렬/i;
+const WHOLE_PAGE = new RegExp(
+  [
+    '(?:ページ|サイト)(?:\\s*全体)?\\s*(?:を|は|も|が)',
+    '(?:페이지|사이트)(?:\\s*전체)?\\s*(?:를|을|는|은|도|가|이)(?=\\s)',
+    `(?<!\\b(?:on|of|in|to|for|from|at|across|into|onto|with)\\s+)\\b(?:the|this|our|my|your|whole|entire|all)\\s+(?:[\\w-]+\\s+){0,2}(?:page|site|website)\\b(?!['’]s|\\s*${ANY_MARK})`,
+  ].join('|'),
+  'i',
+);
+
+/** Putting something somewhere. Said of a section that is there, it means the same as moving it */
+const LAY_VERB =
+  /置[いきかくこ]|配置|持って[いきくこ]|並べ|놓[아으고지]|놔|배치|가져|두(?:고|어|세)|둬|\b(?:put|place|bring|position|shift|push|slide)\b/i;
+/** A clause that names a section, or that lays something somewhere, and says a place on the page */
+function goesToPlace(u: Unit, plain: string, named: boolean): boolean {
+  const lays = LAY_VERB.test(plain);
+  if (!named && !lays) return false;
+  const said = `${u.place ?? ''} ${u.text}`;
+  if (/\uE000P\d+\uE001/.test(said)) return true;
+  const at = placeOf(said, u.lang ?? 'ja');
+  return !!(at.place || at.nth || (at.unclear && (lays || SOME_ORDINAL.test(at.unclear))));
+}
+
+/**
+ * Making something that isn't there yet, in a clause that forbids it. "作り直さないで" and "Don't make any sections darker" are about what is
+ * there
+ */
+const MADE_THING = `(?:${S_MARK}|${F}|sections?|blocks?|components?|pages?)`;
+const MADE_THING_SOV = `(?:${S_MARK}(?:\\s*(?:の\\s*)?${SOV_SECTION_NOUN})?|${F}|${SOV_SECTION_NOUN}|ページ|페이지)`;
+const MAKES_NEW: Record<Lang, RegExp> = {
+  en: new RegExp(
+    `\\b(?:creat(?:e|ing)|mak(?:e|ing)|build(?:ing)?|generat(?:e|ing)|introduc(?:e|ing)|put(?:ting)?|includ(?:e|ing))\\s+(?:(?:any|a|an|another|one|some|more|new|extra|additional|further)\\s+)+(?:[\\w'’-]+\\s+){0,2}${MADE_THING}(?:\\s+(?:sections?|blocks?|components?))?(?=\\s*(?:$|[.,;!?]|(?:for|on|to|in|at|with|that|which|and|or|here|there|either|please)\\b))`,
+    'i',
+  ),
+  ja: new RegExp(
+    `${MADE_THING_SOV}\\s*(?:は|を|も|が)?\\s*(?:(?:新しく|新たに|新規に|勝手に|これ以上|もう)\\s*)*(?:(?:作|つく)[っらりる](?!直|なお|変え|かえ|替え|込)|作成|新設|生成|設け|用意)`,
+  ),
+  ko: new RegExp(
+    `${MADE_THING_SOV}\\s*(?:은|는|을|를|도|이|가)?\\s*(?:(?:새로|더|추가로)\\s*)*(?:만들|생성|신설)`,
+  ),
+};
+
 /** The clause adds or moves something, so it can have a place */
 const placesSomething = (u: Unit) => {
   const said = words(u.predText ?? u.text);
-  return u.pol === 'change' && (ADD_VERB.test(said) || MOVE_VERB.test(said));
+  const lays = LAY_VERB.test(said) && !new RegExp(F).test(u.text);
+  return u.pol === 'change' && (ADD_VERB.test(said) || MOVE_VERB.test(said) || lays);
 };
 
 const SOV_STEP = new RegExp(`^\\s*(?:${JA_ORDINAL}\\s*(?:に|は)|${KO_ORDINAL}\\s*(?:로|는))`);
@@ -4877,6 +4939,10 @@ const SOV_MENU_PUTS = SOV_MENU_ITEMS.flatMap((items) =>
   adding(`(${items}\\s*${SOV_FILL})`, 'make', 'lay', 'write', 'show'),
 );
 const SOV_ARRANGED = new RegExp(`${SOV_PUT_OBJECT}${F}(?=\\s*(?:し|する|せず|하|해))`, 'g');
+const SOV_SECTION_ARRANGED = new RegExp(
+  `${S_MARK}([^。．.！？!?;；\\n\uE000]*(?:\uE000P\\d+\uE001[^。．.！？!?;；\\n\uE000]*)?)(${F})(?=\\s*(?:し|する|せず|하|해))`,
+  'g',
+);
 /** "項目を2列に配置して": how the parts that are there are arranged */
 const SOV_ARRANGEMENT =
   /(?:(?:\d+|[一二三四])\s*[列段行]|横|縦|交互|均等|等間隔|格子状?|グリッド状?|(?:\d+|[한두세네])\s*(?:열|줄|단)|가로|세로)$/;
@@ -4984,6 +5050,13 @@ function putsAsAdds(said: string, pieces: Piece[]): string {
     const { text } = pieces[Number(/\d+/.exec(m.slice(at))![0])]!;
     const verb = /^(?:配置|배치)$/.test(text) && !(dest && arranges(dest));
     return verb ? m.slice(0, at) + text : m;
+  });
+  // "特長の部品を一番上に配置して": the verb as well, where a section and a place on the page are said
+  s = s.replace(SOV_SECTION_ARRANGED, (m: string, place: string, mark: string) => {
+    const { text } = pieces[Number(/\d+/.exec(mark)![0])]!;
+    const at = placeOf(place, /[가-힣]/.test(text) ? 'ko' : 'ja');
+    const said = /\uE000P\d+\uE001/.test(place) || at.place || at.nth || at.unclear;
+    return /^(?:配置|배치)$/.test(text) && said ? m.slice(0, -mark.length) + text : m;
   });
   for (const [re, add] of SOV_MENU_PUTS)
     s = s.replace(re, (m: string, items: string, ...g: unknown[]) =>

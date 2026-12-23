@@ -32,6 +32,7 @@ import {
   type Prohibition,
   type PutPart,
   type SectionKind,
+  type Structure,
   type Trend,
 } from './edit-request';
 import { FIELD_PLACES, WORD_PLACES, fieldsOfPath, pathsAt, placesOf } from './field-places';
@@ -1512,7 +1513,7 @@ function resolveContract(
     });
   }
 
-  // 2. 変える項目のない依頼。足さないことだけを書いた依頼も同じ（足すことのほかは何でも変えてよい契約にしない）
+  // 2. 変える項目のない依頼。禁止だけを書いた依頼（足さない・消さない・動かさない）も同じ（ほかは何でも変えてよい契約にしない）
   const nothingNamed =
     !intent.modify.length && !intent.broad && !intent.structural && !intent.addPage;
   if (nothingNamed && intent.unresolved.length && !allowed)
@@ -1520,14 +1521,34 @@ function resolveContract(
   if (
     nothingNamed &&
     !allowed &&
-    (restricted || intent.prohibit.some((p) => p.ops.includes('add'))) &&
+    (restricted || intent.prohibit.length > 0) &&
     !intent.changeText.trim()
   )
-    return ask('protect_only', {
-      ja: '依頼には変えないものだけが書かれています。何をどう変えますか？ 変える項目と新しい内容を書いて、もう一度依頼してください。',
-      en: 'The request only says what to keep. What should change? Name the field and the new content, and ask again.',
-      ko: '요청에는 바꾸지 않을 것만 적혀 있습니다. 무엇을 어떻게 바꿀까요? 바꿀 항목과 새 내용을 적어서 다시 요청해 주세요.',
-    });
+    if (!restricted && intent.prohibit.every((p) => !p.ops.includes('add')))
+      // "いらない部品を削除して", "Remove the sections we don't need" can be read as a ban as well: the question fits both
+      return ask('protect_only', {
+        ja: '何を変えるのか、読み取れませんでした。変えるものを名前で書いて、もう一度依頼してください（例：「特長の部品を削除して」「見出しを「…」に変えて」）。',
+        en: 'It isn\'t clear what should change. Name it and ask again (for example: Remove the features section, or: Change the heading to "…").',
+        ko: '무엇을 바꿀지 알 수 없습니다. 바꿀 것을 이름으로 적어서 다시 요청해 주세요(예: 특징 섹션을 삭제해 주세요, 제목을 "…"로 바꿔 주세요).',
+      });
+    else
+      return ask('protect_only', {
+        ja: '依頼には変えないものだけが書かれています。何をどう変えますか？ 変える項目と新しい内容を書いて、もう一度依頼してください。',
+        en: 'The request only says what to keep. What should change? Name the field and the new content, and ask again.',
+        ko: '요청에는 바꾸지 않을 것만 적혀 있습니다. 무엇을 어떻게 바꿀까요? 바꿀 항목과 새 내용을 적어서 다시 요청해 주세요.',
+      });
+
+  // 2b. "見出しを青くして", "Make the button bigger": a text has no color and no size of its own that the AI could change. Its wording must
+  //     not change in place of them
+  if (
+    intent.modify.length &&
+    intent.modify.every((f) => TEXT_FIELDS.includes(f)) &&
+    !intent.structural &&
+    (COLOR_RESULT.test(intent.changeText) ||
+      SIZE_RESULT.test(intent.changeText) ||
+      intent.literals.some((l) => !l.quoted && l.values.some((v) => LOOK_ONLY.test(v.trim()))))
+  )
+    return ask('look_by_hand', lookQuestion(intent.modify));
 
   // 新しい文言の区切りが 2 通りに読めるとき（「to Design and Color」）：限定（only・ほかは変えない）で 2 つ目の読み方
   // （Color を別に変える）が依頼と食い違い、後ろの言葉が冠詞のない言葉なら、文言は全体（1 つ）に決まる。それ以外は
@@ -1880,10 +1901,19 @@ function resolveContract(
       return ask('structure_target', structureQuestion(intent.structure));
   }
 
+  /** "青くして", "Make it blue", without a field: the colors belong to the site, and the ones of a section are set by hand */
+  const aboutColor =
+    !intent.modify.length && !intent.structural && COLOR_RESULT.test(intent.changeText);
+  const colorByHand = () =>
+    ask(
+      'outside_named_section',
+      notInSectionQuestion(named.list, { ...intent, modify: ['theme'] }),
+    );
   // 8. 限定した部品（「特長だけ明るくして」）：その部品の中だけ
   if (!intent.modify.length && !intent.structural && intent.exclusiveSections.length) {
     const list = named.narrowed ? named.list : [];
     if (!list.length) return ask('section_not_found', notFoundQuestion([], input.focus ?? [], doc));
+    if (aboutColor) return colorByHand();
     // 部品の中身（props）だけ。並び・表示（layout）は部品の位置で、項目を名指ししない依頼では変えない（P1-A-004 の
     // 7 回目の行列：並び・表示は layout の依頼で、端末・向きを決めて許す）
     permit.push(...list.map((c) => `${sectionBase(c)}.props`));
@@ -1891,9 +1921,10 @@ function resolveContract(
   // 8'. The same for a section with a name and no part of it ("Make the testimonials section shorter"): the request is about that
   //     section, so the contract is never the open one
   if (!intent.modify.length && !intent.structural && names) {
+    if (aboutColor) return colorByHand();
     // "お客様の声を撤去して": what should happen to it isn't known
     if (!reworks(intent.changeText) && !intent.literals.length && !intent.references.length)
-      return ask('structure_target', structureQuestion(intent.structure));
+      return ask('structure_target', unresolvedQuestion([], idsOf(named.list)));
     const bases = named.list.map(sectionBase);
     permit.push(
       ...(oneDevice ? deviceScopePaths(doc, bases, oneDevice) : bases.map((b) => `${b}.props`)),
@@ -1923,12 +1954,18 @@ function resolveContract(
   }
 
   const resolved = permit.length > 0 || membership.length > 0 || presence.length > 0;
+  /** The request names sections, and neither the page nor the site is what changes */
+  const ofSections = named.narrowed && !intent.broad && !intent.wholePage;
+  const inSections = !!userBases?.length && userBases.every((b) => b.includes('.sections['));
   // 9. 範囲を狭めない依頼：項目も部品の単位の変更も名指ししない、または本当に広い依頼（限定しない・ほかは変えないと
   //    言わない）。限定した依頼で決まらなければ確かめる
   if (!resolved) {
     if (allowed) {
       permit = [];
     } else if (names) return ask('structure_target', structureQuestion(intent.structure));
+    // "これを2番目に移動して", "Hide it" with a page selected: which section is meant isn't known
+    else if (intent.structure.length && !intent.broad)
+      return ask('structure_target', structureQuestion(intent.structure));
     else if (exclusiveRequest && !intent.unresolved.length)
       // 限定の言葉はあるが、変える項目が読めない（「Only make it brighter」）。全体の変更の言葉があっても、範囲を狭めない
       // 契約にはしない（P1-A-004 の 5 回目）
@@ -1943,11 +1980,24 @@ function resolveContract(
     // しない。広い依頼でも、範囲を狭めない契約（その項目も変えてよい）にはせず確かめる
     else if (intent.unresolved.length || unclearSections.length)
       return ask('unresolved_field', unresolvedQuestion(intent.unresolved, unclearSections));
+    // "Bring the CTA section below the hero" with that section selected: it is named, or a place is, by a verb that wasn't read
+    else if (intent.unreadName || intent.positions.length)
+      return ask('unresolved_field', unresolvedQuestion([], idsOf(named.list)));
     else if (oneDevice) {
       // 端末だけを名指しした広い依頼（「スマホで見やすくして」）：選んだ範囲の、その端末の葉（並び・表示・3D のスマホの
       // 設定）だけ。範囲を狭めない契約にはしない（もう一方の端末を変えさせない。P1-A-004 の 6 回目）
-      permit = deviceScopePaths(doc, userBases, oneDevice);
+      permit = deviceScopePaths(
+        doc,
+        ofSections ? named.list.map(sectionBase) : userBases,
+        oneDevice,
+      );
       if (!permit.length) return ask('device_unrepresentable', deviceQuestion(oneDevice));
+    } else if (aboutColor && !intent.broad) {
+      if (ofSections || inSections) return colorByHand();
+      permit = ['theme.colors'];
+    } else if (ofSections) {
+      // "Make the hero stand out": it doesn't say what changes, but it says where. Nothing outside of these sections may change
+      permit = named.list.map((c) => `${sectionBase(c)}.props`);
     } else
       return {
         contract: deepFreeze({
@@ -1979,6 +2029,13 @@ function resolveContract(
   }
   if (intent.siteOwners.length)
     return ask('outside_named_section', notInSectionQuestion([], intent));
+  // "メインビジュアルを落ち着いた色にして": it is about the section, not about the colors of the site
+  if (
+    intent.modify.join() === 'theme' &&
+    (ofSections || inSections) &&
+    COLOR_RESULT.test(intent.changeText)
+  )
+    return ask('outside_named_section', notInSectionQuestion(named.list, intent));
 
   // 10. 利用者の選んだ範囲の外（ページを選んで色・メニューを頼んだ）は、推論せずに確かめる
   if (userBases) {
@@ -3075,6 +3132,30 @@ interface Comp {
 }
 
 const sectionBase = (c: Comp) => `pages[${c.page.id}].sections[${c.section.id}]`;
+const idsOf = (list: Comp[]) => list.map((c) => c.section.id);
+
+/** A color as the result of a change ("青くして", "Make it blue"). A color of something ("the blue heading") only names it */
+const COLOR_NAMES = {
+  ja: '(?<![余空告面漂潔])[青赤白黒緑黄紫紺]|ブルー|レッド|グリーン|イエロー|オレンジ|ピンク|ベージュ|ネイビー|グレー|ブラウン|ゴールド|シルバー|ホワイト|ブラック|パープル|色',
+  en: 'blue|navy|red|green|yellow|orange|purple|violet|pink|brown|beige|gr[ae]y|black|white|gold|silver|colou?rs?',
+  ko: '(?:파랗|빨갛|하얗|까맣|노랗|검|희|푸르|붉)게|(?:(?<!검)색|블루|레드|그린|핑크|베이지|네이비|그레이|블랙|화이트)(?:으로|로)',
+};
+const COLOR_RESULT = new RegExp(
+  [
+    `(?:${COLOR_NAMES.ja})(?:っぽ)?(?:く|に)(?=\\s*(?:[しすせ]|変|塗|な[るり]|統一))`,
+    `\\b(?:make|turn|paint|colou?r|tint|change|set)\\b[^.;,!?\\n]*?\\b(?:${COLOR_NAMES.en})\\b(?=\\s*(?:$|[.,;!?\\n]|(?:and|but|please|on|in|for|instead|again)\\b))`,
+    COLOR_NAMES.ko,
+  ].join('|'),
+  'i',
+);
+/** An unquoted replacement that only says a look ("見出しを青色にして", "見出しを太字にして") */
+const LOOK_ONLY = new RegExp(
+  `^(?:太字|斜体|bold|italics?|굵은\\s*글씨|(?:[ぁ-んァ-ヶー一-龠]{0,4}(?:色|${COLOR_NAMES.ja}))|(?:(?:a|dark|light|bright|deep|pale)\\s+)*(?:${COLOR_NAMES.en})|[가-힣]{0,4}색)$`,
+  'i',
+);
+/** The size or the weight of a text. "見出しを大きく変えて" is about how much it changes */
+const SIZE_RESULT =
+  /(?:大き|小さ|太|細)く(?!\s*(?:変|見直|改|書き))|太字に|\b(?:bigger|larger|smaller|bolder|thicker|thinner)\b|(?:크게|작게)(?!\s*(?:바[꾸꿔]|변경|수정))|굵게/i;
 
 function focusComponents(focus: string[] | null | undefined, doc: SiteDocument): Comp[] {
   const all = doc.pages.flatMap((page) => page.sections.map((section) => ({ page, section })));
@@ -5528,6 +5609,14 @@ function notInSectionQuestion(named: Comp[], intent: EditIntent): Record<Loc, st
   };
 }
 
+function lookQuestion(fields: FieldKind[]): Record<Loc, string> {
+  return {
+    ja: `${labels(fields, 'ja')}でAIが変えられるのは、内容だけです。色や大きさは、制作スタジオで部品を選び、設定の「背景と文字色」や「見出しの大きさ」で変えてください。サイト全体の色やフォントを変えるときは、「サイトの色を…」のように書いて、もう一度依頼してください。`,
+    en: `The AI can change only the content of the ${labels(fields, 'en')}. To change the color or the size, select the section in the studio and use "Background and text color" or "Heading size" in its settings. To change the colors or fonts of the whole site, say so ("Change the site colors to …") and ask again.`,
+    ko: `${labels(fields, 'ko')}에서 AI가 바꿀 수 있는 것은 내용뿐입니다. 색이나 크기는 제작 스튜디오에서 섹션을 선택한 뒤 설정의 "배경과 글자색"이나 "제목 크기"에서 바꿔 주세요. 사이트 전체의 색이나 글꼴을 바꾸려면 "사이트 색을 …"처럼 적어서 다시 요청해 주세요.`,
+  };
+}
+
 function outsideQuestion(paths: string[]): Record<Loc, string> {
   const list = [...new Set(paths.map(shortPath))].slice(0, 4).join(', ');
   return {
@@ -5591,11 +5680,14 @@ function requiredQuestion(f: FieldKind, whole: boolean): Record<Loc, string> {
   };
 }
 
-function structureQuestion(kinds: string[]): Record<Loc, string> {
-  const act = kinds.join('/');
+function structureQuestion(kinds: Structure[]): Record<Loc, string> {
+  const act = (l: Loc) => {
+    const names = kinds.map((k) => OP_WORD[k][l]).join(l === 'ja' ? '・' : ', ');
+    return names && (l === 'ja' ? `（${names}）` : ` (${names})`);
+  };
   return {
-    ja: `どの部品を対象にしますか（${act}）？ 部品を選ぶか、部品の名前を書いて、もう一度依頼してください。`,
-    en: `Which section should this apply to (${act})? Select the section or name it, and ask again.`,
-    ko: `어느 섹션을 대상으로 할까요(${act})? 섹션을 선택하거나 이름을 적어서 다시 요청해 주세요.`,
+    ja: `どの部品を対象にしますか${act('ja')}？ 部品を選ぶか、部品の名前を書いて、もう一度依頼してください。`,
+    en: `Which section should this apply to${act('en')}? Select the section or name it, and ask again.`,
+    ko: `어느 섹션을 대상으로 할까요${act('ko').trimStart()}? 섹션을 선택하거나 이름을 적어서 다시 요청해 주세요.`,
   };
 }

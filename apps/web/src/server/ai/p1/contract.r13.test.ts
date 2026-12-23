@@ -4724,7 +4724,6 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
             [
               'このページの部品の見出しを短くして',
               '各部品の見出しを短くして',
-              '見出しの文字を大きくして',
               'ページの見出しを「A」に変えて',
               'トップページの見出しを「A」に変えて',
               'メインの見出しを「A」に変えて',
@@ -4740,7 +4739,6 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
               '写真は消さないで、見出しを短くして',
               'よくある質問が長いので、見出しを短くして',
               '確認すると、見出しが長いので短くして',
-              'はっきりと、見出しを大きくして',
               'すみませんが、見出しを短くして',
               'シンプルかつ、力強い見出しに変えて',
               '読む人の目線で、見出しを変えて',
@@ -4766,7 +4764,6 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
               '雰囲気に合わせて見出しを変えて',
               '4月から見出しを変えて',
               'お客様の立場で見出しを直して',
-              '文字が潰れているので、見出しを大きくして',
               'もっと、見出しを短くして',
               'いつか、見出しを短くして',
               'でも、見出しを直して',
@@ -4866,6 +4863,20 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
             'HERO.layout.mobile.order | HERO.layout.desktop.order | FEAT.layout.mobile.order | FEAT.layout.desktop.order | TEXT.layout.mobile.order | TEXT.layout.desktop.order | reorder sections[]',
             ['順番を入れ替えて'],
           ],
+          // Until round 14 the wording could change in place of the size
+          [
+            `page:${HOME}`,
+            'asks look_by_hand',
+            ['見出しの文字を大きくして', 'はっきりと、見出しを大きくして'],
+          ],
+          [`section:${FEAT}`, 'asks look_by_hand', ['文字が潰れているので、見出しを大きくして']],
+          // Open until round 14: a request that names a section, or a wording in one, changes nothing outside of it
+          [
+            `page:${HOME}`,
+            'FEAT.props',
+            ['特長の部品をもっと目立たせて', '「調光」を「明るさ」に変えて'],
+          ],
+          [`page:${HOME}`, 'asks protect_only', ['不要な部品を削除して']],
           [
             `page:${HOME}`,
             'open',
@@ -4874,15 +4885,12 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
               '電話番号を変えて',
               '誤字を直して',
               '全体の雰囲気を明るくして',
-              '特長の部品をもっと目立たせて',
               '営業時間を変更して',
               'ページが長すぎます',
               '電話番号の「03」を「06」に変えて',
               '住所の「東京」を「大阪」に変えて',
               'すべての部品を削除して',
-              '不要な部品を削除して',
               'ほかの部品を隠して',
-              '「調光」を「明るさ」に変えて',
             ],
           ],
           [`page:${HOME}`, 'scene.lighting.intensity', ['3Dの照明を明るくして']],
@@ -4896,7 +4904,7 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
           [
             `page:${HOME}`,
             'FEAT.layout.mobile.order | FEAT.layout.desktop.order | reorder sections[] FEAT | FEAT first',
-            ['特長を一番上に移動して'],
+            ['特長を一番上に移動して', '特長の部品を一番上に配置して'],
           ],
           [`page:${HOME}`, 'FEAT.layout.mobile.hidden', ['特長をスマホで隠して']],
           [`page:${HOME}`, 'remove sections[] TEXT', ['「私たちについて」の部品を削除して']],
@@ -4922,11 +4930,7 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
             'asks ambiguous_target',
             ['文章を校正して', 'ブランドに合うように本文を短くして'],
           ],
-          [
-            `page:${HOME}`,
-            'asks unresolved_field',
-            ['特長の部品を一番上に配置して', '特長が長いので、見出しを短くして'],
-          ],
+          [`page:${HOME}`, 'asks unresolved_field', ['特長が長いので、見出しを短くして']],
           [
             `page:${HOME}`,
             'asks structure_target',
@@ -4972,7 +4976,6 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
             'HERO.heading',
             [
               "Change the homepage sections' headings",
-              'Make the heading bigger',
               'Change the page heading to "A"',
               'Change the heading of the page to "A"',
               'Change the heading on the home page to "A"',
@@ -5112,6 +5115,15 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
             'HERO.layout.mobile.order | HERO.layout.desktop.order | FEAT.layout.mobile.order | FEAT.layout.desktop.order | TEXT.layout.mobile.order | TEXT.layout.desktop.order | reorder sections[]',
             ['Swap the order of the sections'],
           ],
+          // Until round 14 the wording could change in place of the size
+          [`page:${HOME}`, 'asks look_by_hand', ['Make the heading bigger']],
+          // Open until round 14: a request that names a section, or a wording in one, changes nothing outside of it
+          [
+            `page:${HOME}`,
+            'FEAT.props',
+            ['Make the features section stand out', 'Change "調光" to "明るさ"'],
+          ],
+          [`page:${HOME}`, 'asks structure_target', ['According to the brief, hide this']],
           [
             `page:${HOME}`,
             'open',
@@ -5122,7 +5134,6 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
               'Take out the jargon',
               'Put more emphasis on quality',
               'Make the site look more premium',
-              'Make the features section stand out',
               'Get rid of the typos',
               'Raise the contrast',
               'Bring the phone number to the top',
@@ -5131,8 +5142,6 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
               'In the second sentence, change "A" to "B"',
               'Proofread the page',
               'The page is too long',
-              'Change "調光" to "明るさ"',
-              'According to the brief, hide this',
             ],
           ],
           [
@@ -5242,7 +5251,6 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
             'HERO.heading',
             [
               '각 섹션의 제목을 짧게 해 주세요',
-              '제목을 크게 해 주세요',
               '메인 제목을 "A"로 바꿔 주세요',
               '첫 번째 제목을 "A"로 바꿔 주세요',
               '지금 제목을 "A"로 바꿔 주세요',
@@ -5359,6 +5367,11 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
             'HERO.layout.mobile.order | HERO.layout.desktop.order | FEAT.layout.mobile.order | FEAT.layout.desktop.order | TEXT.layout.mobile.order | TEXT.layout.desktop.order | reorder sections[]',
             ['순서를 바꿔 주세요'],
           ],
+          // Until round 14 the wording could change in place of the size
+          [`page:${HOME}`, 'asks look_by_hand', ['제목을 크게 해 주세요']],
+          // Open until round 14: a request that names a section, or a wording in one, changes nothing outside of it
+          [`page:${HOME}`, 'FEAT.props', ['특징 섹션을 더 눈에 띄게 해 주세요']],
+          [`page:${HOME}`, 'asks structure_target', ['백업하고 숨겨 주세요']],
           [
             `page:${HOME}`,
             'open',
@@ -5367,12 +5380,10 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
               '전화번호를 바꿔 주세요',
               '오타를 고쳐 주세요',
               '전체 분위기를 밝게 해 주세요',
-              '특징 섹션을 더 눈에 띄게 해 주세요',
               '불필요한 말을 빼 주세요',
               '대비를 올려 주세요',
               '영업시간을 바꿔 주세요',
               '전화번호의 "03"을 "06"으로 바꿔 주세요',
-              '백업하고 숨겨 주세요',
               '박람회 전에 글을 고쳐 주세요',
             ],
           ],
