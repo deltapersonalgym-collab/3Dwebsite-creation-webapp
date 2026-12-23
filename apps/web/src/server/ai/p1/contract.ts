@@ -1,6 +1,7 @@
 import {
   applyOps,
   changedLeafPaths,
+  oneLine,
   pathAllowed,
   translatableFields,
   type EditOp,
@@ -12,6 +13,7 @@ import {
   hasName,
   nameKey,
   norm,
+  quoted,
   PART_SECTIONS,
   ownerType,
   pageKind,
@@ -1136,14 +1138,14 @@ export function droppedWording(intent: EditIntent, c: EditContract, doc: SiteDoc
     ].map(norm),
   );
   const values = JSON.stringify(c.values);
-  const existing = new Set(allStrings(doc).map(norm));
+  const existing = new Set(allStrings(doc).map(quoted));
   const wanted = [
     ...intent.literals.filter((l) => l.quoted && l.values.length).map((l) => l.values[0]!),
     ...intent.references,
   ];
   return [...new Set(wanted)].filter(
     (v) =>
-      !existing.has(norm(v)) &&
+      !existing.has(quoted(v)) &&
       !kept.has(norm(v)) &&
       !values.includes(JSON.stringify(v).slice(1, -1)) &&
       !targetNamed(v, c, doc),
@@ -1252,7 +1254,7 @@ function targetNamed(v: string, c: EditContract, doc: SiteDocument): boolean {
     ...pagesFor(quotedPage(v), doc).map((p) => ({ type: 'page', pageId: p.id })),
     ...doc.pages.flatMap((p) =>
       p.sections
-        .filter((s) => norm((s.props as { heading?: unknown }).heading) === norm(v))
+        .filter((s) => quoted((s.props as { heading?: unknown }).heading) === quoted(v))
         .map((s) => ({ type: 'section', sectionId: s.id })),
     ),
   ];
@@ -2069,16 +2071,16 @@ function resolveContract(
         ...comps.flatMap((c) => textsOf(c.section.props)),
         ...pages.flatMap((p) => [p.title, p.slug, ...textsOf(p.seo), ...textsOf(p.scene)]),
         ...siteWording(doc),
-      ].map(norm),
+      ].map(quoted),
     );
     const kinds = [...Object.values(intent.fieldOps).flat(), ...intent.structure];
     const addingOnly = kinds.length > 0 && kinds.every((k) => k === 'add');
     // "「資料請求」の見出し": the title of a page or a label of the menu is no name of a section
-    const inSections = new Set(comps.flatMap((x) => textsOf(x.section.props)).map(norm));
+    const inSections = new Set(comps.flatMap((x) => textsOf(x.section.props)).map(quoted));
     const ofSections =
       intent.modify.length > 0 && !intent.modify.some((f) => SITE_FIELDS.includes(f));
     const missed = intent.references.filter(
-      (r) => !(ofSections ? inSections : domain).has(norm(r)),
+      (r) => !(ofSections ? inSections : domain).has(quoted(r)),
     );
     if (missed.length && !addingOnly) return ask('reference_not_found', referenceQuestion(missed));
     const fresh = addingOnly ? unboundWording(intent, literals, domain, MEMBER_WORDS) : [];
@@ -2256,7 +2258,7 @@ function unboundWording(
     ...literals
       .filter((l) => l.quoted && (!l.field || members.includes(l.field)))
       .flatMap((l) => l.values),
-  ].filter((v) => !domain.has(norm(v)));
+  ].filter((v) => !domain.has(quoted(v)));
   return [...new Set(out)];
 }
 
@@ -2356,7 +2358,7 @@ function ownersByName(
 
 const headingOf = (c: Comp): string => {
   const h = (c.section.props as { heading?: unknown }).heading;
-  return typeof h === 'string' ? h.trim() : '';
+  return typeof h === 'string' ? oneLine(h) : '';
 };
 
 /**
@@ -2915,7 +2917,7 @@ function namedTarget(
   const pages = exact.length ? exact : ref.kind ? pagesFor(ref, doc) : [];
   if (pages.length === 1) return { type: 'page', pageId: pages[0]!.id };
   const sections = (page?.sections ?? []).filter(
-    (s) => norm((s.props as { heading?: unknown }).heading) === norm(v),
+    (s) => quoted((s.props as { heading?: unknown }).heading) === quoted(v),
   );
   if (!pages.length && sections.length === 1)
     return { type: 'section', sectionId: sections[0]!.id };
@@ -3042,9 +3044,9 @@ function narrow(
           currentReference(l) && !(l.field === 'ctaAction' && intent.structure.includes('add')),
       )
       .flatMap((l) => l.values),
-  ].map(norm);
+  ].map(quoted);
   if (refs.length) {
-    const hit = list.filter((c) => textsOf(c.section.props).some((t) => refs.includes(norm(t))));
+    const hit = list.filter((c) => textsOf(c.section.props).some((t) => refs.includes(quoted(t))));
     if (hit.length) {
       list = hit;
       narrowed = true;
@@ -3337,10 +3339,10 @@ function collectionGrant(
   const names = [
     ...intent.references,
     ...intent.literals.filter((l) => l.quoted).flatMap((l) => l.values),
-  ].map(norm);
+  ].map(quoted);
   const ids = members.map((m) => String(m.id));
   const named = members
-    .filter((m) => memberTexts(m).some((t) => names.includes(norm(t))))
+    .filter((m) => memberTexts(m).some((t) => names.includes(quoted(t))))
     .map((m) => String(m.id));
   const w = COLLECTION_WORD[word]!;
   const list = members
@@ -3864,7 +3866,7 @@ function positionRules(
           ? rest.filter((s) => s.type === pos.ref.type)
           : pos.ref.field
             ? rest.filter((s) => s.type === FIELD_TYPE[pos.ref.field!])
-            : rest.filter((s) => textsOf(s.props).some((t) => norm(t) === norm(pos.ref.text)));
+            : rest.filter((s) => textsOf(s.props).some((t) => quoted(t) === quoted(pos.ref.text)));
     if (refs.length !== 1)
       return {
         reason: refs.length ? 'ref_ambiguous' : 'ref_not_found',
@@ -4154,7 +4156,7 @@ function literalChecks(
     // 置き換えの形・作り変える言葉のない節・今と違う値は、新しい文言のまま（違う値を成功にしない）
     if (
       currentReference(l) &&
-      paths.some((p) => l.values.some((v) => norm(v) === norm(valueAt(doc, p))))
+      paths.some((p) => l.values.some((v) => quoted(v) === quoted(valueAt(doc, p))))
     )
       continue;
     out.push({
@@ -4217,8 +4219,9 @@ function sectionGuardPaths(f: FieldKind, s: Section): string[] {
     case 'items':
       return ['props.items', 'props.rows'];
     case 'image':
-      // 部品の画像と、項目（事例のカードなど）の中の画像
+      // 部品の画像と、項目（事例のカードなど）の中の画像、文字の後ろに敷いた画像
       return [
+        ...(s.style?.background?.kind === 'image' ? ['style.background'] : []),
         ...Object.keys(props)
           .filter((k) => IMAGE_KEY.test(k))
           .map((k) => `props.${k}`),
@@ -4238,7 +4241,13 @@ function sectionGuardPaths(f: FieldKind, s: Section): string[] {
         ? ['props.fields', 'props.purpose', 'props.submitLabel', 'props.successMessage']
         : [];
     case 'layout':
-      return ['layout'];
+      // The rest of the look of a section: room, width, alignment, columns, size of the heading
+      return [
+        'layout',
+        ...Object.keys(s.style ?? {})
+          .filter((k) => k !== 'background' && k !== 'color')
+          .map((k) => `style.${k}`),
+      ];
     default:
       return [];
   }
@@ -4279,7 +4288,11 @@ function protectGuards(
               add(`pages[${page.id}].sections[${section.id}].${rel}`, f);
         if (f === 'image') {
           add('theme.logo', f);
-          for (const page of doc.pages) add(`pages[${page.id}].scene.fallbackImage`, f);
+          for (const page of doc.pages) {
+            add(`pages[${page.id}].scene.fallbackImage`, f);
+            for (const o of page.scene?.objects ?? [])
+              if (o.image) add(`pages[${page.id}].scene.objects[${o.id}].image`, f);
+          }
         }
         if (f === 'layout')
           for (const page of doc.pages)
@@ -5346,7 +5359,7 @@ function unresolvedQuestion(fields: FieldKind[], sectionIds: string[] = []): Rec
 function compLabel(c: Comp): string {
   const h = (c.section.props as { heading?: unknown }).heading;
   const type = SECTION_WORDS.find(([t]) => t === c.section.type)?.[1].ja ?? c.section.type;
-  return `「${c.page.title}」の「${typeof h === 'string' && h.trim() ? h : type}」`;
+  return `「${c.page.title}」の「${typeof h === 'string' && h.trim() ? oneLine(h) : type}」`;
 }
 
 function whichQuestion(fields: FieldKind[], cands: Comp[]): Record<Loc, string> {

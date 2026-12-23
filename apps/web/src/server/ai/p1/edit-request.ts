@@ -1,4 +1,4 @@
-import type { SiteDocument } from '@mirai/site-schema';
+import { oneLine, type SiteDocument } from '@mirai/site-schema';
 
 /**
  * 部分修正の依頼の文を、決定的に「変える項目」「変えない項目」「読めない項目」「新しい文言」「対象を指す今の文言」
@@ -2947,11 +2947,13 @@ export const norm = (v: unknown) =>
     .replace(/\s+/g, ' ')
     .replace(/^[\s「『"“'‘]+|[\s」』"”'’]+$/g, '')
     .trim();
+/** A text of the site as somebody quotes it: a line break set by hand is no part of the wording (T-122) */
+export const quoted = (v: unknown) => norm(oneLine(String(v ?? '')));
 /** Two letters of the same script: no edge of a word between them ("新製品", "restart"). A Latin plural counts as the same word */
 const SAME_SCRIPT =
   /^(?:[\p{Script=Han}々〆]{2}|[\p{Script=Katakana}ー]{2}|\p{Script=Hangul}{2}|[\p{Script=Latin}\d]{2})$/u;
 export const nameKey = (v: string) =>
-  norm(v)
+  quoted(v)
     .toLowerCase()
     .replace(/(?<=[a-z]{3})s\b/g, '');
 const isWord = (text: string, at: number, end: number) =>
@@ -2971,7 +2973,7 @@ export function hasName(text: string, name: string, atEnd = false): boolean {
 /** The headings that name a section: no word for a type ("特長") and no title of a page. The longest one first */
 const nameHeadings = (sections: readonly SiteSection[], titles: readonly string[]) =>
   sections
-    .map((x) => ({ ...x, heading: norm(x.heading) }))
+    .map((x) => ({ ...x, heading: quoted(x.heading) }))
     .filter((x) => x.heading.length > 1 && !sectionNamed(x.heading))
     .filter((x) => !titles.some((t) => nameKey(t) === nameKey(x.heading)))
     .sort((a, b) => b.heading.length - a.heading.length);

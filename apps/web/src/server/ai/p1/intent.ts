@@ -499,6 +499,10 @@ export function fieldsOfPath(path: string): FieldKind[] {
   if (sec) {
     const rest = sec[1]!;
     if (rest.startsWith('layout')) return ['layout'];
+    // The look of a section: the picture behind the text, its own colors, and everything about room and size
+    if (/^style\.background\.(?:asset|dim)/.test(rest)) return ['image'];
+    if (/^style\.(?:background|color)/.test(rest)) return ['theme'];
+    if (rest.startsWith('style')) return ['layout'];
     const prop = /^props\.([A-Za-z]+)(.*)$/.exec(rest);
     if (!prop) return [];
     const [, key, tail] = prop as unknown as [string, string, string];
@@ -523,7 +527,8 @@ export function fieldsOfPath(path: string): FieldKind[] {
     if (/image|media|photo|picture|logo|icon|video|background/i.test(key)) return ['image'];
     return [];
   }
-  if (/^pages\[[^\]]+\]\.scene\.fallbackImage/.test(path)) return ['scene', 'image'];
+  if (/^pages\[[^\]]+\]\.scene\.(?:fallbackImage|objects\[[^\]]+\]\.image)/.test(path))
+    return ['scene', 'image'];
   if (/^pages\[[^\]]+\]\.scene/.test(path)) return ['scene'];
   if (/^pages\[[^\]]+\]\.title$/.test(path)) return ['pageTitle'];
   if (/^pages\[[^\]]+\]\.slug$/.test(path)) return ['slug'];
