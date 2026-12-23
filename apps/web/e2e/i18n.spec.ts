@@ -6,6 +6,7 @@ import {
   type Cookie,
   type Page,
 } from '@playwright/test';
+import { UI_LOCALE_COOKIE } from '../src/i18n/locales';
 import {
   apiSignUp,
   verifyEmailUrl,
@@ -430,9 +431,19 @@ test('管理画面を3言語で開き、辞書にないキー・ほかの言語�
     ['studio', `/app/${org.slug}/sites/${site.siteId}`],
     ['publish', `/app/${org.slug}/sites/${site.siteId}/publish`],
     ['facts', `/app/${org.slug}/sites/${site.siteId}/facts`],
+    ['forms', `/app/${org.slug}/sites/${site.siteId}/forms`],
+    ['insights', `/app/${org.slug}/sites/${site.siteId}/insights`],
+    ['site-extensions', `/app/${org.slug}/sites/${site.siteId}/extensions`],
+    ['assets', `/app/${org.slug}/assets`],
+    ['reviews', `/app/${org.slug}/reviews`],
     ['members', `/app/${org.slug}/members`],
+    ['audit', `/app/${org.slug}/audit`],
     ['settings', `/app/${org.slug}/settings`],
+    ['billing', `/app/${org.slug}/billing`],
+    ['support', `/app/${org.slug}/support`],
+    ['extensions', `/app/${org.slug}/extensions`],
     ['account', `/app/account`],
+    ['two-factor', `/app/account/two-factor`],
   ];
   for (const locale of ['ja', 'en', 'ko'] as const) {
     const { ctx, page } = await uiContext(browser, locale, cookies);
@@ -467,4 +478,26 @@ test('管理画面を3言語で開き、辞書にないキー・ほかの言語�
     }
   }
   await request.dispose();
+});
+
+test('a page is in one language, also when the browser has forgotten which', async ({
+  page,
+  context,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'The width does not matter');
+  const { org } = await apiSignUp(page.request, 'Acme Lighting', { displayName: 'Alex Kim' });
+  const remembered = async () =>
+    (await context.cookies()).find((c) => c.name === UI_LOCALE_COOKIE)?.value;
+  expect(await remembered()).toBe('ja');
+  // Chosen on another device, for example
+  const chosen = await page.request.put('/api/v1/ui-locale', { data: { locale: 'ko' } });
+  expect(chosen.status()).toBe(200);
+  await context.clearCookies({ name: UI_LOCALE_COOKIE });
+  await page.goto(`/app/${org.slug}/billing`);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+  await expect(page).toHaveTitle(HANGUL);
+  const ui = await chromeText(page);
+  expect(ui).toMatch(HANGUL);
+  expect(ui).not.toMatch(KANA);
+  expect(await remembered()).toBeUndefined();
 });
