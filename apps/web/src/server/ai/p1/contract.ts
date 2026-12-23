@@ -5389,7 +5389,15 @@ function notInSectionQuestion(named: Comp[], intent: EditIntent): Record<Loc, st
   };
   const site = intent.modify.filter((f) => SITE_FIELDS.includes(f));
   const what = (l: Loc) => labels(site.length ? site : intent.modify, l) || STRUCTURE_LABEL[l];
-  if (intent.structure.includes('add'))
+  const adds = intent.structure.includes('add');
+  // A section can have its own background, text color and spacing, but they are set by hand
+  if (site.join() === 'theme')
+    return {
+      ja: `AIでは、色・フォント・余白はサイト全体でまとめて変わるため、${where('ja')}だけ${adds ? 'には追加できません' : 'は変えられません'}。部品だけを変えるときは、制作スタジオで部品を選び、設定の「背景と文字色」や「余白」で変えてください。サイト全体を変えるときは、部品の名前を書かずに、もう一度依頼してください。`,
+      en: `The AI changes the colors, fonts and spacing of the whole site at once, so they can't be ${adds ? `added to ${where('en')}` : `changed for ${where('en')}`} alone. To change only the section, select it in the studio and use "Background and text color" or "Spacing" in its settings. To change the whole site, leave the name of the section out and ask again.`,
+      ko: `AI는 색상·글꼴·여백을 사이트 전체에서 한꺼번에 바꾸므로 ${where('ko')}${adds ? '에만 추가할 수 없습니다' : '만 따로 바꿀 수 없습니다'}. 섹션만 바꾸려면 제작 스튜디오에서 섹션을 선택한 뒤 설정의 "배경과 글자색"이나 "여백"에서 바꿔 주세요. 사이트 전체를 바꾸려면 섹션 이름을 빼고 다시 요청해 주세요.`,
+    };
+  if (adds)
     return {
       ja: `${what('ja')}は、${where('ja')}には追加できません（ページかサイトの全体で決まります）。全体に追加するなら部品の名前を書かずに、部品の中に追加するなら見出し・本文・項目などを書いて、もう一度依頼してください。`,
       en: `The ${what('en')} can't be added to ${where('en')} (it is set for the whole page or site). To add it there, leave the name of the section out. To add something to the section, name one of its parts (heading, text, items, …). Then ask again.`,

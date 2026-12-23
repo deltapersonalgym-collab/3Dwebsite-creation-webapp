@@ -59,7 +59,7 @@ export interface EditIntent {
   /** The section that a clause changes, moves or removes, by another word than a section type */
   targetNames: OwnerName[];
   /** Named types that are said to have or to get what only a page or the site has (colors, the menu, the 3D scene) */
-  siteOwners: SectionKind[];
+  siteOwners: (SectionKind | null)[];
   /** A section of the site is named, but not as the one to change */
   unreadName: string | null;
   /** Something is added to an item that is already there, not to its list */

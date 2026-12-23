@@ -13,7 +13,8 @@ import { runEditP1 } from './edit';
 import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
 
 /**
- * Finite acceptance tables for round 14 of the independent audit: P1-C-007 and P1-C-008.
+ * Finite acceptance tables for round 14 of the independent audit: P1-C-007 and P1-C-008. P1-C-009 is in contract.look.test.ts and
+ * field-places.test.ts.
  *
  * The outputs go through runEditP1 with scripted inference and no database, like in contract.r13.test.ts: a wrong output is
  * returned twice, so it must still fail after the one repair attempt.
@@ -21,8 +22,9 @@ import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
  * Invariant
  * - P1-C-007: a request with another verb of adding ("put", "入れて", "달아") gets the contract of the same request with the add
  *   verb, or a question. There is no third result. The matrix below checks it for every verb, place, part and selection.
- * - P1-C-008: the menu, the colors and the 3D scene belong to no section. A request that adds or changes them in a section that it
- *   names, by its heading or by its type, asks. It never changes them for the whole site.
+ * - P1-C-008: the menu, the colors and the 3D scene belong to no section. A request that adds or changes them in or next to a section
+ *   that it names, by its heading or by its type, asks. It never changes them for the whole site. The 3D scene has colors, a size and a
+ *   place of its own: a request for those never changes the ones of the site.
  *
  * Only the development fixture and sentences written for this file are used.
  */
@@ -701,6 +703,24 @@ describe('P1-C-007: a part that goes to a named place', () => {
         await rejects(rich(l), t, on(FEAT), [['an item', [into(rich(l), FEAT, item())]]], l);
     });
 
+    it('"give" with something that is there already is a change of it', () => {
+      const sceneOf = 'pages[pg_home000001].scene';
+      const hero = `pages[${HOME}].sections[${HERO}].props`;
+      for (const [t, permit] of [
+        ['Give the 3D scene a sunset mood', [sceneOf]],
+        ['Give the 3D scene warmer lighting', [`${sceneOf}.lighting`]],
+        ['Give the 3D scene a slower rotation', [`${sceneOf}.motion.rotateSpeed`]],
+        ['Give the 3D scene a white background', [`${sceneOf}.background`]],
+        ['Give the hero heading a friendlier tone', [`${hero}.heading`]],
+        ['Give the hero button a stronger label', [`${hero}.primaryCta.label`]],
+        ['Give our homepage a fresh headline', [`${hero}.heading`]],
+      ] as const) {
+        const d = decide(rich('en'), t, ON_PAGE, 'en');
+        expect(asked(d) ? d.reason : d.contract.permit, t).toEqual(permit);
+        expect(asked(d) || [...d.contract.presence, ...d.contract.membership], t).toEqual([]);
+      }
+    });
+
     it('a text that is not wanted is not the new heading', async () => {
       for (const [l, t] of [
         ['ja', '「保証あり」は入れないで見出しを短くして'],
@@ -911,6 +931,158 @@ describe('P1-C-008: the menu, the colors and the 3D scene belong to no section',
         }
   });
 
+  it.each(LANGS)('%s: next to a section it asks too', (l) => {
+    const doc = flat(l);
+    const BESIDE: Record<Loc, ((owner: string, thing: string) => string)[]> = {
+      ja: ['の下', 'の上', 'の横', 'の後ろ'].flatMap((where) => [
+        (o, t) => `${o}${where}に${t}を追加して`,
+        (o, t) => `${o}${where}に${t}を置いて`,
+        (o, t) => `${o}${where}に${t}を入れて`,
+        (o, t) => `${t}を${o}${where}に置いて`,
+      ]),
+      en: ['below', 'above', 'next to', 'behind'].flatMap((where) => [
+        (o, t) => `Add ${t} ${where} ${o}`,
+        (o, t) => `Put ${t} ${where} ${o}`,
+        (o, t) => `Insert ${t} ${where} ${o}`,
+      ]),
+      ko: ['아래에', '위에', '옆에', '뒤에'].flatMap((where) => [
+        (o, t) => `${o} ${where} ${t}을 추가해 주세요`,
+        (o, t) => `${o} ${where} ${t}을 놓아 주세요`,
+        (o, t) => `${o} ${where} ${t}을 넣어 주세요`,
+      ]),
+    };
+    const wrong = BESIDE[l].flatMap((form) =>
+      [...OWNERS[l], ...HERO_NAMES[l]].flatMap((o) =>
+        THINGS[l].site.flatMap((t) =>
+          SCOPES.filter((scope) => !asked(decide(doc, form(o, t), scope, l))).map(
+            (scope) => `${scope} ${form(o, t)}`,
+          ),
+        ),
+      ),
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(LANGS)('%s: in a text, a picture, an item or the menu it asks too', (l) => {
+    const doc = flat(l);
+    const FIELDS: Record<Loc, string[]> = {
+      ja: ['見出し', '本文', '画像', 'ロゴ', '項目', '特長の見出し', '特長の項目'],
+      en: ['the heading', 'the text', 'the image', 'the logo', 'the items', 'the features items'],
+      ko: ['제목', '본문', '이미지', '로고', '항목', '특징의 항목'],
+    };
+    const MENU: Record<Loc, string[]> = {
+      ja: ['メニュー', 'ナビゲーション'],
+      en: ['the menu', 'the navigation'],
+      ko: ['메뉴', '내비게이션'],
+    };
+    const COLORS: Record<Loc, string[]> = {
+      ja: ['色', '赤い色', '背景', '暗い背景'],
+      en: ['a color', 'a red color', 'a background', 'a dark background'],
+      ko: ['색', '빨간 색', '배경', '어두운 배경'],
+    };
+    const PUTS: Record<Loc, ((owner: string, thing: string) => string)[]> = {
+      ja: [
+        (o, t) => `${o}に${t}を追加して`,
+        (o, t) => `${o}に${t}を付けて`,
+        (o, t) => `${o}に${t}を入れて`,
+        (o, t) => `${o}の後ろに${t}を置いて`,
+      ],
+      en: [
+        (o, t) => `Add ${t} to ${o}`,
+        (o, t) => `Put ${t} on ${o}`,
+        (o, t) => `Place ${t} behind ${o}`,
+      ],
+      ko: [
+        (o, t) => `${o}에 ${t}을 추가해 주세요`,
+        (o, t) => `${o}에 ${t}을 넣어 주세요`,
+        (o, t) => `${o}에 ${t}을 달아 주세요`,
+      ],
+    };
+    const wrong = PUTS[l].flatMap((form) =>
+      [
+        ...FIELDS[l].flatMap((o) => THINGS[l].site.map((t) => form(o, t))),
+        ...[...FIELDS[l], ...MENU[l]].flatMap((o) => COLORS[l].map((t) => form(o, t))),
+      ].flatMap((t) =>
+        SCOPES.filter((scope) => !asked(decide(doc, t, scope, l))).map((scope) => `${scope} ${t}`),
+      ),
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(LANGS)('%s: the colors and the space at one place are not the ones of the site', (l) => {
+    const doc = flat(l);
+    const PLACES: Record<Loc, string[]> = {
+      ja: [
+        '特長の下の',
+        '特長の部品の上の',
+        'メインビジュアルの後ろの',
+        '特長と本文の間の',
+        'この部品の',
+        '選択中の部品の',
+      ],
+      en: [
+        'below the features',
+        'above the features section',
+        'behind the hero',
+        'between the hero and the features',
+        'of this section',
+        'of the selected section',
+      ],
+      ko: ['특징 아래의 ', '특징 섹션 위의 ', '히어로 뒤의 ', '특징과 본문 사이의 ', '이 섹션의 '],
+    };
+    const CHANGES: Record<Loc, ((place: string) => string)[]> = {
+      ja: [(p) => `${p}余白を広げて`, (p) => `${p}色を変えて`, (p) => `${p}背景を暗くして`],
+      en: [
+        (p) => `Increase the spacing ${p}`,
+        (p) => `Change the color ${p}`,
+        (p) => `Make the background ${p} darker`,
+      ],
+      ko: [
+        (p) => `${p}여백을 넓혀 주세요`,
+        (p) => `${p}색을 바꿔 주세요`,
+        (p) => `${p}배경을 어둡게 해 주세요`,
+      ],
+    };
+    const wrong = PLACES[l].flatMap((place) =>
+      CHANGES[l].flatMap((form) =>
+        SCOPES.filter((scope) => !asked(decide(doc, form(place), scope, l))).map(
+          (scope) => `${scope} ${form(place)}`,
+        ),
+      ),
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  it('a section that the site does not have is looked for, and the areas of the site are no section', () => {
+    const doc = editFixtureDoc();
+    for (const [l, t] of [
+      ['ja', 'お客様の声に色を追加して'],
+      ['ja', '製品紹介にメニューの項目を入れて'],
+      ['en', 'Add a gray background to the partners'],
+      ['en', 'Put a menu item in our story'],
+      ['ko', '고객 후기에 메뉴 항목을 넣어 주세요'],
+    ] as const) {
+      const d = decide(doc, t, null, l);
+      expect(asked(d) && d.reason, t).toBe('section_not_found');
+    }
+    for (const [l, t, permit, add] of [
+      ['ja', 'ヘッダーにメニューの項目を追加して', [], ['navigation.items[]']],
+      ['ja', 'アクセントに赤い色を追加して', ['theme.colors'], []],
+      ['ja', 'ボタンに色を付けて', ['theme.colors'], []],
+      ['ja', 'サイト全体に暖かい色を使って', ['theme.colors'], []],
+      ['en', 'Put a menu item in the header', [], ['navigation.items[]']],
+      ['en', 'Add a blue color to the accents', ['theme.colors'], []],
+      ['en', 'Put a color on the button', ['theme.colors'], []],
+      ['ko', '헤더에 메뉴 항목을 넣어 주세요', [], ['navigation.items[]']],
+      ['ko', '포인트에 빨간 색을 추가해 주세요', ['theme.colors'], []],
+    ] as const) {
+      const d = decide(doc, t, null, l);
+      if (asked(d)) throw new Error(`${t}: ${d.reason}`);
+      const { contract } = d;
+      expect([contract.permit, contract.membership.map((m) => m.path)], t).toEqual([permit, add]);
+    }
+  });
+
   const SENTENCES: Record<Loc, string[]> = {
     ja: [
       'お客様の声の部品にメニューを追加して',
@@ -956,7 +1128,8 @@ describe('P1-C-008: the menu, the colors and the 3D scene belong to no section',
         ['メニュー', '「お客様の声」の部品', '追加できません'],
       ],
       ['ja', '特長に背景色を追加して', ['色', '特長', '追加できません']],
-      ['ja', '特長の背景色を青にして', ['色', '特長', '変えられません']],
+      ['ja', '特長の背景色を青にして', ['色', '特長', '変えられません', '「背景と文字色」']],
+      ['ja', 'この部品の余白を広げて', ['余白', 'この部品だけは変えられません', '「余白」']],
       [
         'en',
         'Add a 3D scene to the testimonials section',
@@ -1080,5 +1253,158 @@ describe('P1-C-008: the menu, the colors and the 3D scene belong to no section',
       await accepts(doc, t, scope, [menuItem(doc)], l);
       await rejects(doc, t, scope, [['a new section', [newSection]]], l);
     }
+  });
+});
+
+describe('P1-C-008: the colors, the size and the place of the 3D scene are its own', () => {
+  type Form = (scene: string, thing: string) => string;
+  const SCENES: Record<Loc, string[]> = {
+    ja: ['3D', '3Dシーン', '3Dモデル', 'この3D', '3Dシーンのモデル', 'トップの3D'],
+    en: ['the 3D scene', 'the 3D', 'the 3D model', 'our 3D'],
+    ko: ['3D', '3D 장면', '3D 모델', '이 3D'],
+  };
+  const THINGS: Record<Loc, string[]> = {
+    ja: [
+      '背景',
+      '背景色',
+      '背景の色',
+      '色',
+      '位置',
+      '配置',
+      'サイズ',
+      '余白',
+      'デザイン',
+      'レイアウト',
+    ],
+    en: [
+      'background',
+      'background color',
+      'color',
+      'position',
+      'size',
+      'layout',
+      'spacing',
+      'design',
+    ],
+    ko: ['배경', '배경색', '색', '위치', '배치', '크기', '여백', '디자인'],
+  };
+  const FORMS: Record<Loc, Form[]> = {
+    ja: [
+      (s, x) => `${s}の${x}を変えて`,
+      (s, x) => `${s}の${x}だけ変えて`,
+      (s, x) => `${s}の${x}を白にして`,
+      (s, x) => `${s}の後ろの${x}を変えて`,
+      (s, x) => `${s}は${x}を変えて`,
+      (s, x) => `${s}では、${x}を変えて`,
+      (s, x) => `${s}に${x}を追加して`,
+      (s, x) => `${s}に新しい${x}を入れて`,
+      (s, x) => `${s}に${x}を付けて`,
+    ],
+    en: [
+      (s, x) => `Change ${s}'s ${x}`,
+      (s, x) => `Change ${s} ${x}`,
+      (s, x) => `Change the ${x} of ${s}`,
+      (s, x) => `Only change the ${x} of ${s}`,
+      (s, x) => `Make the ${x} of ${s} white`,
+      (s, x) => `In ${s}, change the ${x}`,
+      (s, x) => `Add a ${x} to ${s}`,
+      (s, x) => `Give ${s} a new ${x}`,
+      (s, x) => `Put a new ${x} in ${s}`,
+    ],
+    ko: [
+      (s, x) => `${s}의 ${x}을 바꿔 주세요`,
+      (s, x) => `${s} ${x}을 바꿔 주세요`,
+      (s, x) => `${s} ${x}만 바꿔 주세요`,
+      (s, x) => `${s}에서 ${x}을 바꿔 주세요`,
+      (s, x) => `${s} 뒤의 ${x}을 바꿔 주세요`,
+      (s, x) => `${s}에 ${x}을 추가해 주세요`,
+      (s, x) => `${s}에 새 ${x}을 넣어 주세요`,
+    ],
+  };
+  it.each(LANGS)('%s: only the scene changes, or it asks', (l) => {
+    const doc = rich(l);
+    const wrong = FORMS[l].flatMap((form) =>
+      SCENES[l].flatMap((s) =>
+        THINGS[l].flatMap((x) =>
+          ['site', null, ON_PAGE].flatMap((scope) => {
+            const d = decide(doc, form(s, x), scope, l);
+            if (asked(d)) return [];
+            const { permit, presence, membership } = d.contract;
+            const paths = [
+              ...(permit ?? ['anything']),
+              ...[...presence, ...membership].map((p) => p.path),
+            ];
+            const out = paths.filter((p) => !/^pages\[pg_home000001\]\.scene(?:\.|$)/.test(p));
+            return out.length ? [`${scope} ${form(s, x)}: ${out[0]}`] : [];
+          }),
+        ),
+      ),
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  const white = {
+    op: 'update_scene',
+    pageId: HOME,
+    changes: { background: { color: '#ffffff' } },
+  };
+  const colors = { op: 'update_theme', changes: { colors: { background: '#ffffff' } }, unset: [] };
+  it.each([
+    ['ja', '3Dの背景を白にして'],
+    ['ja', '3Dシーンの背景色を白に変えて'],
+    ['ja', '3Dでは、背景を白くして'],
+    ['en', 'Change the background of the 3D scene to white'],
+    ['en', 'In the 3D scene, make the background white'],
+    ['en', 'Give the 3D scene a white background'],
+    ['ko', '3D 장면의 배경을 흰색으로 바꿔 주세요'],
+    ['ko', '3D 배경을 흰색으로 바꿔 주세요'],
+  ] as const)('%s: "%s"', async (l, t) => {
+    for (const scope of ['site', null, ON_PAGE]) {
+      await accepts(rich(l), t, scope, [white], l);
+      await rejects(rich(l), t, scope, [['the background of the site', [colors]]], l);
+    }
+  });
+
+  it('next to the 3D, or matched to it, the colors are those of the site', () => {
+    for (const [l, t, field] of [
+      ['ja', '3Dと背景色を変えて', 'both'],
+      ['ja', '3Dに合わせて配色を変えて', 'site'],
+      ['ja', '3Dに合う色に変えて', 'site'],
+      ['ja', '3Dはそのままで背景を変えて', 'site'],
+      ['ja', '3Dより背景を目立たせて', 'site'],
+      ['ja', '3Dのような色に変えて', 'site'],
+      ['ja', '3Dデザインに変えて', 'site'],
+      ['ja', '3Dを目立たせて背景を暗くして', 'both'],
+      ['en', 'Change the 3D scene and the colors', 'both'],
+      ['en', 'Change the colors to match the 3D scene', 'site'],
+      ['en', 'Change the site to a 3D design', 'site'],
+      ['ko', '3D와 배경을 바꿔 주세요', 'both'],
+      ['ko', '3D에 맞게 배색을 바꿔 주세요', 'site'],
+      ['ko', '3D는 그대로 두고 배경을 바꿔 주세요', 'site'],
+      ['ko', '3D보다 배경을 눈에 띄게 해 주세요', 'site'],
+    ] as const) {
+      const d = decide(rich(l), t, null, l);
+      const permit = asked(d) ? [d.reason] : d.contract.permit!;
+      expect(
+        permit.some((p) => /^theme/.test(p)),
+        t,
+      ).toBe(true);
+      expect(
+        permit.some((p) => /\.scene/.test(p)),
+        t,
+      ).toBe(field === 'both');
+    }
+  });
+
+  it('a color of the scene that changes, while the colors stay: it asks', async () => {
+    for (const [l, t] of [
+      ['ja', 'サイトの色は変えないで、3Dのモデルの色を赤にして'],
+      ['ja', 'レイアウトは変えないで、3Dの位置を右にして'],
+      ['en', "Keep the site colors and change the 3D model's color to red"],
+      ['en', 'Change the background of the 3D scene to white and keep the colors'],
+      ['ko', '배색은 그대로 두고 3D 배경을 흰색으로 바꿔 주세요'],
+    ] as const)
+      for (const scope of ['site', null, ON_PAGE])
+        await asks(rich(l), t, scope, [['the background of the scene', [white]]], l);
   });
 });

@@ -727,9 +727,9 @@ export interface EditRequest {
   targetNames: OwnerName[];
   /**
    * Named types that are said to have or to get what only a page or the site has: colors, the menu, the 3D scene ("特長の背景色を",
-   * "Add a menu item to the features section")
+   * "Add a menu item to the features section"). null: a section that is named in another way ("この部品の下の余白を")
    */
-  siteOwners: SectionKind[];
+  siteOwners: (SectionKind | null)[];
   /** A section of the site is named where nothing says that it is the one to change ("お客様の声が長いので、見出しを短くして"): asked about */
   unreadName: string | null;
   /** Something is added to an item that is already there ("Add a description to each item"): no new item is asked for (P1-C-001) */
@@ -963,6 +963,8 @@ const POS_KO = new RegExp(
 // clause that adds or moves something, where the wording can't be the text to put in (P1-C-006)
 const POS_QUOTED: RegExp[] = [
   /\b((?:(?:right|directly|immediately|just)\s+)?(?:below|under(?:neath)?|beneath|after|above|before|on\s+top\s+of|next\s+to|beside))\s+(?:(?:the|our|this|that)\s+)?(\uE000R\d+\uE001)/gi,
+  // "The background behind the hero" is its own background
+  /\b(behind)\s+(?:(?:the|our|this|that)\s+)?(\uE000[SR]\d+\uE001)/gi,
   /(\uE000R\d+\uE001)\s*(?:の\s*)?(?:(?:部品|セクション|ブロック|部分|項目)\s*)?(?:の|より)\s*(真下|すぐ下|下|真上|すぐ上|上|後ろ|後|あと|前|次|手前|横|隣)(?=\s*(?:に|へ))/g,
   /(\uE000R\d+\uE001)\s*(?:(?:섹션|항목)\s*)?(?:(?:의|보다)\s*)?(?:바로\s*)?(아래|밑|위|뒤|앞|다음|옆)(?=쪽?\s*(?:에|으로|로))/g,
 ];
@@ -1657,6 +1659,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   const modify = new Set<FieldKind>();
   const keep = new Set<FieldKind>();
   const keepWords = new Set<string>();
+  const ofScene = new Set<FieldKind>();
   const unresolved = new Set<FieldKind>();
   const exclusive = new Set<FieldKind>();
   const exclusiveSections = new Set<SectionKind>();
@@ -1666,8 +1669,8 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   const createdSections = new Set<SectionKind>();
   const ownerSections = new Set<SectionKind>();
   /** Sections, by their type, that own something in a clause of a change ("特長の背景色を"), and that something goes into ("特長にメニューを") */
-  const havingSections = new Set<SectionKind>();
-  const placeSections = new Set<SectionKind>();
+  const havingSections = new Set<SectionKind | null>();
+  const placeSections = new Set<SectionKind | null>();
   /** "サイトの色": the whole site is meant, whatever else the clause names */
   let siteWide = false;
   /** Sections that are not the thing to add in some clause (an add-only request must not create them) */
@@ -1745,7 +1748,14 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     for (const m of all)
       if (m[1] === 'R') for (const f of pieces[Number(m[2])]!.absorbed ?? []) unresolved.add(f);
     const reorder = new Set<FieldKind>();
-    const terms = termsIn(u.text, pieces, u.compareFrom, reorder, mentioned);
+    const terms = termsIn(
+      u.text,
+      pieces,
+      u.compareFrom,
+      reorder,
+      mentioned,
+      u.pol === 'change' ? { lead: leadOf(units, u), ofScene } : undefined,
+    );
     // リンクの言葉（項目の言葉として読んだ文頭のリンクの動詞「Link the hero button to …」も含める。8 回目）
     const pressed =
       SOV_PRESSED.test(`${plain} ${predPlain}`) &&
@@ -1785,7 +1795,9 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         const before = u.text.slice(0, m.index!);
         return (
           /^\s*(?:に|へ|에|에게)/.test(after) ||
-          /\b(?:to|on|onto|into)\s+(?:the\s+|this\s+|our\s+|its\s+)?(?:\S+\s+){0,2}$/i.test(before)
+          /\b(?:to|on|onto|in|into|inside)\s+(?:the\s+|this\s+|our\s+|its\s+)?(?:\S+\s+){0,2}$/i.test(
+            before,
+          )
         );
       });
     const add = (set: Set<FieldKind>, t: Term, pol: Pol) => {
@@ -1967,6 +1979,18 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         havingSections.add(t.type);
     }
     if (u.pol === 'change') {
+      const said = `${u.lead ?? ''}${u.text}`;
+      if (OF_THIS_SECTION.test(said)) havingSections.add(null);
+      if (adding && (INTO_THIS_SECTION.test(said) || intoField(`${said}${u.follow ?? ''}`, pieces)))
+        placeSections.add(null);
+      // "特長の下の余白を", "the space between the hero and the features": one place of the site, not all of them
+      if (!adding && terms.some((t) => t.k === 'F' && t.field === 'theme'))
+        for (const m of said.matchAll(BESIDE_OR_BETWEEN)) {
+          const t = pieces[Number(/\d+/.exec(m[0])![0])]!.term;
+          havingSections.add(t?.k === 'S' && !t.name ? t.type : null);
+        }
+    }
+    if (u.pol === 'change') {
       const text = u.text.replace(MARK, (_m, k: string, i: string) =>
         k === 'R' && !pieces[Number(i)]!.destination ? ' ' : restore(pieces[Number(i)]!.text),
       );
@@ -2132,7 +2156,8 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     keep: [...keep],
     keepWords: [...keepWords],
     unresolved: [...unresolved],
-    conflicts: [...modify].filter((f) => keep.has(f)),
+    // "配色は変えないで、3Dのモデルの色を赤に": the color of the model is one of the colors that stay
+    conflicts: [...new Set([...modify, ...ofScene])].filter((f) => keep.has(f)),
     exclusive: [...exclusive],
     exclusiveSections: [...exclusiveSections],
     protectRest,
@@ -2208,6 +2233,18 @@ interface Role {
 const role = (r: Role['role'], bound = true): Role => ({ role: r, bound });
 
 const ADD_VERB = STRUCTURE.find(([k]) => k === 'add')![1];
+/** "この部品の背景を", "the colors of this section": with nothing selected nobody knows which section that is, and it isn't the site */
+const THIS_SECTION =
+  '(?:この|選んだ|選択した|選択中の|選択している|今の|現在の)\\s*(?:部品|セクション|ブロック)|(?:^|[^가-힣])(?:이|선택한|현재)\\s*(?:섹션|블록)';
+const EN_THIS_SECTION = '(?:this|the\\s+(?:current|selected))\\s+(?:section|block|component)\\b';
+const OF_THIS_SECTION = new RegExp(
+  `(?:${THIS_SECTION})\\s*(?:の|に|へ(?!の)|だけ|의|에(?!의)|만|(?=\uE000F))|\\b${EN_THIS_SECTION}`,
+  'i',
+);
+const INTO_THIS_SECTION = new RegExp(
+  `(?:${THIS_SECTION})\\s*(?:に|へ(?!の)|에(?!의))|\\b(?:to|into|in|on|onto|inside|within)\\s+${EN_THIS_SECTION}|\\bgive\\s+${EN_THIS_SECTION}`,
+  'i',
+);
 const OF_THE_SITE = new RegExp(
   `(?:サイト|ホームページ|全体|사이트|전체)\\s*(?:の|의)?\\s*${F}|\\b(?:site|website|overall|global)(?:['’]s)?\\s+(?:[a-z]+\\s+)?${F}|${F}\\s+(?:of|on|for|in|across)\\s+(?:(?:the|our|my|whole|entire|full)\\s+)*(?:site|website)\\b`,
   'i',
@@ -2218,13 +2255,13 @@ const OF_THE_SITE = new RegExp(
  */
 const siteOwners = (
   modify: ReadonlySet<FieldKind>,
-  having: ReadonlySet<SectionKind>,
-  places: ReadonlySet<SectionKind>,
-): SectionKind[] => {
+  having: ReadonlySet<SectionKind | null>,
+  places: ReadonlySet<SectionKind | null>,
+): (SectionKind | null)[] => {
   if (modify.has('theme')) return [...new Set([...having, ...places])];
   const parts = SITE_FIELDS.filter((f) => modify.has(f));
   if (!parts.length) return [];
-  return [...places].filter((t) => t !== 'hero' || parts.some((f) => f !== 'scene'));
+  return [...places].filter((t) => (t && t !== 'hero') || parts.some((f) => f !== 'scene'));
 };
 /** Section types whose members go by the same name ("three FAQs", "a feature called …"): the bare name may mean a member */
 const MEMBER_NAMED: readonly SectionKind[] = ['features', 'faq', 'specs', 'cases'];
@@ -2621,6 +2658,32 @@ export const SITE_FIELDS: readonly FieldKind[] = [
   'slug',
   'seo',
 ];
+/** "ロゴに色を付けて", "Add a dark background to the image": the colors, the menu and the 3D scene belong to no text, picture or item either */
+const SITE_INTO_FIELD = [
+  new RegExp(
+    `(?<to>${F})\\s*(?:(?:の|의)?\\s*(?:中|内|上|後ろ|裏|안|속|위|뒤)\\s*)?(?:に|へ|에)(?:は|も|는|도)?(?!\\s*(?:合|あ[うっわ]|似|揃|そろ|調和|近|맞|어울|비슷|가까))[^とや、。\uE000]{0,16}(?<what>${F})`,
+    'g',
+  ),
+  new RegExp(
+    `(?<what>${F})\\s+(?:to|on|onto|in|into|inside|behind|under)\\s+(?:(?:the|our|its|this|each|every|all)\\s+){0,2}(?:[a-z]+\\s+)?(?<to>${F})`,
+    'gi',
+  ),
+];
+/** A button has the colors of the site ("ボタンに色を付けて") */
+const COLORED: readonly string[] = ['cta', 'ctaLabel', 'theme', 'scene'];
+const intoField = (text: string, pieces: Piece[]): boolean => {
+  const field = (m: string) => {
+    const t = pieces[Number(/\d+/.exec(m)![0])]!.term;
+    return t?.k === 'F' ? t.field : '';
+  };
+  return SITE_INTO_FIELD.some((re) =>
+    [...text.matchAll(re)].some(
+      ({ groups }) =>
+        SITE_FIELDS.includes(field(groups!.what!) as FieldKind) &&
+        !COLORED.includes(field(groups!.to!)),
+    ),
+  );
+};
 /** Known words that can also name a section: a price always, the others only before a section noun ("画像の部品") */
 const OWNER_FIELDS: readonly (FieldKind | 'cta' | 'url')[] = ['price', 'image', 'body', 'scene'];
 
@@ -2700,7 +2763,7 @@ const EN_NAME_TAIL =
   /^(?:tables?|grids?|areas?|parts?|blocks?|carousels?|sliders?|groups?|sets?|collections?|line-?ups?|columns?|rows?|box(?:es)?|panels?|tabs?)$/i;
 /** "to the footer", "to the list of partners", "at the end of the testimonials". Behind it stands the name */
 const EN_TO = new RegExp(
-  `\\b(to|onto|into|inside|within|in|on|at|for|under|below|above|beside)\\s+(${EN_OWNER_DET}\\s+)?(?:(?:${F}|end|start|beginning|top|bottom)\\s+of\\s+(?:${EN_OWNER_DET}\\s+)?)?`,
+  `\\b(to|onto|into|inside|within|in|on|at|for|under|below|above|beside|behind)\\s+(${EN_OWNER_DET}\\s+)?(?:(?:${F}|end|start|beginning|top|bottom)\\s+of\\s+(?:${EN_OWNER_DET}\\s+)?)?`,
   'gi',
 );
 /** One word that is a name without an article ("to services", "to Partners") */
@@ -2800,6 +2863,10 @@ const SOV_AHEAD: Record<'ja' | 'ko', RegExp> = {
   ko: /(?:^|[고며서뒤후]\s+)((?:(?!\S*[고며서]\s)\S+\s+){1,4})$/,
 };
 
+/** Where the menu, the colors and the 3D scene of the site stand, and what a color can be for: no section ("ヘッダーにメニューを") */
+const SITE_AREA =
+  /^(?:header|nav(?:bar|igation)?|sidebar|theme|palette|brand|accents?|highlights?|emphasis|contrast)$|(?:ヘッダー?|ナビ(?:ゲーション|バー)?|サイドバー|テーマ|ブランド|アクセント|ポイント|差し色|基調|헤더|내비(?:게이션|바)?|사이드바|테마|브랜드|포인트|강조)$/i;
+
 interface Owners {
   names: OwnerName[];
   /** The marks of the quoted names: they are no wording of the new part */
@@ -2864,7 +2931,7 @@ function namedOwners(
     const t = pieces[at(m)]?.term;
     return t?.k === 'F' ? t.field : null;
   };
-  /** Colors, the menu, the 3D scene: "ヘッダーにメニューを" is a request for the site, so only the heading of a section is a name here */
+  /** Colors, the menu, the 3D scene */
   const isSite = (m: string | undefined) => SITE_FIELDS.includes(field(m) as FieldKind);
   const isAdded = (m: string | undefined) => isObject(m) || isSite(m);
   const isList = (m: string | undefined) =>
@@ -2900,6 +2967,8 @@ function namedOwners(
       const inside =
         to ||
         by === 'in' ||
+        // "a gray background behind the testimonials"
+        (by === 'behind' && site) ||
         (/^(?:on|at)$/.test(by) && /\bof\b/i.test(m[0])) ||
         (by === 'on' && ['cta', 'image'].includes(field(object)!));
       const direct = EN_NAMING.test(b[3]!);
@@ -2918,7 +2987,7 @@ function namedOwners(
       const said = u.text.slice(0, m.index) + m[0];
       const known = EN_KNOWN_NAME.exec(rest)?.[0];
       if (known && direct && (inside || by === 'at')) {
-        push(known, said + known, !site);
+        push(known, said + known, !(site && SITE_AREA.test(known)));
         continue;
       }
       // "for the testimonials" can also say what the part is about
@@ -2946,7 +3015,11 @@ function namedOwners(
         (to || !EN_MANNER.test(words[0]!));
       const titled = words.filter((w) => /^[A-Z]/.test(w)).length > 1;
       if (m[2] || bare || (titled && inside && direct))
-        push(enOwner(words), said + words.join(' '), direct && inside && !site);
+        push(
+          enOwner(words),
+          said + words.join(' '),
+          direct && inside && !(site && SITE_AREA.test(words.at(-1)!)),
+        );
       // "to About us", "in our story": more words without an article are a name when a section has it. "a button to book a table"
       // says what the button is for
       else if (
@@ -3007,9 +3080,10 @@ function namedOwners(
       } else if (!SOV_NOUN_END.test(head)) {
         // "お客様によくある質問": the words before it can belong to the name of the section
         const often = /^よく/.test(pieces[at(next[2])]?.text ?? '');
-        if (isObject(object))
+        const place = head.replace(SOV_PLACE_IN, '');
+        if (isObject(object) || (isSite(object) && !SITE_AREA.test(place)))
           list(
-            head.replace(SOV_PLACE_IN, '').replace(LIST_END, (x, f) => (isList(f) ? '' : x)),
+            place.replace(LIST_END, (x, f) => (isList(f) ? '' : x)),
             !often,
           );
         else if (isSite(object)) push('', head, false);
@@ -3228,7 +3302,7 @@ const SOV_LISTED = /(?:と|や|および|及び|または|・|、|[와과,]|이?
 const SOV_ONE_OF = /(?:(?:最[初後]|目|前|次)の|번째|첫|마지막|다음)\s*$/;
 const EN_OWNS = new RegExp(`^(?:['’]s?)?(?:\\s+${EN_SECTION_NOUN}(?:['’]s)?)?\\s+${F}`, 'i');
 const EN_OF = new RegExp(
-  `${F}\\s+(?:of|in|on|for|from)\\s+(?:${EN_OWNER_DET}\\s+)?(?:${EN_SECTION_NOUN}\\s+)?$`,
+  `${F}\\s+(?:of|in|on|for|from|behind)\\s+(?:${EN_OWNER_DET}\\s+)?(?:${EN_SECTION_NOUN}\\s+)?$`,
   'i',
 );
 const EN_ACTED = new RegExp(
@@ -4656,6 +4730,9 @@ const PUT_PARTS: readonly (FieldKind | 'cta' | 'url')[] = [...OWNED_PARTS, 'scen
 /** A section has one of each of these. "It needs a new heading" replaces the one that is there */
 const ONE_EACH: readonly (FieldKind | 'cta' | 'url')[] = ['heading', 'subheading', 'body', 'scene'];
 
+/** Fields that get more of what they hold ("Give the menu a new item"). The others get a new look or wording */
+const HOLDS_PARTS: readonly (FieldKind | 'cta' | 'url')[] = ['navigation', 'items', 'form'];
+
 /** Where an English request starts: a clause, "please", "and", "could you", "we should", "to", "don't" */
 const EN_REQUEST_START = `(?<=(?:^|[.;:!?,\\n]|\\b(?:please|kindly|maybe|perhaps|and|then|also|just|now|not|never|let['’]?s|(?:can|could|would|should|will|must)\\s+(?:you|we|i)|(?:you|we|i)\\s+(?:can|could|should|will|must))|n['’]t)\\s*)`;
 const EN_TO_DO = `(?<=\\b(?:like|love|want|need|have|sure|remember|forget|try|go|nice|good|great|helpful|better)\\s+(?:(?:you|us)\\s+)?to\\s+)`;
@@ -4674,7 +4751,7 @@ const EN_NOBODY =
 const EN_MADE = `(?=${EN_CALLED}\\s*(?:$|[.,;!?\\n]|(?:${EN_PREP}|onto|below|above|that|which|saying|linking|leading|pointing|called|named|titled|label+ed|and|or|please)\\b))`;
 /** A comparison can be about the part that is there ("a bigger button", "an item in the list longer") */
 const EN_COMPARED =
-  /\b(?:less|fewer|shorter|longer|bigger|larger|smaller|better|nicer|cleaner|simpler|brighter|darker|lighter|bolder|clearer|stronger|softer|wider|narrower|taller|higher|lower|warmer|cooler|calmer|sharper|smoother|friendlier|different|to\s+be(?!\s+added)|more\s+(?!(?:new|items?|buttons?|images?)\b)[a-z]+)\b/i;
+  /\b(?:less|fewer|shorter|longer|bigger|larger|smaller|better|nicer|cleaner|simpler|brighter|darker|lighter|bolder|clearer|stronger|softer|slower|faster|quicker|gentler|wider|narrower|taller|higher|lower|warmer|cooler|calmer|sharper|smoother|friendlier|different|to\s+be(?!\s+added)|more\s+(?!(?:new|items?|buttons?|images?)\b)[a-z]+)\b/i;
 const EN_PUT_VERB =
   'put|place|include|create|build|generate|introduce|attach|embed|install|mount|stick|pop|pin|position|provide|set\\s+up|drop(?=[^.;!?\\n]*\\binto\\b)';
 /** "Put an item on the footer": a place. In "Add an item on the environment", "on" says what the item is about */
@@ -4732,9 +4809,14 @@ const EN_PUT_PASSIVE = new RegExp(
 );
 const EN_GETS =
   "(?:(?:(?:should|must|could|can|ought\\s+to|needs?\\s+to|has\\s+to|have\\s+to)\\s+(?:also\\s+)?(?:have|get|contain|include|show|feature|display)|(?:also\\s+)?(?:needs?|wants?|requires?|lacks?|gets?|could\\s+use|is\\s+missing|(?:would|['’]d)\\s+(?:like|love)))\\s+)";
+/** No verb stands between the two in "give the hero button a stronger label". What is given has an article, or ends the clause */
+const EN_GIVEN = `(?=${EN_COUNTED}\\s|${NAME_MARK}|${EN_WORDS_OF_PART}${F}\\s*(?:$|[.,;:!?\\n]|(?:and|or|too|as|please)\\b))`;
 /** "Give the footer a button", "The footer needs a button": the same as "add a button to the footer" */
 const EN_RECEIVES: RegExp[] = [
-  new RegExp(`${EN_REQUEST_START}give\\s+${EN_RECEIVER}(${EN_NEW_PART}${EN_CALLED})`, 'gi'),
+  new RegExp(
+    `${EN_REQUEST_START}give\\s+${EN_RECEIVER}${EN_GIVEN}(${EN_NEW_PART}${EN_CALLED})`,
+    'gi',
+  ),
   new RegExp(
     `(?<=(?:^|[.;:!?,\\n]|\\b(?:and|but|so|then|also|please))\\s*)${EN_RECEIVER}${EN_GETS}(${EN_NEW_PART}${EN_CALLED})(?!\\s+(?:to\\s+be\\s+)?added\\b)`,
     'gi',
@@ -4800,8 +4882,19 @@ const sovClause = (before: string): string => {
 const SOV_KNOWN_PLACE = new RegExp(
   `\uE000([A-Z])(\\d+)\uE001\\s*(?:(?:(?:の|という|의|이?라는)\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:(?:の|의)?\\s*(?:中|なか|内|ところ|欄|枠|一覧|안|속)\\s*)?$`,
 );
+/** "特長の下", "below the hero" */
+const SOV_BESIDE = /\uE000P\d+\uE001[^\uE000]*$/;
+const EN_BESIDE =
+  /\uE000P\d+\uE001|\b(?:behind|under|underneath|below|beneath|above|beside|between|next\s+to)\b/i;
 
-type PutPlace = 'name' | 'field' | 'other';
+/** The thing that a place is next to, or one of the two it is between ("特長と本文の間") */
+const BESIDE_OR_BETWEEN = new RegExp(
+  `\uE000P\\d+\uE001|${ANY_MARK}(?=\\s*(?:の?\\s*${SOV_SECTION_NOUN})?\\s*(?:の|의)?\\s*(?:間|あいだ|사이))|(?<=\\bbetween\\s+(?:${EN_OWNER_DET}\\s+)?)${ANY_MARK}`,
+  'gi',
+);
+
+/** `beside`: next to, above, below or behind something */
+type PutPlace = 'name' | 'field' | 'beside' | 'other';
 /** Reads what a clause puts, and where */
 function putReader(pieces: Piece[]) {
   const fieldAt = (m: string) => {
@@ -4815,14 +4908,14 @@ function putReader(pieces: Piece[]) {
   /** "照明を付けて", "Create an animation": a setting of the 3D scene, that is switched on. Only the scene itself is a part to add */
   const isSetting = (m: string) =>
     fieldAt(m) === 'scene' && !/3d|立体|scene/i.test(pieces[Number(/\d+/.exec(m)![0])]!.text);
-  /** The menu, the colors, the 3D scene: only next to a section it matters which verb puts them there */
+  /** The menu, the colors, the 3D scene: only with a place that is named it matters which verb puts them there */
   const isSite = (m: string) => {
     const field = fieldAt(m);
     return SITE_FIELDS.includes(field as FieldKind);
   };
   /** The last word of a place that the vocabulary knows */
   const known = (kind: string, m: string): PutPlace => {
-    if (kind === 'P') return 'other';
+    if (kind === 'P') return 'beside';
     const field = kind === 'F' ? fieldAt(m) : null;
     return field && WORDED.includes(field) ? 'field' : 'name';
   };
@@ -4830,6 +4923,7 @@ function putReader(pieces: Piece[]) {
   const sovPlace = (head: string, lang: 'ja' | 'ko'): PutPlace => {
     const m = SOV_KNOWN_PLACE.exec(head);
     if (m) return known(m[1]!, m[0]);
+    if (SOV_BESIDE.test(head)) return 'beside';
     return SOV_NOUN_END.test(head) || sovOwner(head, lang)?.sure ? 'name' : 'other';
   };
   /** The places of a clause up to its object (`dest`: the one behind the object), the nearest one to the verb first */
@@ -4861,6 +4955,8 @@ function putReader(pieces: Piece[]) {
 /** The rest of an English clause from `at`, and what stands before it */
 const enRest = (s: string, at: number) => /^[^.;!?\n]*/.exec(s.slice(at))![0];
 const enBefore = (s: string, at: number) => /[^.;!?\n]*$/.exec(s.slice(0, at))![0];
+/** "ナビゲーションの項目": the thing that the object belongs to */
+const SOV_OWNED = new RegExp(`(${F})\\s*(?:の|의)?\\s*$`);
 /** "見出しに「…」を": the text is for the field right before it */
 const SOV_FIELD_BEFORE = new RegExp(`${F}\\s*(?:は|を|も|が|:|[은는을를도이가])?\\s*$`);
 
@@ -4890,8 +4986,10 @@ function putsAsAdds(said: string, pieces: Piece[]): string {
         const where = heads.map((head) => sovPlace(head, lang));
         const wording = object[1] !== 'F';
         if (wording && (where[0] === 'field' || SOV_FIELD_BEFORE.test(before))) return m;
-        const named = where.includes('name');
-        if (!wording && !isPart(object) && !(isSite(object) && named)) return m;
+        // "見出しの後ろに暗い背景を置いて" isn't about the background of the whole site. "ナビゲーションの項目" is the menu
+        const site = isSite(object) || isSite(SOV_OWNED.exec(before)?.[1] ?? object);
+        const named = site ? where.some((x) => x !== 'other') : where.includes('name');
+        if (!wording && !isPart(object) && !(site && named)) return m;
         if (!named && isSetting(object)) return m;
         const isNew = {
           make: true,
@@ -4916,7 +5014,9 @@ function enPutsAsAdds(said: string, pieces: Piece[]): string {
     const after = enRest(all, all.indexOf(mark, at) + mark.length);
     const where = enPlace(after) ?? enPlace(enBefore(all, at));
     if (mark[1] === 'F')
-      return where === 'name' ? isPart(mark) || isSite(mark) : isPart(mark) && !isSetting(mark);
+      return isSite(mark) && ((where && where !== 'other') || EN_BESIDE.test(after))
+        ? true
+        : isPart(mark) && (where === 'name' || !isSetting(mark));
     // 'Use "…" for the button'
     const field = EN_FOR_FIELD.exec(after)?.[1];
     if (where === 'field' || (field && WORDED.includes(fieldAt(field)!))) return false;
@@ -4924,7 +5024,8 @@ function enPutsAsAdds(said: string, pieces: Piece[]): string {
   };
   /** What is wanted can be a change of what is there: "a bigger button", "a new heading" */
   const changes = (counts: string, mark: string, text: string): boolean =>
-    EN_COMPARED.test(words(text)) || (ONE_EACH.includes(fieldAt(mark)!) && /\bnew\b/i.test(counts));
+    EN_COMPARED.test(words(text)) ||
+    (ONE_EACH.includes(fieldAt(mark)!) && /\b(?:new|fresh)\b/i.test(`${counts} ${words(text)}`));
   let s = said.replace(EN_ARRANGED, (m: string) => {
     const { text } = pieces[Number(/\d+/.exec(m)![0])]!;
     return /^position$/i.test(text) ? text : m;
@@ -4937,8 +5038,9 @@ function enPutsAsAdds(said: string, pieces: Piece[]): string {
         return m;
       const nobody = EN_NOBODY.test(to);
       if (nobody && !isPart(mark) && !wording) return m;
-      // "Give the features section a shorter heading": the one that is there changes
-      if (changes(counts, mark, part))
+      // "Give the features section a shorter heading", "Give the 3D scene a dark background": the one that is there changes
+      const ofField = field && !HOLDS_PARTS.includes(fieldAt(field)!);
+      if (changes(counts, mark, part) || ofField)
         return nobody ? m : `change ${part.replace(/^an?\s/i, 'the ')} of ${to.trim()}`;
       return nobody ? `add ${part}` : `add ${part} to ${to.trim()}`;
     });
@@ -5154,12 +5256,61 @@ const COMPOSE: { owner: string[]; attr: string[]; keep: 'owner'; reorder?: boole
   { owner: ['navigation'], attr: ['items'], keep: 'owner' },
   { owner: ['form'], attr: ['items'], keep: 'owner' },
 ];
+/**
+ * The colors and the place of the 3D scene are its own ("3Dの背景を白に", "the color of the 3D model"): the colors of the site and the order
+ * of the sections stay. In what is kept, the word for the color stays: it also stands for the colors of the scene
+ */
+const SCENE_ATTR = ['theme', 'layout'];
+/** Words of a noun, without a particle that makes them another thing ("3Dと背景") or another action ("3Dを目立たせて背景を") */
+const JA_THING =
+  '(?!風|っぽ|感|的|調|みたい|より|ほど|以外|ため|よう|ほか|他|[上下左右前横隣])[^のをとやもがにはでへて、,・\\s가-힣a-z]{0,6}';
+const KO_THING =
+  '(?!및|또는|혹은|처럼|보다|대신|없이|느낌|풍|같은|스타일|아래|위|옆)(?![가-힣]*(?:고|며|[하되이라]면|게|록|로|도|을|를|와|[^효\\s]과|나|에)\\s)[가-힣]{1,6}\\s+';
+/** What stands between the 3D scene and its color, its background or its place */
+const SCENE_HAS = new RegExp(
+  `^(?:${[
+    // "3Dシーンのモデルの(色)", "3Dでは、(背景)"
+    `${JA_THING}(?:の${JA_THING}){0,3}(?:(?:は|で|では)?[、,]?\\s*)`,
+    // "3D 모델의 (색)", "3D에서 (배경)"
+    `(?:의|은|는|에서|에서는)?,?\\s*(?:${KO_THING}){0,3}`,
+    // "the 3D model's (color)", "give the 3D scene a new (position)"
+    "(?:['’]s)?\\s+(?:(?!(?:and|or|plus|with|but)\\b)[a-z]+(?:['’]s)?\\s+)?",
+    '\\s+(?:[a-z]+\\s+)?an?\\s+(?:[a-z]+\\s+){0,2}',
+  ].join('|')})$`,
+  'i',
+);
+/** "3Dに白い背景を追加して": what is put in the scene. "3Dに合う色を": what the scene is only compared with */
+const PUT_IN_SCENE = new RegExp(
+  `^(?:${JA_THING}(?:の${JA_THING}){0,3}に(?!\\s*(?:合|あ[うっわ]|似|揃|そろ|調和|なじ|馴染|ぴったり|ふさわし|近|映え))|\\s*(?:${KO_THING}){0,2}[가-힣]{0,6}에(?!\\s*(?:맞|어울|비슷|가까|걸맞)))[^とや、。]{0,12}$`,
+);
+const IS_PUT =
+  /^(?:\s*(?:の|의)?\s*\uE000F\d+\uE001)*\s*(?:を|も|[을를도])?\s*(?:追加|加え|足し|入れ|付け|つけ|置|敷|使|추가|더하|더해|넣|사용)/;
+/** "In the 3D scene, change the (background)" */
+const EN_IN_SCENE = new RegExp(
+  `^\\s*(?:please\\s+)?(?:in|on|for|within|inside|behind)\\s+(?:(?:the|this|our|your)\\s+)?(?:${F}\\s*)+(?:[a-z]+)?\\s*,\\s*(?:[a-z]+\\s+){1,3}(?:the|its|an?)\\s+(?:[a-z]+\\s+){0,2}$`,
+  'i',
+);
+const ATTR_OF_SCENE =
+  /^\s+(?:of|in|on|for|behind)\s+(?:(?:the|this|our|its|your)\s+)?(\uE000[FP](\d+)\uE001)/i;
+/** "Change it to a 3D design", "3Dデザインに変えて": the way the site shall look */
+const LOOKS_3D = /\ban?\s+$/i;
+const NEW_LOOK = /^\s*(?:(?:に|へ)\s*(?:変|し[てた]|する|切り替|リニューアル)|(?:으로|로)\s)/;
+/** "Change the site colors for the 3D scene": these have another owner */
+const ATTR_OF_SITE = /\b(?:site|website|page|homepage|brand)(?:['’]s)?\s+$/i;
+/** What stands before a clause: the same phrase, or a phrase of its own with a comma and no verb ("3Dでは、", "In the 3D scene,") */
+function leadOf(units: Unit[], u: Unit): string {
+  const last = units[units.indexOf(u) - 1];
+  const phrase = last && (last.pol === null || last.predText !== undefined);
+  return u.lead ?? (phrase ? `${last.text}, ` : '');
+}
 function termsIn(
   text: string,
   pieces: Piece[],
   compareFrom?: number,
   reorder?: Set<FieldKind>,
   skip?: Set<number>,
+  /** For a clause that changes something: the text ahead of it ("3Dのモデルの / 色を赤に"), and the fields it means in the 3D scene */
+  change?: { lead: string; ofScene: Set<FieldKind> },
 ): Term[] {
   const found = [...text.matchAll(MARK)].filter(
     (m) =>
@@ -5174,19 +5325,48 @@ function termsIn(
     return t?.k === 'F' ? t.field : undefined;
   };
   const drop = new Set<number>();
+  /** The words that belong to the 3D scene, with its mark ("3Dの背景の色": the color belongs to it through the background) */
+  const ofScene = new Map<RegExpMatchArray, RegExpMatchArray>();
+  const isScene = (m: RegExpMatchArray | undefined) => {
+    const t = m && pieces[Number(m[2])]!.term;
+    return t?.k === 'F' && t.field === 'scene';
+  };
+  for (const m of change ? found : []) {
+    if (m[1] !== 'F' || !SCENE_ATTR.includes(fieldAt(m) ?? '')) continue;
+    const said = change!.lead + text.slice(0, m.index);
+    const rest = text.slice(m.index! + m[0].length);
+    const last = [...said.matchAll(MARK)].at(-1);
+    const chain = [...ofScene].find(([x]) => x[2] === last?.[2])?.[1];
+    const looks = !!last && LOOKS_3D.test(said.slice(0, last.index));
+    const before = NEW_LOOK.test(rest) || looks ? undefined : isScene(last) ? last : chain;
+    const between = last ? said.slice(last.index + last[0].length) : '';
+    const next = ATTR_OF_SITE.test(said) ? null : ATTR_OF_SCENE.exec(rest);
+    if (
+      before &&
+      (SCENE_HAS.test(between) ||
+        EN_IN_SCENE.test(said) ||
+        (PUT_IN_SCENE.test(between) && IS_PUT.test(rest)))
+    )
+      ofScene.set(m, before);
+    else if (next && isScene(next)) ofScene.set(m, next);
+  }
+  for (const m of ofScene.keys()) change!.ofScene.add(fieldAt(m) as FieldKind);
   found.forEach((m, i) => {
     const next = found[i + 1];
     if (!next || m[1] !== 'F' || next[1] !== 'F') return;
     const between = text.slice(m.index! + m[0].length, next.index!);
-    if (!/^\s*(?:'s|の|의)?\s*$/.test(between)) return;
     const [a, b] = [fieldAt(m), fieldAt(next)];
+    if (ofScene.has(m) || ofScene.has(next)) return;
+    if (!/^\s*(?:'s|の|의)?\s*$/.test(between)) return;
     const rule = COMPOSE.find((r) => r.owner.includes(a ?? '') && r.attr.includes(b ?? ''));
     if (rule) {
       drop.add(i + 1);
       if (rule.reorder) reorder?.add(a as FieldKind);
     } else drop.add(i);
   });
-  const terms = found.filter((_m, i) => !drop.has(i)).map((m) => pieces[Number(m[2])]!.term!);
+  const terms = found
+    .filter((_m, i) => !drop.has(i))
+    .map((m) => pieces[Number((ofScene.get(m) ?? m)[2])]!.term!);
   // 同じ節にメニューと一覧の項目の言葉があり、一覧を持つ部品を名指ししていない（「メニューに製品のページの項目を追加」）：
   // 項目はメニューの項目（一覧の項目にしない）
   const has = (f: string) => terms.some((t) => t.k === 'F' && t.field === f);
