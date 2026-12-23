@@ -2035,8 +2035,10 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         const first = strong(DEST_FIRST);
         const last = strong(DEST_LAST);
         const at = placeOf(`${u.place ?? ''} ${u.text}`, u.lang ?? 'ja');
-        // "イベントの後に一番上に": the top is said, whatever stands next to it, but not in "最後から2番目に". "上に" alone is a direction
-        const top = first !== last && !SOME_ORDINAL.test(at.unclear ?? '');
+        // "イベントの後に一番上に": the top is said, whatever stands next to it, but not in "最後から2番目に". "show it first" says the top
+        // as well, although the word is a number. "上に" alone is a direction
+        const unclear = at.unclear ?? '';
+        const top = first !== last && (/^first$/i.test(unclear) || !SOME_ORDINAL.test(unclear));
         if (at.unclear && !top && !/^[\s、,をはも]*[上下]/.test(at.unclear))
           unclearPlace ??= at.unclear;
         else if (first !== last) destination = first ? 'first' : 'last';

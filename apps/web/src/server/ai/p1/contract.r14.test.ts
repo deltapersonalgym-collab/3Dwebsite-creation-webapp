@@ -1702,6 +1702,7 @@ describe('P1-C-010: a place that is counted from the top', () => {
       'to the 100th place',
       'in the eleventh place',
       'to the twenty-first place',
+      'to first or second place',
       'second from the bottom',
       'second from the end',
       'in second or third place',
@@ -1762,5 +1763,32 @@ describe('P1-C-010: a place that is counted from the top', () => {
       ['ko', '특징 섹션을 옮겨 주세요'],
     ] as const)
       for (const index of [0, 2, 3]) await accepts(page({}), t, ON_PAGE, [move(index)], l);
+  });
+
+  /** "first" is the top and a number at once: alone it is the top, next to another number it is no known place (above) */
+  it.each([
+    ['ja', '特長の部品を最初に移動して', 'top'],
+    ['ja', '特長の部品を最後に移動して', 'bottom'],
+    ['ja', 'スマホでは特長を一番上に表示して', 'top'],
+    ['ja', 'スマホでは特長を一番下に表示して', 'bottom'],
+    ['en', 'Move the features section first', 'top'],
+    ['en', 'Move the features section last', 'bottom'],
+    ['en', 'Show the features section first', 'top'],
+    ['en', 'On mobile, show the features section first', 'top'],
+    ['ko', '특징 섹션을 맨 처음으로 옮겨 주세요', 'top'],
+    ['ko', '모바일에서는 특징을 맨 위에 보여 주세요', 'top'],
+    ['ko', '모바일에서는 특징을 맨 아래에 보여 주세요', 'bottom'],
+  ] as const)('%s: "%s" is the %s', (l, t, end) => {
+    const d = page({});
+    const at = (to: 'top' | 'bottom') =>
+      /スマホ|mobile|모바일/.test(t)
+        ? [place(FEAT, 'mobile', to === 'top' ? -1 : 1)]
+        : [{ op: 'move_section', pageId: HOME, sectionId: FEAT, toIndex: to === 'top' ? 0 : 3 }];
+    for (const scope of [ON_PAGE, on(FEAT), null]) {
+      const r = decide(d, t, scope, l);
+      if (asked(r)) throw new Error(`${scope}: ${r.reason}`);
+      expect(saved(r.contract, d, at(end))).toBe(true);
+      expect(saved(r.contract, d, at(end === 'top' ? 'bottom' : 'top'))).toBe(false);
+    }
   });
 });
