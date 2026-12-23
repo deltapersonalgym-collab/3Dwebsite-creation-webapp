@@ -354,6 +354,7 @@ export const content = defineMessages({
       },
       place: {
         logo: 'ロゴ',
+        icon: 'サイトのアイコン',
         model: '3Dモデル',
         poster: '3Dの代わりの画像',
         object: '3Dに置いたもの',
@@ -726,6 +727,7 @@ export const content = defineMessages({
       },
       place: {
         logo: 'Logo',
+        icon: 'Site icon',
         model: '3D model',
         poster: 'Substitute image for the 3D scene',
         object: 'Object in the 3D scene',
@@ -1088,6 +1090,7 @@ export const content = defineMessages({
       },
       place: {
         logo: '로고',
+        icon: '사이트 아이콘',
         model: '3D 모델',
         poster: '3D 대체 이미지',
         object: '3D에 놓은 것',

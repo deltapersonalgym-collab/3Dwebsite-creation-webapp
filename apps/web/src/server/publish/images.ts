@@ -15,7 +15,7 @@ import type { ObjectStorage } from '../storage';
 export const IMAGE_VARIANT_WIDTHS = [480, 800, 1200, 1600] as const;
 const RESIZABLE = new Set(['image/jpeg', 'image/png', 'image/webp']);
 /** 展開後の画素数の上限（1億画素。1億画素を超える写真は版を作らずに元のまま） */
-const MAX_INPUT_PIXELS = 100_000_000;
+export const MAX_INPUT_PIXELS = 100_000_000;
 const INDEX_VERSION = 1;
 
 export interface ImageVariantFile {

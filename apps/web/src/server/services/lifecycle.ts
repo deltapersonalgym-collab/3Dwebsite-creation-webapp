@@ -77,6 +77,7 @@ export async function orgObjectKeys(tx: Tx, orgId: string): Promise<string[]> {
     const files = [
       ...Object.values(m.pages ?? {}),
       m.notFound,
+      ...Object.values(m.notFoundIn ?? {}),
       ...Object.values((m as { files?: Record<string, { key: string }> }).files ?? {}),
     ];
     for (const f of files) {

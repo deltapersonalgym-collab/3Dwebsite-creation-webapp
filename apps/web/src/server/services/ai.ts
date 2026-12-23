@@ -1254,18 +1254,18 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
         return { status: 'refused' };
       }
 
-      // ブランドが固定されたサイトでは、色・書体・ロゴの変更を外して残りを保存する（M09）
+      // ブランドが固定されたサイトでは、色・書体・ロゴ・アイコンの変更を外して残りを保存する（M09）
       if (brandLocked) {
         const kept = withoutBrandChanges(outcome.ops);
         if (kept.removed) {
           outcome.notes.push(
-            'ブランド（色・書体・ロゴ）は固定されているため、その部分は変更しませんでした',
+            'ブランド（色・書体・ロゴ・アイコン）は固定されているため、その部分は変更しませんでした',
           );
           if (kept.ops.length === 0) {
             await finish(db, run, used, {
               status: 'refused',
               summary:
-                'このサイトのブランド（色・書体・ロゴ）は固定されているため、変更しませんでした。変更するには、管理者が固定を解除してください',
+                'このサイトのブランド（色・書体・ロゴ・アイコン）は固定されているため、変更しませんでした。変更するには、管理者が固定を解除してください',
               finishedAt: new Date(),
             });
             return { status: 'refused' };
@@ -1406,9 +1406,9 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
   };
 }
 
-const BRAND_KEYS = ['colors', 'typography', 'logo'] as const;
+const BRAND_KEYS = ['colors', 'typography', 'logo', 'icon'] as const;
 
-/** テーマの変更から、ブランド（色・書体・ロゴ）の部分を外す（ブランドの固定中の AI の結果に使う） */
+/** テーマの変更から、ブランド（色・書体・ロゴ・アイコン）の部分を外す（ブランドの固定中の AI の結果に使う） */
 export function withoutBrandChanges(ops: EditOp[]): { ops: EditOp[]; removed: boolean } {
   let removed = false;
   const out: EditOp[] = [];

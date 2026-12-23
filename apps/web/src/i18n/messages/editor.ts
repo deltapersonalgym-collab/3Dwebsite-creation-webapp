@@ -20,7 +20,7 @@ export const editor = defineMessages({
       },
     },
     theme: {
-      brand: 'ブランド（色・書体・ロゴ）',
+      brand: 'ブランド（色・書体・ロゴ・アイコン）',
       colors: '色',
       color: {
         primary: '主色',
@@ -59,7 +59,7 @@ export const editor = defineMessages({
         regular: '標準',
         airy: 'ゆったり',
       },
-      logo: 'ロゴ',
+      logo: 'ロゴとアイコン',
     },
     ai: {
       ask: 'AIに依頼',
@@ -130,7 +130,7 @@ export const editor = defineMessages({
       },
     },
     theme: {
-      brand: 'Brand (colors, fonts, logo)',
+      brand: 'Brand (colors, fonts, logo, icon)',
       colors: 'Colors',
       color: {
         primary: 'Primary',
@@ -169,7 +169,7 @@ export const editor = defineMessages({
         regular: 'Regular',
         airy: 'Airy',
       },
-      logo: 'Logo',
+      logo: 'Logo and icon',
     },
     ai: {
       ask: 'Ask AI',
@@ -241,7 +241,7 @@ export const editor = defineMessages({
       },
     },
     theme: {
-      brand: '브랜드(색상·글꼴·로고)',
+      brand: '브랜드(색상·글꼴·로고·아이콘)',
       colors: '색상',
       color: {
         primary: '주 색상',
@@ -280,7 +280,7 @@ export const editor = defineMessages({
         regular: '표준',
         airy: '넉넉하게',
       },
-      logo: '로고',
+      logo: '로고와 아이콘',
     },
     ai: {
       ask: 'AI에 요청',

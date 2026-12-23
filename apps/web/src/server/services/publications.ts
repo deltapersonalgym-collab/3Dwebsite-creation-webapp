@@ -574,6 +574,7 @@ async function missingFiles(storage: ObjectStorage, manifest: PublicationManifes
   const keys = [
     ...Object.values(manifest.pages).map((f) => f.key),
     manifest.notFound.key,
+    ...Object.values(manifest.notFoundIn ?? {}).map((f) => f.key),
     ...Object.values(manifest.files).map((f) => f.key),
   ];
   const missing: string[] = [];

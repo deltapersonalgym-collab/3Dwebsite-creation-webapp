@@ -84,6 +84,7 @@ export const PATH_LABELS: Record<string, string> = {
   'typography.headingScale': '見出しの大きさ',
   'typography.headingTracking': '見出しの字間',
   logo: 'ロゴ',
+  icon: 'サイトのアイコン',
   radius: '角丸',
   spacing: '余白',
   'motion.rotateSpeed': '回転速度',

@@ -1524,6 +1524,58 @@ span.vx-twisty {
 }
 
 /* ---- design ---- */
+/* The icon as a browser shows it: a tab in a light window, and one in a dark window */
+.vx-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: clip;
+  border-radius: var(--vx-radius-s);
+}
+.vx-tabs__bar {
+  min-width: 0;
+  padding: 6px 8px 0;
+  color: #1f1f1f;
+  background: #d3d6db;
+}
+.vx-tabs__bar[data-tone='dark'] {
+  color: #e6e6e6;
+  background: #1d1d1f;
+}
+.vx-tabs__tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding-inline: 7px;
+  background: #fff;
+  border-radius: 7px 7px 0 0;
+  font-size: 11px;
+}
+.vx-tabs__bar[data-tone='dark'] .vx-tabs__tab {
+  background: #3b3b3e;
+}
+.vx-tabs__tab > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vx-siteicon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 22%;
+  line-height: 1;
+}
+img.vx-siteicon {
+  border-radius: 0;
+  object-fit: contain;
+}
+.vx-siteicon__dot {
+  width: 36%;
+  height: 36%;
+  background: currentcolor;
+  border-radius: 50%;
+}
 .vx-palettes {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

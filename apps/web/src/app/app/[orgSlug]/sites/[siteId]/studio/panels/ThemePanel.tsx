@@ -20,6 +20,7 @@ import {
 import { AssetField } from '../library';
 import { FontField } from './FontField';
 import { PALETTES } from './palettes';
+import { SiteIconField } from './SiteIcon';
 
 type Colors = Theme['colors'];
 const COLORS: (keyof Colors)[] = [
@@ -169,6 +170,7 @@ export function ThemePanel() {
               ])
             }
           />
+          <SiteIconField disabled={fixed} />
         </Group>
       </fieldset>
       <Group title={t('editor.theme.shape')}>
@@ -182,6 +184,7 @@ export function ThemePanel() {
         />
         <Segmented
           label={t('editor.theme.sectionSpacing')}
+          stacked
           value={theme.spacing}
           options={(['compact', 'regular', 'airy'] as const).map((v) => ({
             value: v,
@@ -194,7 +197,7 @@ export function ThemePanel() {
   );
 }
 
-/** Owners and admins fix colors, fonts and the logo. After that neither people nor AI change them. */
+/** Owners and admins fix colors, fonts, the logo and the icon. After that neither people nor AI change them. */
 function BrandLock() {
   const t = useT();
   const s = useStudio();

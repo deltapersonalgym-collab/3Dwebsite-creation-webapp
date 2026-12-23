@@ -322,7 +322,7 @@ export const sites = pgTable(
       .default({ mode: 'off' }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
-    /** ブランド（色・書体・ロゴ）の固定（M09）。固定中は手動・AI・復元のどれでも変更しない */
+    /** ブランド（色・書体・ロゴ・アイコン）の固定（M09）。固定中は手動・AI・復元のどれでも変更しない */
     brandLockedAt: timestamp('brand_locked_at', { withTimezone: true }),
     brandLockedBy: uuid('brand_locked_by').references(() => users.id, { onDelete: 'set null' }),
     ...timestamps,
@@ -808,6 +808,8 @@ export interface PublicationManifest {
     }
   >;
   notFound: PublicationFile;
+  /** The same in the additional languages, by language. Publications from before 2026-12-23 have only the one above */
+  notFoundIn?: Partial<Record<'ja' | 'en' | 'ko', PublicationFile>>;
   /**
    * 旧URL（先頭の / なし） → 転送先。既定の言語は「ページID」、追加の言語は「言語:ページID」（M06・P0）
    * redirectsVersion が 2 未満（記録なし）の公開版の言語なしの値は、以前の書き手のもの（seo.ts の parseRedirect）
@@ -823,6 +825,8 @@ export interface PublicationManifest {
   extensionBlocks?: Record<string, PublishedExtensionBlock>;
   /** /_m/ 以下の配信パス → 素材・実行ファイル */
   files: Record<string, PublicationFile>;
+  /** Which of these files is the icon of the site, for browsers that ask for /favicon.ico */
+  icon?: string;
   revisionNumber: number;
   builtAt: string;
   rendererVersion: string;

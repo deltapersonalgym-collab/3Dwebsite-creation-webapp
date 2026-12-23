@@ -486,6 +486,7 @@ export function Segmented<T extends string>({
   onChange,
   disabled,
   bare,
+  stacked,
   onReset,
   className = '',
 }: {
@@ -496,6 +497,8 @@ export function Segmented<T extends string>({
   disabled?: boolean;
   /** Without the row around it. */
   bare?: boolean;
+  /** The label goes above. Three words have no room beside one. */
+  stacked?: boolean;
   onReset?: () => void;
   className?: string;
 }) {
@@ -537,7 +540,7 @@ export function Segmented<T extends string>({
   return bare ? (
     group
   ) : (
-    <Row label={label} onReset={onReset}>
+    <Row label={label} stacked={stacked} onReset={onReset}>
       {group}
     </Row>
   );

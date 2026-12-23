@@ -48,6 +48,7 @@ interface Detail {
 /** The server names the places in Japanese */
 const PLACES: Record<string, MessageKey> = {
   ロゴ: 'content.assets.place.logo',
+  サイトのアイコン: 'content.assets.place.icon',
   '3Dモデル': 'content.assets.place.model',
   '3Dの代替画像': 'content.assets.place.poster',
   '3Dの物': 'content.assets.place.object',

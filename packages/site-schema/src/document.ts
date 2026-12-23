@@ -511,6 +511,8 @@ export const Theme = z.object({
     headingTracking: z.number().min(-0.08).max(0.2).optional(),
   }),
   logo: AssetRef.optional(),
+  /** What browsers show next to the name of the site. Without one it is the first letter of the name. */
+  icon: AssetRef.optional(),
   radius: z.number().int().min(0).max(32),
   spacing: z.enum(['compact', 'regular', 'airy']),
 });

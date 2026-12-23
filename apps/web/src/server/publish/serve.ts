@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
+import { negotiateUiLocale } from '@/i18n/locales';
 import {
   handleCollect,
   MEASURE_SCRIPT,
@@ -325,9 +326,46 @@ const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** 運営側の簡単な案内ページ（サイトが見つからない・未公開・一時障害） */
-function notice(status: number, title: string, body: string, extra: Record<string, string> = {}) {
+/** Pages of our own, for a visitor whose site we cannot show. We do not know its language, but that of the visitor */
+const NOTICES = {
+  bad_host: {
+    status: 400,
+    ja: ['ホスト名が不正です', 'アドレスをご確認ください。'],
+    en: ['This address is not valid', 'Please check the address.'],
+    ko: ['주소가 올바르지 않습니다', '주소를 확인해 주세요.'],
+  },
+  unknown_site: {
+    status: 404,
+    ja: ['サイトが見つかりません', 'アドレスが正しいかご確認ください。'],
+    en: ['Site not found', 'Please check that the address is correct.'],
+    ko: ['사이트를 찾을 수 없습니다', '주소가 맞는지 확인해 주세요.'],
+  },
+  not_published: {
+    status: 404,
+    ja: ['このサイトはまだ公開されていません', '公開までしばらくお待ちください。'],
+    en: ['This site is not published yet', 'Please come back later.'],
+    ko: ['이 사이트는 아직 공개되지 않았습니다', '공개될 때까지 기다려 주세요.'],
+  },
+  stopped: {
+    status: 410,
+    ja: ['このサイトは公開を終了しました', 'ご覧いただきありがとうございました。'],
+    en: ['This site is no longer published', 'Thank you for visiting.'],
+    ko: ['이 사이트는 공개가 종료되었습니다', '방문해 주셔서 감사합니다.'],
+  },
+  unavailable: {
+    status: 503,
+    ja: ['一時的に表示できません', 'しばらくしてから、もう一度お試しください。'],
+    en: ['This page is temporarily unavailable', 'Please try again in a few minutes.'],
+    ko: ['일시적으로 표시할 수 없습니다', '잠시 후 다시 시도해 주세요.'],
+  },
+} as const;
+
+function notice(req: Request, why: keyof typeof NOTICES, extra: Record<string, string> = {}) {
+  const lang = negotiateUiLocale(req.headers.get('accept-language'));
+  const { status } = NOTICES[why];
+  const [title, body] = NOTICES[why][lang];
   const html =
-    `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">` +
+    `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>` +
     `<style>body{font-family:system-ui,sans-serif;margin:0;padding:15vh 24px;color:#1c1f23;background:#f7f7f5;text-align:center;line-height:1.8}h1{font-size:1.4rem}</style>` +
@@ -379,7 +417,7 @@ export async function serveSite(
   deps: ServeDeps = defaultServeDeps(),
 ): Promise<Response> {
   const host = normalizeHost(rawHost);
-  if (!host) return notice(400, 'ホスト名が不正です', 'アドレスをご確認ください。');
+  if (!host) return notice(req, 'bad_host');
   const post = req.method === 'POST' && (pathname.startsWith('/_m/f/') || pathname === '/_m/e');
   if (req.method !== 'GET' && req.method !== 'HEAD' && !post) {
     return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
@@ -390,13 +428,9 @@ export async function serveSite(
     entry = await resolveSite(host, deps);
   } catch (err) {
     log.error('serve.lookup_failed', { host, error: String(err) });
-    return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。', {
-      'retry-after': '30',
-    });
+    return notice(req, 'unavailable', { 'retry-after': '30' });
   }
-  if (!entry) {
-    return notice(404, 'サイトが見つかりません', 'アドレスが正しいかご確認ください。');
-  }
+  if (!entry) return notice(req, 'unknown_site');
 
   const scheme = requestScheme(req, deps);
   const https = scheme === 'https';
@@ -410,14 +444,10 @@ export async function serveSite(
   }
 
   // 契約の終了：ページ・フォーム・資料の配信を止める（検索結果から外れるよう 410。契約の画面の説明と同じ扱い）
-  if (entry.stopped) {
-    return notice(410, 'このサイトは公開を終了しました', 'ご覧いただきありがとうございました。');
-  }
+  if (entry.stopped) return notice(req, 'stopped');
 
   const pub = entry.publication;
-  if (!pub) {
-    return notice(404, 'このサイトはまだ公開されていません', '公開までしばらくお待ちください。');
-  }
+  if (!pub) return notice(req, 'not_published');
   const manifest = pub.manifest;
   const port = portOf(rawHost, deps);
   const search = new URL(req.url).search;
@@ -459,23 +489,26 @@ export async function serveSite(
   }
 
   // 素材・実行ファイル（内容のハッシュを含むURL。どのホスト名でも同じ内容）
-  if (pathname.startsWith('/_m/')) {
-    const file = own(manifest.files, pathname.slice('/_m/'.length));
+  // The icon stands in the head of every page, but some browsers and search engines ask for the old address
+  const favicon = pathname === '/favicon.ico';
+  if (favicon || pathname.startsWith('/_m/')) {
+    const name = favicon ? (manifest.icon ?? '') : pathname.slice('/_m/'.length);
+    const file = own(manifest.files, name);
     if (!file) return new Response('Not Found', { status: 404, headers: securityHeaders(https) });
     const etag = `"${file.etag}"`;
     const headers: Record<string, string> = {
       'content-type': file.contentType,
-      'cache-control': 'public, max-age=31536000, immutable',
+      'cache-control': favicon ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
       etag,
       ...securityHeaders(https),
-      ...(pathname.startsWith('/_m/a/') ? { 'content-security-policy': PUBLISHED_ASSET_CSP } : {}),
+      ...(name.startsWith('a/') ? { 'content-security-policy': PUBLISHED_ASSET_CSP } : {}),
     };
     if (req.headers.get('if-none-match') === etag)
       return new Response(null, { status: 304, headers });
     const body = await readFile(deps, file);
     if (!body) {
       log.error('serve.file_missing', { key: file.key, publication: pub.id });
-      return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。');
+      return notice(req, 'unavailable');
     }
     headers['content-length'] = String(body.length);
     return withBody(req, body, { status: 200, headers });
@@ -541,7 +574,7 @@ export async function serveSite(
     }
   }
 
-  const file = page ?? manifest.notFound;
+  const file = page ?? own(manifest.notFoundIn ?? {}, slug.split('/')[0]!) ?? manifest.notFound;
   const ga4 = page ? ga4MeasurementId(entry.extensions, entry.analytics) : null;
   const measure = page ? measureTag(entry.analytics, { ga4 }) : '';
   // 拡張のブロック（M07）。導入・停止・設定・署名の日が変わったら ETag も変える
@@ -589,7 +622,7 @@ export async function serveSite(
     // The browser has the page and keeps the policy it has stored with it
     if (unchanged) return new Response(null, { status: 304, headers });
     log.error('serve.file_missing', { key: file.key, publication: pub.id });
-    return notice(503, '一時的に表示できません', 'しばらくしてから、もう一度お試しください。');
+    return notice(req, 'unavailable');
   }
   // 構造化データ・og:image の絶対URLを、配信したホスト名にそろえる
   let html = body.toString('utf8').split(ORIGIN_MARK).join(origin);

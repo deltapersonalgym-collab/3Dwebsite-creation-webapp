@@ -48,7 +48,7 @@ export const errors = defineMessages({
     already_undone: 'この版はすでに取り消されています',
     undo_failed: '取り消しを適用できませんでした',
     brand_locked:
-      'このサイトのブランド（色・書体・ロゴ）は固定されています。変更するには、管理者が固定を解除してください',
+      'このサイトのブランド（色・書体・ロゴ・アイコン）は固定されています。変更するには、管理者が固定を解除してください',
     edit_invalid: '編集後のデータが検証に合格しませんでした',
     edit_not_found: '編集する対象が見つかりません。最新を読み込んでください',
     edit_forbidden_field: 'この項目はこの操作では変更できません',
@@ -195,7 +195,7 @@ export const errors = defineMessages({
     already_undone: 'This version has already been undone.',
     undo_failed: 'The undo could not be applied.',
     brand_locked:
-      'The brand (colors, fonts, logo) of this site is locked. Ask an administrator to unlock it.',
+      'The brand (colors, fonts, logo, icon) of this site is locked. Ask an administrator to unlock it.',
     edit_invalid: 'The edited content did not pass validation.',
     edit_not_found: 'The item to edit was not found. Please reload the latest version.',
     edit_forbidden_field: 'This field cannot be changed with this action.',
@@ -345,7 +345,7 @@ export const errors = defineMessages({
     already_undone: '이미 취소된 버전입니다.',
     undo_failed: '취소를 적용하지 못했습니다.',
     brand_locked:
-      '이 사이트의 브랜드(색상·글꼴·로고)는 고정되어 있습니다. 변경하려면 관리자에게 고정 해제를 요청하세요.',
+      '이 사이트의 브랜드(색상·글꼴·로고·아이콘)는 고정되어 있습니다. 변경하려면 관리자에게 고정 해제를 요청하세요.',
     edit_invalid: '편집한 내용이 검증을 통과하지 못했습니다.',
     edit_not_found: '편집할 대상을 찾을 수 없습니다. 최신 버전을 불러와 주세요.',
     edit_forbidden_field: '이 항목은 이 작업으로 변경할 수 없습니다.',

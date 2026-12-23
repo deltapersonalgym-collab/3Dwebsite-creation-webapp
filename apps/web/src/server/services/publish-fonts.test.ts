@@ -27,14 +27,14 @@ afterAll(close);
 beforeEach(() => resetServeCacheForTests());
 
 const BASE = 'sites.localhost';
-/** Counts how often a file has to be made. */
+/** Counts how often a file has to be made. The one letter of the site icon is drawn, and is no file. */
 let made = 0;
 const library: FontLibrary = fontLibrary(packageFonts());
 const fonts = async (): Promise<FontLibrary> => ({
   ...library,
-  cut: (...what) => {
-    made += 1;
-    return library.cut(...what);
+  cut: (face, letters) => {
+    if ([...letters].length > 1) made += 1;
+    return library.cut(face, letters);
   },
 });
 

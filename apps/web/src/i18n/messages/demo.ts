@@ -66,7 +66,7 @@ export const demo = defineMessages({
       },
       members: {
         title: 'ブランドの固定にはアカウントが必要です',
-        why: '色・書体・ロゴを変えられる人を、メンバーの役割で決める機能です。',
+        why: '色・書体・ロゴ・アイコンを変えられる人を、メンバーの役割で決める機能です。',
       },
       facts: {
         title: '事業情報にはアカウントが必要です',
@@ -142,7 +142,7 @@ export const demo = defineMessages({
       },
       members: {
         title: 'Locking the brand needs an account',
-        why: 'The lock lets you decide by role which members may change colors, fonts and the logo.',
+        why: 'The lock lets you decide by role which members may change colors, fonts, the logo and the icon.',
       },
       facts: {
         title: 'Business info needs an account',
@@ -218,7 +218,7 @@ export const demo = defineMessages({
       },
       members: {
         title: '브랜드를 고정하려면 계정이 필요합니다',
-        why: '색상, 글꼴, 로고를 바꿀 수 있는 멤버를 역할로 정하는 기능입니다.',
+        why: '색상, 글꼴, 로고, 아이콘을 바꿀 수 있는 멤버를 역할로 정하는 기능입니다.',
       },
       facts: {
         title: '사업 정보를 쓰려면 계정이 필요합니다',

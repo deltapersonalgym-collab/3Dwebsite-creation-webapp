@@ -17,6 +17,7 @@ export function collectAssetRefs(doc: SiteDocument): AssetUse[] {
     if (ref) out.push({ assetId: ref.assetId, version: ref.version, ...use });
   };
   push(doc.theme.logo, { location: 'ロゴ' });
+  push(doc.theme.icon, { location: 'サイトのアイコン' });
   for (const page of doc.pages) {
     const at = { pageId: page.id, pageTitle: page.title };
     push(page.scene?.model?.asset, { ...at, location: '3Dモデル' });

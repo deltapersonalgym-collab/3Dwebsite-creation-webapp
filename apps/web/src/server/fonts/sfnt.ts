@@ -62,7 +62,7 @@ function findTable(font: Buffer, tag: string): Buffer | undefined {
     }
   return undefined;
 }
-function tableOf(font: Buffer, tag: string): Buffer {
+export function tableOf(font: Buffer, tag: string): Buffer {
   const table = findTable(font, tag);
   if (!table) throw new Error(`The font has no table ${tag}`);
   return table;

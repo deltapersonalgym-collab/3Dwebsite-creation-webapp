@@ -377,8 +377,13 @@ describe('公開の承認（M09）', () => {
 });
 
 describe('ブランドの固定（M09）', () => {
-  it('固定中は色・書体・ロゴを、手動・復元・取り消しのどれでも変えられず、余白などは変えられる', async () => {
+  it('固定中は色・書体・ロゴ・アイコンを、手動・復元・取り消しのどれでも変えられず、余白などは変えられる', async () => {
     const { site } = await createSite(owner.ctx, { name: 'ブランド固定' });
+    const { asset } = await uploadAsset(
+      owner.ctx,
+      { bytes: PNG_1x1, filename: 'mark.png' },
+      { rights: 'owned' },
+    );
     const base = await head(site.id);
     await applyEdit(editor, site.id, {
       baseRevisionId: base.id,
@@ -402,8 +407,15 @@ describe('ブランドの固定（M09）', () => {
       ops: [{ op: 'update_theme', changes: { typography: { baseSize: 18 } } }],
     }).catch((e) => e);
     expect(fonts).toMatchObject({ status: 409, code: 'brand_locked' });
+    for (const part of ['logo', 'icon']) {
+      const picture = await applyEdit(editor, site.id, {
+        baseRevisionId: beforeLock.id,
+        ops: [{ op: 'update_theme', changes: { [part]: { assetId: asset.id } } }],
+      }).catch((e) => e);
+      expect(picture, part).toMatchObject({ status: 409, code: 'brand_locked' });
+    }
 
-    // 色・書体・ロゴ以外（角の丸み）は変えられる
+    // 色・書体・ロゴ・アイコン以外（角の丸み）は変えられる
     const radius = await applyEdit(editor, site.id, {
       baseRevisionId: beforeLock.id,
       ops: [{ op: 'update_theme', changes: { radius: 4 } }],
@@ -436,13 +448,13 @@ describe('ブランドの固定（M09）', () => {
     expect(actions.map((a) => a.action)).toContain('site.brand.unlock');
   });
 
-  it('AI の編集結果から、色・書体・ロゴの変更だけを外す', () => {
+  it('AI の編集結果から、色・書体・ロゴ・アイコンの変更だけを外す', () => {
     const kept = withoutBrandChanges([
       { op: 'update_meta', changes: { name: '新しい名前' } },
       {
         op: 'update_theme',
         changes: { colors: { primary: '#000000' }, radius: 8 },
-        unset: ['logo', 'typography.headingFont'],
+        unset: ['logo', 'icon', 'typography.headingFont'],
       },
       { op: 'update_theme', changes: { typography: { baseSize: 18 } } },
     ]);

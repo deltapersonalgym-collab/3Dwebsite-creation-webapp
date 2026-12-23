@@ -12,6 +12,7 @@ import { scriptJson, SitePage } from '@/site-renderer/SitePage';
 import { colorScheme } from '@/site-renderer/tone';
 import { HEAD_MARK } from './constants';
 import type { PageFonts } from './fonts';
+import { ICON_SIZES } from './icon';
 import {
   ORIGIN_MARK,
   pageDescription,
@@ -22,7 +23,7 @@ import {
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-23.6-upright';
+export const RENDERER_VERSION = 'static-2026-12-23.7-icon';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
@@ -33,6 +34,8 @@ export interface PublishedAssets {
   stills?(sceneId: string): Stills | null;
   /** Picture of a scene in the size that shared links show */
   sceneCard?(sceneId: string): string | null;
+  /** Of the site, for tabs and for the home screen of a phone */
+  icon?: { tab: string; touch: string };
 }
 
 export interface PageRenderInput {
@@ -110,6 +113,12 @@ function head(input: PageRenderInput, fonts?: PageFonts): string {
     image ? `<meta property="og:image" content="${escapeHtml(image)}">` : '',
     `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
     `<meta name="theme-color" content="${escapeHtml(doc.theme.colors.background)}">`,
+    ...(assets.icon
+      ? [
+          `<link rel="icon" type="image/png" sizes="${ICON_SIZES.tab}x${ICON_SIZES.tab}" href="${escapeHtml(assets.icon.tab)}">`,
+          `<link rel="apple-touch-icon" href="${escapeHtml(assets.icon.touch)}">`,
+        ]
+      : []),
     // The browser finds out which typefaces it needs only after the styles have arrived
     ...(fonts?.first ?? []).map(
       (href) =>
@@ -169,22 +178,42 @@ export function pageHtml(input: PageRenderInput, body: string, fonts?: PageFonts
 export const renderPublishedPage = (input: PageRenderInput): string =>
   pageHtml(input, renderPageBody(input));
 
+const LOST: Record<SiteLang, { title: string; text: string; home: string }> = {
+  ja: {
+    title: 'ページが見つかりません',
+    text: 'お探しのページは移動または削除された可能性があります。\n\nトップページからお探しください。',
+    home: 'トップページへ',
+  },
+  en: {
+    title: 'Page not found',
+    text: 'The page may have been moved or deleted.\n\nPlease look for it from the home page.',
+    home: 'Go to the home page',
+  },
+  ko: {
+    title: '페이지를 찾을 수 없습니다',
+    text: '찾으시는 페이지가 이동되었거나 삭제되었을 수 있습니다.\n\n홈페이지에서 다시 찾아 주세요.',
+    home: '홈페이지로 이동',
+  },
+};
+
 /** 見つからないページ（404）。サイトの見た目で、トップへのリンクを出す */
-export function notFoundPage(doc: SiteDocument): Page {
+export function notFoundPage(doc: SiteDocument, lang: SiteLang): Page {
+  const text = LOST[lang];
   const home = doc.pages.find((p) => p.slug === '') ?? doc.pages[0]!;
   return {
     id: 'pg_notfound',
     slug: '',
-    title: 'ページが見つかりません',
+    title: text.title,
     kind: 'custom',
-    seo: { noindex: true },
+    // Without an address of its own it would have the title of the home page
+    seo: { title: pageTitle(doc, { slug: 'x', title: text.title } as Page), noindex: true },
     sections: [
       {
         id: 'notfound',
         type: 'text',
         props: {
-          heading: 'ページが見つかりません',
-          body: 'お探しのページは移動または削除された可能性があります。\n\nトップページからお探しください。',
+          heading: text.title,
+          body: text.text,
         },
       },
       {
@@ -192,7 +221,7 @@ export function notFoundPage(doc: SiteDocument): Page {
         type: 'cta',
         props: {
           heading: doc.meta.name,
-          primary: { label: 'トップページへ', action: { type: 'page', pageId: home.id } },
+          primary: { label: text.home, action: { type: 'page', pageId: home.id } },
         },
       },
     ],
@@ -200,4 +229,7 @@ export function notFoundPage(doc: SiteDocument): Page {
 }
 
 export const renderNotFoundPage = (input: Omit<PageRenderInput, 'page'>): string =>
-  renderPublishedPage({ ...input, page: notFoundPage(input.doc) });
+  renderPublishedPage({
+    ...input,
+    page: notFoundPage(input.doc, input.lang ?? defaultLang(input.doc)),
+  });

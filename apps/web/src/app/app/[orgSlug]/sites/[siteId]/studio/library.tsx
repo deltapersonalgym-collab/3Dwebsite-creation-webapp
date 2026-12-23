@@ -1,7 +1,14 @@
 'use client';
 
 import type { AssetRef } from '@mirai/site-schema';
-import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
+import {
+  useCallback,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent,
+  type ReactNode,
+} from 'react';
 import { Icon } from '@/components/Icon';
 import { useFormat, useT } from '@/i18n/client';
 import { ApiError } from '@/lib/api-client';
@@ -268,6 +275,7 @@ export function AssetField({
   onChange,
   disabled,
   required,
+  automatic,
 }: {
   label: string;
   kind: 'image' | 'model';
@@ -276,6 +284,8 @@ export function AssetField({
   disabled?: boolean;
   /** Cannot be taken away, only exchanged. */
   required?: boolean;
+  /** What there is as long as nothing is chosen. */
+  automatic?: { name: string; detail: string; picture: ReactNode };
 }) {
   const t = useT();
   const format = useFormat();
@@ -286,7 +296,8 @@ export function AssetField({
   const item = value && assets.find((a) => a.asset.id === value.assetId);
   const model = item?.version.details?.model;
   const name = !value
-    ? t(kind === 'model' ? 'inspector.asset.chooseModel' : 'inspector.asset.chooseImage')
+    ? (automatic?.name ??
+      t(kind === 'model' ? 'inspector.asset.chooseModel' : 'inspector.asset.chooseImage'))
     : (item?.asset.name ??
       (status === 'loading' ? t('common.loading') : t('inspector.asset.missing')));
   return (
@@ -294,7 +305,7 @@ export function AssetField({
       <span className="vx-field__name">
         <span>{label}</span>
       </span>
-      <div className="vx-assetfield" data-empty={!value || undefined}>
+      <div className="vx-assetfield" data-empty={(!value && !automatic) || undefined}>
         <button
           ref={button}
           type="button"
@@ -306,6 +317,8 @@ export function AssetField({
         >
           {item ? (
             <AssetThumb item={item} />
+          ) : !value && automatic ? (
+            automatic.picture
           ) : (
             <span className="vx-thumb">
               <Icon name={kind === 'model' ? 'cube' : 'image'} size={18} />
@@ -313,6 +326,7 @@ export function AssetField({
           )}
           <span className="vx-assetfield__text">
             <span className="vx-asset__name">{name}</span>
+            {!value && automatic && <small>{automatic.detail}</small>}
             {item && (
               <small>
                 {model

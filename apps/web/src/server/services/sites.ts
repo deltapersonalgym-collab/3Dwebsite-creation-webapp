@@ -381,12 +381,13 @@ interface CommitInput {
   undoOfRevisionId?: string;
 }
 
-/** ブランドとして固定する項目（色・書体・ロゴ）。余白・角の丸みは固定しない */
+/** ブランドとして固定する項目（色・書体・ロゴ・アイコン）。余白・角の丸みは固定しない */
 export function brandOf(doc: SiteDocument) {
   return {
     colors: doc.theme.colors,
     typography: doc.theme.typography,
     logo: doc.theme.logo ?? null,
+    icon: doc.theme.icon ?? null,
   };
 }
 
@@ -397,7 +398,7 @@ export function brandChanged(before: SiteDocument, after: SiteDocument): boolean
 export const brandLockedError = () =>
   conflict(
     'brand_locked',
-    'このサイトのブランド（色・書体・ロゴ）は固定されています。変更するには、管理者が固定を解除してください',
+    'このサイトのブランド（色・書体・ロゴ・アイコン）は固定されています。変更するには、管理者が固定を解除してください',
   );
 
 const languageCount = (doc: SiteDocument) => 1 + (doc.meta.languages?.length ?? 0);
@@ -416,7 +417,7 @@ async function assertLanguagesWithinPlan(tx: Tx, ctx: OrgContext, input: CommitI
 }
 
 async function commitRevision(tx: Tx, ctx: OrgContext, input: CommitInput) {
-  // ブランドの固定：手動の編集・AI・版の復元・取り消しのどれでも、色・書体・ロゴを変えない（M09）
+  // ブランドの固定：手動の編集・AI・版の復元・取り消しのどれでも、色・書体・ロゴ・アイコンを変えない（M09）
   if (input.site.brandLockedAt && brandChanged(readDocument(input.head).document, input.document))
     throw brandLockedError();
   await assertLanguagesWithinPlan(tx, ctx, input);
@@ -843,7 +844,7 @@ export async function updateSite(ctx: OrgContext, siteId: string, raw: unknown) 
 }
 
 /**
- * ブランド（色・書体・ロゴ）の固定と解除（M09）。固定中は誰の編集・AI・版の復元でも変更しない。
+ * ブランド（色・書体・ロゴ・アイコン）の固定と解除（M09）。固定中は誰の編集・AI・版の復元でも変更しない。
  * 変えるときは、管理者が解除 → 変更 → 固定し直す（それぞれ監査履歴に残る）。
  */
 export async function setBrandLock(ctx: OrgContext, siteId: string, raw: unknown) {

@@ -4288,6 +4288,7 @@ function protectGuards(
               add(`pages[${page.id}].sections[${section.id}].${rel}`, f);
         if (f === 'image') {
           add('theme.logo', f);
+          add('theme.icon', f);
           for (const page of doc.pages) {
             add(`pages[${page.id}].scene.fallbackImage`, f);
             for (const o of page.scene?.objects ?? [])
@@ -4907,7 +4908,7 @@ function fieldInstances(doc: SiteDocument, f: FieldKind): string[] {
     if (f === 'image') out.push(`pages[${page.id}].scene.fallbackImage`);
   }
   if (f === 'theme') out.push('theme');
-  if (f === 'image') out.push('theme.logo');
+  if (f === 'image') out.push('theme.logo', 'theme.icon');
   if (f === 'navigation') out.push('navigation.items');
   return out.flatMap((p) => {
     const v = valueAt(doc, p);

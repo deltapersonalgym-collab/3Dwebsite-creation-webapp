@@ -243,7 +243,7 @@ test.describe.serial('企業運用（R10）', () => {
     await owner.dispose();
   });
 
-  test('ブランドの固定：所有者が固定すると、編集者は色・書体・ロゴを変えられない（角丸は変えられる）', async ({
+  test('ブランドの固定：所有者が固定すると、編集者は色・書体・ロゴ・アイコンを変えられない（角丸は変えられる）', async ({
     browser,
     playwright,
     baseURL,
@@ -260,7 +260,7 @@ test.describe.serial('企業運用（R10）', () => {
     await page.goto(`/app/${A.slug}/sites/${site.siteId}`);
     await new Studio(page).open('デザイン');
     // 切り替えはサーバーの応答の後に反映する（失敗したら元のまま）
-    const lock = page.getByRole('switch', { name: '色・書体・ロゴを固定' });
+    const lock = page.getByRole('switch', { name: '色・書体・ロゴ・アイコンを固定' });
     await lock.click();
     await expect(lock).toBeChecked();
     await expect(
@@ -269,6 +269,7 @@ test.describe.serial('企業運用（R10）', () => {
         .filter({ hasText: '固定中です。解除するまで、編集でも提案でも変わりません。' }),
     ).toBeVisible();
     await expect(page.getByLabel('主色', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'サイトのアイコン: 自動' })).toBeDisabled();
     await expect(page.getByRole('spinbutton', { name: '角の丸み' })).toBeEnabled();
     await snap(page, 'm09-brand-locked');
     await ctx.close();
@@ -280,7 +281,9 @@ test.describe.serial('企業運用（R10）', () => {
     await expect(e.page.getByTestId('brand-lock')).toContainText(
       '所有者か管理者に固定の解除を頼んでください',
     );
-    await expect(e.page.getByRole('switch', { name: '色・書体・ロゴを固定' })).toHaveCount(0);
+    await expect(
+      e.page.getByRole('switch', { name: '色・書体・ロゴ・アイコンを固定' }),
+    ).toHaveCount(0);
     await expect(e.page.getByLabel('主色', { exact: true })).toBeDisabled();
     await e.ctx.close();
 

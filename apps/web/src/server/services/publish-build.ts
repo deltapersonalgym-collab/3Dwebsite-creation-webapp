@@ -42,6 +42,7 @@ import {
   type AssetLookupEntry,
 } from '../publish/checks';
 import { publishFonts, type PageFonts, type SaveFont } from '../publish/fonts';
+import { siteIcon } from '../publish/icon';
 import {
   notFoundPage,
   pageHtml,
@@ -132,6 +133,8 @@ interface BuildInput {
   runtime: RuntimeBundle;
   /** Not there if the site shows the typefaces of the device only */
   fonts?: FontLibrary;
+  /** The typefaces for the letter of the icon, which every site has */
+  iconFonts: () => Promise<FontLibrary>;
   signal: AbortSignal;
   delayMs: number;
   afterPage?: (index: number) => Promise<void>;
@@ -171,7 +174,9 @@ async function buildFiles(input: BuildInput): Promise<{
   const assetPaths = new Map<string, string>();
   const srcSets = new Map<string, string>();
   const illustrative = new Set<string>();
-  for (const use of collectAssetRefs(doc)) {
+  // The picture of the icon is not among them: visitors get it in the two sizes that are used
+  const { icon: iconRef, ...theme } = doc.theme;
+  for (const use of collectAssetRefs({ ...doc, theme })) {
     const entry = input.lookup.get(use.assetId);
     const v = resolveVersion(entry, use.version);
     if (!entry || !v) throw new JobError('素材が見つかりません', 'publish_check_failed');
@@ -253,7 +258,22 @@ async function buildFiles(input: BuildInput): Promise<{
     }
     if (urls.wide || urls.phone) stills.set(sceneId, urls);
   }
+  throwIfAborted(signal);
+  const icon = await siteIcon({
+    doc,
+    picture: async () => {
+      const v = iconRef && resolveVersion(input.lookup.get(iconRef.assetId), iconRef.version);
+      return v && (await storage.get(v.storageKey))?.body;
+    },
+    fonts: input.iconFonts,
+  });
+  const addIcon = async (png: Buffer) => {
+    const hash = sha256(png);
+    return add(`${hash}.png`, png, 'image/png', hash);
+  };
+  const icons = icon && { tab: await addIcon(icon.tab), touch: await addIcon(icon.touch) };
   const assetsCtx: PublishedAssets = {
+    icon: icons ?? undefined,
     url: (ref: AssetRef) => assetPaths.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     srcSet: (ref: AssetRef) => srcSets.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     illustrative: (ref: AssetRef) => illustrative.has(ref.assetId),
@@ -299,8 +319,12 @@ async function buildFiles(input: BuildInput): Promise<{
       await nextTurn();
     }
   }
-  const lost = { doc, page: notFoundPage(doc), assets: assetsCtx, runtime: rt, lang: langs[0]! };
-  const lostBody = renderPageBody(lost);
+  // What a visitor gets for an address that leads nowhere, in the language that the address begins with
+  const lost = localized.map(({ lang, doc: ldoc }) => {
+    const page = notFoundPage(ldoc, lang);
+    const draft = { doc: ldoc, page, assets: assetsCtx, runtime: rt, lang };
+    return { ...draft, body: renderPageBody(draft) };
+  });
 
   // The text of the pages is known now, and with it the letters of their typefaces
   const saveFont: SaveFont = async (name, make) => {
@@ -319,7 +343,8 @@ async function buildFiles(input: BuildInput): Promise<{
     input.fonts ? await publishFonts(pages, input.fonts, saveFont) : [];
   const fonts: (PageFonts | undefined)[] = await fontsFor(drafts);
   // Nobody should load the letters of the other pages to read that there is no such page
-  const [lostFonts] = await fontsFor([{ ...lost, body: lostBody }]);
+  const lostFonts: (PageFonts | undefined)[] = [];
+  for (const page of lost) lostFonts.push((await fontsFor([page]))[0]);
 
   for (const [i, draft] of drafts.entries()) {
     const { doc: ldoc, page, lang } = draft;
@@ -355,21 +380,27 @@ async function buildFiles(input: BuildInput): Promise<{
     if (input.delayMs > 0) await sleep(input.delayMs, undefined, { signal }).catch(() => {});
   }
   throwIfAborted(signal);
-  const nf = Buffer.from(pageHtml(lost, lostBody, lostFonts));
-  const nfKey = `${prefix}/404.html`;
-  await storage.put(nfKey, nf, 'text/html; charset=utf-8');
+  const lostFiles: [SiteLang, PublicationFile][] = [];
+  for (const [i, draft] of lost.entries()) {
+    const html = Buffer.from(pageHtml(draft, draft.body, lostFonts[i]));
+    const key = `${prefix}/404${i ? `.${draft.lang}` : ''}.html`;
+    await storage.put(key, html, 'text/html; charset=utf-8');
+    const contentType = 'text/html; charset=utf-8';
+    lostFiles.push([draft.lang, { key, contentType, size: html.length, etag: sha256(html) }]);
+  }
+  const [[, notFound], ...notFoundIn] = lostFiles as [
+    [SiteLang, PublicationFile],
+    ...[SiteLang, PublicationFile][],
+  ];
 
   return {
     manifest: {
       version: 1,
       pages,
-      notFound: {
-        key: nfKey,
-        contentType: 'text/html; charset=utf-8',
-        size: nf.length,
-        etag: sha256(nf),
-      },
+      notFound,
+      ...(notFoundIn.length ? { notFoundIn: Object.fromEntries(notFoundIn) } : {}),
       files,
+      ...(icons ? { icon: icons.tab.slice('/_m/'.length) } : {}),
       redirects: computeRedirects(
         [input.previous],
         manifestPages({ pages }),
@@ -542,6 +573,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
           storage: (options.storage ?? getStorage)(),
           runtime,
           fonts,
+          iconFonts: options.fonts ?? siteFonts,
           signal,
           delayMs: config.PUBLISH_STEP_DELAY_MS,
           afterPage: options.afterPage,

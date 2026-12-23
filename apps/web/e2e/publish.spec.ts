@@ -8,10 +8,12 @@ import {
   type Cookie,
   type Page,
 } from '@playwright/test';
+import sharp from 'sharp';
 import { PNG_1x1 } from '../test/factories';
 import { buildTestGlb } from '../test/glb';
 import { FAKE_DNS_CONTROL_PORT } from './env';
 import { apiSignUp, expectNoHorizontalOverflow, SiteApi, uploadAsset, withE2eDb } from './helpers';
+import { Studio } from './studio';
 
 // M05 の実演（R05）：下書きと公開版が異なる状態での公開・作成中の中止・連打・前版への復元、
 // 独自ドメインの所有確認（手元の DNS）と HTTPS（模擬の証明書）・主ドメインへの転送・付け替え、
@@ -278,6 +280,96 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   // 管理画面のホスト名からは配信用の内部パスを開けない
   const internal = await page.request.get(`/site-host/${new URL(publicUrl).host}/`);
   expect(internal.status()).toBe(404);
+  await ctx.close();
+});
+
+/** The color in the middle of the picture that a link in the head of the page leads to. */
+const iconOf = (visitor: Page, rel: 'icon' | 'apple-touch-icon') =>
+  visitor.evaluate(async (rel) => {
+    const link = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`)!;
+    const picture = new Image();
+    picture.src = link.href;
+    await picture.decode();
+    const canvas = Object.assign(document.createElement('canvas'), {
+      width: picture.width,
+      height: picture.height,
+    });
+    const pen = canvas.getContext('2d')!;
+    pen.drawImage(picture, 0, 0);
+    const half = Math.floor(picture.width / 2);
+    return { size: picture.width, color: [...pen.getImageData(half, half, 1, 1).data] };
+  }, rel);
+
+test('サイトのアイコン：はじめは名前の頭文字で、選んだ画像に替わり、公開したページのタブに出る', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  await login(page.context());
+  const site = await SiteApi.create(page.request, fx.org.id, `一番館 ${project()}`);
+  const studio = new Studio(page);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const panel = await studio.open('デザイン');
+  const field = panel.getByRole('button', { name: /^サイトのアイコン:/ });
+  const tabs = panel.getByRole('img', { name: 'タブでの見え方' });
+  await expect(field).toHaveAccessibleName('サイトのアイコン: 自動');
+  await expect(tabs).toContainText(`一番館 ${project()}`);
+  await expect(tabs.locator('.vx-siteicon').first()).toHaveText('一');
+
+  await site.draft();
+  await publishNow(page.request, site);
+  const settings = await page.request.get(
+    `/api/v1/orgs/${fx.org.id}/sites/${site.siteId}/publish-settings`,
+  );
+  const { ctx, page: visitor } = await newVisitor(browser);
+  const failed: string[] = [];
+  visitor.on('response', (r) => void (r.status() >= 400 && failed.push(r.url())));
+  await visitor.goto((await settings.json()).subdomainUrl);
+  // The stroke of 一 goes through the middle
+  expect(await iconOf(visitor, 'icon')).toEqual({ size: 96, color: [255, 255, 255, 255] });
+  expect((await iconOf(visitor, 'apple-touch-icon')).size).toBe(180);
+
+  // A picture of the owner
+  await field.click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page
+      .getByRole('dialog', { name: 'サイトのアイコン' })
+      .getByRole('button', { name: 'ファイルを追加' })
+      .click(),
+  ]);
+  const red = { r: 208, g: 16, b: 32 };
+  const buffer = await sharp({ create: { width: 256, height: 256, channels: 3, background: red } })
+    .png()
+    .toBuffer();
+  await chooser.setFiles({ name: 'mark.png', mimeType: 'image/png', buffer });
+  await expect(field).toHaveAccessibleName('サイトのアイコン: mark.png');
+  await studio.saved();
+  await expect(tabs.locator('img')).toHaveCount(2);
+  await expect
+    .poll(() =>
+      tabs
+        .locator('img')
+        .first()
+        .evaluate((i: HTMLImageElement) => i.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+
+  await site.draft();
+  await publishNow(page.request, site);
+  await expect
+    .poll(async () => {
+      await visitor.reload();
+      return (await iconOf(visitor, 'icon')).color;
+    })
+    .toEqual([208, 16, 32, 255]);
+  expect(failed).toEqual([]);
+
+  // Taken away, the letter is back
+  await panel.getByRole('button', { name: 'サイトのアイコンを外す' }).click();
+  await expect(field).toHaveAccessibleName('サイトのアイコン: 自動');
+  await expect(tabs.locator('.vx-siteicon').first()).toHaveText('一');
+  await studio.saved();
   await ctx.close();
 });
 
