@@ -82,6 +82,8 @@ export interface EditIntent {
   modify: FieldKind[];
   /** 変えないように頼まれた項目（変わっていたら直させる） */
   keep: FieldKind[];
+  /** The kept fields in the words of the customer */
+  keepWords: string[];
   /** 「変える」と「変えない」の両方を頼まれた項目（推論せずに確かめる） */
   conflicts: FieldKind[];
   /** 新しい文言（かっこの中と、かっこのない置き換え） */
@@ -218,6 +220,7 @@ function intentOf(req: EditRequest): EditIntent {
     unclearOwner: req.unclearOwner,
     modify: req.modify,
     keep: req.keep,
+    keepWords: req.keepWords,
     conflicts: req.conflicts,
     replacements: req.replacements,
     structural: req.structural,
@@ -286,6 +289,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     unclearOwner: null,
     modify: [...modify],
     keep: keep.filter((f) => !modify.includes(f)),
+    keepWords: [],
     conflicts: [],
     replacements: [],
     structural: false,
@@ -499,51 +503,6 @@ export function fieldPaths(field: FieldKind, section: Section): string[] {
     default:
       return [];
   }
-}
-
-/** 変わったパス（文書全体の表記）が、どの項目に当たるか（変えない項目の検査に使う） */
-export function fieldsOfPath(path: string): FieldKind[] {
-  const sec = /^pages\[[^\]]+\]\.sections\[[^\]]+\]\.(.+)$/.exec(path);
-  if (sec) {
-    const rest = sec[1]!;
-    if (rest.startsWith('layout')) return ['layout'];
-    // The look of a section: the picture behind the text, its own colors, and everything about room and size
-    if (/^style\.background\.(?:asset|dim)/.test(rest)) return ['image'];
-    if (/^style\.(?:background|color)/.test(rest)) return ['theme'];
-    if (rest.startsWith('style')) return ['layout'];
-    const prop = /^props\.([A-Za-z]+)(.*)$/.exec(rest);
-    if (!prop) return [];
-    const [, key, tail] = prop as unknown as [string, string, string];
-    if (key === 'heading') return ['heading'];
-    if (key === 'subheading') return ['subheading', 'body'];
-    if (key === 'body') return ['body'];
-    if ((CTA_KEYS as readonly string[]).includes(key))
-      return tail.startsWith('.label')
-        ? ['ctaLabel']
-        : tail.startsWith('.action')
-          ? ['ctaAction']
-          : ['ctaLabel', 'ctaAction'];
-    // フォーム（contact_form）の項目：送信ボタンの文言はボタンの文言でもある（P1-A-004 の 5 回目：「フォームは変えない」で
-    // 送信後の文・入力欄・目的の変更を見逃さない）
-    if (key === 'submitLabel') return ['ctaLabel', 'form'];
-    if (key === 'successMessage' || key === 'purpose' || key === 'fields') return ['form'];
-    // 項目の中の画像（事例のカードの画像）は、項目でもあり画像でもある
-    if (key === 'items' || key === 'rows')
-      return /^\[[^\]]+\]\.(?:image|media|photo|picture|icon)/i.test(tail)
-        ? ['items', 'image']
-        : ['items'];
-    if (/image|media|photo|picture|logo|icon|video|background/i.test(key)) return ['image'];
-    return [];
-  }
-  if (/^pages\[[^\]]+\]\.scene\.(?:fallbackImage|objects\[[^\]]+\]\.image)/.test(path))
-    return ['scene', 'image'];
-  if (/^pages\[[^\]]+\]\.scene/.test(path)) return ['scene'];
-  if (/^pages\[[^\]]+\]\.title$/.test(path)) return ['pageTitle'];
-  if (/^pages\[[^\]]+\]\.slug$/.test(path)) return ['slug'];
-  if (/^pages\[[^\]]+\]\.(?:seo|description)(?:\.|$)/.test(path)) return ['seo'];
-  if (path.startsWith('navigation')) return ['navigation'];
-  if (path.startsWith('theme')) return ['theme'];
-  return [];
 }
 
 function valueIn(section: Section, path: string): unknown {

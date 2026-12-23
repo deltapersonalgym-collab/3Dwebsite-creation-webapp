@@ -680,6 +680,8 @@ export interface EditRequest {
   modify: FieldKind[];
   /** 変えないように頼まれた項目（否定・保持・禁止の手がかりがある節の項目） */
   keep: FieldKind[];
+  /** The kept fields in the words of the customer: "spacing" and "colors" are one field, but not the same places of a site */
+  keepWords: string[];
   /** 名指ししたが、変えるのか変えないのか読めなかった項目（変えてよい根拠にしない） */
   unresolved: FieldKind[];
   /** 「変える」と「変えない」の両方を頼まれた項目（確かめる） */
@@ -1654,6 +1656,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   const { pieces, restore, s, titles } = ctx;
   const modify = new Set<FieldKind>();
   const keep = new Set<FieldKind>();
+  const keepWords = new Set<string>();
   const unresolved = new Set<FieldKind>();
   const exclusive = new Set<FieldKind>();
   const exclusiveSections = new Set<SectionKind>();
@@ -1890,6 +1893,8 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     }
     if (u.rest && u.pol === 'change') broad = broadOther = true;
     if (u.rest && u.pol === 'keep') protectRest = true;
+    if (u.pol === 'keep')
+      for (const m of all) if (m[1] === 'F') keepWords.add(restore(pieces[Number(m[2])]!.text));
     if (u.pol === 'keep' && kinds.length) {
       // 明示した禁止（P1-A-004 の 7 回目）：「見出しを足さない」は新しい見出しを作らせない（今ある見出しは守る対象に
       // しない）。消さない・動かさない・隠さないは、今ある値も守る
@@ -2125,6 +2130,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   return {
     modify: [...modify],
     keep: [...keep],
+    keepWords: [...keepWords],
     unresolved: [...unresolved],
     conflicts: [...modify].filter((f) => keep.has(f)),
     exclusive: [...exclusive],

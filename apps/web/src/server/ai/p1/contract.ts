@@ -34,7 +34,8 @@ import {
   type SectionKind,
   type Trend,
 } from './edit-request';
-import { fieldPaths, fieldsOfPath, mainHeading, shortPath, type EditIntent } from './intent';
+import { FIELD_PLACES, WORD_PLACES, fieldsOfPath, pathsAt, placesOf } from './field-places';
+import { fieldPaths, mainHeading, shortPath, type EditIntent } from './intent';
 
 /**
  * 部分修正の「編集の契約」（P1-A-004 の 4 回目）。依頼の文（edit-request.ts）・利用者の選んだ範囲（scope）・変えてよい
@@ -74,7 +75,6 @@ const MEMBER_WORDS: FieldKind[] = ['items', 'navigation', 'form'];
 const isCta = (f: FieldKind) => f === 'ctaLabel' || f === 'ctaAction';
 const BOTH_DEVICES: Device[] = ['mobile', 'desktop'];
 const CTA_KEYS = ['primaryCta', 'secondaryCta', 'primary', 'secondary'] as const;
-const IMAGE_KEY = /image|media|photo|picture|logo|icon|video|background/i;
 
 export interface Membership {
   /** 並び・顔ぶれのパス（`pages[P].sections[]`・`pages[]`・`navigation.items[]`・`…props.items[]`） */
@@ -219,6 +219,8 @@ export interface Guard {
   field: FieldKind | 'section';
   /** 元の値（キーの順によらない JSON。値がなければ null） */
   value: string | null;
+  /** The part of the 3D scene that brings the value along. The value is held as long as the part is there */
+  part?: string;
 }
 
 /** 守る値の訳（言語別の訳の項目。守る項目の訳も変えさせない） */
@@ -685,6 +687,7 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       ownerNames: taken.length && adding ? taken : c.ownerNames,
       targetNames: taken.length && !adding ? taken : c.targetNames,
       keep: intent.keep,
+      keepWords: intent.keepWords,
       keepSections: intent.keepSections,
       keepDevices: intent.keepDevices,
       protectRest: intent.protectRest,
@@ -1074,6 +1077,8 @@ export function obligationConflict(c: EditContract): boolean {
         (!g.types || types === null || types.some((t) => g.types!.includes(t))),
     );
   const guardPaths = c.guards.map((g) => g.path);
+  // What isn't there can't be lost: a section without a picture can go while the pictures are kept
+  const valued = c.guards.filter((g) => g.value !== null).map((g) => g.path);
   for (const m of c.membership) {
     const arr = m.path.slice(0, -2);
     if (m.mode === 'remove' && m.mustRemove?.length) {
@@ -1081,7 +1086,7 @@ export function obligationConflict(c: EditContract): boolean {
       for (const id of m.mustRemove) {
         const el = `${arr}[${id}]`;
         if (c.visible.includes(el) || c.protectSections.includes(id)) return true;
-        if (guardPaths.some((g) => g === el || g.startsWith(`${el}.`))) return true;
+        if (valued.some((g) => g === el || g.startsWith(`${el}.`))) return true;
       }
     }
     if (m.mode === 'add' && m.create) {
@@ -1422,7 +1427,7 @@ function resolveContract(
     }
     keepPages.push(ps[0]!.id);
   }
-  const guarded = protectGuards(doc, intent.keep, protectSections, keepPages);
+  const guarded = protectGuards(doc, intent.keep, protectSections, keepPages, intent);
   if ('unsupported' in guarded)
     return ask('protect_unsupported', {
       ja: `依頼では${labels(guarded.unsupported, 'ja')}を変えないように書かれていますが、このサイトでは${labels(guarded.unsupported, 'ja')}の場所が決まらないため、変えないことを確かめられません。変えない項目を部品の名前・今の文言で書くか、その指示を外して、もう一度依頼してください。`,
@@ -2050,7 +2055,10 @@ function resolveContract(
     (r) =>
       guardedPaths.some((g) => pathAllowed(g, [r.path]) || pathAllowed(r.path, [g])) &&
       guarded.guards.some(
-        (g) => (pathAllowed(g.path, [r.path]) || pathAllowed(r.path, [g.path])) && g.value !== null,
+        (g) =>
+          (pathAllowed(g.path, [r.path]) || pathAllowed(r.path, [g.path])) &&
+          g.value !== null &&
+          !(g.part && pathAllowed(g.part, [r.path])),
       ),
   );
   if (
@@ -4223,58 +4231,19 @@ function looksLikeWording(v: string): boolean {
 
 // ---- 守る値 ----
 
-/** 部品の中の、項目に当たる守るパス（props からの相対）。fieldsOfPath の分類と同じ項目 */
-function sectionGuardPaths(f: FieldKind, s: Section): string[] {
-  const props = s.props as Record<string, unknown>;
-  const ctas = CTA_KEYS.filter((k) => props[k] && typeof props[k] === 'object');
-  switch (f) {
-    case 'heading':
-      return ['props.heading'];
-    case 'subheading':
-      return ['props.subheading'];
-    case 'body':
-      // 本文：本文と、メインビジュアルの説明の文（小見出し）。fieldsOfPath は小見出しを本文にも数える
-      return ['props.body', 'props.subheading'];
-    case 'ctaLabel':
-      return [...ctas.map((k) => `props.${k}.label`), 'props.submitLabel'];
-    case 'ctaAction':
-      return ctas.map((k) => `props.${k}.action`);
-    case 'items':
-      return ['props.items', 'props.rows'];
-    case 'image':
-      // 部品の画像と、項目（事例のカードなど）の中の画像、文字の後ろに敷いた画像
-      return [
-        ...(s.style?.background?.kind === 'image' ? ['style.background'] : []),
-        ...Object.keys(props)
-          .filter((k) => IMAGE_KEY.test(k))
-          .map((k) => `props.${k}`),
-        ...['items', 'rows'].flatMap((list) =>
-          (Array.isArray(props[list]) ? (props[list] as Record<string, unknown>[]) : []).flatMap(
-            (x) =>
-              typeof x?.id === 'string'
-                ? Object.keys(x)
-                    .filter((k) => IMAGE_KEY.test(k))
-                    .map((k) => `props.${list}[${x.id as string}].${k}`)
-                : [],
-          ),
-        ),
-      ];
-    case 'form':
-      return s.type === 'contact_form'
-        ? ['props.fields', 'props.purpose', 'props.submitLabel', 'props.successMessage']
-        : [];
-    case 'layout':
-      // The rest of the look of a section: room, width, alignment, columns, size of the heading
-      return [
-        'layout',
-        ...Object.keys(s.style ?? {})
-          .filter((k) => k !== 'background' && k !== 'color')
-          .map((k) => `style.${k}`),
-      ];
-    default:
-      return [];
-  }
-}
+/** The part of a 3D scene that a path is in: a model, an object, a step, a point, or else the scene itself */
+const partOfScene = (path: string) =>
+  /^pages\[[^\]]+\]\.scene(?:\.model|\.(?:objects|steps|hotspots)\[[^\]]+\])?(?=\.|$)/.exec(
+    path,
+  )?.[0];
+/**
+ * The fields that such a part brings along and takes away again: every scene has a color and a place, every step a caption. To
+ * remove the scene is not to change a color. A picture is a thing of its own, like a picture in a section
+ */
+const COMES_ALONG: readonly FieldKind[] = ['theme', 'layout', 'body', 'ctaAction'];
+
+/** Words for the wording as such. "The body text" and "the description" are one part of it */
+const ANY_TEXT = /^(?:文章|テキスト|コピー|text|copy|텍스트|문구)$/i;
 
 /**
  * 変えないように頼まれた項目・部品から、守る値（文書の具体的なパスと元の値）を決める。項目はサイト全体の同じ項目
@@ -4285,6 +4254,7 @@ function protectGuards(
   protect: FieldKind[],
   protectSections: string[],
   protectPages: string[] = [],
+  said?: Pick<EditIntent, 'keepWords' | 'broad' | 'modify'>,
 ):
   | { guards: Guard[]; order: OrderGuard[]; translations: TranslationGuard[]; visible: string[] }
   | { unsupported: FieldKind[] } {
@@ -4295,66 +4265,21 @@ function protectGuards(
     if (!paths.has(p)) paths.set(p, f);
   };
   for (const f of new Set(protect)) {
-    switch (f) {
-      case 'heading':
-      case 'subheading':
-      case 'body':
-      case 'ctaLabel':
-      case 'ctaAction':
-      case 'items':
-      case 'image':
-      case 'form':
-      case 'layout':
-        for (const page of doc.pages)
-          for (const section of page.sections)
-            for (const rel of sectionGuardPaths(f, section))
-              add(`pages[${page.id}].sections[${section.id}].${rel}`, f);
-        if (f === 'image') {
-          add('theme.logo', f);
-          add('theme.icon', f);
-          for (const page of doc.pages) {
-            add(`pages[${page.id}].scene.fallbackImage`, f);
-            for (const o of page.scene?.objects ?? [])
-              if (o.image) add(`pages[${page.id}].scene.objects[${o.id}].image`, f);
-          }
-        }
-        if (f === 'layout')
-          for (const page of doc.pages)
-            order.push({
-              path: `pages[${page.id}].sections[]`,
-              ids: page.sections.map((x) => x.id),
-            });
-        break;
-      case 'scene':
-        for (const page of doc.pages) add(`pages[${page.id}].scene`, f);
-        break;
-      case 'pageTitle':
-        for (const page of doc.pages) add(`pages[${page.id}].title`, f);
-        break;
-      case 'theme':
-        add('theme', f);
-        break;
-      case 'navigation':
-        add('navigation', f);
-        break;
-      case 'slug':
-        // ページの URL（値がなくても、ないことを守る）
-        for (const page of doc.pages) add(`pages[${page.id}].slug`, f);
-        break;
-      case 'seo':
-        for (const page of doc.pages) {
-          add(`pages[${page.id}].seo`, f);
-          add(`pages[${page.id}].description`, f);
-        }
-        break;
-      case 'price':
-        unsupported.push(f);
-        break;
-      default: {
-        const unknown: never = f;
-        throw new Error(`守る値の決め方がない項目: ${String(unknown)}`);
+    if (!FIELD_PLACES[f].length) unsupported.push(f);
+    for (const p of placesOf(doc, f)) add(p, f);
+    for (const x of WORD_PLACES)
+      if (x.field === f && said?.keepWords.some((w) => x.word.test(w)))
+        for (const p of pathsAt(doc, x.places)) add(p, f);
+    // "Change everything except the text": all the wording, also of the headings, the buttons and the items
+    if (f === 'body' && said?.broad && said.keepWords.some((w) => ANY_TEXT.test(w)))
+      for (const { key } of translatableFields(doc)) {
+        const p = docPathOfKey(key, doc);
+        if (p && !p.endsWith('.alt') && !fieldsOfPath(p).some((x) => said.modify.includes(x)))
+          add(p, f);
       }
-    }
+    if (f === 'layout')
+      for (const page of doc.pages)
+        order.push({ path: `pages[${page.id}].sections[]`, ids: page.sections.map((x) => x.id) });
   }
   if (unsupported.length) return { unsupported };
   for (const page of doc.pages)
@@ -4367,6 +4292,9 @@ function protectGuards(
     path,
     field,
     value: stableJson(valueAt(doc, path)),
+    ...(COMES_ALONG.includes(field as FieldKind) && partOfScene(path)
+      ? { part: partOfScene(path) }
+      : {}),
   }));
   // 守る値のある部品（値が今ある部品）は、消さない・隠さない
   const visible = new Set<string>();
@@ -4693,6 +4621,11 @@ export function contractViolations(
 ): ContractIssue[] {
   const issues: ContractIssue[] = [];
   const changed = changedPaths(before, after);
+  /** The part of the 3D scene that the path is in is new or gone as a whole */
+  const cameOrWent = (p: string) => {
+    const part = partOfScene(p);
+    return !!part && (valueAt(before, part) === undefined || valueAt(after, part) === undefined);
+  };
   for (const p of changed) {
     // 顔ぶれ・付け外しの決まりは、変えてよいパス（permit）より強い：決まりのあるパスは、permit が覆っていても決まりで
     // 確かめる（広い許可で、消すように頼まれた画像の差し替え・頼まれていない顔ぶれの変化を通さない。P1-A-004 の 9 回目）
@@ -4712,11 +4645,20 @@ export function contractViolations(
       if (rule ? !presenceOk(rule, before, after) : outsidePermit(contract, p))
         issues.push({ path: p, kind: 'outside' });
     }
-    if (fieldsOfPath(p).some((f) => contract.protect.includes(f)))
+    if (
+      fieldsOfPath(p).some(
+        (f) => contract.protect.includes(f) && !(COMES_ALONG.includes(f) && cameOrWent(p)),
+      )
+    )
       issues.push({ path: p, kind: 'protected' });
     else if (contract.protectSections.some((id) => p.includes(`.sections[${id}]`)))
       issues.push({ path: p, kind: 'protected' });
   }
+  // A new object in the 3D scene brings no picture while the pictures are kept, like a picture on an object that is there
+  if (contract.protect.includes('image'))
+    for (const p of placesOf(after, 'image'))
+      if (/\.scene\.objects\[/.test(p) && valueAt(after, p) !== undefined && cameOrWent(p))
+        issues.push({ path: p, kind: 'protected' });
   // 変えないように頼まれた部品は消さない
   for (const id of contract.protectSections)
     if (!after.pages.some((pg) => pg.sections.some((s) => s.id === id)))
@@ -4724,7 +4666,7 @@ export function contractViolations(
   // 守る値：操作を当てた後の文書で、同じパスの値が元のままか（部品・ページの削除、親の置き換え、項目の付け外しで消えた・
   // 変わった値も見つける。変わった葉のパスの分類だけに頼らない。P1-A-004 の 5 回目）
   for (const g of contract.guards)
-    if (stableJson(valueAt(after, g.path)) !== g.value)
+    if (stableJson(valueAt(after, g.path)) !== g.value && !(g.part && !valueAt(after, g.part)))
       issues.push({ path: g.path, kind: 'protected' });
   const table = (after as { translations?: Record<string, Record<string, unknown>> }).translations;
   for (const t of contract.translationGuards)
@@ -4854,13 +4796,18 @@ export function contractViolations(
   // 新しく作らせない項目（足した部品の中の値も数える）・消させない項目
   for (const f of contract.prohibitNew) {
     const was = new Set(fieldInstances(before, f));
-    for (const p of fieldInstances(after, f))
-      if (!was.has(p)) issues.push({ path: p, kind: 'protected' });
+    for (const p of fieldInstances(after, f)) {
+      // A new scene can't be without a color and a place
+      const scene = /^pages\[[^\]]+\]\.scene/.exec(p)?.[0];
+      const comes = (f === 'theme' || f === 'layout') && scene && !valueAt(before, scene);
+      if (!was.has(p) && !comes) issues.push({ path: p, kind: 'protected' });
+    }
   }
   for (const f of contract.prohibitRemoved) {
     const now = new Set(fieldInstances(after, f));
     for (const p of fieldInstances(before, f))
-      if (!now.has(p)) issues.push({ path: p, kind: 'protected' });
+      if (!now.has(p) && !(COMES_ALONG.includes(f) && cameOrWent(p)))
+        issues.push({ path: p, kind: 'protected' });
   }
   if (changed.length)
     for (const l of contract.literals) {
@@ -4921,21 +4868,7 @@ function matches(want: unknown, got: unknown): boolean {
 
 /** 項目の値がある場所（文書全体の表記。一覧は項目ごと）。新しく作らせない・消させない項目の検査に使う */
 function fieldInstances(doc: SiteDocument, f: FieldKind): string[] {
-  const out: string[] = [];
-  for (const page of doc.pages) {
-    for (const section of page.sections)
-      for (const rel of sectionGuardPaths(f, section))
-        out.push(`pages[${page.id}].sections[${section.id}].${rel}`);
-    if (f === 'scene') out.push(`pages[${page.id}].scene`);
-    if (f === 'pageTitle') out.push(`pages[${page.id}].title`);
-    if (f === 'slug') out.push(`pages[${page.id}].slug`);
-    if (f === 'seo') out.push(`pages[${page.id}].seo`, `pages[${page.id}].description`);
-    if (f === 'image') out.push(`pages[${page.id}].scene.fallbackImage`);
-  }
-  if (f === 'theme') out.push('theme');
-  if (f === 'image') out.push('theme.logo', 'theme.icon');
-  if (f === 'navigation') out.push('navigation.items');
-  return out.flatMap((p) => {
+  return placesOf(doc, f).flatMap((p) => {
     const v = valueAt(doc, p);
     if (v === undefined || v === null || v === '') return [];
     if (idArray(v)) return v.map((x) => `${p}[${x.id}]`);
