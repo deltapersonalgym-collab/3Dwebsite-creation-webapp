@@ -16,10 +16,10 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
           <DocumentLink href="/">
             <Logo height={20} />
           </DocumentLink>
-          <LanguageSwitcher />
+          <LanguageSwitcher compact />
         </header>
         <main className="adm-auth__body">{children}</main>
-        <p className="adm-auth__tagline">{t('auth.tagline')}</p>
+        <footer className="adm-auth__tagline">{t('auth.tagline')}</footer>
         <div className="adm-auth__stage" aria-hidden="true">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/stills/solid.webp" alt="" width={1600} height={1600} />

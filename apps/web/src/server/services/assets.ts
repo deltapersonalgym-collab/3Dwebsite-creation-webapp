@@ -203,6 +203,9 @@ export async function updateAssetMeta(ctx: OrgContext, assetId: string, raw: unk
   });
 }
 
+/** The newest assets that a list shows */
+export const LIST_LIMIT = 500;
+
 export async function listAssets(
   ctx: OrgContext,
   opts: { siteId?: string; kind?: Asset['kind'] } = {},
@@ -225,7 +228,7 @@ export async function listAssets(
         ),
       )
       .orderBy(desc(assets.createdAt))
-      .limit(500);
+      .limit(LIST_LIMIT);
     return rows;
   });
 }

@@ -1,9 +1,11 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { Field } from '@/components/Form';
+import { SettingsSection } from '@/components/Settings';
+import { useAction } from '@/components/useAction';
 import { useFormat, useT } from '@/i18n/client';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { apiFetch } from '@/lib/api-client';
 
 const GRACE_DAYS = [0, 7, 14, 30];
 
@@ -31,66 +33,41 @@ export function TwoFactorPolicyClient({
 }) {
   const t = useT();
   const fmt = useFormat();
-  const router = useRouter();
+  const { run, pending, message } = useAction();
   const [graceDays, setGraceDays] = useState(14);
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
-  const save = async (
-    body: { required: true; graceDays: number } | { required: false },
-    done: string,
-  ) => {
-    setPending(true);
-    setMessage(null);
-    try {
+  const save = (body: { required: true; graceDays: number } | { required: false }, done: string) =>
+    run(async () => {
       await apiFetch(`/api/v1/orgs/${orgId}/two-factor`, { method: 'PUT', body });
-      setMessage({ kind: 'ok', text: done });
-      router.refresh();
-    } catch (err) {
-      setMessage({
-        kind: 'error',
-        text: err instanceof ApiError ? err.message : t('common.unexpectedError'),
-      });
-    } finally {
-      setPending(false);
-    }
-  };
+      return done;
+    });
 
   const date = requiredFrom && fmt.dateTime(requiredFrom, { style: 'long' });
   return (
-    <section className="adm-card adm-stack" aria-labelledby="two-factor-policy">
-      <h2 className="adm-h2" id="two-factor-policy">
-        {t('security.org.title')}
-      </h2>
-      <p className="adm-muted">{t('security.org.lead')}</p>
-      {message && (
-        <div
-          role={message.kind === 'error' ? 'alert' : 'status'}
-          className={`adm-alert adm-alert--${message.kind}`}
-        >
-          {message.text}
-        </div>
-      )}
-      <p style={{ margin: 0 }} data-testid="two-factor-policy-state">
+    <SettingsSection title={t('security.org.title')} help={t('security.org.help')}>
+      {message}
+      <p data-testid="two-factor-policy-state">
         {date
           ? t(inForce ? 'security.org.requiredNow' : 'security.org.requiredFrom', { date })
           : t('security.org.optional')}
       </p>
+      {!inForce && <p className="adm-muted">{t('security.org.lead')}</p>}
       {canSet ? (
         <>
           {requiredFrom ? (
-            <button
-              className="adm-btn"
-              style={{ justifySelf: 'start' }}
-              disabled={pending || readOnly}
-              onClick={() => save({ required: false }, t('security.org.madeOptional'))}
-            >
-              {t('security.org.makeOptional')}
-            </button>
+            <div>
+              <button
+                type="button"
+                className="adm-btn"
+                disabled={pending || readOnly}
+                onClick={() => save({ required: false }, t('security.org.madeOptional'))}
+              >
+                {t('security.org.makeOptional')}
+              </button>
+            </div>
           ) : selfEnabled ? (
             <>
-              <label className="adm-field">
-                <span>{t('security.org.grace')}</span>
+              <Field label={t('security.org.grace')}>
                 <select value={graceDays} onChange={(e) => setGraceDays(Number(e.target.value))}>
                   {GRACE_DAYS.map((n) => (
                     <option key={n} value={n}>
@@ -100,29 +77,34 @@ export function TwoFactorPolicyClient({
                     </option>
                   ))}
                 </select>
-              </label>
-              <button
-                className="adm-btn"
-                style={{ justifySelf: 'start' }}
-                disabled={pending || readOnly}
-                onClick={() => save({ required: true, graceDays }, t('security.org.required'))}
-              >
-                {t('security.org.require')}
-              </button>
+              </Field>
+              <div>
+                <button
+                  type="button"
+                  className="adm-btn"
+                  disabled={pending || readOnly}
+                  onClick={() => save({ required: true, graceDays }, t('security.org.required'))}
+                >
+                  {t('security.org.require')}
+                </button>
+              </div>
             </>
           ) : (
-            <p className="adm-alert adm-alert--warn" style={{ margin: 0 }}>
-              {t('security.org.selfFirst')} <a href={setUpHref}>{t('security.twoFactor.setUp')}</a>
+            <p>
+              {t('security.org.selfFirst')}{' '}
+              <a className="adm-link" href={setUpHref}>
+                {t('security.twoFactor.setUp')}
+              </a>
             </p>
           )}
           {missing.length === 0 ? (
-            <p style={{ margin: 0 }}>{t('security.org.everyone')}</p>
+            <p className="adm-muted">{t('security.org.everyone')}</p>
           ) : (
             <div>
-              <h3 id="two-factor-missing" style={{ margin: 0, fontSize: 'inherit' }}>
+              <h3 id="two-factor-missing" className="adm-h3">
                 {t('security.org.missing', { count: missing.length })}
               </h3>
-              <ul aria-labelledby="two-factor-missing" style={{ margin: 0 }}>
+              <ul aria-labelledby="two-factor-missing" className="adm-plain settings__missing">
                 {missing.map((m) => (
                   <li key={m.userId}>
                     {m.displayName} <span className="adm-muted">{m.email}</span>
@@ -135,6 +117,6 @@ export function TwoFactorPolicyClient({
       ) : (
         <p className="adm-muted">{t('security.org.ownersOnly')}</p>
       )}
-    </section>
+    </SettingsSection>
   );
 }

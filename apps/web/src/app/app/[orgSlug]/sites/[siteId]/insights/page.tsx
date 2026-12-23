@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { getSite } from '@/server/services/sites';
+import { SiteHead } from '../SiteHead';
 import { InsightsClient } from './InsightsClient';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -24,16 +24,8 @@ export default async function InsightsPage({
   const { t } = await getT(user);
   const site = await orNotFound(getSite(ctx, siteId));
   return (
-    <main className="adm-main adm-stack">
-      <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-        <h1 className="adm-h1" style={{ margin: 0 }}>
-          {t('extend.insights.heading', { site: site.name })}
-        </h1>
-        <Link className="adm-btn" href={`/app/${orgSlug}/sites/${siteId}`}>
-          {t('extend.shared.toStudio')}
-        </Link>
-      </div>
-      <p className="adm-muted">{t('extend.insights.lead')}</p>
+    <main className="adm-main">
+      <SiteHead t={t} orgSlug={orgSlug} site={site} lead={t('extend.insights.lead')} />
       <InsightsClient
         orgId={my.org.id}
         orgSlug={orgSlug}

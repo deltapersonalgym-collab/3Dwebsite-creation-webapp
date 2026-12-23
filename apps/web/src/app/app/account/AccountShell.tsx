@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Logo } from '@/components/Brand';
 import { DocumentLink } from '@/components/DocumentLink';
 import { getT } from '@/i18n/server';
 import { PRODUCT_NAME } from '@/lib/brand';
@@ -12,32 +13,41 @@ export async function AccountShell({
   user,
   orgs,
   title,
+  below = false,
   children,
 }: {
   user: LoggedInUser;
   orgs: MyOrg[];
   title: string;
+  /** A page below the account page, with a way back to it */
+  below?: boolean;
   children: ReactNode;
 }) {
   const { t } = await getT(user);
-  const back = orgs[0] ? `/app/${orgs[0].org.slug}` : '/app';
   return (
-    <div className="adm">
+    <>
       <header className="adm-top">
-        <DocumentLink className="adm-top__brand" href="/app">
-          {PRODUCT_NAME}
+        <DocumentLink href="/app" aria-label={PRODUCT_NAME}>
+          <Logo height={18} aria-hidden="true" />
         </DocumentLink>
-        <nav aria-label={t('nav.mainMenu')}>
-          <a href={back}>{t('org.account.back')}</a>
-        </nav>
+        {orgs[0] && (
+          <nav className="adm-tabs" aria-label={t('nav.mainMenu')}>
+            <a href={`/app/${orgs[0].org.slug}`}>{t('org.account.back')}</a>
+          </nav>
+        )}
         <span className="adm-top__spacer" />
-        <span className="adm-muted">{user.displayName}</span>
+        <span className="adm-top__name">{user.displayName}</span>
         <LogOutButton />
       </header>
-      <main className="adm-main adm-stack" style={{ maxWidth: 760 }}>
+      <main className="adm-main">
+        {below && (
+          <DocumentLink className="adm-link adm-back" href="/app/account">
+            {t('org.account.backToAccount')}
+          </DocumentLink>
+        )}
         <h1 className="adm-h1">{title}</h1>
         {children}
       </main>
-    </div>
+    </>
   );
 }

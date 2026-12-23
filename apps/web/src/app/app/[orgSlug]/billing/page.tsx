@@ -17,7 +17,7 @@ export default async function BillingPage({ params }: { params: Promise<{ orgSlu
   const { t } = await getT(user);
   const [overview, ai] = await Promise.all([getBillingOverview(ctx), getAiUsage(ctx)]);
   return (
-    <main className="adm-main adm-stack billing">
+    <main className="adm-main">
       <h1 className="adm-h1">{t('org.billing.title')}</h1>
       <BillingClient
         orgId={my.org.id}

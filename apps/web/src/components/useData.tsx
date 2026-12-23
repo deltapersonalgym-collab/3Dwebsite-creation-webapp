@@ -1,0 +1,59 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useT } from '@/i18n/client';
+import { apiFetch, ApiError } from '@/lib/api-client';
+import { Skeleton } from './Skeleton';
+
+interface Data<T> {
+  data: T | null;
+  /** Why the first try did not work */
+  failed: unknown;
+  /** Reads the data again. What is on the page stays until then */
+  reload: () => Promise<void>;
+  set: (data: T) => void;
+}
+
+/** What a page reads after it has opened: a path of the API, or a stable function for more than one request */
+export function useData<T>(source: string | (() => Promise<T>)): Data<T> {
+  const [data, set] = useState<T | null>(null);
+  const [failed, setFailed] = useState<unknown>(null);
+  const latest = useRef(0);
+  const reload = useCallback(async () => {
+    const turn = ++latest.current;
+    const next = await (typeof source === 'string' ? apiFetch<T>(source) : source());
+    // An answer that comes after a later one is out of date
+    if (turn !== latest.current) return;
+    set(next);
+    setFailed(null);
+  }, [source]);
+  useEffect(() => {
+    reload().catch(setFailed);
+  }, [reload]);
+  return { data, failed, reload, set };
+}
+
+/** Stands where the data will be: its outline, or why it could not be read */
+export function Waiting({
+  on,
+  ...outline
+}: {
+  on: Pick<Data<unknown>, 'failed' | 'reload'>[];
+} & Omit<Parameters<typeof Skeleton>[0], 'label'>) {
+  const t = useT();
+  const broken = on.filter((d) => d.failed);
+  if (broken.length === 0) return <Skeleton label={t('common.loading')} {...outline} />;
+  const why = broken[0]!.failed;
+  return (
+    <div role="alert" className="adm-alert adm-alert--error adm-waiting">
+      <span>{why instanceof ApiError ? why.message : t('common.unexpectedError')}</span>
+      <button
+        type="button"
+        className="adm-btn adm-btn--small"
+        onClick={() => broken.forEach((d) => void d.reload().catch(() => undefined))}
+      >
+        {t('common.retry')}
+      </button>
+    </div>
+  );
+}

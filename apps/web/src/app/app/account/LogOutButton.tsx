@@ -12,7 +12,7 @@ export function LogOutButton() {
   return (
     <button
       type="button"
-      className="adm-btn adm-btn--small"
+      className="adm-btn adm-btn--small adm-btn--ghost"
       onClick={async () => {
         await apiFetch('/api/v1/auth/logout', { body: {} });
         window.location.assign('/login');

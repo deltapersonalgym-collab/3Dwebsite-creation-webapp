@@ -24,6 +24,7 @@ export const upgrade = defineMessages({
       '申し込みとプランの変更は、組織の所有者だけが行えます。所有者（{owners}）に依頼してください。',
     upgraded: 'この組織は、すでに {plan} プランです。もう一度操作してください。',
     contact: 'Enterprise の上限と料金は、相談のうえで契約ごとに決めます。',
+    askSupport: '問い合わせる',
     compare: 'プランを比べる',
     done: '{plan} プランに変わりました。先ほどの操作を続けられます。',
     /** The button next to something that the plan does not include */
@@ -51,6 +52,7 @@ export const upgrade = defineMessages({
       'Only an owner of the organization can subscribe or change the plan. Ask an owner: {owners}.',
     upgraded: 'This organization is already on the {plan} plan. Try the action again.',
     contact: 'For Enterprise, limits and price are agreed individually.',
+    askSupport: 'Contact support',
     compare: 'Compare plans',
     done: 'Your organization is now on the {plan} plan. You can continue where you left off.',
     see: 'See which plan includes it',
@@ -77,6 +79,7 @@ export const upgrade = defineMessages({
       '신청과 요금제 변경은 조직 소유자만 할 수 있습니다. 소유자({owners})에게 요청해 주세요.',
     upgraded: '이 조직은 이미 {plan} 요금제입니다. 다시 시도해 주세요.',
     contact: 'Enterprise의 한도와 요금은 상담해 계약마다 정합니다.',
+    askSupport: '문의하기',
     compare: '요금제 비교하기',
     done: '{plan} 요금제로 바뀌었습니다. 하던 작업을 이어서 할 수 있습니다.',
     see: '사용할 수 있는 요금제 보기',

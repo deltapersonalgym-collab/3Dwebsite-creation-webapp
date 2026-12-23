@@ -19,17 +19,17 @@ export default async function DeveloperExtensionsPage({
   const { my, user } = await pageOrg(orgSlug, `/app/${orgSlug}/extensions`);
   const { t } = await getT(user);
   return (
-    <main className="adm-main adm-stack">
-      <h1 className="adm-h1" style={{ margin: 0 }}>
-        {t('extend.developer.title')}
-      </h1>
-      <p className="adm-muted">{t('extend.developer.lead')}</p>
+    <main className="adm-main">
+      <div className="adm-pagehead">
+        <div>
+          <h1 className="adm-h1">{t('extend.developer.title')}</h1>
+          <p className="adm-muted">{t('extend.developer.lead')}</p>
+        </div>
+      </div>
       {can(my.role, 'extensions.develop') ? (
         <DeveloperClient orgId={my.org.id} apiBase={extensionApiBase()} />
       ) : (
-        <div role="alert" className="adm-alert adm-alert--warn">
-          {t('extend.developer.forbidden')}
-        </div>
+        <p>{t('extend.developer.forbidden')}</p>
       )}
     </main>
   );

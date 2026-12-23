@@ -28,7 +28,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ orgSl
   ]);
   const requiredFrom = my.org.requireTwoFactorFrom;
   return (
-    <main className="adm-main adm-stack">
+    <main className="adm-main">
       <h1 className="adm-h1">{t('org.settings.title')}</h1>
       <SettingsClient
         org={{

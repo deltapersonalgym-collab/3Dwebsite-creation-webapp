@@ -44,7 +44,7 @@ export default async function TwoFactorPage({
     reasons.push(t('security.twoFactor.requiredForOperators'));
 
   return (
-    <AccountShell user={user} orgs={orgs} title={t('security.twoFactor.title')}>
+    <AccountShell user={user} orgs={orgs} title={t('security.twoFactor.title')} below>
       <TwoFactorClient
         email={user.email}
         confirmFirst={!addressConfirmed(user)}

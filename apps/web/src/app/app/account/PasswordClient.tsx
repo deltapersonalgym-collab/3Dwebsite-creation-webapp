@@ -3,6 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
+import { Notice } from '@/components/Notice';
+import { SettingsSection } from '@/components/Settings';
 import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
 
@@ -13,17 +15,11 @@ export function PasswordClient({ email }: { email: string }) {
   /** How often it was changed: a new key empties the fields */
   const [changed, setChanged] = useState(0);
   return (
-    <section className="adm-card adm-stack" aria-labelledby="password">
-      <h2 id="password" className="adm-h2" style={{ margin: 0 }}>
-        {t('security.password.title')}
-      </h2>
-      {changed > 0 && (
-        <div role="status" className="adm-alert adm-alert--ok">
-          {t('security.password.done')}
-        </div>
-      )}
+    <SettingsSection title={t('security.password.title')} help={t('security.password.lead')}>
+      {changed > 0 && <Notice kind="ok">{t('security.password.done')}</Notice>}
       <AsyncForm
         key={changed}
+        secondary
         submitLabel={t('security.password.submit')}
         onSubmit={async (f) => {
           await apiFetch('/api/v1/auth/password', {
@@ -49,6 +45,6 @@ export function PasswordClient({ email }: { email: string }) {
           />
         </Field>
       </AsyncForm>
-    </section>
+    </SettingsSection>
   );
 }

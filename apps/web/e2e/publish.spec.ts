@@ -179,7 +179,6 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
 }) => {
   test.setTimeout(150_000);
   await login(page.context());
-  page.on('dialog', (d) => void d.accept());
   const { site, home } = await productSite(page, `公開の確認 ${project()}`, 'はじめての公開');
   const api = publishApi(page.request, site);
   const studio = `/app/${fx.org.slug}/sites/${site.siteId}`;
@@ -188,7 +187,11 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   await page.goto(studio);
   await page.getByRole('link', { name: '公開', exact: true }).click();
   await page.waitForURL(`**${studio}/publish`);
-  await expect(page.getByRole('heading', { name: /^公開：/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`公開の確認 ${project()}`);
+  await expect(page.getByRole('link', { name: '公開', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.getByTestId('live-status')).toHaveText('まだ公開していません');
 
   // 1回目の公開（作成中の表示を経て配信される）
@@ -250,6 +253,8 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
 
   // 1つ前の公開版に戻す（確認ダイアログを経て、すぐに切り替わる）
   await page.getByRole('button', { name: '1つ前の公開版に戻す' }).click();
+  const goBack = page.getByRole('dialog', { name: '公開 #1 の内容に戻しますか？' });
+  await goBack.getByRole('button', { name: '戻す', exact: true }).click();
   await expect(notice(page)).toHaveText('公開 #1 の内容に戻しました');
   await expect(page.getByTestId('live-status')).toContainText('配信中：公開 #4');
   await expect(page.getByTestId('live-status')).toContainText('公開 #1 を復元');
@@ -282,7 +287,6 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
 }) => {
   test.setTimeout(150_000);
   await login(page.context());
-  page.on('dialog', (d) => void d.accept());
   const a = await productSite(page, `ドメインA ${project()}`, 'サイトAの見出し');
   const b = await productSite(page, `ドメインB ${project()}`, 'サイトBの見出し');
   await publishNow(page.request, a.site);
@@ -339,8 +343,10 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
     .toBe(`${customUrl}company`);
 
   // 別のサイトへ付け替えると、そのサイトの内容を配信する（確認・証明書は引き継ぐ）
-  await card.getByLabel(`${host} の付け替え先`).selectOption({ label: `ドメインB ${project()}` });
   await card.getByRole('button', { name: '付け替える' }).click();
+  const move = page.getByRole('dialog', { name: `${host} を別のサイトへ付け替える` });
+  await move.getByLabel(`${host} の付け替え先`).selectOption({ label: `ドメインB ${project()}` });
+  await move.getByRole('button', { name: '付け替える' }).click();
   await expect(notice(page)).toContainText('へ付け替えました');
   await expect(card).toHaveCount(0);
   await expectPublicHeading(visitor, customUrl, 'サイトBの見出し');
@@ -364,6 +370,8 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
 
   // 外すとすぐに配信しなくなる
   await moved.getByRole('button', { name: '外す' }).click();
+  const remove = page.getByRole('dialog', { name: `${host} を外しますか？` });
+  await remove.getByRole('button', { name: '外す', exact: true }).click();
   await expect(notice(page)).toContainText(`${host} を外しました`);
   await expect
     .poll(async () => (await visitor.goto(customUrl))!.status(), { timeout: 15_000 })
@@ -377,17 +385,20 @@ test('限定共有：許可したメールアドレスだけが確認コード�
 }) => {
   test.setTimeout(120_000);
   await login(page.context());
-  page.on('dialog', (d) => void d.accept());
   const { site, home } = await productSite(page, `共有の確認 ${project()}`, '共有する下書き');
   const client = `client-${project()}-${rand()}@example.com`;
 
   await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
   const section = page.getByRole('region', { name: '限定共有' });
-  await section.getByLabel('共有の名前').fill('A社様 確認用');
-  await section.getByLabel('閲覧を許可するメールアドレス（改行・カンマ区切り）').fill(client);
   await section.getByRole('button', { name: '共有リンクを作成' }).click();
-  const shareUrl = (await page.getByTestId('share-url').textContent())!;
+  const create = page.getByRole('dialog', { name: '共有リンクを作成', exact: true });
+  await create.getByLabel('共有の名前').fill('A社様 確認用');
+  await create.getByLabel('閲覧を許可するメールアドレス（改行・カンマ区切り）').fill(client);
+  await create.getByRole('button', { name: '作成する' }).click();
+  const created = page.getByRole('dialog', { name: '共有リンクを作成しました' });
+  const shareUrl = (await created.getByTestId('share-url').textContent())!;
   expect(shareUrl).toMatch(/\/share\/[A-Za-z0-9_-]+$/);
+  await created.getByRole('button', { name: '閉じる' }).click();
   await expect(section.getByRole('list', { name: '限定共有の一覧' })).toContainText(client);
 
   // 共有の後で下書きを変えても、版を固定した共有には出ない
@@ -432,10 +443,15 @@ test('限定共有：許可したメールアドレスだけが確認コード�
 
   // 取り消すと、許可を得た閲覧者も見られない
   await section.getByRole('button', { name: '取り消す' }).click();
+  await page
+    .getByRole('dialog', { name: '「A社様 確認用」の共有を取り消しますか？' })
+    .getByRole('button', { name: '共有を取り消す' })
+    .click();
   await expect(notice(page)).toHaveText('共有を取り消しました');
   await expect(section.getByRole('list', { name: '限定共有の一覧' })).toContainText('取り消し済み');
   const gone = (await visitor.goto(shareUrl))!;
   expect(gone.status()).toBe(404);
+  await expect(visitor.getByRole('heading', { name: 'このリンクは開けません' })).toBeVisible();
   await expect(visitor.getByText('共有する下書き')).toHaveCount(0);
   await ctx.close();
 });
