@@ -23,6 +23,7 @@ import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
  * Invariant
  * - P1-C-007: a request with another verb of adding ("put", "入れて", "달아") gets the contract of the same request with the add
  *   verb, or a question. There is no third result. The matrix below checks it for every verb, place, part and selection.
+ *   A request that only says what must not be added asks for nothing, so it gets a question with every verb.
  * - P1-C-008: the menu, the colors and the 3D scene belong to no section. A request that adds or changes them in or next to a section
  *   that it names, by its heading or by its type, asks. It never changes them for the whole site. The 3D scene has colors, a size and a
  *   place of its own: a request for those never changes the ones of the site.
@@ -627,6 +628,114 @@ describe('P1-C-007: a part that goes to a named place', () => {
       const kept = check(l, rich(l), rows(false), TWO, allowed);
       expect([...same.wrong, ...kept.wrong]).toEqual([]);
       expect(same.count + kept.count).toBe(256);
+    });
+
+    /** Nothing is asked for, so nothing may change. This holds for the add verb too */
+    const FORBID: Record<Loc, { parts: string[]; verbs: string[]; and: string; change: string }> = {
+      ja: {
+        parts: ['メニューの項目', 'ボタン', '項目', '画像', '見出し', '3D', '特長の部品'],
+        verbs: [
+          'を追加しないで',
+          'を足さないで',
+          'は増やさないでください',
+          'を入れないで',
+          'を作らないで',
+        ],
+        and: '。',
+        change: '見出しを「新しい光」に変えて。',
+      },
+      en: {
+        parts: [
+          'a menu item',
+          'a button',
+          'an item',
+          'an image',
+          'a heading',
+          'a 3D scene',
+          'a FAQ section',
+        ],
+        verbs: [
+          "Don't add ",
+          'Do not insert ',
+          "Don't create ",
+          "Please don't include ",
+          'Never add ',
+        ],
+        and: '. ',
+        change: 'Change the heading to "New light". ',
+      },
+      ko: {
+        parts: ['메뉴 항목을', '버튼을', '항목을', '이미지를', '제목을', '3D를', '특징 섹션을'],
+        verbs: [
+          ' 추가하지 마세요',
+          ' 넣지 마세요',
+          ' 만들지 마세요',
+          ' 추가하지 말아 주세요',
+          ' 더하지 마세요',
+        ],
+        and: '. ',
+        change: '제목을 "새로운 빛"으로 바꿔 주세요. ',
+      },
+    };
+    const forbid = (l: Loc, part: string, verb: string) =>
+      l === 'en' ? `${verb}${part}` : `${part}${verb}`;
+    it.each(LANGS)('%s: a request that only says what must not be added asks', (l) => {
+      const { parts, verbs, and } = FORBID[l];
+      const open: string[] = [];
+      let count = 0;
+      for (const verb of verbs)
+        for (const [i, part] of parts.entries()) {
+          const one = forbid(l, part, verb);
+          const two = `${one}${and}${forbid(l, parts[(i + 1) % parts.length]!, verb)}`;
+          for (const t of [one, two])
+            for (const scope of ALL) {
+              count++;
+              if (!asked(decide(rich(l), t, scope, l))) open.push(`${scope} ${t}`);
+            }
+        }
+      expect(open).toEqual([]);
+      expect(count).toBe(280);
+    });
+    it('a new section stays forbidden with every verb when something else is open', async () => {
+      const faq = {
+        ...newSection,
+        section: {
+          id: 'sec_newfaq0001',
+          type: 'faq',
+          props: { heading: 'NEW', items: [{ id: 'itm_newfaq0001', question: 'Q', answer: 'A' }] },
+        },
+      };
+      const d = rich('en');
+      const heading = update(HERO, { heading: 'New light' });
+      for (const verb of ['add', 'create', 'build', 'make', 'put in', 'include', 'introduce'])
+        for (const [object, added] of [
+          ['a new section', newSection],
+          ['another section', newSection],
+          ['a FAQ section', faq],
+        ] as const)
+          for (const not of ["Don't", 'Do not', 'Never']) {
+            const t = `Make the page brighter. ${not} ${verb} ${object}`;
+            const r = decide(d, t, ON_PAGE, 'en');
+            if (asked(r)) throw new Error(`${t}: ${r.reason}`);
+            const left = (ops: unknown[]) =>
+              contractViolations(r.contract, d, applyOps(d, ops as EditOp[]).document).length;
+            expect([t, left([heading]), left([heading, added]) > 0]).toEqual([t, 0, true]);
+          }
+    });
+    it.each(LANGS)('%s: with a change next to it, only that change is made', (l) => {
+      const d = rich(l);
+      const heading = update(HERO, {
+        heading: { ja: '新しい光', en: 'New light', ko: '새로운 빛' }[l],
+      });
+      for (const verb of FORBID[l].verbs) {
+        const t = `${FORBID[l].change}${forbid(l, FORBID[l].parts[1]!, verb)}`;
+        const r = decide(d, t, on(HERO), l);
+        if (asked(r)) throw new Error(`${t}: ${r.reason}`);
+        const left = (ops: unknown[]) =>
+          contractViolations(r.contract, d, applyOps(d, ops as EditOp[]).document).length;
+        expect([t, left([heading])]).toEqual([t, 0]);
+        expect([t, left([heading, button]) > 0]).toEqual([t, true]);
+      }
     });
 
     it.each(LANGS)('%s: the matrix decides like runEditP1', async (l) => {

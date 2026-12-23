@@ -4466,7 +4466,7 @@ function joinPlaces(units: Unit[], lang: Lang): Unit[] {
 
 /** "Create a FAQ section", "Put a new section …": with an indefinite object, the section doesn't exist yet */
 const EN_CREATE_SECTION = new RegExp(
-  `(?<!(?:\\bnot|\\bnever|n['’]t)\\s+)\\b(?:create|build|make|generate|put|place|include|introduce|set\\s+up)\\s+(?=(?:a|an|another|one|two|three|four|five|\\d+|some|several|new|more)\\s+(?:(?!${EN_NOT_IN_NOUN}\\b)[\\w'’-]+\\s+){0,3}(?:${S_MARK}(?!\\s*pages?\\b)|${EN_SECTION_NOUN}\\b))`,
+  `\\b(?:create|build|make|generate|put(?:\\s+in)?|place|include|introduce|set\\s+up)\\s+(?=(?:a|an|another|one|two|three|four|five|\\d+|some|several|new|more)\\s+(?:(?!${EN_NOT_IN_NOUN}\\b)[\\w'’-]+\\s+){0,3}(?:${S_MARK}(?!\\s*pages?\\b)|${EN_SECTION_NOUN}\\b))`,
   'gi',
 );
 /** "…て" as a request or before another verb, not a state ("書いてある", "作っています") */

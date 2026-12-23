@@ -1508,12 +1508,17 @@ function resolveContract(
     });
   }
 
-  // 2. 変える項目のない依頼
+  // 2. 変える項目のない依頼。足さないことだけを書いた依頼も同じ（足すことのほかは何でも変えてよい契約にしない）
   const nothingNamed =
     !intent.modify.length && !intent.broad && !intent.structural && !intent.addPage;
   if (nothingNamed && intent.unresolved.length && !allowed)
     return ask('unresolved', unresolvedQuestion(intent.unresolved));
-  if (nothingNamed && !allowed && restricted && !intent.changeText.trim())
+  if (
+    nothingNamed &&
+    !allowed &&
+    (restricted || intent.prohibit.some((p) => p.ops.includes('add'))) &&
+    !intent.changeText.trim()
+  )
     return ask('protect_only', {
       ja: '依頼には変えないものだけが書かれています。何をどう変えますか？ 変える項目と新しい内容を書いて、もう一度依頼してください。',
       en: 'The request only says what to keep. What should change? Name the field and the new content, and ask again.',
