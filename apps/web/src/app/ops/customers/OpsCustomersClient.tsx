@@ -234,13 +234,13 @@ function CustomerDetail({ orgId, ai, onBack }: { orgId: string; ai: boolean; onB
           <SettingsSection title="利用量">
             <Rows>
               <Row label="サイト">
-                {detail.usage.sites}件（上限 {detail.entitlements.limits.sites}件）
+                {detail.usage.sites}件（上限{detail.entitlements.limits.sites}件）
               </Row>
               <Row label="独自ドメイン">
-                {detail.usage.customDomains}件（上限 {detail.entitlements.limits.customDomains}件）
+                {detail.usage.customDomains}件（上限{detail.entitlements.limits.customDomains}件）
               </Row>
               <Row label="メンバー（招待中を含む）">
-                {detail.usage.members}人（上限 {detail.entitlements.limits.members}人）
+                {detail.usage.members}人（上限{detail.entitlements.limits.members}人）
               </Row>
               <Row label="素材">
                 {formatStorage(Math.ceil(detail.usage.storageBytes / 1024 / 1024), 'ja')}（上限{' '}
@@ -470,16 +470,16 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
                 {ai && (
                   <td data-label="今月のAI" className="adm-num">
                     {yen(c.aiYenThisMonth)}
-                    <span className="adm-sub">上限 {yen(c.aiBudgetYen)}</span>
+                    <span className="adm-sub">上限{yen(c.aiBudgetYen)}</span>
                   </td>
                 )}
                 <td data-label={c.openTickets + c.failedEvents > 0 ? '要対応' : undefined}>
                   {c.openTickets > 0 && (
-                    <span className="adm-badge adm-badge--warn">問い合わせ {c.openTickets}件</span>
+                    <span className="adm-badge adm-badge--warn">問い合わせ{c.openTickets}件</span>
                   )}
                   {c.failedEvents > 0 && (
                     <span className="adm-badge adm-badge--danger">
-                      通知の失敗 {c.failedEvents}件
+                      通知の失敗{c.failedEvents}件
                     </span>
                   )}
                 </td>

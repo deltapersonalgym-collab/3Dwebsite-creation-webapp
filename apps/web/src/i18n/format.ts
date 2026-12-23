@@ -128,11 +128,18 @@ export function formatStorage(mb: number, locale: UiLocale) {
   }).format(gb ? mb / 1000 : mb);
 }
 
+/** The yen sign that `Intl` writes in Japanese is as wide as a kanji and stands apart from its number. */
+export const narrowYen = (text: string) => text.replace('\uffe5', '\u00a5');
+
 /** 金額（円）。英語・韓国語の画面でも通貨は契約の通貨（円）のまま */
 export function formatYen(n: number, locale: UiLocale) {
-  return new Intl.NumberFormat(INTL_LOCALE[locale], {
-    style: 'currency',
-    currency: 'JPY',
-    maximumFractionDigits: n < 10 ? 2 : 0,
-  }).format(n);
+  return narrowYen(
+    new Intl.NumberFormat(INTL_LOCALE[locale], {
+      style: 'currency',
+      currency: 'JPY',
+      // Korean would write "JP¥"
+      currencyDisplay: 'narrowSymbol',
+      maximumFractionDigits: n < 10 ? 2 : 0,
+    }).format(n),
+  );
 }

@@ -29,7 +29,7 @@ export const inspector = defineMessages({
       auto: '自動',
       clear: '{label}を自動に戻す',
       area: '鮮やかさと明るさ',
-      areaValue: '鮮やかさ {saturation}%、明るさ {brightness}%',
+      areaValue: '鮮やかさ{saturation}%、明るさ{brightness}%',
       hue: '色相',
       pick: '画面から色を取る',
       site: 'サイトの配色',

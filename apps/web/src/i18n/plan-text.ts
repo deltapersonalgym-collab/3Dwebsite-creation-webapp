@@ -7,7 +7,7 @@ import {
   type PlanLimits,
   type ShownLimits,
 } from '@/server/billing/plans';
-import { formatNumber, formatStorage } from './format';
+import { formatNumber, formatStorage, narrowYen } from './format';
 import type { UiLocale } from './locales';
 import type { Translate } from './t';
 
@@ -66,15 +66,16 @@ export function planLabel(t: Translate, plan: PlanKey, interval: BillingInterval
 /** An amount as Stripe gives it. Yen has no smaller unit; most other currencies count in hundredths */
 export function money(amount: number, currency: string, locale: UiLocale): string {
   const zeroDecimal = ['jpy', 'krw', 'vnd'].includes(currency.toLowerCase());
-  return formatNumber(zeroDecimal ? amount : amount / 100, locale, {
+  const text = formatNumber(zeroDecimal ? amount : amount / 100, locale, {
     style: 'currency',
     currency: currency.toUpperCase(),
-    // Every plan is priced in yen. Korean would write "JP¥" beside the "¥0" of the Free plan
+    // Korean would write "JP¥"
     ...(currency.toLowerCase() === 'jpy' && { currencyDisplay: 'narrowSymbol' }),
   });
+  return narrowYen(text);
 }
 
-/** "￥1,980／月（税込）" as its amount and the rest, so that the screens can set the amount larger */
+/** "¥1,980／月（税込）" as its amount and the rest, so that the screens can set the amount larger */
 export function priceParts(...[t, locale, p]: Parameters<typeof priceText>): {
   before: string;
   amount: string;
@@ -86,7 +87,7 @@ export function priceParts(...[t, locale, p]: Parameters<typeof priceText>): {
   return { before: text.slice(0, at), amount, after: text.slice(at + amount.length) };
 }
 
-/** "￥1,980／月（税込）" */
+/** "¥1,980／月（税込）" */
 export function priceText(
   t: Translate,
   locale: UiLocale,

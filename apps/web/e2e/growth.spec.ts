@@ -669,9 +669,9 @@ test('計測の同意に従って実測・データなし・未接続を区別�
   const proposal = page.locator('[data-testid="proposal"][data-kind="search_ctr"]');
   await expect(proposal).toContainText('模擬データに基づく案');
   const period = (await page.getByTestId('period').textContent())!.match(
-    /(\d{4}-\d{2}-\d{2}) 〜 (\d{4}-\d{2}-\d{2})/,
+    /(\d{4}-\d{2}-\d{2})〜(\d{4}-\d{2}-\d{2})/,
   )!;
-  await expect(proposal.locator('caption')).toHaveText(`根拠（${period[1]} 〜 ${period[2]}）`);
+  await expect(proposal.locator('caption')).toHaveText(`根拠（${period[1]}〜${period[2]}）`);
   await expect(proposal.locator('table')).toContainText('Google Search Console（模擬）');
   await expect(proposal).toContainText('期待する行動：');
   await snap(proposal, 'insights-proposal');

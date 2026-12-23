@@ -197,7 +197,7 @@ export const panels = defineMessages({
       drag: 'ドラッグ',
     },
     languages: {
-      progress: '確認済み {approved}／{total}',
+      progress: '確認済み{approved}／{total}',
       draft: 'AIの下書き{count}件',
       stale: '原文に変更{count}件',
       missing: '未訳{count}件',

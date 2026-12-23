@@ -158,7 +158,7 @@ const createSite = (request: APIRequestContext, orgId: string, name: string) =>
 const state = (page: Page) => page.getByTestId('billing-state');
 const BADGE = 'Made with voxigon';
 
-/** 画面の金額（￥69,780）を数にする */
+/** 画面の金額（¥69,780）を数にする */
 const yen = async (l: Locator) => Number((await l.innerText()).replace(/[^\d-]/g, ''));
 
 /**
@@ -222,7 +222,7 @@ test.describe.serial('契約・請求（R09）', () => {
     // 年払いに切り替えると、どのプランも年の料金になる
     await page.getByRole('radio', { name: '年払い' }).check();
     await expect(personal).toContainText('17,760／年（税込）');
-    await expect(personal).toContainText('1か月あたり ￥1,480');
+    await expect(personal).toContainText('1か月あたり¥1,480');
     await expect(page.getByTestId('plan-team')).toContainText('71,760／年（税込）');
     await page.getByRole('radio', { name: '月払い' }).check();
     await expect(personal).toContainText('1,980／月（税込）');
@@ -318,7 +318,7 @@ test.describe.serial('契約・請求（R09）', () => {
       await expect(dialog).toContainText('Personal（月払い）の残りの期間の分');
       await snap(page, 'm08-billing-change');
       await dialog
-        .getByRole('button', { name: `￥${due.toLocaleString('ja-JP')}を支払って変更する` })
+        .getByRole('button', { name: `¥${due.toLocaleString('ja-JP')}を支払って変更する` })
         .click();
       await expect(
         page.getByRole('status').filter({ hasText: 'Team（年払い）に変更しました' }),
@@ -383,9 +383,9 @@ test.describe.serial('契約・請求（R09）', () => {
     await page.getByRole('radio', { name: '月払い' }).check();
     await page.getByRole('button', { name: '月払いに変更' }).click();
     const dialog = page.getByRole('dialog', { name: 'Team（月払い）に変更' });
-    await expect(dialog.getByTestId('due-now')).toHaveText('￥0');
+    await expect(dialog.getByTestId('due-now')).toHaveText('¥0');
     await expect(dialog).toContainText('それまではTeam（年払い）のまま使えます');
-    await expect(dialog).toContainText('に ￥7,980');
+    await expect(dialog).toContainText('に¥7,980');
     await dialog.getByRole('button', { name: '変更を予約する' }).click();
     await expect(page.getByRole('status').filter({ hasText: '変更を予約しました' })).toBeVisible();
     await expect(page.getByTestId('billing-plan')).toHaveText('Team（年払い）');
@@ -780,7 +780,7 @@ test('上限に達した操作：その画面から申し込み、戻って続�
     const p = await ctx.newPage();
     await create(p);
     await expect(sites(p)).toContainText('所有者（試験 太郎）に依頼してください');
-    await expect(sites(p)).toContainText('￥1,980／月（税込）');
+    await expect(sites(p)).toContainText('¥1,980／月（税込）');
     await expect(sites(p).getByRole('button', { name: /申し込む|変更/ })).toHaveCount(0);
   } finally {
     await ctx.close();
@@ -790,7 +790,7 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   await create(page);
   await expect(sites(page)).toContainText('Freeプランで使えるサイトは1件までです');
   await expect(sites(page)).toContainText('Personalプランで増やせます');
-  await expect(sites(page)).toContainText('￥1,980／月（税込）');
+  await expect(sites(page)).toContainText('¥1,980／月（税込）');
   await snap(page, 'm08-upgrade-prompt');
   // キーボードで閉じると、元の操作に戻る（入力した内容も残る）
   await page.keyboard.press('Escape');
@@ -801,7 +801,7 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   // 申し込みをやめると、同じ画面に戻るだけ
   await page.keyboard.press('Enter');
   await sites(page).getByRole('radio', { name: '年払い' }).check();
-  await expect(sites(page)).toContainText('￥17,760／年（税込）');
+  await expect(sites(page)).toContainText('¥17,760／年（税込）');
   await sites(page).getByRole('button', { name: 'Personalを申し込む' }).click();
   await page.waitForURL(/\/checkout\/cs_test_/);
   await expect(page.getByText('Personal：年額17,760円（税込）')).toBeVisible();
@@ -833,7 +833,7 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   const feature = page.getByRole('dialog', {
     name: '公開の承認を必須にする設定は、今のプランに含まれません',
   });
-  await expect(feature).toContainText('￥7,980／月（税込）');
+  await expect(feature).toContainText('¥7,980／月（税込）');
   await feature.getByRole('button', { name: 'Teamに変更' }).click();
   const change = page.getByRole('dialog', { name: 'Team（月払い）に変更' });
   const due = await yen(change.getByTestId('due-now'));
@@ -999,9 +999,9 @@ test('Enterprise の相談：契約の画面から送り、運営者が読んで
 test('決済サービスの準備：配布する管理コマンドが、--apply までは何も書き込まず、2回目は何も変えない', () => {
   test.skip(test.info().project.name !== 'desktop', '画面のない試験は1回だけ');
   const plan = adminCli(['billing', 'setup']);
-  expect(plan).toContain('作成します：Personal月払い1,980円（voxigon_personal_monthly）');
-  expect(plan).toContain('作成します：Team年払い71,760円（voxigon_team_yearly）');
-  expect(plan).toContain('Stripeにはまだ何も書き込んでいません');
+  expect(plan).toContain('作成します：Personal 月払い 1,980円（voxigon_personal_monthly）');
+  expect(plan).toContain('作成します：Team 年払い 71,760円（voxigon_team_yearly）');
+  expect(plan).toContain('Stripe にはまだ何も書き込んでいません');
   const done = adminCli(['billing', 'setup', '--apply']);
   for (const name of ['PERSONAL_MONTHLY', 'PERSONAL_YEARLY', 'TEAM_MONTHLY', 'TEAM_YEARLY'])
     expect(done).toMatch(new RegExp(`^STRIPE_PRICE_${name}=price_\\w+$`, 'm'));

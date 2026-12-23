@@ -325,7 +325,7 @@ export async function chooseSearchProperty(
     throw new AppError(
       400,
       'search_property_not_allowed',
-      '接続した Google アカウントで読めるプロパティから選んでください',
+      '接続したGoogleアカウントで読めるプロパティから選んでください',
     );
   return inOrg(ctx, async (tx) => {
     const before = await loadConnection(tx, siteId);

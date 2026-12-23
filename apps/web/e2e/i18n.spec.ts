@@ -213,7 +213,7 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     });
     await expect(page.getByTestId('lang-ko-summary')).toContainText('AIの下書き');
     await page.getByRole('button', { name: /下書きをすべて確認済みにする/ }).click();
-    await expect(page.getByTestId('lang-ko-summary')).toContainText(/確認済み (\d+)／\1/);
+    await expect(page.getByTestId('lang-ko-summary')).toContainText(/確認済み(\d+)／\1/);
 
     // 韓国語の見出しを長くしてから、日本語の指示で短くする
     const h1 = studio.preview.locator('h1').first();

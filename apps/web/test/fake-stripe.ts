@@ -1350,7 +1350,7 @@ export class FakeStripe {
     const price = this.price(this.sessionData.get(s.id)!.price);
     const every = price.recurring.interval === 'year' ? '年額' : '月額';
     return `<h1>テスト決済</h1><p>試験用の決済画面です（実際には請求されません）。</p>
-<p>${escapeHtml(this.products.get(price.product)?.name ?? price.id)}：${every} ${price.unit_amount.toLocaleString('ja-JP')}円（税込）</p>
+<p>${escapeHtml(this.products.get(price.product)?.name ?? price.id)}：${every}${price.unit_amount.toLocaleString('ja-JP')}円（税込）</p>
 ${error ? `<p class="note" role="alert">${error}</p>` : ''}
 <p>${escapeHtml(s.custom_text.submit?.message ?? '')}</p>
 <form method="post" action="/checkout/${s.id}/pay"><input type="hidden" name="outcome" value="success"><button type="submit">支払う（有効なテストカード）</button></form>

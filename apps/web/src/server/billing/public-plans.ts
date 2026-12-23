@@ -22,7 +22,7 @@ import { getPlanPrices, pricesOf, type PlanPrice, type PriceState } from './pric
 export type PublicPrice =
   | ({
       state: 'available';
-      /** "￥1,980／月（税込）" */
+      /** "¥1,980／月（税込）" */
       text: string;
       /** The monthly share of a yearly price, if it is a whole number */
       perMonthText: string | null;

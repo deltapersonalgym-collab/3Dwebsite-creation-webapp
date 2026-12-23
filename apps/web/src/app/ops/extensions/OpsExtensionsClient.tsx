@@ -92,7 +92,7 @@ function VersionRow({
     <div className="ops-version adm-stack" data-testid={`review-${ext.slug}-${v.version}`}>
       <div>
         <div className="adm-titlerow">
-          <h3 className="adm-h2">版 {v.version}</h3>
+          <h3 className="adm-h2">版{v.version}</h3>
           <span className={`adm-badge ${s.cls}`}>{s.label}</span>
         </div>
         <p className="adm-meta">
@@ -231,7 +231,7 @@ function ExtensionSection({ ext, ...actions }: { ext: ReviewExtension } & Action
     <section className="adm-setting ext-ops" aria-label={`拡張：${ext.name}`}>
       <div className="adm-setting__head">
         <h2 className="adm-h2">{ext.name}</h2>
-        {pending > 0 && <span className="adm-badge adm-badge--warn">審査待ち {pending}</span>}
+        {pending > 0 && <span className="adm-badge adm-badge--warn">審査待ち{pending}件</span>}
         <p>
           <code>{ext.slug}</code>
         </p>

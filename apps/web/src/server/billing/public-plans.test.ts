@@ -62,7 +62,7 @@ describe('the plans of the pricing page', () => {
         features: PLANS[p.key].features,
       });
     const { free, personal, team, enterprise } = byKey(plans);
-    expect(free.price).toEqual({ kind: 'free', text: '￥0／月' });
+    expect(free.price).toEqual({ kind: 'free', text: '¥0／月' });
     expect(enterprise.price).toEqual({ kind: 'contract', text: '料金は個別に見積もります' });
     expect(personal.price).toEqual({
       kind: 'listed',
@@ -72,7 +72,7 @@ describe('the plans of the pricing page', () => {
         currency: 'jpy',
         interval: 'month',
         taxBehavior: 'inclusive',
-        text: '￥1,980／月（税込）',
+        text: '¥1,980／月（税込）',
         perMonthText: null,
       },
       year: {
@@ -81,14 +81,14 @@ describe('the plans of the pricing page', () => {
         currency: 'jpy',
         interval: 'year',
         taxBehavior: 'inclusive',
-        text: '￥17,760／年（税込）',
-        perMonthText: '1か月あたり ￥1,480',
+        text: '¥17,760／年（税込）',
+        perMonthText: '1か月あたり¥1,480',
       },
-      yearlySaving: { amount: 6_000, text: '月払いの12回分より￥6,000少なくなります' },
+      yearlySaving: { amount: 6_000, text: '月払いの12回分より¥6,000少なくなります' },
     });
     expect(team.price).toMatchObject({
-      month: { text: '￥7,980／月（税込）' },
-      year: { text: '￥71,760／年（税込）', perMonthText: '1か月あたり ￥5,980' },
+      month: { text: '¥7,980／月（税込）' },
+      year: { text: '¥71,760／年（税込）', perMonthText: '1か月あたり¥5,980' },
       yearlySaving: { amount: 24_000 },
     });
   });

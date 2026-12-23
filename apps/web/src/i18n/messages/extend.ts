@@ -123,7 +123,7 @@ export const extend = defineMessages({
         connect: 'Google Search Consoleと接続する',
         simulatedConnection: '開発・試験環境のため模擬の接続です',
         chooseProperty:
-          '接続した Google アカウントで読めるプロパティです。このサイトのものを選んでください。',
+          '接続したGoogleアカウントで読めるプロパティです。このサイトのものを選んでください。',
         notChosen: '接続の途中です。所有者・管理者が読み込むプロパティを選ぶと始まります。',
         noProperties:
           '読めるプロパティがありません。Search Consoleでサイトの所有確認をしてから接続し直してください。',

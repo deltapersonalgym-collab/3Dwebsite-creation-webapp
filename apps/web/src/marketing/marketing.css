@@ -292,4 +292,5 @@ html:not([data-past]) .mk[data-over] .mk-top .mk-button--main:hover {
 .mk-price__rest {
   color: var(--vx-text-2);
   font-size: 13px;
+  margin-inline-start: 0.25em;
 }

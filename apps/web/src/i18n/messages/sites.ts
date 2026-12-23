@@ -43,7 +43,7 @@ export const sites = defineMessages({
       published: '公開中',
       changed: '公開中、未公開の変更あり',
     },
-    updated: '最終更新 {when}',
+    updated: '最終更新：{when}',
     menu: '{name}の操作',
     preview: 'プレビュー',
     publish: '公開',

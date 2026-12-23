@@ -22,7 +22,7 @@ export function Price({
   );
 }
 
-/** The texts begin with the amount in every language: "￥1,980／月（税込）", "¥1,980 / month". */
+/** The texts begin with the amount in every language: "¥1,980／月（税込）", "¥1,980 / month". */
 function Amount({ text }: { text: string }) {
   const [, amount = text, rest = ''] = /^(\D*[\d.,]+)(.*)$/.exec(text) ?? [];
   return (

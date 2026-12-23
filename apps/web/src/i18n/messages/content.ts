@@ -181,7 +181,7 @@ export const content = defineMessages({
         documentOff: '資料を送らないようにしました',
         paused: 'CRMへの送信を一時停止しました。届いた内容は保留し、再開したときに送ります',
         resumed:
-          '{count, plural, =0 {CRMへの送信を再開しました} other {CRMへの送信を再開しました（保留していた # 件を送ります）}}',
+          '{count, plural, =0 {CRMへの送信を再開しました} other {CRMへの送信を再開しました（保留していた#件を送ります）}}',
         rotateTitle: '署名用の鍵を作り直しますか？',
         rotateText: '今の鍵はすぐに使えなくなります。CRM側の設定も新しい鍵に変えてください。',
         removeTitle: 'この受信を削除しますか？',
