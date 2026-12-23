@@ -360,6 +360,26 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     await expect(v).toHaveURL(`${origin}/ko`);
     await expect(v.locator('html')).toHaveAttribute('lang', 'ko');
     await expect(v.getByRole('heading', { level: 1 })).toHaveText(HANGUL);
+
+    // 閲覧の集計への同意も、開いているページの言語で尋ねる
+    const mode = await page.request.put(
+      `/api/v1/orgs/${org.id}/sites/${site.siteId}/analytics-settings`,
+      { data: { mode: 'consent_required' } },
+    );
+    expect(mode.status(), await mode.text()).toBe(200);
+    const notice = v.getByRole('region', { name: '방문 집계 안내' });
+    await expect(async () => {
+      await v.reload();
+      await expect(notice).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await notice.getByRole('button', { name: '거부', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    // Whoever changes their mind finds the question again in the footer
+    const again = v.getByRole('button', { name: '방문 집계 설정' });
+    await again.click();
+    await expect(notice.getByRole('button', { name: '동의', exact: true })).toBeFocused();
+    await notice.getByRole('button', { name: '동의', exact: true }).click();
+    await expect(again).toBeFocused();
     await v.close();
   });
 });

@@ -12,7 +12,7 @@ import { testDb } from '../../../test/db';
 import { runAdminCommand } from '../admin';
 import { editFixtureDoc } from '../ai/fixtures';
 import { extensionBlockProblems } from '../ai/pipeline';
-import { MEASURE_SCRIPT, MEASURE_SCRIPT_PATH } from '../analytics/collect';
+import { CONSENT_TEXTS, MEASURE_SCRIPT, MEASURE_SCRIPT_PATH } from '../analytics/collect';
 import { siteRevisions, sites, users } from '../db/schema';
 import { withOrg, withSystem } from '../db/tenant';
 import { JobWorker } from '../jobs/worker';
@@ -405,7 +405,10 @@ describe('公式の拡張：Google アナリティクス 4', () => {
 
     // 同意の前には読み込まず、Cookie を使うことを同意の文で示し、Cookie なしの集計の同意とは別に保存する
     expect(MEASURE_SCRIPT).toContain("var KEY = 'voxigon-measure-consent' + (ga4 ? '.ga4' : '');");
-    expect(MEASURE_SCRIPT).toContain('GoogleのCookieを使います');
+    for (const texts of Object.values(CONSENT_TEXTS)) {
+      expect(texts.askGoogle).toMatch(/Google.*(Cookie|cookies|쿠키)/);
+      expect(MEASURE_SCRIPT).toContain(texts.askGoogle);
+    }
     expect(MEASURE_SCRIPT).toMatch(/if \(v === 'granted'\) \{ send\(\); loadGa4\(\); \}/);
     expect(MEASURE_SCRIPT).toContain('if (!ga4 || optedOut() || window.__voxigonGa4) return;');
 

@@ -9,6 +9,7 @@
  * - 公式の拡張「Google アナリティクス 4」が有効なら、同意した訪問者にだけ GA4 のタグを読み込む（M07）。
  *   GA4 は Cookie を使うため、同意の文言を変え、Cookie なしの集計だけに同意した選択とは別に保存する
  */
+import type { SiteLang } from '@mirai/site-schema';
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { readTextLimited } from '../body-limit';
@@ -20,6 +21,37 @@ import { own } from '../own';
 
 /** 端末に保存する同意の選択のキー */
 export const CONSENT_KEY = 'voxigon-measure-consent';
+
+/** What visitors are asked, in the language of the page they are on */
+export const CONSENT_TEXTS = {
+  ja: {
+    title: '閲覧の集計について',
+    ask: 'サイトの改善のため、見たページと参照元を匿名で集計してもよいですか。Cookieは使わず、あなたを識別する情報は保存しません。',
+    askGoogle:
+      'サイトの改善のため、見たページと参照元を集計してもよいですか。同意すると、Cookieを使わない匿名の集計に加えて、Google アナリティクスでも計測します（GoogleのCookieを使います）。',
+    agree: '同意する',
+    decline: '同意しない',
+    again: '閲覧の集計の設定',
+  },
+  en: {
+    title: 'Visit statistics',
+    ask: 'May we count which pages you view and where you came from, to improve this site? The numbers are anonymous. We use no cookies and store nothing that identifies you.',
+    askGoogle:
+      'May we count which pages you view and where you came from, to improve this site? If you agree, Google Analytics measures your visit too, using Google cookies.',
+    agree: 'Agree',
+    decline: 'Decline',
+    again: 'Visit statistics settings',
+  },
+  ko: {
+    title: '방문 집계 안내',
+    ask: '사이트 개선을 위해 방문한 페이지와 유입 경로를 익명으로 집계해도 될까요? 쿠키는 사용하지 않으며, 방문자를 식별하는 정보는 저장하지 않습니다.',
+    askGoogle:
+      '사이트 개선을 위해 방문한 페이지와 유입 경로를 집계해도 될까요? 동의하시면 쿠키를 쓰지 않는 익명 집계와 함께 Google 애널리틱스로도 측정합니다(Google 쿠키를 사용합니다).',
+    agree: '동의',
+    decline: '거부',
+    again: '방문 집계 설정',
+  },
+} satisfies Record<SiteLang, Record<string, string>>;
 
 /** 計測スクリプト（公開ページの CSP に合わせ、インラインにせず同じホストのファイルとして配る） */
 export const MEASURE_SCRIPT = `(function () {
@@ -74,48 +106,64 @@ export const MEASURE_SCRIPT = `(function () {
   }
   if (mode === 'anonymous') { send(); return; }
 
+  var TEXTS = ${JSON.stringify(CONSENT_TEXTS)};
+  var t = TEXTS[document.documentElement.lang] || TEXTS.ja;
   var bar = null;
-  function close() { if (bar) { bar.remove(); bar = null; } }
-  function ask() {
+  var again = null;
+  // The notice takes the colors and the corners of the site. Its typeface is the one of the device, because the
+  // files of the site's typefaces only have the letters of the page
+  function look() {
+    var root = document.querySelector('.site-root');
+    var c = root && getComputedStyle(root);
+    return {
+      bg: (c && c.getPropertyValue('--site-bg').trim()) || '#fff',
+      ink: (c && c.getPropertyValue('--site-text').trim()) || '#1c1f23',
+      r: Math.min(parseFloat((c && c.getPropertyValue('--site-radius')) || '8') || 0, 22)
+    };
+  }
+  function ask(byHand) {
     if (bar || optedOut()) return;
+    var l = look();
     bar = document.createElement('div');
     bar.className = 'voxigon-consent';
     bar.setAttribute('role', 'region');
-    bar.setAttribute('aria-label', '閲覧の集計について');
-    bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;max-width:640px;margin:0 auto;padding:12px 16px;background:#fff;color:#1c1f23;border:1px solid #c9ced6;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.15);font:14px/1.7 system-ui,sans-serif';
+    bar.setAttribute('aria-label', t.title);
+    bar.style.cssText = 'position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:2147483000;box-sizing:border-box;max-width:440px;padding:20px;background:' + l.bg + ';color:' + l.ink + ';border:1px solid color-mix(in srgb,' + l.ink + ' 24%,' + l.bg + ');border-radius:' + Math.min(l.r, 16) + 'px;box-shadow:0 12px 40px rgba(0,0,0,.28);font:14px/1.75 system-ui,sans-serif';
     var p = document.createElement('p');
-    p.style.margin = '0 0 8px';
-    p.textContent = ga4
-      ? 'サイトの改善のため、見たページと参照元を集計してもよいですか？ 同意すると、このサイトの匿名の集計（Cookieなし）に加えて、Google アナリティクス（GoogleのCookieを使います）でも計測します。'
-      : 'サイトの改善のため、見たページと参照元を匿名で集計してもよいですか？ Cookieは使わず、あなたを識別する情報は保存しません。';
+    p.style.margin = '0 0 16px';
+    p.textContent = ga4 ? t.askGoogle : t.ask;
     bar.appendChild(p);
     var row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
-    [['同意する', 'granted'], ['同意しない', 'denied']].forEach(function (b, i) {
+    row.style.cssText = 'display:flex;gap:8px';
+    // Both answers look the same: neither is the one to press
+    [[t.agree, 'granted'], [t.decline, 'denied']].forEach(function (b) {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = b[0];
       btn.setAttribute('data-consent', b[1]);
-      btn.style.cssText = 'min-height:44px;padding:0 16px;border-radius:6px;font:inherit;cursor:pointer;border:1px solid #1c1f23;' + (i === 0 ? 'background:#1c1f23;color:#fff' : 'background:#fff;color:#1c1f23');
+      btn.style.cssText = 'flex:1 1 0;min-height:44px;padding:0 16px;background:none;color:inherit;border:1px solid color-mix(in srgb,' + l.ink + ' 48%,' + l.bg + ');border-radius:' + l.r + 'px;font:600 14px/1.4 system-ui,sans-serif;cursor:pointer';
       btn.addEventListener('click', function () {
         store(b[1]);
-        close();
+        bar.remove();
+        bar = null;
+        if (byHand && again) again.focus();
         if (b[1] === 'granted') { send(); loadGa4(); }
       });
       row.appendChild(btn);
     });
     bar.appendChild(row);
     document.body.appendChild(bar);
+    if (byHand) row.firstChild.focus();
   }
   // 選び直せるように、フッターに入口を置く
   var foot = document.querySelector('.site-footer .site-container') || document.querySelector('.site-footer');
   if (foot) {
-    var again = document.createElement('button');
+    again = document.createElement('button');
     again.type = 'button';
     again.className = 'voxigon-consent-change';
-    again.textContent = '閲覧の集計の設定';
-    again.style.cssText = 'background:none;border:0;padding:0;font:inherit;font-size:.85em;color:inherit;text-decoration:underline;cursor:pointer';
-    again.addEventListener('click', ask);
+    again.textContent = t.again;
+    again.style.cssText = 'min-height:44px;background:none;border:0;padding:0;font:13px/1.5 system-ui,sans-serif;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer';
+    again.addEventListener('click', function () { ask(true); });
     foot.appendChild(again);
   }
   var v = stored();
