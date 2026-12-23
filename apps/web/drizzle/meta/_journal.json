@@ -197,6 +197,13 @@
       "when": 1797961491345,
       "tag": "0027_voxigon_scene_stills",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797986686012,
+      "tag": "0028_voxigon_notification_addresses",
+      "breakpoints": true
     }
   ]
 }

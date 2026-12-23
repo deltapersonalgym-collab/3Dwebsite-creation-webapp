@@ -34,6 +34,7 @@ import { allowAuditPurge, withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict } from '../errors';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
+import { memberLeaves } from '../forms/addresses';
 import { queueEmail } from '../mail';
 import { thumbnailKey } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
@@ -292,7 +293,8 @@ export async function withdrawAccount(
       targetId: user.id,
       data: { deletedOrgs: ids.length, leftOrgs: plan.leaveOrgs.length },
     });
-    for (const o of plan.leaveOrgs)
+    for (const o of plan.leaveOrgs) {
+      await memberLeaves(tx, o.id, user.id);
       await recordAudit(tx, {
         orgId: o.id,
         actorUserId: null,
@@ -300,6 +302,7 @@ export async function withdrawAccount(
         targetType: 'user',
         targetId: user.id,
       });
+    }
     await queueEmail(tx, {
       to: user.email,
       subject: '退会の手続きが完了しました',

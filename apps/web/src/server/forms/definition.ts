@@ -39,7 +39,8 @@ export function publishedForms(
         };
       }
       out[s.id] = {
-        ...(localized.length ? { langs, lang: defaultLang(doc) } : {}),
+        ...(localized.length ? { langs } : {}),
+        lang: defaultLang(doc),
         pageSlug: page.slug,
         heading: s.props.heading,
         purpose: s.props.purpose,

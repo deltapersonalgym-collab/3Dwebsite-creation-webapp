@@ -295,17 +295,29 @@ curl localhost:3000/api/health
 
 | 種類 | 内容 | 再試行 |
 |---|---|---|
-| 通知メール | 受信設定の宛先（10件まで）へ送信内容を送る（`email_outbox` の `kind = 'form_notify'`） | メール送信のジョブ（`email.send`）が5回まで |
-| CRM（Webhook） | 受信設定の URL へ JSON を POST。`X-Mirai-Signature: t=<UNIX秒>,v1=<HMAC-SHA256(鍵, "<t>.<本文>")>`、`Idempotency-Key: <受信ID>`（再送でも同じ）、`X-Mirai-Event: form.submitted` | 5xx・408・429・接続できないときは間隔をあけて8回まで。4xx は受け手の設定の誤りとして再試行しない |
+| 通知メール | 通知先（サイトごとに10件まで）のうち、持ち主が承諾したアドレスと、アドレスを確認済みのメンバーへ、受信の内容を送る（`email_outbox` の `kind = 'form_notify'`）。返信先は送信した人のアドレス | メール送信のジョブ（`email.send`）が5回まで |
+| CRM（Webhook） | 接続した URL へ JSON を POST。`X-Mirai-Signature: t=<UNIX秒>,v1=<HMAC-SHA256(鍵, "<t>.<本文>")>`、`Idempotency-Key: <受信ID>`（再送でも同じ）、`X-Mirai-Event: form.submitted` | 5xx・408・429・接続できないときは間隔をあけて8回まで。4xx は受け手の設定の誤りとして再試行しない |
 | 資料 | 資料請求フォームに資料（文書の素材・版を固定）を設定していれば、申込者のメール宛てに7日間有効の署名付きリンク `https://<ホスト名>/_m/d/<トークン>` を送る（`kind = 'form_document'`） | メール送信のジョブが5回まで |
 
-- 配送の状態：`pending`（送信待ち）→`sent`／`retrying`（再試行待ち）→`failed`、`paused`（CRM の一時停止中に保留）、`skipped`（設定が外れた等）。メールは `sent` でも送信段階の結果（`email_outbox.status`・`simulated`）を画面に出す。`MAIL_DRIVER=log` の模擬送信は「模擬送信（届いていません）」と表示し、実績として扱わない。
+- 配送の状態：`pending`（送信待ち）→`sent`／`retrying`（再試行待ち）→`failed`、`paused`（CRM の一時停止中か、通知先の承諾待ちで保留）、`skipped`（設定が外れた、通知先が断った等）。メールは `sent` でも送信段階の結果（`email_outbox.status`・`simulated`）を画面に出す。`MAIL_DRIVER=log` の模擬送信は「模擬送信（届いていません）」と表示し、実績として扱わない。
 - CRM の一時停止：画面の「一時停止」で以後の受信を保留（`paused`）し、「再開して保留分を送る」で受信順に送る。CRM 側の保守・障害時に使う。
 - 失敗した配送は画面の「送り直す」で再送できる（監査ログ `forms.delivery_retry`）。
-- 通知・資料のメールは、メール送信のジョブ（`email.send`）が5回（間隔は1秒〜上限5分の指数）まで送れなければ送信記録（`email_outbox.status`）を `failed` にし、受信一覧に「失敗」と理由（例：`connect ECONNREFUSED …`）、「送り直す」を出す。SMTP の障害が直ってから送り直す。送り直したメールは新しい送信記録になり、前の記録は残る（T-48）。
-- 署名用の鍵（`whsec_…`）は CRM 連携を初めて保存したとき・作り直したときに画面に一度だけ表示し、`DATA_ENCRYPTION_KEY` から導出した鍵で暗号化して保存する（`site_form_settings.webhook_secret_enc`）。連携を外すと鍵も消える。
+- 通知・資料のメールは、メール送信のジョブ（`email.send`）が5回（間隔は1秒〜上限5分の指数）まで送れなければ送信記録（`email_outbox.status`）を `failed` にし、受信一覧に「失敗」と「送り直す」を出す。顧客に見せる理由は、宛先のアドレスを受け手のサーバーが受け付けない（`email_outbox.refused`）か、送れなかったかの2つだけ。メールの仕組みが返した文（`email_outbox.error`）には自社のサーバー名が入りうるので、画面と API には出さない。SMTP の障害が直ってから送り直す。送り直したメールは新しい送信記録になり、前の記録は残る（T-48）。
+- 署名用の鍵（`whsec_…`）は CRM を接続したとき・作り直したときに画面に一度だけ表示し、`DATA_ENCRYPTION_KEY` から導出した鍵で暗号化して保存する（`site_form_settings.webhook_secret_enc`）。連携を外すと鍵も消える。
 - 宛先の制限：ステージング・本番では `https://` の外部の宛先だけを許し、名前解決の結果が内部ネットワーク（ループバック・プライベート・リンクローカル・CGNAT、IPv6 の表記に埋め込んだ同じ範囲を含む）なら接続しない。確かめた IP アドレスにそのまま接続し、転送（3xx）はたどらない。開発・試験では模擬の CRM（`test/fake-crm.ts`）のために `http://127.0.0.1` を許す。
 - 資料のリンクは、申込のあったサイトのホスト名でだけ、申込時に設定されていた版を返す。素材を削除すると取り出せない。期限切れは 410。
+
+### 通知先の承諾（T-124）
+
+受信の内容には訪問者の個人情報が入る。打ち間違いや、関係のない人のアドレスに送らないように、アドレスの持ち主の承諾を先に取る。
+
+- 通知先に加えたアドレスには、確認のメール（`kind = 'notify_address'`）を1通送る。持ち主はリンク `/notifications?token=…` を開き、「受け取る」か「受け取らない」を選ぶ。アカウントは要らない。開いただけでは何も変わらない（メールの検査の仕組みがリンクを先に開くため）。
+- 組織のメンバーで、自分のアドレスを確認済みなら、確認のメールなしで届く。組織を抜けると、そのアドレスは承諾待ちに戻る。
+- 答えは組織ごと・アドレスごとに1つ（`notification_addresses`）。同じ組織のほかのサイトにも効く。断った人にはもう確認のメールを送れない。断った人が後で受け取りたくなったら、届いているメールのリンクから自分で変えられる。
+- 待っている間の通知は `paused`（理由 `address_waiting`）で保留する。承諾すると新しい順に50件までを送り、それより古いものは `skipped`（`address_late`）にする。受信の内容は一覧に残っている。
+- 確認のメールの送り直しは画面から行う。同じアドレスには10分あけて1日3通まで（全組織の合計）、1つの組織からは1日20通まで。
+- すべての通知メールに、受け取りをやめるリンク（同じページ）を入れる。リンクに期限はない。
+- 署名の鍵 `DATA_ENCRYPTION_KEY` を替えた後も、`DATA_ENCRYPTION_KEY_PREVIOUS` に前の鍵がある間は古いリンクが使える。前の鍵を外すと、それより前のメールのリンクは使えなくなる（新しい通知のリンクから変えられる）。
 
 ### 調査
 
@@ -314,6 +326,8 @@ curl localhost:3000/api/health
 select d.channel, d.target, d.status, d.attempts, d.last_error->>'code' as code, d.updated_at
   from form_deliveries d where d.site_id = '<サイトID>' and d.status in ('failed','retrying','paused')
  order by d.updated_at desc limit 50;
+-- 通知先の状態（組織ごと）。最後に尋ねた日時と、答えた日時
+select email, answer, asked_at, answered_at from notification_addresses where org_id = '<組織ID>' order by email;
 -- 受信数と重複の再送数（直近7日）
 select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
   from form_submissions where site_id = '<サイトID>' and created_at > now() - interval '7 days'
@@ -746,6 +760,7 @@ rollback;
 | 送信済みのメール（宛先・本文） | `EMAIL_RETENTION_DAYS`（90日）の後に削除。問い合わせの通知・資料のメールで送れなかったものは、受信の一覧に「失敗」と再送が残るよう、その受信がある間は残す |
 | 終わったジョブの記録 | `JOB_RETENTION_DAYS`（90日、短くても35日）の後に削除。二重の実行や知らせを防ぐために必要なもの（契約の知らせ・削除、組織の削除、送り直せる資料のメール、終わっていない AI・公開）は残す |
 | 期限の切れたログイン、確認用のリンク、回数制限の記録、限定共有の確認コード | 期限の後すぐ〜7日で削除 |
+| フォームの通知先のアドレスと、持ち主の答え | 組織がある間は残す（断った人に、もう一度尋ねないため）。組織の削除で消える |
 | DB・ストレージのバックアップ | 既定案 30日（D-11 で確定）。削除済みのデータは保持期間の後にバックアップからも消える。バックアップからの復元は、顧客の依頼と製品責任者の承認があるときだけ |
 
 ### 調査

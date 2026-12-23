@@ -32,6 +32,7 @@ import {
   organizations,
   orgExports,
   siteDomains,
+  siteFormSettings,
   sitePublications,
   siteReviews,
   siteRevisions,
@@ -42,6 +43,7 @@ import {
 } from '../db/schema';
 import { allowAuditPurge, withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
+import { readAddresses } from '../forms/addresses';
 import { enqueueJob } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
@@ -425,6 +427,22 @@ async function collectEntries(
       .where(eq(siteReviews.siteId, s.id))
       .orderBy(asc(siteReviews.createdAt));
     entries.push(jsonEntry(`${dir}/reviews.json`, reviews));
+    const [forms] = await tx
+      .select()
+      .from(siteFormSettings)
+      .where(eq(siteFormSettings.siteId, s.id));
+    if (forms)
+      entries.push(
+        jsonEntry(`${dir}/form-settings.json`, {
+          recipients: (await readAddresses(tx, orgId, forms.notifyEmails)).map((a) => ({
+            email: a.email,
+            state: a.state,
+          })),
+          // Without the key that signs the messages
+          webhook: forms.webhookUrl && { url: forms.webhookUrl, paused: forms.webhookPaused },
+          documents: forms.documents,
+        }),
+      );
     // 問い合わせの受信内容（個人情報を含む。書き出しは所有者・管理者だけ）
     const subs = await tx
       .select()
@@ -438,18 +456,20 @@ async function collectEntries(
       form: f.formHeading,
       purpose: f.purpose,
       page: f.pageSlug,
+      language: f.lang,
       fields: f.fields,
       duplicateCount: f.duplicateCount,
     }));
     entries.push(jsonEntry(`${dir}/form-submissions.json`, subViews));
     const csv = [
-      ['受信日時', 'フォーム', '目的', 'ページ', '内容'].map(csvCell).join(','),
+      ['受信日時', 'フォーム', '目的', 'ページ', '言語', '内容'].map(csvCell).join(','),
       ...subViews.map((f) =>
         [
           f.receivedAt.toISOString(),
           f.form,
           f.purpose,
           f.page,
+          f.language ?? '',
           (f.fields as { label?: string; value?: unknown }[])
             .map(
               (x) =>
@@ -561,6 +581,7 @@ const README = (orgName: string, at: Date, parts: number) =>
     'sites/<サイト>/revisions/     各版の設計データ（JSON）。revisions.json が一覧',
     'sites/<サイト>/business-facts.json  事業情報',
     'sites/<サイト>/reviews.json   公開の承認の履歴',
+    'sites/<サイト>/form-settings.json   フォームの通知先・CRM・送る資料（フォームの設定をしたサイトだけ）',
     'sites/<サイト>/form-submissions.*   問い合わせの受信内容（個人情報を含みます。取り扱いに注意してください）',
     'assets/                      素材のファイル（今の版）と assets.json（権利・出典）',
     'audit-events.jsonl           監査履歴（1行に1件）',

@@ -1268,6 +1268,9 @@ input[type='radio'] {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+.adm-items + form {
+  margin-top: 8px;
+}
 /* A list without marks */
 .adm-plain {
   list-style: none;
@@ -1489,7 +1492,7 @@ input[type='radio'] {
   margin-left: 4px;
 }
 /* The word ends where the row ends */
-.adm-table__actions .adm-btn--ghost:last-child {
+:is(.adm-table__actions, .adm-items > li > .adm-actions) > .adm-btn--ghost:last-child {
   margin-right: -11px;
 }
 /* In rows of several lines the buttons stand on the first one */

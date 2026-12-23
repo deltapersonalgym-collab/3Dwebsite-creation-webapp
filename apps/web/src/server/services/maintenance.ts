@@ -9,7 +9,7 @@ import type { Database } from '../db/client';
 import type { Tx } from '../db/tenant';
 import { withSystem } from '../db/tenant';
 import { EXTENSION_DELIVER_JOB } from '../extensions/events';
-import { FORM_DELIVER_JOB } from '../forms/deliver';
+import { FORM_DELIVER_JOB } from '../forms/queue';
 import { enqueueJob } from '../jobs/queue';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';

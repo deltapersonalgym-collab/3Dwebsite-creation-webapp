@@ -292,7 +292,9 @@ export const publish = defineMessages({
       fact_mismatch:
         '{page} の仕様の値が確認済みの事業情報と一致しません。同期案を確認してください',
       form_no_notification:
-        '{page} のフォームの受信を知らせる先（通知メール・CRM連携）がありません。受信内容は「フォームの受信」画面でだけ確認できます',
+        '{page} のフォームの受信を知らせる先（通知メール・CRM連携）がありません。受信内容は「フォーム」の画面でだけ確認できます',
+      form_notification_waiting:
+        '{page} のフォームの通知先が、まだ受け取りを承諾していません。承諾されるまで、受信内容は「フォーム」の画面でだけ確認できます',
       form_document_missing:
         '{page} の資料請求フォームに送る資料が設定されていません。申込は受け付けますが、資料は自動で送りません',
       form_email_missing:
@@ -678,7 +680,9 @@ export const publish = defineMessages({
       fact_mismatch:
         'A spec value on page {page} does not match the verified business info. Review the suggested update.',
       form_no_notification:
-        'The form on page {page} has no notification destination (email or CRM). Submissions can only be viewed under Form submissions.',
+        'The form on page {page} has no notification destination (email or CRM). Messages can only be viewed under Forms.',
+      form_notification_waiting:
+        'The recipients of notifications for the form on page {page} have not agreed to receive them yet. Until then, messages can only be viewed under Forms.',
       form_document_missing:
         'No document is set for the document request form on page {page}. Requests are accepted, but no document is sent automatically.',
       form_email_missing:
@@ -1056,7 +1060,9 @@ export const publish = defineMessages({
       fact_mismatch:
         '{page} 페이지의 사양 값이 확인된 사업 정보와 일치하지 않습니다. 동기화 제안을 확인하세요.',
       form_no_notification:
-        '{page} 페이지의 폼에 수신 알림 대상(알림 메일·CRM 연동)이 없습니다. 수신 내용은 “폼 수신” 화면에서만 확인할 수 있습니다.',
+        '{page} 페이지의 폼에 수신 알림 대상(알림 메일·CRM 연동)이 없습니다. 받은 내용은 “폼” 화면에서만 확인할 수 있습니다.',
+      form_notification_waiting:
+        '{page} 페이지 폼의 알림 수신자가 아직 동의하지 않았습니다. 동의하기 전까지 받은 내용은 “폼” 화면에서만 확인할 수 있습니다.',
       form_document_missing:
         '{page} 페이지의 자료 요청 폼에 보낼 자료가 설정되어 있지 않습니다. 신청은 받지만 자료는 자동으로 보내지 않습니다.',
       form_email_missing:

@@ -15,6 +15,7 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { badRequest, conflict, forbidden, notFound, tooManyRequests } from '../errors';
+import { memberLeaves, releaseForMember } from '../forms/addresses';
 import { queueEmail } from '../mail';
 import { invitationMail } from '../mail/templates';
 import { UI_LOCALES } from '@/i18n/locales';
@@ -257,6 +258,7 @@ export async function acceptInvitation(db: Database, userId: string, token: stri
       .insert(memberships)
       .values({ orgId: inv.orgId, userId, role: inv.role })
       .onConflictDoNothing({ target: [memberships.orgId, memberships.userId] });
+    await releaseForMember(tx, userId);
     await tx.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, inv.id));
     await recordAudit(tx, {
       orgId: inv.orgId,
@@ -325,6 +327,7 @@ export async function removeMember(ctx: OrgContext, targetUserId: string) {
     if (current.role === 'owner' && (await ownerCount(tx, ctx.orgId)) <= 1) {
       throw conflict('last_owner', '最後の所有者は削除できません');
     }
+    await memberLeaves(tx, ctx.orgId, targetUserId);
     await tx
       .delete(memberships)
       .where(and(eq(memberships.orgId, ctx.orgId), eq(memberships.userId, targetUserId)));

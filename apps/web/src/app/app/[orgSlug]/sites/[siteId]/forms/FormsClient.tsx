@@ -4,10 +4,11 @@ import { useCallback, useRef } from 'react';
 import { useConfirm } from '@/components/Dialog';
 import { useAction } from '@/components/useAction';
 import { useData, Waiting } from '@/components/useData';
-import { useFormat, useT } from '@/i18n/client';
-import type { MessageKey } from '@/i18n/t';
+import { useFormat, useIntlLocale, useT } from '@/i18n/client';
+import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch } from '@/lib/api-client';
-import { FormSettings, type Settings } from './FormSettings';
+import { FormSettings } from './FormSettings';
+import type { Settings } from './types';
 
 type Channel = 'notify_email' | 'webhook' | 'document_email';
 type DeliveryStatus = 'pending' | 'sent' | 'retrying' | 'failed' | 'paused' | 'skipped';
@@ -17,15 +18,20 @@ interface Delivery {
   target: string;
   status: DeliveryStatus;
   attempts: number;
-  lastError: { code: string; message: string; httpStatus?: number } | null;
+  lastError: { code: string; message: string; httpStatus?: number; detail?: string } | null;
   sentAt: string | null;
-  mail: { status: 'pending' | 'sent' | 'failed'; simulated: boolean; error: string | null } | null;
+  mail: {
+    status: 'pending' | 'sent' | 'failed';
+    simulated: boolean;
+    problem: 'refused' | 'unsent' | null;
+  } | null;
   canRetry: boolean;
 }
 interface Submission {
   id: string;
   formHeading: string;
   pagePath: string;
+  lang: string | null;
   fields: { name: string; label: string; value: string }[];
   duplicateCount: number;
   createdAt: string;
@@ -50,10 +56,46 @@ const STATUS: Record<DeliveryStatus, { label: MessageKey; cls: string }> = {
   skipped: { label: 'content.forms.delivery.skipped', cls: '' },
 };
 
+/** Why something was not sent (`last_error.code`) */
+const REASON: Record<string, MessageKey> = {
+  address_waiting: 'content.forms.reason.address_waiting',
+  address_declined: 'content.forms.reason.address_declined',
+  address_late: 'content.forms.reason.address_late',
+  address_removed: 'content.forms.reason.address_removed',
+  document_not_set: 'content.forms.reason.document_not_set',
+  origin_missing: 'content.forms.reason.origin_missing',
+  webhook_not_set: 'content.forms.reason.webhook_not_set',
+  webhook_url_invalid: 'content.forms.reason.webhook_url_invalid',
+  webhook_private: 'content.forms.reason.webhook_private',
+  webhook_timeout: 'content.forms.reason.webhook_timeout',
+  webhook_network: 'content.forms.reason.webhook_network',
+};
+
 /** The same order in every row: the own team, the own systems, the visitor */
 const CHANNELS: Channel[] = ['notify_email', 'webhook', 'document_email'];
-const inOrder = (d: Delivery[]) =>
-  [...d].sort((a, b) => CHANNELS.indexOf(a.channel) - CHANNELS.indexOf(b.channel));
+
+/**
+ * One entry for the addresses that share a state, so that a message to a whole team stays short. What can be sent
+ * again has an entry of its own, with its button.
+ */
+function entries(deliveries: Delivery[]): Delivery[][] {
+  const found = new Map<string, Delivery[]>();
+  const inOrder = [...deliveries].sort(
+    (a, b) =>
+      CHANNELS.indexOf(a.channel) - CHANNELS.indexOf(b.channel) || (a.target < b.target ? -1 : 1),
+  );
+  for (const d of inOrder) {
+    const state = [
+      d.channel,
+      deliveryState(d).label,
+      d.attempts > 1 && d.attempts,
+      d.lastError?.code,
+    ];
+    const key = d.canRetry ? d.id : state.join();
+    found.set(key, [...(found.get(key) ?? []), d]);
+  }
+  return [...found.values()];
+}
 
 /** For mail, what became of it after it was handed over counts too. A simulated one says that it did not arrive */
 function deliveryState(d: Delivery): { label: MessageKey; cls: string } {
@@ -61,11 +103,29 @@ function deliveryState(d: Delivery): { label: MessageKey; cls: string } {
     if (d.mail.status === 'sent' && d.mail.simulated)
       return { label: 'content.forms.delivery.mailSimulated', cls: 'adm-badge--warn' };
     if (d.mail.status !== 'sent')
-      return d.mail.error
+      return d.mail.problem
         ? { label: 'content.forms.delivery.mailFailed', cls: 'adm-badge--danger' }
         : { label: 'content.forms.delivery.mailPending', cls: '' };
   }
+  // The CRM is paused by the team. A mail waits for the owner of the address
+  if (d.status === 'paused' && d.channel === 'notify_email')
+    return { label: 'content.forms.delivery.waiting', cls: 'adm-badge--warn' };
   return STATUS[d.status];
+}
+
+/** What to know, or to do, about a delivery that has not arrived */
+function deliveryReason(t: Translate, d: Delivery): string | null {
+  if (d.status === 'sent')
+    return d.mail?.problem === 'refused'
+      ? t('content.forms.reason.mail_refused')
+      : d.mail?.problem === 'unsent'
+        ? t('content.forms.reason.mail_unsent')
+        : null;
+  const e = d.lastError;
+  if (!e) return null;
+  if (e.code === 'webhook_http')
+    return t('content.forms.reason.webhook_http', { status: String(e.httpStatus ?? '') });
+  return Object.hasOwn(REASON, e.code) ? t(REASON[e.code]!) : e.message;
 }
 
 export function FormsClient({
@@ -73,11 +133,14 @@ export function FormsClient({
   orgSlug,
   siteId,
   canManage,
+  me,
 }: {
   orgId: string;
   orgSlug: string;
   siteId: string;
   canManage: boolean;
+  /** The own address, if it is confirmed */
+  me: string | null;
 }) {
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
   const settings = useData<{ settings: Settings }>(`${base}/forms`);
@@ -111,6 +174,7 @@ export function FormsClient({
       <Received
         base={base}
         submissions={submissions}
+        siteLang={settings.data.settings.lang}
         canManage={canManage}
         reload={received.reload}
         more={
@@ -131,6 +195,7 @@ export function FormsClient({
         orgId={orgId}
         orgSlug={orgSlug}
         settings={settings.data.settings}
+        me={me}
         canManage={canManage}
         onChange={(s) => settings.set({ settings: s })}
         reload={() => Promise.all([settings.reload(), received.reload()])}
@@ -142,12 +207,15 @@ export function FormsClient({
 function Received({
   base,
   submissions,
+  siteLang,
   canManage,
   reload,
   more,
 }: {
   base: string;
   submissions: Submission[];
+  /** Default language of the site. Messages from pages in another one say so */
+  siteLang: string;
   canManage: boolean;
   reload: () => Promise<void>;
   /** Shows older ones too */
@@ -155,6 +223,7 @@ function Received({
 }) {
   const t = useT();
   const fmt = useFormat();
+  const intl = useIntlLocale();
   const list = useAction({ reload, floating: true });
   const older = useAction({ reload: async () => undefined, floating: true });
   const { ask, element } = useConfirm();
@@ -218,6 +287,13 @@ function Received({
                   {fmt.dateTime(s.createdAt)}
                   <span className="adm-sub">{s.formHeading}</span>
                   <span className="adm-sub">{s.pagePath}</span>
+                  {s.lang && s.lang !== siteLang && (
+                    <span className="adm-sub">
+                      {t('content.forms.list.language', {
+                        language: new Intl.DisplayNames(intl, { type: 'language' }).of(s.lang)!,
+                      })}
+                    </span>
+                  )}
                   <span className="adm-sub">
                     {t('content.forms.list.number', { id: s.id.slice(0, 8) })}
                   </span>
@@ -246,14 +322,18 @@ function Received({
                     <span className="adm-muted">{t('content.forms.list.noDeliveries')}</span>
                   ) : (
                     <ul className="received__deliveries">
-                      {inOrder(s.deliveries).map((d) => (
-                        <DeliveryItem
-                          key={d.id}
-                          delivery={d}
-                          onRetry={canManage && d.canRetry ? () => retry(d) : null}
-                          busy={busy}
-                        />
-                      ))}
+                      {entries(s.deliveries).map((same) => {
+                        const d = same[0]!;
+                        return (
+                          <DeliveryItem
+                            key={d.id}
+                            delivery={d}
+                            targets={same.map((x) => x.target)}
+                            onRetry={canManage && d.canRetry ? () => retry(d) : null}
+                            busy={busy}
+                          />
+                        );
+                      })}
                     </ul>
                   )}
                 </td>
@@ -292,21 +372,21 @@ function Received({
 /** Where a message went, and whether it arrived */
 function DeliveryItem({
   delivery: d,
+  targets,
   onRetry,
   busy,
 }: {
   delivery: Delivery;
+  /** All that share what is said about `delivery` */
+  targets: string[];
   onRetry: (() => void) | null;
   busy: boolean;
 }) {
   const t = useT();
   const state = deliveryState(d);
-  const error =
-    d.status !== 'sent'
-      ? d.lastError?.message
-      : d.mail && d.mail.status !== 'sent'
-        ? d.mail.error
-        : null;
+  const reason = deliveryReason(t, d);
+  // What the other system said helps those who look after it
+  const answer = d.status !== 'sent' && d.lastError?.detail;
   return (
     <li data-testid="delivery" data-channel={d.channel} data-status={d.status}>
       <div>
@@ -318,8 +398,17 @@ function DeliveryItem({
           </span>
         )}
       </div>
-      <span className="adm-sub">{d.target}</span>
-      {error && <span className="adm-sub">{error}</span>}
+      {targets.map((target) => (
+        <span key={target} className="adm-sub">
+          {target}
+        </span>
+      ))}
+      {reason && <span className="adm-sub">{reason}</span>}
+      {answer && (
+        <span className="adm-sub">
+          <code>{answer}</code>
+        </span>
+      )}
       {onRetry && (
         <button type="button" className="adm-btn adm-btn--small" disabled={busy} onClick={onRetry}>
           {t('content.forms.list.retry')}
