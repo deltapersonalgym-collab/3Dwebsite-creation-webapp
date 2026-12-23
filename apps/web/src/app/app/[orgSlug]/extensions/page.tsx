@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { withParts } from '@/components/withParts';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
 import { pageOrg } from '@/server/page-auth';
@@ -23,7 +25,11 @@ export default async function DeveloperExtensionsPage({
       <div className="adm-pagehead">
         <div>
           <h1 className="adm-h1">{t('extend.developer.title')}</h1>
-          <p className="adm-muted">{t('extend.developer.lead')}</p>
+          <p className="adm-muted">
+            {withParts(t('extend.developer.lead'), {
+              support: <Link href={`/app/${orgSlug}/support`}>{t('org.support.title')}</Link>,
+            })}
+          </p>
         </div>
       </div>
       {can(my.role, 'extensions.develop') ? (

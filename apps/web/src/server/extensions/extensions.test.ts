@@ -350,6 +350,7 @@ describe('拡張の登録と審査', () => {
     const review = await listExtensionsForReview(op);
     const entry = review.find((e) => e.slug === m.id)!;
     expect(entry.developer.orgName).toBe('拡張の開発元（試験）');
+    expect(entry.versions[0]!.comparedWith).toBeNull();
     expect(entry.versions[0]!.addedPermissions.map((p) => p.key)).toEqual([
       'site.read',
       'facts.read',
@@ -611,9 +612,11 @@ describe('サイトへの導入', () => {
     await reviewExtensionVersion(op, v2.id, { decision: 'approve' });
     const review = await listExtensionsForReview(op);
     expect(
-      review.find((x) => x.slug === e.manifest.id)!.versions.find((v) => v.id === v2.id)!
-        .addedPermissions,
-    ).toEqual([{ key: 'facts.write', label: '事業情報を登録・更新する' }]);
+      review.find((x) => x.slug === e.manifest.id)!.versions.find((v) => v.id === v2.id)!,
+    ).toMatchObject({
+      comparedWith: '1.0.0',
+      addedPermissions: [{ key: 'facts.write', label: '事業情報を登録・更新する' }],
+    });
 
     let [view] = await listInstallations(cust.ctx, siteId);
     expect(view!.update).toMatchObject({ version: '1.1.0', added: ['facts.write'] });

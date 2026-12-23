@@ -401,6 +401,8 @@ select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
 
 開発者向けの手順・仕様は [docs/extensions](extensions/README.md)、技術判断は T-49〜T-56。
 
+SDK を npm で公開するまで（D-09）、「拡張の開発」の画面は、文書と SDK を問い合わせから求めるように案内します。求められたら、`docs/extensions`・`examples/sample-extension` と、`pnpm --filter @voxigon/extension-sdk build` で作った `packages/extension-sdk` を渡してください。
+
 ### 役割と画面
 
 | 役割 | 画面 | できること |

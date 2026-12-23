@@ -58,7 +58,9 @@ const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
 export interface ReviewVersionView extends VersionView {
   manifest: Record<string, unknown>;
-  /** 直前に承認された版から増えた権限 */
+  /** 直前に承認された版。初めての版には無い */
+  comparedWith: string | null;
+  /** その版から増えた権限（比べる版が無ければ、求める権限のすべて） */
   addedPermissions: { key: string; label: string }[];
   installs: number;
   /** 保存済みの manifest が読めない（承認できない。停止はできる） */
@@ -84,6 +86,7 @@ function reviewVersion(
   // 読めない manifest（保存後の不具合）でも、運営者が一覧で見て停止できるようにする
   const m = readableManifest(v.manifest);
   const before = (prevApproved && readableManifest(prevApproved.manifest)?.permissions) || [];
+  const comparedWith = prevApproved?.version ?? null;
   if (!m)
     return {
       id: v.id,
@@ -99,6 +102,7 @@ function reviewVersion(
       events: [],
       blocks: [],
       manifest: v.manifest,
+      comparedWith,
       addedPermissions: [],
       installs,
       unreadable: true,
@@ -117,6 +121,7 @@ function reviewVersion(
     events: m.webhook?.events ?? [],
     blocks: m.blocks.map((b) => ({ id: b.id, name: b.name })),
     manifest: v.manifest,
+    comparedWith,
     addedPermissions: m.permissions
       .filter((p) => !before.includes(p))
       .map((p) => ({ key: p, label: EXTENSION_PERMISSIONS[p as ExtensionPermission].label })),

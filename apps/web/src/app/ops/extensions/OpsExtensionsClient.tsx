@@ -5,6 +5,7 @@ import { useConfirm, type Question } from '@/components/Dialog';
 import { Notice } from '@/components/Notice';
 import { Row, Rows } from '@/components/Settings';
 import { Skeleton } from '@/components/Skeleton';
+import { formatDateTime } from '@/i18n/format';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
 type VersionStatus = 'submitted' | 'approved' | 'rejected' | 'suspended';
@@ -22,6 +23,7 @@ interface ReviewVersion {
   events: string[];
   blocks: { id: string; name: string }[];
   manifest: Record<string, unknown>;
+  comparedWith: string | null;
   addedPermissions: { key: string; label: string }[];
   installs: number;
   unreadable: boolean;
@@ -43,9 +45,6 @@ const VERSION_STATUS: Record<VersionStatus, { label: string; cls: string }> = {
   rejected: { label: '却下', cls: 'adm-badge--danger' },
   suspended: { label: '停止中', cls: 'adm-badge--danger' },
 };
-
-const fmt = (s: string) =>
-  new Date(s).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' });
 
 interface Actions {
   busy: boolean;
@@ -96,7 +95,7 @@ function VersionRow({
           <span className={`adm-badge ${s.cls}`}>{s.label}</span>
         </div>
         <p className="adm-meta">
-          <span>{fmt(v.submittedAt)}に提出</span>
+          <span>{formatDateTime(v.submittedAt, 'ja')}に提出</span>
           <span>{v.installs}サイトに導入</span>
         </p>
       </div>
@@ -112,7 +111,7 @@ function VersionRow({
           </Row>
           <Row label="権限">{v.permissions.join(', ') || 'なし'}</Row>
           {v.addedPermissions.length > 0 && (
-            <Row label="前の承認済みの版から増えた権限">
+            <Row label={v.comparedWith ? `版${v.comparedWith}から増えた権限` : '権限の内容'}>
               <span className="adm-badge adm-badge--warn">
                 {v.addedPermissions.map((p) => p.label).join('、')}
               </span>
@@ -239,7 +238,8 @@ function ExtensionSection({ ext, ...actions }: { ext: ReviewExtension } & Action
       </div>
       <div className="adm-setting__body">
         {ext.versions.map((v) => (
-          <VersionRow key={v.id} ext={ext} v={v} {...actions} />
+          // What was typed for the review is no reason to stop the version later
+          <VersionRow key={`${v.id} ${v.status}`} ext={ext} v={v} {...actions} />
         ))}
         <div className="ops-version adm-stack">
           <div className="adm-titlerow">

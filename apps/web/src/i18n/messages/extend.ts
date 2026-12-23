@@ -371,7 +371,7 @@ export const extend = defineMessages({
     },
     developer: {
       title: '拡張の開発',
-      lead: '自社やお客さまのために作った拡張を登録し、運営者の審査に出します。承認された版はカタログに載り、各サイトの管理者が権限に同意して導入できます。作り方は開発者向けの文書（docs/extensions）にあります。',
+      lead: '自社やお客さまのために作った拡張を登録し、運営者の審査に出します。承認された版はカタログに載り、各サイトの管理者が権限に同意して導入できます。作り方の文書とSDKは、{support}からお求めください。',
       forbidden: '拡張を登録して版を提出できるのは所有者・管理者です。',
       versionStatus: {
         submitted: '審査待ち',
@@ -827,7 +827,7 @@ export const extend = defineMessages({
     },
     developer: {
       title: 'Extension development',
-      lead: 'Register extensions you have built for your company or clients and submit them for review. Approved versions appear in the catalog, where the admins of each site can agree to the permissions and install them. The developer documentation (docs/extensions) explains how to build one.',
+      lead: 'Register extensions you have built for your company or clients and submit them for review. Approved versions appear in the catalog, where the admins of each site can agree to the permissions and install them. Ask for the documentation and the SDK on the {support} page.',
       forbidden: 'Only owners and admins can register extensions and submit versions.',
       versionStatus: {
         submitted: 'In review',
@@ -1277,7 +1277,7 @@ export const extend = defineMessages({
     },
     developer: {
       title: '확장 개발',
-      lead: '자사나 고객을 위해 만든 확장을 등록하고 운영자 심사에 제출합니다. 승인된 버전은 카탈로그에 게재되며, 각 사이트의 관리자가 권한에 동의하고 설치할 수 있습니다. 만드는 방법은 개발자 문서(docs/extensions)에 있습니다.',
+      lead: '자사나 고객을 위해 만든 확장을 등록하고 운영자 심사에 제출합니다. 승인된 버전은 카탈로그에 게재되며, 각 사이트의 관리자가 권한에 동의하고 설치할 수 있습니다. 개발자 문서와 SDK는 {support} 페이지에서 요청하세요.',
       forbidden: '확장 등록과 버전 제출은 소유자와 관리자만 할 수 있습니다.',
       versionStatus: {
         submitted: '심사 대기',
