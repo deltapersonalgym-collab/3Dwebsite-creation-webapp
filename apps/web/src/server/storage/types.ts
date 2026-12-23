@@ -1,3 +1,5 @@
+import type { StorageHistory } from './history';
+
 export interface StoredObject {
   body: Buffer;
   contentType: string;
@@ -21,6 +23,8 @@ export interface ObjectStorage {
   delete(key: string): Promise<void>;
   /** 稼働確認：書き込み・読み出し・削除ができること。 */
   check(): Promise<void>;
+  /** Files that were deleted or replaced. Missing: the driver cannot bring them back */
+  readonly history?: StorageHistory;
 }
 
 const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._\-/]*$/;

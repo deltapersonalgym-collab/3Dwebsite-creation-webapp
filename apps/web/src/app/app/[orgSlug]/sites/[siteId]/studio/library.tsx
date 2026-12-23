@@ -317,7 +317,9 @@ export function AssetField({
               <small>
                 {model
                   ? t('inspector.asset.modelInfo', {
-                      size: format.number(item.version.size / 1024 / 1024, {
+                      size: format.number(Math.max(0.1, item.version.size / 1024 / 1024), {
+                        style: 'unit',
+                        unit: 'megabyte',
                         maximumFractionDigits: 1,
                       }),
                       triangles: format.number(model.triangles),

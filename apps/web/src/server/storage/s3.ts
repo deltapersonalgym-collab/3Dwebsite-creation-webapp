@@ -6,6 +6,7 @@ import {
   S3Client,
   S3ServiceException,
 } from '@aws-sdk/client-s3';
+import { BucketHistory } from './history';
 import { assertValidKey, type ObjectHead, type ObjectStorage, type StoredObject } from './types';
 
 export interface S3StorageOptions {
@@ -40,6 +41,7 @@ function isNotFound(err: unknown): boolean {
 /** S3互換ストレージ（AWS S3 / Cloudflare R2 / Tigris / MinIO）。 */
 export class S3Storage implements ObjectStorage {
   readonly driver = 's3' as const;
+  readonly history: BucketHistory;
   private readonly client: S3Client;
   private readonly bucket: string;
 
@@ -55,6 +57,7 @@ export class S3Storage implements ObjectStorage {
       requestChecksumCalculation: 'WHEN_REQUIRED',
       responseChecksumValidation: 'WHEN_REQUIRED',
     });
+    this.history = new BucketHistory(this.client, this.bucket);
   }
 
   async put(key: string, body: Buffer | Uint8Array, contentType: string): Promise<void> {
@@ -102,9 +105,17 @@ export class S3Storage implements ObjectStorage {
 
   async check(): Promise<void> {
     const key = `system/health/${process.pid}-${Date.now()}`;
-    await this.put(key, Buffer.from('ok'), 'text/plain');
+    const { VersionId } = await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: Buffer.from('ok'),
+        ContentType: 'text/plain',
+      }),
+    );
     const got = await this.get(key);
-    await this.delete(key);
+    // By its version: otherwise a bucket that keeps deleted files would keep the file of every check
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key, VersionId }));
     if (got?.body.toString() !== 'ok') throw new Error('S3の読み書き確認に失敗しました');
   }
 }

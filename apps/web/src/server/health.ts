@@ -94,8 +94,25 @@ function neededMigrations(): number[] {
   }
 }
 
+/** A check writes to the storage and asks the database, and anybody may call it */
+const REMEMBER_MS = 5_000;
+let last: { until: number; report: Promise<HealthReport> } | undefined;
+
+/** The state for `/api/health`: one check at a time, and its answer for the next seconds */
+export function healthReport(): Promise<HealthReport> {
+  if (!last || Date.now() > last.until) {
+    const mine = { until: Infinity, report: checkHealth() };
+    const done = () => {
+      mine.until = Date.now() + REMEMBER_MS;
+    };
+    mine.report.then(done, done);
+    last = mine;
+  }
+  return last.report;
+}
+
 /** 稼働確認。外部へは状態のみ返し、エラーの詳細（接続先など）は返さない。 */
-export async function healthReport(): Promise<HealthReport> {
+export async function checkHealth(): Promise<HealthReport> {
   const config = getConfig();
   const db = getDb();
   const [database, migrations, storage, tenantIsolation, encryptionKey] = await Promise.all([

@@ -26,8 +26,8 @@ export interface Editing {
 }
 
 export interface InlineTextApi {
-  /** Saves and closes, as if one had clicked elsewhere. */
-  finish(): void;
+  /** Saves what is written so far. The field stays open. */
+  save(): void;
 }
 
 /** What makes the field look like the text it covers. */
@@ -212,11 +212,11 @@ export function InlineText({
     if (ops) preview(ops);
     timer.current = setTimeout(save, 3000);
   };
-  const latest = useRef({ close });
-  useEffect(() => {
-    latest.current = { close };
-  });
-  useImperativeHandle(ref, () => ({ finish: () => latest.current.close(true) }), []);
+  useImperativeHandle(ref, () => ({
+    save: () => {
+      if (box.current && !done.current) save();
+    },
+  }));
   useEffect(() => () => clearTimeout(timer.current), []);
 
   if (!frame) return null;

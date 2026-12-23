@@ -9,6 +9,7 @@ import { DocumentLink } from '@/components/DocumentLink';
 import { Icon } from '@/components/Icon';
 import { useFormat, useLocale, useSetLocale, useT } from '@/i18n/client';
 import { UI_LOCALE_LABELS, UI_LOCALES } from '@/i18n/locales';
+import { inLanguage } from '@/lib/public-pages';
 import { useDoc, useStudio } from './context';
 import { Segmented } from './controls';
 import { useShortcutText } from './panels/KeysPanel';
@@ -122,7 +123,7 @@ function SiteMenu() {
   const { source, doc, page } = useDoc();
   const locale = useLocale();
   const withAccount = useSetLocale();
-  const { setLocale = withAccount } = s.backend;
+  const { setLocale = withAccount, legal } = s.backend;
   const place = usePlaces();
   const shown = usePageShown();
   const starts = useStarts();
@@ -169,9 +170,21 @@ function SiteMenu() {
         ]
       : []),
     { label: t('canvas.menu.keys'), hint: '?', run: () => s.openPanel('keys') },
+    ...(legal
+      ? [
+          'line' as const,
+          { label: t('demo.terms'), href: inLanguage(locale, legal.terms), blank: true },
+          { label: t('demo.privacy'), href: inLanguage(locale, legal.privacy), blank: true },
+        ]
+      : []),
   ];
   return (
-    <MenuButton label={t('canvas.bar.site')} items={items} className="vx-bar__menu">
+    <MenuButton
+      label={t('canvas.bar.site')}
+      value={source.meta.name}
+      items={items}
+      className="vx-bar__menu"
+    >
       <span className="vx-bar__name" data-user-content="">
         {source.meta.name}
       </span>
@@ -231,6 +244,7 @@ function PageMenu() {
       </span>
       <MenuButton
         label={t('canvas.bar.page')}
+        value={page.title}
         className="vx-bar__menu vx-bar__menu--page"
         items={doc.pages.map((p) => ({
           label: p.title,
@@ -254,9 +268,11 @@ function ZoomMenu() {
   const t = useT();
   const keys = useShortcutText();
   const { zoom, setZoom, scale } = useStudio();
+  const now = `${Math.round(scale * 100)}%`;
   return (
     <MenuButton
       label={t('canvas.bar.zoom')}
+      value={now}
       className="vx-bar__menu vx-bar__zoom"
       items={[
         {
@@ -276,7 +292,7 @@ function ZoomMenu() {
         ),
       ]}
     >
-      <span>{Math.round(scale * 100)}%</span>
+      <span>{now}</span>
     </MenuButton>
   );
 }

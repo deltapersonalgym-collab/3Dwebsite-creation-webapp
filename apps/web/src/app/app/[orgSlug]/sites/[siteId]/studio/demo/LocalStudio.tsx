@@ -20,6 +20,7 @@ import { Keeper } from './keeper';
 import { keptWorks } from './kept-works';
 import { LocalEditor, type RevisionWords } from './local-editor';
 import { LocalFiles } from './local-files';
+import { useGone } from './use-gone';
 import type { Work } from './work';
 
 export interface LocalStudioProps {
@@ -28,6 +29,8 @@ export interface LocalStudioProps {
   /** All of it is kept in this browser already. */
   stored: boolean;
   home: StudioBackend['home'];
+  /** The visitor has a session: an account to go on in, and none to create. */
+  signedIn?: boolean;
   /** Changes the language of the interface. Null: the page around does. */
   setLocale: ((locale: UiLocale, changed: boolean) => void) | null;
   starts?: Omit<NonNullable<StudioBackend['starts']>, 'again' | 'current'>;
@@ -87,14 +90,7 @@ export function LocalStudio(props: LocalStudioProps) {
     });
     return { backend, keeper, initial: editor.start };
   });
-  // React mounts everything twice in development. Pictures on the page keep their address over that
-  const closing = useRef(0);
-  useEffect(() => {
-    clearTimeout(closing.current);
-    return () => {
-      closing.current = window.setTimeout(() => backend.files.close());
-    };
-  }, [backend]);
+  useGone(() => backend.files.close());
 
   const [began] = useState(() => work.log[0]!.document);
   const picture = useCallback(
@@ -119,12 +115,15 @@ export function LocalStudio(props: LocalStudioProps) {
       embed={embed}
     >
       <Shell />
-      <AccountOffer keeper={keeper} />
+      <AccountOffer keeper={keeper} signedIn={props.signedIn} />
       <Around keeper={keeper} own={own} greeting={props.greeting} />
       <Handle keeper={keeper} onReady={props.onReady} />
     </StudioProvider>
   );
-  return embed ? studio : <main className="vx-window">{studio}</main>;
+  // One element in both cases. The dialog lies beside the studio, and a page that styles the content
+  // of its frame would style that, too
+  if (embed) return <div className="vx-embed">{studio}</div>;
+  return <main className="vx-window">{studio}</main>;
 }
 
 const words = (
@@ -149,7 +148,7 @@ function Around({
 }) {
   const t = useT();
   const s = useStudio();
-  const { root, say, store } = s;
+  const { root, say, store, canvas } = s;
 
   useEffect(() => {
     const el = root.current;
@@ -171,11 +170,13 @@ function Around({
   // A phone may close the page in the background without another word
   useEffect(() => {
     const hide = () => {
-      if (document.visibilityState === 'hidden') store.finish();
+      if (document.visibilityState !== 'hidden') return;
+      canvas.current?.saveText();
+      store.finish();
     };
     document.addEventListener('visibilitychange', hide);
     return () => document.removeEventListener('visibilitychange', hide);
-  }, [store]);
+  }, [store, canvas]);
 
   useEffect(() => {
     let told = false;

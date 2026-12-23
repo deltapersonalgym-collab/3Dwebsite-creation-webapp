@@ -19,6 +19,23 @@ export const sites = defineMessages({
       lang: 'サイトの言語',
       langHint: '元になる言語です。翻訳版はあとから追加できます。',
       pending: '作成しています',
+      /** A site made without an account, taken into one */
+      kept: {
+        heading: 'アカウントなしで作ったサイト',
+        submit: 'このサイトを作成',
+        file: 'ファイルを保存しています（{number}/{all}）',
+        fileFailed: '「{name}」を保存できませんでした。{reason}',
+        stays: '作ったサイトは、このブラウザに残っています。',
+        languages:
+          '今のプランでは、1つのサイトで使える言語は{max}つまでです。{names}は外して作成します。訳した文章は残り、言語を加えると元に戻ります。',
+        others: 'ほかに作ったサイト',
+        fromHome: 'voxigonのトップページから',
+        remove: 'このブラウザから削除',
+        removed: 'このブラウザから削除しました',
+        templates: '見本から始める',
+        noRole:
+          '参加している組織に、サイトを作れるところがありません。所有者か管理者に、編集者の役割を頼んでください。作ったサイトは、このブラウザに残っています。',
+      },
     },
     empty: 'まだサイトがありません。サイトを作れるのは、所有者・管理者・編集者です。',
     status: {
@@ -70,6 +87,22 @@ export const sites = defineMessages({
       lang: 'Site language',
       langHint: 'The language you write in. You can add translations later.',
       pending: 'Creating',
+      kept: {
+        heading: 'The site you made without an account',
+        submit: 'Create this site',
+        file: 'Saving files ({number} of {all})',
+        fileFailed: '“{name}” could not be saved. {reason}',
+        stays: 'Your site is still in this browser.',
+        languages:
+          'On your plan, a site can have {max, plural, one {# language} other {# languages}}, so this one starts without {names}. The translated texts stay in it and return when you add the language.',
+        others: 'Other sites you made',
+        fromHome: 'From the voxigon home page',
+        remove: 'Delete from this browser',
+        removed: 'Deleted from this browser',
+        templates: 'Start from a template',
+        noRole:
+          'You cannot create sites in any of your organizations. Ask an owner or admin to make you an editor. Your site stays in this browser.',
+      },
     },
     empty: 'No sites yet. Owners, admins and editors can create them.',
     status: {
@@ -121,6 +154,22 @@ export const sites = defineMessages({
       lang: '사이트 언어',
       langHint: '글을 쓰는 언어입니다. 번역판은 나중에 추가할 수 있습니다.',
       pending: '만드는 중',
+      kept: {
+        heading: '계정 없이 만든 사이트',
+        submit: '이 사이트 만들기',
+        file: '파일 저장 중({number}/{all})',
+        fileFailed: '“{name}”을(를) 저장하지 못했습니다. {reason}',
+        stays: '만든 사이트는 이 브라우저에 남아 있습니다.',
+        languages:
+          '현재 요금제에서는 사이트 하나에 언어를 {max}개까지 쓸 수 있어, {names}는 빼고 만듭니다. 번역한 글은 남아 있고, 언어를 다시 추가하면 돌아옵니다.',
+        others: '따로 만든 사이트',
+        fromHome: 'voxigon 홈페이지에서 시작한 사이트',
+        remove: '이 브라우저에서 삭제',
+        removed: '이 브라우저에서 삭제했습니다',
+        templates: '템플릿으로 시작하기',
+        noRole:
+          '참여 중인 조직에는 사이트를 만들 권한이 없습니다. 소유자나 관리자에게 편집자 역할을 요청하세요. 만든 사이트는 이 브라우저에 남아 있습니다.',
+      },
     },
     empty: '아직 사이트가 없습니다. 소유자, 관리자, 편집자가 사이트를 만들 수 있습니다.',
     status: {

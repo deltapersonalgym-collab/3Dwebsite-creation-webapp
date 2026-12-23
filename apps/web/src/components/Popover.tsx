@@ -191,6 +191,7 @@ export type MenuItem =
 /** A button that opens a list of actions. */
 export function MenuButton({
   label,
+  value,
   items,
   children,
   className = 'vx-iconbtn',
@@ -198,6 +199,8 @@ export function MenuButton({
   title,
 }: {
   label: string;
+  /** What the button shows, if that is not its label. Whoever says it aloud reaches the button too. */
+  value?: string;
   items: MenuItem[];
   children: ReactNode;
   className?: string;
@@ -213,7 +216,7 @@ export function MenuButton({
         ref={button}
         type="button"
         className={className}
-        aria-label={label}
+        aria-label={value ? `${label}: ${value}` : label}
         aria-haspopup="menu"
         aria-expanded={open}
         title={title ?? label}

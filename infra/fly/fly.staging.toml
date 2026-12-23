@@ -1,46 +1,34 @@
-# ステージングの配備設定（推奨案: Fly.io 東京リージョン）。
-# 事業者の確定・アカウント作成・費用承認は製品責任者の判断（docs/DELIVERY_STATUS.md「外部依存と意思決定」D-01）。
-# 鍵は `fly secrets set` で設定し、このファイルには書かない（docs/OPERATIONS.md）。
-app = "mirai-cms-staging"
-# データベースと同じ地域にする。Neon は東京になく、最も近いのはシンガポールなので、Neon を使うときは "sin" に変える
-# （1つの画面で SQL を10回前後送るため、アプリだけ東京に置くと1秒近く遅くなる。docs/DATABASE.md 2章）
-primary_region = "nrt"
-# 停止の合図から強制終了までの秒数。ワーカーは実行中の仕事を25秒、その後に接続を閉じるのを10秒まで待つ（Fly.io の既定は5秒）
-kill_timeout = 45
+# ステージングの配備設定（Fly.io のシンガポール）。本番と同じ作りで、台数と大きさだけを抑える。
+# 鍵と、ドメイン・送信元の値はここに書かない。settings.env.example を写したファイルに書いて `fly secrets import` で設定する。
+app = "voxigon-staging"
+# データベース（Neon）と同じ地域（docs/DATABASE.md 2章）
+primary_region = "sin"
 
-[build]
-  # CI が GHCR に登録した同一イメージを配備する（--image で上書き）
+# ワーカーは実行中の仕事を25秒、その後に接続を閉じるのを10秒まで待つ。Fly.io の既定は SIGINT と5秒
+kill_signal = "SIGTERM"
+kill_timeout = 45
+swap_size_mb = 512
 
 [deploy]
-  # 新しい版を受け付ける前にマイグレーションを適用する。失敗したら配備を中止する。
-  # 接続は DATABASE_DIRECT_URL（Neon ではロール voxigon_owner、プールなし）を使う。
-  # 5分以内に終わらないマイグレーションがあるときは release_command_timeout = "15m" のように延ばす
+  # 必要な値の確認とマイグレーション。失敗したら配備を中止し、今の版が動き続ける
   release_command = "node apps/web/dist/migrate.mjs"
+  release_command_timeout = "15m"
   strategy = "rolling"
 
-# データベースの接続文字列は `fly secrets import` で設定する：
-#   DATABASE_URL         アプリ用（Neon：voxigon_app、-pooler あり）
-#   DATABASE_DIRECT_URL  マイグレーション用（Neon：voxigon_owner、-pooler なし）
-# 配備の後に `fly ssh console -C "node /app/apps/web/dist/admin.mjs db doctor"` で診断する
 [env]
   APP_ENV = "staging"
-  STORAGE_DRIVER = "s3"
-  S3_REGION = "auto"
+  HOSTNAME = "0.0.0.0"
+  PORT = "3000"
   LOG_LEVEL = "info"
   CLIENT_IP_HEADER = "fly-client-ip"
   WORKER_HEALTH_PORT = "3001"
-  # 推論（D-05 の決定後に設定）。AI_BASE_URL・AI_MODEL・AI_MODEL_REVISION・単価は環境変数、
-  # AI_API_KEY は `fly secrets set` で設定する。未設定のままでは web が起動しない。
-  AI_DRIVER = "openai_compatible"
-  # 公開（M05）。公開用ドメインは D-01 で決める。未設定（sites.localhost）のままでは web が起動しない。
-  # SITES_BASE_DOMAIN = "<管理画面と別の登録ドメイン。例: mirai-sites.example>"
-  # 独自ドメインの証明書は Fly.io の証明書API で発行する。FLY_API_TOKEN は `fly secrets set` で設定する
+  STORAGE_DRIVER = "s3"
+  S3_REGION = "auto"
+  MAIL_DRIVER = "smtp"
   CERT_DRIVER = "fly"
-  FLY_APP_NAME = "mirai-cms-staging"
-  PUBLIC_HOST_CACHE_MS = "2000"
-  # ドメインそのもの（www なし）向けの案内。`fly ips list` の値を設定する
-  # DOMAIN_A_RECORDS = "<IPv4>"
-  # DOMAIN_AAAA_RECORDS = "<IPv6>"
+  # テスト用の鍵だけを受け付けるので、実際の請求は起きない
+  BILLING_DRIVER = "stripe"
+  AI_DRIVER = "none"
 
 [processes]
   web = "node apps/web/server.js"
@@ -54,18 +42,31 @@ kill_timeout = 45
   auto_start_machines = true
   min_machines_running = 1
 
+  # 応答するかだけを見る（振り分けに使う）
   [[http_service.checks]]
     grace_period = "20s"
     interval = "30s"
     method = "GET"
-    path = "/api/health"
+    path = "/api/health/live"
     timeout = "5s"
 
-# ワーカーの稼働確認（取得ループが止まっていれば 503）
+# 配備の合否と監視に使う。応答しなくても、振り分けからは外れない
 [checks]
+  [checks.web_health]
+    type = "http"
+    port = 3000
+    method = "GET"
+    path = "/api/health"
+    interval = "30s"
+    timeout = "10s"
+    grace_period = "30s"
+    processes = ["web"]
+
+  # 仕事を取り出す処理が止まっていれば 503
   [checks.worker_health]
     type = "http"
     port = 3001
+    method = "GET"
     path = "/health"
     interval = "30s"
     timeout = "5s"

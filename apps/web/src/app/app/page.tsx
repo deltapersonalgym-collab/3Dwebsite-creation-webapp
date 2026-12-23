@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { DocumentLink } from '@/components/DocumentLink';
 import { getT } from '@/i18n/server';
+import { TAKE_WORK } from '@/lib/kept-work';
 import { planChoice, withChoice } from '@/lib/plan-choice';
 import { can } from '@/server/authz';
 import { getDb } from '@/server/db/client';
@@ -9,23 +10,35 @@ import { listMyOrgs } from '@/server/services/context';
 import { AccountShell } from './account/AccountShell';
 
 /**
- * The start page of the first organization. With a plan from the pricing page, its billing page: of the
- * organization where the person decides about that, if there is one.
+ * The start page of the first organization. Whoever comes with a purpose gets to the page for it, in an
+ * organization where they may do it, if there is one: with a plan from the pricing page to the billing page,
+ * with a site made without an account (`?new=1`) to the page that creates sites.
  */
 export default async function AppIndex({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string | string[]; every?: string | string[] }>;
+  searchParams: Promise<Record<'plan' | 'every' | 'new', string | string[] | undefined>>;
 }) {
-  const chosen = planChoice(await searchParams);
-  const user = await pageUser(chosen ? withChoice('/app', chosen) : '/app');
+  const query = await searchParams;
+  const chosen = planChoice(query);
+  const create = !chosen && query.new === '1';
+  const user = await pageUser(chosen ? withChoice('/app', chosen) : create ? TAKE_WORK : '/app');
   const orgs = await listMyOrgs(getDb(), user.id);
-  if (orgs[0]) {
-    if (!chosen) redirect(`/app/${orgs[0].org.slug}`);
-    const { org } = orgs.find((o) => can(o.role, 'billing.manage')) ?? orgs[0];
+  const [first] = orgs;
+  if (first && chosen) {
+    const { org } = orgs.find((o) => can(o.role, 'billing.manage')) ?? first;
     redirect(withChoice(`/app/${org.slug}/billing`, chosen));
   }
+  if (first && !create) redirect(`/app/${first.org.slug}`);
+  const able = orgs.find((o) => can(o.role, 'site.create'));
+  if (able) redirect(`/app/${able.org.slug}/new`);
   const { t } = await getT(user);
+  if (first)
+    return (
+      <AccountShell user={user} orgs={orgs} title={t('sites.create.kept.heading')}>
+        <p>{t('sites.create.kept.noRole')}</p>
+      </AccountShell>
+    );
   return (
     <AccountShell user={user} orgs={orgs} title={t('auth.noOrg')}>
       <div className="adm-stack">

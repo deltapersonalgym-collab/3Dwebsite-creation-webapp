@@ -62,6 +62,7 @@ class Outside {
 
   async start() {
     const s3 = await this.s3.start();
+    this.s3.keepsVersions = true;
     await this.stripe.start();
     this.env = {
       APP_ENV: 'staging',
@@ -161,7 +162,7 @@ describe('doctor', () => {
       `書体：${FACE_IDS.length} 個のファイルがそろっています`,
     ])
       expect(all).toContain(line);
-    expect(outside.s3.objects.size).toBe(0);
+    expect(outside.s3.files).toEqual([]);
     expect(outside.mail.messages).toEqual([]);
     for (const secret of Object.values(SECRETS)) expect(all).not.toContain(secret);
   });
@@ -225,12 +226,19 @@ describe('doctor', () => {
       ]);
     });
 
+    it('tells how to make a bucket keep what is deleted', async () => {
+      outside.s3.keepsVersions = null;
+      const report = await outside.doctor();
+      expect(of(report, 'error')).toEqual([]);
+      expect(of(report, 'warn')).toEqual([expect.stringContaining('ファイルを戻せません')]);
+    });
+
     it('does not accept a bucket that everybody can read', async () => {
       outside.s3.isPublic = true;
       expect(of(await outside.doctor(), 'error')).toEqual([
         expect.stringContaining('バケットを非公開にしてください'),
       ]);
-      expect(outside.s3.objects.size).toBe(0);
+      expect(outside.s3.files).toEqual([]);
     });
   });
 

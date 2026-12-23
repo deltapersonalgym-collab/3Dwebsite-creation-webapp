@@ -9,6 +9,7 @@ import { packedFonts, packedName } from '../fonts/library';
 import { smtpDriver } from '../mail';
 import { loadRuntimeBundle, RuntimeMissingError } from '../publish/runtime';
 import { createStorage } from '../storage';
+import { DELETED_FILES_DAYS } from '../storage/history';
 import type { Add } from './report';
 
 export const TIMEOUT_MS = 10_000;
@@ -65,6 +66,14 @@ export async function checkStorage(add: Add, config: AppConfig, doFetch: typeof 
       '読み書き',
       `${config.S3_BUCKET} に書き込み、読み戻し、削除しました（${seconds(started)}）`,
     );
+    if (await storage.history!.isKept())
+      add('ok', '消したファイル', `${DELETED_FILES_DAYS} 日のあいだは戻せます`);
+    else
+      add(
+        'warn',
+        '消したファイル',
+        '消したり上書きしたりしたファイルを戻せません。バケットの版の保存（Tigris では Bucket Settings の Storage Settings で Snapshot）をオンにしてください',
+      );
   } catch (err) {
     const e = err as { name?: string; message?: string; code?: string };
     const reason = [e.code, e.name, e.message].filter(Boolean).join('：');
@@ -168,7 +177,9 @@ async function dmarcPolicy(domain: string, dns: DnsLookup): Promise<string | nul
 
 /** Asks for the list of models. That costs nothing: no text is generated */
 export async function checkInference(add: Add, config: AppConfig, doFetch: typeof fetch) {
-  if (config.AI_DRIVER !== 'openai_compatible')
+  if (config.AI_DRIVER === 'none')
+    return add('info', '推論', 'AI を付けていません（AI_DRIVER=none）。画面にも料金表にも出ません');
+  if (config.AI_DRIVER === 'simulated')
     return add('info', '推論', '規則で応答する模擬です（開発・試験用）');
   if (!config.AI_BASE_URL || !config.AI_MODEL) return;
   let res: Response;

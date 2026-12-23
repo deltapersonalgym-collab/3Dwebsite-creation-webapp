@@ -1,4 +1,6 @@
-import type { LegalDocument } from './text';
+import { when, type LegalDocument } from './text';
+
+type Row = [name: string, text: string];
 
 export const PRIVACY: LegalDocument = {
   ja: ({ seller, representative, address, email, processors, days }) => ({
@@ -18,7 +20,7 @@ export const PRIVACY: LegalDocument = {
                 '組織の名前、メンバーと役割、プラン、支払いと請求書の記録。カードの番号は決済の事業者が受け取り、当社は保存しません',
               ],
               ['サイト', 'お客様が入力し、またはアップロードした文章、画像、3Dモデル、事業の情報'],
-              ['AIの利用', '依頼の文、作られた結果、利用した量'],
+              ...when<Row>(processors.ai, ['AIの利用', '依頼の文、作られた結果、利用した量']),
               [
                 '操作の記録',
                 'だれが、いつ、何をしたか。操作した人の名前とメールアドレスは、その時のものを残します',
@@ -62,11 +64,14 @@ export const PRIVACY: LegalDocument = {
               ['ファイルの保存', processors.storage],
               ['メールの送信', processors.mail],
               ['決済', processors.payments],
-              ['AIの応答の作成', processors.ai],
+              ...when<Row>(processors.ai, ['AIの応答の作成', processors.ai!]),
             ],
           },
           '国外の事業者が取り扱う場合、当社は、その国の個人情報の保護に関する制度を確かめたうえで、必要な措置をとります。',
-          'AIの事業者に送るのは、依頼の文、対象のページの内容、お客様が登録した事業の情報です。アカウントの情報と、問い合わせフォームに届いた内容は送りません。お客様の同意なしに、AIの学習に使うことはありません。',
+          ...when(
+            processors.ai,
+            'AIの事業者に送るのは、依頼の文、対象のページの内容、お客様が登録した事業の情報です。アカウントの情報と、問い合わせフォームに届いた内容は送りません。お客様の同意なしに、AIの学習に使うことはありません。',
+          ),
         ],
       },
       {
@@ -180,7 +185,10 @@ export const PRIVACY: LegalDocument = {
                 'Sites',
                 'Texts, images, 3D models and business information that you enter or upload',
               ],
-              ['Use of AI', 'Your requests, the results, and how much you used'],
+              ...when<Row>(processors.ai, [
+                'Use of AI',
+                'Your requests, the results, and how much you used',
+              ]),
               [
                 'Activity',
                 'Who did what, and when. The name and e-mail address of that person are kept as they were at the time',
@@ -224,11 +232,14 @@ export const PRIVACY: LegalDocument = {
               ['File storage', processors.storage],
               ['Sending e-mail', processors.mail],
               ['Payments', processors.payments],
-              ['AI responses', processors.ai],
+              ...when<Row>(processors.ai, ['AI responses', processors.ai!]),
             ],
           },
           'Where a company outside Japan processes data, we look into the data protection rules of that country and take the measures they call for.',
-          'The AI company receives your request, the content of the page concerned, and the business information you have registered. It does not receive account data or what arrives through contact forms. Without your consent, nothing of it is used to train AI.',
+          ...when(
+            processors.ai,
+            'The AI company receives your request, the content of the page concerned, and the business information you have registered. It does not receive account data or what arrives through contact forms. Without your consent, nothing of it is used to train AI.',
+          ),
         ],
       },
       {
@@ -339,7 +350,7 @@ export const PRIVACY: LegalDocument = {
                 '조직 이름, 멤버와 역할, 요금제, 결제와 청구서 기록. 카드 번호는 결제 사업자가 받으며 당사는 저장하지 않습니다',
               ],
               ['사이트', '고객이 입력하거나 업로드한 글, 이미지, 3D 모델, 사업 정보'],
-              ['AI 이용', '요청한 글, 만들어진 결과, 사용한 양'],
+              ...when<Row>(processors.ai, ['AI 이용', '요청한 글, 만들어진 결과, 사용한 양']),
               [
                 '활동 기록',
                 '누가 언제 무엇을 했는지. 그 사람의 이름과 이메일 주소는 당시의 것을 남깁니다',
@@ -383,11 +394,14 @@ export const PRIVACY: LegalDocument = {
               ['파일 저장', processors.storage],
               ['이메일 발송', processors.mail],
               ['결제', processors.payments],
-              ['AI 응답 생성', processors.ai],
+              ...when<Row>(processors.ai, ['AI 응답 생성', processors.ai!]),
             ],
           },
           '일본 밖의 사업자가 취급하는 경우, 당사는 그 나라의 개인정보 보호 제도를 확인하고 필요한 조치를 합니다.',
-          'AI 사업자에게 보내는 것은 요청한 글, 대상 페이지의 내용, 고객이 등록한 사업 정보입니다. 계정 정보와 문의 폼으로 받은 내용은 보내지 않습니다. 고객의 동의 없이 AI 학습에 쓰지 않습니다.',
+          ...when(
+            processors.ai,
+            'AI 사업자에게 보내는 것은 요청한 글, 대상 페이지의 내용, 고객이 등록한 사업 정보입니다. 계정 정보와 문의 폼으로 받은 내용은 보내지 않습니다. 고객의 동의 없이 AI 학습에 쓰지 않습니다.',
+          ),
         ],
       },
       {

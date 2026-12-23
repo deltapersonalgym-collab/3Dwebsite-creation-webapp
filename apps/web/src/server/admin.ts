@@ -21,6 +21,8 @@ import {
   setPlanLimits,
 } from './services/billing';
 import { resetTwoFactor, twoFactorStatus } from './services/two-factor';
+import { getStorage } from './storage';
+import { DELETED_FILES_DAYS } from './storage/history';
 
 const USAGE = [
   '使い方:',
@@ -37,6 +39,7 @@ const USAGE = [
   '  billing reconcile [組織のスラッグ]       決済サービスの状態と照合し、差を直して報告する',
   '  ops test-alert                           運営者への知らせ（ログとメール）を試験として出す',
   '  ops reencrypt                            保存した秘密を今の DATA_ENCRYPTION_KEY で暗号化し直す（鍵の入れ替えの途中で実行する）',
+  '  files restore <日時> [--apply]           その日時から後に消したファイルを戻す（--apply がなければ数えるだけ。日時は 2026-12-24T09:00+09:00 の形）',
   '  ai reconcile <利用の記録の JSON／CSV> [--dry-run]  推論サービスの利用の記録と照合し、押さえたままの推論を確かな原価で精算する',
   '  doctor [--mail <メールアドレス>]         設定と外部のサービス（データベース・保存先・メール・決済・推論・公開のアドレス）を点検する',
   '  db doctor                                データベースの接続・権限・分離・マイグレーションを診断する（読むだけ）',
@@ -200,6 +203,48 @@ async function opsCommand(db: Database, action: string): Promise<Result> {
   };
 }
 
+/** Brings back files, for example those that the database needs again after it was put back to an earlier moment */
+async function filesCommand(db: Database, action: string, args: string[]): Promise<Result> {
+  const at = args.find((a) => !a.startsWith('--')) ?? '';
+  // Without its time zone the time would mean another moment on every computer
+  const since = new Date(/T.+(Z|[+-]\d\d:\d\d)$/.test(at) ? at : NaN);
+  if (action !== 'restore' || Number.isNaN(since.getTime())) return { code: 2, message: USAGE };
+  const { history } = getStorage();
+  if (!(await history?.isKept()))
+    return {
+      code: 1,
+      message:
+        'この保存先は、消したファイルを残していません。バケットの版の保存をオンにした後に消したファイルだけを戻せます',
+    };
+  const apply = args.includes('--apply');
+  const keys = await history!.deletedSince(since, { apply });
+  if (apply && keys.length > 0)
+    await withSystem(db, (tx) =>
+      recordAudit(tx, {
+        orgId: null,
+        actorUserId: null,
+        action: 'platform.files_restore',
+        targetType: 'platform',
+        targetId: null,
+        data: { via: 'admin-cli', since: since.toISOString(), files: keys.length },
+      }),
+    );
+  const what = `${since.toISOString()} から後に消したファイル：${keys.length} 件`;
+  return {
+    code: 0,
+    message: [
+      apply ? `${what}。すべて戻しました` : what,
+      ...keys.slice(0, 20).map((key) => `  ${key}`),
+      ...(keys.length > 20 ? [`  ほか ${keys.length - 20} 件`] : []),
+      ...(apply || keys.length === 0
+        ? []
+        : [
+            `戻すには --apply を付けて実行します。消してから ${DELETED_FILES_DAYS} 日を過ぎたものは戻せません`,
+          ]),
+    ].join('\n'),
+  };
+}
+
 /**
  * 推論サービスの利用の記録との照合（P1-D13-5）。記録のファイル（JSON の配列か CSV：要求の ID・入力・出力のトークン数）
  * を読み、押さえたままの推論（unconfirmed・古い pending）を確かな原価で精算する。--dry-run は何も変えない
@@ -290,6 +335,12 @@ export async function runAdminCommand(db: Database, argv: string[]): Promise<Res
     );
   if (group === 'billing' && action)
     return billingCommand(
+      db,
+      action,
+      [arg, ...rest].filter((x): x is string => x !== undefined),
+    );
+  if (group === 'files' && action)
+    return filesCommand(
       db,
       action,
       [arg, ...rest].filter((x): x is string => x !== undefined),

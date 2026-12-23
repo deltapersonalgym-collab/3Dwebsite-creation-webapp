@@ -33,7 +33,7 @@ describe('S3Storage', () => {
     expect(await storage.get(key)).toBeNull();
     expect(await storage.head(key)).toBeNull();
     await storage.check();
-    expect(s3.objects.size).toBe(0);
+    expect(s3.files).toEqual([]);
   });
 
   it('refuses keys that point elsewhere', async () => {

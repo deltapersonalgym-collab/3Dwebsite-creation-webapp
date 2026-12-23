@@ -11,25 +11,25 @@ import { TERMS } from './terms';
 import type { LegalBlock, LegalText } from './text';
 
 const COMPANIES = PROCESSOR_ROLES.map((role) => `${role}=Example ${role}, Inc. (US)`).join('; ');
-const facts = legalFacts(
-  parseConfig({
-    DATABASE_URL: 'postgres://u:p@localhost:5432/db',
-    SESSION_SECRET: 'x'.repeat(40),
-    LEGAL_SELLER: 'Example Inc.',
-    LEGAL_REPRESENTATIVE: 'Example Person',
-    LEGAL_ADDRESS: 'Example Street 1',
-    LEGAL_PHONE: '000-0000-0000',
-    LEGAL_EMAIL: 'legal@example.com',
-    LEGAL_PROCESSORS: COMPANIES,
-    BILLING_GRACE_DAYS: '11',
-    BILLING_RETENTION_DAYS: '31',
-    ORG_DELETION_GRACE_DAYS: '13',
-    EMAIL_RETENTION_DAYS: '91',
-    ORG_EXPORT_RETENTION_DAYS: '17',
-    SALES_INQUIRY_RETENTION_DAYS: '366',
-    SESSION_MAX_HOURS: '456',
-  }),
-);
+const settings = {
+  DATABASE_URL: 'postgres://u:p@localhost:5432/db',
+  SESSION_SECRET: 'x'.repeat(40),
+  LEGAL_SELLER: 'Example Inc.',
+  LEGAL_REPRESENTATIVE: 'Example Person',
+  LEGAL_ADDRESS: 'Example Street 1',
+  LEGAL_PHONE: '000-0000-0000',
+  LEGAL_EMAIL: 'legal@example.com',
+  LEGAL_PROCESSORS: COMPANIES,
+  BILLING_GRACE_DAYS: '11',
+  BILLING_RETENTION_DAYS: '31',
+  ORG_DELETION_GRACE_DAYS: '13',
+  EMAIL_RETENTION_DAYS: '91',
+  ORG_EXPORT_RETENTION_DAYS: '17',
+  SALES_INQUIRY_RETENTION_DAYS: '366',
+  SESSION_MAX_HOURS: '456',
+};
+const facts = legalFacts(parseConfig(settings));
+const withoutAi = legalFacts(parseConfig({ ...settings, AI_DRIVER: 'none' }));
 const DOCUMENTS = { terms: TERMS, privacy: PRIVACY, disclosure: DISCLOSURE };
 
 const wordsOf = (block: LegalBlock): string[] =>
@@ -52,8 +52,20 @@ const shape = ({ lead, sections }: LegalText) => [
 
 describe('the legal pages', () => {
   it.each(Object.entries(DOCUMENTS))('%s says the same in every language', (_, document) => {
-    for (const l of UI_LOCALES)
-      expect(shape(document[l](facts)), l).toEqual(shape(document.ja(facts)));
+    for (const f of [facts, withoutAi])
+      for (const l of UI_LOCALES) expect(shape(document[l](f)), l).toEqual(shape(document.ja(f)));
+  });
+
+  it.each(UI_LOCALES)('do not speak of AI where the product has none (%s)', (l) => {
+    expect(allWords(PRIVACY[l](facts))).toContain('AI');
+    expect(allWords(PRIVACY[l](withoutAi))).not.toContain('AI');
+    // What stays: customers' content is not used to train AI
+    const about = (f: typeof facts) =>
+      allWords(TERMS[l](f))
+        .split('\n')
+        .filter((w) => w.includes('AI'));
+    expect(about(facts).length).toBeGreaterThan(4);
+    expect(about(withoutAi)).toEqual([expect.stringMatching(/学習|train|학습/)]);
   });
 
   it.each(UI_LOCALES)(
@@ -128,6 +140,9 @@ describe('the settings behind them', () => {
     };
     expect(legalProblems(whole)).toEqual([]);
     expect(legalProblems({ ...whole, LEGAL_PROCESSORS: 'hosting=A' })).toHaveLength(1);
+    const others = COMPANIES.replace(/; ai=.*/, '');
+    expect(legalProblems({ ...whole, LEGAL_PROCESSORS: others }).join()).toContain('ai の事業者');
+    expect(legalProblems({ ...whole, LEGAL_PROCESSORS: others, AI_DRIVER: 'none' })).toEqual([]);
     // The values of the example file, which nobody has replaced
     expect(legalProblems({ ...whole, LEGAL_SELLER: '<会社名>' })).toEqual([
       'LEGAL_SELLER に見本の <…> が残っています',

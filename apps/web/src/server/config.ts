@@ -39,11 +39,7 @@ export const AI_REQUEST_EXTRA_KEYS = [
   'seed',
 ] as const;
 
-/** An empty value counts as unset: clearing a field in a secret manager often leaves one behind */
-const optionalString = z.preprocess(
-  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
-  z.string().trim().optional(),
-);
+const optionalString = z.string().trim().optional();
 
 /**
  * Database settings. Kept apart from the rest so that `db:doctor` can check a database before the
@@ -78,11 +74,15 @@ const databaseSchema = z.object({
 });
 
 const configSchema = databaseSchema.extend({
-  APP_BASE_URL: z.url().default('http://localhost:3000'),
+  APP_BASE_URL: z
+    .url('APP_BASE_URL は https:// から始まる URL にしてください')
+    .default('http://localhost:3000'),
   APP_VERSION: z.string().default('dev'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 
-  SESSION_SECRET: z.string().min(32, 'SESSION_SECRET は32文字以上が必要です'),
+  SESSION_SECRET: z
+    .string('SESSION_SECRET は必須です（32文字以上）')
+    .min(32, 'SESSION_SECRET は32文字以上が必要です'),
   /**
    * 保存する秘密（CRM 連携の署名鍵・検索データの接続情報など）の暗号化と、資料のダウンロードURLの署名に使う鍵。
    * ステージング・本番では必須（秘密管理で設定）。開発・試験では SESSION_SECRET から作る
@@ -154,9 +154,10 @@ const configSchema = databaseSchema.extend({
 
   /**
    * 顧客サイト生成の推論。simulated: 規則で応答する模擬（開発・試験のみ。結果は「模擬」と記録）、
-   * openai_compatible: OpenAI 互換の chat/completions API（vLLM・推論サービス等）
+   * openai_compatible: OpenAI 互換の chat/completions API（vLLM・推論サービス等）、
+   * none: the product has no AI. No screen, price list or legal text mentions it
    */
-  AI_DRIVER: z.enum(['simulated', 'openai_compatible']).default('simulated'),
+  AI_DRIVER: z.enum(['none', 'simulated', 'openai_compatible']).default('simulated'),
   AI_BASE_URL: z.string().optional(),
   AI_API_KEY: z.string().optional(),
   /** モデルID（例 Qwen/Qwen3-Coder-30B-A3B-Instruct）と revision（再現性のため本番は必須） */
@@ -266,7 +267,7 @@ const configSchema = databaseSchema.extend({
     .string()
     .regex(
       /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/,
-      'ドメイン名の形式が不正です',
+      'SITES_BASE_DOMAIN はドメイン名だけにしてください（https:// や / を付けません）',
     )
     .default('sites.localhost'),
   /** 管理画面として扱う追加のホスト名（カンマ区切り。配備先の既定ホスト名など） */
@@ -410,22 +411,38 @@ export class ConfigError extends Error {
   }
 }
 
-function parse<T extends z.ZodType>(
-  schema: T,
-  env: Record<string, string | undefined>,
-): z.infer<T> {
-  const result = schema.safeParse(env);
-  if (!result.success) {
-    throw new ConfigError(
-      result.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`),
-    );
+type Env = Record<string, string | undefined>;
+
+/** Every setting there is */
+export const SETTING_NAMES: readonly string[] = Object.keys(configSchema.shape);
+
+/**
+ * An empty value counts as unset: clearing a field in a secret manager often leaves one behind, and as a number it
+ * would be 0. Only for this name does it say something (AI_CLIENT_REQUEST_ID_HEADER above)
+ */
+const filledIn = (env: Env): Env =>
+  Object.fromEntries(
+    Object.entries(env).filter(
+      ([name, value]) => value?.trim() || name === 'AI_CLIENT_REQUEST_ID_HEADER',
+    ),
+  );
+
+/** The values, or for each setting that is wrong in itself what is wrong with it */
+function read<T extends z.ZodType>(schema: T, env: Env) {
+  const { data, error } = schema.safeParse(env, { error: z.locales.ja().localeError });
+  const wrong = new Map<string, string>();
+  for (const { path, message } of error?.issues ?? []) {
+    const name = path.join('.');
+    if (!wrong.has(name)) wrong.set(name, message.includes(name) ? message : `${name}：${message}`);
   }
-  return result.data;
+  return error ? { wrong } : { config: data as z.infer<T> };
 }
 
 /** Only the database settings, without the readiness checks (the caller reports those) */
-export function parseDatabaseConfig(env: Record<string, string | undefined>): DatabaseConfig {
-  return parse(databaseSchema, env);
+export function parseDatabaseConfig(env: Env): DatabaseConfig {
+  const { config, wrong } = read(databaseSchema, filledIn(env));
+  if (!config) throw new ConfigError([...wrong.values()]);
+  return config;
 }
 
 /**
@@ -439,29 +456,44 @@ const STORAGE_NAMES = {
   S3_SECRET_ACCESS_KEY: 'AWS_SECRET_ACCESS_KEY',
 } as const;
 
-function withStorageNames(env: Record<string, string | undefined>) {
+function withStorageNames(env: Env): Env {
   // All or none: half of the one and half of the other would be the wrong key for the bucket
   if (Object.keys(STORAGE_NAMES).some((name) => env[name])) return env;
   return {
     ...env,
-    ...Object.fromEntries(Object.entries(STORAGE_NAMES).map(([ours, theirs]) => [ours, env[theirs]])),
+    ...Object.fromEntries(
+      Object.entries(STORAGE_NAMES).map(([ours, theirs]) => [ours, env[theirs]]),
+    ),
   };
 }
 
-export function parseConfig(env: Record<string, string | undefined>): AppConfig {
+export function parseConfig(env: Env): AppConfig {
   const { config, problems } = inspectConfig(env);
   if (problems.length > 0) throw new ConfigError(problems);
   return config;
 }
 
 /** The settings and what keeps the app from starting with them. For `doctor`, which goes on with what is there */
-export function inspectConfig(env: Record<string, string | undefined>): {
-  config: AppConfig;
-  problems: string[];
-} {
-  const config = parse(configSchema, withStorageNames(env));
-  return { config, problems: deploymentReadinessProblems(config) };
+export function inspectConfig(env: Env): { config: AppConfig; problems: string[] } {
+  const values = withStorageNames(filledIn(env));
+  const { config, wrong } = read(configSchema, values);
+  if (config) return { config, problems: deploymentReadinessProblems(config) };
+  // Name everything that is missing in one go. What follows from the wrong values themselves is left out
+  const without = Object.fromEntries([...wrong.keys()].map((name) => [name, STAND_IN[name]]));
+  const rest = read(configSchema, { ...values, ...without }).config;
+  const others = rest ? deploymentReadinessProblems(rest) : [];
+  const names = [...wrong.keys()];
+  throw new ConfigError([
+    ...wrong.values(),
+    ...others.filter((problem) => !names.some((name) => problem.includes(name))),
+  ]);
 }
+
+/** For the settings without a default, while the others are looked at */
+const STAND_IN: Env = {
+  DATABASE_URL: 'postgres://localhost/unset',
+  SESSION_SECRET: 'unset'.repeat(8),
+};
 
 /**
  * ステージング・本番で必須サービスが設定されているかを検査する。
@@ -505,11 +537,11 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
       if (!config[key]) problems.push(`${key} が未設定です`);
     }
   }
-  if (config.AI_DRIVER !== 'openai_compatible') {
+  if (config.AI_DRIVER === 'simulated') {
     problems.push(
-      'AI_DRIVER=openai_compatible が必要です（simulated は規則で応答する模擬で、実推論ではありません）',
+      'AI_DRIVER=simulated は使えません（規則で応答する模擬です）。openai_compatible か、AI を付けないときは none にしてください',
     );
-  } else {
+  } else if (config.AI_DRIVER === 'openai_compatible') {
     if (!aiBaseUrlAllowed(config.AI_BASE_URL))
       problems.push(
         'AI_BASE_URL は https://、または内部ネットワーク（*.internal・*.flycast・プライベートIP）の http:// にしてください',

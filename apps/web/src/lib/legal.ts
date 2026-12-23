@@ -42,7 +42,12 @@ export interface LegalSettings {
   LEGAL_PHONE?: string;
   LEGAL_EMAIL?: string;
   LEGAL_PROCESSORS?: string;
+  AI_DRIVER?: string;
 }
+
+/** The kinds of companies that get data from this deployment. Without AI there is none for it */
+export const processorRoles = (settings: Pick<LegalSettings, 'AI_DRIVER'>) =>
+  PROCESSOR_ROLES.filter((role) => role !== 'ai' || settings.AI_DRIVER !== 'none');
 
 /** What a public deployment still has to fill in before its legal pages are true. */
 export function legalProblems(settings: LegalSettings): string[] {
@@ -62,7 +67,7 @@ export function legalProblems(settings: LegalSettings): string[] {
   for (const [key, value] of Object.entries(settings))
     if (key.startsWith('LEGAL_') && /<[^>]*>/.test(String(value ?? '')))
       problems.push(`${key} に見本の <…> が残っています`);
-  const missing = PROCESSOR_ROLES.filter((role) => !processors[role]);
+  const missing = processorRoles(settings).filter((role) => !processors[role]);
   if (missing.length > 0)
     problems.push(
       `LEGAL_PROCESSORS に ${missing.join('・')} の事業者がありません（/privacy に委託先として表示します）`,

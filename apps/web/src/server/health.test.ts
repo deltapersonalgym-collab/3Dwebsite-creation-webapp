@@ -7,13 +7,14 @@ import { sealSecret } from './crypto/secrets';
 import { closeDb, getDb } from './db/client';
 import { listMigrations, type Migration } from './db/migrations';
 import { platformState } from './db/schema';
-import { healthReport, keyOpensAny } from './health';
+import { checkHealth, healthReport, keyOpensAny } from './health';
+import { getStorage } from './storage';
 
 afterAll(closeDb);
 
-describe('healthReport', () => {
+describe('checkHealth', () => {
   it('DB・マイグレーション・ストレージ・RLS・暗号化の鍵がすべて正常なら ok', async () => {
-    const r = await healthReport();
+    const r = await checkHealth();
     expect(r.checks).toEqual({
       database: 'ok',
       migrations: 'ok',
@@ -31,7 +32,7 @@ describe('healthReport', () => {
     const version = async (entries: Migration[]) => {
       await mkdir(path.join(dir, 'meta'), { recursive: true });
       await writeFile(path.join(dir, 'meta/_journal.json'), JSON.stringify({ entries }));
-      return (await healthReport()).checks.migrations;
+      return (await checkHealth()).checks.migrations;
     };
     vi.stubEnv('MIGRATIONS_DIR', dir);
     try {
@@ -48,7 +49,7 @@ describe('healthReport', () => {
 
   it('保存済みの確認用の値を今の鍵で復号できなければ（別の鍵で復元・起動した）degraded', async () => {
     const db = getDb();
-    await healthReport(); // 初回に確認用の値を保存する
+    await checkHealth(); // 初回に確認用の値を保存する
     const [row] = await db
       .select()
       .from(platformState)
@@ -61,7 +62,7 @@ describe('healthReport', () => {
           .update(platformState)
           .set({ value })
           .where(eq(platformState.key, 'encryption_key_check'));
-        const r = await healthReport();
+        const r = await checkHealth();
         expect(r.checks.encryptionKey).toBe('error');
         expect(r.status).toBe('degraded');
       }
@@ -71,7 +72,7 @@ describe('healthReport', () => {
         .set({ value: row!.value })
         .where(eq(platformState.key, 'encryption_key_check'));
     }
-    expect((await healthReport()).checks.encryptionKey).toBe('ok');
+    expect((await checkHealth()).checks.encryptionKey).toBe('ok');
   });
 
   it('確認用の値を初めて作るときは、保存済みの秘密を今の鍵で1件でも復号できることを確かめる', () => {
@@ -84,5 +85,25 @@ describe('healthReport', () => {
     expect(keyOpensAny([foreign, good])).toBe(true); // 1件だけ壊れていても止めない
     expect(keyOpensAny([foreign, foreign])).toBe(false); // どれも開けない＝鍵が違う
     expect(keyOpensAny(['not-sealed'])).toBe(false);
+  });
+});
+
+describe('healthReport', () => {
+  it('checks once for everybody who asks at the same time or soon after', async () => {
+    const put = vi.spyOn(getStorage(), 'check');
+    try {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const [first, second] = await Promise.all([healthReport(), healthReport()]);
+      expect(second).toBe(first);
+      vi.advanceTimersByTime(4_000);
+      expect(await healthReport()).toBe(first);
+      expect(put).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(2_000);
+      expect((await healthReport()).time).not.toBe(first.time);
+      expect(put).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      put.mockRestore();
+    }
   });
 });

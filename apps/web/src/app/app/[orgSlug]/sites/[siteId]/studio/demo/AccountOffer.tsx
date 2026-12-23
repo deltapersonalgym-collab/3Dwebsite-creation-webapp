@@ -3,7 +3,9 @@
 import { useEffect, useId, useState, type MouseEvent } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
-import { useT } from '@/i18n/client';
+import { useLocale, useT } from '@/i18n/client';
+import { LOG_IN_WITH_WORK, TAKE_WORK } from '@/lib/kept-work';
+import { inLanguage } from '@/lib/public-pages';
 import { NeedsAccount, type AccountNeed } from '../backend';
 import { useStudio } from '../context';
 import type { Keeper } from './keeper';
@@ -13,8 +15,9 @@ import './demo.css';
  * Says why something needs an account, whenever somebody uses it without one. The work is stored
  * before the visitor leaves for the sign-up, from where the new account takes it over.
  */
-export function AccountOffer({ keeper }: { keeper: Keeper }) {
+export function AccountOffer({ keeper, signedIn }: { keeper: Keeper; signedIn?: boolean }) {
   const t = useT();
+  const locale = useLocale();
   const { offers, store, round } = useStudio();
   const [asked, setAsked] = useState<{ need: AccountNeed; round: number } | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -71,12 +74,25 @@ export function AccountOffer({ keeper }: { keeper: Keeper }) {
         </p>
       )}
       <div className="vx-account__actions">
-        <a className="vx-btn" href="/login?next=%2Fapp%3Fnew%3D1" onClick={leave}>
-          {t('demo.account.logIn')}
-        </a>
-        <a className="vx-btn vx-btn--main" href="/signup" onClick={leave}>
-          {t('demo.account.signUp')}
-        </a>
+        {signedIn ? (
+          <a className="vx-btn vx-btn--main" href={TAKE_WORK} onClick={leave} data-autofocus>
+            {t('demo.account.goOn')}
+          </a>
+        ) : (
+          <>
+            <a className="vx-btn" href={inLanguage(locale, LOG_IN_WITH_WORK)} onClick={leave}>
+              {t('demo.account.logIn')}
+            </a>
+            <a
+              className="vx-btn vx-btn--main"
+              href={inLanguage(locale, '/signup')}
+              onClick={leave}
+              data-autofocus
+            >
+              {t('demo.account.signUp')}
+            </a>
+          </>
+        )}
       </div>
       <button
         type="button"

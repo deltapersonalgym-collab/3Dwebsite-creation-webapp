@@ -84,6 +84,8 @@ export interface StudioBackend {
     /** Begins the current one again. */
     again(store: EditorStore): Promise<void>;
   };
+  /** Pages to read, where nobody has come past them at a sign-up. */
+  legal?: { terms: string; privacy: string };
 }
 
 /** What somebody without an account wanted to use. */

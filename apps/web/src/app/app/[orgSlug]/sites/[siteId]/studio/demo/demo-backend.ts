@@ -8,6 +8,7 @@ export class DemoBackend implements StudioBackend {
   readonly home: StudioBackend['home'];
   readonly setLocale: StudioBackend['setLocale'];
   readonly starts: StudioBackend['starts'];
+  readonly legal = { terms: '/terms', privacy: '/privacy' };
 
   constructor(
     readonly editor: LocalEditor,

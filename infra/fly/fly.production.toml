@@ -1,0 +1,99 @@
+# 本番の配備設定（Fly.io のシンガポール）。公開までの手順は docs/LAUNCH.md、日々の運用は docs/OPERATIONS.md。
+# 鍵と、会社・ドメイン・送信元の値はここに書かない。settings.env.example を写したファイルに書いて
+# `fly secrets import` で設定する。同じ名前があれば、そちらの値が使われる。
+
+# Fly.io 全体で1つしかない名前。使われていたら、ここだけを変える（アプリはこの名前を FLY_APP_NAME として受け取る）
+app = "voxigon"
+# データベース（Neon）と同じ地域。1つの画面で SQL を10回前後送るため、離すと1秒近く遅くなる（docs/DATABASE.md 2章）
+primary_region = "sin"
+
+# ワーカーは実行中の仕事を25秒、その後に接続を閉じるのを10秒まで待つ。Fly.io の既定は SIGINT と5秒
+kill_signal = "SIGTERM"
+kill_timeout = 45
+# 大きな画像の変換が重なったときに、メモリ不足で落ちないようにする
+swap_size_mb = 512
+
+[deploy]
+  # 新しい版を動かす前に、必要な値がそろっているかを確かめてマイグレーションを適用する。
+  # どちらかに失敗したら配備を中止し、今の版が動き続ける
+  release_command = "node apps/web/dist/migrate.mjs"
+  release_command_timeout = "15m"
+  strategy = "rolling"
+  max_unavailable = 1
+
+[env]
+  APP_ENV = "production"
+  HOSTNAME = "0.0.0.0"
+  PORT = "3000"
+  LOG_LEVEL = "info"
+  CLIENT_IP_HEADER = "fly-client-ip"
+  WORKER_HEALTH_PORT = "3001"
+  STORAGE_DRIVER = "s3"
+  S3_REGION = "auto"
+  MAIL_DRIVER = "smtp"
+  CERT_DRIVER = "fly"
+  BILLING_DRIVER = "stripe"
+  # AI を付けて公開するときは、評価したモデルの値と一緒に設定する（docs/LAUNCH.md 7章）
+  AI_DRIVER = "none"
+  # 公開した日だけの控えめな値。3日ほどログに csp.violation が出なければ2行とも消す
+  # （許可していない読み込みを止め、ブラウザに1年間 https だけで開かせる。docs/OPERATIONS.md 17章）
+  CSP_MODE = "report-only"
+  HSTS_MAX_AGE = "300"
+
+[processes]
+  web = "node apps/web/server.js"
+  worker = "node apps/web/dist/worker.mjs"
+
+[http_service]
+  internal_port = 3000
+  processes = ["web"]
+  force_https = true
+  # 公開サイトを待たせないように、2台を止めずに動かす
+  auto_stop_machines = "off"
+  auto_start_machines = false
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 60
+    hard_limit = 200
+
+  # 応答するかだけを見る。データベースが止まっても、公開サイトは覚えている内容で出し続けるため、外さない
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "15s"
+    method = "GET"
+    path = "/api/health/live"
+    timeout = "5s"
+
+# 配備の合否と監視に使う。応答しなくても、振り分けからは外れない
+[checks]
+  [checks.web_health]
+    type = "http"
+    port = 3000
+    method = "GET"
+    path = "/api/health"
+    interval = "30s"
+    timeout = "10s"
+    grace_period = "30s"
+    processes = ["web"]
+
+  # 仕事を取り出す処理が止まっていれば 503
+  [checks.worker_health]
+    type = "http"
+    port = 3001
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    processes = ["worker"]
+
+[[vm]]
+  processes = ["web"]
+  size = "shared-cpu-2x"
+  memory = "1gb"
+
+[[vm]]
+  processes = ["worker"]
+  size = "shared-cpu-2x"
+  memory = "1gb"

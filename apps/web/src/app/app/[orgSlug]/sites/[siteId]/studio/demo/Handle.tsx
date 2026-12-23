@@ -88,6 +88,7 @@ export function Handle({
       if (root.current) await firstPicture(root.current, gone.current.signal).catch(() => {});
     },
     keep: async () => {
+      now.current.s.canvas.current?.saveText();
       await s.store.flush();
       return !keeper.changed || keeper.keep();
     },
