@@ -48,7 +48,15 @@ import { drawsInSoftware, forcedQuality } from './graphics';
 import { AssetLoader, disposeTree } from './loader';
 import { accentOf, catalogMaterial, createMaterial, type Quality } from './materials';
 import { Stage } from './stage';
-import { acrossOf, autoShift, ownShift, PHONE_ASPECT, TALLEST } from './stills';
+import {
+  acrossOf,
+  autoShift,
+  ownShift,
+  PHONE_ASPECT,
+  PHONE_WIDTH,
+  shareOf,
+  TALLEST,
+} from './stills';
 
 export interface EngineSettings {
   scene: Scene;
@@ -1081,7 +1089,10 @@ export function createEngine(
     }
     // Tall, narrow views keep the width of the composition instead of cutting it off
     const across = acrossOf(shifts, narrow) / aspect;
-    return Math.max(1, narrow || !shifts ? across : Math.min(across, TALLEST));
+    // The same as in site.css, where a still is never smaller than the screen
+    if (narrow)
+      return Math.max(1, across, Math.min(1 / shareOf(shifts, narrow), PHONE_WIDTH / aspect));
+    return Math.max(1, shifts ? Math.min(across, TALLEST) : across);
   }
 
   function fov(widen = widening()) {

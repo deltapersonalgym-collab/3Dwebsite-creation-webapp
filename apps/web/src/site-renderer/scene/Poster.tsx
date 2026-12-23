@@ -60,6 +60,7 @@ export function Poster(props: PosterProps) {
       [`--${name}-dy`]: auto[1] + own[1],
       [`--${name}-own`]: own[1],
       [`--${name}-across`]: at[name].across,
+      [`--${name}-share`]: at[name].share,
     };
   };
   return (

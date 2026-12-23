@@ -20,6 +20,7 @@ export function Pictures({ locale }: { locale: UiLocale }) {
           lang: locale,
           mode: 'published',
           bare: true,
+          whole: true,
           part: true,
           assetUrl: () => homeStill('sample').url,
           stills: () => stills,

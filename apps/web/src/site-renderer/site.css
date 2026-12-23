@@ -840,7 +840,12 @@ h1.site-heading {
   --dx: var(--wide-dx);
   --dy: var(--wide-dy);
   --across: var(--wide-across);
-  --unit: max(min(100cqh, 100cqw / var(--across)), 100cqw / var(--x), 100cqh / var(--y));
+  --share: var(--wide-share);
+  --unit: max(
+    min(100cqh * var(--share), 100cqw / var(--across)),
+    100cqw / var(--x),
+    100cqh / var(--y)
+  );
   --w: calc(var(--x) * var(--unit));
   --h: calc(var(--y) * var(--unit));
   position: absolute;
@@ -859,6 +864,7 @@ h1.site-heading {
     --dx: var(--phone-dx);
     --dy: var(--phone-dy);
     --across: var(--phone-across);
+    --share: var(--phone-share);
   }
 }
 .site-scene__room {
@@ -1603,6 +1609,7 @@ h1.site-heading {
       --dx: var(--phone-dx);
       --dy: var(--phone-dy);
       --across: var(--phone-across);
+      --share: var(--phone-share);
     }
     [data-upright] > .site-section {
       align-items: var(--va-m, end);

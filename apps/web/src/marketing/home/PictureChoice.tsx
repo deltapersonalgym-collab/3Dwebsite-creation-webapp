@@ -11,8 +11,8 @@ const TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const LARGEST = 2048;
 
 type Steps = NonNullable<Scene['steps']>;
-/** Phones show more above and below an object: the next one waits further away. */
-const PHONE = '(max-width: 640px)';
+/** Upright screens show more above and below an object: the next one waits further away. */
+const UPRIGHT = '(max-width: 640px), (orientation: portrait)';
 const FURTHER = 1.25;
 const further = (steps: Steps): Steps =>
   steps.map((step) => ({
@@ -49,7 +49,7 @@ export function PictureChoice({
 }) {
   const root = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
-  const [phone, setPhone] = useState(false);
+  const [upright, setUpright] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [over, setOver] = useState(false);
@@ -63,8 +63,8 @@ export function PictureChoice({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    const query = window.matchMedia(PHONE);
-    const tell = () => setPhone(query.matches);
+    const query = window.matchMedia(UPRIGHT);
+    const tell = () => setUpright(query.matches);
     tell();
     query.addEventListener('change', tell);
     return () => query.removeEventListener('change', tell);
@@ -77,10 +77,10 @@ export function PictureChoice({
   const watch = useMemo(
     () => ({
       hold: !near,
-      ...(phone && { scene: { steps: further(steps) } }),
+      ...(upright && { scene: { steps: further(steps) } }),
       ...(url && { assets: { [assetKey(PICTURE)]: url } }),
     }),
-    [near, phone, steps, url],
+    [near, upright, steps, url],
   );
   const choose = async (file: File | undefined) => {
     if (!file) return;

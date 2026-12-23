@@ -230,6 +230,25 @@ describe('place of the subject', () => {
     expect(across({ align: 'center', textAlign: 'center' })).toEqual([0.82, 0.82]);
   });
 
+  it('leaves a text above or below the subject its part of an upright screen', () => {
+    const behind = {
+      ...turntable,
+      display: { ...turntable.display, mobile: 'backdrop' },
+    } as Scene;
+    const share = (scene: Scene, valign: 'start' | 'center' | 'end') => {
+      const section = text({ mobile: { valign } });
+      const { wide, phone } = stillSpots(scene, composeShifts(scene, [section]));
+      return [wide.share, phone.share];
+    };
+    expect(share(behind, 'end')).toEqual([1, 0.68]);
+    expect(share(behind, 'start')).toEqual([1, 0.68]);
+    // In front of the subject, or on a page where it has a place of its own, the text takes none of it
+    expect(share(behind, 'center')).toEqual([1, 1]);
+    expect(share({ ...behind, display: { ...behind.display, mobile: 'banner' } }, 'end')).toEqual([
+      1, 1,
+    ]);
+  });
+
   it('can differ from step to step of a story', () => {
     const story = createScene('scroll_explainer', 'Lamp');
     story.camera.shift = [5, 0];

@@ -49,7 +49,17 @@ const ACROSS_BESIDE = 1.6;
 export const acrossOf = (shifts: Shifts | undefined, narrow: boolean) =>
   !narrow && shifts?.wide.some(([x]) => x !== 0) ? ACROSS_BESIDE : ACROSS;
 
-/** Most that a wide view behind a text shows from top to bottom, in the same measure. */
+/**
+ * Part of the height that this measure takes on an upright screen whose text stands above or below the
+ * subject. A phone is too narrow for more; on a tablet the subject would reach under the text and the header.
+ */
+const SHARE = 0.68;
+export const shareOf = (shifts: Shifts | undefined, narrow: boolean) =>
+  narrow && shifts?.narrow[1] ? SHARE : 1;
+
+/** Width of a still for phones behind a text, in the same measure. */
+export const PHONE_WIDTH = 1.25;
+/** Most that a wide view behind a text shows from top to bottom. */
 export const TALLEST = 1.6;
 
 /**
@@ -87,7 +97,7 @@ export function stillFrames({ scene, sections }: Drawn): Record<StillKind, Still
           : frame('wide', 2.4, 1.3, 1.8),
     phone:
       behind && scene.display.mobile === 'backdrop'
-        ? frame('phone', 1.25, 3, PHONE_ASPECT)
+        ? frame('phone', PHONE_WIDTH, 3, PHONE_ASPECT)
         : frame('phone', 1.6, 1.3, 1.2),
   };
 }
@@ -194,6 +204,8 @@ export interface StillSpot extends Pick<StillFrame, 'unit' | 'rise'> {
   own: Shift;
   /** See `acrossOf`. */
   across: number;
+  /** See `shareOf`. */
+  share: number;
 }
 
 /** Where the page puts the two pictures. The engine places the live view by the same numbers. */
@@ -203,6 +215,7 @@ export function stillSpots(scene: Scene, shifts: Shifts | undefined): Record<Sti
     auto: autoShift(shifts, kind === 'phone'),
     own: ownShift(scene, kind === 'phone'),
     across: acrossOf(shifts, kind === 'phone'),
+    share: shareOf(shifts, kind === 'phone'),
   });
   return { wide: spot('wide'), phone: spot('phone') };
 }

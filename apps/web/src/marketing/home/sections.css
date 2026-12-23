@@ -468,8 +468,8 @@
   margin-bottom: 32px;
   pointer-events: auto;
 }
-/* Phones have the texts at the lower end, and the button below them */
-@media (max-width: 640px) {
+/* Upright screens have the texts at the lower end, and the button below them */
+@media (max-width: 640px), (orientation: portrait) {
   .home-pictures .site-story[data-mobile] > .site-section {
     padding-bottom: 112px;
   }

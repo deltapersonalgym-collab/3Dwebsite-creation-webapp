@@ -232,6 +232,16 @@ test('on a tablet the subject of a page and its text keep clear of each other', 
   await page.setViewportSize({ width: 820, height: 1180 });
   await page.goto('/ja');
   expect(await look()).toMatchObject({ kind: 'phone', below: true });
+  // Further down a story fills the window: its texts stand at the lower edge there, too
+  const story = page.locator('.home-pictures .site-story');
+  await story.evaluate((e) => e.scrollIntoView({ behavior: 'instant' }));
+  await expect(story.locator('.site-scene__poster img')).toHaveJSProperty('complete', true);
+  const at = await story.evaluate((e) => ({
+    picture: /[-/](wide|phone)-/.exec(e.querySelector('img')!.currentSrc)?.[1],
+    heading: e.querySelector('h2')!.getBoundingClientRect().top / innerHeight,
+  }));
+  expect(at.picture).toBe('phone');
+  expect(at.heading).toBeGreaterThan(0.6);
 });
 
 test('the names of the exhibits keep clear of texts and buttons while there is no 3D yet', async ({
