@@ -106,7 +106,7 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
   const heading0 = home(start.doc).sections[0]!.props.heading as string;
   const speed0 = home(start.doc).scene!.motion.rotateSpeed;
 
-  await test.step('見出しをダブルクリックして1文字直し、Enter で確定（AI を呼ばない）', async () => {
+  await test.step('見出しをダブルクリックして1文字直し、Enterで確定（AIを呼ばない）', async () => {
     await h1.dblclick();
     await expect(page.getByTestId('inline-editor')).toBeFocused();
     await page.keyboard.press('End');
@@ -123,7 +123,7 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
 
   const before = await doc(site);
   expect(order(before.doc)).toEqual(['hero', 'features', 'cta']);
-  await test.step('CTA を特長の上へ（PC はドラッグ、狭い画面はキーボード）。1回の操作で版は1つ', async () => {
+  await test.step('CTAを特長の上へ（PCはドラッグ、狭い画面はキーボード）。1回の操作で版は1つ', async () => {
     if (!studio.narrow) {
       const cta = studio.preview.locator('section[data-vx-section="cta"]').first();
       await cta.scrollIntoViewIfNeeded();
@@ -159,7 +159,7 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
     expect(ai).toHaveLength(0);
   });
 
-  await test.step('3D を選び「回転だけ半分に」：提案を確かめてから適用。変わるのは回転速度だけ', async () => {
+  await test.step('3Dを選び「回転だけ半分に」：提案を確かめてから適用。変わるのは回転速度だけ', async () => {
     const pre = await doc(site);
     await studio.sceneForm();
     const part = page.getByTestId('part-ai');
@@ -187,7 +187,7 @@ test('既存サイトで、見出しの直接編集 → CTA の並べ替え → 
     expect(ai.filter((u) => /\/apply$/.test(u))).toHaveLength(1);
   });
 
-  await test.step('直前の変更（AI の適用）を取り消す → 再読込しても整合', async () => {
+  await test.step('直前の変更（AIの適用）を取り消す → 再読込しても整合', async () => {
     await studio.undo();
     await expect(studio.ok.filter({ hasText: 'の変更を取り消しました' })).toBeVisible();
     await page.reload();
@@ -358,7 +358,7 @@ test('a heading keeps the line breaks people write: on the canvas, in the settin
   const form = await studio.sectionForm(0);
   const field = form.getByLabel('見出し', { exact: true });
   await expect(field).toHaveValue('音を、\n部屋に');
-  await write(field, '部屋に、\n\n 音を\n');
+  await write(field, '部屋に、\n\n音を\n');
   await saved(page);
   await expect.poll(written).toBe('部屋に、\n音を');
   // The text below it does the same
@@ -428,7 +428,7 @@ test('メインビジュアルの重ね要素：領域の中でドラッグ・�
   });
 
   if (!studio.narrow)
-    await test.step('スマホの位置は別：スマホで動かしても PC の位置は変わらない', async () => {
+    await test.step('スマホの位置は別：スマホで動かしてもPCの位置は変わらない', async () => {
       const pc = (await overlayNow()).box;
       await studio.device('スマホ');
       if (!(await mv.isVisible())) await ov.click();

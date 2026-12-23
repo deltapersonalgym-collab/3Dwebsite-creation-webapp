@@ -337,18 +337,18 @@ export function sceneBudgetWarnings(
   const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)}MB`;
   if (model.size > b.maxBytes)
     out.push(
-      `ファイル容量 ${mb(model.size)} が目安（${mb(b.maxBytes)}）を超えています。表示までの時間が長くなります`,
+      `ファイル容量${mb(model.size)}が目安（${mb(b.maxBytes)}）を超えています。表示までの時間が長くなります`,
     );
   if (model.triangles !== undefined) {
     const mobileMax =
       scene.mobile?.quality === 'low' ? b.mobileMaxTriangles / 2 : b.mobileMaxTriangles;
     if (model.triangles > b.maxTriangles)
       out.push(
-        `三角形 ${model.triangles.toLocaleString('ja-JP')} がPCの目安（${b.maxTriangles.toLocaleString('ja-JP')}）を超えています`,
+        `三角形${model.triangles.toLocaleString('ja-JP')}がPCの目安（${b.maxTriangles.toLocaleString('ja-JP')}）を超えています`,
       );
     else if (model.triangles > mobileMax)
       out.push(
-        `三角形 ${model.triangles.toLocaleString('ja-JP')} がスマホの目安（${mobileMax.toLocaleString('ja-JP')}）を超えています。スマホでは代替画像の表示も検討してください`,
+        `三角形${model.triangles.toLocaleString('ja-JP')}がスマホの目安（${mobileMax.toLocaleString('ja-JP')}）を超えています。スマホでは代替画像の表示も検討してください`,
       );
   }
   return out;

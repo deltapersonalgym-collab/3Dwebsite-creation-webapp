@@ -128,7 +128,7 @@ export const panels = defineMessages({
     },
     design: {
       palettes: '配色の見本',
-      palette: '配色 {n}',
+      palette: '配色{n}',
       fonts: {
         sans: 'ゴシック',
         serif: '明朝',
@@ -163,8 +163,8 @@ export const panels = defineMessages({
       working: '作業中です。このまま編集を続けられます。',
     },
     history: {
-      menu: '版 {number} の操作',
-      changes: '版 {number} で変わったところ',
+      menu: '版{number}の操作',
+      changes: '版{number}で変わったところ',
     },
     keys: {
       general: '全体',
@@ -198,9 +198,9 @@ export const panels = defineMessages({
     },
     languages: {
       progress: '確認済み {approved}／{total}',
-      draft: 'AIの下書き {count}',
-      stale: '原文に変更 {count}',
-      missing: '未訳 {count}',
+      draft: 'AIの下書き{count}件',
+      stale: '原文に変更{count}件',
+      missing: '未訳{count}件',
       translate: 'AIで訳を作る（{count}件）',
       approveAll: '下書きをすべて確認済みにする（{count}件）',
       lead: '言語を追加すると、文章だけを言語ごとに持てます。配置と3Dは全言語で共通です。',

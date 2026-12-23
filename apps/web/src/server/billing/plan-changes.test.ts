@@ -235,7 +235,7 @@ describe('change of plan and interval', () => {
     await changePlan(o.ctx, change);
     expect(b.charged(customer)).toBe(1_980 + p.dueNow);
     const [mail] = await b.mails(o.user.email, 'billing.plan_changed');
-    expect(mail!.bodyText).toContain('Personal（月払い）から Team（月払い）に変更しました');
+    expect(mail!.bodyText).toContain('Personal（月払い）からTeam（月払い）に変更しました');
     expect(mail!.bodyText).toContain('差額は日割りで精算しました');
     expect(await auditOf(o, 'billing.plan_change_requested')).toMatchObject([
       { data: { from: 'personal', fromInterval: 'month', to: 'team', toInterval: 'month' } },
@@ -347,7 +347,7 @@ describe('change of plan and interval', () => {
       await expect(attempt(o.ctx, { plan: 'personal' })).rejects.toMatchObject({
         status: 409,
         code: 'over_plan_limits',
-        message: expect.stringContaining('サイト 4件（上限 3件）'),
+        message: expect.stringContaining('サイト4件（上限3件）'),
         details: over,
       });
 
@@ -592,7 +592,7 @@ describe('cancellation', () => {
     await createSite(o.ctx, { name: '残すサイト' });
     await setCancellation(o.ctx, true, { continueFree: true });
     const [scheduled] = await b.mails(o.user.email, 'billing.cancel_scheduled');
-    expect(scheduled!.bodyText).toContain('契約が終わると Free プランに移ります');
+    expect(scheduled!.bodyText).toContain('契約が終わるとFreeプランに移ります');
     await b.fake.advance(subscriptionId);
     await b.runJobs();
     expect(await b.state(o.org.id)).toMatchObject({
@@ -629,7 +629,7 @@ describe('cancellation', () => {
     expect(await purgeJobs(o)).toHaveLength(1);
     const [mail] = await b.mails(o.user.email, 'billing.contract_ended');
     expect(mail!.bodyText).toContain(
-      '利用量が Free の上限を超えていたため、Free プランに移れませんでした：サイト 2件（上限 1件）',
+      '利用量がFreeの上限を超えていたため、Freeプランに移れませんでした：サイト2件（上限1件）',
     );
     await expect(continueOnFree(o.ctx)).rejects.toMatchObject({
       code: 'over_plan_limits',

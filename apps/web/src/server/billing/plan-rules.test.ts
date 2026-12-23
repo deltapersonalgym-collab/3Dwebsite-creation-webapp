@@ -185,7 +185,7 @@ describe('languages of a site', () => {
     await expect(languages('en')).rejects.toMatchObject({
       status: 402,
       code: 'plan_limit',
-      message: expect.stringContaining('Free プランでは、1つのサイトで使える言語は1つまでです'),
+      message: expect.stringContaining('Freeプランでは、1つのサイトで使える言語は1つまでです'),
       details: { limit: 'languages', current: 1, max: 1, plan: 'free', requiredPlan: 'personal' },
     });
     expect(await current()).toEqual([]);
@@ -285,7 +285,7 @@ describe('Enterprise', () => {
     const slug = o.org.slug;
     expect(await run('plan', 'limits', slug, 'sites=150')).toMatchObject({
       code: 1,
-      message: expect.stringContaining('Enterprise の個別の契約の組織だけです'),
+      message: expect.stringContaining('Enterpriseの個別の契約の組織だけです'),
     });
     const granted = await run('plan', 'grant', slug, 'enterprise', '年契約', '2027-12', 'まで');
     expect(granted.message).toContain('個別の契約（Enterprise）にしました');

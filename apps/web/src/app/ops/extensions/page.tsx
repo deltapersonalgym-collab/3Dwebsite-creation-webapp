@@ -13,7 +13,7 @@ export default async function OpsExtensionsPage() {
         <div>
           <h1 className="adm-h1">拡張の審査・停止</h1>
           <p className="adm-muted">
-            版を停止すると、導入先の公開ページではブロックが代わりの表示になり、イベントと API
+            版を停止すると、導入先の公開ページではブロックが代わりの表示になり、イベントとAPI
             も止まります。導入先の所有者・管理者と開発者には、メールで知らせます。
           </p>
         </div>

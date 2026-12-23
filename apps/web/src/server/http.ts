@@ -200,7 +200,7 @@ export async function readJson(req: NextRequest): Promise<unknown> {
   try {
     value = JSON.parse(text);
   } catch {
-    throw badRequest('JSON の形式が正しくありません');
+    throw badRequest('JSONの形式が正しくありません');
   }
   // プロトタイプの名前（__proto__ など）は、どの API でも受け付けない（検証で黙って捨てられ、受け付けたように見えるため）
   if (hasForbiddenKey(value))

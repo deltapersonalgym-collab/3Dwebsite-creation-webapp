@@ -209,7 +209,7 @@ describe('改善案', () => {
     const fail = ps.find((p) => p.kind === 'delivery_failures')!;
     expect(fail.ops).toBeNull();
     expect(fail.link?.kind).toBe('forms');
-    expect(fail.reason).toContain('10 件のうち 3 件');
+    expect(fail.reason).toContain('10件のうち3件');
   });
 
   it('the screens word every suggestion in the language of the reader', () => {

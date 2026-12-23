@@ -124,7 +124,7 @@ export async function createTicket(ctx: OrgContext, raw: unknown) {
         .select()
         .from(supportTickets)
         .where(and(eq(supportTickets.requestId, input.requestId), visibleTo(ctx)));
-      if (!same) throw conflict('request_id_conflict', 'この requestId は使われています');
+      if (!same) throw conflict('request_id_conflict', 'このrequestIdは使われています');
       return { ticket: same, created: false };
     }
     await tx.insert(supportMessages).values({

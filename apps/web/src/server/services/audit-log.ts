@@ -87,7 +87,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'billing.cancel_withdrawn': '解約を取り消し',
   'billing.plan_change_withdrawn': 'プランの変更の予約を取り消し',
   'billing.after_end_changed': '契約が終わった後の扱いを変更',
-  'billing.continued_free': 'Free プランで利用を継続',
+  'billing.continued_free': 'Freeプランで利用を継続',
   'billing.synced': '契約の状態を決済サービスに合わせて更新',
   'billing.duplicate_canceled': '重複した申し込みを取り消して返金',
   'billing.manual_plan_granted': '個別の契約を設定',
@@ -122,13 +122,13 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'ai.usage_reconciled': 'AIの利用額を照合',
   'forms.delivery_retry': 'フォームの通知を再送',
   'forms.document_refresh': '配布する資料を最新の版に更新',
-  'forms.webhook_secret_rotated': 'CRM 連携の署名の鍵を作り直した',
-  'forms.webhook_paused': 'CRM への送信を一時停止',
-  'forms.webhook_resumed': 'CRM への送信を再開',
+  'forms.webhook_secret_rotated': 'CRM連携の署名の鍵を作り直した',
+  'forms.webhook_paused': 'CRMへの送信を一時停止',
+  'forms.webhook_resumed': 'CRMへの送信を再開',
   'analytics.settings': 'アクセス集計の設定を変更',
-  'search.authorized': 'Google Search Console と接続',
-  'search.property_chosen': 'Google Search Console の対象サイトを選択',
-  'search.disconnected': 'Google Search Console の接続を解除',
+  'search.authorized': 'Google Search Consoleと接続',
+  'search.property_chosen': 'Google Search Consoleの対象サイトを選択',
+  'search.disconnected': 'Google Search Consoleの接続を解除',
   'extension.register': '拡張を登録',
   'extension.version_submit': '拡張の新しい版を提出',
   'extension.secret_rotate': '拡張の署名の鍵を作り直した',
@@ -173,7 +173,7 @@ export function auditActionLabel(action: string): string {
 
 const DATE = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, '日付は YYYY-MM-DD で指定してください')
+  .regex(/^\d{4}-\d{2}-\d{2}$/, '日付はYYYY-MM-DDで指定してください')
   .optional();
 
 const AuditQuery = z.object({
@@ -392,7 +392,7 @@ export async function auditEventsCsv(ctx: OrgContext, raw: unknown): Promise<str
       throw new AppError(
         422,
         'too_many_rows',
-        `書き出せるのは ${AUDIT_CSV_MAX_ROWS.toLocaleString('ja-JP')} 件までです。期間や分類を絞ってください`,
+        `書き出せるのは${AUDIT_CSV_MAX_ROWS.toLocaleString('ja-JP')}件までです。期間や分類を絞ってください`,
       );
     return toViews(tx, ctx, found);
   });

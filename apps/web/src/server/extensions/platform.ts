@@ -58,11 +58,11 @@ export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
       settings: [
         {
           key: 'measurementId',
-          label: '測定 ID',
+          label: '測定ID',
           type: 'text',
           required: true,
           maxLength: 20,
-          help: 'Google アナリティクスの「データストリーム」に表示される G- で始まる ID',
+          help: 'Google アナリティクスの「データストリーム」に表示される、「G-」で始まるID',
         },
       ],
     },
@@ -73,35 +73,35 @@ export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
     manifest: {
       manifestVersion: 1,
       id: 'voxigon.hubspot-forms',
-      name: 'HubSpot に問い合わせを登録',
+      name: 'HubSpotに問い合わせを登録',
       version: '1.0.0',
       description:
-        '公開ページのフォームの送信を、HubSpot のフォームの送信として登録します（HubSpot のフォーム送信 API。認証の鍵は不要）。送れなかったときは時間をおいて送り直し、拡張の画面で状況を確認できます。',
+        '公開ページのフォームの送信を、HubSpotのフォームの送信として登録します（HubSpotのフォーム送信API。認証の鍵は不要）。送れなかったときは時間をおいて送り直し、拡張の画面で状況を確認できます。',
       publisher: officialPublisher,
       engine: '^1.0.0',
       permissions: ['forms.read'],
       settings: [
         {
           key: 'portalId',
-          label: 'ポータル ID（Hub ID）',
+          label: 'ポータルID（Hub ID）',
           type: 'text',
           required: true,
           maxLength: 20,
         },
         {
           key: 'formGuid',
-          label: 'HubSpot のフォームの ID',
+          label: 'HubSpotのフォームのID',
           type: 'text',
           required: true,
           maxLength: 36,
-          help: 'HubSpot のフォームの編集画面の URL にある ID（例 1a2b3c4d-…）',
+          help: 'HubSpotのフォームの編集画面のURLにあるID（例：1a2b3c4d-…）',
         },
         {
           key: 'fieldMap',
           label: '項目の対応（任意）',
           type: 'textarea',
           maxLength: 1000,
-          help: '1行に「このサイトの項目名=HubSpot の項目名」。書かない項目は同じ名前で送ります（例 name=firstname）',
+          help: '1行に「このサイトの項目名=HubSpotの項目名」。書かない項目は同じ名前で送ります（例：name=firstname）',
         },
       ],
     },
@@ -112,24 +112,24 @@ export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
     manifest: {
       manifestVersion: 1,
       id: 'voxigon.slack-notify',
-      name: 'Slack に問い合わせを通知',
+      name: 'Slackに問い合わせを通知',
       version: '1.0.0',
       description:
-        '公開ページのフォームの送信を Slack のチャンネルに通知します（Slack の Incoming Webhook）。既定では受付の通知だけを送り、送信内容（個人情報）は含めません。',
+        '公開ページのフォームの送信をSlackのチャンネルに通知します（SlackのIncoming Webhook）。既定では受付の通知だけを送り、送信内容（個人情報）は含めません。',
       publisher: officialPublisher,
       engine: '^1.0.0',
       permissions: ['forms.read'],
       settings: [
         {
           key: 'webhookUrl',
-          label: 'Incoming Webhook の URL',
+          label: 'Incoming WebhookのURL',
           type: 'secret',
           required: true,
-          help: 'Slack の「Incoming Webhooks」で作った https://hooks.slack.com/services/… の URL',
+          help: 'Slackの「Incoming Webhooks」で作ったURL（https://hooks.slack.com/services/…）',
         },
         {
           key: 'includeFields',
-          label: '送信内容も通知に含める（氏名・メールアドレスなどが Slack に送られます）',
+          label: '送信内容も通知に含める（氏名・メールアドレスなどがSlackに送られます）',
           type: 'boolean',
           default: false,
         },
@@ -164,12 +164,12 @@ function isPlatformUrl(u: URL): boolean {
 export function checkSubmittedManifest(raw: unknown): ExtensionManifest {
   const r = validateManifest(raw);
   if (!r.ok)
-    throw new AppError(422, 'manifest_invalid', 'manifest に問題があります', { issues: r.issues });
+    throw new AppError(422, 'manifest_invalid', 'manifestに問題があります', { issues: r.issues });
   const m = r.manifest;
   const issues: { path: string; message: string }[] = [];
   for (const [i, p] of m.permissions.entries()) {
     if (OFFICIAL_ONLY_PERMISSIONS.includes(p))
-      issues.push({ path: `permissions.${i}`, message: `${p} は公式の拡張だけが使えます` });
+      issues.push({ path: `permissions.${i}`, message: `${p}は公式の拡張だけが使えます` });
   }
   const allowLocal = allowLocalTargets();
   const urls: [string, string][] = [
@@ -183,16 +183,16 @@ export function checkSubmittedManifest(raw: unknown): ExtensionManifest {
       issues.push({
         path,
         message:
-          'このプラットフォームのホスト名は使えません（拡張のサーバーの URL を指定してください）',
+          'このプラットフォームのホスト名は使えません（拡張のサーバーのURLを指定してください）',
       });
   }
   if (issues.length > 0)
-    throw new AppError(422, 'manifest_invalid', 'manifest に問題があります', { issues });
+    throw new AppError(422, 'manifest_invalid', 'manifestに問題があります', { issues });
   if (!isCompatibleEngine(m.engine))
     throw new AppError(
       422,
       'incompatible_engine',
-      `この版は拡張 API ${EXTENSION_API_VERSION} と互換ではありません（engine: ${m.engine}）。engine を ^1.0.0 のように、この版を含む範囲にしてください`,
+      `この版は拡張API ${EXTENSION_API_VERSION}と互換ではありません（engine: ${m.engine}）。engineを「^1.0.0」のように、この版を含む範囲にしてください`,
       { engine: m.engine, apiVersion: EXTENSION_API_VERSION },
     );
   return m;

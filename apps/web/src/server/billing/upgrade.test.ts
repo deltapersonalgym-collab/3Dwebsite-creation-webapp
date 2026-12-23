@@ -73,7 +73,7 @@ describe('the offer after a refused request', () => {
       about: 'plan',
       details: { limit: 'sites', current: 1, max: 1, plan: 'free', requiredPlan: 'personal' },
       message:
-        'Free プランで使えるサイトは1件までです。使っていないサイトをアーカイブすると、空きができます。Personal プランで増やせます。',
+        'Freeプランで使えるサイトは1件までです。使っていないサイトをアーカイブすると、空きができます。Personalプランで増やせます。',
     });
     const offer = upgradeOffer(await overview(o.ctx), n);
     expect(offer).toMatchObject({

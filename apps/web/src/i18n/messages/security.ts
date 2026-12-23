@@ -29,7 +29,7 @@ export const security = defineMessages({
       apps: '認証アプリの例：Google Authenticator、Microsoft Authenticator、1Password',
       confirmTitle: '先にメールアドレスを確認する',
       confirmLead:
-        '登録時に {email} に届いた確認メールのリンクを開いてください。2段階認証は、その後で設定できます。',
+        '登録時に{email}に届いた確認メールのリンクを開いてください。2段階認証は、その後で設定できます。',
       resend: '確認メールを再送する',
       resent: '確認メールを送りました。リンクを開いた後、この画面を読み込み直してください。',
       step1: '1. パスワードを確認する',
@@ -69,7 +69,7 @@ export const security = defineMessages({
       renewLead: '新しい10個を作ります。以前のリカバリーコードは使えなくなります。',
       renew: 'リカバリーコードを作り直す',
       renewed: 'リカバリーコードを作り直しました。以前のコードは使えません。',
-      fileHead: 'voxigon のリカバリーコード（{email}、{date}）',
+      fileHead: 'voxigonのリカバリーコード（{email}、{date}）',
     },
     password: {
       title: 'パスワードの変更',
@@ -82,7 +82,7 @@ export const security = defineMessages({
     devices: {
       title: 'ログイン中の端末',
       lead: '見覚えのない端末があれば、ログアウトさせてから、パスワードを変更してください。',
-      name: '{system} の {browser}',
+      name: '{system}の{browser}',
       lastSeen: '最後に使った日時：{date}',
       since: '{date}にログイン',
       current: 'この端末',

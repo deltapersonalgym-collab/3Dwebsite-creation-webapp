@@ -323,7 +323,7 @@ describe('自分の変更の承認の禁止（D-14・R10）', () => {
     ]) {
       const err = await decideReview(approverC, site.id, review.id, body).catch((e: unknown) => e);
       expect(err).toMatchObject({ status: 409, code: 'approval_provenance_unknown' });
-      expect((err as Error).message).toContain(`版 ${changed.revision.number}`);
+      expect((err as Error).message).toContain(`版${changed.revision.number}`);
       expect((err as Error).message).toContain('編集し直すか公開中の内容に戻す');
     }
     expect((await getReviewSummary(approverC, site.id)).current).toMatchObject({

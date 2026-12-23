@@ -104,18 +104,14 @@ test('制作スタジオ：保存・再読込・スマホのみ並び替え・�
   await studio.open('履歴');
   const history = page.getByLabel('版の履歴');
   await expect(history.locator(':scope > li')).toHaveCount(7);
-  const v6 = history
-    .locator(':scope > li')
-    .filter({ has: page.getByText('版 6', { exact: true }) });
+  const v6 = history.locator(':scope > li').filter({ has: page.getByText('版6', { exact: true }) });
   await expect(v6).toContainText('取り消し済み');
-  const v2 = history
-    .locator(':scope > li')
-    .filter({ has: page.getByText('版 2', { exact: true }) });
-  await v2.getByRole('button', { name: /版 2/ }).first().click();
-  await expect(v2.getByRole('list', { name: '版 2 で変わったところ' })).toContainText('見出し');
-  await v2.getByRole('button', { name: '版 2 の操作' }).click();
+  const v2 = history.locator(':scope > li').filter({ has: page.getByText('版2', { exact: true }) });
+  await v2.getByRole('button', { name: /版2/ }).first().click();
+  await expect(v2.getByRole('list', { name: '版2で変わったところ' })).toContainText('見出し');
+  await v2.getByRole('button', { name: '版2の操作' }).click();
   await page.getByRole('menuitem', { name: 'この版に戻す' }).click();
-  await expect(status(page)).toContainText('版 2 を復元しました');
+  await expect(status(page)).toContainText('版2を復元しました');
   await revision(page, 8);
   await studio.open('構成');
   await expect(studio.sections.locator(':scope > li')).toHaveCount(1);

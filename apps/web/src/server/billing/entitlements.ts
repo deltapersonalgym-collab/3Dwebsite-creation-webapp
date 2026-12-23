@@ -207,7 +207,7 @@ export async function loadEntitlements(
 
 export const STATE_LABELS: Record<ContractState, string> = {
   unmanaged: '契約の管理なし',
-  free: 'Free プラン',
+  free: 'Freeプラン',
   active: '契約中',
   canceling: '解約の予約中',
   past_due: 'お支払いの確認待ち',

@@ -16,7 +16,7 @@ export async function readUpload(
   const tooLarge = () => fileError(tooLargeFile(max));
   const declared = Number(req.headers.get('content-length') ?? '0');
   if (declared > max + FORM_OVERHEAD) throw tooLarge();
-  const notMultipart = () => badRequest('multipart/form-data で送信してください');
+  const notMultipart = () => badRequest('multipart/form-dataで送信してください');
   if (!req.body) throw notMultipart();
   const { stream, exceeded } = limitedBody(req.body, max + FORM_OVERHEAD);
   let form: FormData;
@@ -28,7 +28,7 @@ export async function readUpload(
     throw exceeded() ? tooLarge() : notMultipart();
   }
   const file = form.get('file');
-  if (!(file instanceof File)) throw badRequest('file がありません');
+  if (!(file instanceof File)) throw badRequest('fileがありません');
   const fields: Record<string, string> = {};
   for (const [k, v] of form.entries()) if (k !== 'file' && typeof v === 'string') fields[k] = v;
   return { bytes: Buffer.from(await file.arrayBuffer()), filename: file.name || 'upload', fields };

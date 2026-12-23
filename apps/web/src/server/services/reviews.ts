@@ -141,7 +141,7 @@ export function provenanceUnknownError(unknown: UnknownChange[]) {
   return new AppError(
     409,
     'approval_provenance_unknown',
-    `この版には、誰が変えたか記録から確かめられない変更が残っています（${list}${unknown.length > 5 ? ` ほか ${unknown.length - 5} 件` : ''}）。変更した人と承認する人が別であることを確かめられないため、承認できません。編集の権限を持つ人が、該当の項目を編集し直すか公開中の内容に戻す（素材は差し替え直す）と、記録が残り承認を依頼し直せます`,
+    `この版には、誰が変えたか記録から確かめられない変更が残っています（${list}${unknown.length > 5 ? ` ほか${unknown.length - 5}件` : ''}）。変更した人と承認する人が別であることを確かめられないため、承認できません。編集の権限を持つ人が、該当の項目を編集し直すか公開中の内容に戻す（素材は差し替え直す）と、記録が残り承認を依頼し直せます`,
     { unknown: unknown.slice(0, 20) },
   );
 }
@@ -805,7 +805,7 @@ export async function requestRestoreReview(
       );
     if (!target || target.status !== 'succeeded') throw notFound('公開版');
     if (site.publishedPublicationId === target.id)
-      throw conflict('already_live', `公開 #${target.number} はすでに配信中です`);
+      throw conflict('already_live', `公開 #${target.number}はすでに配信中です`);
     const [live] = site.publishedPublicationId
       ? await tx
           .select({ id: sitePublications.id, number: sitePublications.number })
@@ -917,7 +917,7 @@ export async function approvalForRestore(
     throw new AppError(
       409,
       'restore_approval_outdated',
-      `復元の承認の後に公開中の版が変わったため、この承認では公開 #${targetNumber} に戻せません。今の公開中の版を確かめて、もう一度承認を依頼してください`,
+      `復元の承認の後に公開中の版が変わったため、この承認では公開 #${targetNumber}に戻せません。今の公開中の版を確かめて、もう一度承認を依頼してください`,
       { reviewId: unused[0]!.id, kind: 'restore' },
     );
   const pending = rows.find((r) => r.status === 'pending');
@@ -925,8 +925,8 @@ export async function approvalForRestore(
     409,
     'approval_required',
     pending
-      ? `公開 #${targetNumber} へ戻す復元は承認待ちです。承認者が承認してから戻せます`
-      : `この組織では、過去の公開版に戻すにも承認が必要です。公開 #${targetNumber} へ戻す承認を依頼してください`,
+      ? `公開 #${targetNumber}へ戻す復元は承認待ちです。承認者が承認してから戻せます`
+      : `この組織では、過去の公開版に戻すにも承認が必要です。公開 #${targetNumber}へ戻す承認を依頼してください`,
     { reviewId: pending?.id ?? null, kind: 'restore' },
   );
 }

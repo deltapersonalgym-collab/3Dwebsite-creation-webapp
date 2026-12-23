@@ -471,7 +471,7 @@ describe('拡張の登録と審査', () => {
       note: 'プライバシーポリシーの URL を書いてください',
     });
     const mail = await lastEmailTo(db, dev.user.email);
-    expect(mail?.subject).toContain('「営業カレンダー」1.0.0 は承認されませんでした');
+    expect(mail?.subject).toContain('「営業カレンダー」1.0.0は承認されませんでした');
     expect(mail?.bodyText ?? '').toContain('プライバシーポリシーの URL を書いてください');
     expect((await listCatalog(cust.ctx, siteId)).find((c) => c.slug === m.id)).toBeUndefined();
     await expectAppError(

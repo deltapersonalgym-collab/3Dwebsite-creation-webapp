@@ -85,9 +85,9 @@ test.describe('API の直接の呼び出し（P0-01・P0-06・P0-08）', () => {
       extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.72' },
     });
     try {
-      const orgA = (await apiSignUp(a, 'P0 の検証 A')).org;
-      const orgB = (await apiSignUp(b, 'P0 の検証 B')).org;
-      const site = await SiteApi.create(a, orgA.id, 'P0 の検証サイト');
+      const orgA = (await apiSignUp(a, 'P0の検証A')).org;
+      const orgB = (await apiSignUp(b, 'P0の検証B')).org;
+      const site = await SiteApi.create(a, orgA.id, 'P0の検証サイト');
       await site.edit([
         { op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: false }] } },
       ]);
@@ -172,7 +172,7 @@ test.describe
         'x-forwarded-for': testInfo.project.name === 'desktop' ? '203.0.113.73' : '203.0.113.74',
       },
     });
-    org = (await apiSignUp(request, 'P0 の承認と転送')).org;
+    org = (await apiSignUp(request, 'P0の承認と転送')).org;
     cookies = (await request.storageState()).cookies;
     site = await bilingualSite(request, org.id);
     publicBase = await publish(request, site);

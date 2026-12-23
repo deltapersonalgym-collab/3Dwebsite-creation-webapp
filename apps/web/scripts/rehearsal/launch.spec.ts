@@ -232,7 +232,7 @@ test('from the first visit to the end of the plan', async ({ page, context, brow
     await page.goto(`/app/${org}/billing`);
     await page
       .getByTestId('plan-personal')
-      .getByRole('button', { name: 'Personal を申し込む' })
+      .getByRole('button', { name: 'Personalを申し込む' })
       .click();
     await page.waitForURL(/\/checkout\/cs_test_/);
     await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();

@@ -166,7 +166,7 @@ test('韓国語の管理画面で、英語だけのサイトを新規に作る�
 test.describe.serial('既存の日本語サイトに韓国語版・英語版を足す', () => {
   test.skip(
     () => test.info().project.name !== 'desktop',
-    '多言語の流れは PC で通す（幅390pxは画面の確認で見る）',
+    '多言語の流れはPCで通す（幅390pxは画面の確認で見る）',
   );
   let cookies: Cookie[] = [];
   let org: { id: string; slug: string };

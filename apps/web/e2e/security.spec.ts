@@ -623,7 +623,7 @@ test.describe('devices that are logged in', () => {
     const rows = page.getByTestId('devices').getByRole('listitem');
     await expect(rows).toHaveCount(3);
     await expect(rows.filter({ hasText: 'この端末' })).toHaveCount(1);
-    const phoneRow = rows.filter({ hasText: 'iPhone の Safari' });
+    const phoneRow = rows.filter({ hasText: 'iPhoneのSafari' });
     await expect(phoneRow).toHaveCount(1);
     await snap(page, 'security-devices', { fullPage: true, mobile: true });
     await phoneRow.getByRole('button').click();

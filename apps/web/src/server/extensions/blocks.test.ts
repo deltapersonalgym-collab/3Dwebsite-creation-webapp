@@ -405,7 +405,7 @@ describe('公式の拡張：Google アナリティクス 4', () => {
 
     // 同意の前には読み込まず、Cookie を使うことを同意の文で示し、Cookie なしの集計の同意とは別に保存する
     expect(MEASURE_SCRIPT).toContain("var KEY = 'voxigon-measure-consent' + (ga4 ? '.ga4' : '');");
-    expect(MEASURE_SCRIPT).toContain('Google の Cookie を使います');
+    expect(MEASURE_SCRIPT).toContain('GoogleのCookieを使います');
     expect(MEASURE_SCRIPT).toMatch(/if \(v === 'granted'\) \{ send\(\); loadGa4\(\); \}/);
     expect(MEASURE_SCRIPT).toContain('if (!ga4 || optedOut() || window.__voxigonGa4) return;');
 

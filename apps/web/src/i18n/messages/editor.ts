@@ -13,10 +13,10 @@ export const editor = defineMessages({
         noir: '暗室',
       },
       budget: {
-        size: 'ファイル容量 {size} が目安（{max}）を超えています。表示までの時間が長くなります',
-        desktopTriangles: '三角形 {triangles} がPCの目安（{max}）を超えています',
+        size: 'ファイル容量{size}が目安（{max}）を超えています。表示までの時間が長くなります',
+        desktopTriangles: '三角形の数（{triangles}）が、PCの目安（{max}）を超えています',
         mobileTriangles:
-          '三角形 {triangles} がスマホの目安（{max}）を超えています。スマホでは代替画像の表示も検討してください',
+          '三角形の数（{triangles}）が、スマホの目安（{max}）を超えています。スマホでは代替画像の表示も検討してください',
       },
     },
     theme: {
@@ -31,8 +31,8 @@ export const editor = defineMessages({
         mutedText: '補足文字色',
       },
       warn: {
-        textContrast: '文字色と背景色のコントラストが不足しています（4.5:1 未満）',
-        mutedContrast: '補足文字色が読みにくくなります（4.5:1 未満）',
+        textContrast: '文字色と背景色のコントラストが不足しています（4.5:1未満）',
+        mutedContrast: '補足文字色が読みにくくなります（4.5:1未満）',
       },
       typography: '文字',
       headingFont: '見出しの書体',
@@ -63,11 +63,11 @@ export const editor = defineMessages({
     },
     ai: {
       ask: 'AIに依頼',
-      usage: '今月 {used} / 上限 {budget}',
+      usage: '今月：{used} / 上限：{budget}',
       usageHint: '今月のAI利用（推論の原価）と組織の上限',
       nextMonth: '来月1日',
       freeUsage:
-        '無料の枠 {used} / {allowance}（1回の依頼に最大 {reserve} を確保・全組織で共通・{date}に戻ります）',
+        '無料の枠：{used} / {allowance}（1回の依頼に最大{reserve}を確保・全組織で共通・{date}に戻ります）',
       freeUsageHint:
         '有料の契約のない組織でのAIの利用は、あなたの無料の枠（参加しているすべての組織で1人1つ）から引きます',
       admission: {
@@ -77,7 +77,7 @@ export const editor = defineMessages({
         resent: '確認メールを送りました。リンクを開いた後、この画面を読み込み直してください。',
         alreadyVerified: '確認済みです。画面を読み込み直してください。',
         freeExhausted:
-          '今月の無料のAIの枠（{allowance}。参加しているすべての組織で1人1つ）の残り（{remaining}）が、1回の依頼に確保する {reserve} に足りません。{date}に戻ります（実行中の依頼が終わると、使わなかった分は戻ります）。手動の編集・保存は続けられます。有料の契約のある組織では、その組織の枠でAIを使えます。',
+          '今月の無料のAIの枠（{allowance}。参加しているすべての組織で1人1つ）の残り（{remaining}）が、1回の依頼に確保する{reserve}に足りません。{date}に戻ります（実行中の依頼が終わると、使わなかった分は戻ります）。手動の編集・保存は続けられます。有料の契約のある組織では、その組織の枠でAIを使えます。',
         freeUnavailable:
           '有料の契約のない組織では、いまAIの無料の枠を提供していません。手動の編集・保存は続けられます。',
         orgExceeded:
@@ -92,7 +92,7 @@ export const editor = defineMessages({
       cancel: '中止',
       changedFallback: 'AIが変更しました',
       changes: 'AIによる変更',
-      moreChanges: 'ほか {count} 件',
+      moreChanges: 'ほか{count}件',
       noChanges: '変更はありませんでした',
       undo: 'このAIの変更を取り消す',
       questions: 'AIから確認があります',

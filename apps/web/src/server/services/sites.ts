@@ -81,7 +81,7 @@ function readDocument(rev: Pick<SiteRevision, 'number' | 'document'>): {
       throw new AppError(
         500,
         'document_unreadable',
-        `版 ${rev.number} の設計データを読み込めません: ${err.message}`,
+        `版${rev.number}の設計データを読み込めません: ${err.message}`,
         err.issues,
       );
     }
@@ -724,7 +724,7 @@ export async function restoreRevision(
       inverseOps: [],
       targets: [],
       source: 'restore',
-      summary: `版 ${target.number} を復元`,
+      summary: `版${target.number}を復元`,
       restoredFromRevisionId: target.id,
     });
     return { revision: revisionMeta(rev), document, changes, changed: true };
@@ -800,7 +800,7 @@ export async function undoRevision(
       inverseOps: result.inverse,
       targets: result.targets,
       source: 'undo',
-      summary: `版 ${target.number} の変更を取り消し`,
+      summary: `版${target.number}の変更を取り消し`,
       undoOfRevisionId: target.id,
     });
     return {

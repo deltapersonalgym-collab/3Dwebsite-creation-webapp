@@ -184,7 +184,7 @@ async function activePublication(tx: Tx, siteId: string) {
 function busy(p: SitePublication) {
   return conflict(
     'publish_busy',
-    `公開 #${p.number} の処理中です。完了するか中止してから、もう一度操作してください`,
+    `公開 #${p.number}の処理中です。完了するか中止してから、もう一度操作してください`,
     { publicationId: p.id },
   );
 }
@@ -477,7 +477,7 @@ export async function restorePublication(
     throw new AppError(
       409,
       'publication_files_missing',
-      `公開 #${source.number} のファイルが ${missing.length} 件見つからないため戻せません。運営者に連絡してください`,
+      `公開 #${source.number}のファイルが${missing.length}件見つからないため戻せません。運営者に連絡してください`,
       { missing: missing.slice(0, 5) },
     );
   }
@@ -496,7 +496,7 @@ export async function restorePublication(
     const active = await activePublication(tx, siteId);
     if (active) throw busy(active);
     if (site.publishedPublicationId === source.id) {
-      throw conflict('already_live', `公開 #${source.number} はすでに配信中です`);
+      throw conflict('already_live', `公開 #${source.number}はすでに配信中です`);
     }
     const review = await approvalForRestore(tx, ctx.orgId, site, source.id, source.number);
     const number = site.publicationCount + 1;

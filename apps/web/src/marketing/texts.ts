@@ -319,7 +319,7 @@ export const TEXTS = defineMessages({
         description: 'voxigonの販売業者、料金、支払い、解約についての表記。',
         article: '{title}',
       },
-      since: '{date} 制定',
+      since: '{date}制定',
     },
     footer: {
       enterprise: 'Enterpriseの相談',

@@ -153,7 +153,7 @@ export async function startSearchConnect(
     throw new AppError(
       409,
       'search_not_available',
-      '検索データの接続は、運営者の設定（Google の OAuth クライアント）が済むまで使えません',
+      '検索データの接続は、運営者の設定（GoogleのOAuthクライアント）が済むまで使えません',
     );
   await inOrg(ctx, (tx) => loadSite(tx, ctx, siteId));
   const state = signToken(STATE_PURPOSE, {

@@ -197,7 +197,7 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   // 1回目の公開（作成中の表示を経て配信される）
   await publishButton(page).click();
   await expect(page.getByTestId('publish-progress')).toBeVisible();
-  await expect(notice(page)).toHaveText('公開 #1 を配信しました', { timeout: 30_000 });
+  await expect(notice(page)).toHaveText('公開 #1を配信しました', { timeout: 30_000 });
   await expect(page.getByTestId('live-status')).toContainText('配信中：公開 #1');
   const publicUrl = (await page.getByTestId('public-url').getAttribute('href'))!;
   expect(publicUrl).toMatch(/^http:\/\/[a-z0-9-]+\.sites\.localhost:\d+\/$/);
@@ -246,23 +246,23 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   await publishButton(page).click();
   await expect(page.getByTestId('publish-progress')).toContainText('公開 #3');
   await page.getByRole('button', { name: '中止する' }).click();
-  await expect(notice(page)).toContainText('公開 #3 を中止しました');
+  await expect(notice(page)).toContainText('公開 #3を中止しました');
   await expect(page.getByTestId('publication-3')).toContainText('中止');
   await expect(page.getByTestId('live-status')).toContainText('配信中：公開 #2');
   await expectPublicHeading(visitor, publicUrl, '第2版の見出し');
 
   // 1つ前の公開版に戻す（確認ダイアログを経て、すぐに切り替わる）
   await page.getByRole('button', { name: '1つ前の公開版に戻す' }).click();
-  const goBack = page.getByRole('dialog', { name: '公開 #1 の内容に戻しますか？' });
+  const goBack = page.getByRole('dialog', { name: '公開 #1の内容に戻しますか？' });
   await goBack.getByRole('button', { name: '戻す', exact: true }).click();
-  await expect(notice(page)).toHaveText('公開 #1 の内容に戻しました');
+  await expect(notice(page)).toHaveText('公開 #1の内容に戻しました');
   await expect(page.getByTestId('live-status')).toContainText('配信中：公開 #4');
-  await expect(page.getByTestId('live-status')).toContainText('公開 #1 を復元');
+  await expect(page.getByTestId('live-status')).toContainText('公開 #1を復元');
   await expectPublicHeading(visitor, publicUrl, 'はじめての公開');
 
   // 再試行：中止した内容を改めて公開する。配信中の公開版は常に1つ
   await publishButton(page).click();
-  await expect(notice(page)).toHaveText('公開 #5 を配信しました', { timeout: 30_000 });
+  await expect(notice(page)).toHaveText('公開 #5を配信しました', { timeout: 30_000 });
   await expectPublicHeading(visitor, publicUrl, '3回目の見出し');
   const { publications, liveId } = await api.list();
   expect(publications.map((p) => [p.number, p.kind, p.status])).toEqual([
@@ -344,8 +344,8 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
 
   // 別のサイトへ付け替えると、そのサイトの内容を配信する（確認・証明書は引き継ぐ）
   await card.getByRole('button', { name: '付け替える' }).click();
-  const move = page.getByRole('dialog', { name: `${host} を別のサイトへ付け替える` });
-  await move.getByLabel(`${host} の付け替え先`).selectOption({ label: `ドメインB ${project()}` });
+  const move = page.getByRole('dialog', { name: `${host}を別のサイトへ付け替える` });
+  await move.getByLabel(`${host}の付け替え先`).selectOption({ label: `ドメインB ${project()}` });
   await move.getByRole('button', { name: '付け替える' }).click();
   await expect(notice(page)).toContainText('へ付け替えました');
   await expect(card).toHaveCount(0);
@@ -370,9 +370,9 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
 
   // 外すとすぐに配信しなくなる
   await moved.getByRole('button', { name: '外す' }).click();
-  const remove = page.getByRole('dialog', { name: `${host} を外しますか？` });
+  const remove = page.getByRole('dialog', { name: `${host}を外しますか？` });
   await remove.getByRole('button', { name: '外す', exact: true }).click();
-  await expect(notice(page)).toContainText(`${host} を外しました`);
+  await expect(notice(page)).toContainText(`${host}を外しました`);
   await expect
     .poll(async () => (await visitor.goto(customUrl))!.status(), { timeout: 15_000 })
     .toBe(404);

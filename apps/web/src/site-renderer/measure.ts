@@ -13,6 +13,11 @@ function widthOf(letter: string): number {
   return 0.62;
 }
 
+/** Places where the browser sets a gap of its own (text-autospace), an eighth of an em each. */
+const GAPS =
+  /[\u3005-\u30ff\u3400-\u9fff](?=[\p{Script=Latin}\p{Nd}])|[\p{Script=Latin}\p{Nd}](?=[\u3005-\u30ff\u3400-\u9fff])/gu;
+const gapsIn = (part: string) => (part.match(GAPS)?.length ?? 0) / 8;
+
 /** Longer runs do not fit on a line anyway. */
 const MOST = { ja: 10.5, ko: 10, en: 13 };
 
@@ -27,7 +32,7 @@ export function unbroken(text: string, lang: SiteLang, tracking = 0, latin = 1) 
   const width = (part: string) =>
     [...part].reduce(
       (sum, letter) => sum + widthOf(letter) * (isLatin(letter) ? latin : 1) + tracking,
-      0,
+      gapsIn(part),
     );
   const fits = (part: string) => width(part) <= MOST[lang];
   // A no-break space holds two words together

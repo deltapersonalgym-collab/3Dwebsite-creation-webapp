@@ -19,11 +19,11 @@ export function webhookUrlProblem(raw: string, allowLocal = allowLocalTargets())
   try {
     url = new URL(raw);
   } catch {
-    return 'URL の形式が正しくありません';
+    return 'URLの形式が正しくありません';
   }
   if (url.protocol !== 'https:' && !(allowLocal && url.protocol === 'http:'))
-    return 'https:// で始まる URL を指定してください';
-  if (url.username || url.password) return 'URL に利用者名・パスワードは含められません';
+    return 'https:// で始まるURLを指定してください';
+  if (url.username || url.password) return 'URLに利用者名・パスワードは含められません';
   if (!allowLocal && isInternalHost(url.hostname)) return '内部ネットワークの宛先は指定できません';
   return null;
 }

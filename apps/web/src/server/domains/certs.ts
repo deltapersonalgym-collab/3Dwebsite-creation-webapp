@@ -50,7 +50,7 @@ export const onDemandCerts: CertProvider = {
   probe: true,
   request: async () => ({
     state: 'pending',
-    detail: { note: '最初の HTTPS アクセスで発行されます' },
+    detail: { note: '最初のHTTPSアクセスで発行されます' },
   }),
   check: async () => ({ state: 'pending' }),
   remove: async () => {},
@@ -107,7 +107,7 @@ export function flyCerts(opts: FlyOptions): CertProvider {
       });
     } catch (err) {
       throw new CertError(
-        `証明書 API に接続できません: ${String(err)}`,
+        `証明書APIに接続できません: ${String(err)}`,
         'cert_api_unreachable',
         true,
       );
@@ -117,7 +117,7 @@ export function flyCerts(opts: FlyOptions): CertProvider {
     if (!res.ok) {
       const { error } = parse<{ error?: string }>(text) ?? {};
       throw new CertError(
-        `証明書 API がエラーを返しました（${res.status}${error ? `：${error.slice(0, 300)}` : ''}）`,
+        `証明書APIがエラーを返しました（${res.status}${error ? `：${error.slice(0, 300)}` : ''}）`,
         res.status === 401 || res.status === 403 ? 'cert_api_denied' : 'cert_api_error',
         res.status >= 500 || res.status === 429,
       );
@@ -168,7 +168,7 @@ export function createCertProvider(config: AppConfig, fetchImpl?: typeof fetch):
   switch (config.CERT_DRIVER) {
     case 'fly':
       if (!config.FLY_API_TOKEN || !config.FLY_APP_NAME)
-        throw new Error('FLY_API_TOKEN と FLY_APP_NAME が必要です');
+        throw new Error('FLY_API_TOKENとFLY_APP_NAMEが必要です');
       return flyCerts({
         url: config.FLY_API_URL,
         token: config.FLY_API_TOKEN,

@@ -100,7 +100,7 @@ export function normalizeDomainInput(raw: string): string {
   const base = config.SITES_BASE_DOMAIN;
   const rules = hostRulesFromEnv(process.env);
   if (ascii === base || ascii.endsWith(`.${base}`)) {
-    throw badRequest(`${base} のサブドメインは公開設定の「サブドメイン」で変更してください`);
+    throw badRequest(`${base}のサブドメインは公開設定の「サブドメイン」で変更してください`);
   }
   for (const app of rules.appHosts) {
     // 管理画面のホスト名とその配下（localhost は開発用のため配下を許す）
@@ -398,7 +398,7 @@ export async function verifyDomain(
       message:
         err instanceof DnsError
           ? err.message
-          : 'DNS の問い合わせに失敗しました。時間をおいてお試しください',
+          : 'DNSの問い合わせに失敗しました。時間をおいてお試しください',
     };
     const d = await recordCheck(ctx, before.d.id, problem);
     return { domain: toView(d, before.site.subdomain), verified: false, routing: 'unknown' };
@@ -414,8 +414,8 @@ export async function verifyDomain(
       code: 'txt_not_found',
       message:
         found.length > 0
-          ? 'TXT レコードの値が一致しません。案内の値をそのまま設定してください'
-          : 'TXT レコードが見つかりません。設定の反映には数分〜数時間かかることがあります',
+          ? 'TXTレコードの値が一致しません。案内の値をそのまま設定してください'
+          : 'TXTレコードが見つかりません。設定の反映には数分〜数時間かかることがあります',
     });
     return { domain: toView(d, before.site.subdomain), verified: false, routing };
   }
@@ -518,7 +518,7 @@ export async function setPrimaryDomain(
     if (primary && d.status !== 'active') {
       throw conflict(
         'domain_not_active',
-        'HTTPS で表示できることを確認したドメインだけを主にできます',
+        'HTTPSで表示できることを確認したドメインだけを主にできます',
       );
     }
     await tx
@@ -678,7 +678,7 @@ export const probeHttps: HttpsProbe = async (hostname, siteId) => {
     if (res.status === 200 && healthSite(res.body) === siteId) return null;
     return {
       code: 'https_wrong_target',
-      message: 'HTTPS で届きましたが、このサイトではありませんでした',
+      message: 'HTTPSで届きましたが、このサイトではありませんでした',
     };
   } catch (err) {
     const { code, message } = err as NodeJS.ErrnoException;
@@ -691,7 +691,7 @@ export const probeHttps: HttpsProbe = async (hostname, siteId) => {
       };
     return {
       code: 'https_unreachable',
-      message: `HTTPS で表示できません（証明書の発行待ち、または DNS の向き先の誤り）: ${(message || code || '').slice(0, 200)}`,
+      message: `HTTPSで表示できません（証明書の発行待ち、またはDNSの向き先の誤り）: ${(message || code || '').slice(0, 200)}`,
     };
   }
 };
@@ -775,7 +775,7 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
           {
             code: 'cert_timeout',
             message:
-              '証明書を確認できませんでした。DNS の向き先を見直してから、所有確認をやり直してください',
+              '証明書を確認できませんでした。DNSの向き先を見直してから、所有確認をやり直してください',
           },
           detail,
         );

@@ -174,7 +174,7 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
         if (!doc) return skip('document_not_set', 'このフォームの資料が設定されていません');
         const origin = String(job.payload.origin ?? '');
         if (!/^https?:\/\/[^/]+$/.test(origin))
-          return skip('origin_missing', '公開サイトの URL が分からないため送れません');
+          return skip('origin_missing', '公開サイトのURLが分からないため送れません');
         const token = signToken(DOCUMENT_TOKEN, {
           s: submission.id,
           a: doc.assetId,
@@ -209,7 +209,7 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
 
       // webhook
       if (!settings?.webhookUrl || !settings.webhookSecretEnc)
-        return skip('webhook_not_set', 'CRM 連携が設定されていません');
+        return skip('webhook_not_set', 'CRM連携が設定されていません');
       if (settings.webhookPaused) {
         await update({ status: 'paused' });
         return { paused: true };
@@ -256,7 +256,7 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
         return { sent: 'webhook', httpStatus: res.status };
       }
       const retryable = res.status >= 500 || res.status === 408 || res.status === 429;
-      return fail('webhook_http', `CRM が ${res.status} を返しました`, retryable, {
+      return fail('webhook_http', `CRMが${res.status}を返しました`, retryable, {
         httpStatus: res.status,
         ...(res.body ? { detail: res.body.slice(0, 200) } : {}),
       });

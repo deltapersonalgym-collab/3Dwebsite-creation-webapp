@@ -78,7 +78,7 @@ describe('アカウント', () => {
 
     await verifyEmail(db, tokenFrom(confirm.bodyText));
     await requestPasswordReset(db, email);
-    expect((await lastEmailTo(db, email))!.bodyText).toContain('口座が停止されました 様');
+    expect((await lastEmailTo(db, email))!.bodyText).toContain('口座が停止されました様');
   });
 
   it('ログインとセッションの発行・検証・破棄', async () => {

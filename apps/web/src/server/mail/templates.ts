@@ -29,7 +29,7 @@ export function emailVerifyMail(locale: UiLocale, url: string): MailText {
     default:
       return {
         subject: 'メールアドレスの確認',
-        text: `次のURLを開いて、${PRODUCT_NAME} に登録したメールアドレスを確認してください（7日間有効）。登録した覚えがない場合は、このメールを破棄してください。\n${url}\n${mailSign}`,
+        text: `次のURLを開いて、${PRODUCT_NAME}に登録したメールアドレスを確認してください（7日間有効）。登録した覚えがない場合は、このメールを破棄してください。\n${url}\n${mailSign}`,
       };
   }
 }
@@ -52,7 +52,7 @@ export function passwordResetMail(locale: UiLocale, name: string | null, url: st
     default:
       return {
         subject: 'パスワードの再設定',
-        text: `${hello(name, `${name} 様`)}次のURLからパスワードを再設定してください（1時間有効）。心当たりがない場合はこのメールを破棄してください。\n${url}\n${mailSign}`,
+        text: `${hello(name, `${name}様`)}次のURLからパスワードを再設定してください（1時間有効）。心当たりがない場合はこのメールを破棄してください。\n${url}\n${mailSign}`,
       };
   }
 }
@@ -195,7 +195,7 @@ export function securityMail(
   params: { left?: number } = {},
 ): MailText {
   const [subject, text] = SECURITY_MAILS[locale][event];
-  const hello = { ja: `${name} 様`, en: `Hello ${name},`, ko: `${name} 님` }[locale];
+  const hello = { ja: `${name}様`, en: `Hello ${name},`, ko: `${name} 님` }[locale];
   return {
     subject,
     text: `${hello}\n\n${text.replace('{left}', String(params.left ?? 0))}\n\n${NOT_YOU[locale]}\n${resetUrl}\n${mailSign}`,

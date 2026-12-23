@@ -28,7 +28,7 @@ export const BILLING_MAILS = {
     ja: (m) => ({
       subject: 'お申し込みを受け付けました',
       lines: [
-        `「${m.org}」の ${m.plan}のお申し込みを受け付けました。`,
+        `「${m.org}」の${m.plan}のお申し込みを受け付けました。`,
         m.restarted && '契約の終了で止めていた公開サイトの表示を再開しました。',
         `次回の更新日：${m.date(m.renewsAt)}`,
         `契約・請求：${m.url}`,
@@ -58,7 +58,7 @@ export const BILLING_MAILS = {
     ja: (m) => ({
       subject: 'プランを変更しました',
       lines: [
-        `「${m.org}」のプランを ${m.from}から ${m.to}に変更しました。`,
+        `「${m.org}」のプランを${m.from}から${m.to}に変更しました。`,
         m.prorated && '差額は日割りで精算しました。',
         `契約・請求：${m.url}`,
       ],
@@ -85,8 +85,8 @@ export const BILLING_MAILS = {
     ja: (m) => ({
       subject: 'プランの変更を予約しました',
       lines: [
-        `「${m.org}」のプランは、${m.date(m.at)}に ${m.from}から ${m.to}に変わります。`,
-        `それまでは ${m.from}のまま使えます。予約による今回のお支払いはありません。`,
+        `「${m.org}」のプランは、${m.date(m.at)}に${m.from}から${m.to}に変わります。`,
+        `それまでは${m.from}のまま使えます。予約による今回のお支払いはありません。`,
         `予約は「契約・請求」から取り消せます：${m.url}`,
       ],
     }),
@@ -139,8 +139,8 @@ export const BILLING_MAILS = {
         `「${m.org}」の解約を受け付けました。${m.date(m.endsAt)}まで今のプランで利用できます。`,
         ...(m.free
           ? [
-              '契約が終わると Free プランに移ります。サイトは公開したままで、ページに「Made with voxigon」と表示します。',
-              'その時点の利用量が Free の上限を超えているときは移れません。公開サイトの表示を止めます。',
+              '契約が終わるとFreeプランに移ります。サイトは公開したままで、ページに「Made with voxigon」と表示します。',
+              'その時点の利用量がFreeの上限を超えているときは移れません。公開サイトの表示を止めます。',
             ]
           : [
               `契約が終わると公開サイトの表示を止め、管理画面は閲覧のみになります。データは${m.days}日間保持し、その後に削除します。`,
@@ -264,7 +264,7 @@ export const BILLING_MAILS = {
       subject: '契約が終了しました',
       lines: [
         `「${m.org}」の契約が終了しました。公開サイトの表示を止め、管理画面は閲覧のみになりました。`,
-        m.over && `利用量が Free の上限を超えていたため、Free プランに移れませんでした：${m.over}`,
+        m.over && `利用量がFreeの上限を超えていたため、Freeプランに移れませんでした：${m.over}`,
         `データ（サイト・フォームの受信・素材）は${m.date(m.purgeAfter)}まで保持し、その後に削除します。`,
         `それまでにもう一度申し込むと、そのまま再開できます：${m.url}`,
       ],
@@ -291,9 +291,9 @@ export const BILLING_MAILS = {
 
   'billing.continued_free': define<object>({
     ja: (m) => ({
-      subject: 'Free プランに移りました',
+      subject: 'Freeプランに移りました',
       lines: [
-        `「${m.org}」の有料の契約が終わり、Free プランに移りました。`,
+        `「${m.org}」の有料の契約が終わり、Freeプランに移りました。`,
         'サイトは公開したままで、ページに「Made with voxigon」と表示します。今後のご請求はありません。',
         `契約・請求：${m.url}`,
       ],
@@ -322,7 +322,7 @@ export const BILLING_MAILS = {
       lines: [
         `「${m.org}」で同じ契約のお申し込みが重複していたため、後から届いたお申し込みを取り消しました。`,
         m.refunded > 0 &&
-          `お支払い済みの ${m.yen(m.refunded)} は返金の手続きをしました（カード会社により反映に日数がかかります）。`,
+          `お支払い済みの${m.yen(m.refunded)}は返金の手続きをしました（カード会社により反映に日数がかかります）。`,
         '今の契約はそのまま続きます。',
       ],
     }),
@@ -405,7 +405,7 @@ export const BILLING_MAILS = {
       subject: 'データを削除しました',
       lines: [
         `「${m.org}」は契約の終了から保持期間（${m.days}日）が過ぎたため、${m.date(m.at)}にサイト・フォームの受信・素材を削除しました。`,
-        `削除したもの：サイト ${m.sites}件、素材 ${m.assets}件`,
+        `削除したもの：サイト${m.sites}件、素材${m.assets}件`,
         '請求書と契約の記録は「契約・請求」から引き続き確認できます。',
       ],
     }),
@@ -454,7 +454,7 @@ export function billingMail<K extends BillingMailKind>(
     ai: hasAi(),
   });
   const greeting =
-    locale === 'ja' ? `${to.name} 様` : locale === 'ko' ? `${to.name} 님` : `Hello ${to.name},`;
+    locale === 'ja' ? `${to.name}様` : locale === 'ko' ? `${to.name} 님` : `Hello ${to.name},`;
   return {
     subject: locale === 'ja' ? `【${to.org}】${subject}` : `[${to.org}] ${subject}`,
     text: `${greeting}\n\n${lines.filter(Boolean).join('\n')}\n`,

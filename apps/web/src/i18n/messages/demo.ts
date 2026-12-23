@@ -24,8 +24,8 @@ export const demo = defineMessages({
     },
     revision: {
       created: 'はじめの状態',
-      undo: '版 {number} の変更を取り消し',
-      restore: '版 {number} に戻しました',
+      undo: '版{number}の変更を取り消し',
+      restore: '版{number}に戻しました',
       /** Between two changes in one line */
       and: '、',
       notUndoable: 'この版は取り消せません。戻したい版を選んでください。',

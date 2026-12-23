@@ -40,9 +40,9 @@ const MAILS = {
     url: string;
   }>({
     ja: (m) => ({
-      subject: `承認の依頼：${m.site}（版 ${m.revision}）`,
+      subject: `承認の依頼：${m.site}（版${m.revision}）`,
       text: [
-        `${m.by} さんが「${m.site}」の公開の承認を依頼しました（下書きの版 ${m.revision}）。`,
+        `${m.by}さんが「${m.site}」の公開の承認を依頼しました（下書きの版${m.revision}）。`,
         m.note && `依頼の内容：\n${m.note}`,
         `公開中の内容との違いを確かめて、承認するか差し戻してください。\n${m.url}`,
       ],
@@ -78,10 +78,10 @@ const MAILS = {
     url: string;
   }>({
     ja: (m) => ({
-      subject: `復元の承認の依頼：${m.site}（公開 #${m.target} へ戻す）`,
+      subject: `復元の承認の依頼：${m.site}（公開 #${m.target}へ戻す）`,
       text: [
-        `${m.by} さんが「${m.site}」を過去の公開版へ戻す承認を依頼しました。`,
-        `配信中：${m.live === null ? 'なし' : `公開 #${m.live}`}\n戻す先：公開 #${m.target}（版 ${m.revision}、${moment(m.publishedAt, 'ja')}に公開）`,
+        `${m.by}さんが「${m.site}」を過去の公開版へ戻す承認を依頼しました。`,
+        `配信中：${m.live === null ? 'なし' : `公開 #${m.live}`}\n戻す先：公開 #${m.target}（版${m.revision}、${moment(m.publishedAt, 'ja')}に公開）`,
         m.note && `依頼の内容：\n${m.note}`,
         `承認するまで、今の公開版を配信し続けます。\n${m.url}`,
       ],
@@ -116,9 +116,9 @@ const MAILS = {
     url: string;
   }>({
     ja: (m) => ({
-      subject: `承認されました：${m.site}（版 ${m.revision}）`,
+      subject: `承認されました：${m.site}（版${m.revision}）`,
       text: [
-        `${m.by} さんが「${m.site}」の下書き（版 ${m.revision}）を承認しました。公開の権限がある人が公開できます。`,
+        `${m.by}さんが「${m.site}」の下書き（版${m.revision}）を承認しました。公開の権限がある人が公開できます。`,
         m.note && `コメント：\n${m.note}`,
         `この後に下書きを変更すると、もう一度承認が要ります。\n${m.url}`,
       ],
@@ -149,9 +149,9 @@ const MAILS = {
     url: string;
   }>({
     ja: (m) => ({
-      subject: `承認されました：${m.site}（公開 #${m.target} へ戻す）`,
+      subject: `承認されました：${m.site}（公開 #${m.target}へ戻す）`,
       text: [
-        `${m.by} さんが「${m.site}」を公開 #${m.target} へ戻すことを承認しました。公開の権限がある人が戻せます。`,
+        `${m.by}さんが「${m.site}」を公開 #${m.target}へ戻すことを承認しました。公開の権限がある人が戻せます。`,
         m.note && `コメント：\n${m.note}`,
         `配信中の公開版が変わると、もう一度承認が要ります。\n${m.url}`,
       ],
@@ -185,11 +185,11 @@ const MAILS = {
     url: string;
   }>({
     ja: (m) => {
-      const what = 'target' in m.of ? `公開 #${m.of.target} へ戻す` : `版 ${m.of.revision}`;
+      const what = 'target' in m.of ? `公開 #${m.of.target}へ戻す` : `版${m.of.revision}`;
       return {
         subject: `差し戻されました：${m.site}（${what}）`,
         text: [
-          `${m.by} さんが「${m.site}」の承認の依頼（${what}）を差し戻しました。`,
+          `${m.by}さんが「${m.site}」の承認の依頼（${what}）を差し戻しました。`,
           m.note && `理由：\n${m.note}`,
           `${'target' in m.of ? '内容を確かめて' : '直してから'}、もう一度承認を依頼してください。\n${m.url}`,
         ],
@@ -263,7 +263,7 @@ const MAILS = {
     ja: (m) => ({
       subject: 'データの書き出しが完了しました',
       text: [
-        `「${m.org}」のデータを書き出しました（ZIP ${m.files} つ、合計 ${formatBytes(m.bytes, 'ja')}）。`,
+        `「${m.org}」のデータを書き出しました（ZIP ${m.files}つ、合計${formatBytes(m.bytes, 'ja')}）。`,
         `${moment(m.until, 'ja')}までに、組織の設定の画面からダウンロードしてください。期限を過ぎるとファイルを削除します。\n${m.url}`,
         'フォームの受信内容などの個人情報が入っています。取り扱いに注意してください。',
       ],
@@ -290,7 +290,7 @@ const MAILS = {
     ja: (m) => ({
       subject: '組織の削除が申請されました',
       text: [
-        `${m.by} さんが「${m.org}」の削除を申請しました。`,
+        `${m.by}さんが「${m.org}」の削除を申請しました。`,
         `${moment(m.at, 'ja')}に、サイト・素材・フォームの受信内容・メンバー・監査履歴を含む、すべてのデータを削除します。それまでの間、管理画面は閲覧だけになり、公開サイトは止まります。`,
         `必要なデータは、削除の前に組織の設定の画面から書き出せます。削除は、所有者が同じ画面で取り消せます。\n${m.url}`,
         '心当たりがない場合は、すぐに取り消して、お問い合わせください。',
@@ -320,7 +320,7 @@ const MAILS = {
     ja: (m) => ({
       subject: '組織の削除を取り消しました',
       text: [
-        `${m.by} さんが「${m.org}」の削除を取り消しました。`,
+        `${m.by}さんが「${m.org}」の削除を取り消しました。`,
         `編集できる状態に戻り、公開サイトの表示を再開しました。\n${m.url}`,
       ],
     }),
@@ -369,7 +369,7 @@ const MAILS = {
       subject: '組織を削除しました',
       text: [
         `申請のとおり、${moment(m.at, 'ja')}に「${m.org}」のデータを削除しました。`,
-        `削除したもの：サイト ${m.sites} 件、素材 ${m.assets} 件、メンバー、招待、監査履歴、契約の記録`,
+        `削除したもの：サイト${m.sites}件、素材${m.assets}件、メンバー、招待、監査履歴、契約の記録`,
         'あなたのアカウントと、ほかの組織のデータはそのまま残ります。バックアップに残るデータは、保存期間の後に自動で消えます。',
       ],
     }),
@@ -393,9 +393,9 @@ const MAILS = {
 
   'extension.approved': define<{ name: string; version: string; note: string | null }>({
     ja: (m) => ({
-      subject: `拡張「${m.name}」${m.version} が承認されました`,
+      subject: `拡張「${m.name}」${m.version}が承認されました`,
       text: [
-        `拡張「${m.name}」の版 ${m.version} を承認し、カタログに載せました。どの組織でも導入・更新できます。`,
+        `拡張「${m.name}」の版${m.version}を承認し、カタログに載せました。どの組織でも導入・更新できます。`,
         m.note && `審査の担当者から：\n${m.note}`,
       ],
     }),
@@ -417,9 +417,9 @@ const MAILS = {
 
   'extension.rejected': define<{ name: string; version: string; note: string | null }>({
     ja: (m) => ({
-      subject: `拡張「${m.name}」${m.version} は承認されませんでした`,
+      subject: `拡張「${m.name}」${m.version}は承認されませんでした`,
       text: [
-        `拡張「${m.name}」の版 ${m.version} を審査しました。このままではカタログに載せられません。`,
+        `拡張「${m.name}」の版${m.version}を審査しました。このままではカタログに載せられません。`,
         m.note && `理由：\n${m.note}`,
         '直してから、新しい版として提出してください。',
       ],
@@ -446,7 +446,7 @@ const MAILS = {
     ja: (m) => ({
       subject: `拡張「${m.name}」を停止しました`,
       text: [
-        `拡張「${m.name}」の版 ${m.version} を停止しました。公開ページのこの拡張の部品は、代わりの表示になっています。`,
+        `拡張「${m.name}」の版${m.version}を停止しました。公開ページのこの拡張の部品は、代わりの表示になっています。`,
         `理由：\n${m.reason}`,
         `使っているサイト：${m.sites.join('、')}`,
         'サイトの「拡張」の画面で、動く版に変えてください。',
@@ -474,9 +474,9 @@ const MAILS = {
 
   'extension.stopped.developer': define<{ name: string; version: string; reason: string }>({
     ja: (m) => ({
-      subject: `あなたの拡張「${m.name}」${m.version} を停止しました`,
+      subject: `あなたの拡張「${m.name}」${m.version}を停止しました`,
       text: [
-        `拡張「${m.name}」の版 ${m.version} を停止しました。使っているサイトでも動きません。`,
+        `拡張「${m.name}」の版${m.version}を停止しました。使っているサイトでも動きません。`,
         `理由：\n${m.reason}`,
         '直してから、新しい版として提出してください。',
       ],
@@ -525,7 +525,7 @@ export function memberMail<K extends Kind>(
 }
 
 const frame = (locale: UiLocale, name: string, text: Paragraphs) =>
-  [{ ja: `${name} 様`, en: `Hello ${name},`, ko: `${name} 님` }[locale], ...text]
+  [{ ja: `${name}様`, en: `Hello ${name},`, ko: `${name} 님` }[locale], ...text]
     .filter(Boolean)
     .join('\n\n') + `\n${mailSign}`;
 

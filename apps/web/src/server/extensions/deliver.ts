@@ -165,7 +165,7 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
       const isDeleted = delivery.eventType === 'installation.deleted';
       if (!inst && !isDeleted) return skip('uninstalled', '拡張は削除されました');
       if (version.status === 'suspended')
-        return skip('version_suspended', `版 ${version.version} は運営者により停止されています`);
+        return skip('version_suspended', `版${version.version}は運営者により停止されています`);
       // 導入の状態の知らせ（installation.*）は無効の間も送る（拡張が導入の状態を正しく持てるように）。
       // サイトのイベントは無効の間は送らない
       const isSiteEvent =
@@ -186,7 +186,7 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
       if (isSiteEvent) {
         const need = delivery.eventType === 'form.submitted' ? 'forms.read' : 'site.read';
         if (!inst!.permissions.includes(need))
-          return skip('permission_revoked', `${need} の権限が許可されていません`);
+          return skip('permission_revoked', `${need}の権限が許可されていません`);
         const built = await withOrg(db, orgId, async (tx) => {
           if (delivery.eventType === 'form.submitted') {
             const [s] = await tx
@@ -304,7 +304,7 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
       const retryable = res.status >= 500 || res.status === 408 || res.status === 429;
       return fail(
         'http_error',
-        `${target}が ${res.status} を返しました${res.body ? `：${res.body.slice(0, 200)}` : ''}`,
+        `${target}が${res.status}を返しました${res.body ? `：${res.body.slice(0, 200)}` : ''}`,
         retryable,
         res.status,
       );

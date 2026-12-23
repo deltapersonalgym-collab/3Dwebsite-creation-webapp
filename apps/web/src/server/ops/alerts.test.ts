@@ -107,7 +107,7 @@ describe('運営者への障害の知らせ（M10）', () => {
 
     expect(await deliver(alerts[0]!)).toEqual({ notified: 1 });
     const [mail] = await opsMails('ops.ai.unavailable');
-    expect(mail?.subject).toBe('［運営・障害］推論サーバーに接続できず、AI の依頼が失敗しています');
+    expect(mail?.subject).toBe('［運営・障害］推論サーバーに接続できず、AIの依頼が失敗しています');
     expect(mail?.bodyText).toContain(
       '手動の編集・公開・公開サイト・問い合わせの受付は影響を受けません',
     );

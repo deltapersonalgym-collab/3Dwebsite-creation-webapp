@@ -66,7 +66,7 @@ export async function receiveInquiry(
     throw new AppError(
       400,
       'inquiry_html',
-      'HTML のタグは送信できません。タグを取り除いて、もう一度送信してください',
+      'HTMLのタグは送信できません。タグを取り除いて、もう一度送信してください',
     );
   const now = opts.now ?? new Date();
   const purgeAfter = new Date(
@@ -89,7 +89,7 @@ export async function receiveInquiry(
     const notified = await notifyOperators(
       tx,
       'sales.inquiry',
-      'Enterprise の相談が届きました',
+      'Enterpriseの相談が届きました',
       `内容は運営の画面で確認してください：${link}`,
     );
     log.info('sales.inquiry_received', { inquiryId: inquiry.id });

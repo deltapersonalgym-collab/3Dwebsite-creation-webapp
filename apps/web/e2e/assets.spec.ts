@@ -175,10 +175,10 @@ test('details save themselves, show where the file is used, and take new version
     .getByLabel('差し替える')
     .last()
     .setInputFiles({ ...(await png('front-2.png', '#7b5a48')) });
-  await expect(panel).toContainText('版 2');
+  await expect(panel).toContainText('版2');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    panel.getByRole('link', { name: '版 1 をダウンロード' }).click(),
+    panel.getByRole('link', { name: '版1をダウンロード' }).click(),
   ]);
   const chunks: Buffer[] = [];
   for await (const c of await download.createReadStream()) chunks.push(c as Buffer);

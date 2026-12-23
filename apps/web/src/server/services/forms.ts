@@ -262,7 +262,7 @@ export async function updateFormSettings(
   if (input.webhookUrl) {
     const webhookUrl = input.webhookUrl;
     const problem = webhookUrlProblem(webhookUrl);
-    if (problem) throw new AppError(400, 'webhook_url_invalid', `CRM 連携の URL：${problem}`);
+    if (problem) throw new AppError(400, 'webhook_url_invalid', `CRM連携のURL：${problem}`);
   }
   return inOrg(ctx, async (tx) => {
     const site = await lockSite(tx, ctx, siteId);
@@ -289,7 +289,7 @@ export async function updateFormSettings(
         throw new AppError(
           400,
           'asset_not_document',
-          '資料には文書（PDF など）の素材を選んでください',
+          '資料には文書（PDFなど）の素材を選んでください',
         );
       const prev = before?.documents[sectionId];
       documents[sectionId] = {
@@ -336,7 +336,7 @@ export async function updateFormSettings(
         .update(formDeliveries)
         .set({
           status: 'skipped',
-          lastError: { code: 'webhook_not_set', message: 'CRM 連携が設定されていません' },
+          lastError: { code: 'webhook_not_set', message: 'CRM連携が設定されていません' },
           updatedAt: new Date(),
         })
         .where(and(eq(formDeliveries.siteId, siteId), heldForCrm));
@@ -507,8 +507,7 @@ export async function rotateWebhookSecret(
   return inOrg(ctx, async (tx) => {
     await lockSite(tx, ctx, siteId);
     const row = await loadSettings(tx, ctx.orgId, siteId);
-    if (!row?.webhookUrl)
-      throw new AppError(409, 'webhook_not_set', 'CRM 連携が設定されていません');
+    if (!row?.webhookUrl) throw new AppError(409, 'webhook_not_set', 'CRM連携が設定されていません');
     const webhookSecret = newSigningSecret();
     await tx
       .update(siteFormSettings)
@@ -542,8 +541,7 @@ export async function setWebhookPaused(
   return inOrg(ctx, async (tx) => {
     await lockSite(tx, ctx, siteId);
     const row = await loadSettings(tx, ctx.orgId, siteId);
-    if (!row?.webhookUrl)
-      throw new AppError(409, 'webhook_not_set', 'CRM 連携が設定されていません');
+    if (!row?.webhookUrl) throw new AppError(409, 'webhook_not_set', 'CRM連携が設定されていません');
     await tx
       .update(siteFormSettings)
       .set({ webhookPaused: paused, updatedBy: ctx.userId, updatedAt: new Date() })
@@ -724,7 +722,7 @@ export async function retryDelivery(
       throw new AppError(409, 'delivery_not_failed', 'この配送は送り直せる状態ではありません');
     const settings = await loadSettings(tx, ctx.orgId, siteId);
     if (row.d.channel === 'webhook' && settings?.webhookPaused)
-      throw new AppError(409, 'webhook_paused', 'CRM 連携は一時停止中です。再開すると送ります');
+      throw new AppError(409, 'webhook_paused', 'CRM連携は一時停止中です。再開すると送ります');
     // メールは新しい送信として作り直す（前回の送信記録は残る）
     if (row.d.channel !== 'webhook')
       await tx

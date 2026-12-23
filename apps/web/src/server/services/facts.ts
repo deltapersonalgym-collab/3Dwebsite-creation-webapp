@@ -23,7 +23,7 @@ export const FactKey = z
   .string()
   .regex(
     /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){0,5}$/,
-    'キーは半角英小文字・数字・_ をドットで区切ります（例 product.r1.power）',
+    'キーは半角英小文字・数字・_ をドットで区切ります（例：product.r1.power）',
   )
   .max(120);
 

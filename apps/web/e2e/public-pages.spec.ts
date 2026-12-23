@@ -146,7 +146,7 @@ test('a yearly plan chosen on the pricing page is bought right after sign-up', a
   await expect(page.getByRole('radio', { name: '年払い' })).toBeChecked();
   const chosen = page.getByTestId('plan-personal');
   await expect(chosen).toBeInViewport();
-  await chosen.getByRole('button', { name: 'Personal を申し込む' }).click();
+  await chosen.getByRole('button', { name: 'Personalを申し込む' }).click();
   await page.waitForURL(/\/checkout\/cs_test_/);
   await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
   await expect(page.getByTestId('billing-plan')).toHaveText('Personal（年払い）');

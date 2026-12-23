@@ -5,8 +5,8 @@ export const canvas = defineMessages({
   ja: {
     save: {
       saved: '保存済み',
-      at: '最終保存：{when}（版 {number}）',
-      version: '版 {number}',
+      at: '最終保存：{when}（版{number}）',
+      version: '版{number}',
       state: {
         saving: '保存中…',
         offline: 'オフライン。再接続を待っています',
@@ -19,9 +19,9 @@ export const canvas = defineMessages({
       refused: '実行できませんでした。{reason}',
       merged: '最新の内容に重ねて保存しました',
       mergedPartly: '自分の変更の一部は、反映する場所がなくなったため適用できませんでした。',
-      reloaded: '最新の版（版 {number}）を読み込みました',
-      undone: '版 {number} の変更を取り消しました',
-      restored: '版 {number} を復元しました',
+      reloaded: '最新の版（版{number}）を読み込みました',
+      undone: '版{number}の変更を取り消しました',
+      restored: '版{number}を復元しました',
       nothingToUndo: '取り消せる変更はありません',
       unsaved:
         '保存が終わっていない変更があります。保存済みになってから、もう一度実行してください。',
@@ -82,7 +82,7 @@ export const canvas = defineMessages({
       phoneOrder: 'スマホの並びだけが変わります',
       prevStep: '前の段階',
       nextStep: '次の段階',
-      step: '段階 {n}／{total}',
+      step: '段階{n}／{total}',
     },
     tool: {
       modes: 'つかんだときの動き',

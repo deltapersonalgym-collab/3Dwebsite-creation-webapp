@@ -64,13 +64,13 @@ function VersionRow({
 }: { ext: ReviewExtension; v: ReviewVersion } & Actions) {
   const [note, setNote] = useState('');
   const s = VERSION_STATUS[v.status];
-  const label = `${ext.name} 版 ${v.version}`;
+  const label = `「${ext.name}」の版${v.version}`;
 
   async function suspend() {
     let installations = 0;
     const done = await ask({
       title: `${label}を停止しますか？`,
-      text: `導入している${v.installs}サイトで、ブロックが代わりの表示になり、イベントと API が止まります。停止はあとで解除できます。`,
+      text: `導入している${v.installs}サイトで、ブロックが代わりの表示になり、イベントとAPIが止まります。停止はあとで解除できます。`,
       action: '停止する',
       danger: true,
       run: async () => {
@@ -84,7 +84,7 @@ function VersionRow({
     if (!done) return;
     await act(async () => {
       await reload();
-      return `${label}を停止しました（導入先 ${installations} サイト。導入先と開発者に通知します）`;
+      return `${label}を停止しました（導入先${installations}サイト。導入先と開発者に通知します）`;
     });
   }
 
@@ -102,7 +102,7 @@ function VersionRow({
       </div>
       {v.unreadable && (
         <div role="alert" className="adm-alert adm-alert--error">
-          保存されている manifest を読めません。承認はできません（停止はできます）。
+          保存されているmanifestを読めません。承認はできません（停止はできます）。
         </div>
       )}
       {!v.unreadable && (
@@ -130,7 +130,7 @@ function VersionRow({
         </Rows>
       )}
       <details className="adm-fold">
-        <summary>manifest を見る</summary>
+        <summary>manifestを見る</summary>
         <pre className="ops-manifest">{JSON.stringify(v.manifest, null, 2)}</pre>
       </details>
       {v.status === 'submitted' && (

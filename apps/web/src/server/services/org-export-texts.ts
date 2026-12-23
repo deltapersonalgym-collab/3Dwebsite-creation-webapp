@@ -27,16 +27,16 @@ const TEXTS: Record<UiLocale, Texts> = {
   ja: {
     title: (org, at) => `「${org}」のデータの書き出し（${at}）`,
     parts: (n) =>
-      `${n} つの ZIP のうちの1つ目です。目録（manifest.json）に、すべてのファイルと、入っている ZIP の番号があります。`,
+      `${n}つのZIPのうちの1つ目です。目録（manifest.json）に、すべてのファイルと、入っているZIPの番号があります。`,
     files: {
       'organization.json': '組織・メンバー・招待中・契約の状態',
       'sites/<site>/site.json': 'サイトの設定・独自ドメイン・公開の履歴',
-      'sites/<site>/revisions/': '各版の設計データ（JSON）。一覧は revisions.json',
+      'sites/<site>/revisions/': '各版の設計データ（JSON）。一覧はrevisions.json',
       'sites/<site>/business-facts.json': '事業情報',
       'sites/<site>/reviews.json': '公開の承認の履歴',
       'sites/<site>/form-settings.json': 'フォームの通知先・CRM・送る資料（設定したサイトだけ）',
       'sites/<site>/form-submissions.*': 'フォームの受信内容。個人情報を含みます',
-      'assets/': '素材のファイル（今の版）。権利と出典は assets.json',
+      'assets/': '素材のファイル（今の版）。権利と出典はassets.json',
       'audit-events.jsonl': '監査履歴（1行に1件）',
     },
     columns: ['受信日時', 'フォーム', '目的', 'ページ', '言語', '内容'],

@@ -19,6 +19,40 @@ export function readTables(font: Buffer): Table[] {
   });
 }
 
+/** A font file with these tables, in this order. The first bytes come from the font they are from. */
+export function fontOf(font: Buffer, tables: Table[]): Buffer {
+  const head = tables.find((t) => t.tag === 'head')!;
+  head.data.writeUInt32BE(0, 8);
+  const start = 12 + tables.length * 16;
+  const directory = Buffer.alloc(start);
+  font.copy(directory, 0, 0, 12);
+  let at = start;
+  const parts: Buffer[] = [directory];
+  tables.forEach(({ tag, data }, i) => {
+    const record = 12 + i * 16;
+    directory.write(tag, record, 'latin1');
+    directory.writeUInt32BE(checksum(data), record + 4);
+    directory.writeUInt32BE(at, record + 8);
+    directory.writeUInt32BE(data.length, record + 12);
+    const padded = pad(data);
+    parts.push(padded);
+    at += padded.length;
+  });
+  const file = Buffer.concat(parts);
+  const offset = file.indexOf(pad(head.data), start);
+  file.writeUInt32BE((0xb1b0afba - checksum(file)) >>> 0, offset + 8);
+  return file;
+}
+
+const pad = (data: Buffer) => Buffer.concat([data, Buffer.alloc((4 - (data.length % 4)) % 4)]);
+
+function checksum(data: Buffer): number {
+  const all = pad(data);
+  let sum = 0;
+  for (let i = 0; i < all.length; i += 4) sum = (sum + all.readUInt32BE(i)) >>> 0;
+  return sum;
+}
+
 /** One table of a font, without a copy. */
 function findTable(font: Buffer, tag: string): Buffer | undefined {
   for (let at = 12; at < 12 + font.readUInt16BE(4) * 16; at += 16)
@@ -82,6 +116,30 @@ export function glyphsOf(font: Buffer): Map<number, number> {
     }
   }
   return glyphs;
+}
+
+/** Gives characters another width, in em. Their drawings stay where they are. */
+export function withWidths(font: Buffer, widths: Record<string, number>): Buffer {
+  const tables = readTables(font);
+  const table = (tag: string) => tables.find((t) => t.tag === tag)!;
+  const [head, maxp, hhea, hmtx] = ['head', 'maxp', 'hhea', 'hmtx'].map(table) as Table[];
+  const count = maxp!.data.readUInt16BE(4);
+  // The glyphs at the end share one width. Here every glyph gets its own
+  const own = hhea!.data.readUInt16BE(34);
+  const all = Buffer.alloc(count * 4);
+  hmtx!.data.copy(all, 0, 0, own * 4);
+  for (let glyph = own; glyph < count; glyph++) {
+    all.writeUInt16BE(hmtx!.data.readUInt16BE((own - 1) * 4), glyph * 4);
+    all.writeInt16BE(hmtx!.data.readInt16BE(own * 4 + (glyph - own) * 2), glyph * 4 + 2);
+  }
+  const glyphs = glyphsOf(font);
+  for (const [letter, width] of Object.entries(widths)) {
+    const glyph = glyphs.get(letter.codePointAt(0)!);
+    if (glyph) all.writeUInt16BE(Math.round(width * head!.data.readUInt16BE(18)), glyph * 4);
+  }
+  hmtx!.data = all;
+  hhea!.data.writeUInt16BE(count, 34);
+  return fontOf(font, tables);
 }
 
 /** Average width of the letters of a text, in em. */

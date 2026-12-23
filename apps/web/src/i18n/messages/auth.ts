@@ -33,7 +33,7 @@ export const auth = defineMessages({
       title: 'パスワードの再設定',
       submit: '再設定メールを送る',
       email: '登録したメールアドレス',
-      sent: '{email} の登録があれば、再設定用のメールを送りました。メールのURLは1時間有効です。',
+      sent: '{email}の登録があれば、再設定用のメールを送りました。メールのURLは1時間有効です。',
       sentTitle: 'メールを確認してください',
       again: '別のアドレスで送り直す',
       backToLogin: 'ログインに戻る',
@@ -60,7 +60,7 @@ export const auth = defineMessages({
     },
     invite: {
       title: '{org}への招待',
-      joinAs: '役割は「{role}」です。{email} のアカウントで参加します。',
+      joinAs: '役割は「{role}」です。{email}のアカウントで参加します。',
       submit: '参加する',
       invalid: 'この招待は使えません',
       invalidLead:
@@ -68,22 +68,22 @@ export const auth = defineMessages({
       toApp: '管理画面を開く',
       otherAccount: '別のアドレスへの招待です',
       otherAccountLead:
-        'いまは {email} でログインしています。招待メールが届いたアドレスのアカウントでログインし直してください。',
+        'いまは{email}でログインしています。招待メールが届いたアドレスのアカウントでログインし直してください。',
       switchAccount: 'ログアウトしてログインし直す',
     },
     notify: {
       title: 'フォームの通知',
       ask: 'フォームの通知を受け取りますか？',
       askLead:
-        '{org} が、サイトのフォームに届いた内容を {email} に知らせるように設定しました。通知には、送信した人の名前や連絡先が含まれます。',
+        '{org}が、サイトのフォームに届いた内容を{email}に知らせるように設定しました。通知には、送信した人の名前や連絡先が含まれます。',
       receive: '受け取る',
       refuse: '受け取らない',
       receiving: '通知を受け取っています',
       receivingLead:
-        '{org} のサイトのフォームに届いた内容を {email} に送ります。やめるときは、通知メールの最後のリンクからこのページを開いてください。',
+        '{org}のサイトのフォームに届いた内容を{email}に送ります。やめるときは、通知メールの最後のリンクからこのページを開いてください。',
       stop: '受け取りをやめる',
       stopped: '通知は届きません',
-      stoppedLead: '{org} のサイトのフォームに届いた内容は、{email} に送りません。',
+      stoppedLead: '{org}のサイトのフォームに届いた内容は、{email}に送りません。',
       unusable: 'このリンクは使えません',
       unusableLead:
         'アドレスが通知先から外されたか、リンクの一部が欠けています。外されている場合、通知は届きません。',

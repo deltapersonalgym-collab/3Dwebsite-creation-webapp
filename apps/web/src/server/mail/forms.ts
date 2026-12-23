@@ -22,8 +22,8 @@ export function notificationAddressMail(locale: UiLocale, org: string, url: stri
       };
     default:
       return {
-        subject: `${org} のフォームの通知を受け取りますか`,
-        text: `${org} が、サイトのフォームに届いた内容を、このメールアドレスに知らせるように設定しました。\n次のページで「受け取る」を選ぶと、通知が届くようになります。選ぶまでは、何も送りません。\n${url}\n\n心当たりがない場合は、このメールを破棄してください。「受け取らない」を選ぶと、${org} から同じ確認が届くこともなくなります。\n${mailSign}`,
+        subject: `${org}のフォームの通知を受け取りますか`,
+        text: `${org}が、サイトのフォームに届いた内容を、このメールアドレスに知らせるように設定しました。\n次のページで「受け取る」を選ぶと、通知が届くようになります。選ぶまでは、何も送りません。\n${url}\n\n心当たりがない場合は、このメールを破棄してください。「受け取らない」を選ぶと、${org}から同じ確認が届くこともなくなります。\n${mailSign}`,
       };
   }
 }
@@ -126,7 +126,7 @@ export function formNotifyMail(locale: UiLocale, m: FormMessage): MailText {
       return {
         subject: `【${site}】${what}がありました${named(what, '：')}`,
         text: lines(
-          `${site} の公開ページから${what}がありました。`,
+          `${site}の公開ページから${what}がありました。`,
           '',
           `フォーム：${heading}（${m.page}）`,
           `受付日時：${received}`,
@@ -136,7 +136,7 @@ export function formNotifyMail(locale: UiLocale, m: FormMessage): MailText {
           '--- 送信内容 ---',
           ...content('（未入力）', '：'),
           '',
-          m.replyTo && `このメールに返信すると、${m.replyTo} に届きます。`,
+          m.replyTo && `このメールに返信すると、${m.replyTo}に届きます。`,
           m.inbox && `受信一覧：${m.inbox}`,
           `通知の受け取りをやめる：${m.stop}`,
         ),
@@ -167,7 +167,7 @@ export function formDocumentMail(
     default:
       return {
         subject: `【${site}】資料をお送りします`,
-        text: `${site} の資料請求を受け付けました。ありがとうございます。\n\n下記のリンクから資料をダウンロードできます（${days}日間有効）。\n${url}\n\nこのメールに心当たりがない場合は、お手数ですが破棄してください。`,
+        text: `${site}の資料請求を受け付けました。ありがとうございます。\n\n下記のリンクから資料をダウンロードできます（${days}日間有効）。\n${url}\n\nこのメールに心当たりがない場合は、お手数ですが破棄してください。`,
       };
   }
 }

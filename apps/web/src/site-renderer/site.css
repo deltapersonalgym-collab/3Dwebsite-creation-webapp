@@ -21,6 +21,8 @@
   line-break: strict;
   overflow-wrap: anywhere;
   word-break: normal;
+  /* The gap between Japanese and Latin letters, also where nobody has typed a space */
+  text-autospace: normal;
   -webkit-font-smoothing: antialiased;
   --site-line: color-mix(in srgb, var(--site-text) 14%, transparent);
   --site-pad: 32px;

@@ -42,7 +42,7 @@ const nameText = (max: number, missing: string) =>
     .min(1, missing)
     .max(max)
     .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, '名前に改行や制御文字は使えません')
-    .refine((v) => !v.includes('://'), '名前に URL は使えません');
+    .refine((v) => !v.includes('://'), '名前にURLは使えません');
 export const DisplayName = nameText(80, '名前を入力してください');
 export const OrgName = nameText(100, '組織名を入力してください');
 

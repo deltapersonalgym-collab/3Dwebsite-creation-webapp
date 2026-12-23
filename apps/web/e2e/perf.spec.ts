@@ -58,7 +58,7 @@ const CONDITIONS = {
     uploadKbps: 675,
   },
   cpuSlowdown: 4,
-  cache: '毎回新しいブラウザの文脈（キャッシュ・Cookie なし）',
+  cache: '毎回新しいブラウザの文脈（キャッシュ・Cookieなし）',
   wait: '読み込みの完了の後、通信が2秒止まるまで（最大90秒）',
 };
 
@@ -155,7 +155,7 @@ test.beforeAll(async ({ playwright }, testInfo) => {
     buildTestGlb({ shape: 'torus', segments: [64, 256], color: [0.3, 0.5, 0.8] }),
   );
   results.assets = {
-    photo: '1200×900 JPEG 約190KB ×2',
+    photo: '1200×900 JPEG約190KB ×2',
     productModel: '約1.3MB（7.4万三角形・アニメーション付き）',
     explainerModel: '約0.6MB（3.3万三角形）',
   };
@@ -218,8 +218,8 @@ test.beforeAll(async ({ playwright }, testInfo) => {
       baseURL,
       extraHTTPHeaders: { 'x-forwarded-for': `203.0.113.${40 + n}` },
     });
-    const { org: aiOrg } = await apiSignUp(req, `AI の編集（並行）${n}`);
-    const s = await SiteApi.create(req, aiOrg.id, `AI の編集（並行）${n} ${rand()}`);
+    const { org: aiOrg } = await apiSignUp(req, `AIの編集（並行）${n}`);
+    const s = await SiteApi.create(req, aiOrg.id, `AIの編集（並行）${n} ${rand()}`);
     const prod = createPage({ title: '製品', slug: 'product', kind: 'product' });
     await s.edit([
       { op: 'add_page', page: prod },
@@ -321,7 +321,7 @@ function representativeOps(
           eyebrow: '法人向け・全国対応',
           heading: d.label.replace(/（.+）/, ''),
           subheading:
-            '現場の課題に合わせて、製品の選定から設置・保守まで一貫して担当します。3D で実物の大きさと仕組みを確かめてから、ご相談いただけます。',
+            '現場の課題に合わせて、製品の選定から設置・保守まで一貫して担当します。3Dで実物の大きさと仕組みを確かめてから、ご相談いただけます。',
           primaryCta: { label: '無料で相談する', action: toContact },
           secondaryCta: {
             label: '資料を請求',
@@ -622,8 +622,8 @@ async function measureAll(browser: Browser, phase: string) {
 
 function expectTargets(phase: Record<string, { summary: ReturnType<typeof summarize> }>) {
   for (const [key, { summary }] of Object.entries(phase)) {
-    expect(summary.lcpMedianMs, `${key} の LCP（中央値）`).toBeLessThanOrEqual(2500);
-    expect(summary.clsMedian, `${key} の CLS（中央値）`).toBeLessThanOrEqual(0.1);
+    expect(summary.lcpMedianMs, `${key}のLCP（中央値）`).toBeLessThanOrEqual(2500);
+    expect(summary.clsMedian, `${key}のCLS（中央値）`).toBeLessThanOrEqual(0.1);
   }
 }
 
@@ -808,7 +808,7 @@ test('代表3サイトをモバイル条件で各5回計測する（LCP・CLS �
     runs: RUNS,
     browser: `Chromium ${browser.version()}`,
     server:
-      'pnpm build の本番ビルド（Next standalone・ワーカー）を手元で起動。TLS・CDN なし（遅延は上の抑制で付ける）',
+      'pnpm buildの本番ビルド（Next standalone・ワーカー）を手元で起動。TLS・CDNなし（遅延は上の抑制で付ける）',
     commit: gitHead(),
     measuredAt: new Date().toISOString(),
   };
@@ -998,14 +998,14 @@ function gitHead() {
 }
 
 function markdown() {
-  const lines: string[] = ['# R11 性能の計測結果', ''];
+  const lines: string[] = ['# R11性能の計測結果', ''];
   const c = results.conditions as Record<string, unknown> | undefined;
   if (c) lines.push('```json', JSON.stringify(c, null, 2), '```', '');
   const table = (title: string, phase: unknown) => {
     if (!phase) return;
     lines.push(`## ${title}`, '');
     lines.push(
-      '| サイト | LCP 中央値 | CLS 中央値 | FCP 中央値 | TTFB 中央値 | 3D 表示まで（中央値） | 転送量（中央値） | LCP の要素 | 各回の LCP（ms） | 各回の CLS |',
+      '| サイト | LCP中央値 | CLS中央値 | FCP中央値 | TTFB中央値 | 3D表示まで（中央値） | 転送量（中央値） | LCPの要素 | 各回のLCP（ms） | 各回のCLS |',
       '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     );
     for (const s of sites) {
@@ -1025,7 +1025,7 @@ function markdown() {
     lines.push('');
   };
   table('1. 単独（各5回）', results.base);
-  table('2. 公開閲覧と AI の編集を並行（各5回）', results.loadMeasure);
+  table('2. 公開閲覧とAIの編集を並行（各5回）', results.loadMeasure);
   if (results.load)
     lines.push('並行の負荷：', '```json', JSON.stringify(results.load, null, 2), '```', '');
   if (results.aiOutage)
@@ -1040,7 +1040,7 @@ function markdown() {
   if (results.assetFailure) {
     lines.push('## 4. 素材の読み込みの失敗', '');
     lines.push(
-      '| サイト | 失敗させたもの | 3D の状態 | LCP | CLS | 失敗した通信 |',
+      '| サイト | 失敗させたもの | 3Dの状態 | LCP | CLS | 失敗した通信 |',
       '| --- | --- | --- | --- | --- | --- |',
     );
     for (const s of sites) {
@@ -1052,7 +1052,7 @@ function markdown() {
       )[s.key];
       if (!a) continue;
       for (const [label, r] of [
-        ['3D モデル', a.glbFailed],
+        ['3Dモデル', a.glbFailed],
         ['素材すべて', a.allAssetsFailed],
       ] as const)
         lines.push(

@@ -1,4 +1,4 @@
-import { readTables } from './sfnt';
+import { fontOf, readTables } from './sfnt';
 
 /**
  * Gives a font file names of its own.
@@ -25,30 +25,10 @@ export function renameFont(
 ): Buffer {
   const tables = readTables(font);
   const name = tables.find((t) => t.tag === 'name');
-  const head = tables.find((t) => t.tag === 'head');
-  if (!name || !head) throw new Error('Not a TrueType or OpenType file');
+  if (!name || !tables.some((t) => t.tag === 'head'))
+    throw new Error('Not a TrueType or OpenType file');
   name.data = names(name.data, family, licence);
-  head.data.writeUInt32BE(0, 8);
-
-  const start = 12 + tables.length * 16;
-  const directory = Buffer.alloc(start);
-  font.copy(directory, 0, 0, 12);
-  let at = start;
-  const parts: Buffer[] = [directory];
-  tables.forEach(({ tag, data }, i) => {
-    const record = 12 + i * 16;
-    directory.write(tag, record, 'latin1');
-    directory.writeUInt32BE(checksum(data), record + 4);
-    directory.writeUInt32BE(at, record + 8);
-    directory.writeUInt32BE(data.length, record + 12);
-    const padded = pad(data);
-    parts.push(padded);
-    at += padded.length;
-  });
-  const file = Buffer.concat(parts);
-  const offset = file.indexOf(pad(head.data), start);
-  file.writeUInt32BE((0xb1b0afba - checksum(file)) >>> 0, offset + 8);
-  return file;
+  return fontOf(font, tables);
 }
 
 /** Every name in a font file, by its number. */
@@ -111,13 +91,4 @@ function names(table: Buffer, family: string, licence?: { text: string; url: str
     at += bytes.length;
   });
   return Buffer.concat([header, ...texts]);
-}
-
-const pad = (data: Buffer) => Buffer.concat([data, Buffer.alloc((4 - (data.length % 4)) % 4)]);
-
-function checksum(data: Buffer): number {
-  const all = pad(data);
-  let sum = 0;
-  for (let i = 0; i < all.length; i += 4) sum = (sum + all.readUInt32BE(i)) >>> 0;
-  return sum;
 }

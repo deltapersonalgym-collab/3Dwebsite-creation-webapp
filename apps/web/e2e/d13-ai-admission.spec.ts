@@ -163,12 +163,12 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
     const baseURL = testInfo.project.use.baseURL!;
     // 本人：無料の組織 A を作り、無料の組織 B も作る
     const me = await api(playwright, baseURL);
-    const { org: a } = await apiSignUp(me, '無料の組織 A', { plan: 'free' });
-    const siteA = await SiteApi.create(me, a.id, '組織 A のサイト');
-    const bRes = await me.post('/api/v1/orgs', { data: { name: '無料の組織 B' } });
+    const { org: a } = await apiSignUp(me, '無料の組織A', { plan: 'free' });
+    const siteA = await SiteApi.create(me, a.id, '組織Aのサイト');
+    const bRes = await me.post('/api/v1/orgs', { data: { name: '無料の組織B' } });
     expect(bRes.status()).toBe(200);
     const b = (await bRes.json()).org as { id: string; slug: string };
-    const siteB = await SiteApi.create(me, b.id, '組織 B のサイト');
+    const siteB = await SiteApi.create(me, b.id, '組織Bのサイト');
     const meUser = (await (await me.get('/api/v1/auth/me')).json()).user as {
       id: string;
       email: string;
@@ -196,7 +196,7 @@ test.describe('無料の枠と組織の上限（日本語・English・한국어�
       c.query(
         `insert into ai_runs (org_id, site_id, kind, status, instruction, request_id, requested_revision_id,
            created_by, cost_micro_yen, charge, simulated, finished_at)
-         select $1, $2, 'edit', 'succeeded', '合成の利用（D-13 の試験）', $3, s.draft_revision_id,
+         select $1, $2, 'edit', 'succeeded', '合成の利用（D-13の試験）', $3, s.draft_revision_id,
            $4, 150000000, 'personal', true, now()
          from sites s where s.id = $2`,
         [a.id, siteA.siteId, rid(), meUser.id],

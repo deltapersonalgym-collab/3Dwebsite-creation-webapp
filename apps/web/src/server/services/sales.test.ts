@@ -89,7 +89,7 @@ describe('an inquiry', () => {
     });
     const [mail, ...more] = await mails();
     expect(more).toEqual([]);
-    expect(mail!.subject).toBe('［運営］Enterprise の相談が届きました');
+    expect(mail!.subject).toBe('［運営］Enterpriseの相談が届きました');
     expect(mail!.bodyText).toContain(`http://127.0.0.1:3999/ops/inquiries?inquiry=${row!.id}`);
     // A name or a text would stay in the mail queue after the inquiry is deleted
     expect(`${mail!.subject}${mail!.bodyText}`).not.toMatch(/相談の会社|花子|hanako|30件/);

@@ -90,7 +90,7 @@ export function runPublishChecks(
       checks.push({
         level: 'error',
         code: 'asset_version_missing',
-        message: `${where}の素材「${entry.asset.name}」の版 ${use.version} がありません`,
+        message: `${where}の素材「${entry.asset.name}」の版${use.version}がありません`,
         ...at,
       });
       continue;

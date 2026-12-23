@@ -19,14 +19,14 @@ export const upgrade = defineMessages({
     },
     loading: 'プランと料金を確かめています…',
     loadFailed: 'プランと料金を読み込めませんでした。「契約・請求」の画面で確かめてください。',
-    ai: '{plan} プランでは、AIを月{yen}円分まで使えます。',
+    ai: '{plan}プランでは、AIを月{yen}円分まで使えます。',
     askOwner:
       '申し込みとプランの変更は、組織の所有者だけが行えます。所有者（{owners}）に依頼してください。',
-    upgraded: 'この組織は、すでに {plan} プランです。もう一度操作してください。',
-    contact: 'Enterprise の上限と料金は、相談のうえで契約ごとに決めます。',
+    upgraded: 'この組織は、すでに{plan}プランです。もう一度操作してください。',
+    contact: 'Enterpriseの上限と料金は、相談のうえで契約ごとに決めます。',
     askSupport: '問い合わせる',
     compare: 'プランを比べる',
-    done: '{plan} プランに変わりました。先ほどの操作を続けられます。',
+    done: '{plan}プランに変わりました。先ほどの操作を続けられます。',
     /** The button next to something that the plan does not include */
     see: '使えるプランを見る',
   },

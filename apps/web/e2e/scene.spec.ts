@@ -491,7 +491,7 @@ test('スタジオで回転を半分にする（対象は回転速度だけ）�
   const newest = page.getByLabel('版の履歴').locator(':scope > li').first();
   await expect(newest).toContainText('「リングライト R1」の3D演出の回転速度を変更');
   await newest.locator('.vx-history__open').click();
-  const changes = newest.getByRole('list', { name: `版 ${before + 1} で変わったところ` });
+  const changes = newest.getByRole('list', { name: `版${before + 1}で変わったところ` });
   await expect(changes.getByRole('listitem')).toHaveCount(1);
   await expect(changes.getByRole('listitem')).toContainText('回転速度');
   await studio.closeSheets();

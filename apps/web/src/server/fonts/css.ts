@@ -44,8 +44,8 @@ export interface FaceFacts {
  * All typefaces stand on the same line: the em square of Japanese and Korean type is 0.88 above the
  * baseline and 0.12 below. So neither another typeface nor the arrival of one moves a line.
  */
-const ABOVE = 0.88;
-const BELOW = 0.12;
+export const ABOVE = 0.88;
+export const BELOW = 0.12;
 
 const percent = (n: number) => `${+(n * 100).toFixed(2)}%`;
 
@@ -111,6 +111,9 @@ const JAPANESE: Ranges = [
 /** On the Korean pages of a Japanese site they come from the Japanese family. */
 const leftOut = (part: Part, page: PageLang): Ranges =>
   page.lang === 'ko' && page.own === 'ja' && part.family.endsWith('-ko') ? JAPANESE : [];
+
+/** Whether a page takes a character from the Latin family of a set. */
+export const isLatinIn = (lang: SiteLang, code: number): boolean => within(LATIN[lang], code);
 
 /** Whether a character may come from this part, if its family has it. */
 export const answersFor = (part: Part, page: PageLang, code: number): boolean =>

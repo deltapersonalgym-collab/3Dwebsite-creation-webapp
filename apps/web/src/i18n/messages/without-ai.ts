@@ -24,7 +24,7 @@ export const WITHOUT_AI = {
   // Drafts can come from another place than the AI here, such as an earlier time with it
   'studio.lang.state.draft': { ja: '未確認の訳', en: 'Not reviewed', ko: '미확인 번역' },
   'panels.languages.draft': {
-    ja: '未確認の訳 {count}',
+    ja: '未確認の訳{count}件',
     en: 'Not reviewed {count}',
     ko: '미확인 번역 {count}',
   },

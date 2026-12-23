@@ -154,8 +154,8 @@ function parseManifestBody(raw: unknown): unknown {
     try {
       return JSON.parse(body.manifest);
     } catch {
-      throw new AppError(422, 'manifest_invalid', 'manifest の JSON の形式が正しくありません', {
-        issues: [{ path: '(全体)', message: 'JSON として読めません' }],
+      throw new AppError(422, 'manifest_invalid', 'manifestのJSONの形式が正しくありません', {
+        issues: [{ path: '(全体)', message: 'JSONとして読めません' }],
       });
     }
   }
@@ -175,7 +175,7 @@ export async function registerExtension(ctx: OrgContext, raw: unknown) {
       tx.select({ id: extensions.id }).from(extensions).where(eq(extensions.slug, manifest.id)),
     );
     if (taken)
-      throw conflict('extension_id_taken', `拡張の id「${manifest.id}」はすでに使われています`);
+      throw conflict('extension_id_taken', `拡張のid「${manifest.id}」はすでに使われています`);
     const [ext] = await tx
       .insert(extensions)
       .values({
@@ -235,7 +235,7 @@ export async function submitExtensionVersion(ctx: OrgContext, extensionId: strin
       throw new AppError(
         422,
         'manifest_id_mismatch',
-        `manifest の id（${manifest.id}）が登録済みの拡張（${ext.slug}）と違います`,
+        `manifestのid（${manifest.id}）が登録済みの拡張（${ext.slug}）と違います`,
       );
     const existing = await tx
       .select({ version: extensionVersions.version })
@@ -245,7 +245,7 @@ export async function submitExtensionVersion(ctx: OrgContext, extensionId: strin
     if (newest && compareVersions(manifest.version, newest.version) <= 0)
       throw conflict(
         'version_not_newer',
-        `版 ${manifest.version} は提出済みの版 ${newest.version} より新しくありません`,
+        `版${manifest.version}は提出済みの版${newest.version}より新しくありません`,
       );
     const [ver] = await tx
       .insert(extensionVersions)
@@ -565,20 +565,19 @@ function officialSettingsProblems(
   const errors: Record<string, string> = {};
   if (builtin === 'ga4') {
     if (!/^G-[A-Z0-9]{4,16}$/.test(String(values.measurementId ?? '')))
-      errors.measurementId = '測定 ID は G- で始まる英大文字と数字です（例 G-ABC123DEF4）';
+      errors.measurementId = '測定IDは、「G-」で始まる英大文字と数字です（例：G-ABC123DEF4）';
   }
   if (builtin === 'hubspot_forms') {
-    if (!/^\d{1,12}$/.test(String(values.portalId ?? '')))
-      errors.portalId = 'ポータル ID は数字です';
+    if (!/^\d{1,12}$/.test(String(values.portalId ?? ''))) errors.portalId = 'ポータルIDは数字です';
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         String(values.formGuid ?? ''),
       )
     )
-      errors.formGuid = 'フォームの ID は 1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f の形です';
+      errors.formGuid = 'フォームのIDは1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6fの形です';
     const map = String(values.fieldMap ?? '').trim();
     if (map && !map.split('\n').every((l) => !l.trim() || /^[\w.-]+\s*=\s*[\w.-]+$/.test(l.trim())))
-      errors.fieldMap = '1行に「項目名=HubSpot の項目名」の形で書いてください';
+      errors.fieldMap = '1行に「項目名=HubSpotの項目名」の形で書いてください';
   }
   if (builtin === 'slack_notify' && secrets.webhookUrl !== undefined) {
     const url = String(secrets.webhookUrl);
@@ -586,7 +585,7 @@ function officialSettingsProblems(
     if (problem) errors.webhookUrl = problem;
     else if (!allowLocalTargets() && !url.startsWith('https://hooks.slack.com/'))
       errors.webhookUrl =
-        'Slack の Incoming Webhook の URL（https://hooks.slack.com/…）を指定してください';
+        'SlackのIncoming WebhookのURL（https://hooks.slack.com/…）を指定してください';
   }
   return errors;
 }
@@ -659,16 +658,16 @@ function usableVersion(vers: ExtensionVersion[], versionId: string): ExtensionVe
   if (v.status === 'suspended')
     throw conflict(
       'version_suspended',
-      `版 ${v.version} は運営者により停止されています。別の版を選んでください`,
+      `版${v.version}は運営者により停止されています。別の版を選んでください`,
     );
   if (v.status !== 'approved')
-    throw conflict('version_not_approved', `版 ${v.version} は審査で承認されていません`);
+    throw conflict('version_not_approved', `版${v.version}は審査で承認されていません`);
   const m = storedManifest(v.manifest);
   if (!isCompatibleEngine(m.engine))
     throw new AppError(
       422,
       'incompatible_engine',
-      `版 ${v.version} はこのプラットフォームの拡張 API と互換ではありません（engine: ${m.engine}）`,
+      `版${v.version}はこのプラットフォームの拡張APIと互換ではありません（engine: ${m.engine}）`,
     );
   return v;
 }
@@ -789,7 +788,7 @@ export async function changeInstallationVersion(
   return inOrg(ctx, async (tx) => {
     const { inst, ext, vers, current } = await loadInstallation(tx, ctx, siteId, installationId);
     if (input.versionId === inst.versionId)
-      throw conflict('same_version', `すでに版 ${current.version} を使っています`);
+      throw conflict('same_version', `すでに版${current.version}を使っています`);
     const target = usableVersion(vers, input.versionId);
     const direction = compareVersions(target.version, current.version) > 0 ? 'update' : 'rollback';
     if (direction === 'update') await enforceFeature(tx, ctx.orgId, 'extensions');

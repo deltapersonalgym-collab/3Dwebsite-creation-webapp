@@ -42,18 +42,18 @@ export const extend = defineMessages({
       },
       /** 流入元の種類（server/analytics/collect.ts の SOURCE_LABELS と同じ日本語） */
       trafficSource: {
-        direct: '直接（ブックマーク・URL の入力など）',
+        direct: '直接（ブックマーク・URLの入力など）',
         search: '検索エンジン',
         social: 'SNS',
-        ai: 'AI アシスタント',
+        ai: 'AIアシスタント',
         referral: 'ほかのサイトのリンク',
         campaign: '広告・メールなど（utm_source）',
         internal: 'サイト内の移動',
       },
       searchResult: {
-        choose: 'Google と接続しました。読み込むプロパティを選んでください',
-        denied: 'Google の同意画面で許可されませんでした',
-        failed: 'Google と接続できませんでした。もう一度お試しください',
+        choose: 'Googleと接続しました。読み込むプロパティを選んでください',
+        denied: 'Googleの同意画面で許可されませんでした',
+        failed: 'Googleと接続できませんでした。もう一度お試しください',
         unavailable: '検索データの接続は現在使えません',
       },
       notice: {
@@ -69,11 +69,11 @@ export const extend = defineMessages({
       period: {
         group: '期間',
         lastDays: '直近{days}日',
-        range: '期間：{start} 〜 {end}（日本時間）',
+        range: '期間：{start}〜{end}（日本時間）',
       },
       analytics: {
         heading: '流入と閲覧',
-        source: '取得元：サイト内計測（Cookie なし）',
+        source: '取得元：サイト内計測（Cookieなし）',
         notConnected: '計測していません。方式を選ぶと、公開ページの計測が始まります。',
         notConnectedReadOnly: '計測していません。始められるのは所有者・管理者です。',
         noData:
@@ -93,7 +93,7 @@ export const extend = defineMessages({
         modeSummary: '計測の方式：{mode}',
         modeTitle: '計測の方式',
         modePrivacy:
-          'どの方式でも Cookie・訪問者の識別子・IP アドレスは保存せず、ブラウザーの「追跡しない」設定（Global Privacy Control・Do Not Track）を尊重します。',
+          'どの方式でもCookie・訪問者の識別子・IPアドレスは保存せず、ブラウザーの「追跡しない」設定（Global Privacy Control・Do Not Track）を尊重します。',
         modeOwnersOnly: '方式を変えられるのは所有者・管理者です。',
       },
       forms: {
@@ -108,8 +108,8 @@ export const extend = defineMessages({
         deliveries: '通知・連携・資料の到達',
         noDestinations: '送り先なし',
         issuesLink: '受信一覧で確認する',
-        failed: '失敗 {count}件',
-        waiting: '送信待ち {count}件',
+        failed: '失敗{count}件',
+        waiting: '送信待ち{count}件',
         colForm: 'フォーム',
       },
       search: {
@@ -117,20 +117,20 @@ export const extend = defineMessages({
         source: '取得元：Google Search Console',
         importedUntil: '{date}まで取り込み済み',
         intro:
-          'Google Search Console と接続すると、検索結果での表示回数・クリック数・検索語を取り込みます。読み取るだけで、書き込みはしません。',
+          'Google Search Consoleと接続すると、検索結果での表示回数・クリック数・検索語を取り込みます。読み取るだけで、書き込みはしません。',
         unavailable: '検索データの接続は、運営者の設定が済むまで使えません。',
-        reconnect: 'Google と接続し直す',
-        connect: 'Google Search Console と接続する',
+        reconnect: 'Googleと接続し直す',
+        connect: 'Google Search Consoleと接続する',
         simulatedConnection: '開発・試験環境のため模擬の接続です',
         chooseProperty:
           '接続した Google アカウントで読めるプロパティです。このサイトのものを選んでください。',
         notChosen: '接続の途中です。所有者・管理者が読み込むプロパティを選ぶと始まります。',
         noProperties:
-          '読めるプロパティがありません。Search Console でサイトの所有確認をしてから接続し直してください。',
+          '読めるプロパティがありません。Search Consoleでサイトの所有確認をしてから接続し直してください。',
         thisSite: 'このサイト',
         otherHost: 'このサイトのホスト名ではありません',
         noDataSynced:
-          'この期間の検索データはありません（最終取り込み：{at}）。Search Console のデータは2〜3日遅れて届きます。',
+          'この期間の検索データはありません（最終取り込み：{at}）。Search Consoleのデータは2〜3日遅れて届きます。',
         importing: '検索データを取り込んでいます。数分かかることがあります。',
         impressions: '表示回数',
         clicks: 'クリック数',
@@ -148,7 +148,7 @@ export const extend = defineMessages({
         lead: 'この期間のデータから見つけた改善点です。順位や問い合わせの数は保証しません。',
         empty: 'この期間のデータから出せる改善案はありません（少ないデータでは案を出しません）。',
         simulated: '模擬データに基づく案',
-        evidence: '根拠（{start} 〜 {end}）',
+        evidence: '根拠（{start}〜{end}）',
         colItem: '項目',
         colValue: '値',
         colSource: '取得元',
@@ -165,32 +165,32 @@ export const extend = defineMessages({
         search_ctr: {
           title: '「{page}」の検索結果での見せ方を見直す',
           reason:
-            '検索結果に {impressions} 回表示され、平均 {position} 位でしたが、クリック率は {ctr} でした。',
+            '検索結果に{impressions}回表示され、平均{position}位でしたが、クリック率は{ctr}でした。',
           outcome:
             '検索した人が、内容（製品名・用途・価格や仕様の有無など）を結果の一覧で判断でき、このページを開く',
         },
         cta_missing: {
           title: '「{page}」に「{form}」へのボタンを加える',
           reason:
-            'サイトの外から {entrances} 回このページに来ていますが、問い合わせや資料請求へ進むボタンがありません。',
+            'サイトの外から{entrances}回このページに来ていますが、問い合わせや資料請求へ進むボタンがありません。',
           outcome: 'このページを読んだ人が「{formPage}」へ進み、フォームを送信する',
         },
         form_fields: {
           title: '「{form}」の入力項目を減らす',
           reason:
-            'フォームのあるページが {pageviews} 回見られ、送信は {submissions} 件（{rate}）でした。任意の項目が {optional} 個あります。',
+            'フォームのあるページが{pageviews}回見られ、送信は{submissions}件（{rate}）でした。任意の項目が{optional}個あります。',
           outcome: '入力の手間が減り、フォームを開いた人が最後まで送信する',
         },
         delivery_failures: {
-          title: '届いていない通知・CRM 連携・資料の送付を確認する',
+          title: '届いていない通知・CRM連携・資料の送付を確認する',
           reason:
-            '期間中の送信 {total} 件のうち {failed} 件が失敗しています。受信内容は残っていますが、担当者・CRM・申込者に届いていません。',
+            '期間中の送信{total}件のうち{failed}件が失敗しています。受信内容は残っていますが、担当者・CRM・申込者に届いていません。',
           outcome: '担当者が問い合わせに漏れなく対応し、資料請求者に資料が届く',
         },
         search_query_gap: {
           title: '検索語「{query}」に答える見出しを用意する',
           reason:
-            '「{query}」で {impressions} 回表示されましたが、この言葉を含むページのタイトル・見出しがありません。',
+            '「{query}」で{impressions}回表示されましたが、この言葉を含むページのタイトル・見出しがありません。',
           outcome: '「{query}」で探している人が、答えのあるページを見つけて開く',
         },
         metric: {
@@ -224,7 +224,7 @@ export const extend = defineMessages({
     },
     extensions: {
       title: '拡張',
-      lead: '外部の事業者が作った機能（予約、カレンダー、計測、CRM 連携など）をサイトに追加します。拡張が使えるのは、同意した権限の範囲のデータだけです。拡張が止まっても、公開ページは代わりの表示で配信を続けます。',
+      lead: '外部の事業者が作った機能（予約、カレンダー、計測、CRM連携など）をサイトに追加します。拡張が使えるのは、同意した権限の範囲のデータだけです。拡張が止まっても、公開ページは代わりの表示で配信を続けます。',
       readOnly: '導入・設定・削除ができるのは所有者・管理者です。',
       /** 拡張に送るイベントの種類 */
       event: {
@@ -294,20 +294,20 @@ export const extend = defineMessages({
         official: '公式',
         versionPrefix: '版 ',
         suspended:
-          'この版は運営者により停止されています。公開ページのブロックは代わりの表示になり、イベント・API は止まっています。',
+          'この版は運営者により停止されています。公開ページのブロックは代わりの表示になり、イベント・APIは止まっています。',
         suspendedWithReason:
-          'この版は運営者により停止されています（理由：{reason}）。公開ページのブロックは代わりの表示になり、イベント・API は止まっています。',
+          'この版は運営者により停止されています（理由：{reason}）。公開ページのブロックは代わりの表示になり、イベント・APIは止まっています。',
         switchToWorking: '動作する版に切り替えてください。',
         delisted: 'この拡張はカタログから外されています。導入済みのサイトでは引き続き使えます。',
         blocks: 'ブロック：{names}（制作スタジオの「拡張のブロックを追加」からページに置けます）',
         granted: '与えている権限（{count}）',
-        updateAvailable: '新しい版 {version} があります',
+        updateAvailable: '新しい版{version}があります',
         updateNeedsPermissions: '（新しい権限を求めます）',
-        reviewUpdate: '版 {version} を確認して更新',
-        switchTitle: '版 {version} に切り替える',
-        switchNote: '今の版 {from} から {to} に切り替えます。設定は引き継ぎます。',
-        updated: '版 {version} に更新しました',
-        rolledBack: '版 {version} に戻しました',
+        reviewUpdate: '版{version}を確認して更新',
+        switchTitle: '版{version}に切り替える',
+        switchNote: '今の版{from}から{to}に切り替えます。設定は引き継ぎます。',
+        updated: '版{version}に更新しました',
+        rolledBack: '版{version}に戻しました',
         settingsSaved: '「{name}」の設定を保存しました',
         saveSettings: '設定を保存',
         disable: '無効にする',
@@ -339,7 +339,7 @@ export const extend = defineMessages({
         empty: '導入した拡張はまだありません。',
       },
       planNote:
-        '拡張の導入と更新には、{plan} プランが必要です。導入済みの拡張は、このまま動きます。',
+        '拡張の導入と更新には、{plan}プランが必要です。導入済みの拡張は、このまま動きます。',
       catalog: {
         region: '拡張のカタログ',
         heading: 'カタログ',
@@ -351,7 +351,7 @@ export const extend = defineMessages({
         installName: '{name}を導入',
         installTitle: '「{name}」を導入する',
         agreeAndInstall: '同意して導入',
-        installed: '「{name}」（版 {version}）を導入しました',
+        installed: '「{name}」（版{version}）を導入しました',
       },
     },
     developer: {
@@ -367,11 +367,11 @@ export const extend = defineMessages({
       /** 入力欄の見本の manifest に入れる名前と説明 */
       sampleName: '営業カレンダー',
       sampleDescription: '営業日と休業日を表示します',
-      issues: 'manifest の問題',
+      issues: 'manifestの問題',
       secret: {
         title: '拡張の秘密鍵',
-        use: 'この画面でだけ表示します。拡張のサーバーの秘密管理機能に保管し、イベントの署名の検証と、API のアクセスの鍵の発行に使います。なくした場合は作り直せます。',
-        user: 'Basic 認証のユーザー名',
+        use: 'この画面でだけ表示します。拡張のサーバーの秘密管理機能に保管し、イベントの署名の検証と、APIのアクセスの鍵の発行に使います。なくした場合は作り直せます。',
+        user: 'Basic認証のユーザー名',
       },
       card: {
         listed: 'カタログに掲載中',
@@ -386,10 +386,10 @@ export const extend = defineMessages({
         incompatible: '非互換（engine {engine}）',
         deliveries: '直近7日のイベントの配送',
         delivered: {
-          sent: '送信済み {count}',
-          failed: '失敗 {count}',
-          waiting: '送信待ち {count}',
-          skipped: '送らず {count}',
+          sent: '送信済み{count}件',
+          failed: '失敗{count}件',
+          waiting: '送信待ち{count}件',
+          skipped: '送信なし{count}件',
         },
         recentErrors: '直近の失敗（{count}）',
         submitNew: '新しい版を提出',
@@ -397,20 +397,20 @@ export const extend = defineMessages({
         regenerateText: '今の鍵はすぐに使えなくなります。拡張のサーバーの設定も変えてください。',
         regenerate: '秘密鍵を作り直す',
         submitForm: '{name}の新しい版を提出',
-        submitted: '版 {version} を審査に出しました',
-        manifestLabel: '新しい版の manifest（JSON）',
-        manifestHelp: 'id は {slug} のまま、version は今より新しい番号にしてください。',
+        submitted: '版{version}を審査に出しました',
+        manifestLabel: '新しい版のmanifest（JSON）',
+        manifestHelp: 'idは{slug}のまま、versionは今より新しい番号にしてください。',
         submit: '審査に出す',
       },
       register: {
         region: '拡張の登録',
         heading: '拡張を登録する',
-        validateBefore: 'manifest は SDK の ',
+        validateBefore: 'manifestはSDKの ',
         validateAfter: ' で先に確かめられます。',
-        api: '拡張の API',
+        api: '拡張のAPI',
         manifestLabel: 'manifest（JSON）',
         submit: '登録して審査に出す',
-        registered: '「{name}」（版 {version}）を登録し、審査に出しました',
+        registered: '「{name}」（版{version}）を登録し、審査に出しました',
       },
     },
     settingsFields: {

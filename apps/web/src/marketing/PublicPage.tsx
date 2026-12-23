@@ -28,11 +28,8 @@ export function PublicPage({
 }) {
   const { locale, path, href, known } = place;
   const { header, footer } = textsOf(locale);
-  preload(HEADLINE_FONTS[locale].url, {
-    as: 'font',
-    type: 'font/woff2',
-    crossOrigin: 'anonymous',
-  });
+  for (const url of HEADLINE_FONTS[locale].urls)
+    preload(url, { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
   const pages = [
     { href: path === '/' ? '#templates' : `${href('/')}#templates`, label: header.templates },
     { href: href('/pricing'), label: header.pricing, current: path === '/pricing' },

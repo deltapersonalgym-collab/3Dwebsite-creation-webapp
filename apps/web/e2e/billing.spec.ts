@@ -179,7 +179,7 @@ async function visit(browser: Browser, url: string) {
 test.describe.serial('契約・請求（R09）', () => {
   test.skip(
     () => test.info().project.name !== 'desktop',
-    '契約の流れは PC で1回通す（画面幅の確認は別の試験）',
+    '契約の流れはPCで1回通す（画面幅の確認は別の試験）',
   );
 
   let owner: Account;
@@ -216,7 +216,7 @@ test.describe.serial('契約・請求（R09）', () => {
     });
 
     await page.goto(`/app/${owner.org.slug}/billing`);
-    await expect(state(page)).toHaveText('Free プラン');
+    await expect(state(page)).toHaveText('Freeプラン');
     const personal = page.getByTestId('plan-personal');
     await expect(personal).toContainText('1,980／月（税込）');
     // 年払いに切り替えると、どのプランも年の料金になる
@@ -228,10 +228,10 @@ test.describe.serial('契約・請求（R09）', () => {
     await expect(personal).toContainText('1,980／月（税込）');
     await snap(page, 'm08-billing-free', { fullPage: true });
 
-    await page.getByRole('button', { name: 'Personal を申し込む' }).click();
+    await page.getByRole('button', { name: 'Personalを申し込む' }).click();
     await page.waitForURL((u) => u.href.startsWith(`${FAKE_STRIPE_URL}/checkout/cs_test_`));
     const first = page.url();
-    await expect(page.getByText('Personal：月額 1,980円（税込）')).toBeVisible();
+    await expect(page.getByText('Personal：月額1,980円（税込）')).toBeVisible();
 
     // 申し込みをやめて戻り、もう一度押しても同じ決済画面（同じ組織から2つ申し込めない）
     await page.getByRole('link', { name: '戻る' }).click();
@@ -239,7 +239,7 @@ test.describe.serial('契約・請求（R09）', () => {
     await expect(
       page.getByRole('status').filter({ hasText: 'お申し込みを中断しました' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Personal を申し込む' }).click();
+    await page.getByRole('button', { name: 'Personalを申し込む' }).click();
     await page.waitForURL(/\/checkout\/cs_test_/);
     expect(page.url()).toBe(first);
 
@@ -296,7 +296,7 @@ test.describe.serial('契約・請求（R09）', () => {
     const req = page.request;
     await page.goto(`/app/${owner.org.slug}/billing`);
     await page.getByRole('radio', { name: '年払い' }).check();
-    const changeTo = page.getByRole('button', { name: 'Team に変更' });
+    const changeTo = page.getByRole('button', { name: 'Teamに変更' });
     const dialog = page.getByRole('dialog', { name: 'Team（年払い）に変更' });
     // 金額を見てからやめると、何も変わらない
     await changeTo.click();
@@ -310,7 +310,7 @@ test.describe.serial('契約・請求（R09）', () => {
     let due = 0;
     try {
       await changeTo.click();
-      await expect(dialog).toContainText('確定すると、すぐに Team（年払い）に変わります。');
+      await expect(dialog).toContainText('確定すると、すぐにTeam（年払い）に変わります。');
       due = await yen(dialog.getByTestId('due-now'));
       // 年の料金から、使っていない Personal の期間の分を引いた額
       expect(due).toBeLessThan(71_760);
@@ -318,7 +318,7 @@ test.describe.serial('契約・請求（R09）', () => {
       await expect(dialog).toContainText('Personal（月払い）の残りの期間の分');
       await snap(page, 'm08-billing-change');
       await dialog
-        .getByRole('button', { name: `￥${due.toLocaleString('ja-JP')} を支払って変更する` })
+        .getByRole('button', { name: `￥${due.toLocaleString('ja-JP')}を支払って変更する` })
         .click();
       await expect(
         page.getByRole('status').filter({ hasText: 'Team（年払い）に変更しました' }),
@@ -357,8 +357,8 @@ test.describe.serial('契約・請求（R09）', () => {
       expect((await createSite(req, owner.org.id, `サイト${n}`)).status()).toBe(200);
     await page.reload();
     const personal = page.getByTestId('plan-personal');
-    await expect(personal).toContainText('サイト 4件（上限 3件）');
-    await expect(personal.getByRole('button', { name: 'Personal に変更' })).toBeDisabled();
+    await expect(personal).toContainText('サイト4件（上限3件）');
+    await expect(personal.getByRole('button', { name: 'Personalに変更' })).toBeDisabled();
     for (const path of ['plan', 'plan/preview']) {
       const down = await req.post(`/api/v1/orgs/${owner.org.id}/billing/${path}`, {
         data: {
@@ -384,7 +384,7 @@ test.describe.serial('契約・請求（R09）', () => {
     await page.getByRole('button', { name: '月払いに変更' }).click();
     const dialog = page.getByRole('dialog', { name: 'Team（月払い）に変更' });
     await expect(dialog.getByTestId('due-now')).toHaveText('￥0');
-    await expect(dialog).toContainText('それまでは Team（年払い）のまま使えます');
+    await expect(dialog).toContainText('それまではTeam（年払い）のまま使えます');
     await expect(dialog).toContainText('に ￥7,980');
     await dialog.getByRole('button', { name: '変更を予約する' }).click();
     await expect(page.getByRole('status').filter({ hasText: '変更を予約しました' })).toBeVisible();
@@ -601,8 +601,8 @@ test.describe.serial('契約・請求（R09）', () => {
       await page.getByRole('button', { name: '期間の終わりで解約する' }).click();
       const dialog = page.getByRole('dialog', { name: '解約の予約' });
       // サイトが多いため Free では続けられない。理由と、利用を終えるとどうなるかを示す
-      await expect(dialog.getByRole('radio', { name: 'Free プランで続ける' })).toBeDisabled();
-      await expect(dialog).toContainText('今の利用量が Free の上限を超えているため、選べません');
+      await expect(dialog.getByRole('radio', { name: 'Freeプランで続ける' })).toBeDisabled();
+      await expect(dialog).toContainText('今の利用量がFreeの上限を超えているため、選べません');
       await expect(dialog.getByRole('radio', { name: '利用を終える' })).toBeChecked();
       await expect(dialog).toContainText('30日後にサイト・素材を削除します');
       return dialog;
@@ -650,7 +650,7 @@ test.describe.serial('契約・請求（R09）', () => {
 
     // 保持期間内に再び申し込めば、公開サイトもそのまま戻る
     await page.getByRole('radio', { name: '月払い' }).check();
-    await page.getByRole('button', { name: 'Personal を申し込む' }).click();
+    await page.getByRole('button', { name: 'Personalを申し込む' }).click();
     await page.waitForURL(/\/checkout\/cs_test_/);
     await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
     await page.waitForURL(new RegExp(`/app/${owner.org.slug}/billing`));
@@ -693,7 +693,7 @@ test.describe.serial('契約・請求（R09）', () => {
       expect(res.status(), await res.text()).toBe(200);
     }
     await page.goto(`/app/${owner.org.slug}`);
-    await page.getByRole('button', { name: `${last.name} の操作` }).click();
+    await page.getByRole('button', { name: `${last.name}の操作` }).click();
     await page.getByRole('menuitem', { name: 'アーカイブ' }).click();
     await expect(page.getByRole('status').filter({ hasText: last.name })).toContainText(
       'をアーカイブしました',
@@ -703,12 +703,12 @@ test.describe.serial('契約・請求（R09）', () => {
     await page.goto(`/app/${owner.org.slug}/billing`);
     await page.getByRole('button', { name: '期間の終わりで解約する' }).click();
     const dialog = page.getByRole('dialog', { name: '解約の予約' });
-    await expect(dialog.getByRole('radio', { name: 'Free プランで続ける' })).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: 'Freeプランで続ける' })).toBeChecked();
     await expect(dialog).toContainText('サイトは公開したままで');
     await dialog.getByRole('button', { name: '解約を予約する' }).click();
     await expect(state(page)).toHaveText('解約の予約中');
     await expect(page.locator('main')).toContainText(
-      'Free プランに移ります。サイトは公開したままです',
+      'Freeプランに移ります。サイトは公開したままです',
     );
     // 契約が終わるまでは有料のプランのまま
     expect((await visit(browser, publicUrl)).text).not.toContain(BADGE);
@@ -733,9 +733,9 @@ test.describe.serial('契約・請求（R09）', () => {
     }
 
     await page.reload();
-    await expect(state(page)).toHaveText('Free プラン');
+    await expect(state(page)).toHaveText('Freeプラン');
     await expect(page.getByTestId('contract-banner')).toHaveCount(0);
-    const over = await createSite(req, owner.org.id, 'Free の2件目');
+    const over = await createSite(req, owner.org.id, 'Freeの2件目');
     expect(over.status()).toBe(402);
     expect((await over.json()).error.code).toBe('plan_limit');
     await expectNoDoubleCharge(ids.customer);
@@ -788,8 +788,8 @@ test('上限に達した操作：その画面から申し込み、戻って続�
 
   // 所有者：何が上限か、どのプランならできるか、いくらか
   await create(page);
-  await expect(sites(page)).toContainText('Free プランで使えるサイトは1件までです');
-  await expect(sites(page)).toContainText('Personal プランで増やせます');
+  await expect(sites(page)).toContainText('Freeプランで使えるサイトは1件までです');
+  await expect(sites(page)).toContainText('Personalプランで増やせます');
   await expect(sites(page)).toContainText('￥1,980／月（税込）');
   await snap(page, 'm08-upgrade-prompt');
   // キーボードで閉じると、元の操作に戻る（入力した内容も残る）
@@ -802,24 +802,24 @@ test('上限に達した操作：その画面から申し込み、戻って続�
   await page.keyboard.press('Enter');
   await sites(page).getByRole('radio', { name: '年払い' }).check();
   await expect(sites(page)).toContainText('￥17,760／年（税込）');
-  await sites(page).getByRole('button', { name: 'Personal を申し込む' }).click();
+  await sites(page).getByRole('button', { name: 'Personalを申し込む' }).click();
   await page.waitForURL(/\/checkout\/cs_test_/);
-  await expect(page.getByText('Personal：年額 17,760円（税込）')).toBeVisible();
+  await expect(page.getByText('Personal：年額17,760円（税込）')).toBeVisible();
   await page.getByRole('link', { name: '戻る' }).click();
   // The same template is open, with what was typed
   const back = `${home}/new?template=shop`;
   await page.waitForURL(back);
   await expect(start(page).getByLabel('サイト名')).toHaveValue('2つ目のサイト');
-  await expect(page.getByText('Personal プランに変わりました')).toHaveCount(0);
+  await expect(page.getByText('Personalプランに変わりました')).toHaveCount(0);
 
   // 支払うと同じ画面に戻り、続けられる
   await submit(page).click();
-  await sites(page).getByRole('button', { name: 'Personal を申し込む' }).click();
+  await sites(page).getByRole('button', { name: 'Personalを申し込む' }).click();
   await page.waitForURL(/\/checkout\/cs_test_/);
   await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
   await page.waitForURL((u) => u.pathname === `${home}/new`);
   await expect(start(page).getByRole('status')).toHaveText(
-    'Personal プランに変わりました。先ほどの操作を続けられます。',
+    'Personalプランに変わりました。先ほどの操作を続けられます。',
   );
   await expect(page).toHaveURL(back);
   await expect(start(page).getByLabel('サイト名')).toHaveValue('2つ目のサイト');
@@ -834,14 +834,14 @@ test('上限に達した操作：その画面から申し込み、戻って続�
     name: '公開の承認を必須にする設定は、今のプランに含まれません',
   });
   await expect(feature).toContainText('￥7,980／月（税込）');
-  await feature.getByRole('button', { name: 'Team に変更' }).click();
+  await feature.getByRole('button', { name: 'Teamに変更' }).click();
   const change = page.getByRole('dialog', { name: 'Team（月払い）に変更' });
   const due = await yen(change.getByTestId('due-now'));
   expect(due).toBeGreaterThan(0);
   expect(due).toBeLessThanOrEqual(7_980 - 1_980);
   await change.getByRole('button', { name: /を支払って変更する$/ }).click();
   await expect(
-    page.getByRole('status').filter({ hasText: 'Team プランに変わりました' }),
+    page.getByRole('status').filter({ hasText: 'Teamプランに変わりました' }),
   ).toBeVisible();
   await expect(approval).not.toBeChecked();
   await approval.click();
@@ -888,7 +888,7 @@ test('制作スタジオで上限に達した操作：編集を失わずに理�
   await addEnglish();
   const limit = page.getByRole('dialog', { name: '言語の数が上限に達しています' });
   await expect(limit).toContainText('1つのサイトで使える言語は1つまでです');
-  await expect(limit).toContainText('Personal プランで増やせます');
+  await expect(limit).toContainText('Personalプランで増やせます');
   await snap(page, 'm08-upgrade-prompt-studio');
   // キーは案内だけに効き、後ろの部品は消えない
   await page.keyboard.press('Delete');
@@ -906,13 +906,13 @@ test('制作スタジオで上限に達した操作：編集を失わずに理�
   await expect(admission).toHaveAttribute('data-state', 'free_allowance_exhausted');
   await admission.getByRole('button', { name: '使えるプランを見る' }).click();
   const ai = page.getByRole('dialog', { name: 'AIの利用額が、今月の上限に達しています' });
-  await ai.getByRole('button', { name: 'Personal を申し込む' }).click();
+  await ai.getByRole('button', { name: 'Personalを申し込む' }).click();
   await page.waitForURL(/\/checkout\/cs_test_/);
   await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
 
   // 支払うとスタジオに戻り、止まっていた操作が両方できる
   await page.waitForURL((u) => u.pathname === address);
-  await expect(studio.ok).toHaveText(/Personal プランに変わりました/);
+  await expect(studio.ok).toHaveText(/Personalプランに変わりました/);
   await studio.open('AI');
   await expect(page.getByTestId('ai-free-usage')).toHaveCount(0);
   await expect(admission).toHaveCount(0);
@@ -934,7 +934,7 @@ test('Enterprise の相談：契約の画面から送り、運営者が読んで
   adminCli(['operator', 'grant', op.email]);
   await page.context().addCookies(customer.cookies);
   await page.goto(`/app/${customer.org.slug}/billing`);
-  await page.getByRole('link', { name: 'Enterprise の相談をする' }).click();
+  await page.getByRole('link', { name: 'Enterpriseの相談をする' }).click();
   await page.waitForURL('**/enterprise');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enterpriseの相談');
   // ログイン中なら、名前とメールアドレスは入っている
@@ -946,9 +946,9 @@ test('Enterprise の相談：契約の画面から送り、運営者が読んで
   const send = page.getByRole('button', { name: '相談を送る' });
   await send.click();
   await expect(
-    page.getByRole('alert').filter({ hasText: 'HTML のタグは送信できません' }),
+    page.getByRole('alert').filter({ hasText: 'HTMLのタグは送信できません' }),
   ).toBeVisible();
-  await page.getByLabel('相談の内容').fill('サイト 30件の見積もりをお願いします。');
+  await page.getByLabel('相談の内容').fill('サイト30件の見積もりをお願いします。');
   await send.dblclick();
   await expect(page.getByRole('status')).toContainText('相談を受け付けました');
   await expect(page.getByRole('status')).toContainText(`返信は${customer.email}に送ります`);
@@ -976,7 +976,7 @@ test('Enterprise の相談：契約の画面から送り、運営者が読んで
     await ops.goto(link);
     const item = ops.getByTestId('inquiry').filter({ hasText: company });
     await expect(item).toHaveCount(1);
-    await expect(item).toContainText('サイト 30件の見積もりをお願いします。');
+    await expect(item).toContainText('サイト30件の見積もりをお願いします。');
     await expect(item.getByRole('link', { name: customer.email })).toHaveAttribute(
       'href',
       `mailto:${customer.email}`,
@@ -999,9 +999,9 @@ test('Enterprise の相談：契約の画面から送り、運営者が読んで
 test('決済サービスの準備：配布する管理コマンドが、--apply までは何も書き込まず、2回目は何も変えない', () => {
   test.skip(test.info().project.name !== 'desktop', '画面のない試験は1回だけ');
   const plan = adminCli(['billing', 'setup']);
-  expect(plan).toContain('作成します：Personal 月払い 1,980円（voxigon_personal_monthly）');
-  expect(plan).toContain('作成します：Team 年払い 71,760円（voxigon_team_yearly）');
-  expect(plan).toContain('Stripe にはまだ何も書き込んでいません');
+  expect(plan).toContain('作成します：Personal月払い1,980円（voxigon_personal_monthly）');
+  expect(plan).toContain('作成します：Team年払い71,760円（voxigon_team_yearly）');
+  expect(plan).toContain('Stripeにはまだ何も書き込んでいません');
   const done = adminCli(['billing', 'setup', '--apply']);
   for (const name of ['PERSONAL_MONTHLY', 'PERSONAL_YEARLY', 'TEAM_MONTHLY', 'TEAM_YEARLY'])
     expect(done).toMatch(new RegExp(`^STRIPE_PRICE_${name}=price_\\w+$`, 'm'));
@@ -1135,11 +1135,11 @@ test('契約・請求・問い合わせ・アカウント・相談の画面と�
   await page.goto(`/app/${user.org.slug}`);
   await page.getByRole('link', { name: 'サイトを作成' }).click();
   // The page says so before anybody picks a template
-  await expect(page.locator('main')).toContainText('Free プランで使えるサイトは1件までです');
+  await expect(page.locator('main')).toContainText('Freeプランで使えるサイトは1件までです');
   await expectNoHorizontalOverflow(page);
   await page.getByRole('button', { name: '使えるプランを見る' }).click();
   const prompt = page.getByRole('dialog', { name: 'サイトの数が上限に達しています' });
-  await expect(prompt.getByRole('button', { name: 'Personal を申し込む' })).toBeVisible();
+  await expect(prompt.getByRole('button', { name: 'Personalを申し込む' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await snap(page, 'm08-upgrade-prompt', { mobile: true });
 });

@@ -79,7 +79,7 @@ test('a new site: look at a template, type a name, and find the site in the list
   await snap(page, 'site-list', { mobile: true });
 
   // Out of use and back. Nobody visits a draft, so nothing asks first
-  await page.getByRole('button', { name: 'Kiln の操作' }).click();
+  await page.getByRole('button', { name: 'Kilnの操作' }).click();
   await page.getByRole('menuitem', { name: 'アーカイブ' }).click();
   const note = page.getByText('「Kiln」をアーカイブしました');
   await expect(note).toBeVisible();
@@ -147,7 +147,7 @@ test.describe('the page of a draft', () => {
     const { site } = await created.json();
 
     await page.goto(`/preview/${org.slug}/${site.id}`);
-    await expect(page.locator('.draft-bar')).toContainText('下書きのプレビュー（版 1）');
+    await expect(page.locator('.draft-bar')).toContainText('下書きのプレビュー（版1）');
     const picture = page.locator('.site-scene__poster img');
     await expect
       .poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))

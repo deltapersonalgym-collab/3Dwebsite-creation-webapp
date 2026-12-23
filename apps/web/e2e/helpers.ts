@@ -68,7 +68,7 @@ export async function apiSignUp(
   const body = (await res.json()) as { org: { id: string; slug: string } };
   if (opts.verified !== false) await verifyEmail(request, email);
   if ((opts.plan ?? 'team') === 'team')
-    adminCli(['plan', 'grant', body.org.slug, 'team', 'E2E の機能試験']);
+    adminCli(['plan', 'grant', body.org.slug, 'team', 'E2Eの機能試験']);
   return body;
 }
 

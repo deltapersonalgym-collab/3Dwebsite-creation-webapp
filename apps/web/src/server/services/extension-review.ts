@@ -225,7 +225,7 @@ export async function reviewExtensionVersion(op: OperatorContext, versionId: str
       throw new AppError(
         422,
         'incompatible_engine',
-        'この版はこのプラットフォームの拡張 API と互換ではないため承認できません',
+        'この版はこのプラットフォームの拡張APIと互換ではないため承認できません',
       );
     const status = input.decision === 'approve' ? 'approved' : 'rejected';
     const now = new Date();

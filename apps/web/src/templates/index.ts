@@ -333,7 +333,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
               [
                 ['大きさ', 'Size', '크기'],
                 [
-                  '例：直径 120\u00a0mm、高さ 160\u00a0mm',
+                  '例：直径120\u00a0mm、高さ160\u00a0mm',
                   'Example: 120\u00a0mm wide, 160\u00a0mm high',
                   '예: 지름 120\u00a0mm, 높이 160\u00a0mm',
                 ],
@@ -461,7 +461,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
               [
                 ['大きさ', 'Size', '크기'],
                 [
-                  '例：直径 90\u00a0mm、厚さ 38\u00a0mm',
+                  '例：直径90\u00a0mm、厚さ38\u00a0mm',
                   'Example: 90\u00a0mm wide, 38\u00a0mm thick',
                   '예: 지름 90\u00a0mm, 두께 38\u00a0mm',
                 ],
@@ -1104,7 +1104,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
               [
                 ['時間', 'Hours', '시간'],
                 [
-                  '例：10:00〜17:00（最終入場 16:30）',
+                  '例：10:00〜17:00（最終入場16:30）',
                   'Example: 10:00 to 17:00, last entry 16:30',
                   '예: 10:00~17:00 (마지막 입장 16:30)',
                 ],
@@ -1112,7 +1112,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
               [
                 ['入場料', 'Admission', '입장료'],
                 [
-                  '例：一般 1,000円、学生 無料',
+                  '例：一般1,000円、学生は無料',
                   'Example: $8, students free',
                   '예: 일반 10,000원, 학생 무료',
                 ],

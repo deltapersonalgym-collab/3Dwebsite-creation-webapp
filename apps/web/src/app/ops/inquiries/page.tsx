@@ -3,7 +3,7 @@ import { getConfig } from '@/server/config';
 import { pageOperator } from '@/server/page-auth';
 import { OpsInquiriesClient } from './OpsInquiriesClient';
 
-export const metadata: Metadata = { title: 'Enterprise の相談' };
+export const metadata: Metadata = { title: 'Enterpriseの相談' };
 
 /** 運営者だけが開ける（運営者でなければ存在を知らせないため 404） */
 export default async function OpsInquiriesPage() {
@@ -12,7 +12,7 @@ export default async function OpsInquiriesPage() {
     <main className="adm-main">
       <div className="adm-pagehead">
         <div>
-          <h1 className="adm-h1">Enterprise の相談</h1>
+          <h1 className="adm-h1">Enterpriseの相談</h1>
           <p className="adm-muted">
             返信は、相談した人のメールアドレスに直接送ってください。相談は届いてから
             {getConfig().SALES_INQUIRY_RETENTION_DAYS}日後に、状態にかかわらず自動で削除します。

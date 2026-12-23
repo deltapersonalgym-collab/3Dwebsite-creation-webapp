@@ -871,7 +871,7 @@ describe('addresses that are told about messages', () => {
     // The question names the organization and holds nothing else
     const [question, ...more] = await mailsTo(email, 'notify_address');
     expect(more).toEqual([]);
-    expect(question!.subject).toBe('フォームの受信（試験） のフォームの通知を受け取りますか');
+    expect(question!.subject).toBe('フォームの受信（試験）のフォームの通知を受け取りますか');
     const token = /notifications\?token=(\S+)/.exec(question!.bodyText)![1]!;
 
     await submit(visitor(300));

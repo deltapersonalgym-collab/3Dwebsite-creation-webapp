@@ -90,6 +90,8 @@ body {
   line-height: 1.6;
   background: var(--vx-bg);
   color: var(--vx-text);
+  /* The gap between Japanese and Latin letters. No text has a space for it */
+  text-autospace: normal;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

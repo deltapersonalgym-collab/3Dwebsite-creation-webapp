@@ -186,7 +186,7 @@ export const TERMS: LegalDocument = {
       },
       {
         heading: '問い合わせ',
-        blocks: [`この規約についての問い合わせは、${email} へ送ってください。`],
+        blocks: [`この規約についての問い合わせは、${email}へ送ってください。`],
       },
     ],
   }),

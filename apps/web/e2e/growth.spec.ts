@@ -396,7 +396,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   await expect(settings).toContainText('カタログ請求');
   await settings.getByLabel('アドレスを追加').fill(notifyTo);
   await settings.getByRole('button', { name: '追加', exact: true }).click();
-  await expectNotice(page, `${notifyTo} に確認メールを送りました`);
+  await expectNotice(page, `${notifyTo}に確認メールを送りました`);
   const recipient = settings.getByTestId('recipient').filter({ hasText: notifyTo });
   await expect(recipient).toContainText('承諾待ち');
 
@@ -421,7 +421,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
     .selectOption({ label: 'catalog-2026.pdf' });
   await expectNotice(page, '送る資料を変更しました');
   await expect(recipient).toContainText('通知中');
-  await settings.getByLabel('Webhook の URL').fill(`${CRM}${hook}`);
+  await settings.getByLabel('WebhookのURL').fill(`${CRM}${hook}`);
   await settings.getByRole('button', { name: '接続', exact: true }).click();
   const secret = (await page.getByTestId('webhook-secret').locator('code').textContent())!;
   expect(secret.length).toBeGreaterThanOrEqual(32);
@@ -490,7 +490,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   await page.reload();
   const list = page.getByRole('region', { name: '受信一覧' });
   await expect(list.getByTestId('submission')).toHaveCount(1);
-  await expect(list.getByTestId('submission')).toContainText('同じ内容の再送 1 回');
+  await expect(list.getByTestId('submission')).toContainText('同じ内容の再送1回');
   await expect(list.locator('[data-channel="webhook"]')).toHaveAttribute('data-status', 'sent');
 
   // CRM 連携を一時停止すると、届いた受信は保留する
@@ -518,7 +518,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
     .getByTestId('webhook-state')
     .getByRole('button', { name: '再開して保留分を送る' })
     .click();
-  await expectNotice(page, '保留していた 1 件を送ります');
+  await expectNotice(page, '保留していた1件を送ります');
   const held = list
     .getByTestId('submission')
     .filter({ hasText: '保留 次郎' })
@@ -532,7 +532,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
       { timeout: 30_000 },
     )
     .toBe('failed');
-  await expect(held).toContainText('受け取り側が HTTP 400 を返しました');
+  await expect(held).toContainText('受け取り側がHTTP 400を返しました');
   await snap(page, 'forms-failed', { mobile: true, fullPage: true });
   await held.getByRole('button', { name: '送り直す' }).click();
   await expect
@@ -642,7 +642,7 @@ test('計測の同意に従って実測・データなし・未接続を区別�
   await expect(analytics.getByTestId('sources')).toContainText('直接');
 
   // 検索データ：接続 → 許可済みのプロパティから選ぶ（模擬の取得元。実績として表示しない）
-  await search.getByRole('button', { name: 'Google Search Console と接続する' }).click();
+  await search.getByRole('button', { name: 'Google Search Consoleと接続する' }).click();
   await expectNotice(page, '読み込むプロパティを選んでください');
   const props = search.getByTestId('properties');
   await expect(props).toContainText('このサイト');

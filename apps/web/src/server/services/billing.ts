@@ -1319,7 +1319,7 @@ async function cancelDuplicate(
     tx,
     'billing.duplicate_canceled',
     '重複した申込を取り消しました',
-    `組織 ${orgId} の重複した契約 ${dup.id} を取り消し、${yen(refunded)} を返金しました。運営の画面で確認してください。`,
+    `組織${orgId}の重複した契約${dup.id}を取り消し、${yen(refunded)}を返金しました。運営の画面で確認してください。`,
   );
 }
 
@@ -1627,11 +1627,11 @@ export const billingNoticeHandler: JobHandler = {
         notifyOperators(
           tx,
           'ai.platform_budget',
-          `AI の月間原価が全体の上限に達しました（${String(job.payload.month)}）`,
+          `AIの月間原価が全体の上限に達しました（${String(job.payload.month)}）`,
           [
-            `今月の全組織の AI 原価が ${yen(Number(job.payload.usedYen ?? 0))} となり、上限 ${yen(Number(job.payload.limitYen ?? 0))} に達したため、新しい AI 依頼を止めています。`,
+            `今月の全組織のAI原価が${yen(Number(job.payload.usedYen ?? 0))}となり、上限${yen(Number(job.payload.limitYen ?? 0))}に達したため、新しいAI依頼を止めています。`,
             '組織ごとの利用量を運営の画面で確認し、不正な利用・設定の誤りがないか調べてください。',
-            '上限を変えるときは AI_PLATFORM_MONTHLY_BUDGET_YEN を秘密管理で更新して再起動します（docs/OPERATIONS.md）。',
+            '上限を変えるときはAI_PLATFORM_MONTHLY_BUDGET_YENを秘密管理で更新して再起動します（docs/OPERATIONS.md）。',
           ].join('\n'),
         ),
       );
@@ -1757,7 +1757,7 @@ export async function setPlanLimits(
     if (!isEnterpriseContract(a))
       throw conflict(
         'not_enterprise',
-        '上限を個別に決められるのは、Enterprise の個別の契約の組織だけです。先に plan grant で設定してください',
+        '上限を個別に決められるのは、Enterpriseの個別の契約の組織だけです。先にplan grantで設定してください',
       );
     if (!values || Object.keys(values).length) {
       const { aiMonthlyBudgetYen, ...limits } = values ?? {};
@@ -1889,14 +1889,14 @@ export const billingReconcileHandler: JobHandler = {
         notifyOperators(
           tx,
           'billing.reconcile',
-          `契約の照合で差がありました（${r.mismatched.length}件、失敗 ${r.failed.length}件）`,
+          `契約の照合で差がありました（${r.mismatched.length}件、失敗${r.failed.length}件）`,
           [
             `照合した組織：${r.checked}件。決済サービスの状態に合わせて直しました。`,
             ...r.mismatched.map(
               (m) => `差 ${m.orgId}：${m.changed.join(', ')}（${m.from} → ${m.to}）`,
             ),
             ...r.failed.map((f) => `失敗 ${f.orgId}：${f.error}`),
-            '通知（Webhook）の取りこぼしが続く場合は、決済サービスの Webhook の配信状況を確認してください。',
+            '通知（Webhook）の取りこぼしが続く場合は、決済サービスのWebhookの配信状況を確認してください。',
           ].join('\n'),
         ),
       );

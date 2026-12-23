@@ -156,7 +156,7 @@ const ok = (page: Page) => page.locator('.adm-alert--ok[role="status"]');
 test.describe.serial('企業運用（R10）', () => {
   test.skip(
     () => test.info().project.name !== 'desktop',
-    '企業運用の流れは PC で1回通す（画面幅の確認は別の試験）',
+    '企業運用の流れはPCで1回通す（画面幅の確認は別の試験）',
   );
 
   let A: Org;
@@ -317,7 +317,7 @@ test.describe.serial('企業運用（R10）', () => {
     const ed = await newRequest(playwright, baseURL!, editor.cookies);
     const edSite = new SiteApi(ed, A.id, site.siteId);
     await edSite.draft();
-    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A 春の新製品' } }]);
+    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A春の新製品' } }]);
     const rev = (await edSite.draft()).revision;
     const e = await as(browser, editor);
     await e.page.goto(`/app/${A.slug}/sites/${site.siteId}/publish`);
@@ -395,7 +395,7 @@ test.describe.serial('企業運用（R10）', () => {
     await edSite.draft();
     // 承認を依頼して承認される
     const approvedRev = (await edSite.draft()).revision;
-    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A 承認済みの版' } }]);
+    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A承認済みの版' } }]);
     const rev2 = (await edSite.draft()).revision;
     expect(rev2.number).toBeGreaterThan(approvedRev.number);
     const req = await ed.post(`/api/v1/orgs/${A.id}/sites/${site.siteId}/reviews`, {
@@ -411,7 +411,7 @@ test.describe.serial('企業運用（R10）', () => {
     expect(decided.status()).toBe(200);
 
     // 承認の後に別の編集者が直す
-    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A 承認後に直した版' } }]);
+    await edSite.edit([{ op: 'update_meta', changes: { name: '企業A承認後に直した版' } }]);
     const rev3 = (await edSite.draft()).revision;
 
     const pub = await newRequest(playwright, baseURL!, publisher.cookies);
@@ -443,7 +443,7 @@ test.describe.serial('企業運用（R10）', () => {
     );
     await snap(page, 'm09-approval-superseded', { fullPage: true });
     // 配信中の公開版は承認された版のまま
-    expect((await visit(browser, publicUrl)).text).toContain('企業A 春の新製品');
+    expect((await visit(browser, publicUrl)).text).toContain('企業A春の新製品');
     await ctx.close();
     await Promise.all([ed.dispose(), ap.dispose(), pub.dispose()]);
   });
@@ -462,7 +462,7 @@ test.describe.serial('企業運用（R10）', () => {
     const approve = table.getByRole('row').filter({ hasText: '公開を承認' }).first();
     await expect(approve).toContainText('承認 三郎');
     await expect(approve).toContainText(approver.email);
-    await expect(approve).toContainText(/版 \d+/);
+    await expect(approve).toContainText(/版\d+/);
     await snap(page, 'm09-audit', { fullPage: true });
 
     await page.getByLabel('分類').selectOption({ label: '公開' });

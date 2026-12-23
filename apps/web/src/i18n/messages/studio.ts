@@ -55,7 +55,7 @@ export const studio = defineMessages({
     },
     history: {
       list: '版の履歴',
-      version: '版 {number}',
+      version: '版{number}',
       undone: '取り消し済み',
       undoThis: 'この変更を取り消す',
       restore: 'この版に戻す',

@@ -86,8 +86,8 @@ export const MEASURE_SCRIPT = `(function () {
     var p = document.createElement('p');
     p.style.margin = '0 0 8px';
     p.textContent = ga4
-      ? 'サイトの改善のため、見たページと参照元を集計してもよいですか？ 同意すると、このサイトの匿名の集計（Cookie なし）に加えて、Google アナリティクス（Google の Cookie を使います）でも計測します。'
-      : 'サイトの改善のため、見たページと参照元を匿名で集計してもよいですか？ Cookie は使わず、あなたを識別する情報は保存しません。';
+      ? 'サイトの改善のため、見たページと参照元を集計してもよいですか？ 同意すると、このサイトの匿名の集計（Cookieなし）に加えて、Google アナリティクス（GoogleのCookieを使います）でも計測します。'
+      : 'サイトの改善のため、見たページと参照元を匿名で集計してもよいですか？ Cookieは使わず、あなたを識別する情報は保存しません。';
     bar.appendChild(p);
     var row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
@@ -158,10 +158,10 @@ export type SourceKind =
   | 'internal';
 
 export const SOURCE_LABELS: Record<SourceKind, string> = {
-  direct: '直接（ブックマーク・URL の入力など）',
+  direct: '直接（ブックマーク・URLの入力など）',
   search: '検索エンジン',
   social: 'SNS',
-  ai: 'AI アシスタント',
+  ai: 'AIアシスタント',
   referral: 'ほかのサイトのリンク',
   campaign: '広告・メールなど（utm_source）',
   internal: 'サイト内の移動',

@@ -87,22 +87,22 @@ export const errors = defineMessages({
     // Plan limits and features. One sentence for what happened (one entry per limit and feature) and one for the way on.
     // The server builds its Japanese message from these entries too (i18n-errors.ts)
     plan_limit_sites:
-      '{plan} プランで使えるサイトは{max}件までです。使っていないサイトをアーカイブすると、空きができます。',
+      '{plan}プランで使えるサイトは{max}件までです。使っていないサイトをアーカイブすると、空きができます。',
     plan_limit_customDomains:
-      '{plan} プランで使える独自ドメインは{max}件までです。使っていないドメインを外すと、空きができます。',
-    plan_limit_customDomains_none: '{plan} プランでは独自ドメインを使えません。',
+      '{plan}プランで使える独自ドメインは{max}件までです。使っていないドメインを外すと、空きができます。',
+    plan_limit_customDomains_none: '{plan}プランでは独自ドメインを使えません。',
     plan_limit_members:
-      '{plan} プランのメンバーは、招待中を含めて{max}人までです。招待を取り消すか、メンバーを外すと、空きができます。',
+      '{plan}プランのメンバーは、招待中を含めて{max}人までです。招待を取り消すか、メンバーを外すと、空きができます。',
     plan_limit_storageMb:
-      'このファイルを加えると、{plan} プランの保存容量（{max}）を超えます。使っていない素材を削除すると、空きができます。',
-    plan_limit_languages: '{plan} プランでは、1つのサイトで使える言語は{max}つまでです。',
+      'このファイルを加えると、{plan}プランの保存容量（{max}）を超えます。使っていない素材を削除すると、空きができます。',
+    plan_limit_languages: '{plan}プランでは、1つのサイトで使える言語は{max}つまでです。',
     plan_feature_removeBadge:
-      '{plan} プランでは、公開サイトの「Made with voxigon」の表示を外せません。',
-    plan_feature_approvals: '{plan} プランでは、公開の前の承認を必須にできません。',
-    plan_feature_auditLog: '{plan} プランでは、監査履歴を見られません。',
-    plan_feature_extensions: '{plan} プランでは、拡張を導入・更新できません。',
-    plan_way_limit: '{required} プランで増やせます。',
-    plan_way_feature: '{required} プランならできます。',
+      '{plan}プランでは、公開サイトの「Made with voxigon」の表示を外せません。',
+    plan_feature_approvals: '{plan}プランでは、公開の前の承認を必須にできません。',
+    plan_feature_auditLog: '{plan}プランでは、監査履歴を見られません。',
+    plan_feature_extensions: '{plan}プランでは、拡張を導入・更新できません。',
+    plan_way_limit: '{required}プランで増やせます。',
+    plan_way_feature: '{required}プランならできます。',
     plan_way_contact: 'これより多く必要なときは、お問い合わせください。',
     payment_required:
       'お支払いを確認できないため、公開・AI・追加を止めています。「契約・請求」で支払い方法を更新してください',
@@ -117,10 +117,9 @@ export const errors = defineMessages({
     not_canceling: '解約の予約はありません',
     cancel_scheduled:
       '解約の予約があるため、プランを変更できません。先に解約の予約を取り消してください',
-    over_plan_limits:
-      '今の利用量が {plan} プランの上限を超えています。先に減らしてください：{items}',
+    over_plan_limits: '今の利用量が{plan}プランの上限を超えています。先に減らしてください：{items}',
     plan_change_scheduled:
-      'プランの変更を予約しているため、{plan} プランの上限を超える追加はできません。追加するには、先に「契約・請求」で変更の予約を取り消してください',
+      'プランの変更を予約しているため、{plan}プランの上限を超える追加はできません。追加するには、先に「契約・請求」で変更の予約を取り消してください',
     change_not_scheduled: '予約した変更はありません',
     preview_expired: '金額を確かめてから時間がたちました。もう一度、金額を確かめてください',
     plan_change_payment_failed:
@@ -132,20 +131,20 @@ export const errors = defineMessages({
     billing_provider_error:
       '決済サービスとの通信に失敗しました。時間をおいて、もう一度お試しください',
     not_ended: '契約は終わっていません',
-    inquiry_html: 'HTML のタグは送信できません。タグを取り除いて、もう一度送信してください',
+    inquiry_html: 'HTMLのタグは送信できません。タグを取り除いて、もう一度送信してください',
     link_unusable: 'このリンクは使えません',
     too_many_recipients: '通知先は{max}件までです',
     ask_limit:
       '確認メールは、1つのアドレスに1日3通、組織全体で1日20通まで送れます。時間をおいて、もう一度送ってください',
     webhook_url_invalid:
-      'Webhook の URL を確かめてください。https:// で始まり、インターネットから開けるアドレスを指定できます',
+      'WebhookのURLを確かめてください。https:// で始まり、インターネットから開けるアドレスを指定できます',
     // Files (lib/files). The server builds its Japanese message from these entries too (i18n-errors.ts)
     file_empty: '空のファイルです',
-    file_too_large: 'ファイルが大きすぎます（上限 {max} MB）',
+    file_too_large: 'ファイルが大きすぎます（上限{max} MB）',
     file_type:
-      '対応していない、または安全でない形式のファイルです（PNG・JPEG・WebP・AVIF・GIF・SVG・GLB・MP4・PDF・WOFF2 に対応）',
+      '対応していない、または安全でない形式のファイルです（PNG・JPEG・WebP・AVIF・GIF・SVG・GLB・MP4・PDF・WOFF2に対応）',
     file_glb_format: 'GLBファイルを読み込めません：GLB形式ではありません',
-    file_glb_version: 'GLBファイルを読み込めません：glTF 2.0 のみ対応しています',
+    file_glb_version: 'GLBファイルを読み込めません：glTF 2.0のみ対応しています',
     file_glb_cut: 'GLBファイルを読み込めません：ファイルが途中で切れています',
     file_glb_broken: 'GLBファイルを読み込めません：構造が壊れています',
     file_glb_external:

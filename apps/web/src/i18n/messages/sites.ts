@@ -44,7 +44,7 @@ export const sites = defineMessages({
       changed: '公開中、未公開の変更あり',
     },
     updated: '最終更新 {when}',
-    menu: '{name} の操作',
+    menu: '{name}の操作',
     preview: 'プレビュー',
     publish: '公開',
     facts: '事業情報',
@@ -63,9 +63,9 @@ export const sites = defineMessages({
     archived: {
       heading: 'アーカイブしたサイト',
       note: '公開されず、プランのサイトの数に入りません。',
-      at: '{when} にアーカイブ',
+      at: '{when}にアーカイブ',
       restore: '元に戻す',
-      restoreOf: '{name} を元に戻す',
+      restoreOf: '{name}を元に戻す',
     },
   },
   en: {

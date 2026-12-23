@@ -40,6 +40,15 @@ describe('widest part of a heading that stays on one line', () => {
     );
   });
 
+  it('counts the gap that the browser sets between Japanese and Latin letters', () => {
+    const apart = unbrokenWidth('3', 'ja') + unbrokenWidth('月', 'ja');
+    expect(unbrokenWidth('3月', 'ja')).toBeCloseTo(apart + 0.125 * 1.03);
+    expect(unbrokenWidth('月3月', 'ja')).toBeCloseTo(
+      apart + unbrokenWidth('月', 'ja') + 0.25 * 1.03,
+    );
+    expect(unbrokenWidth('月、3', 'ja')).toBeCloseTo(unbrokenWidth('月、', 'ja'));
+  });
+
   it('counts the letter spacing', () => {
     expect(unbrokenWidth('見本', 'ja', 0.1)).toBeCloseTo(unbrokenWidth('見本', 'ja') + 0.2 * 1.03);
     expect(unbrokenWidth('sample', 'en', -0.03)).toBeLessThan(unbrokenWidth('sample', 'en'));

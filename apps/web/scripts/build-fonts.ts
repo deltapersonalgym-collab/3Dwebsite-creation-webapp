@@ -30,7 +30,10 @@ import { fileURLToPath } from 'node:url';
 import subsetFont from 'subset-font';
 import { UI_LOCALES, type UiLocale } from '../src/i18n/locales';
 import { headlineLetters } from '../src/marketing/texts';
+import { ABOVE, BELOW, isLatinIn } from '../src/server/fonts/css';
 import { renameFont } from '../src/server/fonts/rename';
+import { withWidths } from '../src/server/fonts/sfnt';
+import { rangesOf, unicodeRange } from '../src/server/fonts/slices';
 
 const PACKAGES = {
   mona: '@fontsource-variable/mona-sans@5.3.1',
@@ -73,11 +76,13 @@ async function cut(
   text: string,
   name: string,
   variationAxes?: Axes,
-  noHinting = false,
+  headline?: { widths?: Record<string, number> },
 ) {
-  const small: Options = { targetFormat: 'truetype', variationAxes, noHinting };
+  // At the size of a headline nothing is left for hints to improve
+  const small: Options = { targetFormat: 'truetype', variationAxes, noHinting: !!headline };
   const packed: Options = { targetFormat: 'woff2', keepAllGlyphs: true };
-  return subsetFont(renameFont(await subsetFont(font, text, small), name), '', packed);
+  const letters = withWidths(await subsetFont(font, text, small), headline?.widths ?? {});
+  return subsetFont(renameFont(letters, name), '', packed);
 }
 const report = (file: string, data: Buffer) =>
   console.log(`${file}  ${(data.length / 1024).toFixed(1)} KB`);
@@ -98,46 +103,77 @@ for (const [file, name, axes] of [
 }
 copyFileSync(join(mona, 'LICENSE'), join(app, 'mona-sans.LICENSE.txt'));
 
-// Headlines of the public pages. The name of a file changes with its content, so browsers can keep it
+// Headlines of the public pages, as the first view of the front page has them in the studio (the sets
+// `seed` and `wide`, bold). The name of a file changes with its content, so browsers can keep it
 mkdirSync(site, { recursive: true });
 for (const f of readdirSync(site)) if (f.startsWith('headline-')) rmSync(join(site, f));
 const seed = source('seed');
 const pretendard = source('pretendard');
-const HEADLINES: Record<UiLocale, { font: string; licence: string; axes?: Axes }> = {
-  ja: {
-    font: join(seed, '700Bold/LINESeedJP_700Bold.ttf'),
-    licence: join(seed, 'LICENSE_FONT'),
-  },
-  en: {
-    font: join(mona, 'files/mona-sans-latin-wdth-normal.woff2'),
-    licence: join(mona, 'LICENSE'),
-    axes: { wdth: 112, wght: 640 },
-  },
-  ko: {
-    font: join(pretendard, 'dist/public/variable/PretendardVariable.ttf'),
-    licence: join(pretendard, 'dist/LICENSE.txt'),
-    axes: { wght: 720 },
-  },
+interface Cut {
+  font: string;
+  licence: string;
+  axes?: Axes;
+  /** Only the letters that a page takes from the Latin family. */
+  latin?: boolean;
+  widths?: Record<string, number>;
+}
+const wide: Cut = {
+  font: join(mona, 'files/mona-sans-latin-wdth-normal.woff2'),
+  licence: join(mona, 'LICENSE'),
+  axes: { wdth: 112, wght: 640 },
 };
+const HEADLINES: Record<UiLocale, Cut[]> = {
+  ja: [
+    {
+      font: join(seed, '700Bold/LINESeedJP_700Bold.ttf'),
+      licence: join(seed, 'LICENSE_FONT'),
+      // As wide as a kanji they tear a large line apart
+      widths: { '、': 0.56, '。': 0.56 },
+    },
+  ],
+  en: [wide],
+  ko: [
+    { ...wide, latin: true },
+    {
+      font: join(pretendard, 'dist/public/variable/PretendardVariable.ttf'),
+      licence: join(pretendard, 'dist/LICENSE.txt'),
+      axes: { wght: 700 },
+    },
+  ],
+};
+const percent = (n: number) => `${+(n * 100).toFixed(2)}%`;
 const lines: string[] = [];
 const faces: string[] = [];
 for (const locale of UI_LOCALES) {
-  const { font, licence, axes } = HEADLINES[locale];
   const letters = headlineLetters(locale);
-  // At these sizes nothing is left for hints to improve
-  const data = await cut(readFileSync(font), letters, 'Voxigon Headline', axes, true);
-  const file = `headline-${locale}-${createHash('sha256').update(data).digest('hex').slice(0, 10)}.woff2`;
-  writeFileSync(join(site, file), data);
-  copyFileSync(licence, join(site, `headline-${locale}.LICENSE.txt`));
-  lines.push(`  ${locale}: { url: '/fonts/${file}', letters: ${JSON.stringify(letters)} },`);
-  // One weight for all: without the range browsers would thicken it for bold text
-  faces.push(`@font-face {
+  const cuts = HEADLINES[locale];
+  const urls: string[] = [];
+  for (const { font, licence, axes, latin, widths } of cuts) {
+    const own = [...letters].filter(
+      (l) => cuts.length === 1 || isLatinIn(locale, l.codePointAt(0)!) === !!latin,
+    );
+    const data = await cut(readFileSync(font), own.join(''), 'Voxigon Headline', axes, { widths });
+    const name = latin ? `headline-${locale}-latin` : `headline-${locale}`;
+    const file = `${name}-${createHash('sha256').update(data).digest('hex').slice(0, 10)}.woff2`;
+    writeFileSync(join(site, file), data);
+    copyFileSync(licence, join(site, `${name}.LICENSE.txt`));
+    urls.push(`/fonts/${file}`);
+    const range = unicodeRange(rangesOf(own.map((l) => l.codePointAt(0)!)));
+    // One weight for all: without the range browsers would thicken it for bold text
+    faces.push(`@font-face {
   font-family: 'Voxigon Headline ${locale}';
   src: url('/fonts/${file}') format('woff2');
   font-weight: 100 900;
   font-display: swap;
+  ascent-override: ${percent(ABOVE)};
+  descent-override: ${percent(BELOW)};
+  line-gap-override: 0%;${cuts.length > 1 ? `\n  unicode-range: ${range};` : ''}
 }`);
-  report(file, data);
+    report(file, data);
+  }
+  lines.push(
+    `  ${locale}: { urls: ${JSON.stringify(urls)}, letters: ${JSON.stringify(letters)} },`,
+  );
 }
 const list = here('../src/marketing/headline-fonts.ts');
 writeFileSync(
@@ -146,7 +182,7 @@ writeFileSync(
 import type { UiLocale } from '@/i18n/locales';
 
 /** The headline typeface of each language, with exactly the letters of its headlines. */
-export const HEADLINE_FONTS: Record<UiLocale, { url: string; letters: string }> = {
+export const HEADLINE_FONTS: Record<UiLocale, { urls: string[]; letters: string }> = {
 ${lines.join('\n')}
 };
 `,
@@ -155,4 +191,10 @@ writeFileSync(
   here('../src/marketing/headline-fonts.css'),
   `/* Written by \`pnpm fonts:build\`. Do not edit. */\n${faces.join('\n')}\n`,
 );
-execFileSync('pnpm', ['exec', 'prettier', '--write', list]);
+execFileSync('pnpm', [
+  'exec',
+  'prettier',
+  '--write',
+  list,
+  here('../src/marketing/headline-fonts.css'),
+]);

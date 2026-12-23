@@ -78,7 +78,7 @@ function assertUsable(row: { installation: ExtensionInstallation; version: Exten
     throw new AppError(
       403,
       'version_suspended',
-      `版 ${row.version.version} は運営者により停止されています`,
+      `版${row.version.version}は運営者により停止されています`,
     );
 }
 
@@ -90,13 +90,13 @@ export async function issueAccessToken(db: Database, authorization: string | nul
   const slug = i > 0 ? decoded.slice(0, i) : '';
   const secret = i > 0 ? decoded.slice(i + 1) : '';
   if (!slug || !secret)
-    throw unauthorized('invalid_client', 'Authorization: Basic <拡張の id:秘密鍵> が必要です');
+    throw unauthorized('invalid_client', 'Authorization: Basic <拡張のid:秘密鍵> が必要です');
   const { installationId } = z.object({ installationId: z.string() }).parse(raw);
   const [ext] = await withSystem(db, (tx) =>
     tx.select().from(extensions).where(eq(extensions.slug, slug)),
   );
   if (!ext?.secretEnc || !safeEqual(openSecret(ext.secretEnc), secret))
-    throw unauthorized('invalid_client', '拡張の id か秘密鍵が正しくありません');
+    throw unauthorized('invalid_client', '拡張のidか秘密鍵が正しくありません');
   // 鍵が正しい要求だけを数える（id は公開なので、先に数えると他人が拡張を止められる）
   const limit = await consumeRateLimit(db, `ext-token:${slug}`, 300, 60);
   if (!limit.allowed) throw tooManyRequests(limit.retryAfterSeconds);

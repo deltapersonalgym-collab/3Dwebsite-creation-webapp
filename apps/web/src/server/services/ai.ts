@@ -84,7 +84,7 @@ export const AiRunInput = z
       .nullable()
       .optional(),
     /** 送信ごとに画面が発行する識別子。同じ値の再送は1件にまとめる */
-    requestId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/, 'requestId が正しくありません'),
+    requestId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/, 'requestIdが正しくありません'),
     /** 依頼時に画面が表示していた版 */
     baseRevisionId: z.uuid(),
     /** 確認質問への回答・再試行の元の実行 */

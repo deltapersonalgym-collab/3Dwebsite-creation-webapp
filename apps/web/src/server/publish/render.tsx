@@ -22,7 +22,7 @@ import {
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-23.1-names';
+export const RENDERER_VERSION = 'static-2026-12-23.2-letter-gap';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;

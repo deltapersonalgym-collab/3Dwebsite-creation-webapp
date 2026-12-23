@@ -8,6 +8,7 @@ import { HEADLINE_FONTS } from './headline-fonts';
 import { headlineLetters } from './texts';
 
 const dir = 'public/fonts';
+const urls = Object.values(HEADLINE_FONTS).flatMap((f) => f.urls);
 const outdated = 'The headlines have changed: run `pnpm fonts:build`';
 const plain = (file: string) =>
   subsetFont(readFileSync(file), '', { targetFormat: 'truetype', keepAllGlyphs: true } as object);
@@ -18,27 +19,28 @@ describe('headline typefaces', () => {
   });
 
   it('are named after what is in them, so that browsers can keep them', () => {
-    for (const { url } of Object.values(HEADLINE_FONTS)) {
+    for (const url of urls) {
       const hash = createHash('sha256')
         .update(readFileSync(`public${url}`))
         .digest('hex');
       expect(url).toContain(`-${hash.slice(0, 10)}.woff2`);
     }
     const files = readdirSync(dir).filter((f) => f.endsWith('.woff2'));
-    expect(files.length).toBe(UI_LOCALES.length);
+    expect(files.map((f) => `/fonts/${f}`).sort()).toEqual([...urls].sort());
   });
 
   it('are the files that the style sheet loads', () => {
     const css = readFileSync('src/marketing/headline-fonts.css', 'utf8');
     for (const locale of UI_LOCALES)
-      expect(css, outdated).toContain(
-        `font-family: 'Voxigon Headline ${locale}';\n  src: url('${HEADLINE_FONTS[locale].url}')`,
-      );
+      for (const url of HEADLINE_FONTS[locale].urls)
+        expect(css, outdated).toContain(
+          `font-family: 'Voxigon Headline ${locale}';\n  src: url('${url}')`,
+        );
   });
 
   it('come with their licence and without the names their authors reserved', async () => {
     const files = [
-      ...UI_LOCALES.map((l) => `public${HEADLINE_FONTS[l].url}`),
+      ...urls.map((url) => `public${url}`),
       'src/fonts/mona-sans-text.woff2',
       'src/fonts/mona-sans-display.woff2',
     ];
@@ -48,16 +50,16 @@ describe('headline typefaces', () => {
       for (const [id, text] of names)
         if (id !== 0) expect(text, `${file}, name ${id}`).not.toMatch(/mona|pretendard|seed/i);
     }
-    for (const locale of UI_LOCALES)
-      expect(readFileSync(`${dir}/headline-${locale}.LICENSE.txt`, 'utf8')).toContain(
-        'SIL OPEN FONT LICENSE',
-      );
+    for (const url of urls)
+      expect(
+        readFileSync(`public${url.replace(/-\w+\.woff2$/, '.LICENSE.txt')}`, 'utf8'),
+      ).toContain('SIL OPEN FONT LICENSE');
   });
 });
 
 describe('renameFont', () => {
   it('changes the names and nothing else', async () => {
-    const before = await plain(`public${HEADLINE_FONTS.ko.url}`);
+    const before = await plain(`public${HEADLINE_FONTS.ko.urls.at(-1)}`);
     const after = renameFont(before, 'Another Name');
     expect(fontNames(after).get(1)).toBe('Another Name');
     expect(fontNames(after).get(6)).toBe('AnotherName');
