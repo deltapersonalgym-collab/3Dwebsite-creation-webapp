@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/i18n/client';
+import { Row, Rows } from './Settings';
 
 /**
  * 拡張の設定の入力欄（manifest の settings の項目から作る）。
@@ -47,14 +48,12 @@ export function ExtensionSettingsFields({
   values,
   onChange,
   errors = {},
-  disabled = false,
   idPrefix,
 }: {
   fields: ExtensionSettingField[];
   values: ExtensionSettingValues;
   onChange: (next: ExtensionSettingValues) => void;
   errors?: Record<string, string>;
-  disabled?: boolean;
   idPrefix: string;
 }) {
   const t = useT();
@@ -72,29 +71,28 @@ export function ExtensionSettingsFields({
         const extra = (
           <>
             {f.help && (
-              <small id={`${id}-help`} className="adm-muted">
+              <span id={`${id}-help`} className="adm-sub">
                 {f.help}
-              </small>
+              </span>
             )}
             {err && (
-              <small id={`${id}-err`} className="ext-admin__error" role="alert">
+              <span id={`${id}-err`} className="adm-field__error" role="alert">
                 {err}
-              </small>
+              </span>
             )}
           </>
         );
         if (f.type === 'boolean')
           return (
-            <div key={f.key} className="adm-field">
-              <label className="adm-row" htmlFor={id}>
+            <div key={f.key}>
+              <label className="adm-check">
                 <input
-                  id={id}
                   type="checkbox"
                   checked={v === true}
-                  disabled={disabled}
+                  aria-describedby={describedBy || undefined}
                   onChange={(e) => set(f.key, e.target.checked)}
                 />
-                {f.label}
+                <span>{f.label}</span>
               </label>
               {extra}
             </div>
@@ -112,7 +110,6 @@ export function ExtensionSettingsFields({
               <select
                 id={id}
                 value={v === null || v === undefined ? '' : String(v)}
-                disabled={disabled}
                 aria-invalid={!!err || undefined}
                 aria-describedby={describedBy || undefined}
                 onChange={(e) => set(f.key, e.target.value)}
@@ -135,7 +132,6 @@ export function ExtensionSettingsFields({
                 id={id}
                 value={v === null || v === undefined ? '' : String(v)}
                 maxLength={f.maxLength}
-                disabled={disabled}
                 rows={4}
                 aria-invalid={!!err || undefined}
                 aria-describedby={describedBy || undefined}
@@ -168,7 +164,6 @@ export function ExtensionSettingsFields({
               maxLength={f.maxLength}
               min={f.min}
               max={f.max}
-              disabled={disabled}
               aria-invalid={!!err || undefined}
               aria-describedby={describedBy || undefined}
               onChange={(e) =>
@@ -185,6 +180,35 @@ export function ExtensionSettingsFields({
         );
       })}
     </div>
+  );
+}
+
+/** The saved settings, for people who cannot change them */
+export function ExtensionSettingsList({
+  fields,
+  values,
+}: {
+  fields: ExtensionSettingField[];
+  values: ExtensionSettingValues;
+}) {
+  const t = useT();
+  if (fields.length === 0) return <p className="adm-muted">{t('extend.settingsFields.empty')}</p>;
+  const text = (f: ExtensionSettingField) => {
+    const v = values[f.key];
+    if (f.type === 'secret') return f.configured && t('extend.settingsFields.saved');
+    if (f.type === 'boolean') return t(`extend.settingsFields.${v === true ? 'on' : 'off'}`);
+    return f.options?.find((o) => o.value === String(v))?.label ?? String(v ?? '');
+  };
+  return (
+    <Rows>
+      {fields.map((f) => (
+        <Row key={f.key} label={f.label}>
+          <span className="adm-lines">
+            {text(f) || <span className="adm-muted">{t('extend.settingsFields.notSet')}</span>}
+          </span>
+        </Row>
+      ))}
+    </Rows>
   );
 }
 

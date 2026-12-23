@@ -7,13 +7,13 @@ import {
   Page,
   Scene,
   Section,
-  SITE_LANGS,
   SiteDocument,
   TRANSLATION_KEY,
   TranslationEntry,
   type SiteDocument as SiteDocumentT,
 } from './document';
 import { checkTranslationWrite, localizeDocument, translationKeyIndex } from './i18n';
+import { SITE_LANGS } from './languages';
 import { applyPartial, clone, isPlainObject } from './paths';
 
 const Partial = z

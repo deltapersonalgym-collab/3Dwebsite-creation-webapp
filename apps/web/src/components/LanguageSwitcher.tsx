@@ -9,16 +9,26 @@ import { Icon } from './Icon';
  * Changes the language of the screens, before and after signing in. Each choice is written in its
  * own language. The page is not reloaded, so edits, the selection and the history stay.
  */
-export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
+export function LanguageSwitcher({
+  compact = false,
+  field = false,
+}: {
+  compact?: boolean;
+  /** As a field of a settings page, whose heading already says what it is */
+  field?: boolean;
+}) {
   const t = useT();
   const locale = useLocale();
   const setLocale = useSetLocale();
   const [busy, setBusy] = useState(false);
   const id = useId();
   return (
-    <span className="vx-lang" title={t('common.languageHint')}>
-      <Icon name="language" size={16} />
-      <label htmlFor={id} className={compact ? 'vx-visually-hidden' : undefined}>
+    <span
+      className={field ? 'adm-field' : 'vx-lang'}
+      title={field ? undefined : t('common.languageHint')}
+    >
+      {!field && <Icon name="language" size={16} />}
+      <label htmlFor={id} className={compact || field ? 'vx-visually-hidden' : undefined}>
         {t('common.language')}
       </label>
       <select
@@ -41,7 +51,7 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
           </option>
         ))}
       </select>
-      <Icon name="chevronDown" size={12} />
+      {!field && <Icon name="chevronDown" size={12} />}
     </span>
   );
 }

@@ -36,6 +36,11 @@
   outline: 2px solid var(--vx-select);
   outline-offset: 2px;
 }
+@media (pointer: coarse) {
+  .draft-bar a {
+    padding: 12px 0;
+  }
+}
 @media (width < 640px) {
   .draft-bar > .draft-bar__viewer {
     display: none;

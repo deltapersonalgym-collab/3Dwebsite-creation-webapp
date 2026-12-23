@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { DocumentLink } from '@/components/DocumentLink';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { getT } from '@/i18n/server';
 import { getDb } from '@/server/db/client';
 import { pageLogin } from '@/server/page-auth';
@@ -28,48 +29,34 @@ export default async function AccountPage() {
   ]);
   return (
     <AccountShell user={user} orgs={orgs} title={t('org.account.title')}>
-      <section className="adm-card adm-stack" aria-labelledby="account-info">
-        <h2 id="account-info" className="adm-h2" style={{ margin: 0 }}>
-          {t('org.account.profile')}
-        </h2>
-        <dl className="forms-admin__fields">
-          <dt>{t('org.account.name')}</dt>
-          <dd>{user.displayName}</dd>
-          <dt>{t('org.account.email')}</dt>
-          <dd>{user.email}</dd>
-        </dl>
-      </section>
-      <section className="adm-card adm-stack" aria-labelledby="account-language">
-        <h2 id="account-language" className="adm-h2" style={{ margin: 0 }}>
-          {t('common.language')}
-        </h2>
-        <p className="adm-muted" style={{ margin: 0 }}>
-          {t('common.languageHint')}
-        </p>
-        <div>
-          <LanguageSwitcher compact />
-        </div>
-      </section>
-      <section className="adm-card adm-stack" aria-labelledby="two-factor">
-        <div className="adm-row">
-          <h2 id="two-factor" className="adm-h2" style={{ margin: 0 }}>
-            {t('security.twoFactor.title')}
-          </h2>
+      <SettingsSection title={t('org.account.profile')}>
+        <Rows>
+          <Row label={t('org.account.name')}>{user.displayName}</Row>
+          <Row label={t('org.account.email')}>{user.email}</Row>
+        </Rows>
+      </SettingsSection>
+      <SettingsSection title={t('common.language')} help={t('common.languageHint')}>
+        <LanguageSwitcher field />
+      </SettingsSection>
+      <PasswordClient email={user.email} />
+      <SettingsSection
+        title={t('security.twoFactor.title')}
+        help={t('security.twoFactor.short')}
+        aside={
           <span
             className={`adm-badge ${user.twoFactorEnabled ? 'adm-badge--ok' : 'adm-badge--warn'}`}
           >
             {t(user.twoFactorEnabled ? 'security.twoFactor.on' : 'security.twoFactor.off')}
           </span>
-        </div>
-        <p style={{ margin: 0 }}>{t('security.twoFactor.lead')}</p>
+        }
+      >
         <DocumentLink
           className={user.twoFactorEnabled ? 'adm-btn' : 'adm-btn adm-btn--primary'}
-          style={{ justifySelf: 'start' }}
           href="/app/account/two-factor"
         >
           {t(user.twoFactorEnabled ? 'security.twoFactor.manage' : 'security.twoFactor.setUp')}
         </DocumentLink>
-      </section>
+      </SettingsSection>
       <DevicesClient
         devices={devices.map((d) => ({
           ...d,
@@ -77,7 +64,6 @@ export default async function AccountPage() {
           lastSeenAt: d.lastSeenAt.toISOString(),
         }))}
       />
-      <PasswordClient email={user.email} />
       <WithdrawClient plan={plan} />
     </AccountShell>
   );

@@ -394,8 +394,10 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   const settings = page.getByRole('region', { name: '受信設定' });
   await expect(settings).toContainText('カタログ請求');
   await settings.getByLabel(/通知メールの宛先/).fill(notifyTo);
-  await settings.getByLabel(/CRM 連携/).fill(`${CRM}${hook}`);
-  await settings.getByLabel('資料：カタログ請求').selectOption({ label: 'catalog-2026.pdf' });
+  await settings.getByLabel('Webhook の URL').fill(`${CRM}${hook}`);
+  await settings
+    .getByLabel('「カタログ請求」で送る資料')
+    .selectOption({ label: 'catalog-2026.pdf' });
   await settings.getByRole('button', { name: '保存', exact: true }).click();
   await expectNotice(page, '受信設定を保存しました');
   const secret = (await page.getByTestId('webhook-secret').locator('code').textContent())!;
@@ -598,18 +600,20 @@ test('計測の同意に従って実測・データなし・未接続を区別�
   const second = ok.page.waitForRequest((r) => r.url().endsWith('/_m/e'));
   await followMenu(ok.page, '製品');
   await second;
-  await ok.ctx.close();
 
+  // The visitor stays until both views have arrived: a closed browser drops what it is still sending
   await expect
     .poll(
       async () => {
         await page.reload();
-        return analytics.locator('[data-state]').getAttribute('data-state');
+        await expect(analytics.locator('[data-state]')).toBeVisible();
+        return (await analytics.getByTestId('pageviews').allTextContents()).join();
       },
       { timeout: 30_000 },
     )
-    .toBe('measured');
-  await expect(analytics.getByTestId('pageviews')).toHaveText('2');
+    .toBe('2');
+  await ok.ctx.close();
+  await expect(analytics.locator('[data-state]')).toHaveAttribute('data-state', 'measured');
   await expect(analytics.getByTestId('entrances')).toHaveText('1');
   await expect(analytics.getByTestId('sources')).toContainText('直接');
 
@@ -663,8 +667,11 @@ test('計測の同意に従って実測・データなし・未接続を区別�
 
   // 接続を外すと未接続に戻り、取り込んだデータも消える
   await page.goto(`${s.studio}/insights`);
-  page.once('dialog', (d) => void d.accept());
   await search.getByRole('button', { name: '接続を外す' }).click();
+  await page
+    .getByRole('dialog', { name: '検索データの接続を外しますか？' })
+    .getByRole('button', { name: '接続を外す' })
+    .click();
   await expectNotice(page, '検索データの接続を外しました');
   await expect(search.locator('[data-state]')).toHaveAttribute('data-state', 'not_connected');
 });

@@ -137,7 +137,6 @@ async function as(browser: Browser, person: Person): Promise<{ ctx: BrowserConte
   });
   await ctx.addCookies(person.cookies);
   const page = await ctx.newPage();
-  page.on('dialog', (d) => void d.accept());
   return { ctx, page };
 }
 
@@ -339,7 +338,7 @@ test.describe.serial('企業運用（R10）', () => {
     const p = await as(browser, publisher);
     await p.page.goto(`/app/${A.slug}/sites/${site.siteId}/publish`);
     await expect(p.page.getByTestId('approval-required')).toHaveText(
-      'この版は承認待ちです。承認されると公開できます',
+      'この版は承認待ちです。承認されると公開できます。',
     );
     await expect(p.page.getByRole('button', { name: '公開する', exact: true })).toBeDisabled();
     const early = await p.page.request.post(
@@ -440,7 +439,7 @@ test.describe.serial('企業運用（R10）', () => {
       '無効（承認後に変更あり）',
     );
     await expect(page.getByTestId('approval-required')).toHaveText(
-      'この版は承認されていません。承認を依頼してください',
+      'この版は承認されていません。承認を依頼してください。',
     );
     await snap(page, 'm09-approval-superseded', { fullPage: true });
     // 配信中の公開版は承認された版のまま

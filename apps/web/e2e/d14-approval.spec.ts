@@ -56,7 +56,6 @@ async function as(browser: Browser, person: Person) {
   if (process.env.E2E_SHOTS)
     await ctx.tracing.start({ screenshots: true, snapshots: true, title: person.name });
   const page = await ctx.newPage();
-  page.on('dialog', (d) => void d.accept());
   return { ctx, page };
 }
 
@@ -167,6 +166,10 @@ test('承認が必須の組織で過去の公開版へ戻す：依頼 → 別の
     await pub.page.goto(`/app/${org.slug}/sites/${site.siteId}/publish`);
     await expect(pub.page.getByTestId('restore-1')).toHaveText('この版へ戻す承認を依頼');
     await pub.page.getByTestId('restore-1').click();
+    await pub.page
+      .getByRole('dialog', { name: '公開 #1 へ戻す承認を依頼しますか？' })
+      .getByRole('button', { name: '承認を依頼する' })
+      .click();
     await expect(pub.page.getByTestId('restore-review-pending')).toContainText('承認待ち：公開 #1');
     await expect(pub.page.getByTestId('restore-review-pending')).toContainText('配信中の公開 #2');
     await expect(pub.page.getByTestId('live-status')).toContainText('配信中：公開 #2');
@@ -194,6 +197,10 @@ test('承認が必須の組織で過去の公開版へ戻す：依頼 → 別の
     // 3) 公開担当：承認された復元を実行する。公開 #3（#1 を復元）が配信され、承認の記録が残る
     await pub.page.reload();
     await pub.page.getByTestId('restore-execute').click();
+    await pub.page
+      .getByRole('dialog', { name: '公開 #1 の内容に戻しますか？' })
+      .getByRole('button', { name: '戻す', exact: true })
+      .click();
     await expect(pub.page.getByTestId('live-status')).toContainText('配信中：公開 #3', {
       timeout: 30_000,
     });

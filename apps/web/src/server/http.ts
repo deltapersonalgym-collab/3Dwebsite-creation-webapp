@@ -3,6 +3,7 @@ import { cookies, headers } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ZodError } from 'zod';
 import { isUiLocale, negotiateUiLocale, UI_LOCALE_COOKIE, type UiLocale } from '@/i18n/locales';
+import { PAGE_LOCALE_HEADER } from '@/lib/public-pages';
 import { DEVICE_COOKIE_DAYS, rememberDevice } from './auth/known-device';
 import { consumeRateLimit } from './auth/rate-limit';
 import type { Permission } from './authz';
@@ -330,8 +331,10 @@ export function api<P extends Params = Params>(handler: Handler<P>) {
   };
 }
 
-/** API の応答の文言に使う言語（管理画面の表示言語の Cookie → ブラウザの言語） */
+/** API の応答の文言に使う言語（要求を送ったページの言語 → 管理画面の表示言語の Cookie → ブラウザの言語） */
 export async function requestUiLocale(req: Pick<NextRequest, 'cookies' | 'headers'>) {
+  const page = req.headers.get(PAGE_LOCALE_HEADER);
+  if (isUiLocale(page)) return page;
   const c = req.cookies.get(UI_LOCALE_COOKIE)?.value;
   return isUiLocale(c) ? c : negotiateUiLocale(req.headers.get('accept-language'));
 }

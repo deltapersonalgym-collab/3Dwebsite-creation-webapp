@@ -75,7 +75,7 @@ export function AccountOffer({ keeper, signedIn }: { keeper: Keeper; signedIn?: 
       )}
       <div className="vx-account__actions">
         {signedIn ? (
-          <a className="vx-btn vx-btn--main" href={TAKE_WORK} onClick={leave}>
+          <a className="vx-btn vx-btn--main" href={TAKE_WORK} onClick={leave} data-autofocus>
             {t('demo.account.goOn')}
           </a>
         ) : (
@@ -83,7 +83,12 @@ export function AccountOffer({ keeper, signedIn }: { keeper: Keeper; signedIn?: 
             <a className="vx-btn" href={inLanguage(locale, LOG_IN_WITH_WORK)} onClick={leave}>
               {t('demo.account.logIn')}
             </a>
-            <a className="vx-btn vx-btn--main" href={inLanguage(locale, '/signup')} onClick={leave}>
+            <a
+              className="vx-btn vx-btn--main"
+              href={inLanguage(locale, '/signup')}
+              onClick={leave}
+              data-autofocus
+            >
               {t('demo.account.signUp')}
             </a>
           </>

@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { formatDateTime, formatNumber, formatRelative, formatYen } from './format';
+import { formatBytes, formatDateTime, formatNumber, formatRelative, formatYen } from './format';
 import { INTL_LOCALE, uiLocaleCookie, type UiLocale } from './locales';
 import type { Messages } from './messages';
 import { createTranslator, type Translate } from './t';
@@ -94,6 +94,7 @@ export function useFormat() {
       relative: (v: Date | string | number) => formatRelative(v, locale),
       number: (n: number, o?: Intl.NumberFormatOptions) => formatNumber(n, locale, o),
       yen: (n: number) => formatYen(n, locale),
+      bytes: (n: number) => formatBytes(n, locale),
     }),
     [locale],
   );

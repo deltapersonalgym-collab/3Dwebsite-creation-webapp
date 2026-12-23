@@ -1,32 +1,52 @@
 import { redirect } from 'next/navigation';
+import { DocumentLink } from '@/components/DocumentLink';
+import { getT } from '@/i18n/server';
+import { TAKE_WORK } from '@/lib/kept-work';
+import { planChoice, withChoice } from '@/lib/plan-choice';
 import { can } from '@/server/authz';
 import { getDb } from '@/server/db/client';
 import { pageUser } from '@/server/page-auth';
 import { listMyOrgs } from '@/server/services/context';
-import { getT } from '@/i18n/server';
+import { AccountShell } from './account/AccountShell';
 
-/** The start page of the first organization. `?new=1` leads to creating a site, for one made without an account. */
+/**
+ * The start page of the first organization. Whoever comes with a purpose gets to the page for it, in an
+ * organization where they may do it, if there is one: with a plan from the pricing page to the billing page,
+ * with a site made without an account (`?new=1`) to the page that creates sites.
+ */
 export default async function AppIndex({
   searchParams,
 }: {
-  searchParams: Promise<{ new?: string | string[] }>;
+  searchParams: Promise<Record<'plan' | 'every' | 'new', string | string[] | undefined>>;
 }) {
-  const create = (await searchParams).new === '1';
-  const user = await pageUser(create ? '/app?new=1' : '/app');
+  const query = await searchParams;
+  const chosen = planChoice(query);
+  const create = !chosen && query.new === '1';
+  const user = await pageUser(chosen ? withChoice('/app', chosen) : create ? TAKE_WORK : '/app');
   const orgs = await listMyOrgs(getDb(), user.id);
   const [first] = orgs;
+  if (first && chosen) {
+    const { org } = orgs.find((o) => can(o.role, 'billing.manage')) ?? first;
+    redirect(withChoice(`/app/${org.slug}/billing`, chosen));
+  }
   if (first && !create) redirect(`/app/${first.org.slug}`);
   const able = orgs.find((o) => can(o.role, 'site.create'));
   if (able) redirect(`/app/${able.org.slug}/new`);
   const { t } = await getT(user);
+  if (first)
+    return (
+      <AccountShell user={user} orgs={orgs} title={t('sites.create.kept.heading')}>
+        <p>{t('sites.create.kept.noRole')}</p>
+      </AccountShell>
+    );
   return (
-    <main className="adm-main adm-stack">
-      <p>{t(first ? 'sites.create.kept.noRole' : 'auth.noOrg')}</p>
-      {first && (
-        <a className="adm-btn" href={`/app/${first.org.slug}`}>
-          {first.org.name}
-        </a>
-      )}
-    </main>
+    <AccountShell user={user} orgs={orgs} title={t('auth.noOrg')}>
+      <div className="adm-stack">
+        <p>{t('auth.noOrgLead')}</p>
+        <DocumentLink className="adm-btn" href="/app/account">
+          {t('auth.openAccount')}
+        </DocumentLink>
+      </div>
+    </AccountShell>
   );
 }

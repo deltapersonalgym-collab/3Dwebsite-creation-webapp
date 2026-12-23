@@ -87,7 +87,8 @@ export function proxy(request: NextRequest) {
     const headers = new Headers(request.headers);
     headers.delete('content-security-policy');
     headers.delete('content-security-policy-report-only');
-    headers.delete(PAGE_LOCALE_HEADER);
+    // Only the address says in which language a page is. Requests to the API tell it themselves (lib/api-client.ts)
+    if (!pathname.startsWith('/api/')) headers.delete(PAGE_LOCALE_HEADER);
     for (const [k, v] of Object.entries(forApp.request)) headers.set(k, v);
     if (inLanguage) headers.set(PAGE_LOCALE_HEADER, inLanguage.locale);
     const res = inLanguage

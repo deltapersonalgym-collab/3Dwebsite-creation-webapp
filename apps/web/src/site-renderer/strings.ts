@@ -24,6 +24,8 @@ export interface SceneStrings {
   scene: string;
   badge: string;
   hotspots: string;
+  /** Starts the 3D on devices that show its picture until then. */
+  start: string;
   pause: string;
   resume: string;
   prev: string;
@@ -54,6 +56,7 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       scene: '3D表示',
       badge: 'イメージ',
       hotspots: '注目点',
+      start: '3Dで表示',
       pause: '動きを止める',
       resume: '動きを再開',
       prev: '前へ',
@@ -83,6 +86,7 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       scene: '3D view',
       badge: 'Illustration',
       hotspots: 'Points of interest',
+      start: 'Show in 3D',
       pause: 'Pause motion',
       resume: 'Resume motion',
       prev: 'Previous',
@@ -112,6 +116,7 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       scene: '3D 보기',
       badge: '예시 이미지',
       hotspots: '주목 포인트',
+      start: '3D로 보기',
       pause: '움직임 멈추기',
       resume: '움직임 다시 시작',
       prev: '이전',

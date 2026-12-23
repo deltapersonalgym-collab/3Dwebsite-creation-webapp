@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
 import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
+import { withNext } from '@/lib/safe-next';
 
 /** Password first; for accounts with two-factor authentication, a code in a second step */
 export function LoginForm({ next }: { next: string }) {
@@ -14,6 +15,8 @@ export function LoginForm({ next }: { next: string }) {
   if (step === 'password')
     return (
       <>
+        <h1 className="adm-h1">{t('auth.login.title')}</h1>
+        {next.startsWith('/invite') && <p className="adm-muted">{t('auth.login.forInvite')}</p>}
         <AsyncForm
           key="password"
           submitLabel={t('auth.login.submit')}
@@ -32,9 +35,9 @@ export function LoginForm({ next }: { next: string }) {
             <input name="password" type="password" autoComplete="current-password" required />
           </Field>
         </AsyncForm>
-        <p className="adm-muted">
-          <a href="/forgot-password">{t('auth.login.forgot')}</a> ／{' '}
-          <a href="/signup">{t('auth.login.signup')}</a>
+        <p className="adm-auth__links">
+          <a href="/forgot-password">{t('auth.login.forgot')}</a>
+          <a href={withNext('/signup', next)}>{t('auth.login.signup')}</a>
         </p>
       </>
     );
@@ -42,7 +45,10 @@ export function LoginForm({ next }: { next: string }) {
   const recovery = step === 'recovery';
   return (
     <>
-      <p role="status" style={{ margin: 0 }}>
+      <h1 className="adm-h1">
+        {t(recovery ? 'security.login.recovery' : 'security.twoFactor.title')}
+      </h1>
+      <p role="status" className="adm-muted">
         {t(recovery ? 'security.login.recoveryLead' : 'security.login.codeLead')}
       </p>
       <AsyncForm
@@ -55,6 +61,7 @@ export function LoginForm({ next }: { next: string }) {
       >
         <Field label={t(recovery ? 'security.login.recovery' : 'security.login.code')}>
           <input
+            className={recovery ? undefined : 'adm-code'}
             name="code"
             autoFocus
             required
@@ -65,19 +72,15 @@ export function LoginForm({ next }: { next: string }) {
           />
         </Field>
       </AsyncForm>
-      <p className="adm-row">
+      <p className="adm-auth__links">
         <button
           type="button"
-          className="adm-btn adm-btn--ghost adm-btn--small"
+          className="adm-link"
           onClick={() => setStep(recovery ? 'code' : 'recovery')}
         >
           {t(recovery ? 'security.login.useApp' : 'security.login.useRecovery')}
         </button>
-        <button
-          type="button"
-          className="adm-btn adm-btn--ghost adm-btn--small"
-          onClick={() => setStep('password')}
-        >
+        <button type="button" className="adm-link" onClick={() => setStep('password')}>
           {t('security.login.startOver')}
         </button>
       </p>

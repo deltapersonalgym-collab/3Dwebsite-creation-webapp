@@ -1,4 +1,11 @@
-import { expect, test, type APIRequestContext, type Cookie, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Cookie,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import { apiSignUp, expectNoHorizontalOverflow, SiteApi, uniqueEmail, withE2eDb } from './helpers';
 import { Studio, write } from './studio';
 
@@ -315,6 +322,53 @@ test('AI の提案を待つ間も手で編集でき、手の変更は消えな�
     expect(home((await doc(site)).doc).sections[0]!.props.heading).toBe('手で決めた見出し');
     await expect(h1).toHaveText('手で決めた見出し');
   });
+});
+
+test('a heading keeps the line breaks people write: on the canvas, in the settings, on the page', async ({
+  page,
+}) => {
+  await page.context().addCookies(fx.cookies);
+  const site = await existingSite(page.request, '見出しの改行');
+  const studio = new Studio(page);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  await studio.ready();
+  const h1 = studio.preview.locator('h1').first();
+  const written = async () => home((await doc(site)).doc).sections[0]!.props.heading;
+  const lines = (heading: Locator) =>
+    heading.evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+
+  // Enter would finish, together with Shift it begins a new line
+  await h1.dblclick();
+  await expect(page.getByTestId('inline-editor')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('音を、');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('部屋に');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('inline-editor')).toHaveCount(0);
+  await saved(page);
+  expect(await written()).toBe('音を、\n部屋に');
+  expect(await lines(h1)).toBe(2);
+
+  // The settings show the same lines. Blank ones are not kept
+  const form = await studio.sectionForm(0);
+  const field = form.getByLabel('見出し', { exact: true });
+  await expect(field).toHaveValue('音を、\n部屋に');
+  await write(field, '部屋に、\n\n 音を\n');
+  await saved(page);
+  await expect.poll(written).toBe('部屋に、\n音を');
+  // The text below it does the same
+  await write(form.getByLabel('サブ見出し', { exact: true }), '一行目。\n二行目。');
+  await saved(page);
+  await studio.closeSheets();
+
+  const preview = await studio.openPreview();
+  expect(await lines(preview.getByRole('heading', { level: 1 }))).toBe(2);
+  expect(await lines(preview.getByText('一行目。'))).toBe(2);
 });
 
 test('メインビジュアルの重ね要素：領域の中でドラッグ・キーボードで動かす。1回の操作で版は1つ。PC とスマホは別の位置', async ({

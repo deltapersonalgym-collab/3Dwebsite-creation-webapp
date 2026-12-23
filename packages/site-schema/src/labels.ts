@@ -1,5 +1,6 @@
 import { PATH_LABELS, SECTION_LABELS, type Change } from './diff';
 import type { Section } from './document';
+import { oneLine } from './one-line';
 
 /** 管理画面の言語（差分の説明・部品の名前に使う） */
 export type LabelLocale = 'ja' | 'en' | 'ko';
@@ -254,7 +255,8 @@ export function sectionLabelIn(
     'heading' in s ? s.heading : (s as { props: { heading?: string } }).props?.heading;
   const type = sectionTypeLabel(s.type, locale);
   if (!heading) return type;
-  return locale === 'ja' ? `${type}「${heading}」` : `${type} “${heading}”`;
+  const words = oneLine(heading);
+  return locale === 'ja' ? `${type}「${words}」` : `${type} “${words}”`;
 }
 
 export function pathLabelIn(path: string, locale: LabelLocale): string {

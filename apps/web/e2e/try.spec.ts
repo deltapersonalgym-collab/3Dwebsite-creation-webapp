@@ -5,6 +5,7 @@ import { expectAccessible } from './axe';
 import {
   adminCli,
   apiSignUp,
+  ask3d,
   expectNoHorizontalOverflow,
   expectUsable,
   PASSWORD,
@@ -43,7 +44,7 @@ const kept = (page: Page) => page.getByRole('region', { name: 'アカウント�
 const keptHeadline = (page: Page) => kept(page).locator('.site-hero h1');
 const account = (page: Page) => page.getByRole('dialog', { name: '公開にはアカウントが必要です' });
 
-/** Fills in the sign-up. Returns the address of the new organization. */
+/** Fills in the sign-up, which leads on to creating a site. Returns the address of the new organization. */
 async function signUp(page: Page, org: string) {
   await page.waitForURL(/\/signup$/);
   await page.getByLabel('お名前').fill('試験 太郎');
@@ -51,7 +52,7 @@ async function signUp(page: Page, org: string) {
   await page.getByLabel('メールアドレス').fill(uniqueEmail('try'));
   await page.getByLabel('パスワード（10文字以上）').fill(PASSWORD);
   await page.getByRole('button', { name: '登録してはじめる' }).click();
-  await page.waitForURL(/\/app\/[^/]+$/);
+  await page.waitForURL(/\/app\/[^/]+\/new$/);
   return new URL(page.url()).pathname.split('/')[2]!;
 }
 
@@ -264,6 +265,7 @@ test('the front page: what is made in its studio goes along, too', async ({ page
   test.setTimeout(120_000);
   const studio = new Studio(page);
   const errors = errorsOf(page);
+  await ask3d(page);
   await page.goto('/ja');
   const stage = page.locator('.home-stage');
   await expect(stage).toHaveAttribute('data-live', '', { timeout: 30_000 });
@@ -279,7 +281,7 @@ test('the front page: what is made in its studio goes along, too', async ({ page
   const place = await page.evaluate(() => window.scrollY);
   const publish = page.getByRole('button', { name: '公開', exact: true });
   await publish.click();
-  await expectUsable(page, account(page).getByRole('link', { name: 'ログイン' }));
+  await expect(account(page).getByRole('link', { name: '新規登録' })).toBeFocused();
   await page.waitForTimeout(600);
   expect(await page.evaluate(() => window.scrollY)).toBe(place);
   await page.keyboard.press('Escape');
@@ -289,7 +291,10 @@ test('the front page: what is made in its studio goes along, too', async ({ page
 
   await publish.click();
   await account(page).getByRole('link', { name: '新規登録' }).click();
-  await signUp(page, 'ヒカリ照明');
+  const org = await signUp(page, 'ヒカリ照明');
+  await expect(keptHeadline(page)).toHaveText('回る看板');
+  // An organization without sites shows it on its first page as well
+  await page.goto(`/app/${org}`);
   await expect(keptHeadline(page)).toHaveText('回る看板');
   await kept(page).getByRole('button', { name: 'このサイトを作成' }).click();
   await page.waitForURL(/\/sites\/[^/]+$/);

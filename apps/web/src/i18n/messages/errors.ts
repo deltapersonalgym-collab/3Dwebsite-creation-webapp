@@ -137,7 +137,7 @@ export const errors = defineMessages({
     file_empty: '空のファイルです',
     file_too_large: 'ファイルが大きすぎます（上限 {max}MB）',
     file_type:
-      '対応していない、または安全でないファイル形式です（画像・GLB・MP4・PDF・WOFF2 に対応）',
+      '対応していない、または安全でない形式のファイルです（PNG・JPEG・WebP・AVIF・GIF・SVG・GLB・MP4・PDF・WOFF2 に対応）',
     file_glb_format: 'GLBファイルを読み込めません：GLB形式ではありません',
     file_glb_version: 'GLBファイルを読み込めません：glTF 2.0 のみ対応しています',
     file_glb_cut: 'GLBファイルを読み込めません：ファイルが途中で切れています',
@@ -280,7 +280,7 @@ export const errors = defineMessages({
     file_empty: 'This file is empty.',
     file_too_large: 'This file is too large. The limit is {max} MB.',
     file_type:
-      'This kind of file cannot be used, or it is not safe. Images, GLB, MP4, PDF and WOFF2 work.',
+      'This kind of file cannot be used, or it is not safe. PNG, JPEG, WebP, AVIF, GIF, SVG, GLB, MP4, PDF and WOFF2 work.',
     file_glb_format: 'This GLB file cannot be read. It is not in the GLB format.',
     file_glb_version: 'This GLB file cannot be read. Only glTF 2.0 works.',
     file_glb_cut: 'This GLB file cannot be read. It ends too early.',
@@ -417,7 +417,7 @@ export const errors = defineMessages({
     file_empty: '빈 파일입니다.',
     file_too_large: '파일이 너무 큽니다. {max}MB까지 사용할 수 있습니다.',
     file_type:
-      '사용할 수 없거나 안전하지 않은 파일입니다. 이미지, GLB, MP4, PDF, WOFF2를 사용할 수 있습니다.',
+      '사용할 수 없거나 안전하지 않은 파일입니다. PNG, JPEG, WebP, AVIF, GIF, SVG, GLB, MP4, PDF, WOFF2를 사용할 수 있습니다.',
     file_glb_format: 'GLB 파일을 읽을 수 없습니다. GLB 형식이 아닙니다.',
     file_glb_version: 'GLB 파일을 읽을 수 없습니다. glTF 2.0만 사용할 수 있습니다.',
     file_glb_cut: 'GLB 파일을 읽을 수 없습니다. 파일이 중간에 끊겨 있습니다.',

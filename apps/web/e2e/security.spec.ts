@@ -26,6 +26,7 @@ import { PNG_1x1 } from '../test/factories';
 import {
   adminCli,
   apiSignUp,
+  ask3d,
   fetchSite,
   PASSWORD,
   SiteApi,
@@ -237,6 +238,7 @@ test.describe('response headers', () => {
   test('no page is blocked by its own policy', async ({ browser, page, context }) => {
     test.setTimeout(120_000);
     const violations = await watchViolations(context);
+    await ask3d(context);
     const open = async (url: string, status = 200) => {
       expect((await page.goto(url))!.status(), url).toBe(status);
       await expect(page.getByRole('heading', { level: 1 }).first(), url).toBeVisible();
@@ -285,6 +287,7 @@ test.describe('response headers', () => {
     // The published site, as a visitor without a session
     const visitor = await browser.newContext({ locale: 'ja-JP' });
     const onSite = await watchViolations(visitor);
+    await ask3d(visitor);
     const published = await visitor.newPage();
     await published.goto(`${fx.siteUrl}/`);
     await ready(published);
@@ -484,7 +487,8 @@ test.describe('two-factor login', () => {
     await page.goto('/app/account/two-factor');
     await expect(page.getByText('残り9個')).toBeVisible();
     await snap(page, 'security-manage', { fullPage: true, mobile: true });
-    const off = card(page, '2段階認証を無効にする');
+    await button(page, '2段階認証を無効にする').click();
+    const off = page.getByRole('dialog', { name: '2段階認証を無効にする', exact: true });
     await password(off).fill(PASSWORD);
     await off.getByLabel('6桁のコード、またはリカバリーコード').fill(recoveryCodes[0]!);
     await button(off, '2段階認証を無効にする').click();
@@ -619,7 +623,7 @@ test.describe('devices that are logged in', () => {
     const rows = page.getByTestId('devices').getByRole('listitem');
     await expect(rows).toHaveCount(3);
     await expect(rows.filter({ hasText: 'この端末' })).toHaveCount(1);
-    const phoneRow = rows.filter({ hasText: 'Safari · iPhone' });
+    const phoneRow = rows.filter({ hasText: 'iPhone の Safari' });
     await expect(phoneRow).toHaveCount(1);
     await snap(page, 'security-devices', { fullPage: true, mobile: true });
     await phoneRow.getByRole('button').click();

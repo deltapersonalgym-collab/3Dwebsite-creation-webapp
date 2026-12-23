@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { safeNext } from './safe-next';
+import { safeNext, withNext } from './safe-next';
 
 describe('safeNext', () => {
   it('lets pages of this app through', () => {
@@ -26,5 +26,12 @@ describe('safeNext', () => {
     // What still passes stays on the host when the browser resolves it
     for (const odd of ['/app/..//evil.example', '/app/../\\evil.example', '/app?//evil.example'])
       expect(new URL(safeNext(odd), 'https://app.example').host).toBe('app.example');
+  });
+
+  it('is kept when somebody goes from one login page to the other', () => {
+    expect(withNext('/signup', '/app')).toBe('/signup');
+    const link = new URL(withNext('/signup', '/invite?token=a-b'), 'https://app.example');
+    expect(link.pathname).toBe('/signup');
+    expect(safeNext(link.searchParams.get('next') ?? undefined)).toBe('/invite?token=a-b');
   });
 });

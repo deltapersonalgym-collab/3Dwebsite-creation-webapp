@@ -12,6 +12,7 @@ import { isPaidPlanKey, PLANS, type BillingInterval } from '@/server/billing/pla
 import { Dialog } from './Dialog';
 import { IntervalSwitch, PlanChange, type BillingOverview } from './PlanChange';
 import { PlanContents, PlanPriceText } from './PlanSummary';
+import { Skeleton } from './Skeleton';
 
 function titleKey(need: UpgradeNeed): MessageKey {
   if (need.about !== 'plan') return `upgrade.title.${need.about}`;
@@ -19,6 +20,13 @@ function titleKey(need: UpgradeNeed): MessageKey {
   if ('feature' in d) return `upgrade.title.${d.feature}`;
   if (d.limit === 'customDomains' && d.max === 0) return 'upgrade.title.customDomainsNone';
   return `upgrade.title.${d.limit}`;
+}
+
+/** The row of the plan's contents that lifts the limit */
+function solution(need: UpgradeNeed): string {
+  if (need.about !== 'plan') return 'aiMonthlyBudgetYen';
+  if ('limit' in need.details) return need.details.limit;
+  return need.details.feature === 'removeBadge' ? 'badge' : need.details.feature;
 }
 
 /**
@@ -83,8 +91,6 @@ export function UpgradePrompt({
       <Dialog
         key="confirm"
         title={t('org.billing.change.title', { plan })}
-        className="adm-card vx-upgrade"
-        titleClassName="adm-h2 vx-upgrade__title"
         locked={busy}
         onClose={onClose}
       >
@@ -127,14 +133,13 @@ export function UpgradePrompt({
   /** The step that solves it. Without one, only the text and a way to close */
   const action = (): ReactNode => {
     const link = (href: string, text: string) => (
-      <a className="adm-btn adm-btn--primary vx-upgrade__action" href={href}>
+      <a className="adm-btn adm-btn--primary" href={href}>
         {text}
       </a>
     );
     if (failed) return link(billingPage, t('nav.billingLink'));
     if (offer?.kind === 'contact') return link('/enterprise', t('org.billing.contact'));
-    if (offer?.kind === 'manual')
-      return link(`/app/${orgSlug}/support`, t('org.billing.manualNoteLink'));
+    if (offer?.kind === 'manual') return link(`/app/${orgSlug}/support`, t('upgrade.askSupport'));
     if (offer?.kind !== 'plan' || offer.way === 'ask') return null;
     if (offer.way === 'canceling' || offer.way === 'unpaid')
       return link(billingPage, t('nav.billingLink'));
@@ -142,7 +147,7 @@ export function UpgradePrompt({
     return (
       <button
         type="button"
-        className="adm-btn adm-btn--primary vx-upgrade__action"
+        className="adm-btn adm-btn--primary"
         disabled={busy}
         onClick={() =>
           offer.way === 'change' ? setConfirming(true) : void checkout(offer.plan.key)
@@ -162,86 +167,63 @@ export function UpgradePrompt({
       key="offer"
       title={t(titleKey(need))}
       describedBy={reasonId}
-      className="adm-card vx-upgrade"
-      titleClassName="adm-h2 vx-upgrade__title"
+      className="vx-upgrade"
       locked={busy}
       onClose={onClose}
     >
-      <div className="adm-stack vx-upgrade__body">
-        <p id={reasonId} className="vx-upgrade__reason" style={{ margin: 0 }}>
+      <div className="adm-stack">
+        <p id={reasonId} className="adm-dialog__text">
           {need.about === 'plan'
             ? (need.message ?? planNeedText(t, locale, need.details))
             : need.message}
+          {need.about !== 'plan' &&
+            offer?.kind === 'plan' &&
+            ` ${t('upgrade.ai', {
+              plan: offer.plan.name,
+              yen: offer.plan.limits.aiMonthlyBudgetYen,
+            })}`}
         </p>
         {error && (
-          <div role="alert" className="adm-alert adm-alert--error vx-upgrade__error">
+          <div role="alert" className="adm-alert adm-alert--error">
             {error}
           </div>
         )}
-        {!offer && (
-          <p role="status" className="vx-upgrade__note" style={{ margin: 0 }}>
-            {t(failed ? 'upgrade.loadFailed' : 'upgrade.loading')}
-          </p>
-        )}
+        {!offer && !failed && <Skeleton label={t('upgrade.loading')} rows={8} />}
+        {failed && <p role="status">{t('upgrade.loadFailed')}</p>}
         {offer?.kind === 'upgraded' && (
-          <p className="vx-upgrade__note" style={{ margin: 0 }}>
-            {t('upgrade.upgraded', { plan: PLANS[offer.plan].name })}
-          </p>
+          <p>{t('upgrade.upgraded', { plan: PLANS[offer.plan].name })}</p>
         )}
-        {offer?.kind === 'manual' && (
-          <p className="vx-upgrade__note" style={{ margin: 0 }}>
-            {t('errors.manual_contract')}
-          </p>
-        )}
-        {offer?.kind === 'contact' && (
-          <p className="vx-upgrade__note" style={{ margin: 0 }}>
-            {t('upgrade.contact')}
-          </p>
-        )}
+        {offer?.kind === 'manual' && <p>{t('errors.manual_contract')}</p>}
+        {offer?.kind === 'contact' && <p>{t('upgrade.contact')}</p>}
         {offer?.kind === 'plan' && (
-          <section className="adm-stack vx-upgrade__plan" aria-labelledby={planId}>
-            <h3 id={planId} className="adm-h2 vx-upgrade__name" style={{ margin: 0 }}>
+          <section className="vx-upgrade__plan" aria-labelledby={planId}>
+            <h3 id={planId} className="adm-h2">
               {offer.plan.name}
             </h3>
-            {need.about !== 'plan' && (
-              <p className="vx-upgrade__note" style={{ margin: 0 }}>
-                {t('upgrade.ai', {
-                  plan: offer.plan.name,
-                  yen: offer.plan.limits.aiMonthlyBudgetYen,
-                })}
-              </p>
-            )}
             {offer.intervals.length > 1 && (
-              <IntervalSwitch
-                className="adm-row vx-upgrade__interval"
-                value={interval}
-                onChange={setChosen}
-                disabled={busy}
-              />
+              <IntervalSwitch value={interval} onChange={setChosen} disabled={busy} />
             )}
-            <div role="status" className="vx-upgrade__price">
+            <div role="status">
               <PlanPriceText plan={offer.plan} interval={interval} />
             </div>
-            <PlanContents plan={offer.plan} className="billing__limits vx-upgrade__contents" />
-            {offer.way === 'ask' && (
-              <p className="vx-upgrade__note" style={{ margin: 0 }}>
-                {t('upgrade.askOwner', {
-                  owners: overview!.owners.join(t('org.billing.listSeparator')),
-                })}
-              </p>
-            )}
-            {(offer.way === 'canceling' || offer.way === 'unpaid') && (
-              <p className="vx-upgrade__note" style={{ margin: 0 }}>
-                {t(`org.billing.changeBlocked.${offer.way}`)}
-              </p>
-            )}
+            <PlanContents plan={offer.plan} first={solution(need)} />
           </section>
         )}
-        <div className="adm-row vx-upgrade__actions">
+        {offer?.kind === 'plan' && offer.way === 'ask' && (
+          <p>
+            {t('upgrade.askOwner', {
+              owners: overview!.owners.join(t('org.billing.listSeparator')),
+            })}
+          </p>
+        )}
+        {offer?.kind === 'plan' && (offer.way === 'canceling' || offer.way === 'unpaid') && (
+          <p>{t(`org.billing.changeBlocked.${offer.way}`)}</p>
+        )}
+        <div className="adm-actions">
           {action()}
           <button
             type="button"
-            className="adm-btn vx-upgrade__close"
+            className="adm-btn adm-btn--ghost"
             disabled={busy}
             onClick={onClose}
           >
@@ -340,13 +322,9 @@ export function useUpgradePrompt(
     element: (
       <>
         {note && (
-          <p
-            role="status"
-            className="adm-alert adm-alert--ok vx-upgrade__done"
-            style={{ margin: 0 }}
-          >
+          <div role="status" className="adm-alert adm-alert--ok">
             {note}
-          </p>
+          </div>
         )}
         {need && (
           <UpgradePrompt
@@ -380,7 +358,7 @@ export function UpgradeButton({
   return (
     <>
       {upgrade.element}
-      <button type="button" className="adm-btn vx-upgrade__open" onClick={() => upgrade.show(need)}>
+      <button type="button" className="adm-btn" onClick={() => upgrade.show(need)}>
         {children}
       </button>
     </>

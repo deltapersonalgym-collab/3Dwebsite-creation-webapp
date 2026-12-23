@@ -1,6 +1,8 @@
 export * from './document';
+export * from './languages';
 export * from './ids';
 export * from './scene-objects';
+export * from './catalog';
 export * from './ops';
 export * from './diff';
 export * from './migrate';
@@ -8,5 +10,6 @@ export * from './defaults';
 export { deepEqual, clone } from './paths';
 export * from './refs';
 export * from './leafpaths';
+export * from './one-line';
 export * from './labels';
 export * from './i18n';

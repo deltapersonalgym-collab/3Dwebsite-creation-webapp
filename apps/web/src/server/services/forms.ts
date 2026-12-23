@@ -2,7 +2,7 @@
  * フォームの受信設定と受信一覧（M06）。通知メールの宛先、CRM などへの Webhook、資料請求で送る資料を
  * サイトごとに設定する。受信内容は個人情報を含むので、閲覧は forms.view、設定・再送・削除は forms.manage。
  */
-import type { SiteDocument } from '@mirai/site-schema';
+import { oneLine, type SiteDocument } from '@mirai/site-schema';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -56,7 +56,7 @@ export function formsOf(doc: SiteDocument): FormInfo[] {
         sectionId: s.id,
         pageId: page.id,
         pageTitle: page.title,
-        heading: s.props.heading,
+        heading: oneLine(s.props.heading),
         purpose: s.props.purpose,
         purposeLabel: PURPOSE_LABELS[s.props.purpose],
         hasRequiredEmail: s.props.fields.some((f) => f.type === 'email' && f.required),

@@ -1,5 +1,6 @@
 'use client';
 
+import { useParams } from 'next/navigation';
 import { useEffect } from 'react';
 import { useT } from '@/i18n/client';
 
@@ -15,20 +16,27 @@ export default function PageError({
   retry: () => void;
 }) {
   const t = useT();
+  const { orgSlug } = useParams<{ orgSlug: string }>();
   useEffect(() => console.error(error), [error]);
   return (
     <main className="adm-main">
-      <div className="adm-stack" role="alert">
+      <div role="alert">
         <h1 className="adm-h1">{t('errorPage.crash.title')}</h1>
-        <p>{t('errorPage.crash.body')}</p>
-        {error.digest && (
-          <p className="adm-muted">{t('errorPage.crash.reference', { code: error.digest })}</p>
-        )}
-        <p>
-          <button type="button" className="adm-btn adm-btn--primary" onClick={() => retry()}>
-            {t('errorPage.crash.reload')}
-          </button>
-        </p>
+        <div className="adm-stack">
+          <p className="adm-muted">{t('errorPage.crash.body')}</p>
+          {error.digest && (
+            <p className="adm-muted">{t('errorPage.crash.reference', { code: error.digest })}</p>
+          )}
+          <div className="adm-actions">
+            <button type="button" className="adm-btn" onClick={() => retry()}>
+              {t('errorPage.crash.reload')}
+            </button>
+            {/* The studio has no menu around it that would lead out */}
+            <a className="adm-btn adm-btn--ghost" href={`/app/${orgSlug}`}>
+              {t('errorPage.notFound.toSites')}
+            </a>
+          </div>
+        </div>
       </div>
     </main>
   );

@@ -30,17 +30,6 @@
   color: var(--vx-text-2);
   text-wrap: pretty;
 }
-.mk-link {
-  color: var(--vx-text);
-  text-decoration: underline;
-  text-decoration-color: var(--vx-line-strong);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.3em;
-  transition: text-decoration-color 0.12s linear;
-}
-.mk-link:hover {
-  text-decoration-color: currentcolor;
-}
 
 /* ---- a page of a customer, drawn at the size of a screen and scaled into its frame ---- */
 .home-screen {
@@ -423,7 +412,6 @@
 }
 .home-pictures .site-root .site-section .site-heading {
   font-size: clamp(24px, 2.35vw, 40px);
-  white-space: pre-line;
 }
 .home-pictures .site-root .site-section:first-of-type .site-heading {
   font-size: clamp(30px, 3.6vw, 60px);

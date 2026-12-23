@@ -10,6 +10,7 @@
 .vx-account {
   --control: 36px;
   width: 420px;
+  max-width: calc(100% - 32px);
   padding: 24px;
   color: var(--vx-text);
   background: var(--vx-panel);

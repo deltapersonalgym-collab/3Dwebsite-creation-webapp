@@ -8,6 +8,7 @@ import {
   createStarterDocument,
   MATERIAL_KEYS,
   OBJECT_CATALOG,
+  oneLine,
   type Scene,
   type SceneObject,
   type Section,
@@ -132,7 +133,7 @@ export function picturesDocument(lang: UiLocale): SiteDocument {
     steps: STOPS.map(({ away }, i) => ({
       id: `itm_picture00${i + 1}`,
       sectionId: sectionId(i),
-      caption: words[i]!.heading.replace(/\n/g, lang === 'en' ? ' ' : ''),
+      caption: oneLine(words[i]!.heading),
       camera: { azimuth: 0, elevation: 4, distance: away },
       poses: poses(i),
     })),

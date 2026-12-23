@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog } from '@/components/Dialog';
+import { Notice } from '@/components/Notice';
+import { Skeleton } from '@/components/Skeleton';
 import { formatDateTime } from '@/i18n/format';
 import { UI_LOCALE_LABELS, type UiLocale } from '@/i18n/locales';
 import { apiFetch, ApiError } from '@/lib/api-client';
@@ -78,87 +80,75 @@ export function OpsInquiriesClient() {
   }
 
   return (
-    <div className="adm-stack">
-      <div className="adm-row" role="group" aria-label="状態で絞り込む">
+    <>
+      <div className="adm-tabs" role="group" aria-label="状態で絞り込む">
         {FILTERS.map((f) => (
-          <button
-            key={f}
-            className={`adm-btn adm-btn--small${filter === f ? ' adm-btn--primary' : ''}`}
-            aria-pressed={filter === f}
-            onClick={() => setFilter(f)}
-          >
-            {f === 'all'
-              ? 'すべて'
-              : `${STATUS[f].label}${list ? `（${list.counts[f] ?? 0}）` : ''}`}
+          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+            {f === 'all' ? 'すべて' : STATUS[f].label}
+            {f !== 'all' && list && <span className="adm-tabs__count">{list.counts[f] ?? 0}</span>}
           </button>
         ))}
       </div>
-      {error && !deleting && (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {error}
-        </div>
-      )}
-      {list?.inquiries.length === 0 && (
-        <div className="adm-card">
-          <p className="adm-muted" style={{ margin: 0 }}>
-            該当する相談はありません
-          </p>
-        </div>
-      )}
+      {error && !deleting && <Notice kind="error">{error}</Notice>}
+      {!list && !error && <Skeleton label="読み込み中" tall />}
+      {list?.inquiries.length === 0 && <p className="adm-empty">該当する相談はありません</p>}
       {list?.inquiries.map((i) => (
         <article
           key={i.id}
           id={`inquiry-${i.id}`}
-          className="adm-card adm-stack"
+          className="adm-setting ops-inquiry"
           aria-labelledby={`inquiry-${i.id}-title`}
           data-testid="inquiry"
         >
-          <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-            <h2 id={`inquiry-${i.id}-title`} className="adm-h2" style={{ margin: 0 }}>
+          <div className="adm-setting__head">
+            <h2 id={`inquiry-${i.id}-title`} className="adm-h2">
               {i.company}
             </h2>
             <span className={`adm-badge ${STATUS[i.status].badge}`}>{STATUS[i.status].label}</span>
+            <p>{i.name}</p>
+            <p>
+              <a href={`mailto:${i.email}`}>{i.email}</a>
+            </p>
           </div>
-          <p style={{ margin: 0 }}>
-            {i.name} <a href={`mailto:${i.email}`}>{i.email}</a>
-          </p>
-          <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{i.message}</p>
-          <p className="adm-muted" style={{ margin: 0 }}>
-            {formatDateTime(i.createdAt, 'ja', { style: 'medium' })} に受付。表示言語：
-            {UI_LOCALE_LABELS[i.locale]}。{formatDateTime(i.purgeAfter, 'ja', { dateOnly: true })}{' '}
-            に削除。
-            {i.handledByName && `最後に状態を変えた人：${i.handledByName}。`}
-          </p>
-          <div className="adm-row">
-            {(Object.keys(STATUS) as Status[])
-              .filter((s) => s !== i.status)
-              .map((s) => (
-                <button
-                  key={s}
-                  className="adm-btn adm-btn--small"
-                  disabled={busy}
-                  onClick={() =>
-                    void act(() =>
-                      apiFetch(`/api/v1/ops/inquiries/${i.id}`, {
-                        method: 'PATCH',
-                        body: { status: s },
-                      }),
-                    )
-                  }
-                >
-                  {STATUS[s].action}
-                </button>
-              ))}
-            <button
-              className="adm-btn adm-btn--small adm-btn--danger"
-              disabled={busy}
-              onClick={() => {
-                setError(null);
-                setDeleting(i);
-              }}
-            >
-              削除
-            </button>
+          <div className="adm-setting__body">
+            <p className="support__msg">{i.message}</p>
+            <p className="adm-meta">
+              <span>{formatDateTime(i.createdAt, 'ja', { style: 'medium' })}に受付</span>
+              <span>{formatDateTime(i.purgeAfter, 'ja', { dateOnly: true })}に削除</span>
+              <span>表示言語は{UI_LOCALE_LABELS[i.locale]}</span>
+              {i.handledByName && <span>{i.handledByName}が状態を変更</span>}
+            </p>
+            <div className="adm-row">
+              {(Object.keys(STATUS) as Status[])
+                .filter((s) => s !== i.status)
+                .map((s) => (
+                  <button
+                    key={s}
+                    className="adm-btn adm-btn--small"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(() =>
+                        apiFetch(`/api/v1/ops/inquiries/${i.id}`, {
+                          method: 'PATCH',
+                          body: { status: s },
+                        }),
+                      )
+                    }
+                  >
+                    {STATUS[s].action}
+                  </button>
+                ))}
+              <button
+                className="adm-btn adm-btn--small adm-btn--ghost adm-btn--danger"
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setDeleting(i);
+                }}
+              >
+                削除
+              </button>
+            </div>
           </div>
         </article>
       ))}
@@ -169,13 +159,15 @@ export function OpsInquiriesClient() {
           onClose={() => setDeleting(null)}
         >
           <div className="adm-stack">
-            <p>元に戻せません。返信が必要なときは、先に連絡先を控えてください。</p>
+            <p className="adm-dialog__text">
+              元に戻せません。返信が必要なときは、先に連絡先を控えてください。
+            </p>
             {error && (
               <div role="alert" className="adm-alert adm-alert--error">
                 {error}
               </div>
             )}
-            <div className="adm-row">
+            <div className="adm-actions">
               <button
                 className="adm-btn adm-btn--danger"
                 disabled={busy}
@@ -187,13 +179,18 @@ export function OpsInquiriesClient() {
               >
                 削除する
               </button>
-              <button className="adm-btn" disabled={busy} onClick={() => setDeleting(null)}>
+              <button
+                className="adm-btn"
+                disabled={busy}
+                data-autofocus
+                onClick={() => setDeleting(null)}
+              >
                 削除しない
               </button>
             </div>
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   );
 }

@@ -118,6 +118,8 @@ async function visit(browser: Browser): Promise<Visit> {
   });
   // What fills the whole window does not count as its largest thing, so both are timed by name
   await page.addInitScript(() => {
+    // Without a graphics chip the 3D would wait for a visitor who asks for it
+    if (location.protocol.startsWith('http')) sessionStorage.setItem('voxigon-3d', 'on');
     new MutationObserver(() => {
       document.querySelector('.site-scene__poster img')?.setAttribute('elementtiming', 'still');
       document.querySelector('h1')?.setAttribute('elementtiming', 'words');

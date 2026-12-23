@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { PlainPage } from '@/components/PlainPage';
 import { getT } from '@/i18n/server';
 import { getDb } from '@/server/db/client';
 import { currentUser } from '@/server/http';
@@ -49,9 +50,9 @@ export default async function SharedPreview({
   );
   if (!viewer) {
     return (
-      <main className="adm-auth">
+      <PlainPage>
         <ShareGate token={token} />
-      </main>
+      </PlainPage>
     );
   }
   const shared = await loadSharedDocument(db, share);

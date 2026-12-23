@@ -5,7 +5,7 @@ import { LoginForm } from './LoginForm';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
-  return { title: t('auth.login.title') };
+  return { title: t('auth.login.title'), description: t('auth.login.description') };
 }
 
 export default async function LoginPage({
@@ -14,10 +14,8 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string | string[] }>;
 }) {
   const { next } = await searchParams;
-  const { t } = await getT();
   return (
     <div className="adm-card adm-stack">
-      <h1 className="adm-h1">{t('auth.login.title')}</h1>
       <LoginForm next={safeNext(next)} />
     </div>
   );
