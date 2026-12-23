@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { StudioProvider, type StudioProps } from './studio/context';
+import { Leave } from './studio/Leave';
 import { PlanOffer } from './studio/PlanOffer';
 import { serverBackend } from './studio/server-backend';
 import { Shell } from './studio/Shell';
@@ -23,6 +24,7 @@ export function Studio({
       <Shell />
       <Stills orgId={orgId} siteId={siteId} />
       <PlanOffer orgId={orgId} />
+      <Leave />
     </StudioProvider>
   );
 }

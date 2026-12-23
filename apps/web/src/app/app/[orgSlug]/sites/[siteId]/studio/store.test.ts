@@ -9,7 +9,7 @@ import {
   type Target,
 } from '@mirai/site-schema';
 import { ApiError } from '@/lib/api-client';
-import type { EditResponse, RevisionMeta } from '../studio-types';
+import type { DraftPayload, EditResponse, RevisionMeta } from '../studio-types';
 import { share } from './share';
 import { EditorStore, type EditorApi, type EditorEvent } from './store';
 
@@ -145,18 +145,17 @@ const lost = () => {
   throw new ApiError(0, 'network', 'offline', null);
 };
 
+/** What a page of the server hands to the studio. */
+const draftOf = (rev: Rev): DraftPayload => ({
+  site: { id: 's', name: 's' },
+  revision: { id: rev.id, number: rev.number },
+  document: structuredClone(rev.document),
+  migratedFrom: null,
+});
 function open(server = new FakeServer(doc0)) {
   const events: EditorEvent[] = [];
-  const store = new EditorStore(
-    server,
-    {
-      site: { id: 's', name: 's' },
-      revision: { id: server.head.id, number: server.head.number },
-      document: structuredClone(server.head.document),
-      migratedFrom: null,
-    },
-    (e) => events.push(e),
-  );
+  const store = new EditorStore(server, draftOf(server.head));
+  store.hear((e) => events.push(e));
   return { server, store, events, types: () => events.map((e) => e.type) };
 }
 /** Lets everything that waits for an answer (not for a timer) finish. */
@@ -332,6 +331,7 @@ describe('gestures and typing', () => {
     expect(heading(server.head.document)).toBe('A');
     expect(sub(server.head.document)).toBe('B');
   });
+
   it('hands out the newest document, with what is being typed', async () => {
     const { server, store } = open();
     store.type('heading', op({ heading: 'A' }));
@@ -352,7 +352,6 @@ describe('gestures and typing', () => {
     await settle();
     expect(server.calls).toEqual(['edit']);
   });
-
 
   it('undoes a burst before it is saved, and redoes it', async () => {
     const { server, store } = open();
@@ -726,6 +725,152 @@ describe('two people at once', { timeout: 2_000 }, () => {
     expect(store.get().conflict).toBeNull();
     expect(store.get().save).toBe('saved');
     expect(heading(store.get().doc)).toBe('theirs');
+  });
+});
+
+describe('a studio that is left and opened again', { timeout: 2_000 }, () => {
+  it('goes on saving, also when the connection has to come back first', async () => {
+    const { server, store, events } = open();
+    const deaf = store.hear((e) => events.push(e));
+    server.before.push(lost);
+    store.type('heading', op({ heading: 'A' }));
+    // The screen goes away
+    store.finish();
+    deaf();
+    await settle();
+    expect(store.get().save).toBe('offline');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(heading(server.head.document)).toBe('A');
+    expect(store.waiting).toBe(0);
+  });
+
+  it('keeps its changes when the page comes back as it was before them', async () => {
+    const { server, store } = open();
+    const before = draftOf(server.head);
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    store.meet(before);
+    expect(heading(store.get().doc)).toBe('A');
+    expect(store.get().canUndo).toBe(true);
+    await store.undo();
+    await settle();
+    expect(heading(server.head.document)).toBe(heading(doc0));
+  });
+
+  it('takes a newer draft that comes with the page', async () => {
+    const { server, store } = open();
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    server.other(op({ heading: 'theirs' }));
+    store.meet(draftOf(server.head));
+    expect(heading(store.get().doc)).toBe('theirs');
+    expect(store.get()).toMatchObject({ head: { number: 3 }, save: 'saved', canUndo: false });
+    store.commit(op({ heading: 'next' }));
+    await settle();
+    expect(store.get().save).toBe('saved');
+    expect(sub(server.head.document)).toBe('mine');
+  });
+
+  it('puts what waits first, and lets the person decide', async () => {
+    const { server, store } = open();
+    server.before.push(lost);
+    store.commit(op({ heading: 'mine' }));
+    await settle();
+    server.other(op({ heading: 'theirs' }));
+    store.meet(draftOf(server.head));
+    await store.catchUp();
+    expect(heading(store.get().doc)).toBe('mine');
+    expect(store.waiting).toBe(1);
+    store.retry();
+    await settle();
+    expect(store.get().save).toBe('conflict');
+  });
+
+  it('looks for what was saved elsewhere in the meantime', async () => {
+    const { server, store, events } = open();
+    await store.catchUp();
+    expect(server.calls).toEqual([]);
+    server.other(op({ heading: 'theirs' }), 'ai');
+    await store.catchUp();
+    await settle();
+    expect(heading(store.get().doc)).toBe('theirs');
+    expect(store.get().head.number).toBe(2);
+    // It was there before this visit, but undo reaches it as after a reload
+    expect(store.get().canUndo).toBe(true);
+    expect(events).toEqual([]);
+  });
+
+  it('does not write over a change made while it was looking', async () => {
+    const { server, store } = open();
+    server.other(op({ heading: 'theirs' }));
+    const looking = store.catchUp();
+    store.commit(op({ subheading: 'mine' }));
+    await looking;
+    await settle();
+    expect(sub(store.get().doc)).toBe('mine');
+    expect(store.get().save).toBe('conflict');
+  });
+
+  it('stays as it is without a connection', async () => {
+    const { server, store, events } = open();
+    server.other(op({ heading: 'theirs' }));
+    server.before.push(lost);
+    await store.catchUp();
+    expect(heading(store.get().doc)).toBe(heading(doc0));
+    expect(store.get().save).toBe('saved');
+    expect(events).toEqual([]);
+  });
+
+  it('gives up what could not be saved, and nothing of it is sent later', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'saved' }));
+    await settle();
+    server.before.push(lost);
+    store.commit(op({ heading: 'lost' }));
+    store.commit(op({ subheading: 'lost' }));
+    await settle();
+    expect(store.waiting).toBe(2);
+    store.discard();
+    expect(store.waiting).toBe(0);
+    expect(heading(store.get().doc)).toBe('saved');
+    expect(store.get().save).toBe('saved');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(heading(server.head.document)).toBe('saved');
+    expect(server.revs).toHaveLength(2);
+  });
+
+  it('gives up a conflict too', async () => {
+    const { server, store } = open();
+    server.other(op({ heading: 'theirs' }));
+    store.commit(op({ heading: 'mine' }));
+    await settle();
+    expect(store.get().save).toBe('conflict');
+    store.discard();
+    expect(store.get()).toMatchObject({ save: 'saved', conflict: null });
+    await store.catchUp();
+    expect(heading(store.get().doc)).toBe('theirs');
+  });
+
+  it('agrees with the server when a change arrives that was given up on its way', async () => {
+    const { server, store } = open();
+    store.commit(op({ heading: 'A' }));
+    store.discard();
+    expect(heading(store.get().doc)).toBe(heading(doc0));
+    await settle();
+    expect(heading(server.head.document)).toBe('A');
+    expect(heading(store.get().doc)).toBe('A');
+    expect(store.get()).toMatchObject({ save: 'saved', head: { number: 2 } });
+  });
+
+  it('counts what the server refused, so that nobody leaves without the message', async () => {
+    const { server, store, types } = open();
+    server.before.push(() => {
+      throw new ApiError(403, 'brand_locked', 'locked', null);
+    });
+    store.commit(op({ heading: 'A' }));
+    await settle();
+    expect(store.refusals).toBe(1);
+    expect(types()).toEqual(['refused']);
   });
 });
 

@@ -151,7 +151,7 @@ function Around({
 }) {
   const t = useT();
   const s = useStudio();
-  const { root, say, store, canvas } = s;
+  const { root, say } = s;
 
   useEffect(() => {
     const el = root.current;
@@ -169,17 +169,6 @@ function Around({
 
   const first = useRef(greeting && (() => say(greeting(s))));
   useEffect(() => first.current?.(), []);
-
-  // A phone may close the page in the background without another word
-  useEffect(() => {
-    const hide = () => {
-      if (document.visibilityState !== 'hidden') return;
-      canvas.current?.saveText();
-      store.finish();
-    };
-    document.addEventListener('visibilitychange', hide);
-    return () => document.removeEventListener('visibilitychange', hide);
-  }, [store, canvas]);
 
   useEffect(() => {
     let told = false;

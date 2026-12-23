@@ -15,6 +15,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -130,6 +131,8 @@ export interface StudioValue {
   preview(ops: EditOp[] | null): boolean;
   /** Typing, arrow keys and sliders: shown at once, saved after a pause or when `done`. */
   type(key: string, ops: EditOp[], options?: { summary?: string; done?: boolean }): boolean;
+  /** What is being typed becomes a change now, without waiting for the pause. */
+  finish(): void;
 
   /* ---- what is shown ---- */
   pageId: string;
@@ -265,7 +268,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
   /* ---- the document ---- */
   const onEvent = useRef<(e: EditorEvent) => void>(() => {});
   const [store] = useState(
-    () => new EditorStore(backend.editor, initial, (e) => onEvent.current(e)),
+    () => backend.open?.(initial) ?? new EditorStore(backend.editor, initial),
   );
   const state = useSyncExternalStore(store.subscribe, store.get, store.get);
   useEffect(() => {
@@ -301,36 +304,42 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
   }, [say, t, offer]);
   const told = useRef(false);
   useEffect(() => {
-    if (initial.migratedFrom === null || told.current) return;
+    // The draft of an earlier visit may have been an old one. What is on the screen no longer is
+    const own = initial.revision.id === store.get().head.id;
+    if (initial.migratedFrom === null || told.current || !own) return;
     told.current = true;
     say({ tone: 'info', text: t('canvas.save.migrated') });
-  }, [initial, say, t]);
+  }, [initial, store, say, t]);
   useEffect(() => {
-    void store.loadRevisions();
-    return () => store.dispose();
+    const deaf = store.hear((e) => onEvent.current(e));
+    void store.catchUp();
+    return deaf;
   }, [store]);
   const canvas = useRef<CanvasApi | null>(null);
-  // Waiting changes go out as soon as there is a connection again, and are not lost by closing the tab
+  const finish = useCallback(() => {
+    canvas.current?.saveText();
+    store.finish();
+  }, [store]);
+  // The studio may also go away under the typing: the browser's Back takes the focus from nothing
+  useLayoutEffect(() => finish, [finish]);
   const embedded = !!embed;
   useEffect(() => {
-    const again = () => {
-      if (document.visibilityState === 'visible' && store.get().save === 'offline') store.retry();
+    // A phone may close the page in the background without another word
+    const hide = () => {
+      if (document.visibilityState === 'hidden') finish();
     };
-    const leave = (e: BeforeUnloadEvent) => {
-      canvas.current?.saveText();
-      store.finish();
+    const close = (e: BeforeUnloadEvent) => {
+      finish();
       const lost = store.waiting || backend.keeping?.get() === 'failed';
       if (lost && !embedded) e.preventDefault();
     };
-    window.addEventListener('online', again);
-    document.addEventListener('visibilitychange', again);
-    window.addEventListener('beforeunload', leave);
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('beforeunload', close);
     return () => {
-      window.removeEventListener('online', again);
-      document.removeEventListener('visibilitychange', again);
-      window.removeEventListener('beforeunload', leave);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('beforeunload', close);
     };
-  }, [store, backend, embedded]);
+  }, [store, backend, embedded, finish]);
 
   /* ---- what is shown ---- */
   const source = state.doc;
@@ -339,7 +348,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
   const lang = siteLangs(source).includes(wantedLang) ? wantedLang : fallbackLang;
   const translating = lang !== fallbackLang;
   const [sceneScope, setSceneScope] = useState<'all' | 'lang'>('all');
-  const [wantedPage, setWantedPage] = useState(initial.document.pages[0]!.id);
+  const [wantedPage, setWantedPage] = useState(source.pages[0]!.id);
   const [picked, setPicked] = useState<Selection>(null);
   const [device, setDeviceState] = useState<Device>('desktop');
   const [zoom, setZoom] = useState<Zoom>('fit');
@@ -352,8 +361,8 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     () =>
       props.startPanel ??
       (canEdit &&
-      initial.revision.number <= 1 &&
-      initial.document.pages.every((p) => !p.scene?.objects?.length && !p.scene?.model)
+      state.head.number <= 1 &&
+      source.pages.every((p) => !p.scene?.objects?.length && !p.scene?.model)
         ? ai
           ? 'ai'
           : 'add'
@@ -549,6 +558,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       commitSource,
       preview,
       type,
+      finish,
       pageId,
       openPage,
       selection,
@@ -608,6 +618,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       commitSource,
       preview,
       type,
+      finish,
       pageId,
       openPage,
       selection,

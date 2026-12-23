@@ -1,6 +1,7 @@
 import type { AssetRef, Change, SiteLang } from '@mirai/site-schema';
 import type { UiLocale } from '@/i18n/locales';
 import type { apiFetch } from '@/lib/api-client';
+import type { DraftPayload } from '../studio-types';
 import type { EditorApi, EditorStore } from './store';
 
 export type AssetKind = 'image' | 'model' | 'video' | 'document' | 'font';
@@ -58,6 +59,8 @@ export type Place =
 export interface StudioBackend {
   /** Reads and writes the document. */
   editor: EditorApi;
+  /** The editing state, where it outlives the screen (open-stores.ts). Left out: a new one each time. */
+  open?(draft: DraftPayload): EditorStore;
   /** What one revision changed. */
   changesOf(revisionId: string): Promise<Change[]>;
   files: FileLibrary;

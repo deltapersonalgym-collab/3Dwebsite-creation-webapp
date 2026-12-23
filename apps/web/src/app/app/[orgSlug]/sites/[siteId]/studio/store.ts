@@ -125,11 +125,13 @@ export class EditorStore {
   private halted: 'conflict' | 'signedOut' | null = null;
   private retryTimer: Timer | null = null;
   private waiters: (() => void)[] = [];
+  private emit: (event: EditorEvent) => void = () => {};
+  /** Counts the changes that were taken back because the server refused them. */
+  refusals = 0;
 
   constructor(
     private readonly api: EditorApi,
     initial: DraftPayload,
-    private readonly emit: (event: EditorEvent) => void,
   ) {
     this.confirmed = { doc: initial.document, head: initial.revision };
     this.local = initial.document;
@@ -153,9 +155,25 @@ export class EditorStore {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   };
+  /** Who tells the person what happened. A store goes on when its screen is closed (open-stores.ts). */
+  hear(emit: (event: EditorEvent) => void): () => void {
+    this.emit = emit;
+    return () => {
+      if (this.emit === emit) this.emit = () => {};
+    };
+  }
   /** Changes the server does not have yet. */
   get waiting(): number {
     return this.queue.length + (this.burst ? 1 : 0);
+  }
+  /**
+   * The newest document, to work a change out from. A running burst becomes a change of its own first:
+   * a change worked out without it would write over it. The burst of `key` stays open, because its
+   * next change takes the place of the one before.
+   */
+  latest(key?: string): SiteDocument {
+    if (this.burst && this.burst.key !== key) this.finish();
+    return this.local;
   }
 
   private publish(patch: Partial<EditorState> = {}) {
@@ -166,15 +184,6 @@ export class EditorStore {
       ...patch,
       doc: this.gesture?.doc ?? this.local,
       settled: this.local,
-  /**
-   * The newest document, to work a change out from. A running burst becomes a change of its own first:
-   * a change worked out without it would write over it. The burst of `key` stays open, because its
-   * next change takes the place of the one before.
-   */
-  latest(key?: string): SiteDocument {
-    if (this.burst && this.burst.key !== key) this.finish();
-    return this.local;
-  }
       head: this.confirmed.head,
       save: this.saveState(),
       canUndo: this.past.length > 0 || !!this.older(patch.revisions ?? this.state.revisions),
@@ -586,6 +595,8 @@ export class EditorStore {
           this.arrived(job, r);
         } catch (e) {
           job.sending = false;
+          // Given up while it was on its way
+          if (this.queue[0] !== job) continue;
           if (await this.failed(job, e)) return;
         }
       }
@@ -600,7 +611,7 @@ export class EditorStore {
   }
 
   private arrived(job: Job, r: EditResponse) {
-    this.queue.shift();
+    if (this.queue[0] === job) this.queue.shift();
     this.confirmed = { doc: r.document, head: r.revision };
     if (job.kind === 'edit') {
       if (r.changed) job.step.saved = r.revision;
@@ -644,6 +655,7 @@ export class EditorStore {
       this.past.push(job.step);
     }
     this.replay();
+    this.refusals++;
     this.publish();
     this.refuse(e);
     return false;
@@ -725,7 +737,20 @@ export class EditorStore {
       this.refuse(e);
       return null;
     }
+    this.begin(latest, { savedAt: Date.now() });
+    this.wake();
+    void this.loadRevisions();
+    this.emit({ type: 'reloaded', number: latest.revision.number });
+    return latest;
+  }
+
+  /** Starts from a draft of the server, without anything that was done before. */
+  private begin(
+    { document, revision }: Pick<DraftPayload, 'document' | 'revision'>,
+    patch: Partial<EditorState> = {},
+  ) {
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.burst) clearTimeout(this.burst.timer);
     this.retryTimer = null;
     this.halted = null;
     this.queue = [];
@@ -733,20 +758,48 @@ export class EditorStore {
     this.future = [];
     this.gesture = null;
     this.burst = null;
-    this.confirmed = { doc: latest.document, head: latest.revision };
-    this.setLocal(latest.document);
-    this.publish({ conflict: null, savedAt: Date.now() });
-    this.wake();
-    void this.loadRevisions();
-    this.emit({ type: 'reloaded', number: latest.revision.number });
-    return latest;
+    this.confirmed = { doc: document, head: revision };
+    this.setLocal(document);
+    this.publish({ conflict: null, ...patch });
   }
 
-  dispose(): void {
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.finish();
-    this.listeners.clear();
-    this.wake();
+  /* ---- a screen that comes and goes ---- */
+
+  /** Nothing is on its way to the server, and nothing waits for a decision. */
+  private get idle(): boolean {
+    return !this.waiting && !this.running && !this.paused && !this.halted;
+  }
+
+  /**
+   * The studio is opened again, with the draft of the page. A newer one takes the place of what is
+   * here. Changes the server does not have yet come first: its next answer decides about those (R02).
+   */
+  meet(draft: DraftPayload): void {
+    if (this.idle && draft.revision.number > this.confirmed.head.number)
+      this.begin(draft, { revisions: [] });
+  }
+
+  /**
+   * Looks for something newer on the server. The router shows a page one comes back to as it was at
+   * the first visit, and an AI run or another person may have saved in the meantime.
+   */
+  async catchUp(): Promise<void> {
+    const newest = (await this.loadRevisions())[0]?.number ?? 0;
+    const behind = () => this.idle && newest > this.confirmed.head.number;
+    if (!behind()) return;
+    try {
+      const latest = await this.api.draft();
+      if (!behind()) return;
+      this.begin(latest);
+      void this.loadRevisions();
+    } catch {
+      // The next change will tell
+    }
+  }
+
+  /** Gives up what the server does not have. The person was asked before. */
+  discard(): void {
+    this.begin({ document: this.confirmed.doc, revision: this.confirmed.head });
   }
 }
 

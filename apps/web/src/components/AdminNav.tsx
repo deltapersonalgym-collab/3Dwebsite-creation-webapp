@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
 import { PRODUCT_NAME } from '@/lib/brand';
@@ -45,6 +45,20 @@ export function AdminShell({
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
+  // The router shows a page one comes back to as it was when it was left. What it lists may have
+  // changed since, often by what was done on the page in between
+  const router = useRouter();
+  const wentBack = useRef(false);
+  useEffect(() => {
+    const back = () => void (wentBack.current = true);
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+  useEffect(() => {
+    if (!wentBack.current) return;
+    wentBack.current = false;
+    router.refresh();
+  }, [path, router]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {

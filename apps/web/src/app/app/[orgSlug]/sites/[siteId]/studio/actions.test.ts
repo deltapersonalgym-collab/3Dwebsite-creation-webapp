@@ -71,16 +71,12 @@ beforeEach(() => {
     draft: never,
     revisions: never,
   };
-  store = new EditorStore(
-    api,
-    {
-      site: { id: 's', name: 's' },
-      revision: { id: 'r', number: 1 },
-      document: doc0,
-      migratedFrom: null,
-    },
-    () => {},
-  );
+  store = new EditorStore(api, {
+    site: { id: 's', name: 's' },
+    revision: { id: 'r', number: 1 },
+    document: doc0,
+    migratedFrom: null,
+  });
   selection = null;
   vi.stubGlobal('requestAnimationFrame', () => 0);
   act = actionsFor(

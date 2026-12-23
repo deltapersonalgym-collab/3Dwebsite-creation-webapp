@@ -3,6 +3,7 @@ import { apiFetch } from '@/lib/api-client';
 import { assetFileUrl } from '@/lib/asset-url';
 import type { DraftPayload, EditResponse, RevisionMeta } from '../studio-types';
 import type { FileLibrary, LibraryAsset, LibraryState, StudioBackend } from './backend';
+import { openStore } from './open-stores';
 import type { EditorApi } from './store';
 
 function editorApi(api: string): EditorApi {
@@ -86,8 +87,10 @@ export function serverBackend({
   const org = `/api/v1/orgs/${orgId}`;
   const site = `${org}/sites/${siteId}`;
   const home = `/app/${orgSlug}`;
+  const editor = editorApi(site);
   return {
-    editor: editorApi(site),
+    editor,
+    open: (draft) => openStore(site, editor, draft),
     changesOf: async (id) =>
       (await apiFetch<{ changes: Change[] }>(`${site}/revisions/${id}`)).changes,
     files: filesOf(orgId),

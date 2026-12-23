@@ -111,6 +111,16 @@ export const canvas = defineMessages({
       overwrite: '自分の変更で上書き',
       keepBoth: '両方を残す',
     },
+    leave: {
+      title: '{count}件の変更をまだ保存できていません',
+      saving: '保存が終わると、そのまま移動します。',
+      offline: 'サーバーにつながりません。つながると保存して、そのまま移動します。',
+      signedOut:
+        'ログインの期限が切れました。編集に戻ってログインし直すと、残っている変更を保存できます。',
+      conflict:
+        'ほかの画面の変更が先に保存されました。編集に戻って、どちらを残すか選んでください。',
+      go: '保存せずに移動',
+    },
     scene: '3D演出',
     object: {
       model: '3Dモデル',
@@ -234,6 +244,16 @@ export const canvas = defineMessages({
       overwrite: 'Overwrite with mine',
       keepBoth: 'Keep both',
     },
+    leave: {
+      title: '{count, plural, one {# change is} other {# changes are}} not saved yet',
+      saving: 'As soon as everything is saved, the next page opens.',
+      offline:
+        'The server cannot be reached. Once it is back, everything is saved and the next page opens.',
+      signedOut:
+        'You have been signed out. Go back to editing and sign in again to save what is left.',
+      conflict: 'Another window saved first. Go back to editing and choose which changes to keep.',
+      go: 'Leave without saving',
+    },
     scene: '3D scene',
     object: {
       model: '3D model',
@@ -351,6 +371,16 @@ export const canvas = defineMessages({
       discardMine: '내 변경 버리기',
       overwrite: '내 변경으로 덮어쓰기',
       keepBoth: '둘 다 남기기',
+    },
+    leave: {
+      title: '변경 {count}건이 아직 저장되지 않았습니다',
+      saving: '저장이 끝나면 바로 이동합니다.',
+      offline: '서버에 연결할 수 없습니다. 연결되면 저장한 뒤 이동합니다.',
+      signedOut:
+        '로그인이 만료되었습니다. 편집으로 돌아가 다시 로그인하면 남은 변경을 저장할 수 있습니다.',
+      conflict:
+        '다른 창의 변경이 먼저 저장되었습니다. 편집으로 돌아가 무엇을 남길지 선택해 주세요.',
+      go: '저장하지 않고 이동',
     },
     scene: '3D 연출',
     object: {

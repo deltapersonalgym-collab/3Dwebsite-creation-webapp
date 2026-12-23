@@ -214,7 +214,8 @@ describe('the editor of the studio on top of it', () => {
   const open = () => {
     const api = start();
     const events: EditorEvent[] = [];
-    const store = new EditorStore(api, api.start, (e) => events.push(e));
+    const store = new EditorStore(api, api.start);
+    store.hear((e) => events.push(e));
     return { api, store, events, doc: api.start.document };
   };
 
@@ -238,8 +239,7 @@ describe('the editor of the studio on top of it', () => {
     const { api, store, doc } = open();
     store.commit(heading(doc, 'A'));
     await store.flush();
-    store.dispose();
-    const later = new EditorStore(api, api.start, () => {});
+    const later = new EditorStore(api, api.start);
     await later.loadRevisions();
     expect(later.get().canUndo).toBe(true);
     await later.undo();
@@ -270,7 +270,7 @@ describe('the editor of the studio on top of it', () => {
     vi.useFakeTimers();
     const { api, store, doc } = open();
     store.type('heading', heading(doc, 'Typing'));
-    store.dispose();
+    store.finish();
     vi.useRealTimers();
     return vi.waitFor(() => expect(headingOf(api.head.document)).toBe('Typing'));
   });
