@@ -87,6 +87,14 @@ test('a new site: look at a template, type a name, and find the site in the list
   await page.getByRole('status').getByRole('button', { name: '元に戻す' }).click();
   await expect(note).toHaveCount(0);
   await expect(thumb(page, 'Kiln')).toBeVisible();
+  // Also from the list of what is out of use. The note about it goes with it
+  await page.getByRole('button', { name: 'Kilnの操作' }).click();
+  await page.getByRole('menuitem', { name: 'アーカイブ' }).click();
+  await expect(note).toBeVisible();
+  await page.locator('summary', { hasText: 'アーカイブしたサイト' }).click();
+  await page.getByRole('button', { name: 'Kilnを元に戻す' }).click();
+  await expect(thumb(page, 'Kiln')).toBeVisible();
+  await expect(note).toHaveCount(0);
   await thumb(page, 'Kiln').getByRole('link').click();
   await page.waitForURL(/\/sites\/[^/]+$/);
 });

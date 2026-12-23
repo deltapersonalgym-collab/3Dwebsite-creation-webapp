@@ -128,7 +128,7 @@ export const sites = defineMessages({
     },
     archived: {
       heading: 'Archived sites',
-      note: 'They are offline and do not count towards the sites in your plan.',
+      note: 'They are offline and do not count toward the sites in your plan.',
       at: 'Archived on {when}',
       restore: 'Restore',
       restoreOf: 'Restore {name}',

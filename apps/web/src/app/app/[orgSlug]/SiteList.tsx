@@ -74,6 +74,8 @@ export function SiteList({
   // Only a published site asks first, because its visitors lose the pages
   const [asking, setAsking] = useState<Site | null>(null);
   const [archived, setArchived] = useState<Site | null>(null);
+  // It comes when the card goes, and goes when the site is back, wherever that was done
+  const away = archived && !items.some((i) => i.id === archived.id) ? archived : null;
   const archive = useCallback(
     async (site: Site) => {
       if (!(await set(site.id, true))) return;
@@ -124,15 +126,15 @@ export function SiteList({
         {items.length > 0 && shown.length === 0 && (
           <p className="adm-empty">{t('sites.none', { query: query.trim() })}</p>
         )}
-        {archived && (
+        {away && (
           <div className="vx-undo">
-            <span>{t('sites.archive.done', { name: archived.name })}</span>
+            <span>{t('sites.archive.done', { name: away.name })}</span>
             <button
               type="button"
               className="adm-btn adm-btn--small"
               disabled={busy}
               onClick={async () => {
-                if (await set(archived.id, false)) setArchived(null);
+                if (await set(away.id, false)) setArchived(null);
               }}
             >
               {t('sites.archived.restore')}
