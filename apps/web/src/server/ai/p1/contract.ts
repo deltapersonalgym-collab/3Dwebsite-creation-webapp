@@ -549,6 +549,10 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   // A button's label and destination are in the contract, or are asked about (feedback 3)
   const button = droppedButtonPart(intent, r.contract, input.doc);
   if (button) return { reason: button.reason, question: button.question[input.responseLocale] };
+  // A place that the contract leaves no way to: every output would be refused after the inference
+  const stuck = r.contract.positions.find((p) => !placeReachable(p, r.contract, input.doc));
+  if (stuck)
+    return { reason: 'place_no_room', question: noRoomQuestion(stuck)[input.responseLocale] };
   // 頼まれた操作の義務と、明示の禁止・守る値が両立しない（「本文を消して、部品は消さないで」）：どの出力も契約に合わない
   // ので、推論の前に確かめる（9 回目の不変条件 6）
   if (obligationConflict(r.contract))
@@ -2700,6 +2704,32 @@ function hiddenOrdinalQuestion(n: number): Record<Loc, string> {
   };
 }
 
+/** The section can't get to that place from here. Dragging it in the studio writes the order of all sections, so there it works */
+function noRoomQuestion(rule: PositionRule): Record<Loc, string> {
+  if (rule.device) {
+    const view = {
+      mobile: { ja: 'スマホ', en: 'Phone', ko: '모바일' },
+      desktop: { ja: 'PC', en: 'Desktop', ko: 'PC' },
+    }[rule.device];
+    return {
+      ja: `ここからは、その場所に動かせません。プレビューを「${view.ja}」に切り替えて、部品をドラッグしてください。一番上か一番下への移動なら、ここで依頼できます。`,
+      en: `The section can't be moved to that place from here. Switch the preview to ${view.en} and drag the section there. Moving it to the top or the bottom works here.`,
+      ko: `여기에서는 그 위치로 옮길 수 없습니다. 미리보기를 "${view.ko}"(으)로 바꾸고 섹션을 드래그해 주세요. 맨 위나 맨 아래로 옮기는 것은 여기에서 요청할 수 있습니다.`,
+    };
+  }
+  return rule.ids
+    ? {
+        ja: 'このページは、PCとスマホで部品の並びが違うため、両方を一度にその場所へ動かせません。プレビューを「PC」と「スマホ」に切り替えて、それぞれで部品をドラッグしてください。',
+        en: "The sections of this page stand in a different order on phones, so the section can't be moved to that place on both at once. Switch the preview to Desktop and to Phone, and drag the section in each.",
+        ko: '이 페이지는 PC와 모바일의 섹션 순서가 달라서 한 번에 두 곳 모두 그 위치로 옮길 수 없습니다. 미리보기를 "PC"와 "모바일"로 바꾸고 각각 섹션을 드래그해 주세요.',
+      }
+    : {
+        ja: 'このページは、PCとスマホで部品の並びが違うため、両方の同じ場所には追加できません。場所を書かずに追加してから、プレビューを「PC」と「スマホ」に切り替えて、それぞれで部品をドラッグしてください。',
+        en: "The sections of this page stand in a different order on phones, so a new section can't get that place on both. Add it without a place, then switch the preview to Desktop and to Phone, and drag the section in each.",
+        ko: '이 페이지는 PC와 모바일의 섹션 순서가 달라서 두 곳 모두 그 위치에 추가할 수 없습니다. 위치를 적지 않고 추가한 뒤, 미리보기를 "PC"와 "모바일"로 바꾸고 각각 섹션을 드래그해 주세요.',
+      };
+}
+
 /** The place can't be kept for this kind of element (a button, an item at the top of its list, a page) */
 function placeUnsupportedQuestion(f: FamilyKey, intent: EditIntent): Record<Loc, string> {
   const q = (loc: Loc) => familyLabel(f, loc);
@@ -4165,6 +4195,58 @@ function positionHolds(rule: PositionRule, before: SiteDocument, after: SiteDocu
     if (r < 0) return false;
     return rule.relation === 'after' ? idx[0] === r + 1 : idx[idx.length - 1] === r - 1;
   });
+}
+
+/**
+ * Whether the contract leaves a way to the place of a rule (P1-C-010). On one device a section moves by its number alone, and a tie goes
+ * by the list: between two sections with neighboring numbers, as the studio writes them, there may be no number left. The numbers of the
+ * other sections are not part of the request, so they never change for it
+ */
+function placeReachable(rule: PositionRule, c: EditContract, doc: SiteDocument): boolean {
+  const page = doc.pages.find((p) => p.id === rule.page);
+  if (!page || c.permit === null || positionHolds(rule, doc, doc)) return true;
+  const { permit } = c;
+  const isMoving = (id: string) => !!rule.ids?.includes(id);
+  const others = page.sections.filter((s) => !isMoving(s.id));
+  const number = (s: Section, d: Device) => s.layout?.[d]?.order ?? 0;
+  /** `at`: how many of the others stand before the section in the list. No section: a new one, which gets any number */
+  const fits = (d: Device, at: number, s?: Section) => {
+    const shown = effectiveOrder(doc, page.id, d).filter((id) => !isMoving(id));
+    const ref = shown.indexOf(rule.ref ?? '');
+    const slot = {
+      first: 0,
+      last: shown.length,
+      nth: (rule.nth ?? 1) - 1,
+      before: ref,
+      after: ref + 1,
+    }[rule.relation];
+    const place = (i: number) => others.findIndex((x) => x.id === shown[i]);
+    const [prev, next] = [place(slot - 1), place(slot)];
+    const low = prev < 0 ? -100 : number(others[prev]!, d) + (prev < at ? 0 : 1);
+    const high = next < 0 ? 100 : number(others[next]!, d) - (next < at ? 1 : 0);
+    const free = !s || pathAllowed(`pages[${page.id}].sections[${s.id}].layout.${d}.order`, permit);
+    return free
+      ? Math.max(low, -100) <= Math.min(high, 100)
+      : low <= number(s, d) && number(s, d) <= high;
+  };
+  const devices = rule.device ? [rule.device] : BOTH_DEVICES;
+  const moving = rule.ids ? page.sections.filter((s) => isMoving(s.id)) : [undefined];
+  const anywhere =
+    !rule.ids ||
+    c.membership.some(
+      (m) =>
+        m.path === `pages[${page.id}].sections[]` &&
+        m.mode === 'reorder' &&
+        (!m.ids || rule.ids!.every((id) => m.ids!.includes(id))),
+    );
+  if (!anywhere) {
+    const before = (s: Section) =>
+      page.sections.slice(0, page.sections.indexOf(s)).filter((x) => !isMoving(x.id)).length;
+    return devices.every((d) => moving.every((s) => fits(d, before(s!), s)));
+  }
+  return [...others.keys(), others.length].some((at) =>
+    devices.every((d) => moving.every((s) => fits(d, at, s))),
+  );
 }
 
 // ---- 新しい文言 ----

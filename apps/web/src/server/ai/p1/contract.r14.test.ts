@@ -1754,6 +1754,174 @@ describe('P1-C-010: a place that is counted from the top', () => {
     }
   });
 
+  /**
+   * On one device a section moves by its number alone. When no number leads to the place, every output would be refused after the
+   * inference, so it is asked about before. The tables try every number (and every place in the list) and compare
+   */
+  describe('a place without a free number', () => {
+    const PLACES: Record<Loc, ((name: string, ref: string) => string)[]> = {
+      ja: [(s, r) => `${s}を${r}の下に移動して`, (s, r) => `${s}を${r}の上に移動して`],
+      en: [(s, r) => `Move ${s} below ${r}`, (s, r) => `Move ${s} above ${r}`],
+      ko: [(s, r) => `${s}을 ${r} 아래로 옮겨 주세요`, (s, r) => `${s}을 ${r} 위로 옮겨 주세요`],
+    };
+    const NTH_PLACE: Record<Loc, (name: string, n: number) => string> = {
+      ja: (s, n) => `${s}を${n}番目に移動して`,
+      en: (s, n) => `Move ${s} to ${ORDINAL[n]} place`,
+      ko: (s, n) => `${s}을 ${n}번째로 옮겨 주세요`,
+    };
+    const ONLY: Record<Loc, (device: string, rest: string) => string> = {
+      ja: (d, t) => `${d}で${t}`,
+      en: (d, t) => `On ${d}, m${t.slice(1)}`,
+      ko: (d, t) => `${d}에서 ${t}`,
+    };
+    const ADD: Record<Loc, (n: number) => string> = {
+      ja: (n) => `よくある質問の部品を${n}番目に追加して`,
+      en: (n) => `Add a FAQ section in ${ORDINAL[n]} place`,
+      ko: (n) => `자주 묻는 질문 섹션을 ${n}번째에 추가해 주세요`,
+    };
+    /** Never reordered; numbered by the studio (-4 to -1); with gaps; some numbers twice; at the ends of what a number can be */
+    const PAGES: [string, Doc][] = [
+      ['one order', page({})],
+      ...MOBILE.flatMap((order): [string, Doc][] => {
+        const like = (f: (i: number) => number): Doc => {
+          const d = page({ mobile: order }, [], 1);
+          for (const s of d.pages.find((p) => p.id === HOME)!.sections)
+            s.layout!.mobile!.order = f(order.indexOf(s.id));
+          return d;
+        };
+        return [
+          [`studio ${order}`, like((i) => i - 4)],
+          [`gaps ${order}`, like((i) => i * 2)],
+          [`pairs ${order}`, like((i) => Math.floor(i / 2))],
+          [`ends ${order}`, like((i) => [-100, -99, 99, 100][i]!)],
+        ];
+      }),
+    ];
+    const NUMBERS = [...range(-5, 7), -100, -99, -98, 98, 99, 100];
+    /** Where each section must stand after the request, in the order that the device shows */
+    const holds = (
+      d: Doc,
+      device: Device,
+      id: string,
+      want: { n?: number; rel?: 0 | 1; ref?: string },
+    ) => {
+      const order = shown(d, device);
+      const at = order.indexOf(id);
+      if (want.n) return at === want.n - 1;
+      return want.rel ? at === order.indexOf(want.ref!) - 1 : at === order.indexOf(want.ref!) + 1;
+    };
+    const requests = (l: Loc) =>
+      BASE.flatMap((id) => [
+        ...[1, 2, 3, 4].map((n) => ({ id, want: { n }, t: NTH_PLACE[l](NAMES[l][id]!, n) })),
+        ...BASE.filter((x) => x !== id).flatMap((ref) =>
+          ([0, 1] as const).map((rel) => ({
+            id,
+            want: { rel, ref },
+            t: PLACES[l][rel]!(NAMES[l][id]!, NAMES[l][ref]!),
+          })),
+        ),
+      ]);
+    it.each(LANGS)('%s: on phones, it asks exactly when no number leads there', (l) => {
+      const wrong: string[] = [];
+      const seen = { asked: 0, open: 0 };
+      for (const [name, doc] of PAGES)
+        for (const { id, want, t } of requests(l)) {
+          const said = ONLY[l](ON[l].mobile, t);
+          const d = decide(doc, said, ON_PAGE, l);
+          if (holds(doc, 'mobile', id, want)) {
+            if (!there(d)) wrong.push(`${name} ${said}: is there already`);
+            continue;
+          }
+          const way = NUMBERS.some((o) =>
+            holds(after(doc, [place(id, 'mobile', o)]), 'mobile', id, want),
+          );
+          seen[way ? 'open' : 'asked']++;
+          const got = asked(d) ? d.reason : 'contract';
+          if (got !== (way ? 'contract' : 'place_no_room')) wrong.push(`${name} ${said}: ${got}`);
+          // Selecting the section, or asking for the whole site, changes nothing about it
+          for (const scope of [on(id), null]) {
+            const e = decide(doc, said, scope, l);
+            if ((asked(e) ? e.reason : 'contract') !== got) wrong.push(`${name} ${scope} ${said}`);
+          }
+        }
+      expect(wrong).toEqual([]);
+      expect(seen.asked).toBeGreaterThan(0);
+      expect(seen.open).toBeGreaterThan(0);
+    });
+
+    it.each(LANGS)('%s: on both devices, it asks exactly when nothing leads there', (l) => {
+      const wrong: string[] = [];
+      const seen = { asked: 0, open: 0 };
+      for (const [name, doc] of PAGES)
+        for (const { id, want, t } of requests(l)) {
+          const d = decide(doc, t, ON_PAGE, l);
+          if (DEVICES.every((x) => holds(doc, x, id, want))) {
+            if (!there(d)) wrong.push(`${name} ${t}: is there already`);
+            continue;
+          }
+          const way = range(0, 3).some((toIndex) => {
+            const list = after(doc, [{ op: 'move_section', pageId: HOME, sectionId: id, toIndex }]);
+            return DEVICES.every((x) =>
+              NUMBERS.some((o) => holds(after(list, [place(id, x, o)]), x, id, want)),
+            );
+          });
+          seen[way ? 'open' : 'asked']++;
+          const got = asked(d) ? d.reason : 'contract';
+          if (got !== (way ? 'contract' : 'place_no_room')) wrong.push(`${name} ${t}: ${got}`);
+        }
+      expect(wrong).toEqual([]);
+      expect(seen.asked).toBeGreaterThan(0);
+      expect(seen.open).toBeGreaterThan(0);
+    });
+
+    it.each(LANGS)('%s: a new section, on both devices', (l) => {
+      const wrong: string[] = [];
+      const seen = { asked: 0, open: 0 };
+      const NEW = 'sec_newfaq0001';
+      const add = (index: number, order: number) => ({
+        op: 'add_section',
+        pageId: HOME,
+        index,
+        section: {
+          id: NEW,
+          type: 'faq',
+          props: { heading: 'NEW', items: [{ id: 'itm_newfaq0001', question: 'Q', answer: 'A' }] },
+          layout: { mobile: { order } },
+        },
+      });
+      for (const [name, doc] of PAGES)
+        for (const n of [1, 2, 3, 4, 5]) {
+          const t = ADD[l](n);
+          const d = decide(doc, t, ON_PAGE, l);
+          const right = range(0, 4)
+            .flatMap((index) => NUMBERS.map((o) => add(index, o)))
+            .find((op) => DEVICES.every((x) => holds(after(doc, [op]), x, NEW, { n })));
+          seen[right ? 'open' : 'asked']++;
+          const got = asked(d) ? d.reason : 'contract';
+          if (got !== (right ? 'contract' : 'place_no_room')) wrong.push(`${name} ${t}: ${got}`);
+          if (right && !asked(d) && contractViolations(d.contract, doc, after(doc, [right])).length)
+            wrong.push(`${name} ${t}: refuses the right place`);
+        }
+      expect(wrong).toEqual([]);
+      expect(seen.asked).toBeGreaterThan(0);
+      expect(seen.open).toBeGreaterThan(0);
+    });
+
+    it('the second example of the audit, on a page that the studio has numbered: it says where it works', async () => {
+      const doc = page({ mobile: [TEXT, HERO, FEAT, CTA] }, [], 1);
+      for (const [l, t, words] of [
+        ['ja', 'スマホで特長の部品を2番目に移動して', /プレビューを「スマホ」に切り替えて/],
+        ['en', 'Move the features section to 2nd place on mobile', /Switch the preview to Phone/],
+        ['ko', '모바일에서 특징 섹션을 2번째로 옮겨 주세요', /미리보기를 "모바일"/],
+      ] as const) {
+        const d = decide(doc, t, ON_PAGE, l);
+        expect(asked(d) && d.question).toMatch(words);
+        await asks(doc, t, ON_PAGE, [['', [place(FEAT, 'mobile', 1)]]], l);
+        await asks(doc, t, on(FEAT), [['', [place(FEAT, 'mobile', 1)]]], l);
+      }
+    });
+  });
+
   it('hidden sections make the number unclear only when they are counted', () => {
     const order = [TEXT, CTA, HERO, FEAT];
     for (const [l, t] of [
