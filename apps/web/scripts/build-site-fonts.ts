@@ -21,6 +21,7 @@ import {
   fileName,
   fontLibrary,
   packedFonts,
+  packedName,
   type FontManifest,
   type TemplateSheets,
 } from '../src/server/fonts/library';
@@ -55,7 +56,7 @@ async function main() {
           [constants.BROTLI_PARAM_SIZE_HINT]: font.length,
         },
       });
-      await writeFile(path.join(out, `${face}.ttf.br`), file);
+      await writeFile(path.join(out, packedName(face)), file);
       for (const lang of LANGS)
         if (sampleFaces(lang).includes(face)) {
           const sample = await woffOf(cut(font, charactersOf(familyOf(face), lang)));

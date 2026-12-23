@@ -1,9 +1,15 @@
-import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { FONTS_VERSION } from '@/site-renderer/fonts';
 import { FakeS3 } from '../../../test/fake-s3';
 import { FakeStripe } from '../../../test/fake-stripe';
 import { MailServer } from '../../../test/mail-server';
 import { runBillingSetup } from '../billing/setup';
 import type { DnsLookup } from '../domains/dns';
+import { FACE_IDS } from '../fonts/families';
+import { packedName } from '../fonts/library';
 import { runDoctor } from './index';
 import { formatReport, type CheckLevel, type DoctorReport } from './report';
 
@@ -19,6 +25,16 @@ const SECRETS = {
 };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+/** The typefaces as the build packs them, but empty */
+let fonts: string;
+beforeAll(async () => {
+  fonts = await mkdtemp(path.join(tmpdir(), 'voxigon-doctor-'));
+  const manifest = JSON.stringify({ version: FONTS_VERSION, faces: {} });
+  await writeFile(path.join(fonts, 'manifest.json'), manifest);
+  for (const face of FACE_IDS) await writeFile(path.join(fonts, packedName(face)), '');
+});
+afterAll(() => rm(fonts, { recursive: true }));
 
 /** A staging environment in which everything is in order. A test breaks one thing in it */
 class Outside {
@@ -70,6 +86,7 @@ class Outside {
       CERT_DRIVER: 'fly',
       FLY_APP_NAME: 'voxigon-staging',
       SITE_RUNTIME_DIR: inject('siteRuntimeDir'),
+      FONTS_DIR: fonts,
       STRIPE_API_BASE: this.stripe.url,
       ...SECRETS,
     };
@@ -141,6 +158,7 @@ describe('doctor', () => {
       `${APP} で動いています`,
       `*.${SITES} に届きます`,
       `*.${SITES}：発行済みです`,
+      `書体：${FACE_IDS.length} 個のファイルがそろっています`,
     ])
       expect(all).toContain(line);
     expect(outside.s3.objects.size).toBe(0);
@@ -166,6 +184,17 @@ describe('doctor', () => {
       expect.stringContaining('MAIL_FROM に送信元のアドレスを設定してください'),
     ]);
     expect(text(report)).toContain('Personal 月払い：1,980円（税込）');
+  });
+
+  it('finds typefaces that were not deployed, all or one of them', async () => {
+    const missing = path.join(fonts, packedName(FACE_IDS.at(-1)!));
+    await rm(missing);
+    expect(of(await outside.doctor(), 'error')).toEqual([expect.stringContaining(missing)]);
+    await writeFile(missing, '');
+    outside.env.FONTS_DIR = '/nowhere';
+    expect(of(await outside.doctor(), 'error')).toEqual([
+      expect.stringContaining('voxigon が配る書体を使うサイトを公開できません'),
+    ]);
   });
 
   it('stops at a value that cannot be read', async () => {

@@ -55,6 +55,9 @@ export function once<T>(work: () => Promise<T>): () => Promise<T> {
     }));
 }
 
+/** Name of a complete typeface in the packed directory. */
+export const packedName = (face: FaceId): string => `${face}.ttf.br`;
+
 /** What scripts/build-site-fonts.ts has written. */
 export async function packedFonts(directory: string): Promise<FontSource> {
   const read = (name: string) =>
@@ -69,7 +72,7 @@ export async function packedFonts(directory: string): Promise<FontSource> {
       if (!facts) throw new Error(`${directory} has no ${face}`);
       return facts;
     },
-    font: async (face) => unpack(await read(`${face}.ttf.br`)),
+    font: async (face) => unpack(await read(packedName(face))),
     ready: read,
     templates,
     licences: async () => (await read('licences.txt')).toString(),
