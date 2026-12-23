@@ -26,7 +26,8 @@ export const CSP_REPORT_PATH = '/api/csp-report';
 
 const FILE_ROUTES = [
   /^\/api\/v1\/orgs\/[^/]+\/assets\/[^/]+\/file$/,
-  /^\/api\/v1\/share\/[^/]+\/assets\/[^/]+$/,
+  /^\/api\/v1\/orgs\/[^/]+\/sites\/[^/]+\/stills\/[^/]+$/,
+  /^\/api\/v1\/share\/[^/]+\/(?:assets|stills)\/[^/]+$/,
 ];
 const CALLBACK_ROUTE = '/api/v1/integrations/search-console/callback';
 const STATIC_ROUTES =

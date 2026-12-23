@@ -83,7 +83,7 @@ describe('pictures of a new site', () => {
     const { url } = card!.stills.get((await home()).scene!.id)!.wide!;
     const file = await readStill(ctx, siteId, url.split('/').pop()!);
     const shipped = await readFile(path.join('public', templateStill('launch', 'wide').url));
-    expect(file.body.equals(shipped)).toBe(true);
+    expect((await file.read()).equals(shipped)).toBe(true);
     expect(file.contentType).toBe('image/webp');
   });
 
@@ -93,7 +93,7 @@ describe('pictures of a new site', () => {
     const { wide, phone } = shown.get((await home()).scene!.id)!;
     for (const still of [wide!, phone!]) {
       const file = await readStill(ctx, siteId, still.url.split('/').pop()!);
-      const { width, height } = await sharp(file.body).metadata();
+      const { width, height } = await sharp(await file.read()).metadata();
       expect({ width, height }).toEqual({ width: still.width, height: still.height });
     }
   });

@@ -35,6 +35,7 @@ import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { log } from '../log';
 import { resolveVersion, type AssetLookupEntry } from '../publish/checks';
 import { getStorage } from '../storage';
+import { storedFile, type StoredFile } from '../stored-file';
 import { holdOrg, inOrg, requirePermission, type OrgContext } from './context';
 import { assetLookup, isUuid } from './publications';
 
@@ -429,7 +430,7 @@ export async function draftStills(
   });
 }
 
-export async function readStill(ctx: OrgContext, siteId: string, id: string) {
+export async function readStill(ctx: OrgContext, siteId: string, id: string): Promise<StoredFile> {
   requirePermission(ctx, 'site.view');
   if (!isUuid(siteId) || !isUuid(id)) throw notFound('画像');
   const [row] = await inOrg(ctx, (tx) =>
@@ -438,7 +439,6 @@ export async function readStill(ctx: OrgContext, siteId: string, id: string) {
       .from(sceneStills)
       .where(and(eq(sceneStills.id, id), eq(sceneStills.siteId, siteId))),
   );
-  const file = row && (await getStorage().get(row.storageKey));
-  if (!row || !file) throw notFound('画像');
-  return { body: file.body, contentType: TYPE, etag: `"${row.sha256}"` };
+  if (!row) throw notFound('画像');
+  return storedFile(row, TYPE, '画像');
 }

@@ -233,7 +233,7 @@ describe('限定共有', () => {
     for (const still of [wide, phone]) {
       const file = await readSharedStill(db, shared.row, id(still));
       expect(file.contentType).toBe('image/webp');
-      expect(file.body.subarray(8, 12).toString()).toBe('WEBP');
+      expect((await file.read()).subarray(8, 12).toString()).toBe('WEBP');
     }
     const refused = (key: string) => readSharedStill(db, shared.row, key).catch((e) => e.status);
     const theirs = foreign.stills.get(foreign.document.pages[0]!.scene!.id)!;
@@ -252,7 +252,9 @@ describe('限定共有', () => {
         },
       ],
     });
-    expect((await readSharedStill(db, shared.row, id(wide))).body.length).toBeGreaterThan(0);
+    expect((await (await readSharedStill(db, shared.row, id(wide))).read()).length).toBeGreaterThan(
+      0,
+    );
     const latest = await createShare(owner.ctx, s.site.id, {
       label: '3D',
       emails: ['a@example.com'],

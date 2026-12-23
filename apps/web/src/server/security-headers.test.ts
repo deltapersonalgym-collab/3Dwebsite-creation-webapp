@@ -1,12 +1,16 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { routes } from '../../test/app-routes';
 import {
+  API_CSP,
   appSecurityHeaders,
+  CALLBACK_CSP,
   DEFAULT_HSTS_MAX_AGE,
   newNonce,
   routeClass,
   securityOptionsFromEnv,
+  UPLOADED_FILE_CSP,
   type SecurityHeaderOptions,
 } from './security-headers';
 
@@ -78,6 +82,9 @@ describe('response headers of the app host', () => {
     ['/api/v1/orgs/o/assets/a/versions', 'api'],
     ['/api/v1/orgs/o/assets/a/file', 'file'],
     ['/api/v1/share/t/assets/a', 'file'],
+    ['/api/v1/orgs/o/sites/s/stills', 'api'],
+    ['/api/v1/orgs/o/sites/s/stills/p', 'file'],
+    ['/api/v1/share/t/stills/p', 'file'],
     ['/api/v1/integrations/search-console/callback', 'callback'],
     ['/_next/static/chunks/a.js', 'static'],
     ['/vendor/three/draco/draco_decoder.wasm', 'static'],
@@ -240,6 +247,31 @@ describe('response headers of the app host', () => {
   });
 });
 
+/**
+ * The headers that a handler writes in vain, because proxy.ts has set them already: the browser gets the first value,
+ * and nobody is told.
+ */
+function overruled(address: string, source: string): string[] {
+  const { response } = headersOf(address);
+  const named = Object.entries({ API_CSP, CALLBACK_CSP, UPLOADED_FILE_CSP });
+  const own = [...source.matchAll(/(cache-control|content-security-policy)['"]\s*[:,]\s*/gi)].map(
+    (m) => [m[1]!.toLowerCase(), source.slice(m.index + m[0].length)] as const,
+  );
+  if (/\bsendFile\(/.test(source))
+    own.push(
+      ['cache-control', 'as the caller says'],
+      ['content-security-policy', 'UPLOADED_FILE_CSP'],
+    );
+  return own.flatMap(([name, value]) => {
+    const sent = response[name];
+    const same =
+      sent === undefined ||
+      value.startsWith(`'${sent}'`) ||
+      named.some(([constant, policy]) => policy === sent && value.startsWith(constant));
+    return same ? [] : [`${address}: ${name}`];
+  });
+}
+
 describe('the routes that exist', () => {
   const src = path.resolve(import.meta.dirname, '..');
   const app = path.join(src, 'app');
@@ -247,6 +279,23 @@ describe('the routes that exist', () => {
     readdirSync(dir, { withFileTypes: true, recursive: true })
       .filter((e) => e.isFile())
       .map((e) => path.join(e.parentPath, e.name));
+
+  it('what a handler says about caching and its policy reaches the browser', () => {
+    // Published sites get their headers from publish/serve.ts alone
+    const files = routes('route.ts').filter((r) => !r.address.startsWith('/site-host/'));
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.flatMap((r) => overruled(r.address, r.source))).toEqual([]);
+  });
+
+  it('a header that would be lost is noticed', () => {
+    const cached = "headers: { 'cache-control': 'private, no-cache' }";
+    const sandboxed = "res.headers.set('Content-Security-Policy', UPLOADED_FILE_CSP)";
+    expect(overruled('/api/v1/things', cached)).toEqual(['/api/v1/things: cache-control']);
+    expect(overruled('/api/v1/things', sandboxed)).toHaveLength(1);
+    expect(overruled('/api/v1/things', 'return sendFile(req, file, KEEP)')).toHaveLength(2);
+    expect(overruled('/api/v1/things', "headers: { 'cache-control': 'no-store' }")).toEqual([]);
+    expect(overruled('/api/v1/share/t/assets/a', cached + sandboxed)).toEqual([]);
+  });
 
   it('files of /public keep the caching of static files', () => {
     const dir = path.resolve(src, '../public');

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { unstable_doesMiddlewareMatch as doesProxyMatch } from 'next/experimental/testing/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiHandlers, numberNamed } from '../test/app-routes';
 
 type Proxy = typeof import('./proxy');
 let mod: Proxy;
@@ -146,9 +147,10 @@ describe('proxy', () => {
     expect(call('/%E3%81%82').status).toBe(200);
   });
 
-  it('runs for everything except the two upload routes, whose body Next would cut at 10 MB', () => {
-    const runs = (path: string) =>
-      doesProxyMatch({ config: mod.config, url: `https://app.example.jp${path}` });
+  const runs = (path: string) =>
+    doesProxyMatch({ config: mod.config, url: `https://app.example.jp${path}` });
+
+  it('runs for everything except the three upload routes, whose body Next would cut at 10 MB', () => {
     for (const p of [
       '/',
       '/login',
@@ -160,14 +162,49 @@ describe('proxy', () => {
       '/api/v1/orgs/o1/assets/a1/file',
       '/api/v1/orgs/o1/assets/a1/versions/2',
       '/api/v1/orgs/o1/sites/s1/assets',
+      '/api/v1/orgs/o1/sites/s1/stills/p1',
+      '/api/v1/orgs/o1/sites/stills',
+      '/api/v1/orgs/o1/stills',
+      '/api/v1/share/t1/stills/p1',
       '/x/api/v1/orgs/o1/assets',
+      '/x/api/v1/orgs/o1/sites/s1/stills',
       '/site-host/shop.example-sites.jp',
       '/site-host/shop.example-sites.jp/api/v1/orgs/o1/assets',
+      '/site-host/shop.example-sites.jp/api/v1/orgs/o1/sites/s1/stills',
       '/_next/image',
       '/_next/static/chunks/a.js',
     ])
       expect(runs(p), p).toBe(true);
-    for (const p of ['/api/v1/orgs/o1/assets', '/api/v1/orgs/o1/assets/a1/versions'])
+    for (const p of [
+      '/api/v1/orgs/o1/assets',
+      '/api/v1/orgs/o1/assets/a1/versions',
+      '/api/v1/orgs/o1/sites/s1/stills',
+    ])
       expect(runs(p), p).toBe(false);
+  });
+
+  it('is left out where a handler takes more than Next passes on, and there api() does its work', () => {
+    /** The most that a handler reads of a body */
+    const most = ({ part, source }: { part: string; source: string }) => {
+      const limited = /\bread(?:Text|Bytes)Limited\(\s*\w+,\s*(\w+)/.exec(part)?.[1];
+      if (limited) return numberNamed(limited, source);
+      // readUpload() takes what UPLOAD_MAX_BYTES says, 50 MB by default; readJson() 6 MB
+      return /\breadUpload\(/.test(part) ? Infinity : 0;
+    };
+    const handlers = apiHandlers();
+    const large = handlers.filter((h) => most(h) > 10 * 1024 * 1024);
+    expect(large.map((h) => h.name).sort()).toEqual([
+      'POST /api/v1/orgs/[orgId]/assets',
+      'POST /api/v1/orgs/[orgId]/assets/[assetId]/versions',
+      'PUT /api/v1/orgs/[orgId]/sites/[siteId]/stills',
+    ]);
+    expect(large.filter((h) => runs(h.address)).map((h) => h.name)).toEqual([]);
+    // Read in another way, a body would not be seen here
+    const raw = /\breq(?:uest)?\.(?:json|text|formData|arrayBuffer|blob|bytes|body)\b/;
+    expect(handlers.filter((h) => raw.test(h.part)).map((h) => h.name)).toEqual([]);
+    // api() checks the host and the origin and sets the headers (server/http.ts)
+    const unseen = handlers.filter((h) => !runs(h.address));
+    expect(unseen.length).toBeGreaterThanOrEqual(large.length);
+    expect(unseen.filter((h) => !/^export const [A-Z]+ = api[<(]/.test(h.part))).toEqual([]);
   });
 });
