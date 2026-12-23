@@ -91,6 +91,7 @@ function Reset({ label, run }: { label: string; run: () => void }) {
 function Row({
   id,
   label,
+  disabled,
   onReset,
   hint,
   error,
@@ -111,7 +112,7 @@ function Row({
         <label htmlFor={id} {...labelProps}>
           {label}
         </label>
-        {onReset && <Reset label={label} run={onReset} />}
+        {onReset && !disabled && <Reset label={label} run={onReset} />}
       </span>
       <div className="vx-field__value">{children}</div>
       {error ? (
@@ -268,7 +269,7 @@ export function BareNumber({ className = '', ...props }: NumberProps & { classNa
       onPointerDown={(e) => e.target === e.currentTarget && n.scrub.onPointerDown(e)}
     >
       <NumberInput id={id} {...props} name={props.label} now={n.start} input={n.input} />
-      {props.onReset && <Reset label={props.label} run={props.onReset} />}
+      {props.onReset && !props.disabled && <Reset label={props.label} run={props.onReset} />}
     </div>
   );
 }
@@ -330,7 +331,7 @@ export function VectorField({
     <div className="vx-field" role="group" aria-label={label} data-own={!!onReset || undefined}>
       <span className="vx-field__name">
         <span>{label}</span>
-        {onReset && <Reset label={label} run={onReset} />}
+        {onReset && !disabled && <Reset label={label} run={onReset} />}
       </span>
       <div className="vx-field__value vx-vector" data-count={axes.length}>
         {axes.map((a) => (
@@ -540,7 +541,7 @@ export function Segmented<T extends string>({
   return bare ? (
     group
   ) : (
-    <Row label={label} stacked={stacked} onReset={onReset}>
+    <Row label={label} disabled={disabled} stacked={stacked} onReset={onReset}>
       {group}
     </Row>
   );
@@ -684,13 +685,12 @@ export function ColorField({
             }
           }}
         />
-        {onClear && value !== undefined && (
+        {onClear && value !== undefined && !row.disabled && (
           <button
             type="button"
             className="vx-iconbtn vx-iconbtn--s"
             aria-label={t('inspector.color.clear', { label: row.label })}
             title={t('inspector.color.auto')}
-            disabled={row.disabled}
             onClick={onClear}
           >
             <Icon name="close" size={12} />

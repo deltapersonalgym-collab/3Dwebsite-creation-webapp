@@ -317,7 +317,13 @@ export function AssetField({
   const model = item?.version.details?.model;
   const name = !value
     ? (automatic?.name ??
-      t(kind === 'model' ? 'inspector.asset.chooseModel' : 'inspector.asset.chooseImage'))
+      t(
+        disabled
+          ? 'common.none'
+          : kind === 'model'
+            ? 'inspector.asset.chooseModel'
+            : 'inspector.asset.chooseImage',
+      ))
     : (item?.asset.name ??
       (status === 'loading' ? t('common.loading') : t('inspector.asset.missing')));
   return (
@@ -365,13 +371,12 @@ export function AssetField({
             )}
           </span>
         </button>
-        {value && !required && (
+        {value && !required && !disabled && (
           <button
             type="button"
             className="vx-iconbtn vx-iconbtn--s"
             aria-label={t('inspector.asset.remove', { label })}
             title={t('inspector.asset.remove', { label })}
-            disabled={disabled}
             onClick={() => onChange(undefined)}
           >
             <Icon name="close" size={12} />

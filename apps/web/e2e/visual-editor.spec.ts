@@ -551,6 +551,9 @@ test('閲覧のみの利用者はキャンバスでも API でも編集できな
     storageState: { cookies: fx.cookies, origins: [] },
   });
   const site = await SiteApi.create(owner, fx.org.id, '閲覧のみの確認');
+  const home = (await site.draft()).document.pages[0]!;
+  const spacious = { pageId: home.id, sectionId: home.sections[0]!.id };
+  await site.edit([{ op: 'update_section', ...spacious, changes: { style: { padTop: 120 } } }]);
   const email = uniqueEmail('viewer');
   expect(
     (
@@ -593,6 +596,14 @@ test('閲覧のみの利用者はキャンバスでも API でも編集できな
   await expect(page.getByTestId('inline-editor')).toHaveCount(0);
   await expect(page.getByTestId('toolbar-ai')).toHaveCount(0);
   await expect(page.getByTestId('part-ai')).toHaveCount(0);
+  // The settings show their values. Nothing among them takes a click or looks as if it did
+  const settings = await new Studio(page).sectionForm(0);
+  const heading = settings.getByLabel('見出し', { exact: true });
+  await expect(heading).toBeDisabled();
+  await expect(heading).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(settings.getByRole('button', { name: '画像: なし' })).toBeDisabled();
+  await expect(settings.getByRole('spinbutton', { name: '上の余白' })).toHaveValue('120');
+  await expect(settings.locator(':is(button, input, select, textarea):enabled')).toHaveCount(0);
   await ctx.close();
   await owner.dispose();
   await viewer.dispose();

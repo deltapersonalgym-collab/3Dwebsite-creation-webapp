@@ -2330,6 +2330,60 @@ img.vx-siteicon {
   outline: 2px solid var(--vx-select);
   outline-offset: -2px;
 }
+
+/* ---- fields that cannot be changed ---- */
+/* For people who may only look, and under the brand lock: the value without the box around it, as easy to read as
+   the name beside it. Among looks to choose from, only the chosen one stays bright */
+.vx-studio :is(button, input, select, textarea):disabled {
+  cursor: default;
+}
+.vx-studio
+  :is(
+    .vx-num:has(:disabled):not(.vx-axis .vx-num, .vx-bare .vx-num),
+    .vx-axis:has(:disabled),
+    .vx-color:has(input:disabled),
+    .vx-seg:has(:disabled):not(:has(:enabled)),
+    .vx-assetfield:has(.vx-assetfield__pick:disabled),
+    .vx-select:disabled,
+    .vx-input:disabled,
+    .vx-text:disabled,
+    .vx-textarea:disabled
+  ) {
+  color: var(--vx-text-2);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--vx-line);
+  opacity: 1;
+}
+.vx-studio :is(.vx-axis, .vx-bare) .vx-num:has(:disabled) {
+  color: var(--vx-text-2);
+}
+.vx-studio :is(.vx-assetfield__pick:disabled, .vx-fontfield:disabled .vx-face) {
+  color: inherit;
+}
+.vx-slider input[type='range']:disabled::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--vx-text-3) var(--share), var(--vx-line) var(--share));
+}
+.vx-slider input[type='range']:disabled::-moz-range-track {
+  background: var(--vx-line);
+}
+.vx-slider input[type='range']:disabled::-webkit-slider-thumb {
+  background: var(--vx-text-3);
+}
+.vx-slider input[type='range']:disabled::-moz-range-thumb,
+.vx-slider input[type='range']:disabled::-moz-range-progress {
+  background: var(--vx-text-3);
+}
+.vx-studio
+  :is(
+    .vx-swatches button:disabled:not([aria-checked='true']),
+    .vx-variants button:disabled:not([aria-checked='true']),
+    .vx-palette:disabled:not([aria-pressed='true'])
+  ) {
+  opacity: 0.4;
+}
+.vx-studio :is(.vx-swatches, .vx-variants) button:disabled:not([aria-checked='true']) > * {
+  outline: 0;
+}
 .vx-steps {
   display: grid;
   gap: 1px;

@@ -5,6 +5,7 @@ import {
   type Browser,
   type BrowserContext,
   type Cookie,
+  type Locator,
   type Page,
 } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
@@ -271,6 +272,11 @@ test.describe.serial('企業運用（R10）', () => {
     await expect(page.getByLabel('主色', { exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'サイトのアイコン: 自動' })).toBeDisabled();
     await expect(page.getByRole('spinbutton', { name: '角の丸み' })).toBeEnabled();
+    // Only what can still be changed keeps its box
+    const box = (field: Locator) => page.locator('.vx-color, .vx-num').filter({ has: field });
+    const none = ['background-color', 'rgba(0, 0, 0, 0)'] as const;
+    await expect(box(page.getByLabel('主色', { exact: true }))).toHaveCSS(...none);
+    await expect(box(page.getByRole('spinbutton', { name: '角の丸み' }))).not.toHaveCSS(...none);
     await snap(page, 'm09-brand-locked');
     await ctx.close();
 

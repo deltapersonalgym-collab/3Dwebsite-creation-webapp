@@ -48,7 +48,7 @@ export function SiteIconField({ disabled }: { disabled: boolean }) {
           </span>
         ))}
       </div>
-      <p className="vx-note">{t('panels.design.iconHint')}</p>
+      {!disabled && <p className="vx-note">{t('panels.design.iconHint')}</p>}
     </>
   );
 }
