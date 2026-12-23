@@ -20,13 +20,29 @@ export function readTables(font: Buffer): Table[] {
 }
 
 /** One table of a font, without a copy. */
-function tableOf(font: Buffer, tag: string): Buffer {
+function findTable(font: Buffer, tag: string): Buffer | undefined {
   for (let at = 12; at < 12 + font.readUInt16BE(4) * 16; at += 16)
     if (font.toString('latin1', at, at + 4) === tag) {
       const from = font.readUInt32BE(at + 8);
       return font.subarray(from, from + font.readUInt32BE(at + 12));
     }
-  throw new Error(`The font has no table ${tag}`);
+  return undefined;
+}
+function tableOf(font: Buffer, tag: string): Buffer {
+  const table = findTable(font, tag);
+  if (!table) throw new Error(`The font has no table ${tag}`);
+  return table;
+}
+
+/** The features of a font that exchange its glyphs (GSUB), or those that move them (GPOS). */
+export function featuresOf(font: Buffer, kind: 'GSUB' | 'GPOS'): Set<string> {
+  const table = findTable(font, kind);
+  const list = table?.readUInt16BE(6);
+  const features = new Set<string>();
+  if (!table || !list) return features;
+  for (let i = 0; i < table.readUInt16BE(list); i++)
+    features.add(table.toString('latin1', list + 2 + i * 6, list + 6 + i * 6));
+  return features;
 }
 
 /** The glyph of every character a font has. */

@@ -1,3 +1,5 @@
+import { featuresOf } from './sfnt';
+
 /**
  * HarfBuzz, which cuts a typeface down to some of its characters.
  *
@@ -6,22 +8,13 @@
  * millisecond, or a few more when it is another file.
  */
 
-/** What the renderer uses: tight kana, kerning, ligatures and marks, and figures of equal width. */
-const FEATURES = [
-  'calt',
-  'ccmp',
-  'chws',
-  'clig',
-  'halt',
-  'kern',
-  'liga',
-  'locl',
-  'mark',
-  'mkmk',
-  'palt',
-  'rlig',
-  'tnum',
-];
+/** What the renderer uses: kerning, ligatures and marks, and figures of equal width. */
+const FEATURES = ['calt', 'ccmp', 'clig', 'kern', 'liga', 'locl', 'mark', 'mkmk', 'rlig', 'tnum'];
+/**
+ * And tight kana and signs, for which a font moves its glyphs. LINE Seed JP exchanges them under the same
+ * names: 葛 and 榊 would get a shape that nobody has asked for.
+ */
+const SPACING = ['chws', 'halt', 'palt'];
 /** Vertical writing, signatures and screen hints: nothing here needs them. */
 const UNUSED = ['BASE', 'DSIG', 'STAT', 'VORG', 'gasp', 'meta', 'vhea', 'vmtx'];
 /** Copyright, family, style, unique ID, full name, version, PostScript name; licence and its address. */
@@ -92,10 +85,10 @@ function start(compiled: WebAssembly.Module): Cut {
   const hb = new WebAssembly.Instance(compiled).exports as unknown as Exports;
   hb._initialize();
   const memory = new Uint8Array(hb.memory.buffer);
-  let open: { font: Buffer; face: Pointer; close(): void } | undefined;
+  let open: { font: Buffer; face: Pointer; features: number[]; close(): void } | undefined;
 
-  function faceOf(font: Buffer): Pointer {
-    if (open?.font === font) return open.face;
+  function openFont(font: Buffer) {
+    if (open?.font === font) return open;
     open?.close();
     const data = hb.malloc(font.length);
     if (!data) throw new Error('The font is too large');
@@ -107,8 +100,10 @@ function start(compiled: WebAssembly.Module): Cut {
       hb.hb_face_destroy(face);
       hb.free(data);
     };
-    open = { font, face, close };
-    return face;
+    const exchanged = featuresOf(font, 'GSUB');
+    const features = [...FEATURES, ...SPACING.filter((f) => !exchanged.has(f))].map(tag);
+    open = { font, face, features, close };
+    return open;
   }
   const fill = (set: Pointer, values: Iterable<number>) => {
     hb.hb_set_clear(set);
@@ -116,11 +111,11 @@ function start(compiled: WebAssembly.Module): Cut {
   };
 
   return (font, letters, axes = {}) => {
-    const face = faceOf(font);
+    const { face, features } = openFont(font);
     const input = hb.hb_subset_input_create_or_fail();
     if (!input) throw new Error('HarfBuzz has no memory left');
     const set = (which: number) => hb.hb_subset_input_set(input, which);
-    fill(set(SET.features), FEATURES.map(tag));
+    fill(set(SET.features), features);
     fill(set(SET.names), NAMES);
     for (const t of UNUSED) hb.hb_set_add(set(SET.droppedTables), tag(t));
     hb.hb_subset_input_set_flags(input, hb.hb_subset_input_get_flags(input) | NO_HINTING);

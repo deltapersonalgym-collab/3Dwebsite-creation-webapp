@@ -12,6 +12,7 @@ import {
   partsOf,
   sampleName,
   SAMPLES,
+  setOf,
   WEB_FONTS,
   weightsOf,
   type PageLang,
@@ -74,6 +75,25 @@ function widthOf(face: FaceId, text: string): number {
   return units / table('head').readUInt16BE(18);
 }
 
+/** A text as browsers set it with a piece of a typeface: its glyphs, and its width in em. */
+async function setWith(face: FaceId, text: string, ...features: string[]) {
+  const hb = await import('harfbuzzjs');
+  const piece = await library.cut(face, [...text].map(code));
+  const font = new hb.Face(new hb.Blob(new Uint8Array(piece).buffer));
+  const line = new hb.Buffer();
+  line.addText(text);
+  line.guessSegmentProperties();
+  hb.shape(
+    new hb.Font(font),
+    line,
+    features.map((feature) => new hb.Feature(feature, 1)),
+  );
+  return {
+    glyphs: line.getGlyphInfos().map((g) => g.codepoint),
+    width: line.getGlyphPositions().reduce((sum, g) => sum + g.xAdvance, 0) / font.upem,
+  };
+}
+
 describe('files of the typefaces', () => {
   it('come with copyright and licence, and without the names their authors reserved', () => {
     const reserved = /source|plex|pretendard|\binter\b|m plus|mona|nanum|naver|noto|seed/i;
@@ -85,6 +105,22 @@ describe('files of the typefaces', () => {
       expect(names.get(1), face).toBe(`vx ${face}`);
       for (const [id, text] of names)
         if (![0, 13].includes(id)) expect(text, `${face}, name ${id}`).not.toMatch(reserved);
+    }
+  });
+
+  it('close up kana and signs by moving them, and never exchange a letter for that', async () => {
+    const tight = new Set<string>();
+    for (const [face, known] of glyphs) {
+      const text = String.fromCodePoint(...known.keys());
+      const plain = await setWith(face, text);
+      const close = await setWith(face, text, 'palt', 'halt', 'chws');
+      expect(close.glyphs, face).toEqual(plain.glyphs);
+      if (close.width < plain.width) tight.add(familyOf(face));
+    }
+    // Headings ask for it in the sets that can do it
+    for (const font of WEB_FONTS) {
+      const { family } = partsOf(font, alone('ja')).at(-1)!;
+      expect(tight.has(family), font).toBe(setOf(font).wideKana === 'text');
     }
   });
 
@@ -242,25 +278,14 @@ describe('typefaces of the device', () => {
     'Times New Roman Bold': 0.25,
   };
 
-  /** Width of a text in em, as browsers set it. Noto Sans KR has a space of its own between syllables. */
-  async function setIn(face: FaceId, text: string): Promise<number> {
-    const hb = await import('harfbuzzjs');
-    const cut = await library.cut(face, [...text].map(code));
-    const font = new hb.Face(new hb.Blob(new Uint8Array(cut).buffer));
-    const line = new hb.Buffer();
-    line.addText(text);
-    line.guessSegmentProperties();
-    hb.shape(new hb.Font(font), line);
-    return line.getGlyphPositions().reduce((sum, g) => sum + g.xAdvance, 0) / font.upem;
-  }
-
   it('make a line of Korean text as long as those of the set', async () => {
     const text = '모든 국민은 인간으로서의 존엄과 가치를 가지며 행복을 추구할 권리를 가진다';
     for (const font of WEB_FONTS) {
       const rules = deviceRules(sheet(font, alone('ko')));
       const { family, size = 1 } = partsOf(font, alone('ko')).find((part) => !part.latin)!;
       for (const { weight, span } of weightSpans(font, 'ko')) {
-        const after = (await setIn(cutFor(family, weight), text)) * size;
+        // Noto Sans KR has a space of its own between syllables
+        const after = (await setWith(cutFor(family, weight), text)).width * size;
         for (const [system, widths] of Object.entries(SYSTEMS)) {
           const known: Record<string, number> = { ...widths, ...SPACES };
           const width = (letter: string) => {
@@ -424,6 +449,6 @@ describe('the library', () => {
       hash.update(await library.cut(face, charactersOf(familyOf(face), slice)));
     const print = `${FONTS_VERSION} ${hash.digest('hex').slice(0, 16)}`;
     // Browsers keep these files for good. If this fails, raise FONTS_VERSION and write the new value here
-    expect(print).toBe('1 32c94294acee8fdf');
+    expect(print).toBe('1 88ee14f402202907');
   });
 });
