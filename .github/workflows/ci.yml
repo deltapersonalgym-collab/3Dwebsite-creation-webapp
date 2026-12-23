@@ -29,7 +29,6 @@ jobs:
       TEST_DATABASE_ADMIN_URL: postgres://mirai:mirai@localhost:5432/postgres
       # Only to create the roles of infra/db/neon-setup.sql in the tests
       TEST_DATABASE_SUPERUSER_URL: postgres://postgres:postgres@localhost:5432/postgres
-      E2E_DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_e2e
       SESSION_SECRET: test-only-secret-0123456789abcdef0123456789
       STORAGE_DRIVER: local
     steps:
@@ -64,12 +63,55 @@ jobs:
         run: pnpm --filter @voxigon/web exec vitest run src/server/ai/p1/browser-reviewer.test.ts
         env:
           REQUIRE_BROWSER_TESTS: '1'
+
+  # The browser tests take the longest. Every part has its own database, build and servers
+  e2e:
+    name: e2e (${{ matrix.part }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      # A failure in one part says nothing about the others
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_dev
+      E2E_DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_e2e
+      SESSION_SECRET: test-only-secret-0123456789abcdef0123456789
+      STORAGE_DRIVER: local
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create non-superuser app role (RLS must not be bypassed)
+        run: psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -f infra/db/init-app-role.sql
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm build
+        env:
+          APP_VERSION: ${{ github.sha }}
+      - name: Install Playwright browser
+        run: pnpm --filter @voxigon/web exec playwright install --with-deps chromium
       - name: E2E
-        run: pnpm test:e2e
+        run: pnpm test:e2e --shard=${{ matrix.part }}/3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: apps/web/playwright-report
           retention-days: 7
 
