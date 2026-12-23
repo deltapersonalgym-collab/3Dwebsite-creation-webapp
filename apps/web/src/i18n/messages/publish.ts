@@ -188,11 +188,14 @@ export const publish = defineMessages({
       status: {
         pending: '所有の確認待ち',
         verified: '証明書の発行待ち',
+        failed: '証明書の発行に失敗',
         active: '配信中（HTTPS）',
       },
       primary: '主ドメイン',
       simulatedCert: '模擬の証明書',
       dnsHint: 'ドメインのDNSに次のレコードを設定し、「所有を確認」を押してください。',
+      certHint:
+        '所有は確認できています。接続先のレコードが反映されると、証明書を発行して、このドメインで公開します。',
       colType: '種類',
       colName: '名前',
       colValue: '値',
@@ -203,6 +206,8 @@ export const publish = defineMessages({
         '所有を確認できませんでした。DNSの設定が反映されるまで、時間がかかることがあります。',
       verifiedNotice: '所有を確認しました。証明書を発行しています。',
       verify: '所有を確認',
+      recheck: 'もう一度確認',
+      recheckNotice: '確認を始めました。結果が出るまで、数分かかることがあります。',
       unsetPrimary: '主ドメインを解除',
       setPrimary: '主ドメインにする',
       moveTarget: '{host}の付け替え先',
@@ -342,11 +347,12 @@ export const publish = defineMessages({
       https_wrong_target: 'HTTPSで届きましたが、このサイトではありませんでした',
       https_unreachable: 'HTTPSで表示できません（証明書の発行待ち、またはDNSの向き先の誤り）',
       cert_failed: '証明書を発行できませんでした',
-      cert_api_unreachable: '証明書APIに接続できません',
-      cert_api_error: '証明書APIがエラーを返しました',
+      cert_api_denied: '証明書を発行するサービスに断られました。運営者に知らせました',
+      cert_api_unreachable: '証明書を発行するサービスに接続できません',
+      cert_api_error: '証明書を発行するサービスがエラーを返しました',
       cert_pending: '証明書の発行を待っています',
       cert_timeout:
-        '証明書を確認できませんでした。DNSの向き先を見直してから、所有確認をやり直してください',
+        '証明書を確認できませんでした。DNSの向き先を見直してから、「もう一度確認」を押してください',
     },
     reviews: {
       title: '承認待ち',
@@ -580,11 +586,14 @@ export const publish = defineMessages({
       status: {
         pending: 'Awaiting ownership verification',
         verified: 'Awaiting certificate',
+        failed: 'Certificate not issued',
         active: 'Live (HTTPS)',
       },
       primary: 'Primary domain',
       simulatedCert: 'Simulated certificate',
       dnsHint: 'Add these records to the DNS of the domain, then click “Verify ownership”.',
+      certHint:
+        'Ownership is verified. Once the target record has taken effect, the certificate is issued and the site goes live under this domain.',
       colType: 'Type',
       colName: 'Name',
       colValue: 'Value',
@@ -594,6 +603,8 @@ export const publish = defineMessages({
       notVerified: 'Could not verify ownership. DNS changes can take a while to arrive.',
       verifiedNotice: 'Ownership verified. The certificate is being issued.',
       verify: 'Verify ownership',
+      recheck: 'Check again',
+      recheckNotice: 'Checking now. It can take a few minutes until there is a result.',
       unsetPrimary: 'Unset as primary',
       setPrimary: 'Make primary',
       moveTarget: 'Site to move {host} to',
@@ -737,11 +748,12 @@ export const publish = defineMessages({
       https_unreachable:
         'The site cannot be reached over HTTPS (the certificate may still be pending, or the DNS target may be wrong).',
       cert_failed: 'The certificate could not be issued.',
+      cert_api_denied: 'The certificate service refused the request. We have been notified.',
       cert_api_unreachable: 'Cannot connect to the certificate service.',
       cert_api_error: 'The certificate service returned an error.',
       cert_pending: 'Waiting for the certificate to be issued.',
       cert_timeout:
-        'The certificate could not be confirmed. Check the DNS target, then verify ownership again.',
+        'The certificate could not be confirmed. Check the DNS target, then click “Check again”.',
     },
     reviews: {
       title: 'Pending approvals',
@@ -970,11 +982,14 @@ export const publish = defineMessages({
       status: {
         pending: '소유권 확인 대기',
         verified: '인증서 발급 대기',
+        failed: '인증서 발급 실패',
         active: '서비스 중(HTTPS)',
       },
       primary: '기본 도메인',
       simulatedCert: '모의 인증서',
       dnsHint: '도메인의 DNS에 다음 레코드를 설정한 뒤 “소유권 확인”을 누르세요.',
+      certHint:
+        '소유권은 확인되었습니다. 연결 대상 레코드가 반영되면 인증서를 발급하고 이 도메인으로 공개합니다.',
       colType: '유형',
       colName: '이름',
       colValue: '값',
@@ -984,6 +999,8 @@ export const publish = defineMessages({
       notVerified: '소유권을 확인하지 못했습니다. DNS 설정이 반영되기까지 시간이 걸릴 수 있습니다.',
       verifiedNotice: '소유권을 확인했습니다. 인증서를 발급하고 있습니다.',
       verify: '소유권 확인',
+      recheck: '다시 확인',
+      recheckNotice: '다시 확인하고 있습니다. 결과가 나오기까지 몇 분 걸릴 수 있습니다.',
       unsetPrimary: '기본 도메인 해제',
       setPrimary: '기본 도메인으로 지정',
       moveTarget: '{host} 도메인을 옮길 사이트',
@@ -1126,11 +1143,12 @@ export const publish = defineMessages({
       https_unreachable:
         'HTTPS로 표시할 수 없습니다(인증서 발급 대기 중이거나 DNS 연결 대상이 잘못되었습니다).',
       cert_failed: '인증서를 발급하지 못했습니다.',
+      cert_api_denied: '인증서 서비스가 요청을 거부했습니다. 운영자에게 알렸습니다.',
       cert_api_unreachable: '인증서 서비스에 연결할 수 없습니다.',
       cert_api_error: '인증서 서비스가 오류를 반환했습니다.',
       cert_pending: '인증서 발급을 기다리고 있습니다.',
       cert_timeout:
-        '인증서를 확인하지 못했습니다. DNS 연결 대상을 확인한 뒤 소유권 확인을 다시 하세요.',
+        '인증서를 확인하지 못했습니다. DNS 연결 대상을 확인한 뒤 “다시 확인”을 누르세요.',
     },
     reviews: {
       title: '승인 대기',

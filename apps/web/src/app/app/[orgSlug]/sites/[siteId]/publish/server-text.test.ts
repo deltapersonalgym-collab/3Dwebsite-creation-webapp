@@ -20,6 +20,7 @@ import {
   type AssetLookupEntry,
   type CheckFact,
 } from '@/server/publish/checks';
+import { publish } from '@/i18n/messages/publish';
 import { translatorFor } from '@/server/texts';
 import { serverText } from './server-text';
 
@@ -170,13 +171,30 @@ async function everything(): Promise<PublishCheck[]> {
   ];
 }
 
+const server = path.resolve(import.meta.dirname, '../../../../../../server');
+const source = (file: string) => readFileSync(path.join(server, file), 'utf8');
+
+describe('what the server says about domains and publications', () => {
+  it.each([
+    [
+      'domainError',
+      ['services/domains.ts', 'domains/certs.ts'],
+      /'((?:cert|dns|https)_\w+)',|code: '(\w+)'/g,
+    ],
+    ['pubError', ['services/publish-build.ts'], /code: '(\w+)'/g],
+  ] as const)('has a text for every code of %s', (texts, files, code) => {
+    const codes = files.flatMap((f) => [...source(f).matchAll(code)].map((m) => m[1] ?? m[2]!));
+    expect(codes.length).toBeGreaterThan(5);
+    expect(codes.filter((c) => !Object.hasOwn(publish.ja[texts], c))).toEqual([]);
+  });
+});
+
 describe('the checks before publishing in other languages', async () => {
   const checks = await everything();
 
   it('covers every code that the server knows', () => {
-    const server = path.resolve(import.meta.dirname, '../../../../../../server');
     const codes = ['publish/checks.ts', 'extensions/blocks.ts'].flatMap((file) =>
-      readFileSync(path.join(server, file), 'utf8')
+      source(file)
         .split('\n')
         .filter((line) => /^\s*code: /.test(line))
         .flatMap((line) => [...line.matchAll(/'(\w+_\w+)'/g)].map((m) => m[1]!)),

@@ -11,9 +11,10 @@ import type { Acts } from './parts';
 import { useServerText } from './server-text';
 import type { Domain, PublishSettings, SiteSummary } from './types';
 
-const LOOK: Record<Domain['status'], string> = {
+const LOOK = {
   pending: 'adm-badge--warn',
   verified: 'adm-badge--warn',
+  failed: 'adm-badge--danger',
   active: 'adm-badge--ok',
 };
 
@@ -185,8 +186,11 @@ function DomainRow({
   const confirm = useConfirm();
   const [moving, setMoving] = useState(false);
   const url = `${base}/domains/${d.id}`;
+  const state = d.status === 'verified' && d.certStatus === 'failed' ? 'failed' : d.status;
+  const owned = d.status !== 'pending';
 
-  const verify = () =>
+  /** Asks for the ownership, and after that for the certificate */
+  const check = () =>
     acts.act(`domain:${d.id}`, async () => {
       const { verified } = await apiFetch<{ verified: boolean }>(`${url}/verify`, {
         method: 'POST',
@@ -194,7 +198,7 @@ function DomainRow({
       await reload();
       if (!verified)
         throw new ApiError(400, 'not_verified', t('publish.domains.notVerified'), null);
-      return t('publish.domains.verifiedNotice');
+      return t(owned ? 'publish.domains.recheckNotice' : 'publish.domains.verifiedNotice');
     });
   const remove = async () => {
     const yes = await confirm.ask({
@@ -231,9 +235,7 @@ function DomainRow({
       )}
       <div className="publish-state">
         <strong>{d.hostname}</strong>
-        <span className={`adm-badge ${LOOK[d.status]}`}>
-          {t(`publish.domains.status.${d.status}`)}
-        </span>
+        <span className={`adm-badge ${LOOK[state]}`}>{t(`publish.domains.status.${state}`)}</span>
         {d.isPrimary && <span className="adm-badge">{t('publish.domains.primary')}</span>}
         {d.status === 'active' && d.certSimulated && (
           <span className="adm-badge">{t('publish.domains.simulatedCert')}</span>
@@ -256,7 +258,7 @@ function DomainRow({
               {t(d.isPrimary ? 'publish.domains.unsetPrimary' : 'publish.domains.setPrimary')}
             </button>
           )}
-          {d.status !== 'pending' && sites.length > 0 && (
+          {owned && sites.length > 0 && (
             <button
               type="button"
               className="adm-btn adm-btn--small adm-btn--ghost"
@@ -278,12 +280,12 @@ function DomainRow({
       )}
       {d.status !== 'active' && (
         <div className="publish-dns">
-          <p>{t('publish.domains.dnsHint')}</p>
+          <p>{t(owned ? 'publish.domains.certHint' : 'publish.domains.dnsHint')}</p>
           <DnsRecords domain={d} />
           {d.lastError && <p className="adm-muted">{say.domainError(d.lastError)}</p>}
-          {canPublish && d.status === 'pending' && (
-            <button type="button" className="adm-btn" disabled={acts.busy} onClick={verify}>
-              {t('publish.domains.verify')}
+          {canPublish && (
+            <button type="button" className="adm-btn" disabled={acts.busy} onClick={check}>
+              {t(owned ? 'publish.domains.recheck' : 'publish.domains.verify')}
             </button>
           )}
         </div>

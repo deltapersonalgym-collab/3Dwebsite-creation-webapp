@@ -259,7 +259,7 @@ curl localhost:3000/api/health
 
 1. 利用者が公開画面で追加すると、DNS の設定案内（所有確認の TXT `_voxigon-verify.<ホスト名>`、向き先の CNAME、ドメインそのものなら A/AAAA）が出る。CNAME の既定はサイトのサブドメイン（`*.SITES_BASE_DOMAIN` は配備先を向いているため）。`DOMAIN_CNAME_TARGET`・`DOMAIN_A_RECORDS`・`DOMAIN_AAAA_RECORDS` で上書きできる。
 2. 「所有を確認」で TXT を問い合わせる（`DNS_SERVERS`、未設定ならOSの設定）。確認できたら同じホスト名を登録していた他組織の行は外れる（`released_reason = 'verified_elsewhere'`）。
-3. 証明書ジョブ `domain.certificate` が発行を依頼し、5秒〜30分の間隔で最大100回確認する。発行後に HTTPS で `/_m/health` へ届くことを確かめてから「配信中（HTTPS）」にする。最初の配信ドメインは主ドメインになる。
+3. 証明書ジョブ `domain.certificate` が発行を依頼し、5秒〜30分の間隔で最大100回確認する。発行後に HTTPS で `/_m/health` へ届くことを確かめてから「配信中（HTTPS）」にする。最初の配信ドメインは主ドメインになる。利用者が公開画面で「もう一度確認」を押すと、次の確認をすぐに行う。発行に失敗した後（「証明書の発行に失敗」）も、同じボタンではじめからやり直せる。証明書の API の返事は `site_domains.cert_detail` の `error` に残る（利用者の画面には出さない）。
 4. 付け替え（同じ組織の別サイト）は確認・証明書を引き継ぐ。外すとすぐに配信しなくなり、証明書の削除は後から試みる。
 
 | `CERT_DRIVER` | 用途 | 必要な設定 |
@@ -840,7 +840,7 @@ rollback;
 |---|---|---|
 | `ai.unavailable` | `ai.run` が推論サーバーの停止・時間切れ・混雑（`ai_unavailable`・`ai_timeout`・`ai_rate_limited`）で最後まで失敗 | 7章。推論サーバーの稼働・鍵・上限。長引くなら `AI_ENABLED=false`（手動の編集・公開・公開サイト・問い合わせは影響を受けない） |
 | `publish.failed` | `site.publish` がサービス側の理由（作成の失敗・時間切れ・実行ファイルなし）で最後まで失敗 | 8章。ストレージ・公開版の実行ファイル。配信中の公開版はそのまま |
-| `cert.api` | `domain.certificate` が配備先の証明書の API の失敗で最後まで失敗 | 8章。配備先の状態と `FLY_API_TOKEN` の権限 |
+| `cert.api` | 配備先の証明書の API に断られた（鍵の権限など。すぐに知らせる）か、つながらない・エラーが続いた（約4分） | 8章。配備先の状態と `FLY_API_TOKEN` の権限。直した後、利用者は公開画面の「もう一度確認」でやり直せる |
 | `mail.failed` | `email.send` が最後まで失敗（知らせのメール自体の失敗はログ `ops.alert_mail_failed` だけ） | SMTP の事業者の状態と `SMTP_URL`。下の SQL で失敗したメールを確かめる |
 | `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）・ファイルの削除（`storage.delete`）・相談の削除（`sales.purge`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
 

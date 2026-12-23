@@ -2,7 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { FakeDns } from '../../../test/fake-dns';
 import { testDb } from '../../../test/db';
@@ -400,6 +400,90 @@ describe('証明書の確認（実際の発行先）', () => {
       .where(eq(jobs.type, 'domain.certificate'))
       .then((rs) => rs.filter((j) => j.status === 'queued' && j.payload.domainId === domain.id));
     expect(queued).toHaveLength(0);
+  });
+
+  /** The looks that wait for their time */
+  const waiting = async (id: string) =>
+    (
+      await db.execute<{ n: number; due: boolean }>(
+        sql`select (payload->>'n')::int as n, run_at <= now() as due from jobs
+            where type = 'domain.certificate' and status = 'queued' and payload->>'domainId' = ${id}`,
+      )
+    ).rows;
+
+  it('can be asked for again after a failure, and tells the operators if the service refuses', async () => {
+    const { site, domain } = await verified(b.ctx);
+    let state: 'pending' | 'issued' = 'pending';
+    let refused = false;
+    const answer = async () => {
+      if (refused) throw new CertError('403: token is not valid', 'cert_api_denied', false);
+      return { state };
+    };
+    const provider: CertProvider = {
+      driver: 'fly',
+      simulated: false,
+      probe: true,
+      request: vi.fn(answer),
+      check: vi.fn(answer),
+      remove: async () => {},
+    };
+    const opts: CertHandlerOptions = { provider: () => provider, probe: async () => null };
+
+    // There is one such mail an hour, and another test of this file may have caused it
+    await db.execute(
+      sql`delete from jobs where type = 'ops.alert' and payload->>'kind' = 'cert.api'`,
+    );
+    await runAll(opts);
+    refused = true;
+    await runAll(opts);
+    expect(await row(domain.id)).toMatchObject({
+      status: 'verified',
+      certStatus: 'failed',
+      // The owner of the domain reads what it means, and the answer of the service is kept apart from it
+      lastError: {
+        code: 'cert_api_denied',
+        message: '証明書を発行するサービスに断られました。運営者に知らせました',
+      },
+      certDetail: { error: '403: token is not valid' },
+    });
+    expect(await waiting(domain.id)).toEqual([]);
+    const { rows: alerts } = await db.execute<{ text: string }>(
+      sql`select payload->>'text' as text from jobs
+          where type = 'ops.alert' and payload->>'kind' = 'cert.api'
+            and payload->>'text' like ${`%${b.ctx.orgId}%`}`,
+    );
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.text).toContain('403: token is not valid');
+
+    refused = false;
+    const again = await verifyDomain(b.ctx, site.id, domain.id, dns);
+    expect(again).toMatchObject({
+      verified: true,
+      domain: { status: 'verified', certStatus: 'pending', lastError: null },
+    });
+    // The new round goes through all its looks, also those that the first round had already done
+    await runAll(opts);
+    expect(provider.request).toHaveBeenCalledTimes(2);
+    expect(await waiting(domain.id)).toEqual([{ n: 1, due: false }]);
+    state = 'issued';
+    await runAll(opts);
+    expect(await row(domain.id)).toMatchObject({ status: 'active', certStatus: 'issued' });
+  });
+
+  it('is looked at right away on request, by the one look that is waiting', async () => {
+    const { site, domain } = await verified(b.ctx);
+    const provider: CertProvider = {
+      ...simulatedCerts,
+      driver: 'fly',
+      simulated: false,
+      request: async () => ({ state: 'pending' }),
+      check: async () => ({ state: 'pending' }),
+    };
+    await runAll({ provider: () => provider });
+    expect(await waiting(domain.id)).toEqual([{ n: 1, due: false }]);
+    await verifyDomain(b.ctx, site.id, domain.id, dns);
+    await verifyDomain(b.ctx, site.id, domain.id, dns);
+    expect(await waiting(domain.id)).toEqual([{ n: 1, due: true }]);
   });
 
   it('Fly の証明書 API：追加・追加済み・確認・取り消し・権限不足・一時障害', async () => {

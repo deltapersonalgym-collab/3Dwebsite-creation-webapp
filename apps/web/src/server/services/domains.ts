@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { enforceLimit } from '../billing/usage';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
-import { siteDomains, sites, type DomainProblem, type SiteDomain } from '../db/schema';
+import { jobs, siteDomains, sites, type DomainProblem, type SiteDomain } from '../db/schema';
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
 import { CertError, getCertProvider, type CertProvider } from '../domains/certs';
 import { DnsError, getDnsLookup, type DnsLookup } from '../domains/dns';
@@ -15,6 +15,7 @@ import { enqueueJob } from '../jobs/queue';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { requestPublic } from '../net/public-request';
+import { alertOnJobFailure } from '../ops/alerts';
 import { hostRulesFromEnv, isIpLiteral } from '../publish/hosts';
 import { recordAudit } from './audit';
 import { activeSite, inOrg, lockSite, requirePermission, type OrgContext } from './context';
@@ -393,8 +394,23 @@ export async function verifyDomain(
   }
   const routing = await routingOf(dns, before.d.hostname, target);
   if (before.d.status !== 'pending') {
-    // 確認済み：向き先だけ報告する
-    const d = await recordCheck(ctx, before.d.id, null);
+    // 確認済み：向き先を報告する。証明書を待っているか、発行に失敗していれば、すぐに確かめ直す
+    const d = await inOrg(ctx, async (tx) => {
+      const d = await loadDomain(tx, ctx, siteId, domainId);
+      if (d.status === 'verified') await lookAtCertificate(tx, d);
+      const now = new Date();
+      const [updated] = await tx
+        .update(siteDomains)
+        .set({
+          lastCheckedAt: now,
+          lastError: null,
+          ...(d.certStatus === 'failed' && { certStatus: 'pending', certDetail: { checks: 0 } }),
+          updatedAt: now,
+        })
+        .where(eq(siteDomains.id, d.id))
+        .returning();
+      return updated!;
+    });
     return { domain: toView(d, before.site.subdomain), verified: true, routing };
   }
   if (!found.includes(before.d.verificationToken)) {
@@ -459,14 +475,7 @@ export async function verifyDomain(
       })
       .where(eq(siteDomains.id, d.id))
       .returning();
-    await enqueueJob(tx, {
-      type: CERT_JOB,
-      orgId: ctx.orgId,
-      payload: { domainId: d.id, n: 0 },
-      idempotencyKey: `cert:${d.id}:${now.getTime()}:0`,
-      priority: 30,
-      maxAttempts: 3,
-    });
+    await queueLook(tx, d, { n: 0, round: now.getTime() });
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -480,7 +489,7 @@ export async function verifyDomain(
   return { domain: toView(d, before.site.subdomain), verified: true, routing };
 }
 
-async function recordCheck(ctx: OrgContext, domainId: string, problem: DomainProblem | null) {
+async function recordCheck(ctx: OrgContext, domainId: string, problem: DomainProblem) {
   return inOrg(ctx, async (tx) => {
     const [d] = await tx
       .update(siteDomains)
@@ -646,6 +655,21 @@ export async function removeDomain(ctx: OrgContext, siteId: string, domainId: st
 /** 確認の間隔（秒）。最後の間隔を繰り返し、合計およそ48時間で打ち切る */
 const CHECK_DELAYS_S = [5, 15, 30, 60, 120, 300, 600, 1800];
 const MAX_CHECKS = 100;
+/** The service that issues certificates may be away for a moment. After four minutes the operators hear about it */
+const TOLERATED_FAILURES = 5;
+
+/** What the owner of the domain reads. What the service answered is kept in `certDetail` */
+const CERT_PROBLEMS: Record<string, string> = {
+  cert_api_denied: '証明書を発行するサービスに断られました。運営者に知らせました',
+  cert_api_unreachable: '証明書を発行するサービスに接続できません',
+};
+const certProblem = (err: unknown): DomainProblem => {
+  const code = err instanceof CertError ? err.code : 'cert_api_error';
+  return {
+    code,
+    message: CERT_PROBLEMS[code] ?? '証明書を発行するサービスがエラーを返しました',
+  };
+};
 
 export type HttpsProbe = (hostname: string, siteId: string) => Promise<DomainProblem | null>;
 
@@ -703,15 +727,35 @@ export async function resumeCertificates(tx: Tx, siteId: string) {
         eq(siteDomains.certStatus, 'pending'),
       ),
     );
-  for (const d of waiting)
-    await enqueueJob(tx, {
-      type: CERT_JOB,
-      orgId: d.orgId,
-      payload: { domainId: d.id, n: Number(d.certDetail?.checks ?? 0) },
-      idempotencyKey: `cert:${d.id}:resumed:${Date.now()}`,
-      priority: 30,
-      maxAttempts: 3,
-    });
+  for (const d of waiting) await lookAtCertificate(tx, d, Number(d.certDetail?.checks ?? 0));
+}
+
+/** One of the looks at a certificate until it is there. Those of one round share the time at which the round began */
+const queueLook = (tx: Tx, d: SiteDomain, { n, round }: { n: number; round: number }, delayS = 0) =>
+  enqueueJob(tx, {
+    type: CERT_JOB,
+    orgId: d.orgId,
+    payload: { domainId: d.id, n, round },
+    idempotencyKey: `cert:${d.id}:${round}:${n}`,
+    priority: 30,
+    maxAttempts: 3,
+    runAt: new Date(Date.now() + delayS * 1000),
+  });
+
+/** Looks at a certificate at once: with the look that is waiting for its time, or in a new round if there is none */
+async function lookAtCertificate(tx: Tx, d: SiteDomain, n = 0) {
+  const { rowCount } = await tx
+    .update(jobs)
+    .set({ runAt: sql`least(${jobs.runAt}, now())` })
+    .where(
+      and(
+        eq(jobs.type, CERT_JOB),
+        eq(jobs.orgId, d.orgId),
+        inArray(jobs.status, ['queued', 'running']),
+        sql`${jobs.payload}->>'domainId' = ${d.id}`,
+      ),
+    );
+  if (!rowCount) await queueLook(tx, d, { n, round: Date.now() });
 }
 
 export interface CertHandlerOptions {
@@ -725,6 +769,7 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
     async run({ job, db }) {
       const domainId = String(job.payload.domainId ?? '');
       const n = Number(job.payload.n ?? 0);
+      const round = Number(job.payload.round ?? 0);
       const orgId = job.orgId;
       if (!orgId || !isUuid(domainId)) return { skipped: 'bad_payload' };
       const d = await withOrg(db, orgId, async (tx) => {
@@ -759,17 +804,18 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
         }
         issued = r.state === 'issued';
       } catch (err) {
-        if (err instanceof CertError && !err.retryable) {
-          return finishCert(
-            db,
-            provider,
-            d,
-            'failed',
-            { code: err.code, message: err.message },
-            detail,
-          );
-        }
-        problem = { code: 'cert_api_error', message: (err as Error).message };
+        const answer = (err as Error).message;
+        const final = err instanceof CertError && !err.retryable;
+        problem = certProblem(err);
+        detail = { error: answer };
+        // Nobody else would notice: the job itself goes on, and the owner of the domain can do nothing about it
+        if (final || n >= TOLERATED_FAILURES)
+          await alertOnJobFailure(db, job, {
+            code: 'cert_api_error',
+            message: answer,
+            retryable: !final,
+          });
+        if (final) return finishCert(db, provider, d, 'failed', problem, detail);
       }
       if (!problem && provider.probe && (issued || provider.driver === 'on_demand')) {
         problem = await probe(d.hostname, d.siteId);
@@ -789,7 +835,7 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
           {
             code: 'cert_timeout',
             message:
-              '証明書を確認できませんでした。DNSの向き先を見直してから、所有確認をやり直してください',
+              '証明書を確認できませんでした。DNSの向き先を見直してから、「もう一度確認」を押してください',
           },
           detail,
         );
@@ -806,15 +852,7 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
             updatedAt: new Date(),
           })
           .where(and(eq(siteDomains.id, d.id), eq(siteDomains.status, 'verified')));
-        await enqueueJob(tx, {
-          type: CERT_JOB,
-          orgId,
-          payload: { domainId: d.id, n: n + 1 },
-          idempotencyKey: `cert:${d.id}:${d.verifiedAt?.getTime() ?? 0}:${n + 1}`,
-          priority: 30,
-          maxAttempts: 3,
-          runAt: new Date(Date.now() + delay * 1000),
-        });
+        await queueLook(tx, d, { n: n + 1, round }, delay);
       });
       return { domainId: d.id, state: 'pending', next: delay };
     },

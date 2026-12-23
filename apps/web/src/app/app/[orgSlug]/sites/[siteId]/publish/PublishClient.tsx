@@ -105,7 +105,9 @@ export function PublishClient({
   }, [act, activeId, list, reloadCheck, t]);
 
   // The certificate of a new domain takes a while
-  const certPending = settings.data?.domains.some((d) => d.status === 'verified') ?? false;
+  const certPending =
+    settings.data?.domains.some((d) => d.status === 'verified' && d.certStatus !== 'failed') ??
+    false;
   const { reload: reloadSettings } = settings;
   useEffect(() => {
     if (!certPending) return;
