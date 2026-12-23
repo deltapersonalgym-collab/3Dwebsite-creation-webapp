@@ -14,6 +14,7 @@
  *   ops test-alert                    運営者への知らせ（ログとメール）を試験として出す
  *   ops reencrypt                     保存した秘密を今の DATA_ENCRYPTION_KEY で暗号化し直す
  *   ai reconcile <file> [--dry-run]   推論サービスの利用の記録と照合し、押さえたままの推論を精算する（P1-D13-5）
+ *   doctor [--mail <アドレス>]         設定と外部のサービスをまとめて点検する（本番の公開の前に実行する。docs/LAUNCH.md）
  *   db doctor                         データベースの接続・権限・分離・マイグレーションを診断する（読むだけ）
  *
  * 変更は監査ログに残す（実行者は「運用のコマンド」として記録する）。
@@ -23,7 +24,7 @@ import { loadEnv } from './env-loader';
 loadEnv();
 
 const argv = process.argv.slice(2);
-// These two come before getConfig(): they have to work while other settings are still missing
+// These three come before getConfig(): they have to work while other settings are still missing
 if (argv[0] === 'billing' && argv[1] === 'setup') {
   // It prints values that getConfig() would ask for, and it needs no database
   const { runBillingSetup } = await import('./billing/setup');
@@ -35,11 +36,26 @@ if (argv[0] === 'billing' && argv[1] === 'setup') {
   process.exit(out.code);
 }
 if (argv[0] === 'db' && argv[1] === 'doctor') {
-  const { runDoctor, formatReport } = await import('./db/doctor');
+  const { runDoctor } = await import('./db/doctor');
+  const { formatReport } = await import('./doctor/report');
   const { muteLog } = await import('./log');
   muteLog();
   const report = await runDoctor(process.env);
-  console.log(formatReport(report));
+  console.log(formatReport(report, 'データベースの診断'));
+  process.exit(report.ok ? 0 : 1);
+}
+if (argv[0] === 'doctor') {
+  const { runDoctor, DOCTOR_USAGE } = await import('./doctor');
+  const { formatReport } = await import('./doctor/report');
+  const { muteLog } = await import('./log');
+  const [flag, mailTo, ...more] = argv.slice(1);
+  if ((flag && flag !== '--mail') || (flag && !mailTo?.includes('@')) || more.length) {
+    console.log(['使い方:', DOCTOR_USAGE].join('\n'));
+    process.exit(2);
+  }
+  muteLog();
+  const report = await runDoctor(process.env, { mailTo });
+  console.log(formatReport(report, '設定と外部のサービスの点検'));
   process.exit(report.ok ? 0 : 1);
 }
 

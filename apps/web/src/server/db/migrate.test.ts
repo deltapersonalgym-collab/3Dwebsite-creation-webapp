@@ -5,7 +5,8 @@ import path from 'node:path';
 import { inject, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { dropDatabase } from '../../../test/drop-database';
-import { migrationsFolder, runMigrations } from './migrate';
+import { runMigrations } from './migrate';
+import { migrationsFolder } from './migrations';
 
 /** 指定した移行（tag）までを含む移行フォルダーを一時的に作る */
 function migrationsUpTo(lastTag: string): string {

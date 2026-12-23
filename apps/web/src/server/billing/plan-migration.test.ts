@@ -5,7 +5,8 @@ import path from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { dropDatabase } from '../../../test/drop-database';
-import { migrationsFolder, runMigrations } from '../db/migrate';
+import { runMigrations } from '../db/migrate';
+import { migrationsFolder } from '../db/migrations';
 
 /**
  * The plan migration (0025_voxigon_plans) on a database that already has contracts: the old keys are renamed, nothing

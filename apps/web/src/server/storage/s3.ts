@@ -15,11 +15,24 @@ export interface S3StorageOptions {
   accessKeyId: string;
   secretAccessKey: string;
   forcePathStyle?: boolean;
+  timeLimits?: Partial<typeof TIME_LIMITS>;
 }
+
+/**
+ * The SDK waits for ever by default. A store that takes a connection and then says nothing would keep visitors and the
+ * worker waiting, so a silent connection ends after 15 seconds, and is tried again (three attempts in all).
+ */
+const TIME_LIMITS = {
+  connectionTimeout: 5_000,
+  socketTimeout: 15_000,
+  requestTimeout: 120_000,
+};
 
 function isNotFound(err: unknown): boolean {
   return (
     err instanceof S3ServiceException &&
+    // A missing bucket is a wrong setting, not a missing file
+    err.name !== 'NoSuchBucket' &&
     (err.$metadata.httpStatusCode === 404 || err.name === 'NoSuchKey' || err.name === 'NotFound')
   );
 }
@@ -37,6 +50,10 @@ export class S3Storage implements ObjectStorage {
       endpoint: opts.endpoint || undefined,
       forcePathStyle: opts.forcePathStyle,
       credentials: { accessKeyId: opts.accessKeyId, secretAccessKey: opts.secretAccessKey },
+      requestHandler: { ...TIME_LIMITS, ...opts.timeLimits, throwOnRequestTimeout: true },
+      // Not every compatible store knows the checksums that the SDK would add to each request by itself
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
     });
   }
 

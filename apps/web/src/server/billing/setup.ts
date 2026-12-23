@@ -43,7 +43,7 @@ const INTERVAL_JA: Record<BillingInterval, string> = { month: '月払い', year:
 export const priceLookupKey = (plan: PaidPlanKey, interval: BillingInterval) =>
   `voxigon_${plan}_${interval === 'year' ? 'yearly' : 'monthly'}`;
 
-const WEBHOOK_PATH = '/api/v1/billing/stripe/webhook';
+export const WEBHOOK_PATH = '/api/v1/billing/stripe/webhook';
 /** Marks the portal settings that belong to this command */
 const PORTAL_MARK = { voxigon: 'portal' };
 

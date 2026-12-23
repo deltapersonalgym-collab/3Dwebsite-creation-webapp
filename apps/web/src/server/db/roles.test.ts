@@ -11,7 +11,8 @@ import { neonLikeDatabase, type NeonLikeDatabase } from '../../../test/neon-role
 import { getAsset, uploadAsset } from '../services/assets';
 import { applyEdit, createSite, getDraft, listSites } from '../services/sites';
 import { createDb, type Database } from './client';
-import { formatReport, runDoctor } from './doctor';
+import { formatReport } from '../doctor/report';
+import { runDoctor } from './doctor';
 import { databaseErrorCode } from './errors';
 import { runMigrations } from './migrate';
 import { auditEvents, sites } from './schema';
@@ -234,7 +235,7 @@ describe.skipIf(!superuserUrl)('roles of infra/db/neon-setup.sql', () => {
         DATABASE_URL: target.appUrl,
         DATABASE_DIRECT_URL: target.ownerUrl,
       });
-      expect(report.ok, formatReport(report)).toBe(true);
+      expect(report.ok, formatReport(report, 'db doctor')).toBe(true);
       expect(await rows(target.appUrl)).toEqual(await rows(neon.appUrl));
       const restored = createDb(target.appUrl, { max: 1 });
       try {

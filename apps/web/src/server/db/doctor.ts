@@ -9,6 +9,7 @@ import type pg from 'pg';
 import { ConfigError, parseDatabaseConfig, type DatabaseConfig } from '../config';
 import { createDb, dbOptions } from './client';
 import { databaseReadinessProblems, describeConnection, maskConnection } from './connection';
+import { newReport, type Add, type DoctorReport } from '../doctor/report';
 import { databaseErrorCode } from './errors';
 import {
   appliedMigrations,
@@ -16,27 +17,13 @@ import {
   migrationsFolder,
   skippedMigrations,
   type Migration,
-} from './migrate';
-
-/** error: the app must not run like this. warn: it works, but something should be changed */
-export type CheckLevel = 'ok' | 'info' | 'warn' | 'error';
-export interface Check {
-  level: CheckLevel;
-  name: string;
-  detail: string;
-}
-export interface DoctorReport {
-  sections: { title: string; checks: Check[] }[];
-  /** No check has the level `error` */
-  ok: boolean;
-}
+} from './migrations';
 
 /** The versions this repository is tested with (CI) */
 const TESTED_MAJOR = 16;
 /** Shared by all tenants on purpose: the worker claims jobs of every organization */
 const SHARED_TABLES = ['jobs'];
 
-type Add = (level: CheckLevel, name: string, detail: string) => void;
 type Pool = ReturnType<typeof createDb>['pool'];
 type Client = pg.PoolClient;
 
@@ -44,16 +31,7 @@ export async function runDoctor(
   env: Record<string, string | undefined>,
   options: { now?: () => number } = {},
 ): Promise<DoctorReport> {
-  const sections: DoctorReport['sections'] = [];
-  const section = (title: string): Add => {
-    const checks: Check[] = [];
-    sections.push({ title, checks });
-    return (level, name, detail) => checks.push({ level, name, detail });
-  };
-  const finish = (): DoctorReport => ({
-    sections,
-    ok: sections.every((s) => s.checks.every((c) => c.level !== 'error')),
-  });
+  const { section, finish } = newReport();
 
   const settings = section('接続文字列の設定');
   let config: DatabaseConfig;
@@ -527,29 +505,4 @@ function explain(err: unknown): string {
   const reason = [databaseErrorCode(root), message, detail].filter(Boolean).join('：');
   const advice = ADVICE.find(([pattern]) => pattern.test(reason))?.[1] ?? '確認に失敗しました';
   return `${advice}（${reason}）`;
-}
-
-const LABELS: Record<CheckLevel, string> = {
-  ok: '  OK  ',
-  info: ' 情報 ',
-  warn: ' 注意 ',
-  error: ' 問題 ',
-};
-
-export function formatReport(report: DoctorReport): string {
-  const count = (level: CheckLevel) =>
-    report.sections.flatMap((s) => s.checks).filter((c) => c.level === level).length;
-  const lines = ['データベースの診断'];
-  for (const { title, checks } of report.sections) {
-    lines.push('', title);
-    for (const c of checks) lines.push(`  [${LABELS[c.level]}] ${c.name}：${c.detail}`);
-  }
-  const warnings = count('warn') > 0 ? `注意が ${count('warn')} 件あります。` : '';
-  lines.push(
-    '',
-    report.ok
-      ? `結果：問題はありません。${warnings}`
-      : `結果：直す必要のある問題が ${count('error')} 件あります。${warnings}`,
-  );
-  return lines.join('\n');
 }

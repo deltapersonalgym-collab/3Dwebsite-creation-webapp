@@ -326,66 +326,89 @@ describe('証明書の確認（実際の発行先）', () => {
     expect(queued).toHaveLength(0);
   });
 
-  it('Fly の証明書 API：追加・追加済み・確認・一時障害', async () => {
-    const calls: { query: string; variables: Record<string, unknown>; auth?: string }[] = [];
-    let mode: 'ok' | 'exists' | 'down' = 'ok';
+  it('Fly の証明書 API：追加・追加済み・確認・取り消し・権限不足・一時障害', async () => {
+    const calls: { request: string; body: unknown; auth?: string }[] = [];
+    let mode: 'ok' | 'exists' | 'unknown' | 'denied' | 'down' = 'ok';
+    // https://fly.io/docs/machines/api/certificates-resource/
+    const waiting = {
+      hostname: 'shop.example.com',
+      configured: false,
+      status: 'pending_validation',
+      certificates: [],
+      validation: { dns_configured: false },
+      validation_errors: [],
+    };
+    const active = {
+      ...waiting,
+      configured: true,
+      status: 'active',
+      certificates: [{ source: 'fly', status: 'active', expires_at: '2027-03-01T00:00:00Z' }],
+    };
     const server = http.createServer((req, res) => {
       let body = '';
       req.on('data', (c) => (body += c));
       req.on('end', () => {
-        const q = JSON.parse(body);
-        calls.push({ ...q, auth: req.headers.authorization });
-        res.setHeader('content-type', 'application/json');
-        if (mode === 'down') {
-          res.statusCode = 503;
-          res.end('{}');
-          return;
-        }
-        if (q.query.includes('addCertificate') && mode === 'exists') {
-          res.end(JSON.stringify({ errors: [{ message: 'Hostname already exists on app' }] }));
-          return;
-        }
-        const cert = {
-          hostname: q.variables.hostname,
-          configured: true,
-          clientStatus: 'Ready',
-          issued: { nodes: [{ type: 'rsa', expiresAt: '2027-03-01T00:00:00Z' }] },
+        calls.push({
+          request: `${req.method} ${req.url}`,
+          body: body ? JSON.parse(body) : null,
+          auth: req.headers.authorization,
+        });
+        const answer = (status: number, value: unknown) => {
+          res.writeHead(status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(value));
         };
-        res.end(
-          JSON.stringify(
-            q.query.includes('addCertificate')
-              ? {
-                  data: {
-                    addCertificate: {
-                      certificate: {
-                        ...cert,
-                        configured: false,
-                        issued: { nodes: [] },
-                        clientStatus: 'Awaiting configuration',
-                      },
-                    },
-                  },
-                }
-              : { data: { app: { certificate: cert } } },
-          ),
-        );
+        if (mode === 'down') return answer(503, {});
+        if (mode === 'denied') return answer(401, { error: 'unauthorized' });
+        if (mode === 'unknown') return answer(404, { error: 'not found' });
+        if (req.method === 'DELETE') return res.writeHead(204).end();
+        if (!req.url!.endsWith('/acme')) return answer(200, active);
+        if (mode === 'exists') return answer(422, { error: 'Hostname already exists on app' });
+        answer(201, waiting);
       });
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`;
-    const fly = flyCerts({ url, token: 'test-token', app: 'mirai-test' });
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const fly = flyCerts({ url, token: 'test-token', app: 'voxigon-test' });
+    const base = '/v1/apps/voxigon-test/certificates';
     try {
-      expect(await fly.request('shop.example.com')).toMatchObject({ state: 'pending' });
-      expect(calls[0]).toMatchObject({
-        auth: 'Bearer test-token',
-        variables: { appId: 'mirai-test', hostname: 'shop.example.com' },
+      expect(await fly.request('shop.example.com')).toMatchObject({
+        state: 'pending',
+        detail: { status: 'pending_validation' },
       });
       expect(await fly.check('shop.example.com')).toMatchObject({ state: 'issued' });
+      await fly.remove('*.example.com');
+      expect(calls).toEqual([
+        {
+          request: `POST ${base}/acme`,
+          body: { hostname: 'shop.example.com' },
+          auth: 'Bearer test-token',
+        },
+        { request: `POST ${base}/shop.example.com/check`, body: null, auth: 'Bearer test-token' },
+        { request: `DELETE ${base}/%2A.example.com`, body: null, auth: 'Bearer test-token' },
+      ]);
+
       mode = 'exists';
       expect(await fly.request('shop.example.com')).toMatchObject({ state: 'issued' });
+      mode = 'unknown';
+      expect(await fly.check('shop.example.com')).toEqual({
+        state: 'pending',
+        detail: { found: false },
+      });
+      await fly.remove('shop.example.com');
+      await expect(fly.request('shop.example.com')).rejects.toMatchObject({
+        code: 'cert_api_error',
+        retryable: false,
+      });
+      mode = 'denied';
+      await expect(fly.check('shop.example.com')).rejects.toMatchObject({
+        code: 'cert_api_denied',
+        retryable: false,
+      });
       mode = 'down';
-      const err = await fly.check('shop.example.com').catch((e) => e);
-      expect(err).toMatchObject({ code: 'cert_api_error', retryable: true });
+      await expect(fly.check('shop.example.com')).rejects.toMatchObject({
+        code: 'cert_api_error',
+        retryable: true,
+      });
     } finally {
       server.close();
     }

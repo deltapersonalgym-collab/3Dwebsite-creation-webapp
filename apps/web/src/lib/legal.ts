@@ -58,6 +58,10 @@ export function legalProblems(settings: LegalSettings): string[] {
     .map(([key, what]) => `${key} が未設定です（${what}。/legal・/terms・/privacy に表示します）`);
   const { processors, problems: wrong } = parseProcessors(settings.LEGAL_PROCESSORS);
   problems.push(...wrong.map((p) => `LEGAL_PROCESSORS：${p}`));
+  // "<会社名>" of the example file. The value is shown to the public as it is
+  for (const [key, value] of Object.entries(settings))
+    if (key.startsWith('LEGAL_') && /<[^>]*>/.test(String(value ?? '')))
+      problems.push(`${key} に見本の <…> が残っています`);
   const missing = PROCESSOR_ROLES.filter((role) => !processors[role]);
   if (missing.length > 0)
     problems.push(

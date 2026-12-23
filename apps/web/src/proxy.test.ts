@@ -37,6 +37,22 @@ describe('proxy', () => {
     expect(call('/login').headers.get('content-security-policy')).not.toBe(csp);
   });
 
+  it('leads from another name of the app to its address, and nowhere else', async () => {
+    await load({ APP_EXTRA_HOSTS: 'www.example.jp, app.example.jp' });
+    const www = (path: string) => call(path, { host: 'www.example.jp' });
+    const pricing = www('/ja/pricing?from=ad');
+    expect(pricing.status).toBe(308);
+    expect(pricing.headers.get('location')).toBe('https://app.example.jp/ja/pricing?from=ad');
+    expect(new URL(www('//evil.example/login').headers.get('location')!).host).toBe(
+      'app.example.jp',
+    );
+    // Monitors may use any name, and the address itself does not lead to itself
+    expect(www('/api/health').headers.get('location')).toBeNull();
+    expect(call('/ja/pricing').headers.get('location')).toBeNull();
+    // The IP address, by which the machine is checked, is no other name
+    expect(call('/login', { host: '172.19.0.10:3000' }).headers.get('location')).toBeNull();
+  });
+
   it('drops a policy sent by the client (its nonce would be put on our scripts)', () => {
     const evil = "script-src 'nonce-attacker'";
     for (const name of ['content-security-policy', 'content-security-policy-report-only']) {
