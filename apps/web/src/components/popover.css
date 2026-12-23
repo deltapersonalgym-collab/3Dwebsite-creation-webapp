@@ -24,6 +24,7 @@
 }
 .vx-menulist {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .vx-menulist hr {
   width: 100%;
@@ -69,8 +70,13 @@
   white-space: nowrap;
 }
 .vx-menulist kbd {
+  flex: none;
+  max-width: 50%;
   padding-left: 16px;
+  overflow: hidden;
   color: var(--vx-text-3);
   font: inherit;
   font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

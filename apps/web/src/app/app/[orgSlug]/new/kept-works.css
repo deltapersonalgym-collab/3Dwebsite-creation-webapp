@@ -19,6 +19,7 @@
 }
 .vx-kept form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-width: 0;
 }
@@ -27,6 +28,10 @@
 }
 .vx-kept .adm-h2 {
   margin: 0;
+}
+/* It can name a file */
+.vx-kept .adm-alert {
+  overflow-wrap: anywhere;
 }
 .vx-kept .adm-alert p + p {
   margin-top: 4px;

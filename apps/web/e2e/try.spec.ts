@@ -14,6 +14,9 @@ import { Studio, write } from './studio';
 
 // The studio without an account (/try): everything stays in the browser, and goes along into an account.
 
+/** A headline names its section in many places of the studio. */
+const LONG =
+  'ケーブルのいらない明かりを、棚の上にも、庭のテーブルにも、どこへでも持って歩ける暮らし';
 const PINK = 'screen.png';
 /** A picture in a color that nothing in the templates has. */
 const pink = () =>
@@ -218,9 +221,14 @@ test('several templates: each one goes on by itself, and beginning again can be 
   await studio.ready();
   await expect(page).toHaveURL(/\/try\?template=launch$/);
   await expect(headline(page)).toContainText('部屋の真ん中に');
-  await studio.editSection(0, '見出し', 'ケーブルのいらない明かり');
+  await studio.editSection(0, '見出し', LONG);
   await studio.revision(2);
   await studio.saved();
+  // The long name pushes nothing out of reach
+  const ask = { name: 'AIに依頼' };
+  await expectUsable(page, page.getByTestId('part-ai').getByRole('button', ask));
+  await studio.closeSheets();
+  await expectUsable(page, (await studio.open('AI')).getByRole('button', ask));
   await studio.closeSheets();
 
   await starts('アプリ');
@@ -233,14 +241,14 @@ test('several templates: each one goes on by itself, and beginning again can be 
   await starts('製品の発表');
   await page.waitForURL(/template=launch$/);
   await studio.ready();
-  await expect(headline(page)).toHaveText('ケーブルのいらない明かり');
+  await expect(headline(page)).toHaveText(LONG);
   const notice = page.getByTestId('studio-notice');
   await expect(notice).toContainText('前回の続きを開きました');
   await notice.getByRole('button', { name: '最初からやり直す' }).click();
   await expect(headline(page)).toContainText('部屋の真ん中に');
   await expect(notice).toContainText('最初の状態に戻しました');
   await notice.getByRole('button', { name: '取り消す' }).click();
-  await expect(headline(page)).toHaveText('ケーブルのいらない明かり');
+  await expect(headline(page)).toHaveText(LONG);
   await studio.revision(2);
   expect(asked.sent()).toEqual([]);
 });
