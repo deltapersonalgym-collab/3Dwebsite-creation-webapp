@@ -978,7 +978,7 @@ export function SitePage({ ctx }: SitePageProps) {
   );
   // A published page has its typefaces in the head, cut to its letters (server/publish/fonts.ts)
   const sheets = ctx.mode === 'published' || ctx.typeset ? [] : fontSheets(doc, langOf(ctx));
-  if (!sheets.length) return root;
+  // Always in this form: a canvas would build the page anew, with its 3D, when it gets its first typeface
   return (
     <>
       {sheets.map((href) => (

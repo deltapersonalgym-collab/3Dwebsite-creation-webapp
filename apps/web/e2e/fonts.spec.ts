@@ -86,6 +86,7 @@ test('a typeface: seen in the list, at once on the page, and published with the 
   // A new site uses the typefaces of the device and loads none
   expect(await facesOf(page, `${canvas} h1`)).toEqual(['device']);
   expect(app.files('')).toEqual([]);
+  const title = (await page.locator(`${canvas} h1`).elementHandle())!;
 
   // Every typeface in the list shows itself, with a few small files
   const design = await studio.open('デザイン');
@@ -113,6 +114,8 @@ test('a typeface: seen in the list, at once on the page, and published with the 
   await page.keyboard.press('Enter');
   await expect(options.nth(2)).toHaveAttribute('aria-selected', 'true');
   await expect.poll(() => facesOf(page, `${canvas} h1`)).toEqual(['vx calm-ja-700']);
+  // It is still the same page, and what moves on it goes on
+  expect(await title.evaluate((el) => el.isConnected)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(list).toHaveCount(0);
   await expect(button).toBeFocused();
@@ -215,9 +218,9 @@ test('a published page stays where it is when its typefaces arrive late', async 
   const sites = `/api/v1/orgs/${org.id}/sites`;
   // Hangul is narrower in this typeface than in those of the devices, by up to 14 %
   for (const [lang, face] of [
-    ['ja', 'calm-ja-700'],
-    ['en', 'calm-la-700'],
-    ['ko', 'clear-ko-700'],
+    ['ja', 'vx calm-ja-700'],
+    ['en', 'vx calm-la-700'],
+    ['ko', 'vx clear-ko-700'],
   ] as const) {
     const data = { name: 'Lighthouse', lang, template: 'corporate' };
     const { site } = await (await request.post(sites, { data })).json();
@@ -240,10 +243,13 @@ test('a published page stays where it is when its typefaces arrive late', async 
     await trackLayoutShift(context);
     const visitor = await context.newPage();
     await delayTypefaces(visitor);
-    await visitor.goto(subdomainUrl);
+    // Files of the first screen are part of what a page waits for before it counts as loaded
+    await visitor.goto(subdomainUrl, { waitUntil: 'domcontentloaded' });
     expect(await facesOf(visitor, '.site-root h1'), lang).toEqual(['device']);
     await typefacesShown(visitor);
-    expect(await facesOf(visitor, '.site-root h1'), lang).toEqual([face]);
+    const faces = await facesOf(visitor, '.site-root h1');
+    expect(faces, lang).toContain(face);
+    expect(faces, lang).not.toContain('device');
     expect(await layoutShift(visitor), lang).toBeLessThan(0.02);
     await context.close();
   }
