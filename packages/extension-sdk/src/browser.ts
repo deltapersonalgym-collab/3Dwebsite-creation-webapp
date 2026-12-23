@@ -1,17 +1,17 @@
 /**
  * ブロック（公開ページの枠）の中で使うブラウザー向けの関数。Node.js の機能は使わない。
  *
- *   import { notifyBlockReady, resizeBlock, blockContextToken } from '@mirai/extension-sdk/browser';
+ *   import { notifyBlockReady, resizeBlock, blockContextToken } from '@voxigon/extension-sdk/browser';
  *
  * 枠は読み込み後10秒以内に notifyBlockReady() を呼ぶ。呼ばれなければ、公開ページは枠を外して
  * サイト側の「代わりの表示」に戻す（拡張のサーバーの障害でもページが崩れないようにするため）。
  */
 import { BLOCK_CONTEXT_PARAM } from './constants';
 
-export const BLOCK_READY_MESSAGE = 'mirai:block-ready';
-export const BLOCK_RESIZE_MESSAGE = 'mirai:block-resize';
+export const BLOCK_READY_MESSAGE = 'voxigon:block-ready';
+export const BLOCK_RESIZE_MESSAGE = 'voxigon:block-resize';
 /** 公開ページから枠への問い合わせ。表示できていれば ready を送り直す（読み込みの順番で合図を取りこぼさないため） */
-export const BLOCK_HELLO_MESSAGE = 'mirai:block-hello';
+export const BLOCK_HELLO_MESSAGE = 'voxigon:block-hello';
 
 function post(message: { type: string; height?: number }) {
   if (typeof window === 'undefined' || window.parent === window) return;
@@ -48,7 +48,7 @@ export function resizeBlock(height: number): void {
   post({ type: BLOCK_RESIZE_MESSAGE, height });
 }
 
-/** 枠の URL の ?mx= の値。サーバーで verifyBlockContext() を使って確かめてから使う */
+/** 枠の URL の ?vx= の値。サーバーで verifyBlockContext() を使って確かめてから使う */
 export function blockContextToken(
   search = typeof location === 'undefined' ? '' : location.search,
 ): string | null {

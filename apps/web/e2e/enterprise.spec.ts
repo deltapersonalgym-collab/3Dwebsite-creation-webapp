@@ -568,7 +568,7 @@ test.describe.serial('企業運用（R10）', () => {
     const zip = unzipSync(new Uint8Array(Buffer.concat(chunks)));
     const manifest = JSON.parse(strFromU8(zip['manifest.json']!));
     expect(manifest).toMatchObject({
-      format: 'mirai-org-export',
+      format: 'voxigon-org-export',
       organization: { id: A.id },
       counts: { sites: 1, assets: 1 },
     });

@@ -31,7 +31,7 @@ function site(scene?: Partial<Scene>, preset: Scene['preset'] = 'product_turntab
 const html = ({ doc, page }: ReturnType<typeof site>) =>
   renderPublishedPage({ doc: SiteDocument.parse(doc), page, assets, runtime });
 const island = (out: string) =>
-  JSON.parse(/data-mirai-island-props="">(.*?)<\/script>/.exec(out)![1]!) as Record<
+  JSON.parse(/data-voxigon-island-props="">(.*?)<\/script>/.exec(out)![1]!) as Record<
     string,
     unknown
   >;

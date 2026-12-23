@@ -1,6 +1,6 @@
 'use client';
 
-import type { ExtensionPermission } from '@mirai/extension-sdk';
+import type { ExtensionPermission } from '@voxigon/extension-sdk';
 import { useId, useState } from 'react';
 import { Dialog, useConfirm } from '@/components/Dialog';
 import {

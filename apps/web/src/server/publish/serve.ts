@@ -94,16 +94,16 @@ interface ServeState {
   policies: Map<string, string>;
 }
 
-const g = globalThis as unknown as { __miraiServe?: ServeState };
+const g = globalThis as unknown as { __voxigonServe?: ServeState };
 function state(): ServeState {
-  g.__miraiServe ??= {
+  g.__voxigonServe ??= {
     hosts: new Map(),
     bodies: new Map(),
     bodyBytes: 0,
     redirectEvidence: new Map(),
     policies: new Map(),
   };
-  return g.__miraiServe;
+  return g.__voxigonServe;
 }
 
 const MAX_REDIRECT_EVIDENCE = 5_000;
@@ -140,7 +140,7 @@ async function redirectEvidenceFor(
 
 /** 試験用：覚えている対応・ファイルを消す */
 export function resetServeCacheForTests() {
-  g.__miraiServe = undefined;
+  g.__voxigonServe = undefined;
 }
 
 const MAX_HOSTS = 10_000;
@@ -504,7 +504,7 @@ export async function serveSite(
       'content-type': robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8',
       'cache-control': 'public, max-age=0, must-revalidate',
       etag,
-      'x-mirai-publication': String(pub.number),
+      'x-voxigon-publication': String(pub.number),
       ...securityHeaders(https),
     };
     if (req.headers.get('if-none-match') === etag)
@@ -573,7 +573,7 @@ export async function serveSite(
     'cache-control': 'public, max-age=0, must-revalidate',
     etag,
     'permissions-policy': SITE_PERMISSIONS_POLICY,
-    'x-mirai-publication': String(pub.number),
+    'x-voxigon-publication': String(pub.number),
     ...securityHeaders(https),
   };
   const status = page ? 200 : 404;

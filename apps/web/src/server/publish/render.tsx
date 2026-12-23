@@ -22,7 +22,7 @@ import {
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-22.7-fonts';
+export const RENDERER_VERSION = 'static-2026-12-23.1-names';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
@@ -156,7 +156,7 @@ export function pageHtml(input: PageRenderInput, body: string, fonts?: PageFonts
   const { background } = input.doc.theme.colors;
   const canvas = `background:${background};color-scheme:${colorScheme(background)}`;
   return (
-    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(input.doc)}" data-mirai-vendor="${escapeHtml(input.runtime.vendorBase)}" style="${escapeHtml(canvas)}">` +
+    `<!DOCTYPE html><html lang="${input.lang ?? defaultLang(input.doc)}" data-voxigon-vendor="${escapeHtml(input.runtime.vendorBase)}" style="${escapeHtml(canvas)}">` +
     `${HEAD_MARK}${head(input, fonts)}</head><body>${body}</body></html>`
   );
 }

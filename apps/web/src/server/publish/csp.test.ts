@@ -81,7 +81,7 @@ describe('policy of a published page', () => {
 
   it('reads the features from tags, not from text', () => {
     const page = pageFeatures(
-      '<!DOCTYPE html><html lang="ja" data-mirai-vendor="/_m/r/vendor/three-0.187.0-0123456789/"><body>' +
+      '<!DOCTYPE html><html lang="ja" data-voxigon-vendor="/_m/r/vendor/three-0.187.0-0123456789/"><body>' +
         '<script type="module" src="/_m/r/a.js"></script><form action="/_m/f/x">',
     );
     expect(page).toEqual({ scene: true, form: true, styles: [] });

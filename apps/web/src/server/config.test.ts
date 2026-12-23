@@ -219,10 +219,10 @@ describe('parseConfig', () => {
         AI_MODEL_REVISION: 'abc123',
         AI_API_KEY: 'k',
         SITES_BASE_DOMAIN: 'staging-sites.example.net',
-        DOMAIN_CNAME_TARGET: 'mirai-staging.fly.dev',
+        DOMAIN_CNAME_TARGET: 'voxigon-staging.fly.dev',
         CERT_DRIVER: 'fly',
         FLY_API_TOKEN: 't',
-        FLY_APP_NAME: 'mirai-staging',
+        FLY_APP_NAME: 'voxigon-staging',
         DATA_ENCRYPTION_KEY: 'staging-data-key-0123456789abcdef0123456789',
       };
       const problems = (env: Record<string, string>) => {
@@ -301,10 +301,10 @@ describe('parseConfig', () => {
       AI_PRICE_INPUT_YEN_PER_MTOK: '30',
       AI_PRICE_OUTPUT_YEN_PER_MTOK: '120',
       SITES_BASE_DOMAIN: 'staging-sites.example.net',
-      DOMAIN_CNAME_TARGET: 'mirai-staging.fly.dev',
+      DOMAIN_CNAME_TARGET: 'voxigon-staging.fly.dev',
       CERT_DRIVER: 'fly',
       FLY_API_TOKEN: 't',
-      FLY_APP_NAME: 'mirai-staging',
+      FLY_APP_NAME: 'voxigon-staging',
       DATA_ENCRYPTION_KEY: 'staging-data-key-0123456789abcdef0123456789',
     });
     expect(c.APP_ENV).toBe('staging');
@@ -596,7 +596,7 @@ describe('parseConfig', () => {
   it('推論の接続先は https か、内部ネットワークの http だけを認める', () => {
     expect(aiBaseUrlAllowed('https://inference.example.com/v1')).toBe(true);
     expect(aiBaseUrlAllowed('http://vllm.internal:8000/v1')).toBe(true);
-    expect(aiBaseUrlAllowed('http://mirai-vllm.flycast/v1')).toBe(true);
+    expect(aiBaseUrlAllowed('http://voxigon-vllm.flycast/v1')).toBe(true);
     expect(aiBaseUrlAllowed('http://10.0.0.5:8000/v1')).toBe(true);
     expect(aiBaseUrlAllowed('http://[fdaa:0:1::3]:8000/v1')).toBe(true);
     expect(aiBaseUrlAllowed('http://inference.example.com/v1')).toBe(false);

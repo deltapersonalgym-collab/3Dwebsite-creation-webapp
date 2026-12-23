@@ -207,7 +207,7 @@ test('公開・作成中の中止・連打・前版への復元：中断して�
   const { ctx, page: visitor } = await newVisitor(browser);
   const res = (await visitor.goto(publicUrl))!;
   expect(res.status()).toBe(200);
-  expect(res.headers()['x-mirai-publication']).toBeTruthy();
+  expect(res.headers()['x-voxigon-publication']).toBeTruthy();
   const html = await res.text();
   expect(html).toContain('はじめての公開');
   expect(html).toContain(`<link rel="canonical" href="${publicUrl}">`);
@@ -304,8 +304,8 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
   const card = page.getByTestId(`domain-${host}`);
   await expect(card).toContainText('所有の確認待ち');
   const txt = (await card.getByTestId('txt-value').textContent())!;
-  expect(txt).toMatch(/^mirai-verify-[0-9a-f]{32}$/);
-  await expect(card).toContainText(`_mirai-verify.${host}`);
+  expect(txt).toMatch(/^voxigon-verify-[0-9a-f]{32}$/);
+  await expect(card).toContainText(`_voxigon-verify.${host}`);
   if (test.info().project.name === 'mobile-390') await expectNoHorizontalOverflow(page);
 
   // DNS に TXT がないうちは確認できない
@@ -318,7 +318,7 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
   // TXT を設定すると確認でき、証明書の発行を経て HTTPS 配信になる（最初の配信ドメインは主ドメイン）
   const dns = await fetch(`${FAKE_DNS}/records`, {
     method: 'POST',
-    body: JSON.stringify({ name: `_mirai-verify.${host}`, type: 'TXT', values: [txt] }),
+    body: JSON.stringify({ name: `_voxigon-verify.${host}`, type: 'TXT', values: [txt] }),
   });
   expect(dns.ok).toBe(true);
   await card.getByRole('button', { name: '所有を確認' }).click();

@@ -9,7 +9,7 @@
  * - 変更しなかった結果（質問・拒否・失敗）は、対象だけの変更・依頼の結果を見ないので、どの版でも記録のまま
  *
  * 使い方：
- *   pnpm --filter @mirai/web exec tsx scripts/ai-rescore.ts --run <名前>=<docs-dir>[@v2] [--run …] --out rescore.md --json rescore.json
+ *   pnpm --filter @voxigon/web exec tsx scripts/ai-rescore.ts --run <名前>=<docs-dir>[@v2] [--run …] --out rescore.md --json rescore.json
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

@@ -25,7 +25,7 @@ FROM deps AS build
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
 COPY . .
-RUN pnpm --filter @mirai/web build
+RUN pnpm --filter @voxigon/web build
 
 FROM ${NODE_IMAGE} AS runtime
 ARG APP_VERSION=dev

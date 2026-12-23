@@ -87,10 +87,10 @@ export const PRIVACY: LegalDocument = {
           '本サービスが使うCookieは、どれも動作に必要なものです。広告のためのCookieや、ほかのサイトでの行動を追うCookieは使いません。',
           {
             rows: [
-              ['__Host-mirai_session', `ログインの状態。最長${days.login}日`],
-              ['__Host-mirai_login', '2段階認証のコードを待っている状態。10分'],
-              ['__Host-mirai_device', '以前にログインしたブラウザーであること。365日'],
-              ['mirai_share_…', '限定公開のページを開く確認が済んでいること。最長で共有の期限まで'],
+              ['__Host-vx_session', `ログインの状態。最長${days.login}日`],
+              ['__Host-vx_login', '2段階認証のコードを待っている状態。10分'],
+              ['__Host-vx_device', '以前にログインしたブラウザーであること。365日'],
+              ['vx_share_…', '限定公開のページを開く確認が済んでいること。最長で共有の期限まで'],
               ['vx_ui_locale', '画面の言語。400日'],
               [
                 'vx_kept',
@@ -255,11 +255,11 @@ export const PRIVACY: LegalDocument = {
           'All cookies of the Service are needed for it to work. We use no cookies for advertising, and none that follow what you do on other sites.',
           {
             rows: [
-              ['__Host-mirai_session', `That you are logged in. ${days.login} days at most`],
-              ['__Host-mirai_login', 'That your two-factor code is still missing. 10 minutes'],
-              ['__Host-mirai_device', 'That this browser has logged in before. 365 days'],
+              ['__Host-vx_session', `That you are logged in. ${days.login} days at most`],
+              ['__Host-vx_login', 'That your two-factor code is still missing. 10 minutes'],
+              ['__Host-vx_device', 'That this browser has logged in before. 365 days'],
               [
-                'mirai_share_…',
+                'vx_share_…',
                 'That you have confirmed access to a privately shared page. Until the share ends at most',
               ],
               ['vx_ui_locale', 'Language of the screens. 400 days'],
@@ -417,10 +417,10 @@ export const PRIVACY: LegalDocument = {
           '서비스가 쓰는 쿠키는 모두 동작에 필요한 것입니다. 광고를 위한 쿠키나 다른 사이트에서의 행동을 추적하는 쿠키는 쓰지 않습니다.',
           {
             rows: [
-              ['__Host-mirai_session', `로그인 상태. 최장 ${days.login}일`],
-              ['__Host-mirai_login', '2단계 인증 코드를 기다리는 상태. 10분'],
-              ['__Host-mirai_device', '전에 로그인한 브라우저라는 것. 365일'],
-              ['mirai_share_…', '제한 공개 페이지를 여는 확인을 마쳤다는 것. 최장 공유 기한까지'],
+              ['__Host-vx_session', `로그인 상태. 최장 ${days.login}일`],
+              ['__Host-vx_login', '2단계 인증 코드를 기다리는 상태. 10분'],
+              ['__Host-vx_device', '전에 로그인한 브라우저라는 것. 365일'],
+              ['vx_share_…', '제한 공개 페이지를 여는 확인을 마쳤다는 것. 최장 공유 기한까지'],
               ['vx_ui_locale', '화면 언어. 400일'],
               ['vx_kept', '계정 없이 만든 사이트가 이 브라우저에 저장되어 있다는 것. 400일'],
             ],

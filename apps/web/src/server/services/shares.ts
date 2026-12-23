@@ -244,7 +244,7 @@ function sign(payload: string) {
 }
 
 export function shareCookieName(shareId: string) {
-  return `mirai_share_${shareId.replace(/-/g, '').slice(0, 12)}`;
+  return `vx_share_${shareId.replace(/-/g, '').slice(0, 12)}`;
 }
 
 /** 確認コードを照合し、閲覧の許可（署名付きの値）を返す。間違いが続けばコードを無効にする */

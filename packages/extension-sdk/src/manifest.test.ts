@@ -117,7 +117,7 @@ describe('manifest', () => {
   });
 
   it('CLI の validate は問題と非互換を終了コード1で知らせる', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mx-'));
+    const dir = mkdtempSync(join(tmpdir(), 'voxigon-ext-'));
     const ok = join(dir, 'ok.json');
     const ng = join(dir, 'ng.json');
     const v2 = join(dir, 'v2.json');

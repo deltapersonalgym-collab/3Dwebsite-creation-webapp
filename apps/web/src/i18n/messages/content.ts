@@ -190,7 +190,7 @@ export const content = defineMessages({
       },
       secret: {
         heading: 'CRM 連携の署名用の鍵',
-        body: 'この画面でだけ表示します。CRM 側で X-Mirai-Signature の検証に使います。安全な場所に保管してください。',
+        body: 'この画面でだけ表示します。CRM 側で X-Voxigon-Signature の検証に使います。安全な場所に保管してください。',
       },
       settings: {
         heading: '受信設定',
@@ -232,7 +232,7 @@ export const content = defineMessages({
         saveUrl: '変更',
         disconnect: '接続を解除',
         webhookHint:
-          '受信のたびに JSON を POST します。署名は X-Mirai-Signature、再送の識別は Idempotency-Key で送ります。失敗したときは、間隔をあけて最大8回まで送り直します。',
+          '受信のたびに JSON を POST します。署名は X-Voxigon-Signature、再送の識別は Idempotency-Key で送ります。失敗したときは、間隔をあけて最大8回まで送り直します。',
         document: '「{heading}」で送る資料',
         noDocument: '送らない',
         loadingFile: '読み込み中',
@@ -561,7 +561,7 @@ export const content = defineMessages({
       },
       secret: {
         heading: 'Signing key for your CRM',
-        body: 'It is shown only here. Your CRM uses it to verify X-Mirai-Signature. Store it somewhere safe.',
+        body: 'It is shown only here. Your CRM uses it to verify X-Voxigon-Signature. Store it somewhere safe.',
       },
       settings: {
         heading: 'Form settings',
@@ -603,7 +603,7 @@ export const content = defineMessages({
         saveUrl: 'Change',
         disconnect: 'Disconnect',
         webhookHint:
-          'Each message is sent as a JSON POST, signed with X-Mirai-Signature. An Idempotency-Key identifies repeats. Failed requests are tried again at intervals, up to 8 times.',
+          'Each message is sent as a JSON POST, signed with X-Voxigon-Signature. An Idempotency-Key identifies repeats. Failed requests are tried again at intervals, up to 8 times.',
         document: 'Document for “{heading}”',
         noDocument: 'None',
         loadingFile: 'Loading',
@@ -926,7 +926,7 @@ export const content = defineMessages({
       },
       secret: {
         heading: 'CRM 연동 서명 키',
-        body: '이 화면에서만 표시됩니다. CRM 쪽에서 X-Mirai-Signature를 검증하는 데 사용합니다. 안전한 곳에 보관해 주세요.',
+        body: '이 화면에서만 표시됩니다. CRM 쪽에서 X-Voxigon-Signature를 검증하는 데 사용합니다. 안전한 곳에 보관해 주세요.',
       },
       settings: {
         heading: '수신 설정',
@@ -967,7 +967,7 @@ export const content = defineMessages({
         saveUrl: '변경',
         disconnect: '연결 해제',
         webhookHint:
-          '받을 때마다 JSON을 POST합니다. 서명은 X-Mirai-Signature, 재발송 식별은 Idempotency-Key로 보냅니다. 실패하면 간격을 두고 최대 8번까지 다시 보냅니다.',
+          '받을 때마다 JSON을 POST합니다. 서명은 X-Voxigon-Signature, 재발송 식별은 Idempotency-Key로 보냅니다. 실패하면 간격을 두고 최대 8번까지 다시 보냅니다.',
         document: '‘{heading}’에서 보낼 자료',
         noDocument: '보내지 않음',
         loadingFile: '불러오는 중',

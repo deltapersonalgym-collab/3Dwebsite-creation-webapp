@@ -522,11 +522,11 @@ function SectionBody({
       // （目印の属性の書式は server/extensions/blocks.ts の差し込みと合わせる）
       const p = section.props;
       return (
-        <div className="site-ext" data-mx-ext={section.id}>
+        <div className="site-ext" data-voxigon-ext={section.id}>
           {ctx.mode === 'preview' && (
             <p className="site-note">{str(ctx).extensionPreview(p.name)}</p>
           )}
-          <div className="site-ext-fallback" data-mx-fallback={section.id}>
+          <div className="site-ext-fallback" data-voxigon-fallback={section.id}>
             {p.fallback.heading && <h2 className="site-heading">{p.fallback.heading}</h2>}
             {p.fallback.text && <Paragraphs text={p.fallback.text} />}
             {p.fallback.link && (
@@ -748,12 +748,12 @@ function SceneSlot({
     return <SceneBlock {...props} onEngine={ctx.onEngine} onStep={ctx.onStep} still={ctx.still} />;
   return (
     <>
-      <div className="site-island" data-mirai-island="scene">
+      <div className="site-island" data-voxigon-island="scene">
         <SceneBlock {...props} />
       </div>
       <script
         type="application/json"
-        data-mirai-island-props=""
+        data-voxigon-island-props=""
         dangerouslySetInnerHTML={{ __html: scriptJson(props) }}
       />
     </>

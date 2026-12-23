@@ -457,7 +457,7 @@ test.describe('two-factor login', () => {
     await expect(page.getByLabel('6桁のコード')).toBeFocused();
     await snap(page, 'security-login-code', { mobile: true });
     expect(await me(page.request)).toBe(401);
-    expect((await context.cookies()).map((c) => c.name)).not.toContain('mirai_session');
+    expect((await context.cookies()).map((c) => c.name)).not.toContain('vx_session');
     const closed = await page.request.get(`/app/${user.org.slug}`, { maxRedirects: 0 });
     expect([closed.status(), closed.headers().location]).toEqual([
       307,
@@ -639,7 +639,7 @@ test.describe('devices that are logged in', () => {
     // A new password logs the others out and gives this browser a new token
     const again = await otherDevice(playwright, user.email, 6);
     const session = async () =>
-      (await context.cookies()).find((c) => c.name === 'mirai_session')!.value;
+      (await context.cookies()).find((c) => c.name === 'vx_session')!.value;
     const before = await session();
     const next = 'another-long-password-7';
     const form = card(page, 'パスワードの変更');
@@ -666,7 +666,7 @@ test.describe('devices that are logged in', () => {
     const user = await newAccount(playwright, 'ログインのやり直し', 6);
     const browser = await otherDevice(playwright, user.email, 6);
     const cookieOf = async () =>
-      (await browser.storageState()).cookies.find((c) => c.name === 'mirai_session')!;
+      (await browser.storageState()).cookies.find((c) => c.name === 'vx_session')!;
     const old = await cookieOf();
     expect(old).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/' });
     const res = await browser.post('/api/v1/auth/login', {
@@ -676,7 +676,7 @@ test.describe('devices that are logged in', () => {
     expect((await cookieOf()).value).not.toBe(old.value);
     expect(await me(browser)).toBe(200);
     const stolen = await page.request.get('/api/v1/auth/me', {
-      headers: { cookie: `mirai_session=${old.value}` },
+      headers: { cookie: `vx_session=${old.value}` },
     });
     expect(stolen.status()).toBe(401);
     await browser.dispose();

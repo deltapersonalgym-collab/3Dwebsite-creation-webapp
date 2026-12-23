@@ -6,9 +6,9 @@
 
 | ヘッダー              | 内容                                                                    |
 | --------------------- | ----------------------------------------------------------------------- |
-| `X-Mirai-Signature`   | `t=<UNIX秒>,v1=<HMAC-SHA256(秘密鍵, "<t>.<本文>") の16進>`              |
-| `X-Mirai-Event`       | イベントの種類（例 `site.published`）                                   |
-| `X-Mirai-Delivery`    | 配送の ID（送り直しごとに同じ）                                          |
+| `X-Voxigon-Signature`   | `t=<UNIX秒>,v1=<HMAC-SHA256(秘密鍵, "<t>.<本文>") の16進>`              |
+| `X-Voxigon-Event`       | イベントの種類（例 `site.published`）                                   |
+| `X-Voxigon-Delivery`    | 配送の ID（送り直しごとに同じ）                                          |
 | `Idempotency-Key`     | イベントの `id` と同じ値                                                 |
 
 ### 署名を確かめる
@@ -16,7 +16,7 @@
 本文は **JSON として読む前の文字列のまま** 検証します。
 
 ```ts
-import { verifyWebhook, SignatureError } from '@mirai/extension-sdk';
+import { verifyWebhook, SignatureError } from '@voxigon/extension-sdk';
 
 const event = verifyWebhook(process.env.EXTENSION_SECRET!, rawBody, req.headers);
 // 署名がない・一致しない・5分より古いときは SignatureError（401 を返す）
@@ -75,13 +75,13 @@ Content-Type: application/json
 { "installationId": "…" }
 ```
 
-→ `{ "accessToken": "mxa_…", "expiresAt": "…", "permissions": [ … ] }`。有効期限は1時間です。以後の呼び出しは `Authorization: Bearer mxa_…` を付けます。SDK の `ExtensionClient` は鍵の発行・期限前の取り直し・401 での1回の取り直しを行います。
+→ `{ "accessToken": "vxa_…", "expiresAt": "…", "permissions": [ … ] }`。有効期限は1時間です。以後の呼び出しは `Authorization: Bearer vxa_…` を付けます。SDK の `ExtensionClient` は鍵の発行・期限前の取り直し・401 での1回の取り直しを行います。
 
 ```ts
-import { ExtensionClient } from '@mirai/extension-sdk';
+import { ExtensionClient } from '@voxigon/extension-sdk';
 
 const client = new ExtensionClient({
-  baseUrl: process.env.MIRAI_BASE_URL!,
+  baseUrl: process.env.VOXIGON_BASE_URL!,
   extensionId: 'example.business-calendar',
   secret: process.env.EXTENSION_SECRET!,
   installationId: event.installationId,

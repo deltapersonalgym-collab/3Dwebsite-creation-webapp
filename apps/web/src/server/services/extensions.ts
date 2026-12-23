@@ -18,7 +18,7 @@ import {
   type ExtensionPermission,
   type SettingField,
   type SettingValues,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -52,7 +52,7 @@ import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
 
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
-export const newExtensionSecret = () => `mxs_${randomBytes(32).toString('base64url')}`;
+export const newExtensionSecret = () => `vxs_${randomBytes(32).toString('base64url')}`;
 
 // ---------------------------------------------------------------------------
 // 公式の拡張（プラットフォームが動かす）をカタログに用意する

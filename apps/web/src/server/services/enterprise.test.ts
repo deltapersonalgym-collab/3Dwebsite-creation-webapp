@@ -643,7 +643,7 @@ describe('データの書き出し（M09）', () => {
     }
     const manifest = JSON.parse(strFromU8(files['manifest.json']!));
     expect(manifest).toMatchObject({
-      format: 'mirai-org-export',
+      format: 'voxigon-org-export',
       version: 1,
       parts: r.parts,
       counts: { sites: 1, assets: 1 },

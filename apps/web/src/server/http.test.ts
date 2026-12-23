@@ -171,9 +171,9 @@ describe('authCookie', () => {
   const inAnHour = new Date(Date.now() + 3600_000);
   it('takes the __Host- prefix over https, with what the prefix demands', () => {
     for (const [which, name, sameSite] of [
-      ['session', '__Host-mirai_session', 'lax'],
-      ['challenge', '__Host-mirai_login', 'strict'],
-      ['device', '__Host-mirai_device', 'strict'],
+      ['session', '__Host-vx_session', 'lax'],
+      ['challenge', '__Host-vx_login', 'strict'],
+      ['device', '__Host-vx_device', 'strict'],
     ] as const) {
       const c = authCookie(which, 'v', inAnHour, true);
       expect(c).toMatchObject({
@@ -192,7 +192,7 @@ describe('authCookie', () => {
 
   it('works over http in development and tests', () => {
     expect(authCookie('session', 'v', inAnHour, false)).toMatchObject({
-      name: 'mirai_session',
+      name: 'vx_session',
       httpOnly: true,
       secure: false,
     });
@@ -201,6 +201,6 @@ describe('authCookie', () => {
   it('is deleted with the same attributes', () => {
     const { value, maxAge, ...rest } = authCookie('session', '', new Date(0), true);
     expect([value, maxAge]).toEqual(['', 0]);
-    expect(rest).toMatchObject({ name: '__Host-mirai_session', secure: true, path: '/' });
+    expect(rest).toMatchObject({ name: '__Host-vx_session', secure: true, path: '/' });
   });
 });

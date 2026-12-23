@@ -3,7 +3,7 @@
  * nothing that is in force is switched off by a downgrade.
  */
 import { randomUUID } from 'node:crypto';
-import type { ExtensionManifestInput } from '@mirai/extension-sdk';
+import type { ExtensionManifestInput } from '@voxigon/extension-sdk';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { UI_LOCALES } from '@/i18n/locales';

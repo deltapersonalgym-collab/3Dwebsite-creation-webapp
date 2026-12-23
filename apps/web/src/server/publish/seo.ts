@@ -18,7 +18,7 @@ export { pageDescription, pageTitle, type DescriptionSource };
  * 公開HTML内の「配信時のオリジン」の目印。正規のホスト名は配信時に決まるため、
  * 絶対URLが必要な箇所（構造化データ・og:image）にはこの目印を書き、配信時に置き換える。
  */
-export const ORIGIN_MARK = '__MIRAI_ORIGIN_9f2c__';
+export const ORIGIN_MARK = '__VOXIGON_ORIGIN_9f2c__';
 
 export function pagePath(slug: string): string {
   return slug ? `/${slug}` : '/';

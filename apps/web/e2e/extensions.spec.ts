@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ExtensionApiError, ExtensionClient } from '@mirai/extension-sdk';
+import { ExtensionApiError, ExtensionClient } from '@voxigon/extension-sdk';
 import {
   expect,
   test,
@@ -126,7 +126,7 @@ async function startSample(baseURL: string, slug: string, secret: string): Promi
     cwd: SAMPLE_DIR,
     env: {
       ...process.env,
-      MIRAI_BASE_URL: baseURL,
+      VOXIGON_BASE_URL: baseURL,
       EXTENSION_ID: slug,
       EXTENSION_SECRET: secret,
       PORT: String(SAMPLE_EXTENSION_PORT),
@@ -188,7 +188,7 @@ async function openPublic(browser: Browser, url: string) {
   const ctx = await browser.newContext({ locale: 'ja-JP', ...shotScale() });
   const page = await ctx.newPage();
   await page.goto(url);
-  await page.locator('[data-mx-ext]').scrollIntoViewIfNeeded();
+  await page.locator('[data-voxigon-ext]').scrollIntoViewIfNeeded();
   return { ctx, page };
 }
 
@@ -253,7 +253,7 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     await expectNotice(dev.page, '（版 1.0.0）を登録し、審査に出しました');
     const secretBox = dev.page.getByTestId('extension-secret');
     const secret = (await secretBox.locator('code.adm-secret').textContent())!.trim();
-    expect(secret).toMatch(/^mxs_/);
+    expect(secret).toMatch(/^vxs_/);
     await snap(dev.page, 'ext-dev-registered', {
       mask: [secretBox.locator('code.adm-secret')],
     });

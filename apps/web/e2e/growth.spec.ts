@@ -481,7 +481,7 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   const payload = JSON.parse(first!.body) as { id: string; fields: Record<string, string> };
   expect(payload.fields).toMatchObject({ name: '資料 花子', email: visitorEmail });
   expect(first!.headers['idempotency-key']).toBe(payload.id);
-  const sig = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(first!.headers['x-mirai-signature']!)!;
+  const sig = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(first!.headers['x-voxigon-signature']!)!;
   expect(sig[2]).toBe(
     createHmac('sha256', secret).update(`${sig[1]}.${first!.body}`).digest('hex'),
   );

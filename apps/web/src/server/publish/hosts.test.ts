@@ -11,7 +11,7 @@ describe('ホスト名の振り分け', () => {
   const prod = hostRulesFromEnv({
     APP_ENV: 'production',
     APP_BASE_URL: 'https://app.example.jp',
-    APP_EXTRA_HOSTS: 'mirai-prod.fly.dev, Admin.Example.jp',
+    APP_EXTRA_HOSTS: 'voxigon-prod.fly.dev, Admin.Example.jp',
     SITES_BASE_DOMAIN: 'example-sites.jp',
   });
 
@@ -25,9 +25,9 @@ describe('ホスト名の振り分け', () => {
 
   it('管理画面のホスト名・IP直指定は管理画面、それ以外は公開サイト', () => {
     expect(isAppHost('app.example.jp', prod)).toBe(true);
-    expect(isAppHost('mirai-prod.fly.dev', prod)).toBe(true);
+    expect(isAppHost('voxigon-prod.fly.dev', prod)).toBe(true);
     expect(isAppHost('admin.example.jp', prod)).toBe(true);
-    expect([...prod.extraHosts]).toEqual(['mirai-prod.fly.dev', 'admin.example.jp']);
+    expect([...prod.extraHosts]).toEqual(['voxigon-prod.fly.dev', 'admin.example.jp']);
     // 配備先の稼働確認は IP アドレスで届く
     expect(isAppHost('172.19.0.10', prod)).toBe(true);
     expect(isAppHost('[fdaa::3]', prod)).toBe(true);

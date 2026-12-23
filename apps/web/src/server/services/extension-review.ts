@@ -8,7 +8,7 @@ import {
   EXTENSION_PERMISSIONS,
   isCompatibleEngine,
   type ExtensionPermission,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getConfig, operatorsNeedTwoFactor } from '../config';

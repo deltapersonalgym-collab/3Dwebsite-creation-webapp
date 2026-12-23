@@ -31,9 +31,9 @@ describe('公開ページの静的HTML', () => {
     const page = doc.pages.find((p) => p.scene)!;
     const html = renderPublishedPage({ doc, page, assets, runtime });
     expect(html).toContain('<script type="module" src="/_m/r/site.js"></script>');
-    expect(html).toContain('data-mirai-island="scene"');
-    expect(html).toMatch(/<script type="application\/json" data-mirai-island-props="">\{/);
-    expect(html).toContain('data-mirai-vendor="/_m/r/vendor/x/"');
+    expect(html).toContain('data-voxigon-island="scene"');
+    expect(html).toMatch(/<script type="application\/json" data-voxigon-island-props="">\{/);
+    expect(html).toContain('data-voxigon-vendor="/_m/r/vendor/x/"');
   });
 
   it('埋め込む JSON は </script> などで抜け出せない', () => {

@@ -19,7 +19,7 @@ import { log } from '../log';
 import { own } from '../own';
 
 /** 端末に保存する同意の選択のキー */
-export const CONSENT_KEY = 'mirai-measure-consent';
+export const CONSENT_KEY = 'voxigon-measure-consent';
 
 /** 計測スクリプト（公開ページの CSP に合わせ、インラインにせず同じホストのファイルとして配る） */
 export const MEASURE_SCRIPT = `(function () {
@@ -61,8 +61,8 @@ export const MEASURE_SCRIPT = `(function () {
     try { fetch('/_m/e', { method: 'POST', body: body, keepalive: true, headers: { 'content-type': 'text/plain' } }); } catch (e) {}
   }
   function loadGa4() {
-    if (!ga4 || optedOut() || window.__miraiGa4) return;
-    window.__miraiGa4 = true;
+    if (!ga4 || optedOut() || window.__voxigonGa4) return;
+    window.__voxigonGa4 = true;
     window.dataLayer = window.dataLayer || [];
     window.gtag = function () { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
@@ -79,7 +79,7 @@ export const MEASURE_SCRIPT = `(function () {
   function ask() {
     if (bar || optedOut()) return;
     bar = document.createElement('div');
-    bar.className = 'mirai-consent';
+    bar.className = 'voxigon-consent';
     bar.setAttribute('role', 'region');
     bar.setAttribute('aria-label', '閲覧の集計について');
     bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;max-width:640px;margin:0 auto;padding:12px 16px;background:#fff;color:#1c1f23;border:1px solid #c9ced6;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.15);font:14px/1.7 system-ui,sans-serif';
@@ -112,7 +112,7 @@ export const MEASURE_SCRIPT = `(function () {
   if (foot) {
     var again = document.createElement('button');
     again.type = 'button';
-    again.className = 'mirai-consent-change';
+    again.className = 'voxigon-consent-change';
     again.textContent = '閲覧の集計の設定';
     again.style.cssText = 'background:none;border:0;padding:0;font:inherit;font-size:.85em;color:inherit;text-decoration:underline;cursor:pointer';
     again.addEventListener('click', ask);

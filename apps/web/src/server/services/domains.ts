@@ -19,7 +19,7 @@ import { recordAudit } from './audit';
 import { inOrg, requirePermission, type OrgContext } from './context';
 
 export const CERT_JOB = 'domain.certificate';
-export const VERIFY_PREFIX = '_mirai-verify';
+export const VERIFY_PREFIX = '_voxigon-verify';
 
 const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -328,7 +328,7 @@ export async function addDomain(ctx: OrgContext, siteId: string, raw: unknown) {
       .from(siteDomains)
       .where(and(eq(siteDomains.orgId, ctx.orgId), eq(siteDomains.hostname, hostname)))
       .limit(1);
-    const token = prior?.token ?? `mirai-verify-${randomBytes(16).toString('hex')}`;
+    const token = prior?.token ?? `voxigon-verify-${randomBytes(16).toString('hex')}`;
     const [row] = await tx
       .insert(siteDomains)
       .values({
@@ -373,7 +373,7 @@ async function routingOf(dns: DnsLookup, hostname: string, target: string): Prom
 }
 
 /**
- * 所有確認。_mirai-verify.<ホスト名> の TXT に確認の値があれば確認済みにし、証明書の発行を始める。
+ * 所有確認。_voxigon-verify.<ホスト名> の TXT に確認の値があれば確認済みにし、証明書の発行を始める。
  * 別の組織・サイトで配信中の同じホスト名は、DNS を管理する者が確認できた時点で手放させる。
  */
 export async function verifyDomain(

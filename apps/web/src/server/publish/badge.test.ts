@@ -126,8 +126,8 @@ describe('Made with voxigon', () => {
     const paid = await visit();
     expect(count(paid.text)).toBe(0);
     expect(paid.text).not.toContain('vx-made');
-    expect(paid.res.headers.get('x-mirai-publication')).toBe(
-      free.res.headers.get('x-mirai-publication'),
+    expect(paid.res.headers.get('x-voxigon-publication')).toBe(
+      free.res.headers.get('x-voxigon-publication'),
     );
 
     // Still the paid plan until the end of the period, then Free as the owner chose

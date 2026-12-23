@@ -59,7 +59,7 @@ import { exportReadme, submissionColumns } from './org-export-texts';
 export const ORG_EXPORT_JOB = 'org.export';
 export const ORG_EXPORT_EXPIRE_JOB = 'org.export.expire';
 export const ORG_DELETE_JOB = 'org.delete';
-export const EXPORT_FORMAT = 'mirai-org-export';
+export const EXPORT_FORMAT = 'voxigon-org-export';
 export const EXPORT_FORMAT_VERSION = 1;
 
 const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);

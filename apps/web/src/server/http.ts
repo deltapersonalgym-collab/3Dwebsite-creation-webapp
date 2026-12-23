@@ -31,11 +31,11 @@ const isHttps = () => getConfig().APP_BASE_URL.startsWith('https://');
 
 const AUTH_COOKIES = {
   /** The login. `lax`, so that links in mails open the page and not the login form */
-  session: { name: 'mirai_session', sameSite: 'lax' },
+  session: { name: 'vx_session', sameSite: 'lax' },
   /** The password was right, the second factor is missing (services/login.ts) */
-  challenge: { name: 'mirai_login', sameSite: 'strict' },
+  challenge: { name: 'vx_login', sameSite: 'strict' },
   /** This browser has logged in before (auth/known-device.ts) */
-  device: { name: 'mirai_device', sameSite: 'strict' },
+  device: { name: 'vx_device', sameSite: 'strict' },
 } as const;
 export type AuthCookie = keyof typeof AUTH_COOKIES;
 

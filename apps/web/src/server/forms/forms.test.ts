@@ -195,7 +195,7 @@ async function uploadPdf(name = '製品カタログ.pdf') {
 async function configure(opts: { emails?: string[]; webhook?: boolean; document?: string } = {}) {
   const saved = await updateFormSettings(owner.ctx, siteId, {
     notifyEmails: opts.emails ?? [],
-    webhookUrl: opts.webhook ? `${crm.url}/hooks/mirai` : null,
+    webhookUrl: opts.webhook ? `${crm.url}/hooks/voxigon` : null,
     documents: opts.document ? { [FORM]: opts.document } : {},
   });
   for (const r of saved.settings.recipients)
@@ -366,11 +366,11 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     // CRM
     expect(crm.requests).toHaveLength(1);
     const req = crm.requests[0]!;
-    expect(req.path).toBe('/hooks/mirai');
+    expect(req.path).toBe('/hooks/voxigon');
     const [sub] = await submissions();
     expect(req.headers['idempotency-key']).toBe(sub!.id);
-    expect(req.headers['x-mirai-event']).toBe('form.submitted');
-    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-mirai-signature'] ?? '');
+    expect(req.headers['x-voxigon-event']).toBe('form.submitted');
+    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-voxigon-signature'] ?? '');
     expect(m).not.toBeNull();
     expect(m![2]).toBe(webhookSignature(webhookSecret!, Number(m![1]), req.body));
     const payload = JSON.parse(req.body);
@@ -742,7 +742,7 @@ describe('受信設定と公開前検査', () => {
     await submit(visitor(60));
     await runJobs(['form.deliver']);
     const req = crm.requests[0]!;
-    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-mirai-signature']!);
+    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-voxigon-signature']!);
     expect(m![2]).toBe(webhookSignature(rotated.webhookSecret, Number(m![1]), req.body));
 
     // 連携を外すと鍵も消える

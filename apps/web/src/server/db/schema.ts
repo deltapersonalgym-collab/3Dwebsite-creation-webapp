@@ -946,7 +946,7 @@ export const siteDomains = pgTable(
     /** 小文字・末尾のドットなし・ASCII（国際化ドメインは punycode） */
     hostname: text('hostname').notNull(),
     status: domainStatus('status').notNull().default('pending'),
-    /** _mirai-verify.<hostname> の TXT に設定してもらう値。同じ組織・同じホスト名では使い回す */
+    /** _voxigon-verify.<hostname> の TXT に設定してもらう値。同じ組織・同じホスト名では使い回す */
     verificationToken: text('verification_token').notNull(),
     /** 公開ページの正規のホスト名（ほかのホスト名からはここへ転送する） */
     isPrimary: boolean('is_primary').notNull().default(false),

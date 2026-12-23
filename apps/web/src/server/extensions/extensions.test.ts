@@ -9,7 +9,7 @@ import {
   ExtensionClient,
   verifyWebhook,
   type ExtensionManifestInput,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { and, eq, sql } from 'drizzle-orm';
 import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -335,7 +335,7 @@ describe('拡張の登録と審査', () => {
   it('manifest を検証して登録し、秘密鍵は登録の応答でだけ返す。審査で承認されるまでカタログに出ない', async () => {
     const m = manifest();
     const r = await registerExtension(dev.ctx, { manifest: JSON.stringify(m) });
-    expect(r.secret).toMatch(/^mxs_[A-Za-z0-9_-]{40,}$/);
+    expect(r.secret).toMatch(/^vxs_[A-Za-z0-9_-]{40,}$/);
     expect(r.version.status).toBe('submitted');
     expect(r.version.compatible).toBe(true);
 
@@ -359,7 +359,7 @@ describe('拡張の登録と審査', () => {
         .filter((e) => e.official)
         .map((e) => e.slug)
         .sort(),
-    ).toEqual(['mirai.ga4', 'mirai.hubspot-forms', 'mirai.slack-notify']);
+    ).toEqual(['voxigon.ga4', 'voxigon.hubspot-forms', 'voxigon.slack-notify']);
 
     await reviewExtensionVersion(op, r.version.id, { decision: 'approve', note: '確認しました' });
     catalog = await listCatalog(cust.ctx, siteId);
@@ -551,7 +551,9 @@ describe('サイトへの導入', () => {
 
     // 導入の通知は署名つきで拡張のサーバーに届く
     await runDeliveries();
-    const req = hooks.requests.find((r) => r.headers['x-mirai-event'] === 'installation.created')!;
+    const req = hooks.requests.find(
+      (r) => r.headers['x-voxigon-event'] === 'installation.created',
+    )!;
     expect(req.path).toBe('/hooks/ext');
     const ev = verifyWebhook(e.secret, req.body, req.headers);
     expect(ev).toMatchObject({
@@ -564,7 +566,7 @@ describe('サイトへの導入', () => {
     });
     expect(req.headers['idempotency-key']).toBe(ev.id);
     expect(req.body).not.toContain('sk-live');
-    expect(() => verifyWebhook('mxs_wrong', req.body, req.headers)).toThrow(/一致しません/);
+    expect(() => verifyWebhook('vxs_wrong', req.body, req.headers)).toThrow(/一致しません/);
 
     // 秘密の設定は空で送れば保ち、値を送れば替わる
     await updateInstallationSettings(cust.ctx, siteId, instId, {
@@ -643,7 +645,7 @@ describe('サイトへの導入', () => {
 
     await runDeliveries();
     const updated = hooks.requests
-      .filter((r) => r.headers['x-mirai-event'] === 'installation.updated')
+      .filter((r) => r.headers['x-voxigon-event'] === 'installation.updated')
       .map((r) => verifyWebhook(e.secret, r.body, r.headers));
     expect(
       updated.map((u) => (u.data as { version: string; previousVersion: string }).version),
@@ -665,7 +667,7 @@ describe('サイトへの導入', () => {
     );
     await runDeliveries();
     // 無効化の通知だけは届く
-    expect(hooks.requests.map((r) => r.headers['x-mirai-event'])).toEqual(
+    expect(hooks.requests.map((r) => r.headers['x-voxigon-event'])).toEqual(
       expect.arrayContaining(['installation.created', 'installation.disabled']),
     );
     await setInstallationStatus(cust.ctx, siteId, instId, { status: 'active' });
@@ -683,7 +685,9 @@ describe('サイトへの導入', () => {
     const err = await apiError(c.getSite());
     expect(err.status).toBe(404);
     await runDeliveries();
-    const del = hooks.requests.find((r) => r.headers['x-mirai-event'] === 'installation.deleted')!;
+    const del = hooks.requests.find(
+      (r) => r.headers['x-voxigon-event'] === 'installation.deleted',
+    )!;
     expect(verifyWebhook(e.secret, del.body, del.headers)).toMatchObject({
       type: 'installation.deleted',
       installationId: instId,
@@ -704,7 +708,7 @@ describe('拡張 API', () => {
     const instId = await install(e.extension.id, ['site.read', 'facts.read', 'forms.read']);
     const instF = await install(f.extension.id, ['site.read', 'facts.read', 'forms.read']);
 
-    let err = await apiError(client(e.manifest.id, 'mxs_wrong', instId).getSite());
+    let err = await apiError(client(e.manifest.id, 'vxs_wrong', instId).getSite());
     expect([err.status, err.code]).toEqual([401, 'invalid_client']);
     // 間違った鍵は、拡張の回数に数えない（id は公開なので、数えると他人が拡張を止められる）
     const counted = () =>
@@ -732,13 +736,13 @@ describe('拡張 API', () => {
         { params: Promise.resolve({}) },
       );
     expect((await call()).status).toBe(401);
-    expect((await call('Bearer mxa_forged.value')).status).toBe(401);
-    const expired = `mxa_${signToken('ext-access', { i: instId, e: e.extension.id, x: Date.now() - 1 })}`;
+    expect((await call('Bearer vxa_forged.value')).status).toBe(401);
+    const expired = `vxa_${signToken('ext-access', { i: instId, e: e.extension.id, x: Date.now() - 1 })}`;
     const res = await call(`Bearer ${expired}`);
     expect(res.status).toBe(401);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe('token_expired');
     // 他の拡張 id と組み合わせた鍵は使えない
-    const mixed = `mxa_${signToken('ext-access', { i: instId, e: f.extension.id, x: Date.now() + ACCESS_TOKEN_TTL_MS })}`;
+    const mixed = `vxa_${signToken('ext-access', { i: instId, e: f.extension.id, x: Date.now() + ACCESS_TOKEN_TTL_MS })}`;
     expect((await call(`Bearer ${mixed}`)).status).toBe(401);
   });
 
@@ -908,7 +912,7 @@ describe('イベントの配送', () => {
     pub = (await deliveries(instId)).find((d) => d.eventType === 'site.published')!;
     expect(pub.status).toBe('sent');
     expect(pub.attempts).toBe(2);
-    const sent = hooks.requests.filter((r) => r.headers['x-mirai-event'] === 'site.published');
+    const sent = hooks.requests.filter((r) => r.headers['x-voxigon-event'] === 'site.published');
     expect(sent).toHaveLength(2);
     // 送り直しても同じイベントの id
     expect(new Set(sent.map((r) => r.headers['idempotency-key'])).size).toBe(1);
@@ -940,7 +944,7 @@ describe('イベントの配送', () => {
     form = (await deliveries(instId)).find((d) => d.eventType === 'form.submitted')!;
     expect(form.status).toBe('sent');
     const fr = hooks.requests
-      .filter((r) => r.headers['x-mirai-event'] === 'form.submitted')
+      .filter((r) => r.headers['x-voxigon-event'] === 'form.submitted')
       .at(-1)!;
     const fe = verifyWebhook(e.secret, fr.body, fr.headers);
     expect((fe.data as { fields: { name: string; value: string }[] }).fields).toContainEqual(
@@ -960,7 +964,9 @@ describe('イベントの配送', () => {
     const pub = (await deliveries(instId)).find((d) => d.eventType === 'site.published')!;
     expect(pub.status).toBe('skipped');
     expect(pub.lastError).toMatchObject({ code: 'disabled' });
-    expect(hooks.requests.some((r) => r.headers['x-mirai-event'] === 'site.published')).toBe(false);
+    expect(hooks.requests.some((r) => r.headers['x-voxigon-event'] === 'site.published')).toBe(
+      false,
+    );
   });
 });
 
@@ -1091,7 +1097,7 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
     (await listCatalog(cust.ctx, siteId)).find((c) => c.slug === slug)!;
 
   it('GA4 は計測の方式が「同意した訪問者だけ」のサイトでだけ導入でき、測定 ID を検証する', async () => {
-    const ga = await official('mirai.ga4');
+    const ga = await official('voxigon.ga4');
     expect(ga.official).toBe(true);
     expect(ga.permissions.map((p) => p.key)).toEqual(['pages.measure']);
     await expectAppError(
@@ -1126,7 +1132,7 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
       webhookUrl: null,
       documents: {},
     });
-    const hs = await official('mirai.hubspot-forms');
+    const hs = await official('voxigon.hubspot-forms');
     const instId = await install(hs.extensionId, ['forms.read'], {
       portalId: '123456',
       formGuid: '1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f',
@@ -1150,7 +1156,7 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
       webhookUrl: null,
       documents: {},
     });
-    const hs = await official('mirai.hubspot-forms');
+    const hs = await official('voxigon.hubspot-forms');
     await expectAppError(
       install(hs.extensionId, ['forms.read'], { portalId: 'abc', formGuid: 'x' }),
       422,
@@ -1171,7 +1177,7 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
     expect(d!.status).toBe('sent');
     const req = hooks.requests.at(-1)!;
     expect(req.path).toBe(`/submissions/v3/integration/submit/123456/${guid}`);
-    expect(req.headers['x-mirai-signature']).toBeUndefined();
+    expect(req.headers['x-voxigon-signature']).toBeUndefined();
     const body = JSON.parse(req.body) as {
       fields: { name: string; value: string }[];
       context: { pageName: string };
@@ -1192,7 +1198,7 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
       webhookUrl: null,
       documents: {},
     });
-    const sl = await official('mirai.slack-notify');
+    const sl = await official('voxigon.slack-notify');
     await expectAppError(install(sl.extensionId, ['forms.read'], {}), 422, 'settings_invalid');
     const instId = await install(sl.extensionId, ['forms.read'], {
       webhookUrl: `${hooks.url}/slack/T000/B000/xyz`,

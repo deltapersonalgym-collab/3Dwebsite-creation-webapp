@@ -349,7 +349,7 @@ export function DeveloperClient({ orgId, apiBase }: { orgId: string; apiBase: st
         help={
           <p>
             {t('extend.developer.register.validateBefore')}
-            <code>mirai-ext validate manifest.json</code>
+            <code>voxigon-ext validate manifest.json</code>
             {t('extend.developer.register.validateAfter')}
           </p>
         }

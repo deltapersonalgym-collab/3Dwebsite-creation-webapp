@@ -1,6 +1,6 @@
 # manifest
 
-拡張の名前・版・権限・イベント・ブロック・設定を書く JSON です。SDK の `validateManifest()`、または CLI `mirai-ext validate <manifest.json>` で、提出前に確かめられます。提出の時点でも同じ検証をし、問題があれば場所（例 `blocks.0.url`）と理由を返します。
+拡張の名前・版・権限・イベント・ブロック・設定を書く JSON です。SDK の `validateManifest()`、または CLI `voxigon-ext validate <manifest.json>` で、提出前に確かめられます。提出の時点でも同じ検証をし、問題があれば場所（例 `blocks.0.url`）と理由を返します。
 
 ## 例
 

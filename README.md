@@ -1,12 +1,23 @@
-# 近未来のWordPress（仮称）
+# voxigon
 
-事業者が日本語で3Dサイトを制作・更新・公開できる商用CMS。製品仕様と工程は [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)、完成判定は [docs/RELEASE_ACCEPTANCE.md](docs/RELEASE_ACCEPTANCE.md)、現在地は [docs/DELIVERY_STATUS.md](docs/DELIVERY_STATUS.md) を参照。
+3D のウェブサイトを、ブラウザーだけで作って公開するサービス。制作スタジオ、公開と配信、フォーム、多言語、料金プランまでを、日本語・英語・韓国語の画面で提供する。
+
+| 知りたいこと | 読むもの |
+|---|---|
+| はじめて公開する手順と、必要な鍵の一覧 | [docs/LAUNCH.md](docs/LAUNCH.md) |
+| 公開した後の運用 | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
+| データベース（Neon） | [docs/DATABASE.md](docs/DATABASE.md) |
+| 製品の方針と競合の分析 | [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md) |
+| 画面と文章の決まり | [docs/DESIGN.md](docs/DESIGN.md) |
+| 拡張の作り方 | [docs/extensions/README.md](docs/extensions/README.md) |
+| 仕様と工程、完成の判定、現在地 | [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)、[docs/RELEASE_ACCEPTANCE.md](docs/RELEASE_ACCEPTANCE.md)、[docs/DELIVERY_STATUS.md](docs/DELIVERY_STATUS.md) |
+| 技術の判断と理由 | [docs/DECISIONS.md](docs/DECISIONS.md) |
 
 ## 必要なもの
 
 - Node.js 22.12 以上、pnpm 10（`corepack enable`）
 - PostgreSQL 16（`docker compose up -d db` で起動できる）
-- E2E 試験: Playwright の Chromium（`pnpm --filter @mirai/web exec playwright install chromium`）
+- E2E 試験: Playwright の Chromium（`pnpm --filter @voxigon/web exec playwright install chromium`）
 
 ## 新規チェックアウトからの起動
 
@@ -38,6 +49,8 @@ pnpm dev:worker       # 非同期ジョブ（生成・公開ビルド等）
 
 ```
 packages/site-schema/     サイト設計スキーマ（要素ID・型付き編集操作・逆操作・差分・旧版の移行）
+packages/extension-sdk/   拡張を作る人のための SDK
+examples/sample-extension/ 拡張の手本
 apps/web/                 Next.js（管理画面・API・公開サイト描画）とワーカー
   src/app/                画面とAPIルート（/api/v1、/app/[組織] 管理画面、制作スタジオ）
   src/server/services/    業務処理（アカウント・組織・メンバー・サイトと版・事業情報・素材）。権限と組織分離をここで判定
@@ -51,11 +64,8 @@ apps/web/                 Next.js（管理画面・API・公開サイト描画�
   drizzle/                コミット済み SQL マイグレーション
   e2e/                    Playwright 試験
 Dockerfile                web / worker / migrate を1つのイメージで提供
-infra/fly/                ステージング配備設定（推奨案。採用は製品責任者の判断）
+infra/fly/                Fly.io の設定（本番・ステージング）と、値を書くファイルの見本
 infra/db/                 アプリ用の非特権DBロールの作成SQL（ローカル・Neon）、プールを通す試験
-docs/OPERATIONS.md        環境・鍵・配備・切り戻し・バックアップ手順
-docs/DATABASE.md          データベース（Neon）の設定・マイグレーションの予行・復元・費用・監視
-docs/DECISIONS.md         技術判断の記録
 ```
 
 ## 環境

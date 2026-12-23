@@ -10,7 +10,7 @@ import {
   validateManifest,
   type ExtensionManifestInput,
   type SubscribableEvent,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { getConfig } from '../config';
 import { AppError } from '../errors';
@@ -47,7 +47,7 @@ export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
     events: [],
     manifest: {
       manifestVersion: 1,
-      id: 'mirai.ga4',
+      id: 'voxigon.ga4',
       name: 'Google アナリティクス 4',
       version: '1.0.0',
       description:
@@ -72,7 +72,7 @@ export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
     events: ['form.submitted'],
     manifest: {
       manifestVersion: 1,
-      id: 'mirai.hubspot-forms',
+      id: 'voxigon.hubspot-forms',
       name: 'HubSpot に問い合わせを登録',
       version: '1.0.0',
       description:
@@ -111,7 +111,7 @@ export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
     events: ['form.submitted'],
     manifest: {
       manifestVersion: 1,
-      id: 'mirai.slack-notify',
+      id: 'voxigon.slack-notify',
       name: 'Slack に問い合わせを通知',
       version: '1.0.0',
       description:

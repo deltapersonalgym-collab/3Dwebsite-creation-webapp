@@ -2,7 +2,7 @@
  * 拡張へのイベントを積む。元の処理（公開・フォームの受付・導入の変更）と同じトランザクションで、
  * 配送の記録とジョブを作る（元の処理が取り消されればイベントも残らない）。
  */
-import type { ExtensionPermission, SubscribableEvent } from '@mirai/extension-sdk';
+import type { ExtensionPermission, SubscribableEvent } from '@voxigon/extension-sdk';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   extensionDeliveries,

@@ -59,7 +59,7 @@ export const postWebhook: WebhookSender = async (rawUrl, body, headers) => {
       body,
       headers: {
         'content-type': 'application/json; charset=utf-8',
-        'user-agent': 'mirai-cms-webhook/1',
+        'user-agent': 'voxigon-webhook/1',
         ...headers,
       },
       allowLocal,

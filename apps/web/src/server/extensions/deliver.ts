@@ -12,7 +12,7 @@ import {
   signWebhook,
   type ExtensionEvent,
   type SettingValues,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { and, eq } from 'drizzle-orm';
 import { getConfig } from '../config';
 import { openSecret } from '../crypto/secrets';
@@ -274,10 +274,10 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
         url = manifest.webhook.url;
         body = JSON.stringify(event);
         headers = {
-          'x-mirai-event': event.type,
-          'x-mirai-delivery': delivery.id,
+          'x-voxigon-event': event.type,
+          'x-voxigon-delivery': delivery.id,
           'idempotency-key': delivery.eventId,
-          'x-mirai-signature': signWebhook(openSecret(ext.secretEnc), body),
+          'x-voxigon-signature': signWebhook(openSecret(ext.secretEnc), body),
         };
       }
 

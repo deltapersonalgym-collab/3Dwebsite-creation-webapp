@@ -17,15 +17,15 @@ importers:
       '@aws-sdk/client-s3':
         specifier: 3.1186.0
         version: 3.1186.0
-      '@mirai/extension-sdk':
-        specifier: workspace:*
-        version: link:../../packages/extension-sdk
       '@mirai/site-schema':
         specifier: workspace:*
         version: link:../../packages/site-schema
       '@next/env':
         specifier: 16.5.1
         version: 16.5.1
+      '@voxigon/extension-sdk':
+        specifier: workspace:*
+        version: link:../../packages/extension-sdk
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -198,7 +198,7 @@ importers:
 
   examples/sample-extension:
     dependencies:
-      '@mirai/extension-sdk':
+      '@voxigon/extension-sdk':
         specifier: workspace:*
         version: link:../../packages/extension-sdk
       esbuild:

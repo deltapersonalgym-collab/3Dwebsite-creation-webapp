@@ -14,9 +14,9 @@ export class ModelFiles {
   readonly copy = clone;
 
   constructor(renderer: WebGLRenderer) {
-    // A published page names its own decoders through <html data-mirai-vendor>, so it keeps the
+    // A published page names its own decoders through <html data-voxigon-vendor>, so it keeps the
     // three.js version it was published with after the app moves on.
-    const vendor = document.documentElement.dataset.miraiVendor ?? '/vendor/three/';
+    const vendor = document.documentElement.dataset.voxigonVendor ?? '/vendor/three/';
     this.draco = new DRACOLoader().setDecoderPath(`${vendor}draco/`);
     this.ktx2 = new KTX2Loader().setTranscoderPath(`${vendor}basis/`).detectSupport(renderer);
     this.gltf = new GLTFLoader()

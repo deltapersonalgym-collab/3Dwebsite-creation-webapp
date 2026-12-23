@@ -135,7 +135,7 @@ describe('所有確認・証明書・配信', () => {
     const h = host();
     const { domain } = await addDomain(a.ctx, site.id, { hostname: h });
     expect(domain).toMatchObject({ hostname: h, status: 'pending' });
-    expect(domain.dns.txt.name).toBe(`_mirai-verify.${h}`);
+    expect(domain.dns.txt.name).toBe(`_voxigon-verify.${h}`);
     expect(domain.dns.cname.value).toBe(`${site.subdomain}.${BASE}`);
     // 未確認のホスト名では配信しない
     expect((await get(h)).res.status).toBe(404);
@@ -145,12 +145,12 @@ describe('所有確認・証明書・配信', () => {
       verified: false,
       domain: { lastError: { code: 'txt_not_found' } },
     });
-    fakeDns.set(`_mirai-verify.${h}`, 'TXT', ['other-value']);
+    fakeDns.set(`_voxigon-verify.${h}`, 'TXT', ['other-value']);
     expect(
       (await verifyDomain(a.ctx, site.id, domain.id, dns)).domain.lastError?.message,
     ).toContain('一致しません');
 
-    fakeDns.set(`_mirai-verify.${h}`, 'TXT', [domain.dns.txt.value]);
+    fakeDns.set(`_voxigon-verify.${h}`, 'TXT', [domain.dns.txt.value]);
     fakeDns.set(h, 'CNAME', [domain.dns.cname.value]);
     const ok = await verifyDomain(a.ctx, site.id, domain.id, dns);
     expect(ok).toMatchObject({ verified: true, routing: 'ok', domain: { status: 'verified' } });
@@ -190,7 +190,7 @@ describe('所有確認・証明書・配信', () => {
     const own = host();
     const given = `${site.subdomain}.${BASE}`;
     const { domain } = await addDomain(a.ctx, site.id, { hostname: own });
-    fakeDns.set(`_mirai-verify.${own}`, 'TXT', [domain.dns.txt.value]);
+    fakeDns.set(`_voxigon-verify.${own}`, 'TXT', [domain.dns.txt.value]);
     fakeDns.set(own, 'CNAME', [domain.dns.cname.value]);
     await verifyDomain(a.ctx, site.id, domain.id, dns);
 
@@ -261,7 +261,7 @@ describe('所有確認・証明書・配信', () => {
     const to = await publishedSite(a.ctx, '付け替え先');
     const h = host();
     const { domain } = await addDomain(a.ctx, from.id, { hostname: h });
-    fakeDns.set(`_mirai-verify.${h}`, 'TXT', [domain.dns.txt.value]);
+    fakeDns.set(`_voxigon-verify.${h}`, 'TXT', [domain.dns.txt.value]);
     await verifyDomain(a.ctx, from.id, domain.id, dns);
     await runAll();
     expect((await get(h)).text).toContain('付け替え元');
@@ -282,7 +282,7 @@ describe('所有確認・証明書・配信', () => {
     const siteB = await publishedSite(b.ctx, 'B社の新サイト');
     const h = host();
     const da = (await addDomain(a.ctx, siteA.id, { hostname: h })).domain;
-    fakeDns.set(`_mirai-verify.${h}`, 'TXT', [da.dns.txt.value]);
+    fakeDns.set(`_voxigon-verify.${h}`, 'TXT', [da.dns.txt.value]);
     await verifyDomain(a.ctx, siteA.id, da.id, dns);
     await runAll();
     expect((await get(h)).text).toContain('A社の旧サイト');
@@ -293,7 +293,7 @@ describe('所有確認・証明書・配信', () => {
     expect((await verifyDomain(b.ctx, siteB.id, db_.id, dns)).verified).toBe(false);
     expect((await get(h)).text).toContain('A社の旧サイト');
 
-    fakeDns.set(`_mirai-verify.${h}`, 'TXT', [db_.dns.txt.value]);
+    fakeDns.set(`_voxigon-verify.${h}`, 'TXT', [db_.dns.txt.value]);
     expect((await verifyDomain(b.ctx, siteB.id, db_.id, dns)).verified).toBe(true);
     await runAll();
     expect((await get(h)).text).toContain('B社の新サイト');
@@ -324,7 +324,7 @@ describe('証明書の確認（実際の発行先）', () => {
     const site = await publishedSite(ctx, '証明書');
     const h = host();
     const { domain } = await addDomain(ctx, site.id, { hostname: h });
-    fakeDns.set(`_mirai-verify.${h}`, 'TXT', [domain.dns.txt.value]);
+    fakeDns.set(`_voxigon-verify.${h}`, 'TXT', [domain.dns.txt.value]);
     await verifyDomain(ctx, site.id, domain.id, dns);
     return { site, domain };
   }

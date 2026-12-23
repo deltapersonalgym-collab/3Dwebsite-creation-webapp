@@ -34,18 +34,24 @@ const toml = JSON.parse(
     { encoding: 'utf8' },
   ),
 );
+/** ENV of the last stage */
+const image = () => {
+  const stage = readFileSync(`${root}/Dockerfile`, 'utf8').split(' AS runtime\n')[1];
+  const [, lines] = /^ENV ((?:.*\\\n)*.*)$/m.exec(stage);
+  const value = (text) => text.replace('${APP_VERSION}', 'rehearsal').replace(/^\/app(?=\/)/, app);
+  return Object.fromEntries(
+    lines
+      .split(/[\\\s]+/)
+      .map((pair) => pair.split('='))
+      .map(([name, text]) => [name, value(text)]),
+  );
+};
+
 export function environment(settingsFile, extra = {}) {
   const s = services();
   return {
     PATH: process.env.PATH,
-    // Dockerfile
-    NODE_ENV: 'production',
-    NEXT_TELEMETRY_DISABLED: '1',
-    PORT: '3000',
-    HOSTNAME: '0.0.0.0',
-    APP_VERSION: 'rehearsal',
-    MIGRATIONS_DIR: `${app}/apps/web/drizzle`,
-    SITE_RUNTIME_DIR: `${app}/apps/web/dist/site-runtime`,
+    ...image(),
     // fly.staging.toml, and what Fly.io adds itself
     ...toml.env,
     FLY_APP_NAME: toml.app,

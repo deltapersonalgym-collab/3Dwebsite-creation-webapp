@@ -122,7 +122,7 @@ export const BlockDefinition = z.object({
     .max(40),
   name: z.string().min(1).max(60),
   description: z.string().max(300).optional(),
-  /** 公開ページの枠（iframe）で開く URL。プラットフォームが ?mx=<署名した文脈> を付ける */
+  /** 公開ページの枠（iframe）で開く URL。プラットフォームが ?vx=<署名した文脈> を付ける */
   url: ServerUrl,
   /** 枠の高さ（px）。幅は本文の幅に合わせる */
   height: z.number().int().min(80).max(2000).default(320),

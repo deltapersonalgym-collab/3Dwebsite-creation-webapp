@@ -1,5 +1,5 @@
 {
-  "name": "mirai-cms",
+  "name": "voxigon",
   "private": true,
   "description": "voxigon：日本語・英語・韓国語で3Dサイトを制作・更新・公開する商用CMS",
   "packageManager": "pnpm@10.28.0",
@@ -7,24 +7,24 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "pnpm --filter @mirai/web dev",
-    "dev:worker": "pnpm --filter @mirai/web worker:dev",
+    "dev": "pnpm --filter @voxigon/web dev",
+    "dev:worker": "pnpm --filter @voxigon/web worker:dev",
     "build": "pnpm -r build",
-    "start": "pnpm --filter @mirai/web start",
+    "start": "pnpm --filter @voxigon/web start",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
     "test": "pnpm -r test",
-    "test:e2e": "pnpm --filter @mirai/web test:e2e",
-    "db:migrate": "pnpm --filter @mirai/web db:migrate",
-    "db:doctor": "pnpm --filter @mirai/web db:doctor",
-    "db:generate": "pnpm --filter @mirai/web db:generate",
-    "db:check": "pnpm --filter @mirai/web db:check",
+    "test:e2e": "pnpm --filter @voxigon/web test:e2e",
+    "db:migrate": "pnpm --filter @voxigon/web db:migrate",
+    "db:doctor": "pnpm --filter @voxigon/web db:doctor",
+    "db:generate": "pnpm --filter @voxigon/web db:generate",
+    "db:check": "pnpm --filter @voxigon/web db:check",
     "setup:local": "bash scripts/setup-local.sh",
     "verify": "bash scripts/verify.sh",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "ai:eval": "pnpm --filter @mirai/web ai:eval",
-    "ai:render-samples": "pnpm --filter @mirai/web ai:render-samples"
+    "ai:eval": "pnpm --filter @voxigon/web ai:eval",
+    "ai:render-samples": "pnpm --filter @voxigon/web ai:render-samples"
   },
   "devDependencies": {
     "prettier": "3.8.1"

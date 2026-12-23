@@ -9,7 +9,7 @@ import {
   EXTENSION_PERMISSIONS,
   type ExtensionPermission,
   type SettingValues,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gte, gt, lt } from 'drizzle-orm';
 import { z } from 'zod';
@@ -105,7 +105,7 @@ export async function issueAccessToken(db: Database, authorization: string | nul
   assertUsable(row);
   const expiresAt = Date.now() + ACCESS_TOKEN_TTL_MS;
   return {
-    accessToken: `mxa_${signToken(TOKEN_PURPOSE, { i: row.installation.id, e: ext.id, x: expiresAt })}`,
+    accessToken: `vxa_${signToken(TOKEN_PURPOSE, { i: row.installation.id, e: ext.id, x: expiresAt })}`,
     expiresAt: new Date(expiresAt).toISOString(),
     permissions: row.installation.permissions,
   };
@@ -116,7 +116,7 @@ export async function authenticateExtension(
   db: Database,
   authorization: string | null,
 ): Promise<ExtApiContext> {
-  const m = /^Bearer\s+mxa_(.+)$/i.exec(authorization ?? '');
+  const m = /^Bearer\s+vxa_(.+)$/i.exec(authorization ?? '');
   if (!m) throw unauthorized('unauthorized', 'Authorization: Bearer <アクセスの鍵> が必要です');
   const t = verifyToken<{ i: string; e: string; x: number }>(TOKEN_PURPOSE, m[1]!);
   if (!t) throw unauthorized('unauthorized', 'アクセスの鍵が正しくありません');

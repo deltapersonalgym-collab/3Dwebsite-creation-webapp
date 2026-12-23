@@ -207,7 +207,7 @@ curl localhost:3000/api/health
   - 退役した `heldout-2026-12-09.1` は、`--suite heldout-2026-12-09.1` で診断にだけ使える（評価表に「R03 の判定に使えない」と出る）。
   - 保留の課題の結果を見て実装を直したら、その集合を退役させ、新しい集合を作って凍結し直す。
 - **単価**（P1-A-002）：実推論（`AI_DRIVER=openai_compatible`）は `AI_PRICE_INPUT_YEN_PER_MTOK`・`AI_PRICE_OUTPUT_YEN_PER_MTOK`（100 万トークンあたりの円）の両方が必須。未設定・空の値は「単価が分からない」で、0（明示の無料）とは扱わない。ステージング・本番は未設定なら起動を拒否し、開発でもワーカーは推論サービスに要求を送らずに依頼を `ai_pricing_unknown` で失敗にする（押さえも作らない）。評価（`pnpm ai:eval`）も実推論では単価を求める。手元の配信など無料の推論は 0 を明示する。`simulated` は未設定なら 0。
-- **推論サービスの前提の確かめ**（P1-D13-2）：`pnpm --filter @mirai/web exec tsx scripts/ai-token-bound.ts --out requests.jsonl` の後、評価用の設定で `pnpm --filter @mirai/web exec tsx scripts/ai-provider-check.ts --requests requests.jsonl --out check.md`（報告の入力トークン数が見込み以下・出力が `max_tokens` 以下・`finish_reason`・要求の ID。有料の推論サービスでは原価が出る）。
+- **推論サービスの前提の確かめ**（P1-D13-2）：`pnpm --filter @voxigon/web exec tsx scripts/ai-token-bound.ts --out requests.jsonl` の後、評価用の設定で `pnpm --filter @voxigon/web exec tsx scripts/ai-provider-check.ts --requests requests.jsonl --out check.md`（報告の入力トークン数が見込み以下・出力が `max_tokens` 以下・`finish_reason`・要求の ID。有料の推論サービスでは原価が出る）。
 - **推論サービスの記録との照合**（P1-D13-5）：推論ごとに記録の ID を要求の見出し `AI_CLIENT_REQUEST_ID_HEADER`（既定 `X-Client-Request-Id`、空なら送らない）で送り、推論サービスの要求の ID（`x-request-id`、なければ本文の `id`）を `ai_run_calls.provider_request_id` に残す。押さえたまま（`unconfirmed`、1 時間より前の `pending`）の推論は、推論サービスの利用の記録（JSON の配列か CSV。項目 `request_id`／`requestId`／`id`、`input_tokens`／`prompt_tokens`、`output_tokens`／`completion_tokens`）で精算する：
   ```bash
   node apps/web/dist/admin.mjs ai reconcile usage.csv --dry-run   # 何が精算されるかだけを表示
@@ -249,11 +249,11 @@ curl localhost:3000/api/health
 - 同じ `requestId` の再送は同じ公開版を返す（連打・通信の再試行で重複しない）。処理中の公開がある間の別の公開は 409（`publish_busy`）、下書きが変わっていれば 409（`revision_conflict`）、確認で問題があれば 422（`publish_check_failed`）。
 - ストレージのキー：ページ `published/<siteId>/<publicationId>/pages/<slug|index>.html`・`404.html`、素材 `public/<orgId>/<sha256>.<拡張子>`、実行ファイル `runtime/<ファイル名-ハッシュ>`。公開版の一覧（manifest）に載ったファイルだけを `/_m/a/…`・`/_m/r/…` で配信する。
 - 写真（JPEG・PNG・WebP）は公開のジョブが幅違いの版（480・800・1200・1600px のうち元より小さいもの。元と同じ形式、カメラの向きを反映し位置情報などのメタデータを除く）を `public/<orgId>/<sha256>-w<幅>.<拡張子>` に作り、作った版の一覧を `public/<orgId>/<sha256>.variants.json` に残す（次の公開では作り直さない）。公開ページは `srcset` で端末に合う版を読み、ページの最初の写真（3D の代替画像・最初のセクションの写真）は遅延読み込みにせず先に読む（R11 の LCP、判断 T-77）。版を作れない写真（壊れている・1億画素を超える・動く画像）は元のまま公開し、ログ `image variants failed` を残す。画像の処理は sharp（libvips）で、本番イメージでは standalone の `node_modules` にあるものを使う（`pnpm build` の `prepare-standalone.mjs` が読み込めることを確かめる）。
-- 配信：ホスト名→公開版の対応を `PUBLIC_HOST_CACHE_MS`（既定2秒）覚え、DB に届かないときは古い対応で配信を続ける。HTML の正規URL（canonical・og:url）は配信時に主ドメイン（なければサブドメイン）で入れ、それ以外のホスト名は 308 で正規のホスト名へ転送する。応答ヘッダー `x-mirai-publication` に公開版の番号が出る。Content-Security-Policy は配信のたびに作る（17章）。`GET https://<ホスト名>/_m/health` はどのサイト・公開版に届いたかを返す。
+- 配信：ホスト名→公開版の対応を `PUBLIC_HOST_CACHE_MS`（既定2秒）覚え、DB に届かないときは古い対応で配信を続ける。HTML の正規URL（canonical・og:url）は配信時に主ドメイン（なければサブドメイン）で入れ、それ以外のホスト名は 308 で正規のホスト名へ転送する。応答ヘッダー `x-voxigon-publication` に公開版の番号が出る。Content-Security-Policy は配信のたびに作る（17章）。`GET https://<ホスト名>/_m/health` はどのサイト・公開版に届いたかを返す。
 
 ### 独自ドメイン
 
-1. 利用者が公開画面で追加すると、DNS の設定案内（所有確認の TXT `_mirai-verify.<ホスト名>`、向き先の CNAME、ドメインそのものなら A/AAAA）が出る。CNAME の既定はサイトのサブドメイン（`*.SITES_BASE_DOMAIN` は配備先を向いているため）。`DOMAIN_CNAME_TARGET`・`DOMAIN_A_RECORDS`・`DOMAIN_AAAA_RECORDS` で上書きできる。
+1. 利用者が公開画面で追加すると、DNS の設定案内（所有確認の TXT `_voxigon-verify.<ホスト名>`、向き先の CNAME、ドメインそのものなら A/AAAA）が出る。CNAME の既定はサイトのサブドメイン（`*.SITES_BASE_DOMAIN` は配備先を向いているため）。`DOMAIN_CNAME_TARGET`・`DOMAIN_A_RECORDS`・`DOMAIN_AAAA_RECORDS` で上書きできる。
 2. 「所有を確認」で TXT を問い合わせる（`DNS_SERVERS`、未設定ならOSの設定）。確認できたら同じホスト名を登録していた他組織の行は外れる（`released_reason = 'verified_elsewhere'`）。
 3. 証明書ジョブ `domain.certificate` が発行を依頼し、5秒〜30分の間隔で最大100回確認する。発行後に HTTPS で `/_m/health` へ届くことを確かめてから「配信中（HTTPS）」にする。最初の配信ドメインは主ドメインになる。
 4. 付け替え（同じ組織の別サイト）は確認・証明書を引き継ぐ。外すとすぐに配信しなくなり、証明書の削除は後から試みる。
@@ -311,7 +311,7 @@ curl localhost:3000/api/health
 | 種類 | 内容 | 再試行 |
 |---|---|---|
 | 通知メール | 通知先（サイトごとに10件まで）のうち、持ち主が承諾したアドレスと、アドレスを確認済みのメンバーへ、受信の内容を送る（`email_outbox` の `kind = 'form_notify'`）。返信先は送信した人のアドレス | メール送信のジョブ（`email.send`）が5回まで |
-| CRM（Webhook） | 接続した URL へ JSON を POST。`X-Mirai-Signature: t=<UNIX秒>,v1=<HMAC-SHA256(鍵, "<t>.<本文>")>`、`Idempotency-Key: <受信ID>`（再送でも同じ）、`X-Mirai-Event: form.submitted` | 5xx・408・429・接続できないときは間隔をあけて8回まで。4xx は受け手の設定の誤りとして再試行しない |
+| CRM（Webhook） | 接続した URL へ JSON を POST。`X-Voxigon-Signature: t=<UNIX秒>,v1=<HMAC-SHA256(鍵, "<t>.<本文>")>`、`Idempotency-Key: <受信ID>`（再送でも同じ）、`X-Voxigon-Event: form.submitted` | 5xx・408・429・接続できないときは間隔をあけて8回まで。4xx は受け手の設定の誤りとして再試行しない |
 | 資料 | 資料請求フォームに資料（文書の素材・版を固定）を設定していれば、申込者のメール宛てに7日間有効の署名付きリンク `https://<ホスト名>/_m/d/<トークン>` を送る（`kind = 'form_document'`） | メール送信のジョブが5回まで |
 
 - 配送の状態：`pending`（送信待ち）→`sent`／`retrying`（再試行待ち）→`failed`、`paused`（CRM の一時停止中か、通知先の承諾待ちで保留）、`skipped`（設定が外れた、通知先が断った等）。メールは `sent` でも送信段階の結果（`email_outbox.status`・`simulated`）を画面に出す。`MAIL_DRIVER=log` の模擬送信は「模擬送信（届いていません）」と表示し、実績として扱わない。
@@ -414,7 +414,7 @@ select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
 node apps/web/dist/admin.mjs operator grant <メールアドレス>   # 先にアカウントを作っておく
 node apps/web/dist/admin.mjs operator revoke <メールアドレス>
 node apps/web/dist/admin.mjs operator list
-# 開発環境: pnpm --filter @mirai/web exec tsx src/server/admin-cli.ts operator list
+# 開発環境: pnpm --filter @voxigon/web exec tsx src/server/admin-cli.ts operator list
 ```
 
 終了コードは 0（成功・変更なし）、1（利用者が見つからない・失敗）、2（使い方の誤り）。
@@ -462,7 +462,7 @@ select e.slug, v.version, v.status, count(i.id) from extension_versions v join e
 
 ### サンプル拡張
 
-`examples/sample-extension`（営業カレンダー）は開発者向けの手本で、プラットフォームの配備物には含めない。ステージングで動作を確かめるときは、別のホストで `MIRAI_BASE_URL=<ステージングの URL>` を付けて起動し、manifest の URL を `https://` にして登録する。
+`examples/sample-extension`（営業カレンダー）は開発者向けの手本で、プラットフォームの配備物には含めない。ステージングで動作を確かめるときは、別のホストで `VOXIGON_BASE_URL=<ステージングの URL>` を付けて起動し、manifest の URL を `https://` にして登録する。
 
 ## 13. 契約・請求・問い合わせ・退会（M08）
 
@@ -526,7 +526,7 @@ select e.slug, v.version, v.status, count(i.id) from extension_versions v join e
 read -rs STRIPE_SETUP_KEY && export STRIPE_SETUP_KEY
 export APP_ENV=staging APP_BASE_URL=https://<ステージングの管理画面>   # 本番は APP_ENV=production と本番の URL
 node apps/web/dist/admin.mjs billing setup                             # 配備したイメージ
-pnpm --filter @mirai/web exec tsx src/server/admin-cli.ts billing setup   # ソースから実行するとき
+pnpm --filter @voxigon/web exec tsx src/server/admin-cli.ts billing setup   # ソースから実行するとき
 ```
 
 手元に Node.js がなくても、配備の前に Fly.io の上で動かせる（[公開の手順](LAUNCH.md) 9章）。DB にはつながない。アプリのほかの設定がそろう前に実行できる。`STRIPE_SETUP_KEY` がなければ `STRIPE_SECRET_KEY` を使う（名前を分けているのは、アプリの動く場所には、権限の足りないアプリ用の鍵がいつも設定されているため）。本番の鍵は `APP_ENV=production` のときだけ、テスト環境の鍵はそれ以外のときだけ受け付ける。
@@ -907,7 +907,7 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 - ログインは、使わないまま `SESSION_IDLE_HOURS` が過ぎるか、ログインから `SESSION_MAX_HOURS` が過ぎると終わる。画面を開くたび・操作のたびに確かめるため、短くした設定は、すでにログインしている人にもすぐに当てはまる。
 - 利用者は `/app/account` の「ログイン中の端末」で、端末（ブラウザと OS）・最後に使った日時（5分単位）・ログインした日を見て、1台ずつ、またはほかの端末をまとめてログアウトさせられる。
 - パスワードの再設定ではすべての端末が、パスワードの変更・2段階認証の設定と無効化ではほかの端末がログアウトする。本人にはメールで知らせる。
-- Cookie の名前は、https の環境では `__Host-` で始まる（`__Host-mirai_session` など）。ブラウザはこの名前の Cookie をそのホスト名からしか受け取らないため、同じドメインの別のサイトが偽の Cookie を入れることができない。**以前の版から上げると名前が変わり、全員が一度ログインし直す。**
+- Cookie の名前は、https の環境では `__Host-` で始まる（`__Host-vx_session` など）。ブラウザはこの名前の Cookie をそのホスト名からしか受け取らないため、同じドメインの別のサイトが偽の Cookie を入れることができない。**以前の版から上げると名前が変わり、全員が一度ログインし直す。**
 - 期限の切れたログイン・リンクと古い回数の記録は、毎日の掃除のジョブ `system.maintenance`（日本時間 3:43。14章）が消す。
 
 ### ログインの回数の上限

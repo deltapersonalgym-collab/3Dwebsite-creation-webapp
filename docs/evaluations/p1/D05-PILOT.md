@@ -89,8 +89,8 @@ export AI_DRIVER=openai_compatible AI_BASE_URL=<DeepInfra の OpenAI 互換の U
   AI_RESPONSE_FORMAT=json_schema AI_PRICE_INPUT_YEN_PER_MTOK=33 AI_PRICE_OUTPUT_YEN_PER_MTOK=65
 # Qwen3.8-27B は AI_MODEL=Qwen/Qwen3.8-27B AI_MODEL_REVISION=37561816e66b5b9153b1b64c10968c18c1e6f4a0
 #   AI_REQUEST_EXTRA='{"chat_template_kwargs":{"enable_thinking":false}}' AI_PRICE_OUTPUT_YEN_PER_MTOK=402
-pnpm --filter @mirai/web exec tsx scripts/ai-token-bound.ts --out requests.jsonl
-pnpm --filter @mirai/web exec tsx scripts/ai-provider-check.ts --requests requests.jsonl --out provider-check.md   # ①
+pnpm --filter @voxigon/web exec tsx scripts/ai-token-bound.ts --out requests.jsonl
+pnpm --filter @voxigon/web exec tsx scripts/ai-provider-check.ts --requests requests.jsonl --out provider-check.md   # ①
 pnpm ai:eval --suite dev --pipeline p1 --label hosted-real-model --repeat 3 --out dev-p1.md --json dev-p1.json --docs-dir out-dev-p1   # ②
 pnpm ai:eval --suite dev --pipeline p0 --label hosted-real-model --repeat 3 --out dev-p0.md --json dev-p0.json --docs-dir out-dev-p0   # ③
 pnpm ai:eval --suite dev --pipeline p1 --review on --label hosted-real-model --only D01,D02,D03,D04,D05,D06,D07,D08,D09,D10,D11,D12,D13,DD14 --docs-dir out-dev-p1r   # ④

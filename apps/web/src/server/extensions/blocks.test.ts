@@ -3,7 +3,7 @@
  * 差し込み（署名した文脈・CSP・ETag）、無効化・停止で代わりの表示に戻ること、公開前の確認、AI の制限。
  */
 import { randomUUID } from 'node:crypto';
-import { verifyBlockContext, type ExtensionManifestInput } from '@mirai/extension-sdk';
+import { verifyBlockContext, type ExtensionManifestInput } from '@voxigon/extension-sdk';
 import { createExtensionBlockSection, type SiteDocument } from '@mirai/site-schema';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -205,8 +205,10 @@ describe('公開ページの拡張のブロック', () => {
     let res = await get('/');
     expect(res.status).toBe(200);
     let html = await res.text();
-    expect(html).toContain(`<div class="site-ext" data-mx-ext="${BLOCK_SECTION}">`);
-    expect(html).toContain(`<div class="site-ext-fallback" data-mx-fallback="${BLOCK_SECTION}">`);
+    expect(html).toContain(`<div class="site-ext" data-voxigon-ext="${BLOCK_SECTION}">`);
+    expect(html).toContain(
+      `<div class="site-ext-fallback" data-voxigon-fallback="${BLOCK_SECTION}">`,
+    );
     expect(html).toContain('営業日は平日 9:00〜18:00 です。');
     expect(html).not.toContain('<iframe');
     expect(html).not.toContain(EXT_SCRIPT_PATH);
@@ -219,7 +221,7 @@ describe('公開ページの拡張のブロック', () => {
     const src = frameSrc(html);
     expect(src.origin).toBe('https://blocks.acme.example');
     expect(src.searchParams.get('theme')).toBe('light');
-    const ctx = verifyBlockContext(ext.secret, src.searchParams.get('mx'), { now: clock });
+    const ctx = verifyBlockContext(ext.secret, src.searchParams.get('vx'), { now: clock });
     expect(ctx).toMatchObject({
       installationId,
       siteId,
@@ -227,9 +229,9 @@ describe('公開ページの拡張のブロック', () => {
       sectionId: BLOCK_SECTION,
       settings: { region: 'tokyo', months: 2 },
     });
-    expect(() => verifyBlockContext('mxs_other', src.searchParams.get('mx'))).toThrow();
+    expect(() => verifyBlockContext('vxs_other', src.searchParams.get('vx'))).toThrow();
     // 代わりの表示は HTML に残し（検索・JavaScript なし向け）、枠が動いている間は隠す
-    expect(html).toContain(`data-mx-fallback="${BLOCK_SECTION}" hidden>`);
+    expect(html).toContain(`data-voxigon-fallback="${BLOCK_SECTION}" hidden>`);
     expect(html).toContain('営業日は平日 9:00〜18:00 です。');
     expect(html).toMatch(
       /<iframe[^>]+sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"/,
@@ -282,7 +284,7 @@ describe('公開ページの拡張のブロック', () => {
     const html = await res.text();
     expect(html).not.toContain('<iframe');
     expect(html).toContain('営業日は平日 9:00〜18:00 です。');
-    expect(html).not.toContain(`data-mx-fallback="${BLOCK_SECTION}" hidden`);
+    expect(html).not.toContain(`data-voxigon-fallback="${BLOCK_SECTION}" hidden`);
 
     await uninstallExtension(cust.ctx, siteId, installationId);
     expect(await (await get('/')).text()).not.toContain('<iframe');
@@ -302,7 +304,7 @@ describe('公開ページの拡張のブロック', () => {
       expect(await res.text()).not.toContain('<iframe');
       // カタログ（ほかの組織も見る）も壊さない
       const catalog = await listCatalog(cust.ctx, siteId);
-      expect(catalog.some((c) => c.slug === 'mirai.ga4')).toBe(true);
+      expect(catalog.some((c) => c.slug === 'voxigon.ga4')).toBe(true);
       expect(catalog.some((c) => c.slug === ext.slug)).toBe(false);
     } finally {
       await withSystem(db, (tx) =>
@@ -383,7 +385,7 @@ describe('公式の拡張：Google アナリティクス 4', () => {
     );
     expect(res.headers.get('content-security-policy')).not.toContain('googletagmanager');
 
-    const ga = (await listCatalog(cust.ctx, siteId)).find((c) => c.slug === 'mirai.ga4')!;
+    const ga = (await listCatalog(cust.ctx, siteId)).find((c) => c.slug === 'voxigon.ga4')!;
     await installExtension(cust.ctx, siteId, {
       extensionId: ga.extensionId,
       acceptedPermissions: ['pages.measure'],
@@ -402,10 +404,10 @@ describe('公式の拡張：Google アナリティクス 4', () => {
     expect(await nf.text()).not.toContain('data-ga4');
 
     // 同意の前には読み込まず、Cookie を使うことを同意の文で示し、Cookie なしの集計の同意とは別に保存する
-    expect(MEASURE_SCRIPT).toContain("var KEY = 'mirai-measure-consent' + (ga4 ? '.ga4' : '');");
+    expect(MEASURE_SCRIPT).toContain("var KEY = 'voxigon-measure-consent' + (ga4 ? '.ga4' : '');");
     expect(MEASURE_SCRIPT).toContain('Google の Cookie を使います');
     expect(MEASURE_SCRIPT).toMatch(/if \(v === 'granted'\) \{ send\(\); loadGa4\(\); \}/);
-    expect(MEASURE_SCRIPT).toContain('if (!ga4 || optedOut() || window.__miraiGa4) return;');
+    expect(MEASURE_SCRIPT).toContain('if (!ga4 || optedOut() || window.__voxigonGa4) return;');
 
     await updateAnalyticsSettings(cust.ctx, siteId, { mode: 'anonymous' });
     res = await get('/');

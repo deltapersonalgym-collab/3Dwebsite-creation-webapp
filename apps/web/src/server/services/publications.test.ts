@@ -167,7 +167,7 @@ describe('公開（ビルド完了後に参照を切り替える）', () => {
     expect(live.publishedPublicationId).toBe(publication.id);
     const page = await get(host);
     expect(page.res.status).toBe(200);
-    expect(page.res.headers.get('x-mirai-publication')).toBe('1');
+    expect(page.res.headers.get('x-voxigon-publication')).toBe('1');
     expect(page.text).toContain('最初の公開');
     expect(page.text).toContain(`<link rel="canonical" href="http://${host}/">`);
     // 3D演出のないページは JavaScript を読み込まない
@@ -180,7 +180,7 @@ describe('公開（ビルド完了後に参照を切り替える）', () => {
     await runJob();
     const second = await get(host);
     expect(second.text).toContain('下書きの変更');
-    expect(second.res.headers.get('x-mirai-publication')).toBe('2');
+    expect(second.res.headers.get('x-voxigon-publication')).toBe('2');
   });
 
   it('3D演出のあるページは枠の目印と実行ファイルを持ち、実行ファイル・404 も配信する', async () => {
@@ -190,8 +190,8 @@ describe('公開（ビルド完了後に参照を切り替える）', () => {
     const product = doc.pages.find((p) => p.kind === 'product')!;
     const page = await get(host, `/${product.slug}`);
     expect(page.res.status).toBe(200);
-    expect(page.text).toContain('data-mirai-island="scene"');
-    expect(page.text).toContain('data-mirai-island-props');
+    expect(page.text).toContain('data-voxigon-island="scene"');
+    expect(page.text).toContain('data-voxigon-island-props');
     const script = /<script type="module" src="(\/_m\/r\/[^"]+)"/.exec(page.text)![1]!;
     const css = /<link rel="stylesheet" href="(\/_m\/r\/[^"]+)"/.exec(page.text)![1]!;
     const js = await get(host, script);
@@ -199,7 +199,7 @@ describe('公開（ビルド完了後に参照を切り替える）', () => {
     expect(js.res.headers.get('content-type')).toContain('javascript');
     expect(js.res.headers.get('cache-control')).toContain('immutable');
     expect((await get(host, css)).res.headers.get('content-type')).toContain('text/css');
-    expect(page.text).toMatch(/data-mirai-vendor="\/_m\/r\/vendor\/three-[^"]+\/"/);
+    expect(page.text).toMatch(/data-voxigon-vendor="\/_m\/r\/vendor\/three-[^"]+\/"/);
 
     const missing = await get(host, '/no-such-page');
     expect(missing.res.status).toBe(404);
@@ -357,7 +357,7 @@ describe('連打・競合・中断・復元', () => {
     // 組織の利用者が読む記録に、サーバーの中の原因（保存先のアドレスやパス）を入れない
     expect(failed!.error).not.toHaveProperty('details');
     expect((await get(host)).text).toContain('従来の公開版');
-    expect((await get(host)).res.headers.get('x-mirai-publication')).toBe('1');
+    expect((await get(host)).res.headers.get('x-voxigon-publication')).toBe('1');
 
     await runJob();
     const page = await get(host);
@@ -447,7 +447,7 @@ describe('連打・競合・中断・復元', () => {
     });
     const page = await get(host);
     expect(page.text).toContain('第1版');
-    expect(page.res.headers.get('x-mirai-publication')).toBe('3');
+    expect(page.res.headers.get('x-voxigon-publication')).toBe('3');
 
     const again = await restorePublication(owner.ctx, siteId, {
       requestId,
@@ -514,7 +514,7 @@ describe('検索向けの配信（M06）', () => {
     ]);
 
     const product = await get(host, '/ring-light');
-    expect(product.text).not.toContain('__MIRAI_ORIGIN');
+    expect(product.text).not.toContain('__VOXIGON_ORIGIN');
     const ld = JSON.parse(
       /<script type="application\/ld\+json">(.*?)<\/script>/.exec(product.text)![1]!,
     );

@@ -38,7 +38,7 @@ export interface DocumentToken {
   e: number;
 }
 
-/** Webhook の署名（受け手は X-Mirai-Signature の t と本文から同じ値を計算して照合する） */
+/** Webhook の署名（受け手は X-Voxigon-Signature の t と本文から同じ値を計算して照合する） */
 export function webhookSignature(secret: string, timestamp: number, body: string): string {
   return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 }
@@ -233,8 +233,8 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
       let res;
       try {
         res = await send(settings.webhookUrl, body, {
-          'x-mirai-event': 'form.submitted',
-          'x-mirai-signature': `t=${ts},v1=${webhookSignature(openSecret(settings.webhookSecretEnc), ts, body)}`,
+          'x-voxigon-event': 'form.submitted',
+          'x-voxigon-signature': `t=${ts},v1=${webhookSignature(openSecret(settings.webhookSecretEnc), ts, body)}`,
           // 受け手が再送を見分けられるように（同じ受信は同じ値）
           'idempotency-key': submission.id,
         });

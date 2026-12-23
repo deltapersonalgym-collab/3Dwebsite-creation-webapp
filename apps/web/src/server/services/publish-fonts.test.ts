@@ -11,6 +11,7 @@ import { fontLibrary, type FontLibrary } from '../fonts/library';
 import { packageFonts } from '../fonts/packages';
 import { glyphsOf } from '../fonts/sfnt';
 import { JobWorker } from '../jobs/worker';
+import { RENDERER_VERSION } from '../publish/render';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import { createPublishHandler, type PublishHandlerOptions } from './publish-build';
@@ -76,7 +77,7 @@ describe('publishing a site with typefaces of its own', () => {
     const site = await newSite({ headingFont: 'zen-kaku', bodyFont: 'zen-kaku' });
     const first = await site.publish({ fonts });
     expect(first).toMatchObject({ status: 'succeeded', error: null });
-    expect(first.manifest!.rendererVersion).toMatch(/fonts/);
+    expect(first.manifest!.rendererVersion).toBe(RENDERER_VERSION);
 
     const page = await site.visit();
     const html = await page.text();

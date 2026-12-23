@@ -120,21 +120,24 @@ export function dbOptions(config: DatabaseConfig, profile: DbProfile): DbOptions
 }
 
 // Kept on globalThis so that hot reloading in development does not add connections
-const globalForDb = globalThis as unknown as { __miraiDb?: DbState; __miraiDbProfile?: DbProfile };
+const globalForDb = globalThis as unknown as {
+  __voxigonDb?: DbState;
+  __voxigonDbProfile?: DbProfile;
+};
 
 /** Called once by the entry point of a process, before the first getDb(). The default is web */
 export function setDbProfile(profile: DbProfile): void {
-  if (globalForDb.__miraiDb) throw new Error('setDbProfile must be called before getDb');
-  globalForDb.__miraiDbProfile = profile;
+  if (globalForDb.__voxigonDb) throw new Error('setDbProfile must be called before getDb');
+  globalForDb.__voxigonDbProfile = profile;
 }
 
 export function getDbState(): DbState {
-  if (!globalForDb.__miraiDb) {
+  if (!globalForDb.__voxigonDb) {
     const config = getConfig();
-    const profile = globalForDb.__miraiDbProfile ?? 'web';
-    globalForDb.__miraiDb = createDb(config.DATABASE_URL, dbOptions(config, profile));
+    const profile = globalForDb.__voxigonDbProfile ?? 'web';
+    globalForDb.__voxigonDb = createDb(config.DATABASE_URL, dbOptions(config, profile));
   }
-  return globalForDb.__miraiDb;
+  return globalForDb.__voxigonDb;
 }
 
 export function getDb(): Database {
@@ -143,14 +146,14 @@ export function getDb(): Database {
 
 /** Close idle connections and stop keeping used ones; requests in progress can still finish */
 export async function drainDb(): Promise<void> {
-  await globalForDb.__miraiDb?.pool.drain();
+  await globalForDb.__voxigonDb?.pool.drain();
 }
 
 const CLOSE_TIMEOUT_MS = 10_000;
 
 /** Close the pool. Work still in progress gets ten seconds to finish before it is cut off */
 export async function closeDb(): Promise<void> {
-  const state = globalForDb.__miraiDb;
-  globalForDb.__miraiDb = undefined;
+  const state = globalForDb.__voxigonDb;
+  globalForDb.__voxigonDb = undefined;
   await state?.pool.close(CLOSE_TIMEOUT_MS);
 }
