@@ -2,10 +2,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FaceFacts } from './css';
 import { FACE_IDS, familyOf, fileOf, type FaceId } from './families';
+import { FREQUENT } from './frequent';
 import { loadHarfbuzz, type Cut } from './harfbuzz';
 import type { FontSource } from './library';
 import { fontNames, OPEN_FONT_LICENCE, renameFont } from './rename';
-import { glyphsOf, latinWidth } from './sfnt';
+import { averageWidth, glyphsOf } from './sfnt';
 import { charactersOf, LATIN_SLICES, slicesFor } from './slices';
 
 /**
@@ -35,13 +36,22 @@ export async function originalFace(face: FaceId): Promise<Buffer> {
   return cut(renameFont(file, `vx ${face}`, OPEN_FONT_LICENCE), 'all', source.axes);
 }
 
+/** Letters in about the proportion in which running text has them, with the spaces between words. */
+const LATIN = 'aaabcdeeeefghiijklmnnoopqrrssttuvwxyz      ';
+/** The 200 most frequent syllables. On average they are as wide as those of running text. */
+const HANGUL = FREQUENT.ko[0]!.replace(/[^가-힣]/g, '');
+
 export function factsOf(face: FaceId, font: Buffer): FaceFacts {
   const glyphs = glyphsOf(font);
   const family = familyOf(face);
+  const width = (text: string) => +averageWidth(font, text, glyphs).toFixed(4);
   return {
     slices: slicesFor(family, glyphs.keys()),
     latin: LATIN_SLICES.flatMap((s) => charactersOf(family, s)).filter((c) => glyphs.has(c)),
-    width: +latinWidth(font, glyphs).toFixed(4),
+    width: width(LATIN),
+    ...(glyphs.has(HANGUL.codePointAt(0)!) && {
+      korean: { hangul: width(HANGUL), space: width(' ') },
+    }),
     copyright: fontNames(font).get(0) ?? '',
   };
 }

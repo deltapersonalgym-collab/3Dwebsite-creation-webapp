@@ -53,6 +53,19 @@ async function facesOf(page: Page, selector: string): Promise<string[]> {
 }
 const canvas = '[data-testid="preview"] .site-root';
 
+/** Lets the typefaces come late, so that a page is seen without them first. */
+const delayTypefaces = (page: Page) =>
+  page.route('**/*.woff2', async (route) => {
+    await new Promise((done) => setTimeout(done, 700));
+    await route.continue();
+  });
+/** Waits until they are there and the page shows them. */
+const typefacesShown = (page: Page) =>
+  page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+
 test('a typeface: seen in the list, at once on the page, and published with the letters in use', async ({
   page,
   browser,
@@ -166,21 +179,14 @@ test('a typeface: seen in the list, at once on the page, and published with the 
   await trackLayoutShift(context);
   const visitor = await context.newPage();
   const seen = watch(visitor);
-  // Late, so that the page is seen without them first
-  await visitor.route('**/*.woff2', async (route) => {
-    await new Promise((done) => setTimeout(done, 700));
-    await route.continue();
-  });
+  await delayTypefaces(visitor);
   await expect
     .poll(async () => {
       await visitor.goto(url);
       return visitor.getByRole('heading', { level: 1 }).textContent();
     })
     .toBe(heading);
-  await visitor.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  });
+  await typefacesShown(visitor);
   expect(await facesOf(visitor, '.site-root h1')).toEqual(['vx classic-ja-600']);
   expect(await facesOf(visitor, '.site-root p')).toEqual(['vx legible-ja-400']);
   expect(await layoutShift(visitor)).toBeLessThan(0.02);
@@ -197,6 +203,50 @@ test('a typeface: seen in the list, at once on the page, and published with the 
     'cache-control': expect.stringContaining('immutable'),
   });
   await context.close();
+});
+
+test('a published page stays where it is when its typefaces arrive late', async ({
+  browser,
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const { org } = await apiSignUp(request, '遅い回線');
+  const sites = `/api/v1/orgs/${org.id}/sites`;
+  // Hangul is narrower in this typeface than in those of the devices, by up to 14 %
+  for (const [lang, face] of [
+    ['ja', 'calm-ja-700'],
+    ['en', 'calm-la-700'],
+    ['ko', 'clear-ko-700'],
+  ] as const) {
+    const data = { name: 'Lighthouse', lang, template: 'corporate' };
+    const { site } = await (await request.post(sites, { data })).json();
+    const api = new SiteApi(request, org.id, site.id);
+    await api.draft();
+    const typography = { headingFont: 'zen-kaku', bodyFont: 'zen-kaku' };
+    await api.edit([{ op: 'update_theme', changes: { typography } }]);
+    const published = await request.post(`${sites}/${site.id}/publications`, {
+      data: { requestId: `late-typefaces-${lang}`, revisionId: api.head },
+    });
+    expect(published.status(), await published.text()).toBe(202);
+    const { subdomainUrl } = await (
+      await request.get(`${sites}/${site.id}/publish-settings`)
+    ).json();
+    await expect
+      .poll(async () => (await fetchSite(subdomainUrl)).status, { timeout: 30_000 })
+      .toBe(200);
+
+    const context = await browser.newContext({ viewport: page.viewportSize() });
+    await trackLayoutShift(context);
+    const visitor = await context.newPage();
+    await delayTypefaces(visitor);
+    await visitor.goto(subdomainUrl);
+    expect(await facesOf(visitor, '.site-root h1'), lang).toEqual(['device']);
+    await typefacesShown(visitor);
+    expect(await facesOf(visitor, '.site-root h1'), lang).toEqual([face]);
+    expect(await layoutShift(visitor), lang).toBeLessThan(0.02);
+    await context.close();
+  }
 });
 
 test('the templates come in their typefaces, cut to their letters', async ({ page, request }) => {

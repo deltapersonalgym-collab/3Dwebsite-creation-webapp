@@ -2,30 +2,48 @@ import { inflateSync } from 'node:zlib';
 
 interface Rule {
   family: string;
-  file: string;
   weights: [number, number];
   ranges: [number, number][];
+  /** `size-adjust`, and what of a line is above and below the baseline after it, in em. */
+  size: number;
+  above: number;
+  below: number;
 }
 
-/** The rules of a stylesheet that load a file. */
-export function fontRules(css: string): Rule[] {
-  return [...css.matchAll(/@font-face\{(.*?)\}/g)].flatMap(([, body]) => {
-    const value = (name: string) => new RegExp(`(?:^|;)${name}:([^;]*)`).exec(body!)![1]!;
-    const file = /url\((.*?)\)/.exec(body!)?.[1];
-    if (!file) return [];
+const rulesOf = (css: string): (Rule & { src: string })[] =>
+  [...css.matchAll(/@font-face\{(.*?)\}/g)].map(([, body]) => {
+    const value = (name: string) => new RegExp(`(?:^|;)${name}:([^;]*)`).exec(body!)?.[1];
+    const share = (name: string) => parseFloat(value(name) ?? '100') / 100;
+    const size = share('size-adjust');
     return {
-      family: value('font-family'),
-      file,
-      weights: value('font-weight').split(' ').map(Number) as [number, number],
-      ranges: value('unicode-range')
+      family: value('font-family')!,
+      src: value('src')!,
+      weights: value('font-weight')!.split(' ').map(Number) as [number, number],
+      ranges: value('unicode-range')!
         .split(',')
         .map((range) => {
           const [from, to] = range.slice(2).split('-');
           return [parseInt(from!, 16), parseInt(to ?? from!, 16)] as [number, number];
         }),
+      size,
+      above: share('ascent-override') * size,
+      below: share('descent-override') * size,
     };
   });
-}
+
+/** The rules of a stylesheet that load a file. */
+export const fontRules = (css: string): (Rule & { file: string })[] =>
+  rulesOf(css).flatMap(({ src, ...rule }) => {
+    const file = /url\((.*?)\)/.exec(src)?.[1];
+    return file ? { ...rule, file } : [];
+  });
+
+/** The rules that take a typeface of the device, by its names. */
+export const deviceRules = (css: string): (Rule & { names: string[] })[] =>
+  rulesOf(css).flatMap(({ src, ...rule }) => {
+    const names = [...src.matchAll(/local\('(.*?)'\)/g)].map(([, name]) => name!);
+    return names.length ? { ...rule, names } : [];
+  });
 
 /**
  * Which file a browser takes for a letter. It asks the families in the order of `font-family`, takes the

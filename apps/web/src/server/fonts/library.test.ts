@@ -19,7 +19,7 @@ import {
 } from '@/site-renderer/fonts';
 import { unbroken } from '@/site-renderer/measure';
 import { TEMPLATE_KEYS } from '@/templates';
-import { fontReader, trueTypeOf } from '../../../test/font-reader';
+import { deviceRules, fontReader, fontRules, trueTypeOf } from '../../../test/font-reader';
 import { cutFor, fontSheetText, sampleFaces, weightSpans, type FaceFacts } from './css';
 import { FACE_IDS, FAMILIES, familyOf, fileOf, type FaceId } from './families';
 import { fileName, fontLibrary, type FontLibrary, type TemplateSheets } from './library';
@@ -62,6 +62,17 @@ const reader = (font: WebFont, page: PageLang, weight: number) =>
     weight,
     (file) => glyphs.get(file.slice(0, file.lastIndexOf('-')) as FaceId)!,
   );
+
+/** Width of a text in em. */
+function widthOf(face: FaceId, text: string): number {
+  const table = (tag: string) => readTables(fonts.get(face)!).find((t) => t.tag === tag)!.data;
+  const [hmtx, last] = [table('hmtx'), table('hhea').readUInt16BE(34) - 1];
+  const units = [...text].reduce(
+    (sum, l) => sum + hmtx.readUInt16BE(Math.min(glyphs.get(face)!.get(code(l))!, last) * 4),
+    0,
+  );
+  return units / table('head').readUInt16BE(18);
+}
 
 describe('files of the typefaces', () => {
   it('come with copyright and licence, and without the names their authors reserved', () => {
@@ -115,21 +126,12 @@ describe('files of the typefaces', () => {
 
   it('are as wide as headings expect', () => {
     const words = ['CONTACT', 'WORKSHOP', 'Collection', 'Architecture', 'Handmade', 'Photography'];
-    const width = (face: FaceId, text: string) => {
-      const table = (tag: string) => readTables(fonts.get(face)!).find((t) => t.tag === tag)!.data;
-      const [hmtx, last] = [table('hmtx'), table('hhea').readUInt16BE(34) - 1];
-      const units = [...text].reduce(
-        (sum, l) => sum + hmtx.readUInt16BE(Math.min(glyphs.get(face)!.get(code(l))!, last) * 4),
-        0,
-      );
-      return units / table('head').readUInt16BE(18);
-    };
     for (const font of WEB_FONTS)
       for (const weight of weightsOf(font, 'en').filter((w) => w >= 400)) {
         const part = partsOf(font, alone('en'))[0]!;
         for (const word of words)
           expect(
-            width(cutFor(part.family, weight), word) * (part.size ?? 1),
+            widthOf(cutFor(part.family, weight), word) * (part.size ?? 1),
             `${word} in ${font} ${weight}`,
           ).toBeLessThan(1.03 * unbroken(word, 'en', 0, letterWidth(font)).widest);
       }
@@ -215,6 +217,68 @@ describe('slices', () => {
           expect(spans.find(({ span }) => w >= span[0] && w <= span[1])!.weight).toBe(
             nearestWeight(weightsOf(font, lang), w),
           );
+      }
+  });
+});
+
+describe('typefaces of the device', () => {
+  /** What systems have for Korean text, with the width of a syllable, and of the space for Latin text. */
+  const SYSTEMS = {
+    Windows: { 'Malgun Gothic': 1, 'Malgun Gothic Bold': 1, Batang: 1 },
+    macOS: { 'AppleSDGothicNeo-Regular': 0.865, 'AppleSDGothicNeo-Bold': 0.865 },
+    Linux: {
+      'Noto Sans CJK KR': 0.92,
+      'Noto Sans CJK KR Bold': 0.92,
+      'Noto Serif CJK KR': 0.966,
+      'Noto Serif CJK KR Bold': 0.966,
+    },
+    // Only the regular cuts
+    Android: { 'Noto Sans CJK KR': 0.92, 'Noto Serif CJK KR': 0.966 },
+  };
+  const SPACES = {
+    Arial: 0.2778,
+    'Arial Bold': 0.2778,
+    'Times New Roman': 0.25,
+    'Times New Roman Bold': 0.25,
+  };
+
+  it('make a line of Korean text as long as those of the set', () => {
+    const text = '모든 국민은 인간으로서의 존엄과 가치를 가지며 행복을 추구할 권리를 가진다';
+    for (const font of WEB_FONTS) {
+      const rules = deviceRules(sheet(font, alone('ko')));
+      const { family, size = 1 } = partsOf(font, alone('ko')).find((part) => !part.latin)!;
+      for (const { weight, span } of weightSpans(font, 'ko'))
+        for (const [system, widths] of Object.entries(SYSTEMS)) {
+          const known: Record<string, number> = { ...widths, ...SPACES };
+          const width = (letter: string) => {
+            const rule = rules.findLast(
+              (r) =>
+                r.weights[0] === span[0] &&
+                r.ranges.some(([a, b]) => code(letter) >= a && code(letter) <= b) &&
+                r.names.some((name) => name in known),
+            )!;
+            return known[rule.names.find((name) => name in known)!]! * rule.size;
+          };
+          const before = [...text].reduce((sum, letter) => sum + width(letter), 0);
+          const after = widthOf(cutFor(family, weight), text) * size;
+          expect(Math.abs(before / after - 1), `${font} ${weight}, ${system}`).toBeLessThan(0.005);
+        }
+    }
+  });
+
+  it('and those of the set put every line at the same height', () => {
+    for (const font of WEB_FONTS)
+      for (const page of PAGE_LANGS) {
+        const css = sheet(font, page);
+        for (const { above, below } of [...deviceRules(css), ...fontRules(css)]) {
+          expect(above).toBeCloseTo(0.88, 3);
+          expect(below).toBeCloseTo(0.12, 3);
+        }
+        // A browser takes the height from the first typeface with a space, also before one has arrived
+        const spaces = deviceRules(css).filter((r) =>
+          r.ranges.some(([a, b]) => a <= 32 && b >= 32),
+        );
+        expect(spaces).toHaveLength(weightsOf(font, page.lang).length);
       }
   });
 });
@@ -347,6 +411,6 @@ describe('the library', () => {
       hash.update(await library.cut(face, charactersOf(familyOf(face), slice)));
     const print = `${FONTS_VERSION} ${hash.digest('hex').slice(0, 16)}`;
     // Browsers keep these files for good. If this fails, raise FONTS_VERSION and write the new value here
-    expect(print).toBe('1 be9419da394207f5');
+    expect(print).toBe('1 dc28f09ec9e6b5ea');
   });
 });

@@ -15,7 +15,7 @@ import {
   type WebFont,
 } from '@/site-renderer/fonts';
 import type { SceneBlockProps } from '@/site-renderer/scene/SceneBlock';
-import { answersFor, cutFor, fontFace, standIn, weightSpans } from '../fonts/css';
+import { answersFor, cutFor, fontFace, standIns, weightSpans } from '../fonts/css';
 import type { FaceId } from '../fonts/families';
 import type { FontLibrary } from '../fonts/library';
 import type { Ranges } from '../fonts/slices';
@@ -372,9 +372,8 @@ async function fontsOf(
         if (piece.letters.some((c) => piece.first.has(c))) first.add(piece.file.address);
       }
       for (const { face } of needs) authors.add((await library.facts(face)).copyright);
-      const { family, size = 1 } = partsOf(font, page)[0]!;
-      const { width } = await library.facts(cutFor(family, weight));
-      rules.push(standIn(font, page, weight, span, width * size));
+      const facts = partsOf(font, page).map((part) => library.facts(cutFor(part.family, weight)));
+      rules.push(...standIns(font, page, weight, span, await Promise.all(facts)));
     }
     if (authors.size) rules.unshift(licence(authors));
     result.push({ css: rules.join(''), first: [...first] });

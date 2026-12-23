@@ -68,11 +68,8 @@ export function glyphsOf(font: Buffer): Map<number, number> {
   return glyphs;
 }
 
-/** Letters in about the proportion in which running text has them, with the spaces between words. */
-const TEXT = 'aaabcdeeeefghiijklmnnoopqrrssttuvwxyz      ';
-
-/** Average width of a letter in running Latin text, in em. */
-export function latinWidth(font: Buffer, glyphs = glyphsOf(font)): number {
+/** Average width of the letters of a text, in em. */
+export function averageWidth(font: Buffer, text: string, glyphs = glyphsOf(font)): number {
   const [head, hhea, hmtx] = ['head', 'hhea', 'hmtx'].map((tag) => tableOf(font, tag)) as [
     Buffer,
     Buffer,
@@ -81,8 +78,8 @@ export function latinWidth(font: Buffer, glyphs = glyphsOf(font)): number {
   const last = hhea.readUInt16BE(34) - 1;
   const width = (letter: string) =>
     hmtx.readUInt16BE(Math.min(glyphs.get(letter.codePointAt(0)!) ?? 0, last) * 4);
-  const sum = [...TEXT].reduce((s, letter) => s + width(letter), 0);
-  return sum / TEXT.length / head.readUInt16BE(18);
+  const letters = [...text];
+  return letters.reduce((sum, l) => sum + width(l), 0) / letters.length / head.readUInt16BE(18);
 }
 
 const packed = promisify(deflate);

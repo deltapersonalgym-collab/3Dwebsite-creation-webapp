@@ -34,6 +34,8 @@ export interface FaceFacts {
   latin: number[];
   /** Average width of Latin text, in em. */
   width: number;
+  /** The same of Hangul, and of the space between two words, if this is a Korean typeface. */
+  korean?: { hangul: number; space: number };
   /** Who made it, in the words of the file. */
   copyright: string;
 }
@@ -130,15 +132,10 @@ export function weightSpans(
 export const cutFor = (family: FamilyId, weight: number): FaceId =>
   faceId(family, nearestWeight(weightsIn(family), weight));
 
-/**
- * A typeface of the device, stretched to the measures of the Latin family. It stands in until that one
- * has arrived. Nearly every device has Arial and Times New Roman, or fonts with the same widths.
- *
- * It always has the space, and so every line of text finds its place (`ABOVE`) here if it finds it nowhere
- * else: browsers ask the first typeface with a space for it.
- */
-const STAND_INS = {
+/** What the devices have for Latin text. Nearly all have Arial and Times New Roman, or fonts as wide. */
+const LATIN_DEVICES = {
   sans: {
+    space: 0.2778,
     regular: { width: 0.4563, names: ['Arial', 'ArialMT', 'Liberation Sans', 'Roboto'] },
     bold: {
       width: 0.4937,
@@ -146,6 +143,7 @@ const STAND_INS = {
     },
   },
   serif: {
+    space: 0.25,
     regular: {
       width: 0.4172,
       names: ['Times New Roman', 'TimesNewRomanPSMT', 'Liberation Serif', 'Noto Serif'],
@@ -161,22 +159,87 @@ const STAND_INS = {
     },
   },
 };
-export function standIn(
+/**
+ * What Android and Linux, Windows, and macOS and iOS have for Hangul, and how wide a syllable is in it, in
+ * all weights. A device without a serif typeface shows the other one.
+ */
+const KOREAN_DEVICES = {
+  sans: [
+    {
+      width: 0.92,
+      regular: ['Noto Sans CJK KR', 'NotoSansCJKkr-Regular'],
+      bold: ['Noto Sans CJK KR Bold', 'NotoSansCJKkr-Bold'],
+    },
+    {
+      width: 1,
+      regular: ['Malgun Gothic', 'MalgunGothic'],
+      bold: ['Malgun Gothic Bold', 'MalgunGothicBold'],
+    },
+    {
+      width: 0.865,
+      regular: ['Apple SD Gothic Neo Regular', 'AppleSDGothicNeo-Regular'],
+      bold: ['Apple SD Gothic Neo Bold', 'AppleSDGothicNeo-Bold'],
+    },
+  ],
+  serif: [
+    {
+      width: 0.966,
+      regular: ['Noto Serif CJK KR', 'NotoSerifCJKkr-Regular'],
+      bold: ['Noto Serif CJK KR Bold', 'NotoSerifCJKkr-Bold'],
+    },
+    { width: 1, regular: ['Batang'], bold: [] },
+  ],
+};
+const SPACE: Ranges = [[0x20, 0x20]];
+const HANGUL: Ranges = [[0xac00, 0xd7a3]];
+
+/**
+ * Typefaces of the device, stretched to the widths of the set (`facts` of its parts). They stand in until
+ * those have arrived, and the lines of a text are as long then as they were before. Kana and kanji need
+ * nothing: on the devices they are 1 em wide, and nearly so in the sets.
+ *
+ * One of them always has the space, and so every line of text finds its place (`ABOVE`) here if it finds it
+ * nowhere else: browsers ask the first typeface with a space for it.
+ */
+export function standIns(
   font: WebFont,
   page: PageLang,
   weight: number,
   weights: readonly [number, number],
-  width: number,
-): string {
-  const kind = STAND_INS[setOf(font).like === 'mincho' ? 'serif' : 'sans'];
-  const { names, width: own } = kind[weight >= 600 ? 'bold' : 'regular'];
-  return fontFace({
-    family: partName(font, page, 'device'),
-    src: names.map((n) => `local('${n}')`).join(),
-    weights,
-    size: +(width / own).toFixed(4),
-    range: page.lang === 'ko' ? [[0x20, 0x20], ...LATIN.ko] : LATIN[page.lang],
-  });
+  facts: readonly FaceFacts[],
+): string[] {
+  const kind = setOf(font).like === 'mincho' ? 'serif' : 'sans';
+  const cut = weight >= 600 ? 'bold' : 'regular';
+  const sizes = partsOf(font, page).map((part) => part.size ?? 1);
+  /** `wide` is the width in the set, `width` the one on the device. */
+  const rule = (names: readonly string[], wide: number, width: number, range: Ranges) =>
+    fontFace({
+      family: partName(font, page, 'device'),
+      src: names.map((name) => `local('${name}')`).join(),
+      weights,
+      size: +(wide / width).toFixed(4),
+      range,
+    });
+
+  const { space, [cut]: latin } = LATIN_DEVICES[kind];
+  const rules = [rule(latin.names, facts[0]!.width * sizes[0]!, latin.width, LATIN[page.lang])];
+  const own = facts.findIndex((f) => f.korean);
+  if (page.lang === 'ko' && own >= 0) {
+    const korean = facts[own]!.korean!;
+    rules.push(rule(latin.names, korean.space * sizes[own]!, space, SPACE));
+    // A browser asks the last rule first, and the one before it if the device does not have the typeface
+    const devices = [...KOREAN_DEVICES.sans, ...(kind === 'serif' ? KOREAN_DEVICES.serif : [])];
+    for (const { width, regular, bold } of devices)
+      rules.push(
+        rule(
+          cut === 'bold' ? [...bold, ...regular] : regular,
+          korean.hangul * sizes[own]!,
+          width,
+          HANGUL,
+        ),
+      );
+  }
+  return rules;
 }
 
 /** The cuts a stylesheet speaks of. */
@@ -195,19 +258,26 @@ export function fontSheetText(
   facts: (face: FaceId) => FaceFacts,
   address: (face: FaceId, slice: SliceId) => string,
 ): string {
-  const rules: string[] = [];
+  const parts = partsOf(font, page);
+  const rules = weightSpans(font, page.lang).flatMap(({ weight, span }) =>
+    standIns(
+      font,
+      page,
+      weight,
+      span,
+      parts.map((part) => facts(cutFor(part.family, weight))),
+    ),
+  );
   const taken = new Set<number>();
-  for (const [i, part] of partsOf(font, page).entries()) {
+  for (const [i, part] of parts.entries()) {
     const latin = (face: FaceId) =>
       facts(face).latin.filter((c) => !taken.has(c) && answersFor(part, page, c));
     const cuts = weightSpans(font, page.lang).map((w) => ({
       ...w,
       face: cutFor(part.family, w.weight),
     }));
-    for (const { weight, span, face } of cuts) {
-      const { slices, width } = facts(face);
-      if (i === 0) rules.push(standIn(font, page, weight, span, width * (part.size ?? 1)));
-      for (const slice of part.latin ? LATIN_SLICES : slices) {
+    for (const { span, face } of cuts)
+      for (const slice of part.latin ? LATIN_SLICES : facts(face).slices) {
         const range = LATIN_SLICES.includes(slice)
           ? rangesOf(latin(face).filter((c) => sliceOf(part.family, c) === slice))
           : without(rangeOf(part.family, slice), leftOut(part, page));
@@ -222,7 +292,6 @@ export function fontSheetText(
             }),
           );
       }
-    }
     for (const { face } of cuts) for (const c of latin(face)) taken.add(c);
   }
   return rules.join('\n');
