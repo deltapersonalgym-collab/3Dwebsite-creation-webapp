@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { Notice } from '@/components/Notice';
-import { Skeleton } from '@/components/Skeleton';
+import { useData, Waiting } from '@/components/useData';
 import { formatDateTime } from '@/i18n/format';
 import { UI_LOCALE_LABELS, type UiLocale } from '@/i18n/locales';
 import { apiFetch, ApiError } from '@/lib/api-client';
@@ -34,44 +35,30 @@ const message = (e: unknown) =>
 
 export function OpsInquiriesClient() {
   // The mail about a new inquiry links to it. It may have another status by now
-  const [linked, setLinked] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter | null>(null);
-  const [list, setList] = useState<{ inquiries: Inquiry[]; counts: Record<string, number> } | null>(
-    null,
+  const linked = useSearchParams().get('inquiry');
+  const [filter, setFilter] = useState<Filter>(linked ? 'all' : 'new');
+  const list = useData<{ inquiries: Inquiry[]; counts: Record<string, number> }>(
+    `/api/v1/ops/inquiries?status=${filter}`,
   );
+  const inquiries = list.failed ? null : list.data?.inquiries;
   const [deleting, setDeleting] = useState<Inquiry | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrolled = useRef(false);
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('inquiry');
-    setLinked(id);
-    setFilter(id ? 'all' : 'new');
-  }, []);
-  const load = useCallback(async (f: Filter) => {
-    try {
-      setList(await apiFetch(`/api/v1/ops/inquiries?status=${f}`));
-      setError(null);
-    } catch (e) {
-      setError(message(e));
-    }
-  }, []);
-  useEffect(() => {
-    if (filter) void load(filter);
-  }, [filter, load]);
-  useEffect(() => {
-    if (!list || !linked || scrolled.current) return;
+    if (!inquiries || !linked || scrolled.current) return;
     scrolled.current = true;
     document.getElementById(`inquiry-${linked}`)?.scrollIntoView();
-  }, [list, linked]);
+  }, [inquiries, linked]);
 
   async function act(run: () => Promise<unknown>) {
     setBusy(true);
+    setError(null);
     try {
       await run();
-      await load(filter ?? 'new');
       setDeleting(null);
+      await list.reload();
     } catch (e) {
       setError(message(e));
     } finally {
@@ -85,14 +72,16 @@ export function OpsInquiriesClient() {
         {FILTERS.map((f) => (
           <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
             {f === 'all' ? 'すべて' : STATUS[f].label}
-            {f !== 'all' && list && <span className="adm-tabs__count">{list.counts[f] ?? 0}</span>}
+            {f !== 'all' && list.data && (
+              <span className="adm-tabs__count">{list.data.counts[f] ?? 0}</span>
+            )}
           </button>
         ))}
       </div>
       {error && !deleting && <Notice kind="error">{error}</Notice>}
-      {!list && !error && <Skeleton label="読み込み中" tall />}
-      {list?.inquiries.length === 0 && <p className="adm-empty">該当する相談はありません</p>}
-      {list?.inquiries.map((i) => (
+      {!inquiries && <Waiting on={[list]} tall />}
+      {inquiries?.length === 0 && <p className="adm-empty">該当する相談はありません</p>}
+      {inquiries?.map((i) => (
         <article
           key={i.id}
           id={`inquiry-${i.id}`}

@@ -509,7 +509,6 @@ export const org = defineMessages({
     },
     support: {
       title: '問い合わせ',
-      loadFailed: '読み込めませんでした',
       back: '一覧に戻る',
       received: '{date}に受付',
       reply: '返信',
@@ -1081,7 +1080,6 @@ export const org = defineMessages({
     },
     support: {
       title: 'Support',
-      loadFailed: 'Could not load',
       back: 'Back to all requests',
       received: 'Received {date}',
       reply: 'Reply',
@@ -1648,7 +1646,6 @@ export const org = defineMessages({
     },
     support: {
       title: '문의',
-      loadFailed: '불러오지 못했습니다',
       back: '목록으로 돌아가기',
       received: '{date} 접수',
       reply: '답장',

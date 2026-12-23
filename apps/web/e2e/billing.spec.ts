@@ -998,6 +998,59 @@ test('Enterprise の相談：契約の画面から送り、運営者が読んで
   }
 });
 
+/** Requests to `path` arrive. The answers of the next ones get lost on the way, as many as the test asks for */
+async function loseAnswers(page: Page, path: string) {
+  let left = 0;
+  await page.route(path, async (route) => {
+    if (left === 0) return route.continue();
+    left -= 1;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  return (count: number) => {
+    left = count;
+  };
+}
+const lostConnection = (page: Page) =>
+  page.getByRole('alert').filter({ hasText: '通信できませんでした' });
+
+test('Enterprise の相談：返事が途切れても同じ内容は1件のまま、直した内容は別に届く', async ({
+  page,
+}) => {
+  test.skip(test.info().project.name !== 'desktop', '画面幅の確認は別の試験');
+  // 相談は、1つのアドレスから1時間に5件まで
+  await page.setExtraHTTPHeaders({ 'x-forwarded-for': '203.0.113.54' });
+  const lose = await loseAnswers(page, '**/api/v1/sales/inquiries');
+  const company = `送り直す会社 ${rand()}`;
+  await page.goto('/ja/enterprise');
+  await page.getByLabel('会社名・団体名').fill(company);
+  await page.getByLabel('お名前').fill('試験 花子');
+  await page.getByLabel('メールアドレス').fill('old@example.com');
+  await page.getByLabel('相談の内容').fill('見積もりをお願いします。');
+  const send = page.getByRole('button', { name: '相談を送る' });
+  lose(2);
+  for (let i = 0; i < 2; i += 1) {
+    const answer = page.waitForEvent('requestfailed');
+    await send.click();
+    await answer;
+    await expect(send).toBeEnabled();
+    await expect(lostConnection(page)).toBeVisible();
+  }
+  // 返信先の誤りに気づいて直した
+  await page.getByLabel('メールアドレス').fill('new@example.com');
+  await send.click();
+  await expect(page.getByRole('status')).toContainText('返信はnew@example.comに送ります');
+  const rows = await withE2eDb(
+    async (c) =>
+      (
+        await c.query('select email from sales_inquiries where company = $1 order by created_at', [
+          company,
+        ])
+      ).rows as { email: string }[],
+  );
+  expect(rows.map((r) => r.email)).toEqual(['old@example.com', 'new@example.com']);
+});
+
 test('決済サービスの準備：配布する管理コマンドが、--apply までは何も書き込まず、2回目は何も変えない', () => {
   test.skip(test.info().project.name !== 'desktop', '画面のない試験は1回だけ');
   const plan = adminCli(['billing', 'setup']);
@@ -1041,6 +1094,11 @@ test('問い合わせ：顧客の問い合わせに運営が返信し、顧客�
       ).rows[0].n,
   );
   expect(count).toBe(1);
+  // ブラウザーの「戻る」は一覧へ。一覧から同じ問い合わせを開ける
+  await page.goBack();
+  await page.getByRole('link', { name: subject }).click();
+  await expect(page).toHaveURL((u) => u.searchParams.get('ticket') === ticketId);
+  await expect(page.getByRole('heading', { name: subject })).toBeVisible();
 
   const op = await account(playwright, baseURL!, `運営 ${rand()}`);
   adminCli(['operator', 'grant', op.email]);
@@ -1057,6 +1115,15 @@ test('問い合わせ：顧客の問い合わせに運営が返信し、顧客�
     await expect(ops.getByText('宛名は請求書の画面から変更できます。')).toBeVisible();
     await expect(ops.getByText('返信済み', { exact: true })).toBeVisible();
     await snap(ops, 'm08-ops-support', { fullPage: true });
+    // 「戻る」は一覧へ。返信したので「対応待ち」には残らない
+    await ops.goBack();
+    await expect(ops.getByRole('button', { name: '対応待ち' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(ops.getByRole('link', { name: subject })).toHaveCount(0);
+    await ops.getByRole('button', { name: '返信済み' }).click();
+    await expect(ops.getByRole('link', { name: subject })).toBeVisible();
   } finally {
     await ctx.close();
   }
@@ -1078,6 +1145,22 @@ test('問い合わせ：顧客の問い合わせに運営が返信し、顧客�
   );
   expect(mail).toHaveLength(1);
   expect(mail[0].body_text).toContain('宛名は請求書の画面から変更できます。');
+
+  // 顧客の返信の返事が途切れた。書き直して送ると、書き直した方も届く
+  const answer = page.getByRole('textbox');
+  const lose = await loseAnswers(page, '**/support/tickets/*/messages');
+  await answer.fill('ありがとうございます。');
+  lose(1);
+  await page.getByRole('button', { name: '送信する' }).click();
+  await expect(lostConnection(page)).toBeVisible();
+  await expect(answer).toHaveValue('ありがとうございます。');
+  await answer.fill('ありがとうございます。変更できました。');
+  await page.getByRole('button', { name: '送信する' }).click();
+  await expect(page.locator('.support__msg').last()).toHaveText(
+    'ありがとうございます。変更できました。',
+  );
+  await expect(page.locator('.support__msg')).toHaveCount(4);
+  await expect(answer).toHaveValue('');
 });
 
 test('退会：消えるもの・残るものを示し、パスワードで確認する。以後はログインできない', async ({

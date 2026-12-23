@@ -5,6 +5,7 @@ import { Icon } from '@/components/Icon';
 import { useFormat, useLocale, useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import { RequestIds } from '@/lib/request-ids';
 import { useDoc, useStudio } from '../context';
 import { scopeFor } from '../model';
 import { SeePlans } from '../SeePlans';
@@ -58,7 +59,6 @@ const PLAN_ERROR: Record<NonNullable<Usage['blocked']>, string | null> = {
 
 const isActive = (r: AiRun | null): r is AiRun & { status: 'queued' | 'running' } =>
   !!r && (r.status === 'queued' || r.status === 'running');
-const newRequestId = () => `req_${crypto.randomUUID()}`;
 
 /**
  * Asks the AI for a first draft of the whole site or for a change to it. The server checks the result
@@ -81,8 +81,8 @@ export function AiPanel() {
   const [usage, setUsage] = useState<Usage | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The same request keeps its ID when it is sent again after a lost connection, so it runs once
-  const requestId = useRef(newRequestId());
+  // The same request that is sent again after a lost connection runs once
+  const [requestIds] = useState(() => new RequestIds());
   const settled = useRef<string | null>(null);
 
   const loadUsage = useCallback(
@@ -141,12 +141,12 @@ export function AiPanel() {
       const r = await request<{ run: AiRun }>('site', '/ai/runs', {
         body: {
           ...body,
-          requestId: requestId.current,
+          requestId: requestIds.idFor(body),
           baseRevisionId: store.get().head.id,
           responseLocale: locale,
         },
       });
-      requestId.current = newRequestId();
+      requestIds.done();
       settled.current = null;
       setRun(r.run);
       setAnswer('');
@@ -159,7 +159,7 @@ export function AiPanel() {
             .then((r) => setRun(r.run))
             .catch(() => undefined);
       }
-      if (!(e instanceof ApiError && e.code === 'network')) requestId.current = newRequestId();
+      if (!(e instanceof ApiError && e.code === 'network')) requestIds.done();
       if (!s.offer(e)) setError(e instanceof ApiError ? e.message : t('editor.ai.error.send'));
       return false;
     } finally {

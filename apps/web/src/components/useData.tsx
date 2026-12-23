@@ -21,11 +21,15 @@ export function useData<T>(source: string | (() => Promise<T>)): Data<T> {
   const latest = useRef(0);
   const reload = useCallback(async () => {
     const turn = ++latest.current;
-    const next = await (typeof source === 'string' ? apiFetch<T>(source) : source());
-    // An answer that comes after a later one is out of date
-    if (turn !== latest.current) return;
-    set(next);
-    setFailed(null);
+    try {
+      const next = await (typeof source === 'string' ? apiFetch<T>(source) : source());
+      // What comes after a later question is out of date, an answer as well as a failure
+      if (turn !== latest.current) return;
+      set(next);
+      setFailed(null);
+    } catch (e) {
+      if (turn === latest.current) throw e;
+    }
   }, [source]);
   useEffect(() => {
     reload().catch(setFailed);

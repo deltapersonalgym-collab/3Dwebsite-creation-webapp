@@ -1,9 +1,12 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Notice } from '@/components/Notice';
+import { SamePageLink } from '@/components/SamePageLink';
 import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { Skeleton } from '@/components/Skeleton';
+import { useData, Waiting } from '@/components/useData';
 import { formatStorage } from '@/i18n/format';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
@@ -121,7 +124,7 @@ const amount = (n: number, c: string) =>
     ? `${n.toLocaleString('ja-JP')} ${c.toUpperCase()}`
     : `${(n / 100).toLocaleString('ja-JP')} ${c.toUpperCase()}`;
 
-function CustomerDetail({ orgId, ai, onBack }: { orgId: string; ai: boolean; onBack: () => void }) {
+function CustomerDetail({ orgId, ai }: { orgId: string; ai: boolean }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -163,9 +166,9 @@ function CustomerDetail({ orgId, ai, onBack }: { orgId: string; ai: boolean; onB
 
   return (
     <>
-      <button className="adm-link adm-back" onClick={onBack}>
+      <SamePageLink className="adm-link adm-back" href="/ops/customers">
         一覧に戻る
-      </button>
+      </SamePageLink>
       {error && <Notice kind="error">{error}</Notice>}
       {result && <Notice kind="ok">{result}</Notice>}
       {!detail && <h1 className="adm-h1">顧客管理</h1>}
@@ -363,36 +366,16 @@ function CustomerDetail({ orgId, ai, onBack }: { orgId: string; ai: boolean; onB
 
 /** @param ai The product has AI, so what it costs is shown */
 export function OpsCustomersClient({ ai }: { ai: boolean }) {
+  // The address says which customer is open
+  const selected = useSearchParams().get('org');
   const [q, setQ] = useState('');
-  const [rows, setRows] = useState<CustomerRow[] | null>(null);
-  const [managed, setManaged] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const list = useData<{ managed: boolean; customers: CustomerRow[] }>(
+    `/api/v1/ops/customers?q=${encodeURIComponent(query)}`,
+  );
+  if (selected) return <CustomerDetail key={selected} orgId={selected} ai={ai} />;
 
-  const search = useCallback(async (query: string) => {
-    setError(null);
-    try {
-      const r = await apiFetch<{ managed: boolean; customers: CustomerRow[] }>(
-        `/api/v1/ops/customers?q=${encodeURIComponent(query)}`,
-      );
-      setRows(r.customers);
-      setManaged(r.managed);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '読み込めませんでした');
-    }
-  }, []);
-  useEffect(() => {
-    const org = new URLSearchParams(window.location.search).get('org');
-    if (org) setSelected(org);
-    void search('');
-  }, [search]);
-
-  const select = (id: string | null) => {
-    setSelected(id);
-    window.history.replaceState(null, '', id ? `/ops/customers?org=${id}` : '/ops/customers');
-  };
-
-  if (selected) return <CustomerDetail orgId={selected} ai={ai} onBack={() => select(null)} />;
+  const rows = list.failed ? null : list.data?.customers;
 
   return (
     <>
@@ -402,7 +385,8 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
           <p className="adm-muted">
             個別の契約は、管理コマンド（<code>plan grant</code>・<code>plan revoke</code>
             ）で付与・取り消しします。
-            {!managed && 'この環境は決済サービスを使っていないため、契約を管理しません。'}
+            {list.data?.managed === false &&
+              'この環境は決済サービスを使っていないため、契約を管理しません。'}
           </p>
         </div>
         <form
@@ -410,7 +394,7 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
           role="search"
           onSubmit={(e) => {
             e.preventDefault();
-            void search(q);
+            setQuery(q);
           }}
         >
           <input
@@ -424,8 +408,7 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
           <button className="adm-btn">探す</button>
         </form>
       </div>
-      {error && <Notice kind="error">{error}</Notice>}
-      {!rows && !error && <Skeleton label="読み込み中" rows={8} tall />}
+      {!rows && <Waiting on={[list]} rows={8} tall />}
       {rows?.length === 0 && <p className="adm-empty">該当する組織はありません</p>}
       {!!rows?.length && (
         <table className="adm-table adm-table--stack">
@@ -443,15 +426,7 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
             {rows.map((c) => (
               <tr key={c.id} data-testid={`customer-${c.slug}`}>
                 <td>
-                  <a
-                    href={`/ops/customers?org=${c.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      select(c.id);
-                    }}
-                  >
-                    {c.name}
-                  </a>
+                  <SamePageLink href={`/ops/customers?org=${c.id}`}>{c.name}</SamePageLink>
                   <span className="adm-sub">{c.slug}</span>
                 </td>
                 <td data-label="プラン">

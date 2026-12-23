@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import { RequestIds } from '@/lib/request-ids';
 import type { textsOf } from '../texts';
 
 type Words = Omit<ReturnType<typeof textsOf>['enterprise']['form'], 'use'>;
@@ -21,22 +22,22 @@ export function InquiryForm({
   /** What happens to the data */
   children: ReactNode;
 }) {
-  // One ID for this form: a second click or a retry after a lost answer stays one inquiry
-  const [requestId] = useState(() => `inq_${crypto.randomUUID().replace(/-/g, '')}`);
+  // A second click or a retry after a lost answer stays one inquiry
+  const [requestIds] = useState(() => new RequestIds('inq'));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
 
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const data = new FormData(e.currentTarget);
+    const inquiry = Object.fromEntries(new FormData(e.currentTarget));
     setPending(true);
     setError(null);
     try {
       await apiFetch('/api/v1/sales/inquiries', {
-        body: { ...Object.fromEntries(data), requestId },
+        body: { ...inquiry, requestId: requestIds.idFor(inquiry) },
       });
-      setSentTo(String(data.get('email')));
+      setSentTo(String(inquiry.email));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : w.failed);
     } finally {
