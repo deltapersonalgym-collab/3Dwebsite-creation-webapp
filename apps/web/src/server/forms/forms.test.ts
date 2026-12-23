@@ -206,6 +206,9 @@ async function configure(opts: { emails?: string[]; webhook?: boolean; document?
 /** What the link in the mails to an address carries */
 const tokenOf = (addressId: string, orgId = owner.ctx.orgId) =>
   new URL(addressLink(orgId, addressId)).searchParams.get('token')!;
+/** With another signature for certain. The last letter of one also holds bits that do not count. */
+const forged = (token: string) =>
+  token.replace(/\.(.)/, (_, first: string) => (first === 'A' ? '.B' : '.A'));
 
 async function mailsTo(email: string, kind: string) {
   return db
@@ -437,7 +440,7 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
       e: Math.floor(Date.now() / 1000) - 1,
     });
     expect((await get(`/_m/d/${expired}`)).status).toBe(410);
-    expect((await get(`/_m/d/${valid.slice(0, -2)}xx`)).status).toBe(404);
+    expect((await get(`/_m/d/${forged(valid)}`)).status).toBe(404);
     expect((await get('/_m/d/%zz')).status).toBe(404);
     const otherPurpose = signToken('share', { s: sub!.id, a: docId, v: 1, e: 9e9 });
     expect((await get(`/_m/d/${otherPurpose}`)).status).toBe(404);
@@ -1103,7 +1106,7 @@ describe('addresses that are told about messages', () => {
     const other = await createOwner(db, { orgName: '別の組織' });
     expect(await openAddress(db, tokenOf(id, other.ctx.orgId))).toBeNull();
     expect(await answerAddress(db, tokenOf(id, other.ctx.orgId), true, 'ja')).toBeNull();
-    expect(await openAddress(db, `${tokenOf(id).slice(0, -2)}xx`)).toBeNull();
+    expect(await openAddress(db, forged(tokenOf(id)))).toBeNull();
     expect(await openAddress(db, signToken('share', { o: owner.ctx.orgId, i: id }))).toBeNull();
     const editor: OrgContext = { ...owner.ctx, role: 'editor' };
     for (const attempt of [
