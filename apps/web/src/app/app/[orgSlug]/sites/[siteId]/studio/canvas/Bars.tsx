@@ -98,6 +98,7 @@ function More() {
   const t = useT();
   const menu = useSelectionMenu();
   const name = useSelectionName();
+  if (!menu.length) return null;
   return (
     <MenuButton
       label={t('panels.layers.menu', { name: name.label })}

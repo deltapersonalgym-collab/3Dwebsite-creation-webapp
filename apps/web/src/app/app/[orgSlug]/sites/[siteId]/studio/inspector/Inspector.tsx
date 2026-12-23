@@ -173,6 +173,7 @@ export function useSelectionName(): Name {
 const pageLabel = (page: Page) => page.title;
 
 /** What can be done with the selection as a whole. The same list beside the canvas and on it. */
+/** Empty where nothing can be done with the part as a whole, as with the heading of a page. */
 export function useSelectionMenu(): MenuItem[] {
   const t = useT();
   const act = useActions();
@@ -228,7 +229,7 @@ export function useSelectionMenu(): MenuItem[] {
       disabled: !act.canRemoveElement(sectionId, path),
       run: () => act.removeElement(sectionId, path, name.label),
     };
-    if (!entry) return [remove];
+    if (!entry) return remove.disabled ? [] : [remove];
     return [
       { label: t('panels.layers.duplicate'), run: () => act.duplicateEntry(sectionId, path) },
       {

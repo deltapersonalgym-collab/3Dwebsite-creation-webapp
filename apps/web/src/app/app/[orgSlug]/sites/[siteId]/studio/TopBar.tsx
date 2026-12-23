@@ -117,6 +117,10 @@ function Home() {
   );
 }
 
+/** Phones and tablets with fingers alone have none. The menu is only filled in the browser. */
+const hasKeyboard = () =>
+  typeof window !== 'undefined' && window.matchMedia('(any-pointer: fine)').matches;
+
 function SiteMenu() {
   const t = useT();
   const s = useStudio();
@@ -156,9 +160,9 @@ function SiteMenu() {
         ['assets', 'canvas.menu.assets'],
       ] as const
     ).map(([to, key]): MenuItem => ({ label: t(key), ...place(to) })),
-    'line',
     ...(setLocale
       ? [
+          'line' as const,
           ...UI_LOCALES.map(
             (l): MenuItem => ({
               label: UI_LOCALE_LABELS[l],
@@ -166,10 +170,14 @@ function SiteMenu() {
               run: () => void setLocale(l),
             }),
           ),
-          'line' as const,
         ]
       : []),
-    { label: t('canvas.menu.keys'), hint: '?', run: () => s.openPanel('keys') },
+    ...(hasKeyboard()
+      ? [
+          'line' as const,
+          { label: t('canvas.menu.keys'), hint: '?', run: () => s.openPanel('keys') },
+        ]
+      : []),
     ...(legal
       ? [
           'line' as const,

@@ -86,4 +86,9 @@
   .vx-account {
     --control: 44px;
   }
+  /* The button is larger than its cross: the cross stays on the line of the title */
+  .vx-account__close {
+    top: 9px;
+    right: 9px;
+  }
 }
