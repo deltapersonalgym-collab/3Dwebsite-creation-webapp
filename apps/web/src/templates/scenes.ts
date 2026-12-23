@@ -107,12 +107,12 @@ export function app(say: Say): SceneDraft {
     stage: { shadow: 'contact', backdrop: 'spot', glow: '#f7f7f4', level: -1.5 },
     objects: [
       put('phone', [0.32, 0.02, 0.5], 1.12, {
-        name: say(['手前のスマホ', 'Front phone', '앞쪽 휴대폰']),
+        name: say(['手前のスマホ', 'Front phone', '앞쪽 스마트폰']),
         turn: [-4, -24, 5],
         move: float(0.8, 0.7),
       }),
       put('phone', [-0.72, -0.12, -0.7], 1, {
-        name: say(['奥のスマホ', 'Back phone', '뒤쪽 휴대폰']),
+        name: say(['奥のスマホ', 'Back phone', '뒤쪽 스마트폰']),
         turn: [-4, 26, -5],
         as: ['satin', '#d6d6d3'],
         move: float(0.7, 0.8),

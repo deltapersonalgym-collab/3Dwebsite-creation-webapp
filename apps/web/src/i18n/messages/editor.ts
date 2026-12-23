@@ -212,7 +212,7 @@ export const editor = defineMessages({
       failed: 'AI processing failed',
       draftUnchanged: 'Your draft was not changed.',
       retry: 'Try again',
-      cancelled: 'Cancelled. Your draft was not changed.',
+      cancelled: 'Canceled. Your draft was not changed.',
       recent: 'Recent requests',
       recentList: 'Recent AI requests',
       error: {

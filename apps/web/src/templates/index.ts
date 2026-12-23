@@ -713,7 +713,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
           alt([
             '黒い結び目の立体と、それを囲む金属の輪',
             'A black knot inside a metal ring',
-            '검은 매듭 모양의 입체와 그것을 감싼 금속 고리',
+            '검은 매듭 모양의 조형물과 그것을 감싼 금속 고리',
           ]),
         ),
         sections: [

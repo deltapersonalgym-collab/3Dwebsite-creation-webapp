@@ -357,7 +357,7 @@ export const canvas = defineMessages({
       move: '이동',
       turn: '회전',
       size: '크기',
-      sceneHint: '드래그하면 방향, Shift를 누르면 위치, {mod}를 누르고 스크롤하면 거리',
+      sceneHint: '드래그하면 방향, Shift를 누르면 위치, {mod} 키를 누르고 스크롤하면 거리',
       sceneHintTouch: '한 손가락으로 방향, 두 손가락으로 위치와 거리를 바꿉니다',
       objectHint: {
         move: '잡아서 움직입니다. 빈 곳을 드래그하면 보는 방향만 바뀝니다.',

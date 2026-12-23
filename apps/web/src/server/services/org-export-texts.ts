@@ -65,7 +65,7 @@ const TEXTS: Record<UiLocale, Texts> = {
       `ZIP ${n}개 중 첫 번째 파일입니다. 모든 파일과 각 파일이 들어 있는 ZIP의 번호는 목록(manifest.json)에 있습니다.`,
     files: {
       'organization.json': '조직, 멤버, 대기 중인 초대, 계약 상태',
-      'sites/<site>/site.json': '사이트 설정, 자체 도메인, 공개 기록',
+      'sites/<site>/site.json': '사이트 설정, 커스텀 도메인, 공개 기록',
       'sites/<site>/revisions/': '각 버전의 설계 데이터(JSON). 목록은 revisions.json',
       'sites/<site>/business-facts.json': '사업 정보',
       'sites/<site>/reviews.json': '공개 승인 기록',

@@ -167,7 +167,11 @@ function Card({
   const still = useStill(work, url);
 
   const create = async () => {
-    if (full) return void onLimit(full);
+    if (full) {
+      // Whoever goes to the plans comes back to the name that was typed
+      noteProgress(orgId, work.id, { name, uploaded });
+      return void onLimit(full);
+    }
     setError(null);
     setPending({ number: 0, all: 0 });
     try {

@@ -1,3 +1,4 @@
+import { withParticles } from '@/i18n/format';
 import { INTL_LOCALE, type UiLocale } from '@/i18n/locales';
 import { hasAi } from '../config';
 import type { MailText } from './templates';
@@ -74,7 +75,7 @@ export const BILLING_MAILS = {
     ko: (m) => ({
       subject: '요금제를 변경했습니다',
       lines: [
-        `“${m.org}”의 요금제를 ${m.from}에서 ${m.to}로 변경했습니다.`,
+        withParticles(`“${m.org}”의 요금제를 ${m.from}에서 ${m.to}(으)로 변경했습니다.`),
         m.prorated && '차액은 남은 기간에 맞춰 일할 계산했습니다.',
         `요금제·결제: ${m.url}`,
       ],
@@ -101,7 +102,9 @@ export const BILLING_MAILS = {
     ko: (m) => ({
       subject: '요금제 변경을 예약했습니다',
       lines: [
-        `“${m.org}”의 요금제는 ${m.date(m.at)}에 ${m.from}에서 ${m.to}로 바뀝니다.`,
+        withParticles(
+          `“${m.org}”의 요금제는 ${m.date(m.at)}에 ${m.from}에서 ${m.to}(으)로 바뀝니다.`,
+        ),
         `그때까지는 ${m.from} 그대로 사용할 수 있고, 예약만으로 청구되는 금액은 없습니다.`,
         `예약은 “요금제·결제”에서 취소할 수 있습니다: ${m.url}`,
       ],
@@ -126,7 +129,9 @@ export const BILLING_MAILS = {
     ko: (m) => ({
       subject: '요금제 변경 예약을 취소했습니다',
       lines: [
-        `“${m.org}”의 요금제 변경 예약을 취소했습니다. ${m.plan}가 그대로 이어집니다.`,
+        withParticles(
+          `“${m.org}”의 요금제 변경 예약을 취소했습니다. ${m.plan}이(가) 그대로 이어집니다.`,
+        ),
         `요금제·결제: ${m.url}`,
       ],
     }),
@@ -340,7 +345,7 @@ export const BILLING_MAILS = {
       lines: [
         `“${m.org}”에서 같은 계약이 중복 신청되어 나중에 접수된 신청을 취소했습니다.`,
         m.refunded > 0 &&
-          `결제하신 ${m.yen(m.refunded)}은 환불 처리했습니다(카드사에 따라 반영까지 며칠이 걸릴 수 있습니다).`,
+          `결제하신 금액(${m.yen(m.refunded)})은 환불 처리했습니다(카드사에 따라 반영까지 며칠이 걸릴 수 있습니다).`,
         '현재 계약은 그대로 이어집니다.',
       ],
     }),
