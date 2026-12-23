@@ -101,7 +101,7 @@ Fly.io へは、GitHub の **Actions** がこの順序で配備する。はじ�
 - **Deploy** のチェックを外すと、イメージを写すだけで配備しない。
 - 最後に、`/api/health` がその SHA と `status: ok` を返すことまで確かめる。
 - 必要なもの：GitHub の環境（`staging`・`production`）ごとに、秘密 `FLY_API_TOKEN` と変数 `APP_BASE_URL`。
-- 大きさ・台数・秘密ではない設定は `infra/fly/fly.production.toml`・`fly.staging.toml`。地域は、データベースと同じシンガポール（`sin`。[データベース](DATABASE.md) 2章）。
+- 大きさと秘密ではない設定は `infra/fly/fly.production.toml`・`fly.staging.toml`。台数はファイルに書けないので、最初の配備の後に `fly scale count` で決め、`fly status` で確かめる（[公開の手順](LAUNCH.md) 11章。本番は web 2台と worker 1台）。地域は、データベースと同じシンガポール（`sin`。[データベース](DATABASE.md) 2章）。
 - 鍵などを変えるときは、変える行だけを書いたファイルを `fly secrets import -a <アプリ> < <ファイル>` で送る。動いている版がその値で起動し直す。
 
 ### ステージング相当のローカル確認（配備先がなくても同じイメージを検証する）
