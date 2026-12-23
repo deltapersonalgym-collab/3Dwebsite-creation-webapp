@@ -25,7 +25,7 @@ import {
   type SearchMetrics,
 } from '../insights/proposals';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 import { isUuid, liveManifest, loadDocument } from './publications';
 import {
   ensureSearchFresh,
@@ -152,7 +152,7 @@ export async function getInsights(
       )
       .groupBy(formDeliveries.status, emailOutbox.status);
     const conn = await loadConnection(tx, siteId);
-    await ensureSearchFresh(tx, ctx.orgId, conn);
+    if (!site.archivedAt) await ensureSearchFresh(tx, ctx.orgId, conn);
     const searchRows =
       conn?.status === 'connected'
         ? await tx
@@ -329,14 +329,8 @@ export async function updateAnalyticsSettings(
 ): Promise<AnalyticsSettings> {
   requirePermission(ctx, 'analytics.manage');
   const { mode } = SettingsInput.parse(raw);
-  if (!isUuid(siteId)) throw notFound('サイト');
   return inOrg(ctx, async (tx) => {
-    const [site] = await tx
-      .select()
-      .from(sites)
-      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-      .for('update');
-    if (!site) throw notFound('サイト');
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: mode === 'off' });
     const before = site.analyticsSettings;
     const now = new Date().toISOString();
     const settings: AnalyticsSettings = {

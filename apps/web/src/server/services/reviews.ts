@@ -12,7 +12,7 @@
  *   変わったら、その承認では戻せない。承認は1回だけ使える。承認が任意の組織では、公開の権限で直ちに戻せる。
  */
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
-import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { can, ROLE_PERMISSIONS } from '../authz';
 import { getConfig } from '../config';
@@ -35,7 +35,7 @@ import { queueEmail } from '../mail';
 import { memberMail, type Reader } from '../mail/members';
 import type { MailText } from '../mail/templates';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 import {
   candidateContributors,
   contributorNames,
@@ -105,18 +105,6 @@ const DecideInput = z
     message: rule('reject_reason_missing'),
     path: ['note'],
   });
-
-async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-    .for('update');
-  if (!site) throw notFound('サイト');
-  if (site.archivedAt) throw refusal(409, 'site_archived');
-  return site;
-}
 
 async function userEmail(tx: Tx, userId: string) {
   const [u] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId));
@@ -929,7 +917,7 @@ export async function withdrawReview(
   requirePermission(ctx, 'site.view');
   if (!isUuid(reviewId)) throw notFound('承認の依頼');
   return inOrg(ctx, async (tx) => {
-    await lockSite(tx, ctx, siteId);
+    await lockSite(tx, ctx, siteId, { evenArchived: true });
     const [review] = await tx
       .select()
       .from(siteReviews)
@@ -954,12 +942,17 @@ export async function withdrawReview(
   });
 }
 
+/** What somebody can decide about now. Requests for an archived site wait until it is restored */
+const waitingIn = (orgId: string) =>
+  and(eq(siteReviews.orgId, orgId), eq(siteReviews.status, 'pending'), isNull(sites.archivedAt));
+
 /** 組織の承認待ちの件数（管理メニューの表示） */
 export async function countPendingReviews(tx: Tx, orgId: string): Promise<number> {
   const [row] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(siteReviews)
-    .where(and(eq(siteReviews.orgId, orgId), eq(siteReviews.status, 'pending')));
+    .innerJoin(sites, eq(sites.id, siteReviews.siteId))
+    .where(waitingIn(orgId));
   return row?.n ?? 0;
 }
 
@@ -971,7 +964,7 @@ export async function listPendingReviews(ctx: OrgContext) {
       .select({ review: siteReviews, siteName: sites.name })
       .from(siteReviews)
       .innerJoin(sites, eq(sites.id, siteReviews.siteId))
-      .where(and(eq(siteReviews.orgId, ctx.orgId), eq(siteReviews.status, 'pending')))
+      .where(waitingIn(ctx.orgId))
       .orderBy(desc(siteReviews.createdAt))
       .limit(100);
     return {

@@ -114,7 +114,7 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
           return { ext, version };
         });
         const [site] = await tx
-          .select({ name: sites.name })
+          .select({ name: sites.name, archivedAt: sites.archivedAt })
           .from(sites)
           .where(eq(sites.id, delivery.siteId));
         return {
@@ -123,10 +123,11 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
           ext: ext ?? null,
           version: version ?? null,
           siteName: site?.name ?? '',
+          archived: !!site?.archivedAt,
         };
       });
       if (!loaded) return { skipped: 'not_found' };
-      const { delivery, inst, ext, version, siteName } = loaded;
+      const { delivery, inst, ext, version, siteName, archived } = loaded;
       if (delivery.status === 'sent' || delivery.status === 'skipped')
         return { status: delivery.status };
 
@@ -167,11 +168,12 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
       if (version.status === 'suspended')
         return skip('version_suspended', `版${version.version}は運営者により停止されています`);
       // 導入の状態の知らせ（installation.*）は無効の間も送る（拡張が導入の状態を正しく持てるように）。
-      // サイトのイベントは無効の間は送らない
+      // サイトのイベントは、無効の間もサイトのアーカイブ中も送らない
       const isSiteEvent =
         delivery.eventType === 'site.published' || delivery.eventType === 'form.submitted';
       if (inst?.status === 'disabled' && isSiteEvent)
         return skip('disabled', '拡張は無効になっています');
+      if (archived && isSiteEvent) return skip('site_archived', 'サイトはアーカイブ中です');
 
       // 本文（送るときの状態から作る）
       const base = {

@@ -15,22 +15,31 @@ import {
   type SiteDocument,
   hasForbiddenKey,
 } from '@mirai/site-schema';
-import { and, desc, eq, gt, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Stills } from '@/site-renderer/scene/stills';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
 import { assertWithinLimit, loadEntitlements, type Entitlements } from '../billing/entitlements';
 import { enforceLimit, limitReached } from '../billing/usage';
 import type { Permission } from '../authz';
-import { sitePublications, siteRevisions, sites, type Site, type SiteRevision } from '../db/schema';
+import {
+  aiRuns,
+  sitePublications,
+  siteRevisions,
+  sites,
+  type Site,
+  type SiteRevision,
+} from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
 import { refusal, rule } from '../i18n-errors';
+import { requestJobCancel } from '../jobs/queue';
 import { log } from '../log';
 import { resolveVersion } from '../publish/checks';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
-import { assetLookup } from './publications';
+import { assertActive, inOrg, lockSite, requirePermission, type OrgContext } from './context';
+import { resumeCertificates } from './domains';
+import { ACTIVE, assetLookup } from './publications';
 import { supersedeReviews } from './reviews';
 import { cardStills, takeTemplateStills } from './stills';
 
@@ -288,13 +297,12 @@ export async function listSiteCards(ctx: OrgContext): Promise<SiteCard[]> {
   });
 }
 
-async function loadSite(tx: Tx, ctx: OrgContext, siteId: string, lock = false): Promise<Site> {
+async function loadSite(tx: Tx, ctx: OrgContext, siteId: string): Promise<Site> {
   if (!isUuid(siteId)) throw notFound('サイト');
-  const q = tx
+  const [site] = await tx
     .select()
     .from(sites)
     .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
-  const [site] = lock ? await q.for('update') : await q;
   if (!site) throw notFound('サイト');
   return site;
 }
@@ -526,7 +534,7 @@ async function applyEditIn(
   input: z.infer<typeof EditInput>,
   source: EditSource,
 ): Promise<EditResult> {
-  const site = await loadSite(tx, ctx, siteId, true);
+  const site = await lockSite(tx, ctx, siteId);
   const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
   let rebased = false;
 
@@ -698,7 +706,7 @@ export async function restoreRevision(
   requirePermission(ctx, 'site.edit');
   const { baseRevisionId } = BaseInput.parse(raw);
   return inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId, true);
+    const site = await lockSite(tx, ctx, siteId);
     const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
     if (head.id !== baseRevisionId) {
       throw conflict(
@@ -741,7 +749,7 @@ export async function undoRevision(
   requirePermission(ctx, opts.permission ?? 'site.edit');
   const input = BaseInput.extend({ force: z.boolean().optional() }).parse(raw);
   return inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId, true);
+    const site = await lockSite(tx, ctx, siteId);
     const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
     if (head.id !== input.baseRevisionId) {
       throw conflict(
@@ -807,6 +815,29 @@ export async function undoRevision(
   });
 }
 
+/** What is being made for a site ends with its archiving, as if somebody had cancelled it */
+async function endWork(tx: Tx, siteId: string) {
+  const ended = { status: 'cancelled', finishedAt: new Date(), updatedAt: new Date() } as const;
+  const publications = await tx
+    .update(sitePublications)
+    .set(ended)
+    .where(and(eq(sitePublications.siteId, siteId), inArray(sitePublications.status, ACTIVE)))
+    .returning({ jobId: sitePublications.jobId });
+  const runs = await tx
+    .update(aiRuns)
+    .set({
+      ...ended,
+      error: {
+        code: 'ai_cancelled',
+        message: 'サイトをアーカイブしたため、中止しました',
+        retryable: true,
+      },
+    })
+    .where(and(eq(aiRuns.siteId, siteId), inArray(aiRuns.status, ['queued', 'running'])))
+    .returning({ jobId: aiRuns.jobId });
+  for (const { jobId } of [...publications, ...runs]) if (jobId) await requestJobCancel(tx, jobId);
+}
+
 export async function updateSite(ctx: OrgContext, siteId: string, raw: unknown) {
   requirePermission(ctx, 'site.view');
   const input = z
@@ -819,18 +850,23 @@ export async function updateSite(ctx: OrgContext, siteId: string, raw: unknown) 
   if (input.name !== undefined || input.archived === undefined) requirePermission(ctx, 'site.edit');
   if (input.archived !== undefined) requirePermission(ctx, 'site.publish');
   return inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId, true);
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: input.archived !== undefined });
+    const archive = input.archived === true && !site.archivedAt;
+    const restore = input.archived === false && !!site.archivedAt;
+    if (input.name !== undefined && !restore) assertActive(site);
     // アーカイブから戻すと、サイトの数（プランの上限）に再び数える。上限を超えるなら戻さない
-    if (input.archived === false && site.archivedAt) await enforceLimit(tx, ctx.orgId, 'sites');
+    if (restore) await enforceLimit(tx, ctx.orgId, 'sites');
     const [updated] = await tx
       .update(sites)
       .set({
         ...(input.name ? { name: input.name } : {}),
-        ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
+        ...(archive || restore ? { archivedAt: archive ? new Date() : null } : {}),
         updatedAt: new Date(),
       })
       .where(eq(sites.id, site.id))
       .returning();
+    if (archive) await endWork(tx, site.id);
+    if (restore) await resumeCertificates(tx, site.id);
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -851,7 +887,7 @@ export async function setBrandLock(ctx: OrgContext, siteId: string, raw: unknown
   requirePermission(ctx, 'brand.manage');
   const { locked } = z.object({ locked: z.boolean() }).parse(raw);
   return inOrg(ctx, async (tx) => {
-    const site = await loadSite(tx, ctx, siteId, true);
+    const site = await lockSite(tx, ctx, siteId);
     if (!!site.brandLockedAt === locked) return site;
     const [updated] = await tx
       .update(sites)

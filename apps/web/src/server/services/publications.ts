@@ -43,7 +43,7 @@ import {
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { approvalForPublish, approvalForRestore } from './reviews';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 
 export const PUBLISH_JOB = 'site.publish';
 
@@ -140,18 +140,6 @@ function toView(
     startedAt: p.startedAt,
     finishedAt: p.finishedAt,
   };
-}
-
-async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-    .for('update');
-  if (!site) throw notFound('サイト');
-  if (site.archivedAt) throw refusal(409, 'site_archived');
-  return site;
 }
 
 /** ジョブが終わったのに公開版が進行中のまま（ワーカー停止で再試行が尽きた等）なら失敗として閉じる */
@@ -414,7 +402,7 @@ export async function cancelPublication(
   requirePermission(ctx, 'site.publish');
   if (!isUuid(publicationId)) throw notFound('公開版');
   return inOrg(ctx, async (tx) => {
-    const site = await lockSite(tx, ctx, siteId);
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: true });
     const [pub] = await tx
       .select()
       .from(sitePublications)

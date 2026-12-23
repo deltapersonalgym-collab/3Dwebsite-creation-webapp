@@ -21,7 +21,7 @@ import { queueEmail } from '../mail';
 import { shareCodeMail } from '../mail/members';
 import { storedFile } from '../stored-file';
 import { recordAudit } from './audit';
-import { inOrg, openOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, openOrg, requirePermission, type OrgContext } from './context';
 import { assetLookup } from './publications';
 import { findStills, shownStills, stillsOf, type FoundStills } from './stills';
 
@@ -90,14 +90,8 @@ function toView(s: PreviewShare, revisionNumber: number | null): ShareView {
 export async function createShare(ctx: OrgContext, siteId: string, raw: unknown) {
   requirePermission(ctx, 'site.edit');
   const input = ShareInput.parse(raw);
-  if (!isUuid(siteId)) throw notFound('サイト');
   return inOrg(ctx, async (tx) => {
-    const [site] = await tx
-      .select()
-      .from(sites)
-      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
-    if (!site) throw notFound('サイト');
-    if (site.archivedAt) throw refusal(409, 'site_archived');
+    const site = await lockSite(tx, ctx, siteId);
     const emails = [...new Set(input.emails)];
     const [share] = await tx
       .insert(previewShares)

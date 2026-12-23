@@ -5,12 +5,17 @@ import type { Database } from '../db/client';
 import {
   memberships,
   organizations,
+  sites,
   userTwoFactor,
   type MemberRole,
   type Organization,
+  type Site,
 } from '../db/schema';
 import { withOrg, withSystem, type Tx } from '../db/tenant';
 import { AppError, forbidden, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
+
+const UUID = /^[0-9a-f-]{36}$/i;
 
 /** 認可済みの組織コンテキスト。サービス関数はこれを受け取り、組織スコープで処理する。 */
 export interface OrgContext {
@@ -55,7 +60,7 @@ export async function resolveOrgContext(
   orgId: string,
   permission: Permission,
 ): Promise<OrgContext> {
-  if (!/^[0-9a-f-]{36}$/i.test(orgId)) throw notFound('組織');
+  if (!UUID.test(orgId)) throw notFound('組織');
   const { m, blocked } = await withSystem(db, async (tx) => {
     const [m] = await tx
       .select({
@@ -136,6 +141,45 @@ export async function holdOrg(
     .where(eq(organizations.id, orgId))
     .for('key share');
   if (!org) throw gone();
+}
+
+/**
+ * An archived site rests: it can be looked at, restored and emptied. This refuses whatever changes it, adds something
+ * to it or sends something out for it.
+ */
+export function assertActive(site: Pick<Site, 'archivedAt'>): void {
+  if (site.archivedAt) throw refusal(409, 'site_archived');
+}
+
+function siteOf(tx: Tx, ctx: Pick<OrgContext, 'orgId'>, siteId: string) {
+  if (!UUID.test(siteId)) throw notFound('サイト');
+  return tx
+    .select()
+    .from(sites)
+    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
+}
+
+export async function activeSite(tx: Tx, ctx: OrgContext, siteId: string): Promise<Site> {
+  const [site] = await siteOf(tx, ctx, siteId);
+  if (!site) throw notFound('サイト');
+  assertActive(site);
+  return site;
+}
+
+/**
+ * The site that is about to change, locked until the transaction ends.
+ * @param opts.evenArchived for what only takes something away, such as a share or a recipient
+ */
+export async function lockSite(
+  tx: Tx,
+  ctx: Pick<OrgContext, 'orgId'>,
+  siteId: string,
+  opts: { evenArchived?: boolean } = {},
+): Promise<Site> {
+  const [site] = await siteOf(tx, ctx, siteId).for('update');
+  if (!site) throw notFound('サイト');
+  if (!opts.evenArchived) assertActive(site);
+  return site;
 }
 
 export interface MyOrg {

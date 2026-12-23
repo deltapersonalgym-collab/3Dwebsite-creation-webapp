@@ -29,14 +29,21 @@ import {
 import type { TemplateKey } from '@/templates';
 import { TEMPLATE_STILLS, templateStill } from '@/templates/stills';
 import { can } from '../authz';
-import { sceneStills, siteRevisions, sites, type SceneStill } from '../db/schema';
+import { sceneStills, siteRevisions, sites, type SceneStill, type Site } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { log } from '../log';
 import { resolveVersion, type AssetLookupEntry } from '../publish/checks';
 import { getStorage } from '../storage';
 import { storedFile, type StoredFile } from '../stored-file';
-import { holdOrg, inOrg, requirePermission, type OrgContext } from './context';
+import {
+  assertActive,
+  holdOrg,
+  inOrg,
+  lockSite,
+  requirePermission,
+  type OrgContext,
+} from './context';
 import { assetLookup, isUuid } from './publications';
 
 /** Pictures asked for at a time. The browser asks again until none is missing */
@@ -124,11 +131,11 @@ async function ordersFor(
   ctx: OrgContext,
   siteId: string,
   revisionId: string | undefined,
-): Promise<StillOrder[]> {
+): Promise<{ site: Pick<Site, 'archivedAt'>; orders: StillOrder[] }> {
   if (!isUuid(siteId) || (revisionId !== undefined && !isUuid(revisionId)))
     throw notFound('サイト');
   const [row] = await tx
-    .select({ document: siteRevisions.document })
+    .select({ archivedAt: sites.archivedAt, document: siteRevisions.document })
     .from(sites)
     .innerJoin(
       siteRevisions,
@@ -140,14 +147,14 @@ async function ordersFor(
     .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
   if (!row) throw notFound('サイト');
   const doc = migrateDocument(row.document).document;
-  return stillsOf(doc, await assetLookup(tx, ctx.orgId, doc));
+  return { site: row, orders: stillsOf(doc, await assetLookup(tx, ctx.orgId, doc)) };
 }
 
 /** Editors keep the pictures up to date while they work, publishers complete them before they publish */
 const mayDraw = (ctx: OrgContext) =>
   !ctx.readOnly && (can(ctx.role, 'site.edit') || can(ctx.role, 'site.publish'));
 
-/** The pictures that the current draft (or a revision) lacks. Empty for members who cannot add any */
+/** The pictures that the current draft (or a revision) lacks. Empty where nobody or not this member can add any */
 export async function missingStills(
   ctx: OrgContext,
   siteId: string,
@@ -157,7 +164,8 @@ export async function missingStills(
   if (!mayDraw(ctx)) return [];
   const trusted = can(ctx.role, 'site.publish');
   return inOrg(ctx, async (tx) => {
-    const orders = await ordersFor(tx, ctx, siteId, revisionId);
+    const { site, orders } = await ordersFor(tx, ctx, siteId, revisionId);
+    if (site.archivedAt) return [];
     const have = await findStills(tx, siteId, orders, { trusted });
     return orders.filter((o) => !have.get(o.sceneId)?.[o.kind]).slice(0, BATCH);
   });
@@ -265,7 +273,8 @@ export async function saveStill(
   if (!mayDraw(ctx)) throw forbidden();
   const input = StillInput.parse(raw);
   const trusted = can(ctx.role, 'site.publish');
-  const orders = await inOrg(ctx, (tx) => ordersFor(tx, ctx, siteId, input.revisionId));
+  const { site, orders } = await inOrg(ctx, (tx) => ordersFor(tx, ctx, siteId, input.revisionId));
+  assertActive(site);
   const order = orders.find((o) => key(o) === key(input));
   if (!order) throw conflict('still_outdated', 'この3Dは変更されています');
   const row = await store(ctx, siteId, order, await redraw(body, order), trusted);
@@ -277,12 +286,7 @@ export async function saveStill(
       eq(sceneStills.kind, order.kind),
     );
     // One at a time per site, or two members with the same picture would run into each other
-    const [site] = await tx
-      .select({ id: sites.id })
-      .from(sites)
-      .where(eq(sites.id, siteId))
-      .for('update');
-    if (!site) throw notFound('サイト');
+    await lockSite(tx, ctx, siteId);
     const [before] = await tx.select().from(sceneStills).where(same);
     if (before && (before.trusted || !trusted)) return { saved: false, gone: [row.storageKey] };
     if (before) await tx.delete(sceneStills).where(same);

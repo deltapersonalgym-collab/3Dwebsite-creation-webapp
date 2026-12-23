@@ -53,12 +53,11 @@ import {
 } from '../db/schema';
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
-import { refusal } from '../i18n-errors';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, resolveOrgContext, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, resolveOrgContext, type OrgContext } from './context';
 import { applyEdit } from './sites';
 import { dbCallLedger, ledgerChargedSql, recordedCostSql } from './ai-metering';
 
@@ -554,13 +553,7 @@ export async function requestAiRun(
   if (aiIsOff()) throw aiDisabled();
   return inOrg(ctx, async (tx) => {
     // サイト行をロックし、同じサイトへの依頼を直列にする（二重送信・同時依頼の判定を確実にする）
-    const [site] = await tx
-      .select()
-      .from(sites)
-      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-      .for('update');
-    if (!site) throw notFound('サイト');
-    if (site.archivedAt) throw refusal(409, 'site_archived');
+    await lockSite(tx, ctx, siteId);
 
     const [same] = await tx
       .select()
