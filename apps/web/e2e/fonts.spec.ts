@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { textsOf } from '../src/marketing/texts';
 import {
   apiSignUp,
+  ask3d,
   expectNoHorizontalOverflow,
   fetchSite,
   layoutShift,
@@ -41,7 +43,7 @@ function watch(page: Page) {
   };
 }
 
-/** The typefaces that the browser really draws a text with: ours by their names, others as "device". */
+/** The typefaces that the browser really draws a text with: ours by their names, those of the device as "device". */
 async function facesOf(page: Page, selector: string): Promise<string[]> {
   const cdp = await page.context().newCDPSession(page);
   try {
@@ -50,9 +52,7 @@ async function facesOf(page: Page, selector: string): Promise<string[]> {
     const { root } = await cdp.send('DOM.getDocument');
     const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
     const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
-    const names = fonts.map((f) =>
-      f.isCustomFont && f.familyName.startsWith('vx ') ? f.familyName : 'device',
-    );
+    const names = fonts.map((f) => (f.isCustomFont ? f.familyName : 'device'));
     return [...new Set(names)].sort();
   } finally {
     await cdp.detach();
@@ -326,4 +326,52 @@ test('the templates come in their typefaces, cut to their letters', async ({ pag
   expect(whole.bytes()).toBeLessThan(120 * 1024);
   expect(whole.hosts()).toEqual([new URL(page.url()).host]);
   await demo.context().close();
+});
+
+test('the studio on the front page: the headline in its typeface with all letters, and in another one at once', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'Phones see a picture of the editor');
+  test.setTimeout(90_000);
+  await ask3d(page);
+  await page.goto('/ja');
+  const stage = page.locator('.home-stage');
+  await expect(stage).toHaveAttribute('data-live', '', { timeout: 30_000 });
+  const first = '.home-stage__first h1';
+  // Here a small file with nothing but the letters of the headlines is enough
+  expect(await facesOf(page, first)).toEqual(['Voxigon Headline']);
+
+  await page
+    .getByRole('link', { name: textsOf('ja').stage.openEditor })
+    .first()
+    .click();
+  await expect(stage).toHaveAttribute('data-at', 'open', { timeout: 15_000 });
+  const studio = new Studio(page);
+  await studio.ready();
+  expect(await facesOf(page, `${canvas} h1`)).toEqual(['vx geo-ja-700']);
+  await studio.preview.locator('h1').dblclick();
+  await page.getByTestId('inline-editor').fill('薔薇の看板 Workshop');
+  await page.keyboard.press('Enter');
+  await expect(studio.preview.locator('h1')).toHaveText('薔薇の看板 Workshop');
+  await expect.poll(() => facesOf(page, `${canvas} h1`)).toEqual(['vx geo-ja-700']);
+
+  const design = await studio.open('デザイン');
+  const choose = async (field: string, name: string) => {
+    await design.getByRole('button', { name: new RegExp(`^${field}`) }).click();
+    await page.getByRole('option', { name }).click();
+    await page.keyboard.press('Escape');
+  };
+  const mincho = ['vx classic-ja-700', 'vx classic-la-700'];
+  await choose('見出しの書体', '端正な明朝');
+  await expect.poll(() => facesOf(page, `${canvas} h1`)).toEqual(mincho);
+  const text = '.site-hero__sub';
+  expect(await facesOf(page, `${canvas} ${text}`)).not.toContain('vx plain-ja-400');
+  await choose('本文の書体', 'くせのないゴシック');
+  await expect.poll(() => facesOf(page, `${canvas} ${text}`)).toContain('vx plain-ja-400');
+
+  // Going up again shows the page as it is now
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(stage).toHaveAttribute('data-at', 'first', { timeout: 15_000 });
+  await expect.poll(() => facesOf(page, first)).toEqual(mincho);
+  await expect.poll(() => facesOf(page, `.home-stage__first ${text}`)).toContain('vx plain-ja-400');
 });

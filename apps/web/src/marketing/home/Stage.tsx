@@ -323,7 +323,13 @@ export function Stage(props: StageProps) {
       data-live={handle ? '' : undefined}
     >
       <div className="home-stage__pin">
-        <div ref={first} className="home-stage__first" onClick={follow}>
+        <div
+          ref={first}
+          className="home-stage__first"
+          data-changed={changed ? '' : undefined}
+          data-body-font={(changed ?? site).theme.typography.bodyFont}
+          onClick={follow}
+        >
           <SceneWatchContext value={watch}>
             {Part && handle && changed ? (
               <Part.ChangedView
