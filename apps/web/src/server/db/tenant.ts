@@ -90,13 +90,20 @@ export async function asSystemWithin<T>(tx: Tx, fn: () => Promise<T>): Promise<T
   const prev = await tx.execute<{ v: string | null }>(
     sql`select current_setting('app.bypass_rls', true) as v`,
   );
-  const restore = prev.rows[0]?.v === 'on' ? 'on' : 'off';
+  const before = prev.rows[0]?.v === 'on' ? 'on' : 'off';
+  const restore = () => tx.execute(sql`select set_config('app.bypass_rls', ${before}, true)`);
   await tx.execute(sql`select set_config('app.bypass_rls', 'on', true)`);
+  let result: T;
   try {
-    return await fn();
-  } finally {
-    await tx.execute(sql`select set_config('app.bypass_rls', ${restore}, true)`);
+    result = await fn();
+  } catch (err) {
+    // After an error of the database the transaction takes no statement any more. The rollback restores the setting
+    // then, and the caller has to learn what went wrong first
+    await restore().catch(() => undefined);
+    throw err;
   }
+  await restore();
+  return result;
 }
 
 /**
