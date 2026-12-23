@@ -212,6 +212,7 @@ interface Body {
   mode?: 'apply' | 'propose';
   scope?: string[];
   contentLocale?: Loc;
+  responseLocale?: Loc;
 }
 async function request(b: Body) {
   const d = await getDraft(owner.ctx, siteId);
@@ -221,7 +222,7 @@ async function request(b: Body) {
     instruction: b.instruction,
     ...(b.scope ? { scope: b.scope } : {}),
     ...(b.contentLocale ? { contentLocale: b.contentLocale } : {}),
-    responseLocale: 'ja',
+    responseLocale: b.responseLocale ?? 'ja',
     requestId: rid(),
     baseRevisionId: d.revision.id,
   });
@@ -1658,5 +1659,18 @@ describe('Round 14, P1-C-007: a part that is put, made or needed in a named sect
       '버튼을 푸터에 놓아 주세요',
     ])
       await expectAsks({ instruction, scope: [`page:${HOME}`] });
+  });
+});
+
+describe('the questions in Korean', () => {
+  it.each([
+    ['이미지를 삭제해 주세요', '삭제할 이미지가 없습니다.'],
+    ['메인 비주얼에 메뉴를 추가해 주세요', '메뉴는 메인 비주얼 섹션에 추가할 수 없습니다'],
+    ['제목을 삭제해 주세요', '제목이 필요해서 삭제할 수 없습니다. 새 제목을 적거나'],
+  ])('particles fit the word before them: %s', async (instruction, text) => {
+    await site();
+    const run = await edit({ instruction, scope: [`page:${HOME}`], responseLocale: 'ko' });
+    expect(run.status).toBe('needs_input');
+    expect(run.questions?.join(' ')).toContain(text);
   });
 });

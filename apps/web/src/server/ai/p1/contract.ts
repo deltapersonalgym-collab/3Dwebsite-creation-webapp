@@ -2771,7 +2771,7 @@ function noRoomQuestion(rule: PositionRule): Record<Loc, string> {
     return {
       ja: `ここからは、その場所に動かせません。プレビューを「${view.ja}」に切り替えて、部品をドラッグしてください。一番上か一番下への移動なら、ここで依頼できます。`,
       en: `The section can't be moved to that place from here. Switch the preview to ${view.en} and drag the section there. Moving it to the top or the bottom works here.`,
-      ko: `여기에서는 그 위치로 옮길 수 없습니다. 미리보기를 "${view.ko}"(으)로 바꾸고 섹션을 드래그해 주세요. 맨 위나 맨 아래로 옮기는 것은 여기에서 요청할 수 있습니다.`,
+      ko: `여기에서는 그 위치로 옮길 수 없습니다. 미리보기를 "${view.ko}"로 바꾸고 섹션을 드래그해 주세요. 맨 위나 맨 아래로 옮기는 것은 여기에서 요청할 수 있습니다.`,
     };
   }
   return rule.ids

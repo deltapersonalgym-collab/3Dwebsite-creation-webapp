@@ -1,3 +1,4 @@
+import { withParticles } from '../../i18n/format';
 import { AI_TEXT, asResponseLocale, localizedChanges } from '../ai/user-text';
 import {
   ALLOWED_PATH,
@@ -1236,7 +1237,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       if (outcome.status === 'needs_input') {
         await finish(db, run, used, {
           status: 'needs_input',
-          questions: outcome.questions,
+          questions: outcome.questions.map(withParticles),
           finishedAt: new Date(),
         });
         return { status: 'needs_input' };
