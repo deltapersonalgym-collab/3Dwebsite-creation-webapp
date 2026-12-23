@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { UI_LOCALES } from './locales';
 import { ALL_MESSAGES, messagesFor } from './messages';
 import { WITHOUT_AI } from './messages/without-ai';
+import { OFFICIAL_TEXTS } from './official-extensions';
 import { TEXTS } from '@/marketing/texts';
+import { SERVER_ERRORS } from '@/server/error-texts';
 
 type Tree = { [k: string]: string | Tree };
 const leaves = (tree: Tree, path = ''): [string, string][] =>
@@ -22,7 +24,12 @@ const params = (text: string) =>
 describe('messages', () => {
   it('need the same values in every language', () => {
     const wrong: string[] = [];
-    for (const [name, m] of Object.entries({ ...ALL_MESSAGES, marketing: TEXTS })) {
+    for (const [name, m] of Object.entries({
+      ...ALL_MESSAGES,
+      marketing: TEXTS,
+      server: SERVER_ERRORS,
+      official: OFFICIAL_TEXTS,
+    })) {
       const ja = new Map(leaves(m.ja as Tree));
       for (const locale of UI_LOCALES)
         for (const [key, text] of leaves(m[locale] as Tree))
@@ -67,12 +74,13 @@ describe('messages of a product without AI', () => {
 
   const AI = /\bAI(?![a-z])/;
   const speaking = new Set(
-    Object.entries({ ...ALL_MESSAGES, marketing: TEXTS }).flatMap(([name, m]) =>
-      UI_LOCALES.flatMap((l) =>
-        leaves(m[l] as Tree)
-          .filter(([, text]) => AI.test(text))
-          .map(([key]) => `${name}.${key}`),
-      ),
+    Object.entries({ ...ALL_MESSAGES, marketing: TEXTS, server: SERVER_ERRORS }).flatMap(
+      ([name, m]) =>
+        UI_LOCALES.flatMap((l) =>
+          leaves(m[l] as Tree)
+            .filter(([, text]) => AI.test(text))
+            .map(([key]) => `${name}.${key}`),
+        ),
     ),
   );
 

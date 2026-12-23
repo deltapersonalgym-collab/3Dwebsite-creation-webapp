@@ -11,9 +11,10 @@ import {
   type ExtensionManifestInput,
   type SubscribableEvent,
 } from '@voxigon/extension-sdk';
+import { OFFICIAL_TEXTS } from '@/i18n/official-extensions';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { getConfig } from '../config';
-import { AppError } from '../errors';
+import { refusal } from '../i18n-errors';
 import { allowLocalTargets, webhookUrlProblem } from '../forms/webhook';
 
 export { EXTENSION_API_VERSION };
@@ -41,6 +42,8 @@ export interface OfficialExtension {
 
 const officialPublisher = { name: `${PRODUCT_NAME}（公式）` };
 
+const text = OFFICIAL_TEXTS.ja;
+
 export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
   {
     builtin: 'ga4',
@@ -48,21 +51,19 @@ export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
     manifest: {
       manifestVersion: 1,
       id: 'voxigon.ga4',
-      name: 'Google アナリティクス 4',
+      name: text['voxigon.ga4'].name,
       version: '1.0.0',
-      description:
-        '公開ページに Google アナリティクス 4 の計測タグを入れます。訪問者が「同意する」を選んだ後だけ読み込み、追跡の拒否（GPC・Do Not Track）がある訪問者には読み込みません。計測の方式が「同意した訪問者だけ」のサイトで使えます。',
+      description: text['voxigon.ga4'].description,
       publisher: officialPublisher,
       engine: '^1.0.0',
       permissions: ['pages.measure'],
       settings: [
         {
           key: 'measurementId',
-          label: '測定ID',
+          ...text['voxigon.ga4'].fields.measurementId,
           type: 'text',
           required: true,
           maxLength: 20,
-          help: 'Google アナリティクスの「データストリーム」に表示される、「G-」で始まるID',
         },
       ],
     },
@@ -73,35 +74,32 @@ export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
     manifest: {
       manifestVersion: 1,
       id: 'voxigon.hubspot-forms',
-      name: 'HubSpotに問い合わせを登録',
+      name: text['voxigon.hubspot-forms'].name,
       version: '1.0.0',
-      description:
-        '公開ページのフォームの送信を、HubSpotのフォームの送信として登録します（HubSpotのフォーム送信API。認証の鍵は不要）。送れなかったときは時間をおいて送り直し、拡張の画面で状況を確認できます。',
+      description: text['voxigon.hubspot-forms'].description,
       publisher: officialPublisher,
       engine: '^1.0.0',
       permissions: ['forms.read'],
       settings: [
         {
           key: 'portalId',
-          label: 'ポータルID（Hub ID）',
+          ...text['voxigon.hubspot-forms'].fields.portalId,
           type: 'text',
           required: true,
           maxLength: 20,
         },
         {
           key: 'formGuid',
-          label: 'HubSpotのフォームのID',
+          ...text['voxigon.hubspot-forms'].fields.formGuid,
           type: 'text',
           required: true,
           maxLength: 36,
-          help: 'HubSpotのフォームの編集画面のURLにあるID（例：1a2b3c4d-…）',
         },
         {
           key: 'fieldMap',
-          label: '項目の対応（任意）',
+          ...text['voxigon.hubspot-forms'].fields.fieldMap,
           type: 'textarea',
           maxLength: 1000,
-          help: '1行に「このサイトの項目名=HubSpotの項目名」。書かない項目は同じ名前で送ります（例：name=firstname）',
         },
       ],
     },
@@ -112,24 +110,22 @@ export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
     manifest: {
       manifestVersion: 1,
       id: 'voxigon.slack-notify',
-      name: 'Slackに問い合わせを通知',
+      name: text['voxigon.slack-notify'].name,
       version: '1.0.0',
-      description:
-        '公開ページのフォームの送信をSlackのチャンネルに通知します（SlackのIncoming Webhook）。既定では受付の通知だけを送り、送信内容（個人情報）は含めません。',
+      description: text['voxigon.slack-notify'].description,
       publisher: officialPublisher,
       engine: '^1.0.0',
       permissions: ['forms.read'],
       settings: [
         {
           key: 'webhookUrl',
-          label: 'Incoming WebhookのURL',
+          ...text['voxigon.slack-notify'].fields.webhookUrl,
           type: 'secret',
           required: true,
-          help: 'Slackの「Incoming Webhooks」で作ったURL（https://hooks.slack.com/services/…）',
         },
         {
           key: 'includeFields',
-          label: '送信内容も通知に含める（氏名・メールアドレスなどがSlackに送られます）',
+          ...text['voxigon.slack-notify'].fields.includeFields,
           type: 'boolean',
           default: false,
         },
@@ -163,8 +159,7 @@ function isPlatformUrl(u: URL): boolean {
  */
 export function checkSubmittedManifest(raw: unknown): ExtensionManifest {
   const r = validateManifest(raw);
-  if (!r.ok)
-    throw new AppError(422, 'manifest_invalid', 'manifestに問題があります', { issues: r.issues });
+  if (!r.ok) throw refusal(422, 'manifest_invalid', undefined, { issues: r.issues });
   const m = r.manifest;
   const issues: { path: string; message: string }[] = [];
   for (const [i, p] of m.permissions.entries()) {
@@ -186,14 +181,20 @@ export function checkSubmittedManifest(raw: unknown): ExtensionManifest {
           'このプラットフォームのホスト名は使えません（拡張のサーバーのURLを指定してください）',
       });
   }
-  if (issues.length > 0)
-    throw new AppError(422, 'manifest_invalid', 'manifestに問題があります', { issues });
+  if (issues.length > 0) throw refusal(422, 'manifest_invalid', undefined, { issues });
   if (!isCompatibleEngine(m.engine))
-    throw new AppError(
+    throw refusal(
       422,
       'incompatible_engine',
-      `この版は拡張API ${EXTENSION_API_VERSION}と互換ではありません（engine: ${m.engine}）。engineを「^1.0.0」のように、この版を含む範囲にしてください`,
-      { engine: m.engine, apiVersion: EXTENSION_API_VERSION },
+      { version: m.version, engine: m.engine, apiVersion: EXTENSION_API_VERSION },
+      {
+        issues: [
+          {
+            path: 'engine',
+            message: `「^1.0.0」のように、拡張API ${EXTENSION_API_VERSION}を含む範囲にしてください`,
+          },
+        ],
+      },
     );
   return m;
 }

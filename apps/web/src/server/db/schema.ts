@@ -1496,7 +1496,13 @@ export const extensionDeliveries = pgTable(
     data: jsonb('data').$type<Record<string, unknown>>(),
     status: extensionDeliveryStatus('status').notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
-    lastError: jsonb('last_error').$type<{ code: string; message: string; httpStatus?: number }>(),
+    lastError: jsonb('last_error').$type<{
+      code: string;
+      message: string;
+      httpStatus?: number;
+      /** What the receiver wrote back */
+      answer?: string;
+    }>(),
     jobId: uuid('job_id'),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     ...timestamps,

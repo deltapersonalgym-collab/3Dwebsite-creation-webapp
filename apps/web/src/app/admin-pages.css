@@ -673,9 +673,11 @@ details.insights__method > summary + * {
   border-radius: var(--vx-radius);
   cursor: pointer;
 }
-.insights__properties button:hover:enabled {
-  border-color: var(--vx-line-strong);
-  background: var(--vx-panel);
+@media (hover: hover) {
+  .insights__properties button:hover:enabled {
+    border-color: var(--vx-line-strong);
+    background: var(--vx-panel);
+  }
 }
 /* A suggestion: what to change on the left, the numbers that say so on the right */
 .insights__proposal {
@@ -851,6 +853,11 @@ details.insights__method > summary + * {
 .extension-attempts {
   margin-left: 12px;
   font-size: 12px;
+}
+/* What a receiver wrote back can be one long line of JSON */
+.extension-answer {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
 }
 .extension-token {
   display: grid;

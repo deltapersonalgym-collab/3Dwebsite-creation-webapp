@@ -254,6 +254,76 @@ export function validateManifest(input: unknown): ManifestResult {
 export type SettingValue = string | number | boolean;
 export type SettingValues = Record<string, SettingValue>;
 
+/** Why a setting is refused. For programs that say it in their own words (`validateSettings` says it in Japanese) */
+export type SettingProblem =
+  | { code: 'required' | 'number' | 'choice' | 'url' }
+  | { code: 'min' | 'max' | 'too_long'; limit: number };
+
+/** Checks the values of the settings (required, type, choices, length) and fills in the defaults */
+export function parseSettings(
+  fields: SettingField[],
+  input: Record<string, unknown>,
+): { values: SettingValues; problems: Record<string, SettingProblem> } {
+  const values: SettingValues = {};
+  const problems: Record<string, SettingProblem> = {};
+  for (const f of fields) {
+    let v = input[f.key];
+    if (v === undefined || v === null || v === '') v = f.default;
+    if (v === undefined || v === '') {
+      if (f.required && f.type !== 'boolean') problems[f.key] = { code: 'required' };
+      continue;
+    }
+    const checked = f.type === 'number' ? asNumber(f, v) : asText(f, v);
+    if (typeof checked === 'object') problems[f.key] = checked;
+    else values[f.key] = checked;
+  }
+  return { values, problems };
+}
+
+function asNumber(f: SettingField, v: unknown): SettingValue | SettingProblem {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return { code: 'number' };
+  if (f.min !== undefined && n < f.min) return { code: 'min', limit: f.min };
+  if (f.max !== undefined && n > f.max) return { code: 'max', limit: f.max };
+  return n;
+}
+
+function asText(f: SettingField, v: unknown): SettingValue | SettingProblem {
+  if (f.type === 'boolean') return v === true || v === 'true' || v === 'on';
+  const s = String(v);
+  if (f.type === 'select') return f.options?.some((o) => o.value === s) ? s : { code: 'choice' };
+  if (f.type === 'url') return isWebAddress(s) ? s : { code: 'url' };
+  const max = f.maxLength ?? (f.type === 'textarea' ? 1000 : 200);
+  return s.length > max ? { code: 'too_long', limit: max } : s;
+}
+
+function isWebAddress(s: string): boolean {
+  try {
+    return ['https:', 'http:'].includes(new URL(s).protocol);
+  } catch {
+    return false;
+  }
+}
+
+function settingProblemText(label: string, p: SettingProblem): string {
+  switch (p.code) {
+    case 'required':
+      return `${label}を入力してください`;
+    case 'number':
+      return `${label}は数値で入力してください`;
+    case 'min':
+      return `${label}は${p.limit}以上です`;
+    case 'max':
+      return `${label}は${p.limit}以下です`;
+    case 'choice':
+      return `${label}の選択肢から選んでください`;
+    case 'url':
+      return `${label}はURLで入力してください`;
+    case 'too_long':
+      return `${label}は${p.limit}文字以内です`;
+  }
+}
+
 /**
  * 設定の値を検証する（必須・型・選択肢・長さ）。既定値を補う。
  * @returns 正規化した値と、項目ごとの誤り
@@ -262,53 +332,11 @@ export function validateSettings(
   fields: SettingField[],
   input: Record<string, unknown>,
 ): { values: SettingValues; errors: Record<string, string> } {
-  const values: SettingValues = {};
+  const { values, problems } = parseSettings(fields, input);
   const errors: Record<string, string> = {};
   for (const f of fields) {
-    let v = input[f.key];
-    if (v === undefined || v === null || v === '') v = f.default;
-    if (v === undefined || v === '') {
-      if (f.required && f.type !== 'boolean') errors[f.key] = `${f.label}を入力してください`;
-      continue;
-    }
-    switch (f.type) {
-      case 'boolean':
-        values[f.key] = v === true || v === 'true' || v === 'on';
-        break;
-      case 'number': {
-        const n = typeof v === 'number' ? v : Number(v);
-        if (!Number.isFinite(n)) errors[f.key] = `${f.label}は数値で入力してください`;
-        else if (f.min !== undefined && n < f.min) errors[f.key] = `${f.label}は${f.min}以上です`;
-        else if (f.max !== undefined && n > f.max) errors[f.key] = `${f.label}は${f.max}以下です`;
-        else values[f.key] = n;
-        break;
-      }
-      case 'select': {
-        const s = String(v);
-        if (!f.options?.some((o) => o.value === s))
-          errors[f.key] = `${f.label}の選択肢から選んでください`;
-        else values[f.key] = s;
-        break;
-      }
-      case 'url': {
-        const s = String(v);
-        let ok = false;
-        try {
-          ok = ['https:', 'http:'].includes(new URL(s).protocol);
-        } catch {
-          ok = false;
-        }
-        if (!ok) errors[f.key] = `${f.label}は URL で入力してください`;
-        else values[f.key] = s;
-        break;
-      }
-      default: {
-        const s = String(v);
-        const max = f.maxLength ?? (f.type === 'textarea' ? 1000 : 200);
-        if (s.length > max) errors[f.key] = `${f.label}は${max}文字以内です`;
-        else values[f.key] = s;
-      }
-    }
+    const p = problems[f.key];
+    if (p) errors[f.key] = settingProblemText(f.label, p);
   }
   return { values, errors };
 }

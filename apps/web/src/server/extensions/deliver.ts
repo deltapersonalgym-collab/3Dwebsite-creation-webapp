@@ -143,13 +143,13 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
         code: string,
         message: string,
         retryable: boolean,
-        httpStatus?: number,
+        response?: { httpStatus: number; answer?: string },
       ): Promise<never> => {
         const willRetry = retryable && job.attempts < job.maxAttempts;
         await update({
           status: willRetry ? 'retrying' : 'failed',
           attempts: delivery.attempts + 1,
-          lastError: { code, message, ...(httpStatus ? { httpStatus } : {}) },
+          lastError: { code, message, ...response },
         });
         log.warn('extension.delivery_failed', {
           deliveryId: delivery.id,
@@ -302,11 +302,12 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
         return { sent: true, httpStatus: res.status };
       }
       const retryable = res.status >= 500 || res.status === 408 || res.status === 429;
+      const answer = res.body.slice(0, 200);
       return fail(
         'http_error',
-        `${target}が${res.status}を返しました${res.body ? `：${res.body.slice(0, 200)}` : ''}`,
+        `${target}が${res.status}を返しました${answer ? `：${answer}` : ''}`,
         retryable,
-        res.status,
+        { httpStatus: res.status, ...(answer ? { answer } : {}) },
       );
     },
   };

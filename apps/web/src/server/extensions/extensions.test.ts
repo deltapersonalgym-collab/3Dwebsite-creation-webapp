@@ -20,6 +20,8 @@ import * as submissionsRoute from '@/app/api/ext/v1/form-submissions/route';
 import * as installationRoute from '@/app/api/ext/v1/installation/route';
 import * as siteRoute from '@/app/api/ext/v1/site/route';
 import * as tokenRoute from '@/app/api/ext/v1/token/route';
+import { UI_LOCALES } from '@/i18n/locales';
+import { OFFICIAL_TEXTS, type OfficialId } from '@/i18n/official-extensions';
 import { FakeCrm } from '../../../test/fake-crm';
 import { createOwner, lastEmailTo } from '../../../test/factories';
 import { testDb } from '../../../test/db';
@@ -42,7 +44,7 @@ import { withOrg, withSystem } from '../db/tenant';
 import { AppError } from '../errors';
 import { editFixtureDoc } from '../ai/fixtures';
 import { JobWorker } from '../jobs/worker';
-import { checkSubmittedManifest } from './platform';
+import { checkSubmittedManifest, OFFICIAL_EXTENSIONS } from './platform';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import { createFact, reviewFact } from '../services/facts';
@@ -1093,6 +1095,16 @@ describe('運営者の停止と掲載の取り下げ', () => {
 // 公式の拡張
 // ---------------------------------------------------------------------------
 describe('公式の拡張（GA4・HubSpot・Slack）', () => {
+  it('have texts for each of their settings in every language', () => {
+    for (const { manifest } of OFFICIAL_EXTENSIONS)
+      for (const locale of UI_LOCALES) {
+        const text = OFFICIAL_TEXTS[locale][manifest.id as OfficialId];
+        expect(Object.keys(text.fields).sort()).toEqual(
+          manifest.settings!.map((s) => s.key).sort(),
+        );
+      }
+  });
+
   const official = async (slug: string) =>
     (await listCatalog(cust.ctx, siteId)).find((c) => c.slug === slug)!;
 
@@ -1111,9 +1123,7 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
       422,
       'settings_invalid',
     );
-    expect((bad.details as { fields: Record<string, string> }).fields.measurementId).toContain(
-      'G-',
-    );
+    expect(bad.details).toEqual({ fields: { measurementId: { code: 'ga4_id' } } });
     const instId = await install(ga.extensionId, ['pages.measure'], {
       measurementId: 'G-ABC123DEF4',
     });
@@ -1157,11 +1167,18 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
       documents: {},
     });
     const hs = await official('voxigon.hubspot-forms');
-    await expectAppError(
-      install(hs.extensionId, ['forms.read'], { portalId: 'abc', formGuid: 'x' }),
+    const bad = await expectAppError(
+      install(hs.extensionId, ['forms.read'], { portalId: 'abc', fieldMap: 'name' }),
       422,
       'settings_invalid',
     );
+    expect(bad.details).toEqual({
+      fields: {
+        portalId: { code: 'hubspot_portal' },
+        formGuid: { code: 'required' },
+        fieldMap: { code: 'hubspot_map' },
+      },
+    });
     const guid = '1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f';
     const instId = await install(hs.extensionId, ['forms.read'], {
       portalId: '123456',

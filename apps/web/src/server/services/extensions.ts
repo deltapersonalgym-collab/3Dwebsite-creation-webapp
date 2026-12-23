@@ -11,12 +11,14 @@
  */
 import {
   compareVersions,
+  EXTENSION_API_VERSION,
   EXTENSION_PERMISSIONS,
   isCompatibleEngine,
-  validateSettings,
+  parseSettings,
   type ExtensionManifest,
   type ExtensionPermission,
   type SettingField,
+  type SettingProblem,
   type SettingValues,
 } from '@voxigon/extension-sdk';
 import { randomBytes } from 'node:crypto';
@@ -37,7 +39,8 @@ import {
 import { asSystemWithin, withSystem, type Tx } from '../db/tenant';
 import { enforceFeature } from '../billing/usage';
 import { openSecret, sealSecret } from '../crypto/secrets';
-import { AppError, badRequest, conflict, notFound } from '../errors';
+import { badRequest, notFound } from '../errors';
+import { refusal } from '../i18n-errors';
 import { queueInstallationEvent, requeueDelivery } from '../extensions/events';
 import {
   checkSubmittedManifest,
@@ -154,7 +157,7 @@ function parseManifestBody(raw: unknown): unknown {
     try {
       return JSON.parse(body.manifest);
     } catch {
-      throw new AppError(422, 'manifest_invalid', 'manifestのJSONの形式が正しくありません', {
+      throw refusal(422, 'manifest_invalid', undefined, {
         issues: [{ path: '(全体)', message: 'JSONとして読めません' }],
       });
     }
@@ -174,8 +177,7 @@ export async function registerExtension(ctx: OrgContext, raw: unknown) {
     const [taken] = await asSystemWithin(tx, () =>
       tx.select({ id: extensions.id }).from(extensions).where(eq(extensions.slug, manifest.id)),
     );
-    if (taken)
-      throw conflict('extension_id_taken', `拡張のid「${manifest.id}」はすでに使われています`);
+    if (taken) throw refusal(409, 'extension_id_taken', { id: manifest.id });
     const [ext] = await tx
       .insert(extensions)
       .values({
@@ -232,21 +234,17 @@ export async function submitExtensionVersion(ctx: OrgContext, extensionId: strin
   return inOrg(ctx, async (tx) => {
     const ext = await loadOwnExtension(tx, ctx, extensionId);
     if (manifest.id !== ext.slug)
-      throw new AppError(
-        422,
-        'manifest_id_mismatch',
-        `manifestのid（${manifest.id}）が登録済みの拡張（${ext.slug}）と違います`,
-      );
+      throw refusal(422, 'manifest_id_mismatch', { id: manifest.id, registered: ext.slug });
     const existing = await tx
       .select({ version: extensionVersions.version })
       .from(extensionVersions)
       .where(eq(extensionVersions.extensionId, ext.id));
     const newest = existing.sort(byVersionDesc)[0];
     if (newest && compareVersions(manifest.version, newest.version) <= 0)
-      throw conflict(
-        'version_not_newer',
-        `版${manifest.version}は提出済みの版${newest.version}より新しくありません`,
-      );
+      throw refusal(409, 'version_not_newer', {
+        version: manifest.version,
+        newest: newest.version,
+      });
     const [ver] = await tx
       .insert(extensionVersions)
       .values({
@@ -543,12 +541,9 @@ function samePermissions(accepted: string[], required: readonly string[]) {
 
 function requireConsent(accepted: string[], m: ExtensionManifest) {
   if (!samePermissions(accepted, m.permissions))
-    throw new AppError(
-      409,
-      'permissions_not_accepted',
-      'この版が求める権限に同意してください（権限の一覧が変わっていれば、画面を読み込み直してください）',
-      { permissions: permissionList(m.permissions) },
-    );
+    throw refusal(409, 'permissions_not_accepted', undefined, {
+      permissions: permissionList(m.permissions),
+    });
 }
 
 interface SettingsResult {
@@ -556,38 +551,39 @@ interface SettingsResult {
   secretsEnc: string | null;
 }
 
-/** 公式の拡張ごとの設定の確認 */
-function officialSettingsProblems(
+/** What is wrong with a setting. `official` ones are about the services that the platform's own extensions talk to */
+export type SettingIssue =
+  | SettingProblem
+  | { code: 'ga4_id' | 'hubspot_portal' | 'hubspot_form' | 'hubspot_map' | 'slack_url' };
+
+const FORM_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FIELD_PAIR = /^[\w.-]+\s*=\s*[\w.-]+$/;
+
+/** The settings of the platform's own extensions have to fit the services they talk to */
+function officialSettingIssues(
   builtin: BuiltinKind,
   values: SettingValues,
   secrets: SettingValues,
-): Record<string, string> {
-  const errors: Record<string, string> = {};
-  if (builtin === 'ga4') {
-    if (!/^G-[A-Z0-9]{4,16}$/.test(String(values.measurementId ?? '')))
-      errors.measurementId = '測定IDは、「G-」で始まる英大文字と数字です（例：G-ABC123DEF4）';
-  }
+): Record<string, SettingIssue> {
+  const issues: Record<string, SettingIssue> = {};
+  const given = (key: string) => String(values[key] ?? '').trim();
+  if (builtin === 'ga4' && !/^G-[A-Z0-9]{4,16}$/.test(given('measurementId')))
+    issues.measurementId = { code: 'ga4_id' };
   if (builtin === 'hubspot_forms') {
-    if (!/^\d{1,12}$/.test(String(values.portalId ?? ''))) errors.portalId = 'ポータルIDは数字です';
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        String(values.formGuid ?? ''),
-      )
-    )
-      errors.formGuid = 'フォームのIDは1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6fの形です';
-    const map = String(values.fieldMap ?? '').trim();
-    if (map && !map.split('\n').every((l) => !l.trim() || /^[\w.-]+\s*=\s*[\w.-]+$/.test(l.trim())))
-      errors.fieldMap = '1行に「項目名=HubSpotの項目名」の形で書いてください';
+    if (!/^\d{1,12}$/.test(given('portalId'))) issues.portalId = { code: 'hubspot_portal' };
+    if (!FORM_GUID.test(given('formGuid'))) issues.formGuid = { code: 'hubspot_form' };
+    const pairs = given('fieldMap')
+      .split('\n')
+      .map((l) => l.trim());
+    if (pairs.some((l) => l && !FIELD_PAIR.test(l))) issues.fieldMap = { code: 'hubspot_map' };
   }
   if (builtin === 'slack_notify' && secrets.webhookUrl !== undefined) {
     const url = String(secrets.webhookUrl);
-    const problem = webhookUrlProblem(url, allowLocalTargets());
-    if (problem) errors.webhookUrl = problem;
-    else if (!allowLocalTargets() && !url.startsWith('https://hooks.slack.com/'))
-      errors.webhookUrl =
-        'SlackのIncoming WebhookのURL（https://hooks.slack.com/…）を指定してください';
+    const local = allowLocalTargets();
+    if (webhookUrlProblem(url, local) || (!local && !url.startsWith('https://hooks.slack.com/')))
+      issues.webhookUrl = { code: 'slack_url' };
   }
-  return errors;
+  return issues;
 }
 
 /**
@@ -611,7 +607,8 @@ function prepareSettings(
     )
       merged[f.key] = oldSecrets[f.key];
   }
-  const { values, errors } = validateSettings(fields, merged);
+  const { values, problems } = parseSettings(fields, merged);
+  const issues: Record<string, SettingIssue> = problems;
   const secrets: SettingValues = {};
   for (const f of fields) {
     if (f.type === 'secret' && values[f.key] !== undefined) {
@@ -620,9 +617,14 @@ function prepareSettings(
     }
   }
   const official = officialByBuiltin(builtin);
-  if (official) Object.assign(errors, officialSettingsProblems(official.builtin, values, secrets));
-  if (Object.keys(errors).length > 0)
-    throw new AppError(422, 'settings_invalid', '設定を確認してください', { fields: errors });
+  if (official)
+    for (const [key, issue] of Object.entries(
+      officialSettingIssues(official.builtin, values, secrets),
+    ))
+      // An empty field is more to the point than one with a wrong value
+      issues[key] ??= issue;
+  if (Object.keys(issues).length > 0)
+    throw refusal(422, 'settings_invalid', undefined, { fields: issues });
   return {
     values,
     secretsEnc: Object.keys(secrets).length > 0 ? sealSecret(JSON.stringify(secrets)) : null,
@@ -632,11 +634,7 @@ function prepareSettings(
 /** 公式の拡張を導入できるサイトか（GA4 は同意してから読み込むため、計測の方式が consent_required） */
 function officialSiteProblem(builtin: string | null, analytics: { mode?: string } | null) {
   if (builtin === 'ga4' && analytics?.mode !== 'consent_required')
-    throw new AppError(
-      409,
-      'consent_mode_required',
-      'Google アナリティクス 4 は、計測の方式が「同意した訪問者だけ」のサイトで使えます。成果の画面で計測の方式を変えてから導入してください',
-    );
+    throw refusal(409, 'consent_mode_required');
 }
 
 async function loadExtensionWithVersions(tx: Tx, extensionId: string) {
@@ -655,20 +653,15 @@ async function loadExtensionWithVersions(tx: Tx, extensionId: string) {
 function usableVersion(vers: ExtensionVersion[], versionId: string): ExtensionVersion {
   const v = vers.find((x) => x.id === versionId);
   if (!v) throw notFound('拡張の版');
-  if (v.status === 'suspended')
-    throw conflict(
-      'version_suspended',
-      `版${v.version}は運営者により停止されています。別の版を選んでください`,
-    );
-  if (v.status !== 'approved')
-    throw conflict('version_not_approved', `版${v.version}は審査で承認されていません`);
+  if (v.status === 'suspended') throw refusal(409, 'version_suspended', { version: v.version });
+  if (v.status !== 'approved') throw refusal(409, 'version_not_approved', { version: v.version });
   const m = storedManifest(v.manifest);
   if (!isCompatibleEngine(m.engine))
-    throw new AppError(
-      422,
-      'incompatible_engine',
-      `版${v.version}はこのプラットフォームの拡張APIと互換ではありません（engine: ${m.engine}）`,
-    );
+    throw refusal(422, 'incompatible_engine', {
+      version: v.version,
+      engine: m.engine,
+      apiVersion: EXTENSION_API_VERSION,
+    });
   return v;
 }
 
@@ -702,13 +695,9 @@ export async function installExtension(ctx: OrgContext, siteId: string, raw: unk
       const site = await assertSite(tx, ctx, siteId);
       await enforceFeature(tx, ctx.orgId, 'extensions');
       const { ext, vers } = await loadExtensionWithVersions(tx, input.extensionId);
-      if (ext.status !== 'listed')
-        throw conflict(
-          'extension_delisted',
-          'この拡張はカタログから外されているため導入できません',
-        );
+      if (ext.status !== 'listed') throw refusal(409, 'extension_delisted');
       const target = input.versionId ? usableVersion(vers, input.versionId) : latestUsable(vers);
-      if (!target) throw conflict('no_usable_version', '導入できる版がありません');
+      if (!target) throw refusal(409, 'no_usable_version');
       const m = storedManifest(target.manifest);
       requireConsent(input.acceptedPermissions, m);
       officialSiteProblem(ext.builtin, site.analytics);
@@ -748,8 +737,7 @@ export async function installExtension(ctx: OrgContext, siteId: string, raw: unk
       return { installationId: inst!.id, version: target.version };
     });
   } catch (err) {
-    if (uniqueViolation(err))
-      throw conflict('already_installed', 'この拡張はすでにこのサイトに導入されています');
+    if (uniqueViolation(err)) throw refusal(409, 'already_installed');
     throw err;
   }
 }
@@ -788,7 +776,7 @@ export async function changeInstallationVersion(
   return inOrg(ctx, async (tx) => {
     const { inst, ext, vers, current } = await loadInstallation(tx, ctx, siteId, installationId);
     if (input.versionId === inst.versionId)
-      throw conflict('same_version', `すでに版${current.version}を使っています`);
+      throw refusal(409, 'same_version', { version: current.version });
     const target = usableVersion(vers, input.versionId);
     const direction = compareVersions(target.version, current.version) > 0 ? 'update' : 'rollback';
     if (direction === 'update') await enforceFeature(tx, ctx.orgId, 'extensions');

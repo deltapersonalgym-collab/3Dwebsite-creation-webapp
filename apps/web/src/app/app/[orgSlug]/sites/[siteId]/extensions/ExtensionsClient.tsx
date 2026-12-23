@@ -16,11 +16,14 @@ import { SettingsSection } from '@/components/Settings';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useAction } from '@/components/useAction';
 import { useData, Waiting } from '@/components/useData';
-import { useFormat, useT } from '@/i18n/client';
+import { useFormat, useLocale, useT } from '@/i18n/client';
+import type { UiLocale } from '@/i18n/locales';
+import { OFFICIAL_TEXTS } from '@/i18n/official-extensions';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import type { PlanFeatureDetails } from '@/server/billing/entitlements';
 import { PLANS } from '@/server/billing/plans';
+import type { SettingIssue } from '@/server/services/extensions';
 
 interface Permission {
   key: string;
@@ -50,7 +53,7 @@ interface Delivery {
   eventType: string;
   status: string;
   attempts: number;
-  lastError: { code: string; message: string; httpStatus?: number } | null;
+  lastError: { code: string; message: string; httpStatus?: number; answer?: string } | null;
   createdAt: string;
   sentAt: string | null;
   canRetry: boolean;
@@ -147,11 +150,57 @@ const permissionText = (t: Translate, p: Permission) => {
     : { label: p.label, description: p.description };
 };
 
-/** What the settings lack, by field */
-const fieldErrors = (e: unknown): Record<string, string> =>
-  e instanceof ApiError && e.code === 'settings_invalid'
-    ? ((e.details as { fields?: Record<string, string> } | null)?.fields ?? {})
-    : {};
+/** What is wrong with the settings, by field */
+function fieldErrors(
+  t: Translate,
+  e: unknown,
+  fields: ExtensionSettingField[],
+): Record<string, string> {
+  if (!(e instanceof ApiError) || e.code !== 'settings_invalid') return {};
+  const issues = (e.details as { fields?: Record<string, SettingIssue> } | null)?.fields ?? {};
+  return Object.fromEntries(
+    Object.entries(issues).map(([key, issue]) => [
+      key,
+      t(`extend.settingsFields.problem.${issue.code}`, {
+        label: fields.find((f) => f.key === key)?.label ?? key,
+        ...('limit' in issue && { limit: issue.limit }),
+      }),
+    ]),
+  );
+}
+
+/** Why an event has not arrived, by the code of the worker */
+const REASON: Record<string, MessageKey> = {
+  webhook_url_invalid: 'content.forms.reason.webhook_url_invalid',
+  webhook_private: 'content.forms.reason.webhook_private',
+  webhook_timeout: 'content.forms.reason.webhook_timeout',
+  webhook_network: 'content.forms.reason.webhook_network',
+  extension_missing: 'extend.extensions.deliveryReason.extension_missing',
+  uninstalled: 'extend.extensions.deliveryReason.uninstalled',
+  version_suspended: 'extend.extensions.deliveryReason.version_suspended',
+  disabled: 'extend.extensions.deliveryReason.disabled',
+  permission_revoked: 'extend.extensions.deliveryReason.permission_revoked',
+  subject_missing: 'extend.extensions.deliveryReason.subject_missing',
+  not_applicable: 'extend.extensions.deliveryReason.not_applicable',
+  no_webhook: 'extend.extensions.deliveryReason.no_webhook',
+  no_secret: 'extend.extensions.deliveryReason.no_secret',
+};
+function deliveryReason(t: Translate, e: NonNullable<Delivery['lastError']>): string {
+  if (e.code === 'http_error')
+    return t('content.forms.reason.webhook_http', { status: String(e.httpStatus ?? '') });
+  return Object.hasOwn(REASON, e.code) ? t(REASON[e.code]!) : e.message;
+}
+
+type OwnText = {
+  name: string;
+  description: string;
+  fields: Record<string, { label: string; help?: string } | undefined>;
+};
+/** The extensions of the platform speak the language of the person. All others have the texts of their makers */
+const ownText = (locale: UiLocale, e: { slug: string; official: boolean }) =>
+  e.official ? (OFFICIAL_TEXTS[locale] as Record<string, OwnText | undefined>)[e.slug] : undefined;
+const withText = (fields: ExtensionSettingField[], text: OwnText) =>
+  fields.map((f) => ({ ...f, ...text.fields[f.key] }));
 
 function PermissionList({
   permissions,
@@ -234,7 +283,7 @@ function ConsentDialog({
           try {
             await onSubmit(settingsForSubmit(fields, values));
           } catch (e) {
-            setErrors(fieldErrors(e));
+            setErrors(fieldErrors(t, e, fields));
             throw e;
           }
         }}
@@ -292,7 +341,7 @@ function InstallationSettings({
             body: { settings: settingsForSubmit(inst.settingFields, values) },
           });
         } catch (e) {
-          setErrors(fieldErrors(e));
+          setErrors(fieldErrors(t, e, inst.settingFields));
           throw e;
         }
         onSaved();
@@ -470,7 +519,12 @@ function InstallationSection({
                           {t('extend.extensions.deliveries.attempts', { count: d.attempts })}
                         </span>
                       )}
-                      {d.lastError && <span className="adm-sub">{d.lastError.message}</span>}
+                      {d.lastError && (
+                        <span className="adm-sub">{deliveryReason(t, d.lastError)}</span>
+                      )}
+                      {d.lastError?.answer && (
+                        <span className="adm-sub extension-answer">{d.lastError.answer}</span>
+                      )}
                     </td>
                     <td className="adm-table__actions">
                       {d.canRetry && canManage && (
@@ -623,6 +677,7 @@ export function ExtensionsClient({
   missing: PlanFeatureDetails | null;
 }) {
   const t = useT();
+  const locale = useLocale();
   const upgrade = useUpgradePrompt(orgId);
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
   const installed = useData<{ installations: Installation[] }>(`${base}/extensions`);
@@ -634,8 +689,23 @@ export function ExtensionsClient({
   const [installing, setInstalling] = useState<string | null>(null);
 
   if (!installed.data || !catalog.data) return <Waiting on={[installed, catalog]} rows={4} tall />;
-  const { installations } = installed.data;
-  const available = catalog.data.extensions.filter((c) => !c.installationId);
+  const installations = installed.data.installations.map((i) => {
+    const text = ownText(locale, i.extension);
+    if (!text) return i;
+    return {
+      ...i,
+      extension: { ...i.extension, name: text.name },
+      settingFields: withText(i.settingFields, text),
+    };
+  });
+  const available = catalog.data.extensions
+    .filter((c) => !c.installationId)
+    .map((c) => {
+      const text = ownText(locale, c);
+      if (!text) return c;
+      const { name, description } = text;
+      return { ...c, name, description, settings: withText(c.settings, text) };
+    });
   const entry = available.find((c) => c.extensionId === installing);
 
   return (

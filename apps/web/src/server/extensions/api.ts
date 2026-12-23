@@ -31,6 +31,7 @@ import {
 } from '../db/schema';
 import { withOrg, withSystem } from '../db/tenant';
 import { AppError, notFound, tooManyRequests } from '../errors';
+import { refusal } from '../i18n-errors';
 import { sitePublicOrigin } from '../services/domains';
 import { FactKey } from '../services/facts';
 import { recordAudit } from '../services/audit';
@@ -72,14 +73,9 @@ async function loadInstallation(db: Database, installationId: string) {
 }
 
 function assertUsable(row: { installation: ExtensionInstallation; version: ExtensionVersion }) {
-  if (row.installation.status !== 'active')
-    throw new AppError(403, 'installation_disabled', 'この導入は無効になっています');
+  if (row.installation.status !== 'active') throw refusal(403, 'installation_disabled');
   if (row.version.status === 'suspended')
-    throw new AppError(
-      403,
-      'version_suspended',
-      `版${row.version.version}は運営者により停止されています`,
-    );
+    throw refusal(403, 'version_suspended', { version: row.version.version });
 }
 
 /** POST /token：拡張の秘密鍵で、導入ごとのアクセスの鍵を発行する */
@@ -137,6 +133,7 @@ export function requireExtPermission(ctx: ExtApiContext, p: ExtensionPermission)
       403,
       'permission_denied',
       `この導入には「${EXTENSION_PERMISSIONS[p].label}」（${p}）の権限が許可されていません`,
+      { permission: p },
     );
 }
 

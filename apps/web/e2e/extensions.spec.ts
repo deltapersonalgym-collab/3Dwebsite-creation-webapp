@@ -564,7 +564,7 @@ test('拡張の画面（導入前・導入後・開発・審査）は狭い画�
       )
       .toBeGreaterThan(0);
     await card.getByText(/^与えている権限/).click();
-    await expect(card.getByRole('table')).toContainText('拡張のサーバーに接続できませんでした');
+    await expect(card.getByRole('table')).toContainText('接続できませんでした');
     await expectNoHorizontalOverflow(shop.page);
     await snap(shop.page, 'ext-site-installed', { mobile: true, fullPage: true });
 
