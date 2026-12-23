@@ -19,6 +19,8 @@ export interface MailMessage {
 export interface MailDriver {
   readonly simulated: boolean;
   send(msg: MailMessage): Promise<void>;
+  /** Connects and logs in without sending anything */
+  check?(): Promise<void>;
 }
 
 /** 送信せず記録だけ行う（開発・試験用）。本番では設定検査で拒否される。 */
@@ -36,6 +38,9 @@ export function smtpDriver(url: string, from: string, requireTLS = false): MailD
     // Links for a new password and the password of the mail account must not travel in the clear because somebody on
     // the way hides STARTTLS. What the URL says wins: `?requireTLS=false` is for a relay inside the own network.
     requireTLS,
+    // A server that does not answer is tried again later. The defaults (up to two minutes) outlast the job
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
     // The mails are plain text written here: nothing in them may name a file or an address to load
     disableFileAccess: true,
     disableUrlAccess: true,
@@ -50,6 +55,9 @@ export function smtpDriver(url: string, from: string, requireTLS = false): MailD
         text: msg.text,
         ...(msg.replyTo ? { replyTo: msg.replyTo } : {}),
       });
+    },
+    async check() {
+      await transport.verify();
     },
   };
 }

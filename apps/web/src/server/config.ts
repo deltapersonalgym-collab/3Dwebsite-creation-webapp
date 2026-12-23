@@ -294,7 +294,7 @@ const configSchema = databaseSchema.extend({
   CERT_DRIVER: z.enum(['simulated', 'fly', 'on_demand']).default('simulated'),
   FLY_API_TOKEN: z.string().optional(),
   FLY_APP_NAME: z.string().optional(),
-  FLY_API_URL: z.url().default('https://api.fly.io/graphql'),
+  FLY_API_URL: z.url().default('https://api.machines.dev'),
   /** on_demand の許可確認API（/api/internal/tls/ask）に必要な合言葉 */
   TLS_ASK_TOKEN: z.string().optional(),
 
@@ -423,11 +423,39 @@ export function parseDatabaseConfig(env: Record<string, string | undefined>): Da
   return parse(databaseSchema, env);
 }
 
+/**
+ * `fly storage create` sets the keys of the bucket on the app under these names. They count where ours are not set, so
+ * nobody has to copy the keys by hand.
+ */
+const STORAGE_NAMES = {
+  S3_BUCKET: 'BUCKET_NAME',
+  S3_ENDPOINT: 'AWS_ENDPOINT_URL_S3',
+  S3_ACCESS_KEY_ID: 'AWS_ACCESS_KEY_ID',
+  S3_SECRET_ACCESS_KEY: 'AWS_SECRET_ACCESS_KEY',
+} as const;
+
+function withStorageNames(env: Record<string, string | undefined>) {
+  // All or none: half of the one and half of the other would be the wrong key for the bucket
+  if (Object.keys(STORAGE_NAMES).some((name) => env[name])) return env;
+  return {
+    ...env,
+    ...Object.fromEntries(Object.entries(STORAGE_NAMES).map(([ours, theirs]) => [ours, env[theirs]])),
+  };
+}
+
 export function parseConfig(env: Record<string, string | undefined>): AppConfig {
-  const config = parse(configSchema, env);
-  const problems = deploymentReadinessProblems(config);
+  const { config, problems } = inspectConfig(env);
   if (problems.length > 0) throw new ConfigError(problems);
   return config;
+}
+
+/** The settings and what keeps the app from starting with them. For `doctor`, which goes on with what is there */
+export function inspectConfig(env: Record<string, string | undefined>): {
+  config: AppConfig;
+  problems: string[];
+} {
+  const config = parse(configSchema, withStorageNames(env));
+  return { config, problems: deploymentReadinessProblems(config) };
 }
 
 /**
@@ -517,8 +545,12 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
   }
   if (config.MAIL_DRIVER !== 'smtp') {
     problems.push('MAIL_DRIVER=smtp が必要です（log はメールを送信しない模擬ドライバーです）');
-  } else if (!config.SMTP_URL) {
-    problems.push('SMTP_URL が未設定です');
+  } else {
+    if (!config.SMTP_URL) problems.push('SMTP_URL が未設定です');
+    if (!senderDomain(config.MAIL_FROM))
+      problems.push(
+        'MAIL_FROM に送信元のアドレスを設定してください（例：voxigon <no-reply@mail.example.jp>。メールの事業者で確認したドメインのもの）',
+      );
   }
   // 検索データの接続は任意（none なら成果画面に「未接続」と出す）。模擬は使わせない
   if (config.SEARCH_CONSOLE_DRIVER === 'simulated') {
@@ -605,6 +637,12 @@ function billingReadinessProblems(config: AppConfig): string[] {
     problems.push('STRIPE_API_BASE は https:// で始まる必要があります');
   }
   return problems;
+}
+
+/** The domain that mails are sent from. null: `MAIL_FROM` has no address, or one that nobody can receive answers at */
+export function senderDomain(from: string): string | null {
+  const domain = /@([a-z0-9.-]+\.[a-z]{2,})>?\s*$/i.exec(from.trim())?.[1]?.toLowerCase();
+  return domain && !/(^|\.)example\.(com|net|org|jp)$/.test(domain) ? domain : null;
 }
 
 /** 検索データの接続方式（未設定なら開発・試験は模擬、ステージング・本番は接続しない） */
