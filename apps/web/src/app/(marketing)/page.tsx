@@ -33,10 +33,10 @@ export default async function HomePage() {
   const { locale, href, known } = place;
   const { stage } = textsOf(locale);
   const site = homeDocument(locale);
-  const first = firstView(site);
+  const first = firstView(site, { lang: locale, known });
   const stills = { wide: homeStill('wide'), phone: homeStill('phone') };
   const leads: Record<string, string> = {
-    [HOME_SIGNUP]: href('/signup'),
+    [HOME_SIGNUP]: known ? '/app' : href('/signup'),
     [HOME_TRY]: href('/try'),
   };
   return (
@@ -76,7 +76,7 @@ export default async function HomePage() {
       <Operations locale={locale} />
       <Plans locale={locale} href={href} />
       <HomeQuestions locale={locale} />
-      <Closing locale={locale} leads={leads} />
+      <Closing locale={locale} known={known} leads={leads} />
     </PublicPage>
   );
 }

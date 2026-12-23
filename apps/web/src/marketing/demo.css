@@ -55,6 +55,14 @@
 .demo-bar__back svg {
   display: none;
 }
+@media (pointer: coarse) {
+  .demo-bar__home {
+    padding-block: 14px;
+  }
+  .demo-bar__back {
+    min-height: 44px;
+  }
+}
 @media (max-width: 760px) {
   .demo-bar {
     gap: 12px;
@@ -69,7 +77,7 @@
   }
   .demo-bar__back {
     justify-content: center;
-    width: 40px;
+    width: 44px;
     order: 3;
     margin: 0;
   }

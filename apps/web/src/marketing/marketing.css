@@ -279,6 +279,44 @@ html:not([data-past]) .mk[data-over] .mk-top .mk-button--main {
     height: 40px;
   }
 }
+/* The narrowest phones, and a window enlarged to 400% */
+@media (max-width: 380px) {
+  .mk-top__in {
+    gap: 8px;
+  }
+  .mk-top .mk-top__side {
+    gap: 2px;
+  }
+  .mk-top .mk-button--small {
+    padding: 0 10px;
+  }
+}
+/* Fingers need more room than the pointer of a mouse */
+@media (pointer: coarse) {
+  .mk-button--small,
+  .mk-lang summary {
+    min-height: 44px;
+  }
+  .mk-top__logo,
+  .mk-top__pages a,
+  .mk-top__login,
+  :is(.mk-lang ul, .mk-top__menu nav) a {
+    padding-block: 12px;
+  }
+}
+@media (pointer: coarse) and (max-width: 760px) {
+  .mk-top__side {
+    gap: 8px;
+  }
+  .mk-top__menu summary,
+  .mk-lang summary {
+    width: 44px;
+    height: 44px;
+  }
+  .mk-top__menu summary {
+    margin-right: -12px;
+  }
+}
 
 /* ---- footer ---- */
 .mk-foot {
@@ -316,6 +354,14 @@ html:not([data-past]) .mk[data-over] .mk-top .mk-button--main {
 @media (hover: hover) {
   .mk-foot nav a:hover {
     color: var(--vx-text);
+  }
+}
+@media (pointer: coarse) {
+  .mk-foot nav {
+    row-gap: 0;
+  }
+  .mk-foot__in a {
+    padding-block: 13px;
   }
 }
 .mk-foot p {

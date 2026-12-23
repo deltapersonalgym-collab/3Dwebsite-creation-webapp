@@ -3,6 +3,7 @@
 import type { Scene } from '@mirai/site-schema';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { assetKey } from '@/site-renderer/scene/assets';
+import { graphics } from '@/site-renderer/scene/graphics';
 import { SceneWatchContext } from '@/site-renderer/scene/watch';
 import { PICTURE } from '../picture';
 
@@ -43,7 +44,7 @@ export function PictureChoice({
   children,
 }: {
   steps: Steps;
-  words: { choose: string; again: string; failed: string };
+  words: { choose: string; again: string; failed: string; no3d: string };
   /** The scene with its texts, drawn by the renderer of the published sites. */
   children: ReactNode;
 }) {
@@ -51,7 +52,7 @@ export function PictureChoice({
   const [near, setNear] = useState(false);
   const [upright, setUpright] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const [over, setOver] = useState(false);
 
   // The 3D of the parts above and below rests meanwhile
@@ -77,6 +78,7 @@ export function PictureChoice({
   const watch = useMemo(
     () => ({
       hold: !near,
+      offer: true,
       ...(upright && { scene: { steps: further(steps) } }),
       ...(url && { assets: { [assetKey(PICTURE)]: url } }),
     }),
@@ -84,11 +86,13 @@ export function PictureChoice({
   );
   const choose = async (file: File | undefined) => {
     if (!file) return;
-    setFailed(false);
+    // The picture on the page cannot change without it
+    if (graphics() === 'none') return setProblem(words.no3d);
+    setProblem(null);
     try {
       setUrl(await read(file));
     } catch {
-      setFailed(true);
+      setProblem(words.failed);
     }
   };
   const carries = (e: DragEvent) => e.dataTransfer.types.includes('Files');
@@ -130,7 +134,7 @@ export function PictureChoice({
               }}
             />
           </label>
-          {failed && <p role="alert">{words.failed}</p>}
+          {problem && <p role="alert">{problem}</p>}
         </div>
       </div>
     </section>

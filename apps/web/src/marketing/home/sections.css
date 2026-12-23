@@ -424,11 +424,22 @@
     margin-top: 0;
   }
   .home-closing .site-root .site-stage {
-    --room-margin: clamp(200px, 100svh - 464px, 264px) 0 0;
+    --room-margin: clamp(116px, 100svh - 464px, 264px) 0 0;
+  }
+  /* Between the questions and the solid, which grows with the height of the screen */
+  .home-closing .site-root .site-stage .site-scene .site-scene__button--start {
+    place-self: start center;
+    margin: min(52svh - 232px, 200px) 0 0;
   }
 }
 .home-closing .site-root .site-cta .site-heading {
   font-size: clamp(32px, 4.6vw, 76px);
+}
+/* One line, so that the solid above it keeps its room */
+@media (max-width: 390px) {
+  .home-closing .site-root .site-cta .site-heading {
+    font-size: clamp(25px, (100vw - 40px) / 10.8, 32px);
+  }
 }
 .home-closing .site-cta p {
   color: var(--vx-text-2);
@@ -491,6 +502,11 @@
   }
   .home-pictures__choice > * {
     pointer-events: auto;
+  }
+  /* The lower edge belongs to that button, and the upper one to the header */
+  .home-pictures .site-scene:not([data-layout='block']) .site-scene__button--start {
+    top: 96px;
+    bottom: auto;
   }
 }
 .home-pictures__choice label {

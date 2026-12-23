@@ -108,7 +108,12 @@ export function Stage(props: StageProps) {
 
   /* ---- the solid: turned by hand on both kinds of screens ---- */
 
-  const opening = useRef<Promise<void> | null>(null);
+  /** The one movement that nobody asked for. `over` ends with it, or where it is left out. */
+  const [opening] = useState(() => {
+    let end = () => {};
+    const over = new Promise<void>((ok) => (end = ok));
+    return { over, end, begun: false };
+  });
   const attach = useCallback(
     async (engine: SceneEngine | null) => {
       if (engine && tool.current?.engine === engine) return;
@@ -125,15 +130,21 @@ export function Stage(props: StageProps) {
         return true;
       };
       const turns = (tool.current = new TurnTool(engine, { area, free, id: object, done }));
-      if (now.current.open) turns.enabled = false;
-      else if (!opening.current)
-        opening.current = window.matchMedia(CALM).matches ? Promise.resolve() : turns.play();
+      if (now.current.open) {
+        // Somebody was in the studio before the 3D had come
+        turns.enabled = false;
+        opening.end();
+      } else if (!opening.begun) {
+        opening.begun = true;
+        void (window.matchMedia(CALM).matches ? Promise.resolve() : turns.play()).then(opening.end);
+      }
     },
-    [object],
+    [object, opening],
   );
   const watch = useMemo(
     () => ({
       hold: mode !== 'view',
+      offer: true,
       onEngine: (engine: SceneEngine | null) => void attach(engine),
     }),
     [mode, attach],
@@ -269,7 +280,7 @@ export function Stage(props: StageProps) {
   useEffect(() => {
     if (!active || !handle) return;
     let over = false;
-    void opening.current?.then(async () => {
+    void opening.over.then(async () => {
       if (over) return;
       handle.select({ kind: 'object', objectId: object });
       handle.setMode('turn');
@@ -280,7 +291,7 @@ export function Stage(props: StageProps) {
     return () => {
       over = true;
     };
-  }, [active, handle, object]);
+  }, [active, handle, object, opening]);
 
   /** Whoever comes with the keyboard goes on from inside the studio. */
   const byKeyboard = useRef(false);
@@ -342,6 +353,7 @@ export function Stage(props: StageProps) {
                 document={changed}
                 lang={lang}
                 leads={props.leads}
+                signedIn={props.signedIn}
               />
             ) : (
               children

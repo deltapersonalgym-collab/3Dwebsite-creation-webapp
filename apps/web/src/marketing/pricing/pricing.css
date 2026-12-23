@@ -73,6 +73,11 @@
     color: var(--vx-text);
   }
 }
+@media (pointer: coarse) {
+  .pricing-every span {
+    min-height: 44px;
+  }
+}
 .pricing-every :checked + span {
   background: var(--vx-raised);
   color: var(--vx-text);

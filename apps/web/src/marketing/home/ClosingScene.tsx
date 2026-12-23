@@ -20,6 +20,7 @@ export function ClosingScene({ children }: { children: ReactNode }) {
   const watch = useMemo(
     () => ({
       hold: !near,
+      offer: true,
       progress() {
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 1;
         const { top, height } = root.current!.getBoundingClientRect();

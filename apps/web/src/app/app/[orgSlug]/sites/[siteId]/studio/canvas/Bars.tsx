@@ -317,7 +317,8 @@ export function SceneBar({
   const known = useKnown(object ? 'objectDrag' : 'cameraDrag');
   return (
     <>
-      {hands && s.canEdit && !known && (
+      {/* The page around an embedded studio says it beside the canvas */}
+      {hands && s.canEdit && !known && !s.embed && (
         <p className="vx-hint">
           {object ? (
             t(`canvas.tool.objectHint.${mode}`)

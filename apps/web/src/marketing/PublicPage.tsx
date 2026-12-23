@@ -5,6 +5,7 @@ import { Icon } from '@/components/Icon';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { languageLinks } from '@/lib/public-pages';
 import { HEADLINE_FONTS } from './headline-fonts';
+import { HeaderMenu } from './HeaderMenu';
 import { HeaderTone } from './HeaderTone';
 import { LanguageMenu } from './LanguageMenu';
 import type { Place } from './place';
@@ -35,7 +36,7 @@ export function PublicPage({
     { href: href('/pricing'), label: header.pricing, current: path === '/pricing' },
   ];
   const start = known
-    ? { href: '/app', label: header.workspace }
+    ? { href: '/app', label: header.toWorkspace }
     : { href: href('/signup'), label: header.start };
   const links = pages.map((p) => (
     <a key={p.href} href={p.href} aria-current={p.current ? 'page' : undefined}>
@@ -67,7 +68,7 @@ export function PublicPage({
             <a className="mk-button mk-button--main mk-button--small" href={start.href}>
               {start.label}
             </a>
-            <details className="mk-top__menu">
+            <HeaderMenu className="mk-top__menu">
               <summary>
                 <Icon name="menu" size={20} />
                 <span className="vx-visually-hidden">{header.menu}</span>
@@ -76,7 +77,7 @@ export function PublicPage({
                 {links}
                 {!known && <a href={href('/login')}>{header.login}</a>}
               </nav>
-            </details>
+            </HeaderMenu>
           </div>
         </div>
       </header>
@@ -89,7 +90,7 @@ export function PublicPage({
           <a href={href('/')} aria-label={header.home}>
             <Logo height={18} aria-hidden />
           </a>
-          <nav aria-label={header.pages}>
+          <nav aria-label={footer.pages}>
             {links}
             <a href={href('/enterprise')}>{footer.enterprise}</a>
             <a href={href('/terms')}>{footer.terms}</a>

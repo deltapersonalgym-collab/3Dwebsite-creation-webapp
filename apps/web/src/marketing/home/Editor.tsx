@@ -73,13 +73,15 @@ export function ChangedView({
   document: site,
   lang,
   leads,
+  signedIn,
 }: {
   handle: DemoHandle;
   document: SiteDocument;
   lang: UiLocale;
   leads: Record<string, string>;
+  signedIn: boolean;
 }) {
-  const doc = firstView(site);
+  const doc = firstView(site, { lang, known: signedIn });
   return (
     <SitePage
       ctx={{
@@ -88,6 +90,7 @@ export function ChangedView({
         lang,
         mode: 'published',
         bare: true,
+        whole: true,
         assetUrl: handle.assetUrl,
         pageHref: (id) => leads[id] ?? '#',
       }}

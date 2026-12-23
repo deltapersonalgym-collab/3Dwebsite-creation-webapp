@@ -15,7 +15,7 @@ import { TEXTS } from './texts';
 
 const SOLID = 'obj_closing0001';
 
-export function closingDocument(lang: UiLocale): SiteDocument {
+export function closingDocument(lang: UiLocale, known = false): SiteDocument {
   const { closing, header, stage } = TEXTS[lang];
   const doc = createStarterDocument({ name: 'voxigon', lang });
   const section: Section = {
@@ -32,9 +32,15 @@ export function closingDocument(lang: UiLocale): SiteDocument {
     },
     props: {
       heading: closing.heading,
-      body: closing.text,
-      primary: { label: header.start, action: { type: 'page', pageId: HOME_SIGNUP } },
-      secondary: { label: stage.openEditor, action: { type: 'page', pageId: HOME_TRY } },
+      // Visitors with an account have the editor in there
+      ...(!known && {
+        body: closing.text,
+        secondary: { label: stage.openEditor, action: { type: 'page', pageId: HOME_TRY } },
+      }),
+      primary: {
+        label: known ? header.workspace : header.start,
+        action: { type: 'page', pageId: HOME_SIGNUP },
+      },
     },
   };
   const turned: [number, number, number] = [16, -62, -10];

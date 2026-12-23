@@ -6,13 +6,15 @@ import { ClosingScene } from './ClosingScene';
 
 export function Closing({
   locale,
+  known,
   leads,
 }: {
   locale: UiLocale;
+  known: boolean;
   /** Addresses of the pages that the buttons lead to. */
   leads: Record<string, string>;
 }) {
-  const doc = closingDocument(locale);
+  const doc = closingDocument(locale, known);
   const stills = { wide: homeStill('closing-wide'), phone: homeStill('closing-phone') };
   return (
     <ClosingScene>

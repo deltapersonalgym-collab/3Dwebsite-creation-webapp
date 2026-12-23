@@ -1,10 +1,18 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { UI_LOCALES } from '../src/i18n/locales';
 import { fill, textsOf } from '../src/marketing/texts';
 import { SITE_STRINGS } from '../src/site-renderer/strings';
 import { TEMPLATE_KEYS } from '../src/templates';
+import { PNG_1x1 } from '../test/factories';
 import { expectAccessible } from './axe';
-import { apiSignUp, ask3d, expectNoHorizontalOverflow, ownAddress, uniqueEmail } from './helpers';
+import {
+  apiSignUp,
+  ask3d,
+  expectNoHorizontalOverflow,
+  overlaps,
+  ownAddress,
+  uniqueEmail,
+} from './helpers';
 import { Studio } from './studio';
 
 // The pages that anyone can open: what they say, where they lead, and that nobody is kept out
@@ -263,30 +271,11 @@ test('the names of the exhibits keep clear of texts and buttons while there is n
       const first = page.locator('.site-stage').first();
       await expect(first.locator('.site-scene__button--start')).toBeVisible();
       await expect(first.locator('.site-scene__hotspot').first()).toBeVisible();
-      const met = await first.evaluate((stage) => {
-        const boxes = (names: string) =>
-          [...stage.querySelectorAll(names)].map((element) => {
-            const text = document.createRange();
-            text.selectNodeContents(element);
-            // A text is as wide as its letters, a button as its shape
-            const shape = element.matches('h1, p') ? text : element;
-            return { name: element.textContent, box: shape.getBoundingClientRect() };
-          });
-        const others = boxes(
-          '.site-hero h1, .site-hero p, .site-hero .site-btn, .site-scene__button--start',
-        );
-        return boxes('.site-scene__hotspot').flatMap((a) =>
-          others
-            .filter(
-              (b) =>
-                a.box.left < b.box.right &&
-                b.box.left < a.box.right &&
-                a.box.top < b.box.bottom &&
-                b.box.top < a.box.bottom,
-            )
-            .map((b) => `${a.name} / ${b.name}`),
-        );
-      });
+      const met = await overlaps(
+        first,
+        '.site-scene__hotspot',
+        '.site-hero h1, .site-hero p, .site-hero .site-btn, .site-scene__button--start',
+      );
       expect([lang, width, height, met]).toEqual([lang, width, height, []]);
     }
 });
@@ -307,6 +296,25 @@ test('scrolling steps back from the first view into the editor, and what is made
   const studio = new Studio(page);
   await studio.ready();
 
+  // The solid is taken hold of already. The tools for it leave the texts and the buttons of the page free
+  const size = page.viewportSize()!;
+  for (const [width, height] of [
+    [1024, 768],
+    [1280, 720],
+    [size.width, size.height],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator('.vx-actionbar')).toBeVisible({ timeout: 20_000 });
+    await expect(async () => {
+      const met = await overlaps(
+        page.locator('.home-stage__studio'),
+        '.vx-actionbar, .vx-hint',
+        '.site-hero h1, .site-hero p, .site-btn',
+      );
+      expect([width, height, met]).toEqual([width, height, []]);
+    }).toPass({ timeout: 10_000 });
+  }
+
   const heading = studio.preview.locator('h1');
   await heading.dblclick();
   await page.getByTestId('inline-editor').fill('回る看板');
@@ -322,6 +330,135 @@ test('scrolling steps back from the first view into the editor, and what is made
   await page.getByRole('link', { name: ja.stage.keep }).click();
   await expect(page).toHaveURL(/\/signup/);
   expect(errors).toEqual([]);
+});
+
+test('without a graphics chip the 3D of the front page starts when somebody asks for it', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto('/ja');
+  const [first, pictures] = [page.locator('.home-stage'), page.locator('#pictures')].map((part) =>
+    part.locator('.site-scene'),
+  ) as [Locator, Locator];
+  await expect(first).toHaveAttribute('data-scene-reason', 'on-request');
+  const start = { name: SITE_STRINGS.ja.scene.start };
+  await first.getByRole('button', start).click();
+  await expect(first).toHaveAttribute('data-scene-state', 'ready', { timeout: 30_000 });
+  await expect(first.getByRole('button', start)).toHaveCount(0);
+  // Asked for once, it runs further down as well
+  await pictures.evaluate((e) => e.scrollIntoView({ behavior: 'instant' }));
+  await expect(pictures).toHaveAttribute('data-scene-state', 'ready', { timeout: 30_000 });
+});
+
+test('whoever has signed in is led to the workspace instead of the sign-up', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.addCookies([{ name: 'vx_session', value: 'of-somebody', url: baseURL! }]);
+  await page.goto('/ja');
+  for (const part of ['.mk-top', '.home-stage__first', '.home-closing']) {
+    const lead = page.locator(part).locator('.mk-button--main, .site-btn--primary');
+    await expect(lead, part).toHaveText(/ワークスペース/);
+    await expect(lead, part).toHaveAttribute('href', '/app');
+    await expect(page.locator(part).getByText(ja.header.start), part).toHaveCount(0);
+  }
+});
+
+test('a picture chosen on the front page is put into the 3D, or the page says why not', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const choose = async () => {
+    await page.goto('/ja');
+    const part = page.locator('#pictures');
+    await part.evaluate((e) => e.scrollIntoView({ behavior: 'instant' }));
+    const file = { name: 'mine.png', mimeType: 'image/png', buffer: PNG_1x1 };
+    await part.locator('input[type=file]').setInputFiles(file);
+    return part;
+  };
+  const part = await choose();
+  await expect(part.getByText(ja.pictures.again)).toBeVisible();
+  await expect(part.locator('.site-scene')).toHaveAttribute('data-scene-state', 'ready', {
+    timeout: 30_000,
+  });
+  await expect(part.getByRole('alert')).toHaveCount(0);
+
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
+      apply: (get, canvas, args) =>
+        /webgl/.test(args[0]) ? null : Reflect.apply(get, canvas, args),
+    });
+  });
+  await expect((await choose()).getByRole('alert')).toHaveText(ja.pictures.no3d);
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('the menu closes with a link, a tap beside it and Escape', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'desktop', 'Wide windows show the links themselves');
+    await page.goto('/ja');
+    const menu = page.locator('.mk-top__menu');
+    const [button, links] = [menu.locator('summary'), menu.getByRole('navigation')];
+    await button.tap();
+    await expect(links).toBeVisible();
+    await links.getByRole('link', { name: ja.header.templates }).tap();
+    await expect(page).toHaveURL(/#templates$/);
+    await expect(links).toBeHidden();
+    await expect(page.locator('#templates')).toBeInViewport();
+
+    await button.tap();
+    await expect(links).toBeVisible();
+    // On the margin of the page, where no link is
+    await page.touchscreen.tap(4, 600);
+    await expect(links).toBeHidden();
+
+    await button.tap();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    await expect(links).toBeHidden();
+    await expect(button).toBeFocused();
+
+    // One menu at a time
+    await button.tap();
+    await page.locator('.mk-lang summary').tap();
+    await expect(links).toBeHidden();
+    await expect(page.locator('.mk-lang ul')).toBeVisible();
+  });
+
+  test('everything that is pressed is at least 44 pixels high', async ({ page }) => {
+    test.setTimeout(60_000);
+    for (const path of [
+      '/ja',
+      '/en',
+      '/ko/pricing',
+      '/ja/enterprise',
+      '/ja/terms',
+      '/ja/templates/shop',
+      '/login',
+      '/signup',
+    ]) {
+      await page.goto(path);
+      await expectNoHorizontalOverflow(page);
+      const low = await page.evaluate(() => {
+        for (const menu of document.querySelectorAll('details')) menu.open = true;
+        return [...document.querySelectorAll('a[href], button, summary, select, label:has(input)')]
+          .filter((e) => {
+            // Skip links, and pages in pictures. The name of a template is the same link as its picture
+            if (e.matches('.mk-skip, .home-index__name') || e.closest('.home-screen')) return false;
+            // The site in the demo has its own sizes, apart from its 3D
+            if (e.closest('.demo .site-root') && !e.matches('.site-scene__button')) return false;
+            // A link in a sentence is as high as its line
+            const inline = e.matches('a') && getComputedStyle(e).display === 'inline';
+            const { width, height } = e.getBoundingClientRect();
+            return width > 0 && height > 0 && height < 43.5 && !(inline && e.closest('p, li, dd'));
+          })
+          .map((e) => `${e.textContent || e.className} ${e.getBoundingClientRect().height}`);
+      });
+      expect([path, low]).toEqual([path, []]);
+    }
+  });
 });
 
 test('phones see a picture of the editor, which opens the editor', async ({ page }, testInfo) => {

@@ -139,15 +139,26 @@ export function homeDocument(lang: UiLocale): SiteDocument {
   };
 }
 
-/** The document with nothing but the first view of its first page, as the landing page shows it. */
-export function firstView(doc: SiteDocument): SiteDocument {
+/**
+ * The document with nothing but the first view of its first page, as the landing page shows it. To
+ * visitors with an account the main button says what it does for them.
+ */
+export function firstView(
+  doc: SiteDocument,
+  { lang, known }: { lang: UiLocale; known: boolean },
+): SiteDocument {
   const [home] = doc.pages as [Page];
+  const { header } = TEXTS[lang];
   const sections = home.sections.slice(0, 1).map((section): Section => {
-    const second = section.type === 'hero' && section.props.secondaryCta;
-    if (!second || second.action.type !== 'section') return section;
+    if (section.type !== 'hero') return section;
+    const props = { ...section.props };
+    const { primaryCta: first, secondaryCta: second } = props;
+    if (known && first?.label === header.start)
+      props.primaryCta = { ...first, label: header.workspace };
     // What the button leads to lies in the part that is left out here
-    const secondaryCta = { ...second, action: { type: 'page' as const, pageId: HOME_TRY } };
-    return { ...section, props: { ...section.props, secondaryCta } };
+    if (second?.action.type === 'section')
+      props.secondaryCta = { ...second, action: { type: 'page', pageId: HOME_TRY } };
+    return { ...section, props };
   });
   return { ...doc, pages: [{ ...home, sections }] };
 }

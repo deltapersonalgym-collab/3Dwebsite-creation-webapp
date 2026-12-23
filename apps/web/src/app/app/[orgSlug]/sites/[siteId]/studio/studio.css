@@ -3238,3 +3238,7 @@ html.vx-dragging * {
 .vx-studio[data-embedded] .vx-panel__body {
   scrollbar-gutter: stable;
 }
+/* The texts of the page that opens there stand on the left */
+.vx-studio[data-embedded] .vx-scenebar {
+  justify-items: end;
+}

@@ -191,6 +191,8 @@ export function SceneBlock(props: SceneBlockProps) {
   const goToRef = useRef<(step: number) => void>(() => {});
   const urgentRef = useRef(urgent);
   urgentRef.current = urgent;
+  const waitingRef = useRef(waiting);
+  waitingRef.current = waiting;
   useEffect(() => {
     if (urgent) setWaiting(false);
   }, [urgent]);
@@ -233,7 +235,11 @@ export function SceneBlock(props: SceneBlockProps) {
     const io = new IntersectionObserver(
       ([e]) => {
         if (!e) return;
-        if (e.isIntersecting) setNear(true);
+        if (e.isIntersecting) {
+          setNear(true);
+          // Somebody asked for the 3D in another part of the page meanwhile
+          if (waitingRef.current && startsByItself()) setWaiting(false);
+        }
         engineRef.current?.setVisible(e.isIntersecting);
       },
       { rootMargin: '200px' },
@@ -540,9 +546,8 @@ export function SceneBlock(props: SceneBlockProps) {
       </button>
     ) : null;
 
-  // Where other parts of the page lead the scene, they start it as well
   const startButton =
-    !watch && (waiting || (asked && state === 'loading')) ? (
+    (!watch || watch.offer) && (waiting || (asked && state === 'loading')) ? (
       <button
         type="button"
         className="site-scene__button site-scene__button--start"

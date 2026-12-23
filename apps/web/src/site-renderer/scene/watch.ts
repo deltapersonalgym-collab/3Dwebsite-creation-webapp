@@ -11,6 +11,11 @@ import type { SceneEngine } from './engine';
 export interface SceneWatch {
   /** The picture stays and no engine starts. */
   hold?: boolean;
+  /**
+   * The visitor starts the 3D where it does not start by itself, as on a published site. Without this
+   * the picture simply stays there.
+   */
+  offer?: boolean;
   /** Receives the engine once it draws, and null when it goes away. */
   onEngine?: (engine: SceneEngine | null) => void;
   /** Tells which step of a story is on screen. */

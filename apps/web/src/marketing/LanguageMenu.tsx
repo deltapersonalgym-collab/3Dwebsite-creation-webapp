@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { UI_LOCALE_LABELS, UI_LOCALES, uiLocaleCookie, type UiLocale } from '@/i18n/locales';
+import { HeaderMenu } from './HeaderMenu';
 
 /** The same page in the other languages. Works as a list of links without JavaScript. */
 export function LanguageMenu({
@@ -16,27 +17,8 @@ export function LanguageMenu({
   /** Icon in front of the current language. */
   children?: ReactNode;
 }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const elsewhere = (e: PointerEvent) => {
-      if (!el.contains(e.target as Node)) el.open = false;
-    };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !el.open) return;
-      el.open = false;
-      el.querySelector('summary')?.focus();
-    };
-    document.addEventListener('pointerdown', elsewhere);
-    el.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', elsewhere);
-      el.removeEventListener('keydown', escape);
-    };
-  }, []);
   return (
-    <details ref={ref} className="mk-lang">
+    <HeaderMenu className="mk-lang">
       <summary>
         {children}
         <span className="vx-visually-hidden">{label}</span>
@@ -60,6 +42,6 @@ export function LanguageMenu({
           </li>
         ))}
       </ul>
-    </details>
+    </HeaderMenu>
   );
 }

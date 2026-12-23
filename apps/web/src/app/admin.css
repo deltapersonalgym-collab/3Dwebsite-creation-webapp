@@ -150,6 +150,19 @@
     background: var(--vx-field);
   }
 }
+@media (pointer: coarse) {
+  .adm-side nav a,
+  .adm-side__user a {
+    min-height: 44px;
+  }
+  .adm-side__user a {
+    display: flex;
+    align-items: center;
+  }
+  .adm-side__org select {
+    height: 44px;
+  }
+}
 .adm-mobilebar {
   display: none;
 }
@@ -728,7 +741,7 @@ input[type='radio'] {
 }
 @media (pointer: coarse) {
   .adm-seg label {
-    min-height: 40px;
+    min-height: 44px;
   }
   .adm-check {
     padding: 11px 0;
@@ -1724,6 +1737,11 @@ input[type='radio'] {
   color: var(--vx-text);
   background: var(--vx-raised);
 }
+@media (pointer: coarse) {
+  .vx-lang select {
+    height: 44px;
+  }
+}
 .vx-lang > svg:last-of-type {
   position: absolute;
   right: 4px;
@@ -1787,6 +1805,15 @@ input[type='radio'] {
   flex-wrap: wrap;
   gap: 8px 24px;
   color: var(--vx-text-2);
+}
+@media (pointer: coarse) {
+  .adm-auth__top a,
+  .adm-auth__links a {
+    padding-block: 12px;
+  }
+  .adm-auth__links {
+    row-gap: 0;
+  }
 }
 .adm-auth .adm-field input.adm-code {
   max-width: none;

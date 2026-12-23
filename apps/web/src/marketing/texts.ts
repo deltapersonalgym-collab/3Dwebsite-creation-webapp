@@ -23,6 +23,8 @@ const WRITTEN = defineMessages({
       language: '言語',
       login: 'ログイン',
       start: '無料で始める',
+      /** The button of the header, which has little room on a phone */
+      toWorkspace: 'ワークスペース',
       workspace: 'ワークスペースを開く',
       skip: '本文へ移動',
     },
@@ -34,7 +36,7 @@ const WRITTEN = defineMessages({
       material: '材質',
       caption: 'いま見ていたページは、エディターで開いています。',
       captionText:
-        '見出しを打ち替えたり、立体をつかんで動かしたりしてみてください。変更はこのブラウザの中だけに残ります。',
+        '見出しを打ち替えたり、輪をつかんで立体を回したりしてみてください。変更はこのブラウザの中だけに残ります。',
       keep: 'この続きから始める',
       editor: 'voxigonのエディター',
       skipEditor: 'エディターの次へ進む',
@@ -108,6 +110,7 @@ const WRITTEN = defineMessages({
       choose: '画像を選ぶ',
       again: '別の画像にする',
       failed: 'この画像は開けませんでした。PNG、JPEG、WebPのどれかを選んでください。',
+      no3d: 'このブラウザでは3Dを表示できないため、画像を入れられません。',
       alt: '同じ画像が入ったスマートフォン、ノートPC、額、缶の立体',
       steps: {
         laptop: {
@@ -328,6 +331,7 @@ const WRITTEN = defineMessages({
       since: '{date}制定',
     },
     footer: {
+      pages: 'フッター',
       enterprise: 'Enterpriseの相談',
       terms: '利用規約',
       privacy: 'プライバシーポリシー',
@@ -349,6 +353,7 @@ const WRITTEN = defineMessages({
       language: 'Language',
       login: 'Log in',
       start: 'Start for free',
+      toWorkspace: 'Workspace',
       workspace: 'Open workspace',
       skip: 'Skip to content',
     },
@@ -361,7 +366,7 @@ const WRITTEN = defineMessages({
       material: 'Material',
       caption: 'The page you just saw is open in the editor.',
       captionText:
-        'Retype the headline, or take hold of the shape and move it. Your changes stay in this browser.',
+        'Retype the headline, or drag a ring to turn the shape. Your changes stay in this browser.',
       keep: 'Keep going from here',
       editor: 'The voxigon editor',
       skipEditor: 'Skip the editor',
@@ -435,6 +440,7 @@ const WRITTEN = defineMessages({
       choose: 'Choose a picture',
       again: 'Use another picture',
       failed: 'This picture could not be opened. Choose a PNG, JPEG or WebP file.',
+      no3d: 'This browser cannot show 3D, so your picture cannot be placed in it.',
       alt: 'A phone, a laptop, a picture frame and a can in 3D, all with the same picture on them',
       steps: {
         laptop: {
@@ -656,6 +662,7 @@ const WRITTEN = defineMessages({
       since: 'In force since {date}',
     },
     footer: {
+      pages: 'Footer',
       enterprise: 'Enterprise',
       terms: 'Terms of service',
       privacy: 'Privacy policy',
@@ -677,18 +684,19 @@ const WRITTEN = defineMessages({
       language: '언어',
       login: '로그인',
       start: '무료로 시작하기',
+      toWorkspace: '워크스페이스',
       workspace: '워크스페이스 열기',
       skip: '본문으로 이동',
     },
     stage: {
       heading: '3D 웹사이트를\n브라우저에서 만드세요.',
-      sub: '3D 모델이 없어도 이미지와 내장 입체로 시작할 수 있습니다.',
+      sub: '3D 모델이 없어도 이미지와 내장 오브젝트로 시작할 수 있습니다.',
       alt: '둘로 갈라진 검은 구. 돌리기 위한 고리 세 개가 둘러져 있다',
       turn: '고리를 잡고 돌려 보세요',
       material: '재질',
       caption: '방금 본 페이지가 에디터에 열려 있습니다.',
       captionText:
-        '제목을 고쳐 쓰거나 입체를 잡아 움직여 보세요. 변경 내용은 이 브라우저에만 남습니다.',
+        '제목을 고쳐 쓰거나 고리를 잡고 오브젝트를 돌려 보세요. 변경 내용은 이 브라우저에만 남습니다.',
       keep: '이어서 만들기',
       editor: 'voxigon 에디터',
       skipEditor: '에디터 건너뛰기',
@@ -697,12 +705,12 @@ const WRITTEN = defineMessages({
     },
     editor: {
       phone: {
-        heading: '휴대폰에서도\n편집할 수 있습니다.',
-        text: '한 손가락으로 입체를 움직이고, 두 손가락으로 가까이 당깁니다. 글자와 색도 같은 화면에서 바꿀 수 있습니다. 가입하지 않아도 써 볼 수 있습니다.',
+        heading: '스마트폰에서도\n편집할 수 있습니다.',
+        text: '한 손가락으로 오브젝트를 움직이고, 두 손가락으로 가까이 당깁니다. 글자와 색도 같은 화면에서 바꿀 수 있습니다. 가입하지 않아도 써 볼 수 있습니다.',
       },
       wide: {
         heading: '페이지 위에서\n바로 편집합니다.',
-        text: '글자는 그 자리에서 고쳐 쓰고, 입체는 잡아서 움직입니다. 가입하지 않아도 써 볼 수 있습니다.',
+        text: '글자는 그 자리에서 고쳐 쓰고, 오브젝트는 잡아서 움직입니다. 가입하지 않아도 써 볼 수 있습니다.',
       },
       alt: '에디터 화면. 3D 캔이 선택되어 있고 이동용 화살표가 나와 있다.',
     },
@@ -716,12 +724,12 @@ const WRITTEN = defineMessages({
           body: '제목을 더블클릭하면 그 자리에서 입력할 수 있습니다.',
         },
         object: {
-          heading: '입체 움직이기',
-          body: '검은 입체를 잡아서 끌어 보세요. 방향과 크기는 아래 막대에서 바꿉니다.',
+          heading: '오브젝트 움직이기',
+          body: '검은 오브젝트를 잡아서 끌어 보세요. 방향과 크기는 아래 막대에서 바꿉니다.',
         },
         material: {
           heading: '재질과 빛 바꾸기',
-          body: '입체를 선택하면 오른쪽에 재질 {materials}종이 나옵니다. 빛은 3D 설정에서 고릅니다.',
+          body: '오브젝트를 선택하면 오른쪽에 재질 {materials}종이 나옵니다. 빛은 3D 설정에서 고릅니다.',
         },
       },
       name: '이름',
@@ -750,7 +758,7 @@ const WRITTEN = defineMessages({
         story: '스크롤하면 제품이 위아래로 나뉘고, 안의 부품을 차례로 설명합니다.',
         app: '공중에 뜬 스마트폰에 앱 화면을 띄웁니다.',
         shop: '둥근 받침대에 상품을 올립니다. 상자와 캔의 그림은 가진 이미지로 바꿀 수 있습니다.',
-        studio: '커다란 입체 하나를 띄우고, 그 아래에 작업 사례를 싣습니다.',
+        studio: '커다란 오브젝트 하나를 띄우고, 그 아래에 작업 사례를 싣습니다.',
         corporate: '건물 모형으로 시작해 사업과 회사 개요를 담습니다.',
         showroom: '받침대 위의 작품을 고르면 그 설명으로 이동합니다.',
         event: '밝은 표지에 일정, 장소, 참가 신청을 담습니다.',
@@ -762,19 +770,20 @@ const WRITTEN = defineMessages({
       choose: '이미지 선택',
       again: '다른 이미지로 바꾸기',
       failed: '이 이미지를 열 수 없습니다. PNG, JPEG, WebP 파일을 선택해 주세요.',
-      alt: '같은 이미지를 넣은 스마트폰, 노트북, 액자, 캔의 입체',
+      no3d: '이 브라우저에서는 3D를 표시할 수 없어 이미지를 넣을 수 없습니다.',
+      alt: '같은 이미지를 넣은 3D 스마트폰, 노트북, 액자, 캔',
       steps: {
         laptop: {
           heading: '덮개는 스크롤로 열립니다.',
-          text: '단락마다 입체의 위치와 방향, 열린 정도를 정합니다. 그 사이의 움직임은 자동으로 이어집니다.',
+          text: '단락마다 오브젝트의 위치와 방향, 열린 정도를 정합니다. 그 사이의 움직임은 자동으로 이어집니다.',
         },
         frame: {
-          heading: '액자에 넣어 겁니다.',
+          heading: '액자에 넣어 걸어 둡니다.',
           text: '사진은 액자에, 공지는 포스터에. 크기와 기울기는 화면에서 직접 잡아 정합니다.',
         },
         can: {
           heading: '재질에 따라 빛이 달라집니다.',
-          text: '크롬은 날카롭게, 천은 부드럽게 빛납니다. 재질은 {materials}종, 이미지를 넣을 수 있는 입체는 {printable}종입니다.',
+          text: '크롬은 날카롭게, 천은 부드럽게 빛납니다. 재질은 {materials}종, 이미지를 넣을 수 있는 오브젝트는 {printable}종입니다.',
         },
       },
     },
@@ -807,7 +816,7 @@ const WRITTEN = defineMessages({
           text: '일본어, 영어, 한국어를 한 사이트에 담습니다. 원문을 고치면 고쳐야 할 번역에 표시가 붙습니다.',
         },
         domain: {
-          title: '내 도메인',
+          title: '커스텀 도메인',
           text: '가지고 있는 도메인으로 공개합니다. 인증서 발급과 갱신은 자동입니다.',
         },
         forms: {
@@ -827,15 +836,15 @@ const WRITTEN = defineMessages({
           text: '사이트와 소재, 문의를 ZIP 파일로 한꺼번에 가져갈 수 있습니다.',
         },
       },
-      note: '내 도메인과 세 가지 언어는 Personal 이상, 승인은 Team 이상 요금제에서 쓸 수 있습니다.',
+      note: '커스텀 도메인과 세 가지 언어는 Personal 이상, 승인은 Team 이상 요금제에서 쓸 수 있습니다.',
     },
     plans: {
       heading: '사이트 하나는 무료.',
-      text: '내 도메인을 쓰거나 사이트가 늘어나면 위 요금제로 바꾸세요.',
+      text: '커스텀 도메인을 쓰거나 사이트가 늘어나면 위 요금제로 바꾸세요.',
       compare: '요금제 비교하기',
       who: {
         free: '써 볼 때, 사이트 하나로 충분할 때.',
-        personal: '내 가게나 작품을 내 도메인으로.',
+        personal: '내 가게나 작품을 나만의 주소로.',
         team: '여럿이 만들고, 승인한 뒤 공개하는 회사에.',
         enterprise: '한도나 계약 조건을 따로 정하고 싶을 때.',
       },
@@ -850,7 +859,7 @@ const WRITTEN = defineMessages({
       includedItems: {
         editor: '에디터의 모든 기능',
         templates: '템플릿 {templates}종',
-        objects: '내장 입체 {objects}종과 재질 {materials}종',
+        objects: '내장 오브젝트 {objects}종과 재질 {materials}종',
         fonts: '일본어, 영어, 한국어 서체',
         forms: '문의 폼',
         history: '버전 기록과 복원',
@@ -860,14 +869,14 @@ const WRITTEN = defineMessages({
       table: '요금제별 차이',
       rows: {
         sites: '사이트',
-        customDomains: '내 도메인',
+        customDomains: '커스텀 도메인',
         members: '멤버',
         storageMb: '소재 용량',
         languages: '사이트당 언어',
         ai: '한 달 AI 사용량',
         badge: '“Made with voxigon” 표시',
         approvals: '공개 전 승인',
-        auditLog: '감사 로그',
+        auditLog: '감사 기록',
         extensions: '확장 기능',
       },
       yes: '있음',
@@ -877,9 +886,9 @@ const WRITTEN = defineMessages({
     pricingPage: {
       title: '요금',
       description:
-        '사이트 하나는 무료. 내 도메인은 Personal, 승인은 Team부터. 네 가지 요금제의 가격과 한도를 비교할 수 있습니다.',
+        '사이트 하나는 무료. 커스텀 도메인은 Personal, 승인은 Team부터. 네 가지 요금제의 가격과 한도를 비교할 수 있습니다.',
       heading: '요금',
-      text: '사이트 하나는 무료로 공개할 수 있습니다. 내 도메인이나 추가 사이트가 필요할 때 위 요금제로 바꾸면 됩니다.',
+      text: '사이트 하나는 무료로 공개할 수 있습니다. 커스텀 도메인이나 추가 사이트가 필요할 때 위 요금제로 바꾸면 됩니다.',
       questions: {
         change: {
           q: '요금제는 언제든지 바꿀 수 있나요?',
@@ -930,7 +939,7 @@ const WRITTEN = defineMessages({
       items: {
         model: {
           q: '3D 모델이 없어도 만들 수 있나요?',
-          a: '만들 수 있습니다. 내장 입체가 {objects}종 있고, 그중 {printable}종에는 가지고 있는 이미지를 넣을 수 있습니다. GLB 형식의 모델이 있다면 불러와 쓸 수 있습니다.',
+          a: '만들 수 있습니다. 내장 오브젝트가 {objects}종 있고, 그중 {printable}종에는 가지고 있는 이미지를 넣을 수 있습니다. GLB 형식의 모델이 있다면 불러와 쓸 수 있습니다.',
         },
         phone: {
           q: '스마트폰에서는 어떻게 보이나요?',
@@ -979,6 +988,7 @@ const WRITTEN = defineMessages({
       since: '{date} 제정',
     },
     footer: {
+      pages: '푸터',
       enterprise: 'Enterprise 상담',
       terms: '이용약관',
       privacy: '개인정보 처리방침',
