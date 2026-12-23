@@ -8,7 +8,8 @@ import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { dropDatabase } from '../../../test/drop-database';
 import { FaultProxy, freePort } from '../../../test/fault-proxy';
 import { neonLikeDatabase, type NeonLikeDatabase } from '../../../test/neon-roles';
-import { formatReport, runDoctor, type CheckLevel, type DoctorReport } from './doctor';
+import { formatReport, type CheckLevel, type DoctorReport } from '../doctor/report';
+import { runDoctor } from './doctor';
 import { runMigrations } from './migrate';
 
 const urls = {
@@ -18,7 +19,7 @@ const urls = {
 const of = (report: DoctorReport, level: CheckLevel) =>
   report.sections.flatMap((s) => s.checks).filter((c) => c.level === level);
 const problems = (report: DoctorReport) => of(report, 'error').map((c) => `${c.name}：${c.detail}`);
-const all = (report: DoctorReport) => formatReport(report);
+const all = (report: DoctorReport) => formatReport(report, 'データベースの診断');
 
 async function query(url: string, text: string) {
   const client = new pg.Client({ connectionString: url });

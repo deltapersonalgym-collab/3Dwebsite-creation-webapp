@@ -4,7 +4,8 @@ loadEnv();
 
 const { getConfig } = await import('../config');
 const { directDatabaseUrl, maskConnection } = await import('./connection');
-const { runMigrations, migrationsFolder } = await import('./migrate');
+const { runMigrations } = await import('./migrate');
+const { migrationsFolder } = await import('./migrations');
 
 const config = getConfig();
 const url = directDatabaseUrl(config);

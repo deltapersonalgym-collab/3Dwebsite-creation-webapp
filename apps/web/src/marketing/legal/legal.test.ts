@@ -128,5 +128,9 @@ describe('the settings behind them', () => {
     };
     expect(legalProblems(whole)).toEqual([]);
     expect(legalProblems({ ...whole, LEGAL_PROCESSORS: 'hosting=A' })).toHaveLength(1);
+    // The values of the example file, which nobody has replaced
+    expect(legalProblems({ ...whole, LEGAL_SELLER: '<会社名>' })).toEqual([
+      'LEGAL_SELLER に見本の <…> が残っています',
+    ]);
   });
 });

@@ -353,6 +353,10 @@ export class FakeStripe {
   readonly refunds: { id: string; charge: string; amount: number; invoice: string }[] = [];
   readonly portalConfigurations = new Map<string, PortalConfiguration>();
   readonly webhookEndpoints = new Map<string, WebhookEndpoint>();
+  readonly taxRates = new Map<
+    string,
+    { id: string; active: boolean; inclusive: boolean; percentage: number }
+  >();
   readonly events: SentEvent[] = [];
   readonly apiCalls: {
     method: string;
@@ -1561,6 +1565,13 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
       const c = this.portalConfigurations.get(m[1]!);
       if (!c) throw missing('configuration', m[1]!);
       return post ? this.writePortalConfiguration(c, p) : c;
+    }
+
+    // --- Tax rates ---
+    if (get && (m = path.match(/^\/v1\/tax_rates\/([^/]+)$/))) {
+      const rate = this.taxRates.get(m[1]!);
+      if (!rate) throw missing('tax_rate', m[1]!);
+      return rate;
     }
 
     // --- Webhook endpoints ---

@@ -1,7 +1,11 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { sealSecret } from './crypto/secrets';
 import { closeDb, getDb } from './db/client';
+import { listMigrations, type Migration } from './db/migrations';
 import { platformState } from './db/schema';
 import { healthReport, keyOpensAny } from './health';
 
@@ -19,6 +23,27 @@ describe('healthReport', () => {
     });
     expect(r.status).toBe('ok');
     expect(r.env).toBe('test');
+  });
+
+  it('is degraded while the database lacks a migration of this version', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'mirai-migrations-'));
+    const known = listMigrations();
+    const version = async (entries: Migration[]) => {
+      await mkdir(path.join(dir, 'meta'), { recursive: true });
+      await writeFile(path.join(dir, 'meta/_journal.json'), JSON.stringify({ entries }));
+      return (await healthReport()).checks.migrations;
+    };
+    vi.stubEnv('MIGRATIONS_DIR', dir);
+    try {
+      expect(await version([...known, { tag: '9999_later', when: 9_999_999_999_999 }])).toBe(
+        'error',
+      );
+      // The version before: a newer one has already changed the database
+      expect(await version(known.slice(0, -1))).toBe('ok');
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(dir, { recursive: true });
+    }
   });
 
   it('保存済みの確認用の値を今の鍵で復号できなければ（別の鍵で復元・起動した）degraded', async () => {

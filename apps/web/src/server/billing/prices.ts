@@ -74,17 +74,21 @@ export function planForPrice(
  * A Price is only sold as what we announce: active, in yen, once per interval. `running`: it is not for sale but the
  * price of a contract, which goes on after the Price is archived.
  */
+export function priceProblem(
+  p: StripePrice,
+  interval: BillingInterval,
+  running = false,
+): string | null {
+  if (!p.active && !running) return 'inactive';
+  if (p.unit_amount == null) return 'no_amount';
+  if (p.currency !== 'jpy') return `currency_${p.currency}`;
+  if (p.recurring?.interval !== interval || p.recurring.interval_count !== 1)
+    return `interval_${p.recurring?.interval_count ?? 0}_${p.recurring?.interval ?? 'none'}`;
+  return null;
+}
+
 function toPriceState(p: StripePrice, interval: BillingInterval, running = false): PriceState {
-  const problem =
-    !p.active && !running
-      ? 'inactive'
-      : p.unit_amount == null
-        ? 'no_amount'
-        : p.currency !== 'jpy'
-          ? `currency_${p.currency}`
-          : p.recurring?.interval !== interval || p.recurring.interval_count !== 1
-            ? `interval_${p.recurring?.interval_count ?? 0}_${p.recurring?.interval ?? 'none'}`
-            : null;
+  const problem = priceProblem(p, interval, running);
   if (problem) {
     log.warn('billing.price_unusable', { priceId: p.id, expected: interval, problem });
     return { state: 'unavailable' };

@@ -5,6 +5,7 @@ import {
   operatorsNeedTwoFactor,
   parseConfig,
   searchConsoleDriver,
+  senderDomain,
 } from './config';
 
 const base = {
@@ -210,6 +211,7 @@ describe('parseConfig', () => {
         S3_ACCESS_KEY_ID: 'k',
         S3_SECRET_ACCESS_KEY: 's',
         MAIL_DRIVER: 'smtp',
+        MAIL_FROM: 'voxigon <no-reply@mail.voxigon.test>',
         SMTP_URL: 'smtp://user:pass@smtp.example.com:587',
         AI_DRIVER: 'openai_compatible',
         AI_BASE_URL: 'https://inference.example.com/v1',
@@ -289,6 +291,7 @@ describe('parseConfig', () => {
       S3_SECRET_ACCESS_KEY: 's',
       S3_FORCE_PATH_STYLE: 'true',
       MAIL_DRIVER: 'smtp',
+      MAIL_FROM: 'voxigon <no-reply@mail.voxigon.test>',
       SMTP_URL: 'smtp://user:pass@smtp.example.com:587',
       AI_DRIVER: 'openai_compatible',
       AI_BASE_URL: 'https://inference.example.com/v1',
@@ -309,6 +312,33 @@ describe('parseConfig', () => {
     // 配備先の既定も P0 の手順・描画の確認は off（P1 は設定で明示したときだけ）
     expect(c.AI_PIPELINE).toBe('p0');
     expect(c.AI_RENDER_REVIEW).toBe('off');
+  });
+
+  it('knows a sender address that mails can really come from', () => {
+    for (const [from, domain] of [
+      ['voxigon <no-reply@mail.voxigon.test>', 'mail.voxigon.test'],
+      ['no-reply@Voxigon.co.jp', 'voxigon.co.jp'],
+      // The default, and the addresses of the examples
+      ['voxigon <no-reply@localhost>', null],
+      ['voxigon <no-reply@example.com>', null],
+      ['voxigon <no-reply@mail.example.jp>', null],
+      ['voxigon', null],
+    ] as const)
+      expect(senderDomain(from), from).toBe(domain);
+    try {
+      parseConfig({
+        ...base,
+        APP_ENV: 'production',
+        APP_BASE_URL: 'https://voxigon.test',
+        MAIL_DRIVER: 'smtp',
+        SMTP_URL: 'smtp://user:pass@smtp.voxigon.test:587',
+      });
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ConfigError).problems).toContainEqual(
+        expect.stringContaining('MAIL_FROM に送信元のアドレスを設定してください'),
+      );
+    }
   });
 
   it('S3の鍵が欠けた本番設定は拒否する', () => {
