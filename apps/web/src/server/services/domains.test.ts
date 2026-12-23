@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { FakeDns } from '../../../test/fake-dns';
 import { testDb } from '../../../test/db';
+import type { Database } from '../db/client';
 import { jobs, siteDomains } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import { CertError, flyCerts, simulatedCerts, type CertProvider } from '../domains/certs';
@@ -32,6 +33,10 @@ import { requestPublish } from './publications';
 import { applyEdit, createSite, getDraft } from './sites';
 
 const { db, close } = testDb();
+/** A database that is away */
+const unreachable = {
+  transaction: () => Promise.reject(new Error('connect ECONNREFUSED')),
+} as unknown as Database;
 const fakeDns = new FakeDns();
 let dns: DnsLookup;
 
@@ -178,6 +183,77 @@ describe('所有確認・証明書・配信', () => {
     await removeDomain(a.ctx, site.id, domain.id);
     expect((await get(h)).res.status).toBe(404);
     expect(await tlsAllowed(db, h)).toBe(false);
+  });
+
+  it('never sends a visitor back and forth while the main domain changes', async () => {
+    const site = await publishedSite(a.ctx, '窯元の公式サイト');
+    const own = host();
+    const given = `${site.subdomain}.${BASE}`;
+    const { domain } = await addDomain(a.ctx, site.id, { hostname: own });
+    fakeDns.set(`_mirai-verify.${own}`, 'TXT', [domain.dns.txt.value]);
+    fakeDns.set(own, 'CNAME', [domain.dns.cname.value]);
+    await verifyDomain(a.ctx, site.id, domain.id, dns);
+
+    // The server remembers a host for a while, and time stands still here
+    resetServeCacheForTests();
+    let offline = false;
+    const ask = (h: string, path: string) =>
+      serveSite(new Request(`http://${h}${path}`), h, path, {
+        db: offline ? unreachable : db,
+        storage: getStorage(),
+        cacheMs: 60_000,
+        sitesBaseDomain: BASE,
+        httpsOnly: false,
+        now: () => 0,
+      });
+    /** Like a browser: it keeps the redirects that it may keep, and gives up after 20 */
+    const kept = new Map<string, string>();
+    const visit = async (h: string) => {
+      let at = h;
+      for (let steps = 0; steps <= 20; steps++) {
+        const next = kept.get(at);
+        if (next) {
+          at = next;
+          continue;
+        }
+        const res = await ask(at, '/');
+        if (res.status !== 308) return { at, status: res.status, steps };
+        const to = new URL(res.headers.get('location')!).host;
+        if (!/no-store/.test(res.headers.get('cache-control') ?? '')) kept.set(at, to);
+        at = to;
+      }
+      return { at, status: 'too many redirects' };
+    };
+
+    // The visit before the certificate, and the check over https right before the domain becomes the main one
+    expect(await visit(own)).toEqual({ at: given, status: 200, steps: 1 });
+    expect((await ask(own, '/_m/health')).status).toBe(200);
+    await runAll();
+    resetServeCacheForTests();
+    await setPrimaryDomain(a.ctx, site.id, domain.id, { primary: false });
+    expect((await ask(own, '/_m/health')).status).toBe(200);
+    await setPrimaryDomain(a.ctx, site.id, domain.id, { primary: true });
+    expect(await visit(own)).toMatchObject({ at: own, status: 200 });
+    expect(await visit(given)).toMatchObject({ at: own, status: 200 });
+
+    // The other way round: the server remembers the main domain, which is one no longer
+    await setPrimaryDomain(a.ctx, site.id, domain.id, { primary: false });
+    resetServeCacheForTests();
+    expect((await ask(given, '/_m/health')).status).toBe(200);
+    await setPrimaryDomain(a.ctx, site.id, domain.id, { primary: true });
+    expect(await visit(own)).toMatchObject({ at: own, status: 200 });
+    await setPrimaryDomain(a.ctx, site.id, domain.id, { primary: false });
+    expect((await visit(given)).status).toBe(200);
+    expect((await visit(own)).status).toBe(200);
+
+    // The two hosts disagree while the database is away: the page is served where it was asked for
+    resetServeCacheForTests();
+    await ask(own, '/_m/health');
+    await setPrimaryDomain(a.ctx, site.id, domain.id, { primary: true });
+    await ask(given, '/_m/health');
+    offline = true;
+    expect(await visit(own)).toMatchObject({ at: own, status: 200, steps: 0 });
+    expect(await visit(given)).toMatchObject({ at: given, status: 200, steps: 0 });
   });
 
   it('同じ組織の別サイトへ付け替えると、すぐに付け替え先を配信する', async () => {

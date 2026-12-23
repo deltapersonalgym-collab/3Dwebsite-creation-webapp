@@ -937,11 +937,11 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 - 未設定のメンバーには期限（0〜30日）まで画面の上に知らせを出す。期限の後は、その組織を開こうとすると設定の画面に進み、API は 403 `two_factor_required` を返す。設定が終わると元の画面に戻る。限定共有のリンクも、メンバーとしては開けなくなり、許可したメールアドレスの確認コードが要る。同じ人がほかの組織を開くことは妨げない。
 - 公開中のサイト、問い合わせの受付、ジョブ、拡張の API は影響を受けない。
 - 切り替えは監査履歴（`org.two_factor.require`・`org.two_factor.optional`）に残る。
-- 契約のプランによる制限はまだ付けていない（`src/server/services/two-factor-policy.ts` の `PLAN GATE`）。
+- どのプランでも使える（T-114）。
 
 ### 運営者の2段階認証
 
-- 本番では、2段階認証を設定した運営者だけが `/ops` の画面と API を使える。ステージングも本番と同じにするなら `OPS_REQUIRE_TWO_FACTOR=true` を設定する。
+- 本番では、2段階認証を設定した運営者だけが `/ops` の画面と API を使える。ステージングの配備設定（`infra/fly/fly.staging.toml`）でも、`OPS_REQUIRE_TWO_FACTOR=true` で同じにしている。
 - 最初の運営者は次の順に付ける。メールの送信が動いていなくても進められる。
   1. その人が、ふつうの利用者として登録する。
   2. `node apps/web/dist/admin.mjs operator grant <メールアドレス>` を実行する（12章）。2段階認証が必須の環境では、この時にその人の端末がすべてログアウトする。

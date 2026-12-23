@@ -240,18 +240,44 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
   };
 }
 
+/** Asks the database, and remembers the answer */
+async function askHost(host: string, deps: ServeDeps): Promise<SiteEntry | null> {
+  const { hosts } = state();
+  const at = deps.now();
+  const entry = await lookupHost(deps, host);
+  hosts.delete(host);
+  hosts.set(host, { entry, at });
+  if (hosts.size > MAX_HOSTS) hosts.delete(hosts.keys().next().value!);
+  return entry;
+}
+
+/**
+ * The host that a visitor of this one is sent to, null to stay. Two hosts of a site can be remembered from before and
+ * from after a change of its main domain, and would send visitors back and forth: then the database decides. Without
+ * a database the page is served where it was asked for.
+ */
+async function moveTo(host: string, entry: SiteEntry, deps: ServeDeps): Promise<string | null> {
+  const { hosts } = state();
+  const main = entry.canonicalHost;
+  const known = main === host ? undefined : hosts.get(main);
+  if (!known || known.entry?.canonicalHost === main) return main === host ? null : main;
+  try {
+    const now = await askHost(host, deps);
+    hosts.delete(main);
+    return !now || now.canonicalHost === host ? null : now.canonicalHost;
+  } catch (err) {
+    log.warn('serve.stale_host', { host, error: String(err) });
+    return null;
+  }
+}
+
 /** ホスト名からサイトを引く（短時間覚える。DB 障害時は最後の結果を使う） */
 export async function resolveSite(host: string, deps: ServeDeps): Promise<SiteEntry | null> {
   const s = state();
   const cached = s.hosts.get(host);
-  const now = deps.now();
-  if (cached && now - cached.at < deps.cacheMs) return cached.entry;
+  if (cached && deps.now() - cached.at < deps.cacheMs) return cached.entry;
   try {
-    const entry = await lookupHost(deps, host);
-    s.hosts.delete(host);
-    s.hosts.set(host, { entry, at: now });
-    if (s.hosts.size > MAX_HOSTS) s.hosts.delete(s.hosts.keys().next().value!);
-    return entry;
+    return await askHost(host, deps);
   } catch (err) {
     if (cached) {
       log.warn('serve.stale_host', { host, error: String(err) });
@@ -456,12 +482,14 @@ export async function serveSite(
   }
 
   // 正規のホスト名へ転送する（サブドメインや主でない独自ドメインから主ドメインへ）
-  if (host !== entry.canonicalHost) {
+  const main = await moveTo(host, entry, deps);
+  if (main) {
     return new Response(null, {
       status: 308,
       headers: {
-        location: `${scheme}://${entry.canonicalHost}${port}${pathname}${search}`,
-        'cache-control': 'public, max-age=60',
+        location: `${scheme}://${main}${port}${pathname}${search}`,
+        // Kept by a browser, it would lead back after the main domain has changed
+        'cache-control': 'no-store',
         ...securityHeaders(https),
       },
     });

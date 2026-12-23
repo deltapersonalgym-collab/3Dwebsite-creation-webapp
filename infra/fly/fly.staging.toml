@@ -29,6 +29,8 @@ swap_size_mb = 512
   # テスト用の鍵だけを受け付けるので、実際の請求は起きない
   BILLING_DRIVER = "stripe"
   AI_DRIVER = "none"
+  # 運営者の画面は、本番と同じく2段階認証の後にだけ開く
+  OPS_REQUIRE_TWO_FACTOR = "true"
 
 [processes]
   web = "node apps/web/server.js"
