@@ -2034,8 +2034,14 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         const strong = (re: RegExp) => re.test(`${plain} ${words(u.place ?? '')}`);
         const first = strong(DEST_FIRST);
         const last = strong(DEST_LAST);
-        if (first !== last) destination = first ? 'first' : 'last';
-        else ordinal = placeOf(`${u.place ?? ''} ${u.text}`, u.lang ?? 'ja').nth ?? ordinal;
+        const at = placeOf(`${u.place ?? ''} ${u.text}`, u.lang ?? 'ja');
+        // "イベントの後に一番上に": the top is said, whatever stands next to it, but not in "最後から2番目に". "上に" alone is a direction
+        const top = first !== last && !SOME_ORDINAL.test(at.unclear ?? '');
+        if (at.unclear && !top && !/^[\s、,をはも]*[上下]/.test(at.unclear))
+          unclearPlace ??= at.unclear;
+        else if (first !== last) destination = first ? 'first' : 'last';
+        else if (at.place) destination = at.place;
+        else ordinal = at.nth ?? ordinal;
       } else if (kinds.includes('add')) {
         // A part of a section can't go to the top or the bottom of the page
         const part = terms.some((t) => t.k === 'F') && !createdSections.size;
@@ -4187,25 +4193,29 @@ function addedObjects(sentence: string, lang: Lang, pieces: Piece[]): Addition[]
 /** "at the top position", "一番上の位置に", "맨 위 위치에" */
 const PLACE_POSITION =
   /((?:(?:(?:一|1)番|いちばん)[上下]|最上部|最下部|先頭|最後尾?|末尾|最初)(?=の?\s*(?:位置|場所|所|ところ)\s*(?:に|へ))|(?:맨|가장|제일)\s*(?:위|아래|앞|뒤|끝|처음|마지막)(?=\s*(?:쪽\s*)?위치\s*(?:에|로)))(?:の?\s*(?:位置|場所|所|ところ)|\s*(?:쪽\s*)?위치)|\b(?:to|at|in|on)\s+(?:the\s+)?(?:very\s+)?(top|bottom|first|last)\s+(?:position|spot|place|slot)\b/gi;
-/** Numbers in words: the place in the list is the number */
+/** Numbers in words: the place in the list is the number. Any other number is no known place ("0番目", "eleventh") */
 const ORDINALS: Record<Lang, string[]> = {
   en: 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' '),
   ja: [...'一二三四五六七八九十'],
   ko: ['첫', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'],
 };
-const EN_ORDINAL = `(${ORDINALS.en.join('|')}|\\d{1,2}(?:st|nd|rd|th))`;
-const JA_ORDINAL = `(\\d{1,2}|[${ORDINALS.ja.join('')}])\\s*(?:番目|つ目|個目)`;
-const KO_ORDINAL = `(\\d{1,2}|${ORDINALS.ko.join('|')})\\s*번째`;
+const DIGITS = '[-−]?\\d+(?:\\.\\d+)?';
+const EN_ORDINAL = `(${ORDINALS.en.join('|')}|zeroth|[a-z]+(?:teenth|tieth)|eleventh|twelfth|(?:[a-z]+ty-)(?:${ORDINALS.en.join('|')})|${DIGITS}(?:st|nd|rd|th))`;
+const JA_NUMBER = `(?:${DIGITS}|[〇零${ORDINALS.ja.join('')}百]+|ゼロ)`;
+const JA_ORDINAL = `(${JA_NUMBER})\\s*(?:番目|つ目|個目)`;
+const KO_NUMBER = `(?:${DIGITS}|영|공|제로|(?:열|스물|서른)\\s*(?:한|${ORDINALS.ko.slice(1, 9).join('|')})|${ORDINALS.ko.join('|')})`;
+const KO_ORDINAL = `(${KO_NUMBER})\\s*번째`;
+const SOME_ORDINAL = new RegExp(`\\b${EN_ORDINAL}\\b|${JA_ORDINAL}|${KO_ORDINAL}`, 'i');
 
 /** The same for a place that is counted ("in the second position", "at position 2", "두 번째 위치에") */
 const COUNTED_POSITION = new RegExp(
-  `(${JA_ORDINAL}(?=の?\\s*(?:位置|場所|所|ところ)\\s*(?:に|へ))|${KO_ORDINAL}(?=\\s*(?:쪽\\s*)?위치\\s*(?:에|로|으로)))(?:の?\\s*(?:位置|場所|所|ところ)|\\s*(?:쪽\\s*)?위치)|\\b(?:to|at|in|on)\\s+(?:the\\s+)?(?:${EN_ORDINAL}\\s+(?:position|spot|place|slot)|(?:position|spot|place|slot|number)\\s+(\\d{1,2}))\\b`,
+  `(${JA_ORDINAL}(?=の?\\s*(?:位置|場所|所|ところ)\\s*(?:に|へ))|${KO_ORDINAL}(?=\\s*(?:쪽\\s*)?위치\\s*(?:에|로|으로)))(?:の?\\s*(?:位置|場所|所|ところ)|\\s*(?:쪽\\s*)?위치)|\\b(?:to|at|in|on)\\s+(?:the\\s+)?(?:${EN_ORDINAL}\\s+(?:position|spot|place|slot)|(?:position|spot|place|slot|number)\\s+(${DIGITS}))\\b`,
   'gi',
 );
 const ITEM_NOUN = /項目|カード|\bitems?\b|\bcards?\b|\bentry\b|\bentries\b|항목|카드/i;
 /** "as the first item", "2番目の項目として": where the new item goes, not its wording */
 const AS_ITEM = new RegExp(
-  `\\bas\\s+(?:the\\s+|our\\s+|your\\s+)?(?:very\\s+)?(?:(first|top)|(last|final|bottom)|${EN_ORDINAL})\\s+(?:items?|entry|cards?|questions?|rows?)\\b|(最初|最後|先頭|末尾|(?:\\d{1,2}|[${ORDINALS.ja.join('')}])\\s*(?:番目|つ目|個目))の\\s*(?:項目|カード|質問|行)\\s*として|((?:첫|\\d{1,2}|${ORDINALS.ko.join('|')})\\s*번째|마지막)\\s*(?:항목|카드|질문|행)\\s*(?:으로|로)(?![가-힣])`,
+  `\\bas\\s+(?:the\\s+|our\\s+|your\\s+)?(?:very\\s+)?(?:(first|top)|(last|final|bottom)|${EN_ORDINAL})\\s+(?:items?|entry|cards?|questions?|rows?)\\b|(最初|最後|先頭|末尾|${JA_NUMBER}\\s*(?:番目|つ目|個目))の\\s*(?:項目|カード|質問|行)\\s*として|(${KO_NUMBER}\\s*번째|마지막)\\s*(?:항목|카드|질문|행)\\s*(?:으로|로)(?![가-힣])`,
   'gi',
 );
 /** The sentence around a position in the request */
@@ -4344,7 +4354,7 @@ const PLACES: Record<Lang, PlaceWords> = {
     unclear: new RegExp(
       [
         '(?:맨|가장|제일)\\s*(?:위|앞|처음|아래|밑|뒤|끝|마지막)|최상단|최하단',
-        '(?:가운데|중간|중앙)\\s*(?:쯤|정도|부분)?\\s*(?:에|으로)',
+        '(?:가운데|중간|중앙)\\s*(?:쯤|정도|부분)?\\s*(?:에|으?로)',
         '(?:^|[\\s,、])처음에',
         `(?<!위)에서\\s*(?:부터\\s*)?${KO_ORDINAL}`,
         // Several places at once ("두 번째와 세 번째에": the last one is left out here)
@@ -4394,7 +4404,9 @@ function placeOf(text: string, lang: Lang, part = false): Place {
       };
     if (said.length && part && page.test(t)) return { ...NO_PLACE, unclear: said[0]! };
     const number = counted[0]?.slice(1).find(Boolean)?.toLowerCase() ?? '';
-    const n = parseInt(number, 10) || ORDINALS[lang].indexOf(number) + 1;
+    const n = Number(/^[-−\d.]+/.exec(number)?.[0] ?? ORDINALS[lang].indexOf(number) + 1);
+    if (counted.length && !(n >= 1 && Number.isInteger(n)))
+      return { ...NO_PLACE, unclear: said[0]! };
     return {
       place: found[0] || n === 1 ? 'first' : found[1] ? 'last' : null,
       nth: n > 1 ? n : null,

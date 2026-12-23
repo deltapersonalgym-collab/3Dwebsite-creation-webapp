@@ -1,8 +1,9 @@
-import { Section, type SiteDocument } from '@mirai/site-schema';
+import { applyOps, Section, type EditOp, type SiteDocument } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
 import { editFixtureDoc } from '../fixtures';
 import type { InferenceProvider } from '../provider';
 import {
+  contractViolations,
   resolveEditContract,
   resolvePageFocus,
   selectionConflict,
@@ -13,8 +14,8 @@ import { runEditP1 } from './edit';
 import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
 
 /**
- * Finite acceptance tables for round 14 of the independent audit: P1-C-007 and P1-C-008. P1-C-009 is in contract.look.test.ts and
- * field-places.test.ts.
+ * Finite acceptance tables for round 14 of the independent audit: P1-C-007, P1-C-008 and P1-C-010. P1-C-009 is in
+ * contract.look.test.ts and field-places.test.ts.
  *
  * The outputs go through runEditP1 with scripted inference and no database, like in contract.r13.test.ts: a wrong output is
  * returned twice, so it must still fail after the one repair attempt.
@@ -25,6 +26,7 @@ import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
  * - P1-C-008: the menu, the colors and the 3D scene belong to no section. A request that adds or changes them in or next to a section
  *   that it names, by its heading or by its type, asks. It never changes them for the whole site. The 3D scene has colors, a size and a
  *   place of its own: a request for those never changes the ones of the site.
+ * - P1-C-010: a place counted from the top is counted in the order that the device shows. A place that isn't one known place asks.
  *
  * Only the development fixture and sentences written for this file are used.
  */
@@ -1406,5 +1408,359 @@ describe('P1-C-008: the colors, the size and the place of the 3D scene are its o
     ] as const)
       for (const scope of ['site', null, ON_PAGE])
         await asks(rich(l), t, scope, [['the background of the scene', [white]]], l);
+  });
+});
+
+describe('P1-C-010: a place that is counted from the top', () => {
+  type Device = 'desktop' | 'mobile';
+  const DEVICES: Device[] = ['desktop', 'mobile'];
+  const CTA = 'sec_ctaa000001';
+  const BASE = [HERO, FEAT, TEXT, CTA];
+  const NAMES: Record<Loc, Record<string, string>> = {
+    ja: {
+      [HERO]: 'メインビジュアル',
+      [FEAT]: '特長の部品',
+      [TEXT]: '本文の部品',
+      [CTA]: 'CTAの部品',
+    },
+    en: {
+      [HERO]: 'the hero section',
+      [FEAT]: 'the features section',
+      [TEXT]: 'the text section',
+      [CTA]: 'the CTA section',
+    },
+    ko: { [HERO]: '메인 비주얼', [FEAT]: '특징 섹션', [TEXT]: '본문 섹션', [CTA]: 'CTA 섹션' },
+  };
+  const ON: Record<Loc, Record<Device, string>> = {
+    ja: { mobile: 'スマホ', desktop: 'PC' },
+    en: { mobile: 'mobile', desktop: 'desktop' },
+    ko: { mobile: '모바일', desktop: 'PC' },
+  };
+  const NTH = ['', '1st', '2nd', '3rd', '4th'];
+  const ORDINAL = ['', 'first', 'second', 'third', 'fourth'];
+  const KANJI = ' 一二三四';
+  const KO_NTH = ['', '첫', '두', '세', '네'];
+  /**
+   * The sections stand in the order of the list, unless a device has an order of its own. gap: 1 is what the studio writes, and with 2 a
+   * section always fits in between
+   */
+  const page = (orders: Partial<Record<Device, string[]>>, hidden: string[] = [], gap = 2): Doc => {
+    const d = editFixtureDoc();
+    const home = d.pages.find((p) => p.id === HOME)!;
+    home.sections.push(
+      Section.parse({
+        id: CTA,
+        type: 'cta',
+        props: { heading: 'CTA', primary: cta('OLD') },
+      }),
+    );
+    for (const s of home.sections)
+      for (const device of DEVICES) {
+        const order = orders[device] && { order: orders[device].indexOf(s.id) * gap };
+        const off = device === 'mobile' && hidden.includes(s.id) && { hidden: true };
+        if (order || off) s.layout = { ...s.layout, [device]: { ...order, ...off } };
+      }
+    return d;
+  };
+  const shown = (d: Doc, device: Device) => {
+    const { sections } = d.pages.find((p) => p.id === HOME)!;
+    const at = (i: number) => sections[i]!.layout?.[device]?.order ?? 0;
+    return sections
+      .map((_, i) => i)
+      .sort((a, b) => at(a) - at(b) || a - b)
+      .map((i) => sections[i]!.id);
+  };
+  const place = (sectionId: string, device: Device, order: number) => ({
+    op: 'set_section_layout',
+    pageId: HOME,
+    sectionId,
+    device,
+    layout: { order },
+  });
+  const after = (d: Doc, ops: unknown[]) => applyOps(d, ops as EditOp[]).document;
+  const numbers = (d: Doc) =>
+    JSON.stringify(
+      d.pages
+        .find((p) => p.id === HOME)!
+        .sections.map((s) => [s.id, ...DEVICES.map((x) => s.layout?.[x]?.order ?? 0)]),
+    );
+  /** An output that changes nothing is never saved */
+  const saved = (contract: EditContract, d: Doc, ops: unknown[]) => {
+    const next = after(d, ops);
+    return numbers(next) !== numbers(d) && !contractViolations(contract, d, next).length;
+  };
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+  const MOBILE = [
+    [CTA, TEXT, HERO, FEAT],
+    [TEXT, HERO, FEAT, CTA],
+    [FEAT, CTA, TEXT, HERO],
+  ];
+  const ON_DEVICE: Record<Loc, ((device: string, name: string, n: number) => string)[]> = {
+    ja: [
+      (d, s, n) => `${d}で${s}を${n}番目に移動して`,
+      (d, s, n) => `${d}では、${s}を上から${KANJI[n]}番目に移動して`,
+      (d, s, n) => `${d}で${s}を${n}番目の位置に移動して`,
+    ],
+    en: [
+      (d, s, n) => `Move ${s} to ${NTH[n]} place on ${d}`,
+      (d, s, n) => `On ${d}, move ${s} to the ${ORDINAL[n]} position`,
+      (d, s, n) => `On ${d}, move ${s} to position ${n}`,
+    ],
+    ko: [
+      (d, s, n) => `${d}에서 ${s}을 ${n}번째로 옮겨 주세요`,
+      (d, s, n) => `${d}에서는 ${s}을 ${KO_NTH[n]} 번째로 옮겨 주세요`,
+    ],
+  };
+  const there = (d: ReturnType<typeof decide>) => asked(d) && d.reason === 'already_in_state';
+
+  it.each(LANGS)('%s: on one device, in the order of that device', (l) => {
+    const wrong: string[] = [];
+    for (const device of DEVICES)
+      for (const order of MOBILE) {
+        const doc = page({ [device]: order });
+        for (const form of ON_DEVICE[l])
+          for (const id of BASE)
+            for (const n of [1, 2, 3, 4]) {
+              const t = form(ON[l][device], NAMES[l][id]!, n);
+              const d = decide(doc, t, ON_PAGE, l);
+              if (order.indexOf(id) === n - 1) {
+                if (!there(d)) wrong.push(`${order} ${t}: is there already`);
+                continue;
+              }
+              if (asked(d)) {
+                wrong.push(`${order} ${t}: ${d.reason}`);
+                continue;
+              }
+              for (const o of range(-1, 7)) {
+                const ops = [place(id, device, o)];
+                const right = shown(after(doc, ops), device).indexOf(id) === n - 1;
+                if (saved(d.contract, doc, ops) !== right) wrong.push(`${order} ${t} <- ${o}`);
+              }
+            }
+      }
+    expect(wrong).toEqual([]);
+  });
+
+  it('the example of the audit goes through the whole edit', async () => {
+    for (const gap of [1, 2]) {
+      const doc = page({ mobile: [CTA, TEXT, HERO, FEAT] }, [], gap);
+      for (const [l, t] of [
+        ['ja', 'スマホでメインビジュアルを2番目に移動して'],
+        ['en', 'Move the hero section to 2nd place on mobile'],
+        ['ko', '모바일에서 메인 비주얼을 2번째로 옮겨 주세요'],
+      ] as const) {
+        await accepts(doc, t, ON_PAGE, [place(HERO, 'mobile', 1)], l);
+        await rejects(
+          doc,
+          t,
+          ON_PAGE,
+          [
+            ['to the end', [place(HERO, 'mobile', 7)]],
+            ['on the desktop', [place(HERO, 'desktop', 1)]],
+          ],
+          l,
+        );
+      }
+    }
+    const three = page({ mobile: [TEXT, HERO, FEAT, CTA] });
+    for (const [l, t] of [
+      ['ja', 'スマホで特長の部品を2番目に移動して'],
+      ['en', 'Move the features section to 2nd place on mobile'],
+      ['ko', '모바일에서 특징 섹션을 2번째로 옮겨 주세요'],
+    ] as const) {
+      await accepts(three, t, ON_PAGE, [place(FEAT, 'mobile', 1)], l);
+      await asks(three, t.replace('2', '3').replace('nd', 'rd'), ON_PAGE, [['', []]], l);
+    }
+  });
+
+  it.each(LANGS)('%s: without a device, in the order of each device', (l) => {
+    const MOVES: Record<Loc, (name: string, n: number) => string> = {
+      ja: (s, n) => `${s}を${n}番目に移動して`,
+      en: (s, n) => `Move ${s} to ${ORDINAL[n]} place`,
+      ko: (s, n) => `${s}을 ${n}번째로 옮겨 주세요`,
+    };
+    const wrong: string[] = [];
+    for (const order of MOBILE) {
+      const doc = page({ mobile: order });
+      for (const id of BASE)
+        for (const n of [1, 2, 3, 4]) {
+          const t = MOVES[l](NAMES[l][id]!, n);
+          const d = decide(doc, t, ON_PAGE, l);
+          if (order.indexOf(id) === n - 1 && BASE.indexOf(id) === n - 1) {
+            if (!there(d)) wrong.push(`${order} ${t}: is there already`);
+            continue;
+          }
+          if (asked(d)) {
+            wrong.push(`${order} ${t}: ${d.reason}`);
+            continue;
+          }
+          for (const toIndex of range(0, 3))
+            for (const o of range(-1, 7)) {
+              const ops = [
+                { op: 'move_section', pageId: HOME, sectionId: id, toIndex },
+                place(id, 'mobile', o),
+              ];
+              const moved = after(doc, ops);
+              const right = DEVICES.every((x) => shown(moved, x).indexOf(id) === n - 1);
+              if (saved(d.contract, doc, ops) !== right)
+                wrong.push(`${order} ${t} <- ${toIndex}, ${o}`);
+            }
+        }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('a new section gets its place on each device', async () => {
+    const doc = page({ mobile: [CTA, TEXT, HERO, FEAT] });
+    const add = (index: number, order?: number) => ({
+      op: 'add_section',
+      pageId: HOME,
+      index,
+      section: {
+        id: 'sec_newfaq0001',
+        type: 'faq',
+        props: { heading: 'NEW', items: [{ id: 'itm_newfaq0001', question: 'Q', answer: 'A' }] },
+        ...(order === undefined ? {} : { layout: { mobile: { order } } }),
+      },
+    });
+    for (const [l, t] of [
+      ['ja', 'よくある質問の部品を2番目に追加して'],
+      ['en', 'Add a FAQ section in second place'],
+      ['ko', '자주 묻는 질문 섹션을 두 번째에 추가해 주세요'],
+    ] as const) {
+      await accepts(doc, t, ON_PAGE, [add(1, 1)], l);
+      await rejects(
+        doc,
+        t,
+        ON_PAGE,
+        [
+          ['the first on phones', [add(1, -1)]],
+          ['next to the hero on phones', [add(1, 5)]],
+          ['the last on the desktop', [add(4, 1)]],
+        ],
+        l,
+      );
+    }
+  });
+
+  it('hidden sections make the number unclear only when they are counted', () => {
+    const order = [TEXT, CTA, HERO, FEAT];
+    for (const [l, t] of [
+      ['ja', 'スマホで特長の部品を2番目に移動して'],
+      ['en', 'Move the features section to 2nd place on mobile'],
+      ['ko', '모바일에서 특징 섹션을 2번째로 옮겨 주세요'],
+    ] as const) {
+      const first = decide(page({ mobile: order }, [TEXT]), t, ON_PAGE, l);
+      expect(asked(first) && first.reason, t).toBe('place_unclear');
+      const behind = decide(page({ mobile: order }, [HERO]), t, ON_PAGE, l);
+      expect(asked(behind), t).toBe(false);
+    }
+  });
+
+  const UNCLEAR: Record<Loc, { add: (at: string) => string; move: (at: string) => string }> = {
+    ja: {
+      add: (at) => `よくある質問の部品を${at}に追加して`,
+      move: (at) => `メインビジュアルを${at}に移動して`,
+    },
+    en: {
+      add: (at) => `Add a FAQ section ${at}`,
+      move: (at) => `Move the hero section ${at}`,
+    },
+    ko: {
+      add: (at) => `자주 묻는 질문 섹션을 ${at}에 추가해 주세요`,
+      move: (at) => `메인 비주얼을 ${at}로 옮겨 주세요`,
+    },
+  };
+  const AT: Record<Loc, string[]> = {
+    ja: [
+      '0番目',
+      '０番目',
+      '〇番目',
+      '零番目',
+      'ゼロ番目',
+      '0つ目',
+      '0番目の位置',
+      '-1番目',
+      '1.5番目',
+      '99番目',
+      '100番目',
+      '十一番目',
+      '下から2番目',
+      '最後から2番目',
+      '2番目か3番目',
+      '真ん中',
+    ],
+    en: [
+      'in the 0th place',
+      'to the 0th position',
+      'at position 0',
+      'to position -1',
+      'in the zeroth place',
+      'in 99th place',
+      'to the 100th place',
+      'in the eleventh place',
+      'to the twenty-first place',
+      'second from the bottom',
+      'second from the end',
+      'in second or third place',
+      'in the middle',
+    ],
+    ko: [
+      '0번째',
+      '０번째',
+      '영 번째',
+      '0번째 위치',
+      '-1번째',
+      '99번째',
+      '100번째',
+      '열한 번째',
+      '아래에서 두 번째',
+      '뒤에서 2번째',
+      '두 번째나 세 번째',
+      '한가운데',
+    ],
+  };
+  describe.each(LANGS)('%s: a place that is not one known place', (l) => {
+    it.each(AT[l])('"%s" asks', async (at) => {
+      const doc = page({});
+      for (const [kind, op] of [
+        ['add', newSection],
+        ['move', { op: 'move_section', pageId: HOME, sectionId: HERO, toIndex: 3 }],
+      ] as const) {
+        const t = UNCLEAR[l][kind](at);
+        for (const scope of ['site', null, ON_PAGE]) {
+          const d = decide(doc, t, scope, l);
+          expect(asked(d) && d.reason, `${scope} ${t}`).toBe('place_unclear');
+        }
+        await asks(doc, t, ON_PAGE, [[kind, [op]]], l);
+      }
+    });
+  });
+
+  it('the first place is the top, and a move without a place stays free', async () => {
+    const move = (toIndex: number) => ({
+      op: 'move_section',
+      pageId: HOME,
+      sectionId: FEAT,
+      toIndex,
+    });
+    for (const [l, t] of [
+      ['ja', '特長の部品を1番目に移動して'],
+      ['ja', '特長の部品を一番目の位置に移動して'],
+      ['en', 'Move the features section to 1st place'],
+      ['en', 'Move the features section to position 1'],
+      ['ko', '특징 섹션을 1번째로 옮겨 주세요'],
+    ] as const) {
+      await accepts(page({}), t, ON_PAGE, [move(0)], l);
+      await rejects(page({}), t, ON_PAGE, [['to the end', [move(3)]]], l);
+    }
+    for (const [l, t] of [
+      ['ja', '特長の部品を移動して'],
+      ['en', 'Move the features section'],
+      ['ko', '특징 섹션을 옮겨 주세요'],
+    ] as const)
+      for (const index of [0, 2, 3]) await accepts(page({}), t, ON_PAGE, [move(index)], l);
   });
 });

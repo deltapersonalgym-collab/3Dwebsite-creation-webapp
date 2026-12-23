@@ -165,7 +165,9 @@ export interface PositionRule {
   page: string;
   ids: string[] | null;
   ref: string | null;
-  relation: 'after' | 'before' | 'first' | 'last';
+  /** nth: the place counted from the top, in the order that each device shows */
+  relation: 'after' | 'before' | 'first' | 'last' | 'nth';
+  nth?: number;
   device: Device | null;
 }
 
@@ -1554,7 +1556,7 @@ function resolveContract(
   // 2b. The place of what is added must be one place (P1-C-006): "in the middle", "at the top and at the bottom" and a reference
   //     that isn't a section are asked about, not dropped
   const adds = intent.addPage || intent.structure.includes('add');
-  if (adds && intent.unclearPlace) return ask('place_unclear', placeQuestion(intent));
+  if (adds && intent.unclearPlace) return ask('place_unclear', placeQuestion(intent, adds));
 
   // 2c. "Add a description to each item": nothing is added to the list, and what an item holds is changed, not added (P1-C-001)
   if (adds && intent.intoItem && !addsSection(intent))
@@ -1656,6 +1658,8 @@ function resolveContract(
       return ask(q.reason, q.question);
     }
   }
+  // The same as 2b for a place that something is moved to. A field that can't be moved is asked about first (above)
+  if (intent.unclearPlace) return ask('place_unclear', placeQuestion(intent, adds));
   // 文言の項目の追加（ボタンを除く）：ない項目を足すだけ。今ある項目への「追加」は確かめる（書き換えにしない）
   const addingText = text.filter((f) => !isCta(f) && (intent.fieldOps[f] ?? []).includes('add'));
   if (text.length) {
@@ -2658,8 +2662,14 @@ function placedPart(intent: EditIntent): FamilyKey {
 }
 
 /** The place can't be read as one place: name the ways that work */
-function placeQuestion(intent: EditIntent): Record<Loc, string> {
+function placeQuestion(intent: EditIntent, adds: boolean): Record<Loc, string> {
   const at = intent.unclearPlace ?? '';
+  if (!adds)
+    return {
+      ja: `動かす先の場所（${at}）が、1つに決まりませんでした。「一番上に」「一番下に」「2番目に」か、「特長の下に」のように基準の部品を1つ書いて、もう一度依頼してください。`,
+      en: `It isn't clear where to move it ("${at}"). Say "to the top", "to the bottom" or "to second place", or name one section ("below the features section"), and ask again.`,
+      ko: `옮길 위치(${at})를 하나로 정할 수 없습니다. "맨 위로", "맨 아래로", "두 번째로" 또는 "특징 섹션 아래로"처럼 기준이 되는 섹션을 하나 적어서 다시 요청해 주세요.`,
+    };
   return {
     ja: `足すものを置く場所（${at}）が、1 つに決まりませんでした。部品なら「一番上に」「一番下に」か、「特長の下に」のように基準の部品を 1 つ書いて、もう一度依頼してください（例：よくある質問の部品を一番下に追加して）。`,
     en: `It isn't clear where the new element goes ("${at}"). For a section, say "at the top", "at the bottom", or name one section ("below the features section"), and ask again. For example: Add a FAQ section at the bottom.`,
@@ -2673,6 +2683,15 @@ function ordinalQuestion(n: number): Record<Loc, string> {
     ja: `このページは部品が少ないため、${n}番目には置けません。「一番下に」か、「特長の下に」のように基準の部品を 1 つ書いて、もう一度依頼してください。`,
     en: `The page has too few sections for position ${n}. Say "at the bottom", or name one section ("below the features section"), and ask again.`,
     ko: `이 페이지에는 섹션이 적어서 ${n}번째에 놓을 수 없습니다. "맨 아래에" 또는 "특징 섹션 아래에"처럼 기준이 되는 섹션을 하나 적어서 다시 요청해 주세요.`,
+  };
+}
+
+/** A section that isn't shown stands before that place: with and without it the number means two places */
+function hiddenOrdinalQuestion(n: number): Record<Loc, string> {
+  return {
+    ja: `隠している部品があるため、${n}番目の場所が1つに決まりません。「特長の下に」のように基準の部品を1つ書いて、もう一度依頼してください。`,
+    en: `Some sections are hidden, so it isn't clear where position ${n} is. Name one section ("below the features section") and ask again.`,
+    ko: `숨긴 섹션이 있어서 ${n}번째 위치를 하나로 정할 수 없습니다. "특징 섹션 아래에"처럼 기준이 되는 섹션을 하나 적어서 다시 요청해 주세요.`,
   };
 }
 
@@ -3918,10 +3937,16 @@ function positionRules(
   if (intent.destination)
     out.push({ page: page.id, ids, ref: null, relation: intent.destination, device });
   if (intent.ordinal) {
-    // Counted from the top: directly after the section before that place
-    const before = page.sections.filter((s) => !moving.includes(s.id))[intent.ordinal - 2];
-    if (!before) return { reason: 'place_unclear', question: ordinalQuestion(intent.ordinal) };
-    out.push({ page: page.id, ids, ref: before.id, relation: 'after', device });
+    // Counted in the order that each device shows, which can be another one than the order of the list
+    const nth = intent.ordinal;
+    for (const d of device ? [device] : BOTH_DEVICES) {
+      const others = effectiveOrder(doc, page.id, d).filter((id) => !moving.includes(id));
+      if (nth > others.length + 1)
+        return { reason: 'place_unclear', question: ordinalQuestion(nth) };
+      if (others.slice(0, nth - 1).some((id) => hiddenOn(page, id, d)))
+        return { reason: 'place_unclear', question: hiddenOrdinalQuestion(nth) };
+    }
+    out.push({ page: page.id, ids, ref: null, relation: 'nth', nth, device });
   }
   // もう満たしている移動（先頭の部品を先頭へ）は確かめる（逆向きの移動を成功にしない）。合成した依頼のほかの節に変更が
   // あるときは、確かめずに位置の決まりとして残す（resolveCompound）
@@ -4107,6 +4132,9 @@ function effectiveOrder(doc: SiteDocument, pageId: string, device: Device): stri
     .map((x) => x.id);
 }
 
+const hiddenOn = (page: Page, id: string, device: Device): boolean =>
+  !!page.sections.find((s) => s.id === id)?.layout?.[device]?.hidden;
+
 /** 位置の決まりを満たすか（動かす部品が基準の直後・直前、または先頭・末尾にまとまってある） */
 function positionHolds(rule: PositionRule, before: SiteDocument, after: SiteDocument): boolean {
   const added = () => {
@@ -4127,6 +4155,7 @@ function positionHolds(rule: PositionRule, before: SiteDocument, after: SiteDocu
     if (!contiguous) return false;
     if (rule.relation === 'first') return idx[0] === 0;
     if (rule.relation === 'last') return idx[idx.length - 1] === order.length - 1;
+    if (rule.relation === 'nth') return idx[0] === rule.nth! - 1;
     const r = order.indexOf(rule.ref!);
     if (r < 0) return false;
     return rule.relation === 'after' ? idx[0] === r + 1 : idx[idx.length - 1] === r - 1;
@@ -5081,7 +5110,9 @@ export function positionText(r: PositionRule): string {
       ? '先頭'
       : r.relation === 'last'
         ? '末尾'
-        : `${r.ref} の${r.relation === 'after' ? '直後（すぐ下）' : '直前（すぐ上）'}`;
+        : r.relation === 'nth'
+          ? `上から ${r.nth} 番目`
+          : `${r.ref} の${r.relation === 'after' ? '直後（すぐ下）' : '直前（すぐ上）'}`;
   const dev =
     r.device === 'mobile'
       ? 'スマホの並び（layout.mobile.order）で'
