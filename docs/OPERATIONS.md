@@ -1,6 +1,6 @@
 # 運用手順（環境・鍵・配備・切り戻し・バックアップ）
 
-この文書はリポジトリだけで再現できる手順を扱う。本番の値（鍵・接続文字列・顧客情報）は書かない。監視・通知は15章、切り戻しは4章、バックアップと復元は5章（いずれも M10 で演習済み）、運用引き渡しと本番公開は16章、ログインの保護（2段階認証）と応答ヘッダーは17章。**データベース（Neon）の設定・マイグレーションの予行・復元・費用・監視は [データベース](DATABASE.md)**。
+公開した後の作業の手順。**はじめて公開するときは [公開の手順](LAUNCH.md) から始める。** 本番の値（鍵・接続文字列・顧客情報）はここに書かない。監視・通知は15章、切り戻しは4章、バックアップと復元は5章（いずれも M10 で演習済み）、運用引き渡しと本番公開は16章、ログインの保護（2段階認証）と応答ヘッダーは17章。**データベース（Neon）の設定・マイグレーションの予行・復元・費用・監視は [データベース](DATABASE.md)**。
 
 ## 1. 環境の分離
 
@@ -15,7 +15,7 @@
 
 ## 2. 環境変数
 
-一覧と既定値は `apps/web/.env.example` と `apps/web/src/server/config.ts`。ステージング・本番で必須の値:
+一覧と既定値は `apps/web/.env.example` と `apps/web/src/server/config.ts`。配備先に設定する値の見本は [`infra/fly/settings.env.example`](../infra/fly/settings.env.example)、値の手に入れ方は [公開の手順](LAUNCH.md) 2章。名前だけで値が空のものは、設定していないのと同じに扱う。ステージング・本番で必須の値:
 
 | 変数 | 内容 |
 |---|---|
@@ -26,13 +26,15 @@
 | `DATABASE_DIRECT_URL` | マイグレーション・バックアップ用の、プールを通さない接続文字列。`DATABASE_URL` が Neon のプール接続（`-pooler`）なら必須。省くと `DATABASE_URL` を使う。値の作り方は [データベース](DATABASE.md) 2章 |
 | `SESSION_SECRET` | 32文字以上の乱数。例: `openssl rand -base64 48` |
 | `DATA_ENCRYPTION_KEY` | 保存する連携の秘密（CRM の署名鍵など）の暗号化（AES-256-GCM）と、資料のリンクの署名に使う32文字以上の乱数。2段階認証の認証アプリのキーもこの鍵で暗号化する。`SESSION_SECRET` と別の値にする。そのまま変えると、保存した秘密を読めなくなる（2段階認証の利用者は認証アプリのコードでログインできなくなる）。入れ替えは下の「暗号化の鍵の入れ替え」の手順で行う |
-| `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ |
+| `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_REGION` | S3互換ストレージ。Tigris を `fly storage create` で作ると、`BUCKET_NAME`・`AWS_ENDPOINT_URL_S3`・`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY` が自動で設定される。`S3_REGION` 以外の `S3_` の4つを1つも設定していなければ、そちらをそのまま使う |
 | `MAIL_DRIVER=smtp`, `SMTP_URL`, `MAIL_FROM` | 招待・パスワード再設定・メール確認の送信（`log` は送信しない模擬で、ステージング・本番では起動を拒否）。本番では、通信を暗号化できない（STARTTLS に応じない）メールサーバーには送らない。自社のネットワーク内の中継サーバーなど、暗号化しない場合だけ `SMTP_URL` の末尾に `?requireTLS=false` を付ける。送信事業者は D-03 |
-| `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY` | 顧客サイト生成の推論（`simulated` は模擬で、ステージング・本番では起動を拒否）。モデル・配信方法は D-05。鍵は秘密管理に置く |
+| `AI_DRIVER=none` | AI なしで動かす。画面・料金・規約のどこにも AI を出さない。本番で使うモデルが基準（R03）を満たすまではこちら |
+| `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY`, `AI_PRICE_INPUT_YEN_PER_MTOK`, `AI_PRICE_OUTPUT_YEN_PER_MTOK` | AI を付けるとき（[公開の手順](LAUNCH.md) 17章）。`simulated` は模擬で、ステージング・本番では起動を拒否する。モデル・配信方法は D-05。鍵は秘密管理に置く |
 | `SITES_BASE_DOMAIN` | 公開サイトのサブドメインの親（管理画面と別の登録ドメイン。localhost は起動を拒否）。D-01 |
 | `CERT_DRIVER=fly`（`FLY_APP_NAME`・`FLY_API_TOKEN`）または `on_demand`（`TLS_ASK_TOKEN`） | 独自ドメインの証明書（`simulated` は模擬で、ステージング・本番では起動を拒否）。「8. 公開・ドメイン・証明書」 |
 | `BILLING_DRIVER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PERSONAL_MONTHLY`, `STRIPE_PRICE_TEAM_MONTHLY` | 契約・請求（本番は必須。`none` は本番で起動を拒否）。本番は本番の鍵（`sk_live_`／`rk_live_`）と `STRIPE_API_BASE=https://api.stripe.com` だけ、ステージングはテストの鍵（`sk_test_`／`rk_test_`）だけを受け付ける。価格と Webhook は `billing setup` で作り、表示された行を設定する（年払いの価格・`STRIPE_PORTAL_CONFIGURATION`・`STRIPE_TAX_RATE_ID` を含む）。アカウントと料金は D-10。「13. 契約・請求」 |
-| `CLIENT_IP_HEADER` | 回数制限に使う利用者IPのヘッダー。Fly.io は `fly-client-ip`（`infra/fly/fly.staging.toml` で設定済み）。既定の `x-forwarded-for` は右端の値を使う |
+| `LEGAL_SELLER`, `LEGAL_REPRESENTATIVE`, `LEGAL_ADDRESS`, `LEGAL_PHONE`, `LEGAL_EMAIL`, `LEGAL_PROCESSORS` | 運営する会社と、個人情報を預ける会社（本番は必須）。`/legal`・`/terms`・`/privacy` にそのまま表示する。事業者を変えたら `LEGAL_PROCESSORS` も変える |
+| `CLIENT_IP_HEADER` | 回数制限に使う利用者IPのヘッダー。Fly.io は `fly-client-ip`（`infra/fly/` で設定済み）。既定の `x-forwarded-for` は右端の値を使う |
 
 設定しなくても安全な値で動くもの（変えるときだけ設定する。17章）:
 
@@ -44,7 +46,9 @@
 | `HSTS_MAX_AGE`・`HSTS_PRELOAD` | ブラウザに https だけで開かせる秒数と、ブラウザの一覧への登録の同意 | 31536000（1年）・`false` |
 | `DATA_ENCRYPTION_KEY_PREVIOUS` | 鍵を入れ替える間だけ設定する、入れ替える前の鍵 | なし |
 
-起動時の検査（`src/instrumentation.ts`）に不合格なら、web は終了コード1で停止し、問題点をログに列挙する。
+起動時の検査（`src/instrumentation.ts`）に不合格なら、web は終了コード1で停止し、問題点をすべてログに出す。配備の前に動くマイグレーションも同じ検査をするので、足りない値があれば、動いている版を止める前に配備が止まる。
+
+**点検**：`node apps/web/dist/admin.mjs doctor` は、設定と外部のサービス（データベース・保存先・メール・決済・証明書・DNS）を一度に確かめ、直し方を出す。お客様への影響はなく、費用もかからない。書き込みは保存先への試験用のファイル1つだけで、すぐに消す。`--mail <アドレス>` を付けると、メールを1通送る。設定を変えたときと、様子がおかしいときに使う。
 
 ### 暗号化の鍵の入れ替え
 
@@ -85,22 +89,28 @@
 3. web と worker を新しいイメージに入れ替える。
 4. `GET /api/health` が `status: ok` かつ `version` が対象SHAであることを確認する。はじめての配備と、接続文字列を変えたときは `db doctor` も実行する（2章「DBロール」）。
 
-ステージング（推奨案: Fly.io 東京。データベースに Neon を使うときは、同じ地域のシンガポール：[データベース](DATABASE.md) 2章）は `.github/workflows/deploy-staging.yml` が上記を行う。有効化には製品責任者による事業者確定と、`STAGING_DEPLOY_ENABLED` 変数・`FLY_API_TOKEN` シークレットの設定が必要。Fly 側の初期設定:
+Fly.io へは、GitHub の **Actions** がこの順序で配備する。はじめての配備の準備（アプリ・ドメイン・鍵）は [公開の手順](LAUNCH.md) にある。
 
-```bash
-fly apps create <app名>
-fly secrets set -a <app名> DATABASE_URL=... DATABASE_DIRECT_URL=... SESSION_SECRET=... DATA_ENCRYPTION_KEY=... APP_BASE_URL=https://... \
-  S3_BUCKET=... S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... S3_ENDPOINT=...
-```
+| ワークフロー | 動くとき |
+|---|---|
+| **Deploy staging** | 手で実行したとき。リポジトリの変数 `STAGING_DEPLOY_ENABLED` が `true` なら、`main` の CI が通るたびにも動く |
+| **Deploy production** | 手で実行したときだけ。`sha` に、`main` にあって CI に合格したコミットを40文字で入れる |
+
+- 1つのコミットにつきイメージは1つ。最初の配備で作って GHCR（`ghcr.io/<owner>/voxigon:<SHA>`）に残し、配備のたびに Fly.io の置き場（`registry.fly.io/<アプリ>:<SHA>`）へ写す。本番では、ステージングで動いたものと同じイメージが動く。
+- **Deploy** のチェックを外すと、イメージを写すだけで配備しない。
+- 最後に、`/api/health` がその SHA と `status: ok` を返すことまで確かめる。
+- 必要なもの：GitHub の環境（`staging`・`production`）ごとに、秘密 `FLY_API_TOKEN` と変数 `APP_BASE_URL`。
+- 大きさ・台数・秘密ではない設定は `infra/fly/fly.production.toml`・`fly.staging.toml`。地域は、データベースと同じシンガポール（`sin`。[データベース](DATABASE.md) 2章）。
+- 鍵などを変えるときは、変える行だけを書いたファイルを `fly secrets import -a <アプリ> < <ファイル>` で送る。動いている版がその値で起動し直す。
 
 ### ステージング相当のローカル確認（配備先がなくても同じイメージを検証する）
 
 ```bash
-docker build -t mirai-cms:local --build-arg APP_VERSION=$(git rev-parse --short HEAD) .
+docker build -t voxigon:local --build-arg APP_VERSION=$(git rev-parse --short HEAD) .
 # staging.env に APP_ENV=staging と S3互換ストレージ（MinIO 等）・専用DB（非特権ロール）・SMTP（Mailpit 等の受信箱）を設定
-docker run --rm --network host --env-file staging.env mirai-cms:local node apps/web/dist/migrate.mjs
-docker run -d --network host --env-file staging.env mirai-cms:local
-docker run -d --network host --env-file staging.env mirai-cms:local node apps/web/dist/worker.mjs
+docker run --rm --network host --env-file staging.env voxigon:local node apps/web/dist/migrate.mjs
+docker run -d --network host --env-file staging.env voxigon:local
+docker run -d --network host --env-file staging.env voxigon:local node apps/web/dist/worker.mjs
 curl localhost:3000/api/health
 ```
 
@@ -108,8 +118,8 @@ curl localhost:3000/api/health
 
 配備の後、稼働確認（`/api/health` が 200・`status: ok`、ワーカーの `/health` が 200）が通らない、または主な画面・公開サイトが動かないときは、**原因を調べる前に直前の版へ戻す**。担当は運営者。戻した後に原因を調べ、修正した版を改めて配備する。
 
-1. 直前に稼働していた版（イメージの SHA タグ）を確かめる。Fly.io：`fly releases`（`Image` 列）。ステージング相当の手元の環境：`docker inspect --format '{{.Config.Image}}' <コンテナ>` を配備のたびに記録しておく。
-2. 直前の版を Web・ワーカーの両方へ配備する。Fly.io：`fly deploy --image ghcr.io/<owner>/mirai-cms:<直前のSHA>`（Web とワーカーが別のアプリなら両方）。手元：`docker rm -f <web> <worker>` の後、直前のタグで `docker run` し直す（環境変数は直前の版と同じもの）。
+1. 直前に稼働していた版（コミットの SHA）を確かめる。**Actions** の **Deploy production** の実行の一覧か、`fly releases --image -a <アプリ>`（イメージの名前の最後が SHA）。ステージング相当の手元の環境：`docker inspect --format '{{.Config.Image}}' <コンテナ>` を配備のたびに記録しておく。
+2. 直前の版を Web・ワーカーの両方へ配備する。**Deploy production** に直前の SHA を入れて実行する（同じイメージを使うので、作り直さない）。GitHub が使えないときは、手元から `fly deploy --config infra/fly/fly.production.toml --image registry.fly.io/<アプリ>:<直前のSHA>`。手元：`docker rm -f <web> <worker>` の後、直前のタグで `docker run` し直す（環境変数は直前の版と同じもの）。
 3. 稼働確認：`curl -fsS https://<管理画面のホスト>/api/health`（`checks` がすべて ok）、`curl -fsS https://<サブドメイン>.<SITES_BASE_DOMAIN>/_m/health`、ワーカーの `/health`。ログインと公開サイトの表示を1件ずつ確かめる。
 4. 記録：失敗した版・戻した版・失敗を検出した時刻・戻した時刻を進行台帳（本番は運用の記録）に書く。
 
@@ -232,7 +242,7 @@ curl localhost:3000/api/health
 
 ### 構成
 
-- 管理画面のホスト名（`APP_BASE_URL`・`APP_EXTRA_HOSTS`・IPアドレス直指定）以外へのリクエストは、`src/proxy.ts` が公開サイトの配信（内部パス `/site-host/<ホスト名>/…`）へ振り分ける。公開サイトのホスト名からは管理画面・API に届かず、管理画面のホスト名から内部パスは開けない（404）。
+- 管理画面のホスト名（`APP_BASE_URL`・`APP_EXTRA_HOSTS`・IPアドレス直指定）以外へのリクエストは、`src/proxy.ts` が公開サイトの配信（内部パス `/site-host/<ホスト名>/…`）へ振り分ける。公開サイトのホスト名からは管理画面・API に届かず、管理画面のホスト名から内部パスは開けない（404）。`APP_EXTRA_HOSTS`（`www` など）で開いた人は、`APP_BASE_URL` の同じページへ移る（308）。
 - ホスト名は `<サブドメイン>.<SITES_BASE_DOMAIN>`（全サイトに既定で付く）と、所有確認・証明書発行を終えた独自ドメイン。`SITES_BASE_DOMAIN` は管理画面と別の登録ドメインにする（顧客のページと管理画面の Cookie を分けるため）。
 - **Web の待ち受けは `HOSTNAME=0.0.0.0`**（Dockerfile の既定）。`127.0.0.1`・`::1` では Next が書き換えを外部への中継と見なし公開サイトを配信できないため、起動時に拒否する。
 - 公開：画面・API（`POST …/sites/{siteId}/publications`、本文 `{requestId, revisionId}`）が公開前の確認（素材の欠落・種類・権利、フォームの通知先・資料、検索向けの情報、事業情報との食い違い）を行い、公開版（`site_publications`）を作ってジョブ `site.publish` を積む。ワーカーがページごとの静的HTML・404ページを描画し、素材（版を固定）と実行ファイル（3D演出・スタイル・デコーダー）をストレージへ写す。全ファイルの書き込みが終わってから、サイト行をロックしたトランザクションで配信中の公開版（`sites.published_publication_id`）を切り替える。途中で失敗・中止・停止しても配信中の公開版は変わらない。
@@ -251,10 +261,12 @@ curl localhost:3000/api/health
 | `CERT_DRIVER` | 用途 | 必要な設定 |
 |---|---|---|
 | `simulated` | 開発・試験。証明書を発行しない（画面に「模擬の証明書」）。ステージング・本番では起動を拒否 | なし |
-| `fly` | Fly.io の証明書API（`fly certs` と同じ）で発行・確認・削除 | `FLY_APP_NAME`（環境変数）、`FLY_API_TOKEN`（`fly secrets set`。アプリの証明書を操作できる権限） |
+| `fly` | Fly.io の Machines API で発行・確認・削除（`fly certs` と同じ証明書） | `FLY_API_TOKEN`（`fly tokens create deploy` の出力の全体）。`FLY_APP_NAME` は Fly.io が自動で設定する |
 | `on_demand` | 前段の TLS 終端（Caddy の on-demand TLS 等）が `GET /api/internal/tls/ask?domain=<ホスト名>`（ヘッダー `x-tls-ask-token`）に問い合わせ、200 のホスト名だけ発行する | `TLS_ASK_TOKEN`（24文字以上を秘密管理） |
 
-サブドメイン用のワイルドカード証明書（`*.<SITES_BASE_DOMAIN>`）は配備時に1回だけ用意する（Fly.io: `fly certs add "*.<SITES_BASE_DOMAIN>"` と案内された `_acme-challenge` の CNAME）。公開用ドメインの決定・DNS の設定は D-01。
+サブドメイン用のワイルドカード証明書（`*.<SITES_BASE_DOMAIN>`）は、はじめての配備のときに1回だけ用意する（[公開の手順](LAUNCH.md) 5章）。
+
+**お客様の向き先には、必ず IPv6 も入れる。** Fly.io は、お客様のドメインがこのアプリを向いていることを IPv6 で確かめて証明書を出す。ワイルドカードの DNS に AAAA がないと CNAME で向けたお客様の、`DOMAIN_AAAA_RECORDS` が空だとドメインそのものを向けたお客様の証明書が出ない。
 
 ### 前の公開版に戻す（復元）
 
@@ -502,7 +514,7 @@ select e.slug, v.version, v.status, count(i.id) from extension_versions v join e
 
 | 鍵 | 置き場所 | 権限（書いていないものは None） |
 |---|---|---|
-| 設定用 | 置かない。`billing setup` を実行する端末で一度だけ使い、終わったら無効にする | `product_write`（商品）、`plan_write`（価格）、`customer_portal_write`（カスタマーポータル）、`webhook_write`（Webhook） |
+| 設定用 | 置かない。`billing setup` を実行するときだけ `STRIPE_SETUP_KEY` で渡し、終わったら無効にする | `product_write`（商品）、`plan_write`（価格）、`customer_portal_write`（カスタマーポータル）、`webhook_write`（Webhook） |
 | アプリ用 | 配備先の秘密管理の `STRIPE_SECRET_KEY` | `customer_write`（顧客）、`checkout_session_write`（決済画面）、`customer_portal_write`（カスタマーポータル）、`subscription_write`（契約と変更の予定）、`invoice_write`（請求書）、`charge_write`（返金）、`plan_read`（価格の読み取り） |
 
 権限の名前は [Stripe の一覧](https://docs.stripe.com/keys/permissions-reference)のもので、鍵を作る画面で検索できる。`_write` は読み取りも含む。足りないと Stripe は 403 を返し、必要な権限をエラーに書くので、**⋯** → **Edit key** で足す。権限を絞った鍵は `rk_test_`・`rk_live_` で始まる。
@@ -511,13 +523,13 @@ select e.slug, v.version, v.status, count(i.id) from extension_versions v join e
 
 ```bash
 # 鍵は、画面にも履歴にも残らない方法で入れる（コマンドの引数には書かない）
-read -rs STRIPE_SECRET_KEY && export STRIPE_SECRET_KEY
+read -rs STRIPE_SETUP_KEY && export STRIPE_SETUP_KEY
 export APP_ENV=staging APP_BASE_URL=https://<ステージングの管理画面>   # 本番は APP_ENV=production と本番の URL
 node apps/web/dist/admin.mjs billing setup                             # 配備したイメージ
 pnpm --filter @mirai/web exec tsx src/server/admin-cli.ts billing setup   # ソースから実行するとき
 ```
 
-DB にはつながない。アプリのほかの設定がそろう前に実行できる。本番の鍵は `APP_ENV=production` のときだけ、テスト環境の鍵はそれ以外のときだけ受け付ける。
+手元に Node.js がなくても、配備の前に Fly.io の上で動かせる（[公開の手順](LAUNCH.md) 9章）。DB にはつながない。アプリのほかの設定がそろう前に実行できる。`STRIPE_SETUP_KEY` がなければ `STRIPE_SECRET_KEY` を使う（名前を分けているのは、アプリの動く場所には、権限の足りないアプリ用の鍵がいつも設定されているため）。本番の鍵は `APP_ENV=production` のときだけ、テスト環境の鍵はそれ以外のときだけ受け付ける。
 
 **3. 書き込む。** 同じコマンドに `--apply` を付ける。
 
@@ -792,7 +804,8 @@ rollback;
 
 | 対象 | URL | 正常 | 異常のとき |
 |---|---|---|---|
-| Web（管理画面・API・公開サイトの配信） | `GET /api/health` | 200 `status: ok`。`checks` の database・migrations・storage・tenantIsolation・encryptionKey がすべて ok | 503 `status: degraded`。詳細（接続先など）は返さないので、ログの `health` を見る。database・migrations・tenantIsolation の異常は `db doctor` で調べる（[データベース](DATABASE.md) 7・8章） |
+| Web（管理画面・API・公開サイトの配信） | `GET /api/health` | 200 `status: ok`。`checks` の database・migrations・storage・tenantIsolation・encryptionKey がすべて ok | 503 `status: degraded`。詳細（接続先など）は返さないので、ログの `health` を見る。`doctor` で調べる（2章。データベースは [データベース](DATABASE.md) 7・8章も）。同じ答えを5秒のあいだ使い回す |
+| 配備先の振り分け | `GET /api/health/live` | 200。応答するかだけを見る | 応答がなければ、その1台を振り分けから外す。データベースや保存先の異常では外さない（公開サイトは覚えている内容で配信を続けられるため） |
 | ワーカー（ジョブ） | `GET :<WORKER_HEALTH_PORT>/health` | 200 `status: ok`・`running: true` | 503（停止処理中）か応答なし。ジョブが積まれたまま進まない |
 | 公開サイト | `GET https://<サブドメイン>.<SITES_BASE_DOMAIN>/_m/health` | 200（どのサイト・公開版に届いたか） | DB の障害中も最後に引いた公開版を配信する（8章）。ここが落ちたら Web 自体の障害 |
 
@@ -800,7 +813,7 @@ rollback;
 
 ワーカーは、再試行の上限まで失敗したジョブのうち、運営者が動く必要のあるものを2つの経路で知らせる（`apps/web/src/server/ops/alerts.ts`）。
 
-1. **ログ**：毎回 `{"level":"error","msg":"ops.alert","kind":…}` を出す。配備先のログの監視で、`msg = ops.alert` を運営者の連絡先（チャット・電話）へ通知する設定にする。メールが止まっていても届く経路はこちら。
+1. **ログ**：毎回 `{"level":"error","msg":"ops.alert","kind":…}` を出す。配備先のログの監視で、`msg = ops.alert` を運営者の連絡先（チャット・電話）へ通知する設定にする。メールが止まっていても届く経路はこちら。Fly.io のログは画面と `fly logs` で見られるが、条件に合うものを知らせる機能はなく、外の監視へ送るには Log Shipper（別のアプリ）を動かす。はじめはメールと、外部の死活監視の2つで足りる。
 2. **メール**：運営者（`operator grant` で付けた利用者。12章）全員に「［運営・障害］…」を送る。同じ種類（とキー）は1時間に1件にまとめる。運営者が1人もいなければ `ops.alert_no_operator` をログに出す。
 
 **経路の試験**：`node apps/web/dist/admin.mjs ops test-alert` で、同じ2つの経路に種類 `test` の知らせを出せる。ワーカーがログに `{"level":"error","msg":"ops.alert","kind":"test","via":"worker"}` を出し、運営者全員に「［運営・試験］知らせの試験（運用のコマンド）」を送る（管理コマンドを ssh などで動かすと、その出力は配備先のログに届かないことがあるため、ログの経路はワーカーの出力で確かめる）。何も止めずに、ログの監視の通知とメールが運営者に届くことを確かめられる（監視の設定の後・本番公開の前・運営者の交代のとき。16章）。実行ごとに送り、監査ログに `platform.ops_test_alert` を残す。
@@ -832,7 +845,7 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 
 ## 16. 運用引き渡しと本番公開（M10）
 
-[正式リリースの受け入れ試験](RELEASE_ACCEPTANCE.md)の出荷手順 3〜5 を、この文書の各章と結び付ける。候補版と R01〜R12 の結果は [リリースの結果表](RELEASE_RESULTS.md)。
+はじめての本番公開は [公開の手順](LAUNCH.md) の順に進め、この章は、済んだことの確認と記録に使う。[正式リリースの受け入れ試験](RELEASE_ACCEPTANCE.md)の出荷手順 3〜5 を、この文書の各章と結び付ける。候補版と R01〜R12 の結果は [リリースの結果表](RELEASE_RESULTS.md)。
 
 ### 引き渡しの一覧
 
@@ -856,15 +869,15 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 ### 本番公開の前に
 
 1. 対象のコミットが独立監査に合格し、統合後の試験が通っている（台帳）。未解決のデータ消失・漏えい、公開不能、主経路不通、誤課金がない。
-2. 製品責任者が本番公開を承認し、D-01・D-03・D-05・D-07・D-10・D-11・D-12 が決まっている。
+2. 製品責任者が本番公開を承認し、D-01・D-03・D-07・D-10・D-11・D-12 が決まっている。AI を付けて公開するときは D-05 も。
 3. 本番の秘密管理に鍵を設定した（台帳には設定の有無と参照先の識別子だけ）。`APP_ENV=production` は必須の設定がなければ起動を拒否する（2章）。
 4. 配備先のマネージドDB で、5章の手順の復元を1回行い、時刻を記録した（M10 の演習はステージング相当の小さなデータで、本番の RTO ではない）。
 
 ### 本番公開の手順（出荷手順 4）
 
-1. 3章の手順で配備する。`/api/health` が 200 で、`version` が対象の SHA、`checks` がすべて ok（`encryptionKey` を含む）。ワーカーの `/health` が 200。
+1. 3章の手順で配備する。`doctor` に「問題」がない。`/api/health` が 200 で、`version` が対象の SHA、`checks` がすべて ok（`encryptionKey` を含む）。ワーカーの `/health` が 200。
 2. DNS・HTTPS：管理画面のホストと、公開用ドメイン（`SITES_BASE_DOMAIN`）のワイルドカードの証明書が有効（8章）。`http://` が `https://` へ転送される（配備先の入口の設定。Fly.io は `force_https = true`）。
-3. 運営者用の組織でサイトを作り、**本番の推論**で初稿を作って1か所を直し、公開する（AI の依頼が成功し、利用量が記録される。7章・13章）。
+3. 運営者用の組織でサイトを作って公開する。AI を付けて公開するときは、**本番の推論**で初稿を作って1か所を直す（AI の依頼が成功し、利用量が記録される。7章・13章）。
 4. 物理端末（iOS Safari・Android Chrome）とパソコンで公開サイトを開き、3D の表示（または代替の表示）とお問い合わせの送信を確かめる。通知のメールが届く（実際のメールの送信、D-03）。
 5. 運営者を2人以上にし（`operator list`。全員が「2段階認証：有効」）、`ops test-alert` を実行する。運営者全員にメールが届き、配備先のログの監視から `ops.alert` の通知が連絡先に届く。外部の死活監視が `/api/health` と公開サイトの `/_m/health` を見ている（15章）。
 6. 請求の設定：`BILLING_DRIVER=stripe` で本番の鍵・`https://api.stripe.com`、Webhook の署名の秘密が設定され、本番の鍵での `billing setup`（`--apply` なし）がすべて「変更なし」、`billing reconcile` が差0件で終わる。登録番号と請求の設定（13章の手順 5）を本番環境でも済ませている。動作の確認で顧客に請求しない（決済の例外の試験はテスト環境で行う。13章）。
@@ -971,15 +984,15 @@ select kind, to_address, error, created_at from email_outbox where status = 'fai
 
 **初めて配備するときの確かめ方**
 
-1. ステージングに `CSP_MODE=report-only` で配備する。許可していない読み込みを止めずに、ログ `csp.violation` に記録する。
-2. ログイン・ダッシュボード・制作スタジオ（3D のモデルを開く）・公開・運営者の画面を一通り開く。
-3. ログに `csp.violation` がなければ、`CSP_MODE` を外して（`enforce`）配備し、同じ画面をもう一度開く。
+1. ステージングは、はじめから止める設定（`enforce`）で動く。ログイン・ダッシュボード・制作スタジオ（3D のモデルを開く）・公開・運営者の画面を一通り開き、動かないところと、ログの `csp.violation` がないことを確かめる。
+2. 本番は、止めずに記録だけをする `CSP_MODE=report-only` ではじめる（`infra/fly/fly.production.toml` にそう書いてある）。
+3. 3日ほど、ログに `csp.violation` が出なければ、`CSP_MODE` と `HSTS_MAX_AGE` の行を消して配備し、同じ画面をもう一度開く。
 
 ログの項目は、`directive`（反した規則）、`blocked`（読み込もうとした先のホスト、または `inline`・`eval`）、`page`（開いていた画面）、`source`・`line`（呼び出したスクリプト）、`disposition`（`enforce` は止めた、`report` は記録だけ。Safari は送らないので空になる）。1分に60件まで記録する。利用者のブラウザの拡張機能が原因の記録も届くので、同じ内容が続くときに調べる。本番で必要な読み込みを止めてしまったら、`CSP_MODE=report-only` で配備し直してから直す。
 
 **HSTS（https だけで開かせる）**
 
-- `APP_BASE_URL` が https のときだけ送る。初めての本番では `HSTS_MAX_AGE=300` で始め、https で全画面を開けることを確かめてから外すと、証明書に不備があっても5分で元に戻せる。1年の値を送った後は、`HSTS_MAX_AGE=0` を送り、利用者がもう一度開くまで取り消せない。
+- `APP_BASE_URL` が https のときだけ送る。本番は `HSTS_MAX_AGE=300` ではじめる（上の `CSP_MODE` と同じファイルにある）。証明書に不備があっても、5分で元に戻せるようにするため。1年の値を送った後は、`HSTS_MAX_AGE=0` を送り、利用者がもう一度開くまで取り消せない。
 - `HSTS_PRELOAD=true` は、管理画面のドメインの**すべてのサブドメイン**を https だけにし、ブラウザに最初から載せる一覧への登録に同意する。同じドメインの別のサービスも https でなければ開けなくなり、取り消しに数か月かかる。登録は製品責任者が決める。
 
 ### 応答ヘッダー（公開サイト）

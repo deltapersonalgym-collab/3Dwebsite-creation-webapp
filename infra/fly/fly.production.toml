@@ -33,7 +33,7 @@ swap_size_mb = 512
   MAIL_DRIVER = "smtp"
   CERT_DRIVER = "fly"
   BILLING_DRIVER = "stripe"
-  # AI を付けて公開するときは、評価したモデルの値と一緒に設定する（docs/LAUNCH.md 7章）
+  # AI を付けて公開するときは、評価したモデルの値と一緒に設定する（docs/LAUNCH.md 17章）
   AI_DRIVER = "none"
   # 公開した日だけの控えめな値。3日ほどログに csp.violation が出なければ2行とも消す
   # （許可していない読み込みを止め、ブラウザに1年間 https だけで開かせる。docs/OPERATIONS.md 17章）

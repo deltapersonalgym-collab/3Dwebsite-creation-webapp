@@ -234,8 +234,10 @@ describe('billing setup', () => {
         { STRIPE_SECRET_KEY: 'sk_live_x1', APP_ENV: 'production' },
         '本番の鍵は https://api.stripe.com だけに送ります',
       ],
-      [{ STRIPE_SECRET_KEY: undefined }, 'STRIPE_SECRET_KEY がありません'],
-      [{ STRIPE_SECRET_KEY: 'pk_test_x1' }, 'シークレットキー'],
+      [{ STRIPE_SECRET_KEY: undefined }, 'STRIPE_SETUP_KEY がありません'],
+      [{ STRIPE_SECRET_KEY: 'pk_test_x1' }, 'STRIPE_SECRET_KEY が Stripe のシークレットキー'],
+      [{ STRIPE_SETUP_KEY: 'pk_test_x1' }, 'STRIPE_SETUP_KEY が Stripe のシークレットキー'],
+      [{ STRIPE_SETUP_KEY: 'sk_live_x1' }, '本番の鍵と APP_ENV=staging は一緒に使えません'],
       [{ APP_ENV: 'prod' }, 'APP_ENV=prod は使えません'],
       [{ APP_BASE_URL: 'app.example.com' }, 'APP_BASE_URL が URL ではありません'],
     ];
@@ -247,6 +249,19 @@ describe('billing setup', () => {
     }
     expect((await setup('--aply')).code).toBe(2);
     expect(fake.apiCalls).toEqual([]);
+  });
+
+  it('prefers its own key to the one of the app, which may do less', async () => {
+    const keys = () => new Set(fake.apiCalls.map((c) => c.key));
+    await setup();
+    expect(keys()).toEqual(new Set([KEY]));
+    fake.apiCalls.length = 0;
+    // Where the app runs, its key is always set
+    await runBillingSetup({ ...env, STRIPE_SETUP_KEY: 'rk_test_setup' }, []);
+    expect(keys()).toEqual(new Set(['rk_test_setup']));
+    fake.apiCalls.length = 0;
+    await runBillingSetup({ ...env, STRIPE_SETUP_KEY: ' ' }, []);
+    expect(keys()).toEqual(new Set([KEY]));
   });
 
   it('continues after an error without making anything twice', async () => {

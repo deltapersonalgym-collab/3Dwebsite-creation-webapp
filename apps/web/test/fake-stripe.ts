@@ -361,6 +361,8 @@ export class FakeStripe {
   readonly apiCalls: {
     method: string;
     path: string;
+    /** The key it was asked with */
+    key: string;
     idempotencyKey: string | null;
     params: Obj;
   }[] = [];
@@ -1295,7 +1297,13 @@ export class FakeStripe {
     const idem = (req.headers['idempotency-key'] as string | undefined) ?? null;
     const rawParams = method === 'GET' ? u.search.slice(1) : raw;
     const params = parseForm(rawParams);
-    this.apiCalls.push({ method, path, idempotencyKey: idem, params });
+    this.apiCalls.push({
+      method,
+      path,
+      key: auth.slice('Bearer '.length),
+      idempotencyKey: idem,
+      params,
+    });
     if (
       this.failApi.count > 0 &&
       (!this.failApi.match || this.failApi.match.test(`${method} ${path}`))
