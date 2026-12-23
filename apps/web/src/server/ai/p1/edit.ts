@@ -41,13 +41,15 @@ import {
 } from './intent';
 
 /**
- * P1 の部分修正のプロンプトの版（2026-12-22.1：文章の言語を省略したらサイトの既定の言語を示す。足すボタンの数とリンク先を
+ * P1 の部分修正のプロンプトの版（2026-12-22.2: the place of a section to add, and the wording and link of its parts, are written in
+ * the contract given to the model. P1-C-001, P1-C-006.
+ * 2026-12-22.1：文章の言語を省略したらサイトの既定の言語を示す。足すボタンの数とリンク先を
  * 契約の説明に書く。P1-C-002・004。
  * 2026-12-10.7：推論の前に「編集の契約」（変えてよいパス・変えない項目・新しい文言）を決め、
  * 変えてよい項目と新しい文言をプロンプトに示す。契約が決まらない限定した依頼は推論せずに確かめる。P1-A-004 の 4 回目。
  * .6：依頼の文を変える項目・変えない項目・新しい文言に分けた。3 回目）
  */
-export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-22.1';
+export const P1_EDIT_PROMPT_VERSION = 'p1-edit-2026-12-22.2';
 
 const LOCALE_NAME = { ja: '日本語', en: '英語（English）', ko: '韓国語（한국어）' } as const;
 
@@ -438,7 +440,7 @@ export async function runEditP1(
     throw new Error('仕組みの部分修正には、範囲（scope）と項目の指定（allowedPaths）が必要です');
   const read = opts.structured
     ? structuredIntent(opts.structured.modify, opts.structured.keep)
-    : editIntent(opts.instruction);
+    : editIntent(opts.instruction, opts.doc);
   // 画面で選んだ部品と依頼の文の部品の種類が食い違えば、推論せずに確かめる（P1-A-004 の 7 回目）
   const mismatch = selectionConflict(read, opts.scope, opts.doc, responseLocale);
   if (mismatch) return { status: 'needs_input', questions: [mismatch.question], totals };
@@ -541,8 +543,8 @@ export async function runEditP1(
   // 利用者が範囲を選ばなかったときの対象の特定の推論の結果は候補（P1-A-004 の 7 回目）。依頼の文から決めた契約が、
   // 候補の外（「トップへの項目と製品ページへの項目をメニューに足して」のメニュー）を許していれば、その対象の操作も使える
   // ようにする（9 回目：候補がトップを指すと、契約が許したメニューの追加を、使えない操作として止めていた）。変えてよい範囲は
-  // 契約のまま（操作を当てた後の文書を契約と照らす）で、広がらない
-  else if (!opts.scope?.length && focus?.length) {
+  // 契約のまま（操作を当てた後の文書を契約と照らす）で、広がらない。The scope "site" is the same as no selection
+  else if ((!opts.scope?.length || opts.scope.includes('site')) && focus?.length) {
     const extra = contractScopeRefs(contract).filter((r) => !focus!.includes(r));
     if (extra.length) focus = [...focus, ...extra];
   }

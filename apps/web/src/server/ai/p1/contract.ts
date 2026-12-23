@@ -9,12 +9,22 @@ import {
 import {
   familyDetail,
   FIELD_LABEL,
+  hasName,
+  nameKey,
+  norm,
+  PART_SECTIONS,
+  ownerType,
+  pageKind,
+  quotedPage,
+  reworks,
   SECTION_WORDS,
+  type Addition,
   type Device,
   type FamilyWithDetail,
   type FieldKind,
   type LayoutAspect,
   type Literal,
+  type OwnerName,
   type PageRef,
   type Prohibition,
   type SectionKind,
@@ -294,7 +304,7 @@ const TEXT_OPS = (required: string): Record<OpKind, string> => ({
 });
 const COLLECTION_OPS = (what: string): Record<OpKind, string> => ({
   update: `permit: existing ${what} subtrees only (no membership change)`,
-  add: `membership add on ${what}[] with count; retained members unchanged`,
+  add: `membership add on ${what}[] with count; retained members unchanged; "at the end": append only; any other place: clarify:place_unsupported`,
   remove: `membership remove of the named ${what} (quoted label); clarify:member_unresolved / collection_min`,
   move: `membership reorder of the named ${what} (others keep their relative order)`,
   hide: 'clarify:op_unsupported',
@@ -399,7 +409,7 @@ export const OPERATION_INVENTORY: Record<FamilyKey, Record<OpKind, string>> = {
   section: {
     update:
       'permit: the props subtree of the named section (exclusive section request; layout excluded)',
-    add: 'membership add on pages[P].sections[] restricted by type and count; an untyped add needs a section word, else clarify:structure_target',
+    add: 'membership add on pages[P].sections[] restricted by type and count; a named place (top, bottom, above or below a section) is a position rule on the added section, never a move; an untyped add needs a section word, else clarify:structure_target; a place that is not one place: clarify:place_unclear',
     remove: 'membership remove of the one named section',
     move: 'permit: order leaves; membership reorder of the named section; position rule',
     hide: 'permit: hidden leaves; value: hidden=true; clarify:already_in_state',
@@ -416,8 +426,6 @@ export const OPERATION_INVENTORY: Record<FamilyKey, Record<OpKind, string>> = {
 };
 
 const PAGE_WORD = /\bpages?\b|ページ|頁|페이지/i;
-const SECTION_WORD =
-  /\b(?:sections?|blocks?|components?)\b|部品|セクション|ブロック|섹션|블록|구성\s*요소/i;
 
 /** 部品の種類の言葉（確かめの質問用） */
 const sectionWord = (t: SectionKind, l: Loc) => SECTION_WORDS.find(([k]) => k === t)?.[1][l] ?? t;
@@ -459,6 +467,41 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
         question: pageBindingQuestion()[input.responseLocale],
       };
   }
+  if (intent.unclearOwner)
+    return {
+      reason: 'owner_unclear',
+      question: ownerQuestion(intent.unclearOwner)[input.responseLocale],
+    };
+  // "In the contact form, change the heading": the form is named, and none of its parts
+  const ofSection: FieldKind[] = ['heading', 'subheading', 'ctaLabel', 'ctaAction', 'image'];
+  if (
+    intent.unresolved.includes('form') &&
+    intent.modify.length &&
+    intent.modify.every((f) => ofSection.includes(f)) &&
+    !intent.structure.includes('add')
+  )
+    return {
+      reason: 'unresolved_field',
+      question: unresolvedQuestion(['form'], [])[input.responseLocale],
+    };
+  if (intent.unreadName) {
+    // The section is named, but not as the one to change ("お客様の声が長いので、見出しを短くして"): only its selection makes that clear
+    const name = intent.unreadName;
+    const all = focusComponents(null, input.doc);
+    const hits = sectionsNamed(all, { name, said: name, sure: true }, input.doc);
+    const ids = hits.map((x) => x.section.id);
+    const selected = input.userScope?.length
+      ? input.userScope.every((r) => ids.some((id) => r === `section:${id}`))
+      : false;
+    const question = ids.length
+      ? unresolvedQuestion([], ids)
+      : ownerMissingQuestion(name, intent, input, all);
+    if (!selected)
+      return {
+        reason: ids.length ? 'unresolved_field' : 'section_not_found',
+        question: question[input.responseLocale],
+      };
+  }
   const r =
     intent.clauses.length >= 2 ? resolveCompound(intent, input) : resolveContract(intent, input);
   if ('question' in r) return r;
@@ -476,6 +519,21 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'create_binding_unresolved',
       question: createBindingQuestion()[input.responseLocale],
     };
+  // An open contract checks nothing: when something is to be added and it isn't known what, ask
+  if (intent.unreadAdd && r.contract.permit === null)
+    return {
+      reason: 'create_binding_unresolved',
+      question: createBindingQuestion()[input.responseLocale],
+    };
+  // Everything the request lists as added is in the contract, or is asked about: a part is never dropped from the list
+  if (intent.additions.length && !additionsKept(intent, r.contract))
+    return {
+      reason: 'create_binding_unresolved',
+      question: createBindingQuestion()[input.responseLocale],
+    };
+  // A button's label and destination are in the contract, or are asked about (feedback 3)
+  const button = droppedButtonPart(intent, r.contract, input.doc);
+  if (button) return { reason: button.reason, question: button.question[input.responseLocale] };
   // 頼まれた操作の義務と、明示の禁止・守る値が両立しない（「本文を消して、部品は消さないで」）：どの出力も契約に合わない
   // ので、推論の前に確かめる（9 回目の不変条件 6）
   if (obligationConflict(r.contract))
@@ -499,6 +557,16 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   }
   return r;
 }
+
+/** What belongs to the site or to a page, not to a section */
+const SITE_FIELDS: readonly FieldKind[] = [
+  'theme',
+  'navigation',
+  'scene',
+  'pageTitle',
+  'slug',
+  'seo',
+];
 
 /** 節ごとの契約を決めて合わせる */
 function resolveCompound(intent: EditIntent, input: ContractInput): ContractResult {
@@ -550,6 +618,21 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     intent.clauses.some((c) => verblessWording(c).length)
   )
     return { reason: 'create_binding_unresolved', question: createBindingQuestion()[loc] };
+  // "特長によくある質問の部品を追加して" is read as two clauses (the owner, and the section to add): ask about both together
+  {
+    const owner = intent.clauses.find(
+      (c) =>
+        !c.modify.length && !addsSection(c) && (hasOwner(c) || c.ownerNames.some((o) => o.sure)),
+    );
+    const made = intent.clauses.find(addsSection);
+    if (owner && made) {
+      const q = sectionInSectionQuestion(
+        { ...made, ownerTypes: owner.ownerTypes, plainSection: owner.plainSection },
+        owner.ownerNames.find((o) => o.sure)?.name,
+      );
+      return { reason: q.reason, question: q.question[loc] };
+    }
+  }
   const parts: EditContract[] = [];
   // 節ごとの対象（P1-A-004 の 8 回目）：節が名指ししたページ・部品の種類は、その節だけに結び付ける（ほかの節の名指し・
   // 対象の推定で置き換えない）。名指しのない節は、直前の名指しのある節の対象を引き継ぐ（「トップのメインビジュアルの
@@ -559,20 +642,37 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
   const located = input.located ?? input.focus;
   let lastPages: PageRef[] = [];
   let lastSections: SectionKind[] = [];
+  let lastNames: OwnerName[] = [];
+  const names = (c: EditIntent) => [...c.ownerNames, ...c.targetNames];
+  const byName = intent.clauses.some((c) => names(c).some((o) => o.sure));
   for (const c of intent.clauses) {
     const ownPages = c.pageRefs.filter(locator);
     const pageRefs = ownPages.length ? ownPages : lastPages;
     // 部品を足す節（項目のない追加）の部品の種類は、足す部品の種類で、対象の名指しではない。ほかの節から引き継がず、
     // ほかの節に引き継がせない（「よくある質問を足して、部品を 1 つ足して」の 2 つ目を、よくある質問の追加にしない）
     const creating = c.structure.includes('add') && !c.modify.length;
-    const sectionTypes = c.sectionTypes.length
-      ? c.sectionTypes
-      : ownPages.length || creating
-        ? []
-        : lastSections;
+    // A section that a clause names is its own target, whether it is found or asked about. The one before never takes its place
+    const owned = ownersByName(c, input) !== null;
+    const nameless = !c.sectionTypes.length && !owned && !ownPages.length && !creating;
+    // "…に項目を追加して、一番下に移動して": to move or remove something, it has to be named or selected
+    if (
+      byName &&
+      nameless &&
+      !c.modify.length &&
+      (c.targetNames.length || !input.userScope?.some((r) => r.startsWith('section:')))
+    )
+      return { reason: 'clause_unresolved', question: clauseQuestion()[loc] };
+    // "the main heading" doesn't belong to an owner that is only a name, and the colors belong to no section
+    const inherits =
+      nameless && (!lastNames.length || (c.modify.length > 0 && !c.targetNames.length));
+    const sectionTypes = inherits ? lastSections : c.sectionTypes;
+    const taken = inherits && c.modify.some((f) => !SITE_FIELDS.includes(f)) ? lastNames : [];
+    const adding = c.structure.includes('add');
     if (ownPages.length) lastPages = pageRefs;
-    if (ownPages.length || (c.sectionTypes.length && !creating))
+    if (ownPages.length || ((c.sectionTypes.length || owned) && !creating)) {
       lastSections = creating ? [] : sectionTypes;
+      lastNames = owned ? names(c) : [];
+    }
     if (anyPage && !pageRefs.length)
       return {
         reason: 'page_binding_unresolved',
@@ -581,6 +681,8 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     const sub: EditIntent = {
       ...c,
       sectionTypes,
+      ownerNames: taken.length && adding ? taken : c.ownerNames,
+      targetNames: taken.length && !adding ? taken : c.targetNames,
       keep: intent.keep,
       keepSections: intent.keepSections,
       keepDevices: intent.keepDevices,
@@ -637,6 +739,14 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
 /** 合成した依頼の、もう満たしている移動の節を読む間だけ真（確かめずに、位置の決まりとして残す。同期の処理の中だけ） */
 let positionSatisfiedOk = false;
 
+function clauseQuestion(): Record<Loc, string> {
+  return {
+    ja: '依頼のいくつかの変更のうち、何をどう変えるか読み取れない部分があります。変更ごとに、対象の部品・項目と新しい内容を書いて、もう一度依頼してください。',
+    en: "Part of the request doesn't say clearly what to change. For each change, name the section or field and the new content, and ask again.",
+    ko: '요청의 여러 변경 중 무엇을 어떻게 바꿀지 알 수 없는 부분이 있습니다. 변경마다 대상 섹션·항목과 새 내용을 적어서 다시 요청해 주세요.',
+  };
+}
+
 function pageBindingQuestion(): Record<Loc, string> {
   return {
     ja: '依頼のいくつかの変更のうち、どのページのものか決まらない変更があります。変更ごとにページ（例：トップの、製品ページの）を書いて、もう一度依頼してください。',
@@ -655,12 +765,7 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
     reason,
     question: q[loc],
   });
-  if (parts.some((p) => p.permit === null))
-    return ask('clause_unresolved', {
-      ja: '依頼のいくつかの変更のうち、何をどう変えるか読み取れない部分があります。変更ごとに、対象の部品・項目と新しい内容を書いて、もう一度依頼してください。',
-      en: "Part of the request doesn't say clearly what to change. For each change, name the section or field and the new content, and ask again.",
-      ko: '요청의 여러 변경 중 무엇을 어떻게 바꿀지 알 수 없는 부분이 있습니다. 변경마다 대상 섹션·항목과 새 내용을 적어서 다시 요청해 주세요.',
-    });
+  if (parts.some((p) => p.permit === null)) return ask('clause_unresolved', clauseQuestion());
   const literals = new Map<string, LiteralCheck>();
   for (const l of parts.flatMap((p) => p.literals)) {
     const was = literals.get(l.path);
@@ -696,33 +801,9 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
       ...(others?.length ? { others } : {}),
     });
   }
-  const membership = new Map<string, Membership>();
-  // 並びごとの、足す節の数
-  const adders = new Map<string, number>();
-  for (const m of parts.flatMap((p) => p.membership)) {
-    const was = membership.get(m.path);
-    if (!was) {
-      membership.set(m.path, { ...m, ...(m.ids ? { ids: [...m.ids] } : {}) });
-      if (m.mode === 'add') adders.set(m.path, 1);
-      continue;
-    }
-    if (was.mode !== m.mode)
-      return ask('membership_conflict', {
-        ja: '依頼の中で、同じ並びに追加・削除・並べ替えの違う変更が頼まれています。変更を分けて、1 つずつ依頼してください。',
-        en: 'The request asks for different kinds of change (add, remove, reorder) to the same list. Split the changes and ask one at a time.',
-        ko: '요청에서 같은 목록에 추가·삭제·순서 변경을 함께 요청했습니다. 변경을 나누어 하나씩 요청해 주세요.',
-      });
-    const create = was.create || m.create ? mergeCreate(was.create, m.create) : undefined;
-    if (create === null) return ask('create_binding_unresolved', createBindingQuestion());
-    const mustRemove = [...new Set([...(was.mustRemove ?? []), ...(m.mustRemove ?? [])])];
-    membership.set(m.path, {
-      ...was,
-      ...(was.ids && m.ids ? { ids: [...new Set([...was.ids, ...m.ids])] } : { ids: undefined }),
-      ...(mustRemove.length ? { mustRemove } : {}),
-      ...(create ? { create } : {}),
-    });
-    adders.set(m.path, (adders.get(m.path) ?? 0) + 1);
-  }
+  const combined = combineMembership(parts.flatMap((p) => p.membership));
+  if (isAsked(combined)) return ask(combined.reason, combined.question);
+  const { rules: ms, adders } = combined;
   // 2 つ以上の節が同じ並びに足し、どれかの節が足す要素の位置（「特長の下に」「末尾に」）を決めていれば、どの足した要素が
   // どの位置かを結び付けられないので確かめる（位置の決まりを、ほかの節の足した要素に当てない・外さない。8 回目）
   for (const [path, n] of adders) {
@@ -749,7 +830,6 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
     });
   };
   const permit = [...new Set(parts.flatMap((p) => p.permit ?? []))];
-  const ms = [...membership.values()].map((m) => (m.ids === undefined ? omitIds(m) : m));
   // 守る値・禁止・守る並びなどは、すべての節の分を合わせる（最初の節のものだけを引き継がない：節ごとに違えば、どの節の
   // ものも守る。P1-A-004 の 9 回目）。同じパスの守る値は 1 つ（同じ文書から決めるので値は同じ）
   const guards = new Map<string, Guard>();
@@ -794,6 +874,49 @@ export function mergeContracts(parts: EditContract[], loc: Loc): ContractResult 
       fields: [...new Set(parts.flatMap((p) => p.fields))],
       current: Object.assign({}, ...parts.map((p) => p.current)) as Record<string, string>,
     }),
+  };
+}
+
+/**
+ * One rule per list (P1-C-006): two rules of the same kind on one list are merged, and two different kinds (adding, removing,
+ * reordering) are asked about. A list never carries two rules of which only one would be checked. `adders` counts the
+ * clauses that add to each list
+ */
+export function combineMembership(
+  all: Membership[],
+): { rules: Membership[]; adders: Map<string, number> } | Asked {
+  const rules = new Map<string, Membership>();
+  const adders = new Map<string, number>();
+  for (const m of all) {
+    if (m.mode === 'add') adders.set(m.path, (adders.get(m.path) ?? 0) + 1);
+    const was = rules.get(m.path);
+    if (!was) {
+      rules.set(m.path, { ...m, ...(m.ids ? { ids: [...m.ids] } : {}) });
+      continue;
+    }
+    if (was.mode !== m.mode)
+      return {
+        reason: 'membership_conflict',
+        question: {
+          ja: '依頼の中で、同じ並びに追加・削除・並べ替えの違う変更が頼まれています。変更を分けて、1 つずつ依頼してください。',
+          en: 'The request asks for different kinds of change (add, remove, reorder) to the same list. Split the changes and ask one at a time.',
+          ko: '요청에서 같은 목록에 추가·삭제·순서 변경을 함께 요청했습니다. 변경을 나누어 하나씩 요청해 주세요.',
+        },
+      };
+    const create = was.create || m.create ? mergeCreate(was.create, m.create) : undefined;
+    if (create === null)
+      return { reason: 'create_binding_unresolved', question: createBindingQuestion() };
+    const mustRemove = [...new Set([...(was.mustRemove ?? []), ...(m.mustRemove ?? [])])];
+    rules.set(m.path, {
+      ...was,
+      ...(was.ids && m.ids ? { ids: [...new Set([...was.ids, ...m.ids])] } : { ids: undefined }),
+      ...(mustRemove.length ? { mustRemove } : {}),
+      ...(create ? { create } : {}),
+    });
+  }
+  return {
+    rules: [...rules.values()].map((m) => (m.ids === undefined ? omitIds(m) : m)),
+    adders,
   };
 }
 
@@ -1022,8 +1145,137 @@ export function droppedWording(intent: EditIntent, c: EditContract, doc: SiteDoc
     (v) =>
       !existing.has(norm(v)) &&
       !kept.has(norm(v)) &&
-      !values.includes(JSON.stringify(v).slice(1, -1)),
+      !values.includes(JSON.stringify(v).slice(1, -1)) &&
+      !targetNamed(v, c, doc),
   );
+}
+
+/**
+ * Every object of an add verb with two or more objects ("an item and a button") has its own rule in the contract. A section that
+ * receives the others is no addition. Different counts ("two items and a button") can't be bound to the parts
+ */
+function additionsKept(intent: EditIntent, c: EditContract): boolean {
+  if (c.permit === null) return true;
+  const list = intent.additions.filter(
+    (a) => a.kind !== 'section' || !intent.ownerTypes.includes(a.type),
+  );
+  if (new Set(list.map((a) => a.count)).size > 1) return false;
+  const adds = c.membership.filter((m) => m.mode === 'add');
+  const sections = adds.filter((m) => m.path.endsWith('.sections[]'));
+  const inItem = adds.some((m) => /\.(?:items|rows)\[\]$/.test(m.path));
+  return list.every((a: Addition) => {
+    if (a.kind === 'page') return adds.some((m) => m.path === 'pages[]');
+    if (a.kind === 'section')
+      return sections.some((m) => {
+        const types = m.create?.byType;
+        return !types || a.type in types || ANY_TYPE in types;
+      });
+    const f = a.field;
+    if (f === 'cta' || isCta(f))
+      return (
+        c.presence.some((r) => r.mode === 'add' && CTA_SLOT.test(r.path)) ||
+        c.permit!.some((p) => CTA_LEAF.test(p))
+      );
+    return (
+      // The title, text and image of a new item are parts of that item
+      (inItem && ['heading', 'subheading', 'body', 'image'].includes(f)) ||
+      adds.some((m) => fieldsOfPath(m.path).includes(f)) ||
+      c.presence.some((r) => r.mode === 'add' && fieldsOfPath(r.path).includes(f)) ||
+      c.permit!.some((p) => fieldsOfPath(p).includes(f))
+    );
+  });
+}
+
+const CTA_SLOT = /\.(?:primaryCta|secondaryCta|primary|secondary)$/;
+const CTA_LEAF = /\.(?:primaryCta|secondaryCta|primary|secondary)\.(?:label|action)$/;
+
+/**
+ * What the request says about a button that is added or changed, and the contract doesn't hold: the wording of a new button, and
+ * the page a button links to (feedback 3). Without a rule for them, a button with another label or link would be accepted
+ */
+function droppedButtonPart(intent: EditIntent, c: EditContract, doc: SiteDocument): Asked | null {
+  if (c.permit === null || intent.broad) return null;
+  const added = c.presence.some((r) => r.mode === 'add' && CTA_SLOT.test(r.path));
+  const section = c.membership.some((m) => m.mode === 'add' && m.path.endsWith('.sections[]'));
+  // The button of a form has a label and no link
+  const changed = c.permit.some((p) => CTA_LEAF.test(p) || /\.submitLabel$/.test(p));
+  if (!added && !section && !changed) return null;
+  const rules = JSON.stringify([c.values, c.membership.map((m) => m.create?.fields ?? [])]);
+  const targets = c.membership.flatMap((m) => m.create?.navTargets ?? []);
+  for (const r of intent.pageRefs.filter((x) => x.role === 'destination')) {
+    const pages = pagesFor(r, doc);
+    if (pages.length !== 1) return linkPageQuestion(r.text, pages);
+    const id = pages[0]!.id;
+    if (!targets.includes(id) && !rules.includes(id) && !linksThere(c.permit, id, doc))
+      return buttonPartsQuestion(added, doc);
+  }
+  for (const v of intent.linkNames)
+    if (!targetNamed(v, c, doc)) {
+      const found = actionOf(v, doc) ?? namedTarget(v, undefined, doc);
+      return isAsked(found) ? found : buttonPartsQuestion(added, doc);
+    }
+  if (!added) return null;
+  const kept = new Set(c.literals.flatMap((l) => l.values).map(norm));
+  const lost = [
+    ...intent.literals.filter((l) => l.quoted).map((l) => l.values[0]!),
+    ...intent.references,
+  ].filter(
+    (v) =>
+      !kept.has(norm(v)) &&
+      !rules.includes(JSON.stringify(JSON.stringify(v).slice(1, -1)).slice(1, -1)) &&
+      !targetNamed(v, c, doc),
+  );
+  return lost.length ? buttonPartsQuestion(true, doc) : null;
+}
+
+/** "The button that links to the product page": every button that may change links to this page now, so the words describe it */
+function linksThere(permit: string[], pageId: string, doc: SiteDocument): boolean {
+  const buttons = permit.filter((p) => CTA_LEAF.test(p)).map((p) => p.replace(/\.\w+$/, ''));
+  return (
+    buttons.length > 0 &&
+    buttons.every(
+      (b) => stableJson(valueAt(doc, `${b}.action`)) === stableJson({ type: 'page', pageId }),
+    )
+  );
+}
+
+/** The quoted wording is the address, or the name of the page or section, that the contract already requires as the link */
+function targetNamed(v: string, c: EditContract, doc: SiteDocument): boolean {
+  const links = new Set<unknown>([
+    ...c.values.map((r) => (r.expect as { value?: unknown }).value),
+    ...c.membership.flatMap((m) =>
+      (m.create?.fields ?? []).filter((f) => f.field === 'ctaAction').map((f) => f.value),
+    ),
+  ]);
+  const named = [
+    actionOf(v, doc),
+    ...pagesFor(quotedPage(v), doc).map((p) => ({ type: 'page', pageId: p.id })),
+    ...doc.pages.flatMap((p) =>
+      p.sections
+        .filter((s) => norm((s.props as { heading?: unknown }).heading) === norm(v))
+        .map((s) => ({ type: 'section', sectionId: s.id })),
+    ),
+  ];
+  return named.some((x) => !!x && links.has(stableJson(x)));
+}
+
+/** Label and link of a button couldn't both be read. The example works on this site: it names one of its pages */
+function buttonPartsQuestion(added: boolean, doc: SiteDocument): Asked {
+  const page = (doc.pages.find((p) => p.kind !== 'home') ?? doc.pages[0]!).title;
+  return {
+    reason: 'button_parts_unresolved',
+    question: added
+      ? {
+          ja: `足すボタンの文言とリンク先を、はっきり読み取れませんでした。文言を「」で囲み、リンク先のページと一緒に 1 つの文に書いて、もう一度依頼してください（例：「詳しく見る」というボタンを追加して、「${page}」のページにリンクして）。`,
+          en: `The label and the link of the new button couldn't be read clearly. Put the label in quotes, name the page it links to in the same sentence, and ask again. For example: Add a button "See more" linking to the "${page}" page.`,
+          ko: `추가할 버튼의 문구와 링크를 정확히 읽지 못했습니다. 문구를 따옴표로 감싸고 연결할 페이지와 함께 한 문장으로 적어서 다시 요청해 주세요(예: "자세히 보기"라는 버튼을 추가하고 "${page}" 페이지로 연결해 주세요).`,
+        }
+      : {
+          ja: `ボタンのリンク先の変更を、ほかの変更と一緒に読み取れませんでした。リンク先の変更だけを、別に依頼してください（例：ボタンのリンク先を「${page}」のページに変えて）。`,
+          en: `The change of the button link couldn't be read together with the other change. Ask for the link separately. For example: Change the button link to the "${page}" page.`,
+          ko: `버튼 링크 변경을 다른 변경과 함께 읽지 못했습니다. 링크 변경만 따로 요청해 주세요(예: 버튼 링크를 "${page}" 페이지로 바꿔 주세요).`,
+        },
+  };
 }
 
 /** 文書の中のすべての文字列 */
@@ -1067,11 +1319,44 @@ function literalConflictQuestion(values: string[]): Record<Loc, string> {
   };
 }
 
-/** 1 つの節（または節に分けない依頼）の契約 */
-function resolveContract(read: EditIntent, input: ContractInput): ContractResult {
+/**
+ * 1 つの節（または節に分けない依頼）の契約. `names`: the sections that the request names by another word than a type, already looked
+ * up (`input.focus`). They are the only ones that may change
+ */
+function resolveContract(
+  read: EditIntent,
+  input: ContractInput,
+  names: ReadonlySet<string> | null = null,
+): ContractResult {
   const { doc, responseLocale: loc } = input;
+  // 0. A section named by another word than its type ("お客様の声に項目を追加して", "Delete the testimonials section"): the contract is the one of
+  //    the section that has this name. No other section takes its place, and no section is made in it (P1-C-001)
+  if (read.ownerNames.length || read.targetNames.length) {
+    const found = ownersByName(read, input);
+    if (found && read.ownerNames.length && addsSection(read)) {
+      const q = sectionInSectionQuestion(read, found.name);
+      return { reason: q.reason, question: q.question[loc] };
+    }
+    if (found && 'question' in found)
+      return { reason: found.reason, question: found.question[loc] };
+    const rest = { ...read, ownerNames: [], targetNames: [] };
+    if (!found) return resolveContract(rest, input);
+    const receives = read.ownerNames.length > 0;
+    const all = (types: SectionKind[]) =>
+      types.length ? [...new Set([...types, ...found.types])] : types;
+    return resolveContract(
+      {
+        ...rest,
+        ...(receives ? { plainSection: 'owner' as const } : {}),
+        sectionTypes: all(read.sectionTypes),
+        ownerTypes: all(read.ownerTypes),
+      },
+      { ...input, focus: found.focus },
+      receives ? null : new Set(found.focus.map((ref) => ref.slice('section:'.length))),
+    );
+  }
   // 足す部品の説明の項目（「見出しが「…」のよくある質問を足して」の見出し）は、今ある項目の変更にしない（P1-A-004 の 7 回目）
-  const intent = dropDescriptors(read);
+  const intent = selectedReference(dropDescriptors(read), input.userScope);
   // かっこのない新しい文言があるか、文言の項目を名指ししてかっこを使っていなければ、かっこで囲むように頼む（区切りが
   // 決まらないことが、確かめる理由のことが多い）
   const quoteHint: Record<Loc, string> = {
@@ -1257,6 +1542,15 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
   const positions: PositionRule[] = [];
   let target: EditContract['target'] = null;
 
+  // 2b. The place of what is added must be one place (P1-C-006): "in the middle", "at the top and at the bottom" and a reference
+  //     that isn't a section are asked about, not dropped
+  const adds = intent.addPage || intent.structure.includes('add');
+  if (adds && intent.unclearPlace) return ask('place_unclear', placeQuestion(intent));
+
+  // 2c. "Add a description to each item": nothing is added to the list, and what an item holds is changed, not added (P1-C-001)
+  if (adds && intent.intoItem && !addsSection(intent))
+    return ask('part_in_item', intoItemQuestion());
+
   // 3. ページの追加：新しいページとメニューの末尾の項目だけ（既存のページ・メニューの項目は変えない）
   if (intent.addPage && oneDevice) return ask('device_unrepresentable', deviceQuestion(oneDevice));
   if (intent.addPage) {
@@ -1266,6 +1560,9 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
         en: "A new page can't be added when the fields to change are specified. Clear the field selection and ask again.",
         ko: '바꿀 항목을 지정한 요청에서는 새 페이지를 추가할 수 없습니다. 항목 지정을 해제하고 다시 요청해 주세요.',
       });
+    // A new page and its menu item go to the end. Another place can't be kept
+    if (intent.destination === 'first' || intent.ordinal || intent.positions.length)
+      return ask('place_unsupported', placeUnsupportedQuestion('page', intent));
     // 足すページの種類と数（「事例のページを 1 つ」）と、足したページごとのメニューの末尾の項目（P1-A-004 の 7 回目）
     const q = { min: intent.quantity.min, max: intent.quantity.max };
     const kinds = [
@@ -1311,6 +1608,13 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     };
   }
 
+  // 3b. A section to add and an existing section that should receive it ("Add a FAQ section to the features section"): a
+  //     section can't hold another one, so ask for the place, or for the part to add (P1-C-001)
+  if (hasOwner(read) && addsSection(read)) {
+    const q = sectionInSectionQuestion(read);
+    return ask(q.reason, q.question);
+  }
+
   // 4. 名指しした部品（部品の種類・今の文言）で、範囲の中の部品を絞る。変える節で名指しした部品の種類が選んだ範囲に
   //    なければ、ほかの部品で代えずに確かめる（「メインビジュアルだけ動かして」で問い合わせのページのフォームを動かさない。
   //    P1-A-004 の 6 回目）
@@ -1324,7 +1628,7 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
   );
   if (missingTypes.length && comps.length)
     return ask('section_not_found', missingSectionQuestion(missingTypes, input.focus ?? [], doc));
-  const named = narrow(comps, intent);
+  const named = narrow(comps, intent, !!names);
 
   // 5. 文言の項目（見出し・小見出し・本文・ボタン）：決まった 1 つの部品の項目だけ
   const text = intent.modify.filter((f) => TEXT_FIELDS.includes(f));
@@ -1489,6 +1793,7 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
         if (
           n.max !== 1 &&
           (intent.references.length > 0 ||
+            intent.linkNames.length > 0 ||
             intent.literals.some((l) => !l.field || isCta(l.field)) ||
             intent.pageRefs.some((r) => r.role === 'destination'))
         )
@@ -1499,6 +1804,9 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
         const g = grantOf(f, c);
         for (const p of g.paths) permit.push(`${sectionBase(c)}.${p}`);
         for (const r of g.presence) {
+          // The label and the link of a new button name the same place: one rule
+          if (presence.some((x) => x.path === `${sectionBase(c)}.${r.path}` && x.mode === r.mode))
+            continue;
           // 削除：部品の型で表せない削除（必須の項目：ボタンの文言・リンク先、メインビジュアルの見出し、CTA の部品の
           // 主ボタン）は確かめる（ほかの項目・親の項目全体の書き換えで代えない）。本文の部品の本文は、部品ごとの削除で表せる
           if (r.mode === 'remove' && !removable(input.doc, c, r.path) && !removesTextSection)
@@ -1531,8 +1839,8 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
   }
 
   // 7. 項目を名指ししない、追加・削除・移動・非表示（部品の単位）
-  if (!intent.modify.length && intent.structural && !intent.broad) {
-    const got = structurePaths(intent, named, pages, devices, doc);
+  if (!intent.modify.length && intent.structural && (!intent.broad || names)) {
+    const got = structurePaths(intent, named, pages, devices, doc, names);
     if (isAsked(got)) return ask(got.reason, got.question);
     if (got) {
       permit.push(...got.permit);
@@ -1540,7 +1848,9 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
       values.push(...got.values);
       positions.push(...got.positions);
     } else if (
-      (restricted || intent.structure.some((k) => k === 'add' || k === 'remove')) &&
+      (restricted ||
+        intent.addedBefore ||
+        intent.structure.some((k) => k === 'add' || k === 'remove')) &&
       !allowed
     )
       // 追加・削除は、限定しない依頼でも、対象（足す種類・数・場所、消す部品）が決まらなければ確かめる（範囲を狭めない
@@ -1556,6 +1866,28 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     // 7 回目の行列：並び・表示は layout の依頼で、端末・向きを決めて許す）
     permit.push(...list.map((c) => `${sectionBase(c)}.props`));
   }
+  // 8'. The same for a section with a name and no part of it ("Make the testimonials section shorter"): the request is about that
+  //     section, so the contract is never the open one
+  if (!intent.modify.length && !intent.structural && names) {
+    // "お客様の声を撤去して": what should happen to it isn't known
+    if (!reworks(intent.changeText) && !intent.literals.length && !intent.references.length)
+      return ask('structure_target', structureQuestion(intent.structure));
+    const bases = named.list.map(sectionBase);
+    permit.push(
+      ...(oneDevice ? deviceScopePaths(doc, bases, oneDevice) : bases.map((b) => `${b}.props`)),
+    );
+  }
+
+  // 8a. One rule per list, whatever part of the request it comes from (P1-C-006). A request that both adds a section and moves
+  //     one has two rules on the same list: checking only one of them would accept a move in place of the addition
+  {
+    const combined = combineMembership(membership);
+    if (isAsked(combined)) return ask(combined.reason, combined.question);
+    membership.splice(0, membership.length, ...combined.rules);
+  }
+  // The place of what is added is in the contract, or is asked about: never dropped (P1-C-006)
+  if (adds && !placeKept(intent, { membership, presence, positions }))
+    return ask('place_unsupported', placeUnsupportedQuestion(placedPart(intent), intent));
 
   // 8b. 端末を名指しした依頼（P1-A-004 の 6 回目）：許可をその端末の葉に絞る。端末ごとに分けられない変更（文言・色・
   //     項目・部品の追加や削除・共通の並び・ボタンの付け外し）が残れば、推論せずに確かめる（もう一方の端末も変わるため）
@@ -1574,7 +1906,8 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
   if (!resolved) {
     if (allowed) {
       permit = [];
-    } else if (exclusiveRequest && !intent.unresolved.length)
+    } else if (names) return ask('structure_target', structureQuestion(intent.structure));
+    else if (exclusiveRequest && !intent.unresolved.length)
       // 限定の言葉はあるが、変える項目が読めない（「Only make it brighter」）。全体の変更の言葉があっても、範囲を狭めない
       // 契約にはしない（P1-A-004 の 5 回目）
       return ask('unresolved_exclusive', {
@@ -1608,6 +1941,19 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
           positions: [],
         }),
       };
+  }
+
+  // 9b. What the request changes is in the sections that it names: the colors, the menu and the 3D scene belong to no section
+  if (names) {
+    const inside = (p: string) => names.has(/\.sections\[([^\]]+)\]/.exec(p)?.[1] ?? '');
+    const out = [
+      ...permit.filter((p) => !inside(p)),
+      ...presence.map((r) => r.path).filter((p) => !inside(p)),
+      ...membership
+        .filter((m) => !inside(m.path) && !m.ids?.every((id) => names.has(id)))
+        .map((m) => m.path),
+    ];
+    if (out.length) return ask('outside_named_section', notInSectionQuestion(named.list, intent));
   }
 
   // 10. 利用者の選んだ範囲の外（ページを選んで色・メニューを頼んだ）は、推論せずに確かめる
@@ -1727,17 +2073,28 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     );
     const kinds = [...Object.values(intent.fieldOps).flat(), ...intent.structure];
     const addingOnly = kinds.length > 0 && kinds.every((k) => k === 'add');
-    const missed = intent.references.filter((r) => !domain.has(norm(r)));
+    // "「資料請求」の見出し": the title of a page or a label of the menu is no name of a section
+    const inSections = new Set(comps.flatMap((x) => textsOf(x.section.props)).map(norm));
+    const ofSections =
+      intent.modify.length > 0 && !intent.modify.some((f) => SITE_FIELDS.includes(f));
+    const missed = intent.references.filter(
+      (r) => !(ofSections ? inSections : domain).has(norm(r)),
+    );
     if (missed.length && !addingOnly) return ask('reference_not_found', referenceQuestion(missed));
     const fresh = addingOnly ? unboundWording(intent, literals, domain, MEMBER_WORDS) : [];
     // 足す部品の説明の項目（dropDescriptors で今ある項目の変更から外した項目。10 回目）
     const described = read.modify.filter((f) => !intent.modify.includes(f));
+    // (The link of its button is handled below. A button that is named through its link has its label here)
+    const describes = (x: FieldKind) =>
+      x !== 'ctaAction' &&
+      (described.includes(x) || (x === 'ctaLabel' && described.includes('ctaAction')));
     const descLits = literals.filter(
-      (l) => l.field && described.includes(l.field) && !MEMBER_WORDS.includes(l.field),
+      (l) => l.field && describes(l.field) && !MEMBER_WORDS.includes(l.field),
     );
     // 項目の決まらない新しい文言が 1 つで、足す部品の説明の文言の項目が 1 つなら、その項目の文言（「見出しが「…」の
     // よくある質問」。依頼の文の、置き換えの形のない文言を節の変える項目 1 つに当てるのと同じ。10 回目）
     const describedText = described.filter((f) => TEXT_FIELDS.includes(f) && f !== 'ctaAction');
+    if (!describedText.length && described.includes('ctaAction')) describedText.push('ctaLabel');
     if (fresh.length === 1 && !descLits.length && describedText.length === 1) {
       descLits.push({ field: describedText[0]!, values: [...fresh], quoted: true, placed: false });
       fresh.splice(0);
@@ -1769,6 +2126,33 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
       adds[0]!.create = withWords(adds[0]!.create, {
         fields: descLits.flatMap((l) => l.values.map((value) => ({ field: l.field!, value }))),
       });
+    }
+    // The button of a new section ("a CTA section with a button linking to the product page"): the section has to be able to
+    // hold it, and its link is checked like its wording
+    const made = membership.filter((m) => m.mode === 'add' && m.path.endsWith('.sections[]'));
+    const onButton =
+      presence.some((r) => r.mode === 'add' && CTA_SLOT.test(r.path)) ||
+      permit.some((p) => CTA_LEAF.test(p));
+    if (made.length && intent.createdTypes.length && !onButton) {
+      const links = linkTargets(intent, literals, made[0]!.path, doc);
+      if (isAsked(links)) return ask(links.reason, links.question);
+      // A part that this type of section can't have. What the request lists next to the section is not a part of it
+      const listed = intent.additions.flatMap((a) => (a.kind === 'field' ? [a.field] : []));
+      const parts = described.filter(
+        (f) => !listed.includes(f) && !(isCta(f) && listed.includes('cta')),
+      );
+      if (links.length && !parts.includes('ctaAction')) parts.push('ctaAction');
+      for (const f of parts)
+        for (const t of intent.createdTypes)
+          if (PART_SECTIONS[f] && !PART_SECTIONS[f].includes(t))
+            return ask('part_unsupported', sectionPartQuestion(t, f));
+      if (links.length) {
+        if (links.length > 1 || made.length > 1 || createCount(made[0]!.create).max !== 1)
+          return ask('create_binding_unresolved', createBindingQuestion());
+        made[0]!.create = withWords(made[0]!.create, {
+          fields: [{ field: 'ctaAction', value: links[0]! }],
+        });
+      }
     }
   }
 
@@ -1815,6 +2199,7 @@ function resolveContract(read: EditIntent, input: ContractInput): ContractResult
     [...permit, ...addedLeaves(presence)],
     input.contentLocale,
     doc,
+    new Set(addedLeaves(presence)),
   );
   if (isAsked(checks)) return ask(checks.reason, checks.question);
   // 契約は推論・直し・最後の確かめ・提案で同じもの（作った後は変えられない）
@@ -1895,15 +2280,297 @@ function uniqueRules(xs: ValueRule[]): ValueRule[] {
   });
 }
 
+/** The request names an existing section that should receive what it adds */
+const hasOwner = (i: EditIntent) => i.ownerTypes.length > 0 || i.plainSection === 'owner';
+/**
+ * The sections that the names in a request mean (null: they turned out to be no names). With a selection only that area is
+ * searched, else the page that the request names, or the whole site
+ */
+function ownersByName(
+  intent: EditIntent,
+  input: ContractInput,
+): ((Asked | { focus: string[]; types: SectionKind[] }) & { name: string }) | null {
+  const { doc } = input;
+  const all = focusComponents(null, doc);
+  const selected = scopeBases(input.userScope, doc) !== null;
+  const pages = intent.pageRefs
+    .filter((r) => r.role === 'locator')
+    .flatMap((r) => pagesFor(r, doc).map((p) => p.id));
+  const pool = (selected ? focusComponents(input.focus, doc) : all).filter(
+    (c) => !pages.length || pages.includes(c.page.id),
+  );
+  const found: Comp[] = [];
+  let name: string | null = null;
+  const wanted = [...intent.ownerNames, ...intent.targetNames];
+  // Only one section at a time is changed by its name
+  const names = [...new Set(intent.targetNames.filter((o) => o.sure).map((o) => nameKey(o.name)))];
+  if (names.length > 1 || (names.length && intent.sectionTypes.length)) {
+    const cands = [
+      ...intent.targetNames.flatMap((o) => sectionsNamed(pool, o, doc)),
+      ...pool.filter((x) => intent.sectionTypes.includes(x.section.type as never)),
+    ];
+    const missing = intent.targetNames.find(
+      (o) => o.sure && !sectionsNamed(pool, o, doc).length,
+    )?.name;
+    return missing
+      ? {
+          reason: 'section_not_found',
+          question: ownerMissingQuestion(missing, intent, input, pool),
+          name: missing,
+        }
+      : {
+          reason: 'ambiguous_target',
+          question: whichQuestion(intent.modify, [...new Set(cands)]),
+          name: intent.targetNames[0]!.name,
+        };
+  }
+  for (const o of wanted) {
+    const hits = sectionsNamed(pool, o, doc);
+    if (intent.targetNames.includes(o) && hits.length > 1)
+      return {
+        reason: 'ambiguous_target',
+        question: whichQuestion(intent.modify, hits),
+        name: o.name,
+      };
+    // Words that can mean something else name a section when one outside the area has exactly this heading
+    const outside = hits.length || o.sure || !o.name ? null : sectionsNamed(all, o, doc)[0];
+    const missing = outside ? headingOf(outside) : o.sure && !hits.length ? o.name : null;
+    if (missing !== null)
+      return {
+        reason: 'section_not_found',
+        question: ownerMissingQuestion(missing, intent, input, pool),
+        name: missing,
+      };
+    if (hits.length) name ??= o.sure ? o.name : headingOf(hits[0]!);
+    found.push(...hits);
+  }
+  if (name === null) return null;
+  // The owners that are named by their type, in the same list
+  found.push(...pool.filter((c) => intent.sectionTypes.includes(c.section.type as SectionKind)));
+  return {
+    focus: [...new Set(found.map((c) => `section:${c.section.id}`))],
+    types: [...new Set(found.map((c) => c.section.type as SectionKind))],
+    name,
+  };
+}
+
+const headingOf = (c: Comp): string => {
+  const h = (c.section.props as { heading?: unknown }).heading;
+  return typeof h === 'string' ? h.trim() : '';
+};
+
+/**
+ * The sections with this name: by their heading, else by their button when it stands in front of one, else by any wording in them, else
+ * by another usual name of their type
+ */
+function sectionsNamed(pool: Comp[], o: OwnerName, doc: SiteDocument): Comp[] {
+  const name = nameKey(o.name);
+  const said = nameKey(o.said);
+  const heads = pool.map((c) => ({ c, head: nameKey(headingOf(c)) }));
+  const whole = heads.filter((x) => hasName(said, x.head, true));
+  if (whole.length) {
+    const longest = Math.max(...whole.map((x) => x.head.length));
+    return whole.filter((x) => x.head.length === longest).map((x) => x.c);
+  }
+  if (!o.sure) return [];
+  const partly = heads.filter((x) => hasName(x.head, name)).map((x) => x.c);
+  if (partly.length) return partly;
+  if (o.button) {
+    const pages = pagesFor({ text: o.name, kind: pageKind(o.name) }, doc).map((p) => p.id);
+    const hits = pool.filter(({ section: { props } }) =>
+      CTA_KEYS.some((k) => {
+        const b = (props as Record<string, { label?: string; action?: { pageId?: string } }>)[k];
+        return (
+          !!b && (hasName(nameKey(b.label ?? ''), name) || pages.includes(b.action?.pageId ?? ''))
+        );
+      }),
+    );
+    if (hits.length) return hits;
+  }
+  const wording = o.bare
+    ? []
+    : pool.filter((c) => textsOf(c.section.props).some((t) => nameKey(t) === name));
+  if (wording.length) return wording;
+  const type = ownerType(o.name);
+  return type ? pool.filter((c) => c.section.type === type) : [];
+}
+
+/** No section has the name: ask, with the heading of a section that can receive the part as the example */
+function ownerMissingQuestion(
+  name: string,
+  intent: EditIntent,
+  input: ContractInput,
+  pool: Comp[],
+): Record<Loc, string> {
+  const scope = input.userScope ?? [];
+  const area = /（(.*)）/.exec(notFoundQuestion([], scope, input.doc).ja)?.[1] ?? '';
+  const part = {
+    ...intent,
+    ownerNames: [],
+    targetNames: [],
+    sectionTypes: [],
+    ownerTypes: [],
+    plainSection: null,
+  };
+  const can = pool.find(
+    (c) =>
+      headingOf(c) &&
+      !('question' in resolveContract(part, { ...input, focus: [`section:${c.section.id}`] })),
+  );
+  const eg = can && headingOf(can);
+  if (scope.some((r) => r.startsWith('section:')))
+    return {
+      ja: `依頼の「${name}」に当たる部品が、画面で選んだ範囲（${area}）にありません。選んだ部品のことなら「${name}」を書かずに、別の部品のことならその部品を選び直して、もう一度依頼してください。`,
+      en: `The area selected on screen (${area}) has no section called "${name}". If you mean the selected section, leave "${name}" out; if you mean another one, select that section, and ask again.`,
+      ko: `화면에서 선택한 범위(${area})에 "${name}"에 해당하는 섹션이 없습니다. 선택한 섹션을 말하는 것이면 "${name}"을(를) 빼고, 다른 섹션이면 그 섹션을 다시 선택해서 요청해 주세요.`,
+    };
+  const link = intent.fieldOps.cta?.includes('add');
+  return {
+    ja: `依頼の「${name}」に当たる部品が、選んだ範囲（${area}）に見つかりませんでした。対象の部品を画面で選ぶか、部品の今の見出し${eg ? `（例：「${eg}」）` : ''}で書いて、もう一度依頼してください。`,
+    en: `No section in the selected area (${area}) is called "${name}". Select the section you mean, or name it by its current heading${eg ? ` (for example, "${eg}")` : ''}, and ask again.${link ? ` If "${name}" is where the button should lead, write "a button linking to" and a page, a section or a URL.` : ''}`,
+    ko: `선택한 범위(${area})에서 요청의 "${name}"에 해당하는 섹션을 찾지 못했습니다. 대상 섹션을 화면에서 선택하거나 섹션의 지금 제목${eg ? `(예: "${eg}")` : ''}으로 적어서 다시 요청해 주세요.`,
+  };
+}
+
+/** Something is to be added to an item: say how to extend an item, and how to add one */
+const intoItemQuestion = (): Record<Loc, string> => ({
+  ja: '今ある項目に説明・画像・ボタンなどを足す依頼は、そのままでは実行できません。今の項目の文章を増やすなら「項目を詳しく書き直して」、新しい項目を足すなら「項目を1つ追加して」のように書いて、もう一度依頼してください。',
+  en: 'This asks to add something to items that are already there, which can\'t be done as an addition. To extend their text, write "Rewrite the items with more detail"; for a new item, write "Add one item", and ask again.',
+  ko: '지금 있는 항목에 설명, 이미지, 버튼 등을 추가하는 요청은 그대로는 실행할 수 없습니다. 항목의 글을 늘리려면 "항목을 더 자세하게 바꿔 주세요", 새 항목을 추가하려면 "항목을 하나 추가해 주세요"라고 적어서 다시 요청해 주세요.',
+});
+
+/** The request adds a section (named by type or not) */
+const addsSection = (i: EditIntent) =>
+  i.structure.includes('add') && (i.createdTypes.length > 0 || i.plainSection === 'created');
+
+/** A section in a sentence of the clarifying questions ("特長の部品", "the features section", "특징 섹션") */
+const sectionPhrase = (t: SectionKind | null, l: Loc): string => {
+  if (!t) return { ja: 'この部品', en: 'this section', ko: '이 섹션' }[l];
+  const w = sectionWord(t, l);
+  return l === 'ja'
+    ? /部品$/.test(w)
+      ? w
+      : `${w}の部品`
+    : l === 'en'
+      ? `the ${/section$/.test(w) ? w : `${w} section`}`
+      : /섹션$/.test(w)
+        ? w
+        : `${w} 섹션`;
+};
+
+/** A request that adds one part to an existing section, as an example in the clarifying questions */
+function addPartExample(t: SectionKind | null, owner: SectionKind | null, word: string | null) {
+  const to = {
+    ja:
+      owner && !/部品$/.test(sectionWord(owner, 'ja'))
+        ? sectionWord(owner, 'ja')
+        : sectionPhrase(owner, 'ja'),
+    en: sectionPhrase(owner, 'en'),
+    ko: sectionPhrase(owner, 'ko'),
+  };
+  const said = (ja: string, en: string, ko: string, article = 'an'): Record<Loc, string> => ({
+    ja: word ? `${to.ja}に「${word}」という${ja}を追加して` : `${to.ja}に${ja}を追加して`,
+    en: word ? `Add ${article} ${en} "${word}" to ${to.en}` : `Add ${article} ${en} to ${to.en}`,
+    ko: word ? `${to.ko}에 "${word}" ${ko}을 추가해 주세요` : `${to.ko}에 ${ko}을 추가해 주세요`,
+  });
+  switch (t) {
+    case 'hero':
+    case 'cta':
+      return said('ボタン', 'button', '버튼', 'a');
+    case 'contact_form':
+      return said('入力欄', 'input field', '입력란');
+    case 'gallery':
+      return {
+        ja: `${to.ja}に画像を追加して`,
+        en: `Add an image to ${to.en}`,
+        ko: `${to.ko}에 이미지를 추가해 주세요`,
+      };
+    case 'text':
+      return said('見出し', 'heading', '제목', 'a');
+    default:
+      return said('項目', 'item', '항목');
+  }
+}
+
+/**
+ * The request adds something to an existing section but doesn't say what ("特長に「保証あり」を追加して"): ask for the part, and
+ * show how to write both readings (a part of that section, or a new section)
+ */
+function partUnresolvedQuestion(intent: EditIntent, named: { list: Comp[] }): Asked {
+  const owner = intent.ownerTypes.length === 1 ? intent.ownerTypes[0]! : null;
+  const target = named.list.length === 1 ? (named.list[0]!.section.type as SectionKind) : null;
+  const word = intent.literals.find((l) => l.quoted)?.values[0] ?? null;
+  const part = addPartExample(owner ?? target, owner, word);
+  const fresh = owner && {
+    ja: word
+      ? `見出しが「${word}」の${sectionPhrase(owner, 'ja')}を追加して`
+      : `${sectionPhrase(owner, 'ja')}を追加して`,
+    en: `Add a new ${sectionPhrase(owner, 'en').slice(4)}${word ? ` with the heading "${word}"` : ''}`,
+    ko: word
+      ? `"${word}"이라는 ${sectionPhrase(owner, 'ko')}을 추가해 주세요`
+      : `${sectionPhrase(owner, 'ko')}을 추가해 주세요`,
+  };
+  const where = (l: Loc) => sectionPhrase(owner, l);
+  return {
+    reason: 'part_unresolved',
+    question: {
+      ja: `${word ? `「${word}」を${where('ja')}の何として追加するか` : `${where('ja')}に何を追加するか`}、決められませんでした。足すもの（項目・見出し・ボタンなど）を書いて、もう一度依頼してください（例：${part.ja}）。${fresh ? `新しい部品として足すなら、「${fresh.ja}」と書いてください。` : ''}`,
+      en: `It isn't clear what ${word ? `"${word}" should be in ${where('en')}` : `should be added to ${where('en')}`}. Say what to add (an item, a heading, a button, …) and ask again, for example: ${part.en}.${fresh ? ` To add a new section instead: ${fresh.en}.` : ''}`,
+      ko: `${word ? `"${word}"을(를) ${where('ko')}에 무엇으로 추가할지` : `${where('ko')}에 무엇을 추가할지`} 정할 수 없습니다. 추가할 것(항목, 제목, 버튼 등)을 적어서 다시 요청해 주세요(예: ${part.ko}).${fresh ? ` 새 섹션으로 추가하려면 "${fresh.ko}"라고 적어 주세요.` : ''}`,
+    },
+  };
+}
+
+/**
+ * The request adds a section to an existing section: ask for the place of the new section, or for the part to add. `name`: the
+ * owner has no type ("Add a FAQ section to the footer")
+ */
+function sectionInSectionQuestion(intent: EditIntent, name?: string): Asked {
+  const owner = intent.ownerTypes[0] ?? null;
+  const made = intent.createdTypes[0] ?? null;
+  const part = addPartExample(owner, owner, null);
+  const add: Record<Loc, string> = {
+    ja: made ? `${sectionPhrase(made, 'ja')}を追加して` : '部品を1つ追加して',
+    en: made ? `Add a new ${sectionPhrase(made, 'en').slice(4)}` : 'Add one section',
+    ko: made ? `${sectionPhrase(made, 'ko')}을 추가해 주세요` : '섹션을 하나 추가해 주세요',
+  };
+  if (name && !owner)
+    return {
+      reason: 'section_in_section',
+      question: {
+        ja: `「${name}」の中に、部品は追加できません。ページに新しい部品として足すなら「${name}」を書かずに、置く場所（「一番下に」「特長の下に」など）だけを書いて、もう一度依頼してください（例：${add.ja.replace(/を(?:1つ)?追加して$/, 'を一番下に追加して')}）。`,
+        en: `A section can't be added inside "${name}". To add it to the page, leave "${name}" out and say only where it goes ("at the bottom", "below the features section"), and ask again. For example: ${add.en} at the bottom.`,
+        ko: `"${name}" 안에는 섹션을 추가할 수 없습니다. 페이지에 새 섹션으로 추가하려면 "${name}"을(를) 빼고 놓을 위치("맨 아래에", "특징 섹션 아래에" 등)만 적어서 다시 요청해 주세요(예: ${add.ko.replace(/(을 추가해 주세요|를 하나 추가해 주세요|을 하나 추가해 주세요)$/, '을 맨 아래에 추가해 주세요')}).`,
+      },
+    };
+  const below: Record<Loc, string> = owner
+    ? {
+        ja: `${sectionWord(owner, 'ja')}の下に${add.ja}`,
+        en: `${add.en} below ${sectionPhrase(owner, 'en')}`,
+        ko: `${sectionPhrase(owner, 'ko')} 아래에 ${add.ko}`,
+      }
+    : add;
+  return {
+    reason: 'section_in_section',
+    question: {
+      ja: `部品の中に、別の部品は追加できません。新しい部品として足すなら置く場所を、${sectionPhrase(owner, 'ja')}の中に足すなら足すもの（項目・見出し・ボタンなど）を書いて、もう一度依頼してください（例：${below.ja}／${part.ja}）。`,
+      en: `A section can't be added inside another section. Say where the new section goes, or name the part to add to ${sectionPhrase(owner, 'en')} (an item, a heading, a button, …), and ask again. For example: ${below.en}. Or: ${part.en}.`,
+      ko: `섹션 안에 다른 섹션은 추가할 수 없습니다. 새 섹션으로 추가하려면 놓을 위치를, ${sectionPhrase(owner, 'ko')} 안에 추가하려면 추가할 것(항목, 제목, 버튼 등)을 적어서 다시 요청해 주세요(예: ${below.ko} / ${part.ko}).`,
+    },
+  };
+}
+
 /**
  * 足す部品の説明の項目：部品の追加の節で、足す部品の種類を名指しし、項目の操作が追加だけなら、その項目は足す部品の中身
  * （今ある部品の項目の変更ではない）。足す部品か、項目の足し先かは依頼の文で決める（同じ種類の部品が今あるか・画面で何を
  * 選んだかでは変わらない。P1-C-001）
  */
 function dropDescriptors(intent: EditIntent): EditIntent {
-  if (!intent.structure.includes('add') || !intent.createdTypes.length) return intent;
+  if (!intent.structure.includes('add') || !intent.createdTypes.length || hasOwner(intent))
+    return intent;
   const desc = intent.modify.filter((f) => {
-    const ks = intent.fieldOps[f] ?? [];
+    // "a button" is recorded as the button itself, not as its label or link
+    const ks = [...(intent.fieldOps[f] ?? []), ...(isCta(f) ? (intent.fieldOps.cta ?? []) : [])];
     return ks.length > 0 && ks.every((k) => k === 'add');
   });
   if (!desc.length) return intent;
@@ -1912,6 +2579,108 @@ function dropDescriptors(intent: EditIntent): EditIntent {
     modify: intent.modify.filter((f) => !desc.includes(f)),
     exclusive: intent.exclusive.filter((f) => !desc.includes(f)),
   };
+}
+
+/** "below this section": the section selected on screen, when exactly one is selected (else the reference isn't found) */
+function selectedReference(intent: EditIntent, scope: string[] | null | undefined): EditIntent {
+  if (!intent.positions.some((p) => p.ref.selected)) return intent;
+  const ids = (scope ?? []).filter((r) => r.startsWith('section:')).map((r) => r.slice(8));
+  if (ids.length !== 1) return intent;
+  return {
+    ...intent,
+    positions: intent.positions.map((p) =>
+      p.ref.selected ? { ...p, ref: { ...p.ref, id: ids[0]! } } : p,
+    ),
+  };
+}
+
+/** The order of the parts inside a section, from top to bottom. It is set by the design and can't be asked for */
+const PART_ORDER: (FieldKind | 'cta')[] = ['heading', 'subheading', 'body', 'cta'];
+const partOrder = (f: FieldKind | 'cta' | 'url' | undefined) =>
+  PART_ORDER.indexOf(f === 'ctaLabel' || f === 'ctaAction' ? 'cta' : (f as FieldKind));
+
+/** The fields that an "add" clause adds */
+const addedFields = (intent: EditIntent) =>
+  (Object.entries(intent.fieldOps) as [FieldKind | 'cta', string[]][])
+    .filter(([, ops]) => ops.includes('add'))
+    .map(([f]) => f);
+
+/**
+ * The place of what is added is kept (P1-C-006): a section has a position rule, a list appends at the end, and a part with a
+ * fixed place ("a button below the heading") is there by design. Anything else would drop a part of the request
+ */
+function placeKept(
+  intent: EditIntent,
+  got: { membership: Membership[]; presence: Presence[]; positions: PositionRule[] },
+): boolean {
+  if (!intent.destination && !intent.ordinal && !intent.positions.length) return true;
+  const lists = got.membership.filter((m) => m.mode === 'add');
+  if (lists.length) {
+    if (got.positions.some((r) => r.ids === null)) return true;
+    return (
+      intent.destination === 'last' &&
+      !intent.positions.length &&
+      lists.every((m) => m.create?.appendOnly)
+    );
+  }
+  if (intent.destination || intent.ordinal || !got.presence.some((r) => r.mode === 'add'))
+    return false;
+  const parts = addedFields(intent).map(partOrder);
+  return intent.positions.every((p) => {
+    const ref = partOrder(p.ref.field);
+    if (ref < 0 || !parts.length || parts.some((x) => x < 0)) return false;
+    return parts.every((x) =>
+      p.relation === 'after' ? ref <= x : p.relation === 'before' ? ref > x : ref === x,
+    );
+  });
+}
+
+/** What the request adds, for the question about its place */
+function placedPart(intent: EditIntent): FamilyKey {
+  const f = addedFields(intent)[0];
+  return f ?? 'section';
+}
+
+/** The place can't be read as one place: name the ways that work */
+function placeQuestion(intent: EditIntent): Record<Loc, string> {
+  const at = intent.unclearPlace ?? '';
+  return {
+    ja: `足すものを置く場所（${at}）が、1 つに決まりませんでした。部品なら「一番上に」「一番下に」か、「特長の下に」のように基準の部品を 1 つ書いて、もう一度依頼してください（例：よくある質問の部品を一番下に追加して）。`,
+    en: `It isn't clear where the new element goes ("${at}"). For a section, say "at the top", "at the bottom", or name one section ("below the features section"), and ask again. For example: Add a FAQ section at the bottom.`,
+    ko: `추가할 것을 놓을 위치(${at})를 하나로 정할 수 없습니다. 섹션이라면 "맨 위에", "맨 아래에" 또는 "특징 섹션 아래에"처럼 기준이 되는 섹션을 하나 적어서 다시 요청해 주세요(예: 자주 묻는 질문 섹션을 맨 아래에 추가해 주세요).`,
+  };
+}
+
+/** The page has too few sections for a place counted from the top */
+function ordinalQuestion(n: number): Record<Loc, string> {
+  return {
+    ja: `このページは部品が少ないため、${n}番目には置けません。「一番下に」か、「特長の下に」のように基準の部品を 1 つ書いて、もう一度依頼してください。`,
+    en: `The page has too few sections for position ${n}. Say "at the bottom", or name one section ("below the features section"), and ask again.`,
+    ko: `이 페이지에는 섹션이 적어서 ${n}번째에 놓을 수 없습니다. "맨 아래에" 또는 "특징 섹션 아래에"처럼 기준이 되는 섹션을 하나 적어서 다시 요청해 주세요.`,
+  };
+}
+
+/** The place can't be kept for this kind of element (a button, an item at the top of its list, a page) */
+function placeUnsupportedQuestion(f: FamilyKey, intent: EditIntent): Record<Loc, string> {
+  const q = (loc: Loc) => familyLabel(f, loc);
+  if (f === 'page')
+    return {
+      ja: '新しいページは、メニューの末尾に追加されます。ほかの場所を指定して追加することはできません。場所の指定を外して、もう一度依頼してください（メニューの順番は、追加した後に変えられます）。',
+      en: "A new page is added at the end of the menu, so another place can't be set. Remove the place and ask again (the order of the menu can be changed afterwards).",
+      ko: '새 페이지는 메뉴의 맨 끝에 추가되므로 다른 위치를 지정할 수 없습니다. 위치 지정을 빼고 다시 요청해 주세요(메뉴 순서는 추가한 뒤에 바꿀 수 있습니다).',
+    };
+  const list = intent.modify.some((x) => MEMBER_WORDS.includes(x));
+  return list
+    ? {
+        ja: `${q('ja')}は、一覧の最後にだけ追加できます。「最後に追加して」と書くか場所の指定を外して、もう一度依頼してください（ほかの場所には、追加した後に移動できます）。`,
+        en: `New ${q('en')} can only be added at the end of the list. Say "at the end" or remove the place, and ask again (it can be moved afterwards).`,
+        ko: `${q('ko')}은(는) 목록의 맨 끝에만 추가할 수 있습니다. "맨 끝에 추가해 주세요"라고 적거나 위치 지정을 빼고 다시 요청해 주세요(추가한 뒤에 옮길 수 있습니다).`,
+      }
+    : {
+        ja: `${q('ja')}の場所は部品の中で決まっているため、置く場所を指定して追加することはできません。場所の指定を外して、足す部品（例：メインビジュアル）を書くか、部品ごと追加する依頼として、もう一度依頼してください。`,
+        en: `The place of the ${q('en')} inside a section is set by the design, so it can't be added at a chosen place. Remove the place and name the section to add it to (for example, the hero), or ask to add a whole section there.`,
+        ko: `${q('ko')}의 위치는 섹션 안에서 정해져 있어 위치를 지정해 추가할 수 없습니다. 위치 지정을 빼고 추가할 섹션(예: 메인 비주얼)을 적거나, 그 위치에 섹션째 추가하는 요청으로 다시 요청해 주세요.`,
+      };
 }
 
 const TREND_LEAF: Record<Trend, [RegExp, 'gt' | 'lt']> = {
@@ -2009,18 +2778,8 @@ function valueRules(
   );
   const actions = changedActions.length ? changedActions : added;
   if (actions.length === 1 || (actions.length > 1 && !changedActions.length)) {
-    const vals = literals.filter((l) => l.field === 'ctaAction').flatMap((l) => l.values);
-    const dests = intent.pageRefs.filter((r) => r.role === 'destination');
-    const wanted: unknown[] = [];
-    for (const v of vals) {
-      const a = actionOf(v, doc);
-      if (a) wanted.push(a);
-    }
-    for (const r of dests) {
-      const pages = pagesFor(r, doc);
-      if (pages.length === 1) wanted.push({ type: 'page', pageId: pages[0]!.id });
-    }
-    const uniq = [...new Set(wanted.map((w) => stableJson(w)!))];
+    const uniq = linkTargets(intent, literals, actions[0]!, doc);
+    if (isAsked(uniq)) return uniq;
     if (uniq.length > 1)
       return {
         reason: 'value_conflict',
@@ -2068,6 +2827,139 @@ function actionOf(v: string, doc: SiteDocument): Record<string, string> | null {
   if (/^\+?[\d\s()-]{6,}$/.test(t)) return { type: 'tel', number: t };
   const page = doc.pages.filter((p) => norm(p.title) === norm(t) || norm(p.slug) === norm(t));
   return page.length === 1 ? { type: 'page', pageId: page[0]!.id } : null;
+}
+
+/**
+ * The links that the request gives for a button at `path` (as canonical JSON). Every one has to be found, or is asked about
+ * (feedback 3: an unknown page was dropped, so any link was accepted)
+ */
+function linkTargets(
+  intent: EditIntent,
+  literals: Literal[],
+  path: string,
+  doc: SiteDocument,
+): string[] | Asked {
+  const wanted: unknown[] = [];
+  const page = doc.pages.find((p) => path.startsWith(`pages[${p.id}].`));
+  const values = literals.filter((l) => l.field === 'ctaAction').flatMap((l) => l.values);
+  for (const v of [...values, ...intent.linkNames]) {
+    const a = actionOf(v, doc) ?? namedTarget(v, page, doc);
+    if (isAsked(a)) return a;
+    wanted.push(a);
+  }
+  for (const r of intent.pageRefs.filter((x) => x.role === 'destination')) {
+    const pages = pagesFor(r, doc);
+    if (pages.length !== 1) return linkPageQuestion(r.text, pages);
+    wanted.push({ type: 'page', pageId: pages[0]!.id });
+  }
+  for (const t of intent.linkTypes) {
+    const found = (page?.sections ?? []).filter((s) => s.type === t);
+    if (found.length !== 1) return linkSectionQuestion(t, found);
+    wanted.push({ type: 'section', sectionId: found[0]!.id });
+  }
+  return [...new Set(wanted.map((w) => stableJson(w)!))];
+}
+
+/** The request adds a section with a part that this type of section doesn't have */
+function sectionPartQuestion(type: SectionKind, field: FieldKind): Record<Loc, string> {
+  const part = (l: Loc) =>
+    isCta(field)
+      ? { ja: 'ボタンやリンク', en: 'button or a link', ko: '버튼이나 링크' }[l]
+      : labels([field], l);
+  const can = PART_SECTIONS[field]!;
+  const list = (l: Loc) =>
+    can.map((t) => sectionWord(t, l)).join({ ja: 'か', en: ' or ', ko: ' 또는 ' }[l]);
+  const plain = {
+    ja: `${sectionPhrase(type, 'ja')}を追加して`,
+    en: `Add a ${sectionPhrase(type, 'en').slice(4)}`,
+    ko: `${sectionPhrase(type, 'ko')}을 추가해 주세요`,
+  };
+  return {
+    ja: `${sectionPhrase(type, 'ja')}には、${part('ja')}を付けられません。付けられる部品（${list('ja')}）を追加するか、${part('ja')}を外して、もう一度依頼してください（例：${plain.ja}）。`,
+    en: `The ${sectionPhrase(type, 'en').slice(4)} can't have a ${part('en')}. Add a section that can (${list('en')}), or leave that part out, and ask again. For example: ${plain.en}.`,
+    ko: `${sectionPhrase(type, 'ko')}에는 ${part('ko')}을(를) 넣을 수 없습니다. 넣을 수 있는 섹션(${list('ko')})을 추가하거나 그 부분을 빼고 다시 요청해 주세요(예: ${plain.ko}).`,
+  };
+}
+
+/** A part named right after a new section can belong to it, or to an existing section: show how to say each */
+function ownerQuestion(o: NonNullable<EditIntent['unclearOwner']>): Record<Loc, string> {
+  const button = o.field === 'cta';
+  const part = (l: Loc) =>
+    button ? { ja: 'ボタン', en: 'button', ko: '버튼' }[l] : labels([o.field as FieldKind], l);
+  const made = {
+    ja: button
+      ? `「…」というボタンのある${sectionPhrase(o.type, 'ja')}を追加して`
+      : `「…」という${part('ja')}の${sectionPhrase(o.type, 'ja')}を追加して`,
+    en: button
+      ? `Add a ${sectionPhrase(o.type, 'en').slice(4)} with a "…" button`
+      : `Add a ${sectionPhrase(o.type, 'en').slice(4)} with the ${part('en')} "…"`,
+    ko: button
+      ? `"…" 버튼이 있는 ${sectionPhrase(o.type, 'ko')}을 추가해 주세요`
+      : `"…" ${part('ko')}의 ${sectionPhrase(o.type, 'ko')}을 추가해 주세요`,
+  };
+  return {
+    ja: `依頼の${part('ja')}が、追加する部品のものか、今ある部品のものか決まりません。追加する部品のものなら 1 つの文で（例：${made.ja}）、今ある部品のものなら部品の名前を付けて（例：メインビジュアルの${part('ja')}を…に変えて）、もう一度依頼してください。`,
+    en: `It isn't clear whether the ${part('en')} belongs to the new section or to one that is already there. For the new section, say it in one sentence (for example: ${made.en}). For an existing section, name it (for example: Change the hero ${part('en')} to …). Then ask again.`,
+    ko: `요청의 ${part('ko')}이(가) 새로 추가할 섹션의 것인지, 지금 있는 섹션의 것인지 정할 수 없습니다. 새 섹션의 것이면 한 문장으로(예: ${made.ko}), 지금 있는 섹션의 것이면 섹션 이름을 붙여서(예: 메인 비주얼의 ${part('ko')}을(를) …로 바꿔 주세요) 다시 요청해 주세요.`,
+  };
+}
+
+/** The page or section that quoted wording names as the target of a link ("「製品」にリンク", 'linking to "Our story"') */
+function namedTarget(
+  v: string,
+  page: Page | undefined,
+  doc: SiteDocument,
+): Record<string, string> | Asked {
+  const ref = quotedPage(v);
+  const exact = pagesFor({ text: ref.text, kind: null }, doc);
+  const pages = exact.length ? exact : ref.kind ? pagesFor(ref, doc) : [];
+  if (pages.length === 1) return { type: 'page', pageId: pages[0]!.id };
+  const sections = (page?.sections ?? []).filter(
+    (s) => norm((s.props as { heading?: unknown }).heading) === norm(v),
+  );
+  if (!pages.length && sections.length === 1)
+    return { type: 'section', sectionId: sections[0]!.id };
+  return linkPageQuestion(v, pages);
+}
+
+/** The destination of a button is none of the pages, or more than one */
+function linkPageQuestion(text: string, found: Page[]): Asked {
+  if (found.length) return pageRefQuestion(text, found);
+  return {
+    reason: 'page_not_found',
+    question: {
+      ja: `ボタンのリンク先「${text}」に当たるページが、このサイトにありません。このサイトのページならタイトルで、ほかのサイトなら URL（https://…）で書いて、もう一度依頼してください。`,
+      en: `No page on this site matches the link target "${text}". Use the title of a page on this site, or the full address (https://…) of another site, and ask again.`,
+      ko: `버튼의 링크 대상 "${text}"에 해당하는 페이지가 이 사이트에 없습니다. 이 사이트의 페이지는 제목으로, 다른 사이트는 URL(https://…)로 적어서 다시 요청해 주세요.`,
+    },
+  };
+}
+
+/** The section that a new button should link to is not there, or is one of several */
+function linkSectionQuestion(type: SectionKind, found: Section[]): Asked {
+  // "contact form section", "features section": some of the names already have the word
+  const w = {
+    ja: sectionPhrase(type, 'ja'),
+    en: sectionPhrase(type, 'en').replace(/^the /, ''),
+    ko: sectionPhrase(type, 'ko'),
+  };
+  return found.length
+    ? {
+        reason: 'link_target_ambiguous',
+        question: {
+          ja: `このページに${w.ja}が ${found.length} つあるため、ボタンのリンク先を 1 つに決められません。リンク先の部品の見出しを「」で囲んで書いて、もう一度依頼してください。`,
+          en: `This page has ${found.length} ${w.en}s, so it isn't clear which one the button should link to. Put the heading of that section in quotes and ask again.`,
+          ko: `이 페이지에 ${w.ko}이 ${found.length}개 있어 버튼 링크를 하나로 정할 수 없습니다. 연결할 섹션의 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
+        },
+      }
+    : {
+        reason: 'link_target_not_found',
+        question: {
+          ja: `ボタンのリンク先の${w.ja}が、このページにありません。リンク先のページか部品を書いて、もう一度依頼してください。`,
+          en: `This page has no ${w.en} for the button to link to. Name the page or section to link to, and ask again.`,
+          ko: `버튼을 연결할 ${w.ko}이 이 페이지에 없습니다. 연결할 페이지나 섹션을 적어서 다시 요청해 주세요.`,
+        },
+      };
 }
 
 /** 依頼の文のページの名指しに当たるページ（種類か、タイトル・URL） */
@@ -2125,10 +3017,14 @@ function focusPages(focus: string[] | null | undefined, doc: SiteDocument): Page
 /** 置き換えの形でなく、作り変える言葉のある節のかっこ（今の文言を指していることがある） */
 const currentReference = (l: Literal) => l.quoted && l.placed === false && l.verbal === true;
 
-/** 名指しした部品の種類・今の文言で絞る（合う部品がなければ絞らない） */
-function narrow(comps: Comp[], intent: EditIntent): { list: Comp[]; narrowed: boolean } {
+/** 名指しした部品の種類・今の文言で絞る（合う部品がなければ絞らない）. `byName`: they were found by their name */
+function narrow(
+  comps: Comp[],
+  intent: EditIntent,
+  byName = false,
+): { list: Comp[]; narrowed: boolean } {
   let list = comps;
-  let narrowed = false;
+  let narrowed = byName;
   const types = intent.sectionTypes;
   if (types.length) {
     const typed = list.filter((c) => types.includes(c.section.type as never));
@@ -2140,7 +3036,12 @@ function narrow(comps: Comp[], intent: EditIntent): { list: Comp[]; narrowed: bo
   // 今の文言：対象を指す文言と、今の文言を指していることがあるかっこ（同じ文言の部品があるときだけ絞る）
   const refs = [
     ...intent.references,
-    ...intent.literals.filter(currentReference).flatMap((l) => l.values),
+    ...intent.literals
+      .filter(
+        (l) =>
+          currentReference(l) && !(l.field === 'ctaAction' && intent.structure.includes('add')),
+      )
+      .flatMap((l) => l.values),
   ].map(norm);
   if (refs.length) {
     const hit = list.filter((c) => textsOf(c.section.props).some((t) => refs.includes(norm(t))));
@@ -2457,7 +3358,7 @@ function collectionGrant(
             mode: 'add',
             create: {
               count: { min: intent.quantity.min, max: intent.quantity.max },
-              ...(opts.appendOnly ? { appendOnly: true } : {}),
+              ...(opts.appendOnly || intent.destination === 'last' ? { appendOnly: true } : {}),
               ...(opts.navTargets ? { navTargets: opts.navTargets } : {}),
               // メニューの項目は行き先ごとの数（節を合わせても、行き先ごとの数を保つ。9 回目）
               ...(opts.navTargets?.length === 1
@@ -2925,7 +3826,7 @@ function positionRules(
   ids: string[] | null,
 ): PositionRule[] | Asked {
   const out: PositionRule[] = [];
-  if (!intent.positions.length && !intent.destination) return out;
+  if (!intent.positions.length && !intent.destination && !intent.ordinal) return out;
   const pageIds = [...new Set(targets.map((t) => t.page.id))];
   const page = doc.pages.find((p) => p.id === pageIds[0]);
   if (pageIds.length !== 1 || !page)
@@ -2936,13 +3837,16 @@ function positionRules(
   const moving = ids ?? [];
   const device = devices.length === 1 ? devices[0]! : null;
   for (const pos of intent.positions) {
+    const raw: Record<Loc, string> = pos.ref.selected
+      ? { ja: 'この部品', en: 'this section', ko: '이 섹션' }
+      : { ja: pos.raw, en: pos.raw, ko: pos.raw };
     if (pos.relation === 'adjacent')
       return {
         reason: 'relation_unclear',
         question: {
-          ja: `「${pos.raw}」の上（前）と下（後）のどちらへ動かしますか？ 「…の上へ」「…の下へ」のように書いて、もう一度依頼してください。`,
-          en: `Should it go above (before) or below (after) "${pos.raw}"? Say "above …" or "below …" and ask again.`,
-          ko: `"${pos.raw}"의 위(앞)와 아래(뒤) 중 어디로 옮길까요? "…위로" 또는 "…아래로"처럼 적어서 다시 요청해 주세요.`,
+          ja: `「${raw.ja}」の上（前）と下（後）のどちらに${ids ? '動かし' : '追加し'}ますか？ 「…の上へ」「…の下へ」のように書いて、もう一度依頼してください。`,
+          en: `Should it go above (before) or below (after) "${raw.en}"? Say "above …" or "below …" and ask again.`,
+          ko: `"${raw.ko}"의 위(앞)와 아래(뒤) 중 어디${ids ? '로 옮길' : '에 추가할'}까요? "…위로" 또는 "…아래로"처럼 적어서 다시 요청해 주세요.`,
         },
       };
     const rest = page.sections.filter((s) => !moving.includes(s.id));
@@ -2952,30 +3856,40 @@ function positionRules(
       body: 'text',
       form: 'contact_form',
     };
-    const refs = pos.ref.type
-      ? rest.filter((s) => s.type === pos.ref.type)
-      : pos.ref.field
-        ? rest.filter((s) => s.type === FIELD_TYPE[pos.ref.field!])
-        : rest.filter((s) => textsOf(s.props).some((t) => norm(t) === norm(pos.ref.text)));
+    const refs = pos.ref.selected
+      ? rest.filter((s) => s.id === pos.ref.id)
+      : pos.ref.name
+        ? rest.filter((s) => nameKey(headingOf({ page, section: s })) === nameKey(pos.ref.name!))
+        : pos.ref.type
+          ? rest.filter((s) => s.type === pos.ref.type)
+          : pos.ref.field
+            ? rest.filter((s) => s.type === FIELD_TYPE[pos.ref.field!])
+            : rest.filter((s) => textsOf(s.props).some((t) => norm(t) === norm(pos.ref.text)));
     if (refs.length !== 1)
       return {
         reason: refs.length ? 'ref_ambiguous' : 'ref_not_found',
         question: refs.length
           ? {
-              ja: `基準の「${pos.raw}」に当たる部品が複数あります。どの部品の上・下か、部品の今の見出しを「」で囲んで書いて、もう一度依頼してください。`,
-              en: `More than one section matches "${pos.raw}". Quote the current heading of the section to place it before or after, and ask again.`,
-              ko: `기준 "${pos.raw}"에 해당하는 섹션이 여러 개 있습니다. 위·아래의 기준이 될 섹션의 현재 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
+              ja: `基準の「${raw.ja}」に当たる部品が複数あります。どの部品の上・下か、部品の今の見出しを「」で囲んで書いて、もう一度依頼してください。`,
+              en: `More than one section matches "${raw.en}". Quote the current heading of the section to place it before or after, and ask again.`,
+              ko: `기준 "${raw.ko}"에 해당하는 섹션이 여러 개 있습니다. 위·아래의 기준이 될 섹션의 현재 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
             }
           : {
-              ja: `基準の「${pos.raw}」に当たる部品が、このページにありません。基準にする部品の名前か今の見出しを書いて、もう一度依頼してください。`,
-              en: `No section matching "${pos.raw}" was found on this page. Name the section to place it before or after (or quote its heading), and ask again.`,
-              ko: `기준 "${pos.raw}"에 해당하는 섹션이 이 페이지에 없습니다. 기준이 될 섹션의 이름이나 현재 제목을 적어서 다시 요청해 주세요.`,
+              ja: `基準の「${raw.ja}」に当たる部品が、このページにありません。基準にする部品の名前か今の見出しを書いて、もう一度依頼してください。`,
+              en: `No section matching "${raw.en}" was found on this page. Name the section to place it before or after (or quote its heading), and ask again.`,
+              ko: `기준 "${raw.ko}"에 해당하는 섹션이 이 페이지에 없습니다. 기준이 될 섹션의 이름이나 현재 제목을 적어서 다시 요청해 주세요.`,
             },
       };
     out.push({ page: page.id, ids, ref: refs[0]!.id, relation: pos.relation, device });
   }
   if (intent.destination)
     out.push({ page: page.id, ids, ref: null, relation: intent.destination, device });
+  if (intent.ordinal) {
+    // Counted from the top: directly after the section before that place
+    const before = page.sections.filter((s) => !moving.includes(s.id))[intent.ordinal - 2];
+    if (!before) return { reason: 'place_unclear', question: ordinalQuestion(intent.ordinal) };
+    out.push({ page: page.id, ids, ref: before.id, relation: 'after', device });
+  }
   // もう満たしている移動（先頭の部品を先頭へ）は確かめる（逆向きの移動を成功にしない）。合成した依頼のほかの節に変更が
   // あるときは、確かめずに位置の決まりとして残す（resolveCompound）
   if (ids && !positionSatisfiedOk && out.every((r) => positionHolds(r, doc, doc)))
@@ -2997,6 +3911,7 @@ function structurePaths(
   pages: Page[],
   devices: Device[],
   doc: SiteDocument,
+  names: ReadonlySet<string> | null,
 ): Got | null {
   const out = grant({});
   const targets = named.narrowed ? named.list : named.list.length === 1 ? named.list : [];
@@ -3004,6 +3919,7 @@ function structurePaths(
   // ページそのものの削除・移動・非表示（部品を名指しせず、ページを名指しした）：AI の編集に任せない（一覧の page の組）
   const pageOnly =
     !intent.sectionTypes.length &&
+    !names &&
     !intent.addPage &&
     intent.pageRefs.some((r) => r.role === 'locator') &&
     PAGE_WORD.test(intent.changeText);
@@ -3012,7 +3928,7 @@ function structurePaths(
   if (kinds.has('hide') && kinds.has('show')) return mixedOps('section');
   // 移動・非表示・再表示・削除：対象の部品は 1 つの種類ごとに 1 つ（同じ種類が 2 つあれば確かめる）
   if (targets.length && [...kinds].some((k) => k !== 'add')) {
-    const dup = duplicateTypeQuestion(targets);
+    const dup = duplicateTypeQuestion(targets.filter((t) => !names?.has(t.section.id)));
     if (dup) return dup;
   }
   if (kinds.has('move')) {
@@ -3041,7 +3957,9 @@ function structurePaths(
     if (pages.length !== 1) return null;
     // 足す部品の種類と数（「よくある質問だけを 1 つ」）。種類を名指ししなければ数だけ
     const q = { min: intent.quantity.min, max: intent.quantity.max };
-    const types = intent.sectionTypes.filter((t) => !intent.unresolvedSections.includes(t));
+    // Only the types read as the thing to add. An owner ("to the features section") is never created: without a part to add
+    // the request is asked about, not turned into a new section (P1-C-001)
+    const types = intent.createdTypes.filter((t) => !intent.unresolvedSections.includes(t));
     // 名指しした部品の種類のうち、向きの読めないもの（「よくある質問の部品と特長の部品を追加」の片方）は、足す部品か
     // 決まらない。黙って追加の決まりから外さず（外すと、片方だけを足す出力を成功にする）確かめる（P1-A-004 の 9 回目）
     const unclear = intent.sectionTypes.filter((t) => intent.unresolvedSections.includes(t));
@@ -3057,7 +3975,8 @@ function structurePaths(
     // 種類を名指ししない追加は、部品を足す言葉（部品・セクション・section・섹션 など）があるときだけ。足すものが読めない
     // 追加（「Add a title to the product page」）を、どの種類の部品でも 1 つ足してよい許可にしない（確かめる。P1-A-004 の
     // 7 回目の行列）
-    if (!types.length && !SECTION_WORD.test(intent.changeText)) return null;
+    if (hasOwner(intent)) return partUnresolvedQuestion(intent, named);
+    if (!types.length && intent.plainSection !== 'created') return null;
     const count = {
       min: q.min * Math.max(1, types.length),
       max: q.max === null ? null : q.max * Math.max(1, types.length),
@@ -3074,7 +3993,7 @@ function structurePaths(
     const page = pages[0]!;
     const pos = positionRules(
       [{ page, section: page.sections[0] ?? ({ id: '' } as Section) }],
-      { ...intent, destination: intent.destination },
+      intent,
       devices,
       doc,
       null,
@@ -3164,7 +4083,8 @@ function positionHolds(rule: PositionRule, before: SiteDocument, after: SiteDocu
       .filter((id) => !was.has(id));
   };
   const ids = rule.ids ?? added();
-  if (!ids.length) return true;
+  // The place of an added section can't hold when nothing was added (P1-C-006)
+  if (!ids.length) return rule.ids !== null;
   const devs: Device[] = rule.device ? [rule.device] : BOTH_DEVICES;
   return devs.every((d) => {
     const order = effectiveOrder(after, rule.page, d);
@@ -3192,6 +4112,8 @@ function literalChecks(
   permit: string[],
   locale: Loc,
   doc: SiteDocument,
+  /** Leaves that are added: quoted wording for them is exact, as for every new element. It can't be a request to translate */
+  fresh: Set<string> = new Set(),
 ): LiteralCheck[] | Asked {
   const out: LiteralCheck[] = [];
   const byField = new Map<FieldKind, Literal[]>();
@@ -3224,7 +4146,8 @@ function literalChecks(
     );
     // 同じ項目が複数の部品にある広い依頼では、かっこで示した文言だけを検査する（どれか 1 つが新しい文言。6 回目）
     if (!paths.length || (paths.length > 1 && !l.quoted)) continue;
-    if (!l.values.every((v) => fitsLocale(v, locale))) continue;
+    const isNew = l.quoted && paths.every((p) => fresh.has(p));
+    if (!isNew && !l.values.every((v) => fitsLocale(v, locale))) continue;
     if (!l.quoted && !l.values.every(looksLikeWording)) continue;
     // 今の文言を指すかっこ（置き換えの形でなく、節に作り変える言葉があり、値が今の文言と同じ）：「ボタンの文言「資料を
     // 請求」を短くして」は今の文言を示しているので、新しい文言として検査しない（今の値に「変える」依頼は変更にならない）。
@@ -3272,13 +4195,6 @@ function looksLikeWording(v: string): boolean {
     t,
   );
 }
-
-const norm = (v: unknown) =>
-  String(v ?? '')
-    .normalize('NFKC')
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s「『"“'‘]+|[\s」』"”'’]+$/g, '')
-    .trim();
 
 // ---- 守る値 ----
 
@@ -3632,7 +4548,16 @@ export function selectionConflict(
   const chosen = doc.pages.flatMap((page) =>
     page.sections.filter((s) => ids.includes(s.id)).map((section) => ({ page, section })),
   );
-  if (!chosen.length || chosen.some((c) => types.includes(c.section.type as never))) return null;
+  // An add clause with several owners ("Add an item to the features and the FAQ"): the selection must hold all of them, or a
+  // part of the request would be dropped without a word (P1-C-001)
+  const outside = (intent.clauses.length ? [] : intent.ownerTypes).filter(
+    (t) => !chosen.some((c) => c.section.type === t),
+  );
+  if (
+    !chosen.length ||
+    (!outside.length && chosen.some((c) => types.includes(c.section.type as never)))
+  )
+    return null;
   const named = (l: Loc) =>
     types
       .map((t) => SECTION_WORDS.find(([k]) => k === t)?.[1][l] ?? t)
@@ -3733,8 +4658,14 @@ export function contractViolations(
     // 顔ぶれ・付け外しの決まりは、変えてよいパス（permit）より強い：決まりのあるパスは、permit が覆っていても決まりで
     // 確かめる（広い許可で、消すように頼まれた画像の差し替え・頼まれていない顔ぶれの変化を通さない。P1-A-004 の 9 回目）
     if (p.endsWith('[]')) {
-      const rule = contract.membership.find((m) => m.path === p);
-      if (rule ? !membershipOk(rule, before, after) : outsidePermit(contract, p))
+      // Every rule of the list must hold. A contract has one rule per list (combineMembership); if two ever meet, neither may
+      // hide the other (P1-C-006: a permitted move hid the duty to add)
+      const rules = contract.membership.filter((m) => m.path === p);
+      if (
+        rules.length
+          ? !rules.every((m) => membershipOk(m, before, after))
+          : outsidePermit(contract, p)
+      )
         issues.push({ path: p, kind: 'membership' });
     } else {
       // 付け外しの許可：消すだけ・足すだけ（残したボタンのリンク先の書き換えなどは外れ）
@@ -3833,14 +4764,10 @@ export function contractViolations(
       for (const id of m.mustRemove ?? [])
         if (valueAt(after, `${m.path.slice(0, -2)}[${id}]`) !== undefined)
           issues.push({ path: `${m.path.slice(0, -2)}[${id}]`, kind: 'missing' });
-    // 足すように頼まれた部品・ページ・項目：並びが変わっていなくても、足す数の下限を満たすこと
+    // The sections, pages and items to add: at least the requested number, whether or not the list changed. A changed list is no
+    // proof that the requested element was added (P1-C-006)
     for (const m of contract.membership)
-      if (
-        m.mode === 'add' &&
-        m.create &&
-        !changed.includes(m.path) &&
-        !membershipOk(m, before, after)
-      )
+      if (m.mode === 'add' && m.create && !membershipOk(m, before, after))
         issues.push({ path: m.path, kind: 'membership' });
   }
   // 位置の決まり（基準の直後・直前・先頭・末尾か）。頼まれた位置は、並びを変えたときだけでなく、出力が何かを変えたら
@@ -3851,13 +4778,12 @@ export function contractViolations(
     // 並びを書き換えたら（見た目の順が変わらない書き換え＝もう先頭にある部品を先頭へ、も含む）、位置の決まりを満たすか
     // 確かめる（P1-A-004 の 7 回目の行列：「CTA の下へ」の依頼で、先頭へ動かす書き換えを見た目の順が同じだからと通して
     // いた）
-    const moved =
-      devs.some(
-        (d) =>
-          effectiveOrder(before, r.page, d).join('\n') !==
-            effectiveOrder(after, r.page, d).join('\n') ||
-          orderData(before, r.page, d) !== orderData(after, r.page, d),
-      ) || r.ids === null;
+    const moved = devs.some(
+      (d) =>
+        effectiveOrder(before, r.page, d).join('\n') !==
+          effectiveOrder(after, r.page, d).join('\n') ||
+        orderData(before, r.page, d) !== orderData(after, r.page, d),
+    );
     if ((moved || changed.length > 0) && !positionHolds(r, before, after))
       issues.push({ path: `pages[${r.page}].sections[]`, kind: 'position' });
   }
@@ -4213,6 +5139,12 @@ export function createText(c: CreateSpec | undefined): string {
     c.nav ? '足したページごとにメニューの末尾に項目を 1 つ' : '',
     c.navForAdded ? '足すメニューの項目は足したページへのものだけ' : '',
     c.navTargets ? `足すメニューの項目の行き先は ${c.navTargets.join('・')} だけ` : '',
+    c.texts?.length ? `足すものの文言に「${c.texts.join('」「')}」をそのまま入れる` : '',
+    ...(c.fields ?? []).map((f) =>
+      f.field === 'ctaAction'
+        ? `足す部品のボタンのリンク先（action）は ${f.value}`
+        : `足す部品の${familyLabel(f.field, 'ja')}は「${f.value}」（そのまま）`,
+    ),
   ]
     .filter(Boolean)
     .join('。');
@@ -4333,7 +5265,15 @@ function createOk(
     );
     for (const f of c.fields)
       if (
-        !leaves.some((p) => leafField(p) === f.field && norm(valueAt(after, p)) === norm(f.value))
+        f.field === 'ctaAction'
+          ? !added.some((id) =>
+              CTA_KEYS.some(
+                (k) => stableJson(valueAt(after, `${arr}[${id}].props.${k}.action`)) === f.value,
+              ),
+            )
+          : !leaves.some(
+              (p) => leafField(p) === f.field && norm(valueAt(after, p)) === norm(f.value),
+            )
       )
         return false;
   }
@@ -4411,6 +5351,12 @@ function compLabel(c: Comp): string {
 
 function whichQuestion(fields: FieldKind[], cands: Comp[]): Record<Loc, string> {
   const list = cands.slice(0, 6).map(compLabel);
+  if (!fields.length)
+    return {
+      ja: `どの部品を変えますか？ 候補：${list.join('、')}。部品を選んで、もう一度依頼してください。`,
+      en: `Which section should change? Candidates: ${list.join(', ')}. Select the section and ask again.`,
+      ko: `어느 섹션을 바꿀까요? 후보: ${list.join(', ')}. 섹션을 선택하고 다시 요청해 주세요.`,
+    };
   return {
     ja: `どの部品の${labels(fields, 'ja')}を変えますか？ 候補：${list.join('、')}。部品を選んで、もう一度依頼してください。`,
     en: `Which section's ${labels(fields, 'en')} should change? Candidates: ${list.join(', ')}. Select the section and ask again.`,
@@ -4454,6 +5400,19 @@ function notFoundQuestion(
     ja: `選んだ範囲（${where}）に${labels(f, 'ja')}が見つかりません。${labels(f, 'ja')}のある部品かページを選んで、もう一度依頼してください。`,
     en: `No ${labels(f, 'en')} was found in the selected area (${where}). Select the section or page that has it and ask again.`,
     ko: `선택한 범위(${where})에서 ${labels(f, 'ko')}을(를) 찾지 못했습니다. 해당 항목이 있는 섹션이나 페이지를 선택하고 다시 요청해 주세요.`,
+  };
+}
+
+/** A section is named, but what should change belongs to the page or the site ("お客様の声の背景色を…") */
+function notInSectionQuestion(named: Comp[], intent: EditIntent): Record<Loc, string> {
+  const heads = named.map(headingOf).filter(Boolean);
+  const list = (l: Loc) =>
+    l === 'ja' ? heads.map((h) => `「${h}」`).join('・') : heads.map((h) => `"${h}"`).join(', ');
+  const what = (l: Loc) => labels(intent.modify, l) || STRUCTURE_LABEL[l];
+  return {
+    ja: `${what('ja')}は、${list('ja')}の部品だけでは変えられません（ページかサイトの全体で決まります）。全体を変えるなら部品の名前を書かずに、部品の中を変えるなら見出し・本文・項目などを書いて、もう一度依頼してください。`,
+    en: `The ${what('en')} can't be changed for the section ${list('en')} alone (it is set for the whole page or site). To change it everywhere, leave the name of the section out. To change the section, name one of its parts (heading, text, items, …). Then ask again.`,
+    ko: `${what('ko')}은(는) ${list('ko')} 섹션만 따로 바꿀 수 없습니다(페이지나 사이트 전체에서 정해집니다). 전체를 바꾸려면 섹션 이름을 빼고, 섹션 안을 바꾸려면 제목, 본문, 항목 등을 적어서 다시 요청해 주세요.`,
   };
 }
 

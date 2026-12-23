@@ -3,17 +3,20 @@ import {
   FIELD_LABEL,
   parseEditRequest,
   SECTION_WORDS,
+  type Addition,
   type Destination,
   type Device,
   type EditRequest,
   type FieldKind,
   type LayoutAspect,
   type Literal,
+  type OwnerName,
   type PageRef,
   type PositionRef,
   type Prohibition,
   type Quantity,
   type SectionKind,
+  type SectionRole,
   type Structure,
   type Trend,
 } from './edit-request';
@@ -47,6 +50,30 @@ export interface EditIntent {
   sectionTypes: SectionKind[];
   /** 名指しした種類のうち、足す部品の種類（項目の足し先・持ち主の種類は含めない。P1-C-001） */
   createdTypes: SectionKind[];
+  /** Named types that receive what the request adds (never sections to create) */
+  ownerTypes: SectionKind[];
+  /** A section named without its type in an "add" clause: the thing to add, or its owner */
+  plainSection: SectionRole | null;
+  /** Owners named by another word than a section type: looked up on the site, or asked about */
+  ownerNames: OwnerName[];
+  /** The section that a clause changes, moves or removes, by another word than a section type */
+  targetNames: OwnerName[];
+  /** A section of the site is named, but not as the one to change */
+  unreadName: string | null;
+  /** Something is added to an item that is already there, not to its list */
+  intoItem: boolean;
+  /** Sections that a button being added links to */
+  linkTypes: SectionKind[];
+  /** Other names of what a button leads to ("linking to Instagram") */
+  linkNames: string[];
+  /** The objects of an add verb that has two or more. Each one has to be in the contract */
+  additions: Addition[];
+  /** Something is to be added, but it wasn't read what */
+  unreadAdd: boolean;
+  /** A part is pointed to by saying that it was added before */
+  addedBefore: boolean;
+  /** A part named right after a new section: of that section, or of an existing one? */
+  unclearOwner: EditRequest['unclearOwner'];
   /** 変えるように頼まれた項目 */
   modify: FieldKind[];
   /** 変えないように頼まれた項目（変わっていたら直させる） */
@@ -96,8 +123,12 @@ export interface EditIntent {
   broadOther: boolean;
   /** ほかの部品を基準にした位置（基準は変える項目ではない。P1-A-004 の 7 回目） */
   positions: PositionRef[];
-  /** 移動先（先頭・末尾） */
+  /** 移動先（先頭・末尾）。In a request that adds something: where the new element goes (P1-C-006) */
   destination: Destination | null;
+  /** The place counted from the top of the page, from 2 */
+  ordinal: number | null;
+  /** The words of a place for what is added that can't be read as one place */
+  unclearPlace: string | null;
   /** 変える節の数値・倍率・向き */
   numbers: number[];
   factor: number | null;
@@ -118,19 +149,32 @@ export interface EditIntent {
 
 // 「ページを追加」「新しいページ」「ページの追加」。「製品ページに…を追加」（部品の追加）は含めない
 const ADD_PAGE = [
-  /(ページ|頁)を?\s*(1つ|ひとつ|一つ)?\s*(新しく|新規に?)?\s*(追加|作成|作って|つくって|増やして|足して)/,
+  /(ページ|頁)を?\s*(?:(?:1つ|ひとつ|一つ)\s*)?(?:(?:新しく|新規に?)\s*)?(追加|作成|作って|つくって|増やして|足して)/,
   /新しい(ページ|頁)/,
   /(ページ|頁)の(追加|新規作成|作成)/,
   // 英語は冠詞（a・an・one・another）か new を要し、「page」の後に項目の名前（heading・title など）が続くもの
   // （「the services page heading」のようにページが修飾語のもの）は除く（P1-A-004 の再評価で見つけた誤検出）
   /\b(add|create|make|build)\s+(?:(?:a|an|one|another)\s+(?:new\s+)?|new\s+)(?:(?!to\b|on\b|in\b|into\b|onto\b|for\b|of\b)[\w'-]+\s+){0,3}page\b(?!\s+(?:heading|headline|title|name|header|hero|layout|section|text|content|copy|body|button|cta|image|photo|background|colou?r|design|url|link|slug|order|menu|navigation|nav)\b)/i,
   /(?<!\b(?:the|this|that|on|in|of|to)\s+)\bnew\s+(?:[\w'-]+\s+){0,2}page\b(?!\s+(?:heading|headline|title|name|header|hero|layout|section|text|content|copy|body|button|cta|image|photo|background|colou?r|design|url|link|slug|order|menu|navigation|nav)\b)/i,
-  /페이지(를|을)?\s*(?:하나|한\s*개|\d+\s*개)?\s*(새로\s*)?(추가|만들|생성)/,
+  /페이지(를|을)?\s*(?:(?:하나|한\s*개|\d+\s*개)\s*)?(새로\s*)?(추가|만들|생성)/,
   /새\s*(로운\s*)?페이지/,
 ];
 
-export function editIntent(instruction: string): EditIntent {
-  return intentOf(parseEditRequest(instruction));
+/** doc: the site, so that its pages can be named by their titles */
+export function editIntent(instruction: string, doc?: Pick<SiteDocument, 'pages'>): EditIntent {
+  const sections = (doc?.pages ?? []).flatMap((p) =>
+    p.sections.map((s) => ({
+      type: s.type as SectionKind,
+      heading: String((s.props as { heading?: unknown }).heading ?? ''),
+    })),
+  );
+  return intentOf(
+    parseEditRequest(
+      instruction,
+      doc?.pages.map((p) => p.title),
+      sections,
+    ),
+  );
 }
 
 function intentOf(req: EditRequest): EditIntent {
@@ -154,6 +198,18 @@ function intentOf(req: EditRequest): EditIntent {
     pageTitle,
     sectionTypes: req.sections,
     createdTypes: req.createdSections,
+    ownerTypes: req.ownerSections,
+    plainSection: req.plainSection,
+    ownerNames: req.ownerNames,
+    targetNames: req.targetNames,
+    unreadName: req.unreadName,
+    intoItem: req.intoItem,
+    linkTypes: req.linkSections,
+    linkNames: req.linkNames,
+    additions: req.additions,
+    unreadAdd: req.unreadAdd,
+    addedBefore: req.addedBefore,
+    unclearOwner: req.unclearOwner,
     modify: req.modify,
     keep: req.keep,
     conflicts: req.conflicts,
@@ -180,6 +236,8 @@ function intentOf(req: EditRequest): EditIntent {
     broadOther: req.broadOther,
     positions: req.positions,
     destination: req.destination,
+    ordinal: req.ordinal,
+    unclearPlace: req.unclearPlace,
     numbers: req.numbers,
     factor: req.factor,
     trends: req.trends,
@@ -206,6 +264,18 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     pageTitle: false,
     sectionTypes: [],
     createdTypes: [],
+    ownerTypes: [],
+    plainSection: null,
+    ownerNames: [],
+    targetNames: [],
+    unreadName: null,
+    intoItem: false,
+    linkTypes: [],
+    linkNames: [],
+    additions: [],
+    unreadAdd: false,
+    addedBefore: false,
+    unclearOwner: null,
     modify: [...modify],
     keep: keep.filter((f) => !modify.includes(f)),
     conflicts: [],
@@ -232,6 +302,8 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     broadOther: false,
     positions: [],
     destination: null,
+    ordinal: null,
+    unclearPlace: null,
     numbers: [],
     factor: null,
     trends: [],
@@ -244,9 +316,16 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
   };
 }
 
-/** 依頼が 1 種類だけ名指しした部品の種類（2 種類以上・なしは null。検査しない） */
+/**
+ * 依頼が 1 種類だけ名指しした部品の種類（2 種類以上・なしは null。検査しない）。In a request of several changes, a type that is only
+ * added is not what the other changes are about: "change the heading and add a FAQ section" changes the hero (feedback 2).
+ * The contract of each clause decides what may change there. A section named by another word ("お客様の声") is one more
+ */
 export function namedSectionType(intent: EditIntent): SectionKind | null {
-  return intent.sectionTypes.length === 1 ? intent.sectionTypes[0]! : null;
+  const byName = [...intent.ownerNames, ...intent.targetNames].some((o) => o.sure);
+  if (intent.sectionTypes.length !== 1 || byName) return null;
+  const type = intent.sectionTypes[0]!;
+  return intent.clauses.length && intent.createdTypes.includes(type) ? null : type;
 }
 
 /** ページの先頭の見出し（メインビジュアルの見出し）。ページを選んで「見出し」と言われたときに指すもの */
@@ -349,7 +428,9 @@ export function clarifyQuestion(
   }
   // 節に分けた依頼（「トップの見出しを…、製品ページの小見出しを…」）は、節ごとに名指しした対象で、契約が見出しの候補を
   // 決める（決まらなければ契約が確かめる）。依頼全体の範囲の見出しの候補で確かめない（P1-A-004 の 8 回目）
-  if (intent.heading && !intent.addPage && !intent.clauses.length) {
+  // (A section with a name is looked up by the contract as well)
+  const named = intent.targetNames.some((o) => o.sure);
+  if (intent.heading && !intent.addPage && !intent.clauses.length && !named) {
     const cands = headingCandidates(focus, doc, namedSectionType(intent));
     if (cands.length > 1) {
       const list = cands
