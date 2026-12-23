@@ -53,6 +53,7 @@ import {
 } from '../db/schema';
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, notFound } from '../errors';
+import { aiNotSaved } from '../i18n-errors';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
@@ -1253,14 +1254,11 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       if (brandLocked) {
         const kept = withoutBrandChanges(outcome.ops);
         if (kept.removed) {
-          outcome.notes.push(
-            'ブランド（色・書体・ロゴ・アイコン）は固定されているため、その部分は変更しませんでした',
-          );
+          outcome.notes.push(AI_TEXT.brandPartKept[rloc]);
           if (kept.ops.length === 0) {
             await finish(db, run, used, {
               status: 'refused',
-              summary:
-                'このサイトのブランド（色・書体・ロゴ・アイコン）は固定されているため、変更しませんでした。変更するには、管理者が固定を解除してください',
+              summary: AI_TEXT.brandKept[rloc],
               finishedAt: new Date(),
             });
             return { status: 'refused' };
@@ -1387,7 +1385,7 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 code: conflictErr ? 'ai_conflict' : `ai_${err.code}`,
                 message: conflictErr
                   ? 'AIの作業中に同じ箇所が編集されたため、保存しませんでした。最新の内容で再依頼してください'
-                  : `AIの変更を保存できませんでした: ${err.message}`,
+                  : aiNotSaved('ja', err.message),
                 retryable: conflictErr,
                 details: err.details,
               }

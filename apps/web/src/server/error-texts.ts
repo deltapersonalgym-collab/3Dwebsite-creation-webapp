@@ -92,6 +92,13 @@ export const SERVER_ERRORS = defineMessages({
     site_not_published: 'まだ公開していないサイトです。公開画面から公開してください',
     draft_has_unpublished_changes:
       '下書きに未公開の変更があります。一緒に公開するか、下書きへの反映だけにしてください',
+    publish_failed:
+      '下書きへの反映はできましたが、公開できませんでした。公開画面から公開してください',
+    restore_failed:
+      '下書きは戻しましたが、公開ページは戻せませんでした。公開画面の履歴から、反映前の公開版へ戻してください',
+    auto_forbidden:
+      '自動公開を設定した人が公開できなくなったため、自動では反映しませんでした。承認して反映してください',
+    auto_failed: '自動では反映できませんでした。承認して反映してください',
     proposal_outdated:
       'この改善案は、最新のデータや下書きに当てはまらなくなりました。画面を読み込み直してください',
     proposal_not_applicable: 'この改善案は設定の確認です。下書きに適用する変更はありません',
@@ -116,6 +123,27 @@ export const SERVER_ERRORS = defineMessages({
     search_forbidden: 'このプロパティを読む権限がありません',
     search_network: 'Googleに接続できませんでした。時間をおいて、もう一度お試しください',
     search_http: 'Googleから検索データを受け取れませんでした。時間をおいて、もう一度お試しください',
+
+    // Why an export or a request to the AI has failed (`inLanguage`)
+    export_failed: '書き出しの途中でエラーが発生しました。もう一度書き出してください',
+    export_file_missing:
+      '素材のファイルを読み取れないため、書き出しを止めました。もう一度書き出しても同じときは、お問い合わせください',
+    ai_unavailable: 'AIサービスに接続できませんでした。時間をおいて、もう一度お試しください',
+    ai_timeout: 'AIの応答が時間内に返りませんでした。もう一度お試しください',
+    ai_rate_limited: 'AIサービスが混み合っています。少し待ってから、もう一度お試しください',
+    ai_rejected: 'AIサービスが依頼を受け付けませんでした',
+    ai_invalid_output:
+      'AIから使える答えが返りませんでした。もう一度試すか、依頼の書き方を変えてください',
+    ai_unverified_claims:
+      '確認されていない価格・実績を含む文章しか作れなかったため、保存しませんでした。先に事業情報へ登録してください',
+    ai_out_of_scope: '依頼していない箇所まで変更しようとしたため、保存しませんでした',
+    ai_conflict:
+      'AIの作業中に同じ箇所が編集されたため、保存しませんでした。最新の内容で依頼し直してください',
+    ai_not_saved: 'AIの変更を保存できませんでした：{reason}',
+    ai_cancelled: '依頼を中止しました',
+    ai_job_lost: 'AIの処理が途中で止まりました。もう一度依頼してください',
+    ai_forbidden: '依頼した人がこのサイトを編集できなくなったため、実行しませんでした',
+    ai_internal: 'AIの処理中にエラーが発生しました。もう一度お試しください',
 
     // Extensions
     extension_delisted: 'この拡張はカタログから外されているため導入できません',
@@ -222,6 +250,13 @@ export const SERVER_ERRORS = defineMessages({
     site_not_published: 'This site isn’t published yet. Publish it on the Publish page.',
     draft_has_unpublished_changes:
       'The draft has other changes that are not published yet. Publish them together, or apply this change to the draft only.',
+    publish_failed:
+      'The draft was updated, but it could not be published. Publish it from the publishing page.',
+    restore_failed:
+      'The draft was changed back, but the published pages were not. Restore the earlier version from the history on the publishing page.',
+    auto_forbidden:
+      'The person who turned on automatic publishing can no longer publish, so nothing was applied. Approve the change to apply it.',
+    auto_failed: 'The change could not be applied automatically. Approve it to apply it.',
     proposal_outdated:
       'This suggestion no longer fits the latest data or the draft. Reload the page.',
     proposal_not_applicable:
@@ -248,6 +283,26 @@ export const SERVER_ERRORS = defineMessages({
     search_forbidden: 'The connected Google account can’t read this property.',
     search_network: 'Google could not be reached. Try again later.',
     search_http: 'Google did not return the search data. Try again later.',
+
+    export_failed: 'The export stopped because of an error. Export the data again.',
+    export_file_missing:
+      'The export stopped because an asset file could not be read. If it happens again, contact us.',
+    ai_unavailable: 'The AI service could not be reached. Try again later.',
+    ai_timeout: 'The AI did not answer in time. Try again.',
+    ai_rate_limited: 'The AI service is busy. Wait a moment and try again.',
+    ai_rejected: 'The AI service did not accept the request.',
+    ai_invalid_output:
+      'The AI did not return a usable answer. Try again, or word the request differently.',
+    ai_unverified_claims:
+      'The AI only wrote text with unverified prices or track records, so nothing was saved. Add them to the business info first.',
+    ai_out_of_scope: 'The AI tried to change more than you asked for, so nothing was saved.',
+    ai_conflict:
+      'The same place was edited while the AI was working, so nothing was saved. Ask again with the latest content.',
+    ai_not_saved: 'The AI’s changes were not saved. {reason}',
+    ai_cancelled: 'The request was canceled.',
+    ai_job_lost: 'The AI stopped before it was done. Ask again.',
+    ai_forbidden: 'Nothing was changed because the person who asked can no longer edit this site.',
+    ai_internal: 'Something went wrong while the AI was working. Try again.',
 
     extension_delisted: 'This extension was removed from the catalog, so it can’t be installed.',
     no_usable_version: 'This extension has no version that can be installed.',
@@ -348,6 +403,12 @@ export const SERVER_ERRORS = defineMessages({
     site_not_published: '아직 공개하지 않은 사이트입니다. 공개 화면에서 공개해 주세요.',
     draft_has_unpublished_changes:
       '초안에 아직 공개하지 않은 변경이 있습니다. 함께 공개하거나 초안에만 반영해 주세요.',
+    publish_failed: '초안에는 반영했지만 공개하지 못했습니다. 공개 화면에서 공개해 주세요.',
+    restore_failed:
+      '초안은 되돌렸지만 공개 페이지는 되돌리지 못했습니다. 공개 화면의 기록에서 반영 전 공개 버전으로 되돌려 주세요.',
+    auto_forbidden:
+      '자동 공개를 설정한 사람이 더 이상 공개할 수 없어 자동으로 반영하지 않았습니다. 승인해서 반영해 주세요.',
+    auto_failed: '자동으로 반영하지 못했습니다. 승인해서 반영해 주세요.',
     proposal_outdated:
       '이 개선안은 최신 데이터나 초안에 더 이상 맞지 않습니다. 화면을 새로고침해 주세요.',
     proposal_not_applicable:
@@ -371,6 +432,26 @@ export const SERVER_ERRORS = defineMessages({
     search_forbidden: '연결한 Google 계정으로는 이 속성을 읽을 수 없습니다.',
     search_network: 'Google에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.',
     search_http: 'Google에서 검색 데이터를 받지 못했습니다. 잠시 후 다시 시도해 주세요.',
+
+    export_failed: '내보내는 중에 오류가 발생했습니다. 다시 내보내 주세요.',
+    export_file_missing:
+      '소재 파일을 읽을 수 없어 내보내기를 중단했습니다. 다시 내보내도 같으면 문의해 주세요.',
+    ai_unavailable: 'AI 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    ai_timeout: 'AI가 제시간에 응답하지 않았습니다. 다시 시도해 주세요.',
+    ai_rate_limited: 'AI 서비스가 혼잡합니다. 잠시 기다린 뒤 다시 시도해 주세요.',
+    ai_rejected: 'AI 서비스가 요청을 받아들이지 않았습니다.',
+    ai_invalid_output:
+      'AI가 사용할 수 있는 답을 보내지 않았습니다. 다시 시도하거나 요청 문구를 바꿔 주세요.',
+    ai_unverified_claims:
+      '확인되지 않은 가격이나 실적이 포함된 글만 만들어져 저장하지 않았습니다. 먼저 사업 정보에 등록해 주세요.',
+    ai_out_of_scope: 'AI가 요청하지 않은 부분까지 바꾸려고 해서 저장하지 않았습니다.',
+    ai_conflict:
+      'AI가 작업하는 동안 같은 부분이 편집되어 저장하지 않았습니다. 최신 내용으로 다시 요청해 주세요.',
+    ai_not_saved: 'AI의 변경을 저장하지 못했습니다. {reason}',
+    ai_cancelled: '요청을 취소했습니다.',
+    ai_job_lost: 'AI 처리가 도중에 멈췄습니다. 다시 요청해 주세요.',
+    ai_forbidden: '요청한 사람이 더 이상 이 사이트를 편집할 수 없어 실행하지 않았습니다.',
+    ai_internal: 'AI가 작업하는 중에 오류가 발생했습니다. 다시 시도해 주세요.',
 
     extension_delisted: '카탈로그에서 제외된 확장이라 설치할 수 없습니다.',
     no_usable_version: '설치할 수 있는 버전이 없습니다.',

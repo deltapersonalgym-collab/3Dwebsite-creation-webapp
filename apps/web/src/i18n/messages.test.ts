@@ -68,6 +68,7 @@ describe('messages of a product without AI', () => {
     'content.facts.source.ai_suggested',
     'marketing.plans.rows.ai',
     'marketing.pricingPage.questions.ai.',
+    'server.ai_',
   ];
   /** Visits that an AI assistant sends to a published site. That is not ours */
   const OTHERS = ['extend.insights.trafficSource.ai'];

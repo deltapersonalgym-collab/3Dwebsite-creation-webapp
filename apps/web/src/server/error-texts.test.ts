@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { UI_LOCALES } from '@/i18n/locales';
 import { ALL_MESSAGES } from '@/i18n/messages';
 import { SERVER_ERRORS } from './error-texts';
-import { localizeError, refusal, rule, validationText } from './i18n-errors';
+import { inLanguage, localizeError, refusal, rule, validationText } from './i18n-errors';
 
 const HERE = path.join(process.cwd(), 'src/server');
 /** The evaluation of the AI has errors of its own, which nobody sees in the product */
@@ -77,6 +77,27 @@ describe('answers of the server', () => {
     expect(others.filter((code) => !codes.has(code) || known.includes(code))).toEqual([]);
   });
 
+  it('have a text for each reason that a job leaves behind for the people of an organization', () => {
+    // The other reasons are worded by the screens: of publications, domains and deliveries
+    const jobs = ['services/ai.ts', 'services/fact-sync.ts', 'services/org-data.ts'];
+    const codes = new Set([
+      ...found(/new (?:AiError|SearchProviderError)\(\s*'(\w+)'/g).keys(),
+      ...found(/new SearchProviderError\([^;]*?'(search_\w+)'/g).keys(),
+      ...jobs.flatMap((file) =>
+        [
+          ...readFileSync(path.join(HERE, file), 'utf8').matchAll(
+            /'code', '(\w+)'|\bcode: [^,{}]*'(\w+)'|new JobError\([^;]*?'([a-z]\w+)'/g,
+          ),
+        ].map((m) => m[1] ?? m[2] ?? m[3]!),
+      ),
+    ]);
+    // These end a job without a word to the row, which is given up later (`ai_job_lost`)
+    const silent = ['bad_payload', 'no_draft', 'lock_lost'];
+    const known = { ...ALL_MESSAGES.errors.ja, ...SERVER_ERRORS.ja };
+    expect(codes.size).toBeGreaterThan(20);
+    expect([...codes].filter((code) => !Object.hasOwn(known, code)).sort()).toEqual(silent.sort());
+  });
+
   it('have a code of their own where somebody can do something about it', () => {
     const texts = found(/\bbadRequest\(\s*'([^']+)'/g);
     expect([...texts].filter(([text]) => !WITHOUT_OWN_CODE.includes(text))).toEqual([]);
@@ -88,7 +109,7 @@ describe('answers of the server', () => {
     // The errors of the connection to Google come with their codes from the provider (search/provider.ts)
     expect(
       Object.keys(SERVER_ERRORS.ja).filter(
-        (key) => code.split(`'${key}'`).length < 2 && !['too_long'].includes(key),
+        (key) => code.split(`'${key}'`).length < 2 && !['too_long', 'ai_not_saved'].includes(key),
       ),
     ).toEqual([]);
   });
@@ -106,6 +127,34 @@ describe('answers of the server', () => {
     const rows = refusal(422, 'too_many_rows', { max: 10_000 }, { usage: [{ max: 1 }] });
     expect(rows.message).toContain('10,000件');
     expect(localizeError('en', rows.code, rows.message, rows.details)).toContain('10,000 entries');
+  });
+});
+
+describe('the reason why a job has failed', () => {
+  const row = { id: 'x', error: { code: 'search_auth', message: 'Googleの認可が…', detail: 4 } };
+
+  it('is in the language of whoever asks, and as it was written in Japanese', () => {
+    expect(inLanguage('ja', row)).toEqual(row);
+    expect(inLanguage('en', row)).toEqual({
+      id: 'x',
+      error: {
+        code: 'search_auth',
+        message: 'Google no longer allows access, or it has expired. Reconnect to Google.',
+        detail: 4,
+      },
+    });
+    expect(inLanguage('ko', { ...row, error: null })).toEqual({ id: 'x', error: null });
+  });
+
+  it('names what the editor has refused when the AI could not save its changes', () => {
+    const error = { code: 'ai_site_archived', message: 'AIの変更を保存できませんでした：…' };
+    expect(inLanguage('en', { error }).error!.message).toBe(
+      `The AI’s changes were not saved. ${SERVER_ERRORS.en.site_archived}`,
+    );
+    expect(inLanguage('ko', { error }).error!.message).toBe(
+      `AI의 변경을 저장하지 못했습니다. ${SERVER_ERRORS.ko.site_archived}`,
+    );
+    expect(inLanguage('ja', { error }).error).toEqual(error);
   });
 });
 
