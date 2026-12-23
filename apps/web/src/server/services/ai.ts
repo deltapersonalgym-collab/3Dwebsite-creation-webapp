@@ -17,7 +17,7 @@ import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { loadEntitlements, type ContractState } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
-import { CATALOG_VERSION, dispatchPricing, getProvider, PROMPT_VERSION } from '../ai';
+import { CATALOG_VERSION, dispatchPricing, getProvider, hasAi, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
 import {
   runDraft,
@@ -420,6 +420,8 @@ async function enforcePlatformBudget(tx: Tx, db: Database) {
 const AI_DISABLED_MESSAGE =
   'AIは運営者により一時停止中です。手動の編集・公開は続けられます。再開まで時間をおいてください';
 const aiDisabled = () => new AppError(503, 'ai_disabled', AI_DISABLED_MESSAGE);
+/** Paused by the operators, or not part of the product at all */
+const aiIsOff = () => !getConfig().AI_ENABLED || !hasAi();
 const AI_PRICING_UNKNOWN_MESSAGE =
   'AIの原価の単価が設定されていないため、AIの処理を始めませんでした。下書きは変わっていません。運営者が設定を確かめるまでお待ちください（手動の編集・公開は続けられます）';
 
@@ -550,7 +552,7 @@ export async function requestAiRun(
   requirePermission(ctx, 'site.edit');
   const input = AiRunInput.parse(raw);
   if (!isUuid(siteId)) throw notFound('サイト');
-  if (!getConfig().AI_ENABLED) throw aiDisabled();
+  if (aiIsOff()) throw aiDisabled();
   return inOrg(ctx, async (tx) => {
     // サイト行をロックし、同じサイトへの依頼を直列にする（二重送信・同時依頼の判定を確実にする）
     const [site] = await tx
@@ -948,28 +950,29 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       // 少なくとも1回実行のため、確定済みの実行は何もしない（再実行で版を重複させない）
       if (TERMINAL.has(loaded.status)) return { status: loaded.status };
 
+      const refuse = (error: NonNullable<AiRun['error']>) =>
+        withOrg(db, orgId, (tx) =>
+          tx
+            .update(aiRuns)
+            .set({ status: 'failed', error, finishedAt: new Date(), updatedAt: new Date() })
+            .where(and(eq(aiRuns.id, runId), inArray(aiRuns.status, ACTIVE))),
+        );
       // 依頼者の権限で編集する。権限を失っていれば保存しない
       let ctx: OrgContext;
       try {
         if (!loaded.createdBy) throw new Error('no user');
         ctx = await resolveOrgContext(db, loaded.createdBy, orgId, 'site.edit');
       } catch {
-        await withOrg(db, orgId, (tx) =>
-          tx
-            .update(aiRuns)
-            .set({
-              status: 'failed',
-              error: {
-                code: 'ai_forbidden',
-                message: '依頼者がこのサイトを編集できなくなったため、実行しませんでした',
-                retryable: false,
-              },
-              finishedAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .where(and(eq(aiRuns.id, runId), inArray(aiRuns.status, ACTIVE))),
-        );
+        await refuse({
+          code: 'ai_forbidden',
+          message: '依頼者がこのサイトを編集できなくなったため、実行しませんでした',
+          retryable: false,
+        });
         throw new JobError('依頼者に編集権限がありません', 'ai_forbidden');
+      }
+      if (aiIsOff()) {
+        await refuse({ code: 'ai_disabled', message: AI_DISABLED_MESSAGE, retryable: true });
+        throw new JobError('AIは一時停止中です', 'ai_disabled');
       }
 
       const provider = (options.provider ?? getProvider)();
@@ -1017,14 +1020,6 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
       if (!start) return { status: 'cancelled' };
       const { run, head, facts, hints, usage, brandLocked } = start;
 
-      if (!getConfig().AI_ENABLED) {
-        await finish(db, run, delta(undefined, NO_COST), {
-          status: 'failed',
-          error: { code: 'ai_disabled', message: AI_DISABLED_MESSAGE, retryable: true },
-          finishedAt: new Date(),
-        });
-        throw new JobError('AIは一時停止中です', 'ai_disabled');
-      }
       if (usage.exceeded) {
         await finish(db, run, delta(undefined, NO_COST), {
           status: 'failed',

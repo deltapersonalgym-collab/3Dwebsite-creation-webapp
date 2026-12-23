@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SiteDocument } from '@mirai/site-schema';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { editFixtureDoc, lightingFacts } from '../ai/fixtures';
@@ -393,12 +393,15 @@ describe('運営者による一時停止（R11）', () => {
     await seed(owner.ctx, siteId);
   });
 
-  it('停止中は新しい依頼を 503 で断り、待機中の依頼も保存せずに終える', async () => {
+  it.each([
+    ['一時停止', { AI_ENABLED: 'false' }],
+    ['AI を付けない設定', { AI_DRIVER: 'none' }],
+  ])('%s：新しい依頼を 503 で断り、待機中の依頼も保存せずに終える', async (_, env) => {
     const { run } = await ask(owner.ctx, siteId, {
       kind: 'edit',
       instruction: '製品だけ半分の速さで回して',
     });
-    process.env.AI_ENABLED = 'false';
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     resetConfigForTests();
     try {
       await expect(
@@ -416,7 +419,7 @@ describe('運営者による一時停止（R11）', () => {
         ops: [{ op: 'update_meta', changes: { name: '手動で変更' } }],
       });
     } finally {
-      delete process.env.AI_ENABLED;
+      vi.unstubAllEnvs();
       resetConfigForTests();
     }
   });

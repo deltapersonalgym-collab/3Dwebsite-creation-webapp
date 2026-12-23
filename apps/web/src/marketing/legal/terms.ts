@@ -1,7 +1,7 @@
-import type { LegalDocument } from './text';
+import { when, type LegalDocument } from './text';
 
 export const TERMS: LegalDocument = {
-  ja: ({ seller, email, days }) => ({
+  ja: ({ seller, email, processors, days }) => ({
     lead: `この規約は、${seller}（以下「当社」）が提供するvoxigon（以下「本サービス」）を利用する条件を定めます。`,
     sections: [
       {
@@ -38,7 +38,7 @@ export const TERMS: LegalDocument = {
               '有料プランは、申し込みの手続きが終わった時に始まります。月払いは1か月ごと、年払いは1年ごとに、解約するまで自動で更新します。',
               '料金は、最初の期間の分を申し込みの時に、次の期間からの分を更新日に、登録された支払い方法から受け取ります。',
               '期間の途中で上のプランに替えた場合は、残りの期間の差額をその時に受け取ります。下のプランには、支払い済みの期間が終わってから替わります。',
-              `支払いを確認できないまま${days.grace}日が過ぎた場合、当社は、新しい公開、AIの利用、サイトやメンバーの追加を止めることがあります。`,
+              `支払いを確認できないまま${days.grace}日が過ぎた場合、当社は、新しい公開、${processors.ai ? 'AIの利用、' : ''}サイトやメンバーの追加を止めることがあります。`,
               '料金を改定するときは、30日前までに知らせます。改定した料金は、その後に来る更新日から適用します。',
             ],
           },
@@ -83,7 +83,7 @@ export const TERMS: LegalDocument = {
           },
         ],
       },
-      {
+      ...when(processors.ai, {
         heading: 'AIの機能',
         blocks: [
           {
@@ -94,7 +94,7 @@ export const TERMS: LegalDocument = {
             ],
           },
         ],
-      },
+      }),
       {
         heading: '外部のサービス',
         blocks: [
@@ -191,7 +191,7 @@ export const TERMS: LegalDocument = {
     ],
   }),
 
-  en: ({ seller, email, days }) => ({
+  en: ({ seller, email, processors, days }) => ({
     lead: `These terms set out the conditions for using voxigon (the “Service”), provided by ${seller} (“we”).`,
     sections: [
       {
@@ -228,7 +228,7 @@ export const TERMS: LegalDocument = {
               'A paid plan starts when the order is complete. It renews automatically, every month or every year as you chose, until you cancel it.',
               'We charge the first period when you order, and each following period on its renewal date, to the payment method on file.',
               'If you move to a higher plan during a period, we charge the difference for the remaining time at once. A move to a lower plan takes effect when the paid period ends.',
-              `If a payment is still missing after ${days.grace} days, we may stop new publications, the use of AI, and the addition of sites and members.`,
+              `If a payment is still missing after ${days.grace} days, we may stop new publications,${processors.ai ? ' the use of AI,' : ''} and the addition of sites and members.`,
               'We announce price changes at least 30 days in advance. New prices apply from the next renewal date after that.',
             ],
           },
@@ -273,7 +273,7 @@ export const TERMS: LegalDocument = {
           },
         ],
       },
-      {
+      ...when(processors.ai, {
         heading: 'AI features',
         blocks: [
           {
@@ -284,7 +284,7 @@ export const TERMS: LegalDocument = {
             ],
           },
         ],
-      },
+      }),
       {
         heading: 'External services',
         blocks: [
@@ -381,7 +381,7 @@ export const TERMS: LegalDocument = {
     ],
   }),
 
-  ko: ({ seller, email, days }) => ({
+  ko: ({ seller, email, processors, days }) => ({
     lead: `이 약관은 ${seller}(이하 ‘당사’)가 제공하는 voxigon(이하 ‘서비스’)의 이용 조건을 정합니다.`,
     sections: [
       {
@@ -418,7 +418,7 @@ export const TERMS: LegalDocument = {
               '유료 요금제는 신청 절차가 끝난 때에 시작합니다. 월 결제는 1개월마다, 연 결제는 1년마다 해지할 때까지 자동으로 갱신합니다.',
               '요금은 첫 기간분을 신청할 때, 다음 기간분부터는 갱신일에 등록된 결제 수단으로 받습니다.',
               '기간 중에 위 요금제로 바꾸면 남은 기간의 차액을 그때 받습니다. 아래 요금제로는 결제한 기간이 끝난 뒤에 바뀝니다.',
-              `결제를 확인하지 못한 채 ${days.grace}일이 지나면, 당사는 새로운 공개, AI 이용, 사이트와 멤버 추가를 멈출 수 있습니다.`,
+              `결제를 확인하지 못한 채 ${days.grace}일이 지나면, 당사는 새로운 공개, ${processors.ai ? 'AI 이용, ' : ''}사이트와 멤버 추가를 멈출 수 있습니다.`,
               '요금을 바꿀 때는 30일 전까지 알립니다. 바뀐 요금은 그 뒤에 오는 갱신일부터 적용합니다.',
             ],
           },
@@ -463,7 +463,7 @@ export const TERMS: LegalDocument = {
           },
         ],
       },
-      {
+      ...when(processors.ai, {
         heading: 'AI 기능',
         blocks: [
           {
@@ -474,7 +474,7 @@ export const TERMS: LegalDocument = {
             ],
           },
         ],
-      },
+      }),
       {
         heading: '외부 서비스',
         blocks: [

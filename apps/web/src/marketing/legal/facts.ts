@@ -1,4 +1,4 @@
-import { parseProcessors, PROCESSOR_ROLES, type ProcessorRole } from '@/lib/legal';
+import { parseProcessors, processorRoles } from '@/lib/legal';
 import { getConfig, type AppConfig } from '@/server/config';
 import type { LegalFacts } from './text';
 
@@ -14,8 +14,11 @@ export function legalFacts(config: AppConfig = getConfig()): LegalFacts {
     phone: named('PHONE'),
     email: named('EMAIL'),
     processors: Object.fromEntries(
-      PROCESSOR_ROLES.map((role) => [role, processors[role] ?? `[LEGAL_PROCESSORS: ${role}]`]),
-    ) as Record<ProcessorRole, string>,
+      processorRoles(config).map((role) => [
+        role,
+        processors[role] ?? `[LEGAL_PROCESSORS: ${role}]`,
+      ]),
+    ) as LegalFacts['processors'],
     days: {
       grace: config.BILLING_GRACE_DAYS,
       retention: config.BILLING_RETENTION_DAYS,

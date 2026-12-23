@@ -173,7 +173,9 @@ async function dmarcPolicy(domain: string, dns: DnsLookup): Promise<string | nul
 
 /** Asks for the list of models. That costs nothing: no text is generated */
 export async function checkInference(add: Add, config: AppConfig, doFetch: typeof fetch) {
-  if (config.AI_DRIVER !== 'openai_compatible')
+  if (config.AI_DRIVER === 'none')
+    return add('info', '推論', 'AI を付けていません（AI_DRIVER=none）。画面にも料金表にも出ません');
+  if (config.AI_DRIVER === 'simulated')
     return add('info', '推論', '規則で応答する模擬です（開発・試験用）');
   if (!config.AI_BASE_URL || !config.AI_MODEL) return;
   let res: Response;

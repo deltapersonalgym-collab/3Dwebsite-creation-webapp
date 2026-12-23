@@ -20,7 +20,8 @@ export interface LegalFacts {
   address: string;
   phone: string;
   email: string;
-  processors: Record<ProcessorRole, string>;
+  /** `ai` is missing where the product has no AI. Nothing in the texts then speaks of it */
+  processors: Record<Exclude<ProcessorRole, 'ai'>, string> & { ai?: string };
   days: {
     /** From a failed payment to the first restrictions */
     grace: number;
@@ -35,6 +36,9 @@ export interface LegalFacts {
     login: number;
   };
 }
+
+/** Parts that only stand in the text when `condition` holds */
+export const when = <T>(condition: unknown, ...parts: T[]): T[] => (condition ? parts : []);
 
 /** The Japanese text is the binding one. The others say the same, block by block. */
 export type LegalDocument = Record<UiLocale, (facts: LegalFacts) => LegalText>;

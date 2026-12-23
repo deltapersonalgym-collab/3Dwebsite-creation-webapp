@@ -1,4 +1,4 @@
-import { getConfig } from '../config';
+import { getConfig, type AppConfig } from '../config';
 import type { Pricing } from './budget';
 import { OpenAiCompatibleProvider, type InferenceProvider } from './provider';
 import { SimulatedProvider } from './simulated';
@@ -6,9 +6,14 @@ import { SimulatedProvider } from './simulated';
 export { CATALOG_VERSION } from './catalog';
 export { PROMPT_VERSION } from './prompts';
 
+/** Whether the product has AI at all. `AI_ENABLED` only pauses it: screens then still show it */
+export const hasAi = (config: Pick<AppConfig, 'AI_DRIVER'> = getConfig()) =>
+  config.AI_DRIVER !== 'none';
+
 /** 設定に応じた推論の実装。staging/production は設定検査で simulated を拒否済み */
 export function getProvider(): InferenceProvider {
   const c = getConfig();
+  if (!hasAi(c)) throw new Error('この環境では AI を使いません（AI_DRIVER=none）');
   if (c.AI_DRIVER === 'openai_compatible') {
     if (!c.AI_BASE_URL || !c.AI_MODEL)
       throw new Error('AI_BASE_URL と AI_MODEL を設定してください（AI_DRIVER=openai_compatible）');

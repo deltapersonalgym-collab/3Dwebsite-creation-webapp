@@ -128,7 +128,7 @@ describe('parseConfig', () => {
     expect(text).toContain('https://');
     expect(text).toContain('STORAGE_DRIVER=s3');
     expect(text).toContain('MAIL_DRIVER=smtp');
-    expect(text).toContain('AI_DRIVER=openai_compatible');
+    expect(text).toContain('AI_DRIVER=simulated は使えません');
     expect(text).toContain('DATA_ENCRYPTION_KEY が未設定');
   });
 
@@ -339,6 +339,82 @@ describe('parseConfig', () => {
         expect.stringContaining('MAIL_FROM に送信元のアドレスを設定してください'),
       );
     }
+  });
+
+  it('takes the bucket under the names that `fly storage create` sets', () => {
+    const theirs = {
+      BUCKET_NAME: 'their-bucket',
+      AWS_ENDPOINT_URL_S3: 'https://storage.example.com',
+      AWS_ACCESS_KEY_ID: 'their-id',
+      AWS_SECRET_ACCESS_KEY: 'their-secret',
+    };
+    const bucket = (env: Record<string, string>) => {
+      const c = parseConfig({ ...base, ...env });
+      return [c.S3_BUCKET, c.S3_ENDPOINT, c.S3_ACCESS_KEY_ID, c.S3_SECRET_ACCESS_KEY];
+    };
+    expect(bucket(theirs)).toEqual(Object.values(theirs));
+    expect(bucket({ ...theirs, S3_BUCKET: '', S3_ENDPOINT: ' ' })).toEqual(Object.values(theirs));
+    // Their key would not open our bucket
+    expect(bucket({ ...theirs, S3_BUCKET: 'ours', S3_ACCESS_KEY_ID: 'our-id' })).toEqual([
+      'ours',
+      undefined,
+      'our-id',
+      undefined,
+    ]);
+  });
+
+  it('takes an empty value for a setting that was not made', () => {
+    // As numbers they would be 0: no grace period, no AI for anybody, connections that are never closed
+    const names = [
+      'BILLING_GRACE_DAYS',
+      'AI_MONTHLY_BUDGET_YEN',
+      'AI_PLATFORM_MONTHLY_BUDGET_YEN',
+      'DATABASE_IDLE_TIMEOUT_MS',
+      'APP_BASE_URL',
+      'STORAGE_DRIVER',
+      'LEGAL_SELLER',
+    ];
+    for (const empty of ['', '  '])
+      expect(parseConfig({ ...base, ...Object.fromEntries(names.map((n) => [n, empty])) })).toEqual(
+        parseConfig(base),
+      );
+    expect(parseConfig({ ...base, AI_CLIENT_REQUEST_ID_HEADER: '' })).toMatchObject({
+      AI_CLIENT_REQUEST_ID_HEADER: '',
+    });
+  });
+
+  it('says in Japanese, and for all settings at once, what is wrong', () => {
+    try {
+      parseConfig({ APP_ENV: 'staging', APP_BASE_URL: 'voxigon.test', WORKER_CONCURRENCY: 'many' });
+      expect.unreachable();
+    } catch (err) {
+      const { problems } = err as ConfigError;
+      expect(problems.slice(0, 4)).toEqual([
+        'DATABASE_URL は必須です',
+        'APP_BASE_URL は https:// から始まる URL にしてください',
+        'SESSION_SECRET は必須です（32文字以上）',
+        expect.stringMatching(/^WORKER_CONCURRENCY：無効な入力/),
+      ]);
+      expect(problems.join('\n')).toContain('MAIL_DRIVER=smtp が必要です');
+      expect(problems.filter((p) => p.includes('APP_BASE_URL'))).toHaveLength(1);
+    }
+  });
+
+  it('starts a deployment without AI, and never one with invented answers', () => {
+    const about = (AI_DRIVER?: string) => {
+      try {
+        parseConfig({ ...base, APP_ENV: 'staging', ...(AI_DRIVER && { AI_DRIVER }) });
+        return [];
+      } catch (err) {
+        return (err as ConfigError).problems.filter((p) => /\bAI_/.test(p));
+      }
+    };
+    expect(about('none')).toEqual([]);
+    expect(about('simulated')).toEqual([
+      expect.stringContaining('AI_DRIVER=simulated は使えません'),
+    ]);
+    expect(about()).toEqual(about('simulated'));
+    expect(about('openai_compatible').length).toBeGreaterThan(3);
   });
 
   it('S3の鍵が欠けた本番設定は拒否する', () => {
