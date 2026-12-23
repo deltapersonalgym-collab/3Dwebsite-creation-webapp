@@ -17,7 +17,7 @@ import type { Reviewer } from '../ai/p1/render-review';
 import type { CompletionRequest, InferenceProvider } from '../ai/provider';
 import { SimulatedProvider } from '../ai/simulated';
 import { getConfig, resetConfigForTests } from '../config';
-import { aiRuns, jobs, siteRevisions, sites } from '../db/schema';
+import { aiRunCalls, aiRuns, jobs, siteRevisions, sites } from '../db/schema';
 import { withOrg } from '../db/tenant';
 import { JobError, JobWorker } from '../jobs/worker';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
@@ -1458,6 +1458,52 @@ describe('Round 13, feedback 1: only a run that still owns the request stores or
       await expectNothingSaved(r.was, r.run.id);
       expect(r.row.status).toBe('running');
       expect(r.row.summary).toBeNull();
+    });
+
+  for (const [name, reply] of [
+    ['asks', { status: 'needs_input', questions: ['どの見出しですか'] }],
+    ['refuses', { status: 'refused', reason: '対応していません' }],
+    ['has no usable answer', { status: 'unknown' }],
+    ['has the same edit', heading],
+  ] as const)
+    it(`another worker took the run over and finished it, then the first one ${name}: the run counts only the inference of its own worker`, async () => {
+      await site();
+      const { run, job } = await request(body);
+      const work = (attempts: number) =>
+        createAiRunHandler({ provider }).run({
+          job: { ...job, attempts },
+          db,
+          signal: new AbortController().signal,
+        });
+      let taken = false;
+      let second = false;
+      onReply = async () => {
+        if (second) return heading;
+        if (!taken) {
+          taken = second = true;
+          await work(2);
+          second = false;
+        }
+        return reply;
+      };
+      await work(1).catch(() => undefined);
+      await db.execute(sql`update jobs set status = 'cancelled' where id = ${job.id}`);
+      const row = await runRow(run.id);
+      expect(row).toMatchObject({
+        status: 'succeeded',
+        attempts: 2,
+        calls: 1,
+        inputTokens: 400,
+        outputTokens: 80,
+      });
+      expect(row.questions ?? []).toEqual([]);
+      // What the first worker used is not lost: every inference has its own record, and the cost is their sum
+      const ledger = await org((tx) =>
+        tx.select().from(aiRunCalls).where(eq(aiRunCalls.runId, run.id)),
+      );
+      expect(ledger).toHaveLength(requests.length);
+      expect(new Set(ledger.map((c) => c.attempt))).toEqual(new Set([1, 2]));
+      expect(row.costMicroYen).toBe(ledger.reduce((n, c) => n + (c.costMicroYen ?? 0), 0));
     });
 
   for (const mode of MODES)

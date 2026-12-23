@@ -761,6 +761,9 @@ async function finish(
   fields: Partial<typeof aiRuns.$inferInsert>,
   tx?: Tx,
 ): Promise<AiRun | null> {
+  // ほかのワーカーが引き継いだ実行（試行の番号が進んだ）には、前のワーカーの利用量も結果も書かない（P1-C-003）。
+  // 前のワーカーの推論の原価は、推論1回ごとの記録に残る
+  const own = and(eq(aiRuns.id, run.id), eq(aiRuns.attempts, run.attempts));
   const exec = async (t: Tx) => {
     await t
       .update(aiRuns)
@@ -776,14 +779,11 @@ async function finish(
         latencyMs: sql`${aiRuns.latencyMs} + ${usage.latencyMs}`,
         updatedAt: new Date(),
       })
-      .where(eq(aiRuns.id, run.id));
+      .where(own);
     const [updated] = await t
       .update(aiRuns)
       .set({ ...fields, updatedAt: new Date() })
-      // ほかのワーカーが引き継いだ実行（試行の番号が進んだ）は、前のワーカーの結果で確定しない（P1-C-003）
-      .where(
-        and(eq(aiRuns.id, run.id), eq(aiRuns.status, 'running'), eq(aiRuns.attempts, run.attempts)),
-      )
+      .where(and(own, eq(aiRuns.status, 'running')))
       .returning();
     return updated ?? null;
   };
