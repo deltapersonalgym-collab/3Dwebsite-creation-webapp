@@ -98,7 +98,7 @@ export const PRIVACY: LegalDocument = {
               ],
             ],
           },
-          'アカウントなしで作ったサイトと画像は、お使いのブラウザーの中だけに保存されます。アカウントに移すか、お客様が消すまで残ります。',
+          'アカウントなしで作ったサイトと画像は、お使いのブラウザーの中だけに保存されます。アカウントに移すか、お客様が消すまで残ります。残るのは、最後に変更したものから6件までです。',
         ],
       },
       {
@@ -266,7 +266,7 @@ export const PRIVACY: LegalDocument = {
               ['vx_kept', 'That this browser keeps a site made without an account. 400 days'],
             ],
           },
-          'A site made without an account, and its images, are stored only in your own browser. They stay there until you move them to an account or delete them.',
+          'A site made without an account, and its images, are stored only in your own browser. They stay there until you move them to an account or delete them. Only the six that were changed last are kept.',
         ],
       },
       {
@@ -425,7 +425,7 @@ export const PRIVACY: LegalDocument = {
               ['vx_kept', '계정 없이 만든 사이트가 이 브라우저에 저장되어 있다는 것. 400일'],
             ],
           },
-          '계정 없이 만든 사이트와 이미지는 사용하는 브라우저 안에만 저장됩니다. 계정으로 옮기거나 고객이 지울 때까지 남습니다.',
+          '계정 없이 만든 사이트와 이미지는 사용하는 브라우저 안에만 저장됩니다. 계정으로 옮기거나 고객이 지울 때까지 남습니다. 마지막으로 변경한 순서로 6개까지만 남습니다.',
         ],
       },
       {

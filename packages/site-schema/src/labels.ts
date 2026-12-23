@@ -295,6 +295,8 @@ export function changeLabel(c: Change, locale: LabelLocale): string {
   const page = q(c.pageTitle, locale);
   switch (c.scope) {
     case 'meta':
+      // This one says by itself whose name it is
+      if (c.path === 'name') return en ? `Changed the ${path}` : `${path} 변경`;
       return en ? `Changed the site ${path}` : `사이트 설정의 ${path} 변경`;
     case 'theme':
       return en ? `Changed the design ${path}` : `디자인의 ${path} 변경`;
