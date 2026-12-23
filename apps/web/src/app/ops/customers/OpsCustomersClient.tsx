@@ -121,7 +121,7 @@ const amount = (n: number, c: string) =>
     ? `${n.toLocaleString('ja-JP')} ${c.toUpperCase()}`
     : `${(n / 100).toLocaleString('ja-JP')} ${c.toUpperCase()}`;
 
-function CustomerDetail({ orgId, onBack }: { orgId: string; onBack: () => void }) {
+function CustomerDetail({ orgId, ai, onBack }: { orgId: string; ai: boolean; onBack: () => void }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -246,7 +246,7 @@ function CustomerDetail({ orgId, onBack }: { orgId: string; onBack: () => void }
                 {formatStorage(Math.ceil(detail.usage.storageBytes / 1024 / 1024), 'ja')}（上限{' '}
                 {formatStorage(detail.entitlements.limits.storageMb, 'ja')}）
               </Row>
-              <Row label="今月のAIの原価">{yen(detail.usage.aiYenThisMonth)}</Row>
+              {ai && <Row label="今月のAIの原価">{yen(detail.usage.aiYenThisMonth)}</Row>}
             </Rows>
           </SettingsSection>
 
@@ -361,7 +361,8 @@ function CustomerDetail({ orgId, onBack }: { orgId: string; onBack: () => void }
   );
 }
 
-export function OpsCustomersClient() {
+/** @param ai The product has AI, so what it costs is shown */
+export function OpsCustomersClient({ ai }: { ai: boolean }) {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<CustomerRow[] | null>(null);
   const [managed, setManaged] = useState(true);
@@ -391,7 +392,7 @@ export function OpsCustomersClient() {
     window.history.replaceState(null, '', id ? `/ops/customers?org=${id}` : '/ops/customers');
   };
 
-  if (selected) return <CustomerDetail orgId={selected} onBack={() => select(null)} />;
+  if (selected) return <CustomerDetail orgId={selected} ai={ai} onBack={() => select(null)} />;
 
   return (
     <>
@@ -434,7 +435,7 @@ export function OpsCustomersClient() {
               <th>プラン</th>
               <th>状態</th>
               <th className="adm-num">メンバー</th>
-              <th className="adm-num">今月のAI</th>
+              {ai && <th className="adm-num">今月のAI</th>}
               <th>要対応</th>
             </tr>
           </thead>
@@ -466,10 +467,12 @@ export function OpsCustomersClient() {
                 <td data-label="メンバー" className="adm-num">
                   {c.members}人
                 </td>
-                <td data-label="今月のAI" className="adm-num">
-                  {yen(c.aiYenThisMonth)}
-                  <span className="adm-sub">上限 {yen(c.aiBudgetYen)}</span>
-                </td>
+                {ai && (
+                  <td data-label="今月のAI" className="adm-num">
+                    {yen(c.aiYenThisMonth)}
+                    <span className="adm-sub">上限 {yen(c.aiBudgetYen)}</span>
+                  </td>
+                )}
                 <td data-label={c.openTickets + c.failedEvents > 0 ? '要対応' : undefined}>
                   {c.openTickets > 0 && (
                     <span className="adm-badge adm-badge--warn">問い合わせ {c.openTickets}件</span>

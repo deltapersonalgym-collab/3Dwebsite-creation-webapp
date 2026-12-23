@@ -4,6 +4,7 @@ import { billingAccounts, organizations, type BillingAccount } from '../db/schem
 import type { Tx } from '../db/tenant';
 import { AppError } from '../errors';
 import { planErrorText } from '../i18n-errors';
+import { textsFor } from '../texts';
 import {
   ALL_FEATURES,
   isPlanKey,
@@ -230,12 +231,9 @@ export function growthBlockedError(e: Entitlements): AppError {
       '契約が終了しているため、この操作はできません。再開するには「契約・請求」からお申し込みください',
       { state: e.state },
     );
-  return new AppError(
-    402,
-    'payment_required',
-    'お支払いが確認できないため、公開・AI・追加を停止しています。「契約・請求」から支払い方法を更新してください',
-    { state: e.state },
-  );
+  return new AppError(402, 'payment_required', textsFor('ja').errors.payment_required, {
+    state: e.state,
+  });
 }
 
 /** 公開・AI・追加の前に呼ぶ */

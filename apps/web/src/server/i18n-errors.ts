@@ -1,12 +1,12 @@
 import type { UiLocale } from '@/i18n/locales';
 import { formatDateTime, formatWait, interpolate } from '@/i18n/format';
-import { ALL_MESSAGES, messagesFor } from '@/i18n/messages';
+import { ALL_MESSAGES } from '@/i18n/messages';
 import { overLimitText, planNeedText, type OverLimit } from '@/i18n/plan-text';
-import { createTranslator } from '@/i18n/t';
 import type { FileRefused } from '@/lib/files/refused';
 import type { PlanFeatureDetails, PlanLimitDetails } from './billing/entitlements';
 import { PLANS, type PlanKey } from './billing/plans';
 import { AppError } from './errors';
+import { textsFor, translatorFor } from './texts';
 
 const NEXT_MONTH: Record<UiLocale, string> = {
   ja: '来月1日',
@@ -26,7 +26,7 @@ type ErrorKey = keyof (typeof ALL_MESSAGES)['errors']['ja'];
  */
 export function planErrorText(locale: UiLocale, code: string, details: unknown): string | null {
   if (!details || typeof details !== 'object') return null;
-  const t = createTranslator(messagesFor(locale), locale);
+  const t = translatorFor(locale);
   if (code === 'plan_limit') return planNeedText(t, locale, details as PlanLimitDetails);
   if (code === 'plan_feature') return planNeedText(t, locale, details as PlanFeatureDetails);
   if (code === 'over_plan_limits') {
@@ -60,7 +60,7 @@ export function localizeError(
   if (locale === 'ja') return message;
   const plan = planErrorText(locale, code, details);
   if (plan) return plan;
-  const dict = ALL_MESSAGES.errors[locale] as Record<ErrorKey, string>;
+  const dict: Record<ErrorKey, string> = textsFor(locale).errors;
   const d = details as
     | {
         retryAfterSeconds?: number;

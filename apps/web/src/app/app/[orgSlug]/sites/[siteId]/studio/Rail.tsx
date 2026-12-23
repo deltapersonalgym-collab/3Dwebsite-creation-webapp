@@ -26,10 +26,11 @@ const ITEMS: { key: PanelKey; icon: IconName; edit?: boolean }[] = [
 /** The tools on the left edge. Each opens its panel next to it; a second click closes it. */
 export function Rail() {
   const t = useT();
-  const { panel, openPanel, inspector, setInspector, canEdit, narrow, suggestion } = useStudio();
+  const { panel, openPanel, inspector, setInspector, canEdit, ai, narrow, suggestion } =
+    useStudio();
   return (
     <nav className="vx-rail" aria-label={t('panels.rail')}>
-      {ITEMS.filter((i) => canEdit || !i.edit).map((i) => (
+      {ITEMS.filter((i) => (canEdit || !i.edit) && (ai || i.key !== 'ai')).map((i) => (
         <button
           key={i.key}
           type="button"

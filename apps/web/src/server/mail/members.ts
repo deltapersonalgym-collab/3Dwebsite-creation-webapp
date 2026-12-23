@@ -1,8 +1,7 @@
 import { formatBytes, formatDateTime, withParticles } from '@/i18n/format';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
-import { messagesFor } from '@/i18n/messages';
-import { createTranslator } from '@/i18n/t';
 import { PRODUCT_NAME } from '@/lib/brand';
+import { translatorFor } from '../texts';
 import { mailSign, type MailText } from './templates';
 
 /**
@@ -505,7 +504,7 @@ const MAILS = {
 export type DeletionBlock = 'manual_contract' | 'subscription_active' | 'extensions_in_use';
 
 const why = (reason: DeletionBlock, org: string, locale: UiLocale) =>
-  createTranslator(messagesFor(locale), locale)(`org.blockers.delete.${reason}`, { org });
+  translatorFor(locale)(`org.blockers.delete.${reason}`, { org });
 
 type Kind = keyof typeof MAILS;
 type Facts<K extends Kind> = Parameters<(typeof MAILS)[K]['ja']>[0];

@@ -20,6 +20,7 @@ import { metadataOf, placeOf } from '@/marketing/place';
 import { PublicPage } from '@/marketing/PublicPage';
 import { homeStill } from '@/marketing/stills';
 import { textsOf } from '@/marketing/texts';
+import { hasAi } from '@/server/config';
 import { SitePage } from '@/site-renderer/SitePage';
 import '@/site-renderer/site.css';
 import '@/marketing/home/home.css';
@@ -49,6 +50,7 @@ export default async function HomePage() {
         leads={leads}
         studioAt={leads[HOME_TRY]!}
         goOn={known ? TAKE_WORK : href('/signup')}
+        ai={hasAi()}
         signedIn={known}
         texts={studioTextsAddress(locale)}
         next="#templates"

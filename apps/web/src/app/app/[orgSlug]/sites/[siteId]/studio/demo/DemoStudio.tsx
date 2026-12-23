@@ -14,6 +14,8 @@ export type { DemoHandle, FrameBox } from './Handle';
 export interface DemoStudioProps {
   /** The site to start with. Later values are ignored: from then on it is the visitor's. */
   document: SiteDocument;
+  /** The product has AI. */
+  ai: boolean;
   /** Language of the site to show first. The interface follows the page (I18nProvider). */
   lang?: SiteLang;
   /** Fills its container instead of the window, and leaves the page around alone. */
@@ -39,6 +41,7 @@ export interface DemoStudioProps {
  */
 export function DemoStudio({
   document: site,
+  ai,
   lang,
   embedded = false,
   active = true,
@@ -64,6 +67,7 @@ export function DemoStudio({
   );
   return (
     <LocalStudio
+      ai={ai}
       work={work}
       stored={false}
       home={null}

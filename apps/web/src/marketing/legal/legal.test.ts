@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { UI_LOCALES } from '@/i18n/locales';
-import { messagesFor } from '@/i18n/messages';
 import { legalProblems, parseProcessors, PROCESSOR_ROLES } from '@/lib/legal';
 import { PUBLIC_PAGES } from '@/lib/public-pages';
 import { parseConfig } from '@/server/config';
+import { textsFor } from '@/server/texts';
 import { DISCLOSURE } from './disclosure';
 import { legalFacts } from './facts';
 import { PRIVACY } from './privacy';
@@ -100,7 +100,7 @@ describe('the legal pages', () => {
     const links = [...words.matchAll(/\]\(([^)]*)\)/g)].map((m) => m[1]!);
     expect(links.length).toBeGreaterThan(3);
     for (const link of links) expect(PUBLIC_PAGES).toContain(link);
-    const { title } = messagesFor(l).org.billing;
+    const { title } = textsFor(l).org.billing;
     for (const document of [TERMS, DISCLOSURE])
       expect(allWords(document[l](facts))).toContain(title);
   });

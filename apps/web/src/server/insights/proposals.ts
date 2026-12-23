@@ -5,11 +5,11 @@
 import { createHash } from 'node:crypto';
 import { newId, type EditOp, type Page, type SiteDocument } from '@mirai/site-schema';
 import { changeText, linkText, metricText, suggestionText } from '@/i18n/insight-text';
-import { messagesFor } from '@/i18n/messages';
-import { createTranslator } from '@/i18n/t';
 import type { Params } from '@/i18n/format';
+import type { Translate } from '@/i18n/t';
 import type { DescriptionSource } from '@/site-renderer/page-text';
 import { pageDescription, pagePath } from '../publish/seo';
+import { translatorFor } from '../texts';
 
 export type EvidenceSource = 'site_analytics' | 'search_console' | 'forms';
 export const EVIDENCE_SOURCE_LABELS: Record<EvidenceSource, string> = {
@@ -140,7 +140,8 @@ function hasCallToAction(p: Page, contactPageId: string): boolean {
   );
 }
 
-const t = createTranslator(messagesFor('ja'), 'ja');
+/** The settings are read when a text is needed, not while modules load */
+const t: Translate = (key, params) => translatorFor('ja')(key, params);
 
 /** A suggestion with its texts */
 function suggestion(

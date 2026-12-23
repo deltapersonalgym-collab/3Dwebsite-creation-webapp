@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UI_LOCALES, type UiLocale } from '@/i18n/locales';
+import { planRows } from '@/i18n/plan-text';
 import { FAKE_PRICES, FakeStripe } from '../../../test/fake-stripe';
 import { resetConfigForTests } from '../config';
 import { closeDb } from '../db/client';
+import { translatorFor } from '../texts';
 import { PLAN_KEYS, PLANS } from './plans';
 import { resetPriceCacheForTests } from './prices';
 import { getPublicPlans, type PublicPlan } from './public-plans';
@@ -91,30 +93,17 @@ describe('the plans of the pricing page', () => {
     });
   });
 
-  it('are told in every language, row by row in the same order', async () => {
+  it('are told in every language, with the same rows in the same order', async () => {
     for (const locale of UI_LOCALES) {
       const plans = await getPublicPlans(locale);
-      expect(JSON.stringify(plans)).not.toMatch(/org\.billing|undefined|\{[a-z]+[,}]/);
-      const order = [
-        ...['sites', 'customDomains', 'members', 'storageMb', 'languages', 'aiMonthlyBudgetYen'],
-        ...['badge', 'removeBadge', 'approvals', 'auditLog', 'extensions'],
-      ];
-      for (const p of plans) {
-        const rows = p.contents.map((c) => order.indexOf(c.key));
-        expect(rows).not.toContain(-1);
-        expect(rows).toEqual([...rows].sort((a, b) => a - b));
-      }
+      const rows = plans.map((p) => planRows(translatorFor(locale), locale, p));
+      expect(JSON.stringify([plans, rows])).not.toMatch(/org\.billing|undefined|\{[a-z]+[,}]/);
+      for (const r of rows)
+        expect(r.map((x) => x.key)).toEqual([
+          ...['sites', 'customDomains', 'members', 'storageMb', 'languages', 'aiMonthlyBudgetYen'],
+          ...['badge', 'approvals', 'auditLog', 'extensions'],
+        ]);
     }
-    const en = byKey(await getPublicPlans('en'));
-    expect(en.personal.contents.map((c) => c.text)).toEqual([
-      '3 sites',
-      '1 custom domain',
-      '5 members',
-      '5 GB of assets',
-      'Up to 3 languages per site',
-      'AI up to ¥500/month',
-      'No “Made with voxigon” badge',
-    ]);
   });
 
   it('promise only the AI that a person on Free can really use', async () => {
@@ -123,17 +112,19 @@ describe('the plans of the pricing page', () => {
       const { free, personal } = byKey(await getPublicPlans(locale));
       // The allowance belongs to Free alone
       expect(personal.limits.aiMonthlyBudgetYen).toBe(500);
-      const row = free.contents.find((c) => c.key === 'aiMonthlyBudgetYen')!;
-      return [free.limits.aiMonthlyBudgetYen, row.text];
+      const row = planRows(translatorFor(locale), locale, free).find(
+        (r) => r.key === 'aiMonthlyBudgetYen',
+      )!;
+      return [free.limits.aiMonthlyBudgetYen, row.value];
     };
-    expect(await ai('100')).toEqual([100, 'AI 月100円分']);
-    expect(await ai('50')).toEqual([50, 'AI 月50円分']);
+    expect(await ai('100')).toEqual([100, '100円分']);
+    expect(await ai('50')).toEqual([50, '50円分']);
     // The limit of the organization stays the ceiling
-    expect(await ai('300')).toEqual([100, 'AI 月100円分']);
+    expect(await ai('300')).toEqual([100, '100円分']);
     // Unset means no AI on Free (D-13)
-    expect(await ai(undefined)).toEqual([0, 'AI なし']);
-    expect(await ai('0', 'en')).toEqual([0, 'No AI']);
-    expect(await ai(undefined, 'ko')).toEqual([0, 'AI 없음']);
+    expect(await ai(undefined)).toEqual([0, 'なし']);
+    expect(await ai('0', 'en')).toEqual([0, 'None']);
+    expect(await ai(undefined, 'ko')).toEqual([0, '없음']);
   });
 
   it('cost Stripe one request per price, however many people look', async () => {
@@ -160,7 +151,7 @@ describe('the plans of the pricing page', () => {
       // Everything else is still there
       expect(free.price.kind).toBe('free');
       expect(enterprise.price.kind).toBe('contract');
-      expect(team.contents.length).toBeGreaterThan(6);
+      expect(team.limits).toEqual(PLANS.team.limits);
     } finally {
       fake.failNextApiCalls(0);
     }

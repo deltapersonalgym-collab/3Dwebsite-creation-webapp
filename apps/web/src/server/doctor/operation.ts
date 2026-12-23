@@ -70,10 +70,13 @@ export async function checkOperation(add: Add, config: AppConfig) {
       else add('ok', '送ったメール', `この24時間に ${r.sent} 通を送り、失敗はありません`);
     });
   } catch (err) {
-    // The section of the database says why
-    if (databaseErrorCode(err))
-      add('error', '運用の状態', `データベースから読めませんでした（${databaseErrorCode(err)}）`);
-    else throw err;
+    const code = databaseErrorCode(err);
+    if (!code) throw err;
+    // Before the first deployment there are no tables. The section of the database counts that as the problem
+    if (code === '42P01')
+      add('info', '運用の状態', '表ができてから確かめます（配備のときに作られます）');
+    // The same section says why
+    else add('error', '運用の状態', `データベースから読めませんでした（${code}）`);
   } finally {
     await pool.end();
   }

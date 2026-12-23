@@ -81,11 +81,12 @@ export interface Allowed {
 export function FactsClient({
   orgId,
   siteId,
-  categoryLabels,
-  ...allowed
+  ...rest
 }: {
   orgId: string;
   siteId: string;
+  /** The product has AI, which can be where a fact comes from */
+  ai: boolean;
   categoryLabels: Record<Category, string>;
 } & Allowed) {
   const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
@@ -98,8 +99,7 @@ export function FactsClient({
       facts={facts.data.facts}
       syncs={syncs.data}
       reload={() => Promise.all([facts.reload(), syncs.reload()])}
-      categoryLabels={categoryLabels}
-      {...allowed}
+      {...rest}
     />
   );
 }
@@ -109,6 +109,7 @@ function Facts({
   facts,
   syncs,
   reload,
+  ai,
   categoryLabels,
   canEdit,
   canVerify,
@@ -119,6 +120,7 @@ function Facts({
   facts: Fact[];
   syncs: Syncs;
   reload: () => Promise<unknown>;
+  ai: boolean;
   categoryLabels: Record<Category, string>;
 } & Allowed) {
   const t = useT();
@@ -282,6 +284,7 @@ function Facts({
       {adding && (
         <AddFact
           base={`${base}/facts`}
+          ai={ai}
           categoryLabels={categoryLabels}
           onClose={() => setAdding(false)}
           onAdded={async () => {
@@ -442,11 +445,13 @@ function FactRow({
 
 function AddFact({
   base,
+  ai,
   categoryLabels,
   onClose,
   onAdded,
 }: {
   base: string;
+  ai: boolean;
   categoryLabels: Record<Category, string>;
   onClose: () => void;
   onAdded: () => Promise<void>;
@@ -494,11 +499,13 @@ function AddFact({
         <div className="facts__source">
           <Field label={t('content.facts.add.source')}>
             <select name="source" defaultValue="user">
-              {Object.entries(SOURCE_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {t(v)}
-                </option>
-              ))}
+              {Object.entries(SOURCE_LABELS)
+                .filter(([k]) => ai || k !== 'ai_suggested')
+                .map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {t(v)}
+                  </option>
+                ))}
             </select>
           </Field>
           <Field label={t('content.facts.add.sourceDetail')}>

@@ -717,6 +717,10 @@ export function getConfig(): AppConfig {
   return cached;
 }
 
+/** Whether the product has AI at all. `AI_ENABLED` only pauses it: screens then still show it */
+export const hasAi = (config: Pick<AppConfig, 'AI_DRIVER'> = getConfig()): boolean =>
+  config.AI_DRIVER !== 'none';
+
 /** テスト用：環境変数を差し替えた後に再読込する。 */
 export function resetConfigForTests(): void {
   cached = undefined;

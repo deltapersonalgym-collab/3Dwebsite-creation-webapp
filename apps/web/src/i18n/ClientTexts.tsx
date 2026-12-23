@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
+import { textsFor } from '@/server/texts';
 import { I18nProvider } from './client';
-import { messagesFor } from './messages';
 import { getUiLocale } from './server';
 
 /**
@@ -12,7 +12,7 @@ import { getUiLocale } from './server';
 export async function ClientTexts({ children }: { children: ReactNode }) {
   const locale = await getUiLocale();
   return (
-    <I18nProvider locale={locale} messages={messagesFor(locale)}>
+    <I18nProvider locale={locale} messages={textsFor(locale)}>
       {children}
     </I18nProvider>
   );

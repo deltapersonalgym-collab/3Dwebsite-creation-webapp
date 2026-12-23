@@ -1,11 +1,11 @@
 import type { PlanFeatureDetails, PlanLimitDetails } from '@/server/billing/entitlements';
 import {
-  PLAN_FEATURES,
   PLANS,
   type BillingInterval,
   type PlanDefinition,
   type PlanKey,
   type PlanLimits,
+  type ShownLimits,
 } from '@/server/billing/plans';
 import { formatNumber, formatStorage } from './format';
 import type { UiLocale } from './locales';
@@ -114,55 +114,13 @@ export function perMonthText(
 }
 
 /**
- * What a plan includes, one text per row: the limits, then the features. Every plan has the same rows in the same
- * order, so that two plans can be compared line by line.
- */
-export function planContents(
-  t: Translate,
-  locale: UiLocale,
-  p: Pick<PlanDefinition, 'limits' | 'features'>,
-): { key: keyof PlanLimits | keyof PlanDefinition['features'] | 'badge'; text: string }[] {
-  const l = p.limits;
-  return [
-    { key: 'sites', text: t('org.billing.limits.sites', { n: l.sites }) },
-    {
-      key: 'customDomains',
-      text:
-        l.customDomains === 0
-          ? t('org.billing.limits.domainsNone')
-          : t('org.billing.limits.domains', { n: l.customDomains }),
-    },
-    { key: 'members', text: t('org.billing.limits.members', { n: l.members }) },
-    {
-      key: 'storageMb',
-      text: t('org.billing.limits.storage', { size: formatStorage(l.storageMb, locale) }),
-    },
-    { key: 'languages', text: t('org.billing.limits.languages', { n: l.languages }) },
-    {
-      key: 'aiMonthlyBudgetYen',
-      text:
-        l.aiMonthlyBudgetYen === 0
-          ? t('org.billing.limits.aiNone')
-          : t('org.billing.limits.ai', { yen: l.aiMonthlyBudgetYen }),
-    },
-    ...(p.features.removeBadge
-      ? []
-      : [{ key: 'badge' as const, text: t('org.billing.features.badge') }]),
-    ...PLAN_FEATURES.filter((f) => p.features[f]).map((f) => ({
-      key: f,
-      text: t(`org.billing.features.${f}`),
-    })),
-  ];
-}
-
-/**
- * The same as names and values, for a comparison side by side. Unlike `planContents` every plan has every row, also
- * for what it does not include: then the value is false.
+ * What a plan includes, as names and values: the limits, then the features. Every plan has the same rows in the same
+ * order, also for what it does not include (then the value is false), so that plans can be compared side by side.
  */
 export function planRows(
   t: Translate,
   locale: UiLocale,
-  p: Pick<PlanDefinition, 'limits' | 'features'>,
+  p: { limits: ShownLimits; features: PlanDefinition['features'] },
 ): {
   key: Exclude<keyof PlanLimits | keyof PlanDefinition['features'], 'removeBadge'> | 'badge';
   name: string;
@@ -176,9 +134,11 @@ export function planRows(
     members: t('org.billing.unit.people', { n: l.members }),
     storageMb: formatStorage(l.storageMb, locale),
     languages: t('org.billing.rows.languagesValue', { n: l.languages }),
-    aiMonthlyBudgetYen: l.aiMonthlyBudgetYen
-      ? t('org.billing.rows.aiValue', { yen: l.aiMonthlyBudgetYen })
-      : none,
+    ...(l.aiMonthlyBudgetYen !== null && {
+      aiMonthlyBudgetYen: l.aiMonthlyBudgetYen
+        ? t('org.billing.rows.aiValue', { yen: l.aiMonthlyBudgetYen })
+        : none,
+    }),
     badge: t(`org.billing.rows.${p.features.removeBadge ? 'badgeHidden' : 'badgeShown'}`),
     approvals: p.features.approvals,
     auditLog: p.features.auditLog,
@@ -187,6 +147,6 @@ export function planRows(
   return (Object.keys(values) as (keyof typeof values)[]).map((key) => ({
     key,
     name: t(`org.billing.rows.${key}`),
-    value: values[key],
+    value: values[key]!,
   }));
 }

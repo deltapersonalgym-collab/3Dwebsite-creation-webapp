@@ -2,10 +2,9 @@ import 'server-only';
 import { cookies, headers } from 'next/headers';
 import { PAGE_LOCALE_HEADER } from '@/lib/public-pages';
 import type { User } from '@/server/db/schema';
+import { translatorFor } from '@/server/texts';
 import { formatDateTime } from './format';
 import { isUiLocale, negotiateUiLocale, UI_LOCALE_COOKIE, type UiLocale } from './locales';
-import { messagesFor } from './messages';
-import { createTranslator } from './t';
 
 /** The language that the address itself names ("/en/pricing"), or null. */
 export async function addressLocale(): Promise<UiLocale | null> {
@@ -29,10 +28,9 @@ export async function getUiLocale(user?: Pick<User, 'uiLocale'> | null): Promise
 
 export async function getT(user?: Pick<User, 'uiLocale'> | null) {
   const locale = await getUiLocale(user);
-  const t = createTranslator(messagesFor(locale), locale);
   return {
     locale,
-    t,
+    t: translatorFor(locale),
     dt: (v: Date | string | number, opts?: Parameters<typeof formatDateTime>[2]) =>
       formatDateTime(v, locale, opts),
   };

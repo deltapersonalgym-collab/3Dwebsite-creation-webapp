@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UI_LOCALES } from './locales';
-import { ALL_MESSAGES } from './messages';
+import { ALL_MESSAGES, messagesFor } from './messages';
+import { WITHOUT_AI } from './messages/without-ai';
 import { TEXTS } from '@/marketing/texts';
 
 type Tree = { [k: string]: string | Tree };
@@ -29,5 +30,74 @@ describe('messages', () => {
             wrong.push(`${locale} ${name}.${key}: ${params(text)} ≠ ${params(ja.get(key)!)}`);
     }
     expect(wrong).toEqual([]);
+  });
+});
+
+describe('messages of a product without AI', () => {
+  /** What is only there with AI, by the beginning of its key */
+  const ONLY_WITH_AI = [
+    'errors.ai_',
+    'errors.email_unverified',
+    'studio.ai.',
+    'studio.history.source.ai',
+    'studio.lang.translating',
+    'studio.lang.retranslate',
+    'canvas.view.suggestion',
+    'canvas.part.ai',
+    'panels.title.ai',
+    'panels.languages.translate',
+    'panels.languages.ask',
+    'inspector.ai.',
+    'editor.ai.',
+    'demo.account.ai.',
+    'demo.account.translate.',
+    'upgrade.title.ai',
+    'upgrade.ai',
+    'org.billing.usage.ai',
+    'org.billing.rows.ai',
+    'org.audit.categories.ai',
+    'org.audit.actions.site_revision_ai',
+    'org.audit.actions.ai_',
+    'content.facts.source.ai_suggested',
+    'marketing.plans.rows.ai',
+    'marketing.pricingPage.questions.ai.',
+  ];
+  /** Visits that an AI assistant sends to a published site. That is not ours */
+  const OTHERS = ['extend.insights.trafficSource.ai'];
+
+  const AI = /\bAI(?![a-z])/;
+  const speaking = new Set(
+    Object.entries({ ...ALL_MESSAGES, marketing: TEXTS }).flatMap(([name, m]) =>
+      UI_LOCALES.flatMap((l) =>
+        leaves(m[l] as Tree)
+          .filter(([, text]) => AI.test(text))
+          .map(([key]) => `${name}.${key}`),
+      ),
+    ),
+  );
+
+  it('do not speak of it, but for what is only there with it', () => {
+    const known = [...Object.keys(WITHOUT_AI), ...OTHERS];
+    const rest = [...speaking].filter(
+      (key) => !known.includes(key) && !ONLY_WITH_AI.some((start) => key.startsWith(start)),
+    );
+    expect(rest).toEqual([]);
+  });
+
+  it('are other texts only where the usual one speaks of it', () => {
+    expect(Object.keys(WITHOUT_AI).filter((key) => !speaking.has(key))).toEqual([]);
+    expect(
+      ONLY_WITH_AI.filter((start) => ![...speaking].some((key) => key.startsWith(start))),
+    ).toEqual([]);
+    for (const locale of UI_LOCALES) {
+      const usual = new Map(leaves(messagesFor(locale, { ai: true })));
+      const without = leaves(messagesFor(locale, { ai: false }));
+      expect(without).toHaveLength(usual.size);
+      for (const [key, text] of without)
+        if (key in WITHOUT_AI) {
+          expect(text, `${locale} ${key}`).not.toMatch(AI);
+          expect(params(text), `${locale} ${key}`).toEqual(params(usual.get(key)!));
+        } else expect(text, `${locale} ${key}`).toBe(usual.get(key));
+    }
   });
 });

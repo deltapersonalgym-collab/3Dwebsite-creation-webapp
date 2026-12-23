@@ -6,9 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BillingOverview } from '@/components/PlanChange';
 import type { UiLocale } from '@/i18n/locales';
-import { messagesFor } from '@/i18n/messages';
 import { planNeedText } from '@/i18n/plan-text';
-import { createTranslator } from '@/i18n/t';
 import { upgradeNeed, upgradeOffer, type UpgradeNeed } from '@/lib/upgrade';
 import { startBilling, type BillingFixture } from '../../../test/billing-fixture';
 import { createOwner, uniqueEmail } from '../../../test/factories';
@@ -22,6 +20,7 @@ import { resolveOrgContext, type OrgContext } from '../services/context';
 import { addDomain } from '../services/domains';
 import { inviteMember, updateOrg } from '../services/members';
 import { createSite } from '../services/sites';
+import { translatorFor } from '../texts';
 import { loadEntitlements, missingFeature } from './entitlements';
 
 let b: BillingFixture;
@@ -239,7 +238,7 @@ describe('which errors open the prompt', () => {
   it('says the same as the server, in the language of the person', async () => {
     const o = await createOwner(db, { orgName: '3つの言語' });
     for (const locale of ['ja', 'en', 'ko'] as const) {
-      const t = createTranslator(messagesFor(locale), locale);
+      const t = translatorFor(locale);
       const invite = Array.from({ length: 3 }, () => ({ email: uniqueEmail(), role: 'viewer' }));
       const results = await Promise.allSettled(invite.map((i) => inviteMember(o.ctx, i)));
       expect(results.some((r) => r.status === 'rejected')).toBe(true);

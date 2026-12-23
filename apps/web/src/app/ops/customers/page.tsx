@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { hasAi } from '@/server/config';
 import { pageOperator } from '@/server/page-auth';
 import { OpsCustomersClient } from './OpsCustomersClient';
 
@@ -9,7 +10,7 @@ export default async function OpsCustomersPage() {
   await pageOperator('/ops/customers');
   return (
     <main className="adm-main">
-      <OpsCustomersClient />
+      <OpsCustomersClient ai={hasAi()} />
     </main>
   );
 }

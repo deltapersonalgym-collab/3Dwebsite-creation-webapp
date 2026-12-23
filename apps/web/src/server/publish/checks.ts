@@ -374,7 +374,7 @@ export function translationChecks(doc: SiteDocument): PublishCheck[] {
       checks.push({
         level: 'error',
         code: 'translation_unapproved',
-        message: `${name}版に確認していない訳（AI の下書き）が${draft.length}件あります。担当者が確認してから公開してください`,
+        message: `${name}版に確認していない訳が${draft.length}件あります。担当者が確認してから公開してください`,
         target: `translation:${lang}`,
       });
     // 承認は原文の目印（h）に結びつく。承認の後に原文が変わった訳は、承認済みとして扱わない（確認し直すまで公開しない）

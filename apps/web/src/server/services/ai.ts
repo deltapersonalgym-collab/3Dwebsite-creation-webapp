@@ -17,7 +17,7 @@ import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { loadEntitlements, type ContractState } from '../billing/entitlements';
 import { enforceCanGrow } from '../billing/usage';
-import { CATALOG_VERSION, dispatchPricing, getProvider, hasAi, PROMPT_VERSION } from '../ai';
+import { CATALOG_VERSION, dispatchPricing, getProvider, PROMPT_VERSION } from '../ai';
 import type { FactInput } from '../ai/fact-guard';
 import {
   runDraft,
@@ -37,7 +37,7 @@ import { MeteredProvider, type Pricing } from '../ai/budget';
 import { AiError, costMicroYen, type InferenceProvider } from '../ai/provider';
 import { SCOPE_REF } from '../ai/scope';
 import { toTranslationOutcome, translatingLang, workDocument } from '../ai/localized-edit';
-import { getConfig } from '../config';
+import { getConfig, hasAi } from '../config';
 import type { Database } from '../db/client';
 import {
   aiRuns,

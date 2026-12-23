@@ -54,7 +54,7 @@ export const org = defineMessages({
         changed:
           '公開できるのは、承認を受けた版だけです。承認の後に下書きを変えると、もう一度承認が必要です。',
         people:
-          '依頼した本人と、公開中の版からの変更に関わった人（編集、AIの提案の適用、素材の差し替え）は承認できません。所有者も同じです。',
+          '依頼した本人と、公開中の版からの変更に関わった人（編集、提案の適用、素材の差し替え）は承認できません。所有者も同じです。',
         restore:
           '前の公開版に戻すときも、依頼した人とは別の人の承認が必要です。承認を待つ間は、今の公開版を配信し続けます。',
       },
@@ -282,17 +282,7 @@ export const org = defineMessages({
       contractPrice: '料金は個別に見積もります',
       contact: 'Enterprise の相談をする',
       priceUnavailable: '料金を取得できませんでした（時間をおいて再読み込みしてください）',
-      limits: {
-        sites: 'サイト {n}件',
-        domainsNone: '独自ドメイン なし',
-        domains: '独自ドメイン {n}件',
-        members: 'メンバー {n}人',
-        storage: '素材 {size}',
-        languages: '1サイトの言語 {n}つまで',
-        aiNone: 'AI なし',
-        ai: 'AI 月{yen}円分',
-      },
-      /** The comparison of the plans: names on the left, values per plan. `limits` and `features` put both in one text */
+      /** What a plan includes: names on the left, values per plan */
       rows: {
         sites: 'サイト',
         customDomains: '独自ドメイン',
@@ -311,13 +301,6 @@ export const org = defineMessages({
         none: 'なし',
         included: '使えます',
         notIncluded: '使えません',
-      },
-      features: {
-        badge: 'ページに「Made with voxigon」と表示',
-        removeBadge: '「Made with voxigon」の表示なし',
-        approvals: '公開の前の承認を必須にする設定',
-        auditLog: '監査履歴の閲覧と書き出し',
-        extensions: '拡張の導入と更新',
       },
       overLimits: '今の利用量が上限を超えています：{items}',
       over: {
@@ -638,7 +621,7 @@ export const org = defineMessages({
         changed:
           'Only approved versions can be published. If the draft changes after approval, it must be approved again.',
         people:
-          'The person who asks for approval cannot approve. Neither can anyone who made changes since the live version: edits, applied AI suggestions, replaced assets. This includes owners.',
+          'The person who asks for approval cannot approve. Neither can anyone who made changes since the live version: edits, applied suggestions, replaced assets. This includes owners.',
         restore:
           'Restoring an earlier published version also needs approval from someone other than the requester. The current version stays live while it waits.',
       },
@@ -869,16 +852,6 @@ export const org = defineMessages({
       contractPrice: 'We send you an individual quote',
       contact: 'Ask about Enterprise',
       priceUnavailable: 'Could not load the price (please reload in a moment)',
-      limits: {
-        sites: '{n, plural, one {# site} other {# sites}}',
-        domainsNone: 'No custom domains',
-        domains: '{n, plural, one {# custom domain} other {# custom domains}}',
-        members: '{n, plural, one {# member} other {# members}}',
-        storage: '{size} of assets',
-        languages: '{n, plural, one {# language} other {Up to # languages}} per site',
-        aiNone: 'No AI',
-        ai: 'AI up to ¥{yen}/month',
-      },
       rows: {
         sites: 'Sites',
         customDomains: 'Custom domains',
@@ -897,13 +870,6 @@ export const org = defineMessages({
         none: 'None',
         included: 'Included',
         notIncluded: 'Not included',
-      },
-      features: {
-        badge: 'Pages show “Made with voxigon”',
-        removeBadge: 'No “Made with voxigon” badge',
-        approvals: 'Required approval before publishing',
-        auditLog: 'Audit log with export',
-        extensions: 'Install and update extensions',
       },
       overLimits: 'Current usage exceeds the limits: {items}',
       over: {
@@ -1221,7 +1187,7 @@ export const org = defineMessages({
         changed:
           '승인받은 버전만 공개할 수 있습니다. 승인 후 초안을 변경하면 다시 승인을 받아야 합니다.',
         people:
-          '요청한 본인과 공개 중인 버전 이후의 변경에 관여한 사람(편집, AI 제안 적용, 소재 교체)은 승인할 수 없습니다. 소유자도 마찬가지입니다.',
+          '요청한 본인과 공개 중인 버전 이후의 변경에 관여한 사람(편집, 제안 적용, 소재 교체)은 승인할 수 없습니다. 소유자도 마찬가지입니다.',
         restore:
           '이전 공개 버전으로 되돌릴 때도 요청한 사람과 다른 사람의 승인이 필요합니다. 승인을 기다리는 동안 현재 공개 버전을 계속 제공합니다.',
       },
@@ -1447,16 +1413,6 @@ export const org = defineMessages({
       contractPrice: '요금은 개별 견적으로 안내합니다',
       contact: 'Enterprise 상담하기',
       priceUnavailable: '요금을 가져오지 못했습니다(잠시 후 새로고침해 주세요)',
-      limits: {
-        sites: '사이트 {n}개',
-        domainsNone: '커스텀 도메인 없음',
-        domains: '커스텀 도메인 {n}개',
-        members: '멤버 {n}명',
-        storage: '소재 {size}',
-        languages: '사이트당 언어 {n}개까지',
-        aiNone: 'AI 없음',
-        ai: 'AI 월 {yen}엔분',
-      },
       rows: {
         sites: '사이트',
         customDomains: '커스텀 도메인',
@@ -1475,13 +1431,6 @@ export const org = defineMessages({
         none: '없음',
         included: '사용 가능',
         notIncluded: '사용 불가',
-      },
-      features: {
-        badge: '페이지에 “Made with voxigon” 표시',
-        removeBadge: '“Made with voxigon” 표시 없음',
-        approvals: '공개 전 승인을 필수로 하는 설정',
-        auditLog: '감사 기록 보기와 내보내기',
-        extensions: '확장 설치와 업데이트',
       },
       overLimits: '현재 사용량이 한도를 초과했습니다: {items}',
       over: {

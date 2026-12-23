@@ -2,10 +2,9 @@ import { applyOps, type SiteDocument } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
 import { changeText, linkText, metricText, suggestionText } from '@/i18n/insight-text';
 import { UI_LOCALES } from '@/i18n/locales';
-import { messagesFor } from '@/i18n/messages';
-import { createTranslator } from '@/i18n/t';
 import { editFixtureDoc } from '../ai/fixtures';
 import { classifySource } from '../analytics/collect';
+import { translatorFor } from '../texts';
 import { buildProposals, withEditedText, type ProposalInput } from './proposals';
 
 const period = { start: '2026-11-11', end: '2026-12-08' };
@@ -230,7 +229,7 @@ describe('改善案', () => {
     );
     expect(new Set(all.map((p) => p.kind)).size).toBe(5);
     for (const locale of UI_LOCALES) {
-      const t = createTranslator(messagesFor(locale), locale);
+      const t = translatorFor(locale);
       for (const p of all) {
         const { title, reason, expectedAction } = suggestionText(t, p);
         const changes = p.changes.map((c) => changeText(t, p, c));

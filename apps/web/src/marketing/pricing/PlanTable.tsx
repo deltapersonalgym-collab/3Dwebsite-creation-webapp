@@ -1,6 +1,4 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { UiLocale } from '@/i18n/locales';
-import { formatNumber, formatStorage, formatYen } from '@/i18n/format';
 import { withChoice, type PlanChoice } from '@/lib/plan-choice';
 import {
   BILLING_INTERVALS as INTERVALS,
@@ -12,6 +10,7 @@ import { getPublicPlans, type PublicPlan } from '@/server/billing/public-plans';
 import type { Place } from '../place';
 import { Price } from '../Price';
 import { fill, textsOf } from '../texts';
+import { rowsOf } from './rows';
 
 /** The address that starts a plan: the account first, for those who have none. */
 const startOf = ({ known, href }: Place, choice: PlanChoice) => {
@@ -140,38 +139,4 @@ function Listed({
       {note && <p className="pricing-note">{note}</p>}
     </>
   );
-}
-
-type Row = keyof ReturnType<typeof textsOf>['plans']['rows'];
-
-/** Name of the line, value, and whether the plan is without it. */
-export function rowsOf(
-  { limits: l, features: f, price }: PublicPlan,
-  locale: UiLocale,
-): [Row, string, boolean?][] {
-  const { yes, no, from } = textsOf(locale).plans;
-  // Limits of an individual contract are where the talk begins. A narrow column breaks after the number
-  const most = (n: string) => (price.kind === 'contract' ? fill(from, { n: `${n}\u200b` }) : n);
-  const number = (n: number) => formatNumber(n, locale);
-  const has = (on: boolean): [string, boolean] => [on ? yes : no, !on];
-  return [
-    ['sites', most(number(l.sites))],
-    [
-      'customDomains',
-      ...(l.customDomains ? ([most(number(l.customDomains))] as const) : has(false)),
-    ],
-    ['members', most(number(l.members))],
-    ['storageMb', most(formatStorage(l.storageMb, locale))],
-    ['languages', number(l.languages)],
-    [
-      'ai',
-      ...(l.aiMonthlyBudgetYen
-        ? ([most(formatYen(l.aiMonthlyBudgetYen, locale))] as const)
-        : has(false)),
-    ],
-    ['badge', f.removeBadge ? no : yes],
-    ['approvals', ...has(f.approvals)],
-    ['auditLog', ...has(f.auditLog)],
-    ['extensions', ...has(f.extensions)],
-  ];
 }

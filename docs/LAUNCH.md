@@ -382,7 +382,6 @@ fly console -a "$APP" --config "$CONFIG" --image "registry.fly.io/$APP:$SHA" -C 
 
 - データベースの「マイグレーション」（まだ表がない）
 - 「管理画面」と「公開サイト」（まだ動いていない）
-- 「ワーカー」（同じ理由）
 
 ## 11. 配備する
 

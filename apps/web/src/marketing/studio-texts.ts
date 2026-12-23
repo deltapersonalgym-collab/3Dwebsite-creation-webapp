@@ -2,11 +2,11 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { DEMO_TEXTS } from '@/app/app/[orgSlug]/sites/[siteId]/studio/demo/texts';
 import type { UiLocale } from '@/i18n/locales';
-import { messagesFor } from '@/i18n/messages';
+import { textsFor } from '@/server/texts';
 
 /** The texts of the studio on the front page, as JSON. */
 export function studioTexts(locale: UiLocale): string {
-  const all = messagesFor(locale);
+  const all = textsFor(locale);
   return JSON.stringify(Object.fromEntries(DEMO_TEXTS.map((name) => [name, all[name]])));
 }
 

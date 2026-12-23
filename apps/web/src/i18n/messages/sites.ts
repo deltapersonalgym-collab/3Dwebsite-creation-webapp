@@ -53,7 +53,6 @@ export const sites = defineMessages({
     none: '「{query}」を含むサイトはありません。',
     archive: {
       button: 'アーカイブ',
-      of: '{name} をアーカイブ',
       title: '「{name}」をアーカイブしますか',
       text: '公開中のページは表示されなくなります。サイトの内容は残り、あとで元に戻せます。元に戻すと、同じ内容でもう一度公開されます。',
       domains:
@@ -120,7 +119,6 @@ export const sites = defineMessages({
     none: 'No site has “{query}” in its name.',
     archive: {
       button: 'Archive',
-      of: 'Archive {name}',
       title: 'Archive “{name}”?',
       text: 'Its public pages go offline. The content is kept, and you can restore the site later. Restoring publishes the same content again.',
       domains:
@@ -187,7 +185,6 @@ export const sites = defineMessages({
     none: '“{query}”이(가) 들어간 사이트가 없습니다.',
     archive: {
       button: '보관',
-      of: '{name} 보관 처리',
       title: '“{name}” 사이트를 보관 처리할까요?',
       text: '공개 중인 페이지가 더 이상 표시되지 않습니다. 사이트 내용은 남아 있고 나중에 되돌릴 수 있습니다. 되돌리면 같은 내용으로 다시 공개됩니다.',
       domains:

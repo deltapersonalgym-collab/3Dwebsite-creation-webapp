@@ -3,10 +3,11 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { newWork } from '@/app/app/[orgSlug]/sites/[siteId]/studio/demo/work';
 import { UI_LOCALES, type UiLocale } from '@/i18n/locales';
-import { messagesFor } from '@/i18n/messages';
 import { getT } from '@/i18n/server';
 import { KEPT_WORK_COOKIE } from '@/lib/kept-work';
+import { hasAi } from '@/server/config';
 import { readAuthCookie } from '@/server/http';
+import { textsFor } from '@/server/texts';
 import { buildTemplate, TEMPLATE_KEYS, TEMPLATE_NAMES } from '@/templates';
 import { Try } from './Try';
 
@@ -38,9 +39,10 @@ export default async function TryPage({
       fresh={newWork({
         template: key,
         lang,
-        document: buildTemplate(key, { name: messagesFor(lang).demo.siteName, lang }),
+        document: buildTemplate(key, { name: textsFor(lang).demo.siteName, lang }),
         summary: t('demo.revision.created'),
       })}
+      ai={hasAi()}
       asked={template ?? null}
       kept={jar.get(KEPT_WORK_COOKIE)?.value === '1'}
       // Whether it still counts is for the workspace to find out

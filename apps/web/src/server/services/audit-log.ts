@@ -1,6 +1,7 @@
 import { and, desc, eq, getTableColumns, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { assertFeature, loadEntitlements } from '../billing/entitlements';
+import { hasAi } from '../config';
 import { csvCell } from '../csv';
 import { exactTime, readExactTime } from '../db/exact-time';
 import { auditEvents, sites } from '../db/schema';
@@ -147,7 +148,7 @@ export const AUDIT_CATEGORIES = {
   member: { label: 'メンバー', prefixes: ['member.'] },
   edit: {
     label: '下書きの編集',
-    prefixes: ['site.revision.', 'site.create', 'site.update', 'site.subdomain.'],
+    prefixes: ['site.revision.', 'site.create', 'site.update', 'site.subdomain.', 'insight.'],
   },
   review: { label: '承認', prefixes: ['site.review.'] },
   publish: { label: '公開', prefixes: ['site.publish', 'share.'] },
@@ -156,7 +157,7 @@ export const AUDIT_CATEGORIES = {
   domain: { label: 'ドメイン', prefixes: ['domain.'] },
   extension: { label: '拡張', prefixes: ['extension.'] },
   billing: { label: '契約・請求', prefixes: ['billing.'] },
-  ai: { label: 'AI', prefixes: ['ai.', 'insight.'] },
+  ai: { label: 'AI', prefixes: ['ai.'] },
   forms: { label: 'フォーム', prefixes: ['forms.'] },
 } as const;
 export type AuditCategory = keyof typeof AUDIT_CATEGORIES;
@@ -353,7 +354,9 @@ export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
       events: await toViews(tx, ctx, page),
       nextCursor: rows.length > q.limit && last ? encodeCursor(last.at, last.id) : null,
       actors: await listActors(tx, ctx.orgId, until),
-      categories: Object.entries(AUDIT_CATEGORIES).map(([key, c]) => ({ key, label: c.label })),
+      categories: Object.entries(AUDIT_CATEGORIES)
+        .filter(([key]) => key !== 'ai' || hasAi())
+        .map(([key, c]) => ({ key, label: c.label })),
       readableUntil: until?.toISOString() ?? null,
     };
   });
