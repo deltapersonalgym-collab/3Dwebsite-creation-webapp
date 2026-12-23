@@ -198,7 +198,8 @@ async function revisionIds() {
       tx
         .select({ id: siteRevisions.id })
         .from(siteRevisions)
-        .where(eq(siteRevisions.siteId, siteId)),
+        .where(eq(siteRevisions.siteId, siteId))
+        .orderBy(siteRevisions.number),
     )
   ).map((r) => r.id);
 }
