@@ -20,6 +20,7 @@ import { refusal, rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
 import { shareCodeMail } from '../mail/members';
 import { storedFile } from '../stored-file';
+import { nameText } from './accounts';
 import { recordAudit } from './audit';
 import { inOrg, lockSite, openOrg, requirePermission, type OrgContext } from './context';
 import { assetLookup } from './publications';
@@ -41,7 +42,7 @@ const Email = z
   .pipe(z.email(rule('email_format')));
 
 export const ShareInput = z.object({
-  label: z.string().trim().min(1, rule('share_name_missing')).max(100),
+  label: nameText(100, rule('share_name_missing')),
   emails: z.array(Email).min(1, rule('share_emails_missing')).max(20),
   expiresInDays: z.number().int().min(1).max(90).default(14),
   /** true: 今の下書きの版に固定。false: 最新の下書きを見せる（共有後の編集も見える） */

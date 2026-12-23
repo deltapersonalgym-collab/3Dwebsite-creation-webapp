@@ -1,5 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ZodError } from 'zod';
 import { createOwner, lastEmailTo, PNG_1x1, tokenFrom } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { enableTwoFactor } from '../../../test/two-factor';
@@ -123,6 +124,16 @@ describe('限定共有', () => {
       active: false,
     });
     expect(await revokeShare(outsider.ctx, s.site.id, other.id).catch((e) => e.status)).toBe(404);
+  });
+
+  it('共有の名前に改行やURLは使えない（知らない人に届くメールに入るため）', async () => {
+    const s = await createSite(owner.ctx, { name: '名前の決まり' });
+    const make = (label: string) =>
+      createShare(owner.ctx, s.site.id, { label, emails: ['reader@example.com'] });
+    for (const label of ['確認用\n至急お支払いください', 'https://evil.example を開いてください'])
+      await expect(make(label), label).rejects.toThrow(ZodError);
+    expect(await listShares(owner.ctx, s.site.id)).toEqual([]);
+    expect(await make('  A社さま（第2案）  ')).toMatchObject({ label: 'A社さま（第2案）' });
   });
 
   it('2段階認証を必須にした組織では、未設定のメンバーにも確認コードを求める', async () => {

@@ -30,10 +30,10 @@ export const Email = z
   .transform((v) => v.trim().toLowerCase());
 export const Password = z.string().min(10, rule('password_short')).max(200, rule('password_long'));
 /**
- * Names of people and organizations are written into mails, also to people who do not know the sender (invitations).
- * Line breaks and links would let anybody write a message of their own there, in our name.
+ * Names of people, organizations and shared previews are written into mails, also to people who do not know the sender
+ * (invitations, codes). Line breaks and links would let anybody write a message of their own there, in our name.
  */
-const nameText = (max: number, missing: string) =>
+export const nameText = (max: number, missing: string) =>
   z
     .string()
     .trim()
