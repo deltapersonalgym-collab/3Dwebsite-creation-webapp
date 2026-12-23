@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { ConfigError, inspectConfig, SETTING_NAMES } from './config';
 
 const read = (name: string) =>
@@ -130,5 +132,131 @@ describe('the files for the deployment', () => {
       'LEGAL_EMAIL',
     ])
       expect(missing).toContain(name);
+  });
+});
+
+/** Answers like GitHub: the runs of a workflow that match all of the filters, the newest first */
+const FAKE_GH = `#!/usr/bin/env node
+const [command, address, option, filter] = process.argv.slice(2);
+const { pathname, searchParams: q } = new URL(address, 'https://api.github.com/');
+if (command !== 'api' || option !== '--jq' || !process.env.RUNS) throw new Error('not reachable');
+if (pathname !== '/repos/acme/voxigon/actions/workflows/ci.yml/runs') throw new Error('404');
+const found = JSON.parse(process.env.RUNS).filter(
+  (r) =>
+    r.head_sha === q.get('head_sha') &&
+    r.event === q.get('event') &&
+    [null, r.status, r.conclusion].includes(q.get('status')),
+);
+const input = JSON.stringify({
+  total_count: found.length,
+  workflow_runs: found.slice(0, Number(q.get('per_page'))),
+});
+process.stdout.write(require('node:child_process').execFileSync('jq', ['-r', filter], { input }));
+`;
+
+describe('the gate before production', () => {
+  const root = path.join(process.cwd(), '../..');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'voxigon-gate-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.test', ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+    }).trim();
+  git('init', '--quiet');
+  const commit = (name: string) => {
+    git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '-m', name);
+    return git('rev-parse', 'HEAD');
+  };
+  const [earlier, sha] = [commit('earlier'), commit('on main')];
+  git('update-ref', 'refs/remotes/origin/main', sha);
+  const elsewhere = commit('on a branch');
+  mkdirSync(path.join(dir, 'bin'));
+  writeFileSync(path.join(dir, 'bin/gh'), FAKE_GH, { mode: 0o755 });
+
+  interface Run {
+    head_sha: string;
+    event: string;
+    status: string;
+    conclusion: string | null;
+    html_url: string;
+  }
+  const run = (conclusion: string | null, over: Partial<Run> = {}): Run => ({
+    head_sha: sha,
+    event: 'push',
+    status: conclusion ? 'completed' : 'in_progress',
+    conclusion,
+    html_url: `https://github.com/acme/voxigon/actions/runs/${conclusion ?? 'now'}`,
+    ...over,
+  });
+  const check = (commit: string, runs?: Run[]) => {
+    const r = spawnSync(path.join(root, '.github/scripts/release-check.sh'), [commit], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: 'acme/voxigon',
+        RUNS: runs ? JSON.stringify(runs) : '',
+      },
+    });
+    return { passed: r.status === 0, says: r.stdout };
+  };
+
+  it('opens for a commit whose run is green, also after attempts that failed', () => {
+    for (const runs of [
+      [run('success')],
+      [run('success'), run('failure')],
+      [run('cancelled'), run('success')],
+      [run(null), run('success')],
+    ])
+      expect(check(sha, runs).passed).toBe(true);
+    // Going back to an earlier version
+    expect(check(earlier, [run('success', { head_sha: earlier })]).passed).toBe(true);
+  });
+
+  it('stays closed as long as a job has failed, and says where to go on', () => {
+    // One of the three parts of the browser tests is enough: GitHub calls the whole run a failure
+    for (const result of ['failure', 'cancelled', 'timed_out']) {
+      const { passed, says } = check(sha, [run(result), run('failure')]);
+      expect(passed, result).toBe(false);
+      expect(says).toContain(`::error::CI did not pass for ${sha} (${result})`);
+      expect(says).toContain(`/actions/runs/${result}`);
+    }
+    const running = check(sha, [run(null), run('failure')]);
+    expect(running.passed).toBe(false);
+    expect(running.says).toContain('still running');
+  });
+
+  it('does not take the word of another run', () => {
+    for (const runs of [
+      [],
+      [run('success', { event: 'pull_request' })],
+      [run('success', { head_sha: earlier })],
+    ]) {
+      const { passed, says } = check(sha, runs);
+      expect(passed).toBe(false);
+      expect(says).toContain(`CI has no run for ${sha} that a push started`);
+    }
+  });
+
+  it('stays closed without an answer, for other commits and for half an address', () => {
+    expect(check(sha).passed).toBe(false);
+    const branch = check(elsewhere, [run('success', { head_sha: elsewhere })]);
+    expect(branch).toEqual({ passed: false, says: `::error::${elsewhere} is not on main\n` });
+    for (const wrong of [sha.slice(0, 12), `${sha}&event=x`, 'main', ''])
+      expect(check(wrong, [run('success')]).says, wrong).toContain('all 40 characters');
+  });
+
+  it('is what the workflow asks before it deploys', () => {
+    const workflow = readFileSync(
+      path.join(root, '.github/workflows/deploy-production.yml'),
+      'utf8',
+    );
+    const [gate, deployment] = workflow.split('\n  production:\n');
+    expect(gate).toContain('run: .github/scripts/release-check.sh "$SHA"');
+    expect(gate).toContain('\n      actions: read\n');
+    expect(deployment).toMatch(/^ {4}needs: check\n/);
   });
 });

@@ -96,6 +96,7 @@ Fly.io へは、GitHub の **Actions** がこの順序で配備する。はじ�
 | **Deploy staging** | 手で実行したとき。リポジトリの変数 `STAGING_DEPLOY_ENABLED` が `true` なら、`main` の CI が通るたびにも動く |
 | **Deploy production** | 手で実行したときだけ。`sha` に、`main` にあって CI に合格したコミットを40文字で入れる |
 
+- **Deploy production** は、そのコミットの push で動いた CI の実行が緑のときだけ進む（`.github/scripts/release-check.sh`）。E2E を含むすべてのジョブの合格が要る。失敗したジョブを再実行して緑になれば通る。プルリクエストの CI は `main` と合わせた別のコミットの検査なので、数えない。止まったときは、次にすることと実行のリンクがログに出る。
 - 1つのコミットにつきイメージは1つ。最初の配備で作って GHCR（`ghcr.io/<owner>/voxigon:<SHA>`）に残し、配備のたびに Fly.io の置き場（`registry.fly.io/<アプリ>:<SHA>`）へ写す。本番では、ステージングで動いたものと同じイメージが動く。
 - **Deploy** のチェックを外すと、イメージを写すだけで配備しない。
 - 最後に、`/api/health` がその SHA と `status: ok` を返すことまで確かめる。

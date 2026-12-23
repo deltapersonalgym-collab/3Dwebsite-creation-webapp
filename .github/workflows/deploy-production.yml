@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      checks: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,19 +32,7 @@ jobs:
         env:
           SHA: ${{ inputs.sha }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Give all 40 characters of the commit"; exit 1
-          fi
-          if ! git merge-base --is-ancestor "$SHA" origin/main; then
-            echo "::error::$SHA is not on main"; exit 1
-          fi
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" --jq '
-            [.check_runs[] | select(.name == "verify" or .name == "pooler" or .name == "image")]
-            | group_by(.name) | map(all(.conclusion == "success")) | length == 3 and all')
-          if [ "$passed" != "true" ]; then
-            echo "::error::CI (verify, pooler, image) has not passed for $SHA"; exit 1
-          fi
+        run: .github/scripts/release-check.sh "$SHA"
 
   production:
     needs: check
