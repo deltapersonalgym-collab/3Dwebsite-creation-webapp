@@ -723,6 +723,11 @@ export interface EditRequest {
    * false`: "the main heading"). It is looked up like an owner: no other section takes its place
    */
   targetNames: OwnerName[];
+  /**
+   * Named types that are said to have or to get what only a page or the site has: colors, the menu, the 3D scene ("特長の背景色を",
+   * "Add a menu item to the features section")
+   */
+  siteOwners: SectionKind[];
   /** A section of the site is named where nothing says that it is the one to change ("お客様の声が長いので、見出しを短くして"): asked about */
   unreadName: string | null;
   /** Something is added to an item that is already there ("Add a description to each item"): no new item is asked for (P1-C-001) */
@@ -1520,7 +1525,7 @@ export function parseEditRequest(
       lang,
     ).map((u) => ({ ...u, lang }));
     const listed = lang === 'en' ? joinListedParts(read, pieces, restore) : read;
-    units.push(...joinPlaces(joinAddClause(listed, pieces, restore), lang));
+    units.push(...joinPlaces(joinAddClause(listed, marks), lang));
     additions.push(...addedObjects(sentence, lang, pieces));
   }
   dropSteps(units);
@@ -1657,6 +1662,11 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   const changeSections = new Set<SectionKind>();
   const createdSections = new Set<SectionKind>();
   const ownerSections = new Set<SectionKind>();
+  /** Sections, by their type, that own something in a clause of a change ("特長の背景色を"), and that something goes into ("特長にメニューを") */
+  const havingSections = new Set<SectionKind>();
+  const placeSections = new Set<SectionKind>();
+  /** "サイトの色": the whole site is meant, whatever else the clause names */
+  let siteWide = false;
   /** Sections that are not the thing to add in some clause (an add-only request must not create them) */
   const notCreated = new Set<SectionKind>();
   let plainSection: SectionRole | null = null;
@@ -1714,6 +1724,9 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     // The sections named in this clause: the thing to add, its owner, or only mentioned (P1-C-001)
     const adding = u.pol !== 'keep' && ADD_VERB.test(`${plain} ${predPlain}`);
     const named = clauseSections(u, pieces, restore);
+    // An item of the menu that leads to the section, not a new section
+    const menuItems = adding ? inMenu(`${u.lead ?? ''}${u.text}${u.follow ?? ''}`, pieces) : [];
+    for (const i of menuItems) named.byMark.set(i, role('mentioned'));
     const mentioned = new Set(
       adding ? [...named.byMark].filter(([, r]) => r.role === 'mentioned').map(([i]) => i) : [],
     );
@@ -1941,6 +1954,13 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         }
       }
     }
+    for (const m of all) {
+      const t = pieces[Number(m[2])]!.term;
+      if (m[1] !== 'S' || t?.k !== 'S' || t.name) continue;
+      const r = named.byMark.get(Number(m[2]));
+      if (adding ? r?.role === 'owner' : isTarget(u, m.index, m.index + m[0].length))
+        havingSections.add(t.type);
+    }
     if (u.pol === 'change') {
       const text = u.text.replace(MARK, (_m, k: string, i: string) =>
         k === 'R' && !pieces[Number(i)]!.destination ? ' ' : restore(pieces[Number(i)]!.text),
@@ -1954,7 +1974,9 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         if (r.role !== 'created') notCreated.add(t.type);
         if (r.role === 'owner' && receives) ownerSections.add(t.type);
         if (r.role === 'created' && kinds.includes('add')) createdSections.add(t.type);
+        if (r.place && receives) placeSections.add(t.type);
       }
+      if (OF_THE_SITE.test(u.text)) siteWide = true;
       if (receives && named.plain && plainSection !== 'owner')
         plainSection = named.plain.role as SectionRole;
       for (const t of terms)
@@ -2009,6 +2031,8 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         quantity = quantityOf(
           u.listed ? plain.replace(/\b(sections|blocks|components)\b/gi, ' ') : plain,
         );
+      if (menuItems.length > 1)
+        quantity = { min: menuItems.length, max: menuItems.length, explicit: true };
       // 新しい文言：入れる項目が置き換えの形で決まったもの。決まらなければ、節の変える項目が 1 つのときはその項目
       const unitFields = new Set<FieldKind>();
       for (const t of terms) add(unitFields, t, 'change');
@@ -2113,6 +2137,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     plainSection,
     ownerNames,
     targetNames,
+    siteOwners: siteOwners(modify, siteWide ? new Set() : havingSections, placeSections),
     unreadName,
     intoItem,
     linkSections: [...linkSections],
@@ -2171,10 +2196,30 @@ interface Role {
   role: SectionRole | 'mentioned';
   /** A particle, preposition or possessive ties the section to something else (false: only the default reading) */
   bound: boolean;
+  /** An owner that is the place where the thing goes ("特長に", "to the features"), not a topic or a possessor */
+  place?: boolean;
 }
 const role = (r: Role['role'], bound = true): Role => ({ role: r, bound });
 
 const ADD_VERB = STRUCTURE.find(([k]) => k === 'add')![1];
+const OF_THE_SITE = new RegExp(
+  `(?:サイト|ホームページ|全体|사이트|전체)\\s*(?:の|의)?\\s*${F}|\\b(?:site|website|overall|global)(?:['’]s)?\\s+(?:[a-z]+\\s+)?${F}|${F}\\s+(?:of|on|for|in|across)\\s+(?:(?:the|our|my|whole|entire|full)\\s+)*(?:site|website)\\b`,
+  'i',
+);
+/**
+ * The colors of the site are the ones of a section neither as its own ("特長の背景色") nor as something to add to it. The menu and the 3D
+ * scene can be about a section ("a menu item for the features"), so only a place counts. The 3D scene of a page is shown at its main visual
+ */
+const siteOwners = (
+  modify: ReadonlySet<FieldKind>,
+  having: ReadonlySet<SectionKind>,
+  places: ReadonlySet<SectionKind>,
+): SectionKind[] => {
+  if (modify.has('theme')) return [...new Set([...having, ...places])];
+  const parts = SITE_FIELDS.filter((f) => modify.has(f));
+  if (!parts.length) return [];
+  return [...places].filter((t) => t !== 'hero' || parts.some((f) => f !== 'scene'));
+};
 /** Section types whose members go by the same name ("three FAQs", "a feature called …"): the bare name may mean a member */
 const MEMBER_NAMED: readonly SectionKind[] = ['features', 'faq', 'specs', 'cases'];
 const S_MARK = '\uE000S\\d+\uE001';
@@ -2283,6 +2328,9 @@ function sovRole(
     const at = new RegExp(SOV_SECTION_NOUN).exec(about);
     if (at) return sovRole(null, '', about.slice(at.index + at[0].length));
   }
+  // "特長へのリンク" is no place
+  if (SOV_INTO.test(rest) && !/^\s*(?:へ|에)\s*(?:の|의)/.test(rest))
+    return { ...role('owner'), place: true };
   if (SOV_POSSESSIVE.test(rest) || SOV_INTO.test(rest)) return role('owner');
   if (new RegExp(`^\\s*${F}`).test(rest)) return role('owner');
   // "特長が少ないので…" (a reason): not the object of the add verb
@@ -2315,6 +2363,11 @@ const EN_PREP =
 const EN_NOT_IN_NOUN = `(?:${EN_PREP}|${EN_VERBS.join('|')}|have|get|see|want|need|like|bring|place|provide|offer|be|is|are|and|or|but|then|that|which|who)`;
 const EN_GOVERNOR = new RegExp(
   `\\b(${EN_PREP})\\s+((?:(?!${EN_NOT_IN_NOUN}\\b)[A-Za-z][\\w'’-]*\\s+){0,4})$`,
+  'i',
+);
+/** 'to the "Testimonials" section' */
+const EN_TO_QUOTED = new RegExp(
+  `\\b(to|onto|into|inside|within|in|on)\\s+((?:(?:the|our|your|its|my|their|this|that)\\s+)?${NAME_MARK}\\s+)$`,
   'i',
 );
 const EN_DEFINITE = /\b(?:the|this|that|these|those|our|your|its|my|their)\b/i;
@@ -2387,7 +2440,7 @@ function enRole(
   // The words between the add verb and this section (all of them when the verb comes later)
   const lead = before.slice(added ? added.index! + added[0].length : 0);
   const sectionObject = EN_SECTION_OBJECT.test(plain(lead));
-  const by = EN_GOVERNOR.exec(before);
+  const by = EN_GOVERNOR.exec(before) ?? EN_TO_QUOTED.exec(before);
   if (by) {
     if (/\bnew\b/i.test(by[2]!) && !EN_DEFINITE.test(by[2]!)) return role('created');
     if (EN_TOPIC_PREP.test(by[1]!) && !noun) {
@@ -2395,7 +2448,7 @@ function enRole(
       if (new RegExp(S_MARK).test(lead)) return role('mentioned');
       if (sectionObject || EN_LIST_OBJECT.test(plain(lead))) return role('created');
     }
-    return role('owner');
+    return { ...role('owner'), place: /^(?:to|onto|on|into|inside|within|in|at)$/i.test(by[1]!) };
   }
   // 'Add "A" as a new features section'
   if (noun && EN_AS.test(before)) return role('created');
@@ -2553,6 +2606,15 @@ const OWNED_PARTS: readonly (FieldKind | 'cta' | 'url')[] = [
   'subheading',
   'body',
 ];
+/** What belongs to a page or to the whole site, not to a section */
+export const SITE_FIELDS: readonly FieldKind[] = [
+  'theme',
+  'navigation',
+  'scene',
+  'pageTitle',
+  'slug',
+  'seo',
+];
 /** Known words that can also name a section: a price always, the others only before a section noun ("画像の部品") */
 const OWNER_FIELDS: readonly (FieldKind | 'cta' | 'url')[] = ['price', 'image', 'body', 'scene'];
 
@@ -2686,6 +2748,16 @@ function enOwner(list: string[]): string | null {
     : words.join(' ');
 }
 
+const EN_WHERE =
+  '^\\s*(?:(?:and|but|then|also)\\s+)?(in|into|inside|within|to|under|for|on|at)\\s+';
+/** 'In "Testimonials", add …', "In Testimonials, add …" */
+const EN_IN_QUOTED = new RegExp(`${EN_WHERE}(?:the\\s+)?${NAME_MARK}\\s*$`, 'i');
+const EN_IN_NAMED = new RegExp(`${EN_WHERE}((?:[\\w'’&.-]+\\s+){0,5}[\\w'’&.-]+)\\s*$`, 'i');
+/** A place without an article that is a name for certain ("footer", "Testimonials") */
+const isEnName = (words: string) =>
+  EN_KNOWN_NAME.test(words) ||
+  (!/\s/.test(words) && EN_BARE_NAME.test(words) && !EN_MANNER.test(words));
+
 /** The name of a clause that is nothing but an owner. `place`: only with a preposition */
 function enOnlyOwner(text: string, place: boolean): string | null {
   const m = EN_ONLY_OWNER.exec(text);
@@ -2786,6 +2858,9 @@ function namedOwners(
     const t = pieces[at(m)]?.term;
     return t?.k === 'F' ? t.field : null;
   };
+  /** Colors, the menu, the 3D scene: "ヘッダーにメニューを" is a request for the site, so only the heading of a section is a name here */
+  const isSite = (m: string | undefined) => SITE_FIELDS.includes(field(m) as FieldKind);
+  const isAdded = (m: string | undefined) => isObject(m) || isSite(m);
   const isList = (m: string | undefined) =>
     field(m) === 'items' && LIST_WORD.test(pieces[at(m)]!.text);
   const isItem = (m: string | undefined) => field(m) === 'items' && !isList(m);
@@ -2811,7 +2886,8 @@ function namedOwners(
       if (!b) continue;
       const rest = u.text.slice(m.index + m[0].length);
       const object = b[1] ?? (b[2] ? new RegExp(PART_MARK).exec(rest)?.[0] : b[0]);
-      if (!isObject(object)) continue;
+      const site = isSite(object);
+      if (!isAdded(object)) continue;
       const by = m[1]!.toLowerCase();
       const to = /^(?:to|onto|into|inside|within)$/.test(by);
       // "an item on the environment" says what it is about, "at your convenience" how
@@ -2836,14 +2912,15 @@ function namedOwners(
       const said = u.text.slice(0, m.index) + m[0];
       const known = EN_KNOWN_NAME.exec(rest)?.[0];
       if (known && direct && (inside || by === 'at')) {
-        push(known, said + known);
+        push(known, said + known, !site);
         continue;
       }
       // "for the testimonials" can also say what the part is about
-      if (!inside && (!/^(?:for|on)$/.test(by) || field(object) === 'cta')) continue;
+      if (!inside && (site || !/^(?:for|on)$/.test(by) || field(object) === 'cta')) continue;
       const q = new RegExp(`^${NAME_MARK}(?!\\s*(?:pages?|${EN_SECTION_NOUN})\\b)`, 'i').exec(rest);
       if (q && inside && direct) {
-        quoted(said + q[0]);
+        if (site) push('', said + q[0], false);
+        else quoted(said + q[0]);
         continue;
       }
       const run = /^(?:[\w'’&.-]+\s*)*/.exec(rest)![0];
@@ -2863,7 +2940,7 @@ function namedOwners(
         (to || !EN_MANNER.test(words[0]!));
       const titled = words.filter((w) => /^[A-Z]/.test(w)).length > 1;
       if (m[2] || bare || (titled && inside && direct))
-        push(enOwner(words), said + words.join(' '), direct && inside);
+        push(enOwner(words), said + words.join(' '), direct && inside && !site);
       // "to About us", "in our story": more words without an article are a name when a section has it. "a button to book a table"
       // says what the button is for
       else if (
@@ -2874,7 +2951,17 @@ function namedOwners(
       )
         push(run.trim(), said + run, false, true);
     }
-    if (!owners.length && !u.text.includes('\uE000')) push(enOnlyOwner(u.text, !u.listed), u.text);
+    if (!owners.length && EN_IN_QUOTED.test(u.text)) quoted(u.text);
+    else if (!owners.length && !u.text.includes('\uE000')) {
+      const only = enOnlyOwner(u.text, !u.listed);
+      const [, by, words] = EN_IN_NAMED.exec(u.text) ?? [];
+      if (only) push(only, u.text);
+      // "In Testimonials, …": more words without an article have to be the heading of a section ("In our spare time, …")
+      else if (words) {
+        const sure = !/^(?:for|on|at)$/i.test(by!) && isEnName(words);
+        push(sure ? enOwner(words.split(/\s+/)) : words, u.text, sure, !sure);
+      }
+    }
   } else {
     const lang = u.lang === 'ko' ? 'ko' : 'ja';
     const read = new Set<string>();
@@ -2907,7 +2994,7 @@ function namedOwners(
         next[2] ??
         next[1] ??
         (ADD_FIRST.test(tail.slice(next[0].length))
-          ? before.slice(0, item ? -1 : undefined).findLast(isObject)
+          ? before.slice(0, item ? -1 : undefined).findLast(isAdded)
           : SOV_TO_TOPIC.exec(tail)?.[1]);
       if (item) {
         if (isObject(object)) intoItem(object, !!(each![1] ?? each![2] ?? each![4]));
@@ -2919,13 +3006,15 @@ function namedOwners(
             head.replace(SOV_PLACE_IN, '').replace(LIST_END, (x, f) => (isList(f) ? '' : x)),
             !often,
           );
-        else if (!object && tail.match(marked)?.some(isObject)) maybe(head);
+        else if (isSite(object)) push('', head, false);
+        else if (!object && tail.match(marked)?.some(isAdded)) maybe(head);
       }
     }
   }
   // "サービスの項目を", "a testimonials item": what the part belongs to, or what it is about
   for (const m of u.text.matchAll(new RegExp(F, 'g')))
-    if (isObject(m[0])) maybe(u.text.slice(0, m.index).replace(/\s*(?:の|의)?\s*$/, ''));
+    if (isObject(m[0]) || field(m[0]) === 'theme')
+      maybe(u.text.slice(0, m.index).replace(/\s*(?:の|의)?\s*$/, ''));
   return { names, marks, item };
 }
 
@@ -3167,6 +3256,35 @@ function isTarget(u: Unit, at: number, end: number): boolean {
   if (SOV_OWNS.test(/[の의]\s*$/.test(after) ? after + (u.follow ?? '') : after)) return true;
   return !field && SOV_ACTED.test(after) && !SOV_VERB_BEFORE.test(after);
 }
+
+/** "メニューによくある質問を追加して", "Add the features to the menu": the sections that go into the menu */
+const SOV_IN_MENU = `(?<menu>${F})\\s*(?:(?:の|의)?\\s*(?:中|なか|内|안|속)\\s*)?(?:に|へ|에)(?:は|も|는|도)?`;
+const SOV_TYPED = `(?:${S_MARK}|${F})(?:\\s*(?:の\\s*)?${SOV_SECTION_NOUN})?`;
+const SOV_TYPED_LIST = `(?<list>(?:${SOV_TYPED}\\s*(?:と|や|・|、|および|와|과|하고|및)\\s*)*${SOV_TYPED})\\s*(?:を|も|을|를|도)`;
+const SOV_MENU_ITEMS = [
+  `${SOV_IN_MENU}\\s*${SOV_FILL}${SOV_TYPED_LIST}`,
+  `${SOV_TYPED_LIST}\\s*${SOV_FILL}${SOV_IN_MENU}`,
+];
+const EN_TYPED = `(?:${S_MARK}|${F})(?:\\s+${EN_SECTION_NOUN})?`;
+const INTO_MENU = [
+  ...SOV_MENU_ITEMS,
+  `(?<list>(?:${EN_TYPED}\\s*(?:,|and\\b|&)\\s*(?:${EN_OWNER_DET}\\s+)?)*${EN_TYPED})\\s+(?:to|into|in|on|onto)\\s+(?:${EN_OWNER_DET}\\s+)?(?:[a-z]+\\s+)?(?<menu>${F})`,
+].map((re) => new RegExp(re, 'gi'));
+/** The sections in a match of the patterns above. A form is a section too. None when anything else is in the list ("メニューに項目を") */
+function menuSections(m: { list?: string; menu?: string }, pieces: Piece[]): number[] {
+  const at = (x: string) => Number(/\d+/.exec(x)![0]);
+  const is = (i: number, field: FieldKind) => {
+    const t = pieces[i]!.term;
+    return t?.k === 'F' && t.field === field;
+  };
+  if (!is(at(m.menu!), 'navigation')) return [];
+  const list = [...m.list!.matchAll(MARK)].map((x) => at(x[0]));
+  return list.every((i) => pieces[i]!.term?.k === 'S' || is(i, 'form')) ? list : [];
+}
+const inMenu = (text: string, pieces: Piece[]): number[] =>
+  INTO_MENU.flatMap((re) =>
+    [...text.matchAll(re)].flatMap(({ groups }) => menuSections(groups!, pieces)),
+  );
 
 /** The sections that a clause names by another word than a type: what it changes, and a name in any other place */
 function namesIn(
@@ -3430,13 +3548,19 @@ function pageNames(sentence: string, lang: Lang, restore: (x: string) => string)
  * belongs to the add clause next to it: its section is the owner (P1-C-001). A unit that only mentions a section ("In
  * addition to the features section, …") asks for nothing: its section words are put back
  */
-function joinAddClause(units: Unit[], pieces: Piece[], restore: (x: string) => string): Unit[] {
+function joinAddClause(
+  units: Unit[],
+  { pieces, restore, headings }: Pick<Marks, 'pieces' | 'restore' | 'headings'>,
+): Unit[] {
   const said = (u: Unit) => u.predText ?? u.text;
   const hasVerb = (u: Unit) => u.pol !== null && VERB[u.lang ?? 'en'].test(words(said(u)));
+  const isOwner = (o: OwnerName) =>
+    o.sure || headings.some((x) => hasName(nameKey(o.said), nameKey(x.heading), true));
   return units.map((u, i): Unit => {
-    if (u.except || u.pol === 'keep' || /\uE000[FBR]\d+\uE001/.test(u.text)) return u;
+    const place = u.lang === 'en' && EN_IN_QUOTED.test(u.text);
+    if (u.except || u.pol === 'keep' || (!place && /\uE000[FBR]\d+\uE001/.test(u.text))) return u;
     const besides = u.pol === 'change' && /加えて?\s*$/.test(u.text);
-    if (u.pol !== null && !besides) return u;
+    if (u.pol !== null && !besides && !place) return u;
     const later = units.slice(i + 1).find(hasVerb);
     const earlier = u.lang === 'en' ? units.slice(0, i).reverse().find(hasVerb) : undefined;
     const host = earlier ?? later;
@@ -3458,7 +3582,7 @@ function joinAddClause(units: Unit[], pieces: Piece[], restore: (x: string) => s
       return { ...u, pol: null, text: u.text.replace(new RegExp(S_MARK, 'g'), restore) };
     const owner =
       roles.some((r) => r.role === 'owner' && r.bound) ||
-      namedOwners(u, pieces, restore, named).names.some((o) => o.sure);
+      namedOwners(u, pieces, restore, named).names.some(isOwner);
     if (besides || !owner) return u;
     return { ...u, pol: 'change', predText: said(host), where: true };
   });
@@ -4620,6 +4744,11 @@ const EN_PUT_THE_PART = new RegExp(
   `(?:${EN_REQUEST_START}|${EN_TO_DO})(?:${EN_PUT_VERB}|have)\\s+(?=(?:${EN_OWNER_DET}|this|that|these|those)\\s+${EN_WORDS_OF_PART}(${F}))`,
   'gi',
 );
+/** "Put the FAQ in the menu" */
+const EN_PUT_SECTION = new RegExp(
+  `(?:${EN_REQUEST_START}|${EN_TO_DO})(?:${EN_PUT_VERB}|have)\\s+(?=(?:${EN_OWNER_DET}\\s+)?${S_MARK})`,
+  'gi',
+);
 /** The first place after what is put somewhere, up to the word or the mark that says what it is */
 const EN_PUT_PLACE = new RegExp(
   `\\b(as|in|into|inside|within|on|onto|to|under|at)\\s+(?:(?:the\\s+)?(?:end|start|beginning|top|bottom|middle)\\s+of\\s+)?(?:(${EN_OWNER_DET}|this|that|each|every)\\s+)?((?:(?:about\\s+(?=us\\b)|(?!${EN_PREP}\\b)[\\w'’&.-]+\\s+)){0,4}?)(?:(${ANY_MARK})((?:\\s*(?:${EN_SECTION_NOUN}\\b|['’]s?\\b|${ANY_MARK}))*)|([\\w'’&.-]+)(?=\\s*(?:$|[.,;:!?\\n]|(?:${EN_PREP}|and|or|but|please)\\b)))`,
@@ -4641,6 +4770,10 @@ const SOV_PUTS = [
     kind: 'want' as const,
   })),
 ];
+/** "よくある質問をメニューに出して" */
+const SOV_MENU_PUTS = SOV_MENU_ITEMS.flatMap((items) =>
+  adding(`(${items}\\s*${SOV_FILL})`, 'make', 'lay', 'write', 'show'),
+);
 const SOV_ARRANGED = new RegExp(`${SOV_PUT_OBJECT}${F}(?=\\s*(?:し|する|せず|하|해))`, 'g');
 /** "項目を2列に配置して": how the parts that are there are arranged */
 const SOV_ARRANGEMENT =
@@ -4676,6 +4809,11 @@ function putReader(pieces: Piece[]) {
   /** "照明を付けて", "Create an animation": a setting of the 3D scene, that is switched on. Only the scene itself is a part to add */
   const isSetting = (m: string) =>
     fieldAt(m) === 'scene' && !/3d|立体|scene/i.test(pieces[Number(/\d+/.exec(m)![0])]!.text);
+  /** The menu, the colors, the 3D scene: only next to a section it matters which verb puts them there */
+  const isSite = (m: string) => {
+    const field = fieldAt(m);
+    return SITE_FIELDS.includes(field as FieldKind);
+  };
   /** The last word of a place that the vocabulary knows */
   const known = (kind: string, m: string): PutPlace => {
     if (kind === 'P') return 'other';
@@ -4712,7 +4850,7 @@ function putReader(pieces: Piece[]) {
       EN_BARE_NAME.test(name ?? '');
     return name && by!.toLowerCase() !== 'as' && sure ? 'name' : 'other';
   };
-  return { fieldAt, isPart, isSetting, sovPlace, sovHeads, enPlace };
+  return { fieldAt, isPart, isSetting, isSite, sovPlace, sovHeads, enPlace };
 }
 /** The rest of an English clause from `at`, and what stands before it */
 const enRest = (s: string, at: number) => /^[^.;!?\n]*/.exec(s.slice(at))![0];
@@ -4722,7 +4860,7 @@ const SOV_FIELD_BEFORE = new RegExp(`${F}\\s*(?:は|を|も|が|:|[은는을를�
 
 /** Gives every other verb that adds a part or a quoted text the form of the add verb */
 function putsAsAdds(said: string, pieces: Piece[]): string {
-  const { isPart, isSetting, sovPlace, sovHeads } = putReader(pieces);
+  const { isPart, isSetting, isSite, sovPlace, sovHeads } = putReader(pieces);
   let s = enPutsAsAdds(said, pieces);
   // "…にボタンを配置して": the verb, not the arrangement of the page
   s = s.replace(SOV_ARRANGED, (m: string, _object, _rest, dest: string | undefined) => {
@@ -4731,6 +4869,10 @@ function putsAsAdds(said: string, pieces: Piece[]): string {
     const verb = /^(?:配置|배치)$/.test(text) && !(dest && arranges(dest));
     return verb ? m.slice(0, at) + text : m;
   });
+  for (const [re, add] of SOV_MENU_PUTS)
+    s = s.replace(re, (m: string, items: string, ...g: unknown[]) =>
+      menuSections(g.at(-1) as Record<string, string>, pieces).length ? `${items}${add}` : m,
+    );
   for (const { re, add, kind } of SOV_PUTS) {
     const lang = /[가-힣]/.test(add) ? 'ko' : 'ja';
     s = s.replace(
@@ -4741,9 +4883,9 @@ function putsAsAdds(said: string, pieces: Piece[]): string {
         const heads = sovHeads(before, dest);
         const where = heads.map((head) => sovPlace(head, lang));
         const wording = object[1] !== 'F';
-        if (wording ? where[0] === 'field' || SOV_FIELD_BEFORE.test(before) : !isPart(object))
-          return m;
+        if (wording && (where[0] === 'field' || SOV_FIELD_BEFORE.test(before))) return m;
         const named = where.includes('name');
+        if (!wording && !isPart(object) && !(isSite(object) && named)) return m;
         if (!named && isSetting(object)) return m;
         const isNew = {
           make: true,
@@ -4762,12 +4904,13 @@ function putsAsAdds(said: string, pieces: Piece[]): string {
 }
 
 function enPutsAsAdds(said: string, pieces: Piece[]): string {
-  const { fieldAt, isPart, isSetting, enPlace } = putReader(pieces);
+  const { fieldAt, isPart, isSetting, isSite, enPlace } = putReader(pieces);
   /** A part that can be added, or a quoted text that isn't the new wording of a field */
   const isNew = (mark: string, all: string, at: number): boolean => {
     const after = enRest(all, all.indexOf(mark, at) + mark.length);
     const where = enPlace(after) ?? enPlace(enBefore(all, at));
-    if (mark[1] === 'F') return isPart(mark) && (where === 'name' || !isSetting(mark));
+    if (mark[1] === 'F')
+      return where === 'name' ? isPart(mark) || isSite(mark) : isPart(mark) && !isSetting(mark);
     // 'Use "…" for the button'
     const field = EN_FOR_FIELD.exec(after)?.[1];
     if (where === 'field' || (field && WORDED.includes(fieldAt(field)!))) return false;
@@ -4784,8 +4927,10 @@ function enPutsAsAdds(said: string, pieces: Piece[]): string {
     s = s.replace(re, (m: string, to: string, part: string, counts: string, mark: string) => {
       const field = /\uE000F\d+\uE001\s*$/.exec(to)?.[0];
       const wording = mark[1] !== 'F';
-      if (wording ? field && WORDED.includes(fieldAt(field)!) : !isPart(mark)) return m;
+      if (wording ? field && WORDED.includes(fieldAt(field)!) : !isPart(mark) && !isSite(mark))
+        return m;
       const nobody = EN_NOBODY.test(to);
+      if (nobody && !isPart(mark) && !wording) return m;
       // "Give the features section a shorter heading": the one that is there changes
       if (changes(counts, mark, part))
         return nobody ? m : `change ${part.replace(/^an?\s/i, 'the ')} of ${to.trim()}`;
@@ -4813,7 +4958,10 @@ function enPutsAsAdds(said: string, pieces: Piece[]): string {
     .replace(EN_PUT_THE_PART, (m: string, mark: string, at: number, all: string) => {
       const rest = enRest(all, all.indexOf(mark, at) + mark.length);
       return isPart(mark) && enPlace(rest) === 'name' ? 'add ' : m;
-    });
+    })
+    .replace(EN_PUT_SECTION, (m: string, at: number, all: string) =>
+      inMenu(enRest(all, at + m.length), pieces).length ? 'add ' : m,
+    );
 }
 
 /** Verbs and forms that change, move, hide or remove what is there. Next to them a place isn't where something new goes */

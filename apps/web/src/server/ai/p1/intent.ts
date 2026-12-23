@@ -58,6 +58,8 @@ export interface EditIntent {
   ownerNames: OwnerName[];
   /** The section that a clause changes, moves or removes, by another word than a section type */
   targetNames: OwnerName[];
+  /** Named types that are said to have or to get what only a page or the site has (colors, the menu, the 3D scene) */
+  siteOwners: SectionKind[];
   /** A section of the site is named, but not as the one to change */
   unreadName: string | null;
   /** Something is added to an item that is already there, not to its list */
@@ -204,6 +206,7 @@ function intentOf(req: EditRequest): EditIntent {
     plainSection: req.plainSection,
     ownerNames: req.ownerNames,
     targetNames: req.targetNames,
+    siteOwners: req.siteOwners,
     unreadName: req.unreadName,
     intoItem: req.intoItem,
     linkTypes: req.linkSections,
@@ -271,6 +274,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     plainSection: null,
     ownerNames: [],
     targetNames: [],
+    siteOwners: [],
     unreadName: null,
     intoItem: false,
     linkTypes: [],

@@ -20,6 +20,7 @@ import {
   quotedPage,
   reworks,
   SECTION_WORDS,
+  SITE_FIELDS,
   type Addition,
   type Device,
   type FamilyWithDetail,
@@ -567,16 +568,6 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   }
   return r;
 }
-
-/** What belongs to the site or to a page, not to a section */
-const SITE_FIELDS: readonly FieldKind[] = [
-  'theme',
-  'navigation',
-  'scene',
-  'pageTitle',
-  'slug',
-  'seo',
-];
 
 /** 節ごとの契約を決めて合わせる */
 function resolveCompound(intent: EditIntent, input: ContractInput): ContractResult {
@@ -1330,13 +1321,14 @@ function literalConflictQuestion(values: string[]): Record<Loc, string> {
 }
 
 /**
- * 1 つの節（または節に分けない依頼）の契約. `names`: the sections that the request names by another word than a type, already looked
- * up (`input.focus`). They are the only ones that may change
+ * 1 つの節（または節に分けない依頼）の契約. `names`: the sections that the request changes by another word than a type, already looked
+ * up (`input.focus`). They are the only ones that may change. `within`: the same with the ones that receive what it adds
  */
 function resolveContract(
   read: EditIntent,
   input: ContractInput,
   names: ReadonlySet<string> | null = null,
+  within = names,
 ): ContractResult {
   const { doc, responseLocale: loc } = input;
   // 0. A section named by another word than its type ("お客様の声に項目を追加して", "Delete the testimonials section"): the contract is the one of
@@ -1354,6 +1346,7 @@ function resolveContract(
     const receives = read.ownerNames.length > 0;
     const all = (types: SectionKind[]) =>
       types.length ? [...new Set([...types, ...found.types])] : types;
+    const ids = new Set(found.focus.map((ref) => ref.slice('section:'.length)));
     return resolveContract(
       {
         ...rest,
@@ -1362,7 +1355,8 @@ function resolveContract(
         ownerTypes: all(read.ownerTypes),
       },
       { ...input, focus: found.focus },
-      receives ? null : new Set(found.focus.map((ref) => ref.slice('section:'.length))),
+      receives ? null : ids,
+      ids,
     );
   }
   // 足す部品の説明の項目（「見出しが「…」のよくある質問を足して」の見出し）は、今ある項目の変更にしない（P1-A-004 の 7 回目）
@@ -1953,18 +1947,20 @@ function resolveContract(
       };
   }
 
-  // 9b. What the request changes is in the sections that it names: the colors, the menu and the 3D scene belong to no section
-  if (names) {
-    const inside = (p: string) => names.has(/\.sections\[([^\]]+)\]/.exec(p)?.[1] ?? '');
+  // 9b. What the request changes or adds is in the sections that it names: the colors, the menu and the 3D scene belong to no section
+  if (within) {
+    const inside = (p: string) => within.has(/\.sections\[([^\]]+)\]/.exec(p)?.[1] ?? '');
     const out = [
       ...permit.filter((p) => !inside(p)),
       ...presence.map((r) => r.path).filter((p) => !inside(p)),
       ...membership
-        .filter((m) => !inside(m.path) && !m.ids?.every((id) => names.has(id)))
+        .filter((m) => !inside(m.path) && !m.ids?.every((id) => within.has(id)))
         .map((m) => m.path),
     ];
     if (out.length) return ask('outside_named_section', notInSectionQuestion(named.list, intent));
   }
+  if (intent.siteOwners.length)
+    return ask('outside_named_section', notInSectionQuestion([], intent));
 
   // 10. 利用者の選んだ範囲の外（ページを選んで色・メニューを頼んだ）は、推論せずに確かめる
   if (userBases) {
@@ -5446,16 +5442,30 @@ function notFoundQuestion(
   };
 }
 
-/** A section is named, but what should change belongs to the page or the site ("お客様の声の背景色を…") */
+/** A section is named, but what is changed or added belongs to the page or the site ("お客様の声の背景色を…", "…にメニューを追加") */
 function notInSectionQuestion(named: Comp[], intent: EditIntent): Record<Loc, string> {
   const heads = named.map(headingOf).filter(Boolean);
-  const list = (l: Loc) =>
-    l === 'ja' ? heads.map((h) => `「${h}」`).join('・') : heads.map((h) => `"${h}"`).join(', ');
-  const what = (l: Loc) => labels(intent.modify, l) || STRUCTURE_LABEL[l];
+  const where = (l: Loc) => {
+    if (!heads.length)
+      return intent.siteOwners.map((t) => sectionPhrase(t, l)).join(l === 'ja' ? '・' : ', ');
+    return {
+      ja: `${heads.map((h) => `「${h}」`).join('・')}の部品`,
+      en: `the section ${heads.map((h) => `"${h}"`).join(', ')}`,
+      ko: `${heads.map((h) => `"${h}"`).join(', ')} 섹션`,
+    }[l];
+  };
+  const site = intent.modify.filter((f) => SITE_FIELDS.includes(f));
+  const what = (l: Loc) => labels(site.length ? site : intent.modify, l) || STRUCTURE_LABEL[l];
+  if (intent.structure.includes('add'))
+    return {
+      ja: `${what('ja')}は、${where('ja')}には追加できません（ページかサイトの全体で決まります）。全体に追加するなら部品の名前を書かずに、部品の中に追加するなら見出し・本文・項目などを書いて、もう一度依頼してください。`,
+      en: `The ${what('en')} can't be added to ${where('en')} (it is set for the whole page or site). To add it there, leave the name of the section out. To add something to the section, name one of its parts (heading, text, items, …). Then ask again.`,
+      ko: `${what('ko')}은(는) ${where('ko')}에 추가할 수 없습니다(페이지나 사이트 전체에서 정해집니다). 전체에 추가하려면 섹션 이름을 빼고, 섹션 안에 추가하려면 제목, 본문, 항목 등을 적어서 다시 요청해 주세요.`,
+    };
   return {
-    ja: `${what('ja')}は、${list('ja')}の部品だけでは変えられません（ページかサイトの全体で決まります）。全体を変えるなら部品の名前を書かずに、部品の中を変えるなら見出し・本文・項目などを書いて、もう一度依頼してください。`,
-    en: `The ${what('en')} can't be changed for the section ${list('en')} alone (it is set for the whole page or site). To change it everywhere, leave the name of the section out. To change the section, name one of its parts (heading, text, items, …). Then ask again.`,
-    ko: `${what('ko')}은(는) ${list('ko')} 섹션만 따로 바꿀 수 없습니다(페이지나 사이트 전체에서 정해집니다). 전체를 바꾸려면 섹션 이름을 빼고, 섹션 안을 바꾸려면 제목, 본문, 항목 등을 적어서 다시 요청해 주세요.`,
+    ja: `${what('ja')}は、${where('ja')}だけでは変えられません（ページかサイトの全体で決まります）。全体を変えるなら部品の名前を書かずに、部品の中を変えるなら見出し・本文・項目などを書いて、もう一度依頼してください。`,
+    en: `The ${what('en')} can't be changed for ${where('en')} alone (it is set for the whole page or site). To change it everywhere, leave the name of the section out. To change the section, name one of its parts (heading, text, items, …). Then ask again.`,
+    ko: `${what('ko')}은(는) ${where('ko')}만 따로 바꿀 수 없습니다(페이지나 사이트 전체에서 정해집니다). 전체를 바꾸려면 섹션 이름을 빼고, 섹션 안을 바꾸려면 제목, 본문, 항목 등을 적어서 다시 요청해 주세요.`,
   };
 }
 

@@ -13,7 +13,7 @@ import { runEditP1 } from './edit';
 import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
 
 /**
- * Finite acceptance tables for round 14 of the independent audit: P1-C-007.
+ * Finite acceptance tables for round 14 of the independent audit: P1-C-007 and P1-C-008.
  *
  * The outputs go through runEditP1 with scripted inference and no database, like in contract.r13.test.ts: a wrong output is
  * returned twice, so it must still fail after the one repair attempt.
@@ -21,6 +21,8 @@ import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
  * Invariant
  * - P1-C-007: a request with another verb of adding ("put", "入れて", "달아") gets the contract of the same request with the add
  *   verb, or a question. There is no third result. The matrix below checks it for every verb, place, part and selection.
+ * - P1-C-008: the menu, the colors and the 3D scene belong to no section. A request that adds or changes them in a section that it
+ *   names, by its heading or by its type, asks. It never changes them for the whole site.
  *
  * Only the development fixture and sentences written for this file are used.
  */
@@ -39,21 +41,27 @@ const VOICE = 'sec_voic000001';
 const SERVICE = 'sec_serv000001';
 const ON_PAGE = `page:${HOME}`;
 const on = (id: string) => `section:${id}`;
+/** What is selected on the screen. null: nothing */
+type Scope = string | null;
+const whole = (scope: Scope): scope is 'site' | null => !scope || scope === 'site';
 
 const props = (d: Doc, id: string) =>
   d.pages.flatMap((p) => p.sections).find((s) => s.id === id)!.props as unknown as Props;
 
-async function run(doc: Doc, instruction: string, scope: string, ops: unknown[], loc: Loc) {
+/** `calls` counts the inferences that edit. Without a selection the search comes first, and returns the page */
+async function run(doc: Doc, instruction: string, scope: Scope, ops: unknown[], loc: Loc) {
   let calls = 0;
   const provider: InferenceProvider = {
     driver: 'scripted',
     model: 'scripted',
     revision: null,
     simulated: true,
-    async complete() {
-      calls++;
+    async complete(req) {
+      const search = req.schemaName === 'site_locate';
+      if (!search) calls++;
+      const targets = [whole(scope) ? (search ? ON_PAGE : 'site') : scope];
       return {
-        text: JSON.stringify({ status: 'ok', summary: 'ok', targets: [scope], ops }),
+        text: JSON.stringify({ status: 'ok', targets, ...(search ? {} : { summary: 'ok', ops }) }),
         usage: { inputTokens: 1, outputTokens: 1 },
         usageConfirmed: true,
         latencyMs: 0,
@@ -67,7 +75,7 @@ async function run(doc: Doc, instruction: string, scope: string, ops: unknown[],
       facts: [],
       doc,
       instruction,
-      scope: [scope],
+      scope: scope ? [scope] : null,
       contentLocale: loc,
       responseLocale: loc,
       maxTokens: 1000,
@@ -79,18 +87,18 @@ async function run(doc: Doc, instruction: string, scope: string, ops: unknown[],
   }
 }
 /** The right output is saved after one inference */
-async function accepts(doc: Doc, t: string, scope: string, right: unknown[], l: Loc) {
+async function accepts(doc: Doc, t: string, scope: Scope, right: unknown[], l: Loc) {
   expect(await run(doc, t, scope, right, l), `${scope} ${t}`).toEqual({ got: 'applied', calls: 1 });
 }
 /** Every wrong output is refused, also after the repair attempt */
-async function rejects(doc: Doc, t: string, scope: string, wrong: Output[], l: Loc) {
+async function rejects(doc: Doc, t: string, scope: Scope, wrong: Output[], l: Loc) {
   for (const [name, ops] of wrong)
     expect((await run(doc, t, scope, ops, l)).got, `${scope} ${t} <- ${name}`).toBe(
       'ai_out_of_scope',
     );
 }
 /** A question comes back before any inference, whatever the model would have said */
-async function asks(doc: Doc, t: string, scope: string, outputs: Output[], l: Loc) {
+async function asks(doc: Doc, t: string, scope: Scope, outputs: Output[], l: Loc) {
   for (const [, ops] of outputs)
     expect(await run(doc, t, scope, ops, l), `${scope} ${t}`).toEqual({
       got: 'needs_input',
@@ -154,13 +162,7 @@ const rich = (l: Loc): Doc => {
 
 type Decision = { reason: string; question: string } | { contract: EditContract };
 /** What runEditP1 decides before the inference that edits, in the same order. Without a selection the search returns the page */
-function decide(
-  doc: Doc,
-  t: string,
-  scope: string | null,
-  l: Loc,
-  read = editIntent(t, doc),
-): Decision {
+function decide(doc: Doc, t: string, scope: Scope, l: Loc, read = editIntent(t, doc)): Decision {
   const userScope = scope ? [scope] : null;
   const mismatch = selectionConflict(read, userScope, doc, l);
   if (mismatch) return mismatch;
@@ -169,7 +171,7 @@ function decide(
     : read;
   const both = conflictQuestion(intent, { focus: userScope ?? [], doc, responseLocale: l });
   if (both) return { reason: 'conflict', question: both };
-  const located = userScope ?? (intent.addPage ? ['pages'] : [ON_PAGE]);
+  const located = whole(scope) ? (intent.addPage ? ['pages'] : [ON_PAGE]) : [scope];
   const page = resolvePageFocus(intent, { userScope, focus: located, doc, responseLocale: l });
   if ('question' in page) return page;
   const input = { userScope, allowedPaths: null, focus: page.focus ?? located, doc };
@@ -198,6 +200,8 @@ describe('P1-C-007: a part that goes to a named place', () => {
         'チームの部品に項目を作って',
         'ボタンをフッターに付けて',
         'フッターにボタンがほしいです',
+        '私たちについてに、ボタンを追加して',
+        '「フッター」に、ボタンを入れて',
       ],
       en: [
         'Put a button in the "Footer" section',
@@ -214,6 +218,11 @@ describe('P1-C-007: a part that goes to a named place', () => {
         'There should be a button in the footer',
         'A button should be placed in the footer',
         'Have a button in the footer',
+        'In "Footer", add a button',
+        'In Footer, add a button',
+        'In About us, add a button',
+        'In About us, put an image',
+        'To Testimonials, add a button',
       ],
       ko: [
         '"푸터" 섹션에 버튼을 넣어 주세요',
@@ -224,6 +233,7 @@ describe('P1-C-007: a part that goes to a named place', () => {
         '버튼을 푸터에 놓아 주세요',
         '푸터에 버튼이 필요해요',
         '푸터에 버튼이 있으면 좋겠어요',
+        '회사 소개에, 버튼을 추가해 주세요',
       ],
     };
     for (const l of LANGS)
@@ -243,6 +253,7 @@ describe('P1-C-007: a part that goes to a named place', () => {
         'お客様の声へ項目を付けて',
         '項目をお客様の声に入れて',
         'お客様の声に項目が必要です',
+        'お客様の声に、項目を追加して',
       ],
       en: [
         'Put an item in the Testimonials section',
@@ -254,6 +265,8 @@ describe('P1-C-007: a part that goes to a named place', () => {
         'The testimonials section needs another item',
         'Could we have an item in the testimonials?',
         "I'd like to put an item in the testimonials",
+        'In Testimonials, add an item',
+        'In "Testimonials", put an item',
       ],
       ko: [
         '고객 후기에 항목을 넣어 주세요',
@@ -713,6 +726,9 @@ describe('P1-C-007: a part that goes to a named place', () => {
         'Add an item in line with our services',
         'Add an item to explain our services',
         'Put an item in quotation marks',
+        'In English, add an item',
+        'In addition, add an item',
+        'For now, add an item',
       ])
         await accepts(doc, t, on(FEAT), [into(doc, FEAT, item())], 'en');
     });
@@ -754,5 +770,315 @@ describe('P1-C-007: a part that goes to a named place', () => {
         await rejects(doc, t, ON_PAGE, [['an item of the features', [shorter(FEAT)]]], l);
       }
     });
+  });
+});
+
+describe('P1-C-008: the menu, the colors and the 3D scene belong to no section', () => {
+  const link = (label = 'NEW') => ({ id: 'nav_new0000001', label, pageId: CONT });
+  const menuItem = (d: Doc, label?: string) => ({
+    op: 'set_navigation',
+    items: [...d.navigation.items, link(label)],
+  });
+  const colors = { op: 'update_theme', changes: { colors: { background: '#dbeafe' } }, unset: [] };
+  const sceneOn = (d: Doc) => {
+    const scene = structuredClone(editFixtureDoc().pages.find((p) => p.id === HOME)!.scene!);
+    return {
+      op: 'set_scene',
+      pageId: HOME,
+      scene: { ...scene, id: `scn_new${d.pages.length}000001` },
+    };
+  };
+  /** Without a 3D scene on the page, so that one can be added */
+  const flat = (l: Loc): Doc => {
+    const d = rich(l);
+    delete d.pages.find((p) => p.id === HOME)!.scene;
+    return d;
+  };
+  const SITE_WIDE = (d: Doc): Output[] => [
+    ['an item in the menu', [menuItem(d)]],
+    ['the colors of the site', [colors]],
+    ['a 3D scene on the page', [sceneOn(d)]],
+  ];
+  const SCOPES: Scope[] = ['site', null, ON_PAGE];
+
+  const OWNERS: Record<Loc, string[]> = {
+    ja: [
+      'お客様の声の部品',
+      'お客様の声',
+      '「お客様の声」の部品',
+      '「お客様の声」',
+      '特長の部品',
+      '特長',
+      '私たちについての部品',
+    ],
+    en: [
+      'the testimonials section',
+      'the testimonials',
+      'Testimonials',
+      'the "Testimonials" section',
+      '"Testimonials"',
+      'the features section',
+      'the features',
+      'the about us section',
+    ],
+    ko: [
+      '고객 후기 섹션',
+      '고객 후기',
+      '"고객 후기" 섹션',
+      '"고객 후기"',
+      '특징 섹션',
+      '특징',
+      '회사 소개 섹션',
+    ],
+  };
+  /** The 3D scene of a page is shown at its main visual, so only the menu and the colors ask there */
+  const HERO_NAMES: Record<Loc, string[]> = {
+    ja: ['メインビジュアル', 'メインビジュアルの部品'],
+    en: ['the hero', 'the hero section'],
+    ko: ['히어로 섹션'],
+  };
+  const THINGS: Record<Loc, Record<'site' | 'scene', string[]>> = {
+    ja: {
+      site: ['メニュー', 'メニューの項目', 'ナビゲーションの項目', '色', '背景色'],
+      scene: ['3D', '3D演出'],
+    },
+    en: {
+      site: [
+        'a menu item',
+        'a navigation item',
+        'a new menu item',
+        'a color',
+        'a background color',
+      ],
+      scene: ['a 3D scene', '3D'],
+    },
+    ko: {
+      site: ['메뉴', '메뉴 항목', '내비게이션 항목', '색', '배경색'],
+      scene: ['3D', '3D 장면'],
+    },
+  };
+  const FORMS: Record<Loc, ((owner: string, thing: string) => string)[]> = {
+    ja: [
+      (o, t) => `${o}に${t}を追加して`,
+      (o, t) => `${o}に、${t}を追加してください`,
+      (o, t) => `${t}を${o}に追加して`,
+      (o, t) => `${o}へ${t}を足して`,
+      (o, t) => `${o}に${t}を入れて`,
+      (o, t) => `${o}に${t}を付けて`,
+      (o, t) => `${o}に${t}を設置して`,
+    ],
+    en: [
+      (o, t) => `Add ${t} to ${o}`,
+      (o, t) => `In ${o}, add ${t}`,
+      (o, t) => `Please insert ${t} into ${o}`,
+      (o, t) => `Put ${t} in ${o}`,
+      (o, t) => `Place ${t} in ${o}`,
+      (o, t) => `Include ${t} in ${o}`,
+      (o, t) => `Give ${o} ${t}`,
+    ],
+    ko: [
+      (o, t) => `${o}에 ${t}을 추가해 주세요`,
+      (o, t) => `${t}을 ${o}에 추가해 주세요`,
+      (o, t) => `${o}에 ${t}을 넣어 주세요`,
+      (o, t) => `${o}에 ${t}을 달아 주세요`,
+      (o, t) => `${o}에 ${t}을 만들어 주세요`,
+    ],
+  };
+  const rows = (l: Loc) =>
+    FORMS[l].flatMap((form) => [
+      ...OWNERS[l].flatMap((o) => [...THINGS[l].site, ...THINGS[l].scene].map((t) => form(o, t))),
+      ...HERO_NAMES[l].flatMap((o) => THINGS[l].site.map((t) => form(o, t))),
+    ]);
+
+  it.each(LANGS)('%s: whatever the section, the thing and the verb, it asks', (l) => {
+    const doc = flat(l);
+    const wrong = rows(l).flatMap((t) =>
+      [...SCOPES, on(VOICE)]
+        .filter((scope) => !asked(decide(doc, t, scope, l)))
+        .map((scope) => `${scope} ${t}`),
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(LANGS)('%s: the add verb says that it is not for one section', (l) => {
+    const doc = flat(l);
+    const [form] = FORMS[l];
+    for (const o of OWNERS[l])
+      for (const t of [...THINGS[l].site, ...THINGS[l].scene])
+        for (const scope of ['site', null]) {
+          const d = decide(doc, form!(o, t), scope, l);
+          expect(asked(d) && d.reason, `${scope} ${form!(o, t)}`).toBe('outside_named_section');
+        }
+  });
+
+  const SENTENCES: Record<Loc, string[]> = {
+    ja: [
+      'お客様の声の部品にメニューを追加して',
+      'お客様の声の部品に色を追加して',
+      'お客様の声の部品に3Dを追加して',
+      '特長にメニューの項目を入れて',
+      'お客様の声の背景色を青にして',
+      '特長の背景色を青にして',
+      '特長の部品の色を変えて',
+      '特長の部品で、背景色を青にして',
+    ],
+    en: [
+      'Add a menu item to the testimonials section',
+      'Add a color to the testimonials section',
+      'Add a 3D scene to the testimonials section',
+      'Put a menu item in the features section',
+      'Make the background color of the testimonials section blue',
+      'Change the background color of the features section to blue',
+      "Change the features section's color",
+      'In the features section, change the background color to blue',
+    ],
+    ko: [
+      '고객 후기 섹션에 메뉴를 추가해 주세요',
+      '고객 후기 섹션에 색을 추가해 주세요',
+      '고객 후기 섹션에 3D를 추가해 주세요',
+      '특징에 메뉴 항목을 넣어 주세요',
+      '고객 후기의 배경색을 파란색으로 바꿔 주세요',
+      '특징 섹션의 배경색을 파란색으로 바꿔 주세요',
+    ],
+  };
+  for (const l of LANGS)
+    for (const t of SENTENCES[l])
+      it(`${l}: "${t}"`, async () => {
+        const doc = flat(l);
+        for (const scope of SCOPES) await asks(doc, t, scope, SITE_WIDE(doc), l);
+      });
+
+  it('the question says what cannot go where', () => {
+    for (const [l, t, words] of [
+      [
+        'ja',
+        'お客様の声の部品にメニューを追加して',
+        ['メニュー', '「お客様の声」の部品', '追加できません'],
+      ],
+      ['ja', '特長に背景色を追加して', ['色', '特長', '追加できません']],
+      ['ja', '特長の背景色を青にして', ['色', '特長', '変えられません']],
+      [
+        'en',
+        'Add a 3D scene to the testimonials section',
+        ['3D', '"Testimonials"', "can't be added"],
+      ],
+      ['en', 'Change the features background color', ['color', 'features', "can't be changed"]],
+      [
+        'ko',
+        '고객 후기 섹션에 색을 추가해 주세요',
+        ['색', '"고객 후기" 섹션', '추가할 수 없습니다'],
+      ],
+      ['ko', '특징 배경색을 바꿔 주세요', ['색', '특징', '바꿀 수 없습니다']],
+    ] as const) {
+      const d = decide(flat(l), t, null, l);
+      expect(asked(d) && d.reason, t).toBe('outside_named_section');
+      for (const word of words) expect(asked(d) && d.question, t).toContain(word);
+    }
+  });
+
+  describe('controls', () => {
+    /** The right output is saved for the whole site and for nothing selected, and nothing else is */
+    const only = async (doc: Doc, l: Loc, t: string, right: unknown[], wrong: Output[]) => {
+      for (const scope of ['site', null]) {
+        await accepts(doc, t, scope, right, l);
+        await rejects(doc, t, scope, wrong, l);
+      }
+    };
+    const without = (d: Doc, name: string) => SITE_WIDE(d).filter(([n]) => !n.includes(name));
+
+    it.each([
+      ['ja', 'メニューに項目を追加して'],
+      ['ja', 'ヘッダーにメニューの項目を追加して'],
+      ['ja', 'サイトにメニューの項目を追加して'],
+      ['ja', 'お客様の声へのメニュー項目を追加して'],
+      ['en', 'Add a menu item'],
+      ['en', 'Add a menu item to the header'],
+      ['en', 'Add a menu item for the testimonials'],
+      ['en', 'Add a menu item for the features section'],
+      ['ko', '메뉴에 항목을 추가해 주세요'],
+      ['ko', '사이트에 메뉴 항목을 추가해 주세요'],
+    ] as const)('%s: "%s" adds one item to the menu', async (l, t) => {
+      const doc = flat(l);
+      await only(doc, l, t, [menuItem(doc)], without(doc, 'menu'));
+    });
+
+    it('quotation marks that are not the name of a section are the wording of the item', async () => {
+      const t = 'Add a menu item to "Products"';
+      await only(
+        flat('en'),
+        'en',
+        t,
+        [menuItem(flat('en'), 'Products')],
+        [['other words', [menuItem(flat('en'))]]],
+      );
+    });
+
+    it.each([
+      ['ja', '3Dを追加して'],
+      ['ja', 'ページに3D演出を追加して'],
+      ['ja', 'メインビジュアルに3Dを追加して'],
+      ['en', 'Add a 3D scene to the page'],
+      ['en', 'Add a 3D scene to the hero'],
+      ['ko', '히어로 섹션에 3D 장면을 추가해 주세요'],
+    ] as const)('%s: "%s" adds the 3D scene of the page', async (l, t) => {
+      const doc = flat(l);
+      await accepts(doc, t, ON_PAGE, [sceneOn(doc)], l);
+      await rejects(doc, t, ON_PAGE, without(doc, '3D'), l);
+    });
+
+    it.each([
+      ['ja', 'サイトの色を青にして'],
+      ['ja', '特長に合わせてサイトの色を変えて'],
+      ['ja', 'メインビジュアルの画像に合わせて、サイトの色を変えて'],
+      ['ja', '特長の部品はそのままで、サイトの色を変えて'],
+      ['en', 'Change the site colors so that the CTA stands out'],
+      ['en', 'Change the colors to match the hero'],
+      ['ko', '특징에 맞춰 사이트 색을 바꿔 주세요'],
+    ] as const)('%s: "%s" changes the colors of the site', async (l, t) => {
+      const doc = flat(l);
+      await only(doc, l, t, [colors], without(doc, 'colors'));
+    });
+
+    it('a part that only the page has, next to an item of the section: both are saved', async () => {
+      const doc = flat('ja');
+      const t = 'お客様の声に項目を追加して、サイトの色を青にして';
+      await only(
+        doc,
+        'ja',
+        t,
+        [into(doc, VOICE, item()), colors],
+        [['the item in another section', [into(doc, FEAT, item()), colors]]],
+      );
+    });
+
+    it('something that has no name still asks what it is', () => {
+      for (const [l, t] of [
+        ['ja', 'お客様の声の部品に飾りを追加して'],
+        ['en', 'Add more space to the testimonials section'],
+        ['en', 'Add more space to the "Testimonials" section'],
+        ['ko', '고객 후기 섹션에 장식을 추가해 주세요'],
+      ] as const) {
+        const d = decide(rich(l), t, null, l);
+        expect(asked(d) && d.reason, t).toBe('part_unresolved');
+      }
+    });
+  });
+
+  it.each([
+    ['ja', 'メニューによくある質問を追加して'],
+    ['ja', 'よくある質問をメニューに追加して'],
+    ['ja', 'メニューに特長の部品を追加して'],
+    ['ja', 'メニューに特長を載せて'],
+    ['en', 'Add the features section to the menu'],
+    ['en', 'Add an FAQ to the menu'],
+    ['en', 'Put the features in the menu'],
+    ['ko', '메뉴에 자주 묻는 질문을 추가해 주세요'],
+    ['ko', '특징을 메뉴에 넣어 주세요'],
+  ] as const)('%s: "%s" is an item of the menu, not a new section', async (l, t) => {
+    const doc = rich(l);
+    for (const scope of ['site', null]) {
+      await accepts(doc, t, scope, [menuItem(doc)], l);
+      await rejects(doc, t, scope, [['a new section', [newSection]]], l);
+    }
   });
 });
