@@ -24,14 +24,14 @@ export const STUDIO_SHOTS: Record<
   Record<UiLocale, [hash: string, width: number, height: number]>
 > = {
   phone: {
-    ja: ['05ab745cc412', 390, 740],
-    en: ['e16711156c62', 390, 740],
-    ko: ['3a3d7db1725d', 390, 740],
+    ja: ['dede8d73bbdf', 390, 740],
+    en: ['e32771bd1114', 390, 740],
+    ko: ['3831189aabda', 390, 740],
   },
   wide: {
-    ja: ['2e00d0a896c5', 1280, 800],
-    en: ['40f583d78958', 1280, 800],
-    ko: ['23f5d2e9e99d', 1280, 800],
+    ja: ['57f66005af56', 1280, 800],
+    en: ['a8e862fb5022', 1280, 800],
+    ko: ['7c48ee79b1e8', 1280, 800],
   },
 };
 
