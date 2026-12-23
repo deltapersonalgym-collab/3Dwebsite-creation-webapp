@@ -12,6 +12,7 @@ import {
   pageLang,
   sampleName,
   SAMPLES,
+  setsKanaWide,
 } from '@/site-renderer/fonts';
 import { useDoc, useStudio } from '../context';
 import { fontReady, samplesReady } from './font-ready';
@@ -106,6 +107,8 @@ export function FontField({
       style={{
         fontFamily: `${isWebFont(font) ? `'${sampleName(font)}', ` : ''}${deviceStack(font, lang)}`,
         fontWeight: weight,
+        // As tight as on the page
+        fontFeatureSettings: `'palt' ${setsKanaWide(font, headings ? 'headings' : 'text') ? 0 : 1}`,
       }}
     >
       {SAMPLES[lang]}
