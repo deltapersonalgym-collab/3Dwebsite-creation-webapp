@@ -250,10 +250,30 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
     expect((await fetchSite(`${publicBase}/`)).text).toBe(publicBefore);
 
     // 3D の変更の範囲は「全言語に反映／この言語のみ」を編集の前に示す
-    await studio.sceneForm();
+    const form = await studio.sceneForm();
     const scope = page.getByTestId('scene-scope');
     await expect(scope.getByRole('radio', { name: '全言語に反映' })).toBeChecked();
-    await expect(scope.getByRole('radio', { name: /この言語のみ/ })).toBeVisible();
+    // Only what can differ is there to change, and only this language changes
+    const place = form.getByRole('combobox', { name: /での置き方$/ });
+    await expect(place).toBeVisible();
+    await scope.getByRole('radio', { name: /この言語のみ/ }).click();
+    await expect(place).toHaveCount(0);
+    await form.getByRole('radio', { name: '暗室' }).click();
+    await expect(scope.getByText('この言語だけの設定があります')).toBeVisible();
+    await expect(studio.saveState).toHaveAttribute('data-state', 'saved');
+    type Lit = { pages: { scene: { lighting: { preset: string } } }[] };
+    const lit = async () => {
+      const doc = (await site.draft()).document as unknown as Lit & {
+        translations: { ko: Record<string, { v: unknown }> };
+      };
+      const key = Object.keys(doc.translations.ko).find((k) => k.endsWith('.lighting.preset'));
+      return [doc.pages[0]!.scene.lighting.preset, key && doc.translations.ko[key]!.v];
+    };
+    const shared = (before.pages[0] as unknown as Lit['pages'][number]).scene.lighting.preset;
+    await expect.poll(lit).toEqual([shared, 'noir']);
+    await scope.getByRole('button', { name: '全言語と同じに戻す' }).click();
+    await expect(scope.getByText('この言語だけの設定があります')).toHaveCount(0);
+    await expect.poll(lit).toEqual([shared, undefined]);
   });
 
   test('韓国語の入力（IME）：変換中は確定・自動保存しない。確定 → 保存 → 取り消し → 再読込', async ({

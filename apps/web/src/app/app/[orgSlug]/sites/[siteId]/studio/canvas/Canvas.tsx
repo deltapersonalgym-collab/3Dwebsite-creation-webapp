@@ -2,6 +2,7 @@
 
 import {
   applyOps,
+  deepEqual,
   localizeDocument,
   type EditOp,
   type HeroOverlay,
@@ -47,6 +48,7 @@ import { markKnown } from '../known';
 import { usePlaces } from '../places';
 import type { SceneTool, ToolHost, ToolMode } from '../scene/SceneTool';
 import { movesAnew, stepIndex, stepsOf } from '../scene-ops';
+import { ownPart } from '../translate';
 import { ElementBar, SceneBar, SectionBar, usePictureSwap } from './Bars';
 import {
   boxOf,
@@ -98,6 +100,49 @@ const typing = (el: EventTarget | null) =>
   (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(el.tagName));
 
 const SHOWN_FOR = 4000;
+/**
+ * The camera while changes to the 3D are for one language only. Such a language has the height and the
+ * distance to itself, and shares direction and position with all others, steps and phones included. Who
+ * pulls at what is shared is told so, instead of a picture that does not follow.
+ */
+function useOneLanguage() {
+  const t = useT();
+  const { translating, sceneScope, setSceneScope, lang, say } = useStudio();
+  const now = useRef({ t, on: false, setSceneScope, say });
+  now.current = { t, on: translating && sceneScope === 'lang', setSceneScope, say };
+  const left = useRef<'nothing' | 'some' | 'all'>('nothing');
+  const told = useRef(false);
+  useEffect(() => void (told.current = false), [sceneScope, lang]);
+  return useMemo(
+    () => ({
+      camera: (changes: Record<string, unknown>) => {
+        const own = now.current.on ? ownPart(changes) : changes;
+        left.current = !Object.keys(own).length
+          ? 'all'
+          : deepEqual(own, changes)
+            ? 'nothing'
+            : 'some';
+        return own;
+      },
+      explain: () => {
+        const { t: text, setSceneScope: choose, say: tell } = now.current;
+        const what = left.current;
+        left.current = 'nothing';
+        // Most drags also move sideways a little. Once is enough for those that did something
+        if (what === 'nothing' || (what === 'some' && told.current)) return;
+        told.current = true;
+        tell({
+          tone: 'info',
+          text: text('canvas.cameraShared'),
+          action: { label: text('inspector.scene.scopeAll'), run: () => choose('all') },
+        });
+      },
+      forget: () => void (left.current = 'nothing'),
+    }),
+    [],
+  );
+}
+
 /** The 3D stands still while someone works on it. A change to how it moves is shown for a moment. */
 function useMotionShown(working: boolean, page: Page): [boolean, () => void] {
   const before = useRef(page);
@@ -289,6 +334,7 @@ export function Canvas() {
   const tool = useRef<SceneTool | null>(null);
   const live = useRef({ s, page, mode });
   live.current = { s, page, mode };
+  const oneLanguage = useOneLanguage();
   const host = useMemo<ToolHost>(() => {
     const op = (changes: Record<string, unknown>): EditOp[] => [
       { op: 'update_scene', pageId: live.current.page.id, changes },
@@ -304,18 +350,26 @@ export function Canvas() {
       shown: () => sceneIn(false),
       step: () => stepIndex(sceneIn(true), live.current.s.step),
       device: () => live.current.s.device,
-      preview: (c) => void live.current.s.preview(c && op(c)),
+      camera: oneLanguage.camera,
+      preview: (c) => {
+        live.current.s.preview(c && op(c));
+        if (!c) oneLanguage.forget();
+      },
       commit: (c) => {
         live.current.s.commit(op(c));
         markKnown(live.current.s.selection?.kind === 'object' ? 'objectDrag' : 'cameraDrag');
+        oneLanguage.explain();
       },
-      type: (key, c) => void live.current.s.type(key, op(c)),
+      type: (key, c) => {
+        live.current.s.type(key, op(c));
+        oneLanguage.explain();
+      },
       cursor: (name) => {
         const stage = root.current?.querySelector<HTMLElement>('.site-scene__stage');
         if (stage) stage.style.cursor = name ?? '';
       },
     };
-  }, []);
+  }, [oneLanguage]);
   const objectId = selection?.kind === 'object' ? selection.objectId : null;
   const object = useRef(objectId);
   object.current = objectId;

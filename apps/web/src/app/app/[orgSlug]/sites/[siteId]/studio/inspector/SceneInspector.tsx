@@ -65,14 +65,21 @@ export function useSceneEdit() {
   };
 }
 
+/** Whether changes are for the language on the canvas alone. Then only what can differ is shown. */
+const useOneLanguage = () => {
+  const { translating, sceneScope } = useStudio();
+  return translating && sceneScope === 'lang';
+};
+
 export function SceneInspector({ scene }: { scene: Scene }) {
   const t = useT();
   const { canEdit } = useStudio();
   const edit = useSceneEdit();
+  const one = useOneLanguage();
   const story = scene.preset === 'scroll_explainer';
   return (
     <>
-      <Placement scene={scene} />
+      {!one && <Placement scene={scene} />}
       {story && <Steps scene={scene} />}
       <Camera scene={scene} />
       <Light scene={scene} />
@@ -81,17 +88,19 @@ export function SceneInspector({ scene }: { scene: Scene }) {
       {scene.preset === 'spatial_exhibit' && <Hotspots scene={scene} />}
       <Fold title={t('inspector.scene.still')}>
         <p className="vx-note">{t('inspector.scene.stillHint')}</p>
-        <AssetField
-          label={t('inspector.scene.poster')}
-          kind="image"
-          value={scene.fallbackImage}
-          disabled={!canEdit}
-          onChange={(ref) =>
-            edit('fallbackImage', ref ? { fallbackImage: ref } : {}, {
-              unset: ref ? undefined : ['fallbackImage'],
-            })
-          }
-        />
+        {!one && (
+          <AssetField
+            label={t('inspector.scene.poster')}
+            kind="image"
+            value={scene.fallbackImage}
+            disabled={!canEdit}
+            onChange={(ref) =>
+              edit('fallbackImage', ref ? { fallbackImage: ref } : {}, {
+                unset: ref ? undefined : ['fallbackImage'],
+              })
+            }
+          />
+        )}
         <TextField
           label={t('inspector.scene.alt')}
           hint={t('inspector.scene.altHint')}
@@ -197,6 +206,7 @@ function Placement({ scene }: { scene: Scene }) {
 function Camera({ scene }: { scene: Scene }) {
   const t = useT();
   const { canEdit, device, step } = useStudio();
+  const one = useOneLanguage();
   const edit = useSceneEdit();
   const index = stepIndex(scene, step);
   const view = cameraAt(scene, device, index);
@@ -209,63 +219,72 @@ function Camera({ scene }: { scene: Scene }) {
   const steps = stepsOf(scene);
   // In a story a phone shares the camera of every step, except for where the picture lands
   const story = steps.length > 0;
+  const own = !one || (!story && device !== 'mobile');
   return (
     <Group
       title={story ? t('inspector.scene.cameraOf', { n: index + 1 }) : t('inspector.group.camera')}
     >
-      <NumberField
-        label={t('inspector.scene.azimuth')}
-        min={-360}
-        max={360}
-        unit="°"
-        value={round1(view.azimuth)}
-        disabled={!canEdit}
-        onReset={story ? undefined : reset('azimuth')}
-        onChange={(azimuth, done) => set({ azimuth }, done)}
-      />
-      <NumberField
-        label={t('inspector.scene.elevation')}
-        min={-85}
-        max={85}
-        unit="°"
-        value={round1(view.elevation)}
-        disabled={!canEdit || sharesElevation(scene, device)}
-        hint={sharesElevation(scene, device) ? t('inspector.scene.elevationShared') : undefined}
-        onChange={(elevation, done) => set({ elevation }, done)}
-      />
-      <NumberField
-        label={t('inspector.scene.distance')}
-        min={0.3}
-        max={50}
-        step={0.1}
-        value={view.distance}
-        disabled={!canEdit}
-        onReset={story ? undefined : reset('distance')}
-        onChange={(distance, done) => set({ distance }, done)}
-      />
-      <VectorField
-        label={t('inspector.scene.shift')}
-        disabled={!canEdit}
-        onReset={reset('shift')}
-        axes={[
-          {
-            label: 'X',
-            value: view.shift[0],
-            min: -60,
-            max: 60,
-            unit: '%',
-            onChange: (x, done) => set({ shift: [x, view.shift[1]] }, done),
-          },
-          {
-            label: 'Y',
-            value: view.shift[1],
-            min: -60,
-            max: 60,
-            unit: '%',
-            onChange: (y, done) => set({ shift: [view.shift[0], y] }, done),
-          },
-        ]}
-      />
+      {!one && (
+        <NumberField
+          label={t('inspector.scene.azimuth')}
+          min={-360}
+          max={360}
+          unit="°"
+          value={round1(view.azimuth)}
+          disabled={!canEdit}
+          onReset={story ? undefined : reset('azimuth')}
+          onChange={(azimuth, done) => set({ azimuth }, done)}
+        />
+      )}
+      {own && (
+        <>
+          <NumberField
+            label={t('inspector.scene.elevation')}
+            min={-85}
+            max={85}
+            unit="°"
+            value={round1(view.elevation)}
+            disabled={!canEdit || sharesElevation(scene, device)}
+            hint={sharesElevation(scene, device) ? t('inspector.scene.elevationShared') : undefined}
+            onChange={(elevation, done) => set({ elevation }, done)}
+          />
+          <NumberField
+            label={t('inspector.scene.distance')}
+            min={0.3}
+            max={50}
+            step={0.1}
+            value={view.distance}
+            disabled={!canEdit}
+            onReset={story ? undefined : reset('distance')}
+            onChange={(distance, done) => set({ distance }, done)}
+          />
+        </>
+      )}
+      {!one && (
+        <VectorField
+          label={t('inspector.scene.shift')}
+          disabled={!canEdit}
+          onReset={reset('shift')}
+          axes={[
+            {
+              label: 'X',
+              value: view.shift[0],
+              min: -60,
+              max: 60,
+              unit: '%',
+              onChange: (x, done) => set({ shift: [x, view.shift[1]] }, done),
+            },
+            {
+              label: 'Y',
+              value: view.shift[1],
+              min: -60,
+              max: 60,
+              unit: '%',
+              onChange: (y, done) => set({ shift: [view.shift[0], y] }, done),
+            },
+          ]}
+        />
+      )}
       <SliderField
         label={t('inspector.scene.fov')}
         min={15}
@@ -286,6 +305,7 @@ function Light({ scene }: { scene: Scene }) {
   const t = useT();
   const { canEdit } = useStudio();
   const edit = useSceneEdit();
+  const one = useOneLanguage();
   const { preset, intensity, angle, follow } = scene.lighting;
   return (
     <Group title={t('inspector.group.light')}>
@@ -309,32 +329,36 @@ function Light({ scene }: { scene: Scene }) {
         disabled={!canEdit}
         onChange={(v, done) => edit('intensity', { lighting: { intensity: v } }, { done })}
       />
-      <SliderField
-        label={t('inspector.scene.lightAngle')}
-        min={-180}
-        max={180}
-        step={5}
-        unit="°"
-        value={angle}
-        placeholder={0}
-        disabled={!canEdit}
-        onReset={
-          angle === undefined
-            ? undefined
-            : () => void edit('lightAngle', {}, { unset: ['lighting.angle'] })
-        }
-        onChange={(v, done) => edit('lightAngle', { lighting: { angle: v } }, { done })}
-      />
-      <SwitchField
-        label={t('inspector.scene.lightFollow')}
-        value={!!follow}
-        disabled={!canEdit}
-        onChange={(on) =>
-          on
-            ? edit('lightFollow', { lighting: { follow: true } })
-            : edit('lightFollow', {}, { unset: ['lighting.follow'] })
-        }
-      />
+      {!one && (
+        <>
+          <SliderField
+            label={t('inspector.scene.lightAngle')}
+            min={-180}
+            max={180}
+            step={5}
+            unit="°"
+            value={angle}
+            placeholder={0}
+            disabled={!canEdit}
+            onReset={
+              angle === undefined
+                ? undefined
+                : () => void edit('lightAngle', {}, { unset: ['lighting.angle'] })
+            }
+            onChange={(v, done) => edit('lightAngle', { lighting: { angle: v } }, { done })}
+          />
+          <SwitchField
+            label={t('inspector.scene.lightFollow')}
+            value={!!follow}
+            disabled={!canEdit}
+            onChange={(on) =>
+              on
+                ? edit('lightFollow', { lighting: { follow: true } })
+                : edit('lightFollow', {}, { unset: ['lighting.follow'] })
+            }
+          />
+        </>
+      )}
     </Group>
   );
 }
@@ -344,6 +368,7 @@ function StageFields({ scene }: { scene: Scene }) {
   const { canEdit } = useStudio();
   const { source } = useDoc();
   const edit = useSceneEdit();
+  const one = useOneLanguage();
   const { color, transparent } = scene.background;
   // The same values the engine takes for what is left open (scene/stage.ts)
   const { floor = 'none', shadow = 'contact', backdrop = 'flat', glow, level } = scene.stage ?? {};
@@ -353,6 +378,16 @@ function StageFields({ scene }: { scene: Scene }) {
       value: v,
       label: t(`inspector.scene.${group}.${v}` as 'inspector.scene.floors.none'),
     }));
+  const background = !transparent && (
+    <ColorField
+      label={t('inspector.style.color')}
+      value={color}
+      palette={palette}
+      disabled={!canEdit}
+      onChange={(v, done) => edit('background', { background: { color: v } }, { done })}
+    />
+  );
+  if (one) return background && <Group title={t('inspector.group.stage')}>{background}</Group>;
   return (
     <Group title={t('inspector.group.stage')}>
       <SwitchField
@@ -365,15 +400,7 @@ function StageFields({ scene }: { scene: Scene }) {
             : edit('transparent', {}, { unset: ['background.transparent'] })
         }
       />
-      {!transparent && (
-        <ColorField
-          label={t('inspector.style.color')}
-          value={color}
-          palette={palette}
-          disabled={!canEdit}
-          onChange={(v, done) => edit('background', { background: { color: v } }, { done })}
-        />
-      )}
+      {background}
       <SelectField
         label={t('inspector.scene.backdrop')}
         value={backdrop}
@@ -432,8 +459,10 @@ function Motion({ scene }: { scene: Scene }) {
   const t = useT();
   const { canEdit } = useStudio();
   const edit = useSceneEdit();
+  const one = useOneLanguage();
   const { autoRotate, rotateSpeed, scrollLinked } = scene.motion;
   const story = scene.preset === 'scroll_explainer';
+  if (one && story && scene.display.desktop === 'story') return null;
   return (
     <Group title={t('inspector.group.motion')}>
       {story ? (
@@ -470,27 +499,31 @@ function Motion({ scene }: { scene: Scene }) {
           )}
         </>
       )}
-      <SwitchField
-        label={t('inspector.scene.phoneStill')}
-        value={!!scene.mobile?.disableMotion}
-        disabled={!canEdit}
-        onChange={(v) =>
-          v
-            ? edit('phoneStill', { mobile: { disableMotion: true } })
-            : edit('phoneStill', {}, { unset: ['mobile.disableMotion'] })
-        }
-      />
-      <SelectField
-        label={t('inspector.scene.phoneQuality')}
-        value={scene.mobile?.quality ?? 'medium'}
-        disabled={!canEdit}
-        options={(['low', 'medium', 'high'] as const).map((v) => ({
-          value: v,
-          label: t(`inspector.scene.quality.${v}`),
-        }))}
-        onChange={(quality) => edit('quality', { mobile: { quality } })}
-      />
-      <p className="vx-note">{t('inspector.scene.reducedMotion')}</p>
+      {!one && (
+        <>
+          <SwitchField
+            label={t('inspector.scene.phoneStill')}
+            value={!!scene.mobile?.disableMotion}
+            disabled={!canEdit}
+            onChange={(v) =>
+              v
+                ? edit('phoneStill', { mobile: { disableMotion: true } })
+                : edit('phoneStill', {}, { unset: ['mobile.disableMotion'] })
+            }
+          />
+          <SelectField
+            label={t('inspector.scene.phoneQuality')}
+            value={scene.mobile?.quality ?? 'medium'}
+            disabled={!canEdit}
+            options={(['low', 'medium', 'high'] as const).map((v) => ({
+              value: v,
+              label: t(`inspector.scene.quality.${v}`),
+            }))}
+            onChange={(quality) => edit('quality', { mobile: { quality } })}
+          />
+          <p className="vx-note">{t('inspector.scene.reducedMotion')}</p>
+        </>
+      )}
     </Group>
   );
 }
@@ -501,6 +534,7 @@ function Steps({ scene }: { scene: Scene }) {
   const t = useT();
   const labels = useLabels();
   const { canEdit, step, canvas, setStep } = useStudio();
+  const one = useOneLanguage();
   const { doc, page } = useDoc();
   const edit = useSceneEdit();
   const steps = stepsOf(scene);
@@ -534,7 +568,7 @@ function Steps({ scene }: { scene: Scene }) {
           </li>
         ))}
       </ol>
-      {canEdit && steps.length < MAX_STEPS && (
+      {canEdit && !one && steps.length < MAX_STEPS && (
         <button
           type="button"
           className="vx-addrow"
@@ -558,7 +592,7 @@ function Steps({ scene }: { scene: Scene }) {
         >
           <div className="vx-item__head">
             <span className="vx-item__name">{t('inspector.scene.stepOf', { n: index + 1 })}</span>
-            {canEdit && (
+            {canEdit && !one && (
               <>
                 <button
                   type="button"
@@ -610,27 +644,29 @@ function Steps({ scene }: { scene: Scene }) {
               )
             }
           />
-          <SelectField
-            label={t('inspector.scene.stepSection')}
-            hint={
-              scene.display.desktop === 'story' ? t('inspector.scene.stepSectionHint') : undefined
-            }
-            value={current.sectionId ?? ''}
-            disabled={!canEdit}
-            options={[
-              { value: '', label: t('common.none') },
-              ...page.sections.map((x) => ({ value: x.id, label: labels.section(x) })),
-            ]}
-            onChange={(id) =>
-              edit('steps', {
-                steps: steps.map(({ sectionId, ...x }) =>
-                  x.id === current.id
-                    ? { ...x, ...(id ? { sectionId: id } : {}) }
-                    : { ...x, ...(sectionId ? { sectionId } : {}) },
-                ),
-              })
-            }
-          />
+          {!one && (
+            <SelectField
+              label={t('inspector.scene.stepSection')}
+              hint={
+                scene.display.desktop === 'story' ? t('inspector.scene.stepSectionHint') : undefined
+              }
+              value={current.sectionId ?? ''}
+              disabled={!canEdit}
+              options={[
+                { value: '', label: t('common.none') },
+                ...page.sections.map((x) => ({ value: x.id, label: labels.section(x) })),
+              ]}
+              onChange={(id) =>
+                edit('steps', {
+                  steps: steps.map(({ sectionId, ...x }) =>
+                    x.id === current.id
+                      ? { ...x, ...(id ? { sectionId: id } : {}) }
+                      : { ...x, ...(sectionId ? { sectionId } : {}) },
+                  ),
+                })
+              }
+            />
+          )}
         </div>
       )}
     </Group>
@@ -646,6 +682,7 @@ function Hotspots({ scene }: { scene: Scene }) {
   const { canEdit } = useStudio();
   const { doc } = useDoc();
   const edit = useSceneEdit();
+  const one = useOneLanguage();
   const [open, setOpen] = useState<string | null>(null);
   const spots = scene.hotspots ?? [];
   const words = { ja: '見どころ', en: 'Point of interest', ko: '관람 포인트' }[defaultLang(doc)];
@@ -675,7 +712,7 @@ function Hotspots({ scene }: { scene: Scene }) {
                     {h.label}
                   </span>
                 </button>
-                {canEdit && (
+                {canEdit && !one && (
                   <button
                     type="button"
                     className="vx-iconbtn vx-iconbtn--s"
@@ -697,58 +734,65 @@ function Hotspots({ scene }: { scene: Scene }) {
                     disabled={!canEdit}
                     onChange={(label, done) => change(h.id, { label }, done)}
                   />
-                  <VectorField
-                    label={t('inspector.object.position')}
-                    disabled={!canEdit}
-                    axes={(['x', 'y', 'z'] as const).map((axis, k) => ({
-                      axis,
-                      label: axis.toUpperCase(),
-                      min: -100,
-                      max: 100,
-                      step: 0.05,
-                      value: h.position[k]!,
-                      onChange: (v, done) =>
-                        change(
-                          h.id,
-                          {
-                            position: h.position.map((p, i) =>
-                              i === k ? v : p,
-                            ) as Hotspot['position'],
-                          },
-                          done,
-                        ),
-                    }))}
-                  />
-                  <SwitchField
-                    label={t('inspector.scene.spotLink')}
-                    value={!!h.target}
-                    disabled={!canEdit}
-                    onChange={(on) =>
-                      save(
-                        spots.map(({ target, ...x }) => ({
-                          ...x,
-                          ...(x.id !== h.id
-                            ? target && { target }
-                            : on && {
-                                target: { type: 'page', pageId: doc.pages[0]!.id } as Cta['action'],
-                              }),
-                        })),
-                      )
-                    }
-                  />
-                  {h.target && (
-                    <LinkFields
-                      action={h.target}
-                      disabled={!canEdit}
-                      onChange={(target) => change(h.id, { target })}
-                    />
+                  {!one && (
+                    <>
+                      <VectorField
+                        label={t('inspector.object.position')}
+                        disabled={!canEdit}
+                        axes={(['x', 'y', 'z'] as const).map((axis, k) => ({
+                          axis,
+                          label: axis.toUpperCase(),
+                          min: -100,
+                          max: 100,
+                          step: 0.05,
+                          value: h.position[k]!,
+                          onChange: (v, done) =>
+                            change(
+                              h.id,
+                              {
+                                position: h.position.map((p, i) =>
+                                  i === k ? v : p,
+                                ) as Hotspot['position'],
+                              },
+                              done,
+                            ),
+                        }))}
+                      />
+                      <SwitchField
+                        label={t('inspector.scene.spotLink')}
+                        value={!!h.target}
+                        disabled={!canEdit}
+                        onChange={(on) =>
+                          save(
+                            spots.map(({ target, ...x }) => ({
+                              ...x,
+                              ...(x.id !== h.id
+                                ? target && { target }
+                                : on && {
+                                    target: {
+                                      type: 'page',
+                                      pageId: doc.pages[0]!.id,
+                                    } as Cta['action'],
+                                  }),
+                            })),
+                          )
+                        }
+                      />
+                      {h.target && (
+                        <LinkFields
+                          action={h.target}
+                          disabled={!canEdit}
+                          onChange={(target) => change(h.id, { target })}
+                        />
+                      )}
+                    </>
                   )}
                 </div>
               )}
             </li>
           ))}
         </ul>
-        {canEdit && spots.length < 30 && (
+        {canEdit && !one && spots.length < 30 && (
           <button
             type="button"
             className="vx-addrow"

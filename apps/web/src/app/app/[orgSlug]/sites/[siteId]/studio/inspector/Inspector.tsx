@@ -19,6 +19,7 @@ import {
 } from '../model';
 import { MenuButton, type MenuItem } from '@/components/Popover';
 import { useSectionMenu } from '../section-menu';
+import { ownSettings } from '../translate';
 import { ObjectInspector } from './ObjectInspector';
 import { PageInspector } from './PageInspector';
 import { PartAi } from './part-ai';
@@ -96,9 +97,7 @@ export function Inspector() {
         )}
       </header>
       <div className="vx-panel__body">
-        {s.translating && (selection?.kind === 'scene' || selection?.kind === 'object') && (
-          <SceneLanguages />
-        )}
+        {s.translating && selection?.kind === 'scene' && <SceneLanguages />}
         {body}
       </div>
       {s.canEdit && s.ai && <PartAi name={name.label} target={name.target} />}
@@ -106,10 +105,15 @@ export function Inspector() {
   );
 }
 
-/** The languages a change to the 3D is for, while a translation is on the canvas. */
+/**
+ * The languages a change to the 3D is for, while a translation is on the canvas. Objects have no such
+ * choice: they are the same in every language.
+ */
 function SceneLanguages() {
   const t = useT();
-  const { sceneScope, setSceneScope, canEdit } = useStudio();
+  const { sceneScope, setSceneScope, canEdit, commitSource, lang, pageId } = useStudio();
+  const { source } = useDoc();
+  const own = ownSettings(source, lang, pageId);
   return (
     <div className="vx-shared vx-shared--top" data-testid="scene-scope">
       <Segmented
@@ -124,6 +128,28 @@ function SceneLanguages() {
         ]}
         onChange={setSceneScope}
       />
+      {sceneScope === 'lang' && <p className="vx-shared__note">{t('inspector.scene.scopeNote')}</p>}
+      {own.length > 0 && (
+        <p className="vx-shared__own">
+          {t('inspector.scene.ownSettings')}
+          <button
+            type="button"
+            className="vx-textbtn"
+            disabled={!canEdit}
+            onClick={() =>
+              commitSource([
+                {
+                  op: 'set_translations',
+                  lang,
+                  entries: Object.fromEntries(own.map((key) => [key, null])),
+                },
+              ])
+            }
+          >
+            {t('inspector.scene.ownReset')}
+          </button>
+        </p>
+      )}
     </div>
   );
 }

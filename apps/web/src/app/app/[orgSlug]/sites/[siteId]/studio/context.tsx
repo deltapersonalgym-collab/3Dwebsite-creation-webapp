@@ -500,7 +500,18 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       if (!canEdit) return false;
       const r = route(ops);
       if (r.kind === 'invalid') {
-        say({ tone: 'error', text: t('canvas.save.invalidHere') });
+        say(
+          r.shared
+            ? {
+                tone: 'info',
+                text: t('canvas.save.sharedOnly'),
+                action: {
+                  label: t('inspector.scene.scopeAll'),
+                  run: () => setSceneScope('all'),
+                },
+              }
+            : { tone: 'error', text: t('canvas.save.invalidHere') },
+        );
         return false;
       }
       // Nothing to save: only what was shown meanwhile has to go

@@ -2146,6 +2146,15 @@ img.vx-siteicon {
   font-size: 11px;
   line-height: 1.6;
 }
+.vx-shared__own {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+  color: var(--vx-text-2);
+  font-size: 11px;
+}
 
 /* ---- lists of entries in the inspector ---- */
 .vx-listfield {

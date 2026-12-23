@@ -21,7 +21,9 @@ import {
 
 export type RouteResult =
   /** `both`: text goes to the translation, structure to every language, in one revision. */
-  { kind: 'base' | 'translation' | 'both'; ops: EditOp[] } | { kind: 'invalid'; message: string };
+  | { kind: 'base' | 'translation' | 'both'; ops: EditOp[] }
+  /** `shared`: the setting is the same in every language, so it cannot be changed for one. */
+  | { kind: 'invalid'; message: string; shared?: boolean };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -36,17 +38,32 @@ function leaves(obj: Obj, prefix = ''): { path: string; value: unknown }[] {
   return out;
 }
 
-/** The same changes with the values that `target` holds now. */
-function reread(changes: Obj, target: unknown): Obj {
+const nested = (list: { path: string; value: unknown }[]): Obj => {
   const out: Obj = {};
-  for (const { path, value } of leaves(changes)) {
+  for (const { path, value } of list) {
     const keys = path.split('.');
     let cur = out;
     for (const k of keys.slice(0, -1)) cur = (cur[k] ??= {}) as Obj;
-    cur[keys[keys.length - 1]!] = readAt(target, path) ?? value;
+    cur[keys[keys.length - 1]!] = value;
   }
   return out;
-}
+};
+
+/** The same changes with the values that `target` holds now. */
+const reread = (changes: Obj, target: unknown): Obj =>
+  nested(leaves(changes).map((l) => ({ ...l, value: readAt(target, l.path) ?? l.value })));
+
+const OWN = new Set<string>(SCENE_OVERRIDE_PATHS);
+
+/** The part of a change to the 3D that a language can have for itself. The rest is the same in all. */
+export const ownPart = (changes: Obj): Obj =>
+  nested(leaves(changes).filter((l) => OWN.has(l.path)));
+
+/** Which settings of the 3D a language has for itself, as the keys of its translation. */
+export const ownSettings = (doc: SiteDocument, lang: SiteLang, pageId: string): string[] =>
+  SCENE_OVERRIDE_PATHS.map((p) => `scene:${pageId}.${p}`).filter(
+    (key) => doc.translations?.[lang]?.[key],
+  );
 
 /**
  * Makes an edit safe to apply to the source document. Edits are written against the localized page
@@ -143,7 +160,8 @@ function takeApart(doc: SiteDocument, before: SiteDocument, after: SiteDocument)
  *   out in this language, or stand in this language alone.
  * - Structure (order, additions, removals, devices, destinations) goes to every language. The
  *   source text stays as it is.
- * - 3D settings changed "for this language only" become overrides of that language.
+ * - 3D settings changed "for this language only" become overrides of that language. What the 3D is made
+ *   of is structure whatever the scope says.
  */
 export function routeEdit(
   doc: SiteDocument,
@@ -152,8 +170,8 @@ export function routeEdit(
   sceneScope: 'all' | 'lang' = 'all',
 ): RouteResult {
   if (lang === defaultLang(doc)) return { kind: 'base', ops };
-  if (sceneScope === 'lang' && ops.every((o) => o.op === 'update_scene'))
-    return overrideScene(doc, lang, ops);
+  const own = sceneScope === 'lang' ? overrideScene(doc, lang, ops) : null;
+  if (own) return own;
   const before = localizeDocument(doc, lang);
   let after: SiteDocument;
   try {
@@ -211,25 +229,35 @@ function forget(doc: SiteDocument, keys: string[], except?: SiteLang): EditOp[] 
   });
 }
 
-function overrideScene(doc: SiteDocument, lang: SiteLang, ops: EditOp[]): RouteResult {
-  const entries: Record<string, TranslationEntry> = {};
+/** What the 3D is made of, and its words. These go where every other edit goes. */
+const CONTENT = /^(?:objects|model|steps|hotspots|alt)(?:\.|$)/;
+
+/** Settings of the 3D for one language. Null if the edit is about something else. */
+function overrideScene(doc: SiteDocument, lang: SiteLang, ops: EditOp[]): RouteResult | null {
+  const entries: Record<string, TranslationEntry | null> = {};
+  let shared: string | undefined;
+  let content: string | undefined;
   for (const o of ops) {
-    if (o.op !== 'update_scene') continue;
-    if (o.unset?.length) return { kind: 'invalid', message: o.unset[0]! };
-    for (const l of leaves(o.changes)) {
-      const key = `scene:${o.pageId}.${l.path}`;
-      // Only light, camera, motion and the background color can differ between languages
-      if (
-        !['string', 'number', 'boolean'].includes(typeof l.value) ||
-        checkTranslationWrite(doc, lang, key, l.value)
-      )
-        return { kind: 'invalid', message: l.path };
-      entries[key] = {
-        v: l.value as string | number | boolean,
-        s: 'approved',
-        h: sourceHash(readKey(doc, key)),
-      };
+    if (o.op !== 'update_scene') return null;
+    for (const { path, value } of [
+      ...leaves(o.changes),
+      ...(o.unset ?? []).map((path) => ({ path, value: undefined })),
+    ]) {
+      const key = `scene:${o.pageId}.${path}`;
+      if (CONTENT.test(path)) content = path;
+      else if (!OWN.has(path) || checkTranslationWrite(doc, lang, key, value)) shared = path;
+      else {
+        const all = readKey(doc, key);
+        // Back at the value of all languages, it follows them again
+        entries[key] = deepEqual(value, all)
+          ? null
+          : { v: value as string | number | boolean, s: 'approved', h: sourceHash(all) };
+      }
     }
   }
-  return { kind: 'translation', ops: [{ op: 'set_translations', lang, entries }] };
+  const own = Object.keys(entries).length > 0;
+  // Half for one language and half for all is nothing that anyone asked for
+  shared ??= own ? content : undefined;
+  if (shared) return { kind: 'invalid', message: shared, shared: true };
+  return own ? { kind: 'translation', ops: [{ op: 'set_translations', lang, entries }] } : null;
 }

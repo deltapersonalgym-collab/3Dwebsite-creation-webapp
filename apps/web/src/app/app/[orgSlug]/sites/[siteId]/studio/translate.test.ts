@@ -7,6 +7,7 @@ import {
   createStarterDocument,
   localizeDocument,
   newId,
+  SCENE_OVERRIDE_PATHS,
   sourceHash,
   translationStates,
   validateDocument,
@@ -19,8 +20,8 @@ import {
 import { describe, expect, it } from 'vitest';
 import { duplicatePageOps, duplicateSectionOps, menuEntryOps, swapCtaOps } from './doc-ops';
 import { fieldChanges, readPath, textFieldsOf } from './model';
-import { sceneAs } from './scene-ops';
-import { routeEdit } from './translate';
+import { cameraChanges, sceneAs } from './scene-ops';
+import { ownPart, ownSettings, routeEdit } from './translate';
 
 type Features = Extract<Section, { type: 'features' }>;
 
@@ -215,6 +216,103 @@ describe('edits on a translated page', () => {
         'lang',
       ),
     ).toMatchObject({ kind: 'invalid' });
+  });
+
+  describe('while changes to the 3D are for one language', () => {
+    const one = (doc: SiteDocument, changes: Record<string, unknown>, unset?: string[]) =>
+      routeEdit(
+        doc,
+        'en',
+        [{ op: 'update_scene', pageId: doc.pages[0]!.id, changes, ...(unset ? { unset } : {}) }],
+        'lang',
+      );
+    const sceneIn = (doc: SiteDocument, lang: SiteLang) =>
+      localizeDocument(doc, lang).pages[0]!.scene!;
+
+    it.each(SCENE_OVERRIDE_PATHS)('it can have %s to itself, and give it back', (path) => {
+      const { doc, pageId } = site();
+      const [group, key] = path.split('.') as [string, string];
+      const shared = readPath(doc.pages[0]!.scene, path);
+      const value =
+        typeof shared === 'number'
+          ? shared + 1
+          : typeof shared === 'boolean'
+            ? !shared
+            : path === 'lighting.preset'
+              ? 'noir'
+              : '#123456';
+      const next = run(
+        doc,
+        [{ op: 'update_scene', pageId, changes: { [group]: { [key]: value } } }],
+        'lang',
+      );
+      expect(next.kind).toBe('translation');
+      expect(readPath(sceneIn(next.doc, 'en'), path)).toBe(value);
+      expect(next.doc.pages).toEqual(doc.pages);
+      expect(ownSettings(next.doc, 'en', pageId)).toEqual([`scene:${pageId}.${path}`]);
+      // Moved back by hand, the language follows the others again
+      const back = run(
+        next.doc,
+        [{ op: 'update_scene', pageId, changes: { [group]: { [key]: shared } } }],
+        'lang',
+      );
+      expect(ownSettings(back.doc, 'en', pageId)).toEqual([]);
+    });
+
+    it.each([
+      ['a direction', { camera: { azimuth: 90 } }],
+      ['a place of the picture', { camera: { shift: [10, 0] } }],
+      ['the camera of phones', { mobile: { distance: 4 } }],
+      ['the angle of the light', { lighting: { angle: 30 } }],
+      ['the place on the page', { display: { desktop: 'banner' } }],
+      ['the ground', { stage: { floor: 'matte' } }],
+      ['a mix of both', { camera: { azimuth: 90, distance: 4 } }],
+    ])('says that %s is the same in all of them', (_name, changes) => {
+      expect(one(site().doc, changes)).toMatchObject({ kind: 'invalid', shared: true });
+    });
+    it('says the same about a setting that is taken away', () => {
+      expect(one(site().doc, {}, ['stage.level'])).toMatchObject({ kind: 'invalid', shared: true });
+    });
+
+    it('moves an object in every language, because objects are the same in all of them', () => {
+      const { doc, pageId } = site();
+      const cube = {
+        id: newId('object'),
+        source: { kind: 'catalog' as const, key: 'box' as const },
+        position: [0, 0, 0] as [number, number, number],
+        rotation: [0, 0, 0] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+      };
+      const start = applyOps(doc, [
+        { op: 'update_scene', pageId, changes: { objects: [cube] } },
+      ]).document;
+      const next = run(
+        start,
+        [
+          {
+            op: 'update_scene',
+            pageId,
+            changes: { objects: [{ ...cube, position: [1, 0, 0] }] },
+          },
+        ],
+        'lang',
+      );
+      expect(next.kind).toBe('base');
+      for (const lang of ['ja', 'en'] as const)
+        expect(sceneIn(next.doc, lang).objects![0]!.position).toEqual([1, 0, 0]);
+    });
+
+    it('keeps the words of the 3D in this language', () => {
+      const { doc, pageId } = site();
+      const next = run(
+        doc,
+        [{ op: 'update_scene', pageId, changes: { alt: 'A lamp that turns' } }],
+        'lang',
+      );
+      expect(next.kind).toBe('translation');
+      expect(sceneIn(next.doc, 'en').alt).toBe('A lamp that turns');
+      expect(sceneIn(next.doc, 'ja').alt).toBe(doc.pages[0]!.scene!.alt);
+    });
   });
 });
 
@@ -590,5 +688,21 @@ describe('words written on a translated page', () => {
         },
       ]),
     ).toEqual({ kind: 'translation', ops: [] });
+  });
+});
+
+describe('the camera that one language can have to itself', () => {
+  const { doc } = site();
+  const scene = doc.pages[0]!.scene!;
+  const orbit = { azimuth: 40, elevation: 20, distance: 5, shift: [5, 5] as [number, number] };
+  it('is its height and its distance', () => {
+    const own = ownPart(cameraChanges(scene, 'desktop', 0, orbit)) as { camera: object };
+    expect(Object.keys(own.camera).sort()).toEqual(['distance', 'height']);
+  });
+  it('is nothing on a phone and in a story', () => {
+    expect(ownPart(cameraChanges(scene, 'mobile', 0, orbit))).toEqual({});
+    const story = createScene('scroll_explainer', '製品', 'ja');
+    for (const device of ['desktop', 'mobile'] as const)
+      expect(ownPart(cameraChanges(story, device, 1, orbit))).toEqual({});
   });
 });

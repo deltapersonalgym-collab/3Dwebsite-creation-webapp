@@ -22,6 +22,7 @@ import {
   sharesElevation,
   transformAt,
   transformChanges,
+  type CameraView,
 } from '../scene-ops';
 
 export type ToolMode = 'move' | 'turn' | 'size';
@@ -35,6 +36,8 @@ export interface ToolHost {
   /** Step of the story that is on screen. */
   step(): number;
   device(): Device;
+  /** What may be changed of the camera. One language alone only has some of its settings to itself. */
+  camera(changes: Changes): Changes;
   /** Shows a change without saving it. Null takes it away. */
   preview(changes: Changes | null): void;
   commit(changes: Changes): void;
@@ -276,15 +279,17 @@ export class SceneTool {
     }
     const [scene, device, step] = [this.host.scene(), this.host.device(), this.host.step()];
     const view = cameraAt(scene, device, step);
-    if (drag.kind === 'shift')
-      this.show(cameraChanges(scene, device, step, { shift: this.shifted(view.shift, dx, dy) }));
+    if (drag.kind === 'shift') this.look(scene, { shift: this.shifted(view.shift, dx, dy) });
     else
-      this.show(
-        cameraChanges(scene, device, step, {
-          azimuth: view.azimuth - dx * 0.4,
-          ...(sharesElevation(scene, device) ? {} : { elevation: view.elevation + dy * 0.3 }),
-        }),
-      );
+      this.look(scene, {
+        azimuth: view.azimuth - dx * 0.4,
+        ...(sharesElevation(scene, device) ? {} : { elevation: view.elevation + dy * 0.3 }),
+      });
+  }
+
+  private look(scene: Scene, change: Partial<CameraView>) {
+    const { host } = this;
+    this.show(host.camera(cameraChanges(scene, host.device(), host.step(), change)));
   }
 
   /** Where the picture lies after it was pushed by so many pixels. */
@@ -299,13 +304,12 @@ export class SceneTool {
       this.cancel();
       this.drag = { kind: 'pinch', distance: this.engine.view().distance };
     }
-    const [scene, device, step] = [this.host.scene(), this.host.device(), this.host.step()];
-    this.show(
-      cameraChanges(scene, device, step, {
-        distance: this.drag.distance / spread,
-        shift: this.shifted(cameraAt(scene, device, step).shift, dx, dy),
-      }),
-    );
+    const scene = this.host.scene();
+    const { shift } = cameraAt(scene, this.host.device(), this.host.step());
+    this.look(scene, {
+      distance: this.drag.distance / spread,
+      shift: this.shifted(shift, dx, dy),
+    });
   }
 
   private turn({ hold, start }: Extract<Drag, { kind: 'ring' }>, p: ToolPointer) {
@@ -382,7 +386,9 @@ export class SceneTool {
     const distance = now * Math.exp(Math.max(-60, Math.min(60, deltaY)) * 0.004);
     this.host.type(
       `camera:${device}:${step}`,
-      cameraChanges(scene, device, step, { distance: Math.max(0.3, Math.min(50, distance)) }),
+      this.host.camera(
+        cameraChanges(scene, device, step, { distance: Math.max(0.3, Math.min(50, distance)) }),
+      ),
     );
   }
 
