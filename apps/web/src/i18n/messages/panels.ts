@@ -153,9 +153,10 @@ export const panels = defineMessages({
       tab: 'タブでの見え方',
       radius: '角の丸み',
       lock: '色・書体・ロゴ・アイコンを固定',
-      locked: '固定中です。解除するまで、編集でも提案でも変わりません。',
+      locked:
+        '固定中です。解除するまで、編集でも提案でも変わりません。セクションごとの背景と文字の色は、固定中も変えられます。',
       lockedAsk:
-        '色・書体・ロゴ・アイコンは固定されています。変えるには、所有者か管理者に固定の解除を頼んでください。',
+        '色・書体・ロゴ・アイコンは固定されています。変えるには、所有者か管理者に固定の解除を頼んでください。セクションごとの背景と文字の色は、このまま変えられます。',
     },
     ai: {
       edit: '部分修正',
@@ -370,8 +371,10 @@ export const panels = defineMessages({
       tab: 'How a tab looks',
       radius: 'Corner radius',
       lock: 'Lock colors, fonts, logo and icon',
-      locked: 'Locked. Neither edits nor suggestions can change them until they are unlocked.',
-      lockedAsk: 'Colors, fonts, logo and icon are locked. Ask an owner or admin to unlock them.',
+      locked:
+        'Locked. Neither edits nor suggestions can change them until they are unlocked. You can still set the background and text color of each section.',
+      lockedAsk:
+        'Colors, fonts, logo and icon are locked. Ask an owner or admin to unlock them. You can still set the background and text color of each section.',
     },
     ai: {
       edit: 'Edit a part',
@@ -585,9 +588,10 @@ export const panels = defineMessages({
       tab: '탭에서 보이는 모습',
       radius: '모서리 둥글기',
       lock: '색상·글꼴·로고·아이콘 고정',
-      locked: '고정되어 있습니다. 고정을 해제할 때까지 편집이나 제안으로 바뀌지 않습니다.',
+      locked:
+        '고정되어 있습니다. 고정을 해제할 때까지 편집이나 제안으로 바뀌지 않습니다. 섹션별 배경과 글자색은 고정 중에도 바꿀 수 있습니다.',
       lockedAsk:
-        '색상·글꼴·로고·아이콘이 고정되어 있습니다. 바꾸려면 소유자나 관리자에게 고정 해제를 요청해 주세요.',
+        '색상·글꼴·로고·아이콘이 고정되어 있습니다. 바꾸려면 소유자나 관리자에게 고정 해제를 요청해 주세요. 섹션별 배경과 글자색은 그대로 바꿀 수 있습니다.',
     },
     ai: {
       edit: '부분 수정',

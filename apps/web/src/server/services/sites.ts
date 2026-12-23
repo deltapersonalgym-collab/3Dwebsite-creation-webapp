@@ -389,7 +389,10 @@ interface CommitInput {
   undoOfRevisionId?: string;
 }
 
-/** ブランドとして固定する項目（色・書体・ロゴ・アイコン）。余白・角の丸みは固定しない */
+/**
+ * ブランドとして固定する項目（サイト全体の色・書体・ロゴ・アイコン）。余白・角の丸みは固定しない。
+ * セクションごとの背景と文字の色、3Dの色も、デザインの一部として、固定中も手でも AI でも変えられる
+ */
 export function brandOf(doc: SiteDocument) {
   return {
     colors: doc.theme.colors,

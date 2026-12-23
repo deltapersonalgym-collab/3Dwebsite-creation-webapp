@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { EditOp } from '@mirai/site-schema';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -423,15 +424,30 @@ describe('ブランドの固定（M09）', () => {
     });
     expect(radius.revision.number).toBe(beforeLock.number + 1);
 
+    // 固定するのはサイト全体の決まり。セクションごとの背景と文字の色は変えられる
+    const [home] = radius.document.pages;
+    const section = await applyEdit(editor, site.id, {
+      baseRevisionId: radius.revision.id,
+      ops: [
+        {
+          op: 'update_section',
+          pageId: home!.id,
+          sectionId: home!.sections[0]!.id,
+          changes: { style: { background: { kind: 'color', color: '#101418' }, color: '#ffffff' } },
+        },
+      ],
+    });
+    expect(section.document.theme).toEqual(radius.document.theme);
+
     // 固定前の版（色が違う）への復元・色の変更の取り消しも断る
     await expect(
-      restoreRevision(editor, site.id, base.id, { baseRevisionId: radius.revision.id }),
+      restoreRevision(editor, site.id, base.id, { baseRevisionId: section.revision.id }),
     ).rejects.toMatchObject({ status: 409, code: 'brand_locked' });
 
     // 解除すれば変えられる。固定・解除は監査履歴に残る
     await setBrandLock(owner.ctx, site.id, { locked: false });
     const changed = await applyEdit(editor, site.id, {
-      baseRevisionId: radius.revision.id,
+      baseRevisionId: section.revision.id,
       ops: [{ op: 'update_theme', changes: { colors: { primary: '#ff0000' } } }],
     });
     expect(changed.document.theme.colors.primary).toBe('#ff0000');
@@ -468,6 +484,14 @@ describe('ブランドの固定（M09）', () => {
       ops: [{ op: 'update_theme', changes: { spacing: 'airy' } }],
       removed: false,
     });
+    // セクションの色は、手での編集と同じく残す
+    const own: EditOp = {
+      op: 'update_section',
+      pageId: 'pg_home000001',
+      sectionId: 'sec_hero000001',
+      changes: { style: { color: '#ffffff' } },
+    };
+    expect(withoutBrandChanges([own])).toEqual({ ops: [own], removed: false });
   });
 });
 
