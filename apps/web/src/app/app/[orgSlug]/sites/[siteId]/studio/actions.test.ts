@@ -4,14 +4,18 @@ import {
   createScene,
   createSection,
   createStarterDocument,
+  localizeDocument,
+  sourceHash,
   type EditOp,
   type Scene,
   type SceneObject,
   type SiteDocument,
+  type SiteLang,
 } from '@mirai/site-schema';
 import { actionsFor, type Actions } from './actions';
-import type { Selection } from './model';
+import { readPath, type Selection } from './model';
 import { EditorStore, type EditorApi } from './store';
+import { routeEdit } from './translate';
 
 /**
  * Typing, arrow keys and sliders are saved after a pause. Whatever is done in that pause must not take
@@ -61,6 +65,38 @@ const objectOf = (doc: SiteDocument, id: string) =>
 let store: EditorStore;
 let act: Actions;
 let selection: Selection;
+let said: string[];
+
+/** The actions as the studio has them while it shows `lang`. */
+const actionsIn = (lang: SiteLang): Actions =>
+  actionsFor(
+    {
+      store,
+      pageId: page0.id,
+      openPage: () => {},
+      get selection() {
+        return selection;
+      },
+      select: (next) => void (selection = next),
+      insertAt: null,
+      setInsertAt: () => {},
+      lang,
+      translating: lang !== 'ja',
+      commit: (ops, summary) => {
+        const r = routeEdit(store.latest(), lang, ops);
+        return r.kind !== 'invalid' && store.commit(r.ops, summary);
+      },
+      commitSource: (ops, summary) => store.commit(ops, summary),
+      say: (n) => void said.push(n.text),
+      canvas: { current: null },
+      engine: { current: null },
+      device: 'desktop',
+      step: 0,
+    },
+    ((key: string) => key) as never,
+    { section: () => 'section' },
+  );
+
 beforeEach(() => {
   // Nothing has to reach a server here: what counts is the document on the screen
   const never = () => new Promise<never>(() => {});
@@ -79,27 +115,8 @@ beforeEach(() => {
   });
   selection = null;
   vi.stubGlobal('requestAnimationFrame', () => 0);
-  act = actionsFor(
-    {
-      store,
-      pageId: page0.id,
-      openPage: () => {},
-      get selection() {
-        return selection;
-      },
-      select: (next) => void (selection = next),
-      insertAt: null,
-      setInsertAt: () => {},
-      commitSource: (ops, summary) => store.commit(ops, summary),
-      say: () => {},
-      canvas: { current: null },
-      engine: { current: null },
-      device: 'desktop',
-      step: 0,
-    },
-    ((key: string) => key) as never,
-    { section: () => 'section' },
-  );
+  said = [];
+  act = actionsIn('ja');
 });
 
 const nudge = () =>
@@ -244,4 +261,57 @@ it('undoing afterwards takes back one step at a time', async () => {
   expect(objectOf(store.get().doc, 'obj_aaaaaaaa01').position[0]).toBe(0.25);
   await store.undo();
   expect(objectOf(store.get().doc, 'obj_aaaaaaaa01').position[0]).toBe(0);
+});
+
+describe('taking something away on a translated page', () => {
+  const gallery = sectionOf(doc0, 'gallery');
+  const caption = 'props.images[itm_aaaaaaaa01].caption';
+  const textIn = (lang: SiteLang, sectionId: string, path: string) =>
+    readPath(
+      localizeDocument(store.get().doc, lang).pages[0]!.sections.find((x) => x.id === sectionId),
+      path,
+    );
+  beforeEach(() => {
+    store.commit([
+      {
+        op: 'update_meta',
+        changes: { languages: (['en', 'ko'] as const).map((lang) => ({ lang, publish: true })) },
+      },
+      ...(['en', 'ko'] as const).map((lang) => ({
+        op: 'set_translations' as const,
+        lang,
+        entries: {
+          [`section:${gallery.id}.${caption}`]: {
+            v: `${lang} caption`,
+            s: 'approved' as const,
+            h: sourceHash('old'),
+          },
+          [`section:${features.id}.props.items[itm_first00001].title`]: {
+            v: `${lang} first`,
+            s: 'approved' as const,
+            h: sourceHash('first'),
+          },
+        },
+      })),
+    ]);
+  });
+
+  it('leaves words out of this language only', () => {
+    actionsIn('en').removeElement(gallery.id, caption, 'Caption');
+    expect(textIn('en', gallery.id, caption) || '').toBe('');
+    expect(textIn('ja', gallery.id, caption)).toBe('old');
+    expect(textIn('ko', gallery.id, caption)).toBe('ko caption');
+    expect(textIn('en', gallery.id, 'props.images[itm_aaaaaaaa01].alt')).toBe('one');
+    expect(said).toEqual(['canvas.removed']);
+  });
+
+  it('takes an entry out of every language, and says so', () => {
+    actionsIn('en').removeElement(features.id, 'props.items[itm_first00001].title', 'Feature');
+    for (const lang of ['ja', 'en', 'ko'] as const)
+      expect(textIn(lang, features.id, 'props.items[itm_first00001].title'), lang).toBeUndefined();
+    expect(textIn('ja', features.id, 'props.items[itm_second0001].title')).toBe('second');
+    expect(said).toEqual(['canvas.removedEverywhere']);
+    act.removeElement(features.id, 'props.heading', 'Heading');
+    expect(said.at(-1)).toBe('canvas.removed');
+  });
 });

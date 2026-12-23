@@ -1,12 +1,13 @@
 'use client';
 
-import { newId, type EditOp, type Page, type SiteDocument } from '@mirai/site-schema';
+import type { EditOp, Page, SiteDocument } from '@mirai/site-schema';
 import { useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 import { pageDescription, pageTitle } from '@/site-renderer/page-text';
 import { useDoc, useStudio } from '../context';
 import { Fold, Group, SelectField, SwitchField, TextField } from '../controls';
+import { menuEntryOps } from '../doc-ops';
 import { SLUG } from '../panels/AddPageForm';
 import { MenuButton } from '@/components/Popover';
 
@@ -141,7 +142,7 @@ function SearchPreview({ page }: { page: Page }) {
 /** The menu at the top of every page. */
 function Menu({ page }: { page: Page }) {
   const t = useT();
-  const { canEdit, commit, type, openPage } = useStudio();
+  const { canEdit, commit, commitSource, type, openPage, store, translating, say } = useStudio();
   const { doc } = useDoc();
   const [open, setOpen] = useState<string | null>(null);
   const items = doc.navigation.items;
@@ -174,13 +175,13 @@ function Menu({ page }: { page: Page }) {
         value={listed}
         disabled={!canEdit || (!listed && items.length >= MENU_MAX)}
         hint={!listed && items.length >= MENU_MAX ? t('inspector.page.menuFull') : undefined}
-        onChange={(on) =>
-          save(
-            on
-              ? [...items, { id: newId('nav'), label: page.title.slice(0, 200), pageId: page.id }]
-              : items.filter((n) => n.pageId !== page.id),
-          )
-        }
+        onChange={(on) => {
+          if (!on) return void save(items.filter((n) => n.pageId !== page.id));
+          // Worked out from the source, so that each language gets the title it has for the page
+          const ops = menuEntryOps(store.latest(), page.id);
+          if (ops && commitSource(ops) && translating)
+            say({ tone: 'info', text: t('canvas.save.shared') });
+        }}
       />
       <div className="vx-listfield" role="group" aria-label={t('inspector.page.menuItems')}>
         <ul>

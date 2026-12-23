@@ -503,6 +503,8 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
         say({ tone: 'error', text: t('canvas.save.invalidHere') });
         return false;
       }
+      // Nothing to save: only what was shown meanwhile has to go
+      if (!r.ops.length) return store.preview(null);
       const ok = store.commit(r.ops, summary);
       if (ok && translating && r.kind === 'base')
         say({ tone: 'info', text: t('canvas.save.shared') });
@@ -519,7 +521,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       if (!canEdit) return false;
       if (!ops) return store.preview(null);
       const r = route(ops);
-      return r.kind !== 'invalid' && store.preview(r.ops);
+      return r.kind !== 'invalid' && store.preview(r.ops.length ? r.ops : null);
     },
     [canEdit, store, route],
   );
@@ -527,7 +529,10 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     (key: string, ops: EditOp[], o: { summary?: string; done?: boolean } = {}) => {
       if (!canEdit) return false;
       const r = route(ops, key);
-      const ok = r.kind !== 'invalid' && store.type(key, r.ops, o.summary);
+      if (r.kind === 'invalid') return false;
+      // Typed back to what it was
+      if (!r.ops.length) store.cancel();
+      const ok = !r.ops.length || store.type(key, r.ops, o.summary);
       if (o.done) store.finish();
       return ok;
     },

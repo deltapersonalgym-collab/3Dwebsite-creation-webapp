@@ -1,6 +1,7 @@
 import {
   applyOps,
   checkTranslationWrite,
+  clone,
   defaultLang,
   deepEqual,
   localizeDocument,
@@ -9,8 +10,8 @@ import {
   SCENE_OVERRIDE_PATHS,
   siteLangs,
   sourceHash,
-  translationEntriesFromEdit,
-  withSourceText,
+  textPlaces,
+  writeText,
   type EditOp,
   type Scene,
   type SiteDocument,
@@ -49,23 +50,33 @@ function reread(changes: Obj, target: unknown): Obj {
 
 /**
  * Makes an edit safe to apply to the source document. Edits are written against the localized page
- * on screen, so a value that replaces a whole list also carries the translated text of that list.
+ * on screen, so a value that replaces a whole list also carries the translated text of that list, and
+ * a text that is taken away may be one that the source keeps.
  */
 function onSource(op: EditOp, source: SiteDocument, scene: (s: Scene) => Scene): EditOp {
   const page = 'pageId' in op ? source.pages.find((p) => p.id === op.pageId) : undefined;
+  const from = <T extends { changes: Obj; unset?: string[] }>(o: T, target: unknown): T => {
+    const { unset, ...rest } = o;
+    const gone = unset?.filter((path) => readAt(target, path) === undefined);
+    return {
+      ...rest,
+      changes: reread(o.changes, target),
+      ...(gone?.length ? { unset: gone } : {}),
+    } as T;
+  };
   switch (op.op) {
     case 'update_meta':
-      return { ...op, changes: reread(op.changes, source.meta) };
+      return from(op, source.meta);
     case 'set_navigation':
       return { ...op, items: source.navigation.items };
     case 'update_page':
-      return page ? { ...op, changes: reread(op.changes, page) } : op;
+      return page ? from(op, page) : op;
     case 'update_section': {
       const section = page?.sections.find((s) => s.id === op.sectionId);
-      return section ? { ...op, changes: reread(op.changes, section) } : op;
+      return section ? from(op, section) : op;
     }
     case 'update_scene':
-      return page?.scene ? { ...op, changes: reread(op.changes, page.scene) } : op;
+      return page?.scene ? from(op, page.scene) : op;
     case 'set_scene':
       return op.scene && page?.scene?.id === op.scene.id ? { ...op, scene: scene(page.scene) } : op;
     default:
@@ -73,9 +84,63 @@ function onSource(op: EditOp, source: SiteDocument, scene: (s: Scene) => Scene):
   }
 }
 
+const words = (v: unknown) => (typeof v === 'string' && v.trim() ? v : '');
+const listed = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0;
+
+/**
+ * Takes an edit of a translated page apart: what was written in this language, and what the source
+ * looks like afterwards. Both sides hold the same elements, so a text belongs to the language unless
+ * its element is new. An empty text is one that this language leaves out.
+ */
+function takeApart(doc: SiteDocument, before: SiteDocument, after: SiteDocument) {
+  const own = new Map(textPlaces(doc).map((p) => [p.key, p.value]));
+  const shown = new Map(textPlaces(before).map((p) => [p.key, p.value]));
+  const entries: Record<string, TranslationEntry | null> = {};
+  /** Texts of this language alone. The source has to have an empty place for them. */
+  const alone = new Set<string>();
+  const note = (key: string, v: string | string[]) => {
+    entries[key] = { v, s: 'approved', h: sourceHash(own.get(key) ?? '') };
+  };
+  for (const { key, kind, value } of textPlaces(after)) {
+    if (!shown.has(key)) continue;
+    const was = shown.get(key);
+    if (kind === 'list') {
+      if (listed(was) && listed(value) && !deepEqual(was, value)) note(key, value);
+      continue;
+    }
+    if (words(value) === words(was)) continue;
+    // Without a text in the source there is nothing to leave out
+    if (!words(value) && !words(own.get(key))) entries[key] = null;
+    else note(key, words(value));
+    if (words(value) && own.get(key) === undefined) alone.add(key);
+  }
+  /** The document with the texts of the source. Texts of new elements stay, every language has them. */
+  const asSource = (d: SiteDocument, open?: Set<string>) => {
+    const out = clone(d);
+    delete out.translations;
+    for (const { key, kind, value } of textPlaces(out)) {
+      if (!own.has(key)) continue;
+      const text = own.get(key) as string | string[] | undefined;
+      // The choices of a field come and go with its type
+      if (kind === 'list' && !(listed(text) && value !== undefined)) continue;
+      writeText(out, key, text ?? (open?.has(key) ? '' : undefined));
+    }
+    for (const page of out.pages) if (page.seo && !Object.keys(page.seo).length) delete page.seo;
+    return out;
+  };
+  return {
+    entries,
+    alone,
+    source: asSource(after, alone),
+    /** Something other than words changed. */
+    structure: !deepEqual(asSource(before), asSource(after)),
+  };
+}
+
 /**
  * Decides where an edit made on a translated page goes.
- * - Text goes to the translation (written by a person, so it counts as approved).
+ * - Text goes to the translation (written by a person, so it counts as approved). A text can be left
+ *   out in this language, or stand in this language alone.
  * - Structure (order, additions, removals, devices, destinations) goes to every language. The
  *   source text stays as it is.
  * - 3D settings changed "for this language only" become overrides of that language.
@@ -96,13 +161,12 @@ export function routeEdit(
   } catch (e) {
     return { kind: 'invalid', message: e instanceof Error ? e.message : String(e) };
   }
-  const { entries, outside } = translationEntriesFromEdit(doc, lang, before, after, 'approved');
+  const { entries, alone, source, structure } = takeApart(doc, before, after);
   const text: EditOp[] = Object.keys(entries).length
     ? [{ op: 'set_translations', lang, entries }]
     : [];
-  if (text.length && !outside.length) return { kind: 'translation', ops: text };
+  if (!structure && !alone.size) return { kind: 'translation', ops: text };
 
-  const source = withSourceText(doc, after);
   // A replaced scene keeps the settings of the source where this language only shows its own
   const sourceScene = (s: Scene): Scene => {
     const page = doc.pages.find((p) => p.scene?.id === s.id);
@@ -117,25 +181,30 @@ export function routeEdit(
     return out;
   };
   const base = ops.map((op) => onSource(op, source, sourceScene));
+  if (!structure)
+    // The source gets nothing but the empty places. What another language still holds there from a
+    // text the source once had must not come back with them
+    return { kind: 'translation', ops: [...base, ...forget(doc, [...alone], lang), ...text] };
+  // Settings changed for every language replace the ones that single languages had of their own
+  const settings = ops.flatMap((o) =>
+    o.op === 'update_scene' ? leaves(o.changes).map((l) => `scene:${o.pageId}.${l.path}`) : [],
+  );
   return {
     kind: text.length ? 'both' : 'base',
-    ops: [...base, ...text, ...clearOverrides(doc, ops)],
+    ops: [...base, ...forget(doc, [...alone], lang), ...text, ...forget(doc, settings)],
   };
 }
 
-/** Settings changed for every language replace the ones that single languages had of their own. */
-function clearOverrides(doc: SiteDocument, ops: EditOp[]): EditOp[] {
-  const paths = ops.flatMap((o) =>
-    o.op === 'update_scene' ? leaves(o.changes).map((l) => `scene:${o.pageId}.${l.path}`) : [],
-  );
+/** Takes entries away in every language, or in every one but `except`. */
+function forget(doc: SiteDocument, keys: string[], except?: SiteLang): EditOp[] {
   return siteLangs(doc).flatMap((lang) => {
-    const keys = paths.filter((k) => doc.translations?.[lang]?.[k]);
-    return keys.length
+    const held = lang === except ? [] : keys.filter((k) => doc.translations?.[lang]?.[k]);
+    return held.length
       ? [
           {
             op: 'set_translations' as const,
             lang,
-            entries: Object.fromEntries(keys.map((k) => [k, null])),
+            entries: Object.fromEntries(held.map((k) => [k, null])),
           },
         ]
       : [];

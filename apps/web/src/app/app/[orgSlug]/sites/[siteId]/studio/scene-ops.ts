@@ -1,4 +1,13 @@
-import { openingOf, type ObjectTransform, type Scene, type StepPose } from '@mirai/site-schema';
+import {
+  createScene,
+  defaultLang,
+  openingOf,
+  type ObjectTransform,
+  type Scene,
+  type ScenePreset,
+  type SiteDocument,
+  type StepPose,
+} from '@mirai/site-schema';
 import type { Device } from './model';
 
 /**
@@ -349,4 +358,31 @@ export function movesAnew(before: Scene, after: Scene): boolean {
   const was = motionsOf(before);
   const objects = (after.objects ?? []).filter((o) => before.objects?.some((b) => b.id === o.id));
   return [...motionsOf({ ...after, objects })].some(([id, how]) => was.get(id) !== how);
+}
+
+/**
+ * The scene of a page as another kind. Everything that was built stays, and only what the new kind
+ * cannot do without comes along. It is worked out from the source, because the words and the settings
+ * of a translation would otherwise become those of every language.
+ */
+export function sceneAs(doc: SiteDocument, pageId: string, preset: ScenePreset): Scene | null {
+  const page = doc.pages.find((p) => p.id === pageId);
+  const scene = page?.scene;
+  if (!page || !scene) return null;
+  const fresh = createScene(preset, page.title, defaultLang(doc));
+  const { desktop } = scene.display;
+  return {
+    ...scene,
+    preset,
+    motion: { ...scene.motion, ...fresh.motion },
+    display: {
+      ...scene.display,
+      desktop:
+        preset === 'scroll_explainer' ? 'banner' : desktop === 'story' ? 'backdrop' : desktop,
+    },
+    ...(preset === 'scroll_explainer' && !scene.steps?.length ? { steps: fresh.steps } : {}),
+    ...(preset === 'spatial_exhibit' && !scene.hotspots?.length
+      ? { hotspots: fresh.hotspots }
+      : {}),
+  };
 }

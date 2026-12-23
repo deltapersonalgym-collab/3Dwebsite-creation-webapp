@@ -1,17 +1,25 @@
 import {
   applyOps,
+  createExtensionBlockSection,
+  createPage,
   createScene,
   createSection,
   createStarterDocument,
   localizeDocument,
   newId,
   sourceHash,
+  translationStates,
+  validateDocument,
+  type BasicSectionType,
   type EditOp,
   type Section,
   type SiteDocument,
+  type SiteLang,
 } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
-import { duplicatePageOps, duplicateSectionOps, swapCtaOps } from './doc-ops';
+import { duplicatePageOps, duplicateSectionOps, menuEntryOps, swapCtaOps } from './doc-ops';
+import { fieldChanges, readPath, textFieldsOf } from './model';
+import { sceneAs } from './scene-ops';
 import { routeEdit } from './translate';
 
 type Features = Extract<Section, { type: 'features' }>;
@@ -73,7 +81,7 @@ function site() {
 const run = (doc: SiteDocument, ops: EditOp[], scope: 'all' | 'lang' = 'all') => {
   const r = routeEdit(doc, 'en', ops, scope);
   if (r.kind === 'invalid') throw new Error(r.message);
-  return { kind: r.kind, doc: applyOps(doc, r.ops).document };
+  return { kind: r.kind, doc: r.ops.length ? applyOps(doc, r.ops).document : doc };
 };
 const titles = (doc: SiteDocument, id: string) =>
   (doc.pages[0]!.sections.find((s) => s.id === id) as Features).props.items.map((i) => i.title);
@@ -211,6 +219,83 @@ describe('edits on a translated page', () => {
 });
 
 describe('edits of the source together with its translations', () => {
+  it('puts a page into the menu under the title of each language', () => {
+    const { doc, pageId } = site();
+    const about = createPage({ title: '会社', slug: 'about', kind: 'about' });
+    const title = (v: string, h: string) => ({ v, s: 'approved' as const, h: sourceHash(h) });
+    const with2 = applyOps(doc, [
+      { op: 'add_page', page: about },
+      {
+        op: 'set_translations',
+        lang: 'en',
+        entries: { [`page:${about.id}.title`]: title('Company', '会社') },
+      },
+    ]).document;
+    const next = applyOps(with2, menuEntryOps(with2, about.id)!).document;
+    const menu = (lang: SiteLang) =>
+      localizeDocument(next, lang).navigation.items.map((n) => n.label);
+    expect(menu('ja')).toEqual([...doc.navigation.items.map((n) => n.label), '会社']);
+    expect(menu('en').at(-1)).toBe('Company');
+    expect(translationStates(next, 'en').find((x) => x.source === '会社')?.state).toBe('approved');
+    // Without a translated title the entry waits for one, like any other new text
+    const plain = applyOps(doc, menuEntryOps(doc, pageId)!).document;
+    expect(plain.navigation.items.at(-1)!.label).toBe(doc.pages[0]!.title);
+    expect(plain.translations).toEqual(doc.translations);
+    expect(menuEntryOps(doc, 'pg_nowhere001')).toBeNull();
+  });
+
+  it('makes another kind of 3D without touching the words and settings of any language', () => {
+    const { doc, pageId } = site();
+    const scene = {
+      ...createScene('scroll_explainer', '製品', 'ja'),
+      hotspots: [{ id: newId('item'), label: '見どころ', position: [0, 0, 0] as [0, 0, 0] }],
+    };
+    const words = {
+      [`scene:${pageId}.alt`]: 'The product in 3D',
+      [`scene:${pageId}.steps[${scene.steps![0]!.id}].caption`]: 'Overview',
+      [`scene:${pageId}.hotspots[${scene.hotspots[0]!.id}].label`]: 'Highlight',
+      [`scene:${pageId}.camera.fov`]: 52,
+    };
+    const start = applyOps(doc, [
+      { op: 'set_scene', pageId, scene },
+      {
+        op: 'set_translations',
+        lang: 'en',
+        entries: Object.fromEntries(
+          Object.entries(words).map(([k, v]) => [
+            k,
+            { v, s: 'approved' as const, h: sourceHash('') },
+          ]),
+        ),
+      },
+    ]).document;
+    for (const preset of ['product_turntable', 'spatial_exhibit', 'scroll_explainer'] as const) {
+      const next = applyOps(start, [
+        { op: 'set_scene', pageId, scene: sceneAs(start, pageId, preset) },
+      ]).document;
+      const now = next.pages[0]!.scene!;
+      expect(now.preset).toBe(preset);
+      expect(now.alt).toBe(scene.alt);
+      expect(now.steps).toEqual(scene.steps);
+      expect(now.hotspots).toEqual(scene.hotspots);
+      expect(now.camera).toEqual(scene.camera);
+      expect(next.translations).toEqual(start.translations);
+      expect(validateDocument(next)).toMatchObject({ ok: true });
+    }
+    // What the new kind needs is written in the language of the site
+    const bare = sceneAs(doc, pageId, 'scroll_explainer')!;
+    expect(bare.steps!.map((x) => x.caption)).toEqual(
+      createScene('scroll_explainer', '製品', 'ja').steps!.map((x) => x.caption),
+    );
+    expect(
+      sceneAs(
+        applyOps(doc, [{ op: 'set_scene', pageId, scene: null }]).document,
+        pageId,
+        'spatial_exhibit',
+      ),
+    ).toBeNull();
+  });
+
   it('swaps both buttons in every language', () => {
     const { doc, pageId, heroId } = site();
     const next = applyOps(doc, swapCtaOps(doc, pageId, heroId)!).document;
@@ -243,5 +328,267 @@ describe('edits of the source together with its translations', () => {
     expect(page.scene!.id).not.toBe(doc.pages[0]!.scene!.id);
     const again = applyOps(next, duplicatePageOps(next, pageId, (n) => n)!.ops).document;
     expect(again.pages.map((p) => p.slug)).toContain('home-copy-2');
+  });
+});
+
+/* ---- the words of one language ---- */
+
+const image = { assetId: '00000000-0000-4000-8000-000000000001' };
+const button = { label: 'x', action: { type: 'tel' as const, number: '03-0000-0000' } };
+/** Every kind of section with every text it can have. */
+const PROPS: Record<BasicSectionType, Record<string, unknown>> = {
+  hero: {
+    eyebrow: 'x',
+    subheading: 'x',
+    primaryCta: button,
+    secondaryCta: button,
+    overlays: [{ id: newId('item'), text: 'x', tone: 'note', box: { x: 10, y: 10, w: 30 } }],
+  },
+  text: { heading: 'x', body: 'x' },
+  features: {
+    heading: 'x',
+    items: [
+      { id: newId('item'), title: 'x', body: 'x' },
+      { id: newId('item'), title: 'x', body: 'x' },
+    ],
+  },
+  specs: { heading: 'x', rows: [{ id: newId('item'), label: 'x', value: 'x' }], note: 'x' },
+  gallery: {
+    heading: 'x',
+    images: [
+      { id: newId('item'), asset: image, alt: 'x', caption: 'x' },
+      { id: newId('item'), asset: image, alt: 'x', caption: 'x' },
+    ],
+  },
+  cases: { heading: 'x', items: [{ id: newId('item'), title: 'x', summary: 'x' }] },
+  cta: { heading: 'x', body: 'x', secondary: button },
+  contact_form: { heading: 'x', body: 'x' },
+  faq: { heading: 'x', items: [{ id: newId('item'), question: 'x', answer: 'x' }] },
+};
+const SECTIONS: Section[] = [
+  ...(Object.keys(PROPS) as BasicSectionType[]).map((type) => {
+    const section = createSection(type, 'ja');
+    Object.assign(section.props, structuredClone(PROPS[type]));
+    return section;
+  }),
+  createExtensionBlockSection({ extensionId: 'jp.example.map', blockId: 'map', name: 'x' }),
+];
+const PAGE = createPage({ title: 'x', slug: 'all', kind: 'custom' });
+
+/** A page with every kind of section. Each text says where it stands and in which language. */
+function everything() {
+  const start = createStarterDocument({ name: '青葉製作所' });
+  const page = {
+    ...PAGE,
+    description: 'x',
+    seo: { title: 'x', description: 'x' },
+    sections: structuredClone(SECTIONS),
+  };
+  for (const section of page.sections)
+    for (const f of textFieldsOf(section)) write(section, f.path, `ja ${f.path}`);
+  const texts = (lang: SiteLang) =>
+    Object.fromEntries(
+      page.sections.flatMap((section) =>
+        textFieldsOf(section).map((f) => [
+          `section:${section.id}.${f.path}`,
+          { v: `${lang} ${f.path}`, s: 'approved' as const, h: sourceHash(`ja ${f.path}`) },
+        ]),
+      ),
+    );
+  const doc = applyOps(start, [
+    {
+      op: 'update_meta',
+      changes: { languages: (['en', 'ko'] as const).map((lang) => ({ lang, publish: true })) },
+    },
+    { op: 'add_page', page },
+    ...(['en', 'ko'] as const).map((lang) => ({
+      op: 'set_translations' as const,
+      lang,
+      entries: {
+        ...texts(lang),
+        ...Object.fromEntries(
+          ['description', 'seo.title', 'seo.description'].map((k) => [
+            `page:${page.id}.${k}`,
+            { v: `${lang} ${k}`, s: 'approved' as const, h: sourceHash('x') },
+          ]),
+        ),
+      },
+    })),
+  ]).document;
+  expect(validateDocument(doc)).toMatchObject({ ok: true });
+  return doc;
+}
+function write(section: Section, path: string, value: string) {
+  const { changes } = fieldChanges(section, path, value);
+  const merge = (to: Record<string, unknown>, from: Record<string, unknown>) => {
+    for (const [k, v] of Object.entries(from))
+      if (v && typeof v === 'object' && !Array.isArray(v))
+        merge((to[k] ??= {}) as Record<string, unknown>, v as Record<string, unknown>);
+      else to[k] = v;
+  };
+  merge(section as unknown as Record<string, unknown>, changes);
+}
+const pageOf = (doc: SiteDocument) => doc.pages.find((p) => p.id === PAGE.id)!;
+const sectionOf = (doc: SiteDocument, id: string) => pageOf(doc).sections.find((s) => s.id === id)!;
+
+/** What is there in a language, without the difference between an empty text and none. */
+const seen = (doc: SiteDocument, lang: SiteLang) => {
+  const tidy = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(tidy);
+    if (!v || typeof v !== 'object') return v;
+    return Object.fromEntries(
+      Object.entries(v)
+        .map(([k, x]) => [k, tidy(x)] as const)
+        .filter(([, x]) => x !== '' && x !== undefined && JSON.stringify(x) !== '{}'),
+    );
+  };
+  const { translations: _own, ...rest } = localizeDocument(doc, lang);
+  return tidy(rest);
+};
+/** Writes a text the way the canvas and the inspector do: from what is on screen. */
+const writeEn = (doc: SiteDocument, sectionId: string, path: string, text: string | undefined) => {
+  const { changes, unset } = fieldChanges(
+    sectionOf(localizeDocument(doc, 'en'), sectionId),
+    path,
+    text,
+  );
+  return run(doc, [
+    { op: 'update_section', pageId: PAGE.id, sectionId, changes, ...(unset ? { unset } : {}) },
+  ]);
+};
+const FIELDS = SECTIONS.flatMap((section) =>
+  textFieldsOf(section).map((f) => ({
+    name: `${section.type} ${f.path.replace(/\[[^\]]+\]/g, '[]')}`,
+    sectionId: section.id,
+    path: f.path,
+    required: f.required,
+  })),
+);
+const OPTIONAL = FIELDS.filter((f) => !f.required);
+
+describe('words written on a translated page', () => {
+  it('covers every kind of section', () => {
+    expect(new Set(FIELDS.map((f) => f.name.split(' ')[0])).size).toBe(SECTIONS.length);
+    expect(OPTIONAL.length).toBeGreaterThan(20);
+  });
+
+  it.each(FIELDS)('change nothing but this language: $name', ({ sectionId, path }) => {
+    const doc = everything();
+    const next = writeEn(doc, sectionId, path, 'Words of its own');
+    expect(next.kind).toBe('translation');
+    expect(readPath(sectionOf(localizeDocument(next.doc, 'en'), sectionId), path)).toBe(
+      'Words of its own',
+    );
+    for (const lang of ['ja', 'ko'] as const)
+      expect(seen(next.doc, lang), lang).toEqual(seen(doc, lang));
+  });
+
+  it.each(OPTIONAL)('can be left out in this language only: $name', ({ sectionId, path }) => {
+    const doc = everything();
+    const next = writeEn(doc, sectionId, path, undefined);
+    expect(next.kind).toBe('translation');
+    expect(readPath(sectionOf(localizeDocument(next.doc, 'en'), sectionId), path) || '').toBe('');
+    for (const lang of ['ja', 'ko'] as const)
+      expect(seen(next.doc, lang), lang).toEqual(seen(doc, lang));
+    // And come back
+    const again = writeEn(next.doc, sectionId, path, 'Back again');
+    expect(readPath(sectionOf(localizeDocument(again.doc, 'en'), sectionId), path)).toBe(
+      'Back again',
+    );
+    expect(seen(again.doc, 'ja')).toEqual(seen(doc, 'ja'));
+  });
+
+  it.each(OPTIONAL)('can stand where the source has none: $name', ({ sectionId, path }) => {
+    // The source loses the text first, the way it is emptied in its own language
+    const full = everything();
+    const { changes, unset } = fieldChanges(sectionOf(full, sectionId), path, undefined);
+    const doc = applyOps(full, [
+      { op: 'update_section', pageId: PAGE.id, sectionId, changes, ...(unset ? { unset } : {}) },
+      // Korean keeps what it had. Whether it shows depends on the element, and that must not change
+      { op: 'set_translations', lang: 'en', entries: { [`section:${sectionId}.${path}`]: null } },
+    ]).document;
+    const next = writeEn(doc, sectionId, path, 'Only here');
+    expect(next.kind).toBe('translation');
+    expect(readPath(sectionOf(localizeDocument(next.doc, 'en'), sectionId), path)).toBe(
+      'Only here',
+    );
+    for (const lang of ['ja', 'ko'] as const)
+      expect(seen(next.doc, lang), lang).toEqual(seen(doc, lang));
+    expect(validateDocument(next.doc)).toMatchObject({ ok: true });
+    // Emptied again, nothing of it is left
+    const gone = writeEn(next.doc, sectionId, path, undefined);
+    for (const lang of ['ja', 'en', 'ko'] as const)
+      expect(seen(gone.doc, lang), lang).toEqual(seen(doc, lang));
+    expect(gone.doc.translations?.en?.[`section:${sectionId}.${path}`]).toBeUndefined();
+  });
+
+  it.each(['title', 'description'] as const)(
+    'for search engines belong to this language only: %s',
+    (key) => {
+      const doc = everything();
+      const change = (d: SiteDocument, v: string | null) =>
+        run(d, [
+          {
+            op: 'update_page',
+            pageId: PAGE.id,
+            changes: v === null ? {} : { seo: { [key]: v } },
+            ...(v === null ? { unset: [`seo.${key}`] } : {}),
+          },
+        ]);
+      const at = (d: SiteDocument, lang: SiteLang) =>
+        pageOf(localizeDocument(d, lang)).seo?.[key] ?? '';
+      const without = change(doc, null);
+      expect(at(without.doc, 'en')).toBe('');
+      expect([at(without.doc, 'ja'), at(without.doc, 'ko')]).toEqual(['x', `ko seo.${key}`]);
+      // A page that has no settings of its own yet
+      const bare = applyOps(doc, [
+        { op: 'update_page', pageId: PAGE.id, changes: {}, unset: ['seo'] },
+      ]).document;
+      const own = change(bare, 'For search');
+      expect(own.kind).toBe('translation');
+      expect([at(own.doc, 'ja'), at(own.doc, 'en'), at(own.doc, 'ko')]).toEqual([
+        '',
+        'For search',
+        '',
+      ]);
+      expect(seen(change(own.doc, null).doc, 'en')).toEqual(seen(bare, 'en'));
+    },
+  );
+
+  it('go to this language while a button is taken away from all', () => {
+    const doc = everything();
+    const { sectionId } = FIELDS.find((f) => f.name === 'hero props.eyebrow')!;
+    const next = run(doc, [
+      {
+        op: 'update_section',
+        pageId: PAGE.id,
+        sectionId,
+        changes: { props: { heading: 'New heading' } },
+        unset: ['props.secondaryCta', 'props.eyebrow'],
+      },
+    ]);
+    expect(next.kind).toBe('both');
+    const props = (lang: SiteLang) =>
+      (sectionOf(localizeDocument(next.doc, lang), sectionId) as Extract<Section, { type: 'hero' }>)
+        .props;
+    expect(props('ja')).toMatchObject({ eyebrow: 'ja props.eyebrow', heading: 'ja props.heading' });
+    expect(props('en').heading).toBe('New heading');
+    expect(props('en').eyebrow || '').toBe('');
+    expect([props('ja').secondaryCta, props('en').secondaryCta]).toEqual([undefined, undefined]);
+  });
+
+  it('say nothing when nothing changes', () => {
+    const doc = everything();
+    const { sectionId } = FIELDS[0]!;
+    expect(
+      routeEdit(doc, 'en', [
+        {
+          op: 'update_section',
+          pageId: PAGE.id,
+          sectionId,
+          changes: { props: { heading: 'en props.heading' } },
+        },
+      ]),
+    ).toEqual({ kind: 'translation', ops: [] });
   });
 });

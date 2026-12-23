@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  createScene,
   defaultLang,
   newId,
   SCENE_ASSET_BUDGET,
@@ -38,6 +37,7 @@ import {
   cameraChanges,
   MAX_STEPS,
   ownOnPhone,
+  sceneAs,
   sharesElevation,
   stepIndex,
   stepsOf,
@@ -110,8 +110,8 @@ export function SceneInspector({ scene }: { scene: Scene }) {
 
 function Placement({ scene }: { scene: Scene }) {
   const t = useT();
-  const { canEdit, commitSource, pageId, device } = useStudio();
-  const { source, page } = useDoc();
+  const { canEdit, commitSource, pageId, device, store } = useStudio();
+  const { page } = useDoc();
   const edit = useSceneEdit();
   const story = scene.preset === 'scroll_explainer';
   const phone = device === 'mobile';
@@ -122,27 +122,8 @@ function Placement({ scene }: { scene: Scene }) {
   const place = places.includes(desktop) ? desktop : story ? 'story' : 'backdrop';
 
   const changeKind = (preset: ScenePreset) => {
-    const fresh = createScene(preset, page.title, defaultLang(source));
-    // Everything that was built stays. Only what the new kind cannot do without comes along
-    const next: Scene = {
-      ...scene,
-      preset,
-      motion: { ...scene.motion, ...fresh.motion },
-      display: {
-        ...scene.display,
-        desktop:
-          preset === 'scroll_explainer'
-            ? 'banner'
-            : scene.display.desktop === 'story'
-              ? 'backdrop'
-              : scene.display.desktop,
-      },
-      ...(preset === 'scroll_explainer' && !scene.steps?.length ? { steps: fresh.steps } : {}),
-      ...(preset === 'spatial_exhibit' && !scene.hotspots?.length
-        ? { hotspots: fresh.hotspots }
-        : {}),
-    };
-    commitSource([{ op: 'set_scene', pageId, scene: next }]);
+    const next = sceneAs(store.latest(), pageId, preset);
+    if (next) commitSource([{ op: 'set_scene', pageId, scene: next }]);
   };
   const changePlace = (value: Desktop) => {
     // A story behind the page needs to know which section belongs to which step

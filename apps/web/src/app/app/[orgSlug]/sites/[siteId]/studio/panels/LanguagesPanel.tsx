@@ -371,6 +371,7 @@ function Item({
   }
   const text = draft ?? saved;
   const source = textOf(state.source);
+  const leftOut = !!state.entry && !saved;
   const save = () => {
     const v = text.trim();
     if (!v) return;
@@ -395,9 +396,12 @@ function Item({
           rows={state.kind === 'text' ? 1 : 3}
           value={text}
           lang={lang}
+          placeholder={leftOut ? t('panels.languages.leftOut') : undefined}
           aria-label={t('studio.lang.translationOf', { source: source.slice(0, 40) })}
           onChange={(e) => setDraft(e.target.value)}
         />
+      ) : leftOut ? (
+        <p className="vx-note">{t('panels.languages.leftOut')}</p>
       ) : (
         <p lang={lang} data-user-content="">
           {saved}

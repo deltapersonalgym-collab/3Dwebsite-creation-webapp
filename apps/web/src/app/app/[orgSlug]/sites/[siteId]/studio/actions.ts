@@ -5,6 +5,7 @@ import {
   createScene,
   createSection,
   defaultLang,
+  localizeDocument,
   MAX_SCENE_OBJECTS,
   newId,
   OBJECT_CATALOG,
@@ -30,6 +31,7 @@ import {
   duplicateEntryOps,
   duplicatePageOps,
   duplicateSectionOps,
+  isOptionalText,
   moveEntryOps,
   removeElementOps,
   swapCtaOps,
@@ -50,7 +52,10 @@ type Host = Pick<
   | 'select'
   | 'insertAt'
   | 'setInsertAt'
+  | 'commit'
   | 'commitSource'
+  | 'lang'
+  | 'translating'
   | 'say'
   | 'canvas'
   | 'engine'
@@ -85,10 +90,10 @@ export function actionsFor(
   const sectionNow = (id: string) => pageNow().sections.find((x) => x.id === id);
 
   /** Says what was taken away and offers it back until the next change. */
-  const removed = (name: string) =>
+  const removed = (name: string, everywhere = s.translating) =>
     say({
       tone: 'info',
-      text: t('canvas.removed', { name }),
+      text: t(everywhere ? 'canvas.removedEverywhere' : 'canvas.removed', { name }),
       action: { label: t('canvas.putBack'), run: () => void store.undo() },
       until: now(),
     });
@@ -183,10 +188,16 @@ export function actionsFor(
   };
   const removeElement = (sectionId: string, path: string, name: string) => {
     const section = sectionNow(sectionId);
-    const ops = section && removeElementOps(section, pageId, path);
-    if (!ops || !commitSource(ops)) return;
+    if (!section) return;
+    // A translation leaves its own words out. Everything else is the same in every language
+    const words = s.translating && isOptionalText(section, path);
+    const shown = words
+      ? pageNow(localizeDocument(now(), s.lang)).sections.find((x) => x.id === sectionId)!
+      : section;
+    const ops = removeElementOps(shown, pageId, path);
+    if (!ops || !(words ? s.commit(ops) : commitSource(ops))) return;
     select({ kind: 'section', sectionId });
-    removed(name);
+    removed(name, s.translating && !words);
   };
 
   /** Puts pictures at the end of a gallery. The file name is the first description. */

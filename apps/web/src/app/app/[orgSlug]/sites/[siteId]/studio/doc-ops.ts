@@ -33,6 +33,23 @@ const translationOps = (
         : [];
     });
 
+/** Puts a page into the menu, in every language under the title it has there. */
+export function menuEntryOps(doc: SiteDocument, pageId: string): EditOp[] | null {
+  const page = doc.pages.find((p) => p.id === pageId);
+  if (!page) return null;
+  const id = newId('nav');
+  return [
+    {
+      op: 'set_navigation',
+      items: [...doc.navigation.items, { id, label: page.title, pageId }],
+    },
+    ...translationOps(doc, (_lang, cur): Entries => {
+      const title = cur[`page:${pageId}.title`];
+      return title ? { [`nav:${id}.label`]: title } : {};
+    }),
+  ];
+}
+
 /** The two buttons of a section, in order. */
 export function ctaKeys(section: Section): [string, string] | null {
   if (section.type === 'hero') return ['primaryCta', 'secondaryCta'];
@@ -233,6 +250,10 @@ export function duplicateEntryOps(
     ],
   };
 }
+
+/** Whether an element is only a text that its section can do without. */
+export const isOptionalText = (section: Section, path: string): boolean =>
+  textFieldsOf(section).some((f) => f.path === path && !f.required);
 
 /**
  * Takes away one element. The main text or the picture of a list entry takes the entry with it. Null

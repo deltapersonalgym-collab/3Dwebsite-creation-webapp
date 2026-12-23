@@ -388,7 +388,8 @@ export function translationChecks(doc: SiteDocument): PublishCheck[] {
     for (const st of states) {
       if (!st.entry || st.state === 'missing') continue;
       const v = st.entry.v;
-      if (typeof v !== 'string' && !Array.isArray(v)) continue;
+      // An empty text is one that this language leaves out. There is nothing in it to compare
+      if (v === '' || (typeof v !== 'string' && !Array.isArray(v))) continue;
       for (const issue of checkTranslation(doc, lang, st.key, v).slice(0, 3))
         checks.push({
           level: 'warning',
