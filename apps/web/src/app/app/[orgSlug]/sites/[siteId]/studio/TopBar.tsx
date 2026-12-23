@@ -9,6 +9,7 @@ import { DocumentLink } from '@/components/DocumentLink';
 import { Icon } from '@/components/Icon';
 import { useFormat, useLocale, useSetLocale, useT } from '@/i18n/client';
 import { UI_LOCALE_LABELS, UI_LOCALES } from '@/i18n/locales';
+import { inLanguage } from '@/lib/public-pages';
 import { useDoc, useStudio } from './context';
 import { Segmented } from './controls';
 import { useShortcutText } from './panels/KeysPanel';
@@ -122,7 +123,7 @@ function SiteMenu() {
   const { source, doc, page } = useDoc();
   const locale = useLocale();
   const withAccount = useSetLocale();
-  const { setLocale = withAccount } = s.backend;
+  const { setLocale = withAccount, legal } = s.backend;
   const place = usePlaces();
   const shown = usePageShown();
   const starts = useStarts();
@@ -169,6 +170,13 @@ function SiteMenu() {
         ]
       : []),
     { label: t('canvas.menu.keys'), hint: '?', run: () => s.openPanel('keys') },
+    ...(legal
+      ? [
+          'line' as const,
+          { label: t('demo.terms'), href: inLanguage(locale, legal.terms), blank: true },
+          { label: t('demo.privacy'), href: inLanguage(locale, legal.privacy), blank: true },
+        ]
+      : []),
   ];
   return (
     <MenuButton

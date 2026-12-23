@@ -7,6 +7,8 @@ export const demo = defineMessages({
     /** Stands in the site until the visitor gives it a name */
     siteName: 'サイト名',
     home: 'voxigonのトップページ',
+    terms: '利用規約',
+    privacy: 'プライバシーポリシー',
     save: {
       idle: 'このブラウザに保存されます',
       kept: 'このブラウザに保存済み',
@@ -84,6 +86,8 @@ export const demo = defineMessages({
     title: 'Try the studio',
     siteName: 'Your site',
     home: 'voxigon home page',
+    terms: 'Terms of service',
+    privacy: 'Privacy policy',
     save: {
       idle: 'Saves in this browser',
       kept: 'Saved in this browser',
@@ -158,6 +162,8 @@ export const demo = defineMessages({
     title: '스튜디오 사용해 보기',
     siteName: '사이트 이름',
     home: 'voxigon 홈페이지',
+    terms: '이용약관',
+    privacy: '개인정보 처리방침',
     save: {
       idle: '이 브라우저에 저장됩니다',
       kept: '이 브라우저에 저장됨',

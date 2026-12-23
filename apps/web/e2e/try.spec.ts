@@ -115,6 +115,18 @@ test('without an account: edit a site with an own picture, go on after a reload,
   await expectAccessible(page);
   await snap(page, 'try', { mobile: true });
 
+  // Nobody has come past the terms at a sign-up here. They open beside the work
+  const menu = page.getByRole('button', { name: 'サイトのメニュー' });
+  const documents = ['利用規約', 'プライバシーポリシー'];
+  for (const name of documents) {
+    await menu.click();
+    const link = page.getByRole('menuitem', { name, exact: true });
+    await expectUsable(page, link);
+    const [opened] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+    await expect(opened.getByRole('heading', { level: 1 })).toHaveText(name);
+    await opened.close();
+  }
+
   // A text, taken back and brought again
   await studio.editSection(0, '見出し', '明かりをアプリで');
   await studio.revision(2);
@@ -205,6 +217,9 @@ test('without an account: edit a site with an own picture, go on after a reload,
   await expect(studio.preview.locator('.site-header')).toContainText('ヒカリのアプリ');
   await expect.poll(() => pinkIn(studio.preview), { timeout: 30_000 }).toBeGreaterThan(0.02);
   await snap(page, 'try-created', { mobile: true });
+  await menu.click();
+  await expect(page.getByRole('menuitem', { name: 'キーボードショートカット' })).toBeVisible();
+  for (const name of documents) await expect(page.getByRole('menuitem', { name })).toHaveCount(0);
   await page.goto(`/app/${org}/assets`);
   await expect(page.getByText(PINK)).toBeVisible();
 
