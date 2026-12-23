@@ -21,6 +21,9 @@ export type Side = 'below' | 'left' | 'right' | 'above';
 const GAP = 6;
 const EDGE = 8;
 
+/** What takes the focus first. A disabled entry refuses it, and the keyboard would stay outside. */
+const FIRST = ':is([role^="menuitem"], input, textarea, select, button):not(:disabled)';
+
 /** Keeps a box next to its anchor and inside the area it may cover. */
 function place(
   anchor: DOMRect,
@@ -108,9 +111,7 @@ export function Popover({
   useEffect(() => {
     if (!placed) return;
     const find = (what: string) => box.current?.querySelector<HTMLElement>(what);
-    const first =
-      find('[data-autofocus]') ??
-      find('[role^="menuitem"]:not(:disabled), input, textarea, select, button');
+    const first = find('[data-autofocus]') ?? find(FIRST) ?? box.current;
     first?.focus({ preventScroll: true });
   }, [placed]);
 
@@ -158,6 +159,7 @@ export function Popover({
       ref={box}
       className={`vx-pop ${className}`}
       role={role}
+      tabIndex={-1}
       aria-label={label}
       data-from={anchor.current?.closest('.vx-pop') ? 'pop' : undefined}
       style={at ? { left: at.x, top: at.y } : { left: 0, top: 0, visibility: 'hidden' }}
@@ -240,7 +242,7 @@ export function MenuList({ items, onDone }: { items: MenuItem[]; onDone: () => v
   const inside = inner && inner !== 'line' && 'items' in inner ? inner : null;
   const swap = (to: number | null) => {
     flushSync(() => setOpen(to));
-    list.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+    list.current?.querySelector<HTMLElement>(FIRST)?.focus();
   };
   const shown = inside?.items ?? items;
   const marks = shown.some((i) => i !== 'line' && 'checked' in i && i.checked !== undefined);

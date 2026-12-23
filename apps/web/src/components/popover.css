@@ -10,6 +10,7 @@
   border: 1px solid var(--vx-line-strong);
   border-radius: var(--vx-radius);
   box-shadow: var(--vx-float);
+  outline: 0;
   scrollbar-width: thin;
   scrollbar-color: var(--vx-line-strong) transparent;
 }

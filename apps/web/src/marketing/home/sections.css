@@ -102,7 +102,11 @@
   }
   .home-index__name {
     grid-column: 1;
-    padding: 5px 0;
+    /* The mark of the keyboard stands clear of the letters, and the marks of two names never cross */
+    margin-left: -12px;
+    padding: 5px 0 5px 12px;
+    border-radius: var(--vx-radius-s);
+    outline-offset: -2px;
     color: var(--vx-text-3);
     font-size: clamp(24px, 2.35vw, 40px);
     transition: color 0.12s linear;

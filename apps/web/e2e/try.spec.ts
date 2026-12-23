@@ -278,6 +278,32 @@ test('several templates: each one goes on by itself, and beginning again can be 
   expect(asked.sent()).toEqual([]);
 });
 
+test('the keyboard gets into every menu of the studio, and back out to where it was', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'Phones have no keyboard');
+  await page.goto('/try?template=event');
+  const studio = new Studio(page);
+  // The first entry of a list cannot go up: its menu begins with something that takes no focus
+  await studio.sectionForm(1);
+  const openers = await page.locator('.vx-studio [aria-haspopup]:visible').all();
+  expect(openers.length).toBeGreaterThan(12);
+  const menu = page.locator('.vx-pop');
+  for (const opener of openers) {
+    const name = await opener.getAttribute('aria-label');
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await expect(menu, `${name} opens`).toHaveCount(1);
+    await expect
+      .poll(() => menu.evaluate((m) => m.contains(document.activeElement)), `inside ${name}`)
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(menu, `${name} closes`).toHaveCount(0);
+    await expect(opener, `back at ${name}`).toBeFocused();
+  }
+  await expect(studio.section(1)).toHaveAttribute('data-selected', 'true');
+});
+
 test('the front page: what is made in its studio goes along, too', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'Phones see a picture of the studio');
   test.setTimeout(120_000);
