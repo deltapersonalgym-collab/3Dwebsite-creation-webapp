@@ -1,11 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { apiFetch, ApiError } from '@/lib/api-client';
+import { Fragment, useState, type ReactNode } from 'react';
+import { Dialog, useConfirm } from '@/components/Dialog';
 import { AsyncForm, Field } from '@/components/Form';
+import { useAction } from '@/components/useAction';
+import { useData, Waiting } from '@/components/useData';
 import { useT } from '@/i18n/client';
 import type { Translate } from '@/i18n/t';
-import { FactSyncPanel } from './FactSyncPanel';
+import { apiFetch } from '@/lib/api-client';
+import { FactSyncPanel, type Syncs } from './FactSyncPanel';
 
 type Category =
   | 'company'
@@ -49,9 +52,9 @@ interface SyncResult {
   error: { message: string } | null;
 }
 
-/** 確認した結果、公開ページへの反映がどうなったか */
-function syncNotice(t: Translate, label: string, sync: SyncResult | null): string {
-  if (!sync) return t('content.facts.notice.verified', { label });
+/** What marking a fact as verified has done to the published pages. The row itself shows the new state */
+function syncNotice(t: Translate, label: string, sync: SyncResult | null): ReactNode {
+  if (!sync) return null;
   if (sync.error)
     return t('content.facts.notice.verifiedWithError', { label, message: sync.error.message });
   if (sync.status === 'published')
@@ -60,292 +63,462 @@ function syncNotice(t: Translate, label: string, sync: SyncResult | null): strin
       number: String(sync.publicationNumber),
     });
   if (sync.status === 'applied') return t('content.facts.notice.applied', { label });
-  return t('content.facts.notice.proposed', { label });
+  return (
+    <>
+      {t('content.facts.notice.proposed', { label })}{' '}
+      <a href="#sync">{t('content.facts.notice.showProposal')}</a>
+    </>
+  );
+}
+
+export interface Allowed {
+  canEdit: boolean;
+  canVerify: boolean;
+  canApprove: boolean;
+  canPublish: boolean;
 }
 
 export function FactsClient({
   orgId,
   siteId,
+  categoryLabels,
+  ...allowed
+}: {
+  orgId: string;
+  siteId: string;
+  categoryLabels: Record<Category, string>;
+} & Allowed) {
+  const base = `/api/v1/orgs/${orgId}/sites/${siteId}`;
+  const facts = useData<{ facts: Fact[] }>(`${base}/facts`);
+  const syncs = useData<Syncs>(`${base}/fact-syncs`);
+  if (!facts.data || !syncs.data) return <Waiting on={[facts, syncs]} rows={6} tall />;
+  return (
+    <Facts
+      base={base}
+      facts={facts.data.facts}
+      syncs={syncs.data}
+      reload={() => Promise.all([facts.reload(), syncs.reload()])}
+      categoryLabels={categoryLabels}
+      {...allowed}
+    />
+  );
+}
+
+function Facts({
+  base,
+  facts,
+  syncs,
+  reload,
+  categoryLabels,
   canEdit,
   canVerify,
   canApprove,
   canPublish,
-  categoryLabels,
 }: {
-  orgId: string;
-  siteId: string;
-  canEdit: boolean;
-  canVerify: boolean;
-  canApprove: boolean;
-  canPublish: boolean;
+  base: string;
+  facts: Fact[];
+  syncs: Syncs;
+  reload: () => Promise<unknown>;
   categoryLabels: Record<Category, string>;
-}) {
+} & Allowed) {
   const t = useT();
-  const base = `/api/v1/orgs/${orgId}/sites/${siteId}/facts`;
-  const [facts, setFacts] = useState<Fact[] | null>(null);
   const [onlyUnverified, setOnlyUnverified] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [syncKey, setSyncKey] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const { run, pending, message } = useAction({ reload, floating: true });
+  const { ask, element } = useConfirm();
+  // A change that waits for approval comes first. The order stays while the page is open, so that nothing jumps
+  const [syncFirst] = useState(() => syncs.syncs.some((s) => s.status === 'pending'));
 
-  const load = useCallback(async () => {
-    const r = await apiFetch<{ facts: Fact[] }>(base);
-    setFacts(r.facts);
-  }, [base]);
-  useEffect(() => {
-    load().catch((e) =>
-      setError(e instanceof ApiError ? e.message : t('content.shared.loadFailed')),
-    );
-  }, [load]);
-
-  const act = async (fn: () => Promise<unknown>) => {
-    setError(null);
-    setNotice(null);
-    try {
-      await fn();
-      await load();
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : t('content.shared.failed'));
-    }
-  };
-
-  const shown = (facts ?? []).filter((f) => !onlyUnverified || f.status === 'unverified');
-  const unverifiedCount = (facts ?? []).filter((f) => f.status === 'unverified').length;
+  const unverified = facts.filter((f) => f.status === 'unverified');
+  const shown = onlyUnverified ? unverified : facts;
+  const add = (kind = '') => (
+    <button type="button" className={`adm-btn ${kind}`.trim()} onClick={() => setAdding(true)}>
+      {t('content.facts.add.heading')}
+    </button>
+  );
+  const sync = (
+    <FactSyncPanel
+      key="sync"
+      base={`${base}/fact-syncs`}
+      data={syncs}
+      facts={facts}
+      reload={reload}
+      canApprove={canApprove}
+      canPublish={canPublish}
+    />
+  );
 
   return (
-    <div className="adm-stack">
-      {error && (
-        <div role="alert" className="adm-alert adm-alert--error">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="adm-alert adm-alert--ok">
-          {notice}
-        </div>
-      )}
-      <FactSyncPanel
-        orgId={orgId}
-        siteId={siteId}
-        facts={facts ?? []}
-        reloadKey={syncKey}
-        canApprove={canApprove}
-        canPublish={canPublish}
-      />
-      {canEdit && (
-        <div className="adm-card">
-          <h2 className="adm-h2">{t('content.facts.add.heading')}</h2>
-          <AsyncForm
-            submitLabel={t('common.add')}
-            onSubmit={async (f) => {
-              await apiFetch(base, {
-                body: {
-                  category: f.get('category'),
-                  label: f.get('label'),
-                  value: f.get('value'),
-                  source: f.get('source'),
-                  sourceDetail: f.get('sourceDetail') || undefined,
-                  key: f.get('key') || undefined,
-                },
-              });
-              (document.getElementById('fact-add-label') as HTMLInputElement | null)?.focus();
-              await load();
-            }}
-          >
-            <div className="adm-row">
-              <Field label={t('content.facts.add.category')}>
-                <select name="category" defaultValue="offering">
-                  {(Object.keys(categoryLabels) as Category[]).map((c) => (
-                    <option key={c} value={c}>
-                      {categoryLabels[c]}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('content.facts.add.label')}>
-                <input
-                  id="fact-add-label"
-                  name="label"
-                  required
-                  placeholder={t('content.facts.add.labelPlaceholder')}
-                />
-              </Field>
-              <Field label={t('content.facts.add.key')}>
-                <input
-                  name="key"
-                  placeholder={t('content.facts.add.keyPlaceholder')}
-                  pattern="[a-z][a-z0-9_]*(\.[a-z0-9_]+)*"
-                />
-              </Field>
-            </div>
-            <Field label={t('content.facts.add.value')}>
-              <textarea name="value" required />
-            </Field>
-            <div className="adm-row">
-              <Field label={t('content.facts.add.source')}>
-                <select name="source" defaultValue="user">
-                  {Object.entries(SOURCE_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {t(v)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('content.facts.add.sourceDetail')}>
-                <input
-                  name="sourceDetail"
-                  placeholder={t('content.facts.add.sourceDetailPlaceholder')}
-                />
-              </Field>
-            </div>
-          </AsyncForm>
-        </div>
-      )}
-      <div className="adm-card adm-stack">
-        <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-          <h2 className="adm-h2" style={{ margin: 0 }}>
+    <>
+      {syncFirst && sync}
+      <section key="facts" className="adm-part" aria-labelledby="facts-heading">
+        <div className="adm-part__head">
+          <h2 id="facts-heading" className="adm-h2">
             {t('content.facts.list.heading')}
           </h2>
-          <label className="adm-row">
-            <input
-              type="checkbox"
-              checked={onlyUnverified}
-              onChange={(e) => setOnlyUnverified(e.target.checked)}
-            />
-            {t('content.facts.list.onlyUnverified', { count: unverifiedCount })}
-          </label>
+          {facts.length > 0 && (
+            <>
+              <div
+                className="adm-tabs"
+                role="group"
+                aria-label={t('content.facts.list.filterLabel')}
+              >
+                <button
+                  type="button"
+                  aria-pressed={!onlyUnverified}
+                  onClick={() => setOnlyUnverified(false)}
+                >
+                  {t('content.facts.list.all')}
+                  <span className="adm-tabs__count">{facts.length}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={onlyUnverified}
+                  onClick={() => setOnlyUnverified(true)}
+                >
+                  {t('content.facts.status.unverified')}
+                  <span className="adm-tabs__count">{unverified.length}</span>
+                </button>
+              </div>
+              {canEdit && add()}
+            </>
+          )}
         </div>
-        {facts === null ? (
-          <p className="adm-muted">{t('common.loading')}</p>
+        {message}
+        {facts.length === 0 ? (
+          <div className="facts__empty">
+            <p>{t('content.facts.list.none')}</p>
+            {canEdit && add('adm-btn--primary')}
+          </div>
         ) : shown.length === 0 ? (
           <p className="adm-muted">{t('content.facts.list.empty')}</p>
         ) : (
-          // 幅の狭い画面では表だけを横にスクロールする（ページ全体をはみ出させない）
-          <div className="facts__scroll">
-            <table className="adm-table">
-              <thead>
-                <tr>
-                  <th>{t('content.facts.list.colItem')}</th>
-                  <th>{t('content.facts.list.colValue')}</th>
-                  <th>{t('content.facts.list.colSource')}</th>
-                  <th>{t('content.facts.list.colStatus')}</th>
-                  <th>{t('content.facts.list.colUsedBy')}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((f) => (
-                  <tr key={f.id} data-fact-key={f.key}>
-                    <td>
-                      <div className="adm-muted">{categoryLabels[f.category]}</div>
-                      <strong>{f.label}</strong>
-                      <div className="adm-muted">
-                        <code>{f.key}</code>
-                        {t('content.facts.list.version', { version: String(f.version) })}
-                      </div>
-                    </td>
-                    <td style={{ whiteSpace: 'pre-wrap', maxWidth: 360 }}>
-                      {editing === f.id ? (
-                        <AsyncForm
-                          submitLabel={t('common.save')}
-                          onSubmit={async (form) => {
-                            await apiFetch(`${base}/${f.id}`, {
-                              method: 'PATCH',
-                              body: { value: form.get('value') },
+          <table className="adm-table facts__table" aria-busy={pending}>
+            <colgroup>
+              <col />
+              <col />
+              <col />
+              <col />
+            </colgroup>
+            <thead className="vx-visually-hidden">
+              <tr>
+                <th>{t('content.facts.list.colItem')}</th>
+                <th>{t('content.facts.list.colValue')}</th>
+                <th>{t('content.facts.list.colStatus')}</th>
+                <th>{t('content.facts.list.colActions')}</th>
+              </tr>
+            </thead>
+            {(Object.keys(categoryLabels) as Category[]).map((c) => {
+              const rows = shown.filter((f) => f.category === c);
+              return (
+                rows.length > 0 && (
+                  <tbody key={c}>
+                    <tr className="facts__group">
+                      <th scope="colgroup" colSpan={4}>
+                        {categoryLabels[c]}
+                      </th>
+                    </tr>
+                    {rows.map((f) => (
+                      <FactRow
+                        key={f.id}
+                        fact={f}
+                        canEdit={canEdit}
+                        canVerify={canVerify}
+                        busy={pending}
+                        onSave={async (value) => {
+                          await apiFetch(`${base}/facts/${f.id}`, {
+                            method: 'PATCH',
+                            body: { value },
+                          });
+                          await reload();
+                        }}
+                        onVerify={() =>
+                          run(async () => {
+                            const r = await apiFetch<{ sync: SyncResult | null }>(
+                              `${base}/facts/${f.id}/review`,
+                              { body: { status: 'verified' } },
+                            );
+                            return syncNotice(t, f.label, r.sync);
+                          })
+                        }
+                        onReject={() =>
+                          run(async () => {
+                            await apiFetch(`${base}/facts/${f.id}/review`, {
+                              body: { status: 'rejected' },
                             });
-                            setEditing(null);
-                            await load();
-                          }}
-                        >
-                          <textarea
-                            className="adm-input"
-                            name="value"
-                            defaultValue={f.value}
-                            aria-label={t('content.facts.list.valueLabel', { label: f.label })}
-                          />
-                        </AsyncForm>
-                      ) : (
-                        f.value
-                      )}
-                    </td>
-                    <td>
-                      {t(SOURCE_LABELS[f.source])}
-                      {f.sourceDetail && <div className="adm-muted">{f.sourceDetail}</div>}
-                    </td>
-                    <td>
-                      <span className={`adm-badge ${STATUS[f.status].cls}`}>
-                        {t(STATUS[f.status].label)}
-                      </span>
-                    </td>
-                    <td>
-                      {f.usedBy.length === 0 ? (
-                        <span className="adm-muted">{t('common.none')}</span>
-                      ) : (
-                        f.usedBy.map((u) => u.pageTitle).join(t('content.shared.listSeparator'))
-                      )}
-                    </td>
-                    <td>
-                      <div className="adm-row">
-                        {canEdit && editing !== f.id && (
-                          <button
-                            className="adm-btn adm-btn--small"
-                            onClick={() => setEditing(f.id)}
-                          >
-                            {t('common.edit')}
-                          </button>
-                        )}
-                        {canVerify && f.status !== 'verified' && (
-                          <button
-                            className="adm-btn adm-btn--small"
-                            onClick={() =>
-                              act(async () => {
-                                const r = await apiFetch<{ sync: SyncResult | null }>(
-                                  `${base}/${f.id}/review`,
-                                  { body: { status: 'verified' } },
-                                );
-                                setSyncKey((k) => k + 1);
-                                setNotice(syncNotice(t, f.label, r.sync));
-                              })
-                            }
-                          >
-                            {t('content.facts.list.verify')}
-                          </button>
-                        )}
-                        {canVerify && f.status !== 'rejected' && (
-                          <button
-                            className="adm-btn adm-btn--small"
-                            onClick={() =>
-                              act(() =>
-                                apiFetch(`${base}/${f.id}/review`, {
-                                  body: { status: 'rejected' },
-                                }),
-                              )
-                            }
-                          >
-                            {t('content.facts.list.reject')}
-                          </button>
-                        )}
-                        {canEdit && (
-                          <button
-                            className="adm-btn adm-btn--small adm-btn--danger"
-                            onClick={() =>
-                              confirm(t('content.facts.list.confirmDelete', { label: f.label })) &&
-                              act(() => apiFetch(`${base}/${f.id}`, { method: 'DELETE' }))
-                            }
-                          >
-                            {t('common.delete')}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                            return f.usedBy.length > 0
+                              ? t('content.facts.notice.rejectedInUse', {
+                                  label: f.label,
+                                  pages: pagesOf(t, f),
+                                })
+                              : null;
+                          })
+                        }
+                        onDelete={() =>
+                          void ask({
+                            title: t('content.facts.list.confirmDelete', { label: f.label }),
+                            text:
+                              f.usedBy.length > 0
+                                ? t('content.facts.list.deleteInUse', { pages: pagesOf(t, f) })
+                                : t('content.facts.list.deleteText'),
+                            action: t('common.delete'),
+                            danger: true,
+                            run: async () => {
+                              await apiFetch(`${base}/facts/${f.id}`, { method: 'DELETE' });
+                              await reload();
+                            },
+                          })
+                        }
+                      />
+                    ))}
+                  </tbody>
+                )
+              );
+            })}
+          </table>
         )}
-      </div>
-    </div>
+      </section>
+      {!syncFirst && (facts.length > 0 || syncs.syncs.length > 0) && sync}
+      {adding && (
+        <AddFact
+          base={`${base}/facts`}
+          categoryLabels={categoryLabels}
+          onClose={() => setAdding(false)}
+          onAdded={async () => {
+            await reload();
+            setOnlyUnverified(false);
+            setAdding(false);
+          }}
+        />
+      )}
+      {element}
+    </>
+  );
+}
+
+const pagesOf = (t: Translate, f: Fact) =>
+  f.usedBy.map((u) => u.pageTitle).join(t('content.shared.listSeparator'));
+
+function FactRow({
+  fact: f,
+  canEdit,
+  canVerify,
+  busy,
+  onSave,
+  onVerify,
+  onReject,
+  onDelete,
+}: {
+  fact: Fact;
+  canEdit: boolean;
+  canVerify: boolean;
+  busy: boolean;
+  onSave: (value: string) => Promise<void>;
+  onVerify: () => void;
+  onReject: () => void;
+  onDelete: () => void;
+}) {
+  const t = useT();
+  // Null until it was edited once: only then the button takes the focus back
+  const [editing, setEditing] = useState<boolean | null>(null);
+  const source = t(SOURCE_LABELS[f.source]);
+  // To decide on a fact is the first thing to do with a new one. Later it belongs to the editing
+  const reject = canVerify &&
+    f.status !== 'rejected' &&
+    (editing || !canEdit || f.status === 'unverified') && (
+      <button
+        type="button"
+        className="adm-btn adm-btn--small adm-btn--ghost"
+        disabled={busy}
+        onClick={onReject}
+      >
+        {t('content.facts.list.reject')}
+      </button>
+    );
+  return (
+    <tr data-fact-key={f.key}>
+      <td>
+        <strong>{f.label}</strong>
+        <span className="adm-sub facts__key">
+          <code>
+            {/* A long key breaks after a dot or an underscore */}
+            {f.key.split(/(?<=[._])/).map((part, i) => (
+              <Fragment key={i}>
+                {part}
+                <wbr />
+              </Fragment>
+            ))}
+          </code>
+          {f.version > 1 && (
+            <span>{t('content.facts.list.version', { version: String(f.version) })}</span>
+          )}
+        </span>
+      </td>
+      <td>
+        {editing ? (
+          <AsyncForm
+            submitLabel={t('common.save')}
+            secondary
+            onCancel={() => setEditing(false)}
+            onSubmit={async (form) => {
+              await onSave(String(form.get('value')));
+              setEditing(false);
+            }}
+          >
+            <div className="adm-field">
+              <textarea
+                autoFocus
+                name="value"
+                defaultValue={f.value}
+                maxLength={5000}
+                aria-label={t('content.facts.list.valueLabel', { label: f.label })}
+              />
+              {f.status !== 'unverified' && (
+                <span className="adm-sub">{t('content.facts.list.editHelp')}</span>
+              )}
+            </div>
+          </AsyncForm>
+        ) : (
+          <>
+            <p className="facts__value">{f.value}</p>
+            <div className="adm-meta">
+              {(f.source !== 'user' || f.sourceDetail) && (
+                <span>
+                  {t('content.facts.list.source', {
+                    source: f.sourceDetail
+                      ? t('content.facts.list.sourceWithDetail', { source, detail: f.sourceDetail })
+                      : source,
+                  })}
+                </span>
+              )}
+              {f.usedBy.length > 0 && (
+                <span>{t('content.facts.list.usedBy', { pages: pagesOf(t, f) })}</span>
+              )}
+            </div>
+          </>
+        )}
+      </td>
+      <td>
+        <span className={`adm-badge ${STATUS[f.status].cls}`}>{t(STATUS[f.status].label)}</span>
+      </td>
+      <td className="adm-table__actions">
+        {canVerify && f.status !== 'verified' && !editing && (
+          <button
+            type="button"
+            className={`adm-btn adm-btn--small ${f.status === 'rejected' ? 'adm-btn--ghost' : ''}`.trim()}
+            disabled={busy}
+            onClick={onVerify}
+          >
+            {t('content.facts.list.verify')}
+          </button>
+        )}
+        {reject}
+        {canEdit &&
+          (editing ? (
+            <button
+              key="delete"
+              type="button"
+              className="adm-btn adm-btn--small adm-btn--ghost adm-btn--danger"
+              disabled={busy}
+              onClick={onDelete}
+            >
+              {t('common.delete')}
+            </button>
+          ) : (
+            <button
+              key="edit"
+              type="button"
+              autoFocus={editing === false}
+              className="adm-btn adm-btn--small adm-btn--ghost"
+              onClick={() => setEditing(true)}
+            >
+              {t('common.edit')}
+            </button>
+          ))}
+      </td>
+    </tr>
+  );
+}
+
+function AddFact({
+  base,
+  categoryLabels,
+  onClose,
+  onAdded,
+}: {
+  base: string;
+  categoryLabels: Record<Category, string>;
+  onClose: () => void;
+  onAdded: () => Promise<void>;
+}) {
+  const t = useT();
+  return (
+    <Dialog title={t('content.facts.add.heading')} onClose={onClose}>
+      <AsyncForm
+        submitLabel={t('common.add')}
+        onCancel={onClose}
+        onSubmit={async (f) => {
+          await apiFetch(base, {
+            body: {
+              category: f.get('category'),
+              label: f.get('label'),
+              value: f.get('value'),
+              source: f.get('source'),
+              sourceDetail: f.get('sourceDetail') || undefined,
+              key: f.get('key') || undefined,
+            },
+          });
+          await onAdded();
+        }}
+      >
+        <Field label={t('content.facts.add.label')}>
+          <input
+            name="label"
+            required
+            maxLength={100}
+            placeholder={t('content.facts.add.labelPlaceholder')}
+          />
+        </Field>
+        <Field label={t('content.facts.add.value')}>
+          <textarea name="value" required maxLength={5000} />
+        </Field>
+        <Field label={t('content.facts.add.category')}>
+          <select name="category" defaultValue="offering">
+            {(Object.keys(categoryLabels) as Category[]).map((c) => (
+              <option key={c} value={c}>
+                {categoryLabels[c]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="facts__source">
+          <Field label={t('content.facts.add.source')}>
+            <select name="source" defaultValue="user">
+              {Object.entries(SOURCE_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {t(v)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('content.facts.add.sourceDetail')}>
+            <input
+              name="sourceDetail"
+              maxLength={500}
+              placeholder={t('content.facts.add.sourceDetailPlaceholder')}
+            />
+          </Field>
+        </div>
+        <Field label={t('content.facts.add.key')}>
+          <input
+            name="key"
+            placeholder={t('content.facts.add.keyPlaceholder')}
+            pattern="[a-z][a-z0-9_]*(\.[a-z0-9_]+)*"
+            title={t('content.facts.add.keyHelp')}
+          />
+          <span className="adm-sub">{t('content.facts.add.keyHelp')}</span>
+        </Field>
+      </AsyncForm>
+    </Dialog>
   );
 }

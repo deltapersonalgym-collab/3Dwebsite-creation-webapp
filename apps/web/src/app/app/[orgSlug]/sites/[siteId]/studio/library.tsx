@@ -4,6 +4,7 @@ import type { AssetRef } from '@mirai/site-schema';
 import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { Icon } from '@/components/Icon';
 import { useFormat, useT } from '@/i18n/client';
+import { ApiError } from '@/lib/api-client';
 import type { AssetKind, LibraryAsset } from './backend';
 import { useStudio } from './context';
 import { Popover } from '@/components/Popover';
@@ -19,11 +20,18 @@ export function useLibrary(kind?: AssetKind) {
   const upload = useCallback(
     async (files: Iterable<File>): Promise<LibraryAsset[]> => {
       const added: LibraryAsset[] = [];
+      // The plan has no room for a file of this size: larger ones need not be sent to learn the same
+      let full = Infinity;
       for (const file of files) {
+        if (file.size >= full) continue;
         try {
           added.push(await library.upload(file));
         } catch (e) {
-          fail(e, (reason) => t('panels.assets.uploadFailed', { name: file.name, reason }));
+          const noRoom = e instanceof ApiError && e.status === 402;
+          // One offer of a larger plan is enough for all files of one go
+          if (!noRoom || full === Infinity)
+            fail(e, (reason) => t('panels.assets.uploadFailed', { name: file.name, reason }));
+          if (noRoom) full = file.size;
         }
       }
       return added;

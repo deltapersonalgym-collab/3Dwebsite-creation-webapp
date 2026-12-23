@@ -29,7 +29,7 @@ export function ShareGate({ token }: { token: string }) {
   }
 
   return (
-    <div className="adm-card adm-stack">
+    <>
       <h1 className="adm-h1">{t('publish.share.title')}</h1>
       {step === 'email' ? (
         <form
@@ -77,6 +77,7 @@ export function ShareGate({ token }: { token: string }) {
           </p>
           <Field label={t('publish.share.gate.code')}>
             <input
+              className="adm-code"
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="\d{6}"
@@ -94,19 +95,21 @@ export function ShareGate({ token }: { token: string }) {
           <button type="submit" className="adm-btn adm-btn--primary" disabled={pending}>
             {pending ? t('publish.share.gate.verifying') : t('publish.share.gate.open')}
           </button>
-          <button
-            type="button"
-            className="adm-btn"
-            onClick={() => {
-              setStep('email');
-              setCode('');
-              setError(null);
-            }}
-          >
-            {t('publish.share.gate.reenter')}
-          </button>
+          <p className="adm-auth__links">
+            <button
+              type="button"
+              className="adm-link"
+              onClick={() => {
+                setStep('email');
+                setCode('');
+                setError(null);
+              }}
+            >
+              {t('publish.share.gate.reenter')}
+            </button>
+          </p>
         </form>
       )}
-    </div>
+    </>
   );
 }

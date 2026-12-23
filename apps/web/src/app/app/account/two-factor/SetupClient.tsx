@@ -3,9 +3,10 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { AsyncForm, Field } from '@/components/Form';
+import { Notice } from '@/components/Notice';
+import { SettingsSection } from '@/components/Settings';
 import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
-import { StepHeading } from './StepHeading';
 
 interface Setup {
   secret: string;
@@ -28,36 +29,23 @@ export function SetupClient({
   const [setup, setSetup] = useState<Setup | null>(null);
   return (
     <>
-      <section className="adm-card adm-stack" aria-labelledby="about">
-        <div className="adm-row">
-          <h2 id="about" className="adm-h2" style={{ margin: 0 }}>
-            {t('security.twoFactor.setUp')}
-          </h2>
-          <span className="adm-badge adm-badge--warn">{t('security.twoFactor.off')}</span>
-        </div>
+      <div className="two-factor__lead">
         {reasons.length > 0 && (
           <div className="adm-alert adm-alert--warn" data-testid="two-factor-required">
             {reasons.map((r) => (
-              <p key={r} style={{ margin: 0 }}>
-                {r}
-              </p>
+              <p key={r}>{r}</p>
             ))}
           </div>
         )}
-        <p style={{ margin: 0 }}>{t('security.twoFactor.lead')}</p>
-        <p className="adm-muted" style={{ margin: 0 }}>
-          {t('security.twoFactor.apps')}
-        </p>
-      </section>
+        <p>{t('security.twoFactor.lead')}</p>
+        <p className="adm-muted">{t('security.twoFactor.apps')}</p>
+      </div>
       {setup ? (
         <Confirm setup={setup} onEnabled={onEnabled} />
       ) : unconfirmed ? (
         <ConfirmAddress email={unconfirmed} />
       ) : (
-        <section className="adm-card adm-stack" aria-labelledby="step-1">
-          <h2 id="step-1" className="adm-h2" style={{ margin: 0 }}>
-            {t('security.twoFactor.step1')}
-          </h2>
+        <SettingsSection title={t('security.twoFactor.step1')}>
           <AsyncForm
             submitLabel={t('security.twoFactor.showQr')}
             onSubmit={async (f) => {
@@ -72,7 +60,7 @@ export function SetupClient({
               <input name="password" type="password" autoComplete="current-password" required />
             </Field>
           </AsyncForm>
-        </section>
+        </SettingsSection>
       )}
     </>
   );
@@ -83,15 +71,10 @@ function ConfirmAddress({ email }: { email: string }) {
   const router = useRouter();
   const [sent, setSent] = useState(false);
   return (
-    <section className="adm-card adm-stack" aria-labelledby="confirm-address">
-      <h2 id="confirm-address" className="adm-h2" style={{ margin: 0 }}>
-        {t('security.twoFactor.confirmTitle')}
-      </h2>
-      <p style={{ margin: 0 }}>{t('security.twoFactor.confirmLead', { email })}</p>
+    <SettingsSection title={t('security.twoFactor.confirmTitle')}>
+      <p>{t('security.twoFactor.confirmLead', { email })}</p>
       {sent ? (
-        <div role="status" className="adm-alert adm-alert--ok">
-          {t('security.twoFactor.resent')}
-        </div>
+        <Notice kind="ok">{t('security.twoFactor.resent')}</Notice>
       ) : (
         <AsyncForm
           submitLabel={t('security.twoFactor.resend')}
@@ -107,7 +90,7 @@ function ConfirmAddress({ email }: { email: string }) {
           {null}
         </AsyncForm>
       )}
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -121,39 +104,42 @@ function Confirm({
   const t = useT();
   return (
     <>
-      <section className="adm-card adm-stack" aria-labelledby="step-2">
-        <StepHeading id="step-2">{t('security.twoFactor.step2')}</StepHeading>
-        <p style={{ margin: 0 }}>{t('security.twoFactor.scan')}</p>
-        <svg
-          role="img"
-          aria-label={t('security.twoFactor.qrLabel')}
-          data-testid="two-factor-qr"
-          viewBox={`0 0 ${qr.size} ${qr.size}`}
-          width={240}
-          height={240}
-          shapeRendering="crispEdges"
-        >
-          <rect width={qr.size} height={qr.size} fill="#fff" />
-          <path d={qr.path} fill="#000" />
-        </svg>
-        <p style={{ margin: 0 }}>
-          <a href={uri}>{t('security.twoFactor.openApp')}</a>
-        </p>
-        <p style={{ margin: 0 }}>{t('security.twoFactor.manual')}</p>
-        <dl className="forms-admin__fields">
-          <dt>{t('security.twoFactor.key')}</dt>
-          <dd>
+      <SettingsSection
+        title={t('security.twoFactor.step2')}
+        help={t('security.twoFactor.scan')}
+        takesFocus
+      >
+        <div className="two-factor__scan">
+          <svg
+            className="two-factor__qr"
+            role="img"
+            aria-label={t('security.twoFactor.qrLabel')}
+            data-testid="two-factor-qr"
+            viewBox={`0 0 ${qr.size} ${qr.size}`}
+            width={208}
+            height={208}
+            shapeRendering="crispEdges"
+          >
+            <rect width={qr.size} height={qr.size} fill="#fff" />
+            <path d={qr.path} fill="#000" />
+          </svg>
+          <div className="adm-stack">
+            <p>{t('security.twoFactor.manual')}</p>
             {/* Groups of four are easier to type; apps ignore the spaces */}
-            <code data-testid="two-factor-key" style={{ overflowWrap: 'anywhere' }}>
+            <code
+              className="two-factor__key"
+              aria-label={t('security.twoFactor.key')}
+              data-testid="two-factor-key"
+            >
               {secret.replace(/.{4}(?=.)/g, '$& ')}
             </code>
-          </dd>
-        </dl>
-      </section>
-      <section className="adm-card adm-stack" aria-labelledby="step-3">
-        <h2 id="step-3" className="adm-h2" style={{ margin: 0 }}>
-          {t('security.twoFactor.step3')}
-        </h2>
+            <p>
+              <a href={uri}>{t('security.twoFactor.openApp')}</a>
+            </p>
+          </div>
+        </div>
+      </SettingsSection>
+      <SettingsSection title={t('security.twoFactor.step3')}>
         <AsyncForm
           submitLabel={t('security.twoFactor.enable')}
           onSubmit={async (f) => {
@@ -165,10 +151,16 @@ function Confirm({
           }}
         >
           <Field label={t('security.twoFactor.code')}>
-            <input name="code" inputMode="numeric" autoComplete="one-time-code" required />
+            <input
+              className="adm-code"
+              name="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              required
+            />
           </Field>
         </AsyncForm>
-      </section>
+      </SettingsSection>
     </>
   );
 }

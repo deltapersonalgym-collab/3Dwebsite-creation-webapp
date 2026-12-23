@@ -56,27 +56,32 @@ export function SupportThread({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <div className="adm-stack">
+    <>
       <ol className="support__thread" aria-label={t('org.support.thread')}>
         {messages.map((m) => (
           <li
             key={m.id}
-            className={`adm-card support__msg-card${m.authorKind === 'operator' ? ' support__msg--operator' : ''}`}
+            className={`support__item${m.authorKind === 'operator' ? ' support__msg--operator' : ''}`}
           >
-            <div className="adm-row" style={{ justifyContent: 'space-between' }}>
+            <div className="support__who">
               <strong>
                 {m.authorKind === 'operator' ? t('org.support.operator') : m.authorName}
               </strong>
-              <span className="adm-muted">{supportTime(m.createdAt, locale)}</span>
+              <time className="adm-meta" dateTime={m.createdAt}>
+                {supportTime(m.createdAt, locale)}
+              </time>
             </div>
             <p className="support__msg">{m.body}</p>
           </li>
         ))}
       </ol>
-      {closedNote && status === 'closed' ? <p className="adm-muted">{closedNote}</p> : null}
-      {(!closedNote || status !== 'closed') && (
+      {closedNote && status === 'closed' ? (
+        <div className="support__reply">
+          <p className="adm-muted support__msg">{closedNote}</p>
+        </div>
+      ) : (
         <form
-          className="adm-stack"
+          className="support__reply"
           onSubmit={async (e) => {
             e.preventDefault();
             setPending(true);
@@ -99,6 +104,7 @@ export function SupportThread({
               onChange={(e) => setBody(e.target.value)}
               required
               maxLength={10000}
+              rows={5}
             />
           </label>
           {error && (
@@ -106,7 +112,7 @@ export function SupportThread({
               {error}
             </div>
           )}
-          <div className="adm-row">
+          <div className="adm-actions">
             <button className="adm-btn adm-btn--primary" disabled={pending || !body.trim()}>
               {pending ? t('org.support.sending') : t('org.support.send')}
             </button>
@@ -133,7 +139,7 @@ export function SupportThread({
           </div>
         </form>
       )}
-    </div>
+    </>
   );
 }
 

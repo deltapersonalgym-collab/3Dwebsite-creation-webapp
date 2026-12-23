@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
 import { loadEntitlements, missingFeature } from '@/server/billing/entitlements';
 import { orNotFound, pageOrg } from '@/server/page-auth';
 import { inOrg } from '@/server/services/context';
 import { getSite } from '@/server/services/sites';
+import { SiteHead } from '../SiteHead';
 import { PublishClient } from './PublishClient';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -24,16 +24,8 @@ export default async function PublishPage({
   const site = await orNotFound(getSite(ctx, siteId));
   const entitlements = await inOrg(ctx, (tx) => loadEntitlements(tx, ctx.orgId));
   return (
-    <main className="adm-main adm-stack">
-      <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-        <h1 className="adm-h1" style={{ margin: 0 }}>
-          {t('publish.page.heading', { name: site.name })}
-        </h1>
-        <Link className="adm-btn" href={`/app/${orgSlug}/sites/${siteId}`}>
-          {t('publish.page.toStudio')}
-        </Link>
-      </div>
-      <p className="adm-muted">{t('publish.page.lead')}</p>
+    <main className="adm-main">
+      <SiteHead t={t} orgSlug={orgSlug} site={site} lead={t('publish.page.lead')} />
       <PublishClient
         orgId={my.org.id}
         siteId={siteId}

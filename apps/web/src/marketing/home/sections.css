@@ -30,17 +30,6 @@
   color: var(--vx-text-2);
   text-wrap: pretty;
 }
-.mk-link {
-  color: var(--vx-text);
-  text-decoration: underline;
-  text-decoration-color: var(--vx-line-strong);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.3em;
-  transition: text-decoration-color 0.12s linear;
-}
-.mk-link:hover {
-  text-decoration-color: currentcolor;
-}
 
 /* ---- a page of a customer, drawn at the size of a screen and scaled into its frame ---- */
 .home-screen {

@@ -81,6 +81,20 @@ describe('api()', () => {
     }
   });
 
+  it('answers in the language of the page that asks, else in the one chosen before', async () => {
+    const fail = api(() => {
+      throw new Error('boom');
+    });
+    const message = async (headers: Record<string, string>) =>
+      (await (await fail(request('/api/v1/things', { headers }), ctx)).json()).error.message;
+    const chosen = { cookie: 'vx_ui_locale=ja', 'accept-language': 'ko' };
+    const japanese = await message(chosen);
+    const english = await message({ ...chosen, 'x-vx-locale': 'en' });
+    expect(japanese).toMatch(/[ぁ-ん]/);
+    expect(english).toMatch(/^[\x20-\x7e]+$/);
+    expect(await message({ ...chosen, 'x-vx-locale': 'xx' })).toBe(japanese);
+  });
+
   it('keeps the headers a route sets itself', async () => {
     const res = await api(
       async () => new Response('x', { headers: { 'cache-control': 'private, max-age=60' } }),

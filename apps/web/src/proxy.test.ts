@@ -83,6 +83,9 @@ describe('proxy', () => {
     const forged = call('/pricing', { 'x-vx-locale': 'ko' });
     expect(forged.headers.get('x-middleware-request-x-vx-locale')).toBeNull();
     expect(forged.headers.get('x-middleware-rewrite')).toBeNull();
+    // A request to the API tells the language of its page
+    const sent = call('/api/v1/sales/inquiries', { 'x-vx-locale': 'ko' });
+    expect(sent.headers.get('x-middleware-request-x-vx-locale')).toBe('ko');
     // Only the pages of voxigon itself have such addresses
     for (const path of ['/en/app/acme', '/en/api/health', '/fr/pricing', '/en/ja/pricing'])
       expect(call(path).headers.get('x-middleware-rewrite'), path).toBeNull();

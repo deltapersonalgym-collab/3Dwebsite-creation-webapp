@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { SettingsSection } from '@/components/Settings';
 import { useFormat, useT } from '@/i18n/client';
-import { StepHeading } from './StepHeading';
 
 /** The ten recovery codes, right after they were made. They are never shown again */
 export function RecoveryCodes({
@@ -37,20 +37,20 @@ export function RecoveryCodes({
   };
 
   return (
-    <section className="adm-card adm-stack" aria-labelledby="recovery">
-      <StepHeading id="recovery">{t('security.recovery.title')}</StepHeading>
-      <p style={{ margin: 0 }}>{t('security.recovery.lead')}</p>
-      <p className="adm-alert adm-alert--warn" style={{ margin: 0 }}>
-        {t('security.recovery.once')}
-      </p>
-      <ol data-testid="recovery-codes" style={{ columns: '14em auto', margin: 0 }}>
+    <SettingsSection
+      title={t('security.recovery.title')}
+      help={t('security.recovery.lead')}
+      takesFocus
+    >
+      <p>{t('security.recovery.once')}</p>
+      <ol className="two-factor__codes" data-testid="recovery-codes">
         {codes.map((c) => (
           <li key={c}>
             <code>{c}</code>
           </li>
         ))}
       </ol>
-      <div className="adm-row">
+      <div className="adm-actions">
         <button type="button" className="adm-btn" onClick={download}>
           {t('security.recovery.download')}
         </button>
@@ -66,16 +66,13 @@ export function RecoveryCodes({
         >
           {t('security.recovery.copy')}
         </button>
-        <span role="status">{copied && t(`security.recovery.${copied}`)}</span>
+        <span role="status" className="adm-muted">
+          {copied && t(`security.recovery.${copied}`)}
+        </span>
       </div>
-      <button
-        type="button"
-        className="adm-btn adm-btn--primary"
-        style={{ justifySelf: 'start' }}
-        onClick={onSaved}
-      >
+      <button type="button" className="adm-btn adm-btn--primary" onClick={onSaved}>
         {t('security.recovery.continue')}
       </button>
-    </section>
+    </SettingsSection>
   );
 }

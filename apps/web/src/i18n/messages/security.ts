@@ -4,11 +4,10 @@ import { defineMessages } from './define';
 export const security = defineMessages({
   ja: {
     login: {
-      codeLead:
-        'パスワードを確認しました。認証アプリに表示されている6桁のコードを入力してください。',
+      codeLead: '認証アプリに表示されている6桁のコードを入力してください。',
       code: '6桁のコード',
       recoveryLead:
-        'パスワードを確認しました。2段階認証を設定したときに保存したリカバリーコードを1つ入力してください。使ったコードは、次からは使えません。',
+        '2段階認証を設定したときに保存したコードを1つ入力してください。使ったコードは、次からは使えません。',
       recovery: 'リカバリーコード',
       useRecovery: '認証アプリを使えない場合',
       useApp: '認証アプリのコードを使う',
@@ -18,6 +17,8 @@ export const security = defineMessages({
       title: '2段階認証',
       on: '有効',
       off: '未設定',
+      short: 'ログインのときに、パスワードと、認証アプリに出る6桁のコードを使います。',
+      state: '今の状態',
       lead: 'ログインのときに、パスワードに加えて、スマートフォンなどの認証アプリに表示される6桁のコードを入力します。パスワードが他人に知られても、コードがなければログインできません。',
       setUp: '2段階認証を設定する',
       manage: '2段階認証を管理する',
@@ -72,6 +73,7 @@ export const security = defineMessages({
     },
     password: {
       title: 'パスワードの変更',
+      lead: '変更すると、ほかの端末はログアウトします。',
       current: '今のパスワード',
       next: '新しいパスワード（10文字以上）',
       submit: 'パスワードを変更',
@@ -80,7 +82,9 @@ export const security = defineMessages({
     devices: {
       title: 'ログイン中の端末',
       lead: '見覚えのない端末があれば、ログアウトさせてから、パスワードを変更してください。',
-      used: '最後に使った日時：{lastSeen}（{since}にログイン）',
+      name: '{system} の {browser}',
+      lastSeen: '最後に使った日時：{date}',
+      since: '{date}にログイン',
       current: 'この端末',
       unknown: '不明なブラウザ',
       end: 'ログアウトさせる',
@@ -92,7 +96,8 @@ export const security = defineMessages({
     },
     org: {
       title: 'メンバーの2段階認証',
-      lead: '必須にすると、2段階認証を設定したメンバーだけがこの組織を開けます。未設定のメンバーは、期限まではこれまでどおり使えて、期限を過ぎると設定の画面に進みます。',
+      help: '必須にすると、2段階認証を設定したメンバーだけがこの組織を開けます。',
+      lead: '未設定のメンバーは、期限まではこれまでどおり使えます。期限を過ぎると、先に設定の画面に進みます。',
       optional: '任意です。',
       requiredNow: '必須です（{date}から）。',
       requiredFrom: '{date}から必須になります。',
@@ -112,11 +117,10 @@ export const security = defineMessages({
   },
   en: {
     login: {
-      codeLead:
-        'Your password is correct. Enter the six-digit code that your authenticator app shows.',
+      codeLead: 'Enter the six-digit code shown in your authenticator app.',
       code: 'Six-digit code',
       recoveryLead:
-        'Your password is correct. Enter one of the recovery codes you saved when you set up two-factor authentication. Each code works once.',
+        'Enter one of the codes you saved when you set up two-factor authentication. Each code works once.',
       recovery: 'Recovery code',
       useRecovery: 'I can’t use my authenticator app',
       useApp: 'Use a code from the app',
@@ -126,6 +130,8 @@ export const security = defineMessages({
       title: 'Two-factor authentication',
       on: 'On',
       off: 'Not set up',
+      short: 'Log in with your password and a six-digit code from an authenticator app.',
+      state: 'Status',
       lead: 'When you log in, you enter your password and then a six-digit code from an authenticator app on your phone. Someone who learns your password cannot log in without the code.',
       setUp: 'Set up two-factor authentication',
       manage: 'Manage two-factor authentication',
@@ -180,6 +186,7 @@ export const security = defineMessages({
     },
     password: {
       title: 'Change your password',
+      lead: 'Your other devices will be logged out.',
       current: 'Current password',
       next: 'New password (at least 10 characters)',
       submit: 'Change password',
@@ -188,7 +195,9 @@ export const security = defineMessages({
     devices: {
       title: 'Devices that are logged in',
       lead: 'If you see a device you don’t recognize, log it out and then change your password.',
-      used: 'Last used {lastSeen} (logged in on {since})',
+      name: '{browser} on {system}',
+      lastSeen: 'Last used {date}',
+      since: 'Logged in on {date}',
       current: 'This device',
       unknown: 'Unknown browser',
       end: 'Log out',
@@ -201,7 +210,8 @@ export const security = defineMessages({
     },
     org: {
       title: 'Two-factor authentication for members',
-      lead: 'When it is required, only members who have set up two-factor authentication can open this organization. Members without it can carry on until the deadline; after that they are taken to the setup page first.',
+      help: 'When it is required, only members who have set it up can open this organization.',
+      lead: 'Members without it can carry on until the deadline. After that they are taken to the setup page first.',
       optional: 'Optional.',
       requiredNow: 'Required (since {date}).',
       requiredFrom: 'Required from {date}.',
@@ -221,10 +231,10 @@ export const security = defineMessages({
   },
   ko: {
     login: {
-      codeLead: '비밀번호를 확인했습니다. 인증 앱에 표시된 6자리 코드를 입력해 주세요.',
+      codeLead: '인증 앱에 표시된 6자리 코드를 입력해 주세요.',
       code: '6자리 코드',
       recoveryLead:
-        '비밀번호를 확인했습니다. 2단계 인증을 설정할 때 저장한 복구 코드 중 하나를 입력해 주세요. 사용한 코드는 다시 쓸 수 없습니다.',
+        '2단계 인증을 설정할 때 저장한 코드 중 하나를 입력해 주세요. 사용한 코드는 다시 쓸 수 없습니다.',
       recovery: '복구 코드',
       useRecovery: '인증 앱을 사용할 수 없는 경우',
       useApp: '인증 앱 코드 사용',
@@ -234,12 +244,14 @@ export const security = defineMessages({
       title: '2단계 인증',
       on: '사용 중',
       off: '설정 안 함',
+      short: '로그인할 때 비밀번호와 인증 앱의 6자리 코드를 함께 사용합니다.',
+      state: '현재 상태',
       lead: '로그인할 때 비밀번호를 입력한 뒤, 휴대전화 등의 인증 앱에 표시된 6자리 코드를 입력합니다. 비밀번호가 다른 사람에게 알려져도 코드가 없으면 로그인할 수 없습니다.',
       setUp: '2단계 인증 설정',
       manage: '2단계 인증 관리',
       since: '{date}부터 사용 중입니다.',
-      requiredNow: '‘{org}’을(를) 열려면 2단계 인증을 설정해야 합니다.',
-      requiredFrom: '{date}부터 ‘{org}’을(를) 열려면 2단계 인증이 필요합니다.',
+      requiredNow: '‘{org}’ 조직을 열려면 2단계 인증을 설정해야 합니다.',
+      requiredFrom: '{date}부터 ‘{org}’ 조직을 열려면 2단계 인증이 필요합니다.',
       requiredForOperators: '운영자 화면을 열려면 2단계 인증을 설정해야 합니다.',
       apps: '인증 앱의 예: Google Authenticator, Microsoft Authenticator, 1Password',
       confirmTitle: '먼저 이메일 주소를 확인해 주세요',
@@ -265,7 +277,7 @@ export const security = defineMessages({
       disableTitle: '2단계 인증 끄기',
       disableLead:
         '끄면 비밀번호만으로 로그인할 수 있습니다. 인증 앱을 설치한 기기를 바꿀 때는 먼저 끈 다음 새 기기에서 다시 설정해 주세요.',
-      disableRequired: '다시 설정할 때까지 ‘{org}’을(를) 열 수 없습니다.',
+      disableRequired: '다시 설정할 때까지 ‘{org}’ 조직을 열 수 없습니다.',
       disable: '2단계 인증 끄기',
       disabled: '2단계 인증을 껐습니다. 다른 기기는 로그아웃되었습니다.',
     },
@@ -288,6 +300,7 @@ export const security = defineMessages({
     },
     password: {
       title: '비밀번호 변경',
+      lead: '변경하면 다른 기기는 로그아웃됩니다.',
       current: '현재 비밀번호',
       next: '새 비밀번호(10자 이상)',
       submit: '비밀번호 변경',
@@ -296,7 +309,9 @@ export const security = defineMessages({
     devices: {
       title: '로그인된 기기',
       lead: '모르는 기기가 있으면 로그아웃시킨 뒤 비밀번호를 변경해 주세요.',
-      used: '마지막 사용: {lastSeen}({since} 로그인)',
+      name: '{system}의 {browser}',
+      lastSeen: '마지막 사용: {date}',
+      since: '{date} 로그인',
       current: '이 기기',
       unknown: '알 수 없는 브라우저',
       end: '로그아웃시키기',
@@ -308,7 +323,8 @@ export const security = defineMessages({
     },
     org: {
       title: '멤버의 2단계 인증',
-      lead: '필수로 하면 2단계 인증을 설정한 멤버만 이 조직을 열 수 있습니다. 설정하지 않은 멤버는 기한까지는 그대로 사용할 수 있고, 기한이 지나면 설정 화면으로 이동합니다.',
+      help: '필수로 하면 2단계 인증을 설정한 멤버만 이 조직을 열 수 있습니다.',
+      lead: '설정하지 않은 멤버는 기한까지는 그대로 사용할 수 있고, 기한이 지나면 먼저 설정 화면으로 이동합니다.',
       optional: '선택 사항입니다.',
       requiredNow: '필수입니다({date}부터).',
       requiredFrom: '{date}부터 필수입니다.',

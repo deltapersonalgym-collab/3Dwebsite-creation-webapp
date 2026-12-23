@@ -936,7 +936,7 @@ test('Enterprise の相談：契約の画面から送り、運営者が読んで
   await page.goto(`/app/${customer.org.slug}/billing`);
   await page.getByRole('link', { name: 'Enterprise の相談をする' }).click();
   await page.waitForURL('**/enterprise');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enterprise の相談');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enterpriseの相談');
   // ログイン中なら、名前とメールアドレスは入っている
   await expect(page.getByLabel('お名前')).toHaveValue('試験 太郎');
   await expect(page.getByLabel('メールアドレス')).toHaveValue(customer.email);
@@ -951,7 +951,7 @@ test('Enterprise の相談：契約の画面から送り、運営者が読んで
   await page.getByLabel('相談の内容').fill('サイト 30件の見積もりをお願いします。');
   await send.dblclick();
   await expect(page.getByRole('status')).toContainText('相談を受け付けました');
-  await expect(page.getByRole('status')).toContainText(`返信は ${customer.email} に送ります`);
+  await expect(page.getByRole('status')).toContainText(`返信は${customer.email}に送ります`);
   await snap(page, 'm08-enterprise-sent');
 
   // 運営者へのメールには、相談の内容を書かない

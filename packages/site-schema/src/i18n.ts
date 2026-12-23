@@ -1,11 +1,5 @@
-import {
-  LANG_OF_TAG,
-  type Page,
-  type Section,
-  type SiteDocument,
-  type SiteLang,
-  type TranslationEntry,
-} from './document';
+import type { Page, Section, SiteDocument, TranslationEntry } from './document';
+import { LANG_OF_TAG, type SiteLang } from './languages';
 import { clone, deepEqual } from './paths';
 
 /**

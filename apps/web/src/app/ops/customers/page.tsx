@@ -8,15 +8,7 @@ export const metadata: Metadata = { title: '顧客管理' };
 export default async function OpsCustomersPage() {
   await pageOperator('/ops/customers');
   return (
-    <main className="adm-main adm-stack ext-ops">
-      <h1 className="adm-h1" style={{ margin: 0 }}>
-        顧客管理
-      </h1>
-      <p className="adm-muted">
-        組織ごとに、契約の状態・決済サービスとの照合・利用量・問い合わせを確かめます。決済サービスの状態の取り直しは監査履歴に残ります。
-        個別の契約の付与・取り消しは管理コマンド（<code>plan grant</code>／<code>plan revoke</code>
-        ）で行います。
-      </p>
+    <main className="adm-main">
       <OpsCustomersClient />
     </main>
   );

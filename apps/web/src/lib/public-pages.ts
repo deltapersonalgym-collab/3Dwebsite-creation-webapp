@@ -9,7 +9,10 @@
  */
 import { isUiLocale, UI_LOCALES, type UiLocale } from '../i18n/locales';
 
-/** Told to the pages by proxy.ts. A value sent by the client is dropped there. */
+/**
+ * The language that the address of a page names, told to the page by proxy.ts; a value sent by the client is
+ * dropped there. In a request to the API: the language of the page that sends it.
+ */
 export const PAGE_LOCALE_HEADER = 'x-vx-locale';
 
 /** Pages without parameters. Listed in the sitemap. */

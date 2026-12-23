@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { DocumentLink } from '@/components/DocumentLink';
+import { PlainPage } from '@/components/PlainPage';
 import { getT } from '@/i18n/server';
 import './admin.css';
 
@@ -15,18 +16,12 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function NotFound() {
   const { t } = await getT();
   return (
-    <main className="adm-auth">
-      <div className="adm-auth__body">
-        <div className="adm-card adm-stack">
-          <h1 className="adm-h1">{t('errorPage.notFound.title')}</h1>
-          <p>{t('errorPage.notFound.body')}</p>
-          <p>
-            <DocumentLink className="adm-btn" href="/app">
-              {t('errorPage.notFound.toApp')}
-            </DocumentLink>
-          </p>
-        </div>
-      </div>
-    </main>
+    <PlainPage>
+      <h1 className="adm-h1">{t('errorPage.notFound.title')}</h1>
+      <p className="adm-muted">{t('errorPage.notFound.body')}</p>
+      <DocumentLink className="adm-btn" href="/app">
+        {t('errorPage.notFound.toApp')}
+      </DocumentLink>
+    </PlainPage>
   );
 }

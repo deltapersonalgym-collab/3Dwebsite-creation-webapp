@@ -4,7 +4,7 @@ import { fill, textsOf } from '../src/marketing/texts';
 import { SITE_STRINGS } from '../src/site-renderer/strings';
 import { TEMPLATE_KEYS } from '../src/templates';
 import { expectAccessible } from './axe';
-import { ask3d, expectNoHorizontalOverflow } from './helpers';
+import { ask3d, expectNoHorizontalOverflow, uniqueEmail } from './helpers';
 import { Studio } from './studio';
 
 // The pages that anyone can open: what they say, where they lead, and that nobody is kept out
@@ -95,9 +95,7 @@ test('a language once chosen stays, on this page and on the next', async ({ page
   await expect(page).toHaveTitle(new RegExp(textsOf('en').pricingPage.title));
 });
 
-test('the pricing page switches between months and years, and a plan leads to the account', async ({
-  page,
-}) => {
+test('a yearly plan chosen on the pricing page is bought right after sign-up', async ({ page }) => {
   await page.goto('/ja/pricing');
   const plan = page.getByRole('region', { name: 'Personal' });
   await expect(plan).toContainText('1,980');
@@ -106,6 +104,38 @@ test('the pricing page switches between months and years, and a plan leads to th
   await plan.getByRole('link', { name: fill(ja.plans.choose, { plan: 'Personal' }) }).click();
   await expect(page).toHaveURL(/\/signup\?next=/);
   expect(new URL(page.url()).searchParams.get('next')).toBe('/app?plan=personal&every=year');
+
+  await expect(page.getByText('この後、Personal（年払い）の申し込みに進みます。')).toBeVisible();
+  await expect(page.getByRole('link', { name: '利用規約' })).toHaveAttribute('href', '/terms');
+  await page.getByLabel('お名前').fill('試験 太郎');
+  await page.getByLabel('会社・団体名').fill('料金から来た会社');
+  await page.getByLabel('メールアドレス').fill(uniqueEmail('pricing'));
+  await page.getByLabel('パスワード（10文字以上）').fill('correct-horse-battery-9');
+  await page.getByRole('button', { name: 'アカウントを作成' }).click();
+
+  await page.waitForURL(/\/billing\?plan=personal&every=year$/);
+  await expect(page.getByRole('radio', { name: '年払い' })).toBeChecked();
+  const chosen = page.getByTestId('plan-personal');
+  await expect(chosen).toBeInViewport();
+  await chosen.getByRole('button', { name: 'Personal を申し込む' }).click();
+  await page.waitForURL(/\/checkout\/cs_test_/);
+  await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
+  await expect(page.getByTestId('billing-plan')).toHaveText('Personal（年払い）');
+});
+
+test('a form answers in the language of its page', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'vx_ui_locale', value: 'ja', url: baseURL! }]);
+  await page.goto('/en/enterprise');
+  const { form } = textsOf('en').enterprise;
+  await page.getByLabel(form.company).fill('Example Inc.');
+  await page.getByLabel(form.name).fill('Test Person');
+  await page.getByLabel(form.email).fill(uniqueEmail('inquiry'));
+  await page.getByLabel(form.message).fill('30 sites, <b>please</b>');
+  await page.getByRole('button', { name: form.submit }).click();
+  await expect(page.locator('form [role=alert]')).toContainText('HTML tags cannot be sent');
+  await page.getByLabel(form.message).fill('30 sites, please');
+  await page.getByRole('button', { name: form.submit }).click();
+  await expect(page.getByRole('status')).toContainText(form.sent);
 });
 
 test('a template opens as a whole site, and from there in the editor', async ({ page }) => {

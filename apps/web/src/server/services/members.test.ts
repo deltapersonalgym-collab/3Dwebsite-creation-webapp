@@ -17,6 +17,7 @@ import {
   inviteMember,
   INVITES_PER_DAY,
   listMembers,
+  openInvitation,
   removeMember,
   revokeInvitation,
 } from './members';
@@ -40,6 +41,8 @@ describe('メンバーと招待', () => {
     const email = uniqueEmail('editor');
     await inviteMember(ctx, { email, role: 'editor' });
     const token = tokenFrom((await lastEmailTo(db, email))!.bodyText);
+    expect(await openInvitation(db, token)).toMatchObject({ email, role: 'editor' });
+    expect(await openInvitation(db, `${token}x`)).toBeNull();
     const stranger = await newUser();
     await expect(acceptInvitation(db, stranger.id, token)).rejects.toMatchObject({ status: 403 });
     const invited = await newUser(email);
@@ -50,6 +53,7 @@ describe('メンバーと招待', () => {
       'owner',
     ]);
     await expect(acceptInvitation(db, invited.id, token)).rejects.toMatchObject({ status: 400 });
+    expect(await openInvitation(db, token)).toBeNull();
   });
 
   it('取り消した招待は使えない', async () => {
@@ -57,6 +61,7 @@ describe('メンバーと招待', () => {
     const email = uniqueEmail();
     const { invitation, token } = await inviteMember(ctx, { email, role: 'viewer' });
     await revokeInvitation(ctx, invitation.id);
+    expect(await openInvitation(db, token)).toBeNull();
     const user = await newUser(email);
     await expect(acceptInvitation(db, user.id, token)).rejects.toMatchObject({ status: 400 });
     expect((await listMembers(ctx)).invitations).toHaveLength(0);

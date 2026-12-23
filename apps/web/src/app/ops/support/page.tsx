@@ -8,13 +8,7 @@ export const metadata: Metadata = { title: '問い合わせ対応' };
 export default async function OpsSupportPage() {
   await pageOperator('/ops/support');
   return (
-    <main className="adm-main adm-stack ext-ops">
-      <h1 className="adm-h1" style={{ margin: 0 }}>
-        問い合わせ対応
-      </h1>
-      <p className="adm-muted">
-        返信は問い合わせの作成者にメールで届きます。顧客の画面では返信者を「運営チーム」と表示します。
-      </p>
+    <main className="adm-main">
       <OpsSupportClient />
     </main>
   );

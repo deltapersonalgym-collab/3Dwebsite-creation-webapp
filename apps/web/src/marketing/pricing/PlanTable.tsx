@@ -1,17 +1,21 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { UiLocale } from '@/i18n/locales';
 import { formatNumber, formatYen } from '@/i18n/format';
+import { withChoice, type PlanChoice } from '@/lib/plan-choice';
+import {
+  BILLING_INTERVALS as INTERVALS,
+  isPaidPlanKey,
+  type BillingInterval as Interval,
+  type PaidPlanKey,
+} from '@/server/billing/plans';
 import { getPublicPlans, type PublicPlan } from '@/server/billing/public-plans';
 import type { Place } from '../place';
 import { Price } from '../Price';
 import { fill, textsOf } from '../texts';
 
-const INTERVALS = ['month', 'year'] as const;
-type Interval = (typeof INTERVALS)[number];
-
 /** The address that starts a plan: the account first, for those who have none. */
-const startOf = ({ known, href }: Place, plan: PublicPlan['key'], every: Interval) => {
-  const billing = `/app?plan=${plan}&every=${every}`;
+const startOf = ({ known, href }: Place, choice: PlanChoice) => {
+  const billing = withChoice('/app', choice);
   return known ? billing : `${href('/signup')}?next=${encodeURIComponent(billing)}`;
 };
 
@@ -62,14 +66,12 @@ export async function PlanTable({ place }: { place: Place }) {
               </p>
             )}
             <p className="pricing-who">{words.who[plan.key]}</p>
-            {plan.price.kind === 'listed' ? (
-              INTERVALS.map((every) => (
-                <Every key={every} every={every}>
-                  <a className="mk-button" href={startOf(place, plan.key, every)}>
-                    {fill(words.choose, { plan: plan.name })}
-                  </a>
-                </Every>
-              ))
+            {isPaidPlanKey(plan.key) ? (
+              <Choose
+                place={place}
+                plan={plan.key}
+                label={fill(words.choose, { plan: plan.name })}
+              />
             ) : plan.price.kind === 'contract' ? (
               <a className="mk-button" href={href('/enterprise')}>
                 {words.contact}
@@ -96,6 +98,16 @@ export async function PlanTable({ place }: { place: Place }) {
       </div>
     </div>
   );
+}
+
+function Choose({ place, plan, label }: { place: Place; plan: PaidPlanKey; label: string }) {
+  return INTERVALS.map((every) => (
+    <Every key={every} every={every}>
+      <a className="mk-button" href={startOf(place, { plan, every })}>
+        {label}
+      </a>
+    </Every>
+  ));
 }
 
 /** Shown while this way of paying is chosen. */
@@ -133,7 +145,7 @@ function Listed({
 type Row = keyof ReturnType<typeof textsOf>['plans']['rows'];
 
 /** Name of the line, value, and whether the plan is without it. */
-function rowsOf(
+export function rowsOf(
   { limits: l, features: f, price }: PublicPlan,
   locale: UiLocale,
 ): [Row, string, boolean?][] {

@@ -1,5 +1,7 @@
 import { z } from './zod';
+import { LANG_OF_TAG, SITE_LANGS, SITE_LOCALE_TAGS } from './languages';
 import { AssetRef, Color, ElementId, ShortText, Vec3 } from './primitives';
+import { HEADING_FONTS, SYSTEM_FONTS, TEXT_FONTS } from './typefaces';
 import {
   MAX_SCENE_OBJECTS,
   ModelAnimation,
@@ -24,23 +26,6 @@ export { AssetRef, Color, ElementId, Vec3 };
  * there is nothing to migrate and no version to raise (DECISIONS T-81).
  */
 export const CURRENT_SCHEMA_VERSION = 3 as const;
-
-/** サイトの言語（URL の接頭辞・訳のキーに使う短い形） */
-export const SITE_LANGS = ['ja', 'en', 'ko'] as const;
-export type SiteLang = (typeof SITE_LANGS)[number];
-/** HTML の lang・Intl に使う地域付きの形（既定の言語 meta.locale の値） */
-export const SITE_LOCALE_TAGS = ['ja-JP', 'en-US', 'ko-KR'] as const;
-export type SiteLocaleTag = (typeof SITE_LOCALE_TAGS)[number];
-export const LANG_OF_TAG: Record<SiteLocaleTag, SiteLang> = {
-  'ja-JP': 'ja',
-  'en-US': 'en',
-  'ko-KR': 'ko',
-};
-export const TAG_OF_LANG: Record<SiteLang, SiteLocaleTag> = {
-  ja: 'ja-JP',
-  en: 'en-US',
-  ko: 'ko-KR',
-};
 
 export const Slug = z
   .string()
@@ -501,24 +486,6 @@ export const Page = z.object({
 });
 export type Page = z.infer<typeof Page>;
 
-/** Typefaces of the visitor's own device. */
-export const SYSTEM_FONTS = ['gothic', 'mincho', 'rounded'] as const;
-/**
- * Typefaces that come with the site. Each stands for a set of families that belong together: one for
- * Latin, one for Japanese and one for Korean (site-renderer/fonts.ts of the app).
- */
-export const TEXT_FONTS = [
-  'seed',
-  'zen-kaku',
-  'noto',
-  'plex',
-  'biz',
-  'shippori',
-  'zen-old',
-  'maru',
-] as const;
-/** Too heavy or too wide for paragraphs, so only headings can have them. */
-export const HEADING_FONTS = ['dela', 'wide'] as const;
 export const BodyFont = z.enum([...SYSTEM_FONTS, ...TEXT_FONTS]);
 export type BodyFont = z.infer<typeof BodyFont>;
 export const FontFamily = z.enum([...SYSTEM_FONTS, ...TEXT_FONTS, ...HEADING_FONTS]);

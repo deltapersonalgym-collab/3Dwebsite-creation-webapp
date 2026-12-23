@@ -9,7 +9,7 @@ import {
   type ScenePreset,
 } from './document';
 import { newId } from './ids';
-import { TAG_OF_LANG, type SiteLang } from './document';
+import { TAG_OF_LANG, type SiteLang } from './languages';
 
 /** 新しい部品・ページの仮の文（サイトの既定の言語で入れる） */
 const D = {

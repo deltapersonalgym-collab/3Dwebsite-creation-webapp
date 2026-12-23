@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFormat, useLocale, useT } from '@/i18n/client';
 import { money, planLabel } from '@/i18n/plan-text';
 import { apiFetch, ApiError } from '@/lib/api-client';
@@ -10,6 +10,8 @@ import type {
   BillingOverview as Overview,
   PlanChangePreview as Preview,
 } from '@/server/services/billing';
+import { Segmented } from './Segmented';
+import { Skeleton } from './Skeleton';
 
 export type BillingOverview = Json<Overview>;
 export type PlanChangePreview = Json<Preview>;
@@ -19,32 +21,23 @@ export function IntervalSwitch({
   value,
   onChange,
   disabled,
-  className = 'adm-row',
 }: {
   value: BillingInterval;
   onChange: (interval: BillingInterval) => void;
   disabled?: boolean;
-  className?: string;
 }) {
   const t = useT();
-  const name = useId();
   return (
-    <fieldset className={className} style={{ border: 0, padding: 0, margin: 0 }}>
-      <legend>{t('org.billing.intervalLegend')}</legend>
-      {BILLING_INTERVALS.map((i) => (
-        <label key={i} className="adm-row">
-          <input
-            type="radio"
-            name={name}
-            value={i}
-            checked={value === i}
-            disabled={disabled}
-            onChange={() => onChange(i)}
-          />
-          {t(`org.billing.intervalName.${i}`)}
-        </label>
-      ))}
-    </fieldset>
+    <Segmented
+      legend={t('org.billing.intervalLegend')}
+      options={BILLING_INTERVALS.map((i) => ({
+        value: i,
+        label: t(`org.billing.intervalName.${i}`),
+      }))}
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+    />
   );
 }
 
@@ -164,10 +157,10 @@ export function PlanChange({
           )}
         </div>
       )}
-      {!preview && !error && <p role="status">{t('org.billing.change.loading')}</p>}
+      {!preview && !error && <Skeleton label={t('org.billing.change.loading')} rows={4} />}
       {preview && (
         <>
-          <p style={{ margin: 0 }}>
+          <p className="adm-dialog__text">
             {preview.mode === 'immediate'
               ? t('org.billing.change.effectNow', { plan: to })
               : t('org.billing.change.effectLater', {
@@ -176,7 +169,7 @@ export function PlanChange({
                   date: date(preview.effectiveAt),
                 })}
           </p>
-          <table className="adm-table" data-testid="change-amounts">
+          <table className="adm-table billing__amounts" data-testid="change-amounts">
             <tbody>
               <tr>
                 <th scope="row">{t('org.billing.change.dueNow')}</th>
@@ -208,13 +201,13 @@ export function PlanChange({
             </tbody>
           </table>
           {preview.creditLeft > 0 && (
-            <p style={{ margin: 0 }}>
+            <p className="adm-dialog__text">
               {t('org.billing.change.creditLeft', { amount: amount(preview.creditLeft) })}
             </p>
           )}
         </>
       )}
-      <div className="adm-row">
+      <div className="adm-actions">
         {preview && (
           <button
             type="button"

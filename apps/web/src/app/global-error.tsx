@@ -1,8 +1,10 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { PlainPage } from '@/components/PlainPage';
 import { DEFAULT_UI_LOCALE, isUiLocale, negotiateUiLocale, UI_LOCALE_COOKIE } from '@/i18n/locales';
 import { errorPage } from '@/i18n/messages/errorPage';
+import { displayFont, textFont } from '@/lib/fonts';
 import './globals.css';
 import './admin.css';
 
@@ -20,26 +22,18 @@ export default function GlobalError() {
   const locale = useSyncExternalStore(subscribe, clientLocale, () => DEFAULT_UI_LOCALE);
   const t = errorPage[locale].crash;
   return (
-    <html lang={locale}>
+    <html lang={locale} className={`${textFont.variable} ${displayFont.variable}`}>
       <body>
         <title>{t.title}</title>
-        <main className="adm-auth">
-          <div className="adm-auth__body">
-            <div className="adm-card adm-stack" role="alert">
-              <h1 className="adm-h1">{t.title}</h1>
-              <p>{t.body}</p>
-              <p>
-                <button
-                  type="button"
-                  className="adm-btn adm-btn--primary"
-                  onClick={() => window.location.reload()}
-                >
-                  {t.reload}
-                </button>
-              </p>
-            </div>
+        <PlainPage>
+          <div className="adm-stack" role="alert">
+            <h1 className="adm-h1">{t.title}</h1>
+            <p className="adm-muted">{t.body}</p>
           </div>
-        </main>
+          <button type="button" className="adm-btn" onClick={() => window.location.reload()}>
+            {t.reload}
+          </button>
+        </PlainPage>
       </body>
     </html>
   );

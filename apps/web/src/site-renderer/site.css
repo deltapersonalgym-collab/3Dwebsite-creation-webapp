@@ -51,8 +51,8 @@
   letter-spacing: var(--site-heading-tracking, 0.01em);
   text-wrap: balance;
 }
-/* A heading keeps the line breaks that somebody has written */
-.site-root :is(h1, h2) {
+/* These keep the line breaks that somebody has written. Longer texts are paragraphs of their own */
+.site-root :is(h1, h2, .site-hero__sub, .site-note) {
   white-space: pre-line;
 }
 .site-root h1 {
