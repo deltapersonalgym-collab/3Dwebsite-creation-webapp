@@ -71,7 +71,7 @@ export default async function SharedPreview({
   const base = `/share/${token}`;
   const assetUrl = ({ assetId, version }: AssetRef) =>
     `/api/v1/share/${token}/assets/${assetId}?v=${version ?? ''}`;
-  const stills = await sharedStills(db, share, shared.document);
+  const stills = await sharedStills(db, share, doc);
   const { t } = await getT(user);
   return (
     <Draft

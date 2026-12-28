@@ -16,7 +16,7 @@ import {
 } from '@mirai/site-schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { webFontsOf } from '@/site-renderer/fonts';
-import type { StillKind, Stills } from '@/site-renderer/scene/stills';
+import type { Still, Stills } from '@/site-renderer/scene/stills';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -87,7 +87,7 @@ import {
   PUBLISH_JOB,
   TERMINAL,
 } from './publications';
-import { findStills, sceneCard, stillsOf } from './stills';
+import { findStills, sceneCard, stillsOf, type FoundStills } from './stills';
 
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
@@ -134,8 +134,8 @@ interface BuildInput {
   revisionNumber: number;
   document: SiteDocument;
   lookup: Map<string, AssetLookupEntry>;
-  /** Pictures of the 3D, by scene. Without them a page waits for the 3D itself, as before */
-  stills?: Map<string, Partial<Record<StillKind, SceneStill>>>;
+  /** Pictures of the 3D in each published language. Without them a page waits for the 3D itself */
+  stills: Map<SiteLang, FoundStills>;
   storage: ObjectStorage;
   runtime: RuntimeBundle;
   /** Not there if the site shows the typefaces of the device only */
@@ -245,27 +245,39 @@ async function buildFiles(input: BuildInput): Promise<{
     files[`a/${name}`] = { key, contentType, size: body.length, etag };
     return `/_m/a/${name}`;
   };
-  const stills = new Map<string, Stills>();
-  const cards = new Map<string, string>();
-  for (const [sceneId, rows] of input.stills ?? []) {
+  /** A picture of the 3D for the page, and the one that is cut from it for shared links */
+  const makeStill = async (row: SceneStill): Promise<{ still?: Still; card?: string }> => {
     throwIfAborted(signal);
-    const urls: Stills = {};
-    for (const row of Object.values(rows)) {
-      const body = (await storage.get(row.storageKey))?.body;
-      // A picture is a nicety: a damaged one is left out, and the page is published all the same
-      if (!body || sha256(body) !== row.sha256) {
-        log.warn('still left out', { stillId: row.id, found: !!body });
-        continue;
-      }
-      const url = await add(`${row.sha256}.webp`, body, 'image/webp', row.sha256);
-      urls[row.kind] = { url, width: row.width, height: row.height };
-      if (row.kind !== 'wide') continue;
-      const card = await sceneCard(body, doc.theme.colors.background);
-      const hash = sha256(card);
-      cards.set(sceneId, await add(`${hash}.jpg`, card, 'image/jpeg', hash));
+    const body = (await storage.get(row.storageKey))?.body;
+    // A picture is a nicety: a damaged one is left out, and the page is published all the same
+    if (!body || sha256(body) !== row.sha256) {
+      log.warn('still left out', { stillId: row.id, found: !!body });
+      return {};
     }
-    if (urls.wide || urls.phone) stills.set(sceneId, urls);
-  }
+    const url = await add(`${row.sha256}.webp`, body, 'image/webp', row.sha256);
+    const still = { url, width: row.width, height: row.height };
+    if (row.kind !== 'wide') return { still };
+    const card = await sceneCard(body, doc.theme.colors.background);
+    const hash = sha256(card);
+    return { still, card: await add(`${hash}.jpg`, card, 'image/jpeg', hash) };
+  };
+  // Languages share the pictures of a 3D that looks the same in them
+  const madeStills = new Map<string, { still?: Still; card?: string }>();
+  const stillsIn = async (lang: SiteLang) => {
+    const stills = new Map<string, Stills>();
+    const cards = new Map<string, string>();
+    for (const [sceneId, rows] of input.stills.get(lang) ?? [])
+      for (const row of Object.values(rows)) {
+        const { still, card } = madeStills.get(row.id) ?? (await makeStill(row));
+        madeStills.set(row.id, { still, card });
+        if (still) stills.set(sceneId, { ...stills.get(sceneId), [row.kind]: still });
+        if (card) cards.set(sceneId, card);
+      }
+    return {
+      stills: (id: string) => stills.get(id) ?? null,
+      sceneCard: (id: string) => cards.get(id) ?? null,
+    };
+  };
   throwIfAborted(signal);
   const icon = await siteIcon({
     doc,
@@ -286,8 +298,6 @@ async function buildFiles(input: BuildInput): Promise<{
     srcSet: (ref: AssetRef) => srcSets.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     texture: (ref: AssetRef) => textures.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     illustrative: (ref: AssetRef) => illustrative.has(ref.assetId),
-    stills: (id) => stills.get(id) ?? null,
-    sceneCard: (id) => cards.get(id) ?? null,
   };
   const rt = runtimeUrls(runtime.manifest);
 
@@ -310,12 +320,13 @@ async function buildFiles(input: BuildInput): Promise<{
   );
   const drafts: (PageRenderInput & { lang: SiteLang; body: string })[] = [];
   for (const { lang, doc: ldoc } of localized) {
+    const assets = { ...assetsCtx, ...(await stillsIn(lang)) };
     for (const page of ldoc.pages) {
       throwIfAborted(signal);
       const draft = {
         doc: ldoc,
         page,
-        assets: assetsCtx,
+        assets,
         runtime: rt,
         lang,
         publishedLangs: langs,
@@ -507,11 +518,16 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         // なら、承認した内容と違うため公開しない（D-14）
         const approvalIssue = await approvalIssueOf(tx, pub, l.document);
         const lookup = await assetLookup(tx, orgId, l.document);
+        const stills = new Map<SiteLang, FoundStills>();
+        for (const lang of siteLangs(l.document, true)) {
+          const orders = stillsOf(localizeDocument(l.document, lang), lookup);
+          stills.set(lang, await findStills(tx, pub.siteId, orders, { trusted: true }));
+        }
         return {
           ...l,
           approvalProblem: approvalIssue,
           lookup,
-          stills: await findStills(tx, pub.siteId, stillsOf(l.document, lookup), { trusted: true }),
+          stills,
           facts: await loadCheckFacts(tx, orgId, pub.siteId),
           forms: await loadFormCheckSettings(tx, orgId, pub.siteId),
           extensions: await loadExtensionCheckState(tx, orgId, pub.siteId),

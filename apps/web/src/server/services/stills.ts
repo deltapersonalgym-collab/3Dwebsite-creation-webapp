@@ -5,13 +5,21 @@
  *
  * - The server says which pictures are missing and accepts only those, so a member cannot fill the storage with others.
  * - A picture belongs to the content of a scene, not to its place in time: undoing a change finds the old one again.
+ * - A language can have its own settings for the 3D. Its pages show pictures with these settings, or none.
  * - Visitors see only pictures drawn by someone who may publish. An editor whose work needs an approval could otherwise
  *   show visitors something that nobody has approved.
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { migrateDocument, type Scene, type SiteDocument } from '@mirai/site-schema';
+import {
+  defaultLang,
+  localizeDocument,
+  migrateDocument,
+  siteLangs,
+  type Scene,
+  type SiteDocument,
+} from '@mirai/site-schema';
 import { and, desc, eq, inArray, lt, notInArray } from 'drizzle-orm';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -58,6 +66,7 @@ const TYPE = 'image/webp';
 
 /** A picture to draw, with everything the browser needs for it */
 export interface StillOrder {
+  /** The scene that shows it. siteStills() adds the language to one that looks different there */
   sceneId: string;
   kind: StillKind;
   hash: string;
@@ -66,7 +75,7 @@ export interface StillOrder {
   colors: StillColors;
 }
 
-/** The pictures a document needs. Pages with a chosen image, or with a file that is gone, need none */
+/** The pictures a document needs as it stands. Pages with a chosen image, or with a file that is gone, need none */
 export function stillsOf(
   doc: SiteDocument,
   lookup: ReadonlyMap<string, AssetLookupEntry>,
@@ -97,6 +106,20 @@ export function stillsOf(
 }
 
 const key = (s: { hash: string; kind: string }) => `${s.hash}.${s.kind}`;
+
+/** The pictures a site needs in all of its languages, each of them once */
+function siteStills(
+  doc: SiteDocument,
+  lookup: ReadonlyMap<string, AssetLookupEntry>,
+): StillOrder[] {
+  const all = new Map<string, StillOrder>();
+  // Visitors see the public languages. The others are read in previews and behind shared links
+  for (const lang of new Set([...siteLangs(doc, true), ...siteLangs(doc)]))
+    for (const o of stillsOf(localizeDocument(doc, lang), lookup))
+      if (!all.has(key(o)))
+        all.set(key(o), lang === defaultLang(doc) ? o : { ...o, sceneId: `${o.sceneId}:${lang}` });
+  return [...all.values()];
+}
 
 export type FoundStills = Map<string, Partial<Record<StillKind, SceneStill>>>;
 
@@ -148,7 +171,7 @@ async function ordersFor(
     .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
   if (!row) throw notFound('サイト');
   const doc = migrateDocument(row.document).document;
-  return { site: row, orders: stillsOf(doc, await assetLookup(tx, ctx.orgId, doc)) };
+  return { site: row, orders: siteStills(doc, await assetLookup(tx, ctx.orgId, doc)) };
 }
 
 /** Editors keep the pictures up to date while they work, publishers complete them before they publish */
@@ -306,8 +329,12 @@ export async function saveStill(
   return { saved };
 }
 
-/** Rows of a scene beyond the newest few, and old ones of scenes that are gone from the document */
+/**
+ * Rows of a scene beyond the newest few, and old ones of scenes that are gone from the document. A picture that was
+ * drawn for one scene or language can be the one that another needs now
+ */
 async function prune(tx: Tx, siteId: string, order: StillOrder, orders: StillOrder[]) {
+  const unused = notInArray(sceneStills.hash, [...new Set(orders.map((o) => o.hash))]);
   const scene = and(
     eq(sceneStills.siteId, siteId),
     eq(sceneStills.sceneId, order.sceneId),
@@ -324,6 +351,7 @@ async function prune(tx: Tx, siteId: string, order: StillOrder, orders: StillOrd
     .where(
       and(
         scene,
+        unused,
         notInArray(
           sceneStills.id,
           newest.map((r) => r.id),
@@ -336,6 +364,7 @@ async function prune(tx: Tx, siteId: string, order: StillOrder, orders: StillOrd
     .where(
       and(
         eq(sceneStills.siteId, siteId),
+        unused,
         notInArray(sceneStills.sceneId, [...new Set(orders.map((o) => o.sceneId))]),
         lt(sceneStills.createdAt, new Date(Date.now() - 7 * 86_400_000)),
       ),
@@ -425,7 +454,7 @@ export const shownStills = (found: FoundStills, base: string): Map<string, Still
   );
 const memberBase = (orgId: string, siteId: string) => `/api/v1/orgs/${orgId}/sites/${siteId}`;
 
-/** Pictures for the preview of a draft */
+/** Pictures for the preview of a draft. The document is the one that is shown, in its language */
 export async function draftStills(
   ctx: OrgContext,
   siteId: string,

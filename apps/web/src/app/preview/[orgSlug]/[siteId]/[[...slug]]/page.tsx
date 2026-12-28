@@ -43,10 +43,7 @@ export default async function DraftPreview({
   const doc = localizeDocument(draft.document, lang as SiteLang);
   const page = doc.pages.find((p) => p.slug === path);
   if (!page) notFound();
-  const [assets, stills] = await Promise.all([
-    listAssets(ctx),
-    draftStills(ctx, siteId, draft.document),
-  ]);
+  const [assets, stills] = await Promise.all([listAssets(ctx), draftStills(ctx, siteId, doc)]);
   const illustrative = new Set(
     assets.filter((a) => a.asset.rights === 'generic').map((a) => a.asset.id),
   );

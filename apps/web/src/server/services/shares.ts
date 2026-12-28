@@ -1,5 +1,11 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
+import {
+  collectAssetRefs,
+  localizeDocument,
+  migrateDocument,
+  siteLangs,
+  type SiteDocument,
+} from '@mirai/site-schema';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { UiLocale } from '@/i18n/locales';
@@ -470,7 +476,7 @@ export async function readSharedAsset(
   return { version: v, file };
 }
 
-/** Pictures of the 3D in a shared document. The page shows them until the 3D runs */
+/** Pictures of the 3D in a shared document, in the language that is shown. The page has them until the 3D runs */
 const stillsFor = (db: Database, share: PreviewShare, document: SiteDocument) =>
   withSystem(db, async (tx): Promise<FoundStills> => {
     const lookup = await assetLookup(tx, share.orgId, document);
@@ -481,11 +487,13 @@ export async function sharedStills(db: Database, share: PreviewShare, document: 
   return shownStills(await stillsFor(db, share, document), `/api/v1/share/${share.token}`);
 }
 
-/** Only pictures that the shared document needs, like its files */
+/** Only pictures that the shared document needs in one of its languages, like its files */
 export async function readSharedStill(db: Database, share: PreviewShare, id: string) {
   const { document } = await loadSharedDocument(db, share);
-  const found = [...(await stillsFor(db, share, document)).values()];
-  const still = found.flatMap((s) => [s.wide, s.phone]).find((s) => s?.id === id);
-  if (!still) throw notFound('画像');
-  return storedFile(still, 'image/webp', '画像');
+  for (const lang of siteLangs(document)) {
+    const found = [...(await stillsFor(db, share, localizeDocument(document, lang))).values()];
+    const still = found.flatMap((s) => [s.wide, s.phone]).find((s) => s?.id === id);
+    if (still) return storedFile(still, 'image/webp', '画像');
+  }
+  throw notFound('画像');
 }

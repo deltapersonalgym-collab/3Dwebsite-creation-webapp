@@ -1,6 +1,6 @@
 'use client';
 
-import type { SiteDocument } from '@mirai/site-schema';
+import { localizeDocument, siteLangs, type SiteDocument } from '@mirai/site-schema';
 import { useEffect } from 'react';
 import { completeStills } from '@/components/stills';
 import { stillFrames } from '@/site-renderer/scene/stills';
@@ -9,9 +9,10 @@ import { useStudio } from './context';
 /** Drawing takes the graphics chip for a moment, so it waits until the hands are still. */
 const QUIET = 4000;
 
-/** What the pictures depend on, as far as it is part of the document. */
-function looks({ pages, theme: { colors } }: SiteDocument): string {
-  const { primary, surface, text } = colors;
+/** What the pictures depend on, as far as it is part of the document. A language can have its own settings. */
+export function looks(doc: SiteDocument): string {
+  const { primary, surface, text } = doc.theme.colors;
+  const pages = siteLangs(doc).flatMap((lang) => localizeDocument(doc, lang).pages);
   const scenes = pages.flatMap(({ scene, sections }) =>
     scene ? [scene, stillFrames({ scene, sections })] : [],
   );

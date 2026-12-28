@@ -170,6 +170,36 @@ test.describe('the page of a draft', () => {
     const apart = room.y < text.y ? text.y - room.y - room.height : room.y - text.y - text.height;
     expect(apart).toBeGreaterThanOrEqual(-1);
   });
+
+  test('has no picture of another look in a language with its own settings for the 3D', async ({
+    page,
+    request,
+  }) => {
+    const { org } = await apiSignUp(request, 'Kiln 試験');
+    await page.context().addCookies((await request.storageState()).cookies);
+    const site = await SiteApi.create(request, org.id, 'Kiln', { template: 'launch' });
+    const { id } = (await site.draft()).document.pages[0]!;
+    await site.edit([
+      { op: 'update_meta', changes: { languages: [{ lang: 'en', publish: true }] } },
+      {
+        op: 'set_translations',
+        lang: 'en',
+        // Light, where the Japanese page is dark
+        entries: { [`scene:${id}.background.color`]: { v: '#f4f1ea', s: 'approved', h: 'x' } },
+      },
+    ]);
+    const draft = `/preview/${org.slug}/${site.siteId}`;
+    const picture = page.locator('.site-scene__poster img');
+    await page.goto(draft);
+    await expect(picture).toHaveCount(1);
+    await page.goto(`${draft}?lang=en`);
+    await expect(picture).toHaveCount(0);
+    // Its text is dark, and so must not stand on the dark picture of the other page
+    await expect(page.locator('.site-scene').first()).toHaveCSS(
+      'background-color',
+      'rgb(244, 241, 234)',
+    );
+  });
 });
 
 test('an archived site at its old addresses says so, keeps its inquiries readable, and comes back', async ({
