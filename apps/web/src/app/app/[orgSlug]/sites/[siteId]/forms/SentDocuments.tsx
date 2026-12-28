@@ -101,12 +101,11 @@ function DocumentField({
           </option>
         ))}
       </select>
-      {current?.missing && (
-        <span className="adm-sub adm-field__error">{t('content.forms.settings.missing')}</span>
-      )}
-      {current && !current.missing && (
-        <span className="adm-sub">
-          {t('content.forms.settings.sending', { version: String(current.version) })}
+      {current && (
+        <span className={current.missing ? 'adm-sub adm-field__error' : 'adm-sub'}>
+          {current.missing
+            ? t('content.forms.settings.missing')
+            : t('content.forms.settings.sending', { version: String(current.version) })}
           {current.latestVersion !== null && (
             <>
               {' '}

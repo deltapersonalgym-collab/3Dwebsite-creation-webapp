@@ -380,6 +380,7 @@ export async function handleDocumentDownload(
           eq(assetVersions.version, t.v),
           eq(assetVersions.orgId, site.orgId),
           isNull(assets.deletedAt),
+          isNull(assetVersions.deletedAt),
         ),
       );
     return row?.v ?? null;

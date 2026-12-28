@@ -63,6 +63,7 @@ const REASON: Record<string, MessageKey> = {
   address_late: 'content.forms.reason.address_late',
   address_removed: 'content.forms.reason.address_removed',
   document_not_set: 'content.forms.reason.document_not_set',
+  document_missing: 'content.forms.reason.document_missing',
   origin_missing: 'content.forms.reason.origin_missing',
   webhook_not_set: 'content.forms.reason.webhook_not_set',
   webhook_url_invalid: 'content.forms.reason.webhook_url_invalid',

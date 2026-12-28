@@ -401,7 +401,7 @@ export function formChecks(doc: SiteDocument, forms: FormCheckSettings): Publish
         checks.push({
           level: 'warning',
           code: 'form_document_missing',
-          message: `「${page.title}」の資料請求フォームに送る資料が設定されていません。申込は受け付けますが、資料は自動で送りません`,
+          message: `「${page.title}」の資料請求フォームで送る資料がありません。申込は受け付けますが、資料は自動で送りません`,
           ...at,
         });
       } else if (!s.props.fields.some((f) => f.type === 'email' && f.required)) {

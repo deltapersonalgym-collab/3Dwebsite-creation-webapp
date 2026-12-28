@@ -23,6 +23,7 @@ import { formDocumentMail, formNotifyMail } from '../mail/forms';
 import { pagePath } from '../publish/seo';
 import { addAddresses, addressLink, heldBecause, readAddresses } from './addresses';
 import { FORM_DELIVER_JOB } from './queue';
+import { formsWithDocument } from './settings';
 import { postWebhook, WebhookNetworkError, type WebhookSender } from './webhook';
 
 /** 資料のリンクの有効期間 */
@@ -172,6 +173,12 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
       if (delivery.channel === 'document_email') {
         const doc = settings?.documents[submission.sectionId];
         if (!doc) return skip('document_not_set', 'このフォームの資料が設定されていません');
+        // Not skipped: once another document is chosen, the inbox can send it to whoever asked
+        const there = await withOrg(db, orgId, (tx) =>
+          formsWithDocument(tx, orgId, { [submission.sectionId]: doc }),
+        );
+        if (there.length === 0)
+          return fail('document_missing', '送る資料が削除されています', false);
         const origin = String(job.payload.origin ?? '');
         if (!/^https?:\/\/[^/]+$/.test(origin))
           return skip('origin_missing', '公開サイトのURLが分からないため送れません');

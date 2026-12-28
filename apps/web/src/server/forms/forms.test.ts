@@ -7,6 +7,8 @@ import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
 import { openSecret, sealSecret, signToken, verifyToken } from '../crypto/secrets';
 import {
+  assets,
+  assetVersions,
   auditEvents,
   emailOutbox,
   formDeliveries,
@@ -37,11 +39,11 @@ import {
   setWebhookPaused,
   updateFormSettings,
 } from '../services/forms';
-import { deleteAsset, uploadAsset } from '../services/assets';
+import { deleteAsset, getAsset, uploadAsset } from '../services/assets';
 import { checkDraftForPublish, requestPublish } from '../services/publications';
 import { createPublishHandler } from '../services/publish-build';
 import { getInsights } from '../services/insights';
-import { createSite, getDraft } from '../services/sites';
+import { applyEdit, createSite, getDraft } from '../services/sites';
 import {
   addressLink,
   answerAddress,
@@ -455,6 +457,8 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     expect((await get(`/_m/d/${valid}`, otherHost)).status).toBe(404);
     siteId = prevSite;
 
+    // A form that sends it holds it. The links that it has sent do not
+    await configure();
     await deleteAsset(owner.ctx, docId);
     expect((await get(`/_m/d/${valid}`)).status).toBe(404);
   });
@@ -628,6 +632,89 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     await submit(visitor(50));
     const ds = await deliveries();
     expect(ds.map((d) => d.channel)).toEqual(['notify_email']);
+  });
+});
+
+describe('a document that is gone although a form is to send it', () => {
+  /** Nobody can delete it while the form is there. It may have been deleted before that rule, or before the form came back */
+  const lose = (assetId: string, what: 'the asset' | 'the version') =>
+    withOrg(db, owner.ctx.orgId, (tx) =>
+      what === 'the asset'
+        ? tx.update(assets).set({ deletedAt: new Date() }).where(eq(assets.id, assetId))
+        : tx
+            .update(assetVersions)
+            .set({ deletedAt: new Date() })
+            .where(eq(assetVersions.assetId, assetId)),
+    );
+
+  it.each(['the asset', 'the version'] as const)(
+    'is not promised to anybody, and can be sent later (%s)',
+    async (what) => {
+      const docId = await uploadPdf();
+      await configure({ document: docId });
+      const email = uniqueEmail('visitor');
+      await submit({ name: 'Visitor', email });
+      await lose(docId, what);
+      await runJobs(['form.deliver']);
+      expect(await mailsTo(email, 'form_document')).toEqual([]);
+      const received = async () =>
+        (await listSubmissions(owner.ctx, siteId)).submissions[0]!.deliveries;
+      const [delivery] = await received();
+      expect(delivery).toMatchObject({
+        channel: 'document_email',
+        status: 'failed',
+        lastError: { code: 'document_missing' },
+        sentAt: null,
+        canRetry: true,
+      });
+      const [document] = (await getFormSettings(owner.ctx, siteId)).documents;
+      expect(document).toMatchObject({ assetId: docId, missing: true });
+
+      await configure({ document: await uploadPdf('new.pdf') });
+      await retryDelivery(owner.ctx, siteId, delivery!.id);
+      await runJobs(['form.deliver']);
+      expect(await received()).toMatchObject([{ status: 'sent', lastError: null }]);
+      const [mail] = await mailsTo(email, 'form_document');
+      const link = /\/_m\/d\/\S+/.exec(mail!.bodyText)![0];
+      expect((await get(link)).status).toBe(200);
+    },
+  );
+
+  it.each(['the asset', 'the version'] as const)(
+    'is named before the site is published (%s)',
+    async (what) => {
+      const docId = await uploadPdf();
+      await configure({ document: docId });
+      const codes = async () =>
+        (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);
+      expect(await codes()).not.toContain('form_document_missing');
+      await lose(docId, what);
+      expect(await codes()).toContain('form_document_missing');
+    },
+  );
+
+  it('cannot come about while the form is online, even if the draft has lost it', async () => {
+    const docId = await uploadPdf();
+    await configure({ document: docId });
+    const { document, revision } = await getDraft(owner.ctx, siteId);
+    const page = document.pages.find((p) => p.sections.some((s) => s.id === FORM))!;
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: revision.id,
+      ops: [
+        {
+          op: 'update_section',
+          pageId: page.id,
+          sectionId: FORM,
+          changes: { props: { purpose: 'inquiry' } },
+        },
+      ],
+    });
+    expect((await getAsset(owner.ctx, docId)).usage).toMatchObject([
+      { siteId, location: '公開中のフォームで送る資料', form: '資料請求', version: 1 },
+    ]);
+    await expect(deleteAsset(owner.ctx, docId)).rejects.toMatchObject({ code: 'asset_in_form' });
+    await publishDraft();
+    await deleteAsset(owner.ctx, docId);
   });
 });
 

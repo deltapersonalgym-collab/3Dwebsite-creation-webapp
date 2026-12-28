@@ -35,6 +35,7 @@ import {
 } from '../forms/addresses';
 import { EMAIL, PURPOSE_LABELS } from '../forms/definition';
 import { enqueueDelivery } from '../forms/queue';
+import { formsWithDocument } from '../forms/settings';
 import { webhookUrlProblem } from '../forms/webhook';
 import { pagePath } from '../publish/seo';
 import { recordAudit } from './audit';
@@ -179,7 +180,7 @@ async function view(
         asset && !asset.deletedAt && asset.currentVersion !== d.version
           ? asset.currentVersion
           : null,
-      missing: !pinned || Boolean(asset?.deletedAt),
+      missing: !pinned || Boolean(pinned.asset.deletedAt ?? pinned.version.deletedAt),
     };
   });
   const paused = await tx
@@ -274,6 +275,7 @@ export async function updateFormSettings(
     const documents: FormDocuments = Object.fromEntries(
       Object.entries(before?.documents ?? {}).filter(([id]) => !input.documents || !inDraft(id)),
     );
+    const there = await formsWithDocument(tx, ctx.orgId, before?.documents ?? {});
     for (const [sectionId, assetId] of Object.entries(input.documents ?? {})) {
       if (!inDraft(sectionId)) throw refusal(400, 'form_not_found');
       const [asset] = await tx
@@ -285,8 +287,12 @@ export async function updateFormSettings(
       const prev = before?.documents[sectionId];
       documents[sectionId] = {
         assetId,
-        // 同じ素材のままなら、明示して選び直したときだけ新しい版にする（下の refresh を参照）
-        version: prev?.assetId === assetId ? prev.version : asset.currentVersion,
+        // 同じ素材のままなら、明示して選び直したときだけ新しい版にする（下の refresh を参照）。
+        // A version that has been deleted cannot be sent any more, so the current one takes its place
+        version:
+          prev?.assetId === assetId && there.includes(sectionId)
+            ? prev.version
+            : asset.currentVersion,
       };
     }
 

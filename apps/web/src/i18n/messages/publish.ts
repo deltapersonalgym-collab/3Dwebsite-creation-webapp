@@ -312,7 +312,7 @@ export const publish = defineMessages({
       form_notification_waiting:
         '「{page}」のフォームの通知先が、まだ受け取りを承諾していません。承諾されるまで、受信内容は「フォーム」の画面でだけ確認できます',
       form_document_missing:
-        '「{page}」の資料請求フォームに送る資料が設定されていません。申込は受け付けますが、資料は自動で送りません',
+        '「{page}」の資料請求フォームで送る資料がありません。申込は受け付けますが、資料は自動で送りません',
       form_email_missing:
         '「{page}」の資料請求フォームに必須のメールアドレスの項目がありません。資料を送る宛先がわかりません',
       extension_fallback_empty:
@@ -715,7 +715,7 @@ export const publish = defineMessages({
       form_notification_waiting:
         'The recipients of notifications for the form on page “{page}” have not agreed to receive them yet. Until then, messages can only be viewed under Forms.',
       form_document_missing:
-        'No document is set for the document request form on page “{page}”. Requests are accepted, but no document is sent automatically.',
+        'The document request form on page “{page}” has no document to send. Requests are accepted, but nothing is sent automatically.',
       form_email_missing:
         'The document request form on page “{page}” has no required email field, so there is no address to send the document to.',
       extension_fallback_empty:
@@ -1112,7 +1112,7 @@ export const publish = defineMessages({
       form_notification_waiting:
         '“{page}” 페이지 폼의 알림 수신자가 아직 동의하지 않았습니다. 동의하기 전까지 받은 내용은 “폼” 화면에서만 확인할 수 있습니다.',
       form_document_missing:
-        '“{page}” 페이지의 자료 요청 폼에 보낼 자료가 설정되어 있지 않습니다. 신청은 받지만 자료는 자동으로 보내지 않습니다.',
+        '“{page}” 페이지의 자료 요청 폼에서 보낼 자료가 없습니다. 신청은 받지만 자료는 자동으로 보내지 않습니다.',
       form_email_missing:
         '“{page}” 페이지의 자료 요청 폼에 필수 이메일 주소 항목이 없습니다. 자료를 보낼 주소를 알 수 없습니다.',
       extension_fallback_empty:
