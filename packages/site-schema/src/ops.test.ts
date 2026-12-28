@@ -213,6 +213,28 @@ describe('applyOps', () => {
     expect(deepEqual(doc, lightingMakerFixture())).toBe(true);
   });
 
+  it('names the reason where people can do something about it', () => {
+    const doc = lightingMakerFixture();
+    const refused = (ops: EditOp[]) => {
+      try {
+        applyOps(doc, ops);
+      } catch (e) {
+        return e as EditError;
+      }
+      throw new Error('The change is possible');
+    };
+    const page = (changes: Record<string, unknown>): EditOp[] => [
+      { op: 'update_page', pageId: PROD, changes },
+    ];
+    const long = refused(page({ title: 'a'.repeat(201) }));
+    expect(long.fault).toEqual({ fault: 'tooLong', max: 200, length: 201 });
+    // What programs get to read stays what it was
+    expect(long.details).toEqual([{ path: 'pages.1.title', message: expect.any(String) }]);
+    expect(refused(page({ slug: '' })).fault).toEqual({ fault: 'urlTaken', value: '' });
+    expect(refused([{ op: 'remove_page', pageId: PROD }]).fault).toEqual({ fault: 'linkGone' });
+    expect(refused(page({ kind: 'nonsense' })).fault).toBeUndefined();
+  });
+
   it('不正な形式の操作・プロトタイプ汚染を拒否する', () => {
     const doc = lightingMakerFixture();
     expect(() => applyOps(doc, [{ op: 'drop_database' }])).toThrow(EditError);

@@ -81,7 +81,7 @@ function site() {
 
 const run = (doc: SiteDocument, ops: EditOp[], scope: 'all' | 'lang' = 'all') => {
   const r = routeEdit(doc, 'en', ops, scope);
-  if (r.kind === 'invalid') throw new Error(r.message);
+  if (r.kind === 'invalid') throw r.error;
   return { kind: r.kind, doc: r.ops.length ? applyOps(doc, r.ops).document : doc };
 };
 const titles = (doc: SiteDocument, id: string) =>

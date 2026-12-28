@@ -32,9 +32,9 @@ function studio(doc: SiteDocument, pageId = doc.pages[0]!.id, lang: SiteLang = '
     document: doc,
     migratedFrom: null,
   });
-  const refused: string[] = [];
+  const refused: unknown[] = [];
   store.hear((e) => {
-    if (e.type === 'invalid') refused.push(e.message);
+    if (e.type === 'invalid') refused.push(e.error);
   });
   const said: Omit<Notice, 'id'>[] = [];
   const act = actionsFor(

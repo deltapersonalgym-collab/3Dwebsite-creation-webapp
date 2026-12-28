@@ -14,6 +14,7 @@ export const canvas = defineMessages({
         conflict: 'ほかの変更と重なりました',
       },
       invalid: 'この変更はできません。内容は変わっていません。',
+      invalidBecause: 'この変更はできません。{reason}',
       invalidHere: 'この変更は翻訳版ではできません。既定の言語に切り替えてください。',
       sharedOnly: 'この設定は、全言語で共通です',
       migrated: '以前の形式で作られたサイトを、今の形式に直して開きました。',
@@ -29,6 +30,19 @@ export const canvas = defineMessages({
       undoOverlap: '同じ箇所が後から変更されています。取り消すと、後の変更も失われます。',
       undoAnyway: 'それでも取り消す',
       shared: 'この変更は、すべての言語に反映しました',
+    },
+    /** Why a change is not possible, after `save.invalidBecause`. */
+    fault: {
+      tooLong: '{max}文字までにしてください（今は{length}文字です）。',
+      tooMany: 'ここに置けるのは{max}件までです。',
+      empty: 'ここは空にできません。',
+      urlTaken: 'URL「/{value}」は、別のページが使っています。',
+      urlOfLanguage:
+        'ページのURL「/{value}」が、翻訳版のURLと重なります。ページのURLを変えてください。',
+      nameTaken: '同じ名前の項目があります（{value}）。',
+      linkGone: 'リンク先のページやセクションが、すでに削除されています。',
+      gone: '対象が、すでに削除されています。',
+      tooMuch: '一度に変わる箇所が多すぎます。何回かに分けてください。',
     },
     bar: {
       back: 'サイト一覧へ戻る',
@@ -153,6 +167,7 @@ export const canvas = defineMessages({
         conflict: 'Overlaps with other changes',
       },
       invalid: 'This change is not possible. Nothing was changed.',
+      invalidBecause: 'This change is not possible. {reason}',
       invalidHere: 'This cannot be changed in a translation. Switch to the default language.',
       sharedOnly: 'This setting is the same in all languages',
       migrated: 'This site was made in an older format. It has been opened in the current one.',
@@ -167,6 +182,18 @@ export const canvas = defineMessages({
       undoOverlap: 'The same place was changed later. Undoing also discards that later change.',
       undoAnyway: 'Undo anyway',
       shared: 'This change applies to every language',
+    },
+    fault: {
+      tooLong: 'The limit is {max} characters. This has {length}.',
+      tooMany: 'There can be up to {max} here.',
+      empty: 'This cannot be empty.',
+      urlTaken: 'Another page already uses the URL “/{value}”.',
+      urlOfLanguage:
+        'The page URL “/{value}” clashes with the URL of a translation. Change the URL of the page.',
+      nameTaken: 'Another field already has the name “{value}”.',
+      linkGone: 'The page or section it links to has already been deleted.',
+      gone: 'It has already been deleted.',
+      tooMuch: 'Too many places would change at once. Do it in smaller steps.',
     },
     bar: {
       back: 'Back to sites',
@@ -300,6 +327,7 @@ export const canvas = defineMessages({
         conflict: '다른 변경과 충돌합니다',
       },
       invalid: '이 변경은 할 수 없습니다. 내용은 그대로입니다.',
+      invalidBecause: '이 변경은 할 수 없습니다. {reason}',
       invalidHere: '번역판에서는 변경할 수 없습니다. 기본 언어로 전환해 주세요.',
       sharedOnly: '이 설정은 모든 언어에서 같습니다',
       migrated: '이전 형식으로 만든 사이트를 지금 형식으로 바꿔 열었습니다.',
@@ -314,6 +342,18 @@ export const canvas = defineMessages({
       undoOverlap: '같은 곳이 나중에 변경되었습니다. 취소하면 나중의 변경도 사라집니다.',
       undoAnyway: '그래도 취소',
       shared: '이 변경은 모든 언어에 반영되었습니다',
+    },
+    fault: {
+      tooLong: '{max}자까지 쓸 수 있습니다(지금은 {length}자).',
+      tooMany: '여기에는 {max}개까지 놓을 수 있습니다.',
+      empty: '비워 둘 수 없습니다.',
+      urlTaken: 'URL “/{value}”은(는) 다른 페이지가 사용 중입니다.',
+      urlOfLanguage:
+        '페이지 URL “/{value}”이(가) 번역판의 URL과 겹칩니다. 페이지 URL을 바꿔 주세요.',
+      nameTaken: '같은 이름의 항목이 있습니다({value}).',
+      linkGone: '연결된 페이지나 섹션이 이미 삭제되었습니다.',
+      gone: '대상이 이미 삭제되었습니다.',
+      tooMuch: '한 번에 바뀌는 곳이 너무 많습니다. 여러 번에 나누어 주세요.',
     },
     bar: {
       back: '사이트 목록으로',

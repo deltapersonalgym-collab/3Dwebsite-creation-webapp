@@ -2,7 +2,6 @@ import {
   applyOps,
   changedTargets,
   deepEqual,
-  EditError,
   overlappingTargets,
   type EditOp,
   type SiteDocument,
@@ -54,7 +53,7 @@ export interface EditorState {
 
 export type EditorEvent =
   /** The change breaks a rule of the document. Nothing happened. */
-  | { type: 'invalid'; message: string }
+  | { type: 'invalid'; error: unknown }
   /** The server refused the change, and it was taken back. */
   | { type: 'refused'; message: string; error: unknown }
   | { type: 'merged' }
@@ -258,7 +257,7 @@ export class EditorStore {
       result = applyOps(this.local, ops);
     } catch (e) {
       this.publish();
-      this.emit({ type: 'invalid', message: e instanceof EditError ? e.message : textOf(e) });
+      this.emit({ type: 'invalid', error: e });
       return false;
     }
     if (deepEqual(result.document, this.local)) {
@@ -345,7 +344,7 @@ export class EditorStore {
     try {
       result = applyOps(this.local, step.inverse);
     } catch (e) {
-      return this.refuse(e);
+      return this.emit({ type: 'invalid', error: e });
     }
     this.past.pop();
     this.future.push(step);
@@ -375,7 +374,7 @@ export class EditorStore {
     } catch (e) {
       this.future = [];
       this.publish();
-      return this.refuse(e);
+      return this.emit({ type: 'invalid', error: e });
     }
     this.future.pop();
     this.setLocal(result.document);

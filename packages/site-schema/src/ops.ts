@@ -1,6 +1,7 @@
 import { z } from './zod';
 import {
   ElementId,
+  faultIn,
   GlossaryTerm,
   NavItem,
   OverlayBox,
@@ -10,6 +11,7 @@ import {
   SiteDocument,
   TRANSLATION_KEY,
   TranslationEntry,
+  type Fault,
   type SiteDocument as SiteDocumentT,
 } from './document';
 import { diffDocuments } from './diff';
@@ -111,6 +113,8 @@ export class EditError extends Error {
     message: string,
     public readonly code: 'not_found' | 'invalid' | 'forbidden_field',
     public readonly details?: unknown,
+    /** The reason, where people can do something about it. */
+    public readonly fault?: Fault,
   ) {
     super(message);
     this.name = 'EditError';
@@ -391,7 +395,8 @@ export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
   if (hasForbiddenKey(opsInput)) throw new EditError('不正なキーが含まれています', 'invalid');
   const parsed = EditOps.safeParse(opsInput);
   if (!parsed.success) {
-    throw new EditError('編集操作の形式が不正です', 'invalid', parsed.error.issues);
+    const { issues } = parsed.error;
+    throw new EditError('編集操作の形式が不正です', 'invalid', issues, faultIn(issues, opsInput));
   }
   const work = clone(doc);
   const inverse: EditOp[] = [];
@@ -407,6 +412,7 @@ export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
       '編集後の設計データが検証に合格しませんでした',
       'invalid',
       validated.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      faultIn(validated.error.issues, work),
     );
   }
   // 訳を書き換えた言語は、訳を当てた文書も設計データの検証に合格すること（文字数の上限・項目の形）
@@ -416,7 +422,8 @@ export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
     ),
   );
   for (const lang of langs) {
-    const localized = SiteDocument.safeParse(localizeDocument(validated.data, lang));
+    const translated = localizeDocument(validated.data, lang);
+    const localized = SiteDocument.safeParse(translated);
     if (!localized.success)
       throw new EditError(
         '訳を当てた設計データが検証に合格しませんでした',
@@ -426,6 +433,7 @@ export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
           path: i.path.join('.'),
           message: i.message,
         })),
+        faultIn(localized.error.issues, translated),
       );
   }
   return { document: validated.data, inverse, targets: [...targets] };
