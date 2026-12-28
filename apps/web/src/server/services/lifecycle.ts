@@ -43,7 +43,7 @@ import { log } from '../log';
 import { memberLeaves } from '../forms/addresses';
 import { queueEmail } from '../mail';
 import { withdrawnMail, type DeletionBlock } from '../mail/members';
-import { thumbnailKey } from '../publish/images';
+import { filesOfVersion } from '../storage/asset-files';
 import { deleteFilesLater, sweepFoldersLater } from '../storage/deletion';
 import { recordAudit } from './audit';
 import { BILLING_PURGE_JOB, checkoutIsOpen, closeCheckout, notifyOwners } from './billing';
@@ -55,11 +55,7 @@ export async function orgObjectKeys(tx: Tx, orgId: string): Promise<string[]> {
     .select({ key: assetVersions.storageKey })
     .from(assetVersions)
     .where(eq(assetVersions.orgId, orgId));
-  for (const v of versions) {
-    keys.add(v.key);
-    // Deleting a key that does not exist is not an error, and most images have a thumbnail
-    keys.add(thumbnailKey(v.key));
-  }
+  for (const v of versions) for (const key of filesOfVersion(v.key)) keys.add(key);
   const stills = await tx
     .select({ key: sceneStills.storageKey })
     .from(sceneStills)
