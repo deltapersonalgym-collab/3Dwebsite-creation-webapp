@@ -19,7 +19,12 @@ import { formatStorage } from '@/i18n/format';
 import { money, overLimitText, planLabel, planRows } from '@/i18n/plan-text';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import type { PlanChoice } from '@/lib/plan-choice';
-import { isPaidPlanKey, type BillingInterval, type PaidPlanKey } from '@/server/billing/plans';
+import {
+  isPaidPlanKey,
+  PLANS,
+  type BillingInterval,
+  type PaidPlanKey,
+} from '@/server/billing/plans';
 
 type State = BillingOverview['account']['state'];
 const isUnpaid = (s: State) => s === 'past_due' || s === 'restricted';
@@ -480,9 +485,14 @@ export function BillingClient({
     setMessage(null);
     setDialog({ kind: 'cancel' });
   };
+  /** On sale, but too small for what is there now */
+  const tooSmall = o.plans.filter((p) => isPaidPlanKey(p.key) && p.overLimits.length > 0);
+  const canBuy = canAct && !paid;
   /** The plan to go to first. The others are as good, but a page has one main action */
   const mainOffer =
-    chosen?.plan ?? (paid ? undefined : o.plans.find((p) => isPaidPlanKey(p.key))?.key);
+    canBuy && (!chosen || tooSmall.some((p) => p.key === chosen.plan))
+      ? (o.fittingPlan ?? 'enterprise')
+      : chosen?.plan;
   const offer = (key: string) => `adm-btn ${key === mainOffer ? 'adm-btn--primary' : ''}`.trim();
 
   return (
@@ -621,6 +631,17 @@ export function BillingClient({
                   )}
                 </p>
               )}
+              {canBuy && !o.fittingPlan && (
+                <p className="adm-muted">{t('org.billing.noPlanFits')}</p>
+              )}
+              {canAct && a.state === 'ended' && o.fittingPlan && tooSmall.length > 0 && (
+                <p className="adm-muted">
+                  {t('org.billing.endedOver', {
+                    plan: PLANS[o.fittingPlan].name,
+                    lower: tooSmall.map((p) => p.name).join(t('org.billing.listSeparator')),
+                  })}
+                </p>
+              )}
             </div>
             <ul className="billing__plans">
               {o.plans.map((p) => {
@@ -662,10 +683,10 @@ export function BillingClient({
                           {t('org.billing.scheduledPlan')}
                         </span>
                       )}
-                      {canAct && buyable && !paid && (
+                      {canBuy && buyable && (
                         <button
                           className={offer(p.key)}
-                          disabled={!!busy || !available}
+                          disabled={!!busy || !available || p.overLimits.length > 0}
                           onClick={() => void checkout(buyable, every)}
                         >
                           {busy === `checkout:${p.key}`
@@ -699,11 +720,11 @@ export function BillingClient({
                         </button>
                       )}
                       {p.key === 'enterprise' && !inUse && (
-                        <a className="adm-btn" href="/enterprise">
+                        <a className={offer(p.key)} href="/enterprise">
                           {t('org.billing.contact')}
                         </a>
                       )}
-                      {canAct && buyable && paid && !inUse && p.overLimits.length > 0 && (
+                      {canAct && buyable && !inUse && p.overLimits.length > 0 && (
                         <span>
                           {t('org.billing.overLimits', {
                             items: overLimitText(t, locale, p.overLimits),

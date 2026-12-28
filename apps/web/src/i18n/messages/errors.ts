@@ -118,6 +118,8 @@ export const errors = defineMessages({
     cancel_scheduled:
       '解約の予約があるため、プランを変更できません。先に解約の予約を取り消してください',
     over_plan_limits: '今の利用量が{plan}プランの上限を超えています。先に減らしてください：{items}',
+    over_plan_limits_ended:
+      '今の利用量が{plan}プランの上限を超えています：{items}。契約が終わっている間に減らせるのはメンバーだけです。今の利用量には{required}プランが必要です',
     plan_change_scheduled:
       'プランの変更を予約しているため、{plan}プランの上限を超える追加はできません。追加するには、先に「契約・請求」で変更の予約を取り消してください',
     change_not_scheduled: '予約した変更はありません',
@@ -269,6 +271,8 @@ export const errors = defineMessages({
       'A cancellation is scheduled, so the plan cannot be changed. Withdraw the cancellation first.',
     over_plan_limits:
       'Your current usage exceeds the limits of the {plan} plan. Reduce it first: {items}',
+    over_plan_limits_ended:
+      'Your current usage exceeds the limits of the {plan} plan: {items}. While the contract has ended, you can only remove members. Your current usage needs the {required} plan.',
     plan_change_scheduled:
       'A change to the {plan} plan is scheduled, so you cannot add more than that plan allows. To add more, withdraw the scheduled change in Plan & billing first.',
     change_not_scheduled: 'No plan change is scheduled.',
@@ -412,6 +416,8 @@ export const errors = defineMessages({
     cancel_scheduled:
       '해지가 예약되어 있어 요금제를 변경할 수 없습니다. 먼저 해지 예약을 취소하세요.',
     over_plan_limits: '현재 이용량이 {plan} 요금제의 한도를 넘습니다. 먼저 줄여 주세요: {items}',
+    over_plan_limits_ended:
+      '현재 이용량이 {plan} 요금제의 한도를 넘습니다: {items}. 계약이 종료된 동안에는 멤버만 줄일 수 있습니다. 현재 이용량에는 {required} 요금제가 필요합니다.',
     plan_change_scheduled:
       '{plan} 요금제로의 변경이 예약되어 있어 그 요금제의 한도를 넘겨 추가할 수 없습니다. 추가하려면 먼저 “요금제·결제”에서 변경 예약을 취소해 주세요.',
     change_not_scheduled: '예약된 요금제 변경이 없습니다.',

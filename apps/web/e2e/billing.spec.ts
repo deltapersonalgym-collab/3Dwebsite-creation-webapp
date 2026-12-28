@@ -650,9 +650,22 @@ test.describe.serial('契約・請求（R09）', () => {
     );
     await snap(page, 'm08-billing-ended', { fullPage: true });
 
-    // 保持期間内に再び申し込めば、公開サイトもそのまま戻る
+    // 申し込めるのは、今の利用量が収まるプランだけ。小さいプランには、超えている項目と、先に申し込むプランを示す
     await page.getByRole('radio', { name: '月払い' }).check();
-    await page.getByRole('button', { name: 'Personalを申し込む' }).click();
+    const personal = page.getByTestId('plan-personal');
+    await expect(personal.getByRole('button', { name: 'Personalを申し込む' })).toBeDisabled();
+    await expect(personal).toContainText(/今の利用量が上限を超えています：サイト\d+件（上限3件）/);
+    await expect(page.locator('main')).toContainText(
+      '先にTeamを申し込めば、サイトや素材を減らしてからPersonalに変更できます',
+    );
+    const small = await req.post(`/api/v1/orgs/${owner.org.id}/billing/checkout`, {
+      data: { plan: 'personal', interval: 'month' },
+    });
+    expect(small.status()).toBe(409);
+    expect((await small.json()).error.code).toBe('over_plan_limits');
+
+    // 保持期間内に再び申し込めば、公開サイトもそのまま戻る
+    await page.getByRole('button', { name: 'Teamを申し込む' }).click();
     await page.waitForURL(/\/checkout\/cs_test_/);
     await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
     await page.waitForURL(new RegExp(`/app/${owner.org.slug}/billing`));
@@ -665,7 +678,7 @@ test.describe.serial('契約・請求（R09）', () => {
     ids = await stripeIds(owner.org.id);
     await expectNoDoubleCharge(ids.customer);
     await expectInvoicesMatch(owner.org.id, ids.customer);
-    await waitState(req, owner.org.id, 'active', 'personal');
+    await waitState(req, owner.org.id, 'active', 'team');
   });
 
   test('Free への移行：サイトを1件にして解約すると、公開したまま続き「Made with voxigon」を表示する', async ({

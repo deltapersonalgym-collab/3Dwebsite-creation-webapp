@@ -7,7 +7,7 @@ import { FAKE_PRICES } from '../../../test/fake-stripe';
 import { STRIPE_PRODUCTS } from './list-prices';
 import { PLANS } from './plans';
 import type { Database } from '../db/client';
-import { auditEvents, billingAccounts, billingInvoices, jobs, users } from '../db/schema';
+import { auditEvents, billingAccounts, billingInvoices, jobs, sites, users } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import {
   changePlan,
@@ -177,6 +177,81 @@ describe('checkout', () => {
     expect(await confirmCheckout(o.ctx, sessionId)).toEqual({ status: 'complete', plan: 'team' });
     const other = await owner('別の組織');
     await expect(confirmCheckout(other.ctx, sessionId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('does not sell a plan that the usage exceeds, also after the end of a contract', async () => {
+    const o = await owner('利用量より小さいプラン');
+    const ctx = { ...o.ctx, userEmail: o.user.email };
+    const { subscriptionId } = await b.subscribe(o, 'team');
+    for (let i = 0; i < 4; i++) await createSite(o.ctx, { name: `サイト${i}` });
+    await setCancellation(o.ctx, true);
+    await b.fake.advance(subscriptionId);
+    await b.runJobs();
+    expect((await b.state(o.org.id)).state).toBe('ended');
+    const pages = () =>
+      [...b.fake.sessions.values()].filter((s) => s.client_reference_id === o.org.id).length;
+    const before = pages();
+    // Sites are read-only now, so nobody is asked to reduce them first
+    const refused = {
+      status: 409,
+      code: 'over_plan_limits',
+      message:
+        '今の利用量がPersonalプランの上限を超えています：サイト4件（上限3件）。契約が終わっている間に減らせるのはメンバーだけです。今の利用量にはTeamプランが必要です',
+      details: {
+        plan: 'personal',
+        over: [{ limit: 'sites', current: 4, max: 3 }],
+        requiredPlan: 'team',
+      },
+    };
+    await expect(startCheckout(ctx, { plan: 'personal' })).rejects.toMatchObject(refused);
+    expect(pages()).toBe(before);
+    // The page says so before somebody tries, and which plan holds everything
+    const shown = await getBillingOverview(o.ctx);
+    expect(shown.plans.find((p) => p.key === 'personal')!.overLimits).toEqual(refused.details.over);
+    expect(shown.fittingPlan).toBe('team');
+
+    // A page that was made while the usage fitted is not handed out again either
+    const [site] = await withSystem(db, (tx) =>
+      tx.select().from(sites).where(eq(sites.orgId, o.org.id)).limit(1),
+    );
+    const archive = (archivedAt: Date | null) =>
+      withSystem(db, (tx) => tx.update(sites).set({ archivedAt }).where(eq(sites.id, site!.id)));
+    await archive(new Date());
+    await startCheckout(ctx, { plan: 'personal' });
+    await archive(null);
+    await expect(startCheckout(ctx, { plan: 'personal' })).rejects.toMatchObject(refused);
+
+    await b.subscribe(o, 'team');
+    expect(await b.state(o.org.id)).toMatchObject({ state: 'active', plan: 'team' });
+  });
+
+  it('knows when no plan on sale holds what is there', async () => {
+    const o = await owner('どのプランにも収まらない');
+    expect((await getBillingOverview(o.ctx)).fittingPlan).toBe('personal');
+    await withSystem(db, (tx) =>
+      tx.insert(sites).values(
+        Array.from({ length: 21 }, (_, i) => ({
+          orgId: o.org.id,
+          name: `サイト${i}`,
+          slug: `many-${i}`,
+          subdomain: `many-${i}-${o.org.id}`,
+        })),
+      ),
+    );
+    expect((await getBillingOverview(o.ctx)).fittingPlan).toBeNull();
+    await expect(
+      startCheckout({ ...o.ctx, userEmail: o.user.email }, { plan: 'team' }),
+    ).rejects.toMatchObject({
+      code: 'over_plan_limits',
+      message: expect.stringContaining('先に減らしてください：サイト21件（上限20件）'),
+      details: { plan: 'team', over: [{ limit: 'sites', current: 21, max: 20 }] },
+    });
+    await setAccount(o, { subscriptionStatus: 'canceled', endedAt: new Date() });
+    await expect(continueOnFree(o.ctx)).rejects.toMatchObject({
+      code: 'over_plan_limits',
+      message: expect.stringContaining('今の利用量にはEnterpriseプランが必要です'),
+      details: { requiredPlan: 'enterprise' },
+    });
   });
 
   it('does not sell Enterprise, an unknown plan or a plan under its old name', async () => {

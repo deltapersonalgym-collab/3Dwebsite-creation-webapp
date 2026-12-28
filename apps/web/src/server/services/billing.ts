@@ -133,16 +133,25 @@ export function overLimits(plan: PlanKey, usage: UsageCounts): OverLimit[] {
   return all.filter((o) => (o.limit === 'storageMb' ? storageMb : o.current) > o.max);
 }
 
-function overLimitsError(plan: PlanKey, over: OverLimit[]): AppError {
-  const details = { plan, over };
-  return conflict('over_plan_limits', planErrorText('ja', 'over_plan_limits', details)!, details);
+/** The lowest plan on sale that holds the usage. null: only an individual contract does */
+const fittingPlan = (usage: UsageCounts): PaidPlanKey | null =>
+  PAID_PLAN_KEYS.find((plan) => overLimits(plan, usage).length === 0) ?? null;
+
+/**
+ * Refuses a plan that is too small for the usage. After the end of a contract only members can be reduced, so there the
+ * error does not ask for it and names the plan that holds everything.
+ */
+function assertHolds(plan: PlanKey, usage: UsageCounts, state: ContractState) {
+  const over = overLimits(plan, usage);
+  if (over.length === 0) return;
+  const requiredPlan = fittingPlan(usage) ?? 'enterprise';
+  const details = { plan, over, ...(state === 'ended' && { requiredPlan }) };
+  throw conflict('over_plan_limits', planErrorText('ja', 'over_plan_limits', details)!, details);
 }
 
 /** Before something is changed at Stripe */
-async function assertFits(ctx: OrgContext, plan: PlanKey) {
-  const over = overLimits(plan, await inOrg(ctx, (tx) => usageCounts(tx, ctx.orgId)));
-  if (over.length) throw overLimitsError(plan, over);
-}
+const assertFits = async (ctx: OrgContext, plan: PlanKey, state: ContractState) =>
+  assertHolds(plan, await inOrg(ctx, (tx) => usageCounts(tx, ctx.orgId)), state);
 
 // ---------------------------------------------------------------------------
 // 契約の表示
@@ -237,6 +246,7 @@ export async function getBillingOverview(ctx: OrgContext) {
     usage,
     retentionDays: config.BILLING_RETENTION_DAYS,
     graceDays: config.BILLING_GRACE_DAYS,
+    fittingPlan: fittingPlan(usage),
     plans: PLAN_KEYS.map((key) => ({
       key,
       name: PLANS[key].name,
@@ -249,7 +259,7 @@ export async function getBillingOverview(ctx: OrgContext) {
       features: PLANS[key].features,
       /** null: no list price (Free costs nothing, Enterprise is an individual contract) */
       prices: pricesFor(key),
-      /** 今の利用量で収まらない項目（下位への変更の前に減らすもの） */
+      /** 今の利用量で収まらない項目（申込と、下位への変更の前に減らすもの） */
       overLimits: overLimits(key, usage),
     })),
     canViewInvoices,
@@ -371,6 +381,8 @@ export async function startCheckout(ctx: BillingContext, input: unknown) {
         await assertNotDeleting(tx, ctx.orgId);
         return orgAndSlug(tx, ctx.orgId);
       });
+      // The rule of every other way down: a contract that ended must not come back smaller with everything still in it
+      await assertFits(ctx, plan, e.state);
       const page = billingPageUrl(org.slug);
       const back = orgReturnPath(returnTo, org.slug);
       const successUrl = back
@@ -620,7 +632,7 @@ async function planChange(
     a.plan === to.plan && a.interval === to.interval;
   if (same(current)) return null;
   if (account.scheduledPlan === to.plan && account.scheduledInterval === to.interval) return null;
-  await assertFits(ctx, to.plan);
+  await assertFits(ctx, to.plan, e.state);
 
   const price = await sellablePrice(to.plan, to.interval, config);
   const sub = await liveSubscription(client, account);
@@ -864,7 +876,7 @@ export async function setCancellation(
       throw conflict('not_canceling', '解約の予約はありません');
     if (cancel && !['active', 'canceling', 'past_due', 'restricted'].includes(e.state))
       throw conflict('not_subscribed', '解約できる有料の契約がありません');
-    if (continueFree) await assertFits(ctx, 'free');
+    if (continueFree) await assertFits(ctx, 'free', e.state);
 
     const record = (action: string) =>
       lease.write(async (tx) => {
@@ -905,8 +917,7 @@ export async function continueOnFree(ctx: OrgContext) {
     if (e.state !== 'ended') throw conflict('not_ended', '契約は終わっていません');
     if (contentIsGone(account)) throw dataDeleted();
     await assertNotDeleting(tx, ctx.orgId);
-    const over = overLimits('free', await usageCounts(tx, ctx.orgId));
-    if (over.length) throw overLimitsError('free', over);
+    assertHolds('free', await usageCounts(tx, ctx.orgId), e.state);
     await tx
       .update(billingAccounts)
       .set({ ...FREE_AGAIN, updatedAt: new Date() })
