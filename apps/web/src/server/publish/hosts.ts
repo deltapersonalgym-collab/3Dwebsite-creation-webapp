@@ -21,13 +21,12 @@ export function normalizeHost(raw: string | null | undefined): string | null {
 
 /**
  * The host in an address as people report it: with or without `https://`, a path, a port or capitals, in Japanese
- * letters, or made harmless for a mail (`hxxps://shop[.]example`). null: there is none in it.
+ * letters, or made harmless for a mail (`hxxps://shop[.]example`). null: there is none in it, as in a mail address.
  */
 export function hostOfAddress(address: string): string | null {
-  const plain = address
-    .trim()
-    .replaceAll('[.]', '.')
-    .replace(/^[a-z]+:\/\//i, '');
+  const page = address.trim().replaceAll('[.]', '.');
+  if (/^[^\s/:@]+@[^\s/@]+$/.test(page)) return null;
+  const plain = page.replace(/^[a-z]+:\/\//i, '');
   try {
     return normalizeHost(new URL(`https://${plain}`).hostname);
   } catch {

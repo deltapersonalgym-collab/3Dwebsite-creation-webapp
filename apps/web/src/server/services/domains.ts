@@ -236,7 +236,7 @@ export async function getPublishSettings(
  * 公開サイトのURL。本番（APP_BASE_URL が https）は https・ポートなし。
  * 開発・試験は管理画面と同じ scheme・ポートで開く（同じサーバーがホスト名で振り分ける）
  */
-function siteUrl(hostname: string) {
+export function siteUrl(hostname: string) {
   const base = new URL(getConfig().APP_BASE_URL);
   if (base.protocol === 'https:') return `https://${hostname}/`;
   return `http://${hostname}${base.port ? `:${base.port}` : ''}/`;

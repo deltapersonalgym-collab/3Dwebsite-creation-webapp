@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/Skeleton';
 import { useData, Waiting } from '@/components/useData';
 import { formatStorage } from '@/i18n/format';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import { StopSections, type OpsMember, type OpsSite } from './StopSections';
 
 interface CustomerRow {
   id: string;
@@ -33,6 +34,8 @@ interface CustomerRow {
 interface Detail {
   org: { id: string; name: string; slug: string; createdAt: string };
   owners: { name: string; email: string }[];
+  sites: OpsSite[];
+  members: OpsMember[];
   entitlements: {
     state: string;
     stateLabel: string;
@@ -234,6 +237,8 @@ function CustomerDetail({ orgId, ai }: { orgId: string; ai: boolean }) {
             </button>
           </SettingsSection>
 
+          <StopSections sites={detail.sites} members={detail.members} reload={load} />
+
           <SettingsSection title="利用量">
             <Rows>
               <Row label="サイト">
@@ -400,8 +405,8 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
           <input
             className="adm-input"
             type="search"
-            aria-label="組織の名前・URL名で探す"
-            placeholder="組織の名前・URL名"
+            aria-label="組織の名前・URL名、サイトのアドレス、メンバーのメールアドレスで探す"
+            placeholder="名前・サイトのアドレス・メール"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />

@@ -6,6 +6,10 @@
  *   operator list                     運営者の一覧
  *   two-factor status <メールアドレス>  2段階認証の状態
  *   two-factor reset <メールアドレス> <理由>  2段階認証を解除する（電話もリカバリーコードもなくした人のため）
+ *   site stop <アドレス> <理由>        サイトの公開を止める（規約の「利用の停止」。理由は所有者に伝わる）
+ *   site resume <アドレス>             サイトの停止を解除する
+ *   account disable <メールアドレス> <理由>  アカウントを止める（サイトは公開されたまま）
+ *   account enable <メールアドレス>    アカウントの停止を解除する
  *   plan grant <組織> <プラン> [メモ]   個別の契約（請求書払いなど）を設定する
  *   plan limits <組織> [sites=150 …]  Enterprise の契約の上限を組織ごとに決める
  *   plan revoke <組織>                個別の契約をやめる

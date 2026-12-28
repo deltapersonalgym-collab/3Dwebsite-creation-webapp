@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
+import { ZodError } from 'zod';
 import { isPlanKey, LIMIT_KEYS, PLANS, type PlanLimits } from './billing/plans';
 import { BILLING_SETUP_USAGE } from './billing/setup';
 import { getConfig, operatorsNeedTwoFactor } from './config';
@@ -20,6 +21,13 @@ import {
   revokeManualPlan,
   setPlanLimits,
 } from './services/billing';
+import {
+  disableAccount,
+  enableAccount,
+  onlineSitesOfOwner,
+  resumeSite,
+  stopSite,
+} from './services/suspension';
 import { resetTwoFactor, twoFactorStatus } from './services/two-factor';
 import { getStorage } from './storage';
 import { DELETED_FILES_DAYS } from './storage/history';
@@ -31,6 +39,10 @@ const USAGE = [
   '  operator list                            運営者の一覧（2段階認証の有無を含む）',
   '  two-factor status <メールアドレス>       2段階認証が有効か、リカバリーコードの残りの数',
   '  two-factor reset <メールアドレス> <理由>  2段階認証を解除する（本人を確かめてから。すべての端末をログアウトさせ、本人にメールで知らせる）',
+  '  site stop <アドレス> <理由>              サイトの公開を止める（理由は所有者にメールで送り、管理画面にも表示する）',
+  '  site resume <アドレス>                   サイトの停止を解除する',
+  '  account disable <メールアドレス> <理由>  アカウントを止める（すべての端末をログアウトさせ、理由を本人にメールで送る。サイトは公開されたまま）',
+  '  account enable <メールアドレス>          アカウントの停止を解除する',
   '  plan grant <組織のスラッグ> <プラン> [メモ]  個別の契約（請求書払いなど）を設定する（free / personal / team / enterprise）',
   '  plan limits <組織のスラッグ> [sites=150 …]  Enterprise の契約の上限を組織ごとに決める（値がなければ表示だけ、--clear でプランの値に戻す）',
   `                                           上限の名前：${LIMIT_KEYS.join('・')}`,
@@ -312,8 +324,83 @@ async function twoFactorCommand(db: Database, action: string, args: string[]): P
     : { code: 1, message: `${email} の2段階認証は有効ではありません（何も変えていません）` };
 }
 
+/** What the person at the command line can do something about. Anything else is a fault */
+function refused(err: unknown): Result {
+  if (err instanceof AppError) return { code: 1, message: err.message };
+  if (err instanceof ZodError) return { code: 1, message: err.issues[0]!.message };
+  throw err;
+}
+
+/** Terms of use, 「利用の停止」. docs/OPERATIONS.md says when and how (chapter 13) */
+async function siteCommand(db: Database, action: string, args: string[]): Promise<Result> {
+  const [which, ...reason] = args;
+  if (!which || (action !== 'stop' && action !== 'resume')) return { code: 2, message: USAGE };
+  const by = { db, user: null };
+  try {
+    const { site, org, changed } =
+      action === 'stop' ? await stopSite(by, which, reason.join(' ')) : await resumeSite(by, which);
+    const what = `「${site.name}」（${site.address}、組織「${org.name}」${org.slug}）`;
+    if (!changed)
+      return {
+        code: 0,
+        message: `${what}は${action === 'stop' ? 'すでに同じ理由で止めています' : '止めていません'}（何も変えていません）`,
+      };
+    if (action === 'resume')
+      return {
+        code: 0,
+        message: `${what}の停止を解除しました。公開していたページがあれば、数秒でまた表示されます。所有者にメールで知らせます`,
+      };
+    return {
+      code: 0,
+      message: [
+        `${what}の公開を止めました。数秒で、すべてのアドレスと限定共有のリンクが閉じます。所有者に理由をメールで知らせます`,
+        `解除するとき：site resume ${site.address}`,
+      ].join('\n'),
+    };
+  } catch (err) {
+    return refused(err);
+  }
+}
+
+async function accountCommand(db: Database, action: string, args: string[]): Promise<Result> {
+  const [which, ...reason] = args;
+  if (!which || (action !== 'disable' && action !== 'enable')) return { code: 2, message: USAGE };
+  const by = { db, user: null };
+  try {
+    if (action === 'enable') {
+      const { user, changed } = await enableAccount(by, which);
+      return {
+        code: 0,
+        message: changed
+          ? `${user.email}（${user.name}）の停止を解除しました。本人にメールで知らせます。ログインし直すと使えます`
+          : `${user.email}（${user.name}）は止めていません（何も変えていません）`,
+      };
+    }
+    const { user, changed } = await disableAccount(by, which, reason.join(' '));
+    const online = await onlineSitesOfOwner(db, user.id);
+    return {
+      code: 0,
+      message: [
+        changed
+          ? `${user.email}（${user.name}）のアカウントを止め、すべての端末をログアウトさせました。本人に理由をメールで知らせます`
+          : `${user.email}（${user.name}）はすでに同じ理由で止めています（何も変えていません）`,
+        ...(online.length
+          ? [
+              'この人が所有する組織の次のサイトは、公開されたままです。止めるときは site stop <アドレス> <理由> を実行してください：',
+            ]
+          : []),
+        ...online.map((s) => `  ${s.address} 「${s.name}」（${s.org}）`),
+      ].join('\n'),
+    };
+  } catch (err) {
+    return refused(err);
+  }
+}
+
 export async function runAdminCommand(db: Database, argv: string[]): Promise<Result> {
   const [group, action, arg, ...rest] = argv;
+  if (group === 'site' && action) return siteCommand(db, action, argv.slice(2));
+  if (group === 'account' && action) return accountCommand(db, action, argv.slice(2));
   if (group === 'ai' && action)
     return aiCommand(
       db,
