@@ -30,8 +30,8 @@ export default async function SitesPage({
   const { t, locale } = await getT(user);
   const [cards, archived] = await Promise.all([listSiteCards(ctx), listArchivedSites(ctx)]);
   const canCreate = can(my.role, 'site.create');
-  // Archiving stops the public site, so it needs both permissions (services/sites.ts)
-  const canArchive = !ctx.readOnly && can(my.role, 'site.edit') && can(my.role, 'site.publish');
+  // Archiving takes the public pages down, and restoring brings them back (services/sites.ts)
+  const canArchive = !ctx.readOnly && can(my.role, 'site.publish');
   const orgId = my.org.id;
   const start = canCreate && cards.length === 0;
   const kept = start && (await keepsWork());

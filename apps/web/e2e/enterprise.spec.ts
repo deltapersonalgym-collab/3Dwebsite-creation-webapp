@@ -645,6 +645,43 @@ test.describe.serial('企業運用（R10）', () => {
     await other.dispose();
   });
 
+  test('アーカイブ：公開担当は一覧でアーカイブして元に戻せる。編集者には、どちらの操作も出さない', async ({
+    browser,
+    playwright,
+    baseURL,
+  }) => {
+    const name = `春の展示 ${rand()}`;
+    const request = await newRequest(playwright, baseURL!, A.owner.cookies);
+    await SiteApi.create(request, A.id, name);
+    await request.dispose();
+    const home = `/app/${A.slug}`;
+    const heading = (page: Page) => page.locator('summary', { hasText: 'アーカイブしたサイト' });
+
+    const e = await as(browser, editor);
+    await e.page.goto(home);
+    await e.page.getByRole('button', { name: `${name}の操作` }).click();
+    await expect(e.page.getByRole('menuitem', { name: 'プレビュー' })).toBeVisible();
+    await expect(e.page.getByRole('menuitem', { name: 'アーカイブ' })).toHaveCount(0);
+
+    const p = await as(browser, publisher);
+    await p.page.goto(home);
+    await p.page.getByRole('button', { name: `${name}の操作` }).click();
+    await p.page.getByRole('menuitem', { name: 'アーカイブ' }).click();
+    await expect(p.page.getByText(`「${name}」をアーカイブしました`)).toBeVisible();
+
+    await e.page.goto(home);
+    await heading(e.page).click();
+    await expect(e.page.getByTestId('archived-sites')).toContainText(name);
+    await expect(e.page.getByRole('button', { name: `${name}を元に戻す` })).toHaveCount(0);
+    await e.ctx.close();
+
+    await p.page.goto(home);
+    await heading(p.page).click();
+    await p.page.getByRole('button', { name: `${name}を元に戻す` }).click();
+    await expect(p.page.getByRole('button', { name: `${name}の操作` })).toBeVisible();
+    await p.ctx.close();
+  });
+
   test('組織の削除：所有者だけが申請でき、猶予の間は閲覧のみ・公開停止、取り消せる。猶予の後に削除される', async ({
     browser,
     playwright,
