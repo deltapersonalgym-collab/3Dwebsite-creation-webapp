@@ -1,5 +1,5 @@
 import { collectAssetRefs, type SiteDocument, type SiteLang } from '@mirai/site-schema';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, ApiError } from '@/lib/api-client';
 import { mapStrings } from '@/lib/map-strings';
 import type { Work } from '../sites/[siteId]/studio/demo/work';
 
@@ -57,7 +57,16 @@ export class FileRejected extends Error {
   }
 }
 
-/** Creates the site in an organization: first its files, then the site with them. Returns its ID. */
+/**
+ * Names the request, so that the server makes one site of this state of the work however often it is asked. What is sent
+ * may differ from one try to the next, for example in the name.
+ */
+const requestIdOf = (work: Work) => `${work.id}_${work.log.at(-1)!.id}`;
+
+/**
+ * Creates the site in an organization: first its files, then the site with them. Returns its ID. Whatever stops it, the
+ * next try goes on from there, also after the page was loaded again. The note about it has to stay as long as the work.
+ */
 export async function takeOver({
   orgId,
   work,
@@ -73,6 +82,9 @@ export async function takeOver({
   onFile: (number: number, all: number) => void;
 }): Promise<string> {
   const api = `/api/v1/orgs/${orgId}`;
+  const { name } = site.meta;
+  const note = (sent?: string) => noteProgress(orgId, work.id, { name, uploaded, sent });
+  note();
   const used = new Set(collectAssetRefs(site).map((ref) => ref.assetId));
   const files = work.files.filter((f) => used.has(f.id) && !uploaded.has(f.id));
   for (const [i, file] of files.entries()) {
@@ -82,31 +94,46 @@ export async function takeOver({
     try {
       const { asset } = await apiFetch<{ asset: { id: string } }>(`${api}/assets`, { form });
       uploaded.set(file.id, asset.id);
+      note();
     } catch (e) {
       throw new FileRejected(file.name, e);
     }
   }
-  const created = await apiFetch<{ site: { id: string } }>(`${api}/sites`, {
-    body: {
-      name: site.meta.name,
-      ...(work.template ? { template: work.template } : {}),
-      document: mapStrings(site, (text) => uploaded.get(text) ?? text),
-    },
-  });
-  return created.site.id;
+  const requestId = requestIdOf(work);
+  note(requestId);
+  try {
+    const created = await apiFetch<{ site: { id: string } }>(`${api}/sites`, {
+      body: {
+        requestId,
+        name,
+        ...(work.template ? { template: work.template } : {}),
+        document: mapStrings(site, (text) => uploaded.get(text) ?? text),
+      },
+    });
+    return created.site.id;
+  } catch (e) {
+    // A file has been deleted there since the last try
+    if (e instanceof ApiError && e.code === 'asset_missing') {
+      uploaded.clear();
+      note();
+    }
+    throw e;
+  }
 }
 
 /** How far somebody got, for the way back from the payment page. It starts everything here again. */
 export interface Progress {
   name: string;
   uploaded: Map<string, string>;
+  /** The last request for the site. It may be there, although no answer has said so */
+  sent?: string;
 }
 const keyOf = (orgId: string, work: string) => `voxigon.kept-site.${orgId}.${work}`;
 
 export function readProgress(orgId: string, work: string): Progress | null {
   try {
-    const { name, uploaded } = JSON.parse(sessionStorage.getItem(keyOf(orgId, work))!);
-    return { name, uploaded: new Map(uploaded) };
+    const { uploaded, ...rest } = JSON.parse(sessionStorage.getItem(keyOf(orgId, work))!);
+    return { ...rest, uploaded: new Map(uploaded) };
   } catch {
     return null;
   }
@@ -118,9 +145,13 @@ export function noteProgress(orgId: string, work: string, progress: Progress | n
     else
       sessionStorage.setItem(
         key,
-        JSON.stringify({ name: progress.name, uploaded: [...progress.uploaded] }),
+        JSON.stringify({ ...progress, uploaded: [...progress.uploaded] }),
       );
   } catch {
     // Storage is off: another try starts from the beginning
   }
 }
+
+/** Whether the site has been asked for already, as it is now. Then it may be the one that leaves no room in the plan */
+export const wasSent = (orgId: string, work: Work) =>
+  readProgress(orgId, work.id)?.sent === requestIdOf(work);

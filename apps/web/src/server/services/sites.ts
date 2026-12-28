@@ -39,7 +39,7 @@ import { resolveVersion } from '../publish/checks';
 import { recordAudit } from './audit';
 import { assertActive, inOrg, lockSite, requirePermission, type OrgContext } from './context';
 import { resumeCertificates } from './domains';
-import { ACTIVE, assetLookup } from './publications';
+import { ACTIVE, assetLookup, RequestId } from './publications';
 import { supersedeReviews } from './reviews';
 import { cardStills, takeTemplateStills } from './stills';
 
@@ -59,6 +59,8 @@ export const CreateSiteInput = z.object({
    * language, and `template` only says what it began from
    */
   document: z.unknown().optional(),
+  /** The same request sent again gets the site that it made */
+  requestId: RequestId.optional(),
 });
 
 const isUuid = (v: string) =>
@@ -134,10 +136,29 @@ async function checkedDocument(
   return document;
 }
 
+/** The site that this request has made already. An answer can get lost, and then somebody sends it again */
+async function siteOfRequest(tx: Tx, ctx: OrgContext, requestId: string) {
+  // The first attempt may still be on its way
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`site-request:${ctx.orgId}:${requestId}`}, 0))`,
+  );
+  const [site] = await tx
+    .select()
+    .from(sites)
+    .where(and(eq(sites.orgId, ctx.orgId), eq(sites.requestId, requestId)));
+  if (!site) return null;
+  if (site.createdBy !== ctx.userId)
+    throw conflict('request_id_conflict', 'このrequestIdは使われています');
+  return { site, revision: await loadRevision(tx, ctx, site.id, site.draftRevisionId!) };
+}
+
 export async function createSite(ctx: OrgContext, raw: unknown) {
   requirePermission(ctx, 'site.create');
   const input = CreateSiteInput.parse(raw);
   const created = await inOrg(ctx, async (tx) => {
+    // Before the limit, which counts the site of the first attempt
+    const before = input.requestId ? await siteOfRequest(tx, ctx, input.requestId) : null;
+    if (before) return { ...before, document: null };
     const plan = await enforceLimit(tx, ctx.orgId, 'sites');
     const slug = input.slug ?? randomSlug();
     const id = randomUUID();
@@ -150,6 +171,7 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
         slug,
         subdomain: defaultSubdomain(slug, id),
         createdBy: ctx.userId,
+        requestId: input.requestId,
       })
       .onConflictDoNothing({ target: [sites.orgId, sites.slug] })
       .returning();
@@ -192,7 +214,8 @@ export async function createSite(ctx: OrgContext, raw: unknown) {
     return { site: updated!, revision: rev!, document };
   });
   const { document, ...result } = created;
-  if (input.template) await takeTemplateStills(ctx, result.site.id, input.template, document);
+  if (document && input.template)
+    await takeTemplateStills(ctx, result.site.id, input.template, document);
   return result;
 }
 

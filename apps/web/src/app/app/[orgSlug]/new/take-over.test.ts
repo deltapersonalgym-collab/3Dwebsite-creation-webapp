@@ -17,6 +17,7 @@ import {
   noteProgress,
   readProgress,
   takeOver,
+  wasSent,
 } from './take-over';
 
 const file = (id: string): LocalFile => ({
@@ -146,6 +147,16 @@ describe('the languages of a kept site', () => {
 
 describe('taking a site into an organization', () => {
   afterEach(() => vi.unstubAllGlobals());
+  /** The storage of a tab. It outlives the page */
+  function tab() {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    });
+    return kept;
+  }
   /** A server that names the files it gets `up-1`, `up-2` … and can refuse one. */
   function server(refuse?: (path: string, file?: File) => ApiError | undefined) {
     const calls: { path: string; file?: File; body?: Record<string, unknown> }[] = [];
@@ -223,13 +234,69 @@ describe('taking a site into an organization', () => {
     expect(calls.filter((c) => c.file).map((c) => c.file!.name)).toEqual(['a.png', 'b.png']);
   });
 
-  it('remembers how far it came while the tab is open, for each organization', () => {
-    const kept = new Map<string, string>();
-    vi.stubGlobal('sessionStorage', {
-      getItem: (k: string) => kept.get(k) ?? null,
-      setItem: (k: string, v: string) => void kept.set(k, v),
-      removeItem: (k: string) => void kept.delete(k),
+  it('sends the same request again after a lost answer, also from a page that was loaded again', async () => {
+    tab();
+    const calls = server();
+    const answer = globalThis.fetch;
+    let lost = 1;
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      const response = await answer(path, init);
+      if (path.endsWith('/sites') && lost-- > 0) throw new TypeError('connection reset');
+      return response;
     });
+    const work = made(pictures(A, B), [file(A), file(B)]);
+    expect(wasSent('org', work)).toBe(false);
+    await expect(start(work).run).rejects.toMatchObject({ code: 'network' });
+    expect(wasSent('org', work)).toBe(true);
+    expect(wasSent('other', work)).toBe(false);
+
+    const { name, uploaded } = readProgress('org', work.id)!;
+    expect(name).toBe('ヒカリ照明');
+    expect(await start(work, uploaded).run).toBe('the-site');
+    const sites = calls.filter((c) => c.body);
+    expect(calls).toHaveLength(4);
+    expect(sites).toHaveLength(2);
+    expect(sites[1]!.body).toEqual(sites[0]!.body);
+    expect(sites[0]!.body!.requestId).toMatch(/^[A-Za-z0-9_-]{8,100}$/);
+  });
+
+  it('asks for another site once somebody has gone on with the work', async () => {
+    tab();
+    const calls = server();
+    const work = made(heading('明かりの会'));
+    await start(work).run;
+    work.log.push({ ...work.log.at(-1)!, id: 'third', number: 3 });
+    await start(work).run;
+    const [first, second] = calls.map((c) => c.body!.requestId);
+    expect(second).not.toBe(first);
+  });
+
+  it('has noted what has arrived before it sends the next thing', async () => {
+    tab();
+    const work = made(pictures(A, B), [file(A), file(B)]);
+    const noted: string[][] = [];
+    server(() => void noted.push([...readProgress('org', work.id)!.uploaded.values()]));
+    await start(work).run;
+    expect(noted).toEqual([[], ['up-1'], ['up-1', 'up-2']]);
+  });
+
+  it('uploads the files again if one of them has been deleted there', async () => {
+    tab();
+    let gone = true;
+    const missing = new ApiError(400, 'asset_missing', '素材がありません', null);
+    server((path) => (gone && path.endsWith('/sites') ? missing : undefined));
+    const work = made(pictures(A), [file(A)]);
+    const { run, uploaded } = start(work);
+    await expect(run).rejects.toMatchObject({ code: 'asset_missing' });
+    expect(readProgress('org', work.id)).toEqual({ name: 'ヒカリ照明', uploaded: new Map() });
+    gone = false;
+    const again = start(work, uploaded);
+    await again.run;
+    expect(again.seen).toEqual(['1/1']);
+  });
+
+  it('remembers how far it came while the tab is open, for each organization', () => {
+    const kept = tab();
     const progress = { name: 'ヒカリ', uploaded: new Map([[A, 'up-1']]) };
     expect(readProgress('org', 'work')).toBeNull();
     noteProgress('org', 'work', progress);

@@ -54,7 +54,7 @@ export const TERMINAL = new Set<PublicationStatus>(['succeeded', 'failed', 'canc
 export const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
-const RequestId = z
+export const RequestId = z
   .string()
   .regex(/^[A-Za-z0-9_-]{8,100}$/, '操作の識別子が不正です（8〜100文字の英数字）');
 

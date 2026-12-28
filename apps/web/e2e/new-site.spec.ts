@@ -1,5 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiSignUp, expectNoHorizontalOverflow, ownAddress, SiteApi, snap } from './helpers';
+import {
+  apiSignUp,
+  expectNoHorizontalOverflow,
+  loseAnswers,
+  lostConnection,
+  ownAddress,
+  SiteApi,
+  snap,
+} from './helpers';
 import { openTemplate, Studio } from './studio';
 
 // A new site from a template, and the list of sites with a picture of each one (T-115).
@@ -97,6 +105,32 @@ test('a new site: look at a template, type a name, and find the site in the list
   await expect(note).toHaveCount(0);
   await thumb(page, 'Kiln').getByRole('link').click();
   await page.waitForURL(/\/sites\/[^/]+$/);
+});
+
+test('a lost answer: asking again opens the site that is there, and no higher plan is needed', async ({
+  page,
+  request,
+}) => {
+  const { org } = await apiSignUp(request, 'Kiln 試験', { plan: 'free' });
+  await page.context().addCookies((await request.storageState()).cookies);
+  await page.goto(`/app/${org.slug}/new`);
+  const lose = await loseAnswers(page, '**/api/v1/orgs/*/sites');
+  const open = page.getByRole('button', { name: '製品の発表の見本を開く' });
+  const template = page.getByRole('dialog', { name: '製品の発表', exact: true });
+  const create = template.getByRole('button', { name: 'サイトを作成' });
+  await open.click();
+  lose(1);
+  await create.click();
+  await expect(lostConnection(page)).toBeVisible();
+  // Also for somebody who has closed the template meanwhile
+  await page.keyboard.press('Escape');
+  await expect(template).toHaveCount(0);
+  await open.click();
+  await create.click();
+  await page.waitForURL(/\/sites\/[^/]+$/);
+  await new Studio(page).ready();
+  await page.goto(`/app/${org.slug}`);
+  await expect(thumb(page, 'Kiln 試験')).toHaveCount(1);
 });
 
 test('a change of the 3D: the studio draws a new picture, for the list and for visitors', async ({
