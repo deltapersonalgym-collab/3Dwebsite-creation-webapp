@@ -115,6 +115,8 @@ export interface Domain {
   hostname: string;
   status: 'pending' | 'verified' | 'active';
   isPrimary: boolean;
+  /** The domain that becomes the main one when this one goes */
+  successor: string | null;
   lastError: { code: string; message: string } | null;
   certStatus: 'none' | 'pending' | 'issued' | 'failed';
   certSimulated: boolean;

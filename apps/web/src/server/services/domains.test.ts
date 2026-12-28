@@ -6,9 +6,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createOwner } from '../../../test/factories';
 import { FakeDns } from '../../../test/fake-dns';
 import { testDb } from '../../../test/db';
+import { inAnotherTransaction } from '../../../test/parallel';
 import type { Database } from '../db/client';
-import { jobs, siteDomains } from '../db/schema';
-import { withSystem } from '../db/tenant';
+import { jobs, siteDomains, sites } from '../db/schema';
+import { withSystem, type Tx } from '../db/tenant';
 import { CertError, flyCerts, simulatedCerts, type CertProvider } from '../domains/certs';
 import { createDnsLookup, type DnsLookup } from '../domains/dns';
 import { JobWorker } from '../jobs/worker';
@@ -28,6 +29,7 @@ import {
   verifyDomain,
   type CertHandlerOptions,
 } from './domains';
+import { deleteOrg, lockForDeletion } from './lifecycle';
 import { createPublishHandler } from './publish-build';
 import { requestPublish } from './publications';
 import { applyEdit, createSite, getDraft } from './sites';
@@ -316,6 +318,204 @@ describe('所有確認・証明書・配信', () => {
       (e) => e,
     );
     expect(err).toMatchObject({ status: 409, code: 'domain_not_active' });
+  });
+});
+
+describe('when the main domain goes', () => {
+  /** A site with three domains in service. The main one is not the oldest, and two older ones are not in service yet */
+  async function withDomains(ctx: OrgContext) {
+    const site = await publishedSite(ctx, '主ドメインの交代');
+    const add = async (age: number, values: Partial<typeof siteDomains.$inferInsert>) => {
+      const hostname = host();
+      const [row] = await withSystem(db, (tx) =>
+        tx
+          .insert(siteDomains)
+          .values({
+            orgId: ctx.orgId,
+            siteId: site.id,
+            hostname,
+            verificationToken: `voxigon-verify-${hostname}`,
+            createdAt: new Date(Date.now() - age * 60_000),
+            ...values,
+          })
+          .returning(),
+      );
+      return row!;
+    };
+    const active = { status: 'active', certStatus: 'issued' } as const;
+    await add(5, { status: 'pending' });
+    await add(4, { status: 'verified', certStatus: 'pending' });
+    const old = await add(3, active);
+    const main = await add(2, { ...active, isPrimary: true });
+    const young = await add(1, active);
+    return { site, old, main, young };
+  }
+  const mainOf = async (siteId: string) =>
+    (
+      await withSystem(db, (tx) =>
+        tx.select().from(siteDomains).where(eq(siteDomains.siteId, siteId)),
+      )
+    )
+      .filter((d) => d.isPrimary)
+      .map((d) => `${d.status} ${d.hostname}`);
+  const release = (id: string) => ({
+    values: { status: 'released', isPrimary: false, releasedAt: new Date() } as const,
+    where: eq(siteDomains.id, id),
+  });
+  /** Somebody at another company proves that the name is theirs */
+  async function proveElsewhere(hostname: string) {
+    const site = await createSite(b.ctx, { name: 'The new owner' });
+    const { domain } = await addDomain(b.ctx, site.site.id, { hostname });
+    fakeDns.set(`_voxigon-verify.${hostname}`, 'TXT', [domain.dns.txt.value]);
+    return () => verifyDomain(b.ctx, site.site.id, domain.id, dns);
+  }
+
+  it('by being removed, the oldest other one in service takes its place, and visitors reach it', async () => {
+    const { site, old, main, young } = await withDomains(a.ctx);
+    // The screen can say so before it happens
+    const { domains } = await getPublishSettings(a.ctx, site.id);
+    expect(domains.flatMap((d) => (d.successor ? [[d.hostname, d.successor]] : []))).toEqual([
+      [main.hostname, old.hostname],
+    ]);
+    expect(await removeDomain(a.ctx, site.id, main.id)).toEqual({
+      removed: true,
+      newPrimary: old.hostname,
+    });
+    expect(await mainOf(site.id)).toEqual([`active ${old.hostname}`]);
+    expect((await get(old.hostname)).res.status).toBe(200);
+    for (const other of [young.hostname, `${site.subdomain}.${BASE}`]) {
+      const { res } = await get(other, '/about');
+      expect(res.status).toBe(308);
+      expect(res.headers.get('location')).toBe(`http://${old.hostname}/about`);
+    }
+
+    // The next one, and at last there is none
+    expect((await removeDomain(a.ctx, site.id, old.id)).newPrimary).toBe(young.hostname);
+    expect((await removeDomain(a.ctx, site.id, young.id)).newPrimary).toBeNull();
+    expect(await mainOf(site.id)).toEqual([]);
+  });
+
+  it('to another site, the site that it leaves gets the next one', async () => {
+    const { site, old, main } = await withDomains(a.ctx);
+    const { site: to } = await createSite(a.ctx, { name: 'Target' });
+    const moved = await moveDomain(a.ctx, site.id, main.id, { siteId: to.id });
+    expect(moved).toMatchObject({ siteId: to.id, isPrimary: true, newPrimary: old.hostname });
+    expect(await mainOf(site.id)).toEqual([`active ${old.hostname}`]);
+    expect(await mainOf(to.id)).toEqual([`active ${main.hostname}`]);
+  });
+
+  it('because somebody else has proved that it is theirs, the next one takes over there too', async () => {
+    const { site, old, main } = await withDomains(a.ctx);
+    const prove = await proveElsewhere(main.hostname);
+    expect(await prove()).toMatchObject({ verified: true });
+    expect(await mainOf(site.id)).toEqual([`active ${old.hostname}`]);
+    const { rows } = await withSystem(db, (tx) =>
+      tx.execute(
+        sql`select org_id, data from audit_events where action = 'domain.released' and target_id = ${site.id}`,
+      ),
+    );
+    expect(rows).toMatchObject([{ org_id: a.ctx.orgId, data: { newPrimary: old.hostname } }]);
+  });
+
+  it('nothing changes for a site that has no main domain on purpose, or loses another one', async () => {
+    const { site, old, main, young } = await withDomains(a.ctx);
+    expect((await removeDomain(a.ctx, site.id, old.id)).newPrimary).toBeNull();
+    expect(await mainOf(site.id)).toEqual([`active ${main.hostname}`]);
+    await setPrimaryDomain(a.ctx, site.id, main.id, { primary: false });
+    expect((await removeDomain(a.ctx, site.id, main.id)).newPrimary).toBeNull();
+    expect(await mainOf(site.id)).toEqual([]);
+    expect((await get(young.hostname)).res.status).toBe(308);
+  });
+
+  it.each(['removed', 'proved elsewhere'] as const)(
+    'and the next one goes at the same moment, the one after that takes its place (%s)',
+    async (how) => {
+      const { site, old, main, young } = await withDomains(a.ctx);
+      const go =
+        how === 'removed'
+          ? () => removeDomain(a.ctx, site.id, main.id)
+          : await proveElsewhere(main.hostname);
+      const removing = await inAnotherTransaction(db, async (tx) => {
+        await tx.select().from(sites).where(eq(sites.id, site.id)).for('update');
+        const { values, where } = release(old.id);
+        await tx.update(siteDomains).set(values).where(where);
+      });
+      const going = go();
+      await removing.blocksSomebody();
+      await removing.commit();
+      await going;
+      expect(await mainOf(site.id)).toEqual([`active ${young.hostname}`]);
+    },
+  );
+
+  it('and the organization that had it is being deleted, both go through', async () => {
+    const { ctx } = await createOwner(db, { orgName: 'Leaving' });
+    const { main } = await withDomains(ctx);
+    const prove = await proveElsewhere(main.hostname);
+    let inDeletion!: Tx;
+    const deleting = await inAnotherTransaction(db, (tx) => {
+      inDeletion = tx;
+      return lockForDeletion(tx, [ctx.orgId]);
+    });
+    const proving = prove();
+    await deleting.blocksSomebody();
+    await deleteOrg(inDeletion, ctx.orgId);
+    await deleting.commit();
+    expect(await proving).toMatchObject({ verified: true });
+  });
+
+  it('never leaves two main domains when two certificates arrive at the same moment', async () => {
+    const { site, old, main, young } = await withDomains(a.ctx);
+    for (const d of [old, main, young]) {
+      const { values, where } = release(d.id);
+      await withSystem(db, (tx) => tx.update(siteDomains).set(values).where(where));
+    }
+    const [waiting] = await withSystem(db, (tx) =>
+      tx
+        .select()
+        .from(siteDomains)
+        .where(sql`${siteDomains.siteId} = ${site.id} and ${siteDomains.status} = 'verified'`),
+    );
+    // The certificate of another one has just arrived, and is not written down yet
+    const arriving = await inAnotherTransaction(db, async (tx) => {
+      await tx.select().from(sites).where(eq(sites.id, site.id)).for('update');
+      await tx
+        .update(siteDomains)
+        .set({ status: 'active', isPrimary: true })
+        .where(eq(siteDomains.id, young.id));
+    });
+    await withSystem(db, (tx) =>
+      tx.insert(jobs).values({
+        type: 'domain.certificate',
+        orgId: a.ctx.orgId,
+        payload: { domainId: waiting!.id, n: 0, round: 1 },
+      }),
+    );
+    const looking = runAll();
+    await arriving.blocksSomebody();
+    await arriving.commit();
+    await looking;
+    expect(await mainOf(site.id)).toEqual([`active ${young.hostname}`]);
+  });
+
+  it('two sites are locked in one order, so that nobody waits for each other', async () => {
+    const [one, two] = [
+      await createSite(a.ctx, { name: 'One' }),
+      await createSite(a.ctx, { name: 'Two' }),
+    ].map((s) => s.site.id);
+    const [low, high] = [one!, two!].sort();
+    const { domain } = await addDomain(a.ctx, high!, { hostname: host() });
+    // Like the deletion of an asset, which holds every site of the organization
+    const deleting = await inAnotherTransaction(db, (tx) =>
+      tx.select().from(sites).where(eq(sites.id, low!)).for('share'),
+    );
+    const moving = moveDomain(a.ctx, high!, domain.id, { siteId: low!.toUpperCase() });
+    await deleting.blocksSomebody();
+    await withSystem(db, (tx) =>
+      tx.select().from(sites).where(eq(sites.id, high!)).for('share', { noWait: true }),
+    );
+    await deleting.commit();
+    expect(await moving).toMatchObject({ siteId: low });
   });
 });
 

@@ -203,15 +203,24 @@ function DomainRow({
   const remove = async () => {
     const yes = await confirm.ask({
       title: t('publish.domains.removeTitle', { host: d.hostname }),
-      text: t('publish.domains.removeText'),
+      text: (
+        <>
+          <p>{t('publish.domains.removeText')}</p>
+          {d.successor && <p>{t('publish.domains.successor', { host: d.successor })}</p>}
+        </>
+      ),
       action: t('publish.domains.remove'),
       danger: true,
     });
     if (yes)
       acts.act('domains', async () => {
-        await apiFetch(url, { method: 'DELETE' });
+        const { newPrimary } = await apiFetch<{ newPrimary: string | null }>(url, {
+          method: 'DELETE',
+        });
         await reload();
-        return t('publish.domains.removedNotice', { host: d.hostname });
+        return newPrimary
+          ? t('publish.domains.removedNoticePrimary', { host: d.hostname, primary: newPrimary })
+          : t('publish.domains.removedNotice', { host: d.hostname });
       });
   };
 
@@ -220,15 +229,21 @@ function DomainRow({
       {confirm.element}
       {moving && (
         <MoveDomain
-          host={d.hostname}
+          domain={d}
           sites={sites}
           onClose={() => setMoving(false)}
           onMove={(site) => {
             setMoving(false);
             acts.act('domains', async () => {
-              await apiFetch(`${url}/move`, { body: { siteId: site.id } });
+              const { domain } = await apiFetch<{ domain: { newPrimary: string | null } }>(
+                `${url}/move`,
+                { body: { siteId: site.id } },
+              );
               await reload();
-              return t('publish.domains.movedNotice', { host: d.hostname, site: site.name });
+              const names = { host: d.hostname, site: site.name };
+              return domain.newPrimary
+                ? t('publish.domains.movedNoticePrimary', { ...names, primary: domain.newPrimary })
+                : t('publish.domains.movedNotice', names);
             });
           }}
         />
@@ -353,12 +368,12 @@ function DnsRecords({ domain: { hostname, dns } }: { domain: Domain }) {
 }
 
 function MoveDomain({
-  host,
+  domain: { hostname: host, successor },
   sites,
   onClose,
   onMove,
 }: {
-  host: string;
+  domain: Domain;
   sites: SiteSummary[];
   onClose: () => void;
   onMove: (site: SiteSummary) => void;
@@ -375,7 +390,10 @@ function MoveDomain({
           if (site) onMove(site);
         }}
       >
-        <p className="adm-dialog__text">{t('publish.domains.moveText')}</p>
+        <div className="adm-dialog__text">
+          <p>{t('publish.domains.moveText')}</p>
+          {successor && <p>{t('publish.domains.successor', { host: successor })}</p>}
+        </div>
         <Field label={t('publish.domains.moveTarget', { host })}>
           <select value={id} onChange={(e) => setId(e.target.value)} required>
             <option value="">{t('publish.domains.moveTargetPlaceholder')}</option>
