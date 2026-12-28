@@ -4334,8 +4334,8 @@ function placeReachable(rule: PositionRule, c: EditContract, doc: SiteDocument):
 
 /**
  * 新しい文言の検査：項目が 1 つのパスに決まり、文言の区切りがはっきりしているもの（かっこの中、または文言らしい
- * かっこのない値。「something warmer」「もっと柔らかい表現」のような説明は文言として扱わない）。サイトの文章の言語に
- * 合わない文字（日本語の版に韓国語の文言など）は、訳す依頼のこともあるので検査しない
+ * かっこのない値。「something warmer」「もっと柔らかい表現」「English」「20文字以内」のような説明は文言として
+ * 扱わない）。サイトの文章の言語に合わない文字（日本語の版に韓国語の文言など）は、訳す依頼のこともあるので検査しない
  */
 function literalChecks(
   literals: Literal[],
@@ -4378,7 +4378,7 @@ function literalChecks(
     if (!paths.length || (paths.length > 1 && !l.quoted)) continue;
     const isNew = l.quoted && paths.every((p) => fresh.has(p));
     if (!isNew && !l.values.every((v) => fitsLocale(v, locale))) continue;
-    if (!l.quoted && !l.values.every(looksLikeWording)) continue;
+    if (!l.quoted && !looksLikeWording(l)) continue;
     // 今の文言を指すかっこ（置き換えの形でなく、節に作り変える言葉があり、値が今の文言と同じ）：「ボタンの文言「資料を
     // 請求」を短くして」は今の文言を示しているので、新しい文言として検査しない（今の値に「変える」依頼は変更にならない）。
     // 置き換えの形・作り変える言葉のない節・今と違う値は、新しい文言のまま（違う値を成功にしない）
@@ -4412,17 +4412,36 @@ function fitsLocale(v: string, locale: Loc): boolean {
   return true;
 }
 
-function looksLikeWording(v: string): boolean {
-  const t = v.trim();
-  if (!t) return false;
-  if (/^[\x20-\x7e]+$/.test(t))
-    return (
-      /^[A-Z0-9]/.test(t) &&
-      !/^(?:Something|Anything|More|Less|A|An|The\s+same|Shorter|Longer|Better)\b/.test(t)
-    );
-  if (/^(?:もっと|より|少し|もう少し|ちょっと|やや|더|좀|조금|약간)/.test(t)) return false;
-  return !/(?:表現|感じ|雰囲気|内容|もの|文章|言葉|言い方|印象|め|風|調|的|同じ|同様|よう|みたい|느낌|분위기|표현|내용|문장|스타일|처럼|같이)$/.test(
-    t,
+/**
+ * One word can be a language, a font or a style as well ("English", "Helvetica", シンプル, 영어). In Japanese a word that follows a particle
+ * or an ending begins another one (新しい光)
+ */
+const isPhrase = (v: string): boolean => /\S\s+\S|[ぁ-ん][^ぁ-ん\s]/.test(v);
+/** What a text is to be like: its language, its length, its form, its tone, or only what kind of text it is ("短い一言") */
+const DESCRIPTION = new RegExp(
+  [
+    '^(?:Something|Anything|More|Less|A|An|The\\s+same|Shorter|Longer|Better)\\b',
+    '\\b(?:English|Japanese|Korean|Chinese|French|German|Spanish|Italian|Portuguese|Russian|Arabic|Thai|Vietnamese|case|caps|style|tone)$',
+    '\\b(?:\\d+|one|two|three|four|five)\\s+(?:characters?|letters?|words?|lines?|sentences?|paragraphs?)\\b',
+    '^(?:もっと|より|少し|もう少し|ちょっと|やや|더|좀|조금|약간)',
+    '(?:\\d+|[一二三四五六七八九十])\\s*(?:文字|字|行|単語|語|文|段落)',
+    '(?:表現|感じ|雰囲気|内容|もの|文章|言葉|言い方|言い回し|印象|め|風|調|的|同じ|同様|よう|みたい)$',
+    '(?:(?<!物)語|文|字|体|形|形式|書き|長さ|大きさ|トーン|コピー|フレーズ|一言|ひとこと|メッセージ|問いかけ|説明|名前|タイトル)$',
+    '(?:\\d+|한|두|세|네|다섯)\\s*(?:자|글자|단어|줄|문장|문단)(?=\\s|$)',
+    '(?:느낌|분위기|표현|내용|문장|스타일|처럼|같이|(?:영|한국|일본|중국|프랑스|독일|스페인)어)$',
+    '(?:형식|형태|말투|톤|길이|크기|문구|카피|한마디|메시지|설명|이름|제목)$',
+  ].join('|'),
+  'i',
+);
+/**
+ * An unquoted value is the new wording only when nothing makes it doubtful: a missing check lets a right output through, but a description
+ * that is taken for the wording replaces the text by it. The longest candidate stands first
+ */
+function looksLikeWording(l: Literal): boolean {
+  const said = l.values.map((v) => v.trim());
+  return (
+    (!!l.named || isPhrase(said[0]!)) &&
+    said.every((t) => !DESCRIPTION.test(t) && (!/^[\x20-\x7e]+$/.test(t) || /^[A-Z0-9]/.test(t)))
   );
 }
 

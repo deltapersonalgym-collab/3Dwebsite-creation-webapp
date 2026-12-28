@@ -286,6 +286,10 @@ const SOV_COLON = new RegExp(`(${F}\\s*[:：]\\s*)([^、，,。.;\\n]+?)(?=[、�
 // 「そのまま」「그대로」のような「変えない」の言い方は、置き換えの文言ではない
 const SOV_NOT_REPLACEMENT =
   /^(?:そのまま|今のまま|現状のまま|元のまま|もとのまま|このまま|現状|元通り|今まで通り|同じ|なし|そのままの状態|그대|이대|현재대|지금대|원래대|기존대|그대로|이대로|현재대로|지금대로|원래대로|기존대로)$/;
+/** Nouns that say the same ("見出しは変更なしで", "제목은 변경 없음"). A bare "なし" is not one of them: "ボタンなしで" can mean to take it away */
+const JA_UNTOUCHED =
+  '(?:(?:変更|修正|編集)\\s*(?:は|も)?\\s*(?:なし|無し)|ノータッチ|対象外|不変|(?:今|元|現状|これまで|従来)の?(?:通り|とおり))(?!の)';
+const KO_UNTOUCHED = '(?:(?:변경|수정|편집)\\s*(?:은|는)?\\s*없(?!는)|대상\\s*외|노터치)';
 // 状態・操作・倍率の言い方（「見出しを非表示にして」「回転を半分にして」）は、置き換えの文言ではない（操作・倍率として
 // 読む。P1-A-004 の 7 回目の行列で見つけた読み違い：「非表示」を新しい見出しの文言にしていた）
 const STATE_VALUE =
@@ -311,8 +315,9 @@ const LINK_VERB =
   /^\s*(?:(?:please|now|also|and|then)\s+)*(?:link|point|direct|send|route|redirect)\b/i;
 // 否定の述語で終わる値（「ボタンは変更しないで」の「変更しない」）は、置き換えの文言ではない。「変わらない光」のように
 // 名詞で終わる文言は文言のまま
-const NEGATED_PREDICATE =
-  /(?:[ぁ-ん](?:ない|なく|ず|ません)|禁止|不要|不可|厳禁|NG|ダメ|だめ|まま|維持|固定|지\s*(?:마|말|않)\S*|않\S*|금지|불가|그대로|유지)$/;
+const NEGATED_PREDICATE = new RegExp(
+  `(?:[ぁ-ん](?:ない|なく|ず|ません)|禁止|不要|不可|厳禁|NG|ダメ|だめ|まま|維持|固定|${JA_UNTOUCHED}|지\\s*(?:마|말|않)\\S*|않\\S*|금지|불가|그대로|유지|(?:${KO_UNTOUCHED})\\S*)$`,
+);
 // 新しい文言ではなく、対象を指す今の文言（「私たちについて」の本文・the "Shop now" button・'회사 소개' 섹션）
 const REFERENCE = new RegExp(
   `(${R})(?=\\s*(?:の|'s|의)?\\s*${FS}|\\s*(?:の\\s*)?(?:部品|セクション|ブロック|部分|欄|カード)|\\s+(?:section|block|part|area|card)s?\\b|\\s*(?:의\\s*)?(?:섹션|블록|부분|영역))`,
@@ -469,6 +474,7 @@ const JA_NEG = new RegExp(
     '(?<=[かがさざただなばまらわえけげせぜてでねべめれ])ず(?![つっ])',
     '禁止|不可|不要|厳禁|無用|ダメ|だめ|駄目|NG',
     'まま|維持|保持|固定|据え置|キープ|残し|残す|保っ|保つ|現状|元通り',
+    JA_UNTOUCHED,
   ].join('|'),
 );
 const JA_CHANGE = new RegExp(
@@ -484,8 +490,9 @@ const JA_CHANGE = new RegExp(
   ].join('|'),
 );
 // 韓国語：-지 마/말/않・안・못・금지・그대로・유지 など
-const KO_NEG =
-  /지\s*(?:마|말|않)|않[는아았을고게다]|(?:^|\s)안\s+|(?:^|\s)못\s+|못\s*하|금지|불가|불필요|필요\s*없|그대로|이대로|현재대로|지금대로|원래대로|기존대로|유지|보존|고정|두세요|둬|두고|둡니다|놔두|놔둬|남겨|남기|없이/;
+const KO_NEG = new RegExp(
+  `지\\s*(?:마|말|않)|않[는아았을고게다]|(?:^|\\s)안\\s+|(?:^|\\s)못\\s+|못\\s*하|금지|불가|불필요|필요\\s*없|그대로|이대로|현재대로|지금대로|원래대로|기존대로|유지|보존|고정|두세요|둬|두고|둡니다|놔두|놔둬|남겨|남기|없이|${KO_UNTOUCHED}`,
+);
 const KO_CHANGE = new RegExp(
   [
     R,
@@ -651,6 +658,8 @@ export interface Literal {
   placed?: boolean;
   /** 節に、文言のほかに変える言葉（変えて・短く・shorten・줄여 など）がある */
   verbal?: boolean;
+  /** The clause says that these are words ("Rename … to Shop", "Make … say Welcome", "환영합니다라고"), also when it is only one */
+  named?: boolean;
 }
 
 /** One object of an add verb, and how many are asked for */
@@ -1789,6 +1798,11 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
       goesToPlace(u, plain, terms.length > 0)
     )
       kinds = ['move'];
+    // Words that go into a text are read like "add". Next to a verb that changes the text, or when they leave it, they only say how the
+    // text changes
+    const part = u.pol === 'change' ? partOfText(u, pieces) : null;
+    const reworded = part === 'out' || (part === 'in' && rewords(u));
+    if (part && !kinds.includes('add')) kinds = reworded ? [] : ['add'];
     // "without creating a new section", "新しいページは作らないで": what must not be made must not be added
     if (u.pol === 'keep' && !kinds.length && MAKES_NEW[u.lang ?? 'en'].test(u.text))
       kinds = ['add'];
@@ -2110,7 +2124,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
       for (const m of all.filter((x) => x[1] === 'R')) {
         const i = Number(m[2]);
         const p = pieces[i]!;
-        if (p.destination || owners.marks.has(i)) continue;
+        if (p.destination || owners.marks.has(i) || reworded) continue;
         const only = unitFields.size === 1 ? [...unitFields][0]! : null;
         const part = linked.has(i) || ACTION_VALUE.test(p.text) ? 'ctaAction' : 'ctaLabel';
         const isLabel = p.field === 'ctaAction' && linkGiven && !ACTION_VALUE.test(p.text);
@@ -2121,6 +2135,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
           quoted: !!p.quoted,
           placed: !!p.field,
           verbal,
+          named: SAYS_WORDS.test(plainText),
         });
       }
     }
@@ -2260,6 +2275,7 @@ interface Role {
 const role = (r: Role['role'], bound = true): Role => ({ role: r, bound });
 
 const ADD_VERB = STRUCTURE.find(([k]) => k === 'add')![1];
+const REMOVE_VERB = STRUCTURE.find(([k]) => k === 'remove')![1];
 /** "この部品の背景を", "the colors of this section": with nothing selected nobody knows which section that is, and it isn't the site */
 const THIS_SECTION =
   '(?:この|選んだ|選択した|選択中の|選択している|今の|現在の)\\s*(?:部品|セクション|ブロック)|(?:^|[^가-힣])(?:이|선택한|현재)\\s*(?:섹션|블록)';
@@ -4779,6 +4795,82 @@ const CREATES = new RegExp(
   `${ADD_VERB.source}|\\b(?:create|build|make|generate|put|place|include|introduce)\\b|作成|作っ|作り|つくっ|設け|設置|挿入|만들|생성`,
   'i',
 );
+
+// ---- Words that are a part of a text ----
+//
+// "Include "…" in the body", 本文の最後に「…」と書いて: the words become a part of the text, and the rest of it stays. They are the whole new text
+// only when the request says so ("Change the body to …", 本文を「…」にして). For a heading and a button, words that are put or written there
+// are the new wording, so more is needed: a place inside the text, or a verb that can only mean a part
+
+/** `within`: the words are said to be a part. `into`: they go into the field, or are used in it. `out`: they leave it */
+const PART_OF_TEXT: Record<Lang, Record<'within' | 'into' | 'out', RegExp>> = {
+  en: {
+    within: new RegExp(
+      [
+        `\\b(?:includ|mention|contain)\\w*\\b[^\uE000]*${R}`,
+        `\\b(?:start|begin|open|end|finish|clos|conclud)\\w*\\b[^.]*\\bwith\\b[^\uE000]*${R}`,
+        `${R}[^\uE000]*\\bin\\s+it\\b`,
+        `\\b(?:end|start|beginning|top|bottom|(?:(?:first|second|last)\\s+)?(?:sentence|line|paragraph|word)s?)\\s+(?:of|in)\\s+[^\uE000]*${F}`,
+      ].join('|'),
+      'i',
+    ),
+    into: new RegExp(
+      `${R}[^\uE000]*\\b(?:in|into|inside|within|on|to)\\s+[^\uE000]*${F}|\\busing\\b[^\uE000]*${R}`,
+      'i',
+    ),
+    out: new RegExp(`${R}[^\uE000]*\\b(?:from|in|of)\\s+[^\uE000]*${F}`, 'i'),
+  },
+  ja: {
+    within: new RegExp(
+      [
+        `${R}[^\uE000]{0,12}?(?:含|触れ|言及|盛り込|織り込|追記|書き足|書き添え)`,
+        `${R}\\s*(?:で|から)\\s*(?:始|終|締|結)`,
+        `${F}\\s*の\\s*一?番?\\s*(?:最後|最初|冒頭|先頭|末尾|文末|文頭|終わり|上|下|(?:\\d+|[一二三])\\s*(?:行|文|段落))`,
+      ].join('|'),
+    ),
+    into: new RegExp(
+      `${F}\\s*(?:の(?:中|なか))?(?:に|へ|で)(?!\\s*(?:して|した|する|設定|変|書き換|差し替|置き換))|${R}[^\uE000]{0,12}?(?:入れ(?!替|換|か)|入っ|入る|使|用い)`,
+    ),
+    out: new RegExp(
+      `${F}\\s*(?:の(?:中|なか))?(?:から|の|に(?:ある|入っている))[^\uE000]*${R}|${R}[^\uE000]*${F}\\s*から`,
+    ),
+  },
+  ko: {
+    within: new RegExp(
+      [
+        `${R}[^\uE000]{0,12}?(?:포함|언급|담[아긴])`,
+        `${R}\\s*(?:으로|로)\\s*(?:시작|끝|마무리|맺)`,
+        `${F}\\s*(?:의\\s*)?(?:맨\\s*)?(?:끝|마지막|처음|첫|시작|앞|뒤|위|아래)`,
+      ].join('|'),
+    ),
+    into: new RegExp(
+      `${F}\\s*(?:안|속)?에(?:서|는|도|다가?)?(?=[\\s\uE000])|${R}[^\uE000]{0,12}?(?:넣|들어[가간]|사용|활용)`,
+    ),
+    out: new RegExp(`${F}\\s*(?:에서|의|에\\s*있는)[^\uE000]*${R}|${R}[^\uE000]*${F}\\s*에서`),
+  },
+};
+/** What follows these is a wording, never a description of it */
+const SAYS_WORDS = /\b(?:rename|call|says?|reads?)\b|라고/i;
+/** "本文に「…」を設定して": the text is set to these words */
+const SETS_TEXT = /設定|설정/;
+/** A verb of the clause changes the text ("Rewrite …", "…に変えて"). The words that it gets are only one part of that */
+const rewords = (u: Unit): boolean => {
+  const said = words(`${u.text} ${u.predText ?? ''}`);
+  return u.lang === 'en' ? EN_KNOWN_CHANGE.test(said) : TRANSFORM[u.lang ?? 'ja'].test(said);
+};
+const LONG_TEXTS: readonly (FieldKind | 'cta' | 'url')[] = ['body', 'subheading'];
+/** The quoted words of a clause go into its text ('in'), leave it ('out'), or are the text itself (null) */
+function partOfText(u: Unit, pieces: Piece[]): 'in' | 'out' | null {
+  const fields = fieldNames(u.text, pieces).filter(
+    (f) => f === 'heading' || f === 'cta' || f === 'ctaLabel' || LONG_TEXTS.includes(f),
+  );
+  if (!fields.length || !new RegExp(R).test(u.text)) return null;
+  const { within, into, out } = PART_OF_TEXT[u.lang ?? 'ja'];
+  if (REMOVE_VERB.test(words(u.predText ?? u.text))) return out.test(u.text) ? 'out' : null;
+  if (within.test(u.text)) return 'in';
+  const long = fields.every((f) => LONG_TEXTS.includes(f));
+  return long && into.test(u.text) && !SETS_TEXT.test(words(u.text)) ? 'in' : null;
+}
 
 // ---- Other verbs of adding a part ----
 //

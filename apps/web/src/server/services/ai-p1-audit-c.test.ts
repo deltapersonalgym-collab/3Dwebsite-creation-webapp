@@ -1674,3 +1674,50 @@ describe('the questions in Korean', () => {
     expect(run.questions?.join(' ')).toContain(text);
   });
 });
+
+/*
+ * Round 15: requests whose contract itself was wrong, through the same path. The right output was refused, and the wrong one was saved
+ * after the repair. The tables of sentences are in ai/p1/contract.r15.test.ts.
+ */
+describe('Round 15: words of a text, and what a text is to be like', () => {
+  cases([
+    {
+      name: 'a language is not the new wording of the heading',
+      body: { instruction: '見出しを英語にして', scope: [`section:${HERO}`] },
+      wrong: out([update(HERO, { subheading: '英語' })], `section:${HERO}`),
+      right: out([update(HERO, { heading: 'Quiet light for your room' })], `section:${HERO}`),
+      delta: [P(HERO, 'props.heading')],
+    },
+    {
+      name: 'the heading that is to stay is not called "変更なし"',
+      body: {
+        instruction: '本文を短くして、見出しは変更なしで',
+        scope: [`section:${TEXT}`],
+      },
+      wrong: out([update(TEXT, { body: '短い本文です', heading: '変更なし' })], `section:${TEXT}`),
+      right: out([update(TEXT, { body: '短い本文です' })], `section:${TEXT}`),
+      delta: [P(TEXT, 'props.body')],
+    },
+    {
+      name: 'words that leave the body do not take the section with them',
+      body: {
+        instruction: '本文から「照明設計から施工まで、」を削除して',
+        scope: [`section:${TEXT}`],
+      },
+      wrong: out([{ op: 'remove_section', pageId: HOME, sectionId: TEXT }], `section:${TEXT}`),
+      right: out([update(TEXT, { body: 'ひとつのチームで担当します。' })], `section:${TEXT}`),
+      delta: [P(TEXT, 'props.body')],
+    },
+  ]);
+
+  it('words to include in the body are asked back without inference, and the text stays', async () => {
+    for (const instruction of [
+      '本文の最後に「創業50年」と書いて',
+      '本文に「創業50年」を含めて',
+      'Include "Since 1970" in the body',
+      'End the body with "Since 1970"',
+      '본문에 "50년 전통"을 포함해 주세요',
+    ])
+      await expectAsks({ instruction, scope: [`section:${TEXT}`] });
+  });
+});
