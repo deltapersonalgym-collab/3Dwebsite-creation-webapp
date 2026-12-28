@@ -9,6 +9,8 @@ export interface RenderContext {
   assetUrl: (ref: AssetRef) => string | null;
   /** 写真の幅違いの版（img の srcset）。公開版だけ。なければ null */
   assetSrcSet?: (ref: AssetRef) => string | null;
+  /** A smaller version of a picture, for an object of the 3D. Without one it gets that of assetUrl. */
+  textureUrl?: (ref: AssetRef) => string | null;
   /** Pictures of a scene, by its ID, for the moment before the 3D runs. */
   stills?: (sceneId: string) => Stills | null;
   /** ページIDからリンク先URLを作る */

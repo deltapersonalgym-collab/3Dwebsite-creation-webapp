@@ -19,7 +19,8 @@ export const GET = api<{ token: string; assetId: string }>(async (req, { token, 
     user?.id ?? null,
   );
   if (!viewer) throw notFound('素材');
-  const v = Number(req.nextUrl.searchParams.get('v') ?? '') || undefined;
-  const { file } = await readSharedAsset(db, share, assetId, v);
+  const query = req.nextUrl.searchParams;
+  const v = Number(query.get('v') ?? '') || undefined;
+  const { file } = await readSharedAsset(db, share, assetId, v, query.has('texture'));
   return sendFile(req, file, 'private, no-cache');
 });

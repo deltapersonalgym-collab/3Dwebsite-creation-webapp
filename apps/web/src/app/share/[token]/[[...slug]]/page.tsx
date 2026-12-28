@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { localizeDocument, siteLangs } from '@mirai/site-schema';
+import { localizeDocument, siteLangs, type AssetRef } from '@mirai/site-schema';
 import { PlainPage } from '@/components/PlainPage';
 import { getT } from '@/i18n/server';
 import { getDb } from '@/server/db/client';
@@ -69,6 +69,8 @@ export default async function SharedPreview({
   const page = doc.pages.find((p) => p.slug === path);
   if (!page) notFound();
   const base = `/share/${token}`;
+  const assetUrl = ({ assetId, version }: AssetRef) =>
+    `/api/v1/share/${token}/assets/${assetId}?v=${version ?? ''}`;
   const stills = await sharedStills(db, share, shared.document);
   const { t } = await getT(user);
   return (
@@ -99,8 +101,8 @@ export default async function SharedPreview({
             langs.length > 1
               ? langs.map((l) => ({ lang: l, href: `${base}${path ? `/${path}` : ''}${query(l)}` }))
               : undefined,
-          assetUrl: (ref) =>
-            `/api/v1/share/${token}/assets/${ref.assetId}${ref.version ? `?v=${ref.version}` : ''}`,
+          assetUrl,
+          textureUrl: (ref) => `${assetUrl(ref)}&texture`,
           pageHref: (id) => {
             const target = doc.pages.find((p) => p.id === id);
             return `${base}${target?.slug ? `/${target.slug}` : ''}${query(lang)}`;

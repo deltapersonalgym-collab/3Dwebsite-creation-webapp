@@ -660,7 +660,7 @@ function sceneProps(
   const t = ctx.doc.theme.colors;
   const assets: Record<string, string> = {};
   for (const ref of objectAssets(scene)) {
-    const url = ctx.assetUrl(ref);
+    const url = ctx.textureUrl?.(ref) ?? ctx.assetUrl(ref);
     if (url) assets[assetKey(ref)] = url;
   }
   // Nothing of the customer's own in view: the page says that the picture is an illustration

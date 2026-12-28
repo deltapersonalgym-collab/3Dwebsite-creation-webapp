@@ -161,6 +161,17 @@ describe('the pictures of a published site', () => {
     for (const path of paths) expect((await site.visit(path)).status).toBe(200);
   });
 
+  it('come on objects of the 3D no larger than a screen shows them there', async () => {
+    const site = await siteWithPictures();
+    await publish(site.id);
+    const html = (await site.visit()).body.toString();
+    const props = JSON.parse(/data-voxigon-island-props="">(.+?)<\/script>/.exec(html)![1]!);
+    const { panorama } = site.files;
+    const url = props.assets[panorama.assetId];
+    expect(url).toBe(`/_m/a/${panorama.sha256}-w1600.jpg`);
+    expect(await sharp((await site.visit(url)).body).metadata()).toMatchObject({ width: 1600 });
+  });
+
   it('are made once', async () => {
     const site = await siteWithPictures();
     await publish(site.id);
@@ -209,6 +220,18 @@ describe('the pictures behind a shared link', () => {
     }
     const { file } = await readSharedAsset(db, share, site.files.portrait.assetId, undefined);
     expect(await sharp(await file.read()).metadata()).toMatchObject({ width: 600, height: 900 });
+
+    // On an object of the 3D
+    const { assetId, storageKey } = site.files.panorama;
+    const { file: small } = await readSharedAsset(db, share, assetId, undefined, true);
+    const body = await small.read();
+    expect(await sharp(body).metadata()).toMatchObject({ width: 1600 });
+    expect(await hasNotes(body)).toBe(false);
+    const { file: large } = await readSharedAsset(db, share, assetId, undefined);
+    expect(small.etag).not.toBe(large.etag);
+    expect(await sharp(await large.read()).metadata()).toMatchObject({ width: 3200 });
+    for (const key of filesOfVersion(storageKey)) await getStorage().delete(key);
+    await expect(small.read()).rejects.toMatchObject({ status: 404 });
   });
 
   it('are pictures: a video in the place of one is not handed out', async () => {

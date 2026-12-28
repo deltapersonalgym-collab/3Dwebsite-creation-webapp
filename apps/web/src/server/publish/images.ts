@@ -8,6 +8,8 @@
  *   keeps its pixels (metadata.ts): a logo stays sharp, and a photo as good as somebody has prepared it.
  * - The smaller widths are those of IMAGE_VARIANT_WIDTHS, in the same format, which old browsers know. One that would be a
  *   larger file than the picture itself is left out. Animations have none.
+ * - Objects of the 3D get the picture at 1,600 px at most. A phone unpacks all of them into the memory of its graphics chip,
+ *   where the pixels count and not the size of the file.
  * - `public/<org>/<sha256>.variants.json` lists what was made from an original. The next publication reads only that.
  * - A file from which nothing can be drawn is left out. It can hold notes all the same.
  */
@@ -20,6 +22,8 @@ import { isAnimatedPng, withoutMetadata } from './metadata';
 export const IMAGE_VARIANT_WIDTHS = [480, 800, 1200, 1600] as const;
 /** As much as large screens show of a picture that fills them */
 const FULL_WIDTH = 3200;
+/** As much as screens show of a picture that is on an object */
+const TEXTURE_WIDTH = 1600;
 const RESIZABLE = new Set(['image/jpeg', 'image/png', 'image/webp']);
 /** SVG is not among them: it is a text, and taking something out could change the drawing */
 const CLEANED = new Set([...RESIZABLE, 'image/gif', 'image/avif']);
@@ -42,6 +46,8 @@ export interface ImageVariantIndex {
   /** Width of the clean copy. Null for pictures of which no smaller ones can be made */
   width: number | null;
   files: ImageVariantFile[];
+  /** For objects of the 3D, if the clean copy is wider than they need */
+  texture?: ImageVariantFile;
 }
 
 export const canMakeVariants = (contentType: string) => RESIZABLE.has(contentType);
@@ -91,17 +97,21 @@ export async function makeImageVariants(
 const WORTH_IT = 0.75;
 
 /** The picture without its metadata. Null if nothing can be drawn from the file */
-export async function makeCleanCopy(body: Buffer, contentType: string): Promise<Buffer | null> {
+export async function makeCleanCopy(
+  body: Buffer,
+  contentType: string,
+  widest = FULL_WIDTH,
+): Promise<Buffer | null> {
   const same = await withoutMetadata(body, contentType);
   // A damaged photo keeps its size, and so does one with too many pixels
   const picture = await stillPicture(body, contentType).catch(() => null);
   if (!picture) return same;
   const { width, meta } = picture;
   const { orientation = 1, space, isPalette: palette } = meta;
-  const needed = orientation > 1 || width > FULL_WIDTH || space === 'cmyk';
+  const needed = orientation > 1 || width > widest || space === 'cmyk';
   // Cameras write JPEGs several times as large as one that looks the same
   if (!needed && contentType !== 'image/jpeg') return same;
-  const img = drawAnew(body, FULL_WIDTH);
+  const img = drawAnew(body, widest);
   // Phones and cameras know more colors than sRGB, and screens can show them. Print colors become sRGB
   if (space === 'srgb') img.keepIccProfile();
   const made = await (
@@ -164,10 +174,13 @@ export async function ensureImageVariants(input: {
   };
   await storage.put(at(index.full.name), full, contentType);
   for (const v of made?.variants ?? []) {
-    if (v.body.length >= Math.min(input.size, full.length)) continue;
-    const name = `${sha256}-w${v.width}.${ext}`;
-    await storage.put(at(name), v.body, contentType);
-    index.files.push({ width: v.width, name, size: v.body.length });
+    const smaller = v.body.length < Math.min(input.size, full.length);
+    const texture = v.width === TEXTURE_WIDTH;
+    if (!smaller && !texture) continue;
+    const file = { width: v.width, name: `${sha256}-w${v.width}.${ext}`, size: v.body.length };
+    await storage.put(at(file.name), v.body, contentType);
+    if (smaller) index.files.push(file);
+    if (texture) index.texture = file;
   }
   await storage.put(indexKey, Buffer.from(JSON.stringify(index)), 'application/json');
   return index;
@@ -177,8 +190,14 @@ export async function ensureImageVariants(input: {
 const THUMBNAIL_SIZE = 480;
 export const THUMBNAIL_TYPE = 'image/webp';
 export const thumbnailKey = (storageKey: string) => `${storageKey}.thumb.webp`;
-/** The clean copy that shared links show. If it is made in another way one day, it needs another name */
+/**
+ * The clean copy that shared links show, and the one for objects of the 3D. If they are made in another way one day, they
+ * need other names.
+ */
 export const cleanKey = (storageKey: string) => `${storageKey}.clean`;
+export const textureKey = (storageKey: string) => `${storageKey}.texture`;
+export const makeTexture = (body: Buffer, contentType: string) =>
+  makeCleanCopy(body, contentType, TEXTURE_WIDTH);
 
 /** A small picture without metadata. Null for animations and files that cannot be read. */
 export async function makeThumbnail(body: Buffer): Promise<Buffer | null> {

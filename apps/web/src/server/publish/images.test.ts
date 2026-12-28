@@ -2,12 +2,13 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import type { ObjectStorage } from '../storage';
 import type { StoredObject } from '../storage/types';
-import { hasNotes, noise, withNotes } from '../../../test/pictures';
+import { animation, hasNotes, noise, withNotes } from '../../../test/pictures';
 import {
   ensureImageVariants,
   makeCleanCopy,
   makeImageVariants,
   makeThumbnail,
+  makeTexture,
   srcSetFor,
 } from './images';
 
@@ -287,6 +288,53 @@ describe('the clean copy of a picture', () => {
       clean: async () => kept,
     }))!;
     expect(map.get(`public/org1/${full.name}`)!.body.equals(kept)).toBe(true);
+  });
+});
+
+describe('a picture on an object of the 3D', () => {
+  const textureOf = async (body: Buffer, contentType: string) => {
+    const { storage, map } = memoryStorage();
+    const index = (await ensureImageVariants({
+      storage,
+      orgId: 'org1',
+      sha256: 'e'.repeat(64),
+      ext: 'bin',
+      contentType,
+      size: body.length,
+      original: async () => body,
+    }))!;
+    const file = index.texture && map.get(`public/org1/${index.texture.name}`)!.body;
+    const listed = index.files.map((f) => f.width);
+    return { listed, width: file && (await sharp(file).metadata()).width };
+  };
+
+  it('is no wider than a screen shows it there', async () => {
+    const photo = await noise(2400, 60).jpeg().toBuffer();
+    expect(await textureOf(photo, 'image/jpeg')).toEqual({
+      listed: [480, 800, 1200, 1600],
+      width: 1600,
+    });
+    // One color: the larger versions are larger files than the picture. Its pixels still count
+    const flat = await sharp({
+      create: { width: 2400, height: 1200, channels: 3, background: '#c33' },
+    })
+      .png({ palette: true })
+      .toBuffer();
+    expect(await textureOf(flat, 'image/png')).toEqual({ listed: [480, 800], width: 1600 });
+  });
+
+  it('is the one that the text shows, if that is small enough or an animation', async () => {
+    const small = await noise(1600, 60).jpeg().toBuffer();
+    expect(await textureOf(small, 'image/jpeg')).toEqual({ listed: [480, 800, 1200] });
+    const moving = await (await animation('gif')).toBuffer();
+    expect(await textureOf(moving, 'image/gif')).toEqual({ listed: [] });
+  });
+
+  it('is as clean for shared links', async () => {
+    const tagged = await withNotes(noise(2400, 60).jpeg()).toBuffer();
+    const body = (await makeTexture(tagged, 'image/jpeg'))!;
+    expect(await sharp(body).metadata()).toMatchObject({ width: 1600, height: 40 });
+    expect(await hasNotes(body)).toBe(false);
   });
 });
 

@@ -66,7 +66,13 @@ import {
   REDIRECTS_VERSION,
   type RedirectEvidence,
 } from '../publish/seo';
-import { canClean, cleanKey, ensureImageVariants, srcSetFor } from '../publish/images';
+import {
+  canClean,
+  cleanKey,
+  ensureImageVariants,
+  srcSetFor,
+  type ImageVariantFile,
+} from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { resolveOrgContext } from './context';
@@ -174,6 +180,7 @@ async function buildFiles(input: BuildInput): Promise<{
   // 素材（参照された版を固定して写す。画像はメタデータを除いた写し）
   const assetPaths = new Map<string, string>();
   const srcSets = new Map<string, string>();
+  const textures = new Map<string, string>();
   const illustrative = new Set<string>();
   // The picture of the icon is not among them: visitors get it in the two sizes that are used
   const { icon: iconRef, ...theme } = doc.theme;
@@ -213,10 +220,12 @@ async function buildFiles(input: BuildInput): Promise<{
         log.warn('picture left out', { assetId: use.assetId });
         continue;
       }
-      const { full } = picture;
+      const { full, texture } = picture;
       const path = include(full.name, full.size, full.sha256);
       assetPaths.set(refKey, path);
-      for (const f of picture.files) include(f.name, f.size, `${v.sha256}-w${f.width}`);
+      const smaller = (f: ImageVariantFile) => include(f.name, f.size, `${v.sha256}-w${f.width}`);
+      for (const f of picture.files) smaller(f);
+      if (texture) textures.set(refKey, smaller(texture));
       const srcSet = srcSetFor(picture, path);
       if (srcSet) srcSets.set(refKey, srcSet);
     } else {
@@ -275,6 +284,7 @@ async function buildFiles(input: BuildInput): Promise<{
     icon: icons ?? undefined,
     url: (ref: AssetRef) => assetPaths.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     srcSet: (ref: AssetRef) => srcSets.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
+    texture: (ref: AssetRef) => textures.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     illustrative: (ref: AssetRef) => illustrative.has(ref.assetId),
     stills: (id) => stills.get(id) ?? null,
     sceneCard: (id) => cards.get(id) ?? null,

@@ -20,7 +20,7 @@ import { AppError, notFound } from '../errors';
 import { refusal, rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
 import { shareCodeMail } from '../mail/members';
-import { canClean, cleanKey, makeCleanCopy } from '../publish/images';
+import { canClean, cleanKey, makeCleanCopy, makeTexture, textureKey } from '../publish/images';
 import { getStorage } from '../storage';
 import { storedFile, type StoredFile } from '../stored-file';
 import { nameText } from './accounts';
@@ -417,28 +417,30 @@ export async function loadSharedDocument(
  * A picture for somebody outside the organization: like a visitor of the published site, they get the clean copy
  * (publish/images.ts). It is made when somebody asks for it first, and kept next to the original.
  */
-const cleanFile = (v: AssetVersion): StoredFile => ({
+const cleanFile = (v: AssetVersion, texture: boolean): StoredFile => ({
   contentType: v.contentType,
-  etag: `"${v.sha256}-clean"`,
+  etag: `"${v.sha256}-${texture ? 'texture' : 'clean'}"`,
   read: async () => {
     const storage = getStorage();
-    const key = cleanKey(v.storageKey);
+    const key = (texture ? textureKey : cleanKey)(v.storageKey);
     const kept = await storage.get(key);
     if (kept) return kept.body;
     const original = await storage.get(v.storageKey);
-    const body = original && (await makeCleanCopy(original.body, v.contentType));
+    const make = texture ? makeTexture : makeCleanCopy;
+    const body = original && (await make(original.body, v.contentType));
     if (!body) throw notFound('素材');
     await storage.put(key, body, v.contentType);
     return body;
   },
 });
 
-/** 共有された版が参照している素材だけを返す */
+/** 共有された版が参照している素材だけを返す。`texture`: a picture for an object of the 3D */
 export async function readSharedAsset(
   db: Database,
   share: PreviewShare,
   assetId: string,
   version: number | undefined,
+  texture = false,
 ) {
   if (!isUuid(assetId)) throw notFound('素材');
   const { document } = await loadSharedDocument(db, share);
@@ -462,7 +464,9 @@ export async function readSharedAsset(
     return row ?? null;
   });
   if (!v) throw notFound('素材');
-  const file = canClean(v.contentType) ? cleanFile(v) : storedFile(v, v.contentType, '素材');
+  const file = canClean(v.contentType)
+    ? cleanFile(v, texture)
+    : storedFile(v, v.contentType, '素材');
   return { version: v, file };
 }
 
