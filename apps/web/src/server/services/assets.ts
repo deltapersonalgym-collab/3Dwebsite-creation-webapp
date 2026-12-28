@@ -1,6 +1,6 @@
 import { collectAssetRefs, migrateDocument, type AssetUse } from '@mirai/site-schema';
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { inspectFile, type Inspected } from '@/lib/files/inspect';
 import { FileRefused } from '@/lib/files/refused';
@@ -20,6 +20,8 @@ import { notFound } from '../errors';
 import { fileError, refusal } from '../i18n-errors';
 import { canMakeVariants, makeThumbnail, thumbnailKey, THUMBNAIL_TYPE } from '../publish/images';
 import { getStorage } from '../storage';
+import { filesOfVersion } from '../storage/asset-files';
+import { deleteFilesLater } from '../storage/deletion';
 import { recordAudit } from './audit';
 import { activeSite, holdOrg, inOrg, requirePermission, type OrgContext } from './context';
 import { safeFilename } from './media';
@@ -57,12 +59,23 @@ function inspect(file: UploadFile) {
   return { ...found, sha256: createHash('sha256').update(file.bytes).digest('hex') };
 }
 
-async function loadAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
+function assetOf(tx: Tx, ctx: OrgContext, assetId: string) {
   if (!isUuid(assetId)) throw notFound('素材');
-  const [asset] = await tx
+  return tx
     .select()
     .from(assets)
     .where(and(eq(assets.id, assetId), eq(assets.orgId, ctx.orgId), isNull(assets.deletedAt)));
+}
+
+async function loadAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
+  const [asset] = await assetOf(tx, ctx, assetId);
+  if (!asset) throw notFound('素材');
+  return asset;
+}
+
+/** The asset whose versions are about to change, locked until the transaction ends */
+async function lockAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
+  const [asset] = await assetOf(tx, ctx, assetId).for('update');
   if (!asset) throw notFound('素材');
   return asset;
 }
@@ -126,11 +139,12 @@ export async function replaceAsset(ctx: OrgContext, assetId: string, file: Uploa
   const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
     await holdOrg(tx, ctx.orgId);
-    const asset = await loadAsset(tx, ctx, assetId);
+    await loadAsset(tx, ctx, assetId);
     await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
-    const [locked] = await tx.select().from(assets).where(eq(assets.id, asset.id)).for('update');
-    if (media.kind !== locked!.kind) throw refusal(400, 'asset_kind_mismatch');
-    const next = locked!.currentVersion + 1;
+    // Once more: somebody may have deleted it in the meantime, and its new version would count without anybody seeing it
+    const asset = await lockAsset(tx, ctx, assetId);
+    if (media.kind !== asset.kind) throw refusal(400, 'asset_kind_mismatch');
+    const next = asset.currentVersion + 1;
     const storageKey = `org/${ctx.orgId}/assets/${asset.id}/v${next}/${safeFilename(file.filename, media.extension)}`;
     await getStorage().put(storageKey, file.bytes, media.contentType);
     const [version] = await tx
@@ -171,7 +185,8 @@ export async function updateAssetMeta(ctx: OrgContext, assetId: string, raw: unk
   requirePermission(ctx, 'asset.upload');
   const meta = AssetMetaInput.parse(raw);
   return inOrg(ctx, async (tx) => {
-    await loadAsset(tx, ctx, assetId);
+    await holdOrg(tx, ctx.orgId);
+    await lockAsset(tx, ctx, assetId);
     // サイトの指定は、この組織のサイトだけ（外部キーは行レベルセキュリティを通らないため、ここで確かめる）
     if (meta.siteId) await activeSite(tx, ctx, meta.siteId);
     const [updated] = await tx
@@ -257,28 +272,77 @@ async function usageOf(tx: Tx, ctx: OrgContext, assetIds: string[]): Promise<Ass
   return out;
 }
 
+/** The versions that have a file, the newest first */
+const keptVersions = (tx: Tx, asset: Asset) =>
+  tx
+    .select()
+    .from(assetVersions)
+    .where(
+      and(
+        eq(assetVersions.assetId, asset.id),
+        eq(assetVersions.orgId, asset.orgId),
+        isNull(assetVersions.deletedAt),
+      ),
+    )
+    .orderBy(desc(assetVersions.version));
+
 export async function getAsset(ctx: OrgContext, assetId: string) {
   requirePermission(ctx, 'site.view');
   return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
-    const versions = await tx
-      .select()
-      .from(assetVersions)
-      .where(and(eq(assetVersions.assetId, asset.id), eq(assetVersions.orgId, ctx.orgId)))
-      .orderBy(desc(assetVersions.version));
+    const versions = await keptVersions(tx, asset);
     const usage = await usageOf(tx, ctx, [asset.id]);
     return { asset, versions, usage };
   });
+}
+
+/**
+ * An asset that is about to lose files. What can refer to it stands still until the transaction ends: drafts change
+ * under the lock of their site, versions under the lock of the asset.
+ */
+async function lockForDeletion(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
+  await holdOrg(tx, ctx.orgId);
+  // In one order, so that two deletions never wait for each other. Not together with the drafts: a statement that has
+  // waited for somebody's edit would go on without the draft that this edit has made
+  await tx
+    .select({ id: sites.id })
+    .from(sites)
+    .where(eq(sites.orgId, ctx.orgId))
+    .orderBy(asc(sites.id))
+    .for('share');
+  return lockAsset(tx, ctx, assetId);
+}
+
+/**
+ * The versions stop counting as used storage, and their files go. The rows stay, because approvals look at them.
+ * Published pages have copies of their own.
+ */
+async function dropVersions(tx: Tx, versions: AssetVersion[], at: Date) {
+  await tx
+    .update(assetVersions)
+    .set({ deletedAt: at })
+    .where(
+      inArray(
+        assetVersions.id,
+        versions.map((v) => v.id),
+      ),
+    );
+  await deleteFilesLater(
+    tx,
+    versions.flatMap((v) => filesOfVersion(v.storageKey)),
+  );
 }
 
 /** 利用中の素材は削除しない（公開中のページが壊れるため）。 */
 export async function deleteAsset(ctx: OrgContext, assetId: string) {
   requirePermission(ctx, 'asset.upload');
   return inOrg(ctx, async (tx) => {
-    const asset = await loadAsset(tx, ctx, assetId);
+    const asset = await lockForDeletion(tx, ctx, assetId);
     const usage = await usageOf(tx, ctx, [asset.id]);
     if (usage.length > 0) throw refusal(409, 'asset_in_use', undefined, { usage });
-    await tx.update(assets).set({ deletedAt: new Date() }).where(eq(assets.id, asset.id));
+    const now = new Date();
+    await tx.update(assets).set({ deletedAt: now }).where(eq(assets.id, asset.id));
+    await dropVersions(tx, await keptVersions(tx, asset), now);
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -317,6 +381,11 @@ export async function readAssetThumbnail(
   const body = await makeThumbnail(Buffer.from(original.body));
   if (!body) return null;
   await storage.put(key, body, THUMBNAIL_TYPE);
+  // Its files may have been deleted since the original was read. This one would stay for good
+  await loadVersion(ctx, assetId, v.version).catch(async (err: unknown) => {
+    await storage.delete(key);
+    throw err;
+  });
   return { version: v, body, contentType: THUMBNAIL_TYPE };
 }
 

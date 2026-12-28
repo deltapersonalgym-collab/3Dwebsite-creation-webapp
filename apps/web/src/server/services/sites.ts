@@ -15,7 +15,7 @@ import {
   type SiteDocument,
   hasForbiddenKey,
 } from '@mirai/site-schema';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Stills } from '@/site-renderer/scene/stills';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
@@ -24,6 +24,7 @@ import { enforceLimit, limitReached } from '../billing/usage';
 import type { Permission } from '../authz';
 import {
   aiRuns,
+  assets,
   sitePublications,
   siteRevisions,
   sites,
@@ -120,8 +121,24 @@ async function checkedDocument(
   }
   const added = languageCount(document) - 1;
   if (added > 0) assertWithinLimit(plan, 'languages', 1, added);
+  const uses = collectAssetRefs(document);
+  // Held until the site is there: whoever deletes one of them now could not see yet that the site uses it
+  await tx
+    .select({ id: assets.id })
+    .from(assets)
+    .where(
+      and(
+        eq(assets.orgId, ctx.orgId),
+        inArray(
+          assets.id,
+          uses.map((use) => use.assetId),
+        ),
+      ),
+    )
+    .orderBy(asc(assets.id))
+    .for('share');
   const files = await assetLookup(tx, ctx.orgId, document);
-  const missing = collectAssetRefs(document)
+  const missing = uses
     .filter((use) => !resolveVersion(files.get(use.assetId), use.version))
     .map((use) => use.assetId);
   if (missing.length > 0)
