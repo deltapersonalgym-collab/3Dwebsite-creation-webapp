@@ -57,6 +57,7 @@ export const TYPE_RULES: readonly (readonly [selector: string, look: Partial<Loo
   ['.site-scene--scroll_explainer .site-scene__steps li', { weight: 600 }],
   ['.site-overlay', { weight: 600 }],
   ['.site-menu:popover-open .site-nav a', { phone: 600 }],
+  ['.site-menu[data-open] .site-nav a', { phone: 600 }],
 ];
 /** Texts for screen readers and traps for robots. */
 const NEVER_SEEN = ['site-visually-hidden', 'site-hp'];

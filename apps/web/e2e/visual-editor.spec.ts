@@ -394,6 +394,35 @@ test('the arrow keys walk through the structure, and open and close its rows', a
   await press('ArrowLeft', 0, false);
 });
 
+test('the menu of the site opens over the page while it is tried out, as it does when published', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'One browser is enough: the frame is the phone');
+  await page.context().addCookies(fx.cookies);
+  const site = await SiteApi.create(page.request, fx.org.id, '小さな事務所', {
+    template: 'corporate',
+  });
+  const studio = new Studio(page);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  await studio.ready();
+  await studio.device('スマホ');
+  await studio.play();
+  const root = page.getByTestId('preview').locator('.site-root');
+  const menu = root.getByRole('navigation', { name: 'サイト内' });
+  await expect(menu).toBeHidden();
+  await root.getByRole('button', { name: 'メニューを開く', exact: true }).click();
+  await expect(menu.getByRole('link').first()).toBeVisible();
+  const [over, under] = [(await menu.boundingBox())!, (await root.boundingBox())!];
+  expect(over.x).toBeCloseTo(under.x, 0);
+  expect(over.y).toBeCloseTo(under.y, 0);
+  expect(over.width).toBeCloseTo(under.width, 0);
+  await menu.getByRole('button', { name: 'メニューを閉じる', exact: true }).click();
+  await expect(menu).toBeHidden();
+  await root.getByRole('button', { name: 'メニューを開く', exact: true }).click();
+  await studio.stopPlaying();
+  await expect(menu).toBeHidden();
+});
+
 test('the plus between two sections leads to the 3D as well', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'The plus follows the mouse');
   await page.context().addCookies(fx.cookies);

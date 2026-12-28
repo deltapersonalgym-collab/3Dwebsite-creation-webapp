@@ -2626,10 +2626,6 @@ img.vx-siteicon {
   font-size: calc(13px / var(--s));
   pointer-events: auto;
 }
-/* A menu opened while the page is tried out. In the published page the browser does this itself */
-.vx-page .site-menu[data-open] {
-  display: block;
-}
 
 /* ---- marks over the page ---- */
 .vx-marks {

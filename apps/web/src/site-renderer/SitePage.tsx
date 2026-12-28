@@ -762,7 +762,7 @@ function SceneSlot({
   );
 }
 
-function MenuIcon() {
+function MenuIcon({ close = false }: { close?: boolean }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -774,7 +774,7 @@ function MenuIcon() {
       strokeWidth="1.75"
       strokeLinecap="round"
     >
-      <path d="M4 8.5h16M4 15.5h16" />
+      <path d={close ? 'M6 6l12 12M18 6L6 18' : 'M4 8.5h16M4 15.5h16'} />
     </svg>
   );
 }
@@ -838,6 +838,17 @@ function SiteHeader({ ctx }: { ctx: RenderContext }) {
             aria-label={str(ctx).siteNav}
             {...(ctx.editing || ctx.framed ? {} : { popover: 'auto' as const })}
           >
+            {/* The open menu covers the button that opened it */}
+            <button
+              type="button"
+              className="site-menu-close"
+              aria-label={str(ctx).closeMenu}
+              {...(ctx.editing || ctx.framed
+                ? {}
+                : { popoverTarget: 'site-menu', popoverTargetAction: 'hide' as const })}
+            >
+              <MenuIcon close />
+            </button>
             <ul className="site-nav">
               {items.map((n) => (
                 <li key={n.id}>

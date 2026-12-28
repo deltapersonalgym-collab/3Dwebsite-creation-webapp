@@ -16,7 +16,8 @@ export function followLink(
 ) {
   const target = e.target as Element;
   const menu = root.querySelector<HTMLElement>('#site-menu');
-  if (target.closest('.site-menu-button')) return void menu?.toggleAttribute('data-open');
+  if (target.closest('.site-menu-button, .site-menu-close'))
+    return void menu?.toggleAttribute('data-open');
   const href = target.closest('a')?.getAttribute('href');
   if (!href) return;
   e.preventDefault();

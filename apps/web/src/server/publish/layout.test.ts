@@ -134,5 +134,10 @@ describe('page layout', () => {
     const out = html(site());
     expect(out).toContain('popoverTarget="site-menu"');
     expect(out).toMatch(/<nav[^>]*id="site-menu"|id="site-menu"[^>]*popover/);
+    // The open menu covers the whole window, so the way out of it has to be inside
+    const menu = /<nav[^>]*id="site-menu".*?<\/nav>/s.exec(out)![0];
+    expect(menu).toMatch(
+      /<button[^>]*aria-label="メニューを閉じる"[^>]*popoverTarget="site-menu"[^>]*popoverTargetAction="hide"/,
+    );
   });
 });

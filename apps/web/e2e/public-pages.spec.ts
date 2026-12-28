@@ -429,6 +429,33 @@ test.describe('on a touch screen', () => {
     await expect(page.locator('.mk-lang ul')).toBeVisible();
   });
 
+  test('the menu of a site closes again without a page having been chosen', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name === 'desktop', 'Wide windows show the links themselves');
+    await page.goto('/ja/templates/corporate');
+    const open = page.getByRole('button', { name: 'メニューを開く', exact: true });
+    const close = page.getByRole('button', { name: 'メニューを閉じる', exact: true });
+    const links = page.getByRole('navigation', { name: 'サイト内' }).getByRole('link');
+    await expect(close).toBeHidden();
+    const before = (await open.boundingBox())!;
+    await open.tap();
+    await expect(links).toHaveCount(3);
+    for (const link of await links.all()) await expect(link).toBeInViewport({ ratio: 1 });
+    // It covers the button that opened it, and has its own in the same place
+    expect(await close.boundingBox()).toEqual(before);
+    await close.tap();
+    await expect(links.first()).toBeHidden();
+    await expect(page.getByRole('heading', { level: 1 })).toBeInViewport();
+
+    await open.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(links.first()).toBeHidden();
+    await expect(open).toBeFocused();
+  });
+
   test('everything that is pressed is at least 44 pixels high', async ({ page }) => {
     test.setTimeout(60_000);
     for (const path of [

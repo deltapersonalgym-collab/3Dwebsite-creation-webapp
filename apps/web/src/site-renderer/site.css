@@ -226,7 +226,8 @@ h1.site-heading {
 .site-menu[popover]:not(:popover-open) {
   display: block;
 }
-.site-menu-button {
+.site-menu-button,
+.site-menu-close {
   display: none;
   order: 3;
   width: 44px;
@@ -1279,7 +1280,8 @@ h1.site-heading {
   .site-menu[popover]:not(:popover-open) {
     display: none;
   }
-  .site-menu:popover-open {
+  .site-menu:popover-open,
+  .site-menu[data-open] {
     position: fixed;
     inset: 0;
     display: block;
@@ -1291,11 +1293,28 @@ h1.site-heading {
     background: var(--site-bg);
     color: var(--site-text);
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
-  .site-menu:popover-open .site-nav {
+  /* Tried out inside another page (framed.ts): over the first screen of the site */
+  .site-menu[data-open] {
+    position: absolute;
+    height: calc(100 * var(--site-vh, 1svh));
+  }
+  /* Where the button was that opened it */
+  .site-menu:popover-open .site-menu-close,
+  .site-menu[data-open] .site-menu-close {
+    position: absolute;
+    top: 8px;
+    right: 20px;
+    display: grid;
+    place-items: center;
+  }
+  .site-menu:popover-open .site-nav,
+  .site-menu[data-open] .site-nav {
     flex-direction: column;
   }
-  .site-menu:popover-open .site-nav a {
+  .site-menu:popover-open .site-nav a,
+  .site-menu[data-open] .site-nav a {
     display: block;
     padding: 14px 0;
     font-size: 1.375em;

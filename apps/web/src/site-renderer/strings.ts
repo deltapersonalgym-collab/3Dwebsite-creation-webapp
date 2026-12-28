@@ -9,6 +9,7 @@ export interface SiteStrings {
   siteNav: string;
   langNav: string;
   openMenu: string;
+  closeMenu: string;
   illustrative: string;
   select: string;
   required: string;
@@ -42,6 +43,7 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
     siteNav: 'サイト内',
     langNav: '言語',
     openMenu: 'メニューを開く',
+    closeMenu: 'メニューを閉じる',
     illustrative: '※画像はイメージです',
     select: '選択してください',
     required: '（必須）',
@@ -72,6 +74,7 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
     siteNav: 'Site',
     langNav: 'Language',
     openMenu: 'Open menu',
+    closeMenu: 'Close menu',
     illustrative: '*Image for illustration purposes',
     select: 'Please select',
     required: ' (required)',
@@ -102,6 +105,7 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
     siteNav: '사이트 메뉴',
     langNav: '언어',
     openMenu: '메뉴 열기',
+    closeMenu: '메뉴 닫기',
     illustrative: '※이미지는 연출된 예시입니다',
     select: '선택해 주세요',
     required: '(필수)',
