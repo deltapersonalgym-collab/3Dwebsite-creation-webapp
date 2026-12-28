@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Field } from '@/components/Form';
+import { useHydrated } from '@/components/useHydrated';
 import { useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 
@@ -10,6 +11,7 @@ import { apiFetch, ApiError } from '@/lib/api-client';
 export function ShareGate({ token }: { token: string }) {
   const t = useT();
   const router = useRouter();
+  const ready = useHydrated();
   const [email, setEmail] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [code, setCode] = useState('');
@@ -33,36 +35,34 @@ export function ShareGate({ token }: { token: string }) {
       <h1 className="adm-h1">{t('publish.share.title')}</h1>
       {step === 'email' ? (
         <form
+          method="post"
           className="adm-stack"
           onSubmit={(e) => {
             e.preventDefault();
+            const to = String(new FormData(e.currentTarget).get('email'));
             void run(async () => {
-              await apiFetch(`/api/v1/share/${token}/code`, { body: { email } });
+              await apiFetch(`/api/v1/share/${token}/code`, { body: { email: to } });
+              setEmail(to);
               setStep('code');
             });
           }}
         >
           <p className="adm-muted">{t('publish.share.gate.emailLead')}</p>
           <Field label={t('publish.share.gate.email')}>
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+            <input name="email" type="email" required autoComplete="email" defaultValue={email} />
           </Field>
           {error && (
             <div role="alert" className="adm-alert adm-alert--error">
               {error}
             </div>
           )}
-          <button type="submit" className="adm-btn adm-btn--primary" disabled={pending}>
+          <button type="submit" className="adm-btn adm-btn--primary" disabled={!ready || pending}>
             {pending ? t('publish.share.gate.sending') : t('publish.share.gate.send')}
           </button>
         </form>
       ) : (
         <form
+          method="post"
           className="adm-stack"
           onSubmit={(e) => {
             e.preventDefault();

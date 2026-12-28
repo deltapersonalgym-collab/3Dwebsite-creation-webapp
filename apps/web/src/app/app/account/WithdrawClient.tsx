@@ -56,6 +56,7 @@ export function WithdrawClient({ plan }: { plan: Plan }) {
         </div>
       ) : (
         <form
+          method="post"
           className="adm-stack"
           onSubmit={async (e) => {
             e.preventDefault();

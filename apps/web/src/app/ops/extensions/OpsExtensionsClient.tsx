@@ -134,6 +134,7 @@ function VersionRow({
       </details>
       {v.status === 'submitted' && (
         <form
+          method="post"
           className="adm-stack"
           aria-label={`${label}の審査`}
           onSubmit={(e) => e.preventDefault()}
@@ -180,6 +181,7 @@ function VersionRow({
       )}
       {v.status === 'approved' && (
         <form
+          method="post"
           className="ops-reason"
           aria-label={`${label}の停止`}
           onSubmit={(e) => {

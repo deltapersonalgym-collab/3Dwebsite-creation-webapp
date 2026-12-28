@@ -151,6 +151,7 @@ export function AuditClient(props: {
     <div className="adm-stack">
       {upgrade.element}
       <form
+        method="post"
         className="audit__filters"
         aria-label={t('org.audit.filters')}
         onSubmit={(e) => e.preventDefault()}

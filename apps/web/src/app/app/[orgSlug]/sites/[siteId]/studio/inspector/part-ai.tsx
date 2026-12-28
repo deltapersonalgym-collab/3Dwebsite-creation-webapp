@@ -231,6 +231,7 @@ export function PartAi({ name, target }: { name: string; target: string }) {
       {!picture && (
         <>
           <form
+            method="post"
             className="vx-prompt vx-prompt--small"
             onSubmit={(e) => {
               e.preventDefault();

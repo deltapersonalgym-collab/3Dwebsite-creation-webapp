@@ -17,6 +17,7 @@ import {
   type SupportStatus,
 } from '@/components/SupportThread';
 import { useData, Waiting } from '@/components/useData';
+import { useHydrated } from '@/components/useHydrated';
 
 export interface TicketSummary {
   id: string;
@@ -61,7 +62,8 @@ export function SupportClient({
   const id = useSearchParams().get('ticket');
   const [tickets, setTickets] = useState(initial);
   const [created, setCreated] = useState<string | null>(null);
-  const [form, setForm] = useState({ category: 'technical', subject: '', body: '' });
+  const ready = useHydrated();
+  const [category, setCategory] = useState('technical');
   const [requestIds] = useState(() => new RequestIds());
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -89,9 +91,13 @@ export function SupportClient({
       <h1 className="adm-h1">{t('org.support.title')}</h1>
       <SettingsSection title={t('org.support.newHeading')} help={t('org.support.privacy')}>
         <form
+          // Empty again once the request is sent
+          key={created}
+          method="post"
           className="adm-stack"
           onSubmit={async (e) => {
             e.preventDefault();
+            const form = Object.fromEntries(new FormData(e.currentTarget));
             setPending(true);
             setFormError(null);
             try {
@@ -99,7 +105,7 @@ export function SupportClient({
                 body: { ...form, requestId: requestIds.idFor(form) },
               });
               requestIds.done();
-              setForm({ category: form.category, subject: '', body: '' });
+              setCategory(String(form.category));
               setCreated(r.ticket.id);
               window.history.pushState(null, '', `${here}?ticket=${r.ticket.id}`);
               window.scrollTo(0, 0);
@@ -113,10 +119,7 @@ export function SupportClient({
         >
           <label className="adm-field">
             <span>{t('org.support.category')}</span>
-            <select
-              value={form.category}
-              onChange={(e) => setForm({ ...form, category: e.target.value })}
-            >
+            <select name="category" defaultValue={category}>
               {Object.entries(categories).map(([k, v]) => (
                 <option key={k} value={k}>
                   {categoryLabel(k, v)}
@@ -126,29 +129,18 @@ export function SupportClient({
           </label>
           <label className="adm-field">
             <span>{t('org.support.subject')}</span>
-            <input
-              value={form.subject}
-              onChange={(e) => setForm({ ...form, subject: e.target.value })}
-              required
-              maxLength={120}
-            />
+            <input name="subject" required maxLength={120} />
           </label>
           <label className="adm-field">
             <span>{t('org.support.body')}</span>
-            <textarea
-              value={form.body}
-              onChange={(e) => setForm({ ...form, body: e.target.value })}
-              required
-              maxLength={10000}
-              rows={6}
-            />
+            <textarea name="body" required maxLength={10000} rows={6} />
           </label>
           {formError && (
             <div role="alert" className="adm-alert adm-alert--error">
               {formError}
             </div>
           )}
-          <button className="adm-btn adm-btn--primary" disabled={pending}>
+          <button className="adm-btn adm-btn--primary" disabled={!ready || pending}>
             {pending ? t('org.support.sending') : t('org.support.send')}
           </button>
         </form>

@@ -474,6 +474,7 @@ function Glossary() {
       </ul>
       {s.canEdit && (
         <form
+          method="post"
           className="vx-inlineform"
           aria-label={t('studio.lang.glossaryAdd')}
           onSubmit={(e) => {

@@ -3,6 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useT } from '@/i18n/client';
 import { ApiError } from '@/lib/api-client';
+import { useHydrated } from './useHydrated';
 
 /** 送信中・エラー表示を共通化したフォーム。onSubmit は FormData を受け取る。 */
 export function AsyncForm({
@@ -35,6 +36,7 @@ export function AsyncForm({
   label?: string;
 }) {
   const t = useT();
+  const ready = useHydrated();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function handle(e: FormEvent<HTMLFormElement>) {
@@ -52,12 +54,17 @@ export function AsyncForm({
   }
   const kind = danger ? 'adm-btn--danger' : secondary ? '' : 'adm-btn--primary';
   const submit = (
-    <button type="submit" className={`adm-btn ${kind}`.trim()} disabled={pending || disabled}>
+    <button
+      type="submit"
+      className={`adm-btn ${kind}`.trim()}
+      disabled={!ready || pending || disabled}
+    >
       {pending ? t('auth.submitting') : submitLabel}
     </button>
   );
   return (
     <form
+      method="post"
       onSubmit={handle}
       className={className ?? 'adm-stack'}
       noValidate={false}

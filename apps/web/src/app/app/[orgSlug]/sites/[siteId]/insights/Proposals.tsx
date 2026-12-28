@@ -140,6 +140,7 @@ function Suggestion({
         </tbody>
       </table>
       <form
+        method="post"
         className="insights__change"
         onSubmit={(e) => {
           e.preventDefault();

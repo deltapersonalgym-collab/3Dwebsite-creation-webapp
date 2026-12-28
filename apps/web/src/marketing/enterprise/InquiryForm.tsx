@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { useHydrated } from '@/components/useHydrated';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { RequestIds } from '@/lib/request-ids';
 import type { textsOf } from '../texts';
@@ -24,6 +25,7 @@ export function InquiryForm({
 }) {
   // A second click or a retry after a lost answer stays one inquiry
   const [requestIds] = useState(() => new RequestIds('inq'));
+  const ready = useHydrated();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -53,7 +55,7 @@ export function InquiryForm({
       </div>
     );
   return (
-    <form onSubmit={send}>
+    <form method="post" onSubmit={send}>
       <label>
         <span>{w.company}</span>
         <input name="company" required maxLength={100} autoComplete="organization" />
@@ -87,7 +89,7 @@ export function InquiryForm({
           {error}
         </p>
       )}
-      <button type="submit" className="mk-button mk-button--main" disabled={pending}>
+      <button type="submit" className="mk-button mk-button--main" disabled={!ready || pending}>
         {pending ? w.pending : w.submit}
       </button>
       <p>{children}</p>

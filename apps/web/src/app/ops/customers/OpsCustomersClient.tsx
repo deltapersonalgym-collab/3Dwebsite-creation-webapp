@@ -390,6 +390,7 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
           </p>
         </div>
         <form
+          method="post"
           className="ops-search"
           role="search"
           onSubmit={(e) => {
