@@ -504,7 +504,9 @@ export const assetVersions = pgTable(
   (t) => [
     uniqueIndex('asset_versions_asset_version_uq').on(t.assetId, t.version),
     // With the size, the storage used by an organization is added up from the index alone
-    index('asset_versions_kept_idx').on(t.orgId, t.size).where(sql`${t.deletedAt} is null`),
+    index('asset_versions_kept_idx')
+      .on(t.orgId, t.size)
+      .where(sql`${t.deletedAt} is null`),
   ],
 );
 export type AssetVersion = typeof assetVersions.$inferSelect;
