@@ -60,3 +60,13 @@ export async function orNotFound<T>(p: Promise<T>): Promise<T> {
     throw err;
   }
 }
+
+/** For pages: what the contract or a scheduled deletion refuses comes back as the reason, and the page says it. */
+export async function orReason<T>(p: Promise<T>): Promise<T | AppError> {
+  try {
+    return await p;
+  } catch (err) {
+    if (err instanceof AppError && (err.status === 402 || err.status === 409)) return err;
+    throw err;
+  }
+}

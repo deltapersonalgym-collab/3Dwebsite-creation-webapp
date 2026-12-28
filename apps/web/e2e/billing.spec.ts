@@ -451,8 +451,13 @@ test.describe.serial('契約・請求（R09）', () => {
     expect(blocked.status()).toBe(402);
     expect((await blocked.json()).error.code).toBe('payment_required');
     expect((await visit(browser, publicUrl)).status).toBe(200);
+    // 「サイトを作成」の画面は、見本の代わりに理由と行き先を示す
+    await page.goto(`/app/${owner.org.slug}/new`);
+    const reason = page.getByTestId('new-site-blocked');
+    await expect(reason).toContainText('お支払いを確認できないため、公開・AI・追加を止めています');
+    await expectNoHorizontalOverflow(page);
 
-    await page.goto(`/app/${owner.org.slug}/billing`);
+    await reason.getByRole('link', { name: '契約・請求を開く' }).click();
     await expect(state(page)).toHaveText('利用を制限中（未払い）');
     await expect(page.getByTestId('contract-banner')).toContainText('公開・AI・追加を止めています');
     await snap(page, 'm08-billing-restricted', { fullPage: true });
