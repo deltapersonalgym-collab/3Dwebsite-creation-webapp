@@ -10,7 +10,7 @@ import {
   setsKanaWide,
 } from './fonts';
 import { actionHref } from './links';
-import { unbroken } from './measure';
+import { phrases, unbroken } from './measure';
 import { placement, roomSides, storyLength } from './placement';
 import { assetKey, objectAssets } from './scene/assets';
 import { composeShifts } from './scene/compose';
@@ -185,28 +185,41 @@ function Heading({
   title,
   ctx,
   className = 'site-heading',
-  fit = false,
+  fit,
 }: {
   text: string | undefined;
   title: boolean;
   ctx: RenderContext;
   className?: string;
-  /** Large type gives way before a phrase is cut in two (--fit in site.css). */
+  /**
+   * Large type gives way before a phrase is cut in two (--fit in site.css). `false`: it has the size that
+   * somebody chose, where a phrase may be wider than the line. Undefined: type that has room for one.
+   */
   fit?: boolean;
 }) {
   const Tag = title ? 'h1' : 'h2';
   const { headingFont, headingTracking = 0.01 } = ctx.doc.theme.typography;
   const lang = langOf(ctx);
-  const { widest = 0, whole = false } =
-    fit && text ? unbroken(text, lang, headingTracking, letterWidth(headingFont)) : {};
+  const { widest = 0, whole = false } = text
+    ? unbroken(text, lang, headingTracking, letterWidth(headingFont))
+    : {};
+  const keeps = whole && lang === 'ja' && fit !== false;
   return text ? (
     <Tag
       className={className}
-      style={widest ? ({ '--fit': +widest.toFixed(2) } as CSSProperties) : undefined}
-      data-whole={(whole && lang === 'ja') || undefined}
+      style={fit && widest ? ({ '--fit': +widest.toFixed(2) } as CSSProperties) : undefined}
+      data-whole={keeps || undefined}
       {...ed(ctx, 'props.heading')}
     >
-      {text}
+      {/* Where phrases are kept whole, Safari breaks at a mark only, and not after a comma */}
+      {keeps
+        ? phrases(text).map((phrase, i) => (
+            <Fragment key={i}>
+              {i > 0 && <wbr />}
+              {phrase}
+            </Fragment>
+          ))
+        : text}
     </Tag>
   ) : null;
 }

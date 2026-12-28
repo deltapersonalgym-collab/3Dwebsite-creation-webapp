@@ -1,7 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { unbroken } from './measure';
+import { phrases, unbroken } from './measure';
 
 const unbrokenWidth = (...of: Parameters<typeof unbroken>) => unbroken(...of).widest;
+
+describe('phrases of a Japanese text', () => {
+  it('end after a comma or a full stop', () => {
+    expect(phrases('立体で考える、デザイン事務所。')).toEqual([
+      '立体で考える、',
+      'デザイン事務所。',
+    ]);
+    expect(phrases('図面。模型！家具？全部、つくる')).toEqual([
+      '図面。',
+      '模型！',
+      '家具？',
+      '全部、',
+      'つくる',
+    ]);
+  });
+
+  it('do not end where the next line would begin with a mark that belongs to them', () => {
+    for (const text of [
+      '「できます。」と言う',
+      'えっ！？',
+      '音を、\n部屋に',
+      'はい。（はい、）',
+      '一つ。・',
+    ])
+      expect(phrases(text), text).toEqual(
+        text === 'はい。（はい、）' ? ['はい。', '（はい、）'] : [text],
+      );
+  });
+
+  it('are together the text, whatever it is', () => {
+    for (const text of ['', '、', '。。。', ' 音を、 部屋に ', 'a, b. c', '見出し\n\n二行目、続き'])
+      expect(phrases(text).join('')).toBe(text);
+  });
+});
 
 describe('widest part of a heading that stays on one line', () => {
   it('is a phrase in Japanese', () => {

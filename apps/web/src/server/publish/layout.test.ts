@@ -125,7 +125,7 @@ describe('page layout', () => {
     s.page.sections = [createSection('gallery'), createSection('text')];
     s.page.sections[1]!.props = { heading: 'About us', body: 'Text' } as never;
     s.page.sections[0]!.props = { images: [] } as never;
-    expect(titles()).toEqual(['<h1 class="site-heading">About us</h1>']);
+    expect(titles()).toEqual(['<h1 class="site-heading" data-whole="true">About us</h1>']);
     s.page.sections = [];
     expect(titles()).toEqual([`<h1 class="site-visually-hidden">${s.page.title}</h1>`]);
   });

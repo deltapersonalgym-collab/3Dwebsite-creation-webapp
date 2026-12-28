@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createStarterDocument } from '@mirai/site-schema';
+import { createSection, createStarterDocument } from '@mirai/site-schema';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
@@ -39,26 +39,47 @@ describe('a page inside another page', () => {
 });
 
 describe('the large heading of a page', () => {
-  const heading = (text: string, lang: 'ja' | 'en', style: object = {}) => {
+  const title = (text: string, lang: 'ja' | 'en', style: object = {}) => {
     const doc = createStarterDocument({ name: 'Studio Hana', lang });
     const [hero] = doc.pages[0]!.sections;
     Object.assign(hero!.props, { heading: text });
     hero!.style = style;
-    return /<h1[^>]*>/.exec(html({ doc, page: doc.pages[0]!, lang }))![0];
+    return /(<h1[^>]*>)(.*?)<\/h1>/s.exec(html({ doc, page: doc.pages[0]!, lang }))!;
   };
+  const heading = (...of: Parameters<typeof title>) => title(...of)[1]!;
+  const inside = (...of: Parameters<typeof title>) => title(...of)[2]!;
 
   it('breaks between phrases only, where all of them fit on a line', () => {
     expect(heading('音を、部屋の真ん中に。', 'ja')).toMatch(/--fit:8\.\d+.*data-whole/);
+    expect(inside('音を、部屋の真ん中に。', 'ja')).toBe('音を、<wbr/>部屋の真ん中に。');
     // The second phrase needs more than a line
     expect(heading('短い、とても長くて一行には入りきらない見出し', 'ja')).not.toContain(
       'data-whole',
     );
+    expect(inside('短い、とても長くて一行には入りきらない見出し', 'ja')).not.toContain('<wbr');
     // Somebody has chosen the size, so nothing is fitted
     expect(heading('音を、部屋の真ん中に。', 'ja', { headingScale: 1.4 })).not.toMatch(
       /--fit|whole/,
     );
     // Words stay whole there anyway
     expect(heading('Short words', 'en')).not.toContain('data-whole');
+  });
+
+  it('is followed by smaller ones that keep their phrases too, at the size they have', () => {
+    const second = (text: string, lang: 'ja' | 'en') => {
+      const doc = createStarterDocument({ name: 'Studio Hana', lang });
+      const section = createSection('text');
+      Object.assign(section.props, { heading: text });
+      doc.pages[0]!.sections = [doc.pages[0]!.sections[0]!, section];
+      return /<h2[^>]*>/.exec(html({ doc, page: doc.pages[0]!, lang }))![0];
+    };
+    expect(second('図面がなくても、相談できます', 'ja')).toBe(
+      '<h2 class="site-heading" data-whole="true">',
+    );
+    expect(second('とても長くて一行には入りきらない見出し', 'ja')).toBe(
+      '<h2 class="site-heading">',
+    );
+    expect(second('Short words', 'en')).toBe('<h2 class="site-heading">');
   });
 });
 

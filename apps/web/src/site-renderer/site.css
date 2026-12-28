@@ -104,8 +104,8 @@ h1.site-heading {
 .site-root:lang(ja) :is(h1, h2, h3, .site-hero__sub, .site-cta p, .site-btn) {
   word-break: auto-phrase;
 }
-/* The type is fitted to the phrases (measure.ts), so every one of them stays in one piece */
-.site-root:lang(ja) .site-hero__heading[data-whole] {
+/* Every phrase has room on a line (measure.ts), so it stays in one piece in all browsers */
+.site-root:lang(ja) :is(h1, h2)[data-whole] {
   word-break: keep-all;
 }
 .site-root:lang(ko) {
