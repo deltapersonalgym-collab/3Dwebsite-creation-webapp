@@ -42,7 +42,7 @@ function Toast({ notice: n }: { notice: Notice }) {
       <div className="vx-toast__text">
         <p data-user-content="">{n.text}</p>
         {n.changes && n.changes.length > 0 && (
-          <ul className="vx-toast__changes">
+          <ul className="vx-toast__changes" data-user-content="">
             {n.changes.map((c, i) => (
               <li key={i}>{c}</li>
             ))}

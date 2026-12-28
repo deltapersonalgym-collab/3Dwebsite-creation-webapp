@@ -130,6 +130,13 @@ export const canvas = defineMessages({
     },
     removed: '{name}を削除しました',
     removedEverywhere: '{name}をすべての言語から削除しました',
+    unlinked: {
+      buttons: 'ここへつながるボタン{count}個も外しました',
+      hotspots: '注目点{count}個のリンクも外しました',
+      cases: '事例{count}件のリンクも外しました',
+      toPage: 'ボタン{count}個のリンク先を「{page}」に変えました',
+      toForm: 'ボタン{count}個のリンク先を、同じページのフォームに変えました',
+    },
     cameraShared: 'カメラの向きと位置は、全言語で共通です',
     putBack: '元に戻す',
     copyOf: '{name}のコピー',
@@ -266,6 +273,17 @@ export const canvas = defineMessages({
     },
     removed: '{name} deleted',
     removedEverywhere: '{name} deleted in every language',
+    unlinked: {
+      buttons:
+        '{count, plural, one {A button that led there is} other {# buttons that led there are}} gone as well',
+      hotspots:
+        '{count, plural, one {A hotspot no longer has} other {# hotspots no longer have}} a link',
+      cases:
+        '{count, plural, one {A case study no longer has} other {# case studies no longer have}} a link',
+      toPage: '{count, plural, one {A button now leads} other {# buttons now lead}} to “{page}”',
+      toForm:
+        '{count, plural, one {A button now leads} other {# buttons now lead}} to the form on the same page',
+    },
     cameraShared: 'Camera direction and position are the same in all languages',
     putBack: 'Put it back',
     copyOf: '{name} copy',
@@ -398,6 +416,13 @@ export const canvas = defineMessages({
     },
     removed: '삭제했습니다: {name}',
     removedEverywhere: '모든 언어에서 삭제했습니다: {name}',
+    unlinked: {
+      buttons: '이곳으로 연결된 버튼 {count}개도 없앴습니다',
+      hotspots: '주목 지점 {count}개의 링크도 없앴습니다',
+      cases: '사례 {count}개의 링크도 없앴습니다',
+      toPage: '버튼 {count}개의 연결 대상을 “{page}”(으)로 바꿨습니다',
+      toForm: '버튼 {count}개의 연결 대상을 같은 페이지의 폼으로 바꿨습니다',
+    },
     cameraShared: '카메라의 방향과 위치는 모든 언어에서 같습니다',
     putBack: '되돌리기',
     copyOf: '{name} 사본',

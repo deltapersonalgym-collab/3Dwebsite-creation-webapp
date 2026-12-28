@@ -278,6 +278,33 @@ test('several templates: each one goes on by itself, and beginning again can be 
   expect(asked.sent()).toEqual([]);
 });
 
+test('deleting a page that buttons lead to: the studio says what became of them, and puts them back', async ({
+  page,
+}) => {
+  await page.goto('/try?template=corporate');
+  const studio = new Studio(page);
+  await studio.ready();
+  // One is in the first section, which can do without it, and one in the call to action, which cannot
+  const buttons = studio.preview.locator('.site-btn', { hasText: '問い合わせる' });
+  await expect(buttons).toHaveCount(2);
+  const contact = studio.pageButton('お問い合わせ', 'contact');
+  await studio.open('構成');
+  await studio.pages.getByRole('button', { name: 'お問い合わせの操作' }).click();
+  await page.getByRole('menuitem', { name: '削除', exact: true }).click();
+  const notice = page.getByTestId('studio-notice');
+  await expect(notice).toContainText('お問い合わせを削除しました');
+  await expect(notice.getByRole('listitem')).toHaveText([
+    'ここへつながるボタン1個も外しました',
+    'ボタン1個のリンク先を「ホーム」に変えました',
+  ]);
+  await expect(contact).toHaveCount(0);
+  await expect(buttons).toHaveCount(1);
+  await notice.getByRole('button', { name: '元に戻す' }).click();
+  await expect(contact).toHaveCount(1);
+  await expect(buttons).toHaveCount(2);
+  await studio.saved();
+});
+
 test('the keyboard gets into every menu of the studio, and back out to where it was', async ({
   page,
 }, testInfo) => {
