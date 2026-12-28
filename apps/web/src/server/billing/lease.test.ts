@@ -379,7 +379,60 @@ describe('a change that does not wait for Stripe', () => {
   it('is not undone by an answer from before: an operator agrees on a contract', async () => {
     const o = await owner();
     const finish = await refreshAfterTheEnd(o);
+    // A manual contract does wait, but no longer than the turn may last
+    await setAccount(o, { leaseUntil: new Date(Date.now() - 1_000) });
     await grantManualPlan(b.db, o.org.id, 'team', 'by invoice');
     expect(await finish()).toMatchObject({ state: 'active', plan: 'team', source: 'manual' });
+  });
+});
+
+describe('a manual contract', () => {
+  /** An organization that has never asked Stripe for anything, with its account */
+  const newcomer = async () => {
+    const o = await owner();
+    await withSystem(b.db, (tx) => tx.insert(billingAccounts).values({ orgId: o.org.id }));
+    return o;
+  };
+
+  it('begins when the operation at work is through', async () => {
+    const o = await owner();
+    const answer = b.fake.pauseNextApiCall(/^POST \/v1\/checkout\/sessions$/);
+    const buying = buy(o);
+    await answer.asked;
+    const granted = grantManualPlan(b.db, o.org.id, 'team', 'by invoice');
+    answer.answer();
+    await buying;
+    await granted;
+    // The page that was about to open is closed again
+    expect(openPagesOf(o)).toEqual([]);
+    expect(await b.state(o.org.id)).toMatchObject({ plan: 'team', source: 'manual' });
+  });
+
+  it('does not begin while that operation does not come to an end', async () => {
+    const o = await newcomer();
+    await somebodyElseIsAtIt(o);
+    IN_JOB.waitMs = 200;
+    await expect(grantManualPlan(b.db, o.org.id, 'team', null)).rejects.toMatchObject({
+      code: 'billing_busy',
+    });
+    expect(await b.state(o.org.id)).toMatchObject({ state: 'free', source: 'stripe' });
+  });
+
+  it('does not begin next to a payment page that opens at the same moment', async () => {
+    const o = await newcomer();
+    await observer.query('begin');
+    await observer.query('select 1 from billing_accounts where org_id = $1 for update', [o.org.id]);
+    const granted = grantManualPlan(b.db, o.org.id, 'team', null).catch((err: unknown) => err);
+    // It has found nothing to close and waits for the account
+    const waiting = `select 1 from pg_locks mine join pg_locks theirs using (transactionid)
+      where mine.pid = pg_backend_pid() and mine.granted and not theirs.granted`;
+    await expect.poll(async () => (await observer.query(waiting)).rowCount).toBe(1);
+    await observer.query(
+      `update billing_accounts set checkout_session_id = 'cs_just_opened' where org_id = $1`,
+      [o.org.id],
+    );
+    await observer.query('commit');
+    expect(await granted).toMatchObject({ status: 409, code: 'billing_busy' });
+    expect(await b.state(o.org.id)).toMatchObject({ state: 'free', source: 'stripe' });
   });
 });

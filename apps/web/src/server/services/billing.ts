@@ -90,12 +90,13 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
-import { planErrorText } from '../i18n-errors';
+import { planErrorText, refusal } from '../i18n-errors';
 import { enqueueJob } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { queueEmail } from '../mail';
 import { billingMail, type BillingMailFacts, type BillingMailKind } from '../mail/billing';
+import { raiseOpsAlert } from '../ops/alerts';
 import { translatorFor } from '../texts';
 import { recordAudit } from './audit';
 import { holdOrg, inOrg, requirePermission, type OrgContext } from './context';
@@ -1001,7 +1002,16 @@ export interface SyncResult {
   from: ContractState | null;
   to: ContractState | null;
   duplicatesCanceled: string[];
+  /** Subscriptions that go on charging a customer who has a manual contract */
+  nextToManual: string[];
 }
+const UNCHANGED = {
+  changed: [],
+  from: null,
+  to: null,
+  duplicatesCanceled: [],
+  nextToManual: [],
+} satisfies Omit<SyncResult, 'orgId'>;
 
 /** 顧客ID・契約ID・組織ID のどれか */
 interface CustomerRef {
@@ -1045,7 +1055,7 @@ export async function syncCustomer(
   patience: Patience,
 ): Promise<SyncResult> {
   const found = await resolveOrgId(db, ref);
-  if (!found) return { orgId: null, changed: [], from: null, to: null, duplicatesCanceled: [] };
+  if (!found) return { orgId: null, ...UNCHANGED };
   return withBillingLease(db, found.orgId, patience, (lease) =>
     syncAccount(lease, found.customerId, reason),
   );
@@ -1056,14 +1066,15 @@ export async function syncCustomer(
  * at the same time, or an old one that comes late, the last one to write still writes the latest state.
  */
 async function syncAccount(
-  { orgId, account, stripe, write }: BillingLease,
+  lease: BillingLease,
   foundCustomerId: string | null,
   reason: string,
 ): Promise<SyncResult> {
+  const { orgId, account, stripe, write } = lease;
   const config = getConfig();
-  const nothing = { orgId, changed: [], from: null, to: null };
   const customerId = account.stripeCustomerId ?? foundCustomerId;
-  if (!customerId || account.source === 'manual') return { ...nothing, duplicatesCanceled: [] };
+  if (!customerId) return { orgId, ...UNCHANGED };
+  if (account.source === 'manual') return syncNextToManual(lease, customerId);
 
   let { primary, duplicates } = pickSubscription(
     account,
@@ -1088,12 +1099,12 @@ async function syncAccount(
   for (const dup of duplicates) undone.push(await undoDuplicate(stripe, orgId, dup, invoices));
   const duplicatesCanceled = undone.map((d) => d.subscription);
 
-  return write(async (tx, before) => {
+  const synced = await write(async (tx, before): Promise<SyncResult | null> => {
     // 請求書の写し（決済サービスの ID で1件にまとめる）
     for (const inv of invoices) await upsertInvoice(tx, orgId, inv);
     for (const d of undone) await recordDuplicate(tx, orgId, d);
-    // Meanwhile an operator has agreed on a contract that Stripe knows nothing about
-    if (before.source === 'manual') return { ...nothing, duplicatesCanceled };
+    // This turn took so long that an operator could agree on a contract meanwhile
+    if (before.source === 'manual') return null;
 
     const now = new Date();
     // The owner chose Free for the time after the contract. Whether it fits counts when the contract ends
@@ -1137,8 +1148,61 @@ async function syncAccount(
       });
     }
     await onTransition(tx, orgId, { before, after: after!, fromE, toE, overFree }, config);
-    return { orgId, changed, from: fromE.state, to: toE.state, duplicatesCanceled };
+    return {
+      orgId,
+      changed,
+      from: fromE.state,
+      to: toE.state,
+      duplicatesCanceled,
+      nextToManual: [],
+    };
   });
+  return synced ?? { ...(await syncNextToManual(lease, customerId)), duplicatesCanceled };
+}
+
+/**
+ * A manual contract stays as it was agreed, whatever Stripe says. Its invoices are still copied, because an earlier
+ * payment may be refunded. A subscription that goes on would charge the customer twice, and only an operator knows
+ * which of the two contracts is the right one. One that runs out was canceled to change to the manual contract.
+ */
+async function syncNextToManual(
+  { db, orgId, stripe, write }: BillingLease,
+  customerId: string,
+): Promise<SyncResult> {
+  const running = (await stripe.listSubscriptions(customerId)).filter(
+    (s) => LIVE_PAID.has(s.status) && renews(s),
+  );
+  const invoices = await stripe.listInvoices(customerId);
+  await write(async (tx) => {
+    for (const inv of invoices) await upsertInvoice(tx, orgId, inv);
+    await tx
+      .update(billingAccounts)
+      .set({ syncedAt: new Date() })
+      .where(eq(billingAccounts.orgId, orgId));
+  });
+  for (const { id } of running)
+    await raiseOpsAlert(db, {
+      kind: 'billing.double_contract',
+      key: id,
+      subject: '個別の契約の組織に、Stripeの契約が続いています',
+      text: [
+        '個別の契約（plan grant）の組織に、Stripeの有料の契約もあり、更新のたびに請求が起きます。',
+        '個別の契約が正しければ、Stripeのダッシュボードでこの契約を解約し、重なった分を返金してください。',
+        'Stripeの契約が正しければ、plan revokeを実行してください。個別の契約が終わり、Stripeの契約に切り替わります（docs/OPERATIONS.md 13章）。',
+        '',
+        `組織ID：${orgId}`,
+        `Stripeの契約ID：${id}`,
+      ].join('\n'),
+      details: { orgId, subscription: id },
+    });
+  return { orgId, ...UNCHANGED, nextToManual: running.map((s) => s.id) };
+}
+
+/** Whether it charges again after the current period. In the Dashboard an end can also be set for a later day */
+function renews(sub: StripeSubscription): boolean {
+  const end = subscriptionEndsAt(sub);
+  const period = subscriptionPeriod(sub);
+  return !end || (period.end !== null && end > period.end);
 }
 
 /** 主の契約：記録済みの有料の契約 → 最も古い有料の契約 → 最新の契約（解約済み・未完了を含む） */
@@ -1801,15 +1865,25 @@ export const billingNoticeHandler: JobHandler = {
 // 運営者の操作（手動の契約・照合）
 // ---------------------------------------------------------------------------
 
-/** 請求書払いなどの個別の契約を設定する（運営者のコマンドから） */
+/**
+ * 請求書払いなどの個別の契約を設定する（運営者のコマンドから）.
+ *
+ * Somebody could still pay on a payment page that the owner has opened and left, and would then have two contracts. So
+ * the page is closed first. A payment that came before is taken over, and speaks against the manual contract below.
+ */
 export async function grantManualPlan(
   db: Database,
   orgId: string,
   plan: PlanKey,
   note: string | null,
 ): Promise<{ changed: boolean }> {
+  await closeCheckout(db, orgId, IN_JOB);
   return withSystem(db, async (tx) => {
     const a = await lockAccount(tx, orgId);
+    // Opened again meanwhile, or somebody is changing the contract at Stripe at this moment
+    if (await checkoutIsOpen(tx, [orgId])) throw refusal(409, 'billing_busy');
+    // A contract would not open it again
+    if (a.purgedAt) throw dataDeleted();
     const config = getConfig();
     const e = entitlementsOf(a, config);
     // A subscription that is set to end may run out next to the manual contract: it charges nothing more
@@ -1998,33 +2072,36 @@ export async function reconcileBilling(
 ): Promise<{
   checked: number;
   mismatched: SyncResult[];
+  /** Manual contracts next to which a subscription goes on. The operators have been told */
+  double: { orgId: string; subscriptions: string[] }[];
   failed: { orgId: string; error: string }[];
 }> {
-  if (!billingManaged()) return { checked: 0, mismatched: [], failed: [] };
+  if (!billingManaged()) return { checked: 0, mismatched: [], double: [], failed: [] };
   const accounts = await withSystem(db, (tx) =>
     tx
       .select({ orgId: billingAccounts.orgId })
       .from(billingAccounts)
       .where(
         and(
-          sql`${billingAccounts.stripeCustomerId} is not null`,
-          eq(billingAccounts.source, 'stripe'),
+          isNotNull(billingAccounts.stripeCustomerId),
           isNull(billingAccounts.purgedAt),
           opts.orgId ? eq(billingAccounts.orgId, opts.orgId) : undefined,
         ),
       ),
   );
   const mismatched: SyncResult[] = [];
+  const double: { orgId: string; subscriptions: string[] }[] = [];
   const failed: { orgId: string; error: string }[] = [];
   for (const a of accounts) {
     try {
       const r = await syncCustomer(db, { orgId: a.orgId }, 'reconcile', opts.patience ?? IN_JOB);
       if (r.changed.length || r.duplicatesCanceled.length) mismatched.push(r);
+      if (r.nextToManual.length) double.push({ orgId: a.orgId, subscriptions: r.nextToManual });
     } catch (err) {
       failed.push({ orgId: a.orgId, error: err instanceof Error ? err.message : String(err) });
     }
   }
-  return { checked: accounts.length, mismatched, failed };
+  return { checked: accounts.length, mismatched, double, failed };
 }
 
 // ---------------------------------------------------------------------------

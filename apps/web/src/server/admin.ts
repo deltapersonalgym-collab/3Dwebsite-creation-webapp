@@ -135,6 +135,10 @@ async function billingCommand(db: Database, action: string, args: string[]): Pro
     lines.push(
       `  差 ${m.orgId}：${m.changed.join(', ') || '—'}（${m.from} → ${m.to}）${m.duplicatesCanceled.length ? ` 重複を取り消し ${m.duplicatesCanceled.join(', ')}` : ''}`,
     );
+  for (const d of r.double)
+    lines.push(
+      `  二重の契約 ${d.orgId}：個別の契約のほかに、Stripe の契約が続いています（${d.subscriptions.join(', ')}）`,
+    );
   for (const f of r.failed) lines.push(`  失敗 ${f.orgId}：${f.error}`);
   return { code: r.failed.length ? 1 : 0, message: lines.join('\n') };
 }

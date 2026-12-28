@@ -1,20 +1,24 @@
 /** Manual contracts of organizations that Stripe knows too: from a subscription to a manual contract, and back */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startBilling, type BillingFixture } from '../../../test/billing-fixture';
 import { createOwner } from '../../../test/factories';
+import { FAKE_PRICES } from '../../../test/fake-stripe';
 import { runAdminCommand } from '../admin';
 import type { Database } from '../db/client';
 import { billingAccounts, jobs } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import type { JobContext } from '../jobs/worker';
+import { OPS_ALERT_JOB } from '../ops/alerts';
 import {
   BILLING_PURGE_JOB,
   billingNoticeHandler,
+  getBillingOverview,
   grantManualPlan,
   reconcileBilling,
   revokeManualPlan,
   setCancellation,
+  startCheckout,
 } from '../services/billing';
 import { createPurgeHandler } from '../services/lifecycle';
 
@@ -163,6 +167,18 @@ describe('the end of a manual contract', () => {
       purgeAfter: null,
     });
     expect(await purge(o)).toEqual({ skipped: 'active' });
+
+    await revokeManualPlan(db, o.org.id);
+    await withSystem(db, (tx) =>
+      tx
+        .update(billingAccounts)
+        .set({ purgedAt: new Date() })
+        .where(eq(billingAccounts.orgId, o.org.id)),
+    );
+    expect(await runAdminCommand(db, ['plan', 'grant', o.org.slug, 'enterprise'])).toMatchObject({
+      code: 1,
+      message: expect.stringContaining('削除しました'),
+    });
   });
 
   it('closes nothing for an organization on Free', async () => {
@@ -182,5 +198,122 @@ describe('the end of a manual contract', () => {
     await expect(revokeManualPlan(db, o.org.id)).rejects.toThrow();
     b.fake.failNextApiCalls(0, 503);
     expect(await b.state(o.org.id)).toMatchObject({ state: 'active', plan: 'enterprise' });
+  });
+});
+
+describe('a payment page that the owner has opened and left', () => {
+  const openPage = async (o: Owner) => {
+    const buyer = { ...o.ctx, userEmail: o.user.email };
+    return (await startCheckout(buyer, { plan: 'team' })).url.split('/').at(-1)!;
+  };
+  const grant = (o: Owner) => runAdminCommand(db, ['plan', 'grant', o.org.slug, 'team']);
+
+  it('is closed before the contract begins, so nobody pays there afterwards', async () => {
+    const o = await createOwner(db, { orgName: '決済画面を見て戻った組織' });
+    const page = await openPage(o);
+    expect(await grant(o)).toMatchObject({ code: 0 });
+    expect(await b.fake.completeCheckout(page)).toEqual({ ok: false, reason: 'expired' });
+    expect((await b.account(o.org.id)).checkoutSessionId).toBeNull();
+    expect(await b.state(o.org.id)).toMatchObject({
+      state: 'active',
+      plan: 'team',
+      source: 'manual',
+    });
+  });
+
+  it('counts if somebody has paid there: the subscription is taken over, and no second contract begins', async () => {
+    const o = await createOwner(db, { orgName: '支払いが先' });
+    const page = await openPage(o);
+    b.fake.setHold(true);
+    await b.fake.completeCheckout(page);
+    expect(await grant(o)).toMatchObject({
+      code: 1,
+      message: expect.stringContaining('決済サービスの有料の契約が続いています'),
+    });
+    expect(await b.state(o.org.id)).toMatchObject({
+      state: 'active',
+      plan: 'team',
+      source: 'stripe',
+    });
+    b.fake.setHold(false);
+    await b.fake.flush();
+    await b.runJobs();
+  });
+
+  it('holds the contract back as long as Stripe cannot close it', async () => {
+    const o = await createOwner(db, { orgName: '閉じられない決済画面' });
+    await openPage(o);
+    b.fake.failNextApiCalls(10, 503, /^GET \/v1\/checkout\/sessions\//);
+    expect(await grant(o)).toMatchObject({ code: 1 });
+    b.fake.failNextApiCalls(0, 503);
+    expect(await b.state(o.org.id)).toMatchObject({ state: 'free' });
+    expect(await grant(o)).toMatchObject({ code: 0 });
+  });
+});
+
+describe('a subscription that goes on next to a manual contract', () => {
+  const alerts = (subscriptionId: string) =>
+    withSystem(db, (tx) =>
+      tx
+        .select({ payload: jobs.payload })
+        .from(jobs)
+        .where(and(eq(jobs.type, OPS_ALERT_JOB), sql`${jobs.payload}->>'key' = ${subscriptionId}`)),
+    );
+  const reconcile = (o: Owner) => reconcileBilling(db, { orgId: o.org.id });
+
+  /** A customer whose subscription has ended, now with a manual contract */
+  async function agreed(orgName: string) {
+    const o = await createOwner(db, { orgName });
+    const { subscriptionId, customer } = await b.subscribe(o, 'personal');
+    await b.client().cancelSubscriptionNow(subscriptionId);
+    await b.runJobs();
+    await grantManualPlan(db, o.org.id, 'enterprise', null);
+    const buyAgain = () =>
+      b.fake.createSubscriptionDirect(customer, FAKE_PRICES.team.month, { org_id: o.org.id });
+    return { o, buyAgain };
+  }
+
+  it('is reported to the operators and changes nothing', async () => {
+    const { o, buyAgain } = await agreed('二重の契約');
+    const before = await b.state(o.org.id);
+    const sub = await buyAgain();
+    await b.runJobs();
+    const [alert, ...more] = await alerts(sub.id);
+    expect(more).toEqual([]);
+    expect(alert!.payload).toMatchObject({ kind: 'billing.double_contract' });
+    expect(String(alert!.payload.text)).toContain(o.org.id);
+    expect(String(alert!.payload.text)).toContain(sub.id);
+    expect(await b.state(o.org.id)).toEqual(before);
+    expect(b.fake.subscriptions.get(sub.id)!.status).toBe('active');
+    // What was charged is there for the owner to see
+    expect((await getBillingOverview(o.ctx)).invoices).toHaveLength(2);
+  });
+
+  it('is found by the nightly comparison if the notification did not arrive', async () => {
+    const { o, buyAgain } = await agreed('届かなかった通知');
+    b.fake.dropNextEvents(2);
+    const sub = await buyAgain();
+    await b.runJobs();
+    expect(await alerts(sub.id)).toEqual([]);
+    expect(await reconcile(o)).toMatchObject({
+      checked: 1,
+      mismatched: [],
+      double: [{ orgId: o.org.id, subscriptions: [sub.id] }],
+    });
+    expect(await alerts(sub.id)).toHaveLength(1);
+    const cli = await runAdminCommand(db, ['billing', 'reconcile', o.org.slug]);
+    expect(cli.message).toContain(sub.id);
+  });
+
+  it('is no matter for them while it is set to end, but is if that is withdrawn at Stripe', async () => {
+    const { o, subscriptionId } = await leavingTeam('解約の取り消し');
+    await grantManualPlan(db, o.org.id, 'enterprise', null);
+    await b.runJobs();
+    expect(await reconcile(o)).toMatchObject({ checked: 1, mismatched: [], double: [] });
+    expect(await alerts(subscriptionId)).toEqual([]);
+    await b.client().setCancelAtPeriodEnd(subscriptionId, false, 'withdrawn-in-the-dashboard');
+    await b.runJobs();
+    expect(await alerts(subscriptionId)).toHaveLength(1);
+    expect(await b.state(o.org.id)).toMatchObject({ plan: 'enterprise', source: 'manual' });
   });
 });
