@@ -672,12 +672,18 @@ node apps/web/dist/admin.mjs plan grant <組織のURL名> enterprise "年契約 
 #   sites・customDomains・members・storageMb・languages・aiMonthlyBudgetYen
 node apps/web/dist/admin.mjs plan limits <組織のURL名>
 node apps/web/dist/admin.mjs plan limits <組織のURL名> sites=150 storageMb=1000000
-node apps/web/dist/admin.mjs plan revoke <組織のURL名>        # Free に戻す
+node apps/web/dist/admin.mjs plan revoke <組織のURL名>        # 契約を今日で終える（公開サイトが止まる）
 # 決済サービスとの照合（毎日のジョブと同じ。組織を省くと全件）。差と失敗を表示する
 node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
 ```
 
-- **個別の契約**：Stripe の契約が続いている組織には設定できない（先に解約する）。期限は自動では切れないので、メモに書いた日に `plan revoke` を実行する。契約ごとに決めた上限と AI の上限は、その契約が終わると消える。
+- **個別の契約の終わり**：期限は自動では切れないので、メモに書いた日に `plan revoke` を実行する。その日で契約が終わる（上の「契約終了」。所有者にメールが届き、保持期間もその日から数える）。Stripe の契約が続いていれば、終わりにせず、その契約に戻す。契約ごとに決めた上限と AI の上限は、その契約が終わると消える。サイトを止めずに Free に戻すとき（組織を間違えたとき、画面からの申し込みに移るとき）は、先に `plan grant <組織のURL名> free` を実行してから `plan revoke` を実行する。
+- **Personal・Team から Enterprise へ**：次の順に進めると、公開サイトは止まらない。
+  1. 所有者が「契約・請求」で、期間の終わりの解約を予約する。解約のメールには「契約が終わると公開サイトを止める」とあるので、そうならないことを先に伝える。
+  2. `plan grant` を実行する。その時から Enterprise になり、期間の終わりを待たなくてよい。Stripe の契約は期間の終わりに自動で終わり、個別の契約には影響しない。
+  3. `plan limits` で上限を決める。
+
+  解約の予約がない契約と、支払いの終わっていない契約が Stripe にある間は、`plan grant` を断る（二重の請求を防ぐ）。支払い済みの期間の残りは、自動では返金しない。Enterprise の請求をその期間の終わりから始めるか、残りの分を最初の請求書から差し引く。返金するときは、ダッシュボードで請求書の一部を返金する。どれにするかは製品責任者が決める。
 - **顧客管理**：組織の契約の状態・プラン・Stripe の顧客 ID と契約 ID・期間・猶予・削除の予定・利用量・請求書・受け取った通知（受信回数・失敗）・問い合わせ。「決済サービスと照合する」は監査履歴（`billing.operator_reconciled`）に残る。
 - **二重の契約**：同じ組織に有料の契約が2つ見つかったら、新しい方を即時に解約して返金し、所有者と運営者にメールで知らせる（監査履歴 `billing.duplicate_canceled`）。申込は組織ごとに1つの決済画面を使い回すため、通常は起きない。
 - **通知の失敗**：`billing_events` の `status = 'failed'` は顧客管理の一覧に「通知の失敗」として出る。照合で回復するので、原因（設定・Stripe の障害）を直してから照合する。
@@ -687,7 +693,7 @@ node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
 
 - 受け付けるページは `/enterprise`（ログインなし）。送信は同じサイトの画面からだけ受け付け、1人（接続元）につき1時間に5件、全体で1時間に60件まで。HTML のタグを含むものは断る。接続元のアドレスは保存せず、回数は鍵付きのハッシュで数える。
 - 届くと運営者全員に「Enterprise の相談が届きました」のメールを送る。メールには運営の画面へのリンクだけを載せる。**運営者が1人もいないと誰にも届かない**ので（ログに `sales.inquiry_no_operator`）、公開の前に `operator list` で確かめる。
-- `/ops/inquiries` で読み、相手のメールアドレスへ直接返信して、状態（未対応／返信済み／終了）を変える。契約がまとまったら、相手の組織に `plan grant` と `plan limits` を実行する。
+- `/ops/inquiries` で読み、相手のメールアドレスへ直接返信して、状態（未対応／返信済み／終了）を変える。契約がまとまったら、相手の組織に `plan grant` と `plan limits` を実行する。すでに Personal・Team の契約がある組織は、上の「Personal・Team から Enterprise へ」の順に進める。
 - 届いてから `SALES_INQUIRY_RETENTION_DAYS` 日（既定365日）で、状態に関係なく自動で削除する（ジョブ `sales.purge`）。本人から削除を求められたら、画面の「削除する」で消す。バックアップには、その保持期間の間だけ残る（5章）。
 
 ### 「Made with voxigon」の表示

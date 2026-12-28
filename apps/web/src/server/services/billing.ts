@@ -1241,6 +1241,12 @@ function planOfUnlistedPrice(
   return isPaidPlanKey(sub.metadata?.plan) ? sub.metadata.plan : null;
 }
 
+/** The public sites stop, and what is in the organization is deleted after the retention period */
+const endOfContract = (endedAt: Date, config: AppConfig) => ({
+  endedAt,
+  purgeAfter: new Date(endedAt.getTime() + config.BILLING_RETENTION_DAYS * 86_400_000),
+});
+
 /** What a scheduled change leads to, as we noted it when it was made. Its price may have been replaced since */
 const plannedBy = ({ plan, interval }: Record<string, string | undefined>) =>
   isPaidPlanKey(plan) && isBillingInterval(interval) ? { plan, interval } : null;
@@ -1316,11 +1322,9 @@ function applySubscription(
       if (opts.toFree) {
         Object.assign(patch, FREE_AGAIN);
       } else {
-        const ended = before.endedAt ?? (sub.ended_at ? new Date(sub.ended_at * 1000) : now);
-        patch.endedAt = ended;
-        patch.purgeAfter =
-          before.purgeAfter ??
-          new Date(ended.getTime() + config.BILLING_RETENTION_DAYS * 86_400_000);
+        const end = endOfContract(sub.ended_at ? new Date(sub.ended_at * 1000) : now, config);
+        patch.endedAt = before.endedAt ?? end.endedAt;
+        patch.purgeAfter = before.purgeAfter ?? end.purgeAfter;
         patch.freeAfterEnd = false;
       }
     }
@@ -1769,6 +1773,8 @@ export const billingNoticeHandler: JobHandler = {
       }
       if (kind === 'purge_reminder') {
         if (e.state !== 'ended' || e.purged || !e.purgeAfter) return { skipped: e.state };
+        // Left over from an earlier end of a contract: "in 7 days" would not be true
+        if (e.purgeAfter.getTime() - Date.now() > 8 * 86_400_000) return { skipped: 'not_yet' };
         await notifyOwners(tx, orgId, 'billing.purge_reminder', () => ({
           purgeAfter: e.purgeAfter,
         }));
@@ -1794,13 +1800,13 @@ export async function grantManualPlan(
     const a = await lockAccount(tx, orgId);
     const config = getConfig();
     const e = entitlementsOf(a, config);
-    if (
-      a.source === 'stripe' &&
-      ['active', 'canceling', 'past_due', 'restricted'].includes(e.state)
-    )
+    // A subscription that is set to end may run out next to the manual contract: it charges nothing more
+    if (a.source === 'stripe' && ['active', 'past_due', 'restricted'].includes(e.state))
       throw conflict(
         'stripe_subscription_active',
-        '決済サービスの有料の契約があります。先に解約してから個別の契約にしてください',
+        e.state === 'active'
+          ? '決済サービスの有料の契約が続いています。所有者が期間の終わりの解約を予約すると、その日を待たずに設定できます'
+          : '決済サービスの契約に、支払いの終わっていない請求があります。支払いが済むか契約が終わってから設定してください',
       );
     if (a.source === 'manual' && a.plan === plan && (a.manualNote ?? null) === note)
       return { changed: false };
@@ -1823,17 +1829,26 @@ export async function grantManualPlan(
   });
 }
 
-/** Start or end a manual contract: nothing of an earlier subscription stays in force */
+/**
+ * Start or end a manual contract. Nothing of an earlier subscription stays, or the end of that subscription would one
+ * day count as the end of the manual contract.
+ */
 async function setManual(
   tx: Tx,
   before: BillingAccount,
   config: AppConfig,
   values: Pick<BillingAccount, 'source' | 'plan' | 'manualNote' | 'limitOverrides'>,
-) {
+): Promise<BillingAccount> {
   const now = new Date();
   const next = {
     ...values,
+    subscriptionStatus: null,
+    stripeSubscriptionId: null,
+    stripePriceId: null,
     billingInterval: null,
+    currentPeriodStart: null,
+    currentPeriodEnd: null,
+    cancelAtPeriodEnd: false,
     scheduledPlan: null,
     scheduledInterval: null,
     scheduledAt: null,
@@ -1845,14 +1860,16 @@ async function setManual(
   };
   const fromE = entitlementsOf(before, config, now);
   const toE = entitlementsOf({ ...before, ...next }, config, now);
-  await tx
+  const [after] = await tx
     .update(billingAccounts)
     .set({ ...next, auditLogUntil: auditLogUntil(before, fromE, toE, now), updatedAt: now })
-    .where(eq(billingAccounts.orgId, before.orgId));
+    .where(eq(billingAccounts.orgId, before.orgId))
+    .returning();
   // The AI budget agreed with an Enterprise customer ends with that contract. Kept, it would exceed the revenue of
   // the plan that follows (T-98)
   if (isEnterpriseContract(before) && values.plan !== 'enterprise')
     await setAiBudget(tx, before.orgId, null);
+  return after!;
 }
 
 const isEnterpriseContract = (a: BillingAccount) =>
@@ -1902,29 +1919,61 @@ export async function setPlanLimits(
   });
 }
 
-/** 個別の契約をやめる（決済サービスの契約があればその状態に戻す） */
-export async function revokeManualPlan(db: Database, orgId: string): Promise<{ changed: boolean }> {
-  const changed = await withSystem(db, async (tx) => {
-    const a = await lockAccount(tx, orgId);
-    if (a.source !== 'manual') return false;
-    await setManual(tx, a, getConfig(), {
+/**
+ * 個別の契約をやめる. With a subscription that runs at Stripe, the organization goes back to it. Without one the
+ * contract ends now and the whole retention period begins, whenever an earlier subscription ended. A manual contract
+ * for Free leaves nothing to end.
+ */
+export async function revokeManualPlan(
+  db: Database,
+  orgId: string,
+): Promise<{ changed: boolean; state: ContractState; purgeAfter: Date | null }> {
+  const config = getConfig();
+  const revoke = async (tx: Tx, a: BillingAccount, subs: StripeSubscription[]) => {
+    const { state, purgeAfter } = entitlementsOf(a, config);
+    if (a.source !== 'manual') return { changed: false, state, purgeAfter };
+    const now = new Date();
+    const before = await setManual(tx, a, config, {
       source: 'stripe',
       plan: 'free',
       manualNote: null,
       limitOverrides: null,
     });
+    const { primary } = pickSubscription(before, subs);
+    const next: AccountPatch = primary
+      ? applySubscription(before, primary, primary.customer, config, now, { toFree: false })
+      : {};
+    if (billingManaged(config) && a.plan !== 'free' && !LIVE_PAID.has(primary?.status ?? ''))
+      Object.assign(next, endOfContract(now, config));
+    const fromE = entitlementsOf(before, config, now);
+    const toE = entitlementsOf({ ...before, ...next } as BillingAccount, config, now);
+    const [after] = await tx
+      .update(billingAccounts)
+      .set({ ...next, auditLogUntil: auditLogUntil(before, fromE, toE, now), updatedAt: now })
+      .where(eq(billingAccounts.orgId, orgId))
+      .returning();
     await recordAudit(tx, {
       orgId,
       actorUserId: null,
       action: 'billing.manual_plan_revoked',
       targetType: 'billing',
       targetId: orgId,
-      data: { via: 'admin-cli' },
+      data: { via: 'admin-cli', to: toE.state },
     });
-    return true;
-  });
-  if (changed && billingManaged()) await syncCustomer(db, { orgId }, 'manual_revoked', IN_JOB);
-  return { changed };
+    await onTransition(tx, orgId, { before, after: after!, fromE, toE, overFree: null }, config);
+    return { changed: true, state: toE.state, purgeAfter: toE.purgeAfter };
+  };
+  if (!billingManaged(config))
+    return withSystem(db, async (tx) => revoke(tx, await lockAccount(tx, orgId), []));
+  try {
+    return await withBillingLease(db, orgId, IN_JOB, async ({ account, stripe, write }) => {
+      const customer = account.source === 'manual' ? account.stripeCustomerId : null;
+      const subs = customer ? await stripe.listSubscriptions(customer) : [];
+      return write((tx, a) => revoke(tx, a, subs));
+    });
+  } catch (err) {
+    throw stripeFailure(err);
+  }
 }
 
 /**

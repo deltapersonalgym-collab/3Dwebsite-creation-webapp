@@ -2,6 +2,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
+import { formatDateTime } from '@/i18n/format';
+import { STATE_LABELS } from './billing/entitlements';
 import { isPlanKey, LIMIT_KEYS, PLANS, type PlanLimits } from './billing/plans';
 import { BILLING_SETUP_USAGE } from './billing/setup';
 import { getConfig, operatorsNeedTwoFactor } from './config';
@@ -11,6 +13,7 @@ import { organizations, sessions, users, userTwoFactor } from './db/schema';
 import { withSystem } from './db/tenant';
 import { AppError } from './errors';
 import { DOCUMENT_LINK_DAYS } from './forms/deliver';
+import { JobError } from './jobs/worker';
 import { raiseOpsAlert } from './ops/alerts';
 import { parseUsageRecords, reconcileAiUsage } from './services/ai-reconcile';
 import { recordAudit } from './services/audit';
@@ -34,7 +37,7 @@ const USAGE = [
   '  plan grant <組織のスラッグ> <プラン> [メモ]  個別の契約（請求書払いなど）を設定する（free / personal / team / enterprise）',
   '  plan limits <組織のスラッグ> [sites=150 …]  Enterprise の契約の上限を組織ごとに決める（値がなければ表示だけ、--clear でプランの値に戻す）',
   `                                           上限の名前：${LIMIT_KEYS.join('・')}`,
-  '  plan revoke <組織のスラッグ>             個別の契約をやめる（決済サービスの契約があればその状態に戻す）',
+  '  plan revoke <組織のスラッグ>             個別の契約を今日で終える（公開サイトが止まる。決済サービスの契約が続いていれば、それに戻す）',
   BILLING_SETUP_USAGE,
   '  billing reconcile [組織のスラッグ]       決済サービスの状態と照合し、差を直して報告する',
   '  ops test-alert                           運営者への知らせ（ログとメール）を試験として出す',
@@ -99,15 +102,18 @@ async function planCommand(db: Database, action: string, args: string[]): Promis
     }
     if (action === 'revoke') {
       const r = await revokeManualPlan(db, org.id);
+      if (!r.changed) return { code: 0, message: `${org.slug} は個別の契約ではありません` };
       return {
         code: 0,
-        message: r.changed
-          ? `${org.slug} の個別の契約をやめました`
-          : `${org.slug} は個別の契約ではありません`,
+        message: r.purgeAfter
+          ? `${org.slug} の個別の契約を終えました。公開サイトは停止中、管理画面は閲覧のみです。${formatDateTime(r.purgeAfter, 'ja', { style: 'long', dateOnly: true })}にサイト・素材を削除します（それまでに所有者が申し込むか、もう一度 plan grant を実行すると、元に戻ります）`
+          : `${org.slug} の個別の契約をやめました。今の状態：${STATE_LABELS[r.state]}`,
       };
     }
   } catch (err) {
-    if (err instanceof AppError) return { code: 1, message: err.message };
+    // A JobError: another operation is at work on the contract
+    if (err instanceof AppError || err instanceof JobError)
+      return { code: 1, message: err.message };
     throw err;
   }
   return { code: 2, message: USAGE };
