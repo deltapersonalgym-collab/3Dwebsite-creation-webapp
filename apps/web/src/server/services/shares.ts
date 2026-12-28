@@ -12,6 +12,7 @@ import {
   previewShares,
   siteRevisions,
   sites,
+  type AssetVersion,
   type PreviewShare,
 } from '../db/schema';
 import { withSystem } from '../db/tenant';
@@ -19,7 +20,9 @@ import { AppError, notFound } from '../errors';
 import { refusal, rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
 import { shareCodeMail } from '../mail/members';
-import { storedFile } from '../stored-file';
+import { canClean, cleanKey, makeCleanCopy } from '../publish/images';
+import { getStorage } from '../storage';
+import { storedFile, type StoredFile } from '../stored-file';
 import { nameText } from './accounts';
 import { recordAudit } from './audit';
 import { inOrg, lockSite, openOrg, requirePermission, type OrgContext } from './context';
@@ -410,6 +413,26 @@ export async function loadSharedDocument(
   });
 }
 
+/**
+ * A picture for somebody outside the organization: like a visitor of the published site, they get the clean copy
+ * (publish/images.ts). It is made when somebody asks for it first, and kept next to the original.
+ */
+const cleanFile = (v: AssetVersion): StoredFile => ({
+  contentType: v.contentType,
+  etag: `"${v.sha256}-clean"`,
+  read: async () => {
+    const storage = getStorage();
+    const key = cleanKey(v.storageKey);
+    const kept = await storage.get(key);
+    if (kept) return kept.body;
+    const original = await storage.get(v.storageKey);
+    const body = original && (await makeCleanCopy(original.body, v.contentType));
+    if (!body) throw notFound('素材');
+    await storage.put(key, body, v.contentType);
+    return body;
+  },
+});
+
 /** 共有された版が参照している素材だけを返す */
 export async function readSharedAsset(
   db: Database,
@@ -426,7 +449,8 @@ export async function readSharedAsset(
       .select()
       .from(assets)
       .where(and(eq(assets.id, assetId), eq(assets.orgId, share.orgId), isNull(assets.deletedAt)));
-    if (!a) return null;
+    // Nothing else has a place on a page. A video, for one, can tell where it was taken
+    if (!a || !['image', 'model'].includes(a.kind)) return null;
     // 共有された版が参照している版だけ（固定がなければ現在の版）
     const allowed = new Set(uses.map((u) => u.version ?? a.currentVersion));
     const wanted = version ?? a.currentVersion;
@@ -438,7 +462,8 @@ export async function readSharedAsset(
     return row ?? null;
   });
   if (!v) throw notFound('素材');
-  return { version: v, file: storedFile(v, v.contentType, '素材') };
+  const file = canClean(v.contentType) ? cleanFile(v) : storedFile(v, v.contentType, '素材');
+  return { version: v, file };
 }
 
 /** Pictures of the 3D in a shared document. The page shows them until the 3D runs */

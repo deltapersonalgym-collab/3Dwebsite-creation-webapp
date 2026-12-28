@@ -1,22 +1,32 @@
 /**
- * 公開版の画像の幅違いの版（M10。R11 の LCP）。
+ * What people outside the organization get of its pictures.
  *
- * 公開のジョブで、参照された写真（JPEG・PNG・WebP）から元より小さい幅の版を作り、`srcset` で端末に合う大きさを
- * 選ばせる。利用者がカメラの写真（数MB）をそのまま載せても、スマホでは画面に合う大きさだけを読む。
- * - 幅は IMAGE_VARIANT_WIDTHS のうち元より小さいもの。形式は元と同じ（古いブラウザでも表示できる）。
- * - 向き（EXIF の Orientation）を反映し、位置情報などのメタデータは残さない（sharp の既定）。
- * - 元より容量が大きくなった版は使わない。動く画像（複数のフレーム）は作らない。
- * - 作った版と元の大きさは `public/<組織ID>/<sha256>.variants.json` に残し、次の公開では作り直さない。
- * - 作れなかったとき（壊れた画像など）は元の画像だけで公開する（公開は止めない）。
+ * An original stays in the private storage, because it can tell where a photo was taken, when, and with which device. The
+ * job that publishes makes a clean copy of it, and from photos (JPEG, PNG, WebP) also smaller widths for `srcset`, so that
+ * a phone never loads several megabytes from a camera.
+ * - The clean copy has no metadata, lies the right way round, and is at most 3,200 px wide. A picture that needs no change
+ *   keeps its pixels (metadata.ts): a logo stays sharp, and a photo as good as somebody has prepared it.
+ * - The smaller widths are those of IMAGE_VARIANT_WIDTHS, in the same format, which old browsers know. One that would be a
+ *   larger file than the picture itself is left out. Animations have none.
+ * - `public/<org>/<sha256>.variants.json` lists what was made from an original. The next publication reads only that.
+ * - A file from which nothing can be drawn is left out. It can hold notes all the same.
  */
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
+import { log } from '../log';
 import type { ObjectStorage } from '../storage';
+import { isAnimatedPng, withoutMetadata } from './metadata';
 
 export const IMAGE_VARIANT_WIDTHS = [480, 800, 1200, 1600] as const;
+/** As much as large screens show of a picture that fills them */
+const FULL_WIDTH = 3200;
 const RESIZABLE = new Set(['image/jpeg', 'image/png', 'image/webp']);
-/** 展開後の画素数の上限（1億画素。1億画素を超える写真は版を作らずに元のまま） */
+/** SVG is not among them: it is a text, and taking something out could change the drawing */
+const CLEANED = new Set([...RESIZABLE, 'image/gif', 'image/avif']);
+/** 展開後の画素数の上限（1億画素）。超える写真は描き直さず、小さい幅の版も作らない */
 export const MAX_INPUT_PIXELS = 100_000_000;
-const INDEX_VERSION = 1;
+/** 1 had no clean copy: the original was published */
+const INDEX_VERSION = 2;
 
 export interface ImageVariantFile {
   width: number;
@@ -27,29 +37,45 @@ export interface ImageVariantFile {
 
 export interface ImageVariantIndex {
   v: number;
-  /** 向きを反映した元の画像の幅・高さ */
-  width: number;
-  height: number;
+  /** The clean copy. Its name comes from its content, so an address never changes its picture */
+  full: { name: string; sha256: string; size: number };
+  /** Width of the clean copy. Null for pictures of which no smaller ones can be made */
+  width: number | null;
   files: ImageVariantFile[];
 }
 
 export const canMakeVariants = (contentType: string) => RESIZABLE.has(contentType);
+export const canClean = (contentType: string) => CLEANED.has(contentType);
+
+/** Null for animations: only their first frame could be drawn anew */
+async function stillPicture(body: Buffer, contentType: string) {
+  if (!RESIZABLE.has(contentType)) return null;
+  const meta = await sharp(body, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
+  if (!meta.width || !meta.height || (meta.pages ?? 1) > 1) return null;
+  if (contentType === 'image/png' && isAnimatedPng(body)) return null;
+  const turned = (meta.orientation ?? 1) >= 5;
+  const [width, height] = turned ? [meta.height, meta.width] : [meta.width, meta.height];
+  return { width, height, meta };
+}
+
+/** The right way round, and without metadata: sharp leaves that out by itself */
+const drawAnew = (body: Buffer, width: number) =>
+  sharp(body, { limitInputPixels: MAX_INPUT_PIXELS })
+    .rotate()
+    .resize({ width, withoutEnlargement: true });
 
 /** 元の画像から幅の違う版を作る（保存はしない） */
 export async function makeImageVariants(
   body: Buffer,
   contentType: string,
 ): Promise<{ width: number; height: number; variants: { width: number; body: Buffer }[] } | null> {
-  if (!RESIZABLE.has(contentType)) return null;
-  const meta = await sharp(body, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
-  if (!meta.width || !meta.height || (meta.pages ?? 1) > 1) return null;
-  const turned = (meta.orientation ?? 1) >= 5;
-  const width = turned ? meta.height : meta.width;
-  const height = turned ? meta.width : meta.height;
+  const picture = await stillPicture(body, contentType);
+  if (!picture) return null;
+  const { width, height } = picture;
   const variants: { width: number; body: Buffer }[] = [];
   for (const w of IMAGE_VARIANT_WIDTHS) {
     if (w >= width) break;
-    const img = sharp(body, { limitInputPixels: MAX_INPUT_PIXELS }).rotate().resize({ width: w });
+    const img = drawAnew(body, w);
     const out =
       contentType === 'image/jpeg'
         ? img.jpeg({ quality: 78, mozjpeg: true, progressive: true })
@@ -61,8 +87,48 @@ export async function makeImageVariants(
   return { width, height, variants };
 }
 
+/** A photo loses a little each time it is saved. That is worth it only if it becomes this much smaller */
+const WORTH_IT = 0.75;
+
+/** The picture without its metadata. Null if nothing can be drawn from the file */
+export async function makeCleanCopy(body: Buffer, contentType: string): Promise<Buffer | null> {
+  const same = await withoutMetadata(body, contentType);
+  // A damaged photo keeps its size, and so does one with too many pixels
+  const picture = await stillPicture(body, contentType).catch(() => null);
+  if (!picture) return same;
+  const { width, meta } = picture;
+  const { orientation = 1, space, isPalette: palette } = meta;
+  const needed = orientation > 1 || width > FULL_WIDTH || space === 'cmyk';
+  // Cameras write JPEGs several times as large as one that looks the same
+  if (!needed && contentType !== 'image/jpeg') return same;
+  const img = drawAnew(body, FULL_WIDTH);
+  // Phones and cameras know more colors than sRGB, and screens can show them. Print colors become sRGB
+  if (space === 'srgb') img.keepIccProfile();
+  const made = await (
+    contentType === 'image/jpeg'
+      ? img.jpeg({ quality: 90, chromaSubsampling: '4:4:4', mozjpeg: true })
+      : contentType === 'image/png'
+        ? // A drawing with few colors keeps them: with all of them the file is twice as large
+          img.png({ compressionLevel: 9, adaptiveFiltering: !palette, palette })
+        : img.webp({ quality: 90, smartSubsample: true })
+  )
+    .toBuffer()
+    .catch(() => null);
+  if (!made || !same) return made ?? same;
+  return needed || made.length < same.length * WORTH_IT ? made : same;
+}
+
+function readIndex(body: Buffer | undefined): ImageVariantIndex | null {
+  try {
+    const index = body && (JSON.parse(body.toString('utf8')) as ImageVariantIndex);
+    return index?.v === INDEX_VERSION ? index : null;
+  } catch {
+    return null; // 読めない一覧は作り直す
+  }
+}
+
 /**
- * 公開に使う画像の版を用意する（すでに作ってあれば一覧を読むだけ）。
+ * 公開に使う画像の版を用意する（すでに作ってあれば一覧を読むだけ）。描けないファイルでは null。
  * original は版を作るときだけ呼ぶ（元のファイルの読み込みを省く）。
  */
 export async function ensureImageVariants(input: {
@@ -72,34 +138,35 @@ export async function ensureImageVariants(input: {
   ext: string;
   contentType: string;
   size: number;
-  original: () => Promise<Buffer | null>;
+  original: () => Promise<Buffer>;
+  /** The clean copy, if there is one already */
+  clean?: () => Promise<Buffer | undefined>;
 }): Promise<ImageVariantIndex | null> {
   const { storage, orgId, sha256, ext, contentType } = input;
-  if (!canMakeVariants(contentType)) return null;
-  const indexKey = `public/${orgId}/${sha256}.variants.json`;
-  const saved = await storage.get(indexKey);
-  if (saved) {
-    try {
-      const index = JSON.parse(Buffer.from(saved.body).toString('utf8')) as ImageVariantIndex;
-      if (index.v === INDEX_VERSION) return index;
-    } catch {
-      // 読めない一覧は作り直す
-    }
-  }
+  const at = (name: string) => `public/${orgId}/${name}`;
+  const indexKey = at(`${sha256}.variants.json`);
+  const saved = readIndex((await storage.get(indexKey))?.body);
+  // The files go with the sites of an organization. Then they are made again
+  if (saved && (await storage.head(at(saved.full.name)))?.size === saved.full.size) return saved;
   const body = await input.original();
-  if (!body) return null;
-  const made = await makeImageVariants(body, contentType);
-  if (!made) return null;
+  const full = (await input.clean?.()) ?? (await makeCleanCopy(body, contentType));
+  if (!full) return null;
+  const made = await makeImageVariants(body, contentType).catch((err: unknown) => {
+    log.warn('image variants failed', { sha256, err: String(err) });
+    return null;
+  });
+  const hash = createHash('sha256').update(full).digest('hex');
   const index: ImageVariantIndex = {
     v: INDEX_VERSION,
-    width: made.width,
-    height: made.height,
+    full: { name: `${hash}.${ext}`, sha256: hash, size: full.length },
+    width: made && Math.min(made.width, FULL_WIDTH),
     files: [],
   };
-  for (const v of made.variants) {
-    if (v.body.length >= input.size) continue;
+  await storage.put(at(index.full.name), full, contentType);
+  for (const v of made?.variants ?? []) {
+    if (v.body.length >= Math.min(input.size, full.length)) continue;
     const name = `${sha256}-w${v.width}.${ext}`;
-    await storage.put(`public/${orgId}/${name}`, v.body, contentType);
+    await storage.put(at(name), v.body, contentType);
     index.files.push({ width: v.width, name, size: v.body.length });
   }
   await storage.put(indexKey, Buffer.from(JSON.stringify(index)), 'application/json');
@@ -110,6 +177,8 @@ export async function ensureImageVariants(input: {
 const THUMBNAIL_SIZE = 480;
 export const THUMBNAIL_TYPE = 'image/webp';
 export const thumbnailKey = (storageKey: string) => `${storageKey}.thumb.webp`;
+/** The clean copy that shared links show. If it is made in another way one day, it needs another name */
+export const cleanKey = (storageKey: string) => `${storageKey}.clean`;
 
 /** A small picture without metadata. Null for animations and files that cannot be read. */
 export async function makeThumbnail(body: Buffer): Promise<Buffer | null> {
@@ -131,11 +200,11 @@ export async function makeThumbnail(body: Buffer): Promise<Buffer | null> {
   }
 }
 
-/** srcset の値（版がなければ null）。最後に元の画像を幅つきで入れる */
-export function srcSetFor(index: ImageVariantIndex | null, originalPath: string): string | null {
+/** srcset の値（版がなければ null）。最後に、画像そのもの（メタデータを除いた写し）を幅つきで入れる */
+export function srcSetFor(index: ImageVariantIndex | null, fullPath: string): string | null {
   if (!index || index.files.length === 0) return null;
   return [
     ...index.files.map((f) => `/_m/a/${f.name} ${f.width}w`),
-    `${originalPath} ${index.width}w`,
+    `${fullPath} ${index.width}w`,
   ].join(', ');
 }

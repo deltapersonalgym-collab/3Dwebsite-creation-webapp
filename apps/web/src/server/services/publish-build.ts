@@ -66,7 +66,7 @@ import {
   REDIRECTS_VERSION,
   type RedirectEvidence,
 } from '../publish/seo';
-import { ensureImageVariants, srcSetFor } from '../publish/images';
+import { canClean, cleanKey, ensureImageVariants, srcSetFor } from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { resolveOrgContext } from './context';
@@ -171,7 +171,7 @@ async function buildFiles(input: BuildInput): Promise<{
     files[`r/${f.path}`] = { key, contentType: f.contentType, size: f.size, etag: f.sha256 };
   }
 
-  // 素材（参照された版を固定して写す）
+  // 素材（参照された版を固定して写す。画像はメタデータを除いた写し）
   const assetPaths = new Map<string, string>();
   const srcSets = new Map<string, string>();
   const illustrative = new Set<string>();
@@ -185,49 +185,47 @@ async function buildFiles(input: BuildInput): Promise<{
     if (assetPaths.has(refKey)) continue;
     throwIfAborted(signal);
     const ext = extensionFor(v);
-    const name = `${v.sha256}.${ext}`;
-    const key = `public/${input.orgId}/${name}`;
-    let original: Buffer | null = null;
-    const readOriginal = async () => {
-      if (original) return original;
+    const original = async () => {
       const obj = await storage.get(v.storageKey);
       if (!obj) throw new Error(`素材のファイルが見つかりません: ${entry.asset.name}`);
-      original = obj.body;
-      return original;
+      return obj.body;
     };
-    if (!files[`a/${name}`]) {
-      const head = await storage.head(key);
-      if (!head || head.size !== v.size)
-        await storage.put(key, await readOriginal(), v.contentType);
-      files[`a/${name}`] = { key, contentType: v.contentType, size: v.size, etag: v.sha256 };
-      byteSize += v.size;
-    }
-    assetPaths.set(refKey, `/_m/a/${name}`);
-    // 写真の幅違いの版（スマホでは画面に合う大きさだけを読む）。作れなければ元の画像だけで公開する
-    const variants = await ensureImageVariants({
-      storage,
-      orgId: input.orgId,
-      sha256: v.sha256,
-      ext,
-      contentType: v.contentType,
-      size: v.size,
-      original: readOriginal,
-    }).catch((err: unknown) => {
-      log.warn('image variants failed', { assetId: use.assetId, err: String(err) });
-      return null;
-    });
-    for (const f of variants?.files ?? []) {
-      if (files[`a/${f.name}`]) continue;
-      files[`a/${f.name}`] = {
-        key: `public/${input.orgId}/${f.name}`,
+    const include = (name: string, size: number, etag: string) => {
+      const key = `public/${input.orgId}/${name}`;
+      if (!files[`a/${name}`]) byteSize += size;
+      files[`a/${name}`] = { key, contentType: v.contentType, size, etag };
+      return `/_m/a/${name}`;
+    };
+    if (canClean(v.contentType)) {
+      // Visitors get a clean copy, because the original can tell where a photo was taken. On a small screen they get
+      // one that fits
+      const picture = await ensureImageVariants({
+        storage,
+        orgId: input.orgId,
+        sha256: v.sha256,
+        ext,
         contentType: v.contentType,
-        size: f.size,
-        etag: `${v.sha256}-w${f.width}`,
-      };
-      byteSize += f.size;
+        size: v.size,
+        original,
+        clean: async () => (await storage.get(cleanKey(v.storageKey)))?.body,
+      });
+      if (!picture) {
+        log.warn('picture left out', { assetId: use.assetId });
+        continue;
+      }
+      const { full } = picture;
+      const path = include(full.name, full.size, full.sha256);
+      assetPaths.set(refKey, path);
+      for (const f of picture.files) include(f.name, f.size, `${v.sha256}-w${f.width}`);
+      const srcSet = srcSetFor(picture, path);
+      if (srcSet) srcSets.set(refKey, srcSet);
+    } else {
+      const name = `${v.sha256}.${ext}`;
+      const key = `public/${input.orgId}/${name}`;
+      const head = await storage.head(key);
+      if (!head || head.size !== v.size) await storage.put(key, await original(), v.contentType);
+      assetPaths.set(refKey, include(name, v.size, v.sha256));
     }
-    const srcSet = srcSetFor(variants, `/_m/a/${name}`);
-    if (srcSet) srcSets.set(refKey, srcSet);
     if (entry.asset.rights === 'generic') illustrative.add(use.assetId);
   }
   const add = async (name: string, body: Buffer, contentType: string, etag: string) => {

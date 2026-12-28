@@ -1,4 +1,4 @@
-import { thumbnailKey } from '../publish/images';
+import { cleanKey, thumbnailKey } from '../publish/images';
 
 /**
  * Every file that the private storage holds for one version of an asset: the original and what was made from it.
@@ -8,4 +8,5 @@ export const filesOfVersion = (storageKey: string): string[] => [
   storageKey,
   // Deleting a key that does not exist is not an error, and most images have a thumbnail
   thumbnailKey(storageKey),
+  cleanKey(storageKey),
 ];
