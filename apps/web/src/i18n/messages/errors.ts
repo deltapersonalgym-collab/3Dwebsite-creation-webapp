@@ -94,7 +94,7 @@ export const errors = defineMessages({
     plan_limit_members:
       '{plan}プランのメンバーは、招待中を含めて{max}人までです。招待を取り消すか、メンバーを外すと、空きができます。',
     plan_limit_storageMb:
-      'このファイルを加えると、{plan}プランの保存容量（{max}）を超えます。使っていない素材を削除すると、空きができます。',
+      'このファイルを加えると、{plan}プランの保存容量（{max}）を超えます。使っていない素材や以前の版を削除すると、空きができます。',
     plan_limit_languages: '{plan}プランでは、1つのサイトで使える言語は{max}つまでです。',
     plan_feature_removeBadge:
       '{plan}プランでは、公開サイトの「Made with voxigon」の表示を外せません。',
@@ -239,7 +239,7 @@ export const errors = defineMessages({
     plan_limit_members:
       'The {plan} plan includes {max, plural, one {# member} other {# members}}, open invitations included. Revoke an invitation or remove a member to make room.',
     plan_limit_storageMb:
-      'This file would exceed the {max} of storage in the {plan} plan. Delete assets you no longer use to make room.',
+      'This file would exceed the {max} of storage in the {plan} plan. Delete assets or earlier versions you no longer use to make room.',
     plan_limit_languages:
       'On the {plan} plan, a site can have {max, plural, one {# language} other {# languages}}.',
     plan_feature_removeBadge:
@@ -388,7 +388,7 @@ export const errors = defineMessages({
     plan_limit_members:
       '{plan} 요금제의 멤버는 초대 중인 사람을 포함해 {max}명까지입니다. 초대를 취소하거나 멤버를 제외하면 자리가 생깁니다.',
     plan_limit_storageMb:
-      '이 파일을 추가하면 {plan} 요금제의 저장 용량({max})을 넘습니다. 사용하지 않는 소재를 삭제하면 자리가 생깁니다.',
+      '이 파일을 추가하면 {plan} 요금제의 저장 용량({max})을 넘습니다. 사용하지 않는 소재나 이전 버전을 삭제하면 자리가 생깁니다.',
     plan_limit_languages:
       '{plan} 요금제에서는 사이트 하나에 언어를 {max}개까지 사용할 수 있습니다.',
     plan_feature_removeBadge:

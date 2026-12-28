@@ -1,7 +1,7 @@
 import { enforceCanGrow } from '../billing/usage';
 import { queueSiteEvent } from '../extensions/events';
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getConfig } from '../config';
 import {
@@ -176,7 +176,10 @@ function busy(p: SitePublication) {
   return refusal(409, 'publish_busy', { number: p.number }, { publicationId: p.id });
 }
 
-/** 素材の一覧（公開前検査とビルドで使う）。削除済み・別組織の素材は含まない */
+/**
+ * 素材の一覧（公開前検査とビルドで使う）。別組織の素材は含まない。
+ * A deleted asset is there without versions, and a deleted version is not there: either is a file that is missing.
+ */
 export async function assetLookup(
   tx: Tx,
   orgId: string,
@@ -193,7 +196,13 @@ export async function assetLookup(
   const versions = await tx
     .select()
     .from(assetVersions)
-    .where(and(eq(assetVersions.orgId, orgId), inArray(assetVersions.assetId, ids)));
+    .where(
+      and(
+        eq(assetVersions.orgId, orgId),
+        inArray(assetVersions.assetId, ids),
+        isNull(assetVersions.deletedAt),
+      ),
+    );
   for (const a of rows) map.set(a.id, { asset: a, versions: new Map() });
   for (const v of versions) map.get(v.assetId)?.versions.set(v.version, v);
   return map;

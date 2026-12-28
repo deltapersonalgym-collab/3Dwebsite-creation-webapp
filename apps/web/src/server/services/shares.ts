@@ -434,7 +434,13 @@ export async function readSharedAsset(
     const [row] = await tx
       .select()
       .from(assetVersions)
-      .where(and(eq(assetVersions.assetId, assetId), eq(assetVersions.version, wanted)));
+      .where(
+        and(
+          eq(assetVersions.assetId, assetId),
+          eq(assetVersions.version, wanted),
+          isNull(assetVersions.deletedAt),
+        ),
+      );
     return row ?? null;
   });
   if (!v) throw notFound('素材');

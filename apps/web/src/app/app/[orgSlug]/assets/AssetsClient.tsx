@@ -19,7 +19,7 @@ import { useFormat, useLocale, useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { ACCEPT, KINDS, type Asset, type Kind } from './asset';
 import { Describe } from './Describe';
-import { Details } from './Details';
+import { DeleteText, Details } from './Details';
 import { Tile, UploadTile } from './Tile';
 import { pending, useUploads, type Upload } from './uploads';
 import { useFileDrop } from './useFileDrop';
@@ -234,8 +234,7 @@ export function AssetsClient({
               })}
             </p>
           )}
-          <p>{t('content.assets.detail.deleteText')}</p>
-          {asset.kind === 'document' && <p>{t('content.assets.detail.deleteDocument')}</p>}
+          <DeleteText kind={asset.kind} />
         </>
       ),
       action: t('common.delete'),

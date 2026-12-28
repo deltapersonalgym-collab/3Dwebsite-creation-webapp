@@ -13,6 +13,7 @@ import { getStorage } from '../storage';
 import { filesOfVersion } from '../storage/asset-files';
 import {
   deleteAsset,
+  deleteVersions,
   getAsset,
   readAssetFile,
   readAssetThumbnail,
@@ -22,7 +23,9 @@ import {
 } from './assets';
 import { listAuditEvents } from './audit-log';
 import { inOrg, type OrgContext } from './context';
-import { getFormSettings, updateFormSettings } from './forms';
+import { getFormSettings, refreshFormDocument, updateFormSettings } from './forms';
+import { checkDraftForPublish } from './publications';
+import { createShare, findShare, readSharedAsset } from './shares';
 import { applyEdit, createSite, getDraft, updateSite } from './sites';
 
 const { db, close } = testDb();
@@ -192,7 +195,47 @@ async function setLogo(ctx: OrgContext, siteId: string, assetId: string, version
   const logo = { assetId, ...(version && { version }) };
   await applyEdit(ctx, siteId, {
     baseRevisionId: (await getDraft(ctx, siteId)).revision.id,
-    ops: [{ op: 'update_theme', changes: { logo } }],
+    ops: [
+      { op: 'update_theme', changes: {}, unset: ['logo'] },
+      { op: 'update_theme', changes: { logo } },
+    ],
+  });
+}
+
+/** Somebody gives the site this logo, and is not done yet */
+async function editElsewhere(
+  ctx: OrgContext,
+  siteId: string,
+  logo: { assetId: string; version?: number },
+) {
+  const { document, revision } = await getDraft(ctx, siteId);
+  return inAnotherTransaction(db, async (tx) => {
+    await tx.select().from(sites).where(eq(sites.id, siteId)).for('update');
+    const [next] = await tx
+      .insert(siteRevisions)
+      .values({
+        siteId,
+        orgId: ctx.orgId,
+        number: revision.number + 1,
+        schemaVersion: document.schemaVersion,
+        document: { ...document, theme: { ...document.theme, logo } },
+        source: 'manual',
+        summary: '-',
+      })
+      .returning();
+    await tx.update(sites).set({ draftRevisionId: next!.id }).where(eq(sites.id, siteId));
+  });
+}
+
+/** The draft comes from a newer version of the product */
+async function makeUnreadable(ctx: OrgContext, siteId: string) {
+  const { revision } = await getDraft(ctx, siteId);
+  await inOrg(ctx, async (tx) => {
+    const [rev] = await tx.select().from(siteRevisions).where(eq(siteRevisions.id, revision.id));
+    await tx
+      .update(siteRevisions)
+      .set({ document: { ...rev!.document, schemaVersion: 99 as never } })
+      .where(eq(siteRevisions.id, revision.id));
   });
 }
 
@@ -344,23 +387,7 @@ describe('a draft', () => {
     const { ctx } = await createOwner(db);
     const siteId = await newSite(ctx, 'Kiln');
     const logo = await upload(ctx, PNG_1x1, 'logo.png');
-    const { document, revision } = await getDraft(ctx, siteId);
-    const editing = await inAnotherTransaction(db, async (tx) => {
-      await tx.select().from(sites).where(eq(sites.id, siteId)).for('update');
-      const [next] = await tx
-        .insert(siteRevisions)
-        .values({
-          siteId,
-          orgId: ctx.orgId,
-          number: revision.number + 1,
-          schemaVersion: document.schemaVersion,
-          document: { ...document, theme: { ...document.theme, logo: { assetId: logo } } },
-          source: 'manual',
-          summary: '-',
-        })
-        .returning();
-      await tx.update(sites).set({ draftRevisionId: next!.id }).where(eq(sites.id, siteId));
-    });
+    const editing = await editElsewhere(ctx, siteId, { assetId: logo });
     const deleting = refusal(deleteAsset(ctx, logo));
     await editing.blocksSomebody();
     await editing.commit();
@@ -373,21 +400,184 @@ describe('a draft', () => {
     const logo = await upload(ctx, PNG_1x1, 'logo.png');
     const unused = await upload(ctx, PNG_1x1, 'unused.png');
     await setLogo(ctx, siteId, logo);
-    await inOrg(ctx, async (tx) => {
-      const [rev] = await tx
-        .select()
-        .from(siteRevisions)
-        .where(eq(siteRevisions.id, (await getDraft(ctx, siteId)).revision.id));
-      await tx
-        .update(siteRevisions)
-        .set({ document: { ...rev!.document, schemaVersion: 99 as never } })
-        .where(eq(siteRevisions.id, rev!.id));
-    });
+    await makeUnreadable(ctx, siteId);
     expect((await getAsset(ctx, logo)).usage).toMatchObject([
       { siteName: 'From tomorrow', location: '下書き', followsLatest: false },
     ]);
     expect(await refusal(deleteAsset(ctx, logo))).toMatchObject({ code: 'asset_in_use' });
     // It does not even mention this one
     await deleteAsset(ctx, unused);
+  });
+});
+
+describe('earlier versions', () => {
+  /** A picture in three versions of different sizes, none of them used anywhere */
+  async function pictureInThree(ctx: OrgContext) {
+    const id = await replacedPicture(ctx);
+    await replaceAsset(ctx, id, { bytes: PNG_1x1, filename: 'c.png' });
+    return id;
+  }
+  const kept = async (ctx: OrgContext, id: string) =>
+    (await getAsset(ctx, id)).versions.map((v) => v.version);
+
+  it('can be deleted one by one, and that frees their space', async () => {
+    const { ctx } = await createOwner(db);
+    const id = await pictureInThree(ctx);
+    const [first, second, third] = await versionsOf(ctx, id);
+    await deleteVersions(ctx, id, [1]);
+    expect(await kept(ctx, id)).toEqual([3, 2]);
+    expect(await usedBytes(ctx)).toBe(second!.size + third!.size);
+    expect(await filesLeft(ctx, [first!])).toEqual([]);
+    expect(await filesLeft(ctx, [second!])).toEqual(filesOfVersion(second!.storageKey));
+    for (const read of [readAssetFile, readAssetThumbnail])
+      await expect(read(ctx, id, 1)).rejects.toMatchObject({ status: 404 });
+    expect((await readAssetFile(ctx, id)).version.version).toBe(3);
+    // Approvals look at who made a version and when
+    expect((await versionsOf(ctx, id))[0]).toMatchObject({
+      version: 1,
+      createdBy: ctx.userId,
+      deletedAt: expect.any(Date),
+    });
+    const { events } = await listAuditEvents(ctx, {});
+    expect(events[0]).toMatchObject({
+      action: 'asset.version_delete',
+      label: '素材の以前の版を削除',
+      targetId: id,
+      data: { versions: [1] },
+    });
+  });
+
+  it('can be deleted together. The next one gets a number of its own', async () => {
+    const { ctx } = await createOwner(db);
+    const id = await pictureInThree(ctx);
+    await deleteVersions(ctx, id, [1, 2]);
+    expect(await kept(ctx, id)).toEqual([3]);
+    expect(await usedBytes(ctx)).toBe(PNG_1x1.length);
+    const { version } = await replaceAsset(ctx, id, { bytes: PNG_1x1, filename: 'd.png' });
+    expect(version.version).toBe(4);
+  });
+
+  it('stay when the latest one is among them, for that is what the sites show', async () => {
+    const { ctx } = await createOwner(db);
+    const id = await pictureInThree(ctx);
+    for (const versions of [[3], [1, 3]])
+      expect(await refusal(deleteVersions(ctx, id, versions))).toMatchObject({
+        status: 409,
+        code: 'asset_version_current',
+      });
+    expect(await kept(ctx, id)).toEqual([3, 2, 1]);
+  });
+
+  it.each(['open', 'archived'] as const)(
+    'stay while a site is fixed to them (%s), and the answer names the site and the version',
+    async (state) => {
+      const { ctx } = await createOwner(db);
+      const siteId = await newSite(ctx, 'Kiln');
+      const id = await pictureInThree(ctx);
+      await setLogo(ctx, siteId, id, 1);
+      if (state === 'archived') await archive(ctx, siteId);
+      const e = (await refusal(deleteVersions(ctx, id, [2, 1])))!;
+      expect(e).toMatchObject({
+        status: 409,
+        code: 'asset_version_in_use',
+        details: { version: 1, usage: [{ siteId, version: 1 }] },
+      });
+      expect(e.message).toContain('「Kiln」が版1に固定');
+      expect(localizeError('en', e.code, e.message, e.details)).toMatch(/“Kiln”.*version 1/);
+      expect(localizeError('ko', e.code, e.message, e.details)).toMatch(/“Kiln”.*버전 1/);
+      // All or nothing: the person has to look again
+      expect(await kept(ctx, id)).toEqual([3, 2, 1]);
+
+      await deleteVersions(ctx, id, [2]);
+      expect(await kept(ctx, id)).toEqual([3, 1]);
+    },
+  );
+
+  it('stay while a form sends them, and go once it sends the latest one', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'Kiln');
+    const catalog = await upload(ctx, PDF, 'catalog.pdf');
+    await sendDocument(ctx, siteId, catalog);
+    await replaceAsset(ctx, catalog, { bytes: PDF, filename: 'catalog-2.pdf' });
+    expect(await refusal(deleteVersions(ctx, catalog, [1]))).toMatchObject({
+      code: 'asset_version_in_use',
+      details: { site: 'Kiln', version: 1 },
+    });
+    await refreshFormDocument(ctx, siteId, FORM);
+    await deleteVersions(ctx, catalog, [1]);
+    expect((await getFormSettings(ctx, siteId)).documents).toMatchObject([
+      { assetId: catalog, version: 2, missing: false },
+    ]);
+  });
+
+  it('stay while a draft that nobody can read may need them', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'From tomorrow');
+    const id = await pictureInThree(ctx);
+    await setLogo(ctx, siteId, id);
+    await deleteVersions(ctx, id, [1]);
+    await makeUnreadable(ctx, siteId);
+    expect(await refusal(deleteVersions(ctx, id, [2]))).toMatchObject({
+      code: 'asset_version_in_use',
+      details: { site: 'From tomorrow', version: 2 },
+    });
+  });
+
+  it('are seen as used when a draft is fixed to them at the same moment', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'Kiln');
+    const id = await pictureInThree(ctx);
+    const editing = await editElsewhere(ctx, siteId, { assetId: id, version: 1 });
+    const deleting = refusal(deleteVersions(ctx, id, [1]));
+    await editing.blocksSomebody();
+    await editing.commit();
+    expect(await deleting).toMatchObject({ code: 'asset_version_in_use' });
+  });
+
+  it('are found nowhere any more, and what was fixed to them says so', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'Kiln');
+    const id = await pictureInThree(ctx);
+    await setLogo(ctx, siteId, id, 1);
+    // It shows this state of the site for good
+    const { url } = await createShare(ctx, siteId, { label: 'Press', emails: ['a@example.com'] });
+    const share = (await findShare(db, url.split('/').at(-1)!))!;
+    const missing = async () =>
+      (await checkDraftForPublish(ctx, siteId)).checks.flatMap((c) =>
+        c.code.startsWith('asset_') ? c.code : [],
+      );
+    expect(await missing()).toEqual([]);
+    expect((await readSharedAsset(db, share, id, 1)).version.version).toBe(1);
+
+    await setLogo(ctx, siteId, id);
+    await deleteVersions(ctx, id, [1]);
+    expect(await missing()).toEqual([]);
+    await expect(readSharedAsset(db, share, id, 1)).rejects.toMatchObject({ status: 404 });
+    await setLogo(ctx, siteId, id, 1);
+    expect(await missing()).toEqual(['asset_version_missing']);
+    await expect(
+      createSite(ctx, { name: 'Copy', document: (await getDraft(ctx, siteId)).document }),
+    ).rejects.toMatchObject({ code: 'asset_missing' });
+  });
+
+  it('are only for people who may delete the asset, and only of their organization', async () => {
+    const { ctx } = await createOwner(db);
+    const { ctx: other } = await createOwner(db);
+    const id = await pictureInThree(ctx);
+    await expect(deleteVersions(other, id, [1])).rejects.toMatchObject({ status: 404 });
+    await expect(deleteVersions({ ...ctx, role: 'viewer' }, id, [1])).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(await kept(ctx, id)).toEqual([3, 2, 1]);
+  });
+
+  it('that are gone already do not stand in the way of the others', async () => {
+    const { ctx } = await createOwner(db);
+    const id = await pictureInThree(ctx);
+    await deleteVersions(ctx, id, [1]);
+    await expect(deleteVersions(ctx, id, [1])).rejects.toMatchObject({ status: 404 });
+    await expect(deleteVersions(ctx, id, [9])).rejects.toMatchObject({ status: 404 });
+    await deleteVersions(ctx, id, [1, 2]);
+    expect(await kept(ctx, id)).toEqual([3]);
   });
 });

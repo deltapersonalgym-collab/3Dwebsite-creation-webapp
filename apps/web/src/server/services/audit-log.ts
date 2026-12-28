@@ -61,6 +61,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'asset.update': '素材の情報を変更',
   'asset.replace': '素材を差し替え',
   'asset.delete': '素材を削除',
+  'asset.version_delete': '素材の以前の版を削除',
   'fact.create': '事業情報を追加',
   'fact.update': '事業情報を変更',
   'fact.delete': '事業情報を削除',

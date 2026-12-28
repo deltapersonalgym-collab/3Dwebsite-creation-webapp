@@ -61,6 +61,10 @@ export const SERVER_ERRORS = defineMessages({
       '「{site}」のフォーム「{form}」で送っているため、削除できません。先に、別の資料を選ぶか、フォームを外して公開してください',
     asset_in_archive:
       'アーカイブしたサイト「{site}」で使っています。画面を読み込み直してから、もう一度削除してください',
+    asset_version_in_use:
+      '「{site}」が版{version}に固定しているため、削除できません。固定を外すと、削除できます',
+    asset_version_current:
+      '最新の版だけを削除することはできません。差し替えるか、素材ごと削除してください',
     asset_kind_mismatch: '差し替えには、今と同じ種類のファイルを選んでください',
 
     // Sharing a draft
@@ -225,6 +229,10 @@ export const SERVER_ERRORS = defineMessages({
       '“{site}” sends this file from the form “{form}”, so it can’t be deleted. First choose another document, or publish the site without the form.',
     asset_in_archive:
       'The archived site “{site}” uses this file. Reload the page, then delete it again.',
+    asset_version_in_use:
+      '“{site}” is fixed to version {version}, so it can’t be deleted. You can delete it once nothing is fixed to it.',
+    asset_version_current:
+      'The latest version can’t be deleted by itself. Replace it, or delete the whole file.',
     asset_kind_mismatch: 'To replace it, choose a file of the same kind.',
 
     share_code_wrong:
@@ -383,6 +391,10 @@ export const SERVER_ERRORS = defineMessages({
       '“{site}”의 “{form}” 폼에서 보내는 자료라 삭제할 수 없습니다. 먼저 다른 자료를 선택하거나 폼을 빼고 공개해 주세요.',
     asset_in_archive:
       '보관 처리한 사이트 “{site}”에서 사용하고 있습니다. 화면을 새로고침한 뒤 다시 삭제해 주세요.',
+    asset_version_in_use:
+      '“{site}”에서 버전 {version}을(를) 고정해 두어 삭제할 수 없습니다. 고정을 해제하면 삭제할 수 있습니다.',
+    asset_version_current:
+      '최신 버전만 따로 삭제할 수는 없습니다. 교체하거나 소재 전체를 삭제해 주세요.',
     asset_kind_mismatch: '교체하려면 지금과 같은 종류의 파일을 선택해 주세요.',
 
     share_code_wrong:

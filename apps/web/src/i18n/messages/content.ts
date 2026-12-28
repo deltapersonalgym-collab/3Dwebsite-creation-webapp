@@ -347,9 +347,14 @@ export const content = defineMessages({
         pinned: '版{version}に固定',
         earlier: '以前の版',
         downloadVersion: '版{version}をダウンロード',
+        versionInUse: '使用中',
+        deleteVersion: '版{version}を削除',
+        deleteUnused: '使っていない版をすべて削除',
         inUse:
           '{count}か所で使っているため、削除できません。先に、使っている場所から外してください。',
         deleteTitle: '「{name}」を削除しますか？',
+        deleteVersionTitle: '版{version}を削除しますか？',
+        deleteUnusedTitle: '使っていない版（{count}件）を削除しますか？',
         deleteText: '元に戻せません。公開中のサイトの表示は変わりません。',
         deleteDocument:
           'フォームから送った資料なら、送信済みのリンクからもダウンロードできなくなります。',
@@ -728,9 +733,15 @@ export const content = defineMessages({
         pinned: 'Fixed to version {version}',
         earlier: 'Earlier versions',
         downloadVersion: 'Download version {version}',
+        versionInUse: 'In use',
+        deleteVersion: 'Delete version {version}',
+        deleteUnused: 'Delete all unused versions',
         inUse:
           'It cannot be deleted because {count, plural, one {# place uses} other {# places use}} it. Remove it there first.',
         deleteTitle: 'Delete “{name}”?',
+        deleteVersionTitle: 'Delete version {version}?',
+        deleteUnusedTitle:
+          'Delete {count, plural, one {# unused version} other {# unused versions}}?',
         deleteText: 'This cannot be undone. Live sites do not change.',
         deleteDocument: 'If a form has sent it, the links in those messages stop working too.',
         deleteArchived:
@@ -1099,8 +1110,13 @@ export const content = defineMessages({
         pinned: '버전 {version} 고정',
         earlier: '이전 버전',
         downloadVersion: '버전 {version} 다운로드',
+        versionInUse: '사용 중',
+        deleteVersion: '버전 {version} 삭제',
+        deleteUnused: '사용하지 않는 버전 모두 삭제',
         inUse: '{count}곳에서 사용하고 있어 삭제할 수 없습니다. 먼저 사용하는 곳에서 빼 주세요.',
         deleteTitle: '“{name}” 파일을 삭제할까요?',
+        deleteVersionTitle: '버전 {version}을(를) 삭제할까요?',
+        deleteUnusedTitle: '사용하지 않는 버전 {count}개를 삭제할까요?',
         deleteText: '되돌릴 수 없습니다. 공개 중인 사이트의 표시는 바뀌지 않습니다.',
         deleteDocument: '폼에서 보낸 자료라면, 이미 보낸 링크로도 내려받을 수 없게 됩니다.',
         deleteArchived:

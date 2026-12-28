@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { useConfirm } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
 import { useData, Waiting } from '@/components/useData';
 import { assetPlace } from '@/i18n/asset-places';
@@ -24,6 +25,7 @@ import {
   SYMBOL,
   type Asset,
   type Facts,
+  type Kind,
   type Rights,
 } from './asset';
 import { RIGHTS } from './Describe';
@@ -45,7 +47,14 @@ interface Use {
 }
 interface Detail {
   usage: Use[];
-  versions: { version: number; size: number; contentType: string; createdAt: string }[];
+  versions: {
+    version: number;
+    size: number;
+    contentType: string;
+    createdAt: string;
+    /** A site or a form is fixed to it */
+    held: boolean;
+  }[];
 }
 
 /** One file: what it looks like, what is known about it, where it is used, and what can be done with it */
@@ -78,6 +87,7 @@ export function Details({
   const reasonOf = useReason();
   const format = useFormat();
   const detail = useData<Detail>(`${api}/${asset.id}`);
+  const confirm = useConfirm();
   const input = useRef<HTMLInputElement>(null);
   const { save, saved, error } = useSave(asset, api, onChange);
   const { reload } = detail;
@@ -93,6 +103,28 @@ export function Details({
   const holding = usage.filter((u) => !u.archived).length;
   const follow = usage.filter((u) => u.followsLatest).length;
   const earlier = detail.data?.versions.filter((v) => v.version !== asset.version) ?? [];
+  const unused = earlier.filter((v) => !v.held).map((v) => v.version);
+  /** The request names what the person has seen, so nothing goes that has only just become an earlier version */
+  const deleteVersions = async (versions: number[], button: HTMLElement) => {
+    const panel = button.closest('aside');
+    const gone = await confirm.ask({
+      title:
+        versions.length > 1
+          ? t('content.assets.detail.deleteUnusedTitle', { count: versions.length })
+          : t('content.assets.detail.deleteVersionTitle', { version: versions[0]! }),
+      text: <DeleteText kind={asset.kind} />,
+      action: t('common.delete'),
+      danger: true,
+      run: async () =>
+        detail.set(
+          await apiFetch<Detail>(`${api}/${asset.id}/versions?v=${versions.join()}`, {
+            method: 'DELETE',
+          }),
+        ),
+    });
+    // The button has gone with its version
+    if (gone) panel?.focus({ preventScroll: true });
+  };
   const sending = upload && pending(upload);
   const facts = [
     formatOf(asset.contentType),
@@ -264,18 +296,40 @@ export function Details({
                 <span className="adm-meta">
                   <span>{format.dateTime(v.createdAt, { dateOnly: true })}</span>
                   <span>{format.bytes(v.size)}</span>
+                  {v.held && <span>{t('content.assets.detail.versionInUse')}</span>}
                 </span>
-                <a
-                  className="adm-link"
-                  href={fileUrl(api, asset.id, v.version)}
-                  download={asset.name}
-                  aria-label={t('content.assets.detail.downloadVersion', { version: v.version })}
-                >
-                  {t('content.assets.detail.download')}
-                </a>
+                <span className="adm-actions">
+                  <a
+                    className="adm-link"
+                    href={fileUrl(api, asset.id, v.version)}
+                    download={asset.name}
+                    aria-label={t('content.assets.detail.downloadVersion', { version: v.version })}
+                  >
+                    {t('content.assets.detail.download')}
+                  </a>
+                  {canEdit && !v.held && (
+                    <button
+                      type="button"
+                      className="adm-link"
+                      aria-label={t('content.assets.detail.deleteVersion', { version: v.version })}
+                      onClick={(e) => void deleteVersions([v.version], e.currentTarget)}
+                    >
+                      {t('common.delete')}
+                    </button>
+                  )}
+                </span>
               </li>
             ))}
           </ul>
+          {canEdit && unused.length > 1 && (
+            <button
+              type="button"
+              className="adm-btn adm-btn--small adm-btn--danger adm-btn--ghost"
+              onClick={(e) => void deleteVersions(unused, e.currentTarget)}
+            >
+              {t('content.assets.detail.deleteUnused')}
+            </button>
+          )}
         </section>
       )}
       {canEdit && detail.data && (
@@ -295,7 +349,19 @@ export function Details({
           )}
         </div>
       )}
+      {confirm.element}
     </aside>
+  );
+}
+
+/** What a deletion means for those who see the file elsewhere */
+export function DeleteText({ kind }: { kind: Kind }) {
+  const t = useT();
+  return (
+    <>
+      <p>{t('content.assets.detail.deleteText')}</p>
+      {kind === 'document' && <p>{t('content.assets.detail.deleteDocument')}</p>}
+    </>
   );
 }
 

@@ -253,11 +253,20 @@ export async function getAsset(ctx: OrgContext, assetId: string) {
   requirePermission(ctx, 'site.view');
   return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
-    const versions = await keptVersions(tx, asset);
+    const kept = await keptVersions(tx, asset);
     const usage = await usageOf(tx, ctx.orgId, asset.id);
+    const versions = kept.map((v) => ({
+      ...v,
+      /** A site or a form is fixed to it, so it cannot be deleted by itself */
+      held: usage.some((use) => holds(use, v.version)),
+    }));
     return { asset, versions, usage };
   });
 }
+
+/** Whether this use would lose its file with the version. A draft that nobody can read may need any of them */
+const holds = (use: AssetUsage, version: number) =>
+  use.version === undefined ? !use.followsLatest : use.version === version;
 
 /**
  * An asset that is about to lose files. What can refer to it stands still until the transaction ends: drafts change
@@ -336,6 +345,39 @@ export async function deleteAsset(
   });
 }
 
+/**
+ * Every replacement adds a version that counts as used storage. This takes earlier ones away for good, all of these or
+ * none: a version that a site or a form is fixed to stays, on an archived site too.
+ */
+export async function deleteVersions(ctx: OrgContext, assetId: string, raw: unknown) {
+  requirePermission(ctx, 'asset.upload');
+  const wanted = z.array(z.int().positive()).min(1).max(1000).parse(raw);
+  await inOrg(ctx, async (tx) => {
+    const asset = await lockForDeletion(tx, ctx, assetId);
+    if (wanted.includes(asset.currentVersion)) throw refusal(409, 'asset_version_current');
+    const going = (await keptVersions(tx, asset)).filter((v) => wanted.includes(v.version));
+    if (going.length === 0) throw notFound('素材の版');
+    const usage = await usageOf(tx, ctx.orgId, asset.id);
+    for (const { version } of going) {
+      const held = usage.filter((use) => holds(use, version));
+      if (held[0]) {
+        const params = { site: held[0].siteName, version };
+        throw refusal(409, 'asset_version_in_use', params, { usage: held });
+      }
+    }
+    await dropVersions(tx, going, new Date());
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'asset.version_delete',
+      targetType: 'asset',
+      targetId: asset.id,
+      data: { versions: going.map((v) => v.version) },
+    });
+  });
+  return getAsset(ctx, assetId);
+}
+
 /** 素材ファイルを取得する（管理画面のプレビュー用。公開配信は M05 の公開版から行う）。 */
 export async function readAssetFile(ctx: OrgContext, assetId: string, version?: number) {
   const v = await loadVersion(ctx, assetId, version);
@@ -387,6 +429,7 @@ async function loadVersion(
         and(
           eq(assetVersions.assetId, asset.id),
           eq(assetVersions.version, version ?? asset.currentVersion),
+          isNull(assetVersions.deletedAt),
         ),
       );
     if (!row) throw notFound('素材の版');
