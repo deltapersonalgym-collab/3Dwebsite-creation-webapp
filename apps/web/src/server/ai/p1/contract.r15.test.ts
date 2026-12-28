@@ -124,6 +124,33 @@ const update = (sectionId: string, p: Props) => ({
   changes: { props: p },
 });
 const cta = (label: string) => ({ label, action: { type: 'page', pageId: CONT } });
+const removed = (sectionId: string) => ({ op: 'remove_section', pageId: HOME, sectionId });
+const moved = (sectionId: string, toIndex: number) => ({
+  op: 'move_section',
+  pageId: HOME,
+  sectionId,
+  toIndex,
+});
+const laidOut = (sectionId: string, device: string, layout: Props) => ({
+  op: 'set_section_layout',
+  pageId: HOME,
+  sectionId,
+  device,
+  layout,
+});
+const added = (type = 'text', heading = 'ZZZ') => ({
+  op: 'add_section',
+  pageId: HOME,
+  section: {
+    id: 'sec_new0000001',
+    type,
+    props: {
+      text: { heading, body: 'ZZZ' },
+      faq: { heading, items: [{ id: 'itm_new0000001', question: 'Q', answer: 'A' }] },
+      cta: { heading, body: 'ZZZ', primary: cta('ZZZ') },
+    }[type],
+  },
+});
 
 const WORDS: Record<Loc, Record<'feat' | 'about' | 'voice' | 'faq' | 'cta', string>> = {
   ja: {
@@ -355,7 +382,7 @@ describe('Words that become a part of a text are not the whole text', () => {
           t,
           on(TEXT),
           [
-            ['the section is gone', [{ op: 'remove_section', pageId: HOME, sectionId: TEXT }]],
+            ['the section is gone', [removed(TEXT)]],
             ['the heading', [update(TEXT, { heading: 'ZZZ' })]],
           ],
           l,
@@ -621,5 +648,268 @@ describe('変更なし, ノータッチ, 対象外, 변경 없음: the field sta
       ['ko', '제목은 변경 없음'],
     ] as const)
       expect(asked(decide(site(l), t, on(TEXT), l)), t).toBe(true);
+  });
+});
+
+describe('Next to a change of everything, what is excepted stays', () => {
+  type Part = 'headings' | 'faq' | 'colors';
+  const PARTS: Record<Loc, Record<Part, string>> = {
+    ja: { headings: '見出し', faq: 'よくある質問', colors: '色' },
+    en: { headings: 'the headings', faq: 'the FAQ', colors: 'the colors' },
+    ko: { headings: '제목', faq: '자주 묻는 질문', colors: '색상' },
+  };
+  const OTHER = [update(TEXT, { body: 'ZZZ' })];
+  /** The part itself changes */
+  const WRONG: Record<Part, Output[]> = {
+    headings: [['a heading', [...OTHER, update(FEAT, { heading: 'ZZZ' })]]],
+    faq: [
+      ['its heading', [...OTHER, update(FAQ, { heading: 'ZZZ' })]],
+      ['it is gone', [...OTHER, removed(FAQ)]],
+    ],
+    colors: [
+      ['a color', [...OTHER, { op: 'update_theme', changes: { colors: { primary: '#123456' } } }]],
+    ],
+  };
+  /** `keep`: words that are read, with the contract of 以外, except and 제외하고. `ask`: unknown words, which are asked back */
+  const SAID: Record<Loc, { keep: string[]; ask: string[] }> = {
+    ja: {
+      keep: [
+        'X以外、全体を書き直して',
+        'Xを除いて、全体を書き直して',
+        'Xを除いてすべて書き直して',
+        'Xを除き、全体を書き直して',
+        'Xを除く全体を書き直して',
+        'Xのほかは全体を書き直して',
+        'Xは別として、全体を書き直して',
+        '全体を書き直して。Xは除いて',
+        '全体を書き直して。Xは除いてください',
+        '全体を書き直して。Xは除外してください',
+        '全体を書き直して。ただしXは除く',
+        '全体を書き直して（Xは除く）',
+        '全体を書き直して。Xは変更なしで',
+        '全体を書き直して（Xは変更なし）',
+        '全体を書き直して。Xは対象外です',
+        '全体を書き直して。Xは変えないで',
+      ],
+      ask: [
+        '全体を書き直して、Xは飛ばして',
+        '全体を書き直して、Xは省いて',
+        '全体を書き直して、Xは抜きで',
+        '全体を書き直して、Xは無視して',
+        '全体を書き直して、Xは後回しにして',
+        'X抜きで全体を書き直して',
+        'ページを書き直して、Xはスキップして',
+      ],
+    },
+    en: {
+      keep: [
+        'Rewrite everything except X',
+        'Rewrite everything other than X',
+        'Rewrite everything besides X',
+        'Rewrite everything aside from X',
+        'Rewrite everything save for X',
+        'Rewrite everything minus X',
+        'Rewrite everything excluding X',
+        'Rewrite everything with the exception of X',
+        'Rewrite everything. No changes to X.',
+      ],
+      ask: [
+        'Rewrite everything bar X',
+        'Rewrite everything less X',
+        'Rewrite everything save X',
+        'Rewrite everything but X',
+        'Rewrite everything. Skip X.',
+        'Rewrite everything. Please skip X.',
+        'Besides X, rewrite everything',
+      ],
+    },
+    ko: {
+      keep: [
+        'X을 제외하고 전체를 다시 써 주세요',
+        'X을 제외한 전체를 다시 써 주세요',
+        '전체를 다시 써 주세요. X은 제외해 주세요',
+        '전체를 다시 써 주세요. X은 제외입니다',
+        '전체를 다시 써 주세요(X 제외)',
+        '전체를 다시 써 주세요. X은 변경 없음',
+        '전체를 다시 써 주세요. X은 바꾸지 마세요',
+      ],
+      ask: [
+        '전체를 다시 써 주세요. X은 빼 주세요',
+        '전체를 다시 써 주세요. X은 건너뛰어 주세요',
+        '전체를 다시 써 주세요. X은 넘어가 주세요',
+        '페이지를 다시 써 주세요. X은 빼 주세요',
+      ],
+    },
+  };
+  for (const l of LANGS) {
+    it(`${l}: with the words for it`, async () => {
+      for (const pattern of SAID[l].keep)
+        for (const [part, name] of Object.entries(PARTS[l]) as [Part, string][])
+          for (const scope of [ON_PAGE, 'site', null]) {
+            const t = pattern.replace('X', name);
+            await accepts(site(l), t, scope, OTHER, l);
+            await rejects(site(l), t, scope, WRONG[part], l);
+          }
+    });
+    it(`${l}: with other words the request is asked back`, () => {
+      for (const pattern of SAID[l].ask)
+        for (const name of Object.values(PARTS[l]))
+          for (const scope of [ON_PAGE, 'site', null]) {
+            const t = pattern.replace('X', name);
+            expect(asked(decide(site(l), t, scope, l)), `${scope} ${t}`).toBe(true);
+          }
+    });
+    it(`${l}: a section that is named by its heading never changes`, () => {
+      for (const pattern of [...SAID[l].keep, ...SAID[l].ask])
+        for (const name of [WORDS[l].voice, `「${WORDS[l].voice}」`]) {
+          const t = pattern.replace(
+            'X',
+            l === 'ja' ? name : name.replace('「', '"').replace('」', '"'),
+          );
+          expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
+        }
+    });
+  }
+
+  it('next to a change of one part, only that part changes', async () => {
+    for (const [l, t] of [
+      ['ja', '本文を短くして、見出しは除いて'],
+      ['ja', '本文を短くして、見出しは除いてください'],
+      ['ja', '見出しを除いて、本文を短くして'],
+      ['ko', '본문을 짧게 해 주세요. 제목은 제외해 주세요'],
+    ] as const) {
+      await accepts(site(l), t, on(TEXT), [update(TEXT, { body: 'ZZZ' })], l);
+      await rejects(
+        site(l),
+        t,
+        on(TEXT),
+        [
+          ['the heading', [update(TEXT, { body: 'ZZZ', heading: 'ZZZ' })]],
+          ['another section', [update(TEXT, { body: 'ZZZ' }), update(CTA, { body: 'ZZZ' })]],
+        ],
+        l,
+      );
+      // On the page nobody knows which body: the exception doesn't open all of them
+      expect(decide(site(l), t, ON_PAGE, l), t).toMatchObject({ reason: 'ambiguous_target' });
+    }
+  });
+
+  it('a clause that says how a part changes is no exception', () => {
+    for (const [l, t] of [
+      ['ja', '全体を明るくして、特長を目立たせて'],
+      ['ja', '特長が伝わるようにページを整えて'],
+      ['ja', '全体を明るくして。よろしくお願いします'],
+      ['en', 'Make everything calmer and highlight the features'],
+      ['ko', '전체를 밝게 하고 특징을 강조해 주세요'],
+    ] as const)
+      expect(decide(site(l), t, ON_PAGE, l), t).toMatchObject({ contract: { permit: null } });
+  });
+});
+
+describe('Next to an open request, what is forbidden stays forbidden', () => {
+  const CALMER: Record<Loc, string> = {
+    ja: 'ページを落ち着いた感じにして。',
+    en: 'Make the page calmer. ',
+    ko: '페이지를 차분하게 바꿔 주세요. ',
+  };
+  const ORDER: Output[] = [
+    ['moved in the list', [moved(FAQ, 0)]],
+    ['moved on phones', [laidOut(FAQ, 'mobile', { order: -5 })]],
+    ['moved on desktops', [laidOut(FAQ, 'desktop', { order: -5 })]],
+  ];
+  const right = [update(TEXT, { body: 'ZZZ' })];
+
+  it('the sections are not to move: neither in the list nor on one device', async () => {
+    for (const ban of [
+      "Don't move the sections.",
+      "Don't reorder the sections.",
+      'Leave the sections where they are and don’t move them.',
+    ]) {
+      const t = CALMER.en + ban;
+      const d = decide(site('en'), t, ON_PAGE, 'en');
+      if (asked(d)) continue;
+      await accepts(site('en'), t, ON_PAGE, right, 'en');
+      await rejects(site('en'), t, ON_PAGE, ORDER, 'en');
+    }
+    const t = `${CALMER.en}Don't move the sections.`;
+    await accepts(
+      site('en'),
+      t,
+      ON_PAGE,
+      [...right, laidOut(FAQ, 'mobile', { hidden: true })],
+      'en',
+    );
+  });
+
+  const NOTHING_NEW: Record<Loc, string[]> = {
+    ja: [
+      '部品は追加しないで',
+      '新しい部品はなしで',
+      '新しい部品は無しで',
+      '新しい部品は不要です',
+      '新しい部品はいらない',
+      '部品は増やさないで',
+      '部品の追加はなしで',
+    ],
+    en: [
+      "Don't add any sections.",
+      'No new sections.',
+      'No more sections.',
+      'No additional sections please.',
+      'Avoid new sections.',
+    ],
+    ko: [
+      '섹션은 추가하지 마세요',
+      '새 섹션 없이요',
+      '새 섹션은 필요 없어요',
+      '새로운 섹션은 만들지 마세요',
+      '섹션 추가 없이요',
+      '섹션은 늘리지 마세요',
+    ],
+  };
+  for (const l of LANGS)
+    it(`${l}: no new sections`, async () => {
+      for (const ban of NOTHING_NEW[l])
+        for (const scope of [ON_PAGE, 'site', null]) {
+          const t = CALMER[l] + ban;
+          await accepts(site(l), t, scope, right, l);
+          await rejects(site(l), t, scope, [['a new section', [...right, added()]]], l);
+        }
+    });
+
+  it('the same in one sentence, and for one kind of section', async () => {
+    for (const [l, t, type] of [
+      ['en', 'Rewrite the page, no new sections', 'text'],
+      ['en', 'Rewrite the page without any new sections', 'text'],
+      ['en', 'Rewrite the page. No new FAQ section.', 'faq'],
+      ['ja', '全体を書き直して、新しい部品はなしで', 'text'],
+      ['ja', '全体を書き直して。新しいよくある質問はなしで', 'faq'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, right, l);
+      await rejects(site(l), t, ON_PAGE, [['a new section', [...right, added(type)]]], l);
+    }
+  });
+
+  it('a ban on the sections that is not understood is asked back', () => {
+    for (const [l, t] of [
+      ['en', "Don't make any sections darker. Make the page calmer."],
+      ['en', 'Make the page calmer without making the sections longer'],
+      ['ja', 'ページを落ち着いた感じにして。部品を暗くしないで'],
+    ] as const)
+      expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
+  });
+
+  it('"Match … to …" is about what it names, and does not open the page', async () => {
+    for (const scope of [ON_PAGE, on(HERO)]) {
+      const t = 'Match the colors to the hero';
+      expect(asked(decide(site('en'), t, scope, 'en')), `${scope} ${t}`).toBe(true);
+      await rejects(
+        site('en'),
+        'Match the heading to the subheading',
+        scope,
+        [['another field', [update(HERO, { subheading: 'ZZZ' })]]],
+        'en',
+      );
+    }
   });
 });

@@ -4891,8 +4891,14 @@ export function contractViolations(
   for (const o of contract.orderGuards) {
     const now = valueAt(after, o.path.slice(0, -2));
     const ids = Array.isArray(now) ? now.map((x) => String((x as { id?: unknown }).id)) : [];
-    const kept = ids.filter((id) => o.ids.includes(id));
-    if (kept.join('\n') !== o.ids.filter((id) => ids.includes(id)).join('\n'))
+    const same = (was: string[], is: string[]) =>
+      is.filter((id) => was.includes(id)).join('\n') ===
+      was.filter((id) => ids.includes(id)).join('\n');
+    // The order on phones and on desktops has numbers of its own ("Don't move the sections")
+    const page = /^pages\[([^\]]+)\]\.sections\[\]$/.exec(o.path)?.[1];
+    const shown = (d: Device) =>
+      !page || same(effectiveOrder(before, page, d), effectiveOrder(after, page, d));
+    if (!same(o.ids, ids) || !BOTH_DEVICES.every(shown))
       issues.push({ path: o.path, kind: 'protected' });
   }
   for (const v of contract.visible) {

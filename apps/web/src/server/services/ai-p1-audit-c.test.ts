@@ -1721,3 +1721,77 @@ describe('Round 15: words of a text, and what a text is to be like', () => {
       await expectAsks({ instruction, scope: [`section:${TEXT}`] });
   });
 });
+
+/** The home page of the fixture with a FAQ and a text that has the name as its heading */
+const longPage = (named = 'お客様の声') => {
+  const d = editFixtureDoc();
+  const s = (id: string, type: string, p: Props) =>
+    ({ id, type, props: p }) as unknown as SiteDocument['pages'][number]['sections'][number];
+  d.pages[0]!.sections.push(
+    s(PEOPLE, 'text', { heading: named, body: '使った人の話です' }),
+    s(FAQ, 'faq', {
+      heading: 'よくあるご質問',
+      items: [
+        { id: 'itm_faq0000001', question: '納期は？', answer: '4 週間です' },
+        { id: 'itm_faq0000002', question: '保証は？', answer: '2 年です' },
+      ],
+    }),
+  );
+  return d;
+};
+const PEOPLE = 'sec_peop000001';
+const FAQ = 'sec_faq0000001';
+const laidOut = (sectionId: string, device: 'mobile' | 'desktop', layout: Props) => ({
+  op: 'set_section_layout',
+  pageId: HOME,
+  sectionId,
+  device,
+  layout,
+});
+const removed = (sectionId: string) => ({ op: 'remove_section', pageId: HOME, sectionId });
+
+describe('Round 15: exceptions and bans next to a change of the whole page', () => {
+  const on = `page:${HOME}`;
+  const right = out([update(TEXT, { body: '新しい本文です' })], on);
+  const delta = [P(TEXT, 'props.body')];
+  cases([
+    {
+      name: 'the excepted section is not removed',
+      doc: longPage,
+      body: { instruction: 'よくある質問を除いて、全体を書き直して', scope: [on] },
+      wrong: out([removed(FAQ)], on),
+      right,
+      delta,
+    },
+    {
+      name: 'the excepted headings are not the only thing that may change',
+      body: { instruction: 'Rewrite everything besides the headings', scope: [on] },
+      wrong: out([update(TEXT, { heading: '新しい見出し' })], on),
+      right,
+      delta,
+    },
+    {
+      name: 'no new sections',
+      body: { instruction: '페이지를 차분하게 바꿔 주세요. 새 섹션 없이요', scope: [on] },
+      wrong: out([addText()], on),
+      right,
+      delta,
+    },
+    {
+      name: 'the sections do not move on one device either',
+      body: { instruction: "Make the page calmer. Don't move the sections.", scope: [on] },
+      wrong: out([laidOut(TEXT, 'mobile', { order: -5 })], on),
+      right,
+      delta,
+    },
+  ]);
+
+  it('a part whose direction nobody can read is asked back', async () => {
+    for (const instruction of [
+      '全体を書き直して、見出しは飛ばして',
+      'Rewrite everything bar the headings',
+      '전체를 다시 써 주세요. 제목은 빼 주세요',
+    ])
+      await expectAsks({ instruction, scope: [on] });
+  });
+});

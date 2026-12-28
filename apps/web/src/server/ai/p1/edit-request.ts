@@ -212,7 +212,7 @@ const VOCAB: [Term, RegExp][] = [
   ],
   [
     { k: 'B' },
-    /全体|全部|すべて|全て|ほか|他の|他は|他も|その他|それ以外|残り|\beverything(?:\s+else)?\b|\bnothing\s+else\b|\banything(?:\s+else)?\b|\bthe\s+rest\b|\b(?:all\s+(?:the\s+)?)?other\s+(?:parts?|fields?|sections?|elements?|content|text|things?)\b|\bwhole\s+(?:page|section|site)\b|전체|전부|모두|다른|나머지|그\s*외/gi,
+    /全体|全部|すべて|全て|(?<!(?<![そこ])の)ほか|ほか(?!は)|他の|(?<!(?<![そこ])の)他は|他も|その他|それ以外|残り|\beverything(?:\s+else)?\b|\bnothing\s+else\b|\banything(?:\s+else)?\b|\bthe\s+rest\b|\b(?:all\s+(?:the\s+)?)?other\s+(?:parts?|fields?|sections?|elements?|content|text|things?)\b|\bwhole\s+(?:page|section|site)\b|전체|전부|모두|다른|나머지|그\s*외/gi,
   ],
   ...SECTION_WORDS.filter(([type]) => !COMPOUND_SECTIONS.includes(type)).map(
     ([type, , re]) => [{ k: 'S', type }, new RegExp(re.source, 'gi')] as [Term, RegExp],
@@ -285,7 +285,7 @@ const SOV_REPLACE: Record<'ja' | 'ko', RegExp> = {
 const SOV_COLON = new RegExp(`(${F}\\s*[:：]\\s*)([^、，,。.;\\n]+?)(?=[、，,。.;\\n]|$)`, 'g');
 // 「そのまま」「그대로」のような「変えない」の言い方は、置き換えの文言ではない
 const SOV_NOT_REPLACEMENT =
-  /^(?:そのまま|今のまま|現状のまま|元のまま|もとのまま|このまま|現状|元通り|今まで通り|同じ|なし|そのままの状態|그대|이대|현재대|지금대|원래대|기존대|그대로|이대로|현재대로|지금대로|원래대로|기존대로)$/;
+  /^(?:そのまま|今のまま|現状のまま|元のまま|もとのまま|このまま|現状|元通り|今まで通り|同じ|別|なし|そのままの状態|그대|이대|현재대|지금대|원래대|기존대|그대로|이대로|현재대로|지금대로|원래대로|기존대로)$/;
 /** Nouns that say the same ("見出しは変更なしで", "제목은 변경 없음"). A bare "なし" is not one of them: "ボタンなしで" can mean to take it away */
 const JA_UNTOUCHED =
   '(?:(?:変更|修正|編集)\\s*(?:は|も)?\\s*(?:なし|無し)|ノータッチ|対象外|不変|(?:今|元|現状|これまで|従来)の?(?:通り|とおり))(?!の)';
@@ -454,12 +454,19 @@ const EN_CHANGE = new RegExp(
 );
 // 限定（only・だけ・のみ・만・뿐）：この依頼で変えるのは名指しした項目・部品だけ
 const EN_ONLY = /\b(?:only|just|solely|exclusively)\b/i;
-const EN_EXCEPT = /^\s*(?:except(?:\s+for)?|apart\s+from|other\s+than|but\s+not)\b/i;
-const EN_SPLIT =
-  /\s*[,，()（）]\s*|\s+[—–]\s*|\s+-\s+|\s+(?=(?:and|but|while|whereas|however|though|although|without|except|apart\s+from|other\s+than|leaving|keeping|then|so\s+(?:that|it|they|the)|because|since|which)\b)|\s+(?=&\s)/i;
+/** "minus" only in front of a name: "minus 3" is a number */
+const EN_EXCEPTION = `(?:except(?:\\s+for)?|apart\\s+from|other\\s+than|besides|aside\\s+from|save\\s+for|excluding|with\\s+the\\s+exception\\s+of|minus(?=\\s+(?:(?:the|our|its)\\s+)?${NOUN}))`;
+const EN_EXCEPT = new RegExp(`^\\s*(?:${EN_EXCEPTION}|but\\s+not)(?!\\w)`, 'i');
+const EN_SPLIT = new RegExp(
+  `\\s*[,，()（）]\\s*|\\s+[—–]\\s*|\\s+-\\s+|\\s+(?=(?:and|but|while|whereas|however|though|although|without|${EN_EXCEPTION}|leaving|keeping|then|so\\s+(?:that|it|they|the)|because|since|which)(?!\\w))|\\s+(?=&\\s)`,
+  'i',
+);
+/** "Shorten the body besides the heading" can also mean both of them */
+const EN_BESIDES = /^\s*besides\b/i;
 // 比べる相手（「…と同じに」「make the heading match the subheading」「… 처럼」）の項目は、変える項目ではない
 const EN_COMPARE =
   /(?<!\bwould\s|['’]d\s)\blike\b(?!\s+to\b)|\b(?:than|match(?:es|ing)?|same\s+as|similar\s+to|consistent\s+with|in\s+line\s+with)\b/i;
+const EN_MATCHES = /^\s*(?:(?:please|also|and|then|now)\s+)*match\b/i;
 // 英語の、項目の言葉と接続の言葉だけの節（「… and the button」）：前の節の向きを引き継ぐ
 const EN_COORD = new RegExp(
   `^(?:\\s|,|/|&|\\b(?:and|or|plus|also|the|its|our|their|this|that|these|those|both|all|either|too|as\\s+well(?:\\s+as)?)\\b|${NOUN})*$`,
@@ -535,8 +542,11 @@ const SUB_OBJECT: Record<'ja' | 'ko', RegExp> = {
 };
 
 // 「…以外」「except …」「… 말고」（「바꾸지 말고」の 말고 は否定）。빼고・제외하고・외에 は「ほかの全体」を含める
-const SOV_EXCEPT = /以外|(?<!지\s*)말고|빼고|제외하고|이외에는|이외에|외에는|외에/;
+const SOV_EXCEPT =
+  /以外|(?<![そこ])の(?:ほか|他)は|は\s*別(?:として|にして)|(?<!取り?)除(?:い[てた]|き(?!ま)|く|外(?:し[てた]|する)?)|(?<!지\s*)말고|빼고|제외(?!\s*하지)(?:하고|한|해)?|이외에는|이외에|외에는|외에/;
 const NOT_REST = /^말고$/;
+/** These can also end a clause of their own ("見出しは除いて", "제목은 제외해 주세요"). Then the field stays, whatever comes before */
+const SOV_LEFT_OUT = /除|別|제외(?!하고)/;
 // 「特長の部品だけ」「특장점 섹션만」：部品の言葉を挟んだ限定も、名指しした部品の限定（P1-A-004 の 7 回目の行列）
 const SOV_ONLY = new RegExp(
   `${NOUN}\\s*(?:の\\s*)?(?:(?:部品|セクション|ブロック|部分|섹션|블록|부분|영역)\\s*)?(?:の\\s*)?(?:だけ|のみ|만|뿐)`,
@@ -934,9 +944,10 @@ interface Unit {
   inherit?: boolean;
   /** 限定の手がかり（only・だけ・のみ・만）がある */
   only?: boolean;
-  /** 「…以外」「except …」：項目は逆の向き。rest は「ほかの全体」を含める */
+  /** 「…以外」「except …」：項目は逆の向き。rest は「ほかの全体」を含める。left can end a clause of its own ("見出しは除いて") */
   except?: boolean;
   rest?: boolean;
+  left?: boolean;
   /** 比べる相手の項目（変える項目ではない）の印 */
   compareFrom?: number;
   /** Japanese and Korean: the rest of the sentence after this unit (the verb that governs a noun comes later) */
@@ -1545,6 +1556,7 @@ export function parseEditRequest(
   }
   dropSteps(units);
   joinButtonClauses(units, pieces, restore);
+  doubtNextToAll(units, pieces);
 
   // 8. 項目ごとにまとめる。変える節が 2 つ以上で、端末・操作・位置・同じ項目の繰り返しがあるときは、節ごとにもまとめる
   //    （P1-A-004 の 7 回目：対象・項目・端末・操作を節ごとに結び付け、節をまたいだ掛け合わせで許可を広げない）
@@ -1877,6 +1889,17 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         /(?:[の의は、,:：]|[은는])\s*$/.test(u.text);
       if (names.some((o) => o.sure) && !parts && !kinds.length) nameAlone ??= names[0]!.name;
     }
+    // 'No changes to "Testimonials"': the quoted name of a section that is to stay is not passed over
+    if (u.pol === 'keep')
+      for (const m of all) {
+        const { text, quoted } = pieces[Number(m[2])]!;
+        if (
+          m[1] === 'R' &&
+          quoted &&
+          ctx.headings.some((x) => nameKey(x.heading) === nameKey(text))
+        )
+          unreadName ??= text;
+      }
     if (owners.item) intoItem = true;
     for (const m of all)
       if (m[1] === 'T' && !owners.marks.has(Number(m[2])))
@@ -4480,23 +4503,27 @@ function goesToPlace(u: Unit, plain: string, named: boolean): boolean {
 }
 
 /**
- * Making something that isn't there yet, in a clause that forbids it. "作り直さないで" and "Don't make any sections darker" are about what is
- * there
+ * Making something that isn't there yet, in a clause that forbids it, with a verb ("without creating a new section") or without one ("no
+ * new sections", 新しい部品はなしで). "作り直さないで" and "Don't make any sections darker" are about what is there
  */
 const MADE_THING = `(?:${S_MARK}|${F}|sections?|blocks?|components?|pages?)`;
 const MADE_THING_SOV = `(?:${S_MARK}(?:\\s*(?:の\\s*)?${SOV_SECTION_NOUN})?|${F}|${SOV_SECTION_NOUN}|ページ|페이지)`;
 const MAKES_NEW: Record<Lang, RegExp> = {
   en: new RegExp(
-    `\\b(?:creat(?:e|ing)|mak(?:e|ing)|build(?:ing)?|generat(?:e|ing)|introduc(?:e|ing)|put(?:ting)?|includ(?:e|ing))\\s+(?:(?:any|a|an|another|one|some|more|new|extra|additional|further)\\s+)+(?:[\\w'’-]+\\s+){0,2}${MADE_THING}(?:\\s+(?:sections?|blocks?|components?))?(?=\\s*(?:$|[.,;!?]|(?:for|on|to|in|at|with|that|which|and|or|here|there|either|please)\\b))`,
+    `(?:\\b(?:creat(?:e|ing)|mak(?:e|ing)|build(?:ing)?|generat(?:e|ing)|introduc(?:e|ing)|put(?:ting)?|includ(?:e|ing))\\s+(?:(?:any|a|an|another|one|some|more|new|extra|additional|further)\\s+)+|\\b(?:no|without|avoid)\\s+(?:any\\s+)?(?:more|new|extra|additional|further)\\s+(?!than\\b))(?:[\\w'’-]+\\s+){0,2}${MADE_THING}(?:\\s+(?:sections?|blocks?|components?))?(?=\\s*(?:$|[.,;!?]|(?:for|on|to|in|at|with|that|which|and|or|here|there|either|please)\\b))`,
     'i',
   ),
   ja: new RegExp(
-    `${MADE_THING_SOV}\\s*(?:は|を|も|が)?\\s*(?:(?:新しく|新たに|新規に|勝手に|これ以上|もう)\\s*)*(?:(?:作|つく)[っらりる](?!直|なお|変え|かえ|替え|込)|作成|新設|生成|設け|用意)`,
+    `${MADE_THING_SOV}\\s*(?:は|を|も|が)?\\s*(?:(?:新しく|新たに|新規に|勝手に|これ以上|もう)\\s*)*(?:(?:作|つく)[っらりる](?!直|なお|変え|かえ|替え|込)|作成|新設|生成|設け|用意|増や)|(?:新しい|新たな|新規の?)\\s*${MADE_THING_SOV}\\s*(?:は|を|も|が)?\\s*(?:なし|無し|不要|いら|要ら|入れ|禁止)`,
   ),
   ko: new RegExp(
-    `${MADE_THING_SOV}\\s*(?:은|는|을|를|도|이|가)?\\s*(?:(?:새로|더|추가로)\\s*)*(?:만들|생성|신설)`,
+    `${MADE_THING_SOV}\\s*(?:은|는|을|를|도|이|가)?\\s*(?:(?:새로|더|추가로)\\s*)*(?:만들|생성|신설|늘리)|(?:새|새로운)\\s+${MADE_THING_SOV}\\s*(?:은|는|을|를|도|이|가)?\\s*(?:없|필요|불필요|금지)`,
   ),
 };
+/** "新しい部品はなしで", "部品の追加はなしで": nothing new, while "ボタンはなしで" can mean to take the button away */
+const JA_NONE_NEW = new RegExp(
+  `(?:(?:新しい|新たな|新規の?)\\s*${MADE_THING_SOV}|追加)\\s*(?:は|も)?\\s*(?:なし|無し)`,
+);
 
 /** The clause adds or moves something, so it can have a place */
 const placesSomething = (u: Unit) => {
@@ -4870,6 +4897,44 @@ function partOfText(u: Unit, pieces: Piece[]): 'in' | 'out' | null {
   if (within.test(u.text)) return 'in';
   const long = fields.every((f) => LONG_TEXTS.includes(f));
   return long && into.test(u.text) && !SETS_TEXT.test(words(u.text)) ? 'in' : null;
+}
+
+// ---- A part next to a change of everything ----
+
+/**
+ * Words that say that something changes. A polite ending ("…して", "please") does not say it, and neither does a state: "見出しは後回しに
+ * して", "見出しは抜きで"
+ */
+const saysChange = (u: Unit, pieces: Piece[]): boolean => {
+  const text = `${u.text} ${u.predText ?? ''}`;
+  if ([...text.matchAll(MARK)].some((m) => m[1] === 'R' && pieces[Number(m[2])]!.quoted))
+    return true;
+  const said = words(text);
+  if (u.lang === 'en') return EN_CHANGE.test(said.replace(/\bplease\b/gi, ' '));
+  const link = ACTION_CUE.test(said) && fieldNames(text, pieces).includes('cta');
+  return link || ADD_VERB.test(said) || new RegExp(`${SOV_REWORKS}|く\\s*$`, 'i').test(said);
+};
+/** "everything bar the headings": one unknown word between the whole and a part of it */
+const EN_ALL_BUT = new RegExp(
+  `\uE000B\\d+\uE001\\s+(?!(?:in|on|of|about|for|with|and|or|plus|including|within|inside|from|to|around|across|throughout|under|over|below|above|near|at|by|as|like|into|use|uses|using)\\b)[a-z]+\\s+(?:(?:the|our|your|its|all|any)\\s+)?${FS}`,
+  'i',
+);
+/**
+ * "全体を書き直して、見出しは飛ばして", "Rewrite everything bar the headings": next to a change of everything, a field or a section is often
+ * named because it is to stay. When no word says that it changes, too, nobody knows, and the request is asked back
+ */
+function doubtNextToAll(units: Unit[], pieces: Piece[]): void {
+  const whole = (u: Unit) => /\uE000B/.test(u.text);
+  /** "ページを書き直して" names no part at all */
+  const page = (u: Unit) =>
+    !u.text.includes('\uE000') && (WHOLE_PAGE.test(u.text) || saysChange(u, pieces));
+  if (!units.some((u) => u.pol === 'change' && (u.rest || whole(u) || page(u)))) return;
+  for (const u of units)
+    if (
+      u.pol === 'change' &&
+      (whole(u) ? EN_ALL_BUT.test(u.text) : namesPart(u) && !saysChange(u, pieces))
+    )
+      u.pol = null;
 }
 
 // ---- Other verbs of adding a part ----
@@ -5251,18 +5316,19 @@ function enPutsAsAdds(said: string, pieces: Piece[]): string {
     );
 }
 
-/** Verbs and forms that change, move, hide or remove what is there. Next to them a place isn't where something new goes */
+/** Verbs and forms that change, move, hide or remove what is there */
+const SOV_REWORKS = [
+  TRANSFORM.ja.source,
+  TRANSFORM.ko.source,
+  ...STRUCTURE.filter(([k]) => k !== 'add').map(([, re]) => re.source),
+  '合わせ|揃え|そろえ|近づけ|寄せ|統一|戻[しす]|減ら|絞|まとめ|分け|要約|校正|整理|目立|強調',
+  '맞추|맞춰|통일|되돌|줄이|모아|나눠|요약|정리|강조',
+  // "明るくして", "밝게 해 주세요"
+  '(?:^|く|う|게|도록)\\s*(?:し(?:て|た|ま)|する|せず|なる|해|하)',
+].join('|');
+/** Next to them a place isn't where something new goes. The last one is "見出しを「…」にして" */
 const SOV_KNOWN_CHANGE = new RegExp(
-  [
-    TRANSFORM.ja.source,
-    TRANSFORM.ko.source,
-    ...STRUCTURE.filter(([k]) => k !== 'add').map(([, re]) => re.source),
-    ACTION_CUE.source,
-    '合わせ|揃え|そろえ|近づけ|寄せ|統一|戻[しす]|減ら|絞|まとめ|分け|要約|校正|整理|目立|強調',
-    '맞추|맞춰|통일|되돌|줄이|모아|나눠|요약|정리|강조',
-    // "見出しを「…」にして", "明るくして", "밝게 해 주세요"
-    '(?:^|に|く|う|게|도록)\\s*(?:し(?:て|た|ま)|する|せず|なる|해|하)',
-  ].join('|'),
+  `${SOV_REWORKS}|${ACTION_CUE.source}|に\\s*(?:し(?:て|た|ま)|する|せず|なる)`,
   'i',
 );
 /** "お客様に項目を説明して": somebody, not a place */
@@ -5395,7 +5461,11 @@ function protectedNoun(plain: string, lang: Lang): string | null {
   if (lang === 'en') {
     for (const m of text.matchAll(EN_PROTECT_OBJECT)) if (!EN_PRONOUN.test(m[1]!)) return m[1]!;
     const subj = EN_SUBJECT.exec(text)?.[1];
-    return subj && !EN_PRONOUN.test(subj) ? subj : null;
+    if (subj && !EN_PRONOUN.test(subj)) return subj;
+    // "Don't make any sections darker"
+    return (
+      /(?:n['’]t|\bnot|\bnever|\bwithout)\b.*?\b(sections?|blocks?)\b/i.exec(text)?.[1] ?? null
+    );
   }
   const re = lang === 'ja' ? JA_PROTECT_NOUN : KO_PROTECT_NOUN;
   const pron = lang === 'ja' ? JA_PRONOUN : KO_PRONOUN;
@@ -5574,7 +5644,8 @@ function englishUnits(sentence: string, expand: (x: string) => string): Unit[] {
       only: EN_ONLY.test(cue),
       except,
       rest: false,
-      ...(cmp ? { compareFrom: cmp.index } : {}),
+      // "other than the headings" is an exception, not a comparison. In "Match the colors to the hero" it is the verb
+      ...(cmp && !except && !EN_MATCHES.test(text) ? { compareFrom: cmp.index } : {}),
     });
   }
   return out;
@@ -5641,17 +5712,22 @@ function sovUnits(
       const pred = text.slice(lastEnd);
       const exceptAt = SOV_EXCEPT.exec(body.replace(MARK, (m) => ' '.repeat(m.length)));
       const marked = body.replace(new RegExp(NOUN, 'g'), ' ');
-      let pol: Pol = neg.test(cue) ? 'keep' : change.test(marked) ? 'change' : null;
+      const forbids = neg.test(cue) || JA_NONE_NEW.test(text);
+      let pol: Pol = forbids ? 'keep' : change.test(marked) ? 'change' : null;
       let except = false;
       let rest = false;
+      let left = false;
       if (exceptAt && !(lang === 'ko' && /지\s*말고/.test(cue))) {
         except = true;
         rest = !NOT_REST.test(exceptAt[0]);
         // 以外の後ろの述語の向き（なければ次の節の向き）
         const after = body.slice(exceptAt.index + exceptAt[0].length);
+        left = SOV_LEFT_OUT.test(exceptAt[0]);
+        // "除いてください", "제외해 주세요": a polite ending is no change of the rest
+        const changes = left ? SOV_KNOWN_CHANGE : change;
         pol = neg.test(neutral(expand(after).replace(MARK, ' ')))
           ? 'keep'
-          : change.test(after.replace(new RegExp(NOUN, 'g'), ' '))
+          : changes.test(after.replace(new RegExp(NOUN, 'g'), ' '))
             ? 'change'
             : null;
       }
@@ -5674,6 +5750,7 @@ function sovUnits(
         only: SOV_ONLY.test(text),
         except,
         rest,
+        left,
         ...(cmp ? { compareFrom: 0 } : {}),
       };
     };
@@ -5734,6 +5811,9 @@ function splitSub(
   return null;
 }
 
+/** The clause names a field or a section, and not the whole */
+const namesPart = (u: Unit): boolean =>
+  new RegExp(FS).test(u.text) && !new RegExp('\uE000B').test(u.text);
 /**
  * 節の向きを決める。英語は前の節、日本語・韓国語は次の節の向きを引き継ぐ（述語のない節だけ）。「以外」の節は、項目を
  * 逆の向き（except）にし、ほかの全体（rest）を述語の向きにする。引き継げない節は「読めない」のまま
@@ -5745,7 +5825,7 @@ function resolveUnits(units: Unit[], lang: Lang): Unit[] {
     for (const u of out) {
       if (u.except) {
         // 「except …」：前の節の逆の向き。前の節の「ほか」が変えないなら、この項目は変える（限定）
-        if (prev?.pol) {
+        if (prev?.pol && !(EN_BESIDES.test(u.text) && namesPart(prev))) {
           u.pol = prev.pol === 'keep' ? 'change' : 'keep';
           u.only = prev.pol === 'keep';
         }
@@ -5774,9 +5854,11 @@ function resolveUnits(units: Unit[], lang: Lang): Unit[] {
     }
     if (u.except) {
       const pol: Pol = u.pol ?? from?.pol ?? null;
+      // "見出しを除いて、本文を短くして": the next clause says itself what changes, so the rest doesn't
+      const own = u.left && !u.pol && !!from && namesPart(from);
       // 項目は逆の向き、ほかの全体は述語の向き
-      u.pol = pol === 'keep' ? 'change' : pol === 'change' ? 'keep' : null;
-      if (u.rest && pol) {
+      u.pol = pol === 'keep' ? (own ? null : 'change') : pol === 'change' || u.left ? 'keep' : null;
+      if (u.rest && pol && !own) {
         out.splice(i + 1, 0, { text: '', pol, rest: true });
         if (pol === 'keep') u.only = true;
       }
