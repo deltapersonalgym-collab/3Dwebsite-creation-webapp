@@ -153,6 +153,12 @@ function assertHolds(plan: PlanKey, usage: UsageCounts, state: ContractState) {
 const assertFits = async (ctx: OrgContext, plan: PlanKey, state: ContractState) =>
   assertHolds(plan, await inOrg(ctx, (tx) => usageCounts(tx, ctx.orgId)), state);
 
+const PAID_STATES: readonly ContractState[] = ['active', 'canceling', 'past_due', 'restricted'];
+
+/** The contract is set to end. While a payment is open, the state speaks only of that */
+const isEnding = (a: BillingAccount | null, e: Entitlements) =>
+  PAID_STATES.includes(e.state) && !!a?.cancelAtPeriodEnd;
+
 // ---------------------------------------------------------------------------
 // 契約の表示
 // ---------------------------------------------------------------------------
@@ -175,7 +181,7 @@ function accountView(a: BillingAccount | null, e: Entitlements, freeAi: number |
     endedAt: e.endedAt,
     purgeAfter: e.purgeAfter,
     purged: e.purged,
-    cancelAtPeriodEnd: a?.cancelAtPeriodEnd ?? false,
+    cancelAtPeriodEnd: isEnding(a, e),
     /** The owner chose to continue on Free when the paid contract ends */
     freeAfterEnd: a?.freeAfterEnd ?? false,
     /** A change that waits for the end of the current period */
@@ -865,16 +871,16 @@ export async function setCancellation(
   return changeContract(ctx, cancel ? 'cancel' : 'resume', async (lease) => {
     const { account, stripe } = lease;
     const e = entitlementsOf(account, config);
+    const ending = isEnding(account, e);
     if (account.source === 'manual') throw manualContract();
     if (
       cancel &&
-      e.state === 'canceling' &&
+      ending &&
       (opts.continueFree === undefined || account.freeAfterEnd === continueFree)
     )
       return;
-    if (!cancel && e.state !== 'canceling')
-      throw conflict('not_canceling', '解約の予約はありません');
-    if (cancel && !['active', 'canceling', 'past_due', 'restricted'].includes(e.state))
+    if (!cancel && !ending) throw conflict('not_canceling', '解約の予約はありません');
+    if (cancel && !PAID_STATES.includes(e.state))
       throw conflict('not_subscribed', '解約できる有料の契約がありません');
     if (continueFree) await assertFits(ctx, 'free', e.state);
 
@@ -887,7 +893,7 @@ export async function setCancellation(
             .where(eq(billingAccounts.orgId, ctx.orgId));
         await auditBilling(tx, ctx, action, cancel ? { continueFree } : undefined);
       });
-    if (cancel && e.state === 'canceling') return record('billing.after_end_changed');
+    if (cancel && ending) return record('billing.after_end_changed');
 
     const sub = await liveSubscription(stripe, account);
     if (!sub) throw notSubscribed();
@@ -1465,9 +1471,13 @@ async function onTransition(
 ) {
   const from = fromE.state;
   const to = toE.state;
-  const paidStates: ContractState[] = ['active', 'canceling', 'past_due', 'restricted'];
-  const wasPaid = paidStates.includes(from);
-  const isPaid = paidStates.includes(to);
+  const wasPaid = PAID_STATES.includes(from);
+  const isPaid = PAID_STATES.includes(to);
+  const wasUnpaid = from === 'past_due' || from === 'restricted';
+  const isUnpaid = to === 'past_due' || to === 'restricted';
+  // Not by the state: the owner can cancel while a payment is open, and Stripe keeps the end when it is paid later
+  const wasEnding = isEnding(before, fromE);
+  const ending = isEnding(after, toE);
 
   if (to === 'active' && !wasPaid) {
     await notifyOwners(tx, orgId, 'billing.subscribed', (t) => ({
@@ -1486,7 +1496,7 @@ async function onTransition(
       to: planLabel(t, toE.plan, toE.interval),
       prorated: !planned,
     }));
-  } else if (to === 'active' && wasPaid) {
+  } else if (isPaid && wasPaid && !ending) {
     // A change that waits for the end of the period was scheduled, replaced or withdrawn
     const { scheduledPlan: plan, scheduledInterval: interval } = after;
     if (plan && (plan !== before.scheduledPlan || interval !== before.scheduledInterval))
@@ -1500,14 +1510,15 @@ async function onTransition(
         plan: planLabel(t, toE.plan, toE.interval),
       }));
   }
-  if (to === 'canceling' && from !== 'canceling') {
+  if (ending && !wasEnding) {
     await notifyOwners(tx, orgId, 'billing.cancel_scheduled', () => ({
       endsAt: toE.periodEnd,
+      unpaid: isUnpaid,
       days: config.BILLING_RETENTION_DAYS,
       free: after.freeAfterEnd,
     }));
   }
-  if (from === 'canceling' && to === 'active') {
+  if (isPaid && wasEnding && !ending) {
     await notifyOwners(tx, orgId, 'billing.cancel_withdrawn', () => ({}));
   }
   if (to === 'past_due' && from !== 'past_due' && after.pastDueSince) {
@@ -1522,9 +1533,10 @@ async function onTransition(
       maxAttempts: 5,
     });
   }
-  if ((from === 'past_due' || from === 'restricted') && (to === 'active' || to === 'canceling')) {
+  if (wasUnpaid && isPaid && !isUnpaid) {
     await notifyOwners(tx, orgId, 'billing.payment_recovered', () => ({
       restarted: from === 'restricted',
+      endsAt: ending && wasEnding ? toE.periodEnd : null,
     }));
   }
   if (to === 'free' && wasPaid) {

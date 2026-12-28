@@ -461,6 +461,27 @@ test.describe.serial('契約・請求（R09）', () => {
     await expect(state(page)).toHaveText('利用を制限中（未払い）');
     await expect(page.getByTestId('contract-banner')).toContainText('公開・AI・追加を止めています');
     await snap(page, 'm08-billing-restricted', { fullPage: true });
+    // 未払いの間も解約を予約でき、契約が終わる日を示し、取り消せる
+    const cancel = page.getByRole('button', { name: '期間の終わりで解約する' });
+    await cancel.click();
+    const dialog = page.getByRole('dialog', { name: '解約の予約' });
+    await expect(dialog).toContainText('お支払いの済んでいない請求は残ります');
+    await dialog.getByRole('button', { name: '解約を予約する' }).click();
+    const { periodEnd } = (await overview(req, owner.org.id)).account;
+    const endDay = new Date(periodEnd!).toLocaleDateString('ja-JP', {
+      dateStyle: 'long',
+      timeZone: 'Asia/Tokyo',
+    });
+    await expect(page.locator('main')).toContainText(
+      `${endDay}に契約が終わります。解約の予約はいつでも取り消せます`,
+    );
+    await expect(state(page)).toHaveText('利用を制限中（未払い）');
+    await expect(cancel).toHaveCount(0);
+    await page.getByRole('button', { name: '解約の予約を取り消す' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: '解約の予約を取り消しました' }),
+    ).toBeVisible();
+    await expect(cancel).toBeVisible();
     // 新しいカードでも支払えないとき：戻った画面で分かる
     await page.getByRole('button', { name: '支払い方法を更新する' }).click();
     await page.waitForURL((u) => u.href.startsWith(`${FAKE_STRIPE_URL}/portal/`));

@@ -137,11 +137,17 @@ export const BILLING_MAILS = {
     }),
   }),
 
-  'billing.cancel_scheduled': define<{ endsAt: Date | null; days: number; free: boolean }>({
+  'billing.cancel_scheduled': define<{
+    endsAt: Date | null;
+    /** A payment is open, so the plan may be paused before that date */
+    unpaid: boolean;
+    days: number;
+    free: boolean;
+  }>({
     ja: (m) => ({
       subject: '解約を受け付けました',
       lines: [
-        `「${m.org}」の解約を受け付けました。${m.date(m.endsAt)}まで今のプランで利用できます。`,
+        `「${m.org}」の解約を受け付けました。${m.date(m.endsAt)}${m.unpaid ? 'に契約が終わります。' : 'まで今のプランで利用できます。'}`,
         ...(m.free
           ? [
               '契約が終わるとFreeプランに移ります。サイトは公開したままで、ページに「Made with voxigon」と表示します。',
@@ -150,13 +156,14 @@ export const BILLING_MAILS = {
           : [
               `契約が終わると公開サイトの表示を止め、管理画面は閲覧のみになります。データは${m.days}日間保持し、その後に削除します。`,
             ]),
+        m.unpaid && '解約しても、お支払いの済んでいない請求は残ります。',
         `期間内なら「契約・請求」から解約を取り消せます：${m.url}`,
       ],
     }),
     en: (m) => ({
       subject: 'Your cancellation is scheduled',
       lines: [
-        `“${m.org}” is set to end on ${m.date(m.endsAt)}. Until then you can use the current plan.`,
+        `“${m.org}” is set to end on ${m.date(m.endsAt)}.${m.unpaid ? '' : ' Until then you can use the current plan.'}`,
         ...(m.free
           ? [
               'After that it moves to the Free plan. Your site stays online and its pages show “Made with voxigon”.',
@@ -165,13 +172,14 @@ export const BILLING_MAILS = {
           : [
               `After that, published sites go offline and the dashboard becomes read-only. Your data is kept for ${m.days} days and then deleted.`,
             ]),
+        m.unpaid && 'The unpaid invoice remains due after the cancellation.',
         `You can withdraw the cancellation until then in Plan & billing: ${m.url}`,
       ],
     }),
     ko: (m) => ({
       subject: '해지를 접수했습니다',
       lines: [
-        `“${m.org}”의 해지를 접수했습니다. ${m.date(m.endsAt)}까지 현재 요금제를 사용할 수 있습니다.`,
+        `“${m.org}”의 해지를 접수했습니다. ${m.date(m.endsAt)}${m.unpaid ? '에 계약이 종료됩니다.' : '까지 현재 요금제를 사용할 수 있습니다.'}`,
         ...(m.free
           ? [
               '계약이 끝나면 Free 요금제로 바뀝니다. 사이트는 계속 공개되며 페이지에 “Made with voxigon”이 표시됩니다.',
@@ -180,6 +188,7 @@ export const BILLING_MAILS = {
           : [
               `계약이 끝나면 공개 사이트의 표시를 중지하고 관리 화면은 보기만 가능해집니다. 데이터는 ${m.days}일간 보관한 뒤 삭제합니다.`,
             ]),
+        m.unpaid && '해지해도 결제되지 않은 청구 금액은 남습니다.',
         `그 전까지 “요금제·결제”에서 해지를 취소할 수 있습니다: ${m.url}`,
       ],
     }),
@@ -236,12 +245,17 @@ export const BILLING_MAILS = {
     }),
   }),
 
-  'billing.payment_recovered': define<{ restarted: boolean }>({
+  'billing.payment_recovered': define<{
+    restarted: boolean;
+    /** Set if the contract was canceled while the payment was open */
+    endsAt: Date | null;
+  }>({
     ja: (m) => ({
       subject: 'お支払いを確認しました',
       lines: [
         `「${m.org}」のお支払いを確認しました。`,
         m.restarted && `止めていた公開・${m.ai ? 'AI・' : ''}追加を再開しました。`,
+        m.endsAt && `解約の予約はそのままです。${m.date(m.endsAt)}に契約が終わります。`,
         `契約・請求：${m.url}`,
       ],
     }),
@@ -251,6 +265,7 @@ export const BILLING_MAILS = {
         `The payment for “${m.org}” is confirmed.`,
         m.restarted &&
           `${m.ai ? 'Publishing, AI' : 'Publishing'} and additions are available again.`,
+        m.endsAt && `Your cancellation stays in place. The contract ends on ${m.date(m.endsAt)}.`,
         `Plan & billing: ${m.url}`,
       ],
     }),
@@ -259,6 +274,7 @@ export const BILLING_MAILS = {
       lines: [
         `“${m.org}”의 결제를 확인했습니다.`,
         m.restarted && `중지했던 공개·${m.ai ? 'AI·' : ''}추가를 다시 사용할 수 있습니다.`,
+        m.endsAt && `해지 예약은 그대로입니다. ${m.date(m.endsAt)}에 계약이 종료됩니다.`,
         `요금제·결제: ${m.url}`,
       ],
     }),

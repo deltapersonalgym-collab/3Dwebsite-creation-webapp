@@ -197,6 +197,9 @@ export const org = defineMessages({
           '{date}に契約が終わります。それまではこれまでどおり使えます。解約の予約はいつでも取り消せます。',
         cancelingFree:
           '{date}に有料の契約が終わり、Freeプランに移ります。サイトは公開したままです。解約の予約はいつでも取り消せます。',
+        /** While a payment is open: a second paragraph, below the one about the payment */
+        cancelingUnpaid: '{date}に契約が終わります。解約の予約はいつでも取り消せます。',
+        scheduledUnpaid: '{date}に{plan}に変わります。',
         pastDue:
           'お支払いを確認できませんでした。{date}までに支払い方法を更新してください。更新すると、最新の請求を新しい支払い方法ですぐに支払います。期限を過ぎると、公開・AI・追加を止めます（公開中のサイトはそのまま表示されます）。',
         restricted:
@@ -241,6 +244,8 @@ export const org = defineMessages({
       cancel: {
         title: '解約の予約',
         until: '{date}まで今のプランのまま使えます。予約は、その日まで取り消せます。',
+        untilUnpaid:
+          '{date}に契約が終わります。予約は、その日まで取り消せます。解約しても、お支払いの済んでいない請求は残ります。',
         dropsChange: 'プランの変更の予約は取り消します。',
         after: '契約が終わった後',
         free: 'Freeプランで続ける',
@@ -256,6 +261,7 @@ export const org = defineMessages({
         saved: '契約が終わった後の扱いを変えました。',
       },
       cancelScheduled: '解約を予約しました。{date}まではこれまでどおり使えます。',
+      cancelScheduledUnpaid: '解約を予約しました。{date}に契約が終わります。',
       cancelWithdrawn: '解約の予約を取り消しました。',
       continueFree: 'Freeプランで続ける',
       continueFreeNote:
@@ -774,6 +780,8 @@ export const org = defineMessages({
           'Your plan ends on {date}. Until then you can keep using it as usual. You can undo the cancellation at any time.',
         cancelingFree:
           'Your paid plan ends on {date} and you move to the Free plan. Your site stays online. You can undo the cancellation at any time.',
+        cancelingUnpaid: 'Your plan ends on {date}. You can undo the cancellation at any time.',
+        scheduledUnpaid: 'It changes to {plan} on {date}.',
         pastDue:
           'We could not confirm your payment. Please update your payment method by {date}: the latest invoice is then charged to it right away. After that date, publishing, AI and adding new items will be paused (published sites stay online).',
         restricted:
@@ -818,6 +826,8 @@ export const org = defineMessages({
         title: 'Schedule a cancellation',
         until:
           'You keep the current plan until {date} and can undo the cancellation until that day.',
+        untilUnpaid:
+          'Your plan ends on {date}, and you can undo the cancellation until that day. The unpaid invoice remains due after the cancellation.',
         dropsChange: 'The scheduled plan change will be withdrawn.',
         after: 'After the plan ends',
         free: 'Continue on the Free plan',
@@ -835,6 +845,7 @@ export const org = defineMessages({
       },
       cancelScheduled:
         'Cancellation scheduled. You can keep using the service as usual until {date}.',
+      cancelScheduledUnpaid: 'Cancellation scheduled. Your plan ends on {date}.',
       cancelWithdrawn: 'Cancellation undone.',
       continueFree: 'Continue on the Free plan',
       continueFreeNote:
@@ -1345,6 +1356,8 @@ export const org = defineMessages({
           '{date}에 계약이 종료됩니다. 그때까지는 지금처럼 사용할 수 있습니다. 해지 예약은 언제든지 취소할 수 있습니다.',
         cancelingFree:
           '{date}에 유료 계약이 끝나고 Free 요금제로 바뀝니다. 사이트는 계속 공개됩니다. 해지 예약은 언제든지 취소할 수 있습니다.',
+        cancelingUnpaid: '{date}에 계약이 종료됩니다. 해지 예약은 언제든지 취소할 수 있습니다.',
+        scheduledUnpaid: '{date}에 {plan}(으)로 바뀝니다.',
         pastDue:
           '결제를 확인하지 못했습니다. {date}까지 결제 수단을 업데이트해 주세요. 업데이트하면 최신 청구 금액이 새 결제 수단으로 바로 결제됩니다. 기한이 지나면 공개·AI·추가 기능이 중지됩니다(공개 중인 사이트는 그대로 표시됩니다).',
         restricted:
@@ -1389,6 +1402,8 @@ export const org = defineMessages({
         title: '해지 예약',
         until:
           '{date}까지 현재 요금제를 그대로 사용할 수 있고, 그날까지 예약을 취소할 수 있습니다.',
+        untilUnpaid:
+          '{date}에 계약이 종료되며, 그날까지 예약을 취소할 수 있습니다. 해지해도 결제되지 않은 청구 금액은 남습니다.',
         dropsChange: '요금제 변경 예약은 취소됩니다.',
         after: '계약이 끝난 뒤',
         free: 'Free 요금제로 계속 사용',
@@ -1404,6 +1419,7 @@ export const org = defineMessages({
         saved: '계약이 끝난 뒤의 처리를 변경했습니다.',
       },
       cancelScheduled: '해지를 예약했습니다. {date}까지는 지금처럼 사용할 수 있습니다.',
+      cancelScheduledUnpaid: '해지를 예약했습니다. {date}에 계약이 종료됩니다.',
       cancelWithdrawn: '해지 예약을 취소했습니다.',
       continueFree: 'Free 요금제로 계속 사용',
       continueFreeNote:

@@ -737,6 +737,66 @@ describe('cancellation', () => {
     expect(await b.mails(o.user.email, 'billing.cancel_scheduled')).toHaveLength(1);
   });
 
+  /** An organization on Personal whose last renewals were not paid */
+  async function unpaid(orgName: string, renewals: number) {
+    const o = await owner(orgName);
+    const s = await b.subscribe(o, 'personal');
+    b.fake.setCardFails(s.customer, true);
+    for (let i = 0; i < renewals; i++) await b.fake.advance(s.subscriptionId);
+    await b.runJobs();
+    return { o, ...s };
+  }
+
+  it.each([
+    ['past_due', 1],
+    ['restricted', 2],
+  ] as const)('can be withdrawn while a payment is open (%s)', async (state, renewals) => {
+    const { o, subscriptionId } = await unpaid('未払いの間の解約', renewals);
+    expect((await setCancellation(o.ctx, true)).account).toMatchObject({
+      state,
+      cancelAtPeriodEnd: true,
+    });
+    const [mail] = await b.mails(o.user.email, 'billing.cancel_scheduled');
+    expect(mail!.bodyText).toContain('に契約が終わります');
+    expect(mail!.bodyText).toContain('解約しても、お支払いの済んでいない請求は残ります');
+    expect(mail!.bodyText).not.toContain('今のプランで利用できます');
+    // Once more changes only what happens afterwards
+    const calls = b.fake.apiCalls.filter((c) => c.method === 'POST').length;
+    const after = await setCancellation(o.ctx, true, { continueFree: true });
+    expect(after.account).toMatchObject({ state, cancelAtPeriodEnd: true, freeAfterEnd: true });
+    expect(b.fake.apiCalls.filter((c) => c.method === 'POST')).toHaveLength(calls);
+    expect(await b.mails(o.user.email, 'billing.cancel_scheduled')).toHaveLength(1);
+
+    expect((await setCancellation(o.ctx, false)).account).toMatchObject({
+      state,
+      cancelAtPeriodEnd: false,
+      freeAfterEnd: false,
+    });
+    expect(b.fake.subscriptions.get(subscriptionId)!.cancel_at_period_end).toBe(false);
+    expect(await b.mails(o.user.email, 'billing.cancel_withdrawn')).toHaveLength(1);
+    await expect(setCancellation(o.ctx, false)).rejects.toMatchObject({ code: 'not_canceling' });
+  });
+
+  it('stands when the open invoice is paid afterwards', async () => {
+    const { o, customer, subscriptionId } = await unpaid('解約の後の支払い', 1);
+    await setCancellation(o.ctx, true);
+    await b.fake.updateCard(customer);
+    await b.runJobs();
+    const e = await b.state(o.org.id);
+    expect(e.state).toBe('canceling');
+    // Announced when it was scheduled. The payment changes nothing about it, and the mail says so
+    expect(await b.mails(o.user.email, 'billing.cancel_scheduled')).toHaveLength(1);
+    const [paid] = await b.mails(o.user.email, 'billing.payment_recovered');
+    const day = e.periodEnd!.toLocaleDateString('ja-JP', {
+      dateStyle: 'long',
+      timeZone: 'Asia/Tokyo',
+    });
+    expect(paid!.bodyText).toContain(`解約の予約はそのままです。${day}に契約が終わります。`);
+    await b.fake.advance(subscriptionId);
+    await b.runJobs();
+    expect((await b.state(o.org.id)).state).toBe('ended');
+  });
+
   it('shows Free as it is offered, also to an organization whose contract has ended', async () => {
     const o = await owner('Free の表示');
     const freeCard = (v: Awaited<ReturnType<typeof getBillingOverview>>) =>
