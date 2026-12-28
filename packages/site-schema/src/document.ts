@@ -583,6 +583,11 @@ export function faultIn(issues: z.core.$ZodIssue[], input: unknown): Fault | und
   for (const i of issues) {
     if (i.code === 'custom' && i.params?.fault) return i.params as Fault;
     if (i.code === 'too_small' && i.origin === 'string') return { fault: 'empty' };
+    if (i.code === 'invalid_union') {
+      const each = i.errors.flat().map((e) => ({ ...e, path: [...i.path, ...e.path] }));
+      const fault = faultIn(each, input);
+      if (fault) return fault;
+    }
     if (i.code !== 'too_big') continue;
     const at = i.path.reduce<unknown>(
       (v, key) => (v as Record<PropertyKey, unknown> | undefined)?.[key],

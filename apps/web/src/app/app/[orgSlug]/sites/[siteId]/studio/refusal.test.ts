@@ -72,6 +72,20 @@ describe('why a change is not possible', () => {
       },
     };
     expect(why(doc, [translation], 'en')).toContain('200 characters. This has 201.');
+    // Beyond what any translation can hold, and in a list of choices
+    const [text, list] = ['heading', `fields[${form.props.fields[0]!.id}].options`].map(
+      (path) =>
+        (v: string | string[]): EditOp[] => [
+          {
+            op: 'set_translations',
+            lang: 'en',
+            entries: { [`section:${form.id}.props.${path}`]: { v, s: 'approved', h: '' } },
+          },
+        ],
+    );
+    expect(why(doc, text!('a'.repeat(5001)), 'en')).toContain('This has 5,001.');
+    expect(why(doc, list!(['a', 'b'.repeat(201)]), 'en')).toContain('This has 201.');
+    expect(why(doc, list!(Array(31).fill('a')), 'en')).toContain('up to 30 here');
     const section = { ...form, id: newId('section') };
     section.props = { ...form.props, submitLabel: 'x'.repeat(300) };
     expect(why(doc, [{ op: 'add_section', pageId: page.id, section }])).toContain('300文字');
