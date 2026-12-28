@@ -969,6 +969,7 @@ h1.site-heading {
 .site-scene__hotspots {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 0;
   padding: 12px 16px;
@@ -1017,6 +1018,13 @@ h1.site-heading {
   .site-scene__hotspot:is(a):hover {
     border-color: currentColor;
   }
+}
+/* A point that leads nowhere is a name, and does not look like something to press */
+.site-scene__hotspot:not(a) {
+  min-height: 0;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: min(var(--site-radius), 4px);
 }
 .site-scene__steps {
   margin: 0;

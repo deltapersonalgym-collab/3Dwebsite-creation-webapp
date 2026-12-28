@@ -190,6 +190,19 @@ describe('an explainer', () => {
   });
 });
 
+describe('a scene that is arranged in a room', () => {
+  it('starts with the points it had, and with none that lead nowhere', () => {
+    for (const [name, doc] of PAGES) {
+      const room = as(doc, 'spatial_exhibit');
+      expect([name, parts(room).scene.hotspots]).toEqual([name, parts(doc).scene.hotspots]);
+      expect([name, markupOf(room).includes('<span class="site-scene__hotspot">')]).toEqual([
+        name,
+        false,
+      ]);
+    }
+  });
+});
+
 describe('trying things out', () => {
   it('has a way back: every other kind and every other place leads to where it started', () => {
     for (const [name, start] of PAGES) {

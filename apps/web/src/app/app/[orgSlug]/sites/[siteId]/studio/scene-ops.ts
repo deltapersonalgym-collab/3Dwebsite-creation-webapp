@@ -433,6 +433,7 @@ export function hasHeight(scene: Scene, sections: Section[], device: Device): bo
  * The scene of a page as another kind. Everything that was built stays, and only what the new kind
  * cannot do without comes along. It is worked out from the source, because the words and the settings
  * of a translation would otherwise become those of every language.
+ * A room starts without points: nobody knows yet what they would name, or where they would lead.
  */
 export function sceneAs(doc: SiteDocument, pageId: string, preset: ScenePreset): Scene | null {
   const page = doc.pages.find((p) => p.id === pageId);
@@ -458,9 +459,6 @@ export function sceneAs(doc: SiteDocument, pageId: string, preset: ScenePreset):
     motion: { ...scene.motion, ...fresh.motion },
     display: { ...scene.display, desktop: place },
     ...(preset === 'scroll_explainer' && !scene.steps?.length ? { steps: fresh.steps } : {}),
-    ...(preset === 'spatial_exhibit' && !scene.hotspots?.length
-      ? { hotspots: fresh.hotspots }
-      : {}),
   };
 }
 

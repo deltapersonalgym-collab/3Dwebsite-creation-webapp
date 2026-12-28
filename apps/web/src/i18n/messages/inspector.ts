@@ -204,7 +204,7 @@ export const inspector = defineMessages({
       kindHint: {
         product_turntable: '見る人がドラッグで向きを変えられます。',
         scroll_explainer: 'スクロールに合わせてカメラが動き、段階ごとに見せます。',
-        spatial_exhibit: '注目点を押すと、カメラが寄ってページへ案内します。',
+        spatial_exhibit: '注目点を追加できます。押すと、決めたページやセクションに移ります。',
       },
       placement: 'PCでの置き方',
       placePhone: 'スマホでの置き方',
@@ -522,7 +522,7 @@ export const inspector = defineMessages({
       kindHint: {
         product_turntable: 'Visitors can drag to look from any side.',
         scroll_explainer: 'The camera moves with the scroll and stops at each step.',
-        spatial_exhibit: 'A hotspot brings the camera closer and leads to a page.',
+        spatial_exhibit: 'Add hotspots that lead to a page or section when pressed.',
       },
       placement: 'Placement on desktop',
       placePhone: 'Placement on phones',
@@ -838,7 +838,8 @@ export const inspector = defineMessages({
       kindHint: {
         product_turntable: '방문자가 드래그해서 방향을 바꿀 수 있습니다.',
         scroll_explainer: '스크롤에 맞춰 카메라가 움직이며 단계별로 보여 줍니다.',
-        spatial_exhibit: '주목 지점을 누르면 카메라가 다가가 페이지로 안내합니다.',
+        spatial_exhibit:
+          '주목 지점을 추가할 수 있습니다. 누르면 정한 페이지나 섹션으로 이동합니다.',
       },
       placement: 'PC에서의 위치',
       placePhone: '모바일에서의 위치',

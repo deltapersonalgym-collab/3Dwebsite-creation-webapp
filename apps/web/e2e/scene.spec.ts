@@ -218,6 +218,9 @@ test('3系統の演出を操作でき、文字・CTAが重ならず横にはみ�
   await expect(s).toHaveAttribute('data-rotate-rpm', '0');
   const spot = page.getByRole('link', { name: 'お問い合わせ' });
   await expectUsable(page, spot);
+  // The other one leads nowhere, and does not look as if it did
+  await expect(page.locator('span.site-scene__hotspot')).toHaveText('展示の見どころ');
+  await expect(page.locator('span.site-scene__hotspot')).toHaveCSS('border-top-width', '0px');
   await spot.click();
   await expect(page).toHaveURL(new RegExp(`${base}/r1$`));
 });
@@ -291,6 +294,19 @@ test('the studio makes a scene of a template explain, and moves it for computers
     '全幅で下に',
     'スクロール中は固定',
   ]);
+
+  // A room has only the points that somebody puts into it, and only those with an aim look like one can press them
+  await form.getByLabel('見せ方').selectOption({ label: '空間に並べる' });
+  await studio.revision(number + 3);
+  const spots = preview.locator('.site-scene__hotspot');
+  await expect(spots).toHaveCount(0);
+  await form.getByRole('button', { name: '注目点を追加' }).click();
+  await studio.revision(number + 4);
+  await expect(preview.locator('span.site-scene__hotspot')).toHaveCSS('border-top-width', '0px');
+  await form.getByRole('switch', { name: '押したときの行き先' }).click();
+  await studio.revision(number + 5);
+  await expect(preview.locator('a.site-scene__hotspot')).toHaveCSS('border-top-width', '1px');
+  await expect(spots).toHaveCount(1);
 });
 
 test('動きを減らす設定では静止表示になり、主要な操作は使える', async ({ page, context }) => {

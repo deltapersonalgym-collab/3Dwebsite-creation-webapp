@@ -208,6 +208,14 @@ describe('a page with its 3D behind the text on one kind of screen', () => {
   });
 });
 
+describe('a point in the 3D', () => {
+  it('looks like something to press only where it leads somewhere', () => {
+    const look = (selector: string) => styles.find((r) => r.selector === selector)?.body;
+    expect(look('.site-scene__hotspot')).toMatch(/border: 1px.*border-radius: 999px/s);
+    expect(look('.site-scene__hotspot:not(a)')).toMatch(/min-height: 0.*border: 0/s);
+  });
+});
+
 describe('the space above and below a section', () => {
   it('is what somebody has set for phones, also in front of the 3D', () => {
     const phones = /^@container site \((max-width: 640px|width > 640px)\)$/;
