@@ -128,6 +128,11 @@ p {
 body:lang(ja) p:not(.site-root *) {
   word-break: auto-phrase;
 }
+/* The name of a page stays in one piece, also in browsers that do not know phrases */
+body:lang(ja) p a:not(.site-root *) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 /* Korean writes its spaces itself: "3D는" is one word */
 body:lang(ko) {
   text-autospace: no-autospace;
