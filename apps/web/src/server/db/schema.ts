@@ -100,7 +100,9 @@ export const users = pgTable('users', {
   displayName: text('display_name').notNull(),
   passwordHash: text('password_hash').notNull(),
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+  /** The operator has stopped the account: it cannot log in until the operator lets it in again */
   disabledAt: timestamp('disabled_at', { withTimezone: true }),
+  disabledReason: text('disabled_reason'),
   platformRole: platformRole('platform_role'),
   /** 管理画面とメールの言語（ja / en / ko）。登録した画面の言語が入る。null は以前の未選択（画面はブラウザの言語、メールは ja） */
   uiLocale: text('ui_locale'),
@@ -322,6 +324,14 @@ export const sites = pgTable(
       .default({ mode: 'off' }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /**
+     * The operator has stopped the site: no public pages, no share links and no publishing until the operator lifts it.
+     * The customer sees the reason and can go on editing.
+     */
+    suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+    suspendedReason: text('suspended_reason'),
+    /** The request that made the site. The same request sent again gets the site that is there */
+    requestId: text('request_id'),
     /** ブランド（色・書体・ロゴ・アイコン）の固定（M09）。固定中は手動・AI・復元のどれでも変更しない */
     brandLockedAt: timestamp('brand_locked_at', { withTimezone: true }),
     brandLockedBy: uuid('brand_locked_by').references(() => users.id, { onDelete: 'set null' }),
@@ -330,6 +340,7 @@ export const sites = pgTable(
   (t) => [
     uniqueIndex('sites_org_slug_uq').on(t.orgId, t.slug),
     uniqueIndex('sites_subdomain_uq').on(t.subdomain),
+    uniqueIndex('sites_org_request_uq').on(t.orgId, t.requestId),
   ],
 );
 export type Site = typeof sites.$inferSelect;
@@ -487,11 +498,13 @@ export const assetVersions = pgTable(
     details: jsonb('details').$type<AssetVersionDetails>(),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The file is gone and no longer counts as used storage. The row stays, because approvals look at it */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('asset_versions_asset_version_uq').on(t.assetId, t.version),
     // With the size, the storage used by an organization is added up from the index alone
-    index('asset_versions_org_idx').on(t.orgId, t.size),
+    index('asset_versions_kept_idx').on(t.orgId, t.size).where(sql`${t.deletedAt} is null`),
   ],
 );
 export type AssetVersion = typeof assetVersions.$inferSelect;
