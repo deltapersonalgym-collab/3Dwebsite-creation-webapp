@@ -305,12 +305,39 @@ describe('a subscription that goes on next to a manual contract', () => {
     expect(cli.message).toContain(sub.id);
   });
 
+  it('takes over without a break if an operator ends the manual contract', async () => {
+    const { o, buyAgain } = await agreed('Stripeの契約が正しい');
+    const sub = await buyAgain();
+    await b.runJobs();
+    expect(await runAdminCommand(db, ['plan', 'revoke', o.org.slug])).toMatchObject({
+      code: 0,
+      message: expect.stringContaining('今の状態：契約中'),
+    });
+    expect(await b.state(o.org.id)).toMatchObject({
+      state: 'active',
+      plan: 'team',
+      source: 'stripe',
+      servesPublicSites: true,
+      purgeAfter: null,
+    });
+    expect(await b.account(o.org.id)).toMatchObject({ stripeSubscriptionId: sub.id });
+    expect(await reconcile(o)).toMatchObject({ mismatched: [], double: [] });
+  });
+
   it('is no matter for them while it is set to end, but is if that is withdrawn at Stripe', async () => {
     const { o, subscriptionId } = await leavingTeam('解約の取り消し');
     await grantManualPlan(db, o.org.id, 'enterprise', null);
     await b.runJobs();
     expect(await reconcile(o)).toMatchObject({ checked: 1, mismatched: [], double: [] });
     expect(await alerts(subscriptionId)).toEqual([]);
+    // Another day can be set there as well. If it lies after the next renewal, that one is still charged
+    const sub = b.fake.subscriptions.get(subscriptionId)!;
+    const { cancel_at, cancel_at_period_end } = sub;
+    const later = sub.items.data[0]!.current_period_end + (40 * DAY) / 1000;
+    Object.assign(sub, { cancel_at: later, cancel_at_period_end: false });
+    expect(await reconcile(o)).toMatchObject({ double: [{ subscriptions: [subscriptionId] }] });
+    Object.assign(sub, { cancel_at, cancel_at_period_end });
+    expect(await reconcile(o)).toMatchObject({ double: [] });
     await b.client().setCancelAtPeriodEnd(subscriptionId, false, 'withdrawn-in-the-dashboard');
     await b.runJobs();
     expect(await alerts(subscriptionId)).toHaveLength(1);

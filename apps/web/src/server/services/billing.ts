@@ -2076,11 +2076,16 @@ export async function revokeManualPlan(
   if (!billingManaged(config))
     return withSystem(db, async (tx) => revoke(tx, await lockAccount(tx, orgId), []));
   try {
-    return await withBillingLease(db, orgId, IN_JOB, async ({ account, stripe, write }) => {
+    const done = await withBillingLease(db, orgId, IN_JOB, async ({ account, stripe, write }) => {
       const customer = account.source === 'manual' ? account.stripeCustomerId : null;
       const subs = customer ? await stripe.listSubscriptions(customer) : [];
       return write((tx, a) => revoke(tx, a, subs));
     });
+    // Back at Stripe: its card counts again, and so does the rule of one subscription. If this fails, the next
+    // comparison does it
+    if (done.changed && PAID_STATES.includes(done.state))
+      await syncCustomer(db, { orgId }, 'manual_revoked', IN_JOB).catch(() => null);
+    return done;
   } catch (err) {
     throw stripeFailure(err);
   }
