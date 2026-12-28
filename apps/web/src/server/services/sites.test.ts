@@ -195,6 +195,39 @@ describe('サイトの編集と版', () => {
     expect(revisions[0]).toMatchObject({ source: 'restore', restoredFromRevisionId: v1 });
   });
 
+  it('says what a restored version has changed, to edits and undos that come after it', async () => {
+    const v1 = head;
+    const heading = (value: string): EditOp[] => [
+      {
+        op: 'update_section',
+        pageId: homeId(),
+        sectionId: heroId(),
+        changes: { props: { heading: value } },
+      },
+    ];
+    const a = await edit(heading('A'));
+    const radius = await edit([{ op: 'update_theme', changes: { radius: 2 } }]);
+    const before = head;
+    const restored = await restoreRevision(ctx, siteId, v1, { baseRevisionId: head });
+    head = restored.revision.id;
+
+    // Somebody who has not seen it yet changes the same place, or another one
+    const late = (ops: EditOp[]) =>
+      applyEdit(ctx, siteId, { baseRevisionId: before, ops }).catch((e) => e.details);
+    expect(await late(heading('B'))).toMatchObject({
+      overlappingTargets: [`section:${heroId()}#props.heading`],
+    });
+    expect(
+      await late([{ op: 'update_theme', changes: { colors: { primary: '#ff0000' } } }]),
+    ).toMatchObject({ overlappingTargets: [] });
+
+    // What it has put back already is not taken back a second time without a question
+    for (const { revision } of [a, radius])
+      await expect(
+        undoRevision(ctx, siteId, revision.id, { baseRevisionId: head }),
+      ).rejects.toMatchObject({ status: 409, code: 'undo_conflict' });
+  });
+
   it('goes by its new name in the list once it is renamed, and by the old one after undo', async () => {
     const names = async () => (await listSites(ctx)).map((s) => s.name);
     const renamed = await edit([{ op: 'update_meta', changes: { name: '葉と缶' } }]);

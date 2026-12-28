@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   applyOps,
+  changedTargets,
   collectAssetRefs,
   createStarterDocument,
   defaultLang,
@@ -728,7 +729,8 @@ export async function restoreRevision(
     }
     const target = await loadRevision(tx, ctx, site.id, revisionId);
     const { document } = readDocument(target);
-    const changes = diffDocuments(readDocument(head).document, document);
+    const headDoc = readDocument(head).document;
+    const changes = diffDocuments(headDoc, document);
     if (changes.length === 0)
       return { revision: revisionMeta(head), document, changes, changed: false };
     const rev = await commitRevision(tx, ctx, {
@@ -737,7 +739,8 @@ export async function restoreRevision(
       document,
       ops: [],
       inverseOps: [],
-      targets: [],
+      // Later edits and undos are compared with these, so that they do not run over it unnoticed
+      targets: changedTargets(headDoc, document),
       source: 'restore',
       summary: `版${target.number}を復元`,
       restoredFromRevisionId: target.id,
