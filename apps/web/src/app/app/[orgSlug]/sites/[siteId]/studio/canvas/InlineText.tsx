@@ -72,6 +72,16 @@ function look(el: HTMLElement, multiline: boolean): CSSProperties {
   return style as CSSProperties;
 }
 
+/** The place in the text under the pointer. Firefox knows only the newer of the two names. */
+function caretAt({ x, y }: { x: number; y: number }): Range | null {
+  if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+  const at = document.caretPositionFromPoint?.(x, y);
+  if (!at) return null;
+  const range = document.createRange();
+  range.setStart(at.offsetNode, at.offset);
+  return range;
+}
+
 const textOf = (el: HTMLElement, field: TextField) => {
   const v = el.innerText.replace(/\r/g, '');
   if (field.multiline) return v.replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '');
@@ -157,8 +167,7 @@ export function InlineText({
     el.dataset.filled = '';
     el.textContent = first;
     el.focus({ preventScroll: true });
-    const range =
-      (point && document.caretRangeFromPoint?.(point.x, point.y)) || document.createRange();
+    const range = (point && caretAt(point)) || document.createRange();
     if (!el.contains(range.startContainer)) range.selectNodeContents(el);
     const picked = window.getSelection();
     picked?.removeAllRanges();
