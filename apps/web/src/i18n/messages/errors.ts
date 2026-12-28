@@ -272,7 +272,7 @@ export const errors = defineMessages({
     over_plan_limits:
       'Your current usage exceeds the limits of the {plan} plan. Reduce it first: {items}',
     over_plan_limits_ended:
-      'Your current usage exceeds the limits of the {plan} plan: {items}. While the contract has ended, you can only remove members. Your current usage needs the {required} plan.',
+      'Your current usage exceeds the limits of the {plan} plan: {items}. Now that the contract has ended, you can only remove members. Your current usage needs the {required} plan.',
     plan_change_scheduled:
       'A change to the {plan} plan is scheduled, so you cannot add more than that plan allows. To add more, withdraw the scheduled change in Plan & billing first.',
     change_not_scheduled: 'No plan change is scheduled.',

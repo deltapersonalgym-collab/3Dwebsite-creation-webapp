@@ -314,7 +314,7 @@ export const org = defineMessages({
       endedOver:
         '契約が終わっている間に減らせるのは、メンバーだけです。先に{plan}を申し込めば、サイトや素材を減らしてから{lower}に変更できます。',
       noPlanFits:
-        '今の利用量は、申し込めるプランの上限を超えています。上限を個別に決められるEnterpriseをご相談ください。',
+        '今の利用量は、申し込めるプランの上限を超えています。上限を個別に決められるEnterpriseについて、ご相談ください。',
       over: {
         sites: 'サイト{used}件（上限{max}件）',
         customDomains: '独自ドメイン{used}件（上限{max}件）',
@@ -894,7 +894,7 @@ export const org = defineMessages({
       },
       overLimits: 'Current usage exceeds the limits: {items}',
       endedOver:
-        'While your plan has ended, you can only remove members. If you subscribe to {plan} first, you can then reduce sites and assets and change to {lower}.',
+        'Now that your plan has ended, you can only remove members. Subscribe to {plan} first. Then you can reduce sites and assets and change to {lower}.',
       noPlanFits:
         'Your current usage exceeds every plan you can subscribe to here. Ask us about Enterprise, where we agree on the limits with you.',
       over: {
@@ -1470,7 +1470,7 @@ export const org = defineMessages({
       endedOver:
         '계약이 종료된 동안에는 멤버만 줄일 수 있습니다. 먼저 {plan}을(를) 신청하면 사이트와 소재를 줄인 뒤 {lower}(으)로 변경할 수 있습니다.',
       noPlanFits:
-        '현재 사용량이 신청할 수 있는 요금제의 한도를 모두 넘습니다. 한도를 개별로 정할 수 있는 Enterprise를 상담해 주세요.',
+        '현재 사용량이 신청할 수 있는 요금제의 한도를 모두 넘습니다. 한도를 개별로 정할 수 있는 Enterprise에 대해 상담해 주세요.',
       over: {
         sites: '사이트 {used}개(한도 {max}개)',
         customDomains: '커스텀 도메인 {used}개(한도 {max}개)',
