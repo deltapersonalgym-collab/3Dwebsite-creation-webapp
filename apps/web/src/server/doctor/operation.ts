@@ -5,6 +5,7 @@ import { createDb, dbOptions, type Database } from '../db/client';
 import { databaseErrorCode } from '../db/errors';
 import { withSystem } from '../db/tenant';
 import { KEY_CHECK, KEY_CHECK_PLAIN } from '../health';
+import { stuckMail } from '../mail/outbox';
 import { MAINTENANCE_JOB } from '../services/maintenance';
 import type { Add } from './report';
 
@@ -30,8 +31,9 @@ export async function checkOperation(add: Add, config: AppConfig) {
           (select count(*)::int from users where platform_role = 'operator') as operators,
           (select count(*)::int from users u where platform_role = 'operator' and not exists (
             select 1 from user_two_factor t where t.user_id = u.id and t.confirmed_at is not null)) as unprotected,
-          (select count(*)::int from email_outbox where status = 'failed' and created_at > now() - interval '1 day') as failed,
-          (select count(*)::int from email_outbox where status = 'sent' and created_at > now() - interval '1 day') as sent`);
+          -- A mail is given up a day after it was written
+          (select count(*)::int from email_outbox where status = 'failed' and created_at > now() - interval '2 days') as failed,
+          (select count(*)::int from email_outbox where status = 'sent' and created_at > now() - interval '2 days') as sent`);
       const r = rows[0]!;
       if (!r.started)
         add(
@@ -61,13 +63,18 @@ export async function checkOperation(add: Add, config: AppConfig) {
         );
       else add('ok', '運営者', `${r.operators} 人（全員が2段階認証を設定済み）`);
 
-      if (r.failed > 0)
+      const stuck = await stuckMail(tx);
+      const problems = [
+        ...(stuck ? [`15分以上待っているものが ${stuck.waiting} 通`] : []),
+        ...(r.failed > 0 ? [`送れなかったものが ${r.failed} 通`] : []),
+      ];
+      if (problems.length > 0)
         add(
           'warn',
           '送ったメール',
-          `この24時間に ${r.failed} 通を送れませんでした（送れたもの ${r.sent} 通）。ログの email.send を確かめてください`,
+          `この2日に ${r.sent} 通を送りました。${problems.join('、')}あります。管理コマンドの mail list で確かめてください`,
         );
-      else add('ok', '送ったメール', `この24時間に ${r.sent} 通を送り、失敗はありません`);
+      else add('ok', '送ったメール', `この2日に ${r.sent} 通を送り、失敗はありません`);
     });
   } catch (err) {
     const code = databaseErrorCode(err);

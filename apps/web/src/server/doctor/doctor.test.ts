@@ -2,14 +2,17 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { FONTS_VERSION } from '@/site-renderer/fonts';
+import { testDb } from '../../../test/db';
 import { dropDatabase } from '../../../test/drop-database';
 import { FakeS3 } from '../../../test/fake-s3';
 import { FakeStripe } from '../../../test/fake-stripe';
 import { MailServer } from '../../../test/mail-server';
 import { runBillingSetup } from '../billing/setup';
+import { emailOutbox, jobs } from '../db/schema';
 import type { DnsLookup } from '../domains/dns';
 import { FACE_IDS } from '../fonts/families';
 import { packedName } from '../fonts/library';
@@ -223,6 +226,45 @@ describe('doctor', () => {
       expect(text(report)).not.toContain('ワーカー');
     } finally {
       await dropDatabase(adminUrl, name);
+    }
+  });
+
+  it('finds mail that is waiting, and mail that was given up after a day of trying', async () => {
+    const { db, close } = testDb();
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+    const mail = { toAddress: 'x@example.test', subject: '-', bodyText: '-', kind: 'doctor.test' };
+    const line = async () => {
+      const report = await outside.doctor();
+      return report.sections.flatMap((s) => s.checks).find((c) => c.name === '送ったメール');
+    };
+    try {
+      const [waiting] = await db.insert(emailOutbox).values(mail).returning();
+      const [job] = await db
+        .insert(jobs)
+        .values({
+          type: 'email.send',
+          payload: { outboxId: waiting!.id },
+          idempotencyKey: `email:${waiting!.id}`,
+          createdAt: ago(1),
+          runAt: ago(-1),
+        })
+        .returning();
+      expect(await line()).toMatchObject({
+        level: 'warn',
+        detail: expect.stringMatching(/15分以上待っているものが \d+ 通.*mail list/),
+      });
+      await db.delete(jobs).where(eq(jobs.id, job!.id));
+      await db
+        .update(emailOutbox)
+        .set({ status: 'failed', createdAt: ago(25) })
+        .where(eq(emailOutbox.id, waiting!.id));
+      expect(await line()).toMatchObject({
+        level: 'warn',
+        detail: expect.stringMatching(/送れなかったものが \d+ 通.*mail list/),
+      });
+    } finally {
+      await db.delete(emailOutbox).where(eq(emailOutbox.kind, mail.kind));
+      await close();
     }
   });
 

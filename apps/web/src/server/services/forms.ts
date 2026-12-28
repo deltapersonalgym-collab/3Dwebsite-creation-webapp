@@ -574,7 +574,7 @@ export interface DeliveryView {
   mail: {
     status: 'pending' | 'sent' | 'failed';
     simulated: boolean;
-    /** The address is not accepted, or the mail could not be handed over. What the mail system said stays with us */
+    /** It was given up: the address is not accepted, or the mail could not be handed over. What the mail system said stays with us */
     problem: 'refused' | 'unsent' | null;
   } | null;
   canRetry: boolean;
@@ -596,14 +596,14 @@ export interface SubmissionView {
 }
 
 function mailView(
-  mail: Pick<typeof emailOutbox.$inferSelect, 'status' | 'simulated' | 'error' | 'refused'> | null,
+  mail: Pick<typeof emailOutbox.$inferSelect, 'status' | 'simulated' | 'refused'> | null,
 ): DeliveryView['mail'] {
   if (!mail) return null;
-  const failing = mail.error !== null && mail.status !== 'sent';
+  // One that waits for the next attempt has an error as well. It may still arrive, for about a day
   return {
     status: mail.status,
     simulated: mail.simulated,
-    problem: failing ? (mail.refused ? 'refused' : 'unsent') : null,
+    problem: mail.status === 'failed' ? (mail.refused ? 'refused' : 'unsent') : null,
   };
 }
 
@@ -645,7 +645,6 @@ export async function listSubmissions(
             mail: {
               status: emailOutbox.status,
               simulated: emailOutbox.simulated,
-              error: emailOutbox.error,
               refused: emailOutbox.refused,
             },
           })

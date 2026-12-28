@@ -11,6 +11,7 @@ import {
   emailOutbox,
   formDeliveries,
   type Job,
+  jobs,
   formSubmissions,
   notificationAddresses,
   siteFormSettings,
@@ -49,7 +50,12 @@ import {
   ASKS_PER_DAY,
   openAddress,
 } from './addresses';
-import { createFormDeliverHandler, DOCUMENT_TOKEN, webhookSignature } from './deliver';
+import {
+  createFormDeliverHandler,
+  DOCUMENT_TOKEN,
+  webhookSignature,
+  type DocumentToken,
+} from './deliver';
 import { formPage } from './submit';
 import { isPrivateAddress, webhookUrlProblem } from './webhook';
 
@@ -406,6 +412,14 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     expect(dl.headers.get('content-type')).toBe('application/pdf');
     expect(dl.headers.get('content-disposition')).toContain('attachment');
     expect(Buffer.from(await dl.arrayBuffer()).equals(PDF)).toBe(true);
+    // The mail is not sent any more once its link has run out
+    const [mailJob] = await db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.idempotencyKey, `email:${docMail!.id}`));
+    expect(Date.parse(String(mailJob!.payload.until))).toBe(
+      verifyToken<DocumentToken>(DOCUMENT_TOKEN, link![1]!)!.e * 1000,
+    );
 
     // 一覧：配送ごとの状態
     const list = await listSubmissions(owner.ctx, siteId);
@@ -586,17 +600,32 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
         });
       },
     });
+    const outboxOf = async (channel: string) =>
+      (await deliveries()).find((d) => d.channel === channel)!.outboxId!;
+    const [notify, document] = [await outboxOf('notify_email'), await outboxOf('document_email')];
     try {
-      for (const id of outboxIds) {
-        await expect(sendJob(id, 1)).rejects.toThrow('ECONNREFUSED');
-        // 途中の失敗は理由を残して送信待ちのまま（ジョブが送り直す）
-        expect(await outbox(id)).toMatchObject({
-          status: 'pending',
-          error: expect.stringContaining('ECONNREFUSED'),
-        });
-        await expect(sendJob(id, 5)).rejects.toThrow('ECONNREFUSED');
-        expect((await outbox(id)).status).toBe('failed');
-      }
+      await expect(sendJob(notify, 1)).rejects.toThrow('ECONNREFUSED');
+      // 途中の失敗は理由を残して送信待ちのまま（ジョブが送り直す）
+      expect(await outbox(notify)).toMatchObject({
+        status: 'pending',
+        error: expect.stringContaining('ECONNREFUSED'),
+      });
+      // It waits: neither arrived nor failed, and nobody has to send it again
+      const [waiting] = (
+        await listSubmissions(owner.ctx, siteId)
+      ).submissions[0]!.deliveries.filter((d) => d.channel === 'notify_email');
+      expect(waiting).toMatchObject({
+        mail: { status: 'pending', simulated: false, problem: null },
+        canRetry: false,
+      });
+      await expect(retryDelivery(owner.ctx, siteId, waiting!.id)).rejects.toMatchObject({
+        status: 409,
+      });
+      await expect(sendJob(notify, 5)).rejects.toThrow('ECONNREFUSED');
+      expect((await outbox(notify)).status).toBe('failed');
+      // An address that does not exist is not tried again
+      await expect(sendJob(document, 1)).rejects.toThrow('ECONNREFUSED');
+      expect((await outbox(document)).status).toBe('failed');
     } finally {
       setMailDriverForTests(null);
     }

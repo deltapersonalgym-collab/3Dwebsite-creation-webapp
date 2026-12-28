@@ -15,7 +15,7 @@ import { testDb } from '../../../test/db';
 import { deleteFilesOf } from '../../../test/deleted-files';
 import { loadEntitlements } from '../billing/entitlements';
 import type { Job, MemberRole } from '../db/schema';
-import { auditEvents, organizations, orgExports, siteReviews, users } from '../db/schema';
+import { auditEvents, jobs, organizations, orgExports, siteReviews, users } from '../db/schema';
 import { allowAuditPurge, withSystem } from '../db/tenant';
 import { JobWorker, type JobHandler } from '../jobs/worker';
 import { getStorage, type ObjectStorage } from '../storage';
@@ -672,6 +672,12 @@ describe('データの書き出し（M09）', () => {
     expect(done!.parts).toHaveLength(r.parts);
     const mail = await lastEmailTo(db, org.user.email);
     expect(mail?.subject).toContain('データの書き出しが完了しました');
+    // Nobody is told of files that are gone by then
+    const [mailJob] = await db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.idempotencyKey, `email:${mail!.id}`));
+    expect(mailJob!.payload.until).toBe(done!.expiresAt);
 
     const files: Record<string, Uint8Array> = {};
     for (const p of done!.parts) {

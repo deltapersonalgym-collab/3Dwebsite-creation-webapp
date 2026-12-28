@@ -175,16 +175,18 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
         const origin = String(job.payload.origin ?? '');
         if (!/^https?:\/\/[^/]+$/.test(origin))
           return skip('origin_missing', '公開サイトのURLが分からないため送れません');
+        const until = Math.floor(Date.now() / 1000) + DOCUMENT_LINK_DAYS * 86_400;
         const token = signToken(DOCUMENT_TOKEN, {
           s: submission.id,
           a: doc.assetId,
           v: doc.version,
-          e: Math.floor(Date.now() / 1000) + DOCUMENT_LINK_DAYS * 86_400,
+          e: until,
         } satisfies DocumentToken);
         await withOrg(db, orgId, async (tx) => {
           const outboxId = await queueEmail(tx, {
             kind: 'form_document',
             to: delivery.target,
+            until: new Date(until * 1000),
             ...formDocumentMail(
               submission.lang ?? 'ja',
               site.name,

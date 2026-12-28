@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { ZodError } from 'zod';
+import { formatDateTime } from '@/i18n/format';
 import { isPlanKey, LIMIT_KEYS, PLANS, type PlanLimits } from './billing/plans';
 import { BILLING_SETUP_USAGE } from './billing/setup';
 import { getConfig, operatorsNeedTwoFactor } from './config';
@@ -12,6 +13,7 @@ import { organizations, sessions, users, userTwoFactor } from './db/schema';
 import { withSystem } from './db/tenant';
 import { AppError } from './errors';
 import { DOCUMENT_LINK_DAYS } from './forms/deliver';
+import { sendAgain, unsentMail, type MailState } from './mail/outbox';
 import { raiseOpsAlert } from './ops/alerts';
 import { parseUsageRecords, reconcileAiUsage } from './services/ai-reconcile';
 import { recordAudit } from './services/audit';
@@ -43,6 +45,8 @@ const USAGE = [
   '  site resume <アドレス>                   サイトの停止を解除する',
   '  account disable <メールアドレス> <理由>  アカウントを止める（すべての端末をログアウトさせ、理由を本人にメールで送る。サイトは公開されたまま）',
   '  account enable <メールアドレス>          アカウントの停止を解除する',
+  '  mail list                                送信を待っているメールと、送れなかったメールの一覧（種類・日時・エラー）',
+  '  mail retry <ID|all>                      送れなかったメールを送り直す（リンクの期限が切れたものを除く）',
   '  plan grant <組織のスラッグ> <プラン> [メモ]  個別の契約（請求書払いなど）を設定する（free / personal / team / enterprise）',
   '  plan limits <組織のスラッグ> [sites=150 …]  Enterprise の契約の上限を組織ごとに決める（値がなければ表示だけ、--clear でプランの値に戻す）',
   `                                           上限の名前：${LIMIT_KEYS.join('・')}`,
@@ -397,8 +401,102 @@ async function accountCommand(db: Database, action: string, args: string[]): Pro
   }
 }
 
+/** What people ask about most. The other kinds appear by their name */
+const MAIL_KINDS: Record<string, string> = {
+  email_verify: 'メールアドレスの確認',
+  password_reset: 'パスワードの再設定',
+  invitation: 'メンバーの招待',
+  share_code: '限定共有の確認コード',
+  form_notify: '問い合わせの通知',
+  form_document: '資料の送付',
+  notify_address: '通知先の確認',
+};
+const MAIL_STATES: Record<MailState, string> = {
+  waiting: '待機中',
+  sent: '送信済み',
+  failed: '失敗',
+  expired: '期限切れ',
+  refused: '宛先が受け付けない',
+  replaced: '送り直せない',
+};
+const MAILS_SHOWN = 50;
+
+/** While the mail service has a problem, and after it (docs/OPERATIONS.md, chapter 15) */
+async function mailCommand(db: Database, action: string, which?: string): Promise<Result> {
+  if (action === 'list') {
+    const { waiting, failed, mails } = await unsentMail(db, MAILS_SHOWN);
+    if (mails.length === 0)
+      return { code: 0, message: '待っているメールも、送れなかったメールもありません' };
+    const more = waiting + failed - mails.length;
+    return {
+      code: 0,
+      message: [
+        `待っているメール：${waiting}通、送れなかったメール：${failed}通（新しい順）`,
+        ...mails.map((m) =>
+          [
+            `  ${m.id}`,
+            MAIL_STATES[m.state],
+            MAIL_KINDS[m.kind] ?? m.kind,
+            formatDateTime(m.since, 'ja'),
+            m.to,
+            m.error?.replace(/\s+/g, ' ').slice(0, 300) ?? 'まだ送っていません',
+          ].join('  '),
+        ),
+        ...(more > 0 ? [`  ほか ${more}通`] : []),
+        ...(waiting ? ['待機中のメールは、約1日のあいだ自動で送り直します'] : []),
+        ...(failed
+          ? ['失敗したメールは、原因を直した後に mail retry <ID> か mail retry all で送り直せます']
+          : []),
+      ].join('\n'),
+    };
+  }
+  if (action !== 'retry' || !which) return { code: 2, message: USAGE };
+  const states = await sendAgain(db, which);
+  if (which !== 'all') {
+    const mail = `メール ${which} `;
+    const answers: Partial<Record<string, Result>> = {
+      queued: { code: 0, message: `${mail}を送信待ちに戻しました。ワーカーが送ります` },
+      waiting: { code: 0, message: `${mail}は、送信を待っています。自動で送り直します` },
+      sent: { code: 0, message: `${mail}は、送信済みです` },
+      expired: {
+        code: 1,
+        message: `${mail}は、リンクや確認コードの期限が切れているため送り直せません。必要な人に、もう一度手続きしてもらってください`,
+      },
+      replaced: {
+        code: 1,
+        message: `${mail}は送り直せません。お客様が受信一覧から送り直したか、内容か送信の記録が消えています`,
+      },
+    };
+    return (
+      answers[states[which] ?? ''] ?? {
+        code: 1,
+        message: `${mail}が見つかりません。IDは mail list で確かめられます`,
+      }
+    );
+  }
+  const count = (state: string) => Object.values(states).filter((s) => s === state).length;
+  const left = (['expired', 'refused', 'replaced'] as const).filter((s) => count(s) > 0);
+  return {
+    code: 0,
+    message: [
+      count('queued') > 0
+        ? `${count('queued')}通を送信待ちに戻しました。ワーカーが順に送ります`
+        : '送り直せるメールはありません',
+      ...(left.length
+        ? [`そのままのもの：${left.map((s) => `${MAIL_STATES[s]} ${count(s)}通`).join('、')}`]
+        : []),
+      ...(count('refused') > 0
+        ? [
+            '宛先が受け付けないメールは、アドレスが正しいときだけ mail retry <ID> で送り直してください',
+          ]
+        : []),
+    ].join('\n'),
+  };
+}
+
 export async function runAdminCommand(db: Database, argv: string[]): Promise<Result> {
   const [group, action, arg, ...rest] = argv;
+  if (group === 'mail' && action) return mailCommand(db, action, arg);
   if (group === 'site' && action) return siteCommand(db, action, argv.slice(2));
   if (group === 'account' && action) return accountCommand(db, action, argv.slice(2));
   if (group === 'ai' && action)

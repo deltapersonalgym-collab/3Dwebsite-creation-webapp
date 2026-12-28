@@ -58,6 +58,17 @@ describe('sending over SMTP', () => {
     );
   });
 
+  it('gives every attempt of a mail the same Message-ID, so that a second copy is known as one', async () => {
+    server = new MailServer();
+    const smtp = smtpDriver(await server.listen(), FROM);
+    await smtp.send({ ...MAIL, id: 'first' });
+    await smtp.send({ ...MAIL, id: 'first' });
+    await smtp.send(MAIL);
+    const ids = server.messages.map((m) => /^Message-ID: *(\S+)$/im.exec(m)?.[1]);
+    expect(ids).toEqual(['<first@example.test>', '<first@example.test>', expect.any(String)]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
   it('keeps line breaks in a subject from adding a header or a recipient', async () => {
     server = new MailServer();
     await smtpDriver(await server.listen(), FROM).send({

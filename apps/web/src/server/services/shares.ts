@@ -231,16 +231,18 @@ export async function requestShareCode(
       );
     if ((recent?.n ?? 0) >= MAX_CODES_PER_HOUR) return;
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const expiresAt = new Date(Date.now() + CODE_TTL_MS);
     await tx.insert(previewShareCodes).values({
       shareId: share.id,
       orgId: share.orgId,
       email,
       codeHash: codeHash(share.id, email, code),
-      expiresAt: new Date(Date.now() + CODE_TTL_MS),
+      expiresAt,
     });
     await queueEmail(tx, {
       to: email,
       kind: 'share_code',
+      until: expiresAt,
       ...shareCodeMail(locale, share.label, code),
     });
   });

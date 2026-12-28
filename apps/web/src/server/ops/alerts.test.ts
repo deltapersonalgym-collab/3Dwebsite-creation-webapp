@@ -6,12 +6,13 @@ import { testDb } from '../../../test/db';
 import { runAdminCommand } from '../admin';
 import { auditEvents, emailOutbox, jobs, type Job } from '../db/schema';
 import { withSystem } from '../db/tenant';
-import { enqueueJob } from '../jobs/queue';
+import { enqueueJob, type JobFailure } from '../jobs/queue';
 import { JobError, JobWorker, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import {
   alertForJobFailure,
   alertOnJobFailure,
+  alertOnJobRetry,
   createOpsAlertHandler,
   OPS_ALERT_JOB,
   raiseOpsAlert,
@@ -117,6 +118,7 @@ describe('運営者への障害の知らせ（M10）', () => {
 
   it('再試行で回復したジョブは知らせない', async () => {
     const hook = vi.fn(async () => true);
+    const again = vi.fn(async (_job: Job, _failure: JobFailure) => true);
     let calls = 0;
     const type = `test.flaky.${randomUUID().slice(0, 8)}`;
     const worker = new JobWorker({
@@ -134,6 +136,7 @@ describe('運営者への障害の知らせ（M10）', () => {
       orgIds: [orgId],
       pollIntervalMs: 50,
       onJobFailed: hook,
+      onJobRetry: again,
     });
     const { job } = await withSystem(db, (tx) => enqueueJob(tx, { type, orgId, maxAttempts: 2 }));
     // 再試行の間隔（1秒）を待たずに済むよう、失敗の後に実行時刻を今に戻す
@@ -153,6 +156,12 @@ describe('運営者への障害の知らせ（M10）', () => {
     );
     await worker.stop();
     expect(hook).not.toHaveBeenCalled();
+    // Whoever wants to know of a single attempt is told
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(again.mock.calls[0]).toMatchObject([
+      { id: job.id, attempts: 1 },
+      { message: '一時的な失敗', retryable: true },
+    ]);
   });
 
   it('知らせる失敗・知らせない失敗の区別', () => {
@@ -221,6 +230,31 @@ describe('運営者への障害の知らせ（M10）', () => {
     expect(mail?.bodyText).toContain('SMTP_URL');
   });
 
+  it('says why a mail was given up, because what helps is different', async () => {
+    const texts: Record<string, string> = {};
+    for (const code of ['unexpected', 'mail_expired', 'mail_refused']) {
+      const [mail] = await withSystem(db, (tx) =>
+        tx
+          .insert(emailOutbox)
+          .values({ toAddress: 'x@example.test', subject: '-', bodyText: '-', kind: 'invitation' })
+          .returning(),
+      );
+      vi.setSystemTime(new Date('2027-03-01T03:10:00Z'));
+      const job = fakeJob('email.send', { orgId: null, payload: { outboxId: mail!.id } });
+      await alertOnJobFailure(db, job, { code, message: '550', retryable: false });
+      vi.useRealTimers();
+      const [alert] = (await alertJobs('mail.failed')).filter((a) =>
+        String(a.payload.text).includes(job.id),
+      );
+      texts[code] = String(alert?.payload.text);
+    }
+    // One of each kind in the same hour: a wrong address must not hide that all mail is lost
+    expect(texts.unexpected).toContain('mail retry all');
+    expect(texts.mail_expired).toContain('期限');
+    expect(texts.mail_refused).toContain('アドレス');
+    for (const text of Object.values(texts)) expect(text).toContain('mail list');
+  });
+
   it('同じ種類でもキーが違えば別に知らせ、次の時間帯には改めて知らせる。運営者がいなければログに残す', async () => {
     const kind = `test.${randomUUID().slice(0, 8)}`;
     const at = new Date('2026-12-08T03:10:00Z');
@@ -277,5 +311,67 @@ describe('運営者への障害の知らせ（M10）', () => {
     );
     expect(audit.length).toBeGreaterThanOrEqual(2);
     expect((await runAdminCommand(db, ['ops', 'unknown'])).code).toBe(2);
+  });
+
+  describe('while mail is waiting', () => {
+    const failure = { code: 'unexpected', message: 'connect ECONNREFUSED', retryable: true };
+    const waiting = (minutes: number, type = 'email.send') =>
+      fakeJob(type, {
+        orgId: null,
+        attempts: 11,
+        createdAt: new Date(Date.now() - minutes * 60_000),
+      });
+    const delayed = () => alertJobs('mail.delayed');
+    const alertLines = (errors: { mock: { calls: unknown[][] } }) =>
+      errors.mock.calls.filter(
+        ([name, fields]) =>
+          name === 'ops.alert' && (fields as { kind?: string }).kind === 'mail.delayed',
+      );
+
+    it('tells the operators after a quarter of an hour, once an hour, in the log as well', async () => {
+      const errors = vi.spyOn(log, 'error');
+      expect(await alertOnJobRetry(db, waiting(14), failure)).toBe(false);
+      expect(await alertOnJobRetry(db, waiting(60, 'form.deliver'), failure)).toBe(false);
+      expect(await delayed()).toHaveLength(0);
+
+      vi.useFakeTimers({ now: new Date('2027-02-01T03:10:00Z'), toFake: ['Date'] });
+      // Every mail tries again every five minutes
+      for (let i = 0; i < 5; i++)
+        expect(await alertOnJobRetry(db, waiting(16 + i), failure)).toBe(i === 0);
+      expect(await delayed()).toHaveLength(1);
+      expect(alertLines(errors)).toHaveLength(1);
+      vi.setSystemTime(new Date('2027-02-01T04:01:00Z'));
+      expect(await alertOnJobRetry(db, waiting(70), failure)).toBe(true);
+      expect(alertLines(errors)).toHaveLength(2);
+      vi.useRealTimers();
+
+      await deliver((await delayed())[0]!);
+      const [mail] = await opsMails('ops.mail.delayed');
+      expect(mail?.subject).toBe('［運営・障害］メールを送れていません');
+      for (const part of ['ECONNREFUSED', 'mail list', 'SMTP_URL'])
+        expect(mail?.bodyText).toContain(part);
+    });
+
+    it('does not pile up alerts that wait for the same mail service', async () => {
+      const kind = `test.${randomUUID().slice(0, 8)}`;
+      const alert = { kind, key: 'a', subject: '試験（a）', text: '本文' };
+      const raise = async (hour: number, more = {}) => {
+        await raiseOpsAlert(db, { ...alert, ...more }, new Date(Date.UTC(2027, 1, 2, hour)));
+        const rows = await alertJobs(kind);
+        return deliver(rows.find((r) => String(r.payload.at).includes(`T0${hour}:`))!);
+      };
+      expect(await raise(1)).toEqual({ notified: 1 });
+      expect(await raise(2)).toEqual({ notified: 0, waiting: 1 });
+      expect(await opsMails(`ops.${kind}`)).toHaveLength(1);
+      // Something else is news, and so is the same again after the first one has arrived
+      expect(await raise(3, { key: 'b', subject: '試験（b）' })).toEqual({ notified: 1 });
+      await withSystem(db, (tx) =>
+        tx
+          .update(emailOutbox)
+          .set({ status: 'sent' })
+          .where(eq(emailOutbox.kind, `ops.${kind}`)),
+      );
+      expect(await raise(4)).toEqual({ notified: 1 });
+    });
   });
 });

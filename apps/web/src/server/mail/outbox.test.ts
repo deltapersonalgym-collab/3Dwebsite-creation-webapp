@@ -1,0 +1,450 @@
+/**
+ * The mail service is down for hours, or its daily limit is used up: mail waits instead of getting lost, a link that has
+ * run out is not sent any more, and what was given up can be sent again. Sending again acts on all mail there is, so
+ * these tests have a database of their own.
+ */
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ownDb } from '../../../test/db';
+import { createOwner, uniqueEmail } from '../../../test/factories';
+import { runAdminCommand } from '../admin';
+import {
+  auditEvents,
+  authTokens,
+  emailOutbox,
+  formDeliveries,
+  formSubmissions,
+  invitations,
+  jobs,
+  previewShareCodes,
+} from '../db/schema';
+import { withSystem } from '../db/tenant';
+import { retryDelayMs } from '../jobs/queue';
+import { JobWorker } from '../jobs/worker';
+import { requestPasswordReset, resendEmailVerification } from '../services/accounts';
+import { inviteMember } from '../services/members';
+import { createShare, requestShareCode } from '../services/shares';
+import { createSite } from '../services/sites';
+import { emailSendHandler, queueEmail, setMailDriverForTests, type MailMessage } from './index';
+import { sendAgain, stuckMail, unsentMail } from './outbox';
+
+const { db, close } = await ownDb();
+afterAll(close);
+beforeEach(async () => {
+  await db.delete(emailOutbox);
+  await db.delete(jobs);
+});
+afterEach(() => setMailDriverForTests(null));
+
+const HOUR = 3_600_000;
+const inHours = (n: number) => new Date(Date.now() + n * HOUR);
+
+const queue = (values: { kind?: string; to?: string; until?: Date } = {}) =>
+  queueEmail(db, { to: uniqueEmail(), subject: 'Subject', text: 'Text', kind: 'test', ...values });
+const mailRow = async (id: string) =>
+  (await db.select().from(emailOutbox).where(eq(emailOutbox.id, id)))[0]!;
+const itsJob = (id: string) =>
+  and(eq(jobs.type, 'email.send'), eq(jobs.idempotencyKey, `email:${id}`));
+const jobRow = async (id: string) => (await db.select().from(jobs).where(itsJob(id)))[0]!;
+
+/** The worker takes every mail that is due */
+async function work() {
+  const worker = new JobWorker({ db, handlers: [emailSendHandler] });
+  while (await worker.runOnce());
+}
+/** The time until the attempt with this number has passed */
+const upTo = (id: string, attempt: number) =>
+  db
+    .update(jobs)
+    .set({ attempts: attempt - 1, runAt: new Date() })
+    .where(itsJob(id));
+
+/** What the mail server answers. `sent` is what it took */
+function server(answer?: () => unknown) {
+  const sent: MailMessage[] = [];
+  setMailDriverForTests({
+    simulated: false,
+    async send(mail) {
+      const err = answer?.();
+      if (err) throw err;
+      sent.push(mail);
+    },
+  });
+  return sent;
+}
+const down = () => new Error('connect ECONNREFUSED 192.0.2.25:587');
+/** As the library reports it when the server does not take the only recipient */
+const refusal = (response: string) => () =>
+  Object.assign(new Error(`Can't send mail - all recipients were rejected: ${response}`), {
+    command: 'RCPT TO',
+    responseCode: Number(response.slice(0, 3)),
+    response,
+  });
+
+async function givenUp(values: Parameters<typeof queue>[0] = {}, answer: () => unknown = down) {
+  const id = await queue(values);
+  await upTo(id, 300);
+  server(answer);
+  await work();
+  expect((await mailRow(id)).status).toBe('failed');
+  return id;
+}
+
+describe('sending mail while the mail service is down', () => {
+  it('goes on for a day, which is longer than a daily limit lasts', async () => {
+    const { maxAttempts } = await jobRow(await queue());
+    let ms = 0;
+    for (let n = 1; n < maxAttempts; n++) ms += retryDelayMs(n);
+    expect(ms).toBeGreaterThan(24 * HOUR);
+    expect(ms).toBeLessThan(26 * HOUR);
+  });
+
+  it('lets the mail wait, and sends it as soon as the service is back', async () => {
+    const id = await queue();
+    server(down);
+    for (const attempt of [1, 5, 299]) {
+      await upTo(id, attempt);
+      await work();
+      expect(await mailRow(id)).toMatchObject({ status: 'pending', error: down().message });
+      expect(await jobRow(id)).toMatchObject({ status: 'queued', attempts: attempt });
+    }
+    const sent = server();
+    await upTo(id, 300);
+    await work();
+    expect(sent).toMatchObject([{ id, subject: 'Subject', text: 'Text' }]);
+    expect(await mailRow(id)).toMatchObject({ status: 'sent', error: null });
+  });
+
+  it('gives up after the last attempt, even if the time runs out in the middle of it', async () => {
+    const lost = await givenUp();
+    expect(await mailRow(lost)).toMatchObject({ error: down().message, refused: false });
+    expect((await jobRow(lost)).status).toBe('failed');
+
+    const id = await queue();
+    await upTo(id, 300);
+    let answer = () => {};
+    setMailDriverForTests({
+      simulated: false,
+      send: () => new Promise<void>((resolve) => (answer = resolve)),
+    });
+    // The worker does not wait for longer than this, and never comes back to the mail
+    await db.update(jobs).set({ timeoutMs: 50 }).where(itsJob(id));
+    await work();
+    expect((await jobRow(id)).status).toBe('failed');
+    expect((await mailRow(id)).status).toBe('failed');
+    // The server took the mail after all
+    answer();
+    await expect.poll(async () => (await mailRow(id)).status).toBe('sent');
+  });
+
+  it('ends at once when the server does not know the address, because asking again harms the sender', async () => {
+    const id = await queue();
+    server(refusal('550 5.1.1 <nobody@example.test>: Recipient address rejected: User unknown'));
+    await work();
+    expect(await mailRow(id)).toMatchObject({
+      status: 'failed',
+      refused: true,
+      error: expect.stringContaining('User unknown'),
+    });
+    expect(await jobRow(id)).toMatchObject({
+      status: 'failed',
+      attempts: 1,
+      lastError: { code: 'mail_refused' },
+    });
+  });
+
+  it.each([
+    '554 5.7.1 <owner@example.test>: Relay access denied',
+    '450 4.2.1 <owner@example.test>: Try again later',
+  ])('goes on when the server refuses us and not the address: %s', async (response) => {
+    const id = await queue();
+    server(refusal(response));
+    await work();
+    expect(await mailRow(id)).toMatchObject({ status: 'pending', refused: false });
+    expect((await jobRow(id)).status).toBe('queued');
+  });
+
+  it('does not hold up other work: whatever is due goes before mail', async () => {
+    await queue();
+    const [other] = await db.insert(jobs).values({ type: 'system.ping' }).returning();
+    const order: string[] = [];
+    const handler = (type: string) => ({ type, run: async () => void order.push(type) });
+    const worker = new JobWorker({ db, handlers: [handler('email.send'), handler('system.ping')] });
+    await worker.runOnce();
+    expect(order).toEqual([other!.type]);
+  });
+});
+
+describe('a mail whose link runs out', () => {
+  it('is sent as long as the link works, and not after that', async () => {
+    const good = await queue({ until: inHours(1) });
+    const late = await queue({ until: inHours(-1) });
+    await db.update(emailOutbox).set({ error: down().message }).where(eq(emailOutbox.id, late));
+    const sent = server();
+    await work();
+    expect(sent.map((m) => m.id)).toEqual([good]);
+    const row = await mailRow(late);
+    expect(row).toMatchObject({ status: 'failed', refused: false, sentAt: null });
+    // Why it is not sent, and why it had to wait
+    expect(row.error).toContain('期限');
+    expect(row.error).toContain(down().message);
+    expect(await jobRow(late)).toMatchObject({
+      status: 'failed',
+      lastError: { code: 'mail_expired' },
+    });
+  });
+
+  it('says until when it is any good: passwords, addresses, invitations and codes', async () => {
+    const untilOf = async (to: string, kind: string) => {
+      const [mail] = await db
+        .select()
+        .from(emailOutbox)
+        .where(and(eq(emailOutbox.toAddress, to), eq(emailOutbox.kind, kind)))
+        .orderBy(desc(emailOutbox.createdAt))
+        .limit(1);
+      return new Date(String((await jobRow(mail!.id)).payload.until));
+    };
+    const tokenEnd = async (userId: string, kind: 'password_reset' | 'email_verify') => {
+      const [token] = await db
+        .select()
+        .from(authTokens)
+        .where(and(eq(authTokens.userId, userId), eq(authTokens.kind, kind)))
+        .orderBy(desc(authTokens.expiresAt))
+        .limit(1);
+      return token!.expiresAt;
+    };
+
+    const { ctx, user } = await createOwner(db, { verified: false });
+    expect(await untilOf(user.email, 'email_verify')).toEqual(
+      await tokenEnd(user.id, 'email_verify'),
+    );
+    await resendEmailVerification(db, user.id);
+    expect(await untilOf(user.email, 'email_verify')).toEqual(
+      await tokenEnd(user.id, 'email_verify'),
+    );
+    await requestPasswordReset(db, user.email);
+    expect(await untilOf(user.email, 'password_reset')).toEqual(
+      await tokenEnd(user.id, 'password_reset'),
+    );
+
+    const guest = uniqueEmail('guest');
+    const { invitation } = await inviteMember(ctx, { email: guest, role: 'editor' });
+    const [invited] = await withSystem(db, (tx) =>
+      tx.select().from(invitations).where(eq(invitations.id, invitation.id)),
+    );
+    expect(await untilOf(guest, 'invitation')).toEqual(invited!.expiresAt);
+
+    const { site } = await createSite(ctx, { name: 'Kiln' });
+    const share = await createShare(ctx, site.id, { label: 'Review', emails: [guest] });
+    await requestShareCode(db, share.url.split('/').at(-1)!, { email: guest });
+    const [code] = await withSystem(db, (tx) =>
+      tx.select().from(previewShareCodes).where(eq(previewShareCodes.email, guest)),
+    );
+    expect(await untilOf(guest, 'share_code')).toEqual(code!.expiresAt);
+  });
+});
+
+describe('mail that has not gone out', () => {
+  it('is sent again when somebody asks for it, with all its attempts', async () => {
+    const id = await givenUp({ until: inHours(1) });
+    expect(await sendAgain(db, id)).toEqual({ [id]: 'queued' });
+    expect(await mailRow(id)).toMatchObject({ status: 'pending', error: null, refused: false });
+    expect(await jobRow(id)).toMatchObject({
+      status: 'queued',
+      attempts: 0,
+      finishedAt: null,
+      lastError: null,
+    });
+    const [audit] = await withSystem(db, (tx) =>
+      tx.select().from(auditEvents).where(eq(auditEvents.targetId, id)),
+    );
+    expect(audit).toMatchObject({
+      orgId: null,
+      actorUserId: null,
+      action: 'platform.mail_retry',
+      data: { via: 'admin-cli', mails: 1 },
+    });
+
+    const sent = server();
+    await work();
+    expect(sent).toHaveLength(1);
+    // Nothing is sent twice
+    expect(await sendAgain(db, id)).toEqual({ [id]: 'sent' });
+    expect(await sendAgain(db, 'all')).toEqual({});
+  });
+
+  it('is left alone when it cannot arrive or is not wanted any more', async () => {
+    const refused = await givenUp({}, refusal('550 5.1.1 User unknown'));
+    const expired = await givenUp({ until: inHours(-1) });
+    // The customer sent this one again from the inbox, or deleted the message
+    const replaced = await givenUp({ kind: 'form_notify' });
+    const wanted = await givenUp();
+    const waiting = await queue();
+    // Its record is gone, and with it the end of its link
+    const forgotten = await givenUp();
+    await db.delete(jobs).where(itsJob(forgotten));
+
+    expect(await sendAgain(db, waiting)).toEqual({ [waiting]: 'waiting' });
+    for (const id of [expired, replaced, forgotten]) {
+      const state = id === expired ? 'expired' : 'replaced';
+      expect(await sendAgain(db, id)).toEqual({ [id]: state });
+    }
+    for (const id of [randomUUID(), 'not-an-id', '']) expect(await sendAgain(db, id)).toEqual({});
+
+    expect(await sendAgain(db, 'all')).toEqual({
+      [refused]: 'refused',
+      [expired]: 'expired',
+      [replaced]: 'replaced',
+      [wanted]: 'queued',
+      [forgotten]: 'replaced',
+    });
+    for (const id of [refused, expired, replaced, forgotten])
+      expect((await mailRow(id)).status).toBe('failed');
+    // Who names a mail knows that the address is right
+    expect(await sendAgain(db, refused)).toEqual({ [refused]: 'queued' });
+  });
+
+  it('includes the messages of forms that still wait for their mail', async () => {
+    const { ctx } = await createOwner(db);
+    const { site } = await createSite(ctx, { name: 'Kiln' });
+    const id = await givenUp({ kind: 'form_notify' });
+    const about = { orgId: ctx.orgId, siteId: site.id };
+    await withSystem(db, async (tx) => {
+      const [message] = await tx
+        .insert(formSubmissions)
+        .values({
+          ...about,
+          sectionId: 'sec_form000001',
+          pageSlug: '',
+          purpose: 'inquiry',
+          formHeading: 'Contact',
+          fields: [],
+          dedupeKey: randomUUID(),
+        })
+        .returning();
+      await tx.insert(formDeliveries).values({
+        ...about,
+        submissionId: message!.id,
+        channel: 'notify_email',
+        target: 'owner@example.test',
+        status: 'sent',
+        outboxId: id,
+      });
+    });
+    expect(await sendAgain(db, 'all')).toEqual({ [id]: 'queued' });
+  });
+
+  it('counts as stuck after a quarter of an hour', async () => {
+    const stuck = () => withSystem(db, stuckMail);
+    const ids = [await queue(), await queue(), await queue()];
+    expect(await stuck()).toBeNull();
+    const since = inHours(-3);
+    await db.update(jobs).set({ createdAt: since }).where(itsJob(ids[0]!));
+    await db
+      .update(jobs)
+      .set({ createdAt: inHours(-0.3) })
+      .where(itsJob(ids[1]!));
+    expect(await stuck()).toEqual({ waiting: 2, since });
+    server();
+    await work();
+    expect(await stuck()).toBeNull();
+  });
+});
+
+describe('mail list / mail retry', () => {
+  const run = (...argv: string[]) => runAdminCommand(db, argv);
+
+  it('shows what waits and what was given up: kind, since when and why, but not the whole address', async () => {
+    expect(await run('mail', 'list')).toEqual({
+      code: 0,
+      message: '待っているメールも、送れなかったメールもありません',
+    });
+    const to = 'taro.yamada@example.co.jp';
+    const wrong = await givenUp({ to, kind: 'share_code' }, refusal(`550 5.1.1 <${to}>: Unknown`));
+    const late = await givenUp({ to, kind: 'password_reset', until: inHours(-1) });
+    const lost = await givenUp(
+      { to, kind: 'other.kind' },
+      () => new Error('Greeting\nnever  seen'),
+    );
+    const waiting = await queue({ to, kind: 'invitation' });
+    server(down);
+    await work();
+    await db
+      .update(emailOutbox)
+      .set({ createdAt: new Date('2026-12-28T01:32:00Z') })
+      .where(eq(emailOutbox.id, waiting));
+    server();
+    await queue({ to });
+    await work();
+
+    const out = await run('mail', 'list');
+    expect(out.code).toBe(0);
+    const lineOf = (id: string) => out.message.split('\n').find((l) => l.includes(id));
+    expect(out.message).toContain('待っているメール：1通、送れなかったメール：3通');
+    for (const part of ['待機中', '招待', '2026/12/28 10:32', 't…@example.co.jp', 'ECONNREFUSED'])
+      expect(lineOf(waiting)).toContain(part);
+    // One line each, whatever the server said
+    expect(lineOf(lost)).toContain('Greeting never seen');
+    expect(lineOf(lost)).toContain('other.kind');
+    expect(lineOf(late)).toMatch(/期限切れ.*パスワードの再設定/);
+    expect(lineOf(wrong)).toMatch(/宛先が受け付けない.*確認コード.*<t…@example\.co\.jp>/);
+    expect(out.message).not.toContain('taro');
+    expect(out.message).toContain('mail retry');
+  });
+
+  it('shows the newest, and says how many more there are', async () => {
+    for (let i = 0; i < 52; i++) await queue();
+    const out = await run('mail', 'list');
+    expect(out.message.split('\n').filter((l) => l.includes('  待機中  '))).toHaveLength(50);
+    expect(out.message).toContain('ほか 2通');
+    expect((await unsentMail(db, 1)).mails).toHaveLength(1);
+  });
+
+  it('sends one again, or everything that can still arrive, and says what it left', async () => {
+    const lost = await givenUp();
+    expect(await run('mail', 'retry', lost)).toMatchObject({
+      code: 0,
+      message: expect.stringContaining('送信待ちに戻しました'),
+    });
+    expect(await run('mail', 'retry', lost)).toMatchObject({
+      code: 0,
+      message: expect.stringContaining('自動で送り直します'),
+    });
+    server();
+    await work();
+
+    const late = await givenUp({ until: inHours(-1) });
+    const wrong = await givenUp({}, refusal('550 5.1.1 User unknown'));
+    const more = [await givenUp(), await givenUp()];
+    const all = await run('mail', 'retry', 'all');
+    expect(all.code).toBe(0);
+    for (const part of ['2通を送信待ちに戻しました', '期限切れ 1通', '宛先が受け付けない 1通'])
+      expect(all.message).toContain(part);
+    for (const id of more) expect((await mailRow(id)).status).toBe('pending');
+    for (const id of [late, wrong]) expect((await mailRow(id)).status).toBe('failed');
+
+    expect(await run('mail', 'retry', late)).toMatchObject({
+      code: 1,
+      message: expect.stringContaining('期限'),
+    });
+    expect((await run('mail', 'retry', wrong)).code).toBe(0);
+    expect(await run('mail', 'retry', 'all')).toMatchObject({
+      code: 0,
+      message: expect.stringContaining('送り直せるメールはありません'),
+    });
+  });
+
+  it('says so when there is no such mail or command', async () => {
+    const id = randomUUID();
+    expect(await run('mail', 'retry', id)).toEqual({
+      code: 1,
+      message: `メール ${id} が見つかりません。IDは mail list で確かめられます`,
+    });
+    for (const wrong of [['mail'], ['mail', 'retry'], ['mail', 'delete', id]])
+      expect(await run(...wrong)).toMatchObject({
+        code: 2,
+        message: expect.stringContaining('mail retry <ID|all>'),
+      });
+  });
+});

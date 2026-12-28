@@ -700,6 +700,7 @@ export function createExportHandler(
             await queueEmail(tx, {
               to: to.email,
               kind: 'org.export.ready',
+              until: expiresAt,
               ...memberMail('org.export.ready', to, org.name, {
                 org: org.name,
                 files: parts.length,
