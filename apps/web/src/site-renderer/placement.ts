@@ -54,11 +54,24 @@ export function placement(scene: Scene, sections: Section[]): ScenePlace {
   const { desktop, mobile } = scene.display;
   if (sections.length === 0) return 'top';
   if (desktop === 'story' && storyLength(scene, sections) > 0) return 'story';
+  // Behind one section it could only show its first step. In a box of its own it has room for the words of all of them
+  // and for the buttons between them
+  if (scene.preset === 'scroll_explainer' && desktop !== 'story') return 'after';
   if (desktop === 'backdrop' || desktop === 'story' || mobile === 'backdrop') return 'backdrop';
-  if (
-    scene.preset === 'scroll_explainer' ||
-    (scene.preset === 'spatial_exhibit' && desktop !== 'split')
-  )
-    return 'after';
+  if (scene.preset === 'spatial_exhibit' && desktop !== 'split') return 'after';
   return desktop === 'split' ? 'split' : 'top';
+}
+
+/**
+ * Where a wide screen has the 3D that only phones have behind the text. The document is the one for phones, and site.css
+ * puts the 3D there. Undefined if a wide screen has it behind the text too.
+ */
+export function widePlace(
+  scene: Scene,
+  sections: Section[],
+): 'top' | 'split' | 'after' | undefined {
+  const { desktop, mobile } = scene.display;
+  if (mobile !== 'backdrop' || placement(scene, sections) !== 'backdrop') return undefined;
+  const place = placement({ ...scene, display: { desktop, mobile: 'banner' } }, sections);
+  return place === 'backdrop' || place === 'story' ? undefined : place;
 }

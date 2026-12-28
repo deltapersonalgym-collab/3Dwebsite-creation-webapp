@@ -217,6 +217,7 @@ export const inspector = defineMessages({
       },
       phone: {
         banner: '文章の上',
+        below: '文章の下',
         backdrop: '文章の背景',
         poster: '静止画だけ',
       },
@@ -534,6 +535,7 @@ export const inspector = defineMessages({
       },
       phone: {
         banner: 'Above the text',
+        below: 'Below the text',
         backdrop: 'Behind the text',
         poster: 'Still image only',
       },
@@ -849,6 +851,7 @@ export const inspector = defineMessages({
       },
       phone: {
         banner: '글 위',
+        below: '글 아래',
         backdrop: '글의 배경',
         poster: '정지 이미지만',
       },

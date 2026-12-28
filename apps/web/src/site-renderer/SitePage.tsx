@@ -11,7 +11,7 @@ import {
 } from './fonts';
 import { actionHref } from './links';
 import { unbroken } from './measure';
-import { placement, roomSides, storyLength } from './placement';
+import { placement, roomSides, storyLength, widePlace } from './placement';
 import { assetKey, objectAssets } from './scene/assets';
 import { composeShifts } from './scene/compose';
 import { Poster } from './scene/Poster';
@@ -561,14 +561,19 @@ const screens = (n: number | undefined) =>
   n === undefined ? undefined : `calc(${n} * var(--site-vh, 1svh))`;
 
 /** Colors for text on a background other than the page's. */
-function tone(ctx: RenderContext, background: string, color?: string): Record<string, string> {
+function tone(
+  ctx: RenderContext,
+  background: string,
+  color?: string,
+  name: 'site' | 'over' = 'site',
+): Record<string, string> {
   const c = ctx.doc.theme.colors;
   const text = color ?? readableOn(background, c.text);
   return {
-    '--site-text': text,
-    '--site-muted':
+    [`--${name}-text`]: text,
+    [`--${name}-muted`]:
       text === c.text ? c.mutedText : `color-mix(in srgb, ${text} 74%, ${background})`,
-    '--site-bg': background,
+    [`--${name}-bg`]: background,
   };
 }
 
@@ -863,14 +868,18 @@ export function SitePage({ ctx }: SitePageProps) {
   const scene = page.scene;
   const place = scene ? placement(scene, page.sections) : null;
   const lead = place === 'story' ? storyLength(scene!, page.sections) : place ? 1 : 0;
-  // Text over the 3D takes a color that reads on the scene's own background
-  const over =
+  const wide = scene && widePlace(scene, page.sections);
+  const ground =
     scene && (place === 'backdrop' || place === 'story')
-      ? tone(
-          ctx,
-          scene.background.transparent ? doc.theme.colors.background : scene.background.color,
-        )
+      ? scene.background.transparent
+        ? doc.theme.colors.background
+        : scene.background.color
       : undefined;
+  // Text over the 3D takes a color that reads on the scene's own background
+  const over = ground && tone(ctx, ground);
+  // Where only one kind of screen has text over the 3D, site.css gives it these colors. The other one keeps the page's
+  const only = wide ? 'phone' : ground && scene?.display.mobile !== 'backdrop' ? 'wide' : undefined;
+  const held = only && ground && tone(ctx, ground, undefined, 'over');
 
   // Inside another page (studio, template, thumbnail) that page has the landmark and the way to it
   const inside = ctx.editing || ctx.framed || ctx.thumbnail || ctx.bare;
@@ -878,7 +887,7 @@ export function SitePage({ ctx }: SitePageProps) {
   // arranged there as on a phone
   const rooms = scene ? roomSides(scene, page.sections) : {};
   const upright =
-    (inside && !ctx.whole) || scene?.display.mobile !== 'backdrop'
+    (inside && !ctx.whole) || scene?.display.mobile !== 'backdrop' || wide
       ? undefined
       : place === 'story'
         ? ''
@@ -904,6 +913,13 @@ export function SitePage({ ctx }: SitePageProps) {
       ? {}
       : { '--site-mobile-order': section.layout.mobile.order }) as CSSProperties;
 
+  // The words of an explainer stand beside its 3D, on the same background. They have the color of the page as long as
+  // that can be read there
+  const { text } = doc.theme.colors;
+  const words = (scene?.preset === 'scroll_explainer' &&
+    !scene.background.transparent &&
+    readableOn(scene.background.color, text) !== text &&
+    tone(ctx, scene.background.color)) as CSSProperties | false;
   const [first, rest] = [page.sections.slice(0, lead), page.sections.slice(lead)];
   let head: ReactNode = first.map(render);
   if (scene && place === 'split')
@@ -917,7 +933,7 @@ export function SitePage({ ctx }: SitePageProps) {
     head = (
       <Fragment>
         {first.map(render)}
-        <div className="site-scene-after" style={order(first[0]!)}>
+        <div className="site-scene-after" style={{ ...words, ...order(first[0]!) }}>
           <SceneSlot scene={scene} ctx={ctx} />
         </div>
       </Fragment>
@@ -928,12 +944,14 @@ export function SitePage({ ctx }: SitePageProps) {
         className={place === 'story' ? 'site-story' : 'site-stage'}
         data-desktop={scene.display.desktop}
         data-mobile={scene.display.mobile}
+        data-wide={wide}
+        data-over={only}
         data-room={rooms.phone}
         data-room-wide={rooms.wide}
         data-upright={upright}
         style={
           {
-            ...over,
+            ...((held ?? over) as object),
             ...order(first[0]!),
             '--scene-h': screens(first[0]!.style?.minHeight ?? scene.display.height ?? 100),
             '--scene-h-m': screens(
@@ -949,6 +967,7 @@ export function SitePage({ ctx }: SitePageProps) {
           <SceneSlot
             scene={scene}
             ctx={ctx}
+            split={wide === 'split'}
             layout={place}
             front={first}
             upright={upright !== undefined}
@@ -965,7 +984,7 @@ export function SitePage({ ctx }: SitePageProps) {
       style={themeStyle(ctx)}
       data-page-id={page.id}
       data-scene-layout={place === 'after' ? scene!.preset : (place ?? undefined)}
-      data-header={over ? 'over' : undefined}
+      data-header={ground && !wide ? 'over' : undefined}
       lang={langOf(ctx)}
     >
       {!inside && (
@@ -974,7 +993,11 @@ export function SitePage({ ctx }: SitePageProps) {
         </a>
       )}
       {!ctx.bare && (
-        <div className="site-top" style={over as CSSProperties | undefined}>
+        <div
+          className="site-top"
+          data-over={wide && 'phone'}
+          style={(wide ? held : over) as CSSProperties | undefined}
+        >
           <SiteHeader ctx={ctx} />
         </div>
       )}

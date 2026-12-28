@@ -222,6 +222,77 @@ test('3系統の演出を操作でき、文字・CTAが重ならず横にはみ�
   await expect(page).toHaveURL(new RegExp(`${base}/r1$`));
 });
 
+test('the 3D stands where it was put, on computers and on phones', async ({
+  page,
+  context,
+}, testInfo) => {
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, 'Placement');
+  const narrow = testInfo.project.name === 'mobile-390';
+  // The kind, its places in the document, and where a computer and a phone have it from the heading
+  const cases = [
+    ['product_turntable', 'split', 'backdrop', 'beside', 'behind'],
+    ['product_turntable', 'banner', 'backdrop', 'above', 'behind'],
+    ['product_turntable', 'backdrop', 'banner', 'behind', 'above'],
+    ['spatial_exhibit', 'banner', 'backdrop', 'below', 'behind'],
+    ['scroll_explainer', 'backdrop', 'backdrop', 'below', 'below'],
+  ] as const;
+  const pages = cases.map(([kind, desktop, mobile], i) => ({
+    ...createPage({ title: `Place ${i + 1}`, slug: `place-${i + 1}`, kind: 'custom' }),
+    scene: { ...createScene(kind, `Place ${i + 1}`), display: { desktop, mobile } },
+  }));
+  await site.edit(pages.map((p) => ({ op: 'add_page', page: p })));
+  for (const [i, [kind, desktop, mobile, wide, phone]] of cases.entries()) {
+    await page.goto(`/preview/${fx.org.slug}/${site.siteId}/place-${i + 1}`);
+    await ready(page);
+    const s = (await sceneEl(page).locator('.site-scene__viewport').boundingBox())!;
+    const h = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    const place =
+      s.y + s.height <= h.y + 1
+        ? 'above'
+        : s.y >= h.y + h.height - 1
+          ? 'below'
+          : s.x >= h.x + h.width - 1
+            ? 'beside'
+            : 'behind';
+    expect([kind, desktop, mobile, place]).toEqual([kind, desktop, mobile, narrow ? phone : wide]);
+    await expectNoHorizontalOverflow(page);
+  }
+  // The last one explains: its words and buttons are there, and it goes on with the page
+  await expect(page.getByRole('button', { name: '次へ' })).toBeVisible();
+  const steps = page.locator('.site-scene__steps li');
+  await expect(steps).toHaveCount(3);
+  await steps.nth(2).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect(sceneEl(page)).toHaveAttribute('data-step', '2');
+});
+
+test('the studio makes a scene of a template explain, and moves it for computers and phones', async ({
+  page,
+  context,
+}) => {
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, 'Template', { template: 'launch' });
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  await studio.device('PC');
+  const form = await studio.sceneForm();
+  const { number } = (await site.draft()).revision;
+  await form.getByLabel('PCでの置き方').selectOption({ label: '文章の横' });
+  await studio.revision(number + 1);
+  const home = (await site.draft()).document.pages[0] as unknown as SitePageDef;
+  expect(home.scene!.display).toEqual({ desktop: 'split', mobile: 'banner' });
+  const preview = page.getByTestId('preview');
+  await expect(preview.locator('.site-split')).toHaveCount(1);
+
+  await form.getByLabel('見せ方').selectOption({ label: 'スクロールで説明する' });
+  await studio.revision(number + 2);
+  await expect(preview.locator('.site-scene__steps li')).toHaveCount(3);
+  await expect(form.getByLabel('PCでの置き方').locator('option')).toHaveText([
+    '全幅で下に',
+    'スクロール中は固定',
+  ]);
+});
+
 test('動きを減らす設定では静止表示になり、主要な操作は使える', async ({ page, context }) => {
   await login(context);
   await page.emulateMedia({ reducedMotion: 'reduce' });
