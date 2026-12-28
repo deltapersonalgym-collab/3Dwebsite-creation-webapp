@@ -208,13 +208,8 @@ async function consumeAuthToken(tx: Tx, token: string, kind: 'password_reset' | 
   return row ?? null;
 }
 
-/** Stores a new password. Reset links that were sent before, and logins that are half done, stop working */
-async function storePassword(tx: Tx, userId: string, passwordHash: string): Promise<User> {
-  const [user] = await tx
-    .update(users)
-    .set({ passwordHash, updatedAt: new Date() })
-    .where(eq(users.id, userId))
-    .returning();
+/** Reset links that were sent before, and logins that are half done, stop working */
+export async function closeWaysIn(tx: Tx, userId: string): Promise<void> {
   await tx
     .update(authTokens)
     .set({ usedAt: new Date() })
@@ -226,6 +221,15 @@ async function storePassword(tx: Tx, userId: string, passwordHash: string): Prom
       ),
     );
   await tx.delete(loginChallenges).where(eq(loginChallenges.userId, userId));
+}
+
+async function storePassword(tx: Tx, userId: string, passwordHash: string): Promise<User> {
+  const [user] = await tx
+    .update(users)
+    .set({ passwordHash, updatedAt: new Date() })
+    .where(eq(users.id, userId))
+    .returning();
+  await closeWaysIn(tx, userId);
   return user!;
 }
 

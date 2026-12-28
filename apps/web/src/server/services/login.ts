@@ -75,14 +75,15 @@ export async function logIn(db: Database, a: LoginAttempt): Promise<LoginStep> {
   if (!user) throw invalidCredentials();
   const needsCode = !!(await twoFactorStatus(db, user.id)).enabledAt;
   return db.transaction(async (tx) => {
-    // Checking a password takes a while. If it was changed in the meantime, the logins made with the old one have
-    // been ended already, and this one must not be added after them. The lock makes a change that starts now wait
+    // Checking a password takes a while. If it was changed in the meantime, or the account was stopped, the logins made
+    // with it have been ended already, and this one must not be added after them. The lock makes a change that starts
+    // now wait
     const [now] = await tx
-      .select({ passwordHash: users.passwordHash })
+      .select({ passwordHash: users.passwordHash, disabledAt: users.disabledAt })
       .from(users)
       .where(eq(users.id, user.id))
       .for('share');
-    if (now?.passwordHash !== user.passwordHash) throw invalidCredentials();
+    if (now?.passwordHash !== user.passwordHash || now.disabledAt) throw invalidCredentials();
     if (!needsCode) return { user, session: await createSession(tx, user.id, a.userAgent) };
     const token = randomToken();
     const expiresAt = new Date(Date.now() + CHALLENGE_MS);

@@ -1,13 +1,17 @@
 /**
- * Stopping a site (terms of use, 「利用の停止」). An operator does it in /ops or on the command line, and only an
- * operator can undo it: nothing that the customer does lifts a stop.
+ * Stopping a site or an account (terms of use, 「利用の停止」). An operator does it in /ops or on the command line, and
+ * only an operator can undo it: nothing that the customer does lifts a stop.
  *
  * A stopped site is closed to visitors: all its addresses answer 410 (publish/serve.ts), shared drafts do not open, and
  * nothing new of it goes online (`assertNotStopped`). Its people keep their work: they edit, export and delete as before.
  * They read the reason in a mail and on the screens.
+ *
+ * A stopped account cannot log in, and nothing goes on in its name (`resolveOrgContext`). Its organizations stay as they
+ * are, with sites that are online: they belong to the other members too. Closing those is a second decision.
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { inLanguage } from '@/lib/public-pages';
 import { loadEntitlements } from '../billing/entitlements';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
@@ -16,16 +20,19 @@ import {
   organizations,
   siteDomains,
   sitePublications,
+  sessions,
   sites,
   users,
   type Site,
+  type User,
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { AppError } from '../errors';
 import { requestJobCancel } from '../jobs/queue';
 import { queueEmail } from '../mail';
-import { memberMail } from '../mail/members';
+import { languageOf, memberMail } from '../mail/members';
 import { hostOfAddress, subdomainOf } from '../publish/hosts';
+import { closeWaysIn } from './accounts';
 import { recordAudit } from './audit';
 import { holdOrg, lockSite } from './context';
 import { sitePublicOrigin } from './domains';
@@ -191,5 +198,101 @@ export async function resumeSite(by: StoppedBy, which: string): Promise<SiteStop
         }),
       });
     return out;
+  });
+}
+
+export interface AccountStop {
+  user: { id: string; email: string; name: string };
+  /** false: it was that way already, and nobody was told again */
+  changed: boolean;
+}
+
+/** @param which the mail address of the person, or the id of the account */
+async function holdAccount(tx: Tx, which: string): Promise<User> {
+  const [user] = await tx
+    .select()
+    .from(users)
+    .where(isUuid(which) ? eq(users.id, which) : eq(users.email, which.trim().toLowerCase()))
+    .for('update');
+  if (!user) throw new AppError(404, 'not_found', `「${which}」のアカウントが見つかりません`);
+  return user;
+}
+
+const personOf = ({ id, email, displayName }: User) => ({ id, email, name: displayName });
+
+/** Ends every login too. Those do not come back with `enableAccount`: somebody else may have had one */
+export async function disableAccount(
+  by: StoppedBy,
+  which: string,
+  rawReason: unknown,
+): Promise<AccountStop> {
+  const reason = Reason.parse(rawReason);
+  return withSystem(by.db, async (tx) => {
+    const user = await holdAccount(tx, which);
+    if (user.platformRole === 'operator')
+      throw new AppError(
+        409,
+        'account_is_operator',
+        `${user.email} は運営者です。先に「operator revoke ${user.email}」で運営者から外してください`,
+      );
+    const changed = !user.disabledAt || user.disabledReason !== reason;
+    if (!changed) return { user: personOf(user), changed };
+    const now = new Date();
+    await tx
+      .update(users)
+      .set({ disabledAt: user.disabledAt ?? now, disabledReason: reason, updatedAt: now })
+      .where(eq(users.id, user.id));
+    // The sessions come last: a login that is being finished right now has become one by then
+    await closeWaysIn(tx, user.id);
+    await tx.delete(sessions).where(eq(sessions.userId, user.id));
+    await recordAudit(tx, {
+      orgId: null,
+      actorUserId: by.user?.id ?? null,
+      action: 'account.disable',
+      targetType: 'user',
+      targetId: user.id,
+      data: { via: by.user ? 'ops' : 'admin-cli', reason },
+    });
+    const to = { name: user.displayName, uiLocale: user.uiLocale };
+    await queueEmail(tx, {
+      to: user.email,
+      kind: 'account.disabled',
+      ...memberMail('account.disabled', to, null, {
+        reason,
+        url: appUrl(inLanguage(languageOf(to), '/legal')),
+      }),
+    });
+    return { user: personOf(user), changed };
+  });
+}
+
+export async function enableAccount(by: StoppedBy, which: string): Promise<AccountStop> {
+  return withSystem(by.db, async (tx) => {
+    const user = await holdAccount(tx, which);
+    if (!user.disabledAt) return { user: personOf(user), changed: false };
+    await tx
+      .update(users)
+      .set({ disabledAt: null, disabledReason: null, updatedAt: new Date() })
+      .where(eq(users.id, user.id));
+    await recordAudit(tx, {
+      orgId: null,
+      actorUserId: by.user?.id ?? null,
+      action: 'account.enable',
+      targetType: 'user',
+      targetId: user.id,
+      data: {
+        via: by.user ? 'ops' : 'admin-cli',
+        reason: user.disabledReason,
+        since: user.disabledAt.toISOString(),
+      },
+    });
+    await queueEmail(tx, {
+      to: user.email,
+      kind: 'account.enabled',
+      ...memberMail('account.enabled', { name: user.displayName, uiLocale: user.uiLocale }, null, {
+        url: appUrl('/login'),
+      }),
+    });
+    return { user: personOf(user), changed: true };
   });
 }

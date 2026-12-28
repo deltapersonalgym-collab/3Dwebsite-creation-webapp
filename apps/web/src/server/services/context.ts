@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { can, type Permission } from '../authz';
 import { growthBlockedError, loadEntitlements } from '../billing/entitlements';
 import type { Database } from '../db/client';
@@ -6,6 +6,7 @@ import {
   memberships,
   organizations,
   sites,
+  users,
   userTwoFactor,
   type MemberRole,
   type Organization,
@@ -52,7 +53,8 @@ export const READ_ONLY_BLOCKED: ReadonlySet<Permission> = new Set<Permission>([
 /**
  * 組織への所属を確認する。所属していなければ組織の存在を明かさず 404。
  * For somebody who is at the screen, use openOrg() instead: this function also serves background jobs, which finish
- * what a member started and therefore only report `twoFactorMissing`.
+ * what a member started and therefore only report `twoFactorMissing`. Nothing goes on in the name of a member whose
+ * account the operator has stopped.
  */
 export async function resolveOrgContext(
   db: Database,
@@ -70,8 +72,11 @@ export async function resolveOrgContext(
       })
       .from(memberships)
       .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+      .innerJoin(users, eq(users.id, memberships.userId))
       .leftJoin(userTwoFactor, eq(userTwoFactor.userId, memberships.userId))
-      .where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)));
+      .where(
+        and(eq(memberships.orgId, orgId), eq(memberships.userId, userId), isNull(users.disabledAt)),
+      );
     if (!m) return { m, blocked: null };
     // 契約を管理しない配備でも、組織の削除の予定中は閲覧のみにする（M09）
     const e = await loadEntitlements(tx, orgId);

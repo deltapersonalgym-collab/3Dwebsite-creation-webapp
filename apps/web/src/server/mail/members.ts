@@ -285,6 +285,58 @@ const MAILS = {
     }),
   }),
 
+  /** The person cannot log in, so `url` is a page that is open to everybody */
+  'account.disabled': define<{ reason: string; url: string }>({
+    ja: (m) => ({
+      subject: `${PRODUCT_NAME}のアカウントを停止しました`,
+      text: [
+        'このメールアドレスのアカウントを停止しました。停止している間は、ログインできません。',
+        `理由：\n${m.reason}`,
+        '参加している組織とサイトのデータは残っています。',
+        `理由に心当たりがないとき、または改めたときは、次のページにある連絡先へ知らせてください。内容を確かめて、問題がなければ停止を解除します。\n${m.url}`,
+      ],
+    }),
+    en: (m) => ({
+      subject: `Your ${PRODUCT_NAME} account was stopped`,
+      text: [
+        'We have stopped the account with this email address. You cannot log in until the stop is lifted.',
+        `Reason:\n${m.reason}`,
+        'The data of your organizations and sites is still there.',
+        `When you have put it right, or if the reason does not apply, contact us at the address on the page below. We will look at it and lift the stop if everything is in order.\n${m.url}`,
+      ],
+    }),
+    ko: (m) => ({
+      subject: `${PRODUCT_NAME} 계정을 중지했습니다`,
+      text: [
+        '이 이메일 주소의 계정을 중지했습니다. 중지된 동안에는 로그인할 수 없습니다.',
+        `사유:\n${m.reason}`,
+        '참여 중인 조직과 사이트의 데이터는 그대로 있습니다.',
+        `사유에 짐작 가는 일이 없거나 바로잡았다면 아래 페이지에 있는 연락처로 알려 주세요. 내용을 확인한 뒤 문제가 없으면 중지를 해제합니다.\n${m.url}`,
+      ],
+    }),
+  }),
+
+  'account.enabled': define<{ url: string }>({
+    ja: (m) => ({
+      subject: `${PRODUCT_NAME}のアカウントをまた使えます`,
+      text: [
+        `アカウントの停止を解除しました。これまでのメールアドレスとパスワードでログインできます。\n${m.url}`,
+      ],
+    }),
+    en: (m) => ({
+      subject: `You can use your ${PRODUCT_NAME} account again`,
+      text: [
+        `We have lifted the stop of your account. Log in with the same email address and password as before.\n${m.url}`,
+      ],
+    }),
+    ko: (m) => ({
+      subject: `${PRODUCT_NAME} 계정을 다시 사용할 수 있습니다`,
+      text: [
+        `계정 중지를 해제했습니다. 기존 이메일 주소와 비밀번호로 로그인할 수 있습니다.\n${m.url}`,
+      ],
+    }),
+  }),
+
   'support.replied': define<{ about: string; answer: string; url: string }>({
     ja: (m) => ({
       subject: `お問い合わせに返信しました：${m.about}`,
@@ -572,15 +624,14 @@ type Facts<K extends Kind> = Parameters<(typeof MAILS)[K]['ja']>[0];
 export function memberMail<K extends Kind>(
   kind: K,
   to: Reader,
-  org: string,
+  /** The organization that it is about. null: the account itself */
+  org: string | null,
   facts: Facts<K>,
 ): MailText {
   const locale = languageOf(to);
   const { subject, text } = (MAILS[kind][locale] as unknown as (m: Facts<K>) => Draft)(facts);
-  return {
-    subject: locale === 'ja' ? `【${org}】${subject}` : `[${org}] ${subject}`,
-    text: frame(locale, to.name, text),
-  };
+  const about = org === null ? '' : locale === 'ja' ? `【${org}】` : `[${org}] `;
+  return { subject: about + subject, text: frame(locale, to.name, text) };
 }
 
 const frame = (locale: UiLocale, name: string, text: Paragraphs) =>
