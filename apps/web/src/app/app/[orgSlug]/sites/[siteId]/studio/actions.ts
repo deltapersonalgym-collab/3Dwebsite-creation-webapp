@@ -31,6 +31,7 @@ import {
   duplicateEntryOps,
   duplicatePageOps,
   duplicateSectionOps,
+  firstTarget,
   isOptionalText,
   moveEntryOps,
   removeElementOps,
@@ -154,6 +155,8 @@ export function actionsFor(
   };
   const newSection = (type: BasicSectionType, variant?: SectionVariant): Section => {
     const section = createSection(type, defaultLang(now()));
+    // It comes with a sample address, which would go online with the page
+    if (section.type === 'cta') section.props.primary.action = firstTarget(now(), pageNow());
     return variant ? { ...section, style: { variant } } : section;
   };
   const setPhone = (sectionId: string, patch: { order?: number; hidden?: boolean }) => {

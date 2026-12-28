@@ -305,6 +305,20 @@ test('deleting a page that buttons lead to: the studio says what became of them,
   await studio.saved();
 });
 
+test('a new call to action leads to the page for enquiries, not to a sample address', async ({
+  page,
+}) => {
+  await page.goto('/try?template=corporate');
+  const studio = new Studio(page);
+  await studio.ready();
+  await studio.addSection('行動の呼びかけ', '縦に積む');
+  const button = (await studio.open('設定')).getByRole('group', { name: 'メインのボタン' });
+  await expect(button.getByLabel('リンク先', { exact: true })).toHaveValue('page');
+  await expect(button.getByLabel('ページ', { exact: true }).locator('option:checked')).toHaveText(
+    'お問い合わせ',
+  );
+});
+
 test('the keyboard gets into every menu of the studio, and back out to where it was', async ({
   page,
 }, testInfo) => {

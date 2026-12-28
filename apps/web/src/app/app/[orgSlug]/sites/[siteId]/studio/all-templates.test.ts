@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import { SITE_LANGS, type SiteDocument, type SiteLang } from '@mirai/site-schema';
+import { describe, expect, it, vi } from 'vitest';
+import { SITE_LANGS, type Cta, type SiteDocument, type SiteLang } from '@mirai/site-schema';
 import { messagesFor } from '@/i18n/messages';
 import { createTranslator } from '@/i18n/t';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
 import { actionsFor } from './actions';
 import type { Notice } from './context';
 import { EditorStore, type EditorApi } from './store';
+
+// Actions scroll to what they made
+vi.stubGlobal('requestAnimationFrame', () => 0);
 
 /** What people do first with a template has to work, in every template and every language. */
 const SITES = TEMPLATE_KEYS.flatMap((key) =>
@@ -87,6 +90,23 @@ describe.each(SITES)('$site', ({ doc }) => {
       expect(s.now()).toEqual(doc);
     }
     expect(kept).toEqual([]);
+  });
+});
+
+describe.each(SITES)('a new call to action in $site', ({ doc }) => {
+  it('has a button that leads to the enquiries of the site', () => {
+    const contact = doc.pages.find((p) => p.kind === 'contact')!;
+    const form = contact.sections.find((x) => x.type === 'contact_form')!;
+    for (const page of doc.pages) {
+      const s = studio(doc, page.id);
+      s.act.addSection(s.act.newSection('cta'), 0);
+      const added = s.now().pages.find((p) => p.id === page.id)!.sections[0]!;
+      expect((added.props as { primary: Cta }).primary.action).toEqual(
+        page === contact
+          ? { type: 'section', sectionId: form.id }
+          : { type: 'page', pageId: contact.id },
+      );
+    }
   });
 });
 

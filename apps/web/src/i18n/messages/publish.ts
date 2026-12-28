@@ -285,6 +285,8 @@ export const publish = defineMessages({
         'サイトのアイコンに選んだ「{asset}」は、1MBを超えるSVGのため使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、もっと小さいSVGを選んでください',
       icon_svg_parts:
         'サイトのアイコンに選んだ「{asset}」は、文字や画像、ほかのファイルを使っているSVGのため使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、図形だけのSVGを選んでください',
+      link_placeholder:
+        '「{page}」の「{label}」のリンク先が、見本（{value}）のままです。実際のURL・メールアドレス・電話番号に変えてください',
       seo_home_noindex:
         'トップページが「検索結果に出さない」設定です。サイト全体が検索に出にくくなります',
       seo_nav_noindex:
@@ -687,6 +689,8 @@ export const publish = defineMessages({
         'Site icon: “{asset}” cannot be used because the SVG is larger than 1 MB. If you publish now, the icon will be the first letter of the site name. Choose a PNG or a smaller SVG.',
       icon_svg_parts:
         'Site icon: “{asset}” cannot be used because the SVG contains text, images or references to other files. If you publish now, the icon will be the first letter of the site name. Choose a PNG or an SVG made only of shapes.',
+      link_placeholder:
+        '“{label}” on page “{page}” still leads to a sample ({value}). Replace it with your real URL, email address or phone number.',
       seo_home_noindex:
         'The home page is set to “Keep out of search results”. The whole site will be harder to find in search.',
       seo_nav_noindex:
@@ -1084,6 +1088,8 @@ export const publish = defineMessages({
         '사이트 아이콘으로 선택한 “{asset}”은(는) 1MB를 넘는 SVG여서 사용할 수 없습니다. 지금 공개하면 사이트 이름의 첫 글자가 아이콘이 됩니다. PNG나 더 작은 SVG를 선택하세요.',
       icon_svg_parts:
         '사이트 아이콘으로 선택한 “{asset}”은(는) 글자나 이미지, 다른 파일을 사용하는 SVG여서 사용할 수 없습니다. 지금 공개하면 사이트 이름의 첫 글자가 아이콘이 됩니다. PNG나 도형만으로 된 SVG를 선택하세요.',
+      link_placeholder:
+        '“{page}” 페이지의 “{label}”이(가) 아직 예시({value})로 연결됩니다. 실제 URL, 이메일 주소, 전화번호로 바꾸세요.',
       seo_home_noindex:
         '홈 페이지가 “검색 결과에 표시하지 않기”로 설정되어 있습니다. 사이트 전체가 검색에 잘 나오지 않게 됩니다.',
       seo_nav_noindex:
