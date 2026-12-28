@@ -17,9 +17,3 @@
   border-radius: inherit;
   transition: border-color 0.12s var(--vx-ease);
 }
-.vx-fitscale {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform-origin: top left;
-}

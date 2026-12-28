@@ -85,7 +85,7 @@ export function TemplateIndex({
           </a>
           <div className="home-index__view">
             <div className="home-screen">
-              <div className="home-screen__page" inert aria-hidden="true">
+              <div className="vx-fit home-screen__page" inert aria-hidden="true">
                 <SceneWatchContext value={live && i === active ? RUN : HOLD}>
                   {item.screen}
                 </SceneWatchContext>

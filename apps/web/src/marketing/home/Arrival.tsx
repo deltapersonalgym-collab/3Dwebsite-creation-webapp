@@ -29,7 +29,7 @@ export function Arrival({
   const figure = (key: 'still' | 'live', screen: ReactNode, watch: { hold: boolean }) => (
     <figure>
       <div className="home-screen home-screen--phone">
-        <div className="home-screen__page" inert aria-hidden="true">
+        <div className="vx-fit home-screen__page" inert aria-hidden="true">
           <SceneWatchContext value={watch}>{screen}</SceneWatchContext>
         </div>
       </div>

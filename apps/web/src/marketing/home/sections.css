@@ -32,7 +32,7 @@
   text-wrap: pretty;
 }
 
-/* ---- a page of a customer, drawn at the size of a screen and scaled into its frame ---- */
+/* ---- a page of a customer, drawn at the size of a screen and scaled into its frame (.vx-fit) ---- */
 .home-screen {
   --w: 1280;
   --h: 800;
@@ -44,12 +44,6 @@
 }
 .home-screen__page {
   --site-vh: calc(var(--h) * 0.01px);
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: calc(var(--w) * 1px);
-  transform: scale(tan(atan2(100cqw, calc(var(--w) * 1px))));
-  transform-origin: 0 0;
 }
 /* A hairline over the picture, so that white and black pages both end somewhere */
 .home-screen::after {
