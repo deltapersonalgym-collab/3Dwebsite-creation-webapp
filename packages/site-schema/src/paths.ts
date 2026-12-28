@@ -112,6 +112,7 @@ export function applyPartial(
   for (const path of staleLeaves(target, changes)) {
     setAt(inverseChanges, path, getAt(target, path));
     unsetAt(target, path);
+    paths.push(path);
   }
   for (const { path, value } of leafPaths(changes)) {
     const old = getAt(target, path);

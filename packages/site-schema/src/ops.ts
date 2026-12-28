@@ -12,6 +12,7 @@ import {
   TranslationEntry,
   type SiteDocument as SiteDocumentT,
 } from './document';
+import { diffDocuments } from './diff';
 import { checkTranslationWrite, localizeDocument, translationKeyIndex } from './i18n';
 import { SITE_LANGS } from './languages';
 import { applyPartial, clone, isPlainObject } from './paths';
@@ -145,6 +146,14 @@ function assertEditable(paths: string[], allowed: Set<string>, what: string) {
   }
 }
 
+/** A page comes and goes with everything on it. */
+const wholePage = (page: Page): Target[] => [
+  'pages',
+  `page:${page.id}`,
+  `scene:${page.id}`,
+  ...page.sections.map((s) => `section:${s.id}`),
+];
+
 function moveInArray<T>(arr: T[], from: number, to: number) {
   const [item] = arr.splice(from, 1);
   arr.splice(Math.min(to, arr.length), 0, item!);
@@ -178,7 +187,7 @@ function applyOne(doc: SiteDocumentT, op: EditOp): ApplyOneResult {
       doc.pages.splice(index, 0, clone(op.page));
       return {
         inverse: [{ op: 'remove_page', pageId: op.page.id }],
-        targets: ['pages', `page:${op.page.id}`],
+        targets: wholePage(op.page),
       };
     }
     case 'update_page': {
@@ -202,7 +211,7 @@ function applyOne(doc: SiteDocumentT, op: EditOp): ApplyOneResult {
       doc.pages.splice(index, 1);
       return {
         inverse: [{ op: 'add_page', page: clone(page), index }],
-        targets: ['pages', `page:${op.pageId}`],
+        targets: wholePage(page),
       };
     }
     case 'move_page': {
@@ -453,6 +462,8 @@ export function targetsOverlap(a: Target, b: Target): boolean {
   if (a === b) return true;
   const [ea, pa = ''] = a.split('#');
   const [eb, pb = ''] = b.split('#');
+  // A translation comes and goes with its element: `translation:en#section:sec_1.props.heading`
+  if ((!pa && pb.startsWith(`${ea}.`)) || (!pb && pa.startsWith(`${eb}.`))) return true;
   if (ea !== eb) return false;
   if (!pa || !pb) return true;
   return pa.startsWith(`${pb}.`) || pb.startsWith(`${pa}.`);
@@ -460,6 +471,40 @@ export function targetsOverlap(a: Target, b: Target): boolean {
 
 export function overlappingTargets(a: Target[], b: Target[]): Target[] {
   return a.filter((x) => b.some((y) => targetsOverlap(x, y)));
+}
+
+/**
+ * The places where two versions of a document differ, called like the targets of the edits that lead from one to the
+ * other. For versions of which nobody knows the edits in between: a restored one, or what others have saved.
+ */
+export function changedTargets(before: SiteDocumentT, after: SiteDocumentT): Target[] {
+  const targets = diffDocuments(before, after).flatMap((c): Target[] => {
+    const path = c.path ? `#${c.path}` : '';
+    switch (c.scope) {
+      case 'navigation':
+      case 'glossary':
+        return [c.scope];
+      case 'meta':
+      case 'theme':
+        return [`${c.scope}${path}`];
+      case 'translation':
+        return Object.keys(c.after as object).map((key) => `translation:${c.lang}#${key}`);
+      case 'scene':
+        return [`scene:${c.pageId}${path}`];
+      case 'page':
+        if (c.kind === 'moved') return ['pages'];
+        return c.kind === 'modified'
+          ? [`page:${c.pageId}${path}`]
+          : wholePage((c.after ?? c.before) as Page);
+      case 'section': {
+        const order = `page:${c.pageId}#sections`;
+        if (c.kind === 'moved') return [order];
+        const section = `section:${c.sectionId}${path}`;
+        return c.kind === 'modified' ? [section] : [order, section];
+      }
+    }
+  });
+  return [...new Set(targets)];
 }
 
 export { isPlainObject };
