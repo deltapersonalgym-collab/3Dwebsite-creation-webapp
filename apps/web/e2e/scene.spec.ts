@@ -659,9 +659,11 @@ test('a copy made right after a step with the arrow keys keeps the step', async 
 
 test('fingers on the selected 3D move the 3D, not the page: one an object, two the camera', async ({
   browser,
+  browserName,
   baseURL,
 }, testInfo) => {
   test.skip(testInfo.project.name === 'desktop', 'The gestures of a touch screen');
+  test.skip(browserName !== 'chromium', 'Only Chromium lets a test move two fingers');
   const context = await browser.newContext({
     baseURL,
     viewport: { width: 390, height: 844 },

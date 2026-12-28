@@ -66,13 +66,15 @@ jobs:
 
   # The browser tests take the longest. Every part has its own database, build and servers
   e2e:
-    name: e2e (${{ matrix.part }}/3)
+    name: e2e (${{ matrix.browser }} ${{ matrix.part }}/3)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       # A failure in one part says nothing about the others
       fail-fast: false
       matrix:
+        # Firefox and the engine of Safari once for every commit, not a second time for its pull request
+        browser: ${{ fromJSON(github.event_name == 'push' && '["chromium","firefox","webkit"]' || '["chromium"]') }}
         part: [1, 2, 3]
     services:
       postgres:
@@ -90,6 +92,7 @@ jobs:
       E2E_DATABASE_URL: postgres://mirai:mirai@localhost:5432/mirai_e2e
       SESSION_SECRET: test-only-secret-0123456789abcdef0123456789
       STORAGE_DRIVER: local
+      E2E_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v4
       - name: Create non-superuser app role (RLS must not be bypassed)
@@ -108,12 +111,14 @@ jobs:
       # Japanese and Korean, the runners have none
       - name: Install Playwright browser and the typefaces a device has
         run: .github/scripts/install-browser.sh fonts-noto-cjk
+        env:
+          BROWSER: ${{ matrix.browser }}
       - name: E2E
         run: pnpm test:e2e --shard=${{ matrix.part }}/3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report-${{ matrix.part }}
+          name: playwright-report-${{ matrix.browser }}-${{ matrix.part }}
           path: apps/web/playwright-report
           retention-days: 7
 

@@ -17,6 +17,22 @@ const baseURL = E2E_BASE_URL;
 /** 公開ジョブの試験用の待ち時間（作成中の表示・中止を確かめるため。本番では 0） */
 const PUBLISH_STEP_DELAY_MS = '700';
 const PERF_SPEC = /perf\.spec\.ts$/;
+/**
+ * The engine: "firefox" or "webkit" (Safari) instead of Chromium. The projects keep their names, because the
+ * tests ask for them. What only Chromium's tools can do is skipped there.
+ */
+const ENGINE = process.env.E2E_BROWSER || 'chromium';
+const BROWSERS: Record<string, object> = {
+  chromium: devices['Desktop Chrome'],
+  firefox: {
+    ...devices['Desktop Firefox'],
+    // The machines of the tests have no graphics chip
+    launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+  },
+  webkit: { ...devices['Desktop Safari'], deviceScaleFactor: 1 },
+};
+const browser = BROWSERS[ENGINE];
+if (!browser) throw new Error(`E2E_BROWSER: ${Object.keys(BROWSERS).join(', ')}`);
 const shared = {
   ...E2E_ENV,
   DNS_SERVERS: `127.0.0.1:${FAKE_DNS_PORT}`,
@@ -38,7 +54,7 @@ export default defineConfig({
       name: 'desktop',
       testIgnore: PERF_SPEC,
       use: {
-        ...devices['Desktop Chrome'],
+        ...browser,
         extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.10' },
         // 証跡の画面記録（E2E_SHOTS）のときは高精細で描く
         ...(process.env.E2E_SHOTS ? { deviceScaleFactor: 2 } : {}),
@@ -48,7 +64,7 @@ export default defineConfig({
       name: 'mobile-390',
       testIgnore: PERF_SPEC,
       use: {
-        ...devices['Desktop Chrome'],
+        ...browser,
         viewport: { width: 390, height: 844 },
         isMobile: false,
         extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.20' },

@@ -69,6 +69,11 @@ const typefacesShown = (page: Page) =>
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   });
 
+test.skip(
+  ({ browserName }) => browserName !== 'chromium',
+  'Only Chromium tells which face it draws',
+);
+
 test('a typeface: seen in the list, at once on the page, and published with the letters in use', async ({
   page,
   browser,

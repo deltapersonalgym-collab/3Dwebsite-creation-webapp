@@ -279,7 +279,9 @@ test.describe.serial('既存の日本語サイトに韓国語版・英語版を�
 
   test('韓国語の入力（IME）：変換中は確定・自動保存しない。確定 → 保存 → 取り消し → 再読込', async ({
     page,
+    browserName,
   }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium lets a test compose letters');
     test.setTimeout(90_000);
     await page.context().addCookies(cookies);
     const studio = new Studio(page);
