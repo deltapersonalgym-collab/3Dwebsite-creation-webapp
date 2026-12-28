@@ -15,13 +15,13 @@ import {
   type SiteDomain,
 } from '../db/schema';
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
+import { removeCertificatesLater } from '../domains/cert-removal';
 import { CertError, getCertProvider, type CertProvider } from '../domains/certs';
 import { DnsError, getDnsLookup, type DnsLookup } from '../domains/dns';
 import { notFound } from '../errors';
 import { refusal, rule } from '../i18n-errors';
 import { enqueueJob } from '../jobs/queue';
 import type { JobHandler } from '../jobs/worker';
-import { log } from '../log';
 import { requestPublic } from '../net/public-request';
 import { alertOnJobFailure } from '../ops/alerts';
 import { hostRulesFromEnv, isIpLiteral } from '../publish/hosts';
@@ -676,7 +676,7 @@ export async function removeDomain(
   domainId: string,
 ): Promise<{ removed: true; newPrimary: string | null }> {
   requirePermission(ctx, 'site.publish');
-  const { d, newPrimary } = await inOrg(ctx, async (tx) => {
+  return inOrg(ctx, async (tx) => {
     await lockSite(tx, ctx, siteId, { evenArchived: true });
     const d = await loadDomain(tx, ctx, siteId, domainId);
     await tx
@@ -690,6 +690,7 @@ export async function removeDomain(
       })
       .where(eq(siteDomains.id, d.id));
     const newPrimary = await passOnPrimary(tx, d);
+    if (d.status !== 'pending') await removeCertificatesLater(tx, [d.hostname]);
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -698,30 +699,8 @@ export async function removeDomain(
       targetId: siteId,
       data: { domainId: d.id, hostname: d.hostname, newPrimary },
     });
-    return { d, newPrimary };
+    return { removed: true, newPrimary };
   });
-  if (d.status !== 'pending') {
-    // 他のサイトで同じホスト名を配信していなければ、証明書も外す
-    const stillUsed = await withSystem(ctx.db, (sys) =>
-      sys
-        .select({ id: siteDomains.id })
-        .from(siteDomains)
-        .where(
-          and(
-            eq(siteDomains.hostname, d.hostname),
-            inArray(siteDomains.status, ['verified', 'active']),
-          ),
-        ),
-    );
-    if (stillUsed.length === 0) {
-      await getCertProvider()
-        .remove(d.hostname)
-        .catch((err) =>
-          log.warn('domain.cert_remove_failed', { hostname: d.hostname, error: String(err) }),
-        );
-    }
-  }
-  return { removed: true, newPrimary };
 }
 
 // ---------------------------------------------------------------------------
@@ -918,8 +897,8 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
       }
       // 時間をおいて再確認する
       const delay = CHECK_DELAYS_S[Math.min(n, CHECK_DELAYS_S.length - 1)]!;
-      await withOrg(db, orgId, async (tx) => {
-        await tx
+      return withOrg(db, orgId, async (tx) => {
+        const { rowCount } = await tx
           .update(siteDomains)
           .set({
             lastError: problem,
@@ -928,11 +907,21 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
             updatedAt: new Date(),
           })
           .where(and(eq(siteDomains.id, d.id), eq(siteDomains.status, 'verified')));
+        if (!rowCount) return cameTooLate(tx, d);
         await queueLook(tx, d, { n: n + 1, round }, delay);
+        return { domainId: d.id, state: 'pending', next: delay };
       });
-      return { domainId: d.id, state: 'pending', next: delay };
     },
   };
+}
+
+/**
+ * The domain was removed, or went with its organization, while the service was asked for its certificate. What was
+ * removed then may be back now.
+ */
+async function cameTooLate(tx: Tx, d: SiteDomain) {
+  await removeCertificatesLater(tx, [d.hostname]);
+  return { skipped: 'gone' };
 }
 
 async function finishCert(
@@ -944,7 +933,7 @@ async function finishCert(
   detail: Record<string, unknown>,
 ) {
   const now = new Date();
-  await withOrg(db, d.orgId, async (tx) => {
+  return withOrg(db, d.orgId, async (tx) => {
     // Two domains of a site can get their certificates at the same moment. Only one of them becomes the main one
     await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, d.siteId)).for('update');
     const [updated] = await tx
@@ -972,18 +961,18 @@ async function finishCert(
       )
       .where(and(eq(siteDomains.id, d.id), eq(siteDomains.status, 'verified')))
       .returning();
-    if (updated && state === 'issued') await ensurePrimary(tx, updated.siteId, d.id);
-    if (updated)
-      await recordAudit(tx, {
-        orgId: d.orgId,
-        actorUserId: null,
-        action: state === 'issued' ? 'domain.active' : 'domain.cert_failed',
-        targetType: 'site',
-        targetId: updated.siteId,
-        data: { domainId: d.id, hostname: d.hostname },
-      });
+    if (!updated) return cameTooLate(tx, d);
+    if (state === 'issued') await ensurePrimary(tx, updated.siteId, d.id);
+    await recordAudit(tx, {
+      orgId: d.orgId,
+      actorUserId: null,
+      action: state === 'issued' ? 'domain.active' : 'domain.cert_failed',
+      targetType: 'site',
+      targetId: updated.siteId,
+      data: { domainId: d.id, hostname: d.hostname },
+    });
+    return { domainId: d.id, state };
   });
-  return { domainId: d.id, state };
 }
 
 export const certHandler = createCertHandler();

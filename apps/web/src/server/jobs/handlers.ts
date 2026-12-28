@@ -1,4 +1,5 @@
 import { extensionDeliverHandler } from '../extensions/deliver';
+import { certRemoveHandler } from '../domains/cert-removal';
 import { formDeliverHandler } from '../forms/deliver';
 import { emailSendHandler } from '../mail';
 import { opsAlertHandler } from '../ops/alerts';
@@ -43,6 +44,7 @@ export function allHandlers(): JobHandler[] {
     aiRunHandler,
     publishHandler,
     certHandler,
+    certRemoveHandler,
     formDeliverHandler,
     searchSyncHandler,
     extensionDeliverHandler,

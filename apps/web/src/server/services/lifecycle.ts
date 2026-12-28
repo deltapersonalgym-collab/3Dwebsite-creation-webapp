@@ -29,6 +29,7 @@ import {
   organizations,
   orgExports,
   sceneStills,
+  siteDomains,
   sitePublications,
   sites,
   users,
@@ -36,6 +37,7 @@ import {
   type User,
 } from '../db/schema';
 import { allowAuditPurge, withSystem, type Tx } from '../db/tenant';
+import { removeCertificatesLater } from '../domains/cert-removal';
 import { AppError, conflict, unauthorized } from '../errors';
 import { refusal, rule } from '../i18n-errors';
 import { JobError, type JobHandler } from '../jobs/worker';
@@ -125,15 +127,24 @@ export async function lockForDeletion(tx: Tx, orgIds: string[]): Promise<void> {
 export const checkoutOpened = () =>
   new JobError('申し込みの決済画面が開かれました', 'checkout_open', true);
 
-/** サイト・フォームの受信・素材（サイトに属するデータ）を削除する。ファイルは、確定した後にジョブが消す */
+/** サイト・フォームの受信・素材（サイトに属するデータ）を削除する。ファイルと証明書は、確定した後にジョブが消す */
 async function deleteContent(tx: Tx, orgId: string, orgStays: boolean): Promise<PurgeResult> {
   const files = await orgObjectKeys(tx, orgId);
+  // The rows of the domains go with the sites
+  const proved = await tx
+    .select({ hostname: siteDomains.hostname })
+    .from(siteDomains)
+    .where(and(eq(siteDomains.orgId, orgId), inArray(siteDomains.status, ['verified', 'active'])));
   const siteRows = await tx.delete(sites).where(eq(sites.orgId, orgId)).returning({ id: sites.id });
   const assetRows = await tx
     .delete(assets)
     .where(eq(assets.orgId, orgId))
     .returning({ id: assets.id });
   await tx.delete(invitations).where(eq(invitations.orgId, orgId));
+  await removeCertificatesLater(
+    tx,
+    proved.map((d) => d.hostname),
+  );
   await deleteFilesLater(tx, files);
   await sweepFoldersLater(tx, { orgId, siteIds: siteRows.map((s) => s.id), orgStays });
   return { sites: siteRows.length, assets: assetRows.length, objects: files.length };

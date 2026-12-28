@@ -48,6 +48,7 @@ const OPERATIONAL_JOBS = new Set([
   'org.export.expire',
   'org.delete',
   'storage.delete',
+  'domain.certificate_remove',
   'sales.purge',
   'system.maintenance',
 ]);

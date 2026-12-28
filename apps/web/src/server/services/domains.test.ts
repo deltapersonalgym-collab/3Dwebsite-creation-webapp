@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { FakeDns } from '../../../test/fake-dns';
@@ -10,6 +10,7 @@ import { inAnotherTransaction } from '../../../test/parallel';
 import type { Database } from '../db/client';
 import { jobs, siteDomains, sites } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
+import { CERT_REMOVE_JOB, createCertRemoveHandler } from '../domains/cert-removal';
 import { CertError, flyCerts, simulatedCerts, type CertProvider } from '../domains/certs';
 import { createDnsLookup, type DnsLookup } from '../domains/dns';
 import { JobWorker } from '../jobs/worker';
@@ -773,6 +774,132 @@ describe('証明書の確認（実際の発行先）', () => {
       server.close();
     }
   });
+});
+
+describe('the certificate of a name that a site gives up', () => {
+  /** Like the service of the hosting company: it knows every name that it was asked for, until it is told to forget it */
+  function service() {
+    const names = new Set<string>();
+    const s = {
+      names,
+      state: 'issued' as 'issued' | 'pending',
+      /** What happens while it is working */
+      whileRequested: async (): Promise<unknown> => undefined,
+      whileRemoved: async (): Promise<unknown> => undefined,
+      provider: {
+        ...simulatedCerts,
+        request: async (name) => {
+          await s.whileRequested();
+          names.add(name);
+          return { state: s.state };
+        },
+        check: async (name) => ({ state: names.has(name) ? s.state : 'pending' }),
+        remove: async (name) => {
+          await s.whileRemoved();
+          names.delete(name);
+        },
+      } satisfies CertProvider,
+    };
+    return s;
+  }
+  /** What the worker does with the removals that wait. @returns how many there were */
+  async function removals(hostname: string, provider: CertProvider) {
+    const waiting = await db
+      .select()
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.type, CERT_REMOVE_JOB),
+          eq(jobs.status, 'queued'),
+          sql`${jobs.payload}->>'hostname' = ${hostname}`,
+        ),
+      );
+    for (const job of waiting) {
+      // The deletion of the organization would take it away
+      expect(job.orgId).toBeNull();
+      const signal = new AbortController().signal;
+      await createCertRemoveHandler({ provider: () => provider }).run({ db, job, signal });
+      await db.update(jobs).set({ status: 'succeeded' }).where(eq(jobs.id, job.id));
+    }
+    return waiting.length;
+  }
+  /** A site that has proved its name. @returns also a way to do the same at another company */
+  async function proved(ctx: OrgContext, hostname = host()) {
+    const { site } = await createSite(ctx, { name: hostname });
+    const { domain } = await addDomain(ctx, site.id, { hostname });
+    fakeDns.set(`_voxigon-verify.${hostname}`, 'TXT', [domain.dns.txt.value]);
+    await verifyDomain(ctx, site.id, domain.id, dns);
+    return { hostname, remove: () => removeDomain(ctx, site.id, domain.id) };
+  }
+
+  it('is given back, however long the service is away', async () => {
+    const s = service();
+    const { hostname, remove } = await proved(a.ctx);
+    await runAll({ provider: () => s.provider });
+    expect([...s.names]).toEqual([hostname]);
+
+    s.whileRemoved = () => Promise.reject(new Error('503'));
+    await remove();
+    await expect(removals(hostname, s.provider)).rejects.toThrow('503');
+    s.whileRemoved = async () => undefined;
+    expect(await removals(hostname, s.provider)).toBe(1);
+    expect([...s.names]).toEqual([]);
+    // Nothing is left to do, and the record of the job does not name it any more
+    expect(await removals(hostname, s.provider)).toBe(0);
+    const { rows } = await db.execute(
+      sql`select 1 from jobs where type = ${CERT_REMOVE_JOB} and payload::text like ${`%${hostname}%`}`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('does not exist as long as nobody has proved the name', async () => {
+    const { site } = await createSite(a.ctx, { name: 'Unproved' });
+    const { domain } = await addDomain(a.ctx, site.id, { hostname: host() });
+    await removeDomain(a.ctx, site.id, domain.id);
+    expect(await removals(domain.hostname, service().provider)).toBe(0);
+  });
+
+  it.each(['before the removal', 'during the removal', 'after a removal whose answer was lost'])(
+    'stays with somebody else who proves the name %s',
+    async (when) => {
+      const s = service();
+      const { hostname, remove } = await proved(a.ctx);
+      const theirs = async () => {
+        await proved(b.ctx, hostname);
+        await runAll({ provider: () => s.provider });
+        expect([...s.names]).toEqual([hostname]);
+      };
+      await runAll({ provider: () => s.provider });
+      await remove();
+      if (when === 'before the removal') await theirs();
+      if (when === 'during the removal') s.whileRemoved = theirs;
+      if (when === 'after a removal whose answer was lost') {
+        s.whileRemoved = () => Promise.reject(new Error('timeout'));
+        await expect(removals(hostname, s.provider)).rejects.toThrow('timeout');
+        await theirs();
+        s.names.clear();
+      }
+      expect(await removals(hostname, s.provider)).toBe(1);
+      expect([...s.names]).toEqual([hostname]);
+    },
+  );
+
+  it.each(['issued', 'pending'] as const)(
+    'is given back too when the domain goes while it is asked for (%s)',
+    async (state) => {
+      const s = service();
+      s.state = state;
+      const { hostname, remove } = await proved(a.ctx);
+      s.whileRequested = async () => {
+        await remove();
+        expect(await removals(hostname, s.provider)).toBe(1);
+      };
+      await runAll({ provider: () => s.provider });
+      expect([...s.names]).toEqual([hostname]);
+      expect(await removals(hostname, s.provider)).toBe(1);
+      expect([...s.names]).toEqual([]);
+    },
+  );
 });
 
 describe('サブドメイン', () => {

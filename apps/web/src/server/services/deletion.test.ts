@@ -15,8 +15,10 @@ import {
   extensionInstallations,
   extensions,
   extensionVersions,
+  jobs,
   memberships,
   organizations,
+  siteDomains,
   sites,
   users,
   type Job,
@@ -54,11 +56,29 @@ async function ownerWithContent(orgName = 'Atelier') {
     { bytes: PNG_1x1, filename: 'a.png' },
     { rights: 'owned' },
   );
+  await withSystem(billing.db, (tx) =>
+    tx.insert(siteDomains).values(
+      (['active', 'verified', 'pending'] as const).map((status) => ({
+        orgId: owner.org.id,
+        siteId: site.id,
+        hostname: `${status}.${owner.org.id}.example.com`,
+        verificationToken: 'token',
+        status,
+      })),
+    ),
+  );
   return { ...owner, siteId: site.id, assetId: version.assetId, file: version.storageKey };
 }
 
-const INTACT = { orgs: 1, sites: 1, assets: 1, file: true };
-const GONE = { orgs: 0, sites: 0, assets: 0, file: false };
+const INTACT = { orgs: 1, sites: 1, assets: 1, file: true, certificatesGo: [] };
+/** Nobody has asked for a certificate before the name was proved */
+const GONE = {
+  orgs: 0,
+  sites: 0,
+  assets: 0,
+  file: false,
+  certificatesGo: ['active', 'verified'],
+};
 
 /** What there is of an organization, after the files that may go are gone */
 async function whatIsLeft(o: Owner) {
@@ -68,7 +88,22 @@ async function whatIsLeft(o: Owner) {
     sites: await tx.$count(sites, eq(sites.orgId, o.org.id)),
     assets: await tx.$count(assets, eq(assets.orgId, o.org.id)),
   }));
-  return { ...rows, file: (await getStorage().head(o.file)) !== null };
+  const removals = await billing.db
+    .select({ orgId: jobs.orgId, hostname: sql<string>`${jobs.payload}->>'hostname'` })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.type, 'domain.certificate_remove'),
+        sql`${jobs.payload}->>'hostname' like ${`%.${o.org.id}.example.com`}`,
+      ),
+    );
+  // They would go with the organization
+  expect(removals.filter((r) => r.orgId)).toEqual([]);
+  return {
+    ...rows,
+    file: (await getStorage().head(o.file)) !== null,
+    certificatesGo: removals.map((r) => r.hostname.split('.')[0]).sort(),
+  };
 }
 
 const isMember = (o: Owner) =>

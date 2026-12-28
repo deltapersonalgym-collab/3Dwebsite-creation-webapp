@@ -168,7 +168,13 @@ describe('運営者への障害の知らせ（M10）', () => {
     expect(alertForJobFailure(fakeJob('domain.certificate'), f('cert_api_error'))?.kind).toBe(
       'cert.api',
     );
-    for (const type of ['billing.event', 'billing.reconcile', 'org.export', 'org.delete'])
+    for (const type of [
+      'billing.event',
+      'billing.reconcile',
+      'org.export',
+      'org.delete',
+      'domain.certificate_remove',
+    ])
       expect(alertForJobFailure(fakeJob(type), f('anything'))).toMatchObject({
         kind: 'job.failed',
         key: type,
