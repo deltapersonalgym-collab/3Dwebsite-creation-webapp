@@ -159,6 +159,7 @@ describe('doctor', () => {
       'Personal 月払い：1,980円（税込）',
       'Team 年払い：71,760円（税込）',
       '支払い方法と請求書の画面を開けます',
+      '返金した額を請求書に出せます',
       '請求書に内訳が出ます（10%・内税）',
       `支払いと契約の変化が ${APP}/api/v1/billing/stripe/webhook に届きます`,
       'example/model を使えます',
@@ -335,6 +336,13 @@ describe('doctor', () => {
       outside.stripe.webhookEndpoints.clear();
       expect(of(await outside.doctor(), 'error')).toEqual([
         expect.stringContaining('/api/v1/billing/stripe/webhook への通知がありません'),
+      ]);
+    });
+
+    it('finds a key that may not read payments', async () => {
+      outside.stripe.failNextApiCalls(1, 403, /charges/);
+      expect(of(await outside.doctor(), 'warn', 'error')).toEqual([
+        expect.stringMatching(/返金｜支払いを読めないため.*鍵に権限があるか.*403/),
       ]);
     });
 

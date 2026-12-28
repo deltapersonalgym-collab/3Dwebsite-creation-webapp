@@ -523,6 +523,10 @@ test.describe.serial('契約・請求（R09）', () => {
     await fake('advance', { subscription: ids.subscription });
     const stale = await overview(req, owner.org.id);
     expect(stale.invoices).toHaveLength(before.invoices.length);
+    // ダッシュボードでの一部の返金の通知も届かない
+    const { charges } = await expectNoDoubleCharge(ids.customer);
+    await fake('drop', { count: 1 });
+    await fake('refund', { invoice: charges[0]!.invoice, amount: 543 });
 
     const op = await account(playwright, baseURL!, `運営 ${rand()}`);
     expect(adminCli(['operator', 'grant', op.email])).toContain('運営者');
@@ -539,6 +543,7 @@ test.describe.serial('契約・請求（R09）', () => {
       await expect(ops.getByTestId('ops-customer-state')).toHaveText('契約中');
       await ops.getByRole('button', { name: '決済サービスと照合する' }).click();
       await expect(ops.getByRole('status')).toContainText('決済サービスの状態に合わせました');
+      await expect(ops.locator('main')).toContainText('543 JPY');
       await snap(ops, 'm08-ops-customer', { fullPage: true });
     } finally {
       await ctx.close();
@@ -550,6 +555,8 @@ test.describe.serial('契約・請求（R09）', () => {
     );
     await expectInvoicesMatch(owner.org.id, ids.customer);
     await expectNoDoubleCharge(ids.customer);
+    await page.goto(`/app/${owner.org.slug}/billing`);
+    await expect(page.locator('main')).toContainText('（返金¥543）');
     // 照合の操作は監査履歴に残る
     const audit = await withE2eDb(
       async (c) =>

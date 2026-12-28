@@ -1093,7 +1093,7 @@ async function syncAccount(
     }
     if (settled) card = c.card;
   }
-  const invoices = await stripe.listInvoices(customerId);
+  const { invoices, refunded } = await readInvoices(stripe, orgId, customerId);
   // 二重の申込：後から来た有料の契約を取り消し、支払い済みの請求を返金する
   const undone: UndoneDuplicate[] = [];
   for (const dup of duplicates) undone.push(await undoDuplicate(stripe, orgId, dup, invoices));
@@ -1101,7 +1101,7 @@ async function syncAccount(
 
   const synced = await write(async (tx, before): Promise<SyncResult | null> => {
     // 請求書の写し（決済サービスの ID で1件にまとめる）
-    for (const inv of invoices) await upsertInvoice(tx, orgId, inv);
+    for (const inv of invoices) await upsertInvoice(tx, orgId, inv, refunded.get(inv.id));
     for (const d of undone) await recordDuplicate(tx, orgId, d);
     // This turn took so long that an operator could agree on a contract meanwhile
     if (before.source === 'manual') return null;
@@ -1172,9 +1172,9 @@ async function syncNextToManual(
   const running = (await stripe.listSubscriptions(customerId)).filter(
     (s) => LIVE_PAID.has(s.status) && renews(s),
   );
-  const invoices = await stripe.listInvoices(customerId);
+  const { invoices, refunded } = await readInvoices(stripe, orgId, customerId);
   await write(async (tx) => {
-    for (const inv of invoices) await upsertInvoice(tx, orgId, inv);
+    for (const inv of invoices) await upsertInvoice(tx, orgId, inv, refunded.get(inv.id));
     await tx
       .update(billingAccounts)
       .set({ syncedAt: new Date() })
@@ -1426,7 +1426,30 @@ function diffFields(a: BillingAccount, b: BillingAccount): string[] {
   return DIFF_KEYS.filter((k) => norm(a[k]) !== norm(b[k]));
 }
 
-async function upsertInvoice(tx: Tx, orgId: string, inv: StripeInvoice) {
+/**
+ * The newest invoices, and what was refunded of them. An amount that cannot be known is missing, and what we wrote down
+ * before stays. A key without the right to read payments must not keep the contract from being brought up to date.
+ */
+async function readInvoices(client: StripeClient, orgId: string, customerId: string) {
+  const invoices = await client.listInvoices(customerId);
+  let refunded = new Map<string, number>();
+  if (invoices.some((i) => i.amount_paid > 0))
+    try {
+      refunded = await client.refundedAmounts(customerId, invoices);
+    } catch (err) {
+      if (!(err instanceof StripeApiError) || err.retryable) throw err;
+      log.warn('billing.refunds_unknown', { orgId, status: err.status, code: err.code });
+    }
+  return { invoices, refunded };
+}
+
+/** @param refunded undefined: not known */
+async function upsertInvoice(
+  tx: Tx,
+  orgId: string,
+  inv: StripeInvoice,
+  refunded: number | undefined,
+) {
   const values = {
     orgId,
     stripeInvoiceId: inv.id,
@@ -1437,6 +1460,7 @@ async function upsertInvoice(tx: Tx, orgId: string, inv: StripeInvoice) {
     total: inv.total,
     amountDue: inv.amount_due,
     amountPaid: inv.amount_paid,
+    refundedAmount: refunded,
     attemptCount: inv.attempt_count,
     billingReason: inv.billing_reason,
     periodStart: inv.period_start ? new Date(inv.period_start * 1000) : null,

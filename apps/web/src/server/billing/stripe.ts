@@ -158,6 +158,8 @@ export interface StripeInvoice {
   invoice_pdf: string | null;
   created: number;
   lines?: { data: StripeInvoiceLine[] };
+  /** Only when expanded */
+  payments?: { data: StripeInvoicePayment[] };
 }
 
 /** One payment of an invoice. Refunds need it because an invoice no longer names its payment itself */
@@ -167,6 +169,13 @@ export interface StripeInvoicePayment {
   invoice: string;
   status: string;
   payment: { type: string; payment_intent?: string | null; charge?: string | null };
+}
+
+interface StripeCharge {
+  id: string;
+  payment_intent: string | null;
+  /** The sum of all refunds */
+  amount_refunded: number;
 }
 
 export interface StripeCheckoutSession {
@@ -586,13 +595,37 @@ export class StripeClient {
     return this.request('GET', `/v1/invoices/${encodeURIComponent(id)}`);
   }
 
-  /** Newest first */
+  /** Newest first, with their payments */
   async listInvoices(customer: string, limit = 24): Promise<StripeInvoice[]> {
     const r = await this.request<StripeList<StripeInvoice>>('GET', '/v1/invoices', {
       customer,
       limit,
+      expand: ['data.payments'],
     });
     return r.data;
+  }
+
+  /**
+   * What was given back of each of these invoices of a customer. A refund leaves the invoice as it was, only the charge
+   * says it, so the charges are read once for all invoices. An invoice without a charge here is left out.
+   */
+  async refundedAmounts(customer: string, invoices: StripeInvoice[]): Promise<Map<string, number>> {
+    const charges = await this.listAll<StripeCharge>('/v1/charges', { customer });
+    const refunded = new Map<string, number>();
+    for (const inv of invoices) {
+      const payments = (inv.payments?.data ?? []).map((p) => p.payment);
+      const mine = charges.filter((c) =>
+        payments.some((p) =>
+          p.payment_intent ? p.payment_intent === c.payment_intent : p.charge === c.id,
+        ),
+      );
+      if (mine.length)
+        refunded.set(
+          inv.id,
+          mine.reduce((sum, c) => sum + c.amount_refunded, 0),
+        );
+    }
+    return refunded;
   }
 
   /**

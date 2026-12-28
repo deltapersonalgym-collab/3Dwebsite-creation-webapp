@@ -625,6 +625,13 @@ export class FakeStripe {
       await this.collect(inv, this.subscription(subscriptionOf(inv)), { works: true });
   }
 
+  /** An operator refunds the payment of an invoice in the Dashboard: a part of it, or what is left */
+  async refundInDashboard(invoiceId: string, amount?: number) {
+    const charge = this.charges.find((c) => c.invoice === invoiceId);
+    if (!charge) throw new Error(`no payment for ${invoiceId}`);
+    return this.refund(charge, amount);
+  }
+
   /** The customer cancels outside our screens (Dashboard). Flexible billing sets `cancel_at` only */
   async cancelInDashboard(subscriptionId: string) {
     const sub = this.subscription(subscriptionId);
@@ -984,6 +991,27 @@ export class FakeStripe {
       });
   }
 
+  /** Several refunds are possible until nothing is left of the payment */
+  private async refund(charge: Charge, amount = charge.amount - charge.refunded) {
+    const left = charge.amount - charge.refunded;
+    if (left <= 0)
+      throw invalid(
+        `Charge ${charge.id} has already been refunded.`,
+        undefined,
+        'charge_already_refunded',
+      );
+    if (!(amount > 0 && amount <= left))
+      throw invalid(
+        `Refund amount (¥${amount}) is greater than unrefunded amount on charge (¥${left})`,
+        'amount',
+      );
+    charge.refunded += amount;
+    const r = { id: id('re'), charge: charge.id, amount, invoice: charge.invoice };
+    this.refunds.push(r);
+    await this.emit('charge.refunded', chargeObject(charge));
+    return r;
+  }
+
   /**
    * One attempt to pay an open invoice: at the renewal, as a retry, by API or on the hosted invoice page. A change that
    * waited for this payment is applied.
@@ -1188,6 +1216,10 @@ export class FakeStripe {
         return json(200, { ok: true });
       }
       if (what === 'advance') return json(200, await this.advance(String(body.subscription)));
+      if (what === 'refund') {
+        const amount = body.amount === undefined ? undefined : Number(body.amount);
+        return json(200, await this.refundInDashboard(String(body.invoice), amount));
+      }
       if (what === 'hold') {
         this.setHold(!!body.hold);
         return json(200, { ok: true });
@@ -1749,13 +1781,24 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
     // --- Invoices, payments, refunds ---
     if (post && path === '/v1/invoices/create_preview') return this.preview(p);
     if (get && path === '/v1/invoices') {
-      only(p, ['customer', 'limit', 'starting_after', 'status', 'subscription']);
-      return this.list(
+      only(p, ['customer', 'limit', 'starting_after', 'status', 'subscription', 'expand']);
+      const expand = values(p.expand);
+      if (expand.some((e) => e !== 'data.payments'))
+        throw invalid(`This fake only expands data.payments (${expand.join()}).`, 'expand');
+      const page = this.list(
         [...this.invoices.values()]
           .filter((i) => !p.customer || i.customer === p.customer)
           .sort((a, b) => b.created - a.created),
         p,
       );
+      if (!expand.length) return page;
+      const paymentsOf = (i: Invoice) =>
+        this.charges.filter((c) => c.invoice === i.id).map(invoicePayment);
+      const data = page.data.map((i) => ({
+        ...i,
+        payments: { object: 'list', data: paymentsOf(i), has_more: false },
+      }));
+      return { ...page, data };
     }
     if (get && (m = path.match(/^\/v1\/invoices\/([^/]+)$/))) {
       const inv = this.invoices.get(m[1]!);
@@ -1791,19 +1834,17 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
     if (get && path === '/v1/invoice_payments') {
       only(p, ['invoice', 'status', 'payment', 'limit', 'starting_after']);
       return this.list(
+        this.charges.filter((c) => !p.invoice || c.invoice === p.invoice).map(invoicePayment),
+        p,
+      );
+    }
+    if (get && path === '/v1/charges') {
+      only(p, ['customer', 'limit', 'starting_after']);
+      return this.list(
         this.charges
-          .filter((c) => !p.invoice || c.invoice === p.invoice)
-          .map((c) => ({
-            id: `inpay_${c.id.slice(3)}`,
-            object: 'invoice_payment',
-            amount_paid: c.amount,
-            amount_requested: c.amount,
-            currency: 'jpy',
-            invoice: c.invoice,
-            is_default: true,
-            payment: { type: 'payment_intent', payment_intent: c.payment_intent },
-            status: 'paid',
-          })),
+          .filter((c) => !p.customer || c.customer === p.customer)
+          .map(chargeObject)
+          .reverse(),
         p,
       );
     }
@@ -1813,20 +1854,11 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
         (c) => c.id === p.charge || c.payment_intent === p.payment_intent,
       );
       if (!charge) throw missing('charge', String(p.charge ?? p.payment_intent));
-      const amount = charge.amount - charge.refunded;
-      if (amount <= 0)
-        throw invalid(
-          `Charge ${charge.id} has already been refunded.`,
-          undefined,
-          'charge_already_refunded',
-        );
-      charge.refunded += amount;
-      const r = { id: id('re'), charge: charge.id, amount, invoice: charge.invoice };
-      this.refunds.push(r);
+      const r = await this.refund(charge, p.amount === undefined ? undefined : Number(p.amount));
       return {
         id: r.id,
         object: 'refund',
-        amount,
+        amount: r.amount,
         currency: 'jpy',
         charge: charge.id,
         payment_intent: charge.payment_intent,
@@ -2142,6 +2174,32 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
 
 const taxRate = (tid: string) => ({ id: tid, object: 'tax_rate' as const });
 const subscriptionOf = (inv: Invoice) => inv.parent.subscription_details.subscription;
+
+/** Neither the payment nor the invoice names the other one. Only the invoice payment does */
+const chargeObject = (c: Charge) => ({
+  id: c.id,
+  object: 'charge',
+  amount: c.amount,
+  amount_refunded: c.refunded,
+  created: c.created,
+  currency: 'jpy',
+  customer: c.customer,
+  payment_intent: c.payment_intent,
+  refunded: c.refunded === c.amount,
+  status: 'succeeded',
+});
+
+const invoicePayment = (c: Charge) => ({
+  id: `inpay_${c.id.slice(3)}`,
+  object: 'invoice_payment',
+  amount_paid: c.amount,
+  amount_requested: c.amount,
+  currency: 'jpy',
+  invoice: c.invoice,
+  is_default: true,
+  payment: { type: 'payment_intent', payment_intent: c.payment_intent },
+  status: 'paid',
+});
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

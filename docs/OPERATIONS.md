@@ -532,7 +532,7 @@ Stripe の返事が遅くてもデータベースを待たせないよう、返�
 | 鍵 | 置き場所 | 権限（書いていないものは None） |
 |---|---|---|
 | 設定用 | 置かない。`billing setup` を実行するときだけ `STRIPE_SETUP_KEY` で渡し、終わったら無効にする | `product_write`（商品）、`plan_write`（価格）、`customer_portal_write`（カスタマーポータル）、`webhook_write`（Webhook） |
-| アプリ用 | 配備先の秘密管理の `STRIPE_SECRET_KEY` | `customer_write`（顧客）、`checkout_session_write`（決済画面）、`customer_portal_write`（カスタマーポータル）、`subscription_write`（契約と変更の予定）、`invoice_write`（請求書）、`charge_write`（返金）、`plan_read`（価格の読み取り） |
+| アプリ用 | 配備先の秘密管理の `STRIPE_SECRET_KEY` | `customer_write`（顧客）、`checkout_session_write`（決済画面）、`customer_portal_write`（カスタマーポータル）、`subscription_write`（契約と変更の予定）、`invoice_write`（請求書）、`charge_write`（返金と、返金した額の読み取り）、`plan_read`（価格の読み取り） |
 
 権限の名前は [Stripe の一覧](https://docs.stripe.com/keys/permissions-reference)のもので、鍵を作る画面で検索できる。`_write` は読み取りも含む。足りないと Stripe は 403 を返し、必要な権限をエラーに書くので、**⋯** → **Edit key** で足す。権限を絞った鍵は `rk_test_`・`rk_live_` で始まる。
 
@@ -610,7 +610,7 @@ pnpm --filter @voxigon/web exec tsx src/server/admin-cli.ts billing setup   # �
 | 9 | 画面の「支払い方法を更新する」からカードを `4242 4242 4242 4242` に替えて、voxigon に戻る | 「お支払いを確認しました」と出て「契約中」に戻る。Stripe の請求書が支払い済みになっている |
 | 10 | 解約を予約し、取り消す。次に、ダッシュボードで期間の終わりの解約にする | どちらも画面に「解約の予約中」と出る。画面から取り消せる |
 | 11 | 解約を予約し（「利用を終える」）、シミュレーションで期間の終わりを過ぎる | 「契約終了」になり、公開サイトが 410 になる |
-| 12 | ダッシュボードで請求書を1件返金する | 契約・請求の画面の請求書に返金の額が出る |
+| 12 | ダッシュボードで請求書を1件、一部だけ返金する | 契約・請求の画面と顧客管理で、その請求書に返金の額が出る |
 | 13 | [Webhooks](https://dashboard.stripe.com/webhooks) → 宛先 → **Event deliveries** | すべて **Delivered** |
 
 シミュレーションで一度に進められるのは、契約の間隔の2回分まで。**Finish simulation** を押すと、その顧客と契約が Stripe から消えるので、試験用の組織で行う。手元での確認は、Stripe のアカウントがなくてもできる（`pnpm exec tsx test/fake-stripe.ts 12111` と `STRIPE_API_BASE=http://127.0.0.1:12111`。模擬の結果は、実際の決済の証跡にしない）。
@@ -688,6 +688,7 @@ node apps/web/dist/admin.mjs billing reconcile [組織のURL名]
   解約の予約がない契約と、支払いの終わっていない契約が Stripe にある間は、`plan grant` を断る（二重の請求を防ぐ）。支払い済みの期間の残りは、自動では返金しない。Enterprise の請求をその期間の終わりから始めるか、残りの分を最初の請求書から差し引く。返金するときは、ダッシュボードで請求書の一部を返金する。どれにするかは製品責任者が決める。
 - **個別の契約と Stripe の契約が重なったとき**：個別の契約の組織に、次も請求が起きる Stripe の契約（期間の終わりの解約が予約されていない契約）があると、通知を受けた時と毎日の照合で運営者に知らせる（`billing.double_contract`。15章）。自動では何も変えない。個別の契約が正しければ、ダッシュボードで Stripe の契約を解約し、重なった分を返金する。Stripe の契約が正しければ、`plan revoke` で個別の契約を終える。その場で Stripe の契約に切り替わり、公開サイトは止まらない。
 - **顧客管理**：組織の契約の状態・プラン・Stripe の顧客 ID と契約 ID・期間・猶予・削除の予定・利用量・請求書・受け取った通知（受信回数・失敗）・問い合わせ。「決済サービスと照合する」は監査履歴（`billing.operator_reconciled`）に残る。
+- **返金**：Stripe のダッシュボードで行う（全額も一部も、何回かに分けてもよい）。返金した合計の額が、契約・請求の画面と顧客管理の請求書に出る。通知が届かなくても、毎日の照合で出る。返金しても契約は続くので、終わらせるときは別に解約する。
 - **二重の契約**：同じ組織に有料の契約が2つ見つかったら、新しい方を即時に解約して返金し、所有者と運営者にメールで知らせる（監査履歴 `billing.duplicate_canceled`）。申込は組織ごとに1つの決済画面を使い回すため、通常は起きない。
 - **通知の失敗**：`billing_events` の `status = 'failed'` は顧客管理の一覧に「通知の失敗」として出る。照合で回復するので、原因（設定・Stripe の障害）を直してから照合する。
 - **AI の上限**：組織ごとの月の上限はプランの値（組織の個別設定 `organizations.ai_monthly_budget_yen` があればそれ）。プランの値は、1か月分の売上（年払いは12分の1）の中に収めている（T-98）。個別に上げるときも、その契約の売上を超えない額にする。上限に届く直前に始まった依頼は最後まで処理するので、その分だけ上限を超えることがある。全組織の上限 `AI_PLATFORM_MONTHLY_BUDGET_YEN` を超えると新しい依頼を 503（`ai_platform_budget`）で止め、運営者に月1回知らせる。有料の契約のない組織の AI は、依頼した人の無料の枠 `AI_FREE_ALLOWANCE_YEN`（D-13。未設定は 0）からも引く（7章「上限・停止・障害時」）。
