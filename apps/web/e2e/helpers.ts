@@ -157,6 +157,18 @@ export class SiteApi {
   }
 }
 
+/** Waits until an element has stood still for some frames. After a change of size the studio needs a few. */
+export const settled = (what: Locator) =>
+  what.evaluate(async (element) => {
+    for (let [was, still] = ['', 0]; still < 12; ) {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      const now = [x, y, width, height].join();
+      still = now === was ? still + 1 : 0;
+      was = now;
+      await new Promise(requestAnimationFrame);
+    }
+  });
+
 /** What `movers` matches and lies over something that `others` matches, as "name / name". */
 export const overlaps = (root: Locator, movers: string, others: string) =>
   root.evaluate(

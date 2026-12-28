@@ -11,6 +11,7 @@ import {
   expectNoHorizontalOverflow,
   overlaps,
   ownAddress,
+  settled,
   uniqueEmail,
 } from './helpers';
 import { Studio } from './studio';
@@ -305,14 +306,15 @@ test('scrolling steps back from the first view into the editor, and what is made
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect(page.locator('.vx-actionbar')).toBeVisible({ timeout: 20_000 });
-    await expect(async () => {
-      const met = await overlaps(
-        page.locator('.home-stage__studio'),
-        '.vx-actionbar, .vx-hint',
-        '.site-hero h1, .site-hero p, .site-btn',
-      );
-      expect([width, height, met]).toEqual([width, height, []]);
-    }).toPass({ timeout: 10_000 });
+    await settled(page.locator('.vx-actionbar'));
+    const met = await overlaps(
+      page.locator('.home-stage__studio'),
+      '.vx-actionbar, .vx-hint',
+      '.site-hero h1, .site-hero p, .site-btn',
+    );
+    expect([width, height, met]).toEqual([width, height, []]);
+    // The way to it is as long as the window is high. The studio stays open all the same
+    await expect(stage).toHaveAttribute('data-at', 'open');
   }
 
   const heading = studio.preview.locator('h1');

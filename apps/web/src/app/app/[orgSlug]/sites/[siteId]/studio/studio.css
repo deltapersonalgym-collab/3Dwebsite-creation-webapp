@@ -3299,3 +3299,13 @@ html.vx-dragging * {
 .vx-studio[data-embedded] .vx-scenebar {
   justify-items: end;
 }
+/* In a small window the name has no room beside their buttons. The inspector says it as well */
+@media (max-width: 1099px) {
+  .vx-studio[data-embedded] .vx-scenebar .vx-actionbar__name {
+    display: none;
+  }
+  .vx-studio[data-embedded] .vx-scenebar .vx-actionbar__modes {
+    margin-left: 0;
+    border-left: 0;
+  }
+}

@@ -71,6 +71,9 @@ const windowSize = (): Size => ({
   width: document.documentElement.clientWidth,
   height: window.innerHeight,
 });
+/** How far down the page has to be for the studio to stand open. */
+const openAt = (stage: HTMLElement) =>
+  Math.ceil(window.scrollY + stage.getBoundingClientRect().top + window.innerHeight * TRAVEL) + 1;
 /** Beside the text and the buttons of the first view everything belongs to the solid. */
 const free = (on: Element) => !!on.closest('.site-scene__stage');
 
@@ -252,6 +255,9 @@ export function Stage(props: StageProps) {
     };
     const resize = () => {
       measure();
+      // In a higher window the way is longer. Not every browser moves the page along, and the studio
+      // would close under the hands of its visitor
+      if (state.open && target() < 1) window.scrollTo({ top: openAt(root), behavior: 'instant' });
       draw(shown);
       go();
     };
@@ -303,9 +309,8 @@ export function Stage(props: StageProps) {
   const toStudio = () => {
     const root = section.current;
     if (!root) return;
-    const top = window.scrollY + root.getBoundingClientRect().top + window.innerHeight * TRAVEL;
     window.scrollTo({
-      top: Math.ceil(top) + 1,
+      top: openAt(root),
       behavior: window.matchMedia(CALM).matches ? 'instant' : 'smooth',
     });
   };
