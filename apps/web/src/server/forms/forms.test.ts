@@ -94,10 +94,22 @@ const deps = () => ({
   now: Date.now,
 });
 
-async function get(path: string, h = host) {
+async function get(path: string, h = host, headers: Record<string, string> = {}) {
   resetServeCacheForTests();
-  const res = await serveSite(new Request(`http://${h}${path}`), h, path, deps());
+  const req = new Request(`http://${h}${path}`, { headers });
+  const res = await serveSite(req, h, path.split('?')[0]!, deps());
   return res;
+}
+/** A page that the server writes itself, opened with a browser in this language */
+async function notice(path: string, browser?: string) {
+  const res = await get(path, host, browser ? { 'accept-language': browser } : {});
+  const html = await res.text();
+  return [
+    res.status,
+    /<html lang="(\w+)"/.exec(html)![1],
+    /<h1>(.*?)<\/h1><p>(.*?)<\/p>/.exec(html)!.slice(1).join(' / '),
+    />([^<]+)<\/a>/.exec(html)![1],
+  ];
 }
 
 /** 公開ページのフォームから送る（訪問者ごとに IP を変えて、回数制限を試験ごとに分ける） */
@@ -1261,6 +1273,92 @@ describe('addresses that are told about messages', () => {
     await submit(visitor(360));
     const [sub] = (await submissions()).filter((s) => s.requesterEmail?.startsWith('visitor360'));
     expect(sub!.lang).toBe('ja');
+  });
+
+  it('a link to a document that no longer works says so in the language of the request', async () => {
+    const document = await uploadPdf();
+    await configure({ document });
+    await submit(visitor(370));
+    const [sub] = await submissions();
+    const link = (seconds: number, version = 1) =>
+      `/_m/d/${signToken(DOCUMENT_TOKEN, {
+        s: sub!.id,
+        a: document,
+        v: version,
+        e: Math.floor(Date.now() / 1000) + seconds,
+      })}`;
+    const requestedIn = (lang: 'ja' | 'en' | 'ko' | null) =>
+      withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.update(formSubmissions).set({ lang }).where(eq(formSubmissions.id, sub!.id)),
+      );
+    const EXPIRED = {
+      ja: [
+        410,
+        'ja',
+        'リンクの有効期限が切れました / お手数ですが、もう一度資料請求のフォームからお申し込みください。',
+        'トップページへ',
+      ],
+      en: [
+        410,
+        'en',
+        'This link has expired / Please request the document again with the form.',
+        'Go to the home page',
+      ],
+      ko: [
+        410,
+        'ko',
+        '링크의 유효 기간이 지났습니다 / 양식에서 자료를 다시 요청해 주세요.',
+        '홈페이지로',
+      ],
+    };
+    const MISSING = {
+      ja: [404, 'ja', '資料が見つかりません / リンクが正しいかご確認ください。', 'トップページへ'],
+      en: [
+        404,
+        'en',
+        'Document not found / Please check that the link is correct.',
+        'Go to the home page',
+      ],
+      ko: [404, 'ko', '자료를 찾을 수 없습니다 / 링크가 맞는지 확인해 주세요.', '홈페이지로'],
+    };
+    for (const lang of ['ja', 'en', 'ko'] as const) {
+      // Like the mail with the link, whatever the browser prefers
+      const other = lang === 'ko' ? 'en' : 'ko';
+      await requestedIn(lang);
+      expect(await notice(link(-1), other)).toEqual(EXPIRED[lang]);
+      expect(await notice(link(60, 7), other)).toEqual(MISSING[lang]);
+      // Nobody knows the request, or it is from before its language was recorded
+      expect(await notice('/_m/d/%zz', lang)).toEqual(MISSING[lang]);
+      expect(await notice(forged(link(60)), lang)).toEqual(MISSING[lang]);
+      await requestedIn(null);
+      expect(await notice(link(-1), lang)).toEqual(EXPIRED[lang]);
+      expect(await notice(link(60, 7), lang)).toEqual(MISSING[lang]);
+    }
+    expect(await notice('/_m/d/x')).toEqual(MISSING.ja);
+    await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.delete(formSubmissions).where(eq(formSubmissions.id, sub!.id)),
+    );
+    expect(await notice(link(-1), 'en-GB')).toEqual(EXPIRED.en);
+    expect(await notice(link(60), 'en-GB')).toEqual(MISSING.en);
+  });
+
+  it('a form that has gone meanwhile answers in the language of the page, else in that of the browser', async () => {
+    const GONE = {
+      ja: [
+        404,
+        'ja',
+        'フォームが見つかりません / ページを読み込み直してください。',
+        'トップページへ',
+      ],
+      en: [404, 'en', 'Form not found / Please reload the page.', 'Go to the home page'],
+      ko: [404, 'ko', '양식을 찾을 수 없습니다 / 페이지를 다시 불러와 주세요.', '홈페이지로'],
+    };
+    expect(await notice('/_m/f/sec_gone0001?l=ko', 'en')).toEqual(GONE.ko);
+    expect(await notice('/_m/f/sec_gone0001', 'en-US,en;q=0.9')).toEqual(GONE.en);
+    expect(await notice('/_m/f/sec_gone0001?l=xx', 'ko')).toEqual(GONE.ko);
+    expect(await notice('/_m/f/sec_gone0001')).toEqual(GONE.ja);
+    // A form that is there has the language of its page
+    expect((await notice(`/_m/f/${FORM}/done?l=ko`, 'ko')).slice(0, 2)).toEqual([200, 'ja']);
   });
 });
 

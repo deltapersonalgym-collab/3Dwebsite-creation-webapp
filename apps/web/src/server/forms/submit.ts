@@ -7,6 +7,7 @@ import { FORM_STRINGS } from './strings';
 import { queueSiteEvent } from '../extensions/events';
 import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { negotiateUiLocale } from '@/i18n/locales';
 import { consumeRateLimit } from '../auth/rate-limit';
 import { readTextLimited } from '../body-limit';
 import { getConfig } from '../config';
@@ -46,6 +47,10 @@ export interface FormSite {
   orgId: string;
   publicationId: string;
 }
+
+/** For a visitor of whose page nothing is known */
+const browserLang = (req: Request): SiteLang =>
+  negotiateUiLocale(req.headers.get('accept-language'));
 
 const escapeHtml = (s: string) =>
   s
@@ -245,11 +250,10 @@ export async function handleFormRequest(
   const form = m ? own(forms, m[1]!) : undefined;
   // 訪問者が見ていたページの言語（?l=ko）。その言語の版がないフォームは既定の言語で応答する
   const qLang = new URL(req.url).searchParams.get('l');
-  const lang: SiteLang | undefined =
-    form && (qLang === 'ja' || qLang === 'en' || qLang === 'ko') && form.langs?.[qLang]
-      ? qLang
-      : undefined;
-  const pageLang: SiteLang = lang ?? form?.lang ?? 'ja';
+  const asked: SiteLang | undefined =
+    qLang === 'ja' || qLang === 'en' || qLang === 'ko' ? qLang : undefined;
+  const lang = asked && form?.langs?.[asked] ? asked : undefined;
+  const pageLang: SiteLang = form ? (lang ?? form.lang ?? 'ja') : (asked ?? browserLang(req));
   const S = FORM_STRINGS[pageLang];
   const local = lang ? form?.langs?.[lang] : undefined;
   const fp = (
@@ -335,6 +339,17 @@ export async function handleFormRequest(
   return done();
 }
 
+/** A link that leads to no document (any more). In the language of the request, like the mail with the link */
+function noDocument(req: Request, why: 'missing' | 'expired', requested?: SiteLang | null) {
+  const lang = requested ?? browserLang(req);
+  const S = FORM_STRINGS[lang];
+  const [status, title, body] =
+    why === 'expired'
+      ? [410, S.expiredTitle, S.expiredBody]
+      : [404, S.noDocumentTitle, S.noDocumentBody];
+  return formPage(status, title, [body], { href: '/', label: S.toTop }, {}, lang);
+}
+
 /** /_m/d/<トークン>：資料請求で送ったリンクから資料を返す（申込のあったサイトのホスト名だけ） */
 export async function handleDocumentDownload(
   req: Request,
@@ -342,33 +357,21 @@ export async function handleDocumentDownload(
   site: FormSite,
   deps: FormRequestDeps,
 ): Promise<Response> {
-  const notFound = () =>
-    formPage(404, '資料が見つかりません', ['リンクが正しいかご確認ください。'], {
-      href: '/',
-      label: 'トップページへ',
-    });
   let token: string;
   try {
     token = decodeURIComponent(pathname.slice('/_m/d/'.length));
   } catch {
-    return notFound(); // 壊れた % の並び
+    return noDocument(req, 'missing'); // 壊れた % の並び
   }
   const t = verifyToken<DocumentToken>(DOCUMENT_TOKEN, token);
-  if (!t || typeof t.s !== 'string' || typeof t.a !== 'string') return notFound();
-  if (t.e * 1000 < Date.now()) {
-    return formPage(
-      410,
-      'リンクの有効期限が切れました',
-      ['お手数ですが、もう一度資料請求のフォームからお申し込みください。'],
-      { href: '/', label: 'トップページへ' },
-    );
-  }
+  if (!t || typeof t.s !== 'string' || typeof t.a !== 'string') return noDocument(req, 'missing');
+  const expired = t.e * 1000 < Date.now();
   const found = await withOrg(deps.db, site.orgId, async (tx) => {
     const [sub] = await tx
-      .select({ id: formSubmissions.id })
+      .select({ lang: formSubmissions.lang })
       .from(formSubmissions)
       .where(and(eq(formSubmissions.id, t.s), eq(formSubmissions.siteId, site.siteId)));
-    if (!sub) return null;
+    if (!sub || expired) return { lang: sub?.lang };
     // 素材を削除したら、送ったリンクからも取り出せない
     const [row] = await tx
       .select({ v: assetVersions })
@@ -383,16 +386,17 @@ export async function handleDocumentDownload(
           isNull(assetVersions.deletedAt),
         ),
       );
-    return row?.v ?? null;
+    return { lang: sub.lang, file: row?.v };
   }).catch(() => null);
-  if (!found) return notFound();
-  const obj = await deps.storage.get(found.storageKey);
-  if (!obj) return notFound();
-  const filename = encodeURIComponent(found.originalFilename);
+  if (expired) return noDocument(req, 'expired', found?.lang);
+  const file = found?.file;
+  const obj = file && (await deps.storage.get(file.storageKey));
+  if (!obj) return noDocument(req, 'missing', found?.lang);
+  const filename = encodeURIComponent(file.originalFilename);
   return new Response(req.method === 'HEAD' ? null : new Uint8Array(obj.body), {
     status: 200,
     headers: {
-      'content-type': found.contentType,
+      'content-type': file.contentType,
       'content-length': String(obj.body.length),
       'content-disposition': `attachment; filename*=UTF-8''${filename}`,
       'cache-control': 'private, no-store',

@@ -474,6 +474,13 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   expect(file.headers['content-type']).toContain('application/pdf');
   expect(file.headers['content-disposition']).toContain('catalog-2026.pdf');
   expect(file.body.subarray(0, 5).toString()).toBe('%PDF-');
+  // A link that lost its end on the way says so in the language of the browser
+  const abroad = await browser.newContext({ locale: 'en-US' });
+  const reader = await abroad.newPage();
+  expect((await reader.goto(link.slice(0, -8)))!.status()).toBe(404);
+  await expect(reader.getByRole('heading', { name: 'Document not found' })).toBeVisible();
+  await expect(reader.locator('html')).toHaveAttribute('lang', 'en');
+  await abroad.close();
 
   // CRM には署名と再送の識別子つきで1回だけ届く
   await expect.poll(async () => (await crmRequests(hook)).length, { timeout: 30_000 }).toBe(1);
