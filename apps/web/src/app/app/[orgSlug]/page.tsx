@@ -97,7 +97,11 @@ export default async function SitesPage({
                     </time>
                   </p>
                   <SiteMenu
-                    site={{ id: site.id, name: site.name, published: status !== 'draft' }}
+                    site={{
+                      id: site.id,
+                      name: site.name,
+                      published: status === 'published' || status === 'changed',
+                    }}
                     href={href}
                     preview={`/preview/${orgSlug}/${site.id}`}
                     canArchive={canArchive}

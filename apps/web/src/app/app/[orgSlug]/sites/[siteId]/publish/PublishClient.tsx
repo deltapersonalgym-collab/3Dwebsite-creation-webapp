@@ -1,10 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { useStillsFor } from '@/components/stills';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useData, useFollow, Waiting } from '@/components/useData';
+import { withParts } from '@/components/withParts';
 import { useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { RequestIds } from '@/lib/request-ids';
@@ -23,6 +25,7 @@ import type {
   PubStatus,
   ReviewSummary,
   Share,
+  SiteStopped,
   SiteSummary,
 } from './types';
 
@@ -44,7 +47,9 @@ function approvalOf(summary: ReviewSummary, revisionId: string): DraftApproval {
 
 export function PublishClient({
   orgId,
+  orgSlug,
   siteId,
+  stopped,
   canPublish,
   canEdit,
   canApprove,
@@ -52,7 +57,9 @@ export function PublishClient({
   badge,
 }: {
   orgId: string;
+  orgSlug: string;
   siteId: string;
+  stopped: SiteStopped | null;
   canPublish: boolean;
   canEdit: boolean;
   canApprove: boolean;
@@ -165,21 +172,26 @@ export function PublishClient({
       {upgrade.element}
       <Status
         live={live}
+        stopped={stopped}
         draft={draft.revision.number}
         settings={settings.data}
         onRemoveBadge={badge && (() => upgrade.show(badge))}
       />
       {review.data.required && approvalPart}
-      <Run
-        acts={acts}
-        check={draft}
-        approval={approval}
-        active={active}
-        failed={!active && list[0]?.status === 'failed' ? list[0] : null}
-        canPublish={canPublish}
-        onPublish={publish}
-        onCancel={cancel}
-      />
+      {stopped ? (
+        <WhyStopped reason={stopped.reason} support={`/app/${orgSlug}/support`} />
+      ) : (
+        <Run
+          acts={acts}
+          check={draft}
+          approval={approval}
+          active={active}
+          failed={!active && list[0]?.status === 'failed' ? list[0] : null}
+          canPublish={canPublish}
+          onPublish={publish}
+          onCancel={cancel}
+        />
+      )}
       {!review.data.required && approvalPart}
       {list.length > 0 && (
         <History
@@ -190,7 +202,7 @@ export function PublishClient({
           waiting={!!active}
           review={review.data}
           meId={meId}
-          canPublish={canPublish}
+          canPublish={canPublish && !stopped}
           canApprove={canApprove}
           reload={() => Promise.all([pubs.reload(), review.reload()])}
         />
@@ -203,7 +215,7 @@ export function PublishClient({
         canPublish={canPublish}
         reload={settings.reload}
       />
-      <Shares acts={acts} base={base} shares={shares} canEdit={canEdit} />
+      <Shares acts={acts} base={base} shares={shares} canEdit={canEdit} stopped={!!stopped} />
     </>
   );
 }
@@ -211,11 +223,13 @@ export function PublishClient({
 /** What visitors see now, where, and how far the draft is ahead */
 function Status({
   live,
+  stopped,
   draft,
   settings,
   onRemoveBadge,
 }: {
   live: Publication | null;
+  stopped: SiteStopped | null;
   draft: number;
   settings: PublishSettings;
   onRemoveBadge: (() => void) | null;
@@ -228,7 +242,9 @@ function Status({
     <SettingsSection title={t('publish.status.title')}>
       <Rows>
         <Row label={t('publish.status.state')} testId="live-status">
-          {live ? (
+          {stopped ? (
+            t('publish.status.stopped', { when: when(stopped.at) })
+          ) : live ? (
             <span className="publish-live">
               {t(live.kind === 'restore' ? 'publish.status.liveRestored' : 'publish.status.live', {
                 number: num(live.number),
@@ -248,7 +264,9 @@ function Status({
               {url}
             </a>
           ) : (
-            <span className="adm-muted">{t('publish.status.futureUrl', { url })}</span>
+            <span className="adm-muted">
+              {t(stopped ? 'publish.status.stoppedUrl' : 'publish.status.futureUrl', { url })}
+            </span>
           )}
         </Row>
         <Row label={t('publish.status.draft')}>
@@ -267,6 +285,21 @@ function Status({
           </Row>
         )}
       </Rows>
+    </SettingsSection>
+  );
+}
+
+/** In the place of the button that publishes */
+function WhyStopped({ reason, support }: { reason: string; support: string }) {
+  const t = useT();
+  return (
+    <SettingsSection title={t('publish.stopped.title')} testId="site-stopped">
+      <p className="adm-alert adm-alert--warn adm-lines">{reason}</p>
+      <p>
+        {withParts(t('publish.stopped.next'), {
+          support: <Link href={support}>{t('org.support.title')}</Link>,
+        })}
+      </p>
     </SettingsSection>
   );
 }

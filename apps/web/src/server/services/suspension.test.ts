@@ -46,7 +46,12 @@ import {
   updateFactSyncSettings,
 } from './fact-sync';
 import { createFact, updateFact } from './facts';
-import { listPublications, requestPublish, restorePublication } from './publications';
+import {
+  getPublication,
+  listPublications,
+  requestPublish,
+  restorePublication,
+} from './publications';
 import { createPublishHandler, type PublishHandlerOptions } from './publish-build';
 import {
   createShare,
@@ -56,7 +61,7 @@ import {
   shareViewer,
   verifyShareCode,
 } from './shares';
-import { applyEdit, createSite, getDraft, updateSite } from './sites';
+import { applyEdit, createSite, getDraft, listSiteCards, updateSite } from './sites';
 import { resumeSite, stopSite, type StoppedBy } from './suspension';
 
 const { db, close } = testDb();
@@ -458,6 +463,22 @@ describe('a site that the operator has stopped', () => {
       const { domain } = await addDomain(a.ctx, a.otherId, { hostname: b.hosts[1] });
       expect((await verify(a, a.otherId, domain)).verified).toBe(true);
     });
+  });
+
+  it('is not shown as public to its people', async () => {
+    const a = await arrange();
+    const seen = async () => ({
+      card: (await listSiteCards(a.ctx)).find((c) => c.site.id === a.siteId)!.status,
+      live: (await listPublications(a.ctx, a.siteId)).publications
+        .filter((p) => p.live)
+        .map((p) => p.id),
+      last: (await getPublication(a.ctx, a.siteId, a.live)).live,
+    });
+    expect(await seen()).toEqual({ card: 'published', live: [a.live], last: true });
+    await stopSite(operator, a.siteId, REASON);
+    expect(await seen()).toEqual({ card: 'suspended', live: [], last: false });
+    await resumeSite(operator, a.siteId);
+    expect(await seen()).toEqual({ card: 'published', live: [a.live], last: true });
   });
 
   it('does not let anybody in who had opened the shared draft before', async () => {

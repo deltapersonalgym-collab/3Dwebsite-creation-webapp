@@ -16,11 +16,14 @@ export function Shares({
   base,
   shares,
   canEdit,
+  stopped,
 }: {
   acts: Acts;
   base: string;
   shares: ReturnType<typeof useData<{ shares: Share[] }>>;
   canEdit: boolean;
+  /** The operator has stopped the site: the links do not open, and there are no new ones */
+  stopped: boolean;
 }) {
   const t = useT();
   const when = useWhen();
@@ -61,7 +64,7 @@ export function Shares({
       {created && <CreatedShare share={created} onClose={() => setCreated(null)} />}
       <div className="adm-part__head">
         <h2 className="adm-h2">{t('publish.shares.title')}</h2>
-        {canEdit && (
+        {canEdit && !stopped && (
           <button type="button" className="adm-btn" onClick={() => setCreating(true)}>
             {t('publish.shares.create')}
           </button>
@@ -77,10 +80,12 @@ export function Shares({
               <div>
                 <div className="publish-state">
                   <strong>{s.label}</strong>
-                  <span className={`adm-badge${s.active ? ' adm-badge--ok' : ''}`}>
+                  <span className={`adm-badge${s.active && !stopped ? ' adm-badge--ok' : ''}`}>
                     {t(
                       s.active
-                        ? 'publish.shares.status.active'
+                        ? stopped
+                          ? 'publish.shares.status.stopped'
+                          : 'publish.shares.status.active'
                         : s.revokedAt
                           ? 'publish.shares.status.revoked'
                           : 'publish.shares.status.expired',
@@ -99,11 +104,13 @@ export function Shares({
               </div>
               {s.active && (
                 <div className="publish-shares__actions">
-                  <CopyButton
-                    text={s.url}
-                    label={t('publish.shares.copy')}
-                    className="adm-btn adm-btn--small adm-btn--ghost"
-                  />
+                  {!stopped && (
+                    <CopyButton
+                      text={s.url}
+                      label={t('publish.shares.copy')}
+                      className="adm-btn adm-btn--small adm-btn--ghost"
+                    />
+                  )}
                   {canEdit && (
                     <button
                       type="button"

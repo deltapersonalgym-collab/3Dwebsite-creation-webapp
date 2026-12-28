@@ -117,6 +117,9 @@
 [data-status='changed'] .vx-sitecard__status::before {
   background: var(--vx-warn);
 }
+[data-status='suspended'] .vx-sitecard__status::before {
+  background: var(--vx-danger);
+}
 
 /* ---- Out of use ---- */
 .vx-archived {

@@ -29,6 +29,14 @@ export const publish = defineMessages({
       draftAhead: '版{draft}。未公開の変更があります。公開するまで公開ページには反映されません。',
       badgeLabel: 'バッジ',
       delivered: '公開 #{number}を配信しました',
+      stopped: '運営者が{when}に停止しました',
+      stoppedUrl: '{url}（停止中は開けません）',
+    },
+    /** The operator has stopped the site */
+    stopped: {
+      lead: '運営者がこのサイトの公開を停止しています。ページも、共有した下書きも開けません。編集とデータの書き出しは、これまでどおりできます。',
+      title: '停止の理由',
+      next: '内容を直したとき、または理由に心当たりがないときは、{support}から知らせてください。内容を確かめて、問題がなければ停止を解除します。',
     },
     restoreReview: {
       title: '過去の公開版へ戻す承認',
@@ -247,6 +255,7 @@ export const publish = defineMessages({
         active: '有効',
         revoked: '取り消し済み',
         expired: '期限切れ',
+        stopped: '停止中',
       },
       latestDraft: '最新の下書き',
       until: '{when}まで',
@@ -424,6 +433,13 @@ export const publish = defineMessages({
         'Version {draft}, with changes that are not live yet. Visitors will not see them until you publish.',
       badgeLabel: 'Badge',
       delivered: 'Publish #{number} is now live',
+      stopped: 'Taken offline by the operator on {when}',
+      stoppedUrl: '{url} (cannot be opened until the stop is lifted)',
+    },
+    stopped: {
+      lead: 'The operator has taken this site offline. Neither its pages nor shared drafts can be opened. You can still edit the site and export your data.',
+      title: 'Reason for the stop',
+      next: 'When you have put it right, or if the reason does not apply, write to us on the {support} page. We will look at it and lift the stop if everything is in order.',
     },
     restoreReview: {
       title: 'Approval to restore a previous version',
@@ -648,6 +664,7 @@ export const publish = defineMessages({
         active: 'Active',
         revoked: 'Revoked',
         expired: 'Expired',
+        stopped: 'Stopped',
       },
       latestDraft: 'Latest draft',
       until: 'until {when}',
@@ -829,6 +846,13 @@ export const publish = defineMessages({
         '버전 {draft}. 아직 공개하지 않은 변경이 있습니다. 공개하기 전까지는 공개 페이지에 반영되지 않습니다.',
       badgeLabel: '배지',
       delivered: '공개 #{number}을(를) 배포했습니다',
+      stopped: '운영자가 {when}에 중지했습니다',
+      stoppedUrl: '{url}(중지된 동안에는 열 수 없습니다)',
+    },
+    stopped: {
+      lead: '운영자가 이 사이트의 공개를 중지했습니다. 페이지도, 공유한 초안도 열 수 없습니다. 편집과 데이터 내보내기는 그대로 할 수 있습니다.',
+      title: '중지 사유',
+      next: '내용을 고쳤거나 사유에 짐작 가는 일이 없다면 {support} 화면에서 알려 주세요. 내용을 확인한 뒤 문제가 없으면 중지를 해제합니다.',
     },
     restoreReview: {
       title: '이전 공개 버전으로 되돌리는 승인',
@@ -1047,6 +1071,7 @@ export const publish = defineMessages({
         active: '유효',
         revoked: '취소됨',
         expired: '만료됨',
+        stopped: '중지됨',
       },
       latestDraft: '최신 초안',
       until: '{when}까지',
