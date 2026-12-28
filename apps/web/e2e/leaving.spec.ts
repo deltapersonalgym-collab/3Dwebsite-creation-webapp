@@ -150,6 +150,30 @@ test('without a connection a question holds up the way out', async ({ page }) =>
   expect(before).not.toBe('届かない見出し');
 });
 
+test('a change taken back after its answer got lost is gone on the server as well', async ({
+  page,
+}) => {
+  const { studio, type, publish, shown, heading } = await work(page, '答えが届かないとき');
+  const before = await heading();
+  // It is saved, but the studio never hears of it
+  await page.route('**/edits', async (r) => {
+    await r.fetch();
+    await r.abort('connectionfailed');
+  });
+  await type('打ち間違えた見出し');
+  await page.keyboard.press('Enter');
+  await expect.poll(heading).toBe('打ち間違えた見出し');
+  await expect(page.getByTestId('offline-band')).toContainText('1件の変更');
+  await studio.undo();
+  await expect(shown).toHaveText(before);
+  // Whether it arrived is still open, so it does not count as saved
+  await publish();
+  await expect(question(page)).toContainText('サーバーにつながりません');
+  await page.unroute('**/edits');
+  await page.waitForURL('**/publish');
+  expect(await heading()).toBe(before);
+});
+
 test('the browser’s Back asks as well, and leads there afterwards', async ({ page }) => {
   const { site, studio, type, publish, shown, heading } = await work(page, '戻るボタン');
   await publish();

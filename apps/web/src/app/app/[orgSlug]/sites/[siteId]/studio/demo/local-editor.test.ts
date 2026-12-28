@@ -162,6 +162,28 @@ describe('editing without a server', () => {
     });
   });
 
+  it('says what a restored state has changed, to an undo that comes after it', async () => {
+    const api = start();
+    const { document, revision } = api.start;
+    const a = await api.edit({ baseRevisionId: revision.id, ops: heading(document, 'A', 0) });
+    const b = await api.edit({ baseRevisionId: a.revision.id, ops: heading(document, 'B', 1) });
+    const r = await api.restore(a.revision.id, { baseRevisionId: b.revision.id });
+    const at = { baseRevisionId: r.revision.id };
+    // It has put back B, and left A alone
+    await expect(api.undo(b.revision.id, at)).rejects.toMatchObject({ code: 'undo_conflict' });
+    expect(headingOf((await api.undo(a.revision.id, at)).document)).toBe(headingOf(document));
+  });
+
+  it('gives an earlier state and the list before it, as the server does', async () => {
+    const api = start();
+    const { document, revision } = api.start;
+    const a = await api.edit({ baseRevisionId: revision.id, ops: heading(document, 'A') });
+    await api.edit({ baseRevisionId: a.revision.id, ops: heading(document, 'B') });
+    expect((await api.revisions(3)).map((r) => r.number)).toEqual([2, 1]);
+    expect(headingOf(await api.document(a.revision.id))).toBe('A');
+    await expect(api.document('missing')).rejects.toMatchObject({ status: 404 });
+  });
+
   it('keeps the newest revisions and goes on counting', async () => {
     const kept: LocalRevision[][] = [];
     const api = start({ add: async (log) => void kept.push(log), read: async () => null });

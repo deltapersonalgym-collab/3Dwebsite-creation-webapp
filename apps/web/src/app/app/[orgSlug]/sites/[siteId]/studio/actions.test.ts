@@ -106,6 +106,7 @@ beforeEach(() => {
     restore: never,
     draft: never,
     revisions: never,
+    document: never,
   };
   store = new EditorStore(api, {
     site: { id: 's', name: 's' },

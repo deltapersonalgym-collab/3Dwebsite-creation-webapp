@@ -109,14 +109,17 @@ export function Bands() {
   const { state } = useDoc();
   const { store } = s;
   if (state.conflict) {
-    const same = state.conflict.overlapping.length;
+    const { overlapping } = state.conflict;
+    const same = overlapping?.length;
     return (
       <Band
         alert
         tone="warn"
         testId="conflict-band"
         text={
-          same ? t('canvas.band.conflict', { count: same }) : t('canvas.band.conflictElsewhere')
+          same
+            ? t('canvas.band.conflict', { count: same })
+            : t(overlapping ? 'canvas.band.conflictElsewhere' : 'canvas.band.conflictUnknown')
         }
       >
         <button type="button" className="vx-btn" onClick={() => void store.reload()}>
@@ -150,11 +153,7 @@ export function Bands() {
         alert
         tone="warn"
         testId="offline-band"
-        text={
-          store.waiting
-            ? t('canvas.band.offline', { count: store.waiting })
-            : t('canvas.band.offlineIdle')
-        }
+        text={t('canvas.band.offline', { count: store.waiting })}
       >
         <button type="button" className="vx-btn" onClick={() => store.retry()}>
           {t('canvas.band.retry')}

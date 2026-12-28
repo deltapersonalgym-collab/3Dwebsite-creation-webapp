@@ -1,4 +1,13 @@
-import { applyOps, deepEqual, EditError, type EditOp, type SiteDocument } from '@mirai/site-schema';
+import {
+  applyOps,
+  changedTargets,
+  deepEqual,
+  EditError,
+  overlappingTargets,
+  type EditOp,
+  type SiteDocument,
+  type Target,
+} from '@mirai/site-schema';
 import { ApiError } from '@/lib/api-client';
 import type { DraftPayload, EditResponse, RevisionMeta } from '../studio-types';
 import { share } from './share';
@@ -11,7 +20,8 @@ import { share } from './share';
  * Undo and redo answer at once too. The server is told afterwards, so that they survive a reload.
  *
  * Lost connections never lose work: changes wait here and are sent again. When somebody else saved
- * in between, saving stops and the person decides (R02).
+ * in between, saving stops and the person decides (R02). Work of others is only ever written over at
+ * the places this question has named.
  */
 
 export interface EditorApi {
@@ -19,7 +29,9 @@ export interface EditorApi {
   undo(id: string, body: { baseRevisionId: string; force?: boolean }): Promise<EditResponse>;
   restore(id: string, body: { baseRevisionId: string }): Promise<EditResponse>;
   draft(): Promise<DraftPayload>;
-  revisions(): Promise<RevisionMeta[]>;
+  /** Newest first. Only those with a smaller number than `before`, if there is one. */
+  revisions(before?: number): Promise<RevisionMeta[]>;
+  document(revisionId: string): Promise<SiteDocument>;
 }
 
 export type SaveState = 'saved' | 'saving' | 'offline' | 'signedOut' | 'conflict';
@@ -33,8 +45,8 @@ export interface EditorState {
   head: { id: string; number: number };
   save: SaveState;
   savedAt: number | null;
-  /** Places both sides changed. Empty when the changes do not touch each other. */
-  conflict: { overlapping: string[] } | null;
+  /** Places both sides changed. Empty when the changes do not touch each other, null when nobody knows. */
+  conflict: { overlapping: Target[] | null } | null;
   canUndo: boolean;
   canRedo: boolean;
   revisions: RevisionMeta[];
@@ -58,10 +70,9 @@ export type EditorEvent =
   | { type: 'undoOverlap'; message: string; force: () => void };
 
 export type Head = { id: string; number: number };
+type Version = Pick<DraftPayload, 'revision' | 'document'>;
 /** What the server answers after making a revision. */
-export interface Made {
-  revision: Head;
-  document: SiteDocument;
+export interface Made extends Version {
   changed: boolean;
 }
 
@@ -90,7 +101,10 @@ type Step = Local | Remote | Restored;
 interface Job {
   kind: 'edit' | 'undo';
   step: Local;
-  sending: boolean;
+  /** The places it changes. */
+  targets: Target[];
+  /** The server may have it: it is on its way, or the answer got lost. */
+  sent: boolean;
   attempts: number;
 }
 
@@ -107,6 +121,8 @@ const textOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RETRY_AFTER = [2000, 4000, 8000, 15000, 30000];
 /** A burst of typing or key presses ends after this pause. */
 const BURST_PAUSE = 800;
+/** Nobody has read a question that changed so shortly ago: the button was pressed for the one before. */
+const READING = 500;
 
 export class EditorStore {
   private state: EditorState;
@@ -123,6 +139,10 @@ export class EditorStore {
   /** The server is making a revision on its own. Changes wait until it is done. */
   private paused = false;
   private halted: 'conflict' | 'signedOut' | null = null;
+  /** What others have changed since the confirmed revision, while a conflict stands. Null: not known. */
+  private theirs: Target[] | null = null;
+  /** Until then an answer to the question does not count. */
+  private deafUntil = 0;
   private retryTimer: Timer | null = null;
   private waiters: (() => void)[] = [];
   private emit: (event: EditorEvent) => void = () => {};
@@ -162,9 +182,9 @@ export class EditorStore {
       if (this.emit === emit) this.emit = () => {};
     };
   }
-  /** Changes the server does not have yet. */
+  /** Changes the server does not have yet. One that has to be undone there as well is still one. */
   get waiting(): number {
-    return this.queue.length + (this.burst ? 1 : 0);
+    return new Set(this.queue.map((j) => j.step)).size + (this.burst ? 1 : 0);
   }
   /**
    * The newest document, to work a change out from. A running burst becomes a change of its own first:
@@ -186,6 +206,7 @@ export class EditorStore {
       settled: this.local,
       head: this.confirmed.head,
       save: this.saveState(),
+      conflict: this.question(),
       canUndo: this.past.length > 0 || !!this.older(patch.revisions ?? this.state.revisions),
       canRedo: this.future.length > 0,
     };
@@ -248,10 +269,14 @@ export class EditorStore {
     this.setLocal(result.document);
     this.past.push(step);
     this.future = [];
-    this.queue.push({ kind: 'edit', step, sending: false, attempts: 0 });
+    this.enqueue('edit', step, result.targets);
     this.publish();
     void this.drain();
     return true;
+  }
+
+  private enqueue(kind: Job['kind'], step: Local, targets: Target[]) {
+    this.queue.push({ kind, step, targets, sent: false, attempts: 0 });
   }
 
   /**
@@ -302,7 +327,12 @@ export class EditorStore {
     if (this.paused) await this.settled();
     if (this.burst) return this.withdraw();
     if (this.gesture) return this.cancel();
-    const step = this.past.at(-1) ?? this.older(await this.latestRevisions());
+    let step = this.past.at(-1);
+    if (!step) {
+      step = this.older(await this.latestRevisions());
+      // What was changed while the list was loading came after this undo
+      if (this.past.length) return;
+    }
     if (!step) return this.emit({ type: 'nothingToUndo' });
     if (step.kind !== 'local') {
       const back = await this.takeBack(step);
@@ -311,19 +341,19 @@ export class EditorStore {
       this.future.push(back);
       return this.publish();
     }
-    let doc;
+    let result;
     try {
-      doc = applyOps(this.local, step.inverse).document;
+      result = applyOps(this.local, step.inverse);
     } catch (e) {
       return this.refuse(e);
     }
     this.past.pop();
     this.future.push(step);
-    this.setLocal(doc);
-    const at = this.queue.findIndex((j) => j.kind === 'edit' && j.step === step && !j.sending);
-    // A change that was never sent disappears. One the server has (or is getting) is undone there.
+    this.setLocal(result.document);
+    const at = this.queue.findIndex((j) => j.kind === 'edit' && j.step === step && !j.sent);
+    // A change that was never sent disappears. One the server has, or may have, is undone there.
     if (at >= 0) this.queue.splice(at, 1);
-    else this.queue.push({ kind: 'undo', step, sending: false, attempts: 0 });
+    else this.enqueue('undo', step, result.targets);
     this.afterQueueChange();
   }
 
@@ -350,22 +380,28 @@ export class EditorStore {
     this.future.pop();
     this.setLocal(result.document);
     const last = this.queue.at(-1);
-    if (last?.kind === 'undo' && last.step === step && !last.sending) {
+    if (last?.kind === 'undo' && last.step === step && !last.sent) {
       this.queue.pop();
       this.past.push(step);
     } else {
       const again: Local = { ...step, inverse: result.inverse, saved: undefined };
       this.past.push(again);
-      this.queue.push({ kind: 'edit', step: again, sending: false, attempts: 0 });
+      this.enqueue('edit', again, result.targets);
     }
     this.afterQueueChange();
   }
 
   private afterQueueChange() {
-    // Nothing of one's own is left to protect
-    if (this.queue.length === 0 && this.halted === 'conflict') return void this.reload();
+    const conflict = this.halted === 'conflict';
+    if (!this.queue.length && !conflict) {
+      // Nothing waits for a connection or a login any more
+      this.halted = null;
+      this.stopTimer();
+    }
     this.publish();
-    void this.drain();
+    // Nothing of one's own is left to protect
+    if (!this.queue.length && conflict) void this.reload();
+    else void this.drain();
   }
 
   /** The newest step from before this screen was opened that is still in effect. */
@@ -428,10 +464,16 @@ export class EditorStore {
     this.publish();
     try {
       const r = await work(this.confirmed.head.id);
-      this.confirmed = { doc: r.document, head: r.revision };
-      this.replay();
+      // A proposal goes on top of what others have saved in the meantime
+      const others = r.revision.number > this.confirmed.head.number + (r.changed ? 1 : 0);
+      if (others) this.join(r);
+      else this.goOn(r);
       void this.loadRevisions();
       return r;
+    } catch (e) {
+      // If others were faster, or only the answer got lost, a second attempt needs the newest version
+      void this.catchUp();
+      throw e;
     } finally {
       this.paused = false;
       this.publish({ savedAt: Date.now() });
@@ -462,18 +504,18 @@ export class EditorStore {
     try {
       while (this.running) await new Promise<void>((ok) => this.waiters.push(ok));
       const latest = await this.api.draft();
-      if (latest.revision.id === this.confirmed.head.id) return true;
-      const alone =
-        latest.revision.id === revisionId &&
-        latest.revision.number === this.confirmed.head.number + 1;
-      this.confirmed = { doc: latest.document, head: latest.revision };
-      if (!alone) this.keepOnlyWaiting();
-      const complete = this.replay();
-      if (alone) this.remember({ kind: 'remote', revision: latest.revision });
-      // The AI's revision is the only thing the waiting changes could have collided with
-      if (this.halted === 'conflict') this.halted = null;
-      this.publish({ conflict: null, savedAt: Date.now() });
-      if (!complete) this.emit({ type: 'mergedPartly' });
+      // The server answers, so nothing has to wait for the connection any more
+      this.stopTimer();
+      const { revision } = latest;
+      // The run may have started from a change whose answer got lost
+      if (this.queue[0]?.sent) await this.trace(this.queue[0], latest);
+      if (revision.id === this.confirmed.head.id) return true;
+      if (revision.id === revisionId && revision.number === this.confirmed.head.number + 1) {
+        // The AI's revision is the only thing the waiting changes could have collided with
+        this.goOn(latest);
+        this.remember({ kind: 'remote', revision });
+      } else this.join(latest);
+      this.publish({ savedAt: Date.now() });
       return true;
     } catch (e) {
       this.refuse(e);
@@ -557,10 +599,20 @@ export class EditorStore {
 
   /** Sends waiting changes now (the connection is back, the person pressed the button). */
   retry(): void {
+    if (this.halted === 'signedOut') this.halted = null;
+    this.resume();
+  }
+
+  /** Goes on saving. If there is nothing to save any more, that has to be shown as well. */
+  private resume() {
+    this.stopTimer();
+    this.publish();
+    void this.drain();
+  }
+
+  private stopTimer() {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
-    if (this.halted === 'signedOut') this.halted = null;
-    if (this.queue.length) void this.drain();
   }
 
   private wake() {
@@ -576,9 +628,11 @@ export class EditorStore {
         // The change it would undo never reached the server
         if (job.kind === 'undo' && !job.step.saved) {
           this.queue.shift();
+          this.replay();
           continue;
         }
-        job.sending = true;
+        const again = job.sent;
+        job.sent = true;
         job.attempts++;
         if (this.state.save !== 'saving') this.publish();
         const baseRevisionId = this.confirmed.head.id;
@@ -594,10 +648,9 @@ export class EditorStore {
                 await this.api.undo(job.step.saved!.id, { baseRevisionId, force: true });
           this.arrived(job, r);
         } catch (e) {
-          job.sending = false;
           // Given up while it was on its way
           if (this.queue[0] !== job) continue;
-          if (await this.failed(job, e)) return;
+          if (await this.failed(job, e, again)) return;
         }
       }
       void this.loadRevisions();
@@ -622,29 +675,25 @@ export class EditorStore {
     this.publish({ savedAt: Date.now() });
   }
 
-  /** Returns true when saving has to stop. */
-  private async failed(job: Job, e: unknown): Promise<boolean> {
-    const fate = fateOf(e);
-    if (fate === 'conflict' && job.attempts > 1 && (await this.gotThrough(job))) return false;
-    if (fate === 'conflict') {
-      const d = (e as ApiError).details as { overlappingTargets?: string[] } | null;
-      this.halted = 'conflict';
-      this.publish({ conflict: { overlapping: d?.overlappingTargets ?? [] } });
-      return true;
-    }
-    if (fate === 'signedOut') {
-      this.halted = 'signedOut';
-      return true;
-    }
+  /** Returns true when saving has to stop. `again`: an earlier answer to this change got lost. */
+  private async failed(job: Job, e: unknown, again: boolean): Promise<boolean> {
+    let fate: Fate | null = fateOf(e);
+    // The server has answered, so it did not take the change this time
+    if (fate !== 'retry') job.sent = again;
+    if (fate === 'conflict') fate = await this.collided(job);
+    if (!fate) return false;
+    if (fate === 'signedOut') this.halted = 'signedOut';
     if (fate === 'retry') {
       const wait = RETRY_AFTER[Math.min(job.attempts - 1, RETRY_AFTER.length - 1)]!;
-      this.retryTimer = setTimeout(() => {
-        this.retryTimer = null;
-        void this.drain();
-      }, wait);
-      return true;
+      this.retryTimer = setTimeout(() => this.resume(), wait);
     }
+    if (fate !== 'refused') return true;
     this.queue.shift();
+    if (e instanceof ApiError && e.code === 'already_undone') {
+      // Somebody else was faster, and nothing is left to do
+      this.replay();
+      return false;
+    }
     if (job.kind === 'edit') {
       // An undo of it has nothing to undo any more
       this.queue = this.queue.filter((j) => j.step !== job.step);
@@ -661,18 +710,52 @@ export class EditorStore {
     return false;
   }
 
-  /** The answer got lost, not the request: the server already has this change. */
-  private async gotThrough(job: Job): Promise<boolean> {
+  /**
+   * Others have saved before this change. Finds out what, and asks the person. Returns why saving
+   * stops, or null if this change has nothing left to do and the next one can go.
+   */
+  private async collided(job: Job): Promise<Fate | null> {
+    let latest: Version;
     try {
-      const latest = await this.api.draft();
-      if (latest.revision.number !== this.confirmed.head.number + 1) return false;
-      const ops = job.kind === 'edit' ? job.step.ops : job.step.inverse;
-      if (!deepEqual(applyOps(this.confirmed.doc, ops).document, latest.document)) return false;
-      this.arrived(job, { ...latest, changes: [], changed: true });
-      return true;
-    } catch {
-      return false;
+      latest = await this.api.draft();
+      if (job.sent) await this.trace(job, latest);
+    } catch (e) {
+      if (this.queue[0] !== job) return null;
+      const fate = fateOf(e);
+      if (fate === 'signedOut' || fate === 'retry') return fate;
+      // Whether this one is there cannot be found out yet, and is not for the person to decide
+      if (job.sent) return 'retry';
+      this.ask(null);
+      return 'conflict';
     }
+    // It is there after all, or was taken back in the meantime
+    if (this.queue[0] !== job) return null;
+    if (job.sent || latest.revision.number <= this.confirmed.head.number) return 'retry';
+    if (this.queue[1]?.step === job.step) {
+      // It never arrived, and its undo waits behind it
+      this.queue.splice(0, 2);
+      return null;
+    }
+    this.ask(changedTargets(this.confirmed.doc, latest.document));
+    return 'conflict';
+  }
+
+  /**
+   * The answer to this change got lost. If the server has it, it is the revision after the confirmed
+   * one, because the server refuses it on any other. Others may have saved on top of it since.
+   */
+  private async trace(job: Job, latest: Version): Promise<void> {
+    const number = this.confirmed.head.number + 1;
+    if (latest.revision.number < number) return;
+    let next: Version = latest;
+    if (latest.revision.number > number) {
+      const [revision] = await this.api.revisions(number + 1);
+      if (revision) next = { revision, document: await this.api.document(revision.id) };
+    }
+    const ops = job.kind === 'edit' ? job.step.ops : job.step.inverse;
+    if (deepEqual(applyOps(this.confirmed.doc, ops).document, next.document))
+      this.arrived(job, { ...next, changes: [], changed: true });
+    else job.sent = false;
   }
 
   private forget(step: Local) {
@@ -688,6 +771,7 @@ export class EditorStore {
       try {
         const r = applyOps(doc, job.kind === 'edit' ? job.step.ops : job.step.inverse);
         if (job.kind === 'edit') job.step.inverse = r.inverse;
+        job.targets = r.targets;
         doc = r.document;
         return true;
       } catch {
@@ -709,9 +793,59 @@ export class EditorStore {
     this.future = this.future.filter((s) => s.kind === 'local' && mine.has(s));
   }
 
-  /** Puts the waiting changes on top of what the others saved. */
+  /** Others have saved something: saving stops, and the person decides. */
+  private ask(theirs: Target[] | null) {
+    this.theirs = theirs;
+    this.halted = 'conflict';
+    this.publish();
+  }
+
+  /** Every waiting change counts, and what others did is only known since the question was asked. */
+  private overlapping(): Target[] | null {
+    const mine = new Set(this.queue.flatMap((j) => j.targets));
+    return this.theirs && overlappingTargets([...mine], this.theirs);
+  }
+
+  private question(): EditorState['conflict'] {
+    if (this.halted !== 'conflict') return null;
+    const before = this.state.conflict;
+    // Everything was taken back, and the newest version is on its way
+    if (before && !this.queue.length) return before;
+    const overlapping = this.overlapping();
+    if (before && overlapping?.some((t) => !before.overlapping?.includes(t)))
+      this.deafUntil = Date.now() + READING;
+    return { overlapping };
+  }
+
+  /** Goes on from a newer version, with what waits on top. False if some of it has no place there. */
+  private goOn({ document, revision }: Version): boolean {
+    this.confirmed = { doc: document, head: revision };
+    this.halted = null;
+    const complete = this.replay();
+    if (!complete) this.emit({ type: 'mergedPartly' });
+    return complete;
+  }
+
+  /**
+   * The same with a version that holds the work of others. If what waits would write over it at places
+   * the person was not asked about (`named`), nothing is taken over, and the question is asked.
+   */
+  private join(version: Version, named: Target[] = []): boolean {
+    this.theirs = changedTargets(this.confirmed.doc, version.document);
+    if (this.overlapping()!.some((t) => !named.includes(t))) {
+      this.ask(this.theirs);
+      return false;
+    }
+    this.keepOnlyWaiting();
+    return this.goOn(version);
+  }
+
+  /** Puts the waiting changes on top of what the others saved, as far as the question has said so. */
   async merge(): Promise<void> {
-    if (this.halted !== 'conflict') return;
+    if (this.halted !== 'conflict' || Date.now() < this.deafUntil) return;
+    const named = this.state.conflict?.overlapping ?? [];
+    this.finish();
+    this.deafUntil = Date.now() + READING;
     let latest;
     try {
       latest = await this.api.draft();
@@ -719,12 +853,11 @@ export class EditorStore {
       this.refuse(e);
       return;
     }
-    this.confirmed = { doc: latest.document, head: latest.revision };
-    this.keepOnlyWaiting();
-    const complete = this.replay();
-    this.halted = null;
-    this.publish({ conflict: null });
-    if (await this.flush()) this.emit({ type: complete ? 'merged' : 'mergedPartly' });
+    // Given up or undone in the meantime
+    if (this.halted !== 'conflict') return;
+    const complete = this.join(latest, named);
+    this.publish();
+    if ((await this.flush()) && complete) this.emit({ type: 'merged' });
   }
 
   /** Gives up the waiting changes and shows what is on the server. */
@@ -749,9 +882,8 @@ export class EditorStore {
     { document, revision }: Pick<DraftPayload, 'document' | 'revision'>,
     patch: Partial<EditorState> = {},
   ) {
-    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.stopTimer();
     if (this.burst) clearTimeout(this.burst.timer);
-    this.retryTimer = null;
     this.halted = null;
     this.queue = [];
     this.past = [];
@@ -760,7 +892,7 @@ export class EditorStore {
     this.burst = null;
     this.confirmed = { doc: document, head: revision };
     this.setLocal(document);
-    this.publish({ conflict: null, ...patch });
+    this.publish(patch);
   }
 
   /* ---- a screen that comes and goes ---- */

@@ -1,5 +1,6 @@
 import {
   applyOps,
+  changedTargets,
   diffDocuments,
   EditError,
   overlappingTargets,
@@ -171,7 +172,7 @@ export class LocalEditor implements EditorApi {
         restoredFromRevisionId: id,
         document: target.document,
         inverse: [],
-        targets: [],
+        targets: changedTargets(head.document, target.document),
       });
     });
 
@@ -181,9 +182,10 @@ export class LocalEditor implements EditorApi {
       return this.start;
     });
 
-  readonly revisions = async (): Promise<RevisionMeta[]> => {
+  readonly revisions = async (before = Infinity): Promise<RevisionMeta[]> => {
     const undone = this.undone();
     return this.log
+      .filter((r) => r.number < before)
       .slice(-30)
       .reverse()
       .map(({ document: _d, inverse, targets: _t, parentId: _p, ...r }) => ({
@@ -192,6 +194,8 @@ export class LocalEditor implements EditorApi {
         undone: undone.has(r.id),
       }));
   };
+
+  readonly document: EditorApi['document'] = async (id) => this.find(id).document;
 
   readonly changesOf = async (id: string): Promise<Change[]> => {
     const revision = this.find(id);

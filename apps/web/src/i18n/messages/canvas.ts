@@ -100,7 +100,6 @@ export const canvas = defineMessages({
     },
     band: {
       offline: 'サーバーにつながりません。{count}件の変更をこの画面に残しています。',
-      offlineIdle: 'サーバーにつながりません。変更はこの画面に残し、つながったら保存します。',
       retry: '今すぐ接続',
       signedOut:
         'ログインの期限が切れました。ログインし直すと、残っている{count}件の変更を保存できます。',
@@ -108,6 +107,8 @@ export const canvas = defineMessages({
       resume: '保存を続ける',
       conflict: '同じ箇所（{count}件）が、ほかの画面で先に変更されていました。',
       conflictElsewhere: 'ほかの画面の変更が先に保存されました。場所は重なっていません。',
+      conflictUnknown:
+        'ほかの画面の変更が先に保存されました。同じ箇所かどうかは確かめられませんでした。',
       discardMine: '自分の変更を捨てる',
       overwrite: '自分の変更で上書き',
       keepBoth: '両方を残す',
@@ -234,8 +235,6 @@ export const canvas = defineMessages({
     band: {
       offline:
         'The server cannot be reached. {count, plural, one {# change is} other {# changes are}} kept on this screen.',
-      offlineIdle:
-        'The server cannot be reached. Changes stay on this screen and are saved once it is back.',
       retry: 'Reconnect now',
       signedOut:
         'You have been signed out. Sign in again to save the {count, plural, one {change} other {# changes}} kept on this screen.',
@@ -244,6 +243,8 @@ export const canvas = defineMessages({
       conflict:
         'Another window changed the same {count, plural, one {place} other {# places}} first.',
       conflictElsewhere: 'Another window saved first. It changed other places than you did.',
+      conflictUnknown:
+        'Another window saved first. Whether it changed the same places could not be checked.',
       discardMine: 'Discard mine',
       overwrite: 'Overwrite with mine',
       keepBoth: 'Keep both',
@@ -367,7 +368,6 @@ export const canvas = defineMessages({
     },
     band: {
       offline: '서버에 연결할 수 없습니다. 변경 {count}건을 이 화면에 보관하고 있습니다.',
-      offlineIdle: '서버에 연결할 수 없습니다. 변경은 이 화면에 두었다가 연결되면 저장합니다.',
       retry: '지금 연결',
       signedOut:
         '로그인이 만료되었습니다. 다시 로그인하면 이 화면에 남은 변경 {count}건을 저장할 수 있습니다.',
@@ -375,6 +375,8 @@ export const canvas = defineMessages({
       resume: '저장 계속하기',
       conflict: '같은 곳 {count}건이 다른 창에서 먼저 바뀌었습니다.',
       conflictElsewhere: '다른 창의 변경이 먼저 저장되었습니다. 겹치는 곳은 없습니다.',
+      conflictUnknown:
+        '다른 창의 변경이 먼저 저장되었습니다. 같은 곳을 바꾸었는지는 확인하지 못했습니다.',
       discardMine: '내 변경 버리기',
       overwrite: '내 변경으로 덮어쓰기',
       keepBoth: '둘 다 남기기',

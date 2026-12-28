@@ -27,6 +27,7 @@ const api: EditorApi = {
   restore: () => Promise.reject(new Error('unused')),
   draft: () => Promise.reject(new Error('unused')),
   revisions: async () => [],
+  document: () => Promise.reject(new Error('unused')),
 };
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
