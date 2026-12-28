@@ -189,11 +189,17 @@ async function loadDomain(tx: Tx, ctx: OrgContext, siteId: string, domainId: str
 }
 
 /** The domains of a site, the oldest first */
-const domainsOf = (tx: Tx, siteId: string) =>
+const domainsOf = (tx: Tx, { orgId, siteId }: Pick<SiteDomain, 'orgId' | 'siteId'>) =>
   tx
     .select()
     .from(siteDomains)
-    .where(and(eq(siteDomains.siteId, siteId), ne(siteDomains.status, 'released')))
+    .where(
+      and(
+        eq(siteDomains.siteId, siteId),
+        eq(siteDomains.orgId, orgId),
+        ne(siteDomains.status, 'released'),
+      ),
+    )
     .orderBy(asc(siteDomains.createdAt), asc(siteDomains.id));
 
 /**
@@ -208,7 +214,7 @@ const successorOf = (leaving: SiteDomain, all: SiteDomain[]) =>
  * @returns The hostname of the new main domain, if there is a new one
  */
 async function passOnPrimary(tx: Tx, gone: SiteDomain): Promise<string | null> {
-  const next = successorOf(gone, await domainsOf(tx, gone.siteId));
+  const next = successorOf(gone, await domainsOf(tx, gone));
   if (!next) return null;
   await tx
     .update(siteDomains)
@@ -235,7 +241,7 @@ export async function getPublishSettings(
   const c = getConfig();
   return inOrg(ctx, async (tx) => {
     const site = await activeSite(tx, ctx, siteId);
-    const rows = await domainsOf(tx, siteId);
+    const rows = await domainsOf(tx, { orgId: ctx.orgId, siteId });
     return {
       subdomain: site.subdomain,
       subdomainUrl: siteUrl(`${site.subdomain}.${c.SITES_BASE_DOMAIN}`),
@@ -248,6 +254,19 @@ export async function getPublishSettings(
       certSimulated: c.CERT_DRIVER === 'simulated',
     };
   });
+}
+
+/** What an archived site is still connected to. Its domains count in the plan until somebody removes them */
+export async function connectedDomains(ctx: OrgContext, siteId: string) {
+  requirePermission(ctx, 'site.view');
+  if (!isUuid(siteId)) throw notFound('サイト');
+  const rows = await inOrg(ctx, (tx) => domainsOf(tx, { orgId: ctx.orgId, siteId }));
+  return rows.map((d) => ({
+    id: d.id,
+    hostname: d.hostname,
+    isPrimary: d.isPrimary,
+    successor: successorOf(d, rows)?.hostname ?? null,
+  }));
 }
 
 /**

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Translate } from '@/i18n/t';
 import { can } from '@/server/authz';
 import type { pageOrg } from '@/server/page-auth';
@@ -13,11 +14,14 @@ export function ArchivedPage({
   dt,
   my,
   site,
+  children,
 }: {
   t: Translate;
   dt: FormatDate;
   my: Awaited<ReturnType<typeof pageOrg>>['my'];
   site: { id: string; name: string; archivedAt: Date | null };
+  /** What the site is still connected to */
+  children?: ReactNode;
 }) {
   const canRestore = can(my.role, 'site.publish');
   return (
@@ -30,6 +34,7 @@ export function ArchivedPage({
         lead={t(canRestore ? 'sites.archived.closed' : 'sites.archived.closedToYou')}
       />
       {canRestore && <RestoreSite orgId={my.org.id} siteId={site.id} />}
+      {children}
     </main>
   );
 }

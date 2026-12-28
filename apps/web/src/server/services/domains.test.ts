@@ -19,6 +19,7 @@ import { getStorage } from '../storage';
 import type { OrgContext } from './context';
 import {
   addDomain,
+  connectedDomains,
   createCertHandler,
   getPublishSettings,
   moveDomain,
@@ -33,7 +34,7 @@ import {
 import { deleteOrg, lockForDeletion } from './lifecycle';
 import { createPublishHandler } from './publish-build';
 import { requestPublish } from './publications';
-import { applyEdit, createSite, getDraft } from './sites';
+import { applyEdit, createSite, getDraft, updateSite } from './sites';
 
 const { db, close } = testDb();
 /** A database that is away */
@@ -418,6 +419,24 @@ describe('when the main domain goes', () => {
     expect(rows).toMatchObject([{ org_id: a.ctx.orgId, data: { newPrimary: old.hostname } }]);
   });
 
+  it('from an archived site, the next one is there when the site comes back', async () => {
+    const { site, old, main } = await withDomains(a.ctx);
+    await updateSite(a.ctx, site.id, { archived: true });
+    const connected = await connectedDomains(a.ctx, site.id);
+    expect(connected).toHaveLength(5);
+    expect(connected.find((d) => d.id === main.id)).toEqual({
+      id: main.id,
+      hostname: main.hostname,
+      isPrimary: true,
+      successor: old.hostname,
+    });
+    expect(await connectedDomains(b.ctx, site.id)).toEqual([]);
+    expect((await removeDomain(a.ctx, site.id, main.id)).newPrimary).toBe(old.hostname);
+    await updateSite(a.ctx, site.id, { archived: false });
+    expect((await get(main.hostname)).res.status).toBe(404);
+    expect((await get(old.hostname)).res.status).toBe(200);
+  });
+
   it('nothing changes for a site that has no main domain on purpose, or loses another one', async () => {
     const { site, old, main, young } = await withDomains(a.ctx);
     expect((await removeDomain(a.ctx, site.id, old.id)).newPrimary).toBeNull();
@@ -778,29 +797,24 @@ describe('証明書の確認（実際の発行先）', () => {
 
 describe('the certificate of a name that a site gives up', () => {
   /** Like the service of the hosting company: it knows every name that it was asked for, until it is told to forget it */
-  function service() {
+  function service(state: 'issued' | 'pending' = 'issued') {
     const names = new Set<string>();
-    const s = {
-      names,
-      state: 'issued' as 'issued' | 'pending',
-      /** What happens while it is working */
-      whileRequested: async (): Promise<unknown> => undefined,
-      whileRemoved: async (): Promise<unknown> => undefined,
-      provider: {
-        ...simulatedCerts,
-        request: async (name) => {
-          await s.whileRequested();
-          names.add(name);
-          return { state: s.state };
-        },
-        check: async (name) => ({ state: names.has(name) ? s.state : 'pending' }),
-        remove: async (name) => {
-          await s.whileRemoved();
-          names.delete(name);
-        },
-      } satisfies CertProvider,
+    /** What happens while it is working */
+    const meanwhile: Partial<Record<'request' | 'remove', () => Promise<unknown>>> = {};
+    const provider: CertProvider = {
+      ...simulatedCerts,
+      request: async (name) => {
+        await meanwhile.request?.();
+        names.add(name);
+        return { state };
+      },
+      check: async (name) => ({ state: names.has(name) ? state : 'pending' }),
+      remove: async (name) => {
+        await meanwhile.remove?.();
+        names.delete(name);
+      },
     };
-    return s;
+    return { names, meanwhile, provider };
   }
   /** What the worker does with the removals that wait. @returns how many there were */
   async function removals(hostname: string, provider: CertProvider) {
@@ -838,10 +852,10 @@ describe('the certificate of a name that a site gives up', () => {
     await runAll({ provider: () => s.provider });
     expect([...s.names]).toEqual([hostname]);
 
-    s.whileRemoved = () => Promise.reject(new Error('503'));
+    s.meanwhile.remove = () => Promise.reject(new Error('503'));
     await remove();
     await expect(removals(hostname, s.provider)).rejects.toThrow('503');
-    s.whileRemoved = async () => undefined;
+    delete s.meanwhile.remove;
     expect(await removals(hostname, s.provider)).toBe(1);
     expect([...s.names]).toEqual([]);
     // Nothing is left to do, and the record of the job does not name it any more
@@ -872,9 +886,9 @@ describe('the certificate of a name that a site gives up', () => {
       await runAll({ provider: () => s.provider });
       await remove();
       if (when === 'before the removal') await theirs();
-      if (when === 'during the removal') s.whileRemoved = theirs;
+      if (when === 'during the removal') s.meanwhile.remove = theirs;
       if (when === 'after a removal whose answer was lost') {
-        s.whileRemoved = () => Promise.reject(new Error('timeout'));
+        s.meanwhile.remove = () => Promise.reject(new Error('timeout'));
         await expect(removals(hostname, s.provider)).rejects.toThrow('timeout');
         await theirs();
         s.names.clear();
@@ -887,10 +901,9 @@ describe('the certificate of a name that a site gives up', () => {
   it.each(['issued', 'pending'] as const)(
     'is given back too when the domain goes while it is asked for (%s)',
     async (state) => {
-      const s = service();
-      s.state = state;
+      const s = service(state);
       const { hostname, remove } = await proved(a.ctx);
-      s.whileRequested = async () => {
+      s.meanwhile.request = async () => {
         await remove();
         expect(await removals(hostname, s.provider)).toBe(1);
       };

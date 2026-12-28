@@ -8,7 +8,7 @@ export function RestoreSite({ orgId, siteId }: { orgId: string; siteId: string }
   const t = useT();
   const { set, error, busy, element } = useArchive(orgId);
   return (
-    <>
+    <div className="adm-stack site-restore">
       {error && (
         <div role="alert" className="adm-alert adm-alert--error">
           {error}
@@ -23,6 +23,6 @@ export function RestoreSite({ orgId, siteId }: { orgId: string; siteId: string }
         {t('sites.archived.restore')}
       </button>
       {element}
-    </>
+    </div>
   );
 }

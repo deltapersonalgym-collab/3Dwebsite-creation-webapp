@@ -6,6 +6,7 @@ import { Dialog, useConfirm } from '@/components/Dialog';
 import { Field } from '@/components/Form';
 import { SettingsSection } from '@/components/Settings';
 import { useT } from '@/i18n/client';
+import type { Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import type { Acts } from './parts';
 import { useServerText } from './server-text';
@@ -203,24 +204,15 @@ function DomainRow({
   const remove = async () => {
     const yes = await confirm.ask({
       title: t('publish.domains.removeTitle', { host: d.hostname }),
-      text: (
-        <>
-          <p>{t('publish.domains.removeText')}</p>
-          {d.successor && <p>{t('publish.domains.successor', { host: d.successor })}</p>}
-        </>
-      ),
+      text: <Leaving text={t('publish.domains.removeText')} successor={d.successor} />,
       action: t('publish.domains.remove'),
       danger: true,
     });
     if (yes)
       acts.act('domains', async () => {
-        const { newPrimary } = await apiFetch<{ newPrimary: string | null }>(url, {
-          method: 'DELETE',
-        });
+        const said = await removeDomain(t, base, d);
         await reload();
-        return newPrimary
-          ? t('publish.domains.removedNoticePrimary', { host: d.hostname, primary: newPrimary })
-          : t('publish.domains.removedNotice', { host: d.hostname });
+        return said;
       });
   };
 
@@ -367,6 +359,31 @@ function DnsRecords({ domain: { hostname, dns } }: { domain: Domain }) {
   );
 }
 
+/** What follows when a domain leaves its site */
+export function Leaving({ text, successor }: { text: string; successor: string | null }) {
+  const t = useT();
+  return (
+    <>
+      <p>{text}</p>
+      {successor && <p>{t('publish.domains.successor', { host: successor })}</p>}
+    </>
+  );
+}
+
+/** @returns what is said afterwards */
+export async function removeDomain(
+  t: Translate,
+  base: string,
+  { id, hostname: host }: Pick<Domain, 'id' | 'hostname'>,
+) {
+  const { newPrimary } = await apiFetch<{ newPrimary: string | null }>(`${base}/domains/${id}`, {
+    method: 'DELETE',
+  });
+  return newPrimary
+    ? t('publish.domains.removedNoticePrimary', { host, primary: newPrimary })
+    : t('publish.domains.removedNotice', { host });
+}
+
 function MoveDomain({
   domain: { hostname: host, successor },
   sites,
@@ -391,8 +408,7 @@ function MoveDomain({
         }}
       >
         <div className="adm-dialog__text">
-          <p>{t('publish.domains.moveText')}</p>
-          {successor && <p>{t('publish.domains.successor', { host: successor })}</p>}
+          <Leaving text={t('publish.domains.moveText')} successor={successor} />
         </div>
         <Field label={t('publish.domains.moveTarget', { host })}>
           <select value={id} onChange={(e) => setId(e.target.value)} required>

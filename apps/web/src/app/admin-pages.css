@@ -21,6 +21,9 @@
   margin: 0 0 24px;
   color: var(--vx-text-2);
 }
+.site-restore {
+  margin-bottom: 32px;
+}
 
 /* ---- Publishing ---- */
 /* A name and what is known about it, on one line as long as there is room */
