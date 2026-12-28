@@ -798,7 +798,7 @@ const BUILD: Record<TemplateKey, (k: Kit, alt: Alt) => Built> = {
           ),
           k.cta(
             [
-              'まだ形になっていなくても大丈夫です',
+              '形になる前から、相談できます',
               'It does not have to be a brief yet',
               '아직 정리되지 않아도 괜찮습니다',
             ],
