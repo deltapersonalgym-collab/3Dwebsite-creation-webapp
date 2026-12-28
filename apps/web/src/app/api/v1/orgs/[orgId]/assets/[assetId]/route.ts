@@ -14,9 +14,9 @@ export const PATCH = api<P>(async (req, { orgId, assetId }) => {
   return { asset: await updateAssetMeta(ctx, assetId, await readJson(req)) };
 });
 
-/** `?archived=1`: even if archived sites use it. The person was told which ones */
+/** `?archived=<site ID>,…`: the archived sites that lose the file. The person was told about each of them */
 export const DELETE = api<P>(async (req, { orgId, assetId }) => {
   const ctx = await requireOrg(orgId, 'asset.upload');
-  await deleteAsset(ctx, assetId, { evenArchived: req.nextUrl.searchParams.has('archived') });
+  await deleteAsset(ctx, assetId, req.nextUrl.searchParams.get('archived')?.split(','));
   return { ok: true };
 });

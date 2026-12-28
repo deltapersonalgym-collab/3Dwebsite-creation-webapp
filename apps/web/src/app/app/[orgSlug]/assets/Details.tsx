@@ -79,8 +79,8 @@ export function Details({
   upload: Upload | undefined;
   onChange: (next: Asset) => void;
   onReplace: (file: File) => void;
-  /** @param archived Names of the archived sites that use it. No other site does */
-  onDelete: (archived: string[]) => void;
+  /** @param archived The archived sites that use it, by ID with their names. No other site does */
+  onDelete: (archived: Map<string, string>) => void;
   onClose: () => void;
 }) {
   const t = useT();
@@ -340,9 +340,7 @@ export function Details({
             <button
               type="button"
               className="adm-btn adm-btn--small adm-btn--danger adm-btn--ghost"
-              onClick={() =>
-                onDelete([...new Map(usage.map((u) => [u.siteId, u.siteName])).values()])
-              }
+              onClick={() => onDelete(new Map(usage.map((u) => [u.siteId, u.siteName])))}
             >
               {t('common.delete')}
             </button>

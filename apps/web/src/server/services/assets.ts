@@ -305,9 +305,8 @@ async function dropVersions(tx: Tx, versions: AssetVersion[], at: Date) {
   );
 }
 
-/** Refuses because of the first use, and names it. The others are in the details */
-function inUse(usage: AssetUsage[]) {
-  const { siteName: site, form, archived } = usage[0]!;
+/** Refuses because of one use, and names it. All of them are in the details */
+function inUse({ siteName: site, form, archived }: AssetUsage, usage: AssetUsage[]) {
   if (archived) return refusal(409, 'asset_in_archive', { site }, { usage });
   return form === undefined
     ? refusal(409, 'asset_in_use', { site }, { usage })
@@ -316,20 +315,17 @@ function inUse(usage: AssetUsage[]) {
 
 /**
  * 利用中の素材は削除しない（下書きが壊れ、次の公開ができなくなるため）。
- * @param opts.evenArchived The person knows which archived sites use it. A site is never deleted for good, so without
+ * @param givenUp The archived sites that lose it, as the person was told. A site is never deleted for good, so without
  *   this way out they would hold the files forever
  */
-export async function deleteAsset(
-  ctx: OrgContext,
-  assetId: string,
-  opts: { evenArchived?: boolean } = {},
-) {
+export async function deleteAsset(ctx: OrgContext, assetId: string, givenUp: string[] = []) {
   requirePermission(ctx, 'asset.upload');
   return inOrg(ctx, async (tx) => {
     const asset = await lockForDeletion(tx, ctx, assetId);
     // Active sites come first
     const usage = await usageOf(tx, ctx.orgId, asset.id);
-    if (usage[0] && !(usage[0].archived && opts.evenArchived)) throw inUse(usage);
+    const holding = usage.find((use) => !use.archived || !givenUp.includes(use.siteId));
+    if (holding) throw inUse(holding, usage);
     const now = new Date();
     await tx.update(assets).set({ deletedAt: now }).where(eq(assets.id, asset.id));
     await dropVersions(tx, await keptVersions(tx, asset), now);

@@ -219,17 +219,17 @@ export function AssetsClient({
     await uploads.add([file], { refuse, replaces: asset.id });
     refresh();
   };
-  const remove = async (asset: Asset, archived: string[]) => {
+  const remove = async (asset: Asset, archived: Map<string, string>) => {
     const next = tile(asset.id)?.closest('li')?.nextElementSibling?.querySelector('button');
     const gone = await confirm.ask({
       title: t('content.assets.detail.deleteTitle', { name: asset.name }),
       text: (
         <>
-          {archived.length > 0 && (
+          {archived.size > 0 && (
             <p>
               {t('content.assets.detail.deleteArchived', {
                 sites: new Intl.ListFormat(locale).format(
-                  archived.map((name) => t('content.assets.detail.site', { name })),
+                  [...archived.values()].map((name) => t('content.assets.detail.site', { name })),
                 ),
               })}
             </p>
@@ -239,8 +239,9 @@ export function AssetsClient({
       ),
       action: t('common.delete'),
       danger: true,
+      // Another site can use it by now. The request names those that the person has read about
       run: () =>
-        apiFetch(`${api}/${asset.id}${archived.length > 0 ? '?archived=1' : ''}`, {
+        apiFetch(`${api}/${asset.id}?archived=${[...archived.keys()].join()}`, {
           method: 'DELETE',
         }),
     });

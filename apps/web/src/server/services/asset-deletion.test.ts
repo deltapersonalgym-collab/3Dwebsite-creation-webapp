@@ -347,7 +347,7 @@ describe('an asset of an archived site', () => {
       expect(localizeError(locale, e.code, e.message, e.details)).toContain('“Spring fair”');
     expect((await readAssetFile(ctx, logo)).body.equals(PNG_1x1)).toBe(true);
 
-    await deleteAsset(ctx, logo, { evenArchived: true });
+    await deleteAsset(ctx, logo, [siteId]);
     await expect(readAssetFile(ctx, logo)).rejects.toMatchObject({ status: 404 });
     expect(await usedBytes(ctx)).toBe(0);
     // Whoever restores the site can find out where the logo went
@@ -356,6 +356,23 @@ describe('an asset of an archived site', () => {
       targetId: logo,
       data: { archivedSites: [siteId] },
     });
+  });
+
+  it('stays when the person was told about another archived site only', async () => {
+    const { ctx } = await createOwner(db);
+    const [told, later] = [await newSite(ctx, 'Spring fair'), await newSite(ctx, 'Kiln')];
+    const logo = await upload(ctx, PNG_1x1, 'logo.png');
+    for (const siteId of [told, later]) {
+      await setLogo(ctx, siteId, logo);
+      await archive(ctx, siteId);
+    }
+    const e = (await refusal(deleteAsset(ctx, logo, [told])))!;
+    expect(e.code).toBe('asset_in_archive');
+    expect(e.message).toContain('「Kiln」');
+    expect(e.details.usage).toHaveLength(2);
+    expect((await readAssetFile(ctx, logo)).body.equals(PNG_1x1)).toBe(true);
+    await deleteAsset(ctx, logo, [told, later]);
+    await expect(readAssetFile(ctx, logo)).rejects.toMatchObject({ status: 404 });
   });
 
   it('counts for its form too', async () => {
@@ -373,8 +390,8 @@ describe('an asset of an archived site', () => {
     const logo = await upload(ctx, PNG_1x1, 'logo.png');
     for (const siteId of [resting, open]) await setLogo(ctx, siteId, logo);
     await archive(ctx, resting);
-    for (const evenArchived of [false, true]) {
-      const e = (await refusal(deleteAsset(ctx, logo, { evenArchived })))!;
+    for (const givenUp of [[], [resting, open]]) {
+      const e = (await refusal(deleteAsset(ctx, logo, givenUp)))!;
       expect(e.code).toBe('asset_in_use');
       expect(e.message).toContain('「Kiln」');
       expect(e.details.usage).toHaveLength(2);
