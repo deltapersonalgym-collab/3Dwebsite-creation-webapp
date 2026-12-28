@@ -5225,10 +5225,13 @@ describe('P1-C-001: an owner named by another word than a section type', () => {
           [
             `page:${HOME}`,
             'FEAT.layout.mobile.hidden | FEAT.layout.desktop.hidden | TEXT.layout.mobile.hidden | TEXT.layout.desktop.hidden',
-            [
-              'Hide the features and the text section',
-              'Hide the text section and shorten the features',
-            ],
+            ['Hide the features and the text section'],
+          ],
+          // Until round 15 the features were hidden as well, and their texts were locked
+          [
+            `page:${HOME}`,
+            'TEXT.layout.mobile.hidden | TEXT.layout.desktop.hidden | FEAT.props',
+            ['Hide the text section and shorten the features'],
           ],
           [
             `section:${FEAT}`,

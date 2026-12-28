@@ -913,3 +913,148 @@ describe('Next to an open request, what is forbidden stays forbidden', () => {
     }
   });
 });
+
+describe('A clause with a verb of its own is not drawn into the clause next to it', () => {
+  const hide = (id: string, devices = ['mobile', 'desktop']) =>
+    devices.map((d) => laidOut(id, d, { hidden: true }));
+  type Kind = 'hide' | 'phone' | 'bottom' | 'above' | 'remove';
+  const DONE: Record<Kind, (id: string) => unknown[]> = {
+    hide: (id) => hide(id),
+    phone: (id) => hide(id, ['mobile']),
+    bottom: (id) => [moved(id, 5)],
+    above: (id) => [moved(id, 1)],
+    remove: (id) => [removed(id)],
+  };
+  /** The section that is improved, what happens to the FAQ, and the request */
+  const SAID: Record<Loc, [section: string, Kind, string][]> = {
+    ja: [
+      [HERO, 'hide', 'メインビジュアルを書き直して、よくある質問を隠して'],
+      [HERO, 'hide', 'メインビジュアルを書き直し、よくある質問を隠して'],
+      [HERO, 'hide', 'よくある質問を隠して、メインビジュアルを書き直して'],
+      [HERO, 'hide', 'メインビジュアルを書き直して。よくある質問は隠して'],
+      [FEAT, 'hide', '特長を分かりやすくして、よくある質問は非表示にして'],
+      [FEAT, 'hide', '特長をいい感じにして、よくある質問は非表示にして'],
+      [VOICE, 'hide', '「お客様の声」を書き直して、よくある質問を隠して'],
+      [FEAT, 'phone', '特長を分かりやすくして、よくある質問はスマホで非表示にして'],
+      [HERO, 'bottom', 'メインビジュアルを良くして、よくある質問は一番下に移動して'],
+      [HERO, 'bottom', 'メインビジュアルを書き直して、よくある質問を一番下に置いて'],
+      [CTA, 'above', 'CTAの部品を分かりやすくして、よくある質問を特長の上に置いて'],
+      [HERO, 'remove', 'メインビジュアルを書き直して、よくある質問を削除して'],
+    ],
+    en: [
+      [HERO, 'hide', 'Improve the hero and hide the FAQ'],
+      [HERO, 'hide', 'Rewrite the hero and hide the FAQ'],
+      [HERO, 'hide', 'Simplify the hero, hide the FAQ'],
+      [HERO, 'hide', 'Polish the hero. Hide the FAQ.'],
+      [HERO, 'hide', 'Hide the FAQ and improve the hero'],
+      [HERO, 'hide', 'The hero should be simpler. Hide the FAQ.'],
+      [VOICE, 'hide', 'Improve the "Testimonials" section and hide the FAQ'],
+      [FEAT, 'phone', 'Clean up the features section and hide the FAQ on mobile'],
+      [HERO, 'bottom', 'Improve the hero and move the FAQ to the bottom'],
+      [HERO, 'bottom', 'Improve the hero and put the FAQ at the bottom'],
+      [CTA, 'above', 'Simplify the CTA section and put the FAQ above the features'],
+      [HERO, 'remove', 'Improve the hero and delete the FAQ'],
+    ],
+    ko: [
+      [HERO, 'hide', '메인 비주얼을 바꾸고 자주 묻는 질문을 숨겨 주세요'],
+      [HERO, 'hide', '자주 묻는 질문을 숨기고 메인 비주얼을 개선해 주세요'],
+      [HERO, 'hide', '메인 비주얼을 바꿔 주세요. 자주 묻는 질문은 숨겨 주세요.'],
+      [FEAT, 'phone', '특징을 다듬어 주세요. 자주 묻는 질문은 모바일에서 숨겨 주세요'],
+      [HERO, 'bottom', '메인 비주얼을 바꾸고 자주 묻는 질문은 맨 아래로 옮겨 주세요'],
+      [HERO, 'remove', '메인 비주얼을 바꾸고 자주 묻는 질문을 삭제해 주세요'],
+    ],
+  };
+  const better = (id: string) =>
+    update(
+      id,
+      id === FEAT ? { heading: 'ZZZ' } : id === HERO ? { subheading: 'ZZZ' } : { body: 'ZZZ' },
+    );
+  for (const l of LANGS)
+    it(`${l}: only the section of the second clause is hidden, moved or removed`, async () => {
+      for (const [first, kind, t] of SAID[l])
+        for (const scope of [ON_PAGE, 'site', null]) {
+          const done = DONE[kind];
+          await accepts(site(l), t, scope, done(FAQ), l);
+          await accepts(site(l), t, scope, [better(first), ...done(FAQ)], l);
+          await rejects(
+            site(l),
+            t,
+            scope,
+            [
+              ['the same happens to the other section', [...done(FAQ), ...done(first)]],
+              ['nothing happens to the FAQ', [better(first)]],
+              ['a third section changes', [update(TEXT, { body: 'ZZZ' }), ...done(FAQ)]],
+            ],
+            l,
+          );
+        }
+    });
+
+  it('a list without a verb of its own stays one clause', async () => {
+    for (const [l, t] of [
+      ['ja', '特長の部品、よくある質問の部品を隠して'],
+      ['ja', '特長とよくある質問を隠して'],
+      ['ja', '特長も、よくある質問も隠して'],
+      ['en', 'Hide the features and the FAQ'],
+      ['en', 'Hide the features, the FAQ'],
+      ['ko', '특징과 자주 묻는 질문을 숨겨 주세요'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, [...hide(FEAT), ...hide(FAQ)], l);
+      await rejects(site(l), t, ON_PAGE, [['only the last one', hide(FAQ)]], l);
+    }
+  });
+
+  it('a clause that is no order is asked back', () => {
+    for (const [l, t] of [
+      ['ja', 'メインビジュアルを直したので、よくある質問を隠して'],
+      ['ja', 'メインビジュアルを書き直しました。よくある質問を隠して'],
+      ['ja', '特長を紹介するよくある質問を隠して'],
+      ['en', 'Since we changed the hero, hide the FAQ'],
+      ['en', 'We rewrote the hero. Hide the FAQ.'],
+      ['en', 'Jazz up the hero and hide the FAQ'],
+      ['ko', '메인 비주얼을 바꿨으니 자주 묻는 질문을 숨겨 주세요'],
+    ] as const)
+      expect(decide(site(l), t, ON_PAGE, l), t).toMatchObject({ reason: 'unresolved_field' });
+  });
+
+  it('an addition goes where its own clause says, and no second hero or FAQ is added', async () => {
+    const item = (d: Doc) => {
+      const items = props(d, FAQ).items as unknown[];
+      return update(FAQ, {
+        items: [...items, { id: 'itm_new0000001', question: 'Q', answer: 'A' }],
+      });
+    };
+    for (const [l, t] of [
+      ['ja', 'メインビジュアルを書き直して、よくある質問に項目を追加して'],
+      ['en', 'Improve the hero and add an item to the FAQ'],
+      ['en', 'Add an item to the FAQ and improve the hero'],
+      ['en', 'Improve the FAQ and add an item'],
+      ['ko', '메인 비주얼을 바꾸고 자주 묻는 질문에 항목을 추가해 주세요'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, [item(site(l))], l);
+      await rejects(site(l), t, ON_PAGE, [['a new FAQ', [added('faq')]]], l);
+    }
+    for (const [l, t] of [
+      ['ja', 'メインビジュアルを書き直して、よくある質問を一番下に追加して'],
+      ['en', 'Improve the hero and add a FAQ section at the bottom'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, [added('faq')], l);
+      await rejects(site(l), t, ON_PAGE, [['nothing new', [better(HERO)]]], l);
+    }
+    for (const [l, t] of [
+      ['ja', 'メインビジュアルを書き直して、料金の部品を追加して'],
+      ['en', 'Improve the hero and add a pricing section'],
+    ] as const)
+      expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
+  });
+
+  it('a device that stands in no clause is asked back', () => {
+    for (const t of [
+      'On mobile, shorten the hero heading and hide the FAQ',
+      'On mobile, improve the features and hide the FAQ',
+    ])
+      expect(decide(site('en'), t, ON_PAGE, 'en'), t).toMatchObject({
+        reason: 'device_scope_ambiguous',
+      });
+  });
+});

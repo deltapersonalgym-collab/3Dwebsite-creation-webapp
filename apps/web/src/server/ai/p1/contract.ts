@@ -585,10 +585,8 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
   const layoutOps = (c: EditIntent) =>
     c.structure.some((k) => k === 'move' || k === 'hide' || k === 'show') ||
     c.modify.includes('layout');
-  if (
-    intent.clauses.some((c) => c.devices.length) &&
-    intent.clauses.some((c) => !c.devices.length && layoutOps(c))
-  )
+  // "On mobile, shorten the heading and hide the FAQ": the device can stand in no clause at all
+  if (intent.devices.length && intent.clauses.some((c) => !c.devices.length && layoutOps(c)))
     return {
       reason: 'device_scope_ambiguous',
       question: {

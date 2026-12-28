@@ -1578,7 +1578,6 @@ export function parseEditRequest(
         !new RegExp(`\uE000[SFB]|${SOV_SECTION_NOUN}|${EN_SECTION_NOUN}`, 'i').test(u.text) &&
         !namedTargets(u, ctx, () => false).length,
     );
-  const whole = aggregate(units, ctx);
   /** The reading of one unit alone */
   const alone = new Map<Unit, Omit<EditRequest, 'clauses'>>();
   const readAlone = (u: Unit) => {
@@ -1601,9 +1600,10 @@ export function parseEditRequest(
   };
   const groups = new Map<string, Unit[]>();
   const latest = new Map<string, { key: string; target: string }>();
+  const verbOf = (u: Unit) => (u.own ? u.text : (u.predText ?? u.text));
   for (const u of units) {
     if (u.pol !== 'change') continue;
-    const base = u.own ? u.text : (u.predText ?? u.text);
+    const base = verbOf(u);
     const target = targetOf(u);
     let cur = latest.get(base);
     if (!cur) cur = { key: base, target };
@@ -1620,17 +1620,42 @@ export function parseEditRequest(
     const a = aggregate(g, ctx);
     return a.modify.length > 0 || a.structure.length > 0 || a.broad;
   };
+  const sectionsOf = (g: Unit[]): string[] =>
+    g
+      .map(readAlone)
+      .flatMap((a) => [
+        ...a.sections,
+        ...[...a.ownerNames, ...a.targetNames].filter((o) => o.sure).map((o) => nameKey(o.name)),
+      ]);
+  /**
+   * "Improve the hero and hide the FAQ": a clause with a verb of its own and another section than the clause that it would join stays a
+   * clause. "特長の部品、よくある質問の部品を隠して" is a list, and in "よくある質問で紹介している製品の説明を…" the section owns the part
+   */
+  const standsAlone = (p: Unit[], g: Unit[], after: boolean): boolean => {
+    if (p.some((u) => !hasVerb(verbOf(u), u.lang) || g.some((x) => verbOf(x) === verbOf(u))))
+      return false;
+    const [ours, theirs] = [sectionsOf(p), sectionsOf(g)];
+    if (theirs.length) return ours.some((x) => !theirs.includes(x));
+    // "Improve the FAQ and add an item" adds no FAQ. In "Shorten the FAQ heading, hide it and improve the hero", the FAQ is hidden
+    const { modify, structure } = aggregate(g, ctx);
+    return ours.length > 0 && (structure.includes('add') || (after && !modify.length));
+  };
   const merged: Unit[][] = [];
-  let pending: Unit[] = [];
-  for (const g of groups.values()) {
-    if (!active(g)) {
-      pending.push(...g);
-      continue;
-    }
-    merged.push([...pending, ...g]);
+  let pending: Unit[][] = [];
+  const settle = (g: Unit[], after = false) => {
+    const own = pending.filter((p) => standsAlone(p, g, after));
+    // "Since we changed the hero, hide the FAQ": it isn't an order, so nobody knows what is to happen to the hero
+    for (const u of own.flat()) if (!isOrder(u)) u.pol = null;
+    const clause = [...pending.filter((p) => !own.includes(p)).flat(), ...g];
+    merged.push(...(after ? [clause, ...own] : [...own, clause]));
     pending = [];
+  };
+  for (const g of groups.values()) {
+    if (active(g)) settle(g);
+    else pending.push(g);
   }
-  if (pending.length && merged.length) merged[merged.length - 1]!.push(...pending);
+  if (pending.length && merged.length) settle(merged.pop()!, true);
+  const whole = aggregate(units, ctx);
   if (merged.length >= 2) {
     const subs = merged.map((g) => aggregate(g, ctx));
     const seen = new Map<FieldKind, number>();
@@ -5811,6 +5836,21 @@ function splitSub(
   return null;
 }
 
+/** "特長に「A」という" is a change only because of the quoted wording */
+const hasVerb = (text: string, lang: Lang = 'en') => VERB[lang].test(words(text));
+/** The verb of the clause asks for something. "Since we changed the hero" and "メインビジュアルを直したので" only tell */
+const ORDER: Record<Lang, RegExp> = {
+  en: new RegExp(
+    `^(?!\\W*(?:(?:and|but)\\s+)?(?:since|because|as|when|whenever|after|before|once|if|although|though|while|whereas|which|that|who|where)\\b).*(?:\\b(?:${EN_VERBS.filter((v) => !/^(?:made|modified|rewrote|built)$/.test(v)).join('|')})\\b|\\bshould\\b|\\bneeds?\\s+to\\b)`,
+    'i',
+  ),
+  ja: /(?:[てしりくに]|(?<!の)で|する|ます|ください|下さい|たい|ほしい|欲しい|お願い(?:し(?:ます|たい)|いたします|致します)?|しよう|ましょう)(?:です|ね|よ)*\s*$/,
+  ko: /(?:[고며서여해줘게기]|주세요|하세요|바랍니다|부탁\S*|합시다|하자|주시고|주고|싶\S*|좋겠\S*)\s*$/,
+};
+/** In Japanese and Korean a verb right in front of a noun describes it ("特長を紹介するよくある質問") */
+const isOrder = (u: Unit): boolean =>
+  ORDER[u.lang ?? 'en'].test(words(u.predText ?? u.text)) &&
+  (u.lang === 'en' || !u.follow || /^、/.test(u.follow) || !/[るたいうむ]\s*$/.test(words(u.text)));
 /** The clause names a field or a section, and not the whole */
 const namesPart = (u: Unit): boolean =>
   new RegExp(FS).test(u.text) && !new RegExp('\uE000B').test(u.text);

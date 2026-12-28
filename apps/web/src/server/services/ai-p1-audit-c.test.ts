@@ -1795,3 +1795,53 @@ describe('Round 15: exceptions and bans next to a change of the whole page', () 
       await expectAsks({ instruction, scope: [on] });
   });
 });
+
+describe('Round 15: two clauses about two sections', () => {
+  const on = `page:${HOME}`;
+  const hidden = (id: string) => [
+    laidOut(id, 'mobile', { hidden: true }),
+    laidOut(id, 'desktop', { hidden: true }),
+  ];
+  const toTop = (sectionId: string) => ({
+    op: 'move_section',
+    pageId: HOME,
+    sectionId,
+    toIndex: 0,
+  });
+  const layout = (d: SiteDocument, id: string) =>
+    d.pages[0]!.sections.find((s) => s.id === id)!.layout ?? null;
+  cases([
+    {
+      name: 'the hero is improved, and only the FAQ is hidden',
+      doc: longPage,
+      body: { instruction: 'Improve the hero and hide the FAQ', scope: [on] },
+      wrong: out([...hidden(HERO), ...hidden(FAQ)], on),
+      right: out([update(HERO, { subheading: '新しい説明です' }), ...hidden(FAQ)], on),
+      delta: [P(HERO, 'props.subheading'), P(FAQ, 'layout')],
+      check: (d) => {
+        expect(layout(d, FAQ)).toEqual({ mobile: { hidden: true }, desktop: { hidden: true } });
+        expect(layout(d, HERO)).toBeNull();
+      },
+    },
+    {
+      name: 'only the FAQ moves',
+      doc: longPage,
+      body: {
+        instruction: '特長を分かりやすくして、よくある質問は一番上に移動して',
+        scope: [on],
+      },
+      wrong: out([toTop(FEAT), toTop(FAQ)], on),
+      right: out([toTop(FAQ)], on),
+      delta: [`pages[${HOME}].sections[]`],
+    },
+  ]);
+
+  it('a clause that only tells something is asked back', async () => {
+    for (const instruction of [
+      'メインビジュアルを直したので、よくある質問を隠して',
+      'We rewrote the hero. Hide the FAQ.',
+      '메인 비주얼을 바꿨으니 자주 묻는 질문을 숨겨 주세요',
+    ])
+      await expectAsks({ instruction, scope: [on] }, longPage());
+  });
+});
