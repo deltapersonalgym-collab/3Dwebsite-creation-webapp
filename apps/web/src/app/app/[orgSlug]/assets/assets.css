@@ -320,6 +320,9 @@ dl.media-detail__part > div {
 .media-detail__site > .adm-link {
   overflow-wrap: anywhere;
 }
+.media-detail__site > .adm-badge {
+  margin-left: 8px;
+}
 .media-detail__list {
   padding: 0;
   margin: 0;

@@ -35,8 +35,11 @@ const ModelView = dynamic(() => import('./ModelView').then((m) => m.ModelView), 
 interface Use {
   siteId: string;
   siteName: string;
+  archived: boolean;
   pageTitle?: string;
   location: string;
+  /** Heading of the form that sends the file */
+  form?: string;
   version?: number;
   followsLatest: boolean;
 }
@@ -67,7 +70,8 @@ export function Details({
   upload: Upload | undefined;
   onChange: (next: Asset) => void;
   onReplace: (file: File) => void;
-  onDelete: () => void;
+  /** @param archived Names of the archived sites that use it. No other site does */
+  onDelete: (archived: string[]) => void;
   onClose: () => void;
 }) {
   const t = useT();
@@ -85,6 +89,8 @@ export function Details({
   }, [asset.version, reload]);
 
   const usage = detail.data?.usage ?? [];
+  // An archived site cannot let go of a file, so it does not hold one either
+  const holding = usage.filter((u) => !u.archived).length;
   const follow = usage.filter((u) => u.followsLatest).length;
   const earlier = detail.data?.versions.filter((v) => v.version !== asset.version) ?? [];
   const sending = upload && pending(upload);
@@ -243,13 +249,7 @@ export function Details({
         {!detail.data ? (
           <Waiting on={[detail]} rows={1} />
         ) : usage.length === 0 ? (
-          <p className="adm-sub">
-            {t(
-              asset.kind === 'document'
-                ? 'content.assets.detail.notUsedDocument'
-                : 'content.assets.detail.notUsed',
-            )}
-          </p>
+          <p className="adm-sub">{t('content.assets.detail.notUsed')}</p>
         ) : (
           <Usage usage={usage} orgSlug={orgSlug} />
         )}
@@ -280,13 +280,15 @@ export function Details({
       )}
       {canEdit && detail.data && (
         <div className="media-detail__part">
-          {usage.length > 0 ? (
-            <p className="adm-sub">{t('content.assets.detail.inUse', { count: usage.length })}</p>
+          {holding > 0 ? (
+            <p className="adm-sub">{t('content.assets.detail.inUse', { count: holding })}</p>
           ) : (
             <button
               type="button"
               className="adm-btn adm-btn--small adm-btn--danger adm-btn--ghost"
-              onClick={onDelete}
+              onClick={() =>
+                onDelete([...new Map(usage.map((u) => [u.siteId, u.siteName])).values()])
+              }
             >
               {t('common.delete')}
             </button>
@@ -461,17 +463,29 @@ function Usage({ usage, orgSlug }: { usage: Use[]; orgSlug: string }) {
       <Link className="adm-link" href={`/app/${orgSlug}/sites/${siteId}`}>
         {uses[0]!.siteName}
       </Link>
+      {uses[0]!.archived && (
+        <span className="adm-badge">{t('content.assets.detail.archived')}</span>
+      )}
       <ul className="media-detail__list">
         {uses.map((u, i) => (
           <li key={i}>
             <span className="adm-meta">
               {u.pageTitle && <span>{u.pageTitle}</span>}
               <span>{assetPlace(t, u.location)}</span>
+              {u.form &&
+                (u.archived ? (
+                  <span>{u.form}</span>
+                ) : (
+                  // Its document is chosen there, not in the studio
+                  <Link className="adm-link" href={`/app/${orgSlug}/sites/${siteId}/forms`}>
+                    {u.form}
+                  </Link>
+                ))}
             </span>
             <span className="adm-meta">
               {u.version
                 ? t('content.assets.detail.pinned', { version: u.version })
-                : t('content.assets.detail.latest')}
+                : u.followsLatest && t('content.assets.detail.latest')}
             </span>
           </li>
         ))}

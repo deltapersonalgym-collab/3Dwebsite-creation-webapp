@@ -5,22 +5,32 @@ import { testDb } from '../../../test/db';
 import { deleteFilesOf } from '../../../test/deleted-files';
 import { createOwner, minimalGlb, PNG_1x1 } from '../../../test/factories';
 import { inAnotherTransaction } from '../../../test/parallel';
+import { editFixtureDoc } from '../ai/fixtures';
 import { usageCounts } from '../billing/usage';
-import { assets, assetVersions } from '../db/schema';
+import { assets, assetVersions, siteFormSettings, siteRevisions, sites } from '../db/schema';
+import { localizeError } from '../i18n-errors';
 import { getStorage } from '../storage';
 import { filesOfVersion } from '../storage/asset-files';
 import {
   deleteAsset,
+  getAsset,
   readAssetFile,
   readAssetThumbnail,
   replaceAsset,
   updateAssetMeta,
   uploadAsset,
 } from './assets';
+import { listAuditEvents } from './audit-log';
 import { inOrg, type OrgContext } from './context';
+import { getFormSettings, updateFormSettings } from './forms';
+import { applyEdit, createSite, getDraft, updateSite } from './sites';
 
 const { db, close } = testDb();
 afterAll(close);
+
+/** The form of the fixture that sends a document */
+const FORM = 'sec_form000001';
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 
 const png = (background: string) =>
   sharp({ create: { width: 900, height: 600, channels: 3, background } })
@@ -168,5 +178,216 @@ describe('deleting an asset', () => {
       () => updateAssetMeta(ctx, asset.id, { name: 'b' }),
     ])
       await expect(again()).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+const upload = async (ctx: OrgContext, bytes: Buffer, filename: string) =>
+  (await uploadAsset(ctx, { bytes, filename }, { rights: 'owned' })).asset.id;
+
+const newSite = async (ctx: OrgContext, name: string) =>
+  (await createSite(ctx, { name, document: editFixtureDoc() })).site.id;
+
+/** The logo of the site, always in its latest version or in a certain one */
+async function setLogo(ctx: OrgContext, siteId: string, assetId: string, version?: number) {
+  const logo = { assetId, ...(version && { version }) };
+  await applyEdit(ctx, siteId, {
+    baseRevisionId: (await getDraft(ctx, siteId)).revision.id,
+    ops: [{ op: 'update_theme', changes: { logo } }],
+  });
+}
+
+const sendDocument = (ctx: OrgContext, siteId: string, assetId: string) =>
+  updateFormSettings(ctx, siteId, { documents: { [FORM]: assetId } });
+
+const archive = (ctx: OrgContext, siteId: string, archived = true) =>
+  updateSite(ctx, siteId, { archived });
+
+const refusal = (deleting: Promise<unknown>) =>
+  deleting.then(
+    () => null,
+    (e: { status: number; code: string; message: string; details: Record<string, unknown> }) => e,
+  );
+
+describe('a document that a form sends', () => {
+  it('is in use, and the answer names the site and the form', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'Kiln');
+    const [catalog, other] = [
+      await upload(ctx, PDF, 'catalog.pdf'),
+      await upload(ctx, PDF, 'other.pdf'),
+    ];
+    await sendDocument(ctx, siteId, catalog);
+    const use = {
+      siteId,
+      siteName: 'Kiln',
+      archived: false,
+      pageTitle: '資料請求',
+      sectionId: FORM,
+      location: 'フォームで送る資料',
+      form: '資料請求',
+      version: 1,
+      followsLatest: false,
+    };
+    expect((await getAsset(ctx, catalog)).usage).toMatchObject([use]);
+    const e = (await refusal(deleteAsset(ctx, catalog)))!;
+    expect(e).toMatchObject({ status: 409, code: 'asset_in_form', details: { usage: [use] } });
+    expect(e.message).toContain('「Kiln」のフォーム「資料請求」');
+    for (const locale of ['en', 'ko'] as const)
+      expect(localizeError(locale, e.code, e.message, e.details)).toMatch(/“Kiln”.*“資料請求”/);
+
+    await sendDocument(ctx, siteId, other);
+    await deleteAsset(ctx, catalog);
+    expect((await getAsset(ctx, other)).usage).toHaveLength(1);
+  });
+
+  it('is in use too when a form takes it at the same moment', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'Kiln');
+    const catalog = await upload(ctx, PDF, 'catalog.pdf');
+    const saving = await inAnotherTransaction(db, async (tx) => {
+      await tx.select().from(sites).where(eq(sites.id, siteId)).for('update');
+      await tx.insert(siteFormSettings).values({
+        siteId,
+        orgId: ctx.orgId,
+        documents: { [FORM]: { assetId: catalog, version: 1 } },
+      });
+    });
+    const deleting = refusal(deleteAsset(ctx, catalog));
+    await saving.blocksSomebody();
+    await saving.commit();
+    expect(await deleting).toMatchObject({ code: 'asset_in_form' });
+  });
+
+  it('is free once its form is gone. If the form comes back, it says that its document is missing', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'Kiln');
+    const catalog = await upload(ctx, PDF, 'catalog.pdf');
+    await sendDocument(ctx, siteId, catalog);
+    const { document, revision } = await getDraft(ctx, siteId);
+    const page = document.pages.find((p) => p.sections.some((s) => s.id === FORM))!;
+    const purpose = (to: string, baseRevisionId: string) =>
+      applyEdit(ctx, siteId, {
+        baseRevisionId,
+        ops: [
+          {
+            op: 'update_section',
+            pageId: page.id,
+            sectionId: FORM,
+            changes: { props: { purpose: to } },
+          },
+        ],
+      });
+    const without = await purpose('inquiry', revision.id);
+    expect((await getAsset(ctx, catalog)).usage).toEqual([]);
+    await deleteAsset(ctx, catalog);
+    await purpose('document_request', without.revision.id);
+    expect((await getFormSettings(ctx, siteId)).documents).toMatchObject([
+      { sectionId: FORM, assetId: catalog, missing: true },
+    ]);
+  });
+});
+
+describe('an asset of an archived site', () => {
+  it('is not said to be unused, and is deleted only by somebody who knows about the site', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'Spring fair');
+    const logo = await upload(ctx, PNG_1x1, 'logo.png');
+    await setLogo(ctx, siteId, logo);
+    await archive(ctx, siteId);
+    expect((await getAsset(ctx, logo)).usage).toMatchObject([
+      { siteId, siteName: 'Spring fair', archived: true, location: 'ロゴ' },
+    ]);
+    const e = (await refusal(deleteAsset(ctx, logo)))!;
+    expect(e).toMatchObject({ status: 409, code: 'asset_in_archive' });
+    expect(e.message).toContain('アーカイブしたサイト「Spring fair」');
+    for (const locale of ['en', 'ko'] as const)
+      expect(localizeError(locale, e.code, e.message, e.details)).toContain('“Spring fair”');
+    expect((await readAssetFile(ctx, logo)).body.equals(PNG_1x1)).toBe(true);
+
+    await deleteAsset(ctx, logo, { evenArchived: true });
+    await expect(readAssetFile(ctx, logo)).rejects.toMatchObject({ status: 404 });
+    expect(await usedBytes(ctx)).toBe(0);
+    // Whoever restores the site can find out where the logo went
+    const { events } = await listAuditEvents(ctx, {});
+    expect(events.find((e) => e.action === 'asset.delete')).toMatchObject({
+      targetId: logo,
+      data: { archivedSites: [siteId] },
+    });
+  });
+
+  it('counts for its form too', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'Spring fair');
+    const catalog = await upload(ctx, PDF, 'catalog.pdf');
+    await sendDocument(ctx, siteId, catalog);
+    await archive(ctx, siteId);
+    expect(await refusal(deleteAsset(ctx, catalog))).toMatchObject({ code: 'asset_in_archive' });
+  });
+
+  it('stays in any case while another site uses it', async () => {
+    const { ctx } = await createOwner(db);
+    const [resting, open] = [await newSite(ctx, 'Spring fair'), await newSite(ctx, 'Kiln')];
+    const logo = await upload(ctx, PNG_1x1, 'logo.png');
+    for (const siteId of [resting, open]) await setLogo(ctx, siteId, logo);
+    await archive(ctx, resting);
+    for (const evenArchived of [false, true]) {
+      const e = (await refusal(deleteAsset(ctx, logo, { evenArchived })))!;
+      expect(e.code).toBe('asset_in_use');
+      expect(e.message).toContain('「Kiln」');
+      expect(e.details.usage).toHaveLength(2);
+    }
+  });
+});
+
+describe('a draft', () => {
+  it('that takes the asset at the same moment is seen', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'Kiln');
+    const logo = await upload(ctx, PNG_1x1, 'logo.png');
+    const { document, revision } = await getDraft(ctx, siteId);
+    const editing = await inAnotherTransaction(db, async (tx) => {
+      await tx.select().from(sites).where(eq(sites.id, siteId)).for('update');
+      const [next] = await tx
+        .insert(siteRevisions)
+        .values({
+          siteId,
+          orgId: ctx.orgId,
+          number: revision.number + 1,
+          schemaVersion: document.schemaVersion,
+          document: { ...document, theme: { ...document.theme, logo: { assetId: logo } } },
+          source: 'manual',
+          summary: '-',
+        })
+        .returning();
+      await tx.update(sites).set({ draftRevisionId: next!.id }).where(eq(sites.id, siteId));
+    });
+    const deleting = refusal(deleteAsset(ctx, logo));
+    await editing.blocksSomebody();
+    await editing.commit();
+    expect(await deleting).toMatchObject({ code: 'asset_in_use' });
+  });
+
+  it('that cannot be read counts, because nobody knows what it uses', async () => {
+    const { ctx } = await createOwner(db);
+    const siteId = await newSite(ctx, 'From tomorrow');
+    const logo = await upload(ctx, PNG_1x1, 'logo.png');
+    const unused = await upload(ctx, PNG_1x1, 'unused.png');
+    await setLogo(ctx, siteId, logo);
+    await inOrg(ctx, async (tx) => {
+      const [rev] = await tx
+        .select()
+        .from(siteRevisions)
+        .where(eq(siteRevisions.id, (await getDraft(ctx, siteId)).revision.id));
+      await tx
+        .update(siteRevisions)
+        .set({ document: { ...rev!.document, schemaVersion: 99 as never } })
+        .where(eq(siteRevisions.id, rev!.id));
+    });
+    expect((await getAsset(ctx, logo)).usage).toMatchObject([
+      { siteName: 'From tomorrow', location: '下書き', followsLatest: false },
+    ]);
+    expect(await refusal(deleteAsset(ctx, logo))).toMatchObject({ code: 'asset_in_use' });
+    // It does not even mention this one
+    await deleteAsset(ctx, unused);
   });
 });

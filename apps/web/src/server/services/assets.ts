@@ -1,4 +1,3 @@
-import { collectAssetRefs, migrateDocument, type AssetUse } from '@mirai/site-schema';
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
@@ -10,7 +9,6 @@ import {
   assetRights,
   assets,
   assetVersions,
-  siteRevisions,
   sites,
   type Asset,
   type AssetVersion,
@@ -22,6 +20,7 @@ import { canMakeVariants, makeThumbnail, thumbnailKey, THUMBNAIL_TYPE } from '..
 import { getStorage } from '../storage';
 import { filesOfVersion } from '../storage/asset-files';
 import { deleteFilesLater } from '../storage/deletion';
+import { usageOf, type AssetUsage } from './asset-usage';
 import { recordAudit } from './audit';
 import { activeSite, holdOrg, inOrg, requirePermission, type OrgContext } from './context';
 import { safeFilename } from './media';
@@ -236,42 +235,6 @@ export async function listAssets(
   });
 }
 
-export interface AssetUsage extends AssetUse {
-  siteId: string;
-  siteName: string;
-  /** 次の差し替えで表示が変わるか（版を固定していない参照） */
-  followsLatest: boolean;
-}
-
-/** 組織内の全サイトの下書きを調べ、素材の利用箇所を返す。 */
-async function usageOf(tx: Tx, ctx: OrgContext, assetIds: string[]): Promise<AssetUsage[]> {
-  const rows = await tx
-    .select({ siteId: sites.id, siteName: sites.name, document: siteRevisions.document })
-    .from(sites)
-    .innerJoin(siteRevisions, eq(siteRevisions.id, sites.draftRevisionId))
-    .where(and(eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)));
-  const wanted = new Set(assetIds);
-  const out: AssetUsage[] = [];
-  for (const row of rows) {
-    let refs: AssetUse[];
-    try {
-      refs = collectAssetRefs(migrateDocument(row.document).document);
-    } catch {
-      continue;
-    }
-    for (const r of refs) {
-      if (wanted.has(r.assetId))
-        out.push({
-          ...r,
-          siteId: row.siteId,
-          siteName: row.siteName,
-          followsLatest: r.version === undefined,
-        });
-    }
-  }
-  return out;
-}
-
 /** The versions that have a file, the newest first */
 const keptVersions = (tx: Tx, asset: Asset) =>
   tx
@@ -291,7 +254,7 @@ export async function getAsset(ctx: OrgContext, assetId: string) {
   return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
     const versions = await keptVersions(tx, asset);
-    const usage = await usageOf(tx, ctx, [asset.id]);
+    const usage = await usageOf(tx, ctx.orgId, asset.id);
     return { asset, versions, usage };
   });
 }
@@ -333,13 +296,31 @@ async function dropVersions(tx: Tx, versions: AssetVersion[], at: Date) {
   );
 }
 
-/** 利用中の素材は削除しない（公開中のページが壊れるため）。 */
-export async function deleteAsset(ctx: OrgContext, assetId: string) {
+/** Refuses because of the first use, and names it. The others are in the details */
+function inUse(usage: AssetUsage[]) {
+  const { siteName: site, form, archived } = usage[0]!;
+  if (archived) return refusal(409, 'asset_in_archive', { site }, { usage });
+  return form === undefined
+    ? refusal(409, 'asset_in_use', { site }, { usage })
+    : refusal(409, 'asset_in_form', { site, form }, { usage });
+}
+
+/**
+ * 利用中の素材は削除しない（下書きが壊れ、次の公開ができなくなるため）。
+ * @param opts.evenArchived The person knows which archived sites use it. A site is never deleted for good, so without
+ *   this way out they would hold the files forever
+ */
+export async function deleteAsset(
+  ctx: OrgContext,
+  assetId: string,
+  opts: { evenArchived?: boolean } = {},
+) {
   requirePermission(ctx, 'asset.upload');
   return inOrg(ctx, async (tx) => {
     const asset = await lockForDeletion(tx, ctx, assetId);
-    const usage = await usageOf(tx, ctx, [asset.id]);
-    if (usage.length > 0) throw refusal(409, 'asset_in_use', undefined, { usage });
+    // Active sites come first
+    const usage = await usageOf(tx, ctx.orgId, asset.id);
+    if (usage[0] && !(usage[0].archived && opts.evenArchived)) throw inUse(usage);
     const now = new Date();
     await tx.update(assets).set({ deletedAt: now }).where(eq(assets.id, asset.id));
     await dropVersions(tx, await keptVersions(tx, asset), now);
@@ -349,6 +330,8 @@ export async function deleteAsset(ctx: OrgContext, assetId: string) {
       action: 'asset.delete',
       targetType: 'asset',
       targetId: asset.id,
+      // Why a site lacks it that comes back
+      data: usage.length > 0 ? { archivedSites: [...new Set(usage.map((u) => u.siteId))] } : {},
     });
   });
 }

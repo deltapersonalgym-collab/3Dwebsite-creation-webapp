@@ -55,7 +55,12 @@ export const SERVER_ERRORS = defineMessages({
     site_archived: 'このサイトはアーカイブ中です。サイト一覧で元に戻すと続けられます',
     document_unreadable: '版{number}のデータを読み込めません。お問い合わせください',
     not_undoable: 'この版は取り消せません。前の内容に戻すには「復元」を使ってください',
-    asset_in_use: '利用中の素材は削除できません。先に利用箇所から外してください',
+    asset_in_use:
+      '「{site}」で使っているため、削除できません。先に、使っている場所から外してください',
+    asset_in_form:
+      '「{site}」のフォーム「{form}」で送っているため、削除できません。先に、別の資料を選ぶか、フォームを外して公開してください',
+    asset_in_archive:
+      'アーカイブしたサイト「{site}」で使っています。画面を読み込み直してから、もう一度削除してください',
     asset_kind_mismatch: '差し替えには、今と同じ種類のファイルを選んでください',
 
     // Sharing a draft
@@ -215,7 +220,11 @@ export const SERVER_ERRORS = defineMessages({
     site_archived: 'This site is archived. Restore it in the site list to go on.',
     document_unreadable: 'Version {number} can’t be read. Please contact us.',
     not_undoable: 'This version can’t be undone. To go back to earlier content, use “Restore”.',
-    asset_in_use: 'This asset is in use, so it can’t be deleted. Remove it where it is used first.',
+    asset_in_use: '“{site}” uses this file, so it can’t be deleted. Remove it there first.',
+    asset_in_form:
+      '“{site}” sends this file from the form “{form}”, so it can’t be deleted. First choose another document, or publish the site without the form.',
+    asset_in_archive:
+      'The archived site “{site}” uses this file. Reload the page, then delete it again.',
     asset_kind_mismatch: 'To replace it, choose a file of the same kind.',
 
     share_code_wrong:
@@ -369,7 +378,11 @@ export const SERVER_ERRORS = defineMessages({
     site_archived: '보관 처리한 사이트입니다. 사이트 목록에서 되돌리면 이어서 작업할 수 있습니다.',
     document_unreadable: '버전 {number}의 데이터를 읽을 수 없습니다. 문의해 주세요.',
     not_undoable: '이 버전은 취소할 수 없습니다. 이전 내용으로 되돌리려면 “복원”을 사용해 주세요.',
-    asset_in_use: '사용 중인 소재는 삭제할 수 없습니다. 먼저 사용하는 곳에서 빼 주세요.',
+    asset_in_use: '“{site}”에서 사용하고 있어 삭제할 수 없습니다. 먼저 사용하는 곳에서 빼 주세요.',
+    asset_in_form:
+      '“{site}”의 “{form}” 폼에서 보내는 자료라 삭제할 수 없습니다. 먼저 다른 자료를 선택하거나 폼을 빼고 공개해 주세요.',
+    asset_in_archive:
+      '보관 처리한 사이트 “{site}”에서 사용하고 있습니다. 화면을 새로고침한 뒤 다시 삭제해 주세요.',
     asset_kind_mismatch: '교체하려면 지금과 같은 종류의 파일을 선택해 주세요.',
 
     share_code_wrong:
