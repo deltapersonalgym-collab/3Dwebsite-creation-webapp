@@ -4,7 +4,7 @@ voxigon をはじめて公開するときの手順です。アカウントの用
 
 **確かめたことと、まだのこと**：各社の料金・コマンド・画面の名前は、2026-12-23 に公式の文書で確かめました。5章から13章までは、各社の代役を立てた https の環境で最後まで通しています（[記録](evidence/launch/rehearsal.md)）。実際のアカウントで通したことは、まだありません。そのため、必ずステージング（お客様に見せない試験用の環境）で一度通してから、本番で同じことをします。
 
-**誰がするか**：アカウントの作成、カードの登録、規約への同意、鍵の発行は、製品責任者が自分で行います。コマンドの実行と GitHub の操作は、手元のコンピューターをつないだ Claude Code に頼めます。鍵はチャットに貼らず、7章のファイルに直接書いてください。
+**誰がするか**：アカウントの作成、カードの登録、規約への同意、鍵の発行は、製品責任者が自分で行います。コマンドの実行と GitHub の操作は、手元のコンピューターをつないだ Claude Code に頼めます。鍵はチャットに貼らず、4章で作るファイルに直接書いてください。
 
 ## 1. 先に用意するもの
 
@@ -50,19 +50,13 @@ voxigon をはじめて公開するときの手順です。アカウントの用
 curl -L https://fly.io/install.sh | sh
 ```
 
-終わると、`fly` を使えるようにする設定（`export …` の行）が表示されるので、そのとおりに設定します。`fly version` で版が出れば準備完了です。
-
-設定のファイルを使うため、コードも手元に取ります（4章のマージの後に行います）。
-
-```bash
-git clone --depth 1 https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp.git ~/voxigon-launch
-```
+終わると、`fly` を使えるようにする設定（`export …` の行）が表示されるので、そのとおりに設定します。`fly version` で版が出れば準備完了です。コードは、4章で `main` に入れた後に取ります。
 
 ## 2. 設定する値の一覧
 
 ### アプリに設定する値
 
-7章のファイルに書きます。●は人に見せない値です。
+4章で作るファイルに書きます。●は人に見せない値です。
 
 | 名前 | 内容 | 値の出どころ | 秘密 |
 |---|---|---|---|
@@ -98,7 +92,7 @@ git clone --depth 1 https://github.com/deltapersonalgym-collab/3Dwebsite-creatio
 
 ## 3. ステージングと本番の違い
 
-4章から13章までを、ステージングで一度、本番でもう一度行います。違うのは次の点だけです。
+4章の後半（名前を決めるところ）から13章までを、ステージングで一度、本番でもう一度行います。違うのは次の点だけです。
 
 | | ステージング | 本番 |
 |---|---|---|
@@ -110,6 +104,35 @@ git clone --depth 1 https://github.com/deltapersonalgym-collab/3Dwebsite-creatio
 | IPv4 | 共有（無料） | 専用（月2ドル） |
 
 ステージングの住所は、同じ2つのドメインの下に作れます。ドメインを増やす必要はありません。
+
+## 4. コードを main に入れて、手元を準備する
+
+### main に入れる
+
+GitHub での操作です。最初の1回だけ行います。
+
+1. [プルリクエスト #2](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/pull/2) を開き、題名の横の **Edit** を押して、入れる先（base）を `main` に変えます。これまでの変更は、#1 の分も含めてすべてこの中にあります。
+2. **Ready for review** を押し、下の検査がすべて緑になるのを待って、**Merge pull request** を押します（**Create a merge commit** を選びます。squash を選ぶと、監査した履歴との対応が切れます）。
+3. #1 は、役目を終えたので閉じます。
+4. **Actions** の **CI** で、`main` の検査が緑になったことを確かめます。
+
+これで **Actions** に **Deploy staging** と **Deploy production** が出ます。
+
+### コードを手元に取る
+
+設定のファイルを使います。これも最初の1回だけです。
+
+```bash
+git clone --depth 1 https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp.git ~/voxigon-launch
+```
+
+後で `main` が変わったら、次のコマンドで新しくします。
+
+```bash
+git -C ~/voxigon-launch pull
+```
+
+### 名前を決める
 
 コマンドを同じにするため、ターミナルを開いたら、最初に名前を決めます。開き直したときも、もう一度行います。
 
@@ -139,16 +162,23 @@ SHA=$(git rev-parse HEAD)
 
 `voxigon` という名前がほかの人に使われていて 5章でエラーになったら、別の名前に決め、`infra/fly/` のファイルの `app = "…"` を直して `main` に入れてから続けます。
 
-## 4. コードを main に入れる
+### 値を書くファイルを作る
 
-GitHub での操作です。最初の1回だけ行います。
+見本を写し、自分だけが読めるようにします。すでにあるファイルは上書きしません。
 
-1. [プルリクエスト #2](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/pull/2) を開き、題名の横の **Edit** を押して、入れる先（base）を `main` に変えます。これまでの変更は、#1 の分も含めてすべてこの中にあります。
-2. **Ready for review** を押し、下の検査がすべて緑になるのを待って、**Merge pull request** を押します（**Create a merge commit** を選びます。squash を選ぶと、監査した履歴との対応が切れます）。
-3. #1 は、役目を終えたので閉じます。
-4. **Actions** の **CI** で、`main` の検査が緑になったことを確かめます。
+```bash
+cp -n infra/fly/settings.env.example "$SETTINGS"
+```
 
-これで **Actions** に **Deploy staging** と **Deploy production** が出ます。
+```bash
+chmod 600 "$SETTINGS"
+```
+
+```bash
+open -e "$SETTINGS"
+```
+
+次の5章と6章で出てくる値を、出てきたときに、このファイルの同じ名前の `=` の後へ書きます。空白や `#` を含む値は、半角の `"` で囲みます。`“` や `”` に変わっていたら直してください。
 
 ## 5. サーバー・ドメイン・メール
 
@@ -212,7 +242,7 @@ fly tokens create deploy -a "$APP" -n github -x 8760h
 
 `production` の環境では、**Required reviewers** に自分を入れておくと、配備の前に確認が1回入ります。
 
-証明書用。出力の全体を、7章のファイルの `FLY_API_TOKEN` に入れます。
+証明書用。出力の全体を、値のファイルの `FLY_API_TOKEN` に入れます。
 
 ```bash
 fly tokens create deploy -a "$APP" -n certificates -x 8760h
@@ -228,7 +258,7 @@ fly certs add "$ADMIN" -a "$APP"
 fly certs add "*.$SITES" -a "$APP"
 ```
 
-本番では、`www` と、2つ目のドメインそのものも足します（開いた人は `https://voxigon.example` に移ります）。
+本番では、`www` と、2つ目のドメインそのものも足します。値のファイルの `APP_EXTRA_HOSTS` にも、この2つを書きます（`www.voxigon.example,voxigon-sites.example`）。開いた人は `https://voxigon.example` に移ります。
 
 ```bash
 fly certs add "www.$ADMIN" -a "$APP"
@@ -286,25 +316,11 @@ fly certs check "*.$SITES" -a "$APP"
 
 ## 6. データベース
 
-[データベース](DATABASE.md) 2章の手順 1〜5 を行います。プロジェクトの名前は `voxigon-staging`（本番は `voxigon-production`）、地域は Singapore です。コピーした2つの接続文字列を、次の章のファイルに書きます。2章の手順 6 と 7 は、この文書の7章から11章が代わりになります。手順 8（守る設定）は、配備の後で行います。
+[データベース](DATABASE.md) 2章の手順 1〜5 を行います。プロジェクトの名前は `voxigon-staging`（本番は `voxigon-production`）、地域は Singapore です。コピーした2つの接続文字列を、値のファイルに書きます。2章の手順 6 と 7 は、この文書の7章から11章が代わりになります。手順 8（守る設定）は、配備の後で行います。
 
-## 7. 値のファイルを作って送る
+## 7. 値のファイルを仕上げて送る
 
-見本を写し、自分だけが読めるようにします。
-
-```bash
-cp infra/fly/settings.env.example "$SETTINGS"
-```
-
-```bash
-chmod 600 "$SETTINGS"
-```
-
-```bash
-open -e "$SETTINGS"
-```
-
-開いたファイルの `=` の後に値を書きます。空白や `#` を含む値は、半角の `"` で囲みます。`“` や `”` に変わっていたら直してください。`STRIPE_` の値は、9章で足します。
+4章で作ったファイルの残りの値を書きます。どこから来る値かは、2章の表にあります。`STRIPE_` の値は、9章で足します。
 
 `SESSION_SECRET` と `DATA_ENCRYPTION_KEY` は、次のコマンドを1回ずつ実行して、別々の値にします。
 
@@ -344,7 +360,7 @@ echo "$SHA"
 
 ステージングでは Stripe のテスト環境、本番では本番環境で行います。画面の場所と権限の表は[運用手順](OPERATIONS.md) 13章「Stripe の準備」にあります。
 
-1. **鍵を2つ作ります。** 設定用とアプリ用で、権限が違います（13章の手順 1）。アプリ用は、7章のファイルの `STRIPE_SECRET_KEY` に書きます。
+1. **鍵を2つ作ります。** 設定用とアプリ用で、権限が違います（13章の手順 1）。アプリ用は、値のファイルの `STRIPE_SECRET_KEY` に書きます。
 2. **作る内容を確かめます。** 次の1行を実行してから、設定用の鍵を貼り付けて Enter を押します。画面には何も出ません。
 
 ```bash
@@ -361,14 +377,16 @@ fly console -a "$APP" --config "$CONFIG" --image "registry.fly.io/$APP:$SHA" -e 
 fly console -a "$APP" --config "$CONFIG" --image "registry.fly.io/$APP:$SHA" -e "STRIPE_SETUP_KEY=$STRIPE_SETUP_KEY" -C "node /app/apps/web/dist/admin.mjs billing setup --apply"
 ```
 
-4. 最後に出た `STRIPE_…=…` の行を、すべて7章のファイルに貼ります。`STRIPE_WEBHOOK_SECRET` が出るのは、この1回だけです。
-5. 登録番号、消費税の税率、支払いに失敗したときの扱いなどを、Stripe の画面で設定します（13章の手順 5）。税率の ID を `STRIPE_TAX_RATE_ID` に書きます。
-6. もう一度、7章の `fly secrets import` で送ります。
-7. 設定用の鍵を Stripe の画面で無効にし、ターミナルからも消します。
+4. 最後に出た `STRIPE_…=…` の行を、すべて値のファイルに貼ります。`STRIPE_WEBHOOK_SECRET` が出るのは、この1回だけです。
+5. **もう一度確かめます。** 2 のコマンドをもう一度実行し、どの行も「変更なし」になることを見ます。
+6. 設定用の鍵を Stripe の画面で無効にし、ターミナルからも消します。使うのはここまでです。
 
 ```bash
 unset STRIPE_SETUP_KEY
 ```
+
+7. 登録番号、消費税の税率、支払いに失敗したときの扱いなどを、Stripe の画面で設定します（13章の手順 5）。税率の ID を `STRIPE_TAX_RATE_ID` に書きます。
+8. もう一度、7章の `fly secrets import` で送ります。
 
 ## 10. 点検する
 
@@ -463,11 +481,17 @@ fly ssh console -a "$APP" -C "node /app/apps/web/dist/admin.mjs ops test-alert"
 | 2 | 登録しないでスタジオを試し、そのサイトを登録して引き継ぐ | 作ったサイトが管理画面に入る |
 | 3 | テンプレートからサイトを作り、文章・写真・3Dを変えて公開する | `https://<名前>.voxigon-sites.example` で見られる |
 | 4 | そのサイトのフォームから送信する | 管理画面の受信一覧に入り、通知のメールが届く |
-| 5 | 手持ちのドメインを1つつなぐ | 証明書が出て、`https` で開ける |
-| 6 | もう1人を招待する | 招待のメールが届き、参加できる |
-| 7 | ステージング：[運用手順](OPERATIONS.md) 13章の手順 6（申し込みから解約まで13項目） | 表のとおりになる |
-| 8 | 本番：料金のページから申し込みに進み、支払いの画面が開くことを見て戻る | 金額と会社の名前が正しい。支払わなければ請求されない |
+| 5 | もう1人を招待する | 招待のメールが届き、参加できる |
+| 6 | ステージング：[運用手順](OPERATIONS.md) 13章の手順 6（申し込みから解約まで13項目） | 表のとおりになる |
+| 7 | 本番：料金のページから申し込みに進み、支払いの画面が開くことを見て戻る | 金額と会社の名前が正しい。支払わなければ請求されない |
+| 8 | 手持ちのドメインを1つつなぐ（下の準備をしてから） | 証明書が出て、`https` で開ける |
 | 9 | 特定商取引法に基づく表記・利用規約・プライバシーポリシーを読む | 会社の情報が正しく、`[LEGAL_…]` が残っていない |
+
+**8 の準備**：独自ドメインは、有料のプランで使えます。ステージングでは、6 で申し込んだ組織で行います。本番では、7 の後に、自分の組織へ運営用の契約を付けます。Stripe を通さないので、請求は起きません。組織のURL名は、管理画面のアドレスの `/app/` の次にある部分です。
+
+```bash
+fly ssh console -a "$APP" -C "node /app/apps/web/dist/admin.mjs plan grant <組織のURL名> team"
+```
 
 すべて済んだら、値のファイルの中身をパスワード管理ツールに移し、手元のファイルを消します。
 
@@ -534,11 +558,11 @@ fly scale count web=0 worker=0 -a voxigon-staging
 
 基準を満たし、製品責任者が承認したら、次の順に付けます。
 
-1. `infra/fly/fly.production.toml` の `AI_DRIVER` を `openai_compatible` に変えます。
-2. 値のファイルに、`AI_BASE_URL`、`AI_MODEL`、`AI_MODEL_REVISION`、`AI_API_KEY`、2つの単価（`AI_PRICE_INPUT_YEN_PER_MTOK`・`AI_PRICE_OUTPUT_YEN_PER_MTOK`）を足します。評価したものと同じモデルと版にします。
+1. 値のファイルの最後にある `AI_` の行から `# ` を消し、値を書きます。`AI_DRIVER` は `openai_compatible` のままにし、`AI_BASE_URL`、`AI_MODEL`、`AI_MODEL_REVISION`、`AI_API_KEY`、2つの単価（`AI_PRICE_INPUT_YEN_PER_MTOK`・`AI_PRICE_OUTPUT_YEN_PER_MTOK`）を足します。評価したものと同じモデルと版にします。
+2. `infra/fly/fly.production.toml` の `AI_DRIVER = "none"` は変えません。値のファイルの同じ名前が優先されます。ここを変えると、鍵のない CI の試験が止まり、配備できなくなります。
 3. `LEGAL_PROCESSORS` の最後に `; ai=<会社名> (<国>)` を足します。規約とプライバシーポリシーに、AI の説明が出ます。
 4. Free にも AI を付けるなら、`AI_FREE_ALLOWANCE_YEN` に1人・1か月の金額を設定します（D-13）。
-5. 送って、点検して、配備します（7章・10章・11章）。
+5. 送って、点検して、配備します（7章・10章・11章）。AI をやめるときは、`AI_DRIVER` を `none` にして送り、配備します。
 
 ## 困ったとき
 

@@ -228,7 +228,7 @@ test('from the first visit to the end of the plan', async ({ page, context, brow
     expect(told.text).toContain('展示会の相談です');
   });
 
-  await test.step('7: the plan, from checkout to Personal', async () => {
+  await test.step('6: the plan, from checkout to Personal', async () => {
     await page.goto(`/app/${org}/billing`);
     await page
       .getByTestId('plan-personal')
@@ -246,7 +246,7 @@ test('from the first visit to the end of the plan', async ({ page, context, brow
     expect(late).toEqual([]);
   });
 
-  await test.step('5: a domain of the customer', async () => {
+  await test.step('8: a domain of the customer', async () => {
     const host = `www-${run}.example.net`;
     await page.goto(`/app/${org}/sites/${site}/publish`);
     await page.getByLabel('追加するドメイン').fill(host);
@@ -272,7 +272,7 @@ test('from the first visit to the end of the plan', async ({ page, context, brow
     await visitor.close();
   });
 
-  await test.step('6: an invitation', async () => {
+  await test.step('5: an invitation', async () => {
     const friend = `friend-${run}@kiln-studio.test`;
     await page.goto(`/app/${org}/members`);
     await page.getByLabel('メールアドレス').fill(friend);
@@ -337,7 +337,7 @@ test('from the first visit to the end of the plan', async ({ page, context, brow
     console.log('alert mail:', mail.subject);
   });
 
-  await test.step('7: the plan ends', async () => {
+  await test.step('6: the plan ends', async () => {
     await page.goto(`/app/${org}/billing`);
     await page.getByRole('button', { name: '解約する' }).first().click();
     console.log(

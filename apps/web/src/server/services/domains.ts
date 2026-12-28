@@ -3,7 +3,7 @@ import { domainToASCII } from 'node:url';
 import { and, desc, eq, getTableColumns, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { enforceLimit } from '../billing/usage';
-import { getConfig } from '../config';
+import { commaList, getConfig } from '../config';
 import type { Database } from '../db/client';
 import { jobs, siteDomains, sites, type DomainProblem, type SiteDomain } from '../db/schema';
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
@@ -131,13 +131,6 @@ export interface DomainView {
   dns: DnsInstructions;
 }
 
-function csv(v: string) {
-  return v
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
 function instructions(d: SiteDomain, subdomain: string): DnsInstructions {
   const c = getConfig();
   return {
@@ -146,8 +139,8 @@ function instructions(d: SiteDomain, subdomain: string): DnsInstructions {
       name: d.hostname,
       value: c.DOMAIN_CNAME_TARGET ?? `${subdomain}.${c.SITES_BASE_DOMAIN}`,
     },
-    a: csv(c.DOMAIN_A_RECORDS),
-    aaaa: csv(c.DOMAIN_AAAA_RECORDS),
+    a: commaList(c.DOMAIN_A_RECORDS),
+    aaaa: commaList(c.DOMAIN_AAAA_RECORDS),
   };
 }
 
@@ -351,7 +344,7 @@ async function routingOf(dns: DnsLookup, hostname: string, target: string): Prom
       ? 'ok'
       : 'not_pointing';
   }
-  const want = [...csv(c.DOMAIN_A_RECORDS), ...csv(c.DOMAIN_AAAA_RECORDS)];
+  const want = [...commaList(c.DOMAIN_A_RECORDS), ...commaList(c.DOMAIN_AAAA_RECORDS)];
   if (want.length === 0) return 'unknown';
   const got = [
     ...(await dns.a(hostname).catch(() => [])),

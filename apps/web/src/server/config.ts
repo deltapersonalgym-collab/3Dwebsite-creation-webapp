@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
 import { legalProblems } from '@/lib/legal';
 import { databaseReadinessProblems } from './db/connection';
@@ -8,6 +9,13 @@ import { databaseReadinessProblems } from './db/connection';
  */
 export const APP_ENVS = ['development', 'test', 'staging', 'production'] as const;
 export type AppEnv = (typeof APP_ENVS)[number];
+
+/** What a setting with commas between its values contains */
+export const commaList = (value: string) =>
+  value
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
 
 const booleanString = z
   .enum(['true', 'false', '1', '0'])
@@ -577,6 +585,17 @@ export function deploymentReadinessProblems(config: AppConfig): string[] {
   } else if (config.CERT_DRIVER === 'fly') {
     if (!config.FLY_API_TOKEN) problems.push('FLY_API_TOKEN が未設定です');
     if (!config.FLY_APP_NAME) problems.push('FLY_APP_NAME が未設定です');
+    // Without them a customer cannot connect a domain without www, and Fly.io checks the IPv6 address
+    for (const [key, family] of [
+      ['DOMAIN_A_RECORDS', 4],
+      ['DOMAIN_AAAA_RECORDS', 6],
+    ] as const) {
+      const addresses = commaList(config[key]);
+      if (addresses.length === 0)
+        problems.push(`${key} が未設定です（fly ips list が示す v${family} の番号）`);
+      else if (addresses.some((address) => isIP(address) !== family))
+        problems.push(`${key} には IPv${family} の番号だけを、カンマで区切って書いてください`);
+    }
   } else if (!config.TLS_ASK_TOKEN || config.TLS_ASK_TOKEN.length < 24) {
     problems.push('TLS_ASK_TOKEN（24文字以上）が未設定です');
   }

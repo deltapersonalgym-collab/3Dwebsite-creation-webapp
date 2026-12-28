@@ -87,6 +87,8 @@ class Outside {
       AI_PRICE_INPUT_YEN_PER_MTOK: '30',
       AI_PRICE_OUTPUT_YEN_PER_MTOK: '120',
       SITES_BASE_DOMAIN: SITES,
+      DOMAIN_A_RECORDS: '203.0.113.10',
+      DOMAIN_AAAA_RECORDS: '2001:DB8:0::10',
       CERT_DRIVER: 'fly',
       FLY_APP_NAME: 'voxigon-staging',
       SITE_RUNTIME_DIR: inject('siteRuntimeDir'),
@@ -389,6 +391,46 @@ describe('doctor', () => {
         expect.stringContaining('まだ発行されていません（pending_validation）'),
         expect.stringContaining(`fly certs add "*.${SITES}" -a voxigon-staging`),
       ]);
+    });
+
+    it('finds a wrong address for the domains of the customers', async () => {
+      outside.env.DOMAIN_A_RECORDS = '203.0.113.11';
+      outside.env.DOMAIN_AAAA_RECORDS = '2001:db8::11';
+      expect(of(await outside.doctor(), 'warn', 'error')).toEqual([
+        expect.stringContaining(
+          `DOMAIN_A_RECORDS｜203.0.113.11 は、*.${SITES} の向き先（203.0.113.10）と違います`,
+        ),
+        expect.stringContaining(
+          `DOMAIN_AAAA_RECORDS｜2001:db8::11 は、*.${SITES} の向き先（2001:db8::10）と違います`,
+        ),
+      ]);
+    });
+
+    it('finds a name that is registered but would lead nowhere, and its missing certificate', async () => {
+      // www.app.voxigon.test and voxigon-sites.test
+      outside.dnsRecords['A *.app.voxigon.test'] = ['203.0.113.10'];
+      outside.dnsRecords['AAAA *.test'] = ['2001:db8::10'];
+      expect(of(await outside.doctor(), 'warn', 'error')).toEqual([
+        expect.stringContaining('www.app.voxigon.test は DNS にありますが'),
+        expect.stringContaining(`${SITES} は DNS にありますが`),
+      ]);
+      outside.env.APP_EXTRA_HOSTS = `www.app.voxigon.test, ${SITES}, voxigon-staging.fly.dev`;
+      const asked: string[] = [];
+      outside.answers['https://api.machines.dev/v1/apps/voxigon-staging/certificates/'] = (url) => {
+        const host = decodeURIComponent(url.pathname.split('/')[5]!);
+        if (!asked.includes(host)) asked.push(host);
+        return host === SITES
+          ? json({ error: 'not found' }, 404)
+          : json({
+              configured: true,
+              status: 'active',
+              certificates: [{ source: 'fly', status: 'active' }],
+            });
+      };
+      expect(of(await outside.doctor(), 'warn', 'error')).toEqual([
+        expect.stringContaining(`fly certs add "${SITES}" -a voxigon-staging`),
+      ]);
+      expect(asked).toEqual(['app.voxigon.test', `*.${SITES}`, 'www.app.voxigon.test', SITES]);
     });
 
     it('says that nothing runs yet when only the platform answers', async () => {

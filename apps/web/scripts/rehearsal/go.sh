@@ -32,12 +32,13 @@ step "5, 6, 8: servers, addresses, storage, mail, database"
 echo $! > "$W/services.pid"
 until_ok grep -q ready "$W/services.log"
 
-step "7: the file with the settings"
+step "4 to 7: the file with the settings"
 node settings.mjs
 
 step "9: billing setup"
 admin STRIPE_SETUP_KEY=rk_test_setup apps/web/dist/admin.mjs billing setup | tail -n 1
 admin STRIPE_SETUP_KEY=rk_test_setup apps/web/dist/admin.mjs billing setup --apply > "$W/stripe.txt"; echo "exit $?"
+admin STRIPE_SETUP_KEY=rk_test_setup apps/web/dist/admin.mjs billing setup | tail -n 1
 node settings.mjs "$W/stripe.txt" > /dev/null
 
 step "10: doctor --mail, before the deployment"

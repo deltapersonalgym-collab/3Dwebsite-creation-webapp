@@ -66,8 +66,12 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Look for the image of this commit
         id: kept
+        env:
+          KEPT: ${{ steps.image.outputs.kept }}
+        # docker prints the name of an image that it found. In the outputs, a line without "name=" stops the job
         run: |
-          if docker pull --quiet "${{ steps.image.outputs.kept }}"; then echo "found=true"; else echo "found=false"; fi >> "$GITHUB_OUTPUT"
+          if docker pull --quiet "$KEPT" > /dev/null; then found=true; else found=false; fi
+          echo "found=$found" >> "$GITHUB_OUTPUT"
       - name: Build the image
         if: steps.kept.outputs.found == 'false'
         uses: docker/build-push-action@v6

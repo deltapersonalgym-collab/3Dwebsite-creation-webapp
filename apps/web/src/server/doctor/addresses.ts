@@ -1,9 +1,17 @@
 import { randomBytes } from 'node:crypto';
-import type { AppConfig } from '../config';
+import { commaList, type AppConfig } from '../config';
 import { CertError, createCertProvider } from '../domains/certs';
 import type { DnsLookup } from '../domains/dns';
+import { hostRulesFromEnv } from '../publish/hosts';
 import type { Add } from './report';
 import { TIMEOUT_MS } from './services';
+
+const extraHosts = (config: AppConfig) => [
+  ...hostRulesFromEnv({
+    APP_BASE_URL: config.APP_BASE_URL,
+    APP_EXTRA_HOSTS: config.APP_EXTRA_HOSTS,
+  }).extraHosts,
+];
 
 /** Whether visitors reach the admin and the published sites, from the DNS to our own answer */
 export async function checkAddresses(
@@ -40,6 +48,18 @@ export async function checkAddresses(
   const base = config.SITES_BASE_DOMAIN;
   if (/(^|\.)localhost$/.test(base))
     return add('info', '公開サイト', `${base} は開発用のドメインなので、確かめていません`);
+  // Names that people type and that chapter 5 of the launch guide registers. Without the setting, the app takes them
+  // for the address of a site that does not exist
+  for (const other of [`www.${app.hostname}`, base]) {
+    if (other === app.hostname || extraHosts(config).includes(other)) continue;
+    const found = await Promise.all([dns.a(other), dns.aaaa(other)]).catch(() => []);
+    if (found.flat().length > 0)
+      add(
+        'warn',
+        'APP_EXTRA_HOSTS',
+        `${other} は DNS にありますが、APP_EXTRA_HOSTS にありません。開いた人に「サイトが見つかりません」と出ます。APP_EXTRA_HOSTS に足すと、${app.origin} へ移ります`,
+      );
+  }
   // A name that no site has: only a wildcard answers for it
   const wildcard = `*.${base}`;
   const host = `voxigon-doctor-${randomBytes(4).toString('hex')}.${base}`;
@@ -51,6 +71,19 @@ export async function checkAddresses(
         '公開サイト',
         `${wildcard} の DNS の設定がありません。配備先を向く CNAME を追加してください`,
       );
+    // Customers point their own domains to these. A wrong one would lead their visitors to the server of a stranger
+    for (const [name, told, real] of [
+      ['DOMAIN_A_RECORDS', commaList(config.DOMAIN_A_RECORDS), v4],
+      ['DOMAIN_AAAA_RECORDS', commaList(config.DOMAIN_AAAA_RECORDS), v6],
+    ] as const) {
+      const elsewhere = told.filter((address) => !real.map(sameForm).includes(sameForm(address)));
+      if (real.length > 0 && elsewhere.length > 0)
+        add(
+          'warn',
+          name,
+          `${elsewhere.join('・')} は、${wildcard} の向き先（${real.join('・')}）と違います。お客様に案内する独自ドメインの向き先なので、fly ips list の番号と比べてください`,
+        );
+    }
     if (v6.length === 0)
       add(
         'warn',
@@ -71,6 +104,10 @@ export async function checkAddresses(
     add('ok', '公開サイト', `${wildcard} に届きます`);
   else add('error', '公開サイト', `${wildcard} ${stranger(site.status)}`);
 }
+
+/** An IPv6 address can be written in several ways (2001:DB8:0::10, 2001:db8::10) */
+const sameForm = (address: string) =>
+  address.includes(':') ? new URL(`http://[${address}]`).hostname : address;
 
 /** An answer that is not ours. In front of an app that does not run, the platform answers itself with a 5xx */
 const stranger = (status: number) =>
@@ -100,7 +137,7 @@ function parse<T>(text: string): T | null {
   }
 }
 
-/** Whether the app may order certificates, and whether the two that every deployment needs are there */
+/** Whether the app may order certificates, and whether those are there that the owner has ordered by hand */
 export async function checkCertificates(add: Add, config: AppConfig, doFetch: typeof fetch) {
   if (config.CERT_DRIVER === 'simulated')
     return add('info', '発行', '発行しない模擬です（開発・試験用）');
@@ -108,7 +145,12 @@ export async function checkCertificates(add: Add, config: AppConfig, doFetch: ty
     return add('info', '発行', '前段のプロキシが、最初のアクセスのときに発行します');
   if (!config.FLY_API_TOKEN || !config.FLY_APP_NAME) return;
   const provider = createCertProvider(config, doFetch);
-  for (const host of [new URL(config.APP_BASE_URL).hostname, `*.${config.SITES_BASE_DOMAIN}`]) {
+  for (const host of [
+    new URL(config.APP_BASE_URL).hostname,
+    `*.${config.SITES_BASE_DOMAIN}`,
+    // Fly.io looks after its own name of the app
+    ...extraHosts(config).filter((name) => !name.endsWith('.fly.dev')),
+  ]) {
     try {
       const { state, detail } = await provider.check(host);
       if (state === 'issued') add('ok', host, '発行済みです');

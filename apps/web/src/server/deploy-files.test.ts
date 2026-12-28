@@ -99,14 +99,37 @@ describe('the files for the deployment', () => {
       (name) => problems({ ...env, ...filledIn(mode), [name]: '' }).length === 0,
     );
     expect(goesOn.filter((name) => !name.startsWith('LEGAL_'))).toEqual([
-      'DOMAIN_A_RECORDS',
-      'DOMAIN_AAAA_RECORDS',
       'STRIPE_PRICE_PERSONAL_YEARLY',
       'STRIPE_PRICE_TEAM_YEARLY',
       'STRIPE_PORTAL_CONFIGURATION',
       'STRIPE_TAX_RATE_ID',
     ]);
     if (mode === 'live') expect(goesOn.some((name) => name.startsWith('LEGAL_'))).toBe(false);
+  });
+
+  // Chapter 17 of the launch guide. The file with [env] stays as it is: CI checks it without the secrets
+  it.each(['fly.production.toml', 'fly.staging.toml'])('take AI from the settings (%s)', (file) => {
+    const commented = Object.fromEntries(
+      example.flatMap((line) => {
+        const [, name, value] = /^# (AI_[A-Z0-9_]+)=(.*)$/.exec(line) ?? [];
+        return name ? [[name, value!]] : [];
+      }),
+    );
+    expect(commented.AI_DRIVER).toBe('openai_compatible');
+    const mode = file.includes('production') ? 'live' : 'test';
+    const env = { ...environment(file), ...values, ...BUCKET, ...filledIn(mode), ...commented };
+    const missing = problems(env).join('\n');
+    const ai = Object.keys(commented).filter((name) => name !== 'AI_DRIVER');
+    for (const name of ai) expect(missing).toContain(name);
+    const filled = Object.fromEntries(ai.map((name) => [name, '1']));
+    expect(
+      problems({
+        ...env,
+        ...filled,
+        AI_BASE_URL: 'https://inference.example/v1',
+        LEGAL_PROCESSORS: `${values.LEGAL_PROCESSORS}; ai=Example Inc. (JP)`,
+      }),
+    ).toEqual([]);
   });
 
   it('tell in one go everything that is still missing', () => {
@@ -117,6 +140,8 @@ describe('the files for the deployment', () => {
       'DATA_ENCRYPTION_KEY',
       'APP_BASE_URL',
       'SITES_BASE_DOMAIN',
+      'DOMAIN_A_RECORDS',
+      'DOMAIN_AAAA_RECORDS',
       'S3_BUCKET',
       'SMTP_URL',
       'MAIL_FROM',
@@ -132,6 +157,44 @@ describe('the files for the deployment', () => {
       'LEGAL_EMAIL',
     ])
       expect(missing).toContain(name);
+  });
+});
+
+describe('the deployment', () => {
+  const workflow = readFileSync(
+    path.join(process.cwd(), '../../.github/workflows/deploy.yml'),
+    'utf8',
+  );
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'voxigon-deploy-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** Runs the step as GitHub does, and returns what it leaves in the file for the outputs */
+  const outputs = (step: string, docker: string) => {
+    const run = new RegExp(`- name: ${step}\\n(?: {8}.*\\n)*? {8}run: \\|\\n((?: {10}.*\\n)+)`);
+    const script = run.exec(workflow)![1]!.replace(/^ {10}/gm, '');
+    writeFileSync(path.join(dir, 'docker'), `#!/bin/sh\n${docker}\n`, { mode: 0o755 });
+    const file = path.join(dir, 'outputs');
+    writeFileSync(file, '');
+    execFileSync('bash', ['-e', '-c', script], {
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_OUTPUT: file,
+        KEPT: 'ghcr.io/acme/voxigon:abc',
+      },
+      stdio: 'pipe',
+    });
+    return readFileSync(file, 'utf8');
+  };
+
+  it('takes the image that exists, and builds one only when there is none', () => {
+    const step = 'Look for the image of this commit';
+    // As docker does: with --quiet it prints the name of an image that it could pull
+    expect(outputs(step, 'test "$1 $2" = "pull --quiet" && echo "$3"')).toBe('found=true\n');
+    expect(outputs(step, 'echo "manifest unknown" >&2; exit 1')).toBe('found=false\n');
+    expect(workflow).toContain(
+      "- name: Build the image\n        if: steps.kept.outputs.found == 'false'\n",
+    );
   });
 });
 

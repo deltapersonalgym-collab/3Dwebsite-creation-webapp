@@ -221,6 +221,8 @@ describe('parseConfig', () => {
         SITES_BASE_DOMAIN: 'staging-sites.example.net',
         DOMAIN_CNAME_TARGET: 'voxigon-staging.fly.dev',
         CERT_DRIVER: 'fly',
+        DOMAIN_A_RECORDS: '203.0.113.10',
+        DOMAIN_AAAA_RECORDS: '2001:db8::10',
         FLY_API_TOKEN: 't',
         FLY_APP_NAME: 'voxigon-staging',
         DATA_ENCRYPTION_KEY: 'staging-data-key-0123456789abcdef0123456789',
@@ -303,6 +305,8 @@ describe('parseConfig', () => {
       SITES_BASE_DOMAIN: 'staging-sites.example.net',
       DOMAIN_CNAME_TARGET: 'voxigon-staging.fly.dev',
       CERT_DRIVER: 'fly',
+      DOMAIN_A_RECORDS: '203.0.113.10',
+      DOMAIN_AAAA_RECORDS: '2001:db8::10',
       FLY_API_TOKEN: 't',
       FLY_APP_NAME: 'voxigon-staging',
       DATA_ENCRYPTION_KEY: 'staging-data-key-0123456789abcdef0123456789',
@@ -454,6 +458,23 @@ describe('parseConfig', () => {
     );
     expect(problems({ PUBLISH_STEP_DELAY_MS: '100' })).toContain('PUBLISH_STEP_DELAY_MS');
     expect(problems({ CERT_DRIVER: 'fly' })).toContain('FLY_API_TOKEN');
+    // Where customers point a domain without www. Fly.io does not issue its certificate without the IPv6 address
+    expect(problems({ CERT_DRIVER: 'fly' })).toContain('DOMAIN_A_RECORDS が未設定です');
+    expect(problems({ CERT_DRIVER: 'fly' })).toContain('DOMAIN_AAAA_RECORDS が未設定です');
+    const swapped = problems({
+      CERT_DRIVER: 'fly',
+      DOMAIN_A_RECORDS: '2001:db8::10',
+      DOMAIN_AAAA_RECORDS: '2001:db8::10, 203.0.113.10',
+    });
+    expect(swapped).toContain('DOMAIN_A_RECORDS には IPv4 の番号だけ');
+    expect(swapped).toContain('DOMAIN_AAAA_RECORDS には IPv6 の番号だけ');
+    expect(
+      problems({
+        CERT_DRIVER: 'fly',
+        DOMAIN_A_RECORDS: '203.0.113.10, 203.0.113.11',
+        DOMAIN_AAAA_RECORDS: '2001:db8::10',
+      }),
+    ).not.toContain('DOMAIN_');
     expect(problems({ CERT_DRIVER: 'on_demand', TLS_ASK_TOKEN: 'short' })).toContain(
       'TLS_ASK_TOKEN',
     );

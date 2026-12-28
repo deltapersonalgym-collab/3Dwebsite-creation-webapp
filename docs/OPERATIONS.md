@@ -32,6 +32,8 @@
 | `AI_DRIVER=openai_compatible`, `AI_BASE_URL`, `AI_MODEL`, `AI_MODEL_REVISION`, `AI_API_KEY`, `AI_PRICE_INPUT_YEN_PER_MTOK`, `AI_PRICE_OUTPUT_YEN_PER_MTOK` | AI を付けるとき（[公開の手順](LAUNCH.md) 17章）。`simulated` は模擬で、ステージング・本番では起動を拒否する。モデル・配信方法は D-05。鍵は秘密管理に置く |
 | `SITES_BASE_DOMAIN` | 公開サイトのサブドメインの親（管理画面と別の登録ドメイン。localhost は起動を拒否）。D-01 |
 | `CERT_DRIVER=fly`（`FLY_APP_NAME`・`FLY_API_TOKEN`）または `on_demand`（`TLS_ASK_TOKEN`） | 独自ドメインの証明書（`simulated` は模擬で、ステージング・本番では起動を拒否）。「8. 公開・ドメイン・証明書」 |
+| `DOMAIN_A_RECORDS`, `DOMAIN_AAAA_RECORDS` | お客様が独自ドメイン（www なし）を向ける先。`CERT_DRIVER=fly` では必須（`fly ips list` の v4 と v6）。違う番号を書くと、お客様のドメインがほかのサーバーへ向くので、`doctor` が DNS と比べて注意を出す |
+| `APP_EXTRA_HOSTS` | 開いた人を `APP_BASE_URL` へ移す、ほかの住所（カンマ区切り）。本番では `www.` の付いた管理画面の住所と、`SITES_BASE_DOMAIN` そのもの |
 | `BILLING_DRIVER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PERSONAL_MONTHLY`, `STRIPE_PRICE_TEAM_MONTHLY` | 契約・請求（本番は必須。`none` は本番で起動を拒否）。本番は本番の鍵（`sk_live_`／`rk_live_`）と `STRIPE_API_BASE=https://api.stripe.com` だけ、ステージングはテストの鍵（`sk_test_`／`rk_test_`）だけを受け付ける。価格と Webhook は `billing setup` で作り、表示された行を設定する（年払いの価格・`STRIPE_PORTAL_CONFIGURATION`・`STRIPE_TAX_RATE_ID` を含む）。アカウントと料金は D-10。「13. 契約・請求」 |
 | `LEGAL_SELLER`, `LEGAL_REPRESENTATIVE`, `LEGAL_ADDRESS`, `LEGAL_PHONE`, `LEGAL_EMAIL`, `LEGAL_PROCESSORS` | 運営する会社と、個人情報を預ける会社（本番は必須）。`/legal`・`/terms`・`/privacy` にそのまま表示する。事業者を変えたら `LEGAL_PROCESSORS` も変える |
 | `CLIENT_IP_HEADER` | 回数制限に使う利用者IPのヘッダー。Fly.io は `fly-client-ip`（`infra/fly/` で設定済み）。既定の `x-forwarded-for` は右端の値を使う |
@@ -265,12 +267,12 @@ curl localhost:3000/api/health
 | `CERT_DRIVER` | 用途 | 必要な設定 |
 |---|---|---|
 | `simulated` | 開発・試験。証明書を発行しない（画面に「模擬の証明書」）。ステージング・本番では起動を拒否 | なし |
-| `fly` | Fly.io の Machines API で発行・確認・削除（`fly certs` と同じ証明書） | `FLY_API_TOKEN`（`fly tokens create deploy` の出力の全体）。`FLY_APP_NAME` は Fly.io が自動で設定する |
+| `fly` | Fly.io の Machines API で発行・確認・削除（`fly certs` と同じ証明書） | `FLY_API_TOKEN`（`fly tokens create deploy` の出力の全体）、`DOMAIN_A_RECORDS`、`DOMAIN_AAAA_RECORDS`。`FLY_APP_NAME` は Fly.io が自動で設定する |
 | `on_demand` | 前段の TLS 終端（Caddy の on-demand TLS 等）が `GET /api/internal/tls/ask?domain=<ホスト名>`（ヘッダー `x-tls-ask-token`）に問い合わせ、200 のホスト名だけ発行する | `TLS_ASK_TOKEN`（24文字以上を秘密管理） |
 
 サブドメイン用のワイルドカード証明書（`*.<SITES_BASE_DOMAIN>`）は、はじめての配備のときに1回だけ用意する（[公開の手順](LAUNCH.md) 5章）。
 
-**お客様の向き先には、必ず IPv6 も入れる。** Fly.io は、お客様のドメインがこのアプリを向いていることを IPv6 で確かめて証明書を出す。ワイルドカードの DNS に AAAA がないと CNAME で向けたお客様の、`DOMAIN_AAAA_RECORDS` が空だとドメインそのものを向けたお客様の証明書が出ない。
+**お客様の向き先には、必ず IPv6 も入れる。** Fly.io は、お客様のドメインがこのアプリを向いていることを IPv6 で確かめて証明書を出す。ワイルドカードの DNS に AAAA がないと CNAME で向けたお客様の、`DOMAIN_AAAA_RECORDS` が空だとドメインそのものを向けたお客様の証明書が出ない（空のままでは配備が始まらない）。
 
 ### 前の公開版に戻す（復元）
 
@@ -596,7 +598,7 @@ pnpm --filter @voxigon/web exec tsx src/server/admin-cli.ts billing setup   # �
 
 | # | 操作 | 期待する結果 |
 |---|---|---|
-| 1 | `billing setup` をもう一度実行する | すべて「変更なし」 |
+| 1 | `billing setup` をもう一度実行する（設定用の鍵を無効にする前に。[公開の手順](LAUNCH.md) 9章の 5 で済んでいれば、その結果でよい） | すべて「変更なし」 |
 | 2 | Free の組織で Personal の月払いを申し込む。先に `4000 0000 0000 0002`、次に `4242 4242 4242 4242` で払う | 最初は決済画面で断られ、契約は変わらない。次は「契約中」になり、請求書が1件出る |
 | 3 | 請求書の PDF を開く | 登録番号、消費税（10%）の内訳、事業者の名前、1,980円が載っている |
 | 4 | Team の年払いに変更する | 確定の前に出た「今回のお支払い」と、Stripe の請求書の金額が同じ |

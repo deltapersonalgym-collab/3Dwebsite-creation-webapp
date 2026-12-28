@@ -1,4 +1,4 @@
-// Chapter 7: the example, copied and filled in as the guide says
+// Chapters 4 to 7: the example, copied and filled in as the guide says
 import { execFileSync } from 'node:child_process';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
