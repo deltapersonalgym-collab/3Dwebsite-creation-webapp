@@ -22,7 +22,14 @@ import { shareCodeMail } from '../mail/members';
 import { storedFile } from '../stored-file';
 import { nameText } from './accounts';
 import { recordAudit } from './audit';
-import { inOrg, lockSite, openOrg, requirePermission, type OrgContext } from './context';
+import {
+  assertNotStopped,
+  inOrg,
+  lockSite,
+  openOrg,
+  requirePermission,
+  type OrgContext,
+} from './context';
 import { assetLookup } from './publications';
 import { findStills, shownStills, stillsOf, type FoundStills } from './stills';
 
@@ -93,6 +100,7 @@ export async function createShare(ctx: OrgContext, siteId: string, raw: unknown)
   const input = ShareInput.parse(raw);
   return inOrg(ctx, async (tx) => {
     const site = await lockSite(tx, ctx, siteId);
+    assertNotStopped(site);
     const emails = [...new Set(input.emails)];
     const [share] = await tx
       .insert(previewShares)
@@ -171,7 +179,7 @@ export async function revokeShare(ctx: OrgContext, siteId: string, shareId: stri
 // 閲覧する側（ログイン不要）
 // ---------------------------------------------------------------------------
 
-/** 有効な共有（取り消し・期限切れ・サイトの保管済みは無効） */
+/** 有効な共有（取り消し・期限切れ・サイトの保管済み・運営者によるサイトの停止は無効） */
 export async function findShare(db: Database, token: string): Promise<PreviewShare | null> {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
   const [row] = await withSystem(db, (tx) =>
@@ -185,6 +193,7 @@ export async function findShare(db: Database, token: string): Promise<PreviewSha
           isNull(previewShares.revokedAt),
           gt(previewShares.expiresAt, new Date()),
           isNull(sites.archivedAt),
+          isNull(sites.suspendedAt),
         ),
       ),
   );

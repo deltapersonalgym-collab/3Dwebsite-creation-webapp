@@ -151,6 +151,14 @@ export function assertActive(site: Pick<Site, 'archivedAt'>): void {
   if (site.archivedAt) throw refusal(409, 'site_archived');
 }
 
+/**
+ * The operator has stopped the site (services/suspension.ts). Whatever would put something of it before the public has
+ * to ask here, with the site locked, and only the operator can lift the stop.
+ */
+export function assertNotStopped(site: Pick<Site, 'suspendedAt' | 'suspendedReason'>): void {
+  if (site.suspendedAt) throw refusal(409, 'site_suspended', { reason: site.suspendedReason });
+}
+
 function siteOf(tx: Tx, ctx: Pick<OrgContext, 'orgId'>, siteId: string) {
   if (!UUID.test(siteId)) throw notFound('サイト');
   return tx

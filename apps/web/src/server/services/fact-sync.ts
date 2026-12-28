@@ -19,7 +19,7 @@ import {
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { AppError, notFound } from '../errors';
-import { refusal } from '../i18n-errors';
+import { refusal, storedError } from '../i18n-errors';
 import { log } from '../log';
 import type { CheckFact } from '../publish/checks';
 import { recordAudit } from './audit';
@@ -366,10 +366,11 @@ async function applySync(
         const e = err instanceof AppError ? err : null;
         log.warn('fact_sync.publish_failed', { syncId: sync.id, error: String(err) });
         await setSync(ctx, sync.id, {
-          error: {
-            code: e?.code ?? 'publish_failed',
-            message: `下書きへの反映はできましたが、公開できませんでした：${e?.message ?? '一時的な問題'}`,
-          },
+          error: storedError(
+            e?.code ?? 'publish_failed',
+            `下書きへの反映はできましたが、公開できませんでした：${e?.message ?? '一時的な問題'}`,
+            e?.details,
+          ),
         });
       }
     }
@@ -480,11 +481,12 @@ export async function revertFactSync(
         });
         restoredPublication = true;
       } catch (err) {
-        note = {
-          code: err instanceof AppError ? err.code : 'restore_failed',
-          message:
-            '下書きは戻しましたが、公開ページは戻せませんでした。公開画面の履歴から反映前の公開版へ戻してください',
-        };
+        const e = err instanceof AppError ? err : null;
+        note = storedError(
+          e?.code ?? 'restore_failed',
+          '下書きは戻しましたが、公開ページは戻せませんでした。公開画面の履歴から反映前の公開版へ戻してください',
+          e?.details,
+        );
       }
     }
   }
@@ -556,10 +558,11 @@ export async function onFactVerified(
     const e = err instanceof AppError ? err : null;
     if (e?.code !== 'sync_outdated') {
       await setSync(ctx, sync.id, {
-        error: {
-          code: e?.code ?? 'auto_failed',
-          message: `自動では反映できませんでした：${e?.message ?? '一時的な問題'}。承認して反映してください`,
-        },
+        error: storedError(
+          e?.code ?? 'auto_failed',
+          `自動では反映できませんでした：${e?.message ?? '一時的な問題'}。承認して反映してください`,
+          e?.details,
+        ),
       });
     }
     return getSyncView(ctx, siteId, sync.id).catch(() => null);

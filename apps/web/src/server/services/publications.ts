@@ -44,12 +44,19 @@ import {
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { approvalForPublish, approvalForRestore } from './reviews';
-import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
+import { assertNotStopped, inOrg, lockSite, requirePermission, type OrgContext } from './context';
 
 export const PUBLISH_JOB = 'site.publish';
 
 export const ACTIVE: PublicationStatus[] = ['queued', 'building'];
 export const TERMINAL = new Set<PublicationStatus>(['succeeded', 'failed', 'cancelled']);
+
+/** What the history says about a publication that a stop of the site has ended (services/suspension.ts) */
+export const SITE_STOPPED: PublicationError = {
+  code: 'site_suspended',
+  message: '運営者がこのサイトの公開を停止したため、公開しませんでした',
+  retryable: false,
+};
 
 export const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -84,6 +91,7 @@ export interface PublicationView {
   pageCount: number | null;
   byteSize: number | null;
   attempts: number;
+  /** Visitors see it. Nothing is live while the operator has stopped the site */
   live: boolean;
   createdBy: string | null;
   /** 公開した人の名前（M09。公開の履歴で、誰がどの版を承認・公開したかを照合する） */
@@ -99,6 +107,10 @@ export interface PublicationView {
   startedAt: Date | null;
   finishedAt: Date | null;
 }
+
+const LIVE_ID = sql<
+  string | null
+>`case when ${sites.suspendedAt} is null then ${sites.publishedPublicationId} end`;
 
 interface ViewExtras {
   names?: Map<string, string>;
@@ -304,6 +316,7 @@ export async function requestPublish(
       );
     if (existing)
       return { publication: toView(existing, site.publishedPublicationId), created: false };
+    assertNotStopped(site);
     // 未払いで制限中・契約の終了後は新しく公開しない（前の版へ戻す操作は止めない）
     await enforceCanGrow(tx, ctx.orgId);
 
@@ -476,6 +489,7 @@ export async function restorePublication(
       );
     if (existing)
       return { publication: toView(existing, site.publishedPublicationId), created: false };
+    assertNotStopped(site);
     await reconcileStale(tx, ctx.orgId, siteId);
     const active = await activePublication(tx, siteId);
     if (active) throw busy(active);
@@ -589,7 +603,7 @@ export async function listPublications(
   return inOrg(ctx, async (tx) => {
     if (!isUuid(siteId)) throw notFound('サイト');
     const [site] = await tx
-      .select({ id: sites.id, live: sites.publishedPublicationId })
+      .select({ live: LIVE_ID })
       .from(sites)
       .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)));
     if (!site) throw notFound('サイト');
@@ -646,7 +660,7 @@ export async function getPublication(
   if (!isUuid(publicationId)) throw notFound('公開版');
   return inOrg(ctx, async (tx) => {
     const [row] = await tx
-      .select({ pub: sitePublications, live: sites.publishedPublicationId })
+      .select({ pub: sitePublications, live: LIVE_ID })
       .from(sitePublications)
       .innerJoin(sites, eq(sites.id, sitePublications.siteId))
       .where(and(eq(sitePublications.id, publicationId), eq(sitePublications.siteId, siteId)));

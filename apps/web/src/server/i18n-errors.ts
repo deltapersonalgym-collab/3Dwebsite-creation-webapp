@@ -136,6 +136,13 @@ export function localizeError(
 export const aiNotSaved = (locale: UiLocale, reason: string) =>
   interpolate(SERVER_ERRORS[locale].ai_not_saved, { reason }, locale);
 
+/** What a row keeps of an error: its code, the Japanese sentence, and what fills the text of the code elsewhere */
+export const storedError = (code: string, message: string, details: unknown) => ({
+  code,
+  message,
+  params: plainValues(details),
+});
+
 /**
  * A row with the reason why its job failed. The row keeps the Japanese sentence, and whoever asks for it later reads
  * the text of the code in the own language.
@@ -146,14 +153,14 @@ export function inLanguage<T extends { error: { code: string; message: string } 
 ): T {
   const { error } = row;
   if (!error || locale === 'ja') return row;
-  const { code, message } = error;
+  const { code, message, params } = error as { code: string; message: string; params?: Params };
   // `ai_<code of the editor>` (services/ai.ts)
   const refused = /^ai_(\w+)$/.exec(code)?.[1];
   const known = entry(textsFor(locale).errors, code) ?? entry(SERVER_ERRORS[locale], code);
   const text =
     refused && !known
       ? aiNotSaved(locale, localizeError(locale, refused, message))
-      : localizeError(locale, code, message);
+      : localizeError(locale, code, message, params);
   return { ...row, error: { ...error, message: text } };
 }
 

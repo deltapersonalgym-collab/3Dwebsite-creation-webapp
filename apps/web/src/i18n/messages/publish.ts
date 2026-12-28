@@ -338,6 +338,7 @@ export const publish = defineMessages({
       aborted: '中断されました',
       approval_outdated:
         '承認の後に素材が差し替えられたため、公開しませんでした。もう一度承認を依頼してください',
+      site_suspended: '運営者がこのサイトの公開を停止したため、公開しませんでした',
     },
     /** ドメインの確認・証明書の発行の問題（コードごと。英語・韓国語の画面用） */
     domainError: {
@@ -741,6 +742,7 @@ export const publish = defineMessages({
       aborted: 'Publishing was interrupted.',
       approval_outdated:
         'Not published because an asset was replaced after approval. Request approval again.',
+      site_suspended: 'Not published because the operator has taken this site offline.',
     },
     domainError: {
       dns_error: 'The DNS lookup failed. Please try again later.',
@@ -1138,6 +1140,7 @@ export const publish = defineMessages({
         '공개 파일 생성에 실패했습니다. 현재 공개 중인 버전은 바뀌지 않았습니다.',
       aborted: '중단되었습니다.',
       approval_outdated: '승인 후 소재가 교체되어 공개하지 않았습니다. 다시 승인을 요청하세요.',
+      site_suspended: '운영자가 이 사이트의 공개를 중지해 공개하지 않았습니다.',
     },
     domainError: {
       dns_error: 'DNS 조회에 실패했습니다. 잠시 후 다시 시도하세요.',

@@ -74,6 +74,14 @@ const mails = (l: UiLocale): Record<string, MailText> => {
       version: '1.2.0',
       reason: 'Reason',
     }),
+    siteStopped: memberMail('site.stopped', to, 'Aoki', {
+      site: 'Studio',
+      address: 'https://www.example.test/',
+      reason: 'Reason',
+      url,
+    }),
+    siteBack: memberMail('site.resumed', to, 'Aoki', { site: 'Studio', online: true, url }),
+    siteFree: memberMail('site.resumed', to, 'Aoki', { site: 'Studio', online: false, url }),
     withdrawn: withdrawnMail(to, 'ja', { deleted: ['Aoki'], left: ['Mori'] }),
     code: shareCodeMail(l, 'Studio', '012345'),
   };

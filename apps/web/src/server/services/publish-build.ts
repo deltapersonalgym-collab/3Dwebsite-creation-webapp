@@ -79,6 +79,7 @@ import {
   loadCheckFacts,
   loadDocument,
   PUBLISH_JOB,
+  SITE_STOPPED,
   TERMINAL,
 } from './publications';
 import { findStills, sceneCard, stillsOf } from './stills';
@@ -623,6 +624,8 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
             .for('update');
           if (!site || !current || current.status !== 'building' || signal.aborted)
             throw new Cancelled();
+          // The operator may have stopped the site while it was being built
+          if (site.suspendedAt) throw new SiteStopped();
           // 切り替えの直前（サイトの行をロックした後）にも承認を確かめる。ビルドの間に配信中の公開版が変わっていれば
           // 切り替えない（承認の差分の基準と違うため。D-14）
           const issue = await approvalIssueOf(tx, pub, loaded.document);
@@ -668,6 +671,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         });
       } catch (err) {
         if (err instanceof Cancelled) return { status: 'cancelled' };
+        if (err instanceof SiteStopped) return fail(SITE_STOPPED);
         if (err instanceof ApprovalOutdated)
           return fail({ code: 'approval_outdated', message: err.message, retryable: false });
         throw err;
@@ -680,6 +684,7 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
 export const publishHandler = createPublishHandler();
 
 class ApprovalOutdated extends Error {}
+class SiteStopped extends Error {}
 
 /**
  * 承認つきの公開版の承認が、今も使えるか（承認が取り消された・基準の配信中の公開版が変わった・素材が差し替えられた）。

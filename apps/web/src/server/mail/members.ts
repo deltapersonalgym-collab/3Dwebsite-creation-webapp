@@ -226,6 +226,65 @@ const MAILS = {
     },
   }),
 
+  /** `url`: the page on which the organization can write to us */
+  'site.stopped': define<{ site: string; address: string; reason: string; url: string }>({
+    ja: (m) => ({
+      subject: `サイトの公開を停止しました：${m.site}`,
+      text: [
+        `「${m.site}」の公開を停止しました。公開ページも、下書きの共有リンクも開けません。\n${m.address}`,
+        `理由：\n${m.reason}`,
+        `編集とデータの書き出しは、これまでどおりできます。内容を直したとき、または理由に心当たりがないときは、次の画面から知らせてください。内容を確かめて、問題がなければ停止を解除します。\n${m.url}`,
+      ],
+    }),
+    en: (m) => ({
+      subject: `Your site was taken offline: ${m.site}`,
+      text: [
+        `We have stopped the publication of “${m.site}”. Neither its pages nor shared drafts can be opened.\n${m.address}`,
+        `Reason:\n${m.reason}`,
+        `You can still edit the site and export your data. When you have put it right, or if the reason does not apply, write to us on the page below. We will look at it and lift the stop if everything is in order.\n${m.url}`,
+      ],
+    }),
+    ko: (m) => ({
+      subject: `사이트 공개를 중지했습니다: ${m.site}`,
+      text: [
+        `“${m.site}” 사이트의 공개를 중지했습니다. 공개 페이지와 초안 공유 링크를 모두 열 수 없습니다.\n${m.address}`,
+        `사유:\n${m.reason}`,
+        `편집과 데이터 내보내기는 계속할 수 있습니다. 내용을 고쳤거나 사유에 짐작 가는 일이 없다면 아래 화면에서 알려 주세요. 내용을 확인한 뒤 문제가 없으면 중지를 해제합니다.\n${m.url}`,
+      ],
+    }),
+  }),
+
+  /** `online`: visitors see it again, at `url`. Otherwise `url` is the list of the sites */
+  'site.resumed': define<{ site: string; online: boolean; url: string }>({
+    ja: (m) => ({
+      subject: `サイトの停止を解除しました：${m.site}`,
+      text: [
+        `「${m.site}」の公開の停止を解除しました。`,
+        m.online
+          ? `公開ページは、停止する前の内容でまた表示されます。\n${m.url}`
+          : `このサイトは、いま公開していません。公開するには、サイト一覧から公開の画面を開いてください。\n${m.url}`,
+      ],
+    }),
+    en: (m) => ({
+      subject: `Your site is no longer stopped: ${m.site}`,
+      text: [
+        `We have lifted the stop of “${m.site}”.`,
+        m.online
+          ? `Visitors see it again as it was before.\n${m.url}`
+          : `The site is not published at the moment. To publish it, open its Publish page from the list of sites.\n${m.url}`,
+      ],
+    }),
+    ko: (m) => ({
+      subject: `사이트 중지를 해제했습니다: ${m.site}`,
+      text: [
+        `“${m.site}” 사이트의 공개 중지를 해제했습니다.`,
+        m.online
+          ? `공개 페이지가 중지 전의 내용으로 다시 표시됩니다.\n${m.url}`
+          : `이 사이트는 현재 공개되어 있지 않습니다. 공개하려면 사이트 목록에서 공개 화면을 열어 주세요.\n${m.url}`,
+      ],
+    }),
+  }),
+
   'support.replied': define<{ about: string; answer: string; url: string }>({
     ja: (m) => ({
       subject: `お問い合わせに返信しました：${m.about}`,

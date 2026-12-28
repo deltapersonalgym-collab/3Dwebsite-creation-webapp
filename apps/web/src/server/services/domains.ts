@@ -1,6 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import { domainToASCII } from 'node:url';
-import { and, desc, eq, getTableColumns, inArray, isNull, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { z } from 'zod';
 import { enforceLimit } from '../billing/usage';
 import { commaList, getConfig } from '../config';
@@ -18,7 +30,14 @@ import { requestPublic } from '../net/public-request';
 import { alertOnJobFailure } from '../ops/alerts';
 import { hostRulesFromEnv, isIpLiteral } from '../publish/hosts';
 import { recordAudit } from './audit';
-import { activeSite, inOrg, lockSite, requirePermission, type OrgContext } from './context';
+import {
+  activeSite,
+  assertNotStopped,
+  inOrg,
+  lockSite,
+  requirePermission,
+  type OrgContext,
+} from './context';
 
 export const CERT_JOB = 'domain.certificate';
 export const VERIFY_PREFIX = '_voxigon-verify';
@@ -254,6 +273,8 @@ export async function updateSubdomain(ctx: OrgContext, siteId: string, raw: unkn
   return inOrg(ctx, async (tx) => {
     const site = await lockSite(tx, ctx, siteId);
     if (site.subdomain === subdomain) return { subdomain };
+    // Free for a copy of the site, the address that people have reported would be back at once
+    assertNotStopped(site);
     // 他の組織のサイトも含めて一意（RLS の外で確かめ、一意制約でも守る）
     const taken = await withSystem(ctx.db, (sys) =>
       sys.select({ id: sites.id }).from(sites).where(eq(sites.subdomain, subdomain)),
@@ -279,6 +300,30 @@ export async function updateSubdomain(ctx: OrgContext, siteId: string, raw: unkn
 
 const MAX_DOMAINS = 10;
 
+/**
+ * An address that people have reported must not come back with the next site of the same organization: as long as the
+ * operator has stopped a site, no other site gets a domain that was its own at the time, not even one that has been
+ * removed from it since. Has to come before a site gets a domain.
+ */
+async function assertDomainFree(tx: Tx, ctx: OrgContext, siteId: string, hostname: string) {
+  const [stopped] = await tx
+    .select({ site: sites.name, reason: sites.suspendedReason })
+    .from(siteDomains)
+    .innerJoin(sites, eq(sites.id, siteDomains.siteId))
+    .where(
+      and(
+        eq(siteDomains.orgId, ctx.orgId),
+        eq(siteDomains.hostname, hostname),
+        ne(siteDomains.siteId, siteId),
+        isNotNull(siteDomains.verifiedAt),
+        isNotNull(sites.suspendedAt),
+        or(isNull(siteDomains.releasedAt), gte(siteDomains.releasedAt, sites.suspendedAt)),
+      ),
+    )
+    .limit(1);
+  if (stopped) throw refusal(409, 'domain_suspended', stopped);
+}
+
 /** 独自ドメインを追加する（所有確認の TXT レコードを案内する） */
 export async function addDomain(ctx: OrgContext, siteId: string, raw: unknown) {
   requirePermission(ctx, 'site.publish');
@@ -297,6 +342,7 @@ export async function addDomain(ctx: OrgContext, siteId: string, raw: unknown) {
         ),
       );
     if (existing) return { domain: toView(existing, site.subdomain), created: false };
+    await assertDomainFree(tx, ctx, siteId, hostname);
     await enforceLimit(tx, ctx.orgId, 'customDomains');
     const count = await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -421,6 +467,7 @@ export async function verifyDomain(
   const d = await inOrg(ctx, async (tx) => {
     const d = await loadDomain(tx, ctx, siteId, domainId);
     if (d.status !== 'pending') return d;
+    await assertDomainFree(tx, ctx, siteId, d.hostname);
     const now = new Date();
     // 同じホスト名の配信中・確認済みの登録（他の組織・他のサイト）を、同じトランザクションで手放させる
     const released = await asSystemWithin(tx, async () => {
@@ -540,6 +587,7 @@ export async function moveDomain(ctx: OrgContext, siteId: string, domainId: stri
     await lockSite(tx, ctx, siteId);
     const target = await lockSite(tx, ctx, targetId);
     const d = await loadDomain(tx, ctx, siteId, domainId);
+    await assertDomainFree(tx, ctx, targetId, d.hostname);
     // 付け替え先に同じホスト名の登録（未確認など）があれば整理する
     await tx
       .update(siteDomains)

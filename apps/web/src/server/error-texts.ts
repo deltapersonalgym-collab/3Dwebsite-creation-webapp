@@ -53,6 +53,8 @@ export const SERVER_ERRORS = defineMessages({
 
     // Sites, files and versions
     site_archived: 'このサイトはアーカイブ中です。サイト一覧で元に戻すと続けられます',
+    site_suspended:
+      '運営者がこのサイトの公開を停止しているため、この操作はできません（理由：{reason}）。内容を直したら「問い合わせ」から知らせてください',
     document_unreadable: '版{number}のデータを読み込めません。お問い合わせください',
     not_undoable: 'この版は取り消せません。前の内容に戻すには「復元」を使ってください',
     asset_in_use: '利用中の素材は削除できません。先に利用箇所から外してください',
@@ -68,6 +70,8 @@ export const SERVER_ERRORS = defineMessages({
     domain_is_subdomain: '{base}のサブドメインは、「サブドメイン」の欄で変更してください',
     domain_not_active: 'HTTPSで表示できることを確認したドメインだけを主ドメインにできます',
     domain_move_target: '付け替え先のサイトを選んでください',
+    domain_suspended:
+      'このドメインは、運営者が公開を停止しているサイト「{site}」のものです（理由：{reason}）。停止が解除されるまで、ほかのサイトには使えません。「問い合わせ」からご相談ください',
     too_many_domains: '1つのサイトに追加できるドメインは{max}件までです',
     subdomain_format:
       'サブドメインは、半角の英小文字・数字・ハイフンで3〜63文字です（先頭と末尾はハイフン以外）',
@@ -213,6 +217,8 @@ export const SERVER_ERRORS = defineMessages({
     too_many_rows: 'Up to {max} entries can be exported. Narrow the period or the category.',
 
     site_archived: 'This site is archived. Restore it in the site list to go on.',
+    site_suspended:
+      'The operator has taken this site offline, so this isn’t possible (reason: {reason}). Once you have put it right, write to us on the Support page.',
     document_unreadable: 'Version {number} can’t be read. Please contact us.',
     not_undoable: 'This version can’t be undone. To go back to earlier content, use “Restore”.',
     asset_in_use: 'This asset is in use, so it can’t be deleted. Remove it where it is used first.',
@@ -226,6 +232,8 @@ export const SERVER_ERRORS = defineMessages({
     domain_is_subdomain: 'Change the subdomain of {base} under “Subdomain”.',
     domain_not_active: 'Only a domain that works over HTTPS can be the primary domain.',
     domain_move_target: 'Choose the site that gets the domain.',
+    domain_suspended:
+      'This domain belongs to “{site}”, which the operator has taken offline (reason: {reason}). Until the stop is lifted, no other site can use it. Write to us on the Support page.',
     too_many_domains: 'A site can have up to {max} domains.',
     subdomain_format:
       'A subdomain takes 3 to 63 characters: lowercase letters, digits and hyphens. It can’t start or end with a hyphen.',
@@ -367,6 +375,8 @@ export const SERVER_ERRORS = defineMessages({
     too_many_rows: '내보낼 수 있는 기록은 {max}건까지입니다. 기간이나 분류를 좁혀 주세요.',
 
     site_archived: '보관 처리한 사이트입니다. 사이트 목록에서 되돌리면 이어서 작업할 수 있습니다.',
+    site_suspended:
+      '운영자가 이 사이트의 공개를 중지해 이 작업을 할 수 없습니다(사유: {reason}). 내용을 고친 뒤 “문의” 화면에서 알려 주세요.',
     document_unreadable: '버전 {number}의 데이터를 읽을 수 없습니다. 문의해 주세요.',
     not_undoable: '이 버전은 취소할 수 없습니다. 이전 내용으로 되돌리려면 “복원”을 사용해 주세요.',
     asset_in_use: '사용 중인 소재는 삭제할 수 없습니다. 먼저 사용하는 곳에서 빼 주세요.',
@@ -380,6 +390,8 @@ export const SERVER_ERRORS = defineMessages({
     domain_is_subdomain: '{base}의 서브도메인은 “서브도메인”에서 변경해 주세요.',
     domain_not_active: 'HTTPS로 표시되는 것을 확인한 도메인만 기본 도메인으로 지정할 수 있습니다.',
     domain_move_target: '도메인을 옮길 사이트를 선택해 주세요.',
+    domain_suspended:
+      '운영자가 공개를 중지한 사이트 “{site}”의 도메인입니다(사유: {reason}). 중지가 해제될 때까지 다른 사이트에 사용할 수 없습니다. “문의” 화면에서 문의해 주세요.',
     too_many_domains: '사이트 하나에 추가할 수 있는 도메인은 {max}개까지입니다.',
     subdomain_format:
       '서브도메인은 영문 소문자·숫자·하이픈으로 3~63자여야 하며, 하이픈으로 시작하거나 끝날 수 없습니다.',
