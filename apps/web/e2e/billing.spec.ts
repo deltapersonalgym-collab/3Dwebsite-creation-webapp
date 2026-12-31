@@ -72,6 +72,8 @@ async function fake<T = unknown>(what: string, body?: object): Promise<T> {
   const res = await fetch(`${FAKE_STRIPE_URL}/_control/${what}`, {
     method: body ? 'POST' : 'GET',
     body: body ? JSON.stringify(body) : undefined,
+    // An answer that never comes fails here, and does not use up the whole test without a word
+    signal: AbortSignal.timeout(40_000),
   });
   expect(res.status, `fake ${what}`).toBe(200);
   return (await res.json()) as T;

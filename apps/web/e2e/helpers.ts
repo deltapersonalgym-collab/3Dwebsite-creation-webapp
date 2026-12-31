@@ -344,7 +344,11 @@ export async function expectUsable(page: Page, locator: ReturnType<Page['locator
 
 /** E2E の DB を直接書き換える（旧スキーマのデータを用意するためだけに使う） */
 export async function withE2eDb<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
-  const c = new pg.Client({ connectionString: E2E_DATABASE_URL });
+  const c = new pg.Client({
+    connectionString: E2E_DATABASE_URL,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
   await c.connect();
   try {
     await c.query('begin');

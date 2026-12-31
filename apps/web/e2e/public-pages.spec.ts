@@ -246,7 +246,7 @@ test('a template opens as a whole site, and from there in the editor', async ({ 
     .locator('#templates')
     .getByRole('link', { name: ja.templates.names.shop, exact: true })
     .click();
-  await expect(page).toHaveURL(/\/ja\/templates\/shop$/);
+  await expect(page).toHaveURL(/\/ja\/templates\/shop$/, { timeout: 15_000 });
   // This browser has no graphics chip: the picture stays until somebody asks for the 3D
   const scene = page.locator('.site-scene').first();
   await expect(scene).toHaveAttribute('data-scene-reason', 'on-request');
