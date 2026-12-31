@@ -476,6 +476,7 @@ function AskAgain({
   const area = areas.find((a) => a.id === target) ?? areas[0]!;
   return (
     <form
+      method="post"
       className="vx-prompt"
       onSubmit={(e) => {
         e.preventDefault();

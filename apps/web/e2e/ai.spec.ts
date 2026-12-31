@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Cookie, type Page } from '@playwright/test';
-import { apiSignUp, expectNoHorizontalOverflow, expectUsable } from './helpers';
+import { apiSignUp, expectNoHorizontalOverflow, expectUsable, snap } from './helpers';
 import { Studio } from './studio';
 
 // M04 の実演：制作スタジオの「AIに依頼」から、文章だけで初稿を作り（R01）、
@@ -163,6 +163,7 @@ test('文章だけで初稿を作り、製品の回転だけを半分にして�
     // 依頼は欄に戻っている。直した全体を送り、前の依頼は付かない
     const field = panel.getByLabel('依頼を直す');
     await expect(field).toHaveValue('いい感じにして');
+    await snap(page, 'm04-ai-question', { mobile: true });
     await field.fill('製品ページの回転を半分の速さにしてください');
     await panel.getByRole('button', { name: 'もう一度依頼する' }).click();
     await waitResult(panel, '製品ページの回転を半分の速さにしてください');
