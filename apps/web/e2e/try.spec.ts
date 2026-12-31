@@ -319,6 +319,30 @@ test('a new call to action leads to the page for enquiries, not to a sample addr
   );
 });
 
+test('while something is being composed, its keys belong to the input method', async ({ page }) => {
+  await page.goto('/try?template=corporate');
+  const studio = new Studio(page);
+  // What a browser sends for the Enter that only confirms Japanese input
+  const press = (field: Locator, key: string) =>
+    field.dispatchEvent('keydown', { key, isComposing: true, keyCode: 229 });
+
+  const space = (await studio.sectionForm(1)).getByRole('spinbutton', { name: '上の余白' });
+  await space.fill('１２');
+  for (const key of ['Enter', 'ArrowUp', 'Escape']) await press(space, key);
+  await expect(space).toHaveValue('１２');
+  await space.press('Enter');
+  await expect(space).toHaveValue('12');
+
+  const layers = await studio.open('構成');
+  await layers.getByRole('button', { name: 'ページを追加', exact: true }).click();
+  const title = page.getByRole('form', { name: 'ページを追加' }).getByLabel('タイトル');
+  await title.fill('さいよう');
+  await press(title, 'Escape');
+  await expect(title).toHaveValue('さいよう');
+  await title.press('Escape');
+  await expect(title).toHaveCount(0);
+});
+
 test('the keyboard gets into every menu of the studio, and back out to where it was', async ({
   page,
 }, testInfo) => {
