@@ -17,9 +17,11 @@ export function ArchivedPage({
   t: Translate;
   dt: FormatDate;
   my: Awaited<ReturnType<typeof pageOrg>>['my'];
-  site: { id: string; name: string; archivedAt: Date | null };
+  site: { id: string; name: string; archivedAt: Date | null; suspendedAt: Date | null };
 }) {
   const canRestore = can(my.role, 'site.publish');
+  // Restoring does not lift a stop by the operator
+  const restorable = site.suspendedAt ? 'sites.archived.closedStopped' : 'sites.archived.closed';
   return (
     <main className="adm-main">
       <SiteHead
@@ -27,7 +29,7 @@ export function ArchivedPage({
         dt={dt}
         orgSlug={my.org.slug}
         site={site}
-        lead={t(canRestore ? 'sites.archived.closed' : 'sites.archived.closedToYou')}
+        lead={t(canRestore ? restorable : 'sites.archived.closedToYou')}
       />
       {canRestore && <RestoreSite orgId={my.org.id} siteId={site.id} />}
     </main>

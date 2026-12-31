@@ -123,6 +123,15 @@ test('a reported site is found by its address, closed with a reason, and opened 
     await why.getByRole('link', { name: '問い合わせ' }).click();
     await expect(page).toHaveURL(new RegExp(`/app/${shop.org.slug}/support`));
 
+    // The archive is no way around the stop, and does not promise one
+    const api = `/api/v1/orgs/${shop.org.id}/sites/${shop.siteId}`;
+    expect((await page.request.patch(api, { data: { archived: true } })).status()).toBe(200);
+    await page.goto(shop.publish);
+    await expect(page.getByText('元に戻してもページは表示されません')).toBeVisible();
+    await page.getByRole('button', { name: '元に戻す' }).click();
+    await expect(why).toContainText(REASON);
+    expect(await statusOf(shop.url)()).toBe(410);
+
     await row.getByRole('button', { name: '停止を解除' }).click();
     await ops.getByRole('dialog').getByRole('button', { name: '解除する' }).click();
     await expect(ops.getByRole('status')).toContainText('「陶房」の停止を解除しました');
