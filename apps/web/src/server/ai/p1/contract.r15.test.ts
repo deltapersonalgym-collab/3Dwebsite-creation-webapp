@@ -2672,6 +2672,7 @@ describe('An exception is a list of parts: all of them stay, or the request is a
       '見出し、ボタンを除いて全体を書き直して',
       '見出しとボタン以外を書き直して',
       '全体を書き直して。見出しとボタンは除いて',
+      '全体を書き直して。ただし見出しとボタンは除きます',
       '全体を書き直して。見出しとボタン以外で',
     ],
     en: [
