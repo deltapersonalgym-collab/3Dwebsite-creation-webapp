@@ -158,6 +158,8 @@ export interface EditIntent {
   prohibit: Prohibition[];
   /** 変えないように頼まれたが、項目として読めなかったもの */
   keepUnknown: string[];
+  /** A thing in a section that is to be removed, hidden or moved, and that isn't read */
+  partActedOn: string | null;
   /** Exceptions with a part that isn't read */
   unreadExceptions: string[];
   /** Words that stand where they describe a text, and are not its new wording */
@@ -275,6 +277,7 @@ function intentOf(req: EditRequest): EditIntent {
     quantity: req.quantity,
     prohibit: req.prohibit,
     keepUnknown: req.keepUnknown,
+    partActedOn: req.partActedOn,
     unreadExceptions: req.unreadExceptions,
     described: req.described,
     unguarded: req.unguarded,
@@ -350,6 +353,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     quantity: { min: 1, max: 1, explicit: false },
     prohibit: [],
     keepUnknown: [],
+    partActedOn: null,
     unreadExceptions: [],
     described: [],
     unguarded: [],

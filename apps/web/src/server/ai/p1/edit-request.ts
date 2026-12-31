@@ -847,6 +847,8 @@ export interface EditRequest {
   prohibit: Prohibition[];
   /** 変えないように頼まれたが、項目として読めなかったもの（範囲を狭めない契約にはせず確かめる） */
   keepUnknown: string[];
+  /** A thing in a section that is to be removed, hidden or moved, and that isn't read ("the last question in the FAQ") */
+  partActedOn: string | null;
   /** Exceptions with a part that isn't read ("except the opening hours") */
   unreadExceptions: string[];
   /** Words that are read as a new wording, but stand where they only describe the text ("about …", 「…」を軸に) */
@@ -1378,6 +1380,14 @@ function markWords(
         ? m
         : `${section}${said.slice(0, cut)}、${said.slice(cut)}`;
     });
+  // "よくある質問を全部書き直して", "Rewrite everything in the FAQ": all of the section, and not of the page
+  const isAll = (i: string) =>
+    /^(?:全体|全部|すべて|全て|everything|전체|전부|모두)$/i.test(pieces[Number(i)]!.text);
+  s = s.replace(SOV_ALL_OF, (m, section: string, before: string, i: string, after = '') =>
+    isAll(i) ? `${section}${/[の의]/.test(before) ? '' : before}${after}` : m,
+  );
+  if (!ACTS.some(([, re]) => re.test(words(s))))
+    s = s.replace(EN_ALL_OF, (m, i: string, section: string) => (isAll(i) ? section : m));
   return { s, addedBefore, laid };
 }
 
@@ -1799,6 +1809,7 @@ export function parseEditRequest(
     ...whole,
     additions,
     unreadClause: unreadClause(),
+    partActedOn: restore(units.map(partActedOn).find(Boolean) ?? '').trim() || null,
     unreadExceptions: excepted.map((x) => restore(x).trim()),
     unguarded,
     unreadAdd,
@@ -2445,6 +2456,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     quantity,
     prohibit,
     keepUnknown,
+    partActedOn: null,
     unreadExceptions: [],
     described,
     unguarded: [],
@@ -6401,6 +6413,92 @@ function resolveUnits(units: Unit[], lang: Lang): Unit[] {
     }
   }
   return out;
+}
+
+// ---- A thing in a section ----
+
+const SOV_ALL_OF = new RegExp(
+  `(${S_MARK}(?:\\s*(?:の\\s*)?${SOV_SECTION_NOUN})?\\s*)([をはもの을를은는도의])\\s*\uE000B(\\d+)\uE001\\s*([をはも을를은는도])?`,
+  'g',
+);
+const EN_ALL_OF = new RegExp(
+  `\uE000B(\\d+)\uE001\\s+(?:in|of|within|inside|on)\\s+((?:(?:the|our|my|your|this)\\s+)?${S_MARK})`,
+  'gi',
+);
+/** Removing, hiding or moving something: what is done to a section has to name the section, and not a thing in it */
+const ACTS = STRUCTURE.filter(([k]) => k === 'remove' || k === 'hide' || k === 'move');
+/** What a list or a text consists of. Without a section next to it, any other unknown word can be the name of a section */
+const EN_PIECE =
+  '(?:question|answer|entry|feature|review|case|spec|row|sentence|line|paragraph|word|phrase|one)';
+const EN_NTH =
+  '(?:first|second|third|fourth|fifth|last|final|next|\\d+(?:st|nd|rd|th)|\\d+|one|two|three|another|single|an?)';
+const SOV_PIECE =
+  '(?:質問|回答|答え|特長|特徴|事例|仕様|行|文|段落|単語|言葉|もの|やつ|질문|답변|특징|사례|사양|줄|문장|문단|단어|것)';
+const SOV_NTH =
+  '(?:最後|最初|先頭|末尾|一番[上下]|(?:\\d+|[一二三四五])(?:番目|つ目|個目|件目|行目|文目)|마지막|맨\\s*(?:위|아래)|첫\\s*(?:번째)?|(?:\\d+|두|세|네)\\s*번째)';
+/** What can stand between the name of a section and its particle, and still mean the section */
+const SOV_WHOLE_SECTION = new RegExp(
+  `^(?:${SOV_SECTION_NOUN}|${SOV_AREA_NOUN.replace(/\(\?=.*$/, '')}|全体|すべて|全て|全部|まるごと|전체|전부|모두|\\s)*$`,
+);
+/**
+ * "Remove the last question in the FAQ", よくある質問の誤字を消して, "특징을 하나 지워 주세요": the words for a thing that is only a part of the
+ * section, or null. Without this the whole section would go
+ */
+function partActedOn(u: Unit): string | null {
+  const { text } = u;
+  const plain = words(text);
+  if (u.pol !== 'change' || !ACTS.some(([, re]) => re.test(plain)) || ADD_VERB.test(plain))
+    return null;
+  const everything = new RegExp(EN_ALL_OF.source, 'i').exec(text)?.[0];
+  if (everything) return everything;
+  if (/\uE000[^SPRT]/.test(text)) return null;
+  if (u.lang === 'en') {
+    const verb = ACTS.map(([, re]) => re.exec(plain)?.index ?? -1).filter((x) => x >= 0);
+    const object = text
+      .slice(Math.min(...verb))
+      .replace(/^[\w'’-]+\s*(?:out|away|up|down)?\s*/, '');
+    const inside = new RegExp(
+      `^((?:(?:[\\w'’&-]+|${R})\\s+){1,6}?)(?:in(?!\\s+front)|from|of|on|inside|within)\\s+(?:(?:the|our|my|your|this)\\s+)*${S_MARK}`,
+      'i',
+    ).exec(object)?.[1];
+    if (inside)
+      return new RegExp(`(?:^|\\s)(?:${EN_SECTION_NOUN}|everything|all)\\s*$`, 'i').test(inside) ||
+        /^(?:(?:the|our|my|your|this)\s+)*$/i.test(inside)
+        ? null
+        : inside.trim();
+    const nth = new RegExp(
+      `^(?:(?:the|our|my|your)\\s+)?${EN_NTH}\\s+(?:[\\w'’-]+\\s+)?${S_MARK}(?!\\s+(?:${EN_SECTION_NOUN}|${EN_AREA_NOUN}))`,
+      'i',
+    );
+    const after = new RegExp(`${S_MARK}\\s+(?:${EN_PIECE}s?|entries)\\b`, 'i');
+    const alone = new RegExp(
+      `^(?:(?:the|our|my|your|this|that)\\s+)?(?:${EN_NTH}\\s+(?:${EN_PIECE}s?|entries)|${EN_PIECE}|(?:question|answer|sentence|line|word)s|entries)(?:\\s+\\d+)?(?=\\s*(?:$|[.,;!?]|(?:to|up|down|above|below|on|for|and|please|now)\\b))`,
+      'i',
+    );
+    return (nth.exec(object) ?? after.exec(object) ?? alone.exec(object))?.[0] ?? null;
+  }
+  const mark = new RegExp(S_MARK).exec(text);
+  if (!mark) {
+    const alone = new RegExp(
+      `^\\s*((?:${SOV_NTH}\\s*(?:の\\s*)?(?:${SOV_PIECE})?|${SOV_PIECE}))\\s*(?:を|は|も|だけ|을|를|은|는|만|도|${SOV_COUNT})`,
+    );
+    return alone.exec(text)?.[1] ?? null;
+  }
+  const after = text.slice(mark.index + mark[0].length);
+  // 「よくある質問の最後の質問を」, "자주 묻는 질문에서 전화번호를"
+  const inside =
+    /^\s*(?:(?:部品|セクション|ブロック|섹션|블록)\s*)?(?:の(?:中の?)?|から|に(?:ある|入っている)|의|에서|안의|에\s*있는)\s*([^\uE000、。]+?)\s*(?:を|は|も|だけ|을|를|은|는|만|도)(?=[^\uE000]*$)/.exec(
+      after,
+    )?.[1];
+  if (inside && !SOV_WHOLE_SECTION.test(inside)) return inside;
+  const section = new RegExp(`^\\s*(?:の\\s*)?${SOV_SECTION_NOUN}`).test(after);
+  if (section) return null;
+  const nth = new RegExp(`${SOV_NTH}\\s*(?:の\\s*)?$`).exec(text.slice(0, mark.index))?.[0];
+  if (nth) return `${nth}${mark[0]}`;
+  const count = new RegExp(`^\\s*(?:を|も|을|를|도)?\\s*(${SOV_COUNT})`).exec(after)?.[1];
+  return count && SOV_COUNTED.test(count + after.slice(after.indexOf(count) + count.length))
+    ? `${mark[0]} ${count}`
+    : null;
 }
 
 // ---- 文言でない項目の中の、具体的な項目（P1-A-004 の 5 回目） ----

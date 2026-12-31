@@ -3084,3 +3084,111 @@ describe('What the review of round 15 found next to an addition', () => {
       });
   });
 });
+
+describe('A thing in a section is not the section', () => {
+  /** What is removed, hidden or moved is a part of the FAQ or of the features. The second value: with the section selected */
+  const PARTS: Record<Loc, [onPage: string[], selected: string[]]> = {
+    ja: [
+      [
+        'よくある質問の最後の質問を消して',
+        'よくある質問の2番目の質問を削除して',
+        'よくある質問から質問を1つ削除して',
+        'よくある質問の誤字を消して',
+        'よくある質問から電話番号を消して',
+        'よくある質問の最後の質問を隠して',
+        'よくある質問の最後の質問を一番上に移動して',
+        '特長の3つ目を消して',
+        '最後の特長を消して',
+        '特長を1つ消して',
+      ],
+      ['質問を1つ消して', '最後の質問を消して', '2番目を消して'],
+    ],
+    en: [
+      [
+        'Remove the last question in the FAQ',
+        'Remove the second question from the FAQ',
+        'Delete a question from the FAQ',
+        'Remove the last FAQ question',
+        'Remove the last entry of the FAQ',
+        'Delete the second sentence of the features',
+        'Remove the word "cheap" from the FAQ',
+        'Remove everything in the FAQ',
+        'Hide the last question in the FAQ',
+        'Move the last question in the FAQ to the top',
+      ],
+      ['Remove the last question', 'Remove one question', 'Remove the last one'],
+    ],
+    ko: [
+      [
+        '자주 묻는 질문의 마지막 질문을 지워 주세요',
+        '자주 묻는 질문에서 두 번째 질문을 삭제해 주세요',
+        '자주 묻는 질문에서 질문 하나를 삭제해 주세요',
+        '자주 묻는 질문의 오타를 지워 주세요',
+        '마지막 특징을 지워 주세요',
+        '특징을 하나 지워 주세요',
+      ],
+      ['마지막 질문을 지워 주세요', '질문 하나를 지워 주세요'],
+    ],
+  };
+  for (const l of LANGS)
+    it(`${l}: the request is asked back, and the item can be named the way the question says`, async () => {
+      const [onPage, selected] = PARTS[l];
+      for (const [texts, scope] of [
+        [onPage, ON_PAGE],
+        [onPage, null],
+        [selected, on(FAQ)],
+      ] as const)
+        for (const t of texts)
+          expect(decide(site(l), t, scope, l), `${scope} ${t}`).toMatchObject({
+            reason: 'member_unresolved',
+          });
+      const d = decide(site(l), onPage[0]!, ON_PAGE, l);
+      const question = asked(d) ? withParticles(d.question) : '';
+      const [item, whole] = {
+        ja: ['よくある質問の部品の項目「Q1」を削除して', 'よくある質問の部品を削除して'],
+        en: ['Remove the item "Q1" from the FAQ section', 'Remove the FAQ section'],
+        ko: [
+          '자주 묻는 질문 섹션에서 "Q1" 항목을 삭제해 주세요',
+          '자주 묻는 질문 섹션을 삭제해 주세요',
+        ],
+      }[l] as [string, string];
+      for (const x of [item, whole]) expect(question).toContain(x);
+      const rest = (props(site(l), FAQ).items as unknown[]).slice(1);
+      await accepts(site(l), item, ON_PAGE, [update(FAQ, { items: rest })], l);
+      await rejects(site(l), item, ON_PAGE, [['the whole FAQ goes', [removed(FAQ)]]], l);
+      await accepts(site(l), whole, ON_PAGE, [removed(FAQ)], l);
+    });
+
+  it('controls: the section itself, also with other words around it', async () => {
+    for (const [l, t] of [
+      ['ja', 'よくある質問をページから消して'],
+      ['ja', 'よくある質問を丸ごと消して'],
+      ['ja', 'よくある質問の部品を全部消して'],
+      ['ja', '最後のよくある質問の部品を消して'],
+      ['en', 'Remove the whole FAQ'],
+      ['en', 'Remove the FAQ from the page'],
+      ['en', 'Remove the outdated FAQ for now'],
+      ['ko', '자주 묻는 질문을 페이지에서 지워 주세요'],
+      ['ko', '자주 묻는 질문 섹션을 모두 지워 주세요'],
+    ] as const)
+      await accepts(site(l), t, ON_PAGE, [removed(FAQ)], l);
+  });
+
+  it('"all of the FAQ" is not all of the page', async () => {
+    for (const [l, t] of [
+      ['ja', 'よくある質問を全部書き直して'],
+      ['ja', 'よくある質問の全体を短くして'],
+      ['en', 'Rewrite everything in the FAQ'],
+      ['ko', '자주 묻는 질문을 전부 다시 써 주세요'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, [update(FAQ, { heading: 'ZZZ' })], l);
+      await rejects(
+        site(l),
+        t,
+        ON_PAGE,
+        [['another section changes', [update(HERO, { heading: 'ZZZ' })]]],
+        l,
+      );
+    }
+  });
+});

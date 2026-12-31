@@ -2106,3 +2106,34 @@ describe('Round 15: exceptions with more than one part, and bans without a check
     await expectAsks({ instruction, scope: [on] }, longPage());
   });
 });
+
+describe('Round 15: a thing in a section, a description of a text, and the link of a new button', () => {
+  const on = `page:${HOME}`;
+  it.each([
+    ['よくある質問の最後の質問を消して', on],
+    ['Delete a question from the FAQ', on],
+    ['자주 묻는 질문의 마지막 질문을 지워 주세요', on],
+    ['Remove the last question', `section:${FAQ}`],
+    ['本文を「創業50年」を軸に書き直して', `section:${TEXT}`],
+    ['Change the ending of the body to "Call us today"', `section:${TEXT}`],
+    ['본문의 분위기를 "친근함"으로 바꿔 주세요', `section:${TEXT}`],
+  ])('asks before anything is generated: %s', async (instruction, scope) => {
+    await expectAsks({ instruction, scope: [scope] }, longPage());
+  });
+
+  cases([
+    {
+      name: 'the link goes to the new button, and the old one keeps its own',
+      body: {
+        instruction: 'Add a button to the hero and make it link to the contact page',
+        scope: [on],
+      },
+      wrong: out(
+        [update(HERO, { primaryCta: cta('資料を請求'), secondaryCta: cta('相談する') })],
+        on,
+      ),
+      right: out([update(HERO, { secondaryCta: cta('相談する') })], on),
+      delta: [P(HERO, 'props.secondaryCta')],
+    },
+  ]);
+});

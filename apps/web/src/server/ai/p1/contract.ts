@@ -512,6 +512,12 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'owner_unclear',
       question: ownerQuestion(intent.unclearOwner)[input.responseLocale],
     };
+  // "Remove the last question in the FAQ": never the whole section
+  if (intent.partActedOn)
+    return {
+      reason: 'member_unresolved',
+      question: partQuestion(intent.partActedOn, intent, input)[input.responseLocale],
+    };
   // "In the contact form, change the heading": the form is named, and none of its parts
   const ofSection: FieldKind[] = ['heading', 'subheading', 'ctaLabel', 'ctaAction', 'image'];
   if (
@@ -5788,6 +5794,42 @@ function limitQuestion(said: string[]): Record<Loc, string> {
     ja: `依頼の${list('ja')}がサイトのどこを指すか決められないため、守られたことを確かめられません。残すものを、部品（特長・よくある質問など）、項目（見出し・ボタン・画像など）、今の文言、または「部品は削除しないで」のように書いて、もう一度依頼してください。`,
     en: `It isn't clear which part of the site ${list('en')} refers to, so nothing can check that it stays. Name what must stay as a section (features, FAQ, …), a field (heading, button, image, …) or by its current wording, or write, for example, "Don't remove any sections", and ask again.`,
     ko: `요청의 ${list('ko')}이(가) 사이트의 어디를 가리키는지 정할 수 없어 지켜졌는지 확인할 수 없습니다. 그대로 둘 것을 섹션(특징, 자주 묻는 질문 등), 항목(제목, 버튼, 이미지 등), 현재 문구로 적거나 "섹션은 삭제하지 마세요"처럼 적어서 다시 요청해 주세요.`,
+  };
+}
+
+/** "the last question", 誤字: the words, the items that can be named, and the wording for the whole section */
+function partQuestion(said: string, intent: EditIntent, input: ContractInput): Record<Loc, string> {
+  const selected = input.userScope?.some((r) => r.startsWith('section:'));
+  const [type = null] = selected ? [] : intent.sectionTypes;
+  const comps = focusComponents(input.userScope ?? input.focus, input.doc).filter(
+    (c) => selected || c.section.type === type,
+  );
+  const comp = comps.length === 1 ? comps[0]! : null;
+  const items = (comp?.section.props as { items?: Record<string, unknown>[] } | undefined)?.items;
+  const names = (items ?? []).slice(0, 8).flatMap((m) => memberTexts(m).slice(0, 1));
+  const list = (l: Loc) =>
+    listed(
+      names.map((x) => inQuotes(x, l)),
+      l,
+    );
+  const name = (l: Loc) => sectionPhrase(type, l);
+  const first = names[0];
+  return {
+    ja: `「${said}」がどれを指すのか、決まりません。${
+      first
+        ? `1つの項目だけなら、今の名前で書いてください（例：${name('ja')}の項目「${first}」を削除して）。項目は${list('ja')}です。`
+        : '文章の一部を直すなら「…を書き直して」のように書いてください。'
+    }部品ごとなら「${name('ja')}を削除して」のように書いて、もう一度依頼してください。`,
+    en: `It isn't clear what "${said}" refers to. ${
+      first
+        ? `For one item, use its current name (${list('en')}). For example: Remove the item "${first}" from ${name('en')}. `
+        : 'To correct a part of the text, write "Rewrite …". '
+    }For the whole section, write: Remove ${name('en')}. Then ask again.`,
+    ko: `"${said}"이(가) 무엇을 가리키는지 정할 수 없습니다. ${
+      first
+        ? `항목 하나라면 현재 이름으로 적어 주세요(예: ${name('ko')}에서 "${first}" 항목을 삭제해 주세요). 항목은 ${list('ko')}입니다. `
+        : '글의 일부를 고치려면 "…을 고쳐 주세요"처럼 적어 주세요. '
+    }섹션 전체라면 "${name('ko')}을(를) 삭제해 주세요"처럼 적어서 다시 요청해 주세요.`,
   };
 }
 
