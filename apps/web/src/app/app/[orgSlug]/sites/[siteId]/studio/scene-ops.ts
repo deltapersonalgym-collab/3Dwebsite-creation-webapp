@@ -416,11 +416,20 @@ export function placeChanges(scene: Scene, sections: Section[], desktop: Display
     ...(along ? { mobile: behind(desktop) ? 'backdrop' : 'banner' } : {}),
   };
   const steps = stepsOf(scene);
-  const has = (id: string | undefined) => sections.some((s) => s.id === id);
-  if (desktop !== 'story' || steps.every((x) => has(x.sectionId))) return { display };
+  const at = steps.map((x) => sections.findIndex((s) => s.id === x.sectionId));
+  if (desktop !== 'story' || !at.includes(-1)) return { display };
+  // A step without a section takes the one below that of the step before it. If another step has that one, all of them
+  // are told anew from the top: a story goes down the page
+  at.forEach((n, i) => {
+    if (n < 0) at[i] = (at[i - 1] ?? -1) + 1;
+  });
+  const down = at.every((n, i) => n < sections.length && n > (at[i - 1] ?? -1));
   return {
     display,
-    steps: steps.map((x, i) => (sections[i] ? { ...x, sectionId: sections[i].id } : x)),
+    steps: steps.map((x, i) => {
+      const section = sections[down ? at[i]! : i];
+      return section ? { ...x, sectionId: section.id } : x;
+    }),
   };
 }
 

@@ -231,6 +231,26 @@ describe('trying things out', () => {
     const told = stepsOf(again.scene).map((x) => ids.indexOf(x.sectionId!));
     expect(told).toEqual([0, 1, 2, 3]);
   });
+
+  it('keeps the sections that somebody has chosen for the other steps of a story', () => {
+    const start = template('story');
+    const { page, scene, sections } = parts(start);
+    expect(sections.length).toBeGreaterThan(5);
+    /** The story told by these sections, after one was removed and the 3D has been in a box. */
+    const told = (chosen: number[], removed: number) => {
+      const steps = stepsOf(scene).map((x, i) => ({ ...x, sectionId: sections[chosen[i]!]!.id }));
+      const lost = sections[removed]!.id;
+      const { document } = applyOps(edit(start, { steps }), [
+        { op: 'remove_section', pageId: page.id, sectionId: lost },
+      ]);
+      const again = parts(onComputers(onComputers(document, 'banner'), 'story'));
+      return stepsOf(again.scene).map((x) => sections.findIndex((y) => y.id === x.sectionId));
+    };
+    expect(told([0, 2, 4, 5], 2)).toEqual([0, 1, 4, 5]);
+    expect(told([1, 2, 3, 4], 1)).toEqual([0, 2, 3, 4]);
+    // There is none between its neighbours: the steps have to move up, for a story goes down the page
+    expect(told([0, 1, 2, 4], 1)).toEqual([0, 2, 3, 4]);
+  });
 });
 
 describe('what a ready-made set writes onto the page', () => {
