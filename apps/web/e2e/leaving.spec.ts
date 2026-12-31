@@ -175,7 +175,14 @@ test('a change taken back after its answer got lost is gone on the server as wel
   expect(await heading()).toBe(before);
 });
 
-test('the browser’s Back asks as well, and leads there afterwards', async ({ page }) => {
+test('the browser’s Back asks as well, and leads there afterwards', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(
+    browserName === 'webkit',
+    'After a held Back, WebKit has moved in its history all the same (see Leave.tsx)',
+  );
   const { site, studio, type, publish, shown, heading } = await work(page, '戻るボタン');
   await publish();
   await page.waitForURL('**/publish');
@@ -276,6 +283,36 @@ test('a translation stays with its language, and leaves the studio only saved or
   await publish();
   await page.waitForURL('**/publish');
   expect(await english()).toMatchObject({ v: 'The workshop', s: 'approved' });
+});
+
+test('Back that cannot be held leads away at once, and the change arrives later', async ({
+  page,
+  browserName,
+}) => {
+  // WebKit has to do without by itself
+  if (browserName !== 'webkit')
+    await page.addInitScript(() => {
+      delete (window as { navigation?: unknown }).navigation;
+    });
+  const { studio, type, publish, heading } = await work(page, '戻ってからつながる');
+  const before = await heading();
+  await publish();
+  await page.waitForURL('**/publish');
+  await page.getByRole('link', { name: '制作スタジオを開く' }).click();
+  await studio.ready();
+  await cut(page);
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/edits'));
+  await type('つながらない間の見出し');
+  await page.goBack();
+  // One page back, not two
+  await page.waitForURL('**/publish');
+  await failed;
+  await expect(question(page)).toHaveCount(0);
+  expect(await heading()).toBe(before);
+
+  // The studio is closed, but this window still has the change and sends it
+  await page.unroute('**/edits');
+  await expect.poll(heading, { timeout: 15_000 }).toBe('つながらない間の見出し');
 });
 
 test('a tab that goes to the background saves what is being typed', async ({ page }) => {

@@ -17,7 +17,16 @@ interface Traversal extends Event {
 interface BrowserHistory extends EventTarget {
   traverseTo(key: string): Record<'committed' | 'finished', Promise<unknown>>;
 }
-const browserHistory = () => (window as { navigation?: BrowserHistory }).navigation;
+/**
+ * The history, if a step in it can be held up. In WebKit (Safari, and every browser on iOS) the page
+ * stays when a step back is cancelled, but its place in the history has moved already: the next Back
+ * skips a page, and `traverseTo` leads to a wrong one or fails. Nothing tells this apart but the
+ * vendor. There Back leads away at once, and the changes go on being saved (open-stores.ts).
+ */
+export const browserHistory = () =>
+  navigator.vendor.startsWith('Apple')
+    ? undefined
+    : (window as { navigation?: BrowserHistory }).navigation;
 
 /** A link that takes this window away from the studio. Those of the site on the canvas do not. */
 const leadsAway = (a: HTMLAnchorElement) =>
@@ -30,7 +39,7 @@ const leadsAway = (a: HTMLAnchorElement) =>
 /**
  * Stands at the door of the studio. A link and the browser's Back wait until everything is saved,
  * because the next page may show or publish the site. If saving is not possible, the person decides.
- * When the window is closed, the browser asks (open-stores.ts).
+ * Not every browser lets Back wait. When the window is closed, the browser asks (open-stores.ts).
  */
 export function Leave() {
   const t = useT();
