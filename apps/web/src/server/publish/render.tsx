@@ -26,7 +26,7 @@ import {
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-31.11-steady';
+export const RENDERER_VERSION = 'static-2026-12-31.12-again';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
@@ -76,14 +76,16 @@ export { pagePath, pageTitle };
  * What runs the 3D, with the names of all that it will need: scene/ahead.ts asks for these files when the 3D starts.
  * It stands at the end of the page and lets everything else go first. In the head it held back the picture that is
  * seen until then.
+ *
+ * What it imports is asked for beside it, by scripts and not by `modulepreload`: a file that such a link did not get
+ * stays lost in Safari, however often the page is loaded again.
  */
 function sceneScript(scene: Scene, runtime: RuntimeUrls): string {
   const files = filesOf(scene, runtime.parts ?? {});
   const names = files.length ? ` data-scene-files="${escapeHtml(files.join(' '))}"` : '';
-  return [
-    `<script type="module" src="${escapeHtml(runtime.script)}" fetchpriority="low"${names}></script>`,
-    ...(runtime.imports ?? []).map((f) => `<link rel="modulepreload" href="${escapeHtml(f)}">`),
-  ].join('');
+  const script = (src: string, more = '') =>
+    `<script type="module" src="${escapeHtml(src)}" fetchpriority="low"${more}></script>`;
+  return [script(runtime.script, names), ...(runtime.imports ?? []).map((f) => script(f))].join('');
 }
 
 function head(input: PageRenderInput, fonts?: PageFonts): string {

@@ -520,6 +520,15 @@ test('the 3D of a published page can be asked for again after a file did not arr
   await expect(block.locator('.site-scene__stage')).toBeFocused();
   await expect(button).toHaveCount(0);
   await ctx.close();
+
+  // The same for the scripts of the page itself: Safari must not remember that they were lost
+  const { ctx: late, page: reader } = await newVisitor(browser);
+  await reader.route(chunks, (route) => route.abort());
+  await reader.goto(url);
+  await reader.unroute(chunks);
+  await reader.reload();
+  await expect(reader.locator('.site-scene__button--start').first()).toHaveText(S.start);
+  await late.close();
 });
 
 test('サイトのアイコン：はじめは名前の頭文字で、選んだ画像に替わり、公開したページのタブに出る', async ({

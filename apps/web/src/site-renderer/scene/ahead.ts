@@ -12,6 +12,9 @@ let asked = false;
  * eight ways to the server and back. The build knows their names, and the page has them on its script
  * (server/publish/scene-files.ts). In the app the bundler loads together what belongs together.
  *
+ * They are scripts and not `modulepreload` links: a file that such a link did not get stays lost in Safari, also after
+ * the page has been loaded again. `import()` shares them, so nothing is loaded or run twice.
+ *
  * Returns the models for the engine. A link that preloads them would leave that to the browser, but Safari loads such a
  * file a second time when three.js asks for it.
  */
@@ -24,9 +27,13 @@ export function askAhead({
   const names = document.querySelector<HTMLElement>('script[data-scene-files]')?.dataset.sceneFiles;
   if (!names || asked) return early;
   asked = true;
-  for (const href of names.split(' '))
+  for (const src of names.split(' '))
     document.head.append(
-      Object.assign(document.createElement('link'), { rel: 'modulepreload', href }),
+      Object.assign(document.createElement('script'), {
+        type: 'module',
+        src,
+        fetchPriority: 'high',
+      }),
     );
   const models = (scene.objects ?? []).map(
     (o) => o.source.kind === 'model' && assets?.[assetKey(o.source.asset)],

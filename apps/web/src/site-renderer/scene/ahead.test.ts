@@ -8,9 +8,9 @@ const CHAIR = 'https://hana.example/_m/a/chair.glb';
 const LAMP = 'https://hana.example/_m/a/lamp.glb';
 const SCRIPTS = ['/_m/r/chunks/engine-1.js', '/_m/r/chunks/model-files-1.js'];
 
-/** What the page has asked for, in order, and the links it has put into its head. */
+/** What the page has asked for, in order, and the scripts it has put into its head. */
 let asked: string[] = [];
-let links: Record<string, unknown>[] = [];
+let scripts: Record<string, unknown>[] = [];
 /** How the server answers, by address. Everything else is a model. */
 let answers: Record<string, () => Promise<unknown>> = {};
 let unhandled: unknown[] = [];
@@ -29,8 +29,8 @@ function page(names: string | null = SCRIPTS.join(' ')) {
   vi.stubGlobal('document', {
     documentElement: { dataset: {} },
     querySelector: () => names && { dataset: { sceneFiles: names } },
-    createElement: () => ({}),
-    head: { append: (link: Record<string, unknown>) => void links.push(link) },
+    createElement: (tag: string) => ({ tag }),
+    head: { append: (script: Record<string, unknown>) => void scripts.push(script) },
   });
   const asset = { assetId: 'lamp' };
   const lamp: SceneObject = {
@@ -55,7 +55,7 @@ const meshes = (root: { traverse(see: (o: unknown) => void): void }) => {
 
 beforeEach(() => {
   vi.resetModules();
-  [asked, links, answers, unhandled] = [[], [], {}, []];
+  [asked, scripts, answers, unhandled] = [[], [], {}, []];
   vi.stubGlobal('fetch', (what: string | Request) => {
     const url = typeof what === 'string' ? what : what.url;
     asked.push(url);
@@ -74,9 +74,9 @@ describe('the files of the 3D on a published page', () => {
   it('are asked for at once, the models by the page itself', async () => {
     const { askAhead } = await import('./ahead');
     const early = askAhead(page());
-    // Safari loads a model twice that a link has preloaded
-    expect(links.map(({ rel, href }) => [rel, href])).toEqual(
-      SCRIPTS.map((href) => ['modulepreload', href]),
+    // No links that preload: Safari would load a model twice, and never ask again for a script that got lost
+    expect(scripts).toEqual(
+      SCRIPTS.map((src) => ({ tag: 'script', type: 'module', src, fetchPriority: 'high' })),
     );
     expect(asked).toEqual([CHAIR, LAMP]);
     expect([...early.keys()]).toEqual([CHAIR, LAMP]);
@@ -88,7 +88,7 @@ describe('the files of the 3D on a published page', () => {
   it('are left to the bundler on the pages of voxigon', async () => {
     const { askAhead } = await import('./ahead');
     expect(askAhead(page(null)).size).toBe(0);
-    expect([links, asked]).toEqual([[], []]);
+    expect([scripts, asked]).toEqual([[], []]);
   });
 });
 

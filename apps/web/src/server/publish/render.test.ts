@@ -49,12 +49,15 @@ describe('公開ページの静的HTML', () => {
     const html = renderPublishedPage({ doc, page: withScene, assets, runtime: files });
     expect(html.slice(html.indexOf('<script type="module"'))).toBe(
       '<script type="module" src="/_m/r/site.js" fetchpriority="low" data-scene-files="/_m/r/chunks/engine.js /_m/r/chunks/three.js"></script>' +
-        '<link rel="modulepreload" href="/_m/r/chunks/a.js"><link rel="modulepreload" href="/_m/r/chunks/b.js"></body></html>',
+        '<script type="module" src="/_m/r/chunks/a.js" fetchpriority="low"></script>' +
+        '<script type="module" src="/_m/r/chunks/b.js" fetchpriority="low"></script></body></html>',
     );
     const without = { ...withScene, scene: undefined };
     expect(renderPublishedPage({ doc, page: without, assets, runtime: files })).not.toMatch(
-      /modulepreload|scene-files/,
+      /type="module"|scene-files/,
     );
+    // Safari never asks again for a file that such a link did not get
+    expect(html).not.toContain('modulepreload');
   });
 
   it('埋め込む JSON は </script> などで抜け出せない', () => {
