@@ -382,6 +382,8 @@ export class FakeStripe {
   private loseAnswers: { count: number; match?: RegExp } = { count: 0 };
   /** Runs while a request (`METHOD /path`) waits for its answer. The answer waits for it too */
   whilePending: ((call: string) => Promise<void> | void) | null = null;
+  /** Invoices can be listed, but not together with their payments */
+  refusePaymentsOfInvoices = false;
   private invoiceSeq = 0;
   private invoiceNumber = 0;
   private server = http.createServer((req, res) => {
@@ -1785,6 +1787,8 @@ ${error ? `<p class="note" role="alert">${error}</p>` : ''}
       const expand = values(p.expand);
       if (expand.some((e) => e !== 'data.payments'))
         throw invalid(`This fake only expands data.payments (${expand.join()}).`, 'expand');
+      if (expand.length && this.refusePaymentsOfInvoices)
+        throw invalid('This property cannot be expanded (data.payments).', 'expand');
       const page = this.list(
         [...this.invoices.values()]
           .filter((i) => !p.customer || i.customer === p.customer)

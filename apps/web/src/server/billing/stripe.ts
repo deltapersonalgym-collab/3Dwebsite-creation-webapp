@@ -595,12 +595,15 @@ export class StripeClient {
     return this.request('GET', `/v1/invoices/${encodeURIComponent(id)}`);
   }
 
-  /** Newest first, with their payments */
-  async listInvoices(customer: string, limit = 24): Promise<StripeInvoice[]> {
+  /** Newest first. With their payments it is another request to Stripe, which may refuse it */
+  async listInvoices(
+    customer: string,
+    opts: { payments?: boolean } = {},
+  ): Promise<StripeInvoice[]> {
     const r = await this.request<StripeList<StripeInvoice>>('GET', '/v1/invoices', {
       customer,
-      limit,
-      expand: ['data.payments'],
+      limit: 24,
+      ...(opts.payments && { expand: ['data.payments'] }),
     });
     return r.data;
   }

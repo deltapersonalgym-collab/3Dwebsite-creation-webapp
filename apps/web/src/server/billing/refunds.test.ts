@@ -118,6 +118,42 @@ describe('a refund in the Dashboard', () => {
     expect(await b.state(o.org.id)).toMatchObject({ state: 'canceling' });
   });
 
+  it('is unknown if Stripe does not list the payments of invoices, and everything else still arrives', async () => {
+    const { o, invoices } = await customerOf('支払いの付かない請求書', 2);
+    await b.fake.refundInDashboard(invoices[0]!, 500);
+    await b.runJobs();
+    b.fake.refusePaymentsOfInvoices = true;
+    try {
+      await b.fake.refundInDashboard(invoices[1]!, 300);
+      await setCancellation(o.ctx, true);
+      await b.fake.advance((await b.account(o.org.id)).stripeSubscriptionId!);
+      await b.runJobs();
+      expect(await b.state(o.org.id)).toMatchObject({ state: 'ended' });
+      // Without the payments nothing says which invoice a charge belongs to. The amount from before stays
+      expect(await compare(o)).toEqual(['/v1/invoices', '/v1/invoices']);
+      expect(await refunded(o, invoices)).toEqual([500, 0]);
+    } finally {
+      b.fake.refusePaymentsOfInvoices = false;
+    }
+    await compare(o);
+    expect(await refunded(o, invoices)).toEqual([500, 300]);
+  });
+
+  it('is asked for again after a failure of Stripe, not given up', async () => {
+    const { o, invoices } = await customerOf('請求書の一覧の障害');
+    b.fake.dropNextEvents(1);
+    await b.fake.refundInDashboard(invoices[0]!, 500);
+    const from = b.fake.apiCalls.length;
+    b.fake.failNextApiCalls(2, 503, /^GET \/v1\/invoices$/);
+    expect(await reconcileBilling(db, { orgId: o.org.id })).toMatchObject({
+      failed: [{ orgId: o.org.id }],
+    });
+    const lists = b.fake.apiCalls.slice(from).filter((c) => c.path === '/v1/invoices');
+    expect(lists.map((c) => !!c.params.expand)).toEqual([true, true]);
+    await compare(o);
+    expect(await refunded(o, invoices)).toEqual([500]);
+  });
+
   it('is not looked for as long as nothing was paid', async () => {
     const o = await createOwner(db, { orgName: 'まだ払っていない' });
     await startCheckout({ ...o.ctx, userEmail: o.user.email }, { plan: 'personal' });

@@ -346,6 +346,17 @@ describe('doctor', () => {
       ]);
     });
 
+    it('finds out that invoices are not listed with their payments', async () => {
+      outside.stripe.refusePaymentsOfInvoices = true;
+      const problems = of(await outside.doctor(), 'warn', 'error');
+      outside.stripe.refusePaymentsOfInvoices = false;
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /返金｜支払いを読めないため、返金した額を請求書に出せません（.*data\.payments.*400/,
+        ),
+      ]);
+    });
+
     it('does not take a restricted key for a problem', async () => {
       outside.stripe.failNextApiCalls(1, 403, /webhook_endpoints/);
       const report = await outside.doctor();

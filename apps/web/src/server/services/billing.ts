@@ -1446,17 +1446,24 @@ function diffFields(a: BillingAccount, b: BillingAccount): string[] {
 
 /**
  * The newest invoices, and what was refunded of them. An amount that cannot be known is missing, and what we wrote down
- * before stays. A key without the right to read payments must not keep the contract from being brought up to date.
+ * before stays. If Stripe refuses to show payments, for example to a key without the right, the contract still has to
+ * be brought up to date. A failure that may pass is thrown, so that the job tries again.
  */
 async function readInvoices(client: StripeClient, orgId: string, customerId: string) {
-  const invoices = await client.listInvoices(customerId);
+  const unlessRefused = (err: unknown) => {
+    if (!(err instanceof StripeApiError) || err.retryable) throw err;
+    log.warn('billing.refunds_unknown', { orgId, status: err.status, code: err.code });
+  };
+  const invoices = await client.listInvoices(customerId, { payments: true }).catch((err) => {
+    unlessRefused(err);
+    return client.listInvoices(customerId);
+  });
   let refunded = new Map<string, number>();
-  if (invoices.some((i) => i.amount_paid > 0))
+  if (invoices.some((i) => i.amount_paid > 0 && i.payments))
     try {
       refunded = await client.refundedAmounts(customerId, invoices);
     } catch (err) {
-      if (!(err instanceof StripeApiError) || err.retryable) throw err;
-      log.warn('billing.refunds_unknown', { orgId, status: err.status, code: err.code });
+      unlessRefused(err);
     }
   return { invoices, refunded };
 }
