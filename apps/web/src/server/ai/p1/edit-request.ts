@@ -1774,8 +1774,10 @@ export function parseEditRequest(
       if (a.structure.length || a.literals.length) continue;
       if (a.modify.length) {
         // "見出しは飛ばして、本文を短くして", "제목은 건너뛰고 …": next to another clause a verb that isn't known can mean that the text stays. Alone,
-        // it can only be about the text itself (見出しをひねって)
-        const u = groups.size > 1 && g.length === 1 && !g[0]!.only ? g[0]! : null;
+        // it can only be about the text itself (見出しをひねって). In English the verb of a change is known
+        const [first] = g;
+        const u =
+          groups.size > 1 && g.length === 1 && first!.lang !== 'en' && !first!.only ? first! : null;
         const done = u && shortOrder({ ...u, text: u.text.replace(MARK, '項目') });
         const found = done && !reworks(done) && named(u, readAlone(u));
         if (found) return found;

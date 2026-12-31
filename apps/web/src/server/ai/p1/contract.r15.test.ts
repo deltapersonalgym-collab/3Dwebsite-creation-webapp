@@ -2589,6 +2589,7 @@ describe('A clause that is not understood is asked about: never dropped, and nev
       ['ja', '見出しは印象的にして'],
       ['ko', '제목을 새로 지어 주세요'],
       ['en', 'Nobody reads the heading. Change it to something shorter.'],
+      ['en', 'Shorten everything and make the headings punchy'],
     ] as const)
       await accepts(site(l), t, on(HERO), [update(HERO, { heading: 'ZZZ' })], l);
   });
