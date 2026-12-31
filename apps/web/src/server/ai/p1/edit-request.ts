@@ -1208,7 +1208,7 @@ const fieldOf = (t: Term | undefined): FieldKind | undefined =>
 function markWords(
   text: string,
   { pieces, push, restore, headings }: Marks,
-): { s: string; addedBefore: boolean } {
+): { s: string; addedBefore: boolean; laid: boolean } {
   let s = text
     // "add … at the top position": the position is part of the place, not the layout field
     .replace(

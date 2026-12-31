@@ -1576,8 +1576,10 @@ describe('Putting a section somewhere adds one or moves the one that is there, a
       'よくある質問の部品を置いて、メインビジュアルの見出しを短くして',
       'よくある質問の部品を置いて、特長を一番上に移動して',
     ])
-      expect(asked(decide(site('ja'), t, ON_PAGE)), t).toBe(true);
-    expect(decide(site('ja'), '部品を置いて', ON_PAGE)).toMatchObject({ reason: 'add_or_change' });
+      expect(asked(decide(site('ja'), t, ON_PAGE, 'ja')), t).toBe(true);
+    expect(decide(site('ja'), '部品を置いて', ON_PAGE, 'ja')).toMatchObject({
+      reason: 'add_or_change',
+    });
   });
 
   it('controls: a place moves the one that is there, and a verb of writing changes it', async () => {

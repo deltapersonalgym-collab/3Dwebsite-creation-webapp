@@ -667,7 +667,7 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     const pageRefs = ownPages.length ? ownPages : lastPages;
     // 部品を足す節（項目のない追加）の部品の種類は、足す部品の種類で、対象の名指しではない。ほかの節から引き継がず、
     // ほかの節に引き継がせない（「よくある質問を足して、部品を 1 つ足して」の 2 つ目を、よくある質問の追加にしない）
-    const creating = c.structure.includes('add') && !c.modify.length;
+    const creating: boolean = c.structure.includes('add') && !c.modify.length;
     // A section that a clause names is its own target, whether it is found or asked about. The one before never takes its place
     const owned = ownersByName(c, input) !== null;
     // 'Replace "Fast" with "Quick"': the wording that is there tells the place
@@ -696,8 +696,8 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       nameless && (!lastNames.length || (c.modify.length > 0 && !c.targetNames.length));
     const sectionTypes = inherits ? lastSections : c.sectionTypes;
     const taken = inherits && c.modify.some((f) => !SITE_FIELDS.includes(f)) ? lastNames : [];
-    const adding = c.structure.includes('add');
-    const next = adding && !creating ? intent.clauses[i + 1] : undefined;
+    const adding: boolean = c.structure.includes('add');
+    const next: EditIntent | undefined = adding && !creating ? intent.clauses[i + 1] : undefined;
     const newPlace = next && !ownersByName(next, input) ? newPlaceOf(next) : null;
     if (newPlace) placed = next!;
     if (adding || c.modify.length) said = creating ? 'section' : 'part';

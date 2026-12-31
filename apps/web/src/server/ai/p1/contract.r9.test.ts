@@ -156,6 +156,11 @@ const CREATE_FIELDS: Record<keyof CreateSpec, Rule> = {
     refine: 'kept',
     validate: 'per type min/max (navigation items by destination pageId)',
   },
+  at: {
+    merge: 'two additions with a place → clarify create_binding_unresolved',
+    refine: 'kept',
+    validate: 'the added items begin at this place of the list',
+  },
   count: { merge: 'summed', refine: 'kept', validate: 'total added min/max' },
   appendOnly: { merge: 'any', refine: 'kept', validate: 'added items only after existing ones' },
   nav: { merge: 'any', refine: 'kept', validate: 'one appended navigation item per added page' },
