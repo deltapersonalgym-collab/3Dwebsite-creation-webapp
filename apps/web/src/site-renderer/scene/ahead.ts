@@ -1,6 +1,9 @@
 import type { EngineSettings } from './engine';
 import { assetKey } from './assets';
 
+/** Models that are on their way, by address. Whoever takes one removes it: they are large. */
+export type EarlyModels = Map<string, Promise<ArrayBuffer>>;
+
 let asked = false;
 
 /**
@@ -8,23 +11,36 @@ let asked = false;
  * it has read the script, and the engine asks for a model only once it runs: found one after the other, the files cost
  * eight ways to the server and back. The build knows their names, and the page has them on its script
  * (server/publish/scene-files.ts). In the app the bundler loads together what belongs together.
+ *
+ * Returns the models for the engine. A link that preloads them would leave that to the browser, but Safari loads such a
+ * file a second time when three.js asks for it.
  */
 export function askAhead({
   scene,
   modelUrl,
   assets,
-}: Pick<EngineSettings, 'scene' | 'modelUrl' | 'assets'>) {
+}: Pick<EngineSettings, 'scene' | 'modelUrl' | 'assets'>): EarlyModels {
+  const early: EarlyModels = new Map();
   const names = document.querySelector<HTMLElement>('script[data-scene-files]')?.dataset.sceneFiles;
-  if (!names || asked) return;
+  if (!names || asked) return early;
   asked = true;
-  const ask = (link: Partial<HTMLLinkElement>) =>
-    document.head.append(Object.assign(document.createElement('link'), link));
-  for (const href of names.split(' ')) ask({ rel: 'modulepreload', href });
+  for (const href of names.split(' '))
+    document.head.append(
+      Object.assign(document.createElement('link'), { rel: 'modulepreload', href }),
+    );
   const models = (scene.objects ?? []).map(
     (o) => o.source.kind === 'model' && assets?.[assetKey(o.source.asset)],
   );
-  // The way the loader of three.js asks, so that the browser hands it this answer. A model is of no use before the scripts
-  for (const href of new Set([modelUrl, ...models]))
-    if (href)
-      ask({ rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', fetchPriority: 'low', href });
+  for (const href of new Set([modelUrl, ...models])) {
+    if (!href) continue;
+    // A model is of no use before the scripts
+    const file = fetch(href, { credentials: 'same-origin', priority: 'low' }).then((r) => {
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.arrayBuffer();
+    });
+    // The loader asks again then (model-files.ts). There may be none any more
+    file.catch(() => {});
+    early.set(href, file);
+  }
+  return early;
 }

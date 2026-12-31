@@ -26,13 +26,15 @@ import {
 } from './seo';
 
 /** 描画の規則が変わったら上げる（公開版に記録し、どの描画で作ったかを追えるようにする） */
-export const RENDERER_VERSION = 'static-2026-12-23.10-ahead';
+export const RENDERER_VERSION = 'static-2026-12-31.11-steady';
 
 export interface PublishedAssets {
   url(ref: AssetRef): string | null;
   illustrative(ref: AssetRef): boolean;
   /** 写真の幅違いの版（srcset の値）。版がなければ null */
   srcSet?(ref: AssetRef): string | null;
+  /** A picture for an object of the 3D, if the usual one is larger than a screen shows it there */
+  texture?(ref: AssetRef): string | null;
   /** Pictures of a scene for the moment before the 3D runs */
   stills?(sceneId: string): Stills | null;
   /** Picture of a scene in the size that shared links show */
@@ -167,6 +169,7 @@ export function renderPageBody(input: PageRenderInput): string {
         languages: langs.map((l) => ({ lang: l, href: pathIn(input, l, page.slug) })),
         assetUrl: (ref) => assets.url(ref),
         assetSrcSet: (ref) => assets.srcSet?.(ref) ?? null,
+        textureUrl: (ref) => assets.texture?.(ref) ?? null,
         stills: (id) => assets.stills?.(id) ?? null,
         isIllustrative: (ref) => assets.illustrative(ref),
         pageHref: (id) => pathIn(input, lang, doc.pages.find((p) => p.id === id)?.slug ?? ''),

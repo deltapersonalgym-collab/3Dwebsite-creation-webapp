@@ -7,6 +7,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import type { EarlyModels } from './ahead';
 import type { ModelFiles } from './model-files';
 
 export interface LoadedModel {
@@ -19,8 +20,12 @@ export class AssetLoader {
   private readonly textures = new TextureLoader();
   private readonly models = new Map<string, Promise<LoadedModel>>();
   private readonly pictures = new Map<string, Promise<Texture>>();
+  private gone = false;
 
-  constructor(private readonly renderer: WebGLRenderer) {}
+  constructor(
+    private readonly renderer: WebGLRenderer,
+    private readonly early?: EarlyModels,
+  ) {}
 
   /** What reads model files weighs more than the engine, and most scenes have none. */
   private reader(): Promise<ModelFiles> {
@@ -33,9 +38,12 @@ export class AssetLoader {
 
   async model(url: string): Promise<LoadedModel> {
     const files = await this.reader();
+    // Nobody would free it any more
+    if (this.gone) throw new Error('The 3D is gone');
     let loading = this.models.get(url);
     if (!loading) {
-      loading = files.load(url);
+      loading = files.load(url, this.early?.get(url));
+      this.early?.delete(url);
       loading.catch(() => this.models.delete(url)); // a later attempt may succeed
       this.models.set(url, loading);
     }
@@ -59,10 +67,12 @@ export class AssetLoader {
   }
 
   dispose() {
+    this.gone = true;
     this.models.forEach((m) => void m.then((v) => disposeTree(v.root, true)).catch(() => {}));
     this.pictures.forEach((p) => void p.then((t) => t.dispose()).catch(() => {}));
     this.models.clear();
     this.pictures.clear();
+    this.early?.clear();
     void this.files?.then((f) => f.dispose()).catch(() => {});
   }
 }

@@ -27,6 +27,12 @@ export interface SceneStrings {
   hotspots: string;
   /** Starts the 3D on devices that show its picture until then. */
   start: string;
+  /** The same button after the 3D has failed. */
+  again: string;
+  /** Only a screen reader says these. */
+  loading: string;
+  failed: string;
+  shown: string;
   pause: string;
   resume: string;
   prev: string;
@@ -59,6 +65,10 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       badge: 'イメージ',
       hotspots: '注目点',
       start: '3Dで表示',
+      again: 'もう一度3Dで表示',
+      loading: '3Dを読み込んでいます。',
+      failed: '3Dを表示できませんでした。',
+      shown: '3Dを表示しています。',
       pause: '動きを止める',
       resume: '動きを再開',
       prev: '前へ',
@@ -90,6 +100,10 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       badge: 'Illustration',
       hotspots: 'Points of interest',
       start: 'Show in 3D',
+      again: 'Show in 3D again',
+      loading: 'Loading the 3D.',
+      failed: 'The 3D could not be shown.',
+      shown: 'The 3D is shown.',
       pause: 'Pause motion',
       resume: 'Resume motion',
       prev: 'Previous',
@@ -121,6 +135,10 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       badge: '예시 이미지',
       hotspots: '주목 포인트',
       start: '3D로 보기',
+      again: '3D로 다시 보기',
+      loading: '3D를 불러오고 있습니다.',
+      failed: '3D를 표시하지 못했습니다.',
+      shown: '3D를 표시하고 있습니다.',
       pause: '움직임 멈추기',
       resume: '움직임 다시 시작',
       prev: '이전',

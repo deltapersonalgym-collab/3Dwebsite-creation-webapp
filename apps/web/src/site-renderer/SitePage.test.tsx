@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createSection, createStarterDocument } from '@mirai/site-schema';
+import { createScene, createSection, createStarterDocument } from '@mirai/site-schema';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
@@ -121,10 +121,128 @@ describe('a page in a window taller than wide', () => {
   });
 });
 
+const styles = cssRules(readFileSync('src/site-renderer/site.css', 'utf8'));
+
+describe('a page with its 3D behind the text on one kind of screen', () => {
+  const page = (desktop: 'split' | 'banner' | 'backdrop', mobile: 'banner' | 'backdrop') => {
+    const doc = buildTemplate('corporate', { name: 'Studio Hana', lang: 'en' });
+    const { scene } = doc.pages[0]!;
+    scene!.display = { desktop, mobile };
+    // Dark, on a light page
+    scene!.background = { color: '#101014', transparent: false };
+    const markup = html({ doc, page: doc.pages[0]! });
+    const tag = (name: string) => new RegExp(`<div class="${name}"[^>]*>`).exec(markup)![0];
+    return { root: tag('site-root'), top: tag('site-top'), stage: tag('site-stage') };
+  };
+  const DARK = /--site-text:#fff.*--site-bg:#101014/;
+  const HELD = /--over-text:#fff.*--over-bg:#101014/;
+
+  it('has the colors for text over the 3D there, and those of the page on the other', () => {
+    const both = page('backdrop', 'backdrop');
+    expect(both.root).toContain('data-header="over"');
+    expect(both.top).toMatch(DARK);
+    expect(both.stage).toMatch(DARK);
+    expect(both.stage).not.toContain('data-over');
+
+    const phone = page('split', 'backdrop');
+    expect(phone.root).not.toContain('data-header');
+    for (const tag of [phone.top, phone.stage]) {
+      expect(tag).toMatch(/data-over="phone"/);
+      expect(tag).toMatch(HELD);
+      expect(tag).not.toMatch(DARK);
+    }
+
+    // The header lies over the 3D on phones too: it is the first thing on the page
+    const wide = page('backdrop', 'banner');
+    expect(wide.root).toContain('data-header="over"');
+    expect(wide.top).toMatch(DARK);
+    expect(wide.stage).toMatch(/data-over="wide"/);
+    expect(wide.stage).toMatch(HELD);
+    expect(wide.stage).not.toMatch(DARK);
+  });
+
+  it('has the words of an explainer in colors for the background they stand on', () => {
+    const doc = buildTemplate('corporate', { name: 'Studio Hana', lang: 'en' });
+    const page = doc.pages[0]!;
+    const box = (background: { color: string; transparent: boolean }) => {
+      page.scene = { ...createScene('scroll_explainer', 'Scene', 'en'), background };
+      return /<div class="site-scene-after"[^>]*>/.exec(html({ doc, page }))![0];
+    };
+    expect(box({ color: '#101014', transparent: false })).toMatch(DARK);
+    // The color of the page is good enough here
+    expect(box({ color: '#f1f1ee', transparent: false })).not.toContain('--site-text');
+    // Nothing is behind them but the page
+    expect(box({ color: '#101014', transparent: true })).not.toContain('--site-text');
+  });
+
+  const WIDE = '@container site (width > 640px)';
+  const PHONE = '@container site (max-width: 640px)';
+  /** What the rules with exactly this selector set */
+  const sets = (selector: string, around: string[] = []) =>
+    Object.fromEntries(
+      styles
+        .filter((r) => r.around.join() === around.join())
+        .filter((r) => r.selector.split(/,\s*(?![^(]*\))/).includes(selector))
+        .flatMap((r) => r.body.split(';').filter((x) => x.trim()))
+        .map((x) => [x.slice(0, x.indexOf(':')).trim(), x.slice(x.indexOf(':') + 1).trim()]),
+    );
+
+  it('has a rule that hands on these colors', () => {
+    const colors = Object.fromEntries(
+      ['text', 'muted', 'bg'].map((x) => [`--site-${x}`, `var(--over-${x})`]),
+    );
+    expect(sets("[data-over='phone']", [PHONE])).toEqual(colors);
+    expect(sets("[data-over='wide']", [WIDE])).toEqual(colors);
+    // On a phone the 3D has its own background all the same
+    expect(
+      sets("[data-over='wide'] > :is(.site-stage__layer, .site-story__layer)", [PHONE]),
+    ).toEqual(colors);
+    // And so it has beside the text on a wide screen, where its button lies on it
+    expect(sets('.site-stage[data-wide] > .site-stage__layer', [WIDE])).toEqual(colors);
+  });
+
+  it('looks on wide screens like one that has its 3D in that place everywhere', () => {
+    const [split, after] = ['split', 'after'].map((x) => `.site-stage[data-wide='${x}']`);
+    const exhibition = ".site-root[data-scene-layout='spatial_exhibit']";
+    const pairs = [
+      [split!, '.site-split'],
+      [
+        `${split} > .site-section > .site-container`,
+        '.site-split > .site-section > .site-container',
+      ],
+      [`${split} .site-hero`, '.site-split .site-hero'],
+      [`${split} .site-scene__viewport`, '.site-split .site-scene__viewport'],
+      [`${after} .site-hero`, `${exhibition} .site-section:first-child .site-hero`],
+      [`${after} .site-hero > * > *`, `${exhibition} .site-section:first-child .site-hero > * > *`],
+      [`${after} .site-actions`, `${exhibition} .site-section:first-child .site-actions`],
+      [`${after} .site-scene__viewport`, `${exhibition} .site-scene-after .site-scene__viewport`],
+    ];
+    for (const [one, all] of pairs) {
+      expect([all, Object.keys(sets(all!)).length > 0]).toEqual([all, true]);
+      expect([one, sets(one!, [WIDE])]).toEqual([one, sets(all!)]);
+    }
+    // On phones the 3D gives this section its own space
+    expect(sets(`${after} > .site-section`)).toEqual(
+      sets(`${exhibition} .site-section:first-child`),
+    );
+    const { height, ...box } = sets('.site-stage[data-wide] .site-scene__viewport', [WIDE]);
+    expect(height).toBe('auto');
+    expect(sets('.site-scene__viewport')).toMatchObject(box);
+  });
+});
+
+describe('a point in the 3D', () => {
+  it('looks like something to press only where it leads somewhere', () => {
+    const look = (selector: string) => styles.find((r) => r.selector === selector)?.body;
+    expect(look('.site-scene__hotspot')).toMatch(/border: 1px.*border-radius: 999px/s);
+    expect(look('.site-scene__hotspot:not(a)')).toMatch(/min-height: 0.*border: 0/s);
+  });
+});
+
 describe('the space above and below a section', () => {
   it('is what somebody has set for phones, also in front of the 3D', () => {
     const phones = /^@container site \((max-width: 640px|width > 640px)\)$/;
-    const rules = cssRules(readFileSync('src/site-renderer/site.css', 'utf8')).filter(
+    const rules = styles.filter(
       ({ around, selector }) =>
         around.some((rule) => phones.test(rule)) &&
         /\.site-section(:first-child)?(,|$)/.test(selector),

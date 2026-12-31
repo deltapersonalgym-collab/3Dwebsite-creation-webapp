@@ -16,7 +16,7 @@ import {
 } from '@mirai/site-schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { webFontsOf } from '@/site-renderer/fonts';
-import type { StillKind, Stills } from '@/site-renderer/scene/stills';
+import type { Still, Stills } from '@/site-renderer/scene/stills';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import {
@@ -66,7 +66,13 @@ import {
   REDIRECTS_VERSION,
   type RedirectEvidence,
 } from '../publish/seo';
-import { ensureImageVariants, srcSetFor } from '../publish/images';
+import {
+  canClean,
+  cleanKey,
+  ensureImageVariants,
+  srcSetFor,
+  type ImageVariantFile,
+} from '../publish/images';
 import { getStorage, type ObjectStorage } from '../storage';
 import { recordAudit } from './audit';
 import { resolveOrgContext } from './context';
@@ -82,7 +88,7 @@ import {
   SITE_STOPPED,
   TERMINAL,
 } from './publications';
-import { findStills, sceneCard, stillsOf } from './stills';
+import { findStills, sceneCard, stillsOf, type FoundStills } from './stills';
 
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
@@ -129,8 +135,8 @@ interface BuildInput {
   revisionNumber: number;
   document: SiteDocument;
   lookup: Map<string, AssetLookupEntry>;
-  /** Pictures of the 3D, by scene. Without them a page waits for the 3D itself, as before */
-  stills?: Map<string, Partial<Record<StillKind, SceneStill>>>;
+  /** Pictures of the 3D in each published language. Without them a page waits for the 3D itself */
+  stills: Map<SiteLang, FoundStills>;
   storage: ObjectStorage;
   runtime: RuntimeBundle;
   /** Not there if the site shows the typefaces of the device only */
@@ -172,9 +178,10 @@ async function buildFiles(input: BuildInput): Promise<{
     files[`r/${f.path}`] = { key, contentType: f.contentType, size: f.size, etag: f.sha256 };
   }
 
-  // 素材（参照された版を固定して写す）
+  // 素材（参照された版を固定して写す。画像はメタデータを除いた写し）
   const assetPaths = new Map<string, string>();
   const srcSets = new Map<string, string>();
+  const textures = new Map<string, string>();
   const illustrative = new Set<string>();
   // The picture of the icon is not among them: visitors get it in the two sizes that are used
   const { icon: iconRef, ...theme } = doc.theme;
@@ -186,49 +193,49 @@ async function buildFiles(input: BuildInput): Promise<{
     if (assetPaths.has(refKey)) continue;
     throwIfAborted(signal);
     const ext = extensionFor(v);
-    const name = `${v.sha256}.${ext}`;
-    const key = `public/${input.orgId}/${name}`;
-    let original: Buffer | null = null;
-    const readOriginal = async () => {
-      if (original) return original;
+    const original = async () => {
       const obj = await storage.get(v.storageKey);
       if (!obj) throw new Error(`素材のファイルが見つかりません: ${entry.asset.name}`);
-      original = obj.body;
-      return original;
+      return obj.body;
     };
-    if (!files[`a/${name}`]) {
-      const head = await storage.head(key);
-      if (!head || head.size !== v.size)
-        await storage.put(key, await readOriginal(), v.contentType);
-      files[`a/${name}`] = { key, contentType: v.contentType, size: v.size, etag: v.sha256 };
-      byteSize += v.size;
-    }
-    assetPaths.set(refKey, `/_m/a/${name}`);
-    // 写真の幅違いの版（スマホでは画面に合う大きさだけを読む）。作れなければ元の画像だけで公開する
-    const variants = await ensureImageVariants({
-      storage,
-      orgId: input.orgId,
-      sha256: v.sha256,
-      ext,
-      contentType: v.contentType,
-      size: v.size,
-      original: readOriginal,
-    }).catch((err: unknown) => {
-      log.warn('image variants failed', { assetId: use.assetId, err: String(err) });
-      return null;
-    });
-    for (const f of variants?.files ?? []) {
-      if (files[`a/${f.name}`]) continue;
-      files[`a/${f.name}`] = {
-        key: `public/${input.orgId}/${f.name}`,
+    const include = (name: string, size: number, etag: string) => {
+      const key = `public/${input.orgId}/${name}`;
+      if (!files[`a/${name}`]) byteSize += size;
+      files[`a/${name}`] = { key, contentType: v.contentType, size, etag };
+      return `/_m/a/${name}`;
+    };
+    if (canClean(v.contentType)) {
+      // Visitors get a clean copy, because the original can tell where a photo was taken. On a small screen they get
+      // one that fits
+      const picture = await ensureImageVariants({
+        storage,
+        orgId: input.orgId,
+        sha256: v.sha256,
+        ext,
         contentType: v.contentType,
-        size: f.size,
-        etag: `${v.sha256}-w${f.width}`,
-      };
-      byteSize += f.size;
+        size: v.size,
+        original,
+        clean: async () => (await storage.get(cleanKey(v.storageKey)))?.body,
+      });
+      if (!picture) {
+        log.warn('picture left out', { assetId: use.assetId });
+        continue;
+      }
+      const { full, texture } = picture;
+      const path = include(full.name, full.size, full.sha256);
+      assetPaths.set(refKey, path);
+      const smaller = (f: ImageVariantFile) => include(f.name, f.size, `${v.sha256}-w${f.width}`);
+      for (const f of picture.files) smaller(f);
+      if (texture) textures.set(refKey, smaller(texture));
+      const srcSet = srcSetFor(picture, path);
+      if (srcSet) srcSets.set(refKey, srcSet);
+    } else {
+      const name = `${v.sha256}.${ext}`;
+      const key = `public/${input.orgId}/${name}`;
+      const head = await storage.head(key);
+      if (!head || head.size !== v.size) await storage.put(key, await original(), v.contentType);
+      assetPaths.set(refKey, include(name, v.size, v.sha256));
     }
-    const srcSet = srcSetFor(variants, `/_m/a/${name}`);
-    if (srcSet) srcSets.set(refKey, srcSet);
     if (entry.asset.rights === 'generic') illustrative.add(use.assetId);
   }
   const add = async (name: string, body: Buffer, contentType: string, etag: string) => {
@@ -239,27 +246,39 @@ async function buildFiles(input: BuildInput): Promise<{
     files[`a/${name}`] = { key, contentType, size: body.length, etag };
     return `/_m/a/${name}`;
   };
-  const stills = new Map<string, Stills>();
-  const cards = new Map<string, string>();
-  for (const [sceneId, rows] of input.stills ?? []) {
+  /** A picture of the 3D for the page, and the one that is cut from it for shared links */
+  const makeStill = async (row: SceneStill): Promise<{ still?: Still; card?: string }> => {
     throwIfAborted(signal);
-    const urls: Stills = {};
-    for (const row of Object.values(rows)) {
-      const body = (await storage.get(row.storageKey))?.body;
-      // A picture is a nicety: a damaged one is left out, and the page is published all the same
-      if (!body || sha256(body) !== row.sha256) {
-        log.warn('still left out', { stillId: row.id, found: !!body });
-        continue;
-      }
-      const url = await add(`${row.sha256}.webp`, body, 'image/webp', row.sha256);
-      urls[row.kind] = { url, width: row.width, height: row.height };
-      if (row.kind !== 'wide') continue;
-      const card = await sceneCard(body, doc.theme.colors.background);
-      const hash = sha256(card);
-      cards.set(sceneId, await add(`${hash}.jpg`, card, 'image/jpeg', hash));
+    const body = (await storage.get(row.storageKey))?.body;
+    // A picture is a nicety: a damaged one is left out, and the page is published all the same
+    if (!body || sha256(body) !== row.sha256) {
+      log.warn('still left out', { stillId: row.id, found: !!body });
+      return {};
     }
-    if (urls.wide || urls.phone) stills.set(sceneId, urls);
-  }
+    const url = await add(`${row.sha256}.webp`, body, 'image/webp', row.sha256);
+    const still = { url, width: row.width, height: row.height };
+    if (row.kind !== 'wide') return { still };
+    const card = await sceneCard(body, doc.theme.colors.background);
+    const hash = sha256(card);
+    return { still, card: await add(`${hash}.jpg`, card, 'image/jpeg', hash) };
+  };
+  // Languages share the pictures of a 3D that looks the same in them
+  const madeStills = new Map<string, { still?: Still; card?: string }>();
+  const stillsIn = async (lang: SiteLang) => {
+    const stills = new Map<string, Stills>();
+    const cards = new Map<string, string>();
+    for (const [sceneId, rows] of input.stills.get(lang) ?? [])
+      for (const row of Object.values(rows)) {
+        const { still, card } = madeStills.get(row.id) ?? (await makeStill(row));
+        madeStills.set(row.id, { still, card });
+        if (still) stills.set(sceneId, { ...stills.get(sceneId), [row.kind]: still });
+        if (card) cards.set(sceneId, card);
+      }
+    return {
+      stills: (id: string) => stills.get(id) ?? null,
+      sceneCard: (id: string) => cards.get(id) ?? null,
+    };
+  };
   throwIfAborted(signal);
   const icon = await siteIcon({
     doc,
@@ -278,9 +297,8 @@ async function buildFiles(input: BuildInput): Promise<{
     icon: icons ?? undefined,
     url: (ref: AssetRef) => assetPaths.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     srcSet: (ref: AssetRef) => srcSets.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
+    texture: (ref: AssetRef) => textures.get(`${ref.assetId}@${ref.version ?? 'latest'}`) ?? null,
     illustrative: (ref: AssetRef) => illustrative.has(ref.assetId),
-    stills: (id) => stills.get(id) ?? null,
-    sceneCard: (id) => cards.get(id) ?? null,
   };
   const rt = runtimeUrls(runtime.manifest);
 
@@ -303,12 +321,13 @@ async function buildFiles(input: BuildInput): Promise<{
   );
   const drafts: (PageRenderInput & { lang: SiteLang; body: string })[] = [];
   for (const { lang, doc: ldoc } of localized) {
+    const assets = { ...assetsCtx, ...(await stillsIn(lang)) };
     for (const page of ldoc.pages) {
       throwIfAborted(signal);
       const draft = {
         doc: ldoc,
         page,
-        assets: assetsCtx,
+        assets,
         runtime: rt,
         lang,
         publishedLangs: langs,
@@ -500,11 +519,16 @@ export function createPublishHandler(options: PublishHandlerOptions = {}): JobHa
         // なら、承認した内容と違うため公開しない（D-14）
         const approvalIssue = await approvalIssueOf(tx, pub, l.document);
         const lookup = await assetLookup(tx, orgId, l.document);
+        const stills = new Map<SiteLang, FoundStills>();
+        for (const lang of siteLangs(l.document, true)) {
+          const orders = stillsOf(localizeDocument(l.document, lang), lookup);
+          stills.set(lang, await findStills(tx, pub.siteId, orders, { trusted: true }));
+        }
         return {
           ...l,
           approvalProblem: approvalIssue,
           lookup,
-          stills: await findStills(tx, pub.siteId, stillsOf(l.document, lookup), { trusted: true }),
+          stills,
           facts: await loadCheckFacts(tx, orgId, pub.siteId),
           forms: await loadFormCheckSettings(tx, orgId, pub.siteId),
           extensions: await loadExtensionCheckState(tx, orgId, pub.siteId),

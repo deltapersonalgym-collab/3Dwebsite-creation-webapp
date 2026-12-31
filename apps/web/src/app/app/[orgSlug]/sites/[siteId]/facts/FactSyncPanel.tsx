@@ -280,6 +280,7 @@ function AutoScope({
     <details className="adm-fold">
       <summary>{t('content.factSync.autoSummary', { count: saved.length })}</summary>
       <form
+        method="post"
         className="adm-stack fact-sync__auto"
         onSubmit={(e) => {
           e.preventDefault();

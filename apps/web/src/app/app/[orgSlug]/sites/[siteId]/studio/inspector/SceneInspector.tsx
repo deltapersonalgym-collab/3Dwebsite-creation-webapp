@@ -35,8 +35,11 @@ import { AssetField, useLibrary } from '../library';
 import {
   cameraAt,
   cameraChanges,
+  hasHeight,
   MAX_STEPS,
   ownOnPhone,
+  placeChanges,
+  placesOf,
   sceneAs,
   sharesElevation,
   stepIndex,
@@ -122,33 +125,13 @@ function Placement({ scene }: { scene: Scene }) {
   const { canEdit, commitSource, pageId, device, store } = useStudio();
   const { page } = useDoc();
   const edit = useSceneEdit();
-  const story = scene.preset === 'scroll_explainer';
-  const phone = device === 'mobile';
-  const { desktop, mobile, height } = scene.display;
-  type Desktop = Scene['display']['desktop'];
-  const places: Desktop[] = story ? ['banner', 'story'] : ['split', 'banner', 'backdrop'];
-  // Values the kind of scene does not know are drawn like the nearest one
-  const place = places.includes(desktop) ? desktop : story ? 'story' : 'backdrop';
+  const { height } = scene.display;
+  const { desktop, mobile } = placesOf(scene, page.sections);
 
   const changeKind = (preset: ScenePreset) => {
     const next = sceneAs(store.latest(), pageId, preset);
     if (next) commitSource([{ op: 'set_scene', pageId, scene: next }]);
   };
-  const changePlace = (value: Desktop) => {
-    // A story behind the page needs to know which section belongs to which step
-    if (value === 'story' && !stepsOf(scene).some((x) => x.sectionId)) {
-      const steps = stepsOf(scene).map((x, i) => {
-        const section = page.sections[i];
-        return section ? { ...x, sectionId: section.id } : x;
-      });
-      return void edit('display', { display: { desktop: value }, steps });
-    }
-    edit('display', { display: { desktop: value } });
-  };
-  const label = (v: Desktop) =>
-    t(
-      `inspector.scene.place.${v === 'banner' && story ? 'below' : v}` as 'inspector.scene.place.split',
-    );
   return (
     <Group title={t('inspector.group.layout')}>
       <SelectField
@@ -159,27 +142,30 @@ function Placement({ scene }: { scene: Scene }) {
         options={PRESETS.map((v) => ({ value: v, label: t(`inspector.scene.kinds.${v}`) }))}
         onChange={changeKind}
       />
-      {phone ? (
+      {device === 'mobile' ? (
         <SelectField
           label={t('inspector.scene.placePhone')}
-          value={mobile}
+          value={mobile.value}
           disabled={!canEdit}
-          options={(['banner', 'backdrop', 'poster'] as const).map((v) => ({
-            value: v,
-            label: t(`inspector.scene.phone.${v}`),
+          options={mobile.options.map(({ value, word }) => ({
+            value,
+            label: t(`inspector.scene.phone.${word}`),
           }))}
           onChange={(v) => edit('display', { display: { mobile: v } })}
         />
       ) : (
         <SelectField
           label={t('inspector.scene.placement')}
-          value={place}
+          value={desktop.value}
           disabled={!canEdit}
-          options={places.map((v) => ({ value: v, label: label(v) }))}
-          onChange={changePlace}
+          options={desktop.options.map(({ value, word }) => ({
+            value,
+            label: t(`inspector.scene.place.${word}`),
+          }))}
+          onChange={(v) => edit('display', placeChanges(scene, page.sections, v))}
         />
       )}
-      {place !== 'split' && place !== 'story' && (
+      {hasHeight(scene, page.sections, device) && (
         <SliderField
           label={t('inspector.scene.height')}
           min={30}

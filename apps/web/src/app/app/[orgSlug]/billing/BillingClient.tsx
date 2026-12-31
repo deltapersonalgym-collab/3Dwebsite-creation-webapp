@@ -218,6 +218,7 @@ function CancelDialog({
       onClose={onClose}
     >
       <form
+        method="post"
         className="adm-stack"
         onSubmit={(e) => {
           e.preventDefault();

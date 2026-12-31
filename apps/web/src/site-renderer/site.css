@@ -367,7 +367,7 @@ h1.site-heading {
     calc(var(--col) / var(--fit, 1))
   );
 }
-:where(.site-hero[data-media], .site-split) .site-hero__heading {
+:where(.site-hero[data-media], .site-split, .site-stage[data-wide='split']) .site-hero__heading {
   --size: clamp(2.1em, 0.9em + 2.5cqi, 3.5em);
   --col: calc((min(var(--site-width), 100cqi - 2 * var(--site-pad)) - var(--gap, 56px)) / 2);
 }
@@ -912,7 +912,7 @@ h1.site-heading {
     min-height: 44px;
   }
 }
-.site-scene__button:disabled {
+.site-scene__button:is(:disabled, [aria-disabled='true']) {
   cursor: default;
   opacity: 0.45;
 }
@@ -970,6 +970,7 @@ h1.site-heading {
 .site-scene__hotspots {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 0;
   padding: 12px 16px;
@@ -1018,6 +1019,13 @@ h1.site-heading {
   .site-scene__hotspot:is(a):hover {
     border-color: currentColor;
   }
+}
+/* A point that leads nowhere is a name, and does not look like something to press */
+.site-scene__hotspot:not(a) {
+  min-height: 0;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: min(var(--site-radius), 4px);
 }
 .site-scene__steps {
   margin: 0;
@@ -1102,6 +1110,8 @@ h1.site-heading {
 }
 .site-stage > .site-section {
   z-index: 1;
+}
+.site-stage:where(:not([data-wide])) > .site-section {
   min-height: var(--mh, var(--scene-h));
   padding-top: var(--pt, calc(76px + 24px));
 }
@@ -1124,7 +1134,7 @@ h1.site-heading {
 .site-stage[data-desktop='backdrop'] > .site-section:not([data-text='center']) .site-hero__sub {
   max-width: min(30em, 40cqi);
 }
-:where(.site-stage > .site-section[data-text='center']) .site-hero__heading {
+:where(.site-stage:not([data-wide]) > .site-section[data-text='center']) .site-hero__heading {
   --col: 86cqi;
   max-width: min(16em, var(--col));
 }
@@ -1181,6 +1191,73 @@ h1.site-heading {
       --unit: min(100cqw / 1.25, 140cqh);
       top: calc(50cqh - var(--rise) * var(--h) - var(--wide-own) * 1cqh);
     }
+  }
+}
+/*
+ * Behind the text on phones only: a wide screen has this 3D beside the text, above it, or below it as the room of an
+ * exhibition (placement.ts). The values are those of the pages that have it there on every screen. The colors for
+ * text over the 3D are with the rules for phones.
+ */
+.site-stage[data-wide='after'] > .site-section {
+  padding-bottom: var(--pb, 40px);
+}
+@container site (width > 640px) {
+  .site-stage[data-wide] {
+    display: flex;
+    flex-direction: column;
+  }
+  .site-stage[data-wide] .site-scene__viewport {
+    height: auto;
+    max-height: calc(76 * var(--site-vh, 1svh));
+    aspect-ratio: 16 / 9;
+  }
+  .site-stage[data-wide] .site-scene__poster:not([data-still]) img {
+    object-fit: contain;
+  }
+  .site-stage[data-wide='split'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  .site-stage[data-wide='split'] > .site-stage__layer {
+    grid-column: 2;
+  }
+  .site-stage[data-wide='split'] > .site-section > .site-container {
+    max-width: none;
+    padding-left: max(var(--site-pad), (100cqi - var(--site-width)) / 2);
+  }
+  .site-stage[data-wide='split'] .site-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .site-stage[data-wide='split'] .site-scene__viewport {
+    max-height: calc(86 * var(--site-vh, 1svh));
+    aspect-ratio: 1 / 1;
+  }
+  .site-stage[data-wide='after'] > .site-stage__layer {
+    order: 1;
+  }
+  .site-stage[data-wide='after'] .site-hero {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    max-width: 960px;
+    margin: 0 auto;
+    text-align: center;
+  }
+  .site-stage[data-wide='after'] .site-hero > * > * {
+    margin-inline: auto !important;
+  }
+  .site-stage[data-wide='after'] .site-actions {
+    justify-content: center;
+  }
+  .site-stage[data-wide='after'] .site-scene__viewport {
+    aspect-ratio: 21 / 9;
+  }
+  /* The other way round: text over the 3D on wide screens only. What lies on the 3D itself always has its colors */
+  [data-over='wide'],
+  .site-stage[data-wide] > .site-stage__layer {
+    --site-text: var(--over-text);
+    --site-muted: var(--over-muted);
+    --site-bg: var(--over-bg);
   }
 }
 /* Text lets drags through to the 3D behind it, except where there is something to read or press */
@@ -1478,6 +1555,17 @@ h1.site-heading {
   }
   .site-stage > .site-section.site-section .site-hero :is(.site-hero__heading, .site-hero__sub) {
     max-width: none;
+  }
+  /* Text that stands on the page here has the colors of the page. The 3D keeps those for its own background */
+  [data-over='phone'],
+  [data-over='wide'] > :is(.site-stage__layer, .site-story__layer) {
+    --site-text: var(--over-text);
+    --site-muted: var(--over-muted);
+    --site-bg: var(--over-bg);
+  }
+  .site-top[data-over='phone'] {
+    position: absolute;
+    inset: 0 0 auto;
   }
   /* Behind the text on phones: the subject above, the text at the lower edge */
   .site-stage[data-mobile='backdrop'] > .site-section {

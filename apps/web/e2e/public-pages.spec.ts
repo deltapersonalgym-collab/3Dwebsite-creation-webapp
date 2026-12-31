@@ -11,6 +11,7 @@ import {
   expectNoHorizontalOverflow,
   overlaps,
   ownAddress,
+  PASSWORD,
   settled,
   uniqueEmail,
   withoutChip,
@@ -178,6 +179,61 @@ test('a form answers in the language of its page', async ({ page, context, baseU
   await expect(page.getByRole('status')).toContainText(form.sent);
 });
 
+const SCRIPTS = '**/_next/static/**/*.js';
+
+test('a form waits for the scripts of its page, and keeps what was typed until then', async ({
+  page,
+  request,
+}) => {
+  const email = uniqueEmail('early');
+  await apiSignUp(request, '早い会社', { email });
+  let run = () => {};
+  const slow = new Promise<void>((done) => {
+    run = done;
+  });
+  await page.route(SCRIPTS, async (route) => {
+    await slow;
+    await route.continue();
+  });
+  const address = '/login?next=%2Fapp%2Faccount';
+  await page.goto(address, { waitUntil: 'commit' });
+  const password = page.getByLabel('パスワード');
+  const send = page.getByRole('button', { name: 'ログイン' });
+  await page.getByLabel('メールアドレス').fill(email);
+  await password.fill(PASSWORD);
+  await expect(send).toBeDisabled();
+  await password.press('Enter');
+  await expect(password).toHaveValue(PASSWORD);
+  await expect(page).toHaveURL(address);
+  run();
+  await send.click();
+  await page.waitForURL('**/app/account');
+});
+
+test('a form that the browser sends by itself brings its page again, with nothing in the address', async ({
+  page,
+}) => {
+  await page.route(SCRIPTS, (route) => route.abort());
+  for (const [address, lang] of [
+    ['/login?next=%2Fapp%2Faccount', 'ja'],
+    ['/signup?next=%2Fapp%2Faccount', 'ja'],
+    ['/reset-password?token=abc', 'ja'],
+    ['/en/enterprise', 'en'],
+  ] as const) {
+    await page.goto(address);
+    for (const field of await page.locator('form :is(input, textarea):visible').all())
+      await field.fill('someone@example.com');
+    const answer = page.waitForResponse((r) => r.request().isNavigationRequest());
+    // Past the button, like some password managers
+    await page.locator('form').evaluate((form: HTMLFormElement) => form.submit());
+    expect((await answer).request().method()).toBe('POST');
+    expect((await answer).status(), address).toBe(200);
+    await expect(page).toHaveURL(address);
+    await expect(page.locator('html')).toHaveAttribute('lang', lang);
+    await expect(page.locator('form [type=submit]')).toBeDisabled();
+  }
+});
+
 test('a template opens as a whole site, and from there in the editor', async ({ page }) => {
   const errors = errorsOf(page);
   await page.goto('/ja');
@@ -198,6 +254,23 @@ test('a template opens as a whole site, and from there in the editor', async ({ 
   const studio = new Studio(page);
   await studio.ready();
   await expect(studio.preview.locator('h1')).toContainText('今月のお茶を');
+  expect(errors).toEqual([]);
+});
+
+test('typefaces that do not arrive are no error of the page', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // Safari cancels them like this when somebody follows a link meanwhile
+  await page.route(/\/fonts\/.+\.css$/, (route) => route.abort());
+  await page.goto('/ja');
+  const lost = page.waitForEvent('requestfailed', (r) => r.url().endsWith('.css'));
+  await page.locator('.home-index').scrollIntoViewIfNeeded();
+  await lost;
+  const shop = page
+    .locator('#templates')
+    .getByRole('link', { name: ja.templates.names.shop, exact: true });
+  await shop.click();
+  await expect(page).toHaveURL(/\/ja\/templates\/shop$/);
   expect(errors).toEqual([]);
 });
 

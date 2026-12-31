@@ -304,12 +304,13 @@ async function closing(kind: StillKind) {
   const doc = closingDocument('en');
   const { sections, scene: whole } = doc.pages[0]!;
   const scene = { ...whole!, steps: whole!.steps!.slice(-1) };
+  const page = { scene, sections, led: true };
   const { colors } = doc.theme;
-  const frame = stillFrames({ scene, sections })[kind];
+  const frame = stillFrames(page)[kind];
   const blob = await drawStill({ scene, kind, frame, colors, modelUrl: null });
   if (!blob) throw new Error('the last view could not be drawn');
   return {
-    source: stillSource({ scene, sections }, colors, {}, kind),
+    source: stillSource(page, colors, {}, kind),
     size: [frame.width, frame.height],
     url: await dataUrl(blob),
   };

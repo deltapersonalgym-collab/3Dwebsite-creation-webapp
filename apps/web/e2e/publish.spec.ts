@@ -466,6 +466,62 @@ test('the 3D of a published page asks for all of its files at once', async ({ pa
   }
 });
 
+test('the 3D of a published page can be asked for again after a file did not arrive', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  await login(page.context());
+  const site = await SiteApi.create(page.request, fx.org.id, `もう一度 ${rand()}`);
+  const added = createPage({ title: 'r1', slug: 'r1', kind: 'product' });
+  const scene = createScene('product_turntable', 'リングライト');
+  await site.edit([
+    { op: 'add_page', page: added },
+    {
+      op: 'set_scene',
+      pageId: added.id,
+      scene: { ...scene, fallbackImage: { assetId: fx.posterId } },
+    },
+  ]);
+  await publishNow(page.request, site);
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}/publish`);
+  const url = new URL('r1', (await page.getByTestId('public-url').getAttribute('href'))!).href;
+  const { ctx, page: visitor } = await newVisitor(browser);
+  await expect.poll(async () => (await visitor.goto(url))!.status()).toBe(200);
+
+  const S = SITE_STRINGS.ja.scene;
+  const chunks = /\/_m\/r\/chunks\/.+\.js$/;
+  const block = visitor.locator('.site-scene').first();
+  const button = block.locator('.site-scene__button--start');
+  await expect(button).toHaveText(S.start);
+  // The connection breaks after the press. The keyboard and the button stay, and it is said what happened
+  let answer = () => {};
+  const broken = new Promise<void>((ok) => (answer = ok));
+  await visitor.route(chunks, async (route) => {
+    await broken;
+    await route.abort();
+  });
+  await button.focus();
+  await visitor.keyboard.press('Enter');
+  await expect(block.getByText(S.loading)).toBeAttached();
+  await expect(button).toBeFocused();
+  answer();
+  await expect(button).toHaveText(S.again);
+  await expect(button).toBeFocused();
+  await expect(block.getByText(S.failed)).toBeAttached();
+  await expect(block.locator('.site-scene__poster img')).toBeVisible();
+
+  // Chromium keeps a module that failed until the page is loaded anew. The 3D then starts by itself
+  await visitor.unroute(chunks);
+  const again = visitor.waitForEvent('load');
+  await visitor.keyboard.press('Enter');
+  await again;
+  await expect(block).toHaveAttribute('data-scene-state', 'ready', { timeout: 20_000 });
+  await expect(block.locator('.site-scene__stage')).toBeFocused();
+  await expect(button).toHaveCount(0);
+  await ctx.close();
+});
+
 test('サイトのアイコン：はじめは名前の頭文字で、選んだ画像に替わり、公開したページのタブに出る', async ({
   page,
   browser,

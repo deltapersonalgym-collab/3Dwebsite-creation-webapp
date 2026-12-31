@@ -206,6 +206,7 @@ function Card({
       <div className="vx-kept__grid">
         <SiteThumb doc={{ ...site, pages: [home] }} assetUrl={url} stills={() => still} />
         <form
+          method="post"
           onSubmit={(e) => {
             e.preventDefault();
             void create();

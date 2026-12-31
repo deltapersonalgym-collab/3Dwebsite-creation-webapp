@@ -85,9 +85,27 @@ describe('what draws the 3D', () => {
     expect((await open({ renderer: SOFTWARE })).startsByItself()).toBe(false);
   });
 
+  it('goes on by itself in a page that was loaded anew for it, which it says once', async () => {
+    const reload = vi.fn();
+    const storage = new Map<string, string>();
+    const first = await open({ renderer: SOFTWARE, storage });
+    vi.stubGlobal('location', { reload });
+    expect(first.reloadedFor3d()).toBe(false);
+    first.reloadFor3d();
+    expect(reload).toHaveBeenCalledTimes(1);
+    const second = await open({ renderer: SOFTWARE, storage });
+    expect(second.startsByItself()).toBe(true);
+    expect(second.reloadedFor3d()).toBe(true);
+    expect(second.reloadedFor3d()).toBe(false);
+    const third = await open({ renderer: SOFTWARE, storage });
+    expect(third.reloadedFor3d()).toBe(false);
+    expect(third.startsByItself()).toBe(true);
+  });
+
   it('works without storage', async () => {
     const page = await open({ renderer: SOFTWARE, storage: 'blocked' });
     expect(page.startsByItself()).toBe(false);
+    expect(page.reloadedFor3d()).toBe(false);
     page.askFor3d();
     expect(page.startsByItself()).toBe(true);
   });

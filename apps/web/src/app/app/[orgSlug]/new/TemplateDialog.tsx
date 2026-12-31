@@ -173,6 +173,7 @@ export function TemplateDialog({
           ))}
         </div>
         <form
+          method="post"
           className="vx-template__form"
           onSubmit={(e) => {
             e.preventDefault();

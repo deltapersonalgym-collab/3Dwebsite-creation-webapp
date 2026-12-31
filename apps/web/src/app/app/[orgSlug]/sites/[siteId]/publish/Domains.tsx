@@ -70,6 +70,7 @@ export function Domains({
         {acts.messageAt('domains')}
         {canPublish ? (
           <form
+            method="post"
             className="adm-stack"
             onSubmit={(e) => {
               e.preventDefault();
@@ -127,6 +128,7 @@ function Subdomain({
     >
       {canPublish ? (
         <form
+          method="post"
           className="adm-stack"
           onSubmit={(e) => {
             e.preventDefault();
@@ -401,6 +403,7 @@ function MoveDomain({
   return (
     <Dialog title={t('publish.domains.moveTitle', { host })} onClose={onClose}>
       <form
+        method="post"
         className="adm-stack"
         onSubmit={(e) => {
           e.preventDefault();

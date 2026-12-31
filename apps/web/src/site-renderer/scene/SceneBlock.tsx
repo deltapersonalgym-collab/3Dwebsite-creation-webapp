@@ -13,8 +13,14 @@ import {
 import { SITE_STRINGS, type SceneStrings } from '../strings';
 import { askAhead } from './ahead';
 import type { Shifts } from './compose';
-import type { EngineInfo, EngineSettings, HotspotPosition, SceneEngine } from './engine';
-import { askFor3d, graphics, startsByItself } from './graphics';
+import type {
+  EngineCallbacks,
+  EngineInfo,
+  EngineSettings,
+  HotspotPosition,
+  SceneEngine,
+} from './engine';
+import { askFor3d, graphics, reloadedFor3d, startsByItself } from './graphics';
 import { Poster } from './Poster';
 import { stillSpots, type Stills } from './stills';
 import { SceneWatchContext } from './watch';
@@ -59,6 +65,11 @@ export interface SceneBlockProps {
   onEngine?: (engine: SceneEngine | null, goTo: (step: number) => void) => void;
   /** Studio only: tells which step of a story is on screen. */
   onStep?: (step: number) => void;
+  /**
+   * Published pages only: loads the page anew. Browsers keep a module that failed to load as failed
+   * until then. The scripts of voxigon's own pages can be asked for again in place.
+   */
+  reload?: () => void;
   /** Studio only: someone works on the scene. Nothing moves by itself, and drags are theirs. */
   still?: boolean;
 }
@@ -88,6 +99,9 @@ function settled(): Promise<void> {
     else window.addEventListener('load', idle, { once: true });
   });
 }
+
+/** What had the keyboard has been taken out of the page, and the reader is nowhere else by now. */
+const keyboardIsFree = () => document.activeElement === document.body;
 
 /**
  * Nearest ancestor that scrolls (the studio's canvas), or null when the window does. The canvas says
@@ -139,6 +153,8 @@ export function SceneBlock(props: SceneBlockProps) {
   /** The picture stays until somebody asks for the 3D, on devices that are slow with it. */
   const [waiting, setWaiting] = useState(false);
   const [asked, setAsked] = useState(false);
+  /** Counts the starts that somebody asked for. */
+  const [starts, setStarts] = useState(0);
   /** 注目点にポインターまたはフォーカスがある間は周回を止める（動く的を追わずに選べるように） */
   const [hold, setHold] = useState(false);
   const [near, setNear] = useState(false);
@@ -197,6 +213,29 @@ export function SceneBlock(props: SceneBlockProps) {
   useEffect(() => {
     if (urgent) setWaiting(false);
   }, [urgent]);
+  // The button was pressed before the page was loaded anew
+  useEffect(() => {
+    if (reloadedFor3d()) setAsked(true);
+  }, []);
+
+  const fallbackByError = modelError && pictured;
+  const shownState: State = fallbackByError ? 'fallback' : state;
+  const interactive = shownState === 'ready';
+  /** Something else stands where the 3D should be. */
+  const failed =
+    !posterOnly &&
+    (fallbackByError ||
+      (state === 'fallback' && (reason === 'error' || reason === 'context-lost')));
+
+  /** In the window, or near it. */
+  const seenRef = useRef(false);
+  const interactiveRef = useRef(interactive);
+  interactiveRef.current = interactive;
+  // Behind the picture that stands in for it, the 3D rests as it does out of the window
+  const showing = () => seenRef.current && interactiveRef.current;
+  useEffect(() => {
+    engineRef.current?.setVisible(showing());
+  }, [interactive, state]);
 
   // 端末の構図（コンテナ幅）と、動きを減らす設定
   useEffect(() => {
@@ -241,7 +280,8 @@ export function SceneBlock(props: SceneBlockProps) {
           // Somebody asked for the 3D in another part of the page meanwhile
           if (waitingRef.current && startsByItself()) setWaiting(false);
         }
-        engineRef.current?.setVisible(e.isIntersecting);
+        seenRef.current = e.isIntersecting;
+        engineRef.current?.setVisible(showing());
       },
       { rootMargin: '200px' },
     );
@@ -258,6 +298,7 @@ export function SceneBlock(props: SceneBlockProps) {
     if (posterOnly) {
       setState('fallback');
       setReason('poster');
+      setAsked(false);
       return;
     }
     if (waiting) {
@@ -270,6 +311,7 @@ export function SceneBlock(props: SceneBlockProps) {
       if (cancelled) return;
       setState('fallback');
       setReason(why);
+      setAsked(false);
     };
     setState('loading');
     setReason(null);
@@ -278,17 +320,22 @@ export function SceneBlock(props: SceneBlockProps) {
       if (cancelled) return;
       if (graphics() === 'none') return fail('no-webgl');
       if (!urgentRef.current && !startsByItself()) return setWaiting(true);
-      askAhead(settingsRef.current);
+      const early = askAhead(settingsRef.current);
       const { createEngine, breath } = await import('./engine');
       await breath();
       if (cancelled || !stageRef.current) return;
-      const engine = createEngine(stageRef.current, settingsRef.current, {
+      const callbacks: EngineCallbacks = {
         onInfo: setInfo,
         onHotspots: setHotspots,
         onModelError: () => setModelError(true),
-        onReady: () => !cancelled && setState('ready'),
+        onReady: () => {
+          if (cancelled) return;
+          setState('ready');
+          setReason((was) => (was === 'context-lost' ? 'restored' : null));
+        },
         onLost: () => fail('context-lost'),
-      });
+      };
+      const engine = createEngine(stageRef.current, settingsRef.current, callbacks, early);
       engineRef.current = engine;
       onEngineRef.current?.(engine, (i) => goToRef.current(i));
     };
@@ -299,14 +346,17 @@ export function SceneBlock(props: SceneBlockProps) {
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, [near, posterOnly, held, waiting]);
+  }, [near, posterOnly, held, waiting, starts]);
 
-  // The button that asked for the 3D is gone once it is there. The keyboard goes on with the 3D
+  /** The start button has the keyboard, or had it when it went away. */
+  const onStartRef = useRef(false);
+  // That button is gone once the 3D is there, also when it comes back by itself. The keyboard goes on with the 3D
   useEffect(() => {
-    if (!asked || state !== 'ready') return;
-    stageRef.current?.focus({ preventScroll: true });
+    if (!interactive || !(asked || onStartRef.current)) return;
+    if (keyboardIsFree()) stageRef.current?.focus({ preventScroll: true });
+    onStartRef.current = false;
     setAsked(false);
-  }, [asked, state]);
+  }, [asked, interactive]);
 
   // 設定の反映（編集中のプレビューでも作り直さない）
   const settingsKey = JSON.stringify([
@@ -435,10 +485,16 @@ export function SceneBlock(props: SceneBlockProps) {
     };
   }, [follows, state]);
 
-  const fallbackByError = modelError && pictured;
-  const shownState: State = fallbackByError ? 'fallback' : state;
-  const interactive = shownState === 'ready';
   const overlay = interactive && spots.length > 0 && (!narrow || layout !== 'block');
+  const spotsRef = useRef<HTMLUListElement>(null);
+  /** Which link of the list has the keyboard, or -1. */
+  const linkRef = useRef(-1);
+  // The list is put onto the 3D and taken off it again: whoever is in it stays there
+  useEffect(() => {
+    setHold(false);
+    const link = spotsRef.current?.querySelectorAll('a')[linkRef.current];
+    if (keyboardIsFree()) link?.focus({ preventScroll: true });
+  }, [overlay]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const engine = engineRef.current;
@@ -488,12 +544,19 @@ export function SceneBlock(props: SceneBlockProps) {
   const hotspotList =
     spots.length > 0 ? (
       <ul
+        ref={spotsRef}
         className="site-scene__hotspots"
         data-overlay={overlay ? 'on' : 'off'}
         aria-label={S.hotspots}
-        onFocus={() => setHold(true)}
+        onFocus={(e) => {
+          setHold(true);
+          const links = [...e.currentTarget.querySelectorAll('a')];
+          linkRef.current = links.findIndex((a) => a.contains(e.target));
+        }}
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHold(false);
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+          setHold(false);
+          linkRef.current = -1;
         }}
       >
         {spots.map((h) => {
@@ -548,21 +611,38 @@ export function SceneBlock(props: SceneBlockProps) {
       </button>
     ) : null;
 
+  const offered = !posterOnly && (!watch || watch.offer);
+  const busy = asked && !interactive && !failed;
   const startButton =
-    (!watch || watch.offer) && (waiting || (asked && state === 'loading')) ? (
+    offered && (waiting || failed || busy) ? (
       <button
         type="button"
         className="site-scene__button site-scene__button--start"
-        disabled={!waiting}
+        // A button that is really disabled would lose the keyboard
+        aria-disabled={busy || undefined}
+        onFocus={() => (onStartRef.current = true)}
+        onBlur={() => (onStartRef.current = false)}
         onClick={() => {
+          if (busy) return;
           askFor3d();
           setAsked(true);
+          setModelError(false);
+          setState('loading');
+          // Without a connection the browser would put its own error in the place of the page
+          if (failed && reason !== 'context-lost' && navigator.onLine && props.reload)
+            return props.reload();
           setWaiting(false);
+          setStarts((n) => n + 1);
         }}
       >
-        {S.start}
+        {failed ? S.again : S.start}
       </button>
     ) : null;
+  let news = '';
+  if (busy) news = S.loading;
+  // On pages of voxigon the note below says more
+  else if (failed && !(props.preview && modelError)) news = S.failed;
+  else if (interactive && reason === 'restored') news = S.shown;
 
   return (
     <div
@@ -592,7 +672,8 @@ export function SceneBlock(props: SceneBlockProps) {
           role="img"
           aria-label={scene.alt || S.scene}
           aria-describedby={interactive ? hintId : undefined}
-          tabIndex={interactive ? 0 : undefined}
+          // Who was here when the 3D went away stays here
+          tabIndex={interactive ? 0 : failed ? -1 : undefined}
           onKeyDown={onKeyDown}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -662,6 +743,11 @@ export function SceneBlock(props: SceneBlockProps) {
             </>
           )}
         </div>
+      )}
+      {offered && (
+        <p className="site-visually-hidden" aria-live="polite">
+          {news}
+        </p>
       )}
       {props.preview && modelError && (
         <p className="site-note" role="status">

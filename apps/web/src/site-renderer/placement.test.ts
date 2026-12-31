@@ -1,6 +1,6 @@
 import { createScene, createSection, type Scene, type Section } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
-import { placement, roomSides, storyLength } from './placement';
+import { placement, roomSides, storyLength, widePlace } from './placement';
 
 const scene = (preset: Scene['preset'], over: Partial<Scene> = {}): Scene => ({
   ...createScene(preset, 'Test'),
@@ -32,6 +32,32 @@ describe('place of the 3D', () => {
 
   it('is the same in the document for phones and desktops', () => {
     expect(at('product_turntable', 'split', 'backdrop')).toBe('backdrop');
+  });
+
+  it('is below the first text for an explainer that is no story, so that its steps can be seen', () => {
+    for (const desktop of ['banner', 'split', 'backdrop'] as const)
+      for (const mobile of ['banner', 'backdrop', 'poster'] as const)
+        expect([desktop, mobile, at('scroll_explainer', desktop, mobile)]).toEqual([
+          desktop,
+          mobile,
+          'after',
+        ]);
+  });
+
+  it('is where the desktop has it on wide screens, if only phones have it behind the text', () => {
+    const wide = (...[preset, desktop, mobile, on = sections({})]: Parameters<typeof at>) =>
+      widePlace(scene(preset, { display: { desktop, mobile: mobile ?? 'backdrop' } }), on);
+    expect(wide('product_turntable', 'split')).toBe('split');
+    expect(wide('product_turntable', 'banner')).toBe('top');
+    expect(wide('spatial_exhibit', 'split')).toBe('split');
+    expect(wide('spatial_exhibit', 'banner')).toBe('after');
+    // Both have it behind the text, or none
+    expect(wide('product_turntable', 'backdrop')).toBeUndefined();
+    expect(wide('product_turntable', 'split', 'banner')).toBeUndefined();
+    // These are drawn in one way everywhere
+    expect(wide('scroll_explainer', 'banner')).toBeUndefined();
+    expect(wide('scroll_explainer', 'story')).toBeUndefined();
+    expect(wide('product_turntable', 'split', 'backdrop', [])).toBeUndefined();
   });
 
   it('is above everything on a page without sections', () => {

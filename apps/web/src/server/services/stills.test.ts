@@ -2,7 +2,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createSection, type EditOp } from '@mirai/site-schema';
+import {
+  createSection,
+  localizeDocument,
+  sourceHash,
+  translatableFields,
+  type EditOp,
+} from '@mirai/site-schema';
 import { and, eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +28,7 @@ import type { OrgContext } from './context';
 import { orgObjectKeys } from './lifecycle';
 import { requestPublish } from './publications';
 import { createPublishHandler } from './publish-build';
+import { createShare, findShare, readSharedStill, sharedStills } from './shares';
 import { applyEdit, createSite, getDraft, listSiteCards } from './sites';
 import {
   draftStills,
@@ -340,6 +347,120 @@ describe('scenes with files', () => {
   });
 });
 
+/** Japanese as a second language, whose 3D stands before a color of its own */
+async function inJapanese(color: string, publish = true) {
+  const { document } = await getDraft(ctx, siteId);
+  const page = document.pages[0]!;
+  const own = [
+    ...translatableFields(document),
+    { key: `scene:${page.id}.background.color`, value: page.scene!.background.color, own: color },
+  ];
+  const entries = Object.fromEntries(
+    own.map((f) => [
+      f.key,
+      { v: 'own' in f ? f.own : f.value, s: 'approved' as const, h: sourceHash(f.value) },
+    ]),
+  );
+  await edit([
+    { op: 'update_meta', changes: { languages: [{ lang: 'ja', publish }] } },
+    { op: 'set_translations', lang: 'ja', entries },
+  ]);
+}
+const documentIn = async (lang: 'en' | 'ja') =>
+  localizeDocument((await getDraft(ctx, siteId)).document, lang);
+
+describe('a language with settings of its own for the 3D', () => {
+  it('gets its own pictures, and the others keep theirs', async () => {
+    const before = await rows();
+    await inJapanese('#f4f1ea');
+    const missing = await missingStills(ctx, siteId);
+    expect(missing.map((o) => [o.kind, o.scene.background.color])).toEqual([
+      ['wide', '#f4f1ea'],
+      ['phone', '#f4f1ea'],
+    ]);
+    const id = (await home()).scene!.id;
+    const shown = async (lang: 'en' | 'ja') => {
+      const { wide, phone } =
+        (await draftStills(ctx, siteId, await documentIn(lang))).get(id) ?? {};
+      return [wide, phone].map((s) => s?.url.split('/').pop());
+    };
+    const theirs = await shown('en');
+    expect([...theirs].sort()).toEqual(before.map((r) => r.id).sort());
+    // Nothing is better than the picture of another look
+    expect(await shown('ja')).toEqual([undefined, undefined]);
+    for (const order of missing) await save(ctx, order);
+    expect(await missingStills(ctx, siteId)).toEqual([]);
+    expect(await shown('en')).toEqual(theirs);
+    const own = await shown('ja');
+    expect(own.filter((x) => x && !theirs.includes(x))).toHaveLength(2);
+  });
+
+  it('gets them behind a shared link too', async () => {
+    await inJapanese('#f4f1ea');
+    const { url } = await createShare(ctx, siteId, { label: 'Both', emails: ['a@example.com'] });
+    const share = (await findShare(db, url.split('/').pop()!))!;
+    const shown = async (lang: 'en' | 'ja') =>
+      [...(await sharedStills(db, share, await documentIn(lang))).values()].flatMap((s) =>
+        [s.wide, s.phone].map((still) => still!.url.split('/').pop()!),
+      );
+    const theirs = await shown('en');
+    expect(theirs).toHaveLength(2);
+    expect(await shown('ja')).toEqual([]);
+    for (const order of await missingStills(ctx, siteId)) await save(ctx, order);
+    const own = await shown('ja');
+    expect(own.filter((id) => !theirs.includes(id))).toHaveLength(2);
+    // The link hands out the pictures of every language that it shows
+    for (const id of [...theirs, ...own])
+      expect((await readSharedStill(db, share, id)).contentType).toBe('image/webp');
+  });
+
+  it('shares the pictures of the others where it looks the same', async () => {
+    const { color } = (await home()).scene!.background;
+    await inJapanese(color);
+    expect(await missingStills(ctx, siteId)).toEqual([]);
+  });
+
+  it('is drawn before it goes public, after those that are public', async () => {
+    await inJapanese('#f4f1ea', false);
+    await turn(70);
+    const colors = (await missingStills(ctx, siteId)).map((o) => o.scene.background.color);
+    const { color } = (await home()).scene!.background;
+    expect(colors).toEqual([color, color, '#f4f1ea', '#f4f1ea']);
+  });
+
+  it('never stands in for the first language on the dashboard', async () => {
+    const scene = (await home()).scene!.id;
+    const card = async () => (await listSiteCards(ctx))[0]!;
+    const url = (await card()).stills.get(scene)!.wide!.url;
+    await inJapanese('#f4f1ea');
+    for (const order of await missingStills(ctx, siteId)) await save(ctx, order);
+    expect(await card()).toMatchObject({ stillsCurrent: true });
+    await turn(70);
+    // The newest picture is a Japanese one, and shows another look
+    const { stillsCurrent, stills } = await card();
+    expect([stillsCurrent, stills.get(scene)!.wide!.url]).toEqual([false, url]);
+  });
+
+  it('keeps a picture that it shares when the other language moves on', async () => {
+    const page = await home();
+    const paint = async (color: string) => {
+      const scene = { ...(await home()).scene!, background: { color } };
+      await edit([{ op: 'set_scene', pageId: page.id, scene }]);
+      const [wide] = await missingStills(ctx, siteId);
+      await save(ctx, wide!);
+    };
+    const shown = async () =>
+      (await draftStills(ctx, siteId, await documentIn('ja'))).get(page.scene!.id)!.wide;
+    await paint('#f4f1ea');
+    // The same look, so the picture of the English scene does for both
+    await inJapanese('#f4f1ea');
+    const shared = await shown();
+    expect(shared).toBeDefined();
+    for (const color of ['#111111', '#222222', '#333333', '#444444']) await paint(color);
+    expect(await shown()).toEqual(shared);
+  });
+});
+
 describe('published pages', () => {
   const BASE = 'sites.localhost';
   async function publish() {
@@ -376,6 +497,8 @@ describe('published pages', () => {
       });
     return { html: await (await get('/')).text(), get };
   }
+  const cardOf = (html: string) =>
+    /<meta property="og:image" content="[^"]*?(\/_m\/a\/[0-9a-f]{64}\.jpg)"/.exec(html)?.[1];
   const shown = (html: string) => [
     ...new Set(html.match(/\/_m\/a\/[0-9a-f]{64}\.(?:webp|jpg)/g) ?? []),
   ];
@@ -385,16 +508,35 @@ describe('published pages', () => {
     const own = await rows();
     const files = shown(html);
     for (const row of own) expect(files).toContain(`/_m/a/${row.sha256}.webp`);
-    const card = /<meta property="og:image" content="[^"]*?(\/_m\/a\/[0-9a-f]{64}\.jpg)"/.exec(
-      html,
-    );
-    const res = await get(card![1]!);
+    const res = await get(cardOf(html)!);
     expect(res.headers.get('content-type')).toBe('image/jpeg');
     expect(await sharp(Buffer.from(await res.arrayBuffer())).metadata()).toMatchObject({
       width: 1200,
       height: 630,
     });
     for (const file of files) expect((await get(file)).status, file).toBe(200);
+  });
+
+  it('show each language the pictures of its own 3D, also when they are shared', async () => {
+    await inJapanese('#f4f1ea');
+    const pages = async () => {
+      const { html, get } = await publish();
+      return [html, await (await get('/ja')).text()];
+    };
+    const [en, ja] = await pages();
+    const own = (await rows()).map((r) => `/_m/a/${r.sha256}.webp`);
+    expect(shown(en!)).toEqual(expect.arrayContaining([...own, cardOf(en!)]));
+    // None was drawn yet, and those of the English page show another background
+    expect(ja).toContain('--site-bg:#f4f1ea');
+    expect([shown(ja!), cardOf(ja!)]).toEqual([[], undefined]);
+
+    for (const order of await missingStills(ctx, siteId)) await save(ctx, order);
+    const [again, drawn] = await pages();
+    expect(shown(again!)).toEqual(shown(en!));
+    const theirs = shown(drawn!);
+    expect(theirs).toHaveLength(3);
+    expect(cardOf(drawn!)).toBeDefined();
+    expect(theirs.filter((file) => shown(en!).includes(file))).toEqual([]);
   });
 
   it('do without pictures that visitors may not see, and without damaged ones', async () => {

@@ -48,7 +48,7 @@ export function Editor({
   const scene = site.pages[0]?.scene;
   // The handles for the 3D are the first thing that appears when it opens
   useEffect(() => {
-    void import('@/app/app/[orgSlug]/sites/[siteId]/studio/scene/SceneTool');
+    import('@/app/app/[orgSlug]/sites/[siteId]/studio/scene/SceneTool').catch(() => {});
   }, []);
   return (
     <I18nProvider locale={lang} messages={texts}>

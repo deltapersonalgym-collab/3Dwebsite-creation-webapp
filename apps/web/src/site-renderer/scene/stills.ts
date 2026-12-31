@@ -72,15 +72,16 @@ function scaleOf(kind: StillKind, room: RoomSide | undefined) {
   return { unit: 900, rise: room === 'above' ? 1 / 3 : 2 / 3 };
 }
 
-export type Drawn = Pick<Page, 'sections'> & { scene: Scene };
+/** `led`: see placement(). */
+export type Drawn = Pick<Page, 'sections'> & { scene: Scene; led?: boolean };
 export type StillColors = Pick<Theme['colors'], 'primary' | 'surface' | 'text'>;
 
 /** What the two pictures cover. The areas they fill are listed in site.css. */
-export function stillFrames({ scene, sections }: Drawn): Record<StillKind, StillFrame> {
-  const place = placement(scene, sections);
+export function stillFrames({ scene, sections, led }: Drawn): Record<StillKind, StillFrame> {
+  const place = placement(scene, sections, led);
   const behind = place === 'backdrop' || place === 'story';
   const half = place === 'split' || (place === 'after' && scene.preset === 'scroll_explainer');
-  const rooms = roomSides(scene, sections);
+  const rooms = roomSides(scene, sections, led);
   /** Width and height in views */
   const frame = (kind: StillKind, across: number, down: number, aspect: number): StillFrame => {
     const { unit, rise } = scaleOf(kind, rooms[kind]);

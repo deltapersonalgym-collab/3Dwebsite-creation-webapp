@@ -47,6 +47,7 @@ export function AddPageForm({ onDone }: { onDone: () => void }) {
   const ready = !!title.trim() && !wrong;
   return (
     <form
+      method="post"
       className="vx-form"
       aria-label={t('panels.layers.addPage')}
       onSubmit={(e) => {

@@ -4,8 +4,6 @@ import {
   BASIC_SECTION_TYPES,
   catalogOf,
   createExtensionBlockSection,
-  createScene,
-  defaultLang,
   SECTION_VARIANTS,
   type ObjectCategory,
   type Section,
@@ -13,12 +11,11 @@ import {
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { fixedAt } from '@/components/fixed';
 import { useT } from '@/i18n/client';
-import { useLabels } from '@/i18n/labels';
-import * as sets from '@/templates/scenes';
 import { useActions } from '../actions';
 import { useDoc, useStudio } from '../context';
 import { Segmented } from '../controls';
 import { AssetGrid } from '../library';
+import { SETS, setFor } from '../scene-ops';
 import { Wireframe } from './wireframes';
 
 type Tab = 'section' | 'scene';
@@ -192,17 +189,6 @@ function Sections() {
   );
 }
 
-const SETS = [
-  'speaker',
-  'app',
-  'shop',
-  'exploded',
-  'room',
-  'architecture',
-  'sculpture',
-  'festival',
-] as const;
-type SetKey = (typeof SETS)[number];
 const CATEGORIES: ObjectCategory[] = ['shape', 'mockup', 'prop'];
 
 /** Pictures of the objects and sets. Drawn once by scripts/build-stills.ts with the real engine. */
@@ -210,27 +196,9 @@ export const stillUrl = (kind: 'objects' | 'sets', key: string) => `/studio/${ki
 
 function SceneParts() {
   const t = useT();
-  const labels = useLabels();
   const act = useActions();
   const { source, page } = useDoc();
   const scene = page.scene;
-  // The sets that explain or guide connect to the sections that are already there
-  const connect = (n: number) => {
-    const doc = source.pages.find((p) => p.id === page.id)!;
-    return doc.sections.slice(1, n + 1).map((x) => ({ sectionId: x.id, label: labels.section(x) }));
-  };
-  const build = (key: SetKey) => {
-    const say = sets.sayIn(defaultLang(source));
-    if (key === 'room') return sets.room(say, connect(3));
-    if (key !== 'exploded') return sets[key](say);
-    const to = connect(4);
-    const steps = createScene('scroll_explainer', page.title, defaultLang(source)).steps ?? [];
-    return sets.exploded(
-      say,
-      to.map((x) => x.sectionId),
-      [0, 1, 2, 3].map((i) => to[i]?.label ?? steps[i]?.caption ?? ''),
-    );
-  };
   const groups = (
     <>
       {CATEGORIES.map((c) => (
@@ -277,7 +245,11 @@ function SceneParts() {
       <ul className="vx-tiles">
         {SETS.map((key) => (
           <li key={key}>
-            <button type="button" className="vx-tile" onClick={() => act.applySet(build(key))}>
+            <button
+              type="button"
+              className="vx-tile"
+              onClick={() => act.applySet(setFor(source, page.id, key))}
+            >
               <span className="vx-tile__picture vx-tile__picture--set">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={stillUrl('sets', key)} alt="" loading="lazy" draggable={false} />

@@ -80,6 +80,7 @@ export function SupportThread({
         </div>
       ) : (
         <form
+          method="post"
           className="support__reply"
           onSubmit={async (e) => {
             e.preventDefault();

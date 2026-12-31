@@ -5,6 +5,7 @@ import {
   type Page as SitePageDef,
 } from '@mirai/site-schema';
 import { expect, test, type BrowserContext, type Cookie, type Page } from '@playwright/test';
+import { SITE_STRINGS } from '../src/site-renderer/strings';
 import { buildTestGlb } from '../test/glb';
 import { PNG_1x1 } from '../test/factories';
 import { Studio, write } from './studio';
@@ -218,8 +219,95 @@ test('3系統の演出を操作でき、文字・CTAが重ならず横にはみ�
   await expect(s).toHaveAttribute('data-rotate-rpm', '0');
   const spot = page.getByRole('link', { name: 'お問い合わせ' });
   await expectUsable(page, spot);
+  // The other one leads nowhere, and does not look as if it did
+  await expect(page.locator('span.site-scene__hotspot')).toHaveText('展示の見どころ');
+  await expect(page.locator('span.site-scene__hotspot')).toHaveCSS('border-top-width', '0px');
   await spot.click();
   await expect(page).toHaveURL(new RegExp(`${base}/r1$`));
+});
+
+test('the 3D stands where it was put, on computers and on phones', async ({
+  page,
+  context,
+}, testInfo) => {
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, 'Placement');
+  const narrow = testInfo.project.name === 'mobile-390';
+  // The kind, its places in the document, and where a computer and a phone have it from the heading
+  const cases = [
+    ['product_turntable', 'split', 'backdrop', 'beside', 'behind'],
+    ['product_turntable', 'banner', 'backdrop', 'above', 'behind'],
+    ['product_turntable', 'backdrop', 'banner', 'behind', 'above'],
+    ['spatial_exhibit', 'banner', 'backdrop', 'below', 'behind'],
+    ['scroll_explainer', 'backdrop', 'backdrop', 'below', 'below'],
+  ] as const;
+  const pages = cases.map(([kind, desktop, mobile], i) => ({
+    ...createPage({ title: `Place ${i + 1}`, slug: `place-${i + 1}`, kind: 'custom' }),
+    scene: { ...createScene(kind, `Place ${i + 1}`), display: { desktop, mobile } },
+  }));
+  await site.edit(pages.map((p) => ({ op: 'add_page', page: p })));
+  for (const [i, [kind, desktop, mobile, wide, phone]] of cases.entries()) {
+    await page.goto(`/preview/${fx.org.slug}/${site.siteId}/place-${i + 1}`);
+    await ready(page);
+    const s = (await sceneEl(page).locator('.site-scene__viewport').boundingBox())!;
+    const h = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    const place =
+      s.y + s.height <= h.y + 1
+        ? 'above'
+        : s.y >= h.y + h.height - 1
+          ? 'below'
+          : s.x >= h.x + h.width - 1
+            ? 'beside'
+            : 'behind';
+    expect([kind, desktop, mobile, place]).toEqual([kind, desktop, mobile, narrow ? phone : wide]);
+    await expectNoHorizontalOverflow(page);
+  }
+  // The last one explains: its words and buttons are there, and it goes on with the page
+  await expect(page.getByRole('button', { name: '次へ' })).toBeVisible();
+  const steps = page.locator('.site-scene__steps li');
+  await expect(steps).toHaveCount(3);
+  await steps.nth(2).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect(sceneEl(page)).toHaveAttribute('data-step', '2');
+});
+
+test('the studio makes a scene of a template explain, and moves it for computers and phones', async ({
+  page,
+  context,
+}) => {
+  await login(context);
+  const site = await SiteApi.create(page.request, fx.org.id, 'Template', { template: 'launch' });
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  await studio.device('PC');
+  const form = await studio.sceneForm();
+  const { number } = (await site.draft()).revision;
+  await form.getByLabel('PCでの置き方').selectOption({ label: '文章の横' });
+  await studio.revision(number + 1);
+  const home = (await site.draft()).document.pages[0] as unknown as SitePageDef;
+  expect(home.scene!.display).toEqual({ desktop: 'split', mobile: 'banner' });
+  const preview = page.getByTestId('preview');
+  await expect(preview.locator('.site-split')).toHaveCount(1);
+
+  await form.getByLabel('見せ方').selectOption({ label: 'スクロールで説明する' });
+  await studio.revision(number + 2);
+  await expect(preview.locator('.site-scene__steps li')).toHaveCount(3);
+  await expect(form.getByLabel('PCでの置き方').locator('option')).toHaveText([
+    '全幅で下に',
+    'スクロール中は固定',
+  ]);
+
+  // A room has only the points that somebody puts into it, and only those with an aim look like one can press them
+  await form.getByLabel('見せ方').selectOption({ label: '空間に並べる' });
+  await studio.revision(number + 3);
+  const spots = preview.locator('.site-scene__hotspot');
+  await expect(spots).toHaveCount(0);
+  await form.getByRole('button', { name: '注目点を追加' }).click();
+  await studio.revision(number + 4);
+  await expect(preview.locator('span.site-scene__hotspot')).toHaveCSS('border-top-width', '0px');
+  await form.getByRole('switch', { name: '押したときの行き先' }).click();
+  await studio.revision(number + 5);
+  await expect(preview.locator('a.site-scene__hotspot')).toHaveCSS('border-top-width', '1px');
+  await expect(spots).toHaveCount(1);
 });
 
 test('動きを減らす設定では静止表示になり、主要な操作は使える', async ({ page, context }) => {
@@ -242,6 +330,48 @@ test('動きを減らす設定では静止表示になり、主要な操作は�
   await ready(page);
   await page.getByRole('button', { name: '次へ' }).click();
   await expect(s).toHaveAttribute('data-step', '1');
+});
+
+test('the 3D comes back when the browser gives back the graphics context, or when somebody asks', async ({
+  page,
+  context,
+}) => {
+  await login(context);
+  const { base } = await sceneSite(page, '描画が失われたサイト');
+  await page.goto(`${base}/r1`);
+  await ready(page);
+  const s = sceneEl(page);
+  const S = SITE_STRINGS.ja.scene;
+  const stage = s.locator('.site-scene__stage');
+  const take = () =>
+    s.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const context = canvas.getContext('webgl2')!.getExtension('WEBGL_lose_context')!;
+      Object.assign(window, { giveBack: () => context.restoreContext() });
+      context.loseContext();
+    });
+  await stage.focus();
+  await take();
+  await expect(s).toHaveAttribute('data-scene-reason', 'context-lost');
+  await expect(s.locator('.site-scene__poster img')).toBeVisible();
+  await expect(s.locator('canvas')).toBeHidden();
+  await expect(s.getByText(S.failed)).toBeAttached();
+  await expect(stage).toBeFocused();
+  const again = s.getByRole('button', { name: S.again });
+  await expect(again).toBeVisible();
+
+  await page.evaluate(() => (window as unknown as { giveBack(): void }).giveBack());
+  await ready(page);
+  await expect(s.locator('canvas')).toBeVisible();
+  await expect(s.getByText(S.shown)).toBeAttached();
+  await expect(again).toHaveCount(0);
+  await expect(stage).toBeFocused();
+
+  // It does not have to come back: a new start takes a new context
+  await take();
+  await again.click();
+  await ready(page);
+  await expect(s.locator('canvas')).toHaveCount(1);
+  await expect(again).toHaveCount(0);
 });
 
 test('WebGL が使えない環境では代替画像・説明・CTAで閲覧できる', async ({ page, context }) => {

@@ -215,6 +215,7 @@ export function AiPanel() {
       {usage && <Limits usage={usage} onVerified={() => void loadUsage()} onError={setError} />}
 
       <form
+        method="post"
         className="vx-prompt"
         onSubmit={(e) => {
           e.preventDefault();
@@ -320,6 +321,7 @@ export function AiPanel() {
           )}
           {run.status === 'needs_input' && (
             <form
+              method="post"
               className="vx-form"
               onSubmit={(e) => {
                 e.preventDefault();

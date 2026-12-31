@@ -40,6 +40,7 @@ import {
   type Object3D,
   type Texture,
 } from 'three';
+import type { EarlyModels } from './ahead';
 import { assetKey } from './assets';
 import type { BuiltObject, SurfaceRole } from './catalog';
 import type { Shifts } from './compose';
@@ -157,9 +158,12 @@ export interface EngineCallbacks {
   onInfo?(info: EngineInfo): void;
   onHotspots?(positions: HotspotPosition[]): void;
   onModelError?(error: unknown): void;
-  /** Everything the first settings asked for has been loaded and drawn (or failed). */
+  /**
+   * Everything the first settings asked for has been loaded and drawn (or failed). Comes again when the
+   * browser has given back the graphics context that it took away.
+   */
   onReady?(): void;
-  /** The browser took the graphics context away and did not give it back. */
+  /** The browser took the graphics context away, and has not given it back so far. */
   onLost?(): void;
   /** A file of the scene could not be loaded, and something else stands in its place. */
   onMissing?(): void;
@@ -273,10 +277,12 @@ class Node {
 /** Lets the browser answer the reader before the next piece of work. */
 export const breath = () => new Promise<void>((ok) => setTimeout(ok));
 
+/** `early`: models that the page has asked for already. */
 export function createEngine(
   host: HTMLElement,
   initial: EngineSettings,
   callbacks: EngineCallbacks = {},
+  early?: EarlyModels,
 ): SceneEngine {
   let settings = initial;
   let disposed = false;
@@ -310,7 +316,7 @@ export function createEngine(
   const stage = new Stage(renderer, scene3, lighting.key);
   const turntable = new Group();
   scene3.add(turntable, stage.root, lighting.key, lighting.key.target);
-  const loader = new AssetLoader(renderer);
+  const loader = new AssetLoader(renderer, early);
 
   const main = new Node(settings.scene.id);
   turntable.add(main.root);
@@ -726,6 +732,8 @@ export function createEngine(
 
   let pending = 0;
   let ready = false;
+  /** The browser has taken the graphics context away. */
+  let lost = false;
   function begin() {
     pending++;
   }
@@ -735,7 +743,7 @@ export function createEngine(
     refit();
     emitInfo();
     kick();
-    if (pending === 0 && !ready) void prepare();
+    if (pending === 0 && !ready && !lost) void prepare();
   }
 
   let preparing = false;
@@ -748,7 +756,7 @@ export function createEngine(
     // What has been added meanwhile brings us back here
     if (disposed || pending > 0) return;
     requestAnimationFrame(() => {
-      if (disposed || ready) return;
+      if (disposed || ready || lost) return;
       ready = true;
       goal = viewAt(position);
       view = { ...goal };
@@ -774,7 +782,7 @@ export function createEngine(
       const compiled = renderer.compileAsync(scene3, camera);
       renderer.setRenderTarget(null);
       await compiled;
-      if (disposed) break;
+      if (disposed || lost) break;
     }
     behind?.dispose();
   }
@@ -866,8 +874,13 @@ export function createEngine(
     if (node.picture === key) return;
     node.picture = key;
     const still = async () => {
-      const { defaultPicture } = await import('./catalog/pictures');
-      return defaultPicture(catalogKey, settings.colors);
+      try {
+        const { defaultPicture } = await import('./catalog/pictures');
+        return defaultPicture(catalogKey, settings.colors);
+      } catch {
+        callbacks.onMissing?.();
+        return null;
+      }
     };
     const texture = url
       ? await loader.picture(url).catch(() => {
@@ -943,14 +956,12 @@ export function createEngine(
     } catch (err) {
       if (!current()) return;
       usingModel = false;
-      const { placeholder } = await import('./placeholder');
+      // That may be the very file that did not arrive
+      const shapes = await import('./placeholder').catch(() => null);
       if (!current()) return;
-      main.show(
-        normalize(placeholder(settings.scene.preset, settings.colors.primary, quality())),
-        source,
-        null,
-        false,
-      );
+      const { preset } = settings.scene;
+      const shape = shapes?.placeholder(preset, settings.colors.primary, quality());
+      main.show(shape ? normalize(shape) : null, source, null, false);
       callbacks.onModelError?.(err);
       callbacks.onMissing?.();
     } finally {
@@ -1044,6 +1055,8 @@ export function createEngine(
       node.root.scale.set(0.74, 0.8 / 0.42, 0.74);
       node.root.position.y = -1;
       scene3.add(node.root);
+    } catch {
+      callbacks.onMissing?.();
     } finally {
       done();
     }
@@ -1200,17 +1213,28 @@ export function createEngine(
   }
 
   let lostTimer: ReturnType<typeof setTimeout> | null = null;
+  function halt() {
+    if (raf) cancelAnimationFrame(raf);
+    if (resting) clearTimeout(resting);
+    if (idle) clearTimeout(idle);
+    if (lostTimer) clearTimeout(lostTimer);
+    raf = 0;
+    resting = idle = lostTimer = null;
+  }
   const onContextLost = (e: Event) => {
     e.preventDefault();
+    halt();
+    lost = true;
+    ready = false;
     lostTimer = setTimeout(() => callbacks.onLost?.(), 3000);
   };
   const onContextRestored = () => {
-    if (lostTimer) clearTimeout(lostTimer);
+    halt();
+    lost = preparing = false;
     lighting.reset();
     look = '';
+    // Like the first time: the shaders are compiled on the side, and then onReady tells of the picture
     applySettings();
-    dirty = true;
-    kick();
   };
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
@@ -1349,10 +1373,7 @@ export function createEngine(
     }),
     dispose() {
       disposed = true;
-      if (raf) cancelAnimationFrame(raf);
-      if (resting) clearTimeout(resting);
-      if (idle) clearTimeout(idle);
-      if (lostTimer) clearTimeout(lostTimer);
+      halt();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       main.clear();

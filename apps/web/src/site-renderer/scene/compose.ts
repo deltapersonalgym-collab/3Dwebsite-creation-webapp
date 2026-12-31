@@ -20,8 +20,8 @@ const ASIDE = 23;
 const ABOVE = 17;
 const lift = (side: RoomSide | undefined) => (side ? (side === 'above' ? ABOVE : -ABOVE) : 0);
 
-/** `sections` are the ones in front of the scene, in order. */
-export function composeShifts(scene: Scene, sections: Section[]): Shifts {
+/** `sections` are the ones in front of the scene, in order. `led`: see placement(). */
+export function composeShifts(scene: Scene, sections: Section[], led = false): Shifts {
   const behind = scene.display.desktop === 'backdrop' || scene.display.desktop === 'story';
   const aside = (s: Section | undefined): Shift => {
     const side = behind && s ? textSide(s) : 0;
@@ -30,7 +30,7 @@ export function composeShifts(scene: Scene, sections: Section[]): Shifts {
   const steps = scene.preset === 'scroll_explainer' ? (scene.steps ?? []) : [];
   const at = sections[0]?.style?.mobile?.valign ?? 'end';
   const up = at === 'end' ? ABOVE : at === 'start' ? -ABOVE : 0;
-  const rooms = roomSides(scene, sections);
+  const rooms = roomSides(scene, sections, led);
   return {
     wide: steps.length
       ? steps.map((step, i) => aside(sections.find((s) => s.id === step.sectionId) ?? sections[i]))

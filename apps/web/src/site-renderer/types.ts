@@ -9,6 +9,8 @@ export interface RenderContext {
   assetUrl: (ref: AssetRef) => string | null;
   /** 写真の幅違いの版（img の srcset）。公開版だけ。なければ null */
   assetSrcSet?: (ref: AssetRef) => string | null;
+  /** A smaller version of a picture, for an object of the 3D. Without one it gets that of assetUrl. */
+  textureUrl?: (ref: AssetRef) => string | null;
   /** Pictures of a scene, by its ID, for the moment before the 3D runs. */
   stills?: (sceneId: string) => Stills | null;
   /** ページIDからリンク先URLを作る */
@@ -49,6 +51,11 @@ export interface RenderContext {
   bare?: boolean;
   /** With `bare`: the first section fills the window all the same, so upright ones may arrange it anew. */
   whole?: boolean;
+  /**
+   * The page around the sections leads the steps of their 3D (SceneWatch.progress), which can therefore explain
+   * something behind a single section. No customer has such a page.
+   */
+  led?: boolean;
   /** The page around the sections has its title elsewhere: none of these headings is it. */
   part?: boolean;
   /** The page around it brings the typefaces: it shows many sites at once. */

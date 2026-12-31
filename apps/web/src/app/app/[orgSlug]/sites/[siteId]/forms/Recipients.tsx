@@ -100,6 +100,7 @@ export function Recipients({
           <p className="adm-muted">{t('content.forms.settings.full')}</p>
         ) : (
           <form
+            method="post"
             className="adm-stack"
             onSubmit={(e) => {
               e.preventDefault();

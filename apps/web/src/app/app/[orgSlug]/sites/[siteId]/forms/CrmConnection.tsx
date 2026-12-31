@@ -131,6 +131,7 @@ export function CrmConnection({ base, settings, onChange, reload }: Editing) {
       )}
       {(!current || changing) && (
         <form
+          method="post"
           className="adm-stack"
           onSubmit={(e) => {
             e.preventDefault();

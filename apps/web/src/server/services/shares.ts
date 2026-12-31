@@ -1,5 +1,11 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
+import {
+  collectAssetRefs,
+  localizeDocument,
+  migrateDocument,
+  siteLangs,
+  type SiteDocument,
+} from '@mirai/site-schema';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { UiLocale } from '@/i18n/locales';
@@ -12,6 +18,7 @@ import {
   previewShares,
   siteRevisions,
   sites,
+  type AssetVersion,
   type PreviewShare,
 } from '../db/schema';
 import { withSystem } from '../db/tenant';
@@ -19,7 +26,9 @@ import { AppError, notFound } from '../errors';
 import { refusal, rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
 import { shareCodeMail } from '../mail/members';
-import { storedFile } from '../stored-file';
+import { canClean, cleanKey, makeCleanCopy, makeTexture, textureKey } from '../publish/images';
+import { getStorage } from '../storage';
+import { storedFile, type StoredFile } from '../stored-file';
 import { nameText } from './accounts';
 import { recordAudit } from './audit';
 import {
@@ -421,12 +430,34 @@ export async function loadSharedDocument(
   });
 }
 
-/** 共有された版が参照している素材だけを返す */
+/**
+ * A picture for somebody outside the organization: like a visitor of the published site, they get the clean copy
+ * (publish/images.ts). It is made when somebody asks for it first, and kept next to the original.
+ */
+const cleanFile = (v: AssetVersion, texture: boolean): StoredFile => ({
+  contentType: v.contentType,
+  etag: `"${v.sha256}-${texture ? 'texture' : 'clean'}"`,
+  read: async () => {
+    const storage = getStorage();
+    const key = (texture ? textureKey : cleanKey)(v.storageKey);
+    const kept = await storage.get(key);
+    if (kept) return kept.body;
+    const original = await storage.get(v.storageKey);
+    const make = texture ? makeTexture : makeCleanCopy;
+    const body = original && (await make(original.body, v.contentType));
+    if (!body) throw notFound('素材');
+    await storage.put(key, body, v.contentType);
+    return body;
+  },
+});
+
+/** 共有された版が参照している素材だけを返す。`texture`: a picture for an object of the 3D */
 export async function readSharedAsset(
   db: Database,
   share: PreviewShare,
   assetId: string,
   version: number | undefined,
+  texture = false,
 ) {
   if (!isUuid(assetId)) throw notFound('素材');
   const { document } = await loadSharedDocument(db, share);
@@ -437,7 +468,8 @@ export async function readSharedAsset(
       .select()
       .from(assets)
       .where(and(eq(assets.id, assetId), eq(assets.orgId, share.orgId), isNull(assets.deletedAt)));
-    if (!a) return null;
+    // Nothing else has a place on a page. A video, for one, can tell where it was taken
+    if (!a || !['image', 'model'].includes(a.kind)) return null;
     // 共有された版が参照している版だけ（固定がなければ現在の版）
     const allowed = new Set(uses.map((u) => u.version ?? a.currentVersion));
     const wanted = version ?? a.currentVersion;
@@ -455,10 +487,13 @@ export async function readSharedAsset(
     return row ?? null;
   });
   if (!v) throw notFound('素材');
-  return { version: v, file: storedFile(v, v.contentType, '素材') };
+  const file = canClean(v.contentType)
+    ? cleanFile(v, texture)
+    : storedFile(v, v.contentType, '素材');
+  return { version: v, file };
 }
 
-/** Pictures of the 3D in a shared document. The page shows them until the 3D runs */
+/** Pictures of the 3D in a shared document, in the language that is shown. The page has them until the 3D runs */
 const stillsFor = (db: Database, share: PreviewShare, document: SiteDocument) =>
   withSystem(db, async (tx): Promise<FoundStills> => {
     const lookup = await assetLookup(tx, share.orgId, document);
@@ -469,11 +504,13 @@ export async function sharedStills(db: Database, share: PreviewShare, document: 
   return shownStills(await stillsFor(db, share, document), `/api/v1/share/${share.token}`);
 }
 
-/** Only pictures that the shared document needs, like its files */
+/** Only pictures that the shared document needs in one of its languages, like its files */
 export async function readSharedStill(db: Database, share: PreviewShare, id: string) {
   const { document } = await loadSharedDocument(db, share);
-  const found = [...(await stillsFor(db, share, document)).values()];
-  const still = found.flatMap((s) => [s.wide, s.phone]).find((s) => s?.id === id);
-  if (!still) throw notFound('画像');
-  return storedFile(still, 'image/webp', '画像');
+  for (const lang of siteLangs(document)) {
+    const found = [...(await stillsFor(db, share, localizeDocument(document, lang))).values()];
+    const still = found.flatMap((s) => [s.wide, s.phone]).find((s) => s?.id === id);
+    if (still) return storedFile(still, 'image/webp', '画像');
+  }
+  throw notFound('画像');
 }
