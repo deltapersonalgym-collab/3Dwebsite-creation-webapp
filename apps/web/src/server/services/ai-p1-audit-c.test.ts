@@ -2125,14 +2125,19 @@ describe('Round 15: a thing in a section, a description of a text, and the link 
     {
       name: 'the link goes to the new button, and the old one keeps its own',
       body: {
-        instruction: 'Add a button to the hero and make it link to the contact page',
+        instruction: 'Add a button to the hero and make it link to the product page',
         scope: [on],
       },
       wrong: out(
-        [update(HERO, { primaryCta: cta('資料を請求'), secondaryCta: cta('相談する') })],
+        [
+          update(HERO, {
+            primaryCta: cta('資料を請求', PROD),
+            secondaryCta: cta('相談する', PROD),
+          }),
+        ],
         on,
       ),
-      right: out([update(HERO, { secondaryCta: cta('相談する') })], on),
+      right: out([update(HERO, { secondaryCta: cta('相談する', PROD) })], on),
       delta: [P(HERO, 'props.secondaryCta')],
     },
   ]);
