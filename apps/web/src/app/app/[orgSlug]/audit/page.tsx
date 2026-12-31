@@ -6,7 +6,7 @@ import { can } from '@/server/authz';
 import { loadEntitlements, missingFeature } from '@/server/billing/entitlements';
 import { AppError } from '@/server/errors';
 import { localizeError } from '@/server/i18n-errors';
-import { pageOrg } from '@/server/page-auth';
+import { orReason, pageOrg } from '@/server/page-auth';
 import { listAuditEvents } from '@/server/services/audit-log';
 import { inOrg } from '@/server/services/context';
 import { listMembers } from '@/server/services/members';
@@ -24,11 +24,7 @@ export default async function AuditPage({ params }: { params: Promise<{ orgSlug:
   const { t, locale } = await getT(user);
   if (!can(my.role, 'audit.view')) notFound();
   const [first, sites, { members }, entitlements] = await Promise.all([
-    // Not in the plan, or the contract has ended: the page says so
-    listAuditEvents(ctx, {}).catch((e: unknown) => {
-      if (e instanceof AppError && e.status === 402) return e;
-      throw e;
-    }),
+    orReason(listAuditEvents(ctx, {})),
     listSites(ctx),
     listMembers(ctx),
     inOrg(ctx, (tx) => loadEntitlements(tx, ctx.orgId)),

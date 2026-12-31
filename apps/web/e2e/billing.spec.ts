@@ -467,11 +467,37 @@ test.describe.serial('契約・請求（R09）', () => {
     expect(blocked.status()).toBe(402);
     expect((await blocked.json()).error.code).toBe('payment_required');
     expect((await visit(browser, publicUrl)).status).toBe(200);
+    // 「サイトを作成」の画面は、見本の代わりに理由と行き先を示す
+    await page.goto(`/app/${owner.org.slug}/new`);
+    const reason = page.getByTestId('new-site-blocked');
+    await expect(reason).toContainText('お支払いを確認できないため、公開・AI・追加を止めています');
+    await expectNoHorizontalOverflow(page);
 
-    await page.goto(`/app/${owner.org.slug}/billing`);
+    await reason.getByRole('link', { name: '契約・請求を開く' }).click();
     await expect(state(page)).toHaveText('利用を制限中（未払い）');
     await expect(page.getByTestId('contract-banner')).toContainText('公開・AI・追加を止めています');
     await snap(page, 'm08-billing-restricted', { fullPage: true });
+    // 未払いの間も解約を予約でき、契約が終わる日を示し、取り消せる
+    const cancel = page.getByRole('button', { name: '期間の終わりで解約する' });
+    await cancel.click();
+    const dialog = page.getByRole('dialog', { name: '解約の予約' });
+    await expect(dialog).toContainText('お支払いの済んでいない請求は残ります');
+    await dialog.getByRole('button', { name: '解約を予約する' }).click();
+    const { periodEnd } = (await overview(req, owner.org.id)).account;
+    const endDay = new Date(periodEnd!).toLocaleDateString('ja-JP', {
+      dateStyle: 'long',
+      timeZone: 'Asia/Tokyo',
+    });
+    await expect(page.locator('main')).toContainText(
+      `${endDay}に契約が終わります。解約の予約はいつでも取り消せます`,
+    );
+    await expect(state(page)).toHaveText('利用を制限中（未払い）');
+    await expect(cancel).toHaveCount(0);
+    await page.getByRole('button', { name: '解約の予約を取り消す' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: '解約の予約を取り消しました' }),
+    ).toBeVisible();
+    await expect(cancel).toBeVisible();
     // 新しいカードでも支払えないとき：戻った画面で分かる
     await page.getByRole('button', { name: '支払い方法を更新する' }).click();
     await page.waitForURL((u) => u.href.startsWith(`${FAKE_STRIPE_URL}/portal/`));
@@ -515,6 +541,10 @@ test.describe.serial('契約・請求（R09）', () => {
     await fake('advance', { subscription: ids.subscription });
     const stale = await overview(req, owner.org.id);
     expect(stale.invoices).toHaveLength(before.invoices.length);
+    // ダッシュボードでの一部の返金の通知も届かない
+    const { charges } = await expectNoDoubleCharge(ids.customer);
+    await fake('drop', { count: 1 });
+    await fake('refund', { invoice: charges[0]!.invoice, amount: 543 });
 
     const op = await account(playwright, baseURL!, `運営 ${rand()}`);
     expect(adminCli(['operator', 'grant', op.email])).toContain('運営者');
@@ -531,6 +561,7 @@ test.describe.serial('契約・請求（R09）', () => {
       await expect(ops.getByTestId('ops-customer-state')).toHaveText('契約中');
       await ops.getByRole('button', { name: '決済サービスと照合する' }).click();
       await expect(ops.getByRole('status')).toContainText('決済サービスの状態に合わせました');
+      await expect(ops.locator('main')).toContainText('543 JPY');
       await snap(ops, 'm08-ops-customer', { fullPage: true });
     } finally {
       await ctx.close();
@@ -542,6 +573,8 @@ test.describe.serial('契約・請求（R09）', () => {
     );
     await expectInvoicesMatch(owner.org.id, ids.customer);
     await expectNoDoubleCharge(ids.customer);
+    await page.goto(`/app/${owner.org.slug}/billing`);
+    await expect(page.locator('main')).toContainText('（返金¥543）');
     // 照合の操作は監査履歴に残る
     const audit = await withE2eDb(
       async (c) =>
@@ -668,9 +701,22 @@ test.describe.serial('契約・請求（R09）', () => {
     );
     await snap(page, 'm08-billing-ended', { fullPage: true });
 
-    // 保持期間内に再び申し込めば、公開サイトもそのまま戻る
+    // 申し込めるのは、今の利用量が収まるプランだけ。小さいプランには、超えている項目と、先に申し込むプランを示す
     await page.getByRole('radio', { name: '月払い' }).check();
-    await page.getByRole('button', { name: 'Personalを申し込む' }).click();
+    const personal = page.getByTestId('plan-personal');
+    await expect(personal.getByRole('button', { name: 'Personalを申し込む' })).toBeDisabled();
+    await expect(personal).toContainText(/今の利用量が上限を超えています：サイト\d+件（上限3件）/);
+    await expect(page.locator('main')).toContainText(
+      '先にTeamを申し込めば、サイトや素材を減らしてからPersonalに変更できます',
+    );
+    const small = await req.post(`/api/v1/orgs/${owner.org.id}/billing/checkout`, {
+      data: { plan: 'personal', interval: 'month' },
+    });
+    expect(small.status()).toBe(409);
+    expect((await small.json()).error.code).toBe('over_plan_limits');
+
+    // 保持期間内に再び申し込めば、公開サイトもそのまま戻る
+    await page.getByRole('button', { name: 'Teamを申し込む' }).click();
     await page.waitForURL(/\/checkout\/cs_test_/);
     await page.getByRole('button', { name: '支払う（有効なテストカード）' }).click();
     await page.waitForURL(new RegExp(`/app/${owner.org.slug}/billing`));
@@ -683,7 +729,7 @@ test.describe.serial('契約・請求（R09）', () => {
     ids = await stripeIds(owner.org.id);
     await expectNoDoubleCharge(ids.customer);
     await expectInvoicesMatch(owner.org.id, ids.customer);
-    await waitState(req, owner.org.id, 'active', 'personal');
+    await waitState(req, owner.org.id, 'active', 'team');
   });
 
   test('Free への移行：サイトを1件にして解約すると、公開したまま続き「Made with voxigon」を表示する', async ({

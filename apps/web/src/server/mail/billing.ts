@@ -137,11 +137,17 @@ export const BILLING_MAILS = {
     }),
   }),
 
-  'billing.cancel_scheduled': define<{ endsAt: Date | null; days: number; free: boolean }>({
+  'billing.cancel_scheduled': define<{
+    endsAt: Date | null;
+    /** A payment is open, so the plan may be paused before that date */
+    unpaid: boolean;
+    days: number;
+    free: boolean;
+  }>({
     ja: (m) => ({
       subject: '解約を受け付けました',
       lines: [
-        `「${m.org}」の解約を受け付けました。${m.date(m.endsAt)}まで今のプランで利用できます。`,
+        `「${m.org}」の解約を受け付けました。${m.date(m.endsAt)}${m.unpaid ? 'に契約が終わります。' : 'まで今のプランで利用できます。'}`,
         ...(m.free
           ? [
               '契約が終わるとFreeプランに移ります。サイトは公開したままで、ページに「Made with voxigon」と表示します。',
@@ -150,13 +156,14 @@ export const BILLING_MAILS = {
           : [
               `契約が終わると公開サイトの表示を止め、管理画面は閲覧のみになります。データは${m.days}日間保持し、その後に削除します。`,
             ]),
+        m.unpaid && '解約しても、お支払いの済んでいない請求は残ります。',
         `期間内なら「契約・請求」から解約を取り消せます：${m.url}`,
       ],
     }),
     en: (m) => ({
       subject: 'Your cancellation is scheduled',
       lines: [
-        `“${m.org}” is set to end on ${m.date(m.endsAt)}. Until then you can use the current plan.`,
+        `“${m.org}” is set to end on ${m.date(m.endsAt)}.${m.unpaid ? '' : ' Until then you can use the current plan.'}`,
         ...(m.free
           ? [
               'After that it moves to the Free plan. Your site stays online and its pages show “Made with voxigon”.',
@@ -165,13 +172,14 @@ export const BILLING_MAILS = {
           : [
               `After that, published sites go offline and the dashboard becomes read-only. Your data is kept for ${m.days} days and then deleted.`,
             ]),
+        m.unpaid && 'The unpaid invoice remains due after the cancellation.',
         `You can withdraw the cancellation until then in Plan & billing: ${m.url}`,
       ],
     }),
     ko: (m) => ({
       subject: '해지를 접수했습니다',
       lines: [
-        `“${m.org}”의 해지를 접수했습니다. ${m.date(m.endsAt)}까지 현재 요금제를 사용할 수 있습니다.`,
+        `“${m.org}”의 해지를 접수했습니다. ${m.date(m.endsAt)}${m.unpaid ? '에 계약이 종료됩니다.' : '까지 현재 요금제를 사용할 수 있습니다.'}`,
         ...(m.free
           ? [
               '계약이 끝나면 Free 요금제로 바뀝니다. 사이트는 계속 공개되며 페이지에 “Made with voxigon”이 표시됩니다.',
@@ -180,6 +188,7 @@ export const BILLING_MAILS = {
           : [
               `계약이 끝나면 공개 사이트의 표시를 중지하고 관리 화면은 보기만 가능해집니다. 데이터는 ${m.days}일간 보관한 뒤 삭제합니다.`,
             ]),
+        m.unpaid && '해지해도 결제되지 않은 청구 금액은 남습니다.',
         `그 전까지 “요금제·결제”에서 해지를 취소할 수 있습니다: ${m.url}`,
       ],
     }),
@@ -236,12 +245,17 @@ export const BILLING_MAILS = {
     }),
   }),
 
-  'billing.payment_recovered': define<{ restarted: boolean }>({
+  'billing.payment_recovered': define<{
+    restarted: boolean;
+    /** Set if the contract was canceled while the payment was open */
+    endsAt: Date | null;
+  }>({
     ja: (m) => ({
       subject: 'お支払いを確認しました',
       lines: [
         `「${m.org}」のお支払いを確認しました。`,
         m.restarted && `止めていた公開・${m.ai ? 'AI・' : ''}追加を再開しました。`,
+        m.endsAt && `解約の予約はそのままです。${m.date(m.endsAt)}に契約が終わります。`,
         `契約・請求：${m.url}`,
       ],
     }),
@@ -251,6 +265,7 @@ export const BILLING_MAILS = {
         `The payment for “${m.org}” is confirmed.`,
         m.restarted &&
           `${m.ai ? 'Publishing, AI' : 'Publishing'} and additions are available again.`,
+        m.endsAt && `Your cancellation stays in place. The contract ends on ${m.date(m.endsAt)}.`,
         `Plan & billing: ${m.url}`,
       ],
     }),
@@ -259,19 +274,27 @@ export const BILLING_MAILS = {
       lines: [
         `“${m.org}”의 결제를 확인했습니다.`,
         m.restarted && `중지했던 공개·${m.ai ? 'AI·' : ''}추가를 다시 사용할 수 있습니다.`,
+        m.endsAt && `해지 예약은 그대로입니다. ${m.date(m.endsAt)}에 계약이 종료됩니다.`,
         `요금제·결제: ${m.url}`,
       ],
     }),
   }),
 
-  'billing.contract_ended': define<{ purgeAfter: Date | null; over: string | null }>({
+  /** inquiry: where to ask for an individual contract, if no plan on sale holds the usage */
+  'billing.contract_ended': define<{
+    purgeAfter: Date | null;
+    over: string | null;
+    inquiry: string | null;
+  }>({
     ja: (m) => ({
       subject: '契約が終了しました',
       lines: [
         `「${m.org}」の契約が終了しました。公開サイトの表示を止め、管理画面は閲覧のみになりました。`,
         m.over && `利用量がFreeの上限を超えていたため、Freeプランに移れませんでした：${m.over}`,
         `データ（サイト・フォームの受信・素材）は${m.date(m.purgeAfter)}まで保持し、その後に削除します。`,
-        `それまでにもう一度申し込むと、そのまま再開できます：${m.url}`,
+        m.inquiry
+          ? `今の利用量は、申し込めるプランの上限を超えています。続けて使うには、Enterpriseについてご相談ください：${m.inquiry}`
+          : `それまでに、今の利用量が収まるプランを申し込むと、そのまま再開できます：${m.url}`,
       ],
     }),
     en: (m) => ({
@@ -280,7 +303,9 @@ export const BILLING_MAILS = {
         `The contract of “${m.org}” has ended. Published sites are offline and the dashboard is read-only.`,
         m.over && `The move to the Free plan was not possible because of your usage: ${m.over}`,
         `Your data (sites, form submissions, assets) is kept until ${m.date(m.purgeAfter)} and then deleted.`,
-        `Subscribe again before then and everything continues as it was: ${m.url}`,
+        m.inquiry
+          ? `Your current usage exceeds every plan you can subscribe to. To continue, ask us about Enterprise: ${m.inquiry}`
+          : `Subscribe before then to a plan that covers your current usage, and everything continues as it was: ${m.url}`,
       ],
     }),
     ko: (m) => ({
@@ -289,7 +314,9 @@ export const BILLING_MAILS = {
         `“${m.org}”의 계약이 종료되었습니다. 공개 사이트의 표시를 중지했고 관리 화면은 보기만 가능합니다.`,
         m.over && `이용량이 Free 한도를 넘어 Free 요금제로 옮기지 못했습니다: ${m.over}`,
         `데이터(사이트·폼 접수 내용·소재)는 ${m.date(m.purgeAfter)}까지 보관한 뒤 삭제합니다.`,
-        `그 전에 다시 신청하면 그대로 이어서 사용할 수 있습니다: ${m.url}`,
+        m.inquiry
+          ? `현재 이용량이 신청할 수 있는 요금제의 한도를 모두 넘습니다. 계속 사용하려면 Enterprise에 대해 상담해 주세요: ${m.inquiry}`
+          : `그 전에 현재 이용량에 맞는 요금제를 신청하면 그대로 이어서 사용할 수 있습니다: ${m.url}`,
       ],
     }),
   }),
@@ -381,26 +408,32 @@ export const BILLING_MAILS = {
     }),
   }),
 
-  'billing.purge_reminder': define<{ purgeAfter: Date | null }>({
+  'billing.purge_reminder': define<{ purgeAfter: Date | null; inquiry: string | null }>({
     ja: (m) => ({
       subject: 'データの削除まであと7日です',
       lines: [
         `「${m.org}」は契約が終了しています。${m.date(m.purgeAfter)}にサイト・フォームの受信・素材を削除します。`,
-        `必要なデータは期限までに書き出すか、もう一度申し込んでください：${m.url}`,
+        m.inquiry
+          ? `必要なデータは期限までに書き出してください。続けて使うには、Enterpriseについてご相談ください：${m.inquiry}`
+          : `必要なデータは期限までに書き出すか、今の利用量が収まるプランを申し込んでください：${m.url}`,
       ],
     }),
     en: (m) => ({
       subject: 'Your data will be deleted in 7 days',
       lines: [
         `The contract of “${m.org}” has ended. Its sites, form submissions and assets will be deleted on ${m.date(m.purgeAfter)}.`,
-        `Export what you need before then, or subscribe again: ${m.url}`,
+        m.inquiry
+          ? `Export what you need before then. To continue, ask us about Enterprise: ${m.inquiry}`
+          : `Export what you need before then, or subscribe to a plan that covers your current usage: ${m.url}`,
       ],
     }),
     ko: (m) => ({
       subject: '7일 후 데이터가 삭제됩니다',
       lines: [
         `“${m.org}”의 계약은 종료되었습니다. ${m.date(m.purgeAfter)}에 사이트·폼 접수 내용·소재를 삭제합니다.`,
-        `필요한 데이터는 그 전에 내보내거나 다시 신청해 주세요: ${m.url}`,
+        m.inquiry
+          ? `필요한 데이터는 그 전에 내보내 주세요. 계속 사용하려면 Enterprise에 대해 상담해 주세요: ${m.inquiry}`
+          : `필요한 데이터는 그 전에 내보내거나 현재 이용량에 맞는 요금제를 신청해 주세요: ${m.url}`,
       ],
     }),
   }),

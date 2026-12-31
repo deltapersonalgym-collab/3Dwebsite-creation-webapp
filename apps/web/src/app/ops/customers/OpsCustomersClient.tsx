@@ -89,6 +89,7 @@ interface Detail {
 interface ReconcileResult {
   checked: number;
   mismatched: { orgId: string | null; changed: string[] }[];
+  double: { subscriptions: string[] }[];
   failed: { orgId: string; error: string }[];
 }
 
@@ -150,6 +151,10 @@ function CustomerDetail({ orgId, ai }: { orgId: string; ai: boolean }) {
       });
       const changed = r.mismatched[0]?.changed ?? [];
       if (r.failed.length) setError(`照合に失敗しました：${r.failed[0]!.error}`);
+      else if (r.double.length)
+        setError(
+          `個別の契約のほかに、決済サービスの契約が続いています（${r.double[0]!.subscriptions.join('、')}）。更新のたびに請求が起きるため、どちらかを終えてください（docs/OPERATIONS.md 13章）`,
+        );
       else
         setResult(
           changed.length

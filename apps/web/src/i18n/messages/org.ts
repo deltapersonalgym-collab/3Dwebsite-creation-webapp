@@ -197,6 +197,9 @@ export const org = defineMessages({
           '{date}に契約が終わります。それまではこれまでどおり使えます。解約の予約はいつでも取り消せます。',
         cancelingFree:
           '{date}に有料の契約が終わり、Freeプランに移ります。サイトは公開したままです。解約の予約はいつでも取り消せます。',
+        /** While a payment is open: a second paragraph, below the one about the payment */
+        cancelingUnpaid: '{date}に契約が終わります。解約の予約はいつでも取り消せます。',
+        scheduledUnpaid: '{date}に{plan}に変わります。',
         pastDue:
           'お支払いを確認できませんでした。{date}までに支払い方法を更新してください。更新すると、最新の請求を新しい支払い方法ですぐに支払います。期限を過ぎると、公開・AI・追加を止めます（公開中のサイトはそのまま表示されます）。',
         restricted:
@@ -204,7 +207,7 @@ export const org = defineMessages({
         purged:
           '契約が終了し、保持期間を過ぎたため、サイト・素材を削除しました。続けて使うには新しい組織を作成してください。',
         ended:
-          '{endedAt}に契約が終了しました。公開していたサイトは「このサイトは公開を終了しました」と表示しています。管理画面は閲覧のみです。{purgeAfter}にサイト・素材を削除します。それまでに再び申し込めば、そのまま元に戻ります。',
+          '{endedAt}に契約が終了しました。公開していたサイトは「このサイトは公開を終了しました」と表示しています。管理画面は閲覧のみです。{purgeAfter}にサイト・素材を削除します。それまでに、今の利用量が収まるプランを申し込めば、そのまま元に戻ります。',
       },
       checkoutCanceled: 'お申し込みを中断しました。料金は請求されていません。',
       checkoutComplete: 'お申し込みが完了しました。ありがとうございます。',
@@ -241,6 +244,8 @@ export const org = defineMessages({
       cancel: {
         title: '解約の予約',
         until: '{date}まで今のプランのまま使えます。予約は、その日まで取り消せます。',
+        untilUnpaid:
+          '{date}に契約が終わります。予約は、その日まで取り消せます。解約しても、お支払いの済んでいない請求は残ります。',
         dropsChange: 'プランの変更の予約は取り消します。',
         after: '契約が終わった後',
         free: 'Freeプランで続ける',
@@ -256,12 +261,15 @@ export const org = defineMessages({
         saved: '契約が終わった後の扱いを変えました。',
       },
       cancelScheduled: '解約を予約しました。{date}まではこれまでどおり使えます。',
+      cancelScheduledUnpaid: '解約を予約しました。{date}に契約が終わります。',
       cancelWithdrawn: '解約の予約を取り消しました。',
       continueFree: 'Freeプランで続ける',
       continueFreeNote:
         '有料のプランを申し込まずに、Freeプランで続けることもできます。公開していたサイトは元に戻り、ページに「Made with voxigon」と表示します。',
       continueFreeBlocked:
         '今の利用量がFreeの上限を超えているため、続けるには有料のプランの申し込みが必要です：{items}',
+      continueFreeMembers:
+        'メンバーを減らすと、有料のプランを申し込まずに、Freeプランで続けることもできます：{items}',
       continuedFree: 'Freeプランに移りました。公開していたサイトは元に戻りました。',
       confirming: 'お申し込みの状態を確認しています…',
       checkingPayment: 'お支払いの状態を確認しています…',
@@ -304,6 +312,12 @@ export const org = defineMessages({
         notIncluded: '使えません',
       },
       overLimits: '今の利用量が上限を超えています：{items}',
+      /** {lower}: the plans on sale that are too small. After the end of a contract sites and assets are read-only */
+      endedOver:
+        '契約が終わっている間に減らせるのは、メンバーだけです。先に{plan}を申し込めば、サイトや素材を減らしてから{lower}に変更できます。',
+      endedMembers: 'メンバーを減らすと、{plan}を申し込めます。',
+      noPlanFits:
+        '今の利用量は、申し込めるプランの上限を超えています。上限を個別に決められるEnterpriseについて、ご相談ください。',
       over: {
         sites: 'サイト{used}件（上限{max}件）',
         customDomains: '独自ドメイン{used}件（上限{max}件）',
@@ -770,6 +784,8 @@ export const org = defineMessages({
           'Your plan ends on {date}. Until then you can keep using it as usual. You can undo the cancellation at any time.',
         cancelingFree:
           'Your paid plan ends on {date} and you move to the Free plan. Your site stays online. You can undo the cancellation at any time.',
+        cancelingUnpaid: 'Your plan ends on {date}. You can undo the cancellation at any time.',
+        scheduledUnpaid: 'Your plan changes to {plan} on {date}.',
         pastDue:
           'We could not confirm your payment. Please update your payment method by {date}: the latest invoice is then charged to it right away. After that date, publishing, AI and adding new items will be paused (published sites stay online).',
         restricted:
@@ -777,7 +793,7 @@ export const org = defineMessages({
         purged:
           'Your plan ended and the retention period has passed, so sites and assets were deleted. To keep using the service, create a new organization.',
         ended:
-          'Your plan ended on {endedAt}. Sites that were published now show “This site is no longer published”. The dashboard is read-only. Sites and assets will be deleted on {purgeAfter}. If you subscribe again before then, everything is restored as it was.',
+          'Your plan ended on {endedAt}. Sites that were published now show “This site is no longer published”. The dashboard is read-only. Sites and assets will be deleted on {purgeAfter}. If you subscribe before then to a plan that covers your current usage, everything is restored as it was.',
       },
       checkoutCanceled: 'Checkout was canceled. You have not been charged.',
       checkoutComplete: 'Your subscription is complete. Thank you!',
@@ -814,6 +830,8 @@ export const org = defineMessages({
         title: 'Schedule a cancellation',
         until:
           'You keep the current plan until {date} and can undo the cancellation until that day.',
+        untilUnpaid:
+          'Your plan ends on {date}, and you can undo the cancellation until that day. The unpaid invoice remains due after the cancellation.',
         dropsChange: 'The scheduled plan change will be withdrawn.',
         after: 'After the plan ends',
         free: 'Continue on the Free plan',
@@ -831,12 +849,15 @@ export const org = defineMessages({
       },
       cancelScheduled:
         'Cancellation scheduled. You can keep using the service as usual until {date}.',
+      cancelScheduledUnpaid: 'Cancellation scheduled. Your plan ends on {date}.',
       cancelWithdrawn: 'Cancellation undone.',
       continueFree: 'Continue on the Free plan',
       continueFreeNote:
         'You can also continue on the Free plan without subscribing. Your published site comes back online and its pages show “Made with voxigon”.',
       continueFreeBlocked:
         'Your usage exceeds the Free limits, so you need a paid plan to continue: {items}',
+      continueFreeMembers:
+        'If you remove members, you can also continue on the Free plan without subscribing: {items}',
       continuedFree: 'You are now on the Free plan. Your published site is back online.',
       confirming: 'Checking the status of your subscription…',
       checkingPayment: 'Checking your payment…',
@@ -878,6 +899,11 @@ export const org = defineMessages({
         notIncluded: 'Not included',
       },
       overLimits: 'Current usage exceeds the limits: {items}',
+      endedOver:
+        'Now that your plan has ended, you can only remove members. Subscribe to {plan} first. Then you can reduce sites and assets and change to {lower}.',
+      endedMembers: 'If you remove members, you can subscribe to {plan}.',
+      noPlanFits:
+        'Your current usage exceeds every plan you can subscribe to here. Ask us about Enterprise, where we agree on the limits with you.',
       over: {
         sites: 'Sites: {used} (limit {max})',
         customDomains: 'Custom domains: {used} (limit {max})',
@@ -1338,6 +1364,8 @@ export const org = defineMessages({
           '{date}에 계약이 종료됩니다. 그때까지는 지금처럼 사용할 수 있습니다. 해지 예약은 언제든지 취소할 수 있습니다.',
         cancelingFree:
           '{date}에 유료 계약이 끝나고 Free 요금제로 바뀝니다. 사이트는 계속 공개됩니다. 해지 예약은 언제든지 취소할 수 있습니다.',
+        cancelingUnpaid: '{date}에 계약이 종료됩니다. 해지 예약은 언제든지 취소할 수 있습니다.',
+        scheduledUnpaid: '{date}에 {plan}(으)로 바뀝니다.',
         pastDue:
           '결제를 확인하지 못했습니다. {date}까지 결제 수단을 업데이트해 주세요. 업데이트하면 최신 청구 금액이 새 결제 수단으로 바로 결제됩니다. 기한이 지나면 공개·AI·추가 기능이 중지됩니다(공개 중인 사이트는 그대로 표시됩니다).',
         restricted:
@@ -1345,7 +1373,7 @@ export const org = defineMessages({
         purged:
           '계약이 종료되고 보관 기간이 지나 사이트와 소재를 삭제했습니다. 계속 사용하려면 새 조직을 만들어 주세요.',
         ended:
-          '{endedAt}에 계약이 종료되었습니다. 공개했던 사이트에는 “이 사이트는 공개가 종료되었습니다”라고 표시됩니다. 관리 화면은 보기만 가능합니다. {purgeAfter}에 사이트와 소재를 삭제합니다. 그 전에 다시 신청하면 그대로 복원됩니다.',
+          '{endedAt}에 계약이 종료되었습니다. 공개했던 사이트에는 “이 사이트는 공개가 종료되었습니다”라고 표시됩니다. 관리 화면은 보기만 가능합니다. {purgeAfter}에 사이트와 소재를 삭제합니다. 그 전에 현재 사용량에 맞는 요금제를 신청하면 그대로 복원됩니다.',
       },
       checkoutCanceled: '신청을 중단했습니다. 요금은 청구되지 않았습니다.',
       checkoutComplete: '신청이 완료되었습니다. 감사합니다.',
@@ -1382,6 +1410,8 @@ export const org = defineMessages({
         title: '해지 예약',
         until:
           '{date}까지 현재 요금제를 그대로 사용할 수 있고, 그날까지 예약을 취소할 수 있습니다.',
+        untilUnpaid:
+          '{date}에 계약이 종료되며, 그날까지 예약을 취소할 수 있습니다. 해지해도 결제되지 않은 청구 금액은 남습니다.',
         dropsChange: '요금제 변경 예약은 취소됩니다.',
         after: '계약이 끝난 뒤',
         free: 'Free 요금제로 계속 사용',
@@ -1397,12 +1427,15 @@ export const org = defineMessages({
         saved: '계약이 끝난 뒤의 처리를 변경했습니다.',
       },
       cancelScheduled: '해지를 예약했습니다. {date}까지는 지금처럼 사용할 수 있습니다.',
+      cancelScheduledUnpaid: '해지를 예약했습니다. {date}에 계약이 종료됩니다.',
       cancelWithdrawn: '해지 예약을 취소했습니다.',
       continueFree: 'Free 요금제로 계속 사용',
       continueFreeNote:
         '유료 요금제를 신청하지 않고 Free 요금제로 계속 사용할 수도 있습니다. 공개했던 사이트가 다시 표시되고 페이지에 “Made with voxigon”이 표시됩니다.',
       continueFreeBlocked:
         '현재 이용량이 Free 한도를 넘어 계속 사용하려면 유료 요금제를 신청해야 합니다: {items}',
+      continueFreeMembers:
+        '멤버를 줄이면 유료 요금제를 신청하지 않고 Free 요금제로 계속 사용할 수도 있습니다: {items}',
       continuedFree: 'Free 요금제로 바뀌었습니다. 공개했던 사이트가 다시 표시됩니다.',
       confirming: '신청 상태를 확인하고 있습니다…',
       checkingPayment: '결제 상태를 확인하고 있습니다…',
@@ -1444,6 +1477,11 @@ export const org = defineMessages({
         notIncluded: '사용 불가',
       },
       overLimits: '현재 사용량이 한도를 초과했습니다: {items}',
+      endedOver:
+        '계약이 종료된 동안에는 멤버만 줄일 수 있습니다. 먼저 {plan}을(를) 신청하면 사이트와 소재를 줄인 뒤 {lower}(으)로 변경할 수 있습니다.',
+      endedMembers: '멤버를 줄이면 {plan}을(를) 신청할 수 있습니다.',
+      noPlanFits:
+        '현재 사용량이 신청할 수 있는 요금제의 한도를 모두 넘습니다. 한도를 개별로 정할 수 있는 Enterprise에 대해 상담해 주세요.',
       over: {
         sites: '사이트 {used}개(한도 {max}개)',
         customDomains: '커스텀 도메인 {used}개(한도 {max}개)',

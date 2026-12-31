@@ -7,6 +7,7 @@ import { flushSync } from 'react-dom';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
 import { useLocale, useT } from '@/i18n/client';
 import { planNeedText } from '@/i18n/plan-text';
+import { RequestIds } from '@/lib/request-ids';
 import type { PlanLimitDetails } from '@/server/billing/entitlements';
 import type { KeptWorksProps } from './KeptWorks';
 import { TemplateDialog, type StageComponent } from './TemplateDialog';
@@ -78,6 +79,7 @@ export function Templates({
   const locale = useLocale();
   const upgrade = useUpgradePrompt(orgId);
   const list = useRef<HTMLUListElement>(null);
+  const [requestIds] = useState(() => new RequestIds('site'));
   const [name, setName] = useState(first ? orgName : '');
   const [lang, setLang] = useState(firstLang);
   const [open, setOpen] = useState(items.some((i) => i.key === firstOpen) ? firstOpen : null);
@@ -175,6 +177,7 @@ export function Templates({
           lang={lang}
           onLang={setLang}
           Stage={Stage}
+          requestIds={requestIds}
           onLimit={upgrade.show}
           prompt={upgrade.element}
           onClose={close}

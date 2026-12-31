@@ -21,6 +21,7 @@ const FOR_OPERATORS = [
   'not_suspended',
   'not_enterprise',
   'stripe_subscription_active',
+  'several_subscriptions',
   'ticket_closed',
 ];
 /** Only a program that uses the API in a wrong way gets these */

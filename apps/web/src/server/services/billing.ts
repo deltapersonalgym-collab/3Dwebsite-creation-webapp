@@ -15,9 +15,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { formatDateTime } from '@/i18n/format';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
-import { overLimitText, planLabel, type OverLimit } from '@/i18n/plan-text';
+import { onlyMembersOver, overLimitText, planLabel, type OverLimit } from '@/i18n/plan-text';
 import type { Translate } from '@/i18n/t';
+import { inLanguage } from '@/lib/public-pages';
 import { orgReturnPath } from '@/lib/return-path';
 import { can } from '../authz';
 import { billingManaged, freeAiYen, stripeClient } from '../billing/connection';
@@ -90,12 +92,13 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { AppError, conflict, notFound } from '../errors';
-import { planErrorText } from '../i18n-errors';
+import { planErrorText, refusal } from '../i18n-errors';
 import { enqueueJob } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { queueEmail } from '../mail';
 import { billingMail, type BillingMailFacts, type BillingMailKind } from '../mail/billing';
+import { raiseOpsAlert } from '../ops/alerts';
 import { translatorFor } from '../texts';
 import { recordAudit } from './audit';
 import { holdOrg, inOrg, requirePermission, type OrgContext } from './context';
@@ -133,16 +136,39 @@ export function overLimits(plan: PlanKey, usage: UsageCounts): OverLimit[] {
   return all.filter((o) => (o.limit === 'storageMb' ? storageMb : o.current) > o.max);
 }
 
-function overLimitsError(plan: PlanKey, over: OverLimit[]): AppError {
-  const details = { plan, over };
-  return conflict('over_plan_limits', planErrorText('ja', 'over_plan_limits', details)!, details);
+/** The lowest plan on sale that holds the usage. null: only an individual contract does */
+const fittingPlan = (usage: UsageCounts): PaidPlanKey | null =>
+  PAID_PLAN_KEYS.find((plan) => overLimits(plan, usage).length === 0) ?? null;
+
+/**
+ * After the end of a contract: whether a plan on sale holds the usage, if need be with fewer members. Otherwise only an
+ * individual contract brings the organization back.
+ */
+const canSubscribeAgain = (usage: UsageCounts) =>
+  PAID_PLAN_KEYS.some((plan) => onlyMembersOver(overLimits(plan, usage)));
+
+/**
+ * Refuses a plan that is too small for the usage. After the end of a contract only members can be reduced. If more is
+ * over the limits there, the error does not ask to reduce it and names the plan that holds everything.
+ */
+function assertHolds(plan: PlanKey, usage: UsageCounts, state: ContractState) {
+  const over = overLimits(plan, usage);
+  if (over.length === 0) return;
+  const requiredPlan = fittingPlan(usage) ?? 'enterprise';
+  const stuck = state === 'ended' && !onlyMembersOver(over);
+  const details = { plan, over, ...(stuck && { requiredPlan }) };
+  throw conflict('over_plan_limits', planErrorText('ja', 'over_plan_limits', details)!, details);
 }
 
 /** Before something is changed at Stripe */
-async function assertFits(ctx: OrgContext, plan: PlanKey) {
-  const over = overLimits(plan, await inOrg(ctx, (tx) => usageCounts(tx, ctx.orgId)));
-  if (over.length) throw overLimitsError(plan, over);
-}
+const assertFits = async (ctx: OrgContext, plan: PlanKey, state: ContractState) =>
+  assertHolds(plan, await inOrg(ctx, (tx) => usageCounts(tx, ctx.orgId)), state);
+
+const PAID_STATES: readonly ContractState[] = ['active', 'canceling', 'past_due', 'restricted'];
+
+/** The contract is set to end. While a payment is open, the state speaks only of that */
+const isEnding = (a: BillingAccount | null, e: Entitlements) =>
+  PAID_STATES.includes(e.state) && !!a?.cancelAtPeriodEnd;
 
 // ---------------------------------------------------------------------------
 // 契約の表示
@@ -166,7 +192,7 @@ function accountView(a: BillingAccount | null, e: Entitlements, freeAi: number |
     endedAt: e.endedAt,
     purgeAfter: e.purgeAfter,
     purged: e.purged,
-    cancelAtPeriodEnd: a?.cancelAtPeriodEnd ?? false,
+    cancelAtPeriodEnd: isEnding(a, e),
     /** The owner chose to continue on Free when the paid contract ends */
     freeAfterEnd: a?.freeAfterEnd ?? false,
     /** A change that waits for the end of the current period */
@@ -237,6 +263,7 @@ export async function getBillingOverview(ctx: OrgContext) {
     usage,
     retentionDays: config.BILLING_RETENTION_DAYS,
     graceDays: config.BILLING_GRACE_DAYS,
+    fittingPlan: fittingPlan(usage),
     plans: PLAN_KEYS.map((key) => ({
       key,
       name: PLANS[key].name,
@@ -249,7 +276,7 @@ export async function getBillingOverview(ctx: OrgContext) {
       features: PLANS[key].features,
       /** null: no list price (Free costs nothing, Enterprise is an individual contract) */
       prices: pricesFor(key),
-      /** 今の利用量で収まらない項目（下位への変更の前に減らすもの） */
+      /** 今の利用量で収まらない項目（申込と、下位への変更の前に減らすもの） */
       overLimits: overLimits(key, usage),
     })),
     canViewInvoices,
@@ -347,6 +374,7 @@ async function orgAndSlug(tx: Tx, orgId: string) {
 
 const appUrl = (path: string) => `${getConfig().APP_BASE_URL.replace(/\/$/, '')}${path}`;
 const billingPageUrl = (slug: string) => appUrl(`/app/${slug}/billing`);
+const inquiryUrl = (locale: UiLocale) => appUrl(inLanguage(locale, '/enterprise'));
 
 /** 有料プランを申し込む（決済サービスの決済画面の URL を返す） */
 export async function startCheckout(ctx: BillingContext, input: unknown) {
@@ -371,6 +399,8 @@ export async function startCheckout(ctx: BillingContext, input: unknown) {
         await assertNotDeleting(tx, ctx.orgId);
         return orgAndSlug(tx, ctx.orgId);
       });
+      // The rule of every other way down: a contract that ended must not come back smaller with everything still in it
+      await assertFits(ctx, plan, e.state);
       const page = billingPageUrl(org.slug);
       const back = orgReturnPath(returnTo, org.slug);
       const successUrl = back
@@ -620,7 +650,7 @@ async function planChange(
     a.plan === to.plan && a.interval === to.interval;
   if (same(current)) return null;
   if (account.scheduledPlan === to.plan && account.scheduledInterval === to.interval) return null;
-  await assertFits(ctx, to.plan);
+  await assertFits(ctx, to.plan, e.state);
 
   const price = await sellablePrice(to.plan, to.interval, config);
   const sub = await liveSubscription(client, account);
@@ -853,18 +883,18 @@ export async function setCancellation(
   return changeContract(ctx, cancel ? 'cancel' : 'resume', async (lease) => {
     const { account, stripe } = lease;
     const e = entitlementsOf(account, config);
+    const ending = isEnding(account, e);
     if (account.source === 'manual') throw manualContract();
     if (
       cancel &&
-      e.state === 'canceling' &&
+      ending &&
       (opts.continueFree === undefined || account.freeAfterEnd === continueFree)
     )
       return;
-    if (!cancel && e.state !== 'canceling')
-      throw conflict('not_canceling', '解約の予約はありません');
-    if (cancel && !['active', 'canceling', 'past_due', 'restricted'].includes(e.state))
+    if (!cancel && !ending) throw conflict('not_canceling', '解約の予約はありません');
+    if (cancel && !PAID_STATES.includes(e.state))
       throw conflict('not_subscribed', '解約できる有料の契約がありません');
-    if (continueFree) await assertFits(ctx, 'free');
+    if (continueFree) await assertFits(ctx, 'free', e.state);
 
     const record = (action: string) =>
       lease.write(async (tx) => {
@@ -875,7 +905,7 @@ export async function setCancellation(
             .where(eq(billingAccounts.orgId, ctx.orgId));
         await auditBilling(tx, ctx, action, cancel ? { continueFree } : undefined);
       });
-    if (cancel && e.state === 'canceling') return record('billing.after_end_changed');
+    if (cancel && ending) return record('billing.after_end_changed');
 
     const sub = await liveSubscription(stripe, account);
     if (!sub) throw notSubscribed();
@@ -905,8 +935,7 @@ export async function continueOnFree(ctx: OrgContext) {
     if (e.state !== 'ended') throw conflict('not_ended', '契約は終わっていません');
     if (contentIsGone(account)) throw dataDeleted();
     await assertNotDeleting(tx, ctx.orgId);
-    const over = overLimits('free', await usageCounts(tx, ctx.orgId));
-    if (over.length) throw overLimitsError('free', over);
+    assertHolds('free', await usageCounts(tx, ctx.orgId), e.state);
     await tx
       .update(billingAccounts)
       .set({ ...FREE_AGAIN, updatedAt: new Date() })
@@ -984,7 +1013,16 @@ export interface SyncResult {
   from: ContractState | null;
   to: ContractState | null;
   duplicatesCanceled: string[];
+  /** Subscriptions that go on charging a customer who has a manual contract */
+  nextToManual: string[];
 }
+const UNCHANGED = {
+  changed: [],
+  from: null,
+  to: null,
+  duplicatesCanceled: [],
+  nextToManual: [],
+} satisfies Omit<SyncResult, 'orgId'>;
 
 /** 顧客ID・契約ID・組織ID のどれか */
 interface CustomerRef {
@@ -1028,7 +1066,7 @@ export async function syncCustomer(
   patience: Patience,
 ): Promise<SyncResult> {
   const found = await resolveOrgId(db, ref);
-  if (!found) return { orgId: null, changed: [], from: null, to: null, duplicatesCanceled: [] };
+  if (!found) return { orgId: null, ...UNCHANGED };
   return withBillingLease(db, found.orgId, patience, (lease) =>
     syncAccount(lease, found.customerId, reason),
   );
@@ -1039,14 +1077,15 @@ export async function syncCustomer(
  * at the same time, or an old one that comes late, the last one to write still writes the latest state.
  */
 async function syncAccount(
-  { orgId, account, stripe, write }: BillingLease,
+  lease: BillingLease,
   foundCustomerId: string | null,
   reason: string,
 ): Promise<SyncResult> {
+  const { orgId, account, stripe, write } = lease;
   const config = getConfig();
-  const nothing = { orgId, changed: [], from: null, to: null };
   const customerId = account.stripeCustomerId ?? foundCustomerId;
-  if (!customerId || account.source === 'manual') return { ...nothing, duplicatesCanceled: [] };
+  if (!customerId) return { orgId, ...UNCHANGED };
+  if (account.source === 'manual') return syncNextToManual(lease, customerId);
 
   let { primary, duplicates } = pickSubscription(
     account,
@@ -1065,18 +1104,18 @@ async function syncAccount(
     }
     if (settled) card = c.card;
   }
-  const invoices = await stripe.listInvoices(customerId);
+  const { invoices, refunded } = await readInvoices(stripe, orgId, customerId);
   // 二重の申込：後から来た有料の契約を取り消し、支払い済みの請求を返金する
   const undone: UndoneDuplicate[] = [];
   for (const dup of duplicates) undone.push(await undoDuplicate(stripe, orgId, dup, invoices));
   const duplicatesCanceled = undone.map((d) => d.subscription);
 
-  return write(async (tx, before) => {
+  const synced = await write(async (tx, before): Promise<SyncResult | null> => {
     // 請求書の写し（決済サービスの ID で1件にまとめる）
-    for (const inv of invoices) await upsertInvoice(tx, orgId, inv);
+    for (const inv of invoices) await upsertInvoice(tx, orgId, inv, refunded.get(inv.id));
     for (const d of undone) await recordDuplicate(tx, orgId, d);
-    // Meanwhile an operator has agreed on a contract that Stripe knows nothing about
-    if (before.source === 'manual') return { ...nothing, duplicatesCanceled };
+    // This turn took so long that an operator could agree on a contract meanwhile
+    if (before.source === 'manual') return null;
 
     const now = new Date();
     // The owner chose Free for the time after the contract. Whether it fits counts when the contract ends
@@ -1120,8 +1159,62 @@ async function syncAccount(
       });
     }
     await onTransition(tx, orgId, { before, after: after!, fromE, toE, overFree }, config);
-    return { orgId, changed, from: fromE.state, to: toE.state, duplicatesCanceled };
+    return {
+      orgId,
+      changed,
+      from: fromE.state,
+      to: toE.state,
+      duplicatesCanceled,
+      nextToManual: [],
+    };
   });
+  return synced ?? { ...(await syncNextToManual(lease, customerId)), duplicatesCanceled };
+}
+
+/**
+ * A manual contract stays as it was agreed, whatever Stripe says. Its invoices are still copied, because an earlier
+ * payment may be refunded. A subscription that goes on would charge the customer twice, and only an operator knows
+ * which of the two contracts is the right one. One that runs out was canceled to change to the manual contract.
+ */
+async function syncNextToManual(
+  { db, orgId, stripe, write }: BillingLease,
+  customerId: string,
+): Promise<SyncResult> {
+  const running = (await stripe.listSubscriptions(customerId)).filter(
+    (s) => LIVE_PAID.has(s.status) && renews(s),
+  );
+  const { invoices, refunded } = await readInvoices(stripe, orgId, customerId);
+  await write(async (tx) => {
+    for (const inv of invoices) await upsertInvoice(tx, orgId, inv, refunded.get(inv.id));
+    await tx
+      .update(billingAccounts)
+      .set({ syncedAt: new Date() })
+      .where(eq(billingAccounts.orgId, orgId));
+  });
+  for (const { id } of running)
+    await raiseOpsAlert(db, {
+      kind: 'billing.double_contract',
+      key: id,
+      subject: '個別の契約の組織に、Stripeの契約が続いています',
+      text: [
+        '個別の契約（plan grant）の組織に、Stripeの有料の契約もあり、更新のたびに請求が起きます。',
+        '個別の契約が正しければ、Stripeのダッシュボードでこの契約を解約し、重なった分を返金してください。',
+        'Stripeの契約が正しければ、plan revokeを実行してください。個別の契約が終わり、Stripeの契約に切り替わります。',
+        'Stripeに続いている契約がほかにもあるときは、残さない契約を先にダッシュボードですぐに解約してください（docs/OPERATIONS.md 13章）。',
+        '',
+        `組織ID：${orgId}`,
+        `Stripeの契約ID：${id}`,
+      ].join('\n'),
+      details: { orgId, subscription: id },
+    });
+  return { orgId, ...UNCHANGED, nextToManual: running.map((s) => s.id) };
+}
+
+/** Whether it charges again after the current period. In the Dashboard an end can also be set for a later day */
+function renews(sub: StripeSubscription): boolean {
+  const end = subscriptionEndsAt(sub);
+  const period = subscriptionPeriod(sub);
+  return !end || (period.end !== null && end > period.end);
 }
 
 /** 主の契約：記録済みの有料の契約 → 最も古い有料の契約 → 最新の契約（解約済み・未完了を含む） */
@@ -1230,6 +1323,23 @@ function planOfUnlistedPrice(
   return isPaidPlanKey(sub.metadata?.plan) ? sub.metadata.plan : null;
 }
 
+/** The plan and the interval of a subscription. null: cannot be known from its price */
+function soldAs(before: BillingAccount, sub: StripeSubscription, config: AppConfig) {
+  const price = sub.items.data[0]?.price;
+  const listed = planForPrice(price?.id, config);
+  const every = price?.recurring?.interval;
+  return {
+    plan: listed?.plan ?? (price ? planOfUnlistedPrice(before, sub, price) : null),
+    interval: listed?.interval ?? (isBillingInterval(every) ? every : null),
+  };
+}
+
+/** The public sites stop, and what is in the organization is deleted after the retention period */
+const endOfContract = (endedAt: Date, config: AppConfig) => ({
+  endedAt,
+  purgeAfter: new Date(endedAt.getTime() + config.BILLING_RETENTION_DAYS * 86_400_000),
+});
+
 /** What a scheduled change leads to, as we noted it when it was made. Its price may have been replaced since */
 const plannedBy = ({ plan, interval }: Record<string, string | undefined>) =>
   isPaidPlanKey(plan) && isBillingInterval(interval) ? { plan, interval } : null;
@@ -1258,15 +1368,10 @@ function applySubscription(
       billingInterval: null,
     };
   }
-  const price = sub.items.data[0]?.price;
-  const priceId = price?.id ?? null;
+  const priceId = sub.items.data[0]?.price.id ?? null;
   const period = subscriptionPeriod(sub);
   const endsAt = subscriptionEndsAt(sub);
-  const mapped = planForPrice(priceId, config);
-  const plan = mapped?.plan ?? (price ? planOfUnlistedPrice(before, sub, price) : null);
-  const interval =
-    mapped?.interval ??
-    (isBillingInterval(price?.recurring?.interval) ? price.recurring.interval : null);
+  const { plan, interval } = soldAs(before, sub, config);
   if (!plan && priceId)
     log.warn('billing.unknown_price', { orgId: before.orgId, priceId, subscription: sub.id });
   const wasPaid = before.plan !== 'free' || LIVE_PAID.has(before.subscriptionStatus ?? '');
@@ -1305,11 +1410,9 @@ function applySubscription(
       if (opts.toFree) {
         Object.assign(patch, FREE_AGAIN);
       } else {
-        const ended = before.endedAt ?? (sub.ended_at ? new Date(sub.ended_at * 1000) : now);
-        patch.endedAt = ended;
-        patch.purgeAfter =
-          before.purgeAfter ??
-          new Date(ended.getTime() + config.BILLING_RETENTION_DAYS * 86_400_000);
+        const end = endOfContract(sub.ended_at ? new Date(sub.ended_at * 1000) : now, config);
+        patch.endedAt = before.endedAt ?? end.endedAt;
+        patch.purgeAfter = before.purgeAfter ?? end.purgeAfter;
         patch.freeAfterEnd = false;
       }
     }
@@ -1341,7 +1444,37 @@ function diffFields(a: BillingAccount, b: BillingAccount): string[] {
   return DIFF_KEYS.filter((k) => norm(a[k]) !== norm(b[k]));
 }
 
-async function upsertInvoice(tx: Tx, orgId: string, inv: StripeInvoice) {
+/**
+ * The newest invoices, and what was refunded of them. An amount that cannot be known is missing, and what we wrote down
+ * before stays. If Stripe refuses to show payments, for example to a key without the right, the contract still has to
+ * be brought up to date. A failure that may pass is thrown, so that the job tries again.
+ */
+async function readInvoices(client: StripeClient, orgId: string, customerId: string) {
+  const unlessRefused = (err: unknown) => {
+    if (!(err instanceof StripeApiError) || err.retryable) throw err;
+    log.warn('billing.refunds_unknown', { orgId, status: err.status, code: err.code });
+  };
+  const invoices = await client.listInvoices(customerId, { payments: true }).catch((err) => {
+    unlessRefused(err);
+    return client.listInvoices(customerId);
+  });
+  let refunded = new Map<string, number>();
+  if (invoices.some((i) => i.amount_paid > 0 && i.payments))
+    try {
+      refunded = await client.refundedAmounts(customerId, invoices);
+    } catch (err) {
+      unlessRefused(err);
+    }
+  return { invoices, refunded };
+}
+
+/** @param refunded undefined: not known */
+async function upsertInvoice(
+  tx: Tx,
+  orgId: string,
+  inv: StripeInvoice,
+  refunded: number | undefined,
+) {
   const values = {
     orgId,
     stripeInvoiceId: inv.id,
@@ -1352,6 +1485,7 @@ async function upsertInvoice(tx: Tx, orgId: string, inv: StripeInvoice) {
     total: inv.total,
     amountDue: inv.amount_due,
     amountPaid: inv.amount_paid,
+    refundedAmount: refunded,
     attemptCount: inv.attempt_count,
     billingReason: inv.billing_reason,
     periodStart: inv.period_start ? new Date(inv.period_start * 1000) : null,
@@ -1450,9 +1584,13 @@ async function onTransition(
 ) {
   const from = fromE.state;
   const to = toE.state;
-  const paidStates: ContractState[] = ['active', 'canceling', 'past_due', 'restricted'];
-  const wasPaid = paidStates.includes(from);
-  const isPaid = paidStates.includes(to);
+  const wasPaid = PAID_STATES.includes(from);
+  const isPaid = PAID_STATES.includes(to);
+  const wasUnpaid = from === 'past_due' || from === 'restricted';
+  const isUnpaid = to === 'past_due' || to === 'restricted';
+  // Not by the state: the owner can cancel while a payment is open, and Stripe keeps the end when it is paid later
+  const wasEnding = isEnding(before, fromE);
+  const ending = isEnding(after, toE);
 
   if (to === 'active' && !wasPaid) {
     await notifyOwners(tx, orgId, 'billing.subscribed', (t) => ({
@@ -1471,7 +1609,7 @@ async function onTransition(
       to: planLabel(t, toE.plan, toE.interval),
       prorated: !planned,
     }));
-  } else if (to === 'active' && wasPaid) {
+  } else if (isPaid && wasPaid && !ending) {
     // A change that waits for the end of the period was scheduled, replaced or withdrawn
     const { scheduledPlan: plan, scheduledInterval: interval } = after;
     if (plan && (plan !== before.scheduledPlan || interval !== before.scheduledInterval))
@@ -1485,14 +1623,15 @@ async function onTransition(
         plan: planLabel(t, toE.plan, toE.interval),
       }));
   }
-  if (to === 'canceling' && from !== 'canceling') {
+  if (ending && !wasEnding) {
     await notifyOwners(tx, orgId, 'billing.cancel_scheduled', () => ({
       endsAt: toE.periodEnd,
+      unpaid: isUnpaid,
       days: config.BILLING_RETENTION_DAYS,
       free: after.freeAfterEnd,
     }));
   }
-  if (from === 'canceling' && to === 'active') {
+  if (isPaid && wasEnding && !ending) {
     await notifyOwners(tx, orgId, 'billing.cancel_withdrawn', () => ({}));
   }
   if (to === 'past_due' && from !== 'past_due' && after.pastDueSince) {
@@ -1507,17 +1646,20 @@ async function onTransition(
       maxAttempts: 5,
     });
   }
-  if ((from === 'past_due' || from === 'restricted') && (to === 'active' || to === 'canceling')) {
+  if (wasUnpaid && isPaid && !isUnpaid) {
     await notifyOwners(tx, orgId, 'billing.payment_recovered', () => ({
       restarted: from === 'restricted',
+      endsAt: ending && wasEnding ? toE.periodEnd : null,
     }));
   }
   if (to === 'free' && wasPaid) {
     await notifyOwners(tx, orgId, 'billing.continued_free', () => ({}));
   }
   if (to === 'ended' && from !== 'ended' && after.endedAt && after.purgeAfter) {
+    const canSubscribe = canSubscribeAgain(await usageCounts(tx, orgId));
     await notifyOwners(tx, orgId, 'billing.contract_ended', (t, locale) => ({
       purgeAfter: after.purgeAfter,
+      inquiry: canSubscribe ? null : inquiryUrl(locale),
       over: overFree?.length ? overLimitText(t, locale, overFree) : null,
     }));
     await scheduleLifecycleJobs(tx, orgId, after.endedAt, after.purgeAfter);
@@ -1758,8 +1900,12 @@ export const billingNoticeHandler: JobHandler = {
       }
       if (kind === 'purge_reminder') {
         if (e.state !== 'ended' || e.purged || !e.purgeAfter) return { skipped: e.state };
-        await notifyOwners(tx, orgId, 'billing.purge_reminder', () => ({
+        // Left over from an earlier end of a contract: "in 7 days" would not be true
+        if (e.purgeAfter.getTime() - Date.now() > 8 * 86_400_000) return { skipped: 'not_yet' };
+        const canSubscribe = canSubscribeAgain(await usageCounts(tx, orgId));
+        await notifyOwners(tx, orgId, 'billing.purge_reminder', (_, locale) => ({
           purgeAfter: e.purgeAfter,
+          inquiry: canSubscribe ? null : inquiryUrl(locale),
         }));
         return { notified: 'purge_reminder' };
       }
@@ -1772,24 +1918,34 @@ export const billingNoticeHandler: JobHandler = {
 // 運営者の操作（手動の契約・照合）
 // ---------------------------------------------------------------------------
 
-/** 請求書払いなどの個別の契約を設定する（運営者のコマンドから） */
+/**
+ * 請求書払いなどの個別の契約を設定する（運営者のコマンドから）.
+ *
+ * Somebody could still pay on a payment page that the owner has opened and left, and would then have two contracts. So
+ * the page is closed first. A payment that came before is taken over, and speaks against the manual contract below.
+ */
 export async function grantManualPlan(
   db: Database,
   orgId: string,
   plan: PlanKey,
   note: string | null,
 ): Promise<{ changed: boolean }> {
+  await closeCheckout(db, orgId, IN_JOB);
   return withSystem(db, async (tx) => {
     const a = await lockAccount(tx, orgId);
+    // Opened again meanwhile, or somebody is changing the contract at Stripe at this moment
+    if (await checkoutIsOpen(tx, [orgId])) throw refusal(409, 'billing_busy');
+    // A contract would not open it again
+    if (a.purgedAt) throw dataDeleted();
     const config = getConfig();
     const e = entitlementsOf(a, config);
-    if (
-      a.source === 'stripe' &&
-      ['active', 'canceling', 'past_due', 'restricted'].includes(e.state)
-    )
+    // A subscription that is set to end may run out next to the manual contract: it charges nothing more
+    if (a.source === 'stripe' && ['active', 'past_due', 'restricted'].includes(e.state))
       throw conflict(
         'stripe_subscription_active',
-        '決済サービスの有料の契約があります。先に解約してから個別の契約にしてください',
+        e.state === 'active'
+          ? '決済サービスの有料の契約が続いています。所有者が期間の終わりの解約を予約すると、その日を待たずに設定できます'
+          : '決済サービスの契約に、支払いの終わっていない請求があります。支払いが済むか契約が終わってから設定してください',
       );
     if (a.source === 'manual' && a.plan === plan && (a.manualNote ?? null) === note)
       return { changed: false };
@@ -1812,36 +1968,47 @@ export async function grantManualPlan(
   });
 }
 
-/** Start or end a manual contract: nothing of an earlier subscription stays in force */
+/**
+ * Start or end a manual contract. Nothing of an earlier subscription stays, or the end of that subscription would one
+ * day count as the end of the manual contract. Only what the owner chose for the time after the subscription
+ * (`freeAfterEnd`) is kept, because it cannot be read from Stripe: a contract that was granted by mistake leads back.
+ */
 async function setManual(
   tx: Tx,
   before: BillingAccount,
   config: AppConfig,
   values: Pick<BillingAccount, 'source' | 'plan' | 'manualNote' | 'limitOverrides'>,
-) {
+): Promise<BillingAccount> {
   const now = new Date();
   const next = {
     ...values,
+    subscriptionStatus: null,
+    stripeSubscriptionId: null,
+    stripePriceId: null,
     billingInterval: null,
+    currentPeriodStart: null,
+    currentPeriodEnd: null,
+    cancelAtPeriodEnd: false,
     scheduledPlan: null,
     scheduledInterval: null,
     scheduledAt: null,
     stripeScheduleId: null,
-    freeAfterEnd: false,
     endedAt: null,
     purgeAfter: null,
     pastDueSince: null,
   };
   const fromE = entitlementsOf(before, config, now);
   const toE = entitlementsOf({ ...before, ...next }, config, now);
-  await tx
+  const [after] = await tx
     .update(billingAccounts)
     .set({ ...next, auditLogUntil: auditLogUntil(before, fromE, toE, now), updatedAt: now })
-    .where(eq(billingAccounts.orgId, before.orgId));
+    .where(eq(billingAccounts.orgId, before.orgId))
+    .returning();
   // The AI budget agreed with an Enterprise customer ends with that contract. Kept, it would exceed the revenue of
   // the plan that follows (T-98)
   if (isEnterpriseContract(before) && values.plan !== 'enterprise')
     await setAiBudget(tx, before.orgId, null);
+  return after!;
 }
 
 const isEnterpriseContract = (a: BillingAccount) =>
@@ -1891,29 +2058,102 @@ export async function setPlanLimits(
   });
 }
 
-/** 個別の契約をやめる（決済サービスの契約があればその状態に戻す） */
-export async function revokeManualPlan(db: Database, orgId: string): Promise<{ changed: boolean }> {
-  const changed = await withSystem(db, async (tx) => {
-    const a = await lockAccount(tx, orgId);
-    if (a.source !== 'manual') return false;
-    await setManual(tx, a, getConfig(), {
+/**
+ * Which of several subscriptions stays is for the operator to say. The rule for a second checkout, to undo the newer
+ * one, would here refund the right contract as easily as the wrong one.
+ */
+function severalSubscriptions(
+  before: BillingAccount,
+  running: StripeSubscription[],
+  config: AppConfig,
+): AppError {
+  const t = translatorFor('ja');
+  const lines = running.map((sub) => {
+    const { plan, interval } = soldAs(before, sub, config);
+    const endsAt = subscriptionEndsAt(sub);
+    const next = endsAt ?? subscriptionPeriod(sub).end;
+    const day = next && formatDateTime(next, 'ja', { style: 'long', dateOnly: true });
+    return `  ${sub.id}：${plan ? planLabel(t, plan, interval) : 'プラン不明'}。${day ?? '日付不明'}に${endsAt ? '終了' : '更新'}`;
+  });
+  return conflict(
+    'several_subscriptions',
+    [
+      `決済サービスに、続いている契約が${running.length}件あります。残す契約を決めてください`,
+      ...lines,
+      '残さない契約をStripeのダッシュボードですぐに解約してから、もう一度plan revokeを実行してください（docs/OPERATIONS.md 13章）',
+    ].join('\n'),
+  );
+}
+
+/**
+ * 個別の契約をやめる. With a subscription that runs at Stripe, the organization goes back to it. Without one the
+ * contract ends now and the whole retention period begins, whenever an earlier subscription ended. A manual contract
+ * for Free leaves nothing to end.
+ */
+export async function revokeManualPlan(
+  db: Database,
+  orgId: string,
+): Promise<{
+  changed: boolean;
+  state: ContractState;
+  purgeAfter: Date | null;
+  /** The usage does not keep the owner from subscribing again */
+  canSubscribe: boolean;
+}> {
+  const config = getConfig();
+  const revoke = async (tx: Tx, a: BillingAccount, subs: StripeSubscription[]) => {
+    const { state, purgeAfter } = entitlementsOf(a, config);
+    const canSubscribe = canSubscribeAgain(await usageCounts(tx, orgId));
+    if (a.source !== 'manual') return { changed: false, state, purgeAfter, canSubscribe };
+    const now = new Date();
+    const before = await setManual(tx, a, config, {
       source: 'stripe',
       plan: 'free',
       manualNote: null,
       limitOverrides: null,
     });
+    const { primary } = pickSubscription(before, subs);
+    const next: AccountPatch = primary
+      ? applySubscription(before, primary, primary.customer, config, now, { toFree: false })
+      : {};
+    if (billingManaged(config) && a.plan !== 'free' && !LIVE_PAID.has(primary?.status ?? ''))
+      Object.assign(next, endOfContract(now, config), { freeAfterEnd: false });
+    const fromE = entitlementsOf(before, config, now);
+    const toE = entitlementsOf({ ...before, ...next } as BillingAccount, config, now);
+    const [after] = await tx
+      .update(billingAccounts)
+      .set({ ...next, auditLogUntil: auditLogUntil(before, fromE, toE, now), updatedAt: now })
+      .where(eq(billingAccounts.orgId, orgId))
+      .returning();
     await recordAudit(tx, {
       orgId,
       actorUserId: null,
       action: 'billing.manual_plan_revoked',
       targetType: 'billing',
       targetId: orgId,
-      data: { via: 'admin-cli' },
+      data: { via: 'admin-cli', to: toE.state },
     });
-    return true;
-  });
-  if (changed && billingManaged()) await syncCustomer(db, { orgId }, 'manual_revoked', IN_JOB);
-  return { changed };
+    await onTransition(tx, orgId, { before, after: after!, fromE, toE, overFree: null }, config);
+    return { changed: true, state: toE.state, purgeAfter: toE.purgeAfter, canSubscribe };
+  };
+  if (!billingManaged(config))
+    return withSystem(db, async (tx) => revoke(tx, await lockAccount(tx, orgId), []));
+  try {
+    const done = await withBillingLease(db, orgId, IN_JOB, async ({ account, stripe, write }) => {
+      const customer = account.source === 'manual' ? account.stripeCustomerId : null;
+      const subs = customer ? await stripe.listSubscriptions(customer) : [];
+      const running = subs.filter((s) => LIVE_PAID.has(s.status));
+      if (running.length > 1) throw severalSubscriptions(account, running, config);
+      return write((tx, a) => revoke(tx, a, subs));
+    });
+    // Back at Stripe: its card counts again, and so does the rule of one subscription. If this fails, the next
+    // comparison does it
+    if (done.changed && PAID_STATES.includes(done.state))
+      await syncCustomer(db, { orgId }, 'manual_revoked', IN_JOB).catch(() => null);
+    return done;
+  } catch (err) {
+    throw stripeFailure(err);
+  }
 }
 
 /**
@@ -1926,33 +2166,36 @@ export async function reconcileBilling(
 ): Promise<{
   checked: number;
   mismatched: SyncResult[];
+  /** Manual contracts next to which a subscription goes on. The operators have been told */
+  double: { orgId: string; subscriptions: string[] }[];
   failed: { orgId: string; error: string }[];
 }> {
-  if (!billingManaged()) return { checked: 0, mismatched: [], failed: [] };
+  if (!billingManaged()) return { checked: 0, mismatched: [], double: [], failed: [] };
   const accounts = await withSystem(db, (tx) =>
     tx
       .select({ orgId: billingAccounts.orgId })
       .from(billingAccounts)
       .where(
         and(
-          sql`${billingAccounts.stripeCustomerId} is not null`,
-          eq(billingAccounts.source, 'stripe'),
+          isNotNull(billingAccounts.stripeCustomerId),
           isNull(billingAccounts.purgedAt),
           opts.orgId ? eq(billingAccounts.orgId, opts.orgId) : undefined,
         ),
       ),
   );
   const mismatched: SyncResult[] = [];
+  const double: { orgId: string; subscriptions: string[] }[] = [];
   const failed: { orgId: string; error: string }[] = [];
   for (const a of accounts) {
     try {
       const r = await syncCustomer(db, { orgId: a.orgId }, 'reconcile', opts.patience ?? IN_JOB);
       if (r.changed.length || r.duplicatesCanceled.length) mismatched.push(r);
+      if (r.nextToManual.length) double.push({ orgId: a.orgId, subscriptions: r.nextToManual });
     } catch (err) {
       failed.push({ orgId: a.orgId, error: err instanceof Error ? err.message : String(err) });
     }
   }
-  return { checked: accounts.length, mismatched, failed };
+  return { checked: accounts.length, mismatched, double, failed };
 }
 
 // ---------------------------------------------------------------------------

@@ -65,7 +65,7 @@ export function validationText(locale: UiLocale, issues: readonly ZodIssue[]): s
  * the server. null: not one of these errors.
  *
  * - 402 `plan_limit` and `plan_feature`: what the plan does not allow, then which plan does
- * - 409 `over_plan_limits`: what has to shrink before a change to a lower plan
+ * - 409 `over_plan_limits`: what has to shrink before a lower plan, or which plan holds it (`requiredPlan`)
  * - 409 `plan_change_scheduled`: an addition that the plan after a scheduled change would not allow
  */
 export function planErrorText(locale: UiLocale, code: string, details: unknown): string | null {
@@ -74,11 +74,15 @@ export function planErrorText(locale: UiLocale, code: string, details: unknown):
   if (code === 'plan_limit') return planNeedText(t, locale, details as PlanLimitDetails);
   if (code === 'plan_feature') return planNeedText(t, locale, details as PlanFeatureDetails);
   if (code === 'over_plan_limits') {
-    const { plan, over } = details as { plan: PlanKey; over: OverLimit[] };
-    return t('errors.over_plan_limits', {
-      plan: PLANS[plan].name,
-      items: overLimitText(t, locale, over),
-    });
+    const { plan, over, requiredPlan } = details as {
+      plan: PlanKey;
+      over: OverLimit[];
+      requiredPlan?: PlanKey;
+    };
+    const params = { plan: PLANS[plan].name, items: overLimitText(t, locale, over) };
+    return requiredPlan
+      ? t('errors.over_plan_limits_ended', { ...params, required: PLANS[requiredPlan].name })
+      : t('errors.over_plan_limits', params);
   }
   if (code === 'plan_change_scheduled')
     return t('errors.plan_change_scheduled', {

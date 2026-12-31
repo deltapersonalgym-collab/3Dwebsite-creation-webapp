@@ -25,6 +25,7 @@ import {
   noteProgress,
   readProgress,
   takeOver,
+  wasSent,
 } from './take-over';
 import { WaitingWork } from './WaitingWork';
 import './kept-works.css';
@@ -167,7 +168,7 @@ function Card({
   const still = useStill(work, url);
 
   const create = async () => {
-    if (full) {
+    if (full && !wasSent(orgId, work)) {
       // Whoever goes to the plans comes back to the name that was typed
       noteProgress(orgId, work.id, { name, uploaded });
       return void onLimit(full);
@@ -182,14 +183,13 @@ function Card({
         uploaded,
         onFile: (number, all) => setPending({ number, all }),
       });
-      noteProgress(orgId, work.id, null);
-      await keptWorks.drop(work.id).catch(() => {});
+      await keptWorks
+        .drop(work.id)
+        .then(() => noteProgress(orgId, work.id, null))
+        .catch(() => {});
       window.location.assign(`/app/${orgSlug}/sites/${id}`);
     } catch (e) {
       const cause = e instanceof FileRejected ? e.reason : e;
-      // A file has been deleted there since the last try
-      if (cause instanceof ApiError && cause.code === 'asset_missing') uploaded.clear();
-      noteProgress(orgId, work.id, { name, uploaded });
       setPending(null);
       if (onLimit(cause)) return;
       const reason = cause instanceof ApiError ? cause.message : t('common.unexpectedError');

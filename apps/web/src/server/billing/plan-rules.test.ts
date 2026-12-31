@@ -341,8 +341,8 @@ describe('Enterprise', () => {
     await run('plan', 'limits', slug, 'sites=150', 'aiMonthlyBudgetYen=60000');
     await revokeManualPlan(db, o.org.id);
     expect(await b.state(o.org.id)).toMatchObject({
-      state: 'free',
-      limits: { sites: 1, aiMonthlyBudgetYen: 100 },
+      state: 'ended',
+      limits: { sites: 1, aiMonthlyBudgetYen: 0 },
     });
     await run('plan', 'grant', slug, 'enterprise');
     expect((await b.state(o.org.id)).limits).toMatchObject({

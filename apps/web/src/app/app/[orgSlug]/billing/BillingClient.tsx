@@ -16,10 +16,15 @@ import { SettingsSection } from '@/components/Settings';
 import { withParts } from '@/components/withParts';
 import { useFormat, useLocale, useT } from '@/i18n/client';
 import { formatStorage } from '@/i18n/format';
-import { money, overLimitText, planLabel, planRows } from '@/i18n/plan-text';
+import { money, onlyMembersOver, overLimitText, planLabel, planRows } from '@/i18n/plan-text';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import type { PlanChoice } from '@/lib/plan-choice';
-import { isPaidPlanKey, type BillingInterval, type PaidPlanKey } from '@/server/billing/plans';
+import {
+  isPaidPlanKey,
+  PLANS,
+  type BillingInterval,
+  type PaidPlanKey,
+} from '@/server/billing/plans';
 
 type State = BillingOverview['account']['state'];
 const isUnpaid = (s: State) => s === 'past_due' || s === 'restricted';
@@ -140,9 +145,35 @@ function StateExplanation({ o, orgSlug }: { o: BillingOverview; orgSlug: string 
         </p>
       );
     case 'past_due':
-      return <p role="alert">{t('org.billing.explain.pastDue', { date: date(a.graceUntil) })}</p>;
     case 'restricted':
-      return <p role="alert">{t('org.billing.explain.restricted')}</p>;
+      return (
+        <>
+          <p role="alert">
+            {a.state === 'past_due'
+              ? t('org.billing.explain.pastDue', { date: date(a.graceUntil) })
+              : t('org.billing.explain.restricted')}
+          </p>
+          {a.cancelAtPeriodEnd ? (
+            <p>
+              {t(
+                a.freeAfterEnd
+                  ? 'org.billing.explain.cancelingFree'
+                  : 'org.billing.explain.cancelingUnpaid',
+                { date: date(a.periodEnd) },
+              )}
+            </p>
+          ) : (
+            a.scheduled && (
+              <p>
+                {t('org.billing.explain.scheduledUnpaid', {
+                  date: date(a.scheduled.at),
+                  plan: planLabel(t, a.scheduled.plan, a.scheduled.interval),
+                })}
+              </p>
+            )
+          )}
+        </>
+      );
     case 'ended':
       return a.purged ? (
         <p role="alert">{t('org.billing.explain.purged')}</p>
@@ -177,7 +208,7 @@ function CancelDialog({
   const locale = useLocale();
   const date = useDate();
   const a = o.account;
-  const scheduled = a.state === 'canceling';
+  const scheduled = a.cancelAtPeriodEnd;
   const over = o.plans.find((p) => p.key === 'free')?.overLimits ?? [];
   const [free, setFree] = useState(scheduled ? a.freeAfterEnd : over.length === 0);
   return (
@@ -196,7 +227,9 @@ function CancelDialog({
         {error && <p role="alert">{error}</p>}
         {!scheduled && (
           <p className="adm-dialog__text">
-            {t('org.billing.cancel.until', { date: date(a.periodEnd) })}
+            {t(isUnpaid(a.state) ? 'org.billing.cancel.untilUnpaid' : 'org.billing.cancel.until', {
+              date: date(a.periodEnd),
+            })}
             {a.scheduled && ` ${t('org.billing.cancel.dropsChange')}`}
           </p>
         )}
@@ -419,7 +452,7 @@ export function BillingClient({
 
   /** Schedule the cancellation, or change what happens after a scheduled one. Errors stay in the dialog */
   async function cancel(continueFree: boolean) {
-    const again = a.state === 'canceling';
+    const again = a.cancelAtPeriodEnd;
     setBusy('cancel');
     setDialogError(null);
     setMessage(null);
@@ -433,7 +466,12 @@ export function BillingClient({
         kind: 'ok',
         text: again
           ? t('org.billing.cancel.saved')
-          : t('org.billing.cancelScheduled', { date: date(overview.account.periodEnd) }),
+          : t(
+              isUnpaid(overview.account.state)
+                ? 'org.billing.cancelScheduledUnpaid'
+                : 'org.billing.cancelScheduled',
+              { date: date(overview.account.periodEnd) },
+            ),
       });
     } catch (e) {
       setDialogError(e instanceof ApiError ? e.message : t('org.billing.failed'));
@@ -480,9 +518,19 @@ export function BillingClient({
     setMessage(null);
     setDialog({ kind: 'cancel' });
   };
+  /** On sale, but too small for what is there now */
+  const tooSmall = o.plans.filter((p) => isPaidPlanKey(p.key) && p.overLimits.length > 0);
+  const canBuy = canAct && !paid;
+  /** After the end of a contract these need fewer members, and nothing larger first */
+  const afterMembers =
+    a.state === 'ended' ? tooSmall.filter((p) => onlyMembersOver(p.overLimits)) : [];
   /** The plan to go to first. The others are as good, but a page has one main action */
   const mainOffer =
-    chosen?.plan ?? (paid ? undefined : o.plans.find((p) => isPaidPlanKey(p.key))?.key);
+    canBuy && (!chosen || tooSmall.some((p) => p.key === chosen.plan))
+      ? !afterMembers.length && (o.fittingPlan ?? 'enterprise')
+      : chosen?.plan;
+  const names = (plans: { name: string }[]) =>
+    plans.map((p) => p.name).join(t('org.billing.listSeparator'));
   const offer = (key: string) => `adm-btn ${key === mainOffer ? 'adm-btn--primary' : ''}`.trim();
 
   return (
@@ -509,7 +557,12 @@ export function BillingClient({
         {canAct && a.state === 'ended' && (
           <p>
             {freeOver.length > 0
-              ? t('org.billing.continueFreeBlocked', { items: overLimitText(t, locale, freeOver) })
+              ? t(
+                  onlyMembersOver(freeOver)
+                    ? 'org.billing.continueFreeMembers'
+                    : 'org.billing.continueFreeBlocked',
+                  { items: overLimitText(t, locale, freeOver) },
+                )
               : t('org.billing.continueFreeNote')}
           </p>
         )}
@@ -529,10 +582,10 @@ export function BillingClient({
                 {t('org.billing.updatePayment')}
               </button>
             )}
-            {a.state === 'canceling' && (
+            {a.cancelAtPeriodEnd && (
               <>
                 <button
-                  className="adm-btn adm-btn--primary"
+                  className={`adm-btn ${unpaid ? '' : 'adm-btn--primary'}`.trim()}
                   disabled={!!busy}
                   onClick={() => void resume()}
                 >
@@ -543,7 +596,7 @@ export function BillingClient({
                 </button>
               </>
             )}
-            {a.scheduled && a.state === 'active' && (
+            {a.scheduled && !a.cancelAtPeriodEnd && (
               <button className="adm-btn" disabled={!!busy} onClick={() => void withdrawChange()}>
                 {t('org.billing.change.withdraw')}
               </button>
@@ -621,6 +674,26 @@ export function BillingClient({
                   )}
                 </p>
               )}
+              {canBuy && !o.fittingPlan && (
+                <p className="adm-muted">{t('org.billing.noPlanFits')}</p>
+              )}
+              {canAct && afterMembers.length > 0 && (
+                <p className="adm-muted">
+                  {t('org.billing.endedMembers', { plan: names(afterMembers) })}
+                </p>
+              )}
+              {canAct &&
+                a.state === 'ended' &&
+                o.fittingPlan &&
+                tooSmall.length > 0 &&
+                !afterMembers.length && (
+                  <p className="adm-muted">
+                    {t('org.billing.endedOver', {
+                      plan: PLANS[o.fittingPlan].name,
+                      lower: names(tooSmall),
+                    })}
+                  </p>
+                )}
             </div>
             <ul className="billing__plans">
               {o.plans.map((p) => {
@@ -662,10 +735,10 @@ export function BillingClient({
                           {t('org.billing.scheduledPlan')}
                         </span>
                       )}
-                      {canAct && buyable && !paid && (
+                      {canBuy && buyable && (
                         <button
                           className={offer(p.key)}
-                          disabled={!!busy || !available}
+                          disabled={!!busy || !available || p.overLimits.length > 0}
                           onClick={() => void checkout(buyable, every)}
                         >
                           {busy === `checkout:${p.key}`
@@ -699,11 +772,11 @@ export function BillingClient({
                         </button>
                       )}
                       {p.key === 'enterprise' && !inUse && (
-                        <a className="adm-btn" href="/enterprise">
+                        <a className={offer(p.key)} href="/enterprise">
                           {t('org.billing.contact')}
                         </a>
                       )}
-                      {canAct && buyable && paid && !inUse && p.overLimits.length > 0 && (
+                      {canAct && buyable && !inUse && p.overLimits.length > 0 && (
                         <span>
                           {t('org.billing.overLimits', {
                             items: overLimitText(t, locale, p.overLimits),
@@ -799,7 +872,7 @@ export function BillingClient({
         <SettingsSection title={t('org.billing.paymentHeading')}>
           <p className="adm-muted">{t('org.billing.paymentNote', { grace: o.graceDays })}</p>
           <p className="adm-muted">{t('org.billing.cancelNote', { retention: o.retentionDays })}</p>
-          {canAct && (a.state === 'active' || unpaid) && (
+          {canAct && paid && !a.cancelAtPeriodEnd && (
             <button className="adm-btn" disabled={!!busy} onClick={openCancel}>
               {t('org.billing.cancelAtPeriodEnd')}
             </button>

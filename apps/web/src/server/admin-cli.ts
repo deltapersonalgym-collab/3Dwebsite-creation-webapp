@@ -8,7 +8,7 @@
  *   two-factor reset <メールアドレス> <理由>  2段階認証を解除する（電話もリカバリーコードもなくした人のため）
  *   plan grant <組織> <プラン> [メモ]   個別の契約（請求書払いなど）を設定する
  *   plan limits <組織> [sites=150 …]  Enterprise の契約の上限を組織ごとに決める
- *   plan revoke <組織>                個別の契約をやめる
+ *   plan revoke <組織>                個別の契約を今日で終える
  *   billing setup [--apply]           決済サービスに商品・価格・ポータル・Webhook を用意する（T-105）
  *   billing reconcile [組織]          決済サービスの状態と照合し、差を直して報告する
  *   ops test-alert                    運営者への知らせ（ログとメール）を試験として出す

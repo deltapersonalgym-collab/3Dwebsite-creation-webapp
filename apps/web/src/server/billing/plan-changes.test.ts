@@ -7,7 +7,15 @@ import { FAKE_PRICES } from '../../../test/fake-stripe';
 import { STRIPE_PRODUCTS } from './list-prices';
 import { PLANS } from './plans';
 import type { Database } from '../db/client';
-import { auditEvents, billingAccounts, billingInvoices, jobs, users } from '../db/schema';
+import {
+  auditEvents,
+  billingAccounts,
+  billingInvoices,
+  jobs,
+  memberships,
+  sites,
+  users,
+} from '../db/schema';
 import { withSystem } from '../db/tenant';
 import {
   changePlan,
@@ -22,7 +30,7 @@ import {
   withdrawPlanChange,
 } from '../services/billing';
 import { createSite } from '../services/sites';
-import { inviteMember } from '../services/members';
+import { inviteMember, removeMember } from '../services/members';
 
 let b: BillingFixture;
 let db: Database;
@@ -177,6 +185,113 @@ describe('checkout', () => {
     expect(await confirmCheckout(o.ctx, sessionId)).toEqual({ status: 'complete', plan: 'team' });
     const other = await owner('別の組織');
     await expect(confirmCheckout(other.ctx, sessionId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('does not sell a plan that the usage exceeds, also after the end of a contract', async () => {
+    const o = await owner('利用量より小さいプラン');
+    const ctx = { ...o.ctx, userEmail: o.user.email };
+    const { subscriptionId } = await b.subscribe(o, 'team');
+    for (let i = 0; i < 4; i++) await createSite(o.ctx, { name: `サイト${i}` });
+    await setCancellation(o.ctx, true);
+    await b.fake.advance(subscriptionId);
+    await b.runJobs();
+    expect((await b.state(o.org.id)).state).toBe('ended');
+    const pages = () =>
+      [...b.fake.sessions.values()].filter((s) => s.client_reference_id === o.org.id).length;
+    const before = pages();
+    // Sites are read-only now, so nobody is asked to reduce them first
+    const refused = {
+      status: 409,
+      code: 'over_plan_limits',
+      message:
+        '今の利用量がPersonalプランの上限を超えています：サイト4件（上限3件）。契約が終わっている間に減らせるのはメンバーだけです。今の利用量にはTeamプランが必要です',
+      details: {
+        plan: 'personal',
+        over: [{ limit: 'sites', current: 4, max: 3 }],
+        requiredPlan: 'team',
+      },
+    };
+    await expect(startCheckout(ctx, { plan: 'personal' })).rejects.toMatchObject(refused);
+    expect(pages()).toBe(before);
+    // The page says so before somebody tries, and which plan holds everything
+    const shown = await getBillingOverview(o.ctx);
+    expect(shown.plans.find((p) => p.key === 'personal')!.overLimits).toEqual(refused.details.over);
+    expect(shown.fittingPlan).toBe('team');
+
+    // A page that was made while the usage fitted is not handed out again either
+    const [site] = await withSystem(db, (tx) =>
+      tx.select().from(sites).where(eq(sites.orgId, o.org.id)).limit(1),
+    );
+    const archive = (archivedAt: Date | null) =>
+      withSystem(db, (tx) => tx.update(sites).set({ archivedAt }).where(eq(sites.id, site!.id)));
+    await archive(new Date());
+    await startCheckout(ctx, { plan: 'personal' });
+    await archive(null);
+    await expect(startCheckout(ctx, { plan: 'personal' })).rejects.toMatchObject(refused);
+
+    await b.subscribe(o, 'team');
+    expect(await b.state(o.org.id)).toMatchObject({ state: 'active', plan: 'team' });
+  });
+
+  it('asks to remove members, which is possible after the end of a contract, before a larger plan', async () => {
+    const o = await owner('メンバーだけが多い');
+    const ctx = { ...o.ctx, userEmail: o.user.email };
+    const { subscriptionId } = await b.subscribe(o, 'team');
+    await createSite(o.ctx, { name: '残すサイト' });
+    const others: string[] = [];
+    for (let i = 0; i < 5; i++) others.push((await owner(`所属の元${i}`)).user.id);
+    await withSystem(db, (tx) =>
+      tx
+        .insert(memberships)
+        .values(others.map((userId) => ({ orgId: o.org.id, userId, role: 'editor' as const }))),
+    );
+    await setCancellation(o.ctx, true);
+    await b.fake.advance(subscriptionId);
+    await b.runJobs();
+
+    const refused = await startCheckout(ctx, { plan: 'personal' }).catch((e) => e);
+    expect(refused).toMatchObject({
+      code: 'over_plan_limits',
+      message: expect.stringContaining('先に減らしてください：メンバー6人（上限5人）'),
+    });
+    expect(refused.details).not.toHaveProperty('requiredPlan');
+    await removeMember(o.ctx, others[0]!);
+    expect(await startCheckout(ctx, { plan: 'personal' })).toHaveProperty('url');
+
+    await expect(continueOnFree(o.ctx)).rejects.toMatchObject({
+      message: expect.stringContaining('先に減らしてください：メンバー5人（上限3人）'),
+    });
+    for (const id of others.slice(1, 3)) await removeMember(o.ctx, id);
+    expect((await continueOnFree(o.ctx)).account).toMatchObject({ state: 'free' });
+  });
+
+  it('knows when no plan on sale holds what is there', async () => {
+    const o = await owner('どのプランにも収まらない');
+    expect((await getBillingOverview(o.ctx)).fittingPlan).toBe('personal');
+    await withSystem(db, (tx) =>
+      tx.insert(sites).values(
+        Array.from({ length: 21 }, (_, i) => ({
+          orgId: o.org.id,
+          name: `サイト${i}`,
+          slug: `many-${i}`,
+          subdomain: `many-${i}-${o.org.id}`,
+        })),
+      ),
+    );
+    expect((await getBillingOverview(o.ctx)).fittingPlan).toBeNull();
+    await expect(
+      startCheckout({ ...o.ctx, userEmail: o.user.email }, { plan: 'team' }),
+    ).rejects.toMatchObject({
+      code: 'over_plan_limits',
+      message: expect.stringContaining('先に減らしてください：サイト21件（上限20件）'),
+      details: { plan: 'team', over: [{ limit: 'sites', current: 21, max: 20 }] },
+    });
+    await setAccount(o, { subscriptionStatus: 'canceled', endedAt: new Date() });
+    await expect(continueOnFree(o.ctx)).rejects.toMatchObject({
+      code: 'over_plan_limits',
+      message: expect.stringContaining('今の利用量にはEnterpriseプランが必要です'),
+      details: { requiredPlan: 'enterprise' },
+    });
   });
 
   it('does not sell Enterprise, an unknown plan or a plan under its old name', async () => {
@@ -660,6 +775,66 @@ describe('cancellation', () => {
     expect(b.fake.apiCalls.filter((c) => c.method === 'POST')).toHaveLength(calls);
     expect(await auditOf(o, 'billing.after_end_changed')).toHaveLength(1);
     expect(await b.mails(o.user.email, 'billing.cancel_scheduled')).toHaveLength(1);
+  });
+
+  /** An organization on Personal whose last renewals were not paid */
+  async function unpaid(orgName: string, renewals: number) {
+    const o = await owner(orgName);
+    const s = await b.subscribe(o, 'personal');
+    b.fake.setCardFails(s.customer, true);
+    for (let i = 0; i < renewals; i++) await b.fake.advance(s.subscriptionId);
+    await b.runJobs();
+    return { o, ...s };
+  }
+
+  it.each([
+    ['past_due', 1],
+    ['restricted', 2],
+  ] as const)('can be withdrawn while a payment is open (%s)', async (state, renewals) => {
+    const { o, subscriptionId } = await unpaid('未払いの間の解約', renewals);
+    expect((await setCancellation(o.ctx, true)).account).toMatchObject({
+      state,
+      cancelAtPeriodEnd: true,
+    });
+    const [mail] = await b.mails(o.user.email, 'billing.cancel_scheduled');
+    expect(mail!.bodyText).toContain('に契約が終わります');
+    expect(mail!.bodyText).toContain('解約しても、お支払いの済んでいない請求は残ります');
+    expect(mail!.bodyText).not.toContain('今のプランで利用できます');
+    // Once more changes only what happens afterwards
+    const calls = b.fake.apiCalls.filter((c) => c.method === 'POST').length;
+    const after = await setCancellation(o.ctx, true, { continueFree: true });
+    expect(after.account).toMatchObject({ state, cancelAtPeriodEnd: true, freeAfterEnd: true });
+    expect(b.fake.apiCalls.filter((c) => c.method === 'POST')).toHaveLength(calls);
+    expect(await b.mails(o.user.email, 'billing.cancel_scheduled')).toHaveLength(1);
+
+    expect((await setCancellation(o.ctx, false)).account).toMatchObject({
+      state,
+      cancelAtPeriodEnd: false,
+      freeAfterEnd: false,
+    });
+    expect(b.fake.subscriptions.get(subscriptionId)!.cancel_at_period_end).toBe(false);
+    expect(await b.mails(o.user.email, 'billing.cancel_withdrawn')).toHaveLength(1);
+    await expect(setCancellation(o.ctx, false)).rejects.toMatchObject({ code: 'not_canceling' });
+  });
+
+  it('stands when the open invoice is paid afterwards', async () => {
+    const { o, customer, subscriptionId } = await unpaid('解約の後の支払い', 1);
+    await setCancellation(o.ctx, true);
+    await b.fake.updateCard(customer);
+    await b.runJobs();
+    const e = await b.state(o.org.id);
+    expect(e.state).toBe('canceling');
+    // Announced when it was scheduled. The payment changes nothing about it, and the mail says so
+    expect(await b.mails(o.user.email, 'billing.cancel_scheduled')).toHaveLength(1);
+    const [paid] = await b.mails(o.user.email, 'billing.payment_recovered');
+    const day = e.periodEnd!.toLocaleDateString('ja-JP', {
+      dateStyle: 'long',
+      timeZone: 'Asia/Tokyo',
+    });
+    expect(paid!.bodyText).toContain(`解約の予約はそのままです。${day}に契約が終わります。`);
+    await b.fake.advance(subscriptionId);
+    await b.runJobs();
+    expect((await b.state(o.org.id)).state).toBe('ended');
   });
 
   it('shows Free as it is offered, also to an organization whose contract has ended', async () => {

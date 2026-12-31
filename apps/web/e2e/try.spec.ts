@@ -9,6 +9,8 @@ import {
   byScreenshot,
   expectNoHorizontalOverflow,
   expectUsable,
+  loseAnswers,
+  lostConnection,
   ownAddress,
   PASSWORD,
   snap,
@@ -351,6 +353,42 @@ test('the front page: what is made in its studio goes along, too', async ({ page
   await page.waitForURL(/\/sites\/[^/]+$/);
   await studio.ready();
   await expect(headline(page)).toHaveText('回る看板');
+});
+
+test('with an account: a lost answer makes no second site, and the work is not on offer any more', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const studio = new Studio(page);
+  const { org } = await apiSignUp(request, 'ヒカリ照明', { plan: 'free' });
+  await page.context().addCookies((await request.storageState()).cookies);
+  await page.goto('/try?template=event');
+  await studio.ready();
+  await studio.editSection(0, '見出し', '明かりの会');
+  await studio.revision(2);
+  await studio.saved();
+  await studio.closeSheets();
+  await page.getByRole('button', { name: '公開', exact: true }).click();
+  await account(page).getByRole('link', { name: 'アカウントで続ける' }).click();
+  await page.waitForURL(`**/app/${org.slug}/new`);
+
+  const lose = await loseAnswers(page, '**/api/v1/orgs/*/sites');
+  const create = kept(page).getByRole('button', { name: 'このサイトを作成' });
+  lose(1);
+  await create.click();
+  await expect(lostConnection(page)).toBeVisible();
+  // The site of that request takes the only place of the free plan. Asking again leads to it, not to a higher plan
+  await page.reload();
+  await create.click();
+  await page.waitForURL(/\/sites\/[^/]+$/);
+  await studio.ready();
+  await expect(headline(page)).toHaveText('明かりの会');
+  await page.goto(`/app/${org.slug}`);
+  await expect(page.getByTestId('site-status')).toHaveCount(1);
+  await page.goto(`/app/${org.slug}/new`);
+  await expect(page.getByRole('list', { name: '見本' })).toBeVisible();
+  await expect(kept(page)).toHaveCount(0);
 });
 
 test('with an account: the site waits until the plan has room, in the languages of the plan', async ({

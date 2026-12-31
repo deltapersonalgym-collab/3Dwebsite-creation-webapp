@@ -40,14 +40,16 @@ export const IN_JOB: Patience = {
 };
 
 export interface BillingLease {
+  /** For what does not belong to the account, such as an alert */
+  db: Database;
   orgId: string;
   /** The account when the turn began */
   account: BillingAccount;
   /** Refuses to begin a request that could no longer end in time */
   stripe: StripeClient;
   /**
-   * A short transaction with the account locked. It gets the row as it is now: an operator, or an owner who continues
-   * on Free, changes the account without waiting for Stripe. Never ask Stripe in here.
+   * A short transaction with the account locked. It gets the row as it is now: an owner who continues on Free, or an
+   * operator who sets limits, needs nothing from Stripe and does not wait for this turn. Never ask Stripe in here.
    */
   write: <T>(work: (tx: Tx, account: BillingAccount) => Promise<T>) => Promise<T>;
 }
@@ -70,6 +72,7 @@ export async function withBillingLease<T>(
   const mine = and(eq(billingAccounts.orgId, orgId), eq(billingAccounts.leaseToken, token));
   try {
     return await work({
+      db,
       orgId,
       account,
       stripe,

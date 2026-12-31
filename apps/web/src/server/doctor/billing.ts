@@ -75,6 +75,7 @@ export async function checkBilling(add: Add, config: AppConfig, doFetch: typeof 
   }
 
   await checkPortal(add, config, client, said);
+  await checkPayments(add, client, said, denied);
   await checkTaxRate(add, config, client, said, denied);
   await checkWebhook(add, config, client, said, denied);
 }
@@ -94,6 +95,28 @@ async function checkPortal(add: Add, config: AppConfig, client: StripeClient, sa
     else add('error', name, `この設定は止められています。${SETUP} --apply で作り直してください`);
   } catch (err) {
     add('error', name, `設定を読めません（${said(err)}）`);
+  }
+}
+
+/** Without these the invoices are copied without what was refunded, and only the log says so */
+async function checkPayments(
+  add: Add,
+  client: StripeClient,
+  said: Said,
+  denied: (err: unknown) => boolean,
+) {
+  const name = '返金';
+  try {
+    await client.request('GET', '/v1/invoices', { limit: 1, expand: ['data.payments'] });
+    await client.request('GET', '/v1/charges', { limit: 1 });
+    add('ok', name, '返金した額を請求書に出せます');
+  } catch (err) {
+    const advice = denied(err) ? '。鍵に権限があるかを確かめてください' : '';
+    add(
+      'error',
+      name,
+      `支払いを読めないため、返金した額を請求書に出せません${advice}（${said(err)}）`,
+    );
   }
 }
 

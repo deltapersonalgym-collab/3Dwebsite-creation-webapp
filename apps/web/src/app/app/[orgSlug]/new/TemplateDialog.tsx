@@ -14,6 +14,7 @@ import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 import { UI_LOCALE_LABELS, UI_LOCALES } from '@/i18n/locales';
 import { apiFetch, ApiError } from '@/lib/api-client';
+import type { RequestIds } from '@/lib/request-ids';
 import '@/components/iconbtn.css';
 
 export type Device = 'desktop' | 'mobile';
@@ -63,6 +64,7 @@ export function TemplateDialog({
   lang,
   onLang,
   Stage,
+  requestIds,
   onLimit,
   prompt,
   onClose,
@@ -78,6 +80,8 @@ export function TemplateDialog({
   lang: SiteLang;
   onLang: (lang: SiteLang) => void;
   Stage: StageComponent | null;
+  /** They outlive this dialog. After a lost answer somebody may close it and come back */
+  requestIds: RequestIds;
   /** Shows the plan that would help, if one does. */
   onLimit: (error: unknown) => boolean;
   /** That prompt. Only what is inside this dialog can be seen while it is open. */
@@ -113,10 +117,12 @@ export function TemplateDialog({
   async function create() {
     setPending(true);
     setError(null);
+    const site = { name, lang, ...(template ? { template } : {}) };
     try {
       const r = await apiFetch<{ site: { id: string } }>(`/api/v1/orgs/${orgId}/sites`, {
-        body: { name, lang, ...(template ? { template } : {}) },
+        body: { ...site, requestId: requestIds.idFor(site) },
       });
+      requestIds.done();
       window.location.assign(`/app/${orgSlug}/sites/${r.site.id}`);
     } catch (e) {
       if (onLimit(e)) keep(name, lang);
