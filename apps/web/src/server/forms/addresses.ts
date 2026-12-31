@@ -246,7 +246,7 @@ export async function releaseHeld(tx: Tx, email: string, orgIds: string[]): Prom
   if (newest.length === RELEASED_AT_MOST) await drop(tx, which, 'address_late');
 }
 
-/** Somebody has become a member or confirmed their address, so what was kept back for it can be sent */
+/** Somebody counts as a member from now on (joined, address confirmed, account open again): send what was kept back */
 export async function releaseForMember(tx: Tx, userId: string): Promise<void> {
   const [user] = await tx.select().from(users).where(eq(users.id, userId));
   if (!user?.emailVerifiedAt) return;

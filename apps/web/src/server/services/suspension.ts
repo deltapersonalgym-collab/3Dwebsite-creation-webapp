@@ -28,6 +28,7 @@ import {
 } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { AppError, notFound } from '../errors';
+import { releaseForMember } from '../forms/addresses';
 import { requestJobCancel } from '../jobs/queue';
 import { queueEmail } from '../mail';
 import { languageOf, memberMail } from '../mail/members';
@@ -278,6 +279,8 @@ export async function enableAccount(by: StoppedBy, which: string): Promise<Accou
       .update(users)
       .set({ disabledAt: null, disabledReason: null, updatedAt: new Date() })
       .where(eq(users.id, user.id));
+    // They count as a member again. Form messages for them were kept back during the stop
+    await releaseForMember(tx, user.id);
     await recordAudit(tx, {
       orgId: null,
       actorUserId: by.user?.id ?? null,
