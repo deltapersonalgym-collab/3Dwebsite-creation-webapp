@@ -332,8 +332,8 @@ export function Canvas() {
   /* ---- the 3D ---- */
   const [mode, setMode] = useState<ToolMode>('move');
   const tool = useRef<SceneTool | null>(null);
-  const live = useRef({ s, page, mode });
-  live.current = { s, page, mode };
+  const live = useRef({ s, page, mode, t });
+  live.current = { s, page, mode, t };
   const oneLanguage = useOneLanguage();
   const host = useMemo<ToolHost>(() => {
     const op = (changes: Record<string, unknown>): EditOp[] => [
@@ -378,12 +378,19 @@ export function Canvas() {
     let gone = false;
     let mine: SceneTool | null = null;
     // three.js and the handles are only needed once someone takes hold of the 3D
-    void import('../scene/SceneTool').then(({ SceneTool: Tool }) => {
-      if (gone) return;
-      mine = tool.current = new Tool(engine.it, host);
-      mine.mode = live.current.mode;
-      mine.select(object.current);
-    });
+    import('../scene/SceneTool').then(
+      ({ SceneTool: Tool }) => {
+        if (gone) return;
+        mine = tool.current = new Tool(engine.it, host);
+        mine.mode = live.current.mode;
+        mine.select(object.current);
+      },
+      () => {
+        if (gone) return;
+        const { s: now, t: text } = live.current;
+        now.say({ tone: 'error', text: text('canvas.view.handlesMissing') });
+      },
+    );
     return () => {
       gone = true;
       mine?.dispose();

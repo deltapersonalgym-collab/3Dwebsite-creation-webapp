@@ -61,6 +61,8 @@ export const canvas = defineMessages({
       label: 'キャンバス',
       empty: 'このページには、まだ何もありません。',
       addFirst: 'セクションを追加',
+      handlesMissing:
+        '3Dを直接動かす道具を読み込めませんでした。右側の欄からは変えられます。道具は、ページを読み込み直すと戻ります。',
       translation: '{lang}を編集中。文字は{lang}だけに入ります。配置と3Dは全言語で共通です。',
       suggestion: 'AIの提案を表示中。まだ反映していません。',
       suggestionBack: '元の表示に戻す',
@@ -191,6 +193,8 @@ export const canvas = defineMessages({
       label: 'Canvas',
       empty: 'This page is still empty.',
       addFirst: 'Add a section',
+      handlesMissing:
+        'The handles for the 3D could not be loaded. You can still change it in the panel on the right. Reload the page to get the handles back.',
       translation:
         'Editing {lang}. Text goes into {lang} only; layout and 3D are shared by every language.',
       suggestion: 'Showing the AI suggestion. Nothing has been applied yet.',
@@ -327,6 +331,8 @@ export const canvas = defineMessages({
       label: '캔버스',
       empty: '이 페이지에는 아직 아무것도 없습니다.',
       addFirst: '섹션 추가',
+      handlesMissing:
+        '3D를 직접 움직이는 도구를 불러오지 못했습니다. 오른쪽 패널에서는 바꿀 수 있습니다. 페이지를 새로고침하면 도구가 돌아옵니다.',
       translation:
         '{lang} 편집 중. 글자는 {lang}에만 들어갑니다. 배치와 3D는 모든 언어가 함께 씁니다.',
       suggestion: 'AI 제안을 표시하고 있습니다. 아직 반영하지 않았습니다.',
