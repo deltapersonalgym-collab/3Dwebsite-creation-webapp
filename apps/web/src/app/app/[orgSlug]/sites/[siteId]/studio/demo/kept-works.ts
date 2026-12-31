@@ -33,6 +33,18 @@ const TABLES = ['works', 'revisions', 'files'] as const;
 type Tables = (name: (typeof TABLES)[number]) => IDBObjectStore;
 type Row<T> = T & { work: string };
 
+/** The bytes of a file: Safari refuses to store a Blob while somebody browses privately. */
+type StoredFile = Omit<LocalFile, 'blob'> & { bytes: ArrayBuffer };
+/** Reading a Blob takes longer than a transaction stays open, so this comes before it. */
+const packed = async ({ blob, ...file }: LocalFile): Promise<StoredFile> => ({
+  ...file,
+  bytes: await blob.arrayBuffer(),
+});
+const unpacked = ({ bytes, ...file }: StoredFile): LocalFile => ({
+  ...file,
+  blob: new Blob([bytes], { type: file.contentType }),
+});
+
 let database: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
@@ -110,7 +122,7 @@ export const keptWorks: WorkStore = {
       Promise.all([
         find(table, id),
         answer<Row<LocalRevision>[]>(table('revisions').getAll(allOf(id))),
-        answer<Row<LocalFile>[]>(table('files').getAll(allOf(id))),
+        answer<Row<StoredFile>[]>(table('files').getAll(allOf(id))),
       ]),
     );
     if (!entry || !log.length) return null;
@@ -120,7 +132,7 @@ export const keptWorks: WorkStore = {
         template: entry.template,
         lang: entry.lang,
         log: upToDate(log),
-        files: files.sort((a, b) => b.addedAt - a.addedAt),
+        files: files.map(unpacked).sort((a, b) => b.addedAt - a.addedAt),
       };
     } catch {
       // Made with a newer version of this page, or damaged
@@ -129,12 +141,13 @@ export const keptWorks: WorkStore = {
   },
 
   async write(work) {
+    const files = await Promise.all(work.files.map(packed));
     const result = await transact('readwrite', async (table) => {
       const kept = await find(table, work.id);
       if (kept && !work.log.some((r) => r.id === kept.head)) return 'moved';
       table('revisions').delete(allOf(work.id));
       for (const r of work.log) table('revisions').put({ ...r, work: work.id });
-      for (const f of work.files) table('files').put({ ...f, work: work.id });
+      for (const f of files) table('files').put({ ...f, work: work.id });
       note(table, work);
       for (const old of (await list(table)).slice(MOST)) erase(table, old.id);
       return 'ok';
@@ -164,12 +177,14 @@ export const keptWorks: WorkStore = {
     return result;
   },
 
-  addFile: (id, file) =>
-    transact('readwrite', async (table) => {
+  async addFile(id, file) {
+    const stored = await packed(file);
+    return transact('readwrite', async (table) => {
       if (!(await find(table, id))) return 'gone';
-      table('files').put({ ...file, work: id });
+      table('files').put({ ...stored, work: id });
       return 'ok';
-    }),
+    });
+  },
 
   async drop(id) {
     const left = await transact('readwrite', async (table) => {
