@@ -525,7 +525,7 @@ export const sceneStills = pgTable(
     siteId: uuid('site_id')
       .notNull()
       .references(() => sites.id, { onDelete: 'cascade' }),
-    /** ID of the scene inside the document */
+    /** ID of the scene inside the document. A language that changes the 3D has pictures of its own: `<id>:<language>` */
     sceneId: text('scene_id').notNull(),
     kind: text('kind').$type<StillKind>().notNull(),
     /** SHA-256 of everything the picture depends on (stillSource) */
