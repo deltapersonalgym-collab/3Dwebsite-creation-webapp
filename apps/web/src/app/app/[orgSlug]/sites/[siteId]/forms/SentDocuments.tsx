@@ -5,12 +5,19 @@ import { useState } from 'react';
 import { useAction } from '@/components/useAction';
 import { useData, Waiting } from '@/components/useData';
 import { useT } from '@/i18n/client';
+import type { Translate } from '@/i18n/t';
 import { apiFetch } from '@/lib/api-client';
 import type { Editing, FormInfo, Settings } from './types';
 
 interface DocumentAsset {
   asset: { id: string; name: string };
 }
+
+/** The draft and the published pages can have a form of the same name, each with its own document */
+export const documentLabel = (t: Translate, f: FormInfo) =>
+  t(f.onlineOnly ? 'content.forms.settings.documentOnline' : 'content.forms.settings.document', {
+    heading: f.heading,
+  });
 
 /** Which file people get who ask for one. A choice is saved as it is made */
 export function SentDocuments({
@@ -66,7 +73,7 @@ function DocumentField({
           body: {
             documents: Object.fromEntries([
               ...others.map((d) => [d.sectionId, d.assetId]),
-              ...(assetId ? [[f.sectionId, assetId]] : []),
+              [f.sectionId, assetId || null],
             ]),
           },
         });
@@ -82,7 +89,7 @@ function DocumentField({
 
   return (
     <div className="adm-field">
-      <label htmlFor={id}>{t('content.forms.settings.document', { heading: f.heading })}</label>
+      <label htmlFor={id}>{documentLabel(t, f)}</label>
       <select
         id={id}
         value={chosen ?? current?.assetId ?? ''}

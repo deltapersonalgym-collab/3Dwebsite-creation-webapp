@@ -197,7 +197,8 @@ export const content = defineMessages({
       settings: {
         heading: '受信設定',
         forms: 'フォーム',
-        formsHelp: '下書きにあるフォームです。通知とCRMの設定は、すべてのフォームで共通です。',
+        formsHelp:
+          '下書きと公開中のページにあるフォームです。通知とCRMの設定は、すべてのフォームで共通です。',
         notify: '通知メール',
         notifyHelp: 'フォームに届いた内容を、登録したアドレスに知らせます。',
         addAddress: 'アドレスを追加',
@@ -228,6 +229,7 @@ export const content = defineMessages({
         noForms:
           '下書きにフォームがありません。制作スタジオで「お問い合わせ・資料請求」のセクションを追加してください。',
         formPage: '「{page}」のページ',
+        onlineOnly: '公開中のページにだけあります',
         webhookUrl: 'WebhookのURL',
         connect: '接続',
         changeUrl: 'URLを変更',
@@ -236,6 +238,7 @@ export const content = defineMessages({
         webhookHint:
           '受信のたびにJSONをPOSTします。署名はX-Voxigon-Signature、再送の識別はIdempotency-Keyで送ります。失敗したときは、間隔をあけて最大8回まで送り直します。',
         document: '「{heading}」で送る資料',
+        documentOnline: '公開中のページの「{heading}」で送る資料',
         noDocument: '送らない',
         loadingFile: '読み込み中',
         sending: '版{version}を送っています。',
@@ -583,7 +586,7 @@ export const content = defineMessages({
         heading: 'Form settings',
         forms: 'Forms',
         formsHelp:
-          'The forms in the draft. Notifications and the CRM work the same way for all of them.',
+          'The forms in the draft and on the published pages. Notifications and the CRM work the same way for all of them.',
         notify: 'Notification email',
         notifyHelp: 'Sends what comes in through the forms to these addresses.',
         addAddress: 'Add an address',
@@ -613,6 +616,7 @@ export const content = defineMessages({
         readOnly: 'Only owners and admins can change them.',
         noForms: 'The draft has no form. Add an inquiry or document request section in the studio.',
         formPage: 'On “{page}”',
+        onlineOnly: 'Only on the published pages',
         webhookUrl: 'Webhook URL',
         connect: 'Connect',
         changeUrl: 'Change URL',
@@ -621,6 +625,7 @@ export const content = defineMessages({
         webhookHint:
           'Each message is sent as a JSON POST, signed with X-Voxigon-Signature. An Idempotency-Key identifies repeats. Failed requests are tried again at intervals, up to 8 times.',
         document: 'Document for “{heading}”',
+        documentOnline: 'Document for “{heading}” on the published pages',
         noDocument: 'None',
         loadingFile: 'Loading',
         sending: 'Version {version} is being sent.',
@@ -961,7 +966,8 @@ export const content = defineMessages({
       settings: {
         heading: '수신 설정',
         forms: '폼',
-        formsHelp: '초안에 있는 폼입니다. 알림과 CRM 설정은 모든 폼에 똑같이 적용됩니다.',
+        formsHelp:
+          '초안과 공개 중인 페이지에 있는 폼입니다. 알림과 CRM 설정은 모든 폼에 똑같이 적용됩니다.',
         notify: '알림 메일',
         notifyHelp: '폼으로 들어온 내용을 등록한 주소로 알립니다.',
         addAddress: '주소 추가',
@@ -991,6 +997,7 @@ export const content = defineMessages({
         readOnly: '소유자와 관리자만 변경할 수 있습니다.',
         noForms: '초안에 폼이 없습니다. 제작 스튜디오에서 “문의·자료 요청” 섹션을 추가해 주세요.',
         formPage: '“{page}” 페이지',
+        onlineOnly: '공개 중인 페이지에만 있습니다',
         webhookUrl: 'Webhook URL',
         connect: '연결',
         changeUrl: 'URL 변경',
@@ -999,6 +1006,7 @@ export const content = defineMessages({
         webhookHint:
           '받을 때마다 JSON을 POST합니다. 서명은 X-Voxigon-Signature, 재발송 식별은 Idempotency-Key로 보냅니다. 실패하면 간격을 두고 최대 8번까지 다시 보냅니다.',
         document: '“{heading}”에서 보낼 자료',
+        documentOnline: '공개 중인 페이지의 “{heading}”에서 보낼 자료',
         noDocument: '보내지 않음',
         loadingFile: '불러오는 중',
         sending: '버전 {version}을(를) 보내고 있습니다.',

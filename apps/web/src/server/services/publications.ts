@@ -27,6 +27,7 @@ import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState } from '../extensions/blocks';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import {
+  checksOnReturn,
   hasErrors,
   iconChecks,
   runPublishChecks,
@@ -518,7 +519,7 @@ export async function restorePublication(
         sourcePublicationId: source.id,
         requestId: input.requestId,
         reviewId: review?.id ?? null,
-        checks: source.checks,
+        checks: await checksNow(tx, source, manifest),
         manifest,
         pageCount: source.pageCount,
         byteSize: source.byteSize,
@@ -571,6 +572,16 @@ export async function restorePublication(
   });
 }
 
+/** What the checks say about a publication that somebody has gone back to, with the documents that its forms send now */
+async function checksNow(
+  tx: Tx,
+  { orgId, siteId, checks }: SitePublication,
+  manifest: PublicationManifest,
+) {
+  const { documentSections } = await loadFormCheckSettings(tx, orgId, siteId);
+  return checksOnReturn(checks ?? [], manifest, documentSections);
+}
+
 async function missingFiles(storage: ObjectStorage, manifest: PublicationManifest) {
   const keys = [
     ...Object.values(manifest.pages).map((f) => f.key),
@@ -609,6 +620,9 @@ export async function listPublications(
       .where(eq(sitePublications.siteId, siteId))
       .orderBy(desc(sitePublications.number))
       .limit(Math.min(Math.max(limit, 1), 100));
+    // Nobody looked at the checks when it went online, and a document may have been chosen since
+    const restored = rows.find((r) => r.id === site.live && r.kind === 'restore');
+    if (restored?.manifest) restored.checks = await checksNow(tx, restored, restored.manifest);
     const numbers = new Map(rows.map((r) => [r.id, r.number]));
     const missing = rows
       .map((r) => r.sourcePublicationId)

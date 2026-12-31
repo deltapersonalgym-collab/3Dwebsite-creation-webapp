@@ -5,7 +5,7 @@ import { useT } from '@/i18n/client';
 import type { MessageKey, Translate } from '@/i18n/t';
 import { CrmConnection, CrmState } from './CrmConnection';
 import { Recipients } from './Recipients';
-import { SentDocuments } from './SentDocuments';
+import { documentLabel, SentDocuments } from './SentDocuments';
 import type { Editing, FormInfo } from './types';
 
 const PURPOSE: Record<FormInfo['purpose'], MessageKey> = {
@@ -41,12 +41,13 @@ export function FormSettings({
         ) : (
           <ul className="adm-items">
             {settings.forms.map((f) => (
-              <li key={f.sectionId}>
+              <li key={`${f.sectionId}-${f.purpose}`}>
                 <div>
                   {f.heading}
                   <p className="adm-meta">
                     {purposeLabel(t, f) !== f.heading && <span>{purposeLabel(t, f)}</span>}
                     <span>{t('content.forms.settings.formPage', { page: f.pageTitle })}</span>
+                    {f.onlineOnly && <span>{t('content.forms.settings.onlineOnly')}</span>}
                   </p>
                 </div>
               </li>
@@ -100,10 +101,7 @@ export function FormSettings({
               )}
             </Row>
             {requests.map((f) => (
-              <Row
-                key={f.sectionId}
-                label={t('content.forms.settings.document', { heading: f.heading })}
-              >
+              <Row key={f.sectionId} label={documentLabel(t, f)}>
                 {settings.documents.find((d) => d.sectionId === f.sectionId)?.filename ||
                   t('content.forms.settings.noDocument')}
               </Row>

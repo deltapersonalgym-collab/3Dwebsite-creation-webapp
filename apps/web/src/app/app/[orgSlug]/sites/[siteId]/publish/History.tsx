@@ -53,6 +53,9 @@ export function History({
   const [requestIds] = useState(() => new RequestIds('pub'));
   const { required, restore } = review;
   const approvedId = restore.approvedOutdated ? null : restore.approved?.targetPublicationId;
+  // Before a version is published the checks are shown. Nobody has seen them for one that somebody went back to
+  const noDocument =
+    live?.kind === 'restore' ? live.checks.filter((c) => c.code === 'form_document_missing') : [];
   const previous =
     live && publications.find((p) => p.status === 'succeeded' && !p.live && p.number < live.number);
 
@@ -123,6 +126,18 @@ export function History({
         />
       )}
       {acts.messageAt('history')}
+      {noDocument.length > 0 && (
+        <ul
+          className="publish-checks publish-history__checks"
+          aria-label={t('publish.history.checks')}
+        >
+          {noDocument.map((c, i) => (
+            <li key={i} data-level={c.level}>
+              {say.check(c)}
+            </li>
+          ))}
+        </ul>
+      )}
       <table className="adm-table publish-history" aria-label={t('publish.history.list')}>
         <thead>
           <tr>

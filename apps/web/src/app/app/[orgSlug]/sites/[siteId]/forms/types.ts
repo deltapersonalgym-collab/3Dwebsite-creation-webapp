@@ -7,6 +7,8 @@ export interface FormInfo {
   purpose: 'inquiry' | 'document_request' | 'reservation';
   purposeLabel: string;
   hasRequiredEmail: boolean;
+  /** Visitors can fill it in, although the draft has lost it or asks for something else there */
+  onlineOnly?: true;
 }
 
 export interface Recipient {

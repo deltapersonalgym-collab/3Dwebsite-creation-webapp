@@ -18,6 +18,8 @@ import {
   sites,
   type FormDelivery,
   type FormDocuments,
+  type PublicationManifest,
+  type PublishedForm,
   type SiteFormSettings,
 } from '../db/schema';
 import { exactTime, readExactTime } from '../db/exact-time';
@@ -33,14 +35,14 @@ import {
   recipientsChanged,
   type AddressState,
 } from '../forms/addresses';
-import { EMAIL, PURPOSE_LABELS } from '../forms/definition';
+import { EMAIL, pageOfForm, PURPOSE_LABELS } from '../forms/definition';
 import { enqueueDelivery } from '../forms/queue';
 import { formsWithDocument } from '../forms/settings';
 import { webhookUrlProblem } from '../forms/webhook';
 import { pagePath } from '../publish/seo';
 import { recordAudit } from './audit';
 import { assertActive, inOrg, lockSite, requirePermission, type OrgContext } from './context';
-import { isUuid, loadDocument } from './publications';
+import { isUuid, liveManifest, loadDocument } from './publications';
 
 const SECTION_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MAX_NOTIFY = 10;
@@ -54,7 +56,16 @@ export interface FormInfo {
   purposeLabel: string;
   /** 必須のメールアドレスの項目がある（資料の送付先になる） */
   hasRequiredEmail: boolean;
+  /** Visitors can fill it in, although the draft has lost it or asks for something else there */
+  onlineOnly?: true;
 }
+
+/** What a form asks for, and whether an address for a document is certain to be among it */
+const purposeOf = (form: Pick<PublishedForm, 'purpose' | 'fields'>) => ({
+  purpose: form.purpose,
+  purposeLabel: PURPOSE_LABELS[form.purpose],
+  hasRequiredEmail: form.fields.some((f) => f.type === 'email' && f.required),
+});
 
 /** 下書きにあるフォーム */
 export function formsOf(doc: SiteDocument): FormInfo[] {
@@ -67,13 +78,25 @@ export function formsOf(doc: SiteDocument): FormInfo[] {
         pageId: page.id,
         pageTitle: page.title,
         heading: oneLine(s.props.heading),
-        purpose: s.props.purpose,
-        purposeLabel: PURPOSE_LABELS[s.props.purpose],
-        hasRequiredEmail: s.props.fields.some((f) => f.type === 'email' && f.required),
+        ...purposeOf(s.props),
       });
     }
   }
   return out;
+}
+
+/** The forms that visitors can fill in now */
+function formsOnline(manifest: PublicationManifest): FormInfo[] {
+  return Object.entries(manifest.forms ?? {}).map(([sectionId, form]) => {
+    const page = pageOfForm(manifest, form);
+    return {
+      sectionId,
+      pageId: page.id,
+      pageTitle: page.title,
+      heading: oneLine(form.heading),
+      ...purposeOf(form),
+    };
+  });
 }
 
 export interface FormDocumentView {
@@ -138,16 +161,29 @@ async function loadSettings(tx: Tx, orgId: string, siteId: string) {
   return row ?? null;
 }
 
-async function draftForms(
+/** The forms of the draft, and those that are only online */
+async function formsOfSite(
   tx: Tx,
   orgId: string,
-  siteId: string,
-  draftRevisionId: string | null,
+  site: { id: string; draftRevisionId: string | null },
 ): Promise<{ forms: FormInfo[]; lang: SiteLang }> {
-  const loaded = draftRevisionId && (await loadDocument(tx, orgId, siteId, draftRevisionId));
-  return loaded
-    ? { forms: formsOf(loaded.document), lang: defaultLang(loaded.document) }
-    : { forms: [], lang: 'ja' };
+  const loaded =
+    site.draftRevisionId && (await loadDocument(tx, orgId, site.id, site.draftRevisionId));
+  const draft = loaded ? formsOf(loaded.document) : [];
+  const manifest = await liveManifest(tx, orgId, site.id);
+  const onlineOnly = (manifest ? formsOnline(manifest) : []).filter(
+    (f) =>
+      !draft.some(
+        (d) =>
+          d.sectionId === f.sectionId &&
+          // A request for a document gets it until the site is published again
+          (d.purpose === f.purpose || f.purpose !== 'document_request'),
+      ),
+  );
+  return {
+    forms: [...draft, ...onlineOnly.map((f) => ({ ...f, onlineOnly: true as const }))],
+    lang: loaded ? defaultLang(loaded.document) : 'ja',
+  };
 }
 
 /** Messages that wait until the connection to the CRM goes on. Those for an address wait for its owner instead */
@@ -200,7 +236,7 @@ async function view(
         }
       : null,
     documents,
-    ...(await draftForms(tx, ctx.orgId, site.id, site.draftRevisionId)),
+    ...(await formsOfSite(tx, ctx.orgId, site)),
     pausedDeliveries: paused.length,
     updatedAt: row?.updatedAt.toISOString() ?? null,
   };
@@ -227,9 +263,9 @@ const SettingsInput = z.object({
   webhookUrl: z.string().trim().max(2000).nullable().optional(),
   /**
    * フォーム（セクションID）ごとの資料の素材。保存時点の素材の版を送る。
-   * Forms of the draft that are not named send nothing.
+   * Null sends nothing. Neither do forms of the draft that are not named, but one that is only online stays as it is.
    */
-  documents: z.record(z.string().regex(SECTION_ID), z.uuid()).optional(),
+  documents: z.record(z.string().regex(SECTION_ID), z.uuid().nullable()).optional(),
 });
 
 /** Whether somebody or something would get messages or a document that did not before */
@@ -238,7 +274,7 @@ function addsTo(before: SiteFormSettings | null, input: z.infer<typeof SettingsI
     (input.notifyEmails ?? []).some((email) => !before?.notifyEmails.includes(email)) ||
     (!!input.webhookUrl && input.webhookUrl !== before?.webhookUrl) ||
     Object.entries(input.documents ?? {}).some(
-      ([sectionId, assetId]) => before?.documents[sectionId]?.assetId !== assetId,
+      ([sectionId, assetId]) => assetId && before?.documents[sectionId]?.assetId !== assetId,
     )
   );
 }
@@ -267,24 +303,32 @@ export async function updateFormSettings(
     if (addsTo(before, input)) assertActive(site);
     const webhookUrl =
       input.webhookUrl === undefined ? (before?.webhookUrl ?? null) : input.webhookUrl || null;
-    const { forms } = await draftForms(tx, ctx.orgId, siteId, site.draftRevisionId);
-    const inDraft = (sectionId: string) =>
-      forms.some((f) => f.sectionId === sectionId && f.purpose === 'document_request');
+    const { forms } = await formsOfSite(tx, ctx.orgId, site);
+    const requests = forms.filter((f) => f.purpose === 'document_request');
 
     // A form that is gone from the draft may still be online, and goes on sending its document
     const documents: FormDocuments = Object.fromEntries(
-      Object.entries(before?.documents ?? {}).filter(([id]) => !input.documents || !inDraft(id)),
+      Object.entries(before?.documents ?? {}).filter(
+        ([id]) =>
+          !input.documents ||
+          (input.documents[id] !== null &&
+            !requests.some((f) => f.sectionId === id && !f.onlineOnly)),
+      ),
     );
     const there = await formsWithDocument(tx, ctx.orgId, before?.documents ?? {});
     for (const [sectionId, assetId] of Object.entries(input.documents ?? {})) {
-      if (!inDraft(sectionId)) throw refusal(400, 'form_not_found');
+      if (!assetId) continue;
+      const known = requests.some((f) => f.sectionId === sectionId);
+      const stored = before?.documents[sectionId];
+      const prev = stored?.assetId === assetId ? stored : null;
+      if (!known && !prev) throw refusal(400, 'form_not_found');
       const [asset] = await tx
         .select()
         .from(assets)
         .where(and(eq(assets.id, assetId), eq(assets.orgId, ctx.orgId), isNull(assets.deletedAt)));
-      const prev = before?.documents[sectionId];
-      // The page names the documents of all forms: one that is gone does not keep the others from being chosen
-      if (!asset && prev?.assetId === assetId) {
+      // The page names the documents of all forms. One that is gone, or whose form is, stays as it is: it must not keep
+      // the others from being chosen
+      if (prev && (!asset || !known)) {
         documents[sectionId] = prev;
         continue;
       }
@@ -294,10 +338,7 @@ export async function updateFormSettings(
         assetId,
         // 同じ素材のままなら、明示して選び直したときだけ新しい版にする（下の refresh を参照）。
         // A version that has been deleted cannot be sent any more, so the current one takes its place
-        version:
-          prev?.assetId === assetId && there.includes(sectionId)
-            ? prev.version
-            : asset.currentVersion,
+        version: prev && there.includes(sectionId) ? prev.version : asset.currentVersion,
       };
     }
 

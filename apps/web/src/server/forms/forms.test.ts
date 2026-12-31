@@ -40,10 +40,15 @@ import {
   updateFormSettings,
 } from '../services/forms';
 import { deleteAsset, getAsset, replaceAsset, uploadAsset } from '../services/assets';
-import { checkDraftForPublish, requestPublish } from '../services/publications';
+import {
+  checkDraftForPublish,
+  listPublications,
+  requestPublish,
+  restorePublication,
+} from '../services/publications';
 import { createPublishHandler } from '../services/publish-build';
 import { getInsights } from '../services/insights';
-import { applyEdit, createSite, getDraft } from '../services/sites';
+import { applyEdit, createSite, getDraft, updateSite } from '../services/sites';
 import {
   addressLink,
   answerAddress,
@@ -171,6 +176,21 @@ async function runJobs(types: string[], send?: Parameters<typeof createFormDeliv
   while (await w.runOnce()) {
     // 積まれたジョブを順に実行する
   }
+}
+
+/** Changes the draft, without publishing it */
+async function editForm(op: 'inquiry' | 'remove') {
+  const { document, revision } = await getDraft(owner.ctx, siteId);
+  const page = document.pages.find((p) => p.sections.some((s) => s.id === FORM))!;
+  const at = { pageId: page.id, sectionId: FORM };
+  await applyEdit(owner.ctx, siteId, {
+    baseRevisionId: revision.id,
+    ops: [
+      op === 'remove'
+        ? { op: 'remove_section', ...at }
+        : { op: 'update_section', ...at, changes: { props: { purpose: op } } },
+    ],
+  });
 }
 
 async function publishDraft() {
@@ -761,25 +781,122 @@ describe('a document that is gone although a form is to send it', () => {
   it('cannot come about while the form is online, even if the draft has lost it', async () => {
     const docId = await uploadPdf();
     await configure({ document: docId });
-    const { document, revision } = await getDraft(owner.ctx, siteId);
-    const page = document.pages.find((p) => p.sections.some((s) => s.id === FORM))!;
-    await applyEdit(owner.ctx, siteId, {
-      baseRevisionId: revision.id,
-      ops: [
-        {
-          op: 'update_section',
-          pageId: page.id,
-          sectionId: FORM,
-          changes: { props: { purpose: 'inquiry' } },
-        },
-      ],
-    });
+    await editForm('inquiry');
     expect((await getAsset(owner.ctx, docId)).usage).toMatchObject([
       { siteId, location: '公開中のフォームで送る資料', form: '資料請求', version: 1 },
     ]);
     await expect(deleteAsset(owner.ctx, docId)).rejects.toMatchObject({ code: 'asset_in_form' });
     await publishDraft();
     await deleteAsset(owner.ctx, docId);
+  });
+});
+
+describe('a form that is online and not in the draft any more', () => {
+  const live = async () =>
+    (await listPublications(owner.ctx, siteId)).publications.find((p) => p.live)!;
+  const goBackTo = async (publicationId: string) =>
+    (await restorePublication(owner.ctx, siteId, { publicationId, requestId: randomUUID() }))
+      .publication;
+  const missing = (p: { checks: { code: string; message: string }[] }) =>
+    p.checks.filter((c) => c.code === 'form_document_missing').map((c) => c.message);
+  const save = async (documents: Record<string, string | null>) =>
+    (await updateFormSettings(owner.ctx, siteId, { documents })).settings;
+
+  it('says so when its document was deleted before somebody went back to it, and can be given another one', async () => {
+    const deleted = await uploadPdf();
+    await configure({ document: deleted });
+    await publishDraft();
+    const before = await live();
+    expect(missing(before)).toEqual([]);
+    await editForm('remove');
+    await publishDraft();
+    await deleteAsset(owner.ctx, deleted);
+
+    const NO_DOCUMENT = [
+      '「資料請求｜ヒカリ照明（架空）」の資料請求フォームで送る資料がありません。申込は受け付けますが、資料は自動で送りません',
+    ];
+    expect(missing(await goBackTo(before.id))).toEqual(NO_DOCUMENT);
+    expect(missing(await live())).toEqual(NO_DOCUMENT);
+    const email = uniqueEmail('visitor');
+    await submit({ name: 'Visitor', email });
+    await runJobs(['form.deliver']);
+    const received = async () =>
+      (await listSubmissions(owner.ctx, siteId)).submissions[0]!.deliveries;
+    const [delivery] = await received();
+    expect(delivery).toMatchObject({ status: 'failed', lastError: { code: 'document_missing' } });
+
+    const settings = await getFormSettings(owner.ctx, siteId);
+    expect(settings.forms).toEqual([
+      expect.objectContaining({
+        sectionId: FORM,
+        heading: '資料請求',
+        pageTitle: '資料請求｜ヒカリ照明（架空）',
+        purpose: 'document_request',
+        hasRequiredEmail: true,
+        onlineOnly: true,
+      }),
+    ]);
+    expect(settings.documents).toMatchObject([{ sectionId: FORM, missing: true }]);
+
+    const next = await uploadPdf('new.pdf');
+    expect((await save({ [FORM]: next })).documents).toMatchObject([
+      { sectionId: FORM, assetId: next, missing: false },
+    ]);
+    expect(missing(await live())).toEqual([]);
+    await expect(deleteAsset(owner.ctx, next)).rejects.toMatchObject({ code: 'asset_in_form' });
+    await retryDelivery(owner.ctx, siteId, delivery!.id);
+    await runJobs(['form.deliver']);
+    expect(await received()).toMatchObject([{ status: 'sent' }]);
+  });
+
+  it('is not said to lack a document that somebody has chosen since', async () => {
+    const before = await live();
+    expect(missing(before)).toHaveLength(1);
+    await configure({ document: await uploadPdf() });
+    await editForm('remove');
+    await publishDraft();
+    expect(missing(await goBackTo(before.id))).toEqual([]);
+    expect(missing(await live())).toEqual([]);
+  });
+
+  it('goes on sending its document until somebody turns that off', async () => {
+    const document = await uploadPdf();
+    await configure({ document });
+    await publishDraft();
+    await editForm('remove');
+    // Whoever does not know about it does not name it
+    expect((await save({})).documents).toMatchObject([{ assetId: document }]);
+    await updateSite(owner.ctx, siteId, { archived: true });
+    expect((await save({ [FORM]: null })).documents).toEqual([]);
+    await deleteAsset(owner.ctx, document);
+    await updateSite(owner.ctx, siteId, { archived: false });
+
+    // Once it is not online either, there is nothing to choose a document for
+    await publishDraft();
+    expect((await getFormSettings(owner.ctx, siteId)).forms).toEqual([]);
+    await expect(save({ [FORM]: await uploadPdf() })).rejects.toMatchObject({
+      code: 'form_not_found',
+    });
+  });
+
+  it('can have become another form in the draft, whose document does not keep others from being chosen', async () => {
+    const document = await uploadPdf();
+    await configure({ document });
+    const forms = async () =>
+      (await getFormSettings(owner.ctx, siteId)).forms.map((f) => [f.purpose, !!f.onlineOnly]);
+    expect(await forms()).toEqual([['document_request', false]]);
+    await editForm('inquiry');
+    expect(await forms()).toEqual([
+      ['inquiry', false],
+      ['document_request', true],
+    ]);
+    const next = await uploadPdf();
+    expect((await save({ [FORM]: next })).documents).toMatchObject([{ assetId: next }]);
+    await publishDraft();
+    expect(await forms()).toEqual([['inquiry', false]]);
+    // The page may still name it
+    expect((await save({ [FORM]: next })).documents).toMatchObject([{ assetId: next }]);
+    await expect(save({ [FORM]: document })).rejects.toMatchObject({ code: 'form_not_found' });
   });
 });
 

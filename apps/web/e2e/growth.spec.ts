@@ -567,6 +567,52 @@ test('公開ページから資料請求（JS なし）：通知・資料・CRM �
   await ctx.close();
 });
 
+test('going back to a version whose form has lost its document says so, and the form can be given another one', async ({
+  page,
+}) => {
+  await page.context().addCookies(fx.cookies);
+  const baseURL = test.info().project.use.baseURL!;
+  const s = await growthSite(page.request, `戻す ${project()} ${rand()}`);
+  const old = { name: 'old.pdf', mimeType: 'application/pdf', buffer: PDF };
+  const { id } = await uploadAsset(page.request, baseURL, fx.org.id, old);
+  const forms = `/api/v1/orgs/${fx.org.id}/sites/${s.site.siteId}/forms`;
+  const chosen = await page.request.put(forms, { data: { documents: { [s.formId]: id } } });
+  expect(chosen.status(), await chosen.text()).toBe(200);
+  await publishNow(page.request, s.site);
+  await s.site.edit([{ op: 'remove_section', pageId: s.contact.id, sectionId: s.formId }]);
+  await publishNow(page.request, s.site);
+  const deleted = await page.request.delete(`/api/v1/orgs/${fx.org.id}/assets/${id}`, {
+    headers: { origin: baseURL },
+  });
+  expect(deleted.status(), await deleted.text()).toBe(200);
+
+  await page.goto(`${s.studio}/publish`);
+  const checks = page.getByRole('list', { name: '公開中のページの確認（注意）' });
+  await expect(page.getByTestId('live-status')).toContainText('配信中：公開 #2');
+  await expect(checks).toBeHidden();
+  await page.getByRole('button', { name: '1つ前の公開版に戻す' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '戻す', exact: true }).click();
+  await expectNotice(page, '公開 #1の内容に戻しました');
+  await expect(checks).toContainText('資料請求フォームで送る資料がありません');
+  await snap(page, 'restored-without-document', { mobile: true, fullPage: true });
+  if (isMobile()) await expectNoHorizontalOverflow(page);
+
+  await page.goto(`${s.studio}/forms`);
+  const settings = page.getByRole('region', { name: '受信設定' });
+  await expect(settings.getByText('公開中のページにだけあります')).toBeVisible();
+  await expect(settings.getByText('このファイルは削除されています')).toBeVisible();
+  await settings
+    .getByLabel('公開中のページの「カタログ請求」で送る資料')
+    .selectOption({ label: 'catalog-2026.pdf' });
+  await expectNotice(page, '送る資料を変更しました');
+  await expect(settings.getByText('このファイルは削除されています')).toBeHidden();
+  await expectAccessible(page);
+  if (isMobile()) await expectNoHorizontalOverflow(page);
+  await page.goto(`${s.studio}/publish`);
+  await expect(page.getByTestId('live-status')).toContainText('公開 #1を復元');
+  await expect(checks).toBeHidden();
+});
+
 test('計測の同意に従って実測・データなし・未接続を区別し、検索データを許可済みのプロパティで接続して根拠つきの改善案を適用する（R06・R07）', async ({
   page,
   browser,
