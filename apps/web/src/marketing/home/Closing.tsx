@@ -26,6 +26,7 @@ export function Closing({
           mode: 'published',
           bare: true,
           part: true,
+          led: true,
           assetUrl: () => null,
           stills: () => stills,
           pageHref: (id) => leads[id] ?? '#',

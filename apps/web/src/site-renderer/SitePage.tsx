@@ -679,7 +679,7 @@ function sceneProps(
     scene,
     modelUrl: scene.model ? ctx.assetUrl(scene.model.asset) : null,
     ...(Object.keys(assets).length ? { assets } : {}),
-    ...(layout === 'block' ? {} : { layout, shifts: composeShifts(scene, front) }),
+    ...(layout === 'block' ? {} : { layout, shifts: composeShifts(scene, front, ctx.led) }),
     posterUrl: scene.fallbackImage ? ctx.assetUrl(scene.fallbackImage) : null,
     posterSrcSet: scene.fallbackImage ? (ctx.assetSrcSet?.(scene.fallbackImage) ?? null) : null,
     posterSizes: split ? IMAGE_SIZES.half : IMAGE_SIZES.full,
@@ -866,7 +866,7 @@ function SiteHeader({ ctx }: { ctx: RenderContext }) {
 export function SitePage({ ctx }: SitePageProps) {
   const { doc, page } = ctx;
   const scene = page.scene;
-  const place = scene ? placement(scene, page.sections) : null;
+  const place = scene ? placement(scene, page.sections, ctx.led) : null;
   const lead = place === 'story' ? storyLength(scene!, page.sections) : place ? 1 : 0;
   const wide = scene && widePlace(scene, page.sections);
   const ground =
@@ -885,7 +885,7 @@ export function SitePage({ ctx }: SitePageProps) {
   const inside = ctx.editing || ctx.framed || ctx.thumbnail || ctx.bare;
   // On an upright tablet the subject would be small beside its text. A page that fills the window is
   // arranged there as on a phone
-  const rooms = scene ? roomSides(scene, page.sections) : {};
+  const rooms = scene ? roomSides(scene, page.sections, ctx.led) : {};
   const upright =
     (inside && !ctx.whole) || scene?.display.mobile !== 'backdrop' || wide
       ? undefined

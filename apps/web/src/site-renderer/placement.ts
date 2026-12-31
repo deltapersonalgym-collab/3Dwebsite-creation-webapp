@@ -26,8 +26,8 @@ export interface Rooms {
   phone?: RoomSide;
 }
 
-export function roomSides(scene: Scene, sections: Section[]): Rooms {
-  if (placement(scene, sections) !== 'backdrop') return {};
+export function roomSides(scene: Scene, sections: Section[], led = false): Rooms {
+  if (placement(scene, sections, led) !== 'backdrop') return {};
   const style = sections[0]?.style;
   const beside = (at: 'start' | 'center' | 'end') =>
     at === 'center' ? undefined : at === 'end' ? 'above' : 'below';
@@ -49,14 +49,16 @@ export type ScenePlace = 'top' | 'split' | 'after' | 'backdrop' | 'story';
  *   after     below the first section, so that its heading and button stay in the first view
  *   backdrop  behind the first section
  *   story     behind several sections, which scroll over it
+ *
+ * `led`: the page around it leads the steps of an explainer (RenderContext).
  */
-export function placement(scene: Scene, sections: Section[]): ScenePlace {
+export function placement(scene: Scene, sections: Section[], led = false): ScenePlace {
   const { desktop, mobile } = scene.display;
   if (sections.length === 0) return 'top';
   if (desktop === 'story' && storyLength(scene, sections) > 0) return 'story';
-  // Behind one section it could only show its first step. In a box of its own it has room for the words of all of them
-  // and for the buttons between them
-  if (scene.preset === 'scroll_explainer' && desktop !== 'story') return 'after';
+  // Behind one section it could only show its first step, unless the page around it leads it. In a box of its own it has
+  // room for the words of all of them and for the buttons between them
+  if (scene.preset === 'scroll_explainer' && desktop !== 'story' && !led) return 'after';
   if (desktop === 'backdrop' || desktop === 'story' || mobile === 'backdrop') return 'backdrop';
   if (scene.preset === 'spatial_exhibit' && desktop !== 'split') return 'after';
   return desktop === 'split' ? 'split' : 'top';
