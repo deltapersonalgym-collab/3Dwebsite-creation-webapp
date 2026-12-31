@@ -507,7 +507,7 @@ const KO_CHANGE = new RegExp(
     R,
     '바꿔|바꾸|바꿉|변경|수정|고쳐|고치|교체|업데이트|줄여|늘려|짧게|길게|크게|작게|밝게|어둡게|추가|삭제|없애|지워|숨겨|숨기|이동|옮겨|넣어|번역|설정|연결|멈춰',
     // 値・倍率・状態への変更（「회전만 절반으로」「회전 속도를 3으로」「조명을 따뜻하게」）。述語を省いた依頼でも変える言葉
-    '절반|반으로|두\\s*배|세\\s*배|\\d+(?:\\.\\d+)?\\s*배|\\d+(?:\\.\\d+)?\\s*(?:으로|로)$|따뜻하게|차갑게|부드럽게',
+    '줄이고|늘리고|옮기고|지우고|(?:다듬|정리하|개선하)고|절반|반으로|두\\s*배|세\\s*배|\\d+(?:\\.\\d+)?\\s*배|\\d+(?:\\.\\d+)?\\s*(?:으로|로)$|따뜻하게|차갑게|부드럽게',
     // 「해요」「해」は、単独・「…게/도록 해요」だけ（「중요해요」「필요해요」など、하다 の形容詞は変える言葉にしない）
     '해\\s*주|해줘|주세요|줘|하세요|(?:(?<![가-힣])|게\\s*|도록\\s*)해요|바랍니다|부탁|합시다|하자|(?:(?<![가-힣])|게\\s*|도록\\s*)해$',
   ].join('|'),
@@ -583,7 +583,7 @@ const NEUTRAL = [
 // Moving something that exists. A place alone ("一番上に", "at the top") is where to move it, or, in an add clause, where the
 // new element goes: adding at the top never moves an existing section (P1-C-006)
 const MOVE_VERB =
-  /移動(?!先|(?:する|できる)\s*(?:新しい\s*)?(?:ボタン|CTA|リンク))|並べ替え|順番を|\b(?:mov(?:e|es|ed|ing)|reorder\w*|rearrang\w*)\b|옮겨|순서/i;
+  /移動(?!先|(?:する|できる)\s*(?:新しい\s*)?(?:ボタン|CTA|リンク))|並べ替え|順番を|\b(?:mov(?:e|es|ed|ing)|reorder\w*|rearrang\w*)\b|옮[겨기]|순서/i;
 const MOVE_PLACE =
   /一番上|一番下|先頭|最後尾|\b(?:to|at)\s+the\s+(?:very\s+)?(?:top|bottom)\b|\bfirst(?=\s*(?:(?:on|in|for)\s+(?:mobile|smartphones|cell phones|small screens|desktops?|laptops|large screens|wide screens)\b|[.!?]?\s*$))|맨\s*위|맨\s*아래/i;
 // 文言の書き換えでない変更（追加・削除・移動・非表示）
@@ -594,12 +594,12 @@ const STRUCTURE: [Structure, RegExp][] = [
   ],
   [
     'remove',
-    /削除|消し|消す|なくし|無くし|外し|取り除|\b(?:remov\w*|delet\w*|drop\w*)\b|삭제|없애|지워|지우/i,
+    /削除|消し|消す|(?<=^|[^ぁ-ん少]|[をもはがと]|すべて|もう)なくし|無くし|外し|取り除|\b(?:remov\w*|delet\w*|drop\w*)\b|삭제|없애|지워|지우/i,
   ],
   ['move', new RegExp(`${MOVE_VERB.source}|${MOVE_PLACE.source}`, 'i')],
   [
     'hide',
-    /非表示|隠し|隠す|見せない|表示しない|\b(?:hide|hides|hiding|hidden)\b|숨기|숨겨|안\s*보이게/i,
+    /非表示|隠し|隠す|見せない|見えなく|表示しない|\b(?:hide|hides|hiding|hidden)\b|숨기|숨겨|안\s*보이게/i,
   ],
   // 表示に戻す（P1-A-004 の 7 回目：隠すと向きを分ける）。「一番上に表示して」の表示は移動の言い方なので、同じ節に移動の
   // 言葉があれば数えない（下の節ごとのまとめで外す）
@@ -753,6 +753,8 @@ export interface EditRequest {
   siteOwners: (SectionKind | null)[];
   /** A section of the site is named where nothing says that it is the one to change ("お客様の声が長いので、見出しを短くして"): asked about */
   unreadName: string | null;
+  /** A clause that names a section and doesn't say in known words what happens to it. Nothing else of the request goes on without it */
+  unreadClause: UnreadClause | null;
   /** Something is added to an item that is already there ("Add a description to each item"): no new item is asked for (P1-C-001) */
   intoItem: boolean;
   /** Sections that a button being added links to ("a button linking to the features section"): neither added nor an owner */
@@ -1644,8 +1646,14 @@ export function parseEditRequest(
   let clauses: EditRequest[] = [];
   // 変える項目も操作もない節（「제품 페이지로 연결되는」のような修飾の節・部品の名指しだけの節）は、節として数えず、
   // 後ろ（なければ前）の、変える項目か操作のある節に付ける
+  const together = new Map<Unit[], Omit<EditRequest, 'clauses'>>();
+  const readGroup = (g: Unit[]) => {
+    const known = together.get(g) ?? aggregate(g, ctx);
+    together.set(g, known);
+    return known;
+  };
   const active = (g: Unit[]) => {
-    const a = aggregate(g, ctx);
+    const a = readGroup(g);
     return a.modify.length > 0 || a.structure.length > 0 || a.broad;
   };
   const sectionsOf = (g: Unit[]): string[] =>
@@ -1703,6 +1711,44 @@ export function parseEditRequest(
     const quotes = subs.some((c) => c.references.length && !c.modify.length);
     if (repeated || dims || targets || quotes) clauses = subs.map((c) => ({ ...c, clauses: [] }));
   }
+  /**
+   * A clause that names a section and isn't understood ("Get rid of the FAQ", "よくある質問をやめて", "특징을 정리하고"). Dropped, the person would
+   * never learn of it, and read as a change it would open the texts of the section
+   */
+  const unreadClause = (): UnreadClause | null => {
+    const named = (u: Unit, a: Omit<EditRequest, 'clauses'>): UnreadClause | null => {
+      const said = restore(u.text).trim();
+      const type = [...a.sections, ...a.unresolvedSections, ...a.keepSections][0] ?? null;
+      const name =
+        [...a.ownerNames, ...a.targetNames].find((o) => o.sure)?.name ??
+        headings.find((x) => hasName(nameKey(said), nameKey(x.heading)))?.heading ??
+        null;
+      return type || name ? { said, type, name } : null;
+    };
+    for (const u of units) {
+      const unsaid = u.pol === 'keep' ? !u.predText && !keepsSection(withSections(u.text)) : !u.pol;
+      const found = unsaid && !u.except && says(u) ? named(u, aggregate([u], ctx)) : null;
+      if (found) return found;
+    }
+    for (const g of groups.values()) {
+      const a = readGroup(g);
+      if (!g.some((u) => u.pol)) continue;
+      if (a.modify.length || a.structure.length || a.literals.length) continue;
+      const said = g.map((u) => `${u.text} ${u.predText ?? ''}`).join(' ');
+      if (g.every(describes) || STATES.test(said) || reworksSection(withSections(said))) continue;
+      // A unit with the verb of another one is a place or a part of a list ("In the testimonials section, …")
+      const found = g
+        .filter((u) => !u.predText)
+        .map((u) => named(u, readAlone(u)))
+        .find(Boolean);
+      if (found) return found;
+    }
+    return null;
+  };
+  const withSections = (text: string) =>
+    text.replace(MARK, (m, k: string, i: string) =>
+      k === 'S' ? m : restore(pieces[Number(i)]!.text),
+    );
   const unreadAdd =
     !whole.structure.includes('add') &&
     whole.unresolved.length + whole.unresolvedSections.length > 0 &&
@@ -1710,12 +1756,21 @@ export function parseEditRequest(
   return {
     ...whole,
     additions,
+    unreadClause: unreadClause(),
     unreadAdd,
     unclearPut,
     addedBefore,
     unclearOwner: ownerAfterNew(units, readAlone, restore),
     clauses,
   };
+}
+
+export interface UnreadClause {
+  /** The words of the clause, as they are in the request */
+  said: string;
+  /** The section that it names: by its type, or by its heading */
+  type: SectionKind | null;
+  name: string | null;
 }
 
 interface Ctx {
@@ -2299,6 +2354,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     targetNames,
     siteOwners: siteOwners(modify, siteWide ? new Set() : havingSections, placeSections),
     unreadName,
+    unreadClause: null,
     intoItem,
     linkSections: [...linkSections],
     linkNames: [...linkNames],
@@ -3838,6 +3894,9 @@ function joinAddClause(
     if (u.pol !== null && !besides && !place) return u;
     // "고객 후기 섹션을 정리하고 …에 이미지를 추가해 주세요": a verb of its own, so the section receives nothing
     if (u.lang === 'ko' && /[을를]\s*[가-힣\s]+고\s*$/.test(words(u.text))) return u;
+    // The same for "Get rid of the FAQ and add …"
+    if (u.lang === 'en' && says(u) && !EN_COORD_SECTION.test(u.text) && !enOnlyOwner(u.text, false))
+      return u;
     const later = units.slice(i + 1).find(hasVerb);
     const earlier = u.lang === 'en' ? units.slice(0, i).reverse().find(hasVerb) : undefined;
     const host = earlier ?? later;
@@ -5999,6 +6058,70 @@ const describes = (u: Unit): boolean =>
   /(?:[るたいうむ]|[는은던한된할될])\s*$/.test(words(u.text));
 const isOrder = (u: Unit): boolean =>
   ORDER[u.lang ?? 'en'].test(words(u.predText ?? u.text)) && !describes(u);
+/** "The FAQ is too long", "よくある質問が長いので", "FAQ가 길어서": says how a section is */
+const STATES = new RegExp(
+  `${S_MARK}\\s*(?:の?\\s*(?:${SOV_SECTION_NOUN}|${EN_SECTION_NOUN}))?\\s*(?:(?:is|are|was|were|looks?|seems?|feels?)\\b|が[^。]*(?:くて|ので|から|ため)\\s*$|[이가]\\s[^。]*(?:서|니까?|지만)\\s*$)`,
+  'i',
+);
+/** "In the features section", "Since we changed the hero", "고객 후기 섹션에서": a place, a reason or a topic, and nothing that should happen */
+const EN_ASIDE =
+  /^\W*(?:(?:and|but|also)\s+)*(?:in|on|at|for|from|with|about|as|to|of|by|since|because|when|while|although|though|if|which|that|where|who)\b/i;
+const SOV_ASIDE = /(?:에서|에|[은는의]|では|に|[はの])\s*$/;
+const says = (u: Unit): boolean =>
+  !describes(u) &&
+  !STATES.test(u.text) &&
+  (u.lang === 'en'
+    ? !EN_ASIDE.test(u.text)
+    : !SOV_ASIDE.test(u.text) &&
+      !SOV_PARTICLES.test(
+        u.text.slice(u.text.lastIndexOf('\uE001') + 1).replace(SECTION_TAIL, ' '),
+      ));
+/** How a section can be after a change of its texts: "friendlier", "more modern", "short". "a slider" is another thing */
+const EN_RESULT =
+  '(?:\\b(?:more|less|stand\\s+out|short|simple|clear|concise|friendly|modern|elegant|professional)\\b|(?<!\\b(?:an?|the|to|into|in|on|of|for|with)\\s)\\b(?!(?:after|under|over|other|another|never|ever|together|later|however|either|neither|whether|her|per)\\b)\\w+er\\b)';
+/**
+ * What is known to rework the texts of a section that is named as a whole ("improve the FAQ", "特長を分かりやすくして"). Every other verb can
+ * also mean that the section goes, waits or stays ("turn off", "やめて", "빼 주세요"), and so can another result ("非公開に変えて"): it opens nothing
+ */
+const REWORKS_SECTION: RegExp[] = [
+  new RegExp(
+    [
+      '\\b(?:updat\\w+|edit(?:s|ed|ing)?|modif\\w+|rewrit\\w+|rewrote|reword\\w*|rephras\\w+|revis\\w+|correct(?:s|ed|ing)?|fix(?:es|ed|ing)?|adjust\\w*|tweak\\w*|improv\\w+|enhanc\\w+|refresh\\w*|freshen\\w*|polish\\w*|proofread\\w*|translat\\w+|shorten\\w*|lengthen\\w*|simplif\\w+|expand\\w*|condens\\w+|summari[sz]\\w+|tighten\\w*|soften\\w*|brighten\\w*|darken\\w*|lighten\\w*|trim(?:s|med|ming)?|highlight\\w*|emphasi[sz]\\w+|mention\\w*|redesign\\w*|restyl\\w+)\\b',
+      '\\bclean\\w*\\b.*\\bup\\b',
+      '\\bchang(?:e|es|ed|ing)\\b(?!.*(?<!according\\s)\\b(?:to|into)\\b)',
+      `\\b(?:chang(?:e|es|ed|ing)|make|makes|making|be|sound|feel|look|read)\\b.*${EN_RESULT}`,
+      '\\b(?:give|gives|giving)\\b.*\\b(?:look|feel|tone|style|voice|touch|mood)\\b',
+      '\\b(?:in|into)\\s+(?:[\\w-]+\\s+){0,2}(?:words|language|terms)\\b',
+    ].join('|'),
+    'is',
+  ),
+  /(?<![にへ]\s*)(?:変え|変更)|書[いき]|直し|直す|修正|更新|編集|調整|改善|改良|整え|整理|統一|要約|磨|見直|翻訳|訳し|目立|際立|引き立|強調|短く|長く|大きく|小さく|強く|弱く|(?:(?<!な)|少な)く\s*(?:し|する|なる|なっ)|(?:的|風|調|っぽく|感じ|雰囲気|トーン|口調|印象|テイスト|語|向け|短め|長め|控えめ|大きめ|小さめ|[やら]か|シンプル|きれい|綺麗|丁寧|ていねい|簡潔|おしゃれ|モダン)(?:に|へ)|すっきり/,
+  /い\s*\uE000S\d+\uE001[^\uE000]*(?:ほしい|欲しい)/,
+  /(?<!(?:으|(?<!새))로\s*)(?:바꿔|바꾸|바꿉|변경|수정)|고쳐|고치|업데이트|줄여|늘려|번역|다듬|손봐|손보|정리|정돈|개선|보완|강조|돋보|요약|통일|다시\s*(?:써|쓰|작성)|적어|(?:하|스럽|롭|띄|쉽|짧|길|밝|크|작|좋|예쁘|멋지)게|(?:톤|느낌|분위기|말투|문체|스타일|어)(?:으로|로)/,
+];
+/** A clause that names a section and no part of it says how the texts of the section change. The marks of the sections stay in the text */
+const reworksSection = (text: string): boolean => REWORKS_SECTION.some((re) => re.test(text));
+/**
+ * What is known to leave a section as it is: a word of keeping, or no change of a known kind. "Don't show the FAQ", "出さないで" and
+ * "필요 없어요" also have a "not", and mean that it goes
+ */
+const KEEPS_SECTION: RegExp[] = [
+  // "…, not the FAQ"
+  new RegExp(
+    `^\\W*(?:(?:and|but)\\s+)?not\\s+(?:(?:the|our|in|on|to|for)\\s+)*${S_MARK}(?:\\s+${EN_SECTION_NOUN})?\\W*$`,
+    'i',
+  ),
+  /\b(?:unchanged|untouched|intact|unaltered|unmodified|as[\s-]is|as\s+(?:it|they)\s+(?:is|are|was|were)|the\s+same|as\s+before|in\s+place|off[\s-]limits|hands[\s-]off|do(?:ing)?\s+nothing)\b/i,
+  /(?<!(?:n['’]t|\b(?:not|never|no\s+longer))\s+(?:to\s+)?)\b(?:keep(?:s|ing)?|kept|leav(?:e|es|ing)|preserv\w+|retain\w*|maintain\w*|stay(?:s|ed|ing)?|remain\w*|protect\w*|lock(?:s|ed)?|freeze|frozen)\b/i,
+  /(?:n['’]t\b|\b(?:not|never|no|none|nothing|neither|nor|without|cannot|prohibit\w*|forbid\w*|disallow\w*|avoid\w*|refrain\w*|exclud\w*)\b).*\b(?:chang|edit|modif|alter|touch|rewrit|reword|rephras|updat|adjust|tweak|revis|mov|reorder|rearrang|remov|delet|hid|add|insert|replac|swap)\w*|\b(?:chang|edit|modif|alter|touch|rewrit|updat|mov|remov|delet|hid)\w*\b.*\b(?:not|never|prohibit\w*|forbid\w*)\b/is,
+  new RegExp(
+    `まま|維持|保持|固定|据え置|キープ|残し|残す|保っ|保つ|現状|元通り|${JA_UNTOUCHED}|(?:変え|変わ|変更|触|さわ|いじ|動か|移動|消さ|削除|隠さ|非表示|編集|修正|書き換え|書き直|直さ|手を|追加|足さ|加え|並べ替え|入れ替え|更新|調整|外さ|なくさ)[^。]*(?:ない|なく|ず|ません|禁止|不可|不要|厳禁|無用|ダメ|だめ|駄目|NG)`,
+  ),
+  new RegExp(
+    `그대로|이대로|현재대로|지금대로|원래대로|기존대로|유지|보존|고정|두세요|둬|두고|둡니다|놔두|남겨|남기|${KO_UNTOUCHED}|(?:바꾸|바뀌|변경|수정|건드리|손대|고치|옮기|이동|움직이|삭제|지우|없애|숨기|추가|편집|교체)[^.]*(?:지|금지|불가|않|없이)|(?:안|못)\\s+(?:바꾸|바꿔|건드|고치|고쳐|옮기)`,
+  ),
+];
+const keepsSection = (text: string): boolean => KEEPS_SECTION.some((re) => re.test(text));
 /** The clause names a field or a section, and not the whole */
 const namesPart = (u: Unit): boolean =>
   new RegExp(FS).test(u.text) && !new RegExp('\uE000B').test(u.text);

@@ -2055,3 +2055,16 @@ describe('Round 15: a question is answered with the corrected request', () => {
     expect(run.instruction).toBe('照明器具の会社のサイト\n\n資料請求です');
   });
 });
+
+describe('Round 15: a part of the request that is not understood', () => {
+  const on = `page:${HOME}`;
+  it.each([
+    'よくある質問をやめて、メインビジュアルの見出しを短くして',
+    'メインビジュアルは放っておいて、よくある質問を隠して',
+    'Turn off the FAQ and shorten the hero heading',
+    'Get rid of the FAQ. Also put a photo in the hero',
+    '자주 묻는 질문은 무시해 주세요. 메인 비주얼의 제목을 줄여 주세요',
+  ])('asks before anything is generated: %s', async (instruction) => {
+    await expectAsks({ instruction, scope: [on] }, longPage());
+  });
+});

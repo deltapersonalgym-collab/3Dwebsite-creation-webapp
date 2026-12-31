@@ -2398,3 +2398,212 @@ describe('questions can be answered the way they ask for it', () => {
     expect(asks?.join()).not.toMatch(/\((?:를|는|가)\)/);
   });
 });
+
+describe('A clause that is not understood is asked about: never dropped, and never a permission', () => {
+  /** The clause about the FAQ, by a verb that doesn't say how its texts change */
+  const CLAUSES: Record<Loc, string[]> = {
+    ja: [
+      'よくある質問をやめて',
+      'よくある質問は放っておいて',
+      'よくある質問をオフにして',
+      'よくある質問を非公開に変えて',
+      'よくある質問を閉じて',
+      'よくある質問を後回しにして',
+      'よくある質問を複製して',
+      'よくある質問は無視して',
+      'よくある質問は保留にして',
+      'よくある質問を避けて',
+    ],
+    en: [
+      'Turn off the FAQ',
+      'Set the FAQ aside',
+      'Get rid of the FAQ',
+      'Take the FAQ off the phone version',
+      'Cut the FAQ',
+      'Pause the FAQ',
+      'Duplicate the FAQ',
+      'Make the FAQ a slider',
+      'Change the FAQ to private',
+      "Don't use the FAQ",
+    ],
+    ko: [
+      '자주 묻는 질문을 빼 주세요',
+      '자주 묻는 질문은 무시해 주세요',
+      '자주 묻는 질문을 치워 주세요',
+      '자주 묻는 질문을 닫아 주세요',
+      '자주 묻는 질문을 복사해 주세요',
+      '자주 묻는 질문을 비공개로 변경해 주세요',
+      '자주 묻는 질문은 쓰지 않아요',
+    ],
+  };
+  /** Clauses that are understood */
+  const NEXT: Record<Loc, string[]> = {
+    ja: [
+      'メインビジュアルの見出しを短くして',
+      '「お客様の声」の部品を隠して',
+      '特長に項目を1つ追加して',
+      'メインビジュアルに写真を入れて',
+    ],
+    en: [
+      'shorten the hero heading',
+      'hide the "Testimonials" section',
+      'add an item to the features',
+      'put a photo in the hero',
+    ],
+    ko: [
+      '메인 비주얼의 제목을 줄여 주세요',
+      '"고객 후기" 섹션을 숨겨 주세요',
+      '특징에 항목을 하나 추가해 주세요',
+      '메인 비주얼에 사진을 넣어 주세요',
+    ],
+  };
+  const NAME: Record<Loc, string> = {
+    ja: 'よくある質問の部品',
+    en: 'the FAQ section',
+    ko: '자주 묻는 질문 섹션',
+  };
+
+  for (const l of LANGS)
+    it(`${l}: next to a clause that is understood, in both orders, and alone`, () => {
+      for (const c of CLAUSES[l]) {
+        const joined = NEXT[l].flatMap((n) =>
+          l === 'ja'
+            ? [`${c}、${n}`, `${c}。${n}`, `${n}。${c}`]
+            : l === 'en'
+              ? [`${c} and ${n}`, `${c}. Also ${n}`, `${n}. ${c}.`]
+              : [`${c}. ${n}`, `${n}. ${c}`],
+        );
+        for (const t of [c, ...joined])
+          for (const scope of [ON_PAGE, null])
+            expect(asked(decide(site(l), t, scope, l)), t).toBe(true);
+      }
+    });
+
+  it('the question names the section and the clause, and the wordings that work', async () => {
+    for (const [l, t, clause] of [
+      ['ja', 'よくある質問をやめて、メインビジュアルの見出しを短くして', 'よくある質問をやめて'],
+      ['en', 'Turn off the FAQ and shorten the hero heading', 'Turn off the FAQ'],
+      [
+        'ko',
+        '자주 묻는 질문을 빼 주세요. 메인 비주얼의 제목을 줄여 주세요',
+        '자주 묻는 질문을 빼 주세요',
+      ],
+    ] as const) {
+      const d = decide(site(l), t, ON_PAGE, l);
+      expect(d, t).toMatchObject({ reason: 'unresolved_field' });
+      const question = asked(d) ? d.question : '';
+      expect(question).toContain(NAME[l]);
+      expect(question).toContain(clause);
+    }
+    // Each wording that the question names does what the question says
+    for (const [l, [rewrite, hidden, deleted, kept]] of [
+      ['ja', ['を書き直して', 'を隠して', 'を削除して', 'は変えないで']],
+      ['en', ['Rewrite', 'Hide', 'Remove', "Don't change"]],
+      ['ko', ['을 고쳐 주세요', '을 숨겨 주세요', '을 삭제해 주세요', '은 바꾸지 마세요']],
+    ] as const) {
+      const say = (x: string) => (l === 'en' ? `${x} ${NAME.en}` : `${NAME[l]}${x}`);
+      const d = decide(
+        site(l),
+        say(l === 'en' ? 'Turn off' : l === 'ja' ? 'をやめて' : '을 빼 주세요'),
+        null,
+        l,
+      );
+      const question = asked(d) ? withParticles(d.question) : '';
+      for (const x of [rewrite, hidden, deleted, kept]) expect(question).toContain(say(x));
+      const first = `${say(rewrite)}. ${NEXT[l][0]}`;
+      await accepts(site(l), say(rewrite), ON_PAGE, [update(FAQ, { heading: 'ZZZ' })], l);
+      await accepts(site(l), say(hidden), ON_PAGE, hide(FAQ), l);
+      await accepts(site(l), say(deleted), ON_PAGE, [removed(FAQ)], l);
+      const both = [update(FAQ, { heading: 'ZZZ' }), update(HERO, { heading: 'ZZZ' })];
+      await accepts(site(l), first, ON_PAGE, both, l);
+      const keeps = `${NEXT[l][0]}. ${say(kept)}`;
+      await accepts(site(l), keeps, ON_PAGE, [update(HERO, { heading: 'ZZZ' })], l);
+      await rejects(site(l), keeps, ON_PAGE, [['the FAQ changes, too', both]], l);
+    }
+  });
+
+  it('a section that is named by its heading is treated the same', () => {
+    for (const [l, t] of [
+      ['ja', 'お客様の声をやめて、メインビジュアルの見出しを短くして'],
+      ['en', 'Get rid of the testimonials. Also put a photo in the hero'],
+      ['ko', '"회사 소개" 섹션을 맨 끝으로 보내 주세요, 메인 비주얼에 사진을 넣어 주세요'],
+    ] as const)
+      expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
+  });
+
+  it('no part of a request is lost without a word', () => {
+    for (const [l, t] of [
+      ['ja', 'メインビジュアルは放っておいて、よくある質問を隠して'],
+      ['ja', '特長はスマホでは出さないで、「お客様の声」を非表示にして'],
+      ['en', 'Include one more question in the FAQ and put a photo in the hero'],
+      ['en', 'Take the features off the phone version and put a photo in the hero'],
+      ['en', "We don't need the FAQ anymore. Shorten the hero heading."],
+      [
+        'ko',
+        '특징 섹션은 모바일에서 안 보이게 해 주세요. 그리고 "회사 소개" 섹션을 맨 끝으로 보내 주세요',
+      ],
+      ['ko', '자주 묻는 질문을 더 읽기 쉽게 하고 메인 비주얼에 버튼을 추가해 주세요'],
+    ] as const)
+      for (const scope of [ON_PAGE, null])
+        expect(asked(decide(site(l), t, scope, l)), t).toBe(true);
+  });
+
+  it('Korean: "…고" with a known verb is a clause like the one behind it', async () => {
+    const photo = update(HERO, { media: IMAGE });
+    const first: [string, unknown[]][] = [
+      ['특징 섹션의 문장을 정리하고', [update(FEAT, { heading: 'ZZZ' })]],
+      ['특징을 다듬고', [update(FEAT, { heading: 'ZZZ' })]],
+      ['자주 묻는 질문의 제목을 줄이고', [update(FAQ, { heading: 'ZZZ' })]],
+      ['자주 묻는 질문을 맨 위로 옮기고', [moved(FAQ, 0)]],
+    ];
+    for (const [c, ops] of first)
+      for (const t of [
+        `${c} 메인 비주얼에 사진을 넣어 주세요`,
+        `${c}, 메인 비주얼에 사진을 넣어 주세요`,
+      ]) {
+        await accepts(site('ko'), t, ON_PAGE, [...ops, photo], 'ko');
+        await rejects(
+          site('ko'),
+          t,
+          ON_PAGE,
+          [['another section changes, too', [...ops, photo, update(CTA, { heading: 'ZZZ' })]]],
+          'ko',
+        );
+      }
+  });
+
+  it('controls: a verb that says how the texts change goes on, also when a section only stays', async () => {
+    for (const [l, t] of [
+      ['ja', 'よくある質問を親しみやすくして'],
+      ['ja', 'よくある質問をもっと丁寧にして'],
+      ['ja', 'よくある質問を整理して'],
+      ['ja', 'よくある質問に土曜配送のことを書いて'],
+      ['en', 'Make the FAQ friendlier'],
+      ['en', 'Mention free delivery in the FAQ'],
+      ['en', 'The FAQ should be shorter'],
+      ['en', 'Give the FAQ a calmer look'],
+      ['ko', '자주 묻는 질문을 더 친근하게 해 주세요'],
+      ['ko', '자주 묻는 질문을 다듬어 주세요'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, [update(FAQ, { heading: 'ZZZ' })], l);
+      await rejects(site(l), t, ON_PAGE, [['the FAQ goes', [removed(FAQ)]]], l);
+    }
+    for (const [l, t] of [
+      ['ja', 'よくある質問が長いので、見出しを短くして'],
+      ['en', 'The FAQ is too long, so shorten the heading'],
+      ['en', 'Shorten the hero heading, not the FAQ'],
+      ['en', 'Do nothing to the FAQ and shorten the hero heading'],
+      ['ko', 'FAQ가 길어서 제목을 짧게 해 주세요'],
+    ] as const)
+      expect(asked(decide(editFixtureDoc(), t, ON_PAGE, l)), t).toBe(false);
+  });
+
+  it('"make it invisible" hides, and removes nothing', async () => {
+    for (const t of ['よくある質問を見えなくして', '「お客様の声」の部品を見えなくして']) {
+      const id = t.startsWith('「') ? VOICE : FAQ;
+      await accepts(site('ja'), t, ON_PAGE, hide(id), 'ja');
+      await rejects(site('ja'), t, ON_PAGE, [['it is removed', [removed(id)]]], 'ja');
+    }
+    await accepts(site('ja'), 'よくある質問をなくして', ON_PAGE, [removed(FAQ)], 'ja');
+  });
+});

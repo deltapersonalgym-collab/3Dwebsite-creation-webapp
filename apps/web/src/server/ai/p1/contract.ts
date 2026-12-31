@@ -36,6 +36,7 @@ import {
   type SectionKind,
   type Structure,
   type Trend,
+  type UnreadClause,
 } from './edit-request';
 import { FIELD_PLACES, WORD_PLACES, fieldsOfPath, pathsAt, placesOf } from './field-places';
 import {
@@ -529,6 +530,11 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     question: addOrChangeQuestion(intent.unclearPut)[input.responseLocale],
   };
   if (addOrChange && intent.unreadName) return addOrChange;
+  // A clause that isn't understood is never dropped, and opens nothing
+  let unread = intent.unreadClause && {
+    reason: 'unresolved_field',
+    question: unreadClauseQuestion(intent.unreadClause)[input.responseLocale],
+  };
   if (intent.unreadName) {
     // The section is named, but not as the one to change ("お客様の声が長いので、見出しを短くして"): only its selection makes that clear
     const name = intent.unreadName;
@@ -541,7 +547,9 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     const question = ids.length
       ? unresolvedQuestion([], ids)
       : ownerMissingQuestion(name, intent, input, all);
-    if (!selected)
+    if (!selected && ids.length && unread) return unread;
+    if (selected) unread = null;
+    else
       return {
         reason: ids.length ? 'unresolved_field' : 'section_not_found',
         question: question[input.responseLocale],
@@ -549,7 +557,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   }
   const r =
     intent.clauses.length >= 2 ? resolveCompound(intent, input) : resolveContract(intent, input);
-  if ('question' in r) return r;
+  if ('question' in r) return unread && r.reason === unread.reason ? unread : r;
   // 追加の決まりが、足す要素ごとの結び付けを保てているか（P1-A-004 の 9 回目）。保てなければ推論の前に確かめる
   if (r.contract.membership.some((m) => m.create && createBindingLost(m.create)))
     return {
@@ -591,6 +599,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'prohibition_conflict',
       question: prohibitionConflictQuestion()[input.responseLocale],
     };
+  if (unread) return unread;
   // 変えないように頼まれたが、項目として読めなかったもの（「brand slogan は変えないで」）：範囲を狭めない契約・広い依頼では
   // 守れないまま推論しない（読めない禁止で契約を開かない）
   if (intent.keepUnknown.length && (r.contract.permit === null || intent.broad)) {
@@ -5657,6 +5666,19 @@ function unresolvedQuestion(fields: FieldKind[], sectionIds: string[] = []): Rec
     ko: named
       ? `요청의 ${labels(fields, 'ko')}을(를) 바꾸는지 그대로 두는지 알 수 없습니다. 바꿀 항목과 새 내용(그대로 둘 항목이 있으면 그것도)을 적어서 다시 요청해 주세요.`
       : '무엇을 어떻게 바꿀지 알 수 없습니다. 바꿀 항목과 새 내용을 적어서 다시 요청해 주세요.',
+  };
+}
+
+/** "よくある質問をやめて", "Turn off the FAQ": names the section and the words, and the wordings that work */
+function unreadClauseQuestion(c: UnreadClause): Record<Loc, string> {
+  const name = (l: Loc) =>
+    c.type
+      ? sectionPhrase(c.type, l)
+      : { ja: `${c.name}の部品`, en: `the ${c.name} section`, ko: `${c.name} 섹션` }[l];
+  return {
+    ja: `「${c.said}」では、${name('ja')}をどうするのか、読み取れませんでした。文章を変えるなら「${name('ja')}を書き直して」、隠すなら「${name('ja')}を隠して」、消すなら「${name('ja')}を削除して」、そのままにするなら「${name('ja')}は変えないで」と書いて、もう一度依頼してください。`,
+    en: `It isn't clear what "${c.said}" means for ${name('en')}. To change its text, write "Rewrite ${name('en')}"; to hide it, "Hide ${name('en')}"; to delete it, "Remove ${name('en')}"; to keep it as it is, "Don't change ${name('en')}". Then ask again.`,
+    ko: `"${c.said}"만으로는 ${name('ko')}을(를) 어떻게 할지 알 수 없습니다. 글을 바꾸려면 "${name('ko')}을(를) 고쳐 주세요", 숨기려면 "${name('ko')}을(를) 숨겨 주세요", 지우려면 "${name('ko')}을(를) 삭제해 주세요", 그대로 두려면 "${name('ko')}은(는) 바꾸지 마세요"라고 적어서 다시 요청해 주세요.`,
   };
 }
 

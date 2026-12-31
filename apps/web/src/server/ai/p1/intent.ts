@@ -25,6 +25,7 @@ import {
   type SectionRole,
   type Structure,
   type Trend,
+  type UnreadClause,
 } from './edit-request';
 
 export type { FieldKind, SectionKind } from './edit-request';
@@ -68,6 +69,8 @@ export interface EditIntent {
   siteOwners: (SectionKind | null)[];
   /** A section of the site is named, but not as the one to change */
   unreadName: string | null;
+  /** A clause that names a section, and it isn't known what should happen to it */
+  unreadClause: UnreadClause | null;
   /** Something is added to an item that is already there, not to its list */
   intoItem: boolean;
   /** Sections that a button being added links to */
@@ -220,6 +223,7 @@ function intentOf(req: EditRequest): EditIntent {
     targetNames: req.targetNames,
     siteOwners: req.siteOwners,
     unreadName: req.unreadName,
+    unreadClause: req.unreadClause,
     intoItem: req.intoItem,
     linkTypes: req.linkSections,
     linkNames: req.linkNames,
@@ -291,6 +295,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     targetNames: [],
     siteOwners: [],
     unreadName: null,
+    unreadClause: null,
     intoItem: false,
     linkTypes: [],
     linkNames: [],
