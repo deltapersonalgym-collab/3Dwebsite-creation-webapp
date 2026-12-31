@@ -39,7 +39,13 @@ import {
   setWebhookPaused,
   updateFormSettings,
 } from '../services/forms';
-import { deleteAsset, getAsset, replaceAsset, uploadAsset } from '../services/assets';
+import {
+  deleteAsset,
+  deleteVersions,
+  getAsset,
+  replaceAsset,
+  uploadAsset,
+} from '../services/assets';
 import {
   checkDraftForPublish,
   listPublications,
@@ -1491,19 +1497,50 @@ describe('addresses that are told about messages', () => {
       ],
       ko: [404, 'ko', '자료를 찾을 수 없습니다 / 링크가 맞는지 확인해 주세요.', '홈페이지로'],
     };
+    // The link is right, only the file has been deleted
+    const GONE = {
+      ja: [
+        404,
+        'ja',
+        'この資料はご覧いただけなくなりました / お手数ですが、もう一度資料請求のフォームからお申し込みください。',
+        'トップページへ',
+      ],
+      en: [
+        404,
+        'en',
+        'This document is no longer available / Please request the document again with the form.',
+        'Go to the home page',
+      ],
+      ko: [
+        404,
+        'ko',
+        '이 자료는 더 이상 제공되지 않습니다 / 양식에서 자료를 다시 요청해 주세요.',
+        '홈페이지로',
+      ],
+    };
+    // The next version is sent now. The file of the deleted one stays in the storage for a while
+    expect((await get(link(60))).status).toBe(200);
+    await replaceAsset(owner.ctx, document, { bytes: PDF, filename: 'new.pdf' });
+    await configure();
+    await configure({ document });
+    await deleteVersions(owner.ctx, document, [1]);
     for (const lang of ['ja', 'en', 'ko'] as const) {
       // Like the mail with the link, whatever the browser prefers
       const other = lang === 'ko' ? 'en' : 'ko';
       await requestedIn(lang);
       expect(await notice(link(-1), other)).toEqual(EXPIRED[lang]);
-      expect(await notice(link(60, 7), other)).toEqual(MISSING[lang]);
+      expect(await notice(link(60), other)).toEqual(GONE[lang]);
       // Nobody knows the request, or it is from before its language was recorded
       expect(await notice('/_m/d/%zz', lang)).toEqual(MISSING[lang]);
       expect(await notice(forged(link(60)), lang)).toEqual(MISSING[lang]);
       await requestedIn(null);
       expect(await notice(link(-1), lang)).toEqual(EXPIRED[lang]);
-      expect(await notice(link(60, 7), lang)).toEqual(MISSING[lang]);
+      expect(await notice(link(60), lang)).toEqual(GONE[lang]);
     }
+    expect((await get(link(60, 2))).status).toBe(200);
+    await configure();
+    await deleteAsset(owner.ctx, document);
+    expect(await notice(link(60, 2), 'ko')).toEqual(GONE.ko);
     expect(await notice('/_m/d/x')).toEqual(MISSING.ja);
     await withOrg(db, owner.ctx.orgId, (tx) =>
       tx.delete(formSubmissions).where(eq(formSubmissions.id, sub!.id)),

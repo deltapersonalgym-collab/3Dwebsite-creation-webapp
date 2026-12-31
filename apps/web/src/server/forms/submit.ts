@@ -340,13 +340,20 @@ export async function handleFormRequest(
 }
 
 /** A link that leads to no document (any more). In the language of the request, like the mail with the link */
-function noDocument(req: Request, why: 'missing' | 'expired', requested?: SiteLang | null) {
+function noDocument(
+  req: Request,
+  why: 'missing' | 'gone' | 'expired',
+  requested?: SiteLang | null,
+) {
   const lang = requested ?? browserLang(req);
   const S = FORM_STRINGS[lang];
-  const [status, title, body] =
-    why === 'expired'
-      ? [410, S.expiredTitle, S.expiredBody]
-      : [404, S.noDocumentTitle, S.noDocumentBody];
+  const [status, title, body] = (
+    {
+      missing: [404, S.noDocumentTitle, S.noDocumentBody],
+      gone: [404, S.goneTitle, S.requestAgain],
+      expired: [410, S.expiredTitle, S.requestAgain],
+    } as const
+  )[why];
   return formPage(status, title, [body], { href: '/', label: S.toTop }, {}, lang);
 }
 
@@ -386,12 +393,12 @@ export async function handleDocumentDownload(
           isNull(assetVersions.deletedAt),
         ),
       );
-    return { lang: sub.lang, file: row?.v };
+    return { lang: sub.lang, requested: true, file: row?.v };
   }).catch(() => null);
   if (expired) return noDocument(req, 'expired', found?.lang);
   const file = found?.file;
   const obj = file && (await deps.storage.get(file.storageKey));
-  if (!obj) return noDocument(req, 'missing', found?.lang);
+  if (!obj) return noDocument(req, found?.requested ? 'gone' : 'missing', found?.lang);
   const filename = encodeURIComponent(file.originalFilename);
   return new Response(req.method === 'HEAD' ? null : new Uint8Array(obj.body), {
     status: 200,
