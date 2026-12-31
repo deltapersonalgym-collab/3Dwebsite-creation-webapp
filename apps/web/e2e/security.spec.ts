@@ -320,7 +320,8 @@ test.describe('response headers', () => {
 
 /** What an authenticator app reads from the QR code on the screen */
 async function scan(qr: Locator): Promise<URL> {
-  const { data, info } = await sharp(await qr.screenshot())
+  // To hide the caret Playwright adds a style to the page, which the policy of the page refuses in WebKit
+  const { data, info } = await sharp(await qr.screenshot({ caret: 'initial' }))
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -515,6 +516,7 @@ test.describe('two-factor login', () => {
     await off.getByLabel('6桁のコード、またはリカバリーコード').fill(recoveryCodes[1]!);
     await button(off, '2段階認証を無効にする').click();
     await expect(page.getByRole('status')).toContainText('2段階認証を無効にしました');
+    await expect(button(page, 'QRコードを表示する')).toBeVisible();
 
     await logOut(page);
     await enterPassword(page, user.email);

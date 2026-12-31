@@ -479,7 +479,9 @@ test('メインビジュアルの重ね要素：領域の中でドラッグ・�
     const b = (await mv.boundingBox())!;
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await page.mouse.down();
-    await page.mouse.move(b.x + b.width / 2 + 1500, b.y + b.height / 2 + 20, { steps: 8 });
+    // To the edge of the window: a tested Firefox hears nothing of a mouse beyond it
+    const edge = page.viewportSize()!.width - 1;
+    await page.mouse.move(edge, b.y + b.height / 2 + 20, { steps: 8 });
     await expect(page.getByTestId('align-guide').first()).toBeVisible();
     expect((await doc(site)).number).toBe(n0);
     await page.mouse.up();

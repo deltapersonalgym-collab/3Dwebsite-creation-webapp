@@ -22,6 +22,7 @@ import {
   SiteApi,
   uploadAsset,
   withE2eDb,
+  withoutChip,
 } from './helpers';
 import { Studio } from './studio';
 
@@ -179,6 +180,7 @@ async function newVisitor(browser: Browser) {
     extraHTTPHeaders: { 'x-forwarded-for': fx.xff },
     locale: 'ja-JP',
   });
+  await withoutChip(ctx);
   return { ctx, page: await ctx.newPage() };
 }
 

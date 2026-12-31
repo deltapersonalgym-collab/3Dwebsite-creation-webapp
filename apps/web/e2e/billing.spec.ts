@@ -114,6 +114,20 @@ async function waitState(request: APIRequestContext, orgId: string, state: strin
     .toBe(plan ? `${state}:${plan}` : state);
 }
 
+/** 届いた通知の処理は後から決済サービスを読み直す。残っていると、次の試験で起こす変化まで読んでしまう */
+const noticesHandled = () =>
+  expect
+    .poll(
+      () =>
+        withE2eDb(async (c) => {
+          const open = `select count(*)::int as n from jobs
+            where type = 'billing.event' and status in ('queued', 'running')`;
+          return (await c.query(open)).rows[0].n;
+        }),
+      { timeout: 20_000 },
+    )
+    .toBe(0);
+
 /** 二重請求がないこと：決済サービス側で、1つの請求に支払いは1回、有料の契約は1つ */
 async function expectNoDoubleCharge(customer: string) {
   const s = await fake<FakeState>('state');
@@ -491,6 +505,7 @@ test.describe.serial('契約・請求（R09）', () => {
   }) => {
     test.setTimeout(90_000);
     const req = page.request;
+    await noticesHandled();
     const before = await overview(req, owner.org.id);
     // 更新日の通知（契約の期間・請求書の作成・支払い）が1つも届かない
     await fake('drop', { count: 3 });

@@ -73,9 +73,8 @@ jobs:
       # A failure in one part says nothing about the others
       fail-fast: false
       matrix:
-        # Add firefox and webkit when their parts pass on this runner; both fail there so far
-        # (docs/evidence/launch/self-review/README.md)
-        browser: [chromium]
+        # WebKit is the engine of Safari
+        browser: [chromium, firefox, webkit]
         part: [1, 2, 3]
     services:
       postgres:

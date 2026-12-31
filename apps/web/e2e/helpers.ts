@@ -109,6 +109,24 @@ export const ask3d = (on: Page | BrowserContext) =>
     }
   });
 
+/**
+ * For tests about a device without a graphics chip. Chromium and Firefox say that they draw in software
+ * here. WebKit names a chip of Apple on every machine, so the page is told what is true.
+ */
+export async function withoutChip(on: Page | BrowserContext) {
+  const browser = 'browser' in on ? on.browser() : on.context().browser();
+  if (browser?.browserType().name() !== 'webkit') return;
+  await on.addInitScript(() => {
+    for (const { prototype } of [WebGLRenderingContext, WebGL2RenderingContext]) {
+      const ask = prototype.getParameter;
+      prototype.getParameter = function (this: WebGLRenderingContext, name: number) {
+        // UNMASKED_RENDERER_WEBGL
+        return name === 0x9246 ? 'llvmpipe' : ask.call(this, name);
+      };
+    }
+  });
+}
+
 /** サイトの下書きを API で編集する（基準版を追跡する） */
 export class SiteApi {
   head = '';

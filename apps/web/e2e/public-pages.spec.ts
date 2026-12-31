@@ -13,12 +13,14 @@ import {
   ownAddress,
   settled,
   uniqueEmail,
+  withoutChip,
 } from './helpers';
 import { Studio } from './studio';
 
 // The pages that anyone can open: what they say, where they lead, and that nobody is kept out
 
 test.use(ownAddress(42, 43));
+test.beforeEach(({ context }) => withoutChip(context));
 
 const ja = textsOf('ja');
 /** The first screens of the templates are pictures of pages, and hidden from everybody but the eye. */

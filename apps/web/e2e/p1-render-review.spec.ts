@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 
 test.skip(
-  () => test.info().project.name !== 'desktop',
-  'ブラウザを別のプロセスで起動し、PC・スマホの大きさを自分で指定する',
+  ({ browserName }) => test.info().project.name !== 'desktop' || browserName !== 'chromium',
+  'Chromium を別のプロセスで起動し、PC・スマホの大きさを自分で指定する',
 );
 
 test('長い見出し・折り返す主ボタンを見つけ、その項目だけを直して欠陥をなくす', async () => {
