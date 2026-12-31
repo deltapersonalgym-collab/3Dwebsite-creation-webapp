@@ -20,6 +20,10 @@ export interface OverLimit {
   max: number;
 }
 
+/** Whether it is enough to remove members. After the end of a contract nothing else can be reduced */
+export const onlyMembersOver = (over: readonly OverLimit[]) =>
+  over.every((o) => o.limit === 'members');
+
 /** "サイト 4件（上限 3件）、メンバー 6人（上限 5人）" */
 export function overLimitText(t: Translate, locale: UiLocale, over: readonly OverLimit[]): string {
   return over

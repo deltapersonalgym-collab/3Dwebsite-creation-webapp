@@ -16,7 +16,7 @@ import { SettingsSection } from '@/components/Settings';
 import { withParts } from '@/components/withParts';
 import { useFormat, useLocale, useT } from '@/i18n/client';
 import { formatStorage } from '@/i18n/format';
-import { money, overLimitText, planLabel, planRows } from '@/i18n/plan-text';
+import { money, onlyMembersOver, overLimitText, planLabel, planRows } from '@/i18n/plan-text';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import type { PlanChoice } from '@/lib/plan-choice';
 import {
@@ -521,11 +521,16 @@ export function BillingClient({
   /** On sale, but too small for what is there now */
   const tooSmall = o.plans.filter((p) => isPaidPlanKey(p.key) && p.overLimits.length > 0);
   const canBuy = canAct && !paid;
+  /** After the end of a contract these need fewer members, and nothing larger first */
+  const afterMembers =
+    a.state === 'ended' ? tooSmall.filter((p) => onlyMembersOver(p.overLimits)) : [];
   /** The plan to go to first. The others are as good, but a page has one main action */
   const mainOffer =
     canBuy && (!chosen || tooSmall.some((p) => p.key === chosen.plan))
-      ? (o.fittingPlan ?? 'enterprise')
+      ? !afterMembers.length && (o.fittingPlan ?? 'enterprise')
       : chosen?.plan;
+  const names = (plans: { name: string }[]) =>
+    plans.map((p) => p.name).join(t('org.billing.listSeparator'));
   const offer = (key: string) => `adm-btn ${key === mainOffer ? 'adm-btn--primary' : ''}`.trim();
 
   return (
@@ -552,7 +557,12 @@ export function BillingClient({
         {canAct && a.state === 'ended' && (
           <p>
             {freeOver.length > 0
-              ? t('org.billing.continueFreeBlocked', { items: overLimitText(t, locale, freeOver) })
+              ? t(
+                  onlyMembersOver(freeOver)
+                    ? 'org.billing.continueFreeMembers'
+                    : 'org.billing.continueFreeBlocked',
+                  { items: overLimitText(t, locale, freeOver) },
+                )
               : t('org.billing.continueFreeNote')}
           </p>
         )}
@@ -667,14 +677,23 @@ export function BillingClient({
               {canBuy && !o.fittingPlan && (
                 <p className="adm-muted">{t('org.billing.noPlanFits')}</p>
               )}
-              {canAct && a.state === 'ended' && o.fittingPlan && tooSmall.length > 0 && (
+              {canAct && afterMembers.length > 0 && (
                 <p className="adm-muted">
-                  {t('org.billing.endedOver', {
-                    plan: PLANS[o.fittingPlan].name,
-                    lower: tooSmall.map((p) => p.name).join(t('org.billing.listSeparator')),
-                  })}
+                  {t('org.billing.endedMembers', { plan: names(afterMembers) })}
                 </p>
               )}
+              {canAct &&
+                a.state === 'ended' &&
+                o.fittingPlan &&
+                tooSmall.length > 0 &&
+                !afterMembers.length && (
+                  <p className="adm-muted">
+                    {t('org.billing.endedOver', {
+                      plan: PLANS[o.fittingPlan].name,
+                      lower: names(tooSmall),
+                    })}
+                  </p>
+                )}
             </div>
             <ul className="billing__plans">
               {o.plans.map((p) => {

@@ -7,7 +7,15 @@ import { FAKE_PRICES } from '../../../test/fake-stripe';
 import { STRIPE_PRODUCTS } from './list-prices';
 import { PLANS } from './plans';
 import type { Database } from '../db/client';
-import { auditEvents, billingAccounts, billingInvoices, jobs, sites, users } from '../db/schema';
+import {
+  auditEvents,
+  billingAccounts,
+  billingInvoices,
+  jobs,
+  memberships,
+  sites,
+  users,
+} from '../db/schema';
 import { withSystem } from '../db/tenant';
 import {
   changePlan,
@@ -22,7 +30,7 @@ import {
   withdrawPlanChange,
 } from '../services/billing';
 import { createSite } from '../services/sites';
-import { inviteMember } from '../services/members';
+import { inviteMember, removeMember } from '../services/members';
 
 let b: BillingFixture;
 let db: Database;
@@ -223,6 +231,38 @@ describe('checkout', () => {
 
     await b.subscribe(o, 'team');
     expect(await b.state(o.org.id)).toMatchObject({ state: 'active', plan: 'team' });
+  });
+
+  it('asks to remove members, which is possible after the end of a contract, before a larger plan', async () => {
+    const o = await owner('メンバーだけが多い');
+    const ctx = { ...o.ctx, userEmail: o.user.email };
+    const { subscriptionId } = await b.subscribe(o, 'team');
+    await createSite(o.ctx, { name: '残すサイト' });
+    const others: string[] = [];
+    for (let i = 0; i < 5; i++) others.push((await owner(`所属の元${i}`)).user.id);
+    await withSystem(db, (tx) =>
+      tx
+        .insert(memberships)
+        .values(others.map((userId) => ({ orgId: o.org.id, userId, role: 'editor' as const }))),
+    );
+    await setCancellation(o.ctx, true);
+    await b.fake.advance(subscriptionId);
+    await b.runJobs();
+
+    const refused = await startCheckout(ctx, { plan: 'personal' }).catch((e) => e);
+    expect(refused).toMatchObject({
+      code: 'over_plan_limits',
+      message: expect.stringContaining('先に減らしてください：メンバー6人（上限5人）'),
+    });
+    expect(refused.details).not.toHaveProperty('requiredPlan');
+    await removeMember(o.ctx, others[0]!);
+    expect(await startCheckout(ctx, { plan: 'personal' })).toHaveProperty('url');
+
+    await expect(continueOnFree(o.ctx)).rejects.toMatchObject({
+      message: expect.stringContaining('先に減らしてください：メンバー5人（上限3人）'),
+    });
+    for (const id of others.slice(1, 3)) await removeMember(o.ctx, id);
+    expect((await continueOnFree(o.ctx)).account).toMatchObject({ state: 'free' });
   });
 
   it('knows when no plan on sale holds what is there', async () => {

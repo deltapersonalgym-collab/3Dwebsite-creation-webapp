@@ -17,7 +17,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { z } from 'zod';
 import { formatDateTime } from '@/i18n/format';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
-import { overLimitText, planLabel, type OverLimit } from '@/i18n/plan-text';
+import { onlyMembersOver, overLimitText, planLabel, type OverLimit } from '@/i18n/plan-text';
 import type { Translate } from '@/i18n/t';
 import { inLanguage } from '@/lib/public-pages';
 import { orgReturnPath } from '@/lib/return-path';
@@ -141,21 +141,22 @@ const fittingPlan = (usage: UsageCounts): PaidPlanKey | null =>
   PAID_PLAN_KEYS.find((plan) => overLimits(plan, usage).length === 0) ?? null;
 
 /**
- * After the end of a contract only members can be reduced: whether some plan on sale can then still be subscribed to.
- * Otherwise only an individual contract brings the organization back.
+ * After the end of a contract: whether a plan on sale holds the usage, if need be with fewer members. Otherwise only an
+ * individual contract brings the organization back.
  */
 const canSubscribeAgain = (usage: UsageCounts) =>
-  PAID_PLAN_KEYS.some((plan) => overLimits(plan, usage).every((o) => o.limit === 'members'));
+  PAID_PLAN_KEYS.some((plan) => onlyMembersOver(overLimits(plan, usage)));
 
 /**
- * Refuses a plan that is too small for the usage. After the end of a contract only members can be reduced, so there the
- * error does not ask for it and names the plan that holds everything.
+ * Refuses a plan that is too small for the usage. After the end of a contract only members can be reduced. If more is
+ * over the limits there, the error does not ask to reduce it and names the plan that holds everything.
  */
 function assertHolds(plan: PlanKey, usage: UsageCounts, state: ContractState) {
   const over = overLimits(plan, usage);
   if (over.length === 0) return;
   const requiredPlan = fittingPlan(usage) ?? 'enterprise';
-  const details = { plan, over, ...(state === 'ended' && { requiredPlan }) };
+  const stuck = state === 'ended' && !onlyMembersOver(over);
+  const details = { plan, over, ...(stuck && { requiredPlan }) };
   throw conflict('over_plan_limits', planErrorText('ja', 'over_plan_limits', details)!, details);
 }
 

@@ -268,6 +268,8 @@ export const org = defineMessages({
         '有料のプランを申し込まずに、Freeプランで続けることもできます。公開していたサイトは元に戻り、ページに「Made with voxigon」と表示します。',
       continueFreeBlocked:
         '今の利用量がFreeの上限を超えているため、続けるには有料のプランの申し込みが必要です：{items}',
+      continueFreeMembers:
+        'メンバーを減らすと、有料のプランを申し込まずに、Freeプランで続けることもできます：{items}',
       continuedFree: 'Freeプランに移りました。公開していたサイトは元に戻りました。',
       confirming: 'お申し込みの状態を確認しています…',
       checkingPayment: 'お支払いの状態を確認しています…',
@@ -313,6 +315,7 @@ export const org = defineMessages({
       /** {lower}: the plans on sale that are too small. After the end of a contract sites and assets are read-only */
       endedOver:
         '契約が終わっている間に減らせるのは、メンバーだけです。先に{plan}を申し込めば、サイトや素材を減らしてから{lower}に変更できます。',
+      endedMembers: 'メンバーを減らすと、{plan}を申し込めます。',
       noPlanFits:
         '今の利用量は、申し込めるプランの上限を超えています。上限を個別に決められるEnterpriseについて、ご相談ください。',
       over: {
@@ -852,6 +855,8 @@ export const org = defineMessages({
         'You can also continue on the Free plan without subscribing. Your published site comes back online and its pages show “Made with voxigon”.',
       continueFreeBlocked:
         'Your usage exceeds the Free limits, so you need a paid plan to continue: {items}',
+      continueFreeMembers:
+        'If you remove members, you can also continue on the Free plan without subscribing: {items}',
       continuedFree: 'You are now on the Free plan. Your published site is back online.',
       confirming: 'Checking the status of your subscription…',
       checkingPayment: 'Checking your payment…',
@@ -895,6 +900,7 @@ export const org = defineMessages({
       overLimits: 'Current usage exceeds the limits: {items}',
       endedOver:
         'Now that your plan has ended, you can only remove members. Subscribe to {plan} first. Then you can reduce sites and assets and change to {lower}.',
+      endedMembers: 'If you remove members, you can subscribe to {plan}.',
       noPlanFits:
         'Your current usage exceeds every plan you can subscribe to here. Ask us about Enterprise, where we agree on the limits with you.',
       over: {
@@ -1426,6 +1432,8 @@ export const org = defineMessages({
         '유료 요금제를 신청하지 않고 Free 요금제로 계속 사용할 수도 있습니다. 공개했던 사이트가 다시 표시되고 페이지에 “Made with voxigon”이 표시됩니다.',
       continueFreeBlocked:
         '현재 이용량이 Free 한도를 넘어 계속 사용하려면 유료 요금제를 신청해야 합니다: {items}',
+      continueFreeMembers:
+        '멤버를 줄이면 유료 요금제를 신청하지 않고 Free 요금제로 계속 사용할 수도 있습니다: {items}',
       continuedFree: 'Free 요금제로 바뀌었습니다. 공개했던 사이트가 다시 표시됩니다.',
       confirming: '신청 상태를 확인하고 있습니다…',
       checkingPayment: '결제 상태를 확인하고 있습니다…',
@@ -1469,6 +1477,7 @@ export const org = defineMessages({
       overLimits: '현재 사용량이 한도를 초과했습니다: {items}',
       endedOver:
         '계약이 종료된 동안에는 멤버만 줄일 수 있습니다. 먼저 {plan}을(를) 신청하면 사이트와 소재를 줄인 뒤 {lower}(으)로 변경할 수 있습니다.',
+      endedMembers: '멤버를 줄이면 {plan}을(를) 신청할 수 있습니다.',
       noPlanFits:
         '현재 사용량이 신청할 수 있는 요금제의 한도를 모두 넘습니다. 한도를 개별로 정할 수 있는 Enterprise에 대해 상담해 주세요.',
       over: {

@@ -1,19 +1,32 @@
 /** What the pages show while the contract or a scheduled deletion refuses their subject. The checks are the real ones */
 import { eq } from 'drizzle-orm';
+import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { I18nProvider } from '@/i18n/client';
 import type { UiLocale } from '@/i18n/locales';
-import { billingAccounts, organizations } from '@/server/db/schema';
+import {
+  billingAccounts,
+  memberships,
+  organizations,
+  sites as sitesTable,
+} from '@/server/db/schema';
 import { withSystem } from '@/server/db/tenant';
 import { resolveOrgContext } from '@/server/services/context';
 import { createSite } from '@/server/services/sites';
+import { textsFor } from '@/server/texts';
 import { startBilling, type BillingFixture } from '../../../../test/billing-fixture';
 import { createOwner } from '../../../../test/factories';
 import AuditPage from './audit/page';
+import BillingPage from './billing/page';
 import NewSitePage from './new/page';
 
 const signedIn = vi.hoisted(() => ({ org: {} as object, locale: 'ja' as UiLocale }));
 vi.mock('next/headers', () => ({ cookies: async () => new Map() }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh() {} }),
+}));
 vi.mock('@/server/page-auth', async (original) => ({
   ...(await original<typeof import('@/server/page-auth')>()),
   pageOrg: async () => signedIn.org,
@@ -53,11 +66,18 @@ async function toBeDeleted() {
   return o;
 }
 
-async function open(Page: typeof NewSitePage, { user, org }: Owner, locale: UiLocale = 'ja') {
+type Page = (props: {
+  params: Promise<{ orgSlug: string }>;
+  searchParams: Promise<Record<string, never>>;
+}) => Promise<ReactNode>;
+async function open(Page: Page, { user, org }: Owner, locale: UiLocale = 'ja') {
   const ctx = await resolveOrgContext(b.db, user.id, org.id, 'org.view');
   Object.assign(signedIn, { locale, org: { user, ctx, my: { org, role: ctx.role } } });
   const params = Promise.resolve({ orgSlug: org.slug });
-  return renderToStaticMarkup(await Page({ params, searchParams: Promise.resolve({}) }));
+  const page = await Page({ params, searchParams: Promise.resolve({}) });
+  return renderToStaticMarkup(
+    createElement(I18nProvider, { locale, messages: textsFor(locale), children: page }),
+  );
 }
 
 describe('a new site', () => {
@@ -97,4 +117,63 @@ it('the audit log says why it is closed, also before a deletion', async () => {
   expect(await open(AuditPage, await toBeDeleted())).toContain(
     '組織の削除が予定されているため、この操作はできません',
   );
+});
+
+describe('the plans after the end of a contract', () => {
+  /** The owner and `others` */
+  async function ended(others: number, sites: number) {
+    const o = await onTeam({ subscriptionStatus: 'canceled', endedAt: daysFromNow(-1) });
+    for (let i = 0; i < others; i++) {
+      const { user } = await createOwner(b.db);
+      await withSystem(b.db, (tx) =>
+        tx.insert(memberships).values({ orgId: o.org.id, userId: user.id, role: 'editor' }),
+      );
+    }
+    await withSystem(b.db, (tx) =>
+      tx.insert(sitesTable).values(
+        Array.from({ length: sites }, (_, i) => ({
+          orgId: o.org.id,
+          name: `サイト${i}`,
+          slug: `ended-${i}`,
+          subdomain: `ended-${i}-${o.org.id}`,
+        })),
+      ),
+    );
+    return o;
+  }
+  /** The names of the buttons and links that stand out */
+  const main = (html: string) =>
+    [...html.matchAll(/class="adm-btn adm-btn--primary"[^>]*>([^<]*)</g)].map((m) => m[1]);
+
+  it('send nobody to a larger plan who only has to remove members', async () => {
+    const o = await ended(5, 1);
+    const html = await open(BillingPage, o);
+    expect(html).toContain('メンバーを減らすと、Personalを申し込めます。');
+    expect(html).toContain(
+      'メンバーを減らすと、有料のプランを申し込まずに、Freeプランで続けることもできます：メンバー6人（上限3人）',
+    );
+    expect(html).not.toContain('先にTeamを');
+    expect(html).not.toContain('有料のプランの申し込みが必要です');
+    expect(main(html)).toEqual([]);
+    expect(await open(BillingPage, o, 'en')).toContain(
+      'If you remove members, you can subscribe to Personal.',
+    );
+  });
+
+  it('lead over the larger one if sites have to go, which nobody can remove now', async () => {
+    const html = await open(BillingPage, await ended(5, 4));
+    expect(html).toContain(
+      '先にTeamを申し込めば、サイトや素材を減らしてからPersonalに変更できます',
+    );
+    expect(html).toContain('有料のプランの申し込みが必要です');
+    expect(html).not.toContain('メンバーを減らすと');
+    expect(main(html)).toEqual(['Teamを申し込む']);
+  });
+
+  it('lead to Enterprise if no plan holds what is there', async () => {
+    const html = await open(BillingPage, await ended(0, 21));
+    expect(html).toContain('上限を個別に決められるEnterpriseについて、ご相談ください');
+    expect(html).not.toContain('先にTeamを');
+    expect(main(html)).toEqual(['Enterpriseの相談をする']);
+  });
 });
