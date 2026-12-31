@@ -187,6 +187,29 @@ describe('editing without a server', () => {
     });
   });
 
+  it('asks before an undo takes back an entry that has been translated since', async () => {
+    const api = start();
+    const { document, revision } = api.start;
+    const more = { id: 'nav_more000001', label: 'More', pageId: document.pages[0]!.id };
+    const languages = [{ lang: 'ko', publish: true }];
+    const a = await api.edit({
+      baseRevisionId: revision.id,
+      ops: [{ op: 'update_meta', changes: { languages } }],
+    });
+    const b = await api.edit({
+      baseRevisionId: a.revision.id,
+      ops: [{ op: 'set_navigation', items: [...document.navigation.items, more] }],
+    });
+    const entries = { [`nav:${more.id}.label`]: { v: '더 보기', s: 'approved' as const, h: 'h' } };
+    const c = await api.edit({
+      baseRevisionId: b.revision.id,
+      ops: [{ op: 'set_translations', lang: 'ko', entries }],
+    });
+    await expect(api.undo(b.revision.id, { baseRevisionId: c.revision.id })).rejects.toMatchObject({
+      code: 'undo_conflict',
+    });
+  });
+
   it('gives an earlier state and the list before it, as the server does', async () => {
     const api = start();
     const { document, revision } = api.start;

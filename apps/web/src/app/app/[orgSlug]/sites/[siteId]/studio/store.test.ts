@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyOps,
   changedTargets,
+  createScene,
   createSection,
   createStarterDocument,
   deepEqual,
@@ -845,6 +846,127 @@ describe('the question after others have saved', { timeout: 2_000 }, () => {
     server.other(items(item('itm_theirs0001', 'theirs')));
     store.retry();
     expect(await asked(store)).toEqual([`section:${section.id}#props.items`]);
+  });
+
+  describe('a translation that others have written meanwhile', () => {
+    const FORM = 'sec_form000001';
+    const fields = [
+      { id: 'fld_name000001', name: 'name', label: 'Name', type: 'text', required: true },
+      { id: 'fld_size000001', name: 'size', label: 'Size', type: 'text', required: false },
+    ];
+    const menu = [
+      { id: 'nav_home000001', label: 'Home', pageId: home.id },
+      { id: 'nav_more000001', label: 'More', pageId: home.id },
+    ];
+    const hotspots = [{ id: 'hsp_lamp000001', label: 'Lamp', position: [0, 0, 0] }];
+    const form = (list: typeof fields): EditOp =>
+      ({
+        op: 'update_section',
+        pageId: home.id,
+        sectionId: FORM,
+        changes: { props: { fields: list } },
+      }) as EditOp;
+    const base = applyOps(doc0, [
+      {
+        op: 'add_section',
+        pageId: home.id,
+        section: { ...createSection('contact_form'), id: FORM },
+      },
+      form(fields),
+      ...op({ secondaryCta: { label: 'Call', action: { type: 'tel', number: '0311112222' } } }),
+      { op: 'set_navigation', items: menu },
+      {
+        op: 'set_scene',
+        pageId: home.id,
+        scene: { ...createScene('product_turntable', 'Test'), hotspots },
+      },
+      { op: 'update_meta', changes: { languages: [{ lang: 'en', publish: true }] } },
+    ] as EditOp[]).document;
+    const translated = (key: string, v = 'theirs') =>
+      [
+        { op: 'set_translations', lang: 'en', entries: { [key]: { v, s: 'approved', h: 'h' } } },
+      ] as EditOp[];
+    const FIELD = `section:${FORM}.props.fields[fld_size000001].label`;
+    const noField = [form(fields.slice(0, 1))];
+
+    it.each<[what: string, key: string, gone: EditOp[]]>([
+      ['a field of a form', FIELD, noField],
+      [
+        'an entry of the menu',
+        'nav:nav_more000001.label',
+        [{ op: 'set_navigation', items: menu.slice(0, 1) }],
+      ],
+      [
+        'a button',
+        `section:${hero.id}.props.secondaryCta.label`,
+        [
+          {
+            op: 'update_section',
+            pageId: home.id,
+            sectionId: hero.id,
+            changes: {},
+            unset: ['props.secondaryCta'],
+          },
+        ],
+      ],
+      [
+        'a point in the 3D',
+        `scene:${home.id}.hotspots[hsp_lamp000001].label`,
+        [{ op: 'update_scene', pageId: home.id, changes: { hotspots: [] } }],
+      ],
+      [
+        'the language',
+        `section:${hero.id}.props.heading`,
+        [{ op: 'update_meta', changes: {}, unset: ['languages'] }],
+      ],
+    ])('is named when it goes with %s', async (_, key, gone) => {
+      const { server, store } = open(new FakeServer(base));
+      server.other(translated(key));
+      store.commit(gone);
+      expect(await asked(store)).toEqual([`translation:en#${key}`]);
+      await read();
+      await store.merge();
+      expect(store.get().save).toBe('saved');
+    });
+
+    it('is named once when its whole section goes, as that section', async () => {
+      const { server, store } = open(new FakeServer(base));
+      server.other(translated(FIELD));
+      store.commit([{ op: 'remove_section', pageId: home.id, sectionId: FORM }]);
+      expect(await asked(store)).toEqual([`section:${FORM}`]);
+    });
+
+    it('is no reason to ask about a list that keeps its entry', async () => {
+      const { server, store } = open(new FakeServer(base));
+      server.other(translated(FIELD));
+      store.commit([form([...fields].reverse())]);
+      store.commit([{ op: 'set_navigation', items: menu.slice(0, 1) }]);
+      expect(await asked(store)).toEqual([]);
+      await store.merge();
+      expect(server.head.document.translations!.en![FIELD]).toMatchObject({ v: 'theirs' });
+    });
+
+    it('is no reason either when others have added its entry with it', async () => {
+      const { server, store } = open(new FakeServer(base));
+      const added = { ...fields[1]!, id: 'fld_more000001', name: 'more' };
+      server.other([
+        form([...fields, added]),
+        ...translated(`section:${FORM}.props.fields[${added.id}].label`),
+      ]);
+      store.commit(op({ heading: 'mine' }));
+      expect(await asked(store)).toEqual([]);
+    });
+
+    it('is asked about again when it is written after the question', async () => {
+      const { server, store } = open(new FakeServer(base));
+      server.other(op({ heading: 'theirs' }));
+      store.commit(noField);
+      expect(await asked(store)).toEqual([]);
+      server.other(translated(FIELD));
+      await store.merge();
+      expect(await asked(store)).toEqual([`translation:en#${FIELD}`]);
+      expect(server.head.document.translations!.en![FIELD]).toMatchObject({ v: 'theirs' });
+    });
   });
 
   it('names a place that a restored version has changed', async () => {

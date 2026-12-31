@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   applyOps,
   changedTargets,
+  clashingTargets,
   collectAssetRefs,
   createStarterDocument,
   defaultLang,
@@ -789,11 +790,17 @@ export async function undoRevision(
       result = err;
     }
     const later = await targetsSince(tx, site.id, target.number);
-    const overlapping = overlappingTargets(
-      // Only what would change now. A restored version may have taken it back already
-      result instanceof EditError ? target.targets : changedTargets(headDoc, result.document),
-      later.flatMap((l) => l.targets),
-    );
+    const since = later.flatMap((l) => l.targets);
+    const overlapping =
+      result instanceof EditError
+        ? overlappingTargets(target.targets, since)
+        : // Only what would change now. A restored version may have taken it back already
+          clashingTargets(
+            changedTargets(headDoc, result.document),
+            since,
+            headDoc,
+            result.document,
+          );
     if (overlapping.length > 0 && !input.force) {
       throw conflict(
         'undo_conflict',

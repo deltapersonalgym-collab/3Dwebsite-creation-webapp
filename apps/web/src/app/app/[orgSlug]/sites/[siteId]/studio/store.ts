@@ -1,8 +1,8 @@
 import {
   applyOps,
   changedTargets,
+  clashingTargets,
   deepEqual,
-  overlappingTargets,
   type EditOp,
   type SiteDocument,
   type Target,
@@ -813,7 +813,7 @@ export class EditorStore {
   /** Every waiting change counts, and what others did is only known since the question was asked. */
   private overlapping(): Target[] | null {
     const mine = new Set(this.queue.flatMap((j) => j.targets));
-    return this.theirs && overlappingTargets([...mine], this.theirs);
+    return this.theirs && clashingTargets([...mine], this.theirs, this.confirmed.doc, this.local);
   }
 
   private question(): EditorState['conflict'] {

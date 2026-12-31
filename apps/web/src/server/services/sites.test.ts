@@ -255,6 +255,23 @@ describe('サイトの編集と版', () => {
     });
   });
 
+  it('does not take back unasked an entry that somebody has translated since', async () => {
+    const { items } = doc.navigation;
+    const more = { id: 'nav_more000001', label: 'もっと', pageId: homeId() };
+    await edit([{ op: 'update_meta', changes: { languages: [{ lang: 'en', publish: true }] } }]);
+    const added = await edit([{ op: 'set_navigation', items: [...items, more] }]);
+    const key = `nav:${more.id}.label`;
+    const entry = { v: 'More', s: 'approved' as const, h: sourceHash(more.label) };
+    await edit([{ op: 'set_translations', lang: 'en', entries: { [key]: entry } }]);
+    const undo = (force?: boolean) =>
+      undoRevision(ctx, siteId, added.revision.id, { baseRevisionId: head, force });
+    await expect(undo()).rejects.toMatchObject({
+      code: 'undo_conflict',
+      details: { overlappingTargets: [`translation:en#${key}`] },
+    });
+    expect((await undo(true)).document.navigation.items).toEqual(items);
+  });
+
   it('goes by its new name in the list once it is renamed, and by the old one after undo', async () => {
     const names = async () => (await listSites(ctx)).map((s) => s.name);
     const renamed = await edit([{ op: 'update_meta', changes: { name: '葉と缶' } }]);

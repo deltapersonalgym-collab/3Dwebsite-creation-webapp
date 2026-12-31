@@ -1,6 +1,7 @@
 import {
   applyOps,
   changedTargets,
+  clashingTargets,
   diffDocuments,
   EditError,
   overlappingTargets,
@@ -148,13 +149,17 @@ export class LocalEditor implements EditorApi {
         if (!(e instanceof EditError)) throw e;
         result = e;
       }
-      const overlapping = overlappingTargets(
-        // Only what would change now. A restored version may have taken it back already
+      const since = this.targetsSince(target);
+      const overlapping =
         result instanceof EditError
-          ? target.targets
-          : changedTargets(head.document, result.document),
-        this.targetsSince(target),
-      );
+          ? overlappingTargets(target.targets, since)
+          : // Only what would change now. A restored version may have taken it back already
+            clashingTargets(
+              changedTargets(head.document, result.document),
+              since,
+              head.document,
+              result.document,
+            );
       if (overlapping.length && !force)
         throw this.error(409, 'undo_conflict', { overlappingTargets: overlapping });
       if (result instanceof EditError) throw this.error(409, 'undo_failed', result.details);

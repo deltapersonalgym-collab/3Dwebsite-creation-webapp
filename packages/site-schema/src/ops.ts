@@ -482,6 +482,35 @@ export function overlappingTargets(a: Target[], b: Target[]): Target[] {
 }
 
 /**
+ * What the change from `before` to `after`, which touches `mine`, has in common with the changes of
+ * others: the same places, and the translations of what goes with it. Taking an entry out of a list
+ * touches the list, and its target does not tell which texts are gone.
+ */
+export function clashingTargets(
+  mine: Target[],
+  theirs: Target[],
+  before: SiteDocumentT,
+  after: SiteDocumentT,
+): Target[] {
+  const same = overlappingTargets(mine, theirs);
+  const translations = theirs.flatMap((target) => {
+    const [, lang, key] = /^translation:(\w+)#(.+)$/.exec(target) ?? [];
+    return lang && key ? [{ target, lang, key }] : [];
+  });
+  if (!translations.length) return same;
+  const had = translationKeyIndex(before);
+  const has = translationKeyIndex(after);
+  const speaks = (doc: SiteDocumentT, lang: string) =>
+    !!doc.meta.languages?.some((l) => l.lang === lang);
+  const gone = translations.filter(
+    ({ target, lang, key }) =>
+      ((had.has(key) && !has.has(key)) || (speaks(before, lang) && !speaks(after, lang))) &&
+      !mine.some((m) => targetsOverlap(m, target)),
+  );
+  return [...same, ...gone.map((t) => t.target)];
+}
+
+/**
  * The places where two versions of a document differ, called like the targets of the edits that lead from one to the
  * other. For versions of which nobody knows the edits in between: a restored one, or what others have saved.
  */

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyOps,
   changedTargets,
+  clashingTargets,
   createSection,
   deepEqual,
   EditError,
@@ -268,6 +269,37 @@ describe('targetsOverlap', () => {
     expect(targetsOverlap('section:a#props.heading', translation)).toBe(false);
     expect(targetsOverlap('section:ab', translation)).toBe(false);
     expect(targetsOverlap('translation:ko#section:a.props.heading', translation)).toBe(false);
+  });
+
+  it('counts the translation of a list entry as gone with the entry, and only then', () => {
+    const SPECS = 'sec_spec000001';
+    const before = applyOps(lightingMakerFixture(), [
+      { op: 'update_meta', changes: { languages: [{ lang: 'en', publish: true }] } },
+    ]).document;
+    const keep = (...ids: string[]): EditOp => {
+      const { props } = before.pages[1]!.sections[1]! as { props: { rows: { id: string }[] } };
+      const rows = ids.map((id) => props.rows.find((r) => r.id === id));
+      return { op: 'update_section', pageId: PROD, sectionId: SPECS, changes: { props: { rows } } };
+    };
+    const theirs = ['translation:en#section:sec_spec000001.props.rows[itm_spec000002].label'];
+    const clash = (...ops: EditOp[]) => {
+      const { document, targets } = applyOps(before, ops);
+      return clashingTargets(targets, theirs, before, document);
+    };
+    expect(clash(keep('itm_spec000001'))).toEqual(theirs);
+    expect(clash(keep('itm_spec000002', 'itm_spec000001'))).toEqual([]);
+    // Named already, as the section
+    expect(clash({ op: 'remove_section', pageId: PROD, sectionId: SPECS })).toEqual([
+      `section:${SPECS}`,
+    ]);
+    // An entry that was not there before is not one that has gone
+    expect(
+      clashingTargets([], ['translation:en#nav:nav_new0000001.label'], before, before),
+    ).toEqual([]);
+    const other = applyOps(before, [
+      { op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } },
+    ]);
+    expect(clashingTargets(other.targets, theirs, before, other.document)).toEqual(theirs);
   });
 
   it('counts what is on a page as gone with it, and as new with it', () => {
