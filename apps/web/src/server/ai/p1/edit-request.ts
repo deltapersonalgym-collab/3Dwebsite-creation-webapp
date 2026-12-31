@@ -5280,15 +5280,14 @@ function doubtNextToAll(units: Unit[], pieces: Piece[]): Unit[] {
   /** "ページを書き直して" names no part at all */
   const page = (u: Unit) =>
     !u.text.includes('\uE000') && (WHOLE_PAGE.test(u.text) || saysChange(u, pieces));
-  if (!units.some((u) => u.pol === 'change' && (u.rest || whole(u) || page(u)))) return [];
-  for (const u of units)
-    if (
-      u.pol === 'change' &&
-      (whole(u) ? EN_ALL_BUT.test(u.text) : namesPart(u) && !saysChange(u, pieces))
-    )
-      u.pol = null;
-  if (!units.some((u) => u.pol === 'change' && (u.rest || whole(u) || WHOLE_PAGE.test(u.text))))
-    return [];
+  const changed = units.filter((u) => u.pol === 'change');
+  if (changed.some((u) => u.rest || whole(u) || page(u)))
+    for (const u of changed)
+      if (whole(u) ? EN_ALL_BUT.test(u.text) : namesPart(u) && !saysChange(u, pieces)) u.pol = null;
+  // "Shorten all the texts", "모든 글을 짧게 해 주세요" change everything, too
+  const every = /\b(?:all|every)\b|すべて|全て|全部|모든|모두/i;
+  const all = (u: Unit) => u.rest || whole(u) || WHOLE_PAGE.test(u.text) || every.test(u.text);
+  if (!changed.some((u) => u.pol && all(u))) return [];
   return units.filter((u) => {
     // "Make the page calmer" is the change itself. In Japanese and Korean every order looks like a change
     if (u.pol === 'keep' || (u.pol && u.lang === 'en') || u.except || u.excepted) return false;

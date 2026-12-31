@@ -2780,6 +2780,9 @@ describe('An exception is a list of parts: all of them stay, or the request is a
       ['en', 'Rewrite everything. Skip the opening hours.'],
       ['ja', '全体を書き直して。営業時間は飛ばして'],
       ['ko', '전체를 다시 써 주세요. 영업시간은 넘어가 주세요'],
+      ['en', 'Shorten all the texts. Skip the opening hours.'],
+      ['ja', 'すべての文章を短くして。営業時間は飛ばして'],
+      ['ko', '모든 글을 짧게 해 주세요. 영업시간은 빼 주세요'],
     ] as const)
       expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
   });
