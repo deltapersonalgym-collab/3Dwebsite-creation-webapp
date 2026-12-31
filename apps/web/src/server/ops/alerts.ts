@@ -184,6 +184,15 @@ function mailAlert(code: string | undefined): Pick<OpsAlert, 'key' | 'subject' |
         'どのメールかは、管理コマンドの mail list で分かります。同じ知らせが続くときは、メールの事業者の状態とSMTP_URLを確かめてください。',
       ].join('\n'),
     };
+  if (code === 'mail_rejected')
+    return {
+      key: 'rejected',
+      subject: 'メールサーバーに断られたメールがあります',
+      text: [
+        'ほかのメールは送れていますが、このメールは5回以上断られたため、送るのをやめました。内容が迷惑メールと判断された、受け手が voxigon からのメールを受け付けない、などが考えられます。',
+        `そのまま送り直しても、また断られます。どのメールかと理由は、管理コマンドの mail list で分かります。原因を直したら、mail retry <ID> で送り直してください（${MANUAL} 15章）。`,
+      ].join('\n'),
+    };
   return {
     subject: 'メールを送れませんでした',
     text: [
@@ -224,16 +233,28 @@ export async function alertOnJobFailure(db: Database, job: Job, failure: JobFail
  */
 export async function alertOnJobRetry(db: Database, job: Job, failure: JobFailure) {
   if (job.type !== MAIL_JOB || Date.now() - job.createdAt.getTime() < STUCK_AFTER_MS) return false;
-  const waiting = (await withSystem(db, stuckMail))?.waiting ?? 1;
+  const { waiting, down } = (await withSystem(db, stuckMail)) ?? { waiting: 1, down: true };
+  const alert = down
+    ? {
+        subject: 'メールを送れていません',
+        text: [
+          `15分以上待っているメールが${waiting}通あります（招待・確認・問い合わせの通知など）。約1日のあいだ、5分ごとに送り直します。`,
+          `メールの事業者の障害、1日の送信数の上限、SMTP_URLを確かめてください（${MANUAL} 15章）。直れば、待っているメールは自動で届きます。`,
+          '待っているメールは、管理コマンドの mail list で見られます。この知らせも、直ってから届くことがあります。',
+        ],
+      }
+    : {
+        key: 'single',
+        subject: '一部のメールが受け付けられていません',
+        text: [
+          `ほかのメールは送れていますが、15分以上待っているメールが${waiting}通あります。約1日のあいだ、5分ごとに送り直します。`,
+          `どのメールかと理由は、管理コマンドの mail list で分かります（${MANUAL} 15章）。受け手のメールボックスがいっぱい、受け手のサーバーの障害、内容が迷惑メールと判断された、などが考えられます。`,
+        ],
+      };
   return raiseOpsAlert(db, {
     kind: 'mail.delayed',
-    subject: 'メールを送れていません',
-    text: [
-      `15分以上待っているメールが${waiting}通あります（招待・確認・問い合わせの通知など）。約1日のあいだ、5分ごとに送り直します。`,
-      `メールの事業者の障害、1日の送信数の上限、SMTP_URLを確かめてください（${MANUAL} 15章）。直れば、待っているメールは自動で届きます。`,
-      '待っているメールは、管理コマンドの mail list で見られます。この知らせも、直ってから届くことがあります。',
-      ...jobLines(job, failure),
-    ].join('\n'),
+    ...alert,
+    text: [...alert.text, ...jobLines(job, failure)].join('\n'),
     details: { jobId: job.id, type: job.type, code: failure.code, waiting },
     ongoing: true,
   });

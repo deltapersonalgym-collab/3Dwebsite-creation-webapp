@@ -4,7 +4,7 @@ import type { Database } from '../db/client';
 import { emailOutbox, formDeliveries, jobs } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { recordAudit } from '../services/audit';
-import { isExpired, MAIL_ATTEMPTS, MAIL_JOB } from './index';
+import { isExpired, MAIL_ATTEMPTS, MAIL_JOB, wentOut } from './index';
 
 /** The operators hear of mail that has waited this long */
 export const STUCK_AFTER_MS = 15 * 60_000;
@@ -24,6 +24,7 @@ const columns = {
   since: emailOutbox.createdAt,
   jobId: jobs.id,
   job: jobs.status,
+  code: sql<string | null>`${jobs.lastError}->>'code'`,
   until: sql<string | null>`${jobs.payload}->>'until'`,
   /** The delivery of a form message names its mail, until the customer sends it again or deletes the message */
   replaced: sql<boolean>`${emailOutbox.kind} in ('form_notify', 'form_document') and not exists (
@@ -34,15 +35,23 @@ type Row = {
   status: 'pending' | 'sent' | 'failed';
   refused: boolean;
   job: (typeof jobs.$inferSelect)['status'] | null;
+  code: string | null;
   until: string | null;
   replaced: boolean;
 };
 
 /**
  * waiting: is tried again by itself. failed: was given up and can be sent again. The others cannot, or should not: the
- * link has run out, the address is not taken, or the mail is not wanted any more
+ * link has run out, the address is not taken, the mail itself is not taken while others are, or it is not wanted any more
  */
-export type MailState = 'waiting' | 'sent' | 'failed' | 'expired' | 'refused' | 'replaced';
+export type MailState =
+  | 'waiting'
+  | 'sent'
+  | 'failed'
+  | 'expired'
+  | 'refused'
+  | 'rejected'
+  | 'replaced';
 
 function stateOf(row: Row): MailState {
   if (row.status === 'sent') return 'sent';
@@ -51,7 +60,8 @@ function stateOf(row: Row): MailState {
   // Without its job nobody knows how long the link works. Jobs are kept for more than a month
   if (row.replaced || !row.job) return 'replaced';
   if (isExpired(row.until)) return 'expired';
-  return row.refused ? 'refused' : 'failed';
+  if (row.refused) return 'refused';
+  return row.code === 'mail_rejected' ? 'rejected' : 'failed';
 }
 
 /** Enough to find the mail that somebody asks about: `t…@example.co.jp` */
@@ -104,8 +114,8 @@ export async function unsentMail(
 
 /**
  * Puts mail that was given up back in the queue, with all its attempts.
- * @param which An ID, or all. All leaves out the addresses that were refused, because every further attempt harms the
- * reputation of the sender. Who names a single mail knows that the address is right
+ * @param which An ID, or all. All leaves out what was refused, the address or the mail itself: it would be refused again,
+ * and every attempt harms the reputation of the sender. Who names a single mail knows that it is right now
  * @returns What has become of each mail. Empty: there is none
  */
 export async function sendAgain(
@@ -123,7 +133,9 @@ export async function sendAgain(
       .orderBy(emailOutbox.createdAt)
       .for('update', { of: emailOutbox });
     const states = rows.map((r) => ({ ...r, state: stateOf(r) }));
-    const again = states.filter((r) => r.state === 'failed' || (!all && r.state === 'refused'));
+    const again = states.filter(
+      (r) => r.state === 'failed' || (!all && (r.state === 'refused' || r.state === 'rejected')),
+    );
     if (again.length > 0) {
       await tx
         .update(emailOutbox)
@@ -166,10 +178,22 @@ export async function sendAgain(
   });
 }
 
+export interface StuckMail {
+  waiting: number;
+  since: Date;
+  /** Nothing has gone out since one of them came. Otherwise the service works, and does not take these */
+  down: boolean;
+}
+
 /** Mail that should have gone out long ago. Null: there is none. Looks only at jobs that are not finished */
-export async function stuckMail(tx: Tx): Promise<{ waiting: number; since: Date } | null> {
+export async function stuckMail(tx: Tx): Promise<StuckMail | null> {
   const [row] = await tx
-    .select({ waiting: count(), since: sql<string | null>`min(${jobs.createdAt})` })
+    .select({
+      waiting: count(),
+      since: sql<string | null>`min(${jobs.createdAt})`,
+      down: sql<boolean>`max(${jobs.createdAt}) >= coalesce(
+        (select max(${emailOutbox.sentAt}) from ${emailOutbox} where ${wentOut}), '-infinity')`,
+    })
     .from(jobs)
     .where(
       and(
@@ -178,5 +202,5 @@ export async function stuckMail(tx: Tx): Promise<{ waiting: number; since: Date 
         sql`${jobs.createdAt} < now() - ${STUCK_AFTER_MS} * interval '1 millisecond'`,
       ),
     );
-  return row?.since ? { waiting: row.waiting, since: new Date(row.since) } : null;
+  return row?.since ? { waiting: row.waiting, since: new Date(row.since), down: row.down } : null;
 }

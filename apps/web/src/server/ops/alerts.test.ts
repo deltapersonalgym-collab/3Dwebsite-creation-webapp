@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createOwner } from '../../../test/factories';
-import { testDb } from '../../../test/db';
+import { ownDb } from '../../../test/db';
 import { runAdminCommand } from '../admin';
 import { auditEvents, emailOutbox, jobs, type Job } from '../db/schema';
 import { withSystem } from '../db/tenant';
@@ -18,7 +18,8 @@ import {
   raiseOpsAlert,
 } from './alerts';
 
-const { db, close } = testDb();
+// Whether mail goes out at all is read from all mail there is
+const { db, close } = await ownDb();
 let orgId = '';
 let opEmail = '';
 let handler: JobHandler;
@@ -232,7 +233,7 @@ describe('運営者への障害の知らせ（M10）', () => {
 
   it('says why a mail was given up, because what helps is different', async () => {
     const texts: Record<string, string> = {};
-    for (const code of ['unexpected', 'mail_expired', 'mail_refused']) {
+    for (const code of ['unexpected', 'mail_expired', 'mail_refused', 'mail_rejected']) {
       const [mail] = await withSystem(db, (tx) =>
         tx
           .insert(emailOutbox)
@@ -252,6 +253,8 @@ describe('運営者への障害の知らせ（M10）', () => {
     expect(texts.unexpected).toContain('mail retry all');
     expect(texts.mail_expired).toContain('期限');
     expect(texts.mail_refused).toContain('アドレス');
+    expect(texts.mail_rejected).toContain('ほかのメールは送れています');
+    expect(texts.mail_rejected).toContain('mail retry <ID>');
     for (const text of Object.values(texts)) expect(text).toContain('mail list');
   });
 

@@ -1,10 +1,10 @@
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, gt, ne } from 'drizzle-orm';
 import nodemailer from 'nodemailer';
 import { getConfig } from '../config';
 import type { Database } from '../db/client';
-import { emailOutbox } from '../db/schema';
+import { emailOutbox, type Job } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { enqueueJob } from '../jobs/queue';
+import { enqueueJob, retryDelayMs } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 
@@ -146,18 +146,45 @@ export const isExpired = (until: unknown): boolean =>
   typeof until === 'string' && Date.parse(until) <= Date.now();
 
 /**
- * Refused for good (5xx), and because of the address, not because of the sender or the text. 5.7.x is about what we may
- * do ("Relay access denied"), which can be put right.
+ * What a mail server refuses for good (5xx). The recipient: there is no such address. 5.7.x is not about the address but
+ * about what we may do ("Relay access denied"), which can be put right.
+ * The mail: its text, its size, its sender. That can also be the service refusing everything, see `takesOthers`. The
+ * login and the connection are never about one mail, and neither is 5.4.x (network, limits of the day).
  */
-function refusesRecipient(err: unknown): boolean {
+function whatIsRefused(err: unknown): 'recipient' | 'mail' | null {
   const { command, responseCode, response } = (err ?? {}) as {
     command?: string;
     responseCode?: number;
     response?: string;
   };
-  return (
-    command === 'RCPT TO' && (responseCode ?? 0) >= 500 && !/\b5\.7\.\d/.test(String(response))
-  );
+  if ((responseCode ?? 0) < 500) return null;
+  const answer = String(response);
+  if (command === 'RCPT TO' && !/\b5\.7\.\d/.test(answer)) return 'recipient';
+  const aboutMail = ['MAIL FROM', 'RCPT TO', 'DATA'].includes(command ?? '');
+  return aboutMail && !/\b5\.4\.\d/.test(answer) ? 'mail' : null;
+}
+
+/** Taken by a mail service. What the log driver "sends" proves nothing */
+export const wentOut = and(eq(emailOutbox.status, 'sent'), eq(emailOutbox.simulated, false));
+
+/** So many refusals before a mail is given up that others get past */
+const REFUSALS = 5;
+/** The mail is refused, and nobody knows yet whether it is the mail or the service */
+const UNCLEAR = 'mail_5xx';
+
+/**
+ * Whether the service took another mail after it had refused this one the last time. What went out before that says
+ * nothing: when a service is back, the mails that have waited can use up its limit of the day.
+ */
+async function takesOthers(db: Database, job: Job): Promise<boolean> {
+  if ((job.lastError as { code?: string } | null)?.code !== UNCLEAR) return false;
+  const refusedAt = new Date(job.runAt.getTime() - retryDelayMs(job.attempts - 1));
+  const [other] = await db
+    .select({ id: emailOutbox.id })
+    .from(emailOutbox)
+    .where(and(gt(emailOutbox.sentAt, refusedAt), wentOut))
+    .limit(1);
+  return !!other;
 }
 
 /** @param opts.withhold Handed in where the jobs are put together, because the forms use this file themselves */
@@ -196,10 +223,14 @@ export const createEmailSendHandler = (opts: { withhold?: MailCheck } = {}): Job
       });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      const refused = refusesRecipient(err);
-      await note({ error, refused, ...(refused ? { status: 'failed' as const } : {}) });
+      const what = whatIsRefused(err);
+      const refused = what === 'recipient';
+      const rejected = what === 'mail' && job.attempts >= REFUSALS && (await takesOthers(db, job));
+      await note({ error, refused, ...(refused || rejected ? { status: 'failed' as const } : {}) });
       // Who goes on writing to addresses that do not exist is soon taken for a sender of spam
-      throw refused ? new JobError(error, 'mail_refused', false) : err;
+      if (refused) throw new JobError(error, 'mail_refused', false);
+      if (rejected) throw new JobError(error, 'mail_rejected', false);
+      throw what ? new JobError(error, UNCLEAR, true) : err;
     }
     await note({
       status: 'sent',

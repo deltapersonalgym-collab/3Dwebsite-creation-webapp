@@ -417,6 +417,7 @@ const MAIL_STATES: Record<MailState, string> = {
   failed: '失敗',
   expired: '期限切れ',
   refused: '宛先が受け付けない',
+  rejected: '内容を断られた',
   replaced: '送り直せない',
 };
 const MAILS_SHOWN = 50;
@@ -475,7 +476,9 @@ async function mailCommand(db: Database, action: string, which?: string): Promis
     );
   }
   const count = (state: string) => Object.values(states).filter((s) => s === state).length;
-  const left = (['expired', 'refused', 'replaced'] as const).filter((s) => count(s) > 0);
+  const left = (['expired', 'refused', 'rejected', 'replaced'] as const).filter(
+    (s) => count(s) > 0,
+  );
   return {
     code: 0,
     message: [
@@ -488,6 +491,11 @@ async function mailCommand(db: Database, action: string, which?: string): Promis
       ...(count('refused') > 0
         ? [
             '宛先が受け付けないメールは、アドレスが正しいときだけ mail retry <ID> で送り直してください',
+          ]
+        : []),
+      ...(count('rejected') > 0
+        ? [
+            '内容を断られたメールは、同じ内容では届きません。mail list で理由を確かめ、原因を直してから mail retry <ID> で送り直してください',
           ]
         : []),
     ].join('\n'),

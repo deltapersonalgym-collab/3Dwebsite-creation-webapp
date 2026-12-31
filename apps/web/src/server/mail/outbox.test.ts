@@ -8,6 +8,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ownDb } from '../../../test/db';
 import { createOwner, uniqueEmail } from '../../../test/factories';
+import { MailServer } from '../../../test/mail-server';
 import { runAdminCommand } from '../admin';
 import {
   auditEvents,
@@ -30,8 +31,10 @@ import {
   createEmailSendHandler,
   queueEmail,
   setMailDriverForTests,
+  smtpDriver,
   type MailMessage,
 } from './index';
+import { alertOnJobRetry } from '../ops/alerts';
 import { sendAgain, stuckMail, unsentMail } from './outbox';
 
 const { db, close } = await ownDb();
@@ -178,6 +181,121 @@ describe('sending mail while the mail service is down', () => {
     const worker = new JobWorker({ db, handlers: [handler('email.send'), handler('system.ping')] });
     await worker.runOnce();
     expect(order).toEqual([other!.type]);
+  });
+});
+
+describe('a mail that the service does not take, while it takes others', () => {
+  /** As the library reports what the server answers to a command */
+  const answerTo = (command: string, response: string) => () =>
+    Object.assign(new Error(`Message failed: ${response}`), {
+      command,
+      responseCode: Number(response.slice(0, 3)),
+      response,
+    });
+  const spam = answerTo('DATA', '554 5.7.1 Message rejected as spam');
+  const attempt = async (id: string, n: number, answer: () => unknown) => {
+    server(answer);
+    await upTo(id, n);
+    await work();
+    return { status: (await mailRow(id)).status, code: (await jobRow(id)).lastError?.code };
+  };
+  /** Another mail goes out now */
+  const another = async () => {
+    const id = await queue();
+    const sent = server();
+    await db
+      .update(jobs)
+      .set({ runAt: new Date(0) })
+      .where(itsJob(id));
+    const worker = new JobWorker({ db, handlers: [createEmailSendHandler()] });
+    await worker.runOnce();
+    expect(sent.map((m) => m.id)).toEqual([id]);
+  };
+  const waits = { status: 'pending', code: 'mail_5xx' };
+
+  it('ends after five attempts, as itself and not as an outage', async () => {
+    const id = await queue();
+    for (const n of [1, 2, 3, 4]) {
+      expect(await attempt(id, n, spam)).toEqual(waits);
+      await another();
+    }
+    expect(await attempt(id, 5, spam)).toEqual({ status: 'failed', code: 'mail_rejected' });
+    expect(await mailRow(id)).toMatchObject({
+      // That is about the address, and customers are told so
+      refused: false,
+      error: expect.stringContaining('rejected as spam'),
+    });
+    expect((await jobRow(id)).attempts).toBe(5);
+    expect(await sendAgain(db, 'all')).toEqual({ [id]: 'rejected' });
+    // Somebody has put it right. It gets five attempts again
+    expect(await sendAgain(db, id)).toEqual({ [id]: 'queued' });
+    expect(await attempt(id, 1, spam)).toEqual(waits);
+  });
+
+  it('goes on waiting as long as nothing goes out at all, because that is the service', async () => {
+    const before = await queue();
+    server();
+    await work();
+    await db
+      .update(emailOutbox)
+      .set({ sentAt: inHours(-1) })
+      .where(eq(emailOutbox.id, before));
+    const id = await queue();
+    const limit = answerTo('MAIL FROM', '550 Daily sending limit exceeded');
+    for (const n of [1, 5, 6, 299]) expect(await attempt(id, n, limit)).toEqual(waits);
+    // Given up after a day, and sent again with all the others
+    expect((await attempt(id, 300, limit)).status).toBe('failed');
+    expect(await sendAgain(db, 'all')).toEqual({ [id]: 'queued' });
+  });
+
+  it('is not judged by what went out before it was refused', async () => {
+    // The first outage is over, others go out, and their number uses up the limit of the day
+    const id = await queue();
+    await attempt(id, 20, down);
+    await another();
+    const limit = answerTo('DATA', '550 Daily sending limit exceeded');
+    expect(await attempt(id, 21, limit)).toEqual(waits);
+    await db
+      .update(emailOutbox)
+      .set({ sentAt: inHours(-1) })
+      .where(eq(emailOutbox.status, 'sent'));
+    expect(await attempt(id, 22, limit)).toEqual(waits);
+  });
+
+  it.each([
+    ['the login', 'AUTH PLAIN', '535 5.7.8 Authentication failed'],
+    ['the connection', 'CONN', '554 Too many connections'],
+    ['a limit', 'DATA', '550 5.4.5 Daily user sending limit exceeded'],
+  ])('goes on waiting when the answer is about %s', async (_, command, response) => {
+    const id = await queue();
+    const answer = answerTo(command, response);
+    await attempt(id, 5, answer);
+    await another();
+    expect((await attempt(id, 6, answer)).status).toBe('pending');
+  });
+
+  it('is recognised by what a mail server really answers', async () => {
+    const mail = new MailServer({ refuseText: /^Subject: Offer/m });
+    setMailDriverForTests(smtpDriver(await mail.listen(), 'voxigon <no-reply@example.test>'));
+    try {
+      const id = await queueEmail(db, {
+        ...{ to: uniqueEmail(), text: '-', kind: 'test' },
+        subject: 'Offer',
+      });
+      for (const n of [4, 5]) {
+        await upTo(id, n);
+        await queue();
+        await work();
+      }
+      expect(await mailRow(id)).toMatchObject({
+        status: 'failed',
+        error: expect.stringContaining('554 5.7.1 Message rejected as spam'),
+      });
+      expect((await jobRow(id)).lastError?.code).toBe('mail_rejected');
+      expect(mail.messages).toHaveLength(2);
+    } finally {
+      await mail.close();
+    }
   });
 });
 
@@ -350,10 +468,71 @@ describe('mail that has not gone out', () => {
       .update(jobs)
       .set({ createdAt: inHours(-0.3) })
       .where(itsJob(ids[1]!));
-    expect(await stuck()).toEqual({ waiting: 2, since });
+    expect(await stuck()).toEqual({ waiting: 2, since, down: true });
     server();
     await work();
     expect(await stuck()).toBeNull();
+  });
+
+  it('is an outage only if nothing has gone out since one of them came', async () => {
+    const stuck = () => withSystem(db, stuckMail);
+    const came = (id: string, hours: number) =>
+      db
+        .update(jobs)
+        .set({ createdAt: inHours(hours) })
+        .where(itsJob(id));
+    const sent = await queue();
+    server();
+    await work();
+    const wentOut = (hours: number) =>
+      db
+        .update(emailOutbox)
+        .set({ sentAt: inHours(hours) })
+        .where(eq(emailOutbox.id, sent));
+
+    const old = await queue();
+    await came(old, -3);
+    await wentOut(-4);
+    expect(await stuck()).toMatchObject({ waiting: 1, down: true });
+    await wentOut(-2);
+    expect(await stuck()).toMatchObject({ waiting: 1, down: false });
+    // On a test server nothing really goes out
+    await db.update(emailOutbox).set({ simulated: true }).where(eq(emailOutbox.id, sent));
+    expect(await stuck()).toMatchObject({ waiting: 1, down: true });
+    await db.update(emailOutbox).set({ simulated: false }).where(eq(emailOutbox.id, sent));
+    // Then the service goes down. The one that has waited since before that must not hide it
+    await came(await queue(), -1);
+    expect(await stuck()).toMatchObject({ waiting: 2, down: true });
+  });
+
+  it('is announced as an outage, or as single mails', async () => {
+    const id = await queue();
+    await db
+      .update(jobs)
+      .set({ createdAt: inHours(-1), attempts: 20 })
+      .where(itsJob(id));
+    const failure = { code: 'mail_5xx', message: '554 Message rejected', retryable: true };
+    const alerts = async () =>
+      (await db.select().from(jobs).where(eq(jobs.type, 'ops.alert')).orderBy(jobs.createdAt)).map(
+        (a) => a.payload as { key: string | null; subject: string; text: string },
+      );
+    await alertOnJobRetry(db, await jobRow(id), failure);
+    expect(await alerts()).toMatchObject([{ key: null, subject: 'メールを送れていません' }]);
+
+    const sent = await queue();
+    await db
+      .update(emailOutbox)
+      .set({ status: 'sent', sentAt: new Date() })
+      .where(eq(emailOutbox.id, sent));
+    await alertOnJobRetry(db, await jobRow(id), failure);
+    const [, single] = await alerts();
+    expect(single).toMatchObject({
+      key: 'single',
+      subject: '一部のメールが受け付けられていません',
+    });
+    expect(single!.text).toContain('待っているメールが1通');
+    expect(single!.text).toContain('mail list');
+    expect(single!.text).not.toContain('SMTP_URL');
   });
 });
 
@@ -422,18 +601,30 @@ describe('mail list / mail retry', () => {
     const late = await givenUp({ until: inHours(-1) });
     const wrong = await givenUp({}, refusal('550 5.1.1 User unknown'));
     const more = [await givenUp(), await givenUp()];
+    const spam = await givenUp();
+    await db
+      .update(jobs)
+      .set({ lastError: { message: '554 Spam', code: 'mail_rejected', retryable: false } })
+      .where(itsJob(spam));
     const all = await run('mail', 'retry', 'all');
     expect(all.code).toBe(0);
-    for (const part of ['2通を送信待ちに戻しました', '期限切れ 1通', '宛先が受け付けない 1通'])
+    for (const part of [
+      '2通を送信待ちに戻しました',
+      '期限切れ 1通',
+      '宛先が受け付けない 1通',
+      '内容を断られた 1通',
+      '内容を断られたメールは、同じ内容では届きません',
+    ])
       expect(all.message).toContain(part);
+    expect((await run('mail', 'list')).message).toMatch(new RegExp(`${spam}  内容を断られた`));
     for (const id of more) expect((await mailRow(id)).status).toBe('pending');
-    for (const id of [late, wrong]) expect((await mailRow(id)).status).toBe('failed');
+    for (const id of [late, wrong, spam]) expect((await mailRow(id)).status).toBe('failed');
 
     expect(await run('mail', 'retry', late)).toMatchObject({
       code: 1,
       message: expect.stringContaining('期限'),
     });
-    expect((await run('mail', 'retry', wrong)).code).toBe(0);
+    for (const id of [wrong, spam]) expect((await run('mail', 'retry', id)).code).toBe(0);
     expect(await run('mail', 'retry', 'all')).toMatchObject({
       code: 0,
       message: expect.stringContaining('送り直せるメールはありません'),
