@@ -600,6 +600,14 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       question: prohibitionConflictQuestion()[input.responseLocale],
     };
   if (unread) return unread;
+  // A quote of a text that is on the site can say which text is meant
+  const existing = new Set(allStrings(input.doc).map(quoted));
+  const described = intent.described.find((x) => !existing.has(quoted(x.said)));
+  if (described)
+    return {
+      reason: 'wording_unclear',
+      question: describedQuestion(described)[input.responseLocale],
+    };
   // The same for a limit that can't be checked: an exception with a part that isn't read, and, when the request can change a whole section or
   // more, a ban ("何も消さないで") and a thing that is to stay ("brand slogan は変えないで")
   const { permit } = r.contract;
@@ -5667,6 +5675,23 @@ function unresolvedQuestion(fields: FieldKind[], sectionIds: string[] = []): Rec
     ko: named
       ? `요청의 ${labels(fields, 'ko')}을(를) 바꾸는지 그대로 두는지 알 수 없습니다. 바꿀 항목과 새 내용(그대로 둘 항목이 있으면 그것도)을 적어서 다시 요청해 주세요.`
       : '무엇을 어떻게 바꿀지 알 수 없습니다. 바꿀 항목과 새 내용을 적어서 다시 요청해 주세요.',
+  };
+}
+
+/** Names of the texts that are also understood in a request */
+const TEXT_NAME = {
+  heading: { ja: '見出し', en: 'heading', ko: '제목' },
+  subheading: { ja: '説明文', en: 'subheading', ko: '부제목' },
+  body: { ja: '本文', en: 'body', ko: '본문' },
+  ctaLabel: { ja: 'ボタンの文言', en: 'button text', ko: '버튼 문구' },
+};
+/** "Make the body about "Since 1970"", 本文の結びを「…」にして: the words can be the whole new text, or say something of it */
+function describedQuestion(d: EditIntent['described'][number]): Record<Loc, string> {
+  const name = (l: Loc) => TEXT_NAME[d.field][l];
+  return {
+    ja: `「${d.said}」が${name('ja')}の新しい文言そのものなのか、${name('ja')}に表したいことや一部だけなのか、決まりません。文言そのものなら「${name('ja')}を「${d.said}」に変えて」と書いてください。そうでなければ、かっこを付けずに「${d.said}が伝わるように${name('ja')}を書き直して」のように書いて、もう一度依頼してください。`,
+    en: `It isn't clear whether "${d.said}" is the whole new ${name('en')}, or only a part of it or what it should be like. If it is the whole text, write: Change the ${name('en')} to "${d.said}". If not, leave out the quotes and write, for example: Rewrite the ${name('en')} so that it is about ${d.said}. Then ask again.`,
+    ko: `"${d.said}"이(가) ${name('ko')}의 새 문구 전체인지, 일부이거나 담고 싶은 내용인지 알 수 없습니다. 문구 전체라면 "${name('ko')}을(를) "${d.said}"(으)로 바꿔 주세요"라고 적어 주세요. 그렇지 않다면 따옴표 없이 "${d.said}이(가) 느껴지게 ${name('ko')}을(를) 다시 써 주세요"처럼 적어서 다시 요청해 주세요.`,
   };
 }
 

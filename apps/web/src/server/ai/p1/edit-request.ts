@@ -849,6 +849,8 @@ export interface EditRequest {
   keepUnknown: string[];
   /** Exceptions with a part that isn't read ("except the opening hours") */
   unreadExceptions: string[];
+  /** Words that are read as a new wording, but stand where they only describe the text ("about …", 「…」を軸に) */
+  described: { said: string; field: (typeof TEXT_FIELDS)[number] }[];
   /** Bans that no check comes out of ("Do not delete anything"). `layout`: only of moving, hiding and showing, which texts can't do */
   unguarded: { said: string; layout: boolean }[];
   /** 名指ししたページ（「トップの」「product page」「제품 페이지」）と、その役割 */
@@ -1883,6 +1885,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   let quantity: Quantity = { min: 1, max: 1, explicit: false };
   const prohibit: Prohibition[] = [];
   const keepUnknown: string[] = [];
+  const described: EditRequest['described'] = [];
   const pageRefs: PageRef[] = [];
   let urlAmbiguous = false;
   for (const u of units) {
@@ -2314,6 +2317,10 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         const part = linked.has(i) || ACTION_VALUE.test(p.text) ? 'ctaAction' : 'ctaLabel';
         const isLabel = p.field === 'ctaAction' && linkGiven && !ACTION_VALUE.test(p.text);
         const field = isLabel ? 'ctaLabel' : (p.field ?? (button ? part : only));
+        const [before, after] = [u.text.slice(0, m.index), u.text.slice(m.index! + m[0].length)];
+        const text = kinds.includes('add') ? null : TEXT_FIELDS.find((f) => f === field);
+        if (text && !isNewWording(before, after, lang))
+          described.push({ said: p.text, field: text });
         literals.push({
           field,
           values: p.values ?? [p.text],
@@ -2438,6 +2445,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     prohibit,
     keepUnknown,
     unreadExceptions: [],
+    described,
     unguarded: [],
     pageRefs,
     urlAmbiguous,
@@ -5152,6 +5160,54 @@ const rewords = (u: Unit): boolean => {
   return u.lang === 'en' ? EN_KNOWN_CHANGE.test(said) : TRANSFORM[u.lang ?? 'ja'].test(said);
 };
 const LONG_TEXTS: readonly (FieldKind | 'cta' | 'url')[] = ['body', 'subheading'];
+const TEXT_FIELDS = ['heading', 'subheading', 'body', 'ctaLabel'] as const;
+
+/**
+ * Where a wording stands that a text is replaced with: "to …", "say …", "「…」に変えて", "…라고". Everywhere else the words describe the text
+ * ("about …", "with … in mind", 「…」を軸に, 「…」が分かる, "…을 주제로"), and nobody knows whether the text is to consist of them
+ */
+const NEW_WORDING: Record<Lang, { before: RegExp; after: RegExp }> = {
+  en: {
+    before:
+      /(?:^|[\p{P}\uE001]|(?<!\b(?:similar|close|closer|according|refer\w*|allud\w*|true|related|thanks|due)\s+)\b(?:to|into|as|with|be|is|was|says?|said|saying|reads?|reading|calls?|called|names?|named|rename|labels?|labell?ed|titles?|titled|texts?|wordings?|words?|copy|phrase|line|sentence|message|slogan|tagline|use|using|put|set|make|makes|write|writes|type|enter|change|replace|from|than|not|and|or|the|a|an|new|current|old|just|simply|only|exactly|now|please|back|instead)\b)\s*$/iu,
+    after:
+      /^\s*(?:$|[\p{P}\uE000]|(?:and|or|but|instead|please|for|on|to|into|with|not|from|rather|so|because|since|then|when|if|only|too|now|again|everywhere|is|was|should|sounds?|would|thanks?|there|here)\b|(?:(?:as|in)\s+)?(?:(?:the|our|your|its|this|that|my|an?|all|both|new|text|of|wording|words|copy)\s+)*\uE000)/iu,
+  },
+  ja: {
+    before: /(?:)/,
+    after:
+      /^\s*(?:$|[\p{P}\uE000]|(?:に|へ|と|で|って|として)\s*(?:$|[\p{P}\uE000]|(?:変|書[いきかけ]|替|換|直|修正|更新|設定|差し|置き?換|統一|切り替|戻|決|記載|表記|表示|入れ|つけ|付け|名付|い[うっ]|言|し[てまたろよなちと]|す[るれ]|な[るっりら]|お願|ください|下さい|どう|いい|良い|よい|OK))|と\s*[^\uE000。、]{1,12}(?:ページ|頁)|(?:だ|です|でお願|が\s*(?:いい|良い|よい|\uE000)|を\s*(?:\uE000|設定|書[いきか]|入れ|使|付け|つけ)|から\s*\uE000|の\s*(?:文言|言葉|文|一文|文字|表記|ひとこと|一言|まま|\uE000)|(?:では|じゃ)な|より|だけ|のみ|も))/iu,
+  },
+  ko: {
+    before: /(?:)/,
+    after:
+      /^\s*(?:$|[\p{P}\uE000]|(?:으로|로)\s*(?:$|[\p{P}\uE000]|(?:다시\s*|새로\s*|좀\s*|전부\s*|모두\s*)?(?:바꿔|바꾸|바꿉|변경|수정|고쳐|고치|교체|해|하|써|쓰|적|설정|부탁|통일|업데이트|작성|표시|표기|지정|입력|맞춰|정해|대체|되|넣))|이?라[고는]|이?란|이?야|입니다|이?[에예]요|(?:이|가)\s*(?:\uE000|좋|돼|되)|(?:을|를)\s*(?:\uE000|설정|써|쓰|적|넣|사용)|에서\s*\uE000|의\s*\uE000|만|도|은|는|(?:이|가)?\s*아니|말고|대신)/iu,
+  },
+};
+/** "the tone of the body", 本文の結び, 본문의 분위기: not the text itself changes, but something of it */
+const OF_TEXT: Record<Lang, RegExp> = {
+  en: new RegExp(
+    `\\b([a-z]+)\\s+(?:of|in)\\s+(?:(?:the|our|your|its|this|that|my|new)\\s+)*${F}[^\uE000]*$`,
+    'i',
+  ),
+  ja: new RegExp(`${F}\\s*の\\s*([^\uE000。、をはがにのへで]{1,12})[をはがも][^\uE000]*$`),
+  ko: new RegExp(`${F}\\s*의\\s*([^\uE000\\s,]{1,8}?)(?:을|를|은|는|이|가|도)\\s[^\uE000]*$`),
+};
+/** Words for the text as a whole */
+const WHOLE_TEXT =
+  /^(?:texts?|cop(?:y|ies)|wordings?|words?|contents?|messages?|strings?|values?|labels?|titles?|names?|文言|文|文章|文面|文字|文字列|テキスト|内容|中身|表記|言葉|コピー|記述|表現|ワード|フレーズ|メッセージ|名前|名称|タイトル|ラベル|全体|全文|部分|ところ|箇所|欄|値|方|ほう|문구|문장|내용|텍스트|글|글자|말|문안|표현|문자|전체|전문|부분|이름|라벨|값|쪽)$/i;
+/** "ボタンの文言「…」を短くして", 'the label "…"를 줄여': the wording that is there */
+const REWORKED: Record<'ja' | 'ko', RegExp> = {
+  ja: new RegExp(`^\\s*を[、,\\s]*(?:(?:もっと|もう?少し|さらに)\\s*)?(?:${TRANSFORM.ja.source})`),
+  ko: new RegExp(`^\\s*[을를]\\s*(?:(?:더|조금|좀)\\s*)?(?:${TRANSFORM.ko.source})`),
+};
+/** The words at the end of `before` and the beginning of `after` say that a text is replaced with the wording between them */
+function isNewWording(before: string, after: string, lang: Lang): boolean {
+  if (lang !== 'en' && REWORKED[lang].test(after)) return true;
+  const part = OF_TEXT[lang].exec(before)?.[1];
+  if (part && !WHOLE_TEXT.test(part)) return false;
+  return NEW_WORDING[lang].before.test(before) && NEW_WORDING[lang].after.test(after);
+}
 /** The quoted words of a clause go into its text ('in'), leave it ('out'), or are the text itself (null) */
 function partOfText(u: Unit, pieces: Piece[]): 'in' | 'out' | null {
   const fields = fieldNames(u.text, pieces).filter(
@@ -6032,7 +6088,8 @@ function sovUnits(
             : null;
       }
       // 比べる相手の節（「…と同じに」）：項目は数えないが、述語の向きは前の節が引き継ぐ
-      const cmp = SOV_COMPARE.test(pred);
+      // 「「創業50年」のように」 compares with a wording, and leaves the field as the one to change
+      const cmp = SOV_COMPARE.test(pred) && !new RegExp(`${R}$`).test(text.slice(0, lastEnd));
       // 部品の名指しに付いた「部品」「섹션」は、名指しの一部（「특징 섹션에」は「특징에」と同じ。P1-C-001）
       const tail = /\uE000S\d+\uE001\s*$/.test(text.slice(0, lastEnd))
         ? pred.replace(SECTION_TAIL, ' ')

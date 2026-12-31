@@ -409,17 +409,6 @@ ${JSON.stringify(ctx)}`;
 }
 
 /**
- * A Korean particle depends on whether the word before it ends in a consonant, and the words of a question differ. Both forms
- * stay after a word in another script
- */
-export const withParticles = (question: string) =>
-  question.replace(
-    /([가-힣])(["”)]*)([을은이])\(([를는가])\)/g,
-    (_m, last: string, close: string, after: string, open: string) =>
-      `${last}${close}${(last.charCodeAt(0) - 0xac00) % 28 ? after : open}`,
-  );
-
-/**
  * P1 の部分修正：(0) 依頼の意図（ページの追加・見出し）を決定的に読み、範囲を選ばないページの追加は pages を対象にする
  * (1) 部品を選ばない依頼は、短い概要から対象を決める（1回の推論）→ (1') 対象がはっきりしなければ確かめる（推論しない）
  * → (2) 対象の部品・演出・ページだけの
@@ -449,7 +438,7 @@ export async function runEditP1(
   const contentLocale = opts.contentLocale ?? defaultLang(opts.doc);
   const asks = (question: string): Outcome => ({
     status: 'needs_input',
-    questions: [withParticles(question)],
+    questions: [question],
     totals,
   });
   if (opts.structured && !(opts.scope?.length && opts.allowedPaths?.length))

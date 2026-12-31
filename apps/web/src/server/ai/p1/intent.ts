@@ -160,6 +160,8 @@ export interface EditIntent {
   keepUnknown: string[];
   /** Exceptions with a part that isn't read */
   unreadExceptions: string[];
+  /** Words that stand where they describe a text, and are not its new wording */
+  described: EditRequest['described'];
   /** Bans that no check comes out of */
   unguarded: EditRequest['unguarded'];
   /** 名指ししたページと役割 */
@@ -274,6 +276,7 @@ function intentOf(req: EditRequest): EditIntent {
     prohibit: req.prohibit,
     keepUnknown: req.keepUnknown,
     unreadExceptions: req.unreadExceptions,
+    described: req.described,
     unguarded: req.unguarded,
     pageRefs: req.pageRefs,
     urlAmbiguous: req.urlAmbiguous,
@@ -348,6 +351,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     prohibit: [],
     keepUnknown: [],
     unreadExceptions: [],
+    described: [],
     unguarded: [],
     pageRefs: [],
     urlAmbiguous: false,

@@ -13,6 +13,7 @@ import {
   textFieldsOf,
   type Selection,
 } from '@/app/app/[orgSlug]/sites/[siteId]/studio/model';
+import { withParticles } from '@/i18n/format';
 import { messagesFor } from '@/i18n/messages';
 import { lookup } from '@/i18n/t';
 import { editFixtureDoc } from '../fixtures';
@@ -24,7 +25,7 @@ import {
   typesUnderSelection,
   type EditContract,
 } from './contract';
-import { runEditP1, withParticles } from './edit';
+import { runEditP1 } from './edit';
 import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
 
 /**
@@ -2394,8 +2395,10 @@ describe('questions can be answered the way they ask for it', () => {
     // The last sound of a word in another script is not known
     expect(withParticles('"FAQ"을(를) 3D은(는)')).toBe('"FAQ"을(를) 3D은(는)');
     const { asks } = await run(titled('ko'), '메인 비주얼에 제목을 추가해 주세요', null, [], 'ko');
-    expect(asks?.join()).toMatch(/제목이 이미 있습니다/);
-    expect(asks?.join()).not.toMatch(/\((?:를|는|가)\)/);
+    // services/ai.ts does it for every question of an edit
+    const question = withParticles(asks!.join());
+    expect(question).toMatch(/제목이 이미 있습니다/);
+    expect(question).not.toMatch(/\((?:를|는|가)\)/);
   });
 });
 
@@ -2857,4 +2860,115 @@ describe('A ban that no check comes out of is asked about next to a change of ev
     ] as const)
       expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(false);
   });
+});
+
+describe('A quote is the new text only where a new wording stands', () => {
+  /** The quote says what the text is about, how it sounds, or what a part of it is */
+  const DESCRIBES: Record<Loc, string[]> = {
+    ja: [
+      '本文を「創業50年」を軸に書き直して',
+      '「創業50年」が分かる本文にして',
+      '本文を「創業50年」が分かるようにして',
+      '「創業50年」を強調した本文にして',
+      '本文を「創業50年」に沿って書き直して',
+      '本文を「創業50年」らしくして',
+      '本文を「創業50年」のように書いて',
+      '本文を「高級感」のある文章にして',
+      '本文の書き出しを「創業50年」にして',
+      '本文の結びを「お気軽にどうぞ」にして',
+      '本文の締めくくりを「お気軽にどうぞ」に変えて',
+      '本文のトーンを「親しみやすい」にして',
+      '本文の雰囲気を「高級感」にして',
+    ],
+    en: [
+      'Make the body about "Since 1970"',
+      'Rewrite the body with "Since 1970" in mind',
+      'Rewrite the body around "Since 1970"',
+      'Make the body similar to "Since 1970"',
+      'Rewrite the body with "Since 1970" as the main idea',
+      'Change the ending of the body to "Call us today"',
+      'Change the tone of the body to "friendly"',
+      'Change the mood in the body to "calm"',
+    ],
+    ko: [
+      '본문을 "50년 전통"을 주제로 다시 써 주세요',
+      '본문을 "50년 전통"이 느껴지게 해 주세요',
+      '본문을 "50년 전통"처럼 써 주세요',
+      '본문을 "50년 전통"과 같은 느낌으로 써 주세요',
+      '본문의 마무리를 "50년 전통"으로 해 주세요',
+      '본문의 분위기를 "친근함"으로 바꿔 주세요',
+    ],
+  };
+  /** The quote is the text */
+  const IS_TEXT: Record<Loc, string[]> = {
+    ja: [
+      '本文を「新しい本文です」にして',
+      '本文を「新しい本文です」と書き換えて',
+      '本文は「新しい本文です」で',
+      '本文の文言を「新しい本文です」にして',
+      '「新しい本文です」を本文にして',
+      '本文：「新しい本文です」',
+    ],
+    en: [
+      'Change the body to "A new body"',
+      'Make the body say "A new body"',
+      'Change the text of the body to "A new body"',
+      'Rewrite the body as "A new body"',
+      'Use "A new body" as the body',
+      'The body should read "A new body"',
+      'Body: "A new body"',
+    ],
+    ko: [
+      '본문을 "새 본문입니다"로 바꿔 주세요',
+      '본문을 "새 본문입니다"라고 해 주세요',
+      '본문의 문구를 "새 본문입니다"로 바꿔 주세요',
+      '본문은 "새 본문입니다"로',
+    ],
+  };
+  const NEW: Record<Loc, string> = {
+    ja: '新しい本文です',
+    en: 'A new body',
+    ko: '새 본문입니다',
+  };
+  const BODY: Record<Loc, [RegExp, string]> = {
+    ja: [/本文/, '見出し'],
+    en: [/body/i, 'heading'],
+    ko: [/본문/, '제목'],
+  };
+  for (const l of LANGS) {
+    it(`${l}: a description is asked about, for the body and for the heading`, () => {
+      for (const t of DESCRIBES[l])
+        for (const said of [t, t.replace(...BODY[l])])
+          expect(decide(site(l), said, on(TEXT), l), said).toMatchObject({
+            reason: 'wording_unclear',
+          });
+    });
+    it(`${l}: a new wording is the whole text, and nothing else`, async () => {
+      for (const t of IS_TEXT[l]) {
+        await accepts(site(l), t, on(TEXT), [update(TEXT, { body: NEW[l] })], l);
+        await rejects(
+          site(l),
+          t,
+          on(TEXT),
+          [['the words are only a part', [update(TEXT, { body: `A ${NEW[l]} B` })]]],
+          l,
+        );
+      }
+    });
+    it(`${l}: both wordings that the question names work`, async () => {
+      const d = decide(site(l), DESCRIBES[l][0]!, on(TEXT), l);
+      const question = asked(d) ? withParticles(d.question) : '';
+      const said = { ja: '創業50年', en: 'Since 1970', ko: '50년 전통' }[l];
+      const [exact, free] = {
+        ja: [`本文を「${said}」に変えて`, `${said}が伝わるように本文を書き直して`],
+        en: [`Change the body to "${said}"`, `Rewrite the body so that it is about ${said}`],
+        ko: [`본문을 "${said}"으로 바꿔 주세요`, `${said}이 느껴지게 본문을 다시 써 주세요`],
+      }[l] as [string, string];
+      for (const x of [exact, free]) expect(question).toContain(x);
+      const worked = [update(TEXT, { body: `A ${said} B` })];
+      await accepts(site(l), exact, on(TEXT), [update(TEXT, { body: said })], l);
+      await rejects(site(l), exact, on(TEXT), [['worked in', worked]], l);
+      await accepts(site(l), free, on(TEXT), worked, l);
+    });
+  }
 });
