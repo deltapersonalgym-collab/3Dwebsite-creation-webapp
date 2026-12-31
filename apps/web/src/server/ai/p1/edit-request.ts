@@ -829,6 +829,8 @@ export interface EditRequest {
   destination: Destination | null;
   /** The place counted from the top of the page, from 2 ("2番目に", "as the third section") */
   ordinal: number | null;
+  /** The place that a clause of its own gives to what is added ("…, and place it second"), counted from the top of its list */
+  newPlace: number | 'last' | null;
   /** The words of a place for what is added that can't be read as one place ("in the middle", "at the top and at the bottom") */
   unclearPlace: string | null;
   /** 変える節の数値（「回転の速さを 3 に」「to 3」「3으로」。かっこの文言の中は読まない） */
@@ -960,6 +962,8 @@ interface Unit {
   where?: boolean;
   /** The units next to this one that only say a place ("At the top, …", "特長の下に、…") */
   place?: string;
+  /** "…, and place it second": the place of what this unit adds, in the list it goes to (0: a number that isn't known) */
+  newPlace?: number | 'last';
   /** One more section of the list that an add clause names ("… and FAQ sections"): the plural is the list, not a number */
   listed?: boolean;
   /** Added next to a section ("… and a button to the hero"): a change of its own, not a part of that section */
@@ -1750,6 +1754,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
   const positions: PositionRef[] = [];
   let destination: Destination | null = null;
   let ordinal: number | null = null;
+  let newPlace: number | 'last' | null = null;
   let unclearPlace: string | null = null;
   const numbers: number[] = [];
   let factor: number | null = null;
@@ -2132,6 +2137,11 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
       } else if (kinds.includes('add')) {
         // A part of a section can't go to the top or the bottom of the page
         const part = terms.some((t) => t.k === 'F') && !createdSections.size;
+        if (u.newPlace === 0) unclearPlace ??= words(u.place ?? '').trim();
+        else if (part) newPlace = u.newPlace ?? newPlace;
+        else if (u.newPlace === 1) destination = 'first';
+        else if (u.newPlace === 'last') destination = 'last';
+        else ordinal = u.newPlace ?? ordinal;
         const at = placeOf(`${u.place ?? ''} ${u.text}`, u.lang ?? 'ja', part);
         if (at.unclear) unclearPlace ??= at.unclear;
         else if (at.place && destination && destination !== at.place) unclearPlace ??= plain.trim();
@@ -2296,6 +2306,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     positions,
     destination,
     ordinal,
+    newPlace,
     unclearPlace,
     numbers: [...new Set(numbers)],
     factor,
@@ -4582,7 +4593,7 @@ const WHOLE_PAGE = new RegExp(
 );
 
 /** Putting something somewhere. Said of a section that is there, it means the same as moving it */
-const LAY_VERB =
+export const LAY_VERB =
   /置[いきかくこ]|配置|持って[いきくこ]|並べ|놓[아으고지]|놔|배치|가져|두(?:고|어|세)|둬|\b(?:put|place|bring|position|shift|push|slide)\b/i;
 /** A clause that names a section, or that lays something somewhere, and says a place on the page */
 function goesToPlace(u: Unit, plain: string, named: boolean): boolean {
@@ -4641,6 +4652,11 @@ function dropSteps(units: Unit[]) {
   }
 }
 
+/** "…, and place it second": counts the place of what the clause before adds */
+const EN_PLACE_IT = new RegExp(
+  `\\b(?:place|put|position)\\s+(?:it|them)\\s+(?:last|${EN_ORDINAL})\\s*[.!]*\\s*$`,
+  'i',
+);
 /**
  * A unit that only says a place ("一番上に、…", "Below the hero, add …", "…, and at the bottom") belongs to the add or move clause
  * next to it
@@ -4649,12 +4665,18 @@ function joinPlaces(units: Unit[], lang: Lang): Unit[] {
   const out = units.map((u) => ({ ...u }));
   out.forEach((u, i) => {
     if (u.pol !== null || u.except || /\uE000[FSBRT]\d+\uE001/.test(u.text)) return;
+    const own = EN_PLACE_IT.exec(u.text);
     const at = placeOf(u.text, lang);
-    if (!at.place && !at.nth && !at.unclear && !/\uE000P\d+\uE001/.test(u.text)) return;
+    if (!own && !at.place && !at.nth && !at.unclear && !/\uE000P\d+\uE001/.test(u.text)) return;
     const before = out.slice(0, i).reverse().find(placesSomething);
     const after = out.slice(i + 1).find(placesSomething);
     const host = lang === 'en' ? (before ?? after) : (after ?? before);
-    if (host) host.place = `${host.place ?? ''} ${u.text}`;
+    if (!host) return;
+    if (own && ADD_VERB.test(words(host.predText ?? host.text))) {
+      const said = own[1]?.toLowerCase();
+      host.newPlace = said ? ORDINALS.en.indexOf(said) + 1 || parseInt(said, 10) || 0 : 'last';
+    }
+    host.place = `${host.place ?? ''} ${u.text}`;
   });
   return out;
 }

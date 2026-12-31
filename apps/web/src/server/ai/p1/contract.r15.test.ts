@@ -1334,3 +1334,135 @@ describe('The name of a section counts in its own clause, whatever another claus
       await accepts(site(l), t, ON_PAGE, [...hide(FAQ), added('text', WORDS[l].voice)], l);
   });
 });
+
+describe('"It" after a part that is added or changed is that part, not the section', () => {
+  const at = (d: Doc, i: number) => [withItem(d, i)];
+  const last = (d: Doc) => at(d, (props(d, FAQ).items as unknown[]).length);
+
+  it('a new item goes to the place that the next clause names', async () => {
+    const PLACES: [Loc, string, right: (d: Doc) => unknown[], wrong: (d: Doc) => unknown[]][] = [
+      ['ja', 'よくある質問に項目を1つ追加して、2番目に置いて', (d) => at(d, 1), last],
+      ['ja', 'よくある質問に項目を1つ追加して。2番目に置いて。', (d) => at(d, 1), last],
+      ['ja', 'よくある質問に項目を1つ追加して、一番上に置いて', (d) => at(d, 0), last],
+      ['ja', 'よくある質問に項目を1つ追加して、それを一番上に置いて', (d) => at(d, 0), last],
+      ['ja', 'よくある質問に項目を1つ追加して、一番下に置いて', last, (d) => at(d, 0)],
+      ['en', 'Add an item to the FAQ and put it in second place', (d) => at(d, 1), last],
+      ['en', 'Add an item to the FAQ and place it second', (d) => at(d, 1), last],
+      ['en', 'Add an item to the FAQ and place it first', (d) => at(d, 0), last],
+      ['en', 'Add an item to the FAQ and put it at the top', (d) => at(d, 0), last],
+      ['en', 'Add an item to the FAQ. Put it at the top.', (d) => at(d, 0), last],
+      ['en', 'Add an item to the FAQ and put it at the bottom', last, (d) => at(d, 0)],
+    ];
+    for (const [l, t, right, wrong] of PLACES)
+      for (const scope of [ON_PAGE, on(FAQ), null]) {
+        const d = site(l);
+        const index = sections(d).findIndex((x) => x.id === FAQ);
+        await accepts(d, t, scope, right(d), l);
+        await rejects(
+          d,
+          t,
+          scope,
+          [
+            ['another place', wrong(d)],
+            ['the section moves', [...right(d), moved(FAQ, index ? 0 : 1)]],
+          ],
+          l,
+        );
+      }
+  });
+
+  it('two new items stay together at the place', async () => {
+    const d = site('en');
+    const two = (i: number, j: number) => {
+      const items = [...(props(d, FAQ).items as unknown[])];
+      items.splice(i, 0, { id: 'itm_new0000001', question: 'Q', answer: 'A' });
+      items.splice(j, 0, { id: 'itm_new0000002', question: 'R', answer: 'B' });
+      return update(FAQ, { items });
+    };
+    const t = 'Add two items to the FAQ and put them at the top';
+    await accepts(d, t, ON_PAGE, [two(0, 1)], 'en');
+    await rejects(d, t, ON_PAGE, [['one at the end', [two(0, 3)]]], 'en');
+  });
+
+  it('a section that is added goes to the place, too', async () => {
+    const d = site('en');
+    for (const [t, index] of [
+      ['Add a text section and place it second', 1],
+      ['Add a text section and place it first', 0],
+      ['Add a text section and place it last', undefined],
+    ] as const) {
+      const right = { ...added('text', 'Hello'), index };
+      const wrong = { ...added('text', 'Hello'), index: index === undefined ? 0 : 3 };
+      await accepts(d, t, ON_PAGE, [right], 'en');
+      await rejects(d, t, ON_PAGE, [['another place', [wrong]]], 'en');
+    }
+  });
+
+  it('everything else about what was just added or changed is asked about', () => {
+    const TEXTS: [Loc, string[]][] = [
+      [
+        'ja',
+        [
+          'メインビジュアルにボタンを追加して、スマホでは隠して',
+          'メインビジュアルに画像を入れて、スマホでは非表示にして',
+          'よくある質問に項目を1つ追加して、スマホで隠して',
+          'よくある質問に項目を1つ追加して、削除して',
+          'よくある質問に項目を1つ追加して、一番上に移動して',
+          'よくある質問に項目を1つ追加して、スマホでは一番上に置いて',
+          'よくある質問に項目を1つ追加して、9番目に置いて',
+          'メインビジュアルの説明文を短くして、スマホでは隠して',
+          'よくある質問の部品を追加して、スマホで隠して',
+        ],
+      ],
+      [
+        'en',
+        [
+          'Add a button to the hero and hide it on mobile',
+          'Add a button to the hero. Hide it on mobile.',
+          'Put an image in the hero and hide it on mobile',
+          'Put an image in the hero and put it at the bottom',
+          'Add a button to the hero and place it second',
+          'Add an item to the FAQ and delete it',
+          'Add an item to the FAQ and move it to the top',
+          'Add an item to the FAQ and put it above the features',
+          'Add an item to the FAQ and place it tenth',
+          'Add an item to the FAQ and place it twentieth',
+          'Shorten the FAQ heading, add an item and hide it on mobile',
+          'Shorten the hero heading, add a FAQ section and hide it on mobile',
+          'Change the hero button and hide it on mobile',
+          'Add a text section and change its heading to "Hello"',
+        ],
+      ],
+      [
+        'ko',
+        [
+          '메인 비주얼에 버튼을 추가하고 모바일에서는 숨겨 주세요',
+          '메인 비주얼에 이미지를 넣고 모바일에서는 숨겨 주세요',
+          '자주 묻는 질문에 항목을 하나 추가하고 두 번째에 놓아 주세요',
+        ],
+      ],
+    ];
+    for (const [l, texts] of TEXTS)
+      for (const t of texts)
+        for (const scope of [ON_PAGE, on(/FAQ|よくある|자주/.test(t) ? FAQ : HERO), null])
+          expect(asked(decide(site(l), t, scope, l)), `${scope} ${t}`).toBe(true);
+  });
+
+  it('a section that is named, or called a section, still is the section', async () => {
+    for (const [l, t, ops] of [
+      ['ja', 'よくある質問に項目を1つ追加して、この部品をスマホで隠して', hide(FAQ, ['mobile'])],
+      [
+        'ja',
+        'よくある質問に項目を1つ追加して、よくある質問をスマホで隠して',
+        hide(FAQ, ['mobile']),
+      ],
+      ['en', 'Add an item to the FAQ, then hide the section on mobile', hide(FAQ, ['mobile'])],
+      ['en', 'Add an item to the FAQ and hide the FAQ on mobile', hide(FAQ, ['mobile'])],
+      ['en', 'Add an item to the FAQ and put the section at the top', [moved(FAQ, 0)]],
+      ['en', 'Hide the FAQ and put it at the top', [moved(FAQ, 0)]],
+    ] as const) {
+      const first = /^Hide/.test(t) ? hide(FAQ) : [withItem(site(l))];
+      await accepts(site(l), t, ON_PAGE, [...first, ...ops], l);
+    }
+  });
+});

@@ -135,6 +135,8 @@ export interface EditIntent {
   destination: Destination | null;
   /** The place counted from the top of the page, from 2 */
   ordinal: number | null;
+  /** The place that a clause of its own gives to what is added, counted from the top of its list */
+  newPlace: number | 'last' | null;
   /** The words of a place for what is added that can't be read as one place */
   unclearPlace: string | null;
   /** 変える節の数値・倍率・向き */
@@ -249,6 +251,7 @@ function intentOf(req: EditRequest): EditIntent {
     positions: req.positions,
     destination: req.destination,
     ordinal: req.ordinal,
+    newPlace: req.newPlace,
     unclearPlace: req.unclearPlace,
     numbers: req.numbers,
     factor: req.factor,
@@ -319,6 +322,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     positions: [],
     destination: null,
     ordinal: null,
+    newPlace: null,
     unclearPlace: null,
     numbers: [],
     factor: null,

@@ -11,6 +11,7 @@ import {
   familyDetail,
   FIELD_LABEL,
   hasName,
+  LAY_VERB,
   nameKey,
   norm,
   quoted,
@@ -102,6 +103,8 @@ export interface CreateSpec {
   count?: { min: number; max: number | null };
   /** 既存の要素の後ろにだけ足す（メニューの項目） */
   appendOnly?: boolean;
+  /** The index in the list where the new elements begin ("…に項目を追加して、2番目に置いて" is 1) */
+  at?: number;
   /** pages[]：足したページごとに、メニューの末尾に足した項目がちょうど 1 つ */
   nav?: boolean;
   /** navigation.items[]：足した項目は、足したページへのものだけ */
@@ -651,11 +654,15 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
   let lastPages: PageRef[] = [];
   let lastSections: SectionKind[] = [];
   let lastNames: OwnerName[] = [];
+  // What "it" can mean after the clauses before: a part they add or change, or the section they add
+  let said: 'part' | 'section' | null = null;
+  let placed: EditIntent | null = null;
   const names = (c: EditIntent) => [...c.ownerNames, ...c.targetNames];
   const everywhere = focusComponents(null, input.doc);
   const named = (name: string): OwnerName => ({ name, said: name, sure: true });
   const byName = intent.clauses.some((c) => names(c).some((o) => o.sure));
-  for (const c of intent.clauses) {
+  for (const [i, c] of intent.clauses.entries()) {
+    if (c === placed) continue;
     const ownPages = c.pageRefs.filter(locator);
     const pageRefs = ownPages.length ? ownPages : lastPages;
     // 部品を足す節（項目のない追加）の部品の種類は、足す部品の種類で、対象の名指しではない。ほかの節から引き継がず、
@@ -669,6 +676,13 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       (!c.modify.length ||
         c.references.some((x) => sectionsNamed(everywhere, named(x), input.doc).length));
     const nameless = !c.sectionTypes.length && !owned && !ownPages.length && !creating && !quotes;
+    // "Add a button to the hero and hide it on mobile": "it" is the button, not the hero. Only the place of a new element in its
+    // list can be kept (newPlaceOf)
+    const about =
+      nameless && actsOnly(c) && (said === 'section' || !SAID_SECTION.test(c.changeText));
+    const ofNew = said === 'section' && nameless && c.modify.length > 0 && OF_IT.test(c.changeText);
+    if (ofNew || (said && about))
+      return { reason: 'clause_unresolved', question: clauseQuestion()[loc] };
     // "…に項目を追加して、一番下に移動して": to move or remove something, it has to be named or selected
     if (
       byName &&
@@ -683,6 +697,11 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     const sectionTypes = inherits ? lastSections : c.sectionTypes;
     const taken = inherits && c.modify.some((f) => !SITE_FIELDS.includes(f)) ? lastNames : [];
     const adding = c.structure.includes('add');
+    const next = adding && !creating ? intent.clauses[i + 1] : undefined;
+    const newPlace = next && !ownersByName(next, input) ? newPlaceOf(next) : null;
+    if (newPlace) placed = next!;
+    if (adding || c.modify.length) said = creating ? 'section' : 'part';
+    else if (!nameless) said = null;
     if (ownPages.length) lastPages = pageRefs;
     if (ownPages.length || ((c.sectionTypes.length || owned) && !creating)) {
       lastSections = creating ? [] : sectionTypes;
@@ -698,6 +717,7 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       sectionTypes,
       ownerNames: taken.length && adding ? taken : c.ownerNames,
       targetNames: taken.length && !adding ? taken : c.targetNames,
+      newPlace: newPlace ?? c.newPlace,
       keep: intent.keep,
       keepWords: intent.keepWords,
       keepSections: intent.keepSections,
@@ -752,6 +772,26 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     parts.push(r.contract);
   }
   return mergeContracts(parts, loc);
+}
+
+/** The clause hides, shows, moves or removes something, and that is all it says */
+const actsOnly = (c: EditIntent) =>
+  !c.modify.length && c.structure.length > 0 && !c.structure.includes('add');
+/** "hide the section", "この部品を隠して": the section itself, not a part of it */
+const SAID_SECTION =
+  /(?<!\b(?:above|below|under|after|before|beneath|behind|beside|to|of|than|from|in|into|on)\s)\b(?:the|this|that)\s+(?:(?:whole|entire|same)\s+)?(?:section|block)\b|(?:部品|セクション|ブロック)\s*(?:ごと|全体)?\s*(?:[をはも]|だけ)|(?:섹션|블록)\s*(?:째|전체)?\s*[을은도만]/i;
+/** "Add a text section and change its heading": the heading of the section that isn't there yet */
+const OF_IT = /\b(?:its|their)\b|その|それ(?:の|ら)|(?:^|\s)그(?:것|\s)/i;
+/**
+ * "…, and put it in second place", "…して、一番上に置いて" after an addition: the place of what is new, in the list it goes to. "Move it" can also
+ * mean the section, so that is asked about
+ */
+function newPlaceOf(c: EditIntent): EditIntent['newPlace'] {
+  if (c.sectionTypes.length || c.pageRefs.length || c.references.length) return null;
+  if (!actsOnly(c) || !LAY_VERB.test(c.changeText) || SAID_SECTION.test(c.changeText)) return null;
+  if (c.structure.some((k) => k !== 'move') || c.devices.length || c.positions.length) return null;
+  if (c.unclearPlace) return null;
+  return c.destination === 'first' ? 1 : (c.destination ?? c.ordinal);
 }
 
 /** 合成した依頼の、もう満たしている移動の節を読む間だけ真（確かめずに、位置の決まりとして残す。同期の処理の中だけ） */
@@ -1003,6 +1043,8 @@ function createCount(c: CreateSpec | undefined): Range {
  */
 function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): CreateSpec | null {
   if (!!a?.navTargets !== !!b?.navTargets) return null;
+  // Two additions to one list: which of the new elements has the place can't be told
+  if (a?.at !== undefined || b?.at !== undefined) return null;
   const buckets = (c: CreateSpec | undefined): Record<string, Range> =>
     c?.byType ? { ...c.byType } : { [ANY_TYPE]: createCount(c) };
   const byType = buckets(a);
@@ -2706,8 +2748,13 @@ function placeKept(
   intent: EditIntent,
   got: { membership: Membership[]; presence: Presence[]; positions: PositionRule[] },
 ): boolean {
-  if (!intent.destination && !intent.ordinal && !intent.positions.length) return true;
   const lists = got.membership.filter((m) => m.mode === 'add');
+  if (intent.newPlace) {
+    const kept = (c?: CreateSpec) =>
+      intent.newPlace === 'last' ? c?.appendOnly : c?.at === Number(intent.newPlace) - 1;
+    if (!lists.length || !lists.every((m) => kept(m.create))) return false;
+  }
+  if (!intent.destination && !intent.ordinal && !intent.positions.length) return true;
   if (lists.length) {
     if (got.positions.some((r) => r.ids === null)) return true;
     return (
@@ -3533,7 +3580,14 @@ function collectionGrant(
             mode: 'add',
             create: {
               count: { min: intent.quantity.min, max: intent.quantity.max },
-              ...(opts.appendOnly || intent.destination === 'last' ? { appendOnly: true } : {}),
+              ...(opts.appendOnly || [intent.destination, intent.newPlace].includes('last')
+                ? { appendOnly: true }
+                : {}),
+              ...(typeof intent.newPlace === 'number' &&
+              !opts.appendOnly &&
+              intent.newPlace <= members.length + 1
+                ? { at: intent.newPlace - 1 }
+                : {}),
               ...(opts.navTargets ? { navTargets: opts.navTargets } : {}),
               // メニューの項目は行き先ごとの数（節を合わせても、行き先ごとの数を保つ。9 回目）
               ...(opts.navTargets?.length === 1
@@ -5339,6 +5393,7 @@ export function createText(c: CreateSpec | undefined): string {
         : '',
     c.count ? `足すのは${range(c.count)}` : '',
     c.appendOnly ? '末尾に足す' : '',
+    c.at !== undefined ? `足す場所は一覧の上から ${c.at + 1} 番目` : '',
     c.nav ? '足したページごとにメニューの末尾に項目を 1 つ' : '',
     c.navForAdded ? '足すメニューの項目は足したページへのものだけ' : '',
     c.navTargets ? `足すメニューの項目の行き先は ${c.navTargets.join('・')} だけ` : '',
@@ -5436,6 +5491,7 @@ function createOk(
     if (any && (wMax < any.min || (any.max !== null && wMin > any.max))) return false;
   }
   if (c.appendOnly && b.slice(0, a.length).join('\n') !== a.join('\n')) return false;
+  if (c.at !== undefined && !added.every((id, i) => b[c.at! + i] === id)) return false;
   const navBefore = new Set(before.navigation.items.map((n) => n.id));
   const newNav = after.navigation.items.filter((n) => !navBefore.has(n.id));
   const pagesBefore = new Set(before.pages.map((p) => p.id));

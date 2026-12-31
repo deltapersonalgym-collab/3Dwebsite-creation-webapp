@@ -1753,6 +1753,12 @@ const hidden = (id: string) => [
   laidOut(id, 'mobile', { hidden: true }),
   laidOut(id, 'desktop', { hidden: true }),
 ];
+const toTop = (sectionId: string) => ({
+  op: 'move_section',
+  pageId: HOME,
+  sectionId,
+  toIndex: 0,
+});
 const NEW_QUESTION = { id: 'itm_newfaq0001', question: '送料は？', answer: '確認中です' };
 /** The FAQ gets a new item, at the end or at an index */
 const withItem = (at?: number) => {
@@ -1812,12 +1818,6 @@ describe('Round 15: exceptions and bans next to a change of the whole page', () 
 
 describe('Round 15: two clauses about two sections', () => {
   const on = `page:${HOME}`;
-  const toTop = (sectionId: string) => ({
-    op: 'move_section',
-    pageId: HOME,
-    sectionId,
-    toIndex: 0,
-  });
   const layout = (d: SiteDocument, id: string) =>
     d.pages[0]!.sections.find((s) => s.id === id)!.layout ?? null;
   cases([
@@ -1905,4 +1905,35 @@ describe('Round 15: a section named by its heading, next to a clause that adds s
       delta: [P(FAQ, 'layout'), P(PEOPLE, 'props.heading')],
     },
   ]);
+});
+
+describe('Round 15: "it" after an addition', () => {
+  const on = `page:${HOME}`;
+  const items = `${P(FAQ, 'props.items')}[]`;
+  cases([
+    {
+      name: 'the new item is second, and the section stays where it is',
+      doc: longPage,
+      body: { instruction: 'よくある質問に項目を1つ追加して、2番目に置いて', scope: [on] },
+      wrong: out([withItem(), toTop(FAQ)], on),
+      right: out([withItem(1)], on),
+      delta: [items],
+    },
+    {
+      name: 'the new item is first, not last',
+      doc: longPage,
+      body: { instruction: 'Add an item to the FAQ and put it at the top', scope: [on] },
+      wrong: out([withItem()], on),
+      right: out([withItem(0)], on),
+      delta: [items],
+    },
+  ]);
+
+  it.each([
+    'メインビジュアルにボタンを追加して、スマホでは隠して',
+    'Add a button to the hero and hide it on mobile',
+    'Put an image in the hero and hide it on mobile',
+  ])('asks before anything is generated: %s', async (instruction) => {
+    await expectAsks({ instruction, scope: [on] }, longPage());
+  });
 });
