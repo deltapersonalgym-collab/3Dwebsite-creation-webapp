@@ -176,6 +176,8 @@ describe('a page with its 3D behind the text on one kind of screen', () => {
     expect(
       sets("[data-over='wide'] > :is(.site-stage__layer, .site-story__layer)", [PHONE]),
     ).toEqual(colors);
+    // And so it has beside the text on a wide screen, where its button lies on it
+    expect(sets('.site-stage[data-wide] > .site-stage__layer', [WIDE])).toEqual(colors);
   });
 
   it('looks on wide screens like one that has its 3D in that place everywhere', () => {

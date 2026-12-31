@@ -1251,8 +1251,9 @@ h1.site-heading {
   .site-stage[data-wide='after'] .site-scene__viewport {
     aspect-ratio: 21 / 9;
   }
-  /* The other way round: text over the 3D on wide screens only */
-  [data-over='wide'] {
+  /* The other way round: text over the 3D on wide screens only. What lies on the 3D itself always has its colors */
+  [data-over='wide'],
+  .site-stage[data-wide] > .site-stage__layer {
     --site-text: var(--over-text);
     --site-muted: var(--over-muted);
     --site-bg: var(--over-bg);
