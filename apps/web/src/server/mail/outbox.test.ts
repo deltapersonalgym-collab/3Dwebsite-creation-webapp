@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownDb } from '../../../test/db';
 import { createOwner, uniqueEmail } from '../../../test/factories';
 import { MailServer } from '../../../test/mail-server';
@@ -23,6 +23,7 @@ import {
 import { withSystem } from '../db/tenant';
 import { retryDelayMs } from '../jobs/queue';
 import { JobWorker } from '../jobs/worker';
+import { log } from '../log';
 import { requestPasswordReset, resendEmailVerification } from '../services/accounts';
 import { inviteMember } from '../services/members';
 import { createShare, requestShareCode } from '../services/shares';
@@ -34,7 +35,7 @@ import {
   smtpDriver,
   type MailMessage,
 } from './index';
-import { alertOnJobRetry } from '../ops/alerts';
+import { alertOnJobFailure, alertOnJobRetry } from '../ops/alerts';
 import { sendAgain, stuckMail, unsentMail } from './outbox';
 
 const { db, close } = await ownDb();
@@ -43,7 +44,10 @@ beforeEach(async () => {
   await db.delete(emailOutbox);
   await db.delete(jobs);
 });
-afterEach(() => setMailDriverForTests(null));
+afterEach(() => {
+  vi.restoreAllMocks();
+  setMailDriverForTests(null);
+});
 
 const HOUR = 3_600_000;
 const inHours = (n: number) => new Date(Date.now() + n * HOUR);
@@ -57,8 +61,12 @@ const itsJob = (id: string) =>
 const jobRow = async (id: string) => (await db.select().from(jobs).where(itsJob(id)))[0]!;
 
 /** The worker takes every mail that is due */
-async function work() {
-  const worker = new JobWorker({ db, handlers: [createEmailSendHandler()] });
+async function work(onJobFailed?: typeof alertOnJobFailure) {
+  const worker = new JobWorker({
+    db,
+    handlers: [createEmailSendHandler()],
+    onJobFailed: onJobFailed && ((job, failure) => onJobFailed(db, job, failure)),
+  });
   while (await worker.runOnce());
 }
 /** The time until the attempt with this number has passed */
@@ -171,6 +179,32 @@ describe('sending mail while the mail service is down', () => {
     await work();
     expect(await mailRow(id)).toMatchObject({ status: 'pending', refused: false });
     expect((await jobRow(id)).status).toBe('queued');
+  });
+
+  it('leaves no address in the log or in the alert, but says at which mail service it was', async () => {
+    const lines = [vi.spyOn(log, 'warn'), vi.spyOn(log, 'error')];
+    const failed = async (response: string) => {
+      const id = await queue({ to: 'nobody.at.all@example.test' });
+      server(refusal(response));
+      await work(alertOnJobFailure);
+      return { id, job: await jobRow(id) };
+    };
+    const tried = [
+      await failed('550 5.1.1 <nobody.at.all@example.test>: User unknown'),
+      await failed('450 4.2.1 <nobody.at.all@example.test>: Try again later'),
+      await failed('554 5.7.1 <nobody.at.all@example.test>: Relay access denied'),
+    ];
+    const [alert] = await db.select().from(jobs).where(eq(jobs.type, 'ops.alert'));
+    const written = [
+      ...lines.flatMap((l) => l.mock.calls.map((c) => JSON.stringify(c))),
+      String(alert!.payload.text),
+      ...tried.map(({ job }) => JSON.stringify(job.lastError)),
+    ];
+    expect(written).toHaveLength(8);
+    for (const text of written) expect(text).not.toContain('nobody.at.all');
+    expect(String(alert!.payload.text)).toContain('<n…@example.test>: User unknown');
+    // What the operator reads about one mail comes from the mail, which goes with it
+    expect((await mailRow(tried[0]!.id)).error).toContain('<nobody.at.all@example.test>');
   });
 
   it('does not hold up other work: whatever is due goes before mail', async () => {

@@ -4,7 +4,7 @@ import type { Database } from '../db/client';
 import { emailOutbox, formDeliveries, jobs } from '../db/schema';
 import { withSystem, type Tx } from '../db/tenant';
 import { recordAudit } from '../services/audit';
-import { isExpired, MAIL_ATTEMPTS, MAIL_JOB, wentOut } from './index';
+import { isExpired, MAIL_ATTEMPTS, MAIL_JOB, masked, wentOut } from './index';
 
 /** The operators hear of mail that has waited this long */
 export const STUCK_AFTER_MS = 15 * 60_000;
@@ -63,9 +63,6 @@ function stateOf(row: Row): MailState {
   if (row.refused) return 'refused';
   return row.code === 'mail_rejected' ? 'rejected' : 'failed';
 }
-
-/** Enough to find the mail that somebody asks about: `t…@example.co.jp` */
-const masked = (text: string) => text.replace(/([^\s<>"'(:,;@])[^\s<>"'(:,;@]*@/g, '$1…@');
 
 export interface UnsentMail {
   id: string;

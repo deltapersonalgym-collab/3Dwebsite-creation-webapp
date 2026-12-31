@@ -29,7 +29,7 @@ export interface MailDriver {
 export const logDriver: MailDriver = {
   simulated: true,
   async send(msg) {
-    log.info('mail (log driver, not sent)', { to: msg.to, subject: msg.subject });
+    log.info('mail (log driver, not sent)', { to: masked(msg.to), subject: msg.subject });
     log.debug('mail body', { text: msg.text });
   },
 };
@@ -82,6 +82,9 @@ export function getMailDriver(): MailDriver {
   }
   return driver;
 }
+
+/** The addresses in a text, but enough of them to find the mail that somebody asks about: `t…@example.co.jp` */
+export const masked = (text: string) => text.replace(/([^\s<>"'(:,;@])[^\s<>"'(:,;@]*@/g, '$1…@');
 
 export const MAIL_JOB = 'email.send';
 export const mailJobKey = (outboxId: string) => `email:${outboxId}`;
@@ -227,10 +230,12 @@ export const createEmailSendHandler = (opts: { withhold?: MailCheck } = {}): Job
       const refused = what === 'recipient';
       const rejected = what === 'mail' && job.attempts >= REFUSALS && (await takesOthers(db, job));
       await note({ error, refused, ...(refused || rejected ? { status: 'failed' as const } : {}) });
+      // The server repeats the address. What is thrown goes to the log, to the alert and into the table of the jobs
+      const failed = (code: string, again: boolean) => new JobError(masked(error), code, again);
       // Who goes on writing to addresses that do not exist is soon taken for a sender of spam
-      if (refused) throw new JobError(error, 'mail_refused', false);
-      if (rejected) throw new JobError(error, 'mail_rejected', false);
-      throw what ? new JobError(error, UNCLEAR, true) : err;
+      if (refused) throw failed('mail_refused', false);
+      if (rejected) throw failed('mail_rejected', false);
+      throw failed(what ? UNCLEAR : 'unexpected', true);
     }
     await note({
       status: 'sent',
