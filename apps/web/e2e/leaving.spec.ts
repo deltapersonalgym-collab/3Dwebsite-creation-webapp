@@ -1,3 +1,4 @@
+import type { SiteDocument } from '@mirai/site-schema';
 import { expect, test, type Page } from '@playwright/test';
 import { apiSignUp, ownAddress, SiteApi } from './helpers';
 import { Studio } from './studio';
@@ -226,6 +227,55 @@ test('a browser that cannot ask on Back still saves', async ({ page }) => {
   await page.goBack();
   await page.waitForURL('**/publish');
   await expect.poll(heading).toBe('打ちかけの見出し');
+});
+
+test('a translation stays with its language, and leaves the studio only saved or given up', async ({
+  page,
+}) => {
+  const { studio, site, publish } = await work(page, '訳を書く');
+  const { document } = await site.draft();
+  const key = `page:${document.pages[0]!.id}.title`;
+  const languages = await studio.open('言語');
+  for (const name of ['English', '한국어']) {
+    await languages.getByRole('button', { name: '言語を追加' }).click();
+    await page.getByRole('menuitem', { name }).click();
+  }
+  const item = languages.locator(`li.vx-tritem[data-key="${key}"]`);
+  const field = item.getByRole('textbox');
+  const choose = (lang: string) =>
+    languages.locator(`li[data-lang="${lang}"] button.vx-row`).click();
+  const english = async () => {
+    const { translations } = (await site.draft()).document as SiteDocument;
+    return translations?.en?.[key];
+  };
+
+  // Another language is chosen while the text is still being typed
+  await choose('en');
+  await field.fill('Our workshop');
+  await choose('ko');
+  await expect(field).toHaveValue('');
+  await expect.poll(english).toMatchObject({ v: 'Our workshop', s: 'approved' });
+
+  // Too long to be saved: the field says so, and nobody loses it by going elsewhere
+  await choose('en');
+  await languages.getByRole('checkbox', { name: 'すべての訳を表示' }).check();
+  await field.fill('x'.repeat(201));
+  await expect(item.getByRole('alert')).toHaveText(
+    '200文字までにしてください（今は201文字です）。',
+  );
+  await choose('ko');
+  await studio.closeSheets();
+  await publish();
+  await expect(question(page)).toContainText('訳が長すぎて保存できません');
+  await question(page).getByRole('button', { name: '編集に戻る' }).click();
+  await page.getByTestId('held-band').getByRole('button', { name: '訳を開く' }).click();
+  await expect(field).toHaveValue('x'.repeat(201));
+  await field.fill('The workshop');
+  await expect(item.getByRole('alert')).toHaveCount(0);
+  await studio.closeSheets();
+  await publish();
+  await page.waitForURL('**/publish');
+  expect(await english()).toMatchObject({ v: 'The workshop', s: 'approved' });
 });
 
 test('a tab that goes to the background saves what is being typed', async ({ page }) => {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { useT } from '@/i18n/client';
 import { useDoc, useStudio } from './context';
+import { heldBack, unsaved } from './held';
 
 /** Saving usually takes less. Only after that somebody has to know what they are waiting for. */
 const PATIENCE_MS = 1200;
@@ -47,7 +48,7 @@ export function Leave() {
   useEffect(() => {
     const hold = (go: () => void) => {
       finish();
-      if (!store.waiting) return false;
+      if (!unsaved(store)) return false;
       if (store.get().save === 'offline') store.retry();
       setWish({ go, refusals: store.refusals });
       return true;
@@ -85,7 +86,7 @@ export function Leave() {
     const look = () => {
       const now = store.get().save;
       if (now === 'saving') return;
-      if (now !== 'saved') return setAsked(true);
+      if (now !== 'saved' || heldBack(store).length) return setAsked(true);
       stay();
       // What the server refused was taken back, and a message says why. Then it is not time to go
       if (store.refusals === wish.refusals) wish.go();
@@ -99,16 +100,17 @@ export function Leave() {
     };
   }, [wish, store, stay]);
 
-  if (!wish || !asked || save === 'saved') return null;
+  const held = heldBack(store).length > 0;
+  if (!wish || !asked || (save === 'saved' && !held)) return null;
   return (
     <Dialog
-      title={t('canvas.leave.title', { count: store.waiting })}
+      title={t('canvas.leave.title', { count: unsaved(store) })}
       describedBy={why}
       onClose={stay}
     >
       <div className="adm-stack">
         <p id={why} className="adm-dialog__text">
-          {t(`canvas.leave.${save}`)}
+          {t(`canvas.leave.${held || save === 'saved' ? 'tooLong' : save}`)}
         </p>
         <div className="adm-actions">
           <button type="button" className="adm-btn adm-btn--primary" data-autofocus onClick={stay}>

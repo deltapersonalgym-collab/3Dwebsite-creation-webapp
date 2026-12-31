@@ -126,6 +126,8 @@ export const canvas = defineMessages({
       discardMine: '自分の変更を捨てる',
       overwrite: '自分の変更で上書き',
       keepBoth: '両方を残す',
+      tooLong: '長すぎて保存できない訳が{count}件あります。',
+      openTranslation: '訳を開く',
     },
     leave: {
       title: '{count}件の変更をまだ保存できていません',
@@ -135,6 +137,7 @@ export const canvas = defineMessages({
         'ログインの期限が切れました。編集に戻ってログインし直すと、残っている変更を保存できます。',
       conflict:
         'ほかの画面の変更が先に保存されました。編集に戻って、どちらを残すか選んでください。',
+      tooLong: '訳が長すぎて保存できません。編集に戻って短くしてください。',
       go: '保存せずに移動',
     },
     scene: '3D演出',
@@ -282,6 +285,9 @@ export const canvas = defineMessages({
       discardMine: 'Discard mine',
       overwrite: 'Overwrite with mine',
       keepBoth: 'Keep both',
+      tooLong:
+        '{count, plural, one {# translation is} other {# translations are}} too long to be saved.',
+      openTranslation: 'Open the translation',
     },
     leave: {
       title: '{count, plural, one {# change is} other {# changes are}} not saved yet',
@@ -291,6 +297,7 @@ export const canvas = defineMessages({
       signedOut:
         'You have been signed out. Go back to editing and sign in again to save what is left.',
       conflict: 'Another window saved first. Go back to editing and choose which changes to keep.',
+      tooLong: 'A translation is too long to be saved. Go back to editing and shorten it.',
       go: 'Leave without saving',
     },
     scene: '3D scene',
@@ -438,6 +445,8 @@ export const canvas = defineMessages({
       discardMine: '내 변경 버리기',
       overwrite: '내 변경으로 덮어쓰기',
       keepBoth: '둘 다 남기기',
+      tooLong: '너무 길어서 저장할 수 없는 번역이 {count}건 있습니다.',
+      openTranslation: '번역 열기',
     },
     leave: {
       title: '변경 {count}건이 아직 저장되지 않았습니다',
@@ -447,6 +456,7 @@ export const canvas = defineMessages({
         '로그인이 만료되었습니다. 편집으로 돌아가 다시 로그인하면 남은 변경을 저장할 수 있습니다.',
       conflict:
         '다른 창의 변경이 먼저 저장되었습니다. 편집으로 돌아가 무엇을 남길지 선택해 주세요.',
+      tooLong: '번역이 너무 길어서 저장할 수 없습니다. 편집으로 돌아가 줄여 주세요.',
       go: '저장하지 않고 이동',
     },
     scene: '3D 연출',

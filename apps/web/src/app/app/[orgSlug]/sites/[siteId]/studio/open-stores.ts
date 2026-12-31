@@ -1,4 +1,5 @@
 import type { DraftPayload } from '../studio-types';
+import { unsaved } from './held';
 import { EditorStore, type EditorApi } from './store';
 
 /**
@@ -34,6 +35,6 @@ function watch() {
   document.addEventListener('visibilitychange', again);
   // Until then closing the window would lose them, also when their studio is not open any more
   window.addEventListener('beforeunload', (e) => {
-    if ([...stores.values()].some((s) => s.waiting)) e.preventDefault();
+    if ([...stores.values()].some(unsaved)) e.preventDefault();
   });
 }

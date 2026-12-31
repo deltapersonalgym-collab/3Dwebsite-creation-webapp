@@ -32,6 +32,7 @@ import type { Stills } from '@/site-renderer/scene/stills';
 import type { DraftPayload, StudioExtension } from '../studio-types';
 import type { StudioBackend } from './backend';
 import { useAttention, useOwnWidth, type Attention, type Embedding } from './embed';
+import { unsaved } from './held';
 import { stillThere, type Device, type Selection } from './model';
 import { refusal } from './refusal';
 import type { ToolMode } from './scene/SceneTool';
@@ -331,7 +332,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     };
     const close = (e: BeforeUnloadEvent) => {
       finish();
-      const lost = store.waiting || backend.keeping?.get() === 'failed';
+      const lost = unsaved(store) || backend.keeping?.get() === 'failed';
       if (lost && !embedded) e.preventDefault();
     };
     document.addEventListener('visibilitychange', hide);

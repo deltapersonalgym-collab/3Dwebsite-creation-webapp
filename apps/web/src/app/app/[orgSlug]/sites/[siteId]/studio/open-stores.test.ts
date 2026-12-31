@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createStarterDocument, type EditOp } from '@mirai/site-schema';
+import {
+  applyOps,
+  createStarterDocument,
+  translationStates,
+  type EditOp,
+} from '@mirai/site-schema';
 import { ApiError } from '@/lib/api-client';
 import type { DraftPayload } from '../studio-types';
+import { placeOf, typeTranslation } from './held';
 import type { EditorApi } from './store';
 
 const document0 = createStarterDocument({ name: 'Test' });
@@ -82,6 +88,20 @@ describe('the editing state of a window', () => {
     online = true;
     a.retry();
     await settle();
+    expect(asks()).toBe(false);
+  });
+
+  it('asks as well while a text is too long to be saved', () => {
+    const { document } = applyOps(document0, [
+      { op: 'update_meta', changes: { languages: [{ lang: 'en', publish: false }] } },
+    ]);
+    const store = openStore('a', api, { ...draft, document });
+    const title = translationStates(document, 'en').find((x) => x.key === `page:${home.id}.title`)!;
+    typeTranslation(store, 'en', title, 'x'.repeat(201), undefined);
+    store.finish();
+    expect(store.waiting).toBe(0);
+    expect(asks()).toBe(true);
+    store.release(placeOf('en', title.key));
     expect(asks()).toBe(false);
   });
 

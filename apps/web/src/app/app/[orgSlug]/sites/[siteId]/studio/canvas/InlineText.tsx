@@ -99,7 +99,7 @@ export function InlineText({
   ref?: Ref<InlineTextApi>;
 }) {
   const t = useT();
-  const { preview, commit, pageId, lang } = useStudio();
+  const { preview, commit, say, pageId, lang } = useStudio();
   const { sectionId, path } = editing;
   const field = textFieldsOf(section).find((f) => f.path === path) as TextField;
   const box = useRef<HTMLDivElement>(null);
@@ -200,8 +200,12 @@ export function InlineText({
   const input = () => {
     const el = box.current!;
     // Letters beyond the limit are not taken, the caret stays where it is
-    if (textOf(el, field).length > field.max) {
-      if (!composing.current) document.execCommand('undo');
+    const { length } = textOf(el, field);
+    if (length > field.max) {
+      if (composing.current) return;
+      const reason = t('canvas.fault.tooLong', { max: field.max, length });
+      say({ tone: 'error', text: t('canvas.save.invalidBecause', { reason }) });
+      document.execCommand('undo');
       return;
     }
     clearTimeout(timer.current);

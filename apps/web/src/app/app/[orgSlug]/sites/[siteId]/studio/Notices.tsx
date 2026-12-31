@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 import { useDoc, useStudio, type Notice } from './context';
+import { heldBack } from './held';
 import { NATIVE } from './TopBar';
 
 /** What just happened, where the canvas does not show it. */
@@ -179,6 +180,30 @@ export function Bands() {
       <Band tone="select" testId="proposal-banner" text={t('canvas.view.suggestion')}>
         <button type="button" className="vx-btn" onClick={() => s.setSuggestion(null)}>
           {t('canvas.view.suggestionBack')}
+        </button>
+      </Band>
+    );
+  // A text says itself what is wrong with it while its field is on the screen
+  const [lost, ...more] = heldBack(store).filter(
+    (x) => s.panel !== 'languages' || x.lang !== s.lang,
+  );
+  if (lost)
+    return (
+      <Band
+        alert
+        tone="warn"
+        testId="held-band"
+        text={t('canvas.band.tooLong', { count: 1 + more.length })}
+      >
+        <button
+          type="button"
+          className="vx-btn"
+          onClick={() => {
+            s.setLang(lost.lang);
+            s.openPanel('languages');
+          }}
+        >
+          {t('canvas.band.openTranslation')}
         </button>
       </Band>
     );

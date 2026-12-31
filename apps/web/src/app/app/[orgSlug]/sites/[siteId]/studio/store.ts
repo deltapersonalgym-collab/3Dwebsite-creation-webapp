@@ -147,6 +147,11 @@ export class EditorStore {
   private emit: (event: EditorEvent) => void = () => {};
   /** Counts the changes that were taken back because the server refused them. */
   refusals = 0;
+  /**
+   * Texts the document does not take as they are, with the reason (held.ts). They stay here while
+   * their field is not on the screen, until they fit or somebody gives them up.
+   */
+  readonly held = new Map<string, { text: string; error: unknown }>();
 
   constructor(
     private readonly api: EditorApi,
@@ -298,6 +303,12 @@ export class EditorStore {
     clearTimeout(b.timer);
     this.burst = null;
     this.commit(b.ops, b.summary);
+  }
+
+  /** Gives up a text that is held back. */
+  release(place: string): void {
+    this.held.delete(place);
+    this.publish();
   }
 
   /** Drops a running burst (Escape). */
@@ -930,6 +941,7 @@ export class EditorStore {
 
   /** Gives up what the server does not have. The person was asked before. */
   discard(): void {
+    this.held.clear();
     this.begin({ document: this.confirmed.doc, revision: this.confirmed.head });
   }
 }
