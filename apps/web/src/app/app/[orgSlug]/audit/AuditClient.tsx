@@ -191,7 +191,12 @@ export function AuditClient(props: {
         <Field label={t('org.audit.to')}>
           <input type="date" value={filters.to} onChange={(e) => set('to', e.target.value)} />
         </Field>
-        <a className="adm-btn" href={`${base}/csv?${query(filters)}`} data-testid="audit-csv">
+        <a
+          className="adm-btn"
+          href={`${base}/csv?${query(filters)}`}
+          download
+          data-testid="audit-csv"
+        >
           {t('org.audit.csv')}
         </a>
       </form>
