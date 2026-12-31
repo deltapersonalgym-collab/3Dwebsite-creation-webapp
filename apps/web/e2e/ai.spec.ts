@@ -156,13 +156,17 @@ test('文章だけで初稿を作り、製品の回転だけを半分にして�
     expect((await draft()).revision.id).toBe(before.revision.id);
   });
 
-  await test.step('確認質問：対象が分からない依頼は質問し、回答で再依頼できる', async () => {
+  await test.step('確認質問：対象が分からない依頼は質問し、依頼を直して再依頼できる', async () => {
     await ask(page, 'いい感じにして');
     await expect(panel.getByTestId('ai-status')).toHaveText('確認待ち');
     await expect(panel.getByText('AIから確認があります')).toBeVisible();
-    await panel.getByLabel('回答').fill('製品ページの回転を半分の速さにしてください');
-    await panel.getByRole('button', { name: '回答して再依頼' }).click();
-    await waitResult(panel, '【確認への回答】製品ページの回転を半分の速さにしてください');
+    // 依頼は欄に戻っている。直した全体を送り、前の依頼は付かない
+    const field = panel.getByLabel('依頼を直す');
+    await expect(field).toHaveValue('いい感じにして');
+    await field.fill('製品ページの回転を半分の速さにしてください');
+    await panel.getByRole('button', { name: 'もう一度依頼する' }).click();
+    await waitResult(panel, '製品ページの回転を半分の速さにしてください');
+    await expect(panel.getByTestId('ai-instruction')).not.toContainText('いい感じにして');
     await expect(panel.getByTestId('ai-status')).toHaveText('完了');
     expect((await product()).scene!.motion.rotateSpeed).toBe(speed / 2);
   });

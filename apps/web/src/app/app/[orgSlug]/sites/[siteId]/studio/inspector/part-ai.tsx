@@ -208,6 +208,13 @@ export function PartAi({ name, target }: { name: string; target: string }) {
     // What could not be sent goes back into the field, unless something new stands there
     if (!(await send(s.selection, target, instruction))) setText((now) => now || instruction);
   };
+  // So does a request with a question about it, to be corrected and sent again
+  const unread = mine && request.run?.status === 'needs_input' ? request.run : null;
+  const [returned, setReturned] = useState<string | null>(null);
+  if (unread && unread.id !== returned) {
+    setReturned(unread.id);
+    setText((now) => now || unread.instruction);
+  }
   // The AI sees neither pictures nor the library, so there is nothing to ask about a picture
   const sel = s.selection;
   const picture = sel?.kind === 'element' && IMAGE_PATH.test(sel.path);

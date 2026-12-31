@@ -115,6 +115,9 @@ export const AiRunInput = z
     message: '翻訳では訳す先の言語を指定してください',
   });
 
+/** Tells the model which part of a brief answers its questions. It is not shown to anyone */
+const ANSWER_MARK = '【確認への回答】';
+
 /** 画面・APIへ返す形（内部の job_id などは含めない） */
 export type AiRunView = ReturnType<typeof toView>;
 
@@ -124,7 +127,7 @@ function toView(run: AiRun) {
     siteId: run.siteId,
     kind: run.kind,
     status: run.status,
-    instruction: run.instruction,
+    instruction: run.instruction.replaceAll(ANSWER_MARK, ''),
     scope: run.scope,
     parentRunId: run.parentRunId,
     requestedRevisionId: run.requestedRevisionId,
@@ -604,7 +607,9 @@ export async function requestAiRun(
       scope = input.scope === undefined ? parent.scope : scope;
       if (parent.status === 'needs_input') {
         if (!instruction) throw badRequest('確認への回答を入力してください');
-        instruction = `${parent.instruction}\n\n【確認への回答】${instruction}`;
+        // A first draft needs both the brief and the answer. An edit comes back as the whole request, corrected: behind the
+        // old one, the words that had to be asked about would be read again and lead to the same question
+        if (kind === 'draft') instruction = `${parent.instruction}\n\n${ANSWER_MARK}${instruction}`;
       } else {
         instruction = instruction || parent.instruction;
       }

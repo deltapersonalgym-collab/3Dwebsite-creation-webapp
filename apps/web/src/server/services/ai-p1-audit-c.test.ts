@@ -1963,3 +1963,95 @@ describe('Round 15: a section that is put on the page', () => {
     },
   );
 });
+
+describe('Round 15: a question is answered with the corrected request', () => {
+  const on = `page:${HOME}`;
+  /** Asks, then sends the request again the way the question asks for, as the studio does: only what the person wrote */
+  async function correct(first: Body, instruction: string, replies: unknown[]) {
+    const asked = await edit(first);
+    expect(asked.status).toBe('needs_input');
+    requests.length = 0;
+    scripted = [...replies];
+    const d = await getDraft(owner.ctx, siteId);
+    const { run } = await requestAiRun(owner.ctx, siteId, {
+      parentRunId: asked.id,
+      instruction,
+      requestId: rid(),
+      baseRevisionId: d.revision.id,
+    });
+    await runJobs('ai.run');
+    return { asked, run: await getAiRun(owner.ctx, siteId, run.id) };
+  }
+
+  it.each([
+    {
+      locale: 'en' as Loc,
+      ask: 'Shorten the text',
+      again: 'Shorten the body of the "私たちについて" section',
+      op: update(TEXT, { body: '短い本文' }),
+      delta: [P(TEXT, 'props.body')],
+    },
+    {
+      locale: 'ja' as Loc,
+      ask: '部品を一番上に移動して',
+      again: 'よくある質問の部品を一番上に移動して',
+      op: toTop(FAQ),
+      delta: [`pages[${HOME}].sections[]`],
+    },
+    {
+      locale: 'ko' as Loc,
+      ask: '제목을 파란색으로 바꿔 주세요',
+      again: '메인 비주얼의 제목을 짧게 해 주세요',
+      op: update(HERO, { heading: '光' }),
+      delta: [P(HERO, 'props.heading')],
+    },
+  ])(
+    '$locale: "$again" is applied, with the area and the languages of before',
+    async ({ locale, ask, again, op, delta }) => {
+      await site(longPage());
+      const was = await snapshot();
+      const { asked, run } = await correct(
+        { instruction: ask, scope: [on], responseLocale: locale, contentLocale: 'ja' },
+        again,
+        [out([op], on)],
+      );
+      expect({ status: run.status, error: run.error }).toEqual({
+        status: 'succeeded',
+        error: null,
+      });
+      expect(run).toMatchObject({
+        instruction: again,
+        parentRunId: asked.id,
+        kind: 'edit',
+        mode: 'apply',
+        scope: [on],
+        responseLocale: locale,
+        contentLocale: 'ja',
+      });
+      expect(requests).toHaveLength(1);
+      expect((await result(was, run.id, 'apply')).delta).toEqual(delta);
+    },
+  );
+
+  it('the words that had to be asked about are not read again', async () => {
+    await site(longPage());
+    const { run } = await correct(
+      { instruction: 'Move a section to the top', scope: [on], responseLocale: 'en' },
+      'Move the FAQ to the top',
+      [out([toTop(FAQ)], on)],
+    );
+    expect(run.status).toBe('succeeded');
+    expect(JSON.stringify(requests)).not.toContain('Move a section');
+  });
+
+  it('a first draft keeps the brief and the answer, and shows no mark of ours', async () => {
+    await site();
+    const draft = { kind: 'draft' as const, instruction: '照明器具の会社のサイト' };
+    scripted = [{ status: 'needs_input', questions: ['どんな行動をしてほしいですか？'] }];
+    const { asked, run } = await correct(draft, '資料請求です', []);
+    expect(asked.questions).toHaveLength(1);
+    const saved = (await runRow(run.id)).instruction;
+    expect(saved).toBe('照明器具の会社のサイト\n\n【確認への回答】資料請求です');
+    expect(run.instruction).toBe('照明器具の会社のサイト\n\n資料請求です');
+  });
+});
