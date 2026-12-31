@@ -2208,6 +2208,101 @@ describe('questions can be answered the way they ask for it', () => {
       en: ['Add a URL to the product page', 'Change the page URL of the product page to "r1"'],
     },
     {
+      reason: 'clause_binding_unresolved',
+      ja: [
+        'メニューにトップへの項目を追加して。メニューに製品ページへの項目を追加して。',
+        'メニューに製品ページへの項目を追加して',
+      ],
+      ko: [
+        '메뉴에 홈페이지로 가는 항목을 추가해 주세요. 메뉴에 제품 페이지로 가는 항목을 추가해 주세요.',
+        '메뉴에 제품 페이지로 가는 항목을 추가해 주세요',
+      ],
+    },
+    {
+      reason: 'device_conflict',
+      ja: ['スマホで特長を一番上に移動して、スマホは変えないで', 'PCで特長を一番上に移動して'],
+    },
+    {
+      reason: 'exclusive_broad_conflict',
+      ja: ['見出しだけ変えて、それ以外も全部変えてください', 'メインビジュアルの見出しだけ変えて'],
+      en: [
+        'Only change the heading, and change everything else too',
+        'Only change the heading of the hero',
+      ],
+      ko: ['제목만 바꾸고 다른 것도 전부 바꿔 주세요', '전부 바꿔 주세요'],
+    },
+    {
+      reason: 'exclusive_conflict',
+      ja: [
+        '見出しだけ変えて、ボタンの文言も「見る」にして',
+        'メインビジュアルの見出しを変えて、ボタンの文言を「見る」にして',
+      ],
+      ko: [
+        '제목만 "새로운 빛"으로 바꾸고 나머지 항목도 모두 바꿔 주세요',
+        '메인 비주얼의 제목만 "새로운 빛"으로 바꿔 주세요',
+      ],
+    },
+    {
+      reason: 'link_target_not_found',
+      ja: [
+        'メインビジュアルにフォームへのボタンを追加して',
+        'メインビジュアルに製品ページへのボタンを追加して',
+      ],
+      en: ['Add a button linking to the contact form', 'Add a button linking to the contact page'],
+    },
+    {
+      reason: 'op_conflict',
+      ko: ['올바른 순서로 삭제해 주세요', '자주 묻는 질문 섹션을 삭제해 주세요'],
+    },
+    {
+      reason: 'prohibition_conflict',
+      scope: on(TEXT),
+      ja: [
+        'トップの本文の部品を削除して。部品は削除しないで。',
+        '「私たちについて」の部品を削除して。',
+      ],
+      en: [
+        'Add a FAQ section to the homepage and do not add any sections',
+        'Add a FAQ section to the homepage',
+      ],
+    },
+    {
+      reason: 'protect_conflict',
+      scope: on(FEAT),
+      ja: ['特長は削除しないで、スマホで隠して', '特長をスマホで隠して'],
+      en: ["Don't delete the features, hide them on mobile", 'Hide the features on mobile'],
+    },
+    {
+      reason: 'protect_unrecognized',
+      ja: ['ページを作り直さないで。明るくして', '見出しは変えないで。全体を明るくして'],
+      en: [
+        "Don't make any sections darker. Make the page calmer.",
+        "Don't change the headings. Rewrite everything.",
+      ],
+    },
+    {
+      reason: 'too_many_buttons',
+      ja: ['ボタンを2つ追加して', 'ボタンを1つ追加して'],
+      en: ['Add two buttons', 'Add one button'],
+      ko: ['버튼을 2개 추가해 주세요', '버튼을 1개 추가해 주세요'],
+    },
+    {
+      reason: 'unresolved_restricted',
+      ja: ['見出しを変えずに短くして', '見出しを変えずに、小見出しを短くして'],
+      en: ["Don't make the heading bigger. Make the page calmer.", 'Shorten the heading'],
+    },
+    {
+      reason: 'value_conflict',
+      ja: [
+        '製品ページの3Dの回転を半分にして。製品ページの3Dの回転の速さを2にして。',
+        '製品ページの3Dの回転を半分にして。',
+      ],
+      en: [
+        'Halve the 3D rotation on the product page and set the 3D rotation speed on the product page to 2',
+        'Halve the 3D rotation on the product page',
+      ],
+    },
+    {
       reason: 'allowed_paths_mismatch',
       scope: on(FAQ),
       allowed: ['props'],
