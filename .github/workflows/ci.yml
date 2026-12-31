@@ -116,11 +116,13 @@ jobs:
       # Firefox draws 3D only on a screen, so it gets a pretended one
       - name: E2E
         run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a -s "-screen 0 1600x1200x24"' || '' }} pnpm test:e2e --shard=${{ matrix.part }}/3
+      # Also when a test only passed the second time: the report shows the page at the moment of the failure
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
           name: playwright-report-${{ matrix.browser }}-${{ matrix.part }}
           path: apps/web/playwright-report
+          if-no-files-found: ignore
           retention-days: 7
 
   # The tests again, the way Neon runs the app: through PgBouncer in transaction mode, as voxigon_app,
