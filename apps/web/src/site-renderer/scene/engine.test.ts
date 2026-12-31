@@ -1,6 +1,7 @@
-import { createScene } from '@mirai/site-schema';
+import { createScene, newId, type SceneObject } from '@mirai/site-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEngine } from './engine';
+import { assetKey } from './assets';
+import { createEngine, type EngineSettings } from './engine';
 
 // The engine with a graphics context that can be taken away. What it draws is not looked at here
 const drawn = vi.hoisted(() => ({ frames: 0 }));
@@ -39,7 +40,7 @@ vi.mock('three', async (original) => {
 });
 
 /** A scene that turns by itself. `take` and `give` are what the browser does. */
-function start() {
+function start(more: Partial<EngineSettings> = {}) {
   let canvas!: EventTarget;
   const host = {
     clientWidth: 300,
@@ -58,10 +59,13 @@ function start() {
       motion: true,
       colors: { primary: '#334455', surface: '#ffffff', text: '#111111' },
       modelUrl: null,
+      ...more,
     },
     {
       onReady: () => heard.push(['ready', drawn.frames]),
       onLost: () => heard.push(['lost', drawn.frames]),
+      onMissing: () => heard.push(['missing', drawn.frames]),
+      onModelError: () => heard.push(['broken', drawn.frames]),
     },
   );
   const event = (name: string) => () => canvas.dispatchEvent(new Event(name, { cancelable: true }));
@@ -162,5 +166,95 @@ describe('a graphics context that the browser takes away', () => {
     it.engine.setVisible(true);
     expect(await it.frames()).toBeGreaterThan(5);
     it.engine.dispose();
+  });
+});
+
+/*
+ * The line is bad, the server has moved on, or the page is being left. Every browser reports what nobody has caught as
+ * an error of the page, and Safari also while it leaves one.
+ */
+describe('a file of the 3D that does not arrive', () => {
+  const unhandled: unknown[] = [];
+  const hear = (reason: unknown) => void unhandled.push(reason);
+  const lose = (...files: string[]) =>
+    files.forEach((file) =>
+      vi.doMock(file, () => {
+        throw new TypeError('Importing a module script failed.');
+      }),
+    );
+  beforeEach(() => {
+    unhandled.length = 0;
+    process.on('unhandledRejection', hear);
+  });
+  afterEach(() => {
+    process.off('unhandledRejection', hear);
+    for (const file of ['./catalog', './catalog/pictures', './placeholder']) vi.doUnmock(file);
+  });
+  /** What it says until there is a picture. */
+  const said = async (more: Partial<EngineSettings>) => {
+    const it = start(more);
+    await vi.waitFor(() => expect(it.said()).toContain('ready'), { timeout: 10_000 });
+    await vi.advanceTimersByTimeAsync(200);
+    it.engine.dispose();
+    return it.said();
+  };
+
+  const image = { assetId: 'photo' };
+  const frame: SceneObject = {
+    id: newId('object'),
+    source: { kind: 'catalog', key: 'frame' },
+    image,
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+  };
+  const framed = {
+    scene: { ...createScene('product_turntable', '額'), objects: [frame] },
+    assets: { [assetKey(image)]: '/photo.webp' },
+  };
+  /** A picture whose loading ends as `end`. An error is told as an event. */
+  const pictures = (end: 'load' | 'error') => {
+    class Picture extends EventTarget {
+      width = 4;
+      height = 3;
+      set src(_: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event(end)));
+      }
+    }
+    vi.stubGlobal('document', {
+      documentElement: { dataset: {} },
+      createElementNS: () => new Picture(),
+      createElement: () => ({ getContext: () => null }),
+    });
+  };
+
+  it('may be a picture', async () => {
+    pictures('load');
+    expect(await said(framed)).toEqual(['ready']);
+    pictures('error');
+    expect(await said(framed)).toEqual(['missing', 'ready']);
+    expect(unhandled).toEqual([]);
+  });
+
+  it('may be the one that draws something in the place of a picture', async () => {
+    pictures('error');
+    lose('./catalog/pictures');
+    expect(new Set(await said(framed))).toEqual(new Set(['missing', 'ready']));
+    expect(unhandled).toEqual([]);
+  });
+
+  it('may be the one with the objects, also with that for the stand of an exhibition', async () => {
+    pictures('load');
+    lose('./catalog');
+    expect(await said(framed)).toEqual(['missing', 'ready']);
+    const exhibition = createScene('spatial_exhibit', '展示');
+    expect(await said({ scene: exhibition })).toEqual(['missing', 'ready']);
+    expect(unhandled).toEqual([]);
+  });
+
+  it('is told when nothing is left to show', async () => {
+    lose('./placeholder');
+    expect(await said({})).toEqual(['broken', 'missing', 'ready']);
+    expect(unhandled).toEqual([]);
   });
 });

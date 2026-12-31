@@ -874,8 +874,13 @@ export function createEngine(
     if (node.picture === key) return;
     node.picture = key;
     const still = async () => {
-      const { defaultPicture } = await import('./catalog/pictures');
-      return defaultPicture(catalogKey, settings.colors);
+      try {
+        const { defaultPicture } = await import('./catalog/pictures');
+        return defaultPicture(catalogKey, settings.colors);
+      } catch {
+        callbacks.onMissing?.();
+        return null;
+      }
     };
     const texture = url
       ? await loader.picture(url).catch(() => {
@@ -951,14 +956,12 @@ export function createEngine(
     } catch (err) {
       if (!current()) return;
       usingModel = false;
-      const { placeholder } = await import('./placeholder');
+      // That may be the very file that did not arrive
+      const shapes = await import('./placeholder').catch(() => null);
       if (!current()) return;
-      main.show(
-        normalize(placeholder(settings.scene.preset, settings.colors.primary, quality())),
-        source,
-        null,
-        false,
-      );
+      const { preset } = settings.scene;
+      const shape = shapes?.placeholder(preset, settings.colors.primary, quality());
+      main.show(shape ? normalize(shape) : null, source, null, false);
       callbacks.onModelError?.(err);
       callbacks.onMissing?.();
     } finally {
@@ -1052,6 +1055,8 @@ export function createEngine(
       node.root.scale.set(0.74, 0.8 / 0.42, 0.74);
       node.root.position.y = -1;
       scene3.add(node.root);
+    } catch {
+      callbacks.onMissing?.();
     } finally {
       done();
     }
