@@ -11,8 +11,10 @@ import type { MailText } from './templates';
 /** What every mail can use */
 interface Common {
   org: string;
-  /** The "Plan & billing" page of the organization */
+  /** The "Plan & billing" page of the organization. For a stopped owner: the page with our address */
   url: string;
+  /** The operator has stopped the account of this owner, who cannot open anything behind the login */
+  stopped: boolean;
   date: (d: Date | null) => string;
   yen: (n: number) => string;
   /** The product has AI here. Without it nothing speaks of it */
@@ -23,6 +25,18 @@ type Draft = { subject: string; lines: Lines };
 type Write<P> = Record<UiLocale, (m: Common & P) => Draft>;
 
 const define = <P>(w: Write<P>) => w;
+
+/** What a stopped owner can do about a payment, and about the data. Both end with the page that has our address */
+const ASK_PAYMENT: Record<UiLocale, string> = {
+  ja: 'アカウントを停止しているため、支払い方法は画面から更新できません。契約を続けるときも終えるときも、次のページにある連絡先へ知らせてください：',
+  en: 'Your account is suspended, so you cannot update the payment method yourself. To continue or end the contract, write to us at the address on this page: ',
+  ko: '계정이 정지되어 결제 수단을 직접 업데이트할 수 없습니다. 계약을 계속하거나 끝내려면 다음 페이지에 있는 연락처로 알려 주세요: ',
+};
+const ASK_DATA: Record<UiLocale, string> = {
+  ja: 'アカウントを停止しているため、データの書き出しと申し込みは画面からできません。必要なデータがあるときは、それまでに次のページにある連絡先へ知らせてください：',
+  en: 'Your account is suspended, so you cannot export the data or subscribe again yourself. If you need any of the data, write to us before then at the address on this page: ',
+  ko: '계정이 정지되어 데이터를 직접 내보내거나 다시 신청할 수 없습니다. 필요한 데이터가 있으면 그 전에 다음 페이지에 있는 연락처로 알려 주세요: ',
+};
 
 export const BILLING_MAILS = {
   'billing.subscribed': define<{ plan: string; restarted: boolean; renewsAt: Date | null }>({
@@ -217,30 +231,33 @@ export const BILLING_MAILS = {
       subject: 'お支払いができませんでした',
       lines: [
         `「${m.org}」のご請求のお支払いができませんでした。`,
-        `${m.date(m.until)}までに支払い方法を更新してください。それまでは今まで通り利用できます。`,
-        '更新すると、最新のご請求を新しい支払い方法ですぐに支払います。',
-        `期限を過ぎると、公開中のサイトの表示は続けたまま、公開・${m.ai ? 'AI・' : ''}サイト等の追加を止めます。`,
-        `支払い方法の更新：${m.url}`,
+        !m.stopped &&
+          `${m.date(m.until)}までに支払い方法を更新してください。それまでは今まで通り利用できます。`,
+        !m.stopped && '更新すると、最新のご請求を新しい支払い方法ですぐに支払います。',
+        `${m.stopped ? `${m.date(m.until)}の` : ''}期限を過ぎると、公開中のサイトの表示は続けたまま、公開・${m.ai ? 'AI・' : ''}サイト等の追加を止めます。`,
+        `${m.stopped ? ASK_PAYMENT.ja : '支払い方法の更新：'}${m.url}`,
       ],
     }),
     en: (m) => ({
       subject: 'Your payment did not go through',
       lines: [
         `The payment for “${m.org}” did not go through.`,
-        `Update your payment method by ${m.date(m.until)}. Until then everything keeps working.`,
-        'The latest invoice is then charged to the new payment method right away.',
-        `After that date ${m.ai ? 'publishing, AI' : 'publishing'} and adding sites or members are paused. Published sites stay online.`,
-        `Update the payment method: ${m.url}`,
+        !m.stopped &&
+          `Update your payment method by ${m.date(m.until)}. Until then everything keeps working.`,
+        !m.stopped && 'The latest invoice is then charged to the new payment method right away.',
+        `After ${m.stopped ? m.date(m.until) : 'that date'} ${m.ai ? 'publishing, AI' : 'publishing'} and adding sites or members are paused. Published sites stay online.`,
+        `${m.stopped ? ASK_PAYMENT.en : 'Update the payment method: '}${m.url}`,
       ],
     }),
     ko: (m) => ({
       subject: '결제가 되지 않았습니다',
       lines: [
         `“${m.org}”의 청구 금액이 결제되지 않았습니다.`,
-        `${m.date(m.until)}까지 결제 수단을 업데이트해 주세요. 그때까지는 지금처럼 사용할 수 있습니다.`,
-        '업데이트하면 최신 청구 금액이 새 결제 수단으로 바로 결제됩니다.',
-        `기한이 지나면 공개 중인 사이트의 표시는 유지하고 공개·${m.ai ? 'AI·' : ''}사이트 등의 추가를 중지합니다.`,
-        `결제 수단 업데이트: ${m.url}`,
+        !m.stopped &&
+          `${m.date(m.until)}까지 결제 수단을 업데이트해 주세요. 그때까지는 지금처럼 사용할 수 있습니다.`,
+        !m.stopped && '업데이트하면 최신 청구 금액이 새 결제 수단으로 바로 결제됩니다.',
+        `${m.stopped ? `${m.date(m.until)} ` : ''}기한이 지나면 공개 중인 사이트의 표시는 유지하고 공개·${m.ai ? 'AI·' : ''}사이트 등의 추가를 중지합니다.`,
+        `${m.stopped ? ASK_PAYMENT.ko : '결제 수단 업데이트: '}${m.url}`,
       ],
     }),
   }),
@@ -289,34 +306,46 @@ export const BILLING_MAILS = {
     ja: (m) => ({
       subject: '契約が終了しました',
       lines: [
-        `「${m.org}」の契約が終了しました。公開サイトの表示を止め、管理画面は閲覧のみになりました。`,
+        m.stopped
+          ? `「${m.org}」の契約が終了し、公開サイトの表示を止めました。`
+          : `「${m.org}」の契約が終了しました。公開サイトの表示を止め、管理画面は閲覧のみになりました。`,
         m.over && `利用量がFreeの上限を超えていたため、Freeプランに移れませんでした：${m.over}`,
         `データ（サイト・フォームの受信・素材）は${m.date(m.purgeAfter)}まで保持し、その後に削除します。`,
-        m.inquiry
-          ? `今の利用量は、申し込めるプランの上限を超えています。続けて使うには、Enterpriseについてご相談ください：${m.inquiry}`
-          : `それまでに、今の利用量が収まるプランを申し込むと、そのまま再開できます：${m.url}`,
+        m.stopped
+          ? `${ASK_DATA.ja}${m.url}`
+          : m.inquiry
+            ? `今の利用量は、申し込めるプランの上限を超えています。続けて使うには、Enterpriseについてご相談ください：${m.inquiry}`
+            : `それまでに、今の利用量が収まるプランを申し込むと、そのまま再開できます：${m.url}`,
       ],
     }),
     en: (m) => ({
       subject: 'Your contract has ended',
       lines: [
-        `The contract of “${m.org}” has ended. Published sites are offline and the dashboard is read-only.`,
+        m.stopped
+          ? `The contract of “${m.org}” has ended, and its published sites are offline.`
+          : `The contract of “${m.org}” has ended. Published sites are offline and the dashboard is read-only.`,
         m.over && `The move to the Free plan was not possible because of your usage: ${m.over}`,
         `Your data (sites, form submissions, assets) is kept until ${m.date(m.purgeAfter)} and then deleted.`,
-        m.inquiry
-          ? `Your current usage exceeds every plan you can subscribe to. To continue, ask us about Enterprise: ${m.inquiry}`
-          : `Subscribe before then to a plan that covers your current usage, and everything continues as it was: ${m.url}`,
+        m.stopped
+          ? `${ASK_DATA.en}${m.url}`
+          : m.inquiry
+            ? `Your current usage exceeds every plan you can subscribe to. To continue, ask us about Enterprise: ${m.inquiry}`
+            : `Subscribe before then to a plan that covers your current usage, and everything continues as it was: ${m.url}`,
       ],
     }),
     ko: (m) => ({
       subject: '계약이 종료되었습니다',
       lines: [
-        `“${m.org}”의 계약이 종료되었습니다. 공개 사이트의 표시를 중지했고 관리 화면은 보기만 가능합니다.`,
+        m.stopped
+          ? `“${m.org}”의 계약이 종료되어 공개 사이트의 표시를 중지했습니다.`
+          : `“${m.org}”의 계약이 종료되었습니다. 공개 사이트의 표시를 중지했고 관리 화면은 보기만 가능합니다.`,
         m.over && `이용량이 Free 한도를 넘어 Free 요금제로 옮기지 못했습니다: ${m.over}`,
         `데이터(사이트·폼 접수 내용·소재)는 ${m.date(m.purgeAfter)}까지 보관한 뒤 삭제합니다.`,
-        m.inquiry
-          ? `현재 이용량이 신청할 수 있는 요금제의 한도를 모두 넘습니다. 계속 사용하려면 Enterprise에 대해 상담해 주세요: ${m.inquiry}`
-          : `그 전에 현재 이용량에 맞는 요금제를 신청하면 그대로 이어서 사용할 수 있습니다: ${m.url}`,
+        m.stopped
+          ? `${ASK_DATA.ko}${m.url}`
+          : m.inquiry
+            ? `현재 이용량이 신청할 수 있는 요금제의 한도를 모두 넘습니다. 계속 사용하려면 Enterprise에 대해 상담해 주세요: ${m.inquiry}`
+            : `그 전에 현재 이용량에 맞는 요금제를 신청하면 그대로 이어서 사용할 수 있습니다: ${m.url}`,
       ],
     }),
   }),
@@ -383,27 +412,36 @@ export const BILLING_MAILS = {
       subject: `公開・${m.ai ? 'AI・' : ''}追加を停止しました`,
       lines: [
         `「${m.org}」のお支払いが確認できないため、公開・${m.ai ? 'AI・' : ''}サイト等の追加を停止しました。`,
-        '公開中のサイトの表示と、下書きの編集は続けられます。',
-        '支払い方法を更新すると、最新のご請求を新しい支払い方法で支払い、確認でき次第すぐに再開します。',
-        `支払い方法の更新：${m.url}`,
+        m.stopped
+          ? '公開中のサイトの表示は続けます。'
+          : '公開中のサイトの表示と、下書きの編集は続けられます。',
+        !m.stopped &&
+          '支払い方法を更新すると、最新のご請求を新しい支払い方法で支払い、確認でき次第すぐに再開します。',
+        `${m.stopped ? ASK_PAYMENT.ja : '支払い方法の更新：'}${m.url}`,
       ],
     }),
     en: (m) => ({
       subject: `${m.ai ? 'Publishing, AI' : 'Publishing'} and additions are paused`,
       lines: [
         `The payment for “${m.org}” is still open, so ${m.ai ? 'publishing, AI' : 'publishing'} and additions are paused.`,
-        'Published sites stay online and you can keep editing drafts.',
-        'When you update your payment method, the latest invoice is charged to it, and everything resumes as soon as the payment goes through.',
-        `Update the payment method: ${m.url}`,
+        m.stopped
+          ? 'Published sites stay online.'
+          : 'Published sites stay online and you can keep editing drafts.',
+        !m.stopped &&
+          'When you update your payment method, the latest invoice is charged to it, and everything resumes as soon as the payment goes through.',
+        `${m.stopped ? ASK_PAYMENT.en : 'Update the payment method: '}${m.url}`,
       ],
     }),
     ko: (m) => ({
       subject: `공개·${m.ai ? 'AI·' : ''}추가를 중지했습니다`,
       lines: [
         `“${m.org}”의 결제를 확인하지 못해 공개·${m.ai ? 'AI·' : ''}사이트 등의 추가를 중지했습니다.`,
-        '공개 중인 사이트의 표시와 초안 편집은 계속할 수 있습니다.',
-        '결제 수단을 업데이트하면 최신 청구 금액이 새 결제 수단으로 결제되고, 결제가 확인되면 바로 다시 사용할 수 있습니다.',
-        `결제 수단 업데이트: ${m.url}`,
+        m.stopped
+          ? '공개 중인 사이트는 계속 표시됩니다.'
+          : '공개 중인 사이트의 표시와 초안 편집은 계속할 수 있습니다.',
+        !m.stopped &&
+          '결제 수단을 업데이트하면 최신 청구 금액이 새 결제 수단으로 결제되고, 결제가 확인되면 바로 다시 사용할 수 있습니다.',
+        `${m.stopped ? ASK_PAYMENT.ko : '결제 수단 업데이트: '}${m.url}`,
       ],
     }),
   }),
@@ -413,27 +451,33 @@ export const BILLING_MAILS = {
       subject: 'データの削除まであと7日です',
       lines: [
         `「${m.org}」は契約が終了しています。${m.date(m.purgeAfter)}にサイト・フォームの受信・素材を削除します。`,
-        m.inquiry
-          ? `必要なデータは期限までに書き出してください。続けて使うには、Enterpriseについてご相談ください：${m.inquiry}`
-          : `必要なデータは期限までに書き出すか、今の利用量が収まるプランを申し込んでください：${m.url}`,
+        m.stopped
+          ? `${ASK_DATA.ja}${m.url}`
+          : m.inquiry
+            ? `必要なデータは期限までに書き出してください。続けて使うには、Enterpriseについてご相談ください：${m.inquiry}`
+            : `必要なデータは期限までに書き出すか、今の利用量が収まるプランを申し込んでください：${m.url}`,
       ],
     }),
     en: (m) => ({
       subject: 'Your data will be deleted in 7 days',
       lines: [
         `The contract of “${m.org}” has ended. Its sites, form submissions and assets will be deleted on ${m.date(m.purgeAfter)}.`,
-        m.inquiry
-          ? `Export what you need before then. To continue, ask us about Enterprise: ${m.inquiry}`
-          : `Export what you need before then, or subscribe to a plan that covers your current usage: ${m.url}`,
+        m.stopped
+          ? `${ASK_DATA.en}${m.url}`
+          : m.inquiry
+            ? `Export what you need before then. To continue, ask us about Enterprise: ${m.inquiry}`
+            : `Export what you need before then, or subscribe to a plan that covers your current usage: ${m.url}`,
       ],
     }),
     ko: (m) => ({
       subject: '7일 후 데이터가 삭제됩니다',
       lines: [
         `“${m.org}”의 계약은 종료되었습니다. ${m.date(m.purgeAfter)}에 사이트·폼 접수 내용·소재를 삭제합니다.`,
-        m.inquiry
-          ? `필요한 데이터는 그 전에 내보내 주세요. 계속 사용하려면 Enterprise에 대해 상담해 주세요: ${m.inquiry}`
-          : `필요한 데이터는 그 전에 내보내거나 현재 이용량에 맞는 요금제를 신청해 주세요: ${m.url}`,
+        m.stopped
+          ? `${ASK_DATA.ko}${m.url}`
+          : m.inquiry
+            ? `필요한 데이터는 그 전에 내보내 주세요. 계속 사용하려면 Enterprise에 대해 상담해 주세요: ${m.inquiry}`
+            : `필요한 데이터는 그 전에 내보내거나 현재 이용량에 맞는 요금제를 신청해 주세요: ${m.url}`,
       ],
     }),
   }),
@@ -444,7 +488,9 @@ export const BILLING_MAILS = {
       lines: [
         `「${m.org}」は契約の終了から保持期間（${m.days}日）が過ぎたため、${m.date(m.at)}にサイト・フォームの受信・素材を削除しました。`,
         `削除したもの：サイト${m.sites}件、素材${m.assets}件`,
-        '請求書と契約の記録は「契約・請求」から引き続き確認できます。',
+        m.stopped
+          ? `請求書や契約の記録が必要なときは、次のページにある連絡先へ知らせてください：${m.url}`
+          : '請求書と契約の記録は「契約・請求」から引き続き確認できます。',
       ],
     }),
     en: (m) => ({
@@ -452,7 +498,9 @@ export const BILLING_MAILS = {
       lines: [
         `The contract of “${m.org}” ended and the retention period of ${m.days} days has passed. Its sites, form submissions and assets were deleted on ${m.date(m.at)}.`,
         `Deleted: sites ${m.sites}, assets ${m.assets}`,
-        'Invoices and contract records stay available in Plan & billing.',
+        m.stopped
+          ? `If you need an invoice or a record of the contract, write to us at the address on this page: ${m.url}`
+          : 'Invoices and contract records stay available in Plan & billing.',
       ],
     }),
     ko: (m) => ({
@@ -460,13 +508,27 @@ export const BILLING_MAILS = {
       lines: [
         `“${m.org}”의 계약이 종료된 뒤 보관 기간(${m.days}일)이 지나 ${m.date(m.at)}에 사이트·폼 접수 내용·소재를 삭제했습니다.`,
         `삭제한 항목: 사이트 ${m.sites}개, 소재 ${m.assets}개`,
-        '청구서와 계약 기록은 “요금제·결제”에서 계속 확인할 수 있습니다.',
+        m.stopped
+          ? `청구서나 계약 기록이 필요하면 다음 페이지에 있는 연락처로 알려 주세요: ${m.url}`
+          : '청구서와 계약 기록은 “요금제·결제”에서 계속 확인할 수 있습니다.',
       ],
     }),
   }),
 };
 
 export type BillingMailKind = keyof typeof BILLING_MAILS;
+
+/**
+ * Money that is asked for, and data that is going to be deleted: owners hear of this even if the operator has stopped
+ * their account. The other mails are about what they did themselves.
+ */
+export const EVEN_IF_STOPPED: ReadonlySet<BillingMailKind> = new Set<BillingMailKind>([
+  'billing.payment_failed',
+  'billing.restricted',
+  'billing.contract_ended',
+  'billing.purge_reminder',
+  'billing.purged',
+]);
 export type BillingMailFacts<K extends BillingMailKind> = Omit<
   Parameters<(typeof BILLING_MAILS)[K]['ja']>[0],
   keyof Common
@@ -476,7 +538,7 @@ export type BillingMailFacts<K extends BillingMailKind> = Omit<
 export function billingMail<K extends BillingMailKind>(
   kind: K,
   locale: UiLocale,
-  to: { name: string; org: string; url: string },
+  to: { name: string; org: string; url: string; stopped?: boolean },
   facts: BillingMailFacts<K>,
 ): MailText {
   const intl = INTL_LOCALE[locale];
@@ -487,6 +549,7 @@ export function billingMail<K extends BillingMailKind>(
     ...facts,
     org: to.org,
     url: to.url,
+    stopped: to.stopped ?? false,
     date: (d) => (d ? longDate(d, intl) : '—'),
     yen: (n) => (locale === 'ja' ? `${n.toLocaleString(intl)}円` : `¥${n.toLocaleString(intl)}`),
     ai: hasAi(),

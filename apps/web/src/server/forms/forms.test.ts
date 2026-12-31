@@ -13,6 +13,7 @@ import {
   emailOutbox,
   formDeliveries,
   type Job,
+  jobs,
   formSubmissions,
   notificationAddresses,
   siteFormSettings,
@@ -21,8 +22,9 @@ import {
   users,
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
+import { allHandlers } from '../jobs/handlers';
 import { JobWorker } from '../jobs/worker';
-import { emailSendHandler, setMailDriverForTests } from '../mail';
+import { createEmailSendHandler, setMailDriverForTests } from '../mail';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import type { OrgContext } from '../services/context';
@@ -55,6 +57,7 @@ import {
 import { createPublishHandler } from '../services/publish-build';
 import { getInsights } from '../services/insights';
 import { applyEdit, createSite, getDraft, updateSite } from '../services/sites';
+import { disableAccount, enableAccount } from '../services/suspension';
 import {
   addressLink,
   answerAddress,
@@ -62,7 +65,12 @@ import {
   ASKS_PER_DAY,
   openAddress,
 } from './addresses';
-import { createFormDeliverHandler, DOCUMENT_TOKEN, webhookSignature } from './deliver';
+import {
+  createFormDeliverHandler,
+  DOCUMENT_TOKEN,
+  webhookSignature,
+  type DocumentToken,
+} from './deliver';
 import { formPage } from './submit';
 import { isPrivateAddress, webhookUrlProblem } from './webhook';
 
@@ -447,6 +455,14 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     expect(dl.headers.get('content-type')).toBe('application/pdf');
     expect(dl.headers.get('content-disposition')).toContain('attachment');
     expect(Buffer.from(await dl.arrayBuffer()).equals(PDF)).toBe(true);
+    // The mail is not sent any more once its link has run out
+    const [mailJob] = await db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.idempotencyKey, `email:${docMail!.id}`));
+    expect(Date.parse(String(mailJob!.payload.until))).toBe(
+      verifyToken<DocumentToken>(DOCUMENT_TOKEN, link![1]!)!.e * 1000,
+    );
 
     // 一覧：配送ごとの状態
     const list = await listSubmissions(owner.ctx, siteId);
@@ -599,7 +615,7 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     const outboxIds = (await deliveries()).map((d) => d.outboxId!);
     expect(outboxIds).toHaveLength(2);
     const sendJob = (outboxId: string, attempts: number) =>
-      emailSendHandler.run({
+      createEmailSendHandler().run({
         db,
         job: {
           id: randomUUID(),
@@ -629,17 +645,32 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
         });
       },
     });
+    const outboxOf = async (channel: string) =>
+      (await deliveries()).find((d) => d.channel === channel)!.outboxId!;
+    const [notify, document] = [await outboxOf('notify_email'), await outboxOf('document_email')];
     try {
-      for (const id of outboxIds) {
-        await expect(sendJob(id, 1)).rejects.toThrow('ECONNREFUSED');
-        // 途中の失敗は理由を残して送信待ちのまま（ジョブが送り直す）
-        expect(await outbox(id)).toMatchObject({
-          status: 'pending',
-          error: expect.stringContaining('ECONNREFUSED'),
-        });
-        await expect(sendJob(id, 5)).rejects.toThrow('ECONNREFUSED');
-        expect((await outbox(id)).status).toBe('failed');
-      }
+      await expect(sendJob(notify, 1)).rejects.toThrow('ECONNREFUSED');
+      // 途中の失敗は理由を残して送信待ちのまま（ジョブが送り直す）
+      expect(await outbox(notify)).toMatchObject({
+        status: 'pending',
+        error: expect.stringContaining('ECONNREFUSED'),
+      });
+      // It waits: neither arrived nor failed, and nobody has to send it again
+      const [waiting] = (
+        await listSubmissions(owner.ctx, siteId)
+      ).submissions[0]!.deliveries.filter((d) => d.channel === 'notify_email');
+      expect(waiting).toMatchObject({
+        mail: { status: 'pending', simulated: false, problem: null },
+        canRetry: false,
+      });
+      await expect(retryDelivery(owner.ctx, siteId, waiting!.id)).rejects.toMatchObject({
+        status: 409,
+      });
+      await expect(sendJob(notify, 5)).rejects.toThrow('ECONNREFUSED');
+      expect((await outbox(notify)).status).toBe('failed');
+      // An address that does not exist is not tried again
+      await expect(sendJob(document, 1)).rejects.toThrow('ECONNREFUSED');
+      expect((await outbox(document)).status).toBe('failed');
     } finally {
       setMailDriverForTests(null);
     }
@@ -1137,6 +1168,23 @@ describe('addresses that are told about messages', () => {
       .filter((d) => d.channel === 'notify_email')
       .map((d) => [d.status, d.lastError?.code ?? null]);
 
+  /** The mail job as the worker has it. Returns what became of the job, and who got something */
+  async function runMail(outboxId: string) {
+    const [job] = await db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.idempotencyKey, `email:${outboxId}`));
+    const mailJob = allHandlers().find((h) => h.type === 'email.send')!;
+    const sent: string[] = [];
+    setMailDriverForTests({ simulated: false, send: async (mail) => void sent.push(mail.to) });
+    try {
+      const signal = new AbortController().signal;
+      return { result: await mailJob.run({ db, job: { ...job!, attempts: 2 }, signal }), sent };
+    } finally {
+      setMailDriverForTests(null);
+    }
+  }
+
   it('get nothing until their owners agree, and then what was kept back', async () => {
     const email = uniqueEmail('desk');
     const added = await add(email);
@@ -1282,6 +1330,39 @@ describe('addresses that are told about messages', () => {
     expect(await mailsTo(email, 'form_notify')).toHaveLength(1);
   });
 
+  it('of a member whose account is stopped wait, and get everything once the stop is lifted', async () => {
+    const colleague = await createOwner(db, { email: uniqueEmail('stopped') });
+    const email = colleague.user.email;
+    await inviteMember(owner.ctx, { email, role: 'editor' });
+    const [invitation] = await mailsTo(email, 'invitation');
+    await acceptInvitation(db, colleague.user.id, tokenFrom(invitation!.bodyText));
+    expect(await add(email)).toMatchObject({ state: 'member' });
+
+    // One mail is waiting for the mail service when the stop comes, the other message comes in during the stop
+    await submit(visitor(335));
+    await runJobs(['form.deliver']);
+    const [first] = await deliveries();
+    const byOperator = { db, user: null };
+    await disableAccount(byOperator, email, 'Phishing');
+    await runMail(first!.outboxId!);
+    await submit(visitor(336));
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['paused', 'address_waiting'],
+      ['paused', 'address_waiting'],
+    ]);
+
+    await enableAccount(byOperator, email);
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['sent', null],
+      ['sent', null],
+    ]);
+    const texts = (await mailsTo(email, 'form_notify')).map((m) => m.bodyText).join();
+    expect(texts).toContain('visitor335@example.com');
+    expect(texts).toContain('visitor336@example.com');
+  });
+
   it('of members count from the moment in which they are confirmed', async () => {
     const fresh = await createOwner(db, { email: uniqueEmail('fresh'), verified: false });
     const email = fresh.user.email;
@@ -1374,6 +1455,83 @@ describe('addresses that are told about messages', () => {
     expect(await openAddress(db, tokenOf(kept.id))).toMatchObject({ receives: true });
     await removeRecipient(owner.ctx, site.id, kept.id);
     expect(await openAddress(db, tokenOf(kept.id))).toBeNull();
+  });
+
+  describe('while a mail to them waits for the mail service', () => {
+    /** One message, whose mail is waiting */
+    async function waitingFor(emails: string[], n: number) {
+      await configure({ emails });
+      await submit(visitor(n));
+      await runJobs(['form.deliver']);
+      const [delivery] = await deliveries();
+      expect(delivery).toMatchObject({ status: 'sent', outboxId: expect.any(String) });
+      return delivery!;
+    }
+    const kept = async (outboxId: string) =>
+      (await db.select().from(emailOutbox).where(eq(emailOutbox.id, outboxId))).length;
+
+    it('get it if nothing has changed', async () => {
+      const email = uniqueEmail('desk');
+      const { outboxId } = await waitingFor([email], 350);
+      expect((await runMail(outboxId!)).sent).toEqual([email]);
+      expect(await statuses()).toEqual([['sent', null]]);
+    });
+
+    it('do not get it if the site no longer uses them', async () => {
+      const email = uniqueEmail('desk');
+      const { outboxId } = await waitingFor([email], 351);
+      await updateFormSettings(owner.ctx, siteId, { notifyEmails: [] });
+      expect(await runMail(outboxId!)).toEqual({ result: { held: 'address_removed' }, sent: [] });
+      expect(await statuses()).toEqual([['skipped', 'address_removed']]);
+      // It holds what the visitor wrote
+      expect(await kept(outboxId!)).toBe(0);
+      const [shown] = (await listSubmissions(owner.ctx, siteId)).submissions[0]!.deliveries;
+      expect(shown).toMatchObject({ status: 'skipped', sentAt: null, mail: null, canRetry: false });
+    });
+
+    it('do not get it if their owners have said no', async () => {
+      const email = uniqueEmail('desk');
+      const { outboxId } = await waitingFor([email], 352);
+      const { recipients } = await getFormSettings(owner.ctx, siteId);
+      await answerAddress(db, tokenOf(recipients[0]!.id), false, 'ja');
+      expect(await runMail(outboxId!)).toEqual({ result: { held: 'address_declined' }, sent: [] });
+      expect(await statuses()).toEqual([['skipped', 'address_declined']]);
+    });
+
+    it('get it later if they belonged to a member who left, and only if they agree', async () => {
+      const colleague = await createOwner(db, { email: uniqueEmail('leaver') });
+      const email = colleague.user.email;
+      await inviteMember(owner.ctx, { email, role: 'editor' });
+      const [invitation] = await mailsTo(email, 'invitation');
+      await acceptInvitation(db, colleague.user.id, tokenFrom(invitation!.bodyText));
+      const { outboxId } = await waitingFor([email], 353);
+      await removeMember(owner.ctx, colleague.user.id);
+      expect(await runMail(outboxId!)).toEqual({ result: { held: 'address_waiting' }, sent: [] });
+      expect(await statuses()).toEqual([['paused', 'address_waiting']]);
+
+      const { recipients } = await getFormSettings(owner.ctx, siteId);
+      await answerAddress(db, tokenOf(recipients[0]!.id), true, 'ja');
+      await runJobs(['form.deliver']);
+      const [again] = await deliveries();
+      expect(again!.outboxId).not.toBe(outboxId);
+      expect((await runMail(again!.outboxId!)).sent).toEqual([email]);
+    });
+
+    it('do not get a message that has been deleted with its site, nor does the visitor', async () => {
+      const email = uniqueEmail('desk');
+      await configure({ emails: [email], document: await uploadPdf() });
+      await submit(visitor(354));
+      await runJobs(['form.deliver']);
+      const ids = (await deliveries()).map((d) => d.outboxId!);
+      expect(ids).toHaveLength(2);
+      await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.delete(formDeliveries).where(eq(formDeliveries.siteId, siteId)),
+      );
+      for (const id of ids) {
+        expect(await runMail(id)).toEqual({ result: { held: 'replaced' }, sent: [] });
+        expect(await kept(id)).toBe(0);
+      }
+    });
   });
 
   it('belong to one organization: a link does not reach those of another one', async () => {

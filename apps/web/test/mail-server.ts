@@ -1,13 +1,16 @@
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 
-/** A mail server that keeps what it was told; it does not offer STARTTLS. It accepts everything, or refuses every login */
+/**
+ * A mail server that keeps what it was told; it does not offer STARTTLS. It accepts everything, or refuses every login,
+ * or mails with a certain text
+ */
 export class MailServer {
   readonly commands: string[] = [];
   readonly messages: string[] = [];
   private readonly sockets = new Set<Socket>();
   private readonly server: Server;
 
-  constructor(options: { refuseLogin?: boolean } = {}) {
+  constructor(options: { refuseLogin?: boolean; refuseText?: RegExp } = {}) {
     this.server = createServer((socket) => {
       this.sockets.add(socket);
       socket.on('close', () => this.sockets.delete(socket));
@@ -21,9 +24,14 @@ export class MailServer {
           if (inData) {
             const end = text.indexOf('\r\n.\r\n');
             if (end < 0) return;
-            this.messages.push(text.slice(0, end));
+            const message = text.slice(0, end);
             text = text.slice(end + 5);
             inData = false;
+            if (options.refuseText?.test(message)) {
+              socket.write('554 5.7.1 Message rejected as spam\r\n');
+              continue;
+            }
+            this.messages.push(message);
             socket.write('250 stored\r\n');
             continue;
           }

@@ -53,10 +53,23 @@ export default async function PublishPage({
   const entitlements = await inOrg(ctx, (tx) => loadEntitlements(tx, ctx.orgId));
   return (
     <main className="adm-main">
-      <SiteHead t={t} dt={dt} orgSlug={orgSlug} site={site} lead={t('publish.page.lead')} />
+      <SiteHead
+        t={t}
+        dt={dt}
+        orgSlug={orgSlug}
+        site={site}
+        lead={t(site.suspendedAt ? 'publish.stopped.lead' : 'publish.page.lead')}
+      />
       <PublishClient
         orgId={my.org.id}
+        orgSlug={orgSlug}
         siteId={siteId}
+        stopped={
+          site.suspendedAt && {
+            at: site.suspendedAt.toISOString(),
+            reason: site.suspendedReason ?? '',
+          }
+        }
         canPublish={can(my.role, 'site.publish')}
         canEdit={can(my.role, 'site.edit')}
         canApprove={can(my.role, 'site.approve')}

@@ -29,6 +29,14 @@ export const publish = defineMessages({
       draftAhead: '版{draft}。未公開の変更があります。公開するまで公開ページには反映されません。',
       badgeLabel: 'バッジ',
       delivered: '公開 #{number}を配信しました',
+      stopped: '運営者が{when}に停止しました',
+      stoppedUrl: '{url}（停止中は開けません）',
+    },
+    /** The operator has stopped the site */
+    stopped: {
+      lead: '運営者がこのサイトの公開を停止しています。ページも、共有した下書きも開けません。編集とデータの書き出しは、これまでどおりできます。',
+      title: '停止の理由',
+      next: '内容を直したとき、または理由に心当たりがないときは、{support}から知らせてください。内容を確かめて、問題がなければ停止を解除します。',
     },
     restoreReview: {
       title: '過去の公開版へ戻す承認',
@@ -252,6 +260,7 @@ export const publish = defineMessages({
         active: '有効',
         revoked: '取り消し済み',
         expired: '期限切れ',
+        stopped: '停止中',
       },
       latestDraft: '最新の下書き',
       until: '{when}まで',
@@ -343,6 +352,7 @@ export const publish = defineMessages({
       aborted: '中断されました',
       approval_outdated:
         '承認の後に素材が差し替えられたため、公開しませんでした。もう一度承認を依頼してください',
+      site_suspended: '運営者がこのサイトの公開を停止したため、公開しませんでした',
     },
     /** ドメインの確認・証明書の発行の問題（コードごと。英語・韓国語の画面用） */
     domainError: {
@@ -428,6 +438,13 @@ export const publish = defineMessages({
         'Version {draft}, with changes that are not live yet. Visitors will not see them until you publish.',
       badgeLabel: 'Badge',
       delivered: 'Publish #{number} is now live',
+      stopped: 'Taken offline by the operator on {when}',
+      stoppedUrl: '{url} (does not open while the site is offline)',
+    },
+    stopped: {
+      lead: 'The operator has taken this site offline. Neither its pages nor shared drafts can be opened. You can still edit the site and export your data.',
+      title: 'Why it is offline',
+      next: 'Once the problem is fixed, or if you think we made a mistake, write to us on the {support} page. We will check the site and make it available again if everything is in order.',
     },
     restoreReview: {
       title: 'Approval to restore a previous version',
@@ -656,6 +673,7 @@ export const publish = defineMessages({
         active: 'Active',
         revoked: 'Revoked',
         expired: 'Expired',
+        stopped: 'Stopped',
       },
       latestDraft: 'Latest draft',
       until: 'until {when}',
@@ -750,6 +768,7 @@ export const publish = defineMessages({
       aborted: 'Publishing was interrupted.',
       approval_outdated:
         'Not published because an asset was replaced after approval. Request approval again.',
+      site_suspended: 'Not published because the operator has taken this site offline.',
     },
     domainError: {
       dns_error: 'The DNS lookup failed. Please try again later.',
@@ -836,6 +855,13 @@ export const publish = defineMessages({
         '버전 {draft}. 아직 공개하지 않은 변경이 있습니다. 공개하기 전까지는 공개 페이지에 반영되지 않습니다.',
       badgeLabel: '배지',
       delivered: '공개 #{number}을(를) 배포했습니다',
+      stopped: '운영자가 {when}에 중지했습니다',
+      stoppedUrl: '{url}(중지된 동안에는 열 수 없습니다)',
+    },
+    stopped: {
+      lead: '운영자가 이 사이트의 공개를 중지했습니다. 페이지도, 공유한 초안도 열 수 없습니다. 편집과 데이터 내보내기는 그대로 할 수 있습니다.',
+      title: '중지 사유',
+      next: '문제를 고쳤거나 착오라고 생각되면 {support} 화면에서 알려 주세요. 확인한 뒤 문제가 없으면 공개 중지를 해제합니다.',
     },
     restoreReview: {
       title: '이전 공개 버전으로 되돌리는 승인',
@@ -1060,6 +1086,7 @@ export const publish = defineMessages({
         active: '유효',
         revoked: '취소됨',
         expired: '만료됨',
+        stopped: '중지됨',
       },
       latestDraft: '최신 초안',
       until: '{when}까지',
@@ -1153,6 +1180,7 @@ export const publish = defineMessages({
         '공개 파일 생성에 실패했습니다. 현재 공개 중인 버전은 바뀌지 않았습니다.',
       aborted: '중단되었습니다.',
       approval_outdated: '승인 후 소재가 교체되어 공개하지 않았습니다. 다시 승인을 요청하세요.',
+      site_suspended: '운영자가 이 사이트의 공개를 중지해 공개하지 않았습니다.',
     },
     domainError: {
       dns_error: 'DNS 조회에 실패했습니다. 잠시 후 다시 시도하세요.',

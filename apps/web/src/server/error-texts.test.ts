@@ -16,6 +16,7 @@ const JAPANESE = /[ぁ-んァ-ヶ一-龠]/;
 
 /** Screens of the operators are in Japanese */
 const FOR_OPERATORS = [
+  'account_is_operator',
   'not_submitted',
   'not_approved',
   'not_suspended',

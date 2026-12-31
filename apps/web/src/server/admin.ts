@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
+import { ZodError } from 'zod';
 import { formatDateTime } from '@/i18n/format';
 import { STATE_LABELS } from './billing/entitlements';
 import { isPlanKey, LIMIT_KEYS, PLANS, type PlanLimits } from './billing/plans';
@@ -14,6 +15,7 @@ import { withSystem } from './db/tenant';
 import { AppError } from './errors';
 import { DOCUMENT_LINK_DAYS } from './forms/deliver';
 import { JobError } from './jobs/worker';
+import { sendAgain, unsentMail, type MailState } from './mail/outbox';
 import { raiseOpsAlert } from './ops/alerts';
 import { parseUsageRecords, reconcileAiUsage } from './services/ai-reconcile';
 import { recordAudit } from './services/audit';
@@ -23,6 +25,13 @@ import {
   revokeManualPlan,
   setPlanLimits,
 } from './services/billing';
+import {
+  disableAccount,
+  enableAccount,
+  onlineSitesOfOwner,
+  resumeSite,
+  stopSite,
+} from './services/suspension';
 import { resetTwoFactor, twoFactorStatus } from './services/two-factor';
 import { getStorage } from './storage';
 import { DELETED_FILES_DAYS } from './storage/history';
@@ -34,6 +43,12 @@ const USAGE = [
   '  operator list                            運営者の一覧（2段階認証の有無を含む）',
   '  two-factor status <メールアドレス>       2段階認証が有効か、リカバリーコードの残りの数',
   '  two-factor reset <メールアドレス> <理由>  2段階認証を解除する（本人を確かめてから。すべての端末をログアウトさせ、本人にメールで知らせる）',
+  '  site stop <アドレス> <理由>              サイトの公開を止める（理由は所有者にメールで送り、管理画面にも表示する）',
+  '  site resume <アドレス>                   サイトの停止を解除する',
+  '  account disable <メールアドレス> <理由>  アカウントを止める（すべての端末をログアウトさせ、理由を本人にメールで送る。サイトは公開されたまま）',
+  '  account enable <メールアドレス>          アカウントの停止を解除する',
+  '  mail list                                送信を待っているメールと、送れなかったメールの一覧（種類・日時・エラー）',
+  '  mail retry <ID|all>                      送れなかったメールを送り直す（リンクの期限が切れたものを除く）',
   '  plan grant <組織のスラッグ> <プラン> [メモ]  個別の契約（請求書払いなど）を設定する（free / personal / team / enterprise）',
   '  plan limits <組織のスラッグ> [sites=150 …]  Enterprise の契約の上限を組織ごとに決める（値がなければ表示だけ、--clear でプランの値に戻す）',
   `                                           上限の名前：${LIMIT_KEYS.join('・')}`,
@@ -328,8 +343,185 @@ async function twoFactorCommand(db: Database, action: string, args: string[]): P
     : { code: 1, message: `${email} の2段階認証は有効ではありません（何も変えていません）` };
 }
 
+/** What the person at the command line can do something about. Anything else is a fault */
+function refused(err: unknown): Result {
+  if (err instanceof AppError) return { code: 1, message: err.message };
+  if (err instanceof ZodError) return { code: 1, message: err.issues[0]!.message };
+  throw err;
+}
+
+/** Terms of use, 「利用の停止」. docs/OPERATIONS.md says when and how (chapter 13) */
+async function siteCommand(db: Database, action: string, args: string[]): Promise<Result> {
+  const [which, ...reason] = args;
+  if (!which || (action !== 'stop' && action !== 'resume')) return { code: 2, message: USAGE };
+  const by = { db, user: null };
+  try {
+    const { site, org, changed } =
+      action === 'stop' ? await stopSite(by, which, reason.join(' ')) : await resumeSite(by, which);
+    const what = `「${site.name}」（${site.address}、組織「${org.name}」${org.slug}）`;
+    if (!changed)
+      return {
+        code: 0,
+        message: `${what}は${action === 'stop' ? 'すでに同じ理由で止めています' : '止めていません'}（何も変えていません）`,
+      };
+    if (action === 'resume')
+      return {
+        code: 0,
+        message: `${what}の停止を解除しました。公開していたページがあれば、数秒でまた表示されます。所有者にメールで知らせます`,
+      };
+    return {
+      code: 0,
+      message: [
+        `${what}の公開を止めました。数秒で、すべてのアドレスと限定共有のリンクが閉じます。所有者に理由をメールで知らせます`,
+        `解除するとき：site resume ${site.address}`,
+      ].join('\n'),
+    };
+  } catch (err) {
+    return refused(err);
+  }
+}
+
+async function accountCommand(db: Database, action: string, args: string[]): Promise<Result> {
+  const [which, ...reason] = args;
+  if (!which || (action !== 'disable' && action !== 'enable')) return { code: 2, message: USAGE };
+  const by = { db, user: null };
+  try {
+    if (action === 'enable') {
+      const { user, changed } = await enableAccount(by, which);
+      return {
+        code: 0,
+        message: changed
+          ? `${user.email}（${user.name}）の停止を解除しました。本人にメールで知らせます。ログインし直すと使えます`
+          : `${user.email}（${user.name}）は止めていません（何も変えていません）`,
+      };
+    }
+    const { user, changed } = await disableAccount(by, which, reason.join(' '));
+    const online = await onlineSitesOfOwner(db, user.id);
+    return {
+      code: 0,
+      message: [
+        changed
+          ? `${user.email}（${user.name}）のアカウントを止め、すべての端末をログアウトさせました。本人に理由をメールで知らせます`
+          : `${user.email}（${user.name}）はすでに同じ理由で止めています（何も変えていません）`,
+        ...(online.length
+          ? [
+              'この人が所有する組織の次のサイトは、公開されたままです。止めるときは site stop <アドレス> <理由> を実行してください：',
+            ]
+          : []),
+        ...online.map((s) => `  ${s.address} 「${s.name}」（${s.org}）`),
+      ].join('\n'),
+    };
+  } catch (err) {
+    return refused(err);
+  }
+}
+
+/** What people ask about most. The other kinds appear by their name */
+const MAIL_KINDS: Record<string, string> = {
+  email_verify: 'メールアドレスの確認',
+  password_reset: 'パスワードの再設定',
+  invitation: 'メンバーの招待',
+  share_code: '限定共有の確認コード',
+  form_notify: '問い合わせの通知',
+  form_document: '資料の送付',
+  notify_address: '通知先の確認',
+};
+const MAIL_STATES: Record<MailState, string> = {
+  waiting: '待機中',
+  sent: '送信済み',
+  failed: '失敗',
+  expired: '期限切れ',
+  refused: '宛先が受け付けない',
+  rejected: '内容を断られた',
+  replaced: '送り直せない',
+};
+const MAILS_SHOWN = 50;
+
+/** While the mail service has a problem, and after it (docs/OPERATIONS.md, chapter 15) */
+async function mailCommand(db: Database, action: string, which?: string): Promise<Result> {
+  if (action === 'list') {
+    const { waiting, failed, mails } = await unsentMail(db, MAILS_SHOWN);
+    if (mails.length === 0)
+      return { code: 0, message: '待っているメールも、送れなかったメールもありません' };
+    const more = waiting + failed - mails.length;
+    return {
+      code: 0,
+      message: [
+        `待っているメール：${waiting}通、送れなかったメール：${failed}通（新しい順）`,
+        ...mails.map((m) =>
+          [
+            `  ${m.id}`,
+            MAIL_STATES[m.state],
+            MAIL_KINDS[m.kind] ?? m.kind,
+            formatDateTime(m.since, 'ja'),
+            m.to,
+            m.error?.replace(/\s+/g, ' ').slice(0, 300) ?? 'まだ送っていません',
+          ].join('  '),
+        ),
+        ...(more > 0 ? [`  ほか ${more}通`] : []),
+        ...(waiting ? ['待機中のメールは、約1日のあいだ自動で送り直します'] : []),
+        ...(failed
+          ? ['失敗したメールは、原因を直した後に mail retry <ID> か mail retry all で送り直せます']
+          : []),
+      ].join('\n'),
+    };
+  }
+  if (action !== 'retry' || !which) return { code: 2, message: USAGE };
+  const states = await sendAgain(db, which);
+  if (which !== 'all') {
+    const mail = `メール ${which} `;
+    const answers: Partial<Record<string, Result>> = {
+      queued: { code: 0, message: `${mail}を送信待ちに戻しました。ワーカーが送ります` },
+      waiting: { code: 0, message: `${mail}は、送信を待っています。自動で送り直します` },
+      sent: { code: 0, message: `${mail}は、送信済みです` },
+      expired: {
+        code: 1,
+        message: `${mail}は、リンクや確認コードの期限が切れているため送り直せません。必要な人に、もう一度手続きしてもらってください`,
+      },
+      replaced: {
+        code: 1,
+        message: `${mail}は送り直せません。お客様が受信一覧から送り直したか、内容か送信の記録が消えています`,
+      },
+    };
+    return (
+      answers[states[which] ?? ''] ?? {
+        code: 1,
+        message: `${mail}が見つかりません。IDは mail list で確かめられます`,
+      }
+    );
+  }
+  const count = (state: string) => Object.values(states).filter((s) => s === state).length;
+  const left = (['expired', 'refused', 'rejected', 'replaced'] as const).filter(
+    (s) => count(s) > 0,
+  );
+  return {
+    code: 0,
+    message: [
+      count('queued') > 0
+        ? `${count('queued')}通を送信待ちに戻しました。ワーカーが順に送ります`
+        : '送り直せるメールはありません',
+      ...(left.length
+        ? [`そのままのもの：${left.map((s) => `${MAIL_STATES[s]} ${count(s)}通`).join('、')}`]
+        : []),
+      ...(count('refused') > 0
+        ? [
+            '宛先が受け付けないメールは、アドレスが正しいときだけ mail retry <ID> で送り直してください',
+          ]
+        : []),
+      ...(count('rejected') > 0
+        ? [
+            '内容を断られたメールは、同じ内容では届きません。mail list で理由を確かめ、原因を直してから mail retry <ID> で送り直してください',
+          ]
+        : []),
+    ].join('\n'),
+  };
+}
+
 export async function runAdminCommand(db: Database, argv: string[]): Promise<Result> {
   const [group, action, arg, ...rest] = argv;
+  if (group === 'mail' && action) return mailCommand(db, action, arg);
+  if (group === 'site' && action) return siteCommand(db, action, argv.slice(2));
+  if (group === 'account' && action) return accountCommand(db, action, argv.slice(2));
   if (group === 'ai' && action)
     return aiCommand(
       db,

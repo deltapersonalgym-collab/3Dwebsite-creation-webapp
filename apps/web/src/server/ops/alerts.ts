@@ -4,6 +4,7 @@
  * - 知らせは2つの経路で出す：
  *   1. ログ（`level: error`, `msg: ops.alert`）。配備先のログの監視で通知する（メールが止まっていても届く経路）。
  *   2. 運営者（`users.platform_role = operator`）へのメール。種類・キーごとに1時間に1件へまとめる（ジョブの冪等キー）。
+ *   Mail that does not go out is shown on the pages of the operators as well (`ops/MailNotice`).
  * - 対象は運営者が動く必要のある失敗だけ。顧客の画面で状態と再送を示している失敗（フォームの CRM・拡張の配送・
  *   DNS の設定待ち・AI の出力の検証）は知らせない。
  */
@@ -14,7 +15,8 @@ import { withSystem } from '../db/tenant';
 import { enqueueJob, type JobFailure } from '../jobs/queue';
 import type { JobHandler } from '../jobs/worker';
 import { log } from '../log';
-import { queueEmail } from '../mail';
+import { MAIL_JOB, queueEmail } from '../mail';
+import { STUCK_AFTER_MS, stuckMail } from '../mail/outbox';
 
 export const OPS_ALERT_JOB = 'ops.alert';
 
@@ -27,6 +29,8 @@ export interface OpsAlert {
   text: string;
   /** ログに出す補足（識別子だけ。顧客の入力内容は入れない） */
   details?: Record<string, unknown>;
+  /** Raised again at every attempt as long as the trouble lasts: the log gets it once an hour, too */
+  ongoing?: boolean;
 }
 
 /** 推論サーバーの停止・混雑（再試行しても失敗したもの） */
@@ -134,12 +138,14 @@ export function alertForJobFailure(
 
 /** 知らせを出す。ログは毎回、メールは種類・キーごとに1時間に1件。メールの知らせを積んだら true */
 export async function raiseOpsAlert(db: Database, alert: OpsAlert, now = new Date()) {
-  log.error('ops.alert', {
-    kind: alert.kind,
-    key: alert.key ?? null,
-    subject: alert.subject,
-    ...alert.details,
-  });
+  const writeLog = () =>
+    log.error('ops.alert', {
+      kind: alert.kind,
+      key: alert.key ?? null,
+      subject: alert.subject,
+      ...alert.details,
+    });
+  if (!alert.ongoing) writeLog();
   const hour = now.toISOString().slice(0, 13);
   const { created } = await withSystem(db, (tx) =>
     enqueueJob(tx, {
@@ -155,12 +161,51 @@ export async function raiseOpsAlert(db: Database, alert: OpsAlert, now = new Dat
       maxAttempts: 3,
     }),
   );
+  if (alert.ongoing && created) writeLog();
   return created;
+}
+
+/** Why a mail was given up. What helps is different, so each has an alert of its own */
+function mailAlert(code: string | undefined): Pick<OpsAlert, 'key' | 'subject' | 'text'> {
+  if (code === 'mail_expired')
+    return {
+      key: 'expired',
+      subject: '期限が切れたメールを、送らずに終えました',
+      text: [
+        '送信を待つ間に、リンクや確認コードの期限が切れたメールがあります（パスワードの再設定、限定共有の確認コードなど）。',
+        '送り直しても使えません。必要な人には、もう一度手続きしてもらってください。どのメールかは、管理コマンドの mail list で分かります。',
+      ].join('\n'),
+    };
+  if (code === 'mail_refused')
+    return {
+      key: 'refused',
+      subject: '宛先のアドレスが受け付けられないメールがあります',
+      text: [
+        'メールサーバーが、宛先のアドレスを受け付けませんでした。多くはアドレスの書き間違いで、送り直しても届きません。',
+        'どのメールかは、管理コマンドの mail list で分かります。同じ知らせが続くときは、メールの事業者の状態とSMTP_URLを確かめてください。',
+      ].join('\n'),
+    };
+  if (code === 'mail_rejected')
+    return {
+      key: 'rejected',
+      subject: 'メールサーバーに断られたメールがあります',
+      text: [
+        'ほかのメールは送れていますが、このメールは5回以上断られたため、送るのをやめました。内容が迷惑メールと判断された、受け手が voxigon からのメールを受け付けない、などが考えられます。',
+        `そのまま送り直しても、また断られます。どのメールかと理由は、管理コマンドの mail list で分かります。原因を直したら、mail retry <ID> で送り直してください（${MANUAL} 15章）。`,
+      ].join('\n'),
+    };
+  return {
+    subject: 'メールを送れませんでした',
+    text: [
+      '約1日送り直しても、送れなかったメールがあります（招待・承認・問い合わせの通知などが届いていません）。',
+      `メールの事業者の状態とSMTP_URLを確かめ、送れるようになったら、管理コマンドの mail retry all で送り直してください。どのメールかは mail list で分かります（${MANUAL} 15章）。`,
+    ].join('\n'),
+  };
 }
 
 /** ワーカーの「再試行の上限に達した」ときの処理（JobWorker の onJobFailed） */
 export async function alertOnJobFailure(db: Database, job: Job, failure: JobFailure) {
-  if (job.type === 'email.send') {
+  if (job.type === MAIL_JOB) {
     // メールが送れないとき、知らせのメールも届かない可能性が高い。ログの監視が主な経路になる。
     const outboxId = String(job.payload.outboxId ?? '');
     const [mail] = await withSystem(db, (tx) =>
@@ -170,20 +215,50 @@ export async function alertOnJobFailure(db: Database, job: Job, failure: JobFail
       log.error('ops.alert_mail_failed', { jobId: job.id, code: failure.code });
       return false;
     }
+    const alert = mailAlert(failure.code);
     return raiseOpsAlert(db, {
       kind: 'mail.failed',
-      subject: 'メールを送れませんでした',
-      text: [
-        'メールの送信が、再試行の後も失敗しました（招待・承認・問い合わせの通知などが届いていません）。',
-        `SMTPの事業者の状態とSMTP_URLを確かめ、復旧後に失敗したメールを確認してください（${MANUAL} 6章・15章）。`,
-        ...jobLines(job, failure),
-      ].join('\n'),
+      ...alert,
+      text: [alert.text, ...jobLines(job, failure)].join('\n'),
       details: { jobId: job.id, type: job.type, code: failure.code },
     });
   }
   const alert = alertForJobFailure(job, failure);
   if (!alert) return false;
   return raiseOpsAlert(db, alert);
+}
+
+/**
+ * An attempt has failed, and another one follows (onJobRetry of the JobWorker). Mail is tried for a day: the operators
+ * hear of it long before it is given up. As their mail may be waiting as well, the log counts, and their pages show it.
+ */
+export async function alertOnJobRetry(db: Database, job: Job, failure: JobFailure) {
+  if (job.type !== MAIL_JOB || Date.now() - job.createdAt.getTime() < STUCK_AFTER_MS) return false;
+  const { waiting, down } = (await withSystem(db, stuckMail)) ?? { waiting: 1, down: true };
+  const alert = down
+    ? {
+        subject: 'メールを送れていません',
+        text: [
+          `15分以上待っているメールが${waiting}通あります（招待・確認・問い合わせの通知など）。約1日のあいだ、5分ごとに送り直します。`,
+          `メールの事業者の障害、1日の送信数の上限、SMTP_URLを確かめてください（${MANUAL} 15章）。直れば、待っているメールは自動で届きます。`,
+          '待っているメールは、管理コマンドの mail list で見られます。この知らせも、直ってから届くことがあります。',
+        ],
+      }
+    : {
+        key: 'single',
+        subject: '一部のメールが受け付けられていません',
+        text: [
+          `ほかのメールは送れていますが、15分以上待っているメールが${waiting}通あります。約1日のあいだ、5分ごとに送り直します。`,
+          `どのメールかと理由は、管理コマンドの mail list で分かります（${MANUAL} 15章）。受け手のメールボックスがいっぱい、受け手のサーバーの障害、内容が迷惑メールと判断された、などが考えられます。`,
+        ],
+      };
+  return raiseOpsAlert(db, {
+    kind: 'mail.delayed',
+    ...alert,
+    text: [...alert.text, ...jobLines(job, failure)].join('\n'),
+    details: { jobId: job.id, type: job.type, code: failure.code, waiting },
+    ongoing: true,
+  });
 }
 
 export interface OpsAlertHandlerOptions {
@@ -212,7 +287,9 @@ export function createOpsAlertHandler(options: OpsAlertHandlerOptions = {}): Job
           subject: p.subject,
           via: 'worker',
         });
-      const sent = await withSystem(db, async (tx) => {
+      const kind = `ops.${p.kind}`;
+      const subject = `${test ? '［運営・試験］' : '［運営・障害］'}${p.subject}`;
+      return withSystem(db, async (tx) => {
         const ops = await tx
           .select({ email: users.email, name: users.displayName })
           .from(users)
@@ -223,20 +300,34 @@ export function createOpsAlertHandler(options: OpsAlertHandlerOptions = {}): Job
               ...(options.only ? [inArray(users.email, options.only)] : []),
             ),
           );
-        for (const o of ops) {
+        if (ops.length === 0) log.error('ops.alert_no_operator', { kind: p.kind });
+        // While the mail service is down, one is enough. A day of them would arrive all at once
+        const waiting = test
+          ? []
+          : await tx
+              .select({ to: emailOutbox.toAddress })
+              .from(emailOutbox)
+              .where(
+                and(
+                  eq(emailOutbox.kind, kind),
+                  eq(emailOutbox.subject, subject),
+                  eq(emailOutbox.status, 'pending'),
+                ),
+              );
+        const news = ops.filter((o) => !waiting.some((w) => w.to === o.email));
+        for (const o of news) {
           await queueEmail(tx, {
             to: o.email,
-            subject: `${test ? '［運営・試験］' : '［運営・障害］'}${p.subject}`,
+            subject,
             text: test
               ? `${o.name}様\n\n${p.text}\n`
               : `${o.name}様\n\n${p.text}\n\n発生：${p.at}（UTC）。同じ種類の知らせは1時間に1件にまとめています。\n`,
-            kind: `ops.${p.kind}`,
+            kind,
           });
         }
-        return ops.length;
+        const held = ops.length - news.length;
+        return { notified: news.length, ...(held ? { waiting: held } : {}) };
       });
-      if (sent === 0) log.error('ops.alert_no_operator', { kind: p.kind });
-      return { notified: sent };
     },
   };
 }

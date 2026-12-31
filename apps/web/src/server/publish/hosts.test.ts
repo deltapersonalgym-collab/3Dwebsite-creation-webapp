@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  hostOfAddress,
   hostRulesFromEnv,
   isAppHost,
   listenHostProblem,
@@ -45,6 +46,30 @@ describe('ホスト名の振り分け', () => {
     expect(subdomainOf('a.b.example-sites.jp', 'example-sites.jp')).toBeNull();
     expect(subdomainOf('example-sites.jp', 'example-sites.jp')).toBeNull();
     expect(subdomainOf('www.customer.jp', 'example-sites.jp')).toBeNull();
+  });
+});
+
+describe('the host in a reported address', () => {
+  it('is found however the address was written down', () => {
+    for (const address of [
+      'shop.example.jp',
+      ' https://shop.example.jp/ ',
+      'HTTP://Shop.Example.JP:8080/a/b?c=d&e=f#g',
+      'shop.example.jp/login',
+      'shop.example.jp.',
+      'hxxps://shop[.]example[.]jp/login',
+      'https://shop.example.jp/。',
+      // What stands before the @ is there to deceive: this opens shop.example.jp
+      'https://www.bank.example@shop.example.jp/login',
+    ])
+      expect(hostOfAddress(address), address).toBe('shop.example.jp');
+    expect(hostOfAddress('https://花屋.example/')).toBe('xn--ogt960g.example');
+  });
+
+  it('is not made up where there is none', () => {
+    // A mail address is that of a person: `site stop` with it must not stop the site of their domain
+    for (const address of ['', '   ', 'https://', 'a b', 'owner@shop.example.jp'])
+      expect(hostOfAddress(address), address).toBeNull();
   });
 });
 

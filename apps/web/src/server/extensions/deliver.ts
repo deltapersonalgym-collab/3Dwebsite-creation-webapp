@@ -36,6 +36,10 @@ import { officialByBuiltin, storedManifest, type BuiltinKind } from './platform'
 
 const pagePath = (slug: string) => (slug ? `/${slug}` : '/');
 
+/** Slack reads `<!channel>` as a call to everybody, and `<address|text>` as a link that hides where it leads */
+const slackText = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 /** 公式の拡張の送り先と本文 */
 function builtinRequest(
   kind: BuiltinKind,
@@ -68,12 +72,14 @@ function builtinRequest(
   if (kind === 'slack_notify') {
     const url = String(secrets.webhookUrl ?? '');
     if (!url) return null;
+    // Visitors and customers write all of this, also the path of the page
+    const t = slackText;
     const lines = [
-      `*${siteName}* のフォーム「${d.formHeading}」（${d.pagePath}）に送信がありました。`,
+      `*${t(siteName)}* のフォーム「${t(d.formHeading)}」（${t(d.pagePath)}）に送信がありました。`,
       `受付番号：${d.submissionId.slice(0, 8)}`,
     ];
     if (settings.includeFields === true) {
-      lines.push('', ...d.fields.map((f) => `• ${f.label}：${f.value || '（未入力）'}`));
+      lines.push('', ...d.fields.map((f) => `• ${t(f.label)}：${t(f.value) || '（未入力）'}`));
     } else {
       lines.push('内容は管理画面のサイトの「フォーム」で確認してください。');
     }

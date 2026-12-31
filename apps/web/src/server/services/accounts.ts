@@ -91,13 +91,9 @@ async function issueAuthToken(
   ttlMs: number,
 ) {
   const token = randomToken();
-  await tx.insert(authTokens).values({
-    userId,
-    kind,
-    tokenHash: sha256(token),
-    expiresAt: new Date(Date.now() + ttlMs),
-  });
-  return token;
+  const until = new Date(Date.now() + ttlMs);
+  await tx.insert(authTokens).values({ userId, kind, tokenHash: sha256(token), expiresAt: until });
+  return { token, until };
 }
 
 /** 新規登録：利用者・最初の組織（所有者）を作り、確認メールを送る。 */
@@ -124,10 +120,16 @@ export async function signUp(
       .returning();
     if (!user) throw conflict('email_taken', 'このメールアドレスは登録済みです');
     const org = await createOrganization(tx, { name: input.orgName, ownerUserId: user.id });
-    const token = await issueAuthToken(tx, user.id, 'email_verify', 7 * 24 * 3600 * 1000);
+    const { token, until } = await issueAuthToken(
+      tx,
+      user.id,
+      'email_verify',
+      7 * 24 * 3600 * 1000,
+    );
     await queueEmail(tx, {
       to: user.email,
       kind: 'email_verify',
+      until,
       ...emailVerifyMail(
         opts.uiLocale ?? 'ja',
         `${getConfig().APP_BASE_URL}/verify-email?token=${token}`,
@@ -178,10 +180,11 @@ export async function requestPasswordReset(
   await withSystem(db, async (tx) => {
     const [user] = await tx.select().from(users).where(eq(users.email, parsed.data));
     if (!user || user.disabledAt) return;
-    const token = await issueAuthToken(tx, user.id, 'password_reset', 60 * 60 * 1000);
+    const { token, until } = await issueAuthToken(tx, user.id, 'password_reset', 60 * 60 * 1000);
     await queueEmail(tx, {
       to: user.email,
       kind: 'password_reset',
+      until,
       ...passwordResetMail(
         isUiLocale(user.uiLocale) ? user.uiLocale : requestLocale,
         user.emailVerifiedAt ? user.displayName : null,
@@ -208,13 +211,8 @@ async function consumeAuthToken(tx: Tx, token: string, kind: 'password_reset' | 
   return row ?? null;
 }
 
-/** Stores a new password. Reset links that were sent before, and logins that are half done, stop working */
-async function storePassword(tx: Tx, userId: string, passwordHash: string): Promise<User> {
-  const [user] = await tx
-    .update(users)
-    .set({ passwordHash, updatedAt: new Date() })
-    .where(eq(users.id, userId))
-    .returning();
+/** Reset links that were sent before, and logins that are half done, stop working */
+export async function closeWaysIn(tx: Tx, userId: string): Promise<void> {
   await tx
     .update(authTokens)
     .set({ usedAt: new Date() })
@@ -226,6 +224,15 @@ async function storePassword(tx: Tx, userId: string, passwordHash: string): Prom
       ),
     );
   await tx.delete(loginChallenges).where(eq(loginChallenges.userId, userId));
+}
+
+async function storePassword(tx: Tx, userId: string, passwordHash: string): Promise<User> {
+  const [user] = await tx
+    .update(users)
+    .set({ passwordHash, updatedAt: new Date() })
+    .where(eq(users.id, userId))
+    .returning();
+  await closeWaysIn(tx, userId);
   return user!;
 }
 
@@ -327,10 +334,16 @@ export async function resendEmailVerification(
     const [user] = await tx.select().from(users).where(eq(users.id, userId));
     if (!user || user.disabledAt) return { sent: false, alreadyVerified: false };
     if (user.emailVerifiedAt) return { sent: false, alreadyVerified: true };
-    const token = await issueAuthToken(tx, user.id, 'email_verify', 7 * 24 * 3600 * 1000);
+    const { token, until } = await issueAuthToken(
+      tx,
+      user.id,
+      'email_verify',
+      7 * 24 * 3600 * 1000,
+    );
     await queueEmail(tx, {
       to: user.email,
       kind: 'email_verify',
+      until,
       ...emailVerifyMail(
         isUiLocale(user.uiLocale) ? user.uiLocale : requestLocale,
         `${getConfig().APP_BASE_URL}/verify-email?token=${token}`,

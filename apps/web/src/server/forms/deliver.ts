@@ -3,10 +3,11 @@
  * 失敗は配送ごとに記録し、運営者が受信一覧で追える。一時停止中の Webhook は保留し、再開時に送る。
  */
 import { createHmac } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { getConfig } from '../config';
 import { signToken, openSecret } from '../crypto/secrets';
 import {
+  emailOutbox,
   formDeliveries,
   formSubmissions,
   organizations,
@@ -15,13 +16,20 @@ import {
   type FormDelivery,
   type PublishedForm,
 } from '../db/schema';
-import { withOrg } from '../db/tenant';
+import { withOrg, type Tx } from '../db/tenant';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
-import { queueEmail } from '../mail';
+import { queueEmail, type MailCheck } from '../mail';
 import { formDocumentMail, formNotifyMail } from '../mail/forms';
 import { pagePath } from '../publish/seo';
-import { addAddresses, addressLink, heldBecause, readAddresses } from './addresses';
+import {
+  addAddresses,
+  addressLink,
+  heldBecause,
+  readAddresses,
+  type Address,
+  type HeldCode,
+} from './addresses';
 import { FORM_DELIVER_JOB } from './queue';
 import { formsWithDocument } from './settings';
 import { postWebhook, WebhookNetworkError, type WebhookSender } from './webhook';
@@ -43,6 +51,53 @@ export interface DocumentToken {
 export function webhookSignature(secret: string, timestamp: number, body: string): string {
   return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 }
+
+/** Whether a notification may go to its recipient at this moment. If not, the delivery is kept back or closed */
+async function recipientNow(
+  tx: Tx,
+  delivery: FormDelivery,
+): Promise<{ address: Address; held: HeldCode | null }> {
+  const emails = [delivery.target];
+  await addAddresses(tx, delivery.orgId, emails, 'ja');
+  // Locked: if its owner agreed between this look and the note that the message is kept back, it would stay back
+  const [address] = await readAddresses(tx, delivery.orgId, emails, { lock: true });
+  const [now] = await tx
+    .select({ emails: siteFormSettings.notifyEmails })
+    .from(siteFormSettings)
+    .where(eq(siteFormSettings.siteId, delivery.siteId));
+  const state = now?.emails.includes(delivery.target) ? address!.state : 'removed';
+  if (state === 'member' || state === 'accepted') return { address: address!, held: null };
+  const held = `address_${state}` as const;
+  await tx
+    .update(formDeliveries)
+    .set({
+      status: state === 'waiting' ? 'paused' : 'skipped',
+      lastError: heldBecause(held),
+      outboxId: null,
+      sentAt: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(formDeliveries.id, delivery.id));
+  return { address: address!, held };
+}
+
+/**
+ * A mail about a form message can wait for a day. In that time its recipient may have been removed, have said no or
+ * have left, and the message may have been deleted. So this looks again right before the mail goes out. A mail that is
+ * not wanted any more is deleted, because it holds what the visitor wrote.
+ */
+export const withholdFormMail: MailCheck = (db, outboxId, ref) =>
+  withOrg(db, ref.orgId, async (tx) => {
+    const [delivery] = await tx
+      .select()
+      .from(formDeliveries)
+      .where(and(eq(formDeliveries.id, ref.id), eq(formDeliveries.outboxId, outboxId)));
+    let held: HeldCode | 'replaced' | null = null;
+    if (!delivery) held = 'replaced';
+    else if (delivery.channel === 'notify_email') held = (await recipientNow(tx, delivery)).held;
+    if (held) await tx.delete(emailOutbox).where(eq(emailOutbox.id, outboxId));
+    return held;
+  });
 
 export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): JobHandler {
   const send = opts.send ?? postWebhook;
@@ -113,28 +168,9 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
       };
       if (delivery.channel === 'notify_email')
         return withOrg(db, orgId, async (tx) => {
-          const emails = [delivery.target];
-          await addAddresses(tx, orgId, emails, 'ja');
-          // Locked: if its owner agreed between this look and the note that the message is kept back, it would stay back
-          const [address] = await readAddresses(tx, orgId, emails, { lock: true });
-          const [now] = await tx
-            .select({ emails: siteFormSettings.notifyEmails })
-            .from(siteFormSettings)
-            .where(eq(siteFormSettings.siteId, delivery.siteId));
-          const state = now?.emails.includes(delivery.target) ? address!.state : 'removed';
-          if (state === 'waiting' || state === 'declined' || state === 'removed') {
-            const code = `address_${state}` as const;
-            await tx
-              .update(formDeliveries)
-              .set({
-                status: state === 'waiting' ? 'paused' : 'skipped',
-                lastError: heldBecause(code),
-                updatedAt: new Date(),
-              })
-              .where(eq(formDeliveries.id, delivery.id));
-            return { held: code };
-          }
-          const mail = formNotifyMail(address!.locale, {
+          const { address, held } = await recipientNow(tx, delivery);
+          if (held) return { held };
+          const mail = formNotifyMail(address.locale, {
             siteName: site.name,
             purpose: submission.purpose as PublishedForm['purpose'],
             heading: submission.formHeading,
@@ -145,14 +181,15 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
             number: submission.id.slice(0, 8),
             fields: submission.fields,
             replyTo: submission.requesterEmail,
-            inbox: address!.member
+            inbox: address.member
               ? `${getConfig().APP_BASE_URL}/app/${site.orgSlug}/sites/${delivery.siteId}/forms`
               : null,
-            stop: addressLink(orgId, address!.id),
+            stop: addressLink(orgId, address.id),
           });
           const outboxId = await queueEmail(tx, {
             kind: 'form_notify',
             to: delivery.target,
+            delivery: { orgId, id: delivery.id },
             replyTo: submission.requesterEmail,
             ...mail,
           });
@@ -182,16 +219,19 @@ export function createFormDeliverHandler(opts: { send?: WebhookSender } = {}): J
         const origin = String(job.payload.origin ?? '');
         if (!/^https?:\/\/[^/]+$/.test(origin))
           return skip('origin_missing', '公開サイトのURLが分からないため送れません');
+        const until = Math.floor(Date.now() / 1000) + DOCUMENT_LINK_DAYS * 86_400;
         const token = signToken(DOCUMENT_TOKEN, {
           s: submission.id,
           a: doc.assetId,
           v: doc.version,
-          e: Math.floor(Date.now() / 1000) + DOCUMENT_LINK_DAYS * 86_400,
+          e: until,
         } satisfies DocumentToken);
         await withOrg(db, orgId, async (tx) => {
           const outboxId = await queueEmail(tx, {
             kind: 'form_document',
             to: delivery.target,
+            delivery: { orgId, id: delivery.id },
+            until: new Date(until * 1000),
             ...formDocumentMail(
               submission.lang ?? 'ja',
               site.name,

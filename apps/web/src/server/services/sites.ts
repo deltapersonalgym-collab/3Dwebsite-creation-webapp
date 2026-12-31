@@ -276,7 +276,7 @@ export async function listArchivedSites(ctx: OrgContext) {
   );
 }
 
-export type SiteCardStatus = 'draft' | 'published' | 'changed';
+export type SiteCardStatus = 'draft' | 'published' | 'changed' | 'suspended';
 export interface SiteCard {
   site: Site;
   /** 縮小表示に使う下書き（トップページだけ） */
@@ -291,6 +291,7 @@ export interface SiteCard {
 /**
  * サイト一覧のカード（下書きのトップページ・公開の状態）。状態：draft＝未公開、
  * published＝公開中で下書きと同じ版、changed＝公開中だが下書きに未公開の変更がある。
+ * suspended: the operator has stopped it (services/suspension.ts), whatever is published.
  */
 export async function listSiteCards(ctx: OrgContext): Promise<SiteCard[]> {
   requirePermission(ctx, 'site.view');
@@ -318,11 +319,13 @@ export async function listSiteCards(ctx: OrgContext): Promise<SiteCard[]> {
           document = null;
         }
       }
-      const status: SiteCardStatus = !site.publishedPublicationId
-        ? 'draft'
-        : publishedRevisionId === site.draftRevisionId
-          ? 'published'
-          : 'changed';
+      const status: SiteCardStatus = site.suspendedAt
+        ? 'suspended'
+        : !site.publishedPublicationId
+          ? 'draft'
+          : publishedRevisionId === site.draftRevisionId
+            ? 'published'
+            : 'changed';
       return { site, document, status };
     });
     const pictures = await cardStills(

@@ -4,7 +4,7 @@ import { assertFeature, loadEntitlements } from '../billing/entitlements';
 import { hasAi } from '../config';
 import { csvCell } from '../csv';
 import { exactTime, readExactTime } from '../db/exact-time';
-import { auditEvents, sites } from '../db/schema';
+import { auditEvents, sites, users } from '../db/schema';
 import type { Tx } from '../db/tenant';
 import { badRequest } from '../errors';
 import { refusal, rule } from '../i18n-errors';
@@ -16,6 +16,9 @@ import { inOrg, requirePermission, type OrgContext } from './context';
  *
  * Viewing and exporting need the plan feature `auditLog` (T-97). Entries are recorded on every plan. After a downgrade
  * the entries of the time with the feature stay readable, newer ones do not.
+ *
+ * What the operators of the platform did is shown as done by their team. The name and the address of the operator stay in
+ * the table, for the platform (`byOperator`).
  */
 
 /** 操作の表示名。ここにない操作は分類の名前と操作のコードで表示する */
@@ -55,6 +58,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'site.publish': '公開が完了',
   'site.publish.cancel': '公開を中止',
   'site.publish.restore': '前の公開版に戻した',
+  'site.suspend': '運営者がサイトの公開を停止',
+  'site.resume': '運営者がサイトの停止を解除',
   'site.brand.lock': 'ブランドを固定',
   'site.brand.unlock': 'ブランドの固定を解除',
   'asset.upload': '素材をアップロード',
@@ -154,7 +159,7 @@ export const AUDIT_CATEGORIES = {
     prefixes: ['site.revision.', 'site.create', 'site.update', 'site.subdomain.', 'insight.'],
   },
   review: { label: '承認', prefixes: ['site.review.'] },
-  publish: { label: '公開', prefixes: ['site.publish', 'share.'] },
+  publish: { label: '公開', prefixes: ['site.publish', 'site.suspend', 'site.resume', 'share.'] },
   brand: { label: 'ブランド', prefixes: ['site.brand.'] },
   content: { label: '素材・事業情報', prefixes: ['asset.', 'fact.', 'fact_sync.'] },
   domain: { label: 'ドメイン', prefixes: ['domain.'] },
@@ -174,6 +179,33 @@ export function auditActionLabel(action: string): string {
   return cat ? `${cat.label}：${action}` : action;
 }
 
+/** Only operators do these. A new one belongs here, or customers see the name of the person */
+const OPERATOR_ACTIONS = [
+  'site.suspend',
+  'site.resume',
+  'billing.operator_reconciled',
+  'billing.manual_plan_granted',
+  'billing.manual_plan_revoked',
+  'billing.limits_set',
+  'support.operator_replied',
+  'extension.approve',
+  'extension.reject',
+  'extension.suspend',
+  'extension.unsuspend',
+  'extension.delist',
+  'extension.relist',
+];
+
+/**
+ * Whether an operator did it, on their pages or with a command. Both sides can close a request, which says where it was
+ * done (`via`). For the older entries without that it counts who is an operator today. True or false, never null
+ */
+export const byOperator = sql<boolean>`(${inArray(auditEvents.action, OPERATOR_ACTIONS)}
+  or (${auditEvents.action} = 'support.closed' and case
+    when ${auditEvents.data}->>'via' is null then exists (select 1 from ${users}
+      where ${users.id} = ${auditEvents.actorUserId} and ${users.platformRole} = 'operator')
+    else ${auditEvents.data}->>'via' = 'ops' end))`;
+
 const DATE = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, rule('date_format'))
@@ -181,7 +213,8 @@ const DATE = z
 
 const AuditQuery = z.object({
   category: z.enum(Object.keys(AUDIT_CATEGORIES) as [AuditCategory, ...AuditCategory[]]).optional(),
-  actorUserId: z.string().uuid().optional(),
+  /** A person, or the team of the operators */
+  actorUserId: z.union([z.literal('operator'), z.string().uuid()]).optional(),
   siteId: z.string().uuid().optional(),
   /** 日本時間の日付（その日を含む） */
   from: DATE,
@@ -196,6 +229,8 @@ export interface AuditEventView {
   createdAt: string;
   action: string;
   label: string;
+  /** Done by the team that runs the platform. The person is not named */
+  byOperator: boolean;
   actorUserId: string | null;
   /** 記録した時点の名前。担当者がいない操作（自動処理）は null */
   actorName: string | null;
@@ -229,7 +264,9 @@ function conditions(ctx: OrgContext, q: z.output<typeof AuditQuery>): SQL[] {
     // with its statistics, and without them it reads the whole history of the organization
     where.push(or(...prefixes.map((p) => sql`${auditEvents.action} ^@ ${p}`))!);
   }
-  if (q.actorUserId) where.push(eq(auditEvents.actorUserId, q.actorUserId));
+  if (q.actorUserId === 'operator') where.push(byOperator);
+  else if (q.actorUserId)
+    where.push(eq(auditEvents.actorUserId, q.actorUserId), sql`not ${byOperator}`);
   if (q.siteId)
     where.push(
       or(
@@ -247,7 +284,7 @@ function conditions(ctx: OrgContext, q: z.output<typeof AuditQuery>): SQL[] {
   return where;
 }
 
-type Row = typeof auditEvents.$inferSelect;
+type Row = typeof auditEvents.$inferSelect & { byOperator: boolean };
 
 /** Entries after this time need a higher plan. null: everything is readable. @throws 402 `plan_feature` */
 async function readableUntil(tx: Tx, ctx: OrgContext): Promise<Date | null> {
@@ -291,9 +328,10 @@ async function toViews(tx: Tx, ctx: OrgContext, rows: Row[]): Promise<AuditEvent
       createdAt: r.createdAt.toISOString(),
       action: r.action,
       label: auditActionLabel(r.action),
-      actorUserId: r.actorUserId,
-      actorName: r.actorName,
-      actorEmail: r.actorEmail,
+      byOperator: r.byOperator,
+      actorUserId: r.byOperator ? null : r.actorUserId,
+      actorName: r.byOperator ? null : r.actorName,
+      actorEmail: r.byOperator ? null : r.actorEmail,
       targetType: r.targetType,
       targetId: r.targetId,
       siteName: siteId ? (names.get(siteId) ?? null) : null,
@@ -306,7 +344,7 @@ async function toViews(tx: Tx, ctx: OrgContext, rows: Row[]): Promise<AuditEvent
 type Actor = { userId: string; name: string | null; email: string | null };
 
 /**
- * 絞り込みの選択肢：この組織の履歴に出てくる担当者（記録時点の名前）。
+ * 絞り込みの選択肢：この組織の履歴に出てくる担当者（記録時点の名前）。The operators are not among them.
  * Jumps from person to person, backwards in the index (org_id, actor_user_id, created_at). A
  * plain DISTINCT ON reads every event of the organization, for each page of the history.
  * `until`: the end of what the plan lets the organization read.
@@ -315,7 +353,7 @@ async function listActors(tx: Tx, orgId: string, until: Date | null): Promise<Ac
   const readable = until ? sql`and created_at <= ${until.toISOString()}::timestamptz` : sql``;
   const newestOf = (condition: SQL) => sql`
     select actor_user_id, actor_name, actor_email from audit_events
-     where org_id = ${orgId}::uuid and ${condition} ${readable}
+     where org_id = ${orgId}::uuid and ${condition} ${readable} and not ${byOperator}
      order by actor_user_id desc, created_at desc limit 1`;
   const r = await tx.execute<Actor>(sql`
     with recursive actors as (
@@ -346,6 +384,7 @@ export async function listAuditEvents(ctx: OrgContext, raw: unknown) {
       .select({
         ...getTableColumns(auditEvents),
         at: exactTime(auditEvents.createdAt),
+        byOperator,
       })
       .from(auditEvents)
       .where(and(...where, upTo(until)))
@@ -386,7 +425,7 @@ export async function auditEventsCsv(ctx: OrgContext, raw: unknown): Promise<str
   const where = conditions(ctx, q);
   const rows = await inOrg(ctx, async (tx) => {
     const found = await tx
-      .select()
+      .select({ ...getTableColumns(auditEvents), byOperator })
       .from(auditEvents)
       .where(and(...where, upTo(await readableUntil(tx, ctx))))
       .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
@@ -410,7 +449,7 @@ export async function auditEventsCsv(ctx: OrgContext, raw: unknown): Promise<str
   const lines = rows.map((r) =>
     [
       jst.format(new Date(r.createdAt)),
-      r.actorName ?? (r.actorUserId ? '' : 'システム（自動処理）'),
+      r.byOperator ? '運営チーム' : (r.actorName ?? (r.actorUserId ? '' : 'システム（自動処理）')),
       r.actorEmail,
       r.label,
       r.action,

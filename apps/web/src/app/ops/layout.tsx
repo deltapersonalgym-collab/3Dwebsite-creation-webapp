@@ -3,6 +3,7 @@ import { Logo } from '@/components/Brand';
 import { DocumentLink } from '@/components/DocumentLink';
 import { ClientTexts } from '@/i18n/ClientTexts';
 import { PRODUCT_NAME } from '@/lib/brand';
+import { MailNotice } from './MailNotice';
 import { OpsNav } from './OpsNav';
 import '../admin.css';
 
@@ -17,6 +18,7 @@ export default function OpsLayout({ children }: { children: ReactNode }) {
         <OpsNav />
         <span className="adm-badge adm-badge--warn">運営者</span>
       </header>
+      <MailNotice />
       {children}
     </ClientTexts>
   );

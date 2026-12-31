@@ -128,6 +128,11 @@ export interface Domain {
     aaaa: string[];
   };
 }
+/** The operator has stopped the site: nothing of it can be opened or published until they lift the stop */
+export interface SiteStopped {
+  at: string;
+  reason: string;
+}
 export interface PublishSettings {
   subdomain: string;
   subdomainUrl: string;
@@ -139,6 +144,8 @@ export interface PublishSettings {
 export interface SiteSummary {
   id: string;
   name: string;
+  /** The operator has stopped it */
+  suspendedAt: string | null;
 }
 export interface Share {
   id: string;

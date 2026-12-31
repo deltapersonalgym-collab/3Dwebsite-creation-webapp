@@ -14,6 +14,8 @@ interface AuditEvent {
   createdAt: string;
   action: string;
   label: string;
+  /** The team that runs voxigon */
+  byOperator: boolean;
   actorUserId: string | null;
   actorName: string | null;
   actorEmail: string | null;
@@ -183,6 +185,7 @@ export function AuditClient(props: {
                 {a.name ?? a.email ?? a.userId}
               </option>
             ))}
+            <option value="operator">{t('org.support.operator')}</option>
           </select>
         </Field>
         <Field label={t('org.audit.from')}>
@@ -248,8 +251,10 @@ export function AuditClient(props: {
             <tr key={e.id}>
               <td className="adm-muted">{time(e.createdAt, intlLocale)}</td>
               <td>
-                {e.actorName ??
-                  (e.actorUserId ? t('org.audit.unknownActor') : t('org.audit.system'))}
+                {e.byOperator
+                  ? t('org.support.operator')
+                  : (e.actorName ??
+                    (e.actorUserId ? t('org.audit.unknownActor') : t('org.audit.system')))}
                 {e.actorEmail && <span className="adm-sub">{e.actorEmail}</span>}
               </td>
               <td>{actionLabel(e)}</td>

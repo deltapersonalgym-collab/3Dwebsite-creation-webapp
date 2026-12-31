@@ -42,6 +42,7 @@ export const sites = defineMessages({
       draft: '下書き',
       published: '公開中',
       changed: '公開中、未公開の変更あり',
+      suspended: '運営者が公開を停止',
     },
     updated: '最終更新：{when}',
     menu: '{name}の操作',
@@ -65,6 +66,8 @@ export const sites = defineMessages({
       note: '公開されず、プランのサイトの数に入りません。',
       closed:
         'アーカイブ中は、編集も公開もできません。元に戻すと、公開していたページもまた表示されます。',
+      closedStopped:
+        'アーカイブ中は、編集も公開もできません。運営者が公開を停止しているため、元に戻してもページは表示されません。',
       closedToYou:
         'アーカイブ中は、編集も公開もできません。元に戻せるのは、公開の権限を持つ人です。',
       at: '{when}にアーカイブ',
@@ -117,6 +120,7 @@ export const sites = defineMessages({
       draft: 'Draft',
       published: 'Published',
       changed: 'Published, with unpublished changes',
+      suspended: 'Taken offline by the operator',
     },
     updated: 'Updated {when}',
     menu: 'Actions for {name}',
@@ -140,6 +144,8 @@ export const sites = defineMessages({
       note: 'They are offline and do not count toward the sites in your plan.',
       closed:
         'An archived site cannot be edited or published. When you restore it, its public pages come back too.',
+      closedStopped:
+        'An archived site cannot be edited or published. The operator has taken this site offline, so its pages stay offline after you restore it.',
       closedToYou:
         'An archived site cannot be edited or published. A member who can publish can restore it.',
       at: 'Archived on {when}',
@@ -195,6 +201,7 @@ export const sites = defineMessages({
       draft: '초안',
       published: '공개 중',
       changed: '공개 중, 미공개 변경 있음',
+      suspended: '운영자가 공개 중지',
     },
     updated: '최종 수정 {when}',
     menu: '{name} 메뉴',
@@ -218,6 +225,8 @@ export const sites = defineMessages({
       note: '공개되지 않으며 요금제의 사이트 수에 포함되지 않습니다.',
       closed:
         '보관 처리한 사이트는 편집하거나 공개할 수 없습니다. 되돌리면 공개하던 페이지도 다시 표시됩니다.',
+      closedStopped:
+        '보관 처리한 사이트는 편집하거나 공개할 수 없습니다. 운영자가 공개를 중지했기 때문에, 되돌려도 페이지는 표시되지 않습니다.',
       closedToYou:
         '보관 처리한 사이트는 편집하거나 공개할 수 없습니다. 공개 권한이 있는 멤버가 되돌릴 수 있습니다.',
       at: '{when} 보관 처리',

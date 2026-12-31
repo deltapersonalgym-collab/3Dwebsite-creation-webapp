@@ -1,11 +1,20 @@
-import { eq, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { testDb } from '../../../test/db';
 import { createOwner, uniqueEmail } from '../../../test/factories';
-import { auditEvents } from '../db/schema';
+import { runAdminCommand } from '../admin';
+import { auditEvents, users } from '../db/schema';
 import { withSystem } from '../db/tenant';
-import { listAuditEvents } from './audit-log';
+import { JobWorker } from '../jobs/worker';
+import { auditEventsCsv, listAuditEvents } from './audit-log';
 import type { OrgContext } from './context';
+import { requireOperator } from './extension-review';
+import { createExportHandler, downloadExportPart, requestExport } from './org-data';
+import { createSite } from './sites';
+import { closeTicketAsCustomer, createTicket, opsCloseTicket, opsReply } from './support';
+import { resumeSite, stopSite } from './suspension';
 
 const { db, close } = testDb();
 afterAll(close);
@@ -114,5 +123,135 @@ describe('audit log', () => {
       actors: [],
       nextCursor: null,
     });
+  });
+});
+
+describe('what the operators did', () => {
+  const REASON = '他社のログイン画面になりすましています';
+  const TEAM = { byOperator: true, actorUserId: null, actorName: null, actorEmail: null };
+  let customer: Awaited<ReturnType<typeof createOwner>>;
+  let op: ReturnType<typeof requireOperator>;
+  let siteId: string;
+  let operator: typeof customer;
+  /** What must not be found anywhere */
+  let person: string[];
+
+  beforeAll(async () => {
+    customer = await createOwner(db, { orgName: 'お客様' });
+    operator = await createOwner(db);
+    await runAdminCommand(db, ['operator', 'grant', operator.user.email]);
+    await db.update(users).set({ displayName: '運営 花子' }).where(eq(users.id, operator.user.id));
+    const [user] = await db.select().from(users).where(eq(users.id, operator.user.id));
+    op = requireOperator(db, user!);
+    person = [user!.id, user!.email, '運営 花子'];
+
+    ({
+      site: { id: siteId },
+    } = await createSite(customer.ctx, { name: 'Kiln' }));
+    await stopSite(op, siteId, REASON);
+    await resumeSite({ db, user: null }, siteId);
+    const ask = async () =>
+      (
+        await createTicket(customer.ctx, {
+          category: 'other',
+          subject: 'Domain',
+          body: 'How?',
+          requestId: `req_${randomUUID()}`,
+        })
+      ).ticket.id;
+    const ticket = await ask();
+    await opsReply(op, ticket, { body: 'Like this', requestId: `req_${randomUUID()}` });
+    await opsCloseTicket(op, ticket);
+    await closeTicketAsCustomer(customer.ctx, await ask());
+    await record(customer.org.id, [
+      // As they were recorded before
+      ...['billing.operator_reconciled', 'extension.reject', 'support.closed'].map((action) => ({
+        at: '2026-04-01T00:00:00Z',
+        ...{ action, actorUserId: user!.id, actorName: '運営 花子', actorEmail: user!.email },
+      })),
+    ]);
+  });
+
+  it('is shown to the customer as done by the team, without a name or an address', async () => {
+    const page = await listAuditEvents(customer.ctx, { limit: 200 });
+    const by = (action: string) => page.events.filter((e) => e.action === action);
+    for (const action of [
+      'site.suspend',
+      'site.resume',
+      'support.operator_replied',
+      'billing.operator_reconciled',
+      'extension.reject',
+    ])
+      expect(by(action), action).toMatchObject([TEAM]);
+    expect(by('site.suspend')[0]!.data).toMatchObject({ reason: REASON });
+    // One by the customer, one by an operator, and one by an operator from before
+    expect(by('support.closed').map((e) => e.byOperator)).toEqual([false, true, true]);
+    expect(by('support.closed')[0]).toMatchObject({ actorEmail: customer.user.email });
+    expect(by('site.create')).toMatchObject([{ byOperator: false, actorUserId: customer.user.id }]);
+
+    expect(page.actors.map((a) => a.userId)).toEqual([customer.user.id]);
+    const csv = await auditEventsCsv(customer.ctx, {});
+    expect(csv.split('\r\n').filter((l) => l.includes(',運営チーム,,'))).toHaveLength(7);
+    for (const text of [JSON.stringify(page), csv])
+      for (const secret of person) expect(text).not.toContain(secret);
+  });
+
+  it('can be filtered as that of the team, and not as that of a person', async () => {
+    const team = await listAuditEvents(customer.ctx, { actorUserId: 'operator' });
+    expect(team.events).toHaveLength(7);
+    for (const e of team.events) expect(e).toMatchObject(TEAM);
+    // Who guesses the ID learns nothing
+    expect((await listAuditEvents(customer.ctx, { actorUserId: op.user.id })).events).toEqual([]);
+  });
+
+  it('is in the export in the same way', async () => {
+    await db.update(users).set({ uiLocale: 'en' }).where(eq(users.id, customer.user.id));
+    const { export: x } = await requestExport(customer.ctx);
+    const worker = new JobWorker({
+      db,
+      handlers: [createExportHandler()],
+      orgIds: [customer.org.id],
+    });
+    while (await worker.runOnce());
+    const { body } = await downloadExportPart(customer.ctx, x.id, '1');
+    const zip = unzipSync(new Uint8Array(body));
+    const text = strFromU8(zip['audit-events.jsonl']!);
+    const lines = text
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as { action: string; actorName: string; actorEmail: string });
+    expect(
+      lines.filter((l) => l.actorName === 'Support team' && l.actorEmail === null),
+    ).toHaveLength(7);
+    expect(lines.find((l) => l.action === 'site.create')).toMatchObject({
+      actorEmail: customer.user.email,
+    });
+    for (const secret of person) expect(text).not.toContain(secret);
+  });
+
+  it('keeps the person in the records of the platform', async () => {
+    const [stop] = await withSystem(db, (tx) =>
+      tx
+        .select()
+        .from(auditEvents)
+        .where(and(eq(auditEvents.targetId, siteId), eq(auditEvents.action, 'site.suspend'))),
+    );
+    expect(stop).toMatchObject({ actorUserId: op.user.id, actorName: '運営 花子' });
+  });
+
+  it('leaves operators their name for what they do in their own organization', async () => {
+    await createSite(operator.ctx, { name: 'Our site' });
+    const { ticket } = await createTicket(operator.ctx, {
+      ...{ category: 'other', subject: 'Domain', body: 'How?' },
+      requestId: `req_${randomUUID()}`,
+    });
+    await closeTicketAsCustomer(operator.ctx, ticket.id);
+    const { events, actors } = await listAuditEvents(operator.ctx, {});
+    for (const action of ['site.create', 'support.closed'])
+      expect(events.find((e) => e.action === action)).toMatchObject({
+        byOperator: false,
+        actorName: '運営 花子',
+      });
+    expect(actors.map((a) => a.userId)).toEqual([op.user.id]);
   });
 });

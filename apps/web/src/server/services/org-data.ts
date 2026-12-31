@@ -19,6 +19,7 @@ import { strToU8, zipSync, type Zippable } from 'fflate';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { UiLocale } from '@/i18n/locales';
+import { inLanguage } from '@/lib/public-pages';
 import { verifyPassword } from '../auth/crypto';
 import { loadEntitlements, STATE_LABELS } from '../billing/entitlements';
 import { IN_JOB } from '../billing/lease';
@@ -54,7 +55,9 @@ import { log } from '../log';
 import { queueEmail } from '../mail';
 import { languageOf, memberMail } from '../mail/members';
 import { getStorage, type ObjectStorage } from '../storage';
+import { translatorFor } from '../texts';
 import { recordAudit } from './audit';
+import { byOperator } from './audit-log';
 import { checkoutIsOpen, closeCheckout } from './billing';
 import { inOrg, requirePermission, type OrgContext } from './context';
 import { checkoutOpened, deleteOrg, lockForDeletion, orgDeletionBlocker } from './lifecycle';
@@ -74,8 +77,8 @@ async function orgOf(tx: Tx, orgId: string) {
   return org;
 }
 
-const settingsUrl = (slug: string) =>
-  `${getConfig().APP_BASE_URL.replace(/\/$/, '')}/app/${slug}/settings`;
+const appUrl = (path: string) => `${getConfig().APP_BASE_URL.replace(/\/$/, '')}${path}`;
+const settingsUrl = (slug: string) => appUrl(`/app/${slug}/settings`);
 
 /** 所有者と管理者の宛先（組織の削除・書き出しの知らせ） */
 async function managers(tx: Tx, orgId: string) {
@@ -85,6 +88,7 @@ async function managers(tx: Tx, orgId: string) {
       email: users.email,
       name: users.displayName,
       uiLocale: users.uiLocale,
+      disabledAt: users.disabledAt,
       role: memberships.role,
     })
     .from(memberships)
@@ -538,13 +542,16 @@ async function collectEntries(
       targetType: auditEvents.targetType,
       targetId: auditEvents.targetId,
       data: auditEvents.data,
+      byOperator,
     })
     .from(auditEvents)
     .where(eq(auditEvents.orgId, orgId))
     .orderBy(asc(auditEvents.createdAt));
-  const auditBytes = strToU8(
-    audit.map((a) => JSON.stringify(a)).join('\n') + (audit.length ? '\n' : ''),
+  const team = translatorFor(locale)('org.support.operator');
+  const auditLines = audit.map(({ byOperator, ...a }) =>
+    JSON.stringify(byOperator ? { ...a, actorName: team, actorEmail: null } : a),
   );
+  const auditBytes = strToU8(auditLines.join('\n') + (audit.length ? '\n' : ''));
   entries.push({
     path: 'audit-events.jsonl',
     size: auditBytes.length,
@@ -700,6 +707,7 @@ export function createExportHandler(
             await queueEmail(tx, {
               to: to.email,
               kind: 'org.export.ready',
+              until: expiresAt,
               ...memberMail('org.export.ready', to, org.name, {
                 org: org.name,
                 files: parts.length,
@@ -868,7 +876,8 @@ export async function requestOrgDeletion(ctx: OrgContext, raw: unknown) {
           org: org.name,
           by: me.displayName,
           at: scheduledFor,
-          url: settingsUrl(org.slug),
+          url: m.disabledAt ? appUrl(inLanguage(languageOf(m), '/legal')) : settingsUrl(org.slug),
+          stopped: !!m.disabledAt,
         }),
       });
     return { scheduledFor: scheduledFor.toISOString(), created: true };

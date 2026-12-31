@@ -553,7 +553,7 @@ test.describe.serial('契約・請求（R09）', () => {
       await ctx.addCookies(op.cookies);
       const ops = await ctx.newPage();
       await ops.goto('/ops/customers');
-      await ops.getByLabel('組織の名前・URL名で探す').fill(owner.org.slug);
+      await ops.getByRole('searchbox').fill(owner.org.slug);
       await ops.getByRole('button', { name: '探す' }).click();
       const row = ops.getByTestId(`customer-${owner.org.slug}`);
       await expect(row).toContainText('契約中');

@@ -167,6 +167,7 @@ export async function inviteMember(ctx: OrgContext, raw: unknown) {
     await queueEmail(tx, {
       to: input.email,
       kind: 'invitation',
+      until: inv!.expiresAt,
       ...invitationMail(
         input.locale ?? 'ja',
         org!.name,

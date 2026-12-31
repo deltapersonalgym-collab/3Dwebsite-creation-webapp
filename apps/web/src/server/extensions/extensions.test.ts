@@ -37,6 +37,7 @@ import {
   extensionInstallations,
   siteAnalyticsDaily,
   siteRevisions,
+  formSubmissions,
   sites,
   users,
   rateLimits,
@@ -1246,6 +1247,54 @@ describe('公式の拡張（GA4・HubSpot・Slack）', () => {
     text = (JSON.parse(req.body) as { text: string }).text;
     expect(text).toContain('saburo2@example.com');
     expect((await deliveries(instId)).every((d) => d.status === 'sent')).toBe(true);
+  });
+
+  it('shows in Slack what others wrote as text: nobody is called and no link is hidden', async () => {
+    await seedDocAndPublish();
+    const sl = await official('voxigon.slack-notify');
+    await install(sl.extensionId, ['forms.read'], {
+      webhookUrl: `${hooks.url}/slack/T000/B000/xyz`,
+      includeFields: true,
+    });
+    const hs = await official('voxigon.hubspot-forms');
+    await install(hs.extensionId, ['forms.read'], {
+      portalId: '123456',
+      formGuid: '1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f',
+    });
+    const value = '<!channel> <https://evil.example|請求書> R&D &lt;';
+    await submitForm({ name: value, email: 'shiro@example.com' });
+    await withOrg(db, cust.ctx.orgId, async (tx) => {
+      await tx.update(sites).set({ name: 'A&B <!here>' }).where(eq(sites.id, siteId));
+      const [sub] = await tx
+        .select()
+        .from(formSubmissions)
+        .where(eq(formSubmissions.siteId, siteId));
+      await tx
+        .update(formSubmissions)
+        .set({
+          formHeading: '<@U0001>',
+          pageSlug: '<x>',
+          fields: sub!.fields.map((f) => ({ ...f, label: `<${f.label}>` })),
+        })
+        .where(eq(formSubmissions.id, sub!.id));
+    });
+    hooks.requests.length = 0;
+    await runDeliveries();
+    const bodyFor = (path: string) =>
+      hooks.requests.find((r) => r.path.startsWith(path))!.body as string;
+    const { text } = JSON.parse(bodyFor('/slack/')) as { text: string };
+    expect(text).toContain('*A&amp;B &lt;!here&gt;* のフォーム「&lt;@U0001&gt;」（/&lt;x&gt;）');
+    expect(text).toContain(
+      '&gt;：&lt;!channel&gt; &lt;https://evil.example|請求書&gt; R&amp;D &amp;lt;',
+    );
+    expect(text).not.toMatch(/[<>]/);
+    // HubSpot takes the fields as they are
+    const sent = JSON.parse(bodyFor('/submissions/')) as {
+      fields: { value: string }[];
+      context: { pageName: string };
+    };
+    expect(sent.fields.map((f) => f.value)).toContain(value);
+    expect(sent.context.pageName).toBe('A&B <!here>：<@U0001>');
   });
 });
 

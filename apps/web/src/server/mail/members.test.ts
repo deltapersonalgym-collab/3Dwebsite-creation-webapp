@@ -45,7 +45,14 @@ const mails = (l: UiLocale): Record<string, MailText> => {
       until: at,
       url,
     }),
-    deletion: memberMail('org.deletion.requested', to, 'Aoki', { org: 'Aoki', by: 'Ken', at, url }),
+    deletion: memberMail('org.deletion.requested', to, 'Aoki', {
+      ...{ org: 'Aoki', by: 'Ken', at, url },
+      stopped: false,
+    }),
+    deletionForStopped: memberMail('org.deletion.requested', to, 'Aoki', {
+      ...{ org: 'Aoki', by: 'Ken', at, url },
+      stopped: true,
+    }),
     cancelled: memberMail('org.deletion.cancelled', to, 'Aoki', { org: 'Aoki', by: 'Ken', url }),
     blocked: memberMail('org.deletion.blocked', to, 'Aoki', {
       org: 'Aoki',
@@ -74,6 +81,30 @@ const mails = (l: UiLocale): Record<string, MailText> => {
       version: '1.2.0',
       reason: 'Reason',
     }),
+    siteStopped: memberMail('site.stopped', to, 'Aoki', {
+      site: 'Studio',
+      address: 'https://www.example.test/',
+      reason: 'Reason',
+      url,
+      stopped: false,
+    }),
+    siteStoppedToStopped: memberMail('site.stopped', to, 'Aoki', {
+      site: 'Studio',
+      address: 'https://www.example.test/',
+      reason: 'Reason',
+      url,
+      stopped: true,
+    }),
+    ...Object.fromEntries(
+      (['online', 'unpublished', 'archived', 'ended', 'deletion', 'offline'] as const).map(
+        (now) => [
+          `site.resumed ${now}`,
+          memberMail('site.resumed', to, 'Aoki', { site: 'Studio', now, url }),
+        ],
+      ),
+    ),
+    accountStopped: memberMail('account.disabled', to, null, { reason: 'Reason', url }),
+    accountBack: memberMail('account.enabled', to, null, { url }),
     withdrawn: withdrawnMail(to, 'ja', { deleted: ['Aoki'], left: ['Mori'] }),
     code: shareCodeMail(l, 'Studio', '012345'),
   };

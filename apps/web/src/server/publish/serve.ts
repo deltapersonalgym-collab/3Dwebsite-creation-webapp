@@ -76,6 +76,8 @@ export interface SiteEntry {
   secretOf: (e: ServeExtension) => string | null;
   /** 契約の終了で配信を止めている（M08。訪問者には公開の終了だけを伝える） */
   stopped: boolean;
+  /** The operator has stopped the site (services/suspension.ts). Visitors only learn that it is not available */
+  suspended: boolean;
   /** The plan puts "Made with voxigon" on the pages (T-103) */
   badge: boolean;
 }
@@ -93,6 +95,8 @@ interface ServeState {
   redirectEvidence: Map<string, string | null>;
   /** Content-Security-Policy per ETag, for the 304 answers. The ETag covers everything the policy depends on */
   policies: Map<string, string>;
+  /** The sites that the operator had stopped at `at` */
+  suspended: { ids: ReadonlySet<string>; at: number; asked: number };
 }
 
 const g = globalThis as unknown as { __voxigonServe?: ServeState };
@@ -103,6 +107,7 @@ function state(): ServeState {
     bodyBytes: 0,
     redirectEvidence: new Map(),
     policies: new Map(),
+    suspended: { ids: new Set(), at: 0, asked: 0 },
   };
   return g.__voxigonServe;
 }
@@ -186,20 +191,23 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
       manifest: PublicationManifest | null;
       primary_host: string | null;
       analytics_mode: string | null;
+      suspended: boolean;
     }>(sql`
       with target as (
         (select s.id, s.org_id, s.subdomain, s.published_publication_id,
+                s.suspended_at is not null as suspended,
                 s.analytics_settings->>'mode' as analytics_mode
            from sites s
           where s.archived_at is null and ${sub}::text is not null and s.subdomain = ${sub})
         union all
         (select s.id, s.org_id, s.subdomain, s.published_publication_id,
+                s.suspended_at is not null as suspended,
                 s.analytics_settings->>'mode' as analytics_mode
            from site_domains d join sites s on s.id = d.site_id
           where d.hostname = ${host} and d.status in ('verified', 'active') and s.archived_at is null)
         limit 1
       )
-      select t.id, t.org_id, t.subdomain, t.analytics_mode,
+      select t.id, t.org_id, t.subdomain, t.analytics_mode, t.suspended,
              p.id as pub_id, p.number as pub_number, p.manifest,
              (select d.hostname from site_domains d
                where d.site_id = t.id and d.status = 'active' and d.is_primary
@@ -237,6 +245,7 @@ async function lookupHost(deps: ServeDeps, host: string): Promise<SiteEntry | nu
     extensions,
     secretOf: secretReader(),
     stopped,
+    suspended: r.suspended,
     badge,
   };
 }
@@ -272,17 +281,43 @@ async function moveTo(host: string, entry: SiteEntry, deps: ServeDeps): Promise<
   }
 }
 
+const SUSPENDED_EVERY_MS = 60_000;
+
+/**
+ * Keeps in mind which sites the operator has stopped. What this web server remembers of a site can be from before the
+ * stop, if nobody has asked for the site since, and it must not come back while the database is away.
+ */
+async function noteSuspended(deps: ServeDeps): Promise<void> {
+  const { suspended } = state();
+  const at = deps.now();
+  if (at - suspended.asked < SUSPENDED_EVERY_MS) return;
+  suspended.asked = at;
+  try {
+    const { rows } = await withSystem(deps.db, (tx) =>
+      tx.execute<{ id: string }>(sql`select id from sites where suspended_at is not null`),
+    );
+    suspended.ids = new Set(rows.map((r) => r.id));
+    suspended.at = at;
+  } catch (err) {
+    log.warn('serve.suspended_unknown', { error: String(err) });
+  }
+}
+
 /** ホスト名からサイトを引く（短時間覚える。DB 障害時は最後の結果を使う） */
 export async function resolveSite(host: string, deps: ServeDeps): Promise<SiteEntry | null> {
   const s = state();
   const cached = s.hosts.get(host);
   if (cached && deps.now() - cached.at < deps.cacheMs) return cached.entry;
   try {
-    return await askHost(host, deps);
+    const entry = await askHost(host, deps);
+    await noteSuspended(deps);
+    return entry;
   } catch (err) {
     if (cached) {
       log.warn('serve.stale_host', { host, error: String(err) });
-      return cached.entry;
+      const { entry, at } = cached;
+      const suspended = !!entry && s.suspended.at >= at && s.suspended.ids.has(entry.siteId);
+      return suspended ? { ...entry, suspended } : entry;
     }
     throw err;
   }
@@ -351,6 +386,12 @@ const NOTICES = {
     ja: ['このサイトは公開を終了しました', 'ご覧いただきありがとうございました。'],
     en: ['This site is no longer published', 'Thank you for visiting.'],
     ko: ['이 사이트는 공개가 종료되었습니다', '방문해 주셔서 감사합니다.'],
+  },
+  suspended: {
+    status: 410,
+    ja: ['このサイトは現在ご覧いただけません', '公開が停止されています。'],
+    en: ['This site is not available', 'Its publication has been stopped.'],
+    ko: ['현재 이 사이트를 볼 수 없습니다', '공개가 중지되었습니다.'],
   },
   unavailable: {
     status: 503,
@@ -443,6 +484,8 @@ export async function serveSite(
     );
   }
 
+  // Stopped by the operator: before anything that belongs to the site, whether it has a contract or a publication or not
+  if (entry.suspended) return notice(req, 'suspended');
   // 契約の終了：ページ・フォーム・資料の配信を止める（検索結果から外れるよう 410。契約の画面の説明と同じ扱い）
   if (entry.stopped) return notice(req, 'stopped');
 

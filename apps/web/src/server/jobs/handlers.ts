@@ -1,7 +1,7 @@
 import { extensionDeliverHandler } from '../extensions/deliver';
 import { certRemoveHandler } from '../domains/cert-removal';
-import { formDeliverHandler } from '../forms/deliver';
-import { emailSendHandler } from '../mail';
+import { formDeliverHandler, withholdFormMail } from '../forms/deliver';
+import { createEmailSendHandler } from '../mail';
 import { opsAlertHandler } from '../ops/alerts';
 import { BrowserRenderer } from '../ai/p1/browser-reviewer';
 import { getConfig } from '../config';
@@ -40,7 +40,7 @@ export const aiRunHandler = createAiRunHandler({
 export function allHandlers(): JobHandler[] {
   return [
     pingHandler,
-    emailSendHandler,
+    createEmailSendHandler({ withhold: withholdFormMail }),
     aiRunHandler,
     publishHandler,
     certHandler,
