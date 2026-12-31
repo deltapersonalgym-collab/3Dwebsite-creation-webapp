@@ -667,6 +667,227 @@ describe('a step of the server that fails', { timeout: 2_000 }, () => {
   });
 });
 
+describe('undo and redo while the server is at work', { timeout: 2_000 }, () => {
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const AT_WORK = 300;
+  /** Two saved changes of the heading, and a server that takes its time from now on. */
+  async function slow() {
+    const all = open();
+    all.store.commit(op({ heading: 'A' }));
+    all.store.commit(op({ heading: 'B' }));
+    await settle();
+    const { server } = all;
+    const late =
+      <A extends unknown[], R>(call: (...a: A) => Promise<R>) =>
+      async (...a: A) => {
+        const answer = await call(...a);
+        await new Promise((ok) => setTimeout(ok, AT_WORK));
+        return answer;
+      };
+    server.edit = late(server.edit);
+    server.undo = late(server.undo);
+    server.restore = late(server.restore);
+    server.revisions = late(server.revisions);
+    return { ...all, first: server.revs[0]! };
+  }
+
+  it('leaves alone what is typed after the undo of a version that is being restored', async () => {
+    for (const typed of ['still', 'already saved', 'under the pointer'] as const) {
+      const { server, store, first, types } = await slow();
+      void store.restoreRevision(first);
+      await wait(100);
+      void store.undo();
+      await wait(100);
+      const since = op({ subheading: 'since' });
+      if (typed === 'still') store.type('sub', since);
+      else if (typed === 'already saved') store.commit(since);
+      else store.preview(since);
+      await wait(200);
+      expect(sub(store.get().doc), typed).toBe('since');
+      if (typed === 'under the pointer') store.commit(since);
+      await wait(3000);
+      expect(sub(server.head.document), typed).toBe('since');
+      expect(heading(server.head.document), typed).toBe(heading(doc0));
+      expect(types(), typed).toEqual(['restored']);
+      // One at a time, as always
+      await store.undo();
+      await wait(1000);
+      expect(sub(server.head.document), typed).toBe(sub(doc0));
+      void store.undo();
+      await wait(1000);
+      expect(heading(server.head.document), typed).toBe('B');
+    }
+  });
+
+  it('takes back the version itself when nothing was typed', async () => {
+    const { server, store, first } = await slow();
+    void store.restoreRevision(first);
+    await wait(100);
+    void store.undo();
+    await wait(1000);
+    expect(heading(server.head.document)).toBe('B');
+    void store.redo();
+    await wait(1000);
+    expect(heading(server.head.document)).toBe(heading(doc0));
+  });
+
+  it('takes back at once what was typed meanwhile, and redo brings it back', async () => {
+    for (const typed of ['still', 'done'] as const) {
+      const { server, store, first } = await slow();
+      void store.restoreRevision(first);
+      await wait(100);
+      if (typed === 'still') store.type('sub', op({ subheading: 'mine' }));
+      else store.commit(op({ subheading: 'mine' }));
+      void store.undo();
+      expect(sub(store.get().doc), typed).toBe(sub(doc0));
+      await wait(1000);
+      expect(heading(server.head.document), typed).toBe(heading(doc0));
+      expect(server.head.source, typed).toBe('restore');
+      expect(store.get().canRedo, typed).toBe(true);
+      await store.redo();
+      await wait(1000);
+      expect(sub(server.head.document), typed).toBe('mine');
+      expect(heading(server.head.document), typed).toBe(heading(doc0));
+    }
+  });
+
+  it('has nothing to redo from before a version that was restored', async () => {
+    const { store, first } = await slow();
+    void store.undo();
+    await wait(1000);
+    expect(store.get().canRedo).toBe(true);
+    void store.restoreRevision(first);
+    await wait(1000);
+    expect(store.get().canRedo).toBe(false);
+  });
+
+  it('takes back one step for every time it was pressed', async () => {
+    const { server, store, first, types } = await slow();
+    void store.restoreRevision(first);
+    await wait(100);
+    void store.undo();
+    void store.undo();
+    await wait(3000);
+    expect(types()).toEqual(['restored', 'restored']);
+    expect(heading(server.head.document)).toBe('A');
+
+    // The same when the second time comes while the first is on its way
+    void store.redo();
+    await wait(1000);
+    void store.redo();
+    await wait(100);
+    void store.redo();
+    await wait(3000);
+    expect(heading(server.head.document)).toBe(heading(doc0));
+    void store.undo();
+    await wait(100);
+    void store.undo();
+    await wait(3000);
+    expect(heading(server.head.document)).toBe('A');
+    expect(types()).not.toContain('refused');
+  });
+
+  it('leaves alone what is typed while an earlier undo is on its way', async () => {
+    for (const typed of ['still', 'done'] as const) {
+      const { server, store, first } = await slow();
+      void store.restoreRevision(first);
+      await wait(1000);
+      store.commit(op({ heading: 'C' }));
+      await wait(1000);
+      void store.undo();
+      await wait(100);
+      // The version, once the server has taken back C
+      void store.undo();
+      await wait(100);
+      if (typed === 'still') store.type('sub', op({ subheading: 'since' }));
+      else store.commit(op({ subheading: 'since' }));
+      await wait(3000);
+      expect(sub(server.head.document), typed).toBe('since');
+      expect(store.get().doc, typed).toEqual(server.head.document);
+      // Going back to the version before would take along what is saved by then
+      expect(heading(server.head.document), typed).toBe(typed === 'still' ? 'B' : heading(doc0));
+    }
+  });
+
+  it('counts what is typed during a redo as newer than that', async () => {
+    const { server, store, first } = await slow();
+    void store.restoreRevision(first);
+    await wait(1000);
+    void store.undo();
+    await wait(1000);
+    void store.redo();
+    await wait(100);
+    store.commit(op({ subheading: 'since' }));
+    await wait(1000);
+    expect(heading(server.head.document)).toBe(heading(doc0));
+    void store.undo();
+    await wait(1000);
+    expect(sub(server.head.document)).toBe(sub(doc0));
+    expect(heading(server.head.document)).toBe(heading(doc0));
+  });
+
+  it('has nothing to redo once something was typed during an undo', async () => {
+    const { server, store, first } = await slow();
+    void store.restoreRevision(first);
+    await wait(1000);
+    void store.undo();
+    await wait(100);
+    store.commit(op({ subheading: 'since' }));
+    await wait(1000);
+    // The version would take away what was typed
+    expect(store.get().canRedo).toBe(false);
+    expect(heading(server.head.document)).toBe('B');
+    expect(sub(server.head.document)).toBe('since');
+  });
+
+  it('takes back an own change at once while the result of an AI run is being read', async () => {
+    const { server, store } = await slow();
+    const { id } = server.other(op({ subheading: 'AI' }), 'ai');
+    const { draft } = server;
+    server.draft = async () => {
+      const answer = await draft();
+      await new Promise((ok) => setTimeout(ok, AT_WORK));
+      return answer;
+    };
+    void store.pull(id);
+    await wait(100);
+    void store.undo();
+    expect(heading(store.get().doc)).toBe('A');
+    await wait(2000);
+    expect(heading(server.head.document)).toBe('A');
+    expect(sub(server.head.document)).toBe('AI');
+    void store.redo();
+    await wait(1000);
+    expect(heading(server.head.document)).toBe('B');
+    expect(sub(server.head.document)).toBe('AI');
+  });
+
+  it('leaves alone what is typed while the list of older versions is loading', async () => {
+    const { server, first } = await slow();
+    server.restored(first.id);
+    const { store } = open(server);
+    void store.undo();
+    await wait(100);
+    store.type('sub', op({ subheading: 'since' }));
+    await wait(3000);
+    expect(sub(server.head.document)).toBe('since');
+    expect(store.get().save).toBe('saved');
+  });
+
+  it('leaves alone what is typed after a redo', async () => {
+    const { server, store, first } = await slow();
+    void store.restoreRevision(first);
+    await wait(1000);
+    void store.undo();
+    await wait(100);
+    void store.redo();
+    store.type('sub', op({ subheading: 'since' }));
+    await wait(3000);
+    expect(sub(server.head.document)).toBe('since');
+    expect(sub(store.get().doc)).toBe('since');
+  });
+});
+
 describe('undo after a reload', () => {
   async function edited() {
     const { server, store } = open();

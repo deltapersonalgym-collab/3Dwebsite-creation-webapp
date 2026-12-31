@@ -140,8 +140,10 @@ export class EditorStore {
   } | null = null;
   private burst: { key: string; ops: EditOp[]; summary?: string; timer: Timer } | null = null;
   private running = false;
-  /** The server is making a revision on its own. Changes wait until it is done. */
-  private paused = false;
+  /** The server is making a revision on its own, or one is being read. Changes wait until it is done. */
+  private paused: 'making' | 'reading' | null = null;
+  /** What redo had to offer when that began. The new revision ends it. */
+  private stale = new Set<Step>();
   private halted: 'conflict' | 'signedOut' | null = null;
   /** What others have changed since the confirmed revision, while a conflict stands. Null: not known. */
   private theirs: Target[] | null = null;
@@ -337,24 +339,30 @@ export class EditorStore {
 
   /* ---- undo and redo ---- */
 
+  /** Takes back the newest step there is when it is called. What is done after that stays. */
   async undo(): Promise<void> {
-    if (this.paused) await this.settled();
     if (this.burst) return this.withdraw();
     if (this.gesture) return this.cancel();
-    let step = this.past.at(-1);
+    while (this.paused === 'making' && !this.waits(this.past.at(-1))) {
+      // The newest step is the one the server is making
+      await this.settled();
+      if (this.burst || this.gesture || this.waits(this.past.at(-1))) return;
+    }
+    const newest = this.past.at(-1);
+    const untouched = () => this.past.at(-1) === newest;
+    let step = newest;
     if (!step) {
       step = this.older(await this.latestRevisions());
-      // What was changed while the list was loading came after this undo
-      if (this.past.length) return;
+      if (!untouched()) return;
     }
     if (!step) return this.emit({ type: 'nothingToUndo' });
-    if (step.kind !== 'local') {
-      const back = await this.takeBack(step);
-      if (!back) return;
-      this.past = this.past.filter((s) => s !== step);
-      this.future.push(back);
-      return this.publish();
-    }
+    if (step.kind !== 'local')
+      return this.takeBack(step, untouched, (back) => {
+        // Something new ends redo, also when it came while the server was at work
+        const redoable = untouched() && this.future.every((s) => this.stale.has(s));
+        this.past = this.past.filter((s) => s !== step);
+        if (redoable) this.future.push(back);
+      });
     let result;
     try {
       result = applyOps(this.local, step.inverse);
@@ -372,16 +380,18 @@ export class EditorStore {
   }
 
   async redo(): Promise<void> {
-    if (this.paused) await this.settled();
+    // Only what was undone while the server is at work can come back at once
+    const old = (s: Step | undefined) => !s || this.stale.has(s);
+    while (this.paused === 'making' && old(this.future.at(-1))) await this.settled();
     if (this.burst) this.finish();
     const step = this.future.at(-1);
     if (!step) return;
     if (step.kind !== 'local') {
-      const again = await this.takeBack(step);
-      if (!again) return;
-      this.future = this.future.filter((s) => s !== step);
-      this.past.push(again);
-      return this.publish();
+      const untouched = () => this.future.at(-1) === step;
+      return this.takeBack(step, untouched, (again) => {
+        this.future = this.future.filter((s) => s !== step);
+        this.put(again);
+      });
     }
     let result;
     try {
@@ -437,29 +447,42 @@ export class EditorStore {
     return (await this.flush()) ? this.loadRevisions() : [];
   }
 
+  /** Whether the server does not have this step yet. */
+  private waits(step: Step | undefined): boolean {
+    return this.queue.some((j) => j.step === step);
+  }
+
   /**
-   * Takes back a step the server made. Returns the step that reverts this again.
+   * Takes back a step the server made, if it is still `wanted` once everything is saved. `done` gets
+   * the step that reverts this again.
    *
    * Steps are taken back newest first, so whatever came later at the same place is undone already.
    * The server cannot see that and would refuse, hence `force`.
    */
-  private async takeBack(step: Remote | Restored): Promise<Step | null> {
+  private async takeBack(
+    step: Remote | Restored,
+    wanted: () => boolean,
+    done: (back: Step) => void,
+  ): Promise<void> {
     try {
-      const r = await this.exclusive((baseRevisionId) =>
-        step.kind === 'remote'
-          ? this.api.undo(step.revision.id, { baseRevisionId, force: true })
-          : this.api.restore(step.before.id, { baseRevisionId }),
+      const r = await this.exclusive(
+        (baseRevisionId) =>
+          step.kind === 'remote'
+            ? this.api.undo(step.revision.id, { baseRevisionId, force: true })
+            : this.api.restore(step.before.id, { baseRevisionId }),
+        ({ revision }) =>
+          done(
+            step.kind === 'remote'
+              ? { kind: 'remote', revision }
+              : { kind: 'restored', before: step.target, target: revision },
+          ),
+        wanted,
       );
-      if (!r) return null;
-      if (step.kind === 'remote') {
-        this.emit({ type: 'undone', number: step.revision.number });
-        return { kind: 'remote', revision: r.revision };
-      }
-      this.emit({ type: 'restored', number: step.before.number });
-      return { kind: 'restored', before: step.target, target: r.revision };
+      if (!r) return;
+      if (step.kind === 'remote') this.emit({ type: 'undone', number: step.revision.number });
+      else this.emit({ type: 'restored', number: step.before.number });
     } catch (e) {
       this.refuse(e);
-      return null;
     }
   }
 
@@ -467,22 +490,32 @@ export class EditorStore {
 
   /**
    * Runs work that makes a revision on the server, on top of everything that is saved. Changes made
-   * meanwhile wait and go on top of the result. Returns null when saving is not possible now.
+   * meanwhile wait and go on top of the result. `made` hears of it before anybody who waits goes on.
+   * Returns null when saving is not possible now, or when the work is not `wanted` any more by then.
    */
-  async exclusive<T extends Made>(work: (baseRevisionId: string) => Promise<T>): Promise<T | null> {
-    if (this.paused) await this.settled();
-    if (!(await this.flush())) {
+  async exclusive<T extends Made>(
+    work: (baseRevisionId: string) => Promise<T>,
+    made: (r: T) => void = () => {},
+    wanted: () => boolean = () => true,
+  ): Promise<T | null> {
+    // Several can wait for the same moment, so each has to look again
+    while (!this.idle) {
+      await this.settled();
+      const saved = await this.flush();
+      if (this.paused) continue;
+      if (saved) break;
       this.emit({ type: 'unsaved' });
       return null;
     }
-    this.paused = true;
-    this.publish();
+    if (!wanted()) return null;
+    this.pause('making');
     try {
       const r = await work(this.confirmed.head.id);
       // A proposal goes on top of what others have saved in the meantime
       const others = r.revision.number > this.confirmed.head.number + (r.changed ? 1 : 0);
       if (others) this.join(r);
       else this.goOn(r);
+      made(r);
       void this.loadRevisions();
       return r;
     } catch (e) {
@@ -490,11 +523,17 @@ export class EditorStore {
       void this.catchUp();
       throw e;
     } finally {
-      this.paused = false;
+      this.paused = null;
       this.publish({ savedAt: Date.now() });
       this.wake();
       void this.drain();
     }
+  }
+
+  private pause(why: 'making' | 'reading') {
+    this.paused = why;
+    this.stale = new Set(this.future);
+    this.publish();
   }
 
   private async settled(): Promise<void> {
@@ -502,10 +541,10 @@ export class EditorStore {
   }
 
   /** Takes over a revision the server made (an accepted AI proposal). Undo takes it back. */
-  async adopt<T extends Made>(work: (baseRevisionId: string) => Promise<T>): Promise<T | null> {
-    const r = await this.exclusive(work);
-    if (r?.changed) this.remember({ kind: 'remote', revision: r.revision });
-    return r;
+  adopt<T extends Made>(work: (baseRevisionId: string) => Promise<T>): Promise<T | null> {
+    return this.exclusive(work, ({ changed, revision }) => {
+      if (changed) this.remember({ kind: 'remote', revision });
+    });
   }
 
   /**
@@ -513,9 +552,8 @@ export class EditorStore {
    * changed meanwhile goes on top. Returns false when the result cannot be read now.
    */
   async pull(revisionId: string): Promise<boolean> {
-    if (this.paused) await this.settled();
-    this.paused = true;
-    this.publish();
+    while (this.paused) await this.settled();
+    this.pause('reading');
     try {
       while (this.running) await new Promise<void>((ok) => this.waiters.push(ok));
       const latest = await this.api.draft();
@@ -536,7 +574,7 @@ export class EditorStore {
       this.refuse(e);
       return false;
     } finally {
-      this.paused = false;
+      this.paused = null;
       this.publish();
       this.wake();
       if (!this.queue.length) void this.loadRevisions();
@@ -545,12 +583,15 @@ export class EditorStore {
   }
 
   private remember(step: Step) {
-    // Changes made while the server was at work come after it
-    const waiting = new Set<Step>(this.queue.map((j) => j.step));
-    const at = this.past.findIndex((s) => waiting.has(s));
-    this.past.splice(at < 0 ? this.past.length : at, 0, step);
-    this.future = [];
+    this.put(step);
+    this.future = this.future.filter((s) => !this.stale.has(s));
     this.publish();
+  }
+
+  /** Puts a step of the server under the changes made while it was at work. */
+  private put(step: Step) {
+    const at = this.past.findIndex((s) => this.waits(s));
+    this.past.splice(at < 0 ? this.past.length : at, 0, step);
   }
 
   /** Undoes one revision from the history and keeps everything after it. */
@@ -577,13 +618,16 @@ export class EditorStore {
   async restoreRevision(rev: Head): Promise<void> {
     let before = this.confirmed.head;
     try {
-      const r = await this.exclusive((baseRevisionId) => {
-        before = this.confirmed.head;
-        return this.api.restore(rev.id, { baseRevisionId });
-      });
-      if (!r) return;
-      if (r.changed) this.remember({ kind: 'restored', before, target: r.revision });
-      this.emit({ type: 'restored', number: rev.number });
+      const r = await this.exclusive(
+        (baseRevisionId) => {
+          before = this.confirmed.head;
+          return this.api.restore(rev.id, { baseRevisionId });
+        },
+        ({ changed, revision }) => {
+          if (changed) this.remember({ kind: 'restored', before, target: revision });
+        },
+      );
+      if (r) this.emit({ type: 'restored', number: rev.number });
     } catch (e) {
       this.refuse(e);
     }
