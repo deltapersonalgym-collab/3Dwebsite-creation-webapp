@@ -1,4 +1,10 @@
-import { applyOps, type EditOp, type SiteDocument } from '@mirai/site-schema';
+import {
+  applyOps,
+  oneLine,
+  sectionTypeLabel,
+  type EditOp,
+  type SiteDocument,
+} from '@mirai/site-schema';
 import {
   FIELD_LABEL,
   parseEditRequest,
@@ -441,24 +447,29 @@ export function clarifyQuestion(
   const { userScope, allowedPaths, focus, doc, responseLocale: loc } = input;
   const scoped = !!userScope?.length && !userScope.includes('site');
   if (intent.addPage && scoped && (allowedPaths?.length || !userScope!.includes('pages'))) {
-    const where = describeScope(userScope!, doc);
+    const where = areaLabel(userScope, doc, loc);
     return {
-      ja: `選んだ範囲（${where}）の中には新しいページを追加できません。新しいページとして追加しますか（部品の選択を外して、もう一度依頼してください）？ それとも、選んだページに部品として追加しますか？`,
-      en: `A new page can't be added inside the selected area (${where}). Do you want a new page (clear the selection and ask again), or a new section on the selected page?`,
-      ko: `선택한 범위(${where}) 안에는 새 페이지를 추가할 수 없습니다. 새 페이지로 추가할까요(선택을 해제하고 다시 요청해 주세요)? 아니면 선택한 페이지에 섹션으로 추가할까요?`,
+      ja: `選んだ範囲（${where}）の中には新しいページを追加できません。新しいページとして追加しますか？ それなら、${WHOLE_SITE.ja}、もう一度依頼してください。選んだページに部品として追加するなら、部品の名前を書いて、もう一度依頼してください。`,
+      en: `A new page can't be added inside the selected area (${where}). For a new page, ${WHOLE_SITE.en} and ask again. For a new section on the selected page, say which section to add and ask again.`,
+      ko: `선택한 범위(${where}) 안에는 새 페이지를 추가할 수 없습니다. 새 페이지로 추가하려면 ${WHOLE_SITE.ko} 다시 요청해 주세요. 선택한 페이지에 섹션으로 추가하려면 추가할 섹션 이름을 적어서 다시 요청해 주세요.`,
     }[loc];
   }
   // 節に分けた依頼（「トップの見出しを…、製品ページの小見出しを…」）は、節ごとに名指しした対象で、契約が見出しの候補を
   // 決める（決まらなければ契約が確かめる）。依頼全体の範囲の見出しの候補で確かめない（P1-A-004 の 8 回目）
   // (A section with a name is looked up by the contract as well)
   const named = intent.targetNames.some((o) => o.sure);
+  const headings = (cands: { sectionId: string }[]) =>
+    cands.length
+      ? areaLabel(
+          cands.slice(0, 6).map((c) => `section:${c.sectionId}`),
+          doc,
+          loc,
+        )
+      : '';
   if (intent.heading && !intent.addPage && !intent.clauses.length && !named) {
     const cands = headingCandidates(focus, doc, namedSectionType(intent));
     if (cands.length > 1) {
-      const list = cands
-        .slice(0, 6)
-        .map((c) => `「${c.pageTitle}」の「${c.heading}」`)
-        .join(loc === 'ja' ? '、' : ', ');
+      const list = headings(cands);
       return {
         ja: `どの見出しを変えますか？ 候補：${list}。ページか部品を選んで、もう一度依頼してください。`,
         en: `Which heading should change? Candidates: ${list}. Select the page or section and ask again.`,
@@ -467,15 +478,12 @@ export function clarifyQuestion(
     }
     // 見出しだけの依頼で、範囲の中に見出しがない（部品・演出を選んだなど）：サイトの見出しを候補に挙げて確かめる
     if (intent.headingOnly && !cands.length && !allowedPaths?.length) {
-      const all = headingCandidates([], doc)
-        .slice(0, 6)
-        .map((c) => `「${c.pageTitle}」の「${c.heading}」`)
-        .join(loc === 'ja' ? '、' : ', ');
-      const where = describeScope(focus, doc);
+      const all = headings(headingCandidates([], doc));
+      const where = areaLabel(focus, doc, loc);
       return {
-        ja: `選んだ範囲（${where}）に見出しが見つかりません。どの見出しを変えますか？${all ? ` 候補：${all}。` : ''}見出しのある部品かページを選んで、もう一度依頼してください。`,
-        en: `No heading was found in the selected area (${where}). Which heading should change?${all ? ` Candidates: ${all}.` : ''} Select the section or page with that heading and ask again.`,
-        ko: `선택한 범위(${where})에서 제목을 찾지 못했습니다. 어느 제목을 바꿀까요?${all ? ` 후보: ${all}.` : ''} 제목이 있는 섹션이나 페이지를 선택하고 다시 요청해 주세요.`,
+        ja: `依頼の範囲（${where}）に見出しが見つかりません。どの見出しを変えますか？${all ? ` 候補：${all}。` : ''}見出しのある部品かページを選んで、もう一度依頼してください。`,
+        en: `No heading was found in the area of the request (${where}). Which heading should change?${all ? ` Candidates: ${all}.` : ''} Select the section or page with that heading and ask again.`,
+        ko: `요청 범위(${where})에 제목이 없습니다. 어느 제목을 바꿀까요?${all ? ` 후보: ${all}.` : ''} 제목이 있는 섹션이나 페이지를 선택하고 다시 요청해 주세요.`,
       }[loc];
     }
   }
@@ -483,7 +491,8 @@ export function clarifyQuestion(
 }
 
 const CTA_KEYS = ['primaryCta', 'secondaryCta', 'primary', 'secondary'] as const;
-type Section = SiteDocument['pages'][number]['sections'][number];
+type Page = SiteDocument['pages'][number];
+type Section = Page['sections'][number];
 
 /**
  * 部品の中で、項目に当たる props のパス（変えてよい項目にする）。部品にない項目・文言でない項目は空（契約では
@@ -572,22 +581,47 @@ export function conflictQuestion(
   }[loc];
 }
 
-function describeScope(scope: string[], doc: SiteDocument): string {
-  return scope
-    .map((ref) => {
-      const [kind, id] = ref.split(':');
-      if (kind === 'section') {
-        const p = doc.pages.find((x) => x.sections.some((s) => s.id === id));
-        const s = p?.sections.find((x) => x.id === id);
-        const h = (s?.props as { heading?: unknown } | undefined)?.heading;
-        return typeof h === 'string' ? h : (s?.type ?? ref);
-      }
-      if (kind === 'page' || kind === 'scene')
-        return doc.pages.find((p) => p.id === id)?.title ?? ref;
-      return ref;
-    })
-    .join('、');
+/** Something the person wrote or sees, in a question */
+export const quoted = (text: string, l: Loc) => (l === 'ja' ? `「${text}」` : `"${text}"`);
+export const listed = (words: string[], l: Loc) => words.join(l === 'ja' ? '、' : ', ');
+
+/** A section in a question: its heading, or the name of its type, and the page it is on */
+export function sectionLabel(page: Page, section: Section, l: Loc): string {
+  const { heading } = section.props as { heading?: unknown };
+  const name =
+    typeof heading === 'string' && heading.trim()
+      ? oneLine(heading)
+      : (SECTION_WORDS.find(([t]) => t === section.type)?.[1][l] ??
+        sectionTypeLabel(section.type, l));
+  const [what, where] = [quoted(name, l), quoted(page.title, l)];
+  return { ja: `${where}の${what}`, en: `${what} on ${where}`, ko: `${where}의 ${what}` }[l];
 }
+
+/** The area of a request in a question. An id or a path means nothing to the person who asks */
+export function areaLabel(area: string[] | null | undefined, doc: SiteDocument, l: Loc): string {
+  const names = (area ?? []).flatMap((ref) => {
+    const [kind, id] = ref.split(':');
+    if (kind === 'theme' || kind === 'navigation') return [FIELD_LABEL[kind][l]];
+    const page = doc.pages.find((p) => p.id === id || p.sections.some((s) => s.id === id));
+    if (!page) return [];
+    const section = page.sections.find((s) => s.id === id);
+    if (section) return [sectionLabel(page, section, l)];
+    const title = quoted(page.title, l);
+    if (kind !== 'scene') return [title];
+    const scene = FIELD_LABEL.scene[l];
+    return [
+      { ja: `${title}の${scene}`, en: `the ${scene} on ${title}`, ko: `${title}의 ${scene}` }[l],
+    ];
+  });
+  return listed(names, l) || { ja: 'サイト全体', en: 'the whole site', ko: '사이트 전체' }[l];
+}
+
+/** Where the area of a request is chosen, in the words of the studio */
+export const WHOLE_SITE: Record<Loc, string> = {
+  ja: 'AIの欄で対象を「サイト全体」にして',
+  en: 'set the target in the AI panel to "Whole site"',
+  ko: 'AI 패널에서 대상을 "사이트 전체"로 하고',
+};
 
 const PAGE_OPS = new Set([
   'add_section',

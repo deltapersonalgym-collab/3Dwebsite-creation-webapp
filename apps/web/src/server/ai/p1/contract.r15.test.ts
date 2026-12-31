@@ -1,5 +1,20 @@
-import { Section, type SiteDocument } from '@mirai/site-schema';
+import {
+  BASIC_SECTION_TYPES,
+  createExtensionBlockSection,
+  createSection,
+  Section,
+  type SiteDocument,
+} from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
+import {
+  allowedPathsFor,
+  scopeFor,
+  suggestionsFor,
+  textFieldsOf,
+  type Selection,
+} from '@/app/app/[orgSlug]/sites/[siteId]/studio/model';
+import { messagesFor } from '@/i18n/messages';
+import { lookup } from '@/i18n/t';
 import { editFixtureDoc } from '../fixtures';
 import type { InferenceProvider } from '../provider';
 import {
@@ -9,7 +24,7 @@ import {
   typesUnderSelection,
   type EditContract,
 } from './contract';
-import { runEditP1 } from './edit';
+import { runEditP1, withParticles } from './edit';
 import { clarifyQuestion, conflictQuestion, editIntent } from './intent';
 
 /**
@@ -78,7 +93,7 @@ async function run(doc: Doc, instruction: string, scope: Scope, ops: unknown[], 
       maxTokens: 1000,
       temperature: 0,
     });
-    return { got: r.status as string, calls };
+    return { got: r.status as string, calls, ...('questions' in r && { asks: r.questions }) };
   } catch (err) {
     return { got: (err as { code?: string }).code ?? String(err), calls };
   }
@@ -97,7 +112,13 @@ async function rejects(doc: Doc, t: string, scope: Scope, wrong: Output[], l: Lo
 
 type Decision = { reason: string; question: string } | { contract: EditContract };
 /** What runEditP1 decides before the inference that edits, in the same order. Without a selection the search returns the page */
-function decide(doc: Doc, t: string, scope: Scope, l: Loc): Decision {
+function decide(
+  doc: Doc,
+  t: string,
+  scope: Scope,
+  l: Loc,
+  allowedPaths: string[] | null = null,
+): Decision {
   const read = editIntent(t, doc);
   const userScope = scope ? [scope] : null;
   const mismatch = selectionConflict(read, userScope, doc, l);
@@ -110,7 +131,7 @@ function decide(doc: Doc, t: string, scope: Scope, l: Loc): Decision {
   const located = whole(scope) ? (intent.addPage ? ['pages'] : [ON_PAGE]) : [scope];
   const page = resolvePageFocus(intent, { userScope, focus: located, doc, responseLocale: l });
   if ('question' in page) return page;
-  const input = { userScope, allowedPaths: null, focus: page.focus ?? located, doc };
+  const input = { userScope, allowedPaths, focus: page.focus ?? located, doc };
   const unclear = clarifyQuestion(intent, { ...input, responseLocale: l });
   if (unclear) return { reason: 'clarify', question: unclear };
   return resolveEditContract(intent, { ...input, located, responseLocale: l, contentLocale: l });
@@ -1661,5 +1682,616 @@ describe('Putting a section somewhere adds one or moves the one that is there, a
       ['en', "Don't put a FAQ section on the page"],
     ] as const)
       expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
+  });
+});
+
+describe('what the studio itself says', () => {
+  const text = (l: Loc, key: string) => lookup(messagesFor(l, { ai: true }), key)!;
+
+  /** One of every type of section, with the 3D scene of the fixture. Without headings: what a heading can be taken from */
+  const everything = (headings: boolean): Doc => {
+    const d = editFixtureDoc();
+    sections(d).splice(
+      0,
+      Infinity,
+      ...BASIC_SECTION_TYPES.map((t) => createSection(t)),
+      createExtensionBlockSection({
+        extensionId: 'acme.calendar',
+        blockId: 'calendar',
+        name: 'Calendar',
+        settings: {},
+      }),
+    );
+    for (const s of sections(d)) {
+      const p = s.props as Props;
+      if (headings && s.type !== 'extension_block') p.heading ??= 'A heading';
+      else if (!['hero', 'cta', 'contact_form'].includes(s.type)) delete p.heading;
+    }
+    return d;
+  };
+  const selections = (d: Doc): Selection[] => [
+    { kind: 'page' },
+    ...(d.pages[0]!.scene ? [{ kind: 'scene' } as const] : []),
+    ...sections(d).flatMap((s): Selection[] => [
+      { kind: 'section', sectionId: s.id },
+      ...textFieldsOf(s).map((f) => ({
+        kind: 'element' as const,
+        sectionId: s.id,
+        path: f.path.replace(/^(props\.(?:primary|secondary)(?:Cta)?)\.label$/, '$1'),
+      })),
+    ]),
+  ];
+
+  it.each(LANGS)('every suggestion works where it is offered: %s', (l) => {
+    const offered = new Set<string>();
+    for (const d of [site(l), everything(true), everything(false)])
+      for (const sel of selections(d))
+        for (const key of suggestionsFor(sel, d.pages[0]!)) {
+          offered.add(key);
+          const scope = scopeFor(sel, HOME)![0]!;
+          const allowed = allowedPathsFor(sel);
+          const got = decide(d, text(l, key), scope, l, allowed);
+          const note = `${text(l, key)} <- ${JSON.stringify(sel)}`;
+          expect(asked(got) ? got.question : 'goes on', note).toBe('goes on');
+        }
+    // The example of the AI panel stands there for any site, with the whole site as the target
+    const example = text(l, 'panels.ai.editExample').replace(/^(?:例：|Example: |예: )/, '');
+    for (const d of [site(l), everything(true), everything(false)]) {
+      const got = decide(d, example, null, l);
+      expect(asked(got) ? got.question : 'goes on', example).toBe('goes on');
+    }
+    expect([...offered].sort()).toEqual(
+      Object.keys(messagesFor(l, { ai: true }).studio.ai.suggest)
+        .map((k) => `studio.ai.suggest.${k}`)
+        .sort(),
+    );
+  });
+});
+
+describe('questions can be answered the way they ask for it', () => {
+  const PROD = 'pg_prod000001';
+  const TITLES: Record<Loc, string[]> = {
+    ja: ['ホーム', '製品', 'お問い合わせ'],
+    en: ['Home', 'Product', 'Contact'],
+    ko: ['홈', '제품', '문의'],
+  };
+  /** The site in one language, also the titles of its pages */
+  const titled = (l: Loc): Doc => {
+    const d = site(l);
+    [HOME, PROD, CONT].forEach((id, i) => {
+      d.pages.find((p) => p.id === id)!.title = TITLES[l][i]!;
+    });
+    return d;
+  };
+  type Pair = [ask: string, again: string];
+  /** The request that is asked about, and the same one corrected as the question says. `then` is what the question asks to select */
+  interface Row {
+    reason: string;
+    scope?: Scope;
+    then?: Scope;
+    allowed?: string[];
+    ja?: Pair;
+    en?: Pair;
+    ko?: Pair;
+  }
+  const same = (t: string): Pair => [t, t];
+  const ROWS: Row[] = [
+    {
+      reason: 'ambiguous_target',
+      ja: ['本文を短くして', '「私たちについて」の本文を短くして'],
+      en: ['Shorten the text', 'Shorten the body of the about us section'],
+      ko: ['본문을 줄여 주세요', '"회사 소개"의 본문을 줄여 주세요'],
+    },
+    {
+      reason: 'ambiguous_target',
+      then: on(TEXT),
+      ja: same('本文を短くして'),
+      en: same('Shorten the text'),
+      ko: same('본문을 줄여 주세요'),
+    },
+    {
+      reason: 'clarify',
+      ja: ['本文の部品の見出しを短くして', '「私たちについて」の見出しを短くして'],
+      en: ['Shorten the text section heading', 'Shorten the heading of "About us"'],
+      ko: ['본문 섹션의 제목을 줄여 주세요', '"회사 소개"의 제목을 줄여 주세요'],
+    },
+    {
+      reason: 'clarify',
+      scope: ON_PAGE,
+      then: null,
+      ja: same('施工事例のページを追加して'),
+      en: same('Add a case studies page'),
+      ko: same('시공 사례 페이지를 추가해 주세요'),
+    },
+    {
+      reason: 'clarify',
+      scope: ON_PAGE,
+      ja: ['施工事例のページを追加して', 'よくある質問の部品を追加して'],
+      en: ['Add a case studies page', 'Add a FAQ section'],
+      ko: ['시공 사례 페이지를 추가해 주세요', '자주 묻는 질문 섹션을 추가해 주세요'],
+    },
+    {
+      reason: 'structure_target',
+      ja: ['部品を一番上に移動して', 'よくある質問の部品を一番上に移動して'],
+      en: ['Move a section to the top', 'Move the FAQ to the top'],
+      ko: ['섹션을 맨 위로 옮겨 주세요', '자주 묻는 질문 섹션을 맨 위로 옮겨 주세요'],
+    },
+    {
+      reason: 'structure_target',
+      then: on(FAQ),
+      ja: same('削除して'),
+      en: same('Delete it'),
+      ko: same('삭제해 주세요'),
+    },
+    {
+      reason: 'look_by_hand',
+      ja: ['見出しを青に変えて', 'サイトの色を青くして'],
+      en: ['Make the heading blue', 'Change the site colors to blue'],
+      ko: ['제목을 파란색으로 바꿔 주세요', '사이트 색을 파란색으로 바꿔 주세요'],
+    },
+    {
+      reason: 'look_by_hand',
+      ja: ['見出しを青くして', 'では、見出しを短くして'],
+      en: ['Make the heading blue', 'Just shorten the heading then'],
+      ko: ['제목을 파란색으로 바꿔 주세요', '그럼 제목만 줄여 주세요'],
+    },
+    {
+      reason: 'look_by_hand',
+      scope: on(TEXT),
+      then: null,
+      ja: ['見出しを青くして', 'サイトの色を青くして'],
+      en: ['Make the heading blue', 'Change the site colors to blue'],
+      ko: ['제목을 파란색으로 바꿔 주세요', '사이트 색을 파란색으로 바꿔 주세요'],
+    },
+    {
+      reason: 'outside_named_section',
+      scope: on(FAQ),
+      then: null,
+      ja: same('背景を青くして'),
+      en: same('Make the background blue'),
+    },
+    {
+      reason: 'outside_named_section',
+      ja: ['よくある質問の背景を青くして', '背景を青くして'],
+      en: ['Make the background of the FAQ blue', 'Make the background blue'],
+      ko: ['자주 묻는 질문의 배경을 파란색으로 바꿔 주세요', '배경을 파란색으로 바꿔 주세요'],
+    },
+    {
+      reason: 'outside_named_section',
+      ja: ['特長にメニューの項目を追加して', 'メニューの項目を追加して'],
+      en: ['Give the features a menu item', 'Add a menu item'],
+      ko: ['특징에 메뉴 항목을 추가해 주세요', '메뉴 항목을 추가해 주세요'],
+    },
+    {
+      reason: 'outside_user_scope',
+      scope: ON_PAGE,
+      then: null,
+      ja: same('サイトの色を青くして'),
+      en: same('Change the site colors to blue'),
+      ko: same('사이트 색을 파란색으로 바꿔 주세요'),
+    },
+    {
+      reason: 'outside_user_scope',
+      scope: on(HERO),
+      then: ON_PAGE,
+      ja: same('回転を半分に'),
+      en: same('Halve the rotation'),
+      ko: same('회전만 절반으로'),
+    },
+    {
+      reason: 'selection_conflict',
+      scope: on(HERO),
+      then: on(FEAT),
+      ja: same('特長を短くして'),
+      en: same('Shorten the features'),
+      ko: same('특징을 줄여 주세요'),
+    },
+    {
+      reason: 'scope_conflict',
+      scope: ON_PAGE,
+      then: `page:${PROD}`,
+      ja: same('製品ページの見出しを短くして'),
+      en: same('Shorten the heading of the product page'),
+      ko: same('제품 페이지 메인 비주얼의 제목을 줄여 주세요'),
+    },
+    {
+      reason: 'field_not_found',
+      scope: on(FEAT),
+      then: on(HERO),
+      ja: same('小見出しを短くして'),
+      en: same('Shorten the subheading'),
+      ko: same('부제목을 줄여 주세요'),
+    },
+    {
+      reason: 'field_not_found',
+      ja: ['特長の小見出しを短くして', 'メインビジュアルの小見出しを短くして'],
+      en: ['Shorten the subheading of the features', 'Shorten the subheading of the hero'],
+      ko: ['특징의 부제목을 줄여 주세요', '메인 비주얼의 부제목을 줄여 주세요'],
+    },
+    {
+      reason: 'section_not_found',
+      ja: ['フッターを削除して', '「お客様の声」を削除して'],
+      en: ['Remove the footer', 'Remove "Testimonials"'],
+      ko: ['푸터를 삭제해 주세요', '"고객 후기"를 삭제해 주세요'],
+    },
+    {
+      reason: 'section_not_found',
+      scope: on(FEAT),
+      ja: ['バナーを削除して', '削除して'],
+      en: ['Remove the banner', 'Remove it'],
+      ko: ['배너를 삭제해 주세요', '삭제해 주세요'],
+    },
+    {
+      reason: 'page_not_found',
+      ja: ['事例のページに特長を追加して', '製品のページに特長を追加して'],
+      en: [
+        'Link the button to our Instagram',
+        'Link the button to https://www.instagram.com/voxigon',
+      ],
+      ko: ['버튼 링크를 채용 페이지로 바꿔 주세요', '버튼 링크를 제품 페이지로 바꿔 주세요'],
+    },
+    {
+      reason: 'conflict',
+      ja: ['見出しを変えて。見出しは変えないで', '見出しを「新しい光」に変えて'],
+      en: ['Change the button text but keep the button', 'Change the button text to "See more"'],
+      ko: ['버튼 문구를 바꾸되 버튼은 그대로 두세요', '버튼 문구를 "더 보기"로 바꿔 주세요'],
+    },
+    {
+      reason: 'already_present',
+      ja: ['メインビジュアルに見出しを追加して', 'メインビジュアルの見出しを「新しい光」に変えて'],
+      en: ['Add a heading to the hero', 'Change the heading of the hero to "New light"'],
+      ko: [
+        '메인 비주얼에 제목을 추가해 주세요',
+        '메인 비주얼의 제목을 "새로운 빛"으로 바꿔 주세요',
+      ],
+    },
+    {
+      reason: 'already_present',
+      scope: on(TEXT),
+      ja: ['本文に「送料無料」を入れて', '本文を「送料無料」を入れて書き直して'],
+      en: [
+        'Add "free shipping" to the body text',
+        'Rewrite the body text to include "free shipping"',
+      ],
+      ko: ['본문에 "무료 배송"을 넣어 주세요', '"무료 배송"이 들어가도록 본문을 고쳐 주세요'],
+    },
+    {
+      reason: 'already_present',
+      scope: on(HERO),
+      ja: ['小見出しに「送料無料」を入れて', '小見出しを「送料無料」を入れて書き直して'],
+      en: [
+        'Add "free shipping" to the subheading',
+        'Rewrite the subheading to include "free shipping"',
+      ],
+      ko: ['부제목에 "무료 배송"을 넣어 주세요', '"무료 배송"이 들어가도록 부제목을 고쳐 주세요'],
+    },
+    {
+      reason: 'already_absent',
+      ja: ['メインビジュアルの画像を削除して', 'メインビジュアルの小見出しを削除して'],
+      en: ['Remove the hero image', 'Remove the hero subheading'],
+      ko: ['메인 비주얼의 이미지를 삭제해 주세요', '메인 비주얼의 부제목을 삭제해 주세요'],
+    },
+    {
+      reason: 'already_in_state',
+      scope: on(HERO),
+      ja: ['一番上に移動して', '一番下に移動して'],
+      en: ['Move it to the top', 'Move it to the bottom'],
+      ko: ['맨 위로 옮겨 주세요', '맨 아래로 옮겨 주세요'],
+    },
+    {
+      reason: 'op_unsupported',
+      ja: ['メインビジュアルの見出しだけ隠して', 'メインビジュアルを隠して'],
+      en: ['Hide only the hero heading', 'Hide the hero section'],
+      ko: ['메인 비주얼의 제목만 숨겨 주세요', '메인 비주얼을 숨겨 주세요'],
+    },
+    {
+      reason: 'field_required',
+      ja: ['ボタンの文言を削除して', 'ボタンを削除して'],
+      en: ['Delete the button text', 'Remove the button'],
+      ko: ['버튼 문구를 삭제해 주세요', '버튼을 삭제해 주세요'],
+    },
+    {
+      reason: 'device_unrepresentable',
+      ja: ['スマホだけ見出しを短くして', '見出しを短くして'],
+      en: ['Shorten the heading on mobile only', 'Shorten the heading'],
+      ko: ['모바일에서만 제목을 줄여 주세요', '제목을 줄여 주세요'],
+    },
+    {
+      reason: 'device_scope_ambiguous',
+      ja: [
+        '特長をスマホで非表示にして。よくある質問の部品を一番上に移動して。',
+        '特長をスマホで非表示にして。よくある質問の部品をスマホで一番上に移動して。',
+      ],
+      en: [
+        'Hide the features on mobile and move the FAQ to the top',
+        'Hide the features on mobile and move the FAQ to the top on mobile',
+      ],
+      ko: [
+        '특징을 모바일에서 숨겨 주세요. 자주 묻는 질문을 맨 위로 옮겨 주세요.',
+        '특징을 모바일에서 숨겨 주세요. 자주 묻는 질문을 모바일에서 맨 위로 옮겨 주세요.',
+      ],
+    },
+    {
+      reason: 'add_or_change',
+      ja: ['よくある質問の部品を置いて', 'よくある質問の部品を追加して'],
+      en: ['Put the FAQ section on the page', 'Add a FAQ section'],
+      ko: ['자주 묻는 질문 섹션을 배치해 주세요', '자주 묻는 질문 섹션을 추가해 주세요'],
+    },
+    {
+      reason: 'add_or_change',
+      ja: ['よくある質問の部品を置いて', 'よくある質問の部品を一番上に移動して'],
+      en: ['Put the FAQ section on the page', 'Move the FAQ section to the top'],
+      ko: ['자주 묻는 질문 섹션을 배치해 주세요', '자주 묻는 질문 섹션을 맨 위로 옮겨 주세요'],
+    },
+    {
+      reason: 'create_binding_unresolved',
+      ja: ['特長に項目とボタンを追加して', '特長に項目を1つ追加して'],
+      en: ['Add a FAQ section and a features section', 'Add a features section'],
+      ko: ['자주 묻는 질문 섹션과 버튼을 추가해 주세요', '자주 묻는 질문 섹션을 추가해 주세요'],
+    },
+    {
+      reason: 'part_unresolved',
+      ja: ['特長に「保証あり」を入れて', '特長の部品に「保証あり」という項目を追加して'],
+      en: ['Add "Warranty" to the features', 'Add an item "Warranty" to the features section'],
+      ko: ['특징 섹션에 "보증 포함"을 원해요', '특징 섹션에 "보증 포함" 항목을 추가해 주세요'],
+    },
+    {
+      reason: 'part_unresolved',
+      ja: ['特長に「保証あり」を入れて', '「保証あり」という見出しの特長の部品を新しく追加して'],
+      en: [
+        'Add "Warranty" to the features',
+        'Add a new features section with the heading "Warranty"',
+      ],
+    },
+    {
+      reason: 'part_unsupported',
+      ja: ['ボタン付きのよくある質問の部品を追加して', 'よくある質問の部品を追加して'],
+      en: ['Add a FAQ section with an image', 'Add a FAQ section'],
+      ko: [
+        '이미지가 있는 자주 묻는 질문 섹션을 추가해 주세요',
+        '자주 묻는 질문 섹션을 추가해 주세요',
+      ],
+    },
+    {
+      reason: 'part_in_item',
+      scope: on(FEAT),
+      ja: ['項目に説明を追加して', '項目を詳しく書き直して'],
+      en: ['Add a description to the items', 'Rewrite the items with more detail'],
+      ko: ['항목에 설명을 추가해 주세요', '항목을 더 자세하게 바꿔 주세요'],
+    },
+    {
+      reason: 'place_unclear',
+      ja: ['よくある質問の部品を9番目に追加して', 'よくある質問の部品を一番下に追加して'],
+      en: ['Add a FAQ section in 99th place', 'Add a FAQ section at the bottom'],
+      ko: ['메인 비주얼을 0번째로 옮겨 주세요', '메인 비주얼을 맨 아래로 옮겨 주세요'],
+    },
+    {
+      reason: 'place_unsupported',
+      ja: [
+        '製品ページのボタンを一番上に追加して',
+        '製品ページのメインビジュアルにボタンを追加して',
+      ],
+      en: [
+        'Add a menu item for the product page at the top',
+        'Add a menu item for the product page',
+      ],
+    },
+    {
+      reason: 'place_no_room',
+      ja: ['PCで特長の部品を4番目に移動して', 'PCで特長の部品を一番下に移動して'],
+      en: [
+        'Move the CTA section to 2nd place on mobile',
+        'Move the CTA section to the top on mobile',
+      ],
+      ko: ['PC에서 특징 섹션을 4번째로 옮겨 주세요', 'PC에서 특징 섹션을 맨 아래로 옮겨 주세요'],
+    },
+    {
+      reason: 'ref_ambiguous',
+      ja: ['特長の部品を本文の部品の下に置いて', '特長の部品を「お客様の声」の下に置いて'],
+      en: ['Move the hero below the text section', 'Move the hero below "Testimonials"'],
+      ko: [
+        '특징 섹션을 본문 섹션 아래로 옮겨 주세요',
+        '특징 섹션을 "고객 후기" 아래로 옮겨 주세요',
+      ],
+    },
+    {
+      reason: 'ref_not_found',
+      ja: ['この部品の下によくある質問の部品を追加して', '特長の下によくある質問の部品を追加して'],
+      en: ['Add a FAQ section below this one', 'Add a FAQ section below the features section'],
+      ko: [
+        '이 섹션 아래에 자주 묻는 질문 섹션을 추가해 주세요',
+        '특징 섹션 아래에 자주 묻는 질문 섹션을 추가해 주세요',
+      ],
+    },
+    {
+      reason: 'ambiguous_literal',
+      en: ['Change the heading to Design and Color', 'Change the heading to "Design and Color"'],
+    },
+    {
+      reason: 'literal_conflict',
+      en: [
+        'Change the homepage hero heading to "Alpha" or "Beta"',
+        'Change the homepage hero heading to "Beta"',
+      ],
+    },
+    {
+      reason: 'protect_only',
+      ja: ['見出しは、そのままで。', '見出しは、そのままで。小見出しを短くして'],
+      en: ['Change the heading to Never Settle.', 'Change the heading to "Never Settle."'],
+      ko: ['버튼은 바꾸지 마세요.', '버튼은 바꾸지 마세요. 제목을 줄여 주세요.'],
+    },
+    {
+      reason: 'protect_unsupported',
+      ja: ['価格はそのままで、見出しを短くして', '見出しを短くして'],
+      en: ['Shorten the heading and leave the price as it is', 'Shorten the heading'],
+      ko: ['제목을 줄이고 가격은 그대로 두세요', '제목을 줄여 주세요'],
+    },
+    {
+      reason: 'reference_not_found',
+      ja: ['お客様の声の「OLD」を「NEW」に変えて', '「お客様の声」を「みんなの声」に変えて'],
+      en: ['In the testimonials, change "OLD" to "NEW"', 'Change "Testimonials" to "Voices"'],
+      ko: [
+        '고객 후기의 "OLD"를 "NEW"로 바꿔 주세요',
+        '"고객 후기"를 "모두의 목소리"로 바꿔 주세요',
+      ],
+    },
+    {
+      reason: 'section_in_section',
+      ja: ['特長によくある質問の部品を追加して', '特長の下によくある質問の部品を追加して'],
+      en: ['Add a FAQ to "Testimonials"', 'Add a new FAQ section at the bottom'],
+      ko: [
+        '특징 섹션에 자주 묻는 질문 섹션을 추가해 주세요',
+        '특징 섹션 아래에 새 자주 묻는 질문 섹션을 추가해 주세요',
+      ],
+    },
+    {
+      reason: 'owner_unclear',
+      ja: [
+        '特長の部品を追加して。見出しは「保証」にして',
+        '見出しが「保証」の特長の部品を追加して',
+      ],
+      en: [
+        'Add a features section. The heading should be "Warranty"',
+        'Add a features section with the heading "Warranty"',
+      ],
+      ko: [
+        '특징 섹션을 추가해 주세요. 제목은 "보증"으로 해 주세요',
+        '"보증" 제목의 특징 섹션을 추가해 주세요',
+      ],
+    },
+    {
+      reason: 'button_parts_unresolved',
+      ja: [
+        'ボタンの文言を「見る」にして製品ページへ飛ばして',
+        'ボタンのリンク先を製品ページに変えて',
+      ],
+      en: [
+        'Add a "Contact" button to the hero. Link it to the product page',
+        'Add a button "Contact" linking to the "Product" page to the hero',
+      ],
+      ko: [
+        '버튼 문구를 "보기"로 바꾸고 제품 페이지로 이동하게 해 주세요',
+        '버튼 링크를 제품 페이지로 바꿔 주세요',
+      ],
+    },
+    {
+      reason: 'member_unresolved',
+      ja: ['特長の項目を削除して', '特長の項目「調光」を削除して'],
+      en: ['Remove the features items', 'Remove the item "調光" from the features'],
+      ko: ['특징의 항목만 삭제해 주세요', '특징의 "調光" 항목을 삭제해 주세요'],
+    },
+    {
+      reason: 'subfield_unresolved',
+      ja: ['3Dの色だけ変えて', '3Dの照明の明るさを変えて'],
+      en: ['Change only the 3D glow', 'Change the 3D lighting brightness'],
+      ko: ['3D 색만 바꿔 주세요', '3D 조명 밝기를 바꿔 주세요'],
+    },
+    {
+      reason: 'unresolved_exclusive',
+      ja: ['少しだけ良くして', '見出しだけ短くして'],
+      en: ['Just make it pop.', 'Just shorten the heading.'],
+      ko: ['밝게만 해 주세요', '3D 조명 밝기만 밝게 해 주세요'],
+    },
+    {
+      reason: 'unresolved_field',
+      ja: ['お客様の声を一番上に', '「お客様の声」を一番上に移動して'],
+      en: ['Testimonials first', 'Move "Testimonials" to the top'],
+      ko: ['고객 후기를 맨 위로', '"고객 후기"를 맨 위로 옮겨 주세요'],
+    },
+    {
+      reason: 'unresolved',
+      en: ['The heading, only.', 'Change only the heading to "New light"'],
+    },
+    {
+      reason: 'url_ambiguous',
+      ja: ['製品のページにURLを追加して', '製品のページのボタンのリンク先を変えて'],
+      en: ['Add a URL to the product page', 'Change the page URL of the product page to "r1"'],
+    },
+    {
+      reason: 'allowed_paths_mismatch',
+      scope: on(FAQ),
+      allowed: ['props'],
+      ja: same('この部品をスマホで隠して'),
+      en: same('Hide this on mobile'),
+      ko: same('이 섹션을 모바일에서 숨겨 주세요'),
+    },
+    {
+      reason: 'allowed_paths_mismatch',
+      scope: on(HERO),
+      allowed: ['props.heading'],
+      ja: same('小見出しを短くして'),
+      en: same('Shorten the subheading'),
+      ko: same('부제목을 줄여 주세요'),
+    },
+  ];
+  const ASKED = ROWS.flatMap((row) =>
+    LANGS.flatMap((l) => (row[l] ? [{ ...row, l, ask: row[l][0], again: row[l][1] }] : [])),
+  );
+
+  it.each(LANGS)('the corrected request goes on: %s', (l) => {
+    const wrong = ASKED.filter((x) => x.l === l).flatMap((x) => {
+      const scope = x.scope ?? null;
+      const first = decide(titled(l), x.ask, scope, l, x.allowed);
+      const then = decide(titled(l), x.again, x.then === undefined ? scope : x.then, l);
+      return [
+        ...(asked(first) && first.reason === x.reason
+          ? []
+          : [`${x.ask}: ${asked(first) ? first.reason : 'goes on'}, not ${x.reason}`]),
+        ...(asked(then) ? [`${x.ask} -> ${x.again}: ${then.reason} ${then.question}`] : []),
+      ];
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(LANGS)('no question shows an ID, a path or the marks of another language: %s', (l) => {
+    const texts = JSON.stringify(titled(l));
+    const wrong = ASKED.filter((x) => x.l === l).flatMap((x) => {
+      const got = decide(titled(l), x.ask, x.scope ?? null, l, x.allowed);
+      if (!asked(got)) return [x.ask];
+      // Words of the person and of the site stay as they are
+      const own = withParticles(got.question).replace(
+        /「([^「」]*)」|"([^"]*)"/g,
+        (m, ja, other) => (x.ask.includes(ja ?? other) || texts.includes(ja ?? other) ? '' : m),
+      );
+      const shown = [
+        /\b(?:pg|sec|itm|nav|obj|scn)_\w+/,
+        /\b(?:props|layout|theme|navigation|pages|sections|scene)[.[]|\(props\)/,
+        ...(l === 'ja' ? [/\(s\)/] : [/[\u3000-\u30ff\u4e00-\u9fff\uff01-\uff5e]/]),
+        ...(l === 'ko' ? [/[가-힣]["”)]*(?:을\(를\)|은\(는\)|이\(가\))/] : []),
+      ].filter((re) => re.test(own));
+      return shown.map((re) => `${x.ask}: ${re} ${got.question}`);
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(LANGS)('the target that a question names is the one in the AI panel: %s', (l) => {
+    const site = messagesFor(l, { ai: true }).panels.ai.wholeSite;
+    const outside = decide(
+      titled(l),
+      ROWS.find((r) => r.reason === 'outside_user_scope')![l]![0],
+      ON_PAGE,
+      l,
+    );
+    expect(asked(outside) && outside.question).toContain(site);
+  });
+
+  it('a name that nobody wrote is not to be left out', () => {
+    const blue = 'Make the background blue';
+    const selected = decide(titled('en'), blue, on(FAQ), 'en');
+    expect(asked(selected) && selected.question).toMatch(/Whole site/);
+    expect(asked(selected) && selected.question).not.toMatch(/leave the name/);
+    const named = decide(titled('en'), 'Make the background of the FAQ blue', null, 'en');
+    expect(asked(named) && named.question).toMatch(/leave the name of the section out/);
+  });
+
+  it('a Korean particle follows the word before it', async () => {
+    expect(
+      withParticles('제목을(를) 본문은(는) 메뉴이(가) "홈"을(를) "문의"을(를) (폼)이(가)'),
+    ).toBe('제목을 본문은 메뉴가 "홈"을 "문의"를 (폼)이');
+    // The last sound of a word in another script is not known
+    expect(withParticles('"FAQ"을(를) 3D은(는)')).toBe('"FAQ"을(를) 3D은(는)');
+    const { asks } = await run(titled('ko'), '메인 비주얼에 제목을 추가해 주세요', null, [], 'ko');
+    expect(asks?.join()).toMatch(/제목이 이미 있습니다/);
+    expect(asks?.join()).not.toMatch(/\((?:를|는|가)\)/);
   });
 });

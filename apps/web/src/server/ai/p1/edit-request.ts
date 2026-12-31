@@ -104,10 +104,10 @@ export const FIELD_LABEL: Record<FieldKind, Record<Lang, string>> = {
   theme: { ja: '色・フォント', en: 'colors and fonts', ko: '색상·글꼴' },
   layout: { ja: '並び・配置', en: 'layout', ko: '배치' },
   scene: { ja: '3D の演出', en: '3D scene', ko: '3D 연출' },
-  form: { ja: 'フォーム', en: 'form', ko: '양식' },
+  form: { ja: 'フォーム', en: 'form', ko: '폼' },
   price: { ja: '価格', en: 'price', ko: '가격' },
   pageTitle: { ja: 'ページのタイトル', en: 'page title', ko: '페이지 제목' },
-  navigation: { ja: 'メニュー', en: 'navigation', ko: '메뉴' },
+  navigation: { ja: 'メニュー', en: 'menu', ko: '메뉴' },
   slug: { ja: 'ページの URL', en: 'page URL', ko: '페이지 주소' },
   seo: { ja: 'SEO（検索の表示）', en: 'SEO settings', ko: 'SEO(검색 표시)' },
 };

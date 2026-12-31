@@ -13,11 +13,17 @@ import {
 import { Icon } from '@/components/Icon';
 import { useLocale, useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
-import type { MessageKey } from '@/i18n/t';
 import { ApiError } from '@/lib/api-client';
 import type { EditResponse } from '../../studio-types';
 import { useDoc, useStudio } from '../context';
-import { allowedPathsFor, IMAGE_PATH, sameSelection, scopeFor, type Selection } from '../model';
+import {
+  allowedPathsFor,
+  IMAGE_PATH,
+  sameSelection,
+  scopeFor,
+  suggestionsFor,
+  type Selection,
+} from '../model';
 import { SeePlans } from '../SeePlans';
 
 interface PartRun {
@@ -171,18 +177,6 @@ export function usePartAi(): PartAiValue {
   return v;
 }
 
-const isButton = (sel: Selection) =>
-  sel?.kind === 'element' && /^props\.(primaryCta|secondaryCta|primary|secondary)$/.test(sel.path);
-
-function examples(sel: Selection): MessageKey[] {
-  if (!sel) return [];
-  if (sel.kind === 'object') return [];
-  if (sel.kind === 'scene') return ['studio.ai.suggest.halfRotate', 'studio.ai.suggest.warmLight'];
-  if (isButton(sel)) return ['studio.ai.suggest.ctaAction'];
-  if (sel.kind === 'element') return ['studio.ai.suggest.shorter', 'studio.ai.suggest.concrete'];
-  return ['studio.ai.suggest.headingShorter'];
-}
-
 /** Focuses the field for a request about the selected part. */
 export const focusPartAi = () =>
   document.querySelector<HTMLTextAreaElement>('[data-testid="part-ai"] textarea')?.focus();
@@ -277,7 +271,7 @@ export function PartAi({ name, target }: { name: string; target: string }) {
           </p>
           {!text && !busy && !(mine && request?.run) && (
             <div className="vx-chips">
-              {examples(s.selection).map((k) => (
+              {suggestionsFor(s.selection, page).map((k) => (
                 <button key={k} type="button" className="vx-chip" onClick={() => void ask(t(k))}>
                   {t(k)}
                 </button>

@@ -238,7 +238,7 @@ export const studio = defineMessages({
       },
       suggest: {
         halfRotate: 'Rotate at half speed only',
-        warmLight: 'Warmer lighting',
+        warmLight: 'Make the lighting warmer',
         shorter: 'Make it shorter',
         concrete: 'Make it more specific',
         headingShorter: 'Shorten the heading',

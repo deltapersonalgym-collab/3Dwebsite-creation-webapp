@@ -225,6 +225,25 @@ export function allowedPathsFor(sel: Selection): string[] | null {
   return null;
 }
 
+/**
+ * Requests that the studio offers for the selected part. They are sent as they are written, so each of them has to work
+ * everywhere it is offered (server/ai/p1/contract.r15.test.ts)
+ */
+export function suggestionsFor(sel: Selection, page: Page): MessageKey[] {
+  if (!sel || sel.kind === 'object') return [];
+  if (sel.kind === 'scene') return ['studio.ai.suggest.halfRotate', 'studio.ai.suggest.warmLight'];
+  if (sel.kind === 'element')
+    return BUTTON_PATH.test(sel.path)
+      ? ['studio.ai.suggest.ctaAction']
+      : ['studio.ai.suggest.shorter', 'studio.ai.suggest.concrete'];
+  const heading = (s: Section | undefined) => !!s && readPath(s, 'props.heading');
+  const named =
+    sel.kind === 'section'
+      ? heading(page.sections.find((s) => s.id === sel.sectionId))
+      : page.sections.some(heading);
+  return named ? ['studio.ai.suggest.headingShorter'] : [];
+}
+
 export function scopeFor(sel: Selection, pageId: string): string[] | null {
   if (!sel) return null;
   if (sel.kind === 'section' || sel.kind === 'element') return [`section:${sel.sectionId}`];
