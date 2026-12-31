@@ -10,6 +10,7 @@ import { usageCounts } from '../billing/usage';
 import { assets, assetVersions, siteFormSettings, siteRevisions, sites } from '../db/schema';
 import { localizeError } from '../i18n-errors';
 import { getStorage } from '../storage';
+import { cleanKey, textureKey } from '../publish/images';
 import { filesOfVersion } from '../storage/asset-files';
 import {
   deleteAsset,
@@ -60,7 +61,10 @@ async function filesLeft(ctx: OrgContext, versions: { storageKey: string }[]) {
   return keys.filter((_, i) => found[i]);
 }
 
-/** A picture that was replaced once. Lists have shown both versions, so each has its small picture too */
+/**
+ * A picture that was replaced once. Lists have shown both versions, so each has its small picture too, and pages and
+ * shared drafts have left their copies.
+ */
 async function replacedPicture(ctx: OrgContext) {
   const { asset } = await uploadAsset(
     ctx,
@@ -69,6 +73,9 @@ async function replacedPicture(ctx: OrgContext) {
   );
   await replaceAsset(ctx, asset.id, { bytes: await png('#996633'), filename: 'b.png' });
   for (const v of [1, 2]) await readAssetThumbnail(ctx, asset.id, v);
+  for (const v of await versionsOf(ctx, asset.id))
+    for (const copy of [cleanKey, textureKey])
+      await getStorage().put(copy(v.storageKey), PNG_1x1, 'image/png');
   return asset.id;
 }
 
@@ -99,7 +106,7 @@ describe('deleting an asset', () => {
     const id = await replacedPicture(ctx);
     const versions = await versionsOf(ctx, id);
     await expect(deleteAsset(other, id)).rejects.toMatchObject({ status: 404 });
-    expect(await filesLeft(ctx, versions)).toHaveLength(4);
+    expect(await filesLeft(ctx, versions)).toHaveLength(8);
     expect((await versionsOf(ctx, id)).every((v) => !v.deletedAt)).toBe(true);
   });
 

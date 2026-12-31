@@ -137,7 +137,7 @@ export async function opsCustomerDetail(op: OperatorContext, orgId: string) {
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
       .where(eq(memberships.orgId, orgId))
-      .orderBy(asc(memberships.createdAt));
+      .orderBy(asc(memberships.createdAt), asc(users.email));
     const invoices = await tx
       .select()
       .from(billingInvoices)
