@@ -14,7 +14,9 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   duplicateEntryOps,
+  duplicatePageOps,
   entryOf,
+  freeSlug,
   moveEntryOps,
   removeElementOps,
   swapCtaOps,
@@ -104,6 +106,22 @@ describe('entries of a list', () => {
     expect(next.translations?.en?.[key]?.v).toBe('How long does it take?');
   });
 
+  it('of a form are copied under a name that no other field has', () => {
+    const { doc, pageId, id } = withSection('contact_form');
+    const fields = () => list(sectionOf(now, id), 'fields') as { id: string; name: string }[];
+    let now = doc;
+    const [first, ...others] = fields();
+    // Twice, because the second copy must not take the name of the first
+    for (let i = 0; i < 2; i++) {
+      const path = `props.fields[${first!.id}].label`;
+      now = run(now, duplicateEntryOps(now, sectionOf(now, id), pageId, path)!.ops);
+    }
+    expect(fields()).toHaveLength(others.length + 3);
+    expect(new Set(fields().map((f) => f.name)).size).toBe(others.length + 3);
+    // What the site has collected so far stays with the original
+    expect(fields()[0]).toEqual(first);
+  });
+
   it('are found from any of their elements', () => {
     const { doc, id } = withSection('features');
     const s = sectionOf(doc, id);
@@ -111,6 +129,39 @@ describe('entries of a list', () => {
     expect(entryOf(s, `props.items[${item.id}].body`)?.index).toBe(1);
     expect(entryOf(s, 'props.heading')).toBeNull();
     expect(entryOf(s, 'props.items[itm_gone00].body')).toBeNull();
+  });
+});
+
+describe('a copy of a page', () => {
+  const site = (slug: string, lang?: 'en') => {
+    const page = createPage({ title: '長'.repeat(200), slug, kind: 'custom', lang: 'ja' });
+    const doc = applyOps(createStarterDocument({ name: 'Test' }), [
+      { op: 'add_page', page },
+      ...(lang ? [{ op: 'update_meta', changes: { languages: [{ lang, publish: false }] } }] : []),
+    ]).document;
+    return { doc, id: page.id };
+  };
+
+  it('gets an address the document accepts, however long the first one is', () => {
+    // Cut anywhere, it must not end in the middle of a separator
+    for (const slug of [
+      `${'a'.repeat(69)}-${'b'.repeat(10)}`,
+      `${'a'.repeat(68)}/${'b'.repeat(11)}`,
+    ]) {
+      const { doc, id } = site(slug);
+      const next = run(run(doc, duplicatePageOps(doc, id, (n) => `${n}のコピー`)!.ops), [
+        { op: 'update_page', pageId: id, changes: { title: 'x' } },
+      ]);
+      const again = run(next, duplicatePageOps(next, id, (n) => n)!.ops);
+      expect(new Set(again.pages.map((p) => p.slug)).size).toBe(4);
+    }
+  });
+
+  it('or a new page never gets the address of a language', () => {
+    const { doc } = site('about', 'en');
+    expect(freeSlug(doc, 'en')).toBe('en-2');
+    expect(freeSlug(doc, 'ko')).toBe('ko');
+    expect(freeSlug(doc, 'about')).toBe('about-2');
   });
 });
 

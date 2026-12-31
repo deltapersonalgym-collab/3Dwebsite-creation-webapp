@@ -1,10 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SITE_LANGS, type Cta, type SiteDocument, type SiteLang } from '@mirai/site-schema';
+import {
+  applyOps,
+  SITE_LANGS,
+  sourceHash,
+  translatableFields,
+  translationSummary,
+  type Cta,
+  type Section,
+  type SiteDocument,
+  type SiteLang,
+} from '@mirai/site-schema';
 import { messagesFor } from '@/i18n/messages';
 import { createTranslator } from '@/i18n/t';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
 import { actionsFor } from './actions';
 import type { Notice } from './context';
+import { entryOf } from './doc-ops';
+import { textFieldsOf } from './model';
 import { EditorStore, type EditorApi } from './store';
 
 // Actions scroll to what they made
@@ -107,6 +119,74 @@ describe.each(SITES)('a new call to action in $site', ({ doc }) => {
           : { type: 'page', pageId: contact.id },
       );
     }
+  });
+});
+
+/** Everything in a section that can be selected: its texts and buttons, and the entries of its lists. */
+const elementsOf = (section: Section) => [
+  ...['primaryCta', 'secondaryCta', 'primary', 'secondary'].map((k) => `props.${k}`),
+  ...textFieldsOf(section).map((f) => f.path),
+];
+const count = (doc: SiteDocument) => (JSON.stringify(doc).match(/"id":/g) ?? []).length;
+
+describe.each(SITES)('a copy in $site', ({ doc }) => {
+  it('can be made of every page, section, entry and object', () => {
+    const failed: string[] = [];
+    for (const page of doc.pages) {
+      const copy = (name: string, run: (act: ReturnType<typeof studio>['act']) => void) => {
+        const s = studio(doc, page.id);
+        run(s.act);
+        if (count(s.now()) <= count(doc)) failed.push(`${name}: ${s.refused[0]}`);
+      };
+      copy(page.title, (act) => act.duplicatePage(page.id));
+      for (const o of page.scene?.objects ?? [])
+        copy(`object ${o.id}`, (act) => act.duplicateObject(o.id));
+      for (const section of page.sections) {
+        copy(section.type, (act) => act.duplicateSection(section.id));
+        for (const path of elementsOf(section).filter((p) => entryOf(section, p)))
+          copy(`${section.type} ${path}`, (act) => act.duplicateEntry(section.id, path));
+      }
+    }
+    expect(failed).toEqual([]);
+  });
+});
+
+describe.each(SITES.filter((s) => s.site.endsWith(' ja')))('a translated $site', ({ doc }) => {
+  const { document } = applyOps(doc, [
+    { op: 'update_meta', changes: { languages: [{ lang: 'en', publish: true }] } },
+    {
+      op: 'set_translations',
+      lang: 'en',
+      entries: Object.fromEntries(
+        translatableFields(doc).map((f) => [
+          f.key,
+          { v: f.value, s: 'approved', h: sourceHash(f.value) },
+        ]),
+      ),
+    },
+  ]);
+
+  it('is copied as well after something translated was deleted in it', () => {
+    const failed: string[] = [];
+    let deleted = 0;
+    for (const page of document.pages)
+      for (const section of page.sections)
+        for (const path of elementsOf(section)) {
+          const s = studio(document, page.id);
+          s.act.removeElement(section.id, path, path);
+          const without = s.now();
+          if (without === document) continue;
+          deleted++;
+          s.act.duplicateSection(section.id);
+          const copied = s.now();
+          s.act.duplicatePage(page.id);
+          if (copied === without || s.now() === copied)
+            failed.push(`${section.type} without ${path}: ${s.refused[0]}`);
+          // What is left has its translation in the copy, and nothing is left over from the rest
+          expect(translationSummary(s.now(), 'en').missing).toBe(1); // the title of the copied page
+        }
+    expect(deleted).toBeGreaterThan(5);
+    expect(failed).toEqual([]);
   });
 });
 

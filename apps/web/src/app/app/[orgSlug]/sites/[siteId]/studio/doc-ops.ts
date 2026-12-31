@@ -1,8 +1,10 @@
 import {
+  checkTranslationWrite,
   clone,
   defaultLang,
   newId,
   siteLangs,
+  translationKeyIndex,
   type Cta,
   type EditOp,
   type Page,
@@ -200,18 +202,27 @@ function withNewIds<T>(value: T, ids: Map<string, string>): T {
   return rename(clone(value)) as T;
 }
 
-/** The translations of copied elements, moved to the IDs of the copies. */
-const copiedTranslations = (doc: SiteDocument, ids: Map<string, string>) =>
-  translationOps(doc, (_lang, cur) => {
+/** What a translation belongs to: a section, a page or its scene, or an entry of a list. */
+const WHOLE = /^(?:section|page|scene):([^.]+)\./;
+const ENTRY = /^section:[^.]+\.props\.\w+\[([^\]]+)\]\./;
+
+/**
+ * The translations of copied elements, moved to the IDs of the copies. A deleted element leaves its
+ * translation behind. That is not copied: it belongs to nothing, and the document would refuse it.
+ */
+function copiedTranslations(doc: SiteDocument, of: RegExp, ids: Map<string, string>) {
+  const index = translationKeyIndex(doc);
+  return translationOps(doc, (lang, cur) => {
     const out: Entries = {};
     for (const [key, entry] of Object.entries(cur)) {
-      const owner = /^(?:section|page|scene):([^.]+)\./.exec(key)?.[1];
-      if (!owner || !ids.has(owner)) continue;
+      if (!ids.has(of.exec(key)?.[1] ?? '')) continue;
+      if (checkTranslationWrite(doc, lang, key, entry.v, index)) continue;
       const moved = key.replace(/[a-z]{2,4}_[a-z0-9]{6,24}/g, (id) => ids.get(id) ?? id);
       out[moved] = entry;
     }
     return out;
   });
+}
 
 /** Puts a copy of a section right after it. */
 export function duplicateSectionOps(
@@ -228,7 +239,7 @@ export function duplicateSectionOps(
     id: section.id,
     ops: [
       { op: 'add_section', pageId, section, index: index + 1 },
-      ...copiedTranslations(doc, ids),
+      ...copiedTranslations(doc, WHOLE, ids),
     ],
   };
 }
@@ -247,7 +258,7 @@ export function duplicatePageOps(
   page.slug = freeSlug(doc, `${page.slug || 'home'}-copy`);
   if (page.kind === 'home') page.kind = 'custom';
   // The title of the copy differs from the original, so its translation would be wrong
-  const translations = copiedTranslations(doc, ids).flatMap((o): EditOp[] => {
+  const translations = copiedTranslations(doc, WHOLE, ids).flatMap((o): EditOp[] => {
     if (o.op !== 'set_translations') return [o];
     const entries = { ...o.entries };
     delete entries[`page:${page.id}.title`];
@@ -259,12 +270,20 @@ export function duplicatePageOps(
   };
 }
 
-/** An address that no page uses yet. */
+/** An address that no page uses yet, and no translation of the site. */
 export function freeSlug(doc: SiteDocument, wanted: string): string {
-  const taken = new Set(doc.pages.map((p) => p.slug));
-  const base = wanted.slice(0, 70);
+  const taken = new Set<string>([...doc.pages.map((p) => p.slug), ...siteLangs(doc)]);
+  const base = wanted.slice(0, 70).replace(/[-/]+$/, '');
   if (!taken.has(base)) return base;
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** A name for a field of a form that no other field has. The answers are stored under it. */
+export function freeFieldName(names: readonly unknown[]): string {
+  const taken = new Set(names);
+  let n = taken.size + 1;
+  while (taken.has(`field_${n}`)) n++;
+  return `field_${n}`;
 }
 
 /* ---- parts of a section ---- */
@@ -319,8 +338,7 @@ export function duplicateEntryOps(
       const box = copy[key] as { x: number; y: number } | undefined;
       if (box) copy[key] = { ...box, y: Math.min(95, box.y + 8) };
     }
-  const from = `section:${section.id}.props.${e.list}[${e.id}].`;
-  const to = from.replace(e.id, copy.id);
+  if (e.list === 'fields') copy.name = freeFieldName(e.entries.map((f) => f.name));
   return {
     path: path.replace(e.id, copy.id),
     ops: [
@@ -329,13 +347,7 @@ export function duplicateEntryOps(
         copy,
         ...e.entries.slice(e.index + 1),
       ]),
-      ...translationOps(doc, (_lang, cur) =>
-        Object.fromEntries(
-          Object.entries(cur)
-            .filter(([key]) => key.startsWith(from))
-            .map(([key, entry]) => [key.replace(from, to), entry]),
-        ),
-      ),
+      ...copiedTranslations(doc, ENTRY, ids),
     ],
   };
 }
