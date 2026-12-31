@@ -186,7 +186,8 @@ test('an account is stopped from the page of its organization, and its site stay
     await page.goto(`/app/${shop.org.slug}`);
     await expect(page).toHaveURL(/\/login/);
     await logIn();
-    await expect(page.getByRole('alert')).toContainText('正しくありません');
+    const refused = 'メールアドレスまたはパスワードが正しくありません';
+    await expect(page.getByRole('alert').filter({ hasText: refused })).toBeVisible();
 
     await row.getByRole('button', { name: '停止を解除' }).click();
     await ops.getByRole('dialog').getByRole('button', { name: '解除する' }).click();
