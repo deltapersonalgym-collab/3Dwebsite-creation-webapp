@@ -601,6 +601,7 @@ test('going back to a version whose form has lost its document says so, and the 
   const settings = page.getByRole('region', { name: '受信設定' });
   await expect(settings.getByText('公開中のページにだけあります')).toBeVisible();
   await expect(settings.getByText('このファイルは削除されています')).toBeVisible();
+  await snap(page, 'forms-online-only', { mobile: true, fullPage: true });
   await settings
     .getByLabel('公開中のページの「カタログ請求」で送る資料')
     .selectOption({ label: 'catalog-2026.pdf' });
