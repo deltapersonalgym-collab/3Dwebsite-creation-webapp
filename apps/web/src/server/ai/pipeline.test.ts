@@ -341,6 +341,7 @@ describe('an ID or an address is no claim', () => {
       doc,
       facts,
       instruction: '製品だけ半分の速さで回して',
+      scope: null,
       maxRepairs: 0,
       ...base,
     });
