@@ -7,7 +7,7 @@ import { useLabels } from '@/i18n/labels';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { RequestIds } from '@/lib/request-ids';
 import { useDoc, useStudio } from '../context';
-import { findSection, scopeFor } from '../model';
+import { findSection, otherAreas, scopeFor } from '../model';
 import { SeePlans } from '../SeePlans';
 
 /** What the screen uses of the server's AiRunView. */
@@ -16,6 +16,7 @@ interface AiRun {
   kind: 'draft' | 'edit';
   status: 'queued' | 'running' | 'needs_input' | 'refused' | 'succeeded' | 'failed' | 'cancelled';
   instruction: string;
+  mode: 'apply' | 'propose';
   scope: string[] | null;
   /** The fields of a request about a part, which only make sense for that part. */
   allowedPaths: string[] | null;
@@ -345,12 +346,7 @@ export function AiPanel() {
               key={run.id}
               request={run.instruction}
               // Another area can be chosen, because a question can ask to select a section or a page
-              areas={[
-                { id: 'before', label: areaOf(run.scope) },
-                ...(run.allowedPaths
-                  ? []
-                  : areas.filter((a) => String(a.scope) !== String(run.scope))),
-              ]}
+              areas={[{ id: 'before', label: areaOf(run.scope) }, ...otherAreas(run, areas)]}
               busy={busy}
               onAsk={(instruction, scope) => void send({ parentRunId: run.id, instruction, scope })}
             />

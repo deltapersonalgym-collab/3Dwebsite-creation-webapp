@@ -252,6 +252,20 @@ export function scopeFor(sel: Selection, pageId: string): string[] | null {
   return null;
 }
 
+/**
+ * The other areas that a request which ended in a question can be asked for again. A request about a part stays with that part, and
+ * the server takes a proposal for a page or a section only, never for the whole site
+ */
+export function otherAreas<A extends { scope?: string[] | null }>(
+  run: { mode: 'apply' | 'propose'; scope: string[] | null; allowedPaths: string[] | null },
+  areas: A[],
+): A[] {
+  if (run.allowedPaths) return [];
+  return areas.filter(
+    (a) => String(a.scope) !== String(run.scope) && (a.scope || run.mode !== 'propose'),
+  );
+}
+
 /** 文書の中のセクションを探す */
 export function findSection(doc: SiteDocument, sectionId: string) {
   for (const page of doc.pages) {
